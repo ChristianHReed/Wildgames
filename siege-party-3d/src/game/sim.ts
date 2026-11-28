@@ -227,7 +227,7 @@ export type Sim = {
   units: Unit[];
   buildings: Building[];
   nodes: Node[];
-  /** the wild animals, and the weather; how many of each animal the map keeps, and the season they last came back in */
+  /** the wild animals, and the weather; how many of each animal the map keeps, and when they were last topped up */
   animals: Animal[];
   sky: Sky;
   wildPlan: WildPlan;

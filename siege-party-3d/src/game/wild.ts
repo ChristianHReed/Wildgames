@@ -9,9 +9,11 @@ import { blockedCell, burst, floatText, hurtUnit, newId, ping, takenCell, type N
 
 // ── time
 
-/** seconds in a day, and in a season (a year is four seasons) */
+/** seconds in a day, and in a season: an hour each (a year is four seasons) */
 export const DAY = 180;
-export const SEASON_LEN = 300;
+export const SEASON_LEN = 3600;
+/** how often the map's animals are topped up */
+const RESTOCK = 300;
 export const SEASONS = ["Spring", "Summer", "Autumn", "Winter"] as const;
 /** the game opens on a spring morning */
 const DAWN = 0.3;
@@ -535,12 +537,12 @@ function killAnimal(sim: Sim, a: Animal) {
 /** The world's turn: weather, the seasons bringing animals back, and every animal. */
 export function stepWild(sim: Sim, dt: number) {
   stepSky(sim, dt);
-  const season = seasonOf(sim.clock);
-  if (season !== sim.wildSeason) {
-    sim.wildSeason = season;
-    // deer and rabbits come back in spring, wolves and boar in autumn
-    if (season === 0) for (const k of ["deer", "rabbit"] as const) topUp(sim, k, false);
-    if (season === 2) for (const k of ["wolf", "boar"] as const) topUp(sim, k, false);
+  const slot = Math.floor(sim.clock / RESTOCK);
+  if (slot !== sim.wildSeason) {
+    sim.wildSeason = slot;
+    // every few minutes new animals wander in: deer and rabbits (not in winter), and now and then wolves and boar
+    if (seasonOf(sim.clock) !== 3) for (const k of ["deer", "rabbit"] as const) topUp(sim, k, false);
+    if (slot % 2 === 0) for (const k of ["wolf", "boar"] as const) topUp(sim, k, false);
   }
   const people = landUnits(sim);
   for (const a of sim.animals) if (a.hp > 0) stepAnimal(sim, a, people, dt);
