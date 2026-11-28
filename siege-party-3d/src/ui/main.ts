@@ -11,6 +11,7 @@ import { PIXEL, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
 import { View3d } from "./3d/view";
 import { soundscape } from "./sound";
+import { forget, loadGame, saveGame, savedInfo, when, type Slot } from "./save";
 import { drawWeather, worldLine } from "./weather";
 import { MapPreview } from "./3d/preview";
 import { chooseSize, loadPlayers, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
@@ -599,6 +600,9 @@ function resetPanels() {
 
 function start(mode: Mode, count: number, setup: Setup = {}) {
   lastGame = { mode, count, setup };
+  // a new game takes over from the one kept automatically
+  forget("auto");
+  autoAt = 0;
   if (mode !== "online") me = 0;
   newGame(count);
   begin(sim, mode, count, setup);
@@ -633,6 +637,8 @@ function leaveOnline() {
 }
 
 function toMenu(message = "") {
+  // a game left unfinished is kept, to carry on from the menu
+  autoSave();
   leaveOnline();
   sim.phase = "menu";
   sim.mode = null;
@@ -762,6 +768,42 @@ const choices = { computers: 1, level: 1, style: 0, players: 2, seats: [0, 1, 2,
 try { Object.assign(choices, JSON.parse(localStorage.getItem(KEEP) ?? "{}")); } catch { /* start fresh */ }
 const remember = () => { try { localStorage.setItem(KEEP, JSON.stringify(choices)); } catch { /* not saved */ } };
 
+/** when the game was last kept automatically (seconds into it), and what the Save button last said */
+let autoAt = 0;
+let savedNote = "";
+
+/** Keeps the game in play automatically, so a closed tab can carry on. Not for online games. */
+function autoSave() {
+  if ((sim.phase !== "play" && sim.phase !== "pause") || !sim.mode || sim.mode === "online") return;
+  autoAt = sim.clock;
+  saveGame("auto", sim, lastGame);
+}
+
+/** Picks a saved game up again, paused, with each view where it was. */
+function loadSaved(slot: Slot) {
+  leaveOnline();
+  const game = loadGame(slot, sim);
+  if (!game) {
+    notice = "That save couldn't be read.";
+    screenKey = "";
+    return;
+  }
+  lastGame = game;
+  me = 0;
+  editing = false;
+  autoAt = sim.clock;
+  const cams = sim.cam.map((c) => ({ ...c }));
+  resetPanels();
+  cams.forEach((c, i) => Object.assign(sim.cam[i]!, c));
+  sim.phase = "pause";
+  screenKey = "";
+}
+
+addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") autoSave();
+});
+addEventListener("pagehide", autoSave);
+
 function go(to: Page) {
   page = to;
   notice = "";
@@ -856,6 +898,11 @@ function menuCard(): HTMLElement {
   }
   card.innerHTML = `${EMBLEM}<h1 class="title">Siege Party${use3d ? ` <span class="v3">3D</span>` : ""}</h1><p class="motto">Gather, build and march to war</p>`;
   if (notice) para(notice);
+  // carry on a saved game: the one kept automatically, if it is newer than your own save
+  const mine = savedInfo("save");
+  const auto = savedInfo("auto");
+  if (auto && (!mine || auto.at > mine.at)) card.append(button("Continue", () => loadSaved("auto"), `${auto.line} · ${when(auto.at)}`, "go"));
+  if (mine) card.append(button("Load saved game", () => loadSaved("save"), `${mine.line} · saved ${when(mine.at)}`, "go"));
   card.append(
     button("Play the computer", () => go("computer"), `against 1 to ${MAX_SEATS - 1}`, "go"),
     button("Share one screen", () => go("shared"), "2 to 4 players · or one kingdom together", "go"),
@@ -902,8 +949,16 @@ function drawOverlay() {
   card.className = "card";
   if (want === "pause") {
     card.innerHTML = `<h2>Paused</h2>`;
-    card.append(button("Resume", () => pause(), "", "go"));
-    if (!hostLink) card.append(button("Restart", () => start(lastGame.mode, lastGame.count, lastGame.setup)));
+    card.append(button("Resume", () => { savedNote = ""; pause(); }, "", "go"));
+    if (sim.mode !== "online") {
+      const mine = savedInfo("save");
+      card.append(button(savedNote || "Save game", () => {
+        savedNote = saveGame("save", sim, lastGame) ? "Saved ✓" : "No room to save here";
+        screenKey = "";
+      }, savedNote ? "" : mine ? `replaces your save from ${when(mine.at)}` : "keep this game to carry on later"));
+      if (mine && !savedNote) card.append(button("Load saved game", () => loadSaved("save"), `${mine.line} · saved ${when(mine.at)}`));
+    }
+    if (!hostLink) card.append(button("New game", () => { savedNote = ""; start(lastGame.mode, lastGame.count, lastGame.setup); }, "a new map, the same players"));
     card.append(button(sim.mode === "online" ? (hostLink ? "Leave the game" : "End the game for everyone") : "Main menu", () => toMenu()), soundButton());
   } else {
     const won = (p: PlayerId) => !!(sim.winners & (1 << sim.lead[p]));
@@ -962,6 +1017,12 @@ function frame(now: number) {
   last = now;
   if (hostLink) guestTick(sim, dt);
   else for (let left = dt; left > 0; left -= 1 / 30) step(sim, Math.min(left, 1 / 30));
+  // keep the game every two minutes; a finished game isn't kept
+  if (sim.phase === "play" && sim.clock - autoAt > 120) autoSave();
+  if (sim.phase === "end" && autoAt >= 0) {
+    forget("auto");
+    autoAt = -1;
+  }
   soundscape(sim, localSeats(), dt, sim.sound && sim.phase === "play");
   for (const name of sim.fxQueue.splice(0)) {
     if (remotes.length && heard.length < 6) heard.push(name);
