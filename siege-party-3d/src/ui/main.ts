@@ -792,7 +792,11 @@ function menuCard(): HTMLElement {
       chips(button, "Computers", Array.from({ length: MAX_SEATS - 1 }, (_, i) => String(i + 1)), choices.computers - 1, (i) => { choices.computers = i + 1; redraw(); }),
       chips(button, "Difficulty", [...LEVELS], choices.level, (i) => { choices.level = i; redraw(); }),
     );
-    para(["Slow to act and gathers less. Says yes to alliances.", "A fair fight.", "Quick, builds a big army and gathers 30% faster than you."][choices.level]!);
+    para([
+      "For learning: slow, a small army, no ships or towers, and about 12 minutes before it first attacks. Says yes to alliances.",
+      "A gentle fight: gathers a little slower than you and first attacks after about 9 minutes.",
+      "A real challenge: quick, a bigger army, and first attacks after about 6 minutes.",
+    ][choices.level]!);
     card.append(stylePicker(button, choices.style, (i) => { choices.style = i; redraw(); }));
     if (choices.computers > 3) {
       const least = bigMin(choices.computers + 1);

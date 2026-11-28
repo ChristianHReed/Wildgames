@@ -5,12 +5,16 @@ type Kind = Node["kind"];
 
 /**
  * How each difficulty plays. `think` is the seconds between decisions and `gather` its work
- * speed (Hard gathers faster than a person can). Times are seconds into the game.
+ * speed. Times are seconds into the game; NEVER means not at that level. `early` and `late`
+ * are when it first marches and with how many soldiers, and `rest` the breather it gives
+ * after each attack. Easy stays in the first two ages with a small army, no ships or towers,
+ * and leaves a person about twelve minutes to get going.
  */
+const NEVER = 1e9;
 export const LEVEL = [
-  { think: 2.4, gather: 0.8, folk: 9, army: 10, farms: 1, town: 240, castle: 540, tower: 450, navy: 540, upgrades: 480, early: [480, 6], late: [720, 4] },
-  { think: 1.15, gather: 1, folk: 12, army: 20, farms: 2, town: 150, castle: 330, tower: 260, navy: 300, upgrades: 220, early: [330, 8], late: [540, 4] },
-  { think: 0.8, gather: 1.3, folk: 18, army: 30, farms: 3, town: 100, castle: 250, tower: 200, navy: 240, upgrades: 150, early: [270, 9], late: [420, 5] },
+  { think: 3.5, gather: 0.6, folk: 8, army: 6, farms: 1, town: 420, castle: NEVER, tower: NEVER, navy: NEVER, upgrades: 900, early: [720, 5], late: [1080, 4], rest: 300, fishers: 1 },
+  { think: 1.8, gather: 0.85, folk: 10, army: 12, farms: 1, town: 240, castle: 600, tower: 480, navy: 600, upgrades: 480, early: [540, 6], late: [840, 5], rest: 180, fishers: 2 },
+  { think: 1.1, gather: 1.05, folk: 14, army: 20, farms: 2, town: 160, castle: 360, tower: 300, navy: 360, upgrades: 260, early: [360, 8], late: [600, 5], rest: 90, fishers: 3 },
 ] as const;
 
 function strength(sim: Sim, p: PlayerId) {
@@ -93,7 +97,7 @@ export function aiThink(sim: Sim, p: PlayerId) {
   const count = (k: BuildingKind) => mine.filter((b) => b.kind === k).length;
 
   // The next age comes first: once it is due, stop spending food until it is paid for.
-  const nextAge: TechKind | null = age === 1 && sim.clock > level.town && folks.length >= 8 ? "age2" : age === 2 && sim.clock > level.castle && folks.length >= Math.min(10, crew) ? "age3" : null;
+  const nextAge: TechKind | null = age === 1 && sim.clock > level.town && folks.length >= Math.min(8, crew) ? "age2" : age === 2 && sim.clock > level.castle && folks.length >= Math.min(10, crew) ? "age3" : null;
   const wanted = nextAge && !techBlock(sim, p, nextAge) ? nextAge : null;
   const saving = !!wanted && !canAfford(sim.res[p], TECHS[wanted].cost);
 
@@ -179,10 +183,10 @@ export function aiThink(sim: Sim, p: PlayerId) {
   }
   if (folks.length + hall.queue.length < crew && !(saving && folks.length >= 9)) train(hall.kind, "villager");
   const have = (k: UnitKind) => military.filter((u) => u.kind === k).length;
-  if (fishers.length < (sim.level === 0 ? 1 : 3)) train("dock", "fisher");
+  if (fishers.length < level.fishers) train("dock", "fisher");
   if (!saving || military.length < 4) {
     if (military.length < level.army) {
-      if (have("ram") < 2) train("workshop", "ram");
+      if (have("ram") < (sim.level === 0 ? 0 : 2)) train("workshop", "ram");
       if (have("rider") < level.army / 5) train("stable", "rider");
       if (have("archer") < level.army * 0.3) train("range", "archer");
       if (have("militia") < level.army * 0.4) train("barracks", "militia");
@@ -213,8 +217,12 @@ export function aiThink(sim: Sim, p: PlayerId) {
 
   // Attack in waves: gather a group, then commit it until it is spent.
   const due = ([after, size]: readonly [number, number]) => sim.clock > after && military.length >= size;
-  if (!sim.aiAttack[p] && (due(level.early) || due(level.late))) sim.aiAttack[p] = true;
-  if (sim.aiAttack[p] && military.length <= 2) sim.aiAttack[p] = false;
+  if (!sim.aiAttack[p] && sim.clock >= sim.aiRest[p] && (due(level.early) || due(level.late))) sim.aiAttack[p] = true;
+  if (sim.aiAttack[p] && military.length <= 2) {
+    // the wave is spent: catch breath before the next
+    sim.aiAttack[p] = false;
+    sim.aiRest[p] = sim.clock + level.rest;
+  }
   if (sim.aiAttack[p]) {
     // march on the nearest enemy hall
     const enemy = sim.buildings

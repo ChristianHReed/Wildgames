@@ -237,6 +237,8 @@ export type Sim = {
   visionAcc: number;
   aiAcc: Seats<number>;
   aiAttack: Seats<boolean>;
+  /** when a computer may next attack, after resting from its last wave */
+  aiRest: Seats<number>;
   needFocus: boolean;
   sfxCd: number;
   fxQueue: string[];
@@ -295,6 +297,7 @@ export function createSim(): Sim {
     visionAcc: 0,
     aiAcc: seats(() => 0),
     aiAttack: seats(() => false),
+    aiRest: seats(() => 0),
     needFocus: true,
     sfxCd: 0,
     fxQueue: [],
@@ -426,6 +429,7 @@ export function rebuild(sim: Sim) {
   sim.anchor = seats(() => null);
   sim.bad = seats(() => null);
   sim.aiAttack = seats(() => false);
+  sim.aiRest = seats(() => 0);
   // computers take turns thinking so they never all land on the same moment
   sim.aiAcc = seats((p) => p * 0.23);
   sim.allies = seats(() => 0);
