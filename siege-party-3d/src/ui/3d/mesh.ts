@@ -172,6 +172,8 @@ export class Mesh {
   }
   /** a lumpy ball, made of a few flat faces */
   ball(cx: number, cy: number, cz: number, r: number, col: Col, rough = 0.12, seed = 1, rings = 3, sides = 6, squash = 1) {
+    // one ring would be just the two poles, a line with nothing to see: the smallest ball is two cones
+    rings = Math.max(2, rings);
     const pts: V3[][] = [];
     for (let i = 0; i <= rings; i++) {
       const lat = (i / rings) * Math.PI - Math.PI / 2;

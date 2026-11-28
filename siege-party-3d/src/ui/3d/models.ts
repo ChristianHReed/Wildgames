@@ -857,16 +857,16 @@ export function nodeModel(kind: "food" | "gold" | "stone", v: number): Mesh {
       const a = i * 2.4 + v;
       const up = 0.25 + hash(i, v, 2) * 0.9;
       const r = 0.3 * Math.cos(up) + 0.02;
-      m.ball(Math.cos(a) * r, 0.22 + Math.sin(up) * 0.24, Math.sin(a) * r, 0.05, hex(i % 3 ? "#e0304e" : "#ff6a8a"), 0, i, 1, 5);
+      m.ball(Math.cos(a) * r, 0.22 + Math.sin(up) * 0.24, Math.sin(a) * r, 0.06, hex(i % 3 ? "#e0304e" : "#ff6a8a"), 0, i, 2, 5);
     }
   } else if (kind === "gold") {
     m.ball(0, 0.12, 0, 0.3, hex("#8a7a64"), 0.3, 21 + v, 2, 6, 0.7);
     m.ball(0.2, 0.08, 0.15, 0.18, hex("#9a8a72"), 0.3, 22 + v, 2, 5, 0.8);
     for (let i = 0; i < 6; i++) {
       const a = i * 1.9 + v;
-      m.ball(Math.cos(a) * 0.2, 0.18 + hash(i, v, 3) * 0.12, Math.sin(a) * 0.2, 0.07, i % 2 ? GOLD : GOLD_D, 0.2, i + 3, 1, 4);
+      m.ball(Math.cos(a) * 0.22, 0.18 + hash(i, v, 3) * 0.12, Math.sin(a) * 0.22, 0.08, i % 2 ? GOLD : GOLD_D, 0.2, i + 3, 2, 4);
     }
-    m.ball(0, 0.3, 0, 0.08, GOLD, 0.2, 40 + v, 1, 4);
+    m.ball(0, 0.32, 0, 0.1, GOLD, 0.2, 40 + v, 2, 5);
   } else {
     m.ball(0, 0.16, 0, 0.32, hex("#a8a49c"), 0.32, 31 + v, 2, 6, 0.85);
     m.ball(0.24, 0.1, 0.1, 0.2, hex("#bab6ae"), 0.3, 32 + v, 2, 5, 0.8);
