@@ -10,7 +10,7 @@ import { blockedCell, burst, floatText, hurtUnit, newId, ping, takenCell, type N
 // ── time
 
 /** seconds in a day, and in a season: an hour each (a year is four seasons) */
-export const DAY = 180;
+export const DAY = 360;
 export const SEASON_LEN = 3600;
 /** how often the map's animals are topped up */
 const RESTOCK = 300;
