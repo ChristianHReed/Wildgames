@@ -1,8 +1,10 @@
 import { BUILDINGS, COLS, ROWS, SEATS, UNITS, isNorth } from "../game/content";
 import { GRID, terrainAt } from "../game/map";
 import { drawBuilding, drawUnit } from "./art";
-import { drawGlints, drawGround, groundVersion } from "./ground";
+import { drawGlints, drawGround, groundVersion, setGroundLook } from "./ground";
 import { ageOf, canSee, maxHp as fullHp, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
+import { BEASTS, daylight, seasonMix, sunHeight, type Animal, type AnimalKind } from "../game/wild";
+import { drawWeather } from "./weather";
 
 type G = CanvasRenderingContext2D;
 const TEAM = SEATS;
@@ -59,9 +61,45 @@ function softShadow(g: G, x: number, y: number, rx: number, ry: number) {
   g.ellipse(x + 1, y, rx, ry, 0, 0, Math.PI * 2);
   g.fill();
 }
-const PINES = [["#174a2c", "#22653a", "#3a8a47"], ["#1b5230", "#2a7040", "#4a9a4c"], ["#1d4f2a", "#2d6e34", "#4f9540"]] as const;
-const LEAVES = [["#2c6a2a", "#47973a", "#7cc64e"], ["#326f28", "#55a03c", "#8fd05a"], ["#3f7024", "#6aa23a", "#a6d25a"]] as const;
-const CYPRESS = ["#1a4a2c", "#2a6a3a", "#4a8f48"] as const;
+type Shades = readonly (readonly [string, string, string])[];
+/** the trees' colours in each season: spring, summer, autumn, winter */
+const PINES_BY: Shades[] = [
+  [["#174a2c", "#22653a", "#3a8a47"], ["#1b5230", "#2a7040", "#4a9a4c"], ["#1d4f2a", "#2d6e34", "#4f9540"]],
+  [["#1f4a26", "#2e6a34", "#4a8a3e"], ["#22502a", "#327038", "#549044"], ["#244e26", "#356c30", "#5a8f3a"]],
+  [["#26482a", "#365e34", "#557a3e"], ["#2a4c2c", "#3a6438", "#5c8244"], ["#2c4a28", "#3e6232", "#60803c"]],
+  [["#294238", "#3a5a4c", "#5a7a6a"], ["#2b4638", "#3c5e4e", "#5e7e6c"], ["#2d4436", "#3e5c4a", "#607a66"]],
+];
+const LEAVES_BY: Shades[] = [
+  [["#2c6a2a", "#47973a", "#7cc64e"], ["#326f28", "#55a03c", "#8fd05a"], ["#3f7024", "#6aa23a", "#a6d25a"]],
+  [["#3a6a24", "#5a9434", "#8cc24a"], ["#40702a", "#629a38", "#98c850"], ["#4a7224", "#70a036", "#a8cc4e"]],
+  [["#8a4a1a", "#c87a28", "#f0b04a"], ["#8e2e1a", "#c4482a", "#ec7a46"], ["#7a5a14", "#c09a26", "#ecd05a"]],
+  [["#5a4a3a", "#7a6852", "#9a8a72"], ["#56483c", "#766656", "#988874"], ["#5e4c38", "#7e6a50", "#a08a6c"]],
+];
+const CYPRESS_BY: (readonly [string, string, string])[] = [
+  ["#1a4a2c", "#2a6a3a", "#4a8f48"], ["#22502a", "#327038", "#549044"], ["#3a4e24", "#5a6e30", "#80903e"], ["#2c463a", "#3e5e4e", "#607e6a"],
+];
+/** what this frame looks like: the season most in view, and how much snow lies */
+const look = { season: 0, snow: 0 };
+let PINES = PINES_BY[0]!;
+let LEAVES = LEAVES_BY[0]!;
+let CYPRESS = CYPRESS_BY[0]!;
+function setLook(sim: Sim) {
+  const mix = seasonMix(sim.clock);
+  look.season = mix.indexOf(Math.max(...mix));
+  look.snow = sim.sky.snow;
+  setGroundLook(look.season, look.snow);
+  PINES = PINES_BY[look.season]!;
+  LEAVES = LEAVES_BY[look.season]!;
+  CYPRESS = CYPRESS_BY[look.season]!;
+}
+/** snow resting on a crown */
+function snowCap(g: G, x: number, y: number, rx: number, ry: number) {
+  if (look.snow < 0.25) return;
+  g.fillStyle = `rgba(244,248,255,${Math.min(0.95, look.snow * 1.1).toFixed(2)})`;
+  g.beginPath();
+  g.ellipse(x, y, rx, ry, 0, Math.PI, Math.PI * 2);
+  g.fill();
+}
 const OUTLINE = "rgba(22,58,32,.55)";
 
 function drawTree(g: G, n: Node, x: number, y: number) {
@@ -94,6 +132,7 @@ function drawTree(g: G, n: Node, x: number, y: number) {
     g.beginPath();
     g.ellipse(cx - 2.2 * s, by - h * 0.62, 1.8 * s, h * 0.22, 0, 0, Math.PI * 2);
     g.fill();
+    snowCap(g, cx, by - h * 0.62, w * 0.9, h * 0.32);
     return;
   }
   if (kind === "pine") {
@@ -107,6 +146,7 @@ function drawTree(g: G, n: Node, x: number, y: number) {
       poly(g, OUTLINE, cx, yt - 1.5, cx + wi + 1.5, yb + 1, cx, yb + 3.5 * s, cx - wi - 1.5, yb + 1);
       poly(g, i === 2 ? mid : dark, cx, yt, cx + wi, yb, cx, yb + 2.5 * s);
       poly(g, i === 2 ? light : mid, cx - wi, yb, cx, yt, cx, yb + 2.5 * s);
+      if (look.snow >= 0.25) poly(g, `rgba(244,248,255,${Math.min(0.95, look.snow * 1.1).toFixed(2)})`, cx, yt, cx + wi * 0.45, yt + 7 * s, cx - wi * 0.45, yt + 7 * s);
     }
     return;
   }
@@ -123,6 +163,7 @@ function drawTree(g: G, n: Node, x: number, y: number) {
   disc(g, cx + 1 * s, by - 25 * s, 8 * s, mid);
   disc(g, cx - 6 * s, by - 23 * s, 4.5 * s, light);
   disc(g, cx + 1 * s, by - 28 * s, 3.5 * s, light);
+  snowCap(g, cx + 1 * s, by - 24 * s, 11 * s, 9 * s);
 }
 
 function boulder(g: G, x: number, y: number, r: number, dark: string, mid: string, light: string) {
@@ -133,6 +174,18 @@ function boulder(g: G, x: number, y: number, r: number, dark: string, mid: strin
 
 function drawNode(g: G, n: Node, x: number, y: number, clock: number) {
   const cx = x + 16;
+  if (n.meat) return drawAnimal(g, n.meat, cx, y + 20, 1, 0, false, true, Math.min(1, n.amount / BEASTS[n.meat].food));
+  // something grown back starts small
+  const grow = n.grew !== undefined ? Math.min(1, 0.2 + (clock - n.grew) / 5) : 1;
+  if (grow < 1) {
+    g.save();
+    g.translate(cx, y + 28);
+    g.scale(grow, grow);
+    g.translate(-cx, -(y + 28));
+    drawNode(g, { ...n, grew: undefined }, x, y, clock);
+    g.restore();
+    return;
+  }
   if (n.kind === "wood") return drawTree(g, n, x, y);
   if (n.kind === "food") {
     softShadow(g, cx + 2, y + 26, 13, 5);
@@ -147,6 +200,7 @@ function drawNode(g: G, n: Node, x: number, y: number, clock: number) {
       disc(g, cx + dx - 0.4, y + 15.6 + dy, 2.1, "#d23a5c");
       disc(g, cx + dx - 0.9, y + 15 + dy, 0.8, "#ffd6de");
     }
+    snowCap(g, cx - 1, y + 12, 12, 7);
     return;
   }
   const gold = n.kind === "gold";
@@ -177,6 +231,122 @@ function drawNode(g: G, n: Node, x: number, y: number, clock: number) {
   boulder(g, cx - 4, y + 23, 10, "#6a6862", "#96938a", "#c4c0b4");
   boulder(g, cx + 6, y + 25, 7, "#64625c", "#8d8a82", "#bab6aa");
   boulder(g, cx - 9, y + 26, 4.5, "#64625c", "#8d8a82", "#bab6aa");
+}
+
+/**
+ * A wild animal, its feet at (x, y), facing right (face 1) or left (-1). down: lying where it
+ * fell, smaller as it is cut up (left).
+ */
+function drawAnimal(g: G, kind: AnimalKind, x: number, y: number, face: number, anim: number, moving: boolean, down = false, left = 1) {
+  g.save();
+  g.translate(x, y);
+  if (down) {
+    softShadow(g, 2, 1, 11 * left + 3, 4);
+    g.scale(0.7 + 0.3 * left, 0.7 + 0.3 * left);
+    g.rotate(Math.PI / 2 * 0.92);
+    g.translate(-6, 0);
+  } else g.scale(face, 1);
+  if (!down) softShadow(g, 1, 0, kind === "rabbit" ? 6 : 11, kind === "rabbit" ? 2.5 : 4);
+  const swing = moving ? Math.sin(anim) * 3 : 0;
+  const leg = (lx: number, top: number, len: number, w: number, c: string, s: number) => {
+    g.strokeStyle = c;
+    g.lineWidth = w;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(lx, top);
+    g.lineTo(lx + s, top + len);
+    g.stroke();
+  };
+  if (kind === "deer") {
+    const fur = "#b07a44";
+    const dark = "#8a5a30";
+    leg(-6, -10, 10, 2.2, dark, -swing);
+    leg(6, -10, 10, 2.2, dark, swing);
+    leg(-4, -10, 10, 2.2, fur, swing);
+    leg(8, -10, 10, 2.2, fur, -swing);
+    g.fillStyle = fur;
+    g.beginPath();
+    g.ellipse(1, -12, 10, 5, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#f2e6d0";
+    g.beginPath();
+    g.ellipse(1, -9.5, 7, 2, 0, 0, Math.PI * 2);
+    g.fill();
+    disc(g, -9, -13, 2, "#f6eee0");
+    poly(g, fur, 7, -15, 11, -24, 14, -22, 11, -12);
+    g.fillStyle = fur;
+    g.beginPath();
+    g.ellipse(14, -24, 4, 2.6, 0.3, 0, Math.PI * 2);
+    g.fill();
+    disc(g, 17.6, -23, 1, "#2a2016");
+    poly(g, "#8a5a30", 11, -26, 9, -29, 12, -27);
+    g.strokeStyle = "#d8c8a0";
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(13, -26); g.lineTo(12, -32); g.lineTo(9, -34);
+    g.moveTo(12.4, -30); g.lineTo(15, -33);
+    g.stroke();
+  } else if (kind === "rabbit") {
+    const fur = "#b8a48a";
+    const hop = moving ? -Math.abs(Math.sin(anim * 1.6)) * 4 : 0;
+    g.translate(0, hop);
+    g.fillStyle = fur;
+    g.beginPath();
+    g.ellipse(0, -4, 5, 4, 0, 0, Math.PI * 2);
+    g.fill();
+    disc(g, 4.5, -7, 3, fur);
+    g.fillStyle = "#c8b49a";
+    g.beginPath();
+    g.ellipse(3.6, -12, 1.2, 3.6, -0.2, 0, Math.PI * 2);
+    g.ellipse(5.6, -12, 1.2, 3.6, 0.15, 0, Math.PI * 2);
+    g.fill();
+    disc(g, -5, -4, 1.8, "#ffffff");
+    disc(g, 6, -7.5, 0.8, "#2a2016");
+  } else if (kind === "boar") {
+    const hide = "#5a4232";
+    leg(-6, -7, 7, 3, "#3e2c20", -swing);
+    leg(7, -7, 7, 3, "#3e2c20", swing);
+    leg(-3, -7, 7, 3, hide, swing);
+    leg(9, -7, 7, 3, hide, -swing);
+    g.fillStyle = hide;
+    g.beginPath();
+    g.ellipse(1, -10, 11, 6, 0, 0, Math.PI * 2);
+    g.fill();
+    poly(g, "#3a2a1e", -8, -14, -4, -18, 0, -15, 4, -18, 8, -15, 6, -13, -6, -12);
+    poly(g, hide, 9, -14, 16, -10, 16, -6, 9, -5);
+    disc(g, 16, -8, 2.2, "#9a7a6a");
+    poly(g, "#f4ecdc", 13, -7, 16, -11, 14, -6.5);
+    disc(g, 12, -11.5, 0.9, "#1e140c");
+    poly(g, "#3e2c20", 9, -14, 10, -18, 12, -14);
+  } else {
+    // a wolf
+    const coat = "#8a8c90";
+    const pale = "#d4d2cc";
+    leg(-6, -10, 10, 2.4, "#5e6064", -swing);
+    leg(6, -10, 10, 2.4, "#5e6064", swing);
+    leg(-4, -10, 10, 2.4, coat, swing);
+    leg(8, -10, 10, 2.4, coat, -swing);
+    // a bushy tail, held out behind
+    g.fillStyle = coat;
+    g.beginPath();
+    g.ellipse(-13, -12, 6, 2.4, -0.5, 0, Math.PI * 2);
+    g.fill();
+    disc(g, -17.5, -15, 1.8, pale);
+    g.fillStyle = coat;
+    g.beginPath();
+    g.ellipse(1, -12.5, 10, 4.8, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = pale;
+    g.beginPath();
+    g.ellipse(2, -9.5, 7, 1.8, 0, 0, Math.PI * 2);
+    g.fill();
+    poly(g, coat, 8, -16, 14, -18, 17, -14, 12, -10);
+    poly(g, pale, 14, -15, 20, -13.5, 19, -11.5, 14, -12);
+    poly(g, "#5e6064", 11, -17, 12, -22, 14, -17.5);
+    disc(g, 15.5, -15.6, 0.9, "#ffe07a");
+    box(g, 19.4, -13.6, 1.4, 1.2, "#2a2a2e");
+  }
+  g.restore();
 }
 
 function hpBar(g: G, x: number, y: number, w: number, f: number) {
@@ -223,10 +393,11 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   const onScreen = (x: number, y: number, w = 1, h = 1) => x + w >= x0 && x <= x1 + 1 && y + h >= y0 && y <= y1 + 1;
   const at = (wx: number, wy: number) => [sx(wx), sy(wy)] as const;
 
-  // The ground only changes when the view moves. While it moves it is drawn straight on;
-  // once it is still, a copy is kept and reused.
+  setLook(sim);
+  // The ground only changes when the view moves (or the season turns). While it moves it is
+  // drawn straight on; once it is still, a copy is kept and reused.
   const view = `${ox},${oy},${tile},${lw},${lh},${dir}`;
-  const groundKey = `${view},${groundVersion()}`;
+  const groundKey = `${view},${groundVersion()},${look.season},${Math.round(look.snow * 6)}`;
   if (layer.groundKey !== groundKey && layer.lastView === view) {
     const gg = layer.ground.getContext("2d")!;
     gg.setTransform(1, 0, 0, 1, 0, 0);
@@ -306,6 +477,26 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
       },
     });
   }
+  for (const a of sim.animals) {
+    if (a.hp <= 0 || !onScreen(a.x, a.y, 0, 0) || !canSee(sim, p, a.x, a.y)) continue;
+    const x = sx(a.x);
+    const y = sy(a.y);
+    const moving = a.mode !== "rest";
+    items.push({
+      z: y + 6,
+      f: () => {
+        drawAnimal(lg, a.kind, x, y + 6, a.fx * dir < 0 ? -1 : 1, a.anim * 1.4, moving);
+        if (a.flash > 0) {
+          lg.fillStyle = "rgba(255,240,220,.35)";
+          lg.beginPath();
+          lg.ellipse(x, y - 4, 12, 9, 0, 0, Math.PI * 2);
+          lg.fill();
+        }
+        const full = BEASTS[a.kind].hp;
+        if (a.hp < full - 0.5) over.push(() => hpBar(g, x - 8, y - 22, 16, a.hp / full));
+      },
+    });
+  }
   // the gathering point of the selected building: a dotted line and a flag
   const rallyOf = sim.sel[p].building !== null ? sim.buildings.find((b) => b.id === sim.sel[p].building && b.owner === sim.lead[p]) : undefined;
   if (rallyOf?.rally) {
@@ -352,6 +543,7 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   }
   for (const q of sim.particles) if (canSee(sim, p, q.x, q.y)) box(lg, sx(q.x), sy(q.y), Math.max(q.size, 2 / k), Math.max(q.size, 2 / k), q.color);
 
+  skyTint(lg, sim, p, x0, y0, x1, y1, corner, k, lw, lh);
   drawFog(lg, sim, p, x0, y0, x1, y1, sx(x0 - 1), sy(y0 - 1), dir, layer);
 
   // health bars, numbers and building marks are drawn sharp, on the layer above
@@ -385,6 +577,64 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   if (anchor) mark(anchor.x, anchor.y, 1, 1, "rgba(255,240,130,.28)", "#fff27a");
   const bad = sim.bad[p];
   if (bad) mark(bad.tx, bad.ty, bad.w, bad.h, "rgba(240,60,40,.4)", "#ff6a55");
+  // rain and snow fall over everything
+  const s = sim.sky;
+  if (((s.kind === "rain" || s.kind === "storm" || s.kind === "snow") && s.k > 0.02) || s.flash > 0.02) {
+    const css = g.canvas.width / cssW;
+    g.setTransform(css, 0, 0, css, 0, 0);
+    drawWeather(g, sim, cssW, cssH, performance.now());
+    layer.marked = true;
+  }
+}
+
+/** Night, dawn and dusk, cloud and mist over the view; at night lit windows glow. */
+function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number, y1: number, corner: (tx: number, ty: number, w: number, h: number) => readonly [number, number], k: number, lw: number, lh: number) {
+  const day = daylight(sim.clock);
+  const h = sunHeight(sim.clock);
+  const warm = Math.max(0, 1 - Math.abs(h + 0.35) / 0.5) * day;
+  const over = ({ clear: 0, cloudy: 0.45, rain: 0.68, storm: 0.85, snow: 0.55, fog: 0.4 } as Record<string, number>)[sim.sky.kind]! * sim.sky.k;
+  const fog = sim.sky.kind === "fog" ? sim.sky.k : 0;
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (warm > 0.02) {
+    g.fillStyle = `rgba(255,140,60,${(warm * 0.13).toFixed(3)})`;
+    g.fillRect(0, 0, lw, lh);
+  }
+  if (over > 0.02) {
+    g.fillStyle = `rgba(70,78,96,${(over * 0.22).toFixed(3)})`;
+    g.fillRect(0, 0, lw, lh);
+  }
+  const dark = (1 - day) * 0.55;
+  if (dark > 0.01) {
+    g.fillStyle = `rgba(12,20,52,${dark.toFixed(3)})`;
+    g.fillRect(0, 0, lw, lh);
+  }
+  if (fog > 0.02) {
+    g.fillStyle = `rgba(220,226,232,${(fog * 0.3).toFixed(3)})`;
+    g.fillRect(0, 0, lw, lh);
+  }
+  g.restore();
+  // windows glow after dark
+  if (dark > 0.08) {
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    for (const b of sim.buildings) {
+      const s = BUILDINGS[b.kind];
+      if (s.wall || b.kind === "farm" || b.progress < 1 || !(b.seen & (1 << sim.lead[p]))) continue;
+      if (b.tx + s.w < x0 || b.tx > x1 + 1 || b.ty + s.h < y0 || b.ty > y1 + 1) continue;
+      const [x, y] = corner(b.tx, b.ty, s.w, s.h);
+      const cx = x + s.w * 16;
+      const cy = y + s.h * 18;
+      const r = Math.max(s.w, s.h) * 22;
+      const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+      grad.addColorStop(0, `rgba(255,190,90,${(dark * 0.55).toFixed(3)})`);
+      grad.addColorStop(1, "rgba(255,190,90,0)");
+      g.fillStyle = grad;
+      g.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+    g.restore();
+  }
+  void k;
 }
 
 /** What is kept between frames for one player's view: a copy of its ground, and the fog. */

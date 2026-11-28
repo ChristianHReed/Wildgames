@@ -1,4 +1,5 @@
 import { BUILDINGS, GOODS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
+import { prey } from "./wild";
 import { IDS, ageOf, aiTryBuild, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
 
 type Kind = Node["kind"];
@@ -68,6 +69,7 @@ export function aiThink(sim: Sim, p: PlayerId) {
 
   const tally: Record<Kind, number> = { food: 0, wood: 0, gold: 0, stone: 0 };
   const job = (u: (typeof folks)[number]) => {
+    if (u.order.t === "attack" && u.order.kind === "animal") return "food";
     if (u.order.t !== "gather" && u.order.t !== "drop") return null;
     const id = u.order.node;
     return sim.nodes.find((n) => n.id === id)?.kind ?? null;
@@ -88,6 +90,13 @@ export function aiThink(sim: Sim, p: PlayerId) {
   for (const u of folks) {
     if (u.order.t !== "idle") continue;
     const need = shortest();
+    // deer and rabbits near home are quick food
+    const game = need === "food" && Math.random() < 0.5 ? sim.animals.find((a) => prey(a) && a.hp > 0 && Math.hypot(a.x - home.x, a.y - home.y) < 14) : undefined;
+    if (game) {
+      u.order = { t: "attack", kind: "animal", id: game.id, resume: null };
+      tally.food += 1;
+      continue;
+    }
     const node = nearestNode(need, home.x, home.y) ?? nearestNode("wood", home.x, home.y);
     if (!node) continue;
     orderGather(sim, [u], node.id);

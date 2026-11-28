@@ -10,7 +10,18 @@ import { GRID, nodeSpawns, terrainAt } from "../game/map";
 
 type G = CanvasRenderingContext2D;
 /** `margin`: pixels painted beyond the patch on each side */
-type Patch = { canvas: HTMLCanvasElement; res: number; used: number; margin: number };
+type Patch = { canvas: HTMLCanvasElement; res: number; used: number; margin: number; look: string };
+
+/** the season the ground is painted for (0 spring to 3 winter), and how much snow lies, in steps */
+const look = { season: 0, snow: 0, key: "0,0" };
+export function setGroundLook(season: number, snow: number) {
+  const steps = Math.round(Math.max(0, Math.min(1, snow)) * 6);
+  const key = `${season},${steps}`;
+  if (key === look.key) return;
+  look.season = season;
+  look.snow = steps / 6;
+  look.key = key;
+}
 
 const CHUNK = 8;
 /** extra pixels painted round each patch so neighbours join without seams */
@@ -203,6 +214,22 @@ function paint(tx: number, ty: number, res: number): HTMLCanvasElement {
         const k = ss(0.5, 1, v);
         r = 164 + 38 * k; gr = 206 + 22 * k; bl = 84 + 34 * k;
       }
+      // the meadow's colour in each season: warmer in summer, olive gold in autumn, faded in winter
+      if (look.season) {
+        const l = r * 0.3 + gr * 0.59 + bl * 0.11;
+        if (look.season === 1) {
+          r += (gr - r) * 0.07;
+          bl *= 0.93;
+        } else if (look.season === 2) {
+          r += (l * 1.25 - r) * 0.5;
+          gr += (l * 1.04 - gr) * 0.5;
+          bl += (l * 0.6 - bl) * 0.5;
+        } else {
+          r += (l * 0.96 - r) * 0.45;
+          gr += (l - gr) * 0.45;
+          bl += (l * 1.08 - bl) * 0.45;
+        }
+      }
       // paths of packed sandy earth
       const on = ss(0.44, 0.56, road);
       if (on > 0) {
@@ -239,6 +266,13 @@ function paint(tx: number, ty: number, res: number): HTMLCanvasElement {
         r += (wr - r) * sea;
         gr += (wg - gr) * sea;
         bl += (wb - bl) * sea;
+      }
+      // snow lying on the land, thicker in some places
+      if (look.snow > 0) {
+        const lie = Math.min(1, look.snow * (0.8 + brush * 0.35 + pt * 0.15)) * (1 - sea);
+        r += (238 - r) * lie;
+        gr += (243 - gr) * lie;
+        bl += (250 - bl) * lie;
       }
       const R = r < 0 ? 0 : r > 255 ? 255 : r | 0;
       const Gc = gr < 0 ? 0 : gr > 255 ? 255 : gr | 0;
@@ -289,11 +323,13 @@ function details(g: G, x: number, y: number, ox: number, oy: number, res: number
       const parts = 2 + Math.floor(hash(x, y, 19) * 3);
       const spots: [number, number, number][] = [];
       for (let i = 0; i < parts; i++) spots.push([fx + (hash(x, y, 70 + i) - 0.5) * 0.4, fy + (hash(x, y, 80 + i) - 0.5) * 0.25, 4.5 + hash(x, y, 90 + i) * 3.5]);
+      // the shrubs in each season: green, then rust in autumn, bare brown in winter
+      const shrub = [["#3f7d2e", "#5a9a3c", "#8cc35a"], ["#4a7a2c", "#669a3a", "#98c256"], ["#8a4a1e", "#b86a2a", "#e0a048"], ["#5e4e3e", "#7a6a56", "#9a8a72"]][look.season]!;
       for (const [sx, sy, r] of spots) blob(sx + 0.07, sy + 0.08, r + 1, "rgba(50,84,26,.22)");
-      for (const [sx, sy, r] of spots) blob(sx, sy, r, "#3f7d2e");
-      for (const [sx, sy, r] of spots) blob(sx - 0.03, sy - 0.04, r * 0.72, "#5a9a3c");
-      for (const [sx, sy, r] of spots) blob(sx - 0.05, sy - 0.07, r * 0.36, "#8cc35a");
-    } else if (h < 0.08) {
+      for (const [sx, sy, r] of spots) blob(sx, sy, r, shrub[0]!);
+      for (const [sx, sy, r] of spots) blob(sx - 0.03, sy - 0.04, r * 0.72, shrub[1]!);
+      for (const [sx, sy, r] of spots) blob(sx - 0.05, sy - 0.07, r * 0.36, look.snow > 0.3 ? "#f2f6fc" : shrub[2]!);
+    } else if (h < 0.08 && look.season !== 3) {
       const colors = ["#fff8e6", "#ffe27a", "#f4b0c4", "#d2c4ff"];
       const c = colors[Math.floor(hash(x, y, 12) * colors.length)]!;
       for (let i = 0; i < 4; i++) blob(0.2 + hash(x, y, 50 + i) * 0.6, 0.2 + hash(x, y, 60 + i) * 0.6, 1.3, c);
@@ -357,9 +393,18 @@ export function drawGround(g: G, x0: number, y0: number, x1: number, y1: number,
     for (let cx = cx0; cx <= cx1; cx++) {
       const key = `${cx},${cy},${res}`;
       let p = patches.get(key);
+      // painted for another season: painted again when there is time, and shown as it was meanwhile
+      if (p && p.look !== look.key) {
+        if (performance.now() < budgetUntil) {
+          pixelsKept -= p.canvas.width * p.canvas.height;
+          p.canvas.width = p.canvas.height = 0;
+          patches.delete(key);
+          p = undefined;
+        } else whole = false;
+      }
       if (!p && (rush || performance.now() < budgetUntil)) {
         const t0 = performance.now();
-        p = { canvas: paint(cx * CHUNK, cy * CHUNK, res), res, used: frameNo, margin: M };
+        p = { canvas: paint(cx * CHUNK, cy * CHUNK, res), res, used: frameNo, margin: M, look: look.key };
         paintStats.n++;
         paintStats.ms += performance.now() - t0;
         keep(key, p);

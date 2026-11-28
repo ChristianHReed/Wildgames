@@ -32,6 +32,7 @@ import {
 } from "./content";
 import { BASES, GRID, assertMap, nodeSpawns, tileChar } from "./map";
 import { findPath } from "./path";
+import { BEASTS, animalById, daylight, freshSky, hurtAnimal, nearestBeast, prey, seasonOf, spawnWild, stepWild, type Animal, type AnimalKind, type Sky, type WildPlan } from "./wild";
 
 export type PlayerId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export const IDS: readonly PlayerId[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -43,6 +44,9 @@ export type Mode = "duel" | "solo" | "online";
 /** partners: for each extra seat after the kingdoms, the kingdom it helps run (co-op) */
 export type Setup = { ai?: boolean[]; styles?: number[]; level?: number; partners?: number[] };
 export type Phase = "menu" | "play" | "pause" | "end";
+
+/** what can be attacked: people, buildings and wild animals */
+export type Target = "unit" | "building" | "animal";
 
 export type Order =
   | { t: "idle" }
@@ -56,7 +60,7 @@ export type Order =
   | { t: "unload"; x: number; y: number; lx: number; ly: number }
   | {
       t: "attack";
-      kind: "unit" | "building";
+      kind: Target;
       id: number;
       resume: { x: number; y: number; hunt: boolean } | null;
       /** order to return to once a wall in the way is down */
@@ -95,7 +99,7 @@ export type Unit = {
 };
 
 /** A blow or a shot, and where it came from. */
-export type Hit = { kind: "unit" | "building"; id: number; at: number };
+export type Hit = { kind: Target; id: number; at: number };
 
 export type Building = {
   id: number;
@@ -127,6 +131,10 @@ export type Node = {
   farm: boolean;
   /** fish: only boats can gather it, and it does not block the water */
   sea: boolean;
+  /** a hunted animal's carcass: quick food, and people walk over it */
+  meat?: AnimalKind;
+  /** when it grew back (or fell, for a carcass), so it can be shown growing */
+  grew?: number;
 };
 
 export type Arrow = {
@@ -136,12 +144,12 @@ export type Arrow = {
   ty: number;
   owner: PlayerId;
   dmg: number;
-  kind: "unit" | "building";
+  kind: Target;
   id: number;
   /** a bombard's cannonball */
   ball?: boolean;
   /** who shot it */
-  src?: { kind: "unit" | "building"; id: number };
+  src?: { kind: Target; id: number };
 };
 
 export type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number };
@@ -219,6 +227,11 @@ export type Sim = {
   units: Unit[];
   buildings: Building[];
   nodes: Node[];
+  /** the wild animals, and the weather; how many of each animal the map keeps, and the season they last came back in */
+  animals: Animal[];
+  sky: Sky;
+  wildPlan: WildPlan;
+  wildSeason: number;
   arrows: Arrow[];
   particles: Particle[];
   floaters: Floater[];
@@ -280,6 +293,10 @@ export function createSim(): Sim {
     units: [],
     buildings: [],
     nodes: [],
+    animals: [],
+    sky: freshSky(),
+    wildPlan: { deer: 0, rabbit: 0, boar: 0, wolf: 0 },
+    wildSeason: 0,
     arrows: [],
     particles: [],
     floaters: [],
@@ -396,6 +413,7 @@ export function unitStats(sim: Sim, p: PlayerId, kind: UnitKind) {
 function uid(sim: Sim) {
   return sim.nextId++;
 }
+export const newId = uid;
 
 /** A co-op partner shares its kingdom's stock, upgrades, prices and sight: the very same objects. */
 export function linkPartners(sim: Sim) {
@@ -460,6 +478,7 @@ export function rebuild(sim: Sim) {
       spawnUnit(sim, owner, "villager", tc.x + dx, north ? tc.y + dy : tc.y + 3 - dy);
     }
   }
+  spawnWild(sim);
   sim.needFocus = true;
   sim.uiDirty = true;
 }
@@ -619,7 +638,7 @@ function occupancy(sim: Sim) {
   let c = gridCache.get(sim);
   if (c && c.ver === sim.mapVer) return c;
   const grid = waterMask().slice();
-  for (const n of sim.nodes) if (!n.farm && !n.sea && n.amount > 0) grid[n.y * COLS + n.x] = 1;
+  for (const n of sim.nodes) if (!n.farm && !n.sea && !n.meat && n.amount > 0) grid[n.y * COLS + n.x] = 1;
   for (const b of sim.buildings) {
     if (b.hp <= 0) continue;
     const spec = BUILDINGS[b.kind];
@@ -973,13 +992,13 @@ function separate(sim: Sim) {
   }
 }
 
-function ping(sim: Sim, name: string) {
+export function ping(sim: Sim, name: string) {
   if (sim.sfxCd > 0) return;
   sim.fxQueue.push(name);
   sim.sfxCd = 0.07;
 }
 
-function burst(sim: Sim, x: number, y: number, color: string, n: number) {
+export function burst(sim: Sim, x: number, y: number, color: string, n: number) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2;
     const s = 0.4 + Math.random() * 1.6;
@@ -997,7 +1016,7 @@ function burst(sim: Sim, x: number, y: number, color: string, n: number) {
   if (sim.particles.length > 180) sim.particles.splice(0, sim.particles.length - 180);
 }
 
-function floatText(sim: Sim, x: number, y: number, text: string, color: string) {
+export function floatText(sim: Sim, x: number, y: number, text: string, color: string) {
   sim.floaters.push({ x, y, text, life: 0.9, color });
   if (sim.floaters.length > 48) sim.floaters.splice(0, sim.floaters.length - 48);
 }
@@ -1020,7 +1039,7 @@ function destroyBuilding(sim: Sim, b: Building) {
   }
 }
 
-function hurtUnit(sim: Sim, u: Unit, dmg: number, src?: { kind: "unit" | "building"; id: number }) {
+export function hurtUnit(sim: Sim, u: Unit, dmg: number, src?: { kind: Target; id: number }) {
   if (src) u.hitBy = { ...src, at: sim.clock };
   if (u.kind !== "ram" && SOLDIERS.includes(u.kind)) {
     if (has(sim, u.owner, "armor")) dmg *= 0.8;
@@ -1044,7 +1063,7 @@ function hurtUnit(sim: Sim, u: Unit, dmg: number, src?: { kind: "unit" | "buildi
   }
 }
 
-function hurtBuilding(sim: Sim, b: Building, dmg: number, from: PlayerId, src?: { kind: "unit" | "building"; id: number }) {
+function hurtBuilding(sim: Sim, b: Building, dmg: number, from: PlayerId, src?: { kind: Target; id: number }) {
   if (src) b.hitBy = { ...src, at: sim.clock };
   b.hp -= dmg;
   floatText(sim, b.tx + BUILDINGS[b.kind].w / 2, b.ty, String(Math.round(dmg)), "#e2b045");
@@ -1053,11 +1072,11 @@ function hurtBuilding(sim: Sim, b: Building, dmg: number, from: PlayerId, src?: 
   if (b.hp <= 0) destroyBuilding(sim, b);
 }
 
-function launchArrow(sim: Sim, owner: PlayerId, x: number, y: number, kind: "unit" | "building", id: number, dmg: number, ball = false, src?: { kind: "unit" | "building"; id: number }) {
+function launchArrow(sim: Sim, owner: PlayerId, x: number, y: number, kind: Target, id: number, dmg: number, ball = false, src?: { kind: Target; id: number }) {
   let tx = x;
   let ty = y;
-  if (kind === "unit") {
-    const u = unitById(sim, id);
+  if (kind === "unit" || kind === "animal") {
+    const u = kind === "unit" ? unitById(sim, id) : animalById(sim, id);
     if (!u) return;
     tx = u.x;
     ty = u.y;
@@ -1087,8 +1106,12 @@ function nearestEnemy(sim: Sim, u: Unit, radius: number) {
 }
 
 /** The enemy behind a blow, if this unit can get at them. */
-function answerable(sim: Sim, u: Unit, hit: { kind: "unit" | "building"; id: number }): Unit | Building | null {
+function answerable(sim: Sim, u: Unit, hit: { kind: Target; id: number }): Unit | Building | Animal | null {
   const range = unitStats(sim, u.owner, u.kind).range;
+  if (hit.kind === "animal") {
+    const a = animalById(sim, hit.id);
+    return a && !naval(u.kind) && Math.hypot(a.x - u.x, a.y - u.y) < 12 ? a : null;
+  }
   if (hit.kind === "unit") {
     const o = unitById(sim, hit.id);
     if (!o || o.hp <= 0 || o.aboard || allied(sim, u.owner, o.owner)) return null;
@@ -1110,7 +1133,7 @@ const SENTRY_REACH = 12;
 /** A sentry looks for its own side's buildings and people under attack near its post, and goes to help. */
 function defend(sim: Sim, u: Unit) {
   const home = u.post ?? { x: u.x, y: u.y };
-  let best: { kind: "unit" | "building"; id: number } | null = null;
+  let best: { kind: Target; id: number } | null = null;
   let bd = SENTRY_REACH;
   const consider = (hit: Hit | undefined, d: number) => {
     if (!hit || sim.clock - hit.at > 4 || d >= bd) return;
@@ -1129,7 +1152,7 @@ function defend(sim: Sim, u: Unit) {
     if (o === u || o.hp <= 0 || !o.hitBy || !allied(sim, u.owner, o.owner)) continue;
     consider(o.hitBy, Math.hypot(o.x - home.x, o.y - home.y));
   }
-  const go = best as { kind: "unit" | "building"; id: number } | null;
+  const go = best as { kind: Target; id: number } | null;
   if (go) {
     u.order = { t: "attack", kind: go.kind, id: go.id, resume: { x: home.x, y: home.y, hunt: true } };
     u.path = [];
@@ -1329,11 +1352,13 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
     const hit = u.hitBy;
     u.answered = hit.at;
     const o = u.order;
-    if (sim.clock - hit.at < 3 && fights(u.kind) && (o.t === "idle" || (o.t === "move" && o.hunt) || (o.t === "attack" && o.kind === "building" && hit.kind === "unit"))) {
+    // Folk turn on a wild animal that goes for them, then get back to work
+    const folkVsBeast = hit.kind === "animal" && u.kind === "villager" && o.t !== "board" && !(o.t === "attack" && o.kind === "animal");
+    if (sim.clock - hit.at < 3 && (folkVsBeast || (fights(u.kind) && (o.t === "idle" || (o.t === "move" && o.hunt) || (o.t === "attack" && o.kind === "building" && hit.kind !== "building"))))) {
       const foe = answerable(sim, u, hit);
       if (foe) {
-        const resume = o.t === "move" ? { x: o.x, y: o.y, hunt: true } : o.t === "idle" ? { x: u.x, y: u.y, hunt: true } : null;
-        u.order = { t: "attack", kind: hit.kind, id: hit.id, resume, after: o.t === "attack" ? o : undefined };
+        const resume = folkVsBeast ? null : o.t === "move" ? { x: o.x, y: o.y, hunt: true } : o.t === "idle" ? { x: u.x, y: u.y, hunt: true } : null;
+        u.order = { t: "attack", kind: hit.kind, id: hit.id, resume, after: o.t === "attack" || (folkVsBeast && o.t !== "idle") ? o : undefined };
         u.path = [];
         u.goalKey = "";
       }
@@ -1343,15 +1368,19 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
   if (u.order.t === "idle" && fights(u.kind)) {
     const foe = nearestEnemy(sim, u, ship ? spec.range + 0.2 : Math.max(3.3, spec.range + 0.6));
     if (foe) u.order = { t: "attack", kind: "unit", id: foe.id, resume: u.sentry ? { x: u.x, y: u.y, hunt: true } : null };
+    // soldiers deal with wolves and angry boar that come near
+    const beast = foe || ship ? null : nearestBeast(sim, u.x, u.y, Math.max(3.6, spec.range + 0.6));
+    if (beast) u.order = { t: "attack", kind: "animal", id: beast.id, resume: { x: u.x, y: u.y, hunt: true } };
   }
 
   if (u.sentry && u.order.t === "idle" && fights(u.kind)) defend(sim, u);
 
   if (u.order.t === "move" && u.order.hunt && fights(u.kind)) {
     const foe = nearestEnemy(sim, u, 4.4);
+    const beast = foe || ship ? null : nearestBeast(sim, u.x, u.y, 4.4);
     if (foe) {
       u.order = { t: "attack", kind: "unit", id: foe.id, resume: { x: u.order.x, y: u.order.y, hunt: true } };
-    }
+    } else if (beast) u.order = { t: "attack", kind: "animal", id: beast.id, resume: { x: u.order.x, y: u.order.y, hunt: true } };
   }
 
   if (u.order.t === "move" && u.order.hunt && u.kind !== "villager" && !unarmed(u.kind)) {
@@ -1377,7 +1406,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       if (u.carryType !== n.kind) u.carry = 0;
       const rate = (n.sea
         ? FISH_RATE * (has(sim, u.owner, "nets") ? 1.4 : 1)
-        : (n.farm ? FARM_RATE : GATHER[n.kind]) * (has(sim, u.owner, "tools") ? 1.3 : 1)) * workBonus(sim, u.owner, n);
+        : (n.farm ? FARM_RATE * (seasonOf(sim.clock) === 3 ? 0.75 : 1) : GATHER[n.kind] * (n.meat ? 1.3 : 1)) * (has(sim, u.owner, "tools") ? 1.3 : 1)) * workBonus(sim, u.owner, n);
       const space = Math.max(0, spec.carry - u.carry);
       let got = Math.min(space, rate * dt);
       if (!n.farm) got = Math.min(got, n.amount);
@@ -1388,6 +1417,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       if (u.carry >= spec.carry - 0.01) u.order = { t: "drop", node: n.id };
       if (!n.farm && n.amount <= 0) {
         sim.mapVer++;
+        n.grew = sim.clock;
         burst(sim, n.x + 0.5, n.y + 0.5, "#6b8f4e", 6);
         if (u.carry > 0) u.order = { t: "drop", node: n.id };
         else u.order = { t: "idle" };
@@ -1487,6 +1517,32 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
 
   if (u.order.t === "attack") {
     const resume = u.order.resume;
+    if (u.order.kind === "animal") {
+      const target = animalById(sim, u.order.id);
+      if (!target || ship) {
+        u.order = u.order.after ?? (resume ? { t: "move", ...resume } : { t: "idle" });
+        return;
+      }
+      // Folk hunt with thrown spears
+      const folk = u.kind === "villager";
+      const range = folk ? 2.8 : spec.range;
+      const d = Math.hypot(target.x - u.x, target.y - u.y);
+      u.fx = target.x - u.x;
+      u.fy = target.y - u.y;
+      if (d <= range + 0.25) {
+        u.path = [];
+        if (u.cd <= 0) {
+          const dmg = folk ? 6 : spec.dmg;
+          if (folk || shoots(u.kind)) launchArrow(sim, u.owner, u.x, u.y, "animal", target.id, dmg, false, { kind: "unit", id: u.id });
+          else hurtAnimal(sim, target, dmg, u);
+          u.cd = spec.cd;
+        }
+      } else if (d > 16 && !u.order.after) {
+        // it got away
+        u.order = resume ? { t: "move", ...resume } : { t: "idle" };
+      } else moveToward(sim, u, target.x, target.y, dt);
+      return;
+    }
     if (u.order.kind === "unit") {
       const target = unitById(sim, u.order.id);
       if (!target) {
@@ -1635,11 +1691,15 @@ function stepBuildings(sim: Sim, dt: number) {
     }
     if (spec.attack && b.cd > 0) b.cd -= dt;
     if (spec.attack && b.cd <= 0) {
-      let best: { kind: "unit" | "building"; id: number; d: number } | null = null;
+      let best: { kind: Target; id: number; d: number } | null = null;
       for (const u of sim.units) {
         if (u.hp <= 0 || u.aboard || allied(sim, b.owner, u.owner)) continue;
         const d = Math.hypot(u.x - (b.tx + spec.w / 2), u.y - (b.ty + spec.h / 2));
         if (d <= spec.attack.range && (!best || d < best.d)) best = { kind: "unit", id: u.id, d };
+      }
+      if (!best) {
+        const beast = nearestBeast(sim, b.tx + spec.w / 2, b.ty + spec.h / 2, spec.attack.range);
+        if (beast) best = { kind: "animal", id: beast.id, d: 0 };
       }
       if (!best && b.kind === "tower") {
         for (const o of sim.buildings) {
@@ -1659,8 +1719,8 @@ function stepBuildings(sim: Sim, dt: number) {
 function stepArrows(sim: Sim, dt: number) {
   for (const a of sim.arrows) {
     const speed = a.ball ? 6.5 : 9;
-    if (a.kind === "unit") {
-      const u = unitById(sim, a.id);
+    if (a.kind === "unit" || a.kind === "animal") {
+      const u = a.kind === "unit" ? unitById(sim, a.id) : animalById(sim, a.id);
       if (u) {
         a.tx = u.x;
         a.ty = u.y;
@@ -1673,6 +1733,10 @@ function stepArrows(sim: Sim, dt: number) {
       if (a.kind === "unit") {
         const u = unitById(sim, a.id);
         if (u) hurtUnit(sim, u, a.dmg, a.src);
+      } else if (a.kind === "animal") {
+        const beast = animalById(sim, a.id);
+        const by = a.src?.kind === "unit" ? unitById(sim, a.src.id) : undefined;
+        if (beast) hurtAnimal(sim, beast, a.dmg, by);
       } else {
         const b = buildingById(sim, a.id);
         if (b) hurtBuilding(sim, b, a.dmg, a.owner, a.src);
@@ -1705,7 +1769,7 @@ export function setAlliance(sim: Sim, a: PlayerId, b: PlayerId, on: boolean) {
   sim.mapVer++;
   if (on) {
     // lay down arms: drop any attack the new friends had on each other
-    const owner = (kind: "unit" | "building", id: number) => (kind === "unit" ? unitById(sim, id)?.owner : buildingById(sim, id)?.owner);
+    const owner = (kind: Target, id: number) => (kind === "unit" ? unitById(sim, id)?.owner : kind === "building" ? buildingById(sim, id)?.owner : undefined);
     for (const u of sim.units) {
       if (u.order.t !== "attack" || (u.owner !== a && u.owner !== b)) continue;
       const them = owner(u.order.kind, u.order.id);
@@ -1829,6 +1893,7 @@ export function step(sim: Sim, dt: number) {
   stepBuildings(sim, dt);
   settlePrices(sim, dt);
   stepArrows(sim, dt);
+  stepWild(sim, dt);
   sim.units = sim.units.filter((u) => u.hp > 0);
   const standing = sim.buildings.length;
   sim.buildings = sim.buildings.filter((b) => b.hp > 0);
@@ -1870,6 +1935,7 @@ export function step(sim: Sim, dt: number) {
 }
 
 export function updateVision(sim: Sim) {
+  const night = 0.8 + 0.2 * daylight(sim.clock);
   for (const p of IDS) sim.visible[p].fill(0);
   const players = IDS.slice(0, sim.count);
   const mark = (owner: PlayerId, x: number, y: number, r: number) => {
@@ -1896,7 +1962,8 @@ export function updateVision(sim: Sim) {
   };
   for (const u of sim.units) {
     if (u.hp <= 0) continue;
-    mark(u.owner, u.x, u.y, UNITS[u.kind].vision);
+    // people see less far at night
+    mark(u.owner, u.x, u.y, UNITS[u.kind].vision * (naval(u.kind) ? 1 : night));
   }
   for (const b of sim.buildings) {
     if (b.hp <= 0) continue;
@@ -1957,6 +2024,15 @@ function pick(sim: Sim, wx: number, wy: number) {
       building = b;
     }
   }
+  let animal: Animal | null = null;
+  let ad = 0.7;
+  for (const a of sim.animals) {
+    const d = Math.hypot(a.x - wx, a.y - wy);
+    if (a.hp > 0 && d < ad && d < ud) {
+      ad = d;
+      animal = a;
+    }
+  }
   let node: Node | null = null;
   let nd = 0.8;
   for (const n of sim.nodes) {
@@ -1969,8 +2045,16 @@ function pick(sim: Sim, wx: number, wy: number) {
       node = n;
     }
   }
-  return { unit, building, node };
+  return { unit, building, node, animal };
 }
+
+/** what a tap on a wild animal says, when nobody who could hunt it is chosen */
+const BEAST_NOTES: Record<AnimalKind, string> = {
+  deer: "Deer: send Folk to hunt it for food",
+  rabbit: "Rabbit: a little food for Folk who catch it",
+  boar: "Boar: it fights back. Send several Folk, or soldiers",
+  wolf: "Wolf: dangerous to Folk. Send soldiers",
+};
 
 export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number) {
   if (sim.phase !== "play") return;
@@ -1985,6 +2069,7 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number) {
   if (hit.unit && hit.unit.owner !== sim.lead[p] && !canSee(sim, p, hit.unit.x, hit.unit.y)) hit.unit = null;
   if (hit.building && hit.building.owner !== sim.lead[p] && !(hit.building.seen & (1 << sim.lead[p]))) hit.building = null;
   if (hit.node?.farm && farmOwner(sim, hit.node) !== p) hit.node = null;
+  if (hit.animal && !canSee(sim, p, hit.animal.x, hit.animal.y)) hit.animal = null;
   const sel = selectedUnits(sim, p);
   if (hit.unit && hit.unit.owner === sim.lead[p] && hit.unit.kind === "transport" && sel.some((u) => !naval(u.kind))) {
     orderBoard(sim, p, hit.unit, sel.filter((u) => !naval(u.kind)));
@@ -2022,6 +2107,21 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number) {
   if (trainer && !(hit.building && hit.building.owner === sim.lead[p]) && !(hit.unit && hit.unit.owner === sim.lead[p])) {
     const n = hit.node && !hit.node.farm ? hit.node : null;
     return setRally(sim, p, trainer, wx, wy, n);
+  }
+  // a wild animal: Folk hunt it, soldiers attack it
+  if (hit.animal && !hit.unit && !(hit.building && hit.building.owner === sim.lead[p])) {
+    const hunters = sel.filter((u) => !naval(u.kind) && u.kind !== "ram" && !unarmed(u.kind));
+    if (!hunters.length) {
+      setNote(sim, p, BEAST_NOTES[hit.animal.kind]);
+      return;
+    }
+    for (const u of hunters) {
+      u.order = { t: "attack", kind: "animal", id: hit.animal.id, resume: null };
+      u.path = [];
+      u.goalKey = "";
+    }
+    sim.uiDirty = true;
+    return;
   }
   if (hit.building && hit.building.owner === sim.lead[p]) {
     const folks = sel.filter((u) => u.kind === "villager");

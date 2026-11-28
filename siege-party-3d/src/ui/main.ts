@@ -11,6 +11,7 @@ import { PIXEL, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
 import { View3d } from "./3d/view";
 import { soundscape } from "./sound";
+import { drawWeather, worldLine } from "./weather";
 import { MapPreview } from "./3d/preview";
 import { chooseSize, loadPlayers, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
 import { sizePicker } from "./sizes";
@@ -404,7 +405,7 @@ function hud(p: PlayerId, s: SideSnap) {
     else if (BUILDINGS[b.kind].trains?.length) info += b.rally ? " · tap the map to move the flag, or this building to clear it" : " · tap the map to choose where new units go";
   } else if (s.selCount) {
     const todo = {
-      folk: "tap a resource, a damaged building or the ground", boats: "tap fish or water", host: "tap an enemy or where to go", mix: "tap where to go", none: "", hall: "",
+      folk: "tap a resource, an animal to hunt, a damaged building or the ground", boats: "tap fish or water", host: "tap an enemy or where to go", mix: "tap where to go", none: "", hall: "",
       carrier: s.load ? "tap a shore to land them" : "pick your people, then tap this boat to board",
     };
     info = s.hold ? `${s.selName} · ${s.load}/${s.hold} aboard · ${s.load ? "tap a shore to land them" : todo[s.sel]}` : `${s.selName} · ${todo[s.sel]}`;
@@ -954,6 +955,7 @@ let hudAt = 0;
 let netAt = 0;
 let miniAt = 0;
 let was = sim.phase;
+let worldShown = "";
 function frame(now: number) {
   if (!use3d) groundFrame();
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -986,6 +988,7 @@ function frame(now: number) {
       if (q.v3) {
         q.v3.render(sim, q.p, q.zoom);
         q.v3.overlay(q.fg, sim, q.p, (u) => unitStats(sim, u.owner, u.kind).hp);
+        drawWeather(q.fg, sim, q.w, q.h, now);
       } else render(q.g, q.fg, sim, q.p, q.w, q.h, q.zoom, (u) => unitStats(sim, u.owner, u.kind).hp);
     }
     if (now - miniAt > 250) {
@@ -1001,6 +1004,8 @@ function frame(now: number) {
   }
   const mm = Math.floor(sim.clock / 60);
   $("#clock").textContent = `${mm}:${String(Math.floor(sim.clock % 60)).padStart(2, "0")}`;
+  const line = sim.phase === "menu" ? "" : worldLine(sim);
+  if (line !== worldShown) $("#world").textContent = worldShown = line;
   requestAnimationFrame(frame);
 }
 layout();

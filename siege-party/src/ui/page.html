@@ -59,6 +59,7 @@ button.alert{border-color:#f2c230;box-shadow:inset 0 0 0 1px #f2c230}
 #mid{grid-area:mid;display:flex;align-items:center;justify-content:center;gap:12px;background:linear-gradient(#211a12,#140f0b)}
 #mid button{height:26px;padding:0 18px}
 #clock{font-variant-numeric:tabular-nums;min-width:44px;text-align:center;color:#c9bda0}
+#world{font-size:12px;color:#b8ad92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #overlay{position:absolute;inset:0;background:#0d100bd9;display:flex;overflow:auto;padding:16px;z-index:2;touch-action:pan-y}
 #overlay[hidden],.toast[hidden]{display:none}
 #overlay button{touch-action:pan-y}
@@ -122,7 +123,7 @@ button.alert{border-color:#f2c230;box-shadow:inset 0 0 0 1px #f2c230}
 <body>
 <div id="stage">
   <template id="seat"><section class="panel"><div class="map"><canvas></canvas><canvas class="fx"></canvas><canvas class="mini" aria-label="Minimap"></canvas><button type="button" class="zoom" aria-label="Zoom">−</button><div class="gone" hidden>Your Hall has fallen</div><div class="toast" hidden></div></div><div class="hud"><div class="res"></div><div class="info"></div><div class="actions"></div><div class="groups"></div></div></section></template>
-  <div id="mid"><span id="clock">0:00</span><button type="button" id="pause">Pause</button></div>
+  <div id="mid"><span id="clock">0:00</span><span id="world"></span><button type="button" id="pause">Pause</button></div>
   <div id="overlay"></div>
 </div>
 <script>/*GAME*/</script>

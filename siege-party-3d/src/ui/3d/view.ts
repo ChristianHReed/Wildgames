@@ -5,10 +5,11 @@
 import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, isNorth, type BuildingKind } from "../../game/content";
 import { GRID } from "../../game/map";
 import { ageOf, canSee, maxHp as fullHp, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
+import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
 import { invert, lookAt, mul, norm, ortho, perspective, program, project, type GL, type M4, type Prog, type Vec } from "./gl";
 import { Mesh, STRIDE, hash } from "./mesh";
 import {
-  HORSE_PIVOT, PERSON_PIVOT, arrowModel, buildingModel, decorModel, fishModel, nodeModel, personModel, rallyModel, ramModel, riderModel,
+  BEAST_PIVOT, HORSE_PIVOT, PERSON_PIVOT, arrowModel, beastModel, buildingModel, decorModel, fishModel, nodeModel, personModel, rallyModel, ramModel, riderModel,
   scaffold, shipModel, siteModel, stumpModel, treeModel, bigFlagModel,
 } from "./models";
 import * as S from "./shaders";
@@ -21,6 +22,47 @@ const SUN_COL: Vec = [0.7, 0.63, 0.52];
 const SKY: Vec = [0.44, 0.49, 0.58];
 const BOUNCE: Vec = [0.36, 0.34, 0.28];
 const BG: Vec = [0.55, 0.72, 0.8];
+
+const lerp3 = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const times = (a: Vec, k: number | Vec): Vec => (typeof k === "number" ? [a[0] * k, a[1] * k, a[2] * k] : [a[0] * k[0], a[1] * k[1], a[2] * k[2]]);
+/** how much each weather hides the sun */
+const OVERCAST: Record<string, number> = { clear: 0, cloudy: 0.45, rain: 0.68, storm: 0.85, snow: 0.55, fog: 0.4 };
+
+/**
+ * The light of this moment: the sun crossing from east to west through the day, warm at dawn
+ * and dusk, a cool moon at night, dimmed by cloud and rain, tinted by the season.
+ */
+export function lightOf(sim: Sim) {
+  const t = dayTime(sim.clock);
+  const day = daylight(sim.clock);
+  const h = sunHeight(sim.clock);
+  // the sun's way across the sky, kept fairly high so shadows stay short and readable
+  const swing = (t - 0.5) * 2.2;
+  const up = 0.55 + Math.max(0, h) * 0.3;
+  const sunDir = norm([-0.5 - Math.sin(swing) * 0.55, up, 0.42 - Math.cos(swing) * 0.05]);
+  const moonDir = norm([0.45, 0.85, 0.3]);
+  const sun = norm(lerp3(moonDir, sunDir, Math.min(1, day * 1.4)));
+  const warm = Math.max(0, 1 - Math.abs(h + 0.35) / 0.5) * day;
+  let sunCol = lerp3([0.2, 0.25, 0.4], SUN_COL, day);
+  sunCol = lerp3(sunCol, [0.82, 0.5, 0.32], warm * 0.6);
+  let sky = lerp3([0.15, 0.19, 0.31], SKY, day);
+  sky = lerp3(sky, [0.46, 0.4, 0.48], warm * 0.35);
+  let bounce = lerp3([0.09, 0.1, 0.13], BOUNCE, day);
+  let bg = lerp3([0.12, 0.16, 0.26], BG, day);
+  // cloud and rain hide the sun and grey the sky
+  const over = (OVERCAST[sim.sky.kind] ?? 0) * sim.sky.k;
+  sunCol = times(sunCol, 1 - over * 0.7);
+  const grey: Vec = times([0.52, 0.54, 0.58], 0.35 + 0.65 * day);
+  sky = lerp3(sky, grey, over * 0.55);
+  bounce = times(bounce, 1 + over * 0.15);
+  bg = lerp3(bg, times(grey, 1.1), over * 0.6);
+  // a warmer summer, a cooler winter
+  const [, summer, , winter] = seasonMix(sim.clock);
+  const tint: Vec = [1 + summer * 0.02 - winter * 0.05, 1, 1 - summer * 0.03 + winter * 0.06];
+  sunCol = times(sunCol, tint);
+  const haze = sim.sky.kind === "fog" ? 0.38 * sim.sky.k : sim.sky.kind === "rain" || sim.sky.kind === "storm" ? 0.1 * sim.sky.k : sim.sky.kind === "snow" ? 0.12 * sim.sky.k : 0;
+  return { sun, sunCol, sky, bounce, bg, haze, flash: sim.sky.flash * 0.6, season: seasonMix(sim.clock), snow: sim.sky.snow };
+}
 const INST = 12;
 /** the team colour slot of things nobody owns: trees, rocks, fish */
 const NOBODY = MAX_SEATS;
@@ -420,7 +462,9 @@ export class View3d {
     // the sun's view: fit round what the camera sees
     const cx = (r.x0 + r.x1) / 2;
     const cz = (r.z0 + r.z1) / 2;
-    const lview = lookAt([cx + SUN[0] * 40, SUN[1] * 40, cz + SUN[2] * 40], [cx, 0, cz], [0, 1, 0]);
+    const light = lightOf(sim);
+    const SUNV = light.sun;
+    const lview = lookAt([cx + SUNV[0] * 40, SUNV[1] * 40, cz + SUNV[2] * 40], [cx, 0, cz], [0, 1, 0]);
     let lx0 = Infinity, lx1 = -Infinity, ly0 = Infinity, ly1 = -Infinity;
     for (const [x, z] of r.pts) for (const y of [0, 3]) {
       const q = project(lview, x!, y, z!);
@@ -482,16 +526,20 @@ export class View3d {
     // the view
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(BG[0], BG[1], BG[2], 1);
+    gl.clearColor(light.bg[0], light.bg[1], light.bg[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const common = (pr: Prog) => {
       gl.useProgram(pr.p);
       gl.uniformMatrix4fv(pr.u("uVP"), false, this.vp);
       gl.uniformMatrix4fv(pr.u("uLVP"), false, lvp);
-      gl.uniform3fv(pr.u("uSun"), SUN);
-      gl.uniform3fv(pr.u("uSunCol"), SUN_COL);
-      gl.uniform3fv(pr.u("uSky"), SKY);
-      gl.uniform3fv(pr.u("uBounce"), BOUNCE);
+      gl.uniform3fv(pr.u("uSun"), SUNV);
+      gl.uniform3fv(pr.u("uSunCol"), light.sunCol);
+      gl.uniform3fv(pr.u("uSky"), light.sky);
+      gl.uniform3fv(pr.u("uBounce"), light.bounce);
+      gl.uniform4fv(pr.u("uSeason"), light.season);
+      gl.uniform1f(pr.u("uSnow"), light.snow);
+      gl.uniform1f(pr.u("uHaze"), light.haze);
+      gl.uniform1f(pr.u("uFlash"), light.flash);
       gl.uniform3fv(pr.u("uEye"), this.eye);
       gl.uniform2f(pr.u("uMap"), COLS, ROWS);
       gl.uniform1f(pr.u("uTime"), sim.clock);
@@ -522,6 +570,7 @@ export class View3d {
     gl.uniform1i(this.prog.decor.u("uOcc"), 2);
     gl.uniform2f(this.prog.decor.u("uMapD"), COLS, ROWS);
     gl.uniform1f(this.prog.decor.u("uTimeD"), sim.clock);
+    gl.uniform1f(this.prog.decor.u("uSnowD"), light.snow);
     const near = this.ppt > 18;
     for (const d of this.decorVao) {
       if (!near && d.d.kind !== 4 && d.d.kind !== 3) continue;
@@ -614,19 +663,30 @@ export class View3d {
         }
         continue;
       }
+      if (n.meat) {
+        // a carcass, shrinking as it is cut up
+        if (n.amount <= 0) continue;
+        const kind = n.meat;
+        const left = Math.min(1, n.amount / BEASTS[kind].food);
+        const sz = kind === "rabbit" ? 1.2 : kind === "deer" ? 1.45 : 1.35;
+        put(`carcass${kind}`, () => beastModel(kind, true), n.x + 0.5, y, n.y + 0.5, h2 * 6.3, sz * (0.6 + 0.4 * left), NOBODY);
+        continue;
+      }
+      // something grown back starts small
+      const grow = n.grew !== undefined && n.amount > 0 ? Math.min(1, 0.2 + (sim.clock - n.grew) / 5) : 1;
       if (n.kind === "wood") {
         if (n.amount <= 0) {
           put("stump", stumpModel, x, y, z, h2 * 6.3, 1, NOBODY);
           continue;
         }
         const t = h1 < 0.42 ? 0 : h1 < 0.72 ? 1 : h1 < 0.86 ? 2 : 3;
-        put(`tree${t}`, () => treeModel(t), x, y, z, h2 * 6.3, 0.85 + hash(n.x, n.y, 5) * 0.35, NOBODY);
+        put(`tree${t}`, () => treeModel(t), x, y, z, h2 * 6.3, (0.85 + hash(n.x, n.y, 5) * 0.35) * grow, NOBODY);
         continue;
       }
       if (n.amount <= 0) continue;
       const full = n.kind === "food" ? 220 : n.kind === "gold" ? 400 : 340;
       const v = (h1 * 3) | 0;
-      put(`node${n.kind}${v}`, () => nodeModel(n.kind as "food", v), n.x + 0.5, y, n.y + 0.5, h2 * 6.3, 0.75 + 0.45 * Math.min(1, n.amount / full), NOBODY);
+      put(`node${n.kind}${v}`, () => nodeModel(n.kind as "food", v), n.x + 0.5, y, n.y + 0.5, h2 * 6.3, (0.75 + 0.45 * Math.min(1, n.amount / full)) * grow, NOBODY);
     }
     // buildings
     const walls = new Set<number>();
@@ -672,6 +732,19 @@ export class View3d {
       if (!inView(u.x, u.y, 1)) continue;
       if (u.owner !== sim.lead[p] && !canSee(sim, p, u.x, u.y)) continue;
       this.unit(sim, u, put, nodeById);
+    }
+    // wild animals
+    for (const a of sim.animals) {
+      if (a.hp <= 0 || !inView(a.x, a.y, 1) || !canSee(sim, p, a.x, a.y)) continue;
+      const moving = a.mode === "walk" || a.mode === "flee" || a.mode === "chase" || a.mode === "home";
+      const fast = a.mode === "flee" || a.mode === "chase";
+      const yaw = Math.atan2(a.fx, a.fy || 0.0001);
+      // rabbits hop; the others trot, and deer and boar graze when still
+      const hop = a.kind === "rabbit" && moving ? Math.abs(Math.sin(a.anim * 1.6)) * 0.08 : 0;
+      const graze = !moving && a.kind !== "wolf" ? -0.45 : 0;
+      const scale = a.kind === "rabbit" ? 1.2 : a.kind === "deer" ? 1.45 : 1.35;
+      put(`beast${a.kind}`, () => beastModel(a.kind), a.x, heightAt(a.x, a.y) + hop, a.y, yaw, scale, NOBODY, a.flash > 0 ? 0.6 : 0, 99,
+        a.anim * 1.4, moving && a.kind !== "rabbit" ? (fast ? 0.75 : 0.45) : 0, sim.clock * 0.9 + a.id, graze, BEAST_PIVOT);
     }
     for (const f of this.flags) put("bigflag", bigFlagModel, f.x, heightAt(f.x, f.z), f.z, isNorth(f.owner) ? Math.PI : 0, f.scale, f.owner);
     // arrows and cannonballs
@@ -886,6 +959,13 @@ export class View3d {
       if (!s || s[0] < -60 || s[1] < -20 || s[0] > this.w + 60 || s[1] > this.h + 20) continue;
       bar(s[0], s[1], Math.max(20, s0.w * 22 * k), b.hp / full);
     }
+    for (const a of sim.animals) {
+      const full = BEASTS[a.kind].hp;
+      if (a.hp >= full - 0.5 || !canSee(sim, p, a.x, a.y)) continue;
+      const s = this.screen(a.x, 0.7, a.y);
+      if (!s || s[0] < -20 || s[1] < -20 || s[0] > this.w + 20 || s[1] > this.h + 20) continue;
+      bar(s[0], s[1], Math.max(12, 16 * k), a.hp / full);
+    }
     g.font = "bold 12px system-ui,sans-serif";
     g.textAlign = "center";
     g.lineJoin = "round";
@@ -930,6 +1010,10 @@ export class View3d {
       if (u.owner !== sim.lead[p] && !canSee(sim, p, u.x, u.y)) continue;
       const naval = !!UNITS[u.kind].naval;
       near(u.x, u.y, naval ? 0.6 : 0.7, naval ? 0.55 : 0.36, u.x, u.y, -0.3);
+    }
+    for (const a of sim.animals) {
+      if (a.x < vx0 || a.x > vx1 || a.y < vz0 || a.y > vz1 || !canSee(sim, p, a.x, a.y)) continue;
+      near(a.x, a.y, 0.45, a.kind === "rabbit" ? 0.3 : 0.4, a.x, a.y, -0.2);
     }
     for (const b of sim.buildings) {
       if (!(b.seen & (1 << sim.lead[p]))) continue;

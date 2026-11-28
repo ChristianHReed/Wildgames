@@ -12,6 +12,8 @@ let wind: GainNode | null = null;
 let leaves: GainNode | null = null;
 let water: GainNode | null = null;
 let windFilter: BiquadFilterNode | null = null;
+let rain: GainNode | null = null;
+let patter: GainNode | null = null;
 /** how loud everything is together: the sounds are made quiet, with room to add up */
 const LOUD = 1.8;
 
@@ -85,6 +87,8 @@ function startBed() {
   windFilter = w.f;
   leaves = layer("bandpass", 3200, 0.7, 1).g;
   water = layer("lowpass", 380, 0.9, 0.42).g;
+  rain = layer("highpass", 2400, 0.4, 1.1).g;
+  patter = layer("bandpass", 900, 0.5, 0.8).g;
 }
 
 /** a place for one sound: its own gain, panned left or right */
@@ -135,8 +139,10 @@ function hiss(dur: number, peak: number, type: BiquadFilterType, freq: number, q
 }
 
 /** How much of each layer of the background to hear: 0 to 1 each. Gusts come and go on their own. */
-export function setAmbience(on: boolean, trees: number, wet: number, gust: number) {
+export function setAmbience(on: boolean, trees: number, wet: number, gust: number, wetSky = 0) {
   if (!ctx || !bed || !wind || !leaves || !water || !windFilter) return;
+  rain?.gain.setTargetAtTime(wetSky * 0.05, ctx.currentTime, 1.2);
+  patter?.gain.setTargetAtTime(wetSky * 0.035, ctx.currentTime, 1.2);
   const t = ctx.currentTime;
   bed.gain.setTargetAtTime(on ? 0.6 : 0, t, 0.8);
   wind.gain.setTargetAtTime(0.05 + gust * 0.09, t, 0.9);
@@ -168,6 +174,22 @@ export function bird(pan: number, vol: number) {
     // a single bright chirp, far away
     tone(4200 + Math.random() * 900, 0.06, "sine", p * 0.7, pan, 0, 0.72);
   }
+}
+
+/** a cricket somewhere in the grass on a warm night */
+export function cricket(pan: number, vol: number) {
+  if (!ctx) return;
+  const f = 4300 + Math.random() * 700;
+  for (let i = 0; i < 3; i++) tone(f, 0.035, "sine", vol * 0.018, pan, i * 0.06, 1);
+}
+
+/** a wolf howling, far off or near */
+export function howl(pan: number, vol: number) {
+  if (!ctx) return;
+  const f = 380 + Math.random() * 60;
+  tone(f, 0.6, "sine", vol * 0.05, pan, 0, 1.45, 0.25);
+  tone(f * 1.45, 1.3, "sine", vol * 0.045, pan, 0.55, 0.82, 0.15);
+  tone(f * 2.9, 1.3, "sine", vol * 0.008, pan, 0.55, 0.82, 0.15);
 }
 
 /** The sound of someone at work or in a fight, at a place in the view (pan) and a nearness (vol). */
@@ -247,6 +269,11 @@ export function playSfx(name: string) {
   } else if (name === "win") {
     [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.5, "sine", 0.08, 0, i * 0.14, 1, 0.01));
     [262, 330, 392].forEach((f) => tone(f, 1.2, "triangle", 0.04, 0, 0.56, 1, 0.05));
+  } else if (name === "thunder") {
+    // a crack, then a long low roll
+    hiss(0.25, 0.12, "highpass", 1800, 0.6, (Math.random() - 0.5) * 0.8, 0, 0.5);
+    hiss(2.8, 0.22, "lowpass", 220, 0.7, (Math.random() - 0.5) * 0.6, 0.08, 0.35, 0.6);
+    hiss(2.2, 0.12, "lowpass", 90, 0.9, 0, 0.3, 0.6, 0.5);
   } else if (name === "lose") {
     [392, 349, 294, 262].forEach((f, i) => tone(f, 0.55, "sine", 0.07, 0, i * 0.2, 1, 0.02));
   }

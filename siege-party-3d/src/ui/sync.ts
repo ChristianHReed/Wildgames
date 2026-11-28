@@ -5,17 +5,22 @@
 import { BUILD_KINDS, UNIT_KINDS, setSize, COLS, ROWS } from "../game/content";
 import { BASES, GRID, setMap } from "../game/map";
 import { IDS, allied, begin, updateVision, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
+import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
 
 /** Both devices must run the same version of the game. */
-export const VERSION = 7;
+export const VERSION = 8;
 
 const NODE_KINDS = ["wood", "food", "gold", "stone"] as const;
 const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload"] as const;
 const CARRY = [null, "food", "wood", "gold", "stone"] as const;
 const round = (v: number) => Math.round(v * 100) / 100;
 
-const packNode = (n: Node) => [n.id, NODE_KINDS.indexOf(n.kind), n.x, n.y, Math.ceil(n.amount), +n.farm, +n.sea];
-const unpackNode = (a: number[]): Node => ({ id: a[0]!, kind: NODE_KINDS[a[1]!]!, x: a[2]!, y: a[3]!, amount: a[4]!, farm: !!a[5], sea: !!a[6] });
+const MODES = ["rest", "walk", "flee", "chase", "home"] as const;
+const packNode = (n: Node) => [n.id, NODE_KINDS.indexOf(n.kind), n.x, n.y, Math.ceil(n.amount), +n.farm, +n.sea, n.meat ? ANIMAL_KINDS.indexOf(n.meat) + 1 : 0];
+const unpackNode = (a: number[]): Node => ({
+  id: a[0]!, kind: NODE_KINDS[a[1]!]!, x: a[2]!, y: a[3]!, amount: a[4]!, farm: !!a[5], sea: !!a[6],
+  ...(a[7] ? { meat: ANIMAL_KINDS[a[7] - 1]! } : {}),
+});
 
 export function startMessage(sim: Sim, you: PlayerId) {
   return {
@@ -79,11 +84,16 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
   const gone: number[] = [];
   for (const id of seen.nodes.keys()) if (!present.has(id)) gone.push(id);
   for (const id of gone) seen.nodes.delete(id);
+  // wild animals it can see, and the sky everyone shares
+  const animals = sim.animals.filter((a) => sim.visible[you][Math.floor(a.y) * COLS + Math.floor(a.x)]).map((a) => [
+    a.id, ANIMAL_KINDS.indexOf(a.kind), round(a.x), round(a.y), Math.ceil(a.hp), MODES.indexOf(a.mode), a.fx < 0 ? -1 : 1, +(a.flash > 0),
+  ]);
+  const sky = [WEATHERS.indexOf(sim.sky.kind), round(sim.sky.k), round(sim.sky.snow), round(sim.sky.flash)];
 
   return {
     t: "s", clock: round(sim.clock), phase: sim.phase, winner: sim.winner, winners: sim.winners,
     out: sim.out, ai: sim.ai, allies: sim.allies, offers: sim.offers, breaks: sim.breaks, tech: sim.tech,
-    res: sim.res[you], units, changed, razed, nodes, fields, gone,
+    res: sim.res[you], units, changed, razed, nodes, fields, gone, animals, sky,
     arrows: sim.arrows.filter((a) => shown(sim, you, a.owner, a.x, a.y)).map((a) => [round(a.x), round(a.y), round(a.tx), round(a.ty), a.owner, +!!a.ball]),
     me: {
       sel: sim.sel[you], place: sim.place[you], hunt: sim.hunt[you], anchor: sim.anchor[you],
@@ -102,10 +112,12 @@ export function applyStart(sim: Sim, m: any) {
   sim.nodes = m.nodes.map(unpackNode);
   sim.units = [];
   sim.buildings = [];
+  sim.animals = [];
 }
 
-/** where each unit is heading, so it can glide there between updates */
+/** where each unit (and animal) is heading, so it can glide there between updates */
 const targets = new WeakMap<Unit, { x: number; y: number }>();
+const animalTo = new WeakMap<Animal, { x: number; y: number }>();
 
 export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
   const old = new Map(sim.units.map((u) => [u.id, u]));
@@ -159,8 +171,42 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
     const byId = new Map(sim.nodes.map((n) => [n.id, n]));
     for (const [id, amount] of m.nodes) {
       const n = byId.get(id);
-      if (n) n.amount = amount;
+      if (!n) continue;
+      // grown back: show it growing here too
+      if (n.amount <= 0 && amount > 0) {
+        n.grew = sim.clock;
+        sim.mapVer++;
+      }
+      if (n.amount > 0 && amount <= 0) sim.mapVer++;
+      n.amount = amount;
     }
+  }
+  if (Array.isArray(m.animals)) {
+    const old = new Map(sim.animals.map((a) => [a.id, a]));
+    sim.animals = m.animals.map(([id, kind, x, y, hp, mode, face, flash]: number[]): Animal => {
+      const a: Animal = old.get(id!) ?? {
+        id: id!, kind: ANIMAL_KINDS[kind!]!, x: x!, y: y!, hp: hp!, home: { x: x!, y: y! }, mode: "rest", tx: x!, ty: y!, t: 0,
+        foe: 0, cd: 0, anim: id! % 10, fx: face!, fy: 0, flash: 0, path: [], repath: 0, stuck: 0,
+      };
+      animalTo.set(a, { x: x!, y: y! });
+      if (Math.hypot(a.x - x!, a.y - y!) > 3) {
+        a.x = x!;
+        a.y = y!;
+      }
+      a.hp = hp!;
+      a.mode = MODES[mode!] ?? "rest";
+      a.fx = face!;
+      a.flash = flash ? 0.1 : 0;
+      return a;
+    });
+  }
+  if (Array.isArray(m.sky)) {
+    const [kind, k, snow, flash] = m.sky;
+    sim.sky.kind = WEATHERS[kind] ?? "clear";
+    sim.sky.want = sim.sky.kind;
+    sim.sky.k = k;
+    sim.sky.snow = snow;
+    sim.sky.flash = Math.max(sim.sky.flash, flash);
   }
   sim.arrows = m.arrows.map(([x, y, tx, ty, owner, ball]: number[]) => ({ x, y, tx, ty, owner, ball: !!ball, dmg: 0, kind: "unit", id: 0 }));
   Object.assign(sim, {
@@ -193,6 +239,19 @@ export function guestTick(sim: Sim, dt: number) {
     u.x += (to.x - u.x) * k;
     u.y += (to.y - u.y) * k;
   }
+  for (const a of sim.animals) {
+    const to = animalTo.get(a);
+    if (!to) continue;
+    const moved = Math.hypot(to.x - a.x, to.y - a.y);
+    if (moved > 0.01) {
+      a.anim += dt * (a.mode === "flee" || a.mode === "chase" ? 12 : 4);
+      a.fy = (to.y - a.y) / moved;
+      if (Math.abs(to.x - a.x) > 0.01) a.fx = to.x - a.x;
+    }
+    a.x += (to.x - a.x) * k;
+    a.y += (to.y - a.y) * k;
+  }
+  sim.sky.flash = Math.max(0, sim.sky.flash - dt * 2.5);
   for (const a of sim.arrows) {
     const dx = a.tx - a.x;
     const dy = a.ty - a.y;

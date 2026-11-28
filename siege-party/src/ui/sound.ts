@@ -2,7 +2,8 @@
  * What can be heard from where the players are looking: wind always, leaves and birds near woods,
  * water near the shore, and the work and fighting of people in view.
  */
-import { bird, setAmbience, work } from "../game/audio";
+import { bird, cricket, howl, setAmbience, work } from "../game/audio";
+import { daylight, seasonOf } from "../game/wild";
 import { UNITS, isNorth } from "../game/content";
 import { terrainAt } from "../game/map";
 import type { PlayerId, Sim, Unit } from "../game/sim";
@@ -81,11 +82,23 @@ export function soundscape(sim: Sim, ears: PlayerId[], dt: number, on: boolean) 
     }
     trees += (t - trees) * 0.5;
     wet += (w - wet) * 0.5;
-    setAmbience(on, trees, wet, gust);
+    const s = sim.sky;
+    setAmbience(on, trees, wet, gust, s.kind === "rain" || s.kind === "storm" ? s.k * (s.kind === "storm" ? 1.3 : 1) : 0);
   }
   if (!on) return;
-  // birds, more of them near the woods
-  if (Math.random() < (0.1 + trees * 0.5) * dt) bird((Math.random() - 0.5) * 1.6, 0.35 + Math.random() * 0.65);
+  // birds by day, more of them near the woods and fewer in the rain; crickets and wolves at night
+  const day = daylight(sim.clock);
+  const raining = sim.sky.kind === "rain" || sim.sky.kind === "storm" ? sim.sky.k : 0;
+  if (Math.random() < (0.1 + trees * 0.5) * dt * day * (1 - raining * 0.8)) bird((Math.random() - 0.5) * 1.6, 0.35 + Math.random() * 0.65);
+  if (seasonOf(sim.clock) !== 3 && Math.random() < 1.6 * dt * (1 - day) * (1 - raining)) cricket((Math.random() - 0.5) * 1.6, 0.4 + Math.random() * 0.6);
+  if (Math.random() < 0.035 * dt * (1 - day) && sim.animals.some((a) => a.kind === "wolf")) {
+    let best: { pan: number; vol: number } | null = null;
+    for (const a of sim.animals) if (a.kind === "wolf") {
+      const at = place(sim, ears, a.x, a.y);
+      if (at && (!best || at.vol > best.vol)) best = at;
+    }
+    howl(best?.pan ?? (Math.random() - 0.5) * 1.4, best ? 0.4 + best.vol * 0.6 : 0.25);
+  }
   // people at work and at war
   if (busy > 0.28) {
     busy = 0;

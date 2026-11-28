@@ -1211,3 +1211,104 @@ export function siteModel(w: number, d: number) {
 }
 
 export { mixc, LEAF };
+
+// ── wild animals ─────────────────────────────────────────────────────────────────
+/** the tops of the legs, and the base of the neck (which dips to graze) */
+export const BEAST_PIVOT = [0.2, 0.26, 0, 0] as const;
+
+function beastBody(m: Mesh, kind: string) {
+  const legs = (h: number, x: number, z: number, w: number, c: Col, hoof: Col) => {
+    for (const [sx, sz, part] of [[-1, 1, 1], [1, 1, 2], [-1, -1, 2], [1, -1, 1]] as const) {
+      m.part = part;
+      m.block(sx * x, sz * z, w, h, w, c, c);
+      m.block(sx * x, sz * z, w * 1.1, 0.025, w * 1.1, hoof, hoof);
+    }
+    m.part = 0;
+  };
+  if (kind === "deer") {
+    const fur = hex("#b07a44");
+    const pale = hex("#f2e6d0");
+    legs(0.22, 0.05, 0.12, 0.035, shade(fur, 0.85), DARK);
+    m.block(0, 0, 0.14, 0.13, 0.34, fur, shade(fur, 1.08), 0.2);
+    m.block(0, -0.01, 0.1, 0.03, 0.26, pale, pale, 0.19);
+    m.box(-0.025, 0.28, -0.2, 0.025, 0.33, -0.16, pale);
+    // the neck and head dip together when it grazes
+    m.part = 3;
+    m.push().move(0, 0.28, 0.15).tipX(-0.5);
+    m.block(0, 0, 0.07, 0.17, 0.07, fur, fur);
+    m.pop();
+    m.block(0, 0.25, 0.08, 0.08, 0.13, fur, fur, 0.39);
+    m.block(0, 0.32, 0.05, 0.04, 0.04, DARK, DARK, 0.4);
+    for (const s of [-1, 1]) {
+      m.tri([s * 0.03, 0.47, 0.22], [s * 0.1, 0.52, 0.2], [s * 0.04, 0.45, 0.19], shade(fur, 0.9));
+      // antlers
+      m.box(s * 0.02 - 0.008, 0.47, 0.215, s * 0.02 + 0.008, 0.6, 0.23, hex("#d8c8a0"));
+      m.box(s * 0.02 - 0.008, 0.55, 0.2, s * 0.08 + 0.008, 0.565, 0.215, hex("#d8c8a0"));
+    }
+    m.part = 0;
+  } else if (kind === "rabbit") {
+    const fur = hex("#b8a48a");
+    m.ball(0, 0.08, -0.02, 0.085, fur, 0.1, 61, 2, 6, 0.85);
+    m.part = 3;
+    m.ball(0, 0.13, 0.07, 0.055, fur, 0.1, 62, 2, 6);
+    for (const s of [-1, 1]) m.box(s * 0.025 - 0.012, 0.16, 0.06, s * 0.025 + 0.012, 0.28, 0.075, shade(fur, 1.08));
+    m.box(-0.012, 0.13, 0.12, 0.012, 0.145, 0.125, hex("#e8a0a0"));
+    m.part = 0;
+    m.ball(0, 0.09, -0.11, 0.03, hex("#ffffff"), 0, 63, 2, 5);
+  } else if (kind === "boar") {
+    const hide = hex("#5a4232");
+    legs(0.13, 0.07, 0.13, 0.045, shade(hide, 0.8), DARK);
+    m.block(0, 0, 0.2, 0.18, 0.4, hide, shade(hide, 1.1), 0.11);
+    // the bristly ridge along its back
+    for (let i = 0; i < 5; i++) m.tri([-0.03, 0.29, 0.12 - i * 0.07], [0.03, 0.29, 0.12 - i * 0.07], [0, 0.34, 0.09 - i * 0.07], DARK);
+    m.part = 3;
+    m.push().move(0, 0.2, 0.2).tipX(0.35);
+    m.block(0, 0, 0.16, 0.14, 0.14, hide, hide, -0.07);
+    m.block(0, -0.02, 0.08, 0.07, 0.07, hex("#9a7a6a"), hex("#b89a8a"), -0.06);
+    m.pop();
+    for (const s of [-1, 1]) {
+      m.tri([s * 0.045, 0.14, 0.31], [s * 0.06, 0.2, 0.33], [s * 0.035, 0.15, 0.28], hex("#f4ecdc"));
+      m.tri([s * 0.04, 0.29, 0.18], [s * 0.09, 0.33, 0.16], [s * 0.05, 0.28, 0.14], shade(hide, 0.85));
+    }
+    m.part = 0;
+    m.box(-0.01, 0.2, -0.24, 0.01, 0.24, -0.2, DARK);
+  } else {
+    // a wolf
+    const coat = hex("#8a8c90");
+    const pale = hex("#d4d2cc");
+    legs(0.19, 0.045, 0.13, 0.035, shade(coat, 0.85), hex("#4a4a4e"));
+    m.block(0, 0, 0.13, 0.13, 0.38, coat, shade(coat, 1.12), 0.18);
+    m.block(0, 0, 0.1, 0.03, 0.3, pale, pale, 0.17);
+    // a bushy tail
+    m.push().move(0, 0.27, -0.2).tipX(-0.9);
+    m.block(0, 0, 0.06, 0.06, 0.2, coat, shade(coat, 1.1), -0.03);
+    m.block(0, 0.08, 0.05, 0.05, 0.06, pale, pale, -0.03);
+    m.pop();
+    m.part = 3;
+    m.block(0, 0.21, 0.12, 0.12, 0.12, coat, shade(coat, 1.1), 0.27);
+    m.block(0, 0.31, 0.06, 0.05, 0.1, pale, pale, 0.28);
+    m.block(0, 0.36, 0.03, 0.03, 0.02, DARK, DARK, 0.31);
+    for (const s of [-1, 1]) {
+      m.tri([s * 0.02, 0.39, 0.22], [s * 0.06, 0.39, 0.22], [s * 0.04, 0.47, 0.2], shade(coat, 0.85));
+      m.box(s * 0.035 - 0.012, 0.35, 0.271, s * 0.035 + 0.012, 0.365, 0.272, glow("#ffe07a"));
+    }
+    m.part = 0;
+  }
+}
+
+/** a wild animal standing, or (down) lying where it fell */
+export function beastModel(kind: string, down = false): Mesh {
+  const m = new Mesh();
+  if (!down) {
+    beastBody(m, kind);
+    return m;
+  }
+  const lift = kind === "rabbit" ? 0.06 : kind === "boar" ? 0.1 : 0.07;
+  const mid = kind === "rabbit" ? 0.08 : kind === "boar" ? 0.2 : 0.26;
+  m.push().move(0, lift, 0).tipZ(Math.PI / 2).move(0, -mid, 0);
+  beastBody(m, kind);
+  m.pop();
+  m.part = 0;
+  // stripped bones show where it is being cut up
+  return m;
+}

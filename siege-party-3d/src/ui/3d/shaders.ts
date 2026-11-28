@@ -12,6 +12,39 @@ uniform vec2 uMap;
 uniform vec3 uEye;
 uniform float uTime;
 uniform float uShadowOn;
+/** how much each season shows (spring, summer, autumn, winter), snow on the ground, haze, lightning */
+uniform vec4 uSeason;
+uniform float uSnow;
+uniform float uHaze;
+uniform float uFlash;
+
+float cellHash(vec2 p) { return fract(sin(dot(floor(p), vec2(127.1, 311.7))) * 43758.5453); }
+
+/**
+ * The season's colours: greens freshen in spring, warm in summer, turn gold and rust in autumn
+ * (leafy: 1 for leaves, 0 for grass, below 0 for colours that keep, like a team's) and fade in
+ * winter; snow settles on what faces up.
+ */
+vec3 seasonal(vec3 c, vec3 n, vec3 w, float leafy) {
+  float green = leafy < 0.0 ? 0.0 : smoothstep(0.015, 0.1, c.g - max(c.r, c.b));
+  if (green > 0.0) {
+    float l = dot(c, vec3(0.3, 0.59, 0.11));
+    vec3 spring = c * vec3(0.93, 1.05, 0.92);
+    vec3 summer = c * vec3(1.03, 1.0, 0.9);
+    // each tree its own autumn colour, from gold to rust; the grass a soft olive gold
+    float v = cellHash(w.xz * 0.8 + vec2(0.37, 0.71));
+    vec3 leaves = mix(vec3(1.6, 1.12, 0.3), vec3(1.75, 0.62, 0.26), v) * l;
+    // dark evergreens (pines, cypresses) keep their needles
+    float ever = 1.0 - smoothstep(0.43, 0.5, l);
+    vec3 fall = leafy > 0.5 ? mix(leaves, c * vec3(0.97, 0.95, 0.86), ever) : mix(c, vec3(l) * vec3(1.3, 1.08, 0.62), 0.55);
+    vec3 winter = mix(vec3(l), c, 0.4) * vec3(0.88, 0.94, 1.0);
+    vec3 s = spring * uSeason.x + summer * uSeason.y + fall * uSeason.z + winter * uSeason.w;
+    c = mix(c, s, green);
+  }
+  float up = smoothstep(0.5, 0.88, n.y);
+  float patchy = clamp(uSnow * 1.6 - cellHash(w.xz * 2.3) * 0.6, 0.0, 1.0);
+  return mix(c, vec3(0.93, 0.96, 1.0), up * patchy * 0.92);
+}
 
 float shadowAt(vec3 w) {
   if (uShadowOn < 0.5) return 1.0;
@@ -46,7 +79,10 @@ vec3 lit(vec3 base, vec3 n, vec3 w) {
 vec3 grade(vec3 c) {
   float l = dot(c, vec3(0.299, 0.587, 0.114));
   c = mix(vec3(l), c, 1.04);
-  return c * vec3(1.02, 1.0, 0.97);
+  c *= vec3(1.02, 1.0, 0.97);
+  // mist, and the flash of lightning
+  c = mix(c, vec3(0.72, 0.76, 0.8), uHaze);
+  return c + uFlash * vec3(0.55, 0.58, 0.68);
 }
 
 float fogAt(vec2 xz) {
@@ -89,6 +125,7 @@ out vec4 vCol;
 out float vLocalY;
 out float vClip;
 out float vFlash;
+out float vKeep;
 vec3 rotX(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
 void main() {
   vec3 p = aPos;
@@ -114,6 +151,7 @@ void main() {
   if (aCol.a < 0.4) col *= uTeam[t * 2];
   else if (aCol.a < 0.7) col *= uTeam[t * 2 + 1];
   vCol = vec4(col, aCol.a > 0.8 && aCol.a < 0.9 ? 1.0 : 0.0);
+  vKeep = aCol.a < 0.7 ? 1.0 : 0.0;
   vClip = iMisc.w;
   vFlash = iMisc.z;
   gl_Position = uVP * vec4(w, 1.0);
@@ -127,11 +165,12 @@ in vec4 vCol;
 in float vLocalY;
 in float vClip;
 in float vFlash;
+in float vKeep;
 out vec4 o;
 void main() {
   if (vLocalY > vClip) discard;
   vec3 n = faceNormal(vW);
-  vec3 c = vCol.a > 0.5 ? vCol.rgb * 1.25 : lit(vCol.rgb, n, vW);
+  vec3 c = vCol.a > 0.5 ? vCol.rgb * 1.25 : lit(seasonal(vCol.rgb, n, vW, vKeep > 0.5 ? -1.0 : 1.0), n, vW);
   c = mix(c, vec3(1.0, 0.96, 0.9), vFlash);
   o = vec4(grade(fogOfWar(c, vW)), 1.0);
 }`;
@@ -202,7 +241,7 @@ void main() {
   f = f * f * (3.0 - 2.0 * f);
   float nz = mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
   float s = nz * 0.07 - 0.035;
-  vec3 c = vCol * (1.0 + s);
+  vec3 c = seasonal(vCol * (1.0 + s), n, vW, 0.0);
   o = vec4(grade(fogOfWar(lit(c, n, vW), vW)), 1.0);
 }`;
 
@@ -216,11 +255,14 @@ uniform mat4 uVP;
 uniform sampler2D uOcc;
 uniform vec2 uMapD;
 uniform float uTimeD;
+uniform float uSnowD;
 out vec3 vW;
 out vec3 vCol;
 void main() {
   float taken = texture(uOcc, iPos.xz / uMapD).r;
   vec3 p = aPos * iCol.x * (taken > 0.5 ? 0.0 : 1.0);
+  // deep snow covers the grass and flowers
+  p.y *= 1.0 - uSnowD * 0.75;
   // grass and reeds lean in the wind, more at the top
   p.x += sin(uTimeD * 1.7 + iPos.x * 1.3 + iPos.z) * 0.03 * p.y * 3.0;
   float c = cos(iPos.w), s = sin(iPos.w);
@@ -238,7 +280,7 @@ in vec3 vCol;
 out vec4 o;
 void main() {
   vec3 n = faceNormal(vW);
-  o = vec4(grade(fogOfWar(lit(vCol, n, vW), vW)), 1.0);
+  o = vec4(grade(fogOfWar(lit(seasonal(vCol, n, vW, 0.8), n, vW), vW)), 1.0);
 }`;
 
 export const WATER_VS = `#version 300 es
@@ -266,6 +308,8 @@ void main() {
   vec3 deep = vec3(0.09, 0.38, 0.6);
   vec3 c = mix(shallow, mid, smoothstep(0.5, 1.8, d));
   c = mix(c, deep, smoothstep(1.8, 6.0, d));
+  // a cold, pale sheen in winter
+  c = mix(c, vec3(0.62, 0.78, 0.86), uSeason.w * 0.3);
   // little waves: a normal from a few moving ripples
   vec2 p = vW.xz;
   float t = uTime;
