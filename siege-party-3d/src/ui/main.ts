@@ -988,6 +988,7 @@ function frame(now: number) {
       if (q.v3) {
         q.v3.render(sim, q.p, q.zoom);
         q.v3.overlay(q.fg, sim, q.p, (u) => unitStats(sim, u.owner, u.kind).hp);
+        q.v3.nightLights(q.fg, sim, q.p, now);
         drawWeather(q.fg, sim, q.w, q.h, now);
       } else render(q.g, q.fg, sim, q.p, q.w, q.h, q.zoom, (u) => unitStats(sim, u.owner, u.kind).hp);
     }

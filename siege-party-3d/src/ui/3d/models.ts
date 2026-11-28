@@ -1127,9 +1127,17 @@ function sail(m: Mesh, z: number, y0: number, h: number, w: number) {
   m.flag(0, z, y0 + h + 0.1, 0.12, 0.16);
 }
 
+/** a lantern on a post at the stern, lit day and night */
+function lantern(m: Mesh, z: number, deck: number) {
+  m.cyl(0, z, deck, deck + 0.24, 0.012, 0.012, 4, WOOD_DD, null);
+  m.block(0, z, 0.06, 0.07, 0.06, glow("#ffc65a"), glow("#ffe9a8"), deck + 0.22);
+  m.block(0, z, 0.075, 0.02, 0.075, DARK, DARK, deck + 0.29);
+}
+
 export function shipModel(kind: UnitKind): Mesh {
   const m = new Mesh();
   if (kind === "fisher") {
+    lantern(m, -0.36, 0.08);
     hull(m, 0.75, 0.32, 0.14);
     m.cyl(0, -0.05, 0.08, 0.6, 0.02, 0.015, 5, WOOD_D, null);
     m.part = 5;
@@ -1140,6 +1148,7 @@ export function shipModel(kind: UnitKind): Mesh {
   }
   if (kind === "transport") {
     hull(m, 1.3, 0.55, 0.2);
+    lantern(m, -0.58, 0.14);
     m.block(0, -0.35, 0.36, 0.2, 0.3, WOOD, WOOD_D, 0.13);
     crate(m, 0.12, 0.25, 0.14, 0.14);
     barrel(m, -0.12, 0.3, 0.7);
@@ -1148,6 +1157,7 @@ export function shipModel(kind: UnitKind): Mesh {
   }
   if (kind === "galley") {
     hull(m, 1.4, 0.46, 0.2, WOOD_D);
+    lantern(m, -0.62, 0.14);
     for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
       const z = -0.38 + i * 0.18;
       m.push().move(s * 0.24, 0.1, z).tipZ(s * 1.2);
@@ -1161,6 +1171,11 @@ export function shipModel(kind: UnitKind): Mesh {
   }
   hull(m, 1.5, 0.6, 0.24, WOOD_D);
   m.block(0, -0.45, 0.42, 0.22, 0.35, WOOD, WOOD_D, 0.16);
+  for (const s of [-1, 1]) {
+    m.push().move(s * 0.12, 0, 0);
+    lantern(m, -0.7, 0.2);
+    m.pop();
+  }
   for (const s of [-1, 1]) {
     m.push().move(s * 0.2, 0.22, 0.25).tipZ(s * Math.PI / 2);
     m.cyl(0, 0, -0.05, 0.22, 0.05, 0.04, 7, DARK, DARK);

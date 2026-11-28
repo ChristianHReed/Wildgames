@@ -17,6 +17,10 @@ uniform vec4 uSeason;
 uniform float uSnow;
 uniform float uHaze;
 uniform float uFlash;
+/** lamplight after dark: where each lamp is (xyz) and how far it reaches (w), how many, how bright */
+uniform vec4 uLamp[24];
+uniform float uLampN;
+uniform float uLampK;
 
 float cellHash(vec2 p) { return fract(sin(dot(floor(p), vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -66,13 +70,27 @@ vec3 faceNormal(vec3 w) {
   return n;
 }
 
+/** warm light thrown by windows, doorways and ships' lanterns */
+vec3 lamps(vec3 n, vec3 w) {
+  if (uLampK <= 0.0) return vec3(0.0);
+  float sum = 0.0;
+  for (int i = 0; i < 24; i++) {
+    if (float(i) >= uLampN) break;
+    vec3 d = uLamp[i].xyz - w;
+    float dist = length(d);
+    float f = max(0.0, 1.0 - dist / uLamp[i].w);
+    sum += f * f * (0.4 + 0.6 * max(0.0, dot(n, d / max(dist, 0.001))));
+  }
+  return min(sum, 1.6) * vec3(1.0, 0.64, 0.3) * uLampK;
+}
+
 vec3 lit(vec3 base, vec3 n, vec3 w) {
   float d = dot(n, uSun);
   float sh = d > 0.0 ? shadowAt(w + n * 0.04) : 0.0;
   vec3 amb = mix(uBounce, uSky, n.y * 0.5 + 0.5);
   // a little light wrapping round the shaded side keeps it soft
   float wrap = max(d, 0.0) * sh + max(-d, 0.0) * 0.06;
-  return base * (amb + uSunCol * wrap);
+  return base * (amb + uSunCol * wrap + lamps(n, w));
 }
 
 /** a warm, gently rich finish */

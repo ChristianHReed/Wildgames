@@ -6,6 +6,7 @@ import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, isNorth, type BuildingK
 import { GRID } from "../../game/map";
 import { ageOf, canSee, maxHp as fullHp, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
 import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
+import { fireflies, fireflyK, fireflySprite } from "../weather";
 import { invert, lookAt, mul, norm, ortho, perspective, program, project, type GL, type M4, type Prog, type Vec } from "./gl";
 import { Mesh, STRIDE, hash } from "./mesh";
 import {
@@ -143,6 +144,26 @@ export class View3d {
   flags: { x: number; z: number; owner: number; scale: number }[] = [];
   /** what the last frame drew: triangles and draw calls */
   stats = { tris: 0, calls: 0 };
+  /** Fireflies over the meadows on warm nights, drawn on the overlay (already set to css pixels). */
+  nightLights(g: CanvasRenderingContext2D, sim: Sim, p: PlayerId, now: number) {
+    const k = fireflyK(sim);
+    if (k <= 0.02) return;
+    const r = this.reach();
+    const img = fireflySprite();
+    const size = Math.max(10, this.ppt * 0.4);
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    for (const f of fireflies(r.x0, r.z0, r.x1, r.z1, now, k)) {
+      if (!canSee(sim, p, f.x, f.y)) continue;
+      const s = this.screen(f.x, heightAt(f.x, f.y) + f.h, f.y);
+      if (!s || s[0] < -10 || s[1] < -10 || s[0] > this.w + 10 || s[1] > this.h + 10) continue;
+      g.globalAlpha = f.glow * Math.min(1, k * 1.4);
+      g.drawImage(img, s[0] - size / 2, s[1] - size / 2, size, size);
+    }
+    g.restore();
+  }
+  /** the lamps lighting this view after dark */
+  private lampData = new Float32Array(24 * 4);
 
   /** keep: hold on to the picture between frames (for a still picture drawn only when it changes) */
   constructor(readonly canvas: HTMLCanvasElement, quality: number, keep = false) {
@@ -464,6 +485,28 @@ export class View3d {
     const cz = (r.z0 + r.z1) / 2;
     const light = lightOf(sim);
     const SUNV = light.sun;
+    // after dark, the nearest lit buildings and ships throw warm light around them
+    const lampK = Math.max(0, Math.min(1, (0.78 - daylight(sim.clock)) / 0.6));
+    let lampN = 0;
+    if (lampK > 0) {
+      const found: [number, number, number, number, number][] = [];
+      const near = (x: number, z: number) => x > r.x0 - 3 && x < r.x1 + 3 && z > r.z0 - 3 && z < r.z1 + 3;
+      for (const b of sim.buildings) {
+        const s = BUILDINGS[b.kind];
+        if (s.wall || b.kind === "farm" || b.progress < 1 || !(b.seen & (1 << sim.lead[p]))) continue;
+        const x = b.tx + s.w / 2;
+        const z = b.ty + s.h / 2;
+        if (!near(x, z)) continue;
+        const big = Math.max(s.w, s.h);
+        found.push([(x - cx) ** 2 + (z - cz) ** 2, x, heightAt(x, z) + 1 + big * 0.15, z, big * 0.95 + 2.4]);
+      }
+      for (const u of sim.units) {
+        if (!UNITS[u.kind].naval || u.hp <= 0 || !near(u.x, u.y) || !canSee(sim, p, u.x, u.y)) continue;
+        found.push([(u.x - cx) ** 2 + (u.y - cz) ** 2, u.x, WATER_Y + 0.75, u.y, 3.2]);
+      }
+      found.sort((a, b) => a[0] - b[0]);
+      for (const [, x, y, z, reach] of found.slice(0, 24)) this.lampData.set([x, y, z, reach], 4 * lampN++);
+    }
     const lview = lookAt([cx + SUNV[0] * 40, SUNV[1] * 40, cz + SUNV[2] * 40], [cx, 0, cz], [0, 1, 0]);
     let lx0 = Infinity, lx1 = -Infinity, ly0 = Infinity, ly1 = -Infinity;
     for (const [x, z] of r.pts) for (const y of [0, 3]) {
@@ -540,6 +583,9 @@ export class View3d {
       gl.uniform1f(pr.u("uSnow"), light.snow);
       gl.uniform1f(pr.u("uHaze"), light.haze);
       gl.uniform1f(pr.u("uFlash"), light.flash);
+      gl.uniform4fv(pr.u("uLamp"), this.lampData);
+      gl.uniform1f(pr.u("uLampN"), lampN);
+      gl.uniform1f(pr.u("uLampK"), lampK * 1.8);
       gl.uniform3fv(pr.u("uEye"), this.eye);
       gl.uniform2f(pr.u("uMap"), COLS, ROWS);
       gl.uniform1f(pr.u("uTime"), sim.clock);

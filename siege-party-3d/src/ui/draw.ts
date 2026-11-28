@@ -4,7 +4,7 @@ import { drawBuilding, drawUnit } from "./art";
 import { drawGlints, drawGround, groundVersion, setGroundLook } from "./ground";
 import { ageOf, canSee, maxHp as fullHp, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
 import { BEASTS, daylight, seasonMix, sunHeight, type Animal, type AnimalKind } from "../game/wild";
-import { drawWeather } from "./weather";
+import { drawWeather, fireflies, fireflyK, fireflySprite } from "./weather";
 
 type G = CanvasRenderingContext2D;
 const TEAM = SEATS;
@@ -543,7 +543,20 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   }
   for (const q of sim.particles) if (canSee(sim, p, q.x, q.y)) box(lg, sx(q.x), sy(q.y), Math.max(q.size, 2 / k), Math.max(q.size, 2 / k), q.color);
 
-  skyTint(lg, sim, p, x0, y0, x1, y1, corner, k, lw, lh);
+  skyTint(lg, sim, p, x0, y0, x1, y1, corner, sx, sy, lw, lh);
+  // fireflies over the meadows on warm nights
+  const fk = fireflyK(sim);
+  if (fk > 0.02) {
+    const img = fireflySprite();
+    lg.save();
+    lg.globalCompositeOperation = "lighter";
+    for (const f of fireflies(x0, y0, x1, y1, performance.now(), fk)) {
+      if (!canSee(sim, p, f.x, f.y)) continue;
+      lg.globalAlpha = f.glow * Math.min(1, fk * 1.4);
+      lg.drawImage(img, sx(f.x) - 7, sy(f.y) - f.h * 32 - 7, 14, 14);
+    }
+    lg.restore();
+  }
   drawFog(lg, sim, p, x0, y0, x1, y1, sx(x0 - 1), sy(y0 - 1), dir, layer);
 
   // health bars, numbers and building marks are drawn sharp, on the layer above
@@ -588,7 +601,7 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
 }
 
 /** Night, dawn and dusk, cloud and mist over the view; at night lit windows glow. */
-function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number, y1: number, corner: (tx: number, ty: number, w: number, h: number) => readonly [number, number], k: number, lw: number, lh: number) {
+function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number, y1: number, corner: (tx: number, ty: number, w: number, h: number) => readonly [number, number], sx: (x: number) => number, sy: (y: number) => number, lw: number, lh: number) {
   const day = daylight(sim.clock);
   const h = sunHeight(sim.clock);
   const warm = Math.max(0, 1 - Math.abs(h + 0.35) / 0.5) * day;
@@ -614,27 +627,32 @@ function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
     g.fillRect(0, 0, lw, lh);
   }
   g.restore();
-  // windows glow after dark
+  // after dark, windows and doorways throw warm light round each building, and ships carry lanterns
   if (dark > 0.08) {
     g.save();
     g.globalCompositeOperation = "lighter";
+    const pool = (cx: number, cy: number, r: number, a: number) => {
+      const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+      grad.addColorStop(0, `rgba(255,186,90,${a.toFixed(3)})`);
+      grad.addColorStop(0.45, `rgba(255,160,70,${(a * 0.45).toFixed(3)})`);
+      grad.addColorStop(1, "rgba(255,150,60,0)");
+      g.fillStyle = grad;
+      g.fillRect(cx - r, cy - r, r * 2, r * 2);
+    };
     for (const b of sim.buildings) {
       const s = BUILDINGS[b.kind];
       if (s.wall || b.kind === "farm" || b.progress < 1 || !(b.seen & (1 << sim.lead[p]))) continue;
-      if (b.tx + s.w < x0 || b.tx > x1 + 1 || b.ty + s.h < y0 || b.ty > y1 + 1) continue;
+      if (b.tx + s.w < x0 - 2 || b.tx > x1 + 2 || b.ty + s.h < y0 - 2 || b.ty > y1 + 2) continue;
       const [x, y] = corner(b.tx, b.ty, s.w, s.h);
-      const cx = x + s.w * 16;
-      const cy = y + s.h * 18;
-      const r = Math.max(s.w, s.h) * 22;
-      const grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
-      grad.addColorStop(0, `rgba(255,190,90,${(dark * 0.55).toFixed(3)})`);
-      grad.addColorStop(1, "rgba(255,190,90,0)");
-      g.fillStyle = grad;
-      g.fillRect(cx - r, cy - r, r * 2, r * 2);
+      pool(x + s.w * 16, y + s.h * 18, Math.max(s.w, s.h) * 26 + 40, dark * 0.75);
+    }
+    for (const u of sim.units) {
+      if (!UNITS[u.kind].naval || u.hp <= 0 || u.x < x0 - 2 || u.x > x1 + 2 || u.y < y0 - 2 || u.y > y1 + 2 || !canSee(sim, p, u.x, u.y)) continue;
+      pool(sx(u.x), sy(u.y) - 8, 62, dark * 0.8);
+      pool(sx(u.x), sy(u.y) - 14, 10, dark);
     }
     g.restore();
   }
-  void k;
 }
 
 /** What is kept between frames for one player's view: a copy of its ground, and the fog. */
