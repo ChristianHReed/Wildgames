@@ -1,6 +1,7 @@
 /** What falls from the sky, drawn over a player's view: rain, snow, and the flash of lightning. */
 import { terrainAt } from "../game/map";
-import type { Sim } from "../game/sim";
+import { BUILDINGS } from "../game/content";
+import { placeReason, wallLine, type PlayerId, type Sim } from "../game/sim";
 import { SEASONS, WEATHER_NAMES, dayNumber, daylight, partOfDay, seasonMix, seasonOf } from "../game/wild";
 
 type G = CanvasRenderingContext2D;
@@ -123,4 +124,22 @@ export function fireflySprite() {
   g.fillStyle = grad;
   g.fillRect(0, 0, 32, 32);
   return sprite;
+}
+
+/**
+ * Where the building being placed would go, under the mouse: each footprint (a wall shows its
+ * whole run from where it started) and whether it fits there. Empty without a mouse.
+ */
+export function ghostOf(sim: Sim, p: PlayerId): { tx: number; ty: number; w: number; h: number; ok: boolean }[] {
+  const kind = sim.place[p];
+  const at = sim.hover[p];
+  if (!kind || !at || sim.phase !== "play") return [];
+  const spec = BUILDINGS[kind];
+  const tx = Math.round(at.x - spec.w / 2);
+  const ty = Math.round(at.y - spec.h / 2);
+  if (kind === "wall" || kind === "palisade") {
+    const from = sim.anchor[p] ?? { x: tx, y: ty };
+    return wallLine(from.x, from.y, tx, ty).slice(0, 60).map((t) => ({ tx: t.x, ty: t.y, w: 1, h: 1, ok: !placeReason(sim, p, kind, t.x, t.y) }));
+  }
+  return [{ tx, ty, w: spec.w, h: spec.h, ok: !placeReason(sim, p, kind, tx, ty) }];
 }

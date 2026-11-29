@@ -6,7 +6,7 @@ import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, isNorth, type BuildingK
 import { GRID } from "../../game/map";
 import { ageOf, canSee, maxHp as fullHp, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
 import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
-import { fireflies, fireflyK, fireflySprite } from "../weather";
+import { fireflies, fireflyK, fireflySprite, ghostOf } from "../weather";
 import { invert, lookAt, mul, norm, ortho, perspective, program, project, type GL, type M4, type Prog, type Vec } from "./gl";
 import { Mesh, STRIDE, hash } from "./mesh";
 import {
@@ -870,6 +870,8 @@ export class View3d {
     if (anchor) add(anchor.x + 0.5, anchor.y + 0.5, 0.5, 0.5, [1, 0.94, 0.5, 0.55], 1, 0, 0.06);
     const bad = sim.bad[p];
     if (bad) add(bad.tx + bad.w / 2, bad.ty + bad.h / 2, bad.w / 2, bad.h / 2, [0.95, 0.25, 0.18, 0.6], 1, 0, 0.07);
+    // the building about to be placed, where the mouse points
+    for (const gh of ghostOf(sim, p)) add(gh.tx + gh.w / 2, gh.ty + gh.h / 2, gh.w / 2, gh.h / 2, gh.ok ? [0.55, 0.95, 0.45, 0.5] : [0.95, 0.25, 0.18, 0.55], 3, 0, 0.07);
     // ripples over fish
     for (const n of sim.nodes) if (n.sea && n.amount > 0 && sim.explored[p][n.y * COLS + n.x]) {
       const t = (sim.clock * 0.6 + hash(n.x, n.y, 1)) % 1;

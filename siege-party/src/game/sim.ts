@@ -211,6 +211,8 @@ export type Sim = {
   partners: number;
   /** how much of the map is seen: 0 explore it, 1 shown from the start, 2 all of it in sight (see Setup) */
   reveal: number;
+  /** where a mouse points on the map, for the outline of a building about to be placed (this device only) */
+  hover: Seats<{ x: number; y: number } | null>;
   /** whether a seat's view is turned round, its own side nearest (set by the screen it plays on) */
   flip: Seats<boolean>;
   ai: Seats<boolean>;
@@ -286,6 +288,7 @@ export function createSim(): Sim {
     lead: seats((p) => p),
     partners: 0,
     reveal: 0,
+    hover: seats(() => null),
     flip: seats((p) => isNorth(p)),
     level: 1,
     allies: seats(() => 0),
@@ -2024,7 +2027,7 @@ function formation(i: number, n: number, x: number, y: number, spread = 0.45) {
   return { x: x + Math.cos(ang) * rad, y: y + Math.sin(ang) * rad };
 }
 
-function pick(sim: Sim, wx: number, wy: number) {
+export function pick(sim: Sim, wx: number, wy: number) {
   let unit: Unit | null = null;
   let ud = 0.72;
   for (const u of sim.units) {
@@ -2078,10 +2081,17 @@ const BEAST_NOTES: Record<AnimalKind, string> = {
   wolf: "Wolf: dangerous to Folk. Send soldiers",
 };
 
-export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number) {
+/**
+ * A tap on the map does whatever fits: picks your own people and buildings, or sends the
+ * picked ones there. With a mouse the two are split: mode "pick" (left click) only picks
+ * (add: Shift, adding to or taking from the group), and "order" (right click) only sends.
+ */
+export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: "tap" | "pick" | "order" = "tap", add = false) {
   if (sim.phase !== "play") return;
   if (sim.place[p]) {
-    placeAt(sim, p, wx, wy);
+    // a right click puts the building away
+    if (mode === "order") setPlace(sim, p, null);
+    else placeAt(sim, p, wx, wy);
     return;
   }
   const hit = pick(sim, wx, wy);
@@ -2093,6 +2103,27 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number) {
   if (hit.node?.farm && farmOwner(sim, hit.node) !== p) hit.node = null;
   if (hit.animal && !canSee(sim, p, hit.animal.x, hit.animal.y)) hit.animal = null;
   const sel = selectedUnits(sim, p);
+  if (mode === "pick") {
+    const own = hit.unit && hit.unit.owner === sim.lead[p] ? hit.unit : null;
+    if (own && add) {
+      // Shift-click: in or out of the group
+      const ids = sim.sel[p].units;
+      sim.sel[p] = { units: ids.includes(own.id) ? ids.filter((id) => id !== own.id) : [...ids, own.id], building: null };
+    } else if (own) {
+      const now = sim.clock;
+      // a double click picks every one of its kind
+      sim.sel[p] = {
+        units: sim.lastTap[p].id === own.id && now - sim.lastTap[p].at < 0.45 ? sim.units.filter((u) => u.owner === sim.lead[p] && u.hp > 0 && u.kind === own.kind).map((u) => u.id) : [own.id],
+        building: null,
+      };
+      sim.lastTap[p] = { id: own.id, at: now };
+    } else if (hit.building && hit.building.owner === sim.lead[p] && !add) sim.sel[p] = { units: [], building: hit.building.id };
+    else if (!add) sim.sel[p] = { units: [], building: null };
+    sim.uiDirty = true;
+    return;
+  }
+  // sending people: your own people under the pointer are just ground (unless it's a transport to board)
+  if (mode === "order" && hit.unit && hit.unit.owner === sim.lead[p] && !(hit.unit.kind === "transport" && sel.some((u) => !naval(u.kind)))) hit.unit = null;
   if (hit.unit && hit.unit.owner === sim.lead[p] && hit.unit.kind === "transport" && sel.some((u) => !naval(u.kind))) {
     orderBoard(sim, p, hit.unit, sel.filter((u) => !naval(u.kind)));
     sim.uiDirty = true;
@@ -2164,12 +2195,16 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number) {
         return;
       }
     }
-    sim.sel[p] = { units: [], building: hit.building.id };
-    sim.uiDirty = true;
-    return;
+    // sending people to one of your buildings they've no work at: they walk over to it
+    if (mode !== "order") {
+      sim.sel[p] = { units: [], building: hit.building.id };
+      sim.uiDirty = true;
+      return;
+    }
+    hit.building = null;
   }
   if (!sel.length) {
-    sim.sel[p] = { units: [], building: null };
+    if (mode !== "order") sim.sel[p] = { units: [], building: null };
     sim.uiDirty = true;
     return;
   }

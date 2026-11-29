@@ -4,7 +4,7 @@ import { drawBuilding, drawUnit } from "./art";
 import { drawGlints, drawGround, groundVersion, setGroundLook } from "./ground";
 import { ageOf, canSee, maxHp as fullHp, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
 import { BEASTS, daylight, seasonMix, sunHeight, type Animal, type AnimalKind } from "../game/wild";
-import { drawWeather, fireflies, fireflyK, fireflySprite } from "./weather";
+import { drawWeather, fireflies, fireflyK, fireflySprite, ghostOf } from "./weather";
 
 type G = CanvasRenderingContext2D;
 const TEAM = SEATS;
@@ -566,7 +566,7 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   const f = (g.canvas.width / lw) * k;
   g.setTransform(f, 0, 0, f, (ax + jx) * (g.canvas.width / lw), (ay + jy) * (g.canvas.height / lh));
   for (const draw of over) draw();
-  if (over.length || sim.floaters.length || sim.place[p] || sim.bad[p]) layer.marked = true;
+  if (over.length || sim.floaters.length || sim.place[p] || sim.bad[p] || overlayDirty.delete(p)) layer.marked = true;
   g.font = "bold 11px system-ui,sans-serif";
   g.textAlign = "center";
   for (const fl of sim.floaters) {
@@ -590,6 +590,8 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   if (anchor) mark(anchor.x, anchor.y, 1, 1, "rgba(255,240,130,.28)", "#fff27a");
   const bad = sim.bad[p];
   if (bad) mark(bad.tx, bad.ty, bad.w, bad.h, "rgba(240,60,40,.4)", "#ff6a55");
+  // the building about to be placed, where the mouse points
+  for (const gh of ghostOf(sim, p)) mark(gh.tx, gh.ty, gh.w, gh.h, gh.ok ? "rgba(140,240,120,.3)" : "rgba(240,60,40,.32)", gh.ok ? "#a8ff8a" : "#ff6a55");
   // rain and snow fall over everything
   const s = sim.sky;
   if (((s.kind === "rain" || s.kind === "storm" || s.kind === "snow") && s.k > 0.02) || s.flash > 0.02) {
@@ -658,6 +660,9 @@ function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
 /** What is kept between frames for one player's view: a copy of its ground, and the fog. */
 type Layer = { ground: HTMLCanvasElement; groundKey: string; lastView: string; tiny: HTMLCanvasElement; img: ImageData | null; marked: boolean };
 const layers = new Map<number, Layer>();
+/** seats whose overlay had something drawn on it from outside (a dragged box): clear it next time */
+const overlayDirty = new Set<number>();
+export const markOverlay = (p: number) => overlayDirty.add(p);
 function layerFor(p: number, w: number, h: number): Layer {
   let l = layers.get(p);
   if (!l) {

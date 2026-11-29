@@ -13,6 +13,10 @@ export type Group = (typeof GROUPS)[number];
 
 export type Cmd =
   | { t: "tap"; x: number; y: number }
+  /** with a mouse: a left click picks (add: Shift), a right click sends, a dragged box picks these people */
+  | { t: "pick"; x: number; y: number; add?: boolean }
+  | { t: "order"; x: number; y: number }
+  | { t: "select"; ids: number[]; add?: boolean }
   | { t: "build"; kind: BuildingKind | null }
   | { t: "locked"; kind: BuildingKind }
   | { t: "newline" }
@@ -36,6 +40,19 @@ export function act(sim: Sim, p: PlayerId, c: Cmd) {
     case "tap":
       if (Number.isFinite(c.x) && Number.isFinite(c.y)) commandTap(sim, p, c.x, c.y);
       break;
+    case "pick":
+      if (Number.isFinite(c.x) && Number.isFinite(c.y)) commandTap(sim, p, c.x, c.y, "pick", !!c.add);
+      break;
+    case "order":
+      if (Number.isFinite(c.x) && Number.isFinite(c.y)) commandTap(sim, p, c.x, c.y, "order");
+      break;
+    case "select": {
+      if (!Array.isArray(c.ids) || sim.place[p]) break;
+      const mine = new Set(sim.units.filter((u) => u.owner === sim.lead[p] && u.hp > 0 && !u.aboard).map((u) => u.id));
+      const ids = c.ids.filter((id) => mine.has(id)).slice(0, 500);
+      sim.sel[p] = { units: c.add ? [...new Set([...sim.sel[p].units, ...ids])] : ids, building: null };
+      break;
+    }
     case "build":
       if (c.kind === null || isBuilding(c.kind)) setPlace(sim, p, c.kind);
       break;

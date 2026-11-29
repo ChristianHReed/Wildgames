@@ -3,11 +3,11 @@ import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, LEVELS, MAX_SEATS, ROWS, SEAT
 import { bigMin } from "../game/mapgen";
 import { act, type Cmd, type Group } from "../game/commands";
 import {
-  IDS, allied, begin, techBlock, unitCost, unitStats, createSim, focusHall, hasComplete, panCam, clampCam, quote,
+  IDS, allied, begin, canSee, pick, techBlock, unitCost, unitStats, createSim, focusHall, hasComplete, panCam, clampCam, quote,
   step, takeSnap, togglePause,
   type Mode, type PlayerId, type Setup, type SideSnap,
 } from "../game/sim";
-import { PIXEL, render, renderMini, snapZoom } from "./draw";
+import { PIXEL, markOverlay, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
 import { View3d } from "./3d/view";
 import { soundscape } from "./sound";
@@ -87,6 +87,8 @@ const panels = IDS.map((p) => {
     gone: q(".gone"),
     res: q(".res"), info: q(".info"), actions: q(".actions"), groups: q(".groups"), toast: q(".toast"),
     w: 0, h: 0, zoom: 1, actionKey: "", resKey: "", groupKey: "",
+    /** where the mouse is over the map (from the canvas centre), if it is */
+    point: null as { x: number; y: number } | null,
     /** a building whose Demolish button was pressed once, and when (it must be pressed again to tear it down) */
     sure: 0, sureAt: 0,
     /** the 3D view, when the browser can draw one */
@@ -212,6 +214,44 @@ function zoomMarks(q: (typeof panels)[number]) {
   q.zoomIn.classList.toggle("end", q.zk >= ZOOMS[ZOOMS.length - 1]! - 0.01);
 }
 
+/** a mouse button held on a panel's map: which, where it went down and is now, and whether it moved */
+type Press = { button: number; sx: number; sy: number; x: number; y: number; moved: boolean };
+const mouse = new Map<(typeof panels)[number], Press>();
+/** the panel the mouse was last over: the keyboard works there */
+let aimed: (typeof panels)[number] | null = null;
+
+/** A box dragged with the left button picks your people inside it (Shift adds them). */
+function boxPick(q: (typeof panels)[number], m: Press, add: boolean) {
+  const x0 = Math.min(m.sx, m.x), x1 = Math.max(m.sx, m.x), y0 = Math.min(m.sy, m.y), y1 = Math.max(m.sy, m.y);
+  const ids: number[] = [];
+  for (const u of sim.units) {
+    if (u.owner !== sim.lead[q.p] || u.hp <= 0 || u.aboard) continue;
+    const s = screenOf(q, u.x, u.y);
+    if (s && s[0] >= x0 && s[0] <= x1 && s[1] >= y0 && s[1] <= y1) ids.push(u.id);
+  }
+  send(q.p, { t: "select", ids, add });
+}
+
+/** The map point under a spot on the canvas (from its centre). snap: to the thing nearest it, as a tap does. */
+function worldAt(q: (typeof panels)[number], x: number, y: number, snap = true) {
+  if (q.v3) {
+    if (snap) return q.v3.tapAt(sim, q.p, x, y);
+    const g = q.v3.ground(x, y);
+    return g ? { x: g[0], y: g[1] } : null;
+  }
+  const dir = sim.flip[q.p] ? -1 : 1;
+  return { x: sim.cam[q.p].x + (dir * x) / (q.zoom * 32), y: sim.cam[q.p].y + (dir * y) / (q.zoom * 32) };
+}
+/** where a map point shows on the canvas, from its centre */
+function screenOf(q: (typeof panels)[number], x: number, y: number, h = 0.4): [number, number] | null {
+  if (q.v3) {
+    const s = q.v3.screen(x, h, y);
+    return s ? [s[0] - q.w / 2, s[1] - q.h / 2] : null;
+  }
+  const dir = sim.flip[q.p] ? -1 : 1;
+  return [(x - sim.cam[q.p].x) * dir * q.zoom * 32, (y - sim.cam[q.p].y) * dir * q.zoom * 32];
+}
+
 for (const q of panels) {
   const touches = new Map<number, { sx: number; sy: number; x: number; y: number; moved: boolean }>();
   /** two fingers apart: how far apart they began, and the zoom then */
@@ -224,6 +264,11 @@ for (const q of panels) {
     e.preventDefault();
     try { q.canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     const at = local(q, e);
+    if (e.pointerType === "mouse") {
+      aimed = q;
+      mouse.set(q, { button: e.button, sx: at.x, sy: at.y, x: at.x, y: at.y, moved: false });
+      return;
+    }
     touches.set(e.pointerId, { sx: at.x, sy: at.y, x: at.x, y: at.y, moved: false });
     if (touches.size === 2) {
       // a pinch: neither finger taps or drags
@@ -236,6 +281,24 @@ for (const q of panels) {
     if (sim.phase === "play") zoomTo(q, q.zk * Math.exp(-e.deltaY * 0.0015));
   }, { passive: false });
   q.canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse") {
+      const at = local(q, e);
+      aimed = q;
+      q.point = at;
+      const m = mouse.get(q);
+      if (!m || sim.phase !== "play") return;
+      if (!m.moved && Math.hypot(at.x - m.sx, at.y - m.sy) > 6) m.moved = true;
+      // the middle or right button drags the view; the left draws a box
+      if (m.moved && m.button !== 0) {
+        const a = worldAt(q, m.x, m.y, false);
+        const b = worldAt(q, at.x, at.y, false);
+        if (a && b) panCam(sim, q.p, a.x - b.x, a.y - b.y);
+        sim.uiDirty = true;
+      }
+      m.x = at.x;
+      m.y = at.y;
+      return;
+    }
     const t = touches.get(e.pointerId);
     if (!t || sim.phase !== "play") return;
     const at = local(q, e);
@@ -262,6 +325,20 @@ for (const q of panels) {
     t.y = at.y;
   });
   q.canvas.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "mouse") {
+      const m = mouse.get(q);
+      mouse.delete(q);
+      if (!m || sim.phase !== "play") return;
+      if (m.button === 0 && m.moved) boxPick(q, m, e.shiftKey);
+      else if (m.button === 0) {
+        const hit = worldAt(q, m.x, m.y);
+        if (hit) send(q.p, { t: "pick", x: hit.x, y: hit.y, add: e.shiftKey });
+      } else if (m.button === 2 && !m.moved) {
+        const hit = worldAt(q, m.x, m.y);
+        if (hit) send(q.p, { t: "order", x: hit.x, y: hit.y });
+      }
+      return;
+    }
     const t = touches.get(e.pointerId);
     touches.delete(e.pointerId);
     if (touches.size < 2) pinch = null;
@@ -276,7 +353,13 @@ for (const q of panels) {
     const wy = sim.cam[q.p].y + (dir * t.y) / (q.zoom * 32);
     send(q.p, { t: "tap", x: wx, y: wy });
   });
+  q.canvas.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "mouse" || mouse.has(q)) return;
+    q.point = null;
+    sim.hover[q.p] = null;
+  });
   q.canvas.addEventListener("pointercancel", (e) => {
+    mouse.delete(q);
     touches.delete(e.pointerId);
     if (touches.size < 2) pinch = null;
   });
@@ -414,6 +497,8 @@ function hud(p: PlayerId, s: SideSnap) {
   // upgrade effects and age advice may need a second line
   const tall = !!b && !s.place && (upsView || b.kind === "town" || b.kind === "market") && !b.research && !b.queue.length && b.progress >= 1;
   q.info.classList.toggle("tall", tall);
+  // with a mouse the hints say click: a left click to pick, a right click to send
+  if (finePointer) info = s.place ? info.replace(/\bTap\b/g, "Click").replace(/\btap\b/g, "click") : info.replace(/\bTap\b/g, "Right-click").replace(/\btap\b/g, "right-click");
   if (q.info.textContent !== info) q.info.textContent = info;
   q.toast.textContent = s.note;
   q.toast.hidden = !s.note;
@@ -553,6 +638,7 @@ function hud(p: PlayerId, s: SideSnap) {
       }
     }
     q.actions.classList.toggle("many", list.length > 4);
+    list.filter((b) => !b.classList.contains("x")).slice(0, 9).forEach((b, i) => b.setAttribute("data-key", String(i + 1)));
     q.actions.replaceChildren(...list);
   }
   const asking = others.some((o) => sim.offers[o] & (1 << sim.lead[p]));
@@ -574,6 +660,130 @@ function hud(p: PlayerId, s: SideSnap) {
       ...(allying ? [button("Allies", () => { send(p, { t: "clear" }); q.cat = -1; q.diplo = !q.diplo; q.actionKey = ""; }, "", asking ? "alert" : "")] : []),
       button("✕", () => { q.diplo = false; q.actionKey = ""; send(p, { t: "clear" }); }, "", "x"),
     );
+    for (const b of q.groups.children) {
+      const key = GROUP_KEYS[(b.textContent ?? "").split(" ")[0]!];
+      if (key) b.setAttribute("data-key", key);
+    }
+  }
+}
+
+/** a mouse is the main way to point here */
+const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+/** the keys for the buttons along the bottom */
+const GROUP_KEYS: Record<string, string> = { All: "F", Idle: "I", Army: "M", Fleet: "B", Hall: "H", Allies: "L", "✕": "Esc" };
+
+/** keys held down to move the view */
+const held = new Set<string>();
+const PAN_KEYS: Record<string, [number, number]> = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] };
+
+/** the panel the keyboard works on: the one the mouse was last over, else the first one in use */
+const keyPanel = () => (aimed && seated(aimed.p) ? aimed : panels.find((q) => seated(q.p)));
+
+/** presses a button on the bar (it does what a tap on it does) */
+function pressButton(b: Element | undefined | null) {
+  const fn = b && handlers.get(b);
+  if (!fn) return false;
+  fn();
+  sim.uiDirty = true;
+  return true;
+}
+
+addEventListener("keydown", (e) => {
+  if ((e.target as Element).closest?.("input,textarea,select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "escape" && editing) return;
+  const q = keyPanel();
+  if (!q || (sim.phase !== "play" && sim.phase !== "pause")) return;
+  if (k === "p" || k === "pause") {
+    e.preventDefault();
+    if (!hostLink || sim.phase === "play") pause();
+    return;
+  }
+  if (sim.phase !== "play") return;
+  if (PAN_KEYS[k]) {
+    held.add(k);
+    e.preventDefault();
+    return;
+  }
+  const group = (name: string) => pressButton([...q.groups.children].find((b) => (b.textContent ?? "").startsWith(name)));
+  let done = true;
+  if (k === "escape") group("✕");
+  else if (k === "f") group("All Folk");
+  else if (k === "i" || k === ".") group("Idle");
+  else if (k === "m") group("Army");
+  else if (k === "b") group("Fleet");
+  else if (k === "h") group("Hall");
+  else if (k === "l") group("Allies");
+  else if (k === "+" || k === "=") zoomStep(q, 1);
+  else if (k === "-" || k === "_") zoomStep(q, -1);
+  else if (k === " ") {
+    // go to the picked people (or building)
+    const sel = sim.units.filter((u) => sim.sel[q.p].units.includes(u.id));
+    const b = sim.buildings.find((o) => o.id === sim.sel[q.p].building);
+    const at = sel.length ? { x: sel.reduce((n, u) => n + u.x, 0) / sel.length, y: sel.reduce((n, u) => n + u.y, 0) / sel.length } : b ? { x: b.tx + BUILDINGS[b.kind].w / 2, y: b.ty + BUILDINGS[b.kind].h / 2 } : null;
+    if (at) {
+      sim.cam[q.p] = at;
+      clampCam(sim, q.p);
+      sim.uiDirty = true;
+    }
+  } else if (/^[1-9]$/.test(k)) pressButton(q.actions.querySelector(`button[data-key="${k}"]`));
+  else done = false;
+  if (done) e.preventDefault();
+});
+addEventListener("keyup", (e) => held.delete(e.key.toLowerCase()));
+addEventListener("blur", () => held.clear());
+
+/** Each frame: keys held move the view, the mouse shows what it can do and where a building would go, and a dragged box is drawn. */
+function desk(dt: number) {
+  const q = keyPanel();
+  if (q && held.size && sim.phase === "play") {
+    let dx = 0, dy = 0;
+    for (const k of held) {
+      const v = PAN_KEYS[k];
+      if (v) { dx += v[0]; dy += v[1]; }
+    }
+    const speed = (16 * dt) / Math.max(0.5, q.zoom);
+    const dir = sim.flip[q.p] ? -1 : 1;
+    if (dx || dy) {
+      panCam(sim, q.p, dx * speed * dir, dy * speed * dir);
+      sim.uiDirty = true;
+    }
+  }
+  for (const r of panels) {
+    if (!seated(r.p)) continue;
+    const at = r.point && sim.phase === "play" ? worldAt(r, r.point.x, r.point.y, false) : null;
+    sim.hover[r.p] = at;
+    // the pointer says what a click would do
+    let cursor = "";
+    if (at && sim.place[r.p]) cursor = "crosshair";
+    else if (at) {
+      const hit = pick(sim, at.x, at.y);
+      const mine = (hit.unit && hit.unit.owner === sim.lead[r.p]) || (hit.building && hit.building.owner === sim.lead[r.p]);
+      const busy = sim.sel[r.p].units.length > 0;
+      if (mine) cursor = "pointer";
+      else if (busy && ((hit.unit && canSee(sim, r.p, hit.unit.x, hit.unit.y)) || (hit.building && hit.building.seen & (1 << sim.lead[r.p])) || hit.node || hit.animal)) cursor = "crosshair";
+    }
+    if (r.canvas.style.cursor !== cursor) r.canvas.style.cursor = cursor;
+  }
+}
+
+/** the box being dragged with the left button, over everything */
+function drawBoxes() {
+  for (const r of panels) {
+    const m = mouse.get(r);
+    if (m && m.button === 0 && m.moved) {
+      const dpr = r.fx.width / Math.max(1, r.w);
+      r.fg.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const x = Math.min(m.sx, m.x) + r.w / 2, y = Math.min(m.sy, m.y) + r.h / 2;
+      const w = Math.abs(m.x - m.sx), h = Math.abs(m.y - m.sy);
+      r.fg.fillStyle = "rgba(255,240,170,.12)";
+      r.fg.fillRect(x, y, w, h);
+      r.fg.strokeStyle = "rgba(255,240,170,.9)";
+      r.fg.lineWidth = 1.5;
+      r.fg.strokeRect(x, y, w, h);
+      markOverlay(r.p);
+    }
   }
 }
 
@@ -754,6 +964,7 @@ const HELP = `
 <li><b>Soldiers fight back</b> against whatever hurts them. Turn on <b>Sentry</b> and they also run to defend buildings and people near their post that come under attack, then return to it.</li>
 <li><b>Allies.</b> With 3 or more players, press <b>Allies</b> to ask, accept or end an alliance (ending one takes 10 seconds). Allies don't fight, share what they see, can pass each other's gates and can win together. You each need someone left to fight when you join up.</li>
 <li><b>Win</b> by being the last side with a Hall or Castle standing.</li>
+<li><b>Mouse and keyboard.</b> Left-click to pick; drag a box to pick a group; Shift-click to add or take one away; double-click to pick all of a kind. Right-click to send the picked ones: to move, gather, hunt, build, repair or attack (right-click while placing a building puts it away). Drag with the right or middle button, or use WASD or the arrow keys, to move the view; the wheel zooms. Keys: <b>F</b> all Folk, <b>I</b> idle Folk, <b>M</b> army, <b>B</b> fleet, <b>H</b> Hall, <b>Space</b> go to the picked ones, <b>1</b>–<b>9</b> the buttons along the bottom, <b>Esc</b> cancel, <b>P</b> pause, <b>+</b> / <b>−</b> zoom.</li>
 </ol>`;
 
 let screenKey = "";
@@ -1091,6 +1302,7 @@ function frame(now: number) {
   was = sim.phase;
   drawOverlay();
   if (sim.phase !== "menu") {
+    desk(dt);
     for (const q of panels) {
       if (!seated(q.p)) continue;
       q.gone.hidden = !sim.out[q.p];
@@ -1108,6 +1320,7 @@ function frame(now: number) {
         drawWeather(q.fg, sim, q.w, q.h, now);
       } else render(q.g, q.fg, sim, q.p, q.w, q.h, q.zoom, (u) => unitStats(sim, u.owner, u.kind).hp);
     }
+    drawBoxes();
     if (now - miniAt > 250) {
       miniAt = now;
       for (const q of panels) if (seated(q.p)) renderMini(q.mini.getContext("2d")!, sim, q.p, undefined, q.v3?.footprint());

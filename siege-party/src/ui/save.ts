@@ -20,7 +20,7 @@ const INFO: Record<Slot, string> = { save: "siege-save-info", auto: "siege-autos
 const FORMAT = 1;
 
 /** what is not worth keeping: sparks, floating numbers, sounds waiting, and what can be worked out again */
-const SKIP = new Set(["particles", "floaters", "fxQueue", "visible", "explored", "nodes", "uiDirty", "needFocus", "sound"]);
+const SKIP = new Set(["particles", "floaters", "fxQueue", "visible", "explored", "nodes", "uiDirty", "needFocus", "sound", "hover"]);
 
 /** runs of the same value: the explored map is long stretches of seen and unseen */
 function runs(a: Uint8Array) {

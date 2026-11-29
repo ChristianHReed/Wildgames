@@ -48,6 +48,8 @@ button.go{background:linear-gradient(#4f8a34,#386424);border-color:#8fd45e}
 button.poor{opacity:.55}
 button.alert{border-color:#f2c230;box-shadow:inset 0 0 0 1px #f2c230}
 .groups button.x{flex:0 0 42px}
+/* with a mouse and keyboard: each button shows its key, and the pointer says it can be pressed */
+@media (hover:hover) and (pointer:fine){.actions button[data-key],.groups button[data-key]{position:relative}.actions button[data-key]::after,.groups button[data-key]::after{content:attr(data-key);position:absolute;top:2px;left:4px;font-size:9px;font-weight:700;line-height:1;opacity:.5;pointer-events:none}#stage button,#overlay button{cursor:pointer}}
 .groups.many{gap:3px}
 .groups.many button b{font-size:11px;letter-spacing:-.3px}
 .groups.many button.x{flex:0 0 28px}
