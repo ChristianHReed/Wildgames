@@ -10,7 +10,8 @@ import {
 import { PIXEL, markOverlay, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
 import { soundscape } from "./sound";
-import { forget, loadGame, saveGame, savedInfo, when, type Slot } from "./save";
+import { forget, loadGame, retire, saveGame, savedInfo, setMade, when, type Slot } from "./save";
+import { VERSION, newsList, updated, versionLine } from "./version";
 import { worldLine } from "./weather";
 import { howToPlay, installPage, standalone } from "./guide";
 import { chooseSize, chooseWater, loadPlayers, makeMapIn, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
@@ -727,8 +728,8 @@ function resetPanels() {
 function start(mode: Mode, count: number, setup: Setup = {}) {
   setup = { ...setup, reveal: setup.reveal ?? choices.reveal };
   lastGame = { mode, count, setup };
-  // a new game takes over from the one kept automatically
-  forget("auto");
+  // a new game takes over from the one kept automatically, which is kept as the game before
+  retire();
   autoAt = 0;
   if (mode !== "online") me = 0;
   newGame(count);
@@ -863,7 +864,10 @@ ${flag(65, 31, SEATS[0].main)}${flag(175, 31, SEATS[1].main)}${flag(120, 17, SEA
 
 let screenKey = "";
 let editing = false;
-type Page = "home" | "new" | "settings" | "resume" | "computer" | "shared" | "online" | "host" | "join" | "howto" | "install";
+type Page = "home" | "new" | "settings" | "resume" | "computer" | "shared" | "online" | "host" | "join" | "howto" | "install" | "news";
+/** whether this version is new since last played here, for a word on the home page */
+const news = updated("2d");
+setMade(VERSION);
 /** this version's own web address, for adding it to a device */
 const ADDRESS = "https://christianhreed.github.io/Wildgames/siege-party/";
 /** the how-to-play page opened from the pause menu, over the game */
@@ -1011,8 +1015,10 @@ function menuCard(): HTMLElement {
     heading("Resume game");
     const auto = savedInfo("auto");
     const mine = savedInfo("save");
+    const before = savedInfo("prev");
     if (auto) card.append(button("Last game played", () => loadSaved("auto"), `${auto.line} · ${when(auto.at)}`, "go"));
     if (mine) card.append(button("Your saved game", () => loadSaved("save"), `${mine.line} · saved ${when(mine.at)}`, "go"));
+    if (before) card.append(button("The game before", () => loadSaved("prev"), `${before.line} · ${when(before.at)}`));
     card.append(button("Back", () => go("home")));
     return card;
   }
@@ -1037,7 +1043,21 @@ function menuCard(): HTMLElement {
     heading("How to play");
     const how = document.createElement("div");
     how.innerHTML = howToPlay("near or far");
-    card.append(how, button("Add to your device", () => go("install"), "play full screen from its own icon"), button("Back", () => go("home")));
+    const ver = document.createElement("p");
+    ver.className = "version";
+    ver.textContent = versionLine();
+    card.append(how, button("Add to your device", () => go("install"), "play full screen from its own icon"), button("Back", () => go("home")), ver);
+    return card;
+  }
+  if (page === "news") {
+    news.seen();
+    news.fresh = false;
+    card.classList.add("wide");
+    heading("What's new");
+    const list = document.createElement("div");
+    list.className = "guide";
+    list.innerHTML = `<p class="lead">${versionLine()}</p>${newsList()}<p class="address">Your saved games carry over from one version to the next.</p>`;
+    card.append(list, button("Back", () => go("home")));
     return card;
   }
   if (page === "install") {
@@ -1051,12 +1071,10 @@ function menuCard(): HTMLElement {
   if (notice) para(notice);
   card.append(button("Start game", () => (choices.kind === "shared" ? startShared() : startComputer()), quickLine(), "go"));
   // carry on: the newest of the game kept automatically and your own save, or pick between them
-  const mine = savedInfo("save");
-  const auto = savedInfo("auto");
-  const latest = auto && (!mine || auto.at > mine.at) ? auto : mine;
+  const kept = (["auto", "save", "prev"] as Slot[]).map((slot) => ({ slot, info: savedInfo(slot) })).filter((k) => k.info);
+  const latest = kept.sort((a, b) => b.info!.at - a.info!.at)[0];
   if (latest) {
-    const slot: Slot = latest === auto ? "auto" : "save";
-    card.append(button("Resume game", () => (auto && mine ? go("resume") : loadSaved(slot)), `${latest.line} · ${when(latest.at)}`, "go"));
+    card.append(button("Resume game", () => (kept.length > 1 ? go("resume") : loadSaved(latest.slot)), `${latest.info!.line} · ${when(latest.info!.at)}`, "go"));
   }
   card.append(
     button("New game", () => go("new"), "against computers, on one screen, or online", "go"),
@@ -1069,6 +1087,11 @@ function menuCard(): HTMLElement {
     button("Add to your device", () => go("install"), standalone() ? "added ✓" : "full screen, even offline"),
   );
   card.append(help);
+  const ver = document.createElement("p");
+  ver.className = "version";
+  ver.innerHTML = `${news.fresh ? "<b>Updated</b> · " : ""}${versionLine()} · <a href="#">What's new</a>`;
+  ver.querySelector("a")!.addEventListener("click", (e) => { e.preventDefault(); go("news"); });
+  card.append(ver);
   return card;
 }
 
@@ -1147,6 +1170,10 @@ function drawOverlay() {
     if (!hostLink) card.append(button("New game", () => { savedNote = ""; start(lastGame.mode, lastGame.count, lastGame.setup); }, "a new map, the same players"));
     card.append(button("How to play", () => { pauseHelp = true; screenKey = ""; overlay.scrollTop = 0; }, "controls and every rule"));
     card.append(button(sim.mode === "online" ? (hostLink ? "Leave the game" : "End the game for everyone") : "Main menu", () => toMenu()), soundButton());
+    const ver = document.createElement("p");
+    ver.className = "version";
+    ver.textContent = versionLine();
+    card.append(ver);
   } else {
     const won = (p: PlayerId) => !!(sim.winners & (1 << sim.lead[p]));
     const verdict = (p: PlayerId) => (won(p) ? "Victory!" : sim.winner === -1 && sim.mode !== "solo" && !sim.ai.some(Boolean) ? "Draw" : "Defeat");

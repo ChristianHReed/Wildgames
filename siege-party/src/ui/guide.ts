@@ -193,6 +193,7 @@ export function installPage(card: HTMLElement, button: Button, address: string, 
   guide.append(link);
   const notes = document.createElement("details");
   notes.innerHTML = `<summary>Good to know</summary><ul>
+<li>Saved games are kept in this browser on this device. Safari can clear a website's saved data if you haven't opened it for about a week of using Safari; an added game is spared that, so adding it is the surest way to keep your saves.</li>
 <li>On iPhone and iPad the added game keeps its own saves and settings, apart from the ones in Safari.</li>
 <li>The painted game and the 3D game are separate: add either or both.</li>
 <li>It updates itself: each time it opens with a connection, it fetches the newest version.</li>

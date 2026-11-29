@@ -10,14 +10,84 @@ import type { Bases } from "../game/mapgen";
 import { IDS, begin, linkPartners, updateVision, type Mode, type Node, type Setup, type Sim } from "../game/sim";
 import { SEASONS, dayNumber, seasonOf } from "../game/wild";
 
-export type Slot = "save" | "auto";
+/**
+ * save: the one you make yourself; auto: the game in play, kept as you go; prev: the game before
+ * that, kept when a new game starts so pressing Start game by mistake loses nothing.
+ */
+export type Slot = "save" | "auto" | "prev";
 export type Game = { mode: Mode; count: number; setup: Setup };
-type Info = { at: number; line: string; v: number };
+type Info = { at: number; line: string; v: number; made?: string };
 
-const KEY: Record<Slot, string> = { save: "siege-save", auto: "siege-autosave" };
-const INFO: Record<Slot, string> = { save: "siege-save-info", auto: "siege-autosave-info" };
-/** saves made by an older, different version of the game can't be read */
+const KEY: Record<Slot, string> = { save: "siege-save", auto: "siege-autosave", prev: "siege-autosave-prev" };
+const INFO: Record<Slot, string> = { save: "siege-save-info", auto: "siege-autosave-info", prev: "siege-autosave-prev-info" };
+/** the save you made before the last one, in case the newest can't be read */
+const SPARE = { key: "siege-save-spare", info: "siege-save-spare-info" };
+/**
+ * The shape of a save. Every version of the game reads every save made so far: when the shape has to
+ * change, this goes up and loadGame learns to read the older shapes too. Saves are never thrown away
+ * for being old.
+ */
 const FORMAT = 1;
+/** the version of the game doing the saving, kept with each save */
+let made = "";
+export function setMade(version: string) {
+  made = version;
+}
+
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Writes one save and its line. If the browser is out of room, the spare copies go first (the
+ * save before your last, then the game before the one in play) and it tries again; your own
+ * save and the game in play are never removed to make room. A write that fails changes nothing.
+ */
+function put(key: string, info: string, data: string, line: string) {
+  // (a spare is only kept if there is room for it: nothing is removed to make room for one)
+  const extras = key === SPARE.key ? [] : [SPARE.key, SPARE.info, KEY.prev, INFO.prev].filter((k) => k !== key && k !== info);
+  const moved: [string, string][] = [];
+  for (let tries = 0; tries <= extras.length; tries += 2) {
+    try {
+      localStorage.setItem(key, data);
+      localStorage.setItem(info, line);
+      return true;
+    } catch {
+      if (tries >= extras.length) break;
+      for (const k of [extras[tries]!, extras[tries + 1]!]) {
+        const v = read(k);
+        if (v === null) continue;
+        moved.push([k, v]);
+        try {
+          localStorage.removeItem(k);
+        } catch {
+          /* nothing more to do */
+        }
+      }
+    }
+  }
+  // still no room: what was moved out of the way goes back, so nothing is lost
+  for (const [k, v] of moved) {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* it was there a moment ago */
+    }
+  }
+  return false;
+}
+
+/** Copies one stored save to another place, line and all. */
+function copy(from: { key: string; info: string }, to: { key: string; info: string }) {
+  const data = read(from.key);
+  const info = read(from.info);
+  if (!data || !info) return false;
+  return put(to.key, to.info, data, info);
+}
 
 /** what is not worth keeping: sparks, floating numbers, sounds waiting, and what can be worked out again */
 const SKIP = new Set(["particles", "floaters", "fxQueue", "visible", "explored", "nodes", "uiDirty", "needFocus", "sound", "hover"]);
@@ -64,39 +134,49 @@ export function describe(sim: Sim) {
   return `${people} · ${SEASONS[seasonOf(sim.clock)]} day ${dayNumber(sim.clock)} · ${Math.floor(sim.clock / 60)} min`;
 }
 
-/** Saves the game in play. Returns false if the browser had no room for it. */
+/** Saves the game in play. Returns false if the browser had no room for it (and then the last good save is as it was). */
 export function saveGame(slot: Slot, sim: Sim, game: Game) {
-  const data: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(sim)) if (!SKIP.has(k)) data[k] = v;
-  data.explored = sim.explored.map(runs);
-  data.nodes = sim.nodes.map(packNode);
-  const file = { v: FORMAT, w: COLS, h: ROWS, grid: GRID, bases: BASES, game, sim: data };
+  let text: string;
   try {
-    localStorage.setItem(KEY[slot], JSON.stringify(file, replacer));
-    localStorage.setItem(INFO[slot], JSON.stringify({ at: Date.now(), line: describe(sim), v: FORMAT } satisfies Info));
-    return true;
+    const data: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(sim)) if (!SKIP.has(k)) data[k] = v;
+    data.explored = sim.explored.map(runs);
+    data.nodes = sim.nodes.map(packNode);
+    text = JSON.stringify({ v: FORMAT, w: COLS, h: ROWS, grid: GRID, bases: BASES, game, sim: data }, replacer);
   } catch {
-    // too big for what this browser keeps: leave the last good save as it was
+    return false;
+  }
+  // your own save: once the new one is safely in, the one before is kept as a spare, in case the new one can't be read
+  const old = slot === "save" ? [read(KEY.save), read(INFO.save)] : [null, null];
+  const ok = put(KEY[slot], INFO[slot], text, JSON.stringify({ at: Date.now(), line: describe(sim), v: FORMAT, made } satisfies Info));
+  if (ok && old[0] && old[1]) put(SPARE.key, SPARE.info, old[0], old[1]);
+  // ask the browser to keep what it stores even when space runs short (it may not say yes)
+  if (ok && slot === "save") void navigator.storage?.persist?.().catch(() => false);
+  return ok;
+}
+
+/**
+ * A new game is starting: the game in play becomes the game before, rather than being lost.
+ * Only if there is no room for that is the older game before dropped.
+ */
+export function retire() {
+  if (!read(KEY.auto)) return;
+  if (copy({ key: KEY.auto, info: INFO.auto }, { key: KEY.prev, info: INFO.prev })) {
     try {
       localStorage.removeItem(KEY.auto);
       localStorage.removeItem(INFO.auto);
-      if (slot === "save") {
-        localStorage.setItem(KEY[slot], JSON.stringify(file, replacer));
-        localStorage.setItem(INFO[slot], JSON.stringify({ at: Date.now(), line: describe(sim), v: FORMAT } satisfies Info));
-        return true;
-      }
     } catch {
-      /* still no room */
+      /* stays where it is */
     }
-    return false;
   }
 }
 
 /** what a save holds, for the menu: when it was made and what game it is */
 export function savedInfo(slot: Slot): { at: number; line: string } | null {
   try {
-    const info = JSON.parse(localStorage.getItem(INFO[slot]) ?? "null") as Info | null;
-    if (!info || info.v !== FORMAT || !localStorage.getItem(KEY[slot])) return null;
+    const info = JSON.parse(read(INFO[slot]) ?? "null") as Info | null;
+    // a save this game can't make sense of yet (from a newer version) is left alone, not shown
+    if (!info || typeof info.at !== "number" || !(info.v <= FORMAT) || !read(KEY[slot])) return null;
     return info;
   } catch {
     return null;
@@ -126,13 +206,34 @@ export function when(at: number) {
  * the game was started with (so New game can start another like it), or null if it can't be read.
  */
 export function loadGame(slot: Slot, sim: Sim): Game | null {
-  let file: { v: number; w: number; h: number; grid: string[]; bases: Bases; game: Game; sim: Record<string, unknown> } | null = null;
+  const game = loadFrom(read(KEY[slot]), sim);
+  // your own save can't be read: the one before it, if there is one
+  if (!game && slot === "save") return loadFrom(read(SPARE.key), sim);
+  return game;
+}
+
+type File = { v: number; w: number; h: number; grid: string[]; bases: Bases; game: Game; sim: Record<string, unknown> };
+
+/** Reads one stored save into the game. Nothing stored is changed, whether it works or not. */
+function loadFrom(text: string | null, sim: Sim): Game | null {
+  let file: File | null = null;
   try {
-    file = JSON.parse(localStorage.getItem(KEY[slot]) ?? "null", reviver);
+    file = JSON.parse(text ?? "null", reviver);
   } catch {
     return null;
   }
-  if (!file || file.v !== FORMAT || !Array.isArray(file.grid) || !file.sim) return null;
+  if (!file || !(file.v <= FORMAT) || !Array.isArray(file.grid) || !file.sim || !file.game) return null;
+  try {
+    return apply(file, sim);
+  } catch {
+    // something in it this version can't take: back to the menu, the save still kept
+    sim.phase = "menu";
+    sim.mode = null;
+    return null;
+  }
+}
+
+function apply(file: File, sim: Sim): Game {
   setSize(file.w, file.h);
   setMap({ grid: file.grid, bases: file.bases });
   // a fresh game of the same kind first, so anything a save doesn't hold starts as new
