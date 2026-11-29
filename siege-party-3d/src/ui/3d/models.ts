@@ -908,9 +908,13 @@ export function decorModel(kind: number): Mesh {
   } else if (kind === 4) {
     m.ball(0, 0.08, 0, 0.12, tint, 0.2, 7, 2, 6, 0.75);
     m.ball(0.08, 0.06, 0.05, 0.08, mixc(tint, hex("#ffffff", 0.25), 0.08), 0.2, 8, 2, 5);
-  } else {
+  } else if (kind === 5) {
     m.cyl(0, 0, 0, 0.008, 0.07, 0.07, 7, tint, tint, 0);
     if (hash(kind, 3, 1) > 0.3) m.ball(0.02, 0.02, 0.01, 0.022, hex("#ffe8f0"), 0, 2, 1, 5);
+  } else {
+    // a fallen leaf: a little pointed shape lying almost flat, one side lifted
+    m.tri([-0.05, 0.004, 0], [0, 0.012, -0.022], [0.05, 0.008, 0], tint);
+    m.tri([-0.05, 0.004, 0], [0.05, 0.008, 0], [0, 0.002, 0.022], tint);
   }
   return m;
 }

@@ -40,7 +40,9 @@ export function lightOf(sim: Sim) {
   const h = sunHeight(sim.clock);
   // the sun's way across the sky, kept fairly high so shadows stay short and readable
   const swing = (t - 0.5) * 2.2;
-  const up = 0.55 + Math.max(0, h) * 0.3;
+  const [spring, summer, autumn, winter] = seasonMix(sim.clock);
+  // the sun rides a little lower in autumn and winter, for longer, softer shadows
+  const up = 0.55 + Math.max(0, h) * 0.3 - autumn * 0.06 - winter * 0.11;
   const sunDir = norm([-0.5 - Math.sin(swing) * 0.55, up, 0.42 - Math.cos(swing) * 0.05]);
   const moonDir = norm([0.45, 0.85, 0.3]);
   const sun = norm(lerp3(moonDir, sunDir, Math.min(1, day * 1.4)));
@@ -58,15 +60,20 @@ export function lightOf(sim: Sim) {
   sky = lerp3(sky, grey, over * 0.55);
   bounce = times(bounce, 1 + over * 0.15);
   bg = lerp3(bg, times(grey, 1.1), over * 0.6);
-  // a warmer summer, a cooler winter
-  const [, summer, , winter] = seasonMix(sim.clock);
-  const tint: Vec = [1 + summer * 0.02 - winter * 0.05, 1, 1 - summer * 0.03 + winter * 0.06];
-  sunCol = times(sunCol, tint);
+  // each season's light: fresh and clear in spring, warm and golden in summer, amber in autumn, pale and cool in winter
+  const mixS = (sp: Vec, su: Vec, au: Vec, wi: Vec): Vec => [0, 1, 2].map((i) => sp[i]! * spring + su[i]! * summer + au[i]! * autumn + wi[i]! * winter) as unknown as Vec;
+  sunCol = times(sunCol, mixS([0.99, 1.01, 1.0], [1.06, 1.0, 0.87], [1.07, 0.93, 0.76], [0.9, 0.95, 1.05]));
+  sky = times(sky, mixS([0.98, 1.01, 1.05], [1.0, 1.0, 0.95], [1.03, 0.97, 0.9], [0.97, 1.01, 1.1]));
+  bounce = times(bounce, mixS([0.98, 1.03, 0.98], [1.04, 1.02, 0.92], [1.08, 0.97, 0.86], [0.95, 0.98, 1.04]));
+  // snow on the ground throws light back up into the shade
+  bounce = lerp3(bounce, times([0.6, 0.64, 0.7], 0.3 + 0.7 * day), sim.sky.snow * 0.55);
   const haze = sim.sky.kind === "fog" ? 0.38 * sim.sky.k : sim.sky.kind === "rain" || sim.sky.kind === "storm" ? 0.1 * sim.sky.k : sim.sky.kind === "snow" ? 0.12 * sim.sky.k : 0;
   // what far things soften toward: a pale, sunny sky blue by day, the dusk's own colour at dawn and dusk, the night's at night
   let hazeCol = lerp3(bg, [0.86, 0.9, 0.93], 0.35 * day);
   hazeCol = lerp3(hazeCol, [0.95, 0.76, 0.62], warm * 0.45);
-  return { sun, sunCol, sky, bounce, bg, haze, hazeCol, flash: sim.sky.flash * 0.6, season: seasonMix(sim.clock), snow: sim.sky.snow };
+  hazeCol = lerp3(hazeCol, times(mixS([0.86, 0.93, 0.96], [0.96, 0.92, 0.8], [0.96, 0.8, 0.62], [0.88, 0.92, 0.98]), 0.35 + 0.65 * day), 0.35);
+  const hazeK = 0.26 * spring + 0.2 * summer + 0.36 * autumn + 0.32 * winter;
+  return { sun, sunCol, sky, bounce, bg, haze, hazeCol, hazeK, flash: sim.sky.flash * 0.6, season: seasonMix(sim.clock), snow: sim.sky.snow };
 }
 const INST = 12;
 /** the team colour slot of things nobody owns: trees, rocks, fish */
@@ -612,6 +619,7 @@ export class View3d {
       gl.uniform1f(pr.u("uTime"), sim.clock);
       gl.uniform1f(pr.u("uShadowOn"), 1);
       gl.uniform3fv(pr.u("uHazeCol"), light.hazeCol);
+      gl.uniform1f(pr.u("uHazeK"), light.hazeK);
       gl.uniform1f(pr.u("uFocus"), this.focus);
       gl.uniform2f(pr.u("uView"), this.canvas.width, this.canvas.height);
       gl.activeTexture(gl.TEXTURE0);
@@ -649,10 +657,13 @@ export class View3d {
     gl.uniform2f(this.prog.decor.u("uMapD"), COLS, ROWS);
     gl.uniform1f(this.prog.decor.u("uTimeD"), sim.clock);
     gl.uniform1f(this.prog.decor.u("uSnowD"), light.snow);
+    gl.uniform4fv(this.prog.decor.u("uSeasonD"), light.season);
     const near = this.ppt > 18;
     for (const d of this.decorVao) {
       if (!near && d.d.kind !== 4 && d.d.kind !== 3) continue;
       if (d.d.x0 + 32 < r.x0 || d.d.x0 > r.x1 || d.d.z0 + 32 < r.z0 || d.d.z0 > r.z1) continue;
+      gl.uniform1f(this.prog.decor.u("uKindD"), d.d.kind);
+      gl.uniform1f(this.prog.decor.u("uKindF"), d.d.kind);
       gl.bindVertexArray(d.vao);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, d.n, d.count);
       this.stats.tris += (d.n / 3) * d.count;

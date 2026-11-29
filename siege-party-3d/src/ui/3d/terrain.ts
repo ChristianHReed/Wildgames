@@ -103,6 +103,23 @@ const meadow = (x: number, z: number) => {
   return Math.max(-1, Math.min(1, (a * 0.7 + b * 0.35) * 1.25));
 };
 
+/** how wooded the tiles round each tile are (0 to 1): for the shade the trees throw, and where their leaves fall */
+function woodsNear(f: { woods: Uint8Array }) {
+  const shade = new Float32Array(COLS * ROWS);
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      let n = 0;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const a = x + dx;
+          const b = y + dy;
+          if (a >= 0 && b >= 0 && a < COLS && b < ROWS && f.woods[b * COLS + a]) n += dx * dx + dy * dy <= 2 ? 1 : 0.5;
+        }
+      shade[y * COLS + x] = Math.min(1, n / 7);
+    }
+  return shade;
+}
+
 export type Field = { land: Uint8Array; shore: Uint8Array; woods: Uint8Array; coast: Coast };
 
 /** where the land is, how far each water tile is from it, and where the woods are */
@@ -256,19 +273,7 @@ export function buildGround(f: Field): Chunk[] {
   const LX = latX();
   const LZ = latZ();
   const isLand = (i: number, j: number) => landAt(f.land, i, j);
-  // how wooded the tiles round each tile are, for the soft shade the trees throw on the grass
-  const shade = new Float32Array(COLS * ROWS);
-  for (let y = 0; y < ROWS; y++)
-    for (let x = 0; x < COLS; x++) {
-      let n = 0;
-      for (let dy = -2; dy <= 2; dy++)
-        for (let dx = -2; dx <= 2; dx++) {
-          const a = x + dx;
-          const b = y + dy;
-          if (a >= 0 && b >= 0 && a < COLS && b < ROWS && f.woods[b * COLS + a]) n += dx * dx + dy * dy <= 2 ? 1 : 0.5;
-        }
-      shade[y * COLS + x] = Math.min(1, n / 7);
-    }
+  const shade = woodsNear(f);
   const colourAt = (tx: number, ty: number, x: number, z: number): [number, number, number] => {
     const t = terrainAt(tx, ty);
     const n = hash(tx, ty, 7);
@@ -393,16 +398,19 @@ export function buildGround(f: Field): Chunk[] {
 }
 
 /** decoration kinds */
-export const DECOR = { tuft: 0, flower: 1, pebble: 2, reed: 3, bush: 4, lily: 5 } as const;
+export const DECOR = { tuft: 0, flower: 1, pebble: 2, reed: 3, bush: 4, lily: 5, leaf: 6 } as const;
+/** fallen leaves: gold, amber, rust and brown */
+const LEAVES = [rgb("#e8b040"), rgb("#e08a30"), rgb("#c8522c"), rgb("#a8683a"), rgb("#d8a030")];
 const FLOWERS = [rgb("#fff6e0"), rgb("#ffd84a"), rgb("#ff9ab0"), rgb("#c8a0ff"), rgb("#ff7a5a")];
 
 /** Little things on the ground: tufts, flowers, pebbles, reeds by the water, lily pads. Instances of x, y, z, turn, size, r, g, b. */
 export function buildDecor(f: Field): Decor[] {
   const out: Decor[] = [];
   const S = CHUNK;
+  const wooded = woodsNear(f);
   for (let z0 = 0; z0 < ROWS; z0 += S)
     for (let x0 = 0; x0 < COLS; x0 += S) {
-      const lists: number[][] = [[], [], [], [], [], []];
+      const lists: number[][] = [[], [], [], [], [], [], []];
       const add = (k: number, x: number, z: number, y: number, r: number, s: number, c: [number, number, number]) => lists[k]!.push(x, y, z, r, s, c[0], c[1], c[2]);
       for (let ty = z0; ty < Math.min(ROWS, z0 + S); ty++)
         for (let tx = x0; tx < Math.min(COLS, x0 + S); tx++) {
@@ -426,7 +434,8 @@ export function buildDecor(f: Field): Decor[] {
           // the sunny drifts of the meadows are where the flowers gather, each patch mostly one kind
           const m = meadow(tx + 0.5, ty + 0.5);
           if (h(16) < (wood ? 0.3 : 0.42)) add(DECOR.tuft, x, z, y, h(17) * 6.3, 0.75 + h(18) * 0.6, [0.44 + h(19) * 0.12 + Math.max(0, m) * 0.06, 0.66 + h(20) * 0.1, 0.28]);
-          const bloom = 0.05 + Math.max(0, m - 0.15) * 0.3;
+          // (more than show at once: spring shows them all, later seasons fewer)
+          const bloom = 0.09 + Math.max(0, m - 0.15) * 0.45;
           if (!wood && h(21) < bloom) {
             const kind = h(47) < 0.7 ? (((patch(tx * 0.4, ty * 0.4) + 1) * 2.5) | 0) % FLOWERS.length : (h(22) * FLOWERS.length) | 0;
             const c = FLOWERS[kind]!;
@@ -436,6 +445,14 @@ export function buildDecor(f: Field): Decor[] {
               add(DECOR.flower, fx, fz, heightAt(fx, fz), h(29 + k) * 6.3, 0.8 + h(32 + k) * 0.4, c);
             }
           }
+          // leaves that fall in autumn, thickest under and beside the woods
+          const fall = wooded[i]!;
+          for (let k = 0; k < 4; k++)
+            if (hash(tx, ty, 200 + k) < fall * 0.85) {
+              const lx = tx + 0.08 + hash(tx, ty, 210 + k) * 0.84;
+              const lz = ty + 0.08 + hash(tx, ty, 220 + k) * 0.84;
+              add(DECOR.leaf, lx, lz, heightAt(lx, lz) + 0.004, hash(tx, ty, 230 + k) * 6.3, 0.7 + hash(tx, ty, 240 + k) * 0.6, LEAVES[(hash(tx, ty, 250 + k) * LEAVES.length) | 0]!);
+            }
           if (h(35) < (wood ? 0.06 : 0.025)) add(DECOR.pebble, tx + h(36), ty + h(37), y, h(38) * 6.3, 0.8 + h(39), [0.66, 0.64, 0.6]);
           if (h(40) < (wood ? 0.1 : 0.025)) add(DECOR.bush, tx + 0.2 + h(41) * 0.6, ty + 0.2 + h(42) * 0.6, y, h(43) * 6.3, 0.7 + h(44) * 0.5, [0.36 + h(45) * 0.1, 0.56 + h(46) * 0.1, 0.26]);
         }
