@@ -14,8 +14,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 function buildInfo() {
   const git = (args) => execSync(`git ${args}`, { cwd: here("."), stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
   try {
-    let n = Number(git("rev-list --count HEAD -- ."));
-    const pending = git("status --porcelain -- .").split("\n").filter((l) => l.trim() && !l.trim().endsWith("index.html"));
+    // (one more than the count, so a page built before its commit and one built after never share a number)
+    let n = Number(git("rev-list --count HEAD -- .")) + 1;
+    // edited files not yet committed (not new files, the built page or installed tools) mean the next update
+    const pending = git("status --porcelain --untracked-files=no -- .").split("\n").filter((l) => l.trim() && !l.trim().endsWith("index.html"));
     if (pending.length) n++;
     const news = git("log -n 10 --format=%ct%x09%s -- .")
       .split("\n")
