@@ -11,11 +11,11 @@ import { invert, lookAt, mul, norm, ortho, perspective, program, project, type G
 import { Mesh, STRIDE, hash } from "./mesh";
 import {
   BRIDGE_DECK,
-  BEAST_PIVOT, HORSE_PIVOT, PERSON_PIVOT, arrowModel, beastModel, buildingModel, decorModel, fishModel, nodeModel, personModel, rallyModel, ramModel, riderModel,
+  BEAST_PIVOT, BEAST_PIVOTS, HERON_PIVOT, HORSE_PIVOT, splashModel, crabModel, dolphinModel, duckModel, frogModel, gullModel, heronModel, leapFishModel, spoutModel, whaleModel, PERSON_PIVOT, arrowModel, beastModel, buildingModel, decorModel, fishModel, nodeModel, personModel, rallyModel, ramModel, riderModel,
   scaffold, shipModel, siteModel, stumpModel, treeModel, bigFlagModel,
 } from "./models";
 import * as S from "./shaders";
-import { BOARD_Y, WATER_Y, buildDecor, buildGround, fieldOf, heightAt, useCoast, type Chunk, type Decor, type Field } from "./terrain";
+import { BOARD_Y, WATER_Y, buildDecor, buildGround, fieldOf, heightAt, lifeOf, useCoast, type Chunk, type Decor, type Field, type Life } from "./terrain";
 
 const FOV = (30 * Math.PI) / 180;
 const PITCH = (47 * Math.PI) / 180;
@@ -97,12 +97,12 @@ function model(key: string, make: () => Mesh, pivot: readonly number[] = [0, 0, 
   return m;
 }
 
-type World = { grid: unknown; cols: number; rows: number; field: Field; ground: Chunk[]; decor: Decor[] };
+type World = { grid: unknown; cols: number; rows: number; field: Field; ground: Chunk[]; decor: Decor[]; life: Life };
 let world: World | null = null;
 function worldNow(): World {
   if (!world || world.grid !== GRID || world.cols !== COLS || world.rows !== ROWS) {
     const field = fieldOf();
-    world = { grid: GRID, cols: COLS, rows: ROWS, field, ground: buildGround(field), decor: buildDecor(field) };
+    world = { grid: GRID, cols: COLS, rows: ROWS, field, ground: buildGround(field), decor: buildDecor(field), life: lifeOf(field) };
   }
   // the heights of the ground follow the coast of the map being drawn
   useCoast(world.field.coast);
@@ -721,6 +721,94 @@ export class View3d {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, COLS, ROWS, gl.RED, gl.UNSIGNED_BYTE, o);
   }
 
+  /** the sea life: each creature moves on its own clock about its spot, seen only where the player can see */
+  private life(sim: Sim, p: PlayerId, put: (key: string, make: () => Mesh, x: number, y: number, z: number, yaw: number, scale: number, team: number, flash?: number, clip?: number, a0?: number, a1?: number, a2?: number, a3?: number, pivot?: readonly number[]) => unknown, inView: (x: number, z: number, m?: number) => boolean) {
+    const L = worldNow().life;
+    const t = sim.clock;
+    const [, , , winter] = seasonMix(sim.clock);
+    const day = daylight(sim.clock);
+    // in the depths of winter the shallows freeze and the ducks, frogs and crabs keep out of sight
+    const cold = winter > 0.6;
+    const seen = (x: number, z: number) => inView(x, z, 2) && canSee(sim, p, x, z);
+    /** along a circle about a spot: where, and which way it faces */
+    const round = (sp: { x: number; z: number; r: number }, a: number): [number, number, number] => [sp.x + Math.cos(a) * sp.r, sp.z + Math.sin(a) * sp.r, Math.atan2(-Math.sin(a), Math.cos(a))];
+    if (!cold) {
+      for (const d of L.ducks) {
+        if (!seen(d.x, d.z)) continue;
+        // a mother and her ducklings in a line, paddling slowly round
+        const a = d.s * 6.3 + (t * 0.1) / Math.max(0.4, d.r);
+        for (let k = 0; k < 4; k++) {
+          const [x, z, yaw] = round(d, a - (k * 0.2) / Math.max(0.4, d.r));
+          const bob = Math.sin(t * 2 + k) * 0.004;
+          put(k === 0 ? "duck" : "duckling", () => duckModel(k > 0), x, WATER_Y + bob, z, yaw, k === 0 ? 1.3 : 1.2, NOBODY);
+        }
+      }
+      for (const f of L.frogs) if (seen(f.x, f.z)) put("frog", frogModel, f.x, WATER_Y + 0.004, f.z, f.s * 6.3, 1.4, NOBODY);
+      for (const c of L.crabs) {
+        if (!seen(c.x, c.z)) continue;
+        // scuttling to and fro along the sand, sideways
+        const k = Math.sin(t * 0.6 + c.s * 20);
+        const x = c.x + Math.sign(k) * Math.min(1, Math.abs(k) * 1.4) * c.r;
+        put("crab", crabModel, x, heightAt(x, c.z), c.z, 0, 1.3, NOBODY);
+      }
+    }
+    if (winter < 0.85)
+      for (const h of L.herons) if (seen(h.x, h.z)) put("heron", heronModel, h.x, WATER_Y, h.z, h.s * 6.3, 1.4, NOBODY, 0, 99, 0, 0, t * 0.7 + h.s * 9, 0.9, HERON_PIVOT);
+    if (day > 0.25)
+      for (const g of L.gulls) {
+        if (!inView(g.x, g.z, 4)) continue;
+        // a few gulls wheeling over the coast, mostly gliding, now and then flapping
+        for (let k = 0; k < 3; k++) {
+          const a = g.s * 6.3 + t * 0.35 + k * 2.1;
+          const r = g.r * (0.8 + k * 0.15);
+          const x = g.x + Math.cos(a) * r;
+          const z = g.z + Math.sin(a) * r;
+          if (!canSee(sim, p, x, z)) continue;
+          const flap = Math.sin(t * 9 + k * 3) > 0.2 && Math.sin(t * 0.8 + k + g.s * 5) > 0.3;
+          put(flap ? "gullUp" : "gull", () => gullModel(flap), x, 1.4 + k * 0.18 + Math.sin(t * 0.5 + k) * 0.08, z, Math.atan2(-Math.sin(a), Math.cos(a)), 1.5, NOBODY);
+        }
+      }
+    for (const d of L.dolphins) {
+      if (!seen(d.x, d.z)) continue;
+      // a pod of two swimming round, each leaping every few seconds
+      for (let k = 0; k < 2; k++) {
+        const a = d.s * 6.3 + t * 0.12 - k * 0.25;
+        const [x0, z0, yaw] = round(d, a);
+        const x = x0 + Math.sin(yaw + Math.PI / 2) * k * 0.25;
+        const z = z0 + Math.cos(yaw + Math.PI / 2) * k * 0.25;
+        const ph = (t / 6 + d.s + k * 0.37) % 1;
+        if (ph < 0.22) {
+          const u = ph / 0.22;
+          const frame = u < 0.36 ? 0 : u < 0.64 ? 1 : 2;
+          put(`dolphin${frame}`, () => dolphinModel(frame), x, WATER_Y + Math.sin(u * Math.PI) * 0.42 - 0.04, z, yaw, 2, NOBODY);
+          // white water where it leaves the sea and where it comes back down
+          if (u < 0.35) put("splash", splashModel, x - Math.sin(yaw) * 0.25, WATER_Y, z - Math.cos(yaw) * 0.25, 0, 1.6 * (1 - u * 2), NOBODY);
+          if (u > 0.7) put("splash", splashModel, x + Math.sin(yaw) * 0.25, WATER_Y, z + Math.cos(yaw) * 0.25, 0, 1.6 * (u - 0.6) * 2.5, NOBODY);
+        } else if (ph < 0.7) put("dolphinFin", () => dolphinModel(-1), x, WATER_Y, z, yaw, 2, NOBODY);
+      }
+    }
+    for (const w of L.whales) {
+      if (!seen(w.x, w.z)) continue;
+      // every so often a whale surfaces, blows, and dives with its tail in the air
+      const ph = (t / 26 + w.s) % 1;
+      const [x, z, yaw] = round(w, w.s * 6.3 + t * 0.03);
+      if (ph < 0.3) {
+        const u = ph / 0.3;
+        put("whale", () => whaleModel(false), x, WATER_Y + Math.sin(u * Math.PI) * 0.12 - 0.06, z, yaw, 1.5, NOBODY);
+        // foam breaking round its back
+        put("splash", splashModel, x, WATER_Y, z, t * 0.2, 2.4 * Math.sin(u * Math.PI) + 0.01, NOBODY);
+        if (u > 0.2 && u < 0.5) {
+          const v = (u - 0.2) / 0.3;
+          put("spout", spoutModel, x + Math.sin(yaw) * 0.55, WATER_Y + 0.08, z + Math.cos(yaw) * 0.55, 0, 1.2 * Math.sin(v * Math.PI) + 0.01, NOBODY);
+        }
+      } else if (ph < 0.38) {
+        const u = (ph - 0.3) / 0.08;
+        put("whaleTail", () => whaleModel(true), x - Math.sin(yaw) * 0.4, WATER_Y - 0.25 + Math.sin(u * Math.PI) * 0.35, z - Math.cos(yaw) * 0.4, yaw, 1.5, NOBODY);
+        put("splash", splashModel, x - Math.sin(yaw) * 0.4, WATER_Y, z - Math.cos(yaw) * 0.4, 0, 3 * Math.sin(u * Math.PI) + 0.01, NOBODY);
+      }
+    }
+  }
+
   // ── gathering what to draw ──
   private collect(sim: Sim, p: PlayerId, r: { x0: number; x1: number; z0: number; z1: number }) {
     const batches = new Map<string, Batch>();
@@ -750,6 +838,16 @@ export class View3d {
           const a = sim.clock * (0.8 + k * 0.15) + k * 2.1 + h1 * 6;
           const rr = 0.18 + k * 0.07;
           put("fish", fishModel, n.x + 0.5 + Math.cos(a) * rr, WATER_Y + 0.012, n.y + 0.5 + Math.sin(a) * rr, -a, 1, NOBODY);
+        }
+        // now and then one leaps clear of the water
+        const ph = (sim.clock / 7 + h1) % 1;
+        if (ph < 0.1 && canSee(sim, p, n.x + 0.5, n.y + 0.5)) {
+          const u = ph / 0.1;
+          const dir = h2 * 6.3;
+          const fx = n.x + 0.5 + Math.sin(dir) * (u - 0.5) * 0.45;
+          const fz = n.y + 0.5 + Math.cos(dir) * (u - 0.5) * 0.45;
+          const frame = u < 0.36 ? 0 : u < 0.64 ? 1 : 2;
+          put(`leap${frame}`, () => leapFishModel(frame), fx, WATER_Y + Math.sin(u * Math.PI) * 0.26, fz, dir, 1.2, NOBODY);
         }
         continue;
       }
@@ -861,9 +959,12 @@ export class View3d {
       // heads down to graze (or, for wolves, to eat at a kill); up when watching someone
       const graze = !moving && a.mode !== "alert" && (a.kind !== "wolf" || a.mode === "eat") ? -0.45 : 0;
       const scale = a.kind === "rabbit" ? 1.2 : a.kind === "deer" ? 1.45 : 1.35;
-      put(`beast${a.kind}`, () => beastModel(a.kind), a.x, heightAt(a.x, a.y) + hop, a.y, yaw, scale, NOBODY, a.flash > 0 ? 0.6 : 0, 99,
-        a.anim * 1.4, moving && a.kind !== "rabbit" ? (fast ? 0.75 : 0.45) : 0, sim.clock * 0.9 + a.id, graze, BEAST_PIVOT);
+      // about half the deer are stags with antlers
+      const stag = a.kind !== "deer" || a.id % 2 === 0;
+      put(`beast${a.kind}${stag ? "" : "doe"}`, () => beastModel(a.kind, false, stag), a.x, heightAt(a.x, a.y) + hop, a.y, yaw, scale, NOBODY, a.flash > 0 ? 0.6 : 0, 99,
+        a.anim * 1.4, moving && a.kind !== "rabbit" ? (fast ? 0.75 : 0.45) : 0, sim.clock * 0.9 + a.id, graze, BEAST_PIVOTS[a.kind] ?? BEAST_PIVOT);
     }
+    this.life(sim, p, put, inView);
     for (const f of this.flags) put("bigflag", bigFlagModel, f.x, heightAt(f.x, f.z), f.z, isNorth(f.owner) ? Math.PI : 0, f.scale, f.owner);
     // arrows and cannonballs
     for (const a of sim.arrows) {

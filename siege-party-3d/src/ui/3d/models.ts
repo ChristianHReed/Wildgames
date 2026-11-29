@@ -1215,10 +1215,194 @@ export function nodeModel(kind: "food" | "gold" | "stone", v: number): Mesh {
   return m;
 }
 
+/** a fish just under the surface, seen from above: a dark back and a forked tail */
 export function fishModel(): Mesh {
   const m = new Mesh();
-  m.tri([0, 0, 0.09], [0.035, 0, -0.03], [-0.035, 0, -0.03], hex("#2a5a7a"));
-  m.tri([0, 0, -0.03], [0.04, 0, -0.1], [-0.04, 0, -0.1], hex("#2a5a7a"));
+  const back = hex("#2a5a7a");
+  m.tri([0, 0, 0.1], [0.032, 0, 0.02], [-0.032, 0, 0.02], back);
+  m.tri([0.032, 0, 0.02], [0.02, 0, -0.05], [-0.032, 0, 0.02], back);
+  m.tri([-0.032, 0, 0.02], [0.02, 0, -0.05], [-0.02, 0, -0.05], back);
+  m.tri([0, 0, -0.04], [0.045, 0, -0.11], [0.01, 0, -0.08], shade(back, 0.85));
+  m.tri([0, 0, -0.04], [-0.01, 0, -0.08], [-0.045, 0, -0.11], shade(back, 0.85));
+  return m;
+}
+
+// ── sea life ────────────────────────────────────────────────────────────────────
+/** a fish leaping clear of the water: rising (frame 0), at the top (1), or diving back (2) */
+export function leapFishModel(frame: number): Mesh {
+  const m = new Mesh();
+  m.push().tipX([-0.7, 0, 0.7][frame]!);
+  lump(m, 0, 0, 0.01, 0.022, 0.035, 0.07, hex("#9ab8c8"), 1);
+  lump(m, 0, 0.012, 0.01, 0.016, 0.02, 0.06, hex("#3a6a8a"), 2);
+  m.tri([0, 0, -0.05], [0, 0.04, -0.11], [0, -0.04, -0.11], hex("#3a6a8a"));
+  m.pop();
+  return m;
+}
+
+/** a duck paddling: a brown mother, or a yellow duckling */
+export function duckModel(young: boolean): Mesh {
+  const m = new Mesh();
+  if (young) {
+    lump(m, 0, 0.015, 0, 0.03, 0.025, 0.04, hex("#f2d860"), 3);
+    m.ball(0, 0.05, 0.03, 0.022, hex("#f6e070"), 0.05, 4, 2, 6);
+    m.box(-0.008, 0.045, 0.05, 0.008, 0.052, 0.065, hex("#f09030"));
+    return m;
+  }
+  const brown = hex("#9a7450");
+  lump(m, 0, 0.025, -0.01, 0.055, 0.045, 0.09, brown, 5);
+  // the tail tipped up, a blue patch on the wing, a long neck and a darker head
+  m.tri([-0.025, 0.04, -0.09], [0.025, 0.04, -0.09], [0, 0.08, -0.13], shade(brown, 0.8));
+  for (const sx of [-1, 1]) m.box(sx * 0.054 - 0.004, 0.035, -0.03, sx * 0.054 + 0.004, 0.05, 0.0, hex("#3a6ac8"));
+  m.cyl(0, 0.06, 0.04, 0.1, 0.022, 0.02, 6, brown, brown);
+  m.ball(0, 0.11, 0.07, 0.03, shade(brown, 0.85), 0.05, 6, 2, 6);
+  m.box(-0.012, 0.1, 0.09, 0.012, 0.11, 0.125, hex("#e8a030"));
+  for (const sx of [-1, 1]) m.box(sx * 0.024 - 0.004, 0.113, 0.07, sx * 0.024 + 0.004, 0.121, 0.08, DARK);
+  return m;
+}
+
+/** the pivot a heron's neck dips about as it fishes */
+export const HERON_PIVOT = [0, 0.3, 0, 0] as const;
+/** a grey heron standing in the shallows */
+export function heronModel(): Mesh {
+  const m = new Mesh();
+  const grey = hex("#a8b0b8");
+  for (const sx of [-1, 1]) m.cyl(sx * 0.02, 0, -0.1, 0.24, 0.008, 0.008, 4, hex("#b0a070"), null);
+  lump(m, 0, 0.3, -0.02, 0.05, 0.055, 0.1, grey, 7);
+  m.tri([-0.03, 0.32, -0.1], [0.03, 0.32, -0.1], [0, 0.29, -0.2], shade(grey, 0.7));
+  for (const sx of [-1, 1]) m.box(sx * 0.05 - 0.004, 0.29, -0.08, sx * 0.05 + 0.004, 0.34, 0.04, hex("#5a6068"));
+  m.part = 3;
+  m.push().move(0, 0.32, 0.06).tipX(0.25);
+  m.cyl(0, 0, 0, 0.2, 0.018, 0.014, 6, hex("#e8ecef"), null);
+  m.pop();
+  m.ball(0, 0.52, 0.11, 0.026, hex("#eef0f2"), 0, 8, 2, 6);
+  m.box(-0.025, 0.53, 0.1, 0.025, 0.545, 0.13, DARK);
+  m.push().move(0, 0.515, 0.13).tipX(1.45);
+  m.cyl(0, 0, 0, 0.11, 0.009, 0.0, 4, hex("#e8b030"), null);
+  m.pop();
+  m.part = 0;
+  return m;
+}
+
+/** a lily pad with a frog sitting on it */
+export function frogModel(): Mesh {
+  const m = new Mesh();
+  const pad = hex("#4f9a48");
+  m.cyl(0, 0, -0.005, 0.004, 0.1, 0.1, 9, shade(pad, 0.8), pad, 0.3);
+  m.tri([0, 0.0045, 0], [0.1, 0.0045, 0.02], [0.1, 0.0045, -0.02], hex("#2f6a7a"));
+  m.ball(-0.05, 0.02, -0.04, 0.022, hex("#ffd0e0"), 0.1, 9, 2, 6);
+  const green = hex("#6aa83a");
+  lump(m, 0, 0.03, 0.01, 0.035, 0.026, 0.04, green, 10);
+  for (const sx of [-1, 1]) {
+    m.ball(sx * 0.018, 0.056, 0.03, 0.012, green, 0, 11, 2, 5);
+    m.box(sx * 0.018 - 0.005, 0.06, 0.038, sx * 0.018 + 0.005, 0.068, 0.043, DARK);
+    lump(m, sx * 0.035, 0.012, -0.015, 0.014, 0.012, 0.03, shade(green, 0.9), 12);
+  }
+  return m;
+}
+
+/** a little red crab, which walks sideways */
+export function crabModel(): Mesh {
+  const m = new Mesh();
+  const red = hex("#d8563a");
+  lump(m, 0, 0.02, 0, 0.04, 0.018, 0.03, red, 13, 0.08, 7);
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 3; i++) m.box(sx * 0.03, 0.0, -0.02 + i * 0.016, sx * 0.065, 0.012, -0.014 + i * 0.016, shade(red, 0.85));
+    m.ball(sx * 0.04, 0.025, 0.04, 0.016, shade(red, 1.1), 0.05, 14, 2, 5);
+    m.box(sx * 0.012 - 0.003, 0.035, 0.022, sx * 0.012 + 0.003, 0.05, 0.026, DARK);
+  }
+  return m;
+}
+
+/** a gull gliding (up false: wings level) or flapping (up true: wings raised) */
+export function gullModel(up: boolean): Mesh {
+  const m = new Mesh();
+  const white = hex("#f4f4f2");
+  const grey = hex("#9aa4ae");
+  lump(m, 0, 0, 0, 0.025, 0.025, 0.07, white, 15);
+  m.ball(0, 0.012, 0.06, 0.02, white, 0, 16, 2, 6);
+  m.box(-0.005, 0.008, 0.075, 0.005, 0.016, 0.1, hex("#f0c030"));
+  m.tri([-0.015, 0.005, -0.06], [0.015, 0.005, -0.06], [0, 0.005, -0.1], grey);
+  const lift = up ? 0.07 : 0.0;
+  for (const sx of [-1, 1]) {
+    m.tri([sx * 0.02, 0.008, 0.03], [sx * 0.12, 0.01 + lift * 0.6, 0.01], [sx * 0.02, 0.008, -0.03], grey);
+    m.tri([sx * 0.12, 0.01 + lift * 0.6, 0.01], [sx * 0.2, 0.01 + lift, -0.03], [sx * 0.11, 0.01 + lift * 0.6, -0.02], DARK);
+    m.tri([sx * 0.02, 0.008, -0.03], [sx * 0.12, 0.01 + lift * 0.6, 0.01], [sx * 0.11, 0.01 + lift * 0.6, -0.02], grey);
+  }
+  return m;
+}
+
+/** a dolphin: just its fin and back as it swims (frame -1), or leaping, rising (0), at the top (1), diving (2) */
+export function dolphinModel(frame: number): Mesh {
+  const m = new Mesh();
+  const back = hex("#7a98b0");
+  const belly = hex("#e4ecf0");
+  if (frame < 0) {
+    lump(m, 0, -0.02, 0, 0.05, 0.035, 0.14, back, 17);
+    m.tri([0, 0.0, 0.03], [0, 0.08, -0.03], [0, 0.0, -0.05], shade(back, 0.85));
+    return m;
+  }
+  m.push().tipX([-0.6, 0, 0.6][frame]!);
+  lump(m, 0, 0, 0, 0.055, 0.055, 0.17, back, 18);
+  lump(m, 0, -0.02, 0.02, 0.04, 0.035, 0.13, belly, 19);
+  m.push().move(0, -0.005, 0.18).tipX(Math.PI / 2);
+  m.cyl(0, 0, 0, 0.06, 0.02, 0.012, 6, back, belly);
+  m.pop();
+  m.tri([0, 0.04, 0.0], [0, 0.11, -0.06], [0, 0.045, -0.07], shade(back, 0.85));
+  for (const sx of [-1, 1]) {
+    m.tri([0, 0, -0.16], [sx * 0.08, 0.0, -0.24], [sx * 0.02, 0.0, -0.2], shade(back, 0.9));
+    m.tri([sx * 0.03, -0.03, 0.06], [sx * 0.09, -0.06, 0.02], [sx * 0.04, -0.03, 0.0], shade(back, 0.9));
+    m.box(sx * 0.04 - 0.006, 0.01, 0.12, sx * 0.04 + 0.006, 0.022, 0.13, DARK);
+  }
+  m.pop();
+  return m;
+}
+
+/** a whale: its long back breaking the surface (tail false), or its tail flukes lifting as it dives */
+export function whaleModel(tail: boolean): Mesh {
+  const m = new Mesh();
+  const skin = hex("#5e7288");
+  if (tail) {
+    m.cyl(0, 0, -0.3, 0.12, 0.08, 0.05, 7, skin, skin);
+    for (const sx of [-1, 1]) {
+      m.tri([0, 0.1, 0], [sx * 0.35, 0.28, -0.06], [sx * 0.08, 0.2, 0.02], skin);
+      m.tri([0, 0.1, 0], [sx * 0.08, 0.2, 0.02], [sx * 0.35, 0.28, -0.06], shade(skin, 1.2));
+      m.tri([sx * 0.35, 0.28, -0.06], [sx * 0.3, 0.2, -0.02], [sx * 0.08, 0.2, 0.02], hex("#e0e4e8"));
+    }
+    return m;
+  }
+  lump(m, 0, -0.06, 0, 0.26, 0.14, 0.75, skin, 20, 0.08, 10);
+  m.tri([0, 0.06, -0.3], [0, 0.14, -0.42], [0, 0.06, -0.48], shade(skin, 0.85));
+  // a few barnacles
+  for (let i = 0; i < 5; i++) m.ball(-0.08 + hash(i, 1, 21) * 0.16, 0.07, 0.1 + i * 0.07, 0.018, hex("#c8c4b8"), 0.2, i, 2, 4);
+  return m;
+}
+
+/** white water thrown up where something breaks the surface: a ring of foam and a few drops */
+export function splashModel(): Mesh {
+  const m = new Mesh();
+  const foam = hex("#f4f8f8");
+  const n = 10;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2;
+    const a1 = ((i + 1) / n) * Math.PI * 2;
+    const r0 = 0.1;
+    const r1 = 0.16;
+    m.quad([Math.cos(a0) * r0, 0.005, Math.sin(a0) * r0], [Math.cos(a1) * r0, 0.005, Math.sin(a1) * r0], [Math.cos(a1) * r1, 0.005, Math.sin(a1) * r1], [Math.cos(a0) * r1, 0.005, Math.sin(a0) * r1], foam);
+    if (i % 2 === 0) m.ball(Math.cos(a0) * 0.12, 0.05 + hash(i, 3, 5) * 0.06, Math.sin(a0) * 0.12, 0.018, foam, 0, i, 1, 4);
+  }
+  return m;
+}
+
+/** the misty spout a whale blows */
+export function spoutModel(): Mesh {
+  const m = new Mesh();
+  const mist = hex("#f2f6f8");
+  m.cyl(0, 0, 0, 0.35, 0.03, 0.08, 6, mist, null);
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.26;
+    m.ball(Math.cos(a) * 0.08, 0.36 + hash(i, 2, 3) * 0.06, Math.sin(a) * 0.08, 0.07, mist, 0.2, i, 2, 5);
+  }
+  m.ball(0, 0.42, 0, 0.08, mist, 0.2, 9, 2, 6);
   return m;
 }
 
@@ -1718,100 +1902,170 @@ export function siteModel(w: number, d: number) {
 export { mixc, LEAF };
 
 // ── wild animals ─────────────────────────────────────────────────────────────────
-/** the tops of the legs, and the base of the neck (which dips to graze) */
-export const BEAST_PIVOT = [0.2, 0.26, 0, 0] as const;
+/** for each animal: the tops of its legs (which swing as it walks), and the base of its neck (which dips to graze) */
+export const BEAST_PIVOTS: Record<string, readonly number[]> = {
+  deer: [0.24, 0.33, 0, 0],
+  rabbit: [0.06, 0.1, 0, 0],
+  boar: [0.12, 0.23, 0, 0],
+  wolf: [0.2, 0.31, 0, 0],
+};
+export const BEAST_PIVOT = BEAST_PIVOTS.deer!;
 
-function beastBody(m: Mesh, kind: string) {
-  const legs = (h: number, x: number, z: number, w: number, c: Col, hoof: Col) => {
+/** a rounded lump: a ball stretched to rx, ry, rz */
+function lump(m: Mesh, x: number, y: number, z: number, rx: number, ry: number, rz: number, c: Col, seed = 1, rough = 0.06, sides = 8) {
+  m.push().move(x, y, z).size(rx, ry, rz);
+  m.ball(0, 0, 0, 1, c, rough, seed, 3, sides);
+  m.pop();
+}
+
+/** a wild animal's body; stag: a deer with antlers (the others are does) */
+function beastBody(m: Mesh, kind: string, stag = true) {
+  /** four tapering legs that swing in pairs, with hooves or paws */
+  const legs = (h: number, x: number, z: number, r: number, c: Col, foot: Col) => {
     for (const [sx, sz, part] of [[-1, 1, 1], [1, 1, 2], [-1, -1, 2], [1, -1, 1]] as const) {
       m.part = part;
-      m.block(sx * x, sz * z, w, h, w, c, c);
-      m.block(sx * x, sz * z, w * 1.1, 0.025, w * 1.1, hoof, hoof);
+      m.cyl(sx * x, sz * z, 0.025, h, r * 0.75, r, 6, c, c);
+      m.cyl(sx * x, sz * z, 0, 0.03, r * 0.85, r * 0.8, 6, foot, foot);
     }
     m.part = 0;
   };
+  const eyes = (y: number, z: number, x: number, c: Col = DARK) => {
+    for (const sx of [-1, 1]) m.box(sx * x - 0.01, y - 0.008, z - 0.012, sx * x + 0.01, y + 0.01, z + 0.012, c);
+  };
   if (kind === "deer") {
-    const fur = hex("#b07a44");
-    const pale = hex("#f2e6d0");
-    legs(0.22, 0.05, 0.12, 0.035, shade(fur, 0.85), DARK);
-    m.block(0, 0, 0.14, 0.13, 0.34, fur, shade(fur, 1.08), 0.2);
-    m.block(0, -0.01, 0.1, 0.03, 0.26, pale, pale, 0.19);
-    m.box(-0.025, 0.28, -0.2, 0.025, 0.33, -0.16, pale);
+    const fur = hex("#b5793f");
+    const pale = hex("#f3e8d2");
+    legs(0.25, 0.045, 0.12, 0.026, shade(fur, 0.82), hex("#3a2a1e"));
+    lump(m, 0, 0.3, 0, 0.074, 0.08, 0.17, fur, 3);
+    lump(m, 0, 0.27, 0.01, 0.058, 0.05, 0.13, pale, 4);
+    // a pale rump and a little tail flicked up
+    lump(m, 0, 0.31, -0.155, 0.05, 0.055, 0.03, pale, 5);
+    m.tri([-0.018, 0.35, -0.17], [0.018, 0.35, -0.17], [0, 0.4, -0.2], shade(fur, 0.8));
     // the neck and head dip together when it grazes
     m.part = 3;
-    m.push().move(0, 0.28, 0.15).tipX(-0.5);
-    m.block(0, 0, 0.07, 0.17, 0.07, fur, fur);
+    m.push().move(0, 0.32, 0.12).tipX(0.5);
+    m.cyl(0, 0, 0, 0.18, 0.044, 0.033, 7, fur, fur);
     m.pop();
-    m.block(0, 0.25, 0.08, 0.08, 0.13, fur, fur, 0.39);
-    m.block(0, 0.32, 0.05, 0.04, 0.04, DARK, DARK, 0.4);
-    for (const s of [-1, 1]) {
-      m.tri([s * 0.03, 0.47, 0.22], [s * 0.1, 0.52, 0.2], [s * 0.04, 0.45, 0.19], shade(fur, 0.9));
-      // antlers
-      m.box(s * 0.02 - 0.008, 0.47, 0.215, s * 0.02 + 0.008, 0.6, 0.23, hex("#d8c8a0"));
-      m.box(s * 0.02 - 0.008, 0.55, 0.2, s * 0.08 + 0.008, 0.565, 0.215, hex("#d8c8a0"));
+    lump(m, 0, 0.47, 0.2, 0.044, 0.046, 0.065, fur, 6);
+    lump(m, 0, 0.455, 0.255, 0.028, 0.03, 0.035, shade(fur, 1.12), 7);
+    m.ball(0, 0.458, 0.285, 0.013, DARK, 0, 8, 2, 5);
+    eyes(0.485, 0.215, 0.038);
+    for (const sx of [-1, 1]) {
+      // big soft ears
+      m.push().move(sx * 0.045, 0.505, 0.18).tipZ(sx * -1.0);
+      lump(m, 0, 0.035, 0, 0.018, 0.045, 0.01, shade(fur, 0.9), 9);
+      m.pop();
+      if (stag) {
+        // branching antlers
+        const bone = hex("#e2d2a8");
+        m.push().move(sx * 0.022, 0.505, 0.195).tipZ(sx * -0.45).tipX(-0.25);
+        m.cyl(0, 0, 0, 0.17, 0.012, 0.008, 5, bone, bone);
+        for (const [y, a] of [[0.06, -0.9], [0.11, -0.7], [0.15, 0.6]] as const) {
+          m.push().move(0, y, 0).tipX(a);
+          m.cyl(0, 0, 0, 0.07, 0.008, 0.005, 4, bone, bone);
+          m.pop();
+        }
+        m.pop();
+      }
     }
     m.part = 0;
   } else if (kind === "rabbit") {
-    const fur = hex("#b8a48a");
-    m.ball(0, 0.08, -0.02, 0.085, fur, 0.1, 61, 2, 6, 0.85);
+    const fur = hex("#b7a184");
+    const pale = hex("#efe6d6");
+    // big hind feet and little front paws
+    for (const sx of [-1, 1]) {
+      lump(m, sx * 0.04, 0.018, -0.03, 0.022, 0.018, 0.05, shade(fur, 0.9), 10);
+      lump(m, sx * 0.025, 0.02, 0.06, 0.014, 0.02, 0.016, shade(fur, 0.9), 11);
+    }
+    lump(m, 0, 0.075, -0.015, 0.06, 0.06, 0.08, fur, 12);
+    for (const sx of [-1, 1]) lump(m, sx * 0.035, 0.065, -0.04, 0.035, 0.045, 0.05, fur, 13);
+    lump(m, 0, 0.06, 0.03, 0.04, 0.04, 0.04, pale, 14);
+    m.ball(0, 0.085, -0.1, 0.028, hex("#ffffff"), 0.05, 15, 2, 6);
     m.part = 3;
-    m.ball(0, 0.13, 0.07, 0.055, fur, 0.1, 62, 2, 6);
-    for (const s of [-1, 1]) m.box(s * 0.025 - 0.012, 0.16, 0.06, s * 0.025 + 0.012, 0.28, 0.075, shade(fur, 1.08));
-    m.box(-0.012, 0.13, 0.12, 0.012, 0.145, 0.125, hex("#e8a0a0"));
-    m.part = 0;
-    m.ball(0, 0.09, -0.11, 0.03, hex("#ffffff"), 0, 63, 2, 5);
-  } else if (kind === "boar") {
-    const hide = hex("#5a4232");
-    legs(0.13, 0.07, 0.13, 0.045, shade(hide, 0.8), DARK);
-    m.block(0, 0, 0.2, 0.18, 0.4, hide, shade(hide, 1.1), 0.11);
-    // the bristly ridge along its back
-    for (let i = 0; i < 5; i++) m.tri([-0.03, 0.29, 0.12 - i * 0.07], [0.03, 0.29, 0.12 - i * 0.07], [0, 0.34, 0.09 - i * 0.07], DARK);
-    m.part = 3;
-    m.push().move(0, 0.2, 0.2).tipX(0.35);
-    m.block(0, 0, 0.16, 0.14, 0.14, hide, hide, -0.07);
-    m.block(0, -0.02, 0.08, 0.07, 0.07, hex("#9a7a6a"), hex("#b89a8a"), -0.06);
-    m.pop();
-    for (const s of [-1, 1]) {
-      m.tri([s * 0.045, 0.14, 0.31], [s * 0.06, 0.2, 0.33], [s * 0.035, 0.15, 0.28], hex("#f4ecdc"));
-      m.tri([s * 0.04, 0.29, 0.18], [s * 0.09, 0.33, 0.16], [s * 0.05, 0.28, 0.14], shade(hide, 0.85));
+    lump(m, 0, 0.125, 0.065, 0.042, 0.04, 0.045, fur, 16);
+    m.ball(0, 0.12, 0.108, 0.009, hex("#e8a0a0"), 0, 17, 2, 4);
+    eyes(0.135, 0.085, 0.032);
+    for (const sx of [-1, 1]) {
+      m.push().move(sx * 0.018, 0.15, 0.05).tipX(0.35).tipZ(sx * -0.2);
+      lump(m, 0, 0.06, 0, 0.014, 0.065, 0.007, shade(fur, 1.05), 18);
+      m.box(-0.006, 0.02, 0.006, 0.006, 0.1, 0.008, hex("#e8b0a8"));
+      m.pop();
     }
     m.part = 0;
-    m.box(-0.01, 0.2, -0.24, 0.01, 0.24, -0.2, DARK);
-  } else {
-    // a wolf
-    const coat = hex("#8a8c90");
-    const pale = hex("#d4d2cc");
-    legs(0.19, 0.045, 0.13, 0.035, shade(coat, 0.85), hex("#4a4a4e"));
-    m.block(0, 0, 0.13, 0.13, 0.38, coat, shade(coat, 1.12), 0.18);
-    m.block(0, 0, 0.1, 0.03, 0.3, pale, pale, 0.17);
-    // a bushy tail
-    m.push().move(0, 0.27, -0.2).tipX(-0.9);
-    m.block(0, 0, 0.06, 0.06, 0.2, coat, shade(coat, 1.1), -0.03);
-    m.block(0, 0.08, 0.05, 0.05, 0.06, pale, pale, -0.03);
+  } else if (kind === "boar") {
+    const hide = hex("#5c4334");
+    const snout = hex("#b88f84");
+    legs(0.13, 0.065, 0.12, 0.032, shade(hide, 0.8), DARK);
+    lump(m, 0, 0.2, -0.03, 0.1, 0.1, 0.19, hide, 19, 0.1);
+    // a heavy hump over the shoulders, and a bristly mane along the back
+    lump(m, 0, 0.24, 0.08, 0.098, 0.1, 0.1, shade(hide, 0.92), 20, 0.1);
+    for (let i = 0; i < 7; i++) {
+      const z = 0.14 - i * 0.05;
+      const top = 0.31 + Math.cos(i * 0.4) * 0.02 - i * 0.008;
+      m.tri([-0.025, top - 0.02, z + 0.02], [0.025, top - 0.02, z + 0.02], [0, top + 0.035, z - 0.01], hex("#2e2219"));
+    }
+    // a little curled tail
+    m.push().move(0, 0.24, -0.21).tipX(-2.2);
+    m.cyl(0, 0, 0, 0.06, 0.01, 0.006, 4, hide, hide);
     m.pop();
     m.part = 3;
-    m.block(0, 0.21, 0.12, 0.12, 0.12, coat, shade(coat, 1.1), 0.27);
-    m.block(0, 0.31, 0.06, 0.05, 0.1, pale, pale, 0.28);
-    m.block(0, 0.36, 0.03, 0.03, 0.02, DARK, DARK, 0.31);
-    for (const s of [-1, 1]) {
-      m.tri([s * 0.02, 0.39, 0.22], [s * 0.06, 0.39, 0.22], [s * 0.04, 0.47, 0.2], shade(coat, 0.85));
-      m.box(s * 0.035 - 0.012, 0.35, 0.271, s * 0.035 + 0.012, 0.365, 0.272, glow("#ffe07a"));
+    m.push().move(0, 0.21, 0.2).tipX(0.3);
+    lump(m, 0, -0.01, 0.03, 0.07, 0.07, 0.09, hide, 21, 0.1);
+    // the snout's flat end, with nostrils
+    m.push().move(0, -0.03, 0.12).tipX(Math.PI / 2);
+    m.cyl(0, 0, -0.01, 0.025, 0.036, 0.04, 7, shade(snout, 0.9), snout);
+    m.pop();
+    for (const sx of [-1, 1]) {
+      m.box(sx * 0.014 - 0.006, -0.035, 0.144, sx * 0.014 + 0.006, -0.022, 0.148, DARK);
+      // tusks curling up from the jaw
+      m.tri([sx * 0.04, -0.05, 0.09], [sx * 0.058, 0.02, 0.12], [sx * 0.03, -0.04, 0.07], hex("#f4ecdc"));
+      // ears
+      m.tri([sx * 0.03, 0.05, 0.0], [sx * 0.085, 0.09, -0.03], [sx * 0.05, 0.03, -0.04], shade(hide, 0.85));
+    }
+    eyes(0.025, 0.07, 0.05);
+    m.pop();
+    m.part = 0;
+  } else {
+    // a wolf
+    const coat = hex("#8c8e92");
+    const pale = hex("#dcdad4");
+    const dark = hex("#4c4c50");
+    legs(0.2, 0.042, 0.13, 0.024, shade(coat, 0.85), dark);
+    lump(m, 0, 0.255, -0.02, 0.066, 0.072, 0.17, coat, 22);
+    lump(m, 0, 0.24, 0.0, 0.05, 0.045, 0.12, pale, 23);
+    // a thick ruff round the chest and shoulders
+    lump(m, 0, 0.28, 0.11, 0.082, 0.09, 0.075, shade(coat, 1.08), 24, 0.12);
+    lump(m, 0, 0.3, 0.0, 0.07, 0.05, 0.1, shade(coat, 0.8), 25);
+    // a bushy tail that swings
+    m.part = 4.5;
+    m.push().move(0, 0.27, -0.17).tipX(-2.4);
+    lump(m, 0, 0.11, 0, 0.035, 0.12, 0.035, coat, 26, 0.1);
+    lump(m, 0, 0.22, 0, 0.022, 0.03, 0.022, pale, 27);
+    m.pop();
+    m.part = 3;
+    lump(m, 0, 0.335, 0.2, 0.054, 0.05, 0.06, coat, 28);
+    lump(m, 0, 0.315, 0.265, 0.028, 0.026, 0.05, pale, 29);
+    m.ball(0, 0.322, 0.312, 0.012, DARK, 0, 30, 2, 5);
+    for (const sx of [-1, 1]) {
+      m.tri([sx * 0.018, 0.37, 0.2], [sx * 0.058, 0.37, 0.19], [sx * 0.042, 0.44, 0.18], shade(coat, 0.8));
+      m.tri([sx * 0.026, 0.375, 0.205], [sx * 0.05, 0.375, 0.2], [sx * 0.041, 0.425, 0.195], hex("#d8b0a0"));
+      m.box(sx * 0.03 - 0.011, 0.345, 0.246, sx * 0.03 + 0.011, 0.358, 0.25, glow("#ffd860"));
     }
     m.part = 0;
   }
 }
 
 /** a wild animal standing, or (down) lying where it fell */
-export function beastModel(kind: string, down = false): Mesh {
+export function beastModel(kind: string, down = false, stag = true): Mesh {
   const m = new Mesh();
   if (!down) {
-    beastBody(m, kind);
+    beastBody(m, kind, stag);
     return m;
   }
-  const lift = kind === "rabbit" ? 0.06 : kind === "boar" ? 0.1 : 0.07;
-  const mid = kind === "rabbit" ? 0.08 : kind === "boar" ? 0.2 : 0.26;
+  const lift = kind === "rabbit" ? 0.06 : kind === "boar" ? 0.1 : kind === "deer" ? 0.075 : 0.07;
+  const mid = kind === "rabbit" ? 0.075 : kind === "boar" ? 0.2 : kind === "deer" ? 0.3 : 0.255;
   m.push().move(0, lift, 0).tipZ(Math.PI / 2).move(0, -mid, 0);
-  beastBody(m, kind);
+  beastBody(m, kind, stag);
   m.pop();
   m.part = 0;
   // stripped bones show where it is being cut up

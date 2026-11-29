@@ -462,3 +462,44 @@ export function buildDecor(f: Field): Decor[] {
     }
   return out;
 }
+
+/** a place some sea life keeps to: a middle, how far it roams, and a seed for its timing */
+export type Spot = { x: number; z: number; r: number; s: number };
+/** where the sea life of a map lives, worked out once from its coast */
+export type Life = { ducks: Spot[]; herons: Spot[]; frogs: Spot[]; crabs: Spot[]; gulls: Spot[]; dolphins: Spot[]; whales: Spot[] };
+
+/**
+ * Where the sea life lives: duck families paddling in the shallows, herons standing at the water's edge,
+ * frogs on lily pads in the shallows, crabs on the beaches, gulls wheeling over the coast, dolphins
+ * in open water, and now and then a whale far out.
+ */
+export function lifeOf(f: Field): Life {
+  useCoast(f.coast);
+  const L: Life = { ducks: [], herons: [], frogs: [], crabs: [], gulls: [], dolphins: [], whales: [] };
+  for (let ty = 0; ty < ROWS; ty++)
+    for (let tx = 0; tx < COLS; tx++) {
+      const x = tx + 0.5;
+      const z = ty + 0.5;
+      // (each kind of creature gets its own well-mixed pick, so the kinds are spread independently)
+      const h = (k: number) => hash(tx * 131 + k * 7919, ty * 977 + k * 104729, k);
+      const spot = (r: number): Spot => ({ x, z, r, s: h(70) });
+      if (!f.land[ty * COLS + tx]) {
+        const d = sample(f.coast.water, x, z);
+        if (d >= 1.1 && d <= 2.6 && h(60) < 0.025) L.ducks.push(spot(Math.min(0.9, d - 0.6)));
+        if (d >= 0.5 && d <= 0.85 && h(61) < 0.02) L.herons.push(spot(0));
+        if (d >= 0.55 && d <= 1.4 && h(62) < 0.035) L.frogs.push(spot(0));
+        if (d >= 4.5 && h(63) < 0.006) L.dolphins.push(spot(Math.min(3, d - 2.2)));
+        if (d >= 7 && h(64) < 0.0015) L.whales.push(spot(Math.min(4, d - 4)));
+      } else {
+        const dl = sample(f.coast.land, x, z);
+        if (dl <= 0.5 && h(65) < 0.08) {
+          // on the sand near the waterline
+          const [sx, sz] = seaward(x, z);
+          L.crabs.push({ x: x + sx * 0.18, z: z + sz * 0.18, r: 0.22, s: h(70) });
+        }
+        if (dl <= 1.2 && h(66) < 0.012) L.gulls.push(spot(1.4 + h(67) * 1.2));
+      }
+    }
+  return L;
+}
+
