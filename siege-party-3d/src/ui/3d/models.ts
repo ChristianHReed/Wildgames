@@ -3,22 +3,22 @@
  * middle at the origin and their front to +z (south); units stand on the origin facing +z.
  */
 import { BUILDINGS, STYLE, type BuildingKind, type UnitKind } from "../../game/content";
-import { Mesh, glow, hash, hex, mixc, shade, team, teamLight, tint, type Col } from "./mesh";
+import { Mesh, glow, hash, hex, hint, mixc, shade, team, teamLight, tint, type Col } from "./mesh";
 
 // ── materials ──────────────────────────────────────────────────────────────────────
 const WOOD = hex("#b07a44");
 const WOOD_D = hex("#8a5a30");
 const WOOD_DD = hex("#5e3a1e");
 const PLANK = hex("#c89a62");
-const STONE = hex("#bdbab0");
-const STONE_L = hex("#d4d1c6");
+let STONE = hex("#bdbab0");
+let STONE_L = hex("#d4d1c6");
 const STONE_D = hex("#9a978e");
 const SLATE = hex("#6c7480");
 const THATCH = hex("#d8b468");
-const FELT = hex("#f0e4c8");
+let FELT = hex("#f0e4c8");
 const FELT_D = hex("#d8c8a4");
-const PLASTER = hex("#f6eedc");
-const SANDSTONE = hex("#e8cf98");
+let PLASTER = hex("#f6eedc");
+let SANDSTONE = hex("#e8cf98");
 const SAND_D = hex("#c9a874");
 const TILE_BLUE = hex("#3f7fa8");
 const GOLD = hex("#ffd84a");
@@ -33,13 +33,32 @@ const HAY = hex("#e8c65a");
 type Style = number;
 
 /** the roofs of each people: shingles, slate, felt and tile, all washed with the owner's colour so they read at a glance */
-const ROOF_FOREST = tint("#a8744a");
-const ROOF_SLATE = tint("#66717f", true);
+let ROOF_FOREST = tint("#a8744a");
+let ROOF_SLATE = tint("#66717f", true);
 /** the owner's colour along ridges and eaves, and on the glazed domes of the sun people */
-const RIDGE = tint("#8a6a4a");
-const DOME = tint("#d8d4cc");
-const ROOF_FELT = tint("#e2d2b2");
-const ROOF_TILE = tint("#c87a48");
+let RIDGE = tint("#8a6a4a");
+let DOME = tint("#d8d4cc");
+let ROOF_FELT = tint("#e2d2b2");
+let ROOF_TILE = tint("#c87a48");
+/**
+ * The age a model is being made for, and the materials of each age. The first age is humble: thatch,
+ * rough fieldstone, mud brick, undyed felt and whitewashed domes. The second is the town look. The
+ * third is grand: dressed pale stone, brilliant plaster, deep-dyed felt and glazed domes, gold ridges.
+ */
+let AGE = 2;
+const AGE_LOOKS = [
+  null,
+  { STONE: hex("#aaa396"), STONE_L: hex("#bdb5a5"), FELT: hex("#e4d9c2"), PLASTER: hex("#ddc093"), SANDSTONE: hex("#c9a672"),
+    ROOF_FOREST: hint("#d8b25e"), ROOF_SLATE: hint("#d8b25e"), RIDGE: tint("#9a7a3e", true), DOME: tint("#efe7d8", true), ROOF_FELT: tint("#e2d6bc", true), ROOF_TILE: hint("#d8b25e") },
+  { STONE, STONE_L, FELT, PLASTER, SANDSTONE, ROOF_FOREST, ROOF_SLATE, RIDGE, DOME, ROOF_FELT, ROOF_TILE },
+  { STONE: hex("#d2cdc0"), STONE_L: hex("#e6e1d4"), FELT: hex("#f8eed6"), PLASTER: hex("#fcf8ef"), SANDSTONE: hex("#f0d8a4"),
+    ROOF_FOREST: tint("#946440"), ROOF_SLATE: tint("#56627a", true), RIDGE: tint("#e0b040"), DOME: tint("#c4ccdc"), ROOF_FELT: tint("#e6c89c"), ROOF_TILE: tint("#b4643a") },
+] as const;
+function setAge(age: number) {
+  AGE = Math.max(1, Math.min(3, age));
+  const L = AGE_LOOKS[AGE]!;
+  ({ STONE, STONE_L, FELT, PLASTER, SANDSTONE, ROOF_FOREST, ROOF_SLATE, RIDGE, DOME, ROOF_FELT, ROOF_TILE } = L);
+}
 function roofOf(style: Style) {
   return style === STYLE.stone ? ROOF_SLATE : style === STYLE.horse ? ROOF_FELT : style === STYLE.sun ? ROOF_TILE : ROOF_FOREST;
 }
@@ -47,6 +66,7 @@ const FLOWERS = [hex("#ff8aa8"), hex("#ffd84a"), hex("#fff4e0"), hex("#c890ff"),
 
 /** walls, roofs and trims of each people */
 function look(style: Style) {
+  // (read each time, since the materials follow the age)
   if (style === STYLE.stone) return { wall: STONE, wallD: STONE_D, trim: STONE_L, roof: SLATE, base: STONE_D };
   if (style === STYLE.horse) return { wall: FELT, wallD: FELT_D, trim: WOOD_D, roof: team(1), base: WOOD_D };
   if (style === STYLE.sun) return { wall: PLASTER, wallD: SANDSTONE, trim: SANDSTONE, roof: team(1), base: SAND_D };
@@ -228,6 +248,16 @@ function house(m: Mesh, style: Style, w: number, d: number, h: number, big = fal
       m.pop();
     }
     m.cyl(0, 0, h * 1.02, h * 1.08, r * 0.22, r * 0.18, 10, WOOD_DD, DARK);
+    if (AGE >= 3) {
+      // a gilded crown ring and spire, and gold studs round the coloured band
+      m.cyl(0, 0, h * 1.06, h * 1.1, r * 0.26, r * 0.26, 10, GOLD, GOLD);
+      m.cyl(0, 0, h * 1.1, h * 1.32, 0.03, 0.0, 6, GOLD, null);
+      m.ball(0, h * 1.2, 0, 0.04, GOLD, 0, 8, 2, 6);
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + 0.31;
+        m.ball(Math.cos(a) * r * 1.02, h * 0.36, Math.sin(a) * r * 1.02, 0.022, GOLD, 0, i, 1, 4);
+      }
+    }
     m.box(-0.12, 0, r - 0.06, 0.12, h * 0.46, r + 0.04, WOOD_D);
     m.box(-0.09, 0, r + 0.04, 0.09, h * 0.42, r + 0.06, hex("#b03a2a"));
     if (big) {
@@ -261,9 +291,15 @@ function house(m: Mesh, style: Style, w: number, d: number, h: number, big = fal
     m.box(-rw, top - 0.06, -rd, rw, top + 0.04, -rd + 0.05, PLASTER, SANDSTONE);
     m.box(-rw, top - 0.06, -rd, -rw + 0.05, top + 0.04, rd, PLASTER, SANDSTONE);
     m.box(rw - 0.05, top - 0.06, -rd, rw, top + 0.04, rd, PLASTER, SANDSTONE);
-    for (const [px, pz] of [[rw - 0.14, rd - 0.14], [-rw + 0.14, rd - 0.14]] as const) {
+    if (AGE >= 2) for (const [px, pz] of [[rw - 0.14, rd - 0.14], [-rw + 0.14, rd - 0.14]] as const) {
       m.cyl(px, pz, top - 0.06, top + 0.06, 0.05, 0.06, 6, hex("#c9713a"), hex("#5a3a1e"));
       m.ball(px, top + 0.12, pz, 0.08, hex("#5a9a3a"), 0.2, Math.round(px * 40), 2, 6);
+    }
+    if (AGE >= 3 && !big) {
+      // a little room on the roof with its own dome, and an arched opening
+      m.block(-w * 0.28, -d * 0.26, w * 0.34, h * 0.3, d * 0.34, PLASTER, TILE_BLUE, top - 0.06);
+      m.ball(-w * 0.28, top - 0.06 + h * 0.3, -d * 0.26, w * 0.13, DOME, 0, 9, 3, 8, 1.1);
+      m.box(-w * 0.28 - 0.05, top, -d * 0.26 + d * 0.17, -w * 0.28 + 0.05, top + h * 0.2, -d * 0.26 + d * 0.175, DARK);
     }
     if (big) {
       m.ball(w * 0.3, top, -d * 0.25, dr * 0.6, DOME, 0, 5, 4, 10, 1.05);
@@ -272,8 +308,8 @@ function house(m: Mesh, style: Style, w: number, d: number, h: number, big = fal
     m.block(-w * 0.4, d * 0.5, 0.14, 0.16, 0.14, hex("#c9713a"), hex("#5a8a3a"));
     return;
   }
-  // forest and stone: walls and a pitched roof
-  const wallH = h * 0.5;
+  // forest and stone: walls and a pitched roof; a low cottage in the first age, an upper storey in the third
+  const wallH = h * (AGE === 1 ? 0.42 : 0.5);
   m.block(0, 0, w, 0.1, d, L.base, shade(L.base, 1.1));
   if (style === STYLE.forest) {
     // log walls: stacked rounds
@@ -296,19 +332,55 @@ function house(m: Mesh, style: Style, w: number, d: number, h: number, big = fal
       m.box(sx - 0.05, sy, d * 0.42, sx + 0.05, sy + 0.06, d * 0.43, i % 2 ? STONE_D : STONE_L);
     }
   }
-  const eave = 0.1 + wallH;
+  let eave = 0.1 + wallH;
+  if (AGE >= 3) {
+    // a timber-framed upper storey, jutting out a little over the walls below
+    const uh = h * 0.3;
+    const uw = w * 0.9 + 0.04;
+    const ud = d * 0.84 + 0.1;
+    m.block(0, 0, uw, uh, ud, hex("#f3e9d4"), hex("#f3e9d4"), eave);
+    for (const sz of [1, -1]) {
+      const z = (sz * ud) / 2 + sz * 0.005;
+      const z2 = z + sz * 0.02;
+      const beam = (x0: number, y0: number, x1: number, y1: number) => {
+        m.box(Math.min(x0, x1) - 0.018, Math.min(y0, y1), Math.min(z, z2), Math.max(x0, x1) + 0.018, Math.max(y0, y1) + 0.03, Math.max(z, z2), WOOD_DD);
+      };
+      beam(-uw / 2, eave, uw / 2, eave);
+      beam(-uw / 2, eave + uh - 0.03, uw / 2, eave + uh - 0.03);
+      const n = Math.max(3, Math.round(uw / 0.32));
+      for (let i = 0; i <= n; i++) beam(-uw / 2 + (uw * i) / n, eave, -uw / 2 + (uw * i) / n, eave + uh - 0.03);
+      // braces across the end bays
+      for (const [a, b] of [[0, 1], [n, n - 1]] as const) {
+        const xa = -uw / 2 + (uw * a) / n;
+        const xb = -uw / 2 + (uw * b) / n;
+        m.push().move((xa + xb) / 2, eave + uh / 2, z + sz * 0.01).turn(0).tipZ(Math.atan2(uh, xb - xa) - Math.PI / 2);
+        m.box(-0.015, -uh * 0.55, -0.01, 0.015, uh * 0.55, 0.01, WOOD_DD);
+        m.pop();
+      }
+    }
+    // the joists' ends under the overhang
+    for (let i = 0; i < 6; i++) m.box(-uw / 2 + 0.1 + i * ((uw - 0.2) / 5) - 0.02, eave - 0.03, ud / 2 - 0.06, -uw / 2 + 0.1 + i * ((uw - 0.2) / 5) + 0.02, eave, ud / 2 + 0.01, WOOD_DD);
+    win(m, -w * 0.22, eave + uh * 0.3, ud / 2, 0.12, 0.13);
+    win(m, w * 0.22, eave + uh * 0.3, ud / 2, 0.12, 0.13);
+    eave += uh;
+  }
   const roofC = roofOf(style);
-  m.roof(0, 0, w * 0.9, d * 0.84, eave, eave + h * 0.5, roofC, style === STYLE.stone ? STONE : WOOD, 0.1, style === STYLE.stone ? RIDGE : shade(roofC, 0.7));
+  const rd = AGE >= 3 ? d * 0.84 + 0.1 : d * 0.84;
+  const rw = AGE >= 3 ? w * 0.9 + 0.04 : w * 0.9;
+  m.roof(0, 0, rw, rd, eave, eave + h * (AGE === 1 ? 0.55 : 0.5), roofC, AGE >= 3 ? hex("#f3e9d4") : style === STYLE.stone ? STONE : WOOD, AGE === 1 ? 0.14 : 0.1, AGE >= 3 || style === STYLE.stone ? RIDGE : shade(roofC, 0.7));
   door(m, w * 0.12, d * 0.42, 0.2, wallH * 0.82);
-  wallLamp(m, w * 0.12 + 0.17, wallH * 0.82 + 0.06, d * 0.42);
+  if (AGE >= 2) wallLamp(m, w * 0.12 + 0.17, wallH * 0.82 + 0.06, d * 0.42);
+  else barrel(m, w * 0.12 + 0.24, d * 0.47, 0.7);
   // firewood stacked against the side, and a little bench by the door
   if (style === STYLE.forest) {
     m.push().move(w * 0.47, 0, -d * 0.1).turn(Math.PI / 2).size(0.7);
     logs(m, 0, 0, 5);
     m.pop();
   }
-  m.block(-w * 0.12, d * 0.48, 0.3, 0.07, 0.08, WOOD, PLANK);
-  for (const s of [-1, 1]) m.block(-w * 0.12 + s * 0.12, d * 0.48, 0.03, 0.06, 0.06, WOOD_DD);
+  if (AGE >= 2) {
+    m.block(-w * 0.12, d * 0.48, 0.3, 0.07, 0.08, WOOD, PLANK);
+    for (const s of [-1, 1]) m.block(-w * 0.12 + s * 0.12, d * 0.48, 0.03, 0.06, 0.06, WOOD_DD);
+  }
   win(m, -w * 0.24, wallH * 0.42, d * 0.42);
   m.push().turn(Math.PI);
   win(m, -w * 0.2, wallH * 0.42, d * 0.42);
@@ -319,7 +391,7 @@ function house(m: Mesh, style: Style, w: number, d: number, h: number, big = fal
     winSide(m, w * 0.45, wallH * 0.42, 0, 1);
     winSide(m, -w * 0.45, wallH * 0.42, 0, -1);
   }
-  chimney(m, -w * 0.28, -d * 0.12, eave + 0.05, h * 0.55);
+  chimney(m, -w * 0.28, -d * 0.12, eave + 0.05, h * (AGE === 1 ? 0.45 : 0.55));
   if (style === STYLE.stone) {
     m.box(w * 0.12 - 0.18, wallH * 0.82 + 0.1, d * 0.42, w * 0.12 + 0.18, wallH * 0.82 + 0.15, d * 0.48, SLATE);
   }
@@ -332,7 +404,11 @@ function ageTrim(m: Mesh, style: Style, w: number, d: number, top: number, age: 
     pennant(m, w * 0.38, -d * 0.05, top - 0.1, 0.4);
     if (age >= 3) {
       pennant(m, -w * 0.38, -d * 0.05, top - 0.1, 0.4);
-      for (const sx of [-1, 1]) m.ball(sx * w * 0.46, top + 0.06, 0, 0.06, GOLD, 0, 4, 2, 6);
+      // carved, gilded finials at the ridge ends
+      for (const sx of [-1, 1]) {
+        m.cyl(sx * w * 0.46, 0, top - 0.02, top + 0.12, 0.03, 0.02, 5, WOOD_DD, null);
+        m.ball(sx * w * 0.46, top + 0.16, 0, 0.055, GOLD, 0, 4, 2, 6);
+      }
     }
   } else if (style === STYLE.stone) {
     for (const sx of [-1, 1]) {
@@ -853,9 +929,82 @@ export function scaffold(w: number, d: number, h: number) {
   return m;
 }
 
+/**
+ * The ground in front of a building, by age: a trodden earth yard with a sack or two in the first, a
+ * gravel path with a banner pole in the second, a cobbled forecourt with lamp posts and planters in the third.
+ */
+function grounds(m: Mesh, kind: BuildingKind, style: Style) {
+  const spec = BUILDINGS[kind];
+  const W = spec.w;
+  const H = spec.h;
+  const fz = H / 2;
+  const y = 0.045;
+  if (AGE === 1) {
+    const earth = hex("#b89c6c");
+    for (let i = 0; i < 4; i++) {
+      const x = -W * 0.3 + hash(i, W, 31) * W * 0.6;
+      const ew = 0.35 + hash(i, H, 32) * 0.4;
+      m.box(x - ew / 2, 0, fz - 0.42 + hash(i, 1, 33) * 0.08, x + ew / 2, y - i * 0.002, fz - 0.03, shade(earth, 0.94 + i * 0.03));
+    }
+    m.box(-0.2, 0, fz - 0.5, 0.2, y + 0.002, fz - 0.02, shade(earth, 0.9));
+    // a sack and a stump by the door, and a strip of the owner's cloth tied to a stick
+    m.ball(W / 2 - 0.25, 0.08, fz - 0.15, 0.08, hex("#d8c49a"), 0.1, kind.length, 2, 6, 1.2);
+    m.cyl(W / 2 - 0.12, fz - 0.1, 0, 0.6, 0.018, 0.014, 5, WOOD_D, null);
+    m.tri([W / 2 - 0.12, 0.58, fz - 0.1], [W / 2 + 0.08, 0.52, fz - 0.1], [W / 2 - 0.12, 0.44, fz - 0.1], team(1));
+    m.cyl(-W / 2 + 0.22, fz - 0.16, 0, 0.12, 0.08, 0.08, 7, WOOD, PLANK);
+    return;
+  }
+  // a path out from the door
+  const pathC = AGE >= 3 ? STONE_L : hex("#cdc3b0");
+  m.box(-0.2, 0, fz - 0.55, 0.2, y + 0.004, fz - 0.01, pathC, pathC);
+  for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) {
+    const z = fz - 0.5 + i * 0.13;
+    m.box(sx * 0.22 - 0.03, 0, z, sx * 0.22 + 0.03, y + 0.02, z + 0.1, i % 2 ? STONE_D : STONE);
+  }
+  if (AGE === 2) {
+    // a banner on a pole at one front corner
+    const x = W / 2 - 0.16;
+    m.cyl(x, fz - 0.14, 0, 0.95, 0.025, 0.02, 5, WOOD_D, null);
+    m.box(x - 0.005, 0.5, fz - 0.14, x + 0.25, 0.9, fz - 0.13, team(1));
+    m.box(x - 0.005, 0.5, fz - 0.135, x + 0.25, 0.53, fz - 0.125, GOLD_D);
+    return;
+  }
+  // the third age: a cobbled forecourt across the front, lamp posts and clipped bushes in pots
+  const cw = W - 0.12;
+  const n = Math.max(6, Math.round(cw / 0.16));
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < 3; j++) {
+      const x0 = -cw / 2 + (cw * i) / n;
+      const z0 = fz - 0.48 + j * 0.15 + (i % 2) * 0.04;
+      const c = hash(i, j, W * 7 + H) < 0.5 ? STONE : STONE_L;
+      m.box(x0 + 0.008, 0, z0, x0 + cw / n - 0.008, y + 0.006, Math.min(fz - 0.02, z0 + 0.14), c, c);
+    }
+  m.box(-cw / 2, 0, fz - 0.05, cw / 2, y + 0.02, fz - 0.01, STONE_D, STONE_D);
+  for (const sx of [-1, 1]) {
+    const x = sx * (W / 2 - 0.14);
+    // a lamp post
+    m.cyl(x, fz - 0.12, 0, 0.62, 0.025, 0.02, 6, DARK, null);
+    m.block(x, fz - 0.12, 0.08, 0.1, 0.08, glow("#ffc65a"), glow("#ffe9a8"), 0.6);
+    m.cyl(x, fz - 0.12, 0.7, 0.76, 0.07, 0.0, 4, DARK, null, Math.PI / 4);
+    // a clipped bush in a pot
+    const px = sx * (W / 2 - 0.36);
+    m.cyl(px, fz - 0.14, 0, 0.1, 0.07, 0.08, 6, style === STYLE.sun ? TILE_BLUE : hex("#a8643a"), hex("#5a3a1e"));
+    m.ball(px, 0.2, fz - 0.14, 0.1, hex("#4f8a3a"), 0.1, 3, 2, 7);
+  }
+}
+
 /** A building of any kind, for a people, in an age; walls also by which neighbours they join. */
 export function buildingModel(kind: BuildingKind, style: Style, age: number, links = 0): Mesh {
+  setAge(age);
+  try {
+    return makeBuilding(kind, style, age, links);
+  } finally {
+    setAge(2);
+  }
+}
+function makeBuilding(kind: BuildingKind, style: Style, age: number, links: number): Mesh {
   const m = new Mesh();
+  if (!BUILDINGS[kind].wall && kind !== "farm" && kind !== "dock" && kind !== "tower") grounds(m, kind, style);
   switch (kind) {
     case "town": hall(m, style, age); break;
     case "house": house(m, style, 1.75, 1.6, 1.3); ageTrim(m, style, 1.75, 1.6, 1.3, age); break;
@@ -874,7 +1023,6 @@ export function buildingModel(kind: BuildingKind, style: Style, age: number, lin
     case "gate": gate(m, links, style); break;
     default: wallPiece(m, kind, links);
   }
-  void BUILDINGS;
   return m;
 }
 
@@ -1004,7 +1152,25 @@ export const HORSE_PIVOT = [0.3, 0.62, 0, 0] as const;
 
 type Tool = "none" | "axe" | "pick" | "hoe" | "hammer" | "basket";
 
-function hat(m: Mesh, style: Style, armed: boolean, y: number) {
+function hat(m: Mesh, style: Style, armed: boolean, y: number, age = 2) {
+  if (armed && age === 1) {
+    // first age: a padded leather cap
+    m.cyl(0, 0, y - 0.035, y + 0.035, 0.103, 0.085, 7, hex("#8a5a32"), hex("#a06a3a"));
+    m.cyl(0, 0, y - 0.035, y - 0.015, 0.106, 0.106, 7, hex("#6a4426"), null);
+    return;
+  }
+  if (armed && age >= 3) {
+    // third age: a bright steel helm with a gold band and a plume in the owner's colour
+    const steel = hex("#c8ccd0");
+    m.cyl(0, 0, y - 0.04, y + 0.07, 0.106, 0.092, 8, steel, hex("#e0e4e6"));
+    m.cyl(0, 0, y - 0.04, y - 0.015, 0.11, 0.11, 8, GOLD, null);
+    m.box(-0.012, y - 0.04, 0.085, 0.012, y + 0.03, 0.11, steel);
+    m.push().move(0, y + 0.07, -0.01).tipX(-0.5);
+    m.block(0, 0, 0.035, 0.12, 0.05, team(1), teamLight(1));
+    m.block(0, -0.06, 0.03, 0.1, 0.045, team(1), teamLight(1), 0.0);
+    m.pop();
+    return;
+  }
   if (armed && style !== STYLE.horse) {
     m.cyl(0, 0, y - 0.03, y + 0.06, 0.1, 0.09, 7, IRON, hex("#8a8e92"));
     if (style === STYLE.sun) m.cyl(0, 0, y + 0.06, y + 0.14, 0.05, 0, 6, hex("#8a8e92"), null);
@@ -1026,10 +1192,11 @@ function hat(m: Mesh, style: Style, armed: boolean, y: number) {
 }
 
 /** a person: boots, legs that swing, a tunic in the owner's colour, an arm that works, a head and a hat */
-export function personModel(kind: UnitKind, style: Style, skin: number, tool: Tool, carry: string): Mesh {
+export function personModel(kind: UnitKind, style: Style, skin: number, tool: Tool, carry: string, age = 2): Mesh {
   const m = new Mesh();
   const armed = kind !== "villager";
-  const cloth = team(1);
+  // homespun washed with the owner's colour in the first age; dyed cloth after
+  const cloth = age === 1 ? tint("#a89070") : team(1);
   const legs = hex(style === STYLE.sun ? "#e8dcc0" : "#5a4232");
   for (const [side, part] of [[-1, 1], [1, 2]] as const) {
     m.part = part;
@@ -1044,7 +1211,27 @@ export function personModel(kind: UnitKind, style: Style, skin: number, tool: To
   m.cyl(0, 0, 0.245, 0.275, 0.113, 0.113, 8, hex("#5a3a1e"), null, Math.PI / 8);
   m.pop();
   m.block(0, 0.084, 0.03, 0.03, 0.01, GOLD_D, GOLD_D, 0.245);
-  if (armed && style === STYLE.stone) {
+  if (armed && age === 1) {
+    // a leather jerkin over the tunic
+    m.push().size(1, 1, 0.78);
+    m.cyl(0, 0, 0.28, 0.4, 0.112, 0.102, 8, hex("#8a5a32"), hex("#9a6a3a"), Math.PI / 8);
+    m.pop();
+  }
+  if (age >= 3) {
+    // a gold-edged hem and collar
+    m.push().size(1, 1, 0.78);
+    m.cyl(0, 0, 0.17, 0.19, 0.124, 0.124, 8, GOLD, null, Math.PI / 8);
+    m.cyl(0, 0, 0.385, 0.405, 0.1, 0.1, 8, GOLD, null, Math.PI / 8);
+    m.pop();
+  }
+  if (armed && age >= 3) {
+    // a steel breastplate and round shoulder plates, and a short cape in the owner's colour
+    m.push().size(1, 1, 0.78);
+    m.cyl(0, 0, 0.29, 0.4, 0.112, 0.1, 8, hex("#c8ccd0"), hex("#e0e4e6"), Math.PI / 8);
+    m.pop();
+    for (const sx of [-1, 1]) m.ball(sx * 0.11, 0.39, 0, 0.045, hex("#c8ccd0"), 0, 3 + sx, 2, 6);
+    m.quad([-0.1, 0.4, -0.08], [0.1, 0.4, -0.08], [0.12, 0.19, -0.11], [-0.12, 0.19, -0.11], team(1));
+  } else if (armed && style === STYLE.stone) {
     m.push().size(1, 1, 0.78);
     m.cyl(0, 0, 0.3, 0.4, 0.106, 0.1, 8, IRON, hex("#8a8e92"), Math.PI / 8);
     m.pop();
@@ -1062,7 +1249,7 @@ export function personModel(kind: UnitKind, style: Style, skin: number, tool: To
   m.box(-0.04, 0.48, 0.084, -0.018, 0.505, 0.096, DARK);
   m.box(0.018, 0.48, 0.084, 0.04, 0.505, 0.096, DARK);
   for (const sx of [-1, 1]) m.box(sx * 0.055 - 0.015, 0.455, 0.075, sx * 0.055 + 0.015, 0.47, 0.088, hex("#e89a8a"));
-  hat(m, style, armed, 0.57);
+  hat(m, style, armed, 0.57, age);
   // things on the back
   if (kind === "archer") {
     m.push().move(0.03, 0.3, -0.1).tipX(0.3);
@@ -1090,12 +1277,18 @@ export function personModel(kind: UnitKind, style: Style, skin: number, tool: To
       m.box(-0.012, -0.01, 0.06, 0.012, 0.01, 0.32, hex("#d8dcde"));
     });
     m.part = 0;
+    // the shield: plain planks first, painted in the owner's colour later, gold-rimmed with a stripe at the last
+    const face = age === 1 ? WOOD : team(1);
+    const r = age >= 3 ? 0.13 : 0.11;
     m.push().move(-0.14, 0.3, 0.03);
-    m.cyl(0, 0, -0.02, 0.02, 0.11, 0.11, 8, team(1), team(1));
+    m.cyl(0, 0, -0.02, 0.02, r, r, 8, face, face);
     m.pop();
     m.push().move(-0.165, 0.3, 0.03).tipZ(Math.PI / 2);
-    m.cyl(0, 0, -0.004, 0.004, 0.11, 0.11, 8, team(1), team(1));
-    m.cyl(0, 0, -0.012, 0.012, 0.03, 0.03, 6, GOLD_D, GOLD_D);
+    if (age >= 3) m.cyl(0, 0, -0.006, 0.006, r + 0.012, r + 0.012, 8, GOLD, GOLD);
+    m.cyl(0, 0, -0.008, 0.008, r, r, 8, face, face);
+    if (age === 1) for (const z of [-0.05, 0, 0.05]) m.box(-0.012, z - 0.004, -r, -0.008, z + 0.004, r, WOOD_DD);
+    if (age >= 3) m.box(-0.014, -0.03, -r, -0.009, 0.03, r, teamLight(1));
+    m.cyl(0, 0, -0.016, 0.016, 0.03, 0.03, 6, age === 1 ? IRON : GOLD_D, age === 1 ? IRON : GOLD_D);
     m.pop();
   } else if (kind === "archer") {
     hand(() => {
@@ -1129,7 +1322,7 @@ export function personModel(kind: UnitKind, style: Style, skin: number, tool: To
   return m;
 }
 
-export function riderModel(style: Style, skin: number): Mesh {
+export function riderModel(style: Style, skin: number, age = 2): Mesh {
   const m = new Mesh();
   const coat = style === STYLE.horse ? hex("#6a4426") : style === STYLE.sun ? hex("#e8dcc0") : style === STYLE.stone ? hex("#5a5e62") : hex("#8a5a30");
   // the horse: body, neck, head, tail, and legs that trot
@@ -1159,19 +1352,30 @@ export function riderModel(style: Style, skin: number): Mesh {
   m.block(0, 0, 0.035, 0.22, 0.045, DARK, DARK, -0.2);
   m.pop();
   m.part = 0;
-  // the saddle cloth in the owner's colour, with a pale edge
-  m.push().size(1, 1, 1);
-  m.box(-0.13, 0.36, -0.12, 0.13, 0.5, 0.1, tint("#e8dcc0"), tint("#e8dcc0"));
-  m.box(-0.135, 0.36, -0.125, 0.135, 0.385, 0.105, teamLight(1), teamLight(1));
-  m.pop();
+  if (age === 1) {
+    // a rough blanket and a rope bridle
+    m.box(-0.125, 0.42, -0.1, 0.125, 0.5, 0.08, hex("#9a7a52"), hex("#9a7a52"));
+  } else if (age === 2) {
+    // the saddle cloth in the owner's colour, with a pale edge
+    m.box(-0.13, 0.36, -0.12, 0.13, 0.5, 0.1, tint("#e8dcc0"), tint("#e8dcc0"));
+    m.box(-0.135, 0.36, -0.125, 0.135, 0.385, 0.105, teamLight(1), teamLight(1));
+  } else {
+    // a long caparison in the owner's colour down both flanks, gold-edged, and a steel chanfron
+    m.box(-0.14, 0.26, -0.27, 0.14, 0.52, 0.24, team(1), team(1));
+    m.box(-0.145, 0.26, -0.275, 0.145, 0.29, 0.245, GOLD, GOLD);
+    for (const sx of [-1, 1]) m.box(sx * 0.14 - 0.004, 0.33, -0.05, sx * 0.14 + 0.004, 0.45, 0.05, teamLight(1));
+    m.push().move(0, 0.6, 0.36).tipX(0.5);
+    m.block(0, 0.02, 0.07, 0.05, 0.16, hex("#c8ccd0"), hex("#e0e4e6"), 0.02);
+    m.pop();
+  }
   // the rider
   m.push().move(0, 0.42, -0.02).size(0.95);
-  m.block(0, 0, 0.2, 0.2, 0.15, team(1), team(1), 0.05);
+  m.block(0, 0, 0.2, 0.2, 0.15, (age === 1 ? tint("#a89070") : team(1)), (age === 1 ? tint("#a89070") : team(1)), 0.05);
   for (const s of [-1, 1]) m.block(s * 0.1, 0.04, 0.06, 0.06, 0.16, hex("#5a4232"), hex("#5a4232"), 0.02);
   m.block(0, 0, 0.15, 0.15, 0.14, SKIN[skin]!, SKIN[skin]!, 0.25);
   m.box(-0.04, 0.32, 0.07, -0.015, 0.34, 0.072, DARK);
   m.box(0.015, 0.32, 0.07, 0.04, 0.34, 0.072, DARK);
-  hat(m, style, true, 0.4);
+  hat(m, style, true, 0.4, age);
   m.pop();
   // a lance
   m.box(0.14, 0.55, -0.25, 0.16, 0.57, 0.5, WOOD);
@@ -1203,7 +1407,8 @@ export function ramModel(): Mesh {
 }
 
 /** a hull of length l, width w */
-function hull(m: Mesh, l: number, w: number, h: number, c: Col = WOOD) {
+function hull(m: Mesh, l: number, w: number, h: number, c0: Col = WOOD) {
+  const c = AGE === 1 ? hex("#c4925a") : AGE >= 3 ? shade(c0, 0.78) : c0;
   const y0 = -0.05;
   const pts: [number, number][] = [[0, l / 2 + 0.1], [w * 0.4, l * 0.32], [w / 2, 0], [w * 0.44, -l * 0.38], [0.0, -l / 2]];
   const ring = (y: number, k: number) => pts.map(([x, z]) => [x * k, y, z * (0.92 + k * 0.08)] as [number, number, number]);
@@ -1236,28 +1441,45 @@ function hull(m: Mesh, l: number, w: number, h: number, c: Col = WOOD) {
   m.push().move(0, y0 + h - 0.02, l / 2 + 0.05).tipX(-1.25);
   m.cyl(0, 0, 0, 0.2, 0.018, 0.01, 5, WOOD_D, null);
   m.pop();
+  if (AGE >= 3) {
+    // a gold line along both sides, and a gilded figurehead at the bow
+    for (let i = 0; i < pts.length - 1; i++)
+      for (const s of [1, -1]) {
+        const a = top[i]!, b = top[i + 1]!;
+        m.quad([a[0] * s * 1.012, a[1] - 0.06, a[2]], [b[0] * s * 1.012, b[1] - 0.06, b[2]], [b[0] * s * 1.012, b[1] - 0.075, b[2]], [a[0] * s * 1.012, a[1] - 0.075, a[2]], GOLD);
+      }
+    m.ball(0, y0 + h - 0.02, l / 2 + 0.08, 0.05, GOLD, 0, 21, 2, 6, 1.3);
+  }
 }
 function sail(m: Mesh, z: number, y0: number, h: number, w: number) {
   m.cyl(0, z, y0, y0 + h + 0.15, 0.025, 0.02, 5, WOOD_D, null);
   m.box(-w / 2 - 0.05, y0 + h - 0.02, z - 0.02, w / 2 + 0.05, y0 + h + 0.02, z + 0.02, WOOD_D);
   m.box(-w / 2 * 0.95 - 0.03, y0 + 0.1, z + 0.04, w / 2 * 0.95 + 0.03, y0 + 0.13, z + 0.08, WOOD_D);
-  // a sail of stripes, cream and the owner's colour, bellied out a little in the middle
+  // a sail bellied out a little in the middle: patched canvas in the first age, stripes of cream and the
+  // owner's colour in the second, and in the third stripes with a gold border
   m.part = 5;
   const n = 5;
-  const cream = hex("#f6ecd6");
+  const cream = hex(AGE === 1 ? "#e8dcc0" : "#f6ecd6");
   for (let i = 0; i < n; i++) {
     const a = -w / 2 + (w * i) / n;
     const b = -w / 2 + (w * (i + 1)) / n;
-    const c = i % 2 ? tint("#efe2c6") : cream;
+    const c = AGE === 1 ? (i === 3 ? hex("#d8c8a4") : cream) : i % 2 ? tint("#efe2c6") : cream;
     const bulge = (x: number) => 0.06 + (1 - (2 * x / w) ** 2) * 0.07;
     const mid = y0 + h * 0.5;
     m.quad([a, y0 + h, z + 0.01], [b, y0 + h, z + 0.01], [b, mid, z + 0.01 + bulge(b)], [a, mid, z + 0.01 + bulge(a)], c);
     m.quad([a, mid, z + 0.01 + bulge(a)], [b, mid, z + 0.01 + bulge(b)], [b * 0.95, y0 + 0.12, z + 0.06], [a * 0.95, y0 + 0.12, z + 0.06], shade(c, 0.94));
   }
+  if (AGE === 1) {
+    // a patch sewn on
+    m.quad([w * 0.12, y0 + h * 0.62, z + 0.135], [w * 0.3, y0 + h * 0.62, z + 0.12], [w * 0.3, y0 + h * 0.4, z + 0.12], [w * 0.12, y0 + h * 0.4, z + 0.135], hex("#c8b48c"));
+  } else if (AGE >= 3) {
+    m.quad([-w / 2, y0 + h + 0.001, z + 0.012], [w / 2, y0 + h + 0.001, z + 0.012], [w / 2, y0 + h - 0.018, z + 0.04], [-w / 2, y0 + h - 0.018, z + 0.04], GOLD_D);
+    m.quad([-w / 2 * 0.95, y0 + 0.14, z + 0.07], [w / 2 * 0.95, y0 + 0.14, z + 0.07], [w / 2 * 0.95, y0 + 0.12, z + 0.065], [-w / 2 * 0.95, y0 + 0.12, z + 0.065], GOLD_D);
+  }
   m.part = 0;
-  // the lookout's basket at the masthead
-  m.cyl(0, z, y0 + h + 0.03, y0 + h + 0.1, 0.06, 0.07, 6, WOOD, WOOD_D);
-  m.flag(0, z, y0 + h + 0.1, 0.16, 0.18);
+  // the lookout's basket at the masthead (from the second age)
+  if (AGE >= 2) m.cyl(0, z, y0 + h + 0.03, y0 + h + 0.1, 0.06, 0.07, 6, WOOD, WOOD_D);
+  m.flag(0, z, y0 + h + 0.1, AGE >= 3 ? 0.22 : 0.16, AGE >= 3 ? 0.24 : 0.18);
 }
 
 /** a lantern on a post at the stern, lit day and night */
@@ -1267,7 +1489,15 @@ function lantern(m: Mesh, z: number, deck: number) {
   m.block(0, z, 0.075, 0.02, 0.075, DARK, DARK, deck + 0.29);
 }
 
-export function shipModel(kind: UnitKind): Mesh {
+export function shipModel(kind: UnitKind, age = 2): Mesh {
+  setAge(age);
+  try {
+    return makeShip(kind);
+  } finally {
+    setAge(2);
+  }
+}
+function makeShip(kind: UnitKind): Mesh {
   const m = new Mesh();
   if (kind === "fisher") {
     lantern(m, -0.36, 0.08);
@@ -1303,7 +1533,8 @@ export function shipModel(kind: UnitKind): Mesh {
     for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
       const z = -0.36 + i * 0.18;
       m.push().move(s * 0.235, 0.17, z).tipZ(s * Math.PI / 2);
-      m.cyl(0, 0, -0.01, 0.01, 0.055, 0.055, 7, i % 2 ? team(1) : hex("#f6ecd6"), i % 2 ? team(1) : hex("#f6ecd6"));
+      const sc = AGE === 1 ? (i % 2 ? WOOD : WOOD_D) : i % 2 ? team(1) : hex("#f6ecd6");
+      m.cyl(0, 0, -0.01, 0.01, 0.055, 0.055, 7, sc, sc);
       m.cyl(0, 0, 0.01, 0.018, 0.018, 0.018, 6, GOLD_D, GOLD_D);
       m.pop();
     }

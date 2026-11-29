@@ -856,12 +856,14 @@ export class View3d {
     const y = heightAt(u.x, u.y);
     if (UNITS[u.kind].naval) {
       const bob = Math.sin(sim.clock * 2.1 + u.id) * 0.018;
-      put(`ship${u.kind}`, () => shipModel(u.kind), u.x, WATER_Y + 0.02 + bob, u.y, yaw, 1.45, u.owner, flash);
+      const age = ageOf(sim, u.owner);
+      put(`ship${u.kind}${age}`, () => shipModel(u.kind, age), u.x, WATER_Y + 0.02 + bob, u.y, yaw, 1.45, u.owner, flash);
       return;
     }
     const skin = u.id % 3;
     if (u.kind === "rider") {
-      put(`rider${style}${skin}`, () => riderModel(style, skin), u.x, y, u.y, yaw, 1.25, u.owner, flash, 99, u.anim * 2.4, walking ? 0.55 : 0, 0, 0, HORSE_PIVOT);
+      const age = ageOf(sim, u.owner);
+      put(`rider${style}${skin}${age}`, () => riderModel(style, skin, age), u.x, y, u.y, yaw, 1.25, u.owner, flash, 99, u.anim * 2.4, walking ? 0.55 : 0, 0, 0, HORSE_PIVOT);
       return;
     }
     if (u.kind === "ram") {
@@ -878,8 +880,9 @@ export class View3d {
       }
     }
     const carry = u.kind === "villager" && u.carry >= 1 ? (u.carryType ?? "") : "";
-    const key = `p${u.kind}${style}${skin}${tool}${carry}`;
-    put(key, () => personModel(u.kind, style, skin, tool, carry), u.x, y, u.y, yaw, 1.3, u.owner, flash, 99,
+    const age = ageOf(sim, u.owner);
+    const key = `p${u.kind}${style}${skin}${tool}${carry}${age}`;
+    put(key, () => personModel(u.kind, style, skin, tool, carry, age), u.x, y, u.y, yaw, 1.3, u.owner, flash, 99,
       u.anim * 1.6, walking ? 0.6 : 0, sim.clock * 9 + u.id, working ? 1.2 : 0, PERSON_PIVOT);
   }
 

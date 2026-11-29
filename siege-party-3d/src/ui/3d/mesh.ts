@@ -21,6 +21,8 @@ export const teamLight = (s = 1): Col => [s, s, s, 0.5];
 export const glow = (h: string): Col => hex(h, 0.85);
 /** a material in the owner's colour: strongly (painted shingles, sails) or lightly (a wash over wood) */
 export const tint = (h: string, light = false): Col => hex(h, light ? 0.06 : 0.12);
+/** a material with only a hint of the owner's colour, like straw thatch */
+export const hint = (h: string): Col => hex(h, 0.02);
 export const shade = (c: Col, s: number): Col => [Math.min(1, c[0] * s), Math.min(1, c[1] * s), Math.min(1, c[2] * s), c[3]];
 export const mixc = (a: Col, b: Col, t: number): Col => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3]];
 
