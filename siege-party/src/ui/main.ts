@@ -407,7 +407,7 @@ function hud(p: PlayerId, s: SideSnap) {
       folk: "tap a resource, an animal to hunt, a damaged building or the ground", boats: "tap fish or water", host: "tap an enemy or where to go", mix: "tap where to go", none: "", hall: "",
       carrier: s.load ? "tap a shore to land them" : "pick your people, then tap this boat to board",
     };
-    info = s.hold ? `${s.selName} · ${s.load}/${s.hold} aboard · ${s.load ? "tap a shore to land them" : todo[s.sel]}` : `${s.selName} · ${todo[s.sel]}`;
+    info = s.hold ? `${s.selName} · ${s.load}/${s.hold} aboard · ${s.load ? "tap a shore to land them" : todo[s.sel]}` : `${s.selName}${s.selRole ? ` (${s.selRole})` : ""} · ${todo[s.sel]}`;
   } else if (q.diplo) info = "Allies don't fight, share what they see and can win together.";
   // upgrade effects and age advice may need a second line
   const tall = !!b && !s.place && (upsView || b.kind === "town" || b.kind === "market") && !b.research && !b.queue.length && b.progress >= 1;
@@ -868,10 +868,12 @@ const HELP = `
 <li><b>Walls.</b> Pick Palisade or Stone wall, tap a start, then tap again: the wall runs to that spot. Keep tapping for corners. Put a <b>Gate</b> on open ground or on your wall: only your people can pass.</li>
 <li><b>Ages.</b> Tap your Hall to move from the <b>Village</b> to the <b>Town</b> age (needs a Barracks or Dock), then the <b>Castle</b> age (needs a Smithy). Each unlocks new buildings, units and upgrades.</li>
 <li><b>Army.</b> Barracks (Levy). Town age: Range (Archer), Stable (fast Rider). Castle age: Workshop (Ram, to break walls and buildings).</li>
+<li><b>Who beats whom.</b> Levies beat Riders, Archers beat Levies and Riders beat Archers, so a mixed army is safest. Arrows barely scratch a Ram, but Levies, Riders and even Folk can hack one apart. Soldiers go for what they are good against.</li>
 <li><b>Ships.</b> Build a <b>Dock</b> on any shore. Fishing boats gather fish and bring it to your Dock. <b>Galleys</b> (Town age) fight ships and shore targets. <b>Bombard ships</b> (Castle age) smash coastal buildings from far off.</li>
 <li><b>Transports.</b> Build one at a Dock. Pick your people or army, then tap the Transport to board (10 places; a Ram takes 3). Pick the Transport and tap a far shore to land them, or press <b>Land everyone</b>.</li>
 <li><b>Upgrades.</b> Tap a Storehouse, Smithy, Barracks, Range, Stable or Dock.</li>
-<li><b>Repair</b> by picking Folk and tapping a damaged building.</li>
+<li><b>Repair</b> by picking Folk and tapping a damaged building. Repairs cost about half of what the lost health cost to build, and more than four Folk at once does not make them faster.</li>
+<li><b>Where to build.</b> Only on ground you have explored, and not within 8 tiles of a rival's Hall or Castle (unless it is nearer one of yours). A foundation nobody has started on can still be walked across.</li>
 <li><b>Gathering point.</b> Tap a building that makes units, then tap the map: a flag shows where new units will go. Tap a tree, berries, gold, stone or one of your fields and new Folk start work there. Tap the building again to clear it.</li>
 <li><b>Demolish</b> a building or field you no longer want: tap it, then press <b>Demolish</b> twice.</li>
 <li><b>Castle age.</b> Once your Hall reaches the Castle age, Folk can build a <b>Market</b>, to buy and sell food, wood and stone for gold (handy when the map runs out of something), and a <b>Castle</b>: a fortress that makes Folk and soldiers, takes in anything gathered and keeps you in the game even if your Hall falls.</li>

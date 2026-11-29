@@ -48,6 +48,17 @@ export function aiThink(sim: Sim, p: PlayerId) {
   const fishers = sim.units.filter((u) => u.owner === p && u.hp > 0 && u.kind === "fisher");
   const warships = sim.units.filter((u) => u.owner === p && u.hp > 0 && (u.kind === "galley" || u.kind === "bombard"));
   const age = ageOf(sim, p);
+  // Normal and Hard watch what the other side fields and answer it: Archers for Levies,
+  // Riders for Archers, Levies for Riders. Easy keeps its plain mix.
+  const theirs = { militia: 0, archer: 0, rider: 0 };
+  if (sim.level > 0) {
+    for (const u of sim.units) if (u.hp > 0 && foes.includes(u.owner) && (u.kind === "militia" || u.kind === "archer" || u.kind === "rider")) theirs[u.kind]++;
+  }
+  const seen = theirs.militia + theirs.archer + theirs.rider;
+  const share = seen < 4
+    ? { rider: 0.2, archer: 0.3, militia: 0.4 }
+    : { rider: 0.1 + (0.6 * theirs.archer) / seen, archer: 0.15 + (0.6 * theirs.militia) / seen, militia: 0.2 + (0.6 * theirs.rider) / seen };
+  const archerHeavy = seen >= 4 && theirs.archer / seen > 0.4;
   const hall = hallOf(sim, p);
   if (!hall) return;
   const home = { x: hall.tx + 1.5, y: hall.ty + 1.5 };
@@ -139,6 +150,7 @@ export function aiThink(sim: Sim, p: PlayerId) {
       // placed
     } else if (age >= 2 && hasComplete(sim, p, "barracks") && !count("range")) aiTryBuild(sim, p, "range");
     else if (age >= 2 && hasComplete(sim, p, "range") && !count("smithy")) aiTryBuild(sim, p, "smithy");
+    else if (age >= 2 && archerHeavy && !count("stable") && wood >= 200) aiTryBuild(sim, p, "stable");
     else if (age >= 2 && sim.clock > level.tower && !count("tower")) aiTryBuild(sim, p, "tower");
     else if (age >= 2 && sim.clock > level.tower + 20 && !count("stable") && wood >= 200) aiTryBuild(sim, p, "stable");
     else if (sim.level === 2 && count("barracks") < 2 && wood >= 260) aiTryBuild(sim, p, "barracks");
@@ -196,9 +208,12 @@ export function aiThink(sim: Sim, p: PlayerId) {
   if (!saving || military.length < 4) {
     if (military.length < level.army) {
       if (have("ram") < (sim.level === 0 ? 0 : 2)) train("workshop", "ram");
-      if (have("rider") < level.army / 5) train("stable", "rider");
-      if (have("archer") < level.army * 0.3) train("range", "archer");
-      if (have("militia") < level.army * 0.4) train("barracks", "militia");
+      if (have("rider") < level.army * share.rider) train("stable", "rider");
+      if (have("archer") < level.army * share.archer) train("range", "archer");
+      if (have("militia") < level.army * share.militia) train("barracks", "militia");
+      // the answer it wants may not be open yet: Levies rather than nothing
+      const top = share.rider > share.archer && share.rider > share.militia ? "stable" : share.archer > share.militia ? "range" : "barracks";
+      if (sim.level > 0 && military.length < level.army * 0.6 && !hasComplete(sim, p, top)) train("barracks", "militia");
     }
     if (sim.clock > level.navy) {
       if (warships.filter((u) => u.kind === "bombard").length < 2) train("dock", "bombard");

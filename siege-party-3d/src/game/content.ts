@@ -106,6 +106,49 @@ export const soldier = (k: UnitKind) => k === "militia" || k === "archer" || k =
 /** A Hall or a Castle: where Folk are made and anything can be dropped off. Losing every one loses the game. */
 export const central = (k: BuildingKind) => k === "town" || k === "castle";
 
+/**
+ * Who beats whom. Damage is multiplied when the attacker (outer key) hits the target (inner key);
+ * anything not listed hits for its normal damage. Levies' spears stop Riders, Archers thin out Levies,
+ * Riders run Archers down, arrows barely scratch a Ram and anyone with a blade can hack one apart.
+ */
+export const VS: Partial<Record<UnitKind | BuildingKind, Partial<Record<UnitKind, number>>>> = {
+  militia: { rider: 1.5, ram: 1.6 },
+  archer: { militia: 1.9, rider: 0.8, ram: 0.25 },
+  rider: { archer: 1.8, ram: 1.4, bombard: 1, villager: 1 },
+  villager: { ram: 1.5 },
+  galley: { ram: 0.25 },
+  town: { ram: 0.35 },
+  castle: { ram: 0.35 },
+  tower: { ram: 0.35 },
+};
+
+export function vs(attacker: UnitKind | BuildingKind, target: UnitKind) {
+  return VS[attacker]?.[target] ?? 1;
+}
+
+/** One line for each soldier: what it is good against and what to fear. */
+export const ROLE: Partial<Record<UnitKind, string>> = {
+  militia: "strong against Riders and Rams, weak to Archers",
+  archer: "strong against Levies, weak to Riders",
+  rider: "fast; strong against Archers, weak to Levies",
+  ram: "breaks buildings and shrugs off arrows; weak to Levies and Riders",
+  galley: "fights ships and the shore",
+  bombard: "smashes buildings from far off",
+};
+
+/**
+ * Repairs are not free: putting back a building's full health costs this share of what it cost to
+ * build (the Hall counts as 250 wood and 100 stone). The first worker mends REPAIR_RATE health a
+ * second and each extra worker adds half as much again, up to REPAIR_CREW workers.
+ */
+export const REPAIR_SHARE = 0.5;
+export const REPAIR_RATE = 10;
+export const REPAIR_CREW = 4;
+export const HALL_WORTH: Cost = { wood: 250, stone: 100 };
+
+/** Nothing can be built this close (in tiles) to a rival's Hall or Castle, so no towers on their doorstep. */
+export const NO_BUILD = 8;
+
 /** what can be bought and sold at a market, for gold */
 export const GOODS = ["food", "wood", "stone"] as const;
 export type Good = (typeof GOODS)[number];
@@ -170,9 +213,9 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     name: "Levy",
     cost: { food: 60, gold: 20 },
     train: 11,
-    hp: 100,
+    hp: 85,
     speed: 1.95,
-    dmg: 9,
+    dmg: 8,
     range: 0.48,
     cd: 0.95,
     vision: 5.4,
@@ -182,13 +225,13 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
   },
   archer: {
     name: "Archer",
-    cost: { food: 40, gold: 45 },
+    cost: { wood: 30, gold: 40 },
     train: 13,
-    hp: 52,
+    hp: 60,
     speed: 1.85,
     dmg: 8,
     range: 4.35,
-    cd: 1.3,
+    cd: 1.15,
     vision: 6.4,
     siege: 0.7,
     carry: 0,

@@ -8,7 +8,7 @@ import { IDS, allied, begin, updateVision, type Building, type Node, type Player
 import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
 
 /** Both devices must run the same version of the game. */
-export const VERSION = 9;
+export const VERSION = 10;
 
 const NODE_KINDS = ["wood", "food", "gold", "stone"] as const;
 const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload"] as const;

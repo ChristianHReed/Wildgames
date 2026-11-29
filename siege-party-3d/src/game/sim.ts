@@ -29,6 +29,13 @@ import {
   BASE_PRICE,
   type Good,
   type Cost,
+  vs,
+  ROLE,
+  REPAIR_SHARE,
+  REPAIR_RATE,
+  REPAIR_CREW,
+  HALL_WORTH,
+  NO_BUILD,
 } from "./content";
 import { BASES, GRID, assertMap, nodeSpawns, tileChar } from "./map";
 import { findPath } from "./path";
@@ -180,6 +187,8 @@ export type SideSnap = {
   anchored: boolean;
   selCount: number;
   selName: string;
+  /** for a group of one kind of soldier: what it is good against */
+  selRole: string;
   building: BuildingKind | null;
   train: UnitKind[];
   queue: number;
@@ -498,6 +507,9 @@ export function rebuild(sim: Sim) {
   sim.uiDirty = true;
 }
 
+/** how far along a fresh foundation is before anyone works on it */
+const FOUNDATION = 0.08;
+
 function spawnBuilding(sim: Sim, owner: PlayerId, kind: BuildingKind, tx: number, ty: number, done: boolean) {
   const spec = BUILDINGS[kind];
   const b: Building = {
@@ -506,8 +518,8 @@ function spawnBuilding(sim: Sim, owner: PlayerId, kind: BuildingKind, tx: number
     kind,
     tx,
     ty,
-    hp: maxHp(sim, owner, kind) * (done ? 1 : 0.08),
-    progress: done ? 1 : 0.08,
+    hp: maxHp(sim, owner, kind) * (done ? 1 : FOUNDATION),
+    progress: done ? 1 : FOUNDATION,
     queue: [],
     cd: 0,
     seen: 1 << owner,
@@ -658,7 +670,8 @@ function occupancy(sim: Sim) {
   for (const b of sim.buildings) {
     if (b.hp <= 0) continue;
     const spec = BUILDINGS[b.kind];
-    const v = b.kind === "gate" && b.progress >= 1 ? 2 + b.owner : b.kind === "farm" ? FIELD : 1;
+    // a foundation nobody has started on can be walked over (like a field) but not built on
+    const v = b.kind === "gate" && b.progress >= 1 ? 2 + b.owner : b.kind === "farm" || b.progress <= FOUNDATION ? FIELD : 1;
     for (let y = b.ty; y < b.ty + spec.h; y++) grid.fill(v, y * COLS + b.tx, y * COLS + b.tx + spec.w);
   }
   c = { ver: sim.mapVer, grid, regions: [null, null, null, null, null], sea: null };
@@ -1107,14 +1120,17 @@ function launchArrow(sim: Sim, owner: PlayerId, x: number, y: number, kind: Targ
 
 function nearestEnemy(sim: Sim, u: Unit, radius: number) {
   let best: Unit | null = null;
-  let bd = radius;
+  let bd = Infinity;
   for (const o of sim.units) {
     if (o.hp <= 0 || o.aboard || allied(sim, u.owner, o.owner)) continue;
     const d = Math.hypot(o.x - u.x, o.y - u.y);
+    if (d >= radius) continue;
+    // soldiers lean towards what they are good against: a Rider looks past a Levy to an Archer
+    const score = d / vs(u.kind, o.kind);
     // across the shoreline, only what is already within reach counts
     const inReach = d <= unitStats(sim, u.owner, u.kind).range + 0.25;
-    if (d < bd && (inReach || (naval(o.kind) === naval(u.kind) && reaches(sim, u, u.x, u.y, Math.floor(o.x), Math.floor(o.y))))) {
-      bd = d;
+    if (score < bd && (inReach || (naval(o.kind) === naval(u.kind) && reaches(sim, u, u.x, u.y, Math.floor(o.x), Math.floor(o.y))))) {
+      bd = score;
       best = o;
     }
   }
@@ -1571,8 +1587,9 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       if (d <= spec.range + 0.25) {
         u.path = [];
         if (u.cd <= 0 && spec.dmg > 0) {
-          if (shoots(u.kind)) launchArrow(sim, u.owner, u.x, u.y, "unit", target.id, spec.dmg, u.kind === "bombard", { kind: "unit", id: u.id });
-          else hurtUnit(sim, target, spec.dmg, { kind: "unit", id: u.id });
+          const hit = spec.dmg * vs(u.kind, target.kind);
+          if (shoots(u.kind)) launchArrow(sim, u.owner, u.x, u.y, "unit", target.id, hit, u.kind === "bombard", { kind: "unit", id: u.id });
+          else hurtUnit(sim, target, hit, { kind: "unit", id: u.id });
           u.cd = spec.cd;
         }
       } else if (naval(target.kind) === ship && reaches(sim, u, u.x, u.y, Math.floor(target.x), Math.floor(target.y))) {
@@ -1637,16 +1654,37 @@ function finishTech(sim: Sim, p: PlayerId, tech: TechKind) {
   }
 }
 
+/** Workers mend a finished building, paying a share of its cost for the health they put back. */
+function mend(sim: Sim, b: Building, full: number, dt: number) {
+  const n = Math.min(REPAIR_CREW, b.work);
+  const heal = Math.min(full - b.hp, dt * REPAIR_RATE * (1 + (n - 1) * 0.5));
+  const worth = b.kind === "town" ? HALL_WORTH : BUILDINGS[b.kind].cost;
+  const res = sim.res[b.owner];
+  const bill: Cost = {};
+  for (const k of Object.keys(worth) as Res[]) bill[k] = ((worth[k] ?? 0) * REPAIR_SHARE * heal) / full;
+  if (!canAfford(res, bill)) {
+    if ((sim.note[b.owner]?.t ?? 0) <= 0) setNote(sim, b.owner, `Repairs need ${Object.keys(worth).join(" and ")}`);
+    return;
+  }
+  pay(res, bill);
+  b.hp = Math.min(full, b.hp + heal);
+}
+
 function stepBuildings(sim: Sim, dt: number) {
   for (const b of sim.buildings) {
     if (b.hp <= 0) continue;
     const spec = BUILDINGS[b.kind];
     const full = maxHp(sim, b.owner, b.kind);
-    if (b.progress >= 1 && b.work > 0) b.hp = Math.min(full, b.hp + (dt * Math.min(3, b.work) * full) / 60);
+    if (b.progress >= 1 && b.work > 0 && b.hp < full) mend(sim, b, full, dt);
     if (b.progress < 1 && b.work > 0) {
       const n = Math.min(4, b.work);
       const before = b.progress;
       b.progress = Math.min(1, b.progress + (dt * n) / spec.build);
+      // a foundation only blocks the way once work on it starts
+      if (before <= FOUNDATION && b.progress > FOUNDATION) {
+        sim.mapVer++;
+        clearFoot(sim, b);
+      }
       b.hp = Math.min(full, b.hp + (b.progress - before) * full);
       if (b.progress >= 1) {
         b.hp = full;
@@ -1725,7 +1763,9 @@ function stepBuildings(sim: Sim, dt: number) {
         }
       }
       if (best) {
-        launchArrow(sim, b.owner, b.tx + spec.w / 2, b.ty + spec.h / 2, best.kind, best.id, spec.attack.dmg, false, { kind: "building", id: b.id });
+        const aim = best.kind === "unit" ? unitById(sim, best.id) : undefined;
+        const hit = spec.attack.dmg * (aim ? vs(b.kind, aim.kind) : 1);
+        launchArrow(sim, b.owner, b.tx + spec.w / 2, b.ty + spec.h / 2, best.kind, best.id, hit, false, { kind: "building", id: b.id });
         b.cd = spec.attack.cd;
       }
     }
@@ -2293,6 +2333,14 @@ export function setPlace(sim: Sim, p: PlayerId, kind: BuildingKind | null) {
   sim.uiDirty = true;
 }
 
+/** Tiles of open ground between a rectangle and a building. */
+function rectGap(tx: number, ty: number, w: number, h: number, o: Building) {
+  const s = BUILDINGS[o.kind];
+  const gx = Math.max(0, o.tx - (tx + w), tx - (o.tx + s.w));
+  const gy = Math.max(0, o.ty - (ty + h), ty - (o.ty + s.h));
+  return Math.hypot(gx, gy);
+}
+
 export function placeReason(sim: Sim, p: PlayerId, kind: BuildingKind, tx: number, ty: number): string | null {
   if (sim.out[p]) return "Your Hall has fallen";
   const spec = BUILDINGS[kind];
@@ -2311,6 +2359,19 @@ export function placeReason(sim: Sim, p: PlayerId, kind: BuildingKind, tx: numbe
     }
   }
   if (spec.shore && !mooring(sim, { owner: sim.lead[p], kind: "fisher" }, tx, ty, tx, ty, spec.w, spec.h, true)) return "A dock must touch water";
+  // people build only where they have been, and never on a rival's doorstep
+  if (!sim.ai[p]) {
+    for (let y = ty; y < ty + spec.h; y++) for (let x = tx; x < tx + spec.w; x++) if (!sim.explored[p][y * COLS + x]) return "Explore there first";
+  }
+  // (on a crowded map the ground halfway between two Halls is split: your half stays yours)
+  let home = Infinity;
+  for (const o of sim.buildings) if (o.hp > 0 && central(o.kind) && allied(sim, p, o.owner)) home = Math.min(home, rectGap(tx, ty, spec.w, spec.h, o));
+  const rival = sim.buildings.find((o) => {
+    if (o.hp <= 0 || !central(o.kind) || allied(sim, p, o.owner)) return false;
+    const gap = rectGap(tx, ty, spec.w, spec.h, o);
+    return gap < NO_BUILD && gap < home;
+  });
+  if (rival) return `Too close to ${SEATS[rival.owner].name}'s ${BUILDINGS[rival.kind].name}`;
   // a foundation cannot be dropped on top of the other player's people
   if (sim.units.some((u) => !allied(sim, p, u.owner) && u.hp > 0 && !naval(u.kind) && u.x >= tx && u.y >= ty && u.x < tx + spec.w && u.y < ty + spec.h)) {
     return "Someone is standing there";
@@ -2485,7 +2546,8 @@ export function trade(sim: Sim, p: PlayerId, good: Good, buy: boolean) {
 
 /** Prices drift slowly back towards normal. */
 function settlePrices(sim: Sim, dt: number) {
-  for (const prices of sim.prices)
+  // partners in co-op share one price list: settle it once
+  for (const prices of new Set(sim.prices))
     for (const g of GOODS) {
       const d = BASE_PRICE - prices[g];
       if (d) prices[g] += Math.sign(d) * Math.min(Math.abs(d), dt * 0.5);
@@ -2682,6 +2744,8 @@ function sideSnap(sim: Sim, p: PlayerId): SideSnap {
     : Object.entries(names)
         .map(([n, c]) => `${c} ${n.toLowerCase()}`)
         .join(", ");
+  const kinds = new Set(sel.map((u) => u.kind));
+  const selRole = !b && kinds.size === 1 ? ROLE[sel[0]!.kind] ?? "" : "";
   const placing = sim.place[p];
   const anchored = !!sim.anchor[p];
   const isWall = placing === "wall" || placing === "palisade";
@@ -2717,6 +2781,7 @@ function sideSnap(sim: Sim, p: PlayerId): SideSnap {
     anchored,
     selCount: sel.length,
     selName,
+    selRole,
     building: b ? b.kind : null,
     train: b && b.progress >= 1 ? (BUILDINGS[b.kind].trains ?? []) : [],
     queue: b ? b.queue.length : 0,
