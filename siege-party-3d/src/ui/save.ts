@@ -4,6 +4,7 @@
  * automatically while you play, so a closed tab can carry on where it left off. Both versions
  * of the game share them, so a game saved in one can be carried on in the other.
  */
+import { PACKED, pack, unpack } from "./pack";
 import { COLS, ROWS, setSize } from "../game/content";
 import { BASES, GRID, setMap } from "../game/map";
 import type { Bases } from "../game/mapgen";
@@ -81,6 +82,39 @@ function put(key: string, info: string, data: string, line: string) {
   return false;
 }
 
+/**
+ * Saves kept from before packing are packed where they lie, to free room; each is checked to
+ * come back exactly before it is written, and left as it was if anything is off.
+ */
+export function compactSaves() {
+  for (const key of [KEY.save, KEY.auto, KEY.prev, SPARE.key]) {
+    const text = read(key);
+    if (!text || text.startsWith(PACKED) || text.length < 2000) continue;
+    try {
+      JSON.parse(text);
+      const packed = pack(text);
+      if (unpack(packed) !== text) continue;
+      localStorage.setItem(key, packed);
+    } catch {
+      /* left as it was */
+    }
+  }
+}
+
+/** How much this game keeps in the browser (saved games, maps, settings), in characters. */
+export function keptSize() {
+  let n = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith("siege-") || k.startsWith("two-halls-"))) n += k.length + (localStorage.getItem(k)?.length ?? 0);
+    }
+  } catch {
+    /* nothing to count */
+  }
+  return n;
+}
+
 /** Copies one stored save to another place, line and all. */
 function copy(from: { key: string; info: string }, to: { key: string; info: string }) {
   const data = read(from.key);
@@ -142,7 +176,8 @@ export function saveGame(slot: Slot, sim: Sim, game: Game) {
     for (const [k, v] of Object.entries(sim)) if (!SKIP.has(k)) data[k] = v;
     data.explored = sim.explored.map(runs);
     data.nodes = sim.nodes.map(packNode);
-    text = JSON.stringify({ v: FORMAT, w: COLS, h: ROWS, grid: GRID, bases: BASES, game, sim: data }, replacer);
+    // packed small (a game is about a tenth of the size), so there is room to keep several
+    text = pack(JSON.stringify({ v: FORMAT, w: COLS, h: ROWS, grid: GRID, bases: BASES, game, sim: data }, replacer));
   } catch {
     return false;
   }
@@ -218,7 +253,8 @@ type File = { v: number; w: number; h: number; grid: string[]; bases: Bases; gam
 function loadFrom(text: string | null, sim: Sim): Game | null {
   let file: File | null = null;
   try {
-    file = JSON.parse(text ?? "null", reviver);
+    // (saves from before packing are plain, and read as they are)
+    file = JSON.parse(unpack(text ?? "null"), reviver);
   } catch {
     return null;
   }

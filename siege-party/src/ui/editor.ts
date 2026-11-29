@@ -1,3 +1,4 @@
+import { PACKED, pack, unpack } from "./pack";
 import { COLS, ROWS, SEATS, SIZE, fitSize, setSize } from "../game/content";
 import { setMap } from "../game/map";
 import {
@@ -26,14 +27,18 @@ let chosen = { w: SIZE.w, h: SIZE.h };
 
 const stored = (key: string) => {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "null") as unknown;
+    return JSON.parse(unpack(localStorage.getItem(key) ?? "null")) as unknown;
   } catch {
     return null;
   }
 };
 const store = (key: string, value: unknown) => {
   try {
-    if (value) localStorage.setItem(key, JSON.stringify(value));
+    // maps are kept packed small; small settings stay plain
+    if (value) {
+      const text = JSON.stringify(value);
+      localStorage.setItem(key, text.length > 2000 ? pack(text) : text);
+    }
     else localStorage.removeItem(key);
   } catch {
     /* the setting still works until the page is closed */
@@ -122,6 +127,15 @@ const valid = (s: unknown): Saved | null => {
   }
   const u = stored(USE_KEY);
   if (u === 1 || u === 2) use = savedSlots[u - 1] ? u : 0;
+  // maps kept from before packing are packed, to free room (and the old single map, once it is
+  // safely Map 1 or 2, is not kept twice)
+  try {
+    if (Array.isArray(saved) && !(localStorage.getItem(SLOTS_KEY) ?? "").startsWith(PACKED)) store(SLOTS_KEY, savedSlots);
+    const old = valid(stored(OLD_KEY));
+    if (old && savedSlots.some((m) => m && m.raw === old.raw)) localStorage.removeItem(OLD_KEY);
+  } catch {
+    /* left as it was */
+  }
   chosen = { w: COLS, h: ROWS };
   apply();
 }

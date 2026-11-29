@@ -11,7 +11,8 @@ import { PIXEL, markOverlay, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
 import { View3d } from "./3d/view";
 import { soundscape } from "./sound";
-import { forget, loadGame, retire, saveGame, savedInfo, setMade, when, type Slot } from "./save";
+import { compactSaves, forget, keptSize, loadGame, retire, saveGame, savedInfo, setMade, when, type Slot } from "./save";
+import { roadmap } from "./roadmap";
 import { VERSION, newsList, updated, versionLine } from "./version";
 import { drawWeather, worldLine } from "./weather";
 import { MapPreview } from "./3d/preview";
@@ -953,10 +954,12 @@ type Page = "home" | "new" | "settings" | "resume" | "computer" | "shared" | "on
 /** whether this version is new since last played here, for a word on the home page */
 const news = updated("3d");
 setMade(VERSION);
+// saves kept from before they were packed small are packed now, freeing room
+compactSaves();
 /** this version's own web address, for adding it to a device */
 const ADDRESS = "https://christianhreed.github.io/Wildgames/siege-party-3d/";
-/** the how-to-play page opened from the pause menu, over the game */
-let pauseHelp = false;
+/** the how-to-play page (or the road map) opened from the pause menu, over the game */
+let pauseHelp: false | "help" | "road" = false;
 let page: Page = "home";
 let notice = "";
 /** a lobby keeps its own screen while friends come and go */
@@ -1120,7 +1123,11 @@ function menuCard(): HTMLElement {
     para(choices.islands
       ? "Every kingdom starts on its own island: build a Dock, then carry your army over in Transports or fight at sea."
       : "One mainland, with whatever rivers and lakes the map has. No land bridge is ever added: if water splits the kingdoms, cross by Dock and Transport.");
-    card.append(soundButton(), button("How to play", () => go("howto"), "first steps, controls and every rule"), button("Back", () => go("home")));
+    card.append(soundButton(), button("How to play", () => go("howto"), "first steps, the road through the ages, every rule"), button("Back", () => go("home")));
+    const kept = document.createElement("p");
+    kept.className = "version";
+    kept.textContent = `Saved games, maps and settings take ${Math.max(1, Math.round(keptSize() / 1024))} KB in this browser (kept packed small).`;
+    card.append(kept);
     return card;
   }
   if (page === "howto") {
@@ -1244,7 +1251,11 @@ function drawOverlay() {
   }
   const card = document.createElement("div");
   card.className = "card";
-  if (want === "pause" && pauseHelp) {
+  if (want === "pause" && pauseHelp === "road") {
+    card.classList.add("wide");
+    card.innerHTML = `<h2>Your road ahead</h2><div class="guide">${shared() ? roadmap() : roadmap(sim, me)}</div>`;
+    card.append(button("Back to the game", () => { pauseHelp = false; screenKey = ""; overlay.scrollTop = 0; }, "", "go"));
+  } else if (want === "pause" && pauseHelp) {
     card.classList.add("wide");
     card.innerHTML = `<h2>How to play</h2>${howToPlay("zoom")}`;
     card.append(button("Back to the game", () => { pauseHelp = false; screenKey = ""; overlay.scrollTop = 0; }, "", "go"));
@@ -1260,7 +1271,8 @@ function drawOverlay() {
       if (mine && !savedNote) card.append(button("Load saved game", () => loadSaved("save"), `${mine.line} · saved ${when(mine.at)}`));
     }
     if (!hostLink) card.append(button("New game", () => { savedNote = ""; start(lastGame.mode, lastGame.count, lastGame.setup); }, "a new map, the same players"));
-    card.append(button("How to play", () => { pauseHelp = true; screenKey = ""; overlay.scrollTop = 0; }, "controls and every rule"));
+    card.append(button("Your road ahead", () => { pauseHelp = "road"; screenKey = ""; overlay.scrollTop = 0; }, shared() ? "what to do in each age" : "what to do next, and what the next age needs"));
+    card.append(button("How to play", () => { pauseHelp = "help"; screenKey = ""; overlay.scrollTop = 0; }, "controls and every rule"));
     card.append(button(sim.mode === "online" ? (hostLink ? "Leave the game" : "End the game for everyone") : "Main menu", () => toMenu()), soundButton());
     const ver = document.createElement("p");
     ver.className = "version";

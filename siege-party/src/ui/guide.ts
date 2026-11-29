@@ -1,4 +1,6 @@
 // The two help pages: how to play, and how to add the game to a phone, tablet or computer.
+
+import { roadmap } from "./roadmap";
 // Shared by the painted and the 3D game; each passes in its own web address and name.
 
 type Button = (label: string, onClick: () => void, sub?: string, kind?: string) => HTMLButtonElement;
@@ -14,10 +16,12 @@ export function howToPlay(zoom: string) {
 <li>Press <b>All Folk</b>, then tap a berry bush or a tree. They gather it and carry it home to the Hall.</li>
 <li>Tap your <b>Hall</b> and train more Folk. Keep it busy: more Folk means more of everything.</li>
 <li>Watch the people count at the top. Before it is full, build a <b>Cottage</b> (each houses 5).</li>
-<li>Build a <b>Storehouse</b> by trees, gold or stone so Folk walk less, and <b>Farms</b> for food that never runs out.</li>
+<li>Build a <b>Storehouse</b> by trees, gold or stone so Folk walk less, and <b>Fields</b> for food that never runs out.</li>
 <li>Build a <b>Barracks</b> and train Levies. Then tap the Hall and move up to the <b>Town</b> age.</li>
 <li>Send a soldier to find the enemy, build a mixed army, and march on their Hall.</li>
 </ol></details>
+<h3 class="road-title">The road through the ages</h3>
+${roadmap()}
 <details${touch ? " open" : ""}><summary>Touch controls</summary>
 <ul>
 <li><b>Tap</b> one of your people or buildings to pick it; tap the ground, a resource or an enemy to send what you picked.</li>
