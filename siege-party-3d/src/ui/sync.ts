@@ -8,7 +8,7 @@ import { IDS, allied, begin, updateVision, type Building, type Node, type Player
 import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
 
 /** Both devices must run the same version of the game. */
-export const VERSION = 8;
+export const VERSION = 9;
 
 const NODE_KINDS = ["wood", "food", "gold", "stone"] as const;
 const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload"] as const;
@@ -27,6 +27,7 @@ export function startMessage(sim: Sim, you: PlayerId) {
     t: "start", v: VERSION, you, count: sim.count, w: COLS, h: ROWS, grid: GRID, bases: BASES,
     ai: sim.ai, styles: sim.style, level: sim.level, nodes: sim.nodes.map(packNode),
     partners: IDS.slice(sim.count, sim.count + sim.partners).map((q) => sim.lead[q]),
+    reveal: sim.reveal,
   };
 }
 
@@ -108,7 +109,7 @@ export function applyStart(sim: Sim, m: any) {
   setSize(m.w, m.h);
   if (!Array.isArray(m.grid) || m.grid.length !== ROWS || m.grid.some((r: unknown) => typeof r !== "string" || r.length !== COLS)) throw new Error("bad map");
   setMap({ grid: m.grid, bases: m.bases });
-  begin(sim, "online", m.count, { ai: m.ai, styles: m.styles, level: m.level, partners: Array.isArray(m.partners) ? m.partners : [] });
+  begin(sim, "online", m.count, { ai: m.ai, styles: m.styles, level: m.level, partners: Array.isArray(m.partners) ? m.partners : [], reveal: m.reveal | 0 });
   sim.nodes = m.nodes.map(unpackNode);
   sim.units = [];
   sim.buildings = [];

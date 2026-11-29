@@ -599,6 +599,7 @@ function resetPanels() {
 }
 
 function start(mode: Mode, count: number, setup: Setup = {}) {
+  setup = { ...setup, reveal: setup.reveal ?? choices.reveal };
   lastGame = { mode, count, setup };
   // a new game takes over from the one kept automatically
   forget("auto");
@@ -757,14 +758,15 @@ const HELP = `
 
 let screenKey = "";
 let editing = false;
-type Page = "home" | "computer" | "shared" | "online" | "host" | "join";
+type Page = "home" | "new" | "settings" | "resume" | "computer" | "shared" | "online" | "host" | "join";
 let page: Page = "home";
 let notice = "";
 /** a lobby keeps its own screen while friends come and go */
 let lobbyCard: HTMLElement | null = null;
 // (saved settings keep the game's first name, so a rename loses nothing)
 const KEEP = "two-halls-choices";
-const choices = { computers: 1, level: 1, style: 0, players: 2, seats: [0, 1, 2, 3], coop: false, foes: 1 };
+/** kind: the game Start game begins (the last kind set up); reveal: how much of the map is seen (see Setup) */
+const choices = { computers: 1, level: 1, style: 0, players: 2, seats: [0, 1, 2, 3], coop: false, foes: 1, kind: "computer" as "computer" | "shared", reveal: 0 };
 try { Object.assign(choices, JSON.parse(localStorage.getItem(KEEP) ?? "{}")); } catch { /* start fresh */ }
 const remember = () => { try { localStorage.setItem(KEEP, JSON.stringify(choices)); } catch { /* not saved */ } };
 
@@ -845,10 +847,7 @@ function menuCard(): HTMLElement {
       const least = bigMin(choices.computers + 1);
       para(`${choices.computers + 1} halls need a map at least ${least.w}×${least.h}. A smaller map is stretched for this game.${choices.computers > 5 ? " Many computers are hard work for a phone; a tablet or computer copes best." : ""}`);
     }
-    card.append(button("Start", () => {
-      const count = choices.computers + 1;
-      start("solo", count, { styles: stylesFor(count, [choices.style]), level: choices.level });
-    }, "", "go"), button("Back", () => go("home")));
+    card.append(button("Start", () => { choices.kind = "computer"; remember(); startComputer(); }, "", "go"), button("Back", () => go("new")));
     return card;
   }
   if (page === "shared") {
@@ -870,16 +869,7 @@ function menuCard(): HTMLElement {
       const pickStyle = stylePicker(button, choices.seats[0]!, (i) => { choices.seats[0] = i; redraw(); }, "Your kingdom's people");
       pickStyle.style.borderColor = SEATS[0].main;
       card.append(pickStyle);
-      card.append(button("Start", () => {
-        const foes = Math.max(1, Math.min(MAX_SEATS - choices.players, choices.foes));
-        const count = 1 + foes;
-        start("duel", count, {
-          ai: Array.from({ length: count }, (_, p) => p > 0),
-          styles: stylesFor(count, [choices.seats[0]!]),
-          level: choices.level,
-          partners: Array.from({ length: choices.players - 1 }, () => 0),
-        });
-      }, "", "go"), button("Back", () => go("home")));
+      card.append(button("Start", () => { choices.kind = "shared"; remember(); startShared(); }, "", "go"), button("Back", () => go("new")));
       return card;
     }
     for (let seat = 0; seat < choices.players; seat++) {
@@ -887,34 +877,99 @@ function menuCard(): HTMLElement {
       pickStyle.style.borderColor = SEATS[seat]!.main;
       card.append(pickStyle);
     }
-    card.append(button("Start", () => start("duel", choices.players, { styles: choices.seats.slice(0, choices.players) }), "", "go"), button("Back", () => go("home")));
+    card.append(button("Start", () => { choices.kind = "shared"; remember(); startShared(); }, "", "go"), button("Back", () => go("new")));
     return card;
   }
   if (page === "online") {
     heading("Play on your own devices");
     para(`One device hosts and runs the game. Everyone else joins from theirs, up to ${MAX_SEATS} players counting computers. Best with all devices on the same Wi-Fi or hotspot.`);
-    card.append(button("Host a game", () => go("host"), "", "go"), button("Join a game", () => go("join")), button("Back", () => go("home")));
+    card.append(button("Host a game", () => go("host"), "", "go"), button("Join a game", () => go("join")), button("Back", () => go("new")));
+    return card;
+  }
+  if (page === "new") {
+    heading("New game");
+    card.append(
+      button("Play the computer", () => go("computer"), `against 1 to ${MAX_SEATS - 1}`, "go"),
+      button("Share one screen", () => go("shared"), "2 to 4 players · or one kingdom together", "go"),
+      button("Play on your own devices", () => go("online"), `local online, up to ${MAX_SEATS}`, "go"),
+      button("Back", () => go("home")),
+    );
+    return card;
+  }
+  if (page === "resume") {
+    // both a game kept automatically and your own save: pick one
+    heading("Resume game");
+    const auto = savedInfo("auto");
+    const mine = savedInfo("save");
+    if (auto) card.append(button("Last game played", () => loadSaved("auto"), `${auto.line} · ${when(auto.at)}`, "go"));
+    if (mine) card.append(button("Your saved game", () => loadSaved("save"), `${mine.line} · saved ${when(mine.at)}`, "go"));
+    card.append(button("Back", () => go("home")));
+    return card;
+  }
+  if (page === "settings") {
+    heading("Settings");
+    card.append(
+      mapPicker(button, () => { screenKey = ""; }, (slot) => { makeMapIn(slot); editing = true; redraw(); }),
+      button("Map maker", () => { editing = true; redraw(); }, `make your own · now playing on: ${mapName()}`),
+      sizePicker({ button, limits: SIZE, current: mapSize, choose: chooseSize }),
+      chips(button, "Start with the map", REVEALS.map((r) => r[0]), choices.reveal, (i) => { choices.reveal = i; redraw(); }),
+    );
+    para(REVEALS[choices.reveal]![1]);
+    card.append(soundButton());
+    const how = document.createElement("div");
+    how.innerHTML = HELP;
+    card.append(how, button("Back", () => go("home")));
     return card;
   }
   card.innerHTML = `${EMBLEM}<h1 class="title">Siege Party${use3d ? ` <span class="v3">3D</span>` : ""}</h1><p class="motto">Gather, build and march to war</p>`;
   if (notice) para(notice);
-  // carry on a saved game: the one kept automatically, if it is newer than your own save
+  card.append(button("Start game", () => (choices.kind === "shared" ? startShared() : startComputer()), quickLine(), "go"));
+  // carry on: the newest of the game kept automatically and your own save, or pick between them
   const mine = savedInfo("save");
   const auto = savedInfo("auto");
-  if (auto && (!mine || auto.at > mine.at)) card.append(button("Continue", () => loadSaved("auto"), `${auto.line} · ${when(auto.at)}`, "go"));
-  if (mine) card.append(button("Load saved game", () => loadSaved("save"), `${mine.line} · saved ${when(mine.at)}`, "go"));
+  const latest = auto && (!mine || auto.at > mine.at) ? auto : mine;
+  if (latest) {
+    const slot: Slot = latest === auto ? "auto" : "save";
+    card.append(button("Resume game", () => (auto && mine ? go("resume") : loadSaved(slot)), `${latest.line} · ${when(latest.at)}`, "go"));
+  }
   card.append(
-    button("Play the computer", () => go("computer"), `against 1 to ${MAX_SEATS - 1}`, "go"),
-    button("Share one screen", () => go("shared"), "2 to 4 players · or one kingdom together", "go"),
-    button("Play on your own devices", () => go("online"), `local online, up to ${MAX_SEATS}`, "go"),
-    mapPicker(button, () => { screenKey = ""; }, (slot) => { makeMapIn(slot); editing = true; redraw(); }),
-    button("Map maker", () => { editing = true; redraw(); }, `make your own · now playing on: ${mapName()}`),
-    sizePicker({ button, limits: SIZE, current: mapSize, choose: chooseSize }), soundButton(),
+    button("New game", () => go("new"), "against computers, on one screen, or online", "go"),
+    button("Settings", () => go("settings"), `${mapName()} · ${REVEALS[choices.reveal]![0].toLowerCase()} map · sound ${sim.sound ? "on" : "off"}`),
   );
-  const how = document.createElement("div");
-  how.innerHTML = HELP;
-  card.append(how);
   return card;
+}
+
+/** how much of the map to start with: the chip, and what it means */
+const REVEALS: [string, string][] = [
+  ["Hidden", "Explore to see the land. Others' towns and armies are seen only near your own people."],
+  ["Shown", "The whole map is shown from the start, with every town on it. Armies are still seen only near your own people."],
+  ["All visible", "Everything is in sight all game, armies too: no fog."],
+];
+
+/** what Start game will begin: the last kind of game set up */
+function quickLine() {
+  const map = mapName();
+  if (choices.kind === "shared") return choices.coop ? `${choices.players} on one screen, one kingdom, vs ${choices.foes} computer${choices.foes > 1 ? "s" : ""} · ${map}` : `${choices.players} players on one screen · ${map}`;
+  return `vs ${choices.computers} computer${choices.computers > 1 ? "s" : ""} · ${LEVELS[choices.level]} · ${map}`;
+}
+
+function startComputer() {
+  const count = choices.computers + 1;
+  start("solo", count, { styles: stylesFor(count, [choices.style]), level: choices.level });
+}
+
+function startShared() {
+  if (!bigScreen()) choices.players = 2;
+  if (!choices.coop) return start("duel", choices.players, { styles: choices.seats.slice(0, choices.players) });
+  // co-op: everyone runs one kingdom, against computers
+  const foes = Math.max(1, Math.min(MAX_SEATS - choices.players, choices.foes));
+  const count = 1 + foes;
+  start("duel", count, {
+    ai: Array.from({ length: count }, (_, p) => p > 0),
+    styles: stylesFor(count, [choices.seats[0]!]),
+    level: choices.level,
+    partners: Array.from({ length: choices.players - 1 }, () => 0),
+  });
 }
 
 const soundButton = () => button(`Sound: ${sim.sound ? "on" : "off"}`, () => { sim.sound = !sim.sound; setMuted(!sim.sound); screenKey = ""; });

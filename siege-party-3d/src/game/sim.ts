@@ -41,8 +41,12 @@ export type Seats<T> = [T, T, T, T, T, T, T, T, T, T];
 export const seats = <T>(make: (p: PlayerId) => T): Seats<T> => IDS.map(make) as Seats<T>;
 /** duel: one shared screen. solo: you against computers. online: each person on their own device. */
 export type Mode = "duel" | "solo" | "online";
-/** partners: for each extra seat after the kingdoms, the kingdom it helps run (co-op) */
-export type Setup = { ai?: boolean[]; styles?: number[]; level?: number; partners?: number[] };
+/**
+ * partners: for each extra seat after the kingdoms, the kingdom it helps run (co-op).
+ * reveal: 0 the map is explored as you go, 1 the whole map is shown from the start (armies
+ * only seen near your own people), 2 everything is in sight all game.
+ */
+export type Setup = { ai?: boolean[]; styles?: number[]; level?: number; partners?: number[]; reveal?: number };
 export type Phase = "menu" | "play" | "pause" | "end";
 
 /** what can be attacked: people, buildings and wild animals */
@@ -205,6 +209,8 @@ export type Sim = {
   lead: Seats<PlayerId>;
   /** co-op partners: extra seats after the kingdoms, sharing a kingdom's people, buildings, stock and sight */
   partners: number;
+  /** how much of the map is seen: 0 explore it, 1 shown from the start, 2 all of it in sight (see Setup) */
+  reveal: number;
   /** whether a seat's view is turned round, its own side nearest (set by the screen it plays on) */
   flip: Seats<boolean>;
   ai: Seats<boolean>;
@@ -279,6 +285,7 @@ export function createSim(): Sim {
     style: seats((p) => p % 4),
     lead: seats((p) => p),
     partners: 0,
+    reveal: 0,
     flip: seats((p) => isNorth(p)),
     level: 1,
     allies: seats(() => 0),
@@ -479,6 +486,11 @@ export function rebuild(sim: Sim) {
     }
   }
   spawnWild(sim);
+  // a map shown from the start: every tile explored, every town on it known
+  if (sim.reveal > 0) {
+    for (const p of IDS) sim.explored[p].fill(1);
+    for (const b of sim.buildings) b.seen = (1 << MAX_SEATS) - 1;
+  }
   sim.needFocus = true;
   sim.uiDirty = true;
 }
@@ -550,6 +562,7 @@ export function begin(sim: Sim, mode: Mode, count = 2, setup: Setup = {}) {
   sim.partners = partners.length;
   sim.lead = seats((p) => (p < sim.count ? p : partners[p - sim.count] ?? p));
   sim.flip = seats((p) => isNorth(sim.lead[p]));
+  sim.reveal = Math.max(0, Math.min(2, setup.reveal ?? 0));
   // against the computer, you are seat 0 and everyone else is a computer
   sim.ai = seats((p) => p < sim.count && (setup.ai ? !!setup.ai[p] : mode === "solo" && p > 0));
   sim.style = seats((p) => (((setup.styles?.[sim.lead[p]] ?? sim.lead[p]) % 4) + 4) % 4);
@@ -1935,6 +1948,15 @@ export function step(sim: Sim, dt: number) {
 }
 
 export function updateVision(sim: Sim) {
+  // everything in sight, all game
+  if (sim.reveal === 2) {
+    for (const p of IDS) {
+      sim.visible[p].fill(1);
+      sim.explored[p].fill(1);
+    }
+    for (const b of sim.buildings) b.seen = (1 << MAX_SEATS) - 1;
+    return;
+  }
   const night = 0.8 + 0.2 * daylight(sim.clock);
   for (const p of IDS) sim.visible[p].fill(0);
   const players = IDS.slice(0, sim.count);
