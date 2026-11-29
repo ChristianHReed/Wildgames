@@ -14,6 +14,7 @@ import { soundscape } from "./sound";
 import { forget, loadGame, saveGame, savedInfo, when, type Slot } from "./save";
 import { drawWeather, worldLine } from "./weather";
 import { MapPreview } from "./3d/preview";
+import { howToPlay, installPage, standalone } from "./guide";
 import { chooseSize, chooseWater, loadPlayers, makeMapIn, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
 import { sizePicker } from "./sizes";
 import { hostLobby, joinLobby, type HostPlan } from "./lobby";
@@ -945,33 +946,13 @@ ${flag(65, 31, SEATS[0].main)}${flag(175, 31, SEATS[1].main)}${flag(120, 17, SEA
 </svg>`;
 })();
 
-const HELP = `
-<ol>
-<li><b>Move around.</b> Drag the map, or touch the minimap to jump. − / + changes zoom.</li>
-<li><b>Gather.</b> Tap a Folk (or <b>All Folk</b>), then trees, berries, gold or stone. Double-tap a unit to also pick the others of its kind close by; tap a third time for every one of them. A Storehouse shortens long walks.</li>
-<li><b>Build.</b> With Folk picked, choose a building and <b>tap the map where you want it</b>. Any clear ground works.</li>
-<li><b>Walls.</b> Pick Palisade or Stone wall, tap a start, then tap again: the wall runs to that spot. Keep tapping for corners. Put a <b>Gate</b> on open ground or on your wall: only your people can pass. Walls, gates, towers and castles shrug off most of what soldiers, archers and ships throw at them; Rams and Bombard ships are what break them.</li>
-<li><b>Ages.</b> Tap your Hall to move from the <b>Village</b> to the <b>Town</b> age (needs a Barracks or Dock), then the <b>Castle</b> age (needs a Smithy). Each unlocks new buildings, units and upgrades.</li>
-<li><b>Army.</b> Barracks (Levy). Town age: Range (Archer), Stable (fast Rider). Castle age: Workshop (Ram, to break walls and buildings).</li>
-<li><b>Who beats whom.</b> Levies beat Riders, Archers beat Levies and Riders beat Archers, so a mixed army is safest. Arrows barely scratch a Ram, but Levies, Riders and even Folk can hack one apart. Soldiers go for what they are good against.</li>
-<li><b>Ships.</b> Build a <b>Dock</b> on any shore. Fishing boats gather fish and bring it to your Dock. <b>Galleys</b> (Town age) fight ships and shore targets. <b>Bombard ships</b> (Castle age) smash coastal buildings from far off.</li>
-<li><b>Transports.</b> Build one at a Dock. Pick your people or army, then tap the Transport to board (10 places; a Ram takes 3). Pick the Transport and tap a far shore to land them, or press <b>Land everyone</b>.</li>
-<li><b>Upgrades.</b> Tap a Storehouse, Smithy, Barracks, Range, Stable or Dock.</li>
-<li><b>Repair</b> by picking Folk and tapping a damaged building. Repairs cost about half of what the lost health cost to build, and more than four Folk at once does not make them faster.</li>
-<li><b>Where to build.</b> Only on ground you have explored, and not within 8 tiles of a rival's Hall or Castle (unless it is nearer one of yours). A foundation nobody has started on can still be walked across.</li>
-<li><b>Gathering point.</b> Tap a building that makes units, then tap the map: a flag shows where new units will go. Tap a tree, berries, gold, stone or one of your fields and new Folk start work there. Tap the building again to clear it.</li>
-<li><b>Demolish</b> a building or field you no longer want: tap it, then press <b>Demolish</b> twice.</li>
-<li><b>Castle age.</b> Once your Hall reaches the Castle age, Folk can build a <b>Market</b>, to buy and sell food, wood and stone for gold (handy when the map runs out of something), and a <b>Castle</b>: a fortress that makes Folk and soldiers, takes in anything gathered and keeps you in the game even if your Hall falls.</li>
-<li><b>Housing.</b> Folk live in homes: your Hall houses 5, each Cottage 5, and in the Town age a Cottage can be enlarged into a <b>Manor</b> for 12. Soldiers and warships live in <b>Barracks</b>, 10 to each. Build more homes and barracks for more people; there is no other limit.</li>
-<li><b>Soldiers fight back</b> against whatever hurts them. Turn on <b>Sentry</b> and they also run to defend buildings and people near their post that come under attack, then return to it.</li>
-<li><b>Allies.</b> With 3 or more players, press <b>Allies</b> to ask, accept or end an alliance (ending one takes 10 seconds). Allies don't fight, share what they see, can pass each other's gates and can win together. You each need someone left to fight when you join up.</li>
-<li><b>Win</b> by being the last side with a Hall or Castle standing.</li>
-<li><b>Mouse and keyboard.</b> Left-click to pick; drag a box to pick a group; Shift-click to add or take one away; double-click to add the others of its kind close by, a third click for every one. Right-click to send the picked ones: to move, gather, hunt, build, repair or attack (right-click while placing a building puts it away). Drag with the right or middle button, or use WASD or the arrow keys, to move the view; the wheel zooms. Keys: <b>F</b> all Folk, <b>I</b> idle Folk, <b>M</b> army, <b>B</b> fleet, <b>H</b> Hall, <b>Space</b> go to the picked ones, <b>1</b>–<b>9</b> the buttons along the bottom, <b>Esc</b> cancel, <b>P</b> pause, <b>+</b> / <b>−</b> zoom.</li>
-</ol>`;
-
 let screenKey = "";
 let editing = false;
-type Page = "home" | "new" | "settings" | "resume" | "computer" | "shared" | "online" | "host" | "join";
+type Page = "home" | "new" | "settings" | "resume" | "computer" | "shared" | "online" | "host" | "join" | "howto" | "install";
+/** this version's own web address, for adding it to a device */
+const ADDRESS = "https://christianhreed.github.io/Wildgames/siege-party-3d/";
+/** the how-to-play page opened from the pause menu, over the game */
+let pauseHelp = false;
 let page: Page = "home";
 let notice = "";
 /** a lobby keeps its own screen while friends come and go */
@@ -1133,10 +1114,22 @@ function menuCard(): HTMLElement {
     para(choices.islands
       ? "Every kingdom starts on its own island: build a Dock, then carry your army over in Transports or fight at sea."
       : "One mainland, with whatever rivers and lakes the map has. No land bridge is ever added: if water splits the kingdoms, cross by Dock and Transport.");
-    card.append(soundButton());
+    card.append(soundButton(), button("How to play", () => go("howto"), "first steps, controls and every rule"), button("Back", () => go("home")));
+    return card;
+  }
+  if (page === "howto") {
+    card.classList.add("wide");
+    heading("How to play");
     const how = document.createElement("div");
-    how.innerHTML = HELP;
-    card.append(how, button("Back", () => go("home")));
+    how.innerHTML = howToPlay("zoom");
+    card.append(how, button("Add to your device", () => go("install"), "play full screen from its own icon"), button("Back", () => go("home")));
+    return card;
+  }
+  if (page === "install") {
+    card.classList.add("wide");
+    heading("Add to your device");
+    installPage(card, button, ADDRESS, "Siege Party 3D", () => { screenKey = ""; });
+    card.append(button("Back", () => go("home")));
     return card;
   }
   card.innerHTML = `${EMBLEM}<h1 class="title">Siege Party${use3d ? ` <span class="v3">3D</span>` : ""}</h1><p class="motto">Gather, build and march to war</p>`;
@@ -1154,6 +1147,13 @@ function menuCard(): HTMLElement {
     button("New game", () => go("new"), "against computers, on one screen, or online", "go"),
     button("Settings", () => go("settings"), `${mapName()}${choices.islands ? " · islands" : ""} · ${REVEALS[choices.reveal]![0].toLowerCase()} map · sound ${sim.sound ? "on" : "off"}`),
   );
+  const help = document.createElement("div");
+  help.className = "pair";
+  help.append(
+    button("How to play", () => go("howto"), "first steps and every rule"),
+    button("Add to your device", () => go("install"), standalone() ? "added ✓" : "full screen, even offline"),
+  );
+  card.append(help);
   return card;
 }
 
@@ -1197,6 +1197,7 @@ function drawOverlay() {
   const key = `${want}|${sim.sound}|${sim.winner}|${editing}|${page}`;
   if (key === screenKey) return;
   screenKey = key;
+  if (want !== "pause") pauseHelp = false;
   const scroll = overlay.scrollTop;
   overlay.hidden = !want;
   overlay.className = want;
@@ -1220,7 +1221,11 @@ function drawOverlay() {
   }
   const card = document.createElement("div");
   card.className = "card";
-  if (want === "pause") {
+  if (want === "pause" && pauseHelp) {
+    card.classList.add("wide");
+    card.innerHTML = `<h2>How to play</h2>${howToPlay("zoom")}`;
+    card.append(button("Back to the game", () => { pauseHelp = false; screenKey = ""; overlay.scrollTop = 0; }, "", "go"));
+  } else if (want === "pause") {
     card.innerHTML = `<h2>Paused</h2>`;
     card.append(button("Resume", () => { savedNote = ""; pause(); }, "", "go"));
     if (sim.mode !== "online") {
@@ -1232,6 +1237,7 @@ function drawOverlay() {
       if (mine && !savedNote) card.append(button("Load saved game", () => loadSaved("save"), `${mine.line} · saved ${when(mine.at)}`));
     }
     if (!hostLink) card.append(button("New game", () => { savedNote = ""; start(lastGame.mode, lastGame.count, lastGame.setup); }, "a new map, the same players"));
+    card.append(button("How to play", () => { pauseHelp = true; screenKey = ""; overlay.scrollTop = 0; }, "controls and every rule"));
     card.append(button(sim.mode === "online" ? (hostLink ? "Leave the game" : "End the game for everyone") : "Main menu", () => toMenu()), soundButton());
   } else {
     const won = (p: PlayerId) => !!(sim.winners & (1 << sim.lead[p]));
