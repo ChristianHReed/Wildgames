@@ -21,8 +21,26 @@ uniform float uFlash;
 uniform vec4 uLamp[24];
 uniform float uLampN;
 uniform float uLampK;
+/** for depth: the colour far things soften toward, and how far the camera is from what it looks at */
+uniform vec3 uHazeCol;
+uniform float uFocus;
+/** the canvas's size in pixels */
+uniform vec2 uView;
 
 float cellHash(vec2 p) { return fract(sin(dot(floor(p), vec2(127.1, 311.7))) * 43758.5453); }
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 q) {
+  vec2 i = floor(q);
+  vec2 f = fract(q);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+/** the soft shadows of fair-weather clouds drifting slowly over the land: 1 in the open, a little less beneath one */
+float cloudShade(vec3 w) {
+  vec2 q = w.xz * 0.055 + vec2(uTime * 0.012, uTime * 0.005);
+  float c = vnoise(q) * 0.65 + vnoise(q * 2.3 + 4.0) * 0.35;
+  return 1.0 - smoothstep(0.58, 0.74, c) * 0.26;
+}
 
 /**
  * The season's colours: greens freshen in spring, warm in summer, turn gold and rust in autumn
@@ -86,20 +104,27 @@ vec3 lamps(vec3 n, vec3 w) {
 
 vec3 lit(vec3 base, vec3 n, vec3 w) {
   float d = dot(n, uSun);
-  float sh = d > 0.0 ? shadowAt(w + n * 0.04) : 0.0;
+  float sh = d > 0.0 ? shadowAt(w + n * 0.04) * cloudShade(w) : 0.0;
   vec3 amb = mix(uBounce, uSky, n.y * 0.5 + 0.5);
   // a little light wrapping round the shaded side keeps it soft
   float wrap = max(d, 0.0) * sh + max(-d, 0.0) * 0.06;
-  return base * (amb + uSunCol * wrap + lamps(n, w));
+  // shade is lifted and tinted a cool lavender-blue by the open sky, not greyed
+  float shade = 1.0 - clamp(wrap * 1.8, 0.0, 1.0);
+  vec3 cool = uSky * vec3(0.07, 0.1, 0.24) * shade;
+  return base * (amb + cool + uSunCol * wrap + lamps(n, w));
 }
 
-/** a warm, gently rich finish */
-vec3 grade(vec3 c) {
+/** a warm, gently rich finish: soft distance haze, warm light and cool shade, and a little darkening toward the corners */
+vec3 grade(vec3 c, vec3 w) {
+  float far = length(w - uEye) / max(uFocus, 0.001);
+  c = mix(c, uHazeCol, smoothstep(1.0, 1.5, far) * 0.24);
   float l = dot(c, vec3(0.299, 0.587, 0.114));
-  c = mix(vec3(l), c, 1.04);
-  c *= vec3(1.02, 1.0, 0.97);
+  c = mix(vec3(l), c, 1.03);
+  c *= mix(vec3(0.95, 0.98, 1.05), vec3(1.035, 1.0, 0.94), smoothstep(0.12, 0.7, l));
   // mist, and the flash of lightning
   c = mix(c, vec3(0.72, 0.76, 0.8), uHaze);
+  vec2 q = gl_FragCoord.xy / max(uView, vec2(1.0)) - 0.5;
+  c *= mix(vec3(1.0), vec3(0.84, 0.8, 0.82), smoothstep(0.12, 0.5, dot(q, q)));
   return c + uFlash * vec3(0.55, 0.58, 0.68);
 }
 
@@ -119,9 +144,10 @@ vec3 fogOfWar(vec3 c, vec3 w) {
   float v = fogAt(w.xz);
   v = v > 0.5 ? 0.5 + smoothstep(0.55, 0.95, v) * 0.5 : smoothstep(0.08, 0.5, v) * 0.5;
   float g = dot(c, vec3(0.3, 0.59, 0.11));
-  vec3 seen = mix(vec3(g), c, 0.45) * vec3(0.52, 0.56, 0.66);
+  // what was seen once sits under a soft blue dusk; the unknown under drifting lavender cloud
+  vec3 seen = mix(vec3(g), c, 0.5) * vec3(0.58, 0.62, 0.74);
   float cloud = sin(w.x * 0.37 + sin(w.z * 0.29) * 2.0) * sin(w.z * 0.31 - uTime * 0.05) * 0.5 + 0.5;
-  vec3 dark = mix(vec3(0.2, 0.24, 0.3), vec3(0.27, 0.31, 0.37), cloud);
+  vec3 dark = mix(vec3(0.25, 0.27, 0.35), vec3(0.34, 0.35, 0.44), cloud);
   return v > 0.5 ? mix(seen, c, (v - 0.5) * 2.0) : mix(dark, seen, v * 2.0);
 }
 `;
@@ -190,7 +216,7 @@ void main() {
   vec3 n = faceNormal(vW);
   vec3 c = vCol.a > 0.5 ? vCol.rgb * 1.25 : lit(seasonal(vCol.rgb, n, vW, vKeep > 0.5 ? -1.0 : 1.0), n, vW);
   c = mix(c, vec3(1.0, 0.96, 0.9), vFlash);
-  o = vec4(grade(fogOfWar(c, vW)), 1.0);
+  o = vec4(grade(fogOfWar(c, vW), vW), 1.0);
 }`;
 
 export const DEPTH_VS = `#version 300 es
@@ -246,21 +272,47 @@ void main() {
 export const GROUND_FS = `#version 300 es
 precision highp float;
 ${COMMON}
+/** how far each spot is from the shore (r: out to sea, over 8 tiles; g: into the land, over 2) */
+uniform sampler2D uCoast;
+/** where buildings stand, softly */
+uniform sampler2D uOccG;
 in vec3 vW;
 in vec3 vCol;
 out vec4 o;
-float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
-  vec3 n = faceNormal(vW);
+  vec3 ng = faceNormal(vW);
+  // the sandy shelf sloping into the water keeps its own colours, lit as if it faced the sky a little more
+  bool shelf = ng.y < 0.95;
+  // each low-poly face catches the sun a little differently: the light sees the facets tilted more than they are
+  vec2 uv = vW.xz / uMap;
+  float inland = texture(uCoast, uv).g * 2.0;
+  vec3 n = normalize(mix(ng, vec3(0.0, 1.0, 0.0), 0.55));
+  if (!shelf) {
+    // (less so where the land dips to the beach, which is already a slope)
+    vec2 g = ng.xz / ng.y * mix(1.0, 3.5, smoothstep(0.35, 0.7, inland));
+    g /= max(1.0, length(g) / 0.22);
+    n = normalize(vec3(g.x, 1.0, g.y));
+  }
   // soft mottling, so the flat colours read as painted grass and earth
-  vec2 q = vW.xz * 2.2;
-  vec2 i = floor(q);
-  vec2 f = fract(q);
-  f = f * f * (3.0 - 2.0 * f);
-  float nz = mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
-  float s = nz * 0.07 - 0.035;
-  vec3 c = seasonal(vCol * (1.0 + s), n, vW, 0.0);
-  o = vec4(grade(fogOfWar(lit(c, n, vW), vW)), 1.0);
+  float s = vnoise(vW.xz * 2.2) * 0.07 - 0.035;
+  vec3 base = vCol * (1.0 + s);
+  if (shelf) {
+    // the sand darkens as it nears the water
+    base *= mix(vec3(1.0), vec3(0.83, 0.8, 0.78), smoothstep(-0.11, -0.19, vW.y));
+  } else {
+    // a crisp, slightly wavy beach along the water, darker and wetter right at its edge
+    float wob = (vnoise(vW.xz * 2.7 + 7.0) - 0.5) * 0.14;
+    float beach = 1.0 - smoothstep(0.33 + wob, 0.37 + wob, inland);
+    vec3 sand = mix(vec3(0.84, 0.75, 0.55), vec3(0.95, 0.87, 0.67), smoothstep(0.0, 0.1, inland));
+    sand *= 0.97 + vnoise(vW.xz * 9.0) * 0.06;
+    base = mix(base, sand, beach);
+  }
+  // a soft contact shade round the foot of buildings
+  vec2 t = 0.6 / uMap;
+  float near = (texture(uOccG, uv + vec2(t.x, 0.0)).r + texture(uOccG, uv - vec2(t.x, 0.0)).r + texture(uOccG, uv + vec2(0.0, t.y)).r + texture(uOccG, uv - vec2(0.0, t.y)).r) * 0.25;
+  base *= 1.0 - near * 0.3;
+  vec3 c = seasonal(base, ng, vW, 0.0);
+  o = vec4(grade(fogOfWar(lit(c, n, vW), vW), vW), 1.0);
 }`;
 
 export const DECOR_VS = `#version 300 es
@@ -298,7 +350,7 @@ in vec3 vCol;
 out vec4 o;
 void main() {
   vec3 n = faceNormal(vW);
-  o = vec4(grade(fogOfWar(lit(seasonal(vCol, n, vW, 0.8), n, vW), vW)), 1.0);
+  o = vec4(grade(fogOfWar(lit(seasonal(vCol, n, vW, 0.8), n, vW), vW), vW), 1.0);
 }`;
 
 export const WATER_VS = `#version 300 es
@@ -314,40 +366,56 @@ void main() {
 export const WATER_FS = `#version 300 es
 precision highp float;
 ${COMMON}
-uniform sampler2D uShore;
+uniform sampler2D uCoast;
 in vec3 vW;
 out vec4 o;
 void main() {
   vec2 uv = vW.xz / uMap;
   vec2 out2 = max(vec2(0.0), max(-uv, uv - 1.0)) * uMap;
-  float d = texture(uShore, clamp(uv, 0.0, 1.0)).r * 8.0 + length(out2);
-  vec3 shallow = vec3(0.42, 0.83, 0.82);
-  vec3 mid = vec3(0.16, 0.62, 0.74);
-  vec3 deep = vec3(0.09, 0.38, 0.6);
-  vec3 c = mix(shallow, mid, smoothstep(0.5, 1.8, d));
-  c = mix(c, deep, smoothstep(1.8, 6.0, d));
-  // a cold, pale sheen in winter
-  c = mix(c, vec3(0.62, 0.78, 0.86), uSeason.w * 0.3);
-  // little waves: a normal from a few moving ripples
+  float d = texture(uCoast, clamp(uv, 0.0, 1.0)).r * 8.0 + length(out2);
   vec2 p = vW.xz;
   float t = uTime;
+  // a slow wander in the bands, so they follow the coast loosely, like water does
+  float wob = sin(p.x * 0.9 + sin(p.y * 0.7 + t * 0.15) * 1.4) * sin(p.y * 0.8 - p.x * 0.3) * 0.12;
+  // clear shallows over the sand, then turquoise, then deep blue, in soft-edged bands
+  vec3 shallow = vec3(0.56, 0.95, 0.88);
+  vec3 mid = vec3(0.27, 0.79, 0.84);
+  vec3 deep = vec3(0.17, 0.6, 0.78);
+  vec3 abyss = vec3(0.13, 0.5, 0.73);
+  vec3 c = mix(shallow, mid, smoothstep(0.8, 0.92, d + wob));
+  c = mix(c, deep, smoothstep(2.0, 2.3, d + wob * 2.0));
+  c = mix(c, abyss, smoothstep(4.0, 7.5, d));
+  // a cold, pale sheen in winter
+  c = mix(c, vec3(0.62, 0.78, 0.86), uSeason.w * 0.3);
+  // sunlight dancing on the sandy bottom of the shallows
+  vec2 cq = p * 1.7 + vec2(t * 0.11, -t * 0.08);
+  float net = abs(sin(cq.x + sin(cq.y * 1.3 + t * 0.4))) * abs(sin(cq.y * 1.1 + sin(cq.x * 0.9 - t * 0.35)));
+  float caustic = smoothstep(0.55, 0.85, 1.0 - net) * (1.0 - smoothstep(0.35, 1.0, d));
+  c += vec3(0.85, 0.98, 0.9) * caustic * 0.1;
+  // little waves: a normal from a few moving ripples
   vec2 g = vec2(
     cos(p.x * 2.1 + t * 1.3) * 0.5 + cos(p.x * 3.7 - p.y * 1.9 + t * 1.9) * 0.35 + cos((p.x + p.y) * 5.3 + t * 2.7) * 0.2,
     cos(p.y * 2.3 - t * 1.1) * 0.5 + cos(p.y * 3.3 + p.x * 1.7 + t * 1.6) * 0.35 + cos((p.y - p.x) * 5.9 - t * 2.4) * 0.2);
-  vec3 n = normalize(vec3(-g.x * 0.08, 1.0, -g.y * 0.08));
+  vec3 n = normalize(vec3(-g.x * 0.07, 1.0, -g.y * 0.07));
   vec3 v = normalize(uEye - vW);
   vec3 h = normalize(uSun + v);
-  float spec = pow(max(dot(n, h), 0.0), 120.0) * 1.4;
-  float sh = shadowAt(vW);
+  float sh = shadowAt(vW) * cloudShade(vW);
   float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  c = c * (uSky * 0.55 + uSunCol * 0.6 * (0.55 + 0.45 * sh)) + vec3(0.72, 0.86, 0.95) * fres * 0.35;
-  c += uSunCol * spec * sh;
-  // foam along the shore, breathing in and out
-  float wave = sin(d * 9.0 - t * 2.2 + sin(p.x * 0.7 + p.y * 0.5) * 2.0) * 0.5 + 0.5;
-  float foam = smoothstep(1.0, 0.55, d) * (0.55 + 0.45 * wave);
-  foam = max(foam, smoothstep(0.62, 0.5, d));
-  c = mix(c, vec3(0.97, 0.99, 0.97), foam * 0.85);
-  o = vec4(grade(fogOfWar(c, vW)), 1.0);
+  c = c * (uSky * 0.68 + uSunCol * 0.72 * (0.55 + 0.45 * sh)) + vec3(0.72, 0.86, 0.95) * fres * 0.28;
+  // the sun's glints, as small crisp sparkles rather than a smear
+  float spec = pow(max(dot(n, h), 0.0), 140.0);
+  c += uSunCol * smoothstep(0.42, 0.5, spec) * sh * 0.9;
+  // foam: a crisp line where the water meets the beach, and a thinner one breathing out from it in pieces
+  float edge = 0.24;
+  float fw = sin(p.x * 3.1 + sin(p.y * 2.3)) * 0.025 + sin(p.y * 2.7 - t * 0.6) * 0.02;
+  float line = 1.0 - smoothstep(edge + 0.08, edge + 0.11, d + fw);
+  float br = fract(t * 0.16 + sin(p.x * 0.21 + p.y * 0.17) * 0.25);
+  float at = edge + 0.15 + br * 0.42;
+  float bits = smoothstep(-0.2, 0.3, sin(p.x * 2.2 + p.y * 1.7 + sin(p.y * 0.9) * 2.0));
+  float ring = (1.0 - smoothstep(0.018, 0.04, abs(d + fw - at))) * (1.0 - br) * bits;
+  float foam = max(line, ring * 0.75);
+  c = mix(c, vec3(0.98, 0.99, 0.96) * (0.75 + 0.25 * sh), foam * 0.92);
+  o = vec4(grade(fogOfWar(c, vW), vW), 1.0);
 }`;
 
 /** soft round sprites that face the camera: smoke, sparks, dust */

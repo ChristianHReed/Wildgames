@@ -6,7 +6,8 @@ import { COLS, ROWS } from "../../game/content";
 import { terrainAt, nodeSpawns } from "../../game/map";
 import { hash } from "./mesh";
 
-export const WATER_Y = -0.3;
+/** the water sits close under the land, so beaches slope gently into it */
+export const WATER_Y = -0.2;
 export const CLIFF_Y = -0.85;
 export const BOARD_Y = -2.1;
 /** cells per side of a chunk of ground */
@@ -16,10 +17,59 @@ export type Chunk = { x0: number; z0: number; x1: number; z1: number; v: Float32
 export type Decor = { kind: number; x0: number; z0: number; data: Float32Array };
 
 /** gentle unevenness of the land, the same wherever it is asked for */
-export const heightAt = (x: number, z: number) => {
+const rolling = (x: number, z: number) => {
   const a = Math.sin(x * 0.83 + z * 0.41) * Math.cos(z * 0.67 - x * 0.29);
   const b = Math.sin(x * 2.3 + 1.7) * Math.sin(z * 2.1 + 0.4);
   return 0.012 + a * 0.022 + b * 0.012;
+};
+/** how far the land dips where it meets the water, so the shore is a soft beach rather than a step */
+const BEVEL = 0.06;
+/** the height of the ground: the gentle unevenness, dipping down to the beach at the water's edge */
+export const heightAt = (x: number, z: number) => {
+  const h = rolling(x, z);
+  if (!coastNow) return h;
+  const t = Math.min(1, Math.max(0, (landDist(x, z) - 0.04) / 0.4));
+  return h - BEVEL * (1 - t * t * (3 - 2 * t));
+};
+
+/**
+ * The coast, finely: for spots RES to a tile, how far each is from the shoreline, measured from the
+ * same cut coastline the ground is built with. land: distance into the land (0 on water);
+ * water: distance out to sea (0 on land); both in tiles. tex: the two as bytes, for the shaders.
+ */
+export type Coast = { res: number; w: number; h: number; land: Float32Array; water: Float32Array; tex: Uint8Array };
+/** spots to a tile: four, or three on the biggest maps to keep the work down */
+const coastRes = () => (COLS * ROWS > 160 * 240 ? 3 : 4);
+/** how far out to sea and into the land the bytes reach, in tiles */
+export const COAST_SEA = 8;
+export const COAST_LAND = 2;
+let coastNow: Coast | null = null;
+/** the coast the ground of the map in play was built with (set by whoever builds the ground) */
+export const useCoast = (c: Coast | null) => {
+  coastNow = c;
+};
+const sample = (a: Float32Array, x: number, z: number) => {
+  const c = coastNow!;
+  const u = Math.max(0, Math.min(c.w - 1.001, x * c.res - 0.5));
+  const v = Math.max(0, Math.min(c.h - 1.001, z * c.res - 0.5));
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const fu = u - i;
+  const fv = v - j;
+  const k = j * c.w + i;
+  const a0 = a[k]! + (a[k + 1]! - a[k]!) * fu;
+  const a1 = a[k + c.w]! + (a[k + c.w + 1]! - a[k + c.w]!) * fu;
+  return a0 + (a1 - a0) * fv;
+};
+const landDist = (x: number, z: number) => sample(coastNow!.land, x, z);
+/** which way is out to sea from a spot on the shore (a unit vector), the same from either side */
+const seaward = (x: number, z: number): [number, number] => {
+  const s = (px: number, pz: number) => sample(coastNow!.water, px, pz) - sample(coastNow!.land, px, pz);
+  const e = 0.3;
+  const gx = s(x + e, z) - s(x - e, z);
+  const gz = s(x, z + e) - s(x, z - e);
+  const l = Math.hypot(gx, gz);
+  return l > 1e-5 ? [gx / l, gz / l] : [0, 0];
 };
 
 const rgb = (h: string): [number, number, number] => {
@@ -27,13 +77,17 @@ const rgb = (h: string): [number, number, number] => {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 const lerp3 = (a: number[], b: number[], t: number): [number, number, number] => [a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, a[2]! + (b[2]! - a[2]!) * t];
-const GRASS = [rgb("#86b84e"), rgb("#9cc457"), rgb("#74a845"), rgb("#a8c45e")];
-const FOREST = rgb("#5e8c3a");
-const DIRT = rgb("#d9bf86");
-const SAND = rgb("#eedba6");
-const LIP = rgb("#7a9a44");
-const ROCK = rgb("#a08a6a");
-const ROCK_DEEP = rgb("#6e6052");
+// a meadow palette: warm yellow-greens with a few cooler, deeper patches, kept a little soft
+const GRASS = [rgb("#8fb552"), rgb("#a0bd5a"), rgb("#7aa64e"), rgb("#b4c063")];
+/** sunny golden patches and cool clover-dark ones, laid over the grass in wide drifts */
+const MEADOW_WARM = rgb("#bcc266");
+const MEADOW_COOL = rgb("#6c9a4c");
+const FOREST = rgb("#5f8a42");
+const DIRT = rgb("#d6bb84");
+const SAND = rgb("#efdcaa");
+const WET_SAND = rgb("#cdb582");
+const LIP = rgb("#7f9c4a");
+const SHELF_DEEP = rgb("#4f8a86");
 
 /** large soft patches of lighter and darker grass */
 const patch = (x: number, z: number) => {
@@ -42,7 +96,14 @@ const patch = (x: number, z: number) => {
   return a * 0.7 + b * 0.3;
 };
 
-export type Field = { land: Uint8Array; shore: Uint8Array; woods: Uint8Array };
+/** very wide, slow drifts across the meadows: above 0 sunny and golden, below 0 cool and deep */
+const meadow = (x: number, z: number) => {
+  const a = Math.sin(x * 0.045 + Math.sin(z * 0.06) * 1.6) * Math.cos(z * 0.052 - x * 0.021 + 1.3);
+  const b = Math.sin(x * 0.11 + z * 0.083 + 2.1) * Math.sin(z * 0.097 - x * 0.04);
+  return Math.max(-1, Math.min(1, (a * 0.7 + b * 0.35) * 1.25));
+};
+
+export type Field = { land: Uint8Array; shore: Uint8Array; woods: Uint8Array; coast: Coast };
 
 /** where the land is, how far each water tile is from it, and where the woods are */
 export function fieldOf(): Field {
@@ -77,28 +138,137 @@ export function fieldOf(): Field {
   for (let i = 0; i < d.length; i++) shore[i] = Math.min(255, Math.round((Math.min(d[i]!, 8) / 8) * 255));
   const woods = new Uint8Array(COLS * ROWS);
   for (const n of nodeSpawns()) if (n.kind === "wood") woods[n.y * COLS + n.x] = 1;
-  return { land, shore, woods };
+  return { land, shore, woods, coast: coastOf(land) };
+}
+
+// ── the lattice the ground is built on: through the tile centres, plus the map's edges ──
+const latX = () => COLS + 2;
+const latZ = () => ROWS + 2;
+const px = (i: number) => (i === 0 ? 0 : i === latX() - 1 ? COLS : i - 0.5);
+const pz = (j: number) => (j === 0 ? 0 : j === latZ() - 1 ? ROWS : j - 0.5);
+const tileOf = (i: number, n: number) => Math.max(0, Math.min(n - 1, i - 1));
+const landAt = (land: Uint8Array, i: number, j: number) => land[tileOf(j, ROWS) * COLS + tileOf(i, COLS)]! === 1;
+/** where the coast crosses the edge between two lattice points: a little off the middle, the same from both sides */
+const crossing = (i0: number, j0: number, i1: number, j1: number) => {
+  const LX = latX();
+  const horiz = j0 === j1;
+  const id = horiz ? Math.min(i0, i1) + j0 * LX : i0 + Math.min(j0, j1) * LX;
+  const t0 = 0.32 + hash(id, horiz ? 1 : 2, 11) * 0.36;
+  // t measured from the lower-numbered end
+  const lo = horiz ? Math.min(i0, i1) : Math.min(j0, j1);
+  const t = (horiz ? i0 : j0) === lo ? t0 : 1 - t0;
+  const x = px(i0) + (px(i1) - px(i0)) * t;
+  const z = pz(j0) + (pz(j1) - pz(j0)) * t;
+  return { key: LX * latZ() + id * 2 + (horiz ? 0 : 1), x, z };
+};
+/** i, j: the lattice point of a land corner, or of the land end of the edge a coast crossing is on */
+type CellPoint = { x: number; z: number; coast: boolean; i: number; j: number; e?: ReturnType<typeof crossing> };
+/** the outline of the land in one lattice cell: its land corners and where the coast crosses, in order */
+const cellRing = (land: Uint8Array, i: number, j: number): CellPoint[] => {
+  const cs = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]] as const;
+  const ls = cs.map(([a, b]) => landAt(land, a, b));
+  const ring: CellPoint[] = [];
+  for (let s = 0; s < 4; s++) {
+    const [a0, b0] = cs[s]!;
+    const [a1, b1] = cs[(s + 1) % 4]!;
+    if (ls[s]) ring.push({ x: px(a0), z: pz(b0), coast: false, i: a0, j: b0 });
+    if (ls[s] !== ls[(s + 1) % 4]) {
+      const e = crossing(a0, b0, a1, b1);
+      const [li, lj] = ls[s] ? [a0, b0] : [a1, b1];
+      ring.push({ x: e.x, z: e.z, coast: true, i: li, j: lj, e });
+    }
+  }
+  return ring;
+};
+const inside = (ring: CellPoint[], x: number, z: number) => {
+  let r = false;
+  for (let a = 0, b = ring.length - 1; a < ring.length; b = a++) {
+    const p = ring[a]!;
+    const q = ring[b]!;
+    if (p.z > z !== q.z > z && x < ((q.x - p.x) * (z - p.z)) / (q.z - p.z) + p.x) r = !r;
+  }
+  return r;
+};
+
+/** The coast at a few spots to a tile: which spots are land (by the same cut outline as the ground), then how far each is from the shore. */
+export function coastOf(land: Uint8Array): Coast {
+  const R = coastRes();
+  const W = COLS * R;
+  const H = ROWS * R;
+  const dry = new Uint8Array(W * H);
+  const LX = latX();
+  const LZ = latZ();
+  for (let j = 0; j < LZ - 1; j++)
+    for (let i = 0; i < LX - 1; i++) {
+      // the spots whose middles fall in this cell
+      const u0 = Math.max(0, Math.ceil(px(i) * R - 0.5));
+      const u1 = Math.min(W - 1, Math.ceil(px(i + 1) * R - 0.5) - 1);
+      const v0 = Math.max(0, Math.ceil(pz(j) * R - 0.5));
+      const v1 = Math.min(H - 1, Math.ceil(pz(j + 1) * R - 0.5) - 1);
+      if (u1 < u0 || v1 < v0) continue;
+      const n = +landAt(land, i, j) + +landAt(land, i + 1, j) + +landAt(land, i + 1, j + 1) + +landAt(land, i, j + 1);
+      if (n === 0) continue;
+      const ring = n === 4 ? null : cellRing(land, i, j);
+      for (let v = v0; v <= v1; v++)
+        for (let u = u0; u <= u1; u++) if (!ring || inside(ring, (u + 0.5) / R, (v + 0.5) / R)) dry[v * W + u] = 1;
+    }
+  // distance to the nearest spot of the other kind (two passes of a chamfer distance), less half a spot for the edge between them
+  const far = (want: number) => {
+    const d = new Float32Array(W * H);
+    for (let k = 0; k < d.length; k++) d[k] = dry[k] === want ? 0 : 1e6;
+    for (const fw of [true, false]) {
+      const s = fw ? -1 : 1;
+      for (let k = 0; k < W * H; k++) {
+        const i = fw ? k : W * H - 1 - k;
+        let best = d[i]!;
+        if (best === 0) continue;
+        const x = i % W;
+        const y = (i / W) | 0;
+        const nx = x + s;
+        const ny = y + s;
+        if (nx >= 0 && nx < W) best = Math.min(best, d[i + s]! + 1);
+        if (ny >= 0 && ny < H) {
+          best = Math.min(best, d[i + s * W]! + 1);
+          if (nx >= 0 && nx < W) best = Math.min(best, d[i + s * W + s]! + 1.414);
+          const mx = x - s;
+          if (mx >= 0 && mx < W) best = Math.min(best, d[i + s * W - s]! + 1.414);
+        }
+        d[i] = best;
+      }
+    }
+    for (let k = 0; k < d.length; k++) d[k] = d[k]! > 0 ? Math.max(0, d[k]! - 0.5) / R : 0;
+    return d;
+  };
+  // land far from any water (an all-land map) reads as far inland; the open sea as far out
+  const landD = far(0);
+  const waterD = far(1);
+  const tex = new Uint8Array(W * H * 2);
+  for (let k = 0; k < W * H; k++) {
+    tex[k * 2] = Math.round(Math.min(1, waterD[k]! / COAST_SEA) * 255);
+    tex[k * 2 + 1] = Math.round(Math.min(1, landD[k]! / COAST_LAND) * 255);
+  }
+  return { res: R, w: W, h: H, land: landD, water: waterD, tex };
 }
 
 /** The land, the cliffs and the sides of the board, in chunks. */
 export function buildGround(f: Field): Chunk[] {
-  const LX = COLS + 2;
-  const LZ = ROWS + 2;
-  // the lattice runs through the tile centres, plus the map's edges
-  const px = (i: number) => (i === 0 ? 0 : i === LX - 1 ? COLS : i - 0.5);
-  const pz = (j: number) => (j === 0 ? 0 : j === LZ - 1 ? ROWS : j - 0.5);
-  const tileOf = (i: number, n: number) => Math.max(0, Math.min(n - 1, i - 1));
-  const isLand = (i: number, j: number) => f.land[tileOf(j, ROWS) * COLS + tileOf(i, COLS)]! === 1;
-  const near = (tx: number, ty: number) => {
-    // land touching water gets a sandy edge
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++) {
-        const x = tx + dx;
-        const y = ty + dy;
-        if (x >= 0 && y >= 0 && x < COLS && y < ROWS && !f.land[y * COLS + x]) return true;
-      }
-    return false;
-  };
+  useCoast(f.coast);
+  const LX = latX();
+  const LZ = latZ();
+  const isLand = (i: number, j: number) => landAt(f.land, i, j);
+  // how wooded the tiles round each tile are, for the soft shade the trees throw on the grass
+  const shade = new Float32Array(COLS * ROWS);
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      let n = 0;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const a = x + dx;
+          const b = y + dy;
+          if (a >= 0 && b >= 0 && a < COLS && b < ROWS && f.woods[b * COLS + a]) n += dx * dx + dy * dy <= 2 ? 1 : 0.5;
+        }
+      shade[y * COLS + x] = Math.min(1, n / 7);
+    }
   const colourAt = (tx: number, ty: number, x: number, z: number): [number, number, number] => {
     const t = terrainAt(tx, ty);
     const n = hash(tx, ty, 7);
@@ -108,10 +278,15 @@ export function buildGround(f: Field): Chunk[] {
       const p = patch(x, z);
       const g = p < -0.35 ? GRASS[2]! : p > 0.45 ? GRASS[3]! : p > 0.1 ? GRASS[1]! : GRASS[0]!;
       c = lerp3(g, GRASS[(n * 4) | 0]!, 0.25);
-      if (f.woods[ty * COLS + tx]) c = lerp3(c, FOREST, 0.75);
+      // wide drifts of sunny gold and cool clover across the meadows
+      const m = meadow(x, z);
+      c = m > 0 ? lerp3(c, MEADOW_WARM, Math.min(1, m * 1.3) * 0.55) : lerp3(c, MEADOW_COOL, Math.min(1, -m * 1.3) * 0.5);
+      if (f.woods[ty * COLS + tx]) c = lerp3(c, FOREST, 0.7);
+      // under and beside the trees the grass is a cooler, darker green
+      const sh = shade[ty * COLS + tx]!;
+      c = lerp3(c, [c[0] * 0.78, c[1] * 0.86, c[2] * 0.9], sh);
     }
-    if (near(tx, ty) && t !== "dirt") c = lerp3(c, SAND, 0.38);
-    const k = 0.96 + n * 0.08;
+    const k = 0.97 + n * 0.06;
     return [c[0] * k, c[1] * k, c[2] * k];
   };
 
@@ -139,30 +314,28 @@ export function buildGround(f: Field): Chunk[] {
         const z = pz(j);
         return vert(j * LX + i, x, heightAt(x, z), z, colourAt(tileOf(i, COLS), tileOf(j, ROWS), x, z));
       };
-      /** where the coast crosses the edge between two lattice points: a little off the middle, the same from both sides */
-      const edge = (i0: number, j0: number, i1: number, j1: number) => {
-        const horiz = j0 === j1;
-        const id = horiz ? Math.min(i0, i1) + j0 * LX : i0 + Math.min(j0, j1) * LX;
-        const t0 = 0.32 + hash(id, horiz ? 1 : 2, 11) * 0.36;
-        const a = isLand(i0, j0);
-        // t measured from the lower-numbered end
-        const lo = horiz ? Math.min(i0, i1) : Math.min(j0, j1);
-        const t = (horiz ? i0 : j0) === lo ? t0 : 1 - t0;
-        void a;
-        const x = px(i0) + (px(i1) - px(i0)) * t;
-        const z = pz(j0) + (pz(j1) - pz(j0)) * t;
-        return { key: LX * LZ + id * 2 + (horiz ? 0 : 1), x, z };
-      };
-      const coastVert = (e: { key: number; x: number; z: number }) => vert(e.key, e.x, heightAt(e.x, e.z), e.z, SAND);
+      // the coast takes the colour of the land it ends; the shaders lay the sand along it
+      const coastVert = (e: { key: number; x: number; z: number }, i: number, j: number) =>
+        vert(e.key, e.x, heightAt(e.x, e.z), e.z, colourAt(tileOf(i, COLS), tileOf(j, ROWS), e.x, e.z));
+      /**
+       * The beach between two points where the coast crosses: a shelf of sand sloping out under the
+       * water, wet near the waterline and fading to sea-green below it. The way out to sea is worked
+       * out from the spot alone, so the shelves of neighbouring cells meet without gaps.
+       */
       const wall = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+        const [ax, az] = seaward(a.x, a.z);
+        const [bx, bz] = seaward(b.x, b.z);
         const ya = heightAt(a.x, a.z);
         const yb = heightAt(b.x, b.z);
-        const t0 = raw(a.x, ya, a.z, LIP);
-        const t1 = raw(b.x, yb, b.z, LIP);
-        const m0 = raw(a.x, ya - 0.14, a.z, ROCK);
-        const m1 = raw(b.x, yb - 0.14, b.z, ROCK);
-        const b0 = raw(a.x, CLIFF_Y, a.z, ROCK_DEEP);
-        const b1 = raw(b.x, CLIFF_Y, b.z, ROCK_DEEP);
+        const t0 = raw(a.x, ya, a.z, SAND);
+        const t1 = raw(b.x, yb, b.z, SAND);
+        // the sand reaches the waterline about a quarter of a tile out, then falls away under the water
+        const W1 = 0.3;
+        const W2 = 0.75;
+        const m0 = raw(a.x + ax * W1, WATER_Y - 0.02, a.z + az * W1, WET_SAND);
+        const m1 = raw(b.x + bx * W1, WATER_Y - 0.02, b.z + bz * W1, WET_SAND);
+        const b0 = raw(a.x + ax * W2, CLIFF_Y, a.z + az * W2, SHELF_DEEP);
+        const b1 = raw(b.x + bx * W2, CLIFF_Y, b.z + bz * W2, SHELF_DEEP);
         idx.push(t0, t1, m1, t0, m1, m0, m0, m1, b1, m0, b1, b0);
       };
       for (let j = cz; j < Math.min(cz + CHUNK, LZ - 1); j++)
@@ -178,17 +351,8 @@ export function buildGround(f: Field): Chunk[] {
             else idx.push(k[0]!, k[1]!, k[3]!, k[1]!, k[2]!, k[3]!);
             continue;
           }
-          // walk the cell's outline, keeping its land corners and the coast crossings
-          const ring: { k: number; coast: boolean; e?: { x: number; z: number } }[] = [];
-          for (let s = 0; s < 4; s++) {
-            const [a0, b0] = cs[s]!;
-            const [a1, b1] = cs[(s + 1) % 4]!;
-            if (ls[s]) ring.push({ k: corner(a0, b0), coast: false });
-            if (ls[s] !== ls[(s + 1) % 4]) {
-              const e = edge(a0, b0, a1, b1);
-              ring.push({ k: coastVert(e), coast: true, e });
-            }
-          }
+          // the cell's outline: its land corners and the coast crossings
+          const ring = cellRing(f.land, i, j).map((q) => (q.coast ? { k: coastVert(q.e!, q.i, q.j), coast: true, e: q.e } : { k: corner(q.i, q.j), coast: false, e: undefined }));
           for (let s = 1; s + 1 < ring.length; s++) idx.push(ring[0]!.k, ring[s]!.k, ring[s + 1]!.k);
           for (let s = 0; s < ring.length; s++) {
             const a = ring[s]!;
@@ -259,9 +423,13 @@ export function buildDecor(f: Field): Decor[] {
             if (h(13) < 0.22) add(DECOR.pebble, x, z, y, h(14) * 6.3, 0.6 + h(15) * 0.6, [0.72, 0.68, 0.6]);
             continue;
           }
-          if (h(16) < (wood ? 0.3 : 0.42)) add(DECOR.tuft, x, z, y, h(17) * 6.3, 0.75 + h(18) * 0.6, [0.42 + h(19) * 0.12, 0.66 + h(20) * 0.1, 0.28]);
-          if (!wood && h(21) < 0.07) {
-            const c = FLOWERS[(h(22) * FLOWERS.length) | 0]!;
+          // the sunny drifts of the meadows are where the flowers gather, each patch mostly one kind
+          const m = meadow(tx + 0.5, ty + 0.5);
+          if (h(16) < (wood ? 0.3 : 0.42)) add(DECOR.tuft, x, z, y, h(17) * 6.3, 0.75 + h(18) * 0.6, [0.44 + h(19) * 0.12 + Math.max(0, m) * 0.06, 0.66 + h(20) * 0.1, 0.28]);
+          const bloom = 0.05 + Math.max(0, m - 0.15) * 0.3;
+          if (!wood && h(21) < bloom) {
+            const kind = h(47) < 0.7 ? (((patch(tx * 0.4, ty * 0.4) + 1) * 2.5) | 0) % FLOWERS.length : (h(22) * FLOWERS.length) | 0;
+            const c = FLOWERS[kind]!;
             for (let k = 0; k < 3; k++) {
               const fx = tx + 0.15 + h(23 + k) * 0.7;
               const fz = ty + 0.15 + h(26 + k) * 0.7;

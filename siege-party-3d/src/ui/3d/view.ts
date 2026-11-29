@@ -14,14 +14,15 @@ import {
   scaffold, shipModel, siteModel, stumpModel, treeModel, bigFlagModel,
 } from "./models";
 import * as S from "./shaders";
-import { BOARD_Y, WATER_Y, buildDecor, buildGround, fieldOf, heightAt, type Chunk, type Decor, type Field } from "./terrain";
+import { BOARD_Y, WATER_Y, buildDecor, buildGround, fieldOf, heightAt, useCoast, type Chunk, type Decor, type Field } from "./terrain";
 
 const FOV = (30 * Math.PI) / 180;
 const PITCH = (47 * Math.PI) / 180;
 const SUN = norm([-0.5, 0.82, 0.42]);
-const SUN_COL: Vec = [0.7, 0.63, 0.52];
-const SKY: Vec = [0.44, 0.49, 0.58];
-const BOUNCE: Vec = [0.36, 0.34, 0.28];
+// a warm, honeyed sun; a clear blue sky filling the shade; a little warm green thrown up from the meadows
+const SUN_COL: Vec = [0.74, 0.64, 0.5];
+const SKY: Vec = [0.43, 0.5, 0.62];
+const BOUNCE: Vec = [0.37, 0.36, 0.26];
 const BG: Vec = [0.55, 0.72, 0.8];
 
 const lerp3 = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -62,7 +63,10 @@ export function lightOf(sim: Sim) {
   const tint: Vec = [1 + summer * 0.02 - winter * 0.05, 1, 1 - summer * 0.03 + winter * 0.06];
   sunCol = times(sunCol, tint);
   const haze = sim.sky.kind === "fog" ? 0.38 * sim.sky.k : sim.sky.kind === "rain" || sim.sky.kind === "storm" ? 0.1 * sim.sky.k : sim.sky.kind === "snow" ? 0.12 * sim.sky.k : 0;
-  return { sun, sunCol, sky, bounce, bg, haze, flash: sim.sky.flash * 0.6, season: seasonMix(sim.clock), snow: sim.sky.snow };
+  // what far things soften toward: a pale, sunny sky blue by day, the dusk's own colour at dawn and dusk, the night's at night
+  let hazeCol = lerp3(bg, [0.86, 0.9, 0.93], 0.35 * day);
+  hazeCol = lerp3(hazeCol, [0.95, 0.76, 0.62], warm * 0.45);
+  return { sun, sunCol, sky, bounce, bg, haze, hazeCol, flash: sim.sky.flash * 0.6, season: seasonMix(sim.clock), snow: sim.sky.snow };
 }
 const INST = 12;
 /** the team colour slot of things nobody owns: trees, rocks, fish */
@@ -76,7 +80,10 @@ function model(key: string, make: () => Mesh, pivot: readonly number[] = [0, 0, 
   if (!m) {
     const mesh = make();
     const b = mesh.bounds();
-    m = { v: new Float32Array(mesh.v), pivot, height: Number.isFinite(b.y1) ? b.y1 : 1 };
+    const v = new Float32Array(mesh.v);
+    // buildings reach a little way down into the ground, so where the land dips to a beach no gap shows under them
+    if (/^b(?!east|igflag|dock)/.test(key)) for (let i = 1; i < v.length; i += STRIDE) if (Math.abs(v[i]!) < 0.003) v[i] = -0.14;
+    m = { v, pivot, height: Number.isFinite(b.y1) ? b.y1 : 1 };
     models.set(key, m);
   }
   return m;
@@ -89,6 +96,8 @@ function worldNow(): World {
     const field = fieldOf();
     world = { grid: GRID, cols: COLS, rows: ROWS, field, ground: buildGround(field), decor: buildDecor(field) };
   }
+  // the heights of the ground follow the coast of the map being drawn
+  useCoast(world.field.coast);
   return world;
 }
 
@@ -123,6 +132,10 @@ export class View3d {
   private fogTex: WebGLTexture;
   private shoreTex: WebGLTexture;
   private occTex: WebGLTexture;
+  /** reads the building map smoothly, for the soft shade round their feet */
+  private smooth: WebGLSampler;
+  /** how far the camera is from what it looks at */
+  private focus = 10;
   private fogBytes = new Uint8Array(0);
   private occBytes = new Uint8Array(0);
   private occKey = "";
@@ -210,6 +223,11 @@ export class View3d {
     this.fogTex = tex(gl.LINEAR);
     this.shoreTex = tex(gl.LINEAR);
     this.occTex = tex(gl.NEAREST);
+    this.smooth = gl.createSampler()!;
+    gl.samplerParameteri(this.smooth, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.samplerParameteri(this.smooth, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.samplerParameteri(this.smooth, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.samplerParameteri(this.smooth, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     // the sun's view, for shadows
     this.shadowSize = quality >= 2 ? 2048 : 1536;
     this.shadowTex = gl.createTexture()!;
@@ -316,10 +334,11 @@ export class View3d {
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.waterSheet()), gl.STATIC_DRAW);
-    // how far each spot of water is from land
+    // how far each spot is from the shore, finely: out to sea, and into the land
+    const coast = wd.field.coast;
     gl.bindTexture(gl.TEXTURE_2D, this.shoreTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, COLS, ROWS, 0, gl.RED, gl.UNSIGNED_BYTE, wd.field.shore);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, coast.w, coast.h, 0, gl.RG, gl.UNSIGNED_BYTE, coast.tex);
     this.fogBytes = new Uint8Array(COLS * ROWS);
     this.occBytes = new Uint8Array(COLS * ROWS);
     gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
@@ -366,6 +385,7 @@ export class View3d {
     let cx = COLS / 2;
     let cz = ROWS / 2 + ROWS * 0.02;
     const make = (D: number) => {
+      this.focus = D;
       this.eye = [cx, D * Math.sin(pitch), cz + D * Math.cos(pitch)];
       const view = lookAt(this.eye, [cx, 0, cz], [0, 1, 0]);
       this.vp = mul(perspective(FOV, this.w / this.h, Math.max(0.5, D * 0.2), D * 3 + 60), view);
@@ -407,6 +427,7 @@ export class View3d {
     const cx = sim.cam[p].x + (Math.random() - 0.5) * s;
     const cz = sim.cam[p].y + (Math.random() - 0.5) * s;
     const dz = (north ? -1 : 1) * D * Math.cos(PITCH);
+    this.focus = D;
     this.eye = [cx, D * Math.sin(PITCH), cz + dz];
     const view = lookAt(this.eye, [cx, 0, cz], [0, 1, 0]);
     const proj = perspective(FOV, this.w / this.h, Math.max(0.5, D * 0.25), D * 3.5 + 60);
@@ -590,6 +611,9 @@ export class View3d {
       gl.uniform2f(pr.u("uMap"), COLS, ROWS);
       gl.uniform1f(pr.u("uTime"), sim.clock);
       gl.uniform1f(pr.u("uShadowOn"), 1);
+      gl.uniform3fv(pr.u("uHazeCol"), light.hazeCol);
+      gl.uniform1f(pr.u("uFocus"), this.focus);
+      gl.uniform2f(pr.u("uView"), this.canvas.width, this.canvas.height);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
       gl.uniform1i(pr.u("uShadow"), 0);
@@ -599,6 +623,13 @@ export class View3d {
     };
     // the land
     common(this.prog.ground);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.shoreTex);
+    gl.uniform1i(this.prog.ground.u("uCoast"), 2);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.occTex);
+    gl.bindSampler(3, this.smooth);
+    gl.uniform1i(this.prog.ground.u("uOccG"), 3);
     for (const g of this.groundVao) {
       if (g.c.x1 < r.x0 || g.c.x0 > r.x1 || g.c.z1 < r.z0 || g.c.z0 > r.z1) continue;
       gl.bindVertexArray(g.vao);
@@ -606,6 +637,7 @@ export class View3d {
       this.stats.tris += g.n / 3;
       this.stats.calls++;
     }
+    gl.bindSampler(3, null);
     // things standing on it
     common(this.prog.model);
     drawBatches(this.prog.model, this.vp);
@@ -630,7 +662,7 @@ export class View3d {
     common(this.prog.water);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.shoreTex);
-    gl.uniform1i(this.prog.water.u("uShore"), 2);
+    gl.uniform1i(this.prog.water.u("uCoast"), 2);
     gl.bindVertexArray(this.waterVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6 * 6 * 8);
 
