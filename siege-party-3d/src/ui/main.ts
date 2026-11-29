@@ -14,7 +14,7 @@ import { soundscape } from "./sound";
 import { forget, loadGame, saveGame, savedInfo, when, type Slot } from "./save";
 import { drawWeather, worldLine } from "./weather";
 import { MapPreview } from "./3d/preview";
-import { chooseSize, loadPlayers, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
+import { chooseSize, loadPlayers, makeMapIn, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
 import { sizePicker } from "./sizes";
 import { hostLobby, joinLobby, type HostPlan } from "./lobby";
 import type { Link } from "./net";
@@ -907,7 +907,7 @@ function menuCard(): HTMLElement {
     button("Play the computer", () => go("computer"), `against 1 to ${MAX_SEATS - 1}`, "go"),
     button("Share one screen", () => go("shared"), "2 to 4 players · or one kingdom together", "go"),
     button("Play on your own devices", () => go("online"), `local online, up to ${MAX_SEATS}`, "go"),
-    mapPicker(button, () => { screenKey = ""; }),
+    mapPicker(button, () => { screenKey = ""; }, (slot) => { makeMapIn(slot); editing = true; redraw(); }),
     button("Map maker", () => { editing = true; redraw(); }, `make your own · now playing on: ${mapName()}`),
     sizePicker({ button, limits: SIZE, current: mapSize, choose: chooseSize }), soundButton(),
   );

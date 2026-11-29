@@ -138,7 +138,15 @@ function choose(u: number) {
 }
 
 /** Which map to play on: a random one, or one of the two of your own. */
-export function mapPicker(button: (label: string, fn: () => void, sub?: string, cls?: string) => HTMLButtonElement, changed: () => void) {
+/** the empty place a new map is being made for, picked from the menu (or -1) */
+let target = -1;
+/** Opens the map maker to make a new map for an empty place (0 for Map 1, 1 for Map 2). */
+export function makeMapIn(slot: number) {
+  target = slot;
+}
+
+/** The map choice on the menu. An empty place opens the map maker to make a map for it (make). */
+export function mapPicker(button: (label: string, fn: () => void, sub?: string, cls?: string) => HTMLButtonElement, changed: () => void, make?: (slot: number) => void) {
   const box = document.createElement("div");
   box.className = "chips maps";
   const title = document.createElement("h3");
@@ -146,15 +154,17 @@ export function mapPicker(button: (label: string, fn: () => void, sub?: string, 
   const row = document.createElement("div");
   const opts: [number, string, string][] = [
     [0, "Random", "new each game"],
-    [1, "Map 1", savedSlots[0] ? `your map · ${savedSlots[0].w ?? SIZE.w}×${savedSlots[0].h ?? SIZE.h}` : "empty"],
-    [2, "Map 2", savedSlots[1] ? `your map · ${savedSlots[1].w ?? SIZE.w}×${savedSlots[1].h ?? SIZE.h}` : "empty"],
+    [1, "Map 1", savedSlots[0] ? `your map · ${savedSlots[0].w ?? SIZE.w}×${savedSlots[0].h ?? SIZE.h}` : make ? "empty · tap to make" : "empty"],
+    [2, "Map 2", savedSlots[1] ? `your map · ${savedSlots[1].w ?? SIZE.w}×${savedSlots[1].h ?? SIZE.h}` : make ? "empty · tap to make" : "empty"],
   ];
   for (const [u, name, sub] of opts) {
+    const empty = u > 0 && !savedSlots[u - 1];
     const b = button(name, () => {
+      if (empty) return make?.(u - 1);
       choose(u);
       changed();
     }, sub, use === u ? "on" : "");
-    if (u && !savedSlots[u - 1]) b.disabled = true;
+    if (empty && !make) b.disabled = true;
     row.append(b);
   }
   box.append(title, row);
@@ -201,9 +211,12 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
   let turns = 0;
   let mirror = inUse()?.mirror ?? false;
   if (!bigScreen || players > 4) loadPlayers(2);
+  // a new map for an empty place starts from nothing, whatever map is in use
+  const fresh = target >= 0 && !savedSlots[target];
+  if (!fresh) target = -1;
   /** the saved place the map being made came from, if any: saving goes back there by default */
-  let from = use ? use - 1 : -1;
-  const begun = inUse() ? fitted(inUse()!) : null;
+  let from = use && !fresh ? use - 1 : -1;
+  const begun = inUse() && !fresh ? fitted(inUse()!) : null;
   let raw: Tile[] | null = begun?.raw ?? null;
   let bases: Bases | null = begun?.bases ?? null;
   let extra: Extra = begun?.extra ?? 2;
@@ -218,7 +231,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
   /** the 3D preview keeps one canvas for as long as the map maker is open */
   let solid: Preview3d | null = null;
   let solidCanvas: HTMLCanvasElement | null = null;
-  let message = "";
+  let message = fresh ? `Making Map ${target + 1}: start from a picture, an empty field or a random map.` : "";
   /** the finished map last worked out, and what is on each side of it */
   let done: { grid: string[]; bases: Bases } | null = null;
   let tally: HTMLElement | null = null;
@@ -232,6 +245,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
   const close = () => {
     solid?.dispose();
     solid = null;
+    target = -1;
     closeEditor();
   };
 
@@ -276,6 +290,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
   function startFrom(kind: "blank" | "random" | number) {
     remember();
     image = null;
+    message = "";
     if (kind === "blank") {
       raw = new Array<Tile>(COLS * ROWS).fill(".");
       bases = suggestBases(raw, mirror, slots());
@@ -292,6 +307,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
       mirror = f.mirror;
       extra = f.extra;
       from = kind;
+      target = -1;
     }
     delete layouts[2];
     delete layouts[4];
@@ -587,15 +603,23 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
     const starts = add(document.createElement("div"));
     starts.className = "row";
     starts.append(button("Empty field", () => startFrom("blank")), button(raw ? "New random map" : "Random map", () => startFrom("random")));
-    if (savedSlots.some(Boolean)) {
-      const mine = add(document.createElement("div"));
-      mine.className = "row";
-      savedSlots.forEach((m, i) => {
-        const b = button(`Open Map ${i + 1}`, () => startFrom(i), m ? "" : "empty");
-        b.disabled = !m;
-        mine.append(b);
-      });
-    }
+    // open a saved map, or make a new one for an empty place
+    const mine = add(document.createElement("div"));
+    mine.className = "row";
+    savedSlots.forEach((m, i) => {
+      if (m) return mine.append(button(`Open Map ${i + 1}`, () => startFrom(i), from === i ? "open now" : "", from === i ? "on" : ""));
+      mine.append(button(`Make Map ${i + 1}`, () => {
+        remember();
+        raw = null;
+        bases = null;
+        image = null;
+        from = -1;
+        target = i;
+        dirty = false;
+        message = `Making Map ${i + 1}: start from a picture, an empty field or a random map.`;
+        show();
+      }, target === i ? "making it now" : "empty", target === i ? "on" : ""));
+    });
 
     if (raw) {
       // a 3D board when the game draws in 3D; it is made once and kept while the map maker is open
@@ -684,8 +708,8 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
       // save into one of the two places, and play on it
       const saves = add(document.createElement("div"));
       saves.className = "row";
-      // the place it came from, else the first empty one
-      const aim = from >= 0 ? from : savedSlots[0] && !savedSlots[1] ? 1 : 0;
+      // the place it came from, or the one being made, else the first empty one
+      const aim = from >= 0 ? from : target >= 0 ? target : savedSlots[0] && !savedSlots[1] ? 1 : 0;
       for (const slot of [0, 1]) {
         saves.append(button(`Save as Map ${slot + 1}`, () => {
           layouts[slots()] = bases!;
