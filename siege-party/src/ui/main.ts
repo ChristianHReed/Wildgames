@@ -459,7 +459,7 @@ function hud(p: PlayerId, s: SideSnap) {
     const redo = () => (q.actionKey = "");
     if (s.place) {
       const spec = BUILDINGS[s.place];
-      list.push(button(`${spec.name}`, () => {}, `${cost(spec.cost)}${spec.wall && s.place !== "gate" ? " each" : ""}`, `label ${can(spec.cost)}`));
+      list.push(button(`${spec.name}`, () => {}, `${cost(spec.cost)}${(spec.wall && s.place !== "gate") || spec.bridge ? " each" : ""}`, `label ${can(spec.cost)}`));
       if (s.anchored) list.push(button("New line", () => { send(p, { t: "newline" }); redo(); }, "start elsewhere"));
       list.push(button("Done", () => send(p, { t: "build", kind: null }), "", "go"));
     } else if (b && b.owner === sim.lead[p]) {

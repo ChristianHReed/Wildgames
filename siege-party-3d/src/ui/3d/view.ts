@@ -3,13 +3,14 @@
  * everything standing on it, and marks on the ground. Each panel has its own canvas and GL context.
  */
 import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, isNorth, type BuildingKind } from "../../game/content";
-import { GRID } from "../../game/map";
-import { ageOf, canSee, maxHp as fullHp, takenCell, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
+import { GRID, terrainAt } from "../../game/map";
+import { ageOf, bridgeAt, canSee, maxHp as fullHp, takenCell, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
 import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
 import { fireflies, fireflyK, fireflySprite, ghostOf } from "../weather";
 import { invert, lookAt, mul, norm, ortho, perspective, program, project, type GL, type M4, type Prog, type Vec } from "./gl";
 import { Mesh, STRIDE, hash } from "./mesh";
 import {
+  BRIDGE_DECK,
   BEAST_PIVOT, HORSE_PIVOT, PERSON_PIVOT, arrowModel, beastModel, buildingModel, decorModel, fishModel, nodeModel, personModel, rallyModel, ramModel, riderModel,
   scaffold, shipModel, siteModel, stumpModel, treeModel, bigFlagModel,
 } from "./models";
@@ -521,7 +522,7 @@ export class View3d {
       const near = (x: number, z: number) => x > r.x0 - 3 && x < r.x1 + 3 && z > r.z0 - 3 && z < r.z1 + 3;
       for (const b of sim.buildings) {
         const s = BUILDINGS[b.kind];
-        if (s.wall || b.kind === "farm" || b.progress < 1 || !(b.seen & (1 << sim.lead[p]))) continue;
+        if (s.wall || s.bridge || b.kind === "farm" || b.progress < 1 || !(b.seen & (1 << sim.lead[p]))) continue;
         const x = b.tx + s.w / 2;
         const z = b.ty + s.h / 2;
         if (!near(x, z)) continue;
@@ -790,6 +791,32 @@ export class View3d {
       if (at(-1, 0)) m |= 8;
       return m;
     };
+    // a bridge joins the shore and more bridge on either side
+    const spans = new Set<number>();
+    for (const b of sim.buildings) if (BUILDINGS[b.kind].bridge && b.hp > 0) spans.add(b.ty * COLS + b.tx);
+    const bridged = (b: Building) => {
+      let m = 0;
+      const at = (dx: number, dy: number) => {
+        const x = b.tx + dx;
+        const y = b.ty + dy;
+        return x >= 0 && y >= 0 && x < COLS && y < ROWS && (spans.has(y * COLS + x) || terrainAt(x, y) !== "water");
+      };
+      if (at(0, -1)) m |= 1;
+      if (at(1, 0)) m |= 2;
+      if (at(0, 1)) m |= 4;
+      if (at(-1, 0)) m |= 8;
+      // and which of those sides are the shore itself, where it gets a landing
+      const shore = (dx: number, dy: number) => {
+        const x = b.tx + dx;
+        const y = b.ty + dy;
+        return x >= 0 && y >= 0 && x < COLS && y < ROWS && !spans.has(y * COLS + x) && terrainAt(x, y) !== "water";
+      };
+      if (shore(0, -1)) m |= 16;
+      if (shore(1, 0)) m |= 32;
+      if (shore(0, 1)) m |= 64;
+      if (shore(-1, 0)) m |= 128;
+      return m;
+    };
     const rallyB = sim.sel[p].building;
     for (const b of sim.buildings) {
       if (!(b.seen & (1 << sim.lead[p]))) continue;
@@ -799,15 +826,15 @@ export class View3d {
       if (!inView(cx, cz, 3)) continue;
       const style = sim.style[b.owner];
       const age = ageOf(sim, b.owner);
-      const links = s.wall ? linked(b) : 0;
-      const yaw = s.wall ? 0 : isNorth(b.owner) ? Math.PI : 0;
+      const links = s.wall ? linked(b) : s.bridge ? bridged(b) : 0;
+      const yaw = s.wall || s.bridge ? 0 : isNorth(b.owner) ? Math.PI : 0;
       const key = `b${b.kind}${style}${age}${links}`;
       const kind = b.kind as BuildingKind;
       const built = b.progress >= 1;
       const m = model(key, () => buildingModel(kind, style, age, links));
       const clip = built ? 99 : Math.max(0.02, b.progress) * m.height;
       put(key, () => buildingModel(kind, style, age, links), cx, 0, cz, yaw, 1, b.owner, 0, clip);
-      if (!built || b.upgrade) {
+      if ((!built || b.upgrade) && !s.bridge) {
         const sh = Math.min(2.4, m.height * 0.9);
         put(`sc${s.w}${s.h}${Math.round(sh * 10)}`, () => scaffold(s.w, s.h, sh), cx, 0, cz, yaw, 1, b.owner);
         if (!built) put(`site${s.w}${s.h}`, () => siteModel(s.w, s.h), cx, 0, cz, yaw, 1, b.owner);
@@ -853,7 +880,8 @@ export class View3d {
     const yaw = Math.atan2(u.fx, u.fy);
     const flash = u.flash > 0 ? 0.65 : 0;
     const walking = u.order.t === "move" || u.path.length > 0;
-    const y = heightAt(u.x, u.y);
+    // on a bridge, people walk on its deck
+    const y = bridgeAt(sim, u.x, u.y) ? BRIDGE_DECK : heightAt(u.x, u.y);
     if (UNITS[u.kind].naval) {
       const bob = Math.sin(sim.clock * 2.1 + u.id) * 0.018;
       const age = ageOf(sim, u.owner);
@@ -902,7 +930,7 @@ export class View3d {
     for (const b of sim.buildings) {
       const s = BUILDINGS[b.kind];
       // a soft dark patch under each building, so it sits on the ground
-      if (b.seen & (1 << sim.lead[p]) && b.kind !== "farm" && !s.wall) add(b.tx + s.w / 2, b.ty + s.h / 2, s.w * 0.58, s.h * 0.58, [0.05, 0.08, 0.02, 0.22], 2, 0, 0.035);
+      if (b.seen & (1 << sim.lead[p]) && b.kind !== "farm" && !s.wall && !s.bridge) add(b.tx + s.w / 2, b.ty + s.h / 2, s.w * 0.58, s.h * 0.58, [0.05, 0.08, 0.02, 0.22], 2, 0, 0.035);
       if (b.id !== bsel) continue;
       add(b.tx + s.w / 2, b.ty + s.h / 2, s.w / 2 + 0.06, s.h / 2 + 0.06, [1, 0.96, 0.62, 0.55], 1, 0, 0.05);
       if (b.owner === sim.lead[p] && b.rally) {

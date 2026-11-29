@@ -52,7 +52,7 @@ export const berth = (k: string) => (k === "ram" ? 3 : 1);
 export const UNIT_KINDS = ["villager", "militia", "archer", "rider", "ram", "fisher", "transport", "galley", "bombard"] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
 
-export const BUILD_KINDS = ["town", "house", "farm", "barracks", "range", "tower", "palisade", "wall", "gate", "store", "stable", "workshop", "smithy", "dock", "manor", "market", "castle"] as const;
+export const BUILD_KINDS = ["town", "house", "farm", "barracks", "range", "tower", "palisade", "wall", "gate", "store", "stable", "workshop", "smithy", "dock", "manor", "market", "castle", "bridge"] as const;
 export type BuildingKind = (typeof BUILD_KINDS)[number];
 
 export type Res = "food" | "wood" | "gold" | "stone";
@@ -96,6 +96,8 @@ export type BuildSpec = {
   age: number;
   /** must touch water */
   shore?: boolean;
+  /** built over narrow water, joined to the shore or to more bridge */
+  bridge?: boolean;
 };
 
 export const AGES = ["", "Village", "Town", "Castle"] as const;
@@ -130,7 +132,9 @@ export function vs(attacker: UnitKind | BuildingKind, target: UnitKind) {
  * Defences are built to be hard to hack at: soldiers, archers, Folk, warships and towers only do
  * this share of their damage to them. Rams and bombard ships are made for it and do it all.
  */
-export const TOUGH: Partial<Record<BuildingKind, number>> = { palisade: 0.3, wall: 0.3, gate: 0.3, tower: 0.4, castle: 0.4 };
+export const TOUGH: Partial<Record<BuildingKind, number>> = { palisade: 0.3, wall: 0.3, gate: 0.3, tower: 0.4, castle: 0.4, bridge: 0.4 };
+/** How far out from the shore a bridge can reach: so a bridge spans water up to twice this wide. */
+export const BRIDGE_REACH = 3;
 export const SIEGE: readonly (UnitKind | BuildingKind)[] = ["ram", "bombard"];
 
 export function tough(attacker: UnitKind | BuildingKind, target: BuildingKind) {
@@ -465,13 +469,14 @@ export const BUILDINGS: Record<BuildingKind, BuildSpec> = {
   },
   /** not built from scratch: a cottage is enlarged into one */
   manor: { age: 2, name: "Manor", cost: { wood: 120, stone: 80 }, build: 20, hp: 780, w: 2, h: 2, pop: 12, vision: 4 },
+  bridge: { age: 1, name: "Bridge", cost: { wood: 25 }, build: 6, hp: 700, w: 1, h: 1, pop: 0, vision: 2.5, place: true, bridge: true },
   dock: { age: 1, name: "Dock", cost: { wood: 120 }, build: 14, hp: 650, w: 2, h: 2, pop: 0, vision: 6, place: true, shore: true, trains: ["fisher", "transport", "galley", "bombard"] },
 };
 
 export const BUILD_MENU: { name: string; hint: string; kinds: BuildingKind[] }[] = [
   { name: "Town", hint: "homes, food, upgrades", kinds: ["house", "farm", "store", "dock", "smithy"] },
   { name: "Military", hint: "train an army", kinds: ["barracks", "range", "stable", "workshop"] },
-  { name: "Defence", hint: "walls, gates, towers", kinds: ["palisade", "wall", "gate", "tower"] },
+  { name: "Defence", hint: "walls, gates, towers, bridges", kinds: ["palisade", "wall", "gate", "tower", "bridge"] },
   { name: "Castle age", hint: "market, castle", kinds: ["market", "castle"] },
 ];
 

@@ -141,5 +141,16 @@ export function ghostOf(sim: Sim, p: PlayerId): { tx: number; ty: number; w: num
     const from = sim.anchor[p] ?? { x: tx, y: ty };
     return wallLine(from.x, from.y, tx, ty).slice(0, 60).map((t) => ({ tx: t.x, ty: t.y, w: 1, h: 1, ok: !placeReason(sim, p, kind, t.x, t.y) }));
   }
+  if (spec.bridge) {
+    // each piece of a bridge joins on to the one before it in the run
+    const from = sim.anchor[p] ?? { x: tx, y: ty };
+    let joined = false;
+    return wallLine(from.x, from.y, tx, ty).slice(0, 60).map((t) => {
+      const why = placeReason(sim, p, kind, t.x, t.y);
+      const ok = !why || (joined && why === "A bridge must start from the shore");
+      joined = ok;
+      return { tx: t.x, ty: t.y, w: 1, h: 1, ok };
+    });
+  }
   return [{ tx, ty, w: spec.w, h: spec.h, ok: !placeReason(sim, p, kind, tx, ty) }];
 }

@@ -38,6 +38,7 @@ import {
   REPAIR_CREW,
   HALL_WORTH,
   NO_BUILD,
+  BRIDGE_REACH,
 } from "./content";
 import { BASES, GRID, assertMap, nodeSpawns, tileChar } from "./map";
 import { findPath } from "./path";
@@ -690,6 +691,8 @@ function waterMask() {
 /** A field: people walk across it, but nothing can be built on it. */
 /** in the map of what stands where: 0 open, 1 solid, 2 and up a gate (2 + its owner), FIELD a farm */
 const FIELD = 20;
+/** a finished bridge: water underneath, but people walk across it (and ships sail under) */
+const BRIDGE = 21;
 /** 0 open, 1 solid, 2 to 6 a finished gate that its owner (0 to 4) and allies can walk through, 7 a field. */
 function occupancy(sim: Sim) {
   let c = gridCache.get(sim);
@@ -700,7 +703,9 @@ function occupancy(sim: Sim) {
     if (b.hp <= 0) continue;
     const spec = BUILDINGS[b.kind];
     // a foundation nobody has started on can be walked over (like a field) but not built on
-    const v = b.kind === "gate" && b.progress >= 1 ? 2 + b.owner : b.kind === "farm" || b.progress <= FOUNDATION ? FIELD : 1;
+    const v = spec.bridge
+      ? b.progress >= 1 ? BRIDGE : 1
+      : b.kind === "gate" && b.progress >= 1 ? 2 + b.owner : b.kind === "farm" || b.progress <= FOUNDATION ? FIELD : 1;
     for (let y = b.ty; y < b.ty + spec.h; y++) grid.fill(v, y * COLS + b.tx, y * COLS + b.tx + spec.w);
   }
   c = { ver: sim.mapVer, grid, regions: [null, null, null, null, null], sea: null };
@@ -711,7 +716,7 @@ function occupancy(sim: Sim) {
 export function blockedCell(sim: Sim, x: number, y: number, owner?: PlayerId) {
   if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return true;
   const v = occupancy(sim).grid[y * COLS + x]!;
-  return v !== 0 && v !== FIELD && (v === 1 || owner === undefined || !allied(sim, owner, v - 2));
+  return v !== 0 && v !== FIELD && v !== BRIDGE && (v === 1 || owner === undefined || !allied(sim, owner, v - 2));
 }
 
 /** Whether anything at all stands on this tile (fields included), so nothing new can be built there. */
@@ -756,7 +761,7 @@ function regions(sim: Sim, owner: PlayerId) {
   const c = occupancy(sim);
   return (c.regions[owner] ??= label((i) => {
     const v = c.grid[i]!;
-    return v === 0 || v === FIELD || (v > 1 && v < FIELD && allied(sim, owner, v - 2));
+    return v === 0 || v === FIELD || v === BRIDGE || (v > 1 && v < FIELD && allied(sim, owner, v - 2));
   }));
 }
 
@@ -802,6 +807,55 @@ export function shoresOf(land: number): Set<number> {
     }
   seas!.shores.set(land, out);
   return out;
+}
+
+/** Whether a finished bridge stands over this tile. */
+export function bridgeAt(sim: Sim, x: number, y: number) {
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  return tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS && occupancy(sim).grid[ty * COLS + tx] === BRIDGE;
+}
+
+/** How many steps out from dry ground each tile of water is (0 on land), for how far a bridge can reach. */
+let reachFor: Uint8Array | null = null;
+let reachMap = new Uint8Array(0);
+function shoreSteps() {
+  const mask = waterMask();
+  if (reachFor === mask) return reachMap;
+  reachFor = mask;
+  reachMap = new Uint8Array(COLS * ROWS).fill(255);
+  const q: number[] = [];
+  for (let i = 0; i < mask.length; i++) if (!mask[i]) {
+    reachMap[i] = 0;
+    q.push(i);
+  }
+  for (let h = 0; h < q.length; h++) {
+    const at = q[h]!;
+    const x = at % COLS;
+    const d = reachMap[at]! + 1;
+    for (const n of [x > 0 ? at - 1 : -1, x < COLS - 1 ? at + 1 : -1, at - COLS, at + COLS]) {
+      if (n < 0 || n >= mask.length || reachMap[n]! <= d) continue;
+      reachMap[n] = Math.min(254, d);
+      q.push(n);
+    }
+  }
+  return reachMap;
+}
+
+/** Why a bridge cannot go on this tile, or null if it can. */
+function bridgeReason(sim: Sim, p: PlayerId, x: number, y: number): string | null {
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return "Off the field";
+  if (!wet(x, y)) return "A bridge goes over water";
+  // (water always reads as taken in the map of what stands where, so look for buildings themselves)
+  if (sim.buildings.some((b) => b.hp > 0 && x >= b.tx && y >= b.ty && x < b.tx + BUILDINGS[b.kind].w && y < b.ty + BUILDINGS[b.kind].h)) return "Blocked";
+  if (shoreSteps()[y * COLS + x]! > BRIDGE_REACH) return "Too far from the shore to bridge";
+  // it must join dry ground or more of this player's bridge
+  for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
+    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+    if (!wet(nx, ny)) return null;
+    if (sim.buildings.some((b) => b.hp > 0 && b.kind === "bridge" && b.tx === nx && b.ty === ny && allied(sim, p, b.owner))) return null;
+  }
+  return "A bridge must start from the shore";
 }
 
 function wet(x: number, y: number) {
@@ -1126,6 +1180,29 @@ function destroyBuilding(sim: Sim, b: Building) {
     sim.nodes = sim.nodes.filter((n) => !(n.farm && n.x === b.tx && n.y === b.ty));
   }
   burst(sim, b.tx + BUILDINGS[b.kind].w / 2, b.ty + BUILDINGS[b.kind].h / 2, "#c4a574", 16);
+  if (BUILDINGS[b.kind].bridge) {
+    // whoever was on the span scrambles to the nearest footing, or is lost to the water
+    for (const u of sim.units) {
+      if (u.hp <= 0 || naval(u.kind) || u.aboard || Math.floor(u.x) !== b.tx || Math.floor(u.y) !== b.ty) continue;
+      let best: { x: number; y: number } | null = null;
+      let bd = 1e9;
+      for (let y = b.ty - 3; y <= b.ty + 3; y++)
+        for (let x = b.tx - 3; x <= b.tx + 3; x++) {
+          if (blockedCell(sim, x, y, u.owner)) continue;
+          const d = Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y);
+          if (d < bd) {
+            bd = d;
+            best = { x: x + 0.5, y: y + 0.5 };
+          }
+        }
+      if (best) {
+        u.x = best.x;
+        u.y = best.y;
+        u.path = [];
+        u.goalKey = "";
+      } else hurtUnit(sim, u, u.hp + 1);
+    }
+  }
   for (const u of sim.units) {
     if (u.order.t === "build" && u.order.id === b.id) u.order = { t: "idle" };
     if (u.order.t === "attack" && u.order.kind === "building" && u.order.id === b.id) {
@@ -1773,7 +1850,7 @@ function stepBuildings(sim: Sim, dt: number) {
         if (spec.wall) sim.stats[b.owner].walls++;
         else sim.stats[b.owner].built++;
         if (b.kind === "farm") addFarmNode(sim, b);
-        if (b.kind === "gate") sim.mapVer++;
+        if (b.kind === "gate" || spec.bridge) sim.mapVer++;
         burst(sim, b.tx + spec.w / 2, b.ty + spec.h / 2, "#e2b045", 10);
         ping(sim, "raise");
       }
@@ -2454,6 +2531,12 @@ export function placeReason(sim: Sim, p: PlayerId, kind: BuildingKind, tx: numbe
     if (!ok) return `Raise a ${BUILDINGS[spec.need].name.toLowerCase()} first`;
   }
   if (!canAfford(sim.res[p], spec.cost)) return "Need resources";
+  if (spec.bridge) {
+    const why = bridgeReason(sim, p, tx, ty);
+    if (why) return why;
+    if (!sim.ai[p] && !sim.explored[p][ty * COLS + tx]) return "Explore there first";
+    return null;
+  }
   for (let y = ty; y < ty + spec.h; y++) {
     for (let x = tx; x < tx + spec.w; x++) {
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return "Off the field";
@@ -2551,7 +2634,7 @@ export function placeAt(sim: Sim, p: PlayerId, wx: number, wy: number) {
   let tx = Math.round(wx - spec.w / 2);
   let ty = Math.round(wy - spec.h / 2);
   sim.uiDirty = true;
-  if (kind === "wall" || kind === "palisade") {
+  if (kind === "wall" || kind === "palisade" || spec.bridge) {
     const from = sim.anchor[p] ?? { x: tx, y: ty };
     let first: Building | null = null;
     let why: string | null = null;
@@ -2567,7 +2650,7 @@ export function placeAt(sim: Sim, p: PlayerId, wx: number, wy: number) {
     }
     if (first) assignBuilders(sim, p, first);
     if (why) setNote(sim, p, why);
-    if (first || ownWall(sim, p, tx, ty)) sim.anchor[p] = { x: tx, y: ty };
+    if (first || ownWall(sim, p, tx, ty) || (spec.bridge && sim.buildings.some((b) => b.kind === "bridge" && b.hp > 0 && b.tx === tx && b.ty === ty && b.owner === sim.lead[p]))) sim.anchor[p] = { x: tx, y: ty };
     else sim.bad[p] = { tx, ty, w: 1, h: 1, t: 0.8 };
     return;
   }
@@ -2854,8 +2937,13 @@ function sideSnap(sim: Sim, p: PlayerId): SideSnap {
   const placing = sim.place[p];
   const anchored = !!sim.anchor[p];
   const isWall = placing === "wall" || placing === "palisade";
+  const isBridge = placing === "bridge";
   const placeReasonText = !placing
     ? ""
+    : isBridge
+      ? anchored
+        ? "Tap across the water to run the bridge there"
+        : "Tap the water by a shore to start a bridge"
     : isWall
       ? anchored
         ? "Tap again to run the wall to that spot"

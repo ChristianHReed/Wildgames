@@ -965,6 +965,58 @@ function paint(g: G, kind: Kind, style: number, c: Team, age: number) {
 }
 
 /** Walls, palisades and gates; `links` says which sides (up, right, down, left on screen) join on. */
+/**
+ * One tile of bridge, running between the sides it joins (links: up, right, down, left — shore or more
+ * bridge). Rope and planks in the first age, a timber bridge with posts in the second, stone in the third.
+ */
+function bridgePiece(g: G, links: boolean[], c: Team, age: number) {
+  const [up, right, down, left] = links;
+  const across = (right || left) && !(up || down);
+  // drawn as if running left to right; turned for up and down
+  g.save();
+  if (!across) {
+    g.translate(32, 0);
+    g.rotate(Math.PI / 2);
+  }
+  // its shadow on the water
+  rect(g, -1, 24, 34, 6, "rgba(10,40,60,.22)");
+  if (age >= 3) {
+    // stone: a paved deck between parapets, an arch showing beneath
+    shape(g, "#8a8478", 2, 26, 30, 26, 26, 30, 6, 30);
+    rect(g, -1, 7, 34, 17, "#b4ada0");
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) rect(g, -1 + i * 5.7 + (j % 2) * 2.8, 9 + j * 4.6, 5, 4, (i + j) % 2 ? "#c8c1b2" : "#bdb6a8");
+    for (const y of [3, 21]) {
+      rect(g, -1, y, 34, 5, "#d4cec0");
+      rect(g, -1, y + 4, 34, 1.4, "#9a948a");
+    }
+    // a lamp at the middle of one parapet
+    rect(g, 15, -4, 2, 8, "#3a3530");
+    dot(g, 16, -5, 2.6, "#ffd36a");
+  } else {
+    const deck = age >= 2 ? "#9a6a38" : "#b0844c";
+    // piles down into the water
+    for (const x of [4, 26]) for (const y of [22, 26]) rect(g, x, y, 3, 5, "#5a3a1e");
+    rect(g, -1, 8, 34, 15, "#5a3a1e");
+    for (let i = 0; i < 9; i++) rect(g, -1 + i * 3.8, 8, 3.3, 15, i % 2 ? deck : "#a8783f");
+    if (age >= 2) {
+      // timber rails on posts, and the owner's colour on one post
+      for (const y of [5, 22]) {
+        rect(g, -1, y, 34, 2.4, "#6e4524");
+        for (const x of [1, 15, 29]) rect(g, x, y - 2, 2.6, 5, "#4e3018");
+      }
+      rect(g, 15, 1, 2.6, 4, c.main);
+    } else {
+      // rope rails between stakes
+      for (const y of [7, 23]) {
+        line(g, "#d8c49a", 1.2, -1, y, 33, y);
+        for (const x of [2, 29]) rect(g, x, y - 3, 2.2, 5, "#5a3a1e");
+      }
+      rect(g, 2, 3, 2.2, 3, c.main);
+    }
+  }
+  g.restore();
+}
+
 function wallPiece(g: G, kind: Kind, links: boolean[], c: Team) {
   const [up, right, downLink, left] = links;
   if (kind === "gate") {
@@ -1051,7 +1103,9 @@ export function drawBuilding(g: G, b: Building, x: number, y: number, links: boo
   const W = s.w * 32;
   const H = s.h * 32;
   const c = SEATS[b.owner];
-  const pic = s.wall
+  const pic = s.bridge
+    ? sprite(`r${b.owner}${links.map(Number).join("")}${age}`, k, -4, -8, 40, 44, (gg) => bridgePiece(gg, links, c, age))
+    : s.wall
     ? sprite(`w${b.kind}${b.owner}${links.map(Number).join("")}`, k, -6, -16, 46, 50, (gg) => wallPiece(gg, b.kind, links, c))
     : b.kind === "castle"
       ? sprite(`b${b.kind}${style}${b.owner}`, k, -14, -76, W + 28, H + 84, (gg) => paint(gg, b.kind, style, c, 3))
@@ -1069,7 +1123,7 @@ export function drawBuilding(g: G, b: Building, x: number, y: number, links: boo
     g.globalAlpha = 0.92;
     blit(g, pic, x, y);
     g.restore();
-    if (!s.wall) {
+    if (!s.wall && !s.bridge) {
       for (const px of [x + 4, x + W - 7]) line(g, "#7a5230", 2.4, px, y + H - 2, px, Math.max(y - 6, rise - 4));
       for (let yy = y + H - 10; yy > rise - 2; yy -= 12) line(g, "#a07040", 2, x + 3, yy, x + W - 4, yy);
       line(g, "#c09060", 1.2, x + 4, y + H - 4, x + W - 7, Math.max(y - 6, rise - 4));
@@ -1084,7 +1138,7 @@ export function drawBuilding(g: G, b: Building, x: number, y: number, links: boo
   blit(g, pic, x, y);
   // damage: smoke, then flames
   const hurt = 1 - b.hp / full;
-  if (hurt > 0.4 && !s.wall && b.kind !== "farm") {
+  if (hurt > 0.4 && !s.wall && !s.bridge && b.kind !== "farm") {
     const sx = x + W * 0.6;
     const sy = y + H * 0.2;
     for (let i = 0; i < 3; i++) {

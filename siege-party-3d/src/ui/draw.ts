@@ -425,6 +425,15 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   for (const b of sim.buildings) if (BUILDINGS[b.kind].wall && b.seen & (1 << sim.lead[p])) walls.add((b.ty * COLS + b.tx) * 16 + b.owner);
   const links = (b: Building) =>
     [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => walls.has(((b.ty + dy! * dir) * COLS + b.tx + dx! * dir) * 16 + b.owner));
+  // a bridge joins the shore and more bridge on either side
+  const spans = new Set<number>();
+  for (const b of sim.buildings) if (BUILDINGS[b.kind].bridge && b.hp > 0) spans.add(b.ty * COLS + b.tx);
+  const bridgeLinks = (b: Building) =>
+    [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => {
+      const x = b.tx + dx! * dir;
+      const y = b.ty + dy! * dir;
+      return x >= 0 && y >= 0 && x < COLS && y < ROWS && (spans.has(y * COLS + x) || terrainAt(x, y) !== "water");
+    });
 
   /** drawn sharp on top, at full size: health bars */
   const over: (() => void)[] = [];
@@ -442,9 +451,9 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     if (!onScreen(b.tx, b.ty, s.w, s.h)) continue;
     const [x, y] = corner(b.tx, b.ty, s.w, s.h);
     items.push({
-      z: b.kind === "farm" ? y : y + s.h * 32 - 6,
+      z: b.kind === "farm" || s.bridge ? y : y + s.h * 32 - 6,
       f: () => {
-        drawBuilding(lg, b, x, y, s.wall ? links(b) : [], sim.style[b.owner], k, sim.clock, fullHp(sim, b.owner, b.kind), ageOf(sim, b.owner));
+        drawBuilding(lg, b, x, y, s.bridge ? bridgeLinks(b) : s.wall ? links(b) : [], sim.style[b.owner], k, sim.clock, fullHp(sim, b.owner, b.kind), ageOf(sim, b.owner));
         const picked = sim.sel[p].building === b.id;
         if (picked) {
           lg.strokeStyle = "#fff6a8";

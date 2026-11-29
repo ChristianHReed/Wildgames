@@ -1004,7 +1004,7 @@ export function buildingModel(kind: BuildingKind, style: Style, age: number, lin
 }
 function makeBuilding(kind: BuildingKind, style: Style, age: number, links: number): Mesh {
   const m = new Mesh();
-  if (!BUILDINGS[kind].wall && kind !== "farm" && kind !== "dock" && kind !== "tower") grounds(m, kind, style);
+  if (!BUILDINGS[kind].wall && !BUILDINGS[kind].bridge && kind !== "farm" && kind !== "dock" && kind !== "tower") grounds(m, kind, style);
   switch (kind) {
     case "town": hall(m, style, age); break;
     case "house": house(m, style, 1.75, 1.6, 1.3); ageTrim(m, style, 1.75, 1.6, 1.3, age); break;
@@ -1021,9 +1021,124 @@ function makeBuilding(kind: BuildingKind, style: Style, age: number, links: numb
     case "market": market(m, style); break;
     case "castle": castle(m, style); break;
     case "gate": gate(m, links, style); break;
+    case "bridge": bridgePiece(m, style, links); break;
     default: wallPiece(m, kind, links);
   }
   return m;
+}
+
+/** how high a bridge's deck is, for the people walking on it */
+export const BRIDGE_DECK = 0.09;
+
+/**
+ * One tile of bridge over the water, running between the sides it joins (links: 1 up, 2 right, 4 down,
+ * 8 left; shore or more bridge). First age: planks on stakes with rope rails. Second: a timber trestle
+ * with braced piles, railings and a lamp. Third: a stone arch with parapets, a lamp and the owner's banner.
+ */
+function bridgePiece(m: Mesh, style: Style, links: number) {
+  const across = (links & 10) !== 0 && (links & 5) === 0;
+  m.push().turn(across ? 0 : Math.PI / 2);
+  const D = BRIDGE_DECK;
+  const wet = hex("#4a3424");
+  // where an end meets the shore, a landing runs up onto the bank (turned with the bridge: +x is right or down)
+  const ends = across ? [[(links & 32) !== 0, 1], [(links & 128) !== 0, -1]] : [[(links & 64) !== 0, 1], [(links & 16) !== 0, -1]];
+  for (const [onShore, sx] of ends as [boolean, number][]) {
+    if (!onShore) continue;
+    const x0 = sx * 0.5;
+    const x1 = sx * 0.95;
+    const c = AGE >= 3 ? (style === STYLE.sun ? SANDSTONE : STONE) : AGE >= 2 ? hex("#9a6a38") : hex("#b38a52");
+    // a slab sloping from the deck down into the bank, with a footing under it
+    m.quad(sx > 0 ? [x0, D, 0.36] : [x1, -0.02, 0.36], sx > 0 ? [x1, -0.02, 0.36] : [x0, D, 0.36], sx > 0 ? [x1, -0.02, -0.36] : [x0, D, -0.36], sx > 0 ? [x0, D, -0.36] : [x1, -0.02, -0.36], c);
+    for (const sz of [-1, 1]) m.tri(sz > 0 ? [x0, D, 0.36] : [x0, D, -0.36], [x0, -0.2, sz * 0.36], sz > 0 ? [x1, -0.02, 0.36] : [x1, -0.02, -0.36], shade(c, 0.8));
+    m.box(Math.min(x0, x1) - 0.02, -0.5, -0.38, Math.max(x0, x1) - (sx > 0 ? 0.2 : -0.2), -0.02, 0.38, AGE >= 3 ? shade(c, 0.85) : STONE_D);
+  }
+  if (AGE >= 3) {
+    const st = style === STYLE.sun ? SANDSTONE : STONE;
+    const stL = style === STYLE.sun ? PLASTER : STONE_L;
+    // the deck, paved
+    m.box(-0.5, D - 0.1, -0.38, 0.5, D, 0.38, st, st);
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) {
+      const x0 = -0.5 + i * (1 / 6) + (j % 2) * 0.04;
+      const c = hash(i, j, 77) < 0.5 ? st : stL;
+      m.box(Math.max(-0.5, x0 + 0.006), D, -0.3 + j * 0.15 + 0.006, Math.min(0.5, x0 + 1 / 6 - 0.006), D + 0.008, -0.3 + (j + 1) * 0.15 - 0.006, c, c);
+    }
+    // the arch beneath: piers at the tile's ends, and stones curving between them
+    for (const sx of [-1, 1]) m.box(sx * 0.5 - (sx > 0 ? 0.12 : 0), -0.7, -0.38, sx * 0.5 + (sx < 0 ? 0.12 : 0), D - 0.1, 0.38, shade(st, 0.85), st);
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const a0 = Math.PI * (i / n);
+      const a1 = Math.PI * ((i + 1) / n);
+      const r = 0.38;
+      const x0 = -Math.cos(a0) * r;
+      const x1 = -Math.cos(a1) * r;
+      const y0 = -0.18 + Math.sin(a0) * 0.22;
+      const y1 = -0.18 + Math.sin(a1) * 0.22;
+      for (const z of [-0.38, 0.38]) {
+        const zi = z > 0 ? 0.381 : -0.381;
+        const face = z > 0 ? 1 : -1;
+        // the wall above the arch, down to the curve
+        m.quad(face > 0 ? [x0, y0, zi] : [x1, y1, zi], face > 0 ? [x1, y1, zi] : [x0, y0, zi], face > 0 ? [x1, D - 0.1, zi] : [x0, D - 0.1, zi], face > 0 ? [x0, D - 0.1, zi] : [x1, D - 0.1, zi], st);
+        // the ring of shaped stones along the curve
+        m.quad(face > 0 ? [x0, y0 - 0.05, zi + face * 0.004] : [x1, y1 - 0.05, zi + face * 0.004], face > 0 ? [x1, y1 - 0.05, zi + face * 0.004] : [x0, y0 - 0.05, zi + face * 0.004], face > 0 ? [x1, y1, zi + face * 0.004] : [x0, y0, zi + face * 0.004], face > 0 ? [x0, y0, zi + face * 0.004] : [x1, y1, zi + face * 0.004], i % 2 ? stL : shade(st, 0.92));
+      }
+      // the arch's underside
+      m.quad([x1, y1, -0.38], [x0, y0, -0.38], [x0, y0, 0.38], [x1, y1, 0.38], shade(st, 0.7));
+    }
+    // parapets with a coping
+    for (const sz of [-1, 1]) {
+      m.box(-0.5, D, sz * 0.38 - 0.05, 0.5, D + 0.16, sz * 0.38 + 0.05, st, st);
+      m.box(-0.5, D + 0.16, sz * 0.38 - 0.065, 0.5, D + 0.2, sz * 0.38 + 0.065, stL, stL);
+    }
+    // a lamp on one side, the owner's banner hanging on the other
+    m.cyl(0, 0.38, D + 0.2, D + 0.52, 0.02, 0.018, 6, DARK, null);
+    m.block(0, 0.38, 0.08, 0.1, 0.08, glow("#ffc65a"), glow("#ffe9a8"), D + 0.5);
+    m.box(-0.1, D - 0.12, -0.45, 0.1, D + 0.16, -0.435, team(1), team(1));
+    m.box(-0.1, D + 0.13, -0.452, 0.1, D + 0.16, -0.43, GOLD, GOLD);
+  } else {
+    const deck = AGE >= 2 ? hex("#9a6a38") : hex("#b38a52");
+    // piles driven into the bed, and beams along under the deck
+    const piles: [number, number][] = AGE >= 2 ? [[-0.42, -0.34], [-0.42, 0.34], [0.42, -0.34], [0.42, 0.34], [0, -0.34], [0, 0.34]] : [[-0.4, -0.32], [-0.4, 0.32], [0.4, -0.32], [0.4, 0.32]];
+    for (const [x, z] of piles) m.cyl(x, z, -0.75, D - 0.03, AGE >= 2 ? 0.05 : 0.04, AGE >= 2 ? 0.05 : 0.035, 6, wet, WOOD_D);
+    if (AGE >= 2) {
+      // cross braces between the piles on each side
+      for (const sz of [-1, 1])
+        for (const sx of [-1, 1]) {
+          m.push().move(sx * 0.21, -0.12, sz * 0.35).tipZ(sx * 0.95);
+          m.box(-0.015, -0.24, -0.012, 0.015, 0.24, 0.012, WOOD_D);
+          m.pop();
+        }
+    }
+    for (const sz of [-1, 1]) m.box(-0.5, D - 0.07, sz * 0.3 - 0.035, 0.5, D - 0.02, sz * 0.3 + 0.035, WOOD_DD);
+    // planks across, each a little different
+    const n = 8;
+    for (let i = 0; i < n; i++) {
+      const x0 = -0.5 + i / n;
+      const c = shade(deck, 0.9 + hash(i, AGE, 5) * 0.18);
+      const lift = hash(i, 3, 8) * 0.008;
+      m.box(x0 + 0.008, D - 0.025, -0.37 - (i % 2) * 0.02, x0 + 1 / n - 0.008, D + lift, 0.37 + ((i + 1) % 2) * 0.02, c, c);
+    }
+    if (AGE >= 2) {
+      // timber railings on posts, a lamp, and a post capped in the owner's colour
+      for (const sz of [-1, 1]) {
+        for (const x of [-0.45, 0, 0.45]) m.box(x - 0.025, D, sz * 0.36 - 0.025, x + 0.025, D + 0.3, sz * 0.36 + 0.025, WOOD_D, WOOD);
+        m.box(-0.5, D + 0.25, sz * 0.36 - 0.02, 0.5, D + 0.29, sz * 0.36 + 0.02, WOOD, PLANK);
+        m.box(-0.5, D + 0.12, sz * 0.36 - 0.015, 0.5, D + 0.15, sz * 0.36 + 0.015, WOOD_D);
+      }
+      m.box(-0.03, D + 0.3, 0.33, 0.03, D + 0.34, 0.39, team(1), team(1));
+      m.block(0, -0.36, 0.06, 0.08, 0.06, glow("#ffc65a"), glow("#ffe9a8"), D + 0.32);
+      m.block(0, -0.36, 0.08, 0.02, 0.08, DARK, DARK, D + 0.4);
+    } else {
+      // rope rails between stakes, with a strip of the owner's cloth
+      for (const sz of [-1, 1]) {
+        for (const x of [-0.42, 0.42]) m.cyl(x, sz * 0.38, D, D + 0.3, 0.022, 0.018, 5, WOOD_D, null);
+        m.box(-0.5, D + 0.23, sz * 0.38 - 0.008, 0.5, D + 0.245, sz * 0.38 + 0.008, hex("#d8c49a"));
+        // the rope sags between the stakes
+        m.box(-0.2, D + 0.2, sz * 0.38 - 0.008, 0.2, D + 0.215, sz * 0.38 + 0.008, hex("#d8c49a"));
+      }
+      m.tri([-0.42, D + 0.3, 0.38], [-0.26, D + 0.26, 0.38], [-0.42, D + 0.2, 0.38], team(1));
+    }
+  }
+  m.pop();
 }
 
 // ── trees and resources ───────────────────────────────────────────────────────────────
