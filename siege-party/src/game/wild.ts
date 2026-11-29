@@ -211,7 +211,21 @@ export type Animal = {
 export const hostile = (a: Animal) => a.kind === "wolf" || (a.kind === "boar" && (a.mode === "chase" || a.hp < BEASTS.boar.hp));
 export const prey = (a: Animal) => a.kind === "deer" || a.kind === "rabbit";
 
-const open = (sim: Sim, x: number, y: number) => !blockedCell(sim, Math.floor(x), Math.floor(y));
+/** where trees stand, for animals: they slip between the trunks where people cannot pass */
+let woods: { sim: Sim; ver: number; at: Uint8Array } | null = null;
+function treeAt(sim: Sim, x: number, y: number) {
+  if (!woods || woods.sim !== sim || woods.ver !== sim.mapVer || woods.at.length !== COLS * ROWS) {
+    const at = new Uint8Array(COLS * ROWS);
+    for (const n of sim.nodes) if (n.kind === "wood" && !n.farm && !n.sea && !n.meat && n.amount > 0) at[n.y * COLS + n.x] = 1;
+    woods = { sim, ver: sim.mapVer, at };
+  }
+  return x >= 0 && y >= 0 && x < COLS && y < ROWS && woods.at[y * COLS + x] === 1;
+}
+/** whether an animal can go on this tile: anywhere people can, and through the woods too */
+const wayFor = (sim: Sim, cx: number, cy: number) => !blockedCell(sim, cx, cy) || treeAt(sim, cx, cy);
+const open = (sim: Sim, x: number, y: number) => wayFor(sim, Math.floor(x), Math.floor(y));
+/** open ground where people can go too: animals pass through the woods but stop and graze out in the open */
+const ground = (sim: Sim, x: number, y: number) => !blockedCell(sim, Math.floor(x), Math.floor(y));
 
 function freeTile(sim: Sim, x: number, y: number) {
   return !takenCell(sim, x, y);
@@ -312,7 +326,7 @@ function go(sim: Sim, a: Animal, x: number, y: number, speed: number, dt: number
   if (smart) {
     a.repath -= dt;
     if (a.repath <= 0) {
-      a.path = findPath((cx, cy) => blockedCell(sim, cx, cy), a.x, a.y, x, y);
+      a.path = findPath((cx, cy) => !wayFor(sim, cx, cy), a.x, a.y, x, y);
       a.repath = 0.6;
     }
     if (a.path.length) {
@@ -356,8 +370,8 @@ function wanderTo(sim: Sim, a: Animal) {
     const r = Math.random() * roam;
     const x = a.home.x + Math.cos(ang) * r;
     const y = a.home.y + Math.sin(ang) * r;
-    if (x < 1 || y < 1 || x > COLS - 1 || y > ROWS - 1 || !open(sim, x, y)) continue;
-    // only somewhere it can walk to in a straight line
+    if (x < 1 || y < 1 || x > COLS - 1 || y > ROWS - 1 || !ground(sim, x, y)) continue;
+    // only somewhere it can walk to in a straight line (through the trees is fine)
     let clear = true;
     for (let s = 1; s <= 6 && clear; s++) clear = open(sim, a.x + ((x - a.x) * s) / 6, a.y + ((y - a.y) * s) / 6);
     if (clear) return { x, y };
@@ -374,12 +388,18 @@ function flee(sim: Sim, a: Animal, fromX: number, fromY: number, time = 1.4) {
     const ang = away + off;
     const x = a.x + Math.cos(ang) * 4.5;
     const y = a.y + Math.sin(ang) * 4.5;
+    // run on through any trees in the way, to open ground beyond if there is some
     let reach = 0;
-    for (let s = 1; s <= 9; s++) {
-      if (!open(sim, a.x + Math.cos(ang) * s * 0.5, a.y + Math.sin(ang) * s * 0.5)) break;
+    let clear = 0;
+    for (let s = 1; s <= 12; s++) {
+      const px = a.x + Math.cos(ang) * s * 0.5;
+      const py = a.y + Math.sin(ang) * s * 0.5;
+      if (!open(sim, px, py)) break;
       reach = s;
+      if (ground(sim, px, py)) clear = s;
     }
-    const score = reach - Math.abs(off) * 1.5;
+    if (clear >= 3) reach = clear;
+    const score = reach - Math.abs(off) * 1.5 - (clear >= 3 ? 0 : 3);
     if (reach >= 3 && score > bd) {
       bd = score;
       best = { x: a.x + Math.cos(ang) * reach * 0.5, y: a.y + Math.sin(ang) * reach * 0.5 };
@@ -467,7 +487,7 @@ function stepAnimal(sim: Sim, a: Animal, people: Unit[], dt: number) {
       a.mode = "rest";
       a.t = 1 + Math.random() * 2;
       // a frightened herd settles where it ran to
-      if (fromHome > spec.roam + 2) a.home = { x: a.x, y: a.y };
+      if (fromHome > spec.roam + 2 && ground(sim, a.x, a.y)) a.home = { x: a.x, y: a.y };
     }
     return;
   }
@@ -518,8 +538,22 @@ function killAnimal(sim: Sim, a: Animal) {
   const food = BEASTS[a.kind].food;
   let carcass: Node | null = null;
   if (food > 0) {
-    const tx = Math.max(0, Math.min(COLS - 1, Math.floor(a.x)));
-    const ty = Math.max(0, Math.min(ROWS - 1, Math.floor(a.y)));
+    let tx = Math.max(0, Math.min(COLS - 1, Math.floor(a.x)));
+    let ty = Math.max(0, Math.min(ROWS - 1, Math.floor(a.y)));
+    // one that falls among the trees is left at the edge of the wood, where hunters can reach it
+    if (takenCell(sim, tx, ty)) {
+      let best: { x: number; y: number; d: number } | null = null;
+      for (let y = ty - 4; y <= ty + 4; y++)
+        for (let x = tx - 4; x <= tx + 4; x++) {
+          if (x < 0 || y < 0 || x >= COLS || y >= ROWS || takenCell(sim, x, y)) continue;
+          const d = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y);
+          if (!best || d < best.d) best = { x, y, d };
+        }
+      if (best) {
+        tx = best.x;
+        ty = best.y;
+      }
+    }
     carcass = { id: newId(sim), kind: "food", x: tx, y: ty, amount: food, farm: false, sea: false, meat: a.kind, grew: sim.clock };
     sim.nodes.push(carcass);
     sim.mapVer++;

@@ -4,7 +4,7 @@
  */
 import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, isNorth, type BuildingKind } from "../../game/content";
 import { GRID } from "../../game/map";
-import { ageOf, canSee, maxHp as fullHp, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
+import { ageOf, canSee, maxHp as fullHp, takenCell, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
 import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
 import { fireflies, fireflyK, fireflySprite, ghostOf } from "../weather";
 import { invert, lookAt, mul, norm, ortho, perspective, program, project, type GL, type M4, type Prog, type Vec } from "./gl";
@@ -765,7 +765,8 @@ export class View3d {
       const grow = n.grew !== undefined && n.amount > 0 ? Math.min(1, 0.2 + (sim.clock - n.grew) / 5) : 1;
       if (n.kind === "wood") {
         if (n.amount <= 0) {
-          put("stump", stumpModel, x, y, z, h2 * 6.3, 1, NOBODY);
+          // no stump poking through whatever was built where the tree stood
+          if (!takenCell(sim, n.x, n.y)) put("stump", stumpModel, x, y, z, h2 * 6.3, 1, NOBODY);
           continue;
         }
         const t = h1 < 0.42 ? 0 : h1 < 0.72 ? 1 : h1 < 0.86 ? 2 : 3;

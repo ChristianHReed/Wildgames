@@ -2457,8 +2457,9 @@ export function placeReason(sim: Sim, p: PlayerId, kind: BuildingKind, tx: numbe
   for (let y = ty; y < ty + spec.h; y++) {
     for (let x = tx; x < tx + spec.w; x++) {
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return "Off the field";
+      // water never clears; a tree, bush or rock only blocks until it has been used up (takenCell knows)
       const c = tileChar(x, y);
-      if (c !== "." && c !== "D") return "Blocked ground";
+      if (c === "~" || c === "F") return "Blocked ground";
       if (takenCell(sim, x, y) && !(kind === "gate" && ownWall(sim, p, x, y))) return "Blocked ground";
     }
   }
