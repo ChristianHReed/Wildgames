@@ -3,6 +3,11 @@
  * Two devices swap an invite code and a reply code, either by copy and paste (works with
  * no internet when both are on one network) or through a quick word that both type,
  * which uses the free public relay ntfy.sh only to pass the two codes across.
+ *
+ * Across the internet (different Wi-Fi, mobile data) each device first asks public STUN
+ * servers how it looks from outside, so the two can usually reach each other directly. When
+ * a network won't allow that (some phone carriers, school or work Wi-Fi), the game's
+ * messages go through Metered's free Open Relay TURN server instead.
  */
 export type Link = {
   send: (msg: unknown) => void;
@@ -15,7 +20,33 @@ export type Link = {
 
 const CHUNK = 12000;
 const MAX_MESSAGE = 4_000_000;
-const STUN = [{ urls: "stun:stun.l.google.com:19302" }];
+const STUN: RTCIceServer[] = [
+  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+  { urls: "stun:stun.cloudflare.com:3478" },
+];
+/** Open Relay's shared-secret login: anyone may make a day's pass from it */
+const RELAY_HOST = "staticauth.openrelay.metered.ca";
+const RELAY_SECRET = "openrelayprojectsecret";
+
+/** A pass for the TURN relay (the usual time-limited username and its signature), or null if this browser can't make one. */
+async function relayPass() {
+  try {
+    if (!globalThis.crypto?.subtle) return null;
+    const username = `${Math.floor(Date.now() / 1000) + 24 * 3600}:siegeparty`;
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(RELAY_SECRET), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+    const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(username));
+    return { username, credential: b64(new Uint8Array(sig)) };
+  } catch {
+    return null;
+  }
+}
+
+/** The ways to look for a path between devices: none on one network, STUN and a TURN relay across the internet. */
+async function iceServers(internet: boolean): Promise<RTCIceServer[]> {
+  if (!internet) return [];
+  const pass = await relayPass();
+  return pass ? [...STUN, { urls: [`turn:${RELAY_HOST}:80`, `turns:${RELAY_HOST}:443?transport=tcp`], ...pass }] : STUN;
+}
 
 export const canConnect = () => typeof RTCPeerConnection !== "undefined";
 
@@ -54,7 +85,7 @@ export async function unpackCode(kind: "offer" | "answer", code: string): Promis
 function gathered(pc: RTCPeerConnection) {
   return new Promise<void>((done) => {
     if (pc.iceGatheringState === "complete") return done();
-    const timer = setTimeout(done, 4000);
+    const timer = setTimeout(done, 5000);
     pc.addEventListener("icegatheringstatechange", () => {
       if (pc.iceGatheringState === "complete") {
         clearTimeout(timer);
@@ -118,11 +149,22 @@ function wrap(pc: RTCPeerConnection, dc: RTCDataChannel): Link {
   return link;
 }
 
+/** Tells when two devices could find no way to each other at all. */
+function watchFail(pc: RTCPeerConnection, onFail?: () => void) {
+  if (!onFail) return;
+  let open = false;
+  pc.addEventListener("connectionstatechange", () => {
+    if (pc.connectionState === "connected") open = true;
+    if (!open && pc.connectionState === "failed") onFail();
+  });
+}
+
 /** Host side: an invite code, then the friend's reply code completes the connection. */
-export async function invite(internet: boolean, onLink: (link: Link) => void) {
-  const pc = new RTCPeerConnection({ iceServers: internet ? STUN : [] });
+export async function invite(internet: boolean, onLink: (link: Link) => void, onFail?: () => void) {
+  const pc = new RTCPeerConnection({ iceServers: await iceServers(internet) });
   const dc = pc.createDataChannel("siege-party", { ordered: true });
   dc.onopen = () => onLink(wrap(pc, dc));
+  watchFail(pc, onFail);
   await pc.setLocalDescription(await pc.createOffer());
   await gathered(pc);
   return {
@@ -133,9 +175,10 @@ export async function invite(internet: boolean, onLink: (link: Link) => void) {
 }
 
 /** Friend side: turns an invite code into a reply code. */
-export async function join(code: string, internet: boolean, onLink: (link: Link) => void) {
+export async function join(code: string, internet: boolean, onLink: (link: Link) => void, onFail?: () => void) {
   const sdp = await unpackCode("offer", code);
-  const pc = new RTCPeerConnection({ iceServers: internet ? STUN : [] });
+  const pc = new RTCPeerConnection({ iceServers: await iceServers(internet) });
+  watchFail(pc, onFail);
   pc.ondatachannel = (e) => {
     const ready = () => onLink(wrap(pc, e.channel));
     if (e.channel.readyState === "open") ready();

@@ -7,6 +7,9 @@ import { chips, stylePicker, type Button } from "./widgets";
 
 export type Guest = { link: Link; style: number };
 /** coop: every friend helps run the host's kingdom, and the computers are the enemy */
+/** what to say when two devices on different networks can't reach each other */
+const NO_PATH = "Some networks (school or work Wi-Fi, a few phone hotspots) block game connections. Ask the host to share the word again and press Join, or try another network.";
+
 export type HostPlan = { guests: Guest[]; computers: number; level: number; style: number; coop: boolean };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => {
@@ -162,7 +165,9 @@ export function hostLobby(button: Button, begin: (plan: HostPlan) => void, back:
     pending?.cancel();
     try {
       say("Making the invite…");
-      const made = (pending = await invite(true, connected));
+      const made = (pending = await invite(true, connected, () => {
+        if (pending === made) say("A friend couldn't connect: one of the networks blocks game connections. Share the word again to try once more.");
+      }));
       const posted = await relayPost(topic, "offer", made.code);
       if (closed || pending !== made) return;
       say(`"${topic.slice(10)}" is ready. Your friend types it under Join a game.`);
@@ -209,8 +214,8 @@ export function hostLobby(button: Button, begin: (plan: HostPlan) => void, back:
   const input = wordBox("Make up a quick word");
   root.append(el("h2", "", "Host a game"), roster, picks, el("h3", "", "Invite a friend"));
   if (canConnect()) {
-    root.append(input, button("Share this word", () => void share(input.value), "needs internet"),
-      button("Use copy-and-paste codes", () => void offline(), "works with no internet on the same Wi-Fi"), codes, status);
+    root.append(input, button("Share this word", () => void share(input.value), "friends join from any Wi-Fi or mobile data"),
+      button("Use copy-and-paste codes", () => void offline(), "same Wi-Fi only, works with no internet"), codes, status);
   } else root.append(el("p", "", "This browser cannot connect devices directly."));
   root.append(startBtn, button("Back", () => {
     closed = true;
@@ -271,11 +276,13 @@ export function joinLobby(button: Button, begin: (link: Link, start: any) => voi
   async function answer(code: string, topic: string | null) {
     attempt?.cancel();
     try {
-      const made = (attempt = await join(code, !!topic, connected));
+      const made = (attempt = await join(code, !!topic, connected, () => {
+        if (!host && attempt === made) say(topic ? NO_PATH : "Couldn't connect. Copy-and-paste codes need both devices on the same Wi-Fi; for different networks use a quick word.");
+      }));
       if (topic) {
         await relayPost(topic, "answer", made.reply);
         say("Found the host. Connecting…");
-        setTimeout(() => { if (!host && attempt === made) say("Still not connected. Both devices should be on the same Wi-Fi. Press Join to try again."); }, 15000);
+        setTimeout(() => { if (!host && attempt === made) say(`Still not connected. ${NO_PATH}`); }, 20000);
       } else {
         const mine = codeBox("Your reply code", true);
         mine.value = made.reply;
@@ -303,7 +310,7 @@ export function joinLobby(button: Button, begin: (link: Link, start: any) => voi
       } catch (e) {
         say(`Quick word failed: ${why(e)}.`);
       }
-    }, "needs internet", "go"),
+    }, "from any Wi-Fi or mobile data", "go"),
     paste,
     button("Make a reply code", () => void answer(paste.value, null), "for copy-and-paste invites"),
   );

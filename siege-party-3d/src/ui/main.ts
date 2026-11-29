@@ -882,7 +882,7 @@ function menuCard(): HTMLElement {
   }
   if (page === "online") {
     heading("Play on your own devices");
-    para(`One device hosts and runs the game. Everyone else joins from theirs, up to ${MAX_SEATS} players counting computers. Best with all devices on the same Wi-Fi or hotspot.`);
+    para(`One device hosts and runs the game. Everyone else joins from theirs, up to ${MAX_SEATS} players counting computers. Friends can be anywhere: on other Wi-Fi networks or mobile data, with a quick word.`);
     card.append(button("Host a game", () => go("host"), "", "go"), button("Join a game", () => go("join")), button("Back", () => go("new")));
     return card;
   }
@@ -891,7 +891,7 @@ function menuCard(): HTMLElement {
     card.append(
       button("Play the computer", () => go("computer"), `against 1 to ${MAX_SEATS - 1}`, "go"),
       button("Share one screen", () => go("shared"), "2 to 4 players · or one kingdom together", "go"),
-      button("Play on your own devices", () => go("online"), `local online, up to ${MAX_SEATS}`, "go"),
+      button("Play on your own devices", () => go("online"), `online with friends anywhere, up to ${MAX_SEATS}`, "go"),
       button("Back", () => go("home")),
     );
     return card;
