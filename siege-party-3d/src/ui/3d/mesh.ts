@@ -4,6 +4,7 @@
  *
  * Colours: alpha 1 is an ordinary lit colour, alpha 0.25 means "the owner's colour, shaded by rgb",
  * alpha 0.5 "the owner's light colour, shaded by rgb", and alpha 0.85 glows (windows, fire).
+ * Alpha 0.12 is a material (painted shingles, cloth) washed strongly with the owner's colour, 0.06 lightly.
  */
 export type V3 = [number, number, number];
 export type Col = [number, number, number, number];
@@ -18,6 +19,8 @@ export const hex = (h: string, a = 1): Col => {
 export const team = (s = 1): Col => [s, s, s, 0.25];
 export const teamLight = (s = 1): Col => [s, s, s, 0.5];
 export const glow = (h: string): Col => hex(h, 0.85);
+/** a material in the owner's colour: strongly (painted shingles, sails) or lightly (a wash over wood) */
+export const tint = (h: string, light = false): Col => hex(h, light ? 0.06 : 0.12);
 export const shade = (c: Col, s: number): Col => [Math.min(1, c[0] * s), Math.min(1, c[1] * s), Math.min(1, c[2] * s), c[3]];
 export const mixc = (a: Col, b: Col, t: number): Col => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3]];
 
@@ -114,14 +117,17 @@ export class Mesh {
   block(cx: number, cz: number, w: number, h: number, d: number, col: Col, top: Col = col, y0 = 0) {
     return this.box(cx - w / 2, y0, cz - d / 2, cx + w / 2, y0 + h, cz + d / 2, col, top);
   }
-  /** a pitched roof along x: eaves at y0, ridge at y1; the gable ends get their own colour */
-  roof(cx: number, cz: number, w: number, d: number, y0: number, y1: number, col: Col, gable: Col, over = 0.08) {
+  /** a pitched roof along x: eaves at y0, ridge at y1; the gable ends get their own colour. Its slopes are
+   * rows of staggered shingles, each a touch lighter or darker, with boards along the edges and a cap on the ridge. */
+  roof(cx: number, cz: number, w: number, d: number, y0: number, y1: number, col: Col, gable: Col, over = 0.08, trim: Col = shade(col, 0.68)) {
     const x0 = cx - w / 2 - over;
     const x1 = cx + w / 2 + over;
     const z0 = cz - d / 2 - over;
     const z1 = cz + d / 2 + over;
-    // each slope in bands, like rows of shingles
-    const bands = Math.max(2, Math.round((y1 - y0) / 0.11));
+    const bands = Math.max(2, Math.round((y1 - y0) / 0.1));
+    const cols = Math.max(2, Math.round((x1 - x0) / 0.24));
+    const sw = (x1 - x0) / cols;
+    const seed = Math.round((cx + w) * 37 + (cz + d) * 11 + y1 * 53);
     for (let i = 0; i < bands; i++) {
       const t0 = i / bands;
       const t1 = (i + 1) / bands;
@@ -131,17 +137,46 @@ export class Mesh {
       const fb = z1 + (cz - z1) * t1;
       const ba = z0 + (cz - z0) * t0;
       const bb = z0 + (cz - z0) * t1;
-      const k = i % 2 ? 0.93 : 1;
-      this.quad([x0, ya, fa], [x1, ya, fa], [x1, yb, fb], [x0, yb, fb], shade(col, k));
-      this.quad([x1, ya, ba], [x0, ya, ba], [x0, yb, bb], [x1, yb, bb], shade(col, 0.82 * k));
+      const k = i % 2 ? 0.95 : 1;
+      // shingles staggered by half a width on every other row
+      const off = i % 2 ? sw / 2 : 0;
+      for (let j = -1; j < cols; j++) {
+        const xa = Math.max(x0, x0 + off + j * sw);
+        const xb = Math.min(x1, x0 + off + (j + 1) * sw);
+        if (xb - xa < 0.005) continue;
+        const v = 0.97 + hash(seed + i, j + 9, 7) * 0.06;
+        // each row of shingles has a darker lower lip where it overlaps the row below
+        const ym = ya + (yb - ya) * 0.28;
+        const fm = fa + (fb - fa) * 0.28;
+        const bm = ba + (bb - ba) * 0.28;
+        this.quad([xa, ya, fa], [xb, ya, fa], [xb, ym, fm], [xa, ym, fm], shade(col, 0.8 * v));
+        this.quad([xa, ym, fm], [xb, ym, fm], [xb, yb, fb], [xa, yb, fb], shade(col, k * v));
+        this.quad([xb, ya, ba], [xa, ya, ba], [xa, ym, bm], [xb, ym, bm], shade(col, 0.66 * v));
+        this.quad([xb, ym, bm], [xa, ym, bm], [xa, yb, bb], [xb, yb, bb], shade(col, 0.82 * k * v));
+      }
     }
     const gx0 = cx - w / 2;
     const gx1 = cx + w / 2;
     this.tri([gx0, y0, cz - d / 2], [gx0, y0, cz + d / 2], [gx0, y1 - 0.02, cz], gable);
     this.tri([gx1, y0, cz + d / 2], [gx1, y0, cz - d / 2], [gx1, y1 - 0.02, cz], gable);
-    // the roof's thickness along its edges
+    // the roof's thickness along its eaves, front and back
     const t = 0.05;
-    this.quad([x0, y0 - t, z1], [x1, y0 - t, z1], [x1, y0, z1], [x0, y0, z1], shade(col, 0.6));
+    const edge = shade(trim, 0.85);
+    this.quad([x0, y0 - t, z1], [x1, y0 - t, z1], [x1, y0, z1], [x0, y0, z1], edge);
+    this.quad([x1, y0 - t, z0], [x0, y0 - t, z0], [x0, y0, z0], [x1, y0, z0], edge);
+    // boards along the gable edges
+    const board = shade(gable, 0.78);
+    for (const x of [x0, x1]) {
+      const s = x === x0 ? -1 : 1;
+      const xo = x + s * 0.012;
+      this.quad([xo, y0 - t, z1], [xo, y0, z1], [xo, y1 + 0.02, cz], [xo, y1 - t + 0.02, cz], board);
+      this.quad([xo, y0, z0], [xo, y0 - t, z0], [xo, y1 - t + 0.02, cz], [xo, y1 + 0.02, cz], board);
+    }
+    // a cap along the ridge
+    const cap = trim;
+    const r = 0.045;
+    this.quad([x0 - 0.01, y1 - 0.01, cz + r], [x1 + 0.01, y1 - 0.01, cz + r], [x1 + 0.01, y1 + 0.035, cz], [x0 - 0.01, y1 + 0.035, cz], cap);
+    this.quad([x1 + 0.01, y1 - 0.01, cz - r], [x0 - 0.01, y1 - 0.01, cz - r], [x0 - 0.01, y1 + 0.035, cz], [x1 + 0.01, y1 + 0.035, cz], shade(cap, 0.85));
     return this;
   }
   /** a roof hipped on all four sides, to a ridge (or a point) */

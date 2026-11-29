@@ -222,7 +222,11 @@ void main() {
   vW = w;
   int t = int(iMisc.y + 0.5);
   vec3 col = aCol.rgb;
-  if (aCol.a < 0.4) col *= uTeam[t * 2];
+  if (aCol.a < 0.2) {
+    // a material washed with the owner's colour: painted shingles, dyed cloth
+    float l = dot(col, vec3(0.3, 0.59, 0.11));
+    col = mix(col, uTeam[t * 2] * (0.45 + l * 1.05), aCol.a < 0.09 ? 0.24 : 0.66);
+  } else if (aCol.a < 0.4) col *= uTeam[t * 2];
   else if (aCol.a < 0.7) col *= uTeam[t * 2 + 1];
   vCol = vec4(col, aCol.a > 0.8 && aCol.a < 0.9 ? 1.0 : 0.0);
   vKeep = aCol.a < 0.7 ? 1.0 : 0.0;

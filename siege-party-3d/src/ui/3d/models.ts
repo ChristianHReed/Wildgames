@@ -3,7 +3,7 @@
  * middle at the origin and their front to +z (south); units stand on the origin facing +z.
  */
 import { BUILDINGS, STYLE, type BuildingKind, type UnitKind } from "../../game/content";
-import { Mesh, glow, hash, hex, mixc, shade, team, teamLight, type Col } from "./mesh";
+import { Mesh, glow, hash, hex, mixc, shade, team, teamLight, tint, type Col } from "./mesh";
 
 // ── materials ──────────────────────────────────────────────────────────────────────
 const WOOD = hex("#b07a44");
@@ -32,6 +32,19 @@ const HAY = hex("#e8c65a");
 
 type Style = number;
 
+/** the roofs of each people: shingles, slate, felt and tile, all washed with the owner's colour so they read at a glance */
+const ROOF_FOREST = tint("#a8744a");
+const ROOF_SLATE = tint("#66717f", true);
+/** the owner's colour along ridges and eaves, and on the glazed domes of the sun people */
+const RIDGE = tint("#8a6a4a");
+const DOME = tint("#d8d4cc");
+const ROOF_FELT = tint("#e2d2b2");
+const ROOF_TILE = tint("#c87a48");
+function roofOf(style: Style) {
+  return style === STYLE.stone ? ROOF_SLATE : style === STYLE.horse ? ROOF_FELT : style === STYLE.sun ? ROOF_TILE : ROOF_FOREST;
+}
+const FLOWERS = [hex("#ff8aa8"), hex("#ffd84a"), hex("#fff4e0"), hex("#c890ff"), hex("#ff6a4a")];
+
 /** walls, roofs and trims of each people */
 function look(style: Style) {
   if (style === STYLE.stone) return { wall: STONE, wallD: STONE_D, trim: STONE_L, roof: SLATE, base: STONE_D };
@@ -45,6 +58,9 @@ function look(style: Style) {
 function door(m: Mesh, x: number, z: number, w: number, h: number, arch = false) {
   m.box(x - w / 2 - 0.03, 0, z - 0.01, x + w / 2 + 0.03, h + 0.04, z + 0.015, WOOD_DD);
   m.box(x - w / 2, 0, z, x + w / 2, h, z + 0.03, DOOR);
+  // planks on the door, and a worn stone step
+  m.box(x - 0.004, 0.02, z + 0.03, x + 0.004, h - 0.02, z + 0.034, shade(DOOR, 0.8));
+  m.box(x - w / 2 - 0.05, 0, z, x + w / 2 + 0.05, 0.035, z + 0.1, STONE_D, STONE);
   if (arch) m.cyl(x, z + 0.015, h - 0.01, h + 0.02, w / 2, w / 2, 6, DOOR, DOOR);
   m.box(x + w * 0.22, h * 0.45, z + 0.03, x + w * 0.32, h * 0.52, z + 0.045, GOLD_D);
 }
@@ -52,6 +68,31 @@ function door(m: Mesh, x: number, z: number, w: number, h: number, arch = false)
 function win(m: Mesh, x: number, y: number, z: number, w = 0.13, h = 0.16, frame: Col = WOOD_DD) {
   m.box(x - w / 2 - 0.025, y - 0.025, z - 0.005, x + w / 2 + 0.025, y + h + 0.025, z + 0.02, frame);
   m.box(x - w / 2, y, z, x + w / 2, y + h, z + 0.03, WINDOW);
+  // the bars across it, and a sill
+  m.box(x - 0.006, y, z + 0.03, x + 0.006, y + h, z + 0.036, frame);
+  m.box(x - w / 2, y + h * 0.5 - 0.006, z + 0.03, x + w / 2, y + h * 0.5 + 0.006, z + 0.036, frame);
+  m.box(x - w / 2 - 0.035, y - 0.04, z, x + w / 2 + 0.035, y - 0.015, z + 0.05, shade(frame, 1.25));
+  if (frame === WOOD_DD) {
+    // shutters, opened back, and on most windows a box of flowers
+    for (const s of [-1, 1]) m.box(x + s * (w / 2 + 0.03) - 0.025, y - 0.01, z + 0.005, x + s * (w / 2 + 0.03) + 0.025, y + h + 0.01, z + 0.03, tint("#8a5a30", true));
+    if (hash(Math.round(x * 100), Math.round(y * 100), Math.round(z * 100)) < 0.7) flowerBox(m, x, y - 0.04, z + 0.03, w + 0.06);
+  }
+}
+/** a box of flowers under a window, its front face at z */
+function flowerBox(m: Mesh, x: number, y: number, z: number, w: number) {
+  m.box(x - w / 2, y - 0.06, z, x + w / 2, y, z + 0.06, WOOD_D, hex("#5a3a1e"));
+  const n = Math.max(3, Math.round(w / 0.045));
+  const c = FLOWERS[Math.floor(hash(Math.round(x * 50), Math.round(z * 50), 5) * FLOWERS.length)]!;
+  for (let i = 0; i < n; i++) {
+    const fx = x - w / 2 + 0.02 + (i / (n - 1)) * (w - 0.04);
+    m.ball(fx, y + 0.02, z + 0.03, 0.022, i % 2 ? hex("#5a9a3a") : c, 0, i + 3, 2, 5);
+  }
+}
+/** a lamp on a bracket beside a door, lit from dusk */
+function wallLamp(m: Mesh, x: number, y: number, z: number) {
+  m.box(x - 0.01, y, z, x + 0.01, y + 0.012, z + 0.07, DARK);
+  m.block(x, z + 0.07, 0.05, 0.065, 0.05, glow("#ffc65a"), glow("#ffe9a8"), y - 0.07);
+  m.block(x, z + 0.07, 0.065, 0.02, 0.065, DARK, DARK, y - 0.01);
 }
 /** a window on a side face (x = constant, facing out along +x or -x) */
 function winSide(m: Mesh, x: number, y: number, z: number, out: number, w = 0.13, h = 0.16) {
@@ -139,7 +180,7 @@ function roundTower(m: Mesh, x: number, z: number, r: number, h: number, style: 
   if (style === STYLE.horse) {
     m.cyl(x, z, 0, h, r, r * 0.92, 6, WOOD, WOOD_D);
     for (let y = 0.15; y < h; y += 0.22) m.cyl(x, z, y, y + 0.03, r * 1.01, r * 1.01, 6, WOOD_DD, null);
-    m.cyl(x, z, h, h + r * 2.2, r * 1.25, 0, 6, team(1));
+    m.cyl(x, z, h, h + r * 2.2, r * 1.25, 0, 6, ROOF_FELT);
     if (flag) pennant(m, x, z, h + r * 2.2 - 0.05, 0.3, 0.2);
     return;
   }
@@ -156,11 +197,11 @@ function roundTower(m: Mesh, x: number, z: number, r: number, h: number, style: 
     if (flag) m.flag(x, z, h + 0.08, 0.5, 0.26);
   } else if (style === STYLE.sun) {
     m.cyl(x, z, h, h + 0.06, r * 1.12, r * 1.12, 8, TILE_BLUE, SANDSTONE);
-    m.ball(x, h + 0.06, z, r * 1.02, team(1), 0, 3, 3, 8, 1.1);
+    m.ball(x, h + 0.06, z, r * 1.02, DOME, 0, 3, 3, 8, 1.1);
     m.block(x, z, 0.03, 0.22, 0.03, GOLD_D, GOLD, h + 0.06 + r * 1.05);
     m.ball(x, h + 0.3 + r * 1.05, z, 0.04, GOLD, 0, 1, 2, 5);
   } else {
-    m.cyl(x, z, h, h + r * 2.4, r * 1.3, 0, 8, team(1));
+    m.cyl(x, z, h, h + r * 2.4, r * 1.3, 0, 8, ROOF_FOREST);
     if (flag) m.flag(x, z, h + r * 2.4 - 0.05, 0.3, 0.22);
   }
 }
@@ -178,7 +219,14 @@ function house(m: Mesh, style: Style, w: number, d: number, h: number, big = fal
       const a = (i / 10) * Math.PI * 2;
       m.block(Math.cos(a) * r * 1.01, Math.sin(a) * r * 1.01, 0.025, h * 0.62, 0.025, WOOD_D);
     }
-    m.cyl(0, 0, h * 0.62, h * 1.02, r * 1.08, r * 0.2, 10, teamLight(0.9), null);
+    m.cyl(0, 0, h * 0.62, h * 1.02, r * 1.08, r * 0.2, 10, ROOF_FELT, null);
+    // the ropes that hold the felt down
+    for (let i = 0; i < 10; i += 2) {
+      const a = (i / 10) * Math.PI * 2 + 0.31;
+      m.push().turn(-a);
+      m.quad([r * 1.08 + 0.004, h * 0.62 + 0.005, -0.012], [r * 1.08 + 0.004, h * 0.62 + 0.005, 0.012], [r * 0.2 + 0.004, h * 1.02 + 0.005, 0.012], [r * 0.2 + 0.004, h * 1.02 + 0.005, -0.012], hex("#8a5a30"));
+      m.pop();
+    }
     m.cyl(0, 0, h * 1.02, h * 1.08, r * 0.22, r * 0.18, 10, WOOD_DD, DARK);
     m.box(-0.12, 0, r - 0.06, 0.12, h * 0.46, r + 0.04, WOOD_D);
     m.box(-0.09, 0, r + 0.04, 0.09, h * 0.42, r + 0.06, hex("#b03a2a"));
@@ -204,10 +252,21 @@ function house(m: Mesh, style: Style, w: number, d: number, h: number, big = fal
     const top = 0.16 + h * 0.62;
     const dr = Math.min(w, d) * 0.32;
     m.cyl(0, 0, top, top + 0.08, dr * 1.05, dr * 1.05, 10, SANDSTONE, SANDSTONE);
-    m.ball(0, top + 0.08, 0, dr, team(1), 0, 2, 4, 10, 1.05);
+    m.ball(0, top + 0.08, 0, dr, DOME, 0, 2, 4, 10, 1.05);
     m.block(0, 0, 0.025, 0.2, 0.025, GOLD_D, GOLD, top + 0.08 + dr);
+    // a low wall round the flat roof, and pots of greenery up there
+    const rw = w * 0.96 / 2;
+    const rd = d * 0.96 / 2;
+    m.box(-rw, top - 0.06, rd - 0.05, rw, top + 0.04, rd, PLASTER, SANDSTONE);
+    m.box(-rw, top - 0.06, -rd, rw, top + 0.04, -rd + 0.05, PLASTER, SANDSTONE);
+    m.box(-rw, top - 0.06, -rd, -rw + 0.05, top + 0.04, rd, PLASTER, SANDSTONE);
+    m.box(rw - 0.05, top - 0.06, -rd, rw, top + 0.04, rd, PLASTER, SANDSTONE);
+    for (const [px, pz] of [[rw - 0.14, rd - 0.14], [-rw + 0.14, rd - 0.14]] as const) {
+      m.cyl(px, pz, top - 0.06, top + 0.06, 0.05, 0.06, 6, hex("#c9713a"), hex("#5a3a1e"));
+      m.ball(px, top + 0.12, pz, 0.08, hex("#5a9a3a"), 0.2, Math.round(px * 40), 2, 6);
+    }
     if (big) {
-      m.ball(w * 0.3, top, -d * 0.25, dr * 0.6, team(0.9), 0, 5, 4, 10, 1.05);
+      m.ball(w * 0.3, top, -d * 0.25, dr * 0.6, DOME, 0, 5, 4, 10, 1.05);
       m.block(-w * 0.32, -d * 0.3, 0.16, 0.5, 0.16, PLASTER, TILE_BLUE, top);
     }
     m.block(-w * 0.4, d * 0.5, 0.14, 0.16, 0.14, hex("#c9713a"), hex("#5a8a3a"));
@@ -226,13 +285,30 @@ function house(m: Mesh, style: Style, w: number, d: number, h: number, big = fal
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.block((sx * w * 0.9) / 2, (sz * d * 0.84) / 2, 0.08, wallH, 0.08, WOOD_D, PLANK, 0.1);
   } else {
     m.block(0, 0, w * 0.9, wallH, d * 0.84, STONE, STONE, 0.1);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.block((sx * w * 0.9) / 2, (sz * d * 0.84) / 2, 0.1, wallH + 0.02, 0.1, STONE_L, STONE_L, 0.1);
+    // corner stones, and a few stones standing out of the walls
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (let y = 0.1; y < wallH + 0.05; y += 0.14) {
+      const big = (Math.round(y * 7) % 2) === 0;
+      m.box(sx * w * 0.45 - (sx > 0 ? (big ? 0.1 : 0.06) : -0.0) - (sx < 0 ? 0.03 : 0), y, sz * d * 0.42 - (sz > 0 ? 0.06 : -0.0) - (sz < 0 ? 0.03 : 0), sx * w * 0.45 + (sx < 0 ? (big ? 0.1 : 0.06) : 0) + (sx > 0 ? 0.03 : 0), y + 0.12, sz * d * 0.42 + (sz < 0 ? 0.06 : 0) + (sz > 0 ? 0.03 : 0), STONE_L, STONE_L);
+    }
+    for (let i = 0; i < 7; i++) {
+      const sx = -w * 0.4 + hash(i, 3, 17) * w * 0.8;
+      const sy = 0.16 + hash(i, 4, 17) * (wallH - 0.15);
+      m.box(sx - 0.05, sy, d * 0.42, sx + 0.05, sy + 0.06, d * 0.43, i % 2 ? STONE_D : STONE_L);
+    }
   }
   const eave = 0.1 + wallH;
-  const roofC = style === STYLE.stone ? SLATE : team(1);
-  m.roof(0, 0, w * 0.9, d * 0.84, eave, eave + h * 0.5, roofC, style === STYLE.stone ? STONE : WOOD, 0.1);
-  m.box(-w * 0.47, eave + h * 0.5 - 0.02, -0.03, w * 0.47, eave + h * 0.5 + 0.03, 0.03, shade(style === STYLE.stone ? SLATE : team(1), 0.7));
+  const roofC = roofOf(style);
+  m.roof(0, 0, w * 0.9, d * 0.84, eave, eave + h * 0.5, roofC, style === STYLE.stone ? STONE : WOOD, 0.1, style === STYLE.stone ? RIDGE : shade(roofC, 0.7));
   door(m, w * 0.12, d * 0.42, 0.2, wallH * 0.82);
+  wallLamp(m, w * 0.12 + 0.17, wallH * 0.82 + 0.06, d * 0.42);
+  // firewood stacked against the side, and a little bench by the door
+  if (style === STYLE.forest) {
+    m.push().move(w * 0.47, 0, -d * 0.1).turn(Math.PI / 2).size(0.7);
+    logs(m, 0, 0, 5);
+    m.pop();
+  }
+  m.block(-w * 0.12, d * 0.48, 0.3, 0.07, 0.08, WOOD, PLANK);
+  for (const s of [-1, 1]) m.block(-w * 0.12 + s * 0.12, d * 0.48, 0.03, 0.06, 0.06, WOOD_DD);
   win(m, -w * 0.24, wallH * 0.42, d * 0.42);
   m.push().turn(Math.PI);
   win(m, -w * 0.2, wallH * 0.42, d * 0.42);
@@ -313,12 +389,12 @@ function hall(m: Mesh, style: Style, age: number) {
     door(m, 0, 1.16, 0.34, 0.6, true);
     for (const x of [-0.6, 0.6]) win(m, x, 0.5, 1.16, 0.14, 0.22, SANDSTONE);
     m.cyl(0, 0.05, 1.33, 1.45, 0.62, 0.62, 12, SANDSTONE, SANDSTONE);
-    m.ball(0, 1.45, 0.05, 0.6, team(1), 0, 2, 4, 12, 1.1);
+    m.ball(0, 1.45, 0.05, 0.6, DOME, 0, 2, 4, 12, 1.1);
     m.block(0, 0.05, 0.04, 0.35, 0.04, GOLD_D, GOLD, 2.1);
     m.ball(0, 2.47, 0.05, 0.06, GOLD, 0, 1, 2, 6);
     for (const [x, z] of [[-1.05, -0.85], [1.05, -0.85]] as const) {
       m.block(x, z, 0.3, 1.6, 0.3, PLASTER, TILE_BLUE, 0.08);
-      m.ball(x, 1.68, z, 0.18, team(0.9), 0, 7, 3, 8, 1.2);
+      m.ball(x, 1.68, z, 0.18, DOME, 0, 7, 3, 8, 1.2);
     }
     m.flag(1.25, 1.2, 0, 1.0, 0.32);
     ageTrim(m, style, 2.4, 2.1, 1.3, age);
@@ -331,7 +407,7 @@ function hall(m: Mesh, style: Style, age: number) {
     merlons(m, -1.22, -1.12, 1.22, 0.92, 1.43, STONE_L, 0.24, 0.13);
     for (const [x, z] of [[-1.15, -1.0], [1.15, -1.0], [-1.15, 0.8], [1.15, 0.8]] as const) merlons(m, x - 0.21, z - 0.21, x + 0.21, z + 0.21, 1.73, STONE_L, 0.21, 0.1);
     m.block(0, -0.3, 1.2, 0.55, 1.0, STONE_D, STONE_D, 1.43);
-    m.hip(0, -0.3, 1.2, 1.0, 1.98, 2.45, SLATE, 0.06);
+    m.hip(0, -0.3, 1.2, 1.0, 1.98, 2.45, ROOF_SLATE, 0.06);
     m.flag(0, -0.3, 2.4, 0.5, 0.36);
     door(m, 0, 0.96, 0.4, 0.62, true);
     banner(m, -0.62, 0.97, 1.25, 0.28, 0.48);
@@ -349,8 +425,7 @@ function hall(m: Mesh, style: Style, age: number) {
     m.box(-1.15, y, 0.74, 1.15, y + 0.035, 0.76, WOOD_D);
   }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.block(sx * 1.15, -0.15 + sz * 0.9, 0.12, 0.8, 0.12, WOOD_DD, PLANK, 0.22);
-  m.roof(0, -0.15, 2.3, 1.8, 0.97, 1.95, team(1), WOOD, 0.14);
-  m.box(-1.25, 1.93, -0.19, 1.25, 2.0, -0.11, shade(team(1), 0.65));
+  m.roof(0, -0.15, 2.3, 1.8, 0.97, 1.95, ROOF_FOREST, WOOD, 0.14);
   // crossed gable horns
   for (const sx of [-1, 1]) {
     m.push().move(sx * 1.18, 1.95, -0.15);
@@ -361,9 +436,10 @@ function hall(m: Mesh, style: Style, age: number) {
   // the porch
   m.block(0, 0.92, 1.3, 0.06, 0.5, PLANK, PLANK, 0.1);
   for (const x of [-0.6, 0.6]) m.block(x, 1.12, 0.07, 0.62, 0.07, WOOD_DD, WOOD_DD, 0.16);
-  m.roof(0, 0.92, 1.4, 0.55, 0.78, 1.02, team(0.9), WOOD, 0.06);
+  m.roof(0, 0.92, 1.4, 0.55, 0.78, 1.02, ROOF_FOREST, WOOD, 0.06);
   door(m, 0, 0.76, 0.36, 0.55);
   for (const x of [-0.8, 0.8]) win(m, x, 0.45, 0.76, 0.15, 0.2);
+  for (const x of [-0.6, 0.6]) wallLamp(m, x + (x < 0 ? 0.09 : -0.09), 0.62, 1.12);
   chimney(m, 0.7, -0.6, 1.3, 0.85);
   m.flag(-1.3, 1.25, 0, 1.15, 0.34);
   barrel(m, 1.25, 1.15);
@@ -392,8 +468,7 @@ function range(m: Mesh, style: Style, age: number) {
   m.block(-0.55, -0.35, 1.7, 0.08, 1.1, PLANK, PLANK);
   for (const x of [-1.3, 0.2]) for (const z of [-0.8, 0.1]) m.block(x, z, 0.08, 0.8, 0.08, WOOD_D, WOOD_D, 0.08);
   m.box(-1.4, 0.08, -0.85, 0.3, 0.88, -0.78, L.wall);
-  const rc = style === STYLE.stone ? SLATE : team(1);
-  m.roof(-0.55, -0.35, 1.7, 1.1, 0.88, 1.25, rc, L.wall, 0.08);
+  m.roof(-0.55, -0.35, 1.7, 1.1, 0.88, 1.25, roofOf(style), L.wall, 0.08);
   for (let i = 0; i < 3; i++) {
     const x = -0.9 + i * 0.6;
     m.cyl(x, 0.55, 0, 0.04, 0.15, 0.15, 8, WOOD_D, WOOD_D);
@@ -418,7 +493,8 @@ function stable(m: Mesh, style: Style, age: number) {
   const L = look(style);
   m.block(-0.45, -0.3, 1.9, 0.08, 1.2, L.base, L.base);
   m.block(-0.45, -0.3, 1.8, 0.62, 1.1, style === STYLE.horse ? WOOD : L.wall, style === STYLE.horse ? WOOD : L.wall, 0.08);
-  const rc = style === STYLE.stone ? SLATE : style === STYLE.forest ? THATCH : team(1);
+  // the forest people thatch their stables
+  const rc = style === STYLE.forest ? tint("#d8b468", true) : roofOf(style);
   m.roof(-0.45, -0.3, 1.8, 1.1, 0.7, 1.15, rc, WOOD_D, 0.1);
   for (const x of [-1.05, -0.45, 0.15]) {
     m.box(x - 0.2, 0.08, 0.26, x + 0.2, 0.5, 0.27, WOOD_DD);
@@ -443,8 +519,7 @@ function workshop(m: Mesh, style: Style, age: number) {
   m.block(-0.4, -0.25, 2.0, 0.08, 1.3, PLANK, PLANK);
   for (const x of [-1.3, -0.4, 0.5]) for (const z of [-0.8, 0.3]) m.block(x, z, 0.09, 0.9, 0.09, WOOD_D, WOOD_D, 0.08);
   m.box(-1.35, 0.08, -0.85, 0.55, 0.98, -0.78, L.wall);
-  const rc = style === STYLE.stone ? SLATE : team(1);
-  m.roof(-0.4, -0.25, 1.9, 1.2, 0.98, 1.35, rc, L.wall, 0.1);
+  m.roof(-0.4, -0.25, 1.9, 1.2, 0.98, 1.35, roofOf(style), L.wall, 0.1);
   // a big wheel, a log on trestles and a crane
   m.push().move(-0.8, 0.28, 0.1).tipZ(Math.PI / 2);
   m.cyl(0, 0, -0.04, 0.04, 0.26, 0.26, 10, WOOD, WOOD_D);
@@ -492,8 +567,7 @@ function store(m: Mesh, style: Style, age: number) {
   m.block(0, -0.25, 1.7, 0.7, 1.0, L.wall, L.wall, 0.1);
   // an open front under a deep roof
   for (const x of [-0.8, 0, 0.8]) m.block(x, 0.38, 0.08, 0.72, 0.08, WOOD_D, WOOD_D, 0.1);
-  const rc = style === STYLE.stone ? SLATE : style === STYLE.forest ? team(1) : style === STYLE.sun ? SANDSTONE : team(1);
-  m.roof(0, -0.05, 1.8, 1.25, 0.82, 1.3, rc, L.wall, 0.08);
+  m.roof(0, -0.05, 1.8, 1.25, 0.82, 1.3, roofOf(style), L.wall, 0.08);
   m.box(-0.75, 0.1, 0.25, 0.75, 0.75, 0.27, DARK);
   crate(m, -0.5, 0.4, 0.2, 0.1);
   crate(m, -0.25, 0.42, 0.18, 0.1);
@@ -530,8 +604,7 @@ function tower(m: Mesh, style: Style) {
       for (const [x, z] of [[-0.52 + t * 1.04, 0.52], [-0.52 + t * 1.04, -0.52], [0.52, -0.52 + t * 1.04], [-0.52, -0.52 + t * 1.04]] as const)
         m.block(x, z, 0.07, 0.32, 0.07, WOOD, PLANK, top + 0.08);
     }
-    const rc = style === STYLE.horse ? team(1) : team(1);
-    m.cyl(0, 0, top + 0.5, top + 1.05, 0.85, 0, 4, rc, null, Math.PI / 4);
+    m.cyl(0, 0, top + 0.5, top + 1.05, 0.85, 0, 4, roofOf(style), null, Math.PI / 4);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.block(sx * 0.48, sz * 0.48, 0.06, 0.5, 0.06, WOOD_D, WOOD_D, top + 0.08);
     m.flag(0, 0, top + 1.0, 0.4, 0.26);
     return;
@@ -544,10 +617,14 @@ function farm(m: Mesh) {
   for (let i = 0; i < 6; i++) {
     const z = -0.78 + i * 0.31;
     m.box(-0.84, 0.05, z - 0.07, 0.84, 0.09, z + 0.07, hex("#7a5228"), hex("#a87a44"));
-    for (let k = 0; k < 9; k++) {
-      const x = -0.78 + k * 0.195 + (i % 2) * 0.08;
-      const hgt = 0.17 + hash(i, k, 9) * 0.07;
-      m.block(x, z, 0.09, hgt, 0.09, hex("#d8b048"), hex("#f2d56a"), 0.08);
+    // tufts of ripening wheat, golden at the tips
+    for (let k = 0; k < 10; k++) {
+      const x = -0.8 + k * 0.175 + (i % 2) * 0.08;
+      if (x > 0.84) continue;
+      const hgt = 0.16 + hash(i, k, 9) * 0.08;
+      const c = mixc(hex("#b8b048"), hex("#e8c65a"), hash(i, k, 4));
+      m.cyl(x, z, 0.08, 0.08 + hgt * 0.6, 0.055, 0.045, 5, shade(c, 0.85), null, k);
+      m.cyl(x, z, 0.08 + hgt * 0.6, 0.08 + hgt, 0.045, 0.0, 5, hex("#f2d56a"), null, k);
     }
   }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.block(sx * 0.93, sz * 0.93, 0.07, 0.2, 0.07, WOOD_D, team(1));
@@ -570,7 +647,7 @@ function dock(m: Mesh, style: Style) {
   m.push().move(-0.45, y, -0.45);
   const L = look(style);
   m.block(0, 0, 0.8, 0.55, 0.7, style === STYLE.forest ? WOOD : L.wall, L.wall);
-  m.roof(0, 0, 0.8, 0.7, 0.55, 0.85, style === STYLE.stone ? SLATE : team(1), style === STYLE.forest ? WOOD : L.wall, 0.06);
+  m.roof(0, 0, 0.8, 0.7, 0.55, 0.85, roofOf(style), style === STYLE.forest ? WOOD : L.wall, 0.06);
   door(m, 0.15, 0.35, 0.16, 0.35);
   m.pop();
   m.block(0.65, -0.6, 0.08, 1.2, 0.08, WOOD_D, WOOD_D, y);
@@ -661,7 +738,7 @@ function castle(m: Mesh, style: Style) {
   for (let x = -0.22; x <= 0.23; x += 0.11) m.box(x - 0.015, 0.08, 1.81, x + 0.015, 0.95, 1.83, IRON);
   for (let y = 0.25; y < 0.9; y += 0.18) m.box(-0.27, y, 1.81, 0.27, y + 0.03, 1.83, IRON);
   if (!horse) merlons(m, -0.45, 1.3, 0.45, 1.8, 1.43, wallTop, 0.2, 0.11);
-  else m.roof(0, 1.55, 0.9, 0.5, 1.43, 1.75, team(1), WOOD, 0.06);
+  else m.roof(0, 1.55, 0.9, 0.5, 1.43, 1.75, ROOF_FELT, WOOD, 0.06);
   banner(m, -0.3, 1.81, 1.3, 0.18, 0.34);
   banner(m, 0.3, 1.81, 1.3, 0.18, 0.34);
   // corner towers
@@ -671,14 +748,14 @@ function castle(m: Mesh, style: Style) {
     m.block(0, -0.3, 1.6, 1.8, 1.5, PLASTER, PLASTER, 0.08);
     m.block(0, -0.3, 1.7, 0.08, 1.6, TILE_BLUE, SANDSTONE, 1.88);
     m.cyl(0, -0.3, 1.96, 2.06, 0.6, 0.6, 12, SANDSTONE, SANDSTONE);
-    m.ball(0, 2.06, -0.3, 0.58, team(1), 0, 11, 4, 12, 1.15);
+    m.ball(0, 2.06, -0.3, 0.58, DOME, 0, 11, 4, 12, 1.15);
     m.block(0, -0.3, 0.04, 0.4, 0.04, GOLD_D, GOLD, 2.7);
     m.ball(0, 3.12, -0.3, 0.07, GOLD, 0, 1, 2, 6);
     for (const x of [-0.45, 0, 0.45]) win(m, x, 1.2, 0.455, 0.12, 0.22, SANDSTONE);
   } else if (horse) {
     m.cyl(0, -0.3, 0.08, 1.4, 0.85, 0.85, 12, FELT, FELT);
     m.cyl(0, -0.3, 0.7, 0.85, 0.855, 0.855, 12, team(1), null);
-    m.cyl(0, -0.3, 1.4, 2.6, 0.95, 0.12, 12, teamLight(0.9), null);
+    m.cyl(0, -0.3, 1.4, 2.6, 0.95, 0.12, 12, ROOF_FELT, null);
     m.flag(0, -0.3, 2.55, 0.7, 0.4);
   } else {
     m.block(0, -0.3, 1.5, 2.1, 1.4, STONE, STONE, 0.08);
@@ -689,7 +766,7 @@ function castle(m: Mesh, style: Style) {
       m.block(0, -0.3, 1.6, 0.1, 1.5, STONE_L, STONE_L, 2.08);
       m.flag(0, -0.3, 2.18, 0.8, 0.45);
     } else {
-      m.roof(0, -0.3, 1.5, 1.4, 2.18, 3.0, team(1), STONE, 0.1);
+      m.roof(0, -0.3, 1.5, 1.4, 2.18, 3.0, ROOF_FOREST, STONE, 0.1);
       m.flag(0.7, -0.3, 2.9, 0.45, 0.3);
     }
     banner(m, 0, 0.42, 1.95, 0.4, 0.62);
@@ -960,19 +1037,32 @@ export function personModel(kind: UnitKind, style: Style, skin: number, tool: To
     m.block(side * 0.045, 0.012, 0.07, 0.05, 0.1, hex("#3a2418"), hex("#3a2418"));
   }
   m.part = 0;
-  // body
-  m.block(0, 0, 0.2, 0.2, 0.15, cloth, cloth, 0.19);
-  m.block(0, 0, 0.215, 0.035, 0.16, hex("#5a3a1e"), hex("#5a3a1e"), 0.24);
-  if (armed && style === STYLE.stone) m.block(0, 0, 0.205, 0.08, 0.155, IRON, hex("#8a8e92"), 0.31);
+  // body: a tunic flaring a little at the hem, belted
+  m.push().size(1, 1, 0.78);
+  m.cyl(0, 0, 0.17, 0.25, 0.122, 0.108, 8, cloth, null, Math.PI / 8);
+  m.cyl(0, 0, 0.25, 0.4, 0.108, 0.098, 8, cloth, shade(cloth, 1.08), Math.PI / 8);
+  m.cyl(0, 0, 0.245, 0.275, 0.113, 0.113, 8, hex("#5a3a1e"), null, Math.PI / 8);
+  m.pop();
+  m.block(0, 0.084, 0.03, 0.03, 0.01, GOLD_D, GOLD_D, 0.245);
+  if (armed && style === STYLE.stone) {
+    m.push().size(1, 1, 0.78);
+    m.cyl(0, 0, 0.3, 0.4, 0.106, 0.1, 8, IRON, hex("#8a8e92"), Math.PI / 8);
+    m.pop();
+  }
   // the far arm
   m.block(-0.12, 0, 0.05, 0.17, 0.06, shade(cloth, 0.9), shade(cloth, 0.9), 0.23);
   m.block(-0.12, 0, 0.05, 0.04, 0.05, SKIN[skin]!, SKIN[skin]!, 0.2);
-  // head
-  m.block(0, 0, 0.15, 0.15, 0.14, SKIN[skin]!, SKIN[skin]!, 0.41);
-  m.box(-0.04, 0.48, 0.07, -0.015, 0.5, 0.072, DARK);
-  m.box(0.015, 0.48, 0.07, 0.04, 0.5, 0.072, DARK);
-  m.box(-0.078, 0.41, -0.072, 0.078, 0.56, -0.02, hex(skin === 2 ? "#2a1a10" : "#6a4426"));
-  hat(m, style, armed, 0.56);
+  // a round head, a little big for the body, with hair, eyes and rosy cheeks
+  const hair = hex(skin === 2 ? "#2a1a10" : skin === 1 ? "#4a2e1a" : "#8a5a2e");
+  m.block(0, 0, 0.06, 0.03, 0.06, SKIN[skin]!, SKIN[skin]!, 0.39);
+  m.ball(0, 0.49, 0, 0.098, SKIN[skin]!, 0.04, 40 + skin, 3, 8);
+  // hair over the top and back, leaving the face clear
+  m.ball(0, 0.525, -0.03, 0.09, hair, 0.08, 50 + skin, 3, 8, 0.88);
+  m.box(-0.07, 0.535, 0.045, 0.07, 0.565, 0.075, hair);
+  m.box(-0.04, 0.48, 0.084, -0.018, 0.505, 0.096, DARK);
+  m.box(0.018, 0.48, 0.084, 0.04, 0.505, 0.096, DARK);
+  for (const sx of [-1, 1]) m.box(sx * 0.055 - 0.015, 0.455, 0.075, sx * 0.055 + 0.015, 0.47, 0.088, hex("#e89a8a"));
+  hat(m, style, armed, 0.57);
   // things on the back
   if (kind === "archer") {
     m.push().move(0.03, 0.3, -0.1).tipX(0.3);
@@ -1049,14 +1139,31 @@ export function riderModel(style: Style, skin: number): Mesh {
     m.block(x, z, 0.07, 0.05, 0.08, DARK, DARK);
   }
   m.part = 0;
-  m.block(0, 0, 0.2, 0.2, 0.52, coat, coat, 0.28);
-  m.push().move(0, 0.42, 0.24).tipX(-0.6);
-  m.block(0, 0, 0.12, 0.26, 0.13, coat, coat);
+  m.push().move(0, 0.39, 0).size(0.12, 0.12, 0.29);
+  m.ball(0, 0, 0, 1, coat, 0.06, 71, 3, 8);
   m.pop();
-  m.block(0, 0.42, 0.11, 0.1, 0.22, coat, coat, 0.58);
-  m.block(0, 0.3, 0.06, 0.18, 0.12, DARK, DARK, 0.5);
-  m.box(-0.03, 0.3, -0.33, 0.03, 0.46, -0.26, DARK);
-  m.block(0, 0, 0.22, 0.04, 0.2, team(1), team(1), 0.47);
+  m.push().move(0, 0.42, 0.24).tipX(-0.6);
+  m.block(0, 0, 0.11, 0.26, 0.12, coat, coat);
+  // the mane down the neck
+  m.block(0, -0.06, 0.035, 0.28, 0.05, DARK, DARK, 0.02);
+  m.pop();
+  m.push().move(0, 0.6, 0.36).tipX(0.5);
+  m.block(0, 0, 0.1, 0.09, 0.2, coat, coat, -0.04);
+  m.block(0, 0.08, 0.08, 0.06, 0.06, shade(coat, 0.7), shade(coat, 0.7), -0.03);
+  for (const s of [-1, 1]) m.tri([s * 0.035, 0.04, -0.08], [s * 0.05, 0.12, -0.09], [s * 0.02, 0.05, -0.04], shade(coat, 0.85));
+  m.pop();
+  // a swishing tail
+  m.part = 4.5;
+  m.push().move(0, 0.42, -0.27).tipX(0.5);
+  m.block(0, 0, 0.05, 0.05, 0.05, DARK, DARK, -0.22);
+  m.block(0, 0, 0.035, 0.22, 0.045, DARK, DARK, -0.2);
+  m.pop();
+  m.part = 0;
+  // the saddle cloth in the owner's colour, with a pale edge
+  m.push().size(1, 1, 1);
+  m.box(-0.13, 0.36, -0.12, 0.13, 0.5, 0.1, tint("#e8dcc0"), tint("#e8dcc0"));
+  m.box(-0.135, 0.36, -0.125, 0.135, 0.385, 0.105, teamLight(1), teamLight(1));
+  m.pop();
   // the rider
   m.push().move(0, 0.42, -0.02).size(0.95);
   m.block(0, 0, 0.2, 0.2, 0.15, team(1), team(1), 0.05);
@@ -1114,21 +1221,43 @@ function hull(m: Mesh, l: number, w: number, h: number, c: Col = WOOD) {
   const deck = top.map(([x, , z]) => [x * 0.92, y0 + h - 0.02, z * 0.95] as [number, number, number]);
   const deckFull: [number, number, number][] = [...deck, ...deck.slice(1, -1).reverse().map(([x, y, z]) => [-x, y, z] as [number, number, number])];
   m.poly(deckFull, PLANK);
-  // a coloured stripe along the top
+  // a coloured stripe along the top, a rail above it, and a dark band at the waterline
   for (let i = 0; i < pts.length - 1; i++)
     for (const s of [1, -1]) {
       const a = top[i]!, b = top[i + 1]!;
       m.quad([a[0] * s * 1.01, a[1], a[2]], [b[0] * s * 1.01, b[1], b[2]], [b[0] * s * 1.01, b[1] - 0.04, b[2]], [a[0] * s * 1.01, a[1] - 0.04, a[2]], team(1));
+      m.quad([a[0] * s * 1.0, a[1] + 0.045, a[2]], [b[0] * s * 1.0, b[1] + 0.045, b[2]], [b[0] * s * 1.0, b[1], b[2]], [a[0] * s * 1.0, a[1], a[2]], shade(c, 1.15));
+      const lo = (p: [number, number, number], k: number) => [p[0] * s * (0.66 + 0.34 * k) * 1.01, y0 + h * k, p[2]] as [number, number, number];
+      const a2 = bot[i]!, b2 = bot[i + 1]!;
+      void a2; void b2;
+      m.quad(lo(a, 0.32), lo(b, 0.32), lo(b, 0.22), lo(a, 0.22), hex("#4a3424"));
     }
+  // a bowsprit
+  m.push().move(0, y0 + h - 0.02, l / 2 + 0.05).tipX(-1.25);
+  m.cyl(0, 0, 0, 0.2, 0.018, 0.01, 5, WOOD_D, null);
+  m.pop();
 }
 function sail(m: Mesh, z: number, y0: number, h: number, w: number) {
   m.cyl(0, z, y0, y0 + h + 0.15, 0.025, 0.02, 5, WOOD_D, null);
   m.box(-w / 2 - 0.05, y0 + h - 0.02, z - 0.02, w / 2 + 0.05, y0 + h + 0.02, z + 0.02, WOOD_D);
+  m.box(-w / 2 * 0.95 - 0.03, y0 + 0.1, z + 0.04, w / 2 * 0.95 + 0.03, y0 + 0.13, z + 0.08, WOOD_D);
+  // a sail of stripes, cream and the owner's colour, bellied out a little in the middle
   m.part = 5;
-  m.quad([-w / 2, y0 + h, z + 0.01], [w / 2, y0 + h, z + 0.01], [w / 2 * 0.95, y0 + 0.12, z + 0.06], [-w / 2 * 0.95, y0 + 0.12, z + 0.06], hex("#f6ecd6"));
-  m.quad([-w / 2 * 0.5, y0 + h * 0.75, z + 0.02], [w / 2 * 0.5, y0 + h * 0.75, z + 0.02], [w / 2 * 0.5, y0 + h * 0.45, z + 0.04], [-w / 2 * 0.5, y0 + h * 0.45, z + 0.04], team(1));
+  const n = 5;
+  const cream = hex("#f6ecd6");
+  for (let i = 0; i < n; i++) {
+    const a = -w / 2 + (w * i) / n;
+    const b = -w / 2 + (w * (i + 1)) / n;
+    const c = i % 2 ? tint("#efe2c6") : cream;
+    const bulge = (x: number) => 0.06 + (1 - (2 * x / w) ** 2) * 0.07;
+    const mid = y0 + h * 0.5;
+    m.quad([a, y0 + h, z + 0.01], [b, y0 + h, z + 0.01], [b, mid, z + 0.01 + bulge(b)], [a, mid, z + 0.01 + bulge(a)], c);
+    m.quad([a, mid, z + 0.01 + bulge(a)], [b, mid, z + 0.01 + bulge(b)], [b * 0.95, y0 + 0.12, z + 0.06], [a * 0.95, y0 + 0.12, z + 0.06], shade(c, 0.94));
+  }
   m.part = 0;
-  m.flag(0, z, y0 + h + 0.1, 0.12, 0.16);
+  // the lookout's basket at the masthead
+  m.cyl(0, z, y0 + h + 0.03, y0 + h + 0.1, 0.06, 0.07, 6, WOOD, WOOD_D);
+  m.flag(0, z, y0 + h + 0.1, 0.16, 0.18);
 }
 
 /** a lantern on a post at the stern, lit day and night */
@@ -1154,6 +1283,7 @@ export function shipModel(kind: UnitKind): Mesh {
     hull(m, 1.3, 0.55, 0.2);
     lantern(m, -0.58, 0.14);
     m.block(0, -0.35, 0.36, 0.2, 0.3, WOOD, WOOD_D, 0.13);
+    m.box(-0.06, 0.2, -0.505, 0.06, 0.27, -0.49, WINDOW);
     crate(m, 0.12, 0.25, 0.14, 0.14);
     barrel(m, -0.12, 0.3, 0.7);
     sail(m, 0.05, 0.14, 0.6, 0.6);
@@ -1169,12 +1299,22 @@ export function shipModel(kind: UnitKind): Mesh {
       m.pop();
     }
     m.box(-0.03, 0.0, 0.75, 0.03, 0.08, 0.92, IRON);
+    // round shields along the rails
+    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
+      const z = -0.36 + i * 0.18;
+      m.push().move(s * 0.235, 0.17, z).tipZ(s * Math.PI / 2);
+      m.cyl(0, 0, -0.01, 0.01, 0.055, 0.055, 7, i % 2 ? team(1) : hex("#f6ecd6"), i % 2 ? team(1) : hex("#f6ecd6"));
+      m.cyl(0, 0, 0.01, 0.018, 0.018, 0.018, 6, GOLD_D, GOLD_D);
+      m.pop();
+    }
     sail(m, 0.0, 0.14, 0.62, 0.62);
     for (const s of [-1, 1]) m.cyl(s * 0.2, -0.45, 0.14, 0.16, 0.07, 0.07, 8, team(1), team(1));
     return m;
   }
   hull(m, 1.5, 0.6, 0.24, WOOD_D);
   m.block(0, -0.45, 0.42, 0.22, 0.35, WOOD, WOOD_D, 0.16);
+  // lit windows in the stern cabin
+  for (const x of [-0.1, 0.1]) m.box(x - 0.035, 0.24, -0.63, x + 0.035, 0.31, -0.61, WINDOW);
   for (const s of [-1, 1]) {
     m.push().move(s * 0.12, 0, 0);
     lantern(m, -0.7, 0.2);
