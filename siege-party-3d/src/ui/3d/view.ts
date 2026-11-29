@@ -858,7 +858,8 @@ export class View3d {
       const yaw = Math.atan2(a.fx, a.fy || 0.0001);
       // rabbits hop; the others trot, and deer and boar graze when still
       const hop = a.kind === "rabbit" && moving ? Math.abs(Math.sin(a.anim * 1.6)) * 0.08 : 0;
-      const graze = !moving && a.kind !== "wolf" ? -0.45 : 0;
+      // heads down to graze (or, for wolves, to eat at a kill); up when watching someone
+      const graze = !moving && a.mode !== "alert" && (a.kind !== "wolf" || a.mode === "eat") ? -0.45 : 0;
       const scale = a.kind === "rabbit" ? 1.2 : a.kind === "deer" ? 1.45 : 1.35;
       put(`beast${a.kind}`, () => beastModel(a.kind), a.x, heightAt(a.x, a.y) + hop, a.y, yaw, scale, NOBODY, a.flash > 0 ? 0.6 : 0, 99,
         a.anim * 1.4, moving && a.kind !== "rabbit" ? (fast ? 0.75 : 0.45) : 0, sim.clock * 0.9 + a.id, graze, BEAST_PIVOT);

@@ -579,7 +579,24 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
 
   function show() {
     root.replaceChildren();
-    const add = <T extends HTMLElement>(el: T) => (root.append(el), el);
+    // on a big screen the map takes the left and the tools sit beside it; on a phone it is all one column
+    const board = document.createElement("div");
+    board.className = "board-col";
+    const side = document.createElement("div");
+    side.className = "side";
+    root.append(board, side);
+    root.classList.toggle("has-map", !!raw);
+    /** where what comes next goes: the side before the map, the map itself, the side after it */
+    let part: "early" | "map" | "late" = "early";
+    const add = <T extends HTMLElement>(el: T) => {
+      if (part === "map") board.append(el);
+      else {
+        // in one column (a phone) these sit before or after the map
+        el.style.order = part === "early" ? "-1" : "1";
+        side.append(el);
+      }
+      return el;
+    };
     const text = (tag: string, s: string) => {
       const el = document.createElement(tag);
       el.textContent = s;
@@ -638,6 +655,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
         solid = preview3d(solidCanvas);
         if (!solid) solidCanvas = null;
       }
+      part = "map";
       const stage = add(document.createElement("div"));
       stage.className = "stage";
       preview = solidCanvas ?? document.createElement("canvas");
@@ -645,11 +663,22 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
       // the stage takes the preview's size, so the zoom buttons sit on its corner
       preview.style.aspectRatio = solid ? `${COLS} / ${ROWS * 0.82}` : `${COLS} / ${ROWS}`;
       preview.style.width = "100%";
-      stage.style.width = `min(100%, max(48vh, 300px) * ${COLS / ROWS}, ${(480 * COLS) / ROWS}px)`;
+      // its width, from its shape: the page's CSS sizes it to the screen
+      stage.style.setProperty("--r", String(COLS / ROWS));
+      stage.style.setProperty("--a", String(solid ? COLS / (ROWS * 0.82) : COLS / ROWS));
+      stage.style.width = "";
       // a kept canvas already listens; a new one starts to
       if (!preview.dataset.wired) {
         preview.dataset.wired = "1";
         wire(preview);
+        // drawn again sharp when the screen turns or the window changes size
+        const c = preview;
+        let was = 0;
+        new ResizeObserver(() => {
+          if (!c.isConnected || c !== preview || Math.abs(c.clientWidth - was) < 2) return;
+          was = c.clientWidth;
+          paintPreview(false);
+        }).observe(c);
       }
       // zoom, and taking changes back, just under the preview
       const edit = add(document.createElement("div"));
@@ -676,6 +705,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
       edit.append(undo, redo);
       tally = text("p", "");
       tally.className = "tally";
+      part = "late";
       text("p", "Pick a tool, then tap or drag on the map. Pinch or use − and + to zoom in; drag with two fingers, or with Move, to look around.");
       const tools = add(document.createElement("div"));
       tools.className = "tools";

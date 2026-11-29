@@ -8,14 +8,14 @@ import { IDS, allied, begin, updateVision, type Building, type Node, type Player
 import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
 
 /** Both devices must run the same version of the game. */
-export const VERSION = 11;
+export const VERSION = 12;
 
 const NODE_KINDS = ["wood", "food", "gold", "stone"] as const;
 const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload"] as const;
 const CARRY = [null, "food", "wood", "gold", "stone"] as const;
 const round = (v: number) => Math.round(v * 100) / 100;
 
-const MODES = ["rest", "walk", "flee", "chase", "home"] as const;
+const MODES = ["rest", "walk", "flee", "chase", "home", "alert", "eat"] as const;
 const packNode = (n: Node) => [n.id, NODE_KINDS.indexOf(n.kind), n.x, n.y, Math.ceil(n.amount), +n.farm, +n.sea, n.meat ? ANIMAL_KINDS.indexOf(n.meat) + 1 : 0];
 const unpackNode = (a: number[]): Node => ({
   id: a[0]!, kind: NODE_KINDS[a[1]!]!, x: a[2]!, y: a[3]!, amount: a[4]!, farm: !!a[5], sea: !!a[6],

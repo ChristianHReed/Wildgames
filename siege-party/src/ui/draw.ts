@@ -490,7 +490,7 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     if (a.hp <= 0 || !onScreen(a.x, a.y, 0, 0) || !canSee(sim, p, a.x, a.y)) continue;
     const x = sx(a.x);
     const y = sy(a.y);
-    const moving = a.mode !== "rest";
+    const moving = a.mode === "walk" || a.mode === "flee" || a.mode === "chase" || a.mode === "home";
     items.push({
       z: y + 6,
       f: () => {
