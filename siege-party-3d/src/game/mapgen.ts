@@ -195,10 +195,16 @@ export function suggestBases(raw: Tile[], mirror: boolean, count = 2): Bases {
 export type Extra = 0 | 1 | 2;
 
 /**
- * Turns a tile map into a playable one: dry starting areas, enough of every resource for
- * each player (as much as `extra` asks), and a land route between all the halls.
+ * How the halls are joined. bridge: cut a land route between all the halls (the usual way);
+ * moat: put open sea between every player's part of the map, so each starts on an island.
  */
-export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Extra = 2): { grid: string[]; bases: Bases } {
+export type Water = { bridge?: boolean; moat?: boolean };
+
+/**
+ * Turns a tile map into a playable one: dry starting areas, enough of every resource for
+ * each player (as much as `extra` asks), and (unless told otherwise) a land route between all the halls.
+ */
+export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Extra = 2, water: Water = {}): { grid: string[]; bases: Bases } {
   const HALF = ROWS / 2;
   const MIDX = COLS / 2;
   const count = wanted.length;
@@ -226,12 +232,24 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
       for (let x = b.x - CLEAR; x <= b.x + 2 + CLEAR; x++)
         if (inside(x, y) && dist(x, y, b) <= CLEAR + 0.3 && !open(t[y * COLS + x]!)) t[y * COLS + x] = ".";
   }
+  // islands: a channel of sea along every border between two players' parts
+  const wy = 3;
+  const wx = five ? 2 : 3;
+  const channel = (x: number, y: number) => {
+    if (!water.moat) return false;
+    const a = areas.find((o) => x >= o.x0 && x < o.x1 && y >= o.y0 && y < o.y1);
+    return !!a && ((a.y0 > 0 && y < a.y0 + wy) || (a.y1 < ROWS && y >= a.y1 - wy) || (a.x0 > 0 && x < a.x0 + wx) || (a.x1 < COLS && x >= a.x1 - wx));
+  };
+  const flood = () => {
+    if (water.moat) for (let i = 0; i < t.length; i++) if (channel(i % COLS, Math.floor(i / COLS))) t[i] = "~";
+  };
+  flood();
   const clearOfBases = (x: number, y: number, by: number) => bases.every((b) => dist(x, y, b) > by);
   const blob = (cx: number, cy: number, r: number, c: Tile, a: Area) => {
     for (let y = Math.floor(cy - r); y <= cy + r; y++)
       for (let x = Math.floor(cx - r); x <= cx + r; x++) {
         if (!inside(x, y) || x < a.x0 || x >= a.x1 || y < a.y0 || y >= a.y1 || Math.hypot(x - cx, y - cy) > r + 0.3) continue;
-        if (clearOfBases(x, y, CLEAR + 0.5)) t[y * COLS + x] = c;
+        if (clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y)) t[y * COLS + x] = c;
       }
   };
   const tally = (c: Tile, a: Area, near?: number) => {
@@ -276,7 +294,7 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
       for (let y = a.y0 + 1; y < a.y1 - 2; y++)
         for (let x = a.x0 + 1; x < a.x1 - 1; x++) {
           const i = y * COLS + x;
-          if (t[i] !== c && !resource(t[i]!) && clearOfBases(x, y, CLEAR + 0.5)) spots.push({ i, d: dist(x, y, a.base) });
+          if (t[i] !== c && !resource(t[i]!) && clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y)) spots.push({ i, d: dist(x, y, a.base) });
         }
       spots.sort((m, n) => m.d - n.d);
       for (const spot of spots) {
@@ -339,9 +357,12 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
     for (const c of ["T", "B", "G", "S"] as const) carve(front(a), (i) => t[i] === c && has(a, i), mirror ? (i) => has(a, i) : undefined);
   }
   copyOut();
-  for (const a of areas.slice(1)) {
-    const to = front(a);
-    carve(front(areas[0]!), (i) => i === to.y * COLS + to.x);
+  flood();
+  if (water.bridge !== false) {
+    for (const a of areas.slice(1)) {
+      const to = front(a);
+      carve(front(areas[0]!), (i) => i === to.y * COLS + to.x);
+    }
   }
   if (mirror) {
     // keep every part identical after the roads between the halls were cut
@@ -448,8 +469,8 @@ export function randomRaw(count: number, seed: number): { raw: Tile[]; bases: Ba
   return { raw: t, bases: suggestBases(t, mirror, layoutFor(count)), mirror };
 }
 
-/** A whole random map, finished and fair, for this many players. */
-export function randomMap(count: number, seed: number) {
+/** A whole random map, finished and fair, for this many players; with islands, each starts on its own. */
+export function randomMap(count: number, seed: number, islands = false) {
   const r = randomRaw(count, seed);
-  return finishMap(r.raw, r.bases, r.mirror, 2);
+  return finishMap(r.raw, r.bases, r.mirror, 2, islands ? { bridge: false, moat: true } : {});
 }

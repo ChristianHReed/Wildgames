@@ -1,6 +1,6 @@
-import { BUILDINGS, GOODS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
+import { BUILDINGS, COLS, ROWS, GOODS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
 import { prey } from "./wild";
-import { IDS, ageOf, aiTryBuild, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
+import { IDS, ageOf, aiTryBuild, landOf, seaOf, shoresOf, orderBoard, orderUnload, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
 
 type Kind = Node["kind"];
 
@@ -38,6 +38,17 @@ export function aiAnswer(sim: Sim, p: PlayerId, from: PlayerId) {
   return theirs <= mine * 1.4 + 6 || top > mine;
 }
 
+/** The nearest shore of home on the water that leads to the enemy, for a dock to ferry from. */
+function portSpot(at: { x: number; y: number }, land: number, crossing: number[]) {
+  for (let r = 2; r < Math.max(COLS, ROWS); r++)
+    for (let y = Math.floor(at.y) - r; y <= at.y + r; y++)
+      for (let x = Math.floor(at.x) - r; x <= at.x + r; x++) {
+        if (Math.max(Math.abs(x - Math.floor(at.x)), Math.abs(y - Math.floor(at.y))) !== r || landOf(x, y) !== land) continue;
+        if ([[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].some(([nx, ny]) => crossing.includes(seaOf(nx!, ny!)))) return { x, y };
+      }
+  return undefined;
+}
+
 export function aiThink(sim: Sim, p: PlayerId) {
   if (sim.phase !== "play") return;
   const level = LEVEL[sim.level]!;
@@ -62,6 +73,22 @@ export function aiThink(sim: Sim, p: PlayerId) {
   const hall = hallOf(sim, p);
   if (!hall) return;
   const home = { x: hall.tx + 1.5, y: hall.ty + 1.5 };
+  // the nearest enemy Hall or Castle, and whether the sea lies between
+  const enemy = sim.buildings
+    .filter((b) => foes.includes(b.owner) && central(b.kind) && b.hp > 0)
+    .sort((a, b) => Math.hypot(a.tx - home.x, a.ty - home.y) - Math.hypot(b.tx - home.x, b.ty - home.y))[0];
+  const myLand = landOf(home.x, home.y);
+  const overSea = !!enemy && landOf(enemy.tx + 1.5, enemy.ty + 1.5) !== myLand;
+  // the water that joins the two shores, and a dock on it
+  const crossing = overSea ? [...shoresOf(myLand)].filter((w) => shoresOf(landOf(enemy!.tx + 1.5, enemy!.ty + 1.5)).has(w)) : [];
+  const onCrossing = (b: { tx: number; ty: number; kind: BuildingKind }) => {
+    const { w, h } = BUILDINGS[b.kind];
+    for (let y = b.ty - 1; y <= b.ty + h; y++) for (let x = b.tx - 1; x <= b.tx + w; x++) if (crossing.includes(seaOf(x, y))) return true;
+    return false;
+  };
+  const port = mine.find((b) => b.kind === "dock" && onCrossing(b));
+  const ferries = sim.units.filter((u) => u.owner === p && u.hp > 0 && u.kind === "transport" && crossing.includes(seaOf(u.x, u.y)));
+  const aboard = ferries.reduce((n, u) => n + (u.cargo?.length ?? 0), 0);
 
   const nearestNode = (kind: Kind, x: number, y: number) => {
     let best: Node | null = null;
@@ -148,6 +175,8 @@ export function aiThink(sim: Sim, p: PlayerId) {
     else if (!count("barracks") && folks.length >= 6) aiTryBuild(sim, p, "barracks");
     else if (!count("dock") && shoal && sim.clock > 120 && wood >= 120 && aiTryBuild(sim, p, "dock", shoal)) {
       // placed
+    } else if (crossing.length && !port && sim.clock > 150 && wood >= 120 && aiTryBuild(sim, p, "dock", portSpot(home, myLand, crossing))) {
+      // across the sea: a dock for the transports
     } else if (age >= 2 && hasComplete(sim, p, "barracks") && !count("range")) aiTryBuild(sim, p, "range");
     else if (age >= 2 && hasComplete(sim, p, "range") && !count("smithy")) aiTryBuild(sim, p, "smithy");
     else if (age >= 2 && archerHeavy && !count("stable") && wood >= 200) aiTryBuild(sim, p, "stable");
@@ -205,6 +234,11 @@ export function aiThink(sim: Sim, p: PlayerId) {
   if (folks.length + hall.queue.length < crew && !(saving && folks.length >= 9)) train(hall.kind, "villager");
   const have = (k: UnitKind) => military.filter((u) => u.kind === k).length;
   if (fishers.length < level.fishers) train("dock", "fisher");
+  // across the sea, a transport is ready by the time the first wave is
+  if (port && port.progress >= 1 && !ferries.length && !port.queue.some((q) => q.kind === "transport") && military.length >= Math.min(level.early[1], level.army) - 2) {
+    sim.sel[p] = { units: [], building: port.id };
+    trainUnit(sim, p, "transport");
+  }
   if (!saving || military.length < 4) {
     if (military.length < level.army) {
       if (have("ram") < (sim.level === 0 ? 0 : 2)) train("workshop", "ram");
@@ -242,20 +276,32 @@ export function aiThink(sim: Sim, p: PlayerId) {
   // Attack in waves: gather a group, then commit it until it is spent.
   const due = ([after, size]: readonly [number, number]) => sim.clock > after && military.length >= size;
   if (!sim.aiAttack[p] && sim.clock >= sim.aiRest[p] && (due(level.early) || due(level.late))) sim.aiAttack[p] = true;
-  if (sim.aiAttack[p] && military.length <= 2) {
+  if (sim.aiAttack[p] && military.length + aboard <= 2) {
     // the wave is spent: catch breath before the next
     sim.aiAttack[p] = false;
     sim.aiRest[p] = sim.clock + level.rest;
   }
+  if (sim.aiAttack[p] && enemy && overSea) {
+    // ferry the wave across: load whoever waits at home, sail when they are all on board
+    for (const boat of ferries) {
+      if (boat.order.t === "unload") continue;
+      const coming = military.filter((u) => u.order.t === "board" && u.order.id === boat.id).length;
+      if (boat.cargo?.length && !coming) {
+        orderUnload(sim, p, boat, enemy.tx + 1.5, enemy.ty + 1.5);
+        continue;
+      }
+      const waiting = military.filter((u) => landOf(u.x, u.y) === myLand && (u.order.t === "idle" || (u.order.t === "move" && u.order.hunt)));
+      if (waiting.length && !coming) orderBoard(sim, p, boat, waiting);
+    }
+  }
   if (sim.aiAttack[p]) {
     // march on the nearest enemy hall
-    const enemy = sim.buildings
-      .filter((b) => foes.includes(b.owner) && central(b.kind) && b.hp > 0)
-      .sort((a, b) => Math.hypot(a.tx - home.x, a.ty - home.y) - Math.hypot(b.tx - home.x, b.ty - home.y))[0];
     if (!enemy) return;
     const side = home.y < enemy.ty ? -0.5 : BUILDINGS.town.h + 0.5;
     for (const u of military) {
       if (u.order.t !== "idle") continue;
+      // those still at home wait for the transport
+      if (overSea && landOf(u.x, u.y) === myLand) continue;
       u.order = { t: "move", x: enemy.tx + BUILDINGS.town.w / 2, y: enemy.ty + side, hunt: true };
       if (Math.hypot(enemy.tx - u.x, enemy.ty - u.y) < 6 || u.kind === "ram") u.order = { t: "attack", kind: "building", id: enemy.id, resume: null };
       u.goalKey = "";

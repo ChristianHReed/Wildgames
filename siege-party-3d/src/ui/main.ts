@@ -14,7 +14,7 @@ import { soundscape } from "./sound";
 import { forget, loadGame, saveGame, savedInfo, when, type Slot } from "./save";
 import { drawWeather, worldLine } from "./weather";
 import { MapPreview } from "./3d/preview";
-import { chooseSize, loadPlayers, makeMapIn, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
+import { chooseSize, chooseWater, loadPlayers, makeMapIn, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
 import { sizePicker } from "./sizes";
 import { hostLobby, joinLobby, type HostPlan } from "./lobby";
 import type { Link } from "./net";
@@ -948,9 +948,9 @@ ${flag(65, 31, SEATS[0].main)}${flag(175, 31, SEATS[1].main)}${flag(120, 17, SEA
 const HELP = `
 <ol>
 <li><b>Move around.</b> Drag the map, or touch the minimap to jump. − / + changes zoom.</li>
-<li><b>Gather.</b> Tap a Folk (or <b>All Folk</b>), then trees, berries, gold or stone. Double-tap a unit to pick all of its kind. A Storehouse shortens long walks.</li>
+<li><b>Gather.</b> Tap a Folk (or <b>All Folk</b>), then trees, berries, gold or stone. Double-tap a unit to also pick the others of its kind close by; tap a third time for every one of them. A Storehouse shortens long walks.</li>
 <li><b>Build.</b> With Folk picked, choose a building and <b>tap the map where you want it</b>. Any clear ground works.</li>
-<li><b>Walls.</b> Pick Palisade or Stone wall, tap a start, then tap again: the wall runs to that spot. Keep tapping for corners. Put a <b>Gate</b> on open ground or on your wall: only your people can pass.</li>
+<li><b>Walls.</b> Pick Palisade or Stone wall, tap a start, then tap again: the wall runs to that spot. Keep tapping for corners. Put a <b>Gate</b> on open ground or on your wall: only your people can pass. Walls, gates, towers and castles shrug off most of what soldiers, archers and ships throw at them; Rams and Bombard ships are what break them.</li>
 <li><b>Ages.</b> Tap your Hall to move from the <b>Village</b> to the <b>Town</b> age (needs a Barracks or Dock), then the <b>Castle</b> age (needs a Smithy). Each unlocks new buildings, units and upgrades.</li>
 <li><b>Army.</b> Barracks (Levy). Town age: Range (Archer), Stable (fast Rider). Castle age: Workshop (Ram, to break walls and buildings).</li>
 <li><b>Who beats whom.</b> Levies beat Riders, Archers beat Levies and Riders beat Archers, so a mixed army is safest. Arrows barely scratch a Ram, but Levies, Riders and even Folk can hack one apart. Soldiers go for what they are good against.</li>
@@ -966,7 +966,7 @@ const HELP = `
 <li><b>Soldiers fight back</b> against whatever hurts them. Turn on <b>Sentry</b> and they also run to defend buildings and people near their post that come under attack, then return to it.</li>
 <li><b>Allies.</b> With 3 or more players, press <b>Allies</b> to ask, accept or end an alliance (ending one takes 10 seconds). Allies don't fight, share what they see, can pass each other's gates and can win together. You each need someone left to fight when you join up.</li>
 <li><b>Win</b> by being the last side with a Hall or Castle standing.</li>
-<li><b>Mouse and keyboard.</b> Left-click to pick; drag a box to pick a group; Shift-click to add or take one away; double-click to pick all of a kind. Right-click to send the picked ones: to move, gather, hunt, build, repair or attack (right-click while placing a building puts it away). Drag with the right or middle button, or use WASD or the arrow keys, to move the view; the wheel zooms. Keys: <b>F</b> all Folk, <b>I</b> idle Folk, <b>M</b> army, <b>B</b> fleet, <b>H</b> Hall, <b>Space</b> go to the picked ones, <b>1</b>–<b>9</b> the buttons along the bottom, <b>Esc</b> cancel, <b>P</b> pause, <b>+</b> / <b>−</b> zoom.</li>
+<li><b>Mouse and keyboard.</b> Left-click to pick; drag a box to pick a group; Shift-click to add or take one away; double-click to add the others of its kind close by, a third click for every one. Right-click to send the picked ones: to move, gather, hunt, build, repair or attack (right-click while placing a building puts it away). Drag with the right or middle button, or use WASD or the arrow keys, to move the view; the wheel zooms. Keys: <b>F</b> all Folk, <b>I</b> idle Folk, <b>M</b> army, <b>B</b> fleet, <b>H</b> Hall, <b>Space</b> go to the picked ones, <b>1</b>–<b>9</b> the buttons along the bottom, <b>Esc</b> cancel, <b>P</b> pause, <b>+</b> / <b>−</b> zoom.</li>
 </ol>`;
 
 let screenKey = "";
@@ -979,8 +979,9 @@ let lobbyCard: HTMLElement | null = null;
 // (saved settings keep the game's first name, so a rename loses nothing)
 const KEEP = "two-halls-choices";
 /** kind: the game Start game begins (the last kind set up); reveal: how much of the map is seen (see Setup) */
-const choices = { computers: 1, level: 1, style: 0, players: 2, seats: [0, 1, 2, 3], coop: false, foes: 1, kind: "computer" as "computer" | "shared", reveal: 0 };
+const choices = { computers: 1, level: 1, style: 0, players: 2, seats: [0, 1, 2, 3], coop: false, foes: 1, kind: "computer" as "computer" | "shared", reveal: 0, islands: false };
 try { Object.assign(choices, JSON.parse(localStorage.getItem(KEEP) ?? "{}")); } catch { /* start fresh */ }
+chooseWater(!!choices.islands);
 const remember = () => { try { localStorage.setItem(KEEP, JSON.stringify(choices)); } catch { /* not saved */ } };
 
 /** when the game was last kept automatically (seconds into it), and what the Save button last said */
@@ -1128,6 +1129,10 @@ function menuCard(): HTMLElement {
       chips(button, "Start with the map", REVEALS.map((r) => r[0]), choices.reveal, (i) => { choices.reveal = i; redraw(); }),
     );
     para(REVEALS[choices.reveal]![1]);
+    card.append(chips(button, "Between kingdoms", ["Land", "Islands"], +choices.islands, (i) => { choices.islands = i === 1; chooseWater(choices.islands); redraw(); }));
+    para(choices.islands
+      ? "Every kingdom starts on its own island: build a Dock, then carry your army over in Transports or fight at sea. No land route is cut on any map, so your own island maps stay islands."
+      : "There is always a way across on foot: rivers have fords, and a land route is cut between the Halls.");
     card.append(soundButton());
     const how = document.createElement("div");
     how.innerHTML = HELP;
@@ -1147,7 +1152,7 @@ function menuCard(): HTMLElement {
   }
   card.append(
     button("New game", () => go("new"), "against computers, on one screen, or online", "go"),
-    button("Settings", () => go("settings"), `${mapName()} · ${REVEALS[choices.reveal]![0].toLowerCase()} map · sound ${sim.sound ? "on" : "off"}`),
+    button("Settings", () => go("settings"), `${mapName()}${choices.islands ? " · islands" : ""} · ${REVEALS[choices.reveal]![0].toLowerCase()} map · sound ${sim.sound ? "on" : "off"}`),
   );
   return card;
 }
@@ -1161,7 +1166,7 @@ const REVEALS: [string, string][] = [
 
 /** what Start game will begin: the last kind of game set up */
 function quickLine() {
-  const map = mapName();
+  const map = mapName() + (choices.islands ? " · islands" : "");
   if (choices.kind === "shared") return choices.coop ? `${choices.players} on one screen, one kingdom, vs ${choices.foes} computer${choices.foes > 1 ? "s" : ""} · ${map}` : `${choices.players} players on one screen · ${map}`;
   return `vs ${choices.computers} computer${choices.computers > 1 ? "s" : ""} · ${LEVELS[choices.level]} · ${map}`;
 }
@@ -1237,6 +1242,7 @@ function drawOverlay() {
     else if (sim.partners) card.innerHTML = `<h2 class="flip">${verdict(0)}</h2><h2>${verdict(0)}</h2>`;
     else if (sim.count === 2) card.innerHTML = `<h2 class="flip">${verdict(1)}</h2><h2>${verdict(0)}</h2>`;
     else card.innerHTML = `<h2 class="flip">${line}</h2><h2>${line}</h2>`;
+    card.append(statsTable());
     if (hostLink) {
       const wait = document.createElement("p");
       wait.textContent = "The host can start a rematch.";
@@ -1245,6 +1251,66 @@ function drawOverlay() {
     card.append(button("Main menu", () => toMenu()));
   }
   overlay.append(card);
+}
+
+/** The end of a match: each kingdom's record side by side, the best in each row picked out. */
+function statsTable() {
+  const kings = IDS.slice(0, sim.count);
+  const clock = (t?: number) => (t === undefined ? "—" : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`);
+  type Row = [string, (s: (typeof sim.stats)[number]) => number | undefined, "high" | "low", ((v: number | undefined) => string)?];
+  const rows: Row[] = [
+    ["Food gathered", (s) => s.gathered.food, "high"],
+    ["Wood gathered", (s) => s.gathered.wood, "high"],
+    ["Gold gathered", (s) => s.gathered.gold, "high"],
+    ["Stone gathered", (s) => s.gathered.stone, "high"],
+    ["Folk trained", (s) => s.folk, "high"],
+    ["Soldiers trained", (s) => s.soldiers, "high"],
+    ["Ships built", (s) => s.ships, "high"],
+    ["Biggest army", (s) => s.peak, "high"],
+    ["Enemies defeated", (s) => s.killed, "high"],
+    ["Units lost", (s) => s.lost, "low"],
+    ["Buildings raised", (s) => s.built, "high"],
+    ["Wall pieces", (s) => s.walls, "high"],
+    ["Buildings destroyed", (s) => s.razed, "high"],
+    ["Buildings lost", (s) => s.fallen, "low"],
+    ["Upgrades", (s) => s.techs, "high"],
+    ["Town age at", (s) => s.ages[0], "low", clock],
+    ["Castle age at", (s) => s.ages[1], "low", clock],
+  ];
+  const wrap = document.createElement("div");
+  wrap.className = "stats";
+  const table = document.createElement("table");
+  const head = document.createElement("tr");
+  head.append(document.createElement("th"));
+  for (const k of kings) {
+    const th = document.createElement("th");
+    const mine = !shared() && sim.lead[me] === k;
+    th.textContent = `${sim.winners & (1 << k) ? "★ " : ""}${mine ? "You" : SEATS[k].name}`;
+    th.style.color = SEATS[k].main;
+    head.append(th);
+  }
+  table.append(head);
+  for (const [label, get, better, show] of rows) {
+    const vals = kings.map((k) => get(sim.stats[k]!));
+    const known = vals.filter((v): v is number => v !== undefined);
+    // nothing to compare: nobody did it
+    if (!known.length || known.every((v) => v === 0)) continue;
+    const best = better === "high" ? Math.max(...known) : Math.min(...known);
+    const split = new Set(known).size > 1 || known.length < vals.length;
+    const tr = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = label;
+    tr.append(name);
+    vals.forEach((v) => {
+      const td = document.createElement("td");
+      td.textContent = show ? show(v) : String(Math.round(v ?? 0));
+      if (split && v === best) td.className = "best";
+      tr.append(td);
+    });
+    table.append(tr);
+  }
+  wrap.append(table);
+  return wrap;
 }
 
 function pause() {

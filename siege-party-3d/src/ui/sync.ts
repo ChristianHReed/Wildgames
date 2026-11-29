@@ -8,7 +8,7 @@ import { IDS, allied, begin, updateVision, type Building, type Node, type Player
 import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
 
 /** Both devices must run the same version of the game. */
-export const VERSION = 10;
+export const VERSION = 11;
 
 const NODE_KINDS = ["wood", "food", "gold", "stone"] as const;
 const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload"] as const;
@@ -95,6 +95,8 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
     t: "s", clock: round(sim.clock), phase: sim.phase, winner: sim.winner, winners: sim.winners,
     out: sim.out, ai: sim.ai, allies: sim.allies, offers: sim.offers, breaks: sim.breaks, tech: sim.tech,
     res: sim.res[you], units, changed, razed, nodes, fields, gone, animals, sky,
+    // the match record, for the table at the end
+    stats: sim.phase === "end" ? sim.stats : undefined,
     arrows: sim.arrows.filter((a) => shown(sim, you, a.owner, a.x, a.y)).map((a) => [round(a.x), round(a.y), round(a.tx), round(a.ty), a.owner, +!!a.ball]),
     me: {
       sel: sim.sel[you], place: sim.place[you], hunt: sim.hunt[you], anchor: sim.anchor[you],
@@ -214,6 +216,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
     clock: m.clock, phase: m.phase, winner: m.winner, winners: m.winners, out: m.out, ai: m.ai,
     allies: m.allies, offers: m.offers, breaks: m.breaks, tech: m.tech,
   });
+  if (m.stats) sim.stats = m.stats;
   // a co-op partner shares its kingdom's stock
   sim.res[you] = sim.res[sim.lead[you]] = m.res;
   sim.sel[you] = m.me.sel;

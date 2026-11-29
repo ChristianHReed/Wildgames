@@ -31,6 +31,8 @@ import {
   type Cost,
   vs,
   ROLE,
+  tough,
+  NEAR_PICK,
   REPAIR_SHARE,
   REPAIR_RATE,
   REPAIR_CREW,
@@ -278,12 +280,37 @@ export type Sim = {
   /** last wall tile placed, so the next tap draws a line from it */
   anchor: Seats<{ x: number; y: number } | null>;
   bad: Seats<Bad | null>;
-  lastTap: Seats<{ id: number; at: number }>;
+  lastTap: Seats<{ id: number; at: number; n?: number }>;
+  /** what each kingdom did, for the table at the end */
+  stats: Seats<Stats>;
 };
 
 const REACH = 0.8;
 
 const emptyStock = (): Record<Res, number> => ({ food: 0, wood: 0, gold: 0, stone: 0 });
+
+/** One kingdom's record of the match. */
+export type Stats = {
+  gathered: Record<Res, number>;
+  /** Folk, soldiers and ships trained */
+  folk: number;
+  soldiers: number;
+  ships: number;
+  /** enemy units it defeated and units of its own it lost */
+  killed: number;
+  lost: number;
+  /** buildings (not walls) it raised, destroyed of others, and lost */
+  built: number;
+  razed: number;
+  fallen: number;
+  walls: number;
+  techs: number;
+  /** when it reached the Town and Castle ages, in seconds */
+  ages: number[];
+  /** the most soldiers and warships it had at once */
+  peak: number;
+};
+export const freshStats = (): Stats => ({ gathered: emptyStock(), folk: 0, soldiers: 0, ships: 0, killed: 0, lost: 0, built: 0, razed: 0, fallen: 0, walls: 0, techs: 0, ages: [], peak: 0 });
 
 export function createSim(): Sim {
   assertMap();
@@ -343,6 +370,7 @@ export function createSim(): Sim {
     anchor: seats(() => null),
     bad: seats(() => null),
     lastTap: seats(() => ({ id: 0, at: -9 })),
+    stats: seats(freshStats),
   };
   rebuild(sim);
   sim.phase = "menu";
@@ -480,6 +508,7 @@ export function rebuild(sim: Sim) {
   sim.note = seats(() => ({ text: "", t: 0 }));
   sim.shake = seats(() => 0);
   sim.lastTap = seats(() => ({ id: 0, at: -9 }));
+  sim.stats = seats(freshStats);
   sim.sel = seats(() => ({ units: [], building: null }));
   sim.res = seats(() => ({ ...START_RES }));
   sim.explored = seats(() => new Uint8Array(COLS * ROWS));
@@ -735,6 +764,44 @@ function regions(sim: Sim, owner: PlayerId) {
 export function seaRegions(sim: Sim) {
   const c = occupancy(sim);
   return (c.sea ??= label((i) => wet(i % COLS, (i / COLS) | 0)));
+}
+
+let lands: { mask: ReturnType<typeof waterMask>; id: Int16Array } | null = null;
+/** Which piece of land a tile is on, walls and buildings ignored: 0 for water. Two Halls with different numbers are across the sea. */
+export function landOf(x: number, y: number) {
+  const mask = waterMask();
+  if (!lands || lands.mask !== mask) lands = { mask, id: label((i) => !mask[i]) };
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  return tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS ? 0 : lands.id[ty * COLS + tx]!;
+}
+
+let seas: { mask: ReturnType<typeof waterMask>; id: Int16Array; shores: Map<number, Set<number>> } | null = null;
+/** Which body of water a tile is in: 0 for dry ground. */
+export function seaOf(x: number, y: number) {
+  const mask = waterMask();
+  if (!seas || seas.mask !== mask) seas = { mask, id: label((i) => !!mask[i]), shores: new Map() };
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  return tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS ? 0 : seas.id[ty * COLS + tx]!;
+}
+
+/** The bodies of water that wash the shore of one piece of land. */
+export function shoresOf(land: number): Set<number> {
+  seaOf(0, 0);
+  const known = seas!.shores.get(land);
+  if (known) return known;
+  const out = new Set<number>();
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      if (landOf(x, y) !== land) continue;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
+        const w = seaOf(nx, ny);
+        if (w && wet(nx, ny)) out.add(w);
+      }
+    }
+  seas!.shores.set(land, out);
+  return out;
 }
 
 function wet(x: number, y: number) {
@@ -1068,7 +1135,7 @@ function destroyBuilding(sim: Sim, b: Building) {
   }
 }
 
-export function hurtUnit(sim: Sim, u: Unit, dmg: number, src?: { kind: Target; id: number }) {
+export function hurtUnit(sim: Sim, u: Unit, dmg: number, src?: { kind: Target; id: number }, from?: PlayerId) {
   if (src) u.hitBy = { ...src, at: sim.clock };
   if (u.kind !== "ram" && SOLDIERS.includes(u.kind)) {
     if (has(sim, u.owner, "armor")) dmg *= 0.8;
@@ -1081,6 +1148,10 @@ export function hurtUnit(sim: Sim, u: Unit, dmg: number, src?: { kind: Target; i
   if (u.hp <= 0) {
     u.hp = 0;
     burst(sim, u.x, u.y, SEATS[u.owner].main, 8);
+    const gone = 1 + (u.cargo?.length ?? 0);
+    sim.stats[u.owner].lost += gone;
+    const by = from ?? (src?.kind === "unit" ? unitById(sim, src.id)?.owner : src?.kind === "building" ? buildingById(sim, src.id)?.owner : undefined);
+    if (by !== undefined && by !== u.owner) sim.stats[by].killed += gone;
     if (u.cargo?.length) setNote(sim, u.owner, `Your transport sank with ${u.cargo.length} aboard`);
     u.cargo = undefined;
     for (const o of sim.units) {
@@ -1098,7 +1169,13 @@ function hurtBuilding(sim: Sim, b: Building, dmg: number, from: PlayerId, src?: 
   floatText(sim, b.tx + BUILDINGS[b.kind].w / 2, b.ty, String(Math.round(dmg)), "#e2b045");
   if (central(b.kind)) sim.shake[b.owner] = Math.min(1, sim.shake[b.owner] + 0.45);
   if (from !== b.owner) b.seen |= 1 << from;
-  if (b.hp <= 0) destroyBuilding(sim, b);
+  if (b.hp <= 0) {
+    if (!BUILDINGS[b.kind].wall && b.progress >= 1) {
+      sim.stats[b.owner].fallen++;
+      if (from !== b.owner) sim.stats[from].razed++;
+    }
+    destroyBuilding(sim, b);
+  }
 }
 
 function launchArrow(sim: Sim, owner: PlayerId, x: number, y: number, kind: Target, id: number, dmg: number, ball = false, src?: { kind: Target; id: number }) {
@@ -1478,6 +1555,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       if (u.carryType && u.carry > 0) {
         const amt = Math.round(u.carry);
         sim.res[u.owner][u.carryType] += amt;
+        sim.stats[u.owner].gathered[u.carryType] += amt;
         floatText(sim, u.x, u.y, `+${amt}`, "#e2b045");
         ping(sim, "coin");
       }
@@ -1589,7 +1667,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
         if (u.cd <= 0 && spec.dmg > 0) {
           const hit = spec.dmg * vs(u.kind, target.kind);
           if (shoots(u.kind)) launchArrow(sim, u.owner, u.x, u.y, "unit", target.id, hit, u.kind === "bombard", { kind: "unit", id: u.id });
-          else hurtUnit(sim, target, hit, { kind: "unit", id: u.id });
+          else hurtUnit(sim, target, hit, { kind: "unit", id: u.id }, u.owner);
           u.cd = spec.cd;
         }
       } else if (naval(target.kind) === ship && reaches(sim, u, u.x, u.y, Math.floor(target.x), Math.floor(target.y))) {
@@ -1613,7 +1691,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       if (d <= reach) {
         u.path = [];
         if (u.cd <= 0 && spec.dmg > 0) {
-          const dmg = spec.dmg * spec.siege;
+          const dmg = spec.dmg * spec.siege * tough(u.kind, target.kind);
           if (shoots(u.kind)) launchArrow(sim, u.owner, u.x, u.y, "building", target.id, dmg, u.kind === "bombard", { kind: "unit", id: u.id });
           else hurtBuilding(sim, target, dmg, u.owner, { kind: "unit", id: u.id });
           u.cd = spec.cd;
@@ -1646,6 +1724,10 @@ function finishTech(sim: Sim, p: PlayerId, tech: TechKind) {
   const mine = sim.units.filter((u) => u.owner === sim.lead[p]).flatMap((u) => [u, ...(u.cargo ?? [])]);
   const before = mine.map((u) => unitStats(sim, p, u.kind).hp);
   sim.tech[p].push(tech);
+  const st = sim.stats[sim.lead[p]];
+  if (tech === "age2") st.ages[0] = sim.clock;
+  else if (tech === "age3") st.ages[1] = sim.clock;
+  else st.techs++;
   // a tougher kind of unit gains the extra health straight away
   mine.forEach((u, i) => (u.hp += unitStats(sim, p, u.kind).hp - before[i]!));
   setNote(sim, p, tech === "age2" || tech === "age3" ? `You have reached the ${TECHS[tech].name}` : `${TECHS[tech].name} ready`);
@@ -1688,6 +1770,8 @@ function stepBuildings(sim: Sim, dt: number) {
       b.hp = Math.min(full, b.hp + (b.progress - before) * full);
       if (b.progress >= 1) {
         b.hp = full;
+        if (spec.wall) sim.stats[b.owner].walls++;
+        else sim.stats[b.owner].built++;
         if (b.kind === "farm") addFarmNode(sim, b);
         if (b.kind === "gate") sim.mapVer++;
         burst(sim, b.tx + spec.w / 2, b.ty + spec.h / 2, "#e2b045", 10);
@@ -1735,6 +1819,12 @@ function stepBuildings(sim: Sim, dt: number) {
           const toward = isNorth(b.owner) ? 1.4 : -1.4;
           made.order = { t: "move", x: sx, y: sy + toward, hunt: false };
         }
+        if (made) {
+          const st = sim.stats[b.owner];
+          if (kind === "villager") st.folk++;
+          else if (naval(kind)) st.ships++;
+          else st.soldiers++;
+        }
         if (made && b.rally) sendToRally(sim, made, b.rally);
         // the computer's soldiers stand guard where they are sent
         if (made && sim.ai[b.owner] && fights(made.kind)) {
@@ -1764,7 +1854,8 @@ function stepBuildings(sim: Sim, dt: number) {
       }
       if (best) {
         const aim = best.kind === "unit" ? unitById(sim, best.id) : undefined;
-        const hit = spec.attack.dmg * (aim ? vs(b.kind, aim.kind) : 1);
+        const wall = best.kind === "building" ? buildingById(sim, best.id) : undefined;
+        const hit = spec.attack.dmg * (aim ? vs(b.kind, aim.kind) : wall ? tough(b.kind, wall.kind) : 1);
         launchArrow(sim, b.owner, b.tx + spec.w / 2, b.ty + spec.h / 2, best.kind, best.id, hit, false, { kind: "building", id: b.id });
         b.cd = spec.attack.cd;
       }
@@ -1788,7 +1879,7 @@ function stepArrows(sim: Sim, dt: number) {
     if (d < 0.22) {
       if (a.kind === "unit") {
         const u = unitById(sim, a.id);
-        if (u) hurtUnit(sim, u, a.dmg, a.src);
+        if (u) hurtUnit(sim, u, a.dmg, a.src, a.owner);
       } else if (a.kind === "animal") {
         const beast = animalById(sim, a.id);
         const by = a.src?.kind === "unit" ? unitById(sim, a.src.id) : undefined;
@@ -1951,6 +2042,12 @@ export function step(sim: Sim, dt: number) {
   stepArrows(sim, dt);
   stepWild(sim, dt);
   sim.units = sim.units.filter((u) => u.hp > 0);
+  // once a second: the biggest army each kingdom has had
+  if (Math.floor(sim.clock) !== Math.floor(sim.clock - dt)) {
+    const army = IDS.map(() => 0);
+    for (const u of sim.units) if (u.kind !== "villager" && !unarmed(u.kind)) army[u.owner]!++;
+    for (const p of IDS) sim.stats[p].peak = Math.max(sim.stats[p].peak, army[p]!);
+  }
   const standing = sim.buildings.length;
   sim.buildings = sim.buildings.filter((b) => b.hp > 0);
   if (sim.buildings.length !== standing) sim.mapVer++;
@@ -2126,6 +2223,26 @@ const BEAST_NOTES: Record<AnimalKind, string> = {
  * picked ones there. With a mouse the two are split: mode "pick" (left click) only picks
  * (add: Shift, adding to or taking from the group), and "order" (right click) only sends.
  */
+/**
+ * Picking one of your own: a single tap picks it, a quick second tap adds the others of its kind
+ * within NEAR_PICK tiles, and a third picks every one of its kind.
+ */
+function pickSame(sim: Sim, p: PlayerId, own: Unit): number[] {
+  const last = sim.lastTap[p];
+  const taps = last.id === own.id && sim.clock - last.at < 0.45 ? (last.n ?? 1) + 1 : 1;
+  sim.lastTap[p] = { id: own.id, at: sim.clock, n: taps };
+  if (taps === 1) return [own.id];
+  const all = sim.units.filter((u) => u.owner === sim.lead[p] && u.hp > 0 && !u.aboard && u.kind === own.kind);
+  const near = all.filter((u) => Math.hypot(u.x - own.x, u.y - own.y) <= NEAR_PICK);
+  const name = UNITS[own.kind].name;
+  if (taps === 2 && near.length < all.length) {
+    setNote(sim, p, `${near.length} ${name} close by · tap once more for all ${all.length}`);
+    return near.map((u) => u.id);
+  }
+  if (taps > 2 && all.length > near.length) setNote(sim, p, `All ${all.length} ${name}`);
+  return all.map((u) => u.id);
+}
+
 export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: "tap" | "pick" | "order" = "tap", add = false) {
   if (sim.phase !== "play") return;
   if (sim.place[p]) {
@@ -2150,13 +2267,8 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
       const ids = sim.sel[p].units;
       sim.sel[p] = { units: ids.includes(own.id) ? ids.filter((id) => id !== own.id) : [...ids, own.id], building: null };
     } else if (own) {
-      const now = sim.clock;
-      // a double click picks every one of its kind
-      sim.sel[p] = {
-        units: sim.lastTap[p].id === own.id && now - sim.lastTap[p].at < 0.45 ? sim.units.filter((u) => u.owner === sim.lead[p] && u.hp > 0 && u.kind === own.kind).map((u) => u.id) : [own.id],
-        building: null,
-      };
-      sim.lastTap[p] = { id: own.id, at: now };
+      // a double click picks those of its kind nearby, a third every one of them
+      sim.sel[p] = { units: pickSame(sim, p, own), building: null };
     } else if (hit.building && hit.building.owner === sim.lead[p] && !add) sim.sel[p] = { units: [], building: hit.building.id };
     else if (!add) sim.sel[p] = { units: [], building: null };
     sim.uiDirty = true;
@@ -2170,15 +2282,7 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
     return;
   }
   if (hit.unit && hit.unit.owner === sim.lead[p]) {
-    const now = sim.clock;
-    if (sim.lastTap[p].id === hit.unit.id && now - sim.lastTap[p].at < 0.45) {
-      sim.sel[p].units = sim.units.filter((u) => u.owner === sim.lead[p] && u.hp > 0 && u.kind === hit.unit!.kind).map((u) => u.id);
-      sim.sel[p].building = null;
-    } else {
-      sim.sel[p].units = [hit.unit.id];
-      sim.sel[p].building = null;
-    }
-    sim.lastTap[p] = { id: hit.unit.id, at: now };
+    sim.sel[p] = { units: pickSame(sim, p, hit.unit), building: null };
     sim.uiDirty = true;
     return;
   }

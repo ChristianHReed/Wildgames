@@ -126,6 +126,20 @@ export function vs(attacker: UnitKind | BuildingKind, target: UnitKind) {
   return VS[attacker]?.[target] ?? 1;
 }
 
+/**
+ * Defences are built to be hard to hack at: soldiers, archers, Folk, warships and towers only do
+ * this share of their damage to them. Rams and bombard ships are made for it and do it all.
+ */
+export const TOUGH: Partial<Record<BuildingKind, number>> = { palisade: 0.3, wall: 0.3, gate: 0.3, tower: 0.4, castle: 0.4 };
+export const SIEGE: readonly (UnitKind | BuildingKind)[] = ["ram", "bombard"];
+
+export function tough(attacker: UnitKind | BuildingKind, target: BuildingKind) {
+  return SIEGE.includes(attacker) ? 1 : TOUGH[target] ?? 1;
+}
+
+/** How far, in tiles, a double tap reaches for more of the same kind. A third tap picks them all. */
+export const NEAR_PICK = 5;
+
 /** One line for each soldier: what it is good against and what to fear. */
 export const ROLE: Partial<Record<UnitKind, string>> = {
   militia: "strong against Riders and Rams, weak to Archers",
@@ -343,7 +357,7 @@ export const BUILDINGS: Record<BuildingKind, BuildSpec> = {
     name: "Tower",
     cost: { wood: 80, stone: 80 },
     build: 20,
-    hp: 680,
+    hp: 1000,
     w: 2,
     h: 2,
     pop: 0,
@@ -356,7 +370,7 @@ export const BUILDINGS: Record<BuildingKind, BuildSpec> = {
     name: "Palisade",
     cost: { wood: 6 },
     build: 3,
-    hp: 240,
+    hp: 450,
     w: 1,
     h: 1,
     pop: 0,
@@ -369,7 +383,7 @@ export const BUILDINGS: Record<BuildingKind, BuildSpec> = {
     name: "Stone wall",
     cost: { stone: 8 },
     build: 5,
-    hp: 700,
+    hp: 1500,
     w: 1,
     h: 1,
     pop: 0,
@@ -382,7 +396,7 @@ export const BUILDINGS: Record<BuildingKind, BuildSpec> = {
     name: "Gate",
     cost: { wood: 30 },
     build: 7,
-    hp: 600,
+    hp: 1100,
     w: 1,
     h: 1,
     pop: 0,
