@@ -80,6 +80,8 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
 
 const CLEAR = 7;
 const open = (t: Tile) => t === "." || t === "D";
+/** water: never built over by the map tidy-up */
+const sea = (t: Tile) => t === "~" || t === "F";
 
 /** Stretches a tile map from one size to another. */
 export function resample(raw: Tile[], w: number, h: number, toW: number, toH: number): Tile[] {
@@ -194,15 +196,13 @@ export function suggestBases(raw: Tile[], mirror: boolean, count = 2): Bases {
  * 1 only puts small piles by a Hall that has none, 0 adds nothing */
 export type Extra = 0 | 1 | 2;
 
-/**
- * How the halls are joined. bridge: cut a land route between all the halls (the usual way);
- * moat: put open sea between every player's part of the map, so each starts on an island.
- */
-export type Water = { bridge?: boolean; moat?: boolean };
+/** moat: put open sea between every player's part of the map, so each starts on its own island. */
+export type Water = { moat?: boolean };
 
 /**
- * Turns a tile map into a playable one: dry starting areas, enough of every resource for
- * each player (as much as `extra` asks), and (unless told otherwise) a land route between all the halls.
+ * Turns a tile map into a playable one: dry starting areas and enough of every resource for each
+ * player (as much as `extra` asks), on the player's own land. Water is never filled in to join
+ * one player to another: whatever the map has between them stays.
  */
 export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Extra = 2, water: Water = {}): { grid: string[]; bases: Bases } {
   const HALF = ROWS / 2;
@@ -249,7 +249,7 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
     for (let y = Math.floor(cy - r); y <= cy + r; y++)
       for (let x = Math.floor(cx - r); x <= cx + r; x++) {
         if (!inside(x, y) || x < a.x0 || x >= a.x1 || y < a.y0 || y >= a.y1 || Math.hypot(x - cx, y - cy) > r + 0.3) continue;
-        if (clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y)) t[y * COLS + x] = c;
+        if (clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y) && !sea(t[y * COLS + x]!)) t[y * COLS + x] = c;
       }
   };
   const tally = (c: Tile, a: Area, near?: number) => {
@@ -294,7 +294,7 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
       for (let y = a.y0 + 1; y < a.y1 - 2; y++)
         for (let x = a.x0 + 1; x < a.x1 - 1; x++) {
           const i = y * COLS + x;
-          if (t[i] !== c && !resource(t[i]!) && clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y)) spots.push({ i, d: dist(x, y, a.base) });
+          if (t[i] !== c && !resource(t[i]!) && !sea(t[i]!) && clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y)) spots.push({ i, d: dist(x, y, a.base) });
         }
       spots.sort((m, n) => m.d - n.d);
       for (const spot of spots) {
@@ -328,13 +328,14 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
             if (open(t[i]!)) continue;
             t[i] = "D";
             const beside = i % COLS < COLS - 1 ? i + 1 : i - 1;
-            if (!open(t[beside]!) && !resource(t[beside]!) && !goal(beside) && (!within || within(beside))) t[beside] = "D";
+            if (!open(t[beside]!) && !resource(t[beside]!) && !sea(t[beside]!) && !goal(beside) && (!within || within(beside))) t[beside] = "D";
           }
           return;
         }
         const x = c % COLS;
         for (const n of [x > 0 ? c - 1 : -1, x < COLS - 1 ? c + 1 : -1, c - COLS, c + COLS]) {
-          if (n < 0 || n >= N || (within && !within(n))) continue;
+          // roads go through woods and rocks, never across water
+          if (n < 0 || n >= N || (within && !within(n)) || t[n] === "~" || t[n] === "F") continue;
           const step = open(t[n]!) || goal(n) ? 0 : 1;
           if (level + step < cost[n]!) {
             cost[n] = level + step;
@@ -356,14 +357,46 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
   for (const a of worked) {
     for (const c of ["T", "B", "G", "S"] as const) carve(front(a), (i) => t[i] === c && has(a, i), mirror ? (i) => has(a, i) : undefined);
   }
-  copyOut();
-  flood();
-  if (water.bridge !== false) {
-    for (const a of areas.slice(1)) {
-      const to = front(a);
-      carve(front(areas[0]!), (i) => i === to.y * COLS + to.x);
+  // anything a player could only reach over water is put again on their own shore
+  for (const a of extra ? worked : []) {
+    const reach = new Uint8Array(COLS * ROWS);
+    const f = front(a);
+    const q = [f.y * COLS + f.x];
+    reach[q[0]!] = 1;
+    while (q.length) {
+      const c = q.pop()!;
+      const x = c % COLS;
+      for (const n of [x > 0 ? c - 1 : -1, x < COLS - 1 ? c + 1 : -1, c - COLS, c + COLS]) {
+        if (n < 0 || n >= COLS * ROWS || reach[n] || !has(a, n) || channel(n % COLS, Math.floor(n / COLS))) continue;
+        const k = t[n]!;
+        if (k === "~" || k === "F") continue;
+        reach[n] = 1;
+        // trees can be cut through; other resources are gathered from beside them
+        if (open(k) || k === "T") q.push(n);
+      }
+    }
+    for (const [c, need] of [["T", 12], ["B", 4], ["G", 4], ["S", 3]] as const) {
+      let got = 0;
+      for (let i = 0; i < reach.length; i++) if (reach[i] && t[i] === c) got++;
+      if (got >= Math.min(need, 2)) continue;
+      const spots: { i: number; d: number }[] = [];
+      for (let i = 0; i < reach.length; i++) {
+        const x = i % COLS;
+        const y = Math.floor(i / COLS);
+        const d = dist(x, y, a.base);
+        if (reach[i] && open(t[i]!) && d > 3.6) spots.push({ i, d: Math.abs(d - 6) });
+      }
+      spots.sort((m, n) => m.d - n.d);
+      for (const sp of spots.slice(0, need - got)) t[sp.i] = c;
     }
   }
+  // a way through the woods between the Halls (never across water: the sea between them stays)
+  for (const a of areas.slice(1)) {
+    const to = front(a);
+    carve(front(areas[0]!), (i) => i === to.y * COLS + to.x);
+  }
+  copyOut();
+  flood();
   if (mirror) {
     // keep every part identical after the roads between the halls were cut
     for (let y = 0; y < ROWS; y++) {
@@ -472,5 +505,5 @@ export function randomRaw(count: number, seed: number): { raw: Tile[]; bases: Ba
 /** A whole random map, finished and fair, for this many players; with islands, each starts on its own. */
 export function randomMap(count: number, seed: number, islands = false) {
   const r = randomRaw(count, seed);
-  return finishMap(r.raw, r.bases, r.mirror, 2, islands ? { bridge: false, moat: true } : {});
+  return finishMap(r.raw, r.bases, r.mirror, 2, { moat: islands });
 }

@@ -1131,8 +1131,8 @@ function menuCard(): HTMLElement {
     para(REVEALS[choices.reveal]![1]);
     card.append(chips(button, "Between kingdoms", ["Land", "Islands"], +choices.islands, (i) => { choices.islands = i === 1; chooseWater(choices.islands); redraw(); }));
     para(choices.islands
-      ? "Every kingdom starts on its own island: build a Dock, then carry your army over in Transports or fight at sea. No land route is cut on any map, so your own island maps stay islands."
-      : "There is always a way across on foot: rivers have fords, and a land route is cut between the Halls.");
+      ? "Every kingdom starts on its own island: build a Dock, then carry your army over in Transports or fight at sea."
+      : "One mainland, with whatever rivers and lakes the map has. No land bridge is ever added: if water splits the kingdoms, cross by Dock and Transport.");
     card.append(soundButton());
     const how = document.createElement("div");
     how.innerHTML = HELP;

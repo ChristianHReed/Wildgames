@@ -55,7 +55,7 @@ function fitted(s: Saved) {
   return { raw, bases, mirror, extra: s.extra ?? 2 };
 }
 
-/** Islands: random maps give each kingdom its own island and no map gets land routes cut between the Halls. */
+/** Islands: random maps give each kingdom its own island. */
 let islands = false;
 export const islandMaps = () => islands;
 export function chooseWater(on: boolean) {
@@ -68,7 +68,7 @@ function apply() {
   const s = inUse();
   if (!s) return setMap(randomMap(players, seed, islands));
   const f = fitted(s);
-  setMap(finishMap(f.raw, f.bases, f.mirror, f.extra, { bridge: !islands }));
+  setMap(finishMap(f.raw, f.bases, f.mirror, f.extra));
 }
 
 /** Ready the map for a new game: a saved one, or a new random one. */
@@ -400,7 +400,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
     zoomOut?.classList.toggle("end", look.k <= 1.01);
     zoomIn?.classList.toggle("end", look.k >= MAX_ZOOM - 0.01);
     if (remap || !done) {
-      done = finishMap(raw, bases, mirror, extra, { bridge: !islands });
+      done = finishMap(raw, bases, mirror, extra);
       count();
       solid?.show(done.grid, done.bases, players);
     }
