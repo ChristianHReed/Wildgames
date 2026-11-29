@@ -1,7 +1,8 @@
 import { BUILDINGS, COLS, ROWS, SEATS, UNITS, isNorth } from "../game/content";
 import { GRID, terrainAt } from "../game/map";
 import { drawBuilding, drawUnit } from "./art";
-import { drawGlints, drawGround, groundVersion, setGroundLook } from "./ground";
+import { drawGlints, drawGround, groundVersion, iceReach, setGroundLook, shoreDistance } from "./ground";
+import { drawLife, fishLeap } from "./life";
 import { ageOf, canSee, maxHp as fullHp, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
 import { BEASTS, daylight, seasonMix, sunHeight, type Animal, type AnimalKind } from "../game/wild";
 import { drawWeather, fireflies, fireflyK, fireflySprite, ghostOf } from "./weather";
@@ -28,6 +29,16 @@ function poly(g: G, c: string, ...p: number[]) {
   g.fill();
 }
 function drawFish(g: G, n: Node, x: number, y: number, clock: number) {
+  // under the winter ice they are only glimpsed
+  const iced = shoreDistance(n.x, n.y) <= iceReach();
+  if (iced) {
+    g.save();
+    g.globalAlpha = 0.4;
+  } else fishLeap(g, x, y, n.id, clock);
+  drawFishes(g, n, x, y, clock);
+  if (iced) g.restore();
+}
+function drawFishes(g: G, n: Node, x: number, y: number, clock: number) {
   const bob = Math.sin(clock * 2.2 + n.id) * 1.5;
   g.strokeStyle = "rgba(210,240,255,.55)";
   g.lineWidth = 1.5;
@@ -52,11 +63,11 @@ const hash = (x: number, y: number, k: number) => {
 };
 /** a soft shadow, cast down and to the right */
 function softShadow(g: G, x: number, y: number, rx: number, ry: number) {
-  g.fillStyle = "rgba(16,28,8,.16)";
+  g.fillStyle = "rgba(30,34,72,.14)";
   g.beginPath();
   g.ellipse(x + 3, y + 1, rx + 3, ry + 2, 0, 0, Math.PI * 2);
   g.fill();
-  g.fillStyle = "rgba(16,28,8,.2)";
+  g.fillStyle = "rgba(30,34,72,.2)";
   g.beginPath();
   g.ellipse(x + 1, y, rx, ry, 0, 0, Math.PI * 2);
   g.fill();
@@ -75,6 +86,8 @@ const LEAVES_BY: Shades[] = [
   [["#8a4a1a", "#c87a28", "#f0b04a"], ["#8e2e1a", "#c4482a", "#ec7a46"], ["#7a5a14", "#c09a26", "#ecd05a"]],
   [["#5a4a3a", "#7a6852", "#9a8a72"], ["#56483c", "#766656", "#988874"], ["#5e4c38", "#7e6a50", "#a08a6c"]],
 ];
+/** cherry blossom, for about half the broadleaf trees in spring */
+const BLOSSOM: Shades = [["#c8587c", "#ec8fae", "#ffd0de"], ["#d0688a", "#f4a2bc", "#ffe0ea"], ["#b85078", "#e48aa8", "#ffc8da"]];
 const CYPRESS_BY: (readonly [string, string, string])[] = [
   ["#1a4a2c", "#2a6a3a", "#4a8f48"], ["#22502a", "#327038", "#549044"], ["#3a4e24", "#5a6e30", "#80903e"], ["#2c463a", "#3e5e4e", "#607e6a"],
 ];
@@ -150,19 +163,60 @@ function drawTree(g: G, n: Node, x: number, y: number) {
     }
     return;
   }
-  // a broad, round crown
-  const [dark, mid, light] = LEAVES[tint]!;
+  if (look.season === 3) {
+    // bare in winter: a trunk forking into branches and twigs, snow along the tops
+    softShadow(g, cx + 4, by, 10 * s, 4 * s);
+    const bark = "#6a4a30";
+    const twig = (x: number, y: number, a: number, len: number, w: number, depth: number) => {
+      const ex = x + Math.cos(a) * len;
+      const ey = y + Math.sin(a) * len;
+      g.strokeStyle = depth > 1 ? bark : "#8a6a4c";
+      g.lineWidth = w;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(ex, ey);
+      g.stroke();
+      if (look.snow >= 0.25 && depth > 0) {
+        g.strokeStyle = `rgba(244,248,255,${Math.min(0.9, look.snow).toFixed(2)})`;
+        g.lineWidth = w * 0.55;
+        g.beginPath();
+        g.moveTo(x, y - w * 0.4);
+        g.lineTo(ex, ey - w * 0.4);
+        g.stroke();
+      }
+      if (depth > 0) {
+        const spread = 0.42 + hash(n.x + depth, n.y, 9) * 0.25;
+        twig(ex, ey, a - spread, len * 0.68, w * 0.62, depth - 1);
+        twig(ex, ey, a + spread, len * 0.64, w * 0.62, depth - 1);
+      }
+    };
+    box(g, cx - 2.5 * s, by - 13 * s, 5 * s, 13 * s, bark);
+    box(g, cx - 2.5 * s, by - 13 * s, 1.6 * s, 13 * s, "#8a6a4c");
+    twig(cx, by - 12 * s, -Math.PI / 2 - 0.5, 9 * s, 3 * s, 2);
+    twig(cx, by - 12 * s, -Math.PI / 2 + 0.55, 9 * s, 3 * s, 2);
+    twig(cx, by - 13 * s, -Math.PI / 2 + 0.05, 11 * s, 2.6 * s, 2);
+    return;
+  }
+  // a broad, round crown: in spring about half the broadleaf trees are in blossom
+  const blossom = look.season === 0 && hash(n.x, n.y, 7) < 0.5;
+  const [dark, mid, light] = blossom ? BLOSSOM[tint]! : LEAVES[tint]!;
   softShadow(g, cx + 4, by, 13 * s, 5 * s);
   box(g, cx - 3 * s, by - 12 * s, 6 * s, 12 * s, "#6a4424");
   box(g, cx - 3 * s, by - 12 * s, 2 * s, 12 * s, "#8a5c32");
   const crown: [number, number, number][] = [[1, -17, 13], [-6, -19, 8.5], [5, -15, 8], [1, -25, 8]];
-  for (const [dx, dy, r0] of crown) disc(g, cx + dx * s, by + dy * s, r0 * s + 1.6, OUTLINE);
+  for (const [dx, dy, r0] of crown) disc(g, cx + dx * s, by + dy * s, r0 * s + 1.6, blossom ? "rgba(110,40,70,.45)" : OUTLINE);
   disc(g, cx + 1 * s, by - 17 * s, 13 * s, dark);
   disc(g, cx - 6 * s, by - 19 * s, 8.5 * s, mid);
   disc(g, cx + 5 * s, by - 15 * s, 8 * s, mid);
   disc(g, cx + 1 * s, by - 25 * s, 8 * s, mid);
   disc(g, cx - 6 * s, by - 23 * s, 4.5 * s, light);
   disc(g, cx + 1 * s, by - 28 * s, 3.5 * s, light);
+  if (blossom) {
+    // petals: white flecks over the pink, and a few fallen round the foot
+    for (let i = 0; i < 9; i++) disc(g, cx + (hash(n.x, n.y, 30 + i) - 0.5) * 22 * s, by - (12 + hash(n.x, n.y, 40 + i) * 18) * s, 1.1 * s, "#fff4f8");
+    for (let i = 0; i < 5; i++) disc(g, cx + (hash(n.x, n.y, 50 + i) - 0.3) * 26 * s, by + (hash(n.x, n.y, 60 + i) - 0.4) * 7 * s, 1 * s, "#ffc6d8");
+  }
   snowCap(g, cx + 1 * s, by - 24 * s, 11 * s, 9 * s);
 }
 
@@ -174,7 +228,7 @@ function boulder(g: G, x: number, y: number, r: number, dark: string, mid: strin
 
 function drawNode(g: G, n: Node, x: number, y: number, clock: number) {
   const cx = x + 16;
-  if (n.meat) return drawAnimal(g, n.meat, cx, y + 20, 1, 0, false, true, Math.min(1, n.amount / BEASTS[n.meat].food));
+  if (n.meat) return drawAnimal(g, n.meat, cx, y + 20, 1, 0, false, true, Math.min(1, n.amount / BEASTS[n.meat].food), n.id);
   // something grown back starts small
   const grow = n.grew !== undefined ? Math.min(1, 0.2 + (clock - n.grew) / 5) : 1;
   if (grow < 1) {
@@ -234,10 +288,10 @@ function drawNode(g: G, n: Node, x: number, y: number, clock: number) {
 }
 
 /**
- * A wild animal, its feet at (x, y), facing right (face 1) or left (-1). down: lying where it
- * fell, smaller as it is cut up (left).
+ * A wild animal, its feet at (x, y), facing right (face 1) or left (-1). down: lying where it fell,
+ * smaller as it is cut up (left). `id` tells a stag from a doe; `clock` lets a resting deer graze.
  */
-function drawAnimal(g: G, kind: AnimalKind, x: number, y: number, face: number, anim: number, moving: boolean, down = false, left = 1) {
+function drawAnimal(g: G, kind: AnimalKind, x: number, y: number, face: number, anim: number, moving: boolean, down = false, left = 1, id = 0, clock = 0) {
   g.save();
   g.translate(x, y);
   if (down) {
@@ -248,7 +302,7 @@ function drawAnimal(g: G, kind: AnimalKind, x: number, y: number, face: number, 
   } else g.scale(face, 1);
   if (!down) softShadow(g, 1, 0, kind === "rabbit" ? 6 : 11, kind === "rabbit" ? 2.5 : 4);
   const swing = moving ? Math.sin(anim) * 3 : 0;
-  const leg = (lx: number, top: number, len: number, w: number, c: string, s: number) => {
+  const leg = (lx: number, top: number, len: number, w: number, c: string, s: number, hoof?: string) => {
     g.strokeStyle = c;
     g.lineWidth = w;
     g.lineCap = "round";
@@ -256,95 +310,152 @@ function drawAnimal(g: G, kind: AnimalKind, x: number, y: number, face: number, 
     g.moveTo(lx, top);
     g.lineTo(lx + s, top + len);
     g.stroke();
+    if (hoof) disc(g, lx + s, top + len - 0.4, w * 0.5, hoof);
   };
+  const ell = (cx: number, cy: number, rx: number, ry: number, c: string, rot = 0) => {
+    g.fillStyle = c;
+    g.beginPath();
+    g.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+    g.fill();
+  };
+  /** a resting beast now and then lowers its head to graze */
+  const graze = !moving && !down ? Math.max(0, Math.min(1, (Math.sin(clock * 0.45 + id * 1.7) - 0.2) * 2.5)) : 0;
   if (kind === "deer") {
-    const fur = "#b07a44";
-    const dark = "#8a5a30";
-    leg(-6, -10, 10, 2.2, dark, -swing);
-    leg(6, -10, 10, 2.2, dark, swing);
-    leg(-4, -10, 10, 2.2, fur, swing);
-    leg(8, -10, 10, 2.2, fur, -swing);
-    g.fillStyle = fur;
-    g.beginPath();
-    g.ellipse(1, -12, 10, 5, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#f2e6d0";
-    g.beginPath();
-    g.ellipse(1, -9.5, 7, 2, 0, 0, Math.PI * 2);
-    g.fill();
-    disc(g, -9, -13, 2, "#f6eee0");
-    poly(g, fur, 7, -15, 11, -24, 14, -22, 11, -12);
-    g.fillStyle = fur;
-    g.beginPath();
-    g.ellipse(14, -24, 4, 2.6, 0.3, 0, Math.PI * 2);
-    g.fill();
-    disc(g, 17.6, -23, 1, "#2a2016");
-    poly(g, "#8a5a30", 11, -26, 9, -29, 12, -27);
-    g.strokeStyle = "#d8c8a0";
-    g.lineWidth = 1.2;
-    g.beginPath();
-    g.moveTo(13, -26); g.lineTo(12, -32); g.lineTo(9, -34);
-    g.moveTo(12.4, -30); g.lineTo(15, -33);
-    g.stroke();
+    // stags carry antlers; does are lighter, slimmer and bare-headed
+    const stag = id % 2 === 0;
+    const fur = stag ? "#a86e3c" : "#c0884e";
+    const dark = stag ? "#7e5028" : "#946232";
+    const pale = "#f4e8d2";
+    leg(-6, -10, 10, 2, dark, -swing, "#2e2014");
+    leg(6, -10, 10, 2, dark, swing, "#2e2014");
+    // the tail and white rump
+    ell(-10.5, -14.5, 2, 3, pale, -0.4);
+    ell(-11.4, -15.5, 1.1, 1.9, dark, -0.4);
+    ell(1, -12.5, 10.5, 5.2, fur);
+    ell(1, -15.6, 8.5, 1.8, dark);
+    ell(1.5, -9.3, 7.5, 2, pale);
+    leg(-4, -10, 10, 2.1, fur, swing, "#2e2014");
+    leg(8, -10, 10, 2.1, fur, -swing, "#2e2014");
+    // neck and head, turned down to graze now and then
+    g.save();
+    g.translate(7, -14);
+    g.rotate(graze * 1.15);
+    g.translate(-7, 14);
+    poly(g, fur, 5.5, -16, 10.5, -24.5, 14, -23, 11, -11.5);
+    poly(g, pale, 11.6, -13, 13.4, -21, 14.2, -22, 12.8, -13.5);
+    ell(14, -25, 4.3, 2.7, fur, 0.35);
+    ell(17.4, -23.6, 1.9, 1.6, dark, 0.35);
+    disc(g, 18.6, -23.4, 0.8, "#1e140c");
+    disc(g, 14.6, -25.8, 0.85, "#1e140c");
+    poly(g, dark, 11, -26.5, 8.2, -30, 12.6, -27.6);
+    poly(g, fur, 12.8, -27.4, 12.6, -31, 14.6, -27.6);
+    if (stag) {
+      g.strokeStyle = "#e2d2a8";
+      g.lineWidth = 1.3;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(12.6, -27.2); g.lineTo(11, -33); g.lineTo(8.4, -37);
+      g.moveTo(11.6, -31); g.lineTo(14.4, -34.5);
+      g.moveTo(10, -35); g.lineTo(11.6, -38.5);
+      g.moveTo(14.4, -27.6); g.lineTo(16, -32.5); g.lineTo(18.6, -35);
+      g.moveTo(15.6, -31); g.lineTo(13.8, -34.4);
+      g.stroke();
+    }
+    g.restore();
   } else if (kind === "rabbit") {
     const fur = "#b8a48a";
     const hop = moving ? -Math.abs(Math.sin(anim * 1.6)) * 4 : 0;
     g.translate(0, hop);
-    g.fillStyle = fur;
-    g.beginPath();
-    g.ellipse(0, -4, 5, 4, 0, 0, Math.PI * 2);
-    g.fill();
-    disc(g, 4.5, -7, 3, fur);
-    g.fillStyle = "#c8b49a";
-    g.beginPath();
-    g.ellipse(3.6, -12, 1.2, 3.6, -0.2, 0, Math.PI * 2);
-    g.ellipse(5.6, -12, 1.2, 3.6, 0.15, 0, Math.PI * 2);
-    g.fill();
-    disc(g, -5, -4, 1.8, "#ffffff");
-    disc(g, 6, -7.5, 0.8, "#2a2016");
+    // a hind leg, the body and a round head
+    ell(-1.5, -2.4, 3.6, 2.2, "#a8947a");
+    ell(0, -4.6, 5.3, 4, fur);
+    ell(0.4, -2.6, 3.6, 1.6, "#e8dcc8");
+    disc(g, 4.8, -7.6, 3.1, fur);
+    // long ears, pink inside
+    for (const [ex, rot] of [[3.6, -0.28], [5.6, 0.12]] as const) {
+      ell(ex, -13.6, 1.35, 4.8, fur, rot);
+      ell(ex + 0.1, -13.3, 0.6, 3.6, "#e8b4b0", rot);
+    }
+    // the white cotton tail
+    disc(g, -5.4, -5.4, 2.3, "#ffffff");
+    disc(g, -5.9, -5.9, 1.1, "#eef0f2");
+    disc(g, 6.2, -8.2, 0.85, "#2a2016");
+    disc(g, 7.8, -6.9, 0.7, "#e89a9a");
   } else if (kind === "boar") {
     const hide = "#5a4232";
-    leg(-6, -7, 7, 3, "#3e2c20", -swing);
-    leg(7, -7, 7, 3, "#3e2c20", swing);
-    leg(-3, -7, 7, 3, hide, swing);
-    leg(9, -7, 7, 3, hide, -swing);
-    g.fillStyle = hide;
+    const dark = "#3e2c20";
+    leg(-6, -7, 7, 3, dark, -swing, "#1e140c");
+    leg(7, -7, 7, 3, dark, swing, "#1e140c");
+    // a curly tail
+    g.strokeStyle = dark;
+    g.lineWidth = 1.2;
     g.beginPath();
-    g.ellipse(1, -10, 11, 6, 0, 0, Math.PI * 2);
-    g.fill();
-    poly(g, "#3a2a1e", -8, -14, -4, -18, 0, -15, 4, -18, 8, -15, 6, -13, -6, -12);
-    poly(g, hide, 9, -14, 16, -10, 16, -6, 9, -5);
-    disc(g, 16, -8, 2.2, "#9a7a6a");
-    poly(g, "#f4ecdc", 13, -7, 16, -11, 14, -6.5);
-    disc(g, 12, -11.5, 0.9, "#1e140c");
-    poly(g, "#3e2c20", 9, -14, 10, -18, 12, -14);
+    g.arc(-12, -11, 1.8, 0.2, Math.PI * 1.7);
+    g.stroke();
+    ell(1, -9.5, 11, 6, hide);
+    // the hump over the shoulders, and a bristling mane along the spine
+    ell(3, -13, 7, 4, "#4a3428");
+    for (let k = -7; k <= 7; k += 2.4) poly(g, dark, k - 1.4, -13.5 - Math.max(0, 3 - Math.abs(k - 3) * 0.3), k, -18 - Math.max(0, 2.5 - Math.abs(k - 3) * 0.35), k + 1.4, -13.5);
+    ell(1, -6, 8, 2, "#6e5444");
+    leg(-3, -7, 7, 3, hide, swing, "#1e140c");
+    leg(9, -7, 7, 3, hide, -swing, "#1e140c");
+    // the long head, the snout and tusks
+    g.save();
+    g.translate(9, -10);
+    g.rotate(graze * 0.4);
+    g.translate(-9, 10);
+    poly(g, hide, 8, -14.5, 15, -11, 17, -6.5, 9, -4.5);
+    disc(g, 17, -8, 2.4, "#8a6a5a");
+    disc(g, 17.6, -8.6, 0.5, "#2a1a10");
+    disc(g, 17.6, -7.2, 0.5, "#2a1a10");
+    g.strokeStyle = "#f4ecdc";
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(14.5, -6.2);
+    g.quadraticCurveTo(16, -7, 15.6, -10);
+    g.stroke();
+    disc(g, 12.5, -11.6, 0.9, "#1e140c");
+    poly(g, dark, 9, -14, 9.6, -18.5, 12, -14);
+    g.restore();
   } else {
-    // a wolf
+    // a wolf: grey coat, a thick ruff, a pale muzzle and a tail that swings as it goes
     const coat = "#8a8c90";
-    const pale = "#d4d2cc";
-    leg(-6, -10, 10, 2.4, "#5e6064", -swing);
-    leg(6, -10, 10, 2.4, "#5e6064", swing);
-    leg(-4, -10, 10, 2.4, coat, swing);
-    leg(8, -10, 10, 2.4, coat, -swing);
-    // a bushy tail, held out behind
-    g.fillStyle = coat;
+    const dark = "#5e6064";
+    const pale = "#d8d6d0";
+    leg(-6, -10, 10, 2.4, dark, -swing, "#3a3a3e");
+    leg(6, -10, 10, 2.4, dark, swing, "#3a3a3e");
+    const wag = (moving ? Math.sin(anim * 0.8) : Math.sin(clock * 1.3 + id)) * 0.25;
+    g.save();
+    g.translate(-8.5, -13);
+    g.rotate(0.55 + wag);
+    g.strokeStyle = coat;
+    g.lineWidth = 4.2;
+    g.lineCap = "round";
     g.beginPath();
-    g.ellipse(-13, -12, 6, 2.4, -0.5, 0, Math.PI * 2);
-    g.fill();
-    disc(g, -17.5, -15, 1.8, pale);
-    g.fillStyle = coat;
-    g.beginPath();
-    g.ellipse(1, -12.5, 10, 4.8, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = pale;
-    g.beginPath();
-    g.ellipse(2, -9.5, 7, 1.8, 0, 0, Math.PI * 2);
-    g.fill();
-    poly(g, coat, 8, -16, 14, -18, 17, -14, 12, -10);
-    poly(g, pale, 14, -15, 20, -13.5, 19, -11.5, 14, -12);
-    poly(g, "#5e6064", 11, -17, 12, -22, 14, -17.5);
-    disc(g, 15.5, -15.6, 0.9, "#ffe07a");
-    box(g, 19.4, -13.6, 1.4, 1.2, "#2a2a2e");
+    g.moveTo(0, 0);
+    g.quadraticCurveTo(-4, -1, -8.5, 1);
+    g.stroke();
+    disc(g, -9, 1.2, 1.9, pale);
+    g.restore();
+    ell(0.5, -12.5, 10, 4.7, coat);
+    ell(0.5, -15.6, 8, 1.7, dark);
+    ell(1.5, -9.6, 7, 1.8, pale);
+    leg(-4, -10, 10, 2.4, coat, swing, "#3a3a3e");
+    leg(8, -10, 10, 2.4, coat, -swing, "#3a3a3e");
+    g.save();
+    g.translate(8, -14);
+    g.rotate(graze * 0.6);
+    g.translate(-8, 14);
+    // the ruff round the neck
+    ell(8.5, -14, 4.8, 5.6, "#9c9ea2");
+    ell(9.5, -12, 3, 3.6, pale);
+    poly(g, coat, 9, -17.5, 15, -19, 17.5, -15, 12, -11.5);
+    poly(g, pale, 14, -16, 20.5, -14.2, 19.6, -12.2, 13.8, -12.6);
+    poly(g, dark, 11, -18, 11.6, -23, 13.6, -18.4);
+    poly(g, dark, 13.4, -18.6, 14.8, -23, 15.8, -18.2);
+    disc(g, 15.6, -16.4, 0.9, "#ffe07a");
+    box(g, 19.6, -14.4, 1.4, 1.3, "#2a2a2e");
+    g.restore();
   }
   g.restore();
 }
@@ -420,6 +531,7 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   lg.setTransform(1, 0, 0, 1, jx, jy);
   drawGlints(lg, x0, y0, x1, y1, (wx, wy) => [ox + wx * tile * dir, oy + wy * tile * dir], tile, sim.clock);
   art(lg, jx, jy);
+  drawLife(lg, sim, p, x0, y0, x1, y1, at, dir, false);
 
   const walls = new Set<number>();
   for (const b of sim.buildings) if (BUILDINGS[b.kind].wall && b.seen & (1 << sim.lead[p])) walls.add((b.ty * COLS + b.tx) * 16 + b.owner);
@@ -481,7 +593,7 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
           lg.ellipse(x, y + 9, afloat ? 27 : 12, afloat ? 9 : 6, 0, 0, Math.PI * 2);
           lg.stroke();
         }
-        drawUnit(lg, u, x, y, u.fx * dir < 0 ? -1 : 1, sim.clock, sim.style[u.owner]);
+        drawUnit(lg, u, x, y, u.fx * dir < 0 ? -1 : 1, sim.clock, sim.style[u.owner], ageOf(sim, u.owner));
         if (chosen.has(u.id) || u.hp < maxHp(u) - 0.5) over.push(() => hpBar(g, x - 9, y - (afloat ? 40 : 25), 18, u.hp / maxHp(u)));
       },
     });
@@ -494,7 +606,7 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     items.push({
       z: y + 6,
       f: () => {
-        drawAnimal(lg, a.kind, x, y + 6, a.fx * dir < 0 ? -1 : 1, a.anim * 1.4, moving);
+        drawAnimal(lg, a.kind, x, y + 6, a.fx * dir < 0 ? -1 : 1, a.anim * 1.4, moving, false, 1, a.id, sim.clock);
         if (a.flash > 0) {
           lg.fillStyle = "rgba(255,240,220,.35)";
           lg.beginPath();
@@ -551,6 +663,8 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     lg.restore();
   }
   for (const q of sim.particles) if (canSee(sim, p, q.x, q.y)) box(lg, sx(q.x), sy(q.y), Math.max(q.size, 2 / k), Math.max(q.size, 2 / k), q.color);
+  // gulls wheel over everything
+  drawLife(lg, sim, p, x0, y0, x1, y1, at, dir, true);
 
   skyTint(lg, sim, p, x0, y0, x1, y1, corner, sx, sy, lw, lh);
   // fireflies over the meadows on warm nights
@@ -566,7 +680,8 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     }
     lg.restore();
   }
-  drawFog(lg, sim, p, x0, y0, x1, y1, sx(x0 - 1), sy(y0 - 1), dir, layer);
+  drawFog(lg, sim, p, x0, y0, x1, y1, sx(x0 - 1), sy(y0 - 1), dir, layer, sim.clock);
+  vignette(lg, lw, lh);
 
   // health bars, numbers and building marks are drawn sharp, on the layer above
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -638,6 +753,29 @@ function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
     g.fillRect(0, 0, lw, lh);
   }
   g.restore();
+  // the shadows of fair-weather clouds drifting over the land
+  const shade = day * (1 - over * 0.8) * (1 - fog);
+  if (shade > 0.05) {
+    const blob = cloudSprite();
+    const wind = sim.clock * 0.16;
+    const C = 13;
+    g.save();
+    g.globalAlpha = shade * 0.85;
+    for (let cy = Math.floor((y0 - 8) / C); cy <= Math.floor((y1 + 8) / C); cy++)
+      for (let cx = Math.floor((x0 - 8 - wind) / C); cx <= Math.floor((x1 + 8 - wind) / C); cx++) {
+        if (hash(cx, cy, 90) > 0.5) continue;
+        const bx = cx * C + hash(cx, cy, 91) * C + wind;
+        const by = cy * C + hash(cx, cy, 92) * C + wind * 0.35;
+        const n = 2 + Math.floor(hash(cx, cy, 93) * 3);
+        for (let k = 0; k < n; k++) {
+          const r = (2.2 + hash(cx, cy, 94 + k) * 2.4) * 32;
+          const px = sx(bx + (hash(cx, cy, 100 + k) - 0.5) * 6);
+          const py = sy(by + (hash(cx, cy, 110 + k) - 0.5) * 3);
+          g.drawImage(blob, px - r, py - r * 0.7, r * 2, r * 1.4);
+        }
+      }
+    g.restore();
+  }
   // after dark, windows and doorways throw warm light round each building, and ships carry lanterns
   if (dark > 0.08) {
     g.save();
@@ -666,8 +804,43 @@ function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
   }
 }
 
+let cloudPic: HTMLCanvasElement | null = null;
+/** a soft lavender-blue shadow, for a cloud passing over */
+function cloudSprite() {
+  if (cloudPic) return cloudPic;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(46,52,104,.13)");
+  grad.addColorStop(0.55, "rgba(46,52,104,.09)");
+  grad.addColorStop(1, "rgba(46,52,104,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return (cloudPic = c);
+}
+
+let vignetteFor = "";
+let vignetteFill: CanvasGradient | null = null;
+/** the edges of the view gently darkened, to draw the eye in */
+function vignette(g: G, w: number, h: number) {
+  const key = `${w},${h}`;
+  if (key !== vignetteFor || !vignetteFill) {
+    vignetteFor = key;
+    const r = Math.hypot(w, h) / 2;
+    vignetteFill = g.createRadialGradient(w / 2, h / 2, r * 0.55, w / 2, h / 2, r);
+    vignetteFill.addColorStop(0, "rgba(34,28,64,0)");
+    vignetteFill.addColorStop(1, "rgba(34,28,64,.2)");
+  }
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = vignetteFill;
+  g.fillRect(0, 0, w, h);
+  g.restore();
+}
+
 /** What is kept between frames for one player's view: a copy of its ground, and the fog. */
-type Layer = { ground: HTMLCanvasElement; groundKey: string; lastView: string; tiny: HTMLCanvasElement; img: ImageData | null; marked: boolean };
+type Layer = { ground: HTMLCanvasElement; groundKey: string; lastView: string; tiny: HTMLCanvasElement; img: ImageData | null; cloud: HTMLCanvasElement; cloudImg: ImageData | null; marked: boolean };
 const layers = new Map<number, Layer>();
 /** seats whose overlay had something drawn on it from outside (a dragged box): clear it next time */
 const overlayDirty = new Set<number>();
@@ -676,7 +849,7 @@ function layerFor(p: number, w: number, h: number): Layer {
   let l = layers.get(p);
   if (!l) {
     const c = () => document.createElement("canvas");
-    l = { ground: c(), groundKey: "", lastView: "", tiny: c(), img: null, marked: true };
+    l = { ground: c(), groundKey: "", lastView: "", tiny: c(), img: null, cloud: c(), cloudImg: null, marked: true };
     layers.set(p, l);
   }
   if (l.ground.width !== w || l.ground.height !== h) {
@@ -688,37 +861,54 @@ function layerFor(p: number, w: number, h: number): Layer {
   return l;
 }
 
-/** Fog of war with soft edges: one pixel per tile, smoothly stretched over just the fogged part of the view. */
-function drawFog(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number, y1: number, left: number, top: number, dir: number, l: Layer) {
+/**
+ * Fog of war with soft edges, one pixel per tile smoothly stretched over the view: what was seen once
+ * sits under a soft blue dusk, its colour faded; the unknown lies under drifting lavender cloud.
+ */
+function drawFog(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number, y1: number, left: number, top: number, dir: number, l: Layer, clock: number) {
   const w = x1 - x0 + 3;
   const h = y1 - y0 + 3;
   if (l.tiny.width !== w || l.tiny.height !== h) {
-    l.tiny.width = w;
-    l.tiny.height = h;
-    l.img = null;
+    l.tiny.width = l.cloud.width = w;
+    l.tiny.height = l.cloud.height = h;
+    l.img = l.cloudImg = null;
   }
   const fg = l.tiny.getContext("2d")!;
+  const cg = l.cloud.getContext("2d")!;
   const img = (l.img ??= fg.createImageData(w, h));
+  const cimg = (l.cloudImg ??= cg.createImageData(w, h));
   const px = img.data;
+  const cp = cimg.data;
   const seen = sim.visible[p];
   const known = sim.explored[p];
+  /** 0 seen now, 1 seen once, 2 never seen */
   const fogAt = (tx: number, ty: number) => {
-    if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return 0.95;
+    if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return 2;
     const k = ty * COLS + tx;
-    return seen[k] ? 0 : known[k] ? 0.42 : 0.95;
+    return seen[k] ? 0 : known[k] ? 1 : 2;
   };
   let bx0 = w;
   let by0 = h;
   let bx1 = -1;
   let by1 = -1;
+  let clouds = false;
+  const drift = clock * 0.05;
   for (let j = 0; j < h; j++)
     for (let i = 0; i < w; i++) {
       const tx = x0 - 1 + i;
       const ty = y0 - 1 + j;
       // half its own, half its neighbours': rounder, softer edges
-      let around = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) around += fogAt(tx + dx, ty + dy);
-      const a = (fogAt(tx, ty) * 0.5 + (around / 9) * 0.5) * 255;
+      let dusk = 0;
+      let cloud = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const f = fogAt(tx + dx, ty + dy);
+          if (f) dusk++;
+          if (f === 2) cloud++;
+        }
+      const f0 = fogAt(tx, ty);
+      const a = ((f0 ? 1 : 0) * 0.5 + (dusk / 9) * 0.5) * 255;
+      const ca = ((f0 === 2 ? 1 : 0) * 0.5 + (cloud / 9) * 0.5) * 0.95 * 255;
       if (a) {
         if (i < bx0) bx0 = i;
         if (i > bx1) bx1 = i;
@@ -726,10 +916,18 @@ function drawFog(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
         if (j > by1) by1 = j;
       }
       const o = (j * w + i) * 4;
-      px[o] = 12;
-      px[o + 1] = 18;
-      px[o + 2] = 34;
+      px[o] = 152;
+      px[o + 1] = 160;
+      px[o + 2] = 190;
       px[o + 3] = a;
+      if (ca) clouds = true;
+      // the cloud is lighter and darker in slow drifting billows
+      const v = Math.sin(tx * 0.55 + drift + Math.sin(ty * 0.4 - drift * 0.7) * 1.6) * 0.5 + Math.sin(ty * 0.7 - drift * 1.3 + tx * 0.2) * 0.5;
+      const k = 0.5 + v * 0.5;
+      cp[o] = 64 + 24 * k;
+      cp[o + 1] = 68 + 22 * k;
+      cp[o + 2] = 90 + 24 * k;
+      cp[o + 3] = ca;
     }
   if (bx1 < 0) return;
   // one clear pixel round the fogged part, so the soft edge fades out properly
@@ -742,7 +940,19 @@ function drawFog(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
   g.translate(left, top);
   g.scale(32 * dir, 32 * dir);
   g.imageSmoothingEnabled = true;
-  g.drawImage(l.tiny, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1);
+  const put = (c: HTMLCanvasElement) => g.drawImage(c, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1);
+  // faded half way to grey, then dimmed under a blue dusk
+  g.globalCompositeOperation = "saturation";
+  g.globalAlpha = 0.5;
+  put(l.tiny);
+  g.globalCompositeOperation = "multiply";
+  g.globalAlpha = 1;
+  put(l.tiny);
+  g.globalCompositeOperation = "source-over";
+  if (clouds) {
+    cg.putImageData(cimg, 0, 0);
+    put(l.cloud);
+  }
   g.restore();
 }
 

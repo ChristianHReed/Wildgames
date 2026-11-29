@@ -26,8 +26,39 @@ export function mix(a: string, b: string, t: number) {
   }
   return out;
 }
+/** a blend of two #rrggbb colours, as #rrggbb (so it can be blended again) */
+function hexMix(a: string, b: string, t: number) {
+  const p = (c: string, i: number) => parseInt(c.slice(i, i + 2), 16);
+  const v = (i: number) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16).padStart(2, "0");
+  return `#${v(1)}${v(3)}${v(5)}`;
+}
 const lit = (c: string, t = 0.25) => mix(c, "#fff6dc", t);
 const dim = (c: string, t = 0.25) => mix(c, "#22180f", t);
+
+// ── the ages ────────────────────────────────────────────────────────────────────────
+/**
+ * The age being painted. The first age is humble: thatch, fieldstone, mud brick and undyed felt, the
+ * owner's colour only in the trim. The second is the town's own colours. The third is grand: rich
+ * roofs with gold along the ridges, pale dressed stone, bright plaster.
+ */
+let AGE = 2;
+const GOLD = "#e8c24a";
+const THATCH = "#d8b25e";
+/** a people's roof (or cone, or dome) in the age being painted */
+function roofCol(c: Team, style: number) {
+  if (AGE === 1) return style === STYLE.horse ? hexMix("#e2d6bc", c.main, 0.22) : style === STYLE.sun ? hexMix("#f4eee2", c.main, 0.08) : hexMix(THATCH, c.main, 0.12);
+  // the third age: deeper, richer colour (and gold along the ridges, drawn with each roof)
+  if (AGE >= 3) return style === STYLE.stone ? hexMix("#56627a", c.main, 0.3) : hexMix(c.main, c.dark, style === STYLE.forest ? 0.32 : 0.22);
+  return c.main;
+}
+/** straw laid on a roof: short strokes, lighter and darker, in rows */
+function straw(g: G, x0: number, y0: number, x1: number, y1: number, base: string) {
+  for (let y = y0 + 2, row = 0; y < y1; y += 3.2, row++)
+    for (let x = x0 + (row % 2) * 1.6; x < x1; x += 3.2) {
+      const h = hash(Math.round(x * 3), Math.round(y * 3), 7);
+      line(g, h < 0.5 ? dim(base, 0.22) : lit(base, 0.22), 0.8, x, y - 2.4, x + (h - 0.5) * 1.2, y + 0.4);
+    }
+}
 
 // ── shapes ──────────────────────────────────────────────────────────────────────────
 function rect(g: G, x: number, y: number, w: number, h: number, c: string) {
@@ -82,8 +113,8 @@ const hash = (x: number, y: number, k: number) => {
 };
 /** a soft shadow cast down and to the right */
 export function shadow(g: G, x: number, y: number, rx: number, ry: number) {
-  oval(g, x + 3, y + 1, rx + 3, ry + 2, "rgba(26,40,12,.14)");
-  oval(g, x + 1, y, rx, ry, "rgba(26,40,12,.2)");
+  oval(g, x + 3, y + 1, rx + 3, ry + 2, "rgba(32,36,74,.13)");
+  oval(g, x + 1, y, rx, ry, "rgba(32,36,74,.19)");
 }
 
 // ── kept pictures ───────────────────────────────────────────────────────────────────
@@ -181,8 +212,8 @@ function barrel(g: G, x: number, y: number) {
 }
 /** the ground right round a building: a soft shadow and worn earth */
 function base(g: G, W: number, H: number) {
-  oval(g, W / 2 + 7, H - 5, W / 2 + 4, 10, "rgba(30,44,14,.14)");
-  oval(g, W / 2 + 3, H - 6, W / 2 - 2, 7, "rgba(30,44,14,.2)");
+  oval(g, W / 2 + 7, H - 5, W / 2 + 4, 10, "rgba(32,36,74,.13)");
+  oval(g, W / 2 + 3, H - 6, W / 2 - 2, 7, "rgba(32,36,74,.19)");
 }
 
 // ── the four peoples' buildings ─────────────────────────────────────────────────────
@@ -211,12 +242,13 @@ function forest(g: G, kind: Kind, W: number, H: number, c: Team) {
   door(g, W / 2, y1, dw!, dh!, false);
   const wins = kind === "town" ? [W * 0.2, W * 0.8 - 11] : W > 70 || kind === "manor" ? [W * 0.13, W * 0.87 - 10] : [W * 0.17];
   for (const wx of wins) windowLit(g, wx, y0 + 9, 10, 9, "#5a3a1e", c.light);
-  // the roof: a broad front face, lit and shaded hips, shingles and a ridge
+  // the roof: a broad front face, lit and shaded hips, shingles (or thatch) and a ridge
+  const R = roofCol(c, STYLE.forest);
   const tl = W * 0.24;
   const tr = W * 0.76;
   const roof = g.createLinearGradient(0, 2, 0, eave);
-  roof.addColorStop(0, lit(c.main, 0.18));
-  roof.addColorStop(1, dim(c.main, 0.12));
+  roof.addColorStop(0, lit(R, 0.18));
+  roof.addColorStop(1, dim(R, 0.12));
   g.fillStyle = roof;
   g.beginPath();
   g.moveTo(-1, eave + 2);
@@ -225,25 +257,39 @@ function forest(g: G, kind: Kind, W: number, H: number, c: Team) {
   g.lineTo(W + 1, eave + 2);
   g.closePath();
   g.fill();
-  for (let y = 8, row = 0; y < eave; y += 6, row++) {
-    const f = (y - 2) / (eave - 2);
-    const a = tl - (tl + 1) * f;
-    const b = tr + (W + 1 - tr) * f;
-    line(g, dim(c.main, 0.38), 1, a + 1, y, b - 1, y);
-    for (let x = a + 4 + (row % 2) * 4; x < b - 3; x += 8) line(g, dim(c.main, 0.3), 0.8, x, y - 5.5, x, y);
+  if (AGE === 1) {
+    // thatch: straw in rows, a thick rounded eave, and the owner's colour along the ridge
+    g.save();
+    g.clip();
+    straw(g, -1, 2, W + 1, eave + 2, R);
+    g.restore();
+    shape(g, "rgba(10,5,0,.16)", tr, 2, W + 1, eave + 2, W * 0.64, eave + 2);
+    shape(g, "rgba(255,250,225,.12)", tl, 2, -1, eave + 2, W * 0.36, eave + 2);
+    round(g, -2, eave - 1, W + 4, 5, 2.5, dim(R, 0.2));
+    line(g, lit(R, 0.15), 1, 0, eave, W, eave);
+    line(g, c.main, 3, tl, 2.5, tr, 2.5);
+    line(g, lit(c.main, 0.3), 1, tl, 1.8, tr, 1.8);
+  } else {
+    for (let y = 8, row = 0; y < eave; y += 6, row++) {
+      const f = (y - 2) / (eave - 2);
+      const a = tl - (tl + 1) * f;
+      const b = tr + (W + 1 - tr) * f;
+      line(g, dim(R, 0.38), 1, a + 1, y, b - 1, y);
+      for (let x = a + 4 + (row % 2) * 4; x < b - 3; x += 8) line(g, dim(R, 0.3), 0.8, x, y - 5.5, x, y);
+    }
+    shape(g, "rgba(10,5,0,.16)", tr, 2, W + 1, eave + 2, W * 0.64, eave + 2);
+    shape(g, "rgba(255,250,225,.12)", tl, 2, -1, eave + 2, W * 0.36, eave + 2);
+    line(g, AGE >= 3 ? GOLD : lit(R, 0.45), 3, tl, 2.5, tr, 2.5);
+    rect(g, -1, eave + 1, W + 2, 3, AGE >= 3 ? dim(GOLD, 0.3) : dim(R, 0.35));
   }
-  shape(g, "rgba(10,5,0,.16)", tr, 2, W + 1, eave + 2, W * 0.64, eave + 2);
-  shape(g, "rgba(255,250,225,.12)", tl, 2, -1, eave + 2, W * 0.36, eave + 2);
-  line(g, lit(c.main, 0.45), 3, tl, 2.5, tr, 2.5);
-  rect(g, -1, eave + 1, W + 2, 3, dim(c.main, 0.35));
   if (kind === "manor") {
     // a dormer window in the roof
     const dx = W / 2;
     const dy = eave * 0.42;
-    shape(g, dim(c.main, 0.1), dx - 9, dy + 9, dx, dy - 4, dx + 9, dy + 9);
+    shape(g, dim(R, 0.1), dx - 9, dy + 9, dx, dy - 4, dx + 9, dy + 9);
     rect(g, dx - 6, dy + 4, 12, 9, "#b9844f");
     windowLit(g, dx - 4, dy + 5, 8, 7, "#5a3a1e");
-    line(g, lit(c.main, 0.4), 2, dx - 9, dy + 9, dx, dy - 4, dx + 9, dy + 9);
+    line(g, AGE >= 3 ? GOLD : lit(R, 0.4), 2, dx - 9, dy + 9, dx, dy - 4, dx + 9, dy + 9);
     // window boxes with flowers
     for (const wx of wins) {
       rect(g, wx - 1, y0 + 18.5, 12, 2.5, "#7a4a26");
@@ -264,28 +310,60 @@ function stone(g: G, kind: Kind, W: number, H: number, c: Team) {
   const top = H * (kind === "town" ? 0.3 : kind === "manor" ? 0.26 : 0.34);
   const x0 = 5;
   const x1 = W - 5;
-  // the roof behind the battlements
-  rect(g, 8, top - 20, W - 16, 16, "#6f7572");
-  rect(g, 8, top - 20, W - 16, 4, "#858b88");
-  const colors = ["#bdbab0", "#b1afa6", "#c6c3b8", "#aaa89f"];
-  for (let y = top, row = 0; y < H - 5; y += 7, row++)
-    for (let x = x0 - (row % 2) * 7, i = 0; x < x1; x += 14, i++) {
-      const bx = Math.max(x0, x);
-      const bw = Math.min(x1, x + 14) - bx;
-      rect(g, bx, y, bw, 7, colors[Math.floor(hash(i, row, W) * 4)]!);
-      line(g, "rgba(70,64,58,.4)", 0.8, bx, y + 6.6, bx + bw, y + 6.6);
-      line(g, "rgba(70,64,58,.4)", 0.8, bx + bw, y, bx + bw, y + 7);
-      rect(g, bx, y, bw, 1, "rgba(255,255,240,.25)");
-    }
+  // the roof behind the battlements: thatch in the first age, slate later
+  const R = roofCol(c, STYLE.stone);
+  if (AGE === 1) {
+    round(g, 6, top - 24, W - 12, 21, 5, R);
+    straw(g, 7, top - 23, W - 7, top - 4, R);
+    line(g, c.main, 2.4, 14, top - 23, W - 14, top - 23);
+  } else {
+    const slate = AGE >= 3 ? R : "#6f7572";
+    rect(g, 8, top - 20, W - 16, 16, slate);
+    rect(g, 8, top - 20, W - 16, 4, lit(slate, 0.2));
+    if (AGE >= 3) for (let x = 10; x < W - 10; x += 5) line(g, dim(slate, 0.3), 0.7, x, top - 16, x, top - 4);
+  }
+  if (AGE === 1) {
+    // fieldstone: rounded stones of many sizes laid in mortar
+    rect(g, x0, top, x1 - x0, H - 5 - top, "#8a8274");
+    const field = ["#aaa396", "#9e9788", "#b5ad9c", "#a39b8a", "#bcb4a2"];
+    for (let y = top + 0.5, row = 0; y < H - 5.5; y += 6, row++)
+      for (let x = x0 + 0.5 - (row % 2) * 3, i = 0; x < x1 - 1; i++) {
+        const w = 5 + hash(i, row, W + 1) * 6;
+        const bx = Math.max(x0 + 0.5, x);
+        const bw = Math.min(x1 - 0.5, x + w) - bx;
+        if (bw > 1.5) {
+          round(g, bx, y, bw, 5.2, 2.2, field[Math.floor(hash(i, row, W + 2) * 5)]!);
+          rect(g, bx + 1, y + 0.5, bw - 2, 1, "rgba(255,250,235,.22)");
+        }
+        x += w + 0.8;
+      }
+  } else {
+    const colors = AGE >= 3 ? ["#d2cdc0", "#dcd7ca", "#e6e1d4", "#cdc8ba"] : ["#bdbab0", "#b1afa6", "#c6c3b8", "#aaa89f"];
+    for (let y = top, row = 0; y < H - 5; y += 7, row++)
+      for (let x = x0 - (row % 2) * 7, i = 0; x < x1; x += 14, i++) {
+        const bx = Math.max(x0, x);
+        const bw = Math.min(x1, x + 14) - bx;
+        rect(g, bx, y, bw, 7, colors[Math.floor(hash(i, row, W) * 4)]!);
+        line(g, "rgba(70,64,58,.4)", 0.8, bx, y + 6.6, bx + bw, y + 6.6);
+        line(g, "rgba(70,64,58,.4)", 0.8, bx + bw, y, bx + bw, y + 7);
+        rect(g, bx, y, bw, 1, "rgba(255,255,240,.25)");
+      }
+  }
   rect(g, x0 + (x1 - x0) * 0.68, top, (x1 - x0) * 0.32, H - 5 - top, "rgba(30,28,24,.2)");
-  // battlements
-  rect(g, x0 - 2, top - 6, x1 - x0 + 4, 6, "#cbc8bd");
-  rect(g, x0 - 2, top - 1.5, x1 - x0 + 4, 1.5, "rgba(50,46,40,.35)");
-  const n = Math.max(3, Math.round((x1 - x0) / 13));
-  for (let i = 0; i < n; i++) {
-    const mx = x0 - 2 + (i * (x1 - x0 - 3)) / (n - 1);
-    rect(g, mx, top - 13, 7, 7, "#d2cfc4");
-    rect(g, mx + 4.5, top - 13, 2.5, 7, "rgba(40,36,30,.22)");
+  // battlements (in the first age, a plain timber top under the thatch)
+  if (AGE === 1) {
+    rect(g, x0 - 2, top - 4, x1 - x0 + 4, 4, "#7a5230");
+    rect(g, x0 - 2, top - 4, x1 - x0 + 4, 1, "#9a6a3a");
+  } else {
+    const cap = AGE >= 3 ? "#e6e1d4" : "#cbc8bd";
+    rect(g, x0 - 2, top - 6, x1 - x0 + 4, 6, cap);
+    rect(g, x0 - 2, top - 1.5, x1 - x0 + 4, 1.5, "rgba(50,46,40,.35)");
+    const n = Math.max(3, Math.round((x1 - x0) / 13));
+    for (let i = 0; i < n; i++) {
+      const mx = x0 - 2 + (i * (x1 - x0 - 3)) / (n - 1);
+      rect(g, mx, top - 13, 7, 7, AGE >= 3 ? "#ece8dc" : "#d2cfc4");
+      rect(g, mx + 4.5, top - 13, 2.5, 7, "rgba(40,36,30,.22)");
+    }
   }
   // banner, door and arrow slits
   const bx = W / 2;
@@ -333,9 +411,10 @@ function yurt(g: G, kind: Kind, W: number, H: number, c: Team) {
   const y0 = H * 0.46;
   const y1 = H - 7;
   const felt = g.createLinearGradient(cx - rx, 0, cx + rx, 0);
-  felt.addColorStop(0, "#f6ead0");
-  felt.addColorStop(0.55, "#e8d8b6");
-  felt.addColorStop(1, "#c9b48c");
+  const F = AGE === 1 ? ["#e6dac2", "#d6c8ac", "#b4a486"] : AGE >= 3 ? ["#fffaf0", "#f6ecd6", "#dccdae"] : ["#f6ead0", "#e8d8b6", "#c9b48c"];
+  felt.addColorStop(0, F[0]!);
+  felt.addColorStop(0.55, F[1]!);
+  felt.addColorStop(1, F[2]!);
   g.fillStyle = felt;
   g.beginPath();
   g.moveTo(cx - rx, y0);
@@ -363,10 +442,11 @@ function yurt(g: G, kind: Kind, W: number, H: number, c: Team) {
   round(g, cx - 5.5, y1 - 15.5, 11, 15.5, 1, c.dark);
   shape(g, c.light, cx, y1 - 13, cx + 3.5, y1 - 8, cx, y1 - 3, cx - 3.5, y1 - 8);
   // the cone
+  const R = roofCol(c, STYLE.horse);
   const cone = g.createLinearGradient(cx - rx, 0, cx + rx, 0);
-  cone.addColorStop(0, lit(c.main, 0.22));
-  cone.addColorStop(0.5, c.main);
-  cone.addColorStop(1, dim(c.main, 0.25));
+  cone.addColorStop(0, lit(R, 0.22));
+  cone.addColorStop(0.5, R);
+  cone.addColorStop(1, dim(R, 0.25));
   g.fillStyle = cone;
   g.beginPath();
   g.moveTo(cx - 4, 5);
@@ -375,9 +455,9 @@ function yurt(g: G, kind: Kind, W: number, H: number, c: Team) {
   g.ellipse(cx, y0 + 1, rx + 3, 3.5, 0, 0, Math.PI);
   g.closePath();
   g.fill();
-  for (let i = -3; i <= 3; i++) line(g, dim(c.main, 0.3), 0.9, cx + i * 1.2, 6, cx + (i * (rx + 3)) / 3.2, y0 + 2);
-  // a zigzag band round the bottom of the cone
-  g.strokeStyle = lit(c.light, 0.2);
+  for (let i = -3; i <= 3; i++) line(g, dim(R, 0.3), 0.9, cx + i * 1.2, 6, cx + (i * (rx + 3)) / 3.2, y0 + 2);
+  // a zigzag band round the bottom of the cone (the owner's colour, even on undyed felt)
+  g.strokeStyle = AGE === 1 ? c.main : AGE >= 3 ? GOLD : lit(c.light, 0.2);
   g.lineWidth = 1.4;
   g.beginPath();
   for (let x = cx - rx; x <= cx + rx; x += 4) g.lineTo(x, y0 - 3 + ((x - cx + rx) % 8 < 4 ? 0 : 2.5));
@@ -392,11 +472,18 @@ function sun(g: G, kind: Kind, W: number, H: number, c: Team) {
   const x0 = 6;
   const x1 = W - 6;
   const wall = g.createLinearGradient(x0, 0, x1, 0);
-  wall.addColorStop(0, "#f6e2b6");
-  wall.addColorStop(0.6, "#ecd3a2");
-  wall.addColorStop(1, "#d6b884");
+  const P = AGE === 1 ? ["#d6b582", "#c9a672", "#ac8856"] : AGE >= 3 ? ["#fffdf6", "#fbf6ea", "#e6dcc6"] : ["#f6e2b6", "#ecd3a2", "#d6b884"];
+  wall.addColorStop(0, P[0]!);
+  wall.addColorStop(0.6, P[1]!);
+  wall.addColorStop(1, P[2]!);
   g.fillStyle = wall;
   g.fillRect(x0, top, x1 - x0, H - 5 - top);
+  if (AGE === 1)
+    // mud brick, in courses
+    for (let y = top + 4, row = 0; y < H - 5; y += 4, row++) {
+      line(g, "rgba(120,80,40,.3)", 0.6, x0, y, x1, y);
+      for (let x = x0 + (row % 2) * 4; x < x1; x += 8) line(g, "rgba(120,80,40,.25)", 0.6, x, y - 4, x, y);
+    }
   for (let i = 0; i < 10; i++) dot(g, x0 + hash(i, W, 1) * (x1 - x0), top + 4 + hash(i, H, 2) * (H - 12 - top), 1.6 + hash(i, 3, 3) * 2, "rgba(190,150,90,.18)");
   rect(g, x0 - 2, top - 5, x1 - x0 + 4, 5, "#fbecc8");
   for (let x = x0; x < x1 - 2; x += 5) rect(g, x, top, 3, 2, "rgba(150,110,60,.35)");
@@ -406,21 +493,24 @@ function sun(g: G, kind: Kind, W: number, H: number, c: Team) {
   for (const k of domes) {
     const dx = W * k;
     rect(g, dx - r * 0.85, top - 9, r * 1.7, 5, "#efd8aa");
+    const D = roofCol(c, STYLE.sun);
     const dome = g.createRadialGradient(dx - r * 0.4, top - 9 - r * 0.6, r * 0.1, dx, top - 9, r * 1.1);
-    dome.addColorStop(0, lit(c.main, 0.4));
-    dome.addColorStop(0.6, c.main);
-    dome.addColorStop(1, dim(c.main, 0.3));
+    dome.addColorStop(0, lit(D, 0.4));
+    dome.addColorStop(0.6, D);
+    dome.addColorStop(1, dim(D, 0.3));
     g.fillStyle = dome;
     g.beginPath();
     g.arc(dx, top - 9, r, Math.PI, Math.PI * 2);
     g.fill();
     for (const f of [-0.5, 0, 0.5]) {
-      g.strokeStyle = dim(c.main, 0.25);
+      g.strokeStyle = dim(D, 0.25);
       g.lineWidth = 0.8;
       g.beginPath();
       g.ellipse(dx, top - 9, Math.abs(f) * r || 0.5, r, 0, Math.PI, Math.PI * (f < 0 ? 1.5 : 2), false);
       g.stroke();
     }
+    // whitewashed domes carry the owner's colour in a band round the foot
+    if (AGE === 1) rect(g, dx - r * 0.97, top - 12.5, r * 1.94, 2.8, c.main);
     line(g, "#a07a30", 1.4, dx, top - 9 - r, dx, top - 16 - r);
     dot(g, dx, top - 16 - r, 2.3, "#ffd84a");
     dot(g, dx - 0.7, top - 16.7 - r, 0.8, "#fff4b8");
@@ -943,8 +1033,67 @@ function castle(g: G, W: number, H: number, c: Team, style: number) {
   }
 }
 
+/**
+ * The ground in front of a building, by age: a trodden earth yard with a sack or two in the first; a
+ * gravel path to the door and a banner pole in the second; a cobbled forecourt in the third.
+ */
+function groundsUnder(g: G, kind: Kind, W: number, H: number) {
+  const cx = W / 2;
+  if (AGE === 1) {
+    oval(g, cx, H - 2, W * 0.34, 5.5, "rgba(150,112,64,.42)");
+    oval(g, cx - 3, H - 3, W * 0.22, 3, "rgba(170,132,80,.35)");
+    for (let i = 0; i < 6; i++) dot(g, cx + (hash(i, W, 4) - 0.5) * W * 0.6, H - 4 + hash(i, H, 5) * 6, 0.8, "rgba(110,80,40,.5)");
+    return;
+  }
+  if (AGE === 2) {
+    // a gravel path out from the door
+    shape(g, "#cfc2a2", cx - 7, H - 6, cx + 7, H - 6, cx + 9, H + 7, cx - 9, H + 7);
+    for (let i = 0; i < 14; i++) dot(g, cx + (hash(i, W, 6) - 0.5) * 16, H - 5 + hash(i, H, 7) * 11, 0.7, i % 2 ? "#a89878" : "#e6dcc2");
+    return;
+  }
+  // a cobbled forecourt across the front
+  round(g, 4, H - 7, W - 8, 13, 4, "#a8a296");
+  for (let y = H - 6, row = 0; y < H + 5; y += 3.2, row++)
+    for (let x = 5 + (row % 2) * 2, i = 0; x < W - 6; x += 4, i++) round(g, x, y, 3.4, 2.6, 1.1, hash(i, row, W) < 0.5 ? "#c4beb2" : "#b6b0a3");
+  void kind;
+}
+/** what stands out in front: a banner pole in the second age; lamp posts and potted bushes in the third */
+function groundsOver(g: G, kind: Kind, W: number, H: number, c: Team) {
+  const cx = W / 2;
+  const [dw] = doors(kind);
+  if (AGE === 2) {
+    if (kind !== "town" && kind !== "house" && kind !== "manor") return;
+    const px = cx + dw! / 2 + 9;
+    line(g, "#4a2c17", 1.6, px, H + 5, px, H - 22);
+    dot(g, px, H - 23, 1.3, GOLD);
+    shape(g, c.main, px + 0.8, H - 21, px + 7, H - 21, px + 7, H - 12, px + 4, H - 14, px + 0.8, H - 12);
+    shape(g, "rgba(20,10,0,.18)", px + 4, H - 21, px + 7, H - 21, px + 7, H - 12, px + 4, H - 14);
+    return;
+  }
+  if (AGE < 3) return;
+  for (const lx of [5, W - 5]) {
+    line(g, "#3a3430", 1, lx, H + 4, lx, H - 7);
+    dot(g, lx, H - 9, 2.4, "rgba(255,214,110,.35)");
+    round(g, lx - 1.5, H - 10.5, 3, 3.4, 1, "#ffd36a");
+    rect(g, lx - 2, H - 11.2, 4, 1, "#3a3430");
+  }
+  for (const bx of [cx - dw! / 2 - 6, cx + dw! / 2 + 6]) {
+    shape(g, "#b8643a", bx - 3, H - 1, bx + 3, H - 1, bx + 2.2, H + 4, bx - 2.2, H + 4);
+    dot(g, bx, H - 4, 3.6, "#3f7d2e");
+    dot(g, bx - 1, H - 5, 2.2, "#62a448");
+  }
+}
+
 /** A whole finished building, painted once for each age. */
 function paint(g: G, kind: Kind, style: number, c: Team, age: number) {
+  AGE = Math.max(1, Math.min(3, age));
+  try {
+    paintAged(g, kind, style, c, AGE);
+  } finally {
+    AGE = 2;
+  }
+}
+function paintAged(g: G, kind: Kind, style: number, c: Team, age: number) {
   const s = BUILDINGS[kind];
   const W = s.w * 32;
   const H = s.h * 32;
@@ -954,6 +1103,7 @@ function paint(g: G, kind: Kind, style: number, c: Team, age: number) {
   if (kind === "tower") return tower(g, W, H, c, style);
   if (kind === "market") return market(g, W, H, c, style);
   if (kind === "castle") return castle(g, W, H, c, style);
+  groundsUnder(g, kind, W, H);
   if (kind === "town") hallWings(g, W, H, c, style, age);
   if (style === STYLE.stone) stone(g, kind, W, H, c);
   else if (style === STYLE.horse) yurt(g, kind, W, H, c);
@@ -961,6 +1111,7 @@ function paint(g: G, kind: Kind, style: number, c: Team, age: number) {
   else forest(g, kind, W, H, c);
   extras(g, kind, W, H, c, style);
   ageMarks(g, kind, W, H, c, style, age);
+  groundsOver(g, kind, W, H, c);
   if (kind === "town") flag(g, W / 2, style === STYLE.forest ? 3 : style === STYLE.horse ? 5 : style === STYLE.sun ? H * 0.44 - 9 - Math.min(W * 0.19, H * 0.44 - 6) - 16 : H * 0.3 - 13, 22, c);
 }
 
@@ -1176,6 +1327,31 @@ const HAIR = ["#5a3a22", "#2e2018", "#c89a50", "#9a4a24", "#7a6650"] as const;
 
 /** What each people wears on their head. */
 function hat(g: G, style: number, x: number, y: number, c: Team, armed: boolean, kind: string) {
+  if (armed && AGE === 1) {
+    // the first age: a padded leather cap
+    g.fillStyle = "#8a5a32";
+    g.beginPath();
+    g.arc(x, y - 12, 6, Math.PI, Math.PI * 2);
+    g.fill();
+    rect(g, x - 6.4, y - 12.6, 12.8, 2, "#6a4224");
+    line(g, "rgba(240,210,160,.45)", 0.6, x, y - 17.6, x, y - 12.6);
+    rect(g, x + 1, y - 17.5, 4, 5, "rgba(0,0,0,.12)");
+    return;
+  }
+  hatOf(g, style, x, y, c, armed, kind);
+  if (armed && AGE >= 3) {
+    // the third age: a gold band, and a plume in the owner's colour
+    line(g, GOLD, 1.2, x - 6, y - 12.2, x + 6, y - 12.2);
+    g.fillStyle = c.main;
+    g.beginPath();
+    g.moveTo(x - 0.8, y - 17.5);
+    g.quadraticCurveTo(x - 2, y - 25, x - 8, y - 23.5);
+    g.quadraticCurveTo(x - 3.5, y - 22, x + 1.2, y - 17.2);
+    g.fill();
+    dot(g, x, y - 17.8, 1.2, GOLD);
+  }
+}
+function hatOf(g: G, style: number, x: number, y: number, c: Team, armed: boolean, kind: string) {
   if (style === STYLE.stone) {
     // a steel cap, with a crest for soldiers
     g.fillStyle = armed ? "#b8c2c6" : "#8e9490";
@@ -1244,8 +1420,14 @@ function person(g: G, u: Unit, x: number, y: number, face: number, clock: number
   const armed = u.kind === "militia";
   const skin = SKIN[u.id % 4]!;
   const hair = HAIR[(u.id >> 2) % 5]!;
-  const cloth = u.flash > 0 ? "#ffffff" : c.main;
+  // homespun washed with the owner's colour in the first age; dyed cloth after
+  const dyed = AGE === 1 ? hexMix("#a89070", c.main, 0.38) : c.main;
+  const cloth = u.flash > 0 ? "#ffffff" : dyed;
   shadow(g, x + 1.5, y + 9.5, 7.5, 3);
+  if (armed && AGE >= 3) {
+    // a short cape in the owner's colour, hanging behind
+    shape(g, dim(c.main, 0.2), x - face * 2, y - 7.5, x - face * 8, y - 6.5, x - face * 10, y + 5, x - face * 3, y + 4);
+  }
   // things carried on the back
   if (u.kind === "archer") {
     round(g, x - face * 8 - 2, y - 10, 4, 12, 1.5, "#7a4a26");
@@ -1273,7 +1455,7 @@ function person(g: G, u: Unit, x: number, y: number, face: number, clock: number
   rect(g, x - 4.6, y + 7.5 + bob, 3.8, 2, "#2e2018");
   rect(g, x + 0.8, y + 7.5 - bob, 3.8, 2, "#2e2018");
   // tunic: lit on the left, shaded on the right, with a belt
-  g.fillStyle = dim(c.main, 0.45);
+  g.fillStyle = dim(dyed, 0.45);
   g.beginPath();
   g.moveTo(x - 6.8, y - 7.5);
   g.lineTo(x + 6.8, y - 7.5);
@@ -1293,10 +1475,28 @@ function person(g: G, u: Unit, x: number, y: number, face: number, clock: number
     shape(g, "rgba(20,10,0,.2)", x + 1.5, y - 6.8, x + 6, y - 6.8, x + 7.6, y + 4.6, x + 2.5, y + 4.6);
     shape(g, "rgba(255,250,225,.22)", x - 6, y - 6.8, x - 3, y - 6.8, x - 4, y + 4.6, x - 7.6, y + 4.6);
   }
+  if (armed && AGE === 1) {
+    // a leather jerkin over the tunic
+    shape(g, "#8a5a32", x - 6.2, y - 6.8, x + 6.2, y - 6.8, x + 6.8, y + 0.5, x - 6.8, y + 0.5);
+    shape(g, "rgba(20,10,0,.2)", x + 1.5, y - 6.8, x + 6.2, y - 6.8, x + 6.8, y + 0.5, x + 2, y + 0.5);
+    line(g, "rgba(240,210,160,.4)", 0.6, x - 1.5, y - 6.5, x - 1.5, y);
+  }
+  if (armed && AGE >= 3 && u.flash <= 0) {
+    // a steel breastplate and round shoulder plates
+    shape(g, "#c8ccd0", x - 5.6, y - 6.8, x + 5.6, y - 6.8, x + 6.2, y - 0.2, x - 6.2, y - 0.2);
+    shape(g, "#e8ecee", x - 5.6, y - 6.8, x - 1.5, y - 6.8, x - 2, y - 0.2, x - 6.2, y - 0.2);
+    shape(g, "rgba(40,44,50,.25)", x + 2, y - 6.8, x + 5.6, y - 6.8, x + 6.2, y - 0.2, x + 2.4, y - 0.2);
+    for (const sx of [-1, 1]) dot(g, x + sx * 6.3, y - 6.2, 2.4, "#b8bec4");
+  }
+  if (AGE >= 3) {
+    // gold at the hem and the collar
+    line(g, GOLD, 1.1, x - 7.4, y + 4.2, x + 7.4, y + 4.2);
+    line(g, GOLD, 1, x - 3, y - 6.6, x + 3, y - 6.6);
+  }
   rect(g, x - 7.2, y, 14.4, 2, "#5a3a1e");
   rect(g, x - 1, y - 0.2, 2.4, 2.4, "#e0bd4a");
   // the arm on the tool side, and the hand
-  line(g, cloth, 3.2, x + face * 4.5, y - 5, x + face * 8, y - 1 + swing * 0.4);
+  line(g, armed && AGE >= 3 && u.flash <= 0 ? "#b8bec4" : cloth, 3.2, x + face * 4.5, y - 5, x + face * 8, y - 1 + swing * 0.4);
   dot(g, x + face * 8.4, y - 0.5 + swing * 0.4, 1.9, skin);
   // head: hair behind, face, eyes looking the way they walk
   dot(g, x - face * 0.8, y - 12, 6.2, hair);
@@ -1319,10 +1519,14 @@ function person(g: G, u: Unit, x: number, y: number, face: number, clock: number
     line(g, "#c8a040", 2, hx - 3, hy - 1, hx + 3, hy - 1);
     // the shield on the other arm
     const sx = x - face * 7;
-    dot(g, sx, y - 1, 6, "#5a4a3a");
-    dot(g, sx, y - 1, 5, c.light);
-    shape(g, c.main, sx, y - 5.5, sx + 2, y - 1, sx, y + 3.5, sx - 2, y - 1);
-    dot(g, sx, y - 1, 1.6, "#d8c070");
+    dot(g, sx, y - 1, 6, AGE >= 3 ? GOLD : "#5a4a3a");
+    dot(g, sx, y - 1, 5, AGE === 1 ? "#a87a44" : c.light);
+    if (AGE === 1) {
+      // plain planks, with a stripe of the owner's colour
+      for (const k of [-2, 2]) line(g, "#6e4824", 0.7, sx + k, y - 5.5, sx + k, y + 3.5);
+      rect(g, sx - 5, y - 2, 10, 2, c.main);
+    } else shape(g, c.main, sx, y - 5.5, sx + 2, y - 1, sx, y + 3.5, sx - 2, y - 1);
+    dot(g, sx, y - 1, 1.6, AGE === 1 ? "#6e6a64" : "#d8c070");
     dot(g, sx - 1.6, y - 3, 1.2, "rgba(255,255,255,.4)");
   } else if (u.kind === "archer") {
     g.strokeStyle = "#8a5228";
@@ -1356,13 +1560,30 @@ function horseman(g: G, u: Unit, x: number, y: number, face: number, style: numb
   shape(g, dim(coat, 0.45), x + face * 12, y - 15, x + face * 13.5, y - 19, x + face * 14.5, y - 15);
   line(g, dim(coat, 0.55), 2.2, x + face * 8, y - 5, x + face * 13.5, y - 15);
   dot(g, x + face * 16.5, y - 13.5, 0.8, "#1a100a");
-  // a saddle cloth in the rider's colours
-  round(g, x - 7, y - 4, 14, 8, 2, u.flash > 0 ? "#ffffff" : c.main);
-  rect(g, x - 7, y + 2, 14, 2, c.light);
+  if (AGE === 1) {
+    // a rough blanket
+    round(g, x - 7, y - 4, 14, 7, 2, u.flash > 0 ? "#ffffff" : "#9a7a52");
+    line(g, "#7a5a36", 0.8, x - 6, y + 1.5, x + 6, y + 1.5);
+  } else if (AGE === 2) {
+    // a saddle cloth in the rider's colours
+    round(g, x - 7, y - 4, 14, 8, 2, u.flash > 0 ? "#ffffff" : c.main);
+    rect(g, x - 7, y + 2, 14, 2, c.light);
+  } else {
+    // a long caparison in the owner's colour down the flank, gold-edged, and a steel chanfron
+    round(g, x - 12, y - 4, 24, 12, 3, u.flash > 0 ? "#ffffff" : c.main);
+    rect(g, x - 12, y + 6, 24, 1.8, GOLD);
+    for (let k = -8; k <= 8; k += 8) dot(g, x + k, y + 2, 1.6, c.light);
+    shape(g, "#c8ccd0", x + face * 13.5, y - 15.5, x + face * 18.5, y - 11, x + face * 17, y - 8.5, x + face * 13, y - 12);
+  }
   // the rider
   const skin = SKIN[u.id % 4]!;
-  shape(g, dim(c.main, 0.4), x - 6.5, y - 1, x - 5, y - 14, x + 5, y - 14, x + 6.5, y - 1);
-  shape(g, u.flash > 0 ? "#ffffff" : c.main, x - 5.8, y - 1.5, x - 4.4, y - 13.4, x + 4.4, y - 13.4, x + 5.8, y - 1.5);
+  const coatOf = AGE === 1 ? hexMix("#a89070", c.main, 0.38) : c.main;
+  shape(g, dim(coatOf, 0.4), x - 6.5, y - 1, x - 5, y - 14, x + 5, y - 14, x + 6.5, y - 1);
+  shape(g, u.flash > 0 ? "#ffffff" : coatOf, x - 5.8, y - 1.5, x - 4.4, y - 13.4, x + 4.4, y - 13.4, x + 5.8, y - 1.5);
+  if (AGE >= 3 && u.flash <= 0) {
+    shape(g, "#c8ccd0", x - 4.8, y - 13.4, x + 4.8, y - 13.4, x + 5.2, y - 7, x - 5.2, y - 7);
+    line(g, GOLD, 1, x - 5.6, y - 2, x + 5.6, y - 2);
+  }
   shape(g, "rgba(20,10,0,.2)", x + 1, y - 13.4, x + 4.4, y - 13.4, x + 5.8, y - 1.5, x + 1.6, y - 1.5);
   dot(g, x, y - 18, 4.8, dim(skin, 0.18));
   dot(g, x - 0.3, y - 18.3, 4.4, skin);
@@ -1403,7 +1624,9 @@ function ram(g: G, u: Unit, x: number, y: number, face: number, c: Team) {
 }
 
 // ── ships ───────────────────────────────────────────────────────────────────────────
-function sail(g: G, style: number, x: number, y: number, face: number, r: number, c: Team) {
+function sail(g: G, style: number, x: number, y: number, face: number, r: number, team: Team) {
+  // patched, undyed canvas in the first age; the owner's colours after, gold-bordered in the third
+  const c = AGE === 1 ? { ...team, main: "#e6d9bc", light: "#d0bf98" } : team;
   const shade = dim(c.main, 0.22);
   if (style === STYLE.stone) {
     round(g, x - r * 0.85, y + 3, r * 1.7, r * 1.25, 1.5, c.main);
@@ -1436,8 +1659,17 @@ function sail(g: G, style: number, x: number, y: number, face: number, r: number
     shape(g, shade, x + face * r * 0.1, y + 3, x + face * r * 0.8, y + 3, x + face * r, y + r * 1.3, x + face * r * 0.2, y + r * 1.3);
     rect(g, x - r * 0.9, y + 3 + r * 0.5, r * 1.8, 3, c.light);
   }
+  if (AGE === 1) {
+    // a patch sewn on, and the owner's colour in one stripe
+    rect(g, x + face * r * 0.15 - 2.5, y + r * 0.35, 5, 4.5, "#c8b48c");
+    line(g, "rgba(120,96,60,.6)", 0.5, x + face * r * 0.15 - 2.5, y + r * 0.35, x + face * r * 0.15 + 2.5, y + r * 0.35);
+    if (style !== STYLE.sun && style !== STYLE.horse) rect(g, x - r * 0.85, y + 3 + r * 0.95, r * 1.7, 2.2, team.main);
+  } else if (AGE >= 3) {
+    line(g, GOLD, 1.2, x - r * 0.9, y + 4.4, x + r * 0.9, y + 4.4);
+  }
   line(g, "#5a3a1e", 1.4, x - r * 0.9, y + 3, x + r * 0.9, y + 3);
-  g.fillStyle = c.light;
+  // the pennant, always in the owner's colours
+  g.fillStyle = AGE === 1 ? team.main : c.light;
   g.beginPath();
   g.moveTo(x, y);
   g.quadraticCurveTo(x - face * 6, y - 4, x - face * 12, y - 3);
@@ -1468,7 +1700,7 @@ function ship(g: G, u: Unit, x: number, y: number, face: number, clock: number, 
     for (const dx of [-11, -3, 5, 13]) line(g, "#caa56a", 1.8, x + dx, y + 3, x + dx + stroke, y + 14);
   }
   // the hull: planks curving up to a raised bow
-  const hull = u.flash > 0 ? "#ffffff" : u.kind === "bombard" ? "#5a3a1e" : "#8a5a30";
+  const hull = u.flash > 0 ? "#ffffff" : u.kind === "bombard" ? "#5a3a1e" : AGE === 1 ? "#9a6a3a" : "#8a5a30";
   g.fillStyle = dim(hull, 0.3);
   g.beginPath();
   g.moveTo(x - face * w, y - 4);
@@ -1485,7 +1717,14 @@ function ship(g: G, u: Unit, x: number, y: number, face: number, clock: number, 
   g.fill();
   for (const yy of [0.5, 4.5]) line(g, "rgba(40,20,5,.35)", 0.8, x - face * (w - 3), y + yy - 1, x + face * (w - 2), y + yy - 2.5);
   line(g, c.main, 2.6, x - face * (w - 1), y - 2, x + face * (w + 1), y - 4.5);
+  if (AGE >= 3) line(g, GOLD, 1, x - face * (w - 2), y + 0.4, x + face * (w - 1), y - 2);
   line(g, lit(hull, 0.35), 1.2, x - face * (w - 1), y - 4, x + face * (w + 1.5), y - 6.5);
+  if (AGE >= 3 && u.kind !== "fisher") {
+    // a lantern on a post at the stern
+    line(g, "#3a2414", 1, x - face * (w - 3), y - 4, x - face * (w - 3), y - 13);
+    round(g, x - face * (w - 3) - 1.6, y - 16, 3.2, 3.6, 1, "#ffc65a");
+    rect(g, x - face * (w - 3) - 2, y - 16.6, 4, 1, "#2a2420");
+  }
   if (u.kind === "transport") {
     rect(g, x - w + 2, y - 9, w * 2 - 4, 5, "#caa56a");
     const riders = Math.min(8, u.cargo?.length ?? 0);
@@ -1526,10 +1765,15 @@ function ship(g: G, u: Unit, x: number, y: number, face: number, clock: number, 
 }
 
 /** Draws any unit at (x, y), facing right (1) or left (-1). */
-export function drawUnit(g: G, u: Unit, x: number, y: number, face: number, clock: number, style: number) {
+export function drawUnit(g: G, u: Unit, x: number, y: number, face: number, clock: number, style: number, age = 2) {
   const c = SEATS[u.owner];
-  if (UNITS[u.kind].naval) return ship(g, u, x, y, face, clock, style, c);
-  if (u.kind === "rider") return horseman(g, u, x, y, face, style, c);
-  if (u.kind === "ram") return ram(g, u, x, y, face, c);
-  person(g, u, x, y, face, clock, style, c);
+  AGE = Math.max(1, Math.min(3, age));
+  try {
+    if (UNITS[u.kind].naval) return ship(g, u, x, y, face, clock, style, c);
+    if (u.kind === "rider") return horseman(g, u, x, y, face, style, c);
+    if (u.kind === "ram") return ram(g, u, x, y, face, c);
+    person(g, u, x, y, face, clock, style, c);
+  } finally {
+    AGE = 2;
+  }
 }
