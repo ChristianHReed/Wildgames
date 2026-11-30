@@ -41,7 +41,7 @@ import {
   NO_BUILD,
   BRIDGE_REACH,
 } from "./content";
-import { BASES, GRID, assertMap, nodeSpawns, tileChar, topHalf } from "./map";
+import { BASES, GRID, GROUND, assertMap, groundAt, nodeSpawns, terrainAt, tileChar, topHalf } from "./map";
 import { findPath } from "./path";
 import { BEASTS, animalById, daylight, freshSky, hurtAnimal, nearestBeast, prey, seasonOf, spawnWild, stepWild, type Animal, type AnimalKind, type Sky, type WildPlan } from "./wild";
 
@@ -693,6 +693,55 @@ function waterMask() {
   return water;
 }
 
+/** which tiles no one can walk over (water, mountains, gorges, lava), and which can be bridged (water and gorges) */
+let groundFor: string[] | null = null;
+let noWalk = new Uint8Array(0);
+let spanable = new Uint8Array(0);
+/** how fast people cross each tile, and which tiles are high ground or tall rock */
+let pace = new Float64Array(0);
+let high = new Uint8Array(0);
+let tall = new Uint8Array(0);
+/** whether any tall rock lies in each 8×8 block (so sight only has to be traced near mountains) */
+let tallNear = new Uint8Array(0);
+function groundMasks() {
+  if (groundFor !== GRID || noWalk.length !== COLS * ROWS) {
+    groundFor = GRID;
+    const n = COLS * ROWS;
+    noWalk = new Uint8Array(n);
+    spanable = new Uint8Array(n);
+    pace = new Float64Array(n);
+    high = new Uint8Array(n);
+    tall = new Uint8Array(n);
+    tallNear = new Uint8Array(Math.ceil(COLS / 8) * Math.ceil(ROWS / 8));
+    for (let i = 0; i < n; i++) {
+      const gr = GROUND[terrainAt(i % COLS, (i / COLS) | 0)];
+      noWalk[i] = gr.walk ? 0 : 1;
+      spanable[i] = gr.bridge ? 1 : 0;
+      pace[i] = gr.walk ? gr.speed : 1;
+      high[i] = gr.high ? 1 : 0;
+      tall[i] = gr.tall ? 1 : 0;
+      if (gr.tall) tallNear[(((i / COLS) | 0) >> 3) * Math.ceil(COLS / 8) + ((i % COLS) >> 3)] = 1;
+    }
+  }
+  return noWalk;
+}
+/** how fast people go over the ground at (x, y): 1 on grass, less on hills, marsh, swamp, fords and rock, more on ice; 1 on a bridge */
+export function paceAt(sim: Sim, x: number, y: number) {
+  groundMasks();
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return 1;
+  const i = ty * COLS + tx;
+  return pace[i] !== 1 && occupancy(sim).grid[i] === BRIDGE ? 1 : pace[i]!;
+}
+/** whether (x, y) is high ground */
+export function onHigh(x: number, y: number) {
+  groundMasks();
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  return tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS && !!high[ty * COLS + tx];
+}
+
 /** A field: people walk across it, but nothing can be built on it. */
 /** in the map of what stands where: 0 open, 1 solid, 2 and up a gate (2 + its owner), FIELD a farm */
 const FIELD = 20;
@@ -702,7 +751,7 @@ const BRIDGE = 21;
 function occupancy(sim: Sim) {
   let c = gridCache.get(sim);
   if (c && c.ver === sim.mapVer) return c;
-  const grid = waterMask().slice();
+  const grid = groundMasks().slice();
   for (const n of sim.nodes) if (!n.farm && !n.sea && !n.meat && n.amount > 0) grid[n.y * COLS + n.x] = 1;
   for (const b of sim.buildings) {
     if (b.hp <= 0) continue;
@@ -712,6 +761,8 @@ function occupancy(sim: Sim) {
       ? b.progress >= 1 ? BRIDGE : 1
       : b.kind === "gate" && b.progress >= 1 ? 2 + b.owner : b.kind === "farm" || b.progress <= FOUNDATION ? FIELD : 1;
     for (let y = b.ty; y < b.ty + spec.h; y++) grid.fill(v, y * COLS + b.tx, y * COLS + b.tx + spec.w);
+    // a field or an unstarted foundation over a gorge is no way across it
+    if (v === FIELD) for (let y = b.ty; y < b.ty + spec.h; y++) for (let x = b.tx; x < b.tx + spec.w; x++) if (noWalk[y * COLS + x]) grid[y * COLS + x] = 1;
   }
   c = { ver: sim.mapVer, grid, regions: [null, null, null, null, null], sea: null };
   gridCache.set(sim, c);
@@ -825,7 +876,8 @@ export function bridgeAt(sim: Sim, x: number, y: number) {
 let reachFor: Uint8Array | null = null;
 let reachMap = new Uint8Array(0);
 function shoreSteps() {
-  const mask = waterMask();
+  groundMasks();
+  const mask = spanable;
   if (reachFor === mask) return reachMap;
   reachFor = mask;
   reachMap = new Uint8Array(COLS * ROWS).fill(255);
@@ -850,17 +902,23 @@ function shoreSteps() {
 /** Why a bridge cannot go on this tile, or null if it can. */
 function bridgeReason(sim: Sim, p: PlayerId, x: number, y: number): string | null {
   if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return "Off the field";
-  if (!wet(x, y)) return "A bridge goes over water";
+  if (!spans(x, y)) return "A bridge goes over water or a gorge";
   // (water always reads as taken in the map of what stands where, so look for buildings themselves)
   if (sim.buildings.some((b) => b.hp > 0 && x >= b.tx && y >= b.ty && x < b.tx + BUILDINGS[b.kind].w && y < b.ty + BUILDINGS[b.kind].h)) return "Blocked";
   if (shoreSteps()[y * COLS + x]! > BRIDGE_REACH) return "Too far from the shore to bridge";
   // it must join dry ground or more of this player's bridge
   for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
     if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-    if (!wet(nx, ny)) return null;
+    if (!spans(nx, ny) && groundAt(nx, ny).walk) return null;
     if (sim.buildings.some((b) => b.hp > 0 && b.kind === "bridge" && b.tx === nx && b.ty === ny && allied(sim, p, b.owner))) return null;
   }
   return "A bridge must start from the shore";
+}
+
+/** whether a bridge could stand over this tile: water or a gorge */
+function spans(x: number, y: number) {
+  groundMasks();
+  return x >= 0 && y >= 0 && x < COLS && y < ROWS && !!spanable[y * COLS + x];
 }
 
 function wet(x: number, y: number) {
@@ -1069,7 +1127,8 @@ function moveToward(sim: Sim, u: Unit, x: number, y: number, dt: number) {
   u.repath = Math.max(0, u.repath - dt);
   const dist = Math.hypot(u.x - x, u.y - y);
   if (u.goalKey !== key && u.repath <= 0) {
-    u.path = findPath((cx, cy) => solid(sim, u, cx, cy), u.x, u.y, x, y);
+    // (people go round slow ground when that is quicker)
+    u.path = findPath((cx, cy) => solid(sim, u, cx, cy), u.x, u.y, x, y, naval(u.kind) ? undefined : (cx, cy) => 1 / Math.min(1, paceAt(sim, cx, cy)));
     u.goalKey = key;
     u.repath = 0.45;
   }
@@ -1090,7 +1149,8 @@ function moveToward(sim: Sim, u: Unit, x: number, y: number, dt: number) {
     if (dist < 0.28) return true;
     return dist < 0.45;
   }
-  const step = Math.min(d, spec.speed * dt);
+  // slower up hills and through marsh, swamp, fords and rock; quicker across ice
+  const step = Math.min(d, spec.speed * dt * (naval(u.kind) ? 1 : paceAt(sim, u.x, u.y)));
   const ox = u.x;
   const oy = u.y;
   const moved = tryMove(sim, u, (dx / d) * step, (dy / d) * step);
@@ -1537,6 +1597,8 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
   u.flash = Math.max(0, u.flash - dt);
   const spec = { ...unitStats(sim, u.owner, u.kind), cd: UNITS[u.kind].cd, siege: UNITS[u.kind].siege };
   const ship = naval(u.kind);
+  // archers and bombards on high ground shoot a tile farther
+  if (shoots(u.kind) && !ship && onHigh(u.x, u.y)) spec.range += 1;
 
   // whoever just hurt a soldier gets an answer, unless it was told to go somewhere
   if (u.hitBy && u.hitBy.at !== u.answered) {
@@ -1917,21 +1979,23 @@ function stepBuildings(sim: Sim, dt: number) {
     }
     if (spec.attack && b.cd > 0) b.cd -= dt;
     if (spec.attack && b.cd <= 0) {
+      // a tower on a hill shoots a tile farther
+      const reach = spec.attack.range + (onHigh(b.tx + spec.w / 2, b.ty + spec.h / 2) ? 1 : 0);
       let best: { kind: Target; id: number; d: number } | null = null;
       for (const u of sim.units) {
         if (u.hp <= 0 || u.aboard || allied(sim, b.owner, u.owner)) continue;
         const d = Math.hypot(u.x - (b.tx + spec.w / 2), u.y - (b.ty + spec.h / 2));
-        if (d <= spec.attack.range && (!best || d < best.d)) best = { kind: "unit", id: u.id, d };
+        if (d <= reach && (!best || d < best.d)) best = { kind: "unit", id: u.id, d };
       }
       if (!best) {
-        const beast = nearestBeast(sim, b.tx + spec.w / 2, b.ty + spec.h / 2, spec.attack.range);
+        const beast = nearestBeast(sim, b.tx + spec.w / 2, b.ty + spec.h / 2, reach);
         if (beast) best = { kind: "animal", id: beast.id, d: 0 };
       }
       if (!best && b.kind === "tower") {
         for (const o of sim.buildings) {
           if (o.hp <= 0 || allied(sim, b.owner, o.owner)) continue;
           const d = distToRect(b.tx + spec.w / 2, b.ty + spec.h / 2, o.tx, o.ty, BUILDINGS[o.kind].w, BUILDINGS[o.kind].h);
-          if (d <= spec.attack.range && (!best || d < best.d)) best = { kind: "building", id: o.id, d };
+          if (d <= reach && (!best || d < best.d)) best = { kind: "building", id: o.id, d };
         }
       }
       if (best) {
@@ -2186,17 +2250,37 @@ export function updateVision(sim: Sim) {
     // allies see what each other see
     for (const p of players) if (allied(sim, p, owner)) markFor(p, x, y, r);
   };
+  groundMasks();
+  const BW = Math.ceil(COLS / 8);
+  /** whether tall rock stands between (x, y) and the middle of tile (tx, ty) (the rock face itself can be seen) */
+  const hidden = (x: number, y: number, tx: number, ty: number) => {
+    const ex = tx + 0.5;
+    const ey = ty + 0.5;
+    const n = Math.ceil(Math.hypot(ex - x, ey - y) * 2);
+    const sx0 = Math.floor(x);
+    const sy0 = Math.floor(y);
+    for (let k = 1; k < n; k++) {
+      const px = Math.floor(x + ((ex - x) * k) / n);
+      const py = Math.floor(y + ((ey - y) * k) / n);
+      if ((px === tx && py === ty) || (px === sx0 && py === sy0)) continue;
+      if (tall[py * COLS + px]) return true;
+    }
+    return false;
+  };
   const markFor = (p: PlayerId, x: number, y: number, r: number) => {
     const r2 = r * r;
     const x0 = Math.max(0, Math.floor(x - r));
     const x1 = Math.min(COLS - 1, Math.ceil(x + r));
     const y0 = Math.max(0, Math.floor(y - r));
     const y1 = Math.min(ROWS - 1, Math.ceil(y + r));
+    // mountains hide what is behind them: only worth tracing where there are any
+    let rocks = false;
+    for (let by = y0 >> 3; by <= y1 >> 3 && !rocks; by++) for (let bx = x0 >> 3; bx <= x1 >> 3; bx++) if (tallNear[by * BW + bx]) rocks = true;
     for (let ty = y0; ty <= y1; ty++) {
       for (let tx = x0; tx <= x1; tx++) {
         const dx = tx + 0.5 - x;
         const dy = ty + 0.5 - y;
-        if (dx * dx + dy * dy <= r2) {
+        if (dx * dx + dy * dy <= r2 && !(rocks && hidden(x, y, tx, ty))) {
           const i = ty * COLS + tx;
           sim.visible[p][i] = 1;
           sim.explored[p][i] = 1;
@@ -2206,13 +2290,13 @@ export function updateVision(sim: Sim) {
   };
   for (const u of sim.units) {
     if (u.hp <= 0) continue;
-    // people see less far at night
-    mark(u.owner, u.x, u.y, UNITS[u.kind].vision * (naval(u.kind) ? 1 : night));
+    // people see less far at night, and farther from a hill
+    mark(u.owner, u.x, u.y, UNITS[u.kind].vision * (naval(u.kind) ? 1 : night) + (!naval(u.kind) && onHigh(u.x, u.y) ? 2 : 0));
   }
   for (const b of sim.buildings) {
     if (b.hp <= 0) continue;
     const spec = BUILDINGS[b.kind];
-    mark(b.owner, b.tx + spec.w / 2, b.ty + spec.h / 2, b.progress < 1 ? 1.5 : spec.vision);
+    mark(b.owner, b.tx + spec.w / 2, b.ty + spec.h / 2, b.progress < 1 ? 1.5 : spec.vision + (onHigh(b.tx + spec.w / 2, b.ty + spec.h / 2) ? 2 : 0));
     for (const p of IDS.slice(0, sim.count)) {
       let see = false;
       for (let y = b.ty; y < b.ty + spec.h && !see; y++) {
@@ -2546,9 +2630,12 @@ export function placeReason(sim: Sim, p: PlayerId, kind: BuildingKind, tx: numbe
     for (let x = tx; x < tx + spec.w; x++) {
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return "Off the field";
       // water never clears; a tree, bush or rock only blocks until it has been used up (takenCell knows)
-      const c = tileChar(x, y);
-      if (c === "~" || c === "F") return "Blocked ground";
-      if (takenCell(sim, x, y) && !(kind === "gate" && ownWall(sim, p, x, y))) return "Blocked ground";
+      const gr = groundAt(x, y);
+      if (!gr.walk && gr.bridge && terrainAt(x, y) === "water") return "Blocked ground";
+      if (!gr.build) return `Can't build on ${gr.name}`;
+      // (a gorge reads as taken in the map of what stands where, so look for buildings themselves there)
+      const chasm = groundMasks()[y * COLS + x] && !sim.buildings.some((o) => o.hp > 0 && x >= o.tx && y >= o.ty && x < o.tx + BUILDINGS[o.kind].w && y < o.ty + BUILDINGS[o.kind].h);
+      if (!chasm && takenCell(sim, x, y) && !(kind === "gate" && ownWall(sim, p, x, y))) return "Blocked ground";
     }
   }
   if (spec.shore && !mooring(sim, { owner: sim.lead[p], kind: "fisher" }, tx, ty, tx, ty, spec.w, spec.h, true)) return "A dock must touch water";

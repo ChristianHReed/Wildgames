@@ -3,7 +3,7 @@
  * tile centres), cliff walls down to the water, the sides of the board, and little things growing.
  */
 import { COLS, ROWS } from "../../game/content";
-import { terrainAt, nodeSpawns } from "../../game/map";
+import { GRID, terrainAt, nodeSpawns } from "../../game/map";
 import { hash } from "./mesh";
 
 /** the water sits close under the land, so beaches slope gently into it */
@@ -22,11 +22,75 @@ const rolling = (x: number, z: number) => {
   const b = Math.sin(x * 2.3 + 1.7) * Math.sin(z * 2.1 + 0.4);
   return 0.012 + a * 0.022 + b * 0.012;
 };
+/**
+ * The lie of the land, one height per tile middle: hills as soft mounds; mountains as peaks rising
+ * from them; gorges cut deep; fords down nearly to the water; marsh, swamp and lava a little low.
+ */
+let reliefFor: unknown = null;
+let relief = new Float32Array(0);
+function reliefNow() {
+  if (reliefFor === GRID && relief.length === COLS * ROWS) return relief;
+  reliefFor = GRID;
+  const n = COLS * ROWS;
+  const mound = new Float32Array(n);
+  const raw = new Float32Array(n);
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      const t = terrainAt(x, y);
+      const i = y * COLS + x;
+      if (t === "hill") mound[i] = 3.2;
+      else if (t === "mountain") {
+        mound[i] = 1.2;
+        raw[i] = 1.1 + hash(x, y, 71) * 1.1;
+      } else if (t === "gorge") raw[i] = -1.3 - hash(x, y, 72) * 0.25;
+      else if (t === "ford") raw[i] = -0.15;
+      else if (t === "marsh" || t === "lava") raw[i] = -0.03;
+      else if (t === "swamp") raw[i] = -0.05;
+    }
+  // a soft, rounded swell: the mounds are blurred twice so hills rise in a smooth dome
+  const blur = (src: Float32Array) => {
+    const out = new Float32Array(n);
+    for (let y = 0; y < ROWS; y++)
+      for (let x = 0; x < COLS; x++) {
+        let k = 0;
+        let w = 0;
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+            const c = 3 - Math.max(Math.abs(dx), Math.abs(dy));
+            k += src[ny * COLS + nx]! * c;
+            w += c;
+          }
+        out[y * COLS + x] = k / w;
+      }
+    return out;
+  };
+  const soft = blur(blur(mound));
+  relief = new Float32Array(n);
+  for (let i = 0; i < n; i++) relief[i] = soft[i]! * 0.75 + raw[i]!;
+  return relief;
+}
+/** the lie of the land at any point, blended between tile middles */
+export function reliefAt(x: number, z: number) {
+  const r = reliefNow();
+  const fx = Math.max(0, Math.min(COLS - 1.001, x - 0.5));
+  const fz = Math.max(0, Math.min(ROWS - 1.001, z - 0.5));
+  const ix = Math.floor(fx);
+  const iz = Math.floor(fz);
+  const ax = fx - ix;
+  const az = fz - iz;
+  const i = iz * COLS + ix;
+  const x1 = Math.min(COLS - 1, ix + 1) - ix;
+  const z1 = (Math.min(ROWS - 1, iz + 1) - iz) * COLS;
+  return (r[i]! * (1 - ax) + r[i + x1]! * ax) * (1 - az) + (r[i + z1]! * (1 - ax) + r[i + z1 + x1]! * ax) * az;
+}
 /** how far the land dips where it meets the water, so the shore is a soft beach rather than a step */
 const BEVEL = 0.06;
-/** the height of the ground: the gentle unevenness, dipping down to the beach at the water's edge */
+/** the height of the ground: the gentle unevenness and the lie of the land, dipping down to the beach at the water's edge */
 export const heightAt = (x: number, z: number) => {
-  const h = rolling(x, z);
+  const h = rolling(x, z) + reliefAt(x, z);
   if (!coastNow) return h;
   const t = Math.min(1, Math.max(0, (landDist(x, z) - 0.04) / 0.4));
   return h - BEVEL * (1 - t * t * (3 - 2 * t));
@@ -84,6 +148,18 @@ const MEADOW_WARM = rgb("#bcc266");
 const MEADOW_COOL = rgb("#6c9a4c");
 const FOREST = rgb("#5f8a42");
 const DIRT = rgb("#d6bb84");
+const ROCK = rgb("#9a8e7e");
+const ROCK_D = rgb("#6c6157");
+const SNOWCAP = rgb("#f4f6fa");
+const GORGE = rgb("#6a523e");
+const GORGE_D = rgb("#3a2e26");
+const GRAVEL = rgb("#b4a892");
+const MARSH = rgb("#7f9a58");
+const MARSH_POOL = rgb("#5f8f88");
+const SWAMP = rgb("#5f7c52");
+const SWAMP_SCUM = rgb("#6f8f44");
+const FORD = rgb("#8fd0c8");
+const ICE = rgb("#a9cfe6");
 const SAND = rgb("#efdcaa");
 const WET_SAND = rgb("#cdb582");
 const LIP = rgb("#7f9c4a");
@@ -278,7 +354,19 @@ export function buildGround(f: Field): Chunk[] {
     const t = terrainAt(tx, ty);
     const n = hash(tx, ty, 7);
     let c: [number, number, number];
+    const lift = reliefAt(tx + 0.5, ty + 0.5);
     if (t === "dirt") c = lerp3(DIRT, SAND, n * 0.4);
+    else if (t === "mountain") {
+      // grey-brown rock, snow on the high peaks
+      c = lerp3(ROCK_D, ROCK, n);
+      if (lift > 2.3) c = lerp3(c, SNOWCAP, Math.min(1, (lift - 2.3) * 3));
+    } else if (t === "gorge") c = lerp3(GORGE, GORGE_D, n * 0.5);
+    else if (t === "rock") c = lerp3(GRAVEL, ROCK, n * 0.5);
+    else if (t === "marsh") c = lerp3(MARSH, MARSH_POOL, hash(tx, ty, 77) < 0.3 ? 0.8 : n * 0.25);
+    else if (t === "swamp") c = lerp3(SWAMP, SWAMP_SCUM, n * 0.6);
+    else if (t === "ford") c = lerp3(FORD, SAND, n * 0.25);
+    else if (t === "ice") c = lerp3(ICE, [1, 1, 1], n * 0.3);
+    else if (t === "lava") c = [1.6, 0.3 + n * 0.1, 0.12];
     else {
       const p = patch(x, z);
       const g = p < -0.35 ? GRASS[2]! : p > 0.45 ? GRASS[3]! : p > 0.1 ? GRASS[1]! : GRASS[0]!;
@@ -287,6 +375,8 @@ export function buildGround(f: Field): Chunk[] {
       const m = meadow(x, z);
       c = m > 0 ? lerp3(c, MEADOW_WARM, Math.min(1, m * 1.3) * 0.55) : lerp3(c, MEADOW_COOL, Math.min(1, -m * 1.3) * 0.5);
       if (f.woods[ty * COLS + tx]) c = lerp3(c, FOREST, 0.7);
+      // hilltops sunnier
+      if (lift > 0.05) c = lerp3(c, MEADOW_WARM, Math.min(0.5, lift * 0.45));
       // under and beside the trees the grass is a cooler, darker green
       const sh = shade[ty * COLS + tx]!;
       c = lerp3(c, [c[0] * 0.78, c[1] * 0.86, c[2] * 0.9], sh);
@@ -422,7 +512,17 @@ export function buildDecor(f: Field): Decor[] {
             if (d < 1.2 && h(6) < 0.35) add(DECOR.reed, tx + 0.2 + h(7) * 0.6, ty + 0.2 + h(8) * 0.6, WATER_Y - 0.05, h(9) * 6.3, 0.8 + h(10) * 0.5, [0.48, 0.62, 0.32]);
             continue;
           }
-          const dirt = terrainAt(tx, ty) === "dirt";
+          const ground = terrainAt(tx, ty);
+          if (ground !== "grass" && ground !== "dirt" && ground !== "hill") {
+            const x = tx + 0.1 + h(11) * 0.8;
+            const z = ty + 0.1 + h(12) * 0.8;
+            if (ground === "rock") for (let k = 0; k < 3; k++) if (h(60 + k) < 0.6) add(DECOR.pebble, tx + 0.1 + h(63 + k) * 0.8, ty + 0.1 + h(66 + k) * 0.8, heightAt(tx + 0.5, ty + 0.5), h(69 + k) * 6.3, 0.9 + h(72 + k) * 0.9, [0.62, 0.58, 0.52]);
+            if (ground === "mountain" && h(60) < 0.5) add(DECOR.pebble, x, z, heightAt(x, z), h(61) * 6.3, 1 + h(62), [0.56, 0.52, 0.48]);
+            if ((ground === "marsh" || ground === "swamp") && h(64) < 0.55) add(DECOR.reed, x, z, heightAt(x, z) - 0.02, h(65) * 6.3, 0.8 + h(66) * 0.5, ground === "swamp" ? [0.36, 0.44, 0.28] : [0.48, 0.62, 0.32]);
+            if (ground === "marsh" && h(67) < 0.3) add(DECOR.tuft, x, z, heightAt(x, z), h(68) * 6.3, 0.8, [0.5, 0.62, 0.32]);
+            continue;
+          }
+          const dirt = ground === "dirt";
           const wood = f.woods[i] === 1;
           const x = tx + 0.1 + h(11) * 0.8;
           const z = ty + 0.1 + h(12) * 0.8;

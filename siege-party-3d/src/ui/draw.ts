@@ -1,5 +1,5 @@
 import { BUILDINGS, COLS, ROWS, SEATS, UNITS, isNorth } from "../game/content";
-import { GRID, terrainAt } from "../game/map";
+import { GRID, terrainAt, type Terrain } from "../game/map";
 import { drawBuilding, drawUnit } from "./art";
 import { drawGlints, drawGround, groundVersion, iceReach, setGroundLook, shoreDistance } from "./ground";
 import { drawLife, fishLeap } from "./life";
@@ -225,6 +225,78 @@ function drawTree(g: G, n: Node, x: number, y: number) {
     for (let i = 0; i < 5; i++) disc(g, cx + (hash(n.x, n.y, 50 + i) - 0.3) * 26 * s, by + (hash(n.x, n.y, 60 + i) - 0.4) * 7 * s, 1 * s, "#ffc6d8");
   }
   snowCap(g, cx + 1 * s, by - 24 * s, 11 * s, 9 * s);
+}
+
+/** A mountain peak standing on its tile (x, y: the tile's top-left): a lit face and a shaded one, ledges, and snow on the higher peaks. */
+function drawPeak(g: G, tx: number, ty: number, x: number, y: number) {
+  const h0 = hash(tx, ty, 61);
+  const low = h0 < 0.18;
+  const h = low ? 14 + h0 * 30 : 30 + h0 * 26;
+  const w = low ? 30 : 38 + hash(tx, ty, 62) * 12;
+  const cx = x + 16 + (hash(tx, ty, 63) - 0.5) * 8;
+  const ax = cx + (hash(tx, ty, 64) - 0.5) * 10;
+  const by = y + 30;
+  const ay = by - h;
+  softShadow(g, cx + 6, by - 1, w * 0.55, 6);
+  // the lit face (towards the light, up and left) and the shaded one
+  g.fillStyle = "#a99d8c";
+  g.beginPath();
+  g.moveTo(cx - w / 2, by);
+  g.lineTo(ax, ay);
+  g.lineTo(ax + 2, by);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "#6f655a";
+  g.beginPath();
+  g.moveTo(ax, ay);
+  g.lineTo(cx + w / 2, by);
+  g.lineTo(ax + 2, by);
+  g.closePath();
+  g.fill();
+  // ledges and clefts across the faces
+  g.strokeStyle = "rgba(60,50,44,.45)";
+  g.lineWidth = 1.2;
+  g.lineCap = "round";
+  for (let k = 0; k < 3; k++) {
+    const t = 0.35 + k * 0.2 + hash(tx, ty, 65 + k) * 0.08;
+    const ly = ay + (by - ay) * t;
+    const span = (w / 2) * t;
+    const side = k % 2 ? 1 : -1;
+    g.beginPath();
+    g.moveTo(ax + side * span * 0.15, ly);
+    g.lineTo(ax + side * span * 0.75, ly + 3);
+    g.stroke();
+  }
+  g.strokeStyle = "rgba(255,250,240,.35)";
+  g.beginPath();
+  g.moveTo(ax - 0.5, ay + 1);
+  g.lineTo(cx - w / 2 + 3, by - 1);
+  g.stroke();
+  // snow on the high peaks (and on every peak under winter snow)
+  const snow = low ? look.snow : Math.max(h > 40 ? 1 : 0.55, look.snow);
+  if (snow > 0.05) {
+    const t = 0.22 + snow * 0.22;
+    const sy = ay + (by - ay) * t;
+    const lx = ax + (cx - w / 2 - ax) * t;
+    const rx = ax + (cx + w / 2 - ax) * t;
+    g.fillStyle = "#f6f8fa";
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.lineTo(lx, sy);
+    g.lineTo(lx + (ax - lx) * 0.35, sy - 3);
+    g.lineTo(ax - 1, sy + 2);
+    g.lineTo(ax + 1, sy - 1);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "#c8d4e6";
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.lineTo(ax + 1, sy - 1);
+    g.lineTo(ax + (rx - ax) * 0.55, sy + 2);
+    g.lineTo(rx, sy);
+    g.closePath();
+    g.fill();
+  }
 }
 
 function boulder(g: G, x: number, y: number, r: number, dark: string, mid: string, light: string) {
@@ -564,6 +636,14 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     if (n.sea) items.push({ z: y, f: () => drawFish(lg, n, x, y, sim.clock) });
     else items.push({ z: y + 28, f: () => drawNode(lg, n, x, y, sim.clock) });
   }
+  // mountains rise as peaks over the map
+  for (let ty = Math.max(0, y0 - 1); ty <= Math.min(ROWS - 1, y1 + 3); ty++)
+    for (let tx = Math.max(0, x0 - 1); tx <= Math.min(COLS - 1, x1 + 1); tx++) {
+      // (not a peak on every rocky tile: some stand bare between them)
+      if (terrainAt(tx, ty) !== "mountain" || !sim.explored[p][ty * COLS + tx] || hash(tx, ty, 60) > 0.62) continue;
+      const [x, y] = corner(tx, ty, 1, 1);
+      items.push({ z: y + 30, f: () => drawPeak(lg, tx, ty, x, y) });
+    }
   const chosen = new Set(sim.sel[p].units);
   for (const b of sim.buildings) {
     if (!(b.seen & (1 << sim.lead[p]))) continue;
@@ -1065,7 +1145,7 @@ function drawFog(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
 }
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const MINI = { water: rgb("#2c6f9e"), dirt: rgb("#a8864f"), grass: rgb("#5c8338") } as const;
+const MINI: Record<Terrain, number[]> = { water: rgb("#2c6f9e"), dirt: rgb("#a8864f"), grass: rgb("#5c8338"), hill: rgb("#86a04c"), mountain: rgb("#8f8a84"), gorge: rgb("#3a2e26"), marsh: rgb("#5f8a62"), swamp: rgb("#3f5a40"), ford: rgb("#62aab8"), rock: rgb("#a0957e"), lava: rgb("#e0521e"), ice: rgb("#d6ecf4") };
 const MINI_NODE = { wood: rgb("#1d4a22"), food: rgb("#d0365a"), gold: rgb("#ffd23f"), stone: rgb("#d5d9d4") } as const;
 const MINI_FISH = rgb("#f4c9a8");
 const DARK = rgb("#161b13");

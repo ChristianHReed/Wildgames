@@ -79,6 +79,18 @@ let forest = new Float32Array(0);
 let drift = new Float32Array(0);
 let drift2 = new Float32Array(0);
 /** how many tiles each water tile is from land, and each land tile from water (padded like the rest) */
+/** the lie of the land, one value per tile (padded): hills (soft mounds), mountains, gorges, and the wet, rough, hot and frozen grounds */
+let hill = new Float32Array(0);
+let mount = new Float32Array(0);
+let gorge = new Float32Array(0);
+let marsh = new Float32Array(0);
+let swamp = new Float32Array(0);
+let rocky = new Float32Array(0);
+let lava = new Float32Array(0);
+let ice = new Float32Array(0);
+let ford = new Float32Array(0);
+/** whether each 8×8 block of padded tiles has any of the new grounds (most of a map has none) */
+let landNear = new Uint8Array(0);
 let seaFar = new Int16Array(0);
 let landFar = new Int16Array(0);
 let FW = 0;
@@ -121,6 +133,41 @@ function prepare() {
   forest = new Float32Array(n);
   drift = new Float32Array(n);
   drift2 = new Float32Array(n);
+  hill = new Float32Array(n);
+  mount = new Float32Array(n);
+  gorge = new Float32Array(n);
+  marsh = new Float32Array(n);
+  swamp = new Float32Array(n);
+  rocky = new Float32Array(n);
+  lava = new Float32Array(n);
+  ice = new Float32Array(n);
+  ford = new Float32Array(n);
+  landNear = new Uint8Array(Math.ceil(FW / 8) * Math.ceil(FH / 8));
+  const raised = new Float32Array(n);
+  for (let y = 0; y < FH; y++)
+    for (let x = 0; x < FW; x++) {
+      const t = terrainAt(x - 2, y - 2);
+      const i = y * FW + x;
+      if (t === "grass" || t === "dirt" || t === "water") continue;
+      mount[i] = t === "mountain" ? 1 : 0;
+      gorge[i] = t === "gorge" ? 1 : 0;
+      marsh[i] = t === "marsh" ? 1 : 0;
+      swamp[i] = t === "swamp" ? 1 : 0;
+      rocky[i] = t === "rock" ? 1 : 0;
+      lava[i] = t === "lava" ? 1 : 0;
+      ice[i] = t === "ice" ? 1 : 0;
+      ford[i] = t === "ford" ? 1 : 0;
+      raised[i] = t === "hill" ? 1 : t === "mountain" ? 1.3 : 0;
+      for (let by = Math.max(0, (y >> 3) - 1); by <= Math.min(Math.ceil(FH / 8) - 1, (y >> 3) + 1); by++)
+        for (let bx = Math.max(0, (x >> 3) - 1); bx <= Math.min(Math.ceil(FW / 8) - 1, (x >> 3) + 1); bx++) landNear[by * Math.ceil(FW / 8) + bx] = 1;
+    }
+  // hills are soft mounds: each tile's height blended with its neighbours'
+  for (let y = 1; y < FH - 1; y++)
+    for (let x = 1; x < FW - 1; x++) {
+      let k = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) k += raised[(y + dy) * FW + x + dx]! * (dx || dy ? 1 : 2);
+      hill[y * FW + x] = k / 10;
+    }
   const trees = new Uint8Array(n);
   for (const s of nodeSpawns()) if (s.kind === "wood") trees[(s.y + 2) * FW + s.x + 2] = 1;
   for (let y = 1; y < FH - 1; y++)
@@ -229,6 +276,30 @@ function paint(tx: number, ty: number, res: number): HTMLCanvasElement {
   const FO = forest;
   const DR = drift;
   const DR2 = drift2;
+  const HI = hill;
+  const MT = mount;
+  const GO = gorge;
+  const MA = marsh;
+  const SW = swamp;
+  const RO = rocky;
+  const LA = lava;
+  const IC = ice;
+  const FD = ford;
+  const LN = landNear;
+  const LW = Math.ceil(FW / 8);
+  /** a padded field's value at any point, blended between tile middles */
+  const sample = (F: Float32Array, fx: number, fy: number) => {
+    let ix = Math.floor(fx);
+    let iy = Math.floor(fy);
+    let vx = fx - ix;
+    let vy = fy - iy;
+    if (ix < 0) { ix = 0; vx = 0; }
+    if (iy < 0) { iy = 0; vy = 0; }
+    if (ix > FW - 2) { ix = FW - 2; vx = 1; }
+    if (iy > FH - 2) { iy = FH - 2; vy = 1; }
+    const k = iy * FW + ix;
+    return (F[k]! * (1 - vx) + F[k + 1]! * vx) * (1 - vy) + (F[k + FW]! * (1 - vx) + F[k + FW + 1]! * vx) * vy;
+  };
   const ss = (a: number, b: number, x: number) => {
     const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a);
     return t * t * (3 - 2 * t);
@@ -379,9 +450,124 @@ function paint(tx: number, ty: number, res: number): HTMLCanvasElement {
         gr += (wg - gr) * sea;
         bl += (wb - bl) * sea;
       }
-      // snow lying on the land in drifts, blue in the hollows
+      // the lie of the land: hills, rocks, marsh, swamp, ice, lava, fords, mountains and gorges
+      let hot = 0;
+      let deep = 0;
+      if (LN[(iy >> 3) * LW + (ix >> 3)]) {
+        const at = (F: Float32Array) => F[i]! * a + F[i + 1]! * b + F[j]! * c + F[j + 1]! * d;
+        const edge = (v: number, lo = 0.36, hi = 0.62) => ss(lo, hi, v + wob * 0.35 + (brush - 0.5) * 0.22);
+        // hills: lit on the slopes facing the light (up and to the left), shaded on the far side
+        const hv = at(HI);
+        if (hv > 0.01) {
+          const e = 0.35;
+          const gx = sample(HI, fx + e, fy) - sample(HI, fx - e, fy);
+          const gy = sample(HI, fx, fy + e) - sample(HI, fx, fy - e);
+          const lit = Math.max(-1, Math.min(1, -(gx * 0.75 + gy * 0.95) * 2.2));
+          const k = lit > 0 ? 1 + lit * 0.32 : 1 + lit * 0.42;
+          r *= k; gr *= k; bl *= lit > 0 ? k : 1 + lit * 0.25;
+          // sunlit tops warmer and lighter; a faint line round the brow, as a painted map shows rises
+          r += hv * 22; gr += hv * 14; bl += hv * 2;
+          const ring = Math.max(0, 1 - Math.abs(hv - 0.42) / 0.035) * 0.12;
+          r *= 1 - ring; gr *= 1 - ring; bl *= 1 - ring * 0.7;
+        }
+        // rocky ground: grey-brown gravel and stones
+        const rk = edge(at(RO));
+        if (rk > 0) {
+          const st = brush > 0.62 ? 1 : brush < 0.3 ? -1 : 0;
+          r += (168 + st * 22 - r) * rk; gr += (156 + st * 20 - gr) * rk; bl += (134 + st * 18 - bl) * rk;
+        }
+        // marsh: olive grass with pools of still water among it
+        const mk = edge(at(MA));
+        if (mk > 0) {
+          r += (128 - r) * mk * 0.6; gr += (160 - gr) * mk * 0.6; bl += (92 - bl) * mk * 0.6;
+          const pv = pt * 0.45 + d2 * 0.35 + wob * 0.35 + brush * 0.12 + (mk - 0.5) * 0.25;
+          const pool = ss(0.6, 0.64, pv) * mk;
+          const rim = Math.max(0, 1 - Math.abs(pv - 0.6) / 0.018) * mk;
+          r += (96 + brush * 10 - r) * pool + 26 * rim; gr += (148 + brush * 8 - gr) * pool + 20 * rim; bl += (138 - bl) * pool + 8 * rim;
+        }
+        // swamp: dark murky water with green scum and mud banks
+        const sk = edge(at(SW));
+        if (sk > 0) {
+          const sv = pt * 0.5 + d2 * 0.3 + wob * 0.3 + brush * 0.1;
+          const scum = ss(0.5, 0.58, sv) * 0.85;
+          const bank = ss(0.68, 0.74, sv);
+          let mr = 52 + scum * 46 + brush * 6;
+          let mg = 74 + scum * 62 + brush * 6;
+          let mb = 66 - scum * 16;
+          mr += (104 - mr) * bank; mg += (92 - mg) * bank; mb += (58 - mb) * bank;
+          r += (mr - r) * sk; gr += (mg - gr) * sk; bl += (mb - bl) * sk;
+        }
+        // ice fields: pale blue-white, cracked, with a shine
+        const ik = edge(at(IC));
+        if (ik > 0) {
+          const crack = Math.abs(Math.sin(fx * 2.3 + Math.sin(fy * 1.9) * 2.2) + Math.sin(fy * 2.9 - fx * 0.8)) < 0.07 ? 1 : 0;
+          const shine = ss(0.7, 0.95, brush) * 0.5;
+          const ir = 206 + shine * 40 - crack * 40;
+          const ig = 228 + shine * 25 - crack * 30;
+          const ib = 240 + shine * 15 - crack * 14;
+          r += (ir - r) * ik; gr += (ig - gr) * ik; bl += (ib - bl) * ik;
+        }
+        // lava: black crust split by glowing cracks, with scorched ground round it
+        const lv = at(LA);
+        if (lv > 0.01) {
+          const burnt = ss(0.05, 0.45, lv + wob * 0.2) * 0.7;
+          r += (74 - r) * burnt; gr += (60 - gr) * burnt; bl += (52 - bl) * burnt;
+          const lk = edge(lv, 0.4, 0.6);
+          if (lk > 0) {
+            const cx2 = ((Math.floor(fx * 30) % 128) + 128) % 128;
+            const cy2 = ((Math.floor(fy * 30) % 128) + 128) % 128;
+            // cracks of molten rock, wider where the flow runs deep
+            const glow = Math.min(1, Math.sqrt(CAUSTIC[cy2 * 128 + cx2]!) * 1.5 * (0.6 + 0.4 * ss(0.6, 1, lv)) + ss(0.55, 0.75, pt * 0.6 + wob * 0.4) * ss(0.8, 1, lv) * 0.9);
+            hot = lk * glow;
+            const cr = 46 + brush * 16;
+            r += (cr + (255 - cr) * glow - r) * lk;
+            gr += (30 + brush * 8 + 190 * glow * glow - gr) * lk;
+            bl += (28 + 70 * glow * glow * glow - bl) * lk;
+          }
+        }
+        // fords: shallow clear water over sand and pebbles
+        const fk = edge(at(FD), 0.3, 0.55);
+        if (fk > 0) {
+          const peb = brush > 0.68 ? 1 : 0;
+          const lap = Math.max(0, Math.sin(fx * 5 + fy * 1.3 + brush * 2) - 0.85) * 3;
+          r += (150 + peb * 40 + lap * 60 - r) * fk;
+          gr += (214 + peb * 6 + lap * 30 - gr) * fk;
+          bl += (204 - peb * 30 + lap * 30 - bl) * fk;
+        }
+        // mountains: grey rock, lit and shaded by its slopes, snow on the peaks, dark clefts
+        const mv = at(MT);
+        const mk2 = edge(mv, 0.3, 0.55);
+        if (mk2 > 0) {
+          const e = 0.3;
+          const gx = sample(MT, fx + e, fy) - sample(MT, fx - e, fy);
+          const gy = sample(MT, fx, fy + e) - sample(MT, fx, fy - e);
+          const lit = Math.max(-1, Math.min(1, -(gx * 0.8 + gy * 0.9) * 2.2));
+          const cleft = brush < 0.22 ? 0.65 : 1;
+          let mr = (124 + lit * 36) * cleft;
+          let mg = (114 + lit * 32) * cleft;
+          let mb = (102 + lit * 28) * cleft;
+          const snowy = ss(0.9, 0.99, mv + (brush - 0.5) * 0.2) * (0.6 + 0.3 * lit) * 0.6;
+          mr += (244 - mr) * snowy; mg += (246 - mg) * snowy; mb += (250 - mb) * snowy;
+          r += (mr - r) * mk2; gr += (mg - gr) * mk2; bl += (mb - bl) * mk2;
+        }
+        // gorges: a lit rim, steep banded walls going down into shadow, a thread of water at the bottom
+        const gv = at(GO);
+        if (gv > 0.01) {
+          const lip = edge(gv, 0.25, 0.4);
+          deep = ss(0.4, 1, gv + wob * 0.2);
+          const band = Math.sin(fy * 14 + brush * 2) * 0.5 + 0.5;
+          let cr = 150 - deep * 110 - band * 14 * (1 - deep);
+          let cg = 118 - deep * 92 - band * 12 * (1 - deep);
+          let cb = 86 - deep * 60 - band * 8 * (1 - deep);
+          const stream = Math.max(0, 1 - Math.abs(gv - 0.985 + wob * 0.02) / 0.02) * ss(0.9, 1, gv);
+          cr += (40 - cr) * stream; cg += (84 - cg) * stream; cb += (104 - cb) * stream;
+          const rim = Math.max(0, 1 - Math.abs(gv + wob * 0.35 + (brush - 0.5) * 0.22 - 0.36) / 0.05) * 0.5;
+          r += (cr - r) * lip + 50 * rim; gr += (cg - gr) * lip + 40 * rim; bl += (cb - bl) * lip + 26 * rim;
+        }
+      }
+      // snow lying on the land in drifts, blue in the hollows (none on lava or down in a gorge)
       if (look.snow > 0) {
-        const lie = Math.min(1, look.snow * (0.75 + brush * 0.35 + pt * 0.2 + (d2 - 0.5) * 0.3)) * (1 - sea);
+        const lie = Math.min(1, look.snow * (0.75 + brush * 0.35 + pt * 0.2 + (d2 - 0.5) * 0.3)) * (1 - sea) * (1 - hot) * (1 - deep * 0.8);
         const hollow = ss(0.25, 0.75, 1 - brush) * 0.6 + wood * 0.4;
         r += (240 - hollow * 22 - r) * lie;
         gr += (245 - hollow * 16 - gr) * lie;
@@ -419,7 +605,102 @@ function details(g: G, x: number, y: number, ox: number, oy: number, res: number
   };
   const wet = (dx: number, dy: number) => terrainAt(x + dx, y + dy) === "water";
   const coast = wet(1, 0) || wet(-1, 0) || wet(0, 1) || wet(0, -1);
-  if (t === "grass") {
+  /** a stone seen from above, with a lit top and a shadow (no up or down, for a turned view) */
+  const stone = (fx: number, fy: number, r: number, c: string) => {
+    const [px, py] = P(fx, fy);
+    g.fillStyle = "rgba(40,36,60,.28)";
+    g.beginPath();
+    g.ellipse(px + 0.8 * u, py + 0.8 * u, r * u, r * 0.8 * u, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = c;
+    g.beginPath();
+    g.ellipse(px, py, r * u, r * 0.8 * u, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "rgba(255,250,240,.35)";
+    g.beginPath();
+    g.ellipse(px - r * 0.3 * u, py - r * 0.25 * u, r * 0.45 * u, r * 0.3 * u, 0, 0, Math.PI * 2);
+    g.fill();
+  };
+  if (t === "rock" || (t === "hill" && h < 0.12) || t === "mountain") {
+    // scattered stones and scree
+    const n = t === "rock" ? 6 : t === "mountain" ? 3 : 1;
+    for (let k = 0; k < n; k++) {
+      if (t === "rock" && hash(x, y, 300 + k) > 0.8) continue;
+      stone(0.12 + hash(x, y, 310 + k) * 0.76, 0.12 + hash(x, y, 320 + k) * 0.76, 1.4 + hash(x, y, 330 + k) * (t === "rock" ? 2.6 : 1.6), ["#9a9284", "#b0a796", "#8a8174", "#a39a8a"][k % 4]!);
+    }
+    if (t !== "hill") return;
+  }
+  if (t === "marsh") {
+    // clumps of rushes and cattails, a few flowers
+    g.lineCap = "round";
+    for (let k = 0; k < 2; k++) {
+      if (hash(x, y, 340 + k) > 0.65) continue;
+      const [cx, cy] = P(0.2 + hash(x, y, 350 + k) * 0.6, 0.2 + hash(x, y, 360 + k) * 0.6);
+      for (let i = 0; i < 6; i++) {
+        const a = hash(x, y, 370 + k * 9 + i) * Math.PI * 2;
+        const len = (3 + hash(x, y, 380 + k * 9 + i) * 4) * u;
+        g.strokeStyle = look.season >= 2 ? "#a89058" : i % 2 ? "#5f8f3a" : "#86b04e";
+        g.lineWidth = 1.1 * u;
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+        g.stroke();
+        if (i % 3 === 0) {
+          g.fillStyle = "#6e4a2a";
+          g.beginPath();
+          g.ellipse(cx + Math.cos(a) * len, cy + Math.sin(a) * len, 1.1 * u, 1.1 * u, 0, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+    if (look.season < 2 && h > 0.85) blob(0.3 + hash(x, y, 390) * 0.4, 0.3 + hash(x, y, 391) * 0.4, 1.3, "#f4e9a0");
+    return;
+  }
+  if (t === "swamp") {
+    // dead snags, lily pads, and bubbles rising through the murk
+    if (h < 0.18) {
+      const [cx, cy] = P(0.3 + hash(x, y, 400) * 0.4, 0.3 + hash(x, y, 401) * 0.4);
+      g.fillStyle = "rgba(30,40,30,.3)";
+      g.beginPath();
+      g.ellipse(cx + 1.5 * u, cy + 1.5 * u, 6 * u, 4 * u, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "#6a6052";
+      g.lineCap = "round";
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + h * 9;
+        g.lineWidth = (2.6 - i * 0.3) * u;
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(cx + Math.cos(a) * 6 * u, cy + Math.sin(a) * 6 * u);
+        g.stroke();
+      }
+      g.fillStyle = "#8a8070";
+      g.beginPath();
+      g.arc(cx, cy, 2.4 * u, 0, Math.PI * 2);
+      g.fill();
+    } else if (h < 0.4) {
+      const [px, py] = P(0.2 + hash(x, y, 410) * 0.6, 0.2 + hash(x, y, 411) * 0.6);
+      g.fillStyle = "#4a7a32";
+      g.beginPath();
+      g.ellipse(px, py, 3.6 * u, 2.8 * u, 0, 0.5, Math.PI * 2);
+      g.lineTo(px, py);
+      g.fill();
+    }
+    for (let i = 0; i < 2; i++) if (hash(x, y, 420 + i) < 0.4) blob(0.15 + hash(x, y, 430 + i) * 0.7, 0.15 + hash(x, y, 440 + i) * 0.7, 0.8, "rgba(200,230,190,.45)");
+    return;
+  }
+  if (t === "ford") {
+    // stepping stones across the shallows
+    for (let k = 0; k < 2; k++) if (hash(x, y, 450 + k) < 0.55) stone(0.2 + hash(x, y, 460 + k) * 0.6, 0.2 + hash(x, y, 470 + k) * 0.6, 2.2, "#c8bca0");
+    return;
+  }
+  if (t === "ice") {
+    // drifts of powdery snow on the ice
+    for (let k = 0; k < 3; k++) if (hash(x, y, 480 + k) < 0.35) blob(0.15 + hash(x, y, 490 + k) * 0.7, 0.15 + hash(x, y, 495 + k) * 0.7, 2 + hash(x, y, 498 + k) * 2, "rgba(255,255,255,.55)");
+    return;
+  }
+  if (t === "lava" || t === "gorge") return;
+  if (t === "grass" || t === "hill") {
     // soft tufts of lighter and darker grass
     g.lineCap = "round";
     for (let i = 0; i < 4; i++) {

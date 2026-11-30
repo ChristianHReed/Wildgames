@@ -1,8 +1,13 @@
 import { COLS, ROWS, isLeft, isNorth } from "./content";
 
-/** Tile letters: "." grass, "D" dirt, "~" water, "T" trees, "B" berries, "G" gold, "S" stone, "F" fish. */
-/** grass, road, water, trees, berries, gold, stone, and water with fish placed by hand */
-export type Tile = "." | "D" | "~" | "T" | "B" | "G" | "S" | "F";
+/**
+ * Tile letters: "." grass, "D" dirt, "~" water, "T" trees, "B" berries, "G" gold, "S" stone, "F" fish;
+ * and the lie of the land: "h" hill, "M" mountain, "g" gorge, "m" marsh, "w" swamp, "f" ford,
+ * "r" rocky ground, "L" lava, "i" ice.
+ */
+export type Tile = "." | "D" | "~" | "T" | "B" | "G" | "S" | "F" | "h" | "M" | "g" | "m" | "w" | "f" | "r" | "L" | "i";
+/** ground people can walk over (slowly or not) */
+const walkable = (t: Tile) => t === "." || t === "D" || t === "h" || t === "m" || t === "w" || t === "f" || t === "r" || t === "i";
 export type Spot = { x: number; y: number };
 /** Top-left tile of each town hall, by seat: two entries for a duel, four or five for bigger games. */
 export type Bases = Spot[];
@@ -129,12 +134,12 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
 
   // ── each tile from its own pixels
   const w = COLS * sub;
-  const out: (Tile | "?" | "w" | "m")[] = [];
+  const out: (Tile | "?" | "woods" | "range")[] = [];
   /** how wooded each tile looks, 0 to 1 */
   const wood = new Float32Array(COLS * ROWS);
   for (let ty = 0; ty < ROWS; ty++) {
     for (let tx = 0; tx < COLS; tx++) {
-      const n: Record<Tile, number> = { ".": 0, D: 0, "~": 0, T: 0, B: 0, G: 0, S: 0, F: 0 };
+      const n: Record<Tile, number> = { ".": 0, D: 0, "~": 0, T: 0, B: 0, G: 0, S: 0, F: 0, h: 0, M: 0, g: 0, m: 0, w: 0, f: 0, r: 0, L: 0, i: 0 };
       let said = 0;
       let dark = 0;
       let browns = 0;
@@ -167,8 +172,8 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
         : share("B") >= 0.16 ? "B"
         : share("T") >= 0.4 || (deep > 0 && darkShare >= 0.42) ? "T"
         : share("S") >= 0.5 ? "S"
-        : share("D") >= 0.35 ? (browns / said >= 0.4 && inked >= 0.03 && inked < 0.35 ? "m" : "D")
-        : deep > 0 && darkShare >= 0.1 ? "w"
+        : share("D") >= 0.35 ? (browns / said >= 0.4 && inked >= 0.03 && inked < 0.35 ? "range" : "D")
+        : deep > 0 && darkShare >= 0.1 ? "woods"
         : ".",
       );
     }
@@ -203,7 +208,7 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
     out.splice(0, out.length, ...next);
   }
   const land = (t: string | null) => !!t && t !== "~";
-  const plain = (t: string) => t === "." || t === "D" || t === "T" || t === "w" || t === "m";
+  const plain = (t: string) => t === "." || t === "D" || t === "T" || t === "woods" || t === "range";
   const tidy = out.slice();
   for (let y = 0; y < ROWS; y++)
     for (let x = 0; x < COLS; x++) {
@@ -273,19 +278,19 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
   return tidy.map((t, i) => {
     const x = i % COLS;
     const y = Math.floor(i / COLS);
-    if (t === "m") {
+    if (t === "range") {
       let range = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tidy[(y + dy) * COLS + x + dx] === "m" && x + dx >= 0 && x + dx < COLS) range++;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tidy[(y + dy) * COLS + x + dx] === "range" && x + dx >= 0 && x + dx < COLS) range++;
       return range >= 4 && scatter(x + 7, y + 3) < 0.16 ? "S" : "D";
     }
-    if (t !== "w") return t as Tile;
+    if (t !== "woods") return t as Tile;
     const thick = Math.min(1, (wood[i]! - 0.1) / 0.32);
     return scatter(x, y) < 0.18 + thick * 0.5 ? "T" : ".";
   });
 }
 
 const CLEAR = 7;
-const open = (t: Tile) => t === "." || t === "D";
+const open = (t: Tile) => walkable(t);
 /** water: never built over by the map tidy-up */
 const sea = (t: Tile) => t === "~" || t === "F";
 
@@ -531,7 +536,8 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
   for (const b of bases) {
     for (let y = b.y - CLEAR; y <= b.y + 2 + CLEAR; y++)
       for (let x = b.x - CLEAR; x <= b.x + 2 + CLEAR; x++)
-        if (inside(x, y) && dist(x, y, b) <= CLEAR + 0.3 && !open(t[y * COLS + x]!)) t[y * COLS + x] = ".";
+        // (the ground round a Hall is cleared for building: a hill may stay, nothing rougher)
+        if (inside(x, y) && dist(x, y, b) <= CLEAR + 0.3 && !(t[y * COLS + x] === "." || t[y * COLS + x] === "D" || t[y * COLS + x] === "h")) t[y * COLS + x] = ".";
   }
   // islands: a channel of sea along every border between two players' parts
   const wy = 3;
@@ -757,17 +763,49 @@ export function randomRaw(count: number, seed: number): { raw: Tile[]; bases: Ba
   const river = rand() < 0.5;
   const lakes = 0.65 + rand() * 0.1;
   const forest = 0.6 + rand() * 0.08;
+  // the lie of the land: rolling hills and rocks everywhere; then highlands with mountains and
+  // gorges, wetlands with marsh and swamp, a volcanic land with lava, or a frozen one with ice
+  const land = (["rolling", "highland", "wetland", "volcanic", "frozen"] as const)[Math.floor(rand() * 5)]!;
+  const hgt = field(8);
+  const rough = field(3.5);
+  const hills = land === "highland" || land === "volcanic" ? 0.65 : 0.7;
   for (let y = 0; y < ROWS; y++)
     for (let x = 0; x < COLS; x++) {
       const i = y * COLS + x;
       const w = wet(x, y);
       // a coast along one or both sides, wavy
       const coast = 2 + Math.round(small(x, y + 50) * 3 + mid(x + 90, y) * 4 * scale);
+      const h = hgt(x + 40, y + 20);
       if ((seaLeft && x < coast) || (seaRight && x >= COLS - coast)) t[i] = "~";
-      else if (w > lakes) t[i] = "~";
+      else if (w > lakes) t[i] = land === "frozen" && w < lakes + 0.08 ? "i" : "~";
+      else if (land === "frozen" && w > lakes - 0.05) t[i] = "i";
+      else if ((land === "wetland" ? w > lakes - 0.1 : w > lakes - 0.035) && land !== "frozen") t[i] = land === "wetland" && w > lakes - 0.05 ? "w" : "m";
+      else if ((land === "highland" || land === "volcanic") && h > 0.79) t[i] = land === "volcanic" && rough(x, y) > 0.55 ? "L" : "M";
+      else if (h > hills) t[i] = "h";
       else if (trees(x, y) > forest) t[i] = "T";
+      else if (rough(x + 9, y + 5) > (land === "volcanic" || land === "highland" ? 0.8 : 0.88)) t[i] = "r";
+      else if (land === "frozen" && rough(x + 50, y + 30) > 0.82) t[i] = "i";
       else if (small(x + 13, y + 41) > 0.93) t[i] = "D";
     }
+  // gorges: deep winding cracks, broken here and there by a narrow pass
+  const gorges = land === "highland" ? 2 : land === "volcanic" || land === "rolling" ? 1 : 0;
+  for (let k = 0; k < Math.round(gorges * Math.max(1, scale)); k++) {
+    let gx = 6 + rand() * (COLS - 12);
+    let gy = 6 + rand() * (HALF - 12);
+    let a = rand() * Math.PI * 2;
+    const len = 10 + rand() * 12 * scale;
+    for (let st = 0; st < len; st++) {
+      a += (rand() - 0.5) * 0.7;
+      gx += Math.cos(a);
+      gy += Math.sin(a) * 0.8;
+      if (st % 9 === 7) continue;
+      for (const [dx, dy] of [[0, 0], [1, 0]] as const) {
+        const x = Math.round(gx) + dx;
+        const y = Math.round(gy) + dy;
+        if (x >= 1 && y >= 1 && x < COLS - 1 && y < HALF - 1 && t[y * COLS + x] !== "~") t[y * COLS + x] = land === "volcanic" && st % 4 < 2 ? "L" : "g";
+      }
+    }
+  }
   if (river) {
     // a river between the halves, with fords to cross
     const width = 2 + Math.round(rand() * Math.max(1, scale));
@@ -782,7 +820,7 @@ export function randomRaw(count: number, seed: number): { raw: Tile[]; bases: Ba
       for (let k = 0; k < width; k++) {
         const y = HALF - 1 - k + Math.min(0, bend);
         if (y < 0) continue;
-        t[y * COLS + x] = fords.has(x) ? "D" : "~";
+        t[y * COLS + x] = fords.has(x) ? "f" : "~";
       }
     }
   }

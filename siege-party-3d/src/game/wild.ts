@@ -5,7 +5,7 @@
  */
 import { BUILDINGS, COLS, ROWS } from "./content";
 import { findPath } from "./path";
-import { blockedCell, burst, floatText, hurtUnit, newId, ping, takenCell, type Node, type Sim, type Unit } from "./sim";
+import { paceAt, blockedCell, burst, floatText, hurtUnit, newId, ping, takenCell, type Node, type Sim, type Unit } from "./sim";
 
 // ── time
 
@@ -359,7 +359,7 @@ function go(sim: Sim, a: Animal, x: number, y: number, speed: number, dt: number
   const dy = ty - a.y;
   const d = Math.hypot(dx, dy);
   if (d < 0.05) return Math.hypot(x - a.x, y - a.y) < 0.3;
-  const step = Math.min(d, speed * dt);
+  const step = Math.min(d, speed * dt * paceAt(sim, a.x, a.y));
   const nx = a.x + (dx / d) * step;
   const ny = a.y + (dy / d) * step;
   const ox = a.x;

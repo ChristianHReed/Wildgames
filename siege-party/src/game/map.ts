@@ -1,7 +1,33 @@
 import { COLS, ROWS, SIZE, isNorth } from "./content";
 import { finishMap, layoutFor, resample, startSpots, type Bases, type Tile } from "./mapgen";
 
-export type Terrain = "grass" | "dirt" | "water";
+export type Terrain = "grass" | "dirt" | "water" | "hill" | "mountain" | "gorge" | "marsh" | "swamp" | "ford" | "rock" | "lava" | "ice";
+
+/**
+ * What each kind of ground is like to cross. speed: how fast people go over it (1 on grass); walk:
+ * whether people can cross it at all; build: whether anything can be built on it; bridge: whether a
+ * bridge can be thrown across it; high: high ground (people there see and shoot farther); tall:
+ * rock that blocks the sight of whoever is behind it.
+ */
+export type Ground = { name: string; speed: number; walk: boolean; build: boolean; bridge: boolean; high?: boolean; tall?: boolean };
+export const GROUND: Record<Terrain, Ground> = {
+  grass: { name: "grass", speed: 1, walk: true, build: true, bridge: false },
+  dirt: { name: "road", speed: 1, walk: true, build: true, bridge: false },
+  water: { name: "water", speed: 0, walk: false, build: false, bridge: true },
+  hill: { name: "a hill", speed: 0.78, walk: true, build: true, bridge: false, high: true },
+  mountain: { name: "a mountain", speed: 0, walk: false, build: false, bridge: false, tall: true },
+  gorge: { name: "a gorge", speed: 0, walk: false, build: true, bridge: true },
+  marsh: { name: "a marsh", speed: 0.65, walk: true, build: true, bridge: false },
+  swamp: { name: "a swamp", speed: 0.45, walk: true, build: true, bridge: false },
+  ford: { name: "a ford", speed: 0.6, walk: true, build: true, bridge: false },
+  rock: { name: "rocky ground", speed: 0.72, walk: true, build: true, bridge: false },
+  // nothing is built on lava (or on a mountain)
+  lava: { name: "lava", speed: 0, walk: false, build: false, bridge: false },
+  ice: { name: "ice", speed: 1.2, walk: true, build: true, bridge: false },
+};
+/** the map letter for each kind of ground beyond grass, road and water */
+export const GROUND_TILE = { hill: "h", mountain: "M", gorge: "g", marsh: "m", swamp: "w", ford: "f", rock: "r", lava: "L", ice: "i" } as const;
+const BY_TILE: Record<string, Terrain> = { "~": "water", F: "water", D: "dirt", h: "hill", M: "mountain", g: "gorge", m: "marsh", w: "swamp", f: "ford", r: "rock", L: "lava", i: "ice" };
 export type NodeKind = "wood" | "food" | "gold" | "stone";
 
 /**
@@ -34,6 +60,25 @@ function makeGrid(): string[] {
     const mid = 12 + Math.round(Math.sin(x / 4));
     for (let y = mid - 2; y <= mid + 1; y++) q[y]![x] = "~";
   }
+  // The lie of the land: a hill between the roads and one over the western ford, a gorge the
+  // western road crosses by a narrow pass, a knot of mountains before the river, marsh along the
+  // banks and round the pond, a swamp by the inlet, and rocky ground by the gold and stone.
+  blob(25, 30, 2.4, "h");
+  blob(23, 28, 1.6, "h");
+  blob(14, 42, 1.8, "h");
+  for (let y = 25; y <= 37; y++) {
+    const x = 16 + Math.round(Math.sin(y / 2.3) * 0.8);
+    q[y]![x] = "g";
+    q[y]![x + 1] = "g";
+  }
+  blob(22, 41, 1.6, "M");
+  blob(24.5, 43, 1.2, "M");
+  blob(16, 44, 2.2, "m");
+  blob(4.5, 41, 1.5, "m");
+  blob(9, 28, 3.8, "m");
+  blob(7, 20.5, 1.6, "w");
+  blob(27, 35.5, 1.4, "r");
+  blob(10.5, 10.5, 1.1, "r");
   // Starting resources beside the hall (the hall sits against the centre line).
   blob(23, 14, 1.3, "B");
   blob(19, 6, 3, "T", 0.85);
@@ -67,9 +112,9 @@ function makeGrid(): string[] {
   road(30, 17, 30, hh - 1);
   road(30, 22, 9, hh - 8);
   road(9, hh - 8, 9, hh - 1);
-  // River across the middle, with fords where the roads cross.
+  // River across the middle, with shallow fords where the roads cross.
   for (let y = hh - 2; y < hh; y++) {
-    for (let x = 0; x < hw; x++) q[y]![x] = (x >= 8 && x <= 11) || x >= hw - 2 ? "D" : "~";
+    for (let x = 0; x < hw; x++) q[y]![x] = (x >= 8 && x <= 11) || x >= hw - 2 ? "f" : "~";
   }
   const north = q.map((r) => r.join("") + [...r].reverse().join(""));
   return [...north, ...[...north].reverse()];
@@ -182,11 +227,10 @@ export function tileChar(x: number, y: number): string {
 }
 
 export function terrainAt(x: number, y: number): Terrain {
-  const c = tileChar(x, y);
-  if (c === "~" || c === "F") return "water";
-  if (c === "D") return "dirt";
-  return "grass";
+  return BY_TILE[tileChar(x, y)] ?? "grass";
 }
+/** what the ground is like at a tile */
+export const groundAt = (x: number, y: number): Ground => GROUND[terrainAt(x, y)];
 
 export function nodeSpawns(): NodeSpawn[] {
   const out: NodeSpawn[] = [];

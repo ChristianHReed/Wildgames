@@ -15,13 +15,17 @@ let gScore = new Float32Array(0);
 let prev = new Int32Array(0);
 let closed = new Uint8Array(0);
 
-/** A* with a binary heap. If the goal cannot be reached, leads to the closest tile that can. */
+/**
+ * A* with a binary heap. If the goal cannot be reached, leads to the closest tile that can. `slow`
+ * (optional) says how many times longer a step onto a tile takes than on open ground (1 or more).
+ */
 export function findPath(
   blocked: (x: number, y: number) => boolean,
   sx: number,
   sy: number,
   gx: number,
   gy: number,
+  slow?: (x: number, y: number) => number,
 ): { x: number; y: number }[] {
   let x0 = Math.floor(sx);
   let y0 = Math.floor(sy);
@@ -119,7 +123,7 @@ export function findPath(
       const ni = ny * COLS + nx;
       if (closed[ni] || blocked(nx, ny)) continue;
       if (dx !== 0 && dy !== 0 && (blocked(cx + dx, cy) || blocked(cx, cy + dy))) continue;
-      const ng = gScore[cur]! + cost;
+      const ng = gScore[cur]! + (slow ? cost * slow(nx, ny) : cost);
       if (ng < gScore[ni]!) {
         gScore[ni] = ng;
         prev[ni] = cur;

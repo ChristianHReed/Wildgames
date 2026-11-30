@@ -194,10 +194,13 @@ export function mapPicker(button: (label: string, fn: () => void, sub?: string, 
   return box;
 }
 
-const COLORS: Record<Tile, string> = { ".": "#679140", D: "#b08d54", "~": "#2c6f9e", T: "#1d4a22", B: "#d0365a", G: "#ffd23f", S: "#c3c8c3", F: "#5cc0e0" };
+const COLORS: Record<Tile, string> = { ".": "#679140", D: "#b08d54", "~": "#2c6f9e", T: "#1d4a22", B: "#d0365a", G: "#ffd23f", S: "#c3c8c3", F: "#5cc0e0", h: "#9ab25a", M: "#7d7872", g: "#3a2e26", m: "#5f8a62", w: "#3f5a40", f: "#62aab8", r: "#a0957e", L: "#e0521e", i: "#d6ecf4" };
 /** a number is the base of that seat; "move" drags the view */
 type Tool = Tile | number | "move";
-const PAINTS: [Tile, string][] = [[".", "Grass"], ["~", "Water"], ["T", "Trees"], ["D", "Road"], ["G", "Gold"], ["S", "Stone"], ["B", "Berries"], ["F", "Fish"]];
+const PAINTS: [Tile, string][] = [
+  [".", "Grass"], ["~", "Water"], ["T", "Trees"], ["D", "Road"], ["G", "Gold"], ["S", "Stone"], ["B", "Berries"], ["F", "Fish"],
+  ["h", "Hill"], ["M", "Mountain"], ["g", "Gorge"], ["m", "Marsh"], ["w", "Swamp"], ["f", "Ford"], ["r", "Rocks"], ["L", "Lava"], ["i", "Ice"],
+];
 const EXTRA: Record<Extra, [string, string]> = {
   2: ["Plenty", "tops up every side to a fair amount"],
   1: ["A few", "small piles by a Hall that has none"],

@@ -327,6 +327,8 @@ ${COMMON}
 uniform sampler2D uCoast;
 /** where buildings stand, softly */
 uniform sampler2D uOccG;
+/** the wet and frozen grounds: r marsh, g swamp, b ford, a ice */
+uniform sampler2D uKind;
 in vec3 vW;
 in vec3 vCol;
 out vec4 o;
@@ -341,7 +343,8 @@ void main() {
   if (!shelf) {
     // (less so where the land dips to the beach, which is already a slope)
     vec2 g = ng.xz / ng.y * mix(1.0, 3.5, smoothstep(0.35, 0.7, inland));
-    g /= max(1.0, length(g) / 0.22);
+    // (hills keep more of their real slope, so they read as hills)
+    g /= max(1.0, length(g) / mix(0.22, 0.42, smoothstep(0.08, 0.2, length(ng.xz))));
     n = normalize(vec3(g.x, 1.0, g.y));
   }
   // soft mottling, so the flat colours read as painted grass and earth, and broad swells of light and shade across the land
@@ -359,6 +362,42 @@ void main() {
     sand *= 0.97 + vnoise(vW.xz * 9.0) * 0.06;
     base = mix(base, sand, beach);
   }
+  // marsh, swamp, fords and ice, painted fine over the coarse ground colours
+  vec4 kind = texture(uKind, uv);
+  float wet = 0.0;
+  vec3 wetCol = vec3(0.0);
+  if (kind.r + kind.g + kind.b + kind.a > 0.01) {
+    float mk = smoothstep(0.3, 0.75, kind.r);
+    float sk = smoothstep(0.3, 0.75, kind.g);
+    float fk = smoothstep(0.25, 0.7, kind.b);
+    float ik = smoothstep(0.3, 0.7, kind.a);
+    float lump = vnoise(vW.xz * 1.4 + 5.0) * 0.7 + vnoise(vW.xz * 4.3) * 0.3;
+    // marsh: olive tussocks broken by little pools of still water with a muddy rim
+    base = mix(base, base * vec3(0.95, 1.0, 0.82) * (0.88 + vnoise(vW.xz * 6.0) * 0.22), mk);
+    float mpool = smoothstep(0.6, 0.64, lump) * mk;
+    base = mix(base, vec3(0.36, 0.33, 0.22), smoothstep(0.55, 0.6, lump) * mk * 0.7);
+    // swamp: dark peaty murk and wide pools of brown-green water flecked with bright scum
+    base = mix(base, vec3(0.42, 0.5, 0.3) * (0.9 + vnoise(vW.xz * 5.0) * 0.2), sk * 0.6);
+    float spool = smoothstep(0.56, 0.6, lump) * sk * 0.8;
+    // a ford: clear shallows over pebbles, rippling as the river runs through
+    float rip = sin(vW.x * 7.0 + vW.z * 3.0 - uTime * 2.2 + vnoise(vW.xz * 2.0) * 4.0) * 0.5 + 0.5;
+    float pebble = step(0.82, h21(floor(vW.xz * 7.0))) * step(length(fract(vW.xz * 7.0) - 0.5), 0.32);
+    vec3 shallow = mix(vec3(0.5, 0.74, 0.7), vec3(0.66, 0.84, 0.8), rip * 0.5) * (1.0 - pebble * 0.25);
+    base = mix(base, shallow, fk * 0.85);
+    // ice: a pale blue sheet, cracked white and deep blue
+    vec2 q = vW.xz * 1.1;
+    float c1 = abs(sin(q.x * 2.3 + sin(q.y * 1.9) * 1.7) + sin(q.y * 2.1 + sin(q.x * 1.5) * 1.9));
+    float crk = 1.0 - smoothstep(0.0, 0.08, c1);
+    vec3 icy = mix(vec3(0.68, 0.82, 0.92), vec3(0.84, 0.92, 0.97), vnoise(vW.xz * 0.9)) ;
+    icy = mix(icy, vec3(0.46, 0.62, 0.78), crk * 0.6);
+    icy = mix(icy, vec3(0.96, 0.98, 1.0), (1.0 - smoothstep(0.0, 0.03, abs(c1 - 0.12))) * 0.5);
+    base = mix(base, icy, ik);
+    wet = max(mpool, spool);
+    wetCol = mix(vec3(0.3, 0.44, 0.44), vec3(0.33, 0.36, 0.22), sk / max(0.001, mk + sk));
+    float scum = smoothstep(0.72, 0.78, vnoise(vW.xz * 5.5 + 9.0)) * sk * 0.6;
+    wetCol = mix(wetCol, vec3(0.45, 0.55, 0.22), scum);
+    base = mix(base, wetCol, wet);
+  }
   // a soft contact shade round the foot of buildings
   vec2 t = 0.6 / uMap;
   float near = (texture(uOccG, uv + vec2(t.x, 0.0)).r + texture(uOccG, uv - vec2(t.x, 0.0)).r + texture(uOccG, uv + vec2(0.0, t.y)).r + texture(uOccG, uv - vec2(0.0, t.y)).r) * 0.25;
@@ -368,10 +407,29 @@ void main() {
   base = mix(base, base * vec3(1.1, 0.82, 0.58), rus * 0.65);
   vec3 c = seasonal(base, ng, vW, 0.0, vW.xz);
   c = lit(c, n, vW);
+  if (wet > 0.0) {
+    vec3 vd = normalize(uEye - vW);
+    float fres = pow(1.0 - max(vd.y, 0.0), 3.0);
+    c = mix(c, uSky * 0.55 + c * 0.6, wet * (0.25 + fres * 0.4));
+    vec3 hv = normalize(uSun + vd);
+    c += uSunCol * pow(max(hv.y, 0.0), 80.0) * 0.5 * wet;
+  }
   // fresh snow glitters here and there as the view moves over it
   vec2 gq = floor(vW.xz * 26.0);
   float glint = step(0.996, h21(gq + floor(uEye.xz * 0.7))) * smoothstep(0.6, 1.0, uSnow) * smoothstep(0.9, 0.97, ng.y);
   c += vec3(0.9, 0.95, 1.0) * glint * 0.7 * dot(uSunCol, vec3(0.33));
+  // lava: a black crust split by glowing cracks of molten rock that slowly shift and pulse
+  if (vCol.r > 1.2) {
+    float k = smoothstep(1.2, 1.45, vCol.r);
+    vec2 q = vW.xz * 1.6 + vec2(vnoise(vW.xz * 0.7 + uTime * 0.05), vnoise(vW.zx * 0.7 - uTime * 0.04)) * 1.5;
+    float n1 = sin(q.x * 2.1 + sin(q.y * 1.7) * 1.6);
+    float n2 = sin(q.y * 2.3 + sin(q.x * 1.3) * 1.8);
+    float crack = pow(max(0.0, 1.0 - abs(n1 + n2) * 1.4), 2.0);
+    float pulse = 0.8 + 0.2 * sin(uTime * 1.3 + vW.x * 0.7 + vW.z * 0.5);
+    vec3 crust = vec3(0.16, 0.11, 0.1) * (0.8 + vnoise(vW.xz * 3.0) * 0.4) * (uSky * 0.6 + uSunCol * 0.5 + 0.2);
+    vec3 molten = mix(vec3(1.0, 0.36, 0.06), vec3(1.0, 0.86, 0.36), crack * crack) * pulse * 1.4;
+    c = mix(c, mix(crust, molten, crack), k);
+  }
   // morning mist creeping in from the water over the low land
   if (uMist > 0.01 && inland < 1.4) {
     float bank = vnoise(vW.xz * 0.22 + vec2(uTime * 0.02, uTime * 0.008)) * 0.6 + vnoise(vW.xz * 0.6 - vec2(uTime * 0.03, 0.0)) * 0.4;
@@ -450,6 +508,8 @@ out vec4 o;
 void main() {
   vec2 uv = vW.xz / uMap;
   vec2 out2 = max(vec2(0.0), max(-uv, uv - 1.0)) * uMap;
+  // (well inland there is no water: a gorge cut below the water's level stays dry)
+  if (texture(uCoast, clamp(uv, 0.0, 1.0)).g * 2.0 > 0.6) discard;
   float d = texture(uCoast, clamp(uv, 0.0, 1.0)).r * 8.0 + length(out2);
   vec2 p = vW.xz;
   float t = uTime;

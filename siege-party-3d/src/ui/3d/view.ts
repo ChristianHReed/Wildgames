@@ -16,7 +16,7 @@ import {
   scaffold, shipModel, siteModel, stumpModel, treeModel, bigFlagModel,
 } from "./models";
 import * as S from "./shaders";
-import { BOARD_Y, WATER_Y, buildDecor, buildGround, fieldOf, heightAt, lifeOf, useCoast, type Chunk, type Decor, type Field, type Life } from "./terrain";
+import { BOARD_Y, WATER_Y, buildDecor, buildGround, fieldOf, heightAt, lifeOf, reliefAt, useCoast, type Chunk, type Decor, type Field, type Life } from "./terrain";
 
 const FOV = (30 * Math.PI) / 180;
 const PITCH = (47 * Math.PI) / 180;
@@ -144,6 +144,8 @@ export class View3d {
   private fogTex: WebGLTexture;
   private shoreTex: WebGLTexture;
   private occTex: WebGLTexture;
+  /** which special ground lies where (r marsh, g swamp, b ford, a ice), blended softly between tiles */
+  private kindTex: WebGLTexture;
   /** reads the building map smoothly, for the soft shade round their feet */
   private smooth: WebGLSampler;
   /** how far the camera is from what it looks at */
@@ -255,6 +257,7 @@ export class View3d {
     this.fogTex = tex(gl.LINEAR);
     this.shoreTex = tex(gl.LINEAR);
     this.occTex = tex(gl.NEAREST);
+    this.kindTex = tex(gl.LINEAR);
     this.smooth = gl.createSampler()!;
     gl.samplerParameteri(this.smooth, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.samplerParameteri(this.smooth, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -371,6 +374,15 @@ export class View3d {
     gl.bindTexture(gl.TEXTURE_2D, this.shoreTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, coast.w, coast.h, 0, gl.RG, gl.UNSIGNED_BYTE, coast.tex);
+    const kinds = new Uint8Array(COLS * ROWS * 4);
+    for (let y = 0; y < ROWS; y++)
+      for (let x = 0; x < COLS; x++) {
+        const t = terrainAt(x, y);
+        const ch = t === "marsh" ? 0 : t === "swamp" ? 1 : t === "ford" ? 2 : t === "ice" ? 3 : -1;
+        if (ch >= 0) kinds[(y * COLS + x) * 4 + ch] = 255;
+      }
+    gl.bindTexture(gl.TEXTURE_2D, this.kindTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, COLS, ROWS, 0, gl.RGBA, gl.UNSIGNED_BYTE, kinds);
     this.fogBytes = new Uint8Array(COLS * ROWS);
     this.occBytes = new Uint8Array(COLS * ROWS);
     gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
@@ -669,6 +681,9 @@ export class View3d {
     gl.bindTexture(gl.TEXTURE_2D, this.occTex);
     gl.bindSampler(3, this.smooth);
     gl.uniform1i(this.prog.ground.u("uOccG"), 3);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.kindTex);
+    gl.uniform1i(this.prog.ground.u("uKind"), 4);
     for (const g of this.groundVao) {
       if (g.c.x1 < r.x0 || g.c.x0 > r.x1 || g.c.z1 < r.z0 || g.c.z0 > r.z1) continue;
       gl.bindVertexArray(g.vao);
@@ -951,6 +966,13 @@ export class View3d {
       const s = BUILDINGS[b.kind];
       const cx = b.tx + s.w / 2;
       const cz = b.ty + s.h / 2;
+      // a building stands on the lie of the land under it (never sunk into a gorge: it spans it)
+      let by = 0;
+      if (!s.bridge && !s.wall) {
+        let sum = 0;
+        for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) sum += reliefAt(b.tx + x + 0.5, b.ty + y + 0.5);
+        by = Math.max(0, sum / (s.w * s.h));
+      }
       if (!inView(cx, cz, 3)) continue;
       const style = sim.style[b.owner];
       const age = ageOf(sim, b.owner);
@@ -961,11 +983,11 @@ export class View3d {
       const built = b.progress >= 1;
       const m = model(key, () => buildingModel(kind, style, age, links));
       const clip = built ? 99 : Math.max(0.02, b.progress) * m.height;
-      put(key, () => buildingModel(kind, style, age, links), cx, 0, cz, yaw, 1, b.owner, 0, clip);
+      put(key, () => buildingModel(kind, style, age, links), cx, by, cz, yaw, 1, b.owner, 0, clip);
       if ((!built || b.upgrade) && !s.bridge) {
         const sh = Math.min(2.4, m.height * 0.9);
-        put(`sc${s.w}${s.h}${Math.round(sh * 10)}`, () => scaffold(s.w, s.h, sh), cx, 0, cz, yaw, 1, b.owner);
-        if (!built) put(`site${s.w}${s.h}`, () => siteModel(s.w, s.h), cx, 0, cz, yaw, 1, b.owner);
+        put(`sc${s.w}${s.h}${Math.round(sh * 10)}`, () => scaffold(s.w, s.h, sh), cx, by, cz, yaw, 1, b.owner);
+        if (!built) put(`site${s.w}${s.h}`, () => siteModel(s.w, s.h), cx, by, cz, yaw, 1, b.owner);
       }
       // a gathering flag for the picked building
       if (b.id === rallyB && b.owner === sim.lead[p] && b.rally) put("rally", rallyModel, b.rally.x, heightAt(b.rally.x, b.rally.y), b.rally.y, 0, 1, b.owner);
