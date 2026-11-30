@@ -1059,60 +1059,183 @@ export function randomRaw(count: number, seed: number): { raw: Tile[]; bases: Ba
   const mid = field(6);
   const small = field(2.5);
   const woods = field(9);
-  const wet = (x: number, y: number) => big(x, y) * 0.6 + mid(x, y) * 0.3 + small(x, y) * 0.1;
+  const wetF = (x: number, y: number) => big(x, y) * 0.6 + mid(x, y) * 0.3 + small(x, y) * 0.1;
   const trees = (x: number, y: number) => woods(x, y) * 0.65 + mid(x + 31, y + 17) * 0.25 + small(x + 7, y + 3) * 0.1;
-  // what kind of water this map has
+  const fine = field(1.6);
+  /** patches of a few tiles: scree, glaciers, ice fields */
+  const patch = field(3.2);
+  // With two to four players one part is made and copied fairly to the others; with five the
+  // whole map is its own. Land features are laid out in the part that is kept.
+  const mirror = count <= 4;
+  const four = count > 2 && count <= 4;
+  const partW = four ? Math.floor(COLS / 2) : COLS;
+  const parts = mirror ? [{ y0: 0, y1: HALF }] : [{ y0: 0, y1: HALF }, { y0: HALF, y1: ROWS }];
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+
+  // The kind of country this is. It sets how many ranges and volcanoes there are, how wet and how
+  // cold the land is; then everything follows from the lie of the land, as it would in the world:
+  // ridges with foothills and scree at their feet, volcanoes with lava running down from the crater
+  // through ash into forest, marsh and swamp low down by the water, ice where it is cold.
+  const climate = (["mild", "mild", "highland", "volcanic", "wetland", "frozen"] as const)[Math.floor(rand() * 6)]!;
   const sea = rand() < 0.55;
   const seaLeft = sea && rand() < 0.8;
   const seaRight = sea && (!seaLeft || rand() < 0.5);
   const river = rand() < 0.5;
-  const lakes = 0.65 + rand() * 0.1;
+  const lakes = (climate === "wetland" ? 0.64 : 0.66) + rand() * 0.08;
   const forest = 0.6 + rand() * 0.08;
-  // the lie of the land: rolling hills and rocks everywhere; then highlands with mountains and
-  // gorges, wetlands with marsh and swamp, a volcanic land with lava, or a frozen one with ice
-  const land = (["rolling", "highland", "wetland", "volcanic", "frozen"] as const)[Math.floor(rand() * 5)]!;
-  const hgt = field(8);
-  const rough = field(3.5);
-  const hills = land === "highland" || land === "volcanic" ? 0.65 : 0.7;
-  for (let y = 0; y < ROWS; y++)
-    for (let x = 0; x < COLS; x++) {
-      const i = y * COLS + x;
-      const w = wet(x, y);
-      // a coast along one or both sides, wavy
-      const coast = 2 + Math.round(small(x, y + 50) * 3 + mid(x + 90, y) * 4 * scale);
-      const h = hgt(x + 40, y + 20);
-      if ((seaLeft && x < coast) || (seaRight && x >= COLS - coast)) t[i] = "~";
-      else if (w > lakes) t[i] = land === "frozen" && w < lakes + 0.08 ? "i" : "~";
-      else if (land === "frozen" && w > lakes - 0.05) t[i] = "i";
-      else if ((land === "wetland" ? w > lakes - 0.1 : w > lakes - 0.035) && land !== "frozen") t[i] = land === "wetland" && w > lakes - 0.05 ? "w" : "m";
-      else if ((land === "highland" || land === "volcanic") && h > 0.79) t[i] = land === "volcanic" && rough(x, y) > 0.55 ? "L" : "M";
-      else if (h > hills) t[i] = "h";
-      else if (trees(x, y) > forest) t[i] = "T";
-      else if (rough(x + 9, y + 5) > (land === "volcanic" || land === "highland" ? 0.8 : 0.88)) t[i] = "r";
-      else if (land === "frozen" && rough(x + 50, y + 30) > 0.82) t[i] = "i";
-      else if (small(x + 13, y + 41) > 0.93) t[i] = "D";
+  const cold = climate === "frozen";
+  const pick = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
+  const ranges = climate === "highland" ? pick(2, 3) : climate === "frozen" ? pick(1, 2) : climate === "volcanic" ? pick(0, 1) : climate === "wetland" ? pick(0, 1) : pick(0, 2);
+  const volcanoes = climate === "volcanic" ? pick(1, 2) : climate === "mild" && rand() < 0.15 ? 1 : 0;
+
+  // ---- mountain ranges: a main ridge, wandering, with spurs off either side and a pass or two ----
+  type Seg = { ax: number; ay: number; bx: number; by: number; spur: boolean; pass: boolean };
+  const segs: Seg[] = [];
+  for (const part of parts)
+    for (let k = 0; k < Math.round(ranges * Math.max(1, scale * 0.8)); k++) {
+      let x = 4 + rand() * (partW - 8);
+      let y = part.y0 + 4 + rand() * (part.y1 - part.y0 - 8);
+      let a = rand() * Math.PI * 2;
+      const len = Math.round((9 + rand() * 9) * Math.max(1, scale));
+      let side = rand() < 0.5 ? 1 : -1;
+      let nextSpur = 2 + Math.floor(rand() * 3);
+      let nextPass = 5 + Math.floor(rand() * 5);
+      for (let st = 0; st < len; st++) {
+        a += (rand() - 0.5) * 0.5;
+        const nx = x + Math.cos(a);
+        const ny = y + Math.sin(a);
+        if (nx < 2 || ny < part.y0 + 2 || nx > partW - 3 || ny > part.y1 - 3) {
+          a += Math.PI * 0.6;
+          continue;
+        }
+        const pass = --nextPass === 0;
+        if (pass) nextPass = 6 + Math.floor(rand() * 5);
+        segs.push({ ax: x, ay: y, bx: nx, by: ny, spur: false, pass });
+        if (--nextSpur === 0) {
+          // a spur running down from the crest, to alternate sides
+          nextSpur = 2 + Math.floor(rand() * 3);
+          side = -side;
+          let sa = a + side * (0.9 + rand() * 0.6);
+          let sx = nx;
+          let sy = ny;
+          const sl = 2 + Math.floor(rand() * 3);
+          for (let q = 0; q < sl; q++) {
+            sa += (rand() - 0.5) * 0.4;
+            const tx = sx + Math.cos(sa);
+            const ty = sy + Math.sin(sa);
+            segs.push({ ax: sx, ay: sy, bx: tx, by: ty, spur: true, pass: false });
+            sx = tx;
+            sy = ty;
+          }
+        }
+        x = nx;
+        y = ny;
+      }
     }
-  // gorges: deep winding cracks, broken here and there by a narrow pass
-  const gorges = land === "highland" ? 2 : land === "volcanic" || land === "rolling" ? 1 : 0;
-  for (let k = 0; k < Math.round(gorges * Math.max(1, scale)); k++) {
-    let gx = 6 + rand() * (COLS - 12);
-    let gy = 6 + rand() * (HALF - 12);
-    let a = rand() * Math.PI * 2;
-    const len = 10 + rand() * 12 * scale;
-    for (let st = 0; st < len; st++) {
-      a += (rand() - 0.5) * 0.7;
-      gx += Math.cos(a);
-      gy += Math.sin(a) * 0.8;
-      if (st % 9 === 7) continue;
-      for (const [dx, dy] of [[0, 0], [1, 0]] as const) {
-        const x = Math.round(gx) + dx;
-        const y = Math.round(gy) + dy;
-        if (x >= 1 && y >= 1 && x < COLS - 1 && y < HALF - 1 && t[y * COLS + x] !== "~") t[y * COLS + x] = land === "volcanic" && st % 4 < 2 ? "L" : "g";
+  const segDist = (px: number, py: number, g: Seg) => {
+    const vx = g.bx - g.ax;
+    const vy = g.by - g.ay;
+    const k = Math.max(0, Math.min(1, ((px - g.ax) * vx + (py - g.ay) * vy) / (vx * vx + vy * vy || 1)));
+    return Math.hypot(px - g.ax - vx * k, py - g.ay - vy * k);
+  };
+
+  // ---- volcanoes: a cone round a crater of lava, lava running down its sides ----
+  type Volcano = { x: number; y: number; r: number };
+  const cones: Volcano[] = [];
+  for (const part of parts)
+    for (let k = 0; k < volcanoes; k++) {
+      const r = (5 + rand() * 2) * Math.max(1, Math.sqrt(scale));
+      cones.push({ x: r + 2 + rand() * Math.max(1, partW - 2 * r - 4), y: part.y0 + r + 2 + rand() * Math.max(1, part.y1 - part.y0 - 2 * r - 4), r });
+    }
+  const lavaRun = new Set<number>();
+  for (const v of cones) {
+    const flows = 2 + Math.floor(rand() * 2);
+    for (let f = 0; f < flows; f++) {
+      let a = (f / flows) * Math.PI * 2 + rand() * 1.2;
+      let x = v.x;
+      let y = v.y;
+      const len = v.r * (1 + rand() * 0.4);
+      for (let d = 0; d < len; d += 0.5) {
+        a += (rand() - 0.5) * 0.35;
+        x += Math.cos(a) * 0.5;
+        y += Math.sin(a) * 0.5;
+        const ix = Math.round(x);
+        const iy = Math.round(y);
+        if (inside(ix, iy)) lavaRun.add(iy * COLS + ix);
       }
     }
   }
+
+  // ---- canyons: gorges cut by old torrents running down off the ranges, crossed by a pass now and then ----
+  const canyon = new Set<number>();
+  const mains = segs.filter((g) => !g.spur);
+  const gorges = mains.length && !cold ? (climate === "highland" ? pick(1, 2) : climate === "volcanic" ? pick(0, 1) : rand() < 0.35 ? 1 : 0) : 0;
+  for (let k = 0; k < gorges * parts.length; k++) {
+    const g = mains[Math.floor(rand() * mains.length)]!;
+    const side = rand() < 0.5 ? 1 : -1;
+    let a = Math.atan2(g.by - g.ay, g.bx - g.ax) + side * Math.PI * 0.5;
+    let x = g.bx + Math.cos(a) * 2.5;
+    let y = g.by + Math.sin(a) * 2.5;
+    const len = 7 + rand() * 7 * Math.max(1, scale);
+    for (let st = 0; st < len; st++) {
+      a += (rand() - 0.5) * 0.6;
+      x += Math.cos(a);
+      y += Math.sin(a);
+      const ix = Math.round(x);
+      const iy = Math.round(y);
+      if (st % 7 === 5 || !inside(ix, iy)) continue;
+      canyon.add(iy * COLS + ix);
+      if (st > 2) canyon.add(iy * COLS + Math.min(COLS - 1, ix + 1));
+    }
+  }
+
+  // ---- the land, tile by tile ----
+  const wetness = new Float32Array(COLS * ROWS);
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      const i = y * COLS + x;
+      const coast = 2 + Math.round(small(x, y + 50) * 3 + mid(x + 90, y) * 4 * scale);
+      let dr = 99;
+      let crest = false;
+      for (const g of segs) {
+        const d = segDist(x, y, g) * (g.spur ? 1.35 : 1);
+        if (d < dr) {
+          dr = d;
+          crest = !g.pass;
+        }
+      }
+      let dv = 99;
+      let cone: Volcano | null = null;
+      for (const v of cones) {
+        const d = Math.hypot(x - v.x, y - v.y) / v.r;
+        if (d < dv) {
+          dv = d;
+          cone = v;
+        }
+      }
+      const jag = (fine(x + 3, y + 9) - 0.5) * 0.7;
+      const w = wetF(x, y);
+      wetness[i] = w;
+      let c: Tile = ".";
+      if ((seaLeft && x < coast) || (seaRight && x >= COLS - coast)) c = "~";
+      else if (cone && dv + jag * 0.1 < 0.27) c = "L"; // the crater
+      else if (lavaRun.has(i) && dv < 1.3 && dv > 0.45) c = "L"; // lava flowing down
+      else if (cone && dv + jag * 0.2 < 0.55) c = lavaRun.has(i) && dv > 0.3 ? "L" : "M"; // the cone (lava breaks out through it)
+      else if (cone && dv + jag * 0.25 < 0.78) c = "r"; // ash and cinders
+      else if (cone && dv + jag * 0.25 < 0.98) c = "h"; // its lower slopes
+      else if (dr + jag < 0.8 && crest) c = "M"; // the crest of a range
+      else if (dr + jag < 2.3) c = cold && dr + jag < 1.7 && patch(x, y + 40) > 0.5 ? "i" : "h"; // foothills (glaciers where it is cold)
+      else if (dr + jag < 3.2 && patch(x + 20, y) > 0.52) c = "r"; // scree at the foot
+      else if (canyon.has(i)) c = "g";
+      else if (w > lakes) c = "~";
+      else if (cone && dv < 2.3 && trees(x, y) * 0.5 + (2.3 - dv) * 0.5 + (fine(x, y) - 0.5) * 0.25 > 0.62) c = "T"; // forest on the rich volcanic soil, thinning out
+      else if (cold && w > lakes - 0.06) c = "i"; // frozen shallows and fen
+      else if (cold && patch(x + 50, y + 30) > 0.72 && w > 0.45) c = "i"; // ice fields on the flat
+      else if (trees(x, y) + (w - 0.5) * 0.25 > forest + (cold ? 0.06 : 0) + (climate === "highland" ? 0.03 : 0)) c = "T";
+      t[i] = c;
+    }
   if (river) {
-    // a river between the halves, with fords to cross
+    // a river between the halves, with fords to cross; where it runs through hills it cuts a gorge
     const width = 2 + Math.round(rand() * Math.max(1, scale));
     const fords = new Set<number>();
     const n = 2 + Math.floor(rand() * 2) + Math.floor(scale);
@@ -1129,22 +1252,146 @@ export function randomRaw(count: number, seed: number): { raw: Tile[]; bases: Ba
       }
     }
   }
-  // a few piles of each resource here and there; the rest are topped up fairly
-  const scatter = (c: Tile, piles: number, r: number) => {
+  // (a gorge ends before it meets water: it opens out into scree)
+  for (let i = 0; i < COLS * ROWS; i++)
+    if (t[i] === "g") {
+      const x = i % COLS;
+      for (const j of [x > 0 ? i - 1 : -1, x < COLS - 1 ? i + 1 : -1, i - COLS, i + COLS, x > 0 ? i - COLS - 1 : -1, x < COLS - 1 ? i - COLS + 1 : -1, x > 0 ? i + COLS - 1 : -1, x < COLS - 1 ? i + COLS + 1 : -1])
+        if (j >= 0 && j < COLS * ROWS && (t[j] === "~" || t[j] === "f")) t[i] = "r";
+    }
+  // Wet ground lies low by still and running water: marsh along the shores, swamp where the
+  // woods come down to it (frozen fen where it is cold), and more of it in wet country.
+  const reachWet = climate === "wetland" ? 3.2 : 1.6;
+  const shore = new Float32Array(COLS * ROWS).fill(99);
+  const q: number[] = [];
+  for (let i = 0; i < COLS * ROWS; i++)
+    if (t[i] === "~") {
+      shore[i] = 0;
+      q.push(i);
+    }
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h]!;
+    const x = i % COLS;
+    for (const j of [x > 0 ? i - 1 : -1, x < COLS - 1 ? i + 1 : -1, i - COLS, i + COLS]) {
+      if (j < 0 || j >= COLS * ROWS || shore[j]! <= shore[i]! + 1) continue;
+      shore[j] = shore[i]! + 1;
+      if (shore[j]! < 5) q.push(j);
+    }
+  }
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      const i = y * COLS + x;
+      const c = t[i]!;
+      if (c !== "." && c !== "T") continue;
+      // (the open sea's shore is beach and meadow; it is lakes and rivers that make wet ground)
+      const lakeSide = !((seaLeft && x < 9) || (seaRight && x >= COLS - 9));
+      const d = shore[i]! + (fine(x + 11, y + 23) - 0.5) * 2;
+      if (lakeSide && d <= reachWet && wetness[i]! > 0.42) t[i] = cold ? "i" : c === "T" || trees(x, y) > forest - 0.06 ? "w" : "m";
+    }
+  // No land is left cut off: a piece walled in by lakes, rock or lava is joined to the rest by
+  // the shortest way, as a ford through the shallows or a pass through the rock.
+  {
+    // (only the part that is kept counts: the rest is a copy of it)
+    const keptW = mirror ? partW : COLS;
+    const keptH = mirror ? HALF : ROWS;
+    const kept = (i: number) => i % COLS < keptW && Math.floor(i / COLS) < keptH;
+    const ground = (c: Tile) => c !== "~" && c !== "M" && c !== "L" && c !== "g";
+    const part = new Int32Array(COLS * ROWS).fill(-1);
+    const sizes: number[] = [];
+    for (let i = 0; i < COLS * ROWS; i++) {
+      if (part[i]! >= 0 || !ground(t[i]!) || !kept(i)) continue;
+      const id = sizes.length;
+      const todo = [i];
+      part[i] = id;
+      for (let h = 0; h < todo.length; h++) {
+        const j = todo[h]!;
+        const x = j % COLS;
+        for (const n of [x > 0 ? j - 1 : -1, x < COLS - 1 ? j + 1 : -1, j - COLS, j + COLS])
+          if (n >= 0 && n < COLS * ROWS && part[n]! < 0 && ground(t[n]!) && kept(n)) {
+            part[n] = id;
+            todo.push(n);
+          }
+      }
+      sizes.push(todo.length);
+    }
+    const main = sizes.indexOf(Math.max(...sizes, 0));
+    // the main land must also reach the edges of the kept part where its copies meet it
+    const seams: number[] = [];
+    if (mirror) seams.push(-10);
+    if (mirror && four) seams.push(-11);
+    for (let id = 0; id < sizes.length + seams.length; id++) {
+      const seam = id >= sizes.length ? seams[id - sizes.length]! : 0;
+      if (!seam && (id === main || sizes[id]! < 12)) continue;
+      if (seam) {
+        let touches = false;
+        for (let i = 0; i < COLS * ROWS && !touches; i++)
+          if (part[i] === main && (seam === -10 ? Math.floor(i / COLS) === keptH - 1 : i % COLS === keptW - 1)) touches = true;
+        if (touches) continue;
+      }
+      // the shortest way from this piece to the main land
+      const from = new Int32Array(COLS * ROWS).fill(-2);
+      const todo: number[] = [];
+      const src = seam ? main : id;
+      const goal = (n: number) => (seam === -10 ? Math.floor(n / COLS) === keptH - 1 : seam === -11 ? n % COLS === keptW - 1 : part[n] === main);
+      for (let i = 0; i < COLS * ROWS; i++)
+        if (part[i] === src) {
+          from[i] = -1;
+          todo.push(i);
+        }
+      let end = -1;
+      for (let h = 0; h < todo.length && end < 0; h++) {
+        const j = todo[h]!;
+        const x = j % COLS;
+        for (const n of [x > 0 ? j - 1 : -1, x < COLS - 1 ? j + 1 : -1, j - COLS, j + COLS]) {
+          if (n < 0 || n >= COLS * ROWS || from[n] !== -2 || !kept(n)) continue;
+          from[n] = j;
+          if (goal(n)) {
+            end = n;
+            break;
+          }
+          todo.push(n);
+        }
+      }
+      for (let j = end; j >= 0 && part[j] !== src; j = from[j]!) {
+        const c = t[j]!;
+        if (c === "~") t[j] = "f";
+        else if (c === "M") t[j] = "h";
+        else if (c === "L" || c === "g") t[j] = "r";
+        // (and the whole piece now counts as part of the main land)
+      }
+      if (!seam) for (let i = 0; i < COLS * ROWS; i++) if (part[i] === id) part[i] = main;
+    }
+  }
+  // Resources where they belong: gold and stone in the hills and at the foot of the ranges and
+  // cones, berries at the edge of the woods. The rest are topped up fairly.
+  const near = (i: number, f: (c: Tile) => boolean, r: number) => {
+    const x = i % COLS;
+    const y = (i - x) / COLS;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (inside(x + dx, y + dy) && f(t[(y + dy) * COLS + x + dx]!)) return true;
+    return false;
+  };
+  const scatter = (c: Tile, piles: number, r: number, fits: (i: number) => boolean) => {
     for (let k = 0; k < piles; k++) {
-      const cx = 3 + rand() * (COLS - 6);
-      const cy = 3 + rand() * (HALF - 6);
+      let best = -1;
+      for (let tries = 0; tries < 40 && best < 0; tries++) {
+        const cx = Math.floor(3 + rand() * (partW - 6));
+        const cy = Math.floor(3 + rand() * (HALF - 6));
+        const i = cy * COLS + cx;
+        if (t[i] === "." && fits(i)) best = i;
+      }
+      if (best < 0) continue;
+      const cx = best % COLS;
+      const cy = (best - cx) / COLS;
       for (let y = Math.floor(cy - r); y <= cy + r; y++)
         for (let x = Math.floor(cx - r); x <= cx + r; x++)
-          if (x >= 0 && y >= 0 && x < COLS && y < ROWS && Math.hypot(x - cx, y - cy) <= r + 0.2 && t[y * COLS + x] === ".") t[y * COLS + x] = c;
+          if (inside(x, y) && Math.hypot(x - cx, y - cy) <= r + 0.2 && t[y * COLS + x] === ".") t[y * COLS + x] = c;
     }
   };
   const area = scale * scale;
-  scatter("G", Math.round(1 + rand() * 2 * area), 1.1);
-  scatter("S", Math.round(1 + rand() * 2 * area), 1.1);
-  scatter("B", Math.round(1 + rand() * 2 * area), 1.2);
-  // with two to four players one part is copied to the others; five share no mirror
-  const mirror = count <= 4;
+  const rocky = (c: Tile) => c === "M" || c === "h" || c === "r";
+  scatter("G", Math.round(1 + rand() * 2 * area), 1.1, (i) => near(i, rocky, 2) || !segs.length);
+  scatter("S", Math.round(1 + rand() * 2 * area), 1.1, (i) => near(i, (c) => c === "M" || c === "r", 3) || (!segs.length && !cones.length));
+  scatter("B", Math.round(1 + rand() * 2 * area), 1.2, (i) => near(i, (c) => c === "T", 2));
   return { raw: t, bases: suggestBases(t, mirror, layoutFor(count)), mirror };
 }
 

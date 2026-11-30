@@ -28,7 +28,7 @@ function vnoise(x: number, y: number) {
 }
 
 let field = new Float32Array(0);
-/** tiles the ranges cover: the mountains, and the hills on their flanks (their lower slopes) */
+/** tiles the ranges cover: the mountains, and the hills and scree on their flanks (their lower slopes) */
 let range = new Uint8Array(0);
 function markRange() {
   range = new Uint8Array(COLS * ROWS);
@@ -43,7 +43,7 @@ function markRange() {
           const ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
           const t = terrainAt(nx, ny);
-          if (t === "mountain" || (t === "hill" && Math.abs(dx) + Math.abs(dy) <= 3)) range[ny * COLS + nx] = 1;
+          if (t === "mountain" || ((t === "hill" || t === "rock") && Math.abs(dx) + Math.abs(dy) <= 3)) range[ny * COLS + nx] = 1;
         }
     }
   return any;
