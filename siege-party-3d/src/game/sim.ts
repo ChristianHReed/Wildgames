@@ -10,7 +10,10 @@ import {
   GATHER,
   ROWS,
   START_RES,
+  STORE_STEPS,
   keeps,
+  storeKeeps,
+  storeName,
   UNITS,
   canAfford,
   pay,
@@ -135,6 +138,8 @@ export type Building = {
   hitBy?: Hit;
   /** a cottage being enlarged into a manor: seconds left */
   upgrade?: { left: number } | null;
+  /** how many times a Storehouse has been enlarged (0 to 3) */
+  level?: number;
 };
 
 export type Node = {
@@ -430,7 +435,7 @@ export function keepOf(sim: Sim, p: PlayerId) {
   const lead = sim.lead[p];
   const age = ageOf(sim, lead);
   let n = 0;
-  for (const b of sim.buildings) if (b.owner === lead && b.hp > 0 && b.progress >= 1) n += keeps(b.kind, age);
+  for (const b of sim.buildings) if (b.owner === lead && b.hp > 0 && b.progress >= 1) n += b.kind === "store" ? storeKeeps(b.level) : keeps(b.kind, age);
   return n;
 }
 
@@ -1968,7 +1973,15 @@ function stepBuildings(sim: Sim, dt: number) {
     if (b.progress < 1) continue;
     if (b.upgrade) {
       b.upgrade.left -= dt;
-      if (b.upgrade.left <= 0) {
+      if (b.upgrade.left <= 0 && b.kind === "store") {
+        // a Storehouse enlarged: room for more of everything
+        b.level = (b.level ?? 0) + 1;
+        b.upgrade = null;
+        burst(sim, b.tx + 1, b.ty + 1, "#e2b045", 12);
+        ping(sim, "raise");
+        setNote(sim, b.owner, `A storehouse is now a ${storeName(b.level).toLowerCase()}: room for ${storeKeeps(b.level)} of each`);
+        sim.uiDirty = true;
+      } else if (b.upgrade.left <= 0) {
         const gain = maxHp(sim, b.owner, "manor") - maxHp(sim, b.owner, b.kind);
         b.kind = "manor";
         b.hp += gain;
@@ -2886,6 +2899,19 @@ function settlePrices(sim: Sim, dt: number) {
 /** Starts enlarging the selected cottage into a manor, which houses more people. */
 export function enlarge(sim: Sim, p: PlayerId) {
   const b = sim.sel[p].building !== null ? buildingById(sim, sim.sel[p].building) : undefined;
+  if (b && b.owner === sim.lead[p] && b.kind === "store" && b.progress >= 1 && !b.upgrade) {
+    // a Storehouse, three times over
+    const next = STORE_STEPS[b.level ?? 0];
+    if (!next) return setNote(sim, p, "This storehouse is as big as it gets");
+    if (ageOf(sim, p) < next.age) return setNote(sim, p, `${AGES[next.age]} age is needed first`);
+    if (!canAfford(sim.res[p], next.cost)) return setNote(sim, p, `Not enough to make a ${next.name.toLowerCase()}`);
+    pay(sim.res[p], next.cost);
+    b.upgrade = { left: next.time };
+    setNote(sim, p, "The storehouse is being enlarged");
+    ping(sim, "click");
+    sim.uiDirty = true;
+    return;
+  }
   if (!b || b.owner !== sim.lead[p] || b.kind !== "house" || b.progress < 1 || b.upgrade) return;
   const spec = BUILDINGS.manor;
   if (ageOf(sim, p) < spec.age) return setNote(sim, p, `${AGES[spec.age]} age is needed first`);
@@ -2906,7 +2932,7 @@ export function demolish(sim: Sim, p: PlayerId) {
   for (const q of b.queue) giveBack(sim, p, unitCost(sim, p, q.kind));
   b.queue = [];
   if (b.research) giveBack(sim, p, TECHS[b.research.tech].cost);
-  if (b.upgrade) giveBack(sim, p, BUILDINGS.manor.cost);
+  if (b.upgrade) giveBack(sim, p, b.kind === "store" ? STORE_STEPS[b.level ?? 0]?.cost ?? {} : BUILDINGS.manor.cost);
   destroyBuilding(sim, b);
   sim.buildings = sim.buildings.filter((o) => o !== b);
   sim.sel[p] = { units: [], building: null };
@@ -3072,7 +3098,7 @@ function sideSnap(sim: Sim, p: PlayerId): SideSnap {
     return acc;
   }, {});
   const selName = b
-    ? BUILDINGS[b.kind].name
+    ? b.kind === "store" ? storeName(b.level) : BUILDINGS[b.kind].name
     : Object.entries(names)
         .map(([n, c]) => `${c} ${n.toLowerCase()}`)
         .join(", ");

@@ -504,6 +504,20 @@ export const HALL_KEEPS = [0, 400, 650, 900];
 export const KEEPS: Partial<Record<BuildingKind, number>> = { castle: 1500, store: 250 };
 export const keeps = (kind: BuildingKind, age: number) => (kind === "town" ? HALL_KEEPS[Math.max(1, Math.min(3, age))]! : (KEEPS[kind] ?? 0));
 
+/**
+ * A Storehouse can be enlarged three times, each step keeping more of every good. Like a Cottage
+ * becoming a Manor, each step takes a while and needs its age.
+ */
+export const STORE_STEPS: { name: string; keeps: number; cost: Cost; time: number; age: number }[] = [
+  { name: "Large storehouse", keeps: 500, cost: { wood: 90 }, time: 15, age: 1 },
+  { name: "Warehouse", keeps: 800, cost: { wood: 140, stone: 60 }, time: 20, age: 2 },
+  { name: "Great warehouse", keeps: 1200, cost: { wood: 200, stone: 120 }, time: 25, age: 3 },
+];
+/** what a Storehouse keeps, enlarged `level` times */
+export const storeKeeps = (level = 0) => (level > 0 ? STORE_STEPS[Math.min(level, STORE_STEPS.length) - 1]!.keeps : KEEPS.store!);
+/** a Storehouse's name, enlarged `level` times */
+export const storeName = (level = 0) => (level > 0 ? STORE_STEPS[Math.min(level, STORE_STEPS.length) - 1]!.name : BUILDINGS.store.name);
+
 export const START_RES: Record<Res, number> = {
   food: 200,
   wood: 220,

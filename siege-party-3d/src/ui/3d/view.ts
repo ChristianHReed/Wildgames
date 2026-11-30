@@ -976,7 +976,8 @@ export class View3d {
       if (!inView(cx, cz, 3)) continue;
       const style = sim.style[b.owner];
       const age = ageOf(sim, b.owner);
-      const links = s.wall ? linked(b) : s.bridge ? bridged(b) : 0;
+      // (a Storehouse's look also shows how often it was enlarged)
+      const links = s.wall ? linked(b) : s.bridge ? bridged(b) : b.kind === "store" ? (b.level ?? 0) : 0;
       const yaw = s.wall || s.bridge ? 0 : topHalf(b.owner) ? Math.PI : 0;
       const key = `b${b.kind}${style}${age}${links}`;
       const kind = b.kind as BuildingKind;

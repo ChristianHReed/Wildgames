@@ -639,13 +639,46 @@ function smithy(m: Mesh, style: Style, age: number) {
   ageTrim(m, style, 1.5, 1.4, 1.3, age);
 }
 
-function store(m: Mesh, style: Style, age: number) {
+/** A Storehouse; enlarged (`level` 1 to 3) it gains stock piled about it, a loft, then a hoist. */
+function store(m: Mesh, style: Style, age: number, level = 0) {
   const L = look(style);
+  // a loft under a higher roof, from the second enlarging
+  const loft = level >= 2 ? 0.3 : 0;
   m.block(0, -0.15, 1.8, 0.1, 1.4, L.base, L.base);
-  m.block(0, -0.25, 1.7, 0.7, 1.0, L.wall, L.wall, 0.1);
+  m.block(0, -0.25, 1.7, 0.7 + loft, 1.0, L.wall, L.wall, 0.1);
   // an open front under a deep roof
-  for (const x of [-0.8, 0, 0.8]) m.block(x, 0.38, 0.08, 0.72, 0.08, WOOD_D, WOOD_D, 0.1);
-  m.roof(0, -0.05, 1.8, 1.25, 0.82, 1.3, roofOf(style), L.wall, 0.08);
+  for (const x of [-0.8, 0, 0.8]) m.block(x, 0.38, 0.08, 0.72 + loft, 0.08, WOOD_D, WOOD_D, 0.1);
+  if (loft) {
+    // the loft's floor along the front, and its door
+    m.box(-0.85, 0.8, 0.32, 0.85, 0.86, 0.42, WOOD_D);
+    m.box(-0.16, 0.88, 0.25, 0.16, 1.08, 0.27, DARK);
+  }
+  m.roof(0, -0.05, 1.8, 1.25, 0.82 + loft, 1.3 + loft, roofOf(style), L.wall, 0.08);
+  if (level >= 1) {
+    // more than fits inside: crates and sacks out in the yard
+    crate(m, 0.8, 0.84, 0.2);
+    crate(m, 0.8, 0.84, 0.15, 0.2);
+    crate(m, 0.58, 0.9, 0.15);
+    sack(m, -0.82, 0.86);
+    sack(m, -0.66, 0.93, hex("#c8b078"));
+  }
+  if (level >= 2) {
+    barrel(m, -0.9, 0.58, 0.9);
+    barrel(m, 0.92, 0.55, 0.85);
+    logs(m, 0.45, -0.9, 4);
+    logs(m, -0.45, -0.9, 3);
+  }
+  if (level >= 3) {
+    // a hoist over the loft door, a crate on its rope, and cut stone and gold waiting
+    m.block(0, 0.5, 0.06, 0.06, 0.32, WOOD_D, WOOD_D, 1.12 + loft - 0.3);
+    m.block(0, 0.64, 0.01, 0.34, 0.01, hex("#d8c8a0"), hex("#d8c8a0"), 0.78);
+    crate(m, 0, 0.64, 0.14, 0.62);
+    m.block(-0.35, 0.95, 0.22, 0.12, 0.14, hex("#b8b4a8"), hex("#cfcbc0"));
+    m.block(-0.12, 0.97, 0.2, 0.12, 0.13, hex("#a9a59a"), hex("#c4c0b6"));
+    m.block(-0.24, 0.96, 0.2, 0.1, 0.13, hex("#bdb9ae"), hex("#d4d0c6"), 0.12);
+    m.ball(0.3, 0.06, 0.97, 0.08, GOLD, 0.25, 33, 2, 5, 0.8);
+    m.ball(0.38, 0.05, 0.92, 0.06, GOLD, 0.25, 34, 2, 5, 0.8);
+  }
   m.box(-0.75, 0.1, 0.25, 0.75, 0.75, 0.27, DARK);
   crate(m, -0.5, 0.4, 0.2, 0.1);
   crate(m, -0.25, 0.42, 0.18, 0.1);
@@ -1161,7 +1194,7 @@ function grounds(m: Mesh, kind: BuildingKind, style: Style) {
   if (style === STYLE.horse) flagString(m, -W / 2 + 0.14, fz - 0.1, W / 2 - 0.14, fz - 0.1, 0.92);
 }
 
-/** A building of any kind, for a people, in an age; walls also by which neighbours they join. */
+/** A building of any kind, for a people, in an age; walls also by which neighbours they join, a Storehouse by how often it was enlarged. */
 export function buildingModel(kind: BuildingKind, style: Style, age: number, links = 0): Mesh {
   setAge(age);
   try {
@@ -1182,7 +1215,7 @@ function makeBuilding(kind: BuildingKind, style: Style, age: number, links: numb
     case "stable": stable(m, style, age); break;
     case "workshop": workshop(m, style, age); break;
     case "smithy": smithy(m, style, age); break;
-    case "store": store(m, style, age); break;
+    case "store": store(m, style, age, links); break;
     case "tower": tower(m, style); break;
     case "farm": farm(m); break;
     case "dock": dock(m, style); break;

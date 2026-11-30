@@ -1401,6 +1401,25 @@ function wallPiece(g: G, kind: Kind, links: boolean[], c: Team) {
  * Draws a building with its top-left at (x, y). `k` is pixels per unit (for the kept
  * picture's sharpness); `clock` moves smoke and flames.
  */
+/** what an enlarged Storehouse has piled about it: crates and sacks, then barrels, then cut stone and gold */
+function stockpile(g: G, x: number, y: number, W: number, H: number, level: number) {
+  crate(g, x - 5, y + H - 13, 10);
+  crate(g, x - 3, y + H - 22, 8);
+  oval(g, x + W + 1, y + H - 4, 5, 4, "#d8c08a");
+  oval(g, x + W + 1, y + H - 6, 3.5, 2, "#c4a86e");
+  if (level >= 2) {
+    barrel(g, x + W + 4, y + H - 13);
+    barrel(g, x + 6, y + H + 3);
+  }
+  if (level >= 3) {
+    rect(g, x + W - 20, y + H + 1, 9, 5, "#b8b4a8");
+    rect(g, x + W - 11, y + H + 1, 8, 5, "#a9a59a");
+    rect(g, x + W - 16, y + H - 4, 8, 5, "#cfcbc0");
+    dot(g, x + W / 2, y + H + 3, 2.6, "#f0c040");
+    dot(g, x + W / 2 + 3, y + H + 4, 2, "#e2b045");
+  }
+}
+
 export function drawBuilding(g: G, b: Building, x: number, y: number, links: boolean[], style: number, k: number, clock: number, full: number, age = 1) {
   const s = BUILDINGS[b.kind];
   const W = s.w * 32;
@@ -1439,6 +1458,8 @@ export function drawBuilding(g: G, b: Building, x: number, y: number, links: boo
     return;
   }
   blit(g, pic, x, y);
+  // an enlarged Storehouse: more stock piled about it each time
+  if (b.kind === "store" && b.level) stockpile(g, x, y, W, H, b.level);
   // damage: smoke, then flames
   const hurt = 1 - b.hp / full;
   if (hurt > 0.4 && !s.wall && !s.bridge && b.kind !== "farm") {

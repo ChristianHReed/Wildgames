@@ -1,5 +1,5 @@
 import { playSfx, resumeAudio, setMuted, unlockAudio } from "../game/audio";
-import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, keeps, LEVELS, MAX_SEATS, ROWS, SEATS, SIZE, TECHS, isNorth, UNITS, canAfford, type Cost, type TechKind, type UnitKind, type BuildingKind } from "../game/content";
+import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, STORE_STEPS, keeps, storeKeeps, storeName, LEVELS, MAX_SEATS, ROWS, SEATS, SIZE, TECHS, isNorth, UNITS, canAfford, type Cost, type TechKind, type UnitKind, type BuildingKind } from "../game/content";
 import { bigMin } from "../game/mapgen";
 import { act, type Cmd, type Group } from "../game/commands";
 import {
@@ -482,7 +482,11 @@ function hud(p: PlayerId, s: SideSnap) {
     if (b.progress < 1) info += ` · ${Math.floor(b.progress * 100)}% built`;
     else if (b.research) info += ` · ${TECHS[b.research.tech].name} in ${Math.ceil(b.research.left)}s`;
     else if (b.queue.length) info += ` · training ${b.queue.length}, next ${Math.ceil(b.queue[0]!.left)}s`;
-    else if (upsView) info = upgrades.filter((k) => !sim.tech[p].includes(k)).map((k) => `${TECHS[k].name}: ${TECHS[k].effect}`).join(" · ") || `${s.selName}: every upgrade done`;
+    else if (upsView) {
+      info = upgrades.filter((k) => !sim.tech[p].includes(k)).map((k) => `${TECHS[k].name}: ${TECHS[k].effect}`).join(" · ") || `${s.selName}: every upgrade done`;
+      // a Storehouse says first what it keeps
+      if (b.kind === "store" && !b.upgrade) info = `${s.selName} keeps ${storeKeeps(b.level)} of each (${s.keep} in all). ${info}`;
+    }
     else if (b.kind === "town") {
       const next = upgrades.find((k) => !sim.tech[p].includes(k));
       if (next) {
@@ -490,7 +494,7 @@ function hud(p: PlayerId, s: SideSnap) {
         info = `${AGES[s.age]} age, keeps ${keeps("town", s.age)} of each good. ${TECHS[next].name} ${missing ? `needs a ${TECHS[next].needs!.map((k) => BUILDINGS[k].name.toLowerCase()).join(" or ")}` : TECHS[next].effect}`;
         info += b.rally ? ". Tap the Hall to clear the flag." : ". Tap the map: new Folk go there.";
       } else info = `Castle age · health ${s.hp}`;
-    } else if (b.upgrade) info += ` · becoming a manor, ${Math.ceil(b.upgrade.left)}s`;
+    } else if (b.upgrade) info += ` · becoming a ${b.kind === "store" ? storeName((b.level ?? 0) + 1).toLowerCase() : "manor"}, ${Math.ceil(b.upgrade.left)}s`;
     else if (b.kind === "market") {
       const prices = GOODS.map((g) => {
         const each = quote(sim, p, g);
@@ -498,7 +502,7 @@ function hud(p: PlayerId, s: SideSnap) {
       }).join(" · ");
       info = q.mkt === 1 ? "Sell 100 at a time for gold. The more you sell, the less it fetches." : q.mkt === 2 ? "Buy 100 at a time with gold. The more you buy, the dearer it gets." : `Gold for 100, buy/sell: ${prices}`;
     } else if (b.kind === "castle") info += ` · houses ${BUILDINGS.castle.pop} Folk and ${BUILDINGS.castle.room} soldiers, keeps ${keeps("castle", s.age)} of each good`;
-    else if (b.kind === "store") info += ` · keeps ${keeps("store", s.age)} more of each good (${s.keep} in all)`;
+    else if (b.kind === "store" && !upsView) info += ` · keeps ${storeKeeps(b.level)} more of each good (${s.keep} in all)`;
     else if (b.kind === "barracks" && !b.queue.length) info += ` · houses ${BUILDINGS.barracks.room} soldiers`;
     else if (b.kind === "house" || b.kind === "manor") info += ` · houses ${BUILDINGS[b.kind].pop}${b.kind === "house" ? ` · a manor houses ${BUILDINGS.manor.pop}` : ""}`;
     else if (b.kind === "gate") info += " · only your people pass";
@@ -599,6 +603,15 @@ function hud(p: PlayerId, s: SideSnap) {
           }
           if (b.kind === "town") list.push(...upgrades.map(upgradeButton));
           else if (upgrades.length) list.push(button("Upgrades", () => { q.ups = b.id; redo(); }, "▸", upgrades.some((k) => !techBlock(sim, p, k) && canAfford(sim.res[p], TECHS[k].cost)) ? "alert" : ""));
+        }
+      }
+      if (b.kind === "store" && b.progress >= 1 && !(upsView && s.train.length)) {
+        // a Storehouse can be enlarged three times, each time keeping more
+        const next = STORE_STEPS[b.level ?? 0];
+        if (b.upgrade) list.push(button("Being enlarged", () => {}, "under way", "label"));
+        else if (next) {
+          const locked = next.age > s.age;
+          list.push(button(`Enlarge to ${next.name}`, () => send(p, { t: "enlarge" }), locked ? `${AGES[next.age]} age` : `keeps ${next.keeps} · ${cost(next.cost)}`, locked ? "poor" : can(next.cost)));
         }
       }
       if (b.kind === "house" && b.progress >= 1) {

@@ -1,4 +1,4 @@
-import { BUILDINGS, COLS, ROWS, GOODS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
+import { BUILDINGS, COLS, ROWS, GOODS, STORE_STEPS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
 import { prey } from "./wild";
 import { IDS, ageOf, aiTryBuild, keepOf, landOf, seaOf, shoresOf, orderBoard, orderUnload, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
 
@@ -153,6 +153,18 @@ export function aiThink(sim: Sim, p: PlayerId) {
   }
 
   const count = (k: BuildingKind) => mine.filter((b) => b.kind === k).length;
+  /** with a couple of Storehouses already, enlarge one (the smallest) rather than build yet another */
+  const enlargeStore = () => {
+    if (count("store") < 2) return false;
+    const st = mine.filter((b) => b.kind === "store" && b.progress >= 1 && !b.upgrade && (b.level ?? 0) < STORE_STEPS.length).sort((a, b) => (a.level ?? 0) - (b.level ?? 0))[0];
+    const next = st && STORE_STEPS[st.level ?? 0];
+    if (!st || !next || next.age > age || !canAfford(sim.res[p], next.cost)) return false;
+    const keepSel = sim.sel[p];
+    sim.sel[p] = { units: [], building: st.id };
+    enlarge(sim, p);
+    sim.sel[p] = keepSel;
+    return true;
+  };
 
   // The next age comes first: once it is due, stop spending food until it is paid for.
   const nextAge: TechKind | null = age === 1 && sim.clock > level.town && folks.length >= Math.min(8, crew) ? "age2" : age === 2 && sim.clock > level.castle && folks.length >= Math.min(10, crew) ? "age3" : null;
@@ -179,9 +191,12 @@ export function aiThink(sim: Sim, p: PlayerId) {
     }
     const navyRoom = 5;
     // a store close to full: another Storehouse by home
-    const crowded = (["food", "wood", "gold", "stone"] as const).some((k) => sim.res[p][k] >= limit * 0.85);
+    // (only as much room as its plans need: more food than it can spend is no reason to keep building)
+    const crowded = limit < [0, 700, 1300, 2200][age]! && (["food", "wood", "gold", "stone"] as const).some((k) => sim.res[p][k] >= limit * 0.85);
     if (popUsed(sim, p) >= popCap(sim, p) - 2 && popCap(sim, p) < crew + 8) aiTryBuild(sim, p, "house");
-    else if (crowded && wood >= 80 && count("store") < 8) aiTryBuild(sim, p, "store");
+    else if (crowded && enlargeStore()) {
+      // a Storehouse made bigger
+    } else if (crowded && wood >= 80 && count("store") < 8) aiTryBuild(sim, p, "store");
     // more barracks when the soldiers have run out of room
     else if (count("barracks") && !mine.some((b) => b.kind === "barracks" && b.progress < 1) && armyUsed(sim, p) >= armyCap(sim, p) - 1 && armyCap(sim, p) < level.army + navyRoom && wood >= 190) aiTryBuild(sim, p, "barracks");
     else if (far) aiTryBuild(sim, p, "store", far);

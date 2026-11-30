@@ -59,6 +59,7 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
       b.research ? [b.research.tech, Math.ceil(b.research.left)] : 0,
       b.rally ? [round(b.rally.x), round(b.rally.y)] : 0,
       b.upgrade ? Math.ceil(b.upgrade.left) : 0,
+      b.level ?? 0,
     ];
     const text = JSON.stringify(row);
     if (seen.buildings.get(b.id) !== text) {
@@ -150,7 +151,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
   if (m.changed.length || m.razed.length) {
     const byId = new Map(sim.buildings.map((b) => [b.id, b]));
     for (const id of m.razed) byId.delete(id);
-    for (const [id, owner, kind, tx, ty, hp, progress, seenBy, queue, research, rally, upgrade] of m.changed) {
+    for (const [id, owner, kind, tx, ty, hp, progress, seenBy, queue, research, rally, upgrade, level] of m.changed) {
       byId.set(id, {
         id, owner, kind: BUILD_KINDS[kind]!, tx, ty, hp, progress,
         // what this device has already scouted stays on its map
@@ -159,6 +160,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
         research: research ? { tech: research[0], left: research[1] } : null,
         rally: rally ? { x: rally[0], y: rally[1] } : null,
         upgrade: upgrade ? { left: upgrade } : null,
+        level: Number(level) || 0,
         cd: 0, work: 0,
       } satisfies Building);
     }

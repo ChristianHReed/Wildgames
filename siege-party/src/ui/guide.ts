@@ -1,6 +1,6 @@
 // The two help pages: how to play, and how to add the game to a phone, tablet or computer.
 
-import { HALL_GAP, HALL_KEEPS, KEEPS } from "../game/content";
+import { HALL_GAP, HALL_KEEPS, KEEPS, STORE_STEPS } from "../game/content";
 import { roadmap } from "./roadmap";
 // Shared by the painted and the 3D game; each passes in its own web address and name.
 
@@ -40,7 +40,7 @@ ${roadmap()}
 <details><summary>Your town</summary>
 <ul>
 <li><b>Gather.</b> Folk gather food (berries, hunting, farms, fish), wood, gold and stone, and carry it to the Hall, a Storehouse, a Dock (fish) or a Castle.</li>
-<li><b>Room to store it.</b> Your stores keep only so much of each good. A Hall keeps ${HALL_KEEPS[1]} of each (enough for the Town age), ${HALL_KEEPS[2]} in the Town age and ${HALL_KEEPS[3]} in the Castle age; a Castle keeps ${KEEPS.castle} more and every Storehouse ${KEEPS.store} more. A good turns gold in the bar as it fills and red when full: then Folk wait at the drop-off with their load until there is room, so build a Storehouse or spend some.</li>
+<li><b>Room to store it.</b> Your stores keep only so much of each good. A Hall keeps ${HALL_KEEPS[1]} of each (enough for the Town age), ${HALL_KEEPS[2]} in the Town age and ${HALL_KEEPS[3]} in the Castle age; a Castle keeps ${KEEPS.castle} more and every Storehouse ${KEEPS.store} more. A Storehouse can be enlarged three times, like a Cottage, to keep ${STORE_STEPS.map((s) => s.keeps).join(", then ")} (one step in each age). A good turns gold in the bar as it fills and red when full: then Folk wait at the drop-off with their load until there is room, so build a Storehouse or spend some.</li>
 <li><b>Build.</b> With Folk picked, choose a building and tap the map where you want it. You can build on ground you have explored, including where trees or rocks have been used up, but not within 8 tiles of a rival's Hall or Castle (unless it is nearer one of yours).</li>
 <li><b>Housing.</b> Your Hall houses 5 Folk and each Cottage 5; in the Town age a Cottage can be enlarged into a <b>Manor</b> for 12. Soldiers and warships live in Barracks, 10 to each.</li>
 <li><b>Gathering point.</b> Tap a building that makes units, then tap the map: a flag shows where new units go. Tap a resource or a field and new Folk start work there.</li>
