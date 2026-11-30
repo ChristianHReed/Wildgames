@@ -359,7 +359,7 @@ export function buildGround(f: Field): Chunk[] {
     else if (t === "mountain") {
       // grey-brown rock, snow on the high peaks
       c = lerp3(ROCK_D, ROCK, n);
-      if (lift > 2.3) c = lerp3(c, SNOWCAP, Math.min(1, (lift - 2.3) * 3));
+      if (lift > 2.75) c = lerp3(c, SNOWCAP, Math.min(1, (lift - 2.75) * 3));
     } else if (t === "gorge") c = lerp3(GORGE, GORGE_D, n * 0.5);
     else if (t === "rock") c = lerp3(GRAVEL, ROCK, n * 0.5);
     else if (t === "marsh") c = lerp3(MARSH, MARSH_POOL, hash(tx, ty, 77) < 0.3 ? 0.8 : n * 0.25);

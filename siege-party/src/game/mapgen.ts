@@ -60,7 +60,9 @@ type Seen = Tile | 0;
  * town symbols) is left out of each tile's count, and a tile that is nearly all ink takes after its
  * neighbours. Forest is found by its own colour in the picture: on a map drawn in soft greens, a
  * clearly darker green than the picture's usual one is woodland, and little tree marks scattered
- * over the ground make lighter woods. Lone specks are tidied away, and thin lines of water (rivers
+ * over the ground make lighter woods. A range of peaks drawn on brown ground becomes mountains with
+ * foothills round them; wide fields of bright orange become lava, of pale icy blue ice, and green
+ * dappled all over with water marsh. Lone specks are tidied away, and thin lines of water (rivers
  * drawn as lines) are too thin to become water by themselves.
  */
 export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
@@ -89,6 +91,11 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
   /** brown ground (rather than yellow): with peak marks drawn on it, mountains */
   const brown = new Uint8Array(total);
   const mark = new Uint8Array(total);
+  /** bright, deep orange: a field of lava */
+  const hot = new Uint8Array(total);
+  /** a pale, cool blue just off white: ice */
+  const cold = new Uint8Array(total);
+  let colds = 0;
   /** how bright each green pixel is (0 for any other), and how many greens there are at each brightness */
   const greenV = new Float32Array(total);
   const greens = new Uint32Array(101);
@@ -111,6 +118,12 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
     const t = classifyPixel(r, g, b);
     seen[k] = t;
     if (t === "D" && r > g && g > b && (g - b) / Math.max(1, r - b) < 0.8) brown[k] = 1;
+    const hue = max === min ? 0 : max === r ? (((g - b) / (max - min) + 6) % 6) * 60 : max === g ? ((b - r) / (max - min) + 2) * 60 : ((r - g) / (max - min) + 4) * 60;
+    if (hue >= 8 && hue < 42 && sat >= 0.72 && v >= 0.78) hot[k] = 1;
+    if (hue >= 180 && hue < 235 && sat >= 0.06 && sat < 0.2 && v >= 0.85) {
+      cold[k] = 1;
+      colds++;
+    }
     if (sat >= 0.1 && g >= r && g >= b * 0.9 && (t === "." || t === "T")) {
       greenV[k] = v;
       greens[Math.round(v * 100)]!++;
@@ -131,12 +144,17 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
   }
   /** a green clearly darker than the usual one */
   const deep = usual > 0 ? usual - 0.1 : -1;
+  /** a picture tinted blue all over (paper in cool light) has no ice in it */
+  const iceOk = colds < total * 0.35;
 
   // ── each tile from its own pixels
   const w = COLS * sub;
-  const out: (Tile | "?" | "woods" | "range")[] = [];
+  const out: (Tile | "?" | "woods" | "range" | "lava" | "ice")[] = [];
   /** how wooded each tile looks, 0 to 1 */
   const wood = new Float32Array(COLS * ROWS);
+  /** how much of each tile is water, and whether its ground is brown */
+  const wet = new Float32Array(COLS * ROWS);
+  const tan = new Uint8Array(COLS * ROWS);
   for (let ty = 0; ty < ROWS; ty++) {
     for (let tx = 0; tx < COLS; tx++) {
       const n: Record<Tile, number> = { ".": 0, D: 0, "~": 0, T: 0, B: 0, G: 0, S: 0, F: 0, h: 0, M: 0, g: 0, m: 0, w: 0, f: 0, r: 0, L: 0, i: 0 };
@@ -144,10 +162,14 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
       let dark = 0;
       let browns = 0;
       let marks = 0;
+      let hots = 0;
+      let cools = 0;
       for (let y = 0; y < sub; y++) {
         for (let x = 0; x < sub; x++) {
           const k = (ty * sub + y) * w + tx * sub + x;
           marks += mark[k]!;
+          hots += hot[k]!;
+          cools += cold[k]!;
           const t = seen[k];
           if (!t) continue;
           said++;
@@ -164,10 +186,14 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
       const share = (t: Tile) => n[t] / said;
       const darkShare = dark / said;
       wood[ty * COLS + tx] = darkShare;
+      wet[ty * COLS + tx] = share("~");
+      tan[ty * COLS + tx] = share("D") >= 0.35 && browns / said >= 0.4 ? 1 : 0;
       /** dark strokes on the tile: on brown ground, the little peaks of a mountain range */
       const inked = marks / (sub * sub);
       out.push(
-        share("~") >= 0.3 ? "~"
+        hots / said >= 0.45 ? "lava"
+        : iceOk && cools / said >= 0.5 ? "ice"
+        : share("~") >= 0.3 ? "~"
         : share("G") >= 0.25 ? "G"
         : share("B") >= 0.16 ? "B"
         : share("T") >= 0.4 || (deep > 0 && darkShare >= 0.42) ? "T"
@@ -233,6 +259,8 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
     }
   // red drawn as a long thin line (often broken up when read) is a road, not berries: berries are dabs of red
   const looked = new Uint8Array(COLS * ROWS);
+  /** roads drawn as red lines: kept as passes where they cross mountains */
+  const drawnRoad = new Uint8Array(COLS * ROWS);
   for (let i = 0; i < COLS * ROWS; i++) {
     if (tidy[i] !== "B" || looked[i]) continue;
     const part = [i];
@@ -271,18 +299,98 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
     const mid = (sxx + syy) / 2;
     const half = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
     const drawnOut = (mid + half) / Math.max(1e-6, mid - half);
-    if (long >= 8 && drawnOut >= 12) for (const j of part) tidy[j] = "D";
+    if (long >= 8 && drawnOut >= 12)
+      for (const j of part) {
+        tidy[j] = "D";
+        drawnRoad[j] = 1;
+      }
   }
-  // lighter woods: trees scattered as thickly as the picture shows them; mountains: rocks strewn
-  // over bare ground, where a range of them was drawn (a lone marked tile is just ground)
+  const box = (x: number, y: number, f: (j: number) => boolean, r = 1) => {
+    let c = 0;
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && f(ny * COLS + nx)) c++;
+      }
+    return c;
+  };
+  const dappled = new Uint8Array(COLS * ROWS);
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      const i = y * COLS + x;
+      // (open water has a solid middle; a river line is too narrow to fill the five tiles round about)
+      if (wet[i]! >= 0.06 && wet[i]! < 0.9 && !box(x, y, (j) => wet[j]! >= 0.97, 2) && box(x, y, (j) => wet[j]! >= 0.05, 2) >= 13) dappled[i] = 1;
+    }
+  // a mountain range: a stretch of brown ground with peaks drawn over a good part of it.
+  // Its heart is mountain, its rim foothills; brown ground with no peaks on it is just ground.
+  const range = new Uint8Array(COLS * ROWS);
+  const inRange = new Uint8Array(COLS * ROWS);
+  const brownish = (j: number) => !drawnRoad[j] && (tan[j] === 1 || tidy[j] === "range");
+  for (let i = 0; i < COLS * ROWS; i++) {
+    if (inRange[i] || !brownish(i)) continue;
+    const part = [i];
+    inRange[i] = 1;
+    let peaks = 0;
+    for (let q = 0; q < part.length; q++) {
+      const j = part[q]!;
+      if (tidy[j] === "range") peaks++;
+      const x = j % COLS;
+      for (const n of [x > 0 ? j - 1 : -1, x < COLS - 1 ? j + 1 : -1, j - COLS, j + COLS])
+        if (n >= 0 && n < COLS * ROWS && !inRange[n] && brownish(n)) {
+          inRange[n] = 1;
+          part.push(n);
+        }
+    }
+    if (peaks < 6 || peaks < part.length * 0.2) continue;
+    for (const j of part) range[j] = 1;
+  }
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      const i = y * COLS + x;
+      if (range[i] && box(x, y, (j) => range[j]! > 0) === 9) {
+        // two in from the rim
+        let deep = true;
+        for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]] as const) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || !range[ny * COLS + nx]) deep = false;
+        }
+        if (deep) range[i] = 2;
+      }
+    }
+  // how big each patch of lava and of ice is
+  const spread = new Int32Array(COLS * ROWS);
+  const counted = new Uint8Array(COLS * ROWS);
+  for (let i = 0; i < COLS * ROWS; i++) {
+    const k = tidy[i];
+    if (counted[i] || (k !== "lava" && k !== "ice")) continue;
+    const part = [i];
+    counted[i] = 1;
+    for (let q = 0; q < part.length; q++) {
+      const j = part[q]!;
+      const x = j % COLS;
+      for (const n of [x > 0 ? j - 1 : -1, x < COLS - 1 ? j + 1 : -1, j - COLS, j + COLS])
+        if (n >= 0 && n < COLS * ROWS && !counted[n] && tidy[n] === k) {
+          counted[n] = 1;
+          part.push(n);
+        }
+    }
+    for (const j of part) spread[j] = part.length;
+  }
+  // lighter woods: trees scattered as thickly as the picture shows them; mountains where a range
+  // of them was drawn, with foothills round them (a lone marked tile is just ground)
   return tidy.map((t, i) => {
     const x = i % COLS;
     const y = Math.floor(i / COLS);
-    if (t === "range") {
-      let range = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tidy[(y + dy) * COLS + x + dx] === "range" && x + dx >= 0 && x + dx < COLS) range++;
-      return range >= 4 && scatter(x + 7, y + 3) < 0.16 ? "S" : "D";
-    }
+    if (range[i] === 2) return "M";
+    if (range[i] === 1) return scatter(x + 7, y + 3) < 0.1 ? "S" : "h";
+    if (t === "range") return "D";
+    // lava, ice and marsh only where there is a spread of them: a dab of orange is a road or a mark
+    if (t === "lava") return spread[i]! >= 5 ? "L" : "D";
+    if (t === "ice") return spread[i]! >= 6 ? "i" : ".";
+    // water dabbed all over the land (not a lake's shore, not a river line): marsh, or swamp in the woods
+    if (dappled[i] && (t === "." || t === "~" || t === "T" || t === "woods" || t === "?")) return t === "T" || t === "woods" ? "w" : "m";
     if (t !== "woods") return t as Tile;
     const thick = Math.min(1, (wood[i]! - 0.1) / 0.32);
     return scatter(x, y) < 0.18 + thick * 0.5 ? "T" : ".";
