@@ -413,14 +413,17 @@ export class View3d {
 
   /** A view of the whole board from above its middle, as close as fits, then zoomed in on a spot: for the map maker's preview. */
   private overview() {
-    const pitch = (58 * Math.PI) / 180;
+    // nearly straight down through a long lens, so the board keeps the shape of the map (and of a
+    // picture it was made from) instead of narrowing away into the distance
+    const pitch = (80 * Math.PI) / 180;
+    const fov = (10 * Math.PI) / 180;
     let cx = COLS / 2;
     let cz = ROWS / 2 + ROWS * 0.02;
     const make = (D: number) => {
       this.focus = D;
       this.eye = [cx, D * Math.sin(pitch), cz + D * Math.cos(pitch)];
       const view = lookAt(this.eye, [cx, 0, cz], [0, 1, 0]);
-      this.vp = mul(perspective(FOV, this.w / this.h, Math.max(0.5, D * 0.2), D * 3 + 60), view);
+      this.vp = mul(perspective(fov, this.w / this.h, Math.max(0.5, D * 0.5), D * 1.6 + 60), view);
     };
     const fits = () => {
       for (const x of [0, COLS]) for (const z of [0, ROWS]) for (const y of [0, 1.2]) {
@@ -430,7 +433,7 @@ export class View3d {
       return true;
     };
     let lo = 1;
-    let hi = 4000;
+    let hi = 20000;
     for (let i = 0; i < 40; i++) {
       const mid = (lo + hi) / 2;
       make(mid);

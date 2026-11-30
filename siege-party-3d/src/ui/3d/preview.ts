@@ -95,7 +95,8 @@ export class MapPreview {
     }
     for (const e of sim.explored) e.fill(1);
     for (const v of sim.visible) v.fill(1);
-    sim.clock = 3;
+    // late morning: clear light with soft shadows, after the dawn mist has lifted off the water
+    sim.clock = 60;
     return sim;
   }
 

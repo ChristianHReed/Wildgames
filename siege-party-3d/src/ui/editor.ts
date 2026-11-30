@@ -2,7 +2,7 @@ import { PACKED, pack, unpack } from "./pack";
 import { COLS, ROWS, SEATS, SIZE, fitSize, setSize } from "../game/content";
 import { setMap } from "../game/map";
 import {
-  bigMin, SUB, classify, clampBase, evenBases, finishMap, layoutFor, lead, mirrorSpot, randomMap, randomRaw, resample, scaleBases, suggestBases,
+  bigMin, classify, pictureSub, clampBase, evenBases, finishMap, layoutFor, lead, mirrorSpot, randomMap, randomRaw, resample, scaleBases, suggestBases,
   type Bases, type Extra, type Spot, type Tile,
 } from "../game/mapgen";
 
@@ -290,9 +290,11 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
   function read() {
     if (!image) return;
     const c = document.createElement("canvas");
-    c.width = COLS * SUB;
-    c.height = ROWS * SUB;
+    const sub = pictureSub();
+    c.width = COLS * sub;
+    c.height = ROWS * sub;
     const g = c.getContext("2d", { willReadFrequently: true })!;
+    g.imageSmoothingQuality = "high";
     g.fillStyle = "#fff";
     g.fillRect(0, 0, c.width, c.height);
     g.translate(c.width / 2, c.height / 2);
@@ -303,7 +305,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
     g.drawImage(image, -w / 2, -h / 2, w, h);
     remember();
     raw = classify(g.getImageData(0, 0, c.width, c.height).data);
-    bases = suggestBases(raw, mirror, slots());
+    bases = suggestBases(raw, mirror, slots(), true);
     delete layouts[2];
     delete layouts[4];
     dirty = true;
@@ -624,13 +626,13 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
         row.append(button(`${n} players`, () => {
           if (bases) layouts[slots()] = bases;
           players = n;
-          if (raw) bases = layouts[slots()] ?? (inUse() && !dirty ? fitted(inUse()!).bases : suggestBases(raw, mirror, slots()));
+          if (raw) bases = layouts[slots()] ?? (inUse() && !dirty ? fitted(inUse()!).bases : suggestBases(raw, mirror, slots(), !!image));
           if (typeof tool === "number" && tool >= n) tool = 1;
           show();
         }, "", players === n ? "on" : ""));
       }
     }
-    if (!raw) text("p", "Start from a picture, an empty field, a random map or one of your saved maps, then save it as Map 1 or Map 2. In a picture, colors are read like this: blue is water, dark green is trees, light green or white is grass, brown is road, grey is stone, bright yellow is gold, red is berries.");
+    if (!raw) text("p", "Start from a picture, an empty field, a random map or one of your saved maps, then save it as Map 1 or Map 2. In a picture, colors are read like this: blue is water, dark green (or little tree marks) is woods, light green or white is grass, tan or brown is open ground, brown with mountain marks gets rocks, grey is stone, bright yellow is gold, red dots are berries and red lines are roads. Lettering, outlines and town symbols are skipped, and rivers drawn as thin lines stay out of the way.");
     if (message) text("p", message);
     const label = add(document.createElement("label"));
     label.className = "file";
@@ -770,7 +772,7 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
           if (dirty || slot !== from || !was) {
             // keep the other layout too, when the same map goes back where it came from
             const old = slot === from && !image && was && was.w === COLS && was.h === ROWS ? was : null;
-            keep(slot, { raw: raw!.join(""), mirror, extra, w: COLS, h: ROWS, bases: layouts[2] ?? old?.bases ?? suggestBases(raw!, mirror, 2), quad: layouts[4] ?? old?.quad });
+            keep(slot, { raw: raw!.join(""), mirror, extra, w: COLS, h: ROWS, bases: layouts[2] ?? old?.bases ?? suggestBases(raw!, mirror, 2, !!image), quad: layouts[4] ?? old?.quad });
           } else choose(slot + 1);
           close();
         }, savedSlots[slot] ? (slot === from ? "save changes" : "replaces it") : "empty place", slot === aim ? "go" : ""));

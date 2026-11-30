@@ -34,48 +34,254 @@ export function classifyPixel(r: number, g: number, b: number): Tile {
   return ".";
 }
 
+/** How many picture pixels across (and down) are read for each map tile: more on smaller maps, for a truer reading. */
+export function pictureSub(cols = COLS, rows = ROWS) {
+  return Math.max(SUB, Math.min(10, Math.round(Math.sqrt(1.2e6 / (cols * rows)))));
+}
+
+/** a steady scatter for a tile, the same every time the same picture is read */
+const scatter = (x: number, y: number) => {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
+/** what a pixel shows, for reading pictures: a tile kind, or 0 for ink (lines, lettering, symbols) that says nothing */
+type Seen = Tile | 0;
+
 /**
- * Reads RGBA pixels (COLS*SUB wide, ROWS*SUB tall). Paper photographed in dim light is
- * brightened first so that it is not mistaken for rock. Thin rivers and small markers
- * need fewer pixels to win a tile than broad ground does.
+ * Reads RGBA pixels (COLS*n wide, ROWS*n tall, n from `pictureSub`) into tiles. Paper photographed
+ * in dim light is brightened first so that it is not mistaken for rock. Ink (lettering, outlines,
+ * town symbols) is left out of each tile's count, and a tile that is nearly all ink takes after its
+ * neighbours. Forest is found by its own colour in the picture: on a map drawn in soft greens, a
+ * clearly darker green than the picture's usual one is woodland, and little tree marks scattered
+ * over the ground make lighter woods. Lone specks are tidied away, and thin lines of water (rivers
+ * drawn as lines) are too thin to become water by themselves.
  */
 export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
-  const lum: number[] = [];
+  const sub = Math.max(1, Math.round(Math.sqrt(px.length / 4 / (COLS * ROWS))));
+  const total = px.length / 4;
+  // ── the picture as a whole: how bright its paper is, and its usual green
+  const hist = new Uint32Array(256);
   let pale = 0;
   for (let i = 0; i < px.length; i += 4) {
     const max = Math.max(px[i]!, px[i + 1]!, px[i + 2]!);
     const min = Math.min(px[i]!, px[i + 1]!, px[i + 2]!);
     if (max - min < max * 0.16 && max > 90) pale++;
-    lum.push(max);
+    hist[max]!++;
   }
-  lum.sort((a, b) => a - b);
-  const white = lum[Math.floor(lum.length * 0.9)]!;
-  const gain = pale > lum.length * 0.45 && white > 110 && white < 225 ? 235 / white : 1;
+  let white = 255;
+  for (let v = 0, seen = 0; v < 256; v++) {
+    seen += hist[v]!;
+    if (seen >= total * 0.9) {
+      white = v;
+      break;
+    }
+  }
+  const gain = pale > total * 0.45 && white > 110 && white < 225 ? 235 / white : 1;
 
-  const out: Tile[] = [];
-  const w = COLS * SUB;
+  const seen = new Array<Seen>(total);
+  /** brown ground (rather than yellow): with peak marks drawn on it, mountains */
+  const brown = new Uint8Array(total);
+  const mark = new Uint8Array(total);
+  /** how bright each green pixel is (0 for any other), and how many greens there are at each brightness */
+  const greenV = new Float32Array(total);
+  const greens = new Uint32Array(101);
+  let greenCount = 0;
+  for (let i = 0, k = 0; i < px.length; i += 4, k++) {
+    const r = Math.min(255, px[i]! * gain);
+    const g = Math.min(255, px[i + 1]! * gain);
+    const b = Math.min(255, px[i + 2]! * gain);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const v = max / 255;
+    const sat = max ? (max - min) / max : 0;
+    // dark strokes: the marks drawn on ground (peaks, tufts), as well as ink
+    if (v < 0.5) mark[k] = 1;
+    // ink: black and near-black lines and lettering, and dark grey symbols
+    if (v < 0.2 || (v < 0.33 && sat < 0.3)) {
+      seen[k] = 0;
+      continue;
+    }
+    const t = classifyPixel(r, g, b);
+    seen[k] = t;
+    if (t === "D" && r > g && g > b && (g - b) / Math.max(1, r - b) < 0.8) brown[k] = 1;
+    if (sat >= 0.1 && g >= r && g >= b * 0.9 && (t === "." || t === "T")) {
+      greenV[k] = v;
+      greens[Math.round(v * 100)]!++;
+      greenCount++;
+    }
+  }
+  // the picture's usual green: the commonest brightness of green, if much of the picture is green
+  let usual = -1;
+  if (greenCount > total * 0.12) {
+    let most = 0;
+    for (let v = 2; v <= 98; v++) {
+      const n = greens[v - 2]! + greens[v - 1]! + greens[v]! + greens[v + 1]! + greens[v + 2]!;
+      if (n > most) {
+        most = n;
+        usual = v / 100;
+      }
+    }
+  }
+  /** a green clearly darker than the usual one */
+  const deep = usual > 0 ? usual - 0.1 : -1;
+
+  // ── each tile from its own pixels
+  const w = COLS * sub;
+  const out: (Tile | "?" | "w" | "m")[] = [];
+  /** how wooded each tile looks, 0 to 1 */
+  const wood = new Float32Array(COLS * ROWS);
   for (let ty = 0; ty < ROWS; ty++) {
     for (let tx = 0; tx < COLS; tx++) {
       const n: Record<Tile, number> = { ".": 0, D: 0, "~": 0, T: 0, B: 0, G: 0, S: 0, F: 0 };
-      for (let y = 0; y < SUB; y++) {
-        for (let x = 0; x < SUB; x++) {
-          const i = ((ty * SUB + y) * w + tx * SUB + x) * 4;
-          n[classifyPixel(Math.min(255, px[i]! * gain), Math.min(255, px[i + 1]! * gain), Math.min(255, px[i + 2]! * gain))]++;
+      let said = 0;
+      let dark = 0;
+      let browns = 0;
+      let marks = 0;
+      for (let y = 0; y < sub; y++) {
+        for (let x = 0; x < sub; x++) {
+          const k = (ty * sub + y) * w + tx * sub + x;
+          marks += mark[k]!;
+          const t = seen[k];
+          if (!t) continue;
+          said++;
+          browns += brown[k]!;
+          n[t]++;
+          if (t === "T" || (greenV[k]! > 0 && greenV[k]! < deep)) dark++;
         }
       }
-      const share = (t: Tile) => n[t] / (SUB * SUB);
+      // nearly all ink: decided by the tiles around it
+      if (said < sub * sub * 0.3) {
+        out.push("?");
+        continue;
+      }
+      const share = (t: Tile) => n[t] / said;
+      const darkShare = dark / said;
+      wood[ty * COLS + tx] = darkShare;
+      /** dark strokes on the tile: on brown ground, the little peaks of a mountain range */
+      const inked = marks / (sub * sub);
       out.push(
         share("~") >= 0.3 ? "~"
         : share("G") >= 0.25 ? "G"
-        : share("B") >= 0.25 ? "B"
-        : share("T") >= 0.4 ? "T"
+        : share("B") >= 0.16 ? "B"
+        : share("T") >= 0.4 || (deep > 0 && darkShare >= 0.42) ? "T"
         : share("S") >= 0.5 ? "S"
-        : share("D") >= 0.35 ? "D"
+        : share("D") >= 0.35 ? (browns / said >= 0.4 && inked >= 0.03 && inked < 0.35 ? "m" : "D")
+        : deep > 0 && darkShare >= 0.1 ? "w"
         : ".",
       );
     }
   }
-  return out;
+
+  // ── tidy up: fill in the ink, and take away lone specks
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= COLS || y >= ROWS ? null : out[y * COLS + x]!);
+  const around = (x: number, y: number) => {
+    const c: Record<string, number> = {};
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const t = at(x + dx, y + dy);
+        if (t && t !== "?") c[t] = (c[t] ?? 0) + 1;
+      }
+    return c;
+  };
+  const commonest = (c: Record<string, number>, skip?: string) => {
+    let best = "";
+    let most = 0;
+    for (const [t, k] of Object.entries(c)) if (t !== skip && k > most) [best, most] = [t, k];
+    return { t: best, n: most };
+  };
+  for (let pass = 0; pass < 12 && out.includes("?"); pass++) {
+    const next = out.slice();
+    for (let y = 0; y < ROWS; y++)
+      for (let x = 0; x < COLS; x++) {
+        if (out[y * COLS + x] !== "?") continue;
+        const m = commonest(around(x, y));
+        if (m.n) next[y * COLS + x] = m.t as Tile;
+      }
+    out.splice(0, out.length, ...next);
+  }
+  const land = (t: string | null) => !!t && t !== "~";
+  const plain = (t: string) => t === "." || t === "D" || t === "T" || t === "w" || t === "m";
+  const tidy = out.slice();
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      const i = y * COLS + x;
+      const t = out[i]!;
+      if (t === "?") {
+        tidy[i] = ".";
+        continue;
+      }
+      const c = around(x, y);
+      const same = c[t] ?? 0;
+      if (t === "~") {
+        // a speck of water in the land: a dab of river line, or a printed mark
+        if (same <= 1) tidy[i] = (commonest(c, "~").t || ".") as Tile;
+      } else if (Object.entries(c).filter(([k]) => land(k)).reduce((a, [, k]) => a + k, 0) <= 1) {
+        // a speck of land out at sea
+        tidy[i] = "~";
+      } else if (plain(t) && same <= 1) {
+        const m = commonest(c, t);
+        if (plain(m.t) && m.n >= 5) tidy[i] = m.t as Tile;
+      }
+    }
+  // red drawn as a long thin line (often broken up when read) is a road, not berries: berries are dabs of red
+  const looked = new Uint8Array(COLS * ROWS);
+  for (let i = 0; i < COLS * ROWS; i++) {
+    if (tidy[i] !== "B" || looked[i]) continue;
+    const part = [i];
+    looked[i] = 1;
+    let x0 = COLS, x1 = 0, y0 = ROWS, y1 = 0;
+    for (let k = 0; k < part.length; k++) {
+      const j = part[k]!;
+      const x = j % COLS;
+      const y = (j - x) / COLS;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (let dy = -3; dy <= 3; dy++)
+        for (let dx = -3; dx <= 3; dx++) {
+          const q = j + dy * COLS + dx;
+          if (x + dx < 0 || x + dx >= COLS || y + dy < 0 || y + dy >= ROWS || looked[q] || tidy[q] !== "B") continue;
+          looked[q] = 1;
+          part.push(q);
+        }
+    }
+    // a line: long, and drawn out along one way (a clump of dabs spreads every way)
+    const long = Math.max(x1 - x0, y1 - y0) + 1;
+    let mx = 0, my = 0;
+    for (const j of part) {
+      mx += j % COLS;
+      my += Math.floor(j / COLS);
+    }
+    mx /= part.length;
+    my /= part.length;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (const j of part) {
+      const dx = (j % COLS) - mx;
+      const dy = Math.floor(j / COLS) - my;
+      sxx += dx * dx;
+      syy += dy * dy;
+      sxy += dx * dy;
+    }
+    const mid = (sxx + syy) / 2;
+    const half = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy);
+    const drawnOut = (mid + half) / Math.max(1e-6, mid - half);
+    if (long >= 8 && drawnOut >= 12) for (const j of part) tidy[j] = "D";
+  }
+  // lighter woods: trees scattered as thickly as the picture shows them; mountains: rocks strewn
+  // over bare ground, where a range of them was drawn (a lone marked tile is just ground)
+  return tidy.map((t, i) => {
+    const x = i % COLS;
+    const y = Math.floor(i / COLS);
+    if (t === "m") {
+      let range = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tidy[(y + dy) * COLS + x + dx] === "m" && x + dx >= 0 && x + dx < COLS) range++;
+      return range >= 4 && scatter(x + 7, y + 3) < 0.16 ? "S" : "D";
+    }
+    if (t !== "w") return t as Tile;
+    const thick = Math.min(1, (wood[i]! - 0.1) / 0.32);
+    return scatter(x, y) < 0.18 + thick * 0.5 ? "T" : ".";
+  });
 }
 
 const CLEAR = 7;
@@ -162,13 +368,45 @@ export function startSpots(count: number): Bases {
   return evenBases(first, count);
 }
 
-/** Picks dry ground near the back of each player's part of the picture. */
-export function suggestBases(raw: Tile[], mirror: boolean, count = 2): Bases {
+/**
+ * Picks dry ground for each Hall, near the back of each player's part of the map. For a map read
+ * from a picture (`roomy`), it looks further in for room around the Hall, on a good-sized piece of
+ * land rather than a small island or the thin tip of one; random maps are laid out with their
+ * Halls in mind and keep to the back.
+ */
+export function suggestBases(raw: Tile[], mirror: boolean, count = 2, roomy = false): Bases {
   const home = startSpots(count);
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+  // how big each piece of land is
+  const piece = new Int32Array(COLS * ROWS).fill(-1);
+  const sizes: number[] = [];
+  for (let i = 0; i < COLS * ROWS; i++) {
+    if (piece[i]! >= 0 || sea(raw[i]!)) continue;
+    const id = sizes.length;
+    let n = 0;
+    const todo = [i];
+    piece[i] = id;
+    while (todo.length) {
+      const j = todo.pop()!;
+      n++;
+      const x = j % COLS;
+      const y = (j - x) / COLS;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const k = j + dy * COLS + dx;
+        if (inside(x + dx, y + dy) && piece[k]! < 0 && !sea(raw[k]!)) {
+          piece[k] = id;
+          todo.push(k);
+        }
+      }
+    }
+    sizes.push(n);
+  }
+  const enough = Math.min(500, COLS * ROWS * 0.06);
+  const deepest = roomy ? Math.max(24, Math.floor(ROWS / 2) - 10) : 24;
   const best = (seat: number) => {
     let pick = home[seat]!;
     let score = 1e9;
-    for (let y = 4; y <= 24; y += 2) {
+    for (let y = 4; y <= deepest; y += 2) {
       for (let x = 5; x <= COLS - 8; x += 2) {
         const at = clampBase({ x, y: isNorth(seat) ? y : ROWS - 3 - y }, seat, count);
         let s = Math.abs(at.x - home[seat]!.x) * 0.5 + Math.abs(y - 9) * 0.8;
@@ -176,11 +414,28 @@ export function suggestBases(raw: Tile[], mirror: boolean, count = 2): Bases {
           for (let dx = -CLEAR; dx <= CLEAR; dx++) {
             const tx = at.x + 1 + dx;
             const ty = at.y + 1 + dy;
-            const t = tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS ? "~" : raw[ty * COLS + tx]!;
-            if (t === "~" || t === "F") s += 2;
+            const t = !inside(tx, ty) ? "~" : raw[ty * COLS + tx]!;
+            if (sea(t)) s += 2;
             else if (!open(t)) s += 0.5;
           }
         }
+        if (!roomy) {
+          if (s < score) {
+            score = s;
+            pick = at;
+          }
+          continue;
+        }
+        // room to grow: water a little further out (the map's edge is no loss here)
+        for (let dy = -13; dy <= 13; dy += 2)
+          for (let dx = -13; dx <= 13; dx += 2) {
+            const tx = at.x + 1 + dx;
+            const ty = at.y + 1 + dy;
+            if (inside(tx, ty) && sea(raw[ty * COLS + tx]!)) s += 0.6;
+          }
+        // a small island, or a speck of the picture
+        const id = piece[(at.y + 1) * COLS + at.x + 1]!;
+        s += Math.max(0, 1 - (id >= 0 ? sizes[id]! : 0) / enough) * 150;
         if (s < score) {
           score = s;
           pick = at;

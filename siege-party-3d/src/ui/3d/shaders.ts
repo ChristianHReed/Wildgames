@@ -453,6 +453,9 @@ void main() {
   float d = texture(uCoast, clamp(uv, 0.0, 1.0)).r * 8.0 + length(out2);
   vec2 p = vW.xz;
   float t = uTime;
+  // seen from far off, a tile is only a few pixels: ripples, glints and caustics finer than that
+  // would break up into speckle, so they fade into calm water as the view pulls back
+  float fine = 1.0 - smoothstep(0.1, 0.3, length(fwidth(p)));
   // a slow wander in the bands, so they follow the coast loosely, like water does
   float wob = sin(p.x * 0.9 + sin(p.y * 0.7 + t * 0.15) * 1.4) * sin(p.y * 0.8 - p.x * 0.3) * 0.12;
   // clear shallows over the sand, then turquoise, then deep blue, in soft-edged bands
@@ -471,11 +474,12 @@ void main() {
   vec2 cq = p * 1.7 + vec2(t * 0.11, -t * 0.08);
   float net = abs(sin(cq.x + sin(cq.y * 1.3 + t * 0.4))) * abs(sin(cq.y * 1.1 + sin(cq.x * 0.9 - t * 0.35)));
   float caustic = smoothstep(0.55, 0.85, 1.0 - net) * (1.0 - smoothstep(0.35, 1.0, d));
-  c += vec3(0.85, 0.98, 0.9) * caustic * 0.1;
+  c += vec3(0.85, 0.98, 0.9) * caustic * 0.1 * fine;
   // little waves: a normal from a few moving ripples
   vec2 g = vec2(
     cos(p.x * 2.1 + t * 1.3) * 0.5 + cos(p.x * 3.7 - p.y * 1.9 + t * 1.9) * 0.35 + cos((p.x + p.y) * 5.3 + t * 2.7) * 0.2,
     cos(p.y * 2.3 - t * 1.1) * 0.5 + cos(p.y * 3.3 + p.x * 1.7 + t * 1.6) * 0.35 + cos((p.y - p.x) * 5.9 - t * 2.4) * 0.2);
+  g *= fine;
   vec3 n = normalize(vec3(-g.x * 0.07, 1.0, -g.y * 0.07));
   vec3 v = normalize(uEye - vW);
   vec3 h = normalize(uSun + v);
@@ -487,7 +491,7 @@ void main() {
   c = mix(c, c * 0.55 + uReflect * 0.42 * (0.6 + 0.4 * sh), lowSun * 0.3 + uDayK.z * 0.2);
   // the sun's glints, as small crisp sparkles rather than a smear; a long glittering path when the sun is low
   float spec = pow(max(dot(n, h), 0.0), 140.0);
-  c += uSunCol * smoothstep(0.42, 0.5, spec) * sh * 0.9;
+  c += uSunCol * smoothstep(0.42, 0.5, spec) * sh * 0.9 * fine;
   if (lowSun > 0.01) {
     float path = pow(max(dot(n, h), 0.0), 30.0);
     c += uSunCol * smoothstep(0.55, 0.8, path) * sh * lowSun * 0.7;
