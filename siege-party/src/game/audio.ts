@@ -1,7 +1,10 @@
 /**
- * All the game's sound is made here, in code: a soft bed of wind, leaves, water and birdsong, the
- * knocks and clinks of work, and the sounds of battle. Nothing is loaded, so it works offline.
+ * All the game's sound is made here: a soft bed of wind, leaves, water and birdsong made in code,
+ * the knocks and clinks of work and the sounds of battle from recorded takes (samples.ts, carried
+ * in the page, so it all works offline), with made-up sounds for the rest.
  */
+import { SAMPLES } from "./samples";
+
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let sfx: GainNode | null = null;
@@ -45,8 +48,62 @@ export function unlockAudio() {
       data[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2;
     }
     startBed();
+    loadSamples();
   }
   if (ctx.state === "suspended") void ctx.resume();
+}
+
+// ── recorded sounds: a few takes of each, decoded once the sound is unlocked. Until they are ready
+// (or if this browser cannot read them) the made-up sounds below play instead.
+const bank: Record<string, AudioBuffer[]> = {};
+const lastTake: Record<string, number> = {};
+/** how loud each recorded sound sits in the mix */
+const LEVEL: Record<string, number> = { chop: 0.3, pick: 0.2, hammer: 0.28, clash: 0.2, thud: 0.3, arrow: 0.24, coin: 0.12, hoe: 0.2, pluck: 0.15, splash: 0.18 };
+
+function loadSamples() {
+  if (!ctx) return;
+  for (const [kind, takes] of Object.entries(SAMPLES)) {
+    for (const text of takes) {
+      try {
+        const bin = atob(text);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        // the callback form works in older Safari as well as everywhere else
+        const done = ctx.decodeAudioData(bytes.buffer, (b) => (bank[kind] ??= []).push(b), () => {}) as Promise<AudioBuffer> | undefined;
+        done?.catch?.(() => {});
+      } catch {
+        /* this one cannot be read here: its made-up sound plays instead */
+      }
+    }
+  }
+}
+
+/** how many recorded takes of each sound are ready to play */
+export function samplesReady() {
+  return Object.fromEntries(Object.entries(bank).map(([k, v]) => [k, v.length]));
+}
+
+/** Plays a recorded take of a sound, if there is one: not the same take as last time, a touch higher or lower. */
+function sample(kind: string, pan: number, vol: number, at = 0) {
+  const takes = bank[kind];
+  if (!ctx || !sfx || !takes?.length) return false;
+  let i = Math.floor(Math.random() * takes.length);
+  if (takes.length > 1 && i === lastTake[kind]) i = (i + 1) % takes.length;
+  lastTake[kind] = i;
+  const src = ctx.createBufferSource();
+  src.buffer = takes[i]!;
+  src.playbackRate.value = 0.92 + Math.random() * 0.16;
+  const g = ctx.createGain();
+  g.gain.value = (LEVEL[kind] ?? 0.25) * vol;
+  src.connect(g);
+  if (ctx.createStereoPanner) {
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    g.connect(p);
+    p.connect(sfx);
+  } else g.connect(sfx);
+  src.start(ctx.currentTime + at);
+  return true;
 }
 
 export function setMuted(muted: boolean) {
@@ -197,6 +254,14 @@ export function work(kind: string, pan: number, vol: number) {
   if (!ctx) return;
   const v = Math.max(0.05, Math.min(1, vol));
   const w = 0.93 + Math.random() * 0.14;
+  // a recorded take where there is one
+  if (sample(kind, pan, v)) {
+    // a bowstring's snap, then the arrow's whoosh as it flies
+    if (kind === "arrow") hiss(0.16, 0.2 * v, "bandpass", 900 * w, 2.5, pan, 0.03, 2.8);
+    // a mallet sometimes strikes twice
+    if (kind === "hammer" && Math.random() < 0.4) sample(kind, pan, v * 0.8, 0.17);
+    return;
+  }
   if (kind === "chop") {
     // an axe into wood: a dull thunk with a woody knock
     hiss(0.07, 0.22 * v, "lowpass", 900 * w, 0.8, pan);
@@ -251,6 +316,7 @@ export function playSfx(name: string) {
   if (!ctx) return;
   const w = 0.96 + Math.random() * 0.08;
   if (name === "coin") {
+    if (sample("coin", 0, 1)) return;
     // goods set down at a store: a soft wooden tok and a little clink
     tone(330 * w, 0.06, "triangle", 0.08, 0, 0, 0.9);
     tone(1320 * w, 0.12, "sine", 0.04, 0, 0.04);

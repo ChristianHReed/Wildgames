@@ -141,6 +141,9 @@ export function tough(attacker: UnitKind | BuildingKind, target: BuildingKind) {
   return SIEGE.includes(attacker) ? 1 : TOUGH[target] ?? 1;
 }
 
+/** How far apart Halls must stand (the gap between them, in tiles), so a new one opens new ground. */
+export const HALL_GAP = 10;
+
 /** How far, in tiles, a double tap reaches for more of the same kind. A third tap picks them all. */
 export const NEAR_PICK = 5;
 
@@ -290,11 +293,13 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
 };
 
 export const BUILDINGS: Record<BuildingKind, BuildSpec> = {
+  // every kingdom starts with a Hall, ready built; from the Town age Folk can raise more
   town: {
-    age: 1,
+    age: 2,
     name: "Hall",
-    cost: {},
-    build: 1,
+    cost: { wood: 275, stone: 100 },
+    build: 60,
+    place: true,
     hp: 2600,
     w: 3,
     h: 3,
@@ -477,7 +482,7 @@ export const BUILD_MENU: { name: string; hint: string; kinds: BuildingKind[] }[]
   { name: "Town", hint: "homes, food, upgrades", kinds: ["house", "farm", "store", "dock", "smithy"] },
   { name: "Military", hint: "train an army", kinds: ["barracks", "range", "stable", "workshop"] },
   { name: "Defence", hint: "walls, gates, towers, bridges", kinds: ["palisade", "wall", "gate", "tower", "bridge"] },
-  { name: "Castle age", hint: "market, castle", kinds: ["market", "castle"] },
+  { name: "Expand", hint: "another Hall, market, castle", kinds: ["town", "market", "castle"] },
 ];
 
 export const GATHER: Record<"wood" | "food" | "gold" | "stone", number> = {

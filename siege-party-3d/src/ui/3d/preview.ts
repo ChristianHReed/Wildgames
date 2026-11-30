@@ -2,8 +2,8 @@
  * The map maker's preview in 3D: the finished map as a little board, with each player's Hall and
  * cottages where they will start, drawn by the same view the game uses. It can be zoomed and moved.
  */
-import { COLS, SEATS, isNorth } from "../../game/content";
-import { BASES, GRID, nodeSpawns, setMap } from "../../game/map";
+import { COLS, SEATS } from "../../game/content";
+import { BASES, GRID, nodeSpawns, setMap, topHalf } from "../../game/map";
 import { createSim, type PlayerId, type Sim } from "../../game/sim";
 import type { Bases } from "../../game/mapgen";
 import { View3d } from "./view";
@@ -90,8 +90,8 @@ export class MapPreview {
       // a bright square and a tall flag, so each base is easy to find and drag
       const n = parseInt(SEATS[p]!.main.slice(1), 16);
       this.view.marks.push({ x: at.x - 1, z: at.y - 1, w: 5, h: 5, c: [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 0.8] });
-      this.view.flags.push({ x: at.x + 1.5, z: at.y + (isNorth(owner) ? 3.6 : -0.6), owner, scale: Math.max(3, COLS / 11) });
-      for (const dx of [-4, 5]) put(owner, "house", at.x + dx, isNorth(owner) ? at.y : at.y + 1);
+      this.view.flags.push({ x: at.x + 1.5, z: at.y + (topHalf(owner) ? 3.6 : -0.6), owner, scale: Math.max(3, COLS / 11) });
+      for (const dx of [-4, 5]) put(owner, "house", at.x + dx, topHalf(owner) ? at.y : at.y + 1);
     }
     for (const e of sim.explored) e.fill(1);
     for (const v of sim.visible) v.fill(1);

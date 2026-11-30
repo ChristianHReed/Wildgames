@@ -4,7 +4,7 @@
  */
 import { BUILDINGS, BUILD_KINDS, GOODS, SEATS, TECHS, UNIT_KINDS, AGES, type BuildingKind, type Good, type TechKind, type UnitKind } from "./content";
 import {
-  IDS, ageOf, commandTap, demolish, diplomacy, enlarge, hallOf, research, trade, selectGroup, setPlace, toggleHunt, toggleSentry, trainUnit, unloadSelected,
+  IDS, ageOf, commandTap, demolish, diplomacy, enlarge, hallsOf, research, trade, selectGroup, setPlace, toggleHunt, toggleSentry, trainUnit, unloadSelected,
   type PlayerId, type Sim,
 } from "./sim";
 
@@ -93,8 +93,11 @@ export function act(sim: Sim, p: PlayerId, c: Cmd) {
       if (UNIT_KINDS.includes(c.kind)) trainUnit(sim, p, c.kind);
       break;
     case "hall": {
-      const hall = hallOf(sim, p);
-      if (hall && !sim.place[p]) sim.sel[p] = { units: [], building: hall.id };
+      // the first Hall, then the next each time
+      const halls = hallsOf(sim, p);
+      if (!halls.length || sim.place[p]) break;
+      const now = halls.findIndex((b) => b.id === sim.sel[p].building);
+      sim.sel[p] = { units: [], building: halls[(now + 1) % halls.length]!.id };
       break;
     }
     case "clear":

@@ -44,7 +44,7 @@ const css = `
 #chatbox .note{font-size:11.5px;color:#a99c80;margin:0}
 `;
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}) => Object.assign(document.createElement(tag), props);
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}): HTMLElementTagNameMap[K] => Object.assign(document.createElement(tag), props);
 
 let btn: HTMLButtonElement;
 let feed: HTMLDivElement;
@@ -157,7 +157,9 @@ export function initChat(h: Hooks) {
     quick.append(b);
   }
   const form = el("form");
-  input = el("input", { type: "text", maxLength: LONGEST, placeholder: "Say something…", enterKeyHint: "send", autocomplete: "off" });
+  input = el("input", { type: "text", maxLength: LONGEST, placeholder: "Say something…" });
+  input.enterKeyHint = "send";
+  input.autocomplete = "off";
   input.addEventListener("keydown", (e) => {
     if (e.key === "Escape") setChatOpen(false);
     e.stopPropagation();

@@ -2,8 +2,8 @@
  * One player's 3D view: a tilted camera over the board, sunlight with shadows, the ground, water,
  * everything standing on it, and marks on the ground. Each panel has its own canvas and GL context.
  */
-import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, isNorth, type BuildingKind } from "../../game/content";
-import { GRID, terrainAt } from "../../game/map";
+import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, type BuildingKind } from "../../game/content";
+import { GRID, terrainAt, topHalf } from "../../game/map";
 import { ageOf, bridgeAt, canSee, maxHp as fullHp, takenCell, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
 import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
 import { blend, dayLook } from "../daylook";
@@ -955,7 +955,7 @@ export class View3d {
       const style = sim.style[b.owner];
       const age = ageOf(sim, b.owner);
       const links = s.wall ? linked(b) : s.bridge ? bridged(b) : 0;
-      const yaw = s.wall || s.bridge ? 0 : isNorth(b.owner) ? Math.PI : 0;
+      const yaw = s.wall || s.bridge ? 0 : topHalf(b.owner) ? Math.PI : 0;
       const key = `b${b.kind}${style}${age}${links}`;
       const kind = b.kind as BuildingKind;
       const built = b.progress >= 1;
@@ -995,7 +995,7 @@ export class View3d {
         a.anim * 1.4, moving && a.kind !== "rabbit" ? (fast ? 0.75 : 0.45) : 0, sim.clock * 0.9 + a.id, graze, BEAST_PIVOTS[a.kind] ?? BEAST_PIVOT);
     }
     this.life(sim, p, put, inView);
-    for (const f of this.flags) put("bigflag", bigFlagModel, f.x, heightAt(f.x, f.z), f.z, isNorth(f.owner) ? Math.PI : 0, f.scale, f.owner);
+    for (const f of this.flags) put("bigflag", bigFlagModel, f.x, heightAt(f.x, f.z), f.z, topHalf(f.owner) ? Math.PI : 0, f.scale, f.owner);
     // arrows and cannonballs
     for (const a of sim.arrows) {
       if (!inView(a.x, a.y) || !canSee(sim, p, a.x, a.y)) continue;
@@ -1143,7 +1143,7 @@ export class View3d {
       // a curl of smoke from home chimneys
       const style = sim.style[b.owner];
       if ((b.kind === "house" || b.kind === "manor" || b.kind === "smithy" || b.kind === "town") && style !== 3 && (style !== 2 || b.kind !== "smithy")) {
-        const flip = isNorth(b.owner) ? -1 : 1;
+        const flip = topHalf(b.owner) ? -1 : 1;
         const [ox, oz, oy] = b.kind === "town" ? (style === 2 ? [0, 0.1, 2.1] : style === 1 ? [0, -0.3, 2.5] : [0.7, -0.6, 2.2]) : b.kind === "smithy" ? [0.7, 0.05, 1.4] : style === 2 ? [0, 0, b.kind === "manor" ? 1.9 : 1.4] : [-(b.kind === "manor" ? 1.9 : 1.75) * 0.28, -(b.kind === "manor" ? 1.8 : 1.6) * 0.12, b.kind === "manor" ? 1.9 : 1.45];
         for (let k = 0; k < 4; k++) {
           const ph = (t * 0.22 + k / 4 + hash(b.id, k, 7)) % 1;

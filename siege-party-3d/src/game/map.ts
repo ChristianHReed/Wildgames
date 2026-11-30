@@ -1,4 +1,4 @@
-import { COLS, ROWS, SIZE } from "./content";
+import { COLS, ROWS, SIZE, isNorth } from "./content";
 import { finishMap, layoutFor, resample, startSpots, type Bases, type Tile } from "./mapgen";
 
 export type Terrain = "grass" | "dirt" | "water";
@@ -96,6 +96,16 @@ export let BASES: Bases = DESIGN.bases;
 
 /** the built-in map for this many players, at the current size */
 export const builtInMap = (players = 2) => builtIn(players);
+
+/**
+ * Whether a kingdom's Hall stands in the top half of the map, so that it faces down the map: its
+ * folk come out of the Hall's lower side. Usually that is the seat's own side, but where Halls may
+ * stand anywhere (a map without fair sides) it follows the Hall.
+ */
+export function topHalf(seat: number) {
+  const b = BASES[seat];
+  return b ? b.y + 1.5 < ROWS / 2 : isNorth(seat);
+}
 
 export function setMap(custom: { grid: string[]; bases: Bases } | null, players = 2) {
   const next = custom ?? builtIn(players);

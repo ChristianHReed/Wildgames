@@ -29,6 +29,7 @@ const PLAN: Record<1 | 2 | 3, { aim: string; steps: string[] }> = {
       "Build a Smithy and research Blades and Armor; the Castle age needs the Smithy.",
       "Add a Range and a Stable, and mix Levies, Archers and Riders.",
       "Guard the way in with Towers and Stone walls; enlarge Cottages into Manors for room.",
+      "Raise a second Hall (Expand) by far-off wood, gold or stone: more Folk at once, a shorter walk, and a spare should one fall.",
       "On a water map, Galleys hold the sea and Oak hulls toughen them.",
       "Save up for the Castle age.",
     ],
@@ -47,7 +48,7 @@ const PLAN: Record<1 | 2 | 3, { aim: string; steps: string[] }> = {
 
 /** What an age opens: buildings Folk can raise, units, upgrades. */
 function opens(age: number) {
-  const buildings = (Object.keys(BUILDINGS) as BuildingKind[]).filter((k) => BUILDINGS[k].age === age && k !== "town").map((k) => BUILDINGS[k].name);
+  const buildings = (Object.keys(BUILDINGS) as BuildingKind[]).filter((k) => BUILDINGS[k].age === age).map((k) => BUILDINGS[k].name);
   const units = (Object.keys(UNITS) as UnitKind[]).filter((k) => (UNITS[k].age ?? 1) === age).map((k) => UNITS[k].name);
   const techs = (Object.keys(TECHS) as TechKind[]).filter((k) => TECHS[k].age === age && k !== "age2" && k !== "age3").map((k) => `${TECHS[k].name} (${TECHS[k].effect})`);
   return { buildings, units, techs };

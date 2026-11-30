@@ -2,7 +2,7 @@ import { PACKED, pack, unpack } from "./pack";
 import { COLS, ROWS, SEATS, SIZE, fitSize, setSize } from "../game/content";
 import { setMap } from "../game/map";
 import {
-  bigMin, classify, pictureSub, clampBase, evenBases, finishMap, layoutFor, lead, mirrorSpot, randomMap, randomRaw, resample, scaleBases, suggestBases,
+  bigMin, classify, pictureSub, clampBase, evenBases, finishMap, freeBases, layoutFor, lead, mirrorSpot, onMap, randomMap, randomRaw, resample, scaleBases, suggestBases, zonesOf,
   type Bases, type Extra, type Spot, type Tile,
 } from "../game/mapgen";
 
@@ -56,7 +56,7 @@ function fitted(s: Saved) {
   // five or more halls are placed automatically; their picture cannot be mirrored
   const saved = layout > 4 ? undefined : layout === 4 ? s.quad : s.bases;
   const mirror = s.mirror && layout <= 4;
-  const bases = !saved ? suggestBases(raw, mirror, layout) : same ? saved : scaleBases(saved, w, h, COLS, ROWS);
+  const bases = !saved ? suggestBases(raw, mirror, layout) : same ? saved : scaleBases(saved, w, h, COLS, ROWS, freeBases(mirror, layout));
   return { raw, bases, mirror, extra: s.extra ?? 2 };
 }
 
@@ -394,13 +394,13 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
   function count() {
     if (!tally || !done) return;
     const n = done.bases.slice(0, players).length;
-    const four = n > 2;
+    // each side's own part: its half or quarter on a fair map, otherwise the land nearest its Hall
+    const zone = zonesOf(done.bases, !freeBases(mirror, done.bases.length));
     const rows = done.bases.slice(0, players).map((_, seat) => {
-      const north = seat === 1 || seat === 2 || seat === 4;
-      const left = seat === 0 || seat === 2;
       const has = { T: 0, G: 0, S: 0, B: 0, F: 0 };
-      for (let y = north ? 0 : ROWS / 2; y < (north ? ROWS / 2 : ROWS); y++)
-        for (let x = four ? (left ? 0 : COLS / 2) : 0; x < (four ? (left ? COLS / 2 : COLS) : COLS); x++) {
+      for (let y = 0; y < ROWS; y++)
+        for (let x = 0; x < COLS; x++) {
+          if (zone[y * COLS + x] !== seat) continue;
           const c = done!.grid[y]![x] as keyof typeof has;
           if (c in has) has[c]++;
         }
@@ -497,8 +497,9 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
         const tapped = n === 2 ? (top ? 1 : 0) : top ? (left ? 2 : 1) : left ? 0 : 3;
         bases = evenBases(clampBase(mirrorSpot(at, tapped, lead(n), n), lead(n), n), n);
       } else {
+        // without fair sides a Hall may go anywhere on the map
         const seat = tool;
-        bases = bases.map((b, i) => (i === seat ? clampBase(at, seat, n) : b));
+        bases = bases.map((b, i) => (i === seat ? (freeBases(mirror, n) ? onMap(at) : clampBase(at, seat, n)) : b));
       }
     } else {
       for (let dy = -brush; dy <= brush; dy++) {

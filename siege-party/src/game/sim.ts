@@ -37,10 +37,11 @@ import {
   REPAIR_RATE,
   REPAIR_CREW,
   HALL_WORTH,
+  HALL_GAP,
   NO_BUILD,
   BRIDGE_REACH,
 } from "./content";
-import { BASES, GRID, assertMap, nodeSpawns, tileChar } from "./map";
+import { BASES, GRID, assertMap, nodeSpawns, tileChar, topHalf } from "./map";
 import { findPath } from "./path";
 import { BEASTS, animalById, daylight, freshSky, hurtAnimal, nearestBeast, prey, seasonOf, spawnWild, stepWild, type Animal, type AnimalKind, type Sky, type WildPlan } from "./wild";
 
@@ -520,7 +521,7 @@ export function rebuild(sim: Sim) {
   }
   for (const owner of IDS.slice(0, sim.count)) {
     const tc = BASES[owner]!;
-    const north = isNorth(owner);
+    const north = topHalf(owner);
     spawnBuilding(sim, owner, "town", tc.x, tc.y, true);
     for (const dx of [-4, 5]) spawnBuilding(sim, owner, "house", tc.x + dx, north ? tc.y : tc.y + 1, true);
     for (const [dx, dy] of [[0.5, 3.65], [1.5, 3.8], [2.5, 3.65]] as const) {
@@ -592,7 +593,7 @@ function spawnUnit(sim: Sim, owner: PlayerId, kind: UnitKind, x: number, y: numb
     flash: 0,
     anim: Math.random() * 10,
     fx: 0,
-    fy: isNorth(owner) ? 1 : -1,
+    fy: topHalf(owner) ? 1 : -1,
     stuck: 0,
   };
   sim.units.push(u);
@@ -606,7 +607,8 @@ export function begin(sim: Sim, mode: Mode, count = 2, setup: Setup = {}) {
   const partners = (setup.partners ?? []).slice(0, MAX_SEATS - sim.count).map((k) => Math.max(0, Math.min(sim.count - 1, k | 0)) as PlayerId);
   sim.partners = partners.length;
   sim.lead = seats((p) => (p < sim.count ? p : partners[p - sim.count] ?? p));
-  sim.flip = seats((p) => isNorth(sim.lead[p]));
+  // each player sees the map turned so that their own Hall is nearest them
+  sim.flip = seats((p) => topHalf(sim.lead[p]));
   sim.reveal = Math.max(0, Math.min(2, setup.reveal ?? 0));
   // against the computer, you are seat 0 and everyone else is a computer
   sim.ai = seats((p) => p < sim.count && (setup.ai ? !!setup.ai[p] : mode === "solo" && p > 0));
@@ -625,12 +627,15 @@ export function togglePause(sim: Sim) {
   sim.uiDirty = true;
 }
 
-/** A player's Hall, or failing that a finished Castle. */
-export function hallOf(sim: Sim, p: PlayerId) {
-  let best: Building | undefined;
-  for (const b of sim.buildings)
-    if (b.owner === sim.lead[p] && central(b.kind) && b.hp > 0 && (b.kind === "town" || b.progress >= 1) && (!best || (b.kind === "town" && best.kind !== "town"))) best = b;
-  return best;
+/** A player's finished Halls, then Castles, oldest first. */
+export function hallsOf(sim: Sim, p: PlayerId) {
+  const mine = sim.buildings.filter((b) => b.owner === sim.lead[p] && central(b.kind) && b.hp > 0 && b.progress >= 1);
+  return [...mine.filter((b) => b.kind === "town"), ...mine.filter((b) => b.kind !== "town")];
+}
+
+/** A player's first Hall, or failing that a finished Castle. */
+export function hallOf(sim: Sim, p: PlayerId): Building | undefined {
+  return hallsOf(sim, p)[0];
 }
 
 export function livingTown(sim: Sim, p: PlayerId) {
@@ -1883,7 +1888,7 @@ function stepBuildings(sim: Sim, dt: number) {
       if (b.queue[0]!.left <= 0) {
         const kind = b.queue[0]!.kind;
         b.queue.shift();
-        const preferY = isNorth(b.owner) ? b.ty + spec.h + 0.2 : b.ty - 0.2;
+        const preferY = topHalf(b.owner) ? b.ty + spec.h + 0.2 : b.ty - 0.2;
         let made: Unit | null = null;
         if (naval(kind)) {
           const at = mooring(sim, { owner: b.owner, kind }, b.tx + spec.w / 2, preferY, b.tx, b.ty, spec.w, spec.h, true);
@@ -1893,7 +1898,7 @@ function stepBuildings(sim: Sim, dt: number) {
           const sx = spot?.x ?? b.tx + spec.w / 2;
           const sy = spot?.y ?? preferY;
           made = spawnUnit(sim, b.owner, kind, sx, sy);
-          const toward = isNorth(b.owner) ? 1.4 : -1.4;
+          const toward = topHalf(b.owner) ? 1.4 : -1.4;
           made.order = { t: "move", x: sx, y: sy + toward, hunt: false };
         }
         if (made) {
@@ -2552,14 +2557,19 @@ export function placeReason(sim: Sim, p: PlayerId, kind: BuildingKind, tx: numbe
     for (let y = ty; y < ty + spec.h; y++) for (let x = tx; x < tx + spec.w; x++) if (!sim.explored[p][y * COLS + x]) return "Explore there first";
   }
   // (on a crowded map the ground halfway between two Halls is split: your half stays yours)
+  // (only a finished Hall or Castle holds ground: a foundation does not)
   let home = Infinity;
-  for (const o of sim.buildings) if (o.hp > 0 && central(o.kind) && allied(sim, p, o.owner)) home = Math.min(home, rectGap(tx, ty, spec.w, spec.h, o));
+  for (const o of sim.buildings) if (o.hp > 0 && o.progress >= 1 && central(o.kind) && allied(sim, p, o.owner)) home = Math.min(home, rectGap(tx, ty, spec.w, spec.h, o));
   const rival = sim.buildings.find((o) => {
-    if (o.hp <= 0 || !central(o.kind) || allied(sim, p, o.owner)) return false;
+    if (o.hp <= 0 || o.progress < 1 || !central(o.kind) || allied(sim, p, o.owner)) return false;
     const gap = rectGap(tx, ty, spec.w, spec.h, o);
     return gap < NO_BUILD && gap < home;
   });
   if (rival) return `Too close to ${SEATS[rival.owner].name}'s ${BUILDINGS[rival.kind].name}`;
+  // a new Hall opens new ground: not hard by another one (or one going up)
+  if (kind === "town" && sim.buildings.some((o) => o.hp > 0 && o.kind === "town" && rectGap(tx, ty, spec.w, spec.h, o) < HALL_GAP)) {
+    return `Halls stand ${HALL_GAP} tiles apart`;
+  }
   // a foundation cannot be dropped on top of the other player's people
   if (sim.units.some((u) => !allied(sim, p, u.owner) && u.hp > 0 && !naval(u.kind) && u.x >= tx && u.y >= ty && u.x < tx + spec.w && u.y < ty + spec.h)) {
     return "Someone is standing there";
@@ -2882,7 +2892,10 @@ export function aiTryBuild(sim: Sim, p: PlayerId, kind: BuildingKind, near?: { x
 }
 
 export function focusHall(sim: Sim, p: PlayerId) {
-  const hall = hallOf(sim, p);
+  // the Hall (or Castle) picked, if one is: the Hall button goes round them all
+  const id = sim.sel[p].building;
+  const picked = id ? buildingById(sim, id) : undefined;
+  const hall = picked && hallsOf(sim, p).includes(picked) ? picked : hallOf(sim, p);
   if (!hall) return;
   const spec = BUILDINGS[hall.kind];
   const v = sim.view[p];
@@ -2891,7 +2904,7 @@ export function focusHall(sim: Sim, p: PlayerId) {
   const cx = hall.tx + spec.w / 2;
   const cy = hall.ty + spec.h / 2;
   sim.cam[p].x = cx;
-  sim.cam[p].y = isNorth(sim.lead[p]) ? cy + tilesH * 0.12 : cy - tilesH * 0.12;
+  sim.cam[p].y = topHalf(sim.lead[p]) ? cy + tilesH * 0.12 : cy - tilesH * 0.12;
   clampCam(sim, p);
 }
 

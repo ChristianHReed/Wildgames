@@ -1,5 +1,6 @@
 // The two help pages: how to play, and how to add the game to a phone, tablet or computer.
 
+import { HALL_GAP } from "../game/content";
 import { roadmap } from "./roadmap";
 // Shared by the painted and the 3D game; each passes in its own web address and name.
 
@@ -50,6 +51,7 @@ ${roadmap()}
 <ul>
 <li>Tap your Hall to move from the <b>Village</b> to the <b>Town</b> age (needs a Barracks or Dock), then to the <b>Castle</b> age (needs a Smithy). Each age opens new buildings, units and upgrades.</li>
 <li>Upgrades are at the Storehouse, Smithy, Barracks, Range, Stable and Dock.</li>
+<li>From the Town age Folk can raise another <b>Hall</b> (Expand ▸), at least ${HALL_GAP} tiles from any other: it trains Folk, takes in what is gathered, houses 5 more and keeps you in the game. Press <b>Hall</b> again to go round your Halls.</li>
 <li>In the Castle age Folk can build a <b>Castle</b>: a fortress that trains Folk and soldiers, takes in what is gathered and keeps you in the game even if your Hall falls.</li>
 </ul></details>
 <details><summary>Armies and who beats whom</summary>
@@ -81,6 +83,7 @@ ${roadmap()}
 <li><b>Win</b> by being the last side with a Hall or Castle standing. The end screen shows how each kingdom did.</li>
 <li>Your game is kept as you play: <b>Resume game</b> on the home page picks it up again. Pause to save a game of your own.</li>
 </ul></details>
+<p class="credits">Sounds: Kenney (kenney.nl), "Medieval sound effects" by Ben Jaszczak &amp; Brian Nelson, and tinysized SFX (OpenGameArt), all free to use (CC0).</p>
 </div>`;
 }
 

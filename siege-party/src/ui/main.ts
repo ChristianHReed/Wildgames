@@ -13,6 +13,7 @@ import { soundscape } from "./sound";
 import { compactSaves, forget, keptSize, loadGame, retire, saveGame, savedInfo, setMade, when, type Slot } from "./save";
 import { roadmap } from "./roadmap";
 import { chatHeard, chatShown, clean, initChat, type Line } from "./chat";
+import { fitUi } from "./fit";
 import { VERSION, newsList, updated, versionLine } from "./version";
 import { worldLine } from "./weather";
 import { howToPlay, installPage, standalone } from "./guide";
@@ -127,6 +128,8 @@ function layout() {
   document.body.classList.toggle("turned", turned);
   stage.style.width = `${turned ? vh : vw}px`;
   stage.style.height = `${turned ? vw : vh}px`;
+  // bigger controls on a big screen (before the maps are measured: the controls take their share)
+  fitUi(stage, IDS.map((p) => $(`#p${p}`)));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   for (const q of panels) {
     const box = q.canvas.parentElement!;
@@ -146,7 +149,8 @@ function layout() {
       q.mini.width = COLS;
       q.mini.height = ROWS;
     }
-    const fit = Math.min(68 / COLS, 84 / ROWS);
+    // (larger on a big screen, with the rest of the controls)
+    const fit = Math.min(68 / COLS, 84 / ROWS) * (Number(q.mini.closest<HTMLElement>(".panel")?.style.getPropertyValue("--hud")) || 1);
     q.mini.style.width = `${Math.round(COLS * fit) + 4}px`;
     q.mini.style.height = `${Math.round(ROWS * fit) + 4}px`;
   }

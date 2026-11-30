@@ -297,10 +297,11 @@ export function resample(raw: Tile[], w: number, h: number, toW: number, toH: nu
   return out;
 }
 
-export function scaleBases(b: Bases, w: number, h: number, toW: number, toH: number): Bases {
-  return b.map((s, seat) =>
-    clampBase({ x: Math.round(((s.x + 1.5) * toW) / w - 1.5), y: Math.round(((s.y + 1.5) * toH) / h - 1.5) }, seat, b.length),
-  );
+export function scaleBases(b: Bases, w: number, h: number, toW: number, toH: number, free = false): Bases {
+  return b.map((s, seat) => {
+    const at = { x: Math.round(((s.x + 1.5) * toW) / w - 1.5), y: Math.round(((s.y + 1.5) * toH) / h - 1.5) };
+    return free ? onMap(at) : clampBase(at, seat, b.length);
+  });
 }
 
 /** How many bases a map is laid out with for this many players: two, four, or one each from five up. */
@@ -340,6 +341,44 @@ export function clampBase(s: Spot, seat: number, count: number): Spot {
   const y0 = isNorth(seat) ? 3 : HALF + 8;
   const y1 = isNorth(seat) ? HALF - 11 : ROWS - 6;
   return { x: Math.max(x0, Math.min(x1, Math.round(s.x))), y: Math.max(y0, Math.min(y1, Math.round(s.y))) };
+}
+
+/** Keeps a Hall on the map with room for its first cottages: on a map without fair sides a Hall may go anywhere. */
+export function onMap(s: Spot): Spot {
+  return { x: Math.max(5, Math.min(COLS - 8, Math.round(s.x))), y: Math.max(3, Math.min(ROWS - 6, Math.round(s.y))) };
+}
+
+/** whether a Hall at this spot stands in the top half of the map (and so faces down it) */
+export const topSpot = (s: Spot) => s.y + 1.5 < ROWS / 2;
+
+/** whether the Halls of a map may stand anywhere: two to four players, without fair sides (five or more keep to their columns) */
+export const freeBases = (mirror: boolean, count: number) => !mirror && count <= 4;
+
+/**
+ * Each player's own part of the map, as the seat of each tile: where Halls keep to their own parts
+ * (`fixed`) the map is cut into halves, quarters or columns; otherwise each tile belongs to the nearest Hall.
+ */
+export function zonesOf(bases: Bases, fixed: boolean): Int8Array {
+  const count = bases.length;
+  const zone = new Int8Array(COLS * ROWS);
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      let seat = 0;
+      if (fixed) {
+        const top = y < ROWS / 2;
+        if (count > 4) seat = Array.from({ length: count }, (_, k) => k).find((k) => isNorth(k) === top && x >= column(k, count)[0] && x < column(k, count)[1]) ?? 0;
+        else if (count > 2) seat = Array.from({ length: count }, (_, k) => k).find((k) => isNorth(k) === top && isLeft(k) === x < COLS / 2) ?? 0;
+        else seat = top ? 1 : 0;
+      } else {
+        let best = Infinity;
+        bases.forEach((b, k) => {
+          const d = Math.hypot(x - (b.x + 1), y - (b.y + 1));
+          if (d < best) [best, seat] = [d, k];
+        });
+      }
+      zone[y * COLS + x] = seat;
+    }
+  return zone;
 }
 
 /** The matching spot in another seat's part of a mirrored map. `from` and `to` are seats. */
@@ -466,17 +505,24 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
   const four = count > 2;
   const five = count > 4;
   const t = raw.slice();
-  const clamped = wanted.map((s, seat) => clampBase(s, seat, count));
+  // on a fair map each Hall keeps to its own part; on any other it may stand anywhere
+  const free = freeBases(mirror, count);
+  const clamped = wanted.map((s, seat) => (free ? onMap(s) : clampBase(s, seat, count)));
   const bases = mirror ? evenBases(clamped[lead(count)]!, count) : clamped;
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
-  const areas = bases.map((base, seat) => ({
-    base,
-    f: isNorth(seat) ? 1 : -1,
-    x0: five ? column(seat, count)[0] : four && !isLeft(seat) ? MIDX : 0,
-    x1: five ? column(seat, count)[1] : four && isLeft(seat) ? MIDX : COLS,
-    y0: isNorth(seat) ? 0 : HALF,
-    y1: isNorth(seat) ? HALF : ROWS,
-  }));
+  const zone = zonesOf(bases, !free);
+  const areas = bases.map((base, seat) => {
+    let x0 = COLS, x1 = 0, y0 = ROWS, y1 = 0;
+    for (let i = 0; i < zone.length; i++) {
+      if (zone[i] !== seat) continue;
+      const x = i % COLS;
+      const y = (i - x) / COLS;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+    }
+    // f: which way the Hall faces, down the map from the top half or up it from the bottom
+    return { base, seat, f: (free ? topSpot(base) : isNorth(seat)) ? 1 : -1, x0, x1: Math.max(x0, x1), y0, y1: Math.max(y0, y1) };
+  });
+  const own = (a: { seat: number }, x: number, y: number) => inside(x, y) && zone[y * COLS + x] === a.seat;
   type Area = (typeof areas)[number];
   let seed = 7919;
   const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -492,8 +538,10 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
   const wx = five ? 2 : 3;
   const channel = (x: number, y: number) => {
     if (!water.moat) return false;
-    const a = areas.find((o) => x >= o.x0 && x < o.x1 && y >= o.y0 && y < o.y1);
-    return !!a && ((a.y0 > 0 && y < a.y0 + wy) || (a.y1 < ROWS && y >= a.y1 - wy) || (a.x0 > 0 && x < a.x0 + wx) || (a.x1 < COLS && x >= a.x1 - wx));
+    // within a few tiles of the edge of its player's part: the tile that far off belongs to someone else
+    const z = zone[y * COLS + x];
+    const other = (nx: number, ny: number) => inside(nx, ny) && zone[ny * COLS + nx] !== z;
+    return other(x, y - wy) || other(x, y + wy) || other(x - wx, y) || other(x + wx, y);
   };
   const flood = () => {
     if (water.moat) for (let i = 0; i < t.length; i++) if (channel(i % COLS, Math.floor(i / COLS))) t[i] = "~";
@@ -503,14 +551,14 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
   const blob = (cx: number, cy: number, r: number, c: Tile, a: Area) => {
     for (let y = Math.floor(cy - r); y <= cy + r; y++)
       for (let x = Math.floor(cx - r); x <= cx + r; x++) {
-        if (!inside(x, y) || x < a.x0 || x >= a.x1 || y < a.y0 || y >= a.y1 || Math.hypot(x - cx, y - cy) > r + 0.3) continue;
+        if (!own(a, x, y) || Math.hypot(x - cx, y - cy) > r + 0.3) continue;
         if (clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y) && !sea(t[y * COLS + x]!)) t[y * COLS + x] = c;
       }
   };
   const tally = (c: Tile, a: Area, near?: number) => {
     let n = 0;
     for (let y = a.y0; y < a.y1; y++)
-      for (let x = a.x0; x < a.x1; x++) if (t[y * COLS + x] === c && (!near || dist(x, y, a.base) <= near)) n++;
+      for (let x = a.x0; x < a.x1; x++) if (t[y * COLS + x] === c && own(a, x, y) && (!near || dist(x, y, a.base) <= near)) n++;
     return n;
   };
 
@@ -527,7 +575,7 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
       if (tally(s.c, a, 15) >= s.need) continue;
       for (const [dx, dy, r] of s.at) {
         const cx = a.base.x + 1 + dx;
-        const flip = cx < a.x0 + 2 || cx > a.x1 - 3 ? -1 : 1;
+        const flip = !own(a, cx - 2, a.base.y + 1 + dy * a.f) || !own(a, cx + 2, a.base.y + 1 + dy * a.f) ? -1 : 1;
         blob(a.base.x + 1 + dx * flip, a.base.y + 1 + dy * a.f, r, s.c, a);
       }
     }
@@ -535,7 +583,7 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
       for (let tries = 0; tries < 80 && tally(c, a) < need; tries++) {
         const x = a.x0 + 2 + Math.floor(rand() * (a.x1 - a.x0 - 4));
         const y = a.y0 + 3 + Math.floor(rand() * (a.y1 - a.y0 - 6));
-        if (open(t[y * COLS + x]!) && dist(x, y, a.base) > 12) blob(x, y, c === "T" ? 2.8 : 1.3, c, a);
+        if (own(a, x, y) && open(t[y * COLS + x]!) && dist(x, y, a.base) > 12) blob(x, y, c === "T" ? 2.8 : 1.3, c, a);
       }
     }
   }
@@ -549,7 +597,7 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
       for (let y = a.y0 + 1; y < a.y1 - 2; y++)
         for (let x = a.x0 + 1; x < a.x1 - 1; x++) {
           const i = y * COLS + x;
-          if (t[i] !== c && !resource(t[i]!) && !sea(t[i]!) && clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y)) spots.push({ i, d: dist(x, y, a.base) });
+          if (own(a, x, y) && t[i] !== c && !resource(t[i]!) && !sea(t[i]!) && clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y)) spots.push({ i, d: dist(x, y, a.base) });
         }
       spots.sort((m, n) => m.d - n.d);
       for (const spot of spots) {
@@ -607,7 +655,7 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
   const has = (a: Area, i: number) => {
     const x = i % COLS;
     const y = Math.floor(i / COLS);
-    return x >= a.x0 && x < a.x1 && y >= a.y0 && y < a.y1;
+    return own(a, x, y);
   };
   for (const a of worked) {
     for (const c of ["T", "B", "G", "S"] as const) carve(front(a), (i) => t[i] === c && has(a, i), mirror ? (i) => has(a, i) : undefined);
