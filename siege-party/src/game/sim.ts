@@ -10,10 +10,10 @@ import {
   GATHER,
   ROWS,
   START_RES,
+  keeps,
   UNITS,
   canAfford,
   pay,
-  refund,
   type BuildingKind,
   type Res,
   type UnitKind,
@@ -177,6 +177,8 @@ export type SideSnap = {
   stone: number;
   pop: number;
   cap: number;
+  /** how much of each good the stores keep */
+  keep: number;
   army: number;
   armyCap: number;
   place: BuildingKind | null;
@@ -421,6 +423,36 @@ export function has(sim: Sim, p: PlayerId, tech: TechKind) {
 /** 1 Village, 2 Town, 3 Castle */
 export function ageOf(sim: Sim, p: PlayerId) {
   return has(sim, p, "age3") ? 3 : has(sim, p, "age2") ? 2 : 1;
+}
+
+/** How much of each good a kingdom's stores keep: its Halls (more each age), Castles and Storehouses. */
+export function keepOf(sim: Sim, p: PlayerId) {
+  const lead = sim.lead[p];
+  const age = ageOf(sim, lead);
+  let n = 0;
+  for (const b of sim.buildings) if (b.owner === lead && b.hp > 0 && b.progress >= 1) n += keeps(b.kind, age);
+  return n;
+}
+
+/** How much more of a good there is room for. (A stock can sit above the limit, after a store is lost: then there is none.) */
+export function roomFor(sim: Sim, p: PlayerId, good: Res) {
+  return Math.max(0, Math.floor(keepOf(sim, p) - sim.res[p][good]));
+}
+
+/** Gives back what was paid, as far as there is room for it: what does not fit is lost. */
+function giveBack(sim: Sim, p: PlayerId, cost: Cost) {
+  const keep = keepOf(sim, p);
+  const res = sim.res[p];
+  for (const k of Object.keys(cost) as Res[]) res[k] = Math.max(res[k], Math.min(keep, res[k] + (cost[k] ?? 0)));
+}
+
+/** Tells a kingdom its store of a good is full (once a while, not every moment Folk wait). */
+function fullNote(sim: Sim, p: PlayerId, good: Res, x: number, y: number) {
+  const text = `No room for more ${good}: build a Storehouse, or spend some`;
+  const now = sim.note[p];
+  if (now && now.text === text && now.t > 0.6) return;
+  setNote(sim, p, text);
+  floatText(sim, x, y, "full", "#e0705a");
 }
 
 const SOLDIERS: UnitKind[] = ["militia", "archer", "rider", "ram"];
@@ -1239,7 +1271,7 @@ export function floatText(sim: Sim, x: number, y: number, text: string, color: s
 function destroyBuilding(sim: Sim, b: Building) {
   b.hp = 0;
   sim.mapVer++;
-  for (const q of b.queue) refund(sim.res[b.owner], unitCost(sim, b.owner, q.kind));
+  for (const q of b.queue) giveBack(sim, b.owner, unitCost(sim, b.owner, q.kind));
   b.queue = [];
   if (b.kind === "farm") {
     sim.nodes = sim.nodes.filter((n) => !(n.farm && n.x === b.tx && n.y === b.ty));
@@ -1697,11 +1729,21 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
     const size = BUILDINGS[hall.kind];
     if (distToRect(u.x, u.y, hall.tx, hall.ty, size.w, size.h) < (ship ? 1.2 : REACH)) {
       if (u.carryType && u.carry > 0) {
-        const amt = Math.round(u.carry);
-        sim.res[u.owner][u.carryType] += amt;
-        sim.stats[u.owner].gathered[u.carryType] += amt;
-        floatText(sim, u.x, u.y, `+${amt}`, "#e2b045");
-        ping(sim, "coin");
+        // into the stores, as far as there is room
+        const load = Math.round(u.carry);
+        const amt = Math.min(load, roomFor(sim, u.owner, u.carryType));
+        if (amt > 0) {
+          sim.res[u.owner][u.carryType] += amt;
+          sim.stats[u.owner].gathered[u.carryType] += amt;
+          floatText(sim, u.x, u.y, `+${amt}`, "#e2b045");
+          ping(sim, "coin");
+        }
+        if (load > amt) {
+          // no room for the rest: wait here with it until there is (a new Storehouse, or some spent)
+          u.carry = load - amt;
+          fullNote(sim, u.owner, u.carryType, u.x, u.y);
+          return;
+        }
       }
       u.carry = 0;
       const backId = u.order.node;
@@ -2816,11 +2858,13 @@ export function trade(sim: Sim, p: PlayerId, good: Good, buy: boolean) {
   const res = sim.res[p];
   if (buy) {
     if (res.gold < q.buy) return setNote(sim, p, `Need ${q.buy} gold`);
+    if (roomFor(sim, p, good) < 100) return setNote(sim, p, `No room for 100 more ${good}: build a Storehouse`);
     res.gold -= q.buy;
     res[good] += 100;
     sim.prices[p][good] = Math.min(450, sim.prices[p][good] + 7);
   } else {
     if (res[good] < 100) return setNote(sim, p, `Need 100 ${good} to sell`);
+    if (roomFor(sim, p, "gold") < q.sell) return setNote(sim, p, "No room for more gold: build a Storehouse");
     res[good] -= 100;
     res.gold += q.sell;
     sim.prices[p][good] = Math.max(20, sim.prices[p][good] - 7);
@@ -2858,11 +2902,11 @@ export function demolish(sim: Sim, p: PlayerId) {
   const id = sim.sel[p].building;
   const b = id ? buildingById(sim, id) : undefined;
   if (!b || b.owner !== sim.lead[p] || b.kind === "town") return;
-  if (b.progress < 1) refund(sim.res[p], BUILDINGS[b.kind].cost);
-  for (const q of b.queue) refund(sim.res[p], unitCost(sim, p, q.kind));
+  if (b.progress < 1) giveBack(sim, p, BUILDINGS[b.kind].cost);
+  for (const q of b.queue) giveBack(sim, p, unitCost(sim, p, q.kind));
   b.queue = [];
-  if (b.research) refund(sim.res[p], TECHS[b.research.tech].cost);
-  if (b.upgrade) refund(sim.res[p], BUILDINGS.manor.cost);
+  if (b.research) giveBack(sim, p, TECHS[b.research.tech].cost);
+  if (b.upgrade) giveBack(sim, p, BUILDINGS.manor.cost);
   destroyBuilding(sim, b);
   sim.buildings = sim.buildings.filter((o) => o !== b);
   sim.sel[p] = { units: [], building: null };
@@ -3061,6 +3105,7 @@ function sideSnap(sim: Sim, p: PlayerId): SideSnap {
     stone: Math.floor(sim.res[p].stone),
     pop: popUsed(sim, p),
     cap: popCap(sim, p),
+    keep: keepOf(sim, p),
     army: armyUsed(sim, p),
     armyCap: armyCap(sim, p),
     place: placing,

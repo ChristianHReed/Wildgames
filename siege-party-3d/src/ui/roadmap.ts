@@ -2,7 +2,7 @@
 // opens. The lists and costs come from the game's own rules, so they stay right as the game changes.
 // Given a game in play, it also shows where that kingdom is and what it still needs.
 
-import { AGES, BUILDINGS, TECHS, UNITS, type BuildingKind, type Cost, type TechKind, type UnitKind } from "../game/content";
+import { AGES, BUILDINGS, TECHS, UNITS, type BuildingKind, type Cost, type TechKind, type UnitKind, HALL_KEEPS, KEEPS } from "../game/content";
 import { ageOf, hasComplete, type PlayerId, type Sim } from "../game/sim";
 
 const RES = ["food", "wood", "gold", "stone"] as const;
@@ -19,6 +19,7 @@ const PLAN: Record<1 | 2 | 3, { aim: string; steps: string[] }> = {
       "A Storehouse by the nearest wood; send most new Folk to chop.",
       "Build a Cottage whenever you are within 2 of your people limit.",
       "Research Tools at the Storehouse: everyone gathers faster.",
+      `Watch your stores: the Hall keeps ${HALL_KEEPS[1]} of each good; each Storehouse adds ${KEEPS.store}.`,
       "Build a Barracks (or a Dock on a water map), train a few Levies, and save up for the Town age.",
     ],
   },
@@ -31,7 +32,7 @@ const PLAN: Record<1 | 2 | 3, { aim: string; steps: string[] }> = {
       "Guard the way in with Towers and Stone walls; enlarge Cottages into Manors for room.",
       "Raise a second Hall (Expand) by far-off wood, gold or stone: more Folk at once, a shorter walk, and a spare should one fall.",
       "On a water map, Galleys hold the sea and Oak hulls toughen them.",
-      "Save up for the Castle age.",
+      `Save up for the Castle age (the Hall now keeps ${HALL_KEEPS[2]} of each; more Storehouses if you need room).`,
     ],
   },
   3: {

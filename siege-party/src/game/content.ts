@@ -495,6 +495,15 @@ export const GATHER: Record<"wood" | "food" | "gold" | "stone", number> = {
 export const FARM_RATE = 4.6;
 export const FISH_RATE = 6;
 
+/**
+ * How much of each good a kingdom's stores keep, building by building (only once built). A Hall
+ * holds enough for the next age, and more with each age; a Castle holds a great deal; every
+ * Storehouse adds some. What is gathered beyond that has nowhere to go: Folk wait with it.
+ */
+export const HALL_KEEPS = [0, 400, 650, 900];
+export const KEEPS: Partial<Record<BuildingKind, number>> = { castle: 1500, store: 250 };
+export const keeps = (kind: BuildingKind, age: number) => (kind === "town" ? HALL_KEEPS[Math.max(1, Math.min(3, age))]! : (KEEPS[kind] ?? 0));
+
 export const START_RES: Record<Res, number> = {
   food: 200,
   wood: 220,

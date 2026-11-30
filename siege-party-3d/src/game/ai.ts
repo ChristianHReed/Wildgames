@@ -1,6 +1,6 @@
 import { BUILDINGS, COLS, ROWS, GOODS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
 import { prey } from "./wild";
-import { IDS, ageOf, aiTryBuild, landOf, seaOf, shoresOf, orderBoard, orderUnload, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
+import { IDS, ageOf, aiTryBuild, keepOf, landOf, seaOf, shoresOf, orderBoard, orderUnload, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
 
 type Kind = Node["kind"];
 
@@ -118,7 +118,18 @@ export function aiThink(sim: Sim, p: PlayerId) {
   }
   const want: Record<Kind, number> = { food: 4, wood: 4, gold: 3, stone: 1 };
   const crew = level.folk;
-  const order: Kind[] = ["wood", "food", "gold", "stone"];
+  // a good whose store is full is no use gathering: those Folk go to something else
+  const limit = keepOf(sim, p);
+  const full = (k: Kind) => sim.res[p][k] >= limit - 15;
+  for (const u of folks) {
+    const k = job(u);
+    if (k && full(k) && (u.order.t === "gather" || (u.order.t === "drop" && u.carryType === k))) {
+      u.order = { t: "idle" };
+      tally[k] -= 1;
+    }
+  }
+  const order: Kind[] = ["wood", "food", "gold", "stone"].filter((k) => !full(k as Kind)) as Kind[];
+  if (!order.length) order.push("wood");
   const shortest = () => order.reduce((a, b) => (tally[a] / want[a] <= tally[b] / want[b] ? a : b));
   const lacking = order.find((k) => tally[k] === 0);
   if (lacking && folks.length >= 4 && !folks.some((u) => u.order.t === "idle")) {
@@ -167,7 +178,10 @@ export function aiThink(sim: Sim, p: PlayerId) {
       }
     }
     const navyRoom = 5;
+    // a store close to full: another Storehouse by home
+    const crowded = (["food", "wood", "gold", "stone"] as const).some((k) => sim.res[p][k] >= limit * 0.85);
     if (popUsed(sim, p) >= popCap(sim, p) - 2 && popCap(sim, p) < crew + 8) aiTryBuild(sim, p, "house");
+    else if (crowded && wood >= 80 && count("store") < 8) aiTryBuild(sim, p, "store");
     // more barracks when the soldiers have run out of room
     else if (count("barracks") && !mine.some((b) => b.kind === "barracks" && b.progress < 1) && armyUsed(sim, p) >= armyCap(sim, p) - 1 && armyCap(sim, p) < level.army + navyRoom && wood >= 190) aiTryBuild(sim, p, "barracks");
     else if (far) aiTryBuild(sim, p, "store", far);
@@ -189,6 +203,11 @@ export function aiThink(sim: Sim, p: PlayerId) {
   }
 
   for (const u of fishers) {
+    // with no room for more food the boats rest
+    if (full("food")) {
+      if (u.order.t === "gather" || u.order.t === "drop") u.order = { t: "idle" };
+      continue;
+    }
     if (u.order.t !== "idle") continue;
     let best: Node | null = null;
     let bd = 1e9;
@@ -220,7 +239,7 @@ export function aiThink(sim: Sim, p: PlayerId) {
   // at the market: sell what there is far too much of for what is running short
   if (mine.some((o) => o.kind === "market" && o.progress >= 1)) {
     const res = sim.res[p];
-    const rich = GOODS.filter((g) => res[g] > 900).sort((x, y) => res[y] - res[x])[0];
+    const rich = GOODS.filter((g) => res[g] > Math.min(900, limit * 0.85)).sort((x, y) => res[y] - res[x])[0];
     const poor = GOODS.filter((g) => res[g] < 150).sort((x, y) => res[x] - res[y])[0];
     if (rich) trade(sim, p, rich, false);
     if (poor && res.gold > quote(sim, p, poor).buy + 150) trade(sim, p, poor, true);

@@ -1,5 +1,5 @@
 import { playSfx, resumeAudio, setMuted, unlockAudio } from "../game/audio";
-import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, LEVELS, MAX_SEATS, ROWS, SEATS, SIZE, TECHS, isNorth, UNITS, canAfford, type Cost, type TechKind, type UnitKind, type BuildingKind } from "../game/content";
+import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, keeps, LEVELS, MAX_SEATS, ROWS, SEATS, SIZE, TECHS, isNorth, UNITS, canAfford, type Cost, type TechKind, type UnitKind, type BuildingKind } from "../game/content";
 import { bigMin } from "../game/mapgen";
 import { act, type Cmd, type Group } from "../game/commands";
 import {
@@ -356,11 +356,18 @@ const cost = (c: Cost) => Object.entries(c).map(([k, v]) => `<i class="${k}">${v
 function hud(p: PlayerId, s: SideSnap) {
   const q = panels[p]!;
   const idle = sim.units.filter((u) => u.owner === sim.lead[p] && (u.kind === "villager" || u.kind === "fisher") && u.order.t === "idle").length;
-  const resKey = [s.food, s.wood, s.gold, s.stone, s.pop, s.cap, s.army, s.armyCap, s.age].join();
+  const resKey = [s.food, s.wood, s.gold, s.stone, s.keep, s.pop, s.cap, s.army, s.armyCap, s.age].join();
   if (resKey !== q.resKey) {
     q.resKey = resKey;
     q.res.innerHTML =
-      (["food", "wood", "gold", "stone"] as const).map((k) => `<span><i class="${k}">${k}</i> ${s[k]}</span>`).join("") +
+      // each good, with how much the stores keep once it is getting full
+      (["food", "wood", "gold", "stone"] as const)
+        .map((k) => {
+          const full = s[k] >= s.keep;
+          const near = s[k] >= s.keep * 0.75;
+          return `<span class="${full ? "full" : near ? "near" : ""}" title="${k}: ${s[k]} of ${s.keep} your stores keep${full ? " (full)" : ""}"><i class="${k}">${k}</i> ${s[k]}${near ? `<small>/${s.keep}</small>` : ""}</span>`;
+        })
+        .join("") +
       `<span title="Folk / room in homes"><i>folk</i> ${s.pop}/${s.cap}</span><span title="soldiers / room in barracks"><i>army</i> ${s.army}/${s.armyCap}</span><span class="age" title="${AGES[s.age]} age">${"I".repeat(s.age)}</span>`;
   }
   const b = sim.buildings.find((o) => o.id === sim.sel[p].building);
@@ -395,7 +402,7 @@ function hud(p: PlayerId, s: SideSnap) {
       const next = upgrades.find((k) => !sim.tech[p].includes(k));
       if (next) {
         const missing = TECHS[next].needs && !TECHS[next].needs!.some((k) => hasComplete(sim, p, k));
-        info = `${AGES[s.age]} age. ${TECHS[next].name} ${missing ? `needs a ${TECHS[next].needs!.map((k) => BUILDINGS[k].name.toLowerCase()).join(" or ")}` : TECHS[next].effect}`;
+        info = `${AGES[s.age]} age, keeps ${keeps("town", s.age)} of each good. ${TECHS[next].name} ${missing ? `needs a ${TECHS[next].needs!.map((k) => BUILDINGS[k].name.toLowerCase()).join(" or ")}` : TECHS[next].effect}`;
         info += b.rally ? ". Tap the Hall to clear the flag." : ". Tap the map: new Folk go there.";
       } else info = `Castle age · health ${s.hp}`;
     } else if (b.upgrade) info += ` · becoming a manor, ${Math.ceil(b.upgrade.left)}s`;
@@ -405,7 +412,8 @@ function hud(p: PlayerId, s: SideSnap) {
         return `${g} ${each.buy}/${each.sell}`;
       }).join(" · ");
       info = q.mkt === 1 ? "Sell 100 at a time for gold. The more you sell, the less it fetches." : q.mkt === 2 ? "Buy 100 at a time with gold. The more you buy, the dearer it gets." : `Gold for 100, buy/sell: ${prices}`;
-    } else if (b.kind === "castle") info += ` · houses ${BUILDINGS.castle.pop} Folk and ${BUILDINGS.castle.room} soldiers`;
+    } else if (b.kind === "castle") info += ` · houses ${BUILDINGS.castle.pop} Folk and ${BUILDINGS.castle.room} soldiers, keeps ${keeps("castle", s.age)} of each good`;
+    else if (b.kind === "store") info += ` · keeps ${keeps("store", s.age)} more of each good (${s.keep} in all)`;
     else if (b.kind === "barracks" && !b.queue.length) info += ` · houses ${BUILDINGS.barracks.room} soldiers`;
     else if (b.kind === "house" || b.kind === "manor") info += ` · houses ${BUILDINGS[b.kind].pop}${b.kind === "house" ? ` · a manor houses ${BUILDINGS.manor.pop}` : ""}`;
     else if (b.kind === "gate") info += " · only your people pass";
