@@ -12,6 +12,7 @@ import { groundFrame } from "./ground";
 import { soundscape } from "./sound";
 import { compactSaves, forget, keptSize, loadGame, retire, saveGame, savedInfo, setMade, when, type Slot } from "./save";
 import { roadmap } from "./roadmap";
+import { chatHeard, chatShown, clean, initChat, type Line } from "./chat";
 import { VERSION, newsList, updated, versionLine } from "./version";
 import { worldLine } from "./weather";
 import { howToPlay, installPage, standalone } from "./guide";
@@ -790,6 +791,7 @@ function hostStart(plan: HostPlan) {
   remotes = plan.guests.map((g, i) => ({ link: g.link, seat: (coop ? count + i : i + 1) as PlayerId, memory: memory(sim) }));
   for (const r of remotes) {
     r.link.onMessage = (m) => {
+      if (m.t === "chat") return relay(r.seat, m.text, m.to === "allies" ? "allies" : "all");
       if (m.t !== "cmd" || !m.c) return;
       if (m.c.t === "pause") { togglePause(sim); flush(); }
       else act(sim, r.seat, m.c);
@@ -800,6 +802,7 @@ function hostStart(plan: HostPlan) {
       sim.ai[r.seat] = true;
       lastGame.setup.ai![r.seat] = true;
       for (const p of IDS) sim.note[p] = { text: `${SEATS[r.seat].name} left. The computer takes over.`, t: 5 };
+      relay(-1, `${SEATS[r.seat].name} left the game.`, "all");
     };
   }
   const ai = Array.from({ length: count }, (_, p) => (coop ? p > 0 : p >= people));
@@ -824,12 +827,54 @@ function guestStart(link: Link, first: any) {
         focusHall(sim, me);
       }
     } else if (m.t === "start") open(m);
+    else if (m.t === "chat") chatHeard({ from: Number(m.from) | 0, text: clean(m.text), to: m.to === "allies" ? "allies" : "all" });
     else if (m.t === "bye") toMenu("The host ended the game.");
   };
   link.onClose = () => toMenu("The connection to the host was lost.");
   open(first);
 }
 let needFocus = false;
+
+// ── chat, in an online game only: everything goes through the host to the players in this game
+/** when each player last said things, so nobody can flood the others: 3 messages in any 4 seconds */
+const lastSaid = new Map<number, number[]>();
+const SAY_MAX = 3;
+const SAY_SPAN = 4000;
+/** On the host: passes a message on to whoever it is for (everyone, or the sender's allies), and shows it here if it is for us. */
+function relay(from: number, text: unknown, to: "all" | "allies") {
+  if (sim.mode !== "online" || sim.phase === "menu") return;
+  const said = clean(text);
+  if (!said) return;
+  if (from >= 0) {
+    const now = performance.now();
+    const times = (lastSaid.get(from) ?? []).filter((t) => now - t < SAY_SPAN);
+    if (times.length >= SAY_MAX) {
+      // tell only the one sending, and only once while they are held back
+      if (times.length === SAY_MAX) {
+        times.push(now);
+        const slow: Line = { from: -1, text: "Too fast. Wait a moment before sending more.", to: "all" };
+        if (from === me) chatHeard(slow);
+        else remotes.find((r) => r.seat === from)?.link.send({ t: "chat", ...slow });
+      }
+      lastSaid.set(from, times);
+      return;
+    }
+    times.push(now);
+    lastSaid.set(from, times);
+  }
+  const line: Line = { from, text: said, to };
+  const reaches = (seat: number) => from < 0 || to === "all" || seat === from || allied(sim, from, seat);
+  for (const r of remotes) if (reaches(r.seat)) r.link.send({ t: "chat", ...line });
+  if (reaches(me)) chatHeard(line);
+}
+initChat({
+  sim: () => sim,
+  me: () => me,
+  send: (text, to) => {
+    if (hostLink) hostLink.send({ t: "chat", text, to });
+    else relay(me, text, to);
+  },
+});
 
 /** sounds made since the last update to the other devices */
 let heard: string[] = [];
@@ -1304,6 +1349,7 @@ function frame(now: number) {
   last = now;
   if (hostLink) guestTick(sim, dt);
   else for (let left = dt; left > 0; left -= 1 / 30) step(sim, Math.min(left, 1 / 30));
+  chatShown(sim.mode === "online" && sim.phase !== "menu");
   // keep the game every two minutes; a finished game isn't kept
   if (sim.phase === "play" && sim.clock - autoAt > 120) autoSave();
   if (sim.phase === "end" && autoAt >= 0) {

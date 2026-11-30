@@ -76,6 +76,7 @@ ${roadmap()}
 <details><summary>Friends, allies and winning</summary>
 <ul>
 <li>Play the computer, share one screen with up to 4, or play online on your own devices with friends anywhere.</li>
+<li>In an online game, <b>💬 Chat</b> (or Enter on a computer) sends a message or a quick word to the players in that game: to everyone, or to your allies only. There is no chat anywhere else, and nothing said is kept after the game.</li>
 <li>With 3 or more players, press <b>Allies</b> to ask, accept or end an alliance. Allies don't fight, share what they see, pass each other's gates and can win together.</li>
 <li><b>Win</b> by being the last side with a Hall or Castle standing. The end screen shows how each kingdom did.</li>
 <li>Your game is kept as you play: <b>Resume game</b> on the home page picks it up again. Pause to save a game of your own.</li>
