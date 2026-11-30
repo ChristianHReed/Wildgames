@@ -2,6 +2,7 @@
  * The ground in 3D: land as a raised plate with cut, low-poly coastlines (marching squares over the
  * tile centres), cliff walls down to the water, the sides of the board, and little things growing.
  */
+import { inRange, ridgeAt } from "../ridges";
 import { COLS, ROWS } from "../../game/content";
 import { GRID, terrainAt, nodeSpawns } from "../../game/map";
 import { hash } from "./mesh";
@@ -38,10 +39,10 @@ function reliefNow() {
     for (let x = 0; x < COLS; x++) {
       const t = terrainAt(x, y);
       const i = y * COLS + x;
-      if (t === "hill") mound[i] = 3.2;
+      // (a hill on a mountain's flank is its lower slope, shaped with the range)
+      if (t === "hill") mound[i] = inRange(x, y) ? 0 : 3.2;
       else if (t === "mountain") {
         mound[i] = 1.2;
-        raw[i] = 1.1 + hash(x, y, 71) * 1.1;
       } else if (t === "gorge") raw[i] = -1.3 - hash(x, y, 72) * 0.25;
       else if (t === "ford") raw[i] = -0.15;
       else if (t === "marsh" || t === "lava") raw[i] = -0.03;
@@ -84,8 +85,14 @@ export function reliefAt(x: number, z: number) {
   const i = iz * COLS + ix;
   const x1 = Math.min(COLS - 1, ix + 1) - ix;
   const z1 = (Math.min(ROWS - 1, iz + 1) - iz) * COLS;
-  return (r[i]! * (1 - ax) + r[i + x1]! * ax) * (1 - az) + (r[i + z1]! * (1 - ax) + r[i + z1 + x1]! * ax) * az;
+  const base = (r[i]! * (1 - ax) + r[i + x1]! * ax) * (1 - az) + (r[i + z1]! * (1 - ax) + r[i + z1 + x1]! * ax) * az;
+  // mountains: ridges and spurs rising out of the swell of the land
+  return base + RIDGE_H * ridgeAt(x, z);
 }
+/** how many strips each cell over the mountains is built in, each way */
+const FINE = 4;
+/** how high a mountain crest rises above its foot */
+const RIDGE_H = 3.2;
 /** how far the land dips where it meets the water, so the shore is a soft beach rather than a step */
 const BEVEL = 0.06;
 /** the height of the ground: the gentle unevenness and the lie of the land, dipping down to the beach at the water's edge */
@@ -350,17 +357,24 @@ export function buildGround(f: Field): Chunk[] {
   const LZ = latZ();
   const isLand = (i: number, j: number) => landAt(f.land, i, j);
   const shade = woodsNear(f);
+  /** cells built finer: all land, touching a mountain */
+  const fine = (i: number, j: number) => {
+    if (i < 0 || j < 0 || i >= LX - 1 || j >= LZ - 1) return false;
+    let mt = false;
+    for (const [a, b] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]] as const) {
+      if (!isLand(a, b)) return false;
+      if (inRange(tileOf(a, COLS), tileOf(b, ROWS))) mt = true;
+    }
+    return mt;
+  };
   const colourAt = (tx: number, ty: number, x: number, z: number): [number, number, number] => {
     const t = terrainAt(tx, ty);
     const n = hash(tx, ty, 7);
     let c: [number, number, number];
     const lift = reliefAt(tx + 0.5, ty + 0.5);
     if (t === "dirt") c = lerp3(DIRT, SAND, n * 0.4);
-    else if (t === "mountain") {
-      // grey-brown rock, snow on the high peaks
-      c = lerp3(ROCK_D, ROCK, n);
-      if (lift > 2.75) c = lerp3(c, SNOWCAP, Math.min(1, (lift - 2.75) * 3));
-    } else if (t === "gorge") c = lerp3(GORGE, GORGE_D, n * 0.5);
+    else if (t === "mountain" && !inRange(tx, ty)) c = lerp3(ROCK_D, ROCK, n);
+    else if (t === "gorge") c = lerp3(GORGE, GORGE_D, n * 0.5);
     else if (t === "rock") c = lerp3(GRAVEL, ROCK, n * 0.5);
     else if (t === "marsh") c = lerp3(MARSH, MARSH_POOL, hash(tx, ty, 77) < 0.3 ? 0.8 : n * 0.25);
     else if (t === "swamp") c = lerp3(SWAMP, SWAMP_SCUM, n * 0.6);
@@ -380,6 +394,13 @@ export function buildGround(f: Field): Chunk[] {
       // under and beside the trees the grass is a cooler, darker green
       const sh = shade[ty * COLS + tx]!;
       c = lerp3(c, [c[0] * 0.78, c[1] * 0.86, c[2] * 0.9], sh);
+      // a mountain range: grassy lower slopes giving way to grey-brown rock up high, snow on the crests
+      if (inRange(tx, ty)) {
+        const rg = ridgeAt(x, z);
+        const rocky = (t === "mountain" ? 1 : 0.55) * Math.min(1, Math.max(0, (rg - 0.2 + (n - 0.5) * 0.12) / 0.22));
+        c = lerp3(c, lerp3(ROCK_D, ROCK, n), rocky);
+        if (rg > 0.7) c = lerp3(c, SNOWCAP, Math.min(1, (rg - 0.7) * 8));
+      }
     }
     const k = 0.97 + n * 0.06;
     return [c[0] * k, c[1] * k, c[2] * k];
@@ -439,6 +460,47 @@ export function buildGround(f: Field): Chunk[] {
           const ls = cs.map(([a, b]) => isLand(a, b));
           const n = ls.filter(Boolean).length;
           if (n === 0) continue;
+          if (n === 4 && fine(i, j)) {
+            // over the mountains the ground is built finer, so their ridges and spurs show
+            const S = FINE;
+            const LXS = (LX - 1) * S + 1;
+            const h00 = heightAt(px(i), pz(j));
+            const h10 = heightAt(px(i + 1), pz(j));
+            const h01 = heightAt(px(i), pz(j + 1));
+            const h11 = heightAt(px(i + 1), pz(j + 1));
+            const ks: number[] = [];
+            for (let b = 0; b <= S; b++)
+              for (let a = 0; a <= S; a++) {
+                if ((a === 0 || a === S) && (b === 0 || b === S)) {
+                  ks.push(corner(i + a / S, j + b / S));
+                  continue;
+                }
+                const ta = a / S;
+                const tb = b / S;
+                const x = px(i) + (px(i + 1) - px(i)) * ta;
+                const z = pz(j) + (pz(j + 1) - pz(j)) * tb;
+                // along an edge shared with a cell that is not built finer, keep to its straight edge
+                let y: number;
+                if (b === 0 && !fine(i, j - 1)) y = h00 + (h10 - h00) * ta;
+                else if (b === S && !fine(i, j + 1)) y = h01 + (h11 - h01) * ta;
+                else if (a === 0 && !fine(i - 1, j)) y = h00 + (h01 - h00) * tb;
+                else if (a === S && !fine(i + 1, j)) y = h10 + (h11 - h10) * tb;
+                else y = heightAt(x, z);
+                const tx = Math.max(0, Math.min(COLS - 1, Math.floor(x)));
+                const tz = Math.max(0, Math.min(ROWS - 1, Math.floor(z)));
+                ks.push(vert(LX * LZ * 3 + (j * S + b) * LXS + i * S + a, x, y, z, colourAt(tx, tz, x, z)));
+              }
+            for (let b = 0; b < S; b++)
+              for (let a = 0; a < S; a++) {
+                const k0 = ks[b * (S + 1) + a]!;
+                const k1 = ks[b * (S + 1) + a + 1]!;
+                const k2 = ks[(b + 1) * (S + 1) + a + 1]!;
+                const k3 = ks[(b + 1) * (S + 1) + a]!;
+                if ((a + b) % 2) idx.push(k0, k1, k2, k0, k2, k3);
+                else idx.push(k0, k1, k3, k1, k2, k3);
+              }
+            continue;
+          }
           if (n === 4) {
             const k = cs.map(([a, b]) => corner(a, b));
             // split along the diagonal that keeps the facets pleasant

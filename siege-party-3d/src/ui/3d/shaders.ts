@@ -339,7 +339,8 @@ void main() {
   // each low-poly face catches the sun a little differently: the light sees the facets tilted more than they are
   vec2 uv = vW.xz / uMap;
   float inland = texture(uCoast, uv).g * 2.0;
-  vec3 n = normalize(mix(ng, vec3(0.0, 1.0, 0.0), 0.55));
+  // (high ground keeps more of its real slope, so the folds of the mountains show)
+  vec3 n = normalize(mix(ng, vec3(0.0, 1.0, 0.0), mix(0.55, 0.15, smoothstep(0.5, 1.2, vW.y))));
   if (!shelf) {
     // (less so where the land dips to the beach, which is already a slope)
     vec2 g = ng.xz / ng.y * mix(1.0, 3.5, smoothstep(0.35, 0.7, inland));

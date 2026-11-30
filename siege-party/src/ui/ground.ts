@@ -5,6 +5,7 @@
  * tiles at the size it is shown, and kept. Nothing painted here has a top or bottom,
  * because north's view is turned round.
  */
+import { inRange, ridgeAt } from "./ridges";
 import { COLS, ROWS } from "../game/content";
 import { GRID, nodeSpawns, terrainAt } from "../game/map";
 
@@ -157,7 +158,8 @@ function prepare() {
       lava[i] = t === "lava" ? 1 : 0;
       ice[i] = t === "ice" ? 1 : 0;
       ford[i] = t === "ford" ? 1 : 0;
-      raised[i] = t === "hill" ? 1 : t === "mountain" ? 1.3 : 0;
+      // (hills on a mountain's flank are its lower slopes, shaped with the range itself)
+      raised[i] = t === "hill" ? (inRange(x - 2, y - 2) ? 0 : 1) : 0;
       for (let by = Math.max(0, (y >> 3) - 1); by <= Math.min(Math.ceil(FH / 8) - 1, (y >> 3) + 1); by++)
         for (let bx = Math.max(0, (x >> 3) - 1); bx <= Math.min(Math.ceil(FW / 8) - 1, (x >> 3) + 1); bx++) landNear[by * Math.ceil(FW / 8) + bx] = 1;
     }
@@ -534,21 +536,38 @@ function paint(tx: number, ty: number, res: number): HTMLCanvasElement {
           gr += (214 + peb * 6 + lap * 30 - gr) * fk;
           bl += (204 - peb * 30 + lap * 30 - bl) * fk;
         }
-        // mountains: grey rock, lit and shaded by its slopes, snow on the peaks, dark clefts
-        const mv = at(MT);
-        const mk2 = edge(mv, 0.3, 0.55);
-        if (mk2 > 0) {
-          const e = 0.3;
-          const gx = sample(MT, fx + e, fy) - sample(MT, fx - e, fy);
-          const gy = sample(MT, fx, fy + e) - sample(MT, fx, fy - e);
-          const lit = Math.max(-1, Math.min(1, -(gx * 0.8 + gy * 0.9) * 2.2));
-          const cleft = brush < 0.22 ? 0.65 : 1;
-          let mr = (124 + lit * 36) * cleft;
-          let mg = (114 + lit * 32) * cleft;
-          let mb = (102 + lit * 28) * cleft;
-          const snowy = ss(0.9, 0.99, mv + (brush - 0.5) * 0.2) * (0.6 + 0.3 * lit) * 0.6;
-          mr += (244 - mr) * snowy; mg += (246 - mg) * snowy; mb += (250 - mb) * snowy;
-          r += (mr - r) * mk2; gr += (mg - gr) * mk2; bl += (mb - bl) * mk2;
+        // mountain ranges: lit and shaded by the folds of the crest and its spurs; bare rock on the
+        // heights, grassy lower slopes, snow along the high crests
+        const mx = fx - 1.5;
+        const my = fy - 1.5;
+        const hgt = ridgeAt(mx, my);
+        if (hgt > 0.002) {
+          const mk2 = edge(at(MT), 0.3, 0.55);
+          const e = 0.11;
+          const gx = (ridgeAt(mx + e, my) - ridgeAt(mx - e, my)) / (2 * e);
+          const gy = (ridgeAt(mx, my + e) - ridgeAt(mx, my - e)) / (2 * e);
+          // the light comes from up and to the left, fairly low, so every fold shows
+          const S = 2.2;
+          const nl = Math.hypot(gx * S, gy * S, 1);
+          const lit = Math.max(-0.6, Math.min(0.5, (gx * S * 0.6 + gy * S * 0.68 + 0.42) / nl - 0.42));
+          // the grassy slopes: lit and shaded the same way, a little drier on the heights
+          const gk = 1 + lit * 0.9;
+          r = r * gk + hgt * 18; gr = gr * gk + hgt * 6; bl *= lit > 0 ? gk : 1 + lit * 0.6;
+          if (mk2 > 0) {
+            const grit = (brush - 0.5) * 10;
+            let mr = 132 + lit * 150 + hgt * 26 + grit;
+            let mg = 122 + lit * 140 + hgt * 22 + grit;
+            let mb = 108 + lit * 118 + hgt * 20 + grit;
+            // cool, bluish shade on the far sides
+            if (lit < 0) { mb += -lit * 40; mr += lit * 12; }
+            const snowy = ss(0.68, 0.74, hgt + (brush - 0.5) * 0.05) * (0.7 + 0.3 * Math.max(-1, Math.min(1, lit * 4)));
+            mr += (240 - mr) * snowy; mg += (243 - mg) * snowy; mb += (250 - mb) * snowy;
+            // rock gives way to grass down the slopes
+            const rocky2 = mk2 * ss(0.05, 0.3, hgt + (brush - 0.5) * 0.1);
+            r += (Math.max(30, Math.min(250, mr)) - r) * rocky2;
+            gr += (Math.max(30, Math.min(250, mg)) - gr) * rocky2;
+            bl += (Math.max(30, Math.min(250, mb)) - bl) * rocky2;
+          }
         }
         // gorges: a lit rim, steep banded walls going down into shadow, a thread of water at the bottom
         const gv = at(GO);
@@ -623,7 +642,7 @@ function details(g: G, x: number, y: number, ox: number, oy: number, res: number
   };
   if (t === "rock" || (t === "hill" && h < 0.12) || t === "mountain") {
     // scattered stones and scree
-    const n = t === "rock" ? 6 : t === "mountain" ? 3 : 1;
+    const n = t === "rock" ? 6 : 1;
     for (let k = 0; k < n; k++) {
       if (t === "rock" && hash(x, y, 300 + k) > 0.8) continue;
       stone(0.12 + hash(x, y, 310 + k) * 0.76, 0.12 + hash(x, y, 320 + k) * 0.76, 1.4 + hash(x, y, 330 + k) * (t === "rock" ? 2.6 : 1.6), ["#9a9284", "#b0a796", "#8a8174", "#a39a8a"][k % 4]!);

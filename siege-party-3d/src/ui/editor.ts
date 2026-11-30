@@ -2,7 +2,7 @@ import { PACKED, pack, unpack } from "./pack";
 import { COLS, ROWS, SEATS, SIZE, fitSize, setSize } from "../game/content";
 import { setMap } from "../game/map";
 import {
-  bigMin, classify, pictureSub, clampBase, evenBases, finishMap, freeBases, layoutFor, lead, mirrorSpot, onMap, randomMap, randomRaw, resample, scaleBases, suggestBases, zonesOf,
+  SUB, bigMin, classify, pictureBounds, pictureSub, clampBase, evenBases, finishMap, freeBases, layoutFor, lead, mirrorSpot, onMap, randomMap, randomRaw, resample, scaleBases, suggestBases, zonesOf,
   type Bases, type Extra, type Spot, type Tile,
 } from "../game/mapgen";
 
@@ -45,6 +45,34 @@ const store = (key: string, value: unknown) => {
   }
 };
 
+/**
+ * A map size of the given shape (width over length), about as big as the size picked on the home page:
+ * a map made from a picture keeps the picture's shape, so nothing in it is stretched or squashed.
+ */
+export function shapedSize(shape: number, area = chosen.w * chosen.h) {
+  let w = Math.sqrt(area * shape);
+  let h = Math.sqrt(area / shape);
+  // (within the limits, keeping the shape as far as they allow)
+  if (w < SIZE.minW) [w, h] = [SIZE.minW, SIZE.minW / shape];
+  if (h < SIZE.minH) [w, h] = [SIZE.minH * shape, SIZE.minH];
+  if (w > SIZE.maxW) [w, h] = [SIZE.maxW, SIZE.maxW / shape];
+  if (h > SIZE.maxH) [w, h] = [SIZE.maxH * shape, SIZE.maxH];
+  return fitSize(w, h);
+}
+
+/** The size a game is played at: a saved map keeps its own shape; bigger games may need more room. */
+function sizeFor(n: number) {
+  const s = inUse();
+  const least = bigMin(n);
+  let base = s && s.w && s.h ? shapedSize(s.w / s.h) : chosen;
+  // (at about the size it was made, exactly that size: nothing is resampled at all)
+  if (s && s.w && s.h && Math.abs(base.w * base.h - s.w * s.h) <= s.w * s.h * 0.08) base = { w: s.w, h: s.h };
+  if (n <= 4 || (base.w >= least.w && base.h >= least.h)) return base;
+  // grow, keeping the shape
+  const k = Math.max(least.w / base.w, least.h / base.h);
+  return s && s.w && s.h ? shapedSize(s.w / s.h, base.w * base.h * k * k) : { w: Math.max(base.w, least.w), h: Math.max(base.h, least.h) };
+}
+
 /** The saved picture map, stretched to the current size, with bases for this many players. */
 function fitted(s: Saved) {
   const w = s.w ?? SIZE.w;
@@ -71,6 +99,8 @@ export function chooseWater(on: boolean) {
 
 function apply() {
   const s = inUse();
+  const size = sizeFor(players);
+  if (size.w !== COLS || size.h !== ROWS) setSize(size.w, size.h);
   if (!s) return setMap(randomMap(players, seed, islands));
   const f = fitted(s);
   setMap(finishMap(f.raw, f.bases, f.mirror, f.extra));
@@ -85,9 +115,6 @@ export function newGame(n: number) {
 /** Load the current map laid out for this many players. */
 export function loadPlayers(n: number) {
   players = n;
-  const grow = n > 4;
-  const least = bigMin(n);
-  setSize(grow ? Math.max(chosen.w, least.w) : chosen.w, grow ? Math.max(chosen.h, least.h) : chosen.h);
   apply();
 }
 
@@ -96,7 +123,6 @@ export const mapSize = () => chosen;
 export function chooseSize(w: number, h: number) {
   const s = fitSize(w, h);
   chosen = s;
-  setSize(s.w, s.h);
   apply();
   store(SIZE_KEY, s);
 }
@@ -228,7 +254,7 @@ type Ui = {
   preview3d?: (canvas: HTMLCanvasElement) => Preview3d | null;
 };
 
-type Snap = { raw: string; bases: Bases };
+type Snap = { raw: string; bases: Bases; w: number; h: number };
 
 export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: Ui) {
   const root = document.createElement("div");
@@ -272,10 +298,12 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
     solid?.dispose();
     solid = null;
     target = -1;
+    // back to the size of the map that games will use
+    apply();
     closeEditor();
   };
 
-  const snap = (): Snap => ({ raw: raw!.join(""), bases: bases!.map((b) => ({ ...b })) });
+  const snap = (): Snap => ({ raw: raw!.join(""), bases: bases!.map((b) => ({ ...b })), w: COLS, h: ROWS });
   /** remember the map as it is, before a change */
   const remember = () => {
     if (!raw || !bases) return;
@@ -284,16 +312,38 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
     future.length = 0;
   };
   const restore = (s: Snap) => {
+    if (s.w !== COLS || s.h !== ROWS) setSize(s.w, s.h);
     raw = [...s.raw] as Tile[];
     bases = s.bases;
     dirty = true;
   };
 
-  /** Samples the picture, stretched to the shape of the game map. */
+  /** where in the picture the map is, leaving off any margin or frame */
+  const boundsOf = (img: HTMLImageElement) => {
+    const k = Math.min(1, 320 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(8, Math.round(img.width * k));
+    c.height = Math.max(8, Math.round(img.height * k));
+    const g = c.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return pictureBounds(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+  };
+  /** the picture without any plain margin or frame round it: its edges are the edges of the map */
+  let crop = { x: 0, y: 0, w: 1, h: 1 };
+  /** Samples the picture into a map of the picture's own shape. */
   function read() {
     if (!image) return;
+    remember();
+    const sideways = turns % 2 === 1;
+    const pw = crop.w * image.width;
+    const ph = crop.h * image.height;
+    const size = shapedSize(sideways ? ph / pw : pw / ph);
+    setSize(size.w, size.h);
     const c = document.createElement("canvas");
-    const sub = pictureSub();
+    // read no finer than the picture itself is drawn: enlarging it only blurs it, and hides the
+    // fine texture that shows where its mountains are
+    const native = Math.floor((sideways ? ph : pw) / COLS);
+    const sub = Math.max(SUB, Math.min(pictureSub(), native));
     c.width = COLS * sub;
     c.height = ROWS * sub;
     const g = c.getContext("2d", { willReadFrequently: true })!;
@@ -302,11 +352,9 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
     g.fillRect(0, 0, c.width, c.height);
     g.translate(c.width / 2, c.height / 2);
     g.rotate((turns * Math.PI) / 2);
-    const sideways = turns % 2 === 1;
     const w = sideways ? c.height : c.width;
     const h = sideways ? c.width : c.height;
-    g.drawImage(image, -w / 2, -h / 2, w, h);
-    remember();
+    g.drawImage(image, crop.x * image.width, crop.y * image.height, pw, ph, -w / 2, -h / 2, w, h);
     raw = classify(g.getImageData(0, 0, c.width, c.height).data);
     bases = suggestBases(raw, mirror, slots(), true);
     delete layouts[2];
@@ -319,6 +367,11 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
     remember();
     image = null;
     message = "";
+    if (kind !== "blank" && kind !== "random") {
+      const m = savedSlots[kind]!;
+      const size = m.w && m.h ? shapedSize(m.w / m.h) : chosen;
+      setSize(size.w, size.h);
+    } else setSize(chosen.w, chosen.h);
     if (kind === "blank") {
       raw = new Array<Tile>(COLS * ROWS).fill(".");
       bases = suggestBases(raw, mirror, slots());
@@ -356,7 +409,8 @@ export function mapEditor({ button, close: closeEditor, bigScreen, preview3d }: 
       img.onerror = fail;
       img.onload = () => {
         image = img;
-        turns = img.width > img.height ? 1 : 0;
+        crop = boundsOf(img);
+        turns = img.width * crop.w > img.height * crop.h ? 1 : 0;
         message = "";
         read();
         look.k = 1;

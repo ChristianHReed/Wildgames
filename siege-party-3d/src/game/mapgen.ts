@@ -39,6 +39,55 @@ export function classifyPixel(r: number, g: number, b: number): Tile {
   return ".";
 }
 
+/**
+ * The part of a picture that is the map: plain margins and straight frame lines round the edge are
+ * left off (as far as an eighth of the way in on each side), so the picture's edges become the
+ * map's edges. A line along the edge is left off when it is all one colour and unlike the picture
+ * just inside it; land or sea running right to the edge stays. RGBA pixels, w by h. Gives fractions.
+ */
+export function pictureBounds(px: Uint8ClampedArray | Uint8Array, w: number, h: number) {
+  const at = (x: number, y: number) => (y * w + x) * 4;
+  /** a line of the picture, along one side, some way in: its pixels' colours */
+  const line = (side: number, d: number) => {
+    const out: number[][] = [];
+    const n = side < 2 ? w : h;
+    for (let i = 0; i < n; i++) {
+      const k = side === 0 ? at(i, d) : side === 1 ? at(i, h - 1 - d) : side === 2 ? at(d, i) : at(w - 1 - d, i);
+      out.push([px[k]!, px[k + 1]!, px[k + 2]!]);
+    }
+    return out;
+  };
+  const mean = (c: number[][]) => [0, 1, 2].map((j) => c.reduce((a, p) => a + p[j]!, 0) / Math.max(1, c.length));
+  const far = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+  const cut = [0, 0, 0, 0];
+  for (let side = 0; side < 4; side++) {
+    const depth = side < 2 ? h : w;
+    const most = Math.floor(depth / 8);
+    let d = 0;
+    // up to three bands: a margin, a frame line, a gap inside the frame
+    for (let band = 0; band < 3 && d < most; band++) {
+      const first = mean(line(side, d));
+      let e = d;
+      for (; e < depth; e++) {
+        const c = line(side, e);
+        const m = mean(c);
+        if (far(m, first) > 30 || c.filter((p) => far(p, m) < 40).length < c.length * 0.9) break;
+      }
+      const thick = e - d;
+      if (!thick) break;
+      const lo = Math.max(...first) < 45;
+      const hi = Math.min(...first) > 205 && Math.max(...first) - Math.min(...first) < 30;
+      // paper or black round the picture, or a thin ruled line; a wide band of sea or land is the map
+      if (!((lo || hi) && e <= most) && !(thick <= Math.max(2, depth * 0.02))) break;
+      if (e >= depth) break;
+      d = e;
+    }
+    cut[side] = Math.min(d, most);
+  }
+  const [top, bottom, left, right] = cut as [number, number, number, number];
+  return { x: left / w, y: top / h, w: Math.max(0.5, (w - left - right) / w), h: Math.max(0.5, (h - top - bottom) / h) };
+}
+
 /** How many picture pixels across (and down) are read for each map tile: more on smaller maps, for a truer reading. */
 export function pictureSub(cols = COLS, rows = ROWS) {
   return Math.max(SUB, Math.min(10, Math.round(Math.sqrt(1.2e6 / (cols * rows)))));
@@ -100,6 +149,8 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
   const greenV = new Float32Array(total);
   const greens = new Uint32Array(101);
   let greenCount = 0;
+  /** brightness, for finding rough, crinkled ground (the shaded relief of mountains) */
+  const lum = new Float32Array(total);
   for (let i = 0, k = 0; i < px.length; i += 4, k++) {
     const r = Math.min(255, px[i]! * gain);
     const g = Math.min(255, px[i + 1]! * gain);
@@ -108,6 +159,7 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
     const min = Math.min(r, g, b);
     const v = max / 255;
     const sat = max ? (max - min) / max : 0;
+    lum[k] = r * 0.3 + g * 0.59 + b * 0.11;
     // dark strokes: the marks drawn on ground (peaks, tufts), as well as ink
     if (v < 0.5) mark[k] = 1;
     // ink: black and near-black lines and lettering, and dark grey symbols
@@ -144,6 +196,19 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
   }
   /** a green clearly darker than the usual one */
   const deep = usual > 0 ? usual - 0.1 : -1;
+  /** a picture painted in deep, natural greens (like a satellite view): its greens are woods only where darker than usual */
+  const natural = usual > 0 && usual < 0.56;
+  // fine detail: how far each pixel's brightness stands out from the pixels round it
+  const pw = COLS * sub;
+  const ph = ROWS * sub;
+  const crinkle = new Float32Array(total);
+  for (let y = 1; y < ph - 1; y++)
+    for (let x = 1; x < pw - 1; x++) {
+      const k = y * pw + x;
+      let m = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) m += lum[k + dy * pw + dx]!;
+      crinkle[k] = Math.abs(lum[k]! - m / 9);
+    }
   /** a picture tinted blue all over (paper in cool light) has no ice in it */
   const iceOk = colds < total * 0.35;
 
@@ -155,6 +220,8 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
   /** how much of each tile is water, and whether its ground is brown */
   const wet = new Float32Array(COLS * ROWS);
   const tan = new Uint8Array(COLS * ROWS);
+  /** how rough (crinkled) each tile's land is */
+  const rough = new Float32Array(COLS * ROWS);
   for (let ty = 0; ty < ROWS; ty++) {
     for (let tx = 0; tx < COLS; tx++) {
       const n: Record<Tile, number> = { ".": 0, D: 0, "~": 0, T: 0, B: 0, G: 0, S: 0, F: 0, h: 0, M: 0, g: 0, m: 0, w: 0, f: 0, r: 0, L: 0, i: 0 };
@@ -164,14 +231,21 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
       let marks = 0;
       let hots = 0;
       let cools = 0;
+      let crinkles = 0;
+      let lands = 0;
       for (let y = 0; y < sub; y++) {
         for (let x = 0; x < sub; x++) {
           const k = (ty * sub + y) * w + tx * sub + x;
           marks += mark[k]!;
           hots += hot[k]!;
           cools += cold[k]!;
-          const t = seen[k];
+          let t = seen[k];
           if (!t) continue;
+          if (natural && t === "T" && greenV[k]! >= deep) t = ".";
+          if (t !== "~") {
+            lands++;
+            crinkles += crinkle[k]!;
+          }
           said++;
           browns += brown[k]!;
           n[t]++;
@@ -187,6 +261,7 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
       const darkShare = dark / said;
       wood[ty * COLS + tx] = darkShare;
       wet[ty * COLS + tx] = share("~");
+      rough[ty * COLS + tx] = lands ? crinkles / lands : 0;
       tan[ty * COLS + tx] = share("D") >= 0.35 && browns / said >= 0.4 ? 1 : 0;
       /** dark strokes on the tile: on brown ground, the little peaks of a mountain range */
       const inked = marks / (sub * sub);
@@ -345,20 +420,139 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
     if (peaks < 6 || peaks < part.length * 0.2) continue;
     for (const j of part) range[j] = 1;
   }
-  for (let y = 0; y < ROWS; y++)
-    for (let x = 0; x < COLS; x++) {
-      const i = y * COLS + x;
-      if (range[i] && box(x, y, (j) => range[j]! > 0) === 9) {
-        // two in from the rim
-        let deep = true;
-        for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]] as const) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || !range[ny * COLS + nx]) deep = false;
+  // On a picture painted like a view from above, mountains show as bands of rough, crinkled ground
+  // (shaded relief). Flat-coloured drawings have no such texture, so this is skipped for them.
+  {
+    const inner: number[] = [];
+    for (let y = 0; y < ROWS; y++)
+      for (let x = 0; x < COLS; x++) if (!box(x, y, (j) => wet[j]! >= 0.05)) inner.push(y * COLS + x);
+    const mid = (v: number[]) => v.sort((p, q) => p - q)[Math.floor(v.length / 2)] ?? 0;
+    const usualRough = mid(inner.map((i) => rough[i]!));
+    if (inner.length >= 50 && usualRough >= 1.8) {
+      // rough ground, smoothed over each tile and its neighbours (the coast's own ripples left out)
+      const isInner = new Uint8Array(COLS * ROWS);
+      for (const i of inner) isInner[i] = 1;
+      const solid = new Uint8Array(COLS * ROWS);
+      const bar = Math.max(4, usualRough * 1.18);
+      for (let y = 0; y < ROWS; y++)
+        for (let x = 0; x < COLS; x++) {
+          const i = y * COLS + x;
+          if (!isInner[i] || drawnRoad[i]) continue;
+          let sum = 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = Math.max(0, Math.min(COLS - 1, x + dx));
+              const ny = Math.max(0, Math.min(ROWS - 1, y + dy));
+              const j = ny * COLS + nx;
+              if (isInner[j]) sum += rough[j]!;
+            }
+          if (sum / 9 > bar) solid[i] = 1;
         }
-        if (deep) range[i] = 2;
+      const done = new Uint8Array(COLS * ROWS);
+      for (let i = 0; i < COLS * ROWS; i++) {
+        if (done[i] || !solid[i]) continue;
+        const part = [i];
+        done[i] = 1;
+        for (let q = 0; q < part.length; q++) {
+          const j = part[q]!;
+          const x = j % COLS;
+          for (const n of [x > 0 ? j - 1 : -1, x < COLS - 1 ? j + 1 : -1, j - COLS, j + COLS])
+            if (n >= 0 && n < COLS * ROWS && !done[n] && solid[n]) {
+              done[n] = 1;
+              part.push(n);
+            }
+        }
+        if (part.length < 4) continue;
+        // (the rough band is where the slopes are steepest: the range spreads a little wider)
+        for (const j of part) {
+          const x = j % COLS;
+          const y = (j - x) / COLS;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              const k = ny * COLS + nx;
+              if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && isInner[k] && !drawnRoad[k]) range[k] = 1;
+            }
+        }
       }
     }
+  }
+  // Mountains rise as ridges: the crest runs down the middle of each range, with spurs branching
+  // off it into the wider parts; the slopes either side are foothills.
+  {
+    // how far each tile of a range is from its foot (straight-line, from the nearest tile off it)
+    const far = new Float32Array(COLS * ROWS);
+    const ox = new Float32Array(COLS * ROWS).fill(-1e6);
+    const oy = new Float32Array(COLS * ROWS).fill(-1e6);
+    for (let i = 0; i < COLS * ROWS; i++)
+      if (!range[i]) {
+        ox[i] = i % COLS;
+        oy[i] = Math.floor(i / COLS);
+      } else far[i] = 1e9;
+    const sweep = (x: number, y: number, near: readonly (readonly [number, number])[]) => {
+      const i = y * COLS + x;
+      if (!range[i]) return;
+      for (const [dx, dy] of near) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        const j = ny * COLS + nx;
+        if (ox[j]! < -1e5) continue;
+        const d = Math.hypot(x - ox[j]!, y - oy[j]!);
+        if (d < far[i]!) {
+          far[i] = d;
+          ox[i] = ox[j]!;
+          oy[i] = oy[j]!;
+        }
+      }
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) sweep(x, y, [[-1, -1], [0, -1], [1, -1], [-1, 0]]);
+      for (let y = ROWS - 1; y >= 0; y--) for (let x = COLS - 1; x >= 0; x--) sweep(x, y, [[1, 0], [-1, 1], [0, 1], [1, 1]]);
+    }
+    // (a range with no foot on the map at all is high everywhere)
+    for (let i = 0; i < COLS * ROWS; i++) if (far[i]! > 1e8) far[i] = 9;
+    for (let y = 0; y < ROWS; y++)
+      for (let x = 0; x < COLS; x++) {
+        const i = y * COLS + x;
+        if (!range[i]) continue;
+        const f = far[i]!;
+        const at = (dx: number, dy: number) => {
+          const nx = x + dx;
+          const ny = y + dy;
+          return nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS ? 0 : far[ny * COLS + nx]!;
+        };
+        // the crest: higher than the ground on both sides of it, across or along or slantwise;
+        // a narrow range (one or two tiles across) is all crest
+        const crest = ([[1, 0], [0, 1], [1, 1], [1, -1]] as const).some(([dx, dy]) => f >= at(dx, dy) && f >= at(-dx, -dy) && (f > at(dx, dy) || f > at(-dx, -dy)));
+        if (f < 1.5 ? box(x, y, (j) => far[j]! > f + 0.01) === 0 : crest) range[i] = 2;
+      }
+  }
+  // wide stretches of tan or brown that are not mountains are dry grassland, not roads: roads are thin
+  const plainDirt = new Uint8Array(COLS * ROWS);
+  {
+    const seenD = new Uint8Array(COLS * ROWS);
+    const dirt = (j: number) => tidy[j] === "D" && !drawnRoad[j] && !range[j];
+    for (let i = 0; i < COLS * ROWS; i++) {
+      if (seenD[i] || !dirt(i)) continue;
+      const part = [i];
+      seenD[i] = 1;
+      let inside = 0;
+      for (let q = 0; q < part.length; q++) {
+        const j = part[q]!;
+        const x = j % COLS;
+        const nb = [x > 0 ? j - 1 : -1, x < COLS - 1 ? j + 1 : -1, j - COLS, j + COLS];
+        if (nb.every((n) => n >= 0 && n < COLS * ROWS && dirt(n))) inside++;
+        for (const n of nb)
+          if (n >= 0 && n < COLS * ROWS && !seenD[n] && dirt(n)) {
+            seenD[n] = 1;
+            part.push(n);
+          }
+      }
+      if (part.length >= 12 && inside >= part.length * 0.3) for (const j of part) plainDirt[j] = 1;
+    }
+  }
   // how big each patch of lava and of ice is
   const spread = new Int32Array(COLS * ROWS);
   const counted = new Uint8Array(COLS * ROWS);
@@ -386,6 +580,7 @@ export function classify(px: Uint8ClampedArray | Uint8Array): Tile[] {
     if (range[i] === 2) return "M";
     if (range[i] === 1) return scatter(x + 7, y + 3) < 0.1 ? "S" : "h";
     if (t === "range") return "D";
+    if (plainDirt[i]) return ".";
     // lava, ice and marsh only where there is a spread of them: a dab of orange is a road or a mark
     if (t === "lava") return spread[i]! >= 5 ? "L" : "D";
     if (t === "ice") return spread[i]! >= 6 ? "i" : ".";
@@ -666,7 +861,9 @@ export function finishMap(raw: Tile[], wanted: Bases, mirror: boolean, extra: Ex
     for (let y = Math.floor(cy - r); y <= cy + r; y++)
       for (let x = Math.floor(cx - r); x <= cx + r; x++) {
         if (!own(a, x, y) || Math.hypot(x - cx, y - cy) > r + 0.3) continue;
-        if (clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y) && !sea(t[y * COLS + x]!)) t[y * COLS + x] = c;
+        // (mountains, lava and gorges are left as they are)
+        const was = t[y * COLS + x]!;
+        if (clearOfBases(x, y, CLEAR + 0.5) && !channel(x, y) && !sea(was) && was !== "M" && was !== "L" && was !== "g") t[y * COLS + x] = c;
       }
   };
   const tally = (c: Tile, a: Area, near?: number) => {
