@@ -5,7 +5,8 @@ import { drawGlints, drawGround, groundVersion, iceReach, setGroundLook, shoreDi
 import { drawLife, fishLeap } from "./life";
 import { ageOf, canSee, maxHp as fullHp, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
 import { BEASTS, daylight, seasonMix, sunHeight, type Animal, type AnimalKind } from "../game/wild";
-import { drawWeather, fireflies, fireflyK, fireflySprite, ghostOf } from "./weather";
+import { dayLook } from "./daylook";
+import { airLife, drawAir, drawWeather, fireflies, fireflyK, fireflySprite, ghostOf, type LeafyTree } from "./weather";
 
 type G = CanvasRenderingContext2D;
 const TEAM = SEATS;
@@ -115,10 +116,16 @@ function snowCap(g: G, x: number, y: number, rx: number, ry: number) {
 }
 const OUTLINE = "rgba(22,58,32,.55)";
 
-function drawTree(g: G, n: Node, x: number, y: number) {
+/** what kind of tree stands at a node: a cypress, a pine, or a round broadleaf (which may blossom) */
+export function treeKindOf(n: { x: number; y: number }) {
   const pineland = hash(Math.floor(n.x / 5), Math.floor(n.y / 5), 1) < 0.5;
   const r = hash(n.x, n.y, 2);
-  const kind = r < 0.18 ? "cypress" : r < (pineland ? 0.85 : 0.35) ? "pine" : "round";
+  return r < 0.18 ? "cypress" : r < (pineland ? 0.85 : 0.35) ? "pine" : "round";
+}
+/** the round broadleaf trees about half of which blossom in spring */
+export const blossoms = (n: { x: number; y: number }) => hash(n.x, n.y, 7) < 0.5;
+function drawTree(g: G, n: Node, x: number, y: number) {
+  const kind = treeKindOf(n);
   const s = 0.88 + hash(n.x, n.y, 3) * 0.3;
   const cx = x + 16 + (hash(n.x, n.y, 4) - 0.5) * 6;
   const by = y + 28 + (hash(n.x, n.y, 5) - 0.5) * 4;
@@ -199,7 +206,7 @@ function drawTree(g: G, n: Node, x: number, y: number) {
     return;
   }
   // a broad, round crown: in spring about half the broadleaf trees are in blossom
-  const blossom = look.season === 0 && hash(n.x, n.y, 7) < 0.5;
+  const blossom = look.season === 0 && blossoms(n);
   const [dark, mid, light] = blossom ? BLOSSOM[tint]! : LEAVES[tint]!;
   softShadow(g, cx + 4, by, 13 * s, 5 * s);
   box(g, cx - 3 * s, by - 12 * s, 6 * s, 12 * s, "#6a4424");
@@ -532,6 +539,7 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   drawGlints(lg, x0, y0, x1, y1, (wx, wy) => [ox + wx * tile * dir, oy + wy * tile * dir], tile, sim.clock);
   art(lg, jx, jy);
   drawLife(lg, sim, p, x0, y0, x1, y1, at, dir, false);
+  longShadows(lg, sim, p, x0, y0, x1, y1, at, dir);
 
   const walls = new Set<number>();
   for (const b of sim.buildings) if (BUILDINGS[b.kind].wall && b.seen & (1 << sim.lead[p])) walls.add((b.ty * COLS + b.tx) * 16 + b.owner);
@@ -680,6 +688,13 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     }
     lg.restore();
   }
+  // motes of light, falling petals and leaves, butterflies
+  const leafy: LeafyTree[] = [];
+  for (const n of sim.nodes)
+    if (n.kind === "wood" && !n.farm && !n.sea && !n.meat && n.amount > 0 && n.x >= x0 - 1 && n.x <= x1 + 1 && n.y >= y0 - 1 && n.y <= y1 + 1 && treeKindOf(n) === "round" && canSee(sim, p, n.x + 0.5, n.y + 0.5))
+      leafy.push({ x: n.x + 0.5, y: n.y + 0.3, bloom: blossoms(n) });
+  const air = airLife(sim, x0, y0, x1, y1, leafy).filter((m) => canSee(sim, p, m.x, m.y));
+  drawAir(lg, air, (x, y, h) => [sx(x), sy(y) - h * 32], 1);
   drawFog(lg, sim, p, x0, y0, x1, y1, sx(x0 - 1), sy(y0 - 1), dir, layer, sim.clock);
   vignette(lg, lw, lh);
 
@@ -728,24 +743,47 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
 
 /** Night, dawn and dusk, cloud and mist over the view; at night lit windows glow. */
 function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number, y1: number, corner: (tx: number, ty: number, w: number, h: number) => readonly [number, number], sx: (x: number) => number, sy: (y: number) => number, lw: number, lh: number) {
-  const day = daylight(sim.clock);
-  const h = sunHeight(sim.clock);
-  const warm = Math.max(0, 1 - Math.abs(h + 0.35) / 0.5) * day;
+  const L = dayLook(sim.clock);
+  const day = L.day;
   const over = ({ clear: 0, cloudy: 0.45, rain: 0.68, storm: 0.85, snow: 0.55, fog: 0.4 } as Record<string, number>)[sim.sky.kind]! * sim.sky.k;
   const fog = sim.sky.kind === "fog" ? sim.sky.k : 0;
+  const clear = 1 - over * 0.7;
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
-  if (warm > 0.02) {
-    g.fillStyle = `rgba(255,140,60,${(warm * 0.13).toFixed(3)})`;
+  const wash = (op: GlobalCompositeOperation, rgb: string, a: number) => {
+    if (a <= 0.01) return;
+    g.globalCompositeOperation = op;
+    g.fillStyle = `rgba(${rgb},${Math.min(1, a).toFixed(3)})`;
+    g.fillRect(0, 0, lw, lh);
+  };
+  // each moment of the day has its own light: the colour cast over everything, then a glow
+  wash("multiply", "255,222,226", L.dawn * 0.45);
+  wash("multiply", "255,226,176", L.golden * 0.5 * clear);
+  wash("multiply", "255,170,140", L.sunset * 0.7 * clear);
+  wash("overlay", "255,120,90", L.sunset * 0.12 * clear);
+  wash("multiply", "160,146,214", L.blue * 0.72);
+  // moonlight: colour fades toward a silvery blue
+  wash("saturation", "128,128,128", L.night * 0.45);
+  wash("multiply", "92,112,176", L.night * 0.85);
+  // the low sun's warm light from the side it stands on (west in the afternoon, east in the morning)
+  const glow = (L.golden * 0.55 + L.sunset * 0.7 + L.dawn * 0.4) * clear;
+  if (glow > 0.02) {
+    const west = L.t > 0.5 ? 0 : 1;
+    const gx = west === 0 ? -lw * 0.1 : lw * 1.1;
+    const grad = g.createRadialGradient(gx, -lh * 0.1, 0, gx, -lh * 0.1, Math.hypot(lw, lh) * 0.9);
+    const col = L.dawn > L.golden + L.sunset ? "255,200,190" : L.sunset > L.golden ? "255,150,90" : "255,200,110";
+    grad.addColorStop(0, `rgba(${col},${(glow * 0.42).toFixed(3)})`);
+    grad.addColorStop(0.55, `rgba(${col},${(glow * 0.12).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${col},0)`);
+    g.globalCompositeOperation = "screen";
+    g.fillStyle = grad;
     g.fillRect(0, 0, lw, lh);
   }
+  // the blue hour's violet hush lifts the shadows a little
+  wash("screen", "60,50,110", L.blue * 0.18);
+  g.globalCompositeOperation = "source-over";
   if (over > 0.02) {
     g.fillStyle = `rgba(70,78,96,${(over * 0.22).toFixed(3)})`;
-    g.fillRect(0, 0, lw, lh);
-  }
-  const dark = (1 - day) * 0.55;
-  if (dark > 0.01) {
-    g.fillStyle = `rgba(12,20,52,${dark.toFixed(3)})`;
     g.fillRect(0, 0, lw, lh);
   }
   if (fog > 0.02) {
@@ -753,6 +791,23 @@ function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
     g.fillRect(0, 0, lw, lh);
   }
   g.restore();
+  // morning mist lying on the water in soft banks
+  const mist = L.mist * (1 - over * 0.6);
+  if (mist > 0.03) {
+    const blob = mistSprite();
+    g.save();
+    for (let ty = y0 - 1; ty <= y1 + 1; ty++)
+      for (let tx = x0 - 1; tx <= x1 + 1; tx++) {
+        if (terrainAt(tx, ty) !== "water" || hash(tx, ty, 120) > 0.5) continue;
+        const drift = sim.clock * 0.05;
+        const a = mist * (0.5 + 0.5 * Math.sin(drift + hash(tx, ty, 121) * 6.3));
+        g.globalAlpha = Math.min(1, a);
+        const r = (1.3 + hash(tx, ty, 122)) * 32;
+        g.drawImage(blob, sx(tx + 0.5 + Math.sin(drift * 0.7 + ty) * 0.4) - r, sy(ty + 0.5) - r * 0.5, r * 2, r);
+      }
+    g.restore();
+  }
+  const dark = Math.max((1 - day) * 0.55, L.blue * 0.3);
   // the shadows of fair-weather clouds drifting over the land
   const shade = day * (1 - over * 0.8) * (1 - fog);
   if (shade > 0.05) {
@@ -802,6 +857,59 @@ function skyTint(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number
     }
     g.restore();
   }
+}
+
+/**
+ * When the sun is low, buildings and trees throw long soft shadows across the land, away from it:
+ * east in the evening, west in the morning.
+ */
+function longShadows(g: G, sim: Sim, p: PlayerId, x0: number, y0: number, x1: number, y1: number, at: (wx: number, wy: number) => readonly [number, number], dir: number) {
+  const L = dayLook(sim.clock);
+  const over = ({ clear: 0, cloudy: 0.45, rain: 0.68, storm: 0.85, snow: 0.55, fog: 0.4 } as Record<string, number>)[sim.sky.kind]! * sim.sky.k;
+  const k = (L.golden + L.sunset * 0.85 + L.dawn * 0.6) * (1 - over * 0.9);
+  if (k < 0.03) return;
+  // which way they fall on screen (a turned view sees it the other way round)
+  const side = (L.t > 0.5 ? 1 : -1) * dir;
+  const len = 22 + 26 * L.low;
+  g.save();
+  g.fillStyle = `rgba(44,40,92,${(0.2 * k).toFixed(3)})`;
+  const blob = (x: number, y: number, rx: number, ry: number) => {
+    g.beginPath();
+    g.ellipse(x + side * rx * 0.55, y, rx, ry, side * 0.06, 0, Math.PI * 2);
+    g.fill();
+  };
+  for (const b of sim.buildings) {
+    const s = BUILDINGS[b.kind];
+    if (s.bridge || b.kind === "farm" || !(b.seen & (1 << sim.lead[p]))) continue;
+    if (b.tx + s.w < x0 - 2 || b.tx > x1 + 2 || b.ty + s.h < y0 - 2 || b.ty > y1 + 2) continue;
+    const [x, y] = at(b.tx + s.w / 2, b.ty + s.h * 0.78);
+    const tall = s.wall ? 0.5 : 1;
+    blob(x, y, (s.w * 14 + len * 1.3) * tall, s.h * 8);
+  }
+  for (const n of sim.nodes) {
+    if (n.kind !== "wood" || n.amount <= 0 || n.farm || n.sea || n.meat) continue;
+    if (n.x < x0 - 2 || n.x > x1 + 2 || n.y < y0 - 1 || n.y > y1 + 1) continue;
+    if (!sim.explored[p][n.y * COLS + n.x]) continue;
+    const [x, y] = at(n.x + 0.5, n.y + 0.85);
+    blob(x, y, 8 + len * 0.8, 4.5);
+  }
+  g.restore();
+}
+
+let mistPic: HTMLCanvasElement | null = null;
+/** a soft bank of white mist */
+function mistSprite() {
+  if (mistPic) return mistPic;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(250,246,250,.5)");
+  grad.addColorStop(0.5, "rgba(246,242,248,.25)");
+  grad.addColorStop(1, "rgba(240,238,246,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return (mistPic = c);
 }
 
 let cloudPic: HTMLCanvasElement | null = null;

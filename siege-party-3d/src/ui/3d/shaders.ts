@@ -28,6 +28,12 @@ uniform float uFocus;
 uniform vec2 uView;
 /** how strong the distance haze is: a little misty in autumn and winter */
 uniform float uHazeK;
+/** the sky's colour as the water mirrors it */
+uniform vec3 uReflect;
+/** how much it is golden hour, sunset, blue hour and night */
+uniform vec4 uDayK;
+/** the morning's mist on the water and in the hollows */
+uniform float uMist;
 
 float cellHash(vec2 p) { return fract(sin(dot(floor(p), vec2(127.1, 311.7))) * 43758.5453); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -150,6 +156,14 @@ vec3 grade(vec3 c, vec3 w) {
   float l = dot(c, vec3(0.299, 0.587, 0.114));
   c = mix(vec3(l), c, 1.03);
   c *= mix(vec3(0.95, 0.98, 1.05), vec3(1.035, 1.0, 0.94), smoothstep(0.12, 0.7, l));
+  // golden hour and sunset: a warm glow over the lit side, the shade kept cool, a little richer colour
+  float glow = uDayK.x + uDayK.y;
+  c = mix(c, c * vec3(1.04, 1.0, 0.95) + vec3(0.025, 0.012, 0.0) * smoothstep(0.25, 0.75, l), glow * 0.5);
+  c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + glow * 0.08);
+  // the blue hour's violet hush, and silver moonlight: night colour runs to blue and grey
+  c = mix(c, c * vec3(0.9, 0.88, 1.08), uDayK.z * 0.5);
+  float ln = dot(c, vec3(0.299, 0.587, 0.114));
+  c = mix(c, mix(vec3(ln) * vec3(0.82, 0.92, 1.18), c, 0.55), uDayK.w * 0.6);
   // mist, and the flash of lightning
   c = mix(c, vec3(0.72, 0.76, 0.8), uHaze);
   vec2 q = gl_FragCoord.xy / max(uView, vec2(1.0)) - 0.5;
@@ -229,7 +243,8 @@ void main() {
   } else if (aCol.a < 0.4) col *= uTeam[t * 2];
   else if (aCol.a < 0.7) col *= uTeam[t * 2 + 1];
   vCol = vec4(col, aCol.a > 0.8 && aCol.a < 0.9 ? 1.0 : 0.0);
-  vKeep = aCol.a < 0.7 ? 1.0 : 0.0;
+  // (0.7 to 0.8: a plain colour that keeps through the seasons, like a palm's fronds)
+  vKeep = aCol.a < 0.8 ? 1.0 : 0.0;
   vClip = iMisc.w;
   vFlash = iMisc.z;
   vSeed = iPos.xz;
@@ -329,9 +344,10 @@ void main() {
     g /= max(1.0, length(g) / 0.22);
     n = normalize(vec3(g.x, 1.0, g.y));
   }
-  // soft mottling, so the flat colours read as painted grass and earth
+  // soft mottling, so the flat colours read as painted grass and earth, and broad swells of light and shade across the land
   float s = vnoise(vW.xz * 2.2) * 0.07 - 0.035;
-  vec3 base = vCol * (1.0 + s);
+  float swell = vnoise(vW.xz * 0.05 + 3.0);
+  vec3 base = vCol * (1.0 + s) * mix(vec3(0.9, 0.93, 0.98), vec3(1.05, 1.03, 0.97), smoothstep(0.25, 0.75, swell));
   if (shelf) {
     // the sand darkens as it nears the water
     base *= mix(vec3(1.0), vec3(0.83, 0.8, 0.78), smoothstep(-0.11, -0.19, vW.y));
@@ -356,6 +372,11 @@ void main() {
   vec2 gq = floor(vW.xz * 26.0);
   float glint = step(0.996, h21(gq + floor(uEye.xz * 0.7))) * smoothstep(0.6, 1.0, uSnow) * smoothstep(0.9, 0.97, ng.y);
   c += vec3(0.9, 0.95, 1.0) * glint * 0.7 * dot(uSunCol, vec3(0.33));
+  // morning mist creeping in from the water over the low land
+  if (uMist > 0.01 && inland < 1.4) {
+    float bank = vnoise(vW.xz * 0.22 + vec2(uTime * 0.02, uTime * 0.008)) * 0.6 + vnoise(vW.xz * 0.6 - vec2(uTime * 0.03, 0.0)) * 0.4;
+    c = mix(c, uHazeCol * 1.04, uMist * smoothstep(0.3, 0.75, bank) * (1.0 - smoothstep(0.3, 1.4, inland)) * 0.5);
+  }
   o = vec4(grade(fogOfWar(c, vW), vW), 1.0);
 }`;
 
@@ -460,10 +481,17 @@ void main() {
   vec3 h = normalize(uSun + v);
   float sh = shadowAt(vW) * cloudShade(vW);
   float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  c = c * (uSky * 0.68 + uSunCol * 0.72 * (0.55 + 0.45 * sh)) + vec3(0.72, 0.86, 0.95) * fres * 0.28;
-  // the sun's glints, as small crisp sparkles rather than a smear
+  c = c * (uSky * 0.68 + uSunCol * 0.72 * (0.55 + 0.45 * sh)) + uReflect * fres * 0.34;
+  // at the ends of the day the water mirrors the warm sky
+  float lowSun = uDayK.x * 0.5 + uDayK.y;
+  c = mix(c, c * 0.55 + uReflect * 0.42 * (0.6 + 0.4 * sh), lowSun * 0.3 + uDayK.z * 0.2);
+  // the sun's glints, as small crisp sparkles rather than a smear; a long glittering path when the sun is low
   float spec = pow(max(dot(n, h), 0.0), 140.0);
   c += uSunCol * smoothstep(0.42, 0.5, spec) * sh * 0.9;
+  if (lowSun > 0.01) {
+    float path = pow(max(dot(n, h), 0.0), 30.0);
+    c += uSunCol * smoothstep(0.55, 0.8, path) * sh * lowSun * 0.7;
+  }
   // foam: a crisp line where the water meets the beach, and a thinner one breathing out from it in pieces
   float edge = 0.24;
   float fw = sin(p.x * 3.1 + sin(p.y * 2.3)) * 0.025 + sin(p.y * 2.7 - t * 0.6) * 0.02;
@@ -481,8 +509,20 @@ void main() {
   iceCol = mix(iceCol, iceCol * vec3(0.78, 0.86, 0.92), crack * 0.6);
   // a pale rim where the ice ends
   iceCol = mix(iceCol, vec3(1.0) * (0.7 + 0.3 * sh), 1.0 - smoothstep(0.0, 0.06, reach - d));
-  c = mix(c, vec3(0.98, 0.99, 0.96) * (0.75 + 0.25 * sh), foam * 0.92 * (1.0 - ice));
+  // foam takes the light of the hour: white by day, silver-blue by moonlight
+  vec3 light = uSky * 0.68 + uSunCol * 0.72;
+  float bright = clamp(dot(light, vec3(0.33)) / 0.62, 0.32, 1.0);
+  vec3 foamCol = mix(vec3(0.98, 0.99, 0.96), light / max(max(light.r, max(light.g, light.b)), 0.01), 0.25) * bright;
+  c = mix(c, foamCol * (0.75 + 0.25 * sh), foam * 0.92 * (1.0 - ice));
   c = mix(c, iceCol, ice);
+  // moonlit water is calmer: less blue, more silver
+  float lw = dot(c, vec3(0.3, 0.59, 0.11));
+  c = mix(c, mix(vec3(lw) * vec3(0.8, 0.95, 1.2), c, 0.45), uDayK.w * 0.55 + uDayK.z * 0.6);
+  // morning mist lying on the water, in soft drifting banks
+  if (uMist > 0.01) {
+    float bank = vnoise(p * 0.22 + vec2(t * 0.02, t * 0.008)) * 0.6 + vnoise(p * 0.6 - vec2(t * 0.03, 0.0)) * 0.4;
+    c = mix(c, uHazeCol * 1.04, uMist * smoothstep(0.3, 0.75, bank) * 0.55);
+  }
   o = vec4(grade(fogOfWar(c, vW), vW), 1.0);
 }`;
 

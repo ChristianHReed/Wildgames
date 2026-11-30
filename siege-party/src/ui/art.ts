@@ -1033,11 +1033,115 @@ function castle(g: G, W: number, H: number, c: Team, style: number) {
   }
 }
 
+// ── each people's yard ─────────────────────────────────────────────────────────────
+const FLOWER_DOTS = ["#ff8aa8", "#ffd84a", "#fff4e0", "#c890ff", "#ff6a4a"];
+/** a palm: a curving ringed trunk and a crown of drooping fronds; (x, y) its foot */
+function palm(g: G, x: number, y: number, s: number, lean: number) {
+  oval(g, x + 6 * s, y, 8 * s, 2.6 * s, "rgba(32,36,74,.18)");
+  g.strokeStyle = "#8a6a40";
+  g.lineWidth = 2.6 * s;
+  g.lineCap = "round";
+  g.beginPath();
+  g.moveTo(x, y);
+  g.quadraticCurveTo(x + lean * 0.3 * s, y - 12 * s, x + lean * s, y - 22 * s);
+  g.stroke();
+  for (let i = 1; i < 5; i++) {
+    const t = i / 5;
+    dot(g, x + lean * s * t * t, y - 22 * s * t, 0.6 * s, "#6a5030");
+  }
+  const tx = x + lean * s;
+  const ty = y - 22 * s;
+  for (let k = 0; k < 7; k++) {
+    const a = -Math.PI / 2 + (k - 3) * 0.6;
+    g.strokeStyle = k % 2 ? "#4f9a3a" : "#7cba4a";
+    g.lineWidth = 2.6 * s;
+    g.beginPath();
+    g.moveTo(tx, ty);
+    g.quadraticCurveTo(tx + Math.cos(a) * 8 * s, ty + Math.sin(a) * 8 * s - 2 * s, tx + Math.cos(a) * 13 * s, ty + Math.sin(a) * 5 * s + 5 * s);
+    g.stroke();
+  }
+  dot(g, tx + 1.3 * s, ty + 2 * s, 1.4 * s, "#6a4a24");
+  dot(g, tx - 1.3 * s, ty + 2.4 * s, 1.3 * s, "#7a5a2c");
+}
+/** a terracotta jar with greenery and flowers; (x, y) its foot */
+function jar(g: G, x: number, y: number, seed: number) {
+  oval(g, x + 2, y, 4.5, 1.6, "rgba(32,36,74,.18)");
+  dot(g, x, y - 3.4, 3.6, "#c9713a");
+  dot(g, x - 1.2, y - 4.4, 1.6, "rgba(255,220,170,.35)");
+  rect(g, x - 1.8, y - 8, 3.6, 2, "#a85a2c");
+  rect(g, x - 3.6, y - 3.8, 7.2, 1.1, "#3f7fa8");
+  dot(g, x, y - 10, 3, "#5a9a3a");
+  for (let k = 0; k < 3; k++) dot(g, x + Math.cos(k * 2.1 + seed) * 2, y - 11 + Math.sin(k * 2.1 + seed), 1, FLOWER_DOTS[(seed + k) % FLOWER_DOTS.length]!);
+}
+/** split logs stacked, their cut ends showing; (x, y) the foot of the stack */
+function woodpile(g: G, x: number, y: number) {
+  oval(g, x + 2, y, 9, 2.2, "rgba(32,36,74,.18)");
+  const ends: [number, number][] = [[-5, -2.4], [0, -2.4], [5, -2.4], [-2.5, -6.6], [2.5, -6.6]];
+  for (const [dx, dy] of ends) {
+    dot(g, x + dx, y + dy, 2.6, "#8a5a30");
+    dot(g, x + dx, y + dy, 1.9, "#d8b07a");
+    dot(g, x + dx, y + dy, 0.6, "#a87a44");
+  }
+}
+/** a little bed of flowers edged with stones; (x, y) its middle */
+function flowerBed(g: G, x: number, y: number, w: number, seed: number) {
+  round(g, x - w / 2, y - 2.2, w, 4.4, 2, "#6e4a2c");
+  for (let i = 0; i < Math.round(w / 3); i++) {
+    const fx = x - w / 2 + 1.5 + i * 3;
+    dot(g, fx, y - 1 + (i % 2), 1.4, "#4f8a3a");
+    dot(g, fx, y - 2.2 + (i % 2), 1.1, FLOWER_DOTS[(i + seed) % FLOWER_DOTS.length]!);
+  }
+}
+/** a heraldic kite shield in the owner's colour, gold-rimmed with a pale chevron, on a post */
+function shieldPost(g: G, x: number, y: number, h: number, c: Team) {
+  line(g, "#4a2c17", 1.4, x, y, x, y - h);
+  const sy = y - h + 2;
+  shape(g, GOLD, x - 5, sy - 4, x + 5, sy - 4, x + 5, sy + 2, x, sy + 8, x - 5, sy + 2);
+  shape(g, c.main, x - 4, sy - 3, x + 4, sy - 3, x + 4, sy + 1.6, x, sy + 6.6, x - 4, sy + 1.6);
+  shape(g, "#f2ece0", x - 4, sy + 1.4, x, sy - 1.6, x + 4, sy + 1.4, x + 4, sy + 3, x, sy, x - 4, sy + 3);
+}
+/** an iron brazier with a fire in it */
+function brazier(g: G, x: number, y: number) {
+  oval(g, x + 2, y, 5, 1.6, "rgba(32,36,74,.18)");
+  for (const dx of [-3, 0, 3]) line(g, "#4a4e52", 1, x + dx, y, x + dx * 0.6, y - 7);
+  shape(g, "#5a5e62", x - 4.5, y - 9, x + 4.5, y - 9, x + 3, y - 6.5, x - 3, y - 6.5);
+  dot(g, x, y - 10, 4.6, "rgba(255,170,70,.3)");
+  dot(g, x, y - 10, 2.8, "#ff9a3a");
+  dot(g, x - 0.5, y - 11.5, 1.6, "#ffe07a");
+}
+/** a horse-tail standard: a tall pole, a gold tip, a dark tassel and a ribbon of the owner's colour */
+function standard(g: G, x: number, y: number, h: number, c: Team) {
+  line(g, "#4a2c17", 1.4, x, y, x, y - h);
+  shape(g, GOLD, x - 1.4, y - h, x + 1.4, y - h, x, y - h - 4);
+  shape(g, "#2e2420", x - 2.6, y - h + 8, x + 2.6, y - h + 8, x + 1.4, y - h + 1, x - 1.4, y - h + 1);
+  shape(g, c.main, x + 1, y - h + 4, x + 4.5, y - h + 5, x + 3.5, y - h + 13, x + 1, y - h + 12);
+}
+/** a cord of little flags in the owner's colour and bright ones, hung between two poles */
+function flagString(g: G, x0: number, x1: number, y: number, h: number, c: Team) {
+  for (const x of [x0, x1]) line(g, "#4a2c17", 1.2, x, y, x, y - h);
+  g.strokeStyle = "rgba(60,40,20,.6)";
+  g.lineWidth = 0.6;
+  g.beginPath();
+  g.moveTo(x0, y - h + 1);
+  g.quadraticCurveTo((x0 + x1) / 2, y - h + 7, x1, y - h + 1);
+  g.stroke();
+  const cols = [c.main, "#f4e9d0", "#e8b040", c.light, "#3f9aa8", "#c8462c"];
+  const n = Math.max(3, Math.round((x1 - x0) / 5));
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = x0 + (x1 - x0) * t;
+    const yy = y - h + 1 + 6 * 4 * t * (1 - t) * 0.5;
+    shape(g, cols[i % cols.length]!, x - 1.8, yy, x + 1.8, yy, x, yy + 4);
+  }
+}
+
 /**
- * The ground in front of a building, by age: a trodden earth yard with a sack or two in the first; a
- * gravel path to the door and a banner pole in the second; a cobbled forecourt in the third.
+ * The ground in front of a building, by age and by people. First age: a trodden earth yard. Later a
+ * path to the door and, in the third age, a forecourt. Each people paves it its own way: earth and
+ * bark for Forest Folk, flagstones for Stone Holds, a rug on trodden ground for Horse Clans, blue and
+ * white tiles for Sun Harbor.
  */
-function groundsUnder(g: G, kind: Kind, W: number, H: number) {
+function groundsUnder(g: G, kind: Kind, W: number, H: number, style: number, c: Team) {
   const cx = W / 2;
   if (AGE === 1) {
     oval(g, cx, H - 2, W * 0.34, 5.5, "rgba(150,112,64,.42)");
@@ -1046,42 +1150,90 @@ function groundsUnder(g: G, kind: Kind, W: number, H: number) {
     return;
   }
   if (AGE === 2) {
-    // a gravel path out from the door
-    shape(g, "#cfc2a2", cx - 7, H - 6, cx + 7, H - 6, cx + 9, H + 7, cx - 9, H + 7);
-    for (let i = 0; i < 14; i++) dot(g, cx + (hash(i, W, 6) - 0.5) * 16, H - 5 + hash(i, H, 7) * 11, 0.7, i % 2 ? "#a89878" : "#e6dcc2");
+    if (style === STYLE.sun) {
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) rect(g, cx - 8 + j * 4, H - 6 + i * 3.3, 3.7, 3, (i + j) % 2 ? "#3f7fa8" : "#f4efe2");
+    } else if (style === STYLE.horse) {
+      shape(g, "#c4a878", cx - 8, H - 6, cx + 8, H - 6, cx + 10, H + 7, cx - 10, H + 7);
+      round(g, cx - 7, H - 4, 14, 9, 1.5, "#f0e2c0");
+      round(g, cx - 5.5, H - 3, 11, 7, 1, c.main);
+      shape(g, GOLD, cx, H - 2, cx + 3, H + 0.5, cx, H + 3, cx - 3, H + 0.5);
+    } else if (style === STYLE.stone) {
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) round(g, cx - 8 + j * 8 + (i % 2) * 1.5, H - 6 + i * 3.3, 7.4, 3, 1, hash(i, j, W) < 0.5 ? "#c4beb2" : "#b2ab9e");
+    } else {
+      shape(g, "#cfb894", cx - 7, H - 6, cx + 7, H - 6, cx + 9, H + 7, cx - 9, H + 7);
+      for (let i = 0; i < 14; i++) dot(g, cx + (hash(i, W, 6) - 0.5) * 16, H - 5 + hash(i, H, 7) * 11, 0.7, i % 2 ? "#a08458" : "#e6d4b2");
+    }
     return;
   }
-  // a cobbled forecourt across the front
-  round(g, 4, H - 7, W - 8, 13, 4, "#a8a296");
+  // a forecourt across the front
+  const tiled = style === STYLE.sun;
+  round(g, 4, H - 7, W - 8, 13, 4, tiled ? "#2f6a8e" : style === STYLE.horse ? "#b49a6c" : "#a8a296");
   for (let y = H - 6, row = 0; y < H + 5; y += 3.2, row++)
-    for (let x = 5 + (row % 2) * 2, i = 0; x < W - 6; x += 4, i++) round(g, x, y, 3.4, 2.6, 1.1, hash(i, row, W) < 0.5 ? "#c4beb2" : "#b6b0a3");
-  void kind;
+    for (let x = 5 + (row % 2) * 2, i = 0; x < W - 6; x += 4, i++)
+      round(g, x, y, 3.4, 2.6, tiled ? 0.4 : 1.1, tiled ? ((i + row) % 2 ? "#3f7fa8" : "#f4efe2") : style === STYLE.horse ? (hash(i, row, W) < 0.5 ? "#d4ba8a" : "#c8ac7c") : hash(i, row, W) < 0.5 ? "#c4beb2" : "#b6b0a3");
 }
-/** what stands out in front: a banner pole in the second age; lamp posts and potted bushes in the third */
-function groundsOver(g: G, kind: Kind, W: number, H: number, c: Team) {
+/** what stands in front: each people's mark and something of its life, finer in the third age */
+function groundsOver(g: G, kind: Kind, W: number, H: number, c: Team, style: number) {
   const cx = W / 2;
   const [dw] = doors(kind);
-  if (AGE === 2) {
-    if (kind !== "town" && kind !== "house" && kind !== "manor") return;
-    const px = cx + dw! / 2 + 9;
-    line(g, "#4a2c17", 1.6, px, H + 5, px, H - 22);
-    dot(g, px, H - 23, 1.3, GOLD);
-    shape(g, c.main, px + 0.8, H - 21, px + 7, H - 21, px + 7, H - 12, px + 4, H - 14, px + 0.8, H - 12);
-    shape(g, "rgba(20,10,0,.18)", px + 4, H - 21, px + 7, H - 21, px + 7, H - 12, px + 4, H - 14);
+  const left = 9;
+  const right = cx + dw! / 2 + 9;
+  if (AGE === 1) {
+    if (style === STYLE.forest) woodpile(g, left, H + 2);
+    else if (style === STYLE.stone) {
+      for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3.5]] as const) round(g, left + dx - 3, H + dy - 3, 6, 3.6, 1, dy ? "#cfc9bc" : "#b5ad9c");
+    } else if (style === STYLE.horse) {
+      for (const dx of [-5, 5]) line(g, "#6a4224", 1.4, left + dx, H + 3, left + dx, H - 6);
+      line(g, "#8a5a30", 1.6, left - 6, H - 5, left + 6, H - 5);
+    } else jar(g, left, H + 3, W);
     return;
   }
-  if (AGE < 3) return;
-  for (const lx of [5, W - 5]) {
-    line(g, "#3a3430", 1, lx, H + 4, lx, H - 7);
-    dot(g, lx, H - 9, 2.4, "rgba(255,214,110,.35)");
-    round(g, lx - 1.5, H - 10.5, 3, 3.4, 1, "#ffd36a");
-    rect(g, lx - 2, H - 11.2, 4, 1, "#3a3430");
+  if (AGE === 2) {
+    const big = kind === "town" || kind === "house" || kind === "manor";
+    if (style === STYLE.forest) {
+      if (big) {
+        line(g, "#4a2c17", 1.6, right, H + 5, right, H - 22);
+        dot(g, right, H - 23, 1.3, GOLD);
+        shape(g, c.main, right + 0.8, H - 21, right + 7, H - 21, right + 7, H - 12, right + 4, H - 14, right + 0.8, H - 12);
+      }
+      woodpile(g, left, H + 3);
+      if (W >= 64) flowerBed(g, cx - dw! / 2 - 10, H + 1, 10, W);
+    } else if (style === STYLE.stone) {
+      shieldPost(g, right, H + 4, 18, c);
+      brazier(g, left, H + 4);
+    } else if (style === STYLE.horse) {
+      standard(g, right, H + 5, 26, c);
+      flagString(g, 3, cx - dw! / 2 - 4, H + 4, 14, c);
+    } else {
+      palm(g, right, H + 5, 0.9, 4);
+      jar(g, left, H + 4, W);
+    }
+    return;
   }
-  for (const bx of [cx - dw! / 2 - 6, cx + dw! / 2 + 6]) {
-    shape(g, "#b8643a", bx - 3, H - 1, bx + 3, H - 1, bx + 2.2, H + 4, bx - 2.2, H + 4);
-    dot(g, bx, H - 4, 3.6, "#3f7d2e");
-    dot(g, bx - 1, H - 5, 2.2, "#62a448");
+  // the third age
+  for (const [lx, sx] of [[5, -1], [W - 5, 1]] as const) {
+    if (style === STYLE.stone) brazier(g, lx, H + 4);
+    else if (style === STYLE.horse) standard(g, lx, H + 5, 30, c);
+    else if (style === STYLE.sun) palm(g, lx, H + 5, 1, sx * 4);
+    else {
+      // a lantern on a carved wooden post
+      line(g, "#4a2c17", 1.4, lx, H + 4, lx, H - 8);
+      dot(g, lx, H - 10, 2.6, "rgba(255,214,110,.35)");
+      round(g, lx - 1.7, H - 11.5, 3.4, 3.6, 1, "#ffd36a");
+      shape(g, dim(c.main, 0.1), lx - 3, H - 11.6, lx + 3, H - 11.6, lx, H - 15);
+    }
   }
+  for (const bx of [cx - dw! / 2 - 7, cx + dw! / 2 + 7]) {
+    if (style === STYLE.sun) jar(g, bx, H + 4, Math.round(bx));
+    else if (style === STYLE.forest) flowerBed(g, bx, H + 2, 9, Math.round(bx));
+    else if (style === STYLE.stone) shieldPost(g, bx, H + 4, 16, c);
+    else {
+      shape(g, "#b8643a", bx - 3, H - 1, bx + 3, H - 1, bx + 2.2, H + 4, bx - 2.2, H + 4);
+      dot(g, bx, H - 4, 3.6, "#3f7d2e");
+      dot(g, bx - 1, H - 5, 2.2, "#62a448");
+    }
+  }
+  if (style === STYLE.horse) flagString(g, 5, W - 5, H + 5, 27, c);
 }
 
 /** A whole finished building, painted once for each age. */
@@ -1103,7 +1255,7 @@ function paintAged(g: G, kind: Kind, style: number, c: Team, age: number) {
   if (kind === "tower") return tower(g, W, H, c, style);
   if (kind === "market") return market(g, W, H, c, style);
   if (kind === "castle") return castle(g, W, H, c, style);
-  groundsUnder(g, kind, W, H);
+  groundsUnder(g, kind, W, H, style, c);
   if (kind === "town") hallWings(g, W, H, c, style, age);
   if (style === STYLE.stone) stone(g, kind, W, H, c);
   else if (style === STYLE.horse) yurt(g, kind, W, H, c);
@@ -1111,7 +1263,7 @@ function paintAged(g: G, kind: Kind, style: number, c: Team, age: number) {
   else forest(g, kind, W, H, c);
   extras(g, kind, W, H, c, style);
   ageMarks(g, kind, W, H, c, style, age);
-  groundsOver(g, kind, W, H, c);
+  groundsOver(g, kind, W, H, c, style);
   if (kind === "town") flag(g, W / 2, style === STYLE.forest ? 3 : style === STYLE.horse ? 5 : style === STYLE.sun ? H * 0.44 - 9 - Math.min(W * 0.19, H * 0.44 - 6) - 16 : H * 0.3 - 13, 22, c);
 }
 

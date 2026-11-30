@@ -19,6 +19,8 @@ export const hex = (h: string, a = 1): Col => {
 export const team = (s = 1): Col => [s, s, s, 0.25];
 export const teamLight = (s = 1): Col => [s, s, s, 0.5];
 export const glow = (h: string): Col => hex(h, 0.85);
+/** a colour the seasons leave alone (evergreen fronds and the like) */
+export const keep = (h: string): Col => hex(h, 0.75);
 /** a material in the owner's colour: strongly (painted shingles, sails) or lightly (a wash over wood) */
 export const tint = (h: string, light = false): Col => hex(h, light ? 0.06 : 0.12);
 /** a material with only a hint of the owner's colour, like straw thatch */

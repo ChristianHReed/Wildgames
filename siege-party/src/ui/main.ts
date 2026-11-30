@@ -990,7 +990,7 @@ function menuCard(): HTMLElement {
       return card;
     }
     for (let seat = 0; seat < choices.players; seat++) {
-      const pickStyle = stylePicker(button, choices.seats[seat]!, (i) => { choices.seats[seat] = i; redraw(); }, `${SEATS[seat]!.name}'s people`);
+      const pickStyle = stylePicker(button, choices.seats[seat]!, (i) => { choices.seats[seat] = i; redraw(); }, `${SEATS[seat]!.name}'s people`, seat);
       pickStyle.style.borderColor = SEATS[seat]!.main;
       card.append(pickStyle);
     }

@@ -3,7 +3,7 @@
  * middle at the origin and their front to +z (south); units stand on the origin facing +z.
  */
 import { BUILDINGS, STYLE, type BuildingKind, type UnitKind } from "../../game/content";
-import { Mesh, glow, hash, hex, hint, mixc, shade, team, teamLight, tint, type Col } from "./mesh";
+import { Mesh, glow, hash, hex, hint, keep, mixc, shade, team, teamLight, tint, type Col } from "./mesh";
 
 // ── materials ──────────────────────────────────────────────────────────────────────
 const WOOD = hex("#b07a44");
@@ -415,6 +415,8 @@ function ageTrim(m: Mesh, style: Style, w: number, d: number, top: number, age: 
       m.block(sx * w * 0.32, d * 0.47, 0.04, 0.12, 0.04, WOOD_DD, WOOD_DD, 0.32);
       m.block(sx * w * 0.32, d * 0.47, 0.06, 0.06, 0.06, glow("#ffb347"), glow("#fff0a0"), 0.44);
     }
+    // the hold's colours hung on the front wall; in the third age a great banner over the door too
+    banner(m, -w * 0.3, d * 0.43 + 0.03, top * 0.72, 0.15, 0.24);
     if (age >= 3) banner(m, 0, d * 0.43 + 0.03, top * 0.8, 0.2, 0.3);
   } else if (style === STYLE.horse) {
     pennant(m, 0, 0, top - 0.04, 0.4);
@@ -933,12 +935,126 @@ export function scaffold(w: number, d: number, h: number) {
  * The ground in front of a building, by age: a trodden earth yard with a sack or two in the first, a
  * gravel path with a banner pole in the second, a cobbled forecourt with lamp posts and planters in the third.
  */
+// ── each people's yard ─────────────────────────────────────────────────────────────
+const TERRACOTTA = hex("#c9713a");
+const FROND = keep("#4f9a3a");
+const FROND_L = keep("#7cba4a");
+/** a palm: a leaning, ringed trunk and a crown of drooping fronds */
+function palm(m: Mesh, x: number, z: number, h: number, lean: number, seed: number) {
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    const t0 = i / n;
+    const t1 = (i + 1) / n;
+    const cx = x + lean * t0 * t0 * h;
+    m.cyl(cx, z, h * t0, h * t1 + 0.01, 0.045 - t0 * 0.012, 0.04 - t1 * 0.012, 6, i % 2 ? hex("#9a7a52") : hex("#86683f"), null);
+  }
+  const tx = x + lean * h;
+  const top: [number, number, number] = [tx, h + 0.02, z];
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + seed;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const mid: [number, number, number] = [tx + c * 0.17, h + 0.06, z + sn * 0.17];
+    const tip: [number, number, number] = [tx + c * 0.36, h - 0.1, z + sn * 0.36];
+    const w = 0.07;
+    const l: [number, number, number] = [mid[0] - sn * w, mid[1], mid[2] + c * w];
+    const r: [number, number, number] = [mid[0] + sn * w, mid[1], mid[2] - c * w];
+    m.tri(top, l, r, k % 2 ? FROND : FROND_L);
+    m.tri(l, tip, r, k % 2 ? FROND_L : FROND);
+  }
+  m.ball(tx + 0.04, h - 0.03, z + 0.03, 0.035, hex("#6a4a24"), 0, seed * 9, 2, 5);
+  m.ball(tx - 0.03, h - 0.04, z + 0.04, 0.032, hex("#7a5a2c"), 0, seed * 7, 2, 5);
+}
+/** a terracotta jar, with greenery or flowers growing out of it */
+function jar(m: Mesh, x: number, z: number, r: number, bloom: number) {
+  m.ball(x, r * 1.05, z, r, TERRACOTTA, 0, x * 13, 2, 7, 1.15);
+  m.cyl(x, z, r * 1.9, r * 2.3, r * 0.45, r * 0.55, 7, shade(TERRACOTTA, 0.9), hex("#5a3a1e"));
+  m.box(x - r * 1.0, r * 0.9, z + r * 0.86, x + r * 1.0, r * 1.05, z + r * 0.9, TILE_BLUE);
+  m.ball(x, r * 2.5, z, r * 0.75, keep("#5a9a3a"), 0.2, x * 7, 2, 6);
+  if (bloom >= 0) for (let k = 0; k < 3; k++) m.ball(x + Math.cos(k * 2.1) * r * 0.5, r * 2.75, z + Math.sin(k * 2.1) * r * 0.5, r * 0.22, FLOWERS[(bloom + k) % FLOWERS.length]!, 0, k, 1, 4);
+}
+/** a row of little triangular flags hung on a sagging cord between two poles, in the owner's colour and bright ones */
+function flagString(m: Mesh, x0: number, z0: number, x1: number, z1: number, y: number) {
+  for (const [x, z] of [[x0, z0], [x1, z1]] as const) {
+    m.cyl(x, z, 0, y + 0.06, 0.02, 0.016, 5, WOOD_D, null);
+    m.ball(x, y + 0.08, z, 0.025, GOLD_D, 0, 1, 1, 4);
+  }
+  const n = Math.max(4, Math.round(Math.hypot(x1 - x0, z1 - z0) / 0.12));
+  const cols = [team(1), hex("#f4e9d0"), hex("#e8b040"), team(0.9), hex("#3f9aa8"), hex("#c8462c")];
+  for (let i = 0; i < n; i++) {
+    const t0 = (i + 0.15) / n;
+    const t1 = (i + 0.85) / n;
+    const sag = (t: number) => y - 0.12 * 4 * t * (1 - t);
+    const a: [number, number, number] = [x0 + (x1 - x0) * t0, sag(t0), z0 + (z1 - z0) * t0];
+    const b: [number, number, number] = [x0 + (x1 - x0) * t1, sag(t1), z0 + (z1 - z0) * t1];
+    const c: [number, number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 0.09, (a[2] + b[2]) / 2];
+    m.tri(a, b, c, cols[i % cols.length]!);
+    m.tri(b, a, c, cols[i % cols.length]!);
+  }
+}
+/** a heraldic kite shield in the owner's colour, gold-rimmed with a pale chevron, on a post */
+function shieldPost(m: Mesh, x: number, z: number, h: number) {
+  m.cyl(x, z, 0, h, 0.025, 0.022, 5, WOOD_DD, null);
+  const y = h - 0.05;
+  const f = z + 0.03;
+  m.quad([x - 0.11, y + 0.1, f], [x + 0.11, y + 0.1, f], [x + 0.11, y - 0.05, f], [x - 0.11, y - 0.05, f], GOLD_D);
+  m.tri([x - 0.11, y - 0.05, f], [x + 0.11, y - 0.05, f], [x, y - 0.22, f], GOLD_D);
+  m.quad([x - 0.09, y + 0.08, f + 0.005], [x + 0.09, y + 0.08, f + 0.005], [x + 0.09, y - 0.05, f + 0.005], [x - 0.09, y - 0.05, f + 0.005], team(1));
+  m.tri([x - 0.09, y - 0.05, f + 0.005], [x + 0.09, y - 0.05, f + 0.005], [x, y - 0.19, f + 0.005], team(1));
+  m.tri([x - 0.09, y - 0.03, f + 0.01], [x + 0.09, y - 0.03, f + 0.01], [x, y + 0.05, f + 0.01], STONE_L);
+  m.tri([x - 0.09, y - 0.07, f + 0.01], [x + 0.09, y - 0.07, f + 0.01], [x, y + 0.01, f + 0.01], team(1));
+}
+/** an iron brazier with a fire burning in it */
+function brazier(m: Mesh, x: number, z: number) {
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2;
+    m.box(x + Math.cos(a) * 0.06 - 0.01, 0, z + Math.sin(a) * 0.06 - 0.01, x + Math.cos(a) * 0.06 + 0.01, 0.26, z + Math.sin(a) * 0.06 + 0.01, IRON);
+  }
+  m.cyl(x, z, 0.24, 0.32, 0.06, 0.1, 7, IRON, DARK);
+  m.ball(x, 0.33, z, 0.07, glow("#ff9a3a"), 0, 3, 2, 6, 1.3);
+  m.ball(x, 0.38, z, 0.04, glow("#ffd86a"), 0, 4, 2, 5, 1.4);
+}
+/** a stack of split logs, lying along x */
+function woodpile(m: Mesh, x: number, z: number, n: number) {
+  for (let i = 0; i < n; i++) {
+    const row = i < 3 ? 0 : 1;
+    const k = row ? i - 3 : i;
+    m.push().move(x, 0.045 + row * 0.075, z - 0.08 + k * 0.08 + row * 0.04).tipZ(Math.PI / 2);
+    m.cyl(0, 0, -0.16, 0.16, 0.042, 0.042, 6, i % 2 ? WOOD : WOOD_D, PLANK);
+    m.pop();
+  }
+}
+/** a little bed of flowers edged with stones */
+function flowerBed(m: Mesh, x: number, z: number, w: number, seed: number) {
+  m.box(x - w / 2, 0, z - 0.08, x + w / 2, 0.05, z + 0.08, hex("#6e4a2c"), hex("#7a5232"));
+  const n = Math.max(3, Math.round(w / 0.07));
+  for (let i = 0; i < n; i++) {
+    const fx = x - w / 2 + (i + 0.5) * (w / n);
+    m.ball(fx, 0.08, z + (i % 2 ? 0.03 : -0.03), 0.04, LEAF, 0.2, i + seed, 1, 5);
+    m.ball(fx, 0.12, z + (i % 2 ? 0.03 : -0.03), 0.025, FLOWERS[(i + seed) % FLOWERS.length]!, 0, i, 1, 4);
+  }
+}
+/** a horse-tail standard: a tall pole with a gold finial, a dark tassel and a ribbon of the owner's colour */
+function standard(m: Mesh, x: number, z: number, h: number) {
+  m.cyl(x, z, 0, h, 0.022, 0.018, 5, WOOD_DD, null);
+  m.cyl(x, z, h, h + 0.12, 0.035, 0.0, 6, GOLD, null);
+  m.cyl(x, z, h - 0.26, h - 0.02, 0.07, 0.03, 7, hex("#2e2420"), null);
+  m.box(x + 0.02, h - 0.3, z - 0.005, x + 0.06, h - 0.05, z + 0.005, team(1));
+}
+
+/**
+ * The ground in front of a building, by age and by people. First age: a trodden earth yard. Later a
+ * path to the door and, in the third age, a forecourt. Each people dresses it its own way: Forest Folk
+ * with woodpiles, flower beds and lanterns; Stone Holds with flagstones, heraldic shields and braziers;
+ * Horse Clans with strings of flags and horse-tail standards; Sun Harbor with blue tiles, palms and jars.
+ */
 function grounds(m: Mesh, kind: BuildingKind, style: Style) {
   const spec = BUILDINGS[kind];
   const W = spec.w;
   const H = spec.h;
   const fz = H / 2;
   const y = 0.045;
+  const big = W >= 3;
   if (AGE === 1) {
     const earth = hex("#b89c6c");
     for (let i = 0; i < 4; i++) {
@@ -947,50 +1063,102 @@ function grounds(m: Mesh, kind: BuildingKind, style: Style) {
       m.box(x - ew / 2, 0, fz - 0.42 + hash(i, 1, 33) * 0.08, x + ew / 2, y - i * 0.002, fz - 0.03, shade(earth, 0.94 + i * 0.03));
     }
     m.box(-0.2, 0, fz - 0.5, 0.2, y + 0.002, fz - 0.02, shade(earth, 0.9));
-    // a sack and a stump by the door, and a strip of the owner's cloth tied to a stick
+    // a sack by the door, and a strip of the owner's cloth tied to a stick
     m.ball(W / 2 - 0.25, 0.08, fz - 0.15, 0.08, hex("#d8c49a"), 0.1, kind.length, 2, 6, 1.2);
     m.cyl(W / 2 - 0.12, fz - 0.1, 0, 0.6, 0.018, 0.014, 5, WOOD_D, null);
     m.tri([W / 2 - 0.12, 0.58, fz - 0.1], [W / 2 + 0.08, 0.52, fz - 0.1], [W / 2 - 0.12, 0.44, fz - 0.1], team(1));
-    m.cyl(-W / 2 + 0.22, fz - 0.16, 0, 0.12, 0.08, 0.08, 7, WOOD, PLANK);
+    // and something of each people's own on the other side
+    const lx = -W / 2 + 0.24;
+    if (style === STYLE.forest) woodpile(m, lx, fz - 0.2, 3);
+    else if (style === STYLE.stone) for (let i = 0; i < 3; i++) m.block(lx + (i % 2) * 0.1 - 0.05, fz - 0.18 + (i > 1 ? 0 : 0.0), 0.12, 0.08, 0.1, i % 2 ? STONE_L : STONE, STONE_L, i > 1 ? 0.08 : 0);
+    else if (style === STYLE.horse) {
+      // a hitching rail
+      for (const dx of [-0.12, 0.12]) m.cyl(lx + dx, fz - 0.16, 0, 0.24, 0.018, 0.016, 5, WOOD_D, null);
+      m.box(lx - 0.15, 0.2, fz - 0.175, lx + 0.15, 0.23, fz - 0.145, WOOD);
+    } else jar(m, lx, fz - 0.18, 0.07, -1);
     return;
   }
-  // a path out from the door
-  const pathC = AGE >= 3 ? STONE_L : hex("#cdc3b0");
-  m.box(-0.2, 0, fz - 0.55, 0.2, y + 0.004, fz - 0.01, pathC, pathC);
-  for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) {
-    const z = fz - 0.5 + i * 0.13;
-    m.box(sx * 0.22 - 0.03, 0, z, sx * 0.22 + 0.03, y + 0.02, z + 0.1, i % 2 ? STONE_D : STONE);
+  // a path out from the door: bark and earth, flagstones, trodden ground with a rug, or blue and white tiles
+  if (style === STYLE.sun) {
+    for (let i = 0; i < 4; i++)
+      for (let j = 0; j < 3; j++) {
+        const c = (i + j) % 2 ? TILE_BLUE : hex("#f4efe2");
+        m.box(-0.2 + j * 0.135, 0, fz - 0.55 + i * 0.135, -0.2 + (j + 1) * 0.135 - 0.006, y + 0.004, fz - 0.55 + (i + 1) * 0.135 - 0.006, c, c);
+      }
+  } else if (style === STYLE.horse) {
+    m.box(-0.2, 0, fz - 0.55, 0.2, y + 0.002, fz - 0.01, hex("#b89c6c"), hex("#b89c6c"));
+    // a rug laid out before the door, in the owner's colour with a pale border
+    m.box(-0.17, 0, fz - 0.46, 0.17, y + 0.008, fz - 0.12, hex("#f0e2c0"), hex("#f0e2c0"));
+    m.box(-0.14, 0, fz - 0.43, 0.14, y + 0.012, fz - 0.15, team(1), team(1));
+    m.box(-0.06, 0, fz - 0.34, 0.06, y + 0.016, fz - 0.24, GOLD_D, GOLD_D);
+  } else if (style === STYLE.stone) {
+    for (let i = 0; i < 4; i++)
+      for (let j = 0; j < 2; j++) {
+        const c = hash(i, j, 41) < 0.5 ? STONE : STONE_L;
+        m.box(-0.2 + j * 0.2 + 0.01, 0, fz - 0.55 + i * 0.135 + (j ? 0.06 : 0), -0.2 + (j + 1) * 0.2 - 0.01, y + 0.006, Math.min(fz - 0.01, fz - 0.55 + (i + 1) * 0.135 - 0.01 + (j ? 0.06 : 0)), c, c);
+      }
+  } else {
+    const pathC = AGE >= 3 ? STONE_L : hex("#c8b48e");
+    m.box(-0.2, 0, fz - 0.55, 0.2, y + 0.004, fz - 0.01, pathC, pathC);
+    for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) {
+      const z = fz - 0.5 + i * 0.13;
+      m.box(sx * 0.22 - 0.03, 0, z, sx * 0.22 + 0.03, y + 0.02, z + 0.1, i % 2 ? STONE_D : STONE);
+    }
   }
+  const lx = -W / 2 + 0.24;
   if (AGE === 2) {
-    // a banner on a pole at one front corner
+    // the people's mark at one front corner, and something of its life at the other
     const x = W / 2 - 0.16;
-    m.cyl(x, fz - 0.14, 0, 0.95, 0.025, 0.02, 5, WOOD_D, null);
-    m.box(x - 0.005, 0.5, fz - 0.14, x + 0.25, 0.9, fz - 0.13, team(1));
-    m.box(x - 0.005, 0.5, fz - 0.135, x + 0.25, 0.53, fz - 0.125, GOLD_D);
+    if (style === STYLE.forest) {
+      m.cyl(x, fz - 0.14, 0, 0.95, 0.025, 0.02, 5, WOOD_D, null);
+      m.box(x - 0.005, 0.5, fz - 0.14, x + 0.25, 0.9, fz - 0.13, team(1));
+      m.box(x - 0.005, 0.5, fz - 0.135, x + 0.25, 0.53, fz - 0.125, GOLD_D);
+      woodpile(m, lx, fz - 0.2, big ? 5 : 3);
+      flowerBed(m, -0.42, fz - 0.12, 0.3, W);
+    } else if (style === STYLE.stone) {
+      shieldPost(m, x, fz - 0.14, 0.62);
+      brazier(m, lx, fz - 0.18);
+    } else if (style === STYLE.horse) {
+      standard(m, x, fz - 0.14, 1.0);
+      flagString(m, lx - 0.05, fz - 0.12, -0.3, fz - 0.12, 0.5);
+    } else {
+      palm(m, x - 0.04, fz - 0.16, 0.95, 0.12, W);
+      jar(m, lx, fz - 0.16, 0.07, W);
+    }
     return;
   }
-  // the third age: a cobbled forecourt across the front, lamp posts and clipped bushes in pots
+  // the third age: a forecourt across the front, and each people's finest
   const cw = W - 0.12;
   const n = Math.max(6, Math.round(cw / 0.16));
   for (let i = 0; i < n; i++)
     for (let j = 0; j < 3; j++) {
       const x0 = -cw / 2 + (cw * i) / n;
       const z0 = fz - 0.48 + j * 0.15 + (i % 2) * 0.04;
-      const c = hash(i, j, W * 7 + H) < 0.5 ? STONE : STONE_L;
+      const c = style === STYLE.sun ? ((i + j) % 2 ? TILE_BLUE : hex("#f4efe2")) : style === STYLE.horse ? (hash(i, j, 5) < 0.5 ? hex("#c8ac7c") : hex("#d4ba8a")) : hash(i, j, W * 7 + H) < 0.5 ? STONE : STONE_L;
       m.box(x0 + 0.008, 0, z0, x0 + cw / n - 0.008, y + 0.006, Math.min(fz - 0.02, z0 + 0.14), c, c);
     }
   m.box(-cw / 2, 0, fz - 0.05, cw / 2, y + 0.02, fz - 0.01, STONE_D, STONE_D);
   for (const sx of [-1, 1]) {
     const x = sx * (W / 2 - 0.14);
-    // a lamp post
-    m.cyl(x, fz - 0.12, 0, 0.62, 0.025, 0.02, 6, DARK, null);
-    m.block(x, fz - 0.12, 0.08, 0.1, 0.08, glow("#ffc65a"), glow("#ffe9a8"), 0.6);
-    m.cyl(x, fz - 0.12, 0.7, 0.76, 0.07, 0.0, 4, DARK, null, Math.PI / 4);
-    // a clipped bush in a pot
-    const px = sx * (W / 2 - 0.36);
-    m.cyl(px, fz - 0.14, 0, 0.1, 0.07, 0.08, 6, style === STYLE.sun ? TILE_BLUE : hex("#a8643a"), hex("#5a3a1e"));
-    m.ball(px, 0.2, fz - 0.14, 0.1, hex("#4f8a3a"), 0.1, 3, 2, 7);
+    if (style === STYLE.stone) brazier(m, x, fz - 0.12);
+    else if (style === STYLE.horse) standard(m, x, fz - 0.12, 1.15);
+    else if (style === STYLE.sun) palm(m, x, fz - 0.14, 1.05, sx * 0.1, W + sx);
+    else {
+      // a lantern on a carved wooden post
+      m.cyl(x, fz - 0.12, 0, 0.62, 0.03, 0.025, 6, WOOD_DD, null);
+      m.block(x, fz - 0.12, 0.09, 0.11, 0.09, glow("#ffc65a"), glow("#ffe9a8"), 0.6);
+      m.cyl(x, fz - 0.12, 0.71, 0.8, 0.08, 0.0, 4, ROOF_FOREST, null, Math.PI / 4);
+    }
+    const px = sx * (W / 2 - 0.38);
+    if (style === STYLE.sun) jar(m, px, fz - 0.14, 0.075, W + (sx > 0 ? 2 : 0));
+    else if (style === STYLE.forest) flowerBed(m, px, fz - 0.14, 0.24, W + sx);
+    else if (style === STYLE.stone) shieldPost(m, px, fz - 0.16, 0.5);
+    else {
+      m.cyl(px, fz - 0.14, 0, 0.1, 0.07, 0.08, 6, hex("#a8643a"), hex("#5a3a1e"));
+      m.ball(px, 0.2, fz - 0.14, 0.1, hex("#4f8a3a"), 0.1, 3, 2, 7);
+    }
   }
+  if (style === STYLE.horse) flagString(m, -W / 2 + 0.14, fz - 0.1, W / 2 - 0.14, fz - 0.1, 0.92);
 }
 
 /** A building of any kind, for a people, in an age; walls also by which neighbours they join. */
