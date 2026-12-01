@@ -5,7 +5,7 @@ import { act, type Cmd, type Group } from "../game/commands";
 import {
   IDS, allied, begin, canSee, pick, techBlock, unitCost, unitStats, createSim, focusHall, hasComplete, panCam, clampCam, quote,
   step, takeSnap, togglePause,
-  type Mode, type PlayerId, type Setup, type SideSnap, ROUTE_POINTS,
+  type Mode, type PlayerId, type Setup, type SideSnap, ROUTE_POINTS, wallTop,
 } from "../game/sim";
 import { PIXEL, markOverlay, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
@@ -334,6 +334,13 @@ document.addEventListener("pointerup", () => resumeAudio());
 // no long-press menus, except where codes are pasted
 document.addEventListener("contextmenu", (e) => { if (!(e.target as Element).closest("input,textarea")) e.preventDefault(); });
 
+/** for ships that need a crew: call one, or set it ashore */
+function crewButtons(list: HTMLElement[], s: SideSnap, p: PlayerId) {
+  if (!s.crewNeed) return;
+  if (s.crew < s.crewNeed) list.push(button("Find crew", () => send(p, { t: "findcrew" }), s.sel === "boats" ? "the nearest villager" : "free soldiers near", "go"));
+  if (s.crew) list.push(button("Crew ashore", () => send(p, { t: "ashore" }), "at the nearest shore"));
+}
+
 function button(label: string, fn: () => void, sub = "", cls = "") {
   const b = document.createElement("button");
   b.type = "button";
@@ -428,6 +435,12 @@ function hud(p: PlayerId, s: SideSnap) {
       carrier: s.load ? "tap a shore to land them" : "pick your people, then tap this boat to board",
     };
     info = s.hold ? `${s.selName} · ${s.load}/${s.hold} aboard · ${s.load ? "tap a shore to land them" : todo[s.sel]}` : `${s.selName}${s.selRole ? ` (${s.selRole})` : ""} · ${todo[s.sel]}`;
+    // ships that need a crew to sail
+    if (s.crewNeed) {
+      info = s.crew < s.crewNeed
+        ? `${s.selName} · crew ${s.crew} of ${s.crewNeed}: it cannot sail until ${s.sel === "boats" ? "Folk" : "Levies or Archers"} go aboard. Pick them and tap it, or Find crew`
+        : `${s.selName} · crewed · ${todo[s.sel]}`;
+    }
     // archers can go up into towers and onto stone walls
     if (s.sel === "host" && sim.sel[p].units.some((id) => sim.units.find((u) => u.id === id)?.kind === "archer")) info += " · a tower or stone wall of yours: in or up onto it";
   } else if (q.diplo) info = "Allies don't fight, share what they see and can win together.";
@@ -437,7 +450,9 @@ function hud(p: PlayerId, s: SideSnap) {
     const room = SHELTER[b.kind]!.room;
     // (the Hall's line is long already: it only says so when someone is in)
     if (b.kind === "town") info += n ? ` · ${n} of ${room} inside` : "";
-    else info += n ? ` · ${n} of ${room} inside, each adding an arrow` : ` · shelters ${room}${b.kind === "tower" ? " archers" : ""}`;
+    else if (b.kind === "tower") info += (n ? ` · ${n} of ${room} archers inside, each adding an arrow` : " · empty: it shoots only with archers in it") + (wallTop(sim, sim.lead[p], b.tx, b.ty) ? " · part of the wall" : "");
+    else if (SHELTER[b.kind]!.last) info += n ? ` · ${n} of ${room} Folk hiding inside` : ` · hides ${room} Folk once the Halls are full`;
+    else info += n ? ` · ${n} of ${room} inside, each adding an arrow` : ` · shelters ${room}`;
   }
   const marking = sim.route?.[p];
   if (marking) info = `Tap the map for each point of the route (up to ${ROUTE_POINTS}), then Done. They walk it there and back.`;
@@ -482,7 +497,7 @@ function hud(p: PlayerId, s: SideSnap) {
     q.mkt, b?.kind === "market" ? GOODS.map((g) => Math.round(sim.prices[p][g])).join() + sim.res[p].gold : "",
     upgrades.map((k) => `${k}${techBlock(sim, p, k)}`).join(), shown.map(can).join(),
     q.cat >= 0 ? BUILD_MENU[q.cat]!.kinds.map(open).join() : "", b && b.progress >= 1, sim.tech[p].join(),
-    b?.kind, !!b?.upgrade, sentries(), marking?.length ?? -1, b?.inside?.length ?? 0,
+    b?.kind, !!b?.upgrade, sentries(), marking?.length ?? -1, b?.inside?.length ?? 0, s.crew, s.crewNeed,
     q.sure === sim.sel[p].building && performance.now() - q.sureAt < 3000,
   ].join("|");
   if (key !== q.actionKey) {
@@ -593,6 +608,9 @@ function hud(p: PlayerId, s: SideSnap) {
       list.push(button(`Attack-move: ${s.hunt ? "ON" : "OFF"}`, () => send(p, { t: "hunt" }), "fight enemies met on the way", s.hunt ? "go" : ""));
       const on = sentries() === "all";
       list.push(button(`Sentry: ${on ? "ON" : sentries() === "some" ? "SOME" : "OFF"}`, () => send(p, { t: "sentry" }), on ? "tap to stand down" : "mark a route to guard", on ? "go" : ""));
+      crewButtons(list, s, p);
+    } else if (s.sel === "boats") {
+      crewButtons(list, s, p);
     } else if (s.load) {
       list.push(button("Land everyone", () => send(p, { t: "unload" }), "at the nearest shore", "go"));
     } else if (q.diplo && !s.selCount) {

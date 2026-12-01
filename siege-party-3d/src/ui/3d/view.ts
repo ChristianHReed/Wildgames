@@ -2,7 +2,7 @@
  * One player's 3D view: a tilted camera over the board, sunlight with shadows, the ground, water,
  * everything standing on it, and marks on the ground. Each panel has its own canvas and GL context.
  */
-import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, type BuildingKind } from "../../game/content";
+import { BUILDINGS, COLS, CREW, MAX_SEATS, ROWS, SEATS, UNITS, type BuildingKind } from "../../game/content";
 import { GRID, terrainAt, topHalf } from "../../game/map";
 import { ageOf, allied, bridgeAt, canSee, maxHp as fullHp, takenCell, wallTop, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
 import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
@@ -924,7 +924,30 @@ export class View3d {
     }
     // buildings
     const walls = new Set<number>();
-    for (const b of sim.buildings) if (BUILDINGS[b.kind].wall && b.seen & (1 << sim.lead[p])) walls.add((b.ty * COLS + b.tx) * 16 + b.owner);
+    const plain = new Set<number>();
+    for (const b of sim.buildings) {
+      if (!(b.seen & (1 << sim.lead[p]))) continue;
+      if (BUILDINGS[b.kind].wall) {
+        walls.add((b.ty * COLS + b.tx) * 16 + b.owner);
+        plain.add((b.ty * COLS + b.tx) * 16 + b.owner);
+      }
+      // walls run on into a Tower built along them
+      else if (b.kind === "tower") for (let y = b.ty; y < b.ty + BUILDINGS.tower.h; y++) for (let x = b.tx; x < b.tx + BUILDINGS.tower.w; x++) walls.add((y * COLS + x) * 16 + b.owner);
+    }
+    /** a Tower that is part of a wall: the wall runs on through it, in each line it joins (up 1, right 2, down 4, left 8) */
+    const through = (b: Building) => {
+      const key = (x: number, y: number) => (y * COLS + x) * 16 + b.owner;
+      const { w, h } = BUILDINGS.tower;
+      const out: { x: number; y: number; m: number }[] = [];
+      if (!wallTop(sim, b.owner, b.tx, b.ty)) return out;
+      for (let y = b.ty; y < b.ty + h; y++)
+        for (let x = b.tx; x < b.tx + w; x++) {
+          const across = plain.has(key(b.tx - 1, y)) || plain.has(key(b.tx + w, y));
+          const along = plain.has(key(x, b.ty - 1)) || plain.has(key(x, b.ty + h));
+          if (across || along) out.push({ x, y, m: (along ? 5 : 0) | (across ? 10 : 0) });
+        }
+      return out;
+    };
     const linked = (b: Building) => {
       let m = 0;
       const at = (dx: number, dy: number) => walls.has(((b.ty + dy) * COLS + b.tx + dx) * 16 + b.owner);
@@ -985,6 +1008,10 @@ export class View3d {
       const m = model(key, () => buildingModel(kind, style, age, links));
       const clip = built ? 99 : Math.max(0.02, b.progress) * m.height;
       put(key, () => buildingModel(kind, style, age, links), cx, by, cz, yaw, 1, b.owner, 0, clip);
+      // the wall it is part of runs on through a Tower
+      if (b.kind === "tower" && built) {
+        for (const c of through(b)) put(`bwall${style}${age}${c.m}`, () => buildingModel("wall", style, age, c.m), c.x + 0.5, 0, c.y + 0.5, 0, 1, b.owner, 0, 99);
+      }
       if ((!built || b.upgrade) && !s.bridge) {
         const sh = Math.min(2.4, m.height * 0.9);
         put(`sc${s.w}${s.h}${Math.round(sh * 10)}`, () => scaffold(s.w, s.h, sh), cx, by, cz, yaw, 1, b.owner);
@@ -1277,26 +1304,41 @@ export class View3d {
       if (!s || s[0] < -20 || s[1] < -20 || s[0] > this.w + 20 || s[1] > this.h + 20) continue;
       bar(s[0], s[1], Math.max(12, 16 * k), a.hp / full);
     }
-    // how many shelter inside a building of this side or an ally's
-    for (const b of sim.buildings) {
-      if (!b.inside?.length || !allied(sim, p, b.owner)) continue;
-      const s0 = BUILDINGS[b.kind];
-      const m = models.get(`b${b.kind}${sim.style[b.owner]}${ageOf(sim, b.owner)}0`);
-      const s = this.screen(b.tx + s0.w - 0.2, (m?.height ?? 1) + 0.15, b.ty + 0.2);
-      if (!s || s[0] < -20 || s[1] < -20 || s[0] > this.w + 20 || s[1] > this.h + 20) continue;
-      g.fillStyle = "rgba(28,22,14,.88)";
-      g.strokeStyle = "#ffd98a";
+    // a small mark: how many shelter inside a building, or a ship's crew when short
+    const badge = (x: number, y: number, text: string, warn: boolean) => {
+      g.font = "bold 12px system-ui,sans-serif";
+      const half = Math.max(0, g.measureText(text).width / 2 - 5);
+      g.fillStyle = warn ? "rgba(70,18,12,.9)" : "rgba(28,22,14,.88)";
+      g.strokeStyle = warn ? "#ff8a6a" : "#ffd98a";
       g.lineWidth = 1.5;
       g.beginPath();
-      g.arc(s[0], s[1], 10.5, 0, Math.PI * 2);
+      g.arc(x - half, y, 10.5, Math.PI / 2, Math.PI * 1.5);
+      g.arc(x + half, y, 10.5, -Math.PI / 2, Math.PI / 2);
+      g.closePath();
       g.fill();
       g.stroke();
       g.fillStyle = "#ffe9b0";
-      g.font = "bold 12px system-ui,sans-serif";
       g.textAlign = "center";
       g.textBaseline = "middle";
-      g.fillText(String(b.inside.length), s[0], s[1] + 0.5);
+      g.fillText(text, x, y + 0.5);
       g.textBaseline = "alphabetic";
+    };
+    const onView = (s: number[] | null): s is number[] => !!s && s[0]! > -20 && s[1]! > -20 && s[0]! < this.w + 20 && s[1]! < this.h + 20;
+    for (const b of sim.buildings) {
+      const n = b.inside?.length ?? 0;
+      // (an empty tower of yours does not shoot: it says so)
+      const empty = !n && b.kind === "tower" && b.owner === sim.lead[p] && b.progress >= 1;
+      if (!(n && allied(sim, p, b.owner)) && !empty) continue;
+      const s0 = BUILDINGS[b.kind];
+      const m = models.get(`b${b.kind}${sim.style[b.owner]}${ageOf(sim, b.owner)}0`);
+      const s = this.screen(b.tx + s0.w - 0.2, (m?.height ?? 1) * 0.8, b.ty + 0.2);
+      if (onView(s)) badge(s[0]!, s[1]!, String(n), empty);
+    }
+    for (const u of sim.units) {
+      const want = CREW[u.kind];
+      if (!want || u.owner !== sim.lead[p] || (u.crew?.length ?? 0) >= want.need) continue;
+      const s = this.screen(u.x + 0.35, 1.25, u.y);
+      if (onView(s)) badge(s[0]!, s[1]!, `${u.crew?.length ?? 0}/${want.need}`, true);
     }
     g.font = "bold 12px system-ui,sans-serif";
     g.textAlign = "center";

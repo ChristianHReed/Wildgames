@@ -1,4 +1,4 @@
-import { BUILDINGS, COLS, ROWS, SEATS, UNITS, isNorth } from "../game/content";
+import { BUILDINGS, COLS, CREW, ROWS, SEATS, UNITS, isNorth } from "../game/content";
 import { GRID, terrainAt, type Terrain } from "../game/map";
 import { drawBuilding, drawUnit } from "./art";
 import { drawGlints, drawGround, groundVersion, iceReach, setGroundLook, shoreDistance } from "./ground";
@@ -468,20 +468,25 @@ function drawAnimal(g: G, kind: AnimalKind, x: number, y: number, face: number, 
 }
 
 /** a small round mark with the number of those sheltering in a building */
-function insideBadge(g: G, x: number, y: number, n: number) {
+function insideBadge(g: G, x: number, y: number, n: number | string, warn = false) {
   g.save();
-  g.fillStyle = "rgba(28,22,14,.88)";
-  g.strokeStyle = "#ffd98a";
+  g.font = "bold 10px system-ui, sans-serif";
+  const text = String(n);
+  // round for a count, a pill for "0/2"
+  const half = Math.max(0, g.measureText(text).width / 2 - 4);
+  g.fillStyle = warn ? "rgba(70,18,12,.9)" : "rgba(28,22,14,.88)";
+  g.strokeStyle = warn ? "#ff8a6a" : "#ffd98a";
   g.lineWidth = 1.5;
   g.beginPath();
-  g.arc(x, y, 8.5, 0, Math.PI * 2);
+  g.arc(x - half, y, 8.5, Math.PI / 2, Math.PI * 1.5);
+  g.arc(x + half, y, 8.5, -Math.PI / 2, Math.PI / 2);
+  g.closePath();
   g.fill();
   g.stroke();
   g.fillStyle = "#ffe9b0";
-  g.font = "bold 10px system-ui, sans-serif";
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(String(n), x, y + 0.5);
+  g.fillText(text, x, y + 0.5);
   g.restore();
 }
 
@@ -560,7 +565,30 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   longShadows(lg, sim, p, x0, y0, x1, y1, at, dir);
 
   const walls = new Set<number>();
-  for (const b of sim.buildings) if (BUILDINGS[b.kind].wall && b.seen & (1 << sim.lead[p])) walls.add((b.ty * COLS + b.tx) * 16 + b.owner);
+  const plain = new Set<number>();
+  for (const b of sim.buildings) {
+    if (!(b.seen & (1 << sim.lead[p]))) continue;
+    if (BUILDINGS[b.kind].wall) {
+      walls.add((b.ty * COLS + b.tx) * 16 + b.owner);
+      plain.add((b.ty * COLS + b.tx) * 16 + b.owner);
+    }
+    // walls run on into a Tower built along them
+    else if (b.kind === "tower") for (let y = b.ty; y < b.ty + BUILDINGS.tower.h; y++) for (let x = b.tx; x < b.tx + BUILDINGS.tower.w; x++) walls.add((y * COLS + x) * 16 + b.owner);
+  }
+  /** a Tower that is part of a wall: the wall runs on through it, under it, in each line it joins */
+  const through = (b: Building) => {
+    const key = (x: number, y: number) => (y * COLS + x) * 16 + b.owner;
+    const { w, h } = BUILDINGS.tower;
+    const out: { x: number; y: number; links: boolean[] }[] = [];
+    if (!wallTop(sim, b.owner, b.tx, b.ty)) return out;
+    for (let y = b.ty; y < b.ty + h; y++)
+      for (let x = b.tx; x < b.tx + w; x++) {
+        const across = plain.has(key(b.tx - 1, y)) || plain.has(key(b.tx + w, y));
+        const along = plain.has(key(x, b.ty - 1)) || plain.has(key(x, b.ty + h));
+        if (across || along) out.push({ x, y, links: [along, across, along, across] });
+      }
+    return out;
+  };
   const links = (b: Building) =>
     [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => walls.has(((b.ty + dy! * dir) * COLS + b.tx + dx! * dir) * 16 + b.owner));
   // a bridge joins the shore and more bridge on either side
@@ -592,6 +620,12 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     items.push({
       z: b.kind === "farm" || s.bridge ? y : y + s.h * 32 - 6,
       f: () => {
+        if (b.kind === "tower" && b.progress >= 1) {
+          for (const c of through(b)) {
+            const [wx, wy] = corner(c.x, c.y, 1, 1);
+            drawBuilding(lg, { ...b, kind: "wall", tx: c.x, ty: c.y, hp: fullHp(sim, b.owner, "wall"), inside: undefined }, wx, wy, c.links, sim.style[b.owner], k, sim.clock, fullHp(sim, b.owner, "wall"), ageOf(sim, b.owner));
+          }
+        }
         drawBuilding(lg, b, x, y, s.bridge ? bridgeLinks(b) : s.wall ? links(b) : [], sim.style[b.owner], k, sim.clock, fullHp(sim, b.owner, b.kind), ageOf(sim, b.owner));
         const picked = sim.sel[p].building === b.id;
         if (picked) {
@@ -603,6 +637,8 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
         if (picked || b.hp < full - 0.5) over.push(() => hpBar(g, x + 8, y + s.h * 32 - 4, s.w * 32 - 16, b.hp / full));
         // how many shelter inside
         if (b.inside?.length && allied(sim, p, b.owner)) over.push(() => insideBadge(g, x + s.w * 32 - 6, y + 6, b.inside!.length));
+        // an empty tower of yours does not shoot: say so
+        else if (b.kind === "tower" && b.owner === sim.lead[p] && b.progress >= 1) over.push(() => insideBadge(g, x + s.w * 32 - 6, y + 6, 0, true));
       },
     });
   }
@@ -625,6 +661,9 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
         }
         drawUnit(lg, u, x, y, u.fx * dir < 0 ? -1 : 1, sim.clock, sim.style[u.owner], ageOf(sim, u.owner));
         if (chosen.has(u.id) || u.hp < maxHp(u) - 0.5) over.push(() => hpBar(g, x - 9, y - (afloat ? 40 : 25), 18, u.hp / maxHp(u)));
+        // a ship of yours short of crew: how many it has of how many it needs
+        const want = CREW[u.kind];
+        if (want && u.owner === sim.lead[p] && (u.crew?.length ?? 0) < want.need) over.push(() => insideBadge(g, x + 14, y - 30, `${u.crew?.length ?? 0}/${want.need}`, true));
       },
     });
   }

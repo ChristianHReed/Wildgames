@@ -4,7 +4,7 @@
  */
 import { BUILDINGS, BUILD_KINDS, GOODS, SEATS, TECHS, UNIT_KINDS, AGES, type BuildingKind, type Good, type TechKind, type UnitKind } from "./content";
 import {
-  IDS, ageOf, commandTap, demolish, diplomacy, enlarge, hallsOf, research, trade, selectGroup, setPlace, toggleHunt, toggleSentry, trainUnit, unloadSelected, finishRoute, takeShelter, ringBell, letOutAll,
+  IDS, ageOf, commandTap, demolish, diplomacy, enlarge, hallsOf, research, trade, selectGroup, setPlace, toggleHunt, toggleSentry, trainUnit, unloadSelected, finishRoute, takeShelter, ringBell, letOutAll, findCrew, crewAshore,
   type PlayerId, type Sim,
 } from "./sim";
 
@@ -32,6 +32,9 @@ export type Cmd =
   | { t: "bell" }
   /** everyone out of the chosen building */
   | { t: "letout" }
+  /** call crew for the chosen ships, or set their crews ashore */
+  | { t: "findcrew" }
+  | { t: "ashore" }
   | { t: "enlarge" }
   | { t: "trade"; good: Good; buy: boolean }
   | { t: "research"; tech: TechKind }
@@ -96,6 +99,12 @@ export function act(sim: Sim, p: PlayerId, c: Cmd) {
       break;
     case "letout":
       letOutAll(sim, p);
+      break;
+    case "findcrew":
+      findCrew(sim, p);
+      break;
+    case "ashore":
+      crewAshore(sim, p);
       break;
     case "enlarge":
       enlarge(sim, p);

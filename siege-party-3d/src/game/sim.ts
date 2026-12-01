@@ -12,6 +12,7 @@ import {
   START_RES,
   STORE_STEPS,
   SHELTER,
+  CREW,
   FOLK_ARROW,
   keeps,
   storeKeeps,
@@ -76,8 +77,10 @@ export type Order =
   | { t: "build"; id: number }
   /** walk to a transport and get on; x, y is where to wait for it */
   | { t: "board"; id: number; x: number; y: number }
-  /** a transport sailing to the water at x, y to set people down near lx, ly */
-  | { t: "unload"; x: number; y: number; lx: number; ly: number }
+  /** a transport sailing to the water at x, y to set people down near lx, ly (or any ship its crew) */
+  | { t: "unload"; x: number; y: number; lx: number; ly: number; crew?: boolean }
+  /** walk to a ship and go aboard as its crew */
+  | { t: "crew"; id: number }
   /** go into a Hall, Castle or Tower and stay there, safe */
   | { t: "shelter"; id: number }
   /** archers: climb onto a stone wall and walk along it to x, y */
@@ -112,6 +115,8 @@ export type Unit = {
   stuck: number;
   /** who is riding on this transport */
   cargo?: Unit[];
+  /** who sails this ship: without its full crew it cannot move, fish or fight */
+  crew?: Unit[];
   aboard?: boolean;
   /** who last hurt it, and when */
   hitBy?: Hit;
@@ -213,6 +218,9 @@ export type SideSnap = {
   /** places taken on the selected transports */
   load: number;
   hold: number;
+  /** crew aboard the selected ships that need one, and how many they need */
+  crew: number;
+  crewNeed: number;
   age: number;
   ships: number;
   anchored: boolean;
@@ -723,6 +731,7 @@ function headcount(sim: Sim, p: PlayerId, army: boolean) {
     if (u.owner !== sim.lead[p] || u.hp <= 0) continue;
     if (soldier(u.kind) === army) n++;
     for (const c of u.cargo ?? []) if (soldier(c.kind) === army) n++;
+    for (const c of u.crew ?? []) if (soldier(c.kind) === army) n++;
   }
   for (const b of sim.buildings) if (b.owner === sim.lead[p] && b.hp > 0) for (const c of b.inside ?? []) if (soldier(c.kind) === army) n++;
   for (const b of sim.buildings) if (b.owner === sim.lead[p] && b.hp > 0) for (const q of b.queue) if (soldier(q.kind) === army) n++;
@@ -1005,6 +1014,25 @@ export function wallTop(sim: Sim, owner: PlayerId, x: number, y: number) {
       if (b.hp <= 0 || b.progress < 1 || (b.kind !== "wall" && b.kind !== "gate")) continue;
       const s = BUILDINGS[b.kind];
       for (let ty = b.ty; ty < b.ty + s.h; ty++) for (let tx = b.tx; tx < b.tx + s.w; tx++) cells[ty * COLS + tx] = b.owner + 1;
+    }
+    // a Tower built along a stone wall (touching it, or a gate, or a Tower that does) is part of it:
+    // archers walk across its top
+    const towers = sim.buildings.filter((b) => b.kind === "tower" && b.hp > 0 && b.progress >= 1);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const b of towers) {
+        if (cells[b.ty * COLS + b.tx]) continue;
+        const s = BUILDINGS.tower;
+        let joined = false;
+        for (let ty = b.ty - 1; ty <= b.ty + s.h && !joined; ty++)
+          for (let tx = b.tx - 1; tx <= b.tx + s.w && !joined; tx++) {
+            const side = (tx < b.tx || tx >= b.tx + s.w) !== (ty < b.ty || ty >= b.ty + s.h);
+            if (side && tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS && cells[ty * COLS + tx] === b.owner + 1) joined = true;
+          }
+        if (!joined) continue;
+        for (let ty = b.ty; ty < b.ty + s.h; ty++) for (let tx = b.tx; tx < b.tx + s.w; tx++) cells[ty * COLS + tx] = b.owner + 1;
+        grew = true;
+      }
     }
     c = { ver: sim.mapVer, cells };
     topCache.set(sim, c);
@@ -1414,12 +1442,14 @@ export function hurtUnit(sim: Sim, u: Unit, dmg: number, src?: { kind: Target; i
   if (u.hp <= 0) {
     u.hp = 0;
     burst(sim, u.x, u.y, SEATS[u.owner].main, 8);
-    const gone = 1 + (u.cargo?.length ?? 0);
+    const gone = 1 + (u.cargo?.length ?? 0) + (u.crew?.length ?? 0);
     sim.stats[u.owner].lost += gone;
     const by = from ?? (src?.kind === "unit" ? unitById(sim, src.id)?.owner : src?.kind === "building" ? buildingById(sim, src.id)?.owner : undefined);
     if (by !== undefined && by !== u.owner) sim.stats[by].killed += gone;
     if (u.cargo?.length) setNote(sim, u.owner, `Your transport sank with ${u.cargo.length} aboard`);
+    else if (u.crew?.length) setNote(sim, u.owner, `Your ${UNITS[u.kind].name.toLowerCase()} sank with its crew of ${u.crew.length}`);
     u.cargo = undefined;
+    u.crew = undefined;
     for (const o of sim.units) {
       if (o.order.t === "attack" && o.order.kind === "unit" && o.order.id === u.id) {
         o.order = o.order.after ?? (o.order.resume ? { t: "move", ...o.order.resume } : { t: "idle" });
@@ -1704,9 +1734,9 @@ export function landing(sim: Sim, boat: Unit, x: number, y: number, walker?: Uni
   return best;
 }
 
-/** Sets everyone aboard down on dry ground beside the ship, nearest to (x, y). */
-function disembark(sim: Sim, boat: Unit, x: number, y: number) {
-  const riders = boat.cargo ?? [];
+/** Sets everyone aboard (or, with crew, its crew) down on dry ground beside the ship, nearest to (x, y). */
+function disembark(sim: Sim, boat: Unit, x: number, y: number, crew = false) {
+  const riders = (crew ? boat.crew : boat.cargo) ?? [];
   if (!riders.length) return;
   const open: { x: number; y: number; d: number }[] = [];
   for (let ty = Math.floor(boat.y) - 3; ty <= Math.floor(boat.y) + 3; ty++) {
@@ -1734,7 +1764,8 @@ function disembark(sim: Sim, boat: Unit, x: number, y: number) {
     u.goalKey = "";
     sim.units.push(u);
   });
-  boat.cargo = [];
+  if (crew) boat.crew = [];
+  else boat.cargo = [];
   sim.uiDirty = true;
 }
 
@@ -1785,6 +1816,138 @@ export function unloadSelected(sim: Sim, p: PlayerId) {
   sim.uiDirty = true;
 }
 
+// ── ships' crews ───────────────────────────────────────────────────────────────────────────
+
+/** Whether a ship has the crew it needs to sail (ships that need none always do). */
+export function manned(u: Unit) {
+  const c = CREW[u.kind];
+  return !c || (u.crew?.length ?? 0) >= c.need;
+}
+
+/** A finished dock of the ship's own side that it lies by (within 6 tiles): crew can go aboard from it. */
+function dockBy(sim: Sim, ship: Unit) {
+  let best: Building | null = null;
+  let bd = 6;
+  for (const b of sim.buildings) {
+    if (b.kind !== "dock" || b.owner !== ship.owner || b.hp <= 0 || b.progress < 1) continue;
+    const d = distToRect(ship.x, ship.y, b.tx, b.ty, BUILDINGS.dock.w, BUILDINGS.dock.h);
+    if (d < bd) {
+      bd = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+/** How near a ship its crew go aboard (as near as they are set down from it). */
+const CREW_REACH = 2.9;
+
+/** Where one of the crew walks to go aboard: the shore beside the ship, or else the dock it lies by. */
+function gangway(sim: Sim, u: Unit, ship: Unit) {
+  const near = firingSpot(sim, u, ship.x, ship.y, 0, 0, CREW_REACH - 0.15);
+  if (near) return { ...near, dock: null };
+  const dock = dockBy(sim, ship);
+  const stand = dock && standBy(sim, u, dock.tx, dock.ty, BUILDINGS.dock.w, BUILDINGS.dock.h);
+  return stand ? { ...stand, dock } : null;
+}
+
+/** How many are on their way to crew a ship. */
+const crewComing = (sim: Sim, ship: Unit) => sim.units.filter((u) => u.order.t === "crew" && u.order.id === ship.id && u.hp > 0).length;
+
+/** What a ship still wants, said for its owner. */
+function crewWant(ship: Unit) {
+  const c = CREW[ship.kind]!;
+  const short = c.need - (ship.crew?.length ?? 0);
+  const who = ship.kind === "fisher" ? (short === 1 ? "a villager" : `${short} villagers`) : `${short} soldier${short === 1 ? "" : "s"}`;
+  return `Your ${UNITS[ship.kind].name.toLowerCase()} needs ${who} aboard to sail: pick ${ship.kind === "fisher" ? "Folk" : "Levies or Archers"} and tap it`;
+}
+
+/**
+ * Calls the nearest of a ship's own people who can crew it and are free to come aboard: idle ones,
+ * and with `pull`, Folk at work too. Returns how many were called.
+ */
+export function callCrew(sim: Sim, ship: Unit, pull = false) {
+  const c = CREW[ship.kind];
+  if (!c || ship.hp <= 0) return 0;
+  let want = c.need - (ship.crew?.length ?? 0) - crewComing(sim, ship);
+  if (want <= 0) return 0;
+  const free = (u: Unit) => {
+    if (u.owner !== ship.owner || u.hp <= 0 || u.aboard || u.onWall || !c.takes.includes(u.kind)) return false;
+    if (u.order.t === "idle") return true;
+    return pull && u.kind === "villager" && (u.order.t === "gather" || u.order.t === "drop");
+  };
+  const near = sim.units
+    .filter(free)
+    .map((u) => ({ u, d: Math.hypot(u.x - ship.x, u.y - ship.y) }))
+    .filter((q) => q.d < 40)
+    .sort((a, b) => a.d - b.d);
+  let sent = 0;
+  for (const { u } of near) {
+    if (want <= 0) break;
+    if (!gangway(sim, u, ship)) continue;
+    u.order = { t: "crew", id: ship.id };
+    u.path = [];
+    u.goalKey = "";
+    u.stuck = 0;
+    want--;
+    sent++;
+  }
+  return sent;
+}
+
+/** Sends people to crew a ship. */
+function orderCrew(sim: Sim, p: PlayerId, ship: Unit, people: Unit[]) {
+  const c = CREW[ship.kind]!;
+  const room = c.need - (ship.crew?.length ?? 0) - crewComing(sim, ship);
+  if (room <= 0) {
+    setNote(sim, p, "Its crew is on the way");
+    return;
+  }
+  const going = people.filter((u) => c.takes.includes(u.kind)).slice(0, room);
+  for (const u of going) {
+    u.order = { t: "crew", id: ship.id };
+    u.path = [];
+    u.goalKey = "";
+    u.stuck = 0;
+    u.onWall = false;
+  }
+  setNote(sim, p, `${going.length} going aboard`);
+}
+
+/** Calls crew for the chosen ships that lack it, taking Folk from their work if need be. */
+export function findCrew(sim: Sim, p: PlayerId) {
+  let sent = 0;
+  let short = 0;
+  for (const ship of selectedUnits(sim, p)) {
+    if (manned(ship)) continue;
+    sent += callCrew(sim, ship, true);
+    const c = CREW[ship.kind]!;
+    if ((ship.crew?.length ?? 0) + crewComing(sim, ship) < c.need) short++;
+  }
+  setNote(sim, p, short ? (sent ? `${sent} going aboard, but not enough free nearby` : "No one free nearby to crew it") : `${sent} going aboard`);
+  sim.uiDirty = true;
+}
+
+/** The chosen ships sail to the nearest shore and set their crews down (a ship short of crew does it where it is). */
+export function crewAshore(sim: Sim, p: PlayerId) {
+  for (const ship of selectedUnits(sim, p)) {
+    if (!ship.crew?.length) continue;
+    if (!manned(ship)) {
+      disembark(sim, ship, ship.x, ship.y, true);
+      continue;
+    }
+    const at = landing(sim, ship, ship.x, ship.y);
+    if (!at) {
+      setNote(sim, p, "No shore the ship can reach");
+      continue;
+    }
+    ship.order = { t: "unload", x: at.x, y: at.y, lx: at.lx, ly: at.ly, crew: true };
+    ship.path = [];
+    ship.goalKey = "";
+  }
+  sim.uiDirty = true;
+}
+
 // ── shelter in a siege ─────────────────────────────────────────────────────────────────────
 
 /** Whether a building takes this unit in now: its own side's, finished, standing, the right kind, with room. */
@@ -1793,20 +1956,30 @@ export function shelters(b: Building, u: { kind: UnitKind; owner: PlayerId }) {
   return !!s && b.owner === u.owner && b.hp > 0 && b.progress >= 1 && s.takes.includes(u.kind) && (b.inside?.length ?? 0) < s.room;
 }
 
-/** The nearest shelter with room for this unit, within `reach` tiles (and not `not`). */
+/**
+ * The nearest shelter with room for this unit, within `reach` tiles (and not `not`): a Hall, Castle
+ * or Tower if one has room, and only if none has a Cottage or Manor.
+ */
 function shelterFor(sim: Sim, u: Unit, reach = Infinity, not?: Building) {
   let best: Building | null = null;
   let bd = reach;
+  let spare: Building | null = null;
+  let sd = reach;
   for (const b of sim.buildings) {
     if (b === not || !shelters(b, u)) continue;
     const s = BUILDINGS[b.kind];
     const d = distToRect(u.x, u.y, b.tx, b.ty, s.w, s.h);
-    if (d < bd) {
+    if (SHELTER[b.kind]!.last) {
+      if (d < sd) {
+        sd = d;
+        spare = b;
+      }
+    } else if (d < bd) {
       bd = d;
       best = b;
     }
   }
-  return best;
+  return best ?? spare;
 }
 
 /** Whether soldiers or warships of another side, who could hurt Folk, are within r of a point. */
@@ -1963,6 +2136,11 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
   u.flash = Math.max(0, u.flash - dt);
   const spec = { ...unitStats(sim, u.owner, u.kind), cd: UNITS[u.kind].cd, siege: UNITS[u.kind].siege };
   const ship = naval(u.kind);
+  // a ship without its full crew lies where it is, keeping its orders for when they come aboard
+  if (ship && !manned(u)) {
+    u.path = [];
+    return;
+  }
   // archers and bombards on high ground shoot a tile farther
   if (shoots(u.kind) && !ship && onHigh(u.x, u.y)) spec.range += 1;
   // and from up on a wall, a tile farther too
@@ -2178,6 +2356,34 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
     return;
   }
 
+  if (u.order.t === "crew") {
+    const boat = unitById(sim, u.order.id);
+    const c = boat ? CREW[boat.kind] : undefined;
+    if (!boat || !c || boat.owner !== u.owner || boat.hp <= 0 || !c.takes.includes(u.kind) || (boat.crew?.length ?? 0) >= c.need) {
+      u.order = { t: "idle" };
+      return;
+    }
+    const dock = dockBy(sim, boat);
+    if (Math.hypot(boat.x - u.x, boat.y - u.y) <= CREW_REACH || (dock && distToRect(u.x, u.y, dock.tx, dock.ty, BUILDINGS.dock.w, BUILDINGS.dock.h) < 1.2)) {
+      (boat.crew ??= []).push(u);
+      u.order = { t: "idle" };
+      u.path = [];
+      u.goalKey = "";
+      u.aboard = true;
+      if (manned(boat)) burst(sim, boat.x, boat.y, "#9fd8ff", 5);
+      sim.uiDirty = true;
+      return;
+    }
+    const near = gangway(sim, u, boat);
+    if (!near || u.stuck > 3) {
+      tell(sim, u.owner, "nocrew", `They cannot reach the ${UNITS[boat.kind].name.toLowerCase()} from here`, 6);
+      u.order = { t: "idle" };
+      return;
+    }
+    moveToward(sim, u, near.x, near.y, dt);
+    return;
+  }
+
   if (u.order.t === "board") {
     const boat = unitById(sim, u.order.id);
     if (!boat || boat.owner !== u.owner || loadOf(boat) + berth(u.kind) > HOLD) {
@@ -2202,7 +2408,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
   if (u.order.t === "unload") {
     const there = Math.hypot(u.x - u.order.x, u.y - u.order.y) < 0.4;
     if (there || moveToward(sim, u, u.order.x, u.order.y, dt) || u.stuck > 0.4) {
-      disembark(sim, u, u.order.lx, u.order.ly);
+      disembark(sim, u, u.order.lx, u.order.ly, !!u.order.crew);
       u.order = { t: "idle" };
     }
     return;
@@ -2337,7 +2543,10 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
 }
 
 function finishTech(sim: Sim, p: PlayerId, tech: TechKind) {
-  const mine = sim.units.filter((u) => u.owner === sim.lead[p]).flatMap((u) => [u, ...(u.cargo ?? [])]);
+  const mine = [
+    ...sim.units.filter((u) => u.owner === sim.lead[p]).flatMap((u) => [u, ...(u.cargo ?? []), ...(u.crew ?? [])]),
+    ...sim.buildings.filter((b) => b.owner === sim.lead[p]).flatMap((b) => b.inside ?? []),
+  ];
   const before = mine.map((u) => unitStats(sim, p, u.kind).hp);
   sim.tech[p].push(tech);
   const st = sim.stats[sim.lead[p]];
@@ -2450,6 +2659,11 @@ function stepBuildings(sim: Sim, dt: number) {
           else st.soldiers++;
         }
         if (made && b.rally) sendToRally(sim, made, b.rally);
+        // a new ship calls for its crew: a villager for a fishing boat (even from work), free soldiers for a warship
+        if (made && CREW[made.kind]) {
+          callCrew(sim, made, made.kind === "fisher");
+          if (!crewComing(sim, made)) tell(sim, b.owner, `crew${made.kind}`, crewWant(made), 8);
+        }
         // the computer's soldiers stand guard where they are sent
         if (made && sim.ai[b.owner] && fights(made.kind)) {
           made.sentry = true;
@@ -2466,7 +2680,8 @@ function stepBuildings(sim: Sim, dt: number) {
       }
     }
     if (spec.attack && b.cd > 0) b.cd -= dt;
-    if (spec.attack && b.cd <= 0) {
+    // a tower shoots only with archers in it
+    if (spec.attack && b.cd <= 0 && (b.kind !== "tower" || b.inside?.some((c) => c.kind === "archer"))) {
       // a tower on a hill shoots a tile farther
       const reach = spec.attack.range + (onHigh(b.tx + spec.w / 2, b.ty + spec.h / 2) ? 1 : 0);
       let best: { kind: Target; id: number; d: number } | null = null;
@@ -2954,6 +3169,17 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
     sim.uiDirty = true;
     return;
   }
+  // people who can crew one of your ships that wants them go aboard it
+  const crewing = hit.unit && hit.unit.owner === sim.lead[p] && CREW[hit.unit.kind] && !manned(hit.unit) ? sel.filter((u) => CREW[hit.unit!.kind]!.takes.includes(u.kind)) : [];
+  if (hit.unit && crewing.length) {
+    orderCrew(sim, p, hit.unit, crewing);
+    sim.uiDirty = true;
+    return;
+  }
+  if (hit.unit && hit.unit.owner === sim.lead[p] && CREW[hit.unit.kind] && !manned(hit.unit) && sel.some((u) => !naval(u.kind))) {
+    setNote(sim, p, `Only ${hit.unit.kind === "fisher" ? "Folk" : "Levies and Archers"} can crew a ${UNITS[hit.unit.kind].name.toLowerCase()}`);
+    return;
+  }
   // sending people: your own people under the pointer are just ground (unless it's a transport to board)
   if (mode === "order" && hit.unit && hit.unit.owner === sim.lead[p] && !(hit.unit.kind === "transport" && sel.some((u) => !naval(u.kind)))) hit.unit = null;
   if (hit.unit && hit.unit.owner === sim.lead[p] && hit.unit.kind === "transport" && sel.some((u) => !naval(u.kind))) {
@@ -3029,6 +3255,18 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
         u.fled = undefined;
         u.path = [];
         u.goalKey = "";
+      }
+      // a Tower that is part of a wall: archers it has no room for go up on its top
+      const over = goers.slice(Math.max(0, room)).filter((u) => u.kind === "archer");
+      if (over.length && hit.building.kind === "tower" && wallTop(sim, sim.lead[p], hit.building.tx, hit.building.ty)) {
+        for (const u of over) {
+          u.order = { t: "wall", x: hit.building.tx + 1, y: hit.building.ty + 1 };
+          u.path = [];
+          u.goalKey = "";
+        }
+        setNote(sim, p, room > 0 ? `${room} into the tower, ${over.length} up on its top` : "The tower is full: up on its top");
+        sim.uiDirty = true;
+        return;
       }
       setNote(sim, p, room <= 0 ? `The ${BUILDINGS[hit.building.kind].name.toLowerCase()} is full` : goers.length > room ? `Room inside for ${room} more` : `Into the ${BUILDINGS[hit.building.kind].name.toLowerCase()}`);
       sim.uiDirty = true;
@@ -3175,7 +3413,8 @@ export function placeReason(sim: Sim, p: PlayerId, kind: BuildingKind, tx: numbe
       if (!gr.build) return `Can't build on ${gr.name}`;
       // (a gorge reads as taken in the map of what stands where, so look for buildings themselves there)
       const chasm = groundMasks()[y * COLS + x] && !sim.buildings.some((o) => o.hp > 0 && x >= o.tx && y >= o.ty && x < o.tx + BUILDINGS[o.kind].w && y < o.ty + BUILDINGS[o.kind].h);
-      if (!chasm && takenCell(sim, x, y) && !(kind === "gate" && ownWall(sim, p, x, y))) return "Blocked ground";
+      // (a gate, or a Tower, can go up in place of your own wall)
+      if (!chasm && takenCell(sim, x, y) && !((kind === "gate" || kind === "tower") && ownWall(sim, p, x, y))) return "Blocked ground";
     }
   }
   if (spec.shore && !mooring(sim, { owner: sim.lead[p], kind: "fisher" }, tx, ty, tx, ty, spec.w, spec.h, true)) return "A dock must touch water";
@@ -3216,8 +3455,16 @@ function ownWall(sim: Sim, p: PlayerId, x: number, y: number) {
 
 /** Lays a foundation (paying for it) without choosing builders. */
 function found(sim: Sim, p: PlayerId, kind: BuildingKind, tx: number, ty: number) {
-  const old = kind === "gate" ? ownWall(sim, p, tx, ty) : undefined;
-  if (old) {
+  // a gate or a Tower put on your own wall takes the place of the wall under it
+  const spec = BUILDINGS[kind];
+  const under: Building[] = [];
+  if (kind === "gate" || kind === "tower") {
+    for (let y = ty; y < ty + spec.h; y++) for (let x = tx; x < tx + spec.w; x++) {
+      const old = ownWall(sim, p, x, y);
+      if (old) under.push(old);
+    }
+  }
+  for (const old of under) {
     destroyBuilding(sim, old);
     sim.buildings = sim.buildings.filter((b) => b !== old);
   }
@@ -3625,6 +3872,8 @@ function sideSnap(sim: Sim, p: PlayerId): SideSnap {
     sel: selKind,
     load: sel.reduce((n, u) => n + loadOf(u), 0),
     hold: sel.filter((u) => u.kind === "transport").length * HOLD,
+    crew: sel.reduce((n, u) => n + (CREW[u.kind] ? (u.crew?.length ?? 0) : 0), 0),
+    crewNeed: sel.reduce((n, u) => n + (CREW[u.kind]?.need ?? 0), 0),
     age: ageOf(sim, p),
     ships: sim.units.filter((u) => u.owner === sim.lead[p] && u.hp > 0 && naval(u.kind)).length,
     anchored,

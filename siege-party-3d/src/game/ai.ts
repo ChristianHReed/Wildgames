@@ -1,6 +1,6 @@
 import { BUILDINGS, COLS, ROWS, GOODS, STORE_STEPS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
 import { prey } from "./wild";
-import { IDS, ageOf, aiTryBuild, keepOf, landOf, seaOf, shoresOf, orderBoard, orderUnload, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
+import { IDS, ageOf, aiTryBuild, callCrew, manned, shelters, keepOf, landOf, seaOf, shoresOf, orderBoard, orderUnload, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
 
 type Kind = Node["kind"];
 
@@ -237,6 +237,25 @@ export function aiThink(sim: Sim, p: PlayerId) {
     if (best) orderGather(sim, [u], best.id);
   }
 
+  // ships wait for their crews: call them (Folk from work for a fishing boat, free soldiers for a warship)
+  for (const u of [...fishers, ...warships]) if (!manned(u)) callCrew(sim, u, true);
+  // archers man the towers, which shoot only with archers in them
+  for (const t of mine) {
+    if (t.kind !== "tower" || t.progress < 1) continue;
+    const coming = military.filter((u) => u.order.t === "shelter" && u.order.id === t.id).length;
+    const want = (sim.level === 2 ? 3 : 2) - (t.inside?.length ?? 0) - coming;
+    if (want <= 0) continue;
+    const at = { x: t.tx + 0.5, y: t.ty + 0.5 };
+    const free = military
+      .filter((u) => u.kind === "archer" && u.order.t === "idle" && !u.onWall && shelters(t, u) && Math.hypot(u.x - at.x, u.y - at.y) < 30)
+      .sort((m, n) => Math.hypot(m.x - at.x, m.y - at.y) - Math.hypot(n.x - at.x, n.y - at.y));
+    for (const u of free.slice(0, want)) {
+      u.order = { t: "shelter", id: t.id };
+      u.path = [];
+      u.goalKey = "";
+    }
+  }
+
   const keep = sim.sel[p];
   const train = (kind: BuildingKind, unit: UnitKind) => {
     const b = mine.find((o) => o.kind === kind && o.progress >= 1 && o.queue.length < 2);
@@ -267,7 +286,9 @@ export function aiThink(sim: Sim, p: PlayerId) {
   }
   if (folks.length + hall.queue.length < crew && !(saving && folks.length >= 9)) train(hall.kind, "villager");
   const have = (k: UnitKind) => military.filter((u) => u.kind === k).length;
-  if (fishers.length < level.fishers) train("dock", "fisher");
+  // (one ship at a time waits for its crew)
+  const queued = (kinds: UnitKind[]) => mine.some((b) => b.queue.some((q) => kinds.includes(q.kind)));
+  if (fishers.length < level.fishers && fishers.every(manned) && !queued(["fisher"])) train("dock", "fisher");
   // across the sea, a transport is ready by the time the first wave is
   if (port && port.progress >= 1 && !ferries.length && !port.queue.some((q) => q.kind === "transport") && military.length >= Math.min(level.early[1], level.army) - 2) {
     sim.sel[p] = { units: [], building: port.id };
@@ -283,9 +304,9 @@ export function aiThink(sim: Sim, p: PlayerId) {
       const top = share.rider > share.archer && share.rider > share.militia ? "stable" : share.archer > share.militia ? "range" : "barracks";
       if (sim.level > 0 && military.length < level.army * 0.6 && !hasComplete(sim, p, top)) train("barracks", "militia");
     }
-    if (sim.clock > level.navy) {
+    if (sim.clock > level.navy && warships.every(manned) && !queued(["galley", "bombard"])) {
       if (warships.filter((u) => u.kind === "bombard").length < 2) train("dock", "bombard");
-      if (warships.filter((u) => u.kind === "galley").length < 3) train("dock", "galley");
+      else if (warships.filter((u) => u.kind === "galley").length < 3) train("dock", "galley");
     }
     if (sim.clock > level.upgrades) {
       for (const t of Object.keys(TECHS) as TechKind[]) if (t !== "age2" && t !== "age3") research1(TECHS[t].at, t);

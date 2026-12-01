@@ -144,11 +144,25 @@ export function tough(attacker: UnitKind | BuildingKind, target: BuildingKind) {
 /**
  * Shelter in a siege: who each building takes in, and how many. Those inside are safe, and every
  * Folk or archer inside adds an arrow to the building's shots (Folk a light one, archers their own).
+ * A Tower shoots only with archers in it. Cottages and Manors (last) only hide Folk, who go there
+ * once the Halls and Castles nearby are full.
  */
-export const SHELTER: Partial<Record<BuildingKind, { room: number; takes: readonly UnitKind[] }>> = {
+export const SHELTER: Partial<Record<BuildingKind, { room: number; takes: readonly UnitKind[]; last?: boolean }>> = {
   town: { room: 10, takes: ["villager", "archer"] },
   castle: { room: 20, takes: ["villager", "archer", "militia"] },
   tower: { room: 5, takes: ["archer"] },
+  house: { room: 5, takes: ["villager"], last: true },
+  manor: { room: 12, takes: ["villager"], last: true },
+};
+
+/**
+ * Ships that need people aboard to sail and work: how many, and who. Fishing boats need a villager
+ * aboard; warships need soldiers. Without a full crew a ship lies where it is.
+ */
+export const CREW: Partial<Record<UnitKind, { need: number; takes: readonly UnitKind[] }>> = {
+  fisher: { need: 1, takes: ["villager"] },
+  galley: { need: 2, takes: ["militia", "archer"] },
+  bombard: { need: 3, takes: ["militia", "archer"] },
 };
 /** the arrow each Folk inside adds */
 export const FOLK_ARROW = 4;

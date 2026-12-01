@@ -11,7 +11,7 @@ import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
 export const VERSION = 12;
 
 const NODE_KINDS = ["wood", "food", "gold", "stone"] as const;
-const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload", "shelter", "wall"] as const;
+const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload", "shelter", "wall", "crew"] as const;
 const CARRY = [null, "food", "wood", "gold", "stone"] as const;
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -51,6 +51,7 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
     +!!u.onWall,
     // a sentry's route, for the player who has it picked (to draw it)
     u.route && sim.sel[you].units.includes(u.id) ? u.route.map((q) => [round(q.x), round(q.y)]) : 0,
+    u.crew?.length ? u.crew.map((c) => UNIT_KINDS.indexOf(c.kind)) : 0,
   ]);
   const changed: unknown[] = [];
   const here = new Set<number>();
@@ -131,7 +132,7 @@ const animalTo = new WeakMap<Animal, { x: number; y: number }>();
 export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
   const old = new Map(sim.units.map((u) => [u.id, u]));
   sim.units = m.units.map((a: any[]): Unit => {
-    const [id, owner, kind, x, y, hp, order, face, carry, carryType, moving, flash, cargo, sentry, onWall, route] = a;
+    const [id, owner, kind, x, y, hp, order, face, carry, carryType, moving, flash, cargo, sentry, onWall, route, crew] = a;
     const u: Unit = old.get(id) ?? {
       id, owner, kind: UNIT_KINDS[kind]!, x, y, hp, order: { t: "idle" }, path: [], goalKey: "", repath: 0,
       carry: 0, carryType: null, cd: 0, flash: 0, anim: id % 10, fx: 0, fy: 0, stuck: 0,
@@ -150,6 +151,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
     u.path = moving ? [{ x, y }] : [];
     u.flash = flash ? 0.1 : 0;
     u.cargo = cargo ? cargo.map((k: number) => ({ kind: UNIT_KINDS[k]! }) as Unit) : undefined;
+    u.crew = crew ? crew.map((k: number) => ({ kind: UNIT_KINDS[k]! }) as Unit) : undefined;
     u.onWall = !!onWall;
     u.route = Array.isArray(route) ? route.map((q: number[]) => ({ x: q[0]!, y: q[1]! })) : undefined;
     return u;

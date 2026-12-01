@@ -1,6 +1,6 @@
 // The two help pages: how to play, and how to add the game to a phone, tablet or computer.
 
-import { HALL_GAP, HALL_KEEPS, KEEPS, SHELTER, STORE_STEPS } from "../game/content";
+import { CREW, HALL_GAP, HALL_KEEPS, KEEPS, SHELTER, STORE_STEPS } from "../game/content";
 import { ROUTE_POINTS } from "../game/sim";
 import { roadmap } from "./roadmap";
 // Shared by the painted and the 3D game; each passes in its own web address and name.
@@ -62,13 +62,15 @@ ${roadmap()}
 <li><b>Levies beat Riders, Archers beat Levies, Riders beat Archers.</b> A mixed army is safest. Arrows barely scratch a Ram, but Levies, Riders and even Folk can hack one apart.</li>
 <li>Pick a group of one kind to see what it is good against. Soldiers go for what they beat.</li>
 <li>Soldiers fight back against whatever hurts them. Press <b>Sentry</b>, tap the map for up to ${ROUTE_POINTS} points, then <b>Done</b>: they walk that route there and back and run to defend anything near it. Press Done with no points and they guard where they stand. Ships do the same at sea.</li>
-<li><b>Sieges.</b> When enemy soldiers come near, Folk run into the nearest Hall or Castle, each one adding an arrow to its fire, and go back to work once all is quiet. If it falls, they run for the next shelter. To get them in sooner, pick Folk and press <b>Take shelter</b>, or pick a Hall or Castle and <b>Ring the bell</b> to call everyone near; those stay in until you press <b>Let out</b>. A Hall holds ${SHELTER.town!.room}, a Castle ${SHELTER.castle!.room}.</li>
-<li><b>Archers</b> can go into a <b>Tower</b> (${SHELTER.tower!.room} at most), adding their arrows to its own, or up onto a finished <b>Stone wall</b>: tap the wall with Archers picked. Up there they shoot a little further and only other shooters can reach them, and they can walk a sentry route along the top.</li>
+<li><b>Sieges.</b> When enemy soldiers come near, Folk run into the nearest Hall or Castle, each one adding an arrow to its fire, and go back to work once all is quiet. If it falls, they run for the next shelter. To get them in sooner, pick Folk and press <b>Take shelter</b>, or pick a Hall or Castle and <b>Ring the bell</b> to call everyone near; those stay in until you press <b>Let out</b>. A Hall holds ${SHELTER.town!.room}, a Castle ${SHELTER.castle!.room}. When those near are full, Folk hide in <b>Cottages</b> and <b>Manors</b> (as many as each houses), which shoot no arrows.</li>
+<li>A <b>Tower</b> shoots only with <b>Archers</b> in it: tap it with Archers picked (${SHELTER.tower!.room} at most), and each adds its arrows to the Tower's own. Archers can also go up onto a finished <b>Stone wall</b> or <b>Gate</b>: tap it with Archers picked. Up there they shoot a little further, only other shooters can reach them, and they can walk a sentry route along the top.</li>
+<li>A Tower built along a stone wall, or on it in place of the wall, is part of the wall: archers walk across its top, and those a full Tower has no room for go up on top.</li>
 <li><b>Walls.</b> Pick Palisade or Stone wall, tap a start, then tap again: the wall runs to that spot. Put a <b>Gate</b> in it so only your people pass. Walls, gates, towers and castles shrug off most of what soldiers throw at them; Rams and Bombard ships break them.</li>
 </ul></details>
 <details><summary>Water, ships and islands</summary>
 <ul>
 <li>Build a <b>Dock</b> on any shore. Fishing boats bring fish to it. <b>Galleys</b> (Town age) fight ships and the shore; <b>Bombard ships</b> (Castle age) smash buildings from far off.</li>
+<li>Every boat but a Transport needs a <b>crew</b> to sail: a Fishing boat ${CREW.fisher!.need} villager, a Galley ${CREW.galley!.need} and a Bombard ship ${CREW.bombard!.need} Levies or Archers. A new boat calls the nearest (Folk even from their work); otherwise pick them and tap the boat, or pick it and press <b>Find crew</b>. <b>Crew ashore</b> sets them down again. A crew counts toward your people and goes down with its ship.</li>
 <li><b>Transports</b> carry 10 (a Ram takes 3). Pick your people, tap the Transport to board, then pick the Transport and tap a far shore to land them.</li>
 <li><b>Bridges</b>: Folk can build one out from the shore over narrow water, a few tiles at a time.</li>
 <li>In <b>Settings</b>, <b>Islands</b> gives every kingdom its own island; with <b>Land</b>, the map keeps whatever rivers and lakes it has.</li>
