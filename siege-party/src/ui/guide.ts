@@ -2,6 +2,10 @@
 
 import { CREW, HALL_GAP, HALL_KEEPS, KEEPS, SHELTER, STORE_STEPS } from "../game/content";
 import { ROUTE_POINTS } from "../game/sim";
+import { CROP_YIELD } from "../game/wild";
+
+/** a season's crop yield, as a share of the usual */
+const pct = (i: number) => `${Math.round(CROP_YIELD[i]! * 100)}%`;
 import { roadmap } from "./roadmap";
 // Shared by the painted and the 3D game; each passes in its own web address and name.
 
@@ -80,6 +84,7 @@ ${roadmap()}
 <li>Deer and rabbits are food: send Folk to hunt them, then gather the meat. They watch you from a distance and bolt if you come close; a long chase tires them out.</li>
 <li>A <b>boar</b> gives a lot of food but fights back. <b>Wolves</b> attack anyone near their ground, and hunt deer at night and in winter.</li>
 <li>A day lasts six minutes and a season an hour. Rain can bring back berries and trees.</li>
+<li><b>Fields</b> yield with the seasons: ${pct(1)} in summer, ${pct(0)} in spring, ${pct(2)} in autumn and only ${pct(3)} in winter. The bar between the views shows how they do now.</li>
 </ul></details>
 <details><summary>Friends, allies and winning</summary>
 <ul>

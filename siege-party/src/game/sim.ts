@@ -49,7 +49,7 @@ import {
 } from "./content";
 import { BASES, GRID, GROUND, assertMap, groundAt, nodeSpawns, terrainAt, tileChar, topHalf } from "./map";
 import { findPath } from "./path";
-import { BEASTS, animalById, daylight, freshSky, hurtAnimal, nearestBeast, prey, seasonOf, spawnWild, stepWild, type Animal, type AnimalKind, type Sky, type WildPlan } from "./wild";
+import { BEASTS, animalById, cropYield, daylight, freshSky, hurtAnimal, nearestBeast, prey, spawnWild, stepWild, type Animal, type AnimalKind, type Sky, type WildPlan } from "./wild";
 
 export type PlayerId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export const IDS: readonly PlayerId[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -2290,7 +2290,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       if (u.carryType !== n.kind) u.carry = 0;
       const rate = (n.sea
         ? FISH_RATE * (has(sim, u.owner, "nets") ? 1.4 : 1)
-        : (n.farm ? FARM_RATE * (seasonOf(sim.clock) === 3 ? 0.75 : 1) : GATHER[n.kind] * (n.meat ? 1.3 : 1)) * (has(sim, u.owner, "tools") ? 1.3 : 1)) * workBonus(sim, u.owner, n);
+        : (n.farm ? FARM_RATE * cropYield(sim.clock) : GATHER[n.kind] * (n.meat ? 1.3 : 1)) * (has(sim, u.owner, "tools") ? 1.3 : 1)) * workBonus(sim, u.owner, n);
       const space = Math.max(0, spec.carry - u.carry);
       let got = Math.min(space, rate * dt);
       if (!n.farm) got = Math.min(got, n.amount);

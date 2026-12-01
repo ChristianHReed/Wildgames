@@ -48,6 +48,15 @@ export function seasonMix(clock: number): [number, number, number, number] {
   return mix;
 }
 
+/** How well fields yield in each season: most in summer, least in winter, never nothing. */
+export const CROP_YIELD = [1, 1.35, 0.9, 0.5] as const;
+
+/** How well fields yield now, easing from one season's yield into the next's. */
+export function cropYield(clock: number) {
+  const mix = seasonMix(clock);
+  return mix.reduce((n, w, i) => n + w * CROP_YIELD[i]!, 0);
+}
+
 export function partOfDay(clock: number) {
   const t = dayTime(clock);
   if (t < 0.2 || t >= 0.83) return "Night";

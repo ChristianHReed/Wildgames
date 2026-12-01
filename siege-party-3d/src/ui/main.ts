@@ -17,6 +17,7 @@ import { chatHeard, chatShown, clean, initChat, type Line } from "./chat";
 import { fitUi } from "./fit";
 import { VERSION, newsList, updated, versionLine } from "./version";
 import { drawWeather, worldLine } from "./weather";
+import { SEASONS, cropYield, seasonOf } from "../game/wild";
 import { MapPreview } from "./3d/preview";
 import { howToPlay, installPage, standalone } from "./guide";
 import { chooseSize, chooseWater, loadPlayers, makeMapIn, mapEditor, mapName, mapPicker, mapSize, newGame } from "./editor";
@@ -513,6 +514,8 @@ function hud(p: PlayerId, s: SideSnap) {
     else if (b.kind === "barracks" && !b.queue.length) info += ` · houses ${BUILDINGS.barracks.room} soldiers`;
     else if (b.kind === "house" || b.kind === "manor") info += ` · houses ${BUILDINGS[b.kind].pop}${b.kind === "house" ? ` · a manor houses ${BUILDINGS.manor.pop}` : ""}`;
     else if (b.kind === "gate") info += " · only your people pass";
+    // fields yield with the seasons: most in summer, least in winter
+    else if (b.kind === "farm") info += ` · ${SEASONS[seasonOf(sim.clock)]}: yielding ${Math.round(cropYield(sim.clock) * 100)}%`;
     else if (BUILDINGS[b.kind].trains?.length) info += b.rally ? " · tap the map to move the flag, or this building to clear it" : " · tap the map to choose where new units go";
   } else if (s.selCount) {
     const todo = {
@@ -1560,7 +1563,12 @@ function frame(now: number) {
   const mm = Math.floor(sim.clock / 60);
   $("#clock").textContent = `${mm}:${String(Math.floor(sim.clock % 60)).padStart(2, "0")}`;
   const line = sim.phase === "menu" ? "" : worldLine(sim);
-  if (line !== worldShown) $("#world").textContent = worldShown = line;
+  if (line !== worldShown) {
+    const el = $("#world");
+    el.textContent = worldShown = line;
+    // too long for a narrow screen: leave out the day
+    if (el.scrollWidth > el.clientWidth + 1) el.textContent = worldLine(sim, true);
+  }
   requestAnimationFrame(frame);
 }
 layout();

@@ -2,7 +2,7 @@
 import { terrainAt } from "../game/map";
 import { BUILDINGS } from "../game/content";
 import { placeReason, wallLine, type PlayerId, type Sim } from "../game/sim";
-import { SEASONS, WEATHER_NAMES, dayNumber, daylight, partOfDay, seasonMix, seasonOf } from "../game/wild";
+import { SEASONS, WEATHER_NAMES, cropYield, dayNumber, daylight, partOfDay, seasonMix, seasonOf } from "../game/wild";
 import { dayLook } from "./daylook";
 
 type G = CanvasRenderingContext2D;
@@ -66,10 +66,10 @@ export function drawWeather(g: G, sim: Sim, w: number, h: number, now: number) {
   }
 }
 
-/** a short line for the bar between the views: the season, the day and the weather */
-export function worldLine(sim: Sim) {
+/** a short line for the bar between the views: the season, the day, the weather and how crops do (short: without the day) */
+export function worldLine(sim: Sim, short = false) {
   const sky = WEATHER_NAMES[sim.sky.kind];
-  return `${SEASONS[seasonOf(sim.clock)]} · day ${dayNumber(sim.clock)} · ${partOfDay(sim.clock)} · ${sky}`;
+  return `${SEASONS[seasonOf(sim.clock)]}${short ? "" : ` · day ${dayNumber(sim.clock)}`} · ${partOfDay(sim.clock)} · ${sky} · crops ${Math.round(cropYield(sim.clock) * 100)}%`;
 }
 
 /** how many fireflies are out: warm, dry nights (most in summer, none in winter) */
