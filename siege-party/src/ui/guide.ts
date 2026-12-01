@@ -1,6 +1,7 @@
 // The two help pages: how to play, and how to add the game to a phone, tablet or computer.
 
-import { HALL_GAP, HALL_KEEPS, KEEPS, STORE_STEPS } from "../game/content";
+import { HALL_GAP, HALL_KEEPS, KEEPS, SHELTER, STORE_STEPS } from "../game/content";
+import { ROUTE_POINTS } from "../game/sim";
 import { roadmap } from "./roadmap";
 // Shared by the painted and the 3D game; each passes in its own web address and name.
 
@@ -60,7 +61,9 @@ ${roadmap()}
 <li><b>Barracks</b>: Levy. Town age: <b>Range</b> (Archer) and <b>Stable</b> (fast Rider). Castle age: <b>Workshop</b> (Ram, to break walls and buildings).</li>
 <li><b>Levies beat Riders, Archers beat Levies, Riders beat Archers.</b> A mixed army is safest. Arrows barely scratch a Ram, but Levies, Riders and even Folk can hack one apart.</li>
 <li>Pick a group of one kind to see what it is good against. Soldiers go for what they beat.</li>
-<li>Soldiers fight back against whatever hurts them. Turn on <b>Sentry</b> and they also run to defend buildings and people near their post.</li>
+<li>Soldiers fight back against whatever hurts them. Press <b>Sentry</b>, tap the map for up to ${ROUTE_POINTS} points, then <b>Done</b>: they walk that route there and back and run to defend anything near it. Press Done with no points and they guard where they stand. Ships do the same at sea.</li>
+<li><b>Sieges.</b> When enemy soldiers come near, Folk run into the nearest Hall or Castle, each one adding an arrow to its fire, and go back to work once all is quiet. If it falls, they run for the next shelter. To get them in sooner, pick Folk and press <b>Take shelter</b>, or pick a Hall or Castle and <b>Ring the bell</b> to call everyone near; those stay in until you press <b>Let out</b>. A Hall holds ${SHELTER.town!.room}, a Castle ${SHELTER.castle!.room}.</li>
+<li><b>Archers</b> can go into a <b>Tower</b> (${SHELTER.tower!.room} at most), adding their arrows to its own, or up onto a finished <b>Stone wall</b>: tap the wall with Archers picked. Up there they shoot a little further and only other shooters can reach them, and they can walk a sentry route along the top.</li>
 <li><b>Walls.</b> Pick Palisade or Stone wall, tap a start, then tap again: the wall runs to that spot. Put a <b>Gate</b> in it so only your people pass. Walls, gates, towers and castles shrug off most of what soldiers throw at them; Rams and Bombard ships break them.</li>
 </ul></details>
 <details><summary>Water, ships and islands</summary>

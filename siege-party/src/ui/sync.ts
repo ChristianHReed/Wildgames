@@ -11,7 +11,7 @@ import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
 export const VERSION = 12;
 
 const NODE_KINDS = ["wood", "food", "gold", "stone"] as const;
-const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload"] as const;
+const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload", "shelter", "wall"] as const;
 const CARRY = [null, "food", "wood", "gold", "stone"] as const;
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -48,6 +48,9 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
     u.fx < 0 ? -1 : 1, Math.floor(u.carry), CARRY.indexOf(u.carryType), +(u.path.length > 0), +(u.flash > 0),
     u.cargo?.length ? u.cargo.map((c) => UNIT_KINDS.indexOf(c.kind)) : 0,
     +!!u.sentry,
+    +!!u.onWall,
+    // a sentry's route, for the player who has it picked (to draw it)
+    u.route && sim.sel[you].units.includes(u.id) ? u.route.map((q) => [round(q.x), round(q.y)]) : 0,
   ]);
   const changed: unknown[] = [];
   const here = new Set<number>();
@@ -60,6 +63,7 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
       b.rally ? [round(b.rally.x), round(b.rally.y)] : 0,
       b.upgrade ? Math.ceil(b.upgrade.left) : 0,
       b.level ?? 0,
+      b.inside?.length ? b.inside.map((c) => UNIT_KINDS.indexOf(c.kind)) : 0,
     ];
     const text = JSON.stringify(row);
     if (seen.buildings.get(b.id) !== text) {
@@ -102,6 +106,7 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
     me: {
       sel: sim.sel[you], place: sim.place[you], hunt: sim.hunt[you], anchor: sim.anchor[you],
       bad: sim.bad[you], note: sim.note[you], shake: sim.shake[you], prices: sim.prices[you],
+      route: sim.route?.[you] ?? null,
     },
     sounds,
   };
@@ -126,7 +131,7 @@ const animalTo = new WeakMap<Animal, { x: number; y: number }>();
 export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
   const old = new Map(sim.units.map((u) => [u.id, u]));
   sim.units = m.units.map((a: any[]): Unit => {
-    const [id, owner, kind, x, y, hp, order, face, carry, carryType, moving, flash, cargo, sentry] = a;
+    const [id, owner, kind, x, y, hp, order, face, carry, carryType, moving, flash, cargo, sentry, onWall, route] = a;
     const u: Unit = old.get(id) ?? {
       id, owner, kind: UNIT_KINDS[kind]!, x, y, hp, order: { t: "idle" }, path: [], goalKey: "", repath: 0,
       carry: 0, carryType: null, cd: 0, flash: 0, anim: id % 10, fx: 0, fy: 0, stuck: 0,
@@ -145,13 +150,15 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
     u.path = moving ? [{ x, y }] : [];
     u.flash = flash ? 0.1 : 0;
     u.cargo = cargo ? cargo.map((k: number) => ({ kind: UNIT_KINDS[k]! }) as Unit) : undefined;
+    u.onWall = !!onWall;
+    u.route = Array.isArray(route) ? route.map((q: number[]) => ({ x: q[0]!, y: q[1]! })) : undefined;
     return u;
   });
 
   if (m.changed.length || m.razed.length) {
     const byId = new Map(sim.buildings.map((b) => [b.id, b]));
     for (const id of m.razed) byId.delete(id);
-    for (const [id, owner, kind, tx, ty, hp, progress, seenBy, queue, research, rally, upgrade, level] of m.changed) {
+    for (const [id, owner, kind, tx, ty, hp, progress, seenBy, queue, research, rally, upgrade, level, inside] of m.changed) {
       byId.set(id, {
         id, owner, kind: BUILD_KINDS[kind]!, tx, ty, hp, progress,
         // what this device has already scouted stays on its map
@@ -161,6 +168,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
         rally: rally ? { x: rally[0], y: rally[1] } : null,
         upgrade: upgrade ? { left: upgrade } : null,
         level: Number(level) || 0,
+        inside: Array.isArray(inside) ? inside.map((k: number) => ({ kind: UNIT_KINDS[k]! }) as Unit) : undefined,
         cd: 0, work: 0,
       } satisfies Building);
     }
@@ -223,6 +231,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
   sim.res[you] = sim.res[sim.lead[you]] = m.res;
   sim.sel[you] = m.me.sel;
   sim.place[you] = m.me.place;
+  (sim.route ??= IDS.map(() => null) as NonNullable<Sim["route"]>)[you] = m.me.route ?? null;
   sim.hunt[you] = m.me.hunt;
   sim.anchor[you] = m.me.anchor;
   sim.bad[you] = m.me.bad;

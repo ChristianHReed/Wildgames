@@ -1,11 +1,11 @@
 import { playSfx, resumeAudio, setMuted, unlockAudio } from "../game/audio";
-import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, STORE_STEPS, keeps, storeKeeps, storeName, LEVELS, MAX_SEATS, ROWS, SEATS, SIZE, TECHS, isNorth, UNITS, canAfford, type Cost, type TechKind, type UnitKind, type BuildingKind } from "../game/content";
+import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, SHELTER, STORE_STEPS, keeps, storeKeeps, storeName, LEVELS, MAX_SEATS, ROWS, SEATS, SIZE, TECHS, isNorth, UNITS, canAfford, type Cost, type TechKind, type UnitKind, type BuildingKind } from "../game/content";
 import { bigMin } from "../game/mapgen";
 import { act, type Cmd, type Group } from "../game/commands";
 import {
   IDS, allied, begin, canSee, pick, techBlock, unitCost, unitStats, createSim, focusHall, hasComplete, panCam, clampCam, quote,
   step, takeSnap, togglePause,
-  type Mode, type PlayerId, type Setup, type SideSnap,
+  type Mode, type PlayerId, type Setup, type SideSnap, ROUTE_POINTS,
 } from "../game/sim";
 import { PIXEL, markOverlay, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
@@ -428,7 +428,19 @@ function hud(p: PlayerId, s: SideSnap) {
       carrier: s.load ? "tap a shore to land them" : "pick your people, then tap this boat to board",
     };
     info = s.hold ? `${s.selName} · ${s.load}/${s.hold} aboard · ${s.load ? "tap a shore to land them" : todo[s.sel]}` : `${s.selName}${s.selRole ? ` (${s.selRole})` : ""} · ${todo[s.sel]}`;
+    // archers can go up into towers and onto stone walls
+    if (s.sel === "host" && sim.sel[p].units.some((id) => sim.units.find((u) => u.id === id)?.kind === "archer")) info += " · a tower or stone wall of yours: in or up onto it";
   } else if (q.diplo) info = "Allies don't fight, share what they see and can win together.";
+  // a Hall, Castle or Tower: who shelters inside
+  if (b && !s.place && b.owner === sim.lead[p] && b.progress >= 1 && SHELTER[b.kind]) {
+    const n = b.inside?.length ?? 0;
+    const room = SHELTER[b.kind]!.room;
+    // (the Hall's line is long already: it only says so when someone is in)
+    if (b.kind === "town") info += n ? ` · ${n} of ${room} inside` : "";
+    else info += n ? ` · ${n} of ${room} inside, each adding an arrow` : ` · shelters ${room}${b.kind === "tower" ? " archers" : ""}`;
+  }
+  const marking = sim.route?.[p];
+  if (marking) info = `Tap the map for each point of the route (up to ${ROUTE_POINTS}), then Done. They walk it there and back.`;
   // upgrade effects and age advice may need a second line
   const tall = !!b && !s.place && (upsView || b.kind === "town" || b.kind === "market") && !b.research && !b.queue.length && b.progress >= 1;
   q.info.classList.toggle("tall", tall);
@@ -470,14 +482,18 @@ function hud(p: PlayerId, s: SideSnap) {
     q.mkt, b?.kind === "market" ? GOODS.map((g) => Math.round(sim.prices[p][g])).join() + sim.res[p].gold : "",
     upgrades.map((k) => `${k}${techBlock(sim, p, k)}`).join(), shown.map(can).join(),
     q.cat >= 0 ? BUILD_MENU[q.cat]!.kinds.map(open).join() : "", b && b.progress >= 1, sim.tech[p].join(),
-    b?.kind, !!b?.upgrade, sentries(),
+    b?.kind, !!b?.upgrade, sentries(), marking?.length ?? -1, b?.inside?.length ?? 0,
     q.sure === sim.sel[p].building && performance.now() - q.sureAt < 3000,
   ].join("|");
   if (key !== q.actionKey) {
     q.actionKey = key;
     const list: HTMLElement[] = [];
     const redo = () => (q.actionKey = "");
-    if (s.place) {
+    if (marking) {
+      list.push(button("Sentry route", () => {}, `${marking.length} point${marking.length === 1 ? "" : "s"}`, "label"));
+      list.push(button("Cancel", () => send(p, { t: "route", keep: false }), "no route", "x"));
+      list.push(button("Done", () => send(p, { t: "route", keep: true }), marking.length ? "walk it" : "guard here", "go"));
+    } else if (s.place) {
       const spec = BUILDINGS[s.place];
       list.push(button(`${spec.name}`, () => {}, `${cost(spec.cost)}${(spec.wall && s.place !== "gate") || spec.bridge ? " each" : ""}`, `label ${can(spec.cost)}`));
       if (s.anchored) list.push(button("New line", () => { send(p, { t: "newline" }); redo(); }, "start elsewhere"));
@@ -537,6 +553,12 @@ function hud(p: PlayerId, s: SideSnap) {
           list.push(button("Enlarge to Manor", () => send(p, { t: "enlarge" }), locked ? `${AGES[spec.age]} age` : `houses ${spec.pop} · ${cost(spec.cost)}`, locked ? "poor" : can(spec.cost)));
         }
       }
+      if (SHELTER[b.kind] && b.progress >= 1 && !(upsView && s.train.length)) {
+        // shelter in a siege: call Folk in, or let everyone out
+        const n = b.inside?.length ?? 0;
+        if (b.kind === "town" || b.kind === "castle") list.push(button("Ring the bell", () => send(p, { t: "bell" }), "Folk near run in"));
+        if (n) list.push(button(`Let out ${n}`, () => send(p, { t: "letout" }), "everyone inside", "go"));
+      }
       if (b.kind !== "town" && !(upsView && s.train.length)) {
         // tearing down a finished building takes a second press, so it cannot happen by accident
         const sure = q.sure === b.id && performance.now() - q.sureAt < 3000;
@@ -556,6 +578,7 @@ function hud(p: PlayerId, s: SideSnap) {
     } else if (folkPicked) {
       if (q.cat < 0) {
         BUILD_MENU.forEach((m, i) => list.push(button(`${m.name} ▸`, () => { q.cat = i; redo(); }, m.hint)));
+        list.push(button("Take shelter", () => send(p, { t: "shelter" }), "in the nearest Hall or Castle"));
       } else {
         list.push(button("◂", () => { q.cat = -1; redo(); }, "", "x"));
         for (const k of BUILD_MENU[q.cat]!.kinds) {
@@ -569,7 +592,7 @@ function hud(p: PlayerId, s: SideSnap) {
     } else if (s.sel === "host") {
       list.push(button(`Attack-move: ${s.hunt ? "ON" : "OFF"}`, () => send(p, { t: "hunt" }), "fight enemies met on the way", s.hunt ? "go" : ""));
       const on = sentries() === "all";
-      list.push(button(`Sentry: ${on ? "ON" : sentries() === "some" ? "SOME" : "OFF"}`, () => send(p, { t: "sentry" }), "defend what is nearby", on ? "go" : ""));
+      list.push(button(`Sentry: ${on ? "ON" : sentries() === "some" ? "SOME" : "OFF"}`, () => send(p, { t: "sentry" }), on ? "tap to stand down" : "mark a route to guard", on ? "go" : ""));
     } else if (s.load) {
       list.push(button("Land everyone", () => send(p, { t: "unload" }), "at the nearest shore", "go"));
     } else if (q.diplo && !s.selCount) {

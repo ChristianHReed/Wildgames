@@ -3,7 +3,7 @@ import { GRID, terrainAt, type Terrain } from "../game/map";
 import { drawBuilding, drawUnit } from "./art";
 import { drawGlints, drawGround, groundVersion, iceReach, setGroundLook, shoreDistance } from "./ground";
 import { drawLife, fishLeap } from "./life";
-import { ageOf, canSee, maxHp as fullHp, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
+import { ageOf, allied, canSee, maxHp as fullHp, wallTop, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
 import { BEASTS, daylight, seasonMix, sunHeight, type Animal, type AnimalKind } from "../game/wild";
 import { dayLook } from "./daylook";
 import { airLife, drawAir, drawWeather, fireflies, fireflyK, fireflySprite, ghostOf, type LeafyTree } from "./weather";
@@ -467,6 +467,24 @@ function drawAnimal(g: G, kind: AnimalKind, x: number, y: number, face: number, 
   g.restore();
 }
 
+/** a small round mark with the number of those sheltering in a building */
+function insideBadge(g: G, x: number, y: number, n: number) {
+  g.save();
+  g.fillStyle = "rgba(28,22,14,.88)";
+  g.strokeStyle = "#ffd98a";
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.arc(x, y, 8.5, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.fillStyle = "#ffe9b0";
+  g.font = "bold 10px system-ui, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(String(n), x, y + 0.5);
+  g.restore();
+}
+
 function hpBar(g: G, x: number, y: number, w: number, f: number) {
   box(g, x - 1, y - 1, w + 2, 5, "#17130f");
   box(g, x, y, w * Math.max(0, f), 3, f > 0.5 ? "#78d64b" : f > 0.25 ? "#f2c230" : "#ee4b3a");
@@ -583,6 +601,8 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
         }
         const full = fullHp(sim, b.owner, b.kind);
         if (picked || b.hp < full - 0.5) over.push(() => hpBar(g, x + 8, y + s.h * 32 - 4, s.w * 32 - 16, b.hp / full));
+        // how many shelter inside
+        if (b.inside?.length && allied(sim, p, b.owner)) over.push(() => insideBadge(g, x + s.w * 32 - 6, y + 6, b.inside!.length));
       },
     });
   }
@@ -590,9 +610,10 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     if (!onScreen(u.x, u.y, 0, 0)) continue;
     if (u.owner !== sim.lead[p] && !canSee(sim, p, u.x, u.y)) continue;
     const x = sx(u.x);
-    const y = sy(u.y);
+    // an archer on a wall stands up on its top, in front of it
+    const y = sy(u.y) - (u.onWall ? 12 : 0);
     items.push({
-      z: y + 9,
+      z: y + 9 + (u.onWall ? 34 : 0),
       f: () => {
         const afloat = !!UNITS[u.kind].naval;
         if (chosen.has(u.id)) {
@@ -655,6 +676,40 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
   }
   items.sort((a, b) => a.z - b.z);
   for (const it of items) it.f();
+  // sentry routes, over everything so a route along a wall shows: the chosen sentries' routes
+  // (blue), and one being marked out (gold)
+  const trail = (pts: { x: number; y: number }[], c: string, top: PlayerId | -1 = -1) => {
+    // up on a wall's top for those who walk along walls
+    const lift = (q: { x: number; y: number }) => (top >= 0 && wallTop(sim, top as PlayerId, Math.floor(q.x), Math.floor(q.y)) ? 12 : 0);
+    lg.save();
+    lg.strokeStyle = c;
+    lg.fillStyle = c;
+    lg.lineWidth = 2;
+    lg.setLineDash([4, 5]);
+    lg.beginPath();
+    pts.forEach((q, i) => (i ? lg.lineTo(sx(q.x), sy(q.y) - lift(q)) : lg.moveTo(sx(q.x), sy(q.y) - lift(q))));
+    lg.stroke();
+    for (const q of pts) {
+      lg.beginPath();
+      lg.arc(sx(q.x), sy(q.y) - lift(q), 3.5, 0, Math.PI * 2);
+      lg.fill();
+    }
+    lg.restore();
+  };
+  const routes = new Set<string>();
+  for (const id of sim.sel[p].units) {
+    const u = sim.units.find((v) => v.id === id);
+    if (!u?.route || u.owner !== sim.lead[p]) continue;
+    const key = u.route.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(";");
+    if (routes.has(key)) continue;
+    routes.add(key);
+    trail(u.route, "rgba(160,230,255,.85)", u.onWall ? u.owner : -1);
+  }
+  const marking = sim.route?.[p];
+  if (marking) {
+    const first = sim.sel[p].units.map((id) => sim.units.find((v) => v.id === id)).find((v) => v);
+    trail(first ? [{ x: first.x, y: first.y }, ...marking] : marking, "rgba(255,236,120,.95)", first?.onWall ? first.owner : -1);
+  }
 
   for (const a of sim.arrows) {
     if (!canSee(sim, p, a.x, a.y)) continue;

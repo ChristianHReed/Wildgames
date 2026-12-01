@@ -141,6 +141,18 @@ export function tough(attacker: UnitKind | BuildingKind, target: BuildingKind) {
   return SIEGE.includes(attacker) ? 1 : TOUGH[target] ?? 1;
 }
 
+/**
+ * Shelter in a siege: who each building takes in, and how many. Those inside are safe, and every
+ * Folk or archer inside adds an arrow to the building's shots (Folk a light one, archers their own).
+ */
+export const SHELTER: Partial<Record<BuildingKind, { room: number; takes: readonly UnitKind[] }>> = {
+  town: { room: 10, takes: ["villager", "archer"] },
+  castle: { room: 20, takes: ["villager", "archer", "militia"] },
+  tower: { room: 5, takes: ["archer"] },
+};
+/** the arrow each Folk inside adds */
+export const FOLK_ARROW = 4;
+
 /** How far apart Halls must stand (the gap between them, in tiles), so a new one opens new ground. */
 export const HALL_GAP = 10;
 

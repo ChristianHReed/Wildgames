@@ -11,6 +11,8 @@ import {
   ROWS,
   START_RES,
   STORE_STEPS,
+  SHELTER,
+  FOLK_ARROW,
   keeps,
   storeKeeps,
   storeName,
@@ -76,6 +78,10 @@ export type Order =
   | { t: "board"; id: number; x: number; y: number }
   /** a transport sailing to the water at x, y to set people down near lx, ly */
   | { t: "unload"; x: number; y: number; lx: number; ly: number }
+  /** go into a Hall, Castle or Tower and stay there, safe */
+  | { t: "shelter"; id: number }
+  /** archers: climb onto a stone wall and walk along it to x, y */
+  | { t: "wall"; x: number; y: number }
   | {
       t: "attack";
       kind: Target;
@@ -114,6 +120,17 @@ export type Unit = {
   /** a sentry runs to defend buildings and people near its post that come under attack */
   sentry?: boolean;
   post?: { x: number; y: number };
+  /** a sentry's route, walked there and back; `leg` is the point it is making for, `back` the way */
+  route?: { x: number; y: number }[];
+  leg?: number;
+  back?: boolean;
+  /** an archer up on a stone wall, walking along it */
+  onWall?: boolean;
+  /** sent to shelter by the alarm: it comes out again when all is clear, and goes back to `fled` */
+  alarm?: boolean;
+  /** sent into shelter by hand (Take shelter, the bell): stays in until let out */
+  held?: boolean;
+  fled?: Order;
 };
 
 /** A blow or a shot, and where it came from. */
@@ -138,6 +155,9 @@ export type Building = {
   hitBy?: Hit;
   /** a cottage being enlarged into a manor: seconds left */
   upgrade?: { left: number } | null;
+  /** who is sheltering inside (off the map, safe), and how long all has been quiet outside */
+  inside?: Unit[];
+  calm?: number;
   /** how many times a Storehouse has been enlarged (0 to 3) */
   level?: number;
 };
@@ -266,6 +286,8 @@ export type Sim = {
   res: Seats<Record<Res, number>>;
   sel: Seats<{ units: number[]; building: number | null }>;
   place: Seats<BuildingKind | null>;
+  /** a sentry route being marked out, point by point */
+  route?: Seats<{ x: number; y: number }[] | null>;
   hunt: Seats<boolean>;
   /** each player's market prices: gold for 100 of each good, before the market's cut */
   prices: Seats<Record<Good, number>>;
@@ -358,6 +380,7 @@ export function createSim(): Sim {
     res: seats(emptyStock),
     sel: seats(() => ({ units: [], building: null })),
     place: seats(() => null),
+    route: seats(() => null),
     hunt: seats(() => false),
     prices: seats(() => ({ food: BASE_PRICE, wood: BASE_PRICE, stone: BASE_PRICE })),
     note: seats(() => ({ text: "", t: 0 })),
@@ -701,6 +724,7 @@ function headcount(sim: Sim, p: PlayerId, army: boolean) {
     if (soldier(u.kind) === army) n++;
     for (const c of u.cargo ?? []) if (soldier(c.kind) === army) n++;
   }
+  for (const b of sim.buildings) if (b.owner === sim.lead[p] && b.hp > 0) for (const c of b.inside ?? []) if (soldier(c.kind) === army) n++;
   for (const b of sim.buildings) if (b.owner === sim.lead[p] && b.hp > 0) for (const q of b.queue) if (soldier(q.kind) === army) n++;
   return n;
 }
@@ -962,11 +986,72 @@ function wet(x: number, y: number) {
   return x >= 0 && y >= 0 && x < COLS && y < ROWS && !!waterMask()[y * COLS + x];
 }
 
-type Mover = { owner: PlayerId; kind: UnitKind };
+type Mover = { owner: PlayerId; kind: UnitKind; onWall?: boolean };
 
-/** Whether this unit cannot be on this tile. */
+/** Whether this unit cannot be on this tile. (Up on a wall, only the wall's top is open.) */
 function solid(sim: Sim, u: Mover, x: number, y: number) {
+  if (u.onWall) return !wallTop(sim, u.owner, x, y);
   return naval(u.kind) ? !wet(x, y) : blockedCell(sim, x, y, u.owner);
+}
+
+const topCache = new WeakMap<Sim, { ver: number; cells: Int16Array }>();
+/** Whether archers of this side can walk along the top of what stands on a tile: a finished stone wall or gate of theirs or an ally's. */
+export function wallTop(sim: Sim, owner: PlayerId, x: number, y: number) {
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return false;
+  let c = topCache.get(sim);
+  if (!c || c.ver !== sim.mapVer) {
+    const cells = new Int16Array(COLS * ROWS);
+    for (const b of sim.buildings) {
+      if (b.hp <= 0 || b.progress < 1 || (b.kind !== "wall" && b.kind !== "gate")) continue;
+      const s = BUILDINGS[b.kind];
+      for (let ty = b.ty; ty < b.ty + s.h; ty++) for (let tx = b.tx; tx < b.tx + s.w; tx++) cells[ty * COLS + tx] = b.owner + 1;
+    }
+    c = { ver: sim.mapVer, cells };
+    topCache.set(sim, c);
+  }
+  const v = c.cells[y * COLS + x]!;
+  return v > 0 && allied(sim, owner, v - 1);
+}
+
+/** The wall top nearest a point (within 2 tiles), for archers sent up onto a wall. */
+function topNear(sim: Sim, owner: PlayerId, x: number, y: number) {
+  let best: { x: number; y: number } | null = null;
+  let bd = 2.6;
+  for (let ty = Math.floor(y) - 2; ty <= Math.floor(y) + 2; ty++)
+    for (let tx = Math.floor(x) - 2; tx <= Math.floor(x) + 2; tx++) {
+      if (!wallTop(sim, owner, tx, ty)) continue;
+      const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);
+      if (d < bd) {
+        bd = d;
+        best = { x: tx, y: ty };
+      }
+    }
+  return best;
+}
+
+/** Brings an archer down off a wall onto the open ground beside it nearest (x, y). */
+function climbDown(sim: Sim, u: Unit, x: number, y: number) {
+  const cx = Math.floor(u.x);
+  const cy = Math.floor(u.y);
+  let best: { x: number; y: number } | null = null;
+  let bd = 1e9;
+  for (let r = 1; r <= 3 && !best; r++)
+    for (let ty = cy - r; ty <= cy + r; ty++)
+      for (let tx = cx - r; tx <= cx + r; tx++) {
+        if (wet(tx, ty) || blockedCell(sim, tx, ty, u.owner)) continue;
+        const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);
+        if (d < bd) {
+          bd = d;
+          best = { x: tx + 0.5, y: ty + 0.5 };
+        }
+      }
+  u.onWall = false;
+  if (best) {
+    u.x = best.x;
+    u.y = best.y;
+  }
+  u.path = [];
+  u.goalKey = "";
 }
 
 /** Whether a unit standing at (ux, uy) can travel to tile (x, y). */
@@ -1224,6 +1309,7 @@ function separate(sim: Sim) {
     for (let j = 0; j < list.length; j++) {
       if (i === j) continue;
       const b = list[j]!;
+      if (!!a.onWall !== !!b.onWall) continue;
       let dx = a.x - b.x;
       let dy = a.y - b.y;
       if (!dx && !dy) {
@@ -1276,6 +1362,7 @@ export function floatText(sim: Sim, x: number, y: number, text: string, color: s
 function destroyBuilding(sim: Sim, b: Building) {
   b.hp = 0;
   sim.mapVer++;
+  shelterFell(sim, b);
   for (const q of b.queue) giveBack(sim, b.owner, unitCost(sim, b.owner, q.kind));
   b.queue = [];
   if (b.kind === "farm") {
@@ -1379,6 +1466,8 @@ function nearestEnemy(sim: Sim, u: Unit, radius: number) {
   let bd = Infinity;
   for (const o of sim.units) {
     if (o.hp <= 0 || o.aboard || allied(sim, u.owner, o.owner)) continue;
+    // archers up on a wall are out of reach of blades: only arrows and shot get at them
+    if (o.onWall && !shoots(u.kind)) continue;
     const d = Math.hypot(o.x - u.x, o.y - u.y);
     if (d >= radius) continue;
     // soldiers lean towards what they are good against: a Rider looks past a Levy to an Archer
@@ -1448,17 +1537,85 @@ function defend(sim: Sim, u: Unit) {
   }
 }
 
-/** Turns sentry duty on or off for the chosen soldiers. Their post is where they stand (or are going). */
+/**
+ * Sentry: soldiers (or warships) already on duty are stood down. Otherwise a route is marked out:
+ * each tap on the map adds a point, and Done sets them walking it there and back, fighting what
+ * comes near and going back to it after. Done with no points: they guard where they stand.
+ */
 export function toggleSentry(sim: Sim, p: PlayerId) {
   const army = selectedUnits(sim, p).filter((u) => fights(u.kind));
   if (!army.length) return;
-  const on = !army.every((u) => u.sentry);
-  for (const u of army) {
-    u.sentry = on;
-    u.post = on ? (u.order.t === "move" ? { x: u.order.x, y: u.order.y } : { x: u.x, y: u.y }) : undefined;
+  sim.route ??= seats(() => null);
+  if (army.every((u) => u.sentry)) {
+    for (const u of army) {
+      u.sentry = false;
+      u.post = undefined;
+      u.route = undefined;
+    }
+    sim.route[p] = null;
+    setNote(sim, p, "Sentry duty is off");
+  } else {
+    setPlace(sim, p, null);
+    sim.route[p] = [];
+    setNote(sim, p, "Tap the map to mark their route, then Done");
   }
-  setNote(sim, p, on ? "Sentries will defend what is near them" : "Sentry duty is off");
   sim.uiDirty = true;
+}
+
+/** The most points a sentry route can have. */
+export const ROUTE_POINTS = 8;
+
+/** Ends marking a sentry route: with `keep`, the chosen soldiers take it up; otherwise it is dropped. */
+export function finishRoute(sim: Sim, p: PlayerId, keep: boolean) {
+  const marked = sim.route?.[p];
+  if (!marked) return;
+  sim.route![p] = null;
+  sim.uiDirty = true;
+  if (!keep) return setNote(sim, p, "No route marked");
+  const army = selectedUnits(sim, p).filter((u) => fights(u.kind));
+  for (const u of army) {
+    u.sentry = true;
+    // archers on a wall keep to it: each point is the bit of wall nearest it
+    const points = marked
+      .map((q) => (u.onWall ? ((t) => (t ? { x: t.x + 0.5, y: t.y + 0.5 } : null))(topNear(sim, u.owner, q.x, q.y)) : naval(u.kind) ? seaSpot(sim, u, q.x, q.y) : q))
+      .filter((q): q is { x: number; y: number } => !!q);
+    if (points.length) {
+      u.route = [{ x: u.x, y: u.y }, ...points];
+      u.leg = 1;
+      u.back = false;
+      u.post = points[0];
+      u.order = { t: "idle" };
+    } else {
+      u.route = undefined;
+      u.post = u.order.t === "move" ? { x: u.order.x, y: u.order.y } : { x: u.x, y: u.y };
+    }
+    u.path = [];
+    u.goalKey = "";
+  }
+  setNote(sim, p, marked.length ? `On sentry: walking a route of ${marked.length + 1} points` : "On sentry: guarding where they stand");
+}
+
+/** A sentry on its route: on to the next point, turning back at either end. */
+function walkRoute(sim: Sim, u: Unit) {
+  const route = u.route!;
+  let leg = Math.max(0, Math.min(u.leg ?? 1, route.length - 1));
+  if (Math.hypot(u.x - route[leg]!.x, u.y - route[leg]!.y) < 0.9) {
+    let next = leg + (u.back ? -1 : 1);
+    if (next >= route.length) {
+      u.back = true;
+      next = route.length - 2;
+    } else if (next < 0) {
+      u.back = false;
+      next = 1;
+    }
+    leg = next;
+  }
+  u.leg = leg;
+  const at = route[leg]!;
+  u.post = { x: at.x, y: at.y };
+  u.order = u.onWall ? { t: "wall", x: at.x, y: at.y } : { t: "move", x: at.x, y: at.y, hunt: true };
+  u.path = [];
+  u.goalKey = "";
 }
 
 /** When walls seal off a target, attack the wall or building that is in the way. */
@@ -1628,6 +1785,178 @@ export function unloadSelected(sim: Sim, p: PlayerId) {
   sim.uiDirty = true;
 }
 
+// ── shelter in a siege ─────────────────────────────────────────────────────────────────────
+
+/** Whether a building takes this unit in now: its own side's, finished, standing, the right kind, with room. */
+export function shelters(b: Building, u: { kind: UnitKind; owner: PlayerId }) {
+  const s = SHELTER[b.kind];
+  return !!s && b.owner === u.owner && b.hp > 0 && b.progress >= 1 && s.takes.includes(u.kind) && (b.inside?.length ?? 0) < s.room;
+}
+
+/** The nearest shelter with room for this unit, within `reach` tiles (and not `not`). */
+function shelterFor(sim: Sim, u: Unit, reach = Infinity, not?: Building) {
+  let best: Building | null = null;
+  let bd = reach;
+  for (const b of sim.buildings) {
+    if (b === not || !shelters(b, u)) continue;
+    const s = BUILDINGS[b.kind];
+    const d = distToRect(u.x, u.y, b.tx, b.ty, s.w, s.h);
+    if (d < bd) {
+      bd = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+/** Whether soldiers or warships of another side, who could hurt Folk, are within r of a point. */
+function danger(sim: Sim, owner: PlayerId, x: number, y: number, r: number) {
+  for (const o of sim.units) {
+    if (o.hp <= 0 || !fights(o.kind) || allied(sim, owner, o.owner)) continue;
+    if (Math.abs(o.x - x) <= r && Math.abs(o.y - y) <= r && Math.hypot(o.x - x, o.y - y) <= r) return true;
+  }
+  return false;
+}
+
+/** when each kingdom was last told of an alarm or an all-clear, so as not to keep saying so */
+const told = new WeakMap<Sim, Record<string, number>>();
+function tell(sim: Sim, p: PlayerId, key: string, text: string, every = 12) {
+  const at = told.get(sim) ?? {};
+  told.set(sim, at);
+  if (sim.clock - (at[`${p}${key}`] ?? -1e9) < every) return;
+  at[`${p}${key}`] = sim.clock;
+  setNote(sim, p, text);
+}
+
+/** Sends Folk running for a shelter because enemies are near: once all is clear they go back to what they were doing. */
+function raiseAlarm(sim: Sim, u: Unit, b: Building) {
+  if (!u.alarm) {
+    u.fled = u.order.t === "shelter" ? u.fled : u.order;
+    u.alarm = true;
+  }
+  u.order = { t: "shelter", id: b.id };
+  u.path = [];
+  u.goalKey = "";
+}
+
+/** Takes a unit inside a building, off the map. */
+function enter(sim: Sim, u: Unit, b: Building) {
+  (b.inside ??= []).push(u);
+  // (taken out of the list of those on the map at the end of this step, like those boarding a ship)
+  u.aboard = true;
+  u.onWall = false;
+  u.order = { t: "idle" };
+  u.path = [];
+  u.goalKey = "";
+  b.calm = 0;
+  if (sim.sel[u.owner]?.units.includes(u.id)) sim.sel[u.owner]!.units = sim.sel[u.owner]!.units.filter((id) => id !== u.id);
+  sim.uiDirty = true;
+}
+
+/**
+ * Lets people out of a building onto open ground round it: those `which` picks (everyone, by
+ * default). Folk sent in by the alarm go back to what they were doing. With `force` they come out
+ * even with nowhere to stand (the building has fallen). Returns those let out.
+ */
+function letOut(sim: Sim, b: Building, which: (u: Unit) => boolean = () => true, force = false) {
+  const going = (b.inside ?? []).filter(which);
+  if (!going.length) return [];
+  const s = BUILDINGS[b.kind];
+  const open: { x: number; y: number }[] = [];
+  for (let r = 1; r <= 4 && open.length < going.length; r++) {
+    for (let ty = b.ty - r; ty < b.ty + s.h + r; ty++) {
+      for (let tx = b.tx - r; tx < b.tx + s.w + r; tx++) {
+        const ring = Math.max(b.tx - tx, tx - (b.tx + s.w - 1), b.ty - ty, ty - (b.ty + s.h - 1));
+        if (ring !== r || wet(tx, ty) || blockedCell(sim, tx, ty, b.owner)) continue;
+        open.push({ x: tx + 0.5, y: ty + 0.5 });
+      }
+    }
+  }
+  if (!open.length && !force) return [];
+  going.forEach((u, i) => {
+    const at = open.length ? open[i % open.length]! : { x: b.tx + s.w / 2, y: b.ty + s.h / 2 };
+    u.aboard = false;
+    u.x = at.x + (i >= open.length ? 0.15 * (i % 3) : 0);
+    u.y = at.y;
+    u.order = u.alarm && u.fled ? u.fled : { t: "idle" };
+    u.alarm = false;
+    u.held = false;
+    u.fled = undefined;
+    u.path = [];
+    u.goalKey = "";
+    sim.units.push(u);
+  });
+  b.inside = (b.inside ?? []).filter((u) => !going.includes(u));
+  sim.uiDirty = true;
+  return going;
+}
+
+/** A fallen shelter: everyone inside comes out, and Folk run for the next one if enemies are still about. */
+function shelterFell(sim: Sim, b: Building) {
+  if (!b.inside?.length) return;
+  const out = letOut(sim, b, () => true, true);
+  let ran = false;
+  for (const u of out) {
+    if (u.kind !== "villager" || !danger(sim, u.owner, u.x, u.y, 10)) continue;
+    const next = shelterFor(sim, u, Infinity, b);
+    if (next) {
+      raiseAlarm(sim, u, next);
+      ran = true;
+    }
+  }
+  setNote(sim, b.owner, `Your ${BUILDINGS[b.kind].name.toLowerCase()} has fallen: ${ran ? "those inside run for the next shelter" : "those inside are out"}`);
+}
+
+/** Folk (or the chosen people) go into the nearest shelter with room for them. From the button, they come out again when all is clear. */
+export function takeShelter(sim: Sim, p: PlayerId) {
+  const who = selectedUnits(sim, p).filter((u) => !naval(u.kind));
+  let sent = 0;
+  for (const u of who) {
+    const b = shelterFor(sim, u);
+    if (!b) continue;
+    if (u.kind === "villager") {
+      raiseAlarm(sim, u, b);
+      u.held = true;
+    } else {
+      u.order = { t: "shelter", id: b.id };
+      u.path = [];
+      u.goalKey = "";
+    }
+    sent++;
+  }
+  setNote(sim, p, sent ? (sent < who.length ? "Not all of them have a shelter with room" : "Into shelter: Let out sends them back") : "No shelter with room for them");
+  sim.uiDirty = true;
+}
+
+/** Rings the bell at the chosen Hall or Castle: Folk round about run for shelter (and come out once all is clear). */
+export function ringBell(sim: Sim, p: PlayerId) {
+  const b = sim.sel[p].building !== null ? buildingById(sim, sim.sel[p].building) : undefined;
+  if (!b || b.owner !== sim.lead[p] || !central(b.kind) || b.progress < 1) return;
+  const s = BUILDINGS[b.kind];
+  let sent = 0;
+  for (const u of sim.units) {
+    if (u.owner !== b.owner || u.kind !== "villager" || u.hp <= 0 || u.aboard || u.order.t === "shelter") continue;
+    if (distToRect(u.x, u.y, b.tx, b.ty, s.w, s.h) > 22) continue;
+    const to = shelterFor(sim, u);
+    if (to) {
+      raiseAlarm(sim, u, to);
+      u.held = true;
+      sent++;
+    }
+  }
+  ping(sim, "raise");
+  setNote(sim, p, sent ? `The bell rings: ${sent} Folk run for shelter. Let out sends them back` : "No Folk near to call in");
+  sim.uiDirty = true;
+}
+
+/** Lets everyone out of the chosen building. */
+export function letOutAll(sim: Sim, p: PlayerId) {
+  const b = sim.sel[p].building !== null ? buildingById(sim, sim.sel[p].building) : undefined;
+  if (!b || b.owner !== sim.lead[p] || !b.inside?.length) return;
+  const out = letOut(sim, b);
+  setNote(sim, p, out.length ? `${out.length} come out` : "No room outside to come out");
+}
+
 function stepUnit(sim: Sim, u: Unit, dt: number) {
   if (u.hp <= 0) return;
   u.cd = Math.max(0, u.cd - dt);
@@ -1636,6 +1965,23 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
   const ship = naval(u.kind);
   // archers and bombards on high ground shoot a tile farther
   if (shoots(u.kind) && !ship && onHigh(u.x, u.y)) spec.range += 1;
+  // and from up on a wall, a tile farther too
+  if (u.onWall) {
+    spec.range += 1;
+    if (!wallTop(sim, u.owner, Math.floor(u.x), Math.floor(u.y))) {
+      // the wall has gone from under it
+      u.onWall = false;
+      hurtUnit(sim, u, 10);
+      if (u.hp <= 0) return;
+    } else {
+      const o = u.order;
+      if (o.t === "move") {
+        // along the wall if the spot is on it; anywhere else, down to the ground first
+        if (wallTop(sim, u.owner, Math.floor(o.x), Math.floor(o.y))) u.order = { t: "wall", x: o.x, y: o.y };
+        else climbDown(sim, u, o.x, o.y);
+      } else if (o.t !== "idle" && o.t !== "wall" && o.t !== "attack") climbDown(sim, u, u.x, u.y);
+    }
+  }
 
   // whoever just hurt a soldier gets an answer, unless it was told to go somewhere
   if (u.hitBy && u.hitBy.at !== u.answered) {
@@ -1664,6 +2010,46 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
   }
 
   if (u.sentry && u.order.t === "idle" && fights(u.kind)) defend(sim, u);
+  // a sentry with a route walks it, there and back, when nothing needs seeing to
+  if (u.sentry && u.route && u.route.length > 1 && u.order.t === "idle") walkRoute(sim, u);
+
+  if (u.order.t === "wall") {
+    const o = u.order;
+    if (u.kind !== "archer") {
+      u.order = { t: "move", x: o.x, y: o.y, hunt: false };
+      return;
+    }
+    if (!u.onWall) {
+      // up at the bit of wall nearest the spot, from the ground beside it (or any bit already beside them)
+      const by = topNear(sim, u.owner, u.x, u.y);
+      const top = by && Math.hypot(u.x - by.x - 0.5, u.y - by.y - 0.5) < 1.3 ? by : topNear(sim, u.owner, o.x, o.y);
+      if (!top) {
+        u.order = { t: "move", x: o.x, y: o.y, hunt: false };
+        return;
+      }
+      if (Math.hypot(u.x - top.x - 0.5, u.y - top.y - 0.5) < 1.3) {
+        u.onWall = true;
+        u.x = top.x + 0.5;
+        u.y = top.y + 0.5;
+        u.path = [];
+        u.goalKey = "";
+        if (Math.hypot(top.x + 0.5 - o.x, top.y + 0.5 - o.y) < 0.8) u.order = { t: "idle" };
+        return;
+      }
+      const stand = nearestStand(sim, u.owner, u.x, u.y, top.x, top.y, 1, 1);
+      if (stand) moveToward(sim, u, stand.x, stand.y, dt);
+      else u.order = { t: "idle" };
+      return;
+    }
+    // along the top, shooting at anyone who comes within reach on the way
+    const foe = nearestEnemy(sim, u, spec.range + 0.2);
+    if (foe) {
+      u.order = { t: "attack", kind: "unit", id: foe.id, resume: { x: o.x, y: o.y, hunt: true } };
+      return;
+    }
+    if (moveToward(sim, u, o.x, o.y, dt) || (!u.path.length && Math.hypot(u.x - o.x, u.y - o.y) > 1.5 && u.repath > 0.3)) u.order = { t: "idle" };
+    return;
+  }
 
   if (u.order.t === "move" && u.order.hunt && fights(u.kind)) {
     const foe = nearestEnemy(sim, u, 4.4);
@@ -1677,6 +2063,36 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
     const notice = ship ? spec.range : 3.5;
     const near = sim.buildings.find((b) => !allied(sim, u.owner, b.owner) && b.hp > 0 && !BUILDINGS[b.kind].wall && distToRect(u.x, u.y, b.tx, b.ty, BUILDINGS[b.kind].w, BUILDINGS[b.kind].h) < notice);
     if (near) u.order = { t: "attack", kind: "building", id: near.id, resume: { x: u.order.x, y: u.order.y, hunt: true } };
+  }
+
+  // Folk at work see soldiers coming and run for the nearest shelter (checked a few times a second)
+  if (u.kind === "villager" && !u.alarm && u.order.t !== "shelter" && u.order.t !== "board" && !(u.order.t === "attack" && u.order.kind !== "animal") && (u.id + Math.round(sim.clock * 30)) % 8 === 0 && danger(sim, u.owner, u.x, u.y, 5)) {
+    const b = shelterFor(sim, u, 16);
+    if (b) {
+      raiseAlarm(sim, u, b);
+      tell(sim, u.owner, "alarm", "Enemies near: Folk run for shelter");
+    }
+  }
+
+  if (u.order.t === "shelter") {
+    let b = buildingById(sim, u.order.id);
+    if (!b || !shelters(b, u)) {
+      // gone, or full: the next one, or back out to work if there is none
+      b = shelterFor(sim, u, u.alarm ? 24 : Infinity, b) ?? undefined;
+      if (b) u.order = { t: "shelter", id: b.id };
+      else {
+        u.order = u.alarm && u.fled ? u.fled : { t: "idle" };
+        u.alarm = false;
+        u.fled = undefined;
+      }
+      return;
+    }
+    const sb = BUILDINGS[b.kind];
+    if (distToRect(u.x, u.y, b.tx, b.ty, sb.w, sb.h) < REACH + 0.15) return enter(sim, u, b);
+    const stand = nearestStand(sim, u.owner, u.x, u.y, b.tx, b.ty, sb.w, sb.h);
+    if (stand) moveToward(sim, u, stand.x, stand.y, dt);
+    else u.order = { t: "idle" };
+    return;
   }
 
   if (u.order.t === "gather") {
@@ -1853,6 +2269,11 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       const d = Math.hypot(target.x - u.x, target.y - u.y);
       u.fx = target.x - u.x;
       u.fy = target.y - u.y;
+      // from a wall, an archer only shoots what is within reach: it does not come down to chase
+      if (u.onWall && d > spec.range + 0.25) {
+        u.order = resume ? { t: "move", ...resume } : { t: "idle" };
+        return;
+      }
       if (d <= spec.range + 0.25) {
         u.path = [];
         if (u.cd <= 0 && spec.dmg > 0) {
@@ -1879,6 +2300,10 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       const specB = BUILDINGS[target.kind];
       const d = distToRect(u.x, u.y, target.tx, target.ty, specB.w, specB.h);
       const reach = Math.max(spec.range, REACH);
+      if (u.onWall && d > reach) {
+        u.order = resume ? { t: "move", ...resume } : { t: "idle" };
+        return;
+      }
       if (d <= reach) {
         u.path = [];
         if (u.cd <= 0 && spec.dmg > 0) {
@@ -2032,6 +2457,14 @@ function stepBuildings(sim: Sim, dt: number) {
         }
       }
     }
+    // Folk who ran in by themselves come out once it has been quiet round about for a while
+    // (those sent in by hand stay until let out)
+    if (b.inside?.some((u) => u.alarm && !u.held)) {
+      if (danger(sim, b.owner, b.tx + spec.w / 2, b.ty + spec.h / 2, 10)) b.calm = 0;
+      else if ((b.calm = (b.calm ?? 0) + dt) > 5) {
+        if (letOut(sim, b, (u) => !!u.alarm && !u.held).length) tell(sim, b.owner, "clear", "All clear: Folk go back to work", 6);
+      }
+    }
     if (spec.attack && b.cd > 0) b.cd -= dt;
     if (spec.attack && b.cd <= 0) {
       // a tower on a hill shoots a tile farther
@@ -2059,6 +2492,22 @@ function stepBuildings(sim: Sim, dt: number) {
         const hit = spec.attack.dmg * (aim ? vs(b.kind, aim.kind) : wall ? tough(b.kind, wall.kind) : 1);
         launchArrow(sim, b.owner, b.tx + spec.w / 2, b.ty + spec.h / 2, best.kind, best.id, hit, false, { kind: "building", id: b.id });
         b.cd = spec.attack.cd;
+        // and an arrow from everyone inside who can shoot one, spread over the nearest foes
+        const crew = (b.inside ?? []).filter((c) => c.kind === "villager" || c.kind === "archer");
+        if (crew.length) {
+          const cx = b.tx + spec.w / 2;
+          const cy = b.ty + spec.h / 2;
+          const foes = sim.units
+            .filter((o) => o.hp > 0 && !o.aboard && !allied(sim, b.owner, o.owner) && Math.hypot(o.x - cx, o.y - cy) <= reach)
+            .sort((m, n) => Math.hypot(m.x - cx, m.y - cy) - Math.hypot(n.x - cx, n.y - cy))
+            .slice(0, 4);
+          crew.forEach((c, i) => {
+            const dmg = c.kind === "archer" ? unitStats(sim, b.owner, "archer").dmg : FOLK_ARROW;
+            const foe = foes.length ? foes[i % foes.length]! : null;
+            if (foe) launchArrow(sim, b.owner, cx, cy, "unit", foe.id, dmg * vs(c.kind, foe.kind), false, { kind: "building", id: b.id });
+            else launchArrow(sim, b.owner, cx, cy, best!.kind, best!.id, dmg * (wall ? tough(c.kind, wall.kind) : 1), false, { kind: "building", id: b.id });
+          });
+        }
       }
     }
   }
@@ -2472,6 +2921,16 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
     else placeAt(sim, p, wx, wy);
     return;
   }
+  const marking = sim.route?.[p];
+  if (marking) {
+    // marking a sentry route: each tap a point (a right click finishes it)
+    if (mode === "order") return finishRoute(sim, p, true);
+    if (marking.length >= ROUTE_POINTS) return setNote(sim, p, `A route has up to ${ROUTE_POINTS} points: Done`);
+    marking.push({ x: wx, y: wy });
+    setNote(sim, p, `${marking.length} point${marking.length > 1 ? "s" : ""}: tap more, or Done`);
+    sim.uiDirty = true;
+    return;
+  }
   const hit = pick(sim, wx, wy);
   // allies are not targets: a tap on them is a tap on the ground
   if (hit.unit && hit.unit.owner !== sim.lead[p] && allied(sim, p, hit.unit.owner)) hit.unit = null;
@@ -2559,6 +3018,32 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
         sim.uiDirty = true;
         return;
       }
+    }
+    // into a Hall, Castle or Tower: those it takes in go inside, safe, and shoot from it
+    const goers = SHELTER[hit.building.kind] && hit.building.progress >= 1 ? sel.filter((u) => SHELTER[hit.building!.kind]!.takes.includes(u.kind)) : [];
+    if (goers.length) {
+      const room = SHELTER[hit.building.kind]!.room - (hit.building.inside?.length ?? 0);
+      for (const u of goers.slice(0, Math.max(0, room))) {
+        u.order = { t: "shelter", id: hit.building.id };
+        u.alarm = false;
+        u.fled = undefined;
+        u.path = [];
+        u.goalKey = "";
+      }
+      setNote(sim, p, room <= 0 ? `The ${BUILDINGS[hit.building.kind].name.toLowerCase()} is full` : goers.length > room ? `Room inside for ${room} more` : `Into the ${BUILDINGS[hit.building.kind].name.toLowerCase()}`);
+      sim.uiDirty = true;
+      return;
+    }
+    // archers onto a stone wall, to walk along its top
+    if ((hit.building.kind === "wall" || hit.building.kind === "gate") && hit.building.progress >= 1 && sel.some((u) => u.kind === "archer")) {
+      for (const u of sel.filter((v) => v.kind === "archer")) {
+        u.order = { t: "wall", x: wx, y: wy };
+        u.path = [];
+        u.goalKey = "";
+      }
+      setNote(sim, p, "Archers up onto the wall");
+      sim.uiDirty = true;
+      return;
     }
     // sending people to one of your buildings they've no work at: they walk over to it
     if (mode !== "order") {

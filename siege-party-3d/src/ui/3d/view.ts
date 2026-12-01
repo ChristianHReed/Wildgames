@@ -4,7 +4,7 @@
  */
 import { BUILDINGS, COLS, MAX_SEATS, ROWS, SEATS, UNITS, type BuildingKind } from "../../game/content";
 import { GRID, terrainAt, topHalf } from "../../game/map";
-import { ageOf, bridgeAt, canSee, maxHp as fullHp, takenCell, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
+import { ageOf, allied, bridgeAt, canSee, maxHp as fullHp, takenCell, wallTop, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
 import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
 import { blend, dayLook } from "../daylook";
 import { airLife, drawAir, fireflies, fireflyK, fireflySprite, ghostOf, type LeafyTree } from "../weather";
@@ -1036,7 +1036,8 @@ export class View3d {
     const flash = u.flash > 0 ? 0.65 : 0;
     const walking = u.order.t === "move" || u.path.length > 0;
     // on a bridge, people walk on its deck
-    const y = bridgeAt(sim, u.x, u.y) ? BRIDGE_DECK : heightAt(u.x, u.y);
+    // (an archer up on a stone wall walks along its top)
+    const y = bridgeAt(sim, u.x, u.y) ? BRIDGE_DECK : heightAt(u.x, u.y) + (u.onWall ? 1 : 0);
     if (UNITS[u.kind].naval) {
       const bob = Math.sin(sim.clock * 2.1 + u.id) * 0.018;
       const age = ageOf(sim, u.owner);
@@ -1079,7 +1080,7 @@ export class View3d {
       if (!chosen.has(u.id)) continue;
       const naval = !!UNITS[u.kind].naval;
       const r = naval ? 0.62 : u.kind === "rider" || u.kind === "ram" ? 0.4 : 0.3;
-      add(u.x, u.y, r, r, pick, 0, 0.32, naval ? WATER_Y + 0.02 : heightAt(u.x, u.y) + 0.03);
+      add(u.x, u.y, r, r, pick, 0, 0.32, naval ? WATER_Y + 0.02 : heightAt(u.x, u.y) + 0.03 + (u.onWall ? 1 : 0));
     }
     const bsel = sim.sel[p].building;
     for (const b of sim.buildings) {
@@ -1094,6 +1095,38 @@ export class View3d {
         const l = Math.hypot(x1 - x0, z1 - z0);
         for (let t = 0.35; t < l; t += 0.35) add(x0 + ((x1 - x0) * t) / l, z0 + ((z1 - z0) * t) / l, 0.06, 0.06, [1, 0.97, 0.82, 0.8], 2, 0, 0.06);
       }
+    }
+    // sentry routes: the chosen sentries' routes, and one being marked out
+    const dots = (pts: { x: number; y: number }[], c: [number, number, number, number], top: PlayerId | -1 = -1) => {
+      // just above the ground or the water, or on a wall's top for those who walk along walls
+      const at = (x: number, y: number) => Math.max(heightAt(x, y), WATER_Y) + 0.06 + (top >= 0 && wallTop(sim, top as PlayerId, Math.floor(x), Math.floor(y)) ? 1 : 0);
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i]!;
+        // each point a ring round a dot
+        add(a.x, a.y, 0.26, 0.26, c, 0, 0.5, at(a.x, a.y));
+        add(a.x, a.y, 0.13, 0.13, c, 2, 0, at(a.x, a.y));
+        const b2 = pts[i + 1];
+        if (!b2) continue;
+        const l = Math.hypot(b2.x - a.x, b2.y - a.y);
+        for (let t = 0.4; t < l; t += 0.4) {
+          const x = a.x + ((b2.x - a.x) * t) / l, y = a.y + ((b2.y - a.y) * t) / l;
+          add(x, y, 0.1, 0.1, c, 2, 0, at(x, y));
+        }
+      }
+    };
+    const routes = new Set<string>();
+    for (const id of sim.sel[p].units) {
+      const u = sim.units.find((v) => v.id === id);
+      if (!u?.route || u.owner !== sim.lead[p]) continue;
+      const key = u.route.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(";");
+      if (routes.has(key)) continue;
+      routes.add(key);
+      dots(u.route, [0.62, 0.95, 1, 0.75], u.onWall ? u.owner : -1);
+    }
+    const marking = sim.route?.[p];
+    if (marking) {
+      const first = sim.sel[p].units.map((id) => sim.units.find((v) => v.id === id)).find((v) => v);
+      dots(first ? [{ x: first.x, y: first.y }, ...marking] : marking, [1, 0.93, 0.45, 0.9], first?.onWall ? first.owner : -1);
     }
     for (const m of this.marks) add(m.x + m.w / 2, m.z + m.h / 2, m.w / 2, m.h / 2, m.c, 3, 0, 0.06);
     const anchor = sim.place[p] && sim.anchor[p];
@@ -1243,6 +1276,27 @@ export class View3d {
       const s = this.screen(a.x, 0.7, a.y);
       if (!s || s[0] < -20 || s[1] < -20 || s[0] > this.w + 20 || s[1] > this.h + 20) continue;
       bar(s[0], s[1], Math.max(12, 16 * k), a.hp / full);
+    }
+    // how many shelter inside a building of this side or an ally's
+    for (const b of sim.buildings) {
+      if (!b.inside?.length || !allied(sim, p, b.owner)) continue;
+      const s0 = BUILDINGS[b.kind];
+      const m = models.get(`b${b.kind}${sim.style[b.owner]}${ageOf(sim, b.owner)}0`);
+      const s = this.screen(b.tx + s0.w - 0.2, (m?.height ?? 1) + 0.15, b.ty + 0.2);
+      if (!s || s[0] < -20 || s[1] < -20 || s[0] > this.w + 20 || s[1] > this.h + 20) continue;
+      g.fillStyle = "rgba(28,22,14,.88)";
+      g.strokeStyle = "#ffd98a";
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(s[0], s[1], 10.5, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = "#ffe9b0";
+      g.font = "bold 12px system-ui,sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(String(b.inside.length), s[0], s[1] + 0.5);
+      g.textBaseline = "alphabetic";
     }
     g.font = "bold 12px system-ui,sans-serif";
     g.textAlign = "center";
