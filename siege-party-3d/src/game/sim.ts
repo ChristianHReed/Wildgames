@@ -3245,8 +3245,9 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
         return;
       }
     }
-    // into a Hall, Castle or Tower: those it takes in go inside, safe, and shoot from it
-    const goers = SHELTER[hit.building.kind] && hit.building.progress >= 1 ? sel.filter((u) => SHELTER[hit.building!.kind]!.takes.includes(u.kind)) : [];
+    // into a Hall, Castle or Tower: soldiers it takes in go inside and shoot from it
+    // (Folk go in only when the bell rings or they come under attack, never by a tap)
+    const goers = SHELTER[hit.building.kind] && hit.building.progress >= 1 ? sel.filter((u) => u.kind !== "villager" && SHELTER[hit.building!.kind]!.takes.includes(u.kind)) : [];
     if (goers.length) {
       const room = SHELTER[hit.building.kind]!.room - (hit.building.inside?.length ?? 0);
       for (const u of goers.slice(0, Math.max(0, room))) {

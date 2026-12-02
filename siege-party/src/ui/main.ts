@@ -596,7 +596,6 @@ function hud(p: PlayerId, s: SideSnap) {
     } else if (folkPicked) {
       if (q.cat < 0) {
         BUILD_MENU.forEach((m, i) => list.push(button(`${m.name} ▸`, () => { q.cat = i; redo(); }, m.hint)));
-        list.push(button("Take shelter", () => send(p, { t: "shelter" }), "in the nearest Hall or Castle"));
       } else {
         list.push(button("◂", () => { q.cat = -1; redo(); }, "", "x"));
         for (const k of BUILD_MENU[q.cat]!.kinds) {
