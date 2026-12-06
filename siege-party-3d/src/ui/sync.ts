@@ -6,6 +6,7 @@ import { BUILD_KINDS, UNIT_KINDS, setSize, COLS, ROWS } from "../game/content";
 import { BASES, GRID, setMap } from "../game/map";
 import { IDS, allied, begin, updateVision, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
 import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
+import { runs, unruns } from "./save";
 
 /** Both devices must run the same version of the game. */
 export const VERSION = 12;
@@ -22,12 +23,14 @@ const unpackNode = (a: number[]): Node => ({
   ...(a[7] ? { meat: ANIMAL_KINDS[a[7] - 1]! } : {}),
 });
 
-export function startMessage(sim: Sim, you: PlayerId) {
+export function startMessage(sim: Sim, you: PlayerId, withMap = false) {
   return {
     t: "start", v: VERSION, you, count: sim.count, w: COLS, h: ROWS, grid: GRID, bases: BASES,
     ai: sim.ai, styles: sim.style, level: sim.level, nodes: sim.nodes.map(packNode),
     partners: IDS.slice(sim.count, sim.count + sim.partners).map((q) => sim.lead[q]),
     reveal: sim.reveal,
+    // (someone coming back to a game under way: what they had explored, and the time)
+    ...(withMap ? { explored: runs(sim.explored[you]), clock: sim.clock } : {}),
   };
 }
 
@@ -123,6 +126,8 @@ export function applyStart(sim: Sim, m: any) {
   sim.units = [];
   sim.buildings = [];
   sim.animals = [];
+  if (Array.isArray(m.explored)) sim.explored[(Number(m.you) | 0) as PlayerId] = unruns(m.explored, COLS * ROWS);
+  if (typeof m.clock === "number") sim.clock = m.clock;
 }
 
 /** where each unit (and animal) is heading, so it can glide there between updates */

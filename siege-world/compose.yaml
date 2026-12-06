@@ -1,0 +1,22 @@
+# Siege Party world server, for TrueNAS: Apps → Discover Apps → ⋮ → Install via YAML, and paste this.
+# Change the folder on the left of /data to a dataset of yours (it holds the world and its saves).
+# Each time the app starts it fetches the newest server and game pages, so Stop and Start it to update.
+services:
+  siege-world:
+    image: node:22-alpine
+    restart: unless-stopped
+    environment:
+      PORT: "8787"
+      DATA: /data
+    ports:
+      - "8787:8787"
+    volumes:
+      - /mnt/tank/apps/siege-world:/data
+    command:
+      - sh
+      - -c
+      - >-
+        wget -qO /data/world.mjs.new https://christianhreed.github.io/Wildgames/siege-world/world.mjs
+        && mv /data/world.mjs.new /data/world.mjs
+        || echo "could not fetch the newest server, using the one kept";
+        exec node /data/world.mjs

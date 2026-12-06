@@ -10,7 +10,8 @@ import {
 import { PIXEL, markOverlay, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
 import { soundscape } from "./sound";
-import { compactSaves, forget, keptSize, loadGame, retire, saveGame, savedInfo, setMade, when, type Slot } from "./save";
+import { compactSaves, forget, keptSize, loadGame, packGame, retire, saveGame, savedInfo, setMade, when, type Slot } from "./save";
+import { endWorld, inWorld, worldConnect, worldHere, worldSection } from "./world";
 import { roadmap } from "./roadmap";
 import { chatHeard, chatShown, clean, initChat, type Line } from "./chat";
 import { fitUi } from "./fit";
@@ -1189,6 +1190,8 @@ function menuCard(): HTMLElement {
   }
   card.innerHTML = `${EMBLEM}<h1 class="title">Siege Party</h1><p class="motto">Gather, build and march to war</p>`;
   if (notice) para(notice);
+  // a page from a world server: the world first
+  if (worldHere()) card.append(worldSection(button, makeWorld, redraw));
   card.append(button("Start game", () => (choices.kind === "shared" ? startShared() : startComputer()), quickLine(), "go"));
   // carry on: the newest of the game kept automatically and your own save, or pick between them
   const kept = (["auto", "save", "prev"] as Slot[]).map((slot) => ({ slot, info: savedInfo(slot) })).filter((k) => k.info);
@@ -1228,6 +1231,41 @@ function quickLine() {
   if (choices.kind === "shared") return choices.coop ? `${choices.players} on one screen, one kingdom, vs ${choices.foes} computer${choices.foes > 1 ? "s" : ""} · ${map}` : `${choices.players} players on one screen · ${map}`;
   return `vs ${choices.computers} computer${choices.computers > 1 ? "s" : ""} · ${LEVELS[choices.level]} · ${map}`;
 }
+
+/** A new world for the world server: set up here (with the map in Settings) and sent to it packed. */
+function makeWorld(people: number, computers: number, level: number, style: number) {
+  const count = people + computers;
+  const setup: Setup = { ai: Array.from({ length: count }, (_, p) => p >= people), styles: stylesFor(count, [style]), level, reveal: choices.reveal };
+  newGame(count);
+  begin(sim, "online", count, setup);
+  const text = packGame(sim, { mode: "online", count, setup });
+  // (the server sends it back to play)
+  sim.phase = "menu";
+  sim.mode = null;
+  return text;
+}
+
+/** Ends the world for everyone: a second press, to be sure. */
+let endSure = 0;
+function endWorldButton() {
+  const sure = performance.now() - endSure < 4000;
+  return button(sure ? "Press again to end it" : "End the world for everyone", () => {
+    if (!sure) {
+      endSure = performance.now();
+      screenKey = "";
+      setTimeout(() => { screenKey = ""; }, 4100);
+      return;
+    }
+    endWorld();
+  }, sure ? "the battle stops for everyone (it is kept on the server)" : "to start a new one");
+}
+
+worldConnect({
+  changed: () => { if (sim.phase === "menu") screenKey = ""; },
+  start: (link, first) => { notice = ""; guestStart(link, first); },
+  ended: (why) => toMenu(why),
+  lost: (on) => { sim.note[me] = { text: on ? "Lost the world server: reconnecting…" : "Back in the world", t: on ? 9999 : 3 }; sim.uiDirty = true; },
+});
 
 function startComputer() {
   const count = choices.computers + 1;
@@ -1294,7 +1332,8 @@ function drawOverlay() {
     if (!hostLink) card.append(button("New game", () => { savedNote = ""; start(lastGame.mode, lastGame.count, lastGame.setup); }, "a new map, the same players"));
     card.append(button("Your road ahead", () => { pauseHelp = "road"; screenKey = ""; overlay.scrollTop = 0; }, shared() ? "what to do in each age" : "what to do next, and what the next age needs"));
     card.append(button("How to play", () => { pauseHelp = "help"; screenKey = ""; overlay.scrollTop = 0; }, "controls and every rule"));
-    card.append(button(sim.mode === "online" ? (hostLink ? "Leave the game" : "End the game for everyone") : "Main menu", () => toMenu()), soundButton());
+    card.append(button(sim.mode === "online" ? (inWorld() ? "Leave the world" : hostLink ? "Leave the game" : "End the game for everyone") : "Main menu", () => toMenu(), inWorld() ? "it carries on while anyone is in it, and waits when all have gone" : ""), soundButton());
+    if (inWorld()) card.append(endWorldButton());
     const ver = document.createElement("p");
     ver.className = "version";
     ver.textContent = versionLine();
@@ -1309,7 +1348,8 @@ function drawOverlay() {
     else if (sim.count === 2) card.innerHTML = `<h2 class="flip">${verdict(1)}</h2><h2>${verdict(0)}</h2>`;
     else card.innerHTML = `<h2 class="flip">${line}</h2><h2>${line}</h2>`;
     card.append(statsTable());
-    if (hostLink) {
+    if (inWorld()) card.append(endWorldButton());
+    else if (hostLink) {
       const wait = document.createElement("p");
       wait.textContent = "The host can start a rematch.";
       card.append(wait);

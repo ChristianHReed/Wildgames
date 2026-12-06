@@ -127,7 +127,7 @@ function copy(from: { key: string; info: string }, to: { key: string; info: stri
 const SKIP = new Set(["particles", "floaters", "fxQueue", "visible", "explored", "nodes", "uiDirty", "needFocus", "sound", "hover"]);
 
 /** runs of the same value: the explored map is long stretches of seen and unseen */
-function runs(a: Uint8Array) {
+export function runs(a: Uint8Array) {
   const out: number[] = [];
   for (let i = 0; i < a.length; ) {
     let j = i;
@@ -137,7 +137,7 @@ function runs(a: Uint8Array) {
   }
   return out;
 }
-function unruns(r: number[], n: number) {
+export function unruns(r: number[], n: number) {
   const a = new Uint8Array(n);
   let at = 0;
   for (let i = 0; i + 1 < r.length && at < n; i += 2) {
@@ -168,16 +168,26 @@ export function describe(sim: Sim) {
   return `${people} · ${SEASONS[seasonOf(sim.clock)]} day ${dayNumber(sim.clock)} · ${Math.floor(sim.clock / 60)} min`;
 }
 
+/** The whole game as one packed text: what a save holds (and what a world server is sent to start from). */
+export function packGame(sim: Sim, game: Game) {
+  const data: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(sim)) if (!SKIP.has(k)) data[k] = v;
+  data.explored = sim.explored.map(runs);
+  data.nodes = sim.nodes.map(packNode);
+  // packed small (a game is about a tenth of the size), so there is room to keep several
+  return pack(JSON.stringify({ v: FORMAT, w: COLS, h: ROWS, grid: GRID, bases: BASES, game, sim: data }, replacer));
+}
+
+/** Loads a packed game (from packGame) into the game, paused. Returns its setup, or null if it can't be read. */
+export function unpackGame(text: string, sim: Sim): Game | null {
+  return loadFrom(text, sim);
+}
+
 /** Saves the game in play. Returns false if the browser had no room for it (and then the last good save is as it was). */
 export function saveGame(slot: Slot, sim: Sim, game: Game) {
   let text: string;
   try {
-    const data: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(sim)) if (!SKIP.has(k)) data[k] = v;
-    data.explored = sim.explored.map(runs);
-    data.nodes = sim.nodes.map(packNode);
-    // packed small (a game is about a tenth of the size), so there is room to keep several
-    text = pack(JSON.stringify({ v: FORMAT, w: COLS, h: ROWS, grid: GRID, bases: BASES, game, sim: data }, replacer));
+    text = packGame(sim, game);
   } catch {
     return false;
   }
