@@ -6,13 +6,13 @@
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
 import { voxelize, fromCells, carve, faces, encode, Out, Debris, type Model, type Placement } from "../voxelcore";
-import { STEPS, HALF, heightAt, groundColor, farmKinds, type Kind } from "./farm-scene";
+import { STEPS, HALF, WATER_Y, heightAt, groundColor, inPond, farmKinds, type Kind } from "./farm-scene";
 
 export const FLOORS = [0.1, 0.2, 0.4];
 export const CHUNK = 4;
 const YMIN = -0.8, YMAX = 10.4, HEAD = 3; // empty cells kept above the tallest thing in a chunk
 const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
-const W0 = [-HALF, YMIN, -HALF] as const;
+export const W0 = [-HALF, YMIN, -HALF] as const;
 
 export const PALETTE: { name: string; rgb: [number, number, number] }[] = [
   { name: "Wood", rgb: [0.61, 0.44, 0.27] },
@@ -50,6 +50,13 @@ export class World {
   dirty = new Set<Chunk>();
   edits: Edit[] = [];
   buildMs = 0;
+  /**
+   * Coarse occupancy for ambient light (a 3D texture in the renderer): 255 where any world cell inside is
+   * solid. At least 20 cm a cell, laid out x fastest, then z, then y (texture width, height, depth).
+   */
+  readonly aoU: number; readonly aoF: number; readonly aoDims: [number, number, number]; ao: Uint8Array;
+  /** AO cells changed by edits since the renderer last looked: [x0, y0, z0, x1, y1, z1] in AO cells */
+  aoDirty: number[][] = [];
 
   constructor(readonly u = 0.1, kinds: Kind[] = farmKinds(), edits: Edit[] = []) {
     const t0 = now();
@@ -100,10 +107,49 @@ export class World {
     // 3. edits made at another floor size, replayed on this grid
     for (const e of edits) {
       const r = this.toCells(e.box);
-      if (e.op === "break") this.breakRegion(r, false); else this.placeRegion(r, e.rgb!);
+      if (e.op === "break") this.apply(r, 0); else this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS));
     }
     this.debris.bits.length = 0;
+
+    // 4. coarse occupancy for ambient occlusion
+    this.aoF = Math.max(1, Math.round(0.2 / u)); this.aoU = this.aoF * u;
+    this.aoDims = [Math.ceil((nc * CN) / this.aoF), Math.ceil(NY / this.aoF), Math.ceil((nc * CN) / this.aoF)];
+    const [ax, , az] = this.aoDims, f = this.aoF;
+    this.ao = new Uint8Array(ax * this.aoDims[1] * az);
+    for (const ch of this.chunks) for (let y = 0; y < ch.m.ny; y++) for (let z = 0; z < CN; z++) {
+      const row = (y * CN + z) * CN, ay = (y / f) | 0, azi = ((ch.ck * CN + z) / f) | 0;
+      for (let x = 0; x < CN; x++) if (ch.occ[row + x]) this.ao[(ay * az + azi) * ax + (((ch.ci * CN + x) / f) | 0)] = 255;
+    }
     this.buildMs = now() - t0;
+  }
+
+  /** recompute the AO cells over a region of world cells (after an edit) */
+  private refreshAO(r: Region) {
+    const f = this.aoF, [ax, ay, az] = this.aoDims;
+    const lo = [Math.max(0, Math.floor(r[0] / f)), Math.max(0, Math.floor(r[1] / f)), Math.max(0, Math.floor(r[2] / f))];
+    const hi = [Math.min(ax, Math.ceil(r[3] / f)), Math.min(ay, Math.ceil(r[4] / f)), Math.min(az, Math.ceil(r[5] / f))];
+    for (let y = lo[1]!; y < hi[1]!; y++) for (let z = lo[2]!; z < hi[2]!; z++) for (let x = lo[0]!; x < hi[0]!; x++) {
+      let any = 0;
+      for (let j = 0; j < f && !any; j++) for (let k = 0; k < f && !any; k++) for (let i = 0; i < f && !any; i++) any = this.occAt(x * f + i, y * f + j, z * f + k);
+      this.ao[(y * az + z) * ax + x] = any ? 255 : 0;
+    }
+    if (hi[0]! > lo[0]! && hi[1]! > lo[1]! && hi[2]! > lo[2]!) this.aoDirty.push([lo[0]!, lo[1]!, lo[2]!, hi[0]!, hi[1]!, hi[2]!]);
+  }
+
+  /** the pond's water surface: one quad per run of pond columns (7 floats/vertex, facing up) */
+  waterMesh() {
+    const out = new Out(), u = Math.max(this.u, 0.2), n = Math.round((2 * HALF) / u);
+    for (let k = 0; k < n; k++) {
+      const z0 = -HALF + k * u, z1 = z0 + u;
+      for (let i = 0; i < n; i++) {
+        if (!inPond(-HALF + (i + 0.5) * u, z0 + u / 2)) continue;
+        let j = i; while (j < n && inPond(-HALF + (j + 0.5) * u, z0 + u / 2)) j++;
+        const x0 = -HALF + i * u, x1 = -HALF + j * u;
+        out.quad([x0, WATER_Y, z0, x0, WATER_Y, z1, x1, WATER_Y, z1, x1, WATER_Y, z0], 0.2, 0.6, 0.6, 1);
+        i = j;
+      }
+    }
+    return out.floats.slice();
   }
 
   private remesh(ch: Chunk) {
@@ -181,16 +227,16 @@ export class World {
     return c;
   }
 
-  breakRegion(r: Region, record = true) {
-    if (record) this.edits.push({ op: "break", box: this.toMetres(r) });
-    this.apply(r, 0);
+  breakRegion(r: Region) {
+    this.edits.push({ op: "break", box: this.toMetres(r) });
+    this.apply(r, 0); this.refreshAO(r);
   }
   /** false when the region would trap the player */
   placeRegion(r: Region, rgb: [number, number, number], body?: { x: number; y: number; z: number; r: number; h: number }) {
     const b = this.toMetres(r);
     if (body && body.x + body.r > b[0]! && body.x - body.r < b[3]! && body.z + body.r > b[2]! && body.z - body.r < b[5]! && body.y + body.h > b[1]! && body.y < b[4]!) return false;
-    if (body) this.edits.push({ op: "place", box: b, rgb });
-    this.apply(r, encode(rgb[0], rgb[1], rgb[2], STEPS));
+    this.edits.push({ op: "place", box: b, rgb });
+    this.apply(r, encode(rgb[0], rgb[1], rgb[2], STEPS)); this.refreshAO(r);
     return true;
   }
 

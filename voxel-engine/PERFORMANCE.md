@@ -36,3 +36,8 @@ An edit (carve, then `faces` on each touched 4 m chunk) costs about 5–8 ms at 
 - **Chunk seams**: `faces` treats a chunk's edge as open air, so faces along seams that touch the next chunk's solids get meshed even though nobody sees them. Passing neighbours into `faces` would drop them.
 - **A grid below 10 cm** isn't offered yet. At 5 cm, cells take 8× the memory and the build is several times slower. It needs the bitset and lazy chunks first.
 - **Interior colour**: `voxelize`'s `solid` fill colours each column by its top cell. Hidden insides then vary in colour and merge into more boxes than they need.
+
+## Look pass (step 1 of the visual direction)
+- **Fragment cost** went up. Each voxel pixel now does 12 shadow taps, 8 trilinear AO taps and a hash. The sky does two 5-octave fbm noises for each sky pixel, and the water three value noises. To compensate, the canvas is capped at 2× device pixels (an iPhone is 3×), which cuts fill by about 55%. If phones struggle, lower `?scale=`, cut the shadow taps to 6, or move clouds to a small cached texture.
+- **AO texture**: 20 cm cells (7.3 MB at the 10 cm grid). Edits upload only the touched sub-box with `texSubImage3D`.
+- The shadow map is still drawn only after an edit. The sky, clouds and water animate, so every frame is now rendered, including in the overview.

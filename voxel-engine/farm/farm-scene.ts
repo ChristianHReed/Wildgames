@@ -123,7 +123,7 @@ const part = (t: Tris, solid: boolean, soft = false, detail = 0): Part => ({ tri
 const C = {
   grassA: hex("#6aa84f"), grassB: hex("#5b9a43"), grassC: hex("#7bb85a"),
   soil: hex("#6b4a2f"), furrow: hex("#553a24"), path: hex("#a4895f"), gravel: hex("#9a9384"),
-  water: hex("#3d7cc4"), sand: hex("#cdb57d"),
+  water: hex("#3d7cc4"), sand: hex("#cdb57d"), sandDark: hex("#b39a63"), pebble: hex("#8f8a7c"),
   siding: hex("#efe4c4"), sidingB: hex("#e2d4ad"), trim: hex("#fbfaf4"), stone: hex("#8a8680"),
   roofA: hex("#8e2f25"), roofB: hex("#7a271f"), brick: hex("#a0442e"), brickDark: hex("#5c2a1e"),
   glass: hex("#2c4a6b"), shutter: hex("#2f5e3a"), door: hex("#6e4428"), wood: hex("#9c7046"), woodDark: hex("#6d4c30"),
@@ -166,8 +166,12 @@ const inForest = (x: number, z: number) => (z < -7 && x < 6.5) || x < -9 || (z <
 
 const GU = 0.2; // ground height step (m)
 /** ground height in ground cubes (0 = y 0) */
+/** the pond: its bed is dug below the water line; the water itself is a surface drawn by the renderer, not voxels */
+export const WATER_Y = -0.06;
+export const inPond = (x: number, z: number) => Math.hypot(x - POND.x, z - POND.z) < POND.r;
 function groundLevel(x: number, z: number) {
-  if (Math.hypot(x - POND.x, z - POND.z) < POND.r) return -1;
+  const dp = Math.hypot(x - POND.x, z - POND.z);
+  if (dp < POND.r) return dp < POND.r - 1.2 ? -3 : dp < POND.r - 0.5 ? -2 : -1; // shelving bed
   if (!inForest(x, z)) return 0;
   const edge = Math.min(1, Math.max(0, Math.max(-7 - z, -9 - x) / 4)); // ramp up away from the yard
   return Math.round(noise(x * 0.18, z * 0.18, 3) * 2.4 * edge);
@@ -176,7 +180,7 @@ export const heightAt = (x: number, z: number) => groundLevel(x, z) * GU;
 
 export function groundColor(x: number, z: number): RGB {
   const dp = Math.hypot(x - POND.x, z - POND.z);
-  if (dp < POND.r) return C.water;
+  if (dp < POND.r) { const n = noise(x * 2.2, z * 2.2, 5); return n < 0.3 ? C.pebble : n > 0.7 ? C.sandDark : C.sand; }
   if (dp < POND.r + 0.6) return C.sand;
   if (inRect(x, z, WHEAT) || inRect(x, z, MELON)) return Math.floor(z / 0.3) % 2 ? C.soil : C.furrow;
   if (onTrack(x, z)) return C.path;
