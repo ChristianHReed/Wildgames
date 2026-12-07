@@ -78,3 +78,21 @@ Smooth triangles don't shrink on coarser grids. Triangles by kind at 10 cm: birc
 - **A shell's inside** is worked out on its first hit. Big shells (the house, the truck) are worked out after loading, one per 50 ms (`World.warm`). A big shell uses one tiny cube per grid cell instead of 3x3x3, so the house's grid is 0.2M cells rather than 5.8M.
 - **Cells**: a smooth thing's cells are occupancy 3 (solid) or 4 (walk-through). After a hit, a cell empties once nothing of its thing is left within one cell of it (`Breakable.stuffNear`).
 
+
+## Hidden blocks are not drawn
+Measured in Node 22 (`npm run stats`) and in Chromium (SwiftShader) at the 10 cm grid, before → after:
+
+| | Before | After |
+| --- | --- | --- |
+| Triangles, whole world (10 / 20 / 40 cm) | 489k / 373k / 351k | 450k / 347k / 335k |
+| Grid-voxel (ground) triangles, 10 cm | 87.5k | 48.6k |
+| Meshing every chunk (`faces`), 10 cm | 1.2 s | 0.18 s |
+| World build, 10 cm | 3.2 s | 2.1 s |
+| Drawn at the start view (facing the house) | 96k | 29k (43 chunks behind the house skipped) |
+| Drawn turned toward the field | 62k | 51k |
+
+- **Chunk seams**: `faces` takes a `beyond(x, y, z)` callback for cubes just outside the model. The world passes its neighbouring chunks, so faces pressed against the next chunk's ground are gone (they were 48% of the ground's triangles). An edit that reaches a chunk's edge re-meshes the neighbour too.
+- **Winding**: every `faces` quad is now counter-clockwise from outside, so grid voxels draw with back faces culled. Smooth things are still drawn two-sided (the scene's triangles aren't wound consistently).
+- **Air flood**: everything above a column's highest cube is air at once; the flood only walks the empty cubes below (overhangs, rooms). That made `faces` about 7× faster.
+- **Front to back**: chunks in view are drawn nearest first, so the depth test rejects the pixels behind before the (costly) fragment shader runs.
+- **Occlusion queries**: each drawn chunk asks the GPU whether any of its pixels passed the depth test. A chunk that drew nothing is skipped next frame, and only its bounding box (no colour, no depth writes) is tested until part of it shows again. Results arrive a frame or two late, so a chunk stepping out from behind the house can appear a frame late. A chunk that leaves the view forgets it was hidden, so turning around never shows a hole. `?occl=0` turns it off to compare.

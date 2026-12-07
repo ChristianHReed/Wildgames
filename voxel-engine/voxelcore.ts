@@ -111,22 +111,42 @@ function merge(col: Int32Array, nx: number, ny: number, nz: number): Box[] {
   return boxes;
 }
 function fillOcc(m: Model, boxes: Box[]) {
-  const occ = new Int32Array(m.nx * m.ny * m.nz);
-  boxes.forEach((b, n) => { for (let y = b.y0; y < b.y1; y++) for (let z = b.z0; z < b.z1; z++) for (let x = b.x0; x < b.x1; x++) occ[(y * m.nz + z) * m.nx + x] = n + 1; });
+  const occ = new Uint8Array(m.nx * m.ny * m.nz), { nx, nz } = m;
+  for (const b of boxes) for (let y = b.y0; y < b.y1; y++) for (let z = b.z0; z < b.z1; z++) { const r = (y * nz + z) * nx; occ.fill(1, r + b.x0, r + b.x1); }
   return occ;
 }
-/** empty cubes the open air reaches (sealed hollows are not "outside") */
-function outside(occ: Int32Array, nx: number, ny: number, nz: number) {
-  const air = new Uint8Array(occ.length), st: number[] = [];
-  const push = (x: number, y: number, z: number) => { const c = (y * nz + z) * nx + x; if (!occ[c] && !air[c]) { air[c] = 1; st.push(c); } };
-  for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) { push(0, y, z); push(nx - 1, y, z); }
-  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { push(x, y, 0); push(x, y, nz - 1); }
-  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { push(x, 0, z); push(x, ny - 1, z); }
-  while (st.length) {
-    const c = st.pop()!, x = c % nx, z = ((c / nx) | 0) % nz, y = (c / (nx * nz)) | 0;
-    if (x > 0) push(x - 1, y, z); if (x < nx - 1) push(x + 1, y, z);
-    if (z > 0) push(x, y, z - 1); if (z < nz - 1) push(x, y, z + 1);
-    if (y > 0) push(x, y - 1, z); if (y < ny - 1) push(x, y + 1, z);
+let stack = new Int32Array(1 << 16);
+/**
+ * Empty cubes the open air reaches (sealed hollows are not "outside"). Everything above a column's highest solid
+ * cube is air straight away; the flood then only walks the few empty cubes below that (overhangs, rooms, hollows),
+ * so a chunk of plain ground costs one pass instead of a flood through all of its air.
+ */
+function outside(occ: Uint8Array, nx: number, ny: number, nz: number) {
+  const air = new Uint8Array(occ.length), L = nx * nz, top = new Int32Array(L);
+  for (let c = 0; c < L; c++) {
+    let t = -1; for (let y = ny - 1; y >= 0; y--) if (occ[y * L + c]) { t = y; break; }
+    top[c] = t; for (let y = t + 1; y < ny; y++) air[y * L + c] = 1;
+  }
+  let n = 0;
+  const push = (c: number) => { if (!occ[c] && !air[c]) { air[c] = 1; if (n === stack.length) { const s = new Int32Array(n * 2); s.set(stack); stack = s; } stack[n++] = c; } };
+  // seeds: the grid's open sides, and the empty cubes beside a column's air (below the neighbour column's top)
+  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
+    const c = z * nx + x, t = top[c]!;
+    if (x === 0 || z === 0 || x === nx - 1 || z === nz - 1) for (let y = 0; y <= t; y++) push(y * L + c);
+    let hi = t;
+    if (x > 0) hi = Math.max(hi, top[c - 1]!); if (x < nx - 1) hi = Math.max(hi, top[c + 1]!);
+    if (z > 0) hi = Math.max(hi, top[c - nx]!); if (z < nz - 1) hi = Math.max(hi, top[c + nx]!);
+    for (let y = t + 1; y <= hi; y++) {
+      const i = y * L + c;
+      if (x > 0) push(i - 1); if (x < nx - 1) push(i + 1); if (z > 0) push(i - nx); if (z < nz - 1) push(i + nx);
+    }
+  }
+  for (let x = 0; x < nx; x++) for (let z = 0; z < nz; z++) push(z * nx + x); // the bottom layer is open too
+  while (n) {
+    const c = stack[--n]!, x = c % nx, z = ((c / nx) | 0) % nz, y = (c / L) | 0;
+    if (x > 0) push(c - 1); if (x < nx - 1) push(c + 1);
+    if (z > 0) push(c - nx); if (z < nz - 1) push(c + nx);
+    if (y > 0) push(c - L); if (y < ny - 1) push(c + L);
   }
   return air;
 }
@@ -187,8 +207,14 @@ export class Out {
 const quadBuf = new Array<number>(12).fill(0), scratch = { buf: new Uint8Array(1 << 14) };
 const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
 
-/** mesh only the faces open to the air, merged into the fewest rectangles, placed in the world (yaw about Y) */
-export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, alpha = 1, steps = 7) {
+/**
+ * Mesh only the faces open to the air, merged into the fewest rectangles, placed in the world (yaw about Y).
+ * Every quad is wound counter-clockwise seen from outside, so back faces can be culled.
+ * `beyond(x, y, z)` says whether a cube just outside the grid (in this model's cube coordinates) is solid. A world
+ * cut into chunks passes the neighbouring chunks here, so faces pressed against a neighbour's solid cubes (the
+ * chunk seams) are not meshed. Without it, everything outside the grid is open air.
+ */
+export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, alpha = 1, steps = 7, beyond?: (x: number, y: number, z: number) => boolean) {
   const { nx, ny, nz, u } = m, sc = at.scale ?? 1;
   const air = outside(fillOcc(m, boxes), nx, ny, nz), c = Math.cos(at.yaw), sn = Math.sin(at.yaw);
   const place = (k: number, X: number, Y: number, Z: number) => {
@@ -208,7 +234,9 @@ export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, al
       let any = false;
       for (let b = 0; b < nb; b++) for (let a = 0; a < na; a++) {
         probe[pa] = lo[pa]! + a; probe[pb] = lo[pb]! + b;
-        const ex = open(air, nx, ny, nz, probe[0]!, probe[1]!, probe[2]!); mk[b * na + a] = ex ? 1 : 0; if (ex) any = true;
+        const px = probe[0]!, py = probe[1]!, pz = probe[2]!;
+        const ex = px < 0 || py < 0 || pz < 0 || px >= nx || py >= ny || pz >= nz ? !beyond || !beyond(px, py, pz) : air[(py * nz + pz) * nx + px] === 1;
+        mk[b * na + a] = ex ? 1 : 0; if (ex) any = true;
       }
       if (!any) continue;
       const plane = plus ? hi[ax]! : lo[ax]!;
@@ -217,7 +245,8 @@ export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, al
         let a1 = a + 1; while (a1 < na && mk[b * na + a1]) a1++;
         let b1 = b + 1; row: while (b1 < nb) { for (let aa = a; aa < a1; aa++) if (!mk[b1 * na + aa]) break row; b1++; }
         for (let bb = b; bb < b1; bb++) for (let aa = a; aa < a1; aa++) mk[bb * na + aa] = 0;
-        for (let k = 0; k < 4; k++) { P[ax] = plane; P[pa] = lo[pa]! + (k === 1 || k === 2 ? a1 : a); P[pb] = lo[pb]! + (k >= 2 ? b1 : b); place(k, P[0]!, P[1]!, P[2]!); }
+        // corners go +a then +b: counter-clockwise from the + side, so a − face takes them the other way round
+        for (let k = 0; k < 4; k++) { const j = plus ? k : (4 - k) & 3; P[ax] = plane; P[pa] = lo[pa]! + (j === 1 || j === 2 ? a1 : a); P[pb] = lo[pb]! + (j >= 2 ? b1 : b); place(k, P[0]!, P[1]!, P[2]!); }
         out.quad(quadBuf, cr, cg, cb, alpha);
       }
     }
