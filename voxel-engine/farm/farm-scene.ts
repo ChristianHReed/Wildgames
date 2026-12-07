@@ -1,14 +1,14 @@
 /**
  * Farm scene: a small farmhouse next to a forest, a pickup truck, a wheat field and a watermelon field.
  *
- * Built the way the README recommends: every distinct thing is described as a plain triangle list
- * (6 floats/vertex), voxelized ONCE per variant, meshed ONCE with `faces`, and then drawn as shared
- * geometry through instances (x, y, z, yaw, scale). Trees, crop patches and fence segments reuse a few
- * variants many times, so the scene stays cheap.
+ * This file only DESCRIBES the farm: each kind of thing is a plain triangle list (6 floats/vertex) plus the
+ * places its copies stand. `world.ts` voxelizes every copy into the one world grid, so the farm and the
+ * pieces the player places are the same kind of voxel. The ground is a height and colour function that is
+ * written straight into the grid.
  *
  * Units are metres, y is up. The house stands at the origin with its porch facing +z.
  */
-import { voxelize, faces, Out, type Model, type Placement } from "../voxelcore";
+import type { Placement } from "../voxelcore";
 
 /** colour steps per channel for every model (more than the default 7 so greens and golds stay distinct) */
 export const STEPS = 15;
@@ -110,14 +110,13 @@ class Tris {
   }
 }
 
-/** voxelize with a grid snapped to multiples of u, so models built on a u-grid line up exactly */
-function vox(t: Tris, u: number, solid = false): Model {
-  const a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < t.a.length; i += 6) for (let k = 0; k < 3; k++) { a[k] = Math.min(a[k]!, t.a[i + k]!); b[k] = Math.max(b[k]!, t.a[i + k]!); }
-  const o = a.map((v) => Math.floor(v / u + 1e-6) * u) as [number, number, number];
-  const dims = [0, 1, 2].map((k) => Math.floor((b[k]! - o[k]!) / u) + 1) as [number, number, number];
-  return voxelize(t.a, u, { origin: o, dims, solid, steps: STEPS });
-}
+/**
+ * One authored part: its triangles; whether voxelize fills each column solid (walls, trunks, melons); whether
+ * you walk through it (crops); and its detail: the cell size it is voxelized at, rounded to a whole number of
+ * world cells, so it still lands on the one world grid (a tree at 20 cm is 2x2x2 blocks of 10 cm cells).
+ */
+export type Part = { tris: number[]; solid: boolean; soft?: boolean; detail?: number };
+const part = (t: Tris, solid: boolean, soft = false, detail = 0): Part => ({ tris: t.a, solid, soft, detail });
 
 // ───────────────────────── palette ─────────────────────────
 
@@ -146,7 +145,7 @@ const FENCE = { x0: 8, x1: 24, z0: -10, z1: 16 };
 const POND = { x: -5.5, z: 8, r: 2.8 };
 const TRACK: [number, number][] = [[0, 4.6], [0, 6.2], [4.5, 6.2], [7, 3], [24, 3]];
 const PAD = { x0: 3.8, x1: 7.4, z0: -2.2, z1: 3.2 }; // gravel where the truck parks
-const HALF = 36; // ground runs -HALF..HALF
+export const HALF = 36; // ground runs -HALF..HALF
 
 function segDist(px: number, pz: number, a: [number, number], b: [number, number]) {
   const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz)));
@@ -165,7 +164,7 @@ function noise(x: number, z: number, seed: number) {
 /** forest: behind (north of) and west of the house */
 const inForest = (x: number, z: number) => (z < -7 && x < 6.5) || x < -9 || (z < -11.5 && x < HALF);
 
-const GU = 0.25; // ground cube size
+const GU = 0.2; // ground height step (m)
 /** ground height in ground cubes (0 = y 0) */
 function groundLevel(x: number, z: number) {
   if (Math.hypot(x - POND.x, z - POND.z) < POND.r) return -1;
@@ -175,7 +174,7 @@ function groundLevel(x: number, z: number) {
 }
 export const heightAt = (x: number, z: number) => groundLevel(x, z) * GU;
 
-function groundColor(x: number, z: number): RGB {
+export function groundColor(x: number, z: number): RGB {
   const dp = Math.hypot(x - POND.x, z - POND.z);
   if (dp < POND.r) return C.water;
   if (dp < POND.r + 0.6) return C.sand;
@@ -188,24 +187,9 @@ function groundColor(x: number, z: number): RGB {
 
 // ───────────────────────── models ─────────────────────────
 
-function ground(): Model {
-  // one top quad per ground column; solid:true fills each column down to the base quad.
-  const t = new Tris(2), n = Math.round((HALF * 2) / GU), base = -0.75;
-  for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) {
-    const x = -HALF + i * GU, z = -HALF + k * GU, cx = x + GU / 2, cz = z + GU / 2;
-    const y = groundLevel(cx, cz) * GU - GU / 2; // middle of the top cube
-    t.quad([x + EPS, y, z + EPS], [x + GU - EPS, y, z + EPS], [x + GU - EPS, y, z + GU - EPS], [x + EPS, y, z + GU - EPS], groundColor(cx, cz));
-  }
-  for (let i = 0; i < n; i += 8) for (let k = 0; k < n; k += 8) {
-    const x = -HALF + i * GU, z = -HALF + k * GU, y = base + GU / 2;
-    t.quad([x, y, z], [x + 8 * GU - EPS, y, z], [x + 8 * GU - EPS, y, z + 8 * GU - EPS], [x, y, z + 8 * GU - EPS], C.soil);
-  }
-  return voxelize(t.a, GU, { origin: [-HALF, base, -HALF], dims: [n, 4, n], solid: true, steps: STEPS });
-}
-
-function farmhouse(): Model {
-  const t = new Tris(0.6), W = 3.5, D = 2.5, Y0 = 0.3, H = 3.3, RIDGE = 5.3;
-  t.box(-W - 0.1, -0.2, -D - 0.1, W + 0.1, Y0, D + 0.1, C.stone);
+function farmhouse(): Part[] {
+  const t = new Tris(0.6), at = new Tris(0.6), pt = new Tris(0.6), W = 3.5, D = 2.5, Y0 = 0.3, H = 3.3, RIDGE = 5.3;
+  at.box(-W - 0.1, -0.2, -D - 0.1, W + 0.1, Y0, D + 0.1, C.stone);
   // clapboard siding: alternating bands
   for (let y = Y0, i = 0; y < H - 1e-6; y += 0.3, i++) t.box(-W, y, -D, W, y + 0.3, D, i % 2 ? C.sidingB : C.siding);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) t.box(sx * W - 0.1, Y0, sz * D - 0.1, sx * W + 0.1, H - 0.2, sz * D + 0.1, C.trim);
@@ -213,10 +197,10 @@ function farmhouse(): Model {
   // anything stuck onto a wall: a = along the wall, n = out from the wall face
   type Side = "+z" | "-z" | "+x" | "-x";
   const onWall = (s: Side, a0: number, a1: number, y0: number, y1: number, n0: number, n1: number, c: RGB) => {
-    if (s === "+z") t.box(a0, y0, D + n0, a1, y1, D + n1, c);
-    else if (s === "-z") t.box(a0, y0, -D - n1, a1, y1, -D - n0, c);
-    else if (s === "+x") t.box(W + n0, y0, a0, W + n1, y1, a1, c);
-    else t.box(-W - n1, y0, a0, -W - n0, y1, a1, c);
+    if (s === "+z") at.box(a0, y0, D + n0, a1, y1, D + n1, c);
+    else if (s === "-z") at.box(a0, y0, -D - n1, a1, y1, -D - n0, c);
+    else if (s === "+x") at.box(W + n0, y0, a0, W + n1, y1, a1, c);
+    else at.box(-W - n1, y0, a0, -W - n0, y1, a1, c);
   };
   const windowAt = (s: Side, a: number, y0 = 1.3, y1 = 2.5, w = 1.0, shutters = true) => {
     const h = w / 2;
@@ -238,14 +222,14 @@ function farmhouse(): Model {
   onWall("+z", 0.3, 0.4, 1.3, 1.4, 0.1, 0.2, C.chrome);
 
   // porch: deck, step, posts, railing, shed roof
-  t.box(-2.1, 0, D, 2.1, Y0, D + 1.8, C.wood);
-  t.box(-0.7, 0, D + 1.8, 0.7, 0.15, D + 2.2, C.woodDark);
-  for (const x of [-2.0, -0.8, 0.8, 2.0]) t.box(x - 0.08, Y0, D + 1.6, x + 0.08, 2.5, D + 1.76, C.trim);
-  for (const [a0, a1] of [[-2.0, -0.8], [0.8, 2.0]] as const) { t.box(a0, 1.1, D + 1.64, a1, 1.2, D + 1.72, C.trim); t.box(a0, 0.4, D + 1.64, a1, 0.5, D + 1.72, C.trim); }
+  pt.box(-2.1, 0, D, 2.1, Y0, D + 1.8, C.wood);
+  pt.box(-0.7, 0, D + 1.8, 0.7, 0.15, D + 2.2, C.woodDark);
+  for (const x of [-2.0, -0.8, 0.8, 2.0]) pt.box(x - 0.08, Y0, D + 1.6, x + 0.08, 2.5, D + 1.76, C.trim);
+  for (const [a0, a1] of [[-2.0, -0.8], [0.8, 2.0]] as const) { pt.box(a0, 1.1, D + 1.64, a1, 1.2, D + 1.72, C.trim); pt.box(a0, 0.4, D + 1.64, a1, 0.5, D + 1.72, C.trim); }
   const pr = (zz: number) => 2.95 - (zz - D) * 0.18;
   for (let i = 0; i < 8; i++) {
     const za = D + (i * 2.2) / 8, zb = D + ((i + 1) * 2.2) / 8, c = i % 2 ? C.roofB : C.roofA;
-    for (const dy of [0, -0.12]) t.quad([-2.3, pr(za) + dy, za], [2.3, pr(za) + dy, za], [2.3, pr(zb) + dy, zb], [-2.3, pr(zb) + dy, zb], c);
+    for (const dy of [0, -0.12]) pt.quad([-2.3, pr(za) + dy, za], [2.3, pr(za) + dy, za], [2.3, pr(zb) + dy, zb], [-2.3, pr(zb) + dy, zb], c);
   }
 
   // gable roof (ridge along x) as shingle strips, with the gable ends filled in
@@ -254,24 +238,25 @@ function farmhouse(): Model {
   const N = 12;
   for (const s of [-1, 1]) for (let i = 0; i < N; i++) {
     const za = (s * (i * (D + OV))) / N, zb = (s * ((i + 1) * (D + OV))) / N, c = i % 2 ? C.roofB : C.roofA;
-    for (const dy of [0.02, -0.14]) t.quad([-W - OV, roofY(za) + dy, za], [W + OV, roofY(za) + dy, za], [W + OV, roofY(zb) + dy, zb], [-W - OV, roofY(zb) + dy, zb], c);
-    for (const x of [-W - OV, W + OV]) t.quad([x, roofY(za) + 0.02, za], [x, roofY(zb) + 0.02, zb], [x, roofY(zb) - 0.14, zb], [x, roofY(za) - 0.14, za], C.roofB);
+    for (const dy of [0.02, -0.14]) at.quad([-W - OV, roofY(za) + dy, za], [W + OV, roofY(za) + dy, za], [W + OV, roofY(zb) + dy, zb], [-W - OV, roofY(zb) + dy, zb], c);
+    for (const x of [-W - OV, W + OV]) at.quad([x, roofY(za) + 0.02, za], [x, roofY(zb) + 0.02, zb], [x, roofY(zb) - 0.14, zb], [x, roofY(za) - 0.14, za], C.roofB);
   }
-  t.box(-W - OV, RIDGE - 0.05, -0.15, W + OV, RIDGE + 0.15, 0.15, C.roofB); // ridge cap
+  at.box(-W - OV, RIDGE - 0.05, -0.15, W + OV, RIDGE + 0.15, 0.15, C.roofB); // ridge cap
   for (const x of [-W + 0.05, W - 0.05]) {
     for (let k = 0; k < 6; k++) { // filled gable triangle, sampled as a stack of thin quads so it stays solid
       const R = RIDGE - 0.2, y0 = H + ((R - H) * k) / 6, y1 = H + ((R - H) * (k + 1)) / 6, z0 = (R - y0) / slope, z1 = (R - y1) / slope; // kept under the roof slab
       t.quad([x, y0, -z0], [x, y0, z0], [x, y1, z1], [x, y1, -z1], k % 2 ? C.sidingB : C.siding);
     }
   }
-  for (const s of [1, -1]) t.box(s * W - (s > 0 ? -0.0 : 0.1), 3.75, -0.3, s * W + (s > 0 ? 0.1 : 0), 4.35, 0.3, C.glass); // attic windows
+  for (const s of [1, -1]) at.box(s * W - (s > 0 ? -0.0 : 0.1), 3.75, -0.3, s * W + (s > 0 ? 0.1 : 0), 4.35, 0.3, C.glass); // attic windows
   // chimney
-  t.box(1.7, 3.6, -1.5, 2.3, 6.0, -0.9, C.brick);
-  t.box(1.6, 6.0, -1.6, 2.4, 6.2, -0.8, C.brickDark);
-  return vox(t, 0.1);
+  at.box(1.7, 3.6, -1.5, 2.3, 6.0, -0.9, C.brick);
+  at.box(1.6, 6.0, -1.6, 2.4, 6.2, -0.8, C.brickDark);
+  // the wall body is filled solid; things stuck onto it (roof, windows, porch) must not be, or the fill would close them in
+  return [part(t, true), part(at, false), part(pt, false)];
 }
 
-function pine(seed: number, tall: number): Model {
+function pine(seed: number, tall: number): Part[] {
   const r = rng(seed), t = new Tris(0.6);
   t.cylinder("y", 0, 0.5 * tall, 0, 0.2, 1.4 * tall, 8, C.trunk);
   const tiers = 4;
@@ -279,10 +264,10 @@ function pine(seed: number, tall: number): Model {
     const y = (0.9 + i * 1.05) * tall, rad = 1.7 - i * 0.34 + r() * 0.15;
     t.cone(0, y, 0, rad, 1.9 * tall, 8, i % 2 ? C.pineB : C.pineA);
   }
-  return vox(t, 0.15, true);
+  return [part(t, true, false, 0.2)];
 }
 
-function oak(seed: number): Model {
+function oak(seed: number): Part[] {
   const r = rng(seed), t = new Tris(0.6);
   t.cylinder("y", 0, 0.9, 0, 0.26, 2.4, 8, C.trunk);
   t.box(-0.12, 1.6, -0.12, 0.9, 1.8, 0.12, C.trunk); // a branch
@@ -292,19 +277,19 @@ function oak(seed: number): Model {
     const a = r() * Math.PI * 2, d = 0.9 + r() * 0.4;
     t.ellipsoid(Math.cos(a) * d, 2.8 + r() * 0.9, Math.sin(a) * d, 0.9 + r() * 0.3, 0.8, 0.9 + r() * 0.3, 0, 10, leaf);
   }
-  return vox(t, 0.12);
+  return [part(t, true, false, 0.2)];
 }
 
-function birch(seed: number): Model {
+function birch(seed: number): Part[] {
   const r = rng(seed), t = new Tris(0.5);
   t.box(-0.12, -0.2, -0.12, 0.12, 3.6, 0.12, C.birch);
   for (let y = 0.3; y < 3.2; y += 0.45 + r() * 0.3) t.box(-0.13, y, -0.13, 0.13 * (r() < 0.5 ? 1 : 0.2), y + 0.1, 0.13, C.birchMark);
   t.ellipsoid(0, 3.6, 0, 1.0, 1.4, 1.0, 0, 12, (lat) => (lat < 0.5 ? C.birchLeaf : C.oakA));
   t.ellipsoid(0.4, 2.9, 0.2, 0.7, 0.7, 0.7, 0, 10, () => C.oakA);
-  return vox(t, 0.12);
+  return [part(t, true, false, 0.2)];
 }
 
-function truck(): Model {
+function truck(): Part[] {
   // pickup, nose toward +x, centred on the origin, wheels on y=0
   const t = new Tris(0.4), Z = 0.95;
   t.box(-2.4, 0.38, -0.7, 2.3, 0.62, 0.7, C.chassis);
@@ -339,30 +324,29 @@ function truck(): Model {
     t.cylinder("z", x, 0.42, s * 0.8, 0.42, 0.32, 16, C.tire);
     t.cylinder("z", x, 0.42, s * 0.97, 0.2, 0.04, 12, C.hub);
   }
-  return vox(t, 0.06);
+  return [part(t, true)];
 }
 
-function wheatPatch(seed: number): Model {
+function wheatPatch(seed: number): Part[] {
   // 2x2 m, rows along x every 0.3 m; each 0.1 m stretch of a row has its own height
-  const r = rng(seed), t = new Tris(0.5), u = 0.05;
-  for (let k = 0; k < 7; k++) {
-    const zc = -0.9 + k * 0.3;
+  const r = rng(seed), t = new Tris(0.5);
+  for (let k = 0; k < 5; k++) {
+    const zc = -0.8 + k * 0.4;
     for (let g = 0; g < 20; g++) {
-      const x0 = -1 + g * 0.1, h = Math.round((0.85 + r() * 0.3) / u) * u;
+      const x0 = -1 + g * 0.1, h = Math.round((0.85 + r() * 0.3) / 0.1) * 0.1;
       const head = r() < 0.5 ? C.headA : C.headB;
-      t.box(x0, 0, zc - 0.075, x0 + 0.1, 0.35, zc + 0.075, C.stalkLow);
-      t.box(x0, 0.35, zc - 0.075, x0 + 0.1, h - 0.2, zc + 0.075, C.stalk);
-      t.box(x0, h - 0.2, zc - 0.075, x0 + 0.1, h, zc + 0.075, head);
-      if (r() < 0.15) t.box(x0 + 0.05, h, zc - 0.025, x0 + 0.1, h + 0.1, zc + 0.025, head); // stray awn
+      t.box(x0, 0, zc - 0.1, x0 + 0.1, 0.35, zc + 0.1, C.stalkLow);
+      t.box(x0, 0.35, zc - 0.1, x0 + 0.1, h - 0.2, zc + 0.1, C.stalk);
+      t.box(x0, h - 0.2, zc - 0.1, x0 + 0.1, h, zc + 0.1, head);
+      if (r() < 0.15) t.box(x0, h, zc - 0.05, x0 + 0.1, h + 0.1, zc + 0.05, head); // stray awn
     }
   }
-  return vox(t, u);
+  return [part(t, true, true)];
 }
 
-function melonPatch(seed: number): Model {
+function melonPatch(seed: number): Part[] {
   // 2x2 m with two vine rows; each row grows leaves and one or two striped watermelons
   const r = rng(seed), t = new Tris(0.4), u = 0.05;
-  t.box(-1, 0, -1, 1, 0.05, 1, C.soil); // pins the grid floor at y=0 (bottom faces at y0=0 are skipped)
   for (const zc of [-0.5, 0.5]) {
     let z = zc;
     for (let x = -1; x < 1 - 1e-6; x += 0.1) {
@@ -378,50 +362,45 @@ function melonPatch(seed: number): Model {
     const count = r() < 0.5 ? 1 : 2;
     for (let m = 0; m < count; m++) {
       const mx = -0.6 + (m + r() * 0.6) * (1.2 / count), yaw = (r() - 0.5) * 0.8, big = 0.85 + r() * 0.3;
-      t.ellipsoid(mx, 0.05 + 0.2 * big, zc + (r() - 0.5) * 0.2, 0.32 * big, 0.2 * big, 0.21 * big, yaw, 24, (_lat, lon) => (Math.floor(lon * 12) % 2 ? C.melonDark : C.melonLight), true);
+      t.ellipsoid(mx, 0.05 + 0.2 * big, zc + (r() - 0.5) * 0.2, 0.32 * big, 0.2 * big, 0.21 * big, yaw, 24, (_lat, lon) => (Math.floor(lon * 8) % 2 ? C.melonDark : C.melonLight), true);
     }
   }
-  return vox(t, u);
+  return [part(t, true, true)];
 }
 
-function fenceSegment(): Model {
+function fenceSegment(): Part[] {
   // 2 m along +x: post at each end, two rails
   const t = new Tris(0.5);
   for (const x of [0, 1.88]) t.box(x, -0.1, -0.06, x + 0.12, 1.1, 0.06, C.wood, C.woodDark);
   for (const y of [0.4, 0.8]) t.box(0, y, -0.03, 2, y + 0.12, 0.05, C.woodDark);
-  return vox(t, 0.04);
+  return [part(t, false)];
 }
 
-function roundBale(): Model {
+function roundBale(): Part[] {
   const t = new Tris(0.4);
   t.cylinder("z", 0, 0.6, 0, 0.6, 1.2, 18, C.hay, C.hayEnd);
-  return vox(t, 0.05);
+  return [part(t, true)];
 }
 
 // ───────────────────────── scene assembly ─────────────────────────
 
-export type SceneModel = { name: string; model: Model; mesh: Float32Array; instances: Placement[]; ms: number };
-export type Scene = { models: SceneModel[]; buildMs: number };
+/** one kind of thing, authored once, standing in several places */
+export type Kind = { name: string; parts: Part[]; at: Placement[] };
 
-export function buildFarm(): Scene {
-  const t0 = now(), models: SceneModel[] = [];
-  const add = (name: string, make: () => Model, instances: Placement[]) => {
-    const s = now(), model = make(), out = new Out();
-    faces(model, model.boxes, out, undefined, 1, STEPS);
-    models.push({ name, model, mesh: out.floats.slice(), instances, ms: now() - s });
-  };
+export function farmKinds(): Kind[] {
+  const kinds: Kind[] = [];
+  const add = (name: string, parts: Part[], at: Placement[]) => kinds.push({ name, parts, at });
   const at = (x: number, z: number, yaw = 0, scale = 1, dy = 0): Placement => ({ x, y: heightAt(x, z) + dy, z, yaw, scale });
 
-  add("ground", ground, [{ x: 0, y: 0, z: 0, yaw: 0 }]);
-  add("farmhouse", farmhouse, [at(0, 0)]);
-  add("truck", truck, [at(5.6, 0.6, -Math.PI / 2 + 0.18)]);
+  add("farmhouse", farmhouse(), [at(0, 0)]);
+  add("truck", truck(), [at(5.6, 0.6, -Math.PI / 2 + 0.18)]);
 
   // crops: patches tiled on a 2 m grid. Wheat only turns by 180° so rows stay aligned.
   const r = rng(7), wheat: Placement[][] = [[], [], []], melon: Placement[][] = [[], [], []];
   for (let x = WHEAT.x0 + 1; x < WHEAT.x1; x += 2) for (let z = WHEAT.z0 + 1; z < WHEAT.z1; z += 2) wheat[Math.floor(r() * 3)]!.push(at(x, z, r() < 0.5 ? 0 : Math.PI));
   for (let x = MELON.x0 + 1; x < MELON.x1; x += 2) for (let z = MELON.z0 + 1; z < MELON.z1; z += 2) melon[Math.floor(r() * 3)]!.push(at(x, z, r() < 0.5 ? 0 : Math.PI));
-  wheat.forEach((p, i) => add(`wheat-${i}`, () => wheatPatch(100 + i), p));
-  melon.forEach((p, i) => add(`melon-${i}`, () => melonPatch(200 + i), p));
+  wheat.forEach((p, i) => add(`wheat-${i}`, wheatPatch(100 + i), p));
+  melon.forEach((p, i) => add(`melon-${i}`, melonPatch(200 + i), p));
 
   // fence around both fields, with a gap where the farm track comes in
   const fence: Placement[] = [];
@@ -430,33 +409,23 @@ export function buildFarm(): Scene {
     fence.push(at(FENCE.x1, z, -Math.PI / 2));
     if (z + 2 <= 1 || z >= 5) fence.push(at(FENCE.x0, z, -Math.PI / 2));
   }
-  add("fence", fenceSegment, fence);
-  add("hay-bale", roundBale, [at(7.0, -7.5, 0.3), at(6.4, -5.9, 1.4), at(7.4, -4.6, 0.1)]);
+  add("fence", fenceSegment(), fence);
+  add("hay-bale", roundBale(), [at(7.0, -7.5, 0.3), at(6.4, -5.9, 1.4), at(7.4, -4.6, 0.1)]);
 
   // forest: scatter trees with a minimum spacing, never on the yard, pond, track or fields
-  const kinds = [{ name: "pine-a", make: () => pine(11, 1), w: 0.35 }, { name: "pine-b", make: () => pine(12, 1.25), w: 0.25 },
+  const kindsT = [{ name: "pine-a", make: () => pine(11, 1), w: 0.35 }, { name: "pine-b", make: () => pine(12, 1.25), w: 0.25 },
     { name: "oak-a", make: () => oak(21), w: 0.15 }, { name: "oak-b", make: () => oak(22), w: 0.13 }, { name: "birch", make: () => birch(31), w: 0.12 }];
-  const trees: Placement[][] = kinds.map(() => []), placed: [number, number][] = [], tr = rng(42);
+  const trees: Placement[][] = kindsT.map(() => []), placed: [number, number][] = [], tr = rng(42);
   for (let tries = 0; tries < 6000 && placed.length < 150; tries++) {
     const x = -HALF + 1.5 + tr() * (HALF * 2 - 3), z = -HALF + 1.5 + tr() * (HALF * 2 - 3);
     if (!inForest(x, z) || inRect(x, z, FENCE, 1) || onTrack(x, z) || Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5) continue;
     const dense = z < -7 && x < 6.5 ? 2.3 : 2.9; // thicker right behind the house
     if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < dense)) continue;
     placed.push([x, z]);
-    let pick = tr(), k = 0; while (k < kinds.length - 1 && pick > kinds[k]!.w) { pick -= kinds[k]!.w; k++; }
+    let pick = tr(), k = 0; while (k < kindsT.length - 1 && pick > kindsT[k]!.w) { pick -= kindsT[k]!.w; k++; }
     trees[k]!.push(at(x, z, tr() * Math.PI * 2, 0.85 + tr() * 0.35, -0.05));
   }
-  // a shade tree in the yard
-  trees[2]!.push(at(-4.2, 2.8, 0.6, 1.05));
-  kinds.forEach((k, i) => add(k.name, k.make, trees[i]!));
-
-  return { models, buildMs: now() - t0 };
-}
-
-const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-
-/** per-model and total triangle counts (instanced = drawn) */
-export function stats(s: Scene) {
-  const rows = s.models.map((m) => ({ name: m.name, boxes: m.model.boxes.length, cubes: m.model.cubes, grid: `${m.model.nx}x${m.model.ny}x${m.model.nz}`, tris: m.mesh.length / 21, instances: m.instances.length, drawnTris: (m.mesh.length / 21) * m.instances.length, ms: Math.round(m.ms) }));
-  return { rows, uniqueTris: rows.reduce((a, r) => a + r.tris, 0), drawnTris: rows.reduce((a, r) => a + r.drawnTris, 0), buildMs: Math.round(s.buildMs) };
+  trees[2]!.push(at(-4.2, 2.8, 0.6, 1.05)); // a shade tree in the yard
+  kindsT.forEach((k, i) => add(k.name, k.make(), trees[i]!));
+  return kinds;
 }

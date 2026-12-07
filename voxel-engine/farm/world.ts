@@ -1,16 +1,19 @@
 /**
- * The live world on top of the built scene: "is this point solid?", ray picking, breaking and placing.
- *
- * - Every instance keeps a cube occupancy grid (shared with its model until it is first hurt).
- * - Breaking carves a small block out of the instance with the engine's `carve`. That instance then gets
- *   its own box list, occupancy and mesh (`faces`), as the README recommends for hurt things. The cut
- *   boxes fly off as engine `Debris`.
- * - Placed blocks live on a world-aligned 0.5 m grid and are drawn as instances of one cube per colour.
+ * One voxel world. Everything (the ground, the house, the trees, the truck, the crops and every piece the
+ * player places) is the same thing: an engine `Box` of whole cells on ONE world grid whose cell size `u` is
+ * the minimum piece size (the "floor"). The world is cut into 4 m chunks; each chunk is an engine `Model`
+ * (made with `fromCells`), meshed with `faces`. Breaking and placing are the same operation on that grid:
+ * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
-import { carve, faces, Out, Debris, type Box, type Model, type Placement } from "../voxelcore";
-import { STEPS, heightAt, type Scene, type SceneModel } from "./farm-scene";
+import { voxelize, fromCells, carve, faces, encode, Out, Debris, type Model, type Placement } from "../voxelcore";
+import { STEPS, HALF, heightAt, groundColor, farmKinds, type Kind } from "./farm-scene";
 
-export const BLOCK = 0.5;
+export const FLOORS = [0.1, 0.2, 0.4];
+export const CHUNK = 4;
+const YMIN = -0.8, YMAX = 10.4, HEAD = 3; // empty cells kept above the tallest thing in a chunk
+const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
+const W0 = [-HALF, YMIN, -HALF] as const;
+
 export const PALETTE: { name: string; rgb: [number, number, number] }[] = [
   { name: "Wood", rgb: [0.61, 0.44, 0.27] },
   { name: "Brick", rgb: [0.63, 0.27, 0.18] },
@@ -21,140 +24,214 @@ export const PALETTE: { name: string; rgb: [number, number, number] }[] = [
   { name: "Glass", rgb: [0.55, 0.75, 0.88] },
 ];
 
-export type Inst = {
-  sm: SceneModel; at: Placement; solid: boolean;
-  /** own boxes once hurt (null = still the shared model) */
-  own: Box[] | null; occ: Uint8Array; mesh: Float32Array | null;
-  c: number; s: number; sc: number; minY: number; maxY: number;
-};
-export type Hit =
-  | { kind: "inst"; inst: Inst; i: number; j: number; k: number; prev: [number, number, number] }
-  | { kind: "block"; key: string; prev: [number, number, number] };
+export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; mesh: Float32Array };
+/** world cells, end-exclusive: [I0, J0, K0, I1, J1, K1] */
+export type Region = [number, number, number, number, number, number];
+/** the cell a ray hit, the empty cell in front of it, and which face (axis, outward sign) */
+export type Hit = { cell: [number, number, number]; prev: [number, number, number]; axis: number; sign: number };
+type Edit = { op: "place" | "break"; box: number[]; rgb?: [number, number, number] };
 
-export function occupancy(m: Model, boxes: Box[]) {
-  const o = new Uint8Array(m.nx * m.ny * m.nz);
-  for (const b of boxes) for (let y = b.y0; y < b.y1; y++) for (let z = b.z0; z < b.z1; z++) for (let x = b.x0; x < b.x1; x++) o[(y * m.nz + z) * m.nx + x] = 1;
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+function transform(tris: number[], at: Placement) {
+  const c = Math.cos(at.yaw), s = Math.sin(at.yaw), sc = at.scale ?? 1, o = tris.slice();
+  for (let i = 0; i < o.length; i += 6) {
+    const lx = tris[i]! * sc, ly = tris[i + 1]! * sc, lz = tris[i + 2]! * sc;
+    o[i] = at.x + lx * c + lz * s; o[i + 1] = at.y + ly; o[i + 2] = at.z - lx * s + lz * c;
+  }
   return o;
 }
 
-const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
-const CELL = 4; // spatial hash cell (m)
-const hkey = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
-const bkey = (i: number, j: number, k: number) => `${i},${j},${k}`;
-
 export class World {
-  insts: Inst[] = [];
-  private grid = new Map<number, Inst[]>();
-  /** placed blocks: "i,j,k" -> palette index */
-  blocks = new Map<string, number>();
+  readonly CN: number; readonly NY: number; readonly nc: number;
+  chunks: Chunk[] = [];
   debris = new Debris((x, z) => heightAt(x, z));
-  /** what the renderer must re-upload */
-  dirtyModels = new Set<SceneModel>(); dirtyInsts = new Set<Inst>(); blocksDirty = true;
+  /** chunks whose mesh changed since the renderer last looked */
+  dirty = new Set<Chunk>();
+  edits: Edit[] = [];
+  buildMs = 0;
 
-  constructor(scene: Scene) {
-    for (const sm of scene.models) {
-      const occ = occupancy(sm.model, sm.model.boxes), solid = !/^(wheat|melon)/.test(sm.name); // walk through crops
-      for (const at of sm.instances) this.add(sm, at, occ, solid);
+  constructor(readonly u = 0.1, kinds: Kind[] = farmKinds(), edits: Edit[] = []) {
+    const t0 = now();
+    this.CN = Math.round(CHUNK / u); this.NY = Math.round((YMAX - YMIN) / u); this.nc = Math.round((2 * HALF) / CHUNK);
+    const { CN, NY, nc } = this;
+
+    // 1. voxelize every copy of every kind straight into world-aligned cells
+    type Obj = { m: Model; f: number; soft: boolean; I0: number; J0: number; K0: number };
+    const objs: Obj[] = [];
+    for (const kind of kinds) for (const part of kind.parts) for (const at of kind.at) {
+      const tris = transform(part.tris, at), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
+      const f = Math.max(1, Math.round((part.detail ?? 0) / u)), du = f * u; // coarser parts use whole blocks of world cells
+      const cell = lo.map((v, k) => Math.floor((v - W0[k]!) / u + 1e-6));
+      const origin = cell.map((c, k) => W0[k]! + c * u) as [number, number, number];
+      const dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / du) + 1) as [number, number, number];
+      const m = voxelize(tris, du, { origin, dims, solid: part.solid, steps: STEPS });
+      objs.push({ m, f, soft: !!part.soft, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
     }
-  }
 
-  private add(sm: SceneModel, at: Placement, occ: Uint8Array, solid: boolean) {
-    const m = sm.model, sc = at.scale ?? 1, c = Math.cos(at.yaw), s = Math.sin(at.yaw);
-    const inst: Inst = { sm, at, solid, own: null, occ, mesh: null, c, s, sc, minY: at.y + m.oy * sc, maxY: at.y + (m.oy + m.ny * m.u) * sc };
-    this.insts.push(inst);
-    // register in every hash cell the instance's footprint touches
-    let r = 0;
-    for (const lx of [m.ox, m.ox + m.nx * m.u]) for (const lz of [m.oz, m.oz + m.nz * m.u]) r = Math.max(r, Math.hypot(lx, lz) * sc);
-    for (let i = Math.floor((at.x - r) / CELL); i <= Math.floor((at.x + r) / CELL); i++)
-      for (let j = Math.floor((at.z - r) / CELL); j <= Math.floor((at.z + r) / CELL); j++) {
-        const k = hkey(i, j); let list = this.grid.get(k); if (!list) this.grid.set(k, (list = [])); list.push(inst);
+    // 2. each chunk: ground columns, then every object that reaches into it, merged into boxes
+    for (let ck = 0; ck < nc; ck++) for (let ci = 0; ci < nc; ci++) {
+      const cI = ci * CN, cK = ck * CN, mine = objs.filter((o) => o.I0 < cI + CN && o.I0 + o.m.nx * o.f > cI && o.K0 < cK + CN && o.K0 + o.m.nz * o.f > cK);
+      const tops = new Int32Array(CN * CN), topKey = new Int32Array(CN * CN), innerKey = new Int32Array(CN * CN);
+      let top = 0;
+      for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
+        const x = W0[0] + (cI + i + 0.5) * u, z = W0[2] + (cK + k + 0.5) * u, t = Math.max(1, Math.round((heightAt(x, z) - YMIN) / u));
+        const c = groundColor(x, z);
+        tops[k * CN + i] = t; topKey[k * CN + i] = encode(c[0], c[1], c[2], STEPS); innerKey[k * CN + i] = encode(c[0] * 0.82, c[1] * 0.82, c[2] * 0.82, STEPS);
+        top = Math.max(top, t);
       }
+      for (const o of mine) top = Math.max(top, o.J0 + o.m.ny * o.f);
+      const ny = Math.min(NY, top + HEAD), col = new Int32Array(CN * ny * CN), occ = new Uint8Array(CN * ny * CN);
+      for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
+        const t = tops[k * CN + i]!;
+        for (let j = 0; j < t; j++) { const c = (j * CN + k) * CN + i; col[c] = j === t - 1 ? topKey[k * CN + i]! : innerKey[k * CN + i]!; occ[c] = 1; }
+      }
+      for (const o of mine) for (const b of o.m.boxes) {
+        const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
+        const y0 = Math.max(b.y0 * f + o.J0, 0), y1 = Math.min(b.y1 * f + o.J0, ny);
+        for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const c = (y * CN + z) * CN + x; col[c] = b.c; occ[c] = o.soft ? 2 : 1; }
+      }
+      const m = fromCells(col, u, [W0[0] + ci * CHUNK, YMIN, W0[2] + ck * CHUNK], [CN, ny, CN], { surface: false });
+      const ch: Chunk = { ci, ck, m, occ, mesh: new Float32Array(0) };
+      this.chunks.push(ch); this.remesh(ch);
+    }
+
+    // 3. edits made at another floor size, replayed on this grid
+    for (const e of edits) {
+      const r = this.toCells(e.box);
+      if (e.op === "break") this.breakRegion(r, false); else this.placeRegion(r, e.rgb!);
+    }
+    this.debris.bits.length = 0;
+    this.buildMs = now() - t0;
   }
 
-  /** the solid cube of an instance at a world point, if any (crops count only when `all`) */
-  probe(x: number, y: number, z: number, all = false): { inst: Inst; i: number; j: number; k: number } | null {
-    const list = this.grid.get(hkey(Math.floor(x / CELL), Math.floor(z / CELL)));
-    if (!list) return null;
-    for (const inst of list) {
-      if ((!all && !inst.solid) || y < inst.minY || y >= inst.maxY) continue;
-      const m = inst.sm.model, dx = x - inst.at.x, dz = z - inst.at.z;
-      const lx = (dx * inst.c - dz * inst.s) / inst.sc, lz = (dx * inst.s + dz * inst.c) / inst.sc, ly = (y - inst.at.y) / inst.sc;
-      const i = Math.floor((lx - m.ox) / m.u), j = Math.floor((ly - m.oy) / m.u), k = Math.floor((lz - m.oz) / m.u);
-      if (i < 0 || j < 0 || k < 0 || i >= m.nx || j >= m.ny || k >= m.nz) continue;
-      if (inst.occ[(j * m.nz + k) * m.nx + i]) return { inst, i, j, k };
+  private remesh(ch: Chunk) {
+    const out = new Out(); faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS); ch.mesh = out.floats.slice();
+    this.dirty.add(ch);
+  }
+  chunkAt(I: number, K: number) {
+    const ci = Math.floor(I / this.CN), ck = Math.floor(K / this.CN);
+    return ci < 0 || ck < 0 || ci >= this.nc || ck >= this.nc ? null : this.chunks[ck * this.nc + ci]!;
+  }
+  /** 0 empty, 1 solid, 2 soft (crops: you walk through them but can still cut them) */
+  occAt(I: number, J: number, K: number) {
+    if (J < 0) return 1;
+    const ch = this.chunkAt(I, K);
+    if (!ch || J >= ch.m.ny) return 0;
+    return ch.occ[(J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN)]!;
+  }
+  cell(x: number, y: number, z: number): [number, number, number] {
+    return [Math.floor((x - W0[0]) / this.u), Math.floor((y - W0[1]) / this.u), Math.floor((z - W0[2]) / this.u)];
+  }
+  solid(x: number, y: number, z: number) { const [I, J, K] = this.cell(x, y, z); return this.occAt(I, J, K) === 1; }
+  /** a region in metres [x0,y0,z0,x1,y1,z1] */
+  toMetres(r: Region) { return r.map((v, i) => W0[i % 3]! + v * this.u); }
+  private toCells(b: number[]): Region {
+    const lo = [0, 1, 2].map((k) => Math.round((b[k]! - W0[k]!) / this.u));
+    const hi = [0, 1, 2].map((k) => Math.max(lo[k]! + 1, Math.round((b[k + 3]! - W0[k]!) / this.u)));
+    return [lo[0]!, lo[1]!, lo[2]!, hi[0]!, hi[1]!, hi[2]!];
+  }
+
+  /** exact grid walk (Amanatides–Woo) from the eye; crops count as hits so they can be cut */
+  raycast(o: number[], d: number[], max = 7): Hit | null {
+    const c = this.cell(o[0]!, o[1]!, o[2]!), step = d.map((v) => (v > 0 ? 1 : -1));
+    const tMax = [0, 1, 2].map((k) => (d[k] === 0 ? Infinity : (W0[k]! + (c[k]! + (d[k]! > 0 ? 1 : 0)) * this.u - o[k]!) / d[k]!));
+    const tDelta = d.map((v) => (v === 0 ? Infinity : this.u / Math.abs(v)));
+    for (let n = 0; n < 4000; n++) {
+      const a = tMax[0]! < tMax[1]! ? (tMax[0]! < tMax[2]! ? 0 : 2) : tMax[1]! < tMax[2]! ? 1 : 2;
+      if (tMax[a]! > max) return null;
+      c[a]! += step[a]!; tMax[a]! += tDelta[a]!;
+      if (this.occAt(c[0]!, c[1]!, c[2]!)) {
+        const prev = c.slice() as [number, number, number]; prev[a]! -= step[a]!;
+        return { cell: c, prev, axis: a, sign: -step[a]! };
+      }
     }
     return null;
   }
-  blockAt(x: number, y: number, z: number) {
-    const key = bkey(Math.floor(x / BLOCK), Math.floor(y / BLOCK), Math.floor(z / BLOCK));
-    return this.blocks.has(key) ? key : null;
-  }
-  solid(x: number, y: number, z: number) { return this.blockAt(x, y, z) !== null || this.probe(x, y, z) !== null; }
 
-  /** march along the ray in small steps; the first solid thing wins (crops included, so they can be cut) */
-  raycast(o: number[], d: number[], max = 6): Hit | null {
-    const step = 0.02;
-    let px = o[0]!, py = o[1]!, pz = o[2]!;
-    for (let t = 0; t <= max; t += step) {
-      const x = o[0]! + d[0]! * t, y = o[1]! + d[1]! * t, z = o[2]! + d[2]! * t;
-      const key = this.blockAt(x, y, z);
-      if (key) return { kind: "block", key, prev: [px, py, pz] };
-      const p = this.probe(x, y, z, true);
-      if (p) return { kind: "inst", ...p, prev: [px, py, pz] };
-      px = x; py = y; pz = z;
+  /**
+   * The region a place or break covers. `base` is the empty cell in front of the face (place) or the hit cell
+   * (break). Across the face it spans from base to `aim` (snapped cells); along the face normal it is `depth`
+   * cells deep, outward for place, inward for break. With no aim, place is one cell and break is a small cube.
+   */
+  region(kind: "place" | "break", hit: Hit, depth: number, aim: [number, number, number] | null): Region {
+    const a = hit.axis, base = kind === "place" ? hit.prev : hit.cell, dir = kind === "place" ? hit.sign : -hit.sign;
+    const lo = [0, 0, 0], hi = [0, 0, 0];
+    if (!aim && kind === "break") { // tap: a cube about 30 cm across (at least one cell)
+      const n = Math.max(1, Math.round(0.3 / this.u)), h = n >> 1;
+      for (let k = 0; k < 3; k++) { lo[k] = base[k]! - h; hi[k] = lo[k]! + n; }
+      return [lo[0]!, lo[1]!, lo[2]!, hi[0]!, hi[1]!, hi[2]!];
     }
-    return null;
+    const other = aim ?? base;
+    for (let k = 0; k < 3; k++) {
+      if (k === a) { lo[k] = dir > 0 ? base[k]! : base[k]! - depth + 1; hi[k] = lo[k]! + depth; }
+      else { lo[k] = Math.min(base[k]!, other[k]!); hi[k] = Math.max(base[k]!, other[k]!) + 1; }
+    }
+    return [lo[0]!, lo[1]!, lo[2]!, hi[0]!, hi[1]!, hi[2]!];
   }
-
-  /** knock a ~25 cm chunk out of whatever was hit */
-  break(hit: Hit) {
-    if (hit.kind === "block") {
-      const [i, j, k] = hit.key.split(",").map(Number) as [number, number, number], rgb = PALETTE[this.blocks.get(hit.key)!]!.rgb;
-      this.blocks.delete(hit.key); this.blocksDirty = true;
-      for (let n = 0; n < 6; n++) this.debris.throwBox((i + Math.random()) * BLOCK, (j + Math.random()) * BLOCK, (k + Math.random()) * BLOCK, (i + 0.5) * BLOCK, (k + 0.5) * BLOCK, 0.08, 0.08, 0.08, [...rgb, 1]);
-      return;
-    }
-    const { inst } = hit, m = inst.sm.model;
-    if (!inst.own) { // first hurt: take it out of the shared instances and give it its own copy
-      inst.own = m.boxes.slice();
-      inst.sm.instances.splice(inst.sm.instances.indexOf(inst.at), 1);
-      this.dirtyModels.add(inst.sm);
-    }
-    const n = Math.max(1, Math.round(0.25 / (m.u * inst.sc))), h = n >> 1;
-    const j0 = inst.sm.name === "ground" ? Math.max(1, hit.j - h) : hit.j - h; // never dig through the floor of the world
-    const gone = carve(inst.own, hit.i - h, j0, hit.k - h, hit.i - h + n, hit.j - h + n, hit.k - h + n);
-    if (!gone.length) return;
-    inst.occ = occupancy(m, inst.own);
-    const out = new Out(); faces(m, inst.own, out, HERE, 1, STEPS); inst.mesh = out.floats.slice();
-    this.dirtyInsts.add(inst);
-    this.debris.throwBoxes(m, gone, inst.at, 10, 0.8, STEPS);
+  /** where the look ray crosses the layer of `base`, as a snapped cell (null when looking away from it) */
+  aim(kind: "place" | "break", hit: Hit, o: number[], d: number[]): [number, number, number] | null {
+    const a = hit.axis, base = kind === "place" ? hit.prev : hit.cell;
+    if (Math.abs(d[a]!) < 1e-4) return null;
+    const t = (W0[a]! + (base[a]! + 0.5) * this.u - o[a]!) / d[a]!;
+    if (!(t > 0) || t > 40) return null;
+    const c = this.cell(o[0]! + d[0]! * t, o[1]! + d[1]! * t, o[2]! + d[2]! * t), lim = Math.round(8 / this.u);
+    for (let k = 0; k < 3; k++) c[k] = k === a ? base[k]! : Math.max(base[k]! - lim, Math.min(base[k]! + lim, c[k]!));
+    return c;
   }
 
-  /** put a block in the empty cell just in front of the hit surface, unless the player is standing in it */
-  place(hit: Hit, color: number, body: { x: number; y: number; z: number; r: number; h: number }) {
-    const [x, y, z] = hit.prev, i = Math.floor(x / BLOCK), j = Math.floor(y / BLOCK), k = Math.floor(z / BLOCK), key = bkey(i, j, k);
-    if (this.blocks.has(key)) return false;
-    const overlaps = body.x + body.r > i * BLOCK && body.x - body.r < (i + 1) * BLOCK && body.z + body.r > k * BLOCK && body.z - body.r < (k + 1) * BLOCK && body.y + body.h > j * BLOCK && body.y < (j + 1) * BLOCK;
-    if (overlaps) return false;
-    this.blocks.set(key, color); this.blocksDirty = true;
+  breakRegion(r: Region, record = true) {
+    if (record) this.edits.push({ op: "break", box: this.toMetres(r) });
+    this.apply(r, 0);
+  }
+  /** false when the region would trap the player */
+  placeRegion(r: Region, rgb: [number, number, number], body?: { x: number; y: number; z: number; r: number; h: number }) {
+    const b = this.toMetres(r);
+    if (body && body.x + body.r > b[0]! && body.x - body.r < b[3]! && body.z + body.r > b[2]! && body.z - body.r < b[5]! && body.y + body.h > b[1]! && body.y < b[4]!) return false;
+    if (body) this.edits.push({ op: "place", box: b, rgb });
+    this.apply(r, encode(rgb[0], rgb[1], rgb[2], STEPS));
     return true;
   }
 
-  /** placed blocks grouped by colour, as instance data (x, y, z, yaw, scale) */
-  blockInstances() {
-    const per = PALETTE.map(() => [] as number[]);
-    for (const [key, c] of this.blocks) { const [i, j, k] = key.split(",").map(Number) as [number, number, number]; per[c]!.push(i * BLOCK, j * BLOCK, k * BLOCK, 0, 1); }
-    return per.map((a) => new Float32Array(a));
+  /** the one edit: carve the region out of every chunk it touches, then (key > 0) fill it with one box */
+  private apply(r: Region, key: number) {
+    const { CN } = this;
+    for (let ck = Math.max(0, Math.floor(r[2] / CN)); ck <= Math.min(this.nc - 1, Math.floor((r[5] - 1) / CN)); ck++)
+      for (let ci = Math.max(0, Math.floor(r[0] / CN)); ci <= Math.min(this.nc - 1, Math.floor((r[3] - 1) / CN)); ci++) {
+        const ch = this.chunks[ck * this.nc + ci]!;
+        const x0 = Math.max(0, r[0] - ci * CN), x1 = Math.min(CN, r[3] - ci * CN), z0 = Math.max(0, r[2] - ck * CN), z1 = Math.min(CN, r[5] - ck * CN);
+        const y0 = Math.max(key ? 0 : 1, r[1]); // never dig out the bottom layer of the world
+        let y1 = Math.min(this.NY, r[4]);
+        if (key) this.grow(ch, y1); else y1 = Math.min(y1, ch.m.ny);
+        if (x0 >= x1 || y0 >= y1 || z0 >= z1) continue;
+        const gone = carve(ch.m.boxes, x0, y0, z0, x1, y1, z1);
+        if (key) ch.m.boxes.push({ x0, y0, z0, x1, y1, z1, c: key });
+        for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) ch.occ.fill(key ? 1 : 0, (y * CN + z) * CN + x0, (y * CN + z) * CN + x1);
+        if (!key && gone.length) this.debris.throwBoxes(ch.m, gone, HERE, 12, 0.8, STEPS);
+        if (key || gone.length) this.remesh(ch);
+      }
+  }
+  /** make room above a chunk's current top (cells are stored y-major, so the old layers copy straight over) */
+  private grow(ch: Chunk, y1: number) {
+    const need = Math.min(this.NY, y1 + HEAD);
+    if (need <= ch.m.ny) return;
+    const occ = new Uint8Array(this.CN * need * this.CN); occ.set(ch.occ); ch.occ = occ; ch.m.ny = need;
+  }
+
+  stats() {
+    let boxes = 0, tris = 0, cells = 0;
+    for (const ch of this.chunks) { boxes += ch.m.boxes.length; tris += ch.mesh.length / 21; cells += ch.occ.length; }
+    return { chunks: this.chunks.length, boxes, tris, cellsMB: cells / 1e6, floorCm: Math.round(this.u * 100), buildMs: Math.round(this.buildMs) };
   }
 }
 
-/** a 0.5 m cube, all six faces, 7 floats/vertex, outward CCW */
-export function cubeMesh(rgb: [number, number, number]) {
-  const out = new Out(), B = BLOCK, shade = [1, 1, 1];
-  const c = (x: number, y: number, z: number) => [x * B, y * B, z * B];
-  const q = (a: number[], b: number[], cc: number[], d: number[]) => out.quad([...a, ...b, ...cc, ...d], rgb[0] * shade[0]!, rgb[1], rgb[2], 1);
-  q(c(1, 0, 0), c(1, 1, 0), c(1, 1, 1), c(1, 0, 1)); q(c(0, 0, 0), c(0, 0, 1), c(0, 1, 1), c(0, 1, 0));
-  q(c(0, 1, 0), c(0, 1, 1), c(1, 1, 1), c(1, 1, 0)); q(c(0, 0, 0), c(1, 0, 0), c(1, 0, 1), c(0, 0, 1));
-  q(c(0, 0, 1), c(1, 0, 1), c(1, 1, 1), c(0, 1, 1)); q(c(0, 0, 0), c(0, 1, 0), c(1, 1, 0), c(1, 0, 0));
+/** a region as a ghost box (7 floats/vertex, outward CCW), slightly inflated so it doesn't z-fight */
+export function ghostMesh(b: number[], rgb: [number, number, number], alpha: number) {
+  const out = new Out(), e = 0.004, x0 = b[0]! - e, y0 = b[1]! - e, z0 = b[2]! - e, x1 = b[3]! + e, y1 = b[4]! + e, z1 = b[5]! + e;
+  const q = (...p: number[]) => out.quad(p, rgb[0], rgb[1], rgb[2], alpha);
+  q(x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1); q(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+  q(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0); q(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+  q(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1); q(x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
   return out.floats.slice();
 }

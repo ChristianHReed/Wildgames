@@ -19,3 +19,20 @@ Trees make up ~70% of drawn triangles. Pines were 6.6–9.3k tris at u=0.12. At 
 - The shadow map is drawn only when something is broken or placed, not every frame.
 - A hurt object gets its own mesh. A hit costs a full `faces` call on that object (about 20–40 ms for the house grid, see 3. above), which is the main hitch while breaking.
 - Collision probes the instance occupancy grids directly (about 40 point tests per step through a 4 m spatial hash), so it doesn't depend on the triangle count.
+
+## Unified world (one grid for the farm and for placed pieces)
+Measured in Node 22 (`npm run stats`):
+
+| Grid | Boxes | Triangles | Cells kept for collision | Build |
+| --- | --- | --- | --- | --- |
+| 10 cm | ~145k | ~451k | 29 MB | ~3.0–3.8 s |
+| 20 cm | ~113k | ~340k | 3.8 MB | ~1.0 s |
+| 40 cm | ~28k | ~121k | 0.5 MB | ~0.4 s |
+
+An edit (carve, then `faces` on each touched 4 m chunk) costs about 5–8 ms at 10 cm.
+- **No more instancing.** Every tree is its own voxels now, so drawn triangles equal unique triangles. Trees are ~80% of them, even at 20 cm detail. Per-chunk view culling draws only about half the world from the start point.
+- **Build time at 10 cm** is mostly `voxelize` on about 200 objects, plus `faces` flooding each chunk. Ideas: voxelize each kind once and stamp it (only works for yaw multiples of 90°), build chunks lazily near the player, or move building to a worker.
+- **Collision cells**: one byte per cell, kept only up to each chunk's tallest thing. A bitset (two bits per cell, solid/soft) would cut it 4×.
+- **Chunk seams**: `faces` treats a chunk's edge as open air, so faces along seams that touch the next chunk's solids get meshed even though nobody sees them. Passing neighbours into `faces` would drop them.
+- **A grid below 10 cm** isn't offered yet. At 5 cm, cells take 8× the memory and the build is several times slower. It needs the bitset and lazy chunks first.
+- **Interior colour**: `voxelize`'s `solid` fill colours each column by its top cell. Hidden insides then vary in colour and merge into more boxes than they need.

@@ -16,6 +16,8 @@ export class Player {
   }
   get eye() { return [this.x, this.y + EYE, this.z]; }
   get dir() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
+  /** inside something solid (after the world changed under the player)? */
+  stuck() { return this.hits(this.x, this.y, this.z) || this.feet(this.x, this.y + 0.05, this.z); }
   get body() { return { x: this.x, y: this.y, z: this.z, r: R, h: H }; }
 
   /** body (above step height) touching anything solid? */
@@ -47,7 +49,7 @@ export class Player {
     const vx = (fx * inp.fwd + rx * inp.right) * sp, vz = (fz * inp.fwd + rz * inp.right) * sp;
     if (inp.jump && this.grounded) { this.vy = JUMP; this.grounded = false; }
     // small sub-steps so a fast fall can't pass through a thin roof or fence rail
-    const n = Math.max(1, Math.ceil((Math.max(Math.abs(vx), Math.abs(vz), Math.abs(this.vy)) * dt) / 0.08));
+    const n = Math.max(1, Math.ceil((Math.max(Math.abs(vx), Math.abs(vz), Math.abs(this.vy)) * dt) / 0.05));
     const h = dt / n;
     for (let s = 0; s < n; s++) {
       this.vy = Math.max(-30, this.vy - GRAV * h);

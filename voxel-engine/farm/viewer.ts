@@ -1,18 +1,17 @@
 /**
- * Minimal WebGL2 viewer for the farm scene.
- * - One VBO per model (7 floats/vertex from `faces`), drawn instanced with (x, y, z, yaw, scale) per instance,
- *   using the same placement maths as voxelcore's `faces`.
+ * WebGL2 app for the farm world.
+ * - One mesh per 4 m chunk (7 floats/vertex from `faces`), culled against the view; the shader still takes an
+ *   instance placement (x, y, z, yaw, scale), here always identity.
  * - Flat normals from screen-space derivatives (the vertex format carries no normals).
  * - Sun shadow map with 3x3 PCF, hemisphere ambient, distance fog.
  * Two views: first-person walking (default) and the orbit overview (?view=orbit, F, or the button).
- * Walk: WASD/Space/Shift + mouse look (pointer lock), left click breaks, right click places a block.
- * Touch: left thumb joystick, right thumb looks, tap acts at the cross; buttons for jump, tool and view.
+ * Walk: WASD/Space/Shift + mouse look (pointer lock). Left button breaks, right button places; hold it and look
+ * around to stretch the piece across the face; wheel (while holding) or Q/E sets its depth; [ ] the grid size.
+ * Touch: left thumb joystick, right thumb looks; tap breaks or places; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
-import { buildFarm, stats } from "./farm-scene";
-import { World, PALETTE, cubeMesh, type Inst } from "./world";
+import { World, FLOORS, PALETTE, ghostMesh, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
-import type { Placement } from "../voxelcore";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -60,7 +59,7 @@ void main(){
   vec3 lit = base * (amb + vec3(1.0, 0.92, 0.78) * 1.75 * ndl * sh);
   vec3 col = pow(lit / (lit + 0.85) * 1.85, vec3(1.0 / 2.2));
   float d = length(vW - uEye), f = 1.0 - exp(-pow(d * 0.011, 2.0));
-  o = vec4(mix(col, uSky, f * 0.85), 1.0);
+  o = vec4(mix(col, uSky, f * 0.85), vCol.a);
 }`;
 const SVS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
@@ -81,45 +80,42 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   return p;
 }
 
-type Draw = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number; n: number };
+type Draw = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; count: number; box: number[] };
+const ID = new Float32Array([0, 0, 0, 0, 1]);
 
 function main() {
   const canvas = document.querySelector("canvas")!, hud = document.getElementById("hud")!;
   const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true })!;
   if (!gl) { hud.textContent = "WebGL2 not available"; return; }
-  const scene = buildFarm(), st = stats(scene), world = new World(scene);
+  const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
+  let floorIx = Math.max(0, FLOORS.indexOf(num("floor", FLOORS[0]!)));
+  let world = new World(FLOORS[floorIx]);
 
-  // ── GPU buffers: one VAO per mesh, each drawn instanced with (x, y, z, yaw, scale) ──
-  const makeDraw = (mesh: Float32Array, inst: Float32Array, dynamic = false): Draw => {
+  // ── GPU buffers: one mesh per chunk, plus debris and the ghost preview ──
+  const ib = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferData(gl.ARRAY_BUFFER, ID, gl.STATIC_DRAW);
+  const makeDraw = (mesh: Float32Array, box: number[]): Draw => {
     const vao = gl.createVertexArray()!; gl.bindVertexArray(vao);
-    const vb = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+    const vb = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
-    const ib = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, ib); gl.bufferData(gl.ARRAY_BUFFER, inst, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ib);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 20, 0); gl.vertexAttribDivisor(2, 1);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 20, 16); gl.vertexAttribDivisor(3, 1);
     gl.bindVertexArray(null);
-    return { vao, vb, ib, count: mesh.length / 7, n: inst.length / 5 };
+    return { vao, vb, count: mesh.length / 7, box };
   };
-  const setInst = (d: Draw, inst: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.ib); gl.bufferData(gl.ARRAY_BUFFER, inst, gl.DYNAMIC_DRAW); d.n = inst.length / 5; };
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
-  const instData = (ps: Placement[]) => { const a = new Float32Array(ps.length * 5); ps.forEach((p, i) => a.set([p.x, p.y, p.z, p.yaw, p.scale ?? 1], i * 5)); return a; };
-
-  const shared = new Map(scene.models.filter((m) => m.mesh.length).map((m) => [m, makeDraw(m.mesh, instData(m.instances))]));
-  const own = new Map<Inst, Draw>();
-  const blockDraws = PALETTE.map((p) => makeDraw(cubeMesh(p.rgb), new Float32Array(0)));
-  const debrisDraw = makeDraw(new Float32Array(0), new Float32Array([0, 0, 0, 0, 1]), true);
-  const allDraws = () => [...shared.values(), ...own.values(), ...blockDraws];
+  let draws = new Map<Chunk, Draw>();
+  const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
   const sync = () => {
-    for (const sm of world.dirtyModels) setInst(shared.get(sm)!, instData(sm.instances));
-    for (const inst of world.dirtyInsts) {
-      const d = own.get(inst);
-      if (d) setMesh(d, inst.mesh!); else own.set(inst, makeDraw(inst.mesh!, instData([inst.at])));
+    for (const ch of world.dirty) {
+      const d = draws.get(ch), m = ch.m;
+      if (d) { setMesh(d, ch.mesh); d.box[4] = m.oy + m.ny * m.u; }
+      else draws.set(ch, makeDraw(ch.mesh, [m.ox, m.oy, m.oz, m.ox + m.nx * m.u, m.oy + m.ny * m.u, m.oz + m.nz * m.u]));
     }
-    if (world.blocksDirty) world.blockInstances().forEach((a, i) => setInst(blockDraws[i]!, a));
-    if (world.dirtyModels.size || world.dirtyInsts.size || world.blocksDirty) shadowDirty = true;
-    world.dirtyModels.clear(); world.dirtyInsts.clear(); world.blocksDirty = false;
+    if (world.dirty.size) shadowDirty = true;
+    world.dirty.clear();
   };
   sync();
 
@@ -135,27 +131,38 @@ function main() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
   const sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
-  const center = [4, 0, 2];
-  const lightM = mul(ortho(-42, 42, -42, 42, 1, 140), lookAt(center.map((c, i) => c + sunDir[i]! * 70), center, [0, 1, 0]));
+  const center = [0, 0, 0];
+  const lightM = mul(ortho(-52, 52, -52, 52, 1, 160), lookAt(center.map((c, i) => c + sunDir[i]! * 80), center, [0, 1, 0]));
   const sky = [0.68, 0.82, 0.93];
 
-  // ── camera modes ──
-  const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
+  // ── state ──
   const cam = { yaw: num("yaw", 0.72), pitch: num("pitch", 0.42), dist: num("dist", 30), tx: num("tx", 6), tz: num("tz", 1) };
-  const player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 });
+  let player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 });
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
-  let color = 0, tool: "break" | "place" = "break";
+  let color = 0, tool: "break" | "place" = "break", thick = 1, visible = 0;
+  /** a place or break in progress: anchored on a face, stretched by where you look */
+  let draft: { kind: "place" | "break"; hit: Hit; aim: [number, number, number] | null; stretched: boolean } | null = null;
   const inp = { fwd: 0, right: 0, jump: false, run: false };
+
+  /** frustum test for a chunk's box (planes from the view-projection rows) */
+  const inView = (vp: M4, b: number[]) => {
+    for (let p = 0; p < 6; p++) {
+      const r = p >> 1, s = p & 1 ? -1 : 1;
+      const a = vp[3]! + s * vp[r]!, bb = vp[7]! + s * vp[4 + r]!, c = vp[11]! + s * vp[8 + r]!, d = vp[15]! + s * vp[12 + r]!;
+      if (a * (a > 0 ? b[3]! : b[0]!) + bb * (bb > 0 ? b[4]! : b[1]!) + c * (c > 0 ? b[5]! : b[2]!) + d < 0) return false;
+    }
+    return true;
+  };
 
   const render = () => {
     const w = Math.round(canvas.clientWidth * devicePixelRatio), h = Math.round(canvas.clientHeight * devicePixelRatio);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.enable(gl.DEPTH_TEST);
-    if (shadowDirty) { // the world only changes when something is broken or placed, so the shadow map is kept until then
+    if (shadowDirty) { // the world only changes on an edit, so the shadow map is kept until then
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SM, SM); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
       gl.useProgram(shadow); gl.uniformMatrix4fv(gl.getUniformLocation(shadow, "uLight"), false, lightM);
-      for (const d of allDraws()) if (d.n && d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, d.n); }
+      for (const d of draws.values()) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true);
       shadowDirty = false;
     }
@@ -174,23 +181,48 @@ function main() {
     gl.uniformMatrix4fv(U("uVP"), false, vp); gl.uniformMatrix4fv(U("uLight"), false, lightM);
     gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform3fv(U("uSky"), sky); gl.uniform1f(U("uTexel"), 1 / SM);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, depth); gl.uniform1i(U("uShadow"), 0);
-    for (const d of allDraws()) if (d.n && d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, d.n); }
+    visible = 0;
+    for (const d of draws.values()) if (d.count && inView(vp, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); visible += d.count / 3; }
     if (debrisDraw.count) { gl.bindVertexArray(debrisDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, debrisDraw.count, 1); }
+    if (ghostDraw.count && mode === "walk") {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      gl.bindVertexArray(ghostDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, ghostDraw.count, 1);
+      gl.depthMask(true); gl.disable(gl.BLEND);
+    }
     gl.bindVertexArray(null);
   };
 
-  // ── interaction ──
-  const act = (which: "break" | "place") => {
+  // ── editing: a press starts a draft on the face under the cross, looking around stretches it, release commits ──
+  const regionOf = (d: NonNullable<typeof draft>) => world.region(d.kind, d.hit, thick, d.stretched ? d.aim : null);
+  const begin = (kind: "place" | "break") => {
     if (mode !== "walk") return;
     const hit = world.raycast(player.eye, player.dir);
-    if (!hit) return;
-    if (which === "break") world.break(hit); else world.place(hit, color, player.body);
-    sync();
+    draft = hit ? { kind, hit, aim: null, stretched: false } : null;
+  };
+  const commit = () => {
+    if (!draft) return;
+    const r = regionOf(draft);
+    if (draft.kind === "break") world.breakRegion(r); else world.placeRegion(r, PALETTE[color]!.rgb, player.body);
+    draft = null; sync();
+  };
+  const updateGhost = () => {
+    let r: Region | null = null, kind: "place" | "break" = tool;
+    if (draft) {
+      const a = world.aim(draft.kind, draft.hit, player.eye, player.dir);
+      if (a) { draft.aim = a; const base = draft.kind === "place" ? draft.hit.prev : draft.hit.cell; if (a.some((v, k) => v !== base[k])) draft.stretched = true; }
+      r = regionOf(draft); kind = draft.kind;
+    } else if (mode === "walk") {
+      const hit = world.raycast(player.eye, player.dir);
+      if (hit) r = world.region(touchy ? tool : "place", hit, thick, null), kind = touchy ? tool : "place";
+    }
+    if (!r) { if (ghostDraw.count) setMesh(ghostDraw, new Float32Array(0)); return; }
+    const box = world.toMetres(r);
+    setMesh(ghostDraw, kind === "place" ? ghostMesh(box, PALETTE[color]!.rgb, draft ? 0.6 : 0.3) : ghostMesh(box, [0.9, 0.2, 0.15], draft ? 0.4 : 0.22));
   };
 
   // ── UI ──
   const $ = (id: string) => document.getElementById(id)!;
-  const bar = $("bar"), help = $("help"), touchUI = $("touch"), viewBtn = $("view"), toolBtn = $("tool");
+  const bar = $("bar"), help = $("help"), viewBtn = $("view"), toolBtn = $("tool"), floorBtn = $("floor"), depthOut = $("depth");
   const touchy = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
   PALETTE.forEach((p, i) => {
     const b = document.createElement("button"); b.title = p.name; b.textContent = String(i + 1);
@@ -203,33 +235,56 @@ function main() {
     [...bar.children].forEach((b, i) => b.classList.toggle("on", i === color));
     document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy);
     viewBtn.textContent = mode === "walk" ? "Overview" : "Walk";
+    floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
+    depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
-      : touchy ? "Left thumb: move · right thumb: look · tap: " + (tool === "break" ? "break" : "place") + " at the cross"
-      : document.pointerLockElement ? "WASD move · Space jump · Shift run · left click break · right click place · 1–7 or wheel: block · F overview · Esc: mouse"
+      : touchy ? "Left thumb: move · right thumb: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
+      : document.pointerLockElement ? "WASD · Space · Shift run · left: break, right: place (hold and look to stretch) · wheel or Q/E: depth · 1–7: colour · [ ]: grid · F: overview"
       : "Click to play";
   };
   setTool("break");
+  const setDepth = (n: number) => { thick = Math.max(1, Math.min(Math.round(4 / world.u), n)); refresh(); };
+  const setFloor = (ix: number) => {
+    if (ix === floorIx || ix < 0 || ix >= FLOORS.length) return;
+    floorIx = ix; hud.textContent = "Rebuilding the world…"; draft = null;
+    setTimeout(() => { // let the message paint first
+      const pos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }, edits = world.edits;
+      for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
+      world = new World(FLOORS[ix], undefined, edits); world.edits = edits;
+      draws = new Map(); sync();
+      player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 }); Object.assign(player, pos);
+      for (let t = 0; t < 60 && player.stuck(); t++) player.y += world.u; // edits can land on the player
+      thick = Math.max(1, Math.round((thick * FLOORS[floorIx === 0 ? 1 : 0]!) / world.u)); setDepth(thick);
+      api.world = world; api.player = player;
+    }, 30);
+  };
   viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; if (mode === "orbit") document.exitPointerLock?.(); refresh(); });
   toolBtn.addEventListener("click", (e) => { e.stopPropagation(); setTool(tool === "break" ? "place" : "break"); refresh(); });
-  document.addEventListener("pointerlockchange", refresh);
+  floorBtn.addEventListener("click", (e) => { e.stopPropagation(); setFloor((floorIx + 1) % FLOORS.length); });
+  $("thinner").addEventListener("click", (e) => { e.stopPropagation(); setDepth(thick - 1); });
+  $("thicker").addEventListener("click", (e) => { e.stopPropagation(); setDepth(thick + 1); });
+  document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement) draft = null; refresh(); });
 
   // keyboard
   const keys = new Set<string>();
   addEventListener("keydown", (e) => {
     keys.add(e.code);
     if (e.code === "KeyF") { mode = mode === "walk" ? "orbit" : "walk"; if (mode === "orbit") document.exitPointerLock?.(); refresh(); }
+    if (e.code === "KeyQ") setDepth(thick - 1);
+    if (e.code === "KeyE") setDepth(thick + 1);
+    if (e.code === "BracketLeft") setFloor(floorIx - 1);
+    if (e.code === "BracketRight") setFloor(floorIx + 1);
     const n = Number(e.key); if (n >= 1 && n <= PALETTE.length) { color = n - 1; refresh(); }
     if (e.code === "Space") e.preventDefault();
   });
   addEventListener("keyup", (e) => keys.delete(e.code));
   addEventListener("blur", () => keys.clear());
 
-  // mouse: walk mode uses pointer lock; orbit mode drags
+  // pointer: walk mode (mouse with pointer lock, or thumbs), orbit mode (drag, pinch)
   let drag: { x: number; y: number; pan: boolean } | null = null;
   const touches = new Map<number, { x: number; y: number }>();
-  let pinch = 0;
+  let pinch = 0, holdTimer = 0;
   const spread = () => { const [a, b] = [...touches.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
-  // touch walk: left half is a joystick, right half looks; a short tap on the right acts
   const stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }, look = { id: -1, x: 0, y: 0, moved: 0, t: 0 };
   const knob = $("knob"), base = $("base");
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -237,21 +292,31 @@ function main() {
     if (mode === "walk") {
       if (e.pointerType === "mouse") {
         if (!document.pointerLockElement) { canvas.requestPointerLock?.(); return; }
-        act(e.button === 2 ? "place" : "break"); return;
+        begin(e.button === 2 ? "place" : "break"); return;
       }
       canvas.setPointerCapture(e.pointerId);
       if (e.clientX < innerWidth / 2 && stick.id < 0) {
         Object.assign(stick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
         base.style.display = "block"; base.style.left = e.clientX + "px"; base.style.top = e.clientY + "px"; knob.style.transform = "";
-      } else if (look.id < 0) Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp });
+      } else if (look.id < 0) {
+        Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp });
+        clearTimeout(holdTimer); // holding still starts a stretch; looking around then drags it
+        holdTimer = window.setTimeout(() => { if (look.id >= 0 && look.moved < 12) { begin(tool); navigator.vibrate?.(15); } }, 280);
+      }
       return;
     }
     canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size === 2) { drag = null; pinch = spread(); } else drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
   });
   const lift = (e: PointerEvent) => {
+    if (mode === "walk" && e.pointerType === "mouse") { if (draft && e.type === "pointerup") commit(); return; }
     if (e.pointerId === stick.id) { stick.id = -1; stick.dx = stick.dy = 0; base.style.display = "none"; }
-    if (e.pointerId === look.id) { if (look.moved < 12 && e.timeStamp - look.t < 400) act(tool); look.id = -1; } // a short, still touch is a tap
+    if (e.pointerId === look.id) {
+      clearTimeout(holdTimer);
+      if (draft) commit();
+      else if (look.moved < 12 && e.timeStamp - look.t < 400) { begin(tool); commit(); } // a short, still touch is a tap
+      look.id = -1;
+    }
     touches.delete(e.pointerId); drag = null; pinch = 0;
   };
   canvas.addEventListener("pointerup", lift); canvas.addEventListener("pointercancel", lift);
@@ -272,26 +337,28 @@ function main() {
       return;
     }
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.size === 2 && pinch) { const d = spread(); cam.dist = Math.max(4, Math.min(120, cam.dist * (pinch / d))); pinch = d; dirty = true; return; }
+    if (touches.size === 2 && pinch) { const d = spread(); cam.dist = Math.max(4, Math.min(120, cam.dist * (pinch / d))); pinch = d; return; }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
     if (drag.pan) { const k = cam.dist * 0.0015, c = Math.cos(cam.yaw), s = Math.sin(cam.yaw); cam.tx -= (dx * c - dy * s) * k; cam.tz -= (-dx * s - dy * c) * k; }
     else { cam.yaw -= dx * 0.005; cam.pitch = Math.max(0.05, Math.min(1.5, cam.pitch + dy * 0.005)); }
-    dirty = true;
   });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    if (mode === "walk") { color = (color + (e.deltaY > 0 ? 1 : PALETTE.length - 1)) % PALETTE.length; refresh(); return; }
-    cam.dist = Math.max(4, Math.min(120, cam.dist * Math.exp(e.deltaY * 0.001))); dirty = true;
+    if (mode === "walk") {
+      if (draft || e.shiftKey) setDepth(thick + (e.deltaY > 0 ? -1 : 1));
+      else { color = (color + (e.deltaY > 0 ? 1 : PALETTE.length - 1)) % PALETTE.length; refresh(); }
+      return;
+    }
+    cam.dist = Math.max(4, Math.min(120, cam.dist * Math.exp(e.deltaY * 0.001)));
   }, { passive: false });
   let jumpHeld = false;
   $("jump").addEventListener("pointerdown", (e) => { e.stopPropagation(); jumpHeld = true; });
   $("jump").addEventListener("pointerup", () => (jumpHeld = false));
   $("jump").addEventListener("pointerleave", () => (jumpHeld = false));
-  addEventListener("resize", () => (dirty = true));
 
   // ── loop ──
-  let dirty = true, frames = 0, last = performance.now(), fps = 0, prev = performance.now();
+  let frames = 0, last = performance.now(), fps = 0, prev = performance.now();
   const loop = () => {
     const t = performance.now(), dt = Math.min(0.05, (t - prev) / 1000); prev = t;
     if (mode === "walk") {
@@ -299,22 +366,23 @@ function main() {
       inp.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + stick.dx;
       inp.jump = keys.has("Space") || jumpHeld; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
       player.update(dt, inp);
-      dirty = true;
+      updateGhost();
     }
-    if (world.debris.bits.length) {
-      world.debris.step(dt); const m = world.debris.mesh(); setMesh(debrisDraw, m.floats); dirty = true;
-    } else if (debrisDraw.count) { setMesh(debrisDraw, new Float32Array(0)); dirty = true; }
-    if (dirty) { render(); dirty = false; frames++; }
+    if (world.debris.bits.length) { world.debris.step(dt); setMesh(debrisDraw, world.debris.mesh().floats); }
+    else if (debrisDraw.count) setMesh(debrisDraw, new Float32Array(0));
+    render(); frames++;
     if (t - last > 500) { fps = (frames * 1000) / (t - last); frames = 0; last = t; }
-    hud.textContent = `${draws()} meshes · ${st.uniqueTris.toLocaleString()} unique tris · ${st.drawnTris.toLocaleString()} drawn · built in ${st.buildMs} ms${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
+    const s = world.stats();
+    hud.textContent = `${s.chunks} chunks · ${s.boxes.toLocaleString()} boxes · ${Math.round(s.tris).toLocaleString()} tris (${Math.round(visible).toLocaleString()} in view) · grid ${s.floorCm} cm · built in ${s.buildMs} ms${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
     requestAnimationFrame(loop);
   };
-  const draws = () => shared.size + own.size;
 
   refresh();
-  render(); dirty = false;
-  const api = { world, player, act, setMode: (m: "walk" | "orbit") => { mode = m; refresh(); }, step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); render(); } };
-  Object.assign(window, { __stats: st, __farm: api, __ready: true });
+  render();
+  const api = { world, player, begin, commit, updateGhost, setFloor, setDepth, get draft() { return draft; },
+    setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
+    step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
+  Object.assign(window, { __farm: api, __ready: true });
   requestAnimationFrame(loop);
 }
 
