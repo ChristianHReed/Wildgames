@@ -9,6 +9,8 @@
  * Units are metres, y is up. The house stands at the origin with its porch facing +z.
  */
 import type { Placement } from "../voxelcore";
+import type { Stuff } from "../shellcore";
+import { builtHouse, builtTruck } from "./structures";
 
 /** colour steps per channel for every model (more than the default 7 so greens and golds stay distinct) */
 export const STEPS = 15;
@@ -36,16 +38,36 @@ function rng(seed: number) {
 // ───────────────────────── triangle-list builder ─────────────────────────
 
 /**
- * Collects triangles for `voxelize`. Quads are cut into pieces no longer than `maxEdge`, because
- * voxelize caps its samples per triangle edge at 160 (edges longer than 64 cubes would leave holes).
+ * Collects triangles for `voxelize` and for drawing. A quad stays one quad however big it is (a wall is two
+ * triangles, not a grid of tiles): `voxelize` samples long triangles as finely as they need, and a thing only
+ * turns into small pieces where it is broken. (The number passed in used to cut quads into tiles; it is unused.)
  * Boxes are pulled in by EPS on every side so a box from 0 to 0.3 fills exactly 0.3/u cubes.
  */
 const EPS = 0.001;
-class Tris {
+export class Tris {
   a: number[] = [];
-  constructor(public maxEdge = 0.8) {}
+  readonly maxEdge = Infinity;
+  /**
+   * A built thing (`built`) also keeps what it is made of, piece by piece (`vol`, so its rooms and cavities stay
+   * hollow when it breaks), and which triangles nobody sees while it is whole (`hid`: those drawn while `hide`
+   * is on, so the studs inside a wall are not drawn until the wall is opened).
+   */
+  vol: Stuff[] = []; hid: number[] = []; own: number[] = []; hide = false;
+  constructor(_tile?: number, public built = false) {}
   tri(p: V3, q: V3, r: V3, c: RGB) {
     this.a.push(p[0], p[1], p[2], c[0], c[1], c[2], q[0], q[1], q[2], c[0], c[1], c[2], r[0], r[1], r[2], c[0], c[1], c[2]);
+    if (this.built) { this.hid.push(this.hide ? 1 : 0); this.own.push(this.vol.length - 1); } // (the piece it is a face of)
+  }
+  private stuff(c: V3, a: V3, b: V3, n: V3, h: V3, k: 0 | 1 | 2, rgb: RGB) {
+    if (this.built) this.vol.push({ c: [...c], a: [...a], b: [...b], n: [...n], h: [...h], k, rgb: [...rgb] });
+  }
+  /** a box turned any way: middle c, unit axes a, b, n and half sizes h along them */
+  obox(c: V3, a: V3, b: V3, n: V3, h: V3, col: RGB) {
+    const P = (i: number, j: number, k: number): V3 => [0, 1, 2].map((x) => c[x]! + a[x]! * h[0] * i + b[x]! * h[1] * j + n[x]! * h[2] * k) as unknown as V3;
+    this.stuff(c, a, b, n, h, 0, col);
+    this.quad(P(-1, -1, -1), P(1, -1, -1), P(1, 1, -1), P(-1, 1, -1), col); this.quad(P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1), col);
+    this.quad(P(-1, -1, -1), P(1, -1, -1), P(1, -1, 1), P(-1, -1, 1), col); this.quad(P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1), col);
+    this.quad(P(-1, -1, -1), P(-1, 1, -1), P(-1, 1, 1), P(-1, -1, 1), col); this.quad(P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), P(1, -1, 1), col);
   }
   /** p0..p3 in order around the quad */
   quad(p0: V3, p1: V3, p2: V3, p3: V3, c: RGB) {
@@ -62,6 +84,7 @@ class Tris {
     }
   }
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: RGB, top: RGB = c) {
+    this.stuff([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], [1, 0, 0], [0, 1, 0], [0, 0, 1], [Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, Math.abs(z1 - z0) / 2], 0, c);
     x0 += EPS; y0 += EPS; z0 += EPS; x1 -= EPS; y1 -= EPS; z1 -= EPS;
     this.quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], top);
     this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], c);
@@ -78,6 +101,7 @@ class Tris {
       const lx = poleX ? rx * Math.cos(th) : rx * Math.sin(th) * Math.cos(ph), ly = poleX ? ry * Math.sin(th) * Math.cos(ph) : ry * Math.cos(th), lz = rz * Math.sin(th) * Math.sin(ph);
       return [cx + lx * c + lz * s, cy + ly, cz - lx * s + lz * c];
     };
+    this.stuff([cx, cy, cz], [c, 0, -s], [0, 1, 0], [s, 0, c], [rx, ry, rz], 2, col(0.5, 0.5));
     for (let i = 0; i < nl; i++) for (let j = 0; j < seg; j++) {
       const k = col((i + 0.5) / nl, (j + 0.5) / seg);
       this.tri(P(i, j), P(i + 1, j), P(i + 1, j + 1), k);
@@ -91,6 +115,8 @@ class Tris {
       return axis === "x" ? [cx + t, cy + u, cz + v] : axis === "y" ? [cx + u, cy + t, cz + v] : [cx + u, cy + v, cz + t];
     };
     const h = len / 2;
+    const ax: V3 = axis === "x" ? [1, 0, 0] : axis === "y" ? [0, 1, 0] : [0, 0, 1], au: V3 = axis === "x" ? [0, 1, 0] : [1, 0, 0], av: V3 = axis === "z" ? [0, 1, 0] : [0, 0, 1];
+    this.stuff([cx, cy, cz], au, av, ax, [r, r, h], 1, side);
     for (let j = 0; j < seg; j++) {
       const a0 = (j / seg) * Math.PI * 2, a1 = ((j + 1) / seg) * Math.PI * 2;
       this.quad(pt(-h, a0, r), pt(-h, a1, r), pt(h, a1, r), pt(h, a0, r), side);
@@ -105,6 +131,8 @@ class Tris {
     let e1 = [w[1]! * h[2]! - w[2]! * h[1]!, w[2]! * h[0]! - w[0]! * h[2]!, w[0]! * h[1]! - w[1]! * h[0]!];
     const n1 = Math.hypot(e1[0]!, e1[1]!, e1[2]!); e1 = e1.map((v) => v / n1);
     const e2 = [w[1]! * e1[2]! - w[2]! * e1[1]!, w[2]! * e1[0]! - w[0]! * e1[2]!, w[0]! * e1[1]! - w[1]! * e1[0]!];
+    const rm = (ra + rb) / 2;
+    this.stuff([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], e1 as unknown as V3, e2 as unknown as V3, w as unknown as V3, [rm, rm, L / 2], 1, c);
     const ring = (o: V3, r: number, t: number): V3 => [o[0] + (Math.cos(t) * e1[0]! + Math.sin(t) * e2[0]!) * r, o[1] + (Math.cos(t) * e1[1]! + Math.sin(t) * e2[1]!) * r, o[2] + (Math.cos(t) * e1[2]! + Math.sin(t) * e2[2]!) * r];
     for (let j = 0; j < seg; j++) {
       const t0 = (j / seg) * Math.PI * 2, t1 = ((j + 1) / seg) * Math.PI * 2;
@@ -132,7 +160,9 @@ class Tris {
  * out a part on coarser grids, where it would only be noise (grass tufts and flowers are one cell each). A smooth
  * part keeps its triangles for drawing and only its cells for walking into and aiming at, until it is hit.
  */
-export type Part = { tris: number[]; solid: boolean; soft?: boolean; detail?: number; maxFloor?: number; smooth?: boolean;
+export type Part = { tris: number[]; solid: boolean;
+  /** a built thing: what it is made of, piece by piece, and what is drawn while it is whole (see Tris) */
+  vol?: Stuff[]; hid?: number[]; soft?: boolean; detail?: number; maxFloor?: number; smooth?: boolean;
   /** only cells (to walk into and aim at), drawn and broken by another part of the kind */
   cellsOnly?: boolean;
   /** only drawn and broken (one shell for a kind made of several parts, so they hold each other up), no cells */
@@ -143,7 +173,7 @@ const smooth = (t: Tris): Part => ({ tris: t.a, solid: true, smooth: true });
 
 // ───────────────────────── palette ─────────────────────────
 
-const C = {
+export const C = {
   grassA: hex("#6aa84f"), grassB: hex("#5b9a43"), grassC: hex("#7bb85a"),
   soil: hex("#6b4a2f"), furrow: hex("#553a24"), path: hex("#a4895f"), gravel: hex("#9a9384"),
   water: hex("#3d7cc4"), sand: hex("#cdb57d"), sandDark: hex("#b39a63"), pebble: hex("#8f8a7c"),
@@ -229,75 +259,6 @@ export function groundColor(x: number, z: number): RGB {
 
 // ───────────────────────── models ─────────────────────────
 
-function farmhouse(): Part[] {
-  const t = new Tris(0.6), at = new Tris(0.6), pt = new Tris(0.6), W = 3.5, D = 2.5, Y0 = 0.3, H = 3.3, RIDGE = 5.3;
-  at.box(-W - 0.1, -0.2, -D - 0.1, W + 0.1, Y0, D + 0.1, C.stone);
-  // clapboard siding: alternating bands
-  for (let y = Y0, i = 0; y < H - 1e-6; y += 0.3, i++) t.box(-W, y, -D, W, y + 0.3, D, i % 2 ? C.sidingB : C.siding);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) t.box(sx * W - 0.1, Y0, sz * D - 0.1, sx * W + 0.1, H - 0.2, sz * D + 0.1, C.trim);
-
-  // anything stuck onto a wall: a = along the wall, n = out from the wall face
-  type Side = "+z" | "-z" | "+x" | "-x";
-  const onWall = (s: Side, a0: number, a1: number, y0: number, y1: number, n0: number, n1: number, c: RGB) => {
-    if (s === "+z") at.box(a0, y0, D + n0, a1, y1, D + n1, c);
-    else if (s === "-z") at.box(a0, y0, -D - n1, a1, y1, -D - n0, c);
-    else if (s === "+x") at.box(W + n0, y0, a0, W + n1, y1, a1, c);
-    else at.box(-W - n1, y0, a0, -W - n0, y1, a1, c);
-  };
-  const windowAt = (s: Side, a: number, y0 = 1.3, y1 = 2.5, w = 1.0, shutters = true) => {
-    const h = w / 2;
-    onWall(s, a - h, a + h, y0, y1, 0, 0.1, C.glass);
-    onWall(s, a - h - 0.1, a + h + 0.1, y1, y1 + 0.1, 0, 0.2, C.trim);
-    onWall(s, a - h - 0.2, a + h + 0.2, y0 - 0.1, y0, 0, 0.3, C.trim); // sill
-    onWall(s, a - h - 0.1, a - h, y0, y1, 0, 0.2, C.trim);
-    onWall(s, a + h, a + h + 0.1, y0, y1, 0, 0.2, C.trim);
-    onWall(s, a - 0.05, a + 0.05, y0, y1, 0, 0.15, C.trim); // mullion
-    if (shutters) { onWall(s, a - h - 0.5, a - h - 0.1, y0, y1, 0, 0.1, C.shutter); onWall(s, a + h + 0.1, a + h + 0.5, y0, y1, 0, 0.1, C.shutter); }
-  };
-  windowAt("+z", -2.2); windowAt("+z", 2.2); windowAt("-z", -1.8); windowAt("-z", 1.8); windowAt("-z", 0, 1.6, 2.4, 0.6, false);
-  windowAt("+x", -0.9); windowAt("+x", 0.9); windowAt("-x", 0);
-  // front door
-  onWall("+z", -0.5, 0.5, Y0, 2.5, 0, 0.1, C.door);
-  onWall("+z", -0.6, 0.6, 2.5, 2.6, 0, 0.2, C.trim);
-  onWall("+z", -0.6, -0.5, Y0, 2.5, 0, 0.2, C.trim);
-  onWall("+z", 0.5, 0.6, Y0, 2.5, 0, 0.2, C.trim);
-  onWall("+z", 0.3, 0.4, 1.3, 1.4, 0.1, 0.2, C.chrome);
-
-  // porch: deck, step, posts, railing, shed roof
-  pt.box(-2.1, 0, D, 2.1, Y0, D + 1.8, C.wood);
-  pt.box(-0.7, 0, D + 1.8, 0.7, 0.15, D + 2.2, C.woodDark);
-  for (const x of [-2.0, -0.8, 0.8, 2.0]) pt.box(x - 0.08, Y0, D + 1.6, x + 0.08, 2.5, D + 1.76, C.trim);
-  for (const [a0, a1] of [[-2.0, -0.8], [0.8, 2.0]] as const) { pt.box(a0, 1.1, D + 1.64, a1, 1.2, D + 1.72, C.trim); pt.box(a0, 0.4, D + 1.64, a1, 0.5, D + 1.72, C.trim); }
-  const pr = (zz: number) => 2.95 - (zz - D) * 0.18;
-  for (let i = 0; i < 8; i++) {
-    const za = D + (i * 2.2) / 8, zb = D + ((i + 1) * 2.2) / 8, c = i % 2 ? C.roofB : C.roofA;
-    for (const dy of [0, -0.12]) pt.quad([-2.3, pr(za) + dy, za], [2.3, pr(za) + dy, za], [2.3, pr(zb) + dy, zb], [-2.3, pr(zb) + dy, zb], c);
-  }
-
-  // gable roof (ridge along x) as shingle strips, with the gable ends filled in
-  const slope = (RIDGE - H) / D, OV = 0.45;
-  const roofY = (zz: number) => RIDGE - Math.abs(zz) * slope;
-  const N = 12;
-  for (const s of [-1, 1]) for (let i = 0; i < N; i++) {
-    const za = (s * (i * (D + OV))) / N, zb = (s * ((i + 1) * (D + OV))) / N, c = i % 2 ? C.roofB : C.roofA;
-    for (const dy of [0.02, -0.14]) at.quad([-W - OV, roofY(za) + dy, za], [W + OV, roofY(za) + dy, za], [W + OV, roofY(zb) + dy, zb], [-W - OV, roofY(zb) + dy, zb], c);
-    for (const x of [-W - OV, W + OV]) at.quad([x, roofY(za) + 0.02, za], [x, roofY(zb) + 0.02, zb], [x, roofY(zb) - 0.14, zb], [x, roofY(za) - 0.14, za], C.roofB);
-  }
-  at.box(-W - OV, RIDGE - 0.05, -0.15, W + OV, RIDGE + 0.15, 0.15, C.roofB); // ridge cap
-  for (const x of [-W + 0.05, W - 0.05]) {
-    for (let k = 0; k < 6; k++) { // filled gable triangle, sampled as a stack of thin quads so it stays solid
-      const R = RIDGE - 0.2, y0 = H + ((R - H) * k) / 6, y1 = H + ((R - H) * (k + 1)) / 6, z0 = (R - y0) / slope, z1 = (R - y1) / slope; // kept under the roof slab
-      t.quad([x, y0, -z0], [x, y0, z0], [x, y1, z1], [x, y1, -z1], k % 2 ? C.sidingB : C.siding);
-    }
-  }
-  for (const s of [1, -1]) at.box(s * W - (s > 0 ? -0.0 : 0.1), 3.75, -0.3, s * W + (s > 0 ? 0.1 : 0), 4.35, 0.3, C.glass); // attic windows
-  // chimney
-  at.box(1.7, 3.6, -1.5, 2.3, 6.0, -0.9, C.brick);
-  at.box(1.6, 6.0, -1.6, 2.4, 6.2, -0.8, C.brickDark);
-  // the wall body is filled solid; things stuck onto it (roof, windows, porch) must not be, or the fill would close them in
-  return [part(t, true), part(at, false), part(pt, false)];
-}
-
 /** a tall spruce: a bare lower trunk, then many ragged tiers that shrink to a spike */
 function spruce(seed: number, tall: number): Part[] {
   const r = rng(seed), t = new Tris(0.6), H = 7.4 * tall, tiers = 8;
@@ -367,44 +328,6 @@ function birch(seed: number, stems: number): Part[] {
     cluster(p, 0.45 + r() * 0.15);
   }
   return [part(bark, false), part(leaf, true, false, 0.2)];
-}
-
-function truck(): Part[] {
-  // pickup, nose toward +x, centred on the origin, wheels on y=0
-  const t = new Tris(0.4), Z = 0.95;
-  t.box(-2.4, 0.38, -0.7, 2.3, 0.62, 0.7, C.chassis);
-  // hood + front
-  t.box(1.25, 0.62, -Z, 2.45, 1.2, Z, C.truck);
-  t.box(2.45, 0.62, -0.75, 2.55, 1.08, 0.75, C.chassis); // grille
-  for (const s of [-1, 1]) t.box(2.4, 0.9, s * 0.8 - 0.14, 2.58, 1.08, s * 0.8 + 0.14, C.lightW);
-  t.box(2.45, 0.42, -Z, 2.7, 0.62, Z, C.chrome); // bumper
-  // cab
-  t.box(-0.25, 0.62, -Z, 1.25, 1.3, Z, C.truck);
-  t.box(-0.15, 1.3, -Z + 0.07, 1.15, 1.9, Z - 0.07, C.cabGlass);
-  for (const s of [-1, 1]) t.box(1.1, 1.3, s > 0 ? Z - 0.14 : -Z, 1.28, 1.9, s > 0 ? Z : -Z + 0.14, C.truck); // A pillars (windshield between)
-  t.box(-0.25, 1.3, -Z, -0.1, 1.9, Z, C.truck); // back of cab
-  t.box(0.45, 1.3, -Z, 0.55, 1.9, Z, C.truck); // B pillar
-  t.box(-0.25, 1.9, -Z, 1.28, 2.0, Z, C.truck); // roof
-  t.box(0.0, 1.0, Z, 0.2, 1.05, Z + 0.06, C.chrome); // door handles
-  t.box(0.0, 1.0, -Z - 0.06, 0.2, 1.05, -Z, C.chrome);
-  // bed
-  t.box(-2.45, 0.62, -Z, -0.3, 0.75, Z, C.truckDark);
-  for (const s of [-1, 1]) t.box(-2.45, 0.75, s > 0 ? Z - 0.1 : -Z, -0.3, 1.25, s > 0 ? Z : -Z + 0.1, C.truck);
-  t.box(-2.45, 0.75, -Z, -2.35, 1.25, Z, C.truck); // tailgate
-  t.box(-0.4, 0.75, -Z, -0.3, 1.25, Z, C.truck);
-  for (const s of [-1, 1]) t.box(-2.5, 1.0, s * 0.8 - 0.12, -2.44, 1.2, s * 0.8 + 0.12, C.lightR);
-  t.box(-2.65, 0.42, -Z, -2.45, 0.6, Z, C.chrome);
-  // a square hay bale and a crate of melons in the bed
-  t.box(-2.25, 0.75, -0.8, -1.25, 1.35, 0.1, C.hay, C.hayEnd);
-  t.box(-1.15, 0.75, -0.2, -0.5, 1.05, 0.8, C.wood);
-  for (const [x, z] of [[-0.98, 0.1], [-0.66, 0.1], [-0.82, 0.45]] as const)
-    t.ellipsoid(x, 1.12, z, 0.17, 0.12, 0.13, 0, 12, (_l, lon) => (Math.floor(lon * 8) % 2 ? C.melonDark : C.melonLight), true);
-  // wheel arches + wheels
-  for (const x of [-1.55, 1.75]) for (const s of [-1, 1]) {
-    t.cylinder("z", x, 0.42, s * 0.8, 0.42, 0.32, 16, C.tire);
-    t.cylinder("z", x, 0.42, s * 0.97, 0.2, 0.04, 12, C.hub);
-  }
-  return [smooth(t)];
 }
 
 /**
@@ -548,8 +471,8 @@ export function farmKinds(): Kind[] {
   const add = (name: string, parts: Part[], at: Placement[]) => kinds.push({ name, parts, at });
   const at = (x: number, z: number, yaw = 0, scale = 1, dy = 0): Placement => ({ x, y: heightAt(x, z) + dy, z, yaw, scale });
 
-  add("farmhouse", farmhouse(), [at(0, 0)]);
-  add("truck", truck(), [at(5.6, 0.6, -Math.PI / 2 + 0.18)]);
+  add("farmhouse", builtHouse(), [at(0, 0)]);
+  add("truck", builtTruck(), [at(5.6, 0.6, -Math.PI / 2 + 0.18)]);
 
   // crops: patches tiled on a 2 m grid. Wheat only turns by 180° so rows stay aligned.
   // wheat: every 2 m patch is its own, so the field's heights and colours flow across it
