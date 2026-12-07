@@ -111,3 +111,9 @@ Measured in Node 22 (`npm run stats`), on top of the hidden-block pass above:
 - **Scene quads stay whole**: `Tris.quad` used to tile every quad into ≤0.3–0.8 m pieces because `voxelize` capped its samples per edge. The cap is gone (a long triangle just gets more samples), so a wall or a truck panel is two triangles. Cells are identical (same box count).
 - **Broken pieces keep their shape**: smooth things now throw `chunkOf` pieces: the piece's own bit of the real surface, closed by flat sides where it was cut from the thing's stuff. A bit of a round bale flies as a curved wedge, not a cube. They cost more triangles than a cube (~36 on average instead of 12), still capped by `Chunks.maxTris`.
 - What is left is mostly the scene's own detail: birches ~146k, melons ~59k, meadow ~75k, wheat ~66k. Those come from many small leaf clusters, stalks and flowers, not from tiling.
+
+## Crops of single stalks
+
+- Wheat ~169k triangles, meadow ~140k (was ~75k as boxes), melons ~84k (was ~59k). The total at 10 cm is ~680k.
+- A cut through a 1x1 m patch of wheat takes ~35 ms in Node and drops ~84 stalks (~1.3k triangles), which lie still within a second. Toppling stalks cost almost nothing to step, and they stay for 14–20 s.
+- Crop cells are cleared by checking the stalk lines near the cut (`Field.stuffNear`), not the shell.

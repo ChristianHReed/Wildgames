@@ -141,6 +141,15 @@ export class Tris {
       this.tri(b, ring(b, rb, t0), ring(b, rb, t1), c);
     }
   }
+  /** a thin prism of 3 sides from a to b (radius ra at a, rb at b), turned by `spin`; a cap at b if asked */
+  prism(a: V3, b: V3, ra: number, rb: number, spin: number, c: RGB, cap: boolean) {
+    const P = (o: V3, rr: number, k: number): V3 => { const q = spin + (k * Math.PI * 2) / 3; return [o[0] + Math.cos(q) * rr, o[1], o[2] + Math.sin(q) * rr]; };
+    for (let k = 0; k < 3; k++) {
+      const A = P(a, ra, k), B = P(a, ra, k + 1), Cc = P(b, rb, k + 1), D = P(b, rb, k);
+      this.tri(A, B, Cc, c); this.tri(A, Cc, D, c);
+    }
+    if (cap) this.tri(P(b, rb, 0), P(b, rb, 1), P(b, rb, 2), c);
+  }
   /** upright cone (base at y0) */
   cone(cx: number, y0: number, cz: number, r: number, h: number, seg: number, c: RGB, rnd?: () => number) {
     for (let j = 0; j < seg; j++) {
@@ -166,7 +175,11 @@ export type Part = { tris: number[]; solid: boolean;
   /** only cells (to walk into and aim at), drawn and broken by another part of the kind */
   cellsOnly?: boolean;
   /** only drawn and broken (one shell for a kind made of several parts, so they hold each other up), no cells */
-  shellOnly?: boolean };
+  shellOnly?: boolean;
+  /** a crop of single stalks: each is cut on its own and what is above the cut topples over (see farm/stalks.ts) */
+  stalks?: Stalk[] };
+/** one stalk of a crop: its triangles in the part (floats from..to of `tris`), and the line it stands along */
+export type Stalk = { from: number; to: number; base: V3; top: V3 };
 const part = (t: Tris, solid: boolean, soft = false, detail = 0, maxFloor = Infinity): Part => ({ tris: t.a, solid, soft, detail, maxFloor });
 /** a smooth part: drawn as its own triangles while whole, broken into grid-sized pieces where it is hit (shellcore) */
 const smooth = (t: Tris): Part => ({ tris: t.a, solid: true, smooth: true });
@@ -193,13 +206,13 @@ export const C = {
   oakD: hex("#5c9c3c"),
   headC: hex("#efd27c"), headD: hex("#c99a36"), headGreen: hex("#b8b35a"),
   tuftA: hex("#5fa03c"), tuftB: hex("#4c8c33"), tuftC: hex("#7ab44d"), tuftD: hex("#93c25c"),
-  daisy: hex("#f5f2e6"), buttercup: hex("#f3cd30"), clover: hex("#a46fd2"), poppy: hex("#d9412c"), cornflower: hex("#5b7ddb"), pink: hex("#e98bb6"),
+  daisy: hex("#f5f2e6"), buttercup: hex("#f3cd30"), clover: hex("#a46fd2"), poppy: hex("#d9412c"), cornflower: hex("#5b7ddb"), pink: hex("#e98bb6"), eye: hex("#f0b51e"), eyeDark: hex("#3d2c1c"),
 };
 
 /** what moves in the wind: stalks bend from the ground up, leaves drift a little (the renderer reads these by colour) */
 export const SWAY = {
   stalk: () => [C.stalk, C.stalkLow, C.headA, C.headB, C.headC, C.headD, C.headGreen, C.tuftA, C.tuftB, C.tuftC, C.tuftD,
-    C.daisy, C.buttercup, C.clover, C.poppy, C.cornflower, C.pink],
+    C.daisy, C.buttercup, C.clover, C.poppy, C.cornflower, C.pink, C.eye, C.eyeDark],
   leaf: () => [C.oakA, C.oakB, C.oakC, C.oakD, C.birchLeaf, C.birchLeafA, C.birchLeafB, C.birchLeafC, C.birchGold],
 };
 
@@ -338,16 +351,7 @@ function birch(seed: number, stems: number): Part[] {
  */
 function wheatPatch(cx: number, cz: number): Part[] {
   const r = rng(Math.floor(cx * 131 + cz * 71 + 9999)), t = new Tris(0.5);
-  const heads = [C.headD, C.headB, C.headA, C.headA, C.headC], N = 16, step = 2 / N;
-  /** a prism of 3 sides from a to b, radius ra at a and rb at b, turned by `spin`; caps if asked */
-  const prism = (a: V3, b: V3, ra: number, rb: number, spin: number, c: RGB, caps: boolean) => {
-    const P = (o: V3, rr: number, k: number): V3 => { const q = spin + (k * Math.PI * 2) / 3; return [o[0] + Math.cos(q) * rr, o[1], o[2] + Math.sin(q) * rr]; };
-    for (let k = 0; k < 3; k++) {
-      const A = P(a, ra, k), B = P(a, ra, k + 1), Cc = P(b, rb, k + 1), D = P(b, rb, k);
-      t.tri(A, B, Cc, c); t.tri(A, Cc, D, c);
-    }
-    if (caps) t.tri(P(a, ra, 0), P(a, ra, 1), P(a, ra, 2), c);
-  };
+  const heads = [C.headD, C.headB, C.headA, C.headA, C.headC], N = 16, step = 2 / N, stalks: Stalk[] = [];
   for (let gk = 1; gk < N; gk++) for (let gi = 0; gi < N; gi++) { // row 0 is the tramline
     for (let n = 0; n < (r() < 0.55 ? 2 : 1); n++) { // one or two stalks a cell, about 50 a square metre
       const x = -1 + (gi + 0.15 + r() * 0.7) * step, z = -1 + (gk + 0.15 + r() * 0.7) * step, wx = cx + x, wz = cz + z;
@@ -358,11 +362,13 @@ function wheatPatch(cx: number, cz: number): Part[] {
       const lean = 0.04 + r() * 0.07, dir = noise(wx * 0.3, wz * 0.3, 29) * 2.5 + r() * 1.2, spin = r() * 2;
       const tx = x + Math.cos(dir) * lean, tz = z + Math.sin(dir) * lean, head = nh < 0.3 && r() < 0.5 ? C.headGreen : heads[Math.min(4, Math.floor(n2 * 2.2 + r() * 2.2))]!;
       const ear = 0.13 + r() * 0.06, hx = x + (tx - x) * ((h - ear) / h), hz = z + (tz - z) * ((h - ear) / h);
-      prism([x, 0, z], [hx, h - ear, hz], 0.009, 0.007, spin, r() < 0.3 ? C.stalkLow : C.stalk, false);
-      prism([hx, h - ear, hz], [tx, h, tz], 0.015, 0.007, spin, head, true);
+      const from = t.a.length;
+      t.prism([x, 0, z], [hx, h - ear, hz], 0.009, 0.007, spin, r() < 0.3 ? C.stalkLow : C.stalk, false);
+      t.prism([hx, h - ear, hz], [tx, h, tz], 0.015, 0.007, spin, head, true);
+      stalks.push({ from, to: t.a.length, base: [x, 0, z], top: [tx, h, tz] });
     }
   }
-  return [part(t, true, true)];
+  return [{ ...part(t, true, true), stalks }];
 }
 
 /** open ground that is meadow, not yard, track, pond, fields or forest */
@@ -372,48 +378,88 @@ function meadowCell(x: number, z: number) {
 }
 
 /**
- * 2x2 m of meadow at (cx, cz): grass tufts one to three cells tall and flowers on stems, in drifts of one
- * colour (daisies here, poppies there). Only on the 10 cm grid: a coarser grid would turn each into a block.
+ * 2x2 m of meadow at (cx, cz), built like the wheat: grass in tufts of single blades, and flowers on single
+ * stems with a flat head of petals round an eye, in drifts of one colour (daisies here, poppies there). Every
+ * blade and stem is a stalk of its own, so a cut topples each one. Only on the 10 cm grid.
  */
 function meadowPatch(cx: number, cz: number): Part[] {
-  const r = rng(Math.floor(cx * 197 + cz * 53 + 4242)), t = new Tris(0.3);
+  const r = rng(Math.floor(cx * 197 + cz * 53 + 4242)), t = new Tris(0.3), stalks: Stalk[] = [];
   const tufts = [C.tuftA, C.tuftB, C.tuftC, C.tuftD], flowers = [C.daisy, C.buttercup, C.poppy, C.clover, C.cornflower, C.pink];
+  /** a blade of grass: two crossed tapering strips, 4 triangles */
+  const blade = (x: number, z: number, h: number, dx: number, dz: number, w: number, c: RGB) => {
+    const from = t.a.length, tx = x + dx, tz = z + dz, mx = x + dx * 0.4, mz = z + dz * 0.4, my = h * 0.55;
+    for (const [ax, az] of [[w, 0], [0, w]] as const) {
+      t.tri([x - ax, 0, z - az], [x + ax, 0, z + az], [mx + ax * 0.6, my, mz + az * 0.6], c);
+      t.tri([x - ax, 0, z - az], [mx + ax * 0.6, my, mz + az * 0.6], [tx, h, tz], c);
+    }
+    stalks.push({ from, to: t.a.length, base: [x, 0, z], top: [tx, h, tz] });
+  };
   for (let gk = 0; gk < 20; gk++) for (let gi = 0; gi < 20; gi++) {
     const x0 = -1 + gi * 0.1, z0 = -1 + gk * 0.1, wx = cx + x0 + 0.05, wz = cz + z0 + 0.05;
     if (!meadowCell(wx, wz)) continue;
     const m = noise(wx * 0.35, wz * 0.35, 31), fl = noise(wx * 0.8, wz * 0.8, 37), hue = noise(wx * 0.18, wz * 0.18, 41);
-    const v = r();
-    if (v < 0.03 + 0.12 * m) {
-      const h = 0.1 * (1 + Math.floor(r() * (1 + 1.6 * m)));
-      t.box(x0, 0, z0, x0 + 0.1, h, z0 + 0.1, tufts[Math.floor(r() * 4)]!);
-    } else if (v < 0.03 + 0.12 * m + 0.14 * fl * fl) {
-      const h = 0.1 * (1 + Math.floor(r() * 1.6)), f = flowers[Math.min(5, Math.floor(hue * 5.5 + (r() - 0.5) * 1.4 + 0.5) % 6)]!;
-      t.box(x0, 0, z0, x0 + 0.1, h, z0 + 0.1, C.tuftB);
-      t.box(x0, h, z0, x0 + 0.1, h + 0.1, z0 + 0.1, f);
+    const v = r(), x = x0 + 0.02 + r() * 0.06, z = z0 + 0.02 + r() * 0.06;
+    if (v < 0.06 + 0.22 * m) { // a tuft: 3 to 5 blades leaning out from one spot
+      const n = 3 + Math.floor(r() * 3), hh = 0.12 + r() * (0.12 + 0.25 * m), c = tufts[Math.floor(r() * 4)]!;
+      for (let b = 0; b < n; b++) {
+        const a = (b / n) * Math.PI * 2 + r() * 0.8, h = hh * (0.6 + r() * 0.5), lean = h * (0.15 + r() * 0.35);
+        blade(x + Math.cos(a) * 0.01, z + Math.sin(a) * 0.01, h, Math.cos(a) * lean, Math.sin(a) * lean, 0.007 + r() * 0.004, r() < 0.3 ? tufts[Math.floor(r() * 4)]! : c);
+      }
+    } else if (v < 0.06 + 0.22 * m + 0.24 * fl * fl) { // a flower: a stem, a ring of petals, an eye
+      const h = 0.2 + r() * 0.28, f = flowers[Math.min(5, Math.floor(hue * 5.5 + (r() - 0.5) * 1.4 + 0.5) % 6)]!;
+      const lean = 0.02 + r() * 0.05, a = r() * Math.PI * 2, tx = x + Math.cos(a) * lean, tz = z + Math.sin(a) * lean;
+      const R = f === C.clover ? 0.035 : 0.045 + r() * 0.02, tilt = 0.25, from = t.a.length;
+      t.prism([x, 0, z], [tx, h, tz], 0.006, 0.005, r() * 2, C.tuftB, false);
+      const ring = (k: number, rr: number): V3 => { const q = (k / 5) * Math.PI * 2 + a; return [tx + Math.cos(q) * rr, h + Math.sin(q) * rr * tilt + 0.004, tz + Math.sin(q) * rr]; };
+      const eye: V3 = [tx, h + 0.016, tz];
+      for (let k = 0; k < 5; k++) { // five petals, each a point between two notches
+        const tip = ring(k + 0.5, R), l = ring(k, R * 0.45), rr = ring(k + 1, R * 0.45);
+        t.tri(eye, l, tip, f); t.tri(eye, tip, rr, f);
+      }
+      t.prism([tx, h + 0.004, tz], eye, 0.013, 0.005, a, f === C.daisy || f === C.cornflower ? C.eye : C.eyeDark, false);
+      stalks.push({ from, to: t.a.length, base: [x, 0, z], top: [tx, h + 0.014, tz] });
     }
   }
-  return [part(t, false, true, 0, 0.1)];
+  return [{ ...part(t, false, true, 0, 0.1), stalks }];
 }
 
+/**
+ * 2x2 m of watermelons: two plants, each from one root, sending out single vines that wander over the soil.
+ * Along each vine grow lobed leaves on short stalks and the odd yellow flower; a striped watermelon lies on
+ * the ground by some of the vines.
+ */
 function melonPatch(seed: number): Part[] {
-  // 2x2 m with two vine rows; each row grows leaves and one or two striped watermelons
-  const r = rng(seed), t = new Tris(0.4), u = 0.05;
-  for (const zc of [-0.5, 0.5]) {
-    let z = zc;
-    for (let x = -1; x < 1 - 1e-6; x += 0.1) {
-      z = Math.max(zc - 0.2, Math.min(zc + 0.2, z + (r() - 0.5) * 0.1));
-      const zz = Math.round(z / u) * u;
-      t.box(x, 0.05, zz - 0.05, x + 0.1, 0.1, zz + 0.05, C.vine);
-      if (r() < 0.75) {
-        const lx = x + (r() - 0.5) * 0.2, lz = zz + (r() - 0.5) * 0.5, s = 0.1 + r() * 0.08;
-        t.box(lx - s, 0.05, lz - s, lx + s, 0.1 + (r() < 0.5 ? 0.05 : 0.1), lz + s, r() < 0.5 ? C.leafA : C.leafB);
-      }
-      if (r() < 0.06) t.box(x, 0.1, zz, x + 0.05, 0.15, zz + 0.05, C.flower);
+  const r = rng(seed), t = new Tris(0.4);
+  /** a lobed leaf lying open over the vine at (x, z), facing `a`, about s across */
+  const leaf = (x: number, z: number, a: number, s: number, c: RGB) => {
+    const y = 0.05 + r() * 0.05, mid: V3 = [x + Math.cos(a) * s * 0.3, y, z + Math.sin(a) * s * 0.3];
+    t.prism([x, 0.015, z], mid, 0.004, 0.003, a, C.vine, false); // its stalk
+    for (let k = -2; k <= 2; k++) { // five lobes, the middle one longest, the blade tipped up a little
+      const q = a + k * 0.55, len = s * (k === 0 ? 1 : Math.abs(k) === 1 ? 0.85 : 0.6), w = 0.22;
+      const tip: V3 = [mid[0] + Math.cos(q) * len, y + len * 0.12, mid[2] + Math.sin(q) * len];
+      const l: V3 = [mid[0] + Math.cos(q - w) * len * 0.55, y + len * 0.06, mid[2] + Math.sin(q - w) * len * 0.55];
+      const rr: V3 = [mid[0] + Math.cos(q + w) * len * 0.55, y + len * 0.06, mid[2] + Math.sin(q + w) * len * 0.55];
+      t.tri(mid, l, tip, c); t.tri(mid, tip, rr, c);
     }
-    const count = r() < 0.5 ? 1 : 2;
-    for (let m = 0; m < count; m++) {
-      const mx = -0.6 + (m + r() * 0.6) * (1.2 / count), yaw = (r() - 0.5) * 0.8, big = 0.85 + r() * 0.3;
-      t.ellipsoid(mx, 0.05 + 0.2 * big, zc + (r() - 0.5) * 0.2, 0.32 * big, 0.2 * big, 0.21 * big, yaw, 16, (_lat, lon) => (Math.floor(lon * 8) % 2 ? C.melonDark : C.melonLight), true);
+  };
+  for (const [rx, rz] of [[-0.45, -0.5], [0.45, 0.5]] as const) {
+    const vines = 5 + Math.floor(r() * 3), melonOn = new Set([Math.floor(r() * vines), r() < 0.6 ? Math.floor(r() * vines) : -1]);
+    t.cone(rx, 0, rz, 0.035, 0.05, 6, C.vine); // the root crown
+    for (let v = 0; v < vines; v++) {
+      let a = (v / vines) * Math.PI * 2 + (r() - 0.5) * 0.6, x = rx, z = rz;
+      const steps = 6 + Math.floor(r() * 6);
+      for (let k = 0; k < steps; k++) {
+        a += (r() - 0.5) * 0.7;
+        const nx = Math.max(-0.98, Math.min(0.98, x + Math.cos(a) * 0.1)), nz = Math.max(-0.98, Math.min(0.98, z + Math.sin(a) * 0.1));
+        t.prism([x, 0.012, z], [nx, 0.012, nz], 0.008 - k * 0.0003, 0.008 - (k + 1) * 0.0003, a, C.vine, false);
+        x = nx; z = nz;
+        if (k % 2 === 1 || r() < 0.3) leaf(x, z, a + (r() < 0.5 ? 1 : -1) * (0.6 + r() * 0.6), 0.09 + r() * 0.06, r() < 0.5 ? C.leafA : C.leafB);
+        if (r() < 0.07) t.prism([x, 0.012, z], [x, 0.07, z], 0.012, 0.022, a, C.flower, true);
+      }
+      if (melonOn.has(v)) { // the melon lies a little off the vine, along it
+        const big = 0.85 + r() * 0.3, side = a + Math.PI / 2;
+        t.ellipsoid(x + Math.cos(side) * 0.22 * big, 0.2 * big, z + Math.sin(side) * 0.22 * big, 0.32 * big, 0.2 * big, 0.21 * big, -a, 16, (_lat, lon) => (Math.floor(lon * 8) % 2 ? C.melonDark : C.melonLight), true);
+      }
     }
   }
   return [part(t, true, true)];
