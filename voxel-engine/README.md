@@ -5,16 +5,22 @@ A standalone box-voxel engine (`voxelcore.ts`), plus a farm test scene that runs
 **Farm test, online:** https://christianhreed.github.io/Wildgames/voxel-engine/
 It shows a farmhouse beside a forest, a pickup truck, a wheat field and a watermelon field. You start on foot in front of the house.
 
+**One kind of voxel.** The ground, the house, the trees, the truck, the crops and every piece you place are the same thing: an engine box of whole cells on one world grid. The grid's cell size is the **minimum piece size**, so nothing can be thinner than it. Breaking and placing are one operation on that grid. `carve` cuts the region out of the boxes there, and placing then adds one new box. The world is cut into 4 m chunks, and each chunk is an engine `Model` meshed with `faces`.
+
+**Snap and stretch.** Point at any face, press, and look around while holding: the piece stretches across that face in whole cells. Depth sets how far it goes out from the face (or into it, when breaking). That makes a 1×1 face with depth 12 a rod, a wide face with depth 1 a plate, and equal sizes a cube. A ghost shows the piece before you let go. A quick tap places one cell, or breaks a ~30 cm cube.
+
 | | Computer | iPhone / iPad |
 | --- | --- | --- |
 | Walk, look | Click to capture the mouse, then WASD + mouse. Shift runs | Left thumb is a joystick (push it all the way to run), right thumb looks |
 | Jump | Space | Jump button |
-| Break | Left click | Tap with the ⛏ tool |
-| Place a block | Right click | Pick a colour (switches to 🧱), then tap |
-| Block colour | 1–7 or the mouse wheel | Colour buttons |
+| Break | Left button: click, or hold and look around to stretch | ⛏ tool: tap, or hold still for a moment and then look around to stretch |
+| Place | Right button: click, or hold and look around to stretch | Pick a colour (switches to 🧱), then tap or hold |
+| Depth | Mouse wheel while holding, or Q / E | − / + at the top left |
+| Colour | 1–7 or the mouse wheel | Colour buttons |
+| Grid (minimum piece size) | [ / ] or the Grid button: 10, 20 or 40 cm | Grid button |
 | Overview camera | F or the Overview button (drag to orbit, right-drag to pan, scroll or pinch to zoom) | Overview button |
 
-Breaking cuts a chunk out of whatever is under the cross with the engine's `carve`, re-meshes just that object with `faces`, and throws the pieces as `Debris`. Placed blocks sit on a 0.5 m grid. You can walk through the crops but cut them with a click or a tap. `?view=orbit` opens in the overview, and `?yaw=&pitch=&dist=&tx=&tz=` set its camera. The bar at the bottom shows triangle counts, build time and frame rate, so you can compare before and after an engine change.
+Changing the grid rebuilds the world at the new size and replays your edits on it. Crops can be walked through but still cut. Each part of the farm is authored at a detail that is a whole number of cells: trees at 20 cm, everything else at the grid size. `?floor=0.2` starts at a given grid, `?view=orbit` opens in the overview, and `?yaw=&pitch=&dist=&tx=&tz=` set its camera. The bar at the bottom shows chunks, boxes, triangles (total and in view), build time and frame rate.
 
 ## Working on it
 
@@ -22,7 +28,7 @@ Breaking cuts a chunk out of whatever is under the cross with the engine's `carv
 cd voxel-engine
 npm install        # esbuild only
 npm run build      # farm/*.ts + voxelcore.ts -> index.html (commit it; GitHub Pages serves it)
-npm run stats      # boxes, triangles and build ms per model, in Node
+npm run stats      # chunks, boxes, triangles, memory and build ms at each grid size, plus the cost of one edit
 npm run example    # the engine's smoke test
 ```
 
@@ -33,11 +39,11 @@ The farm test imports `voxelcore.ts` directly, so `npm run build` after any engi
 | `voxelcore.ts` | The engine. Start here |
 | `example.ts` | Smoke test and usage walk-through |
 | `reference-siege-party-voxel.ts` | How it was wired into Siege Party. Read it for ideas, don't import it (its imports point into the game) |
-| `farm/farm-scene.ts` | The farm scene: each thing is a triangle list, voxelized once and meshed once, then drawn as many instances |
-| `farm/viewer.ts` | WebGL2 app: instanced draws, flat normals from screen derivatives, sun shadow map (redrawn only when the world changes), fog, controls |
-| `farm/world.ts` | The live world: solid-point test, ray picking, breaking (carve + own mesh) and placing blocks |
+| `farm/farm-scene.ts` | Describes the farm: each kind of thing is a triangle list (parts: solid or not, walk-through or not, detail) plus where its copies stand; the ground is a height and colour function |
+| `farm/viewer.ts` | WebGL2 app: one mesh per chunk with view culling, flat normals from screen derivatives, sun shadow map (redrawn only when the world changes), fog, ghost preview, controls |
+| `farm/world.ts` | The one voxel world: builds the chunks, grid ray picking, snap-and-stretch regions, break and place (carve, add a box, re-mesh), edit replay |
 | `farm/player.ts` | First-person walker: collision, gravity, jump, step-up |
-| `farm/stats.ts` | Prints per-model stats |
+| `farm/stats.ts` | Prints world stats at each grid size |
 | `index.html` | The built app (generated) |
 
 ---

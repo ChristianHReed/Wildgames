@@ -71,9 +71,20 @@ export function voxelize(tris: ArrayLike<number>, u: number, o: VoxelOpts = {}):
     const d = decode(col[(hi * nz + k) * nx + i]!, steps), inner = encode(d[0] * 0.82, d[1] * 0.82, d[2] * 0.82, steps);
     for (let j = lo; j < hi; j++) { const c = (j * nz + k) * nx + i; if (!col[c]) col[c] = inner; }
   }
+  return fromCells(col, u, [ox, oy, oz], [nx, ny, nz]);
+}
+
+/**
+ * A model straight from a grid of colour keys (0 = empty, index (y*nz + z)*nx + x), greedy-merged into boxes.
+ * This is how anything that is already cells (terrain, a world chunk, edited voxels) becomes the same kind of
+ * model `voxelize` makes. `surface:false` skips the open-air surface list (only `blow` needs it).
+ */
+export function fromCells(col: Int32Array, u: number, origin: [number, number, number], dims: [number, number, number], o: { surface?: boolean } = {}): Model {
+  const [ox, oy, oz] = origin, [nx, ny, nz] = dims, total = nx * ny * nz;
   const boxes = merge(col, nx, ny, nz);
   let cubes = 0; for (let c = 0; c < total; c++) if (col[c]) cubes++;
   const m: Model = { u, ox, oy, oz, nx, ny, nz, boxes, surface: new Int32Array(0), cubes };
+  if (o.surface === false) return m;
   const occ = fillOcc(m, boxes), air = outside(occ, nx, ny, nz), surf: number[] = [];
   for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
     const c = (j * nz + k) * nx + i;
