@@ -27,9 +27,11 @@ import { hostLobby, joinLobby, type HostPlan } from "./lobby";
 import type { Link } from "./net";
 import { applySnapshot, applyStart, guestTick, memory, snapshot, startMessage, type Memory } from "./sync";
 import { chips, stylePicker } from "./widgets";
+import { installVoxelTest } from "./voxeltest";
 
 const sim = createSim();
 (window as unknown as { __game: unknown }).__game = sim;
+installVoxelTest(sim);
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const stage = $("#stage");
 const overlay = $("#overlay");

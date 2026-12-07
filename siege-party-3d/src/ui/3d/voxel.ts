@@ -14,8 +14,8 @@
 import { BUILDINGS, COLS, ROWS, SEATS, UNITS, type BuildingKind } from "../../game/content";
 import { topHalf } from "../../game/map";
 import { ageOf, canSee, maxHp, type PlayerId, type Sim } from "../../game/sim";
-import { STRIDE, hash, type Mesh } from "./mesh";
-import { buildingModel, nodeModel, treeModel } from "./models";
+import { Mesh, STRIDE, hash } from "./mesh";
+import { buildingModel, nodeModel, stumpModel, treeModel } from "./models";
 import { WATER_Y, heightAt, reliefAt } from "./terrain";
 
 type Reach = { x0: number; x1: number; z0: number; z1: number };
@@ -111,6 +111,8 @@ export function voxelize(mesh: Mesh, s: number, owner: number, o: Opts = {}): Sh
     cnt[q] = cnt[q]! + 1;
   };
   for (let t = 0; t + STRIDE * 3 <= v.length; t += STRIDE * 3) {
+    // the moving bits (flags, sails, smoke) are not cut into cubes: the game keeps drawing them smooth
+    if (v[t + 7] !== 0) continue;
     const ax = v[t]!, ay = yOf(t), az = v[t + 2]!;
     const bx = v[t + STRIDE]!, by = yOf(t + STRIDE), bz = v[t + STRIDE + 2]!;
     const cx = v[t + STRIDE * 2]!, cy = yOf(t + STRIDE * 2), cz = v[t + STRIDE * 2 + 2]!;
@@ -252,7 +254,7 @@ const PALETTES: Record<string, [number, number, number][]> = {
 const jitter = (x: number, y: number, z: number) => 0.9 + hash(x, y, z) * 0.2;
 
 type WallCache = { key: string; frac: number; out: Out; shape: Shape; links: number };
-type BSnap = { id: number; kind: BuildingKind; owner: PlayerId; tx: number; ty: number; hp: number; max: number; progress: number; links: number; style: number; age: number; level: number; hitAt: number };
+type BSnap = { id: number; kind: BuildingKind; owner: PlayerId; tx: number; ty: number; hp: number; max: number; progress: number; links: number; style: number; age: number; hitAt: number; by: number | undefined };
 type USnap = { id: number; kind: keyof typeof UNITS; owner: PlayerId; x: number; y: number; hp: number; hitAt: number; done: boolean };
 
 export class Voxels {
@@ -280,7 +282,7 @@ export class Voxels {
 
   // ── the walls, as voxels ──
 
-  /** is this wall drawn as cubes (it is hurt) in place of its smooth model? */
+  /** is this building drawn as going-cubes (it is hurt) in place of its whole look? */
   hidden(id: number) {
     return this.wallHidden.has(id);
   }
@@ -305,19 +307,21 @@ export class Voxels {
     return 0.5 * blob + 0.3 * fine + 0.2 * (1 - y / sh.ny);
   }
 
-  private wallFaces(sh: Shape, frac: number, cx: number, cz: number, out: Out) {
+  /** the faces of a shape with some cubes gone, put where the thing stands (turned, then moved) */
+  private faces(sh: Shape, frac: number, out: Out, at = { x: 0, y: 0, z: 0, yaw: 0 }) {
     const { s, nx, ny, nz } = sh;
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw);
     const live = (x: number, y: number, z: number) => {
       if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) return false;
       const id = sh.cell[(y * nz + z) * nx + x]!;
       return id >= 0 && this.goes(sh, id) >= frac;
     };
     for (let i = 0; i < sh.n; i++) {
-      if (this.goes(sh, i) < frac) continue;
+      if (frac > 0 && this.goes(sh, i) < frac) continue;
       const x = sh.ix[i]!, y = sh.iy[i]!, z = sh.iz[i]!;
       const j = jitter(x, y, z + 40);
       const r = sh.col[i * 4]! * j, g = sh.col[i * 4 + 1]! * j, b = sh.col[i * 4 + 2]! * j, a = sh.col[i * 4 + 3]!;
-      const x0 = cx + sh.ox + x * s, y0 = sh.oy + y * s, z0 = cz + sh.oz + z * s;
+      const x0 = sh.ox + x * s, y0 = sh.oy + y * s, z0 = sh.oz + z * s;
       for (let f = 0; f < 6; f++) {
         const d = FACE_D[f]!;
         if (d[1] === -1 && y === 0) continue;
@@ -325,14 +329,70 @@ export class Voxels {
         out.ensure(STRIDE * 6);
         const q = FACE_Q[f]!;
         for (let k = 0; k < 4; k++) {
-          const c = q[k]!;
-          quadBuf[k * 3] = x0 + (c & 1 ? s : 0);
-          quadBuf[k * 3 + 1] = y0 + (c & 2 ? s : 0);
-          quadBuf[k * 3 + 2] = z0 + (c & 4 ? s : 0);
+          const e = q[k]!;
+          const lx = x0 + (e & 1 ? s : 0), lz = z0 + (e & 4 ? s : 0);
+          quadBuf[k * 3] = at.x + lx * c + lz * sn;
+          quadBuf[k * 3 + 1] = at.y + y0 + (e & 2 ? s : 0);
+          quadBuf[k * 3 + 2] = at.z - lx * sn + lz * c;
         }
         out.quad(quadBuf, r, g, b, a);
       }
     }
+  }
+
+  /** where cube i of a shape is in the world */
+  private spot(sh: Shape, i: number, at: { x: number; y: number; z: number; yaw: number }): [number, number, number] {
+    const lx = (sh.ix[i]! + 0.5) * sh.s + sh.ox, lz = (sh.iz[i]! + 0.5) * sh.s + sh.oz;
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw);
+    return [at.x + lx * c + lz * sn, at.y + (sh.iy[i]! + 0.5) * sh.s + sh.oy, at.z - lx * sn + lz * c];
+  }
+
+  // ── the whole look of things, in cubes ──
+
+  /** the cache key of a building's look: walls and palisades take no one's colour, the rest do */
+  key(kind: BuildingKind, style: number, age: number, links: number, owner: number) {
+    return `v${kind}${style}${age}${links}${kind === "wall" || kind === "palisade" ? "" : "o" + owner}`;
+  }
+
+  /** the cubes a building is made of (intact or hurt, it is cut from this) */
+  shapeFor(kind: BuildingKind, style: number, age: number, links: number, owner: number): Shape {
+    if (kind === "wall" || kind === "palisade") return this.wallShape(kind, style, age, links);
+    const spec = BUILDINGS[kind];
+    const s = spec.w * spec.h <= 1 ? 0.08 : 0.1;
+    return this.shapeOf(`b${kind}${style}${age}${links}`, () => buildingModel(kind, style, age, links), s, owner, true);
+  }
+
+  /** a shape as one mesh to draw many times, with the moving bits of the smooth model kept as they were */
+  private meshOf(sh: Shape, source: Mesh, moving: boolean): Mesh | null {
+    const out = new Out();
+    if (!moving) this.faces(sh, 0, out);
+    const m = new Mesh();
+    const v = source.v;
+    if (moving) {
+      for (let t = 0; t + STRIDE * 3 <= v.length; t += STRIDE * 3) if (v[t + 7] !== 0) for (let k = 0; k < STRIDE * 3; k++) m.v.push(v[t + k]!);
+      return m.v.length ? m : null;
+    }
+    m.v = Array.from(out.data.subarray(0, out.n));
+    for (let t = 0; t + STRIDE * 3 <= v.length; t += STRIDE * 3) if (v[t + 7] !== 0) for (let k = 0; k < STRIDE * 3; k++) m.v.push(v[t + k]!);
+    return m;
+  }
+
+  /** a building drawn as cubes, unhurt (looks the same as when it is hurt, so nothing changes at the first blow) */
+  buildingMesh(kind: BuildingKind, style: number, age: number, links: number, owner: number): Mesh {
+    return this.meshOf(this.shapeFor(kind, style, age, links, owner), buildingModel(kind, style, age, links), false)!;
+  }
+  /** just the moving bits of a building (flags, sails...), still smooth; null if it has none */
+  buildingMoving(kind: BuildingKind, style: number, age: number, links: number, owner: number): Mesh | null {
+    return this.meshOf(this.shapeFor(kind, style, age, links, owner), buildingModel(kind, style, age, links), true);
+  }
+  treeMesh(t: number): Mesh {
+    return this.meshOf(this.shapeOf(`tree${t}`, () => treeModel(t), 0.09, 99), treeModel(t), false)!;
+  }
+  stumpMesh(): Mesh {
+    return this.meshOf(this.shapeOf("stump", stumpModel, 0.06, 99), stumpModel(), false)!;
+  }
+  nodeMesh(kind: "food" | "gold" | "stone", v: number): Mesh {
+    return this.meshOf(this.shapeOf(`node${kind}${v}`, () => nodeModel(kind, v), 0.06, 99), nodeModel(kind, v), false)!;
   }
 
   // ── making pieces ──
@@ -438,50 +498,44 @@ export class Voxels {
         if (at(1, 0)) links |= 2;
         if (at(0, 1)) links |= 4;
         if (at(-1, 0)) links |= 8;
-      }
+      } else if (b.kind === "store") links = b.level ?? 0;
       const max = maxHp(sim, b.owner, b.kind);
-      const snap: BSnap = { id: b.id, kind: b.kind, owner: b.owner, tx: b.tx, ty: b.ty, hp: b.hp, max, progress: b.progress, links, style: sim.style[b.owner]!, age: ageOf(sim, b.owner), level: b.level ?? 0, hitAt: b.hitBy?.at ?? -99 };
-      now.set(b.id, snap);
-      const cx = b.tx + spec.w / 2, cz = b.ty + spec.h / 2;
       const old = this.bs.get(b.id);
-      const voxelWall = (b.kind === "wall" || b.kind === "palisade") && b.progress >= 1;
-      if (voxelWall && b.hp < max - 0.5 && b.hp > 0) {
-        hidden.add(b.id);
-      }
-      if (!old || old.progress < 1 || b.progress < 1 || b.hp >= old.hp - 0.5 || b.hp <= 0) continue;
-      // hurt this moment
-      if (!near(cx, cz) || !canSee(sim, p, cx, cz)) continue;
-      if (voxelWall) continue;
-      if (b.kind === "bridge" || b.kind === "farm") continue;
-      const hit = (old.hp - b.hp) / max;
-      const sh = this.buildingShape(snap);
-      const by = this.groundOf(b.tx, b.ty, spec.w, spec.h);
-      const yaw = topHalf(b.owner) ? Math.PI : 0;
-      const count = Math.max(2, Math.min(9, Math.round(hit * 90) + 2));
-      // from the upper part, where the blows land
-      this.shatter(sh, cx, by, cz, yaw, 1, count * 3, (i) => sh.iy[i]! > sh.ny * 0.35 && Math.random() < 0.5, 0.55);
+      const snap: BSnap = { id: b.id, kind: b.kind, owner: b.owner, tx: b.tx, ty: b.ty, hp: b.hp, max, progress: b.progress, links, style: sim.style[b.owner]!, age: ageOf(sim, b.owner), hitAt: b.hitBy?.at ?? -99, by: old?.by };
+      now.set(b.id, snap);
+      // a building that is built and hurt is drawn as cubes that are going; every other is drawn whole
+      if (b.progress >= 1 && b.kind !== "bridge" && b.kind !== "farm" && b.hp < max - 0.5 && b.hp > 0) hidden.add(b.id);
     }
-    // the walls that are hurt: make or refresh their cubes, and let go of those just lost
+    // the hurt ones: make or refresh their cubes, and let go of those just lost
     let changed = hidden.size !== this.wallHidden.size;
     for (const id of hidden) if (!this.wallHidden.has(id)) changed = true;
+    let work = 0;
     for (const id of hidden) {
       const snap = now.get(id)!;
+      const spec = BUILDINGS[snap.kind];
+      const isWall = !!spec.wall;
       const frac = Math.min(0.995, Math.max(0, 1 - snap.hp / snap.max));
-      const key = `${snap.kind}${snap.style}${snap.age}${snap.links}`;
+      const key = this.key(snap.kind, snap.style, snap.age, snap.links, snap.owner);
       const c = this.walls.get(id);
-      if (c && c.key === key && Math.abs(c.frac - frac) < 0.004) continue;
-      const sh = this.wallShape(snap.kind, snap.style, snap.age, snap.links);
+      if (c && c.key === key && Math.abs(c.frac - frac) < (isWall ? 0.004 : 0.01)) continue;
+      // (a few at a time, so a whole town under fire does not stall a frame)
+      if (c && work >= 6) continue;
+      work++;
+      const at = this.placeOf(snap);
+      const sh = this.shapeFor(snap.kind, snap.style, snap.age, snap.links, snap.owner);
       const out = new Out();
-      this.wallFaces(sh, frac, snap.tx + 0.5, snap.ty + 0.5, out);
+      this.faces(sh, frac, out, at);
       // the cubes that went since last time fly off
-      if (c && c.key === key && frac > c.frac && near(snap.tx + 0.5, snap.ty + 0.5) && canSee(sim, p, snap.tx + 0.5, snap.ty + 0.5)) {
+      if (c && c.key === key && frac > c.frac && near(at.x, at.z) && canSee(sim, p, at.x, at.z)) {
         let spawned = 0;
-        for (let i = 0; i < sh.n && spawned < 45; i++) {
+        const cap = isWall ? 45 : 70;
+        for (let i = 0; i < sh.n && spawned < cap; i++) {
           const g = this.goes(sh, i);
           if (g < c.frac || g >= frac) continue;
           spawned++;
           const j = jitter(sh.ix[i]!, sh.iy[i]!, sh.iz[i]!);
-          this.throwBit(snap.tx + 0.5 + sh.ox + (sh.ix[i]! + 0.5) * sh.s, sh.oy + (sh.iy[i]! + 0.5) * sh.s, snap.ty + 0.5 + sh.oz + (sh.iz[i]! + 0.5) * sh.s, snap.tx + 0.5, snap.ty + 0.5, sh.s * 0.5, [sh.col[i * 4]! * j, sh.col[i * 4 + 1]! * j, sh.col[i * 4 + 2]! * j, sh.col[i * 4 + 3]!], 1);
+          const [x, y, z] = this.spot(sh, i, at);
+          this.throwBit(x, y, z, at.x, at.z, sh.s * 0.5, [sh.col[i * 4]! * j, sh.col[i * 4 + 1]! * j, sh.col[i * 4 + 2]! * j, sh.col[i * 4 + 3]!], 1);
         }
       }
       this.walls.set(id, { key, frac, out, shape: sh, links: snap.links });
@@ -491,21 +545,14 @@ export class Voxels {
     for (const [id, old] of this.bs) {
       if (now.has(id)) continue;
       const spec = BUILDINGS[old.kind];
-      const cx = old.tx + spec.w / 2, cz = old.ty + spec.h / 2;
       const wc = this.walls.get(id);
-      if (old.progress >= 1 && near(cx, cz) && canSee(sim, p, cx, cz) && old.kind !== "bridge" && old.kind !== "farm") {
-        if (wc && (old.kind === "wall" || old.kind === "palisade")) {
-          // what was left of the wall
-          const sh = wc.shape;
-          this.shatter(sh, cx, 0, cz, 0, 1, 130, (i) => this.goes(sh, i) >= wc.frac, 1.1);
-        } else if (old.kind === "wall" || old.kind === "palisade") {
-          const sh = this.wallShape(old.kind, old.style, old.age, old.links);
-          this.shatter(sh, cx, 0, cz, 0, 1, 110, undefined, 1.1);
-        } else {
-          const sh = this.buildingShape(old);
-          const by = this.groundOf(old.tx, old.ty, spec.w, spec.h);
-          this.shatter(sh, cx, by, cz, topHalf(old.owner) ? Math.PI : 0, 1, Math.min(420, 120 + spec.w * spec.h * 28), undefined, 1.25);
-        }
+      const at = this.placeOf(old);
+      if (old.progress >= 1 && near(at.x, at.z) && canSee(sim, p, at.x, at.z) && old.kind !== "bridge" && old.kind !== "farm") {
+        // what was left of it
+        const sh = wc?.shape ?? this.shapeFor(old.kind, old.style, old.age, old.links, old.owner);
+        const left = wc?.frac ?? 0;
+        const want = spec.wall ? 120 : Math.min(420, 120 + spec.w * spec.h * 28);
+        this.shatter(sh, at.x, at.y, at.z, at.yaw, 1, want, (i) => this.goes(sh, i) >= left, spec.wall ? 1.1 : 1.25);
       }
       if (wc) changed = true;
       this.walls.delete(id);
@@ -514,6 +561,13 @@ export class Voxels {
     this.bs = now;
     this.wallHidden = hidden;
     if (changed) this.rebuildWalls();
+  }
+
+  /** where a building stands: the middle of its tiles, on the lie of the land (walls on the flat), and which way it faces */
+  private placeOf(b: BSnap) {
+    const spec = BUILDINGS[b.kind];
+    if (b.by === undefined) b.by = spec.wall || spec.bridge ? 0 : this.groundOf(b.tx, b.ty, spec.w, spec.h);
+    return { x: b.tx + spec.w / 2, y: b.by, z: b.ty + spec.h / 2, yaw: spec.wall || spec.bridge ? 0 : topHalf(b.owner) ? Math.PI : 0 };
   }
 
   private rebuildWalls() {
@@ -534,12 +588,6 @@ export class Voxels {
     let sum = 0;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) sum += reliefAt(tx + x + 0.5, ty + y + 0.5);
     return Math.max(0, sum / (w * h));
-  }
-
-  private buildingShape(b: BSnap): Shape {
-    const spec = BUILDINGS[b.kind];
-    const s = Math.max(0.08, Math.max(spec.w, spec.h) / 14);
-    return this.shapeOf(`b${b.kind}${b.style}${b.age}${b.level}`, () => buildingModel(b.kind, b.style, b.age, b.kind === "store" ? b.level : 0), s, b.owner, true);
   }
 
   private watchNodes(sim: Sim, p: PlayerId, near: (x: number, z: number) => boolean) {
