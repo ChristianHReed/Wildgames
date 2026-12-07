@@ -6,7 +6,8 @@
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
 import { voxelize, fromCells, carve, faces, encode, Out, Debris, type Model, type Placement } from "../voxelcore";
-import { STEPS, HALF, WATER_Y, SWAY, heightAt, groundColor, inPond, farmKinds, type Kind, type Part } from "./farm-scene";
+import { STEPS, HALF, WATER_Y, SWAY, heightAt, groundColor, farmKinds, type Kind, type Part } from "./farm-scene";
+import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 
 export const FLOORS = [0.1, 0.2, 0.4];
@@ -64,6 +65,8 @@ export class World {
   /** chunks whose mesh changed since the renderer last looked */
   dirty = new Set<Chunk>();
   edits: Edit[] = [];
+  /** the pond and any water that flows out of it, as a cellular fluid on the world grid */
+  water: Water;
   buildMs = 0;
   /**
    * Coarse occupancy for ambient light (a 3D texture in the renderer): 255 where any world cell inside is
@@ -145,14 +148,24 @@ export class World {
     }
     for (const ch of this.chunks) this.compose(ch);
 
-    // 3. edits made at another floor size, replayed on this grid
+    // 3. water: every column whose ground is below the water line is filled up to it (the pond)
+    this.water = new Water({ N: nc * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => this.occAt(I, J, K) });
+    for (let K = 0; K < nc * CN; K++) for (let I = 0; I < nc * CN; I++) {
+      const x = W0[0] + (I + 0.5) * u, z = W0[2] + (K + 0.5) * u, h = heightAt(x, z);
+      if (h < WATER_Y) this.water.fillColumn(I, K, Math.max(1, Math.round((h - YMIN) / u)), WATER_Y);
+    }
+
+    // 4. edits made at another floor size, replayed on this grid, and the water let settle after them
     for (const e of edits) {
       const r = this.toCells(e.box);
-      if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); } else this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS));
+      if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); this.water.wake(r); }
+      else { this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS)); this.water.displace(r); }
     }
+    for (let s = 0; s < 3000 && this.water.active.size; s++) this.water.step();
+    this.water.falling.clear();
     this.debris.bits.length = 0;
 
-    // 4. coarse occupancy for ambient occlusion
+    // 5. coarse occupancy for ambient occlusion
     this.aoF = Math.max(1, Math.round(0.2 / u)); this.aoU = this.aoF * u;
     this.aoDims = [Math.ceil((nc * CN) / this.aoF), Math.ceil(NY / this.aoF), Math.ceil((nc * CN) / this.aoF)];
     const [ax, , az] = this.aoDims, f = this.aoF;
@@ -178,21 +191,8 @@ export class World {
     if (hi[0]! > lo[0]! && hi[1]! > lo[1]! && hi[2]! > lo[2]!) this.aoDirty.push([lo[0]!, lo[1]!, lo[2]!, hi[0]!, hi[1]!, hi[2]!]);
   }
 
-  /** the pond's water surface: one quad per run of pond columns (7 floats/vertex, facing up) */
-  waterMesh() {
-    const out = new Out(), u = Math.max(this.u, 0.2), n = Math.round((2 * HALF) / u);
-    for (let k = 0; k < n; k++) {
-      const z0 = -HALF + k * u, z1 = z0 + u;
-      for (let i = 0; i < n; i++) {
-        if (!inPond(-HALF + (i + 0.5) * u, z0 + u / 2)) continue;
-        let j = i; while (j < n && inPond(-HALF + (j + 0.5) * u, z0 + u / 2)) j++;
-        const x0 = -HALF + i * u, x1 = -HALF + j * u;
-        out.quad([x0, WATER_Y, z0, x0, WATER_Y, z1, x1, WATER_Y, z1, x1, WATER_Y, z0], 0.2, 0.6, 0.6, 1);
-        i = j;
-      }
-    }
-    return out.floats.slice();
-  }
+  /** the water's surface, for the water shader (see Water.mesh) */
+  waterMesh() { return this.water.mesh(); }
 
   /**
    * Work out the inside of the biggest smooth things ahead of time (the house takes ~0.2 s), so their first hit
@@ -308,6 +308,7 @@ export class World {
     this.edits.push({ op: "break", box: this.toMetres(r) });
     this.apply(r, 0); this.refreshAO(r);
     this.breakThings(this.toMetres(r), true);
+    this.water.wake(r); // water next to the hole runs in
   }
 
   /**
@@ -368,6 +369,7 @@ export class World {
     if (body && body.x + body.r > b[0]! && body.x - body.r < b[3]! && body.z + body.r > b[2]! && body.z - body.r < b[5]! && body.y + body.h > b[1]! && body.y < b[4]!) return false;
     this.edits.push({ op: "place", box: b, rgb });
     this.apply(r, encode(rgb[0], rgb[1], rgb[2], STEPS)); this.refreshAO(r);
+    this.water.displace(r); // a block set in water pushes it up
     return true;
   }
 
