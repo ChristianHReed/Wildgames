@@ -425,7 +425,9 @@ type Bit = {
   gen: number;
 };
 
-const MAX_BITS = 2600;
+const MAX_BITS = 3500;
+/** how long the rubble of a building lies there (seconds) before it fades */
+const RUBBLE = 12;
 const GRAVITY = 11;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 
@@ -663,7 +665,7 @@ export class Voxels {
     for (let k = t.blows; k < n; k++) {
       const gone = this.blow(model, t.boxes, seed, k, kind);
       // (a thing met already hurt does not throw all its old blows again; only a first blow does)
-      if ((!fresh || n === 1) && fly > 0) this.throwBoxes(model, gone, at, fly, 1);
+      if ((!fresh || n === 1) && fly > 0) this.throwBoxes(model, gone, at, fly, 1, kind === "building" ? RUBBLE : undefined);
     }
     t.blows = n;
     if (show) {
@@ -686,9 +688,9 @@ export class Voxels {
   private dirty = false;
 
   /** what is left of a thing falls apart: its boxes thrown from where it stood */
-  private breakUp(tkey: string, model: Model, at: Place, want: number, power: number, fly: boolean) {
+  private breakUp(tkey: string, model: Model, at: Place, want: number, power: number, fly: boolean, life?: number) {
     const t = this.things.get(tkey);
-    if (fly) this.throwBoxes(model, t?.boxes ?? model.boxes, at, want, power);
+    if (fly) this.throwBoxes(model, t?.boxes ?? model.boxes, at, want, power, life);
     if (t) {
       this.things.delete(tkey);
       this.sync();
@@ -696,7 +698,7 @@ export class Voxels {
   }
 
   /** knock pieces off: split a box into a few chunks, whole cubes each, and throw them away from where it stood */
-  private throwBoxes(m: Model, removed: Box[], at: Place, want: number, speed: number) {
+  private throwBoxes(m: Model, removed: Box[], at: Place, want: number, speed: number, life?: number) {
     // the pieces: a big box is thrown as a few pieces, not one
     const pieces: { x: number; y: number; z: number; hx: number; hy: number; hz: number; c: number }[] = [];
     for (const b of removed) {
@@ -722,7 +724,7 @@ export class Voxels {
       const col = decode(p.c);
       const j = rnd(0.94, 1.06);
       const wx = at.x + (lx * c + lz * sn) * scale, wz = at.z + (-lx * sn + lz * c) * scale;
-      this.throwBox(wx, at.y + (m.oy + p.y * u) * scale, wz, at.x, at.z, p.hx * u * scale * grow, p.hy * u * scale * grow, p.hz * u * scale * grow, [col[0] * j, col[1] * j, col[2] * j, col[3]], speed * rnd(0.7, 1.3));
+      this.throwBox(wx, at.y + (m.oy + p.y * u) * scale, wz, at.x, at.z, p.hx * u * scale * grow, p.hy * u * scale * grow, p.hz * u * scale * grow, [col[0] * j, col[1] * j, col[2] * j, col[3]], speed * rnd(0.7, 1.3), life === undefined ? undefined : life * rnd(0.92, 1.05));
     }
   }
 
@@ -827,7 +829,7 @@ export class Voxels {
       const at = this.placeOf(old);
       this.hiddenKeys.delete(`b${id}`);
       const razed = old.progress >= 1 && near(at.x, at.z) && canSee(sim, p, at.x, at.z) && old.kind !== "bridge" && old.kind !== "farm";
-      this.breakUp(`b${id}`, this.modelFor(old.kind, old.style, old.age, old.links, old.owner), at, spec.wall ? 120 : Math.min(420, 120 + spec.w * spec.h * 28), spec.wall ? 1.1 : 1.25, razed);
+      this.breakUp(`b${id}`, this.modelFor(old.kind, old.style, old.age, old.links, old.owner), at, spec.wall ? 120 : Math.min(420, 120 + spec.w * spec.h * 28), spec.wall ? 1.1 : 1.25, razed, RUBBLE);
     }
     this.bs = now;
   }
