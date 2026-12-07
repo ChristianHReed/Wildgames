@@ -324,12 +324,14 @@ type Bit = {
   gen: number;
 };
 
-const MAX_BITS = 2600;
+const MAX_BITS = 1500;
 /** the most triangles of flying pieces kept at once */
-const MAX_TRIS = 60000;
+const MAX_TRIS = 30000;
 const GRAVITY = 11;
 /** how long the rubble of a building lies there (seconds) before it fades */
 const RUBBLE = 12;
+/** the most triangles of hurt things drawn from pieces at once (the rest are drawn whole) */
+const HURT_TRIS = 90000;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 
 /** where a thing stands in the world */
@@ -427,6 +429,11 @@ type Fall = { t: Float32Array; x: number; y: number; z: number; dx: number; dz: 
 export class Voxels {
   private falls: Fall[] = [];
   private felled = new Map<number, Fall>();
+  /** what the player is looking at (tiles); only things in it are made or drawn */
+  private view: Reach = { x0: -1e9, x1: 1e9, z0: -1e9, z1: 1e9 };
+  private seenView: Reach = { x0: 0, x1: 0, z0: 0, z1: 0 };
+  /** how many pieces may still be thrown this frame (a whole town going at once must not stall it) */
+  private budget = 0;
   private bits: Bit[] = [];
   private bitTris = 0;
   private last = 0;
@@ -688,7 +695,8 @@ export class Voxels {
     const keep = Math.min(1, want / pieces.length);
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale;
     for (const p of pieces) {
-      if (Math.random() > keep || !p.t.length) continue;
+      if (Math.random() > keep || !p.t.length || this.budget <= 0) continue;
+      this.budget--;
       // into the world, around the piece's own middle
       const n = p.t.length / V;
       const w = new Float32Array(p.t.length);
@@ -757,6 +765,14 @@ export class Voxels {
     this.clock = sim.clock;
     this.tick++;
     this.work = 0;
+    this.budget = 140;
+    this.view = r;
+    // (the view moved: which hurt things are in it, and so drawn, changes)
+    const o = this.seenView;
+    if (Math.abs(r.x0 - o.x0) + Math.abs(r.x1 - o.x1) + Math.abs(r.z0 - o.z0) + Math.abs(r.z1 - o.z1) > 1.5) {
+      this.seenView = { ...r };
+      this.dirty = true;
+    }
     // (the test panel can turn breaking off, to compare the speed)
     if ((window as unknown as { __voxSmooth?: boolean }).__voxSmooth === true) {
       if (this.things.size) { this.things.clear(); this.hiddenKeys.clear(); this.dirty = true; }
@@ -765,7 +781,7 @@ export class Voxels {
       return;
     }
     const lead = sim.lead[p];
-    const near = (x: number, z: number) => x > r.x0 - 4 && x < r.x1 + 4 && z > r.z0 - 4 && z < r.z1 + 4;
+    const near = (x: number, z: number) => x > r.x0 - 1.5 && x < r.x1 + 1.5 && z > r.z0 - 1.5 && z < r.z1 + 1.5;
     this.watchBuildings(sim, p, lead, near);
     this.watchNodes(sim, p, near);
     if (this.felled.size) {
@@ -812,8 +828,7 @@ export class Voxels {
         const seen = near(at.x, at.z) && canSee(sim, p, at.x, at.z);
         const look = `${snap.kind}${snap.style}${snap.age}${snap.links}${snap.owner}`;
         this.hurtTo(tkey, "building", look, this.buildingShell(snap.kind, snap.style, snap.age, snap.links, snap.owner), at, n, true, false, seen ? (spec.wall ? 10 : 16) : 0, b.id);
-        if (this.things.has(tkey)) this.hiddenKeys.add(tkey);
-      } else this.hiddenKeys.delete(tkey);
+      }
     }
     // things that are gone: a wall or building razed
     for (const [id, old] of this.bs) {
@@ -834,13 +849,33 @@ export class Voxels {
     return { x: b.tx + spec.w / 2, y: b.by, z: b.ty + spec.h / 2, yaw: spec.wall || spec.bridge ? 0 : topHalf(b.owner) ? Math.PI : 0, scale: 1 };
   }
 
+  /**
+   * which hurt things are drawn from pieces: only those in view, nearest the middle of the screen first, up to a budget
+   * of triangles; the rest (out of view, or too many at once) are drawn whole, as the shared models.
+   */
   private rebuildHurt() {
     this.dirty = false;
     const out = this.hurtOut;
     out.n = 0;
-    this.hiddenKeys.forEach((k) => { if (!this.things.has(k)) this.hiddenKeys.delete(k); });
-    for (const [, t] of this.things) {
-      if (!t.show || t.moving || !t.blows) continue;
+    this.hiddenKeys.clear();
+    const v = this.view;
+    const cx = (v.x0 + v.x1) / 2, cz = (v.z0 + v.z1) / 2;
+    const list: [number, string, Thing][] = [];
+    for (const [k, t] of this.things) {
+      if (!t.show || !t.blows) continue;
+      const m = 3;
+      const x = t.place.x, z = t.place.z;
+      if (x < v.x0 - m || x > v.x1 + m || z < v.z0 - m || z > v.z1 + m) continue;
+      list.push([Math.hypot(x - cx, z - cz), k, t]);
+    }
+    list.sort((a, b) => a[0] - b[0]);
+    let tris = 0;
+    for (const [, k, t] of list) {
+      const n = t.moving ? t.local.n : t.world.n;
+      if (tris + n / V / 3 > HURT_TRIS) continue;
+      tris += n / V / 3;
+      this.hiddenKeys.add(k);
+      if (t.moving) continue;
       out.ensure(t.world.n);
       out.data.set(t.world.data.subarray(0, t.world.n), out.n);
       out.n += t.world.n;
@@ -912,7 +947,6 @@ export class Voxels {
       const nb = Math.min(KINDS[k].max, Math.floor((1 - n.amount / max) / KINDS[k].step));
       if (nb >= 1 && was) {
         this.hurtTo(tkey, k, wood ? `t${t}` : `${kind}${v}`, shell, at, nb, true, false, see ? 3 : 0, n.id);
-        if (this.things.has(tkey)) this.hiddenKeys.add(tkey);
       } else if (nb < 1) {
         this.hiddenKeys.delete(tkey);
         if (this.things.delete(tkey)) this.dirty = true;
@@ -950,8 +984,6 @@ export class Voxels {
       const at = this.unitPlace(snap, info);
       const look = `${u.kind}${snap.style}${snap.skin}${age}`;
       this.hurtTo(tkey, info.kind, look, info.shell, at, n, info.show, info.show, info.show ? 10 : 3, u.id);
-      if (info.show && this.things.has(tkey)) this.hiddenKeys.add(tkey);
-      else this.hiddenKeys.delete(tkey);
     }
     for (const [id, old] of this.us) {
       if (now.has(id) || old.done) continue;
@@ -1140,8 +1172,11 @@ export class Voxels {
   flyingGeometry() {
     const out = this.dust;
     out.n = 0;
-    for (const [, t] of this.things) if (t.show && t.moving && t.blows) emitPlaced(t.local.data, t.local.n, t.place, out);
+    for (const [k, t] of this.things) if (t.show && t.moving && t.blows && this.hiddenKeys.has(k)) emitPlaced(t.local.data, t.local.n, t.place, out);
+    const vw = this.view, vm = 2;
+    const inside = (x: number, z: number) => x > vw.x0 - vm && x < vw.x1 + vm && z > vw.z0 - vm && z < vw.z1 + vm;
     for (const f of this.falls) {
+      if (!inside(f.x, f.z)) continue;
       const left = f.life - f.age;
       const k = (left < 0.8 ? Math.max(0, left / 0.8) : 1) * f.size;
       if (k <= 0.02) continue;
@@ -1159,6 +1194,7 @@ export class Voxels {
     }
     const o = [0, 0, 0];
     for (const b of this.bits) {
+      if (!inside(b.x, b.z)) continue;
       const left = b.life - b.age;
       const k = left < 0.8 ? Math.max(0, left / 0.8) : 1;
       if (k <= 0.02) continue;
