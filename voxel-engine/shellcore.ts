@@ -1,0 +1,527 @@
+/**
+ * Smooth look, voxel logic: the second way this engine breaks things (ported from the Siege Party reference, v1.60).
+ *
+ * A whole thing draws as its own smooth triangles. Underneath, it is also a set of pieces: the surface cut by a
+ * grid of big cubes, each cube keeping the real (clipped) surface inside it, so a slope stays one clean slope.
+ * A blow splits the big pieces near it into halves (eight cubes), again and again down to the smallest size,
+ * and knocks off the smallest pieces inside it. Pieces near a blow end up medium, far ones stay big. The cut is
+ * closed with flat coloured caps where the thing's stuff meets a knocked-off cube, and whatever is no longer
+ * joined to the ground falls. Knocked-off pieces fly as rigid triangle chunks, and a chunk that lands hard
+ * splits in two along its long side.
+ *
+ * `voxelcore.ts` is the cube look (everything is boxes). This file is for things that should keep their smooth
+ * shape until they are hurt. Both use the same vertex format: 7 floats (x, y, z, r, g, b, a), triangle lists.
+ * Standalone, zero dependencies.
+ */
+
+/** floats per vertex, here and in voxelcore's output */
+export const V = 7;
+
+/** where a thing stands: yaw about y, then scale */
+export type Place = { x: number; y: number; z: number; yaw: number; scale?: number };
+
+// ── cutting surfaces ──
+
+/** keep the part of a polygon on one side of a plane (axis, value); keepLow keeps what is at or below it */
+export function clipPoly(poly: number[][], axis: number, at: number, keepLow: boolean): number[][] {
+  const out: number[][] = [], n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i]!, b = poly[(i + 1) % n]!;
+    const da = keepLow ? at - a[axis]! : a[axis]! - at, db = keepLow ? at - b[axis]! : b[axis]! - at;
+    if (da >= 0) out.push(a);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db), m = new Array<number>(V);
+      for (let k = 0; k < V; k++) m[k] = a[k]! + (b[k]! - a[k]!) * t;
+      m[axis] = at;
+      out.push(m);
+    }
+  }
+  return out;
+}
+
+/** add a polygon to a triangle list as a fan (dropping slivers) */
+function fan(poly: number[][], into: number[]) {
+  for (let i = 1; i + 1 < poly.length; i++) {
+    const a = poly[0]!, b = poly[i]!, c = poly[i + 1]!;
+    const ux = b[0]! - a[0]!, uy = b[1]! - a[1]!, uz = b[2]! - a[2]!, vx = c[0]! - a[0]!, vy = c[1]! - a[1]!, vz = c[2]! - a[2]!;
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (cx * cx + cy * cy + cz * cz < 1e-12) continue;
+    for (const p of [a, b, c]) for (let k = 0; k < V; k++) into.push(p[k]!);
+  }
+}
+
+/** the part of every triangle inside a box */
+export function clipToBox(tris: ArrayLike<number>, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number[] {
+  const out: number[] = [], lim = [[x0, x1], [y0, y1], [z0, z1]];
+  for (let t = 0; t + V * 3 <= tris.length; t += V * 3) {
+    let ok = true;
+    for (let ax = 0; ax < 3 && ok; ax++) {
+      const lo = Math.min(tris[t + ax]!, tris[t + V + ax]!, tris[t + V * 2 + ax]!), hi = Math.max(tris[t + ax]!, tris[t + V + ax]!, tris[t + V * 2 + ax]!);
+      if (hi < lim[ax]![0]! || lo > lim[ax]![1]!) ok = false;
+    }
+    if (!ok) continue;
+    let poly: number[][] = [0, 1, 2].map((k) => Array.from({ length: V }, (_, i) => tris[t + V * k + i]!));
+    for (let ax = 0; ax < 3 && poly.length >= 3; ax++) {
+      poly = clipPoly(poly, ax, lim[ax]![0]!, false);
+      if (poly.length >= 3) poly = clipPoly(poly, ax, lim[ax]![1]!, true);
+    }
+    if (poly.length >= 3) fan(poly, out);
+  }
+  return out;
+}
+
+/** the part of every triangle on one side of a plane */
+function clipToHalf(tris: ArrayLike<number>, axis: number, at: number, keepLow: boolean): number[] {
+  const out: number[] = [];
+  for (let t = 0; t + V * 3 <= tris.length; t += V * 3) {
+    const poly = clipPoly([0, 1, 2].map((k) => Array.from({ length: V }, (_, i) => tris[t + V * k + i]!)), axis, at, keepLow);
+    if (poly.length >= 3) fan(poly, out);
+  }
+  return out;
+}
+
+// ── pieces ──
+
+/** a piece of a thing: the surface inside one cube of the grid (corner x, y, z and size s) */
+export type Piece = { x: number; y: number; z: number; s: number; t: number[] };
+
+/** the eight half-size cubes of a piece (only the ones with surface in them) */
+export function split(p: Piece): Piece[] {
+  const h = p.s / 2, out: Piece[] = [];
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) {
+    const x = p.x + i * h, y = p.y + j * h, z = p.z + k * h, t = clipToBox(p.t, x, y, z, x + h, y + h, z + h);
+    if (t.length) out.push({ x, y, z, s: h, t });
+  }
+  return out;
+}
+
+/** a smallest-cube cell as one number (cells -512..511 each way) */
+export const cellKey = (i: number, j: number, k: number) => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
+const unKey = (key: number) => [Math.floor(key / 1048576) - 512, (Math.floor(key / 1024) % 1024) - 512, (key % 1024) - 512];
+
+/** which tiny cubes (a third of the smallest piece) are inside the thing, and what colour its stuff is there */
+type Sol = {
+  g: number; ox: number; oy: number; oz: number; nx: number; ny: number; nz: number; solid: Uint8Array; rgb: Uint8Array;
+  /** the same at the size of the smallest pieces, and the lowest layer (the ground) */
+  cs: Uint8Array; cnx: number; cny: number; cnz: number; cx0: number; cy0: number; cz0: number; minj: number;
+};
+
+/** everything a kind of thing needs: its surface, the big pieces it starts as, and the smallest piece it breaks to */
+export type Shell = { base: number[]; pieces: Piece[]; smin: number; lo: number[]; hi: number[]; sol?: Sol };
+
+/**
+ * A shell from a triangle list in voxelize's format (6 floats a vertex: x, y, z, r, g, b, in the thing's own
+ * space). `smin` is the smallest piece; the first cut is a grid of cubes 8x that (three halvings above it).
+ */
+export function shellOf(tris6: ArrayLike<number>, smin: number): Shell {
+  const base: number[] = [], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 6 <= tris6.length; i += 6) {
+    base.push(tris6[i]!, tris6[i + 1]!, tris6[i + 2]!, tris6[i + 3]!, tris6[i + 4]!, tris6[i + 5]!, 1);
+    for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a]!, tris6[i + a]!); hi[a] = Math.max(hi[a]!, tris6[i + a]!); }
+  }
+  const s0 = smin * 8, part = new Map<number, number[]>();
+  for (let t = 0; t + V * 3 <= base.length; t += V * 3) {
+    const l = [Infinity, Infinity, Infinity], h = [-Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < 3; k++) for (let a = 0; a < 3; a++) { l[a] = Math.min(l[a]!, base[t + V * k + a]!); h[a] = Math.max(h[a]!, base[t + V * k + a]!); }
+    const i0 = l.map((q) => Math.floor(q / s0)), i1 = h.map((q) => Math.floor(q / s0)), tri = base.slice(t, t + V * 3);
+    const one = i0[0] === i1[0] && i0[1] === i1[1] && i0[2] === i1[2];
+    for (let i = i0[0]!; i <= i1[0]!; i++) for (let j = i0[1]!; j <= i1[1]!; j++) for (let k = i0[2]!; k <= i1[2]!; k++) {
+      const key = cellKey(i, j, k);
+      let into = part.get(key);
+      if (!into) { into = []; part.set(key, into); }
+      if (one) into.push(...tri); // (a triangle wholly in one cube goes in as it is)
+      else into.push(...clipToBox(tri, i * s0, j * s0, k * s0, (i + 1) * s0, (j + 1) * s0, (k + 1) * s0));
+    }
+  }
+  const pieces: Piece[] = [];
+  for (const [key, t] of part) if (t.length) { const [i, j, k] = unKey(key); pieces.push({ x: i! * s0, y: j! * s0, z: k! * s0, s: s0, t }); }
+  return { base, pieces, smin, lo, hi };
+}
+
+/** work out a shell's inside now (else it is done on its first hit, which then takes a while) */
+export function prepare(shell: Shell) { solidOf(shell); }
+
+/** the inside of a shell, found by flooding the open air around its skin (made once, when it is first hurt) */
+function solidOf(shell: Shell): Sol {
+  if (shell.sol) return shell.sol;
+  const b = shell.base, sm = shell.smin, g = sm / 3, { lo, hi } = shell;
+  const ox = Math.floor(lo[0]! / sm) * sm - sm, oy = Math.floor(lo[1]! / sm) * sm - sm, oz = Math.floor(lo[2]! / sm) * sm - sm;
+  const nx = Math.ceil((hi[0]! - ox) / g) + 3, ny = Math.ceil((hi[1]! - oy) / g) + 3, nz = Math.ceil((hi[2]! - oz) / g) + 3, total = nx * ny * nz;
+  const skin = new Uint8Array(total), rgb = new Uint8Array(total * 3);
+  const mark = (x: number, y: number, z: number, t: number) => {
+    const i = Math.floor((x - ox) / g), j = Math.floor((y - oy) / g), k = Math.floor((z - oz) / g);
+    if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return;
+    const q = (j * nz + k) * nx + i;
+    if (skin[q]) return;
+    skin[q] = 1; rgb[q * 3] = Math.round(b[t + 3]! * 255); rgb[q * 3 + 1] = Math.round(b[t + 4]! * 255); rgb[q * 3 + 2] = Math.round(b[t + 5]! * 255);
+  };
+  for (let t = 0; t + V * 3 <= b.length; t += V * 3) {
+    const d = (p: number, q: number) => Math.hypot(b[t + p]! - b[t + q]!, b[t + p + 1]! - b[t + q + 1]!, b[t + p + 2]! - b[t + q + 2]!);
+    const n = Math.max(1, Math.min(120, Math.ceil(Math.max(d(V, 0), d(V * 2, V), d(0, V * 2)) / (g * 0.4))));
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
+      const p = i / n, q = j / n, at = (a: number) => b[t + a]! + (b[t + V + a]! - b[t + a]!) * p + (b[t + V * 2 + a]! - b[t + a]!) * q;
+      mark(at(0), at(1), at(2), t);
+    }
+  }
+  // what the open air reaches is outside; the skin and the hollow it closes in are the stuff of the thing
+  const air = new Uint8Array(total), st: number[] = [];
+  const push = (x: number, y: number, z: number) => { const q = (y * nz + z) * nx + x; if (!skin[q] && !air[q]) { air[q] = 1; st.push(q); } };
+  for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) { push(0, y, z); push(nx - 1, y, z); }
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { push(x, y, 0); push(x, y, nz - 1); }
+  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { push(x, 0, z); push(x, ny - 1, z); }
+  while (st.length) {
+    const q = st.pop()!, x = q % nx, z = ((q / nx) | 0) % nz, y = (q / (nx * nz)) | 0;
+    if (x > 0) push(x - 1, y, z); if (x < nx - 1) push(x + 1, y, z);
+    if (z > 0) push(x, y, z - 1); if (z < nz - 1) push(x, y, z + 1);
+    if (y > 0) push(x, y - 1, z); if (y < ny - 1) push(x, y + 1, z);
+  }
+  const solid = new Uint8Array(total);
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    const q = (j * nz + k) * nx + i;
+    if (air[q]) continue;
+    solid[q] = 1;
+    if (skin[q]) continue;
+    // inside: the colour of the nearest skin above it (else below), a little darker
+    let src = -1;
+    for (let y = j + 1; y < ny && src < 0; y++) if (skin[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
+    for (let y = j - 1; y >= 0 && src < 0; y--) if (skin[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
+    if (src >= 0) for (let c = 0; c < 3; c++) rgb[q * 3 + c] = Math.round(rgb[src * 3 + c]! * 0.78);
+  }
+  const cnx = Math.ceil(nx / 3), cny = Math.ceil(ny / 3), cnz = Math.ceil(nz / 3), cs = new Uint8Array(cnx * cny * cnz);
+  let minj = cny;
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (solid[(j * nz + k) * nx + i]) {
+    const cj = Math.floor(j / 3);
+    cs[(cj * cnz + Math.floor(k / 3)) * cnx + Math.floor(i / 3)] = 1;
+    minj = Math.min(minj, cj);
+  }
+  shell.sol = { g, ox, oy, oz, nx, ny, nz, solid, rgb, cs, cnx, cny, cnz, cx0: Math.round(ox / sm), cy0: Math.round(oy / sm), cz0: Math.round(oz / sm), minj };
+  return shell.sol;
+}
+
+/** the flat faces that close the cut: wherever the thing's stuff meets a smallest cube that has been knocked off */
+function capsOf(shell: Shell, cut: Set<number>, out: number[]) {
+  const sol = solidOf(shell), sm = shell.smin, g = sol.g, dims = [sol.nx, sol.ny, sol.nz], origin = [sol.ox, sol.oy, sol.oz];
+  const at = (i: number, j: number, k: number) => (j * sol.nz + k) * sol.nx + i;
+  for (const key of cut) {
+    const ci = unKey(key);
+    for (let axis = 0; axis < 3; axis++) for (const dir of [-1, 1]) {
+      const nc = ci.slice(); nc[axis]! += dir;
+      if (cut.has(cellKey(nc[0]!, nc[1]!, nc[2]!))) continue;
+      // the neighbour's layer of tiny cubes next to the cut, and the shared plane
+      const layer = dir > 0 ? (ci[axis]! + 1) * 3 - Math.round(origin[axis]! / g) : ci[axis]! * 3 - 1 - Math.round(origin[axis]! / g);
+      const plane = (dir > 0 ? ci[axis]! + 1 : ci[axis]!) * sm, ta = (axis + 1) % 3, tb = (axis + 2) % 3;
+      const base = [0, 0, 0];
+      base[ta] = ci[ta]! * 3 - Math.round(origin[ta]! / g); base[tb] = ci[tb]! * 3 - Math.round(origin[tb]! / g);
+      for (let b = 0; b < 3; b++) {
+        let a = 0;
+        while (a < 3) {
+          const idx = [0, 0, 0]; idx[axis] = layer; idx[ta] = base[ta]! + a; idx[tb] = base[tb]! + b;
+          if (idx.some((v, n) => v < 0 || v >= dims[n]!)) { a++; continue; }
+          const q = at(idx[0]!, idx[1]!, idx[2]!);
+          if (!sol.solid[q]) { a++; continue; }
+          const r = sol.rgb[q * 3]!, gg = sol.rgb[q * 3 + 1]!, bb = sol.rgb[q * 3 + 2]!;
+          let a1 = a + 1; // along a run of the same stuff
+          while (a1 < 3) {
+            idx[ta] = base[ta]! + a1;
+            if (idx[ta]! >= dims[ta]!) break;
+            const q2 = at(idx[0]!, idx[1]!, idx[2]!);
+            if (!sol.solid[q2] || sol.rgb[q2 * 3] !== r || sol.rgb[q2 * 3 + 1] !== gg || sol.rgb[q2 * 3 + 2] !== bb) break;
+            a1++;
+          }
+          const u0 = ci[ta]! * sm + (a * sm) / 3, u1 = ci[ta]! * sm + (a1 * sm) / 3, w0 = ci[tb]! * sm + (b * sm) / 3, w1 = w0 + sm / 3;
+          const corner = (u: number, w: number) => { const c = [0, 0, 0]; c[axis] = plane; c[ta] = u; c[tb] = w; return c; };
+          const A = corner(u0, w0), B = corner(u1, w0), C = corner(u1, w1), D = corner(u0, w1);
+          for (const p of [A, B, C, A, C, D]) out.push(p[0]!, p[1]!, p[2]!, r / 255, gg / 255, bb / 255, 1);
+          a = a1;
+        }
+      }
+    }
+  }
+}
+
+// ── a breakable thing ──
+
+/**
+ * One thing that can be hurt: the pieces it has left and the cut so far. Positions are in its own space;
+ * place it with `Place` when drawing.
+ */
+export class Breakable {
+  pieces: Piece[];
+  cut = new Set<number>();
+  blows = 0;
+  constructor(readonly shell: Shell) { this.pieces = shell.pieces.slice(); }
+  get whole() { return this.blows === 0; }
+
+  /** knock out a ball of radius R around (cx, cy, cz) (see blowIn) */
+  blow(cx: number, cy: number, cz: number, R: number): Piece[] {
+    return this.blowIn([cx - R, cy - R, cz - R], [cx + R, cy + R, cz + R], (x, y, z) => (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2 <= R * R);
+  }
+
+  /**
+   * Knock out any shape: `inside` says whether a point (own space) is in it, and lo..hi bound it. Big pieces
+   * that reach into the bounds are halved down to the smallest size; the smallest ones whose middle is inside
+   * are returned (to throw). Every smallest cube with its middle inside joins the cut, whether it had surface
+   * or not, so the hole is closed with caps.
+   */
+  blowIn(lo: number[], hi: number[], inside: (x: number, y: number, z: number) => boolean): Piece[] {
+    const sm = this.shell.smin, keep: Piece[] = [], gone: Piece[] = [], todo = this.pieces.slice();
+    for (let i = 0; i < todo.length; i++) {
+      const p = todo[i]!;
+      if (p.x > hi[0]! || p.x + p.s < lo[0]! || p.y > hi[1]! || p.y + p.s < lo[1]! || p.z > hi[2]! || p.z + p.s < lo[2]!) { keep.push(p); continue; }
+      if (p.s > sm * 1.01) { for (const c of split(p)) todo.push(c); continue; }
+      (inside(p.x + p.s / 2, p.y + p.s / 2, p.z + p.s / 2) ? gone : keep).push(p);
+    }
+    this.pieces = keep;
+    let any = gone.length > 0;
+    for (let i = Math.floor(lo[0]! / sm); i <= Math.floor(hi[0]! / sm); i++)
+      for (let j = Math.floor(lo[1]! / sm); j <= Math.floor(hi[1]! / sm); j++)
+        for (let k = Math.floor(lo[2]! / sm); k <= Math.floor(hi[2]! / sm); k++)
+          if (inside((i + 0.5) * sm, (j + 0.5) * sm, (k + 0.5) * sm)) { const key = cellKey(i, j, k); if (!this.cut.has(key)) { this.cut.add(key); any = true; } }
+    if (any) this.blows++;
+    return gone;
+  }
+
+  /**
+   * Whatever is no longer joined to the ground (the lowest layer of the thing) through uncut stuff falls: those
+   * pieces are taken off and returned, and their cubes join the cut.
+   */
+  collapse(): Piece[] {
+    const sol = solidOf(this.shell), sm = this.shell.smin, { cs, cnx, cny, cnz, cx0, cy0, cz0 } = sol;
+    const cutAt = (i: number, j: number, k: number) => this.cut.has(cellKey(i + cx0, j + cy0, k + cz0));
+    const reached = new Uint8Array(cs.length), stack: number[] = [], at3 = (i: number, j: number, k: number) => (j * cnz + k) * cnx + i;
+    const push = (i: number, j: number, k: number) => {
+      if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) return;
+      const q = at3(i, j, k);
+      if (cs[q] && !reached[q] && !cutAt(i, j, k)) { reached[q] = 1; stack.push(q); }
+    };
+    for (let k = 0; k < cnz; k++) for (let i = 0; i < cnx; i++) push(i, sol.minj, k);
+    while (stack.length) {
+      const q = stack.pop()!, i = q % cnx, k = ((q / cnx) | 0) % cnz, j = (q / (cnx * cnz)) | 0;
+      push(i + 1, j, k); push(i - 1, j, k); push(i, j + 1, k); push(i, j - 1, k); push(i, j, k + 1); push(i, j, k - 1);
+    }
+    const falling: Piece[] = [], keep: Piece[] = [];
+    for (const p of this.pieces) {
+      const i0 = Math.round(p.x / sm) - cx0, j0 = Math.round(p.y / sm) - cy0, k0 = Math.round(p.z / sm) - cz0, n = Math.max(1, Math.round(p.s / sm));
+      let held = false, any = false;
+      for (let j = j0; j < j0 + n && !held; j++) for (let k = k0; k < k0 + n && !held; k++) for (let i = i0; i < i0 + n; i++) {
+        if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) continue;
+        const q = at3(i, j, k);
+        if (reached[q]) { held = true; break; }
+        if (cs[q] && !cutAt(i, j, k)) any = true;
+      }
+      // (a piece with none of the thing in it, only skin on its edge, goes with what it touches: it stays)
+      (!held && any ? falling : keep).push(p);
+    }
+    if (!falling.length) return falling;
+    for (let k = 0; k < cnz; k++) for (let j = 0; j < cny; j++) for (let i = 0; i < cnx; i++) {
+      const q = at3(i, j, k);
+      if (cs[q] && !reached[q]) this.cut.add(cellKey(i + cx0, j + cy0, k + cz0));
+    }
+    this.pieces = keep;
+    return falling;
+  }
+
+  /** is the smallest cube around a point (own space) still there? */
+  holds(x: number, y: number, z: number) {
+    const sm = this.shell.smin;
+    return !this.cut.has(cellKey(Math.floor(x / sm), Math.floor(y / sm), Math.floor(z / sm)));
+  }
+
+  /** the surface to draw, in its own space: the smooth triangles while whole, else the pieces plus the caps */
+  surface(): number[] {
+    if (this.whole) return this.shell.base;
+    const out: number[] = [];
+    for (const p of this.pieces) for (let i = 0; i < p.t.length; i++) out.push(p.t[i]!);
+    if (this.cut.size) capsOf(this.shell, this.cut, out);
+    return out;
+  }
+}
+
+/** write a triangle list (own space) into `out`, placed in the world */
+export function place(src: ArrayLike<number>, at: Place, out: number[] = []) {
+  const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale ?? 1;
+  for (let i = 0; i + V <= src.length; i += V) {
+    const lx = src[i]! * s, lz = src[i + 2]! * s;
+    out.push(at.x + lx * c + lz * sn, at.y + src[i + 1]! * s, at.z - lx * sn + lz * c, src[i + 3]!, src[i + 4]!, src[i + 5]!, src[i + 6]!);
+  }
+  return out;
+}
+/** a world point into a thing's own space */
+export function toLocal(at: Place, x: number, y: number, z: number): [number, number, number] {
+  const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale ?? 1, dx = x - at.x, dz = z - at.z;
+  return [(dx * c - dz * sn) / s, (y - at.y) / s, (dx * sn + dz * c) / s];
+}
+
+// ── pieces in flight ──
+
+/** a piece as a solid cube of its size, in the colour that covers most of its surface */
+function cubeOf(p: Piece): number[] {
+  const area = new Map<string, number>(), t = p.t;
+  for (let i = 0; i + V * 3 <= t.length; i += V * 3) {
+    const ux = t[i + V]! - t[i]!, uy = t[i + V + 1]! - t[i + 1]!, uz = t[i + V + 2]! - t[i + 2]!, vx = t[i + V * 2]! - t[i]!, vy = t[i + V * 2 + 1]! - t[i + 1]!, vz = t[i + V * 2 + 2]! - t[i + 2]!;
+    const a = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx), k = `${t[i + 3]},${t[i + 4]},${t[i + 5]}`;
+    area.set(k, (area.get(k) ?? 0) + a);
+  }
+  let best = "1,1,1", most = -1;
+  for (const [k, a] of area) if (a > most) { most = a; best = k; }
+  const [r, g, b] = best.split(",").map(Number) as [number, number, number];
+  const e = p.s * 0.02, x0 = p.x + e, y0 = p.y + e, z0 = p.z + e, x1 = p.x + p.s - e, y1 = p.y + p.s - e, z1 = p.z + p.s - e, out: number[] = [];
+  const q = (a: number[], b2: number[], c: number[], d: number[]) => { for (const v of [a, b2, c, a, c, d]) out.push(v[0]!, v[1]!, v[2]!, r, g, b, 1); };
+  q([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]); q([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]);
+  q([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]); q([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
+  q([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]); q([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]);
+  return out;
+}
+
+type Bit = {
+  x: number; y: number; z: number; vx: number; vy: number; vz: number;
+  ay: number; ax: number; az: number; wy: number; wx: number; wz: number;
+  /** the surface, around its own middle, and how far it reaches from there */
+  t: Float32Array; r: number; age: number; life: number; still: boolean;
+  /** how many times it has split */
+  gen: number;
+};
+const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
+
+/** turn a vector by a flying piece's turn (roll, pitch, then yaw) */
+function turn(b: { ay: number; ax: number; az: number }, x: number, y: number, z: number, out: number[]) {
+  const cy = Math.cos(b.ay), sy = Math.sin(b.ay), cx = Math.cos(b.ax), sx = Math.sin(b.ax), cz = Math.cos(b.az), sz = Math.sin(b.az);
+  let t = x * cz - y * sz; y = x * sz + y * cz; x = t;
+  t = y * cx - z * sx; z = y * sx + z * cx; y = t;
+  t = x * cy + z * sy; z = -x * sy + z * cy; x = t;
+  out[0] = x; out[1] = y; out[2] = z;
+}
+
+/**
+ * Flying chunks of smooth surface. They bounce, settle and fade; one that lands hard splits in two across
+ * its long side (up to three times). `ground(x, z)` is the floor; below `waterY` they sink and go.
+ */
+export class Chunks {
+  bits: Bit[] = [];
+  tris = 0;
+  constructor(public ground: (x: number, z: number) => number = () => 0, public waterY = -Infinity, public maxBits = 1500, public maxTris = 30000, public gravity = 11) {}
+
+  /**
+   * Throw pieces (own space) from where a thing stands; `want` caps how many go (the ones that do grow to match).
+   * `cubes` throws each as a solid cube of its own size in its main colour (it breaks like voxels), else as
+   * the bit of smooth surface it holds.
+   */
+  throwPieces(pieces: Piece[], at: Place, want = 40, speed = 1, life?: number, cubes = false) {
+    if (!pieces.length) return;
+    const keep = Math.min(1, want / pieces.length), grow = Math.min(1.7, Math.cbrt(1 / keep));
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale ?? 1;
+    for (const p0 of pieces) {
+      if (Math.random() > keep || !p0.t.length) continue;
+      const p = cubes ? { ...p0, t: cubeOf(p0) } : p0;
+      const w = new Float32Array(p.t.length), n = p.t.length / V;
+      let mx = 0, my = 0, mz = 0;
+      for (let i = 0; i < p.t.length; i += V) {
+        const lx = p.t[i]! * s, lz = p.t[i + 2]! * s;
+        w[i] = at.x + lx * c + lz * sn; w[i + 1] = at.y + p.t[i + 1]! * s; w[i + 2] = at.z - lx * sn + lz * c;
+        w[i + 3] = p.t[i + 3]!; w[i + 4] = p.t[i + 4]!; w[i + 5] = p.t[i + 5]!; w[i + 6] = p.t[i + 6]!;
+        mx += w[i]!; my += w[i + 1]!; mz += w[i + 2]!;
+      }
+      mx /= n; my /= n; mz /= n;
+      let r = 0;
+      for (let i = 0; i < w.length; i += V) {
+        w[i] = (w[i]! - mx) * grow; w[i + 1] = (w[i + 1]! - my) * grow; w[i + 2] = (w[i + 2]! - mz) * grow;
+        r = Math.max(r, Math.abs(w[i]!), Math.abs(w[i + 1]!), Math.abs(w[i + 2]!));
+      }
+      this.fling(w, mx, my, mz, at.x, at.z, r, speed * rnd(0.7, 1.3), life);
+    }
+  }
+
+  private fling(t: Float32Array, x: number, y: number, z: number, fromX: number, fromZ: number, r: number, speed: number, life?: number) {
+    const tris = t.length / V / 3;
+    if (this.tris + tris > this.maxTris || this.bits.length >= this.maxBits) {
+      // the ones with the least time left give way
+      this.bits.sort((a, b) => a.life - a.age - (b.life - b.age));
+      for (let i = 0; i < 120 && this.bits.length; i++) this.tris -= this.bits.shift()!.t.length / V / 3;
+    }
+    let dx = x - fromX, dz = z - fromZ;
+    const d = Math.hypot(dx, dz) || 1, out = rnd(0.6, 2.4) * speed;
+    dx /= d; dz /= d;
+    this.tris += tris;
+    this.bits.push({ x, y, z, t, r, vx: dx * out + rnd(-0.8, 0.8) * speed, vz: dz * out + rnd(-0.8, 0.8) * speed, vy: rnd(1.4, 4.2) * speed,
+      ay: rnd(0, 6.3), ax: rnd(0, 6.3), az: rnd(0, 6.3), wy: rnd(-7, 7), wx: rnd(-7, 7), wz: rnd(-7, 7), age: 0, life: life ?? rnd(3.2, 5.2), still: false, gen: 0 });
+  }
+
+  /** split a chunk in two across its long side */
+  private breakBit(b: Bit, out: Bit[]) {
+    const t = b.t, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < t.length; i += V) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a]!, t[i + a]!); hi[a] = Math.max(hi[a]!, t[i + a]!); }
+    let axis = 0;
+    for (let a = 1; a < 3; a++) if (hi[a]! - lo[a]! > hi[axis]! - lo[axis]!) axis = a;
+    const mid = (lo[axis]! + hi[axis]!) / 2, halves = [clipToHalf(t, axis, mid, true), clipToHalf(t, axis, mid, false)];
+    if (halves[0]!.length < V * 3 || halves[1]!.length < V * 3) return false;
+    const off = [0, 0, 0];
+    halves.forEach((h, i) => {
+      let mx = 0, my = 0, mz = 0, r = 0;
+      const n = h.length / V, w = new Float32Array(h.length);
+      for (let k = 0; k < h.length; k += V) { mx += h[k]!; my += h[k + 1]!; mz += h[k + 2]!; }
+      mx /= n; my /= n; mz /= n;
+      for (let k = 0; k < h.length; k += V) {
+        w[k] = h[k]! - mx; w[k + 1] = h[k + 1]! - my; w[k + 2] = h[k + 2]! - mz; w[k + 3] = h[k + 3]!; w[k + 4] = h[k + 4]!; w[k + 5] = h[k + 5]!; w[k + 6] = h[k + 6]!;
+        r = Math.max(r, Math.abs(w[k]!), Math.abs(w[k + 1]!), Math.abs(w[k + 2]!));
+      }
+      turn(b, mx, my, mz, off);
+      this.tris += h.length / V / 3;
+      out.push({ ...b, t: w, r, x: b.x + off[0]!, y: b.y + off[1]!, z: b.z + off[2]!, vx: b.vx + (i ? 1 : -1) * rnd(0.3, 1.2), vz: b.vz + (i ? -1 : 1) * rnd(0.3, 1.2),
+        vy: Math.abs(b.vy) * 0.5, wy: rnd(-8, 8), wx: rnd(-8, 8), gen: b.gen + 1 });
+    });
+    return true;
+  }
+
+  step(dt: number) {
+    if (dt <= 0) return;
+    const next: Bit[] = [];
+    for (const b of this.bits) {
+      b.age += dt;
+      if (b.age >= b.life) { this.tris -= b.t.length / V / 3; continue; }
+      if (!b.still) {
+        b.vy -= this.gravity * dt;
+        b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+        b.ay += b.wy * dt; b.ax += b.wx * dt; b.az += b.wz * dt;
+        let ground = this.ground(b.x, b.z);
+        const wet = ground < this.waterY;
+        if (wet) ground = this.waterY - 0.04;
+        const low = ground + b.r * 0.6;
+        if (b.y < low) {
+          b.y = low;
+          if (wet) { b.vx *= 0.2; b.vz *= 0.2; b.vy = -0.4; b.life = Math.min(b.life, b.age + 0.5); }
+          else if (Math.abs(b.vy) < 1.2) { b.still = true; b.vx = b.vy = b.vz = 0; b.wy = b.wx = b.wz = 0; }
+          else {
+            if (Math.abs(b.vy) > 2.2 && b.r > 0.05 && b.gen < 3 && b.t.length / V >= 6 && this.tris < this.maxTris - 600) {
+              const halves: Bit[] = [];
+              if (this.breakBit(b, halves)) {
+                this.tris -= b.t.length / V / 3;
+                for (const h of halves) { h.vy = -h.vy; next.push(h); }
+                continue;
+              }
+            }
+            b.vy = -b.vy * 0.4; b.vx *= 0.65; b.vz *= 0.65; b.wy *= 0.6; b.wx *= 0.6; b.wz *= 0.6;
+          }
+        }
+      }
+      next.push(b);
+    }
+    this.bits = next;
+  }
+
+  /** every chunk in flight, placed and turned, shrinking as it fades (7 floats a vertex) */
+  mesh(): Float32Array {
+    let n = 0;
+    for (const b of this.bits) n += b.t.length;
+    const d = new Float32Array(n), o = [0, 0, 0];
+    let j = 0;
+    for (const b of this.bits) {
+      const left = b.life - b.age, k = left < 0.8 ? Math.max(0, left / 0.8) : 1;
+      for (let i = 0; i < b.t.length; i += V) {
+        turn(b, b.t[i]! * k, b.t[i + 1]! * k, b.t[i + 2]! * k, o);
+        d[j] = b.x + o[0]!; d[j + 1] = b.y + o[1]!; d[j + 2] = b.z + o[2]!; d[j + 3] = b.t[i + 3]!; d[j + 4] = b.t[i + 4]!; d[j + 5] = b.t[i + 5]!; d[j + 6] = b.t[i + 6]!;
+        j += V;
+      }
+    }
+    return d;
+  }
+}

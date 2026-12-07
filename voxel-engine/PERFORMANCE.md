@@ -58,3 +58,9 @@ Triangles by kind at 10 cm: spruces ~188k, birches ~142k, ground ~88k, meadow ~6
 - **Wind** costs nothing on the CPU. Swaying vertices are marked in the mesh's alpha (2+h stalks, 20+h leaves). The vertex shader bends them with a travelling gust wave. Shading, shadows, AO, collision and picking all use the still position, so nothing shimmers or drifts out of its cell.
 - Next costs to cut: spruce tiers (staircased cone sides) and the chunk seam faces. Trees are now ~2/3 of all triangles.
 
+## Smooth things (shellcore)
+- **Drawing**: the truck and three bales are ~3.1k smooth triangles while whole. A hurt thing draws from its pieces plus caps, so the truck grows to ~7–10k triangles after a few hits. All smooth things share one buffer, which is re-uploaded only when one changes.
+- **A hit** takes ~10–15 ms in the browser (blowIn ~1 ms, collapse ~1 ms, surface with caps ~4 ms, plus placing it in the world and the occupancy/AO update). `surface()` rebuilds every cap each time, so it grows with the cut. If big cuts get slow, cache caps per cut cube and redo only the new ones and their neighbours.
+- **Inside of a shell** (`prepare`, a 1/3-piece grid flooded from outside) costs ~80 ms for the truck, once per shell at build time.
+- **Flying cubes**: 12 triangles each, capped by `Chunks.maxTris` (30k) and `maxBits` (1500).
+

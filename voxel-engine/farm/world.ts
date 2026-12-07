@@ -6,7 +6,8 @@
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
 import { voxelize, fromCells, carve, faces, encode, Out, Debris, type Model, type Placement } from "../voxelcore";
-import { STEPS, HALF, WATER_Y, SWAY, heightAt, groundColor, inPond, farmKinds, type Kind } from "./farm-scene";
+import { STEPS, HALF, WATER_Y, SWAY, heightAt, groundColor, inPond, farmKinds, type Kind, type Part } from "./farm-scene";
+import { shellOf, prepare, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 
 export const FLOORS = [0.1, 0.2, 0.4];
 export const CHUNK = 4;
@@ -25,6 +26,12 @@ export const PALETTE: { name: string; rgb: [number, number, number] }[] = [
 ];
 
 export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; mesh: Float32Array };
+/**
+ * A smooth thing (truck, hay bales): drawn from its own triangles, broken like voxels. Its cells are in the
+ * world grid as occupancy 3 (solid to walk into and aim at, but not meshed); a break that reaches it cuts its
+ * shell with the same region, and the cells whose middle is cut become empty.
+ */
+export type Thing = { brk: Breakable; at: Placement; cells: number[]; lo: number[]; hi: number[]; mesh: number[] };
 /** world cells, end-exclusive: [I0, J0, K0, I1, J1, K1] */
 export type Region = [number, number, number, number, number, number];
 /** the cell a ray hit, the empty cell in front of it, and which face (axis, outward sign) */
@@ -46,6 +53,11 @@ export class World {
   readonly CN: number; readonly NY: number; readonly nc: number;
   chunks: Chunk[] = [];
   debris = new Debris((x, z) => heightAt(x, z));
+  /** smooth things, and the chunks of them in flight */
+  things: Thing[] = [];
+  flying = new Chunks((x, z) => heightAt(x, z), WATER_Y);
+  /** the smooth things' surface changed since the renderer last looked */
+  smoothDirty = true;
   /** chunks whose mesh changed since the renderer last looked */
   dirty = new Set<Chunk>();
   edits: Edit[] = [];
@@ -64,8 +76,8 @@ export class World {
     const { CN, NY, nc } = this;
 
     // 1. voxelize every copy of every kind straight into world-aligned cells
-    type Obj = { m: Model; f: number; soft: boolean; I0: number; J0: number; K0: number };
-    const objs: Obj[] = [];
+    type Obj = { m: Model; f: number; soft: boolean; I0: number; J0: number; K0: number; thing?: Thing };
+    const objs: Obj[] = [], shells = new Map<Part, Shell>(), NX = nc * CN;
     for (const kind of kinds) for (const part of kind.parts) for (const at of kind.at) {
       if ((part.maxFloor ?? Infinity) < u - 1e-9) continue;
       const tris = transform(part.tris, at), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -75,8 +87,18 @@ export class World {
       const origin = cell.map((c, k) => W0[k]! + c * u) as [number, number, number];
       const dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / du) + 1) as [number, number, number];
       const m = voxelize(tris, du, { origin, dims, solid: part.solid, steps: STEPS });
-      objs.push({ m, f, soft: !!part.soft, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
+      let thing: Thing | undefined;
+      if (part.smooth) {
+        let sh = shells.get(part);
+        if (!sh) { sh = shellOf(part.tris, u); shells.set(part, sh); }
+        const brk = new Breakable(sh);
+        thing = { brk, at, cells: [], lo, hi, mesh: place(brk.surface(), at) };
+        this.things.push(thing);
+      }
+      objs.push({ m, f, soft: !!part.soft, I0: cell[0]!, J0: cell[1]!, K0: cell[2]!, thing });
     }
+
+    for (const sh of shells.values()) prepare(sh); // so the first hit on a smooth thing doesn't stall
 
     // 2. each chunk: ground columns, then every object that reaches into it, merged into boxes
     for (let ck = 0; ck < nc; ck++) for (let ci = 0; ci < nc; ci++) {
@@ -98,6 +120,13 @@ export class World {
       for (const o of mine) for (const b of o.m.boxes) {
         const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
         const y0 = Math.max(b.y0 * f + o.J0, 0), y1 = Math.min(b.y1 * f + o.J0, ny);
+        if (o.thing) { // smooth: cells to walk into and aim at, but nothing to mesh
+          for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+            const c = (y * CN + z) * CN + x;
+            if (!occ[c] || occ[c] === 2) { occ[c] = 3; o.thing.cells.push((y * NX + cK + z) * NX + cI + x); }
+          }
+          continue;
+        }
         for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const c = (y * CN + z) * CN + x; col[c] = b.c; occ[c] = o.soft ? 2 : 1; }
       }
       const m = fromCells(col, u, [W0[0] + ci * CHUNK, YMIN, W0[2] + ck * CHUNK], [CN, ny, CN], { surface: false });
@@ -108,7 +137,7 @@ export class World {
     // 3. edits made at another floor size, replayed on this grid
     for (const e of edits) {
       const r = this.toCells(e.box);
-      if (e.op === "break") this.apply(r, 0); else this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS));
+      if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); } else this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS));
     }
     this.debris.bits.length = 0;
 
@@ -126,6 +155,7 @@ export class World {
 
   /** recompute the AO cells over a region of world cells (after an edit) */
   private refreshAO(r: Region) {
+    if (!this.ao) return; // (edits replayed while building come before the AO grid, which then sees them)
     const f = this.aoF, [ax, ay, az] = this.aoDims;
     const lo = [Math.max(0, Math.floor(r[0] / f)), Math.max(0, Math.floor(r[1] / f)), Math.max(0, Math.floor(r[2] / f))];
     const hi = [Math.min(ax, Math.ceil(r[3] / f)), Math.min(ay, Math.ceil(r[4] / f)), Math.min(az, Math.ceil(r[5] / f))];
@@ -172,7 +202,7 @@ export class World {
   cell(x: number, y: number, z: number): [number, number, number] {
     return [Math.floor((x - W0[0]) / this.u), Math.floor((y - W0[1]) / this.u), Math.floor((z - W0[2]) / this.u)];
   }
-  solid(x: number, y: number, z: number) { const [I, J, K] = this.cell(x, y, z); return this.occAt(I, J, K) === 1; }
+  solid(x: number, y: number, z: number) { const [I, J, K] = this.cell(x, y, z), o = this.occAt(I, J, K); return o === 1 || o === 3; }
   /** a region in metres [x0,y0,z0,x1,y1,z1] */
   toMetres(r: Region) { return r.map((v, i) => W0[i % 3]! + v * this.u); }
   private toCells(b: number[]): Region {
@@ -232,6 +262,58 @@ export class World {
   breakRegion(r: Region) {
     this.edits.push({ op: "break", box: this.toMetres(r) });
     this.apply(r, 0); this.refreshAO(r);
+    this.breakThings(this.toMetres(r), true);
+  }
+
+  /**
+   * Cut a box (metres) out of every smooth thing it reaches: the shell loses the grid-sized pieces whose middle
+   * is inside (they fly when `fly`), anything left hanging falls, and the cells whose middle is cut empty.
+   */
+  private breakThings(b: number[], fly: boolean) {
+    const NX = this.nc * this.CN, u = this.u;
+    for (const t of this.things) {
+      if (b[0]! > t.hi[0]! || b[3]! < t.lo[0]! || b[1]! > t.hi[1]! || b[4]! < t.lo[1]! || b[2]! > t.hi[2]! || b[5]! < t.lo[2]!) continue;
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let n = 0; n < 8; n++) {
+        const p = toLocal(t.at, n & 1 ? b[3]! : b[0]!, n & 2 ? b[4]! : b[1]!, n & 4 ? b[5]! : b[2]!);
+        for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, p[k]!); hi[k] = Math.max(hi[k]!, p[k]!); }
+      }
+      const c = Math.cos(t.at.yaw), sn = Math.sin(t.at.yaw), sc = t.at.scale ?? 1;
+      const inside = (x: number, y: number, z: number) => {
+        const wx = t.at.x + (x * c + z * sn) * sc, wy = t.at.y + y * sc, wz = t.at.z + (-x * sn + z * c) * sc;
+        return wx >= b[0]! && wx < b[3]! && wy >= b[1]! && wy < b[4]! && wz >= b[2]! && wz < b[5]!;
+      };
+      const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
+      if (t.brk.blows === blows) continue;
+      const falling = t.brk.collapse();
+      if (fly) { this.flying.throwPieces(gone, t.at, 30, 0.8, undefined, true); this.flying.throwPieces(falling, t.at, 40, 0.25); }
+      t.mesh = place(t.brk.surface(), t.at); this.smoothDirty = true;
+      // the cells whose middle is cut are empty now
+      const r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let n = 0; n < t.cells.length; n++) {
+        const q = t.cells[n]!;
+        if (q < 0) continue;
+        const I = q % NX, K = Math.floor(q / NX) % NX, J = Math.floor(q / (NX * NX));
+        const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
+        if (t.brk.pieces.length && t.brk.holds(l[0], l[1], l[2])) continue; // (nothing left: every cell goes)
+        const ch = this.chunkAt(I, K)!, ci = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
+        if (ch.occ[ci] === 3) ch.occ[ci] = 0;
+        t.cells[n] = -1;
+        r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], J); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], J + 1); r[5] = Math.max(r[5], K + 1);
+      }
+      if (r[3] > r[0]) this.refreshAO(r);
+    }
+  }
+
+  /** every smooth thing's surface in the world (alpha 1.25 marks it smooth for the shader) */
+  smoothMesh() {
+    let n = 0;
+    for (const t of this.things) n += t.mesh.length;
+    const f = new Float32Array(n);
+    let o = 0;
+    for (const t of this.things) { f.set(t.mesh, o); o += t.mesh.length; }
+    for (let i = 6; i < f.length; i += 7) f[i] = 1.25;
+    return f;
   }
   /** false when the region would trap the player */
   placeRegion(r: Region, rgb: [number, number, number], body?: { x: number; y: number; z: number; r: number; h: number }) {
@@ -255,7 +337,11 @@ export class World {
         if (x0 >= x1 || y0 >= y1 || z0 >= z1) continue;
         const gone = carve(ch.m.boxes, x0, y0, z0, x1, y1, z1);
         if (key) ch.m.boxes.push({ x0, y0, z0, x1, y1, z1, c: key });
-        for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) ch.occ.fill(key ? 1 : 0, (y * CN + z) * CN + x0, (y * CN + z) * CN + x1);
+        for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) {
+          const row = (y * CN + z) * CN;
+          if (key) ch.occ.fill(1, row + x0, row + x1);
+          else for (let x = x0; x < x1; x++) if (ch.occ[row + x] !== 3) ch.occ[row + x] = 0; // smooth things clear their own cells
+        }
         if (!key && gone.length) this.debris.throwBoxes(ch.m, gone, HERE, 12, 0.8, STEPS);
         if (key || gone.length) this.remesh(ch);
       }
@@ -270,6 +356,7 @@ export class World {
   stats() {
     let boxes = 0, tris = 0, cells = 0;
     for (const ch of this.chunks) { boxes += ch.m.boxes.length; tris += ch.mesh.length / 21; cells += ch.occ.length; }
+    for (const t of this.things) tris += t.mesh.length / 21;
     return { chunks: this.chunks.length, boxes, tris, cellsMB: cells / 1e6, floorCm: Math.round(this.u * 100), buildMs: Math.round(this.buildMs) };
   }
 }

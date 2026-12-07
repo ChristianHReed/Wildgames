@@ -81,10 +81,11 @@ const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol;
 layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uVP; uniform float uTime;
-out vec3 vW; out vec4 vCol;
+out vec3 vW; out vec4 vCol; out float vSmooth;
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), g = w;
+  vSmooth = aCol.a > 1.1 && aCol.a < 1.4 ? 1.0 : 0.0; // smooth things (alpha 1.25) skip the per-cell shading
   // wind: alpha above 1 marks a swaying vertex (2+h stalks, 20+h leaves; h = metres above the ground).
   // Gusts roll across the land as a travelling wave; stalks bend more the higher they reach.
   float a = aCol.a;
@@ -101,7 +102,7 @@ void main(){
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow; precision mediump sampler3D;
-in vec3 vW; in vec4 vCol;
+in vec3 vW; in vec4 vCol; in float vSmooth;
 uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uTexel;
 uniform sampler3D uAO; uniform vec3 uW0; uniform vec3 uWS; uniform float uAOU; uniform float uCell;
 out vec4 o;
@@ -116,8 +117,8 @@ void main(){
   vec3 cell = floor((vW - uW0) / uCell - n * 0.5);
   float h1 = hash3(cell), h2 = hash3(cell + 41.7);
   vec3 base = pow(vCol.rgb, vec3(2.2));
-  base *= 0.84 + 0.28 * h1;
-  base *= mix(vec3(1.0), vec3(1.07, 1.03, 0.9), h2 - 0.35);
+  base *= mix(0.84 + 0.28 * h1, 1.0, vSmooth);
+  base *= mix(mix(vec3(1.0), vec3(1.07, 1.03, 0.9), h2 - 0.35), vec3(1.0), vSmooth);
   // ambient occlusion and sky visibility from the coarse occupancy grid
   float a = uAOU;
   vec3 t1 = abs(n.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), t2 = cross(n, t1), p = vW + n * a * 0.6;
@@ -228,6 +229,7 @@ function main() {
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
   const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []);
+  const smoothDraw = makeDraw(new Float32Array(0), []), flyDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
   const sync = () => {
     for (const ch of world.dirty) {
@@ -237,6 +239,7 @@ function main() {
     }
     if (world.dirty.size) shadowDirty = true;
     world.dirty.clear();
+    if (world.smoothDirty) { setMesh(smoothDraw, world.smoothMesh()); world.smoothDirty = false; shadowDirty = true; }
   };
   sync();
 
@@ -309,7 +312,7 @@ function main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SM, SM); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
       gl.useProgram(shadow); gl.uniformMatrix4fv(gl.getUniformLocation(shadow, "uLight"), false, lightM);
-      for (const d of draws.values()) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      for (const d of [...draws.values(), smoothDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true);
       shadowDirty = false;
     }
@@ -344,7 +347,7 @@ function main() {
     gl.uniform1f(U("uAOU"), world.aoU); gl.uniform1f(U("uCell"), world.u);
     visible = 0;
     for (const d of draws.values()) if (d.count && inView(vp, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); visible += d.count / 3; }
-    if (debrisDraw.count) { gl.bindVertexArray(debrisDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, debrisDraw.count, 1); }
+    for (const d of [debrisDraw, smoothDraw, flyDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     if (waterDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
@@ -539,6 +542,11 @@ function main() {
     }
     if (world.debris.bits.length) { world.debris.step(dt); setMesh(debrisDraw, world.debris.mesh().floats); }
     else if (debrisDraw.count) setMesh(debrisDraw, new Float32Array(0));
+    if (world.flying.bits.length) {
+      world.flying.step(dt);
+      const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = 1.25;
+      setMesh(flyDraw, f);
+    } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
     if (t - last > 500) { fps = (frames * 1000) / (t - last); frames = 0; last = t; }
     const s = world.stats();
