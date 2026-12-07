@@ -2,7 +2,7 @@
  * First-person walker: a 0.3 m-radius, 1.7 m-tall body that collides with the voxel world,
  * falls, jumps and steps up small ledges (porch, ground terraces, a placed half-block is too tall).
  */
-import type { World } from "./world";
+import { W0, type World } from "./world";
 
 export type Input = { fwd: number; right: number; jump: boolean; run: boolean };
 
@@ -11,10 +11,12 @@ const DIRS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), M
 
 export class Player {
   x: number; y: number; z: number; vy = 0; yaw: number; pitch = 0; grounded = false;
+  /** how far the eye still trails below the body after a step up (eased out, so ledges don't jolt the view) */
+  private lag = 0;
   constructor(private w: World, private spawn: { x: number; y: number; z: number; yaw: number }) {
     this.x = spawn.x; this.y = spawn.y; this.z = spawn.z; this.yaw = spawn.yaw;
   }
-  get eye() { return [this.x, this.y + EYE, this.z]; }
+  get eye() { return [this.x, this.y + EYE - this.lag, this.z]; }
   get dir() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
   /** inside something solid (after the world changed under the player)? */
   stuck() { return this.hits(this.x, this.y, this.z) || this.feet(this.x, this.y + 0.05, this.z); }
@@ -33,12 +35,28 @@ export class Player {
     for (let i = 0; i < 8; i += 2) if (this.w.solid(x + DIRS[i]![0] * R * 0.7, y, z + DIRS[i]![1] * R * 0.7)) return true;
     return false;
   }
+  /**
+   * Where the feet rest when they are in something at height y: the top of the cell they are in, or of the
+   * one above while that is solid too. Snapping to the exact top keeps the body still on the ground (moving
+   * it up in small steps made it bob by up to 2 cm every frame).
+   */
+  private standOn(y: number): number | null {
+    const u = this.w.u;
+    for (let t = 0; t < 8; t++) {
+      if (!this.feet(this.x, y, this.z)) return y;
+      y = W0[1] + (Math.floor((y - W0[1]) / u + 1e-6) + 1) * u;
+    }
+    return null;
+  }
   /** walk one axis; climb a ledge up to STEP high when on the ground */
   private slide(nx: number, nz: number) {
     if (!this.hits(nx, this.y, nz)) { this.x = nx; this.z = nz; return; }
     if (this.grounded && !this.hits(nx, this.y + STEP, nz)) {
-      this.x = nx; this.z = nz; this.y += STEP;
-      for (let t = 0; t < STEP / 0.02 && !this.feet(this.x, this.y - 0.02, this.z); t++) this.y -= 0.02; // settle onto the ledge
+      const y0 = this.y;
+      this.x = nx; this.z = nz;
+      this.y = this.standOn(this.y + 0.001) ?? this.y + STEP; // onto the ledge's top
+      if (this.y > y0 + STEP) this.y = y0 + STEP;
+      this.lag += this.y - y0;
     }
   }
 
@@ -57,11 +75,13 @@ export class Player {
       this.slide(this.x, this.z + vz * h);
       const ny = this.y + this.vy * h;
       if (this.vy <= 0 && this.feet(this.x, ny, this.z)) {
-        let y = ny; for (let t = 0; t < 30 && this.feet(this.x, y, this.z); t++) y += 0.02;
+        const y = this.standOn(ny) ?? this.y;
+        if (y > this.y) this.lag += y - this.y; // walked up onto something low: the eye follows smoothly
         this.y = y; this.vy = 0; this.grounded = true;
       } else if (this.vy > 0 && this.w.solid(this.x, ny + H, this.z)) { this.vy = 0; }
       else { this.y = ny; if (this.vy < -0.5) this.grounded = false; }
     }
+    this.lag = Math.min(STEP, this.lag) * Math.exp(-dt * 14);
     if (this.y < -10) { this.x = this.spawn.x; this.y = this.spawn.y; this.z = this.spawn.z; this.vy = 0; }
   }
 }
