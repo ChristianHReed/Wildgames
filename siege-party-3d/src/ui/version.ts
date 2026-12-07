@@ -13,7 +13,7 @@ const day = (at: number) => new Date(at).toLocaleDateString([], { month: "short"
 
 /** "Version 1.29 · Nov 29, 2026" */
 export function versionLine() {
-  return BUILD.at ? `Version ${VERSION} · ${day(BUILD.at)}` : `Version ${VERSION}`;
+  return (BUILD.at ? `Version ${VERSION} · ${day(BUILD.at)}` : `Version ${VERSION}`) + " · voxel test";
 }
 
 /** The latest changes, newest first, as list items. */

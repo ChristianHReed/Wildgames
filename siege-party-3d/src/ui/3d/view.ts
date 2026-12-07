@@ -16,6 +16,7 @@ import {
   scaffold, shipModel, siteModel, stumpModel, treeModel, bigFlagModel,
 } from "./models";
 import * as S from "./shaders";
+import { Voxels } from "./voxel";
 import { BOARD_Y, WATER_Y, buildDecor, buildGround, fieldOf, heightAt, lifeOf, reliefAt, useCoast, type Chunk, type Decor, type Field, type Life } from "./terrain";
 
 const FOV = (30 * Math.PI) / 180;
@@ -136,6 +137,11 @@ export class View3d {
   private groundVao: { vao: WebGLVertexArrayObject; n: number; c: Chunk }[] = [];
   private decorVao: { vao: WebGLVertexArrayObject; n: number; count: number; d: Decor }[] = [];
   private worldOf: World | null = null;
+  /** cubes: the pieces of walls and buildings, trees and units that break (the voxel test) */
+  private vox = new Voxels();
+  private voxGl: { vao: WebGLVertexArrayObject; buf: WebGLBuffer; cap: number; verts: number; ver: number }[] = [];
+  private voxInst: WebGLBuffer | null = null;
+  private voxFailed = false;
   private waterVao: WebGLVertexArrayObject;
   private waterBuf: WebGLBuffer;
   private quad: WebGLBuffer;
@@ -526,6 +532,7 @@ export class View3d {
     this.frame++;
     this.camera(sim, p, zoom);
     const r = this.reach();
+    this.voxUpdate(sim, p, r);
     const batches = this.collect(sim, p, r);
     this.updateFog(sim, p);
     this.updateOcc(sim);
@@ -618,6 +625,7 @@ export class View3d {
         this.stats.tris += (mesh.count / 3) * (b.data.length / INST);
         this.stats.calls++;
       }
+      this.drawVoxels(pr);
     };
 
     this.stats = { tris: 0, calls: 0 };
@@ -734,6 +742,73 @@ export class View3d {
     gl.bindVertexArray(null);
     void wd;
     void BOARD_Y;
+  }
+
+  // ── the cubes ──
+  private voxUpdate(sim: Sim, p: PlayerId, r: { x0: number; x1: number; z0: number; z1: number }) {
+    if (this.voxFailed) return;
+    try {
+      this.vox.update(sim, p, performance.now() / 1000, r);
+      const gl = this.gl;
+      if (!this.voxInst) {
+        // one instance that changes nothing: the cubes are already placed in the world
+        this.voxInst = gl.createBuffer()!;
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.voxInst);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0, 0, 1, NOBODY, 0, 99, 0, 0, 0, 0]), gl.STATIC_DRAW);
+        for (let i = 0; i < 2; i++) {
+          const vao = gl.createVertexArray()!;
+          gl.bindVertexArray(vao);
+          const buf = gl.createBuffer()!;
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.enableVertexAttribArray(0);
+          gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE * 4, 0);
+          gl.enableVertexAttribArray(1);
+          gl.vertexAttribPointer(1, 4, gl.FLOAT, false, STRIDE * 4, 12);
+          gl.enableVertexAttribArray(2);
+          gl.vertexAttribPointer(2, 1, gl.FLOAT, false, STRIDE * 4, 28);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.voxInst);
+          for (const l of [3, 4, 5]) {
+            gl.enableVertexAttribArray(l);
+            gl.vertexAttribDivisor(l, 1);
+            gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 48, (l - 3) * 16);
+          }
+          gl.bindVertexArray(null);
+          this.voxGl.push({ vao, buf, cap: 0, verts: 0, ver: -1 });
+        }
+      }
+      const send = (k: number, g: { data: Float32Array; floats: number; verts: number }) => {
+        const t = this.voxGl[k]!;
+        gl.bindBuffer(gl.ARRAY_BUFFER, t.buf);
+        if (g.floats > t.cap) {
+          t.cap = Math.ceil(g.floats * 1.5);
+          gl.bufferData(gl.ARRAY_BUFFER, t.cap * 4, gl.DYNAMIC_DRAW);
+        }
+        if (g.floats) gl.bufferSubData(gl.ARRAY_BUFFER, 0, g.data, 0, g.floats);
+        t.verts = g.verts;
+      };
+      // the hurt walls only when they change; the flying cubes every frame
+      if (this.voxGl[0]!.ver !== this.vox.wallVersion) {
+        send(0, this.vox.wallGeometry());
+        this.voxGl[0]!.ver = this.vox.wallVersion;
+      }
+      send(1, this.vox.flyingGeometry());
+    } catch (e) {
+      // the test effects must never stop the game being drawn
+      this.voxFailed = true;
+      console.warn("voxels off:", e);
+    }
+  }
+  private drawVoxels(pr: Prog) {
+    const gl = this.gl;
+    if (this.voxFailed) return;
+    gl.uniform4fv(pr.u("uPivot"), [0, 0, 0, 0]);
+    for (const t of this.voxGl) {
+      if (!t.verts) continue;
+      gl.bindVertexArray(t.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, t.verts, 1);
+      this.stats.tris += t.verts / 3;
+      this.stats.calls++;
+    }
   }
 
   private updateFog(sim: Sim, p: PlayerId) {
@@ -1007,7 +1082,8 @@ export class View3d {
       const built = b.progress >= 1;
       const m = model(key, () => buildingModel(kind, style, age, links));
       const clip = built ? 99 : Math.max(0.02, b.progress) * m.height;
-      put(key, () => buildingModel(kind, style, age, links), cx, by, cz, yaw, 1, b.owner, 0, clip);
+      // (a hurt wall is drawn as cubes instead, by the voxel pass)
+      if (!this.vox.hidden(b.id)) put(key, () => buildingModel(kind, style, age, links), cx, by, cz, yaw, 1, b.owner, 0, clip);
       // the wall it is part of runs on through a Tower
       if (b.kind === "tower" && built) {
         for (const c of through(b)) put(`bwall${style}${age}${c.m}`, () => buildingModel("wall", style, age, c.m), c.x + 0.5, 0, c.y + 0.5, 0, 1, b.owner, 0, 99);
