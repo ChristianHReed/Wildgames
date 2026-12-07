@@ -48,7 +48,7 @@ The in-game help on the home page explains the controls.
 | `src/game/map.ts`, `mapgen.ts` | Maps: random, built-in and your own |
 | `src/ui/net.ts`, `sync.ts`, `lobby.ts` | Playing on separate devices |
 | `src/ui/3d/` | The 3D view: models, ground and water, shaders, camera and touch |
-| `src/ui/3d/voxel.ts` | Voxel test: hurt walls become cubes and lose chunks; buildings, trees, stone, gold and units burst into flying cubes |
+| `src/ui/3d/voxel.ts` | Box-voxel engine: things are cut into stretched boxes (long poles, flat planks), only outside faces are drawn, blows split boxes locally |
 | `src/ui/sound.ts`, `src/game/audio.ts` | Sounds, all made in code |
 | `src/ui/` | The painted view, touch controls and menus |
 | `manifest.webmanifest`, `sw.js`, icons | Home Screen and offline copy |
