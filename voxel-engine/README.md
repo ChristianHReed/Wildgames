@@ -7,6 +7,8 @@ It shows a farmhouse beside a forest, a pickup truck, a wheat field and a waterm
 
 **One kind of voxel.** The ground, the house, the trees, the truck, the crops and every piece you place are the same thing: an engine box of whole cells on one world grid. The grid's cell size is the **minimum piece size**, so nothing can be thinner than it. Breaking and placing are one operation on that grid. `carve` cuts the region out of the boxes there, and placing then adds one new box. The world is cut into 4 m chunks, and each chunk is an engine `Model` meshed with `faces`.
 
+**Smooth things that break like voxels.** The truck and the hay bales are drawn from their own smooth triangles (`shellcore.ts`). Their cells are still on the world grid, so you walk into them and aim at them like anything else. A break that reaches one cuts its shell with the same region. The cut is made of grid-sized pieces, closed with flat faces, and the bits fly off as grid-sized cubes. Whatever is no longer held up falls.
+
 **Snap and stretch.** Point at any face, press, and look around while holding: the piece stretches across that face in whole cells. Depth sets how far it goes out from the face (or into it, when breaking). That makes a 1×1 face with depth 12 a rod, a wide face with depth 1 a plate, and equal sizes a cube. A ghost shows the piece before you let go. A quick tap places one cell, or breaks a ~30 cm cube.
 
 | | Computer | iPhone / iPad |
@@ -39,6 +41,7 @@ The farm test imports `voxelcore.ts` directly, so `npm run build` after any engi
 | File | What it is |
 | --- | --- |
 | `voxelcore.ts` | The engine. Start here |
+| `shellcore.ts` | Smooth look, voxel breaking (ported from the reference v1.60): `shellOf`, `Breakable` (`blow`/`blowIn`, `collapse`, `surface` with cut caps), `Chunks` (flying pieces, as cubes or as surface) |
 | `example.ts` | Smoke test and usage walk-through |
 | `reference-siege-party-voxel.ts` | How it was wired into Siege Party (v1.60: smooth look, voxel-piece breaking, falling trees, phone limits; see the updates at the end). Read it for ideas, don't import it (its imports point into the game) |
 | `farm/farm-scene.ts` | Describes the farm: each kind of thing is a triangle list (parts: solid or not, walk-through or not, detail, largest grid it shows on) plus where its copies stand; the ground is a height and colour function. Also lists the colours that sway in the wind |
@@ -104,3 +107,11 @@ Cut faces: `solidOf` (inside/outside grid by flood fill) and `capsOf` close each
 - Phone limits: `MAX_BITS` 1500, `MAX_TRIS` 30000, and a per-frame throw budget (360 pieces) shared fairly between the things hit that frame (`perBlow` in `hurtTo`), so the first thing hit cannot use it all.
 - Building debris lasts `RUBBLE` = 12 seconds; eviction drops the pieces with the least life left first.
 - Measured (headless software GL, a stress scene, not a real GPU): hurt 50% 491k -> 228k triangles; crumble all 534k -> 276k.
+
+## Smooth shells in this engine (`shellcore.ts`)
+The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, in the same vertex format as `voxelcore` (7 floats: x, y, z, r, g, b, a).
+1. `shellOf(tris, smin)`: a triangle list in voxelize's 6-float format becomes a `Shell`, which is the surface cut into cubes 8x the smallest piece. Call `prepare(shell)` after building, so the first hit doesn't stall while the inside is worked out.
+2. `new Breakable(shell)`, one per copy. `blow(x, y, z, R)` knocks out a ball, and `blowIn(lo, hi, inside)` knocks out any shape (the farm passes its break box). Both return the smallest pieces knocked off. `collapse()` returns what is no longer joined to the ground. `surface()` is the smooth triangles while whole, otherwise the pieces plus the flat caps that close the cut. `holds(x, y, z)` tells whether a point is still there.
+3. `Chunks` throws pieces and steps them. `throwPieces(pieces, place, want, speed, life, cubes)` sends them flying, and with `cubes` they fly as solid cubes of their colour. Chunks bounce, split on hard landings, sink in water and fade, and `mesh()` returns them to draw.
+4. `place` and `toLocal` move between a thing's own space and the world.
+

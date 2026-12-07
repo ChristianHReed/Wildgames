@@ -129,10 +129,13 @@ class Tris {
  * One authored part: its triangles; whether voxelize fills each column solid (walls, trunks, melons); whether
  * you walk through it (crops); and its detail: the cell size it is voxelized at, rounded to a whole number of
  * world cells, so it still lands on the one world grid (a tree at 20 cm is 2x2x2 blocks of 10 cm cells). maxFloor leaves
- * out a part on coarser grids, where it would only be noise (grass tufts and flowers are one cell each).
+ * out a part on coarser grids, where it would only be noise (grass tufts and flowers are one cell each). A smooth
+ * part keeps its triangles for drawing and only its cells for walking into and aiming at, until it is hit.
  */
-export type Part = { tris: number[]; solid: boolean; soft?: boolean; detail?: number; maxFloor?: number };
+export type Part = { tris: number[]; solid: boolean; soft?: boolean; detail?: number; maxFloor?: number; smooth?: boolean };
 const part = (t: Tris, solid: boolean, soft = false, detail = 0, maxFloor = Infinity): Part => ({ tris: t.a, solid, soft, detail, maxFloor });
+/** a smooth part: drawn as its own triangles while whole, broken into grid-sized pieces where it is hit (shellcore) */
+const smooth = (t: Tris): Part => ({ tris: t.a, solid: true, smooth: true });
 
 // ───────────────────────── palette ─────────────────────────
 
@@ -397,7 +400,7 @@ function truck(): Part[] {
     t.cylinder("z", x, 0.42, s * 0.8, 0.42, 0.32, 16, C.tire);
     t.cylinder("z", x, 0.42, s * 0.97, 0.2, 0.04, 12, C.hub);
   }
-  return [part(t, true)];
+  return [smooth(t)];
 }
 
 /**
@@ -487,7 +490,7 @@ function fenceSegment(): Part[] {
 function roundBale(): Part[] {
   const t = new Tris(0.4);
   t.cylinder("z", 0, 0.6, 0, 0.6, 1.2, 18, C.hay, C.hayEnd);
-  return [part(t, true)];
+  return [smooth(t)];
 }
 
 // ───────────────────────── scene assembly ─────────────────────────
