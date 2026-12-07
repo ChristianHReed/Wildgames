@@ -40,7 +40,7 @@ The farm test imports `voxelcore.ts` directly, so `npm run build` after any engi
 | --- | --- |
 | `voxelcore.ts` | The engine. Start here |
 | `example.ts` | Smoke test and usage walk-through |
-| `reference-siege-party-voxel.ts` | How it was wired into Siege Party. Read it for ideas, don't import it (its imports point into the game) |
+| `reference-siege-party-voxel.ts` | How it was wired into Siege Party (v1.60: smooth look, voxel-piece breaking, falling trees, phone limits; see the updates at the end). Read it for ideas, don't import it (its imports point into the game) |
 | `farm/farm-scene.ts` | Describes the farm: each kind of thing is a triangle list (parts: solid or not, walk-through or not, detail, largest grid it shows on) plus where its copies stand; the ground is a height and colour function. Also lists the colours that sway in the wind |
 | `farm/viewer.ts` | WebGL2 app: sky pass, one mesh per chunk with view culling, flat normals from screen derivatives, soft sun shadows (map redrawn only when the world changes), voxel AO, haze, water, wind sway in the vertex shader, ghost preview, controls |
 | `farm/world.ts` | The one voxel world: builds the chunks, grid ray picking, snap-and-stretch regions, break and place (carve, add a box, re-mesh), edit replay |
@@ -83,3 +83,24 @@ Input from other formats: expand indexed meshes to a flat triangle list and use 
 - No collapse of floating chunks after a carve.
 - Shadow-pass proxy meshes and distance LOD (smooth far, voxel near) not done.
 - Memory: grid arrays are per-model (nx·ny·nz); keep `u` coarse for big objects.
+
+## Update: one engine for everything (see the reference file)
+`reference-siege-party-voxel.ts` now drives every breakable: a generic `Thing` (model + remaining boxes + blow count) with a per-kind table `KINDS` (hp share per blow, cut size, max blows):
+- buildings: 3% per blow, big cuts; drawn from their own boxes once hurt
+- trees/rocks/bushes: 10–12% (one gathered load) per blow, small cuts low on the trunk; the rest falls in chunks when used up
+- boats/rams: 6% per blow; re-placed each frame from the cached local faces (`emitPlaced`)
+- people/riders: animated, so they stay smooth and shed chunks per blow, then fall as big box chunks
+- debris that lands hard splits in two across its long side (up to 2 generations)
+The `all:true` voxelize option cuts animated parts too, for things that only break.
+
+## Update 2: smooth look, voxel logic (the current game approach — see the reference file)
+`reference-siege-party-voxel.ts` was rewritten: whole things draw as the ORIGINAL smooth models (identical look, shared instances). Each thing also has a `Shell`: the surface triangles clipped into a grid of big cubes (`Piece`s that keep the real clean surface, so a roof slope stays one slope). `blow()` splits the big pieces near a hit into halves (8 children, triangles clipped to each), repeatedly down to a smallest size, and knocks the smallest pieces at the centre off; pieces near it end up medium, far ones stay big. Knocked-off pieces fly as rigid triangle chunks (`Bit`), and chunks that land hard split in two along their long axis (`breakBit`). Hurt things are drawn from their pieces; the shared smooth instance is hidden. `voxelcore.ts` (the box-voxel engine) is the earlier, cube-look approach and is kept for blocky styles. The functions `clipPoly`, `clipToBox`, `split`, `shellOf`, `blow`, `breakBit` are the reusable parts; the watchers (buildings/nodes/units) are game-specific.
+
+Cut faces: `solidOf` (inside/outside grid by flood fill) and `capsOf` close each cut with flat coloured faces where the thing's stuff meets a knocked-off smallest piece.
+
+## Update 3: trees fall, harvest, collapse, and phone performance (reference file v1.60)
+- Trees: cut down at 50% of their wood, they tip away from the nearest unit (`tipOver`), burst on landing, lie there shrinking while workers harvest them (`felled`/`Fall`), then fade. Pieces no longer connected to the ground fall (`collapse`).
+- Only what the player sees is broken: `update(sim, player, now, reach)` takes the visible tile rectangle. Hurt things outside it (plus a small margin) draw as the plain smooth model; flying chunks, falling trees and moving boats outside it are not drawn. Hurt things draw from pieces nearest the screen centre first, up to `HURT_TRIS` (90k triangles); the rest draw whole. The rectangle is re-checked when the view moves.
+- Phone limits: `MAX_BITS` 1500, `MAX_TRIS` 30000, and a per-frame throw budget (360 pieces) shared fairly between the things hit that frame (`perBlow` in `hurtTo`), so the first thing hit cannot use it all.
+- Building debris lasts `RUBBLE` = 12 seconds; eviction drops the pieces with the least life left first.
+- Measured (headless software GL, a stress scene, not a real GPU): hurt 50% 491k -> 228k triangles; crumble all 534k -> 276k.
