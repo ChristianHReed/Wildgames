@@ -1,6 +1,6 @@
-import { BUILDINGS, COLS, ROWS, GOODS, STORE_STEPS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
+import { BUILDINGS, COLS, ROWS, GOODS, MINE_TECHS, STORE_STEPS, TECHS, UNITS, canAfford, central, type BuildingKind, type TechKind, type UnitKind } from "./content";
 import { prey } from "./wild";
-import { IDS, ageOf, aiTryBuild, callCrew, manned, shelters, keepOf, landOf, seaOf, shoresOf, orderBoard, orderUnload, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
+import { IDS, ageOf, aiTryBuild, farmOwner, callCrew, manned, shelters, keepOf, landOf, seaOf, shoresOf, orderBoard, orderUnload, allied, armyCap, armyUsed, canReachNode, enlarge, hallOf, quote, techBlock, trade, hasComplete, orderGather, popCap, popUsed, research, trainUnit, type Node, type PlayerId, type Sim } from "./sim";
 
 type Kind = Node["kind"];
 
@@ -94,13 +94,29 @@ export function aiThink(sim: Sim, p: PlayerId) {
     let best: Node | null = null;
     let bd = 1e9;
     for (const n of sim.nodes) {
-      if (n.kind !== kind || n.sea || (!n.farm && n.amount <= 0)) continue;
+      if (n.kind !== kind || n.sea || (!n.farm && n.amount <= 0) || (n.farm && farmOwner(sim, n) !== p)) continue;
       const d = Math.hypot(n.x + 0.5 - x, n.y + 0.5 - y);
       // stay near home, and skip anything walled in by forest or water
       if (d < bd && d < 38 && (!folks[0] || canReachNode(sim, folks[0], n))) {
         bd = d;
         best = n;
       }
+    }
+    return best;
+  };
+
+  // mines: a vein or seam near home with nothing on it yet
+  const mineOf = (ore: "gold" | "stone") => mine.some((b) => b.kind === "mine" && b.ore === ore);
+  const freeSeam = (ore: "gold" | "stone") => {
+    let best: Node | null = null;
+    let bd = 40;
+    for (const n of sim.nodes) {
+      if (!n.seam || n.kind !== ore) continue;
+      const d = Math.hypot(n.x - hall.tx, n.y - hall.ty);
+      if (d >= bd || sim.buildings.some((b) => b.hp > 0 && n.x >= b.tx && n.y >= b.ty && n.x < b.tx + BUILDINGS[b.kind].w && n.y < b.ty + BUILDINGS[b.kind].h)) continue;
+      if (folks[0] && !canReachNode(sim, folks[0], n)) continue;
+      bd = d;
+      best = n;
     }
     return best;
   };
@@ -208,6 +224,12 @@ export function aiThink(sim: Sim, p: PlayerId) {
       // across the sea: a dock for the transports
     } else if (age >= 2 && hasComplete(sim, p, "barracks") && !count("range")) aiTryBuild(sim, p, "range");
     else if (age >= 2 && hasComplete(sim, p, "range") && !count("smithy")) aiTryBuild(sim, p, "smithy");
+    // a mine on the nearest free gold vein, then stone seam
+    else if (age >= 2 && wood >= 180 && !mineOf("gold") && freeSeam("gold") && aiTryBuild(sim, p, "mine", freeSeam("gold")!)) {
+      // placed
+    } else if (age >= 2 && wood >= 180 && !mineOf("stone") && freeSeam("stone") && aiTryBuild(sim, p, "mine", freeSeam("stone")!)) {
+      // placed
+    }
     else if (age >= 2 && archerHeavy && !count("stable") && wood >= 200) aiTryBuild(sim, p, "stable");
     else if (age >= 2 && sim.clock > level.tower && !count("tower")) aiTryBuild(sim, p, "tower");
     else if (age >= 2 && sim.clock > level.tower + 20 && !count("stable") && wood >= 200) aiTryBuild(sim, p, "stable");
@@ -270,6 +292,8 @@ export function aiThink(sim: Sim, p: PlayerId) {
     research(sim, p, tech);
   };
   if (wanted) research1("town", wanted);
+  // a mine digs faster with each of its upgrades
+  if (!saving && mine.some((o) => o.kind === "mine" && o.progress >= 1)) for (const t of MINE_TECHS) research1("mine", t);
   // at the market: sell what there is far too much of for what is running short
   if (mine.some((o) => o.kind === "market" && o.progress >= 1)) {
     const res = sim.res[p];

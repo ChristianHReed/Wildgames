@@ -26,7 +26,8 @@ const PLAN: Record<1 | 2 | 3, { aim: string; steps: string[] }> = {
   2: {
     aim: "Start on gold, build an army that answers theirs, and get ready for the Castle age.",
     steps: [
-      "Put Folk on gold (and on stone for towers, stone walls and, later, a Castle).",
+      "Put Folk on gold (and on stone for towers, stone walls and, later, a Castle). Build a Mine on a gold vein or stone seam at a mountain's foot: it never runs out, and its upgrades speed it up.",
+      "Keep food coming in: every dawn each of the Folk eats, and soldiers want food and gold.",
       "Build a Smithy and research Blades and Armor; the Castle age needs the Smithy.",
       "Add a Range and a Stable, and mix Levies, Archers and Riders.",
       "Guard the way in with Towers and Stone walls: a Tower shoots only with Archers in it, and one built along a wall is part of it. Send a Sentry along the walls.",
@@ -42,7 +43,7 @@ const PLAN: Record<1 | 2 | 3, { aim: string; steps: string[] }> = {
       "Build a Workshop: Rams (and Bombard ships) are what break walls, towers and Halls.",
       "Research the top upgrades: Blades II, Armor II, Longbows, Lancers, Fire shot.",
       "A Castle keeps you in the game even if your Hall falls.",
-      "A Market turns spare food, wood or stone into gold.",
+      "A Market turns spare food, wood or stone into gold, but the more you sell at once the less it fetches: sell a little at a time.",
       "March with Rams in front, Levies guarding them and Archers and Riders behind.",
     ],
   },

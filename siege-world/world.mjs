@@ -37,7 +37,7 @@ var STYLE = { forest: 0, stone: 1, horse: 2, sun: 3 };
 var HOLD = 10;
 var berth = (k) => k === "ram" ? 3 : 1;
 var UNIT_KINDS = ["villager", "militia", "archer", "rider", "ram", "fisher", "transport", "galley", "bombard"];
-var BUILD_KINDS = ["town", "house", "farm", "barracks", "range", "tower", "palisade", "wall", "gate", "store", "stable", "workshop", "smithy", "dock", "manor", "market", "castle", "bridge"];
+var BUILD_KINDS = ["town", "house", "farm", "barracks", "range", "tower", "palisade", "wall", "gate", "store", "stable", "workshop", "smithy", "dock", "manor", "market", "castle", "bridge", "mine"];
 var AGES = ["", "Village", "Town", "Castle"];
 var soldier = (k) => k === "militia" || k === "archer" || k === "rider" || k === "ram" || k === "galley" || k === "bombard";
 var central = (k) => k === "town" || k === "castle";
@@ -96,7 +96,11 @@ var TECHS = {
   lances: { name: "Lancers", effect: "riders +40 health, +2 attack", cost: { food: 220, gold: 120 }, time: 35, at: "stable", age: 3 },
   nets: { name: "Big nets", effect: "boats fish 40% faster, carry +8", cost: { wood: 100, food: 50 }, time: 20, at: "dock", age: 1 },
   hulls: { name: "Oak hulls", effect: "ships +30% health", cost: { wood: 200, food: 100 }, time: 30, at: "dock", age: 2 },
-  fireshot: { name: "Fire shot", effect: "warships +30% attack", cost: { wood: 150, gold: 150 }, time: 35, at: "dock", age: 3 }
+  fireshot: { name: "Fire shot", effect: "warships +30% attack", cost: { wood: 150, gold: 150 }, time: 35, at: "dock", age: 3 },
+  // a mine starts slow: each of these makes its miners dig faster
+  picks: { name: "Iron picks", effect: "mines +40%", cost: { food: 100, wood: 120 }, time: 25, at: "mine", age: 2 },
+  shoring: { name: "Shoring", effect: "mines +40% more", cost: { wood: 200, gold: 100 }, time: 35, at: "mine", age: 3, after: "picks" },
+  winch: { name: "Winch", effect: "mines +40% more", cost: { wood: 250, gold: 200 }, time: 45, at: "mine", age: 3, after: "shoring" }
 };
 var UNITS = {
   villager: {
@@ -368,6 +372,8 @@ var BUILDINGS = {
   /** not built from scratch: a cottage is enlarged into one */
   manor: { age: 2, name: "Manor", cost: { wood: 120, stone: 80 }, build: 20, hp: 780, w: 2, h: 2, pop: 12, vision: 4 },
   bridge: { age: 1, name: "Bridge", cost: { wood: 25 }, build: 6, hp: 700, w: 1, h: 1, pop: 0, vision: 2.5, place: true, bridge: true },
+  /** dug into a gold vein or a stone seam at the foot of a mountain: it never runs out, but is slow until improved */
+  mine: { age: 2, name: "Mine", cost: { wood: 175 }, build: 35, hp: 900, w: 2, h: 2, pop: 0, vision: 4, place: true },
   dock: { age: 1, name: "Dock", cost: { wood: 120 }, build: 14, hp: 650, w: 2, h: 2, pop: 0, vision: 6, place: true, shore: true, trains: ["fisher", "transport", "galley", "bombard"] }
 };
 var GATHER = {
@@ -377,6 +383,22 @@ var GATHER = {
   stone: 5.5
 };
 var FARM_RATE = 4.6;
+var MINE_RATE = 0.45;
+var MINE_TECHS = ["picks", "shoring", "winch"];
+var UPKEEP = {
+  villager: { food: 2, gold: 0 },
+  militia: { food: 3, gold: 1 },
+  archer: { food: 3, gold: 1 },
+  rider: { food: 4, gold: 2 },
+  ram: { food: 0, gold: 2 },
+  fisher: { food: 0, gold: 0 },
+  transport: { food: 0, gold: 0 },
+  galley: { food: 0, gold: 2 },
+  bombard: { food: 0, gold: 3 }
+};
+var MARKET_HOLD = 1e3;
+var MARKET_BITE = 1.5;
+var MARKET_CUT = { sell: 0.85, buy: 1.15 };
 var FISH_RATE = 6;
 var HALL_KEEPS = [0, 400, 650, 900];
 var KEEPS = { castle: 1500, store: 250 };
@@ -1327,12 +1349,26 @@ function aiThink(sim2, p) {
     let best = null;
     let bd = 1e9;
     for (const n of sim2.nodes) {
-      if (n.kind !== kind || n.sea || !n.farm && n.amount <= 0) continue;
+      if (n.kind !== kind || n.sea || !n.farm && n.amount <= 0 || n.farm && farmOwner(sim2, n) !== p) continue;
       const d = Math.hypot(n.x + 0.5 - x, n.y + 0.5 - y);
       if (d < bd && d < 38 && (!folks[0] || canReachNode(sim2, folks[0], n))) {
         bd = d;
         best = n;
       }
+    }
+    return best;
+  };
+  const mineOf = (ore) => mine.some((b) => b.kind === "mine" && b.ore === ore);
+  const freeSeam = (ore) => {
+    let best = null;
+    let bd = 40;
+    for (const n of sim2.nodes) {
+      if (!n.seam || n.kind !== ore) continue;
+      const d = Math.hypot(n.x - hall.tx, n.y - hall.ty);
+      if (d >= bd || sim2.buildings.some((b) => b.hp > 0 && n.x >= b.tx && n.y >= b.ty && n.x < b.tx + BUILDINGS[b.kind].w && n.y < b.ty + BUILDINGS[b.kind].h)) continue;
+      if (folks[0] && !canReachNode(sim2, folks[0], n)) continue;
+      bd = d;
+      best = n;
     }
     return best;
   };
@@ -1420,7 +1456,9 @@ function aiThink(sim2, p) {
     } else if (crossing.length && !port && sim2.clock > 150 && wood >= 120 && aiTryBuild(sim2, p, "dock", portSpot(home, myLand, crossing))) {
     } else if (age >= 2 && hasComplete(sim2, p, "barracks") && !count("range")) aiTryBuild(sim2, p, "range");
     else if (age >= 2 && hasComplete(sim2, p, "range") && !count("smithy")) aiTryBuild(sim2, p, "smithy");
-    else if (age >= 2 && archerHeavy && !count("stable") && wood >= 200) aiTryBuild(sim2, p, "stable");
+    else if (age >= 2 && wood >= 180 && !mineOf("gold") && freeSeam("gold") && aiTryBuild(sim2, p, "mine", freeSeam("gold"))) {
+    } else if (age >= 2 && wood >= 180 && !mineOf("stone") && freeSeam("stone") && aiTryBuild(sim2, p, "mine", freeSeam("stone"))) {
+    } else if (age >= 2 && archerHeavy && !count("stable") && wood >= 200) aiTryBuild(sim2, p, "stable");
     else if (age >= 2 && sim2.clock > level.tower && !count("tower")) aiTryBuild(sim2, p, "tower");
     else if (age >= 2 && sim2.clock > level.tower + 20 && !count("stable") && wood >= 200) aiTryBuild(sim2, p, "stable");
     else if (sim2.level === 2 && count("barracks") < 2 && wood >= 260) aiTryBuild(sim2, p, "barracks");
@@ -1474,6 +1512,7 @@ function aiThink(sim2, p) {
     research(sim2, p, tech);
   };
   if (wanted) research1("town", wanted);
+  if (!saving && mine.some((o) => o.kind === "mine" && o.progress >= 1)) for (const t of MINE_TECHS) research1("mine", t);
   if (mine.some((o) => o.kind === "market" && o.progress >= 1)) {
     const res = sim2.res[p];
     const rich = GOODS.filter((g) => res[g] > Math.min(900, limit * 0.85)).sort((x, y) => res[y] - res[x])[0];
@@ -2032,7 +2071,37 @@ function nodeSpawns() {
       else if (c === "S") out.push({ kind: "stone", x, y, amount: AMOUNT.stone });
     }
   }
-  return out.concat(fishSpawns());
+  return out.concat(fishSpawns(), seamSpawns());
+}
+var MINE_GROUND = /* @__PURE__ */ new Set([".", "D", "h", "r", "m", "w", "f", "i"]);
+function seamSpawns() {
+  const at = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS ? GRID[y][x] : "~";
+  const fits = (x, y) => {
+    for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+      let open3 = true;
+      for (let j = 0; j < 2 && open3; j++) for (let i = 0; i < 2 && open3; i++) if (!MINE_GROUND.has(at(x + dx + i, y + dy + j))) open3 = false;
+      if (open3) return true;
+    }
+    return false;
+  };
+  const spots = [];
+  for (let y = 1; y < ROWS - 1; y++)
+    for (let x = 1; x < COLS - 1; x++) {
+      if (!MINE_GROUND.has(at(x, y)) || !fits(x, y)) continue;
+      let foot = false;
+      for (let j = -1; j <= 1 && !foot; j++) for (let i = -1; i <= 1 && !foot; i++) if (at(x + i, y + j) === "M") foot = true;
+      if (foot && BASES.every((b) => Math.hypot(b.x + 1.5 - x, b.y + 1.5 - y) > 11)) spots.push({ x, y });
+    }
+  const out = [];
+  const apart = (q) => out.every((o) => Math.hypot(o.x - q.x, o.y - q.y) > 5);
+  for (const b of BASES) {
+    const near = spots.map((q) => ({ ...q, d: Math.hypot(q.x - b.x - 1.5, q.y - b.y - 1.5) })).filter((q) => q.d < 55).sort((m, n) => m.d - n.d || m.y - n.y || m.x - n.x);
+    for (const kind of ["gold", "stone"]) {
+      const q = near.find(apart);
+      if (q) out.push({ kind, x: q.x, y: q.y, amount: 0, seam: true });
+    }
+  }
+  return out;
 }
 function assertMap() {
   if (GRID.length !== ROWS || GRID.some((r) => r.length !== COLS)) throw new Error("map size");
@@ -2084,6 +2153,8 @@ function createSim() {
     route: seats(() => null),
     hunt: seats(() => false),
     prices: seats(() => ({ food: BASE_PRICE, wood: BASE_PRICE, stone: BASE_PRICE })),
+    market: seats(() => ({ food: MARKET_HOLD, wood: MARKET_HOLD, stone: MARKET_HOLD })),
+    paidDay: 1,
     note: seats(() => ({ text: "", t: 0 })),
     cam: seats(() => ({ x: COLS / 2, y: ROWS / 2 })),
     view: seats(() => ({ w: 264, h: 200 })),
@@ -2131,7 +2202,7 @@ function workBonus(sim2, p, n) {
   if (style === STYLE.forest && n.kind === "wood") k *= 1.2;
   if (style === STYLE.stone && n.kind === "stone") k *= 1.25;
   if (style === STYLE.sun && n.kind === "gold") k *= 1.15;
-  if (style === STYLE.sun && (n.farm || n.sea)) k *= 1.2;
+  if (style === STYLE.sun && (n.farm && !n.mine || n.sea)) k *= 1.2;
   return k;
 }
 var loadOf = (u) => (u.cargo ?? []).reduce((n, c) => n + berth(c.kind), 0);
@@ -2205,6 +2276,7 @@ function linkPartners(sim2) {
     sim2.res[q] = sim2.res[k];
     sim2.tech[q] = sim2.tech[k];
     sim2.prices[q] = sim2.prices[k];
+    sim2.market[q] = sim2.market[k];
     sim2.explored[q] = sim2.explored[k];
     sim2.visible[q] = sim2.visible[k];
     sim2.out[q] = sim2.out[k];
@@ -2236,6 +2308,8 @@ function rebuild(sim2) {
   sim2.place = seats(() => null);
   sim2.hunt = seats(() => false);
   sim2.prices = seats(() => ({ food: BASE_PRICE, wood: BASE_PRICE, stone: BASE_PRICE }));
+  sim2.market = seats(() => ({ food: MARKET_HOLD, wood: MARKET_HOLD, stone: MARKET_HOLD }));
+  sim2.paidDay = 1;
   sim2.note = seats(() => ({ text: "", t: 0 }));
   sim2.shake = seats(() => 0);
   sim2.lastTap = seats(() => ({ id: 0, at: -9 }));
@@ -2246,7 +2320,7 @@ function rebuild(sim2) {
   sim2.visible = seats(() => new Uint8Array(COLS * ROWS));
   linkPartners(sim2);
   for (const s of nodeSpawns()) {
-    sim2.nodes.push({ id: uid(sim2), kind: s.kind, x: s.x, y: s.y, amount: s.amount, farm: false, sea: !!s.sea });
+    sim2.nodes.push({ id: uid(sim2), kind: s.kind, x: s.x, y: s.y, amount: s.amount, farm: false, sea: !!s.sea, ...s.seam ? { seam: true } : {} });
   }
   for (const owner of IDS.slice(0, sim2.count)) {
     const tc = BASES[owner];
@@ -2284,10 +2358,14 @@ function spawnBuilding(sim2, owner, kind, tx, ty, done) {
   };
   sim2.mapVer++;
   sim2.buildings.push(b);
-  if (kind === "farm" && done) addFarmNode(sim2, b);
+  if ((kind === "farm" || kind === "mine") && done) addFarmNode(sim2, b);
   return b;
 }
 function addFarmNode(sim2, b) {
+  if (b.kind === "mine") {
+    sim2.nodes.push({ id: uid(sim2), kind: b.ore ?? "stone", x: b.tx, y: b.ty, amount: 1e9, farm: true, sea: false, mine: true });
+    return;
+  }
   sim2.nodes.push({
     id: uid(sim2),
     kind: "food",
@@ -2754,7 +2832,15 @@ function clearFoot(sim2, b) {
   }
 }
 function farmOwner(sim2, n) {
-  return sim2.buildings.find((b) => b.kind === "farm" && b.tx === n.x && b.ty === n.y)?.owner;
+  return sim2.buildings.find((b) => (b.kind === "farm" || b.kind === "mine") && b.tx === n.x && b.ty === n.y)?.owner;
+}
+function mineRate(sim2, p, kind) {
+  let k = GATHER[kind] * MINE_RATE;
+  for (const t of MINE_TECHS) if (has(sim2, p, t)) k *= 1.4;
+  return k;
+}
+function seamUnder(sim2, tx, ty, w = 2, h = 2) {
+  return sim2.nodes.find((n) => n.seam && n.x >= tx && n.y >= ty && n.x < tx + w && n.y < ty + h);
 }
 function nextNode(sim2, u, kind) {
   let best = null;
@@ -2940,7 +3026,7 @@ function destroyBuilding(sim2, b) {
   shelterFell(sim2, b);
   for (const q of b.queue) giveBack(sim2, b.owner, unitCost(sim2, b.owner, q.kind));
   b.queue = [];
-  if (b.kind === "farm") {
+  if (b.kind === "farm" || b.kind === "mine") {
     sim2.nodes = sim2.nodes.filter((n) => !(n.farm && n.x === b.tx && n.y === b.ty));
   }
   burst(sim2, b.tx + BUILDINGS[b.kind].w / 2, b.ty + BUILDINGS[b.kind].h / 2, "#c4a574", 16);
@@ -3203,7 +3289,7 @@ function dropSite(sim2, u) {
   let best = null;
   let bd = 1e9;
   for (const b of sim2.buildings) {
-    const takes = naval(u.kind) ? b.kind === "dock" : central(b.kind) || b.kind === "store";
+    const takes = naval(u.kind) ? b.kind === "dock" : central(b.kind) || b.kind === "store" || b.kind === "mine" && !!u.carryType && u.carryType === b.ore;
     if (b.owner !== u.owner || !takes || b.hp <= 0 || b.progress < 1) continue;
     const spec = BUILDINGS[b.kind];
     const d = distToRect(u.x, u.y, b.tx, b.ty, spec.w, spec.h);
@@ -3696,11 +3782,15 @@ function stepUnit(sim2, u, dt) {
       u.order = next ? { t: "gather", node: next.id } : u.carry > 0 ? { t: "drop", node: id } : { t: "idle" };
       return;
     }
+    if (n.farm && farmOwner(sim2, n) !== u.owner) {
+      u.order = u.carry > 0 ? { t: "drop", node: id } : { t: "idle" };
+      return;
+    }
     const near = n.farm ? distToRect(u.x, u.y, n.x, n.y, 2, 2) < REACH : distToRect(u.x, u.y, n.x, n.y, 1, 1) < REACH;
     if (near) {
       u.path = [];
       if (u.carryType !== n.kind) u.carry = 0;
-      const rate = (n.sea ? FISH_RATE * (has(sim2, u.owner, "nets") ? 1.4 : 1) : (n.farm ? FARM_RATE * cropYield(sim2.clock) : GATHER[n.kind] * (n.meat ? 1.3 : 1)) * (has(sim2, u.owner, "tools") ? 1.3 : 1)) * workBonus(sim2, u.owner, n);
+      const rate = (n.sea ? FISH_RATE * (has(sim2, u.owner, "nets") ? 1.4 : 1) : (n.mine ? mineRate(sim2, u.owner, n.kind === "gold" ? "gold" : "stone") : n.farm ? FARM_RATE * cropYield(sim2.clock) : GATHER[n.kind] * (n.meat ? 1.3 : 1)) * (has(sim2, u.owner, "tools") ? 1.3 : 1)) * workBonus(sim2, u.owner, n);
       const space = Math.max(0, spec.carry - u.carry);
       let got = Math.min(space, rate * dt);
       if (!n.farm) got = Math.min(got, n.amount);
@@ -3819,7 +3909,7 @@ function stepUnit(sim2, u, dt) {
     const b = buildingById(sim2, u.order.id);
     if (!b || b.progress >= 1 && b.hp >= maxHp(sim2, b.owner, b.kind)) {
       if (b && b.progress >= 1) burst(sim2, u.x, u.y, "#e2b045", 4);
-      const field = b?.kind === "farm" ? sim2.nodes.find((n) => n.farm && n.x === b.tx && n.y === b.ty) : void 0;
+      const field = b?.kind === "farm" || b?.kind === "mine" ? sim2.nodes.find((n) => n.farm && n.x === b.tx && n.y === b.ty) : void 0;
       const site = nextSite(sim2, u);
       u.order = site ? { t: "build", id: site.id } : field ? { t: "gather", node: field.id } : { t: "idle" };
       return;
@@ -3985,7 +4075,7 @@ function stepBuildings(sim2, dt) {
         b.hp = full;
         if (spec.wall) sim2.stats[b.owner].walls++;
         else sim2.stats[b.owner].built++;
-        if (b.kind === "farm") addFarmNode(sim2, b);
+        if (b.kind === "farm" || b.kind === "mine") addFarmNode(sim2, b);
         if (b.kind === "gate" || spec.bridge) sim2.mapVer++;
         burst(sim2, b.tx + spec.w / 2, b.ty + spec.h / 2, "#e2b045", 10);
         ping(sim2, "raise");
@@ -4263,6 +4353,11 @@ function step(sim2, dt) {
   separate(sim2);
   stepBuildings(sim2, dt);
   settlePrices(sim2, dt);
+  const day = dayNumber(sim2.clock);
+  if (day > (sim2.paidDay ?? 1)) {
+    sim2.paidDay = day;
+    payUpkeep(sim2);
+  }
   stepArrows(sim2, dt);
   stepWild(sim2, dt);
   sim2.units = sim2.units.filter((u) => u.hp > 0);
@@ -4528,7 +4623,7 @@ function commandTap(sim2, p, wx, wy, mode = "tap", add = false) {
     sim2.uiDirty = true;
     return;
   }
-  if (trainer && hit.building?.owner === sim2.lead[p] && hit.building.kind === "farm" && central(trainer.kind)) {
+  if (trainer && hit.building?.owner === sim2.lead[p] && (hit.building.kind === "farm" || hit.building.kind === "mine") && central(trainer.kind)) {
     const field = sim2.nodes.find((n) => n.farm && n.x === hit.building.tx && n.y === hit.building.ty);
     if (field) return setRally(sim2, p, trainer, wx, wy, field);
   }
@@ -4561,7 +4656,7 @@ function commandTap(sim2, p, wx, wy, mode = "tap", add = false) {
       sim2.uiDirty = true;
       return;
     }
-    if (folks.length && hit.building.kind === "farm") {
+    if (folks.length && (hit.building.kind === "farm" || hit.building.kind === "mine")) {
       const field = sim2.nodes.find((n) => n.farm && n.x === hit.building.tx && n.y === hit.building.ty);
       if (field) {
         orderGather(sim2, folks, field.id);
@@ -4706,6 +4801,7 @@ function placeReason(sim2, p, kind, tx, ty) {
     if (!sim2.ai[p] && !sim2.explored[p][ty * COLS + tx]) return "Explore there first";
     return null;
   }
+  if (kind === "mine" && !seamUnder(sim2, tx, ty)) return "A mine goes on a gold vein or stone seam, at a mountain's foot";
   for (let y = ty; y < ty + spec.h; y++) {
     for (let x = tx; x < tx + spec.w; x++) {
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return "Off the field";
@@ -4760,6 +4856,7 @@ function found(sim2, p, kind, tx, ty) {
   }
   pay(sim2.res[p], BUILDINGS[kind].cost);
   const b = spawnBuilding(sim2, sim2.lead[p], kind, tx, ty, false);
+  if (kind === "mine") b.ore = seamUnder(sim2, tx, ty)?.kind === "gold" ? "gold" : "stone";
   clearFoot(sim2, b);
   return b;
 }
@@ -4865,37 +4962,82 @@ function setRally(sim2, p, b, wx, wy, n) {
   setNote(sim2, p, n && b.kind !== "barracks" && b.kind !== "range" && b.kind !== "stable" && b.kind !== "workshop" ? "New Folk will work there" : "New units will go there");
   sim2.uiDirty = true;
 }
+function goingRate(sim2, good, stock) {
+  const scarce = (MARKET_HOLD / Math.max(50, stock)) ** MARKET_BITE;
+  const season = good === "food" ? (1 / cropYield(sim2.clock)) ** 0.6 : 1;
+  return Math.max(4, Math.min(900, BASE_PRICE * scarce * season));
+}
 function quote(sim2, p, good) {
-  const price = sim2.prices[p][good];
-  return { buy: Math.round(price * 1.25), sell: Math.round(price * 0.75) };
+  const stock = sim2.market?.[p]?.[good] ?? MARKET_HOLD;
+  const now = goingRate(sim2, good, stock);
+  return {
+    buy: stock - 100 < 100 ? Infinity : Math.round((now + goingRate(sim2, good, stock - 100)) / 2 * MARKET_CUT.buy),
+    sell: Math.max(1, Math.round((now + goingRate(sim2, good, stock + 100)) / 2 * MARKET_CUT.sell))
+  };
 }
 function trade(sim2, p, good, buy) {
   if (!GOODS.includes(good)) return;
   if (!sim2.buildings.some((b) => b.owner === sim2.lead[p] && b.kind === "market" && b.progress >= 1 && b.hp > 0)) return setNote(sim2, p, "Build a market first");
   const q = quote(sim2, p, good);
   const res = sim2.res[p];
+  const held = sim2.market[p];
   if (buy) {
+    if (!Number.isFinite(q.buy)) return setNote(sim2, p, `The market has no ${good} to spare: wait for it to come in`);
     if (res.gold < q.buy) return setNote(sim2, p, `Need ${q.buy} gold`);
     if (roomFor(sim2, p, good) < 100) return setNote(sim2, p, `No room for 100 more ${good}: build a Storehouse`);
     res.gold -= q.buy;
     res[good] += 100;
-    sim2.prices[p][good] = Math.min(450, sim2.prices[p][good] + 7);
+    held[good] -= 100;
   } else {
     if (res[good] < 100) return setNote(sim2, p, `Need 100 ${good} to sell`);
     if (roomFor(sim2, p, "gold") < q.sell) return setNote(sim2, p, "No room for more gold: build a Storehouse");
     res[good] -= 100;
     res.gold += q.sell;
-    sim2.prices[p][good] = Math.max(20, sim2.prices[p][good] - 7);
+    held[good] += 100;
+    if (held[good] > MARKET_HOLD * 2.5) setNote(sim2, p, `The market is full of ${good}: it fetches little until it is sold on`);
   }
+  priceUp(sim2);
   ping(sim2, "click");
   sim2.uiDirty = true;
 }
+function priceUp(sim2) {
+  for (const p of IDS) for (const g of GOODS) sim2.prices[p][g] = Math.round(goingRate(sim2, g, sim2.market[p][g]));
+}
 function settlePrices(sim2, dt) {
-  for (const prices of new Set(sim2.prices))
-    for (const g of GOODS) {
-      const d = BASE_PRICE - prices[g];
-      if (d) prices[g] += Math.sign(d) * Math.min(Math.abs(d), dt * 0.5);
+  for (const held of new Set(sim2.market)) for (const g of GOODS) held[g] += (MARKET_HOLD - held[g]) * Math.min(1, dt / DAY);
+  priceUp(sim2);
+}
+function payUpkeep(sim2) {
+  for (const p of IDS.slice(0, sim2.count)) {
+    if (sim2.out[p]) continue;
+    const res = sim2.res[p];
+    const people = [
+      ...sim2.units.filter((u) => u.owner === p && u.hp > 0).flatMap((u) => [u, ...u.cargo ?? [], ...u.crew ?? []]),
+      ...sim2.buildings.filter((b) => b.owner === p).flatMap((b) => b.inside ?? [])
+    ];
+    people.sort((a, b) => +(a.kind !== "villager") - +(b.kind !== "villager"));
+    let food = 0;
+    let gold = 0;
+    let unpaid = 0;
+    for (const u of people) {
+      const cost = UPKEEP[u.kind];
+      if (res.food >= cost.food && res.gold >= cost.gold) {
+        res.food -= cost.food;
+        res.gold -= cost.gold;
+        food += cost.food;
+        gold += cost.gold;
+      } else {
+        unpaid++;
+        const loss = unitStats(sim2, u.owner, u.kind).hp * 0.25;
+        if (sim2.units.includes(u)) hurtUnit(sim2, u, loss);
+        else u.hp = Math.max(1, u.hp - loss);
+      }
     }
+    if (!food && !gold && !unpaid) continue;
+    const paid = [food && `${food} food`, gold && `${gold} gold`].filter(Boolean).join(" and ");
+    setNote(sim2, p, unpaid ? `Upkeep: not enough to keep everyone. ${unpaid} went hungry${paid ? ` (paid ${paid})` : ""}` : `Upkeep for the day: ${paid}`);
+    sim2.uiDirty = true;
+  }
 }
 function enlarge(sim2, p) {
   const b = sim2.sel[p].building !== null ? buildingById(sim2, sim2.sel[p].building) : void 0;
@@ -5002,6 +5144,19 @@ function aiTryBuild(sim2, p, kind, near) {
   const hall = hallOf(sim2, p);
   if (!hall) return false;
   const at = near ?? { x: hall.tx, y: hall.ty };
+  const spots = kind === "mine" ? [[-1, -1], [0, -1], [-1, 0], [0, 0]].map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy })) : [];
+  for (const q of spots) {
+    if (placeReason(sim2, p, kind, q.x, q.y)) continue;
+    const b = found(sim2, p, kind, q.x, q.y);
+    const folks = sim2.units.filter((u) => u.owner === sim2.lead[p] && u.kind === "villager" && u.hp > 0 && (u.order.t === "idle" || u.order.t === "gather")).sort((a, c) => Math.hypot(a.x - q.x, a.y - q.y) - Math.hypot(c.x - q.x, c.y - q.y)).slice(0, 2);
+    for (const f of folks) {
+      f.order = { t: "build", id: b.id };
+      f.path = [];
+      f.goalKey = "";
+    }
+    return true;
+  }
+  if (kind === "mine") return false;
   for (let r = 2; r <= 14; r++) {
     for (let y = at.y - r; y <= at.y + r; y++) {
       for (let x = at.x - r; x <= at.x + r; x++) {
@@ -5257,11 +5412,13 @@ function unruns(r, n) {
   return a;
 }
 var KINDS = ["food", "wood", "gold", "stone"];
-var packNode = (n) => [n.id, KINDS.indexOf(n.kind), n.x, n.y, Math.round(n.amount * 10) / 10, +n.farm, +n.sea, n.meat ?? 0, n.grew ?? -1];
+var packNode = (n) => [n.id, KINDS.indexOf(n.kind), n.x, n.y, Math.round(n.amount * 10) / 10, +n.farm, +n.sea, n.meat ?? 0, n.grew ?? -1, (n.seam ? 1 : 0) | (n.mine ? 2 : 0)];
 var unpackNode = (a) => {
   const n = { id: a[0], kind: KINDS[a[1]], x: a[2], y: a[3], amount: a[4], farm: !!a[5], sea: !!a[6] };
   if (a[7]) n.meat = a[7];
   if (a[8] >= 0) n.grew = a[8];
+  if (a[9] & 1) n.seam = true;
+  if (a[9] & 2) n.mine = true;
   return n;
 };
 var replacer = (_, v) => typeof v === "number" && !Number.isFinite(v) ? Number.isNaN(v) ? "NaN" : v > 0 ? "Inf" : "-Inf" : v;
@@ -5319,13 +5476,13 @@ function apply(file, sim2) {
 }
 
 // ../siege-party-3d/src/ui/sync.ts
-var VERSION = 12;
+var VERSION = 13;
 var NODE_KINDS = ["wood", "food", "gold", "stone"];
 var ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload", "shelter", "wall", "crew"];
 var CARRY = [null, "food", "wood", "gold", "stone"];
 var round = (v) => Math.round(v * 100) / 100;
 var MODES = ["rest", "walk", "flee", "chase", "home", "alert", "eat"];
-var packNode2 = (n) => [n.id, NODE_KINDS.indexOf(n.kind), n.x, n.y, Math.ceil(n.amount), +n.farm, +n.sea, n.meat ? ANIMAL_KINDS.indexOf(n.meat) + 1 : 0];
+var packNode2 = (n) => [n.id, NODE_KINDS.indexOf(n.kind), n.x, n.y, Math.ceil(n.amount), +n.farm, +n.sea, n.meat ? ANIMAL_KINDS.indexOf(n.meat) + 1 : 0, (n.seam ? 1 : 0) | (n.mine ? 2 : 0)];
 function startMessage(sim2, you, withMap = false) {
   return {
     t: "start",
@@ -5389,7 +5546,8 @@ function snapshot(sim2, you, seen, sounds) {
       b.rally ? [round(b.rally.x), round(b.rally.y)] : 0,
       b.upgrade ? Math.ceil(b.upgrade.left) : 0,
       b.level ?? 0,
-      b.inside?.length ? b.inside.map((c) => UNIT_KINDS.indexOf(c.kind)) : 0
+      b.inside?.length ? b.inside.map((c) => UNIT_KINDS.indexOf(c.kind)) : 0,
+      b.ore === "gold" ? 1 : b.ore === "stone" ? 2 : 0
     ];
     const text = JSON.stringify(row);
     if (seen.buildings.get(b.id) !== text) {
@@ -5459,6 +5617,7 @@ function snapshot(sim2, you, seen, sounds) {
       note: sim2.note[you],
       shake: sim2.shake[you],
       prices: sim2.prices[you],
+      market: sim2.market[you],
       route: sim2.route?.[you] ?? null
     },
     sounds

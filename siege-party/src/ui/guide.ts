@@ -1,6 +1,6 @@
 // The two help pages: how to play, and how to add the game to a phone, tablet or computer.
 
-import { CREW, HALL_GAP, HALL_KEEPS, KEEPS, SHELTER, STORE_STEPS } from "../game/content";
+import { CREW, HALL_GAP, HALL_KEEPS, KEEPS, SHELTER, STORE_STEPS, UPKEEP } from "../game/content";
 import { ROUTE_POINTS } from "../game/sim";
 import { CROP_YIELD } from "../game/wild";
 
@@ -51,12 +51,14 @@ ${roadmap()}
 <li><b>Gathering point.</b> Tap a building that makes units, then tap the map: a flag shows where new units go. Tap a resource or a field and new Folk start work there.</li>
 <li><b>Repair</b> by picking Folk and tapping a damaged building. Repairs cost about half of what the lost health cost to build.</li>
 <li><b>Demolish</b> something you no longer want: tap it, then press Demolish twice.</li>
-<li><b>Market</b> (Castle age): buy and sell food, wood and stone for gold, handy when the map runs short of something.</li>
+<li><b>Market</b> (Castle age): buy and sell food, wood and stone for gold, handy when the map runs short of something. Its prices follow what it holds: every sale fills it and fetches less, every purchase empties it and costs more, and it sells on or brings in stock over about a day. Food is dearer in winter, when crops are poor.</li>
+<li><b>Upkeep.</b> Every dawn your people must be kept: each of the Folk eats ${UPKEEP.villager.food} food; Levies and Archers ${UPKEEP.militia.food} food and ${UPKEEP.militia.gold} gold, Riders ${UPKEEP.rider.food} food and ${UPKEEP.rider.gold} gold, Rams and warships gold. Whoever can't be kept goes hungry and loses a quarter of their health (Folk are fed first). Pick your Hall to see what a day costs.</li>
+<li><b>Mines</b> (Town age). At the feet of mountains are <b>gold veins</b> (glittering streaks in dark rock) and <b>stone seams</b> (pale cracks in the ground). A Mine built on one never runs out, and its miners can leave what they dig at the Mine itself, but they dig slowly at first: its upgrades (Iron picks, Shoring and a Winch) each make them 40% faster. While you place a Mine, the veins and seams light up.</li>
 </ul></details>
 <details><summary>Ages and upgrades</summary>
 <ul>
 <li>Tap your Hall to move from the <b>Village</b> to the <b>Town</b> age (needs a Barracks or Dock), then to the <b>Castle</b> age (needs a Smithy). Each age opens new buildings, units and upgrades.</li>
-<li>Upgrades are at the Storehouse, Smithy, Barracks, Range, Stable and Dock.</li>
+<li>Upgrades are at the Storehouse, Smithy, Barracks, Range, Stable, Dock and Mine.</li>
 <li>From the Town age Folk can raise another <b>Hall</b> (Expand ▸), at least ${HALL_GAP} tiles from any other: it trains Folk, takes in what is gathered, houses 5 more and keeps you in the game. Press <b>Hall</b> again to go round your Halls.</li>
 <li>In the Castle age Folk can build a <b>Castle</b>: a fortress that trains Folk and soldiers, takes in what is gathered and keeps you in the game even if your Hall falls.</li>
 </ul></details>

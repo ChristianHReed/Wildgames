@@ -148,11 +148,13 @@ export function unruns(r: number[], n: number) {
 }
 
 const KINDS = ["food", "wood", "gold", "stone"] as const;
-const packNode = (n: Node) => [n.id, KINDS.indexOf(n.kind), n.x, n.y, Math.round(n.amount * 10) / 10, +n.farm, +n.sea, n.meat ?? 0, n.grew ?? -1];
+const packNode = (n: Node) => [n.id, KINDS.indexOf(n.kind), n.x, n.y, Math.round(n.amount * 10) / 10, +n.farm, +n.sea, n.meat ?? 0, n.grew ?? -1, (n.seam ? 1 : 0) | (n.mine ? 2 : 0)];
 const unpackNode = (a: (number | string)[]): Node => {
   const n: Node = { id: a[0] as number, kind: KINDS[a[1] as number]!, x: a[2] as number, y: a[3] as number, amount: a[4] as number, farm: !!a[5], sea: !!a[6] };
   if (a[7]) n.meat = a[7] as Node["meat"];
   if ((a[8] as number) >= 0) n.grew = a[8] as number;
+  if ((a[9] as number) & 1) n.seam = true;
+  if ((a[9] as number) & 2) n.mine = true;
   return n;
 };
 

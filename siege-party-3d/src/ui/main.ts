@@ -1,11 +1,11 @@
 import { playSfx, resumeAudio, setMuted, unlockAudio } from "../game/audio";
-import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, SHELTER, STORE_STEPS, keeps, storeKeeps, storeName, LEVELS, MAX_SEATS, ROWS, SEATS, SIZE, TECHS, isNorth, UNITS, canAfford, type Cost, type TechKind, type UnitKind, type BuildingKind } from "../game/content";
+import { AGES, BUILDINGS, BUILD_MENU, COLS, GOODS, SHELTER, STORE_STEPS, keeps, storeKeeps, storeName, LEVELS, MAX_SEATS, ROWS, SEATS, SIZE, TECHS, isNorth, UNITS, canAfford, type Cost, type TechKind, type UnitKind, type BuildingKind, MINE_TECHS } from "../game/content";
 import { bigMin } from "../game/mapgen";
 import { act, type Cmd, type Group } from "../game/commands";
 import {
   IDS, allied, begin, canSee, pick, techBlock, unitCost, unitStats, createSim, focusHall, hasComplete, panCam, clampCam, quote,
   step, takeSnap, togglePause,
-  type Mode, type PlayerId, type Setup, type SideSnap, ROUTE_POINTS, wallTop,
+  type Mode, type PlayerId, type Setup, type SideSnap, ROUTE_POINTS, wallTop, mineRate, upkeepOf,
 } from "../game/sim";
 import { PIXEL, markOverlay, render, renderMini, snapZoom } from "./draw";
 import { groundFrame } from "./ground";
@@ -503,13 +503,20 @@ function hud(p: PlayerId, s: SideSnap) {
         info = `${AGES[s.age]} age, keeps ${keeps("town", s.age)} of each good. ${TECHS[next].name} ${missing ? `needs a ${TECHS[next].needs!.map((k) => BUILDINGS[k].name.toLowerCase()).join(" or ")}` : TECHS[next].effect}`;
         info += b.rally ? ". Tap the Hall to clear the flag." : ". Tap the map: new Folk go there.";
       } else info = `Castle age · health ${s.hp}`;
+      // what the kingdom's people cost to keep, paid each dawn
+      const up = upkeepOf(sim, p);
+      if (up.food || up.gold) info += ` · Upkeep a day: ${up.food} food${up.gold ? `, ${up.gold} gold` : ""}`;
     } else if (b.upgrade) info += ` · becoming a ${b.kind === "store" ? storeName((b.level ?? 0) + 1).toLowerCase() : "manor"}, ${Math.ceil(b.upgrade.left)}s`;
     else if (b.kind === "market") {
       const prices = GOODS.map((g) => {
         const each = quote(sim, p, g);
-        return `${g} ${each.buy}/${each.sell}`;
+        return `${g} ${Number.isFinite(each.buy) ? each.buy : "–"}/${each.sell}`;
       }).join(" · ");
-      info = q.mkt === 1 ? "Sell 100 at a time for gold. The more you sell, the less it fetches." : q.mkt === 2 ? "Buy 100 at a time with gold. The more you buy, the dearer it gets." : `Gold for 100, buy/sell: ${prices}`;
+      info = q.mkt === 1
+        ? "Sell 100 at a time for gold. Each sale fills the market and fetches less; it sells on what it holds over about a day."
+        : q.mkt === 2
+          ? "Buy 100 at a time with gold. Each purchase empties the market and costs more; it brings more in over about a day."
+          : `Gold for 100, buy/sell: ${prices} · prices follow what the market holds, and food is dearest in winter`;
     } else if (b.kind === "castle") info += ` · houses ${BUILDINGS.castle.pop} Folk and ${BUILDINGS.castle.room} soldiers, keeps ${keeps("castle", s.age)} of each good`;
     else if (b.kind === "store" && !upsView) info += ` · keeps ${storeKeeps(b.level)} more of each good (${s.keep} in all)`;
     else if (b.kind === "barracks" && !b.queue.length) info += ` · houses ${BUILDINGS.barracks.room} soldiers`;
@@ -517,6 +524,11 @@ function hud(p: PlayerId, s: SideSnap) {
     else if (b.kind === "gate") info += " · only your people pass";
     // fields yield with the seasons: most in summer, least in winter
     else if (b.kind === "farm") info += ` · ${SEASONS[seasonOf(sim.clock)]}: yielding ${Math.round(cropYield(sim.clock) * 100)}%`;
+    // a mine: what it digs and how fast, which its upgrades raise
+    else if (b.kind === "mine" && b.ore) {
+      const ups = MINE_TECHS.filter((t) => sim.tech[p].includes(t)).length;
+      info += ` · ${b.ore}, without end · each miner digs about ${Math.round(mineRate(sim, p, b.ore) * 60)} a minute${ups < MINE_TECHS.length ? ` (upgrades: ${ups} of ${MINE_TECHS.length})` : ""}`;
+    }
     else if (BUILDINGS[b.kind].trains?.length) info += b.rally ? " · tap the map to move the flag, or this building to clear it" : " · tap the map to choose where new units go";
   } else if (s.selCount) {
     const todo = {

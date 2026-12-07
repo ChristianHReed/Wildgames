@@ -52,7 +52,7 @@ export const berth = (k: string) => (k === "ram" ? 3 : 1);
 export const UNIT_KINDS = ["villager", "militia", "archer", "rider", "ram", "fisher", "transport", "galley", "bombard"] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
 
-export const BUILD_KINDS = ["town", "house", "farm", "barracks", "range", "tower", "palisade", "wall", "gate", "store", "stable", "workshop", "smithy", "dock", "manor", "market", "castle", "bridge"] as const;
+export const BUILD_KINDS = ["town", "house", "farm", "barracks", "range", "tower", "palisade", "wall", "gate", "store", "stable", "workshop", "smithy", "dock", "manor", "market", "castle", "bridge", "mine"] as const;
 export type BuildingKind = (typeof BUILD_KINDS)[number];
 
 export type Res = "food" | "wood" | "gold" | "stone";
@@ -222,7 +222,8 @@ export type TechKind =
   | "tools" | "cart"
   | "blades" | "blades2" | "armor" | "armor2"
   | "swords" | "longbow" | "lances"
-  | "nets" | "hulls" | "fireshot";
+  | "nets" | "hulls" | "fireshot"
+  | "picks" | "shoring" | "winch";
 
 export const TECHS: Record<TechKind, TechSpec> = {
   age2: { name: "Town age", effect: "unlocks archers, riders, galleys, stone walls", cost: { food: 300, wood: 100 }, time: 35, at: "town", age: 1, needs: ["barracks", "dock"] },
@@ -239,6 +240,10 @@ export const TECHS: Record<TechKind, TechSpec> = {
   nets: { name: "Big nets", effect: "boats fish 40% faster, carry +8", cost: { wood: 100, food: 50 }, time: 20, at: "dock", age: 1 },
   hulls: { name: "Oak hulls", effect: "ships +30% health", cost: { wood: 200, food: 100 }, time: 30, at: "dock", age: 2 },
   fireshot: { name: "Fire shot", effect: "warships +30% attack", cost: { wood: 150, gold: 150 }, time: 35, at: "dock", age: 3 },
+  // a mine starts slow: each of these makes its miners dig faster
+  picks: { name: "Iron picks", effect: "mines +40%", cost: { food: 100, wood: 120 }, time: 25, at: "mine", age: 2 },
+  shoring: { name: "Shoring", effect: "mines +40% more", cost: { wood: 200, gold: 100 }, time: 35, at: "mine", age: 3, after: "picks" },
+  winch: { name: "Winch", effect: "mines +40% more", cost: { wood: 250, gold: 200 }, time: 45, at: "mine", age: 3, after: "shoring" },
 };
 
 export const UNITS: Record<UnitKind, UnitSpec> = {
@@ -501,11 +506,13 @@ export const BUILDINGS: Record<BuildingKind, BuildSpec> = {
   /** not built from scratch: a cottage is enlarged into one */
   manor: { age: 2, name: "Manor", cost: { wood: 120, stone: 80 }, build: 20, hp: 780, w: 2, h: 2, pop: 12, vision: 4 },
   bridge: { age: 1, name: "Bridge", cost: { wood: 25 }, build: 6, hp: 700, w: 1, h: 1, pop: 0, vision: 2.5, place: true, bridge: true },
+  /** dug into a gold vein or a stone seam at the foot of a mountain: it never runs out, but is slow until improved */
+  mine: { age: 2, name: "Mine", cost: { wood: 175 }, build: 35, hp: 900, w: 2, h: 2, pop: 0, vision: 4, place: true },
   dock: { age: 1, name: "Dock", cost: { wood: 120 }, build: 14, hp: 650, w: 2, h: 2, pop: 0, vision: 6, place: true, shore: true, trains: ["fisher", "transport", "galley", "bombard"] },
 };
 
 export const BUILD_MENU: { name: string; hint: string; kinds: BuildingKind[] }[] = [
-  { name: "Town", hint: "homes, food, upgrades", kinds: ["house", "farm", "store", "dock", "smithy"] },
+  { name: "Town", hint: "homes, food, mines, upgrades", kinds: ["house", "farm", "store", "dock", "smithy", "mine"] },
   { name: "Military", hint: "train an army", kinds: ["barracks", "range", "stable", "workshop"] },
   { name: "Defence", hint: "walls, gates, towers, bridges", kinds: ["palisade", "wall", "gate", "tower", "bridge"] },
   { name: "Expand", hint: "another Hall, market, castle", kinds: ["town", "market", "castle"] },
@@ -519,6 +526,38 @@ export const GATHER: Record<"wood" | "food" | "gold" | "stone", number> = {
 };
 
 export const FARM_RATE = 4.6;
+/** a mine's miners, as a share of gathering from a pile (before its upgrades: each adds 40%) */
+export const MINE_RATE = 0.45;
+export const MINE_TECHS = ["picks", "shoring", "winch"] as const;
+
+/**
+ * What keeping people costs, each day, paid at dawn: Folk eat, soldiers eat and are paid, and
+ * machines and warships need gold to keep up. Whoever cannot be paid for goes hungry and loses
+ * a quarter of their health.
+ */
+export const UPKEEP: Record<UnitKind, { food: number; gold: number }> = {
+  villager: { food: 2, gold: 0 },
+  militia: { food: 3, gold: 1 },
+  archer: { food: 3, gold: 1 },
+  rider: { food: 4, gold: 2 },
+  ram: { food: 0, gold: 2 },
+  fisher: { food: 0, gold: 0 },
+  transport: { food: 0, gold: 0 },
+  galley: { food: 0, gold: 2 },
+  bombard: { food: 0, gold: 3 },
+};
+
+/**
+ * The market: it holds a stock of each good and its price follows that stock. Selling adds to
+ * it and buying takes from it, so each sale fetches less than the last and each purchase costs
+ * more; the stock drifts back to what the market wants over about a day. Food is dearer when
+ * crops are poor (winter) and cheaper when they are good (summer).
+ */
+export const MARKET_HOLD = 1000;
+/** how sharply price answers stock: (wanted / held) to this power */
+export const MARKET_BITE = 1.5;
+/** the market's cut: what a sale fetches and a purchase costs, against the going price */
+export const MARKET_CUT = { sell: 0.85, buy: 1.15 };
 export const FISH_RATE = 6;
 
 /**

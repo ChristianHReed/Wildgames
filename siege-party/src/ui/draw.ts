@@ -1,6 +1,6 @@
 import { BUILDINGS, COLS, CREW, ROWS, SEATS, UNITS, isNorth } from "../game/content";
 import { GRID, terrainAt, type Terrain } from "../game/map";
-import { drawBuilding, drawUnit } from "./art";
+import { drawBuilding, drawUnit, oreHeap, seamArt } from "./art";
 import { drawGlints, drawGround, groundVersion, iceReach, setGroundLook, shoreDistance } from "./ground";
 import { drawLife, fishLeap } from "./life";
 import { ageOf, allied, canSee, maxHp as fullHp, wallTop, type Building, type Node, type PlayerId, type Sim, type Unit } from "../game/sim";
@@ -610,6 +610,20 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
     if (n.sea) items.push({ z: y, f: () => drawFish(lg, n, x, y, sim.clock) });
     else items.push({ z: y + 28, f: () => drawNode(lg, n, x, y, sim.clock) });
   }
+  // gold veins and stone seams at mountains' feet (under any mine dug into them), lit up while a mine is being placed
+  const siting = sim.place[p] === "mine";
+  for (const n of sim.nodes) {
+    if (!n.seam || !onScreen(n.x, n.y, 1, 1) || !sim.explored[p][n.y * COLS + n.x]) continue;
+    const [x, y] = corner(n.x, n.y, 1, 1);
+    items.push({ z: y - 30, f: () => {
+      seamArt(lg, x, y, n.kind === "gold" ? "gold" : "stone");
+      if (siting) {
+        lg.strokeStyle = `rgba(255,236,140,${0.55 + 0.4 * Math.sin(sim.clock * 5)})`;
+        lg.lineWidth = 2.2 / k;
+        lg.strokeRect(x - 2, y - 2, 36, 36);
+      }
+    } });
+  }
   // (the mountain ranges are painted into the ground itself, as ridges and spurs)
   const chosen = new Set(sim.sel[p].units);
   for (const b of sim.buildings) {
@@ -627,6 +641,8 @@ export function render(lg: G, g: G, sim: Sim, p: PlayerId, cssW: number, cssH: n
           }
         }
         drawBuilding(lg, b, x, y, s.bridge ? bridgeLinks(b) : s.wall ? links(b) : [], sim.style[b.owner], k, sim.clock, fullHp(sim, b.owner, b.kind), ageOf(sim, b.owner));
+        // a working mine's heap of what it digs
+        if (b.kind === "mine" && b.progress >= 1 && b.ore) oreHeap(lg, x + s.w * 32 - 14, y + s.h * 32 - 10, b.ore);
         const picked = sim.sel[p].building === b.id;
         if (picked) {
           lg.strokeStyle = "#fff6a8";
@@ -1193,7 +1209,7 @@ export function renderMini(g: G, sim: Sim, p: PlayerId, flipped = sim.flip[p], a
       if (seen[i]) put(x, y, [ground[i * 4]!, ground[i * 4 + 1]!, ground[i * 4 + 2]!]);
       else put(x, y, DARK);
     }
-  for (const n of sim.nodes) if (!n.farm && n.amount > 0 && seen[n.y * COLS + n.x]) put(n.x, n.y, n.sea ? MINI_FISH : MINI_NODE[n.kind]);
+  for (const n of sim.nodes) if ((n.seam || (!n.farm && n.amount > 0)) && seen[n.y * COLS + n.x]) put(n.x, n.y, n.sea ? MINI_FISH : MINI_NODE[n.kind]);
   const team = TEAM.map((t) => ({ main: rgb(t.main), light: rgb(t.light) }));
   // on very big maps, dots are drawn larger so they can still be seen
   const dot = Math.max(2, Math.round(COLS / 48));

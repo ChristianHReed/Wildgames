@@ -33,6 +33,12 @@ import {
   soldier,
   GOODS,
   BASE_PRICE,
+  MARKET_HOLD,
+  MARKET_BITE,
+  MARKET_CUT,
+  MINE_RATE,
+  MINE_TECHS,
+  UPKEEP,
   type Good,
   type Cost,
   vs,
@@ -49,7 +55,7 @@ import {
 } from "./content";
 import { BASES, GRID, GROUND, assertMap, groundAt, nodeSpawns, terrainAt, tileChar, topHalf } from "./map";
 import { findPath } from "./path";
-import { BEASTS, animalById, cropYield, daylight, freshSky, hurtAnimal, nearestBeast, prey, spawnWild, stepWild, type Animal, type AnimalKind, type Sky, type WildPlan } from "./wild";
+import { BEASTS, DAY, animalById, cropYield, dayNumber, daylight, freshSky, hurtAnimal, nearestBeast, prey, spawnWild, stepWild, type Animal, type AnimalKind, type Sky, type WildPlan } from "./wild";
 
 export type PlayerId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export const IDS: readonly PlayerId[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -163,6 +169,8 @@ export type Building = {
   /** who is sheltering inside (off the map, safe), and how long all has been quiet outside */
   inside?: Unit[];
   calm?: number;
+  /** a mine's ore: what the vein or seam under it gives */
+  ore?: "gold" | "stone";
   /** how many times a Storehouse has been enlarged (0 to 3) */
   level?: number;
 };
@@ -180,6 +188,10 @@ export type Node = {
   meat?: AnimalKind;
   /** when it grew back (or fell, for a carcass), so it can be shown growing */
   grew?: number;
+  /** a gold vein or stone seam at a mountain's foot: nothing until a mine is dug into it */
+  seam?: boolean;
+  /** a mine's workings (it is also a farm: worked without end, by its owner's Folk) */
+  mine?: boolean;
 };
 
 export type Arrow = {
@@ -297,8 +309,12 @@ export type Sim = {
   /** a sentry route being marked out, point by point */
   route?: Seats<{ x: number; y: number }[] | null>;
   hunt: Seats<boolean>;
-  /** each player's market prices: gold for 100 of each good, before the market's cut */
+  /** each player's market prices: gold for 100 of each good at the going rate, before the market's cut (from its stock) */
   prices: Seats<Record<Good, number>>;
+  /** what each player's market holds of each good: its prices follow this */
+  market: Seats<Record<Good, number>>;
+  /** the last day upkeep was paid for */
+  paidDay: number;
   note: Seats<{ text: string; t: number }>;
   cam: Seats<{ x: number; y: number }>;
   view: Seats<{ w: number; h: number }>;
@@ -391,6 +407,8 @@ export function createSim(): Sim {
     route: seats(() => null),
     hunt: seats(() => false),
     prices: seats(() => ({ food: BASE_PRICE, wood: BASE_PRICE, stone: BASE_PRICE })),
+    market: seats(() => ({ food: MARKET_HOLD, wood: MARKET_HOLD, stone: MARKET_HOLD })),
+    paidDay: 1,
     note: seats(() => ({ text: "", t: 0 })),
     cam: seats(() => ({ x: COLS / 2, y: ROWS / 2 })),
     view: seats(() => ({ w: 264, h: 200 })),
@@ -445,7 +463,7 @@ function workBonus(sim: Sim, p: PlayerId, n: Node) {
   if (style === STYLE.forest && n.kind === "wood") k *= 1.2;
   if (style === STYLE.stone && n.kind === "stone") k *= 1.25;
   if (style === STYLE.sun && n.kind === "gold") k *= 1.15;
-  if (style === STYLE.sun && (n.farm || n.sea)) k *= 1.2;
+  if (style === STYLE.sun && ((n.farm && !n.mine) || n.sea)) k *= 1.2;
   return k;
 }
 
@@ -540,6 +558,7 @@ export function linkPartners(sim: Sim) {
     sim.res[q] = sim.res[k];
     sim.tech[q] = sim.tech[k];
     sim.prices[q] = sim.prices[k];
+    sim.market[q] = sim.market[k];
     sim.explored[q] = sim.explored[k];
     sim.visible[q] = sim.visible[k];
     sim.out[q] = sim.out[k];
@@ -575,6 +594,8 @@ export function rebuild(sim: Sim) {
   sim.place = seats(() => null);
   sim.hunt = seats(() => false);
   sim.prices = seats(() => ({ food: BASE_PRICE, wood: BASE_PRICE, stone: BASE_PRICE }));
+  sim.market = seats(() => ({ food: MARKET_HOLD, wood: MARKET_HOLD, stone: MARKET_HOLD }));
+  sim.paidDay = 1;
   sim.note = seats(() => ({ text: "", t: 0 }));
   sim.shake = seats(() => 0);
   sim.lastTap = seats(() => ({ id: 0, at: -9 }));
@@ -585,7 +606,7 @@ export function rebuild(sim: Sim) {
   sim.visible = seats(() => new Uint8Array(COLS * ROWS));
   linkPartners(sim);
   for (const s of nodeSpawns()) {
-    sim.nodes.push({ id: uid(sim), kind: s.kind, x: s.x, y: s.y, amount: s.amount, farm: false, sea: !!s.sea });
+    sim.nodes.push({ id: uid(sim), kind: s.kind, x: s.x, y: s.y, amount: s.amount, farm: false, sea: !!s.sea, ...(s.seam ? { seam: true } : {}) });
   }
   for (const owner of IDS.slice(0, sim.count)) {
     const tc = BASES[owner]!;
@@ -627,11 +648,16 @@ function spawnBuilding(sim: Sim, owner: PlayerId, kind: BuildingKind, tx: number
   };
   sim.mapVer++;
   sim.buildings.push(b);
-  if (kind === "farm" && done) addFarmNode(sim, b);
+  if ((kind === "farm" || kind === "mine") && done) addFarmNode(sim, b);
   return b;
 }
 
+/** A finished farm's field, or a finished mine's workings: worked without end by its owner's Folk. */
 function addFarmNode(sim: Sim, b: Building) {
+  if (b.kind === "mine") {
+    sim.nodes.push({ id: uid(sim), kind: b.ore ?? "stone", x: b.tx, y: b.ty, amount: 1e9, farm: true, sea: false, mine: true });
+    return;
+  }
   sim.nodes.push({
     id: uid(sim),
     kind: "food",
@@ -1186,8 +1212,20 @@ function clearFoot(sim: Sim, b: Building) {
   }
 }
 
-function farmOwner(sim: Sim, n: Node) {
-  return sim.buildings.find((b) => b.kind === "farm" && b.tx === n.x && b.ty === n.y)?.owner;
+export function farmOwner(sim: Sim, n: Node) {
+  return sim.buildings.find((b) => (b.kind === "farm" || b.kind === "mine") && b.tx === n.x && b.ty === n.y)?.owner;
+}
+
+/** How fast a player's miners dig: slow at first, 40% faster with each of the mine's upgrades. */
+export function mineRate(sim: Sim, p: PlayerId, kind: "gold" | "stone") {
+  let k = GATHER[kind] * MINE_RATE;
+  for (const t of MINE_TECHS) if (has(sim, p, t)) k *= 1.4;
+  return k;
+}
+
+/** The gold vein or stone seam under a square of ground, if there is one. */
+export function seamUnder(sim: Sim, tx: number, ty: number, w = 2, h = 2) {
+  return sim.nodes.find((n) => n.seam && n.x >= tx && n.y >= ty && n.x < tx + w && n.y < ty + h);
 }
 
 /** Closest source of the same kind, so folk keep working when one runs out. */
@@ -1387,13 +1425,13 @@ export function floatText(sim: Sim, x: number, y: number, text: string, color: s
   if (sim.floaters.length > 48) sim.floaters.splice(0, sim.floaters.length - 48);
 }
 
-function destroyBuilding(sim: Sim, b: Building) {
+export function destroyBuilding(sim: Sim, b: Building) {
   b.hp = 0;
   sim.mapVer++;
   shelterFell(sim, b);
   for (const q of b.queue) giveBack(sim, b.owner, unitCost(sim, b.owner, q.kind));
   b.queue = [];
-  if (b.kind === "farm") {
+  if (b.kind === "farm" || b.kind === "mine") {
     sim.nodes = sim.nodes.filter((n) => !(n.farm && n.x === b.tx && n.y === b.ty));
   }
   burst(sim, b.tx + BUILDINGS[b.kind].w / 2, b.ty + BUILDINGS[b.kind].h / 2, "#c4a574", 16);
@@ -1692,7 +1730,8 @@ function dropSite(sim: Sim, u: Unit) {
   let best: Building | null = null;
   let bd = 1e9;
   for (const b of sim.buildings) {
-    const takes = naval(u.kind) ? b.kind === "dock" : central(b.kind) || b.kind === "store";
+    // (a mine takes in its own ore, so its miners need not walk far)
+    const takes = naval(u.kind) ? b.kind === "dock" : central(b.kind) || b.kind === "store" || (b.kind === "mine" && !!u.carryType && u.carryType === b.ore);
     if (b.owner !== u.owner || !takes || b.hp <= 0 || b.progress < 1) continue;
     const spec = BUILDINGS[b.kind];
     const d = distToRect(u.x, u.y, b.tx, b.ty, spec.w, spec.h);
@@ -2282,6 +2321,11 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       u.order = next ? { t: "gather", node: next.id } : u.carry > 0 ? { t: "drop", node: id } : { t: "idle" };
       return;
     }
+    // (another's field or mine is not ours to work)
+    if (n.farm && farmOwner(sim, n) !== u.owner) {
+      u.order = u.carry > 0 ? { t: "drop", node: id } : { t: "idle" };
+      return;
+    }
     const near = n.farm
       ? distToRect(u.x, u.y, n.x, n.y, 2, 2) < REACH
       : distToRect(u.x, u.y, n.x, n.y, 1, 1) < REACH;
@@ -2290,7 +2334,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
       if (u.carryType !== n.kind) u.carry = 0;
       const rate = (n.sea
         ? FISH_RATE * (has(sim, u.owner, "nets") ? 1.4 : 1)
-        : (n.farm ? FARM_RATE * cropYield(sim.clock) : GATHER[n.kind] * (n.meat ? 1.3 : 1)) * (has(sim, u.owner, "tools") ? 1.3 : 1)) * workBonus(sim, u.owner, n);
+        : (n.mine ? mineRate(sim, u.owner, n.kind === "gold" ? "gold" : "stone") : n.farm ? FARM_RATE * cropYield(sim.clock) : GATHER[n.kind] * (n.meat ? 1.3 : 1)) * (has(sim, u.owner, "tools") ? 1.3 : 1)) * workBonus(sim, u.owner, n);
       const space = Math.max(0, spec.carry - u.carry);
       let got = Math.min(space, rate * dt);
       if (!n.farm) got = Math.min(got, n.amount);
@@ -2418,7 +2462,7 @@ function stepUnit(sim: Sim, u: Unit, dt: number) {
     const b = buildingById(sim, u.order.id);
     if (!b || (b.progress >= 1 && b.hp >= maxHp(sim, b.owner, b.kind))) {
       if (b && b.progress >= 1) burst(sim, u.x, u.y, "#e2b045", 4);
-      const field = b?.kind === "farm" ? sim.nodes.find((n) => n.farm && n.x === b.tx && n.y === b.ty) : undefined;
+      const field = b?.kind === "farm" || b?.kind === "mine" ? sim.nodes.find((n) => n.farm && n.x === b.tx && n.y === b.ty) : undefined;
       const site = nextSite(sim, u);
       u.order = site ? { t: "build", id: site.id } : field ? { t: "gather", node: field.id } : { t: "idle" };
       return;
@@ -2597,7 +2641,7 @@ function stepBuildings(sim: Sim, dt: number) {
         b.hp = full;
         if (spec.wall) sim.stats[b.owner].walls++;
         else sim.stats[b.owner].built++;
-        if (b.kind === "farm") addFarmNode(sim, b);
+        if (b.kind === "farm" || b.kind === "mine") addFarmNode(sim, b);
         if (b.kind === "gate" || spec.bridge) sim.mapVer++;
         burst(sim, b.tx + spec.w / 2, b.ty + spec.h / 2, "#e2b045", 10);
         ping(sim, "raise");
@@ -2904,6 +2948,12 @@ export function step(sim: Sim, dt: number) {
   separate(sim);
   stepBuildings(sim, dt);
   settlePrices(sim, dt);
+  // a new day: upkeep is paid at dawn
+  const day = dayNumber(sim.clock);
+  if (day > (sim.paidDay ?? 1)) {
+    sim.paidDay = day;
+    payUpkeep(sim);
+  }
   stepArrows(sim, dt);
   stepWild(sim, dt);
   sim.units = sim.units.filter((u) => u.hp > 0);
@@ -3203,7 +3253,7 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
     sim.uiDirty = true;
     return;
   }
-  if (trainer && hit.building?.owner === sim.lead[p] && hit.building.kind === "farm" && central(trainer.kind)) {
+  if (trainer && hit.building?.owner === sim.lead[p] && (hit.building.kind === "farm" || hit.building.kind === "mine") && central(trainer.kind)) {
     const field = sim.nodes.find((n) => n.farm && n.x === hit.building!.tx && n.y === hit.building!.ty);
     if (field) return setRally(sim, p, trainer, wx, wy, field);
   }
@@ -3237,7 +3287,7 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
       sim.uiDirty = true;
       return;
     }
-    if (folks.length && hit.building.kind === "farm") {
+    if (folks.length && (hit.building.kind === "farm" || hit.building.kind === "mine")) {
       const field = sim.nodes.find((n) => n.farm && n.x === hit.building!.tx && n.y === hit.building!.ty);
       if (field) {
         orderGather(sim, folks, field.id);
@@ -3405,6 +3455,8 @@ export function placeReason(sim: Sim, p: PlayerId, kind: BuildingKind, tx: numbe
     if (!sim.ai[p] && !sim.explored[p][ty * COLS + tx]) return "Explore there first";
     return null;
   }
+  // a mine goes on a vein or seam
+  if (kind === "mine" && !seamUnder(sim, tx, ty)) return "A mine goes on a gold vein or stone seam, at a mountain's foot";
   for (let y = ty; y < ty + spec.h; y++) {
     for (let x = tx; x < tx + spec.w; x++) {
       if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return "Off the field";
@@ -3471,6 +3523,7 @@ function found(sim: Sim, p: PlayerId, kind: BuildingKind, tx: number, ty: number
   }
   pay(sim.res[p], BUILDINGS[kind].cost);
   const b = spawnBuilding(sim, sim.lead[p], kind, tx, ty, false);
+  if (kind === "mine") b.ore = seamUnder(sim, tx, ty)?.kind === "gold" ? "gold" : "stone";
   clearFoot(sim, b);
   return b;
 }
@@ -3590,43 +3643,109 @@ function setRally(sim: Sim, p: PlayerId, b: Building, wx: number, wy: number, n:
   sim.uiDirty = true;
 }
 
-/** What 100 of a good costs to buy, and fetches when sold, at a player's market. */
-export function quote(sim: Sim, p: PlayerId, good: Good) {
-  const price = sim.prices[p][good];
-  return { buy: Math.round(price * 1.25), sell: Math.round(price * 0.75) };
+/** The going rate for 100 of a good when the market holds `stock` of it: dearer the less it has (and food, the poorer the crops). */
+export function goingRate(sim: Sim, good: Good, stock: number) {
+  const scarce = (MARKET_HOLD / Math.max(50, stock)) ** MARKET_BITE;
+  const season = good === "food" ? (1 / cropYield(sim.clock)) ** 0.6 : 1;
+  return Math.max(4, Math.min(900, BASE_PRICE * scarce * season));
 }
 
-/** Buys or sells 100 of a good for gold at the player's market. Each trade moves the price. */
+/** What 100 of a good costs to buy, and fetches when sold, at a player's market: the rate moves as the 100 change hands. */
+export function quote(sim: Sim, p: PlayerId, good: Good) {
+  const stock = sim.market?.[p]?.[good] ?? MARKET_HOLD;
+  const now = goingRate(sim, good, stock);
+  return {
+    buy: stock - 100 < 100 ? Infinity : Math.round(((now + goingRate(sim, good, stock - 100)) / 2) * MARKET_CUT.buy),
+    sell: Math.max(1, Math.round(((now + goingRate(sim, good, stock + 100)) / 2) * MARKET_CUT.sell)),
+  };
+}
+
+/** Buys or sells 100 of a good for gold at the player's market: what the market holds changes, and its price with it. */
 export function trade(sim: Sim, p: PlayerId, good: Good, buy: boolean) {
   if (!GOODS.includes(good)) return;
   if (!sim.buildings.some((b) => b.owner === sim.lead[p] && b.kind === "market" && b.progress >= 1 && b.hp > 0)) return setNote(sim, p, "Build a market first");
   const q = quote(sim, p, good);
   const res = sim.res[p];
+  const held = sim.market[p];
   if (buy) {
+    if (!Number.isFinite(q.buy)) return setNote(sim, p, `The market has no ${good} to spare: wait for it to come in`);
     if (res.gold < q.buy) return setNote(sim, p, `Need ${q.buy} gold`);
     if (roomFor(sim, p, good) < 100) return setNote(sim, p, `No room for 100 more ${good}: build a Storehouse`);
     res.gold -= q.buy;
     res[good] += 100;
-    sim.prices[p][good] = Math.min(450, sim.prices[p][good] + 7);
+    held[good] -= 100;
   } else {
     if (res[good] < 100) return setNote(sim, p, `Need 100 ${good} to sell`);
     if (roomFor(sim, p, "gold") < q.sell) return setNote(sim, p, "No room for more gold: build a Storehouse");
     res[good] -= 100;
     res.gold += q.sell;
-    sim.prices[p][good] = Math.max(20, sim.prices[p][good] - 7);
+    held[good] += 100;
+    if (held[good] > MARKET_HOLD * 2.5) setNote(sim, p, `The market is full of ${good}: it fetches little until it is sold on`);
   }
+  priceUp(sim);
   ping(sim, "click");
   sim.uiDirty = true;
 }
 
-/** Prices drift slowly back towards normal. */
+/** The prices shown: each market's going rates, from what it holds. */
+function priceUp(sim: Sim) {
+  for (const p of IDS) for (const g of GOODS) sim.prices[p][g] = Math.round(goingRate(sim, g, sim.market[p][g]));
+}
+
+/** Each market sells on what it holds too much of and brings in what it lacks, over about a day. */
 function settlePrices(sim: Sim, dt: number) {
-  // partners in co-op share one price list: settle it once
-  for (const prices of new Set(sim.prices))
-    for (const g of GOODS) {
-      const d = BASE_PRICE - prices[g];
-      if (d) prices[g] += Math.sign(d) * Math.min(Math.abs(d), dt * 0.5);
+  // partners in co-op share one market: settle it once
+  for (const held of new Set(sim.market)) for (const g of GOODS) held[g] += (MARKET_HOLD - held[g]) * Math.min(1, dt / DAY);
+  priceUp(sim);
+}
+
+/** What a kingdom's people cost to keep each day, as things stand. */
+export function upkeepOf(sim: Sim, p: PlayerId) {
+  const k = sim.lead[p];
+  const people = [
+    ...sim.units.filter((u) => u.owner === k && u.hp > 0).flatMap((u) => [u, ...(u.cargo ?? []), ...(u.crew ?? [])]),
+    ...sim.buildings.filter((b) => b.owner === k).flatMap((b) => b.inside ?? []),
+  ];
+  return people.reduce((t, u) => ({ food: t.food + UPKEEP[u.kind].food, gold: t.gold + UPKEEP[u.kind].gold }), { food: 0, gold: 0 });
+}
+
+/**
+ * Upkeep, at dawn: every kingdom feeds its people and pays its soldiers (UPKEEP). If the stores
+ * run short, those left unpaid lose a quarter of their health, Folk first fed, then soldiers.
+ */
+function payUpkeep(sim: Sim) {
+  for (const p of IDS.slice(0, sim.count)) {
+    if (sim.out[p]) continue;
+    const res = sim.res[p];
+    const people = [
+      ...sim.units.filter((u) => u.owner === p && u.hp > 0).flatMap((u) => [u, ...(u.cargo ?? []), ...(u.crew ?? [])]),
+      ...sim.buildings.filter((b) => b.owner === p).flatMap((b) => b.inside ?? []),
+    ];
+    // Folk eat first
+    people.sort((a, b) => +(a.kind !== "villager") - +(b.kind !== "villager"));
+    let food = 0;
+    let gold = 0;
+    let unpaid = 0;
+    for (const u of people) {
+      const cost = UPKEEP[u.kind];
+      if (res.food >= cost.food && res.gold >= cost.gold) {
+        res.food -= cost.food;
+        res.gold -= cost.gold;
+        food += cost.food;
+        gold += cost.gold;
+      } else {
+        unpaid++;
+        const loss = unitStats(sim, u.owner, u.kind).hp * 0.25;
+        // (those sheltering or aboard are weakened, not killed)
+        if (sim.units.includes(u)) hurtUnit(sim, u, loss);
+        else u.hp = Math.max(1, u.hp - loss);
+      }
     }
+    if (!food && !gold && !unpaid) continue;
+    const paid = [food && `${food} food`, gold && `${gold} gold`].filter(Boolean).join(" and ");
+    setNote(sim, p, unpaid ? `Upkeep: not enough to keep everyone. ${unpaid} went hungry${paid ? ` (paid ${paid})` : ""}` : `Upkeep for the day: ${paid}`);
+    sim.uiDirty = true;
+  }
 }
 
 /** Starts enlarging the selected cottage into a manor, which houses more people. */
@@ -3755,6 +3874,23 @@ export function aiTryBuild(sim: Sim, p: PlayerId, kind: BuildingKind, near?: { x
   const hall = hallOf(sim, p);
   if (!hall) return false;
   const at = near ?? { x: hall.tx, y: hall.ty };
+  // a mine goes right on its vein or seam (at the foot of a mountain, so not with room all round)
+  const spots: { x: number; y: number }[] = kind === "mine" ? [[-1, -1], [0, -1], [-1, 0], [0, 0]].map(([dx, dy]) => ({ x: at.x + dx!, y: at.y + dy! })) : [];
+  for (const q of spots) {
+    if (placeReason(sim, p, kind, q.x, q.y)) continue;
+    const b = found(sim, p, kind, q.x, q.y);
+    const folks = sim.units
+      .filter((u) => u.owner === sim.lead[p] && u.kind === "villager" && u.hp > 0 && (u.order.t === "idle" || u.order.t === "gather"))
+      .sort((a, c) => Math.hypot(a.x - q.x, a.y - q.y) - Math.hypot(c.x - q.x, c.y - q.y))
+      .slice(0, 2);
+    for (const f of folks) {
+      f.order = { t: "build", id: b.id };
+      f.path = [];
+      f.goalKey = "";
+    }
+    return true;
+  }
+  if (kind === "mine") return false;
   for (let r = 2; r <= 14; r++) {
     for (let y = at.y - r; y <= at.y + r; y++) {
       for (let x = at.x - r; x <= at.x + r; x++) {

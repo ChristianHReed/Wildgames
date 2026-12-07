@@ -14,6 +14,7 @@ import {
   BRIDGE_DECK,
   BEAST_PIVOT, BEAST_PIVOTS, HERON_PIVOT, HORSE_PIVOT, splashModel, crabModel, dolphinModel, duckModel, frogModel, gullModel, heronModel, leapFishModel, spoutModel, whaleModel, PERSON_PIVOT, arrowModel, beastModel, buildingModel, decorModel, fishModel, nodeModel, personModel, rallyModel, ramModel, riderModel,
   scaffold, shipModel, siteModel, stumpModel, treeModel, bigFlagModel,
+  seamModel,
 } from "./models";
 import * as S from "./shaders";
 import { BOARD_Y, WATER_Y, buildDecor, buildGround, fieldOf, heightAt, lifeOf, reliefAt, useCoast, type Chunk, type Decor, type Field, type Life } from "./terrain";
@@ -877,6 +878,11 @@ export class View3d {
       const x = n.x + 0.5 + (hash(n.x, n.y, 3) - 0.5) * 0.3;
       const z = n.y + 0.5 + (hash(n.x, n.y, 4) - 0.5) * 0.3;
       const y = heightAt(x, z);
+      // a gold vein or stone seam, at a mountain's foot (hidden under a mine dug into it)
+      if (n.seam) {
+        if (!takenCell(sim, n.x, n.y)) put(n.kind === "gold" ? "seamG" : "seamS", () => seamModel(n.kind === "gold"), n.x + 0.5, heightAt(n.x + 0.5, n.y + 0.5), n.y + 0.5, h1 * 6.28, 1, NOBODY);
+        continue;
+      }
       if (n.sea) {
         if (n.amount <= 0) continue;
         for (let k = 0; k < 3; k++) {
@@ -1000,7 +1006,7 @@ export class View3d {
       const style = sim.style[b.owner];
       const age = ageOf(sim, b.owner);
       // (a Storehouse's look also shows how often it was enlarged)
-      const links = s.wall ? linked(b) : s.bridge ? bridged(b) : b.kind === "store" ? (b.level ?? 0) : 0;
+      const links = s.wall ? linked(b) : s.bridge ? bridged(b) : b.kind === "store" ? (b.level ?? 0) : b.kind === "mine" ? (b.ore === "gold" ? 1 : 2) : 0;
       const yaw = s.wall || s.bridge ? 0 : topHalf(b.owner) ? Math.PI : 0;
       const key = `b${b.kind}${style}${age}${links}`;
       const kind = b.kind as BuildingKind;
@@ -1123,6 +1129,9 @@ export class View3d {
         for (let t = 0.35; t < l; t += 0.35) add(x0 + ((x1 - x0) * t) / l, z0 + ((z1 - z0) * t) / l, 0.06, 0.06, [1, 0.97, 0.82, 0.8], 2, 0, 0.06);
       }
     }
+    // placing a mine: the veins and seams it can go on, lit up
+    if (sim.place[p] === "mine")
+      for (const n of sim.nodes) if (n.seam && sim.explored[p][n.y * COLS + n.x] && !takenCell(sim, n.x, n.y)) add(n.x + 0.5, n.y + 0.5, 0.7, 0.7, [1, 0.92, 0.5, 0.55 + 0.35 * Math.sin(sim.clock * 5)], 0, 0.3, heightAt(n.x + 0.5, n.y + 0.5) + 0.06);
     // sentry routes: the chosen sentries' routes, and one being marked out
     const dots = (pts: { x: number; y: number }[], c: [number, number, number, number], top: PlayerId | -1 = -1) => {
       // just above the ground or the water, or on a wall's top for those who walk along walls

@@ -747,6 +747,71 @@ function farm(m: Mesh) {
   m.cyl(0.7, 0.85, 0.56, 0.6, 0.1, 0.06, 6, hex("#c8a050"), hex("#c8a050"));
 }
 
+/**
+ * A mine dug into a mountain's foot: a rocky hump with a timber-framed shaft mouth glowing with a
+ * lamp, rails out to a cart, a headframe and winding wheel over it from the Town age (stone
+ * shoring in the Castle age), and a heap of what it digs (ore: 1 gold, 2 stone).
+ */
+function mine(m: Mesh, age: number, ore: number) {
+  const ROCK = hex("#7d7468");
+  m.box(-0.96, 0, -0.96, 0.96, 0.04, 0.96, hex("#a08a66"), hex("#a8916c"));
+  // the rock, heaped at the back
+  m.ball(0, 0.15, -0.55, 0.62, ROCK, 0.3, 61, 3, 8, 0.75);
+  m.ball(-0.55, 0.12, -0.45, 0.4, shade(ROCK, 0.9), 0.3, 62, 2, 7, 0.8);
+  m.ball(0.55, 0.12, -0.5, 0.42, shade(ROCK, 1.08), 0.3, 63, 2, 7, 0.8);
+  // the shaft mouth: dark, in a timber frame, a lamp inside
+  m.box(-0.24, 0.04, -0.06, 0.24, 0.5, 0.02, hex("#1c1712"));
+  m.block(-0.28, -0.02, 0.08, 0.56, 0.1, WOOD_D, WOOD_D, 0.04);
+  m.block(0.28, -0.02, 0.08, 0.56, 0.1, WOOD_D, WOOD_D, 0.04);
+  m.block(0, -0.02, 0.68, 0.09, 0.12, WOOD, WOOD, 0.56);
+  m.ball(0, 0.3, 0.0, 0.05, hex("#ffcf6a"), 0, 64, 2, 5);
+  if (age >= 3) {
+    m.block(-0.4, -0.02, 0.12, 0.6, 0.14, hex("#a7a196"), hex("#c2bdb2"), 0.04);
+    m.block(0.4, -0.02, 0.12, 0.6, 0.14, hex("#a7a196"), hex("#c2bdb2"), 0.04);
+  }
+  // rails out of the shaft, and a cart
+  for (const x of [-0.11, 0.11]) m.box(x - 0.015, 0.04, 0.02, x + 0.015, 0.06, 0.9, hex("#4a3a2a"));
+  for (let i = 0; i < 5; i++) m.block(0, 0.12 + i * 0.18, 0.34, 0.025, 0.06, WOOD_DD, WOOD_DD, 0.04);
+  m.box(-0.15, 0.08, 0.5, 0.15, 0.22, 0.74, hex("#5a4a3a"), hex("#3a2e24"));
+  for (const x of [-0.13, 0.13]) for (const z of [0.54, 0.7]) m.cyl(x, z, 0.04, 0.09, 0.05, 0.05, 6, hex("#2a2420"));
+  // the headframe and its wheel
+  if (age >= 2) {
+    const H = 1.15;
+    for (const x of [-0.32, 0.32]) {
+      m.push().move(x, 0, 0.12);
+      m.block(0, 0, 0.06, H, 0.06, WOOD, WOOD, 0.04);
+      m.pop();
+    }
+    m.block(0, 0.12, 0.74, 0.07, 0.07, WOOD_D, WOOD_D, H);
+    m.cyl(0, 0.12, H + 0.04, H + 0.1, 0.22, 0.22, 10, hex("#4a3422"), hex("#5a4230"));
+    m.block(0, 0.12, 0.02, 0.5, 0.02, hex("#2a2420"), hex("#2a2420"), H - 0.45);
+  }
+  // its heap of ore
+  const heap = ore === 1 ? hex("#6d5a3a") : hex("#b8b2a6");
+  m.ball(0.62, 0.08, 0.55, 0.24, heap, 0.3, 65, 2, 6, 0.6);
+  if (ore === 1) for (let i = 0; i < 6; i++) m.ball(0.62 + Math.cos(i * 1.7) * 0.14, 0.14 + hash(i, 2, 7) * 0.06, 0.55 + Math.sin(i * 1.7) * 0.12, 0.05, i % 2 ? GOLD : GOLD_D, 0.2, i + 66, 2, 4);
+  else for (let i = 0; i < 4; i++) m.block(0.5 + (i % 2) * 0.22, 0.42 + Math.floor(i / 2) * 0.2, 0.14, 0.1, 0.12, hex("#c8c2b6"), hex("#dcd7cc"), 0.04 + (i > 1 ? 0.1 : 0));
+  m.flag(-0.75, 0.75, 0.04, 0.7, 0.26);
+}
+
+/** a gold vein (glinting streaks in dark rock) or stone seam (a pale crack with broken stone), where a mine can go */
+export function seamModel(gold: boolean): Mesh {
+  const m = new Mesh();
+  if (gold) {
+    m.ball(0, 0.04, 0, 0.42, hex("#4b4238"), 0.3, 71, 2, 7, 0.3);
+    for (let i = 0; i < 9; i++) {
+      const t = i / 8 - 0.5;
+      m.ball(t * 0.6, 0.11, Math.sin(i * 1.3) * 0.1, 0.045, i % 3 ? GOLD : GOLD_D, 0.1, i + 72, 2, 4, 0.6);
+    }
+  } else {
+    m.ball(0, 0.02, 0, 0.44, hex("#7a7268"), 0.25, 81, 2, 7, 0.18);
+    m.box(-0.38, 0.06, -0.03, 0.38, 0.075, 0.03, hex("#2e2a25"));
+    m.box(-0.05, 0.06, -0.03, 0.03, 0.075, 0.26, hex("#2e2a25"));
+    for (const [x, z, w] of [[-0.3, 0.2, 0.12], [0.25, -0.22, 0.14], [0.32, 0.18, 0.1]] as const) m.block(x, z, w, w * 0.6, w, hex("#bdb7aa"), hex("#dcd7cc"), 0.03);
+  }
+  return m;
+}
+
 function dock(m: Mesh, style: Style) {
   // planks over the water on posts, a shed, a crane and crates
   const y = 0.06;
@@ -1205,7 +1270,7 @@ export function buildingModel(kind: BuildingKind, style: Style, age: number, lin
 }
 function makeBuilding(kind: BuildingKind, style: Style, age: number, links: number): Mesh {
   const m = new Mesh();
-  if (!BUILDINGS[kind].wall && !BUILDINGS[kind].bridge && kind !== "farm" && kind !== "dock" && kind !== "tower") grounds(m, kind, style);
+  if (!BUILDINGS[kind].wall && !BUILDINGS[kind].bridge && kind !== "farm" && kind !== "dock" && kind !== "tower" && kind !== "mine") grounds(m, kind, style);
   switch (kind) {
     case "town": hall(m, style, age); break;
     case "house": house(m, style, 1.75, 1.6, 1.3); ageTrim(m, style, 1.75, 1.6, 1.3, age); break;
@@ -1218,6 +1283,7 @@ function makeBuilding(kind: BuildingKind, style: Style, age: number, links: numb
     case "store": store(m, style, age, links); break;
     case "tower": tower(m, style); break;
     case "farm": farm(m); break;
+    case "mine": mine(m, age, links); break;
     case "dock": dock(m, style); break;
     case "market": market(m, style); break;
     case "castle": castle(m, style); break;

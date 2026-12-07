@@ -9,7 +9,7 @@ import { ANIMAL_KINDS, WEATHERS, type Animal } from "../game/wild";
 import { runs, unruns } from "./save";
 
 /** Both devices must run the same version of the game. */
-export const VERSION = 12;
+export const VERSION = 13;
 
 const NODE_KINDS = ["wood", "food", "gold", "stone"] as const;
 const ORDERS = ["idle", "move", "gather", "drop", "build", "attack", "board", "unload", "shelter", "wall", "crew"] as const;
@@ -17,10 +17,12 @@ const CARRY = [null, "food", "wood", "gold", "stone"] as const;
 const round = (v: number) => Math.round(v * 100) / 100;
 
 const MODES = ["rest", "walk", "flee", "chase", "home", "alert", "eat"] as const;
-const packNode = (n: Node) => [n.id, NODE_KINDS.indexOf(n.kind), n.x, n.y, Math.ceil(n.amount), +n.farm, +n.sea, n.meat ? ANIMAL_KINDS.indexOf(n.meat) + 1 : 0];
+const packNode = (n: Node) => [n.id, NODE_KINDS.indexOf(n.kind), n.x, n.y, Math.ceil(n.amount), +n.farm, +n.sea, n.meat ? ANIMAL_KINDS.indexOf(n.meat) + 1 : 0, (n.seam ? 1 : 0) | (n.mine ? 2 : 0)];
 const unpackNode = (a: number[]): Node => ({
   id: a[0]!, kind: NODE_KINDS[a[1]!]!, x: a[2]!, y: a[3]!, amount: a[4]!, farm: !!a[5], sea: !!a[6],
   ...(a[7] ? { meat: ANIMAL_KINDS[a[7] - 1]! } : {}),
+  ...(a[8]! & 1 ? { seam: true } : {}),
+  ...(a[8]! & 2 ? { mine: true } : {}),
 });
 
 export function startMessage(sim: Sim, you: PlayerId, withMap = false) {
@@ -68,6 +70,7 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
       b.upgrade ? Math.ceil(b.upgrade.left) : 0,
       b.level ?? 0,
       b.inside?.length ? b.inside.map((c) => UNIT_KINDS.indexOf(c.kind)) : 0,
+      b.ore === "gold" ? 1 : b.ore === "stone" ? 2 : 0,
     ];
     const text = JSON.stringify(row);
     if (seen.buildings.get(b.id) !== text) {
@@ -109,7 +112,7 @@ export function snapshot(sim: Sim, you: PlayerId, seen: Memory, sounds: string[]
     arrows: sim.arrows.filter((a) => shown(sim, you, a.owner, a.x, a.y)).map((a) => [round(a.x), round(a.y), round(a.tx), round(a.ty), a.owner, +!!a.ball]),
     me: {
       sel: sim.sel[you], place: sim.place[you], hunt: sim.hunt[you], anchor: sim.anchor[you],
-      bad: sim.bad[you], note: sim.note[you], shake: sim.shake[you], prices: sim.prices[you],
+      bad: sim.bad[you], note: sim.note[you], shake: sim.shake[you], prices: sim.prices[you], market: sim.market[you],
       route: sim.route?.[you] ?? null,
     },
     sounds,
@@ -165,7 +168,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
   if (m.changed.length || m.razed.length) {
     const byId = new Map(sim.buildings.map((b) => [b.id, b]));
     for (const id of m.razed) byId.delete(id);
-    for (const [id, owner, kind, tx, ty, hp, progress, seenBy, queue, research, rally, upgrade, level, inside] of m.changed) {
+    for (const [id, owner, kind, tx, ty, hp, progress, seenBy, queue, research, rally, upgrade, level, inside, ore] of m.changed) {
       byId.set(id, {
         id, owner, kind: BUILD_KINDS[kind]!, tx, ty, hp, progress,
         // what this device has already scouted stays on its map
@@ -176,6 +179,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
         upgrade: upgrade ? { left: upgrade } : null,
         level: Number(level) || 0,
         inside: Array.isArray(inside) ? inside.map((k: number) => ({ kind: UNIT_KINDS[k]! }) as Unit) : undefined,
+        ...(ore === 1 ? { ore: "gold" as const } : ore === 2 ? { ore: "stone" as const } : {}),
         cd: 0, work: 0,
       } satisfies Building);
     }
@@ -245,6 +249,7 @@ export function applySnapshot(sim: Sim, m: any, you: PlayerId) {
   sim.note[you] = m.me.note;
   sim.shake[you] = m.me.shake;
   if (m.me.prices) sim.prices[you] = sim.prices[sim.lead[you]] = m.me.prices;
+  if (m.me.market) sim.market[you] = sim.market[sim.lead[you]] = m.me.market;
   if (Array.isArray(m.sounds)) sim.fxQueue.push(...m.sounds);
   sim.uiDirty = true;
 }

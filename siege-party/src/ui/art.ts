@@ -762,6 +762,103 @@ function farm(g: G, W: number, H: number, c: Team) {
   g.strokeRect(2.5, 2.5, W - 5, H - 5);
 }
 
+/**
+ * A mine dug into a mountain's foot: a dark shaft mouth framed in timber in the rock, a headframe
+ * with its winding wheel over it, rails running out to a cart. (Its heap of ore, gold or stone,
+ * is drawn over it by the map, since the same mine digs either.)
+ */
+function mineArt(g: G, W: number, H: number, c: Team, age: number) {
+  base(g, W, H);
+  // the rock it is dug into, and a trampled yard in front
+  shape(g, "#6f665a", 2, H - 18, 4, 16, 14, 6, 30, 3, 44, 7, W - 6, 14, W - 2, H - 20, W - 6, H - 10, 6, H - 10);
+  shape(g, "#857b6c", 6, H - 22, 9, 18, 18, 9, 30, 6, 40, 10, W - 10, 18, W - 7, H - 24);
+  for (const [x, y, r] of [[12, 22, 3], [50, 20, 2.6], [22, 14, 2], [44, 28, 2.4], [8, 34, 2.2]] as const) dot(g, x, y, r, "#5d554a");
+  oval(g, W / 2, H - 13, W / 2 - 6, 9, "#a08a66");
+  // the shaft mouth: an arch of darkness in a timber frame
+  const mx = W / 2 - 11;
+  const my = 22;
+  shape(g, "#1c1712", mx + 2, my + 22, mx + 2, my + 6, mx + 11, my, mx + 20, my + 6, mx + 20, my + 22);
+  rect(g, mx, my + 4, 3.5, 19, "#7a5230");
+  rect(g, mx + 18.5, my + 4, 3.5, 19, "#7a5230");
+  rect(g, mx - 1.5, my + 2, 25, 4, "#9a6a3c");
+  line(g, "rgba(255,240,200,.25)", 1, mx - 1, my + 2.5, mx + 23, my + 2.5);
+  // a lamp glowing in the shaft
+  dot(g, mx + 11, my + 12, 2.2, "#ffcf6a");
+  dot(g, mx + 11, my + 12, 4.5, "rgba(255,200,90,.25)");
+  // rails out of the shaft, and a cart on them
+  line(g, "#4a3a2a", 1.2, mx + 7, my + 22, mx + 4, H - 6);
+  line(g, "#4a3a2a", 1.2, mx + 15, my + 22, mx + 18, H - 6);
+  for (let k = 0; k < 4; k++) line(g, "#6b4a2c", 1.6, mx + 5 - k * 0.4, my + 25 + k * 5, mx + 17 + k * 0.4, my + 25 + k * 5);
+  round(g, mx + 4.5, H - 16, 13, 7, 1.5, "#5a4a3a");
+  rect(g, mx + 5.5, H - 15, 11, 2, "#7d6a55");
+  dot(g, mx + 7, H - 8.5, 1.6, "#2a2420");
+  dot(g, mx + 15, H - 8.5, 1.6, "#2a2420");
+  // the headframe: from the Town age, a wheel over the shaft
+  if (age >= 2) {
+    line(g, "#7a5230", 2.4, W - 18, H - 22, W - 12, 6);
+    line(g, "#7a5230", 2.4, W - 6, H - 22, W - 12, 6);
+    line(g, "#6a4626", 1.6, W - 16, H - 30, W - 8, H - 30);
+    g.strokeStyle = "#4a3422";
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.arc(W - 12, 8, 5, 0, Math.PI * 2);
+    g.stroke();
+    for (let k = 0; k < 4; k++) line(g, "#4a3422", 1, W - 12, 8, W - 12 + Math.cos(k * 0.785) * 5, 8 + Math.sin(k * 0.785) * 5);
+    line(g, "rgba(40,30,20,.8)", 0.8, W - 12, 13, mx + 18, my + 2);
+  }
+  // in the Castle age, the rock is shored with stone
+  if (age >= 3) {
+    rect(g, mx - 3, my + 4, 3, 19, "#a7a196");
+    rect(g, mx + 22, my + 4, 3, 19, "#a7a196");
+  }
+  // the owner's pennant
+  line(g, "#5a3d22", 1.2, 7, H - 14, 7, H - 34);
+  shape(g, c.main, 7.5, H - 34, 17, H - 31, 7.5, H - 28);
+  line(g, c.dark, 0.8, 7.5, H - 34, 17, H - 31, 7.5, H - 28);
+}
+
+/** A mine's heap of what it digs, beside its shaft: gold ore glinting, or cut blocks of stone. */
+export function oreHeap(g: G, x: number, y: number, ore: "gold" | "stone") {
+  if (ore === "gold") {
+    oval(g, x, y + 3, 9, 3.5, "rgba(30,25,15,.25)");
+    shape(g, "#6d5a3a", x - 9, y + 3, x - 5, y - 3, x, y - 5, x + 6, y - 2, x + 9, y + 3);
+    for (const [dx, dy, r] of [[-4, -1, 1.6], [1, -3, 1.4], [4, 0, 1.5], [-1, 1, 1.2], [6, 2, 1]] as const) {
+      dot(g, x + dx, y + dy, r, GOLD);
+      dot(g, x + dx - 0.4, y + dy - 0.4, r * 0.45, "#fff2b0");
+    }
+  } else {
+    oval(g, x, y + 3, 9, 3.5, "rgba(30,25,15,.25)");
+    for (const [dx, dy] of [[-6, 0], [0, 0], [6, 0], [-3, -4], [3, -4]] as const) {
+      rect(g, x + dx - 2.8, y + dy - 2.2, 5.6, 4.4, "#b8b2a6");
+      rect(g, x + dx - 2.8, y + dy - 2.2, 5.6, 1.4, "#d6d1c6");
+      rect(g, x + dx - 2.8, y + dy + 1.4, 5.6, 0.8, "#8c867b");
+    }
+  }
+}
+
+/**
+ * Where a mine can go, at a mountain's foot: a gold vein (glittering streaks in dark rock) or a
+ * stone seam (a pale crack across the ground with broken stone about it). Drawn in a tile.
+ */
+export function seamArt(g: G, x: number, y: number, ore: "gold" | "stone") {
+  if (ore === "gold") {
+    oval(g, x + 16, y + 17, 14, 10, "rgba(40,34,28,.55)");
+    shape(g, "#4b4238", x + 4, y + 20, x + 9, y + 10, x + 18, y + 7, x + 27, y + 12, x + 28, y + 22, x + 16, y + 27);
+    line(g, GOLD, 2, x + 7, y + 19, x + 13, y + 15, x + 17, y + 17, x + 25, y + 12);
+    line(g, "#c99a2a", 1.4, x + 10, y + 23, x + 16, y + 21, x + 22, y + 23);
+    for (const [dx, dy] of [[12, 15], [19, 16], [24, 13], [15, 22]] as const) dot(g, x + dx, y + dy, 1.1, "#fff4bf");
+  } else {
+    oval(g, x + 16, y + 17, 14, 9, "rgba(60,54,46,.35)");
+    line(g, "#2e2a25", 2.2, x + 4, y + 22, x + 10, y + 16, x + 14, y + 18, x + 20, y + 11, x + 28, y + 13);
+    line(g, "#2e2a25", 1.2, x + 14, y + 18, x + 17, y + 24);
+    line(g, "rgba(230,224,212,.6)", 0.9, x + 5, y + 21, x + 11, y + 15, x + 15, y + 17, x + 21, y + 10);
+    for (const [dx, dy, w] of [[6, 25, 4], [22, 19, 5], [25, 8, 3.5], [9, 9, 3]] as const) {
+      rect(g, x + dx, y + dy, w, w * 0.7, "#bdb7aa");
+      rect(g, x + dx, y + dy, w, w * 0.25, "#dcd7cc");
+    }
+  }
+}
+
 // ── grander buildings, and how a town grows with the ages ───────────────────────────
 /** a slim tower of the owner's people, for flanking a Hall and guarding a castle */
 function turret(g: G, x: number, top: number, bottom: number, w: number, c: Team, style: number, crown: boolean) {
@@ -1250,6 +1347,7 @@ function paintAged(g: G, kind: Kind, style: number, c: Team, age: number) {
   const W = s.w * 32;
   const H = s.h * 32;
   if (kind === "farm") return farm(g, W, H, c);
+  if (kind === "mine") return mineArt(g, W, H, c, age);
   if (kind === "dock") return dock(g, W, H, c, style);
   base(g, W, H);
   if (kind === "tower") return tower(g, W, H, c, style);

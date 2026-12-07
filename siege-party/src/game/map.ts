@@ -158,7 +158,7 @@ export function setMap(custom: { grid: string[]; bases: Bases } | null, players 
   BASES = next.bases;
 }
 
-export type NodeSpawn = { kind: NodeKind; x: number; y: number; amount: number; sea?: boolean };
+export type NodeSpawn = { kind: NodeKind; x: number; y: number; amount: number; sea?: boolean; seam?: boolean };
 
 const FISH = 420;
 
@@ -243,7 +243,46 @@ export function nodeSpawns(): NodeSpawn[] {
       else if (c === "S") out.push({ kind: "stone", x, y, amount: AMOUNT.stone });
     }
   }
-  return out.concat(fishSpawns());
+  return out.concat(fishSpawns(), seamSpawns());
+}
+
+/** ground a mine can stand on */
+const MINE_GROUND = new Set([".", "D", "h", "r", "m", "w", "f", "i"]);
+
+/**
+ * Gold veins and stone seams at the feet of mountains, for mines: for each starting place, the
+ * nearest spot of each where a mine (2 by 2) fits, clear of every Hall, apart from the others.
+ * A map without mountains has none.
+ */
+export function seamSpawns(): NodeSpawn[] {
+  const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < COLS && y < ROWS ? GRID[y]![x]! : "~");
+  const fits = (x: number, y: number) => {
+    // some 2 by 2 square over it is all open ground
+    for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]] as const) {
+      let open = true;
+      for (let j = 0; j < 2 && open; j++) for (let i = 0; i < 2 && open; i++) if (!MINE_GROUND.has(at(x + dx + i, y + dy + j))) open = false;
+      if (open) return true;
+    }
+    return false;
+  };
+  const spots: { x: number; y: number }[] = [];
+  for (let y = 1; y < ROWS - 1; y++)
+    for (let x = 1; x < COLS - 1; x++) {
+      if (!MINE_GROUND.has(at(x, y)) || !fits(x, y)) continue;
+      let foot = false;
+      for (let j = -1; j <= 1 && !foot; j++) for (let i = -1; i <= 1 && !foot; i++) if (at(x + i, y + j) === "M") foot = true;
+      if (foot && BASES.every((b) => Math.hypot(b.x + 1.5 - x, b.y + 1.5 - y) > 11)) spots.push({ x, y });
+    }
+  const out: NodeSpawn[] = [];
+  const apart = (q: { x: number; y: number }) => out.every((o) => Math.hypot(o.x - q.x, o.y - q.y) > 5);
+  for (const b of BASES) {
+    const near = spots.map((q) => ({ ...q, d: Math.hypot(q.x - b.x - 1.5, q.y - b.y - 1.5) })).filter((q) => q.d < 55).sort((m, n) => m.d - n.d || m.y - n.y || m.x - n.x);
+    for (const kind of ["gold", "stone"] as const) {
+      const q = near.find(apart);
+      if (q) out.push({ kind, x: q.x, y: q.y, amount: 0, seam: true });
+    }
+  }
+  return out;
 }
 
 export function assertMap() {
