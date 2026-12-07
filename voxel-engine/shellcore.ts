@@ -54,13 +54,15 @@ function fan(poly: number[][], into: number[]) {
 export function clipToBox(tris: ArrayLike<number>, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number[] {
   const out: number[] = [], lim = [[x0, x1], [y0, y1], [z0, z1]];
   for (let t = 0; t + V * 3 <= tris.length; t += V * 3) {
-    let ok = true;
+    let ok = true, within = true;
     for (let ax = 0; ax < 3 && ok; ax++) {
       const lo = Math.min(tris[t + ax]!, tris[t + V + ax]!, tris[t + V * 2 + ax]!), hi = Math.max(tris[t + ax]!, tris[t + V + ax]!, tris[t + V * 2 + ax]!);
       if (hi < lim[ax]![0]! || lo > lim[ax]![1]!) ok = false;
+      else if (lo < lim[ax]![0]! || hi > lim[ax]![1]!) within = false;
     }
     if (!ok) continue;
-    let poly: number[][] = [0, 1, 2].map((k) => Array.from({ length: V }, (_, i) => tris[t + V * k + i]!));
+    if (within) { for (let i = 0; i < V * 3; i++) out.push(tris[t + i]!); continue; } // wholly inside: nothing to clip
+    let poly: number[][] = [vtx(tris, t), vtx(tris, t + V), vtx(tris, t + V * 2)];
     for (let ax = 0; ax < 3 && poly.length >= 3; ax++) {
       poly = clipPoly(poly, ax, lim[ax]![0]!, false);
       if (poly.length >= 3) poly = clipPoly(poly, ax, lim[ax]![1]!, true);
@@ -70,11 +72,14 @@ export function clipToBox(tris: ArrayLike<number>, x0: number, y0: number, z0: n
   return out;
 }
 
+/** one vertex of a triangle list, as its own array */
+function vtx(tris: ArrayLike<number>, o: number) { const a = new Array<number>(V); for (let i = 0; i < V; i++) a[i] = tris[o + i]!; return a; }
+
 /** the part of every triangle on one side of a plane */
 function clipToHalf(tris: ArrayLike<number>, axis: number, at: number, keepLow: boolean): number[] {
   const out: number[] = [];
   for (let t = 0; t + V * 3 <= tris.length; t += V * 3) {
-    const poly = clipPoly([0, 1, 2].map((k) => Array.from({ length: V }, (_, i) => tris[t + V * k + i]!)), axis, at, keepLow);
+    const poly = clipPoly([vtx(tris, t), vtx(tris, t + V), vtx(tris, t + V * 2)], axis, at, keepLow);
     if (poly.length >= 3) fan(poly, out);
   }
   return out;

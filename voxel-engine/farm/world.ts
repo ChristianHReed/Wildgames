@@ -36,12 +36,16 @@ export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; vox: Fl
  * are not meshed. A break that reaches it cuts its shell with the same region; the cells it owned whose middle
  * was cut become empty.
  */
-export type Thing = { brk: Breakable; at: Placement; lo: number[]; hi: number[]; mesh: Float32Array; home: Chunk | null };
+export type Thing = { brk: Breakable; at: Placement; lo: number[]; hi: number[]; mesh: Float32Array; home: Chunk | null; kind: string };
+/** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
+export type Cuts = "tree" | "crop";
+export const cutsOf = (kind: string): Cuts | null =>
+  /^(spruce|oak|birch)/.test(kind) ? "tree" : /^(wheat|meadow)/.test(kind) ? "crop" : null;
 /** world cells, end-exclusive: [I0, J0, K0, I1, J1, K1] */
 export type Region = [number, number, number, number, number, number];
 /** the cell a ray hit, the empty cell in front of it, and which face (axis, outward sign) */
 export type Hit = { cell: [number, number, number]; prev: [number, number, number]; axis: number; sign: number };
-type Edit = { op: "place" | "break"; box: number[]; rgb?: [number, number, number] };
+type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number]; cuts?: Cuts; arc?: [number, number, number] };
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -93,7 +97,7 @@ export class World {
         let sh = shells.get(part);
         if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); shells.set(part, sh); }
         const brk = new Breakable(sh);
-        this.things.push({ brk, at, lo, hi, mesh: new Float32Array(0), home: null });
+        this.things.push({ brk, at, lo, hi, mesh: new Float32Array(0), home: null, kind: kind.name });
       }
       if (part.shellOnly) continue;
       const m = voxelize(tris, du, { origin, dims, solid: part.solid, steps: STEPS });
@@ -148,7 +152,9 @@ export class World {
     // 3. edits made at another floor size, replayed on this grid
     for (const e of edits) {
       const r = this.toCells(e.box);
-      if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); } else this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS));
+      if (e.op === "cut" && e.arc) this.mowArc(e.arc, false);
+      else if (e.op === "cut") this.breakThings(e.box, false, e.cuts);
+      else if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); } else this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS));
     }
     this.debris.bits.length = 0;
 
@@ -208,6 +214,22 @@ export class World {
       prepare(sh); return true;
     }
     return false;
+  }
+
+  /**
+   * With a tool in hand: work out the inside of the nearest tree (axe) or crop patch (scythe) within `r` metres that
+   * is not ready yet (a wheat patch takes ~0.1 s), so the first blow on it doesn't stall. One a call; false when
+   * every one in reach is ready.
+   */
+  warmNear(x: number, z: number, which: Cuts, r = 5) {
+    let best: Shell | null = null, bd = r;
+    for (const t of this.things) {
+      if (t.brk.shell.sol || cutsOf(t.kind) !== which) continue;
+      const dx = Math.max(t.lo[0]! - x, 0, x - t.hi[0]!), dz = Math.max(t.lo[2]! - z, 0, z - t.hi[2]!), d = Math.hypot(dx, dz);
+      if (d < bd) { bd = d; best = t.brk.shell; }
+    }
+    if (!best) return false;
+    prepare(best); return true;
   }
 
   /** the chunk's grid voxels, meshed again. Faces against a neighbouring chunk's voxels are hidden, so they are left out */
@@ -314,9 +336,12 @@ export class World {
    * Cut a box (metres) out of every smooth thing it reaches: the shell loses the grid-sized pieces whose middle
    * is inside (they fly when `fly`), anything left hanging falls, and the cells whose middle is cut empty.
    */
-  private breakThings(b: number[], fly: boolean) {
+  private breakThings(b: number[], fly: boolean, only?: Cuts | Thing, test?: (x: number, y: number, z: number) => boolean) {
     const u = this.u;
+    let hit = false;
+    const redo = new Set<Chunk>(); // chunks to compose again, once each, after every thing is cut
     for (const t of this.things) {
+      if (only && (typeof only === "string" ? cutsOf(t.kind) !== only : t !== only)) continue;
       if (b[0]! > t.hi[0]! || b[3]! < t.lo[0]! || b[1]! > t.hi[1]! || b[4]! < t.lo[1]! || b[2]! > t.hi[2]! || b[5]! < t.lo[2]!) continue;
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let n = 0; n < 8; n++) {
@@ -326,10 +351,11 @@ export class World {
       const c = Math.cos(t.at.yaw), sn = Math.sin(t.at.yaw), sc = t.at.scale ?? 1;
       const inside = (x: number, y: number, z: number) => {
         const wx = t.at.x + (x * c + z * sn) * sc, wy = t.at.y + y * sc, wz = t.at.z + (-x * sn + z * c) * sc;
-        return wx >= b[0]! && wx < b[3]! && wy >= b[1]! && wy < b[4]! && wz >= b[2]! && wz < b[5]!;
+        return wx >= b[0]! && wx < b[3]! && wy >= b[1]! && wy < b[4]! && wz >= b[2]! && wz < b[5]! && (!test || test(wx, wy, wz));
       };
       const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
       if (t.brk.blows === blows) continue;
+      hit = true;
       const falling = t.brk.collapse();
       if (fly) {
         // what is knocked out drops as a lump, and what lost its hold falls whole, tipping over; each breaks up
@@ -338,7 +364,7 @@ export class World {
         this.flying.drop(gone, t.at, 2 * sm, 0.4, [], t.brk.shell);
         if (falling.length) this.flying.drop(falling, t.at, Math.max(0.3, 4 * sm), 1.1, t.brk.fallCaps);
       }
-      t.mesh = thingMesh(t); this.compose(t.home!);
+      t.mesh = thingMesh(t); redo.add(t.home!);
       // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the
       // break box is looked at, unless something fell
       const empty = !t.brk.pieces.length, all = empty || falling.length > 0, rr = u / (t.at.scale ?? 1);
@@ -360,6 +386,83 @@ export class World {
       }
       if (r[3] > r[0]) this.refreshAO(r);
     }
+    for (const ch of redo) this.compose(ch);
+    return hit;
+  }
+
+  /**
+   * A tool's cut: a box (metres) taken out of only the trees (axe) or only the crops and flowers (scythe). The
+   * ground, placed blocks and everything else are left alone; what loses its hold falls as any break does.
+   * True when it reached anything.
+   */
+  cut(b: number[], only: Cuts) {
+    if (!this.breakThings(b, true, only)) return false;
+    this.edits.push({ op: "cut", box: b, cuts: only });
+    return true;
+  }
+  /** axe blows each tree has taken */
+  private chops = new Map<Thing, number>();
+  /**
+   * One swing of the axe at a hit cell, `d` being the look direction. A tree takes a notch that deepens with each
+   * blow (12 cm a blow, from the side you face); the third blow cuts clean through at that height and what is
+   * above falls over. Anything that is not a tree only takes a thunk: null.
+   */
+  chop(hit: Hit, d: number[]): "notch" | "felled" | null {
+    const t = this.thingAt(hit.cell);
+    if (!t || cutsOf(t.kind) !== "tree") return null;
+    const n = (this.chops.get(t) ?? 0) + 1, felled = n >= 3, u = this.u;
+    this.chops.set(t, felled ? 0 : n);
+    const c = [0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * u);
+    const a = Math.abs(d[0]!) > Math.abs(d[2]!) ? 0 : 2, o = 2 - a, s = Math.sign(d[a]!) || 1;
+    const h = Math.max(0.1, u / 2 + 0.01), depth = felled ? 1.2 : Math.max(0.12 * n, u), half = felled ? 0.6 : Math.max(0.3, u);
+    const b = [0, 0, 0, 0, 0, 0], p = c[a]! - s * Math.max(0.06, u / 2), q = c[a]! + s * depth;
+    b[a] = Math.min(p, q); b[a + 3] = Math.max(p, q); b[o] = c[o]! - half; b[o + 3] = c[o]! + half; b[1] = c[1]! - h; b[4] = c[1]! + h;
+    const before = this.flying.bits.length;
+    if (!this.breakThings(b, true, t)) return null;
+    this.edits.push({ op: "cut", box: b, cuts: "tree" });
+    // a felled tree topples away from the axe: the biggest lump that just started falling tips that way
+    let top: (typeof this.flying.bits)[number] | null = null;
+    for (let i = before; i < this.flying.bits.length; i++) { const f = this.flying.bits[i]!; if (!top || f.t.length > top.t.length) top = f; }
+    if (felled && top) {
+      const l = Math.hypot(d[0]!, d[2]!) || 1, dx = d[0]! / l, dz = d[2]! / l;
+      top.wx = dz * 1.1; top.wz = -dx * 1.1; top.wy *= 0.3; top.vx = dx * 0.4; top.vz = dz * 0.4;
+    }
+    return felled ? "felled" : "notch";
+  }
+  /**
+   * One sweep of the scythe from where the player stands, facing `yaw`: in an arc about 1.5 m out and 110° wide,
+   * crops and flowers are cut off a hand above the soil and fall (stubble stays). Everything above the cut goes,
+   * not just a thin band: a field's stalks touch on the grid, so a band alone would leave them held up by their
+   * neighbours. True when it reached anything.
+   */
+  mow(x: number, z: number, yaw: number) { return this.mowArc([x, z, yaw], true); }
+  private mowArc([x, z, yaw]: [number, number, number], fly: boolean) {
+    const R0 = 0.35, R1 = 1.5, HALF_ARC = 0.95, TALL = 1.9, fx = -Math.sin(yaw), fz = -Math.cos(yaw), cosA = Math.cos(HALF_ARC);
+    let g0 = Infinity, g1 = -Infinity;
+    for (let a = -HALF_ARC; a <= HALF_ARC + 1e-6; a += HALF_ARC / 3) for (const r of [R0, R1]) {
+      const g = heightAt(x - Math.sin(yaw + a) * r, z - Math.cos(yaw + a) * r); g0 = Math.min(g0, g); g1 = Math.max(g1, g);
+    }
+    const b = [x - R1, g0 + 0.07, z - R1, x + R1, g1 + 0.07 + TALL, z + R1];
+    // the arc: between R0 and R1 out, within the swing's angle, and above a hand's height over the ground there
+    const inArc = (wx: number, wy: number, wz: number) => {
+      const dx = wx - x, dz = wz - z, r = Math.hypot(dx, dz);
+      if (r < R0 || r > R1 || dx * fx + dz * fz < r * cosA) return false;
+      const g = heightAt(wx, wz) + 0.07;
+      return wy >= g && wy < g + TALL;
+    };
+    if (!this.breakThings(b, fly, "crop", inArc)) return false;
+    if (fly) this.edits.push({ op: "cut", box: b, cuts: "crop", arc: [x, z, yaw] });
+    return true;
+  }
+  /** the smooth thing a hit cell belongs to (nearest by its stuff), if any */
+  thingAt(cell: [number, number, number]) {
+    const u = this.u, x = W0[0] + (cell[0] + 0.5) * u, y = W0[1] + (cell[1] + 0.5) * u, z = W0[2] + (cell[2] + 0.5) * u;
+    for (const t of this.things) {
+      if (x < t.lo[0]! - u || x > t.hi[0]! + u || y < t.lo[1]! - u || y > t.hi[1]! + u || z < t.lo[2]! - u || z > t.hi[2]! + u) continue;
+      const l = toLocal(t.at, x, y, z);
+      if (t.brk.stuffNear(l[0], l[1], l[2], u / (t.at.scale ?? 1)) === 1) return t;
+    }
+    return null;
   }
 
   /** false when the region would trap the player */

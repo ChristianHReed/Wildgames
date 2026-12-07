@@ -15,10 +15,13 @@ It shows a farmhouse beside a forest, a pickup truck, a wheat field and a waterm
 
 | | Computer | iPhone / iPad |
 | --- | --- | --- |
-| Walk, look | Click to capture the mouse, then WASD + mouse. Shift runs | Left thumb is a joystick (push it all the way to run), right thumb looks |
+| Walk, look | WASD, and drag with the mouse to look. Shift runs | Left thumb is a joystick (push it all the way to run), right thumb looks |
 | Jump | Space | Jump button |
-| Break | Left button: click, or hold and look around to stretch | ⛏ tool: tap, or hold still for a moment and then look around to stretch |
-| Place | Right button: click, or hold and look around to stretch | Pick a colour (switches to 🧱), then tap or hold |
+| Aim | Every click lands where the cursor is (an outline shows where) | Every tap lands where your finger is |
+| Break | ⛏ (B), left button: click, or hold still and then drag to stretch | ⛏ tool: tap, or hold still for a moment and then look around to stretch |
+| Place | Right button: click, or hold still and then drag to stretch | Pick a colour (switches to 🧱), then tap or hold |
+| Axe | 🪓 (X), then click a tree. Each blow cuts a deeper notch; the third fells it, and it topples away from you | 🪓 button, then tap a tree |
+| Scythe | 🌾 (C), then click: mows the wheat and flowers in an arc in front of you, a hand above the ground | 🌾 button, then tap (the swing goes toward where you tapped) |
 | Depth | Mouse wheel while holding, or Q / E | − / + at the top left |
 | Colour | 1–7 or the mouse wheel | Colour buttons |
 | Grid (minimum piece size) | [ / ] or the Grid button: 10, 20 or 40 cm | Grid button |
@@ -26,7 +29,7 @@ It shows a farmhouse beside a forest, a pickup truck, a wheat field and a waterm
 
 **Look.** Sky with drifting clouds and sun glow, warm sun with soft shadows, ambient light occluded by the voxels around each face (a coarse 3D occupancy texture, at least 20 cm a cell, updated on every edit), a slight per-cell shade so surfaces read as textured, aerial haze, filmic tone mapping, and a clear pond whose bed shows through rippling water. Phones render at no more than 2× pixel density; `?scale=0.75` lowers it further.
 
-Changing the grid rebuilds the world at the new size and replays your edits on it. Crops can be walked through but still cut. Each part of the farm is authored at a detail that is a whole number of cells: trees at 20 cm, everything else at the grid size. `?floor=0.2` starts at a given grid, `?view=orbit` opens in the overview, and `?yaw=&pitch=&dist=&tx=&tz=` set its camera. The bar at the bottom shows chunks, boxes, triangles (total and in view), build time and frame rate.
+Changing the grid rebuilds the world at the new size and replays your edits on it. Crops can be walked through but still cut. The axe only cuts trees and the scythe only crops and flowers (`World.chop`, `World.mow`); neither digs the ground. The tool in hand (`farm/tools.ts`) is a few boxes posed by its swing and drawn over the world. With a tool out, the nearest trees or crop patches get their insides worked out between swings (`World.warmNear`), so the first blow on one doesn't stall. Each part of the farm is authored at a detail that is a whole number of cells: trees at 20 cm, everything else at the grid size. `?floor=0.2` starts at a given grid, `?view=orbit` opens in the overview, and `?yaw=&pitch=&dist=&tx=&tz=` set its camera. The bar at the bottom shows chunks, boxes, triangles (total and in view), build time and frame rate.
 
 ## Working on it
 
