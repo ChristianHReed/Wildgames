@@ -12,4 +12,10 @@ Trees make up ~70% of drawn triangles. Pines were 6.6–9.3k tris at u=0.12. At 
 5. **Fixed merge order (x, z, y).** Trying all orders per model and keeping the fewest boxes is cheap at build time.
 6. **Sampling cap (correctness).** `voxelize` caps samples at 160 per edge, so any triangle edge longer than 64·u leaves holes. The scene works around this by splitting quads (`Tris.maxEdge`). The engine should subdivide large triangles itself, or rasterise per cube instead of sampling.
 7. **Sampling cost.** `voxelize` samples about n²/2 points per triangle, which is most of the ground's 0.45 s. A heightfield or direct box input path (skip triangles entirely for box-built models) would make this close to free.
-8. **No distance LOD or frustum culling.** The viewer draws everything every frame. Per-instance culling and a coarser far LOD for trees (as the README suggests) are the next big wins.
+8. **Hollow shells.** Models voxelized without `solid:true` (the house, most props) are hollow inside. Walking collision is fine, but a chunk broken off a wall opens the hollow, and `faces` then meshes its inside faces. Building props with `solid:true`, or filling sealed hollows in `voxelize`, would make breaking look solid and keep `surface` honest.
+9. **No distance LOD or frustum culling.** The viewer draws everything every frame. Per-instance culling and a coarser far LOD for trees (as the README suggests) are the next big wins.
+
+## Walking mode notes
+- The shadow map is drawn only when something is broken or placed, not every frame.
+- A hurt object gets its own mesh. A hit costs a full `faces` call on that object (about 20–40 ms for the house grid, see 3. above), which is the main hitch while breaking.
+- Collision probes the instance occupancy grids directly (about 40 point tests per step through a 4 m spatial hash), so it doesn't depend on the triangle count.

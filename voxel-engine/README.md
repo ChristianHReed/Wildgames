@@ -3,7 +3,18 @@
 A standalone box-voxel engine (`voxelcore.ts`), plus a farm test scene that runs as a web app and is rebuilt from the engine in this folder.
 
 **Farm test, online:** https://christianhreed.github.io/Wildgames/voxel-engine/
-It shows a farmhouse beside a forest, a pickup truck, a wheat field and a watermelon field. Drag to orbit, right-drag or shift-drag to pan, and scroll or pinch to zoom. `?yaw=&pitch=&dist=&tx=&tz=` set the camera. The bar at the bottom shows triangle counts, build time and frame rate, so you can compare before and after an engine change.
+It shows a farmhouse beside a forest, a pickup truck, a wheat field and a watermelon field. You start on foot in front of the house.
+
+| | Computer | iPhone / iPad |
+| --- | --- | --- |
+| Walk, look | Click to capture the mouse, then WASD + mouse. Shift runs | Left thumb is a joystick (push it all the way to run), right thumb looks |
+| Jump | Space | Jump button |
+| Break | Left click | Tap with the ⛏ tool |
+| Place a block | Right click | Pick a colour (switches to 🧱), then tap |
+| Block colour | 1–7 or the mouse wheel | Colour buttons |
+| Overview camera | F or the Overview button (drag to orbit, right-drag to pan, scroll or pinch to zoom) | Overview button |
+
+Breaking cuts a chunk out of whatever is under the cross with the engine's `carve`, re-meshes just that object with `faces`, and throws the pieces as `Debris`. Placed blocks sit on a 0.5 m grid. You can walk through the crops but cut them with a click or a tap. `?view=orbit` opens in the overview, and `?yaw=&pitch=&dist=&tx=&tz=` set its camera. The bar at the bottom shows triangle counts, build time and frame rate, so you can compare before and after an engine change.
 
 ## Working on it
 
@@ -23,7 +34,9 @@ The farm test imports `voxelcore.ts` directly, so `npm run build` after any engi
 | `example.ts` | Smoke test and usage walk-through |
 | `reference-siege-party-voxel.ts` | How it was wired into Siege Party. Read it for ideas, don't import it (its imports point into the game) |
 | `farm/farm-scene.ts` | The farm scene: each thing is a triangle list, voxelized once and meshed once, then drawn as many instances |
-| `farm/viewer.ts` | Small WebGL2 viewer: instanced draws, flat normals from screen derivatives, sun shadow map, fog |
+| `farm/viewer.ts` | WebGL2 app: instanced draws, flat normals from screen derivatives, sun shadow map (redrawn only when the world changes), fog, controls |
+| `farm/world.ts` | The live world: solid-point test, ray picking, breaking (carve + own mesh) and placing blocks |
+| `farm/player.ts` | First-person walker: collision, gravity, jump, step-up |
 | `farm/stats.ts` | Prints per-model stats |
 | `index.html` | The built app (generated) |
 
