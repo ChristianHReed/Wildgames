@@ -126,7 +126,11 @@ function split(p: Piece): Piece[] {
 export type Shell = { base: number[]; centres: number[]; pieces: Piece[]; smin: number; top: number; bottom: number; sol?: Sol };
 
 /** which tiny cubes (a third of the smallest piece) are inside the thing, and what colour the stuff there is (made when it is first hurt) */
-type Sol = { g: number; ox: number; oy: number; oz: number; nx: number; ny: number; nz: number; solid: Uint8Array; rgb: Uint8Array };
+type Sol = {
+  g: number; ox: number; oy: number; oz: number; nx: number; ny: number; nz: number; solid: Uint8Array; rgb: Uint8Array;
+  /** the same at the size of the smallest pieces: which of those cubes hold any of the thing, where the lowest layer is (the ground) */
+  cs: Uint8Array; cnx: number; cny: number; cnz: number; cx0: number; cy0: number; cz0: number; minj: number;
+};
 
 function solidOf(shell: Shell): Sol {
   if (shell.sol) return shell.sol;
@@ -185,7 +189,19 @@ function solidOf(shell: Shell): Sol {
         for (let y = j - 1; y >= 0 && src < 0; y--) if (shellCells[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
         if (src >= 0) for (let c = 0; c < 3; c++) rgb[q * 3 + c] = Math.round(rgb[src * 3 + c]! * 0.78);
       }
-  shell.sol = { g, ox, oy, oz, nx, ny, nz, solid, rgb };
+  // and at the size of the smallest pieces, for finding what is held up by what
+  const cnx = Math.ceil(nx / 3), cny = Math.ceil(ny / 3), cnz = Math.ceil(nz / 3);
+  const cs = new Uint8Array(cnx * cny * cnz);
+  let minj = cny;
+  for (let k = 0; k < nz; k++)
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < ny; j++)
+        if (solid[(j * nz + k) * nx + i]) {
+          const cj = Math.floor(j / 3);
+          cs[(cj * cnz + Math.floor(k / 3)) * cnx + Math.floor(i / 3)] = 1;
+          if (cj < minj) minj = cj;
+        }
+  shell.sol = { g, ox, oy, oz, nx, ny, nz, solid, rgb, cs, cnx, cny, cnz, cx0: Math.round(ox / shell.smin), cy0: Math.round(oy / shell.smin), cz0: Math.round(oz / shell.smin), minj };
   return shell.sol;
 }
 
@@ -325,7 +341,7 @@ type Place = { x: number; y: number; z: number; yaw: number; scale: number };
  */
 const KINDS = {
   building: { step: 0.03, reach: 1.7, max: 32, low: false },
-  tree: { step: 0.1, reach: 1.1, max: 8, low: true },
+  tree: { step: 0.05, reach: 1.0, max: 14, low: true },
   rock: { step: 0.12, reach: 1.5, max: 7, low: true },
   boat: { step: 0.06, reach: 1.7, max: 16, low: false },
   person: { step: 0.12, reach: 1.6, max: 8, low: false },
@@ -395,7 +411,22 @@ function turn(b: { ay: number; ax: number; az: number }, x: number, y: number, z
   out[0] = x; out[1] = y; out[2] = z;
 }
 
+/** turn a point about the foot of a thing, tipping it over towards (dx, dz) by an angle */
+function tipOver(x: number, y: number, z: number, dx: number, dz: number, a: number): [number, number, number] {
+  const co = Math.cos(a), si = Math.sin(a);
+  const cx = dx * y, cy = -dx * x - dz * z, cz = dz * y;
+  const dot = (dz * x - dx * z) * (1 - co);
+  return [x * co + cx * si + dz * dot, y * co + cy * si, z * co + cz * si - dx * dot];
+}
+
+/** a tree going over: its whole surface tips about its foot, then lies there and fades */
+type Fall = { t: Float32Array; x: number; y: number; z: number; dx: number; dz: number; ang: number; age: number; landed: boolean; pieces: Piece[]; at: Place; life: number;
+  /** the tree it was (a felled tree lies there to be harvested until the wood is gone), and how much of it is left to see */
+  node?: number; size: number };
+
 export class Voxels {
+  private falls: Fall[] = [];
+  private felled = new Map<number, Fall>();
   private bits: Bit[] = [];
   private bitTris = 0;
   private last = 0;
@@ -419,7 +450,7 @@ export class Voxels {
   private dirty = false;
   /** how many pieces are flying */
   get flying() {
-    return this.bits.length;
+    return this.bits.length + this.falls.length;
   }
 
   /** is this thing drawn from its own pieces (it is hurt) in place of the shared whole look? */
@@ -427,7 +458,7 @@ export class Voxels {
     return this.hiddenKeys.has(`b${id}`);
   }
   hiddenNode(id: number) {
-    return this.hiddenKeys.has(`n${id}`);
+    return this.hiddenKeys.has(`n${id}`) || this.felled.has(id);
   }
   hiddenUnit(id: number) {
     return this.hiddenKeys.has(`u${id}`);
@@ -557,11 +588,62 @@ export class Voxels {
       if ((!fresh || n === 1) && fly > 0) this.throwPieces(gone, at, fly, 1, kind === "building" ? RUBBLE : undefined);
     }
     t.blows = n;
+    // (and whatever is left hanging in the air falls)
+    if (show) this.collapse(t, at, (!fresh || n === 1) && fly > 0, kind === "building" ? RUBBLE : undefined);
     if (show) {
       this.surface(t);
       if (!moving) this.replace(t);
     }
     this.dirty = true;
+  }
+
+  /**
+   * whatever is no longer held up by anything down to the ground falls: after a cut, find which of the thing is still
+   * joined to the ground, and drop the rest (a canopy over a chopped trunk, a roof whose walls are gone).
+   */
+  private collapse(t: Thing, at: Place, fly: boolean, life?: number) {
+    const sol = solidOf(t.shell), sm = t.shell.smin;
+    const { cs, cnx, cny, cnz, cx0, cy0, cz0 } = sol;
+    const cutAt = (i: number, j: number, k: number) => t.cut.has(((i + cx0 + 512) * 1024 + (j + cy0 + 512)) * 1024 + (k + cz0 + 512));
+    const reached = new Uint8Array(cs.length);
+    const stack: number[] = [];
+    const at3 = (i: number, j: number, k: number) => (j * cnz + k) * cnx + i;
+    const push = (i: number, j: number, k: number) => {
+      if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) return;
+      const q = at3(i, j, k);
+      if (cs[q] && !reached[q] && !cutAt(i, j, k)) { reached[q] = 1; stack.push(q); }
+    };
+    for (let k = 0; k < cnz; k++) for (let i = 0; i < cnx; i++) push(i, sol.minj, k);
+    while (stack.length) {
+      const q = stack.pop()!, i = q % cnx, k = ((q / cnx) | 0) % cnz, j = (q / (cnx * cnz)) | 0;
+      push(i + 1, j, k); push(i - 1, j, k); push(i, j + 1, k); push(i, j - 1, k); push(i, j, k + 1); push(i, j, k - 1);
+    }
+    const falling: Piece[] = [], keep: Piece[] = [];
+    for (const p of t.pieces) {
+      const i0 = Math.round(p.x / sm) - cx0, j0 = Math.round(p.y / sm) - cy0, k0 = Math.round(p.z / sm) - cz0, n = Math.max(1, Math.round(p.s / sm));
+      let held = false, any = false;
+      for (let j = j0; j < j0 + n && !held; j++)
+        for (let k = k0; k < k0 + n && !held; k++)
+          for (let i = i0; i < i0 + n; i++) {
+            if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) continue;
+            const q = at3(i, j, k);
+            if (reached[q]) { held = true; break; }
+            if (cs[q] && !cutAt(i, j, k)) any = true;
+          }
+      // (a piece with none of the thing in it, only skin on its edge, goes with what it touches: it stays)
+      if (!held && any) falling.push(p);
+      else keep.push(p);
+    }
+    if (!falling.length) return;
+    // what fell is cut away, so the cut is closed round it
+    for (let k = 0; k < cnz; k++)
+      for (let j = 0; j < cny; j++)
+        for (let i = 0; i < cnx; i++) {
+          const q = at3(i, j, k);
+          if (cs[q] && !reached[q]) t.cut.add(((i + cx0 + 512) * 1024 + (j + cy0 + 512)) * 1024 + (k + cz0 + 512));
+        }
+    t.pieces = keep;
+    if (fly) this.throwPieces(falling, at, 40, 0.25, life);
   }
 
   private surface(t: Thing) {
@@ -601,7 +683,7 @@ export class Voxels {
   // ── making pieces fly ──
 
   /** throw pieces (made in the thing's own space) away from where it stands; `want` is the most that are thrown */
-  private throwPieces(pieces: Piece[], at: Place, want: number, speed: number, life?: number) {
+  private throwPieces(pieces: Piece[], at: Place, want: number, speed: number, life?: number, tilt?: { dx: number; dz: number; a: number }) {
     if (!pieces.length) return;
     const keep = Math.min(1, want / pieces.length);
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale;
@@ -613,7 +695,9 @@ export class Voxels {
       let mx = 0, my = 0, mz = 0;
       for (let i = 0; i < p.t.length; i += V) {
         const lx = p.t[i]! * s, lz = p.t[i + 2]! * s;
-        w[i] = at.x + lx * c + lz * sn; w[i + 1] = at.y + p.t[i + 1]! * s; w[i + 2] = at.z - lx * sn + lz * c;
+        let wx = lx * c + lz * sn, wy = p.t[i + 1]! * s, wz = -lx * sn + lz * c;
+        if (tilt) [wx, wy, wz] = tipOver(wx, wy, wz, tilt.dx, tilt.dz, tilt.a);
+        w[i] = at.x + wx; w[i + 1] = at.y + wy; w[i + 2] = at.z + wz;
         w[i + 3] = p.t[i + 3]!; w[i + 4] = p.t[i + 4]!; w[i + 5] = p.t[i + 5]!; w[i + 6] = p.t[i + 6]!;
         mx += w[i]!; my += w[i + 1]!; mz += w[i + 2]!;
       }
@@ -653,6 +737,8 @@ export class Voxels {
   private reset(sim: Sim) {
     this.sim = sim;
     this.bits.length = 0;
+    this.falls.length = 0;
+    this.felled.clear();
     this.bitTris = 0;
     this.bs.clear();
     this.us.clear();
@@ -682,6 +768,12 @@ export class Voxels {
     const near = (x: number, z: number) => x > r.x0 - 4 && x < r.x1 + 4 && z > r.z0 - 4 && z < r.z1 + 4;
     this.watchBuildings(sim, p, lead, near);
     this.watchNodes(sim, p, near);
+    if (this.felled.size) {
+      // (a felled tree whose wood is gone, or that is not there any more, goes)
+      const alive = new Set<number>();
+      for (const n of sim.nodes) if (n.amount > 0) alive.add(n.id);
+      for (const [id, f] of this.felled) if (!alive.has(id)) { this.nodeMax.delete(id); this.endFall(f, true); }
+    }
     this.watchUnits(sim, p, lead, near);
     // things nobody asked about this frame (out of sight, gone) are forgotten; they come back the same from their hit points
     for (const [k, t] of this.things) if (t.seen !== this.tick) { this.things.delete(k); this.dirty = true; }
@@ -794,11 +886,26 @@ export class Voxels {
       const full = kind === "food" ? 220 : kind === "gold" ? 400 : 340;
       const shell = wood ? this.treeShell(t) : this.nodeShell(kind, v);
       const at: Place = wood ? { x, y, z, yaw, scale: (0.85 + hash(n.x, n.y, 5) * 0.35) * grow } : { x, y, z, yaw, scale: (0.75 + 0.45 * Math.min(1, n.amount / full)) * grow };
+      // a felled tree lies there while it is cut up for wood, getting smaller as the wood goes
+      const fl = this.felled.get(n.id);
+      if (fl) {
+        fl.size = 0.4 + 0.6 * Math.min(1, n.amount / (max * 0.5));
+        if (was && see && n.amount < prev - 0.01) this.chipFall(fl);
+        continue;
+      }
       if (n.amount <= 0) {
         this.hiddenKeys.delete(tkey);
         this.nodeMax.delete(n.id);
-        // used up: what was left of it falls (only when it was just seen going)
-        this.breakUp(tkey, shell, at, wood ? 70 : 40, wood ? 1.1 : 1, was && prev > 0 && see);
+        // used up: a tree goes over, away from whoever was at it; anything else falls apart (only when it was just seen going)
+        if (wood && was && prev > 0 && see && this.falls.length < 10) this.topple(tkey, shell, at, this.awayFrom(sim, n.x + 0.5, n.y + 0.5, hash(n.x, n.y, 6) * 6.3));
+        else this.breakUp(tkey, shell, at, wood ? 70 : 40, wood ? 1.1 : 1, was && prev > 0 && see);
+        continue;
+      }
+      // every bite someone takes knocks a chip off
+      if (was && see && n.amount < prev - 0.01) this.chip(this.things.get(tkey)?.pieces ?? shell.pieces, shell, at, wood);
+      // half the wood gone: it is cut down, and goes over, away from whoever was at it
+      if (wood && was && see && n.amount <= max * 0.5 && this.falls.length < 10) {
+        this.topple(tkey, shell, at, this.awayFrom(sim, n.x + 0.5, n.y + 0.5, hash(n.x, n.y, 6) * 6.3), n.id);
         continue;
       }
       const k = wood ? "tree" : "rock";
@@ -871,6 +978,85 @@ export class Voxels {
     this.breakUp(`u${u.id}`, info.shell, this.unitPlace(u, info), naval ? 70 : u.kind === "rider" ? 40 : u.kind === "ram" ? 50 : 26, naval ? 0.9 : 0.8, seen);
   }
 
+  /** a chip off a tree's trunk (or a rock): one small cube of its surface, thrown */
+  private chip(pieces: Piece[], shell: Shell, at: Place, low: boolean) {
+    const span = Math.max(0.01, shell.top - shell.bottom);
+    const cand = low ? pieces.filter((p) => p.y < shell.bottom + span * 0.4) : pieces;
+    const list = cand.length ? cand : pieces;
+    if (!list.length) return;
+    const kids = split(list[Math.floor(Math.random() * list.length)]!);
+    if (!kids.length) return;
+    this.throwPieces([kids[Math.floor(Math.random() * kids.length)]!], at, 1, 0.7, rnd(1.6, 2.6));
+  }
+
+  /** which way a tree goes over: away from the nearest person at it, else any way */
+  private awayFrom(sim: Sim, x: number, z: number, fallback: number) {
+    let best = 2.5, ang = fallback;
+    for (const u of sim.units) {
+      const d = Math.hypot(u.x - x, u.y - z);
+      if (d < best) { best = d; ang = Math.atan2(x - u.x, z - u.y); }
+    }
+    return ang;
+  }
+
+  /** a tree is cut down: the whole of what is left tips over about its foot */
+  private topple(tkey: string, shell: Shell, at: Place, dir: number, node?: number) {
+    const t = this.things.get(tkey);
+    const pieces = t?.pieces ?? shell.pieces;
+    let len = 0;
+    for (const p of pieces) len += p.t.length;
+    const w = new Float32Array(len);
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale;
+    let o = 0;
+    for (const p of pieces)
+      for (let i = 0; i < p.t.length; i += V) {
+        const lx = p.t[i]! * s, lz = p.t[i + 2]! * s;
+        w[o] = lx * c + lz * sn; w[o + 1] = p.t[i + 1]! * s; w[o + 2] = -lx * sn + lz * c;
+        w[o + 3] = p.t[i + 3]!; w[o + 4] = p.t[i + 4]!; w[o + 5] = p.t[i + 5]!; w[o + 6] = p.t[i + 6]!;
+        o += V;
+      }
+    const f: Fall = { t: w, x: at.x, y: at.y, z: at.z, dx: Math.sin(dir), dz: Math.cos(dir), ang: 0, age: 0, landed: false, pieces, at, life: node === undefined ? 9 : Infinity, node, size: 1 };
+    this.falls.push(f);
+    if (node !== undefined) this.felled.set(node, f);
+    if (t) {
+      this.things.delete(tkey);
+      this.dirty = true;
+    }
+  }
+
+  /** the wood of a fallen tree is all taken: what is left of it breaks up and goes */
+  private endFall(f: Fall, seen: boolean) {
+    if (f.node !== undefined) this.felled.delete(f.node);
+    if (seen && f.landed) this.throwPieces(f.pieces.filter((p) => p.y > 0.2), f.at, 14, 0.5, 3, { dx: f.dx, dz: f.dz, a: 1.5 });
+    f.life = f.age + 0.8;
+  }
+
+  /** a chip off a fallen tree as it is cut up */
+  private chipFall(f: Fall) {
+    const p = f.pieces[Math.floor(Math.random() * f.pieces.length)];
+    if (!p) return;
+    const kids = split(p);
+    if (!kids.length) return;
+    this.throwPieces([kids[Math.floor(Math.random() * kids.length)]!], f.at, 1, 0.6, rnd(1.6, 2.6), { dx: f.dx, dz: f.dz, a: f.ang });
+  }
+
+  private stepFalls(dt: number) {
+    for (const f of this.falls) {
+      f.age += dt;
+      // slow to start, then it goes
+      if (!f.landed) {
+        f.ang = Math.min(1.5, 0.5 * 2.4 * f.age * f.age);
+        if (f.ang >= 1.5) {
+          f.landed = true;
+          // it hits the ground: the top of it bursts into pieces
+          const top = f.pieces.filter((p) => p.y > 0.3);
+          this.throwPieces(top, f.at, 16, 0.55, 3.5, { dx: f.dx, dz: f.dz, a: 1.5 });
+        }
+      }
+    }
+    this.falls = this.falls.filter((f) => f.age < f.life);
+  }
+
   // ── flying about ──
 
   /** a piece that lands hard breaks in two across its long way, and the halves fly on */
@@ -907,6 +1093,7 @@ export class Voxels {
 
   private step(dt: number) {
     if (dt <= 0) return;
+    this.stepFalls(dt);
     const bits = this.bits;
     const n0 = bits.length;
     const next: Bit[] = [];
@@ -954,6 +1141,22 @@ export class Voxels {
     const out = this.dust;
     out.n = 0;
     for (const [, t] of this.things) if (t.show && t.moving && t.blows) emitPlaced(t.local.data, t.local.n, t.place, out);
+    for (const f of this.falls) {
+      const left = f.life - f.age;
+      const k = (left < 0.8 ? Math.max(0, left / 0.8) : 1) * f.size;
+      if (k <= 0.02) continue;
+      out.ensure(f.t.length);
+      const d = out.data;
+      let j = out.n;
+      const lift = 0.2 * Math.sin(f.ang);
+      for (let i = 0; i < f.t.length; i += V) {
+        const [x, y, z] = tipOver(f.t[i]! * k, f.t[i + 1]! * k, f.t[i + 2]! * k, f.dx, f.dz, f.ang);
+        d[j] = f.x + x; d[j + 1] = f.y + y + lift * k; d[j + 2] = f.z + z;
+        d[j + 3] = f.t[i + 3]!; d[j + 4] = f.t[i + 4]!; d[j + 5] = f.t[i + 5]!; d[j + 6] = f.t[i + 6]!; d[j + 7] = 0;
+        j += V;
+      }
+      out.n = j;
+    }
     const o = [0, 0, 0];
     for (const b of this.bits) {
       const left = b.life - b.age;
