@@ -590,6 +590,8 @@ type Bit = {
   gen: number;
   /** a lump that falls whole: the parts (in its own frame, like t) it breaks into when it hits the ground */
   parts?: Float32Array[];
+  /** a stalk that topples: half its length (it lies along its own y), and the foot it turns on once down */
+  stick?: number; px?: number; pz?: number;
 };
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 
@@ -683,6 +685,50 @@ export class Chunks {
       wy: rnd(-0.3, 0.3) * spin, wx: rnd(-1, 1) * spin, wz: rnd(-1, 1) * spin, age: 0, life, still: false, gen: 0, parts: parts.length > 1 ? parts : undefined });
   }
 
+  /**
+   * A cut stalk (triangles in world space, 7 floats a vertex, standing from `bottom` to `top`) topples: it drops
+   * until its foot meets the ground, then turns over on its foot, faster as it goes, and lies down.
+   * It stays lying for `life` seconds.
+   */
+  topple(t: Float32Array, bottom: number[], top: number[], life = rnd(14, 20), push = 1) {
+    const dx = top[0]! - bottom[0]!, dy = top[1]! - bottom[1]!, dz = top[2]! - bottom[2]!, L = Math.hypot(dx, dy, dz);
+    if (L < 1e-4 || !t.length) return;
+    const mx = (top[0]! + bottom[0]!) / 2, my = (top[1]! + bottom[1]!) / 2, mz = (top[2]! + bottom[2]!) / 2;
+    // its own frame: the stalk's line becomes +y (turn = roll az about z, then pitch ax about x, then yaw ay)
+    const yaw = Math.atan2(dx, dz), lean = Math.acos(Math.max(-1, Math.min(1, dy / L)));
+    const cy = Math.cos(-yaw), sy = Math.sin(-yaw), cx = Math.cos(-lean), sx = Math.sin(-lean), f = new Float32Array(t.length);
+    for (let i = 0; i < t.length; i += V) {
+      let x = t[i]! - mx, y = t[i + 1]! - my, z = t[i + 2]! - mz, q = x * cy + z * sy; // undo the yaw
+      z = -x * sy + z * cy; x = q;
+      q = y * cx - z * sx; z = y * sx + z * cx; y = q; // undo the lean
+      f[i] = x; f[i + 1] = y; f[i + 2] = z; f[i + 3] = t[i + 3]!; f[i + 4] = t[i + 4]!; f[i + 5] = t[i + 5]!; f[i + 6] = t[i + 6]!;
+    }
+    // it goes over the way it leans, or a random way if it stands straight
+    const way = lean > 0.03 ? yaw : rnd(0, Math.PI * 2);
+    this.makeRoom(t.length / V / 3);
+    this.tris += t.length / V / 3;
+    this.bits.push({ x: mx, y: my, z: mz, t: f, r: L / 2, vx: 0, vy: 0, vz: 0, ay: way, ax: Math.max(lean, 0.04), az: 0, wy: 0, wx: rnd(0.4, 1.2) * push, wz: 0,
+      age: 0, life, still: false, gen: 3, stick: L / 2 });
+  }
+
+  /** a toppling stalk, one step: see topple */
+  private stepStick(b: Bit, dt: number, ground: number) {
+    const h = b.stick!, sa = Math.sin(b.ay), ca = Math.cos(b.ay);
+    if (b.px === undefined) { // falling until the foot is down
+      b.vy -= this.gravity * dt; b.y += b.vy * dt; b.ax += b.wx * dt;
+      const foot = b.y - h * Math.cos(b.ax);
+      if (foot > ground) return;
+      b.px = b.x - h * Math.sin(b.ax) * sa; b.pz = b.z - h * Math.sin(b.ax) * ca; b.vy = 0;
+    }
+    // turning over on the foot like a falling rod: angular speed grows with sin of the angle
+    b.wx += ((3 * this.gravity) / (4 * h)) * Math.sin(b.ax) * dt;
+    b.ax += b.wx * dt;
+    const flat = Math.PI / 2 - Math.min(0.2, 0.02 / h); // a little short of flat: its thickness
+    if (b.ax >= flat) { b.ax = flat; b.still = true; b.wx = 0; }
+    b.x = b.px + h * Math.sin(b.ax) * sa; b.z = b.pz! + h * Math.sin(b.ax) * ca;
+    b.y = ground + h * Math.cos(b.ax) + 0.01;
+  }
+
   /** the lowest point of a bit as it is turned now (sampled, for big lumps) */
   private lowest(b: Bit) {
     const t = b.t, n = t.length / V, step = Math.max(1, Math.floor(n / 400)) * V, o = [0, 0, 0];
@@ -767,6 +813,7 @@ export class Chunks {
     for (const b of this.bits) {
       b.age += dt;
       if (b.age >= b.life) { this.tris -= b.t.length / V / 3; continue; }
+      if (b.stick && !b.still) { this.stepStick(b, dt, this.ground(b.x, b.z)); next.push(b); continue; }
       if (!b.still) {
         b.vy -= this.gravity * dt;
         b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
