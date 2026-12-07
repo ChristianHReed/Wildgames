@@ -132,7 +132,11 @@ class Tris {
  * out a part on coarser grids, where it would only be noise (grass tufts and flowers are one cell each). A smooth
  * part keeps its triangles for drawing and only its cells for walking into and aiming at, until it is hit.
  */
-export type Part = { tris: number[]; solid: boolean; soft?: boolean; detail?: number; maxFloor?: number; smooth?: boolean };
+export type Part = { tris: number[]; solid: boolean; soft?: boolean; detail?: number; maxFloor?: number; smooth?: boolean;
+  /** only cells (to walk into and aim at), drawn and broken by another part of the kind */
+  cellsOnly?: boolean;
+  /** only drawn and broken (one shell for a kind made of several parts, so they hold each other up), no cells */
+  shellOnly?: boolean };
 const part = (t: Tris, solid: boolean, soft = false, detail = 0, maxFloor = Infinity): Part => ({ tris: t.a, solid, soft, detail, maxFloor });
 /** a smooth part: drawn as its own triangles while whole, broken into grid-sized pieces where it is hit (shellcore) */
 const smooth = (t: Tris): Part => ({ tris: t.a, solid: true, smooth: true });
@@ -326,14 +330,14 @@ function oak(seed: number): Part[] {
  * branches, and leaves in small clusters at the branch ends. Bark is cut at the world floor (thin), leaves at 20 cm.
  */
 function birch(seed: number, stems: number): Part[] {
-  const r = rng(seed), bark = new Tris(0.3), leaf = new Tris(0.6);
+  const r = rng(seed), bark = new Tris(0.6), leaf = new Tris(0.6);
   const lc = () => { const v = r(); return v < 0.35 ? C.birchLeafA : v < 0.62 ? C.birchLeafB : v < 0.9 ? C.birchLeafC : C.birchGold; };
   const cluster = (p: V3, s: number) => {
     const main = lc(), top = lc();
-    leaf.ellipsoid(p[0], p[1], p[2], s, s * 0.75, s, r() * 3, 10, (lat) => (lat < 0.4 ? top : main));
+    leaf.ellipsoid(p[0], p[1], p[2], s, s * 0.75, s, r() * 3, 8, (lat) => (lat < 0.4 ? top : main));
     for (let k = 0; k < 2; k++) {
       const a = r() * Math.PI * 2, c = lc();
-      leaf.ellipsoid(p[0] + Math.cos(a) * s * 0.7, p[1] - s * (0.2 + r() * 0.4), p[2] + Math.sin(a) * s * 0.7, s * 0.6, s * 0.5, s * 0.6, 0, 8, () => c);
+      leaf.ellipsoid(p[0] + Math.cos(a) * s * 0.7, p[1] - s * (0.2 + r() * 0.4), p[2] + Math.sin(a) * s * 0.7, s * 0.6, s * 0.5, s * 0.6, 0, 6, () => c);
     }
   };
   const norm = (v: number[]): V3 => { const l = Math.hypot(v[0]!, v[1]!, v[2]!); return [v[0]! / l, v[1]! / l, v[2]! / l]; };
@@ -346,11 +350,11 @@ function birch(seed: number, stems: number): Part[] {
       if (dir[1] < 0.65) dir = norm([dir[0] * 0.7, 0.8, dir[2] * 0.7]);
       const q: V3 = [p[0] + dir[0] * len, p[1] + dir[1] * len, p[2] + dir[2] * len];
       const ra = 0.1 - (0.06 * i) / n, rb = 0.1 - (0.06 * (i + 1)) / n;
-      bark.tube(p, q, ra, rb, 7, r() < 0.25 ? C.birchGrey : C.birch);
+      bark.tube(p, q, ra, rb, 6, r() < 0.25 ? C.birchGrey : C.birch);
       if (i > 0 && r() < 0.45) { // a thin dark mark around the stem
         const t0 = 0.2 + r() * 0.5, m0: V3 = [p[0] + dir[0] * len * t0, p[1] + dir[1] * len * t0, p[2] + dir[2] * len * t0];
         const m1: V3 = [m0[0] + dir[0] * 0.09, m0[1] + dir[1] * 0.09, m0[2] + dir[2] * 0.09];
-        bark.tube(m0, m1, ra + 0.012, ra + 0.012, 7, C.birchMark);
+        bark.tube(m0, m1, ra + 0.012, ra + 0.012, 6, C.birchMark);
       }
       if (i >= n * 0.45 && r() < 0.55) {
         const b = r() * Math.PI * 2, bd = norm([dir[0] * 0.4 + Math.cos(b), 0.45 + r() * 0.4, dir[2] * 0.4 + Math.sin(b)]), bl = 0.4 + r() * 0.5;
@@ -409,19 +413,34 @@ function truck(): Part[] {
  */
 function wheatPatch(cx: number, cz: number): Part[] {
   const r = rng(Math.floor(cx * 131 + cz * 71 + 9999)), t = new Tris(0.5);
-  const heads = [C.headD, C.headB, C.headA, C.headA, C.headC];
-  for (let gk = 1; gk < 20; gk++) for (let gi = 0; gi < 20; gi++) {
-    const x0 = -1 + gi * 0.1, z0 = -1 + gk * 0.1, wx = cx + x0 + 0.05, wz = cz + z0 + 0.05;
+  const heads = [C.headD, C.headB, C.headA, C.headA, C.headC], N = 20, H = new Float32Array(N * N), K: RGB[] = [];
+  for (let gk = 0; gk < N; gk++) for (let gi = 0; gi < N; gi++) {
+    const wx = cx - 1 + gi * 0.1 + 0.05, wz = cz - 1 + gk * 0.1 + 0.05;
     const n = noise(wx * 0.6, wz * 0.6, 17), n2 = noise(wx * 2.5, wz * 2.5, 23);
     let h = 0.8 + n * 0.32 + (r() - 0.5) * 0.1;
     if (r() < 0.015) h -= 0.3;
-    h = Math.max(0.4, Math.round(h / 0.1) * 0.1);
-    const head = n < 0.3 && r() < 0.5 ? C.headGreen : heads[Math.min(4, Math.floor(n2 * 2.2 + r() * 2.2))]!;
-    t.box(x0, 0, z0, x0 + 0.1, 0.3, z0 + 0.1, C.stalkLow);
-    t.box(x0, 0.3, z0, x0 + 0.1, h - 0.2, z0 + 0.1, C.stalk);
-    t.box(x0, h - 0.2, z0, x0 + 0.1, h, z0 + 0.1, head);
-    if (r() < 0.06) t.box(x0, h, z0, x0 + 0.1, h + 0.1, z0 + 0.1, head); // a head that stands taller
+    if (r() < 0.06) h += 0.1; // a head that stands taller
+    H[gk * N + gi] = gk === 0 ? 0 : Math.max(0.4, Math.round(h / 0.1) * 0.1); // row 0 is the tramline
+    K.push(n < 0.3 && r() < 0.5 ? C.headGreen : heads[Math.min(4, Math.floor(n2 * 2.2 + r() * 2.2))]!);
   }
+  // one closed surface, like a height map: the tops, and the side of every stalk that stands above its neighbour
+  // (a stalk is three bands: low stalk, stalk, and a 20 cm head)
+  const at = (i: number, k: number) => (i < 0 || k < 0 || i >= N || k >= N ? 0 : H[k * N + i]!);
+  const side = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, head: RGB) => {
+    const bands: [number, number, RGB][] = [[0, 0.3, C.stalkLow], [0.3, y1 - 0.2, C.stalk], [y1 - 0.2, y1, head]];
+    for (const [a, b, c] of bands) { const lo = Math.max(a, y0), hi = Math.min(b, y1); if (hi > lo + 1e-6) t.quad([x0, lo, z0], [x1, lo, z1], [x1, hi, z1], [x0, hi, z0], c); }
+  };
+  for (let gk = 0; gk < N; gk++) for (let gi = 0; gi < N; gi++) {
+    const h = H[gk * N + gi]!;
+    if (!h) continue;
+    const x0 = -1 + gi * 0.1, z0 = -1 + gk * 0.1, x1 = x0 + 0.1, z1 = z0 + 0.1, head = K[gk * N + gi]!;
+    t.quad([x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1], head);
+    if (at(gi - 1, gk) < h) side(x0, z0, x0, z1, at(gi - 1, gk), h, head);
+    if (at(gi + 1, gk) < h) side(x1, z0, x1, z1, at(gi + 1, gk), h, head);
+    if (at(gi, gk - 1) < h) side(x0, z0, x1, z0, at(gi, gk - 1), h, head);
+    if (at(gi, gk + 1) < h) side(x0, z1, x1, z1, at(gi, gk + 1), h, head);
+  }
+  t.quad([-1, 0.001, -0.9], [1, 0.001, -0.9], [1, 0.001, 1], [-1, 0.001, 1], C.stalkLow); // the underside, so the shell is closed
   return [part(t, true, true)];
 }
 
@@ -473,7 +492,7 @@ function melonPatch(seed: number): Part[] {
     const count = r() < 0.5 ? 1 : 2;
     for (let m = 0; m < count; m++) {
       const mx = -0.6 + (m + r() * 0.6) * (1.2 / count), yaw = (r() - 0.5) * 0.8, big = 0.85 + r() * 0.3;
-      t.ellipsoid(mx, 0.05 + 0.2 * big, zc + (r() - 0.5) * 0.2, 0.32 * big, 0.2 * big, 0.21 * big, yaw, 24, (_lat, lon) => (Math.floor(lon * 8) % 2 ? C.melonDark : C.melonLight), true);
+      t.ellipsoid(mx, 0.05 + 0.2 * big, zc + (r() - 0.5) * 0.2, 0.32 * big, 0.2 * big, 0.21 * big, yaw, 16, (_lat, lon) => (Math.floor(lon * 8) % 2 ? C.melonDark : C.melonLight), true);
     }
   }
   return [part(t, true, true)];
@@ -548,5 +567,15 @@ export function farmKinds(): Kind[] {
   trees[5]!.push(at(-2.2, 10.9, 0.4, 0.95), at(-8.4, 4.4, 2.1, 1.05)); // birches by the pond
   trees[6]!.push(at(-3.4, 12.6, 1.3, 0.9));
   kindsT.forEach((k, i) => add(k.name, k.make(), trees[i]!));
+  // every thing in the farm is a smooth model that breaks like voxels; only the ground and placed pieces are grid voxels
+  // A kind made of several parts (house walls, roof and porch; birch bark and leaves) breaks as ONE shell, so the
+  // roof stays held up by the walls; its parts still make their own cells.
+  for (const k of kinds) {
+    for (const p of k.parts) p.smooth = true;
+    if (k.parts.length > 1) {
+      for (const p of k.parts) p.cellsOnly = true;
+      k.parts.push({ tris: k.parts.flatMap((p) => p.tris), solid: true, smooth: true, shellOnly: true });
+    }
+  }
   return kinds;
 }

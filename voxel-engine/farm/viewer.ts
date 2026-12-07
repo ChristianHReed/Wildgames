@@ -85,10 +85,12 @@ out vec3 vW; out vec4 vCol; out float vSmooth;
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), g = w;
-  vSmooth = aCol.a > 1.1 && aCol.a < 1.4 ? 1.0 : 0.0; // smooth things (alpha 1.25) skip the per-cell shading
+  // smooth things carry 40 extra on alpha: they skip the per-cell shading (the rest of alpha means the same)
   // wind: alpha above 1 marks a swaying vertex (2+h stalks, 20+h leaves; h = metres above the ground).
   // Gusts roll across the land as a travelling wave; stalks bend more the higher they reach.
   float a = aCol.a;
+  vSmooth = a > 39.5 ? 1.0 : 0.0;
+  if (a > 39.5) a -= 40.0;
   if (a > 1.5) {
     bool stalk = a < 19.5; float h = stalk ? a - 2.0 : a - 20.0;
     float wave = sin(dot(w.xz, vec2(0.42, 0.27)) - uTime * 1.7), gust = 0.55 + 0.45 * wave + 0.25 * sin(dot(w.xz, vec2(-0.9, 1.3)) - uTime * 2.9);
@@ -229,17 +231,16 @@ function main() {
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
   const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []);
-  const smoothDraw = makeDraw(new Float32Array(0), []), flyDraw = makeDraw(new Float32Array(0), []);
+  const flyDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
   const sync = () => {
     for (const ch of world.dirty) {
       const d = draws.get(ch), m = ch.m;
-      if (d) { setMesh(d, ch.mesh); d.box[4] = m.oy + m.ny * m.u; }
-      else draws.set(ch, makeDraw(ch.mesh, [m.ox, m.oy, m.oz, m.ox + m.nx * m.u, m.oy + m.ny * m.u, m.oz + m.nz * m.u]));
+      if (d) { setMesh(d, ch.mesh); d.box = ch.box; }
+      else draws.set(ch, makeDraw(ch.mesh, ch.box));
     }
     if (world.dirty.size) shadowDirty = true;
     world.dirty.clear();
-    if (world.smoothDirty) { setMesh(smoothDraw, world.smoothMesh()); world.smoothDirty = false; shadowDirty = true; }
   };
   sync();
 
@@ -312,7 +313,7 @@ function main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SM, SM); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
       gl.useProgram(shadow); gl.uniformMatrix4fv(gl.getUniformLocation(shadow, "uLight"), false, lightM);
-      for (const d of [...draws.values(), smoothDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      for (const d of draws.values()) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true);
       shadowDirty = false;
     }
@@ -347,7 +348,7 @@ function main() {
     gl.uniform1f(U("uAOU"), world.aoU); gl.uniform1f(U("uCell"), world.u);
     visible = 0;
     for (const d of draws.values()) if (d.count && inView(vp, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); visible += d.count / 3; }
-    for (const d of [debrisDraw, smoothDraw, flyDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    for (const d of [debrisDraw, flyDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     if (waterDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
@@ -422,7 +423,7 @@ function main() {
     setTimeout(() => { // let the message paint first
       const pos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }, edits = world.edits;
       for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
-      world = new World(FLOORS[ix], undefined, edits); world.edits = edits;
+      world = new World(FLOORS[ix], undefined, edits); world.edits = edits; setTimeout(warm, 500);
       draws = new Map(); sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
       player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 }); Object.assign(player, pos);
       for (let t = 0; t < 60 && player.stuck(); t++) player.y += world.u; // edits can land on the player
@@ -544,7 +545,7 @@ function main() {
     else if (debrisDraw.count) setMesh(debrisDraw, new Float32Array(0));
     if (world.flying.bits.length) {
       world.flying.step(dt);
-      const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = 1.25;
+      const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = 41;
       setMesh(flyDraw, f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
@@ -560,6 +561,8 @@ function main() {
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
   Object.assign(window, { __farm: api, __ready: true });
+  const warm = () => { if (world.warm()) setTimeout(warm, 50); }; // big smooth things, ready before their first hit
+  setTimeout(warm, 500);
   requestAnimationFrame(loop);
 }
 
