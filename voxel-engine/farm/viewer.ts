@@ -444,7 +444,7 @@ function main() {
     }
     if (!r) { if (ghostDraw.count) setMesh(ghostDraw, new Float32Array(0)); return; }
     const box = world.toMetres(r);
-    setMesh(ghostDraw, kind === "place" ? ghostMesh(box, PALETTE[color]!.rgb, draft ? 0.6 : 0.3) : ghostMesh(box, [0.9, 0.2, 0.15], draft ? 0.4 : 0.22));
+    setMesh(ghostDraw, kind === "place" ? ghostMesh(box, PALETTE[color]!.rgb, draft ? 0.95 : 0.7) : ghostMesh(box, [1, 1, 1], draft ? 0.9 : 0.55));
   };
 
   // ── UI ──
@@ -612,6 +612,8 @@ function main() {
   refresh();
   render();
   const api = { world, player, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
+    /** break a region of cells straight away (for tests) */
+    breakRegion: (r: Region) => { world.breakRegion(r); sync(); },
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
   Object.assign(window, { __farm: api, __ready: true });

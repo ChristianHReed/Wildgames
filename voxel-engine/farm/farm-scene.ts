@@ -186,7 +186,7 @@ export const C = {
   cabGlass: hex("#9cc3d9"), lightW: hex("#fff3c4"), lightR: hex("#e8221a"), chassis: hex("#2b2b2e"),
   stalk: hex("#b9a04a"), stalkLow: hex("#8e8a3e"), headA: hex("#e3bb4f"), headB: hex("#d3a53a"),
   vine: hex("#3f7d2b"), leafA: hex("#4e9a34"), leafB: hex("#3b7f28"), melonDark: hex("#285a1c"), melonLight: hex("#77a84d"), flower: hex("#f2d43a"),
-  hay: hex("#d9b54c"), hayEnd: hex("#c49a35"),
+  hay: hex("#d9b54c"), hayEnd: hex("#c49a35"), strawA: hex("#e6c766"), strawB: hex("#b88f37"),
   // nature, step 2 of the look
   spruceA: hex("#22472c"), spruceB: hex("#2b5634"), spruceC: hex("#1b3a25"), spruceTip: hex("#3b6a3a"),
   birchGrey: hex("#bdb9ad"), birchLeafA: hex("#97bf4e"), birchLeafB: hex("#b4c85a"), birchLeafC: hex("#78a944"), birchGold: hex("#d6b847"),
@@ -331,39 +331,37 @@ function birch(seed: number, stems: number): Part[] {
 }
 
 /**
- * 2x2 m of wheat at (cx, cz), one stalk per cell: every cell has its own height and head colour, from noise
- * in world space so neighbouring patches join up. A row with no stalks on one edge makes tramlines every 2 m.
+ * 2x2 m of wheat at (cx, cz): single stalks, each a thin three-sided stem with an ear of grain on top, leaning a
+ * little. Height, lean and colour come from noise in world space so neighbouring patches join up; a row left
+ * empty on one edge makes tramlines every 2 m. Stems and ears are drawn straight, without subdividing, to keep
+ * the count down (13 triangles a stalk).
  */
 function wheatPatch(cx: number, cz: number): Part[] {
   const r = rng(Math.floor(cx * 131 + cz * 71 + 9999)), t = new Tris(0.5);
-  const heads = [C.headD, C.headB, C.headA, C.headA, C.headC], N = 20, H = new Float32Array(N * N), K: RGB[] = [];
-  for (let gk = 0; gk < N; gk++) for (let gi = 0; gi < N; gi++) {
-    const wx = cx - 1 + gi * 0.1 + 0.05, wz = cz - 1 + gk * 0.1 + 0.05;
-    const n = noise(wx * 0.6, wz * 0.6, 17), n2 = noise(wx * 2.5, wz * 2.5, 23);
-    let h = 0.8 + n * 0.32 + (r() - 0.5) * 0.1;
-    if (r() < 0.015) h -= 0.3;
-    if (r() < 0.06) h += 0.1; // a head that stands taller
-    H[gk * N + gi] = gk === 0 ? 0 : Math.max(0.4, Math.round(h / 0.1) * 0.1); // row 0 is the tramline
-    K.push(n < 0.3 && r() < 0.5 ? C.headGreen : heads[Math.min(4, Math.floor(n2 * 2.2 + r() * 2.2))]!);
-  }
-  // one closed surface, like a height map: the tops, and the side of every stalk that stands above its neighbour
-  // (a stalk is three bands: low stalk, stalk, and a 20 cm head)
-  const at = (i: number, k: number) => (i < 0 || k < 0 || i >= N || k >= N ? 0 : H[k * N + i]!);
-  const side = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, head: RGB) => {
-    const bands: [number, number, RGB][] = [[0, 0.3, C.stalkLow], [0.3, y1 - 0.2, C.stalk], [y1 - 0.2, y1, head]];
-    for (const [a, b, c] of bands) { const lo = Math.max(a, y0), hi = Math.min(b, y1); if (hi > lo + 1e-6) t.quad([x0, lo, z0], [x1, lo, z1], [x1, hi, z1], [x0, hi, z0], c); }
+  const heads = [C.headD, C.headB, C.headA, C.headA, C.headC], N = 16, step = 2 / N;
+  /** a prism of 3 sides from a to b, radius ra at a and rb at b, turned by `spin`; caps if asked */
+  const prism = (a: V3, b: V3, ra: number, rb: number, spin: number, c: RGB, caps: boolean) => {
+    const P = (o: V3, rr: number, k: number): V3 => { const q = spin + (k * Math.PI * 2) / 3; return [o[0] + Math.cos(q) * rr, o[1], o[2] + Math.sin(q) * rr]; };
+    for (let k = 0; k < 3; k++) {
+      const A = P(a, ra, k), B = P(a, ra, k + 1), Cc = P(b, rb, k + 1), D = P(b, rb, k);
+      t.tri(A, B, Cc, c); t.tri(A, Cc, D, c);
+    }
+    if (caps) t.tri(P(a, ra, 0), P(a, ra, 1), P(a, ra, 2), c);
   };
-  for (let gk = 0; gk < N; gk++) for (let gi = 0; gi < N; gi++) {
-    const h = H[gk * N + gi]!;
-    if (!h) continue;
-    const x0 = -1 + gi * 0.1, z0 = -1 + gk * 0.1, x1 = x0 + 0.1, z1 = z0 + 0.1, head = K[gk * N + gi]!;
-    t.quad([x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1], head);
-    if (at(gi - 1, gk) < h) side(x0, z0, x0, z1, at(gi - 1, gk), h, head);
-    if (at(gi + 1, gk) < h) side(x1, z0, x1, z1, at(gi + 1, gk), h, head);
-    if (at(gi, gk - 1) < h) side(x0, z0, x1, z0, at(gi, gk - 1), h, head);
-    if (at(gi, gk + 1) < h) side(x0, z1, x1, z1, at(gi, gk + 1), h, head);
+  for (let gk = 1; gk < N; gk++) for (let gi = 0; gi < N; gi++) { // row 0 is the tramline
+    for (let n = 0; n < (r() < 0.55 ? 2 : 1); n++) { // one or two stalks a cell, about 50 a square metre
+      const x = -1 + (gi + 0.15 + r() * 0.7) * step, z = -1 + (gk + 0.15 + r() * 0.7) * step, wx = cx + x, wz = cz + z;
+      const nh = noise(wx * 0.6, wz * 0.6, 17), n2 = noise(wx * 2.5, wz * 2.5, 23);
+      let h = 0.78 + nh * 0.32 + (r() - 0.5) * 0.12;
+      if (r() < 0.015) h -= 0.3;
+      if (r() < 0.06) h += 0.1; // an ear that stands taller
+      const lean = 0.04 + r() * 0.07, dir = noise(wx * 0.3, wz * 0.3, 29) * 2.5 + r() * 1.2, spin = r() * 2;
+      const tx = x + Math.cos(dir) * lean, tz = z + Math.sin(dir) * lean, head = nh < 0.3 && r() < 0.5 ? C.headGreen : heads[Math.min(4, Math.floor(n2 * 2.2 + r() * 2.2))]!;
+      const ear = 0.13 + r() * 0.06, hx = x + (tx - x) * ((h - ear) / h), hz = z + (tz - z) * ((h - ear) / h);
+      prism([x, 0, z], [hx, h - ear, hz], 0.009, 0.007, spin, r() < 0.3 ? C.stalkLow : C.stalk, false);
+      prism([hx, h - ear, hz], [tx, h, tz], 0.015, 0.007, spin, head, true);
+    }
   }
-  t.quad([-1, 0.001, -0.9], [1, 0.001, -0.9], [1, 0.001, 1], [-1, 0.001, 1], C.stalkLow); // the underside, so the shell is closed
   return [part(t, true, true)];
 }
 
@@ -429,9 +427,37 @@ function fenceSegment(): Part[] {
   return [part(t, false)];
 }
 
+/**
+ * A round bale rolled from straw: a core, then the stalks themselves, laid round it in bands on the outside and
+ * coiled on both ends, each a thin stalk in one of four straw shades.
+ */
 function roundBale(): Part[] {
-  const t = new Tris(0.4);
-  t.cylinder("z", 0, 0.6, 0, 0.6, 1.2, 18, C.hay, C.hayEnd);
+  const t = new Tris(0.4), r = rng(77), R = 0.6, L = 1.2, straw = [C.hay, C.hayEnd, C.strawA, C.strawB];
+  t.cylinder("z", 0, R, 0, R - 0.02, L - 0.02, 18, C.hayEnd, C.hayEnd); // the core under the straw
+  const stalk = (a: V3, b: V3, rr: number) => t.tube(a, b, rr, rr * 0.8, 3, straw[Math.floor(r() * 4)]!);
+  // round the outside: bands across the length, stalks following the roll with a little wander
+  for (let z = -L / 2 + 0.02; z < L / 2 - 0.01; z += 0.035) {
+    let a = r() * Math.PI * 2;
+    const end = a + Math.PI * 2;
+    while (a < end) {
+      const len = 0.18 + r() * 0.2, da = len / R, zz = z + (r() - 0.5) * 0.02, rr = R - 0.005 + r() * 0.01;
+      stalk([Math.cos(a) * rr, R + Math.sin(a) * rr, zz], [Math.cos(a + da) * rr, R + Math.sin(a + da) * rr, zz + (r() - 0.5) * 0.03], 0.012);
+      a += da * (0.85 + r() * 0.2);
+    }
+  }
+  // the ends: the roll seen side on, a coil of stalks from the middle out
+  for (const s of [-1, 1]) {
+    const zz = s * (L / 2 - 0.003);
+    for (let q = 0.03; q < R - 0.01; q += 0.03) {
+      let a = r() * Math.PI * 2;
+      const end = a + Math.PI * 2;
+      while (a < end) {
+        const da = Math.min(1.2, (0.14 + r() * 0.1) / q);
+        stalk([Math.cos(a) * q, R + Math.sin(a) * q, zz], [Math.cos(a + da) * (q + 0.005), R + Math.sin(a + da) * (q + 0.005), zz], 0.011);
+        a += da;
+      }
+    }
+  }
   return [smooth(t)];
 }
 

@@ -204,7 +204,7 @@ export class World {
       const sh = t.brk.shell;
       if (seen.has(sh) || sh.sol) continue;
       seen.add(sh);
-      if ((sh.hi[0]! - sh.lo[0]!) * (sh.hi[1]! - sh.lo[1]!) * (sh.hi[2]! - sh.lo[2]!) < 8) continue;
+      if ((sh.hi[0]! - sh.lo[0]!) * (sh.hi[1]! - sh.lo[1]!) * (sh.hi[2]! - sh.lo[2]!) < 200) continue; // (the house; the rest are quick)
       prepare(sh); return true;
     }
     return false;
@@ -332,11 +332,11 @@ export class World {
       if (t.brk.blows === blows) continue;
       const falling = t.brk.collapse();
       if (fly) {
-        this.flying.throwPieces(gone, t.at, 30, 0.8, undefined, t.brk.shell); // solid chunks shaped like the thing
-        // what falls goes as solid chunks too, cut down to at most two grid cells across
-        const small: typeof falling = [];
-        for (let i = 0; i < falling.length && small.length < 4000; i++) { const p = falling[i]!; if (p.s > 2.01 * t.brk.shell.smin) falling.push(...split(p)); else small.push(p); }
-        this.flying.throwPieces(small, t.at, 80, 0.3, undefined, t.brk.shell);
+        // what is knocked out drops as a lump, and what lost its hold falls whole, tipping over; each breaks up
+        // where it hits the ground
+        const sm = t.brk.shell.smin;
+        this.flying.drop(gone, t.at, 2 * sm, 0.4, [], t.brk.shell);
+        if (falling.length) this.flying.drop(falling, t.at, Math.max(0.3, 4 * sm), 1.1, t.brk.fallCaps);
       }
       t.mesh = thingMesh(t); this.compose(t.home!);
       // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the
@@ -413,13 +413,19 @@ export class World {
   }
 }
 
-/** a region as a ghost box (7 floats/vertex, outward CCW), slightly inflated so it doesn't z-fight */
+/** a region as a ghost: its twelve edges as thin bars (7 floats/vertex), so it marks the spot without hiding it */
 export function ghostMesh(b: number[], rgb: [number, number, number], alpha: number) {
-  const out = new Out(), e = 0.004, x0 = b[0]! - e, y0 = b[1]! - e, z0 = b[2]! - e, x1 = b[3]! + e, y1 = b[4]! + e, z1 = b[5]! + e;
-  const q = (...p: number[]) => out.quad(p, rgb[0], rgb[1], rgb[2], alpha);
-  q(x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1); q(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
-  q(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0); q(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
-  q(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1); q(x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
+  const out = new Out(), size = Math.min(b[3]! - b[0]!, b[4]! - b[1]!, b[5]! - b[2]!), w = Math.max(0.006, Math.min(0.02, size * 0.06)), e = 0.004;
+  const x0 = b[0]! - e, y0 = b[1]! - e, z0 = b[2]! - e, x1 = b[3]! + e, y1 = b[4]! + e, z1 = b[5]! + e;
+  const bar = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+    const X0 = Math.min(ax, bx) - w, X1 = Math.max(ax, bx) + w, Y0 = Math.min(ay, by) - w, Y1 = Math.max(ay, by) + w, Z0 = Math.min(az, bz) - w, Z1 = Math.max(az, bz) + w;
+    const q = (...p: number[]) => out.quad(p, rgb[0], rgb[1], rgb[2], alpha);
+    q(X1, Y0, Z0, X1, Y1, Z0, X1, Y1, Z1, X1, Y0, Z1); q(X0, Y0, Z0, X0, Y0, Z1, X0, Y1, Z1, X0, Y1, Z0);
+    q(X0, Y1, Z0, X0, Y1, Z1, X1, Y1, Z1, X1, Y1, Z0); q(X0, Y0, Z0, X1, Y0, Z0, X1, Y0, Z1, X0, Y0, Z1);
+    q(X0, Y0, Z1, X1, Y0, Z1, X1, Y1, Z1, X0, Y1, Z1); q(X0, Y0, Z0, X0, Y1, Z0, X1, Y1, Z0, X1, Y0, Z0);
+  };
+  for (const y of [y0, y1]) { bar(x0, y, z0, x1, y, z0); bar(x0, y, z1, x1, y, z1); bar(x0, y, z0, x0, y, z1); bar(x1, y, z0, x1, y, z1); }
+  for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]] as const) bar(x, y0, z, x, y1, z);
   return out.floats.slice();
 }
 
@@ -432,9 +438,15 @@ for (const c of SWAY.leaf()) swayKind.set(encode(c[0], c[1], c[2], STEPS), 2);
  * 2 + h for a stalk and 20 + h for a leaf, h being the height above the ground in metres. The vertex
  * shader bends them; collision, picking and shadows keep using the cells where they stand.
  */
-function markSway(f: Float32Array) {
+/** the same by exact colour, for smooth things, whose colours are not rounded (so straw that is close to the
+ * colour of a wheat ear does not blow about) */
+const exact = (r: number, g: number, b: number) => (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+const swayExact = new Map<number, number>();
+for (const c of SWAY.stalk()) swayExact.set(exact(c[0], c[1], c[2]), 1);
+for (const c of SWAY.leaf()) swayExact.set(exact(c[0], c[1], c[2]), 2);
+function markSway(f: Float32Array, smooth = false) {
   for (let i = 0; i < f.length; i += 7) {
-    const k = swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
+    const k = smooth ? swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!)) : swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
     if (!k) continue;
     const h = Math.min(15, Math.max(0, f[i + 1]! - heightAt(f[i]!, f[i + 2]!)));
     f[i + 6] = (k === 1 ? 2 : 20) + h;
@@ -444,7 +456,7 @@ function markSway(f: Float32Array) {
 /** a smooth thing's surface in the world, wind-marked like the voxels, plus 40 on alpha so the shader knows it is smooth */
 function thingMesh(t: Thing) {
   const f = place(t.brk.surface(), t.at);
-  markSway(f);
+  markSway(f, true);
   for (let i = 6; i < f.length; i += 7) f[i]! += 40;
   return f;
 }
