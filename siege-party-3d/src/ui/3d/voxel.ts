@@ -165,6 +165,26 @@ export function voxelize(mesh: Mesh, u: number, owner: number, o: Opts = {}): Mo
         }
       }
   }
+  // solid all the way through: whatever the open air cannot reach is filled (a little darker), so a cut shows
+  // the stuff it is made of and not an empty shell. Rooms with a way in from outside stay open.
+  {
+    const occ0 = new Int32Array(total);
+    for (let q = 0; q < total; q++) occ0[q] = col[q]!;
+    const air0 = outside(occ0, nx, ny, nz);
+    for (let k = 0; k < nz; k++)
+      for (let i = 0; i < nx; i++)
+        for (let j = 0; j < ny; j++) {
+          const q = (j * nz + k) * nx + i;
+          if (col[q] || air0[q]) continue;
+          // the nearest cube of the shell above it (else below), for what it is made of
+          let src = 0;
+          for (let y = j + 1; y < ny && !src; y++) src = col[(y * nz + k) * nx + i]!;
+          for (let y = j - 1; y >= 0 && !src; y--) src = col[(y * nz + k) * nx + i]!;
+          if (!src) continue;
+          const d = decode(src);
+          col[q] = encode(d[0] * 0.8, d[1] * 0.8, d[2] * 0.8, d[3]);
+        }
+  }
   const boxes = merge(col, nx, ny, nz);
   let cubes = 0;
   for (let q = 0; q < total; q++) if (col[q]) cubes++;
@@ -549,7 +569,7 @@ export class Voxels {
       const u = 0.05;
       return this.modelOf(`w${kind}${style}${age}${links}`, make, u, 99, true, true, { origin: [-0.5, -0.14, -0.5], dims: [Math.round(1 / u) + 1, Math.ceil(1.3 / u) + 1, Math.round(1 / u) + 1] });
     }
-    return this.modelOf(`b${kind}${style}${age}${links}`, make, spec.w * spec.h <= 1 ? 0.05 : spec.w * spec.h > 12 ? 0.08 : 0.065, owner, true);
+    return this.modelOf(`b${kind}${style}${age}${links}`, make, spec.w * spec.h <= 1 ? 0.04 : spec.w * spec.h > 12 ? 0.065 : 0.05, owner, true);
   }
 
   /** a model as one mesh to draw many times, with the moving bits of the smooth model kept as they were */
@@ -584,16 +604,16 @@ export class Voxels {
     return r;
   }
   private treeModel(t: number) {
-    return this.modelOf(`tree${t}`, () => treeModel(t), 0.12, 99);
+    return this.modelOf(`tree${t}`, () => treeModel(t), 0.1, 99);
   }
   treeMesh(t: number): Mesh {
     return this.meshOf(this.treeModel(t), treeModel(t), false)!;
   }
   stumpMesh(): Mesh {
-    return this.meshOf(this.modelOf("stump", stumpModel, 0.06, 99), stumpModel(), false)!;
+    return this.meshOf(this.modelOf("stump", stumpModel, 0.05, 99), stumpModel(), false)!;
   }
   private nodeModel(kind: "food" | "gold" | "stone", v: number) {
-    return this.modelOf(`node${kind}${v}`, () => nodeModel(kind, v), 0.06, 99);
+    return this.modelOf(`node${kind}${v}`, () => nodeModel(kind, v), 0.05, 99);
   }
   nodeMesh(kind: "food" | "gold" | "stone", v: number): Mesh {
     return this.meshOf(this.nodeModel(kind, v), nodeModel(kind, v), false)!;
@@ -601,10 +621,10 @@ export class Voxels {
   /** boats, rams, people and riders: their boxes (arms and legs and sails cut too, since they break up, they do not move as boxes) */
   private unitModel(u: { kind: keyof typeof UNITS; owner: number; style: number; age: number; skin: number }): { model: Model; scale: number; kind: Kind; show: boolean; lift: number } {
     const spec = UNITS[u.kind];
-    if (spec.naval) return { model: this.modelOf(`ship${u.kind}${u.age}`, () => shipModel(u.kind, u.age), 0.045, 99, false, false, { all: true }), scale: 1.45, kind: "boat", show: true, lift: WATER_Y + 0.02 };
-    if (u.kind === "ram") return { model: this.modelOf("ram", ramModel, 0.04, u.owner, false, false, { all: true }), scale: 1.2, kind: "boat", show: true, lift: 0 };
-    if (u.kind === "rider") return { model: this.modelOf(`rider${u.style}${u.skin}${u.age}`, () => riderModel(u.style as never, u.skin, u.age), 0.045, u.owner, false, false, { all: true }), scale: 1.25, kind: "person", show: false, lift: 0 };
-    return { model: this.modelOf(`p${u.kind}${u.style}${u.skin}${u.age}`, () => personModel(u.kind, u.style as never, u.skin, "none", "", u.age), 0.03, u.owner, false, false, { all: true }), scale: 1.3, kind: "person", show: false, lift: 0 };
+    if (spec.naval) return { model: this.modelOf(`ship${u.kind}${u.age}`, () => shipModel(u.kind, u.age), 0.04, 99, false, false, { all: true }), scale: 1.45, kind: "boat", show: true, lift: WATER_Y + 0.02 };
+    if (u.kind === "ram") return { model: this.modelOf("ram", ramModel, 0.035, u.owner, false, false, { all: true }), scale: 1.2, kind: "boat", show: true, lift: 0 };
+    if (u.kind === "rider") return { model: this.modelOf(`rider${u.style}${u.skin}${u.age}`, () => riderModel(u.style as never, u.skin, u.age), 0.04, u.owner, false, false, { all: true }), scale: 1.25, kind: "person", show: false, lift: 0 };
+    return { model: this.modelOf(`p${u.kind}${u.style}${u.skin}${u.age}`, () => personModel(u.kind, u.style as never, u.skin, "none", "", u.age), 0.025, u.owner, false, false, { all: true }), scale: 1.3, kind: "person", show: false, lift: 0 };
   }
 
   /** how many boxes and cubes a model is (for measuring) */
@@ -1000,7 +1020,7 @@ export class Voxels {
           } else {
             // a big piece that lands hard breaks in two across its long way, and the halves fly on
             const big = Math.max(b.hx, b.hy, b.hz);
-            if (Math.abs(b.vy) > 2.2 && big > 0.045 && b.gen < 2 && bits.length + n0 < MAX_BITS - 200) {
+            if (Math.abs(b.vy) > 2.2 && big > 0.03 && b.gen < 3 && bits.length + n0 < MAX_BITS - 200) {
               const axis = b.hx >= b.hy && b.hx >= b.hz ? "hx" : b.hz >= b.hy ? "hz" : "hy";
               const half = b[axis] / 2;
               b[axis] = half;
