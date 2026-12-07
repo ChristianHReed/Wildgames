@@ -123,7 +123,125 @@ function split(p: Piece): Piece[] {
 }
 
 /** everything a kind of thing needs: its surface, the big pieces it starts as, and the smallest piece it breaks to */
-export type Shell = { base: number[]; centres: number[]; pieces: Piece[]; smin: number; top: number; bottom: number };
+export type Shell = { base: number[]; centres: number[]; pieces: Piece[]; smin: number; top: number; bottom: number; sol?: Sol };
+
+/** which tiny cubes (a third of the smallest piece) are inside the thing, and what colour the stuff there is (made when it is first hurt) */
+type Sol = { g: number; ox: number; oy: number; oz: number; nx: number; ny: number; nz: number; solid: Uint8Array; rgb: Uint8Array };
+
+function solidOf(shell: Shell): Sol {
+  if (shell.sol) return shell.sol;
+  const b = shell.base, g = shell.smin / 3;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < b.length; i += V) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a]!, b[i + a]!); hi[a] = Math.max(hi[a]!, b[i + a]!); }
+  if (!Number.isFinite(lo[0]!)) { lo.fill(0); hi.fill(g); }
+  // (the grid lines up with the pieces: whole smallest pieces, three tiny cubes across each)
+  const ox = Math.floor(lo[0]! / shell.smin) * shell.smin - shell.smin, oy = Math.floor(lo[1]! / shell.smin) * shell.smin - shell.smin, oz = Math.floor(lo[2]! / shell.smin) * shell.smin - shell.smin;
+  const nx = Math.ceil((hi[0]! - ox) / g) + 3, ny = Math.ceil((hi[1]! - oy) / g) + 3, nz = Math.ceil((hi[2]! - oz) / g) + 3;
+  const total = nx * ny * nz;
+  const shellCells = new Uint8Array(total), rgb = new Uint8Array(total * 3);
+  const mark = (x: number, y: number, z: number, t: number) => {
+    const i = Math.floor((x - ox) / g), j = Math.floor((y - oy) / g), k = Math.floor((z - oz) / g);
+    if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return;
+    const q = (j * nz + k) * nx + i;
+    if (shellCells[q]) return;
+    shellCells[q] = 1;
+    rgb[q * 3] = Math.round(b[t + 3]! * 255); rgb[q * 3 + 1] = Math.round(b[t + 4]! * 255); rgb[q * 3 + 2] = Math.round(b[t + 5]! * 255);
+  };
+  for (let t = 0; t + V * 3 <= b.length; t += V * 3) {
+    const e = Math.max(Math.hypot(b[t + V]! - b[t]!, b[t + V + 1]! - b[t + 1]!, b[t + V + 2]! - b[t + 2]!), Math.hypot(b[t + V * 2]! - b[t + V]!, b[t + V * 2 + 1]! - b[t + V + 1]!, b[t + V * 2 + 2]! - b[t + V + 2]!), Math.hypot(b[t]! - b[t + V * 2]!, b[t + 1]! - b[t + V * 2 + 1]!, b[t + 2]! - b[t + V * 2 + 2]!));
+    const n = Math.max(1, Math.min(120, Math.ceil(e / (g * 0.4))));
+    for (let i = 0; i <= n; i++)
+      for (let j = 0; j <= n - i; j++) {
+        const p = i / n, q = j / n;
+        mark(b[t]! + (b[t + V]! - b[t]!) * p + (b[t + V * 2]! - b[t]!) * q, b[t + 1]! + (b[t + V + 1]! - b[t + 1]!) * p + (b[t + V * 2 + 1]! - b[t + 1]!) * q, b[t + 2]! + (b[t + V + 2]! - b[t + 2]!) * p + (b[t + V * 2 + 2]! - b[t + 2]!) * q, t);
+      }
+  }
+  // what the open air reaches is outside; the rest, shell and hollow it closes in, is the stuff of the thing
+  const air = new Uint8Array(total), st: number[] = [];
+  const push = (x: number, y: number, z: number) => { const q = (y * nz + z) * nx + x; if (!shellCells[q] && !air[q]) { air[q] = 1; st.push(q); } };
+  for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) { push(0, y, z); push(nx - 1, y, z); }
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { push(x, y, 0); push(x, y, nz - 1); }
+  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { push(x, 0, z); push(x, ny - 1, z); }
+  while (st.length) {
+    const q = st.pop()!, x = q % nx, z = ((q / nx) | 0) % nz, y = (q / (nx * nz)) | 0;
+    if (x > 0) push(x - 1, y, z);
+    if (x < nx - 1) push(x + 1, y, z);
+    if (z > 0) push(x, y, z - 1);
+    if (z < nz - 1) push(x, y, z + 1);
+    if (y > 0) push(x, y - 1, z);
+    if (y < ny - 1) push(x, y + 1, z);
+  }
+  const solid = new Uint8Array(total);
+  for (let k = 0; k < nz; k++)
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < ny; j++) {
+        const q = (j * nz + k) * nx + i;
+        if (air[q]) continue;
+        solid[q] = 1;
+        if (shellCells[q]) continue;
+        // inside: the colour of the nearest skin above it (else below), a little darker
+        let src = -1;
+        for (let y = j + 1; y < ny && src < 0; y++) if (shellCells[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
+        for (let y = j - 1; y >= 0 && src < 0; y--) if (shellCells[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
+        if (src >= 0) for (let c = 0; c < 3; c++) rgb[q * 3 + c] = Math.round(rgb[src * 3 + c]! * 0.78);
+      }
+  shell.sol = { g, ox, oy, oz, nx, ny, nz, solid, rgb };
+  return shell.sol;
+}
+
+/** the flat faces that close the cut: wherever the thing's stuff meets a smallest piece that has been knocked off */
+function capsOf(shell: Shell, cut: Set<number>, out: number[]) {
+  const sol = solidOf(shell), sm = shell.smin, g = sol.g;
+  const dims = [sol.nx, sol.ny, sol.nz];
+  const origin = [sol.ox, sol.oy, sol.oz];
+  const at = (i: number, j: number, k: number) => (j * sol.nz + k) * sol.nx + i;
+  for (const key of cut) {
+    const ci = [Math.floor(key / 1048576) - 512, (Math.floor(key / 1024) % 1024) - 512, (key % 1024) - 512];
+    for (let axis = 0; axis < 3; axis++)
+      for (const dir of [-1, 1]) {
+        const nc = ci.slice();
+        nc[axis]! += dir;
+        if (cut.has(((nc[0]! + 512) * 1024 + (nc[1]! + 512)) * 1024 + (nc[2]! + 512))) continue;
+        // the neighbour's layer of tiny cubes next to the cut, and where the shared plane is
+        const layer = dir > 0 ? (ci[axis]! + 1) * 3 - Math.round(origin[axis]! / g) : ci[axis]! * 3 - 1 - Math.round(origin[axis]! / g);
+        const plane = (dir > 0 ? ci[axis]! + 1 : ci[axis]!) * sm;
+        const ta = (axis + 1) % 3, tb = (axis + 2) % 3;
+        const base = [0, 0, 0];
+        base[ta] = ci[ta]! * 3 - Math.round(origin[ta]! / g);
+        base[tb] = ci[tb]! * 3 - Math.round(origin[tb]! / g);
+        for (let b = 0; b < 3; b++) {
+          let a = 0;
+          while (a < 3) {
+            const idx = [0, 0, 0];
+            idx[axis] = layer; idx[ta] = base[ta]! + a; idx[tb] = base[tb]! + b;
+            if (idx[0]! < 0 || idx[1]! < 0 || idx[2]! < 0 || idx[0]! >= dims[0]! || idx[1]! >= dims[1]! || idx[2]! >= dims[2]!) { a++; continue; }
+            const q = at(idx[0]!, idx[1]!, idx[2]!);
+            if (!sol.solid[q]) { a++; continue; }
+            const r = sol.rgb[q * 3]!, gg = sol.rgb[q * 3 + 1]!, bb = sol.rgb[q * 3 + 2]!;
+            // along a run of the same stuff
+            let a1 = a + 1;
+            while (a1 < 3) {
+              idx[ta] = base[ta]! + a1;
+              if (idx[ta]! >= dims[ta]!) break;
+              const q2 = at(idx[0]!, idx[1]!, idx[2]!);
+              if (!sol.solid[q2] || sol.rgb[q2 * 3] !== r || sol.rgb[q2 * 3 + 1] !== gg || sol.rgb[q2 * 3 + 2] !== bb) break;
+              a1++;
+            }
+            const p0 = [0, 0, 0], p1 = [0, 0, 0];
+            p0[axis] = plane; p1[axis] = plane;
+            p0[ta] = ci[ta]! * sm + (a * sm) / 3; p1[ta] = ci[ta]! * sm + (a1 * sm) / 3;
+            p0[tb] = ci[tb]! * sm + (b * sm) / 3; p1[tb] = p0[tb]! + sm / 3;
+            const corner = (u: number, w: number) => { const c = [0, 0, 0]; c[axis] = plane; c[ta] = u; c[tb] = w; return c; };
+            const A = corner(p0[ta]!, p0[tb]!), B = corner(p1[ta]!, p0[tb]!), C = corner(p1[ta]!, p1[tb]!), D = corner(p0[ta]!, p1[tb]!);
+            const col = [r / 255, gg / 255, bb / 255, 1];
+            for (const tri of [A, B, C, A, C, D]) out.push(tri[0]!, tri[1]!, tri[2]!, col[0]!, col[1]!, col[2]!, col[3]!, 0);
+            a = a1;
+          }
+        }
+      }
+  }
+}
+
 
 function shellOf(mesh: Mesh, owner: number, smin: number, o: { sink?: boolean; all?: boolean } = {}): Shell {
   const v = mesh.v;
@@ -230,6 +348,8 @@ type Thing = {
   world: Out;
   place: Place;
   seen: number;
+  /** the smallest pieces' places that have been knocked off (the cut), as cell numbers, so the cut can be closed */
+  cut: Set<number>;
 };
 type BSnap = { id: number; kind: BuildingKind; owner: PlayerId; tx: number; ty: number; hp: number; max: number; progress: number; links: number; style: number; age: number; hitAt: number; by: number | undefined };
 type USnap = { id: number; kind: keyof typeof UNITS; owner: PlayerId; x: number; y: number; hp: number; hitAt: number; done: boolean; style: number; age: number; skin: number; yaw: number; onWall: boolean };
@@ -364,7 +484,7 @@ export class Voxels {
    * sees the same damage. The big pieces it touches split down towards the smallest size; the smallest ones at
    * the blow itself come off. Returns the pieces knocked off.
    */
-  private blow(shell: Shell, pieces: Piece[], id: number, k: number, kind: Kind): Piece[] {
+  private blow(shell: Shell, pieces: Piece[], id: number, k: number, kind: Kind, cut?: Set<number>): Piece[] {
     const n = shell.centres.length / 3;
     if (!n) return [];
     const h = (a: number) => hash(id * 131 + k, a, 77);
@@ -395,6 +515,16 @@ export class Voxels {
     }
     pieces.length = 0;
     for (const p of keep) pieces.push(p);
+    if (cut) {
+      // every smallest cube whose middle is in the blow is gone, whether it had surface in it or not
+      const sm = shell.smin;
+      for (let i = Math.floor((cx - R) / sm); i <= Math.floor((cx + R) / sm); i++)
+        for (let j = Math.floor((cy - R) / sm); j <= Math.floor((cy + R) / sm); j++)
+          for (let k2 = Math.floor((cz - R) / sm); k2 <= Math.floor((cz + R) / sm); k2++) {
+            const mx = (i + 0.5) * sm - cx, my = (j + 0.5) * sm - cy, mz = (k2 + 0.5) * sm - cz;
+            if (mx * mx + my * my + mz * mz <= R * R) cut.add(((i + 512) * 1024 + (j + 512)) * 1024 + (k2 + 512));
+          }
+    }
     return gone;
   }
 
@@ -409,7 +539,7 @@ export class Voxels {
     // (a few at a time, so a whole town under fire does not stall a frame)
     if (t && t.blows !== n && this.work >= 4) { t.seen = this.tick; return; }
     if (!t) {
-      t = { look, shell, pieces: shell.pieces.slice(), blows: 0, show, moving, local: new Out(), world: new Out(), place: at, seen: this.tick };
+      t = { look, shell, pieces: shell.pieces.slice(), blows: 0, show, moving, local: new Out(), world: new Out(), place: at, seen: this.tick, cut: new Set() };
       this.things.set(tkey, t);
     }
     t.seen = this.tick;
@@ -422,7 +552,7 @@ export class Voxels {
     }
     this.work++;
     for (let k = t.blows; k < n; k++) {
-      const gone = this.blow(shell, t.pieces, seed, k, kind);
+      const gone = this.blow(shell, t.pieces, seed, k, kind, show ? t.cut : undefined);
       // (a thing met already hurt does not throw all its old blows again; only a first blow does)
       if ((!fresh || n === 1) && fly > 0) this.throwPieces(gone, at, fly, 1, kind === "building" ? RUBBLE : undefined);
     }
@@ -440,6 +570,14 @@ export class Voxels {
       t.local.ensure(p.t.length);
       for (let i = 0; i < p.t.length; i++) t.local.data[t.local.n + i] = p.t[i]!;
       t.local.n += p.t.length;
+    }
+    // and the flat faces that close the cut, so what is cut shows solid
+    if (t.cut.size) {
+      const caps: number[] = [];
+      capsOf(t.shell, t.cut, caps);
+      t.local.ensure(caps.length);
+      for (let i = 0; i < caps.length; i++) t.local.data[t.local.n + i] = caps[i]!;
+      t.local.n += caps.length;
     }
   }
 
