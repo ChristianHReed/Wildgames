@@ -993,12 +993,15 @@ export class View3d {
           continue;
         }
         const t = h1 < 0.42 ? 0 : h1 < 0.72 ? 1 : h1 < 0.86 ? 2 : 3;
+        // (a tree that has been chopped at is drawn from its own boxes, with the cuts in it)
+        if (!smooth && this.vox.hiddenNode(n.id)) continue;
         put(smooth ? `tree${t}` : `vtree${t}`, smooth ? () => treeModel(t) : () => this.vox.treeMesh(t), x, y, z, h2 * 6.3, (0.85 + hash(n.x, n.y, 5) * 0.35) * grow, NOBODY);
         continue;
       }
       if (n.amount <= 0) continue;
       const full = n.kind === "food" ? 220 : n.kind === "gold" ? 400 : 340;
       const v = (h1 * 3) | 0;
+      if (!smooth && this.vox.hiddenNode(n.id)) continue;
       put(smooth ? `node${n.kind}${v}` : `vnode${n.kind}${v}`, smooth ? () => nodeModel(n.kind as "food", v) : () => this.vox.nodeMesh(n.kind as "food", v), n.x + 0.5, y, n.y + 0.5, h2 * 6.3, (0.75 + 0.45 * Math.min(1, n.amount / full)) * grow, NOBODY);
     }
     // buildings
@@ -1153,9 +1156,16 @@ export class View3d {
     // on a bridge, people walk on its deck
     // (an archer up on a stone wall walks along its top)
     const y = bridgeAt(sim, u.x, u.y) ? BRIDGE_DECK : heightAt(u.x, u.y) + (u.onWall ? 1 : 0);
+    const smoothAll = (window as unknown as { __voxSmooth?: boolean }).__voxSmooth === true;
     if (UNITS[u.kind].naval) {
       const bob = Math.sin(sim.clock * 2.1 + u.id) * 0.018;
       const age = ageOf(sim, u.owner);
+      // a hurt boat is drawn from its own boxes (the voxel pass); only its sails stay smooth
+      if (!smoothAll && this.vox.hiddenUnit(u.id)) {
+        const sails = this.vox.partsOf(`ship${u.kind}${age}`, () => shipModel(u.kind, age));
+        if (sails) put(`ship${u.kind}${age}m`, () => sails, u.x, WATER_Y + 0.02 + bob, u.y, yaw, 1.45, u.owner, flash);
+        return;
+      }
       put(`ship${u.kind}${age}`, () => shipModel(u.kind, age), u.x, WATER_Y + 0.02 + bob, u.y, yaw, 1.45, u.owner, flash);
       return;
     }
@@ -1166,6 +1176,11 @@ export class View3d {
       return;
     }
     if (u.kind === "ram") {
+      if (!smoothAll && this.vox.hiddenUnit(u.id)) {
+        const wheels = this.vox.partsOf("ram", ramModel);
+        if (wheels) put("ramm", () => wheels, u.x, y, u.y, yaw, 1.2, u.owner, flash);
+        return;
+      }
       put("ram", ramModel, u.x, y, u.y, yaw, 1.2, u.owner, flash);
       return;
     }

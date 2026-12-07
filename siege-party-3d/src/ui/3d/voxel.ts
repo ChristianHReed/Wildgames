@@ -20,7 +20,7 @@ import { BUILDINGS, COLS, ROWS, SEATS, UNITS, type BuildingKind } from "../../ga
 import { topHalf } from "../../game/map";
 import { ageOf, canSee, maxHp, type PlayerId, type Sim } from "../../game/sim";
 import { Mesh, STRIDE, hash } from "./mesh";
-import { buildingModel, nodeModel, stumpModel, treeModel } from "./models";
+import { buildingModel, nodeModel, personModel, ramModel, riderModel, shipModel, stumpModel, treeModel } from "./models";
 import { WATER_Y, heightAt, reliefAt } from "./terrain";
 
 type Reach = { x0: number; x1: number; z0: number; z1: number };
@@ -92,6 +92,8 @@ type Opts = {
   solid?: boolean;
   /** the bottoms of buildings reach down into the ground, as the game draws them */
   sink?: boolean;
+  /** also cut the animated parts (arms, legs, sails) into cubes: for things that only ever break, never move as voxels */
+  all?: boolean;
 };
 
 /** cut a model into cubes, take each cube's main colour, and merge them into boxes */
@@ -106,7 +108,7 @@ export function voxelize(mesh: Mesh, u: number, owner: number, o: Opts = {}): Mo
   } else {
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i + 8 <= v.length; i += STRIDE) {
-      if (v[i + 7] !== 0) continue;
+      if (v[i + 7] !== 0 && !o.all) continue;
       const y = yOf(i);
       x0 = Math.min(x0, v[i]!); x1 = Math.max(x1, v[i]!);
       y0 = Math.min(y0, y); y1 = Math.max(y1, y);
@@ -134,7 +136,7 @@ export function voxelize(mesh: Mesh, u: number, owner: number, o: Opts = {}): Mo
   };
   for (let t = 0; t + STRIDE * 3 <= v.length; t += STRIDE * 3) {
     // the moving bits (flags, sails, smoke) are not cut into cubes: the game keeps drawing them smooth
-    if (v[t + 7] !== 0) continue;
+    if (v[t + 7] !== 0 && !o.all) continue;
     const ax = v[t]!, ay = yOf(t), az = v[t + 2]!;
     const bx = v[t + STRIDE]!, by = yOf(t + STRIDE), bz = v[t + STRIDE + 2]!;
     const cx = v[t + STRIDE * 2]!, cy = yOf(t + STRIDE * 2), cz = v[t + STRIDE * 2 + 2]!;
@@ -407,6 +409,8 @@ function faces(m: Model, boxes: Box[], out: Out, at: At = HERE) {
 
 // ── pieces in flight ──
 
+// ── pieces in flight ──
+
 type Bit = {
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
@@ -417,30 +421,69 @@ type Bit = {
   r: number; g: number; b: number; a: number;
   age: number; life: number;
   still: boolean;
+  /** how many times it has split (a big piece that hits the ground hard breaks into two smaller ones) */
+  gen: number;
 };
 
-const MAX_BITS = 2200;
+const MAX_BITS = 2600;
 const GRAVITY = 11;
-
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
-const SKIN = ["#e6c39c", "#d9a97c", "#b98258"].map(rgb);
-const PALETTES: Record<string, [number, number, number][]> = {
-  wood: ["#7b5532", "#8e6a3f", "#6a4528", "#5d9a3a", "#4a8230", "#6aa646"].map(rgb),
-  trunk: ["#7b5532", "#8e6a3f", "#6a4528", "#9a7448"].map(rgb),
-  stone: ["#a8a49c", "#bab6ae", "#94908a", "#cfcbc2"].map(rgb),
-  gold: ["#e0b53a", "#f2cf5c", "#b88a1e", "#a8a49c", "#8a7a64"].map(rgb),
-  food: ["#4e8c3a", "#5fa046", "#e0304e", "#ff6a8a", "#3f7430"].map(rgb),
-  boat: ["#8a6038", "#6e4a2a", "#a47848", "#e6dfcc"].map(rgb),
+
+/** where a thing stands in the world */
+type Place = At & { scale: number };
+
+/**
+ * What every breakable thing in the game shares. A thing is cut into stretched boxes once (per look).
+ * Each blow it takes cuts a block out of it, at a place every screen agrees on, and the box pieces that
+ * come off fly. `step` is how much of its life one blow is, `size` how big a cut (of the thing), `max` the most blows.
+ */
+const KINDS = {
+  building: { step: 0.03, size: 0.15, max: 32 },
+  tree: { step: 0.1, size: 0.05, max: 8 },
+  rock: { step: 0.12, size: 0.14, max: 7 },
+  boat: { step: 0.06, size: 0.12, max: 16 },
+  person: { step: 0.12, size: 0.16, max: 8 },
+} as const;
+type Kind = keyof typeof KINDS;
+
+/** a hurt thing: the boxes it has left, and (if it is drawn from its boxes) the faces of them */
+type Thing = {
+  look: string;
+  model: Model;
+  boxes: Box[];
+  blows: number;
+  /** drawn from its boxes (buildings, trees, rocks, boats), else it only gives chunks (people, whose arms and legs swing) */
+  show: boolean;
+  /** moves about (boats), so its faces are placed again every frame */
+  moving: boolean;
+  /** its faces where it was made (at the origin) */
+  local: Out;
+  /** its faces in the world (for the ones that stand still) */
+  world: Out;
+  place: Place;
+  seen: number;
 };
-
-/** how much of its hit points each blow takes off, and the most blows tracked */
-const BLOW = 0.03;
-const MAX_BLOWS = 32;
-
-/** a hurt thing: the boxes it has left after the blows so far, and their faces ready to draw */
-type Hurt = { key: string; blows: number; boxes: Box[]; out: Out; model: Model };
 type BSnap = { id: number; kind: BuildingKind; owner: PlayerId; tx: number; ty: number; hp: number; max: number; progress: number; links: number; style: number; age: number; hitAt: number; by: number | undefined };
-type USnap = { id: number; kind: keyof typeof UNITS; owner: PlayerId; x: number; y: number; hp: number; hitAt: number; done: boolean };
+type USnap = { id: number; kind: keyof typeof UNITS; owner: PlayerId; x: number; y: number; hp: number; hitAt: number; done: boolean; style: number; age: number; skin: number; yaw: number; onWall: boolean };
+
+const NO_PLACE: Place = { x: 0, y: 0, z: 0, yaw: 0, scale: 1 };
+
+/** put a thing's faces (made at the origin) where it stands */
+function emitPlaced(src: Out, at: Place, dst: Out) {
+  const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale;
+  dst.ensure(src.n);
+  const a = src.data, d = dst.data;
+  let o = dst.n;
+  for (let i = 0; i < src.n; i += STRIDE) {
+    const lx = a[i]! * s, lz = a[i + 2]! * s;
+    d[o] = at.x + lx * c + lz * sn;
+    d[o + 1] = at.y + a[i + 1]! * s;
+    d[o + 2] = at.z - lx * sn + lz * c;
+    d[o + 3] = a[i + 3]!; d[o + 4] = a[i + 4]!; d[o + 5] = a[i + 5]!; d[o + 6] = a[i + 6]!; d[o + 7] = 0;
+    o += STRIDE;
+  }
+  dst.n = o;
+}
 
 export class Voxels {
   private bits: Bit[] = [];
@@ -452,11 +495,15 @@ export class Voxels {
   private us = new Map<number, USnap>();
   private nodeAmt = new Float32Array(0);
   private nodeSeen = new Int32Array(0);
+  private nodeMax = new Map<number, number>();
+  private nodeWas = new Map<number, number>();
   private models = new Map<string, Model>();
-  private hurt = new Map<number, Hurt>();
-  private hurtIds = new Set<number>();
+  private parts = new Map<string, Mesh | null>();
+  private things = new Map<string, Thing>();
+  private hiddenKeys = new Set<string>();
+  private work = 0;
   private hurtOut = new Out();
-  /** counts up whenever the faces of the hurt things change, so the view knows to send them again */
+  /** counts up whenever the faces of the hurt things that stand still change, so the view knows to send them again */
   wallVersion = 0;
   private dust = new Out();
   /** how many pieces are flying */
@@ -464,9 +511,15 @@ export class Voxels {
     return this.bits.length;
   }
 
-  /** is this building drawn as its own crumbling boxes (it is hurt) in place of the shared whole look? */
+  /** is this thing drawn from its own boxes (it is hurt) in place of the shared whole look? */
   hidden(id: number) {
-    return this.hurtIds.has(id);
+    return this.hiddenKeys.has(`b${id}`);
+  }
+  hiddenNode(id: number) {
+    return this.hiddenKeys.has(`n${id}`);
+  }
+  hiddenUnit(id: number) {
+    return this.hiddenKeys.has(`u${id}`);
   }
 
   // ── the look of things, in boxes ──
@@ -518,6 +571,16 @@ export class Voxels {
   buildingMoving(kind: BuildingKind, style: number, age: number, links: number, owner: number): Mesh | null {
     return this.meshOf(this.modelFor(kind, style, age, links, owner), buildingModel(kind, style, age, links), true);
   }
+  /** just the moving bits of any model (a ship's sails), kept smooth while the rest is drawn from boxes; null if it has none */
+  partsOf(key: string, make: () => Mesh): Mesh | null {
+    if (this.parts.has(key)) return this.parts.get(key)!;
+    const v = make().v;
+    const mesh = new Mesh();
+    for (let t = 0; t + STRIDE * 3 <= v.length; t += STRIDE * 3) if (v[t + 7] !== 0) for (let k = 0; k < STRIDE * 3; k++) mesh.v.push(v[t + k]!);
+    const r = mesh.v.length ? mesh : null;
+    this.parts.set(key, r);
+    return r;
+  }
   private treeModel(t: number) {
     return this.modelOf(`tree${t}`, () => treeModel(t), 0.12, 99);
   }
@@ -533,6 +596,14 @@ export class Voxels {
   nodeMesh(kind: "food" | "gold" | "stone", v: number): Mesh {
     return this.meshOf(this.nodeModel(kind, v), nodeModel(kind, v), false)!;
   }
+  /** boats, rams, people and riders: their boxes (arms and legs and sails cut too, since they break up, they do not move as boxes) */
+  private unitModel(u: { kind: keyof typeof UNITS; owner: number; style: number; age: number; skin: number }): { model: Model; scale: number; kind: Kind; show: boolean; lift: number } {
+    const spec = UNITS[u.kind];
+    if (spec.naval) return { model: this.modelOf(`ship${u.kind}${u.age}`, () => shipModel(u.kind, u.age), 0.045, 99, false, false, { all: true }), scale: 1.45, kind: "boat", show: true, lift: WATER_Y + 0.02 };
+    if (u.kind === "ram") return { model: this.modelOf("ram", ramModel, 0.04, u.owner, false, false, { all: true }), scale: 1.2, kind: "boat", show: true, lift: 0 };
+    if (u.kind === "rider") return { model: this.modelOf(`rider${u.style}${u.skin}${u.age}`, () => riderModel(u.style as never, u.skin, u.age), 0.045, u.owner, false, false, { all: true }), scale: 1.25, kind: "person", show: false, lift: 0 };
+    return { model: this.modelOf(`p${u.kind}${u.style}${u.skin}${u.age}`, () => personModel(u.kind, u.style as never, u.skin, "none", "", u.age), 0.03, u.owner, false, false, { all: true }), scale: 1.3, kind: "person", show: false, lift: 0 };
+  }
 
   /** how many boxes and cubes a model is (for measuring) */
   static count(m: Model) {
@@ -544,27 +615,88 @@ export class Voxels {
   /**
    * blow number k on a thing: a block cut out of it where the blow lands (the same place every time for the
    * same thing and blow, so every screen sees the same damage). Returns what was knocked off.
+   * Trees and rocks are hit low, where someone is working; the rest high, where it shows.
    */
-  private blow(m: Model, boxes: Box[], id: number, k: number): Box[] {
+  private blow(m: Model, boxes: Box[], id: number, k: number, kind: Kind): Box[] {
     if (!m.surface.length) return [];
     const h = (a: number) => hash(id * 131 + k, a, 77);
-    // where it lands: a few tries on the outside, the highest wins (blows land high)
-    let best = -1, by = -1;
-    for (let t = 0; t < 3; t++) {
+    const low = kind === "tree" || kind === "rock";
+    let best = -1, by = low ? 1e9 : -1;
+    // (a tree is chopped at the trunk: a few more tries, and the first low enough wins)
+    for (let t = 0; t < (low ? 10 : 3); t++) {
       const q = m.surface[Math.floor(h(t) * m.surface.length)]!;
       const y = (q / (m.nx * m.nz)) | 0;
-      if (y > by) { by = y; best = q; }
+      if (low ? y < by : y > by) { by = y; best = q; }
+      if (low && y <= m.ny * 0.3) break;
     }
     const cx = best % m.nx, cz = ((best / m.nx) | 0) % m.nz, cy = by;
-    const base = Math.max(2, Math.round(Math.max(m.nx, m.ny, m.nz) * (0.1 + 0.1 * h(5))));
+    const base = Math.max(2, Math.round(Math.max(m.nx, m.ny, m.nz) * KINDS[kind].size * (0.7 + 0.6 * h(5))));
     const s = (a: number) => Math.max(1, Math.round(base * (0.7 + 0.6 * h(6 + a))));
     const sx = s(0), sy = s(1), sz = s(2);
     const x0 = cx - (sx >> 1), y0 = cy - (sy >> 1), z0 = cz - (sz >> 1);
     return carve(boxes, x0, y0, z0, x0 + sx, y0 + sy, z0 + sz);
   }
 
+  /**
+   * a thing has taken `n` blows in all: cut the ones it has not had yet, throw what comes off, and make its faces again.
+   * `fly` is how many pieces to throw (0: none, when nobody can see it).
+   */
+  private hurtTo(tkey: string, kind: Kind, look: string, model: Model, at: Place, n: number, show: boolean, moving: boolean, fly: number, seed: number) {
+    let t = this.things.get(tkey);
+    if (t && t.look !== look) t = undefined;
+    const fresh = !t;
+    // (a few at a time, so a whole town under fire does not stall a frame)
+    if (t && t.blows !== n && this.work >= 4) { t.seen = this.tick; return; }
+    if (!t) {
+      t = { look, model, boxes: model.boxes.slice(), blows: 0, show, moving, local: new Out(), world: new Out(), place: at, seen: this.tick };
+      this.things.set(tkey, t);
+    }
+    t.seen = this.tick;
+    const moved = t.place.x !== at.x || t.place.y !== at.y || t.place.z !== at.z || t.place.yaw !== at.yaw || t.place.scale !== at.scale;
+    t.place = at;
+    if (t.blows === n && !fresh) {
+      // (still: only its place may have changed)
+      if (moved && show && !moving) this.replace(t);
+      return;
+    }
+    this.work++;
+    for (let k = t.blows; k < n; k++) {
+      const gone = this.blow(model, t.boxes, seed, k, kind);
+      // (a thing met already hurt does not throw all its old blows again; only a first blow does)
+      if ((!fresh || n === 1) && fly > 0) this.throwBoxes(model, gone, at, fly, 1);
+    }
+    t.blows = n;
+    if (show) {
+      t.local.n = 0;
+      faces(model, t.boxes, t.local);
+      if (!moving) this.replace(t);
+    }
+    this.sync();
+  }
+
+  /** a still thing's faces, in the world again */
+  private replace(t: Thing) {
+    t.world.n = 0;
+    emitPlaced(t.local, t.place, t.world);
+    this.sync();
+  }
+  private sync() {
+    this.dirty = true;
+  }
+  private dirty = false;
+
+  /** what is left of a thing falls apart: its boxes thrown from where it stood */
+  private breakUp(tkey: string, model: Model, at: Place, want: number, power: number, fly: boolean) {
+    const t = this.things.get(tkey);
+    if (fly) this.throwBoxes(model, t?.boxes ?? model.boxes, at, want, power);
+    if (t) {
+      this.things.delete(tkey);
+      this.sync();
+    }
+  }
+
   /** knock pieces off: split a box into a few chunks, whole cubes each, and throw them away from where it stood */
-  private throwBoxes(m: Model, removed: Box[], at: At, scale: number, want: number, speed: number) {
+  private throwBoxes(m: Model, removed: Box[], at: Place, want: number, speed: number) {
     // the pieces: a big box is thrown as a few pieces, not one
     const pieces: { x: number; y: number; z: number; hx: number; hy: number; hz: number; c: number }[] = [];
     for (const b of removed) {
@@ -582,7 +714,7 @@ export class Voxels {
     if (!pieces.length) return;
     const keep = Math.min(1, want / pieces.length);
     const grow = Math.min(1.8, Math.cbrt(1 / keep));
-    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw);
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), scale = at.scale;
     const { u } = m;
     for (const p of pieces) {
       if (Math.random() > keep) continue;
@@ -600,7 +732,7 @@ export class Voxels {
     if (this.bits.length >= MAX_BITS) this.bits.splice(0, 40);
     this.bits.push({
       vx: 0, vy: 0, vz: 0, ay: rnd(0, 6.3), ax: rnd(0, 6.3), az: rnd(0, 6.3), wy: rnd(-9, 9), wx: rnd(-9, 9), wz: rnd(-9, 9),
-      a: 1, age: 0, life: rnd(3.2, 5.2), still: false, ...b,
+      a: 1, age: 0, life: rnd(3.2, 5.2), still: false, gen: 0, ...b,
     });
   }
 
@@ -619,13 +751,6 @@ export class Voxels {
       ...(life ? { life } : {}),
     });
   }
-  private throwBit(x: number, y: number, z: number, fromX: number, fromZ: number, size: number, c: ArrayLike<number>, speed = 1, life?: number) {
-    this.throwBox(x, y, z, fromX, fromZ, size, size, size, c, speed, life);
-  }
-
-  private chips(x: number, y: number, z: number, count: number, size: number, colors: ArrayLike<number>[], speed = 0.8) {
-    for (let k = 0; k < count; k++) this.throwBit(x + rnd(-0.12, 0.12), y, z + rnd(-0.12, 0.12), x, z, size * rnd(0.7, 1.3), colors[(Math.random() * colors.length) | 0]!, speed, rnd(1.8, 3));
-  }
 
   // ── watching the game ──
 
@@ -634,8 +759,10 @@ export class Voxels {
     this.bits.length = 0;
     this.bs.clear();
     this.us.clear();
-    this.hurt.clear();
-    this.hurtIds.clear();
+    this.things.clear();
+    this.hiddenKeys.clear();
+    this.nodeMax.clear();
+    this.nodeWas.clear();
     this.nodeAmt = new Float32Array(0);
     this.nodeSeen = new Int32Array(0);
     this.wallVersion++;
@@ -647,11 +774,15 @@ export class Voxels {
     if (this.sim !== sim || sim.clock < this.clock - 0.5) this.reset(sim);
     this.clock = sim.clock;
     this.tick++;
+    this.work = 0;
     const lead = sim.lead[p];
     const near = (x: number, z: number) => x > r.x0 - 4 && x < r.x1 + 4 && z > r.z0 - 4 && z < r.z1 + 4;
     this.watchBuildings(sim, p, lead, near);
     this.watchNodes(sim, p, near);
-    this.watchUnits(sim, p, near);
+    this.watchUnits(sim, p, lead, near);
+    // things nobody asked about this frame (out of sight, gone) are forgotten; they come back the same from their hit points
+    for (const [k, t] of this.things) if (t.seen !== this.tick) { this.things.delete(k); this.dirty = true; }
+    if (this.dirty) this.rebuildHurt();
     this.step(dt);
   }
 
@@ -663,8 +794,6 @@ export class Voxels {
       else if (b.kind === "tower") for (let y = b.ty; y < b.ty + BUILDINGS.tower.h; y++) for (let x = b.tx; x < b.tx + BUILDINGS.tower.w; x++) solid.add((y * COLS + x) * 16 + b.owner);
     }
     const now = new Map<number, BSnap>();
-    const hurtNow = new Set<number>();
-    const blows = new Map<number, number>();
     for (const b of sim.buildings) {
       if (!(b.seen & (1 << lead))) continue;
       const spec = BUILDINGS[b.kind];
@@ -681,77 +810,45 @@ export class Voxels {
       const snap: BSnap = { id: b.id, kind: b.kind, owner: b.owner, tx: b.tx, ty: b.ty, hp: b.hp, max, progress: b.progress, links, style: sim.style[b.owner]!, age: ageOf(sim, b.owner), hitAt: b.hitBy?.at ?? -99, by: old?.by };
       now.set(b.id, snap);
       // a building that is built and has taken its first blow is drawn as its own boxes, with the blows cut out of it
-      const n = Math.min(MAX_BLOWS, Math.floor((1 - b.hp / max) / BLOW));
+      const n = Math.min(KINDS.building.max, Math.floor((1 - b.hp / max) / KINDS.building.step));
+      const tkey = `b${b.id}`;
       if (b.progress >= 1 && b.kind !== "bridge" && b.kind !== "farm" && b.hp > 0 && n >= 1) {
-        hurtNow.add(b.id);
-        blows.set(b.id, n);
-      }
-    }
-    let changed = hurtNow.size !== this.hurtIds.size;
-    for (const id of hurtNow) if (!this.hurtIds.has(id)) changed = true;
-    let work = 0;
-    for (const id of hurtNow) {
-      const snap = now.get(id)!;
-      const n = blows.get(id)!;
-      const key = this.key(snap.kind, snap.style, snap.age, snap.links, snap.owner);
-      const c = this.hurt.get(id);
-      if (c && c.key === key && c.blows === n) continue;
-      // (a few at a time, so a whole town under fire does not stall a frame)
-      if (c && work >= 4) continue;
-      work++;
-      const at = this.placeOf(snap);
-      const model = this.modelFor(snap.kind, snap.style, snap.age, snap.links, snap.owner);
-      const more = !!c && c.key === key && n > c.blows;
-      const boxes = more ? c!.boxes : model.boxes.slice();
-      const seen = near(at.x, at.z) && canSee(sim, p, at.x, at.z);
-      const isWall = !!BUILDINGS[snap.kind].wall;
-      for (let k = more ? c!.blows : 0; k < n; k++) {
-        const gone = this.blow(model, boxes, id, k);
-        // the pieces knocked off fly (only for new blows that can be seen)
-        if (more && seen) this.throwBoxes(model, gone, at, 1, isWall ? 14 : 22, 1);
-      }
-      const out = new Out();
-      faces(model, boxes, out, at);
-      this.hurt.set(id, { key, blows: n, boxes, out, model });
-      changed = true;
+        const at = this.placeOf(snap);
+        const seen = near(at.x, at.z) && canSee(sim, p, at.x, at.z);
+        const look = this.key(snap.kind, snap.style, snap.age, snap.links, snap.owner);
+        this.hurtTo(tkey, "building", look, this.modelFor(snap.kind, snap.style, snap.age, snap.links, snap.owner), at, n, true, false, seen ? (spec.wall ? 14 : 22) : 0, b.id);
+        if (this.things.has(tkey)) this.hiddenKeys.add(tkey);
+      } else this.hiddenKeys.delete(tkey);
     }
     // things that are gone: a wall or building razed
     for (const [id, old] of this.bs) {
       if (now.has(id)) continue;
       const spec = BUILDINGS[old.kind];
-      const hurt = this.hurt.get(id);
       const at = this.placeOf(old);
-      if (old.progress >= 1 && near(at.x, at.z) && canSee(sim, p, at.x, at.z) && old.kind !== "bridge" && old.kind !== "farm") {
-        // what was left of it
-        const model = hurt?.model ?? this.modelFor(old.kind, old.style, old.age, old.links, old.owner);
-        this.throwBoxes(model, hurt?.boxes ?? model.boxes, at, 1, spec.wall ? 120 : Math.min(420, 120 + spec.w * spec.h * 28), spec.wall ? 1.1 : 1.25);
-      }
-      if (hurt) changed = true;
-      this.hurt.delete(id);
+      this.hiddenKeys.delete(`b${id}`);
+      const razed = old.progress >= 1 && near(at.x, at.z) && canSee(sim, p, at.x, at.z) && old.kind !== "bridge" && old.kind !== "farm";
+      this.breakUp(`b${id}`, this.modelFor(old.kind, old.style, old.age, old.links, old.owner), at, spec.wall ? 120 : Math.min(420, 120 + spec.w * spec.h * 28), spec.wall ? 1.1 : 1.25, razed);
     }
-    for (const id of [...this.hurt.keys()]) if (!hurtNow.has(id) && now.has(id)) { this.hurt.delete(id); changed = true; }
     this.bs = now;
-    this.hurtIds = hurtNow;
-    if (changed) this.rebuildHurt();
   }
 
   /** where a building stands: the middle of its tiles, on the lie of the land (walls on the flat), and which way it faces */
-  private placeOf(b: BSnap): At {
+  private placeOf(b: BSnap): Place {
     const spec = BUILDINGS[b.kind];
     if (b.by === undefined) b.by = spec.wall || spec.bridge ? 0 : this.groundOf(b.tx, b.ty, spec.w, spec.h);
-    return { x: b.tx + spec.w / 2, y: b.by, z: b.ty + spec.h / 2, yaw: spec.wall || spec.bridge ? 0 : topHalf(b.owner) ? Math.PI : 0 };
+    return { x: b.tx + spec.w / 2, y: b.by, z: b.ty + spec.h / 2, yaw: spec.wall || spec.bridge ? 0 : topHalf(b.owner) ? Math.PI : 0, scale: 1 };
   }
 
   private rebuildHurt() {
+    this.dirty = false;
     const out = this.hurtOut;
     out.n = 0;
-    for (const id of this.hurtIds) {
-      const c = this.hurt.get(id);
-      if (c) {
-        out.ensure(c.out.n);
-        out.data.set(c.out.data.subarray(0, c.out.n), out.n);
-        out.n += c.out.n;
-      }
+    this.hiddenKeys.forEach((k) => { if (!this.things.has(k)) this.hiddenKeys.delete(k); });
+    for (const [, t] of this.things) {
+      if (!t.show || t.moving || !t.blows) continue;
+      out.ensure(t.world.n);
+      out.data.set(t.world.data.subarray(0, t.world.n), out.n);
+      out.n += t.world.n;
     }
     this.wallVersion++;
   }
@@ -762,6 +859,7 @@ export class Voxels {
     return Math.max(0, sum / (w * h));
   }
 
+  /** trees, bushes, gold and stone: each load someone takes cuts a few boxes off, and what is left falls when it is used up */
   private watchNodes(sim: Sim, p: PlayerId, near: (x: number, z: number) => boolean) {
     const cells = COLS * ROWS;
     if (this.nodeAmt.length < cells) {
@@ -776,85 +874,98 @@ export class Voxels {
       const was = this.nodeSeen[c] === this.tick - 1;
       this.nodeAmt[c] = n.amount;
       this.nodeSeen[c] = this.tick;
-      if (!was || n.amount >= prev - 0.01 || prev <= 0) continue;
-      if (!canSee(sim, p, n.x + 0.5, n.y + 0.5)) continue;
+      const tkey = `n${n.id}`;
+      const see = canSee(sim, p, n.x + 0.5, n.y + 0.5);
+      const max = Math.max(this.nodeMax.get(n.id) ?? 0, n.amount);
+      this.nodeMax.set(n.id, max);
+      const h1 = hash(n.x, n.y, 1);
+      const yaw = hash(n.x, n.y, 2) * 6.3;
       const x = n.x + 0.5 + (hash(n.x, n.y, 3) - 0.5) * 0.3;
       const z = n.y + 0.5 + (hash(n.x, n.y, 4) - 0.5) * 0.3;
       const y = heightAt(x, z);
-      const yaw = hash(n.x, n.y, 2) * 6.3;
-      const h1 = hash(n.x, n.y, 1);
-      if (n.kind === "wood") {
-        const t = h1 < 0.42 ? 0 : h1 < 0.72 ? 1 : h1 < 0.86 ? 2 : 3;
-        const m = this.treeModel(t);
-        if (n.amount <= 0) this.throwBoxes(m, m.boxes, { x, y, z, yaw }, 1, 150, 1.1);
-        else {
-          // chips off the trunk, and a leaf or two
-          this.chips(x, y + rnd(0.15, 0.4), z, 3, 0.04, PALETTES.trunk!);
-          if (Math.random() < 0.6) this.chips(x, y + rnd(0.5, 0.9), z, 2, 0.045, PALETTES.wood!.slice(3));
-        }
-      } else {
-        const kind = n.kind as "food" | "gold" | "stone";
-        const v = (h1 * 3) | 0;
-        const m = this.nodeModel(kind, v);
-        if (n.amount <= 0) this.throwBoxes(m, m.boxes, { x: n.x + 0.5, y, z: n.y + 0.5, yaw }, 1, 70, 1);
-        else this.chips(n.x + 0.5, y + 0.15, n.y + 0.5, 3, 0.04, PALETTES[kind === "food" ? "food" : kind]!);
+      const grow = n.grew !== undefined && n.amount > 0 ? Math.min(1, 0.2 + (sim.clock - n.grew) / 5) : 1;
+      const wood = n.kind === "wood";
+      const t = h1 < 0.42 ? 0 : h1 < 0.72 ? 1 : h1 < 0.86 ? 2 : 3;
+      const v = (h1 * 3) | 0;
+      const kind = n.kind as "food" | "gold" | "stone";
+      const full = kind === "food" ? 220 : kind === "gold" ? 400 : 340;
+      const model = wood ? this.treeModel(t) : this.nodeModel(kind, v);
+      const at: Place = wood ? { x, y, z, yaw, scale: (0.85 + hash(n.x, n.y, 5) * 0.35) * grow } : { x, y, z, yaw, scale: (0.75 + 0.45 * Math.min(1, n.amount / full)) * grow };
+      if (n.amount <= 0) {
+        this.hiddenKeys.delete(tkey);
+        this.nodeMax.delete(n.id);
+        // used up: what was left of it falls (only when it was just seen going)
+        this.breakUp(tkey, model, at, wood ? 150 : 70, wood ? 1.1 : 1, was && prev > 0 && see);
+        continue;
       }
+      const k = wood ? "tree" : "rock";
+      const nb = Math.min(KINDS[k].max, Math.floor((1 - n.amount / max) / KINDS[k].step));
+      if (nb >= 1 && was) {
+        this.hurtTo(tkey, k, wood ? `t${t}` : `${kind}${v}`, model, at, nb, true, false, see ? (wood ? 6 : 8) : 0, n.id);
+        if (this.things.has(tkey)) this.hiddenKeys.add(tkey);
+      } else if (nb < 1) {
+        this.hiddenKeys.delete(tkey);
+        if (this.things.delete(tkey)) this.dirty = true;
+      } else if (this.things.has(tkey)) this.things.get(tkey)!.seen = this.tick;
     }
   }
 
-  private watchUnits(sim: Sim, p: PlayerId, near: (x: number, z: number) => boolean) {
+  /** boats and rams are cut like buildings; people shed chunks (their arms and legs swing, so they stay smooth until they fall) */
+  private watchUnits(sim: Sim, p: PlayerId, lead: PlayerId, near: (x: number, z: number) => boolean) {
     const now = new Map<number, USnap>();
     for (const u of sim.units) {
       const old = this.us.get(u.id);
-      const snap: USnap = { id: u.id, kind: u.kind, owner: u.owner, x: u.x, y: u.y, hp: u.hp, hitAt: u.hitBy?.at ?? -99, done: old?.done ?? false };
-      if (u.hp <= 0 && !snap.done) {
-        snap.done = true;
-        this.unitBurst(sim, p, snap, near);
-      }
+      const age = ageOf(sim, u.owner);
+      const yaw = Math.atan2(u.fx, u.fy);
+      const snap: USnap = { id: u.id, kind: u.kind, owner: u.owner, x: u.x, y: u.y, hp: u.hp, hitAt: u.hitBy?.at ?? -99, done: old?.done ?? false, style: sim.style[u.owner]!, age, skin: u.id % 3, yaw, onWall: !!u.onWall };
       now.set(u.id, snap);
+      if (u.hp <= 0) {
+        if (!snap.done) {
+          snap.done = true;
+          this.unitBurst(sim, p, snap, near);
+        }
+        continue;
+      }
+      const tkey = `u${u.id}`;
+      const kind: Kind = UNITS[u.kind].naval || u.kind === "ram" ? "boat" : "person";
+      const max = UNITS[u.kind].hp;
+      const n = Math.min(KINDS[kind].max, Math.floor((1 - u.hp / max) / KINDS[kind].step));
+      const shown = near(u.x, u.y) && (u.owner === lead || canSee(sim, p, u.x, u.y));
+      if (n < 1 || !shown) {
+        this.hiddenKeys.delete(tkey);
+        if (this.things.delete(tkey)) this.dirty = true;
+        continue;
+      }
+      const info = this.unitModel(snap);
+      const at = this.unitPlace(snap, info);
+      const look = `${u.kind}${snap.style}${snap.skin}${age}`;
+      this.hurtTo(tkey, info.kind, look, info.model, at, n, info.show, info.show, info.show ? 14 : 5, u.id);
+      if (info.show && this.things.has(tkey)) this.hiddenKeys.add(tkey);
+      else this.hiddenKeys.delete(tkey);
     }
     for (const [id, old] of this.us) {
       if (now.has(id) || old.done) continue;
       // gone from the list: fallen, if it was badly hurt and recently (not just gone into a boat or a building)
       const max = UNITS[old.kind].hp;
+      this.hiddenKeys.delete(`u${id}`);
       if (old.hp <= max * 0.7 && this.clock - old.hitAt < 3) this.unitBurst(sim, p, old, near);
+      else if (this.things.delete(`u${id}`)) this.dirty = true;
     }
     this.us = now;
   }
 
+  private unitPlace(u: USnap, info: { scale: number; lift: number }): Place {
+    const y = info.lift || heightAt(u.x, u.y) + (u.onWall ? 1 : 0);
+    return { x: u.x, y, z: u.y, yaw: u.yaw, scale: info.scale };
+  }
+
+  /** a unit falls: what it still has of its boxes flies, big chunks first */
   private unitBurst(sim: Sim, p: PlayerId, u: USnap, near: (x: number, z: number) => boolean) {
-    if (!near(u.x, u.y) || !canSee(sim, p, u.x, u.y)) return;
-    const spec = UNITS[u.kind];
-    const team = TEAMS[u.owner] ?? NOBODY_TEAM;
-    if (spec.naval || u.kind === "ram") {
-      const y = spec.naval ? WATER_Y : heightAt(u.x, u.y);
-      const pal = PALETTES.boat!;
-      const big = spec.naval ? 1.5 : 1.1;
-      // planks and boards: long thin boxes, and a few blocks
-      for (let k = 0; k < 40; k++) {
-        const c = k % 7 === 0 ? [...team[0], 1] : pal[(Math.random() * pal.length) | 0]!;
-        const plank = k % 3 !== 0;
-        const L = rnd(0.07, 0.16) * big, w = rnd(0.015, 0.03) * big;
-        const blk = rnd(0.03, 0.05) * big;
-        this.throwBox(u.x + rnd(-0.4, 0.4) * big, y + rnd(0.1, 0.5), u.y + rnd(-0.3, 0.3) * big, u.x, u.y, plank ? L : blk, plank ? w : blk, plank ? w * 2 : blk, c, 0.9);
-      }
-      return;
-    }
-    const y = heightAt(u.x, u.y);
-    const skin = SKIN[u.id % 3]!;
-    const cloth = team[0];
-    const dark = rgb("#5a4232");
-    const mount = u.kind === "rider" ? 1.25 : 1;
-    // a little figure of boxes: a head, a body, two arms, two legs
-    const parts: [number, number, number, number, number, number, readonly number[]][] = [
-      [0, 0.58, 0, 0.06, 0.06, 0.06, skin],
-      [0, 0.38, 0, 0.09, 0.12, 0.05, cloth],
-      [-0.14, 0.4, 0, 0.03, 0.1, 0.03, skin], [0.14, 0.4, 0, 0.03, 0.1, 0.03, skin],
-      [-0.045, 0.14, 0, 0.04, 0.14, 0.04, dark], [0.045, 0.14, 0, 0.04, 0.14, 0.04, dark],
-    ];
-    for (const [px, py, pz, hx, hy, hz, c] of parts) this.throwBox(u.x + px * 1.3, y + py * 1.3 * mount, u.y + pz, u.x, u.y, hx * 1.3, hy * 1.3, hz * 1.3, [c[0]! * rnd(0.92, 1.08), c[1]! * rnd(0.92, 1.08), c[2]! * rnd(0.92, 1.08), 1], 0.8);
-    // a little steel or wood from what they carried
-    if (u.kind !== "villager") for (let k = 0; k < 3; k++) this.throwBox(u.x, y + 0.3, u.y, u.x, u.y, 0.015, 0.06, 0.015, [0.7, 0.72, 0.76, 1], 1);
+    const seen = near(u.x, u.y) && canSee(sim, p, u.x, u.y);
+    const info = this.unitModel(u);
+    const naval = !!UNITS[u.kind].naval;
+    this.hiddenKeys.delete(`u${u.id}`);
+    this.breakUp(`u${u.id}`, info.model, this.unitPlace(u, info), naval ? 130 : u.kind === "rider" ? 70 : u.kind === "ram" ? 90 : 45, naval ? 0.9 : 0.8, seen);
   }
 
   // ── flying about ──
@@ -863,7 +974,8 @@ export class Voxels {
     if (dt <= 0) return;
     const bits = this.bits;
     let w = 0;
-    for (let i = 0; i < bits.length; i++) {
+    const n0 = bits.length;
+    for (let i = 0; i < n0; i++) {
       const b = bits[i]!;
       b.age += dt;
       if (b.age >= b.life) continue;
@@ -884,6 +996,18 @@ export class Voxels {
             b.still = true; b.vx = b.vy = b.vz = 0;
             b.wy = b.wx = b.wz = 0;
           } else {
+            // a big piece that lands hard breaks in two across its long way, and the halves fly on
+            const big = Math.max(b.hx, b.hy, b.hz);
+            if (Math.abs(b.vy) > 2.2 && big > 0.045 && b.gen < 2 && bits.length + n0 < MAX_BITS - 200) {
+              const axis = b.hx >= b.hy && b.hx >= b.hz ? "hx" : b.hz >= b.hy ? "hz" : "hy";
+              const half = b[axis] / 2;
+              b[axis] = half;
+              b.gen++;
+              const twin: Bit = { ...b, vx: b.vx + rnd(-1, 1), vz: b.vz + rnd(-1, 1), vy: Math.abs(b.vy) * 0.5, wy: rnd(-8, 8), wx: rnd(-8, 8), age: b.age };
+              if (axis === "hx") { b.x += Math.cos(b.ay) * half; b.z -= Math.sin(b.ay) * half; twin.x -= Math.cos(b.ay) * half; twin.z += Math.sin(b.ay) * half; }
+              else if (axis === "hz") { b.x += Math.sin(b.ay) * half; b.z += Math.cos(b.ay) * half; twin.x -= Math.sin(b.ay) * half; twin.z -= Math.cos(b.ay) * half; }
+              bits.push(twin);
+            }
             b.vy = -b.vy * 0.4; b.vx *= 0.65; b.vz *= 0.65;
             b.wy *= 0.6; b.wx *= 0.6; b.wz *= 0.6;
           }
@@ -891,13 +1015,16 @@ export class Voxels {
       }
       bits[w++] = b;
     }
+    // the new halves pushed on the end after the loop's range are kept too
+    for (let i = n0; i < bits.length; i++) bits[w++] = bits[i]!;
     bits.length = w;
   }
 
-  /** the pieces in flight, ready to draw (call after update) */
+  /** the pieces in flight, and the boats' boxes (which move), ready to draw (call after update) */
   flyingGeometry() {
     const out = this.dust;
     out.n = 0;
+    for (const [, t] of this.things) if (t.show && t.moving && t.blows) emitPlaced(t.local, t.place, out);
     for (const b of this.bits) {
       const left = b.life - b.age;
       const k = left < 0.8 ? Math.max(0, left / 0.8) : 1;
@@ -907,8 +1034,9 @@ export class Voxels {
     return { data: out.data, floats: out.n, verts: out.verts };
   }
 
-  /** the boxes of the hurt buildings */
+  /** the boxes of the hurt things that stand still (buildings, trees, rocks) */
   wallGeometry() {
     return { data: this.hurtOut.data, floats: this.hurtOut.n, verts: this.hurtOut.verts };
   }
 }
+void NO_PLACE;
