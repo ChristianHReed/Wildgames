@@ -47,7 +47,7 @@ export const cutsOf = (kind: string): Cuts | null =>
 export type Region = [number, number, number, number, number, number];
 /** the cell a ray hit, the empty cell in front of it, and which face (axis, outward sign) */
 export type Hit = { cell: [number, number, number]; prev: [number, number, number]; axis: number; sign: number };
-type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number]; cuts?: Cuts; arc?: [number, number, number] };
+type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number]; cuts?: Cuts; arc?: [number, number, number]; slab?: number[] };
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -164,6 +164,7 @@ export class World {
     for (const e of edits) {
       const r = this.toCells(e.box);
       if (e.op === "cut" && e.arc) this.mowArc(e.arc, false);
+      else if (e.op === "cut" && e.slab) this.slashSlab(e.slab, false);
       else if (e.op === "cut") this.breakThings(e.box, false, e.cuts);
       else if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); this.water.wake(r); }
       else { this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS)); this.water.displace(r); }
@@ -366,7 +367,7 @@ export class World {
         const wx = t.at.x + (x * c + z * sn) * sc, wy = t.at.y + y * sc, wz = t.at.z + (-x * sn + z * c) * sc;
         return wx >= b[0]! && wx < b[3]! && wy >= b[1]! && wy < b[4]! && wz >= b[2]! && wz < b[5]! && (!test || test(wx, wy, wz));
       };
-      if (t.field) { if (this.cutField(t, b, lo, hi, inside, fly)) hit = true; continue; }
+      if (t.field) { if (this.cutField(t, b, lo, hi, inside, fly)) { hit = true; this.tagBits(t); } continue; }
       const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
       if (t.brk.blows === blows) continue;
       hit = true;
@@ -378,7 +379,7 @@ export class World {
         this.flying.drop(gone, t.at, 2 * sm, 0.4, [], t.brk.shell);
         if (falling.length) this.flying.drop(falling, t.at, Math.max(0.3, 4 * sm), 1.1, t.brk.fallCaps);
       }
-      t.mesh = thingMesh(t); redo.add(t.home!);
+      t.mesh = thingMesh(t); redo.add(t.home!); this.tagBits(t);
       // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the
       // break box is looked at, unless something fell
       const empty = !t.brk.pieces.length, all = empty || falling.length > 0, rr = u / (t.at.scale ?? 1);
@@ -438,6 +439,62 @@ export class World {
    * crops and flowers are cut through in a thin band a hand above the soil; each stalk cut topples over (a field of
    * single stalks, see stalks.ts) and the stubble stays. True when it reached anything.
    */
+  /**
+   * A sword's slash from the eye along `d` (unit): a blade-thin sheet out to 1.8 m, 140° wide, across the swing
+   * (its normal `n` is the camera's up as you swing). Everything smooth that it crosses is cut through: crops lose
+   * their stalks, trees, fences, the house and the truck are cut and whatever is cut off falls. The ground and
+   * placed blocks are left alone. True when it reached anything.
+   */
+  slash(eye: number[], d: number[], n: number[]) { return this.slashSlab([...eye, ...d, ...n], true); }
+  private slashSlab(sl: number[], fly: boolean) {
+    const [ex, ey, ez, dx, dy, dz, nx, ny, nz] = sl as [number, number, number, number, number, number, number, number, number];
+    const R1 = 1.8, half = Math.max(0.05, this.u * 0.55), cosA = Math.cos(1.22);
+    const b = [ex - R1, ey - R1, ez - R1, ex + R1, ey + R1, ez + R1];
+    const inSheet = (x: number, y: number, z: number) => {
+      const px = x - ex, py = y - ey, pz = z - ez, h = px * nx + py * ny + pz * nz;
+      if (h > half || h < -half) return false;
+      const r = Math.hypot(px, py, pz);
+      return r >= 0.3 && r <= R1 && px * dx + py * dy + pz * dz >= r * cosA && y > heightAt(x, z) + 0.05;
+    };
+    if (!this.breakThings(b, fly, undefined, inSheet)) return false;
+    if (fly) this.edits.push({ op: "cut", box: b, slab: sl.slice() });
+    return true;
+  }
+
+  /** what a thing gives when its cut pieces are gathered */
+  private tagBits(t: Thing) {
+    const name = gatherName(t.kind);
+    // a stalk is one; a lump is worth more the bigger it is (a felled tree's top is a dozen wood, a chip is one)
+    for (const b of this.flying.bits) if (!b.src) { b.src = name; b.amt = b.stick ? 1 : Math.max(1, Math.round(b.r * 4)); }
+  }
+  /**
+   * Pieces that were cut off and have come to rest within reach of the player fly to them and are counted: wood
+   * from trees, wheat, flowers, straw, planks, scrap. Call every frame with the player's feet; returns what
+   * arrived this frame (name → how many).
+   */
+  gather(px: number, py: number, pz: number, dt: number, reach = 3) {
+    const got: Record<string, number> = {}, keep: typeof this.flying.bits = [];
+    for (const b of this.flying.bits) {
+      const g = b as Gatherable;
+      if (b.src && b.still && !g.lie) { g.lie = 1; b.life = Math.max(b.life, b.age + 15); } // cut things lie a while, to be picked up
+      if (b.src && !g.pull && b.still && b.age > 0.6 && Math.hypot(b.x - px, b.z - pz) < reach && Math.abs(b.y - py) < 2.5) {
+        g.pull = 1; b.life = Math.max(b.life, b.age + 3); // it no longer fades where it lies
+      }
+      if (g.pull) {
+        // up in a little arc and in to the chest, faster as it comes, turning
+        g.pull += dt;
+        const tx = px, ty = py + 1.05, tz = pz, dx = tx - b.x, dy = ty - b.y, dz = tz - b.z, d = Math.hypot(dx, dy, dz);
+        const sp = Math.min(d, (2 + g.pull * 9) * dt);
+        b.x += (dx / d) * sp; b.z += (dz / d) * sp; b.y += (dy / d) * sp + Math.max(0, 0.5 - g.pull) * 3 * dt;
+        b.ay += 7 * dt; b.ax += 3 * dt;
+        if (d < 0.35 || g.pull > 2.5) { got[b.src!] = (got[b.src!] ?? 0) + (b.amt ?? 1); this.flying.tris -= b.t.length / 7 / 3; continue; }
+      }
+      keep.push(b);
+    }
+    this.flying.bits = keep;
+    return got;
+  }
+
   mow(x: number, z: number, yaw: number) { return this.mowArc([x, z, yaw], true); }
   private mowArc([x, z, yaw]: [number, number, number], fly: boolean) {
     const R0 = 0.35, R1 = 1.6, HALF_ARC = 0.95, TALL = Math.max(0.12, this.u * 1.2), fx = -Math.sin(yaw), fz = -Math.cos(yaw), cosA = Math.cos(HALF_ARC);
@@ -549,6 +606,18 @@ export class World {
     for (const ch of this.chunks) { boxes += ch.m.boxes.length; tris += ch.mesh.length / 21; cells += ch.occ.length; }
     return { chunks: this.chunks.length, boxes, tris, cellsMB: cells / 1e6, floorCm: Math.round(this.u * 100), buildMs: Math.round(this.buildMs) };
   }
+}
+
+type Gatherable = { pull?: number; lie?: number };
+/** what a kind of thing gives when gathered */
+function gatherName(kind: string) {
+  if (/^(spruce|oak|birch)/.test(kind)) return "Wood";
+  if (/^wheat/.test(kind)) return "Wheat";
+  if (/^meadow/.test(kind)) return "Flowers";
+  if (/^melon/.test(kind)) return "Melons";
+  if (/^hay/.test(kind)) return "Straw";
+  if (/^truck/.test(kind)) return "Scrap";
+  return "Planks";
 }
 
 /** a region as a ghost: its twelve edges as thin bars (7 floats/vertex), so it marks the spot without hiding it */
