@@ -91,7 +91,7 @@ export class World {
       const dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / du) + 1) as [number, number, number];
       if (part.smooth && !part.cellsOnly) {
         let sh = shells.get(part);
-        if (!sh) { sh = shellOf(part.tris, u); shells.set(part, sh); }
+        if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); shells.set(part, sh); }
         const brk = new Breakable(sh);
         this.things.push({ brk, at, lo, hi, mesh: new Float32Array(0), home: null });
       }

@@ -611,7 +611,7 @@ function main() {
 
   refresh();
   render();
-  const api = { world, player, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, get draft() { return draft; },
+  const api = { world, player, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
   Object.assign(window, { __farm: api, __ready: true });
