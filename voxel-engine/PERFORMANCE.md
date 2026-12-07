@@ -62,7 +62,7 @@ Triangles by kind at 10 cm: spruces ~188k, birches ~142k, ground ~88k, meadow ~6
 - **Drawing**: the truck and three bales are ~3.1k smooth triangles while whole. A hurt thing draws from its pieces plus caps, so the truck grows to ~7–10k triangles after a few hits. All smooth things share one buffer, which is re-uploaded only when one changes.
 - **A hit** takes ~10–15 ms in the browser (blowIn ~1 ms, collapse ~1 ms, surface with caps ~4 ms, plus placing it in the world and the occupancy/AO update). `surface()` rebuilds every cap each time, so it grows with the cut. If big cuts get slow, cache caps per cut cube and redo only the new ones and their neighbours.
 - **Inside of a shell** (`prepare`, a 1/3-piece grid flooded from outside) costs ~80 ms for the truck, once per shell at build time.
-- **Flying cubes**: 12 triangles each, capped by `Chunks.maxTris` (30k) and `maxBits` (1500).
+- **Falling pieces**: a broken part falls as one lump with its real surface, then breaks into parts where it lands. Capped by `Chunks.maxTris` (60k) and `maxBits` (1500). Felling the yard oak drops a ~2.8k triangle crown that becomes ~380 bits and up to ~7k triangles; a step costs under 1 ms in Node.
 
 ## Everything smooth (the farm's things are shells, only ground and placed pieces are grid voxels)
 Measured in Node 22 (`npm run stats`):
@@ -73,8 +73,9 @@ Measured in Node 22 (`npm run stats`):
 | 20 cm | ~373k | 4.5 MB | ~1.0 s |
 | 40 cm | ~351k | 0.6 MB | ~0.5 s |
 
-Smooth triangles don't shrink on coarser grids. Triangles by kind at 10 cm: birches ~148k, ground ~88k, meadow ~75k, wheat ~66k (a height-map surface, not boxes), melons ~59k, oaks ~21k, spruces ~14k, house ~10k.
+Smooth triangles don't shrink on coarser grids. Triangles by kind at 10 cm: birches ~148k, ground ~88k, meadow ~75k, wheat ~66k (a height-map surface, not boxes; now single stalks, see below), melons ~59k, oaks ~21k, spruces ~14k, house ~10k.
 - **A hit** costs ~20–35 ms on the house and ~20 ms on a tree, in Node. That covers the cut, the support check, the caps (only the changed ones are redone), and re-assembling the chunk's mesh. Felling a whole tree costs ~0.3 s, because the canopy falls and every cell of it is cleared. Phones will be slower. Ideas: keep the support grid between hits, and split a chunk's mesh into voxel and smooth buffers so a hit uploads less.
+- **Single wheat stalks and a straw bale** (this step): each stalk is a 3-sided stem plus a pointed ear, 13 triangles, about 50 a square metre, so the field is ~169k triangles (was ~66k). The three round bales are rolled from straw stalks, ~11k triangles each. The total at 10 cm is ~625k triangles. Hidden-surface culling is the next lever.
 - **A shell's inside** is worked out on its first hit. Big shells (the house, the truck) are worked out after loading, one per 50 ms (`World.warm`). A big shell uses one tiny cube per grid cell instead of 3x3x3, so the house's grid is 0.2M cells rather than 5.8M.
 - **Cells**: a smooth thing's cells are occupancy 3 (solid) or 4 (walk-through). After a hit, a cell empties once nothing of its thing is left within one cell of it (`Breakable.stuffNear`).
 

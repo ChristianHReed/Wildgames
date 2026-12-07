@@ -103,7 +103,9 @@ const unKey = (key: number) => [Math.floor(key / 1048576) - 512, (Math.floor(key
 type Sol = {
   /** tiny cubes across one smallest piece (3, or 1 for big things, to keep the grid small) */
   sub: number;
-  g: number; ox: number; oy: number; oz: number; nx: number; ny: number; nz: number; solid: Uint8Array; rgb: Uint8Array;
+  g: number; ox: number; oy: number; oz: number; nx: number; ny: number; nz: number; solid: Uint8Array;
+  /** each tiny cube's colour, as an index into `pal` (r, g, b 0..255 a colour), so the grid is 2 bytes a cube */
+  col: Uint8Array; pal: number[];
   /** the same at the size of the smallest pieces, and the lowest layer (the ground) */
   cs: Uint8Array; cnx: number; cny: number; cnz: number; cx0: number; cy0: number; cz0: number; minj: number;
 };
@@ -147,17 +149,25 @@ export function prepare(shell: Shell) { solidOf(shell); }
 function solidOf(shell: Shell): Sol {
   if (shell.sol) return shell.sol;
   const b = shell.base, sm = shell.smin, { lo, hi } = shell;
+  // up to three tiny cubes across a smallest piece, so cut faces follow thin trunks and stalks closely; bigger
+  // things use two or one, to keep the grid under 2.5M cubes (5 MB)
   const vol = ((hi[0]! - lo[0]! + 2 * sm) * (hi[1]! - lo[1]! + 2 * sm) * (hi[2]! - lo[2]! + 2 * sm)) / sm ** 3;
-  const sub = vol * 27 > 1.5e6 ? 1 : 3, g = sm / sub;
+  const sub = vol * 27 <= 2.5e6 ? 3 : vol * 8 <= 2.5e6 ? 2 : 1, g = sm / sub;
   const ox = Math.floor(lo[0]! / sm) * sm - sm, oy = Math.floor(lo[1]! / sm) * sm - sm, oz = Math.floor(lo[2]! / sm) * sm - sm;
   const nx = Math.ceil((hi[0]! - ox) / g) + 3, ny = Math.ceil((hi[1]! - oy) / g) + 3, nz = Math.ceil((hi[2]! - oz) / g) + 3, total = nx * ny * nz;
-  const skin = new Uint8Array(total), rgb = new Uint8Array(total * 3);
+  const skin = new Uint8Array(total), col = new Uint8Array(total), pal: number[] = [0, 0, 0], ix = new Map<number, number>();
+  const colour = (r: number, gg: number, bb: number) => {
+    const key = (r << 16) | (gg << 8) | bb;
+    let n = ix.get(key);
+    if (n === undefined) { n = pal.length / 3 < 256 ? pal.length / 3 : 0; if (n) { pal.push(r, gg, bb); ix.set(key, n); } }
+    return n;
+  };
   const mark = (x: number, y: number, z: number, t: number) => {
     const i = Math.floor((x - ox) / g), j = Math.floor((y - oy) / g), k = Math.floor((z - oz) / g);
     if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return;
     const q = (j * nz + k) * nx + i;
     if (skin[q]) return;
-    skin[q] = 1; rgb[q * 3] = Math.round(b[t + 3]! * 255); rgb[q * 3 + 1] = Math.round(b[t + 4]! * 255); rgb[q * 3 + 2] = Math.round(b[t + 5]! * 255);
+    skin[q] = 1; col[q] = colour(Math.round(b[t + 3]! * 255), Math.round(b[t + 4]! * 255), Math.round(b[t + 5]! * 255));
   };
   for (let t = 0; t + V * 3 <= b.length; t += V * 3) {
     const d = (p: number, q: number) => Math.hypot(b[t + p]! - b[t + q]!, b[t + p + 1]! - b[t + q + 1]!, b[t + p + 2]! - b[t + q + 2]!);
@@ -168,18 +178,25 @@ function solidOf(shell: Shell): Sol {
     }
   }
   // what the open air reaches is outside; the skin and the hollow it closes in are the stuff of the thing
-  const air = new Uint8Array(total), st: number[] = [];
-  const push = (x: number, y: number, z: number) => { const q = (y * nz + z) * nx + x; if (!skin[q] && !air[q]) { air[q] = 1; st.push(q); } };
+  const air = new Uint8Array(total);
+  let st = new Int32Array(1 << 16), sp = 0;
+  const push = (x: number, y: number, z: number) => {
+    const q = (y * nz + z) * nx + x;
+    if (skin[q] || air[q]) return;
+    air[q] = 1;
+    if (sp === st.length) { const bigger = new Int32Array(st.length * 2); bigger.set(st); st = bigger; }
+    st[sp++] = q;
+  };
   for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) { push(0, y, z); push(nx - 1, y, z); }
   for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { push(x, y, 0); push(x, y, nz - 1); }
   for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { push(x, 0, z); push(x, ny - 1, z); }
-  while (st.length) {
-    const q = st.pop()!, x = q % nx, z = ((q / nx) | 0) % nz, y = (q / (nx * nz)) | 0;
+  while (sp) {
+    const q = st[--sp]!, x = q % nx, z = ((q / nx) | 0) % nz, y = (q / (nx * nz)) | 0;
     if (x > 0) push(x - 1, y, z); if (x < nx - 1) push(x + 1, y, z);
     if (z > 0) push(x, y, z - 1); if (z < nz - 1) push(x, y, z + 1);
     if (y > 0) push(x, y - 1, z); if (y < ny - 1) push(x, y + 1, z);
   }
-  const solid = new Uint8Array(total);
+  const solid = new Uint8Array(total), darker = new Map<number, number>();
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
     const q = (j * nz + k) * nx + i;
     if (air[q]) continue;
@@ -189,7 +206,11 @@ function solidOf(shell: Shell): Sol {
     let src = -1;
     for (let y = j + 1; y < ny && src < 0; y++) if (skin[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
     for (let y = j - 1; y >= 0 && src < 0; y--) if (skin[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
-    if (src >= 0) for (let c = 0; c < 3; c++) rgb[q * 3 + c] = Math.round(rgb[src * 3 + c]! * 0.78);
+    if (src < 0) continue;
+    const c = col[src]!;
+    let d = darker.get(c);
+    if (d === undefined) { d = colour(Math.round(pal[c * 3]! * 0.78), Math.round(pal[c * 3 + 1]! * 0.78), Math.round(pal[c * 3 + 2]! * 0.78)); darker.set(c, d); }
+    col[q] = d;
   }
   const cnx = Math.ceil(nx / sub), cny = Math.ceil(ny / sub), cnz = Math.ceil(nz / sub), cs = new Uint8Array(cnx * cny * cnz);
   let minj = cny;
@@ -198,19 +219,19 @@ function solidOf(shell: Shell): Sol {
     cs[(cj * cnz + Math.floor(k / sub)) * cnx + Math.floor(i / sub)] = 1;
     minj = Math.min(minj, cj);
   }
-  shell.sol = { sub, g, ox, oy, oz, nx, ny, nz, solid, rgb, cs, cnx, cny, cnz, cx0: Math.round(ox / sm), cy0: Math.round(oy / sm), cz0: Math.round(oz / sm), minj };
+  shell.sol = { sub, g, ox, oy, oz, nx, ny, nz, solid, col, pal, cs, cnx, cny, cnz, cx0: Math.round(ox / sm), cy0: Math.round(oy / sm), cz0: Math.round(oz / sm), minj };
   return shell.sol;
 }
 
 /** the flat faces that close the cut: wherever the thing's stuff meets a smallest cube that has been knocked off */
-function capsOf(shell: Shell, cut: Set<number>, out: number[], keys: Iterable<number> = cut) {
+function capsOf(shell: Shell, cut: Set<number>, out: number[], keys: Iterable<number> = cut, only?: (i: number, j: number, k: number) => boolean) {
   const sol = solidOf(shell), sm = shell.smin, g = sol.g, S = sol.sub, dims = [sol.nx, sol.ny, sol.nz], origin = [sol.ox, sol.oy, sol.oz];
   const at = (i: number, j: number, k: number) => (j * sol.nz + k) * sol.nx + i;
   for (const key of keys) {
     const ci = unKey(key);
     for (let axis = 0; axis < 3; axis++) for (const dir of [-1, 1]) {
       const nc = ci.slice(); nc[axis]! += dir;
-      if (cut.has(cellKey(nc[0]!, nc[1]!, nc[2]!))) continue;
+      if (cut.has(cellKey(nc[0]!, nc[1]!, nc[2]!)) || (only && !only(nc[0]!, nc[1]!, nc[2]!))) continue;
       // the neighbour's layer of tiny cubes next to the cut, and the shared plane
       const layer = dir > 0 ? (ci[axis]! + 1) * S - Math.round(origin[axis]! / g) : ci[axis]! * S - 1 - Math.round(origin[axis]! / g);
       const plane = (dir > 0 ? ci[axis]! + 1 : ci[axis]!) * sm, ta = (axis + 1) % 3, tb = (axis + 2) % 3;
@@ -223,13 +244,13 @@ function capsOf(shell: Shell, cut: Set<number>, out: number[], keys: Iterable<nu
           if (idx.some((v, n) => v < 0 || v >= dims[n]!)) { a++; continue; }
           const q = at(idx[0]!, idx[1]!, idx[2]!);
           if (!sol.solid[q]) { a++; continue; }
-          const r = sol.rgb[q * 3]!, gg = sol.rgb[q * 3 + 1]!, bb = sol.rgb[q * 3 + 2]!;
+          const c0 = sol.col[q]!, r = sol.pal[c0 * 3]!, gg = sol.pal[c0 * 3 + 1]!, bb = sol.pal[c0 * 3 + 2]!;
           let a1 = a + 1; // along a run of the same stuff
           while (a1 < S) {
             idx[ta] = base[ta]! + a1;
             if (idx[ta]! >= dims[ta]!) break;
             const q2 = at(idx[0]!, idx[1]!, idx[2]!);
-            if (!sol.solid[q2] || sol.rgb[q2 * 3] !== r || sol.rgb[q2 * 3 + 1] !== gg || sol.rgb[q2 * 3 + 2] !== bb) break;
+            if (!sol.solid[q2] || sol.col[q2] !== c0) break;
             a1++;
           }
           const u0 = ci[ta]! * sm + (a * sm) / S, u1 = ci[ta]! * sm + (a1 * sm) / S, w0 = ci[tb]! * sm + (b * sm) / S, w1 = w0 + sm / S;
@@ -263,6 +284,8 @@ export class Breakable {
     return true;
   }
   blows = 0;
+  /** after collapse(): the faces (own space) that close the falling part where it was cut off, to fall with it */
+  fallCaps: number[] = [];
   constructor(readonly shell: Shell) { this.pieces = shell.pieces.slice(); }
   get whole() { return this.blows === 0; }
 
@@ -327,7 +350,15 @@ export class Breakable {
       // (a piece with none of the thing in it, only skin on its edge, goes with what it touches: it stays)
       (!held && any ? falling : keep).push(p);
     }
+    this.fallCaps = [];
     if (!falling.length) return falling;
+    const falls = (i: number, j: number, k: number) => {
+      i -= cx0; j -= cy0; k -= cz0;
+      if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) return false;
+      const q = at3(i, j, k);
+      return !!cs[q] && !reached[q];
+    };
+    capsOf(this.shell, this.cut, this.fallCaps, this.cut, falls);
     for (let k = 0; k < cnz; k++) for (let j = 0; j < cny; j++) for (let i = 0; i < cnx; i++) {
       const q = at3(i, j, k);
       if (cs[q] && !reached[q]) this.addCut(cellKey(i + cx0, j + cy0, k + cz0));
@@ -428,6 +459,8 @@ type Bit = {
   t: Float32Array; r: number; age: number; life: number; still: boolean;
   /** how many times it has split */
   gen: number;
+  /** a lump that falls whole: the parts (in its own frame, like t) it breaks into when it hits the ground */
+  parts?: Float32Array[];
 };
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 
@@ -447,7 +480,7 @@ function turn(b: { ay: number; ax: number; az: number }, x: number, y: number, z
 export class Chunks {
   bits: Bit[] = [];
   tris = 0;
-  constructor(public ground: (x: number, z: number) => number = () => 0, public waterY = -Infinity, public maxBits = 1500, public maxTris = 30000, public gravity = 11) {}
+  constructor(public ground: (x: number, z: number) => number = () => 0, public waterY = -Infinity, public maxBits = 1500, public maxTris = 60000, public gravity = 11) {}
 
   /**
    * Throw pieces (own space) from where a thing stands; `want` caps how many go (the ones that do grow to match).
@@ -476,6 +509,83 @@ export class Chunks {
         r = Math.max(r, Math.abs(w[i]!), Math.abs(w[i + 1]!), Math.abs(w[i + 2]!));
       }
       this.fling(w, mx, my, mz, at.x, at.z, r, speed * rnd(0.7, 1.3), life);
+    }
+  }
+
+  /**
+   * Let pieces (own space) fall as ONE lump that breaks apart where it hits the ground: into clusters about
+   * `cluster` across, which can split again if they land hard. `extra` is more surface (own space) to carry,
+   * such as the faces that close the cut. `spin` tips it as it falls.
+   */
+  drop(pieces: Piece[], at: Place, cluster: number, spin = 0.8, extra: ArrayLike<number> = [], life = rnd(4, 5.5)) {
+    if (!pieces.length && !extra.length) return;
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale ?? 1, groups = new Map<number, number[]>();
+    const add = (src: ArrayLike<number>, from: number, to: number, key: number) => {
+      let g = groups.get(key);
+      if (!g) { g = []; groups.set(key, g); }
+      for (let i = from; i < to; i += V) {
+        const lx = src[i]! * s, lz = src[i + 2]! * s;
+        g.push(at.x + lx * c + lz * sn, at.y + src[i + 1]! * s, at.z - lx * sn + lz * c, src[i + 3]!, src[i + 4]!, src[i + 5]!, src[i + 6]!);
+      }
+    };
+    const keyAt = (x: number, y: number, z: number) => cellKey(Math.floor(x / cluster), Math.floor(y / cluster), Math.floor(z / cluster));
+    for (const p of pieces) add(p.t, 0, p.t.length, keyAt(p.x + p.s / 2, p.y + p.s / 2, p.z + p.s / 2));
+    for (let i = 0; i + V * 3 <= extra.length; i += V * 3)
+      add(extra, i, i + V * 3, keyAt((extra[i]! + extra[i + V]! + extra[i + V * 2]!) / 3, (extra[i + 1]! + extra[i + V + 1]! + extra[i + V * 2 + 1]!) / 3, (extra[i + 2]! + extra[i + V + 2]! + extra[i + V * 2 + 2]!) / 3));
+    let n = 0, mx = 0, my = 0, mz = 0;
+    for (const g of groups.values()) for (let i = 0; i < g.length; i += V) { mx += g[i]!; my += g[i + 1]!; mz += g[i + 2]!; n++; }
+    if (!n) return;
+    mx /= n; my /= n; mz /= n;
+    const parts: Float32Array[] = [], t = new Float32Array(n * V);
+    let o = 0, r = 0;
+    for (const g of groups.values()) {
+      const f = new Float32Array(g);
+      for (let i = 0; i < f.length; i += V) {
+        f[i] = f[i]! - mx; f[i + 1] = f[i + 1]! - my; f[i + 2] = f[i + 2]! - mz;
+        r = Math.max(r, Math.abs(f[i]!), Math.abs(f[i + 1]!), Math.abs(f[i + 2]!));
+      }
+      parts.push(f); t.set(f, o); o += f.length;
+    }
+    this.makeRoom(n / 3);
+    this.tris += n / 3;
+    this.bits.push({ x: mx, y: my, z: mz, t, r, vx: rnd(-0.2, 0.2), vz: rnd(-0.2, 0.2), vy: 0, ay: 0, ax: 0, az: 0,
+      wy: rnd(-0.3, 0.3) * spin, wx: rnd(-1, 1) * spin, wz: rnd(-1, 1) * spin, age: 0, life, still: false, gen: 0, parts: parts.length > 1 ? parts : undefined });
+  }
+
+  /** the lowest point of a bit as it is turned now (sampled, for big lumps) */
+  private lowest(b: Bit) {
+    const t = b.t, n = t.length / V, step = Math.max(1, Math.floor(n / 400)) * V, o = [0, 0, 0];
+    let lo = Infinity;
+    for (let i = 0; i < t.length; i += step) { turn(b, t[i]!, t[i + 1]!, t[i + 2]!, o); lo = Math.min(lo, o[1]!); }
+    return lo;
+  }
+
+  /** a lump hits the ground: it becomes its parts, each going on from where it is, a little apart */
+  private shatter(b: Bit, out: Bit[]) {
+    const o = [0, 0, 0], q = [0, 0, 0];
+    for (const p of b.parts!) {
+      let cx = 0, cy = 0, cz = 0, r = 0;
+      const n = p.length / V, w = new Float32Array(p.length);
+      for (let i = 0; i < p.length; i += V) {
+        turn(b, p[i]!, p[i + 1]!, p[i + 2]!, o);
+        w[i] = o[0]!; w[i + 1] = o[1]!; w[i + 2] = o[2]!; w[i + 3] = p[i + 3]!; w[i + 4] = p[i + 4]!; w[i + 5] = p[i + 5]!; w[i + 6] = p[i + 6]!;
+        cx += o[0]!; cy += o[1]!; cz += o[2]!;
+      }
+      cx /= n; cy /= n; cz /= n;
+      for (let i = 0; i < w.length; i += V) { w[i] = w[i]! - cx; w[i + 1] = w[i + 1]! - cy; w[i + 2] = w[i + 2]! - cz; r = Math.max(r, Math.abs(w[i]!), Math.abs(w[i + 1]!), Math.abs(w[i + 2]!)); }
+      // (already turned, so it starts unturned)
+      q[0] = cx; q[1] = cy; q[2] = cz;
+      const out2 = Math.hypot(cx, cz) || 1, push = rnd(0.4, 1.4);
+      out.push({ x: b.x + cx, y: b.y + cy, z: b.z + cz, t: w, r, vx: b.vx * 0.3 + (cx / out2) * push, vz: b.vz * 0.3 + (cz / out2) * push, vy: rnd(0.8, 2.2),
+        ay: 0, ax: 0, az: 0, wy: rnd(-4, 4), wx: rnd(-4, 4), wz: rnd(-4, 4), age: 0, life: rnd(3, 4.5), still: false, gen: 1 });
+    }
+  }
+
+  private makeRoom(tris: number) {
+    if (this.tris + tris > this.maxTris || this.bits.length >= this.maxBits) {
+      // the ones with the least time left give way
+      this.bits.sort((a, b) => a.life - a.age - (b.life - b.age));
+      while (this.bits.length && (this.tris + tris > this.maxTris || this.bits.length >= this.maxBits)) this.tris -= this.bits.shift()!.t.length / V / 3;
     }
   }
 
@@ -533,6 +643,10 @@ export class Chunks {
         let ground = this.ground(b.x, b.z);
         const wet = ground < this.waterY;
         if (wet) ground = this.waterY - 0.04;
+        if (b.parts) { // a lump: it breaks up where its lowest point meets the ground
+          if (b.y + this.lowest(b) <= ground) { this.shatter(b, next); continue; }
+          next.push(b); continue;
+        }
         const low = ground + b.r * 0.6;
         if (b.y < low) {
           b.y = low;
