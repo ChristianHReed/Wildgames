@@ -182,7 +182,10 @@ void main(){
   float h0 = vnoise(q * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise(q * 5.1 - t * vec2(0.4, 0.7));
   float hx = vnoise((q + vec2(e, 0.0)) * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise((q + vec2(e, 0.0)) * 5.1 - t * vec2(0.4, 0.7));
   float hz = vnoise((q + vec2(0.0, e)) * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise((q + vec2(0.0, e)) * 5.1 - t * vec2(0.4, 0.7));
+  // colour carries the face normal; alpha is 1 - how fast it runs (1 still, 0.1 falling)
+  vec3 fn = normalize(vCol.rgb * 2.0 - 1.0); float flow = 1.0 - vCol.a;
   vec3 n = normalize(vec3((h0 - hx) * 0.9, 1.0, (h0 - hz) * 0.9));
+  if (fn.y < 0.5) n = normalize(fn + vec3(h0 - hx, 0.0, h0 - hz) * 0.6); // a side: a curtain of falling water
   vec3 v = normalize(vW - uEye), r = reflect(v, n);
   float fres = 0.03 + 0.97 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
   vec4 L = uLight * vec4(vW, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
@@ -190,6 +193,12 @@ void main(){
   vec3 body = vec3(0.004, 0.19, 0.17) * (0.45 + 0.55 * sh);
   vec3 col = mix(body, sky(r) * 0.9, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
   float alpha = mix(0.7, 0.96, fres);
+  if (flow > 0.05) { // running water: white streaks that slide down (sides) or along (tops)
+    vec2 sq = fn.y < 0.5 ? vec2(dot(vW.xz, fn.zx * vec2(1.0, -1.0)) * 9.0, vW.y * 2.5 + t * 3.5) : q * 6.0 + t * vec2(0.9, 0.6);
+    float foam = smoothstep(0.55, 0.9, vnoise(sq) * 0.7 + vnoise(sq * 2.3) * 0.5);
+    col = mix(col, vec3(0.85, 0.92, 0.95) * (0.6 + 0.4 * sh), foam * flow);
+    alpha = max(alpha, mix(alpha, 0.95, foam * flow));
+  }
   o = vec4(toScreen(haze(col, vW)), alpha);
 }`;
 
@@ -287,7 +296,7 @@ function main() {
     world.aoDirty.length = 0;
   };
   uploadAO();
-  let waterDraw = makeDraw(world.waterMesh(), []);
+  let waterDraw = makeDraw(world.waterMesh(), []), waterMeshT = 0;
   const SM = 4096, depth = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, depth);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SM, SM);
@@ -595,6 +604,9 @@ function main() {
       player.update(dt, inp);
       updateGhost();
     }
+    // water: a few cellular steps a frame while anything runs; its mesh at most ~12 times a second
+    world.water.update(dt);
+    if (world.water.changed && t - waterMeshT > 80) { waterMeshT = t; setMesh(waterDraw, world.waterMesh()); }
     if (world.debris.bits.length) { world.debris.step(dt); setMesh(debrisDraw, world.debris.mesh().floats); }
     else if (debrisDraw.count) setMesh(debrisDraw, new Float32Array(0));
     if (world.flying.bits.length) {
@@ -617,6 +629,8 @@ function main() {
     /** cut smooth things in a box in metres, leaving the ground alone (tools such as an axe or a scythe) */
     cut: (box: number[]) => { world.cut(box); sync(); },
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
+    /** run the water for `n` steps and show it (for tests) */
+    water: (n: number) => { for (let k = 0; k < n && world.water.active.size; k++) world.water.step(); setMesh(waterDraw, world.waterMesh()); render(); return world.water.active.size; },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
   Object.assign(window, { __farm: api, __ready: true });
   const warm = () => { if (world.warm()) setTimeout(warm, 50); }; // big smooth things, ready before their first hit

@@ -26,7 +26,7 @@ It shows a farmhouse beside a forest, a pickup truck, a wheat field and a waterm
 | Grid (minimum piece size) | [ / ] or the Grid button: 10, 20 or 40 cm | Grid button |
 | Overview camera | F or the Overview button (drag to orbit, right-drag to pan, scroll or pinch to zoom) | Overview button |
 
-**Look.** Sky with drifting clouds and sun glow, warm sun with soft shadows, ambient light occluded by the voxels around each face (a coarse 3D occupancy texture, at least 20 cm a cell, updated on every edit), a slight per-cell shade so surfaces read as textured, aerial haze, filmic tone mapping, and a clear pond whose bed shows through rippling water. Phones render at no more than 2× pixel density; `?scale=0.75` lowers it further.
+**Look.** Sky with drifting clouds and sun glow, warm sun with soft shadows, ambient light occluded by the voxels around each face (a coarse 3D occupancy texture, at least 20 cm a cell, updated on every edit), a slight per-cell shade so surfaces read as textured, aerial haze, filmic tone mapping, and a clear pond whose bed shows through rippling water. The water flows: dig a hole or trench next to the pond and it runs in (white, falling) and the pond levels out. Phones render at no more than 2× pixel density; `?scale=0.75` lowers it further.
 
 Changing the grid rebuilds the world at the new size and replays your edits on it. Crops can be walked through but still cut. Each part of the farm is authored at a detail that is a whole number of cells: trees at 20 cm, everything else at the grid size. `?floor=0.2` starts at a given grid, `?view=orbit` opens in the overview, and `?yaw=&pitch=&dist=&tx=&tz=` set its camera. The bar at the bottom shows chunks, boxes, triangles (total and in view), build time and frame rate.
 
@@ -51,6 +51,7 @@ The farm test imports `voxelcore.ts` directly, so `npm run build` after any engi
 | `farm/farm-scene.ts` | Describes the farm: each kind of thing is a triangle list (parts: solid or not, walk-through or not, detail, largest grid it shows on) plus where its copies stand; the ground is a height and colour function. Also lists the colours that sway in the wind |
 | `farm/viewer.ts` | WebGL2 app: sky pass, one mesh per chunk with view culling, flat normals from screen derivatives, soft sun shadows (map redrawn only when the world changes), voxel AO, haze, water, wind sway in the vertex shader, ghost preview, controls |
 | `farm/world.ts` | The one voxel world: builds the chunks, grid ray picking, snap-and-stretch regions, break and place (carve, add a box, re-mesh), edit replay |
+| `farm/water.ts` | Water as a cellular fluid on the world grid: each open cell holds 0 to 1 of water. Only cells next to a change are stepped (falls down, then spreads to lower side cells; every few steps a moving pool surface is made flat at once, since side flow alone evens out slowly). Dig next to the pond and it runs in and levels out; a block set in water pushes it up. Water is never lost. Meshed as tops, sides and falling curtains for the water shader |
 | `farm/player.ts` | First-person walker: collision, gravity, jump, step-up |
 | `farm/stats.ts` | Prints world stats at each grid size |
 | `index.html` | The built app (generated) |
