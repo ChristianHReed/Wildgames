@@ -243,6 +243,44 @@ function capsOf(shell: Shell, cut: Set<number>, out: number[], keys: Iterable<nu
   }
 }
 
+/**
+ * A piece as a solid chunk of the thing: its own bit of the real surface (curves and slants stay as they are),
+ * closed by flat sides where it was cut out of the thing's stuff. So a broken-off piece of a round bale is a
+ * wedge with a curved back, not a cube.
+ */
+export function chunkOf(shell: Shell, p: Piece): number[] {
+  const sol = solidOf(shell), g = sol.g, dims = [sol.nx, sol.ny, sol.nz], origin = [sol.ox, sol.oy, sol.oz], corner0 = [p.x, p.y, p.z];
+  const N = Math.max(1, Math.round(p.s / g)), out = Array.from(p.t);
+  for (let axis = 0; axis < 3; axis++) for (const dir of [-1, 1]) {
+    const ta = (axis + 1) % 3, tb = (axis + 2) % 3, plane = corner0[axis]! + (dir > 0 ? p.s : 0);
+    const idx = [0, 0, 0], start = corner0.map((v, n) => Math.round((v - origin[n]!) / g));
+    idx[axis] = start[axis]! + (dir > 0 ? N - 1 : 0); // the piece's own layer of tiny cubes along this side
+    for (let b = 0; b < N; b++) {
+      let a = 0;
+      while (a < N) {
+        idx[ta] = start[ta]! + a; idx[tb] = start[tb]! + b;
+        const q = idx.every((v, n) => v >= 0 && v < dims[n]!) ? (idx[1]! * sol.nz + idx[2]!) * sol.nx + idx[0]! : -1;
+        if (q < 0 || !sol.solid[q]) { a++; continue; }
+        const r = sol.rgb[q * 3]!, gg = sol.rgb[q * 3 + 1]!, bb = sol.rgb[q * 3 + 2]!;
+        let a1 = a + 1;
+        while (a1 < N) {
+          idx[ta] = start[ta]! + a1;
+          if (idx[ta]! >= dims[ta]!) break;
+          const q2 = (idx[1]! * sol.nz + idx[2]!) * sol.nx + idx[0]!;
+          if (!sol.solid[q2] || sol.rgb[q2 * 3] !== r || sol.rgb[q2 * 3 + 1] !== gg || sol.rgb[q2 * 3 + 2] !== bb) break;
+          a1++;
+        }
+        const u0 = corner0[ta]! + a * g, u1 = corner0[ta]! + a1 * g, w0 = corner0[tb]! + b * g, w1 = w0 + g;
+        const c = (u: number, w: number) => { const v = [0, 0, 0]; v[axis] = plane; v[ta] = u; v[tb] = w; return v; };
+        const A = c(u0, w0), B = c(u1, w0), C = c(u1, w1), D = c(u0, w1);
+        for (const v of [A, B, C, A, C, D]) out.push(v[0]!, v[1]!, v[2]!, r / 255, gg / 255, bb / 255, 1);
+        a = a1;
+      }
+    }
+  }
+  return out;
+}
+
 // ── a breakable thing ──
 
 /**
@@ -451,16 +489,17 @@ export class Chunks {
 
   /**
    * Throw pieces (own space) from where a thing stands; `want` caps how many go (the ones that do grow to match).
-   * `cubes` throws each as a solid cube of its own size in its main colour (it breaks like voxels), else as
-   * the bit of smooth surface it holds.
+   * `cubes` throws each as a solid cube of its own size in its main colour (it breaks like voxels). A shell
+   * there throws each as a solid chunk shaped like the thing (its real surface, closed by flat cut sides; see
+   * `chunkOf`). Otherwise each goes as just the bit of smooth surface it holds.
    */
-  throwPieces(pieces: Piece[], at: Place, want = 40, speed = 1, life?: number, cubes = false) {
+  throwPieces(pieces: Piece[], at: Place, want = 40, speed = 1, life?: number, cubes: boolean | Shell = false) {
     if (!pieces.length) return;
     const keep = Math.min(1, want / pieces.length), grow = Math.min(1.7, Math.cbrt(1 / keep));
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), s = at.scale ?? 1;
     for (const p0 of pieces) {
       if (Math.random() > keep || !p0.t.length) continue;
-      const p = cubes ? { ...p0, t: cubeOf(p0) } : p0;
+      const p = cubes === true ? { ...p0, t: cubeOf(p0) } : cubes ? { ...p0, t: chunkOf(cubes, p0) } : p0;
       const w = new Float32Array(p.t.length), n = p.t.length / V;
       let mx = 0, my = 0, mz = 0;
       for (let i = 0; i < p.t.length; i += V) {

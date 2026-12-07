@@ -58,7 +58,7 @@ export function voxelize(tris: ArrayLike<number>, u: number, o: VoxelOpts = {}):
     const A = P(0), B = P(1), C = P(2);
     const key = encode(tris[t + 3]!, tris[t + 4]!, tris[t + 5]!, steps);
     const e = Math.max(Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), Math.hypot(C[0] - B[0], C[1] - B[1], C[2] - B[2]), Math.hypot(A[0] - C[0], A[1] - C[1], A[2] - C[2]));
-    const n = Math.max(1, Math.min(160, Math.ceil(e / (u * 0.4))));
+    const n = Math.max(1, Math.ceil(e / (u * 0.4))); // (no cap: a long triangle gets as many samples as it needs)
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
       const p = i / n, r = j / n;
       mark(A[0] + (B[0] - A[0]) * p + (C[0] - A[0]) * r, A[1] + (B[1] - A[1]) * p + (C[1] - A[1]) * r, A[2] + (B[2] - A[2]) * p + (C[2] - A[2]) * r, key);
@@ -204,7 +204,7 @@ export class Out {
   get floats() { return this.data.subarray(0, this.n); }
 }
 
-const quadBuf = new Array<number>(12).fill(0), scratch = { buf: new Uint8Array(1 << 14) };
+const quadBuf = new Array<number>(12).fill(0), scratch = { buf: new Int32Array(1 << 14) };
 const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
 
 /**
@@ -221,34 +221,48 @@ export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, al
     const lx = (m.ox + X * u) * sc, lz = (m.oz + Z * u) * sc;
     quadBuf[k * 3] = at.x + lx * c + lz * sn; quadBuf[k * 3 + 1] = at.y + (m.oy + Y * u) * sc; quadBuf[k * 3 + 2] = at.z - lx * sn + lz * c;
   };
-  const lo = [0, 0, 0], hi = [0, 0, 0], probe = [0, 0, 0], P = [0, 0, 0];
+  // 1. every open cube face, grouped by the plane it lies in (axis, side, layer), with its colour
+  const dims = [nx, ny, nz], planes = new Map<number, number[]>(), lo = [0, 0, 0], hi = [0, 0, 0], probe = [0, 0, 0], P = [0, 0, 0];
   for (const bx of boxes) {
-    const [cr, cg, cb] = decode(bx.c, steps);
     lo[0] = bx.x0; lo[1] = bx.y0; lo[2] = bx.z0; hi[0] = bx.x1; hi[1] = bx.y1; hi[2] = bx.z1;
     for (let f = 0; f < 6; f++) {
       const ax = f >> 1, plus = (f & 1) === 0;
       if (ax === 1 && !plus && bx.y0 === 0) continue; // underneath is never seen
-      const pa = (ax + 1) % 3, pb = (ax + 2) % 3, na = hi[pa]! - lo[pa]!, nb = hi[pb]! - lo[pb]!;
-      if (na * nb > scratch.buf.length) scratch.buf = new Uint8Array(na * nb * 2);
-      const mk = scratch.buf; probe[ax] = plus ? hi[ax]! : lo[ax]! - 1;
-      let any = false;
-      for (let b = 0; b < nb; b++) for (let a = 0; a < na; a++) {
-        probe[pa] = lo[pa]! + a; probe[pb] = lo[pb]! + b;
+      const pa = (ax + 1) % 3, pb = (ax + 2) % 3, na = dims[pa]!;
+      const layer = plus ? hi[ax]! : lo[ax]!, key = f * 4096 + layer;
+      probe[ax] = plus ? hi[ax]! : lo[ax]! - 1;
+      let list: number[] | undefined;
+      for (let b = lo[pb]!; b < hi[pb]!; b++) for (let a = lo[pa]!; a < hi[pa]!; a++) {
+        probe[pa] = a; probe[pb] = b;
         const px = probe[0]!, py = probe[1]!, pz = probe[2]!;
         const ex = px < 0 || py < 0 || pz < 0 || px >= nx || py >= ny || pz >= nz ? !beyond || !beyond(px, py, pz) : air[(py * nz + pz) * nx + px] === 1;
-        mk[b * na + a] = ex ? 1 : 0; if (ex) any = true;
+        if (!ex) continue;
+        if (!list) { list = planes.get(key); if (!list) planes.set(key, (list = [])); }
+        list.push(b * na + a, bx.c);
       }
-      if (!any) continue;
-      const plane = plus ? hi[ax]! : lo[ax]!;
-      for (let b = 0; b < nb; b++) for (let a = 0; a < na; a++) {
-        if (!mk[b * na + a]) continue;
-        let a1 = a + 1; while (a1 < na && mk[b * na + a1]) a1++;
-        let b1 = b + 1; row: while (b1 < nb) { for (let aa = a; aa < a1; aa++) if (!mk[b1 * na + aa]) break row; b1++; }
-        for (let bb = b; bb < b1; bb++) for (let aa = a; aa < a1; aa++) mk[bb * na + aa] = 0;
-        // corners go +a then +b: counter-clockwise from the + side, so a − face takes them the other way round
-        for (let k = 0; k < 4; k++) { const j = plus ? k : (4 - k) & 3; P[ax] = plane; P[pa] = lo[pa]! + (j === 1 || j === 2 ? a1 : a); P[pb] = lo[pb]! + (j >= 2 ? b1 : b); place(k, P[0]!, P[1]!, P[2]!); }
-        out.quad(quadBuf, cr, cg, cb, alpha);
-      }
+    }
+  }
+  // 2. each plane merged into the fewest rectangles of one colour, across box edges: a flat field of one colour is
+  // one quad however many boxes it is made of
+  for (const [key, list] of planes) {
+    const f = Math.floor(key / 4096), layer = key % 4096, ax = f >> 1, plus = (f & 1) === 0, pa = (ax + 1) % 3, pb = (ax + 2) % 3, na = dims[pa]!, nb = dims[pb]!;
+    if (na * nb > scratch.buf.length) scratch.buf = new Int32Array(na * nb * 2);
+    const mk = scratch.buf;
+    let a0 = na, a9 = 0, b0 = nb, b9 = 0;
+    for (let n = 0; n < list.length; n += 2) {
+      const i = list[n]!, a = i % na, b = (i / na) | 0; mk[i] = list[n + 1]!;
+      if (a < a0) a0 = a; if (a > a9) a9 = a; if (b < b0) b0 = b; if (b > b9) b9 = b;
+    }
+    for (let b = b0; b <= b9; b++) for (let a = a0; a <= a9; a++) {
+      const k = mk[b * na + a]!;
+      if (!k) continue;
+      let a1 = a + 1; while (a1 <= a9 && mk[b * na + a1] === k) a1++;
+      let b1 = b + 1; row: while (b1 <= b9) { for (let aa = a; aa < a1; aa++) if (mk[b1 * na + aa] !== k) break row; b1++; }
+      for (let bb = b; bb < b1; bb++) mk.fill(0, bb * na + a, bb * na + a1);
+      // corners go +a then +b: counter-clockwise from the + side, so a − face takes them the other way round
+      for (let q = 0; q < 4; q++) { const j = plus ? q : (4 - q) & 3; P[ax] = layer; P[pa] = j === 1 || j === 2 ? a1 : a; P[pb] = j >= 2 ? b1 : b; place(q, P[0]!, P[1]!, P[2]!); }
+      const [cr, cg, cb] = decode(k, steps);
+      out.quad(quadBuf, cr, cg, cb, alpha);
     }
   }
 }

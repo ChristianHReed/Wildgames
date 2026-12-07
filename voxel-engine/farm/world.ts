@@ -332,11 +332,11 @@ export class World {
       if (t.brk.blows === blows) continue;
       const falling = t.brk.collapse();
       if (fly) {
-        this.flying.throwPieces(gone, t.at, 30, 0.8, undefined, true);
-        // what falls goes as cubes too, cut down to at most two grid cells across
+        this.flying.throwPieces(gone, t.at, 30, 0.8, undefined, t.brk.shell); // solid chunks shaped like the thing
+        // what falls goes as solid chunks too, cut down to at most two grid cells across
         const small: typeof falling = [];
         for (let i = 0; i < falling.length && small.length < 4000; i++) { const p = falling[i]!; if (p.s > 2.01 * t.brk.shell.smin) falling.push(...split(p)); else small.push(p); }
-        this.flying.throwPieces(small, t.at, 80, 0.3, undefined, true);
+        this.flying.throwPieces(small, t.at, 80, 0.3, undefined, t.brk.shell);
       }
       t.mesh = thingMesh(t); this.compose(t.home!);
       // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the

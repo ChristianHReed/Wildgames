@@ -96,3 +96,17 @@ Measured in Node 22 (`npm run stats`) and in Chromium (SwiftShader) at the 10 cm
 - **Air flood**: everything above a column's highest cube is air at once; the flood only walks the empty cubes below (overhangs, rooms). That made `faces` about 7× faster.
 - **Front to back**: chunks in view are drawn nearest first, so the depth test rejects the pixels behind before the (costly) fragment shader runs.
 - **Occlusion queries**: each drawn chunk asks the GPU whether any of its pixels passed the depth test. A chunk that drew nothing is skipped next frame, and only its bounding box (no colour, no depth writes) is tested until part of it shows again. Results arrive a frame or two late, so a chunk stepping out from behind the house can appear a frame late. A chunk that leaves the view forgets it was hidden, so turning around never shows a hole. `?occl=0` turns it off to compare.
+
+## Stretch blocks (one big face where a surface is flat, small pieces only where broken)
+Measured in Node 22 (`npm run stats`), on top of the hidden-block pass above:
+
+| | Before | After |
+| --- | --- | --- |
+| Triangles, whole world (10 / 20 / 40 cm) | 450k / 347k / 335k | 426k / 325k / 314k |
+| Ground voxel triangles, 10 cm | 48.6k | 45.3k |
+| Smooth things' triangles, 10 cm | 402k | 380k |
+
+- **Faces merge across boxes**: `faces` gathers every open cube face by plane, then merges each plane into the fewest rectangles of one colour. A flat stretch of one colour is one quad, however many boxes it is made of. The ground's colour patches (grass shades, furrows) still split it.
+- **Scene quads stay whole**: `Tris.quad` used to tile every quad into ≤0.3–0.8 m pieces because `voxelize` capped its samples per edge. The cap is gone (a long triangle just gets more samples), so a wall or a truck panel is two triangles. Cells are identical (same box count).
+- **Broken pieces keep their shape**: smooth things now throw `chunkOf` pieces: the piece's own bit of the real surface, closed by flat sides where it was cut from the thing's stuff. A bit of a round bale flies as a curved wedge, not a cube. They cost more triangles than a cube (~36 on average instead of 12), still capped by `Chunks.maxTris`.
+- What is left is mostly the scene's own detail: birches ~146k, melons ~59k, meadow ~75k, wheat ~66k. Those come from many small leaf clusters, stalks and flowers, not from tiling.
