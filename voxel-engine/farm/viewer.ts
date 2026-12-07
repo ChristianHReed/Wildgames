@@ -204,7 +204,20 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   return p;
 }
 
-type Draw = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; count: number; box: number[] };
+/**
+ * One GPU mesh. For a chunk: `vox` vertices of grid voxels come first (wound outward, drawn with back faces
+ * culled), then its smooth things. `hidden` is what the last occlusion query said (nothing of it reached the
+ * screen); `q` is that query while its answer is not back yet.
+ */
+type Draw = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; count: number; box: number[]; vox: number; hidden: boolean; q: WebGLQuery | null; qq: WebGLQuery | null };
+/** a hidden chunk's test box, as 36 corners of the unit cube */
+const CUBE = new Float32Array([0,0,0, 1,1,0, 1,0,0, 0,0,0, 0,1,0, 1,1,0, 0,0,1, 1,0,1, 1,1,1, 0,0,1, 1,1,1, 0,1,1, 0,0,0, 0,0,1, 0,1,1, 0,0,0, 0,1,1, 0,1,0,
+  1,0,0, 1,1,1, 1,0,1, 1,0,0, 1,1,0, 1,1,1, 0,0,0, 1,0,0, 1,0,1, 0,0,0, 1,0,1, 0,0,1, 0,1,0, 0,1,1, 1,1,1, 0,1,0, 1,1,1, 1,1,0]);
+const BOX_VS = `#version 300 es
+layout(location=0) in vec3 aPos; uniform mat4 uVP; uniform vec3 uLo; uniform vec3 uHi;
+void main(){ gl_Position = uVP * vec4(mix(uLo, uHi, aPos), 1.0); }`;
+const BOX_FS = `#version 300 es
+precision lowp float; out vec4 o; void main(){ o = vec4(0.0); }`;
 const ID = new Float32Array([0, 0, 0, 0, 1]);
 
 function main() {
@@ -226,7 +239,7 @@ function main() {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 20, 0); gl.vertexAttribDivisor(2, 1);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 20, 16); gl.vertexAttribDivisor(3, 1);
     gl.bindVertexArray(null);
-    return { vao, vb, count: mesh.length / 7, box };
+    return { vao, vb, count: mesh.length / 7, box, vox: 0, hidden: false, q: null, qq: null };
   };
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
@@ -236,8 +249,8 @@ function main() {
   const sync = () => {
     for (const ch of world.dirty) {
       const d = draws.get(ch), m = ch.m;
-      if (d) { setMesh(d, ch.mesh); d.box = ch.box; }
-      else draws.set(ch, makeDraw(ch.mesh, ch.box));
+      if (d) { setMesh(d, ch.mesh); d.box = ch.box; d.vox = ch.vox.length / 7; d.hidden = false; }
+      else { const n = makeDraw(ch.mesh, ch.box); n.vox = ch.vox.length / 7; draws.set(ch, n); }
     }
     if (world.dirty.size) shadowDirty = true;
     world.dirty.clear();
@@ -246,6 +259,12 @@ function main() {
 
   const main = program(gl, VS, FS), shadow = program(gl, SVS, SFS), skyProg = program(gl, SKY_VS, SKY_FS), waterProg = program(gl, VS, WATER_FS);
   const skyVao = gl.createVertexArray()!;
+  // occlusion: chunks that drew nothing last time are tested with their bounding box (?occl=0 turns it off)
+  const occl = q.get("occl") !== "0", boxProg = program(gl, BOX_VS, BOX_FS), boxVao = gl.createVertexArray()!;
+  gl.bindVertexArray(boxVao); const cubeVb = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, cubeVb); gl.bufferData(gl.ARRAY_BUFFER, CUBE, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0); gl.bindVertexArray(null);
+  const ANY = gl.ANY_SAMPLES_PASSED_CONSERVATIVE;
+  let hiddenCount = 0;
   // coarse occupancy as a 3D texture, for ambient occlusion and sky visibility
   const aoTex = gl.createTexture()!;
   const uploadAO = () => {
@@ -346,9 +365,44 @@ function main() {
     const [ax, ay, az] = world.aoDims;
     gl.uniform3fv(U("uW0"), W0); gl.uniform3fv(U("uWS"), [ax * world.aoU, ay * world.aoU, az * world.aoU]);
     gl.uniform1f(U("uAOU"), world.aoU); gl.uniform1f(U("uCell"), world.u);
-    visible = 0;
-    for (const d of draws.values()) if (d.count && inView(vp, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); visible += d.count / 3; }
+    // chunks in view, nearest first: what is drawn first hides what is behind it before its (costly) pixels run
+    visible = 0; hiddenCount = 0;
+    const list: { d: Draw; k: number }[] = [];
+    for (const d of draws.values()) {
+      if (!d.count) continue;
+      if (!inView(vp, d.box)) { d.hidden = false; continue; } // comes back into view drawn, never missing
+      const b = d.box, dx = Math.max(b[0]! - eye[0]!, 0, eye[0]! - b[3]!), dy = Math.max(b[1]! - eye[1]!, 0, eye[1]! - b[4]!), dz = Math.max(b[2]! - eye[2]!, 0, eye[2]! - b[5]!);
+      const k = dx * dx + dy * dy + dz * dz;
+      if (d.q && gl.getQueryParameter(d.q, gl.QUERY_RESULT_AVAILABLE)) { d.hidden = !gl.getQueryParameter(d.q, gl.QUERY_RESULT); d.qq = d.q; d.q = null; }
+      if (k < 1) d.hidden = false; // the eye is in (or right next to) its box
+      list.push({ d, k });
+    }
+    list.sort((a, b) => a.k - b.k);
+    for (const { d } of list) {
+      if (d.hidden) { hiddenCount++; continue; }
+      const ask = occl && !d.q;
+      if (ask) { d.q = d.qq ?? gl.createQuery()!; d.qq = null; gl.beginQuery(ANY, d.q); }
+      gl.bindVertexArray(d.vao);
+      if (d.vox) { gl.enable(gl.CULL_FACE); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.vox, 1); gl.disable(gl.CULL_FACE); }
+      if (d.count > d.vox) gl.drawArraysInstanced(gl.TRIANGLES, d.vox, d.count - d.vox, 1);
+      if (ask) gl.endQuery(ANY);
+      visible += d.count / 3;
+    }
     for (const d of [debrisDraw, flyDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
+    if (occl && hiddenCount) {
+      gl.useProgram(boxProg); gl.uniformMatrix4fv(gl.getUniformLocation(boxProg, "uVP"), false, vp);
+      const uLo = gl.getUniformLocation(boxProg, "uLo"), uHi = gl.getUniformLocation(boxProg, "uHi");
+      gl.colorMask(false, false, false, false); gl.depthMask(false); gl.bindVertexArray(boxVao);
+      for (const { d } of list) {
+        if (!d.hidden || d.q) continue;
+        const b = d.box, m = 0.5; // a little bigger, for leaves and stalks swaying out of it
+        gl.uniform3f(uLo, b[0]! - m, b[1]! - m, b[2]! - m); gl.uniform3f(uHi, b[3]! + m, b[4]! + m, b[5]! + m);
+        d.q = d.qq ?? gl.createQuery()!; d.qq = null;
+        gl.beginQuery(ANY, d.q); gl.drawArrays(gl.TRIANGLES, 0, 36); gl.endQuery(ANY);
+      }
+      gl.colorMask(true, true, true, true); gl.depthMask(true); gl.useProgram(main);
+    }
     if (waterDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
@@ -422,7 +476,7 @@ function main() {
     floorIx = ix; hud.textContent = "Rebuilding the world…"; draft = null;
     setTimeout(() => { // let the message paint first
       const pos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }, edits = world.edits;
-      for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
+      for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); }
       world = new World(FLOORS[ix], undefined, edits); world.edits = edits; setTimeout(warm, 500);
       draws = new Map(); sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
       player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 }); Object.assign(player, pos);
@@ -551,13 +605,13 @@ function main() {
     render(); frames++;
     if (t - last > 500) { fps = (frames * 1000) / (t - last); frames = 0; last = t; }
     const s = world.stats();
-    hud.textContent = `${s.chunks} chunks · ${s.boxes.toLocaleString()} boxes · ${Math.round(s.tris).toLocaleString()} tris (${Math.round(visible).toLocaleString()} in view) · grid ${s.floorCm} cm · built in ${s.buildMs} ms${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
+    hud.textContent = `${s.chunks} chunks · ${s.boxes.toLocaleString()} boxes · ${Math.round(s.tris).toLocaleString()} tris (${Math.round(visible).toLocaleString()} in view${hiddenCount ? `, ${hiddenCount} chunks hidden` : ""}) · grid ${s.floorCm} cm · built in ${s.buildMs} ms${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
     requestAnimationFrame(loop);
   };
 
   refresh();
   render();
-  const api = { world, player, begin, commit, updateGhost, setFloor, setDepth, get draft() { return draft; },
+  const api = { world, player, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, get draft() { return draft; },
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
   Object.assign(window, { __farm: api, __ready: true });

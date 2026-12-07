@@ -133,8 +133,9 @@ export class World {
       }
       const m = fromCells(col, u, [W0[0] + ci * CHUNK, YMIN, W0[2] + ck * CHUNK], [CN, ny, CN], { surface: false });
       const ch: Chunk = { ci, ck, m, occ, vox: new Float32Array(0), things: [], mesh: new Float32Array(0), box: [m.ox, m.oy, m.oz, m.ox + m.nx * u, m.oy + m.ny * u, m.oz + m.nz * u] };
-      this.chunks.push(ch); this.voxMesh(ch);
+      this.chunks.push(ch);
     }
+    for (const ch of this.chunks) this.voxMesh(ch); // once every chunk exists, so seams can look at their neighbours
 
     // each smooth thing lives in the chunk under its origin and is drawn with it
     for (const t of this.things) {
@@ -209,9 +210,15 @@ export class World {
     return false;
   }
 
-  /** the chunk's grid voxels, meshed again */
+  /** the chunk's grid voxels, meshed again. Faces against a neighbouring chunk's voxels are hidden, so they are left out */
   private voxMesh(ch: Chunk) {
-    const out = new Out(); faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS); ch.vox = out.floats.slice();
+    const out = new Out(), { CN } = this, I0 = ch.ci * CN, K0 = ch.ck * CN;
+    faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, (x, y, z) => {
+      if (y < 0) return true;
+      const o = this.occAt(I0 + x, y, K0 + z);
+      return o === 1 || o === 2;
+    });
+    ch.vox = out.floats.slice();
     markSway(ch.vox);
   }
   /** the chunk's drawn mesh: its voxels and its smooth things */
@@ -325,11 +332,11 @@ export class World {
       if (t.brk.blows === blows) continue;
       const falling = t.brk.collapse();
       if (fly) {
-        this.flying.throwPieces(gone, t.at, 30, 0.8, undefined, true);
-        // what falls goes as cubes too, cut down to at most two grid cells across
+        this.flying.throwPieces(gone, t.at, 30, 0.8, undefined, t.brk.shell); // solid chunks shaped like the thing
+        // what falls goes as solid chunks too, cut down to at most two grid cells across
         const small: typeof falling = [];
         for (let i = 0; i < falling.length && small.length < 4000; i++) { const p = falling[i]!; if (p.s > 2.01 * t.brk.shell.smin) falling.push(...split(p)); else small.push(p); }
-        this.flying.throwPieces(small, t.at, 80, 0.3, undefined, true);
+        this.flying.throwPieces(small, t.at, 80, 0.3, undefined, t.brk.shell);
       }
       t.mesh = thingMesh(t); this.compose(t.home!);
       // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the
@@ -366,7 +373,7 @@ export class World {
 
   /** the one edit: carve the region out of every chunk it touches, then (key > 0) fill it with one box */
   private apply(r: Region, key: number) {
-    const { CN } = this;
+    const { CN } = this, redo = new Set<Chunk>();
     for (let ck = Math.max(0, Math.floor(r[2] / CN)); ck <= Math.min(this.nc - 1, Math.floor((r[5] - 1) / CN)); ck++)
       for (let ci = Math.max(0, Math.floor(r[0] / CN)); ci <= Math.min(this.nc - 1, Math.floor((r[3] - 1) / CN)); ci++) {
         const ch = this.chunks[ck * this.nc + ci]!;
@@ -383,8 +390,14 @@ export class World {
           else for (let x = x0; x < x1; x++) if (ch.occ[row + x] < 3) ch.occ[row + x] = 0; // smooth things clear their own cells
         }
         if (!key && gone.length) this.debris.throwBoxes(ch.m, gone, HERE, 12, 0.8, STEPS);
-        if (key || gone.length) this.remesh(ch);
+        if (key || gone.length) {
+          redo.add(ch);
+          // a seam face of the next chunk shows (or hides) when the edit reaches this chunk's edge
+          if (x0 === 0 && ci > 0) redo.add(this.chunks[ck * this.nc + ci - 1]!); if (x1 === CN && ci < this.nc - 1) redo.add(this.chunks[ck * this.nc + ci + 1]!);
+          if (z0 === 0 && ck > 0) redo.add(this.chunks[(ck - 1) * this.nc + ci]!); if (z1 === CN && ck < this.nc - 1) redo.add(this.chunks[(ck + 1) * this.nc + ci]!);
+        }
       }
+    for (const ch of redo) this.remesh(ch);
   }
   /** make room above a chunk's current top (cells are stored y-major, so the old layers copy straight over) */
   private grow(ch: Chunk, y1: number) {

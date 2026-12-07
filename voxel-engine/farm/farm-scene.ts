@@ -36,14 +36,16 @@ function rng(seed: number) {
 // ───────────────────────── triangle-list builder ─────────────────────────
 
 /**
- * Collects triangles for `voxelize`. Quads are cut into pieces no longer than `maxEdge`, because
- * voxelize caps its samples per triangle edge at 160 (edges longer than 64 cubes would leave holes).
+ * Collects triangles for `voxelize` and for drawing. A quad stays one quad however big it is (a wall is two
+ * triangles, not a grid of tiles): `voxelize` samples long triangles as finely as they need, and a thing only
+ * turns into small pieces where it is broken. (The number passed in used to cut quads into tiles; it is unused.)
  * Boxes are pulled in by EPS on every side so a box from 0 to 0.3 fills exactly 0.3/u cubes.
  */
 const EPS = 0.001;
 class Tris {
   a: number[] = [];
-  constructor(public maxEdge = 0.8) {}
+  readonly maxEdge = Infinity;
+  constructor(_tile?: number) {}
   tri(p: V3, q: V3, r: V3, c: RGB) {
     this.a.push(p[0], p[1], p[2], c[0], c[1], c[2], q[0], q[1], q[2], c[0], c[1], c[2], r[0], r[1], r[2], c[0], c[1], c[2]);
   }
