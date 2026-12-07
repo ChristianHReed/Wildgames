@@ -614,6 +614,8 @@ function main() {
   const api = { world, player, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
     /** break a region of cells straight away (for tests) */
     breakRegion: (r: Region) => { world.breakRegion(r); sync(); },
+    /** cut smooth things in a box in metres, leaving the ground alone (tools such as an axe or a scythe) */
+    cut: (box: number[]) => { world.cut(box); sync(); },
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
   Object.assign(window, { __farm: api, __ready: true });
