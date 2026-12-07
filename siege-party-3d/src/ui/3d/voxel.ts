@@ -308,9 +308,9 @@ type Bit = {
   gen: number;
 };
 
-const MAX_BITS = 1400;
+const MAX_BITS = 2600;
 /** the most triangles of flying pieces kept at once */
-const MAX_TRIS = 36000;
+const MAX_TRIS = 60000;
 const GRAVITY = 11;
 /** how long the rubble of a building lies there (seconds) before it fades */
 const RUBBLE = 12;
@@ -632,8 +632,9 @@ export class Voxels {
   /** a piece thrown from a point: away from (fromX, fromZ) and up */
   private fling(t: Float32Array, x: number, y: number, z: number, fromX: number, fromZ: number, r: number, speed: number, life?: number) {
     if (this.bitTris + t.length / V / 3 > MAX_TRIS || this.bits.length >= MAX_BITS) {
-      // the oldest give way
-      for (let i = 0; i < 40 && this.bits.length; i++) this.bitTris -= this.bits.shift()!.t.length / V / 3;
+      // the ones with the least time left give way (so a forest falling does not clear away a building's rubble)
+      this.bits.sort((a, b) => a.life - a.age - (b.life - b.age));
+      for (let i = 0; i < 120 && this.bits.length; i++) this.bitTris -= this.bits.shift()!.t.length / V / 3;
     }
     let dx = x - fromX, dz = z - fromZ;
     const d = Math.hypot(dx, dz) || 1;
