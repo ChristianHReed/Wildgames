@@ -1,12 +1,35 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Voxel engine: farm test</title>
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#adcfe8}
+html,body{margin:0;height:100%;overflow:hidden;background:#adcfe8;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 canvas{width:100%;height:100%;display:block;touch-action:none}
-#hud{position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));font:12px system-ui,sans-serif;color:#123;background:#fffb;padding:4px 8px;border-radius:4px}
+#hud{position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));font:12px system-ui,sans-serif;color:#123;background:#fffb;padding:4px 8px;border-radius:4px;pointer-events:none}
+#help{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);font:13px system-ui,sans-serif;color:#fff;background:#0008;padding:5px 10px;border-radius:6px;pointer-events:none;text-align:center;max-width:90vw}
+#view{position:fixed;right:10px;top:calc(10px + env(safe-area-inset-top,0px))}
+button{font:600 14px system-ui,sans-serif;border:0;border-radius:8px;padding:8px 12px;background:#fffd;color:#123;touch-action:manipulation}
+#cross{position:fixed;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;pointer-events:none;display:none}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross:before{left:8px;top:0;width:2px;height:18px}#cross:after{top:8px;left:0;height:2px;width:18px}
+#bar{position:fixed;left:50%;bottom:calc(34px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:none;gap:6px}
+#bar button{width:36px;height:36px;padding:0;color:#0009;border:3px solid #0003}
+#bar button.on{border-color:#fff;box-shadow:0 0 0 2px #123}
+#touch{display:none}
+#jump{position:fixed;right:18px;bottom:calc(90px + env(safe-area-inset-bottom,0px));width:72px;height:72px;border-radius:50%}
+#tool{position:fixed;right:100px;bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+#base{position:fixed;display:none;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;background:#fff3;border:2px solid #fff8;pointer-events:none}
+#knob{position:absolute;left:30px;top:30px;width:50px;height:50px;border-radius:50%;background:#fffc}
+body.walk #cross,body.walk #bar{display:flex}
+body.walk #cross{display:block}
+body.walk.touchy #touch{display:block}
 </style></head>
-<body><canvas></canvas><div id="hud">building…</div>
+<body><canvas></canvas>
+<div id="cross"></div>
+<div id="help"></div>
+<button id="view">Overview</button>
+<div id="bar"></div>
+<div id="touch"><button id="jump">Jump</button><button id="tool">⛏ Break</button><div id="base"><div id="knob"></div></div></div>
+<div id="hud">building…</div>
 <script>/*APP*/</script>
 </body></html>
