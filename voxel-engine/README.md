@@ -41,8 +41,8 @@ The farm test imports `voxelcore.ts` directly, so `npm run build` after any engi
 | `voxelcore.ts` | The engine. Start here |
 | `example.ts` | Smoke test and usage walk-through |
 | `reference-siege-party-voxel.ts` | How it was wired into Siege Party. Read it for ideas, don't import it (its imports point into the game) |
-| `farm/farm-scene.ts` | Describes the farm: each kind of thing is a triangle list (parts: solid or not, walk-through or not, detail) plus where its copies stand; the ground is a height and colour function |
-| `farm/viewer.ts` | WebGL2 app: sky pass, one mesh per chunk with view culling, flat normals from screen derivatives, soft sun shadows (map redrawn only when the world changes), voxel AO, haze, water, ghost preview, controls |
+| `farm/farm-scene.ts` | Describes the farm: each kind of thing is a triangle list (parts: solid or not, walk-through or not, detail, largest grid it shows on) plus where its copies stand; the ground is a height and colour function. Also lists the colours that sway in the wind |
+| `farm/viewer.ts` | WebGL2 app: sky pass, one mesh per chunk with view culling, flat normals from screen derivatives, soft sun shadows (map redrawn only when the world changes), voxel AO, haze, water, wind sway in the vertex shader, ghost preview, controls |
 | `farm/world.ts` | The one voxel world: builds the chunks, grid ray picking, snap-and-stretch regions, break and place (carve, add a box, re-mesh), edit replay |
 | `farm/player.ts` | First-person walker: collision, gravity, jump, step-up |
 | `farm/stats.ts` | Prints world stats at each grid size |

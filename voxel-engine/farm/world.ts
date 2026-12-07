@@ -6,7 +6,7 @@
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
 import { voxelize, fromCells, carve, faces, encode, Out, Debris, type Model, type Placement } from "../voxelcore";
-import { STEPS, HALF, WATER_Y, heightAt, groundColor, inPond, farmKinds, type Kind } from "./farm-scene";
+import { STEPS, HALF, WATER_Y, SWAY, heightAt, groundColor, inPond, farmKinds, type Kind } from "./farm-scene";
 
 export const FLOORS = [0.1, 0.2, 0.4];
 export const CHUNK = 4;
@@ -67,6 +67,7 @@ export class World {
     type Obj = { m: Model; f: number; soft: boolean; I0: number; J0: number; K0: number };
     const objs: Obj[] = [];
     for (const kind of kinds) for (const part of kind.parts) for (const at of kind.at) {
+      if ((part.maxFloor ?? Infinity) < u - 1e-9) continue;
       const tris = transform(part.tris, at), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
       const f = Math.max(1, Math.round((part.detail ?? 0) / u)), du = f * u; // coarser parts use whole blocks of world cells
@@ -154,6 +155,7 @@ export class World {
 
   private remesh(ch: Chunk) {
     const out = new Out(); faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS); ch.mesh = out.floats.slice();
+    markSway(ch.mesh);
     this.dirty.add(ch);
   }
   chunkAt(I: number, K: number) {
@@ -281,3 +283,22 @@ export function ghostMesh(b: number[], rgb: [number, number, number], alpha: num
   q(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1); q(x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
   return out.floats.slice();
 }
+
+/** colour keys of the things that move in the wind: 1 stalks (bend from the ground), 2 leaves (drift) */
+const swayKind = new Map<number, number>();
+for (const c of SWAY.stalk()) swayKind.set(encode(c[0], c[1], c[2], STEPS), 1);
+for (const c of SWAY.leaf()) swayKind.set(encode(c[0], c[1], c[2], STEPS), 2);
+/**
+ * Marks swaying vertices in a mesh through their alpha, which the opaque pass does not otherwise need:
+ * 2 + h for a stalk and 20 + h for a leaf, h being the height above the ground in metres. The vertex
+ * shader bends them; collision, picking and shadows keep using the cells where they stand.
+ */
+function markSway(f: Float32Array) {
+  for (let i = 0; i < f.length; i += 7) {
+    const k = swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
+    if (!k) continue;
+    const h = Math.min(15, Math.max(0, f[i + 1]! - heightAt(f[i]!, f[i + 2]!)));
+    f[i + 6] = (k === 1 ? 2 : 20) + h;
+  }
+}
+

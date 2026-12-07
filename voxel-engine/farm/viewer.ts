@@ -80,12 +80,23 @@ vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol;
 layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
-uniform mat4 uVP;
+uniform mat4 uVP; uniform float uTime;
 out vec3 vW; out vec4 vCol;
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
-  vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
-  vW = w; vCol = aCol; gl_Position = uVP * vec4(w, 1.0);
+  vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), g = w;
+  // wind: alpha above 1 marks a swaying vertex (2+h stalks, 20+h leaves; h = metres above the ground).
+  // Gusts roll across the land as a travelling wave; stalks bend more the higher they reach.
+  float a = aCol.a;
+  if (a > 1.5) {
+    bool stalk = a < 19.5; float h = stalk ? a - 2.0 : a - 20.0;
+    float wave = sin(dot(w.xz, vec2(0.42, 0.27)) - uTime * 1.7), gust = 0.55 + 0.45 * wave + 0.25 * sin(dot(w.xz, vec2(-0.9, 1.3)) - uTime * 2.9);
+    float flutter = sin(uTime * 4.3 + w.x * 3.1 + w.z * 2.3);
+    float amp = stalk ? 0.11 * h * h * gust + 0.012 * h * flutter : clamp((h - 1.0) * 0.5, 0.0, 1.0) * (0.035 * gust + 0.012 * flutter);
+    g.xz += vec2(0.84, 0.54) * amp;
+    if (stalk) g.y -= 0.03 * h * h * gust * gust;
+  }
+  vW = w; vCol = vec4(aCol.rgb, min(a, 1.0)); gl_Position = uVP * vec4(g, 1.0);
 }`;
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
 const FS = `#version 300 es
