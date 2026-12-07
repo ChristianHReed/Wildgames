@@ -98,6 +98,21 @@ class Tris {
       this.tri(pt(h, 0, 0), pt(h, a0, r), pt(h, a1, r), cap);
     }
   }
+  /** a tapered tube from a to b (radius ra at a, rb at b), any direction; colour per tube */
+  tube(a: V3, b: V3, ra: number, rb: number, seg: number, c: RGB) {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(d[0]!, d[1]!, d[2]!) || 1, w = d.map((v) => v / L);
+    const h = Math.abs(w[1]!) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let e1 = [w[1]! * h[2]! - w[2]! * h[1]!, w[2]! * h[0]! - w[0]! * h[2]!, w[0]! * h[1]! - w[1]! * h[0]!];
+    const n1 = Math.hypot(e1[0]!, e1[1]!, e1[2]!); e1 = e1.map((v) => v / n1);
+    const e2 = [w[1]! * e1[2]! - w[2]! * e1[1]!, w[2]! * e1[0]! - w[0]! * e1[2]!, w[0]! * e1[1]! - w[1]! * e1[0]!];
+    const ring = (o: V3, r: number, t: number): V3 => [o[0] + (Math.cos(t) * e1[0]! + Math.sin(t) * e2[0]!) * r, o[1] + (Math.cos(t) * e1[1]! + Math.sin(t) * e2[1]!) * r, o[2] + (Math.cos(t) * e1[2]! + Math.sin(t) * e2[2]!) * r];
+    for (let j = 0; j < seg; j++) {
+      const t0 = (j / seg) * Math.PI * 2, t1 = ((j + 1) / seg) * Math.PI * 2;
+      this.quad(ring(a, ra, t0), ring(a, ra, t1), ring(b, rb, t1), ring(b, rb, t0), c);
+      this.tri(a, ring(a, ra, t0), ring(a, ra, t1), c);
+      this.tri(b, ring(b, rb, t0), ring(b, rb, t1), c);
+    }
+  }
   /** upright cone (base at y0) */
   cone(cx: number, y0: number, cz: number, r: number, h: number, seg: number, c: RGB, rnd?: () => number) {
     for (let j = 0; j < seg; j++) {
@@ -113,10 +128,11 @@ class Tris {
 /**
  * One authored part: its triangles; whether voxelize fills each column solid (walls, trunks, melons); whether
  * you walk through it (crops); and its detail: the cell size it is voxelized at, rounded to a whole number of
- * world cells, so it still lands on the one world grid (a tree at 20 cm is 2x2x2 blocks of 10 cm cells).
+ * world cells, so it still lands on the one world grid (a tree at 20 cm is 2x2x2 blocks of 10 cm cells). maxFloor leaves
+ * out a part on coarser grids, where it would only be noise (grass tufts and flowers are one cell each).
  */
-export type Part = { tris: number[]; solid: boolean; soft?: boolean; detail?: number };
-const part = (t: Tris, solid: boolean, soft = false, detail = 0): Part => ({ tris: t.a, solid, soft, detail });
+export type Part = { tris: number[]; solid: boolean; soft?: boolean; detail?: number; maxFloor?: number };
+const part = (t: Tris, solid: boolean, soft = false, detail = 0, maxFloor = Infinity): Part => ({ tris: t.a, solid, soft, detail, maxFloor });
 
 // ───────────────────────── palette ─────────────────────────
 
@@ -134,6 +150,20 @@ const C = {
   stalk: hex("#b9a04a"), stalkLow: hex("#8e8a3e"), headA: hex("#e3bb4f"), headB: hex("#d3a53a"),
   vine: hex("#3f7d2b"), leafA: hex("#4e9a34"), leafB: hex("#3b7f28"), melonDark: hex("#285a1c"), melonLight: hex("#77a84d"), flower: hex("#f2d43a"),
   hay: hex("#d9b54c"), hayEnd: hex("#c49a35"),
+  // nature, step 2 of the look
+  spruceA: hex("#22472c"), spruceB: hex("#2b5634"), spruceC: hex("#1b3a25"), spruceTip: hex("#3b6a3a"),
+  birchGrey: hex("#bdb9ad"), birchLeafA: hex("#97bf4e"), birchLeafB: hex("#b4c85a"), birchLeafC: hex("#78a944"), birchGold: hex("#d6b847"),
+  oakD: hex("#5c9c3c"),
+  headC: hex("#efd27c"), headD: hex("#c99a36"), headGreen: hex("#b8b35a"),
+  tuftA: hex("#5fa03c"), tuftB: hex("#4c8c33"), tuftC: hex("#7ab44d"), tuftD: hex("#93c25c"),
+  daisy: hex("#f5f2e6"), buttercup: hex("#f3cd30"), clover: hex("#a46fd2"), poppy: hex("#d9412c"), cornflower: hex("#5b7ddb"), pink: hex("#e98bb6"),
+};
+
+/** what moves in the wind: stalks bend from the ground up, leaves drift a little (the renderer reads these by colour) */
+export const SWAY = {
+  stalk: () => [C.stalk, C.stalkLow, C.headA, C.headB, C.headC, C.headD, C.headGreen, C.tuftA, C.tuftB, C.tuftC, C.tuftD,
+    C.daisy, C.buttercup, C.clover, C.poppy, C.cornflower, C.pink],
+  leaf: () => [C.oakA, C.oakB, C.oakC, C.oakD, C.birchLeaf, C.birchLeafA, C.birchLeafB, C.birchLeafC, C.birchGold],
 };
 
 // ───────────────────────── layout ─────────────────────────
@@ -145,6 +175,7 @@ const FENCE = { x0: 8, x1: 24, z0: -10, z1: 16 };
 const POND = { x: -5.5, z: 8, r: 2.8 };
 const TRACK: [number, number][] = [[0, 4.6], [0, 6.2], [4.5, 6.2], [7, 3], [24, 3]];
 const PAD = { x0: 3.8, x1: 7.4, z0: -2.2, z1: 3.2 }; // gravel where the truck parks
+const HOUSE = { x0: -4.6, x1: 4.6, z0: -3.6, z1: 5.2 }; // the house and its porch, kept clear of meadow
 export const HALF = 36; // ground runs -HALF..HALF
 
 function segDist(px: number, pz: number, a: [number, number], b: [number, number]) {
@@ -260,14 +291,17 @@ function farmhouse(): Part[] {
   return [part(t, true), part(at, false), part(pt, false)];
 }
 
-function pine(seed: number, tall: number): Part[] {
-  const r = rng(seed), t = new Tris(0.6);
-  t.cylinder("y", 0, 0.5 * tall, 0, 0.2, 1.4 * tall, 8, C.trunk);
-  const tiers = 4;
+/** a tall spruce: a bare lower trunk, then many ragged tiers that shrink to a spike */
+function spruce(seed: number, tall: number): Part[] {
+  const r = rng(seed), t = new Tris(0.6), H = 7.4 * tall, tiers = 8;
+  t.cylinder("y", 0, 0.7 * tall, 0, 0.17, 1.6 * tall, 8, C.trunk);
+  const cols = [C.spruceA, C.spruceB, C.spruceC];
   for (let i = 0; i < tiers; i++) {
-    const y = (0.9 + i * 1.05) * tall, rad = 1.7 - i * 0.34 + r() * 0.15;
-    t.cone(0, y, 0, rad, 1.9 * tall, 8, i % 2 ? C.pineB : C.pineA);
+    const f = i / tiers, y = 1.1 * tall + f * (H - 2.3 * tall), rad = (1.6 * (1 - f) + 0.28) * (0.88 + r() * 0.24) * tall;
+    const ragged = () => r() * 1.7 - 0.35; // cone() turns this into 0.75..1.25 of the radius per branch
+    t.cone(0, y, 0, rad, (1.5 - f * 0.45) * tall, 8, cols[Math.floor(r() * 3)]!, ragged);
   }
+  t.cone(0, H - 1.3 * tall, 0, 0.3, 1.4 * tall, 6, C.spruceTip);
   return [part(t, true, false, 0.2)];
 }
 
@@ -275,7 +309,7 @@ function oak(seed: number): Part[] {
   const r = rng(seed), t = new Tris(0.6);
   t.cylinder("y", 0, 0.9, 0, 0.26, 2.4, 8, C.trunk);
   t.box(-0.12, 1.6, -0.12, 0.9, 1.8, 0.12, C.trunk); // a branch
-  const leaf = (lat: number) => (lat < 0.35 ? C.oakC : lat < 0.7 ? C.oakA : C.oakB);
+  const leaf = (lat: number, lon: number) => (lat < 0.3 ? (lon < 0.5 ? C.oakC : C.oakD) : lat < 0.65 ? C.oakA : C.oakB);
   t.ellipsoid(0, 3.2, 0, 1.7, 1.35, 1.6, 0, 14, leaf);
   for (let i = 0; i < 4; i++) {
     const a = r() * Math.PI * 2, d = 0.9 + r() * 0.4;
@@ -284,13 +318,48 @@ function oak(seed: number): Part[] {
   return [part(t, true, false, 0.2)];
 }
 
-function birch(seed: number): Part[] {
-  const r = rng(seed), t = new Tris(0.5);
-  t.box(-0.12, -0.2, -0.12, 0.12, 3.6, 0.12, C.birch);
-  for (let y = 0.3; y < 3.2; y += 0.45 + r() * 0.3) t.box(-0.13, y, -0.13, 0.13 * (r() < 0.5 ? 1 : 0.2), y + 0.1, 0.13, C.birchMark);
-  t.ellipsoid(0, 3.6, 0, 1.0, 1.4, 1.0, 0, 12, (lat) => (lat < 0.5 ? C.birchLeaf : C.oakA));
-  t.ellipsoid(0.4, 2.9, 0.2, 0.7, 0.7, 0.7, 0, 10, () => C.oakA);
-  return [part(t, true, false, 0.2)];
+/**
+ * A white birch: one to three thin stems that lean apart and wander as they grow, black bark marks, side
+ * branches, and leaves in small clusters at the branch ends. Bark is cut at the world floor (thin), leaves at 20 cm.
+ */
+function birch(seed: number, stems: number): Part[] {
+  const r = rng(seed), bark = new Tris(0.3), leaf = new Tris(0.6);
+  const lc = () => { const v = r(); return v < 0.35 ? C.birchLeafA : v < 0.62 ? C.birchLeafB : v < 0.9 ? C.birchLeafC : C.birchGold; };
+  const cluster = (p: V3, s: number) => {
+    const main = lc(), top = lc();
+    leaf.ellipsoid(p[0], p[1], p[2], s, s * 0.75, s, r() * 3, 10, (lat) => (lat < 0.4 ? top : main));
+    for (let k = 0; k < 2; k++) {
+      const a = r() * Math.PI * 2, c = lc();
+      leaf.ellipsoid(p[0] + Math.cos(a) * s * 0.7, p[1] - s * (0.2 + r() * 0.4), p[2] + Math.sin(a) * s * 0.7, s * 0.6, s * 0.5, s * 0.6, 0, 8, () => c);
+    }
+  };
+  const norm = (v: number[]): V3 => { const l = Math.hypot(v[0]!, v[1]!, v[2]!); return [v[0]! / l, v[1]! / l, v[2]! / l]; };
+  for (let k = 0; k < stems; k++) {
+    const a0 = (k / stems) * Math.PI * 2 + r() * 0.8, lean = stems > 1 ? 0.22 + r() * 0.15 : 0.06 + r() * 0.12, off = stems > 1 ? 0.1 : 0;
+    let p: V3 = [Math.cos(a0) * off, -0.2, Math.sin(a0) * off], dir = norm([Math.cos(a0) * lean, 1, Math.sin(a0) * lean]);
+    const n = 13 + Math.floor(r() * 4), len = 0.42 * (0.9 + r() * 0.2) * (stems > 1 ? 0.92 : 1);
+    for (let i = 0; i < n; i++) {
+      dir = norm([dir[0] + (r() - 0.5) * 0.3, dir[1], dir[2] + (r() - 0.5) * 0.3]);
+      if (dir[1] < 0.65) dir = norm([dir[0] * 0.7, 0.8, dir[2] * 0.7]);
+      const q: V3 = [p[0] + dir[0] * len, p[1] + dir[1] * len, p[2] + dir[2] * len];
+      const ra = 0.1 - (0.06 * i) / n, rb = 0.1 - (0.06 * (i + 1)) / n;
+      bark.tube(p, q, ra, rb, 7, r() < 0.25 ? C.birchGrey : C.birch);
+      if (i > 0 && r() < 0.45) { // a thin dark mark around the stem
+        const t0 = 0.2 + r() * 0.5, m0: V3 = [p[0] + dir[0] * len * t0, p[1] + dir[1] * len * t0, p[2] + dir[2] * len * t0];
+        const m1: V3 = [m0[0] + dir[0] * 0.09, m0[1] + dir[1] * 0.09, m0[2] + dir[2] * 0.09];
+        bark.tube(m0, m1, ra + 0.012, ra + 0.012, 7, C.birchMark);
+      }
+      if (i >= n * 0.45 && r() < 0.55) {
+        const b = r() * Math.PI * 2, bd = norm([dir[0] * 0.4 + Math.cos(b), 0.45 + r() * 0.4, dir[2] * 0.4 + Math.sin(b)]), bl = 0.4 + r() * 0.5;
+        const e: V3 = [q[0] + bd[0] * bl, q[1] + bd[1] * bl, q[2] + bd[2] * bl];
+        bark.tube(q, e, 0.04, 0.03, 5, C.birchGrey);
+        cluster(e, 0.3 + r() * 0.18);
+      }
+      p = q;
+    }
+    cluster(p, 0.45 + r() * 0.15);
+  }
+  return [part(bark, false), part(leaf, true, false, 0.2)];
 }
 
 function truck(): Part[] {
@@ -331,21 +400,56 @@ function truck(): Part[] {
   return [part(t, true)];
 }
 
-function wheatPatch(seed: number): Part[] {
-  // 2x2 m, rows along x every 0.3 m; each 0.1 m stretch of a row has its own height
-  const r = rng(seed), t = new Tris(0.5);
-  for (let k = 0; k < 5; k++) {
-    const zc = -0.8 + k * 0.4;
-    for (let g = 0; g < 20; g++) {
-      const x0 = -1 + g * 0.1, h = Math.round((0.85 + r() * 0.3) / 0.1) * 0.1;
-      const head = r() < 0.5 ? C.headA : C.headB;
-      t.box(x0, 0, zc - 0.1, x0 + 0.1, 0.35, zc + 0.1, C.stalkLow);
-      t.box(x0, 0.35, zc - 0.1, x0 + 0.1, h - 0.2, zc + 0.1, C.stalk);
-      t.box(x0, h - 0.2, zc - 0.1, x0 + 0.1, h, zc + 0.1, head);
-      if (r() < 0.15) t.box(x0, h, zc - 0.05, x0 + 0.1, h + 0.1, zc + 0.05, head); // stray awn
-    }
+/**
+ * 2x2 m of wheat at (cx, cz), one stalk per cell: every cell has its own height and head colour, from noise
+ * in world space so neighbouring patches join up. A row with no stalks on one edge makes tramlines every 2 m.
+ */
+function wheatPatch(cx: number, cz: number): Part[] {
+  const r = rng(Math.floor(cx * 131 + cz * 71 + 9999)), t = new Tris(0.5);
+  const heads = [C.headD, C.headB, C.headA, C.headA, C.headC];
+  for (let gk = 1; gk < 20; gk++) for (let gi = 0; gi < 20; gi++) {
+    const x0 = -1 + gi * 0.1, z0 = -1 + gk * 0.1, wx = cx + x0 + 0.05, wz = cz + z0 + 0.05;
+    const n = noise(wx * 0.6, wz * 0.6, 17), n2 = noise(wx * 2.5, wz * 2.5, 23);
+    let h = 0.8 + n * 0.32 + (r() - 0.5) * 0.1;
+    if (r() < 0.015) h -= 0.3;
+    h = Math.max(0.4, Math.round(h / 0.1) * 0.1);
+    const head = n < 0.3 && r() < 0.5 ? C.headGreen : heads[Math.min(4, Math.floor(n2 * 2.2 + r() * 2.2))]!;
+    t.box(x0, 0, z0, x0 + 0.1, 0.3, z0 + 0.1, C.stalkLow);
+    t.box(x0, 0.3, z0, x0 + 0.1, h - 0.2, z0 + 0.1, C.stalk);
+    t.box(x0, h - 0.2, z0, x0 + 0.1, h, z0 + 0.1, head);
+    if (r() < 0.06) t.box(x0, h, z0, x0 + 0.1, h + 0.1, z0 + 0.1, head); // a head that stands taller
   }
   return [part(t, true, true)];
+}
+
+/** open ground that is meadow, not yard, track, pond, fields or forest */
+function meadowCell(x: number, z: number) {
+  return !inForest(x, z) && !inRect(x, z, FENCE, 0.3) && !onTrack(x, z) && !inRect(x, z, PAD, 0.3) && !inRect(x, z, HOUSE, 0) &&
+    Math.hypot(x - POND.x, z - POND.z) > POND.r + 0.7 && Math.abs(x) < HALF - 0.5 && Math.abs(z) < HALF - 0.5;
+}
+
+/**
+ * 2x2 m of meadow at (cx, cz): grass tufts one to three cells tall and flowers on stems, in drifts of one
+ * colour (daisies here, poppies there). Only on the 10 cm grid: a coarser grid would turn each into a block.
+ */
+function meadowPatch(cx: number, cz: number): Part[] {
+  const r = rng(Math.floor(cx * 197 + cz * 53 + 4242)), t = new Tris(0.3);
+  const tufts = [C.tuftA, C.tuftB, C.tuftC, C.tuftD], flowers = [C.daisy, C.buttercup, C.poppy, C.clover, C.cornflower, C.pink];
+  for (let gk = 0; gk < 20; gk++) for (let gi = 0; gi < 20; gi++) {
+    const x0 = -1 + gi * 0.1, z0 = -1 + gk * 0.1, wx = cx + x0 + 0.05, wz = cz + z0 + 0.05;
+    if (!meadowCell(wx, wz)) continue;
+    const m = noise(wx * 0.35, wz * 0.35, 31), fl = noise(wx * 0.8, wz * 0.8, 37), hue = noise(wx * 0.18, wz * 0.18, 41);
+    const v = r();
+    if (v < 0.03 + 0.12 * m) {
+      const h = 0.1 * (1 + Math.floor(r() * (1 + 1.6 * m)));
+      t.box(x0, 0, z0, x0 + 0.1, h, z0 + 0.1, tufts[Math.floor(r() * 4)]!);
+    } else if (v < 0.03 + 0.12 * m + 0.14 * fl * fl) {
+      const h = 0.1 * (1 + Math.floor(r() * 1.6)), f = flowers[Math.min(5, Math.floor(hue * 5.5 + (r() - 0.5) * 1.4 + 0.5) % 6)]!;
+      t.box(x0, 0, z0, x0 + 0.1, h, z0 + 0.1, C.tuftB);
+      t.box(x0, h, z0, x0 + 0.1, h + 0.1, z0 + 0.1, f);
+    }
+  }
+  return [part(t, false, true, 0, 0.1)];
 }
 
 function melonPatch(seed: number): Part[] {
@@ -400,11 +504,18 @@ export function farmKinds(): Kind[] {
   add("truck", truck(), [at(5.6, 0.6, -Math.PI / 2 + 0.18)]);
 
   // crops: patches tiled on a 2 m grid. Wheat only turns by 180° so rows stay aligned.
-  const r = rng(7), wheat: Placement[][] = [[], [], []], melon: Placement[][] = [[], [], []];
-  for (let x = WHEAT.x0 + 1; x < WHEAT.x1; x += 2) for (let z = WHEAT.z0 + 1; z < WHEAT.z1; z += 2) wheat[Math.floor(r() * 3)]!.push(at(x, z, r() < 0.5 ? 0 : Math.PI));
+  // wheat: every 2 m patch is its own, so the field's heights and colours flow across it
+  const r = rng(7), melon: Placement[][] = [[], [], []];
+  for (let x = WHEAT.x0 + 1; x < WHEAT.x1; x += 2) for (let z = WHEAT.z0 + 1; z < WHEAT.z1; z += 2) add(`wheat`, wheatPatch(x, z), [at(x, z)]);
   for (let x = MELON.x0 + 1; x < MELON.x1; x += 2) for (let z = MELON.z0 + 1; z < MELON.z1; z += 2) melon[Math.floor(r() * 3)]!.push(at(x, z, r() < 0.5 ? 0 : Math.PI));
-  wheat.forEach((p, i) => add(`wheat-${i}`, wheatPatch(100 + i), p));
   melon.forEach((p, i) => add(`melon-${i}`, melonPatch(200 + i), p));
+
+  // meadow: open ground where the meadow noise is high gets grass tufts and drifts of flowers
+  for (let x = -HALF + 1; x < HALF; x += 2) for (let z = -HALF + 1; z < HALF; z += 2) {
+    let open = 0;
+    for (const [dx, dz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9], [0, 0]] as const) open += meadowCell(x + dx, z + dz) ? 1 : 0;
+    if (open >= 2 && noise(x * 0.12, z * 0.12, 51) > 0.45 && Math.hypot(x - 4, z - 3) < 26) add("meadow", meadowPatch(x, z), [at(x, z)]);
+  }
 
   // fence around both fields, with a gap where the farm track comes in
   const fence: Placement[] = [];
@@ -417,8 +528,9 @@ export function farmKinds(): Kind[] {
   add("hay-bale", roundBale(), [at(7.0, -7.5, 0.3), at(6.4, -5.9, 1.4), at(7.4, -4.6, 0.1)]);
 
   // forest: scatter trees with a minimum spacing, never on the yard, pond, track or fields
-  const kindsT = [{ name: "pine-a", make: () => pine(11, 1), w: 0.35 }, { name: "pine-b", make: () => pine(12, 1.25), w: 0.25 },
-    { name: "oak-a", make: () => oak(21), w: 0.15 }, { name: "oak-b", make: () => oak(22), w: 0.13 }, { name: "birch", make: () => birch(31), w: 0.12 }];
+  const kindsT = [{ name: "spruce-a", make: () => spruce(11, 1), w: 0.28 }, { name: "spruce-b", make: () => spruce(12, 1.2), w: 0.2 },
+    { name: "oak-a", make: () => oak(21), w: 0.12 }, { name: "oak-b", make: () => oak(22), w: 0.1 },
+    { name: "birch-a", make: () => birch(31, 1), w: 0.1 }, { name: "birch-b", make: () => birch(32, 2), w: 0.1 }, { name: "birch-c", make: () => birch(33, 3), w: 0.1 }];
   const trees: Placement[][] = kindsT.map(() => []), placed: [number, number][] = [], tr = rng(42);
   for (let tries = 0; tries < 6000 && placed.length < 150; tries++) {
     const x = -HALF + 1.5 + tr() * (HALF * 2 - 3), z = -HALF + 1.5 + tr() * (HALF * 2 - 3);
@@ -430,6 +542,8 @@ export function farmKinds(): Kind[] {
     trees[k]!.push(at(x, z, tr() * Math.PI * 2, 0.85 + tr() * 0.35, -0.05));
   }
   trees[2]!.push(at(-4.2, 2.8, 0.6, 1.05)); // a shade tree in the yard
+  trees[5]!.push(at(-2.2, 10.9, 0.4, 0.95), at(-8.4, 4.4, 2.1, 1.05)); // birches by the pond
+  trees[6]!.push(at(-3.4, 12.6, 1.3, 0.9));
   kindsT.forEach((k, i) => add(k.name, k.make(), trees[i]!));
   return kinds;
 }

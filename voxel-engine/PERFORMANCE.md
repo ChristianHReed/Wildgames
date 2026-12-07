@@ -41,3 +41,20 @@ An edit (carve, then `faces` on each touched 4 m chunk) costs about 5–8 ms at 
 - **Fragment cost** went up. Each voxel pixel now does 12 shadow taps, 8 trilinear AO taps and a hash. The sky does two 5-octave fbm noises for each sky pixel, and the water three value noises. To compensate, the canvas is capped at 2× device pixels (an iPhone is 3×), which cuts fill by about 55%. If phones struggle, lower `?scale=`, cut the shadow taps to 6, or move clouds to a small cached texture.
 - **AO texture**: 20 cm cells (7.3 MB at the 10 cm grid). Edits upload only the touched sub-box with `texSubImage3D`.
 - The shadow map is still drawn only after an edit. The sky, clouds and water animate, so every frame is now rendered, including in the overview.
+
+## Nature pass (step 2 of the visual direction)
+Measured in Node 22 (`npm run stats`), whole world:
+
+| Grid | Boxes | Triangles | Cells | Build |
+| --- | --- | --- | --- | --- |
+| 10 cm | ~170k | ~620k (was ~451k) | 35 MB | ~3.7–4.0 s |
+| 20 cm | ~121k | ~392k | 4.5 MB | ~1.4 s |
+| 40 cm | ~30k | ~138k | 0.6 MB | ~0.7 s |
+
+Triangles by kind at 10 cm: spruces ~188k, birches ~142k, ground ~88k, meadow ~64k, oaks ~57k, wheat ~47k, melons ~27k.
+- **Wheat** is now one stalk per cell but packed as a solid carpet, so only the tops and the steps between heights are meshed. It costs fewer triangles than the old rows did.
+- **Meadow** tufts and flowers are single cells, so every one shows 5 faces. They are left out on 20 and 40 cm grids (`Part.maxFloor`), and only drawn near the farm.
+- **Birch bark** is cut at the world floor so the stems stay thin. The leaves stay at 20 cm.
+- **Wind** costs nothing on the CPU. Swaying vertices are marked in the mesh's alpha (2+h stalks, 20+h leaves). The vertex shader bends them with a travelling gust wave. Shading, shadows, AO, collision and picking all use the still position, so nothing shimmers or drifts out of its cell.
+- Next costs to cut: spruce tiers (staircased cone sides) and the chunk seam faces. Trees are now ~2/3 of all triangles.
+
