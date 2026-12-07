@@ -589,10 +589,13 @@ export class Voxels {
       return;
     }
     this.work++;
+    // (each thing gets a fair share of this frame's throws, spread over its blows, so the first one met cannot use them all)
+    const left = Math.max(1, 4 - this.work + 1);
+    const perBlow = Math.max(2, Math.min(fly, Math.floor(Math.min(this.budget, 360 / left) / Math.max(1, n - t.blows))));
     for (let k = t.blows; k < n; k++) {
       const gone = this.blow(shell, t.pieces, seed, k, kind, show ? t.cut : undefined);
       // (a thing met already hurt does not throw all its old blows again; only a first blow does)
-      if ((!fresh || n === 1) && fly > 0) this.throwPieces(gone, at, fly, 1, kind === "building" ? RUBBLE : undefined);
+      if ((!fresh || n === 1) && fly > 0) this.throwPieces(gone, at, perBlow, 1, kind === "building" ? RUBBLE : undefined);
     }
     t.blows = n;
     // (and whatever is left hanging in the air falls)
@@ -765,7 +768,7 @@ export class Voxels {
     this.clock = sim.clock;
     this.tick++;
     this.work = 0;
-    this.budget = 140;
+    this.budget = 360;
     this.view = r;
     // (the view moved: which hurt things are in it, and so drawn, changes)
     const o = this.seenView;
