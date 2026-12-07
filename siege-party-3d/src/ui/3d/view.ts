@@ -945,8 +945,6 @@ export class View3d {
     };
     const inView = (x: number, z: number, m = 0) => x >= r.x0 - m && x <= r.x1 + m && z >= r.z0 - m && z <= r.z1 + m;
     const explored = sim.explored[p];
-    // (the test panel can switch every model back to the smooth look, to compare the speed)
-    const smooth = (window as unknown as { __voxSmooth?: boolean }).__voxSmooth === true;
     // trees and other things to gather
     for (const n of sim.nodes) {
       if (n.farm || !inView(n.x + 0.5, n.y + 0.5)) continue;
@@ -989,20 +987,20 @@ export class View3d {
       if (n.kind === "wood") {
         if (n.amount <= 0) {
           // no stump poking through whatever was built where the tree stood
-          if (!takenCell(sim, n.x, n.y)) put(smooth ? "stump" : "vstump", smooth ? stumpModel : () => this.vox.stumpMesh(), x, y, z, h2 * 6.3, 1, NOBODY);
+          if (!takenCell(sim, n.x, n.y)) put("stump", stumpModel, x, y, z, h2 * 6.3, 1, NOBODY);
           continue;
         }
         const t = h1 < 0.42 ? 0 : h1 < 0.72 ? 1 : h1 < 0.86 ? 2 : 3;
         // (a tree that has been chopped at is drawn from its own boxes, with the cuts in it)
-        if (!smooth && this.vox.hiddenNode(n.id)) continue;
-        put(smooth ? `tree${t}` : `vtree${t}`, smooth ? () => treeModel(t) : () => this.vox.treeMesh(t), x, y, z, h2 * 6.3, (0.85 + hash(n.x, n.y, 5) * 0.35) * grow, NOBODY);
+        if (this.vox.hiddenNode(n.id)) continue;
+        put(`tree${t}`, () => treeModel(t), x, y, z, h2 * 6.3, (0.85 + hash(n.x, n.y, 5) * 0.35) * grow, NOBODY);
         continue;
       }
       if (n.amount <= 0) continue;
       const full = n.kind === "food" ? 220 : n.kind === "gold" ? 400 : 340;
       const v = (h1 * 3) | 0;
-      if (!smooth && this.vox.hiddenNode(n.id)) continue;
-      put(smooth ? `node${n.kind}${v}` : `vnode${n.kind}${v}`, smooth ? () => nodeModel(n.kind as "food", v) : () => this.vox.nodeMesh(n.kind as "food", v), n.x + 0.5, y, n.y + 0.5, h2 * 6.3, (0.75 + 0.45 * Math.min(1, n.amount / full)) * grow, NOBODY);
+      if (this.vox.hiddenNode(n.id)) continue;
+      put(`node${n.kind}${v}`, () => nodeModel(n.kind as "food", v), n.x + 0.5, y, n.y + 0.5, h2 * 6.3, (0.75 + 0.45 * Math.min(1, n.amount / full)) * grow, NOBODY);
     }
     // buildings
     const walls = new Set<number>();
@@ -1085,23 +1083,21 @@ export class View3d {
       const links = s.wall ? linked(b) : s.bridge ? bridged(b) : b.kind === "store" ? (b.level ?? 0) : 0;
       const yaw = s.wall || s.bridge ? 0 : topHalf(b.owner) ? Math.PI : 0;
       const kind = b.kind as BuildingKind;
-      const key = smooth ? `b${b.kind}${style}${age}${links}` : this.vox.key(kind, style, age, links, b.owner);
+      const key = `b${b.kind}${style}${age}${links}`;
       const built = b.progress >= 1;
-      // everything is built of cubes: whole until it is hurt, then the cubes that are left (drawn by the voxel pass)
-      const solid = smooth ? () => buildingModel(kind, style, age, links) : () => this.vox.buildingMesh(kind, style, age, links, b.owner);
+      // whole until it is hurt, then the pieces that are left (drawn by the pieces pass)
+      const solid = () => buildingModel(kind, style, age, links);
       const m = model(key, solid);
       const clip = built ? 99 : Math.max(0.02, b.progress) * m.height;
       if (!this.vox.hidden(b.id)) put(key, solid, cx, by, cz, yaw, 1, b.owner, 0, clip);
       else {
         // (its moving bits, such as flags, stay as they are)
-        const mk = `${key}m`;
-        const moving = this.movingOf.get(mk);
-        if (moving === undefined) this.movingOf.set(mk, this.vox.buildingMoving(kind, style, age, links, b.owner) ? true : false);
-        if (moving) put(mk, () => this.vox.buildingMoving(kind, style, age, links, b.owner)!, cx, by, cz, yaw, 1, b.owner, 0, clip);
+        const mv = this.vox.partsOf(key, solid);
+        if (mv) put(`${key}m`, () => mv, cx, by, cz, yaw, 1, b.owner, 0, clip);
       }
       // the wall it is part of runs on through a Tower
       if (b.kind === "tower" && built) {
-        for (const c of through(b)) put(smooth ? `bwall${style}${age}${c.m}` : this.vox.key("wall", style, age, c.m, b.owner), smooth ? () => buildingModel("wall", style, age, c.m) : () => this.vox.buildingMesh("wall", style, age, c.m, b.owner), c.x + 0.5, 0, c.y + 0.5, 0, 1, b.owner, 0, 99);
+        for (const c of through(b)) put(`bwall${style}${age}${c.m}`, () => buildingModel("wall", style, age, c.m), c.x + 0.5, 0, c.y + 0.5, 0, 1, b.owner, 0, 99);
       }
       if ((!built || b.upgrade) && !s.bridge) {
         const sh = Math.min(2.4, m.height * 0.9);
@@ -1156,12 +1152,11 @@ export class View3d {
     // on a bridge, people walk on its deck
     // (an archer up on a stone wall walks along its top)
     const y = bridgeAt(sim, u.x, u.y) ? BRIDGE_DECK : heightAt(u.x, u.y) + (u.onWall ? 1 : 0);
-    const smoothAll = (window as unknown as { __voxSmooth?: boolean }).__voxSmooth === true;
     if (UNITS[u.kind].naval) {
       const bob = Math.sin(sim.clock * 2.1 + u.id) * 0.018;
       const age = ageOf(sim, u.owner);
-      // a hurt boat is drawn from its own boxes (the voxel pass); only its sails stay smooth
-      if (!smoothAll && this.vox.hiddenUnit(u.id)) {
+      // a hurt boat is drawn from its own pieces; only its sails stay smooth
+      if (this.vox.hiddenUnit(u.id)) {
         const sails = this.vox.partsOf(`ship${u.kind}${age}`, () => shipModel(u.kind, age));
         if (sails) put(`ship${u.kind}${age}m`, () => sails, u.x, WATER_Y + 0.02 + bob, u.y, yaw, 1.45, u.owner, flash);
         return;
@@ -1176,7 +1171,7 @@ export class View3d {
       return;
     }
     if (u.kind === "ram") {
-      if (!smoothAll && this.vox.hiddenUnit(u.id)) {
+      if (this.vox.hiddenUnit(u.id)) {
         const wheels = this.vox.partsOf("ram", ramModel);
         if (wheels) put("ramm", () => wheels, u.x, y, u.y, yaw, 1.2, u.owner, flash);
         return;

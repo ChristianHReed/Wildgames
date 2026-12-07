@@ -39,9 +39,9 @@ export function installVoxelTest(sim: Sim) {
     return `${n} buildings at ${Math.round(f * 100)}%`;
   };
   const w = window as unknown as { __voxSmooth?: boolean };
-  button("Switch smooth / voxel models", () => {
+  button("Breaking on / off", () => {
     w.__voxSmooth = !w.__voxSmooth;
-    return w.__voxSmooth ? "smooth models (the old look)" : "voxel models";
+    return w.__voxSmooth ? "breaking off (plain models)" : "breaking on";
   });
   button("Hurt all to 50%", () => hurtTo(0.5));
   button("Crumble all to 10%", () => hurtTo(0.1));
@@ -87,7 +87,7 @@ export function installVoxelTest(sim: Sim) {
     const now = performance.now();
     if (now - t0 >= 500) {
       const st = (window as unknown as { __voxStats?: Stats }).__voxStats;
-      fps.textContent = `${Math.round((frames * 1000) / (now - t0))} fps` + (st ? ` · ${Math.round(st.tris / 1000)}k tris · ${st.calls} calls · ${st.bits} cubes flying` : "");
+      fps.textContent = `${Math.round((frames * 1000) / (now - t0))} fps` + (st ? ` · ${Math.round(st.tris / 1000)}k tris · ${st.calls} calls · ${st.bits} pieces flying` : "");
       frames = 0;
       t0 = now;
       box.style.display = sim.phase === "play" || sim.phase === "pause" ? "" : "none";
