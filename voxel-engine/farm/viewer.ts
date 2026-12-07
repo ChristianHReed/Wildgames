@@ -5,13 +5,17 @@
  * - Flat normals from screen-space derivatives (the vertex format carries no normals).
  * - Sun shadow map with 3x3 PCF, hemisphere ambient, distance fog.
  * Two views: first-person walking (default) and the orbit overview (?view=orbit, F, or the button).
- * Walk: WASD/Space/Shift + mouse look (pointer lock). Left button breaks, right button places; hold it and look
- * around to stretch the piece across the face; wheel (while holding) or Q/E sets its depth; [ ] the grid size.
- * Touch: left thumb joystick, right thumb looks; tap breaks or places; hold still, then look around, to stretch.
+ * Tools: break, place, axe (chops trees: three blows fell one) and scythe (mows wheat and flowers). Every tap or
+ * click acts where the finger or cursor is, not at the middle of the screen.
+ * Walk: WASD/Space/Shift; drag with the mouse to look. Left click uses the tool, right click places; hold still,
+ * then drag, to stretch the piece across the face; wheel (while holding) or Q/E sets its depth; [ ] the grid size.
+ * B / X / C pick break / axe / scythe; 1–7 a colour to place.
+ * Touch: left thumb joystick, right thumb looks; tap uses the tool; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
 import { World, FLOORS, PALETTE, W0, ghostMesh, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
+import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -253,7 +257,7 @@ function main() {
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
   const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []);
-  const flyDraw = makeDraw(new Float32Array(0), []);
+  const flyDraw = makeDraw(new Float32Array(0), []), toolDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
   const sync = () => {
     for (const ch of world.dirty) {
@@ -316,10 +320,31 @@ function main() {
   const cam = { yaw: num("yaw", 0.72), pitch: num("pitch", 0.42), dist: num("dist", 30), tx: num("tx", 6), tz: num("tz", 1) };
   let player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 });
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
-  let color = 0, tool: "break" | "place" = "break", thick = 1, visible = 0;
-  /** a place or break in progress: anchored on a face, stretched by where you look */
-  let draft: { kind: "place" | "break"; hit: Hit; aim: [number, number, number] | null; stretched: boolean } | null = null;
+  type Tool = "break" | "place" | ToolKind;
+  let color = 0, tool: Tool = "break", thick = 1, visible = 0;
+  /** a place or break in progress: anchored on a face, stretched by where you look. `ndc` is the screen point it
+   * was started from (-1..1); the ray keeps going through that point of the view as you look around */
+  let draft: { kind: "place" | "break"; hit: Hit; aim: [number, number, number] | null; stretched: boolean; ndc: [number, number] } | null = null;
+  /** the axe or scythe in mid-swing: t runs 0..1; the blow lands at IMPACT, aimed through ndc */
+  let swing: { kind: ToolKind; t: number; ndc: [number, number]; landed: boolean; held?: boolean } | null = null;
+  /** where the mouse is over the canvas (for the hover outline); null on touch screens and off the canvas */
+  let hover: [number, number] | null = null;
+  let walkBob = 0, warmTick = 0;
   const inp = { fwd: 0, right: 0, jump: false, run: false };
+
+  /** the view ray through a screen point (ndc -1..1, y up), matching the walk camera */
+  const FOVY = 1.15;
+  const rayDir = (ndc: [number, number]) => {
+    const f = player.dir, rl = Math.hypot(f[0]!, f[2]!) || 1, r = [-f[2]! / rl, 0, f[0]! / rl];
+    const up = [r[1]! * f[2]! - r[2]! * f[1]!, r[2]! * f[0]! - r[0]! * f[2]!, r[0]! * f[1]! - r[1]! * f[0]!];
+    const th = Math.tan(FOVY / 2), asp = canvas.width / Math.max(1, canvas.height), x = ndc[0] * th * asp, y = ndc[1] * th;
+    const d = [0, 1, 2].map((k) => f[k]! + r[k]! * x + up[k]! * y), l = Math.hypot(d[0]!, d[1]!, d[2]!);
+    return d.map((v) => v / l);
+  };
+  const ndcOf = (e: { clientX: number; clientY: number }): [number, number] => {
+    const b = canvas.getBoundingClientRect();
+    return [((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2];
+  };
 
   /** frustum test for a chunk's box (planes from the view-projection rows) */
   const inView = (vp: M4, b: number[]) => {
@@ -350,7 +375,7 @@ function main() {
     let eye: number[], vp: M4;
     if (mode === "walk") {
       eye = player.eye; const d = player.dir;
-      vp = mul(persp(1.15, w / h, 0.05, 400), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
+      vp = mul(persp(FOVY, w / h, 0.05, 400), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else {
       eye = [cam.tx + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, Math.sin(cam.pitch) * cam.dist, cam.tz + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
       vp = mul(persp(0.9, w / h, 0.2, 400), lookAt(eye, [cam.tx, 1, cam.tz]));
@@ -425,15 +450,37 @@ function main() {
       gl.bindVertexArray(ghostDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, ghostDraw.count, 1);
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
+    // the tool in hand, over everything (its own depth, so it never pokes into a wall in front of you)
+    if (mode === "walk" && (tool === "axe" || tool === "scythe")) {
+      setMesh(toolDraw, toolMesh(tool, eye, player.dir, swing ? swing.t : 0, walkBob));
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.bindVertexArray(toolDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, toolDraw.count, 1);
+    }
     gl.bindVertexArray(null);
   };
 
   // ── editing: a press starts a draft on the face under the cross, looking around stretches it, release commits ──
   const regionOf = (d: NonNullable<typeof draft>) => world.region(d.kind, d.hit, thick, d.stretched ? d.aim : null);
-  const begin = (kind: "place" | "break") => {
+  const begin = (kind: "place" | "break", ndc: [number, number] = [0, 0]) => {
     if (mode !== "walk") return;
-    const hit = world.raycast(player.eye, player.dir);
-    draft = hit ? { kind, hit, aim: null, stretched: false } : null;
+    const hit = world.raycast(player.eye, rayDir(ndc));
+    draft = hit ? { kind, hit, aim: null, stretched: false, ndc } : null;
+  };
+  /** a tap or click: the tool acts once where it landed */
+  const act = (ndc: [number, number], kind: Tool = tool) => {
+    if (kind === "axe" || kind === "scythe") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
+    begin(kind, ndc); commit();
+  };
+  /** the swing's blow: the axe notches (and on the third blow fells) the tree it hits, the scythe mows an arc */
+  const land = (s: NonNullable<typeof swing>) => {
+    const d = rayDir(s.ndc);
+    if (s.kind === "axe") {
+      const hit = world.raycast(player.eye, d, 3.2);
+      const r = hit && world.chop(hit, d);
+      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); }
+    } else {
+      if (world.mow(player.x, player.z, Math.atan2(-d[0]!, -d[2]!))) { sync(); navigator.vibrate?.(10); }
+    }
   };
   const commit = () => {
     if (!draft) return;
@@ -442,14 +489,14 @@ function main() {
     draft = null; sync();
   };
   const updateGhost = () => {
-    let r: Region | null = null, kind: "place" | "break" = tool;
+    let r: Region | null = null, kind: "place" | "break" = tool === "place" ? "place" : "break";
     if (draft) {
-      const a = world.aim(draft.kind, draft.hit, player.eye, player.dir);
+      const a = world.aim(draft.kind, draft.hit, player.eye, rayDir(draft.ndc));
       if (a) { draft.aim = a; const base = draft.kind === "place" ? draft.hit.prev : draft.hit.cell; if (a.some((v, k) => v !== base[k])) draft.stretched = true; }
       r = regionOf(draft); kind = draft.kind;
-    } else if (mode === "walk") {
-      const hit = world.raycast(player.eye, player.dir);
-      if (hit) r = world.region(touchy ? tool : "place", hit, thick, null), kind = touchy ? tool : "place";
+    } else if (mode === "walk" && hover && (tool === "break" || tool === "place")) { // the mouse shows where a click lands
+      const hit = world.raycast(player.eye, rayDir(hover));
+      if (hit) r = world.region(tool, hit, thick, null);
     }
     if (!r) { if (ghostDraw.count) setMesh(ghostDraw, new Float32Array(0)); return; }
     const box = world.toMetres(r);
@@ -458,15 +505,22 @@ function main() {
 
   // ── UI ──
   const $ = (id: string) => document.getElementById(id)!;
-  const bar = $("bar"), help = $("help"), viewBtn = $("view"), toolBtn = $("tool"), floorBtn = $("floor"), depthOut = $("depth");
+  const bar = $("bar"), help = $("help"), viewBtn = $("view"), toolbar = $("toolbar"), floorBtn = $("floor"), depthOut = $("depth");
   const touchy = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
   PALETTE.forEach((p, i) => {
     const b = document.createElement("button"); b.title = p.name; b.textContent = String(i + 1);
     b.style.background = `rgb(${p.rgb.map((v) => Math.round(v * 255)).join(",")})`;
-    b.addEventListener("click", (e) => { e.stopPropagation(); color = i; if (touchy) setTool("place"); refresh(); });
+    b.addEventListener("click", (e) => { e.stopPropagation(); color = i; setTool("place"); refresh(); });
     bar.appendChild(b);
   });
-  const setTool = (t: "break" | "place") => { tool = t; toolBtn.textContent = t === "break" ? "⛏ Break" : "🧱 Place"; };
+  const TOOLS: [Tool, string, string][] = [["break", "⛏", "Break (B)"], ["place", "🧱", "Place (1–7)"], ["axe", "🪓", "Axe (X)"], ["scythe", "🌾", "Scythe (C)"]];
+  const toolBtns = TOOLS.map(([t, icon, name]) => {
+    const b = document.createElement("button"); b.innerHTML = `<b>${icon}</b><small>${name.replace(/ \(.*/, "")}</small>`; b.title = name;
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    b.addEventListener("click", (e) => { e.stopPropagation(); setTool(t); refresh(); });
+    toolbar.appendChild(b); return b;
+  });
+  const setTool = (t: Tool) => { tool = t; draft = null; swing = null; toolBtns.forEach((b, i) => b.classList.toggle("on", TOOLS[i]![0] === t)); };
   const refresh = () => {
     [...bar.children].forEach((b, i) => b.classList.toggle("on", i === color));
     document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy);
@@ -474,9 +528,10 @@ function main() {
     floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
     depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
+      : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
+      : tool === "scythe" ? (touchy ? "Tap to swing the scythe through wheat and flowers in front of you" : "Click to swing the scythe through wheat and flowers in front of you · drag to look")
       : touchy ? "Left thumb: move · right thumb: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
-      : document.pointerLockElement ? "WASD · Space · Shift run · left: break, right: place (hold and look to stretch) · wheel or Q/E: depth · 1–7: colour · [ ]: grid · F: overview"
-      : "Click to play";
+      : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C: break/axe/scythe · F: overview";
   };
   setTool("break");
   const setDepth = (n: number) => { thick = Math.max(1, Math.min(Math.round(4 / world.u), n)); refresh(); };
@@ -494,18 +549,19 @@ function main() {
       api.world = world; api.player = player;
     }, 30);
   };
-  viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; if (mode === "orbit") document.exitPointerLock?.(); refresh(); });
-  toolBtn.addEventListener("click", (e) => { e.stopPropagation(); setTool(tool === "break" ? "place" : "break"); refresh(); });
+  viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; refresh(); });
   floorBtn.addEventListener("click", (e) => { e.stopPropagation(); setFloor((floorIx + 1) % FLOORS.length); });
   $("thinner").addEventListener("click", (e) => { e.stopPropagation(); setDepth(thick - 1); });
   $("thicker").addEventListener("click", (e) => { e.stopPropagation(); setDepth(thick + 1); });
-  document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement) draft = null; refresh(); });
 
   // keyboard
   const keys = new Set<string>();
   addEventListener("keydown", (e) => {
     keys.add(e.code);
-    if (e.code === "KeyF") { mode = mode === "walk" ? "orbit" : "walk"; if (mode === "orbit") document.exitPointerLock?.(); refresh(); }
+    if (e.code === "KeyF") { mode = mode === "walk" ? "orbit" : "walk"; refresh(); }
+    if (e.code === "KeyB") { setTool("break"); refresh(); }
+    if (e.code === "KeyX") { setTool("axe"); refresh(); }
+    if (e.code === "KeyC") { setTool("scythe"); refresh(); }
     if (e.code === "KeyQ") setDepth(thick - 1);
     if (e.code === "KeyE") setDepth(thick + 1);
     if (e.code === "BracketLeft") setFloor(floorIx - 1);
@@ -521,23 +577,21 @@ function main() {
   const touches = new Map<number, { x: number; y: number }>();
   let pinch = 0, holdTimer = 0;
   const spread = () => { const [a, b] = [...touches.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
-  const stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }, look = { id: -1, x: 0, y: 0, moved: 0, t: 0 };
+  const stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }, look = { id: -1, x: 0, y: 0, moved: 0, t: 0, ndc: [0, 0] as [number, number], place: false };
   const knob = $("knob"), base = $("base");
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     if (mode === "walk") {
-      if (e.pointerType === "mouse") {
-        if (!document.pointerLockElement) { canvas.requestPointerLock?.(); return; }
-        begin(e.button === 2 ? "place" : "break"); return;
-      }
       canvas.setPointerCapture(e.pointerId);
-      if (e.clientX < innerWidth / 2 && stick.id < 0) {
+      if (e.pointerType !== "mouse" && e.clientX < innerWidth / 2 && stick.id < 0) {
         Object.assign(stick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
         base.style.display = "block"; base.style.left = e.clientX + "px"; base.style.top = e.clientY + "px"; knob.style.transform = "";
       } else if (look.id < 0) {
-        Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp });
-        clearTimeout(holdTimer); // holding still starts a stretch; looking around then drags it
-        holdTimer = window.setTimeout(() => { if (look.id >= 0 && look.moved < 12) { begin(tool); navigator.vibrate?.(15); } }, 280);
+        // the press is aimed where it lands on the screen; a right click always places
+        Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp, ndc: ndcOf(e), place: e.pointerType === "mouse" && e.button === 2 });
+        clearTimeout(holdTimer); // holding still starts a stretch (break and place); looking around then drags it
+        const k = look.place ? "place" : tool;
+        if (k === "break" || k === "place") holdTimer = window.setTimeout(() => { if (look.id >= 0 && look.moved < 12) { begin(k, look.ndc); navigator.vibrate?.(15); } }, 280);
       }
       return;
     }
@@ -545,30 +599,28 @@ function main() {
     if (touches.size === 2) { drag = null; pinch = spread(); } else drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
   });
   const lift = (e: PointerEvent) => {
-    if (mode === "walk" && e.pointerType === "mouse") { if (draft && e.type === "pointerup") commit(); return; }
     if (e.pointerId === stick.id) { stick.id = -1; stick.dx = stick.dy = 0; base.style.display = "none"; }
     if (e.pointerId === look.id) {
       clearTimeout(holdTimer);
-      if (draft) commit();
-      else if (look.moved < 12 && e.timeStamp - look.t < 400) { begin(tool); commit(); } // a short, still touch is a tap
+      if (draft) { if (e.type === "pointerup") commit(); else draft = null; }
+      else if (e.type === "pointerup" && look.moved < 12 && e.timeStamp - look.t < 400) act(look.ndc, look.place ? "place" : tool); // a short, still touch is a tap
       look.id = -1;
     }
     touches.delete(e.pointerId); drag = null; pinch = 0;
   };
   canvas.addEventListener("pointerup", lift); canvas.addEventListener("pointercancel", lift);
+  canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hover = null; });
   canvas.addEventListener("pointermove", (e) => {
     if (mode === "walk") {
-      if (e.pointerType === "mouse") {
-        if (document.pointerLockElement) { player.yaw -= e.movementX * 0.0025; player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - e.movementY * 0.0025)); }
-        return;
-      }
+      if (e.pointerType === "mouse") hover = ndcOf(e);
       if (e.pointerId === stick.id) {
         let dx = e.clientX - stick.x, dy = e.clientY - stick.y; const l = Math.hypot(dx, dy), m = 50;
         if (l > m) { dx *= m / l; dy *= m / l; }
         stick.dx = dx / m; stick.dy = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`;
       } else if (e.pointerId === look.id) {
         const dx = e.clientX - look.x, dy = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(dx) + Math.abs(dy);
-        player.yaw -= dx * 0.006; player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - dy * 0.006));
+        const k = e.pointerType === "mouse" ? 0.004 : 0.006;
+        player.yaw -= dx * k; player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - dy * k));
       }
       return;
     }
@@ -602,6 +654,15 @@ function main() {
       inp.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + stick.dx;
       inp.jump = keys.has("Space") || jumpHeld; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
       player.update(dt, inp);
+      const moving = Math.hypot(inp.fwd, inp.right) > 0.1 && player.grounded;
+      walkBob = moving ? Math.sin(t / 1000 * (inp.run ? 13 : 9)) * 0.012 : walkBob * 0.9;
+      // the tool's next targets get ready between swings (a frame in ten, nothing while a swing is on)
+      if ((tool === "axe" || tool === "scythe") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
+      if (swing && !swing.held) {
+        swing.t += dt / SWING[swing.kind];
+        if (!swing.landed && swing.t >= IMPACT) { swing.landed = true; land(swing); }
+        if (swing.t >= 1) swing = null;
+      }
       updateGhost();
     }
     // water: a few cellular steps a frame while anything runs; its mesh at most ~12 times a second
@@ -623,7 +684,9 @@ function main() {
 
   refresh();
   render();
-  const api = { world, player, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
+  const api = { world, player, act, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
+    /** hold the tool at a point of its swing (for screenshots) */
+    pose: (t: number) => { if (tool === "axe" || tool === "scythe") swing = { kind: tool, t, ndc: [0, 0], landed: true, held: true }; render(); }, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
     /** break a region of cells straight away (for tests) */
     breakRegion: (r: Region) => { world.breakRegion(r); sync(); },
     /** cut smooth things in a box in metres, leaving the ground alone (tools such as an axe or a scythe) */
