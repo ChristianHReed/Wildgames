@@ -1,0 +1,11 @@
+{
+  "name": "voxel-engine",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "stats": "esbuild farm/stats.ts --bundle --platform=node --log-level=warning | node",
+    "example": "esbuild example.ts --bundle --platform=node --log-level=warning | node"
+  },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}

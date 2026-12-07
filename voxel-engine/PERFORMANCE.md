@@ -1,0 +1,15 @@
+# Performance notes
+
+## Baseline (Node 22, farm test, before any optimisation)
+16 meshes · ~48k unique triangles · ~590k drawn (instanced) · ~0.7–0.8 s total build. The ground takes 0.45 s, the house 0.16 s, everything else under 60 ms each.
+Trees make up ~70% of drawn triangles. Pines were 6.6–9.3k tris at u=0.12. At u=0.15 with `solid:true` and no jittered cone they drop to 2.3–2.7k.
+
+## Issues found in voxelcore.ts (not fixed yet)
+1. **Inconsistent winding.** `faces` emits + and − faces with the same corner order, so about a third of triangles are CW from outside (checked on a test box). That rules out back-face culling. The fix is to reverse the corner order when `!plus`, then turn on `CULL_FACE`. That roughly halves rasterised triangles.
+2. **Unindexed output, 28 bytes per vertex.** Each quad becomes 6 float vertices. Four vertices plus a shared index buffer, with colour packed into RGBA8 (16 B/vertex), would cut vertex memory by about 60%.
+3. **`faces` redoes the full-grid work every call.** It reallocates `fillOcc` + `outside` (nx·ny·nz arrays plus a flood fill on a JS `number[]` stack) on every call, even after a small `carve`. Cache occupancy and air per model, update them locally after a carve, and use an `Int32Array` stack.
+4. **Greedy merge stops at box edges.** Faces only merge inside one box, so neighbouring same-colour boxes give separate quads. A per-slice greedy mesh over the whole model would merge across boxes. The ground (6k boxes → 14k tris) and trees would gain the most.
+5. **Fixed merge order (x, z, y).** Trying all orders per model and keeping the fewest boxes is cheap at build time.
+6. **Sampling cap (correctness).** `voxelize` caps samples at 160 per edge, so any triangle edge longer than 64·u leaves holes. The scene works around this by splitting quads (`Tris.maxEdge`). The engine should subdivide large triangles itself, or rasterise per cube instead of sampling.
+7. **Sampling cost.** `voxelize` samples about n²/2 points per triangle, which is most of the ground's 0.45 s. A heightfield or direct box input path (skip triangles entirely for box-built models) would make this close to free.
+8. **No distance LOD or frustum culling.** The viewer draws everything every frame. Per-instance culling and a coarser far LOD for trees (as the README suggests) are the next big wins.

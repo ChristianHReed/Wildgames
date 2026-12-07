@@ -29,6 +29,7 @@ Download this repository (green **Code** button, then **Download ZIP**), unzip i
 | `prototypes/` | Earlier versions, kept for reference |
 | `assets/shaped/` | Shaped-piece content packs and their builder (see `docs/SHAPED.md`) |
 | `art-tests/` | Art-style test scenes, not part of the game. Round 1: https://christianhreed.github.io/Wildgames/art-tests/voxel-test-street.html · Round 2: https://christianhreed.github.io/Wildgames/art-tests/voxel-test-street-2.html · Round 3, the stress test (today's buildings against blocks on a real Springfield square, with a benchmark): https://christianhreed.github.io/Wildgames/art-tests/voxel-stress-test.html. Add `?fps=1` to the game's link for a frame-rate counter to compare |
+| `voxel-engine/` | The standalone box-voxel engine and its farm test web app, rebuilt from the engine as it is developed (see `voxel-engine/README.md`). Online: https://christianhreed.github.io/Wildgames/voxel-engine/ |
 | `docs/` | The design document, the roadmap, the testing roadmap and the art direction (`docs/ART.md`) |
 
 Which devices can run it, how to start it on each, and the game's accessibility options: [docs/DEVICES.md](docs/DEVICES.md). Launchers for Windows, macOS, Linux and the Pi are in `launch/`. Benchmark results: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
