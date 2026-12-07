@@ -9,6 +9,7 @@ import { voxelize, fromCells, carve, faces, encode, Out, Debris, type Model, typ
 import { STEPS, HALF, WATER_Y, SWAY, heightAt, groundColor, farmKinds, type Kind, type Part } from "./farm-scene";
 import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
+import { Field } from "./stalks";
 
 export const FLOORS = [0.1, 0.2, 0.4];
 export const CHUNK = 4;
@@ -37,12 +38,12 @@ export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; vox: Fl
  * are not meshed. A break that reaches it cuts its shell with the same region; the cells it owned whose middle
  * was cut become empty.
  */
-export type Thing = { brk: Breakable; at: Placement; lo: number[]; hi: number[]; mesh: Float32Array; home: Chunk | null };
+export type Thing = { brk: Breakable; /** a crop of single stalks: cut stalk by stalk instead of by the shell */ field?: Field; at: Placement; lo: number[]; hi: number[]; mesh: Float32Array; home: Chunk | null };
 /** world cells, end-exclusive: [I0, J0, K0, I1, J1, K1] */
 export type Region = [number, number, number, number, number, number];
 /** the cell a ray hit, the empty cell in front of it, and which face (axis, outward sign) */
 export type Hit = { cell: [number, number, number]; prev: [number, number, number]; axis: number; sign: number };
-type Edit = { op: "place" | "break"; box: number[]; rgb?: [number, number, number] };
+type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number] };
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -96,7 +97,7 @@ export class World {
         let sh = shells.get(part);
         if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); shells.set(part, sh); }
         const brk = new Breakable(sh);
-        this.things.push({ brk, at, lo, hi, mesh: new Float32Array(0), home: null });
+        this.things.push({ brk, at, lo, hi, mesh: new Float32Array(0), home: null, field: part.stalks ? new Field(part.tris, part.stalks) : undefined });
       }
       if (part.shellOnly) continue;
       const m = voxelize(tris, du, { origin, dims, solid: part.solid, steps: STEPS });
@@ -158,7 +159,8 @@ export class World {
     // 4. edits made at another floor size, replayed on this grid, and the water let settle after them
     for (const e of edits) {
       const r = this.toCells(e.box);
-      if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); this.water.wake(r); }
+      if (e.op === "cut") this.breakThings(e.box, false);
+      else if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); this.water.wake(r); }
       else { this.apply(r, encode(e.rgb![0], e.rgb![1], e.rgb![2], STEPS)); this.water.displace(r); }
     }
     for (let s = 0; s < 3000 && this.water.active.size; s++) this.water.step();
@@ -312,6 +314,16 @@ export class World {
   }
 
   /**
+   * Cut through smooth things only, inside a box in metres [x0, y0, z0, x1, y1, z1], leaving the ground and
+   * placed blocks alone: for tools such as an axe or a scythe. Crops lose the stalks it crosses above the cut
+   * (they topple over), trees and the rest lose what is inside (and whatever that held up falls).
+   */
+  cut(box: number[]) {
+    this.edits.push({ op: "cut", box: box.slice() });
+    this.breakThings(box, true);
+  }
+
+  /**
    * Cut a box (metres) out of every smooth thing it reaches: the shell loses the grid-sized pieces whose middle
    * is inside (they fly when `fly`), anything left hanging falls, and the cells whose middle is cut empty.
    */
@@ -329,6 +341,7 @@ export class World {
         const wx = t.at.x + (x * c + z * sn) * sc, wy = t.at.y + y * sc, wz = t.at.z + (-x * sn + z * c) * sc;
         return wx >= b[0]! && wx < b[3]! && wy >= b[1]! && wy < b[4]! && wz >= b[2]! && wz < b[5]!;
       };
+      if (t.field) { this.cutField(t, b, lo, hi, inside, fly); continue; }
       const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
       if (t.brk.blows === blows) continue;
       const falling = t.brk.collapse();
@@ -361,6 +374,36 @@ export class World {
       }
       if (r[3] > r[0]) this.refreshAO(r);
     }
+  }
+
+  /** a crop: the stalks the box crosses are cut there, and what is above each cut topples over on its own */
+  private cutField(t: Thing, b: number[], lo: number[], hi: number[], inside: (x: number, y: number, z: number) => boolean, fly: boolean) {
+    const fallen = t.field!.cut(lo, hi, inside);
+    if (!fallen.length) return;
+    if (fly) for (const f of fallen) {
+      const ends = place([...f.bottom, 0, 0, 0, 1, ...f.top, 0, 0, 0, 1], t.at);
+      this.flying.topple(place(f.t, t.at), [ends[0]!, ends[1]!, ends[2]!], [ends[7]!, ends[8]!, ends[9]!]);
+    }
+    t.mesh = thingMesh(t); this.compose(t.home!);
+    // the cells around the cut stalks that no stalk reaches any more are empty now: stalks lean a little, so
+    // look a little past the box sideways, and all the way up
+    const u = this.u, rr = u / (t.at.scale ?? 1);
+    const A = this.cell(Math.max(t.lo[0]!, b[0]! - 0.3), t.lo[1]!, Math.max(t.lo[2]!, b[2]! - 0.3));
+    const B = this.cell(Math.min(t.hi[0]!, b[3]! + 0.3), t.hi[1]!, Math.min(t.hi[2]!, b[5]! + 0.3));
+    const r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let K = A[2]; K <= B[2]; K++) for (let I = A[0]; I <= B[0]; I++) {
+      const ch = this.chunkAt(I, K);
+      if (!ch) continue;
+      for (let J = Math.max(0, A[1]); J <= Math.min(B[1], ch.m.ny - 1); J++) {
+        const ci = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
+        if (o !== 3 && o !== 4) continue;
+        const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
+        if (t.field!.stuffNear(l[0], l[1], l[2], rr / 2) !== 2) continue;
+        ch.occ[ci] = 0;
+        r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], J); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], J + 1); r[5] = Math.max(r[5], K + 1);
+      }
+    }
+    if (r[3] > r[0]) this.refreshAO(r);
   }
 
   /** false when the region would trap the player */
@@ -457,7 +500,7 @@ function markSway(f: Float32Array, smooth = false) {
 
 /** a smooth thing's surface in the world, wind-marked like the voxels, plus 40 on alpha so the shader knows it is smooth */
 function thingMesh(t: Thing) {
-  const f = place(t.brk.surface(), t.at);
+  const f = place(t.field ? t.field.surface() : t.brk.surface(), t.at);
   markSway(f, true);
   for (let i = 6; i < f.length; i += 7) f[i]! += 40;
   return f;

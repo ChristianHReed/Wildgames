@@ -626,6 +626,8 @@ function main() {
   const api = { world, player, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
     /** break a region of cells straight away (for tests) */
     breakRegion: (r: Region) => { world.breakRegion(r); sync(); },
+    /** cut smooth things in a box in metres, leaving the ground alone (tools such as an axe or a scythe) */
+    cut: (box: number[]) => { world.cut(box); sync(); },
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
     /** run the water for `n` steps and show it (for tests) */
     water: (n: number) => { for (let k = 0; k < n && world.water.active.size; k++) world.water.step(); setMesh(waterDraw, world.waterMesh()); render(); return world.water.active.size; },
