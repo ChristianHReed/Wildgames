@@ -83,7 +83,7 @@ function clipToHalf(tris: ArrayLike<number>, axis: number, at: number, keepLow: 
 // ── pieces ──
 
 /** a piece of a thing: the surface inside one cube of the grid (corner x, y, z and size s) */
-export type Piece = { x: number; y: number; z: number; s: number; t: number[]; f?: Float32Array };
+export type Piece = { x: number; y: number; z: number; s: number; t: number[]; f?: Float32Array; fl?: Float32Array };
 
 /** the eight half-size cubes of a piece (only the ones with surface in them) */
 export function split(p: Piece): Piece[] {
@@ -106,21 +106,37 @@ type Sol = {
   g: number; ox: number; oy: number; oz: number; nx: number; ny: number; nz: number; solid: Uint8Array; rgb: Uint8Array;
   /** the same at the size of the smallest pieces, and the lowest layer (the ground) */
   cs: Uint8Array; cnx: number; cny: number; cnz: number; cx0: number; cy0: number; cz0: number; minj: number;
+  /** the stuff in tiny cube (i, j, k): 0 none, else 0x1000000 + its colour as 0xRRGGBB */
+  at: (i: number, j: number, k: number) => number;
 };
 
-/** everything a kind of thing needs: its surface, the big pieces it starts as, and the smallest piece it breaks to */
-export type Shell = { base: number[]; pieces: Piece[]; smin: number; lo: number[]; hi: number[]; sol?: Sol };
+/**
+ * One solid piece of a built thing (a stud, a sheet of drywall, an axle, a tyre), in the thing's own space: a
+ * middle `c`, three unit axes, half sizes `h` along them, and a shape: 0 box, 1 cylinder (round across a and b,
+ * long along n), 2 ellipsoid. `rgb` is its colour (0..1). Pieces later in a list win where they overlap.
+ */
+export type Stuff = { c: number[]; a: number[]; b: number[]; n: number[]; h: number[]; k: 0 | 1 | 2; rgb: number[] };
+
+/**
+ * Everything a kind of thing needs: its surface, the big pieces it starts as, and the smallest piece it breaks to.
+ * `look` is what is drawn while it is whole: the surface without the parts nobody can see, like the
+ * studs inside a wall (those triangles carry alpha 0 in `base`; once it breaks they are drawn only near a hole). `vol`, when given, is what the thing is made of: then hollows (rooms, wall cavities, a cab)
+ * stay empty, instead of every closed space counting as solid.
+ */
+export type Shell = { base: number[]; look: number[]; pieces: Piece[]; smin: number; lo: number[]; hi: number[]; vol?: Stuff[]; hidden?: boolean; sol?: Sol };
 
 /**
  * A shell from a triangle list in voxelize's format (6 floats a vertex: x, y, z, r, g, b, in the thing's own
  * space). `smin` is the smallest piece; the first cut is a grid of cubes 8x that (three halvings above it).
  */
-export function shellOf(tris6: ArrayLike<number>, smin: number): Shell {
+export function shellOf(tris6: ArrayLike<number>, smin: number, vol?: Stuff[], hid?: ArrayLike<number>): Shell {
   const base: number[] = [], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i + 6 <= tris6.length; i += 6) {
-    base.push(tris6[i]!, tris6[i + 1]!, tris6[i + 2]!, tris6[i + 3]!, tris6[i + 4]!, tris6[i + 5]!, 1);
+    base.push(tris6[i]!, tris6[i + 1]!, tris6[i + 2]!, tris6[i + 3]!, tris6[i + 4]!, tris6[i + 5]!, hid?.[(i / 18) | 0] ? 0 : 1);
     for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a]!, tris6[i + a]!); hi[a] = Math.max(hi[a]!, tris6[i + a]!); }
   }
+  let look = base;
+  if (hid) { look = []; for (let t = 0; t + V * 3 <= base.length; t += V * 3) if (base[t + 6]) for (let k = t; k < t + V * 3; k++) look.push(base[k]!); }
   const s0 = smin * 8, part = new Map<number, number[]>();
   for (let t = 0; t + V * 3 <= base.length; t += V * 3) {
     const l = [Infinity, Infinity, Infinity], h = [-Infinity, -Infinity, -Infinity];
@@ -137,7 +153,7 @@ export function shellOf(tris6: ArrayLike<number>, smin: number): Shell {
   }
   const pieces: Piece[] = [];
   for (const [key, t] of part) if (t.length) { const [i, j, k] = unKey(key); pieces.push({ x: i! * s0, y: j! * s0, z: k! * s0, s: s0, t }); }
-  return { base, pieces, smin, lo, hi };
+  return { base, look, pieces, smin, lo, hi, vol, hidden: !!hid };
 }
 
 /** work out a shell's inside now (else it is done on its first hit, which then takes a while) */
@@ -146,6 +162,7 @@ export function prepare(shell: Shell) { solidOf(shell); }
 /** the inside of a shell, found by flooding the open air around its skin (made once, when it is first hurt) */
 function solidOf(shell: Shell): Sol {
   if (shell.sol) return shell.sol;
+  if (shell.vol) return (shell.sol = builtOf(shell, shell.vol));
   const b = shell.base, sm = shell.smin, { lo, hi } = shell;
   const vol = ((hi[0]! - lo[0]! + 2 * sm) * (hi[1]! - lo[1]! + 2 * sm) * (hi[2]! - lo[2]! + 2 * sm)) / sm ** 3;
   const sub = vol * 27 > 1.5e6 ? 1 : 3, g = sm / sub;
@@ -198,14 +215,71 @@ function solidOf(shell: Shell): Sol {
     cs[(cj * cnz + Math.floor(k / sub)) * cnx + Math.floor(i / sub)] = 1;
     minj = Math.min(minj, cj);
   }
-  shell.sol = { sub, g, ox, oy, oz, nx, ny, nz, solid, rgb, cs, cnx, cny, cnz, cx0: Math.round(ox / sm), cy0: Math.round(oy / sm), cz0: Math.round(oz / sm), minj };
+  const at = (i: number, j: number, k: number) => {
+    if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return 0;
+    const q = (j * nz + k) * nx + i;
+    return solid[q] ? 0x1000000 | (rgb[q * 3]! << 16) | (rgb[q * 3 + 1]! << 8) | rgb[q * 3 + 2]! : 0;
+  };
+  shell.sol = { sub, g, ox, oy, oz, nx, ny, nz, solid, rgb, cs, cnx, cny, cnz, cx0: Math.round(ox / sm), cy0: Math.round(oy / sm), cz0: Math.round(oz / sm), minj, at };
   return shell.sol;
+}
+
+/**
+ * The inside of a built thing, from the solid pieces it is made of (no flood, so a room or a wall cavity stays
+ * hollow). Tiny cubes are a third of the smallest piece, and are looked up on demand, so a whole house costs
+ * only its list of pieces sorted into smallest-cube buckets. A piece thinner than a tiny cube (drywall, sheet
+ * metal) still fills one layer of them.
+ */
+function builtOf(shell: Shell, vol: Stuff[]): Sol {
+  const sm = shell.smin, { lo, hi } = shell, sub = 3, g = sm / sub, e = g * 0.51;
+  const ox = Math.floor(lo[0]! / sm) * sm - sm, oy = Math.floor(lo[1]! / sm) * sm - sm, oz = Math.floor(lo[2]! / sm) * sm - sm;
+  const cnx = Math.ceil((hi[0]! - ox) / sm) + 2, cny = Math.ceil((hi[1]! - oy) / sm) + 2, cnz = Math.ceil((hi[2]! - oz) / sm) + 2;
+  const nx = cnx * sub, ny = cny * sub, nz = cnz * sub, cx0 = Math.round(ox / sm), cy0 = Math.round(oy / sm), cz0 = Math.round(oz / sm);
+  // each piece, padded to at least a tiny cube thick, into the buckets its bounds reach
+  const pad = vol.map((p) => p.h.map((v) => Math.max(v, e)));
+  const bucket = new Map<number, number[]>();
+  vol.forEach((p, n) => {
+    const h = pad[n]!, l = [0, 0, 0], u = [0, 0, 0];
+    for (let ax = 0; ax < 3; ax++) {
+      const r = Math.abs(p.a[ax]!) * h[0]! + Math.abs(p.b[ax]!) * h[1]! + Math.abs(p.n[ax]!) * h[2]!;
+      l[ax] = Math.floor((p.c[ax]! - r) / sm); u[ax] = Math.floor((p.c[ax]! + r) / sm);
+    }
+    for (let i = l[0]!; i <= u[0]!; i++) for (let j = l[1]!; j <= u[1]!; j++) for (let k = l[2]!; k <= u[2]!; k++) {
+      const key = cellKey(i, j, k);
+      let b = bucket.get(key);
+      if (!b) bucket.set(key, (b = []));
+      b.push(n);
+    }
+  });
+  const pack = (c: number[]) => 0x1000000 | (Math.round(c[0]! * 255) << 16) | (Math.round(c[1]! * 255) << 8) | Math.round(c[2]! * 255);
+  const cols = vol.map((p) => pack(p.rgb));
+  const at = (i: number, j: number, k: number) => {
+    const x = ox + (i + 0.5) * g, y = oy + (j + 0.5) * g, z = oz + (k + 0.5) * g;
+    const b = bucket.get(cellKey(Math.floor(x / sm), Math.floor(y / sm), Math.floor(z / sm)));
+    if (!b) return 0;
+    for (let m = b.length - 1; m >= 0; m--) {
+      const n = b[m]!, p = vol[n]!, h = pad[n]!, dx = x - p.c[0]!, dy = y - p.c[1]!, dz = z - p.c[2]!;
+      const s = (dx * p.a[0]! + dy * p.a[1]! + dz * p.a[2]!) / h[0]!, t = (dx * p.b[0]! + dy * p.b[1]! + dz * p.b[2]!) / h[1]!, w = (dx * p.n[0]! + dy * p.n[1]! + dz * p.n[2]!) / h[2]!;
+      const inside = p.k === 0 ? Math.abs(s) <= 1 && Math.abs(t) <= 1 && Math.abs(w) <= 1 : p.k === 1 ? s * s + t * t <= 1 && Math.abs(w) <= 1 : s * s + t * t + w * w <= 1;
+      if (inside) return cols[n]!;
+    }
+    return 0;
+  };
+  const cs = new Uint8Array(cnx * cny * cnz);
+  let minj = cny;
+  for (const key of bucket.keys()) {
+    const ci = unKey(key), i = ci[0]! - cx0, j = ci[1]! - cy0, k = ci[2]! - cz0;
+    if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) continue;
+    let any = false;
+    for (let a = 0; a < sub && !any; a++) for (let b = 0; b < sub && !any; b++) for (let c = 0; c < sub && !any; c++) if (at(i * sub + a, j * sub + b, k * sub + c)) any = true;
+    if (any) { cs[(j * cnz + k) * cnx + i] = 1; minj = Math.min(minj, j); }
+  }
+  return { sub, g, ox, oy, oz, nx, ny, nz, solid: new Uint8Array(0), rgb: new Uint8Array(0), cs, cnx, cny, cnz, cx0, cy0, cz0, minj, at };
 }
 
 /** the flat faces that close the cut: wherever the thing's stuff meets a smallest cube that has been knocked off */
 function capsOf(shell: Shell, cut: Set<number>, out: number[], keys: Iterable<number> = cut) {
   const sol = solidOf(shell), sm = shell.smin, g = sol.g, S = sol.sub, dims = [sol.nx, sol.ny, sol.nz], origin = [sol.ox, sol.oy, sol.oz];
-  const at = (i: number, j: number, k: number) => (j * sol.nz + k) * sol.nx + i;
   for (const key of keys) {
     const ci = unKey(key);
     for (let axis = 0; axis < 3; axis++) for (const dir of [-1, 1]) {
@@ -221,15 +295,14 @@ function capsOf(shell: Shell, cut: Set<number>, out: number[], keys: Iterable<nu
         while (a < S) {
           const idx = [0, 0, 0]; idx[axis] = layer; idx[ta] = base[ta]! + a; idx[tb] = base[tb]! + b;
           if (idx.some((v, n) => v < 0 || v >= dims[n]!)) { a++; continue; }
-          const q = at(idx[0]!, idx[1]!, idx[2]!);
-          if (!sol.solid[q]) { a++; continue; }
-          const r = sol.rgb[q * 3]!, gg = sol.rgb[q * 3 + 1]!, bb = sol.rgb[q * 3 + 2]!;
+          const m = sol.at(idx[0]!, idx[1]!, idx[2]!);
+          if (!m) { a++; continue; }
+          const r = (m >> 16) & 255, gg = (m >> 8) & 255, bb = m & 255;
           let a1 = a + 1; // along a run of the same stuff
           while (a1 < S) {
             idx[ta] = base[ta]! + a1;
             if (idx[ta]! >= dims[ta]!) break;
-            const q2 = at(idx[0]!, idx[1]!, idx[2]!);
-            if (!sol.solid[q2] || sol.rgb[q2 * 3] !== r || sol.rgb[q2 * 3 + 1] !== gg || sol.rgb[q2 * 3 + 2] !== bb) break;
+            if (sol.at(idx[0]!, idx[1]!, idx[2]!) !== m) break;
             a1++;
           }
           const u0 = ci[ta]! * sm + (a * sm) / S, u1 = ci[ta]! * sm + (a1 * sm) / S, w0 = ci[tb]! * sm + (b * sm) / S, w1 = w0 + sm / S;
@@ -251,6 +324,7 @@ function capsOf(shell: Shell, cut: Set<number>, out: number[], keys: Iterable<nu
 export function chunkOf(shell: Shell, p: Piece): number[] {
   const sol = solidOf(shell), g = sol.g, dims = [sol.nx, sol.ny, sol.nz], origin = [sol.ox, sol.oy, sol.oz], corner0 = [p.x, p.y, p.z];
   const N = Math.max(1, Math.round(p.s / g)), out = Array.from(p.t);
+  for (let i = 6; i < out.length; i += V) out[i] = 1; // (hidden parts of a built thing are part of the chunk too)
   for (let axis = 0; axis < 3; axis++) for (const dir of [-1, 1]) {
     const ta = (axis + 1) % 3, tb = (axis + 2) % 3, plane = corner0[axis]! + (dir > 0 ? p.s : 0);
     const idx = [0, 0, 0], start = corner0.map((v, n) => Math.round((v - origin[n]!) / g));
@@ -259,15 +333,14 @@ export function chunkOf(shell: Shell, p: Piece): number[] {
       let a = 0;
       while (a < N) {
         idx[ta] = start[ta]! + a; idx[tb] = start[tb]! + b;
-        const q = idx.every((v, n) => v >= 0 && v < dims[n]!) ? (idx[1]! * sol.nz + idx[2]!) * sol.nx + idx[0]! : -1;
-        if (q < 0 || !sol.solid[q]) { a++; continue; }
-        const r = sol.rgb[q * 3]!, gg = sol.rgb[q * 3 + 1]!, bb = sol.rgb[q * 3 + 2]!;
+        const m = idx.every((v, n) => v >= 0 && v < dims[n]!) ? sol.at(idx[0]!, idx[1]!, idx[2]!) : 0;
+        if (!m) { a++; continue; }
+        const r = (m >> 16) & 255, gg = (m >> 8) & 255, bb = m & 255;
         let a1 = a + 1;
         while (a1 < N) {
           idx[ta] = start[ta]! + a1;
           if (idx[ta]! >= dims[ta]!) break;
-          const q2 = (idx[1]! * sol.nz + idx[2]!) * sol.nx + idx[0]!;
-          if (!sol.solid[q2] || sol.rgb[q2 * 3] !== r || sol.rgb[q2 * 3 + 1] !== gg || sol.rgb[q2 * 3 + 2] !== bb) break;
+          if (sol.at(idx[0]!, idx[1]!, idx[2]!) !== m) break;
           a1++;
         }
         const u0 = corner0[ta]! + a * g, u1 = corner0[ta]! + a1 * g, w0 = corner0[tb]! + b * g, w1 = w0 + g;
@@ -293,10 +366,16 @@ export class Breakable {
   /** the caps of each cut cube, kept between surfaces; cubes whose caps may have changed */
   private caps = new Map<number, Float32Array>();
   private stale = new Set<number>();
+  /** big cubes (8x the smallest) at or next to a hole: hidden parts are drawn there */
+  private open = new Set<number>();
   private addCut(key: number) {
     if (this.cut.has(key)) return false;
     this.cut.add(key); this.stale.add(key);
     const [i, j, k] = unKey(key);
+    if (this.shell.hidden) {
+      const I = Math.floor(i! / 8), J = Math.floor(j! / 8), K = Math.floor(k! / 8);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) this.open.add(cellKey(I + a, J + b, K + c));
+    }
     for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) this.stale.add(cellKey(i! + a!, j! + b!, k! + c!));
     return true;
   }
@@ -385,7 +464,7 @@ export class Breakable {
     const k0 = Math.max(0, Math.floor((z - r - sol.oz) / g)), k1 = Math.min(sol.nz - 1, Math.floor((z + r - sol.oz) / g));
     let any: 0 | 2 = 0;
     for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
-      if (!sol.solid[(j * sol.nz + k) * sol.nx + i]) continue;
+      if (!sol.at(i, j, k)) continue;
       const key = cellKey(Math.floor((sol.ox + (i + 0.5) * g) / sm), Math.floor((sol.oy + (j + 0.5) * g) / sm), Math.floor((sol.oz + (k + 0.5) * g) / sm));
       if (!this.cut.has(key)) return 1;
       any = 2;
@@ -401,7 +480,7 @@ export class Breakable {
 
   /** the surface to draw, in its own space: the smooth triangles while whole, else the pieces plus the caps */
   surface(): Float32Array {
-    if (this.whole) return new Float32Array(this.shell.base);
+    if (this.whole) return new Float32Array(this.shell.look);
     // caps: only the cut cubes whose neighbourhood changed are worked out again
     for (const key of this.stale) {
       if (!this.cut.has(key)) { this.caps.delete(key); continue; }
@@ -410,12 +489,19 @@ export class Breakable {
       this.caps.set(key, new Float32Array(c));
     }
     this.stale.clear();
+    const s0 = this.shell.smin * 8, hidden = this.shell.hidden;
+    const draw = this.pieces.map((p) => {
+      if (!p.f) { p.f = new Float32Array(p.t); if (hidden) for (let i = 6; i < p.f.length; i += V) p.f[i] = 1; }
+      if (!hidden || this.open.has(cellKey(Math.floor(p.x / s0 + 1e-6), Math.floor(p.y / s0 + 1e-6), Math.floor(p.z / s0 + 1e-6)))) return p.f;
+      if (!p.fl) { const l: number[] = []; for (let t = 0; t + V * 3 <= p.t.length; t += V * 3) if (p.t[t + 6]) for (let k = t; k < t + V * 3; k++) l.push(p.t[k]!); p.fl = new Float32Array(l); }
+      return p.fl;
+    });
     let n = 0;
-    for (const p of this.pieces) n += p.t.length;
+    for (const f of draw) n += f.length;
     for (const c of this.caps.values()) n += c.length;
     const out = new Float32Array(n);
     let o = 0;
-    for (const p of this.pieces) { p.f ??= new Float32Array(p.t); out.set(p.f, o); o += p.f.length; }
+    for (const f of draw) { out.set(f, o); o += f.length; }
     for (const c of this.caps.values()) { out.set(c, o); o += c.length; }
     return out;
   }
