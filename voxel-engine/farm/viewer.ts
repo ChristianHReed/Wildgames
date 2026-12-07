@@ -10,7 +10,7 @@
  * Touch: left thumb joystick, right thumb looks; tap breaks or places; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
-import { World, FLOORS, PALETTE, ghostMesh, type Chunk, type Hit, type Region } from "./world";
+import { World, FLOORS, PALETTE, W0, ghostMesh, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 
 type M4 = Float32Array;
@@ -33,33 +33,97 @@ const lookAt = (e: number[], c: number[], up = [0, 1, 0]): M4 => {
   return new Float32Array([x[0]!, y[0]!, z[0]!, 0, x[1]!, y[1]!, z[1]!, 0, x[2]!, y[2]!, z[2]!, 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]);
 };
 
+const invert = (m: M4): M4 => {
+  const a = m, o = new Float32Array(16);
+  const b00 = a[0]! * a[5]! - a[1]! * a[4]!, b01 = a[0]! * a[6]! - a[2]! * a[4]!, b02 = a[0]! * a[7]! - a[3]! * a[4]!, b03 = a[1]! * a[6]! - a[2]! * a[5]!;
+  const b04 = a[1]! * a[7]! - a[3]! * a[5]!, b05 = a[2]! * a[7]! - a[3]! * a[6]!, b06 = a[8]! * a[13]! - a[9]! * a[12]!, b07 = a[8]! * a[14]! - a[10]! * a[12]!;
+  const b08 = a[8]! * a[15]! - a[11]! * a[12]!, b09 = a[9]! * a[14]! - a[10]! * a[13]!, b10 = a[9]! * a[15]! - a[11]! * a[13]!, b11 = a[10]! * a[15]! - a[11]! * a[14]!;
+  const det = 1 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
+  o[0] = (a[5]! * b11 - a[6]! * b10 + a[7]! * b09) * det; o[1] = (a[2]! * b10 - a[1]! * b11 - a[3]! * b09) * det;
+  o[2] = (a[13]! * b05 - a[14]! * b04 + a[15]! * b03) * det; o[3] = (a[10]! * b04 - a[9]! * b05 - a[11]! * b03) * det;
+  o[4] = (a[6]! * b08 - a[4]! * b11 - a[7]! * b07) * det; o[5] = (a[0]! * b11 - a[2]! * b08 + a[3]! * b07) * det;
+  o[6] = (a[14]! * b02 - a[12]! * b05 - a[15]! * b01) * det; o[7] = (a[8]! * b05 - a[10]! * b02 + a[11]! * b01) * det;
+  o[8] = (a[4]! * b10 - a[5]! * b08 + a[7]! * b06) * det; o[9] = (a[1]! * b08 - a[0]! * b10 - a[3]! * b06) * det;
+  o[10] = (a[12]! * b04 - a[13]! * b02 + a[15]! * b00) * det; o[11] = (a[9]! * b02 - a[8]! * b04 - a[11]! * b00) * det;
+  o[12] = (a[5]! * b07 - a[4]! * b09 - a[6]! * b06) * det; o[13] = (a[0]! * b09 - a[1]! * b07 + a[2]! * b06) * det;
+  o[14] = (a[13]! * b01 - a[12]! * b03 - a[14]! * b00) * det; o[15] = (a[8]! * b03 - a[9]! * b01 + a[10]! * b00) * det;
+  return o;
+};
+
+/** shared by every pass: sun, sky radiance, noise, haze and the filmic curve (all lighting in linear light) */
+const LIB = `
+uniform vec3 uSun; uniform vec3 uEye; uniform float uTime;
+const vec3 SUN = vec3(1.0, 0.86, 0.68) * 2.7;
+float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash2(i), hash2(i + vec2(1, 0)), w.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), w.x), w.y); }
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return s; }
+vec3 sky(vec3 d) {
+  float h = max(d.y, 0.0), s = max(dot(d, uSun), 0.0);
+  vec3 c = mix(vec3(0.70, 0.80, 0.94) * 1.25, vec3(0.16, 0.36, 0.86) * 1.0, pow(h, 0.45));
+  c += vec3(1.0, 0.82, 0.6) * (pow(s, 6.0) * 0.45 + pow(s, 48.0) * 0.8);
+  if (d.y < 0.0) c = mix(c, vec3(0.55, 0.6, 0.55) * 0.9, min(-d.y * 4.0, 1.0));
+  return c;
+}
+/** aerial perspective: distant things fade into the sky colour of their direction, warmer toward the sun */
+vec3 haze(vec3 col, vec3 p) {
+  vec3 v = p - uEye; float d = length(v); vec3 dir = v / d;
+  float f = 1.0 - exp(-d * 0.0035 - d * d * 0.000035);
+  f *= mix(1.0, 0.6, clamp(p.y / 30.0, 0.0, 1.0));
+  vec3 hc = sky(vec3(dir.x, max(dir.y, 0.02) * 0.3, dir.z)) * 0.95;
+  return mix(col, hc, clamp(f, 0.0, 0.9));
+}
+vec3 filmic(vec3 x) { float l = dot(x, vec3(0.2126, 0.7152, 0.0722)); x = max(mix(vec3(l), x, 0.96), 0.0) * 0.56; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
+`;
+
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol;
 layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
-uniform mat4 uVP; uniform mat4 uLight;
-out vec3 vW; out vec4 vCol; out vec4 vL;
+uniform mat4 uVP;
+out vec3 vW; out vec4 vCol;
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
-  vW = w; vCol = aCol; vL = uLight * vec4(w, 1.0); gl_Position = uVP * vec4(w, 1.0);
+  vW = w; vCol = aCol; gl_Position = uVP * vec4(w, 1.0);
 }`;
+/** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
 const FS = `#version 300 es
-precision highp float; precision highp sampler2DShadow;
-in vec3 vW; in vec4 vCol; in vec4 vL;
-uniform vec3 uSun; uniform vec3 uEye; uniform vec3 uSky; uniform sampler2DShadow uShadow; uniform float uTexel;
+precision highp float; precision highp sampler2DShadow; precision mediump sampler3D;
+in vec3 vW; in vec4 vCol;
+uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uTexel;
+uniform sampler3D uAO; uniform vec3 uW0; uniform vec3 uWS; uniform float uAOU; uniform float uCell;
 out vec4 o;
+${LIB}
+float hash3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float occ(vec3 p) { vec3 t = (p - uW0) / uWS; return texture(uAO, vec3(t.x, t.z, t.y)).r; }
+const vec2 PD[12] = vec2[12](vec2(-0.326,-0.406), vec2(-0.840,-0.074), vec2(-0.696,0.457), vec2(-0.203,0.621), vec2(0.962,-0.195), vec2(0.473,-0.480),
+  vec2(0.519,0.767), vec2(0.185,-0.893), vec2(0.507,0.064), vec2(0.896,0.412), vec2(-0.322,-0.933), vec2(-0.792,-0.598));
 void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
-  vec3 L = vL.xyz / vL.w * 0.5 + 0.5;
-  float ndl = max(dot(n, uSun), 0.0), sh = 0.0;
-  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) sh += texture(uShadow, vec3(L.xy + vec2(x, y) * uTexel, L.z - 0.0008));
-  sh /= 9.0;
+  // each cell gets its own shade, like a texture made of the voxels themselves
+  vec3 cell = floor((vW - uW0) / uCell - n * 0.5);
+  float h1 = hash3(cell), h2 = hash3(cell + 41.7);
   vec3 base = pow(vCol.rgb, vec3(2.2));
-  vec3 amb = mix(vec3(0.20, 0.17, 0.13), vec3(0.36, 0.42, 0.52), 0.5 + 0.5 * n.y) * (0.85 + 0.15 * abs(n.x));
-  vec3 lit = base * (amb + vec3(1.0, 0.92, 0.78) * 1.75 * ndl * sh);
-  vec3 col = pow(lit / (lit + 0.85) * 1.85, vec3(1.0 / 2.2));
-  float d = length(vW - uEye), f = 1.0 - exp(-pow(d * 0.011, 2.0));
-  o = vec4(mix(col, uSky, f * 0.85), vCol.a);
+  base *= 0.84 + 0.28 * h1;
+  base *= mix(vec3(1.0), vec3(1.07, 1.03, 0.9), h2 - 0.35);
+  // ambient occlusion and sky visibility from the coarse occupancy grid
+  float a = uAOU;
+  vec3 t1 = abs(n.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), t2 = cross(n, t1), p = vW + n * a * 0.6;
+  float near = occ(p + t1 * a) + occ(p - t1 * a) + occ(p + t2 * a) + occ(p - t2 * a);
+  float far = occ(p + n * a * 2.0 + vec3(0.0, a * 2.0, 0.0)) + occ(vW + vec3(0.0, 1.2, 0.0) + n * a) + occ(vW + vec3(0.0, 2.6, 0.0) + n * a * 2.0);
+  float ao = clamp(1.0 - near * 0.16 - occ(p) * 0.3, 0.25, 1.0);
+  float skyVis = clamp(1.0 - far * 0.26, 0.2, 1.0);
+  // soft sun shadow (normal offset, 12 Poisson taps)
+  vec4 L = uLight * vec4(vW + n * 0.04, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
+  float sh = 0.0;
+  for (int i = 0; i < 12; i++) sh += texture(uShadow, vec3(lc.xy + PD[i] * uTexel * 2.2, lc.z - 0.0006));
+  sh /= 12.0;
+  float ndl = max(dot(n, uSun), 0.0);
+  vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
+  vec3 bounce = vec3(0.32, 0.27, 0.18) * (0.5 - 0.5 * n.y);
+  vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78);
+  o = vec4(toScreen(haze(lit, vW)), vCol.a);
 }`;
 const SVS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
@@ -68,6 +132,52 @@ void main(){ float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   gl_Position = uLight * vec4(iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), 1.0); }`;
 const SFS = `#version 300 es
 precision mediump float; out vec4 o; void main(){ o = vec4(1.0); }`;
+
+/** sky: one full-screen triangle; gradient, sun, and drifting fbm clouds lit from the sun's side */
+const SKY_VS = `#version 300 es
+out vec2 vN; void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0; vN = p; gl_Position = vec4(p, 0.9999, 1.0); }`;
+const SKY_FS = `#version 300 es
+precision highp float;
+in vec2 vN; uniform mat4 uInvVP; out vec4 o;
+${LIB}
+void main(){
+  vec4 a = uInvVP * vec4(vN, -1.0, 1.0), b = uInvVP * vec4(vN, 1.0, 1.0);
+  vec3 d = normalize(b.xyz / b.w - a.xyz / a.w);
+  vec3 c = sky(d);
+  if (d.y > 0.0) {
+    vec2 uv = d.xz / (d.y + 0.08) * 0.55 + uTime * vec2(0.006, 0.002);
+    vec2 warp = vec2(fbm(uv * 1.3 + 3.1), fbm(uv * 1.3 + 7.7)) - 0.5;
+    float dens = smoothstep(0.44, 0.64, fbm(uv * 1.6 + warp * 0.8));
+    float lightSide = fbm(uv * 1.6 + warp * 0.8 + uSun.xz * 0.06);
+    vec3 cloud = mix(vec3(0.58, 0.64, 0.76) * 1.5, vec3(1.0, 0.97, 0.92) * 3.2, clamp(1.15 - (lightSide - 0.4) * 2.2, 0.0, 1.0));
+    c = mix(c, cloud, dens * smoothstep(0.0, 0.18, d.y) * 0.95);
+  }
+  o = vec4(toScreen(c), 1.0);
+}`;
+
+/** water: ripples, sky reflection by Fresnel, turquoise body you can see the bed through, sun glints */
+const WATER_FS = `#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 vW; in vec4 vCol;
+uniform sampler2DShadow uShadow; uniform mat4 uLight;
+out vec4 o;
+${LIB}
+void main(){
+  vec2 q = vW.xz; float t = uTime;
+  float e = 0.05;
+  float h0 = vnoise(q * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise(q * 5.1 - t * vec2(0.4, 0.7));
+  float hx = vnoise((q + vec2(e, 0.0)) * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise((q + vec2(e, 0.0)) * 5.1 - t * vec2(0.4, 0.7));
+  float hz = vnoise((q + vec2(0.0, e)) * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise((q + vec2(0.0, e)) * 5.1 - t * vec2(0.4, 0.7));
+  vec3 n = normalize(vec3((h0 - hx) * 0.9, 1.0, (h0 - hz) * 0.9));
+  vec3 v = normalize(vW - uEye), r = reflect(v, n);
+  float fres = 0.03 + 0.97 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
+  vec4 L = uLight * vec4(vW, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
+  float sh = texture(uShadow, vec3(lc.xy, lc.z - 0.001));
+  vec3 body = vec3(0.004, 0.19, 0.17) * (0.45 + 0.55 * sh);
+  vec3 col = mix(body, sky(r) * 0.9, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
+  float alpha = mix(0.7, 0.96, fres);
+  o = vec4(toScreen(haze(col, vW)), alpha);
+}`;
 
 function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   const sh = (type: number, src: string) => {
@@ -119,7 +229,31 @@ function main() {
   };
   sync();
 
-  const main = program(gl, VS, FS), shadow = program(gl, SVS, SFS);
+  const main = program(gl, VS, FS), shadow = program(gl, SVS, SFS), skyProg = program(gl, SKY_VS, SKY_FS), waterProg = program(gl, VS, WATER_FS);
+  const skyVao = gl.createVertexArray()!;
+  // coarse occupancy as a 3D texture, for ambient occlusion and sky visibility
+  const aoTex = gl.createTexture()!;
+  const uploadAO = () => {
+    const [ax, ay, az] = world.aoDims;
+    gl.bindTexture(gl.TEXTURE_3D, aoTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, ax, az, ay, 0, gl.RED, gl.UNSIGNED_BYTE, world.ao);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, p, gl.LINEAR);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, p, gl.CLAMP_TO_EDGE);
+    world.aoDirty.length = 0;
+  };
+  const syncAO = () => {
+    if (!world.aoDirty.length) return;
+    const [ax, , az] = world.aoDims;
+    gl.bindTexture(gl.TEXTURE_3D, aoTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    for (const [x0, y0, z0, x1, y1, z1] of world.aoDirty as number[][]) {
+      const w = x1! - x0!, h = z1! - z0!, d = y1! - y0!, sub = new Uint8Array(w * h * d);
+      for (let y = 0; y < d; y++) for (let z = 0; z < h; z++) sub.set(world.ao.subarray(((y0! + y) * az + z0! + z) * ax + x0!, ((y0! + y) * az + z0! + z) * ax + x1!), (y * h + z) * w);
+      gl.texSubImage3D(gl.TEXTURE_3D, 0, x0!, z0!, y0!, w, h, d, gl.RED, gl.UNSIGNED_BYTE, sub);
+    }
+    world.aoDirty.length = 0;
+  };
+  uploadAO();
+  let waterDraw = makeDraw(world.waterMesh(), []);
   const SM = 4096, depth = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, depth);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SM, SM);
@@ -133,7 +267,7 @@ function main() {
   const sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
   const center = [0, 0, 0];
   const lightM = mul(ortho(-52, 52, -52, 52, 1, 160), lookAt(center.map((c, i) => c + sunDir[i]! * 80), center, [0, 1, 0]));
-  const sky = [0.68, 0.82, 0.93];
+  const t0 = performance.now(), scale = num("scale", 1);
 
   // ── state ──
   const cam = { yaw: num("yaw", 0.72), pitch: num("pitch", 0.42), dist: num("dist", 30), tx: num("tx", 6), tz: num("tz", 1) };
@@ -155,7 +289,9 @@ function main() {
   };
 
   const render = () => {
-    const w = Math.round(canvas.clientWidth * devicePixelRatio), h = Math.round(canvas.clientHeight * devicePixelRatio);
+    const dpr = Math.min(devicePixelRatio, 2) * scale; // phones run at up to 3x; 2x is plenty and saves a lot of fill
+    const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+    syncAO();
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.enable(gl.DEPTH_TEST);
     if (shadowDirty) { // the world only changes on an edit, so the shadow map is kept until then
@@ -167,7 +303,7 @@ function main() {
       shadowDirty = false;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
-    gl.clearColor(sky[0]!, sky[1]!, sky[2]!, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
     let eye: number[], vp: M4;
     if (mode === "walk") {
       eye = player.eye; const d = player.dir;
@@ -176,14 +312,36 @@ function main() {
       eye = [cam.tx + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, Math.sin(cam.pitch) * cam.dist, cam.tz + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
       vp = mul(persp(0.9, w / h, 0.2, 400), lookAt(eye, [cam.tx, 1, cam.tz]));
     }
-    gl.useProgram(main);
-    const U = (n: string) => gl.getUniformLocation(main, n);
-    gl.uniformMatrix4fv(U("uVP"), false, vp); gl.uniformMatrix4fv(U("uLight"), false, lightM);
-    gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform3fv(U("uSky"), sky); gl.uniform1f(U("uTexel"), 1 / SM);
+    const time = (performance.now() - t0) / 1000;
+    const common = (prog: WebGLProgram) => {
+      gl.useProgram(prog);
+      const U = (n: string) => gl.getUniformLocation(prog, n);
+      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time);
+      return U;
+    };
+    // sky first, behind everything
+    gl.disable(gl.DEPTH_TEST);
+    gl.uniformMatrix4fv(common(skyProg)("uInvVP"), false, invert(vp));
+    gl.bindVertexArray(skyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.DEPTH_TEST);
+    const U = common(main);
+    gl.uniformMatrix4fv(U("uVP"), false, vp); gl.uniformMatrix4fv(U("uLight"), false, lightM); gl.uniform1f(U("uTexel"), 1 / SM);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, depth); gl.uniform1i(U("uShadow"), 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, aoTex); gl.uniform1i(U("uAO"), 1);
+    const [ax, ay, az] = world.aoDims;
+    gl.uniform3fv(U("uW0"), W0); gl.uniform3fv(U("uWS"), [ax * world.aoU, ay * world.aoU, az * world.aoU]);
+    gl.uniform1f(U("uAOU"), world.aoU); gl.uniform1f(U("uCell"), world.u);
     visible = 0;
     for (const d of draws.values()) if (d.count && inView(vp, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); visible += d.count / 3; }
     if (debrisDraw.count) { gl.bindVertexArray(debrisDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, debrisDraw.count, 1); }
+    if (waterDraw.count) {
+      const W = common(waterProg);
+      gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      gl.bindVertexArray(waterDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, waterDraw.count, 1);
+      gl.depthMask(true); gl.disable(gl.BLEND);
+      gl.useProgram(main);
+    }
     if (ghostDraw.count && mode === "walk") {
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       gl.bindVertexArray(ghostDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, ghostDraw.count, 1);
@@ -251,7 +409,7 @@ function main() {
       const pos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }, edits = world.edits;
       for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
       world = new World(FLOORS[ix], undefined, edits); world.edits = edits;
-      draws = new Map(); sync();
+      draws = new Map(); sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
       player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 }); Object.assign(player, pos);
       for (let t = 0; t < 60 && player.stuck(); t++) player.y += world.u; // edits can land on the player
       thick = Math.max(1, Math.round((thick * FLOORS[floorIx === 0 ? 1 : 0]!) / world.u)); setDepth(thick);
