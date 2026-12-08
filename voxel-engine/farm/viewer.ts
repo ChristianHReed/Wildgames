@@ -5,17 +5,20 @@
  * - Flat normals from screen-space derivatives (the vertex format carries no normals).
  * - Sun shadow map with 3x3 PCF, hemisphere ambient, distance fog.
  * Two views: first-person walking (default) and the orbit overview (?view=orbit, F, or the button).
- * Tools: break, place, axe (chops trees: three blows fell one) and scythe (mows wheat and flowers). Every tap or
- * click acts where the finger or cursor is, not at the middle of the screen.
+ * Tools: break, place, axe (chops trees: three blows fell one), scythe (mows wheat and flowers), sword (slashes
+ * through anything smooth) and bow (hold to draw, let go to shoot; arrows stick in what they hit). Every tap or
+ * click acts where the finger or cursor is, not at the middle of the screen. Pieces you cut off that come to rest
+ * near you fly to you and are counted (wood, wheat, flowers...).
  * Walk: WASD/Space/Shift; drag with the mouse to look. Left click uses the tool, right click places; hold still,
  * then drag, to stretch the piece across the face; wheel (while holding) or Q/E sets its depth; [ ] the grid size.
- * B / X / C pick break / axe / scythe; 1–7 a colour to place.
+ * B / X / C / V / R pick break / axe / scythe / sword / bow; 1–7 a colour to place.
  * Touch: left thumb joystick, right thumb looks; tap uses the tool; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
 import { World, FLOORS, PALETTE, W0, ghostMesh, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
+import { Arrows } from "./arrows";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -257,7 +260,7 @@ function main() {
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
   const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []);
-  const flyDraw = makeDraw(new Float32Array(0), []), toolDraw = makeDraw(new Float32Array(0), []);
+  const flyDraw = makeDraw(new Float32Array(0), []), toolDraw = makeDraw(new Float32Array(0), []), arrowDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
   const sync = () => {
     for (const ch of world.dirty) {
@@ -320,16 +323,22 @@ function main() {
   const cam = { yaw: num("yaw", 0.72), pitch: num("pitch", 0.42), dist: num("dist", 30), tx: num("tx", 6), tz: num("tz", 1) };
   let player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 });
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
-  type Tool = "break" | "place" | ToolKind;
+  type Tool = ToolKind;
   let color = 0, tool: Tool = "break", thick = 1, visible = 0;
   /** a place or break in progress: anchored on a face, stretched by where you look. `ndc` is the screen point it
    * was started from (-1..1); the ray keeps going through that point of the view as you look around */
   let draft: { kind: "place" | "break"; hit: Hit; aim: [number, number, number] | null; stretched: boolean; ndc: [number, number] } | null = null;
-  /** the axe or scythe in mid-swing: t runs 0..1; the blow lands at IMPACT, aimed through ndc */
+  /** a tool in mid-swing: t runs 0..1; the blow lands at IMPACT, aimed through ndc (break and place only show it) */
   let swing: { kind: ToolKind; t: number; ndc: [number, number]; landed: boolean; held?: boolean } | null = null;
   /** where the mouse is over the canvas (for the hover outline); null on touch screens and off the canvas */
   let hover: [number, number] | null = null;
   let walkBob = 0, warmTick = 0;
+  /** arrows in flight and stuck; the bow's draw (when the press began); whether an arrow is on the string */
+  const arrows = new Arrows();
+  let drawing: { t0: number } | null = null, nocked = true, reloadAt = 0;
+  /** what you have gathered, and the free hand's catch (counts down) */
+  const inventory: Record<string, number> = {};
+  let reach = 0;
   const inp = { fwd: 0, right: 0, jump: false, run: false };
 
   /** the view ray through a screen point (ndc -1..1, y up), matching the walk camera */
@@ -422,7 +431,7 @@ function main() {
       if (ask) gl.endQuery(ANY);
       visible += d.count / 3;
     }
-    for (const d of [debrisDraw, flyDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    for (const d of [debrisDraw, flyDraw, arrowDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occl && hiddenCount) {
       gl.useProgram(boxProg); gl.uniformMatrix4fv(gl.getUniformLocation(boxProg, "uVP"), false, vp);
@@ -451,8 +460,8 @@ function main() {
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
     // the tool in hand, over everything (its own depth, so it never pokes into a wall in front of you)
-    if (mode === "walk" && (tool === "axe" || tool === "scythe")) {
-      setMesh(toolDraw, toolMesh(tool, eye, player.dir, swing ? swing.t : 0, walkBob));
+    if (mode === "walk") {
+      setMesh(toolDraw, toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, reach }));
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.bindVertexArray(toolDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, toolDraw.count, 1);
     }
@@ -468,8 +477,22 @@ function main() {
   };
   /** a tap or click: the tool acts once where it landed */
   const act = (ndc: [number, number], kind: Tool = tool) => {
-    if (kind === "axe" || kind === "scythe") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
+    if (kind === "bow") { shoot(ndc, 0.35); return; }
+    if (kind === "axe" || kind === "scythe" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
     begin(kind, ndc); commit();
+  };
+  /** the bow: how far it is drawn now (0..1, full in 0.9 s) */
+  const drawAmount = () => (drawing && nocked ? Math.min(1, (performance.now() - drawing.t0) / 900) : 0);
+  /** let the arrow go through a screen point; a quick tap still shoots, weakly */
+  const shoot = (ndc: [number, number], least = 0) => {
+    const p = Math.max(least, drawAmount());
+    drawing = null;
+    if (!nocked || p < 0.12) return;
+    const d = rayDir(ndc), e = player.eye;
+    arrows.fire([e[0]! + d[0]! * 0.4, e[1]! + d[1]! * 0.4 - 0.05, e[2]! + d[2]! * 0.4], d, 14 + 46 * p);
+    nocked = false; reloadAt = performance.now() + 450;
+    swing = { kind: "bow", t: 0, ndc, landed: true };
+    navigator.vibrate?.(12);
   };
   /** the swing's blow: the axe notches (and on the third blow fells) the tree it hits, the scythe mows an arc */
   const land = (s: NonNullable<typeof swing>) => {
@@ -478,6 +501,11 @@ function main() {
       const hit = world.raycast(player.eye, d, 3.2);
       const r = hit && world.chop(hit, d);
       if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); }
+    } else if (s.kind === "sword") {
+      // the blade's sheet holds the aim and the camera's right: a level cut toward where you tapped
+      const rl = Math.hypot(d[0]!, d[2]!) || 1, rx = -d[2]! / rl, rz = d[0]! / rl;
+      const n = [-rz * d[1]!, rz * d[0]! - rx * d[2]!, rx * d[1]!], nl = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
+      if (world.slash(player.eye, d, n.map((v) => v / nl))) { sync(); navigator.vibrate?.(15); }
     } else {
       if (world.mow(player.x, player.z, Math.atan2(-d[0]!, -d[2]!))) { sync(); navigator.vibrate?.(10); }
     }
@@ -486,6 +514,7 @@ function main() {
     if (!draft) return;
     const r = regionOf(draft);
     if (draft.kind === "break") world.breakRegion(r); else world.placeRegion(r, PALETTE[color]!.rgb, player.body);
+    if (draft.kind === tool) swing = { kind: tool, t: 0, ndc: draft.ndc, landed: true };
     draft = null; sync();
   };
   const updateGhost = () => {
@@ -513,14 +542,22 @@ function main() {
     b.addEventListener("click", (e) => { e.stopPropagation(); color = i; setTool("place"); refresh(); });
     bar.appendChild(b);
   });
-  const TOOLS: [Tool, string, string][] = [["break", "⛏", "Break (B)"], ["place", "🧱", "Place (1–7)"], ["axe", "🪓", "Axe (X)"], ["scythe", "🌾", "Scythe (C)"]];
+  const TOOLS: [Tool, string, string][] = [["break", "⛏", "Break (B)"], ["place", "🧱", "Place (1–7)"], ["axe", "🪓", "Axe (X)"], ["scythe", "🌾", "Scythe (C)"],
+    ["sword", "🗡", "Sword (V)"], ["bow", "🏹", "Bow (R)"]];
   const toolBtns = TOOLS.map(([t, icon, name]) => {
     const b = document.createElement("button"); b.innerHTML = `<b>${icon}</b><small>${name.replace(/ \(.*/, "")}</small>`; b.title = name;
     b.addEventListener("pointerdown", (e) => e.stopPropagation());
     b.addEventListener("click", (e) => { e.stopPropagation(); setTool(t); refresh(); });
     toolbar.appendChild(b); return b;
   });
-  const setTool = (t: Tool) => { tool = t; draft = null; swing = null; toolBtns.forEach((b, i) => b.classList.toggle("on", TOOLS[i]![0] === t)); };
+  const setTool = (t: Tool) => { tool = t; draft = null; swing = null; drawing = null; toolBtns.forEach((b, i) => b.classList.toggle("on", TOOLS[i]![0] === t)); };
+  const ICON: Record<string, string> = { Wood: "🪵", Wheat: "🌾", Flowers: "🌼", Melons: "🍉", Straw: "🟨", Planks: "🪚", Scrap: "🔩" };
+  const invEl = $("inv");
+  /** the gathered counts, with a little bump when something comes in */
+  const showInventory = () => {
+    invEl.innerHTML = Object.entries(inventory).map(([k, n]) => `<span title="${k}">${ICON[k] ?? "•"} ${Math.round(n)}</span>`).join("");
+    invEl.classList.remove("pop"); void invEl.offsetWidth; invEl.classList.add("pop");
+  };
   const refresh = () => {
     [...bar.children].forEach((b, i) => b.classList.toggle("on", i === color));
     document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy);
@@ -529,9 +566,11 @@ function main() {
     depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
+      : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
+      : tool === "bow" ? (touchy ? "Hold to draw the bow, let go to shoot where your finger is · arrows stick in what they hit" : "Hold the button to draw, let go to shoot at the cursor · arrows stick in what they hit")
       : tool === "scythe" ? (touchy ? "Tap to swing the scythe through wheat and flowers in front of you" : "Click to swing the scythe through wheat and flowers in front of you · drag to look")
       : touchy ? "Left thumb: move · right thumb: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
-      : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C: break/axe/scythe · F: overview";
+      : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C/V/R: break/axe/scythe/sword/bow · F: overview";
   };
   setTool("break");
   const setDepth = (n: number) => { thick = Math.max(1, Math.min(Math.round(4 / world.u), n)); refresh(); };
@@ -547,6 +586,7 @@ function main() {
       for (let t = 0; t < 60 && player.stuck(); t++) player.y += world.u; // edits can land on the player
       thick = Math.max(1, Math.round((thick * FLOORS[floorIx === 0 ? 1 : 0]!) / world.u)); setDepth(thick);
       api.world = world; api.player = player;
+      for (const a of arrows.list) if (a.stuck) a.cell = world.cell(a.p[0]!, a.p[1]!, a.p[2]!); // the same spot on the new grid
     }, 30);
   };
   viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; refresh(); });
@@ -562,6 +602,8 @@ function main() {
     if (e.code === "KeyB") { setTool("break"); refresh(); }
     if (e.code === "KeyX") { setTool("axe"); refresh(); }
     if (e.code === "KeyC") { setTool("scythe"); refresh(); }
+    if (e.code === "KeyV") { setTool("sword"); refresh(); }
+    if (e.code === "KeyR") { setTool("bow"); refresh(); }
     if (e.code === "KeyQ") setDepth(thick - 1);
     if (e.code === "KeyE") setDepth(thick + 1);
     if (e.code === "BracketLeft") setFloor(floorIx - 1);
@@ -591,6 +633,7 @@ function main() {
         Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp, ndc: ndcOf(e), place: e.pointerType === "mouse" && e.button === 2 });
         clearTimeout(holdTimer); // holding still starts a stretch (break and place); looking around then drags it
         const k = look.place ? "place" : tool;
+        if (k === "bow") drawing = { t0: performance.now() };
         if (k === "break" || k === "place") holdTimer = window.setTimeout(() => { if (look.id >= 0 && look.moved < 12) { begin(k, look.ndc); navigator.vibrate?.(15); } }, 280);
       }
       return;
@@ -603,6 +646,7 @@ function main() {
     if (e.pointerId === look.id) {
       clearTimeout(holdTimer);
       if (draft) { if (e.type === "pointerup") commit(); else draft = null; }
+      else if (drawing && !look.place) { if (e.type === "pointerup") shoot(ndcOf(e), 0.35); else drawing = null; } // the bow lets go where the finger is
       else if (e.type === "pointerup" && look.moved < 12 && e.timeStamp - look.t < 400) act(look.ndc, look.place ? "place" : tool); // a short, still touch is a tap
       look.id = -1;
     }
@@ -658,6 +702,7 @@ function main() {
       walkBob = moving ? Math.sin(t / 1000 * (inp.run ? 13 : 9)) * 0.012 : walkBob * 0.9;
       // the tool's next targets get ready between swings (a frame in ten, nothing while a swing is on)
       if ((tool === "axe" || tool === "scythe") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
+      if (!nocked && performance.now() >= reloadAt) nocked = true;
       if (swing && !swing.held) {
         swing.t += dt / SWING[swing.kind];
         if (!swing.landed && swing.t >= IMPACT) { swing.landed = true; land(swing); }
@@ -670,6 +715,11 @@ function main() {
     if (world.water.changed && t - waterMeshT > 80) { waterMeshT = t; setMesh(waterDraw, world.waterMesh()); }
     if (world.debris.bits.length) { world.debris.step(dt); setMesh(debrisDraw, world.debris.mesh().floats); }
     else if (debrisDraw.count) setMesh(debrisDraw, new Float32Array(0));
+    if (arrows.list.length) { arrows.step(world, dt); if (arrows.dirty) setMesh(arrowDraw, arrows.mesh()); }
+    // cut pieces lying near you fly to you and are counted; the free hand reaches to catch them
+    const got = world.gather(player.x, player.y, player.z, dt);
+    reach = Math.max(0, reach - dt * 2.5);
+    if (Object.keys(got).length) { for (const [k, n] of Object.entries(got)) inventory[k] = (inventory[k] ?? 0) + n; reach = Math.max(reach, 0.6); showInventory(); }
     if (world.flying.bits.length) {
       world.flying.step(dt);
       const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = 41;
@@ -686,7 +736,8 @@ function main() {
   render();
   const api = { world, player, act, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
     /** hold the tool at a point of its swing (for screenshots) */
-    pose: (t: number) => { if (tool === "axe" || tool === "scythe") swing = { kind: tool, t, ndc: [0, 0], landed: true, held: true }; render(); }, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
+    pose: (t: number) => { swing = { kind: tool, t, ndc: [0, 0], landed: true, held: true }; render(); },
+    arrows, inventory, shoot, draw: (on: boolean) => { drawing = on ? { t0: performance.now() } : null; }, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
     /** break a region of cells straight away (for tests) */
     breakRegion: (r: Region) => { world.breakRegion(r); sync(); },
     /** cut smooth things in a box in metres, leaving the ground alone (tools such as an axe or a scythe) */

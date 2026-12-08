@@ -19,13 +19,19 @@ button{font:600 14px system-ui,sans-serif;border:0;border-radius:8px;padding:8px
 #depth{font:600 13px system-ui,sans-serif;color:#fff;background:#0008;padding:6px 9px;border-radius:8px;white-space:nowrap}
 #touch{display:none}
 #jump{position:fixed;right:18px;bottom:calc(90px + env(safe-area-inset-bottom,0px));width:72px;height:72px;border-radius:50%}
-#toolbar{position:fixed;left:10px;top:calc(58px + env(safe-area-inset-top,0px));display:none;flex-direction:column;gap:6px}
-#toolbar button{width:58px;height:52px;padding:2px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;border:3px solid transparent}
+#toolbar{position:fixed;left:10px;top:calc(58px + env(safe-area-inset-top,0px));display:none;grid-template-columns:repeat(2,54px);gap:5px}
+#inv{position:fixed;left:10px;top:calc(228px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;align-items:flex-start;gap:4px;font:600 14px system-ui,sans-serif;color:#fff;pointer-events:none}
+#inv:empty{display:none}
+#inv span{background:#0009;padding:4px 8px;border-radius:8px}
+#inv.pop{animation:pop .35s ease-out}
+@keyframes pop{0%{transform:scale(1.18)}100%{transform:scale(1)}}
+#toolbar button{width:54px;height:50px;padding:2px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;border:3px solid transparent}
 #toolbar b{font-size:22px}#toolbar small{font:600 10px system-ui,sans-serif}
 #toolbar button.on{border-color:#fff;background:#123d;color:#fff;box-shadow:0 0 0 2px #123}
 #base{position:fixed;display:none;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;background:#fff3;border:2px solid #fff8;pointer-events:none}
 #knob{position:absolute;left:30px;top:30px;width:50px;height:50px;border-radius:50%;background:#fffc}
-body.walk #bar,body.walk #tools,body.walk #toolbar{display:flex}
+body.walk #bar,body.walk #tools{display:flex}
+body.walk #toolbar{display:grid}
 body.walk canvas{cursor:crosshair}
 body.walk.touchy #touch{display:block}
 </style></head>
@@ -36,6 +42,7 @@ body.walk.touchy #touch{display:block}
 <div id="tools"><button id="floor">Grid 10 cm</button><button id="thinner">−</button><span id="depth">Depth 1</span><button id="thicker">+</button></div>
 <div id="bar"></div>
 <div id="toolbar"></div>
+<div id="inv"></div>
 <div id="touch"><button id="jump">Jump</button><div id="base"><div id="knob"></div></div></div>
 <div id="hud">building…</div>
 <script>/*APP*/</script>

@@ -592,6 +592,8 @@ type Bit = {
   parts?: Float32Array[];
   /** a stalk that topples: half its length (it lies along its own y), and the foot it turns on once down */
   stick?: number; px?: number; pz?: number;
+  /** what it is and how much of it, for a game to read (pieces it splits into keep the name and share the amount) */
+  src?: string; amt?: number;
 };
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 
@@ -754,7 +756,7 @@ export class Chunks {
       q[0] = cx; q[1] = cy; q[2] = cz;
       const out2 = Math.hypot(cx, cz) || 1, push = rnd(0.4, 1.4);
       out.push({ x: b.x + cx, y: b.y + cy, z: b.z + cz, t: w, r, vx: b.vx * 0.3 + (cx / out2) * push, vz: b.vz * 0.3 + (cz / out2) * push, vy: rnd(0.8, 2.2),
-        ay: 0, ax: 0, az: 0, wy: rnd(-4, 4), wx: rnd(-4, 4), wz: rnd(-4, 4), age: 0, life: rnd(3, 4.5), still: false, gen: 1 });
+        ay: 0, ax: 0, az: 0, wy: rnd(-4, 4), wx: rnd(-4, 4), wz: rnd(-4, 4), age: 0, life: rnd(3, 4.5), still: false, gen: 1, src: b.src, amt: b.amt === undefined ? undefined : b.amt / b.parts!.length });
     }
   }
 
@@ -802,7 +804,7 @@ export class Chunks {
       turn(b, mx, my, mz, off);
       this.tris += h.length / V / 3;
       out.push({ ...b, t: w, r, x: b.x + off[0]!, y: b.y + off[1]!, z: b.z + off[2]!, vx: b.vx + (i ? 1 : -1) * rnd(0.3, 1.2), vz: b.vz + (i ? -1 : 1) * rnd(0.3, 1.2),
-        vy: Math.abs(b.vy) * 0.5, wy: rnd(-8, 8), wx: rnd(-8, 8), gen: b.gen + 1 });
+        vy: Math.abs(b.vy) * 0.5, wy: rnd(-8, 8), wx: rnd(-8, 8), gen: b.gen + 1, amt: b.amt === undefined ? undefined : b.amt / 2 });
     });
     return true;
   }
