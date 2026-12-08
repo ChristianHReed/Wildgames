@@ -10,12 +10,16 @@ import { STEPS, HALF, WATER_Y, SWAY, heightAt, groundColor, farmKinds, type Kind
 import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 import { Field } from "./stalks";
+import { coarseMesh, meanArea, stalkLines } from "./lod";
+/** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
+const cropLines = new WeakMap<Part, Float32Array>();
 
 export const FLOORS = [0.1, 0.2, 0.4];
 export const CHUNK = 4;
 const YMIN = -0.8, YMAX = 10.4, HEAD = 3; // empty cells kept above the tallest thing in a chunk
 const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
-export const W0 = [-HALF, YMIN, -HALF] as const;
+/** the world's low corner (x and z follow the farm's size, set when a World is built) */
+export const W0: [number, number, number] = [-HALF, YMIN, -HALF];
 
 export const PALETTE: { name: string; rgb: [number, number, number] }[] = [
   { name: "Wood", rgb: [0.61, 0.44, 0.27] },
@@ -31,14 +35,29 @@ export const PALETTE: { name: string; rgb: [number, number, number] }[] = [
  * A 4 m chunk: its grid voxels (ground and placed pieces) meshed into `vox`, plus the smooth things that stand
  * in it; `mesh` is both, drawn and culled together (`box` covers the things that reach out of the chunk).
  */
-export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; vox: Float32Array; things: Thing[]; mesh: Float32Array; box: number[] };
+export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; vox: Float32Array; things: Thing[]; box: number[];
+  /** smooth things whose cells are not in `occ` yet (see World.ensure) */
+  pending: Obj[] | null };
+/**
+ * One copy of a part, to be voxelized into the world grid: `m` once made (`make`), dropped again once every
+ * chunk it reaches (`left` of them still to go) has its cells.
+ */
+type Obj = { m: Model | null; make: () => Model; dims: [number, number, number]; left: number; f: number; soft: boolean; smooth: boolean; I0: number; J0: number; K0: number };
 /**
  * A smooth thing (the house, trees, crops, fences, truck, bales): drawn from its own triangles, broken like voxels.
  * Its cells are in the world grid as occupancy 3 (solid) or 4 (walk-through), to walk into and aim at, but they
  * are not meshed. A break that reaches it cuts its shell with the same region; the cells it owned whose middle
  * was cut become empty.
  */
-export type Thing = { brk: Breakable; /** a crop of single stalks: cut stalk by stalk instead of by the shell */ field?: Field; at: Placement; lo: number[]; hi: number[]; mesh: Float32Array; home: Chunk | null; kind: string };
+export type Thing = { brk: Breakable;
+  /** a crop of single stalks (its part), cut stalk by stalk instead of by the shell; `field` holds the stalks once one is cut */
+  crop?: Part; field?: Field; at: Placement; lo: number[]; hi: number[];
+  /** its triangles in the world, kept only once it has been hit (an untouched thing is placed afresh when drawn) */
+  mesh: Float32Array | null; home: Chunk | null; kind: string;
+  /** triangles while whole */
+  tris: number;
+  /** the mean area of its triangles, for drawing it far away (see lod.ts); cleared when it changes */
+  area?: number };
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
 export type Cuts = "tree" | "crop";
 export const cutsOf = (kind: string): Cuts | null =>
@@ -83,12 +102,17 @@ export class World {
 
   constructor(readonly u = 0.1, kinds: Kind[] = farmKinds(), edits: Edit[] = []) {
     const t0 = now();
+    W0[0] = -HALF; W0[2] = -HALF;
     this.CN = Math.round(CHUNK / u); this.NY = Math.round((YMAX - YMIN) / u); this.nc = Math.round((2 * HALF) / CHUNK);
     const { CN, NY, nc } = this;
 
-    // 1. voxelize every copy of every kind straight into world-aligned cells
-    type Obj = { m: Model; f: number; soft: boolean; smooth: boolean; I0: number; J0: number; K0: number };
+    // 1. every copy of every kind, to be voxelized straight into world-aligned cells. A smooth thing's cells (to
+    //    walk into and aim at) are only made when something first needs that chunk's cells (see `ensure`), so a
+    //    big farm doesn't voxelize every far tree before it starts
     const objs: Obj[] = [], shells = new Map<Part, Shell>();
+    // copies that land the same way on the grid (same turn and scale, same offset within a cell) voxelize the
+    // same: a field of reused crop patches is voxelized once a patch, not once a copy
+    const same = new Map<Part, Map<string, Model>>();
     for (const kind of kinds) for (const part of kind.parts) for (const at of kind.at) {
       if ((part.maxFloor ?? Infinity) < u - 1e-9) continue;
       const tris = transform(part.tris, at), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -101,18 +125,31 @@ export class World {
         let sh = shells.get(part);
         if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); shells.set(part, sh); }
         const brk = new Breakable(sh);
-        this.things.push({ brk, at, lo, hi, mesh: new Float32Array(0), home: null, kind: kind.name, field: part.stalks ? new Field(part.tris, part.stalks) : undefined });
+        this.things.push({ brk, at, lo, hi, mesh: null, home: null, kind: kind.name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21 });
       }
       if (part.shellOnly) continue;
-      const m = voxelize(tris, du, { origin, dims, solid: part.solid, steps: STEPS });
-      objs.push({ m, f, soft: !!part.soft, smooth: !!part.smooth, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
+      const key = `${at.yaw.toFixed(5)}|${(at.scale ?? 1).toFixed(5)}|${lo.map((v, k) => (v - origin[k]!).toFixed(4)).join("|")}|${dims.join(",")}`;
+      let byPart = same.get(part);
+      if (!byPart) { byPart = new Map(); same.set(part, byPart); }
+      const make = () => {
+        let m = byPart!.get(key);
+        if (!m) { m = voxelize(transform(part.tris, at), du, { origin, dims, solid: part.solid, steps: STEPS }); byPart!.set(key, m); }
+        return m;
+      };
+      objs.push({ m: part.smooth ? null : make(), make, dims, left: 0, f, soft: !!part.soft, smooth: !!part.smooth, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
     }
 
     // (a shell works out its inside on its first hit, not here: most things are never hit)
 
     // 2. each chunk: ground columns, then every object that reaches into it, merged into boxes
+    const inChunk: Obj[][] = Array.from({ length: nc * nc }, () => []);
+    for (const o of objs) {
+      const a0 = Math.max(0, Math.floor(o.I0 / CN)), a1 = Math.min(nc - 1, Math.floor((o.I0 + o.dims[0] * o.f - 1) / CN));
+      const b0 = Math.max(0, Math.floor(o.K0 / CN)), b1 = Math.min(nc - 1, Math.floor((o.K0 + o.dims[2] * o.f - 1) / CN));
+      for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { inChunk[b * nc + a]!.push(o); o.left++; }
+    }
     for (let ck = 0; ck < nc; ck++) for (let ci = 0; ci < nc; ci++) {
-      const cI = ci * CN, cK = ck * CN, mine = objs.filter((o) => o.I0 < cI + CN && o.I0 + o.m.nx * o.f > cI && o.K0 < cK + CN && o.K0 + o.m.nz * o.f > cK);
+      const cI = ci * CN, cK = ck * CN, mine = inChunk[ck * nc + ci]!;
       const tops = new Int32Array(CN * CN), topKey = new Int32Array(CN * CN), innerKey = new Int32Array(CN * CN);
       let top = 0;
       for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
@@ -121,26 +158,20 @@ export class World {
         tops[k * CN + i] = t; topKey[k * CN + i] = encode(c[0], c[1], c[2], STEPS); innerKey[k * CN + i] = encode(c[0] * 0.82, c[1] * 0.82, c[2] * 0.82, STEPS);
         top = Math.max(top, t);
       }
-      for (const o of mine) top = Math.max(top, o.J0 + o.m.ny * o.f);
+      const now = mine.filter((o) => !o.smooth), later = mine.filter((o) => o.smooth);
+      for (const o of now) top = Math.max(top, o.J0 + o.dims[1] * o.f);
       const ny = Math.min(NY, top + HEAD), col = new Int32Array(CN * ny * CN), occ = new Uint8Array(CN * ny * CN);
       for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
         const t = tops[k * CN + i]!;
         for (let j = 0; j < t; j++) { const c = (j * CN + k) * CN + i; col[c] = j === t - 1 ? topKey[k * CN + i]! : innerKey[k * CN + i]!; occ[c] = 1; }
       }
-      for (const o of mine) for (const b of o.m.boxes) {
+      for (const o of now) for (const b of o.m!.boxes) {
         const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
         const y0 = Math.max(b.y0 * f + o.J0, 0), y1 = Math.min(b.y1 * f + o.J0, ny);
-        if (o.smooth) { // smooth: cells to walk into and aim at, but nothing to mesh
-          for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
-            const c = (y * CN + z) * CN + x;
-            if (!occ[c] || occ[c] === 2 || (occ[c] === 4 && !o.soft)) occ[c] = o.soft ? 4 : 3;
-          }
-          continue;
-        }
         for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const c = (y * CN + z) * CN + x; col[c] = b.c; occ[c] = o.soft ? 2 : 1; }
       }
       const m = fromCells(col, u, [W0[0] + ci * CHUNK, YMIN, W0[2] + ck * CHUNK], [CN, ny, CN], { surface: false });
-      const ch: Chunk = { ci, ck, m, occ, vox: new Float32Array(0), things: [], mesh: new Float32Array(0), box: [m.ox, m.oy, m.oz, m.ox + m.nx * u, m.oy + m.ny * u, m.oz + m.nz * u] };
+      const ch: Chunk = { ci, ck, m, occ, vox: new Float32Array(0), things: [], box: [m.ox, m.oy, m.oz, m.ox + m.nx * u, m.oy + m.ny * u, m.oz + m.nz * u], pending: later.length ? later : null };
       this.chunks.push(ch);
     }
     for (const ch of this.chunks) this.voxMesh(ch); // once every chunk exists, so seams can look at their neighbours
@@ -148,14 +179,16 @@ export class World {
     // each smooth thing lives in the chunk under its origin and is drawn with it
     for (const t of this.things) {
       const [I, , K] = this.cell(t.at.x, 0, t.at.z), ch = this.chunkAt(Math.max(0, Math.min(nc * CN - 1, I)), Math.max(0, Math.min(nc * CN - 1, K)))!;
-      t.home = ch; ch.things.push(t); t.mesh = thingMesh(t);
+      t.home = ch; ch.things.push(t);
       for (let k = 0; k < 3; k++) { ch.box[k] = Math.min(ch.box[k]!, t.lo[k]!); ch.box[k + 3] = Math.max(ch.box[k + 3]!, t.hi[k]!); }
     }
     for (const ch of this.chunks) this.compose(ch);
 
     // 3. water: every column whose ground is below the water line is filled up to it (the pond)
     this.water = new Water({ N: nc * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => this.occAt(I, J, K) });
-    for (let K = 0; K < nc * CN; K++) for (let I = 0; I < nc * CN; I++) {
+    // (only the original farm has a pond, so only its columns are looked at)
+    const P0 = Math.max(0, Math.floor((-36 - W0[0]) / u)), P1 = Math.min(nc * CN, Math.ceil((36 - W0[0]) / u));
+    for (let K = P0; K < P1; K++) for (let I = P0; I < P1; I++) {
       const x = W0[0] + (I + 0.5) * u, z = W0[2] + (K + 0.5) * u, h = heightAt(x, z);
       if (h < WATER_Y) this.water.fillColumn(I, K, Math.max(1, Math.round((h - YMIN) / u)), WATER_Y);
     }
@@ -226,7 +259,7 @@ export class World {
   warmNear(x: number, z: number, which: Cuts, r = 5) {
     let best: Shell | null = null, bd = r;
     for (const t of this.things) {
-      if (t.field || t.brk.shell.sol || cutsOf(t.kind) !== which) continue; // (a field of stalks needs nothing worked out)
+      if (t.crop || t.brk.shell.sol || cutsOf(t.kind) !== which) continue; // (a field of stalks needs nothing worked out)
       const dx = Math.max(t.lo[0]! - x, 0, x - t.hi[0]!), dz = Math.max(t.lo[2]! - z, 0, z - t.hi[2]!), d = Math.hypot(dx, dz);
       if (d < bd) { bd = d; best = t.brk.shell; }
     }
@@ -239,30 +272,108 @@ export class World {
     const out = new Out(), { CN } = this, I0 = ch.ci * CN, K0 = ch.ck * CN;
     faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, (x, y, z) => {
       if (y < 0) return true;
-      const o = this.occAt(I0 + x, y, K0 + z);
+      const o = this.groundAt(I0 + x, y, K0 + z);
       return o === 1 || o === 2;
     });
     ch.vox = out.floats.slice();
     markSway(ch.vox);
   }
-  /** the chunk's drawn mesh: its voxels and its smooth things */
+  /** the chunk's drawn mesh changed (its voxels or a smooth thing in it): the renderer asks for it again */
   private compose(ch: Chunk) {
+    ch.box[4] = Math.max(ch.box[4]!, ch.m.oy + ch.m.ny * ch.m.u);
+    this.dirty.add(ch);
+  }
+  /** a thing's triangles in the world: kept once it has been hit, otherwise placed afresh (and not kept) */
+  meshOf(t: Thing) { return t.mesh ?? thingMesh(t); }
+  /**
+   * The chunk's full-detail mesh: its voxels, then its smooth things. Made when asked for and not kept (the
+   * renderer holds it on the GPU), so far chunks drawn coarser cost no memory for their detail.
+   */
+  fineMesh(ch: Chunk) {
+    const parts = ch.things.map((t) => this.meshOf(t));
     let n = ch.vox.length;
-    for (const t of ch.things) n += t.mesh.length;
+    for (const f of parts) n += f.length;
     const f = new Float32Array(n);
     f.set(ch.vox); let o = ch.vox.length;
-    for (const t of ch.things) { f.set(t.mesh, o); o += t.mesh.length; }
-    ch.mesh = f; ch.box[4] = Math.max(ch.box[4]!, ch.m.oy + ch.m.ny * ch.m.u);
-    this.dirty.add(ch);
+    for (const p of parts) { f.set(p, o); o += p.length; }
+    return f;
+  }
+  /**
+   * The chunk drawn with the voxels of detail ring L (see lod.ts): ring 0 is its own mesh, full detail; further
+   * rings are the same chunk as coarser voxels, sampled from its fine cells and from its things as they are now.
+   */
+  lodMesh(ch: Chunk, L: number) {
+    if (L <= 0) return { f: this.fineMesh(ch), vox: ch.vox.length / 7 };
+    return coarseMesh({ u: this.u, CN: this.CN, boxes: ch.m.boxes, ny: ch.m.ny, x0: ch.m.ox, y0: ch.m.oy, z0: ch.m.oz, box: ch.box,
+      // (an untouched thing is passed as its shape and where it stands, so nothing is copied for it)
+      things: ch.things.map((t) => {
+        if (t.mesh || t.field) { const f = this.meshOf(t); return { f, area: (t.area ??= meanArea(f)) }; }
+        let lines = t.crop ? cropLines.get(t.crop) : undefined;
+        if (t.crop && !lines) { lines = stalkLines(t.crop.tris, t.crop.stalks!); cropLines.set(t.crop, lines); }
+        return { f: t.brk.shell.look, at: t.at, lines, area: (t.area ??= meanArea(Float32Array.from(t.brk.shell.look)) * (t.at.scale ?? 1) ** 2) };
+      }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks }, L);
   }
   private remesh(ch: Chunk) { this.voxMesh(ch); this.compose(ch); }
   chunkAt(I: number, K: number) {
     const ci = Math.floor(I / this.CN), ck = Math.floor(K / this.CN);
     return ci < 0 || ck < 0 || ci >= this.nc || ck >= this.nc ? null : this.chunks[ck * this.nc + ci]!;
   }
+  /**
+   * Make sure a chunk's cells include its smooth things (trees, crops, the house...): they are voxelized when a
+   * chunk's cells are first needed (walking, aiming, an arrow, a break) or when warmed ahead (`warmCells`).
+   * `ms` stops after that long, leaving the rest for later (then false).
+   */
+  ensure(ch: Chunk, ms = Infinity) {
+    if (!ch.pending) return true;
+    const t0 = now(), { CN } = this, cI = ch.ci * CN, cK = ch.ck * CN;
+    let top = 0;
+    for (const o of ch.pending) top = Math.max(top, o.J0 + o.dims[1] * o.f);
+    this.grow(ch, top);
+    const occ = ch.occ, ny = ch.m.ny;
+    while (ch.pending.length) {
+      const o = ch.pending.pop()!, m = (o.m ??= o.make());
+      for (const b of m.boxes) {
+        const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
+        const y0 = Math.max(b.y0 * f + o.J0, 0), y1 = Math.min(b.y1 * f + o.J0, ny);
+        for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+          const c = (y * CN + z) * CN + x;
+          if (!occ[c] || occ[c] === 2 || (occ[c] === 4 && !o.soft)) occ[c] = o.soft ? 4 : 3;
+        }
+      }
+      if (--o.left <= 0) o.m = null; // every chunk it reaches has it now
+      if (now() - t0 > ms) break;
+    }
+    if (ch.pending.length) return false;
+    ch.pending = null;
+    this.refreshAO([cI, 0, cK, cI + CN, ny, cK + CN]);
+    return true;
+  }
+  /** voxelize the smooth things of the chunks within r metres of a point ahead of need, for about `ms` */
+  warmCells(x: number, z: number, r: number, ms: number) {
+    const t0 = now(), { CN, u } = this, c = this.cell(x, 0, z), R = Math.ceil(r / CHUNK);
+    const ci = Math.floor(c[0] / CN), ck = Math.floor(c[2] / CN), todo: [number, Chunk][] = [];
+    for (let b = ck - R; b <= ck + R; b++) for (let a = ci - R; a <= ci + R; a++) {
+      if (a < 0 || b < 0 || a >= this.nc || b >= this.nc) continue;
+      const ch = this.chunks[b * this.nc + a]!;
+      if (!ch.pending) continue;
+      const dx = Math.max(ch.m.ox - x, 0, x - ch.m.ox - CN * u), dz = Math.max(ch.m.oz - z, 0, z - ch.m.oz - CN * u), d = Math.hypot(dx, dz);
+      if (d <= r) todo.push([d, ch]);
+    }
+    todo.sort((p, q) => p[0] - q[0]);
+    for (const [, ch] of todo) { if (!this.ensure(ch, Math.max(0, ms - (now() - t0)))) return false; if (now() - t0 > ms) return false; }
+    return true;
+  }
   /** 0 empty, 1 solid, 2 soft (crops: you walk through them but can still cut them) */
   occAt(I: number, J: number, K: number) {
     if (J < 0) return 1;
+    const ch = this.chunkAt(I, K);
+    if (!ch) return 0;
+    if (ch.pending) this.ensure(ch);
+    if (J >= ch.m.ny) return 0;
+    return ch.occ[(J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN)]!;
+  }
+  /** what is in a cell as far as grid voxels go (1 solid, 2 soft), without making the chunk's smooth cells */
+  private groundAt(I: number, J: number, K: number) {
     const ch = this.chunkAt(I, K);
     if (!ch || J >= ch.m.ny) return 0;
     return ch.occ[(J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN)]!;
@@ -367,7 +478,7 @@ export class World {
         const wx = t.at.x + (x * c + z * sn) * sc, wy = t.at.y + y * sc, wz = t.at.z + (-x * sn + z * c) * sc;
         return wx >= b[0]! && wx < b[3]! && wy >= b[1]! && wy < b[4]! && wz >= b[2]! && wz < b[5]! && (!test || test(wx, wy, wz));
       };
-      if (t.field) { if (this.cutField(t, b, lo, hi, inside, fly)) { hit = true; this.tagBits(t); } continue; }
+      if (t.crop) { t.field ??= new Field(t.crop.tris, t.crop.stalks!); if (this.cutField(t, b, lo, hi, inside, fly)) { hit = true; this.tagBits(t); } continue; }
       const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
       if (t.brk.blows === blows) continue;
       hit = true;
@@ -379,7 +490,7 @@ export class World {
         this.flying.drop(gone, t.at, 2 * sm, 0.4, [], t.brk.shell);
         if (falling.length) this.flying.drop(falling, t.at, Math.max(0.3, 4 * sm), 1.1, t.brk.fallCaps);
       }
-      t.mesh = thingMesh(t); redo.add(t.home!); this.tagBits(t);
+      t.mesh = thingMesh(t); t.area = undefined; redo.add(t.home!); this.tagBits(t);
       // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the
       // break box is looked at, unless something fell
       const empty = !t.brk.pieces.length, all = empty || falling.length > 0, rr = u / (t.at.scale ?? 1);
@@ -389,6 +500,7 @@ export class World {
       for (let K = A[2]; K <= B[2]; K++) for (let I = A[0]; I <= B[0]; I++) {
         const ch = this.chunkAt(I, K);
         if (!ch) continue;
+        if (ch.pending) this.ensure(ch);
         for (let J = Math.max(0, A[1]); J <= Math.min(B[1], ch.m.ny - 1); J++) {
           const ci = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
           if (o !== 3 && o !== 4) continue;
@@ -533,7 +645,7 @@ export class World {
       const ends = place([...f.bottom, 0, 0, 0, 1, ...f.top, 0, 0, 0, 1], t.at);
       this.flying.topple(place(f.t, t.at), [ends[0]!, ends[1]!, ends[2]!], [ends[7]!, ends[8]!, ends[9]!]);
     }
-    t.mesh = thingMesh(t); this.compose(t.home!);
+    t.mesh = thingMesh(t); t.area = undefined; this.compose(t.home!);
     // the cells around the cut stalks that no stalk reaches any more are empty now: stalks lean a little, so
     // look a little past the box sideways, and all the way up
     const u = this.u, rr = u / (t.at.scale ?? 1);
@@ -543,6 +655,7 @@ export class World {
     for (let K = A[2]; K <= B[2]; K++) for (let I = A[0]; I <= B[0]; I++) {
       const ch = this.chunkAt(I, K);
       if (!ch) continue;
+      if (ch.pending) this.ensure(ch);
       for (let J = Math.max(0, A[1]); J <= Math.min(B[1], ch.m.ny - 1); J++) {
         const ci = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
         if (o !== 3 && o !== 4) continue;
@@ -572,6 +685,7 @@ export class World {
     for (let ck = Math.max(0, Math.floor(r[2] / CN)); ck <= Math.min(this.nc - 1, Math.floor((r[5] - 1) / CN)); ck++)
       for (let ci = Math.max(0, Math.floor(r[0] / CN)); ci <= Math.min(this.nc - 1, Math.floor((r[3] - 1) / CN)); ci++) {
         const ch = this.chunks[ck * this.nc + ci]!;
+        this.ensure(ch);
         const x0 = Math.max(0, r[0] - ci * CN), x1 = Math.min(CN, r[3] - ci * CN), z0 = Math.max(0, r[2] - ck * CN), z1 = Math.min(CN, r[5] - ck * CN);
         const y0 = Math.max(key ? 0 : 1, r[1]); // never dig out the bottom layer of the world
         let y1 = Math.min(this.NY, r[4]);
@@ -603,7 +717,7 @@ export class World {
 
   stats() {
     let boxes = 0, tris = 0, cells = 0;
-    for (const ch of this.chunks) { boxes += ch.m.boxes.length; tris += ch.mesh.length / 21; cells += ch.occ.length; }
+    for (const ch of this.chunks) { boxes += ch.m.boxes.length; tris += ch.vox.length / 21; cells += ch.occ.length; for (const t of ch.things) tris += t.mesh ? t.mesh.length / 21 : t.tris; }
     return { chunks: this.chunks.length, boxes, tris, cellsMB: cells / 1e6, floorCm: Math.round(this.u * 100), buildMs: Math.round(this.buildMs) };
   }
 }
@@ -662,7 +776,9 @@ function markSway(f: Float32Array, smooth = false) {
 
 /** a smooth thing's surface in the world, wind-marked like the voxels, plus 40 on alpha so the shader knows it is smooth */
 function thingMesh(t: Thing) {
-  const f = place(t.field ? t.field.surface() : t.brk.surface(), t.at);
+  return smoothMarks(place(t.field ? t.field.surface() : t.brk.surface(), t.at));
+}
+function smoothMarks(f: Float32Array) {
   markSway(f, true);
   for (let i = 6; i < f.length; i += 7) f[i]! += 40;
   return f;
