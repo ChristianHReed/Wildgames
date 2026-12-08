@@ -1,14 +1,35 @@
 {
   "name": "voxel-engine",
+  "version": "0.1.0",
+  "description": "Box-voxel engine for the web: voxelize any triangle mesh into merged boxes, mesh only open faces, and break things like voxels while they look smooth. Zero dependencies.",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "repository": { "type": "git", "url": "https://github.com/ChristianHReed/Wildgames.git", "directory": "voxel-engine" },
+  "keywords": ["voxel", "voxelize", "destruction", "webgl", "mesh", "game-engine"],
+  "main": "./dist/voxel-engine.js",
+  "module": "./dist/voxel-engine.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/voxel-engine.js" },
+    "./voxelcore": "./voxelcore.ts",
+    "./shellcore": "./shellcore.ts",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": ["dist/", "index.ts", "voxelcore.ts", "shellcore.ts", "examples/", "API.md", "README.md", "LICENSE"],
   "scripts": {
     "build": "node build.mjs",
+    "build:lib": "node build.mjs lib",
+    "build:app": "node build.mjs app",
+    "package": "node build.mjs && node package.mjs",
     "stats": "esbuild farm/stats.ts --bundle --platform=node --log-level=warning | node",
     "example": "esbuild example.ts --bundle --platform=node --log-level=warning | node",
     "sizes": "esbuild farm/sizes.ts --bundle --platform=node --log-level=warning | node --expose-gc --max-old-space-size=4000 - "
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "typescript": "^6.0.2"
   }
 }
