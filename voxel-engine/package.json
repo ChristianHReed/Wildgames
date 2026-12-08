@@ -5,7 +5,10 @@
   "scripts": {
     "build": "node build.mjs",
     "stats": "esbuild farm/stats.ts --bundle --platform=node --log-level=warning | node",
-    "example": "esbuild example.ts --bundle --platform=node --log-level=warning | node"
+    "example": "esbuild example.ts --bundle --platform=node --log-level=warning | node",
+    "sizes": "esbuild farm/sizes.ts --bundle --platform=node --log-level=warning | node --expose-gc --max-old-space-size=4000 - "
   },
-  "devDependencies": { "esbuild": "^0.28.2" }
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

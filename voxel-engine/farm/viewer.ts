@@ -15,10 +15,12 @@
  * Touch: left thumb joystick, right thumb looks; tap uses the tool; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
+import { setFarmSize } from "./farm-scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
 import { Arrows } from "./arrows";
+import { ringFor, cellOf } from "./lod";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -87,8 +89,8 @@ vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol;
 layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
-uniform mat4 uVP; uniform float uTime;
-out vec3 vW; out vec4 vCol; out float vSmooth;
+uniform mat4 uVP; uniform float uTime; uniform float uCell;
+out vec3 vW; out vec4 vCol; out float vSmooth; out float vCell;
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), g = w;
@@ -96,6 +98,8 @@ void main(){
   // wind: alpha above 1 marks a swaying vertex (2+h stalks, 20+h leaves; h = metres above the ground).
   // Gusts roll across the land as a travelling wave; stalks bend more the higher they reach.
   float a = aCol.a;
+  // a chunk drawn coarser (lod.ts) carries 100 x its ring on alpha: its cells are 1.25^ring times the grid's
+  float ring = floor(a / 100.0); a -= ring * 100.0; vCell = uCell * pow(1.25, ring);
   vSmooth = a > 39.5 ? 1.0 : 0.0;
   if (a > 39.5) a -= 40.0;
   if (a > 1.5) {
@@ -111,9 +115,9 @@ void main(){
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow; precision mediump sampler3D;
-in vec3 vW; in vec4 vCol; in float vSmooth;
+in vec3 vW; in vec4 vCol; in float vSmooth; in float vCell;
 uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uTexel;
-uniform sampler3D uAO; uniform vec3 uW0; uniform vec3 uWS; uniform float uAOU; uniform float uCell;
+uniform sampler3D uAO; uniform vec3 uW0; uniform vec3 uWS; uniform float uAOU;
 out vec4 o;
 ${LIB}
 float hash3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -123,7 +127,7 @@ const vec2 PD[12] = vec2[12](vec2(-0.326,-0.406), vec2(-0.840,-0.074), vec2(-0.6
 void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   // each cell gets its own shade, like a texture made of the voxels themselves
-  vec3 cell = floor((vW - uW0) / uCell - n * 0.5);
+  vec3 cell = floor((vW - vec3(uW0.x, 0.0, uW0.z)) / vCell - n * 0.5); // (every grid is aligned to y = 0)
   float h1 = hash3(cell), h2 = hash3(cell + 41.7);
   vec3 base = pow(vCol.rgb, vec3(2.2));
   base *= mix(0.84 + 0.28 * h1, 1.0, vSmooth);
@@ -225,7 +229,9 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
  * culled), then its smooth things. `hidden` is what the last occlusion query said (nothing of it reached the
  * screen); `q` is that query while its answer is not back yet.
  */
-type Draw = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; count: number; box: number[]; vox: number; hidden: boolean; q: WebGLQuery | null; qq: WebGLQuery | null };
+type Draw = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; count: number; box: number[]; vox: number; hidden: boolean; q: WebGLQuery | null; qq: WebGLQuery | null;
+  /** the detail ring it is drawn at (0 = full detail; see lod.ts) */
+  lv: number };
 /** a hidden chunk's test box, as 36 corners of the unit cube */
 const CUBE = new Float32Array([0,0,0, 1,1,0, 1,0,0, 0,0,0, 0,1,0, 1,1,0, 0,0,1, 1,0,1, 1,1,1, 0,0,1, 1,1,1, 0,1,1, 0,0,0, 0,0,1, 0,1,1, 0,0,0, 0,1,1, 0,1,0,
   1,0,0, 1,1,1, 1,0,1, 1,0,0, 1,1,0, 1,1,1, 0,0,0, 1,0,0, 1,0,1, 0,0,0, 1,0,1, 0,0,1, 0,1,0, 0,1,1, 1,1,1, 0,1,0, 1,1,1, 1,1,0]);
@@ -242,6 +248,10 @@ function main() {
   if (!gl) { hud.textContent = "WebGL2 not available"; return; }
   const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
   let floorIx = Math.max(0, FLOORS.indexOf(num("floor", FLOORS[0]!)));
+  // the farm's size (?farm=1, 1.5, 2 or 3, or the Farm button): 1 is the original 72 m square
+  const SIZES = [1, 1.5, 2, 3];
+  let sizeIx = Math.max(0, SIZES.indexOf(num("farm", 1)));
+  setFarmSize(SIZES[sizeIx]!);
   let world = new World(FLOORS[floorIx]);
 
   // ── GPU buffers: one mesh per chunk, plus debris and the ghost preview ──
@@ -255,23 +265,45 @@ function main() {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 20, 0); gl.vertexAttribDivisor(2, 1);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 20, 16); gl.vertexAttribDivisor(3, 1);
     gl.bindVertexArray(null);
-    return { vao, vb, count: mesh.length / 7, box, vox: 0, hidden: false, q: null, qq: null };
+    return { vao, vb, count: mesh.length / 7, box, vox: 0, hidden: false, q: null, qq: null, lv: 0 };
   };
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
   const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []);
   const flyDraw = makeDraw(new Float32Array(0), []), toolDraw = makeDraw(new Float32Array(0), []), arrowDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
+  // ── detail by distance: every 25 ft (7.62 m) from the player the voxels get 25% bigger (lod.ts; ?lod=0 turns it off)
+  const lodOn = q.get("lod") !== "0";
+  /** where the rings are measured from: the player (walking) or the eye (overview) */
+  let lodAt = [0, 9];
+  const ringOf = (ch: Chunk, was: number) => {
+    if (!lodOn) return 0;
+    const x0 = ch.m.ox, z0 = ch.m.oz, s = world.CN * world.u;
+    return ringFor(Math.hypot(Math.max(x0 - lodAt[0]!, 0, lodAt[0]! - x0 - s), Math.max(z0 - lodAt[1]!, 0, lodAt[1]! - z0 - s)), was);
+  };
+  /** draw a chunk at ring L */
+  const show = (ch: Chunk, d: Draw, L: number) => { const m = world.lodMesh(ch, L); setMesh(d, m.f); d.vox = m.vox; d.lv = L; d.hidden = false; };
+  let lodMoved = false, lodMs = 0;
+  /** chunks whose ring changed get their new mesh, nearest first, ~4 ms of it a frame */
+  const updateLod = () => {
+    if (!lodOn) return;
+    const todo: { ch: Chunk; d: Draw; L: number; k: number }[] = [];
+    for (const [ch, d] of draws) { const L = ringOf(ch, d.lv); if (L !== d.lv) todo.push({ ch, d, L, k: Math.hypot(ch.m.ox + 2 - lodAt[0]!, ch.m.oz + 2 - lodAt[1]!) }); }
+    if (!todo.length) return;
+    todo.sort((a, b) => a.k - b.k);
+    const t0 = performance.now();
+    for (const { ch, d, L } of todo) { show(ch, d, L); lodMoved = true; if (performance.now() - t0 > 4) break; }
+    lodMs = performance.now() - t0;
+  };
   const sync = () => {
     for (const ch of world.dirty) {
-      const d = draws.get(ch), m = ch.m;
-      if (d) { setMesh(d, ch.mesh); d.box = ch.box; d.vox = ch.vox.length / 7; d.hidden = false; }
-      else { const n = makeDraw(ch.mesh, ch.box); n.vox = ch.vox.length / 7; draws.set(ch, n); }
+      const d = draws.get(ch);
+      if (d) { d.box = ch.box; show(ch, d, d.lv); }
+      else { const n = makeDraw(new Float32Array(0), ch.box); draws.set(ch, n); show(ch, n, ringOf(ch, -1)); }
     }
     if (world.dirty.size) shadowDirty = true;
     world.dirty.clear();
   };
-  sync();
 
   const main = program(gl, VS, FS), shadow = program(gl, SVS, SFS), skyProg = program(gl, SKY_VS, SKY_FS), waterProg = program(gl, VS, WATER_FS);
   const skyVao = gl.createVertexArray()!;
@@ -315,13 +347,19 @@ function main() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
   const sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
+  // the shadow map covers 104 m round the player, and follows when they walk 8 m from its middle
   const center = [0, 0, 0];
-  const lightM = mul(ortho(-52, 52, -52, 52, 1, 160), lookAt(center.map((c, i) => c + sunDir[i]! * 80), center, [0, 1, 0]));
+  const lightAt = (cx: number, cz: number) => {
+    center[0] = Math.round(cx / 4) * 4; center[2] = Math.round(cz / 4) * 4;
+    return mul(ortho(-52, 52, -52, 52, 1, 160), lookAt(center.map((c, i) => c + sunDir[i]! * 80), center, [0, 1, 0]));
+  };
+  let lightM = lightAt(0, 0), shadowT = 0;
   const t0 = performance.now(), scale = num("scale", 1);
 
   // ── state ──
   const cam = { yaw: num("yaw", 0.72), pitch: num("pitch", 0.42), dist: num("dist", 30), tx: num("tx", 6), tz: num("tz", 1) };
   let player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 });
+  lodAt = [player.x, player.z]; sync();
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
   type Tool = ToolKind;
   let color = 0, tool: Tool = "break", thick = 1, visible = 0;
@@ -371,7 +409,14 @@ function main() {
     syncAO();
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.enable(gl.DEPTH_TEST);
-    if (shadowDirty) { // the world only changes on an edit, so the shadow map is kept until then
+    // rings are measured from the player when walking, from the middle of the view in the overview
+    lodAt = mode === "walk" ? [player.x, player.z] : [cam.tx, cam.tz];
+    updateLod();
+    const now = performance.now();
+    if (Math.hypot(lodAt[0]! - center[0]!, lodAt[1]! - center[2]!) > 8) shadowDirty = true;
+    if (lodMoved && now - shadowT > 400) shadowDirty = true; // new rings cast new shadows, at most a few times a second
+    if (shadowDirty) {
+      lightM = lightAt(lodAt[0]!, lodAt[1]!); shadowT = now; lodMoved = false; // the world only changes on an edit, so the shadow map is kept until then
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SM, SM); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
       gl.useProgram(shadow); gl.uniformMatrix4fv(gl.getUniformLocation(shadow, "uLight"), false, lightM);
@@ -534,7 +579,7 @@ function main() {
 
   // ── UI ──
   const $ = (id: string) => document.getElementById(id)!;
-  const bar = $("bar"), help = $("help"), viewBtn = $("view"), toolbar = $("toolbar"), floorBtn = $("floor"), depthOut = $("depth");
+  const bar = $("bar"), help = $("help"), viewBtn = $("view"), toolbar = $("toolbar"), floorBtn = $("floor"), depthOut = $("depth"), farmBtn = $("farm");
   const touchy = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
   PALETTE.forEach((p, i) => {
     const b = document.createElement("button"); b.title = p.name; b.textContent = String(i + 1);
@@ -563,6 +608,7 @@ function main() {
     document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy);
     viewBtn.textContent = mode === "walk" ? "Overview" : "Walk";
     floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
+    farmBtn.textContent = `Farm ${Math.round(world.nc * world.CN * world.u)} m`;
     depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
@@ -574,23 +620,26 @@ function main() {
   };
   setTool("break");
   const setDepth = (n: number) => { thick = Math.max(1, Math.min(Math.round(4 / world.u), n)); refresh(); };
-  const setFloor = (ix: number) => {
-    if (ix === floorIx || ix < 0 || ix >= FLOORS.length) return;
-    floorIx = ix; hud.textContent = "Rebuilding the world…"; draft = null;
+  const setFloor = (ix: number, size = sizeIx) => {
+    if ((ix === floorIx && size === sizeIx) || ix < 0 || ix >= FLOORS.length) return;
+    const was = FLOORS[floorIx]!;
+    floorIx = ix; sizeIx = size; hud.textContent = "Rebuilding the world…"; draft = null;
     setTimeout(() => { // let the message paint first
       const pos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }, edits = world.edits;
       for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); }
+      setFarmSize(SIZES[sizeIx]!);
       world = new World(FLOORS[ix], undefined, edits); world.edits = edits; setTimeout(warm, 500);
-      draws = new Map(); sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
+      draws = new Map(); lodAt = [player.x, player.z]; sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
       player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 }); Object.assign(player, pos);
       for (let t = 0; t < 60 && player.stuck(); t++) player.y += world.u; // edits can land on the player
-      thick = Math.max(1, Math.round((thick * FLOORS[floorIx === 0 ? 1 : 0]!) / world.u)); setDepth(thick);
+      thick = Math.max(1, Math.round((thick * was) / world.u)); setDepth(thick); refresh();
       api.world = world; api.player = player;
       for (const a of arrows.list) if (a.stuck) a.cell = world.cell(a.p[0]!, a.p[1]!, a.p[2]!); // the same spot on the new grid
     }, 30);
   };
   viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; refresh(); });
   floorBtn.addEventListener("click", (e) => { e.stopPropagation(); setFloor((floorIx + 1) % FLOORS.length); });
+  farmBtn.addEventListener("click", (e) => { e.stopPropagation(); setFloor(floorIx, (sizeIx + 1) % SIZES.length); });
   $("thinner").addEventListener("click", (e) => { e.stopPropagation(); setDepth(thick - 1); });
   $("thicker").addEventListener("click", (e) => { e.stopPropagation(); setDepth(thick + 1); });
 
@@ -710,6 +759,8 @@ function main() {
       }
       updateGhost();
     }
+    // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
+    if (mode === "walk") world.warmCells(player.x, player.z, 12, 3);
     // water: a few cellular steps a frame while anything runs; its mesh at most ~12 times a second
     world.water.update(dt);
     if (world.water.changed && t - waterMeshT > 80) { waterMeshT = t; setMesh(waterDraw, world.waterMesh()); }
@@ -728,7 +779,10 @@ function main() {
     render(); frames++;
     if (t - last > 500) { fps = (frames * 1000) / (t - last); frames = 0; last = t; }
     const s = world.stats();
-    hud.textContent = `${s.chunks} chunks · ${s.boxes.toLocaleString()} boxes · ${Math.round(s.tris).toLocaleString()} tris (${Math.round(visible).toLocaleString()} in view${hiddenCount ? `, ${hiddenCount} chunks hidden` : ""}) · grid ${s.floorCm} cm · built in ${s.buildMs} ms${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
+    let coarse = 0, far = 0, drawn = 0;
+    for (const d of draws.values()) { drawn += d.count / 3; if (d.lv) { coarse++; far = Math.max(far, d.lv); } }
+    hud.textContent = `${s.chunks} chunks · ${Math.round(drawn).toLocaleString()} tris drawn of ${Math.round(s.tris).toLocaleString()} full (${Math.round(visible).toLocaleString()} in view${hiddenCount ? `, ${hiddenCount} chunks hidden` : ""}) · ` +
+      (lodOn ? `${coarse} chunks coarser, up to ${(cellOf(world.u, far) * 100).toFixed(0)} cm · ` : "detail rings off · ") + `farm ${(world.CN * world.u * world.nc).toFixed(0)} m · grid ${s.floorCm} cm · built in ${(s.buildMs / 1000).toFixed(1)} s${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
     requestAnimationFrame(loop);
   };
 

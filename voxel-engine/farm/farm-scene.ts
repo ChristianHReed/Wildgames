@@ -226,7 +226,34 @@ const POND = { x: -5.5, z: 8, r: 2.8 };
 const TRACK: [number, number][] = [[0, 4.6], [0, 6.2], [4.5, 6.2], [7, 3], [24, 3]];
 const PAD = { x0: 3.8, x1: 7.4, z0: -2.2, z1: 3.2 }; // gravel where the truck parks
 const HOUSE = { x0: -4.6, x1: 4.6, z0: -3.6, z1: 5.2 }; // the house and its porch, kept clear of meadow
-export const HALF = 36; // ground runs -HALF..HALF
+/** the original farm: a 72 m square round the house (kept the same whatever the farm's size) */
+const CORE = 36;
+/** ground runs -HALF..HALF; setFarmSize makes it bigger */
+export let HALF = CORE;
+/**
+ * The farm's size: 1 is the original 72 m square; above that, land is added all round it, in 24 m plots that
+ * are each a fenced wheat or watermelon field, meadow or forest, chosen by a hash (the same every time). The
+ * ground is HALF·2 = 72·n metres across, rounded to 4 m chunks. Call before building a World.
+ */
+export function setFarmSize(n: number) { HALF = Math.max(CORE, Math.round((CORE * n) / 4) * 4); }
+
+/** the plots round the original farm: 24 m squares, plot (0, 0) at the house; the farm itself is plots -1..1 */
+const PLOT = 24;
+type PlotKind = "core" | "wheat" | "melon" | "meadow" | "forest";
+const plotIx = (v: number) => Math.floor((v + PLOT / 2) / PLOT);
+function plotKind(A: number, B: number): PlotKind {
+  if (Math.abs(A) <= 1 && Math.abs(B) <= 1) return "core";
+  const h = Math.sin(A * 91.7 + B * 47.3 + 13.1) * 43758.5453, v = h - Math.floor(h);
+  return v < 0.3 ? "wheat" : v < 0.4 ? "melon" : v < 0.6 ? "meadow" : "forest";
+}
+const plotAt = (x: number, z: number) => plotKind(plotIx(x), plotIx(z));
+/** a field plot's crop: an 18 m square in the middle of the plot (fenced 1 m outside it), or null */
+function plotField(x: number, z: number) {
+  const A = plotIx(x), B = plotIx(z), k = plotKind(A, B);
+  if (k !== "wheat" && k !== "melon") return null;
+  const r = { x0: A * PLOT - 9, x1: A * PLOT + 9, z0: B * PLOT - 9, z1: B * PLOT + 9 };
+  return Math.max(-r.x0, r.x1, -r.z0, r.z1) > HALF - 1.5 ? null : { k, r }; // (cut off by the edge of the world: none)
+}
 
 function segDist(px: number, pz: number, a: [number, number], b: [number, number]) {
   const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz)));
@@ -243,7 +270,9 @@ function noise(x: number, z: number, seed: number) {
 }
 
 /** forest: behind (north of) and west of the house */
-const inForest = (x: number, z: number) => (z < -7 && x < 6.5) || x < -9 || (z < -11.5 && x < HALF);
+const inCore = (x: number, z: number) => Math.abs(x) < CORE && Math.abs(z) < CORE;
+const inForest = (x: number, z: number) => inCore(x, z) ? (z < -7 && x < 6.5) || x < -9 || (z < -11.5 && x < CORE)
+  : plotAt(x, z) === "forest" && noise(x * 0.09, z * 0.09, 71) > 0.22; // (with a glade here and there)
 
 const GU = 0.2; // ground height step (m)
 /** ground height in ground cubes (0 = y 0) */
@@ -254,7 +283,9 @@ function groundLevel(x: number, z: number) {
   const dp = Math.hypot(x - POND.x, z - POND.z);
   if (dp < POND.r) return dp < POND.r - 1.2 ? -3 : dp < POND.r - 0.5 ? -2 : -1; // shelving bed
   if (!inForest(x, z)) return 0;
-  const edge = Math.min(1, Math.max(0, Math.max(-7 - z, -9 - x) / 4)); // ramp up away from the yard
+  // ramp up away from the yard, or from the edge of a forest plot
+  const edge = inCore(x, z) ? Math.min(1, Math.max(0, Math.max(-7 - z, -9 - x) / 4))
+    : Math.min(1, (PLOT / 2 - Math.max(Math.abs(x - plotIx(x) * PLOT), Math.abs(z - plotIx(z) * PLOT))) / 4);
   return Math.round(noise(x * 0.18, z * 0.18, 3) * 2.4 * edge);
 }
 export const heightAt = (x: number, z: number) => groundLevel(x, z) * GU;
@@ -264,6 +295,7 @@ export function groundColor(x: number, z: number): RGB {
   if (dp < POND.r) { const n = noise(x * 2.2, z * 2.2, 5); return n < 0.3 ? C.pebble : n > 0.7 ? C.sandDark : C.sand; }
   if (dp < POND.r + 0.6) return C.sand;
   if (inRect(x, z, WHEAT) || inRect(x, z, MELON)) return Math.floor(z / 0.3) % 2 ? C.soil : C.furrow;
+  if (!inCore(x, z)) { const f = plotField(x, z); if (f && inRect(x, z, f.r)) return Math.floor(z / 0.3) % 2 ? C.soil : C.furrow; }
   if (onTrack(x, z)) return C.path;
   if (inRect(x, z, PAD)) return C.gravel;
   const n = noise(x * 0.25, z * 0.25, 9);
@@ -374,7 +406,7 @@ function wheatPatch(cx: number, cz: number): Part[] {
 /** open ground that is meadow, not yard, track, pond, fields or forest */
 function meadowCell(x: number, z: number) {
   return !inForest(x, z) && !inRect(x, z, FENCE, 0.3) && !onTrack(x, z) && !inRect(x, z, PAD, 0.3) && !inRect(x, z, HOUSE, 0) &&
-    Math.hypot(x - POND.x, z - POND.z) > POND.r + 0.7 && Math.abs(x) < HALF - 0.5 && Math.abs(z) < HALF - 0.5;
+    Math.hypot(x - POND.x, z - POND.z) > POND.r + 0.7 && Math.abs(x) < CORE - 0.5 && Math.abs(z) < CORE - 0.5;
 }
 
 /**
@@ -382,7 +414,7 @@ function meadowCell(x: number, z: number) {
  * stems with a flat head of petals round an eye, in drifts of one colour (daisies here, poppies there). Every
  * blade and stem is a stalk of its own, so a cut topples each one. Only on the 10 cm grid.
  */
-function meadowPatch(cx: number, cz: number): Part[] {
+function meadowPatch(cx: number, cz: number, open = meadowCell): Part[] {
   const r = rng(Math.floor(cx * 197 + cz * 53 + 4242)), t = new Tris(0.3), stalks: Stalk[] = [];
   const tufts = [C.tuftA, C.tuftB, C.tuftC, C.tuftD], flowers = [C.daisy, C.buttercup, C.poppy, C.clover, C.cornflower, C.pink];
   /** a blade of grass: two crossed tapering strips, 4 triangles */
@@ -396,7 +428,7 @@ function meadowPatch(cx: number, cz: number): Part[] {
   };
   for (let gk = 0; gk < 20; gk++) for (let gi = 0; gi < 20; gi++) {
     const x0 = -1 + gi * 0.1, z0 = -1 + gk * 0.1, wx = cx + x0 + 0.05, wz = cz + z0 + 0.05;
-    if (!meadowCell(wx, wz)) continue;
+    if (!open(wx, wz)) continue;
     const m = noise(wx * 0.35, wz * 0.35, 31), fl = noise(wx * 0.8, wz * 0.8, 37), hue = noise(wx * 0.18, wz * 0.18, 41);
     const v = r(), x = x0 + 0.02 + r() * 0.06, z = z0 + 0.02 + r() * 0.06;
     if (v < 0.06 + 0.22 * m) { // a tuft: 3 to 5 blades leaning out from one spot
@@ -509,6 +541,56 @@ function roundBale(): Part[] {
 
 // ───────────────────────── scene assembly ─────────────────────────
 
+/**
+ * The land added round the original farm (setFarmSize): plot by plot, a fenced field of wheat or watermelons,
+ * meadow, or forest. Crops reuse a few patches (each turned by 180° at random), so a bigger farm costs places,
+ * not new models: a thing's shape is kept once for every copy.
+ */
+function moreLand(add: (name: string, parts: Part[], at: Placement[]) => void, at: (x: number, z: number, yaw?: number, scale?: number, dy?: number) => Placement,
+  melon: Placement[][], fence: Placement[], trees: Placement[][], weights: number[]) {
+  const r = rng(99), wheat: Placement[][] = [[], [], [], [], [], []], meadow: Placement[][] = [[], [], [], [], [], []];
+  const P = Math.floor((HALF + PLOT / 2) / PLOT);
+  for (let A = -P; A <= P; A++) for (let B = -P; B <= P; B++) {
+    const kind = plotKind(A, B), cx = A * PLOT, cz = B * PLOT;
+    if (kind === "core") continue;
+    const f = plotField(cx, cz);
+    if (f) {
+      for (let x = f.r.x0 + 1; x < f.r.x1; x += 2) for (let z = f.r.z0 + 1; z < f.r.z1; z += 2) {
+        const yaw = r() < 0.5 ? 0 : Math.PI;
+        (f.k === "wheat" ? wheat : melon)[Math.floor(r() * (f.k === "wheat" ? wheat.length : melon.length))]!.push(at(x, z, yaw));
+      }
+      // its fence, 1 m out, with a gate gap in the middle of the side facing the farm
+      const F = { x0: f.r.x0 - 1, x1: f.r.x1 + 1, z0: f.r.z0 - 1, z1: f.r.z1 + 1 }, gate = Math.abs(A) >= Math.abs(B) ? (A > 0 ? "w" : "e") : B > 0 ? "n" : "s";
+      const mid = (a: number, b: number, v: number) => Math.abs(v + 1 - (a + b) / 2) < 1.5;
+      for (let x = F.x0; x < F.x1; x += 2) {
+        if (!(gate === "n" && mid(F.x0, F.x1, x))) fence.push(at(x, F.z0, 0));
+        if (!(gate === "s" && mid(F.x0, F.x1, x))) fence.push(at(x, F.z1, 0));
+      }
+      for (let z = F.z0; z < F.z1; z += 2) {
+        if (!(gate === "e" && mid(F.z0, F.z1, z))) fence.push(at(F.x1, z, -Math.PI / 2));
+        if (!(gate === "w" && mid(F.z0, F.z1, z))) fence.push(at(F.x0, z, -Math.PI / 2));
+      }
+      continue;
+    }
+    if (kind === "meadow") { // drifts of grass and flowers where the meadow noise is high
+      for (let x = cx - 11; x < cx + 12; x += 2) for (let z = cz - 11; z < cz + 12; z += 2)
+        if (Math.abs(x) < HALF - 1 && Math.abs(z) < HALF - 1 && noise(x * 0.12, z * 0.12, 51) > 0.5) meadow[Math.floor(r() * meadow.length)]!.push(at(x, z, Math.floor(r() * 4) * (Math.PI / 2)));
+      continue;
+    }
+    // forest: trees on a jittered 3 m grid, about 2.5 to 3.5 m apart
+    for (let x = cx - 10.5; x < cx + 12; x += 3) for (let z = cz - 10.5; z < cz + 12; z += 3) {
+      const tx = x + (r() - 0.5) * 1.6, tz = z + (r() - 0.5) * 1.6;
+      if (r() < 0.15 || Math.abs(tx) > HALF - 1.5 || Math.abs(tz) > HALF - 1.5 || !inForest(tx, tz)) continue;
+      let pick = r(), k = 0; while (k < weights.length - 1 && pick > weights[k]!) { pick -= weights[k]!; k++; }
+      trees[k]!.push(at(tx, tz, r() * Math.PI * 2, 0.85 + r() * 0.35, -0.05));
+    }
+  }
+  // the reused patches: wheat grown at made-up places (its height and colour come from noise there), meadow
+  // patches that are open everywhere
+  wheat.forEach((p, i) => { if (p.length) add("wheat", wheatPatch(1000 + i * 17, 1000 - i * 23), p); });
+  meadow.forEach((p, i) => { if (p.length) add("meadow", meadowPatch(2000 + i * 13, 2000 + i * 29, () => true), p); });
+}
+
 /** one kind of thing, authored once, standing in several places */
 export type Kind = { name: string; parts: Part[]; at: Placement[] };
 
@@ -528,7 +610,7 @@ export function farmKinds(): Kind[] {
   melon.forEach((p, i) => add(`melon-${i}`, melonPatch(200 + i), p));
 
   // meadow: open ground where the meadow noise is high gets grass tufts and drifts of flowers
-  for (let x = -HALF + 1; x < HALF; x += 2) for (let z = -HALF + 1; z < HALF; z += 2) {
+  for (let x = -CORE + 1; x < CORE; x += 2) for (let z = -CORE + 1; z < CORE; z += 2) {
     let open = 0;
     for (const [dx, dz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9], [0, 0]] as const) open += meadowCell(x + dx, z + dz) ? 1 : 0;
     if (open >= 2 && noise(x * 0.12, z * 0.12, 51) > 0.45 && Math.hypot(x - 4, z - 3) < 26) add("meadow", meadowPatch(x, z), [at(x, z)]);
@@ -550,7 +632,7 @@ export function farmKinds(): Kind[] {
     { name: "birch-a", make: () => birch(31, 1), w: 0.1 }, { name: "birch-b", make: () => birch(32, 2), w: 0.1 }, { name: "birch-c", make: () => birch(33, 3), w: 0.1 }];
   const trees: Placement[][] = kindsT.map(() => []), placed: [number, number][] = [], tr = rng(42);
   for (let tries = 0; tries < 6000 && placed.length < 150; tries++) {
-    const x = -HALF + 1.5 + tr() * (HALF * 2 - 3), z = -HALF + 1.5 + tr() * (HALF * 2 - 3);
+    const x = -CORE + 1.5 + tr() * (CORE * 2 - 3), z = -CORE + 1.5 + tr() * (CORE * 2 - 3);
     if (!inForest(x, z) || inRect(x, z, FENCE, 1) || onTrack(x, z) || Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5) continue;
     const dense = z < -7 && x < 6.5 ? 2.3 : 2.9; // thicker right behind the house
     if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < dense)) continue;
@@ -561,6 +643,7 @@ export function farmKinds(): Kind[] {
   trees[2]!.push(at(-4.2, 2.8, 0.6, 1.05)); // a shade tree in the yard
   trees[5]!.push(at(-2.2, 10.9, 0.4, 0.95), at(-8.4, 4.4, 2.1, 1.05)); // birches by the pond
   trees[6]!.push(at(-3.4, 12.6, 1.3, 0.9));
+  if (HALF > CORE) moreLand(add, at, melon, fence, trees, kindsT.map((k) => k.w));
   kindsT.forEach((k, i) => add(k.name, k.make(), trees[i]!));
   // every thing in the farm is a smooth model that breaks like voxels; only the ground and placed pieces are grid voxels
   // A kind made of several parts (house walls, roof and porch; birch bark and leaves) breaks as ONE shell, so the

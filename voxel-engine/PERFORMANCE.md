@@ -117,3 +117,24 @@ Measured in Node 22 (`npm run stats`), on top of the hidden-block pass above:
 - Wheat ~169k triangles, meadow ~140k (was ~75k as boxes), melons ~84k (was ~59k). The total at 10 cm is ~680k.
 - A cut through a 1x1 m patch of wheat takes ~35 ms in Node and drops ~84 stalks (~1.3k triangles), which lie still within a second. Toppling stalks cost almost nothing to step, and they stay for 14–20 s.
 - Crop cells are cleared by checking the stalk lines near the cut (`Field.stuffNear`), not the shell.
+
+## Detail by distance, and a bigger farm
+Every 25 ft (7.62 m) from the player, voxels get 25% bigger (`farm/lod.ts`). A chunk's ring is measured from the player to the nearest point of its 4 m square, held for 1 m past a ring's edge so it doesn't flicker. A chunk whose ring changed gets its new mesh nearest first, ~4 ms of that a frame; the shadow map is redrawn at most every 0.4 s when rings change, and follows the player (104 m square).
+
+How a coarse chunk is made: its grid voxels are resampled (a coarse cell is solid if any fine cell's middle is in it, coloured by the highest one). Each smooth thing goes one of three ways. Fine stuff (mean triangle area under 0.004 m²: wheat, meadow, melon leaves, straw) is sampled into coarse voxels; untouched crops are sampled along each stalk's line instead of its 13 triangles (2.5x faster). A coarse cell that thin stuff covers less than 15% of is dropped, so lone flowers fade out by ~20 m and dense wheat stays solid. Bigger shapes are vertex-clustered on the ring's grid: voxelizing a spruce would cost ~30x its triangles, while snapping never adds any. Things of 400 triangles or fewer (fence segments) are kept as they are, because snapping collapses thin posts.
+
+Measured in Node 22 (`npm run sizes`) and in Chromium (SwiftShader, 844x390, the page's own load), 10 cm grid, seen from the porch:
+
+| Farm | Across | Things | Full-detail triangles | Drawn with rings (whole world) | In view, porch / field | Build (Node) | Rings meshed (Node) | Page load (Chromium) | JS heap (Chromium) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 72 m | 370 | 679k | 303k | 101k / 109k | 2.8 s | 0.7 s | 6.7 s | 386 MB |
+| 1.5 | 112 m | 721 | 1.1M | 436k | 120k / 125k | 3.2 s | 1.0 s | 9.3 s | 435 MB |
+| 2 | 144 m | 1,936 | 4.0M | 581k | 149k / 166k | 4.6 s | 2.3 s | 11.7 s | 521 MB |
+| 3 | 216 m | 5,815 | 12.7M | 776k | 153k / 168k | 9.3 s | 4.5 s | 17.7 s | 588 MB |
+
+Before this, the 72 m farm drew 205k triangles in view from the porch and 372k facing the field (1280x800). The 144 m farm with rings draws fewer than that.
+
+- **Rebuild cost** of one chunk at ring 1 (Node, warm): ~7 ms for a wheat chunk, ~18–24 ms for the three straw bales; further rings are cheaper. On a phone the worst of these will show as a short hitch when that chunk changes ring.
+- **Load**: what used to dominate was voxelizing every copy of every thing at 10 cm for its cells. Now copies that land the same way on the grid share one voxelization (reused crop patches), and smooth things' cells are made lazily per chunk (on first need, or warmed ~3 ms a frame within 12 m of the player). Ambient occlusion of a far chunk's things fills in when its cells are made.
+- **Memory**: chunk meshes and untouched things' world-space triangles are no longer kept on the CPU (the GPU holds them); crops keep no per-copy stalk data until first cut. Cells held: 7 MB at 72 m instead of 35 MB. What is left is mostly each unique part's triangle data (the original farm's wheat and meadow patches are all different), ~310 MB of JS heap in Node.
+- **Next**: draw calls grow with the farm (one per 4 m chunk in view; ~1,300 chunks at 144 m before culling). Merging far chunks into bigger draw batches, building ring meshes in a worker, and freeing cells of far chunks nobody has touched would be the next steps for 216 m and beyond.
