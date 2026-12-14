@@ -56,7 +56,7 @@ export type AvatarState = {
 // ───────────────────────── looks ─────────────────────────
 const C = {
   skin: [0.80, 0.58, 0.42] as RGB, skinD: [0.70, 0.47, 0.33] as RGB, cheek: [0.84, 0.50, 0.40] as RGB, lips: [0.62, 0.33, 0.28] as RGB,
-  hair: [0.19, 0.12, 0.08] as RGB, eye: [0.10, 0.08, 0.07] as RGB, white: [0.96, 0.95, 0.91] as RGB,
+  hair: [0.36, 0.22, 0.12] as RGB, beard: [0.42, 0.26, 0.14] as RGB, beardD: [0.30, 0.18, 0.09] as RGB, stache: [0.20, 0.11, 0.05] as RGB, eye: [0.10, 0.08, 0.07] as RGB, white: [0.96, 0.95, 0.91] as RGB,
   shirt: [0.94, 0.92, 0.86] as RGB, stripe: [0.17, 0.29, 0.54] as RGB, scarf: [0.76, 0.19, 0.14] as RGB, scarfD: [0.62, 0.14, 0.11] as RGB,
   trousers: [0.67, 0.35, 0.22] as RGB, cuff: [0.76, 0.45, 0.30] as RGB, belt: [0.33, 0.20, 0.12] as RGB, brass: [0.74, 0.58, 0.26] as RGB,
   sandal: [0.45, 0.28, 0.15] as RGB, straw: [0.88, 0.76, 0.48] as RGB, strawD: [0.77, 0.64, 0.37] as RGB, band: [0.17, 0.27, 0.48] as RGB,
@@ -118,17 +118,31 @@ function headModel() {
       for (let d = -out; d <= 1; d++) v.cell(i, j, k + d, c);
     }
   };
+  // a simple face: two dark eyes, brows, a nose; then a big brown beard and a curly moustache over the mouth
   for (const s of [-1, 1]) {
-    const x0 = s > 0 ? 0.02 : -0.046, x1 = s > 0 ? 0.046 : -0.02;
-    paint(x0, x1, 0.112, 0.142, C.eye);
-    paint(s > 0 ? 0.036 : -0.036, s > 0 ? 0.046 : -0.026, 0.13, 0.14, C.white); // a glint
-    paint(s > 0 ? 0.02 : -0.05, s > 0 ? 0.05 : -0.02, 0.162, 0.172, C.hair, 1); // brows
-    paint(s > 0 ? 0.022 : -0.03, s > 0 ? 0.03 : -0.022, 0.066, 0.076, C.lips); // the corners of a smile
-    paint(s > 0 ? 0.044 : -0.066, s > 0 ? 0.066 : -0.044, 0.082, 0.1, C.cheek);
+    paint(s > 0 ? 0.02 : -0.04, s > 0 ? 0.04 : -0.02, 0.12, 0.14, C.eye);
+    paint(s > 0 ? 0.018 : -0.046, s > 0 ? 0.046 : -0.018, 0.158, 0.168, C.beardD, 1); // brows
   }
-  paint(-0.012, 0.012, 0.09, 0.128, C.skinD, 1); // nose
-  paint(-0.008, 0.008, 0.09, 0.106, C.skinD, 2);
-  paint(-0.022, 0.022, 0.056, 0.066, C.lips);
+  paint(-0.01, 0.01, 0.095, 0.122, C.skinD, 1); // nose
+  const inSkullBy = (x: number, y: number, z: number, k: number) => sq(x / (rxAt(y) * k)) + sq((y - cy) / (ry * k)) + sq((z - cz) / (rz * k)) <= 1;
+  v.fill([-0.12, -0.09, -0.15], [0.12, 0.14, 0.06], (x, y, z) => {
+    const ax = Math.abs(x), band = Math.floor(y / 0.02 + 100) % 3 === 0 ? C.beardD : C.beard; // (rows of shade, so cells still merge)
+    // the full beard: round and deep, from the cheeks down over the throat, rising to the sideburns
+    if (sq(x / 0.1) + sq((y - 0.03) / 0.115) + sq((z + 0.045) / 0.09) <= 1 && y < 0.074 + Math.max(0, ax - 0.03) * 1.4 && z < 0.045) return band;
+    // sideburns in front of the ears
+    if (ax > 0.06 && y > 0.06 && y < 0.14 && z < -0.012 && inSkullBy(x, y, z, 1.12)) return band;
+    return null;
+  });
+  // the moustache: a thick bar under the nose, standing proud of the beard, each end sweeping out past the cheeks
+  // and curling up and round in the air (rods, darker than the beard so it reads)
+  const mz = (x: number) => -0.137 + sq(x) * 4.2;
+  for (const s of [-1, 1]) {
+    const pts: [number, number][] = [[0, 0.086], [0.03, 0.084], [0.055, 0.08], [0.078, 0.079], [0.097, 0.086], [0.106, 0.1], [0.1, 0.113], [0.088, 0.114], [0.083, 0.104], [0.091, 0.098]];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [x0, y0] = pts[i]!, [x1, y1] = pts[i + 1]!, th = i < 3 ? 0.012 : i < 5 ? 0.009 : 0.006;
+      v.rod([s * x0, y0, mz(x0)], [s * x1, y1, mz(x1)], th, C.stache);
+    }
+  }
   // the straw hat: a brim that droops a little at its edge, a crown with a blue band, the straw woven in two shades
   v.fill([-0.22, 0.17, -0.22], [0.22, 0.3, 0.22], (x, y, z) => {
     // (the straw is plaited in rings round the brim and rows up the crown: a per-cell checker would stop the
