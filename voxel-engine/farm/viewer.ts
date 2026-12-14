@@ -625,7 +625,7 @@ export function start(S: Scene) {
       gl.colorMask(false, false, false, false); gl.bindVertexArray(dryDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, dryDraw.count, 1);
       gl.colorMask(true, true, true, true); gl.useProgram(main);
     }
-    if (game) { gl.colorMask(false, false, false, false); gameLayers(true); gl.colorMask(true, true, true, true); } // dry insides of hulls
+    if (game) { gl.colorMask(false, false, false, false); gameLayers(true); gl.colorMask(true, true, true, true); } // the game's boats too
     if (waterDraw.count || seaDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
@@ -667,9 +667,9 @@ export function start(S: Scene) {
   };
   /** a tap or click: the tool acts once where it landed */
   const act = (ndc: [number, number], kind: Tool = tool) => {
-    if (game?.tap(ndc)) return;
     if (mode === "walk" && useThing(ndc)) return;
     if (riding) return;
+    if (game?.tap(ndc)) return;
     if (kind === "bow") { shoot(ndc, 0.35); return; }
     if (kind === "axe" || kind === "scythe" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
     begin(kind, ndc); commit();
@@ -947,6 +947,7 @@ export function start(S: Scene) {
         if (look.id < 0 && Math.abs(b.v) > 1) lookOff *= Math.exp(-dt * 1.5); // the view settles back ahead
         player.yaw = b.yaw + lookOff;
         setMesh(bikeDraws[bikes.indexOf(b)]!, bikeMesh(b));
+        game?.update(dt, inp); // (cooking and growing go on while you ride)
       } else if (!game?.update(dt, inp)) player.update(dt, inp);
       const moving = !riding && Math.hypot(inp.fwd, inp.right) > 0.1 && player.grounded;
       walkBob = moving ? Math.sin(t / 1000 * (inp.run ? 13 : 9)) * 0.012 : walkBob * 0.9;
