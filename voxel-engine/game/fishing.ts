@@ -69,6 +69,8 @@ export class Fishing {
   /** the rod tip last frame (world), for the line */
   private tip: V3 = [0, 0, 0];
   private landT = 0;
+  /** where a landed fish is shown: in front of the eye */
+  private show: V3 = [0, 0, 0];
   constructor(private scene: Scene, private ui: FishingUI) {}
 
   get busy() { return this.state !== "idle"; }
@@ -83,9 +85,11 @@ export class Fishing {
     return null;
   }
 
-  cast(to: V3) {
+  /** cast toward `to`; the bobber leaves from the rod tip (or above the eye, if the rod was not in hand yet) */
+  cast(to: V3, eye: number[]) {
     if (this.busy) return;
-    this.state = "cast"; this.t = 0; this.target = to; this.from = [...this.tip] as V3;
+    const near = Math.hypot(this.tip[0] - eye[0]!, this.tip[1] - eye[1]!, this.tip[2] - eye[2]!) < 3;
+    this.state = "cast"; this.t = 0; this.target = to; this.from = near ? [...this.tip] as V3 : [eye[0]!, eye[1]! + 0.6, eye[2]!];
     this.fishOn = null; this.progress = 0; this.misses = 0; this.tension = 0;
     buzz(8);
   }
@@ -141,8 +145,9 @@ export class Fishing {
         this.ui.circle({ where: "reel", secs: 1.25 - pull * 0.1, done: (g) => this.reeled(g) });
       }
     } else if (this.state === "land") {
-      const k = Math.min(1, this.t / 0.9), near = this.near();
-      this.bob = [near[0] + (this.tip[0] - near[0]) * k * 0.7, wy + Math.sin(Math.PI * Math.min(1, k * 1.2)) * 1.2 + k * 0.5, near[2] + (this.tip[2] - near[2]) * k * 0.7];
+      // up out of the water in an arc, to hang on the line in front of you
+      const k = Math.min(1, this.t / 0.9), e = Math.sin((Math.PI / 2) * k), near = this.near(), h = this.show;
+      this.bob = [near[0] + (h[0] - near[0]) * e, near[1] + (h[1] - near[1]) * e + Math.sin(Math.PI * k) * 0.6, near[2] + (h[2] - near[2]) * e];
       this.tension = 0.4;
       if (this.t > 1.6) {
         give("Fish"); this.ui.caught(this.fishOn!.s.name, this.fishOn!.cm); buzz([20, 40, 20]);
@@ -214,8 +219,8 @@ export class Fishing {
       along(seg(k), p, d);
       p = [p[0]! + d[0]! * SEG_L, p[1]! + d[1]! * SEG_L, p[2]! + d[2]! * SEG_L];
     }
-    // the forearm to the grip
     this.tip = W(p);
+    this.show = W([0.12, -0.05, 0.95]);
     return new Float32Array(out);
   }
 

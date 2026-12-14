@@ -10,6 +10,9 @@ import { Tris, hex, rng, type Part } from "../farm/farm-scene";
 type RGB = readonly [number, number, number];
 type V3 = readonly [number, number, number];
 
+/** fire gives its own light: its colour is pushed past white so the sun's shading and the shadows don't dull it */
+const glow = (h: string): RGB => hex(h).map((v) => v * 1.7) as unknown as RGB;
+
 export const K = {
   plank: hex("#9c7046"), plankB: hex("#87603b"), soil: hex("#5b4029"), soilB: hex("#4e3722"), stake: hex("#a88a5f"), twine: hex("#d8c79a"),
   stem: hex("#4f7a35"), leaf: hex("#3f6e2c"), leafB: hex("#56853a"), red: hex("#d63a26"), redB: hex("#b92c1c"), unripe: hex("#8fb04a"), calyx: hex("#2f5a22"),
@@ -17,8 +20,8 @@ export const K = {
   stone: hex("#a89c88"), stoneB: hex("#958a77"), stoneC: hex("#b9ae99"), clay: hex("#c9875a"), clayB: hex("#b97a50"), soot: hex("#2c2622"), ember: hex("#e0612a"),
   iron: hex("#3b3a3a"), ironB: hex("#2a2928"), log: hex("#6b4a30"), logEnd: hex("#c8a476"), ash: hex("#8a8580"),
   millstone: hex("#9d978c"), millstoneB: hex("#8b857a"), wood: hex("#8c6440"),
-  bobRed: hex("#e2382a"), bobWhite: hex("#f3efe6"), line: hex("#efe9da"), flame: hex("#ffb23c"), flameB: hex("#ff7a1e"), flameC: hex("#ffe48a"),
-  steam: hex("#e9eef0"), foam: hex("#f6fbfb"), bread: hex("#c98a3e"), crust: hex("#a8692a"),
+  bobRed: hex("#e2382a"), bobWhite: hex("#f3efe6"), line: hex("#efe9da"), flame: glow("#ffb23c"), flameB: glow("#ff7a1e"), flameC: glow("#ffe48a"),
+  steam: [1.3, 1.32, 1.34] as RGB, foam: hex("#f6fbfb"), bread: hex("#c98a3e"), crust: hex("#a8692a"),
 };
 
 /** a triangle list (x, y, z, r, g, b) placed at (x, y, z) turned by yaw (the engine's rule), appended to `out` as 7-float vertices */
@@ -62,7 +65,7 @@ export function breadOven(): Part[] {
   t.ellipsoid(0, 0.84, -0.08, 0.8, 0.72, 0.8, 0, 14, (lat, lon) => (lat > 0.5 ? K.clayB : ((lat * 7 + lon * 11) % 1) < 0.5 ? K.clay : K.clayB));
   t.hide = true; t.ellipsoid(0, 0.84, -0.08, 0.66, 0.58, 0.66, 0, 10, () => K.soot); t.hide = false;
   // mouth: a soot-black arch with a stone frame and lintel, set in the front of the dome
-  t.box(-0.32, 0.84, 0.55, 0.32, 1.2, 0.8, K.soot);
+  t.box(-0.32, 0.84, 0.55, 0.32, 1.2, 0.79, K.soot);
   t.box(-0.42, 0.84, 0.66, -0.32, 1.26, 0.82, K.stoneC); t.box(0.32, 0.84, 0.66, 0.42, 1.26, 0.82, K.stoneC);
   t.box(-0.46, 1.2, 0.64, 0.46, 1.34, 0.84, K.stone);
   t.box(-0.26, 0.845, 0.66, 0.26, 0.86, 0.86, K.ash);
@@ -97,14 +100,13 @@ export function stewPot(): Part[] {
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }
 
-/** a hand mill: two round millstones on a stump, a peg handle, a sack of flour and a wooden bowl */
+/** a hand mill: two round millstones on a stump (its peg handle turns, so the game draws it), a sack of flour and a wooden bowl */
 export function quern(): Part[] {
   const t = new Tris(2, true);
   t.cylinder("y", 0, 0.3, 0, 0.32, 0.6, 12, K.log, K.logEnd);
   t.cylinder("y", 0, 0.66, 0, 0.3, 0.12, 16, K.millstoneB, K.millstone);
   t.cylinder("y", 0, 0.78, 0, 0.29, 0.12, 16, K.millstone, K.millstone);
   t.cylinder("y", 0, 0.85, 0, 0.05, 0.03, 8, K.soot);
-  t.cylinder("y", 0.2, 0.92, 0, 0.025, 0.18, 6, K.wood);
   t.ellipsoid(0.55, 0.22, 0.2, 0.2, 0.24, 0.17, 0.3, 9, (lat) => (lat < 0.2 ? K.twine : hex("#e6dcc3")));
   t.cylinder("y", -0.5, 0.05, 0.25, 0.17, 0.1, 10, K.wood, hex("#efe7d6"));
   return [{ tris: t.a, solid: true, vol: t.vol, hid: t.hid }];
@@ -196,7 +198,7 @@ export function flames(out: Tris, t: number, size: number, r = 0.25) {
 /** a puff of steam or smoke: a few soft lumps rising from (0,0,0) */
 export function puffs(out: Tris, t: number, n: number, rgb: RGB) {
   for (let k = 0; k < n; k++) {
-    const p = (t * 0.35 + k / n) % 1, s = 0.04 + p * 0.12;
+    const p = (t * 0.35 + k / n) % 1, s = 0.025 + p * 0.07;
     out.ellipsoid(Math.sin(k * 3.1 + t) * 0.08 * p, p * 0.9, Math.cos(k * 2.3) * 0.08 * p, s, s * 0.8, s, k, 6, () => rgb);
   }
 }
