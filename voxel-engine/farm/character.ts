@@ -72,8 +72,8 @@ const stripe = (y: number) => (Math.floor(y / BODY + 1000) % 3 === 0 ? C.stripe 
 function hipsModel() {
   const v = new Carver(BODY);
   v.fill([-0.18, -0.16, -0.13], [0.18, 0.1, 0.13], (x, y, z) => {
-    const belt = y > 0.02 && y < 0.08, k = belt ? 1.08 : 1;
-    if (sq(sq(x / (0.155 * k))) + sq(sq(z / (0.105 * k))) > 1) return null;
+    const belt = y > 0.02 && y < 0.08, k = belt ? 1.08 : 1, d = z < 0 ? 0.135 : 0.12;
+    if (sq(sq(x / (0.18 * k))) + sq(sq(z / (d * k))) > 1) return null;
     if (belt) return Math.abs(x) < 0.03 && z < -0.06 ? C.brass : C.belt;
     return C.trousers;
   });
@@ -81,18 +81,20 @@ function hipsModel() {
 }
 function chestModel() {
   const v = new Carver(BODY);
-  v.fill([-0.21, -0.02, -0.14], [0.21, 0.46, 0.14], (x, y, z) => {
-    const hw = y < 0.3 ? 0.14 + 0.035 * (y / 0.3) : y < 0.4 ? 0.175 + 0.015 * ((y - 0.3) / 0.1) : 0.19 - (y - 0.4) * 2.2;
-    const hd = 0.092 + 0.022 * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42);
-    if (Math.abs(x) ** 3 / hw ** 3 + Math.abs(z + 0.005) ** 3 / hd ** 3 > 1) return null;
+  // a burly old man: broad and deep, a round belly over the belt, heavy sloping shoulders, a rounded upper back
+  v.fill([-0.25, -0.02, -0.24], [0.25, 0.46, 0.18], (x, y, z) => {
+    const hw = y < 0.12 ? 0.185 + 0.03 * Math.sin((Math.PI * clamp(y + 0.02, 0, 0.14)) / 0.14) : y < 0.36 ? 0.19 + 0.04 * ((y - 0.12) / 0.24) : 0.23 - sq(y - 0.36) * 9;
+    const hd = 0.11 + 0.02 * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42);
+    const lim = z < 0 ? hd + 0.075 * Math.exp(-sq((y - 0.1) / 0.11)) : hd + 0.035 * Math.exp(-sq((y - 0.34) / 0.09));
+    if (Math.abs(x) ** 3 / hw ** 3 + Math.abs(z) ** 3 / lim ** 3 > 1) return null;
     if (z < -0.02 && y > 0.33 && Math.abs(x) < (y - 0.33) * 0.9 + 0.012) return C.scarf; // the neckerchief's knot hangs in the open collar
     return stripe(y);
   });
   // neck and the neckerchief round it
   v.fill([-0.07, 0.38, -0.07], [0.07, 0.52, 0.07], (x, y, z) => {
     const r = Math.hypot(x, z - 0.005);
-    if (y < 0.45 && r < 0.068) return y > 0.41 ? C.scarfD : null;
-    return r < 0.05 ? C.skin : null;
+    if (y < 0.45 && r < 0.08) return y > 0.41 ? C.scarfD : null;
+    return r < 0.062 ? C.skin : null; // a thick neck
   });
   return v.mesh();
 }
@@ -158,37 +160,37 @@ function headModel() {
 }
 function upperArmModel() {
   const v = new Carver(BODY);
-  v.fill([-0.08, -0.32, -0.08], [0.08, 0.06, 0.08], (x, y, z) => {
+  v.fill([-0.1, -0.32, -0.1], [0.1, 0.08, 0.1], (x, y, z) => {
     const r = Math.hypot(x, z);
-    if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.066 ? stripe(y + 1.4) : null; // the shoulder
-    if (y > -0.15) return r < 0.06 ? (y < -0.13 ? C.shirt : stripe(y + 1.4)) : null; // a short sleeve, its hem rolled
-    return r < 0.046 + (y + 0.29) * 0.03 ? C.skin : null;
+    if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.08 ? stripe(y + 1.4) : null; // the shoulder
+    if (y > -0.15) return r < 0.072 ? (y < -0.13 ? C.shirt : stripe(y + 1.4)) : null; // a short sleeve, its hem rolled
+    return r < 0.056 + (y + 0.29) * 0.03 ? C.skin : null;
   });
   return v.mesh();
 }
 function forearmModel() {
   const v = new Carver(FINE);
   v.fill([-0.05, -0.33, -0.05], [0.05, 0.03, 0.05], (x, y, z) => {
-    if (y > -0.235) return Math.hypot(x, z) < 0.042 - (-y) * 0.03 || Math.hypot(x, y, z) < 0.043 ? C.skin : null;
-    // the fist: closed knuckles forward-in, the thumb over them
-    if (y > -0.322 && Math.abs(x) < 0.03 && z > -0.04 && z < 0.042) return C.skin;
-    if (y > -0.3 && y < -0.26 && x > 0.025 && x < 0.04 && z > -0.03 && z < 0.02) return C.skinD;
+    if (y > -0.235) return Math.hypot(x, z) < 0.052 - (-y) * 0.04 || Math.hypot(x, y, z) < 0.052 ? C.skin : null;
+    // the fist (big and square): closed knuckles forward-in, the thumb over them
+    if (y > -0.33 && Math.abs(x) < 0.037 && z > -0.045 && z < 0.048) return C.skin;
+    if (y > -0.305 && y < -0.26 && x > 0.032 && x < 0.047 && z > -0.035 && z < 0.025) return C.skinD;
     return null;
   });
   return v.mesh();
 }
 function thighModel() {
   const v = new Carver(BODY);
-  v.fill([-0.09, -0.44, -0.09], [0.09, 0.04, 0.09], (x, y, z) => (Math.hypot(x, z) < 0.078 + y * 0.04 ? C.trousers : null));
+  v.fill([-0.09, -0.44, -0.09], [0.09, 0.04, 0.09], (x, y, z) => (Math.hypot(x, z) < 0.092 + y * 0.04 ? C.trousers : null));
   return v.mesh();
 }
 function shinModel() {
   const v = new Carver(BODY);
   v.fill([-0.08, -0.49, -0.19], [0.08, 0.04, 0.08], (x, y, z) => {
     const r = Math.hypot(x, z);
-    if (y > -0.17) return r < 0.062 ? C.trousers : null;
-    if (y > -0.225) return r < 0.068 ? C.cuff : null; // rolled up
-    if (y > -0.41) return r < 0.047 + (y + 0.22) * 0.05 ? C.skin : null;
+    if (y > -0.17) return r < 0.072 ? C.trousers : null;
+    if (y > -0.225) return r < 0.078 ? C.cuff : null; // rolled up
+    if (y > -0.41) return r < 0.056 + (y + 0.22) * 0.06 ? C.skin : null;
     // the foot in its sandal: a sole, a strap over the toes and one round the ankle
     if (y < -0.462) return Math.abs(x) < 0.05 && z > -0.175 && z < 0.055 ? C.sandal : null;
     if (Math.abs(x) > 0.044 || z < -0.165 || z > 0.048) return null;
@@ -219,14 +221,14 @@ type Part = "hips" | "chest" | "head" | "armR" | "foreR" | "armL" | "foreL" | "t
 const PARTS: { n: Part; p: number; at: V3; make: () => Float32Array }[] = [
   { n: "hips", p: -1, at: [0, 0, 0], make: hipsModel },
   { n: "chest", p: 0, at: [0, 0.05, 0], make: chestModel },
-  { n: "head", p: 1, at: [0, 0.47, 0], make: headModel },
-  { n: "armR", p: 1, at: [0.19, 0.4, 0], make: upperArmModel },
+  { n: "head", p: 1, at: [0, 0.46, -0.035], make: headModel },
+  { n: "armR", p: 1, at: [0.225, 0.38, 0.01], make: upperArmModel },
   { n: "foreR", p: 3, at: [0, -0.29, 0], make: forearmModel },
-  { n: "armL", p: 1, at: [-0.19, 0.4, 0], make: upperArmModel },
+  { n: "armL", p: 1, at: [-0.225, 0.38, 0.01], make: upperArmModel },
   { n: "foreL", p: 5, at: [0, -0.29, 0], make: forearmModel },
-  { n: "thighR", p: 0, at: [0.09, -0.05, 0], make: thighModel },
+  { n: "thighR", p: 0, at: [0.1, -0.05, 0], make: thighModel },
   { n: "shinR", p: 7, at: [0, -0.42, 0], make: shinModel },
-  { n: "thighL", p: 0, at: [-0.09, -0.05, 0], make: thighModel },
+  { n: "thighL", p: 0, at: [-0.1, -0.05, 0], make: thighModel },
   { n: "shinL", p: 9, at: [0, -0.42, 0], make: shinModel },
 ];
 /** actions that keep the hands busy (no tool shown) */
@@ -329,10 +331,12 @@ export class Character {
         // footfall. The legs reach for those points (two-bone IK). Stride grows with speed and the duty shrinks, so a
         // walk becomes a jog (feet briefly both off the ground) and a run. The hips ride on the planted leg: high over
         // a straight leg mid-step, low when the feet are spread (walking); low mid-step and up in the flight (running).
+        // An old man's gait on top: short steps, a wide stance, a rolling sway from foot to foot, arms out round the
+        // belly, and a lumbering trot rather than a sprint.
         const run = !!s.run && s.act === "walk";
         this.gait = lerp(this.gait, clamp(speed / 0.6, 0, 1), 1 - Math.exp(-dt * 10)); // eased, so a stop settles the feet
         const m = this.gait;
-        const wantD = clamp(0.55 + 0.62 * speed, 0.9, run ? 3.6 : 2.7);
+        const wantD = clamp(0.45 + 0.52 * speed, 0.8, run ? 3.0 : 2.3);
         if (speed > 0.05) this.stride = lerp(this.stride, wantD, 1 - Math.exp(-dt * 6));
         const D = this.stride, jog = run ? 1 : clamp((speed - 1.8) / 1.6, 0, 1), duty = Math.min(lerp(0.62, 0.36, jog), (run ? 1.0 : 0.75) / D);
         this.walkPh = (this.walkPh + (dt * speed) / D) % 1;
@@ -345,17 +349,17 @@ export class Character {
           const q = (uu - duty) / (1 - duty); // lifts early (toe-off), reaches forward, sets down gently
           return [x, FOOT_Y + lift * Math.sin(Math.PI * Math.pow(q, 0.75)), lerp(half, -half, ease(q)) * m];
         };
-        p.ik.legR = foot(u, 0.1); p.ik.legL = foot((u + 0.5) % 1, -0.1);
+        p.ik.legR = foot(u, 0.12); p.ik.legL = foot((u + 0.5) % 1, -0.12);
         const sn = Math.cos(2 * Math.PI * u), side = Math.cos(2 * Math.PI * (u - duty / 2)); // sn 1: right foot forward
         const bob = walky * Math.min(0.94, hy) + (1 - walky) * (Math.min(0.92, reach(half * m)) - 0.03 * m + 0.035 * m * Math.cos(4 * Math.PI * (u - duty / 2) + Math.PI));
         // (the FK angles roughly match the IK legs, so switching to a jump or a fall starts close to where the legs are)
         const A = Math.asin(clamp(half / 0.87, 0, 0.95)) * m;
         set("thighR", sn * A); set("thighL", -sn * A); set("shinR", -0.3 * m); set("shinL", -0.3 * m);
-        set("armR", -sn * (run ? 0.6 : 0.38) * m, 0, 0.07); set("armL", sn * (run ? 0.6 : 0.38) * m, 0, -0.07);
-        set("foreR", 0.15 + (run ? 1.2 : 0.25) * m); set("foreL", 0.15 + (run ? 1.2 : 0.25) * m);
-        set("chest", (run ? -0.16 : -0.03 - 0.03 * clamp(speed / 4, 0, 1)) * m + 0.015 * Math.sin(t * 1.7) * (1 - m), sn * 0.12 * m);
-        set("hips", 0, -sn * 0.08 * m, -side * 0.05 * m * walky); // the pelvis turns with the stride and drops over the swing leg
-        p.root = [side * 0.025 * m * walky, lerp(0.95, bob, m), 0]; p.ride = m; // weight shifts over the planted foot
+        set("armR", -sn * (run ? 0.45 : 0.25) * m, 0, 0.17); set("armL", sn * (run ? 0.45 : 0.25) * m, 0, -0.17);
+        set("foreR", 0.25 + (run ? 1.0 : 0.15) * m); set("foreL", 0.25 + (run ? 1.0 : 0.15) * m);
+        set("chest", (run ? -0.1 : -0.02 - 0.02 * clamp(speed / 4, 0, 1)) * m + 0.015 * Math.sin(t * 1.3) * (1 - m), sn * 0.06 * m, side * 0.05 * m);
+        set("hips", 0, -sn * 0.06 * m, -side * 0.07 * m); // the pelvis turns with the stride and drops over the swing leg
+        p.root = [side * 0.035 * m, lerp(0.95, bob, m), 0]; p.ride = m; // weight shifts over the planted foot
         if (s.act === "push") { // leaning into the boat's stern, arms out to it, short steps
           p.rootR = [-0.42, 0, 0]; p.root[1] -= 0.04; p.root[2] = 0.12;
           set("chest", -0.15); p.ik.armR = [0.2, 1.08, -0.62]; p.ik.armL = [-0.2, 1.08, -0.62];
@@ -459,6 +463,11 @@ export class Character {
         break;
       }
     }
+    // an old man's stoop: the back rounded forward, the head lifted to look ahead, knees never quite straight
+    if (s.act === "stand" || s.act === "walk" || s.act === "fish" || s.act === "cook" || s.act === "air") {
+      r[IX.chest]![0] -= 0.16; r[IX.head]![0] += 0.14;
+      if (s.act === "stand" || s.act === "walk") { p.root[1] -= 0.018; r[IX.thighR]![0] += 0.07; r[IX.thighL]![0] += 0.07; r[IX.shinR]![0] -= 0.13; r[IX.shinL]![0] -= 0.13; }
+    } else if (s.act === "row" || s.act === "helm") { r[IX.chest]![0] -= 0.08; r[IX.head]![0] += 0.08; }
     this.bowOn = false;
     if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool);
     return p;
