@@ -10,6 +10,8 @@ export type Layout = {
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
   /** boats moored afloat that you can take out (game/boat.ts), and the harbour's middle (a fish school lives there) */
   moorings?: BoatSpec[]; harbour?: { x: number; z: number };
+  /** the wheat fields (the scythe's harvest), for the tour's arrow */
+  wheat?: Rect[];
 };
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the

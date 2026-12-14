@@ -1016,7 +1016,7 @@ export function start(S: Scene) {
     water: (n: number) => { for (let k = 0; k < n && world.water.active.size; k++) world.water.step(); setMesh(waterDraw, world.waterMesh()); render(); return world.water.active.size; },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
   if (S.game) game = S.game({
-    get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode,
+    get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding,
   });
   Object.assign(window, { __farm: api, __game: game, __ready: true });
   const warm = () => { if (world.warm()) setTimeout(warm, 50); }; // big smooth things, ready before their first hit
