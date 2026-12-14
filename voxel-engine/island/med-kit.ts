@@ -524,3 +524,49 @@ export function medWindmill(): Part[] {
   cullCovered(t);
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }
+
+/**
+ * A harbour warehouse: one tall storey of stone, plastered, under a gable roof of barrel tiles; along the front (+z,
+ * the quay) wide loading doors on hinges with a hoist beam over the middle one, small high windows between them, a
+ * door in one end; inside a floor of stone slabs and lamps hung from the tie beams. Half sizes hx (along the quay), hz.
+ */
+export function medWarehouse(o: { seed: number; hx: number; hz: number; plaster: RGB }): Part[] {
+  const r = rng(o.seed), t = new Tris(2, true), { hx, hz } = o, m = new Mason(t, hx, hz, r);
+  const Y0 = 0.2, Yw = 4.8, base = -0.3, pitch = 0.36, ix = hx - PI, iz = hz - PI;
+  const holes: Record<Side, Hole[]> = { "+z": [], "-z": [], "+x": [], "-x": [] };
+  const kinds = new Map<Hole, "door" | "slit">();
+  const add = (s: Side, h: Hole, k: "door" | "slit") => { holes[s].push(h); kinds.set(h, k); };
+  const nd = Math.max(2, Math.round((2 * hx) / 4.6)), at = (i: number) => -hx + ((i + 0.5) * 2 * hx) / nd;
+  for (let i = 0; i < nd; i++) {
+    add("+z", { a0: at(i) - 1.2, a1: at(i) + 1.2, y0: Y0, y1: Y0 + 3.0 }, "door");
+    if (i < nd - 1) add("+z", { a0: (at(i) + at(i + 1)) / 2 - 0.25, a1: (at(i) + at(i + 1)) / 2 + 0.25, y0: 3.3, y1: 4.2 }, "slit");
+  }
+  for (let i = 0; i < nd + 1; i++) { const a = -hx + ((i + 0.5) * 2 * hx) / (nd + 1); add("-z", { a0: a - 0.25, a1: a + 0.25, y0: 3.3, y1: 4.2 }, "slit"); }
+  add("+x", { a0: -0.6, a1: 0.6, y0: Y0, y1: Y0 + 2.4 }, "door");
+  add("-x", { a0: -0.25, a1: 0.25, y0: 3.3, y1: 4.2 }, "slit");
+  for (const s of ["+z", "-z", "+x", "-x"] as const) m.wall(s, base, Yw, holes[s], o.plaster, {});
+  for (const s of ["+x", "-x"] as const) m.wall(s, Yw, Yw + hz * pitch, [], o.plaster, { lim: (y) => hz - (y - Yw) / pitch });
+  for (const s of ["+z", "-z", "+x", "-x"] as const) {
+    const L = s[1] === "z" ? hx + 0.012 : hz;
+    m.panel(s, -L, L, base, 0.6, -0.012, 0, MED.base, holes[s].filter((h) => h.y0 < 0.6));
+  }
+  for (const s of ["+z", "-z", "+x", "-x"] as const) for (const h of holes[s]) opening(m, s, h, kinds.get(h)!, MED.shBrown, r, { glass: MED.glass });
+  for (const h of holes["+z"]) if (kinds.get(h) === "door") m.wb("+z", h.a0, h.a1, 0, Y0, -0.3, PI, MED.dressed); // thresholds
+  m.wb("+x", -0.6, 0.6, 0, Y0, -0.3, PI, MED.dressed);
+  // floor: screed under big slabs; tie beams across under the roof
+  t.hide = true; t.box(-ix, base, -iz, ix, Y0 - 0.03, iz, MED.screed); t.hide = false;
+  tiles(t, -ix, -iz, ix, iz, Y0 - 0.03, Y0, 0.6, MED.slab, MED.slabB);
+  for (let x = -ix + 1.2; x < ix - 0.6; x += 2.4) t.box(x - 0.1, Yw - 0.3, -hz + 0.2, x + 0.1, Yw - 0.05, hz - 0.2, MED.beam);
+  gableRoof({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r);
+  // the hoist: a beam out over the middle door from the gable wall's top, a pulley, a rope and a hook
+  const ha = at(Math.floor((nd - 1) / 2)) + 0;
+  t.box(ha - 0.1, Yw - 0.25, hz - 1.0, ha + 0.1, Yw - 0.05, hz + 1.1, MED.beam);
+  t.cylinder("x", ha, Yw - 0.4, hz + 0.95, 0.12, 0.08, 10, MED.wood);
+  t.box(ha - 0.015, Y0 + 3.4, hz + 1.06, ha + 0.015, Yw - 0.4, hz + 1.09, hex("#c9b48a"));
+  t.box(ha - 0.04, Y0 + 3.25, hz + 1.03, ha + 0.04, Y0 + 3.4, hz + 1.12, MED.iron);
+  // lamps down the middle, lanterns by the doors
+  for (let x = -ix + 2.4; x < ix - 1; x += 4.8) m.lamp(x, Yw - 1.0, 0, Yw - 0.3, [-ix, Y0 - 0.05, -iz, ix, Yw + hz * pitch, iz], 3.2);
+  for (const h of holes["+z"]) if (kinds.get(h) === "door") m.lantern("+z", h.a1 + 0.35, 2.9);
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit: m.fit }];
+}

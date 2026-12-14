@@ -103,8 +103,8 @@ export function bench(): Part[] {
 }
 
 /** a boat's inside at the water line (the hull's inner face), as world triangles: where the sea must not show */
-export function boatDry(at: { x: number; y: number; z: number; yaw: number }): number[] {
-  const Lh = 2.3, N = 16, out: number[] = [], c = Math.cos(at.yaw), s = Math.sin(at.yaw), y = at.y + 0.012;
+export function boatDry(at: { x: number; y: number; z: number; yaw: number; scale?: number }): number[] {
+  const k = at.scale ?? 1, Lh = 2.3, N = 16, out: number[] = [], c = Math.cos(at.yaw) * k, s = Math.sin(at.yaw) * k, y = at.y + 0.012;
   const half = (x: number) => 0.8 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / Lh, 2.2)), 0.55) * (0.55 + 0.45 * (0.3 / 0.76)) - 0.02;
   const W = (x: number, z: number) => [at.x + x * c + z * s, y, at.z - x * s + z * c];
   for (let i = 0; i < N; i++) {
@@ -116,61 +116,144 @@ export function boatDry(at: { x: number; y: number; z: number; yaw: number }): n
 }
 
 /**
- * One eighth of the round naval harbour's ring of ship sheds (after Carthage's: a covered colonnade all round the
- * basin, each bay a slip for a boat), in its own space: x points out from the harbour's middle through the arc's
- * middle, the origin on the arc at radius (r0 + r1) / 2. Columns of dressed stone along the water side (r0), a
- * plastered back wall (r1, with a gateway in its middle when `gate`), a lean-to roof of barrel tiles between them on
- * beams, a stone floor. Turn copies by eighths round the harbour's middle.
+ * One sector of a ring of ship sheds (after the naval harbour of Carthage: every slip a covered bay with a boat
+ * drawn up in it, bow to the water). The same piece makes the big ring round the basin (water inside, `rw` < `rb`)
+ * and the ring round the island in the middle (water outside, `rw` > `rb`).
+ * In its own space: x points out from the harbour's middle through the sector's middle, the origin on the arc at
+ * radius (rw + rb) / 2, y = 0 the quay. `span` radians of arc, `bays` slips. Columns of dressed stone along the water
+ * (at rw), a plastered back wall (at rb), a lean-to roof of barrel tiles on rafters between them, falling to the
+ * water; timber rails down each slip and low stone walls between slips, the slip floor at `floor` (the ground's).
+ * With `gate` the middle of the sector is a gateway: no wall, column or slips, the way through to a causeway.
+ * Turn copies round the harbour's middle.
  */
-export function shipSheds(r0: number, r1: number, gate = false): Part[] {
-  const t = new Tris(2, true), A = Math.PI / 4, rm = (r0 + r1) / 2, NB = 6, H0 = 3.5, H1 = 4.5;
+export function slipSheds(o: { rw: number; rb: number; span: number; bays: number; gate?: boolean; h0?: number; h1?: number; floor?: number }): Part[] {
+  const t = new Tris(2, true), { rw, rb, span: A, bays: NB } = o, d = Math.sign(rb - rw), rm = (rw + rb) / 2;
+  const H0 = o.h0 ?? 3.3, H1 = o.h1 ?? 4.6, FY = o.floor ?? -0.4, run = Math.abs(rb - rw);
   const P = (r: number, q: number, y: number): V3 => [r * Math.cos(q) - rm, y, r * Math.sin(q)];
+  const tan = (q: number): V3 => [-Math.sin(q), 0, Math.cos(q)], rad = (q: number): V3 => [Math.cos(q), 0, Math.sin(q)];
   const qs = Array.from({ length: NB + 1 }, (_, i) => -A / 2 + (i * A) / NB);
-  const wall = MED.white, cols = [MED.dressed, MED.dressedB];
-  // the back wall, panel by panel (a gateway through the middle panel)
+  const gateBay = (i: number) => !!o.gate && (i === Math.floor((NB - 1) / 2) || i === Math.ceil((NB - 1) / 2) || NB <= 2);
+  const gateEdge = (i: number) => !!o.gate && i > 0 && i < NB && gateBay(i - 1) && gateBay(i);
+  const up: V3 = [0, 1, 0], wallC = MED.white;
+  // the back wall, half a bay a panel (the gateway's panels keep only a lintel)
   for (let i = 0; i < NB * 2; i++) {
-    const q0 = -A / 2 + (i * A) / (NB * 2), q1 = q0 + A / (NB * 2), qm = (q0 + q1) / 2, L = r1 * (q1 - q0);
-    const out: V3 = [Math.cos(qm), 0, Math.sin(qm)], al: V3 = [-Math.sin(qm), 0, Math.cos(qm)];
-    const mid = (y0: number, y1: number, c: RGB) => { const p = P(r1 - 0.25, qm, (y0 + y1) / 2); t.obox(p, al, [0, 1, 0], out, [L / 2 + 0.03, (y1 - y0) / 2, 0.25], c); };
-    if (gate && (i === NB - 1 || i === NB)) { mid(2.6, H1 + 0.2, wall); continue; }
-    mid(-0.3, 0.35, MED.base); mid(0.35, H1 + 0.2, wall);
+    const q0 = -A / 2 + (i * A) / (NB * 2), q1 = q0 + A / (NB * 2), qm = (q0 + q1) / 2, L = rb * (q1 - q0), r = rb - d * 0.25;
+    const mid = (y0: number, y1: number, c: RGB) => { const p = P(r, qm, (y0 + y1) / 2); t.obox(p, tan(qm), up, rad(qm), [L / 2 + 0.03, (y1 - y0) / 2, 0.25], c); };
+    if (o.gate && (i === NB - 1 || i === NB)) { mid(2.9, H1 + 0.25, wallC); continue; }
+    mid(FY - 0.2, 0.35, MED.base); mid(0.35, H1 + 0.25, wallC);
+    mid(H1 + 0.25, H1 + 0.4, MED.dressed); // coping
   }
-  // the water side: a column at every bay, a beam along them
+  // the water side: a column at every slip's edge, on a plinth, with a capital; a beam along them
   for (let i = 0; i <= NB; i++) {
-    const q = qs[i]!, p = P(r0 + 0.3, q, 0), al: V3 = [-Math.sin(q), 0, Math.cos(q)], out: V3 = [Math.cos(q), 0, Math.sin(q)];
-    t.obox([p[0], 0.1, p[2]], al, [0, 1, 0], out, [0.3, 0.1, 0.3], MED.dressedB);
-    t.obox([p[0], H0 / 2, p[2]], al, [0, 1, 0], out, [0.19, H0 / 2, 0.19], cols[i % 2]!);
-    t.obox([p[0], H0 - 0.08, p[2]], al, [0, 1, 0], out, [0.27, 0.08, 0.27], MED.dressed);
+    if (gateEdge(i)) continue;
+    const q = qs[i]!, p = P(rw + d * 0.35, q, 0);
+    t.obox([p[0], FY + 0.15, p[2]], tan(q), up, rad(q), [0.3, 0.15, 0.3], MED.dressedB);
+    t.obox([p[0], (FY + 0.3 + H0) / 2, p[2]], tan(q), up, rad(q), [0.19, (H0 - FY - 0.3) / 2, 0.19], i % 2 ? MED.dressed : MED.dressedB);
+    t.obox([p[0], H0 - 0.08, p[2]], tan(q), up, rad(q), [0.27, 0.08, 0.27], MED.dressed);
+    // a low wall between this slip and the next, from the column back to the wall
+    if (i > 0 && i < NB) { const c = P(rw + d * (0.6 + (run - 0.6) / 2), q, FY + 0.3); t.obox(c, rad(q), up, tan(q), [(run - 0.6) / 2, 0.3, 0.16], MED.stoneB); }
   }
   for (let i = 0; i < NB; i++) {
-    const qm = (qs[i]! + qs[i + 1]!) / 2, L = (r0 + 0.3) * (qs[i + 1]! - qs[i]!), al: V3 = [-Math.sin(qm), 0, Math.cos(qm)], out: V3 = [Math.cos(qm), 0, Math.sin(qm)];
-    const p = P(r0 + 0.3, qm, H0 + 0.12);
-    t.obox(p, al, [0, 1, 0], out, [L / 2 + 0.2, 0.12, 0.2], MED.beam);
-    // rafters from the beam up to the wall, the roof of tiles on them: channel rows and cover rows by turns
-    const run = r1 - r0 + 0.3, rise = H1 - H0, sl = Math.hypot(run, rise), up: V3 = [out[0] * run / sl, rise / sl, out[2] * run / sl];
-    const nrm: V3 = [-out[0] * rise / sl, run / sl, -out[2] * rise / sl];
-    for (const f of [0.02, 0.5]) {
-      const q = qs[i]! + (qs[i + 1]! - qs[i]!) * f, c = P((r0 + r1) / 2, q, (H0 + H1) / 2 + 0.15), al2: V3 = [-Math.sin(q), 0, Math.cos(q)];
-      t.obox([c[0] - nrm[0] * 0.12, c[1] - nrm[1] * 0.12, c[2] - nrm[2] * 0.12], up, nrm, al2, [sl / 2 + 0.1, 0.08, 0.06], MED.beam);
+    const qm = (qs[i]! + qs[i + 1]!) / 2, L = (rw + d * 0.35) * (qs[i + 1]! - qs[i]!);
+    t.obox(P(rw + d * 0.35, qm, H0 + 0.12), tan(qm), up, rad(qm), [L / 2 + 0.2, 0.12, 0.2], MED.beam);
+    // the slip: two timber rails down to the water
+    if (!gateBay(i)) for (const off of [-0.42, 0.42]) {
+      const q = qm + off / rm, c = P(rw + d * (0.2 + (run - 0.8) / 2), q, FY + 0.06);
+      t.obox(c, rad(q), up, tan(q), [(run - 0.8) / 2, 0.06, 0.08], MED.beam);
     }
-    const rows = Math.max(4, Math.round((r0 * (qs[i + 1]! - qs[i]!)) / 0.3));
+  }
+  // rafters and the roof: it rises from the water side (overhanging the columns) to the back wall
+  const r0 = rw - d * 0.35, len = run + 0.35, rise = H1 - H0, sl = Math.hypot(len, rise);
+  const roofAt = (q: number, f: number, lift: number) => {
+    const u: V3 = [rad(q)[0] * d * len / sl, rise / sl, rad(q)[2] * d * len / sl], n: V3 = [-rad(q)[0] * d * rise / sl, len / sl, -rad(q)[2] * d * rise / sl];
+    const r = r0 + d * len * f, c = P(r, q, H0 + 0.24 + rise * f);
+    return { u, n, c: [c[0] + n[0] * lift, c[1] + n[1] * lift, c[2] + n[2] * lift] as V3 };
+  };
+  for (let i = 0; i < NB * 2; i++) {
+    const q = -A / 2 + (i * A) / (NB * 2) + (i ? 0 : 0.004), { u, n, c } = roofAt(q, 0.5, -0.14);
+    t.obox(c, u, n, tan(q), [sl / 2, 0.09, 0.06], MED.beam);
+  }
+  const wmax = Math.max(rw, rb) * (A / NB);
+  for (let i = 0; i < NB; i++) {
+    const rows = Math.max(4, Math.round(wmax / 0.3));
     for (let k = 0; k < rows; k++) {
-      const q = qs[i]! + ((k + 0.5) / rows) * (qs[i + 1]! - qs[i]!), c = P((r0 + r1) / 2 - 0.1, q, (H0 + H1) / 2 + 0.3), al2: V3 = [-Math.sin(q), 0, Math.cos(q)];
-      const w = (r0 + r1) / 2 * (qs[i + 1]! - qs[i]!) / rows;
-      t.obox(k % 2 ? [c[0] + nrm[0] * 0.05, c[1] + nrm[1] * 0.05, c[2] + nrm[2] * 0.05] : c, up, nrm, al2, [sl / 2 + 0.25, k % 2 ? 0.06 : 0.035, w / 2 + (k % 2 ? 0.02 : 0)],
-        k % 2 ? [MED.tileA, MED.tileC, MED.tileB][k % 3]! : MED.channel);
+      const q = qs[i]! + ((k + 0.5) / rows) * (qs[i + 1]! - qs[i]!), cover = k % 2 === 1, { u, n, c } = roofAt(q, 0.5, cover ? 0.05 : 0);
+      t.obox(c, u, n, tan(q), [sl / 2 + 0.05, cover ? 0.06 : 0.035, wmax / rows / 2 + (cover ? 0.03 : 0.01)], cover ? [MED.tileA, MED.tileC, MED.tileB][k % 3]! : MED.channel);
     }
   }
-  // the floor of stone slabs under the roof
-  t.hide = true;
-  for (let i = 0; i < NB; i++) {
-    const qm = (qs[i]! + qs[i + 1]!) / 2, al: V3 = [-Math.sin(qm), 0, Math.cos(qm)], out: V3 = [Math.cos(qm), 0, Math.sin(qm)], L = r1 * (qs[i + 1]! - qs[i]!);
-    t.obox(P(rm - 0.2, qm, -0.25), al, [0, 1, 0], out, [L / 2, 0.25, (r1 - r0) / 2], MED.screed);
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+}
+
+/**
+ * The causeway from the round island to the ring: a stone bridge `len` long along +z from its root, `w` wide, its
+ * deck at y = 0 on round arches springing from piers in the water, a low parapet each side.
+ */
+export function causeway(len: number, w = 2.4): Part[] {
+  const t = new Tris(2, true), n = Math.max(2, Math.round(len / 3.6)), sp = len / n, pt = 0.8, rs = (sp - pt) / 2, sy = -0.55 - rs, hw = w / 2;
+  const cs = [MED.stoneA, MED.stoneB, MED.stoneC, MED.stoneD];
+  for (let k = 0; k <= n; k++) { // piers, with a pointed cutwater each side (not at the ends, which stand on the quays)
+    const z = k * sp, z0 = Math.max(0, z - pt / 2), z1 = Math.min(len, z + pt / 2);
+    t.box(-hw - 0.1, -2.6, z0, hw + 0.1, -0.4, z1, MED.stoneB);
+    if (k > 0 && k < n) for (const sg of [-1, 1]) t.obox([sg * (hw + 0.35), -1.4, z], [0.7071, 0, 0.7071], [0, 1, 0], [-0.7071, 0, 0.7071], [0.32, 1.2, 0.32], MED.stoneD);
   }
-  t.hide = false;
-  for (let i = 0; i < NB; i++) {
-    const qm = (qs[i]! + qs[i + 1]!) / 2, al: V3 = [-Math.sin(qm), 0, Math.cos(qm)], out: V3 = [Math.cos(qm), 0, Math.sin(qm)], L = rm * (qs[i + 1]! - qs[i]!);
-    for (let k = 0; k < 3; k++) { const r = r0 + 0.2 + (k + 0.5) * ((r1 - 0.5 - r0 - 0.2) / 3); t.obox(P(r, qm, 0.0), al, [0, 1, 0], out, [L / 2 - 0.01, 0.015, (r1 - 0.5 - r0 - 0.2) / 6 - 0.01], k % 2 ? MED.slab : MED.slabB); }
+  for (let k = 0; k < n; k++) { // the vault over each span, in strips: from the deck down to the arch
+    const zc = k * sp + sp / 2;
+    for (let z = zc - rs; z < zc + rs - 1e-6; z += 0.2) {
+      const zm = z + 0.1, yi = sy + Math.sqrt(Math.max(0, rs * rs - (zm - zc) ** 2));
+      t.box(-hw - 0.1, yi, z, hw + 0.1, -0.4, Math.min(zc + rs, z + 0.2), cs[(k * 7 + Math.round(z * 5)) % 4]!);
+      // voussoirs: a ring of dressed stone round the arch's face
+      for (const sg of [-1, 1]) t.box(sg > 0 ? hw + 0.1 : -hw - 0.13, yi - 0.02, z, sg > 0 ? hw + 0.13 : -hw - 0.1, yi + 0.3, Math.min(zc + rs, z + 0.2), MED.dressed);
+    }
+  }
+  // deck of slabs, a parapet each side with a coping
+  for (let z = 0, k = 0; z < len - 1e-6; z += 0.6, k++) t.box(-hw, -0.4, z, hw, 0, Math.min(len, z + 0.6), k % 2 ? MED.slab : MED.slabB);
+  for (const sg of [-1, 1]) {
+    const x0 = sg > 0 ? hw - 0.05 : -hw - 0.2, x1 = x0 + 0.25;
+    t.box(x0, -0.4, 0, x1, 0.55, len, MED.stoneA);
+    t.box(x0 - 0.03, 0.55, 0, x1 + 0.03, 0.66, len, MED.dressed);
+  }
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+}
+
+/** the harbour chain across the mouth, `len` along x: oval iron links by turns flat and upright, sagging `sag` in the middle */
+export function harbourChain(len: number, sag: number): Part[] {
+  const t = new Tris(2, true), L = 0.32, n = Math.round(len / L), dl = len / n;
+  for (let i = 0; i < n; i++) {
+    const x = -len / 2 + (i + 0.5) * dl, y = -sag * (1 - (2 * x / len) ** 2), flat = i % 2 === 0, w = 0.1, b = 0.025;
+    if (flat) { t.box(x - dl / 2 - 0.03, y - b, -w, x + dl / 2 + 0.03, y + b, -w + 2 * b, MED.iron); t.box(x - dl / 2 - 0.03, y - b, w - 2 * b, x + dl / 2 + 0.03, y + b, w, MED.iron); }
+    else { t.box(x - dl / 2 - 0.03, y - w, -b, x + dl / 2 + 0.03, y - w + 2 * b, b, MED.iron); t.box(x - dl / 2 - 0.03, y + w - 2 * b, -b, x + dl / 2 + 0.03, y + w, b, MED.iron); }
+  }
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+}
+
+/**
+ * A heap of cargo on a quay or a warehouse floor (~2 x 1.5 m): crates of boards with corner battens, sacks, and
+ * amphorae in a rack.
+ */
+export function cargo(seed: number): Part[] {
+  const r = rng(seed), t = new Tris(2, true), sack = hex("#cdb991"), sackB = hex("#bba77c"), clay = hex("#b8693f"), clayB = hex("#a65c36");
+  const crate = (x: number, y: number, z: number, s: number) => {
+    for (const a of [0, 1]) for (let k = 0; k < 4; k++) { // boards on the four sides
+      const f0 = -s / 2 + (k * s) / 4 + 0.008, f1 = f0 + s / 4 - 0.016, c = (k + a) % 2 ? H.deck : H.deckB;
+      for (const sg of [-1, 1]) if (a) t.box(x + f0, y + 0.01, z + sg * s / 2 - 0.02, x + f1, y + s - 0.01, z + sg * s / 2 + 0.02, c);
+        else t.box(x + sg * s / 2 - 0.02, y + 0.01, z + f0, x + sg * s / 2 + 0.02, y + s - 0.01, z + f1, c);
+    }
+    t.box(x - s / 2 + 0.02, y + s - 0.03, z - s / 2 + 0.02, x + s / 2 - 0.02, y + s, z + s / 2 - 0.02, H.deckB); // lid
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) t.box(x + sx * s / 2 - 0.04, y, z + sz * s / 2 - 0.04, x + sx * s / 2 + 0.04, y + s, z + sz * s / 2 + 0.04, H.joist);
+  };
+  crate(-0.5, 0, -0.3, 0.7); crate(0.25, 0, -0.35, 0.6); crate(-0.45, 0.7, -0.3, 0.55);
+  for (let k = 0; k < 4; k++) t.ellipsoid(-0.6 + k * 0.38 + r() * 0.05, 0.16, 0.45, 0.2, 0.17, 0.3, r(), 8, (lat) => (lat < 0.5 ? sack : sackB));
+  t.ellipsoid(-0.4, 0.45, 0.45, 0.2, 0.15, 0.3, r(), 8, () => sackB);
+  // amphorae leaning in a wooden rack
+  t.box(0.65, 0.35, -0.7, 0.72, 0.42, 0.75, H.joist); for (const z of [-0.7, 0.7]) t.box(0.62, 0, z - 0.04, 0.72, 0.42, z + 0.04, H.joist);
+  for (let k = 0; k < 4; k++) {
+    const z = -0.5 + k * 0.33, c = k % 2 ? clay : clayB;
+    t.ellipsoid(0.85, 0.42, z, 0.15, 0.3, 0.15, 0, 8, () => c);
+    t.cylinder("y", 0.85, 0.8, z, 0.055, 0.22, 8, c); t.cylinder("y", 0.85, 0.12, z, 0.05, 0.18, 6, c);
+    for (const sg of [-1, 1]) t.box(0.85 - 0.015, 0.68, z + sg * 0.05, 0.85 + 0.015, 0.86, z + sg * 0.11, c);
   }
   cullCovered(t);
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
