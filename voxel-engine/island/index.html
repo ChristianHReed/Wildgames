@@ -9,7 +9,7 @@ canvas{width:100%;height:100%;display:block;touch-action:none}
 #help{position:fixed;left:50%;top:calc(56px + env(safe-area-inset-top,0px));transform:translateX(-50%);font:13px system-ui,sans-serif;color:#fff;background:#0008;padding:5px 10px;border-radius:6px;pointer-events:none;text-align:center;max-width:90vw}
 #view{position:fixed;right:10px;top:calc(10px + env(safe-area-inset-top,0px))}
 #night{position:fixed;right:10px;top:calc(54px + env(safe-area-inset-top,0px))}
-#cam{position:fixed;right:10px;top:calc(142px + env(safe-area-inset-top,0px))}
+#cam{position:fixed;right:10px;top:calc(98px + env(safe-area-inset-top,0px))}
 #ride{position:fixed;right:18px;bottom:calc(176px + env(safe-area-inset-bottom,0px));display:none;font-size:16px;padding:12px 14px}
 body.riding #bar,body.riding #toolbar,body.riding #tools{display:none!important}
 button{font:600 14px system-ui,sans-serif;border:0;border-radius:8px;padding:8px 12px;background:#fffd;color:#123;touch-action:manipulation}
@@ -258,6 +258,7 @@ precision lowp float; out vec4 o; void main(){ o = vec4(0.0); }`,yu=new Float32A
 body:not(.touchy) #g-act{bottom:calc(30px + env(safe-area-inset-bottom,0px))}
 body:not(.touchy) #g-act2{bottom:calc(38px + env(safe-area-inset-bottom,0px))}
 #g-bag{position:fixed;right:10px;top:calc(98px + env(safe-area-inset-top,0px))}
+#cam{top:calc(186px + env(safe-area-inset-top,0px))}
 body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
 #g-say{position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);font:700 20px system-ui,sans-serif;color:#fff;text-shadow:0 2px 6px #000a;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap}
 #g-say.on{opacity:1}
@@ -307,6 +308,7 @@ body.g-tut #toolbar{top:calc(58px + var(--tut,0px) + env(safe-area-inset-top,0px
 body.g-tut #inv{top:calc(228px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #night{top:calc(54px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #g-bag,body.g-tut #g-wind{top:calc(98px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+body.g-tut #cam{top:calc(186px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #g-tour{top:calc(142px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #g-jobs{top:calc(52px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 #g-panel{z-index:6}
