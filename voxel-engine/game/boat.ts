@@ -54,6 +54,10 @@ export class Boat {
   stirred = false;
   private start: { x: number; z: number };
   private hull: number[];
+  /** the rowboat's hull with its oars out (in the rower's hands: the player character draws them) */
+  private bare: number[] | null = null;
+  /** someone is rowing it: the oars are not lying on the thwarts */
+  rowing = false;
   private rollers: number[] | null;
   private bump = 0;
   constructor(private scene: Scene, s: BoatSpec) {
@@ -63,6 +67,11 @@ export class Boat {
     for (let i = 0, f = 0; i < p.tris.length; i += 18, f++) if (!p.hid?.[f]) for (let j = i; j < i + 18; j += 6) keep.push(p.tris[j]! * k, p.tris[j + 1]! * k, p.tris[j + 2]! * k, p.tris[j + 3]!, p.tris[j + 4]!, p.tris[j + 5]!);
     if (s.rig !== "oars") this.fittings(keep);
     this.hull = keep;
+    if (s.rig === "oars") {
+      const q = boat(s.seed ?? 64, s.paint, { oars: false, net: true })[0]!, bare: number[] = [];
+      for (let i = 0, f = 0; i < q.tris.length; i += 18, f++) if (!q.hid?.[f]) for (let j = i; j < i + 18; j += 6) bare.push(q.tris[j]! * k, q.tris[j + 1]! * k, q.tris[j + 2]! * k, q.tris[j + 3]!, q.tris[j + 4]!, q.tris[j + 5]!);
+      this.bare = bare;
+    }
     this.rollers = s.beached ? [-1.3, 0.1, 1.5] : null;
     this.afloat = !s.beached;
     this.y = scene.waterY;
@@ -212,13 +221,32 @@ export class Boat {
   }
   /** where you sit: the stern thwart facing the bow (the helm, on a sailing boat); the eye above it */
   get eye() { return this.rig === "dinghy" ? this.world(-1.0, 1.0, 0.25) : this.world(-1.1 * this.k, 1.02 * Math.max(1, this.k * 0.9), 0); }
+  /** the seat (the boat's own frame) the eye is over, 1.6 m above the sitter's feet */
+  private get seat() { return this.rig === "dinghy" ? [-1.0, 1.0, 0.25] : [-1.1 * this.k, 1.02 * Math.max(1, this.k * 0.9), 0]; }
+  /**
+   * The sitter's own space (farm/character.ts: y up, facing the bow, feet 1.6 m under the eye) in the world, and in
+   * it: the seat's height, the right oarlock (the left is its mirror) and the tiller's end, swung by `tiller` (rad).
+   */
+  sitter(tiller = 0) {
+    const [sx, sy, sz] = this.seat as [number, number, number], oy = sy - 1.6, O = this.world(sx, oy, sz), k = this.k;
+    const ax = (lx: number, ly: number, lz: number) => { const p = this.world(sx + lx, oy + ly, sz + lz); return [p[0]! - O[0]!, p[1]! - O[1]!, p[2]! - O[2]!]; };
+    // the sitter's x is the boat's +z, their y its y, their z its −x
+    const toMe = (bx: number, by: number, bz: number): [number, number, number] => [bz - sz, by - oy, -(bx - sx)];
+    const LH = this.LH, tl = 0.9 * k;
+    return {
+      frame: { m: [...ax(0, 0, 1), ...ax(0, 1, 0), ...ax(-1, 0, 0)], t: O as [number, number, number] },
+      seatY: 0.23 * k - oy,
+      lock: toMe(sx + 0.38 * k, 0.5 * k, 0.765 * k),
+      tiller: this.rig === "dinghy" ? toMe(-LH + tl * Math.cos(tiller), 0.4, tl * Math.sin(tiller)) : toMe(sx + 0.25, 0.23 * k + 0.45, 0.3),
+    };
+  }
   get faceBow() { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return Math.atan2(-c, s); }
   /** the deepest water round it (for what bites) */
   depth() { return this.scene.waterY - this.ground(0); }
 
   /** the boat in its own frame: hull, rig and sail (6-float vertices) */
   private local(t: number) {
-    if (!this.sails) return this.hull;
+    if (!this.sails) return this.rowing && this.bare ? this.bare : this.hull;
     const out = this.hull.slice(), tr = new Tris(), m = this.mast, cb = Math.cos(this.boom), sb = Math.sin(this.boom);
     const [c0, c1] = SAIL[this.rig === "dinghy" ? "dinghy" : "sail"];
     const draft = 0.12 + 0.1 * this.full, flap = (1 - this.full) * 0.18, n = this.rig === "dinghy" ? 5 : 4;

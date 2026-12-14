@@ -1,13 +1,13 @@
 ---
 name: voxel-assets-and-tools
-description: Author new assets for Christian's voxel engine the way the farm was built: real-part buildings (framed house), vehicles (pickup), props (fences, bales), and 1 cm voxel tools and weapons (pick, axe, scythe, sword, bow, arrows).
+description: Author new assets for Christian's voxel engine the way the farm was built: real-part buildings (framed house), vehicles (pickup), props (fences, bales), 1 cm voxel tools and weapons (pick, axe, scythe, sword, bow, arrows), and the posed voxel player character.
 ---
 
 # Voxel assets and tools
 
 How each asset in the Wildgames voxel engine is made, so new buildings, vehicles, props, tools and weapons match. Long-term target is a **medieval game where every weapon, tool and object is made with this engine**.
 
-Reference code in `ChristianHReed/Wildgames/voxel-engine/`: `farm/farm-scene.ts` (`Tris` builder, parts, palette `C`, fence, bale), `farm/structures.ts` (house, truck, `cullCovered`), `farm/tools.ts` (`Carver`, tool models, poses), `farm/arrows.ts`, `farm/world.ts` (`chop`, `mow`, `slash`, `gather`, `cut`). `voxel-engine/ASSET_RULES.md` is the full rules list; keep it updated when a rule changes. Read the code before editing it.
+Reference code in `ChristianHReed/Wildgames/voxel-engine/`: `farm/farm-scene.ts` (`Tris` builder, parts, palette `C`, fence, bale), `farm/structures.ts` (house, truck, `cullCovered`), `farm/tools.ts` (`Carver`, tool models, poses), `farm/arrows.ts`, `farm/character.ts` (player character), `farm/world.ts` (`chop`, `mow`, `slash`, `gather`, `cut`). `voxel-engine/ASSET_RULES.md` is the full rules list; keep it updated when a rule changes. Read the code before editing it.
 
 Units metres, y up, hex sRGB colours. Companion skills: **voxel-engine-core** (grid, shells, breaking, LOD, look) and **voxel-nature-and-water** (terrain, plants, wind, water).
 
@@ -89,6 +89,19 @@ Tool colours (linear 0–1): wood 0.55,0.38,0.22; dark wood 0.40,0.27,0.15; grip
 - Sword: a level slash right to left, blade turned flat: tilt 0.6 → 1.1 → 1.45, turn −0.12 → −1.1 → 1.1, roll 0 → −1.3 → −1.5.
 - Scythe: tilt about −1.3 (held low), turn 0.2 → −0.75 → 0.95.
 - Bow: held left of centre, canted 0.45; the right hand draws the nock toward the cheek; the free hand comes in to catch gathered pieces.
+
+## The player character (`farm/character.ts`)
+
+A person is a tool-style voxel model on a skeleton, not a scene thing. Build it once, pose it every frame.
+
+- **Look** (the islander): Breton-striped linen shirt (one 2 cm row `0.17,0.29,0.54` in three on `0.94,0.92,0.86`), red neckerchief knotted in the open collar, terracotta trousers `0.67,0.35,0.22` rolled to mid-calf (cuff `0.76,0.45,0.30`), leather belt with a brass buckle, sandals `0.45,0.28,0.15`, tanned skin `0.80,0.58,0.42`, dark hair, straw hat (brim r 20 cm drooping at the edge, crown with a blue band). A medieval character swaps the clothes, not the method.
+- **Cells**: body parts at **2 cm**, head and forearms with fists at **1 cm** (`new Carver(u)`, `fill(lo, hi, paint)`). The face is painted onto the front of the head ellipsoid, features pushed out a cell (brows, nose): eyes 3 × 3 cells with a white glint top-outer, brows one row two cells above, rosy cheeks, a mouth with raised corners. **Never checker colours cell by cell** (the hat's weave): merging stops and triangles go up 10x. Plait in rings or rows instead. About **6.5k triangles** in total, built in ~60 ms.
+- **Skeleton** (own space: y up, facing −z, right hand +x, feet on y = 0): hips 0.95 → chest (waist 1.0) → head (neck 1.47); shoulders ±0.19 at 1.40, upper arm 0.29, forearm to the grip 0.285; hips ±0.09 at 0.90, thigh 0.42, shin to the sole 0.48. Eye height 1.6 = the walker's eye. Each part is modelled hanging from its joint; a joint turns by pitch/yaw/roll (R = Ry·Rx·Rz; + pitch swings a hanging limb forward).
+- **Reaching**: arms and legs solve two-bone IK to a point (elbows out behind and below, knees forward; the hinge axis is the part's x so held tools keep their frame): oar handles, tiller, handlebars, pedals, a rod's grip, a stern to push.
+- **Held things**: a tool's own model (grip at origin, handle +y, working side +z) sits in the fist with tool x/y/z = forearm −x/−z/−y, the model mirrored in x so it matches the first-person view. Carried at rest: axe, scythe, sword, bow; pick and block only while swinging. The fishing rod is the game's own: it is drawn from a stand-in eye placed so its grip lands in the right hand.
+- **Actions**: stand (breathing), walk/run (stride 1.45/2.3 m a cycle, thigh ±0.42/0.72, knee bends on the swing, arms counter-swing, hips bob twice a cycle), air, swim (breaststroke, body pitched −1.2 with the head up; treading water when still), row (sitting facing the bow, pushing the oars the Mediterranean way: drive 55% with blades dipped, recovery lifted; the boat hides its stowed oars), helm (hand on the tiller, the other on the sheet), fish (cast: back 0.18 s, whip forward; reel), cook (stir with a spoon, turn the quern, tend the oven), push (leaning 0.42 rad onto the stern), ride. Tool swings play on the arms over the legs, on the tools' own 3-key curve. Each frame the pose eases toward its target (14/s, 40/s mid-swing), so actions blend.
+- **Drawing**: write straight into one reused Float32Array (one matrix per part, ~0.3 ms a frame); alpha 41 (smooth). It is not in the sun's shadow map: draw a soft blended disc under the feet (alpha 40 + 0..0.42). In a boat it is placed in the boat's frame (`Boat.sitter`).
+- **Third-person camera**: from the eye, back 3.6 m (4.8 in a boat) along the look and 0.45 m up, pulled in at once before a wall (raycast), eased back out, kept over the ground and the sea. Taps aim from the camera; reach is still measured from the eye.
 
 ## What each tool does
 
