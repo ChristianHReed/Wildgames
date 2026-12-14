@@ -1,0 +1,333 @@
+/**
+ * The island tour: an optional tutorial that walks a new player round the cozy loop, one small task at a time.
+ *
+ * On the first visit a card asks whether you want the tour or would rather explore. The answer is kept in
+ * localStorage (with the step you reached, so a reload picks up where you were), and the ❓ button brings the tour
+ * back at any time: from the start, or from any one step.
+ *
+ * Each step is a short card at the top of the screen: what to do (worded for thumbs on a phone, keys on a computer),
+ * an arrow with the distance to where it is done when there is a place to go, and Skip. The step finishes by
+ * itself when the game sees you do it (the game reports what happens with `event` and lets the tour look at the
+ * world through `TourWorld`), so the tour never needs its own buttons pressed.
+ */
+import { buzz } from "./haptics";
+
+const SAVE = "cozy-island-tour-1";
+
+type P = { x: number; z: number };
+/** what the tour may look at; the game fills it in */
+export type TourWorld = {
+  touchy: boolean;
+  /** the player: where, which way (yaw: forward is (−sin, −cos)), swimming, on a bike */
+  me(): { x: number; z: number; yaw: number; swimming: boolean; riding: boolean };
+  /** in a boat, and that boat */
+  boat(): { seated: boolean; sails: boolean; speed: number; x: number; z: number };
+  /** the beached rowboat: afloat yet, and where to push it from */
+  rowboat(): { afloat: boolean; stern: P };
+  bag(): Record<string, number>;
+  /** how close to a fish school (1 inside it) and the nearest one */
+  fishNear(): number;
+  school(): P | null;
+  /** the doors: a signature of which are open (changes when any opens or shuts), and the nearest one */
+  doors(): string;
+  door(): P | null;
+  bike(): P | null;
+  garden(): P;
+  wheat(): P | null;
+  station(at: "quern" | "oven" | "pot"): P | null;
+  sailboat(): P | null;
+};
+
+type Mem = Record<string, number | string | boolean>;
+type Step = {
+  icon: string; title: string;
+  /** what to do: on a phone, and with a keyboard and mouse */
+  touch: string; keys?: string;
+  /** where to go (the arrow), if anywhere */
+  to?: (w: TourWorld) => P | null;
+  /** a button to make glow */
+  glow?: string;
+  /** done yet: m is this step's own memory (cleared when it starts), seen the events since it started */
+  done: (w: TourWorld, m: Mem, seen: Set<string>, dt: number) => boolean;
+};
+
+export const STEPS: Step[] = [
+  {
+    icon: "👀", title: "Look around",
+    touch: "Drag your <b>right thumb</b> across the screen to look around.", keys: "<b>Drag</b> with the mouse to look around.",
+    done: (w, m) => { const y = w.me().yaw; if (m.y === undefined) m.y = y; m.turn = (m.turn as number ?? 0) + Math.abs(y - (m.y as number)); m.y = y; return (m.turn as number) > 1.4; },
+  },
+  {
+    icon: "🚶", title: "Walk",
+    touch: "Push the <b>left thumb</b> stick to walk. Push it all the way to jog. <b>Jump</b> hops up steps and walls.",
+    keys: "<b>WASD</b> to walk, <b>Shift</b> to run, <b>Space</b> to jump.",
+    done: (w, m) => {
+      const p = w.me(); if (m.x === undefined) { m.x = p.x; m.z = p.z; m.d = 0; }
+      m.d = (m.d as number) + Math.hypot(p.x - (m.x as number), p.z - (m.z as number)); m.x = p.x; m.z = p.z;
+      return (m.d as number) > 8;
+    },
+  },
+  {
+    icon: "🚪", title: "Open a door",
+    touch: "Walk up to a house and <b>tap its door</b> to open it. Tap again to shut it.", keys: "Walk up to a house and <b>click its door</b> to open it.",
+    to: (w) => w.door(),
+    done: (w, m) => { const s = w.doors(); if (m.s === undefined) m.s = s; return s !== m.s; },
+  },
+  {
+    icon: "🚲", title: "Ride a bike",
+    touch: "Find a bike and <b>tap it</b> to get on. Left thumb up pedals, down brakes, sideways steers. <b>Get off</b> when you like.",
+    keys: "Find a bike and <b>click it</b> (or press <b>G</b> by it). W pedals, S brakes, A/D steer. G gets off.",
+    to: (w) => (w.me().riding ? null : w.bike()),
+    done: (w) => w.me().riding,
+  },
+  {
+    icon: "🍅", title: "Pick vegetables",
+    touch: "Go to the garden and <b>tap a ripe plant</b> (or press <b>Pick</b>). Tomatoes, onions and basil grow back.",
+    keys: "Go to the garden and <b>click a ripe plant</b> (or press <b>Enter</b> for Pick). They grow back.",
+    to: (w) => w.garden(),
+    done: (_w, _m, seen) => seen.has("pick"),
+  },
+  {
+    icon: "🌾", title: "Harvest wheat",
+    touch: "Choose the <b>🌾 Scythe</b> in the tool bar, then <b>tap</b> to swing it through the wheat. Walk over what you cut to gather it. Get 3 wheat.",
+    keys: "Press <b>C</b> for the scythe and <b>click</b> to swing it through the wheat. Walk over what you cut to gather it. Get 3 wheat.",
+    to: (w) => w.wheat(), glow: "#toolbar button:nth-child(4)",
+    done: (w) => (w.bag().Wheat ?? 0) >= 3 || (w.bag().Flour ?? 0) >= 1,
+  },
+  {
+    icon: "🥡", title: "Mill the grain",
+    touch: "At the outdoor kitchen, stand by the <b>hand mill</b> and press <b>Grind</b>. 3 wheat make 1 flour.",
+    to: (w) => w.station("quern"),
+    done: (_w, _m, seen) => seen.has("cook:Flour"),
+  },
+  {
+    icon: "🍞", title: "Bake",
+    touch: "At the <b>bread oven</b> press <b>Bake</b>: bread takes 2 flour, pizza 1 flour, 2 tomatoes and basil. It bakes while you walk away and goes into your bag.",
+    to: (w) => w.station("oven"),
+    done: (_w, _m, seen) => seen.has("cook:Bread") || seen.has("cook:Pizza"),
+  },
+  {
+    icon: "💪", title: "Launch the rowboat",
+    touch: "Go to the red rowboat on the beach. Stand behind it and <b>hold Push</b> until it floats.",
+    keys: "Go to the red rowboat on the beach. Stand behind it and <b>hold Enter</b> (Push) until it floats.",
+    to: (w) => (w.rowboat().afloat ? null : w.rowboat().stern),
+    done: (w) => w.rowboat().afloat,
+  },
+  {
+    icon: "🚣", title: "Row out",
+    touch: "Wade out to the boat and press <b>Get in</b>. Push the stick <b>up to row</b>, sideways to turn, down to back up. Row a little way out.",
+    keys: "Wade out and press <b>Enter</b> (Get in). <b>W</b> rows, A/D turn, S backs up. Row a little way out.",
+    done: (w, m) => {
+      const b = w.boat(); if (!b.seated) { delete m.x; return false; }
+      if (m.x === undefined) { m.x = b.x; m.z = b.z; }
+      return Math.hypot(b.x - (m.x as number), b.z - (m.z as number)) > 12;
+    },
+  },
+  {
+    icon: "🐠", title: "Find a fish school",
+    touch: "Fish gather in schools. Look for <b>ripples</b>, a fish <b>jumping</b> and gulls overhead. The arrow points to the nearest one.",
+    to: (w) => w.school(),
+    done: (w) => w.fishNear() > 0.5,
+  },
+  {
+    icon: "🎣", title: "Cast",
+    touch: "Look at the water over the school and press <b>Cast</b>. The bobber lands where you look.",
+    keys: "Look at the water over the school and press <b>Enter</b> (Cast). The bobber lands where you look.",
+    done: (_w, _m, seen) => seen.has("cast"),
+  },
+  {
+    icon: "⭕", title: "Strike when it bites",
+    touch: "Wait for a <b>tug</b>: the bobber dips and the screen glows. A circle appears: <b>tap it when the yellow ring meets it</b>. Missed? Just cast again.",
+    keys: "Wait for a <b>tug</b>: the bobber dips and the screen glows. <b>Click the circle</b> (or Enter) when the yellow ring meets it. Missed? Cast again.",
+    done: (_w, _m, seen) => seen.has("hooked") || seen.has("caught"),
+  },
+  {
+    icon: "🐟", title: "Reel it in",
+    touch: "The fish pulls: more circles pop up. <b>Tap each one</b> as its ring closes. Three misses and it gets away.",
+    done: (_w, _m, seen) => seen.has("caught"),
+  },
+  {
+    icon: "🏊", title: "Swim",
+    touch: "Out on the water, press <b>Swim</b> to slip over the side. Swim with the left stick, then come back and press <b>Get in</b>.",
+    keys: "Out on the water, press <b>Swim</b> to slip over the side. Swim with WASD, then come back and press <b>Get in</b>.",
+    done: (_w, m, seen) => { if (seen.has("swim")) m.wet = true; return !!m.wet && seen.has("get-in:after-swim"); },
+  },
+  {
+    icon: "⛵", title: "Go sailing",
+    touch: "Moor at the harbour, then step aboard a sailing dinghy or a merchant ship with <b>Sail</b>. Stick <b>up hauls in the sail</b>, sideways steers. The dial shows the wind: never point straight into it.",
+    keys: "Moor at the harbour, then press <b>Sail</b> by a dinghy or a merchant ship. <b>W hauls in</b> the sail, A/D steer. Never point straight into the wind.",
+    to: (w) => (w.boat().seated && w.boat().sails ? null : w.sailboat()),
+    done: (w) => { const b = w.boat(); return b.seated && b.sails && b.speed > 1; },
+  },
+  {
+    icon: "🍲", title: "Cook a fish stew",
+    touch: "At the <b>stew pot</b> press <b>Cook</b>: fish stew takes 2 fish, 2 tomatoes and an onion. Or grill one fish.",
+    to: (w) => w.station("pot"),
+    done: (_w, _m, seen) => seen.has("cook:Fish stew") || seen.has("cook:Grilled fish"),
+  },
+  {
+    icon: "🍽", title: "Eat",
+    touch: "The <b>bar at the top</b> is your hunger. It empties slowly, and when it is empty you can't run. Open the <b>🎒 Bag</b> and press <b>Eat</b>.",
+    glow: "#g-bag",
+    done: (_w, _m, seen) => seen.has("eat"),
+  },
+];
+
+const CSS = `
+#t-card{position:fixed;left:50%;top:calc(50px + env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(440px,calc(100vw - 16px));box-sizing:border-box;background:#fbf6eaf0;color:#2a2018;border-radius:14px;box-shadow:0 6px 20px #0006;font:14px/1.3 system-ui,sans-serif;padding:9px 11px 10px;display:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#t-card.on{display:block}
+#t-card .hd{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+#t-card .hd .ic{font-size:22px}#t-card .hd .n{margin-left:auto;font:600 12px system-ui,sans-serif;color:#7a6a58}
+#t-card .tx{margin-top:5px}
+#t-card .ft{display:flex;align-items:center;gap:8px;margin-top:7px}
+#t-card .go{display:none;align-items:center;gap:6px;font-weight:700;color:#1d4f5c}#t-card .go.on{display:flex}
+#t-card .go i{display:block;width:0;height:0;border:8px solid transparent;border-bottom:18px solid #1d4f5c;border-top:0;transform-origin:50% 60%}
+#t-card button{font:600 13px system-ui,sans-serif;padding:7px 11px;border-radius:9px;border:0;background:#e9dfc8;color:#2a2018}
+#t-card .sp{flex:1}
+#t-card.min .tx,#t-card.min .ft{display:none}
+#t-card.yay{animation:tyay .6s}
+@keyframes tyay{30%{transform:translateX(-50%) scale(1.05);background:#d9f2d2}}
+body.g-tut #help{display:none!important}
+body.g-tut #toolbar{top:calc(58px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+body.g-tut #inv{top:calc(228px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+body.g-tut #night{top:calc(54px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+body.g-tut #g-bag,body.g-tut #g-wind{top:calc(98px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+body.g-tut #g-tour{top:calc(142px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+body.g-tut #g-jobs{top:calc(52px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+#g-panel{z-index:6}
+#g-tour{position:fixed;right:10px;top:calc(142px + env(safe-area-inset-top,0px));font-size:15px}
+.t-glow{animation:tglow 1s infinite!important}
+@keyframes tglow{50%{box-shadow:0 0 0 4px #ffd24a,0 0 18px 6px #ffd24acc}}
+#t-ask{position:fixed;inset:0;background:#0006;display:flex;align-items:center;justify-content:center;z-index:20;touch-action:none}
+#t-ask div{width:min(360px,calc(100vw - 32px));background:#fbf6ea;color:#2a2018;border-radius:18px;padding:20px 20px 18px;text-align:center;font:15px/1.35 system-ui,sans-serif;box-shadow:0 12px 40px #0008}
+#t-ask b.big{display:block;font-size:44px;line-height:1.1}
+#t-ask h2{margin:6px 0 8px;font-size:21px}
+#t-ask p{margin:0 0 16px;color:#5a4a3a}
+#t-ask button{display:block;width:100%;margin-top:8px;padding:14px;border:0;border-radius:12px;font:700 16px system-ui,sans-serif}
+#t-ask .yes{background:#2f6f4f;color:#fff}#t-ask .no{background:#e9dfc8;color:#2a2018}
+`;
+
+type Saved = { on: boolean; step: number; asked: boolean };
+
+export class Tour {
+  /** the step shown, or −1 when the tour is off */
+  step = -1;
+  private seen = new Set<string>();
+  private mem: Mem = {};
+  private doneT = -1;
+  private card: HTMLElement;
+  private glowing: Element | null = null;
+  private arrowT = 0;
+  /** told when the tour starts, moves on or ends (to save, to say something) */
+  onSay: (text: string, secs: number) => void = () => {};
+  /** the ❓ button was pressed */
+  onMenu: () => void = () => {};
+
+  constructor(private w: TourWorld) {
+    const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
+    const card = (this.card = document.createElement("div")); card.id = "t-card";
+    card.innerHTML = `<div class="hd"><span class="ic"></span><span class="ti"></span><span class="n"></span></div><div class="tx"></div>
+      <div class="ft"><span class="go"><i></i><span></span></span><span class="sp"></span><button class="skip">Skip step</button><button class="end">End tour</button></div>`;
+    document.body.appendChild(card);
+    const stop = (e: Event) => e.stopPropagation();
+    card.addEventListener("pointerdown", stop);
+    card.querySelector(".hd")!.addEventListener("click", (e) => { stop(e); card.classList.toggle("min"); this.fit(); });
+    card.querySelector(".skip")!.addEventListener("click", (e) => { stop(e); this.next(); });
+    card.querySelector(".end")!.addEventListener("click", (e) => { stop(e); this.end("The tour is over. Tap ❓ to take it again any time", 3); });
+    const q = document.createElement("button"); q.id = "g-tour"; q.textContent = "❓ Tour";
+    q.addEventListener("pointerdown", stop);
+    q.addEventListener("click", (e) => { stop(e); this.onMenu(); });
+    document.body.appendChild(q);
+    addEventListener("resize", () => this.fit());
+
+    const s = this.load(), force = new URLSearchParams(location.search).get("tutorial");
+    if (force === "0") return;
+    if (force === "1" || !s.asked) this.ask();
+    else if (s.on && s.step >= 0 && s.step < STEPS.length) this.go(s.step, "Welcome back! The tour carries on");
+  }
+
+  // ── saving ──
+  private load(): Saved {
+    try { return { on: false, step: 0, asked: false, ...JSON.parse(localStorage.getItem(SAVE) ?? "{}") }; } catch { return { on: false, step: 0, asked: false }; }
+  }
+  private save() { try { localStorage.setItem(SAVE, JSON.stringify({ on: this.step >= 0, step: Math.max(0, this.step), asked: true })); } catch { /* private mode */ } }
+
+  /** the first-visit question: take the tour, or explore */
+  ask() {
+    document.getElementById("t-ask")?.remove();
+    const a = document.createElement("div"); a.id = "t-ask";
+    a.innerHTML = `<div><b class="big">🏝️</b><h2>Welcome to the island</h2>
+      <p>Want a quick tour? It shows you how to get about, fish from a boat, grow and grind food, and cook a feast. You can skip any step.</p>
+      <button class="yes">Show me around</button><button class="no">I'll explore on my own</button></div>`;
+    for (const ev of ["pointerdown", "pointermove", "pointerup", "touchstart", "wheel"]) a.addEventListener(ev, (e) => e.stopPropagation());
+    a.querySelector(".yes")!.addEventListener("click", () => { a.remove(); this.go(0); });
+    a.querySelector(".no")!.addEventListener("click", () => { a.remove(); this.end("Have fun! Tap ❓ Tour if you want it later", 3); });
+    document.body.appendChild(a);
+  }
+
+  /** show step i (from the start, the ❓ menu, or after the last one) */
+  go(i: number, hello?: string) {
+    document.getElementById("t-ask")?.remove();
+    this.step = i; this.seen.clear(); this.mem = {}; this.doneT = -1;
+    document.body.classList.add("g-tut");
+    const s = STEPS[i]!, c = this.card;
+    c.className = "on";
+    (c.querySelector(".ic") as HTMLElement).textContent = s.icon;
+    (c.querySelector(".ti") as HTMLElement).textContent = s.title;
+    (c.querySelector(".n") as HTMLElement).textContent = `${i + 1} / ${STEPS.length}`;
+    (c.querySelector(".tx") as HTMLElement).innerHTML = (this.w.touchy ? s.touch : s.keys ?? s.touch);
+    (c.querySelector(".skip") as HTMLElement).textContent = i === STEPS.length - 1 ? "Finish" : "Skip step";
+    this.glow(s.glow ?? null);
+    this.arrowT = 0; this.arrow();
+    this.fit(); this.save();
+    if (hello) this.onSay(hello, 2);
+  }
+  private next() {
+    if (this.step + 1 < STEPS.length) this.go(this.step + 1);
+    else this.end("That's the whole loop 🎉 Tap ❓ Tour to see any step again", 3.5);
+  }
+  end(msg?: string, secs = 3) {
+    this.step = -1; this.card.className = ""; this.glow(null);
+    document.body.classList.remove("g-tut"); this.save();
+    if (msg) this.onSay(msg, secs);
+  }
+  get on() { return this.step >= 0; }
+
+  /** something happened in the game: "pick", "cook:Bread", "cast", "hooked", "caught", "swim", "get-in", "eat" */
+  event(e: string) {
+    if (!this.on) return;
+    if (e === "get-in" && this.seen.has("swim")) this.seen.add("get-in:after-swim");
+    this.seen.add(e);
+  }
+
+  update(dt: number) {
+    if (!this.on) return;
+    if (this.doneT >= 0) { if (performance.now() > this.doneT) this.next(); return; }
+    const s = STEPS[this.step]!;
+    if (s.done(this.w, this.mem, this.seen, dt)) {
+      this.doneT = performance.now() + 1100; this.card.classList.remove("yay"); void this.card.offsetWidth; this.card.classList.add("yay");
+      this.onSay(`✓ ${s.title}`, 1.1); buzz([15, 40, 15]);
+      return;
+    }
+    if ((this.arrowT -= dt) <= 0) { this.arrowT = 0.1; this.arrow(); }
+  }
+
+  /** the arrow to where the step is done: up is the way you face */
+  private arrow() {
+    const s = STEPS[this.step], go = this.card.querySelector(".go") as HTMLElement;
+    const p = s?.to?.(this.w) ?? null;
+    if (!p) { go.classList.remove("on"); return; }
+    const m = this.w.me(), dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz);
+    const f = dx * -Math.sin(m.yaw) + dz * -Math.cos(m.yaw), r = dx * Math.cos(m.yaw) + dz * -Math.sin(m.yaw);
+    go.classList.add("on");
+    (go.querySelector("i") as HTMLElement).style.transform = `rotate(${Math.atan2(r, f).toFixed(3)}rad)`;
+    (go.querySelector("span") as HTMLElement).textContent = d < 4 ? "here" : `${Math.round(d)} m`;
+  }
+  private glow(sel: string | null) {
+    this.glowing?.classList.remove("t-glow");
+    this.glowing = sel ? document.querySelector(sel) : null;
+    this.glowing?.classList.add("t-glow");
+  }
+  /** the card's height moves the buttons under it down */
+  private fit() { document.body.style.setProperty("--tut", this.on ? `${this.card.offsetHeight + 8}px` : "0px"); }
+}

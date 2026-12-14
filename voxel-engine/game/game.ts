@@ -20,6 +20,7 @@ import { Kitchen, type Spot } from "./kitchen";
 import { Hud, type Action } from "./hud";
 import { buzz } from "./haptics";
 import type { Layout } from "./layout";
+import { Tour, STEPS, type TourWorld } from "./tutorial";
 
 const SAVE = "cozy-island-1";
 /** the hunger bar empties in 15 minutes */
@@ -59,7 +60,10 @@ class CozyGame implements Game {
   private scanT = 0; private saveT = 0;
   /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
   private rowPh = 0; private rowPull = 0; private tillerA = 0;
-  private panel: { kind: "bag" } | { kind: "cook"; spot: Spot } | null = null;
+  private panel: { kind: "bag" } | { kind: "cook"; spot: Spot } | { kind: "tour" } | null = null;
+  /** the optional tour for new players (asked on the first visit; ❓ brings it back) */
+  private tour: Tour;
+  private fishWas = "idle";
 
   constructor(private h: GameHost, private scene: Scene, layout: Layout, private garden: Garden, private kitchen: Kitchen) {
     Object.assign(h.icons, ICONS);
@@ -70,14 +74,43 @@ class CozyGame implements Game {
     this.sea = new SeaLife(scene, hb ? [{ x: hb.x + 15, z: hb.z + 3 }, { x: hb.x, z: hb.z + 52 }] : []);
     this.fishing = new Fishing(scene, {
       circle: (o) => this.hud.circle(o), cancelCircle: () => this.hud.cancelCircle(), say: (t, s) => this.hud.say(t, s), tug: (on) => this.hud.tug(on),
-      caught: (name, cm) => this.hud.caught("🐟", name, `${cm} cm · into the bag`),
+      caught: (name, cm) => { this.hud.caught("🐟", name, `${cm} cm · into the bag`); this.tour.event("caught"); },
       fishNear: (x, z) => this.sea.fishNear(x, z),
     });
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
     this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty()];
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
     this.load();
-    this.hud.say("Push the boat out, fish, pick, cook ✨", 3);
+    this.tour = new Tour(this.tourWorld(scene, layout));
+    this.tour.onSay = (t, s) => this.hud.say(t, s);
+    this.tour.onMenu = () => this.open(this.panel?.kind === "tour" ? null : { kind: "tour" });
+    if (!this.tour.on && !document.getElementById("t-ask")) this.hud.say("Push the boat out, fish, pick, cook ✨", 3);
+  }
+
+  /** what the tour looks at */
+  private tourWorld(scene: Scene, layout: Layout): TourWorld {
+    const h = this.h, mid = (r: { x0: number; z0: number; x1: number; z1: number }) => ({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 });
+    const nearest = <T extends { x: number; z: number }>(list: T[]) => {
+      const p = h.player; let b: T | null = null, d = Infinity;
+      for (const o of list) { const e = Math.hypot(o.x - p.x, o.z - p.z); if (e < d) { d = e; b = o; } }
+      return b ? { x: b.x, z: b.z } : null;
+    };
+    return {
+      touchy: h.touchy,
+      me: () => ({ x: h.player.x, z: h.player.z, yaw: h.player.yaw, swimming: h.player.swimming, riding: h.riding() }),
+      boat: () => ({ seated: this.seated, sails: this.boat.sails, speed: Math.abs(this.boat.speed), x: this.boat.x, z: this.boat.z }),
+      rowboat: () => { const r = this.boats[0]!, [x, z] = r.stern; return { afloat: r.afloat, stern: { x: x!, z: z! } }; },
+      bag: () => h.inventory,
+      fishNear: () => this.sea.fishNear(h.player.x, h.player.z),
+      school: () => this.sea.nearestSchool(h.player.x, h.player.z),
+      doors: () => h.world.doors.map((d) => (d.open ? 1 : 0)).join(""),
+      door: () => nearest(h.world.doors.map((d) => ({ x: d.p[0]!, z: d.p[2]! }))),
+      bike: () => nearest(scene.bikes ?? []),
+      garden: () => mid(layout.garden),
+      wheat: () => nearest((layout.wheat ?? []).map(mid)),
+      station: (at) => nearest(this.kitchen.spots.filter((s) => s.at === at)),
+      sailboat: () => nearest(this.boats.filter((b) => b.sails && b.afloat)),
+    };
   }
 
   // ── saving ──
@@ -103,6 +136,9 @@ class CozyGame implements Game {
     this.garden.update(t);
     if (this.garden.v !== this.layers[L_GARDEN]!.v) this.layers[L_GARDEN] = { mesh: this.garden.mesh, v: this.garden.v };
     this.fishing.update(dt, t, (k) => { give(bag, k); this.h.showInventory(); });
+    const fs = this.fishing.state;
+    if (fs !== this.fishWas) { if (fs === "wait") this.tour.event("cast"); if (fs === "reel") this.tour.event("hooked"); this.fishWas = fs; }
+    this.tour.update(dt);
 
     // the wind turns slowly round the east and gusts
     const wa = Math.PI + 0.45 * Math.sin(t / 95) + 0.15 * Math.sin(t / 23);
@@ -231,12 +267,12 @@ class CozyGame implements Game {
     else if (id === "reel-in") this.fishing.stop();
     else if (id === "get-in") {
       const b = this.nearBoat(); if (!b) return;
-      this.boat = b; this.seated = true; p.yaw = b.faceBow; p.pitch = -0.05; this.open(null);
+      this.boat = b; this.seated = true; this.tour.event("get-in"); p.yaw = b.faceBow; p.pitch = -0.05; this.open(null);
       this.hud.say(b.sails ? "Stick up: haul in the sail · left/right: steer" : "Row with the move stick · cast from the boat", 2.6); buzz(15);
     } else if (id === "swim") {
       this.seated = false; this.fishing.stop();
       const [x, y, z] = this.boat.overSide();
-      p.x = x!; p.z = z!; p.y = y! - 1.32; p.vy = -1; buzz(20);
+      p.x = x!; p.z = z!; p.y = y! - 1.32; p.vy = -1; buzz(20); this.tour.event("swim");
       this.hud.say("Splash! Swim with the move stick", 1.8);
     } else if (id === "get-out" && this.landing) {
       this.seated = false; this.fishing.stop();
@@ -253,7 +289,7 @@ class CozyGame implements Game {
   }
   private picked(pl: Parameters<Garden["pick"]>[0]) {
     const [k, n] = this.garden.pick(pl, this.time);
-    give(this.h.inventory, k, n); this.h.showInventory(); buzz(12);
+    give(this.h.inventory, k, n); this.h.showInventory(); buzz(12); this.tour.event("pick");
     this.hud.say(`+${n} ${ICONS[k]} ${k}`, 1);
   }
 
@@ -262,6 +298,16 @@ class CozyGame implements Game {
   private refreshPanel() {
     const bag = this.h.inventory, p = this.panel;
     if (!p) { this.hud.panel("", null); return; }
+    if (p.kind === "tour") {
+      const go = (i: number) => () => { this.open(null); this.tour.go(i); };
+      const rows = [
+        { icon: "▶️", name: "From the beginning", sub: "Every step, one at a time", btn: "Start", ok: true, go: go(0) },
+        ...STEPS.map((s, i) => ({ icon: s.icon, name: s.title, sub: i === this.tour.step ? "You are here" : "", btn: "Show", ok: true, go: go(i) })),
+      ];
+      if (this.tour.on) rows.push({ icon: "✋", name: "Stop the tour", sub: "Tap ❓ Tour to come back", btn: "Stop", ok: true, go: () => { this.open(null); this.tour.end(); } });
+      this.hud.panel("❓ Island tour", rows);
+      return;
+    }
     if (p.kind === "bag") {
       const rows = Object.entries(bag).filter(([, n]) => n >= 1).map(([k, n]) => ({
         icon: this.h.icons[k] ?? "•", name: `${k} × ${Math.floor(n)}`, sub: FOOD[k] ? `Fills ${FOOD[k]}% of your hunger` : "",
@@ -275,7 +321,7 @@ class CozyGame implements Game {
     const rows = this.kitchen.recipes(s.at).map((r) => ({
       icon: ICONS[r.out] ?? "", name: r.out + (busy?.r === r ? ` · ${Math.ceil(r.secs - busy.t)}s` : ""), sub: chips(r),
       btn: s.at === "quern" ? "Grind" : s.at === "oven" ? "Bake" : "Cook", ok: !busy && has(bag, r.needs),
-      go: () => { if (this.kitchen.start(r, s, bag)) { this.h.showInventory(); buzz(15); this.hud.say(`${ICONS[r.out]} ${r.out}: ${r.secs}s`, 1.4); } this.refreshPanel(); },
+      go: () => { if (this.kitchen.start(r, s, bag)) { this.h.showInventory(); buzz(15); this.tour.event(`cook:${r.out}`); this.hud.say(`${ICONS[r.out]} ${r.out}: ${r.secs}s`, 1.4); } this.refreshPanel(); },
     }));
     this.hud.panel(`${STATION_NAME[s.at]}${busy ? " · busy" : ""}`, rows);
   }
@@ -284,6 +330,7 @@ class CozyGame implements Game {
     if ((bag[k] ?? 0) < 1) return;
     bag[k]! -= 1; if (bag[k]! < 1) delete bag[k];
     this.hunger = Math.min(100, this.hunger + (FOOD[k] ?? 0));
+    this.tour.event("eat");
     this.h.showInventory(); buzz(15); this.hud.say(`Yum! ${this.h.icons[k] ?? ""}`, 1.2); this.refreshPanel();
   }
 

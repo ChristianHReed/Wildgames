@@ -410,7 +410,7 @@ const BEACH = (() => {
 export type Mooring = { x: number; z: number; yaw: number; scale: number; seed: number; paint: RGB; rig: "oars" | "sail" | "dinghy" };
 const MOORINGS: Mooring[] = [];
 /** reserved spots, for the cooking game and anything else that builds on the island */
-export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS };
+export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS };
 
 const BOATS: { k: string; at: Placement }[] = [];
 function islandKinds(): Kind[] {

@@ -80,6 +80,8 @@ export type GameHost = {
   rayDir(ndc: [number, number]): number[];
   /** walking (first person) or the overview */
   mode(): "walk" | "orbit";
+  /** on a bike */
+  riding(): boolean;
 };
 /** a game: called by the viewer every frame and on every tap; draws its own moving things as world meshes */
 export type Game = {
