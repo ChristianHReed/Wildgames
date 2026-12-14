@@ -1,14 +1,17 @@
 /**
- * The island: a harbour town on the south shore of a hilly island in a clear turquoise sea, about 200 m across
- * (the world is 232 m square). Like the farm this file only DESCRIBES the scene (see farm/scene.ts): a height and
+ * The island: a harbour town on the south shore of a hilly island in a clear turquoise sea, about 220 m across
+ * (the world is 256 m square). Like the farm this file only DESCRIBES the scene (see farm/scene.ts): a height and
  * colour function written straight into the world grid in 20 cm steps, and kinds of things placed many times.
  * North is -z.
  *
  * Layout, after the references Christian sent and the places they come from:
- *  - The port is Carthage's: a long rectangular trade harbour opens to the sea between two moles with towers at
- *    their heads, and leads through a channel into a round naval harbour, ringed by covered ship sheds, with a
- *    round island in the middle (the admiral's tower) joined to the ring by a footbridge. Town houses line the
- *    quays and the street round the ring; west of it, the square with its fountain, the church and bell tower.
+ *  - The port follows a floor plan of Carthage's harbours (Christian's, 2026-12-14): a long rectangular trade
+ *    harbour between two broad quays lined with warehouses, short jetties and moored boats, towers at both ends of
+ *    each quay and a chain across the mouth, opens straight into a round naval harbour. That is ringed by covered
+ *    ship sheds, a slip with a boat drawn up every 7.5 degrees; the round island in the middle has the admiral's
+ *    tower in a court ringed by more sheds, and a stone causeway north to a gateway through the ring. Town houses
+ *    face the street round the ring and back onto the quays; west of the ring, the square with its fountain,
+ *    the church and bell tower.
  *  - The land is a Greek island's: a wooded hill in the north-west, a ridge of windmills above the town (a row
  *    of them on the skyline, as on Mykonos or Ios), the rest a patchwork of small fields (wheat, pasture, ploughed
  *    earth, stubble) edged with hedgerows and dotted with white farmhouses with red roofs.
@@ -22,13 +25,13 @@
 import { hex, rng, noise, birch, spruce, meadowPatch, wheatPatch, fenceSegment, smoothKinds, SWAY, type Kind, type Part } from "../farm/farm-scene";
 import type { Placement } from "../voxelcore";
 import type { Scene } from "../farm/scene";
-import { medHouse, medChurch, medTower, medFountain, medWindmill, MED, FOUNTAIN } from "./med-kit";
-import { pier, boat, barrel, bench, boatDry, shipSheds, lowWall, outcrop } from "./harbour";
+import { medHouse, medChurch, medTower, medFountain, medWindmill, medWarehouse, MED, FOUNTAIN } from "./med-kit";
+import { pier, boat, barrel, bench, boatDry, slipSheds, causeway, harbourChain, cargo, lowWall, outcrop } from "./harbour";
 import { stonePine, cypress, olive, bush, LEAVES } from "./plants";
 
 type RGB = readonly [number, number, number];
 
-const HALF = 116, WATER_Y = -0.06, GU = 0.2, FLOOR_Y = -2.2, BASIN = -2.0, QUAY_Y = 0.6;
+const HALF = 128, WATER_Y = -0.06, GU = 0.2, FLOOR_Y = -2.2, BASIN = -2.0, QUAY_Y = 0.6;
 const q = (h: number) => Math.round(h / GU) * GU;
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const hash = (i: number, j: number, s: number) => { const v = Math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
@@ -41,44 +44,66 @@ const inR = (x: number, z: number, r: Rect, m = 0) => x >= r.x0 - m && x < r.x1 
 /** how far outside a rectangle */
 const out = (x: number, z: number, r: Rect) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
 
-/** the round naval harbour: its middle, the island in it, the water, the ring of ship sheds */
-const HC = { x: 0, z: 30 }, ISLE_R = 6.5, RING_R0 = 15.5, RING_R1 = 19.5;
-/** the channel into it from the trade harbour, and the trade harbour, which runs out to the sea */
-const CHAN: Rect = { x0: -4.5, z0: 38, x1: 4.5, z1: 46 };
-const TRADE: Rect = { x0: -8.5, z0: 44, x1: 8.5, z1: 130 };
-/** the quays along the trade harbour, running out into the sea as moles */
-const QUAYW: Rect = { x0: -12.6, z0: 40, x1: -8.5, z1: 106 }, QUAYE: Rect = { x0: 8.5, z0: 40, x1: 12.6, z1: 106 };
-const PLAZA: Rect = { x0: -48, z0: 19, x1: -34, z1: 31 };
-const FOUNT = { x: -41, z: 25 };
-const BAY = { x: 100, z: 4, r: 30 };
-const HILL = { x: -42, z: -38, r: 46, h: 12 }, RIDGE = { x: 22, z: -18, r: 24, h: 6 };
-const MILLS = [{ x: 13, z: -11 }, { x: 21, z: -17 }, { x: 29, z: -23 }];
-/** reserved for the cooking game: a vegetable garden, an oven and cooking spot, a launch for a rowboat */
-const GARDEN: Rect = { x0: -31, z0: 51, x1: -23, z1: 57 }, COOK: Rect = { x0: -31, z0: 44, x1: -27, z1: 48 };
-const FIELDS: Rect[] = [{ x0: 34, z0: -52, x1: 46, z1: -42 }, { x0: -82, z0: 22, x1: -70, z1: 32 }];
-
-const harbourWater = (x: number, z: number) => {
-  const r = Math.hypot(x - HC.x, z - HC.z);
-  return r > ISLE_R && ((r < RING_R0) || inR(x, z, CHAN) || inR(x, z, TRADE));
-};
-/** how far from the harbour (the ring's outside, the channel, the trade harbour and its quays) */
-const harbourDist = (x: number, z: number) => Math.max(0, Math.min(Math.hypot(x - HC.x, z - HC.z) - RING_R1, out(x, z, CHAN), out(x, z, { x0: -12.6, z0: 44, x1: 12.6, z1: 106 })));
-
+/** the land out in the country is PR 24's island scaled by S (to make room for the bigger harbour) */
+const S = 1.1, sc = (x: number, z: number): [number, number] => [r10(x * S), r10(z * S)];
+/**
+ * The round naval harbour, after the floor plan of Carthage's: a basin ringed by ship sheds (one covered slip for
+ * a boat every 7.5 degrees, RING_R0 to RING_R1), a street round them, and in the middle a round island (the
+ * admiral's: his tower in a court, ringed by more sheds, ISLE_IN to ISLE_R) joined to the ring by a causeway in
+ * the north. The ring opens south (OPEN either side of +z) into the trade harbour.
+ */
+const HC = { x: 0, z: 20 }, ISLE_R = 10, ISLE_IN = 5, RING_R0 = 22, RING_R1 = 28, RING_ST = 3, OPEN = Math.PI / 8;
+/** the angle round the harbour's middle (atan2's, +x = 0, +z = 90 degrees) */
+const angH = (x: number, z: number) => Math.atan2(z - HC.z, x - HC.x);
+/** how far round from a direction, in radians (0..pi) */
+const offA = (a: number, b: number) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+const NORTH = -Math.PI / 2, SOUTH = Math.PI / 2;
+/** the slips' floors (stone, sloping into the water at their feet); the quay */
+const SLIP_Y = 0.2;
 /** the coast's distance from the middle, by direction */
 function coastR(x: number, z: number) {
   const a = Math.atan2(z, x), c = Math.cos(a), s = Math.sin(a);
-  return 84 + 12 * noise(c * 1.5 + 20, s * 1.5 + 20, 41) + 6 * Math.max(0, s) ** 3;
+  return (84 + 12 * noise(c * 1.5 + 20, s * 1.5 + 20, 41) + 6 * Math.max(0, s) ** 3) * S;
 }
 /** metres inside the coast (negative: out at sea): the island's round coast, less the east bay */
 const edge = (x: number, z: number) => Math.min(coastR(x, z) - Math.hypot(x, z), Math.hypot(x - BAY.x, z - BAY.z) - BAY.r);
 /** 0 in the south, 1 along the high north shore */
-const rocky = (z: number) => smooth(-48, -68, z);
+const rocky = (z: number) => smooth(-48 * S, -68 * S, z);
+
+/**
+ * The trade harbour: a long basin from the round harbour's mouth south out to sea, between two broad quays (moles)
+ * with warehouses on them, towers at both ends of each, and a chain across the mouth (MOUTH: a few metres out from
+ * the coast).
+ */
+const BAY = { x: 100 * S, z: 4 * S, r: 30 * S };
+const MOUTH = (() => { let m = 0; for (let x = -24.5; x <= 24.5; x += 1) for (let z = 60; z < 140; z += 0.5) if (edge(x, z) < 0) { m = Math.max(m, z); break; } return Math.ceil(m) + 4; })();
+const TW = 8.5, QW = 16;
+const TRADE: Rect = { x0: -TW, z0: HC.z + 15, x1: TW, z1: MOUTH + 26 };
+const QUAYW: Rect = { x0: -TW - QW, z0: HC.z + 15, x1: -TW, z1: MOUTH }, QUAYE: Rect = { x0: TW, z0: HC.z + 15, x1: TW + QW, z1: MOUTH };
+const MOLES: Rect = { x0: -TW - QW, z0: HC.z + 15, x1: TW + QW, z1: MOUTH };
+const PLAZA: Rect = { x0: -63, z0: 13, x1: -49, z1: 25 };
+const FOUNT = { x: -56, z: 19 };
+const HILL = { x: -42 * S, z: -38 * S, r: 46 * S, h: 12 }, RIDGE = { x: 30, z: -30, r: 26, h: 6 };
+const MILLS = [{ x: 24, z: -24 }, { x: 32, z: -30 }, { x: 40, z: -36 }];
+/** reserved for the cooking game: a vegetable garden, an oven and cooking spot, a launch for a rowboat */
+const GARDEN: Rect = { x0: -44, z0: 57, x1: -36, z1: 63 }, COOK: Rect = { x0: -42, z0: 50, x1: -38, z1: 54 };
+const FIELDS: Rect[] = [{ x0: 37, z0: -57, x1: 51, z1: -46 }, { x0: -90, z0: 24, x1: -77, z1: 35 }];
+
+/** where the ring of ship sheds is (not across its opening) */
+const inSheds = (r: number, a: number) => r >= RING_R0 && r < RING_R1 && offA(a, SOUTH) >= OPEN;
+const harbourWater = (x: number, z: number) => {
+  const r = Math.hypot(x - HC.x, z - HC.z);
+  return r > ISLE_R && (r < RING_R0 || (inR(x, z, TRADE) && !inSheds(r, angH(x, z))));
+};
+/** how far from the harbour (the ring's outside, the trade harbour and its quays) */
+const harbourDist = (x: number, z: number) => Math.max(0, Math.min(Math.hypot(x - HC.x, z - HC.z) - RING_R1, out(x, z, MOLES), out(x, z, TRADE)));
 
 /** a building: kind, middle, turn (quarter turns), half sizes before turning */
 type B = { kind: string; x: number; z: number; yaw: number };
 const SIZE: Record<string, [number, number]> = {
   "house-a": [3.755, 2.755], "house-b": [2.755, 2.755], "house-c": [3.755, 2.755], "house-d": [2.255, 3.255], "house-e": [3.255, 3.255],
   "house-f": [3.255, 2.755], "house-g": [2.255, 3.255], "house-h": [3.255, 2.755], "house-i": [3.755, 2.755], church: [6.255, 4.255], tower: [1.755, 1.755],
+  "wh-a": [6.5, 4.0], "wh-b": [5.5, 4.0],
 };
 const foot = (b: B): Rect => {
   const [hx, hz] = SIZE[b.kind]!, turned = Math.abs(Math.sin(b.yaw)) > 0.5, ex = turned ? hz : hx, ez = turned ? hx : hz;
@@ -104,40 +129,66 @@ function row(axis: "x" | "z", from: number, to: number, at: number, face: "+x" |
   }
   return list;
 }
+/** the warehouses along each quay of the trade harbour, fronts 4 m back from the water, big and smaller by turns */
+function warehouses(side: -1 | 1) {
+  const list: B[] = [], front = side * (TW + 4);
+  for (let z = HC.z + 33, k = side > 0 ? 1 : 0; ; k++) {
+    const kind = k % 2 ? "wh-b" : "wh-a", [hx, hz] = SIZE[kind]!;
+    if (z + 2 * hx > MOUTH - 5) break;
+    list.push({ kind, x: front + side * hz, z: z + hx, yaw: side < 0 ? Math.PI / 2 : -Math.PI / 2 });
+    z += 2 * hx + 1.6;
+  }
+  return list;
+}
 const BUILDINGS: B[] = [
-  // the trade harbour's quays
-  ...row("z", 44, 92, -12.7, "+x"), ...row("z", 44, 92, 12.7, "-x"),
-  // a back street behind each quay row, with a second row facing it (the west one leaves the garden and the oven clear)
-  ...row("z", 60, 90, -23.4, "+x"), ...row("z", 44, 90, 23.4, "-x"),
-  // round the ring of ship sheds: north, west (a lane through to the square), east
-  ...row("x", -17, 17, HC.z - RING_R1 - 3.6, "+z"), ...row("z", 13, 42, -RING_R1 - 3.8, "+x", [[22.5, 28]]), ...row("z", 13, 42, RING_R1 + 3.8, "-x"),
+  ...warehouses(-1), ...warehouses(1),
+  // behind each quay, a row of town houses facing it across the quay's back lane (the west one leaves the garden and the oven clear)
+  ...row("z", HC.z + 46, MOUTH - 8, -TW - QW - 0.6, "+x"), ...row("z", HC.z + 22, MOUTH - 8, TW + QW + 0.6, "-x"),
   // the square: the church and its tower on the north side, houses round it
-  { kind: "church", x: -41, z: 12.3, yaw: -Math.PI / 2 }, { kind: "tower", x: -32.6, z: 13.2, yaw: 0 },
-  ...row("z", 19.5, 31, -48.8, "+x", [[22.5, 27.5]]), ...row("x", -48, -34, 31.8, "-z"),
-  // the towers at the moles' heads, the admiral's tower on the round island
-  { kind: "tower", x: -10.6, z: 103.8, yaw: Math.PI }, { kind: "tower", x: 10.6, z: 103.8, yaw: Math.PI }, { kind: "tower", x: HC.x, z: HC.z, yaw: 0 },
+  { kind: "church", x: -56, z: 6.3, yaw: -Math.PI / 2 }, { kind: "tower", x: -47.6, z: 7.2, yaw: 0 },
+  ...row("z", 13.5, 25, -63.8, "+x", [[16.5, 21.5]]), ...row("x", -63, -49, 25.8, "-z"),
+  // towers at both ends of each quay (the chain hangs between the outer two), the admiral's tower on the round island
+  { kind: "tower", x: -TW - 2.1, z: MOUTH - 2.2, yaw: Math.PI }, { kind: "tower", x: TW + 2.1, z: MOUTH - 2.2, yaw: Math.PI },
+  { kind: "tower", x: -TW - 2.5, z: HC.z + 28, yaw: Math.PI / 2 }, { kind: "tower", x: TW + 2.5, z: HC.z + 28, yaw: -Math.PI / 2 },
+  { kind: "tower", x: HC.x, z: HC.z, yaw: Math.PI },
   // the fishing hamlet above the east bay, facing the sea
-  ...[[60.6, 24], [57.2, 13], [56, 1.6], [57.4, -9.4], [61.6, -19.6]].map(([x, z], i) => ({ kind: i % 2 ? "house-h" : "house-i", x: x!, z: z!, yaw: Math.PI / 2 })),
+  ...[[60.6, 24], [57.2, 13], [56, 1.6], [57.4, -9.4], [61.6, -19.6]].map(([x, z], i) => { const [X, Z] = sc(x!, z!); return { kind: i % 2 ? "house-h" : "house-i", x: X, z: Z, yaw: Math.PI / 2 }; }),
   // white farmhouses out among the fields
-  { kind: "house-h", x: 52, z: -45, yaw: 0 }, { kind: "house-i", x: 63, z: -40, yaw: -Math.PI / 2 }, { kind: "house-h", x: 47, z: 36, yaw: Math.PI / 2 },
-  { kind: "house-i", x: -70, z: 42, yaw: 0 }, { kind: "house-h", x: -86, z: 12, yaw: Math.PI / 2 }, { kind: "house-i", x: -64, z: -6, yaw: Math.PI },
-  { kind: "house-h", x: -22, z: -66, yaw: 0 },
+  ...([["house-h", 52, -45, 0], ["house-i", 63, -40, -Math.PI / 2], ["house-h", 47, 36, Math.PI / 2], ["house-i", -70, 42, 0], ["house-h", -86, 12, Math.PI / 2],
+    ["house-i", -64, -6, Math.PI], ["house-h", -22, -66, 0]] as const).map(([kind, x, z, yaw]) => { const [X, Z] = sc(x, z); return { kind, x: X, z: Z, yaw }; }),
 ];
+/**
+ * The houses round the ring street, fronts on a circle facing the harbour (so turned any way, not by quarters:
+ * they stand on the flat town ground and need no pads), with lanes out west to the square, north to the windmills
+ * and east to the hamlet.
+ */
+const RING_HOUSES: B[] = (() => {
+  const list: B[] = [], RF = RING_R1 + RING_ST + 0.4, lanes = [Math.PI, NORTH, 0], deg = Math.PI / 180;
+  for (let a = 140 * deg; a < 400 * deg; ) {
+    const kind = nextKind(), [hx, hz] = SIZE[kind]!, w = (hx + 0.6) / RF;
+    if (lanes.some((l) => offA(a + w, l) < (3.2 + hx) / RF)) { a += 1 * deg; kindN--; continue; }
+    const m = a + w, R = RF + hz;
+    if (m + w > 400 * deg) break;
+    list.push({ kind, x: r10(HC.x + Math.cos(m) * R), z: r10(HC.z + Math.sin(m) * R), yaw: Math.atan2(-Math.cos(m), -Math.sin(m)) });
+    a = m + w;
+  }
+  return list;
+})();
 const MILL_R = 2.6;
 
 // ───────────────────────── roads ─────────────────────────
 
 /** dirt roads: town to the windmills and on to the cliffs, the square to the west farms, the ring to the hamlet */
 const ROADS: [number, number][][] = [
-  [[0, 7], [5, -2], [9, -9], [17, -14], [25, -20], [33, -27], [33, -34], [28, -50], [16, -62], [4, -70]],
-  [[-48, 25], [-58, 22], [-68, 14], [-76, 4], [-80, -8], [-74, -26], [-60, -40]],
-  [[23.8, 26], [36, 22], [48, 14], [56, 7.6], [62, 6]],
-  [[33, -27], [42, -28], [52, -34], [62, -36]],
-  [[-58, 22], [-64, 34], [-70, 38]],
+  [[0, HC.z - RING_R1 - RING_ST], [3, -17], [12, -20], [24, -24], [32, -30], [40, -36], [41, -44], sc(28, -50), sc(16, -62), sc(4, -70)],
+  [[PLAZA.x0, FOUNT.z], [-68, 21], sc(-68, 14), sc(-76, 4), sc(-80, -8), sc(-74, -26), sc(-60, -40)],
+  [[HC.x + RING_R1 + RING_ST, HC.z], sc(36, 22), sc(48, 14), sc(56, 7.6), sc(62, 6)],
+  [[32, -30], sc(42, -28), sc(52, -34), sc(62, -36)],
+  [[-68, 21], sc(-64, 34), sc(-70, 38)],
 ];
 /** the cliff path: along the north shore, 7 m in from the edge of the cliffs */
 const CLIFF: [number, number][] = [];
-for (let a = -150; a <= -32; a += 5) { const t = (a * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t), R = coastR(c * 80, s * 80) - 7.5; CLIFF.push([c * R, s * R]); }
+for (let a = -150; a <= -32; a += 5) { const t = (a * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t), R = coastR(c * 80, s * 80) - 7.5 * S; CLIFF.push([c * R, s * R]); }
 ROADS.push(CLIFF);
 type Seg = { a: [number, number]; b: [number, number]; w: number };
 const SEGS: Seg[] = [];
@@ -184,7 +235,7 @@ function natural(x: number, z: number) {
 }
 
 /** the town's level: the quays at 0.6 m, rising gently away from the water */
-const townY = (x: number, z: number) => q(QUAY_Y + Math.min(2.4, Math.max(0, harbourDist(x, z) - 7) * 0.07));
+const townY = (x: number, z: number) => q(QUAY_Y + Math.min(2.4, Math.max(0, harbourDist(x, z) - 9) * 0.07));
 /** 1 in the town, 0 out in the country (and never out at sea) */
 const townMask = (x: number, z: number, e: number) => smooth(30, 22, harbourDist(x, z)) * smooth(-0.5, 2, e);
 
@@ -210,10 +261,25 @@ type Flat = (typeof FLATS)[number];
 const flatTiles = new Tiles<Flat>(), inFlat = new Tiles<Flat>();
 for (const f of FLATS) { flatTiles.add(f.r.x0 - 40, f.r.z0 - 40, f.r.x1 + 40, f.r.z1 + 40, f); inFlat.add(f.r.x0 - f.m, f.r.z0 - f.m, f.r.x1 + f.m, f.r.z1 + f.m, f); }
 
-function level(x: number, z: number) {
+/** the harbour's own levels: the basins, the slips (falling into the water at their feet), the island, the quays */
+function harbourLevel(x: number, z: number): number | null {
   if (harbourWater(x, z)) return BASIN;
+  const r = Math.hypot(x - HC.x, z - HC.z), a = angH(x, z);
+  if (r <= ISLE_R) {
+    if (r < ISLE_IN || offA(a, NORTH) < Math.PI / 8) return QUAY_Y; // the court round the tower, and the way in from the causeway
+    return r > ISLE_R - 0.6 ? 0 : SLIP_Y;
+  }
+  if (inSheds(r, a)) {
+    if (offA(a, NORTH) < Math.PI / 24) return QUAY_Y; // the gateway through the sheds to the causeway (two slips wide)
+    return r < RING_R0 + 0.6 ? 0 : SLIP_Y;
+  }
   if (inR(x, z, QUAYW) || inR(x, z, QUAYE)) return QUAY_Y;
-  if (Math.hypot(x - HC.x, z - HC.z) <= ISLE_R) return QUAY_Y;
+  return null;
+}
+
+function level(x: number, z: number) {
+  const hl = harbourLevel(x, z);
+  if (hl !== null) return hl;
   for (const f of inFlat.at(x, z)) if (inR(x, z, f.r, f.m)) return f.y;
   const e = edge(x, z);
   let h = natural(x, z);
@@ -250,13 +316,14 @@ const G = {
   rockA: hex("#9b958b"), rockB: hex("#878178"), rockC: hex("#aba497"), cliffA: hex("#b08a63"), cliffB: hex("#9d7a57"), cliffC: hex("#c29c72"),
   cobA: hex("#ab9f8b"), cobB: hex("#9c907c"), cobC: hex("#b8ac96"),
   paveA: hex("#d5ccb8"), paveB: hex("#c9bfaa"), quayA: hex("#bcb19b"), quayB: hex("#ada28d"), quayC: hex("#c8bea9"), kerb: hex("#d9d0bc"),
+  slip: hex("#b3a993"), slipB: hex("#a69c86"), slipWet: hex("#7f7a6a"),
   dirt: hex("#cdb58a"), dirtB: hex("#bea57a"), soil: hex("#7a5a3a"), furrow: hex("#654a30"),
   wheat: hex("#d4b45c"), wheatB: hex("#c7a64f"), stubble: hex("#c9b47a"), stubbleB: hex("#b9a46c"), pasture: hex("#7fae4c"), pastureB: hex("#74a345"),
   plough: hex("#8d6a47"), ploughB: hex("#7b5b3c"), vine: hex("#6d8c3e"), vineSoil: hex("#a68a62"),
 };
 const PLOTS = [[G.wheat, G.wheatB], [G.pasture, G.pastureB], [G.plough, G.ploughB], [G.stubble, G.stubbleB], [G.vine, G.vineSoil], [G.pasture, G.lush]] as const;
 /** farmland: the two patchworks of small fields, east and west of the town */
-const FARM_E: Rect = { x0: 26, z0: -62, x1: 78, z1: 46 }, FARM_W: Rect = { x0: -98, z0: -22, x1: -50, z1: 66 };
+const FARM_E: Rect = { x0: 40, z0: -68, x1: 86, z1: 51 }, FARM_W: Rect = { x0: -108, z0: -24, x1: -70, z1: 73 };
 const PW = 13, PD = 10;
 const plotOf = (x: number, z: number) => {
   const F = inR(x, z, FARM_E) ? FARM_E : inR(x, z, FARM_W) ? FARM_W : null;
@@ -271,11 +338,14 @@ export function groundColor(x: number, z: number): RGB {
   const cell = (s: number, seed: number) => hash(Math.floor(x / s), Math.floor(z / s), seed);
   const rH = Math.hypot(x - HC.x, z - HC.z);
   // quays and the harbour's paving: big stones, a kerb along the water
-  if (h >= QUAY_Y - 0.01 && (inR(x, z, QUAYW) || inR(x, z, QUAYE) || rH <= RING_R1 + 3.5 || harbourDist(x, z) < 3.6)) {
-    if (harbourDist(x, z) < 0.3 || (rH > ISLE_R - 0.35 && rH <= ISLE_R) || (rH >= RING_R0 && rH < RING_R0 + 0.3)) return G.kerb;
+  if (h >= QUAY_Y - 0.01 && (rH <= RING_R1 + RING_ST + 0.5 || harbourDist(x, z) < 3.6)) {
+    const onMole = inR(x, z, MOLES);
+    if ((rH > ISLE_R - 0.35 && rH <= ISLE_R) || (rH >= RING_R0 && rH < RING_R0 + 0.3) || (onMole && (Math.abs(x) < TW + 0.3 || z >= MOUTH - 0.3 || Math.abs(x) > TW + QW - 0.3))) return G.kerb;
     const v = hash(Math.floor(x / 0.6), Math.floor(z / 0.4 + (Math.floor(x / 0.6) % 2) * 0.5), 3);
     return v < 0.33 ? G.quayA : v < 0.66 ? G.quayB : G.quayC;
   }
+  // the slips under the sheds: worn stone in bands across, darker where the water washes up them
+  if (h > WATER_Y && h < QUAY_Y - 0.01 && (rH <= ISLE_R || inSheds(rH, angH(x, z)))) return h < 0.1 ? G.slipWet : Math.floor(rH / 0.6) % 2 ? G.slip : G.slipB;
   if (h < WATER_Y) {
     const dep = -h;
     if (harbourWater(x, z)) return G.deep;
@@ -315,7 +385,7 @@ export function groundColor(x: number, z: number): RGB {
 const IN = { soil: [hex("#6e5238"), hex("#644a33")], sand: [hex("#c9b98c")], stone: [hex("#9a907e")], cliff: [G.cliffB, G.cliffA, G.cliffC, G.cliffA], rock: [G.rockB] };
 export function innerOf(x: number, z: number): readonly RGB[] {
   const e = edge(x, z), rk = rocky(z), h = heightAt(x, z);
-  if (harbourWater(x, z) || inR(x, z, QUAYW) || inR(x, z, QUAYE) || Math.hypot(x - HC.x, z - HC.z) < RING_R1 + 4 || townMask(x, z, e) > 0.5) return IN.stone;
+  if (harbourWater(x, z) || inR(x, z, MOLES) || Math.hypot(x - HC.x, z - HC.z) < RING_R1 + RING_ST + 1 || townMask(x, z, e) > 0.5) return IN.stone;
   if (rk > 0.4 && e > -3) return IN.cliff;
   if (h < 0.7 || e < 9) return rk > 0.4 ? IN.rock : IN.sand;
   return IN.soil;
@@ -325,8 +395,8 @@ export function innerOf(x: number, z: number): readonly RGB[] {
 
 /** where a rowboat can be pushed off the south beach, west of the harbour mouth (found on the terrain) */
 const BEACH = (() => {
-  for (let x = -24; x > -70; x -= 1) {
-    const z0 = Math.sqrt(Math.max(0, coastR(x, 95) ** 2 - x * x));
+  for (let x = -TW - QW - 6; x > -80; x -= 1) {
+    const z0 = Math.sqrt(Math.max(0, coastR(x, 95 * S) ** 2 - x * x));
     for (let z = z0 - 12; z < z0 + 4; z += 0.5) if (edge(x, z) < 3 && edge(x, z) > 1 && heightAt(x, z) > 0.05 && heightAt(x, z) < 0.5) return { x: r10(x), z: r10(z), yaw: -Math.PI / 2 }; // (bow out to sea, south: the bow lies along (cos yaw, 0, -sin yaw))
   }
   return { x: -40, z: 88, yaw: -Math.PI / 2 };
@@ -354,44 +424,75 @@ function islandKinds(): Kind[] {
     "house-h": () => medHouse({ seed: 18, hx: 3.255, hz: 2.755, floors: 1, roof: "gable", plaster: MED.white, shutter: MED.shBlue, chimney: true, pots: true }),
     "house-i": () => medHouse({ seed: 19, hx: 3.755, hz: 2.755, floors: 2, roof: "gable", plaster: MED.white, shutter: MED.shGreen, chimney: true }),
     church: medChurch, tower: medTower,
+    "wh-a": () => medWarehouse({ seed: 21, hx: 6.5, hz: 4.0, plaster: MED.ochre }), "wh-b": () => medWarehouse({ seed: 22, hx: 5.5, hz: 4.0, plaster: MED.white }),
   };
   const byKind = new Map<string, Placement[]>();
   BUILDINGS.forEach((b, i) => { const l = byKind.get(b.kind) ?? []; l.push({ x: b.x, y: PADS[i]!.y, z: b.z, yaw: b.yaw }); byKind.set(b.kind, l); });
+  for (const b of RING_HOUSES) { const l = byKind.get(b.kind) ?? []; l.push({ x: b.x, y: QUAY_Y, z: b.z, yaw: b.yaw }); byKind.set(b.kind, l); }
   for (const [k, l] of byKind) add(k, house[k]!(), l);
   const PY = townY(FOUNT.x, FOUNT.z);
   add("fountain", medFountain(), [{ x: FOUNT.x, y: PY, z: FOUNT.z, yaw: 0 }]);
   add("windmill", medWindmill(), MILLS.map((m, i) => ({ x: m.x, y: MILLPADS[i]!.y, z: m.z, yaw: 0.25 + i * 0.4 })));
-  add("bench", bench(), [{ x: -44.5, y: PY, z: 20.6, yaw: 0 }, { x: -37.5, y: PY, z: 20.6, yaw: 0 }, { x: -46.6, y: PY, z: 26, yaw: Math.PI / 2 }, { x: -35.4, y: PY, z: 26, yaw: Math.PI / 2 },
-    { x: -10.6, y: QUAY_Y, z: 58, yaw: Math.PI / 2 }, { x: 10.6, y: QUAY_Y, z: 76, yaw: Math.PI / 2 }, { x: HC.x - 3, y: QUAY_Y, z: HC.z + 4, yaw: 0.6 }]);
+  add("bench", bench(), [{ x: -59.5, y: PY, z: 14.6, yaw: 0 }, { x: -52.5, y: PY, z: 14.6, yaw: 0 }, { x: -61.6, y: PY, z: 20, yaw: Math.PI / 2 }, { x: -50.4, y: PY, z: 20, yaw: Math.PI / 2 },
+    { x: -TW - 2.2, y: QUAY_Y, z: HC.z + 38, yaw: Math.PI / 2 }, { x: TW + 2.2, y: QUAY_Y, z: HC.z + 58, yaw: Math.PI / 2 }, { x: HC.x - 2.9, y: QUAY_Y, z: HC.z + 3.2, yaw: 0.8 }]);
 
-  // the round harbour: the ring of ship sheds (no shed over the channel; a gateway in the north one for the bridge)
-  const sheds: Placement[] = [], gate: Placement[] = [], Rm = (RING_R0 + RING_R1) / 2;
+  // the round harbour (Carthage's plan): seven sectors of the ring of sheds (the eighth is the mouth to the trade
+  // harbour; the north one has the gateway to the causeway), eight round the island (the north one open to it)
+  const ring: Placement[] = [], ringGate: Placement[] = [], isle: Placement[] = [], isleGate: Placement[] = [];
+  const Rm = (RING_R0 + RING_R1) / 2, Im = (ISLE_IN + ISLE_R) / 2, A8 = Math.PI / 4;
   for (let k = 0; k < 8; k++) {
-    const phi = (k * Math.PI) / 4;
-    if (k === 2) continue; // +z: the channel
-    (k === 6 ? gate : sheds).push({ x: HC.x + Math.cos(phi) * Rm, y: QUAY_Y, z: HC.z + Math.sin(phi) * Rm, yaw: -phi });
+    const phi = k * A8, n = offA(phi, NORTH) < 0.1;
+    if (offA(phi, SOUTH) > 0.1) (n ? ringGate : ring).push({ x: HC.x + Math.cos(phi) * Rm, y: QUAY_Y, z: HC.z + Math.sin(phi) * Rm, yaw: -phi });
+    (n ? isleGate : isle).push({ x: HC.x + Math.cos(phi) * Im, y: QUAY_Y, z: HC.z + Math.sin(phi) * Im, yaw: -phi });
   }
-  add("sheds", shipSheds(RING_R0, RING_R1), sheds); add("sheds-gate", shipSheds(RING_R0, RING_R1, true), gate);
-  add("pier", pier(9.2), [{ x: HC.x, y: QUAY_Y - 0.05, z: HC.z - ISLE_R + 0.2, yaw: Math.PI }, { x: -4.5, y: QUAY_Y - 0.05, z: 70, yaw: -Math.PI / 2 }]);
+  const ringO = { rw: RING_R0, rb: RING_R1, span: A8, bays: 6, floor: SLIP_Y - QUAY_Y }, isleO = { rw: ISLE_R, rb: ISLE_IN, span: A8, bays: 2, floor: SLIP_Y - QUAY_Y, h0: 3.0, h1: 4.4 };
+  add("sheds", slipSheds(ringO), ring); add("sheds-gate", slipSheds({ ...ringO, gate: true }), ringGate);
+  add("isle-sheds", slipSheds(isleO), isle); add("isle-sheds-gate", slipSheds({ ...isleO, gate: true }), isleGate);
+  add("causeway", causeway(RING_R0 - ISLE_R + 0.8), [{ x: HC.x, y: QUAY_Y, z: HC.z - ISLE_R + 0.4, yaw: Math.PI }]);
+  // the trade harbour: short jetties out from the quays, the chain across the mouth between the outer towers
+  const JW = [HC.z + 42, HC.z + 64], JE = [HC.z + 52, HC.z + 74];
+  add("pier", pier(4.6), [...JW.map((z) => ({ x: -TW - 0.2, y: QUAY_Y - 0.05, z, yaw: Math.PI / 2 })), ...JE.map((z) => ({ x: TW + 0.2, y: QUAY_Y - 0.05, z, yaw: -Math.PI / 2 }))]);
+  add("chain", harbourChain(2 * TW + 0.4, 1.3), [{ x: 0, y: 1.2, z: MOUTH - 2.2, yaw: 0 }]);
 
-  // boats: in the basins, at the quays, drawn up in the sheds and on the beaches
-  const afloat = (k: string, x: number, z: number, yaw: number) => BOATS.push({ k, at: { x, y: WATER_Y, z, yaw } });
+  // boats: drawn up in the sheds (bow to the water), moored in the basins, and on the beaches
+  const afloat = (k: string, x: number, z: number, yaw: number, scale = 1) => BOATS.push({ k, at: { x, y: WATER_Y, z, yaw, scale } });
   const ashore = (k: string, x: number, z: number, yaw: number) => BOATS.push({ k, at: { x, y: heightAt(x, z) + 0.36, z, yaw } });
-  afloat("boat-a", -6.6, 52, Math.PI / 2 + 0.05); afloat("boat-b", -6.5, 61, Math.PI / 2 - 0.04); afloat("boat-c", 6.6, 56, -Math.PI / 2); afloat("boat-a", 6.5, 66, -Math.PI / 2 + 0.06);
-  afloat("boat-c", -6.4, 80, Math.PI / 2); afloat("boat-b", 6.6, 88, -Math.PI / 2 - 0.05); afloat("boat-a", 0.4, 96, 0.2);
-  for (const [k, deg] of [["boat-b", 200], ["boat-a", 250], ["boat-c", 320], ["boat-b", 350], ["boat-a", 20], ["boat-c", 150]] as const) {
-    const t = (deg * Math.PI) / 180, R = (ISLE_R + RING_R0) / 2 + 1.2;
+  const kinds3 = ["boat-a", "boat-b", "boat-c"];
+  for (const p of ring) for (let i = 0; i < 6; i++) {
+    const t = -p.yaw - A8 / 2 + ((i + 0.5) * A8) / 6, h = hash(Math.round(t * 100), 1, 5);
+    if (h < 0.3) continue; // an empty slip here and there
+    const R = RING_R0 + 2.75;
+    ashore(kinds3[Math.floor(h * 30) % 3]!, HC.x + Math.cos(t) * R, HC.z + Math.sin(t) * R, Math.PI - t);
+  }
+  for (const p of isle) for (let i = 0; i < 2; i++) {
+    const t = -p.yaw - A8 / 2 + ((i + 0.5) * A8) / 2, h = hash(Math.round(t * 100), 2, 5);
+    if (h < 0.25) continue;
+    const R = Im + 0.2;
+    ashore(kinds3[Math.floor(h * 30) % 3]!, HC.x + Math.cos(t) * R, HC.z + Math.sin(t) * R, -t);
+  }
+  for (const [k, deg, R] of [["boat-b", 200, 16], ["boat-a", 330, 15.5], ["boat-c", 40, 17]] as const) {
+    const t = (deg * Math.PI) / 180;
     afloat(k, HC.x + Math.cos(t) * R, HC.z + Math.sin(t) * R, -t + Math.PI / 2);
   }
-  for (const [k, deg] of [["boat-a", 205], ["boat-c", 340], ["boat-b", 0]] as const) { // drawn up in a shed, bow to the water
-    const t = (deg * Math.PI) / 180, R = RING_R0 + 2.4;
-    ashore(k, HC.x + Math.cos(t) * R, HC.z + Math.sin(t) * R, -t + Math.PI);
-  }
+  // along the trade harbour's quays (two big merchantmen among them) and beside the jetties
+  const zq = HC.z + 34;
+  afloat("boat-a", -TW + 1.2, zq + 2, Math.PI / 2); afloat("boat-c", -TW + 1.5, JW[0]! + 8, Math.PI / 2 + 0.03, 1.6); afloat("boat-b", -TW + 1.2, JW[1]! + 7, Math.PI / 2 - 0.04);
+  afloat("boat-c", TW - 1.2, zq + 4, -Math.PI / 2); afloat("boat-b", TW - 1.5, JE[0]! + 10, -Math.PI / 2 + 0.03, 1.6); afloat("boat-a", TW - 1.2, JE[1]! + 8, -Math.PI / 2);
+  afloat("boat-b", -TW + 2.6, JW[0]! + 1.9, 0); afloat("boat-a", -TW + 2.6, JW[1]! - 1.9, 0.04); afloat("boat-c", TW - 2.6, JE[0]! - 1.9, Math.PI); afloat("boat-b", TW - 2.6, JE[1]! + 2.1, Math.PI - 0.05);
+  afloat("boat-a", 0.6, MOUTH - 9, 0.25);
   ashore("boat-b", BEACH.x - 4, BEACH.z - 1.5, 1.2); ashore("boat-c", BEACH.x + 5, BEACH.z - 0.5, 1.9);
   for (const z of [-4, 6]) { const x = BAY.x - BAY.r - 2.5; ashore(z < 0 ? "boat-a" : "boat-c", x, BAY.z + z, z * 0.05); }
   const paint: Record<string, RGB> = { "boat-a": hex("#2f6fa8"), "boat-b": hex("#3b7d5c"), "boat-c": hex("#e0b43c") };
   for (const k of ["boat-a", "boat-b", "boat-c"]) add(k, boat(61 + Object.keys(paint).indexOf(k), paint[k]!), BOATS.filter((b) => b.k === k).map((b) => b.at));
-  add("barrel", barrel(), [at(-11.2, 47.5), at(-11.8, 48.1, 0.7), at(11.4, 61.0, 0.3), at(11.9, 61.6), at(-11.6, 84.0, 1.1), at(HC.x + 2.4, HC.z - 3.0), at(-29.6, 47.4)]);
+  // cargo and barrels on the quays, by the warehouse doors
+  const cg: Placement[] = [], bar: Placement[] = [];
+  for (const w of BUILDINGS) if (w.kind.startsWith("wh-")) {
+    const side = Math.sign(w.x), fx = w.x - side * (SIZE[w.kind]![1] + 1.6), r = hash(Math.round(w.z), 3, 7);
+    cg.push({ x: fx, y: QUAY_Y, z: w.z + (r - 0.5) * 4, yaw: side > 0 ? 0 : Math.PI });
+    bar.push(at(fx - side * 0.3, w.z + 3.6 + r, r * 6), at(fx, w.z + 4.3 + r, 1 + r));
+  }
+  add("cargo", cargo(31), cg);
+  add("barrel", barrel(), [...bar, at(HC.x + 2.4, HC.z - 3.0), at(HC.x + 3.0, HC.z - 2.4, 0.8), at(COOK.x0 + 0.6, COOK.z0 - 0.6)]);
 
   // nature: keep clear of the town, the square, roads, fields, beaches and each other
   const busy = (x: number, z: number, m: number) => townMask(x, z, edge(x, z)) > 0.05 || FLATS.some((f) => inR(x, z, f.r, f.m + m)) || roadDist(x, z) < 0.8 + m * 0.5;
@@ -429,18 +530,18 @@ function islandKinds(): Kind[] {
       put(cyp[Math.floor(cr() * 2)]!, x, z, 1.4, 0.9 + cr() * 0.2, cr() * 6);
     }
   }
-  for (const [x, z] of [[-30.4, 9.2], [-51, 14], [-51, 30]] as const) put(cyp[0]!, x, z, 1.4, 1, 1);
+  for (const [x, z] of [[-45.4, 3.2], [-66, 8], [-66, 24]] as const) put(cyp[0]!, x, z, 1.4, 1, 1);
   add("cypress-a", cypress(81), cyp[0]!); add("cypress-b", cypress(82, 1.15), cyp[1]!);
 
   // the wooded hill: spruces and birches up top, stone pines round its foot
   const spr: Placement[][] = [[], [], []], bir: Placement[][] = [[], [], []], pin: Placement[][] = [[], [], []], olv: Placement[][] = [[], [], []];
-  scatter(spr, 46, 3000, disc(HILL.x, HILL.z, 24), 2.8, 0.5, [0.8, 1.1], 74);
-  scatter(bir, 22, 2000, disc(HILL.x + 14, HILL.z + 10, 16), 2.4, 0.5, [0.85, 1.15], 73);
-  scatter(pin, 26, 3000, disc(HILL.x, HILL.z, 40), 6.5, 2, [0.85, 1.15], 75, (x, z) => Math.hypot(x - HILL.x, z - HILL.z) > 20);
+  scatter(spr, 50, 3000, disc(HILL.x, HILL.z, 26), 2.8, 0.5, [0.8, 1.1], 74);
+  scatter(bir, 22, 2000, disc(HILL.x + 15, HILL.z + 11, 18), 2.4, 0.5, [0.85, 1.15], 73);
+  scatter(pin, 26, 3000, disc(HILL.x, HILL.z, 44), 6.5, 2, [0.85, 1.15], 75, (x, z) => Math.hypot(x - HILL.x, z - HILL.z) > 22);
   // stone pines dotted over the rest of the island, olive groves on the south-west slopes and round the hamlet
   scatter(pin, 60, 6000, anywhere, 7, 2.5, [0.85, 1.15], 76);
-  scatter(olv, 40, 3000, disc(-58, 58, 22), 3.2, 1.5, [0.9, 1.2], 72);
-  scatter(olv, 58, 2000, disc(66, -2, 22), 3.2, 1.5, [0.9, 1.2], 78, (x, z) => edge(x, z) > 8);
+  scatter(olv, 40, 3000, disc(-58 * S, 58 * S, 24), 3.2, 1.5, [0.9, 1.2], 72);
+  scatter(olv, 58, 2000, disc(66 * S, -2 * S, 24), 3.2, 1.5, [0.9, 1.2], 78, (x, z) => edge(x, z) > 8);
   spr.forEach((l, i) => add(`spruce-${i}`, spruce(141 + i, 0.9 + i * 0.1), l));
   bir.forEach((l, i) => add(`birch-${i}`, birch(131 + i, i + 1), l));
   pin.forEach((l, i) => add(`pine-${i}`, stonePine(151 + i), l));
@@ -497,7 +598,7 @@ function islandKinds(): Kind[] {
     mtiles.add(x, z, x, z, [x, z]); mead[Math.floor(mr() * 6)]!.push(at(x, z, Math.floor(mr() * 4) * (Math.PI / 2))); nm++;
   };
   for (const [x, z] of CLIFF) for (let k = 0; k < 6; k++) meadow(x + (mr() - 0.5) * 12, z + (mr() - 0.5) * 12);
-  for (let x = -90; x < 90 && nm < 300; x += 2) for (let z = -90; z < 80 && nm < 300; z += 2) if (noise(x * 0.09, z * 0.09, 51) > 0.64) meadow(x, z);
+  for (let x = -100; x < 100 && nm < 300; x += 2) for (let z = -100; z < 88 && nm < 300; z += 2) if (noise(x * 0.09, z * 0.09, 51) > 0.64) meadow(x, z);
   mead.forEach((l, i) => add("meadow", meadowPatch(4000 + i * 13, 4000 + i * 29, () => true), l));
   return smoothKinds(kinds);
 }
@@ -510,7 +611,7 @@ export const islandScene: Scene = {
   name: "island", label: "island",
   half: HALF, haze: 0.35, ymin: -2.4, ymax: 28.0, waterY: WATER_Y,
   heightAt, groundColor, innerOf, kinds: () => KINDS,
-  // the AO grid spans the whole 232 m world: at 40 cm it is 27 MB, at 20 cm it would be eight times that
+  // the AO grid spans the whole 256 m world: at 40 cm it is 33 MB, at 20 cm it would be eight times that
   aoCell: 0.4,
   // ... and it opens on the 20 cm grid: at 10 cm the ground alone is ~190 MB of cells and takes three times as long to build
   floor: 0.2,
@@ -518,7 +619,7 @@ export const islandScene: Scene = {
   pools: [[FOUNT.x - FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + 0.1, FOUNT.z - FOUNTAIN.r, FOUNT.x + FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + FOUNTAIN.water, FOUNT.z + FOUNTAIN.r, 1]],
   sea: { floorY: FLOOR_Y, floor: G.deepest, wade: 1.15 },
   dry: BOATS.filter((b) => b.at.y === WATER_Y).flatMap((b) => boatDry(b.at)),
-  bikes: [{ x: -10.6, y: QUAY_Y, z: 61.5, yaw: 0 }, { x: 54.6, y: 0, z: 7.8, yaw: Math.PI / 2 }].map((b) => ({ ...b, y: heightAt(b.x, b.z) })),
-  spawn: { x: -10.4, y: 0.8, z: 66, yaw: 0, pitch: -0.12 },
-  orbit: { yaw: 0.5, pitch: 0.78, dist: 235, tx: 0, tz: 8 },
+  bikes: [{ x: -TW - 2.4, y: QUAY_Y, z: HC.z + 47, yaw: 0 }, { x: 60, y: 0, z: 8.6, yaw: Math.PI / 2 }].map((b) => ({ ...b, y: heightAt(b.x, b.z) })),
+  spawn: { x: -TW - 2.2, y: 0.8, z: HC.z + 50, yaw: 0, pitch: -0.12 },
+  orbit: { yaw: 0.5, pitch: 0.78, dist: 260, tx: 0, tz: 8 },
 };
