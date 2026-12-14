@@ -4,8 +4,13 @@
  * `yaw` the engine's way: the bow lies along (cos yaw, 0, −sin yaw)). The island scene reserves these places and
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
+import type { BoatSpec } from "./boat";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
-export type Layout = { garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number } };
+export type Layout = {
+  garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
+  /** boats moored afloat that you can take out (game/boat.ts), and the harbour's middle (a fish school lives there) */
+  moorings?: BoatSpec[]; harbour?: { x: number; z: number };
+};
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
  * south-west beach with its bow to the south */

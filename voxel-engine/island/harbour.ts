@@ -35,7 +35,7 @@ export function pier(len = 8): Part[] {
  * the waterline, white, then a coloured top strake), ribs, a gunwale, floorboards, three thwarts, two oars and a
  * heap of net.
  */
-export function boat(seed: number, top: RGB): Part[] {
+export function boat(seed: number, top: RGB, o: { oars?: boolean; net?: boolean } = {}): Part[] {
   const r = rng(seed), t = new Tris(2, true), Lh = 2.3, N = 16;
   const beam = (x: number) => 0.8 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / Lh, 2.2)), 0.55);
   const ys = [-0.3, -0.1, 0.1, 0.28, 0.46], cols = [H.antifoul, H.hullWhite, H.hullWhite, top];
@@ -68,8 +68,8 @@ export function boat(seed: number, top: RGB): Part[] {
   t.box(-1.6, -0.29, -0.3, 1.6, -0.26, 0.3, H.inside);
   for (const x of [-1.1, 0.2, 1.3]) { const w = half(x, 0.22) - 0.03; t.box(x - 0.13, 0.19, -w, x + 0.13, 0.23, w, H.inside); }
   // two oars along the thwarts, a heap of net
-  for (const z of [-0.18, 0.18]) { t.box(-1.4, 0.24, z - 0.025, 1.45, 0.27, z + 0.025, H.joist); t.box(1.1, 0.235, z - 0.07, 1.45, 0.255, z + 0.07, H.joist); }
-  t.ellipsoid(-1.55 + r() * 0.2, -0.2, 0, 0.42, 0.18, 0.28, r(), 8, (lat) => (lat < 0.5 ? H.net : H.rope));
+  if (o.oars !== false) for (const z of [-0.18, 0.18]) { t.box(-1.4, 0.24, z - 0.025, 1.45, 0.27, z + 0.025, H.joist); t.box(1.1, 0.235, z - 0.07, 1.45, 0.255, z + 0.07, H.joist); }
+  if (o.net !== false) t.ellipsoid(-1.55 + r() * 0.2, -0.2, 0, 0.42, 0.18, 0.28, r(), 8, (lat) => (lat < 0.5 ? H.net : H.rope));
   cullCovered(t);
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }

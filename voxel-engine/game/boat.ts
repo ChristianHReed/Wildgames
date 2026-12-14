@@ -1,43 +1,92 @@
 /**
- * The rowboat you launch from the beach: the harbour's fishing boat (island/harbour.ts `boat`, real strakes, ribs,
- * thwarts and oars) drawn as a moving mesh. It starts hauled up on the sand on three roller logs, bow to the sea.
- * Pushing it from behind rolls it down the beach (the logs turn under it) until it floats; then you climb in and
- * row with the move stick. It bobs and leans on the water, stops at the shore and the pier, and you climb out
- * onto whatever land or deck is next to it.
+ * Boats you can take out: the rowboat you launch from the beach, every boat moored in the harbours, and the sailing
+ * ones (a one-sail dinghy by the west quay, the two big merchantmen). They all use the harbour's hull
+ * (island/harbour.ts `boat`: real strakes, ribs and thwarts), scaled, and are drawn by the game as moving meshes.
+ *
+ * - Rowing (`rig` "oars"): the move stick pulls on the oars (up: forward, down: back water) and turns the boat.
+ * - Sailing ("dinghy", "sail"): the stick's up/down hauls the sail in or lets it fly, left/right is the tiller.
+ *   The wind (game.ts `Wind`) drives the boat by how far off the wind it points: nothing head to wind ("in irons":
+ *   the sail flaps), fastest across it (a beam reach), a little slower running before it. The boom swings out
+ *   to leeward on its own and the boat heels with the pressure.
+ *
+ * The beach rowboat starts hauled up on three roller logs, bow to the sea: push it from behind and it rolls down
+ * the beach until it floats. Afloat, a boat stops on shoals and against quays and piers (never further onto a
+ * shoal, always off one), and may go far past the edge of the world: the sea runs on to the horizon.
  *
  * Frames: the boat's own +x is its bow, y = 0 its waterline (as harbour.ts builds it). `yaw` turns it the engine's
  * way: own +x lies along (cos yaw, 0, −sin yaw) in the world.
  */
-import { Tris } from "../farm/farm-scene";
+import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import type { World } from "../farm/world";
 import { boat } from "../island/harbour";
-import { roller } from "./models";
+import { roller, put } from "./models";
 
 type RGB = readonly [number, number, number];
-const LH = 2.3, KEEL = 0.4, ROLL_R = 0.12;
-/** the hull's half beam at x (harbour.ts `beam`, kept in step with it) */
-const beam = (x: number) => 0.8 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / LH, 2.2)), 0.55);
-/** the seat: the stern thwart, facing the bow; the eye above it */
-const SEAT = { x: -1.1, eye: 1.02 };
+export type Rig = "oars" | "sail" | "dinghy";
+const LH0 = 2.3, KEEL0 = 0.4, ROLL_R = 0.12;
+/** how far past the edge of the world a boat may go (the sea is drawn out to the horizon) */
+export const OPEN_SEA = 260;
+/** the hull's half beam at x (harbour.ts `beam`, kept in step with it), for a hull of half length LH0 */
+const beam0 = (x: number) => 0.8 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / LH0, 2.2)), 0.55);
+const SAIL: Record<Exclude<Rig, "oars">, RGB[]> = { dinghy: [hex("#f3eee2"), hex("#e8e1d0")], sail: [hex("#efe2c4"), hex("#b8432f")] };
+const SPAR = hex("#8a6440"), SPAR_B = hex("#6e4f33");
+const sstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export class Rowboat {
+/** the wind over the sea: the way it blows toward (unit, level) and how strong (0..1) */
+export type Wind = { x: number; z: number; k: number };
+
+export type BoatSpec = { x: number; z: number; yaw: number; scale?: number; seed?: number; paint: RGB; rig: Rig; beached?: boolean };
+
+export class Boat {
   x: number; z: number; y: number; yaw: number; pitch = 0; roll = 0;
+  readonly k: number; readonly rig: Rig; readonly LH: number;
   /** along the launch line while on the rollers (metres pushed) */
   pushed = 0;
-  afloat = false;
+  afloat: boolean;
   speed = 0; turn = 0;
+  /** the boom (or yard) off the centreline (radians, + to port), how full the sail is (0 flapping .. 1), and the
+   * sheet (how far the sail is hauled in by the stick, 0..1) */
+  boom = 0; full = 0; sheet = 0;
+  /** head to wind (read by the game to say "in irons") */
+  irons = false;
+  /** moved since it was last drawn into the moored boats' mesh */
+  stirred = false;
   private start: { x: number; z: number };
   private hull: number[];
-  private rollers = [-1.3, 0.1, 1.5];
+  private rollers: number[] | null;
   private bump = 0;
-  constructor(private scene: Scene, at: { x: number; z: number; yaw: number }, colour: RGB) {
-    this.x = at.x; this.z = at.z; this.yaw = at.yaw; this.start = { x: at.x, z: at.z };
-    const p = boat(64, colour)[0]!, keep: number[] = [];
-    for (let i = 0, k = 0; i < p.tris.length; i += 18, k++) if (!p.hid?.[k]) keep.push(...p.tris.slice(i, i + 18));
+  constructor(private scene: Scene, s: BoatSpec) {
+    this.k = s.scale ?? (s.rig === "dinghy" ? 0.74 : 1); this.rig = s.rig; this.LH = LH0 * this.k;
+    this.x = s.x; this.z = s.z; this.yaw = s.yaw; this.start = { x: s.x, z: s.z };
+    const p = boat(s.seed ?? 64, s.paint, { oars: s.rig === "oars", net: s.rig !== "dinghy" })[0]!, keep: number[] = [], k = this.k;
+    for (let i = 0, f = 0; i < p.tris.length; i += 18, f++) if (!p.hid?.[f]) for (let j = i; j < i + 18; j += 6) keep.push(p.tris[j]! * k, p.tris[j + 1]! * k, p.tris[j + 2]! * k, p.tris[j + 3]!, p.tris[j + 4]!, p.tris[j + 5]!);
+    if (s.rig !== "oars") this.fittings(keep);
     this.hull = keep;
-    this.y = 0; this.settle();
+    this.rollers = s.beached ? [-1.3, 0.1, 1.5] : null;
+    this.afloat = !s.beached;
+    this.y = scene.waterY;
+    if (s.beached) this.settle();
   }
+  get sails() { return this.rig !== "oars"; }
+  /** the mast: how far forward, its top, the boom's height and length (metres, the boat's frame) */
+  private get mast() {
+    return this.rig === "dinghy" ? { x: 0.55, top: 4.6, boomY: 1.45, boom: 2.05 } : { x: 0.45 * this.k, top: 6.6, boomY: 5.6, boom: 1.6 };
+  }
+  /** the mast (fixed), a tiller and rudder on the dinghy */
+  private fittings(out: number[]) {
+    const t = new Tris(), m = this.mast;
+    t.cylinder("y", m.x, (m.top - 0.25) / 2, 0, this.rig === "dinghy" ? 0.04 : 0.08, m.top + 0.25, 6, SPAR, SPAR_B);
+    if (this.rig === "dinghy") {
+      t.box(-this.LH - 0.05, -0.45, -0.025, -this.LH + 0.12, 0.35, 0.025, SPAR_B); // rudder
+      t.box(-this.LH + 0.05, 0.34, -0.02, -this.LH + 0.9, 0.38, 0.02, SPAR); // tiller
+      t.box(m.x - 0.25, -0.55, -0.02, m.x + 0.1, -0.25, 0.02, SPAR_B); // centreboard
+    } else for (const sg of [-1, 1]) for (let i = 0; i < 3; i++) { // shrouds: thin lines from the masthead to the gunwale
+      rod(t, [m.x, m.top - 0.3, 0], [m.x - 0.4 - i * 0.3, 0.62 * this.k, sg * 0.62 * this.k], 0.008, SPAR_B);
+    }
+    out.push(...t.a);
+  }
+
   /** the bow's direction on the ground */
   get fwd() { return [Math.cos(this.yaw), -Math.sin(this.yaw)] as const; }
   private at(lx: number, lz = 0) { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.x + lx * c + lz * s, this.z - lx * s + lz * c] as const; }
@@ -46,15 +95,15 @@ export class Rowboat {
   /** on the beach: sit on the rollers, nose following the ground; it floats once the water carries it */
   private settle() {
     if (this.afloat) return;
-    const hb = this.ground(LH - 0.4), hs = this.ground(-LH + 0.4), hm = this.ground(0);
-    const yg = Math.max((hb + hs) / 2, hm - 0.1) + KEEL + ROLL_R * 2;
+    const LH = this.LH, hb = this.ground(LH - 0.4), hs = this.ground(-LH + 0.4), hm = this.ground(0);
+    const yg = Math.max((hb + hs) / 2, hm - 0.1) + KEEL0 * this.k + ROLL_R * 2;
     const wy = this.scene.waterY;
     if (yg <= wy) { this.afloat = true; this.y = wy; this.pitch = 0; return; }
     this.y = yg; this.pitch = Math.atan2(hb - hs, 2 * (LH - 0.4));
   }
 
   /** where you stand to push it: behind the stern */
-  get stern() { return this.at(-LH - 0.5); }
+  get stern() { return this.at(-this.LH - 0.5); }
   /** push it this far toward the sea (on the rollers); returns how far it really went */
   push(d: number) {
     if (this.afloat) return 0;
@@ -67,44 +116,90 @@ export class Rowboat {
 
   /** the boat's grip on the shore: the highest ground under its keel and sides */
   private shoal() {
-    let h = -Infinity;
-    for (const [lx, lz] of [[LH - 0.15, 0], [-LH + 0.15, 0], [0, 0.72], [0, -0.72], [1.2, 0.5], [1.2, -0.5], [-1.2, 0.5], [-1.2, -0.5]] as const) h = Math.max(h, this.ground(lx, lz));
+    let h = -Infinity; const L = this.LH, k = this.k;
+    for (const [lx, lz] of [[L - 0.15 * k, 0], [-L + 0.15 * k, 0], [0, 0.72 * k], [0, -0.72 * k], [1.2 * k, 0.5 * k], [1.2 * k, -0.5 * k], [-1.2 * k, 0.5 * k], [-1.2 * k, -0.5 * k]] as const) h = Math.max(h, this.ground(lx, lz));
     return h;
   }
   /** is anything solid (the pier's piles, the quay) in the hull's way at its waterline? */
   private blocked(w: World) {
-    for (const [lx, lz] of [[LH, 0], [-LH, 0], [0, 0.8], [0, -0.8], [1.4, 0.6], [1.4, -0.6], [-1.4, 0.6], [-1.4, -0.6]] as const) {
+    const L = this.LH, k = this.k;
+    for (const [lx, lz] of [[L, 0], [-L, 0], [0, 0.8 * k], [0, -0.8 * k], [1.4 * k, 0.6 * k], [1.4 * k, -0.6 * k], [-1.4 * k, 0.6 * k], [-1.4 * k, -0.6 * k]] as const) {
       const [x, z] = this.at(lx, lz);
       if (w.solid(x, this.scene.waterY + 0.15, z)) return true;
     }
     return false;
   }
+  /** has it just moved closer to a boat it is touching? (it may always move away) */
+  private touches(others: readonly Boat[], wx: number, wz: number) {
+    for (const o of others) {
+      if (o === this || !o.afloat) continue;
+      const d = Math.hypot(o.x - this.x, o.z - this.z);
+      if (d < (o.LH + this.LH) * 0.55 && d < Math.hypot(o.x - wx, o.z - wz)) return o;
+    }
+    return null;
+  }
 
-  /** row: `fwd` and `right` from the move stick (−1..1). Returns how much it turned (to turn the rower's view with it) */
-  row(dt: number, fwd: number, right: number, w: World, t: number) {
+  /**
+   * Steer it for a frame: `fwd` and `right` from the move stick (−1..1). Rowing: pull and turn. Sailing: haul the
+   * sheet in (up) or let it fly (down), steer with the tiller. Returns how much it turned (to turn the view with it).
+   */
+  drive(dt: number, fwd: number, right: number, w: World, t: number, wind: Wind, others: readonly Boat[] = []) {
     if (!this.afloat) return 0;
-    this.speed += fwd * 1.8 * dt; this.speed *= Math.exp(-dt * 0.7); this.speed = Math.max(-1.2, Math.min(2.8, this.speed));
-    const want = -right * (0.5 + 0.25 * Math.min(1, Math.abs(this.speed))); // it turns standing still too (one oar back)
-    this.turn += (want - this.turn) * Math.min(1, dt * 3);
-    const was = { x: this.x, z: this.z, yaw: this.yaw }, h0 = this.shoal(), lim = this.scene.waterY - KEEL + 0.02;
+    const was = { x: this.x, z: this.z, yaw: this.yaw }, h0 = this.shoal(), lim = this.scene.waterY - KEEL0 * this.k + 0.02;
+    let heel = 0;
+    if (!this.sails) {
+      this.speed += fwd * 1.8 * dt; this.speed *= Math.exp(-dt * 0.7); this.speed = Math.max(-1.2, Math.min(2.8, this.speed));
+      const want = -right * (0.5 + 0.25 * Math.min(1, Math.abs(this.speed))); // it turns standing still too (one oar back)
+      this.turn += (want - this.turn) * Math.min(1, dt * 3);
+    } else {
+      const [hx, hz] = this.fwd;
+      // how far off the wind it points: 0 head to wind, pi running before it; which side the wind comes over
+      const off = Math.acos(Math.max(-1, Math.min(1, -(hx * wind.x + hz * wind.z)))), side = Math.sign(hx * wind.z - hz * wind.x) || 1;
+      this.sheet += (Math.max(0, fwd) > 0.2 ? 1 : fwd < -0.2 ? -1 : 0) * dt * 1.2; this.sheet = Math.max(0, Math.min(1, this.sheet));
+      const drive = sstep(0.62, 1.45, off) * (1 - 0.18 * sstep(2.3, Math.PI, off));
+      this.irons = off < 0.7;
+      const top = (this.rig === "dinghy" ? 4.4 : 3.4) * (0.55 + 0.45 * wind.k), want = top * drive * this.sheet;
+      this.speed += (want - this.speed) * Math.min(1, dt * (want > this.speed ? 0.45 : 0.3));
+      if (this.irons) this.speed = Math.max(-0.4, this.speed - dt * 0.25); // pushed back a little, head to wind
+      const steer = 0.22 + 0.4 * Math.min(1, Math.abs(this.speed) / 2);
+      this.turn += (-right * steer - this.turn) * Math.min(1, dt * 2.5);
+      // the boom: let out to leeward by how far off the wind it is (and how far the sheet is eased), flapping when
+      // head to wind or let fly
+      // (a square sail's yard is braced round less: square across running before the wind, ~45 degrees on a reach)
+      const out = this.rig === "dinghy" ? Math.min(1.35, Math.max(0.12, off * 0.55)) * (1.25 - 0.25 * this.sheet) : Math.min(0.95, Math.max(0.05, (Math.PI - off) * 0.5 + 0.05));
+      this.full += ((this.irons || this.sheet < 0.08 ? 0 : 1) - this.full) * Math.min(1, dt * 2);
+      const flap = (1 - this.full) * 0.12 * Math.sin(t * 9);
+      this.boom += (side * out + flap - this.boom) * Math.min(1, dt * 2.5);
+      heel = side * this.full * this.sheet * drive * (0.1 + 0.08 * wind.k) * (1 - 0.6 * sstep(2.2, 3, off));
+    }
     this.yaw += this.turn * dt;
     const [fx, fz] = this.fwd;
     this.x += fx * this.speed * dt; this.z += fz * this.speed * dt;
     const h1 = this.shoal();
-    // it may always move off a shoal, never further onto one; the pier and the quay stop it
-    if ((h1 > lim && h1 > h0 - 1e-4) || this.blocked(w)) {
+    // it may always move off a shoal, never further onto one; the pier, the quay and other boats stop it
+    if ((h1 > lim && h1 > h0 + 1e-4) || this.blocked(w) || this.touches(others, was.x, was.z)) {
       Object.assign(this, was);
       if (Math.abs(this.speed) > 0.4) this.bump = 1;
       this.speed *= -0.25; this.turn *= 0.3;
     }
-    const half = this.scene.half - 3; // the edge of the world
+    const half = this.scene.half + OPEN_SEA; // the open sea runs on past the edge of the world
     this.x = Math.max(-half, Math.min(half, this.x)); this.z = Math.max(-half, Math.min(half, this.z));
     this.y = this.scene.waterY + 0.025 * Math.sin(t * 1.3) - 0.03;
-    this.roll = 0.035 * Math.sin(t * 0.9) + this.turn * this.speed * 0.04;
+    this.roll += (0.035 * Math.sin(t * 0.9) + this.turn * this.speed * 0.04 + heel - this.roll) * Math.min(1, dt * 3);
     this.pitch = 0.018 * Math.sin(t * 1.1 + 1) - this.speed * 0.008;
+    if (Math.abs(this.speed) > 0.02 || this.yaw !== was.yaw) this.stirred = true;
     return this.yaw - was.yaw;
   }
-  /** did it just knock into the shore (read once) */
+  /** no one aboard: it drifts to a stop and the sail flaps loose */
+  drift(dt: number, w: World, t: number, wind: Wind, others: readonly Boat[]) {
+    if (!this.afloat || (!this.stirred && this.pushed === 0)) return;
+    this.sheet = 0;
+    this.drive(dt, 0, 0, w, t, wind, others);
+    this.speed *= Math.exp(-dt * 0.8); this.turn *= Math.exp(-dt * 2);
+  }
+  /** still enough to rest with the moored boats (drawn once, rocked by the swell on the GPU) */
+  get resting() { return this.afloat && Math.abs(this.speed) < 0.03 && Math.abs(this.turn) < 0.01 && Math.abs(this.boom) < 0.2; }
+  /** did it just knock into something (read once) */
   knocked() { const b = this.bump; this.bump = 0; return b > 0; }
 
   /** a point of the boat's own frame in the world (pitch and roll included) */
@@ -115,17 +210,48 @@ export class Rowboat {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     return [this.x + x1 * c + z2 * s, this.y + y2, this.z - x1 * s + z2 * c];
   }
-  /** the rower's eye, and the yaw that looks at the bow */
-  get eye() { return this.world(SEAT.x, SEAT.eye, 0); }
+  /** where you sit: the stern thwart facing the bow (the helm, on a sailing boat); the eye above it */
+  get eye() { return this.rig === "dinghy" ? this.world(-1.0, 1.0, 0.25) : this.world(-1.1 * this.k, 1.02 * Math.max(1, this.k * 0.9), 0); }
   get faceBow() { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return Math.atan2(-c, s); }
   /** the deepest water round it (for what bites) */
   depth() { return this.scene.waterY - this.ground(0); }
 
-  /** the hull and (on the beach) its rollers, as 7-float vertices */
-  mesh(out: number[]) {
-    const h = this.hull;
+  /** the boat in its own frame: hull, rig and sail (6-float vertices) */
+  private local(t: number) {
+    if (!this.sails) return this.hull;
+    const out = this.hull.slice(), tr = new Tris(), m = this.mast, cb = Math.cos(this.boom), sb = Math.sin(this.boom);
+    const [c0, c1] = SAIL[this.rig === "dinghy" ? "dinghy" : "sail"];
+    const draft = 0.12 + 0.1 * this.full, flap = (1 - this.full) * 0.18, n = this.rig === "dinghy" ? 5 : 4;
+    // the sail's surface: u across (luff to leech), v up; it bellies out to leeward and ripples when it flaps
+    const bulge = (u: number, v: number) => Math.sin(Math.PI * u) * (draft * (this.boom >= 0 ? 1 : -1) * this.full + flap * Math.sin(t * 11 + u * 7 + v * 3));
+    let P: (u: number, v: number) => number[];
+    if (this.rig === "dinghy") { // a tall three-cornered mainsail on the mast and boom
+      tr.obox([m.x - (m.boom / 2) * cb, m.boomY, (m.boom / 2) * sb], [cb, 0, -sb], [0, 1, 0], [sb, 0, cb], [m.boom / 2, 0.03, 0.03], SPAR);
+      P = (u, v) => { const L = m.boom * u * (1 - v), b = bulge(u, v) * (1 - v); return [m.x - L * cb + b * sb, m.boomY + 0.05 + v * (m.top - m.boomY - 0.2), L * sb + b * cb]; };
+    } else { // a square sail hung from a yard across the mast
+      const W = 2.2 * this.k * 0.8, H = m.boomY - 1.3;
+      tr.obox([m.x, m.boomY, 0], [sb, 0, cb], [0, 1, 0], [cb, 0, -sb], [W + 0.15, 0.05, 0.05], SPAR);
+      // (it bellies out forward, before the wind)
+      const sq = (u: number, v: number) => Math.sin(Math.PI * u) * (draft * this.full + flap * Math.sin(t * 11 + u * 7 + v * 3)) * 2.4 * Math.sin(Math.PI * (0.15 + 0.85 * v));
+      P = (u, v) => { const a = (u - 0.5) * 2 * W, b = sq(u, v), y = m.boomY - 0.08 - v * H; return [m.x + a * sb + b * cb, y, a * cb - b * sb]; };
+    }
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const q = [P(i / n, j / n), P((i + 1) / n, j / n), P((i + 1) / n, (j + 1) / n), P(i / n, (j + 1) / n)] as [number, number, number][];
+      const col = this.rig !== "dinghy" && j % 2 ? c1! : c0!;
+      tr.tri(q[0]!, q[1]!, q[2]!, col); tr.tri(q[0]!, q[2]!, q[3]!, col); tr.tri(q[0]!, q[2]!, q[1]!, col); tr.tri(q[0]!, q[3]!, q[2]!, col); // both sides
+    }
+    for (let i = 0; i < tr.a.length; i++) out.push(tr.a[i]!);
+    return out;
+  }
+
+  /** the boat as 7-float vertices, as it is now */
+  mesh(out: number[], t: number) {
+    const h = this.local(t);
     for (let i = 0; i < h.length; i += 6) { const p = this.world(h[i]!, h[i + 1]!, h[i + 2]!); out.push(p[0]!, p[1]!, p[2]!, h[i + 3]!, h[i + 4]!, h[i + 5]!, 41); }
-    if (this.pushed < 9) { // the rollers: they roll at half the boat's speed and stay where the water takes the boat
+  }
+  /** the roller logs on the beach (left where the water took the boat off them) */
+  rollerMesh(out: number[]) {
+    if (this.rollers && this.pushed < 9) { // the rollers: they roll at half the boat's speed and stay where the water takes the boat
       const t = new Tris(), c = Math.cos(this.yaw), s = Math.sin(this.yaw);
       for (const r0 of this.rollers) {
         const along = Math.min(r0 + this.pushed / 2, r0 + 3.5), wx = this.start.x + Math.cos(this.yaw) * along, wz = this.start.z - Math.sin(this.yaw) * along;
@@ -136,21 +262,28 @@ export class Rowboat {
       }
     }
   }
+  /** resting on the water: level, at the water line, rocked by the swell on the GPU (alpha 77) */
+  restMesh(out: number[]) {
+    this.pitch = 0; this.roll = 0; this.y = this.scene.waterY; this.boom = 0; this.full = 0; this.stirred = false;
+    put(this.local(0), this.x, this.y, this.z, this.yaw, out, 77);
+  }
   /** the water inside the hull, as a depth-only lid just over the waterline (so the sea is not drawn in the boat) */
-  dry(out: number[]) {
+  dry(out: number[], level = false) {
     if (!this.afloat) return;
-    const N = 14, y = 0.1, at = (k: number) => -LH + 0.1 + ((2 * LH - 0.2) * k) / N;
-    for (let k = 0; k < N; k++) {
-      const x0 = at(k), x1 = at(k + 1), w0 = beam(x0) * 0.86 - 0.02, w1 = beam(x1) * 0.86 - 0.02;
-      const P = [this.world(x0, y, -w0), this.world(x1, y, -w1), this.world(x1, y, w1), this.world(x0, y, w0)];
+    const N = 14, k = this.k, y = level ? 0.012 : 0.1, LH = this.LH, at = (i: number) => -LH + 0.1 * k + ((2 * LH - 0.2 * k) * i) / N;
+    const W = level ? (lx: number, ly: number, lz: number) => { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.x + lx * c + lz * s, this.scene.waterY + ly, this.z - lx * s + lz * c]; } : this.world.bind(this);
+    for (let i = 0; i < N; i++) {
+      const x0 = at(i), x1 = at(i + 1), w0 = (beam0(x0 / k) * 0.86 - 0.02) * k, w1 = (beam0(x1 / k) * 0.86 - 0.02) * k;
+      if (w0 <= 0 && w1 <= 0) continue;
+      const P = [W(x0, y, -w0), W(x1, y, -w1), W(x1, y, w1), W(x0, y, w0)];
       for (const q of [P[0], P[1], P[2], P[0], P[2], P[3]]) out.push(q![0]!, q![1]!, q![2]!, 0, 0, 0, 1);
     }
   }
   /** somewhere to step out: land, a pier deck or water shallow enough to wade, within reach of the side */
   landing(w: World): number[] | null {
     let best: number[] | null = null, bestY = -Infinity;
-    const wy = this.scene.waterY, sea = this.scene.sea;
-    for (let r = 1.3; r <= 3.4; r += 0.35) for (let k = 0; k < 16; k++) {
+    const wy = this.scene.waterY, sea = this.scene.sea, r0 = 0.5 + this.LH * 0.35;
+    for (let r = r0; r <= r0 + 2.1; r += 0.35) for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2, x = this.x + Math.cos(a) * r, z = this.z + Math.sin(a) * r;
       let top = this.scene.heightAt(x, z);
       for (let y = wy + 1.5; y > top; y -= 0.05) if (w.solid(x, y, z)) { top = y + 0.05; break; } // a deck over the ground
@@ -160,4 +293,14 @@ export class Rowboat {
     }
     return best;
   }
+  /** a spot in the water beside it, to slip over the side and swim */
+  overSide(): number[] { const [x, z] = this.at(0, this.LH * 0.45 + 0.9); return [x, this.scene.waterY, z]; }
+}
+type V3 = [number, number, number];
+function norm(v: number[]): V3 { const l = Math.hypot(v[0]!, v[1]!, v[2]!) || 1; return [v[0]! / l, v[1]! / l, v[2]! / l]; }
+/** a thin square rod from a to b (a stay, a line) */
+function rod(t: Tris, a: V3, b: V3, r: number, col: RGB) {
+  const d = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), side = norm(Math.abs(d[1]) < 0.9 ? [d[2], 0, -d[0]] : [1, 0, 0]);
+  const up = norm([d[1] * side[2] - d[2] * side[1], d[2] * side[0] - d[0] * side[2], d[0] * side[1] - d[1] * side[0]]);
+  t.obox([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], d, up, side, [Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 2, r, r], col);
 }

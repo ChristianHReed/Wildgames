@@ -1,5 +1,5 @@
 /**
- * First-person walker: a 0.3 m-radius, 1.7 m-tall body that collides with the voxel world,
+ * First-person walker: a 0.3 m-radius, 1.7 m-tall body that collides with the voxel world, swims in deep sea water,
  * falls, jumps and steps up small ledges (porch, ground terraces, a placed half-block is too tall).
  */
 import { W0, type World } from "./world";
@@ -7,10 +7,17 @@ import { W0, type World } from "./world";
 export type Input = { fwd: number; right: number; jump: boolean; run: boolean };
 
 const R = 0.3, H = 1.7, EYE = 1.6, STEP = 0.36, GRAV = 22, JUMP = 7.2, WALK = 4.2, RUN = 7.5;
+/** swimming: the body floats this far under the water line (the eye just above it), slower than walking */
+const FLOAT = 1.32, SWIM = 2.2, SWIM_FAST = 3.4;
+/** how far past the edge of the world you may swim (the sea runs on to the horizon) */
+const SWIM_OUT = 80;
 const DIRS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)] as const);
 
 export class Player {
   x: number; y: number; z: number; vy = 0; yaw: number; pitch = 0; grounded = false;
+  /** afloat in water too deep to stand in */
+  swimming = false;
+  private swimT = 0;
   /** how far the eye still trails below the body after a step up (eased out, so ledges don't jolt the view) */
   private lag = 0;
   constructor(private w: World, private spawn: { x: number; y: number; z: number; yaw: number }) {
@@ -50,13 +57,16 @@ export class Player {
   }
   /** walk one axis; climb a ledge up to STEP high when on the ground */
   private slide(nx: number, nz: number) {
-    // the sea: wade until the ground is too deep, then only back toward the shore (a pier or a boat still carries you)
-    const sea = this.w.scene.sea;
-    if (sea) {
-      const lim = this.w.scene.waterY - sea.wade, g = this.w.scene.heightAt(nx, nz);
-      if (g < lim && this.y < lim + 0.3 && g < this.w.scene.heightAt(this.x, this.z) - 1e-6) return;
-    }
+    // the sea: past the edge of the world only so far
+    if (this.w.scene.sea) { const lim = this.w.scene.half + SWIM_OUT; if (Math.abs(nx) > lim || Math.abs(nz) > lim) return; }
     if (!this.hits(nx, this.y, nz)) { this.x = nx; this.z = nz; return; }
+    if (this.swimming) { // swum up to a quay, a slip or a rock: climb out if its top is in reach of the hands
+      const top = this.w.scene.waterY + 1.4;
+      for (let y = this.y + 0.1; y <= top; y += 0.05) if (!this.hits(nx, y, nz) && !this.feet(nx, y, nz)) {
+        this.lag += y - this.y; this.x = nx; this.z = nz; this.y = y; this.swimming = false; this.vy = 0; return;
+      }
+      return;
+    }
     if (this.grounded && !this.hits(nx, this.y + STEP, nz)) {
       const y0 = this.y;
       this.x = nx; this.z = nz;
@@ -69,13 +79,28 @@ export class Player {
   /** `vel` (m/s, level) moves the body instead of the input: riding a bike */
   update(dt: number, inp: Input, vel?: readonly [number, number]) {
     dt = Math.min(dt, 1 / 20);
-    const len = Math.hypot(inp.fwd, inp.right), sp = (inp.run ? RUN : WALK) / Math.max(1, len);
+    // in water too deep to stand in, you float with your head out and swim (no gravity, no jumping)
+    const sea = this.w.scene.sea, float = this.w.scene.waterY - FLOAT;
+    this.swimming = !vel && !!sea && this.w.scene.heightAt(this.x, this.z) < float - 0.02 && this.y <= float + 0.08 && !this.feet(this.x, this.y - 0.02, this.z);
+    const len = Math.hypot(inp.fwd, inp.right), sp = (this.swimming ? (inp.run ? SWIM_FAST : SWIM) : inp.run ? RUN : WALK) / Math.max(1, len);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     const vx = vel ? vel[0] : (fx * inp.fwd + rx * inp.right) * sp, vz = vel ? vel[1] : (fz * inp.fwd + rz * inp.right) * sp;
     if (inp.jump && this.grounded) { this.vy = JUMP; this.grounded = false; }
     // small sub-steps so a fast fall can't pass through a thin roof or fence rail
     const n = Math.max(1, Math.ceil((Math.max(Math.abs(vx), Math.abs(vz), Math.abs(this.vy)) * dt) / 0.05));
     const h = dt / n;
+    if (this.swimming) {
+      this.swimT += dt;
+      for (let s = 0; s < n; s++) { this.slide(this.x + vx * h, this.z); this.slide(this.x, this.z + vz * h); }
+      if (this.swimming) { // bob at the surface: a fall into the water is slowed, then you rise to float
+        const want = float + 0.04 * Math.sin(this.swimT * 2.4) + (len > 0.1 ? 0.03 * Math.sin(this.swimT * 6) : 0);
+        this.vy = this.vy < 0 ? this.vy * Math.exp(-dt * 9) : 0;
+        this.y += this.vy * dt + (want - this.y) * Math.min(1, dt * 3);
+        this.grounded = false;
+      }
+      this.lag = Math.min(STEP, this.lag) * Math.exp(-dt * 14);
+      return;
+    }
     for (let s = 0; s < n; s++) {
       this.vy = Math.max(-30, this.vy - GRAV * h);
       this.slide(this.x + vx * h, this.z);

@@ -17,6 +17,7 @@ import type { Scene } from "../farm/scene";
 import { bite, type Species } from "./items";
 import { bobber, fish, ring, K } from "./models";
 import { buzz } from "./haptics";
+import { OPEN_SEA } from "./boat";
 
 type V3 = [number, number, number];
 type RGB = [number, number, number];
@@ -28,6 +29,8 @@ export type FishingUI = {
   say(text: string, secs?: number): void;
   caught(name: string, cm: number): void;
   tug(on: boolean): void;
+  /** how close a spot is to a school of fish (1 in it .. 0 none near): fish bite much sooner where they are */
+  fishNear?(x: number, z: number): number;
 };
 
 const lin = (c: readonly number[]): RGB => [c[0]!, c[1]!, c[2]!];
@@ -80,7 +83,7 @@ export class Fishing {
     const l = Math.hypot(dir[0]!, dir[2]!) || 1, dx = dir[0]! / l, dz = dir[2]! / l, wy = this.scene.waterY;
     for (const d of [9, 10.5, 7.5, 6, 11.5, 5, 4]) {
       const x = eye[0]! + dx * d, z = eye[2]! + dz * d, h = this.scene.heightAt(x, z);
-      if (h < wy - deep && Math.abs(x) < this.scene.half - 1 && Math.abs(z) < this.scene.half - 1) return [x, wy, z];
+      if (h < wy - deep && Math.abs(x) < this.scene.half + OPEN_SEA && Math.abs(z) < this.scene.half + OPEN_SEA) return [x, wy, z];
     }
     return null;
   }
@@ -114,8 +117,10 @@ export class Fishing {
         this.state = "wait"; this.t = 0; this.rings.push({ x: q[0], z: q[2], t: 0, big: false });
         const deep = wy - this.scene.heightAt(q[0], q[2]);
         this.biteAt = 2.5 + Math.random() * 4.5 - Math.min(1.5, deep * 0.5);
+        const school = this.ui.fishNear?.(q[0], q[2]) ?? 1; // in a school they bite at once; far from one, slowly
+        if (school > 0.25) this.biteAt *= 0.75 - 0.35 * school; else this.biteAt = this.biteAt * 2 + 6;
         this.nibbles = [0.3, 0.55, 0.8].map((f) => f * this.biteAt + (Math.random() - 0.5) * 0.4).filter(() => Math.random() < 0.75);
-        this.ui.say("Wait for the tug…", 1.5);
+        this.ui.say(school > 0.25 ? "Right in the school! Wait for the tug…" : "Few fish here… (cast where they jump)", 1.8);
       }
     } else if (this.state === "wait") {
       let dip = 0;

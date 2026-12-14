@@ -45,6 +45,10 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 .g-row .nm small span{display:inline-block;margin-right:6px}.g-row .nm small .no{color:#c0392b;font-weight:700}
 .g-row button{min-width:84px;padding:11px 12px;background:#2f6f4f;color:#fff;font-size:15px}
 .g-row button:disabled{background:#cfc5b2;color:#fff}
+#g-wind{position:fixed;left:14px;top:calc(98px + env(safe-area-inset-top,0px));width:66px;height:66px;border-radius:50%;background:#0007;border:2px solid #fff8;display:none;color:#fff;font:700 10px system-ui,sans-serif;text-align:center;pointer-events:none}
+#g-wind.on{display:block}#g-wind i{position:absolute;left:50%;top:7px;width:0;height:0;margin-left:-9px;border:9px solid transparent;border-bottom:26px solid #9fe0ff;transform-origin:50% 26px;border-top:0}
+#g-wind span{position:absolute;left:0;right:0;bottom:4px}#g-wind.irons i{border-bottom-color:#ff8a6a}
+#g-wind b{position:absolute;left:8px;right:8px;bottom:17px;height:4px;border-radius:2px;background:#fff3;overflow:hidden}#g-wind b u{display:block;height:100%;background:#ffd24a}
 #g-catch{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%) scale(.8);background:#fbf6ea;color:#2a2018;border-radius:18px;padding:14px 22px;text-align:center;font:700 18px system-ui,sans-serif;box-shadow:0 10px 30px #0008;opacity:0;pointer-events:none;transition:all .25s}
 #g-catch.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #g-catch b{display:block;font-size:46px}#g-catch small{display:block;font-weight:500;color:#7a6a58;font-size:14px}
@@ -69,6 +73,7 @@ export class Hud {
     mk("g-jobs");
     mk("g-say");
     mk("g-catch");
+    mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>");
     const bag = mk("g-bag", "button", "🎒 Bag");
     bag.addEventListener("pointerdown", (e) => e.stopPropagation());
     bag.addEventListener("click", (e) => { e.stopPropagation(); this.onBag(); });
@@ -121,6 +126,15 @@ export class Hud {
   say(text: string, secs = 1.6) {
     const s = this.el["g-say"]!; s.textContent = text; s.classList.add("on");
     clearTimeout(this.sayT); this.sayT = window.setTimeout(() => s.classList.remove("on"), secs * 1000);
+  }
+  /** the wind dial while sailing: the arrow shows where the wind blows (up = the way you look), the bar how far the sail is hauled in */
+  wind(rel: number | null, irons = false, sheet = 0) {
+    const w = this.el["g-wind"]!;
+    if (rel === null) { if (w.classList.contains("on")) w.classList.remove("on"); return; }
+    w.classList.add("on"); w.classList.toggle("irons", irons);
+    (w.querySelector("i") as HTMLElement).style.transform = `rotate(${rel.toFixed(3)}rad)`;
+    (w.querySelector("u") as HTMLElement).style.width = `${Math.round(sheet * 100)}%`;
+    (w.querySelector("span") as HTMLElement).textContent = irons ? "IN IRONS" : "WIND";
   }
   tug(on: boolean) { this.el["g-tug"]!.classList.toggle("on", on); }
   caught(icon: string, name: string, sub: string) {
