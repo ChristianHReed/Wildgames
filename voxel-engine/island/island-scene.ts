@@ -617,7 +617,7 @@ const KINDS = islandKinds();
 
 /** the island as a scene (see farm/scene.ts) */
 export const islandScene: Scene = {
-  name: "island", label: "island",
+  name: "island", label: "island", thirdPerson: true,
   half: HALF, haze: 0.35, ymin: -2.4, ymax: 28.0, waterY: WATER_Y,
   heightAt, groundColor, innerOf, kinds: () => KINDS,
   // the AO grid spans the whole 256 m world: at 40 cm it is 33 MB, at 20 cm it would be eight times that

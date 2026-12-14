@@ -192,6 +192,7 @@ body.g-tut #toolbar{top:calc(58px + var(--tut,0px) + env(safe-area-inset-top,0px
 body.g-tut #inv{top:calc(228px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #night{top:calc(54px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #g-bag,body.g-tut #g-wind{top:calc(98px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+body.g-tut #cam{top:calc(186px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #g-tour{top:calc(142px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #g-jobs{top:calc(52px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 #g-panel{z-index:6}

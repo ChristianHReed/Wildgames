@@ -22,6 +22,7 @@ const CSS = `
 body:not(.touchy) #g-act{bottom:calc(30px + env(safe-area-inset-bottom,0px))}
 body:not(.touchy) #g-act2{bottom:calc(38px + env(safe-area-inset-bottom,0px))}
 #g-bag{position:fixed;right:10px;top:calc(98px + env(safe-area-inset-top,0px))}
+#cam{top:calc(186px + env(safe-area-inset-top,0px))}
 body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
 #g-say{position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);font:700 20px system-ui,sans-serif;color:#fff;text-shadow:0 2px 6px #000a;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap}
 #g-say.on{opacity:1}

@@ -4,7 +4,8 @@
  *   instance placement (x, y, z, yaw, scale), here always identity.
  * - Flat normals from screen-space derivatives (the vertex format carries no normals).
  * - Sun shadow map with 3x3 PCF, hemisphere ambient, distance fog.
- * Two views: first-person walking (default) and the orbit overview (?view=orbit, F, or the button).
+ * Two views: walking and the orbit overview (?view=orbit, F, or the button). Walking is seen in first person or
+ * from behind the player character (farm/character.ts): T or the 👤 button, ?cam=1|3, Scene.thirdPerson.
  * Tools: break, place, axe (chops trees: three blows fell one), scythe (mows wheat and flowers), sword (slashes
  * through anything smooth) and bow (hold to draw, let go to shoot; arrows stick in what they hit). Every tap or
  * click acts where the finger or cursor is, not at the middle of the screen. Pieces you cut off that come to rest
@@ -22,6 +23,7 @@ import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
 import { LAMP, GLASSES, doorsMesh } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
+import { Character, placeAt, type AvatarState } from "./character";
 import { ringFor, cellOf, GROW } from "./lod";
 
 type M4 = Float32Array;
@@ -474,6 +476,11 @@ export function start(S: Scene) {
   let player = new Player(world, S.spawn); player.pitch = S.spawn.pitch ?? 0;
   lodAt = [player.x, player.z]; sync();
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
+  /** walking seen from behind the player character (third person) or through their eyes */
+  let third = q.get("cam") ? q.get("cam") === "3" : !!S.thirdPerson;
+  /** the player character, its mesh and the soft shadow under it; the third-person camera (eye, how far back) */
+  const avatar = new Character(), charDraw = makeDraw(new Float32Array(0), []), blobDraw = makeDraw(new Float32Array(0), []), rodDraw = makeDraw(new Float32Array(0), []);
+  let camEye = [0, 0, 0], camD = 3.2, camZoom = 1, faceYaw = S.spawn.yaw, gaitSpeed = 0, lastPos = [S.spawn.x, S.spawn.z];
   type Tool = ToolKind;
   let color = 0, tool: Tool = "break", thick = 1, visible = 0;
   /** a place or break in progress: anchored on a face, stretched by where you look. `ndc` is the screen point it
@@ -518,6 +525,16 @@ export function start(S: Scene) {
     return [((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2];
   };
 
+  /** where taps are aimed from: the eye, or the third-person camera (the ray then reaches this much further) */
+  const aimFrom = () => (mode === "walk" && third ? camEye : player.eye);
+  const aimExtra = () => (mode === "walk" && third ? camD : 0);
+  /** the face a tap at ndc lands on within `reach` of the player (measured from the eye, whichever view) */
+  const aimHit = (ndc: [number, number], reach = 7) => {
+    const e = aimFrom(), hit = world.raycast(e, rayDir(ndc), reach + aimExtra());
+    if (!hit || !third || mode !== "walk") return hit;
+    const pe = player.eye, c = [0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * world.u - pe[k]!);
+    return Math.hypot(c[0]!, c[1]!, c[2]!) <= reach + world.u ? hit : null;
+  };
   /** frustum test for a chunk's box (planes from the view-projection rows) */
   const inView = (vp: M4, b: number[]) => {
     for (let p = 0; p < 6; p++) {
@@ -553,7 +570,7 @@ export function start(S: Scene) {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     let eye: number[], vp: M4;
     if (mode === "walk") {
-      eye = player.eye; const d = player.dir;
+      eye = third ? camEye : player.eye; const d = player.dir;
       vp = mul(persp(FOVY, w / h, 0.05, 400), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else {
       eye = [cam.tx + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, Math.sin(cam.pitch) * cam.dist, cam.tz + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
@@ -604,7 +621,13 @@ export function start(S: Scene) {
       if (ask) gl.endQuery(ANY);
       visible += d.count / 3;
     }
-    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    const me = mode === "walk" && third ? [charDraw, rodDraw] : [];
+    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws, ...me]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    if (me.length && blobDraw.count) { // the character's soft shadow on the ground (it is not in the sun's shadow map)
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -4);
+      gl.bindVertexArray(blobDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, blobDraw.count, 1);
+      gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true); gl.disable(gl.BLEND);
+    }
     gameLayers(false);
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occl && hiddenCount) {
@@ -649,7 +672,9 @@ export function start(S: Scene) {
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
     // the tool in hand, over everything (its own depth, so it never pokes into a wall in front of you)
-    if (mode === "walk" && !riding) {
+    if (mode === "walk" && third) { // (the game still learns whether a rod is in hand: the stand-in eye puts it in the character's hand)
+      setMesh(rodDraw, game?.held(avatar.rodEye, avatar.rodDir, 0) ?? new Float32Array(0));
+    } else if (mode === "walk" && !riding) {
       const held = game?.held(eye, player.dir, walkBob);
       setMesh(toolDraw, held ?? toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, reach }));
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -662,7 +687,7 @@ export function start(S: Scene) {
   const regionOf = (d: NonNullable<typeof draft>) => world.region(d.kind, d.hit, thick, d.stretched ? d.aim : null);
   const begin = (kind: "place" | "break", ndc: [number, number] = [0, 0]) => {
     if (mode !== "walk") return;
-    const hit = world.raycast(player.eye, rayDir(ndc));
+    const hit = aimHit(ndc);
     draft = hit ? { kind, hit, aim: null, stretched: false, ndc } : null;
   };
   /** a tap or click: the tool acts once where it landed */
@@ -679,7 +704,7 @@ export function start(S: Scene) {
    * thing the ray meets within reach. True when it did something.
    */
   const useThing = (ndc: [number, number]) => {
-    const e = player.eye, d = rayDir(ndc), REACH = 3.5;
+    const e = aimFrom(), d = rayDir(ndc), REACH = 3.5 + aimExtra();
     const hit = world.raycast(e, d, REACH);
     const wall = hit ? Math.hypot(...[0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * world.u - e[k]!)) - world.u * 0.9 : REACH;
     const dh = world.doorHit(e, d, REACH);
@@ -709,7 +734,8 @@ export function start(S: Scene) {
     const p = Math.max(least, drawAmount());
     drawing = null;
     if (!nocked || p < 0.12) return;
-    const d = rayDir(ndc), e = player.eye;
+    let d = rayDir(ndc); const e = player.eye;
+    if (third) { const c = aimFrom(), far = [0, 1, 2].map((k) => c[k]! + d[k]! * 40 - e[k]!), l = Math.hypot(far[0]!, far[1]!, far[2]!); d = far.map((v) => v / l); }
     arrows.fire([e[0]! + d[0]! * 0.4, e[1]! + d[1]! * 0.4 - 0.05, e[2]! + d[2]! * 0.4], d, 14 + 46 * p);
     nocked = false; reloadAt = performance.now() + 450;
     swing = { kind: "bow", t: 0, ndc, landed: true };
@@ -719,7 +745,7 @@ export function start(S: Scene) {
   const land = (s: NonNullable<typeof swing>) => {
     const d = rayDir(s.ndc);
     if (s.kind === "axe") {
-      const hit = world.raycast(player.eye, d, 3.2);
+      const hit = aimHit(s.ndc, 3.2);
       const r = hit && world.chop(hit, d);
       if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); }
     } else if (s.kind === "sword") {
@@ -741,11 +767,11 @@ export function start(S: Scene) {
   const updateGhost = () => {
     let r: Region | null = null, kind: "place" | "break" = tool === "place" ? "place" : "break";
     if (draft) {
-      const a = world.aim(draft.kind, draft.hit, player.eye, rayDir(draft.ndc));
+      const a = world.aim(draft.kind, draft.hit, aimFrom(), rayDir(draft.ndc));
       if (a) { draft.aim = a; const base = draft.kind === "place" ? draft.hit.prev : draft.hit.cell; if (a.some((v, k) => v !== base[k])) draft.stretched = true; }
       r = regionOf(draft); kind = draft.kind;
     } else if (mode === "walk" && hover && (tool === "break" || tool === "place")) { // the mouse shows where a click lands
-      const hit = world.raycast(player.eye, rayDir(hover));
+      const hit = aimHit(hover);
       if (hit) r = world.region(tool, hit, thick, null);
     }
     if (!r) { if (ghostDraw.count) setMesh(ghostDraw, new Float32Array(0)); return; }
@@ -756,7 +782,7 @@ export function start(S: Scene) {
   // ── UI ──
   const $ = (id: string) => document.getElementById(id)!;
   const bar = $("bar"), help = $("help"), viewBtn = $("view"), toolbar = $("toolbar"), floorBtn = $("floor"), depthOut = $("depth"), farmBtn = $("farm");
-  const nightBtn = $("night"), rideBtn = $("ride");
+  const nightBtn = $("night"), rideBtn = $("ride"), camBtn = $("cam");
   const touchy = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
   PALETTE.forEach((p, i) => {
     const b = document.createElement("button"); b.title = p.name; b.textContent = String(i + 1);
@@ -788,6 +814,8 @@ export function start(S: Scene) {
     if (S.sizes) farmBtn.textContent = `${S.sizes.label} ${Math.round(world.nc * world.CN * world.u)} m`; else farmBtn.style.display = "none";
     depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
     nightBtn.textContent = dayGoal > 0.5 ? "🌙 Night" : "☀️ Day";
+    camBtn.textContent = third ? "👁 1st person" : "👤 3rd person"; camBtn.style.display = mode === "walk" ? "block" : "none";
+    document.body.classList.toggle("third", third && mode === "walk");
     rideBtn.style.display = riding && mode === "walk" ? "block" : "none";
     document.body.classList.toggle("riding", !!riding);
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
@@ -823,7 +851,8 @@ export function start(S: Scene) {
   viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; refresh(); });
   nightBtn.addEventListener("click", (e) => { e.stopPropagation(); dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); });
   rideBtn.addEventListener("click", (e) => { e.stopPropagation(); getOff(); });
-  for (const b of [nightBtn, rideBtn]) b.addEventListener("pointerdown", (e) => e.stopPropagation());
+  camBtn.addEventListener("click", (e) => { e.stopPropagation(); third = !third; refresh(); });
+  for (const b of [nightBtn, rideBtn, camBtn]) b.addEventListener("pointerdown", (e) => e.stopPropagation());
   floorBtn.addEventListener("click", (e) => { e.stopPropagation(); setFloor((floorIx + 1) % FLOORS.length); });
   farmBtn.addEventListener("click", (e) => { e.stopPropagation(); setFloor(floorIx, (sizeIx + 1) % SIZES.length); });
   $("thinner").addEventListener("click", (e) => { e.stopPropagation(); setDepth(thick - 1); });
@@ -839,6 +868,7 @@ export function start(S: Scene) {
     if (e.code === "KeyC") { setTool("scythe"); refresh(); }
     if (e.code === "KeyV") { setTool("sword"); refresh(); }
     if (e.code === "KeyR") { setTool("bow"); refresh(); }
+    if (e.code === "KeyT") { third = !third; refresh(); }
     if (e.code === "KeyN") { dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); }
     if (e.code === "KeyG" && mode === "walk") { // get on the nearest bike within 2.5 m, or off the one you ride
       if (riding) getOff();
@@ -930,6 +960,57 @@ export function start(S: Scene) {
   $("jump").addEventListener("pointerup", () => (jumpHeld = false));
   $("jump").addEventListener("pointerleave", () => (jumpHeld = false));
 
+  // ── the player character and the camera behind it ──
+  /** what the character is doing (the game may say otherwise: in a boat, fishing, cooking), posed and placed */
+  const moveAvatar = (dt: number) => {
+    const vx = (player.x - lastPos[0]!) / Math.max(dt, 1e-3), vz = (player.z - lastPos[1]!) / Math.max(dt, 1e-3), v = Math.hypot(vx, vz);
+    lastPos = [player.x, player.z];
+    gaitSpeed += ((v < 12 ? v : gaitSpeed) - gaitSpeed) * Math.min(1, dt * 10);
+    // face the way you go; turn to where you aim while a tool is used
+    const aiming = !!swing || !!drawing || (tool === "bow" && drawAmount() > 0);
+    if (riding) faceYaw = riding.yaw;
+    else if (aiming) faceYaw = player.yaw;
+    else if (v > 0.3 && v < 12) {
+      const want = Math.atan2(-vx, -vz); let dy = want - faceYaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
+      faceYaw += dy * Math.min(1, dt * 10);
+    }
+    let st: AvatarState = {
+      act: riding ? "ride" : player.swimming ? "swim" : !player.grounded && Math.abs(player.vy) > 0.5 ? "air" : gaitSpeed > 0.25 ? "walk" : "stand",
+      x: player.x, y: player.y, z: player.z, yaw: faceYaw, speed: gaitSpeed, run: inp.run, vy: player.vy, look: player.pitch,
+      bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
+      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" },
+    };
+    if (game?.avatar) st = game.avatar(st);
+    avatar.update(st, dt);
+    setMesh(charDraw, avatar.mesh);
+    // a soft round shadow on the ground under the feet (not afloat, not in a boat)
+    const g = player.grounded || riding ? player.y : null;
+    if (g !== null && !st.frame && st.act !== "swim") {
+      const b: number[] = [], n = 14, cx = player.x, cz = player.z, y = g + 0.012;
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+        for (const [r0, r1, k0, k1] of [[0, 0.24, 0.42, 0.3], [0.24, 0.42, 0.3, 0]] as const) {
+          const P = (r: number, a: number, k: number) => [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r, 0, 0, 0, 40 + k];
+          b.push(...P(r0, a0, k0), ...P(r1, a0, k1), ...P(r1, a1, k1), ...P(r0, a0, k0), ...P(r1, a1, k1), ...P(r0, a1, k0));
+        }
+      }
+      setMesh(blobDraw, new Float32Array(b));
+    } else if (blobDraw.count) setMesh(blobDraw, new Float32Array(0));
+    // the camera: back along the look from over the head, pulled in before a wall, kept out of the ground and the sea
+    const t = player.eye, d = player.dir, far = camZoom * (st.act === "row" || st.act === "helm" || (st.act === "fish" && st.frame) ? 4.8 : riding ? 4 : 3.6);
+    const up = 0.45 * camZoom, back = [-d[0]! * far, -d[1]! * far + up, -d[2]! * far], bl = Math.hypot(back[0]!, back[1]!, back[2]!), bd = back.map((x) => x / bl);
+    const hit = world.raycast(t, bd, bl);
+    let want = bl;
+    if (hit) want = Math.max(0.6, Math.hypot(...[0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * world.u - t[k]!)) - world.u * 1.2);
+    const cd = Math.hypot(...[0, 1, 2].map((k) => camEye[k]! - t[k]!));
+    const dist = want < cd ? want : cd + (want - cd) * Math.min(1, dt * 4); // pull in at once, ease back out
+    camEye = [t[0]! + bd[0]! * dist, t[1]! + bd[1]! * dist, t[2]! + bd[2]! * dist];
+    camD = dist;
+    const floor = S.heightAt ? S.heightAt(camEye[0]!, camEye[2]!) + 0.25 : -Infinity;
+    if (camEye[1]! < floor) camEye[1] = floor;
+    if (S.sea && t[1]! > S.waterY && camEye[1]! < S.waterY + 0.2) camEye[1] = S.waterY + 0.2;
+  };
+
   // ── loop ──
   let frames = 0, last = performance.now(), fps = 0, prev = performance.now();
   const loop = () => {
@@ -960,6 +1041,7 @@ export function start(S: Scene) {
         if (swing.t >= 1) swing = null;
       }
       updateGhost();
+      if (third) moveAvatar(dt);
     }
     else game?.update(dt, inp);
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
@@ -984,7 +1066,7 @@ export function start(S: Scene) {
       setMesh(flyDraw, f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
-    under.style.display = S.sea && mode === "walk" && player.eye[1]! < S.waterY ? "block" : "none";
+    under.style.display = S.sea && mode === "walk" && (third ? camEye : player.eye)[1]! < S.waterY ? "block" : "none";
     if (t - last > 500) { fps = (frames * 1000) / (t - last); frames = 0; last = t; }
     const s = world.stats();
     let coarse = 0, far = 0, drawn = 0;
@@ -1005,6 +1087,8 @@ export function start(S: Scene) {
     /** cut smooth things in a box in metres, leaving the ground alone (tools such as an axe or a scythe) */
     cut: (box: number[]) => { world.cut(box); sync(); },
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
+    /** first (false) or third person (true) */
+    setThird: (on: boolean) => { third = on; refresh(); }, zoom: (k: number) => { camZoom = k; }, get third() { return third; }, avatar, moveAvatar,
     /** night (0) or day (1), straight away (for tests and screenshots) */
     setDay: (v: number) => { day = dayGoal = v; refresh(); render(); },
     /** get on bike i, or off */

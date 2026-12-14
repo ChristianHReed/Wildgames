@@ -5,6 +5,7 @@
  * grid, the kinds of things that stand on it (each a triangle list placed many times), the colours that sway in
  * the wind, and where water is. `useScene` picks the one the next World is built from (the farm if none).
  */
+import type { AvatarState } from "./character";
 import type { Placement } from "../voxelcore";
 import type { Kind } from "./farm-scene";
 import type { World } from "./world";
@@ -60,6 +61,8 @@ export type Scene = {
   dry?: number[];
   /** bicycles standing ready to ride (origin on the ground between the axles, yaw its heading) */
   bikes?: Placement[];
+  /** walking starts seen from behind the player character (farm/character.ts) instead of through their eyes */
+  thirdPerson?: boolean;
   /** gameplay that runs on top of the viewer (the island's cozy survival loop, game/): made once the world is built */
   game?: (host: GameHost) => Game;
 };
@@ -89,6 +92,9 @@ export type Game = {
   /** meshes to draw (7 floats a vertex, world space); `v` changes when a mesh has changed. `dry` layers only write
    * depth before the sea is drawn (inside a hull floating on the water) */
   layers: { mesh: Float32Array; v: number; dry?: boolean }[];
+  /** what the player character is doing, given what the viewer sees (walking, swimming, riding, a tool): the game
+   * says when it is rowing, sailing, fishing, cooking or pushing the boat, and may place it in a boat's frame */
+  avatar?(base: AvatarState): AvatarState;
   /** what the hand holds instead of the tool (a fishing rod), or null */
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };

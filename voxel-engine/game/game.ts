@@ -8,6 +8,7 @@
  * gathers wheat into), kept between visits in localStorage.
  */
 import type { Scene, Game, GameHost } from "../farm/scene";
+import type { AvatarState } from "../farm/character";
 import type { Input } from "../farm/player";
 import { smoothKinds, hex } from "../farm/farm-scene";
 import { ICONS, FOOD, STATION_NAME, has, give, type Recipe } from "./items";
@@ -57,6 +58,8 @@ class CozyGame implements Game {
   private landing: number[] | null = null;
   private castTo: [number, number, number] | null = null;
   private scanT = 0; private saveT = 0;
+  /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
+  private rowPh = 0; private rowPull = 0; private tillerA = 0;
   private panel: { kind: "bag" } | { kind: "cook"; spot: Spot } | { kind: "tour" } | null = null;
   /** the optional tour for new players (asked on the first visit; ❓ brings it back) */
   private tour: Tour;
@@ -148,6 +151,12 @@ class CozyGame implements Game {
       const turn = this.fishing.busy ? b.drive(dt, 0, 0, this.h.world, t, this.wind, this.boats) : b.drive(dt, inp.fwd, inp.right, this.h.world, t, this.wind, this.boats);
       if (b.knocked()) buzz(25);
       const e = b.eye;
+      if (!this.fishing.busy) {
+        const pull = Math.min(1, Math.hypot(inp.fwd, inp.right * 0.7));
+        this.rowPull += (pull - this.rowPull) * Math.min(1, dt * 4);
+        this.rowPh += dt * 0.8 * pull * (inp.fwd < -0.2 ? -1 : 1);
+        this.tillerA += (-inp.right * 0.6 - this.tillerA) * Math.min(1, dt * 5);
+      }
       p.yaw += turn; p.x = e[0]!; p.z = e[2]!; p.y = e[1]! - 1.6; p.vy = 0;
       moved = true;
       if (b.sails) {
@@ -196,6 +205,28 @@ class CozyGame implements Game {
     const [bx, bz] = b.fwd;
     this.layers[L_LIFE] = { mesh: this.sea.update(dt, t, p.eye, this.seated ? { x: b.x, z: b.z, fx: bx, fz: bz, speed: b.speed } : null), v: this.layers[L_LIFE]!.v + 1 };
     return moved;
+  }
+
+  /** the player character: rowing, at the helm or fishing in a boat; pushing the boat out; fishing; cooking */
+  avatar(base: AvatarState): AvatarState {
+    const p = this.h.player, b = this.boat, f = this.fishing, still = (base.speed ?? 0) < 0.3;
+    const fish = { state: f.state, t: f.stateT };
+    for (const o of this.boats) o.rowing = false;
+    if (this.seated) {
+      const s = b.sitter(this.tillerA);
+      if (f.busy) return { ...base, act: "fish", frame: s.frame, seatY: s.seatY, fish, tool: undefined };
+      if (b.sails) return { ...base, act: "helm", frame: s.frame, seatY: s.seatY, tiller: s.tiller, tool: undefined };
+      b.rowing = true;
+      return { ...base, act: "row", frame: s.frame, seatY: s.seatY, oars: { lock: s.lock, phase: this.rowPh, pull: this.rowPull }, tool: undefined };
+    }
+    if (this.hud.holding === "push") return { ...base, act: "push", yaw: this.boats[0]!.faceBow, speed: 1.1, tool: undefined };
+    if (f.busy && base.act !== "swim") return { ...base, act: "fish", yaw: p.yaw, fish, tool: undefined };
+    const s = this.panel?.kind === "cook" ? this.panel.spot : this.kitchen.jobs.map((j) => j.spot).find((sp) => Math.hypot(sp.x - p.x, sp.z - p.z) < 2.2);
+    if (s && still && (base.act === "stand" || base.act === "walk")) {
+      const dx = s.x - p.x, dz = s.z - p.z;
+      return { ...base, act: "cook", yaw: Math.atan2(-dx, -dz), cook: { at: s.at, d: Math.hypot(dx, dz) }, tool: undefined };
+    }
+    return base;
   }
 
   /** the actions for where you are, best first */

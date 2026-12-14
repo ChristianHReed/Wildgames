@@ -77,6 +77,8 @@ export class Fishing {
   constructor(private scene: Scene, private ui: FishingUI) {}
 
   get busy() { return this.state !== "idle"; }
+  /** seconds in the present state (the player character's casting arm follows it) */
+  get stateT() { return this.t; }
 
   /** somewhere to cast to, along the look, from the eye: open water at least `deep` deep, 4–11 m out */
   aim(eye: number[], dir: number[], deep = 0.35): V3 | null {

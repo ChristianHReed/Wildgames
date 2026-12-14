@@ -11,8 +11,8 @@ import { fromCells, faces, encode, Out } from "../voxelcore";
 import { STEPS } from "./farm-scene";
 
 export type ToolKind = "break" | "place" | "axe" | "scythe" | "sword" | "bow";
-type V3 = [number, number, number];
-type RGB = [number, number, number];
+type V3 = readonly [number, number, number];
+type RGB = readonly [number, number, number];
 
 const WOOD: RGB = [0.55, 0.38, 0.22], WOOD_D: RGB = [0.4, 0.27, 0.15], GRIP: RGB = [0.3, 0.2, 0.13], LEATHER: RGB = [0.36, 0.22, 0.13];
 const STEEL: RGB = [0.5, 0.52, 0.55], EDGE: RGB = [0.84, 0.86, 0.88], BRASS: RGB = [0.72, 0.56, 0.24], IRON: RGB = [0.33, 0.34, 0.36];
@@ -22,24 +22,38 @@ const STRING: RGB = [0.9, 0.87, 0.78];
 /** tool cells are 1 cm */
 const U = 0.01;
 
-/** paints a model cell by cell (in metres, tool space), then hands it to the engine */
+/** paints a model cell by cell (in metres, tool space), then hands it to the engine. Cells are 1 cm unless told
+ * otherwise (the player character's body uses 2 cm) */
 export class Carver {
   private cells = new Map<number, number>();
+  constructor(readonly u = U) {}
   private key = (i: number, j: number, k: number) => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
   cell(i: number, j: number, k: number, c: RGB) { this.cells.set(this.key(i, j, k), encode(c[0], c[1], c[2], STEPS)); }
+  /** clear a cell (carve a notch, an eye socket) */
+  clear(i: number, j: number, k: number) { this.cells.delete(this.key(i, j, k)); }
   /** every cell whose middle is inside the box */
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: RGB) {
-    for (let i = Math.round(x0 / U); i < Math.max(Math.round(x0 / U) + 1, Math.round(x1 / U)); i++)
-      for (let j = Math.round(y0 / U); j < Math.max(Math.round(y0 / U) + 1, Math.round(y1 / U)); j++)
-        for (let k = Math.round(z0 / U); k < Math.max(Math.round(z0 / U) + 1, Math.round(z1 / U)); k++) this.cell(i, j, k, c);
+    const u = this.u;
+    for (let i = Math.round(x0 / u); i < Math.max(Math.round(x0 / u) + 1, Math.round(x1 / u)); i++)
+      for (let j = Math.round(y0 / u); j < Math.max(Math.round(y0 / u) + 1, Math.round(y1 / u)); j++)
+        for (let k = Math.round(z0 / u); k < Math.max(Math.round(z0 / u) + 1, Math.round(z1 / u)); k++) this.cell(i, j, k, c);
+  }
+  /** every cell in the box [lo, hi] whose middle `paint` gives a colour (null: leave it as it is) */
+  fill(lo: V3, hi: V3, paint: (x: number, y: number, z: number) => RGB | null) {
+    const u = this.u;
+    for (let i = Math.floor(lo[0] / u); i < Math.ceil(hi[0] / u); i++) for (let j = Math.floor(lo[1] / u); j < Math.ceil(hi[1] / u); j++)
+      for (let k = Math.floor(lo[2] / u); k < Math.ceil(hi[2] / u); k++) {
+        const c = paint((i + 0.5) * u, (j + 0.5) * u, (k + 0.5) * u);
+        if (c) this.cell(i, j, k, c);
+      }
   }
   /** a round rod from a to b, `r` thick (at least one cell) */
   rod(a: V3, b: V3, r: number, c: RGB) {
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(1, Math.ceil(L / (U * 0.5)));
-    const R = Math.max(0, Math.round(r / U - 0.5));
+    const u = this.u, L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(1, Math.ceil(L / (u * 0.5)));
+    const R = Math.max(0, Math.round(r / u - 0.5));
     for (let s = 0; s <= n; s++) {
       const t = s / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, z = a[2] + (b[2] - a[2]) * t;
-      const i0 = Math.floor(x / U), j0 = Math.floor(y / U), k0 = Math.floor(z / U);
+      const i0 = Math.floor(x / u), j0 = Math.floor(y / u), k0 = Math.floor(z / u);
       for (let di = -R; di <= R; di++) for (let dj = -R; dj <= R; dj++) for (let dk = -R; dk <= R; dk++)
         if (di * di + dj * dj + dk * dk <= R * R + 0.5) this.cell(i0 + di, j0 + dj, k0 + dk, c);
     }
@@ -52,7 +66,7 @@ export class Carver {
     lo = lo.map((v) => v - 1); hi = hi.map((v) => v + 1); // a cell of air all round (the engine never meshes the bottom layer's underside)
     const nx = hi[0]! - lo[0]! + 1, ny = hi[1]! - lo[1]! + 1, nz = hi[2]! - lo[2]! + 1, col = new Int32Array(nx * ny * nz);
     for (const [k, c] of this.cells) { const p = at(k); col[((p[1]! - lo[1]!) * nz + (p[2]! - lo[2]!)) * nx + (p[0]! - lo[0]!)] = c; }
-    const m = fromCells(col, U, [lo[0]! * U, lo[1]! * U, lo[2]! * U], [nx, ny, nz], { surface: false });
+    const u = this.u, m = fromCells(col, u, [lo[0]! * u, lo[1]! * u, lo[2]! * u], [nx, ny, nz], { surface: false });
     const out = new Out();
     faces(m, m.boxes, out, undefined, 1, STEPS);
     return out.floats.slice();
@@ -259,3 +273,28 @@ export function arrowMesh(out: number[], tip: number[], d: number[]) {
     out.push(tip[0]! + x[0]! * px + y[0]! * py + z[0]! * pz, tip[1]! + x[1]! * px + y[1]! * py + z[1]! * pz, tip[2]! + x[2]! * px + y[2]! * py + z[2]! * pz, a[i + 3]!, a[i + 4]!, a[i + 5]!, 41);
   }
 }
+
+/**
+ * A tool as one model in its own space (grip at the origin, handle along +y, the working side toward +z), for a
+ * hand that is not the camera's: the player character holds these in third person (farm/character.ts). The
+ * scythe's blade is fixed to the foot of the snath where it hangs when the scythe is held low; the bow comes with
+ * its string tips and the arrow.
+ */
+export function heldModel(kind: ToolKind, rgb: RGB): Float32Array {
+  if (kind === "scythe") {
+    const key = "held-scythe", got = MODELS.get(key);
+    if (got) return got;
+    const a = scythe(), b = scytheBlade(), out = new Float32Array(a.length + b.length), c = Math.cos(1.3), s = Math.sin(1.3);
+    out.set(a);
+    for (let i = 0; i < b.length; i += 7) { // undo the held tilt (−1.3) so the blade lies level when the snath is held low
+      const y = b[i + 1]!, z = b[i + 2]!;
+      out[a.length + i] = b[i]!; out[a.length + i + 1] = y * c - z * s - 1.06; out[a.length + i + 2] = y * s + z * c;
+      for (let k = 3; k < 7; k++) out[a.length + i + k] = b[i + k]!;
+    }
+    MODELS.set(key, out); return out;
+  }
+  return kind === "axe" ? axe() : kind === "break" ? pick() : kind === "sword" ? sword() : kind === "bow" ? bow() : block(rgb);
+}
+/** the bow's string tips (tool space) and the arrow model (tip at the origin, shaft along −z) */
+export const bowTips = () => BOW_TIPS;
+export const arrowModel = () => arrow();
