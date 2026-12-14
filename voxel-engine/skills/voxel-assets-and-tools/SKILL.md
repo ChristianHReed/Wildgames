@@ -1,6 +1,6 @@
 ---
 name: voxel-assets-and-tools
-description: Author new assets for Christian's voxel engine the way the farm was built: real-part buildings (framed house), vehicles (pickup), props (fences, bales), and 1 cm voxel tools and weapons (pick, axe, scythe, sword, bow, arrows) with their swings and cutting rules.
+description: Author new assets for Christian's voxel engine the way the farm was built: real-part buildings (framed house), vehicles (pickup), props (fences, bales), and 1 cm voxel tools and weapons (pick, axe, scythe, sword, bow, arrows).
 ---
 
 # Voxel assets and tools
