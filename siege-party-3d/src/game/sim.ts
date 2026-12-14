@@ -3099,9 +3099,13 @@ function formation(i: number, n: number, x: number, y: number, spread = 0.45) {
   return { x: x + Math.cos(ang) * rad, y: y + Math.sin(ang) * rad };
 }
 
-export function pick(sim: Sim, wx: number, wy: number) {
+/**
+ * What is under a tap at (wx, wy): the nearest unit, building, resource and animal, each within its
+ * reach. `reach` (tiles) widens them to a fingertip when the map is zoomed out and things are small.
+ */
+export function pick(sim: Sim, wx: number, wy: number, reach = 0) {
   let unit: Unit | null = null;
-  let ud = 0.72;
+  let ud = Math.max(0.72, reach);
   for (const u of sim.units) {
     if (u.hp <= 0) continue;
     const d = Math.hypot(u.x - wx, u.y - wy);
@@ -3111,7 +3115,7 @@ export function pick(sim: Sim, wx: number, wy: number) {
     }
   }
   let building: Building | null = null;
-  let bd = 0.35;
+  let bd = Math.max(0.35, reach * 0.5);
   for (const b of sim.buildings) {
     if (b.hp <= 0) continue;
     const spec = BUILDINGS[b.kind];
@@ -3122,7 +3126,7 @@ export function pick(sim: Sim, wx: number, wy: number) {
     }
   }
   let animal: Animal | null = null;
-  let ad = 0.7;
+  let ad = Math.max(0.7, reach);
   for (const a of sim.animals) {
     const d = Math.hypot(a.x - wx, a.y - wy);
     if (a.hp > 0 && d < ad && d < ud) {
@@ -3131,7 +3135,7 @@ export function pick(sim: Sim, wx: number, wy: number) {
     }
   }
   let node: Node | null = null;
-  let nd = 0.8;
+  let nd = Math.max(0.8, reach);
   for (const n of sim.nodes) {
     if (n.amount <= 0 && !n.farm) continue;
     const d = n.farm
@@ -3142,7 +3146,7 @@ export function pick(sim: Sim, wx: number, wy: number) {
       node = n;
     }
   }
-  return { unit, building, node, animal };
+  return { unit, building, node, animal, ud, nd, ad, bd };
 }
 
 /** what a tap on a wild animal says, when nobody who could hunt it is chosen */
@@ -3178,7 +3182,10 @@ function pickSame(sim: Sim, p: PlayerId, own: Unit): number[] {
   return all.map((u) => u.id);
 }
 
-export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: "tap" | "pick" | "order" = "tap", add = false) {
+/** what a tap was aimed at, when the screen knows (the 3D view finds it by what is drawn there) */
+export type TapAim = { kind: "unit" | "building" | "node" | "animal" | "ground"; id?: number };
+
+export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: "tap" | "pick" | "order" = "tap", add = false, reach = 0, aim?: TapAim) {
   if (sim.phase !== "play") return;
   if (sim.place[p]) {
     // a right click puts the building away
@@ -3196,7 +3203,25 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
     sim.uiDirty = true;
     return;
   }
-  const hit = pick(sim, wx, wy);
+  const hit = pick(sim, wx, wy, Math.min(3, Math.max(0, reach)));
+  const sel = selectedUnits(sim, p);
+  if (aim?.kind === "ground") {
+    // nobody drawn there: the ground (with its fields, walls and the like)
+    hit.unit = null;
+    hit.animal = null;
+  } else if (aim) {
+    // the screen saw what was tapped: that, and nothing else nearby
+    if (aim.kind !== "unit") hit.unit = null;
+    else if (aim.id !== undefined) hit.unit = sim.units.find((u) => u.id === aim.id && u.hp > 0) ?? hit.unit;
+    if (aim.kind !== "building") hit.building = null;
+    if (aim.kind !== "node") hit.node = null;
+    if (aim.kind !== "animal") hit.animal = null;
+  } else if (sel.length && hit.unit && hit.unit.owner === sim.lead[p]) {
+    // with people chosen, a tap near one of your own that is also near something to work or fight
+    // (a tree they are felling, a foe) is for that, unless it is right on your own
+    const other = Math.min(hit.node ? hit.nd : 9, hit.animal ? hit.ad : 9, hit.building && hit.building.owner !== sim.lead[p] ? hit.bd : 9);
+    if (other < 9 && !(hit.ud < 0.35 && hit.ud < other)) hit.unit = null;
+  }
   // allies are not targets: a tap on them is a tap on the ground
   if (hit.unit && hit.unit.owner !== sim.lead[p] && allied(sim, p, hit.unit.owner)) hit.unit = null;
   if (hit.building && hit.building.owner !== sim.lead[p] && allied(sim, p, hit.building.owner)) hit.building = null;
@@ -3204,7 +3229,6 @@ export function commandTap(sim: Sim, p: PlayerId, wx: number, wy: number, mode: 
   if (hit.building && hit.building.owner !== sim.lead[p] && !(hit.building.seen & (1 << sim.lead[p]))) hit.building = null;
   if (hit.node?.farm && farmOwner(sim, hit.node) !== p) hit.node = null;
   if (hit.animal && !canSee(sim, p, hit.animal.x, hit.animal.y)) hit.animal = null;
-  const sel = selectedUnits(sim, p);
   if (mode === "pick") {
     const own = hit.unit && hit.unit.owner === sim.lead[p] ? hit.unit : null;
     if (own && add) {

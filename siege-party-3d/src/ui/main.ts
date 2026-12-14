@@ -355,13 +355,14 @@ for (const q of panels) {
     if (!t || t.moved) return;
     if (q.v3) {
       const hit = q.v3.tapAt(sim, q.p, t.x, t.y);
-      if (hit) send(q.p, { t: "tap", x: hit.x, y: hit.y });
+      if (hit) send(q.p, { t: "tap", x: hit.x, y: hit.y, reach: hit.reach, aim: hit.aim });
       return;
     }
     const dir = sim.flip[q.p] ? -1 : 1;
     const wx = sim.cam[q.p].x + (dir * t.x) / (q.zoom * 32);
     const wy = sim.cam[q.p].y + (dir * t.y) / (q.zoom * 32);
-    send(q.p, { t: "tap", x: wx, y: wy });
+    // a fingertip spans more of the map when it is zoomed out
+    send(q.p, { t: "tap", x: wx, y: wy, reach: 22 / (q.zoom * 32) });
   });
   q.canvas.addEventListener("pointerleave", (e) => {
     if (e.pointerType !== "mouse" || mouse.has(q)) return;

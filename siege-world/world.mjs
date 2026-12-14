@@ -4492,9 +4492,9 @@ function formation(i, n, x, y, spread = 0.45) {
   const rad = spread * Math.ceil(Math.sqrt(i + 1));
   return { x: x + Math.cos(ang) * rad, y: y + Math.sin(ang) * rad };
 }
-function pick(sim2, wx, wy) {
+function pick(sim2, wx, wy, reach = 0) {
   let unit = null;
-  let ud = 0.72;
+  let ud = Math.max(0.72, reach);
   for (const u of sim2.units) {
     if (u.hp <= 0) continue;
     const d = Math.hypot(u.x - wx, u.y - wy);
@@ -4504,7 +4504,7 @@ function pick(sim2, wx, wy) {
     }
   }
   let building = null;
-  let bd = 0.35;
+  let bd = Math.max(0.35, reach * 0.5);
   for (const b of sim2.buildings) {
     if (b.hp <= 0) continue;
     const spec = BUILDINGS[b.kind];
@@ -4515,7 +4515,7 @@ function pick(sim2, wx, wy) {
     }
   }
   let animal = null;
-  let ad = 0.7;
+  let ad = Math.max(0.7, reach);
   for (const a of sim2.animals) {
     const d = Math.hypot(a.x - wx, a.y - wy);
     if (a.hp > 0 && d < ad && d < ud) {
@@ -4524,7 +4524,7 @@ function pick(sim2, wx, wy) {
     }
   }
   let node = null;
-  let nd = 0.8;
+  let nd = Math.max(0.8, reach);
   for (const n of sim2.nodes) {
     if (n.amount <= 0 && !n.farm) continue;
     const d = n.farm ? distToRect(wx, wy, n.x, n.y, 2, 2) : Math.hypot(n.x + 0.5 - wx, n.y + 0.5 - wy);
@@ -4533,7 +4533,7 @@ function pick(sim2, wx, wy) {
       node = n;
     }
   }
-  return { unit, building, node, animal };
+  return { unit, building, node, animal, ud, nd, ad, bd };
 }
 var BEAST_NOTES = {
   deer: "Deer: send Folk to hunt it for food",
@@ -4556,7 +4556,7 @@ function pickSame(sim2, p, own) {
   if (taps > 2 && all.length > near.length) setNote(sim2, p, `All ${all.length} ${name2}`);
   return all.map((u) => u.id);
 }
-function commandTap(sim2, p, wx, wy, mode = "tap", add = false) {
+function commandTap(sim2, p, wx, wy, mode = "tap", add = false, reach = 0, aim) {
   if (sim2.phase !== "play") return;
   if (sim2.place[p]) {
     if (mode === "order") setPlace(sim2, p, null);
@@ -4572,14 +4572,27 @@ function commandTap(sim2, p, wx, wy, mode = "tap", add = false) {
     sim2.uiDirty = true;
     return;
   }
-  const hit = pick(sim2, wx, wy);
+  const hit = pick(sim2, wx, wy, Math.min(3, Math.max(0, reach)));
+  const sel = selectedUnits(sim2, p);
+  if (aim?.kind === "ground") {
+    hit.unit = null;
+    hit.animal = null;
+  } else if (aim) {
+    if (aim.kind !== "unit") hit.unit = null;
+    else if (aim.id !== void 0) hit.unit = sim2.units.find((u) => u.id === aim.id && u.hp > 0) ?? hit.unit;
+    if (aim.kind !== "building") hit.building = null;
+    if (aim.kind !== "node") hit.node = null;
+    if (aim.kind !== "animal") hit.animal = null;
+  } else if (sel.length && hit.unit && hit.unit.owner === sim2.lead[p]) {
+    const other = Math.min(hit.node ? hit.nd : 9, hit.animal ? hit.ad : 9, hit.building && hit.building.owner !== sim2.lead[p] ? hit.bd : 9);
+    if (other < 9 && !(hit.ud < 0.35 && hit.ud < other)) hit.unit = null;
+  }
   if (hit.unit && hit.unit.owner !== sim2.lead[p] && allied(sim2, p, hit.unit.owner)) hit.unit = null;
   if (hit.building && hit.building.owner !== sim2.lead[p] && allied(sim2, p, hit.building.owner)) hit.building = null;
   if (hit.unit && hit.unit.owner !== sim2.lead[p] && !canSee(sim2, p, hit.unit.x, hit.unit.y)) hit.unit = null;
   if (hit.building && hit.building.owner !== sim2.lead[p] && !(hit.building.seen & 1 << sim2.lead[p])) hit.building = null;
   if (hit.node?.farm && farmOwner(sim2, hit.node) !== p) hit.node = null;
   if (hit.animal && !canSee(sim2, p, hit.animal.x, hit.animal.y)) hit.animal = null;
-  const sel = selectedUnits(sim2, p);
   if (mode === "pick") {
     const own = hit.unit && hit.unit.owner === sim2.lead[p] ? hit.unit : null;
     if (own && add) {
@@ -5190,7 +5203,10 @@ function act(sim2, p, c) {
   const isBuilding = (k) => BUILD_KINDS.includes(k) && !!BUILDINGS[k].place;
   switch (c.t) {
     case "tap":
-      if (Number.isFinite(c.x) && Number.isFinite(c.y)) commandTap(sim2, p, c.x, c.y);
+      if (Number.isFinite(c.x) && Number.isFinite(c.y)) {
+        const aim = c.aim && typeof c.aim === "object" && ["unit", "building", "node", "animal", "ground"].includes(c.aim.kind) ? { kind: c.aim.kind, id: Number.isFinite(c.aim.id) ? c.aim.id : void 0 } : void 0;
+        commandTap(sim2, p, c.x, c.y, "tap", false, Number.isFinite(c.reach) ? Number(c.reach) : 0, aim);
+      }
       break;
     case "pick":
       if (Number.isFinite(c.x) && Number.isFinite(c.y)) commandTap(sim2, p, c.x, c.y, "pick", !!c.add);

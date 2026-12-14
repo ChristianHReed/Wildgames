@@ -4,7 +4,7 @@
  */
 import { BUILDINGS, COLS, CREW, MAX_SEATS, ROWS, SEATS, UNITS, type BuildingKind } from "../../game/content";
 import { GRID, terrainAt, topHalf } from "../../game/map";
-import { ageOf, allied, bridgeAt, canSee, maxHp as fullHp, takenCell, wallTop, type Building, type PlayerId, type Sim, type Unit } from "../../game/sim";
+import { ageOf, allied, bridgeAt, canSee, maxHp as fullHp, takenCell, wallTop, type Building, type PlayerId, type Sim, type TapAim, type Unit } from "../../game/sim";
 import { BEASTS, dayTime, daylight, seasonMix, sunHeight } from "../../game/wild";
 import { blend, dayLook } from "../daylook";
 import { airLife, drawAir, fireflies, fireflyK, fireflySprite, ghostOf, type LeafyTree } from "../weather";
@@ -1365,14 +1365,23 @@ export class View3d {
   }
 
   /** What a tap at (x, y) from the view's middle touches: a unit, a building or a resource, else the ground. */
-  tapAt(sim: Sim, p: PlayerId, x: number, y: number): { x: number; y: number } | null {
+  /**
+   * What a tap at (x, y) on the screen is aimed at: the unit, building, resource or animal drawn
+   * there, or within a fingertip of it when they are drawn small (zoomed out). With people chosen,
+   * one of your own only wins when the tap is right on them, so a tap on a tree others are felling
+   * is for the tree. Returns where it is, what it is, and how far a fingertip spans in tiles.
+   */
+  tapAt(sim: Sim, p: PlayerId, x: number, y: number): { x: number; y: number; aim?: TapAim; reach: number } | null {
     const g = this.ground(x, y);
     if (!g) return null;
-    if (sim.place[p]) return { x: g[0], y: g[1] };
+    const FINGER = 22;
+    const reach = FINGER / Math.max(1, this.ppt);
+    if (sim.place[p]) return { x: g[0], y: g[1], reach: 0 };
     const sx = x + this.w / 2;
     const sy = y + this.h / 2;
-    let best: { x: number; y: number; d: number } | null = null;
-    const near = (wx: number, wy: number, h: number, r: number, gx: number, gy: number, prio = 0) => {
+    const choosing = sim.sel[p].units.length > 0;
+    let best: { x: number; y: number; d: number; aim: TapAim } | null = null;
+    const near = (wx: number, wy: number, h: number, r: number, gx: number, gy: number, prio: number, aim: TapAim, own = false, finger = 1) => {
       const a = this.screen(wx, 0, wy);
       const b = this.screen(wx, h, wy);
       if (!a || !b) return;
@@ -1382,21 +1391,23 @@ export class View3d {
       const t = Math.max(0, Math.min(1, ((sx - a[0]) * vx + (sy - a[1]) * vy) / l2));
       const dx = sx - (a[0] + vx * t), dy = sy - (a[1] + vy * t);
       const dist = Math.hypot(dx, dy);
-      const rad = r * this.ppt;
+      const body = r * this.ppt;
+      const rad = Math.max(body, FINGER * finger);
       if (dist > rad) return;
-      const score = dist / rad + prio - a[1] * 0.0001;
-      if (!best || score < best.d) best = { x: gx, y: gy, d: score };
+      // (one of your own, with people chosen, only when right on them)
+      const score = dist / rad + (own && choosing && dist > body ? 0.6 : prio) - a[1] * 0.0001;
+      if (!best || score < best.d) best = { x: gx, y: gy, d: score, aim };
     };
     const vx0 = g[0] - 6, vx1 = g[0] + 6, vz0 = g[1] - 6, vz1 = g[1] + 8;
     for (const u of sim.units) {
       if (u.x < vx0 || u.x > vx1 || u.y < vz0 || u.y > vz1) continue;
       if (u.owner !== sim.lead[p] && !canSee(sim, p, u.x, u.y)) continue;
       const naval = !!UNITS[u.kind].naval;
-      near(u.x, u.y, naval ? 0.6 : 0.7, naval ? 0.55 : 0.36, u.x, u.y, -0.3);
+      near(u.x, u.y, naval ? 0.6 : 0.7, naval ? 0.55 : 0.36, u.x, u.y, -0.3, { kind: "unit", id: u.id }, u.owner === sim.lead[p]);
     }
     for (const a of sim.animals) {
       if (a.x < vx0 || a.x > vx1 || a.y < vz0 || a.y > vz1 || !canSee(sim, p, a.x, a.y)) continue;
-      near(a.x, a.y, 0.45, a.kind === "rabbit" ? 0.3 : 0.4, a.x, a.y, -0.2);
+      near(a.x, a.y, 0.45, a.kind === "rabbit" ? 0.3 : 0.4, a.x, a.y, -0.2, { kind: "animal" });
     }
     for (const b of sim.buildings) {
       if (!(b.seen & (1 << sim.lead[p]))) continue;
@@ -1405,15 +1416,15 @@ export class View3d {
       if (cx < vx0 - 2 || cx > vx1 + 2 || cz < vz0 - 2 || cz > vz1 + 2) continue;
       if (b.kind === "farm") continue;
       const m = models.get(`b${b.kind}${sim.style[b.owner]}${ageOf(sim, b.owner)}0`);
-      near(cx, cz, (m?.height ?? 1.2) * 0.8, Math.min(s.w, s.h) * 0.5, cx, cz, 0.2);
+      near(cx, cz, (m?.height ?? 1.2) * 0.8, Math.min(s.w, s.h) * 0.5, cx, cz, 0.2, { kind: "building" }, false, 0.7);
     }
     for (const n of sim.nodes) {
       if (n.farm || n.sea || n.amount <= 0) continue;
       if (n.x < vx0 || n.x > vx1 || n.y < vz0 || n.y > vz1) continue;
       if (!sim.explored[p][n.y * COLS + n.x]) continue;
-      near(n.x + 0.5, n.y + 0.5, n.kind === "wood" ? 1.3 : 0.3, 0.42, n.x + 0.5, n.y + 0.5, 0.4);
+      near(n.x + 0.5, n.y + 0.5, n.kind === "wood" ? 1.3 : 0.3, 0.42, n.x + 0.5, n.y + 0.5, 0.4, { kind: "node" }, false, 0.8);
     }
-    const hit = best as { x: number; y: number } | null;
-    return hit ? { x: hit.x, y: hit.y } : { x: g[0], y: g[1] };
+    const hit = best as { x: number; y: number; aim: TapAim } | null;
+    return hit ? { x: hit.x, y: hit.y, aim: hit.aim, reach } : { x: g[0], y: g[1], aim: { kind: "ground" }, reach };
   }
 }

@@ -274,7 +274,8 @@ for (const q of panels) {
     const dir = sim.flip[q.p] ? -1 : 1;
     const wx = sim.cam[q.p].x + (dir * t.x) / (q.zoom * 32);
     const wy = sim.cam[q.p].y + (dir * t.y) / (q.zoom * 32);
-    send(q.p, { t: "tap", x: wx, y: wy });
+    // a fingertip spans more of the map when it is zoomed out
+    send(q.p, { t: "tap", x: wx, y: wy, reach: 22 / (q.zoom * 32) });
   });
   q.canvas.addEventListener("pointerleave", (e) => {
     if (e.pointerType !== "mouse" || mouse.has(q)) return;

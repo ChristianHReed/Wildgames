@@ -5,14 +5,15 @@
 import { BUILDINGS, BUILD_KINDS, GOODS, SEATS, TECHS, UNIT_KINDS, AGES, type BuildingKind, type Good, type TechKind, type UnitKind } from "./content";
 import {
   IDS, ageOf, commandTap, demolish, diplomacy, enlarge, hallsOf, research, trade, selectGroup, setPlace, toggleHunt, toggleSentry, trainUnit, unloadSelected, finishRoute, takeShelter, ringBell, letOutAll, findCrew, crewAshore,
-  type PlayerId, type Sim,
+  type PlayerId, type Sim, type TapAim,
 } from "./sim";
 
 const GROUPS = ["folk", "host", "idle", "fleet"] as const;
 export type Group = (typeof GROUPS)[number];
 
 export type Cmd =
-  | { t: "tap"; x: number; y: number }
+  /** reach: how far a fingertip spans, in tiles; aim: what the screen saw under it */
+  | { t: "tap"; x: number; y: number; reach?: number; aim?: TapAim }
   /** with a mouse: a left click picks (add: Shift), a right click sends, a dragged box picks these people */
   | { t: "pick"; x: number; y: number; add?: boolean }
   | { t: "order"; x: number; y: number }
@@ -49,7 +50,10 @@ export function act(sim: Sim, p: PlayerId, c: Cmd) {
   const isBuilding = (k: unknown): k is BuildingKind => BUILD_KINDS.includes(k as BuildingKind) && !!BUILDINGS[k as BuildingKind].place;
   switch (c.t) {
     case "tap":
-      if (Number.isFinite(c.x) && Number.isFinite(c.y)) commandTap(sim, p, c.x, c.y);
+      if (Number.isFinite(c.x) && Number.isFinite(c.y)) {
+        const aim = c.aim && typeof c.aim === "object" && ["unit", "building", "node", "animal", "ground"].includes(c.aim.kind) ? { kind: c.aim.kind, id: Number.isFinite(c.aim.id) ? c.aim.id : undefined } : undefined;
+        commandTap(sim, p, c.x, c.y, "tap", false, Number.isFinite(c.reach) ? Number(c.reach) : 0, aim);
+      }
       break;
     case "pick":
       if (Number.isFinite(c.x) && Number.isFinite(c.y)) commandTap(sim, p, c.x, c.y, "pick", !!c.add);
