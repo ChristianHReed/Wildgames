@@ -102,9 +102,17 @@ Target: shader-style voxel renders with warm sun, soft shadows, AO, big clouds, 
 5. Measure with `npm run stats` and `npm run sizes` before and after. Results so far: the 144 m farm went from 4.0 M full-detail triangles to ~150–166k in view.
 6. Known open items: draw calls grow with map size (batch far chunks), LOD meshing on the main thread (move to a worker), unindexed 28-byte vertices (index + pack colour → 16 bytes), occupancy as bytes (→ bitset).
 
+## Scenes (more than one map)
+
+- A World is built from a **scene** (`farm/scene.ts`): `half` (ground runs ±half, whole 4 m chunks), `ymin`/`ymax` (grid bottom and top; y = 0 must stay on a grid line), `waterY`, `heightAt`, `groundColor`, `kinds()`, `sway` colour lists, and optionally `pondArea` (cellular water filled below the water line at load), `pools` (basins filled with cellular water, `[x0,y0,z0,x1,y1,z1,round]`), `sea` (an endless sea, see the nature skill), `haze` (1 = the farm's), `spawn`, `orbit`, `sizes` (a size button, the farm's).
+- `useScene(scene)` (world.ts) picks the scene the next World is built from; nothing else in the engine may import a scene's height or colour functions directly. The viewer is `start(scene)` (`farm/viewer.ts`); each page is a tiny entry (`farm/app.ts`, `island/app.ts`) that build.mjs bundles into its own `index.html`. Add a page by adding an entry and a line to the `pages` list in build.mjs.
+- `smoothKinds(kinds)` (farm-scene.ts) is the last step of every scene's `kinds()`: everything smooth, multi-part kinds one shell.
+- Shared GLSL: `uHaze` scales the haze; outside the shadow map a surface counts as lit (no stripes at the edge of the 104 m map over open sea).
+- Built shells with thousands of pieces (stone houses: ~4000) cost 60 to 400 ms to prepare on a desktop; `builtOf` looks each smallest cube's bucket up once and tests its middle first. Watch this on a phone when adding big built things: `World.warm()` prepares them one per 50 ms after load.
+
 ## Working in the repo
 
 - `cd voxel-engine && npm install && npm run build` after every engine change; commit the built `index.html` and `dist/` (GitHub Pages serves `/Wildgames/voxel-engine/`). There is no CI.
-- Screenshots: Playwright with the preinstalled Chromium (SwiftShader). After a scripted `world.breakRegion`, call `__farm.sync()` or GPU meshes won't update. Tap-timing tests need a longer window in SwiftShader.
+- Screenshots: Playwright with the preinstalled Chromium (SwiftShader: `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`). Both pages: `index.html` (farm) and `island/index.html`. After a scripted `world.breakRegion`, call `__farm.sync()` or GPU meshes won't update. Tap-timing tests need a longer window in SwiftShader.
 - Test hooks on `window.__farm`: `cut`, `water(n)`, `sync`. URL switches: `?floor=0.2`, `?view=orbit`, `?farm=1|1.5|2|3`, `?lod=0`, `?occl=0`, `?scale=`.
 - Christian tests on iPhone/iPad: touch controls and phone budgets matter. One PR per step; update `ASSET_RULES.md` / `PERFORMANCE_GUIDE.md` when rules or perf techniques change.

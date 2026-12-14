@@ -50,6 +50,12 @@ export class Player {
   }
   /** walk one axis; climb a ledge up to STEP high when on the ground */
   private slide(nx: number, nz: number) {
+    // the sea: wade until the ground is too deep, then only back toward the shore (a pier or a boat still carries you)
+    const sea = this.w.scene.sea;
+    if (sea) {
+      const lim = this.w.scene.waterY - sea.wade, g = this.w.scene.heightAt(nx, nz);
+      if (g < lim && this.y < lim + 0.3 && g < this.w.scene.heightAt(this.x, this.z) - 1e-6) return;
+    }
     if (!this.hits(nx, this.y, nz)) { this.x = nx; this.z = nz; return; }
     if (this.grounded && !this.hits(nx, this.y + STEP, nz)) {
       const y0 = this.y;

@@ -15,8 +15,8 @@
  * Touch: left thumb joystick, right thumb looks; tap uses the tool; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
-import { setFarmSize } from "./farm-scene";
-import { World, FLOORS, PALETTE, W0, ghostMesh, type Chunk, type Hit, type Region } from "./world";
+import type { Scene } from "./scene";
+import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
 import { Arrows } from "./arrows";
@@ -61,7 +61,7 @@ const invert = (m: M4): M4 => {
 
 /** shared by every pass: sun, sky radiance, noise, haze and the filmic curve (all lighting in linear light) */
 const LIB = `
-uniform vec3 uSun; uniform vec3 uEye; uniform float uTime;
+uniform vec3 uSun; uniform vec3 uEye; uniform float uTime; uniform float uHaze;
 const vec3 SUN = vec3(1.0, 0.86, 0.68) * 2.7;
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
@@ -77,7 +77,7 @@ vec3 sky(vec3 d) {
 /** aerial perspective: distant things fade into the sky colour of their direction, warmer toward the sun */
 vec3 haze(vec3 col, vec3 p) {
   vec3 v = p - uEye; float d = length(v); vec3 dir = v / d;
-  float f = 1.0 - exp(-d * 0.0035 - d * d * 0.000035);
+  float f = 1.0 - exp(-(d * 0.0035 + d * d * 0.000035) * uHaze);
   f *= mix(1.0, 0.6, clamp(p.y / 30.0, 0.0, 1.0));
   vec3 hc = sky(vec3(dir.x, max(dir.y, 0.02) * 0.3, dir.z)) * 0.95;
   return mix(col, hc, clamp(f, 0.0, 0.9));
@@ -144,6 +144,7 @@ void main(){
   float sh = 0.0;
   for (int i = 0; i < 12; i++) sh += texture(uShadow, vec3(lc.xy + PD[i] * uTexel * 2.2, lc.z - 0.0006));
   sh /= 12.0;
+  if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0; // (beyond the shadow map: lit)
   float ndl = max(dot(n, uSun), 0.0);
   vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
   vec3 bounce = vec3(0.32, 0.27, 0.18) * (0.5 - 0.5 * n.y);
@@ -201,6 +202,7 @@ void main(){
   float fres = 0.03 + 0.97 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
   vec4 L = uLight * vec4(vW, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
   float sh = texture(uShadow, vec3(lc.xy, lc.z - 0.001));
+  if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0;
   vec3 body = vec3(0.004, 0.19, 0.17) * (0.45 + 0.55 * sh);
   vec3 col = mix(body, sky(r) * 0.9, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
   float alpha = mix(0.7, 0.96, fres);
@@ -242,16 +244,18 @@ const BOX_FS = `#version 300 es
 precision lowp float; out vec4 o; void main(){ o = vec4(0.0); }`;
 const ID = new Float32Array([0, 0, 0, 0, 1]);
 
-function main() {
+/** run the app on a scene (the farm, the island) */
+export function start(S: Scene) {
+  useScene(S);
   const canvas = document.querySelector("canvas")!, hud = document.getElementById("hud")!;
   const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true })!;
   if (!gl) { hud.textContent = "WebGL2 not available"; return; }
   const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
   let floorIx = Math.max(0, FLOORS.indexOf(num("floor", FLOORS[0]!)));
-  // the farm's size (?farm=1, 1.5, 2 or 3, or the Farm button): 1 is the original 72 m square
-  const SIZES = [1, 1.5, 2, 3];
+  // the farm's size (?farm=1, 1.5, 2 or 3, or the Farm button): 1 is the original 72 m square. Other scenes have one size
+  const SIZES = S.sizes?.list ?? [1];
   let sizeIx = Math.max(0, SIZES.indexOf(num("farm", 1)));
-  setFarmSize(SIZES[sizeIx]!);
+  S.sizes?.set(SIZES[sizeIx]!);
   let world = new World(FLOORS[floorIx]);
 
   // ── GPU buffers: one mesh per chunk, plus debris and the ghost preview ──
@@ -275,7 +279,7 @@ function main() {
   // ── detail by distance: every 25 ft (7.62 m) from the player the voxels get 25% bigger (lod.ts; ?lod=0 turns it off)
   const lodOn = q.get("lod") !== "0";
   /** where the rings are measured from: the player (walking) or the eye (overview) */
-  let lodAt = [0, 9];
+  let lodAt = [S.spawn.x, S.spawn.z];
   const ringOf = (ch: Chunk, was: number) => {
     if (!lodOn) return 0;
     const x0 = ch.m.ox, z0 = ch.m.oz, s = world.CN * world.u;
@@ -336,6 +340,18 @@ function main() {
   };
   uploadAO();
   let waterDraw = makeDraw(world.waterMesh(), []), waterMeshT = 0;
+  // an endless sea (an island): one water surface out to the horizon at the water line, over a sea bed that carries
+  // on past the edge of the world, so the haze, not an edge, is what you see far out
+  const seaDraw = makeDraw(new Float32Array(0), []), seaFloorDraw = makeDraw(new Float32Array(0), []);
+  if (S.sea) {
+    const R = 390, y = S.waterY, H = S.half, f = S.sea.floor, fy = S.sea.floorY, v: number[] = [], g: number[] = [];
+    const quad = (o: number[], x0: number, z0: number, x1: number, z1: number, yy: number, c: readonly number[]) => {
+      for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z0], [x1, z1], [x0, z1]] as const) o.push(x, yy, z, c[0]!, c[1]!, c[2]!, 1);
+    };
+    quad(v, -R, -R, R, R, y, [0.5, 1, 0.5]); // (the water shader reads the face normal from the colour: straight up)
+    quad(g, -R, -R, R, -H, fy, f); quad(g, -R, H, R, R, fy, f); quad(g, -R, -H, -H, H, fy, f); quad(g, H, -H, R, H, fy, f);
+    setMesh(seaDraw, new Float32Array(v)); setMesh(seaFloorDraw, new Float32Array(g));
+  }
   const SM = 4096, depth = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, depth);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SM, SM);
@@ -357,8 +373,8 @@ function main() {
   const t0 = performance.now(), scale = num("scale", 1);
 
   // ── state ──
-  const cam = { yaw: num("yaw", 0.72), pitch: num("pitch", 0.42), dist: num("dist", 30), tx: num("tx", 6), tz: num("tz", 1) };
-  let player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 });
+  const O = S.orbit, cam = { yaw: num("yaw", O.yaw), pitch: num("pitch", O.pitch), dist: num("dist", O.dist), tx: num("tx", O.tx), tz: num("tz", O.tz) };
+  let player = new Player(world, S.spawn); player.pitch = S.spawn.pitch ?? 0;
   lodAt = [player.x, player.z]; sync();
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
   type Tool = ToolKind;
@@ -438,7 +454,7 @@ function main() {
     const common = (prog: WebGLProgram) => {
       gl.useProgram(prog);
       const U = (n: string) => gl.getUniformLocation(prog, n);
-      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time);
+      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), S.haze ?? 1);
       return U;
     };
     // sky first, behind everything
@@ -476,7 +492,7 @@ function main() {
       if (ask) gl.endQuery(ANY);
       visible += d.count / 3;
     }
-    for (const d of [debrisDraw, flyDraw, arrowDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occl && hiddenCount) {
       gl.useProgram(boxProg); gl.uniformMatrix4fv(gl.getUniformLocation(boxProg, "uVP"), false, vp);
@@ -491,11 +507,11 @@ function main() {
       }
       gl.colorMask(true, true, true, true); gl.depthMask(true); gl.useProgram(main);
     }
-    if (waterDraw.count) {
+    if (waterDraw.count || seaDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-      gl.bindVertexArray(waterDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, waterDraw.count, 1);
+      for (const d of [seaDraw, waterDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.depthMask(true); gl.disable(gl.BLEND);
       gl.useProgram(main);
     }
@@ -596,8 +612,8 @@ function main() {
     toolbar.appendChild(b); return b;
   });
   const setTool = (t: Tool) => { tool = t; draft = null; swing = null; drawing = null; toolBtns.forEach((b, i) => b.classList.toggle("on", TOOLS[i]![0] === t)); };
-  const ICON: Record<string, string> = { Wood: "🪵", Wheat: "🌾", Flowers: "🌼", Melons: "🍉", Straw: "🟨", Planks: "🪚", Scrap: "🔩" };
-  const invEl = $("inv");
+  const ICON: Record<string, string> = { Stone: "🪨", Wood: "🪵", Wheat: "🌾", Flowers: "🌼", Melons: "🍉", Straw: "🟨", Planks: "🪚", Scrap: "🔩" };
+  const invEl = $("inv"), under = $("under");
   /** the gathered counts, with a little bump when something comes in */
   const showInventory = () => {
     invEl.innerHTML = Object.entries(inventory).map(([k, n]) => `<span title="${k}">${ICON[k] ?? "•"} ${Math.round(n)}</span>`).join("");
@@ -608,7 +624,7 @@ function main() {
     document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy);
     viewBtn.textContent = mode === "walk" ? "Overview" : "Walk";
     floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
-    farmBtn.textContent = `Farm ${Math.round(world.nc * world.CN * world.u)} m`;
+    if (S.sizes) farmBtn.textContent = `${S.sizes.label} ${Math.round(world.nc * world.CN * world.u)} m`; else farmBtn.style.display = "none";
     depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
@@ -627,10 +643,10 @@ function main() {
     setTimeout(() => { // let the message paint first
       const pos = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch }, edits = world.edits;
       for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); }
-      setFarmSize(SIZES[sizeIx]!);
+      S.sizes?.set(SIZES[sizeIx]!);
       world = new World(FLOORS[ix], undefined, edits); world.edits = edits; setTimeout(warm, 500);
       draws = new Map(); lodAt = [player.x, player.z]; sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
-      player = new Player(world, { x: 0, y: 0.2, z: 9, yaw: 0 }); Object.assign(player, pos);
+      player = new Player(world, S.spawn); Object.assign(player, pos);
       for (let t = 0; t < 60 && player.stuck(); t++) player.y += world.u; // edits can land on the player
       thick = Math.max(1, Math.round((thick * was) / world.u)); setDepth(thick); refresh();
       api.world = world; api.player = player;
@@ -777,12 +793,13 @@ function main() {
       setMesh(flyDraw, f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
+    under.style.display = S.sea && mode === "walk" && player.eye[1]! < S.waterY ? "block" : "none";
     if (t - last > 500) { fps = (frames * 1000) / (t - last); frames = 0; last = t; }
     const s = world.stats();
     let coarse = 0, far = 0, drawn = 0;
     for (const d of draws.values()) { drawn += d.count / 3; if (d.lv) { coarse++; far = Math.max(far, d.lv); } }
     hud.textContent = `${s.chunks} chunks · ${Math.round(drawn).toLocaleString()} tris drawn of ${Math.round(s.tris).toLocaleString()} full (${Math.round(visible).toLocaleString()} in view${hiddenCount ? `, ${hiddenCount} chunks hidden` : ""}) · ` +
-      (lodOn ? `${coarse} chunks coarser, up to ${(cellOf(world.u, far) * 100).toFixed(0)} cm · ` : "detail rings off · ") + `farm ${(world.CN * world.u * world.nc).toFixed(0)} m · grid ${s.floorCm} cm · built in ${(s.buildMs / 1000).toFixed(1)} s${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
+      (lodOn ? `${coarse} chunks coarser, up to ${(cellOf(world.u, far) * 100).toFixed(0)} cm · ` : "detail rings off · ") + `${S.label} ${(world.CN * world.u * world.nc).toFixed(0)} m · grid ${s.floorCm} cm · built in ${(s.buildMs / 1000).toFixed(1)} s${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
     requestAnimationFrame(loop);
   };
 
@@ -806,4 +823,3 @@ function main() {
   requestAnimationFrame(loop);
 }
 
-main();

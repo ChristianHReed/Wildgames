@@ -24,7 +24,7 @@ Companion skills: **voxel-engine-core** (grid, meshing, shells, LOD, lighting) a
 - Pond bed: shelving 1, 2, then 3 steps deep (20/40/60 cm) toward the middle (`dp < r−1.2` → −3, `< r−0.5` → −2, else −1). Water line `WATER_Y = −0.06`.
 - Colours: grass `#6aa84f` / `#5b9a43` (noise < 0.38) / `#7bb85a` (> 0.68) from `noise(x·0.25, z·0.25)`; fields alternate 30 cm rows of soil `#6b4a2f` and furrow `#553a24`; dirt track `#a4895f` 1.9 m wide along a polyline; gravel pad `#9a9384` where vehicles park; sand `#cdb57d` within 0.6 m of water; pond bed sand / dark sand `#b39a63` / pebble `#8f8a7c` by `noise(x·2.2)`.
 - Value noise: hash `fract(sin(i·127.1 + j·311.7 + seed·74.7)·43758.5453)` at integer corners, smoothstep-blended.
-- Planned, not built: hills, rock outcrops, snowy mountains on the horizon. Visual target is Christian's inspiration shots: warm sun, clear turquoise water, organic twisted birches, dense wheat, flower meadows, snowy peaks, Mediterranean stone.
+- Built on the island: a hill, rock outcrops, cliffs, a sea (see below). Planned, not built: snowy mountains on the horizon. Visual target is Christian's inspiration shots: warm sun, clear turquoise water, organic twisted birches, dense wheat, flower meadows, snowy peaks, Mediterranean stone.
 
 ## Trees (foliage voxelized at 20 cm)
 
@@ -87,6 +87,28 @@ A **cellular fluid on the world grid**. Each open cell (occupancy 0, 2 or 4: air
 - Then haze and filmic like everything else. Draw water after opaque chunks, blended.
 
 Test hook: `__farm.water(n)` runs n steps and redraws. Debris and flying pieces that land below the water line slow, sink and fade.
+
+## Walkable ground
+
+- The walker steps up at most **0.36 m** (`STEP` in player.ts). Ground made of 20 cm steps is walkable only where it rises **one step at a time**: quantizing a smooth slope steeper than ~0.35 m/m gives 0.4 m jumps that block the player.
+- Round every flat place (a building's pad, a square, a field, a knoll for a windmill) clamp the ground to **±(0.36·d + 0.08) m** of the flat's level at distance d outside it (island-scene.ts `level`), applied for every flat at any distance (a cut-off makes a cliff where it stops). That turns any change of level into stairs of single 20 cm steps up to every door.
+- Check a new map with a script that walks its paths in 5 cm steps and reports the biggest height change (must be ≤ 0.2).
+
+## Islands and the sea (`island/island-scene.ts`)
+
+- **The sea is not cellular water.** A sea of 10 cm cells would be tens of millions of cells. The scene sets `sea`; the viewer draws one water quad out to 390 m at the water line with `WATER_FS` (colour = normal (0.5, 1, 0.5)), plus a sea bed quad frame beyond the world at `floorY` in `floor` colour. Anything below the water line is under water, a hole dug on the beach too. Cellular water stays for ponds and basins (`pools`).
+- Sea bed: a shelf of sand to ~0.45 m deep (bright, so the water reads turquoise), sea grass patches `#56704a`/`#4a6442` from 0.45 to 1.2 m, then darker `#5f8a88` and `#3f6a74` down to `floorY` (-2.2 m) over ~14 m. Keep the deepest colour equal to `sea.floor` so the world's edge doesn't show. Haze 0.4 so the island doesn't wash out across open water.
+- **Wading**: the player may walk out until the ground is `wade` (1.15 m) under the water line, then only toward shallower ground (a pier or boat deck still carries them). Under the water line a blue-green tint (`#under`) covers the view.
+- Coast: radius by direction from value noise on a circle (`noise(cos a·1.7, sin a·1.7)`), a rocky side (cliffs rise 1.6 m within 3.5 m of the shore, bumps of rock `#9b958b #878178 #aba497`, rocks breaking the surface off the shore), a sandy side (`#e6d6a8`, wet `#d2c08e` at the water line), dry Mediterranean grass `#8aa94f #7a9a45 #9fb65e #b4b06d`.
+- A harbour: cut a cove out of the land (min with a deep bed, a beach where it shelves at one end), quay and mole as flat stone at 0.6 m with a light kerb along the water.
+- Ground colours must not encode (15 steps) to a sway colour, or the ground waves in the wind: check with a script.
+
+## Mediterranean trees (`island/plants.ts`)
+
+- **Stone pine**: a bare trunk 5.2–6.8 m that leans 0.12–0.3 and wanders (9 tube segments, r 0.26 → 0.16, bark `#7b5236`/`#68452d`), 4–5 limbs fanning out near the top, each ending in a flat cushion (ellipsoid s × 0.36s, s 1.3–1.9) plus one wide cushion on top; foliage by latitude `#4e7b39` (top) / `#3c6a2f` / `#2c5027` (under).
+- **Cypress**: trunk r 0.13, 1.2 m; nine stacked ellipsoids along 6–8 m, radius `0.75·sin(π(0.12 + 0.88f))^0.7 + 0.12`, ragged, `#25492a #1e3e23 #2f5733`, a cone tip. Line paths with them about 4 m apart.
+- **Olive**: 2–3 stems twisting out of one root (6 segments of 0.42 m, turning ±0.35, r 0.17 → 0.06, grey bark `#756e5d`/`#5f594b`), four small silvery clumps per stem tip (`#8c9a6a #a0ac7e #74845a #b2ba90`). Plant in loose rows 4.3 m apart.
+- All their leaf colours are in the scene's `sway.leaf`, bark never.
 
 ## Checklist for new nature
 

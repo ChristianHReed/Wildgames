@@ -250,3 +250,8 @@ These are not done yet, so another game can plan for them:
 - **Vertices are unindexed, 28 bytes each.** Four vertices per quad with an index buffer and colour packed into 4 bytes (16 bytes a vertex) would cut vertex memory by about 60%.
 - **Collision is one byte per cell.** A bitset would cut it by 4×.
 - **Phone frame rates at each map size have not been measured yet.** The page load numbers above come from a software GPU.
+
+## A sea, and big built things (the island)
+
+- A sea is **one water quad to the horizon** at the water line, drawn by the viewer, over a sea-bed frame beyond the world; never cellular water (a 100 m sea of 10 cm cells would be tens of millions of cells). Cellular water stays for ponds and basins. The sea bed inside the world is ordinary ground columns, so open sea chunks mesh to a few merged quads each.
+- Stone buildings carry ~2000–4500 pieces each. Their insides (`builtOf`) take 60–400 ms on a desktop, prepared one per 50 ms after load (`World.warm`); `builtOf` fetches each smallest cube's bucket once and tests its middle first (1.2–2× faster than before: the farmhouse 214 → 174 ms, a stone house 186 → 98 ms, the church 552 → 391 ms). The island (104 m, 676 chunks) builds in ~3.5 s and draws ~25–140k triangles walking, ~300k in the overview.

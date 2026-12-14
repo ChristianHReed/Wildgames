@@ -13,10 +13,18 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const only = process.argv[2];   // "app" or "lib" builds just that one
 
 if (only !== "lib") {
-  const out = await build({ entryPoints: [here("farm/viewer.ts")], bundle: true, format: "iife", minify: true, target: "es2020", write: false });
-  const js = out.outputFiles[0].text.replaceAll("</script", "<\\/script");
-  writeFileSync(here("index.html"), readFileSync(here("farm/page.html"), "utf8").replace("/*APP*/", () => js));
-  console.log("wrote index.html");
+  // one page per scene, all from the same viewer and page: the farm (index.html) and the island (island/index.html)
+  const pages = [
+    { entry: "farm/app.ts", out: "index.html", title: "Voxel engine: farm test" },
+    { entry: "island/app.ts", out: "island/index.html", title: "Voxel engine: island town" },
+  ];
+  for (const p of pages) {
+    const out = await build({ entryPoints: [here(p.entry)], bundle: true, format: "iife", minify: true, target: "es2020", write: false });
+    const js = out.outputFiles[0].text.replaceAll("</script", "<\\/script");
+    const html = readFileSync(here("farm/page.html"), "utf8").replace(/<title>.*?<\/title>/, () => `<title>${p.title}</title>`).replace("/*APP*/", () => js);
+    writeFileSync(here(p.out), html);
+    console.log(`wrote ${p.out}`);
+  }
 }
 
 if (only !== "app") {
