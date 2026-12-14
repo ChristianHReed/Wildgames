@@ -101,3 +101,103 @@ export function bench(): Part[] {
   cullCovered(t);
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }
+
+/** a boat's inside at the water line (the hull's inner face), as world triangles: where the sea must not show */
+export function boatDry(at: { x: number; y: number; z: number; yaw: number }): number[] {
+  const Lh = 2.3, N = 16, out: number[] = [], c = Math.cos(at.yaw), s = Math.sin(at.yaw), y = at.y + 0.012;
+  const half = (x: number) => 0.8 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / Lh, 2.2)), 0.55) * (0.55 + 0.45 * (0.3 / 0.76)) - 0.02;
+  const W = (x: number, z: number) => [at.x + x * c + z * s, y, at.z - x * s + z * c];
+  for (let i = 0; i < N; i++) {
+    const x0 = -Lh + (i * 2 * Lh) / N, x1 = x0 + (2 * Lh) / N, a = Math.max(0, half(x0)), b = Math.max(0, half(x1));
+    if (a + b <= 0) continue;
+    out.push(...W(x0, -a), ...W(x1, -b), ...W(x1, b), ...W(x0, -a), ...W(x1, b), ...W(x0, a));
+  }
+  return out;
+}
+
+/**
+ * One eighth of the round naval harbour's ring of ship sheds (after Carthage's: a covered colonnade all round the
+ * basin, each bay a slip for a boat), in its own space: x points out from the harbour's middle through the arc's
+ * middle, the origin on the arc at radius (r0 + r1) / 2. Columns of dressed stone along the water side (r0), a
+ * plastered back wall (r1, with a gateway in its middle when `gate`), a lean-to roof of barrel tiles between them on
+ * beams, a stone floor. Turn copies by eighths round the harbour's middle.
+ */
+export function shipSheds(r0: number, r1: number, gate = false): Part[] {
+  const t = new Tris(2, true), A = Math.PI / 4, rm = (r0 + r1) / 2, NB = 6, H0 = 3.5, H1 = 4.5;
+  const P = (r: number, q: number, y: number): V3 => [r * Math.cos(q) - rm, y, r * Math.sin(q)];
+  const qs = Array.from({ length: NB + 1 }, (_, i) => -A / 2 + (i * A) / NB);
+  const wall = MED.white, cols = [MED.dressed, MED.dressedB];
+  // the back wall, panel by panel (a gateway through the middle panel)
+  for (let i = 0; i < NB * 2; i++) {
+    const q0 = -A / 2 + (i * A) / (NB * 2), q1 = q0 + A / (NB * 2), qm = (q0 + q1) / 2, L = r1 * (q1 - q0);
+    const out: V3 = [Math.cos(qm), 0, Math.sin(qm)], al: V3 = [-Math.sin(qm), 0, Math.cos(qm)];
+    const mid = (y0: number, y1: number, c: RGB) => { const p = P(r1 - 0.25, qm, (y0 + y1) / 2); t.obox(p, al, [0, 1, 0], out, [L / 2 + 0.03, (y1 - y0) / 2, 0.25], c); };
+    if (gate && (i === NB - 1 || i === NB)) { mid(2.6, H1 + 0.2, wall); continue; }
+    mid(-0.3, 0.35, MED.base); mid(0.35, H1 + 0.2, wall);
+  }
+  // the water side: a column at every bay, a beam along them
+  for (let i = 0; i <= NB; i++) {
+    const q = qs[i]!, p = P(r0 + 0.3, q, 0), al: V3 = [-Math.sin(q), 0, Math.cos(q)], out: V3 = [Math.cos(q), 0, Math.sin(q)];
+    t.obox([p[0], 0.1, p[2]], al, [0, 1, 0], out, [0.3, 0.1, 0.3], MED.dressedB);
+    t.obox([p[0], H0 / 2, p[2]], al, [0, 1, 0], out, [0.19, H0 / 2, 0.19], cols[i % 2]!);
+    t.obox([p[0], H0 - 0.08, p[2]], al, [0, 1, 0], out, [0.27, 0.08, 0.27], MED.dressed);
+  }
+  for (let i = 0; i < NB; i++) {
+    const qm = (qs[i]! + qs[i + 1]!) / 2, L = (r0 + 0.3) * (qs[i + 1]! - qs[i]!), al: V3 = [-Math.sin(qm), 0, Math.cos(qm)], out: V3 = [Math.cos(qm), 0, Math.sin(qm)];
+    const p = P(r0 + 0.3, qm, H0 + 0.12);
+    t.obox(p, al, [0, 1, 0], out, [L / 2 + 0.2, 0.12, 0.2], MED.beam);
+    // rafters from the beam up to the wall, the roof of tiles on them: channel rows and cover rows by turns
+    const run = r1 - r0 + 0.3, rise = H1 - H0, sl = Math.hypot(run, rise), up: V3 = [out[0] * run / sl, rise / sl, out[2] * run / sl];
+    const nrm: V3 = [-out[0] * rise / sl, run / sl, -out[2] * rise / sl];
+    for (const f of [0.02, 0.5]) {
+      const q = qs[i]! + (qs[i + 1]! - qs[i]!) * f, c = P((r0 + r1) / 2, q, (H0 + H1) / 2 + 0.15), al2: V3 = [-Math.sin(q), 0, Math.cos(q)];
+      t.obox([c[0] - nrm[0] * 0.12, c[1] - nrm[1] * 0.12, c[2] - nrm[2] * 0.12], up, nrm, al2, [sl / 2 + 0.1, 0.08, 0.06], MED.beam);
+    }
+    const rows = Math.max(4, Math.round((r0 * (qs[i + 1]! - qs[i]!)) / 0.3));
+    for (let k = 0; k < rows; k++) {
+      const q = qs[i]! + ((k + 0.5) / rows) * (qs[i + 1]! - qs[i]!), c = P((r0 + r1) / 2 - 0.1, q, (H0 + H1) / 2 + 0.3), al2: V3 = [-Math.sin(q), 0, Math.cos(q)];
+      const w = (r0 + r1) / 2 * (qs[i + 1]! - qs[i]!) / rows;
+      t.obox(k % 2 ? [c[0] + nrm[0] * 0.05, c[1] + nrm[1] * 0.05, c[2] + nrm[2] * 0.05] : c, up, nrm, al2, [sl / 2 + 0.25, k % 2 ? 0.06 : 0.035, w / 2 + (k % 2 ? 0.02 : 0)],
+        k % 2 ? [MED.tileA, MED.tileC, MED.tileB][k % 3]! : MED.channel);
+    }
+  }
+  // the floor of stone slabs under the roof
+  t.hide = true;
+  for (let i = 0; i < NB; i++) {
+    const qm = (qs[i]! + qs[i + 1]!) / 2, al: V3 = [-Math.sin(qm), 0, Math.cos(qm)], out: V3 = [Math.cos(qm), 0, Math.sin(qm)], L = r1 * (qs[i + 1]! - qs[i]!);
+    t.obox(P(rm - 0.2, qm, -0.25), al, [0, 1, 0], out, [L / 2, 0.25, (r1 - r0) / 2], MED.screed);
+  }
+  t.hide = false;
+  for (let i = 0; i < NB; i++) {
+    const qm = (qs[i]! + qs[i + 1]!) / 2, al: V3 = [-Math.sin(qm), 0, Math.cos(qm)], out: V3 = [Math.cos(qm), 0, Math.sin(qm)], L = rm * (qs[i + 1]! - qs[i]!);
+    for (let k = 0; k < 3; k++) { const r = r0 + 0.2 + (k + 0.5) * ((r1 - 0.5 - r0 - 0.2) / 3); t.obox(P(r, qm, 0.0), al, [0, 1, 0], out, [L / 2 - 0.01, 0.015, (r1 - 0.5 - r0 - 0.2) / 6 - 0.01], k % 2 ? MED.slab : MED.slabB); }
+  }
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+}
+
+/** a low dry-stone wall along a path (the cliff path's), `len` long along x: two faces of rough blocks and a row of copes */
+export function lowWall(len: number, seed: number): Part[] {
+  const r = rng(seed), t = new Tris(2, true), cs = [MED.stoneA, MED.stoneB, MED.stoneC, MED.stoneD];
+  for (let y = 0, k = 0; y < 0.45; y += 0.15, k++) for (let x = -len / 2 + (k % 2) * 0.2; x < len / 2 - 0.05; ) {
+    const L = Math.min(len / 2 - x, 0.3 + r() * 0.35);
+    t.box(x + 0.01, y, -0.24, x + L - 0.01, y + 0.15, 0.24, cs[Math.floor(r() * 4)]!);
+    x += L;
+  }
+  for (let x = -len / 2; x < len / 2 - 0.05; x += 0.4) t.box(x + 0.01, 0.45, -0.27, Math.min(len / 2, x + 0.4) - 0.01, 0.6, 0.27, r() < 0.5 ? MED.dressed : MED.dressedB);
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+}
+
+/** a rock outcrop: a few lumpy boulders leaning together, a cushion of grass on top */
+export function outcrop(seed: number): Part[] {
+  const r = rng(seed), t = new Tris(2, true), cs = [hex("#a1774f"), hex("#8f6a47"), hex("#b48a60"), hex("#9b9389")];
+  for (let k = 0; k < 5; k++) {
+    const a = r() * Math.PI * 2, d = k ? 0.6 + r() * 0.8 : 0, s = k ? 0.6 + r() * 0.5 : 1.2;
+    const c = cs[Math.floor(r() * 4)]!, c2 = cs[Math.floor(r() * 4)]!;
+    t.ellipsoid(Math.cos(a) * d, s * 0.7, Math.sin(a) * d, s, s * 0.9, s * 0.8, r() * 3, 8, (lat, lon) => ((lat * 5 + lon * 3) % 1 < 0.5 ? c : c2));
+  }
+  t.ellipsoid(0, 1.95, 0, 0.9, 0.18, 0.8, 0, 8, () => hex("#6f9a45"));
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+}

@@ -20,7 +20,7 @@ export class Kitchen {
   constructor(scene: Scene, r: Rect) {
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
     const at = (s: Station, x: number, z: number, yaw = 0): Spot => ({ at: s, x, y: scene.heightAt(x, z), z, yaw });
-    this.spots = [at("oven", cx - 0.9, cz - 0.8), at("pot", cx + 1.0, cz - 0.5), at("quern", cx - 0.7, cz + 1.2)];
+    this.spots = [at("oven", cx - 0.9, cz - 0.8), at("pot", cx + 1.0, cz - 0.5), at("quern", cx + 0.9, cz + 1.5)];
   }
   kinds(): Kind[] {
     const make: Record<Station, () => ReturnType<typeof breadOven>> = { oven: breadOven, pot: stewPot, quern };

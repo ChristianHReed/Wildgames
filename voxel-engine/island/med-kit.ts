@@ -5,7 +5,9 @@
  * Walls are rubble stone laid in 25 cm courses of blocks of different lengths and shades, with lime plaster 2 cm
  * thick inside and out (whitewash, ochre, pink, yellow). Here and there the plaster has fallen off and the stones
  * show. Openings have a dressed stone lintel and sill, plastered reveals, a wooden frame with glass, and painted
- * louvred shutters opened flat against the wall; doors stand open so you can walk in. Upper floors are chestnut
+ * louvred shutters opened flat against the wall; clear glass. Doors hang on hinges and open and close with a tap
+ * (fittings.ts): they are not in the building's triangles, the Mason lists them in `fit`, with a lamp in each room
+ * and a lantern by each front door. Upper floors are chestnut
  * beams, boards and terracotta floor tiles; a stone stair along the back wall leads up. Roofs are rafters on a ridge
  * beam under boards and rows of barrel tiles (coppi: a channel row, then a cover row of single tiles), or flat
  * terraces behind a parapet with a stone coping.
@@ -19,6 +21,7 @@
  */
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
 import { cullCovered } from "../farm/structures";
+import { GLASS, lantern, hangingLamp, type Fit } from "../farm/fittings";
 
 type RGB = readonly [number, number, number];
 type V3 = readonly [number, number, number];
@@ -32,7 +35,7 @@ export const MED = {
   beam: hex("#6a4a30"), plank: hex("#9a7550"), board: hex("#86643f"),
   floorA: hex("#b9623e"), floorB: hex("#aa5838"), screed: hex("#c9c2b3"), slab: hex("#d4ccbb"), slabB: hex("#c6bda9"),
   shBlue: hex("#2f6ea5"), shGreen: hex("#3d7a55"), shTeal: hex("#2a8686"), shBrown: hex("#7a4b2a"),
-  door: hex("#5b3b23"), glass: hex("#2b4458"), amber: hex("#b58a3a"), iron: hex("#2b2a29"), frame: hex("#eee8da"),
+  door: hex("#5b3b23"), glass: GLASS, amber: hex("#b58a3a"), iron: hex("#2b2a29"), frame: hex("#eee8da"),
   pot: hex("#b5643c"), geranium: hex("#d8333f"), geraniumB: hex("#e8699a"), potLeaf: hex("#44803a"),
   bronze: hex("#8a6a32"), wood: hex("#8b6440"), canvas: hex("#efe6d2"), thatch: hex("#8d7a5a"),
 };
@@ -52,7 +55,26 @@ const darker = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
  * walls); `n` runs in from the outer face.
  */
 class Mason {
+  /** the doors and lamps that come with the building (fittings.ts) */
+  fit: Required<Fit> = { doors: [], lights: [] };
   constructor(readonly t: Tris, readonly hx: number, readonly hz: number, readonly r: () => number) {}
+  /** the way along a side (a), and the way in from its outer face (n) */
+  dirs(s: Side) {
+    const o = this.P(s, 0, 0, 0), a = this.P(s, 1, 0, 0), n = this.P(s, 0, 0, 1);
+    return { a: [a[0] - o[0], 0, a[2] - o[2]] as V3, n: [n[0] - o[0], 0, n[2] - o[2]] as V3 };
+  }
+  /** a lantern on the wall beside an opening, lighting the street in front of it */
+  lantern(s: Side, a: number, y: number, k = 3) {
+    const p = this.P(s, a, y, 0), { n } = this.dirs(s), out: V3 = [-n[0], 0, -n[2]];
+    lantern(this.t, p, out);
+    const c = this.P(s, a, y, -0.22), q0 = this.P(s, a - 3, -0.6, -4), q1 = this.P(s, a + 3, y + 1.6, 0.02);
+    this.fit.lights.push({ p: c, k, box: [Math.min(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.min(q0[2], q1[2]), Math.max(q0[0], q1[0]), Math.max(q0[1], q1[1]), Math.max(q0[2], q1[2])] });
+  }
+  /** a lamp hanging in a room [x0,y0,z0,x1,y1,z1] (inner faces), from a ceiling at `top` */
+  lamp(x: number, y: number, z: number, top: number, room: number[], k = 2.8) {
+    hangingLamp(this.t, x, y, z, top);
+    this.fit.lights.push({ p: [x, y, z], k, box: room });
+  }
   /** a point on a side: along a, height y, n in from the outer face */
   P(s: Side, a: number, y: number, n: number): V3 {
     const { hx, hz } = this;
@@ -183,10 +205,13 @@ function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony"
   const frame = kind === "slit" ? MED.dressedB : MED.frame;
   m.wb(s, h.a0, h.a0 + fw, h.y0, h.y1, F, G, frame); m.wb(s, h.a1 - fw, h.a1, h.y0, h.y1, F, G, frame);
   m.wb(s, h.a0, h.a1, h.y1 - fw, h.y1, F, G, frame);
-  if (kind === "door" || kind === "balcony") {
-    // the leaf stands open, swung in on its hinges (a door you can walk through)
-    const leaf = kind === "door" ? MED.door : shutter;
-    m.wb(s, h.a0 + fw, h.a0 + fw + 0.05, h.y0 + 0.01, h.y1 - fw, G, G + w - 2 * fw, leaf);
+  if (kind === "door") {
+    // the leaf hangs on hinges at the frame's inner edge and opens into the room (fittings.ts: it opens and shuts)
+    const { a, n } = m.dirs(s);
+    m.fit.doors.push({ p: m.P(s, h.a0 + fw, h.y0 + 0.01, G + 0.05), a, n, w: w - 2 * fw - 0.01, h: h.y1 - fw - h.y0 - 0.02, rgb: MED.door });
+  } else if (kind === "balcony") {
+    // the balcony's glazed door stands open, swung in on its hinges
+    m.wb(s, h.a0 + fw, h.a0 + fw + 0.05, h.y0 + 0.01, h.y1 - fw, G, G + w - 2 * fw, shutter);
     if (kind === "balcony") {
       const y = h.y0; // a stone slab on two corbels, an iron railing
       m.wb(s, h.a0 - 0.45, h.a1 + 0.45, y - 0.14, y, -0.85, 0.02, MED.dressed);
@@ -320,13 +345,20 @@ export function medHouse(o: HouseOpt): Part[] {
     for (const [x, z] of [[-0.3, -0.25], [0.24, -0.25], [-0.3, 0.19], [0.24, 0.19]] as const) t.box(cx + x, y1 + 0.06, z, cx + x + 0.06, y1 + 0.3, z + 0.06, MED.dressedB);
     t.box(cx - 0.42, y1 + 0.3, -0.37, cx + 0.42, y1 + 0.36, 0.37, MED.tileB);
   }
+  // a lamp in every room, hung over the middle (the table on the ground floor), and a lantern by the front door
+  for (let f = 0; f < o.floors; f++) {
+    const F = Y0 + f * FH, top = f === o.floors - 1 ? (o.roof === "flat" ? Yw - 0.24 : Yw + 0.3) : F + FH - 0.24;
+    const ceil = f === o.floors - 1 ? (o.roof === "flat" ? Yw : Yw + hz * pitch) : F + FH - 0.05;
+    m.lamp(f === 0 ? 0.6 : 0, Math.min(top - 0.45, F + 2.2), f === 0 ? 0.4 : 0.2, top, [-ix, F - 0.05, -iz, ix, ceil, iz]);
+  }
+  for (const h of holes["+z"]) if (kinds.get(h) === "door") m.lantern("+z", h.a1 + 0.38, h.y1 - 0.1);
   // a table and two benches inside
   const tx = 0.6, tz = 0.4;
   t.box(tx - 0.6, Y0 + 0.7, tz - 0.35, tx + 0.6, Y0 + 0.75, tz + 0.35, MED.wood);
   for (const [dx, dz] of [[-0.52, -0.28], [0.47, -0.28], [-0.52, 0.23], [0.47, 0.23]] as const) t.box(tx + dx, Y0, tz + dz, tx + dx + 0.05, Y0 + 0.7, tz + dz + 0.05, MED.beam);
   for (const dz of [-0.62, 0.52]) { t.box(tx - 0.55, Y0 + 0.4, tz + dz, tx + 0.55, Y0 + 0.44, tz + dz + 0.1, MED.wood); for (const dx of [-0.5, 0.45]) t.box(tx + dx, Y0, tz + dz + 0.03, tx + dx + 0.05, Y0 + 0.4, tz + dz + 0.07, MED.beam); }
   cullCovered(t);
-  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit: m.fit }];
 }
 
 /**
@@ -343,7 +375,7 @@ export function medChurch(): Part[] {
   for (const s of ["+x", "-x"] as const) m.wall(s, Yw, Yw + hz * pitch, [], MED.white, { lim: (y) => hz - (y - Yw) / pitch });
   for (const s of ["+z", "-z", "+x", "-x"] as const) { const L = s[1] === "z" ? hx + 0.012 : hz; m.panel(s, -L, L, base, 0.55, -0.012, 0, MED.base, holes[s].filter((h) => h.y0 < 0.55)); }
   for (const s of ["+z", "-z"] as const) for (const h of holes[s]) opening(m, s, h, "slit", MED.shBrown, r, { glass: MED.amber });
-  // the portal: a door standing open, dressed stone pilasters and a cornice over it
+  // the portal: a door on hinges, dressed stone pilasters and a cornice over it
   const d = holes["+x"][0]!;
   opening(m, "+x", d, "door", MED.door, r);
   for (const a of [d.a0 - 0.45, d.a1 + 0.13]) m.wb("+x", a, a + 0.32, 0, d.y1 + 0.25, -0.1, 0, MED.dressed);
@@ -370,11 +402,14 @@ export function medChurch(): Part[] {
     for (const z of [z0 + 0.05, z1 - 0.1]) t.box(x + 0.02, Y0, z, x + 0.4, Y0 + 0.42, z + 0.05, MED.beam);
   }
   gableRoof({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r, 0.4, 0.3);
+  // two lamps down the nave, lanterns either side of the portal
+  for (const x of [-2.4, 2.0]) m.lamp(x, 4.0, 0, Yw + 0.5, [-ix, 0, -iz, ix, Yw + hz * pitch, iz], 3.0);
+  for (const a of [d.a0 - 0.75, d.a1 + 0.75]) m.lantern("+x", a, 2.6, 1.4);
   // a stone cross on the facade's peak
   const yp = Yw + hz * pitch + 0.25;
   t.box(hx - 0.06, yp, -0.06, hx + 0.06, yp + 1.0, 0.06, MED.dressed); t.box(hx - 0.06, yp + 0.55, -0.32, hx + 0.06, yp + 0.67, 0.32, MED.dressed);
   cullCovered(t);
-  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit: m.fit }];
 }
 
 /** the bell tower: bare stone, slit windows, open arches round the bell, a pyramid roof of tiles */
@@ -422,8 +457,9 @@ export function medTower(): Part[] {
     }
   }
   t.box(-0.03, peak, -0.03, 0.03, peak + 0.9, 0.03, MED.iron); t.box(-0.03, peak + 0.55, -0.22, 0.03, peak + 0.61, 0.22, MED.iron);
+  m.lamp(0, 2.3, 0, 6.55, [-ii, 0, -ii, ii, 6.55, ii], 1.8);
   cullCovered(t);
-  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit: m.fit }];
 }
 
 /** the fountain: a round stone basin (filled with water by the scene), a column, a bowl and a stone pine cone */

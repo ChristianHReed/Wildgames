@@ -108,6 +108,9 @@ Build every building the way a real one is built, at real lumber sizes. The fine
 
 **Visual direction for new buildings:** Mediterranean stone and terracotta (the kit is `island/med-kit.ts`: walls of plaster 2 cm, stone courses 37 cm, plaster 2 cm with outer faces at ±(k + 0.255) m so grid lines run through the stone; louvred shutters, dressed lintels and sills, tile floors on chestnut beams, a 12-step stone stair, barrel-tile or flat terrace roofs; see the voxel-assets-and-tools skill) and, for the medieval game, the same build-it-real rule applied to timber framing, stone courses and tile roofs.
 
+- Doors open and close: never bake a door leaf into the building. Declare it as a fitting (`Part.fit.doors`: hinge, shut direction, open direction, size, colour); it is solid on the grid while shut.
+- Every room gets a lamp (`Part.fit.lights`: a point and the room's inner box); front doors get a wall lantern lighting the street. Lamp glass uses the `LAMP` colour (glows); window glass uses `GLASS` (drawn clear). Never use either colour for anything else.
+
 ## 7. Vehicles (rules from the pickup)
 
 Same rule as buildings: real parts, hollow where real ones are hollow.

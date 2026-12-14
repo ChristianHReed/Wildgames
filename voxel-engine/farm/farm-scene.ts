@@ -12,6 +12,7 @@ import type { Placement } from "../voxelcore";
 import type { Stuff } from "../shellcore";
 import { builtHouse, builtTruck } from "./structures";
 import type { Scene } from "./scene";
+import type { Fit } from "./fittings";
 
 /** colour steps per channel for every model (more than the default 7 so greens and golds stay distinct) */
 export const STEPS = 15;
@@ -178,7 +179,9 @@ export type Part = { tris: number[]; solid: boolean;
   /** only drawn and broken (one shell for a kind made of several parts, so they hold each other up), no cells */
   shellOnly?: boolean;
   /** a crop of single stalks: each is cut on its own and what is above the cut topples over (see farm/stalks.ts) */
-  stalks?: Stalk[] };
+  stalks?: Stalk[];
+  /** doors and lamps that come with it (see fittings.ts), in its own space */
+  fit?: Fit };
 /** one stalk of a crop: its triangles in the part (floats from..to of `tris`), and the line it stands along */
 export type Stalk = { from: number; to: number; base: V3; top: V3 };
 export const part = (t: Tris, solid: boolean, soft = false, detail = 0, maxFloor = Infinity): Part => ({ tris: t.a, solid, soft, detail, maxFloor });
