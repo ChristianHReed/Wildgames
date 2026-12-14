@@ -15,7 +15,7 @@
  * Touch: left thumb joystick, right thumb looks; tap uses the tool; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
-import type { Scene } from "./scene";
+import type { Scene, Game } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
@@ -394,6 +394,18 @@ export function start(S: Scene) {
   const inventory: Record<string, number> = {};
   let reach = 0;
   const inp = { fwd: 0, right: 0, jump: false, run: false };
+  /** the scene's gameplay (S.game), started once the page is up; its moving things are drawn as extra meshes */
+  let game: Game | null = null;
+  const gameDraws: Draw[] = [], gameV: number[] = [];
+  const gameLayers = (dry: boolean) => {
+    if (!game) return;
+    game.layers.forEach((l, i) => {
+      if (!!l.dry !== dry) return;
+      const d = gameDraws[i] ?? (gameDraws[i] = makeDraw(new Float32Array(0), []));
+      if (gameV[i] !== l.v) { gameV[i] = l.v; setMesh(d, l.mesh); }
+      if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    });
+  };
 
   /** the view ray through a screen point (ndc -1..1, y up), matching the walk camera */
   const FOVY = 1.15;
@@ -493,6 +505,7 @@ export function start(S: Scene) {
       visible += d.count / 3;
     }
     for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    gameLayers(false);
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occl && hiddenCount) {
       gl.useProgram(boxProg); gl.uniformMatrix4fv(gl.getUniformLocation(boxProg, "uVP"), false, vp);
@@ -507,6 +520,7 @@ export function start(S: Scene) {
       }
       gl.colorMask(true, true, true, true); gl.depthMask(true); gl.useProgram(main);
     }
+    if (game) { gl.colorMask(false, false, false, false); gameLayers(true); gl.colorMask(true, true, true, true); } // dry insides of hulls
     if (waterDraw.count || seaDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
@@ -522,7 +536,8 @@ export function start(S: Scene) {
     }
     // the tool in hand, over everything (its own depth, so it never pokes into a wall in front of you)
     if (mode === "walk") {
-      setMesh(toolDraw, toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, reach }));
+      const held = game?.held(eye, player.dir, walkBob);
+      setMesh(toolDraw, held ?? toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, reach }));
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.bindVertexArray(toolDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, toolDraw.count, 1);
     }
@@ -538,6 +553,7 @@ export function start(S: Scene) {
   };
   /** a tap or click: the tool acts once where it landed */
   const act = (ndc: [number, number], kind: Tool = tool) => {
+    if (game?.tap(ndc)) return;
     if (kind === "bow") { shoot(ndc, 0.35); return; }
     if (kind === "axe" || kind === "scythe" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
     begin(kind, ndc); commit();
@@ -762,7 +778,7 @@ export function start(S: Scene) {
       inp.fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - stick.dy;
       inp.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + stick.dx;
       inp.jump = keys.has("Space") || jumpHeld; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
-      player.update(dt, inp);
+      if (!game?.update(dt, inp)) player.update(dt, inp);
       const moving = Math.hypot(inp.fwd, inp.right) > 0.1 && player.grounded;
       walkBob = moving ? Math.sin(t / 1000 * (inp.run ? 13 : 9)) * 0.012 : walkBob * 0.9;
       // the tool's next targets get ready between swings (a frame in ten, nothing while a swing is on)
@@ -775,6 +791,7 @@ export function start(S: Scene) {
       }
       updateGhost();
     }
+    else game?.update(dt, inp);
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
     if (mode === "walk") world.warmCells(player.x, player.z, 12, 3);
     // water: a few cellular steps a frame while anything runs; its mesh at most ~12 times a second
@@ -817,7 +834,10 @@ export function start(S: Scene) {
     /** run the water for `n` steps and show it (for tests) */
     water: (n: number) => { for (let k = 0; k < n && world.water.active.size; k++) world.water.step(); setMesh(waterDraw, world.waterMesh()); render(); return world.water.active.size; },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
-  Object.assign(window, { __farm: api, __ready: true });
+  if (S.game) game = S.game({
+    get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode,
+  });
+  Object.assign(window, { __farm: api, __game: game, __ready: true });
   const warm = () => { if (world.warm()) setTimeout(warm, 50); }; // big smooth things, ready before their first hit
   setTimeout(warm, 500);
   requestAnimationFrame(loop);
