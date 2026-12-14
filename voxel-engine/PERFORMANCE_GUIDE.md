@@ -255,3 +255,13 @@ These are not done yet, so another game can plan for them:
 
 - A sea is **one water quad to the horizon** at the water line, drawn by the viewer, over a sea-bed frame beyond the world; never cellular water (a 100 m sea of 10 cm cells would be tens of millions of cells). Cellular water stays for ponds and basins. The sea bed inside the world is ordinary ground columns, so open sea chunks mesh to a few merged quads each.
 - Stone buildings carry ~2000–4500 pieces each. Their insides (`builtOf`) take 60–400 ms on a desktop, prepared one per 50 ms after load (`World.warm`); `builtOf` fetches each smallest cube's bucket once and tests its middle first (1.2–2× faster than before: the farmhouse 214 → 174 ms, a stone house 186 → 98 ms, the church 552 → 391 ms). The island (104 m, 676 chunks) builds in ~3.5 s and draws ~25–140k triangles walking, ~300k in the overview.
+
+## A world five times bigger (island v2, 232 m)
+
+Measured in Node (build at 20 cm / 10 cm): first try 7.9 s / 24.8 s, heap 523 MB / 1.09 GB. After the fixes below: 20 cm grid 5.5–6 s, ~490 MB heap, 93 MB buffers, 195k boxes, ~1.5M full triangles (~0.5M ground); 10 cm still 19 s and 1 GB, so the island opens at 20 cm (`Scene.floor`). In the browser 25–60k triangles in view on foot, ~350k drawn in the overview.
+- Under-ground colours by material in strata (`Scene.innerOf`), not "top colour, darker": boxes halved.
+- No per-cell random ground colours (cobbles, roads, sea bed): noise at 1–3 m instead.
+- AO cells of 0.4 m on a big world (`Scene.aoCell`): 26 MB instead of 205 MB.
+- A door shutting at build must not voxelize the house's cells (it did: 2.7 s); door cells go into the occupancy without `ensure`.
+- Detail rings capped at ~1 m cells.
+- Glass split out of chunk meshes once per re-mesh, drawn blended only for chunks in view; doors and bikes are small dynamic meshes rebuilt only while they move.

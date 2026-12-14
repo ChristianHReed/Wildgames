@@ -66,11 +66,12 @@ export class Player {
     }
   }
 
-  update(dt: number, inp: Input) {
+  /** `vel` (m/s, level) moves the body instead of the input: riding a bike */
+  update(dt: number, inp: Input, vel?: readonly [number, number]) {
     dt = Math.min(dt, 1 / 20);
     const len = Math.hypot(inp.fwd, inp.right), sp = (inp.run ? RUN : WALK) / Math.max(1, len);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-    const vx = (fx * inp.fwd + rx * inp.right) * sp, vz = (fz * inp.fwd + rz * inp.right) * sp;
+    const vx = vel ? vel[0] : (fx * inp.fwd + rx * inp.right) * sp, vz = vel ? vel[1] : (fz * inp.fwd + rz * inp.right) * sp;
     if (inp.jump && this.grounded) { this.vy = JUMP; this.grounded = false; }
     // small sub-steps so a fast fall can't pass through a thin roof or fence rail
     const n = Math.max(1, Math.ceil((Math.max(Math.abs(vx), Math.abs(vz), Math.abs(this.vy)) * dt) / 0.05));
