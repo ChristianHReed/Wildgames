@@ -45,7 +45,10 @@ export type AvatarState = {
   /** fishing: the line's state (fishing.ts) and seconds in it */
   fish?: { state: string; t: number };
   /** cooking: what at, and how far in front the station is (m) */
-  cook?: { at: "pot" | "oven" | "quern"; d: number };
+  cook?: { at: "pot" | "oven" | "quern" | "press"; d: number };
+  /** carrying something in both arms (a crate, a barrel, a jar): where the hands hold it (character space, the
+   * right hand; the left is its mirror). Walking and standing only */
+  carry?: { x: number; y: number; z: number };
   /** riding the bike: crank angle and steering (bike.ts) */
   bike?: { crank: number; steer: number };
   /** the tool in hand: its kind, how far into a swing (0 = at rest), the bow's draw, the block's colour, and
@@ -335,6 +338,11 @@ export class Character {
         if (s.act === "push") { // leaning into the boat's stern, arms out to it, short steps
           p.rootR = [-0.42, 0, 0]; p.root[1] -= 0.04; p.root[2] = 0.12;
           set("chest", -0.15); p.ik.armR = [0.2, 1.08, -0.62]; p.ik.armL = [-0.2, 1.08, -0.62];
+        }
+        if (s.carry && s.act !== "push") { // the load held against the chest, leaning back a little under it
+          const c = s.carry;
+          set("chest", 0.07 + 0.015 * Math.sin(t * 1.7) * (1 - m), sn * 0.05 * m);
+          p.ik.armR = [c.x, c.y, c.z]; p.ik.armL = [-c.x, c.y, c.z];
         }
         break;
       }
