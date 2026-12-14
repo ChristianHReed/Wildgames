@@ -781,14 +781,14 @@ export class World {
     for (let K = lo[2]; K <= hi[2]; K++) for (let I = lo[0]; I <= hi[0]; I++) {
       const ch = this.chunkAt(I, K);
       if (!ch) continue;
-      this.ensure(ch); this.grow(ch, hi[1] + 1);
+      this.grow(ch, hi[1] + 1); // (not ensure: a smooth thing's cells made later leave the door's alone)
       for (let J = lo[1]; J <= hi[1]; J++) {
         const i = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
-        if (!ch.occ[i]) { ch.occ[i] = 3; d.cells.push({ occ: ch.occ, i }); }
+        if (!ch.occ[i]) { ch.occ[i] = 3; d.cells.push({ ch, i }); }
       }
     }
   }
-  private unshut(d: Door) { for (const c of d.cells) if (c.occ[c.i] === 3) c.occ[c.i] = 0; d.cells = []; }
+  private unshut(d: Door) { for (const c of d.cells) if (c.ch.occ[c.i] === 3) c.ch.occ[c.i] = 0; d.cells = []; }
   /** open a shut door, shut an open one (it swings over SWING_S seconds: see stepDoors) */
   toggleDoor(d: Door) { d.open = !d.open; if (d.open) this.unshut(d); }
   /** swing the doors that are moving; true while any moved (their mesh needs making again) */

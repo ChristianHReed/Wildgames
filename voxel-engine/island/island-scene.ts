@@ -44,22 +44,22 @@ const out = (x: number, z: number, r: Rect) => Math.hypot(Math.max(r.x0 - x, 0, 
 /** the round naval harbour: its middle, the island in it, the water, the ring of ship sheds */
 const HC = { x: 0, z: 30 }, ISLE_R = 6.5, RING_R0 = 15.5, RING_R1 = 19.5;
 /** the channel into it from the trade harbour, and the trade harbour, which runs out to the sea */
-const CHAN: Rect = { x0: -4.5, z0: 30, x1: 4.5, z1: 46 };
+const CHAN: Rect = { x0: -4.5, z0: 38, x1: 4.5, z1: 46 };
 const TRADE: Rect = { x0: -8.5, z0: 44, x1: 8.5, z1: 130 };
 /** the quays along the trade harbour, running out into the sea as moles */
 const QUAYW: Rect = { x0: -12.6, z0: 40, x1: -8.5, z1: 106 }, QUAYE: Rect = { x0: 8.5, z0: 40, x1: 12.6, z1: 106 };
 const PLAZA: Rect = { x0: -48, z0: 19, x1: -34, z1: 31 };
 const FOUNT = { x: -41, z: 25 };
 const BAY = { x: 100, z: 4, r: 30 };
-const HILL = { x: -42, z: -38, r: 46, h: 12 }, RIDGE = { x: 20, z: -12, r: 24, h: 6 };
-const MILLS = [{ x: 9, z: -4 }, { x: 17, z: -10 }, { x: 25, z: -16 }];
+const HILL = { x: -42, z: -38, r: 46, h: 12 }, RIDGE = { x: 22, z: -18, r: 24, h: 6 };
+const MILLS = [{ x: 13, z: -11 }, { x: 21, z: -17 }, { x: 29, z: -23 }];
 /** reserved for the cooking game: a vegetable garden, an oven and cooking spot, a launch for a rowboat */
 const GARDEN: Rect = { x0: -31, z0: 51, x1: -23, z1: 57 }, COOK: Rect = { x0: -31, z0: 44, x1: -27, z1: 48 };
 const FIELDS: Rect[] = [{ x0: 34, z0: -52, x1: 46, z1: -42 }, { x0: -82, z0: 22, x1: -70, z1: 32 }];
 
 const harbourWater = (x: number, z: number) => {
   const r = Math.hypot(x - HC.x, z - HC.z);
-  return (r > ISLE_R && r < RING_R0) || inR(x, z, CHAN) || inR(x, z, TRADE);
+  return r > ISLE_R && ((r < RING_R0) || inR(x, z, CHAN) || inR(x, z, TRADE));
 };
 /** how far from the harbour (the ring's outside, the channel, the trade harbour and its quays) */
 const harbourDist = (x: number, z: number) => Math.max(0, Math.min(Math.hypot(x - HC.x, z - HC.z) - RING_R1, out(x, z, CHAN), out(x, z, { x0: -12.6, z0: 44, x1: 12.6, z1: 106 })));
@@ -107,17 +107,19 @@ function row(axis: "x" | "z", from: number, to: number, at: number, face: "+x" |
 const BUILDINGS: B[] = [
   // the trade harbour's quays
   ...row("z", 44, 92, -12.7, "+x"), ...row("z", 44, 92, 12.7, "-x"),
+  // a back street behind each quay row, with a second row facing it (the west one leaves the garden and the oven clear)
+  ...row("z", 60, 90, -23.4, "+x"), ...row("z", 44, 90, 23.4, "-x"),
   // round the ring of ship sheds: north, west (a lane through to the square), east
   ...row("x", -17, 17, HC.z - RING_R1 - 3.6, "+z"), ...row("z", 13, 42, -RING_R1 - 3.8, "+x", [[22.5, 28]]), ...row("z", 13, 42, RING_R1 + 3.8, "-x"),
   // the square: the church and its tower on the north side, houses round it
   { kind: "church", x: -41, z: 12.3, yaw: -Math.PI / 2 }, { kind: "tower", x: -32.6, z: 13.2, yaw: 0 },
-  ...row("z", 19.5, 31, -48.8, "+x"), ...row("x", -48, -34, 31.8, "-z"),
+  ...row("z", 19.5, 31, -48.8, "+x", [[22.5, 27.5]]), ...row("x", -48, -34, 31.8, "-z"),
   // the towers at the moles' heads, the admiral's tower on the round island
   { kind: "tower", x: -10.6, z: 103.8, yaw: Math.PI }, { kind: "tower", x: 10.6, z: 103.8, yaw: Math.PI }, { kind: "tower", x: HC.x, z: HC.z, yaw: 0 },
   // the fishing hamlet above the east bay, facing the sea
   ...[[60.6, 24], [57.2, 13], [56, 1.6], [57.4, -9.4], [61.6, -19.6]].map(([x, z], i) => ({ kind: i % 2 ? "house-h" : "house-i", x: x!, z: z!, yaw: Math.PI / 2 })),
   // white farmhouses out among the fields
-  { kind: "house-h", x: 41, z: -33, yaw: 0 }, { kind: "house-i", x: 63, z: -40, yaw: -Math.PI / 2 }, { kind: "house-h", x: 47, z: 36, yaw: Math.PI / 2 },
+  { kind: "house-h", x: 52, z: -45, yaw: 0 }, { kind: "house-i", x: 63, z: -40, yaw: -Math.PI / 2 }, { kind: "house-h", x: 47, z: 36, yaw: Math.PI / 2 },
   { kind: "house-i", x: -70, z: 42, yaw: 0 }, { kind: "house-h", x: -86, z: 12, yaw: Math.PI / 2 }, { kind: "house-i", x: -64, z: -6, yaw: Math.PI },
   { kind: "house-h", x: -22, z: -66, yaw: 0 },
 ];
@@ -127,10 +129,10 @@ const MILL_R = 2.6;
 
 /** dirt roads: town to the windmills and on to the cliffs, the square to the west farms, the ring to the hamlet */
 const ROADS: [number, number][][] = [
-  [[0, 7], [6, -1], [13, -7], [21, -13], [29, -20], [33, -34], [28, -50], [16, -62], [4, -70]],
+  [[0, 7], [5, -2], [9, -9], [17, -14], [25, -20], [33, -27], [33, -34], [28, -50], [16, -62], [4, -70]],
   [[-48, 25], [-58, 22], [-68, 14], [-76, 4], [-80, -8], [-74, -26], [-60, -40]],
   [[23.8, 26], [36, 22], [48, 14], [56, 7.6], [62, 6]],
-  [[29, -20], [40, -26], [52, -34], [62, -36]],
+  [[33, -27], [42, -28], [52, -34], [62, -36]],
   [[-58, 22], [-64, 34], [-70, 38]],
 ];
 /** the cliff path: along the north shore, 7 m in from the edge of the cliffs */
@@ -184,7 +186,7 @@ function natural(x: number, z: number) {
 /** the town's level: the quays at 0.6 m, rising gently away from the water */
 const townY = (x: number, z: number) => q(QUAY_Y + Math.min(2.4, Math.max(0, harbourDist(x, z) - 7) * 0.07));
 /** 1 in the town, 0 out in the country (and never out at sea) */
-const townMask = (x: number, z: number, e: number) => smooth(36, 26, harbourDist(x, z)) * smooth(-0.5, 2, e);
+const townMask = (x: number, z: number, e: number) => smooth(30, 22, harbourDist(x, z)) * smooth(-0.5, 2, e);
 
 const PADS = BUILDINGS.map((b) => {
   const f = foot(b), x = (f.x0 + f.x1) / 2, z = (f.z0 + f.z1) / 2;
@@ -217,10 +219,16 @@ function level(x: number, z: number) {
   let h = natural(x, z);
   const b = townMask(x, z, e);
   if (b > 0) h = h * (1 - b) + townY(x, z) * b;
+  // (all at once, as an envelope: clamping to one flat after another let a later one undo an earlier one)
+  // Where two flats ask for more than the slope allows between them, the nearer one wins.
+  let lo = -Infinity, hi = Infinity, nk = Infinity, ny = 0;
   for (const f of flatTiles.at(x, z)) {
-    const d = out(x, z, f.r) - f.m, k = 0.36 * d + 0.08;
-    h = f.y + Math.max(-k, Math.min(k, h - f.y));
+    const k = 0.36 * (out(x, z, f.r) - f.m) + 0.08;
+    lo = Math.max(lo, f.y - k); hi = Math.min(hi, f.y + k);
+    if (k < nk) { nk = k; ny = f.y; }
   }
+  if (lo > hi) { lo = ny - nk; hi = ny + nk; }
+  h = Math.max(lo, Math.min(hi, h));
   // the harbour's edges: a quay wall straight down into the basins
   if (harbourDist(x, z) < 4 && e > -1) h = Math.max(h, QUAY_Y * smooth(-1, 1, e));
   return h;
@@ -270,23 +278,23 @@ export function groundColor(x: number, z: number): RGB {
   }
   if (h < WATER_Y) {
     const dep = -h;
-    if (harbourWater(x, z)) return cell(0.4, 5) < 0.5 ? G.deep : G.mid;
-    if (rk > 0.4 && h > -1.4 && noise(x * 0.4, z * 0.4, 77) > 0.6) return cell(0.4, 7) < 0.5 ? G.rockA : G.rockB;
-    if (dep < 0.45) return noise(x * 1.7, z * 1.7, 11) < 0.5 ? G.shelf : G.sand;
-    if (dep < 1.2) return noise(x * 0.3, z * 0.3, 13) > 0.62 ? (cell(0.4, 9) < 0.5 ? G.weed : G.weedB) : noise(x * 1.3, z * 1.3, 15) < 0.5 ? G.shelfB : G.mid;
+    if (harbourWater(x, z)) return G.deep;
+    if (rk > 0.4 && h > -1.4 && noise(x * 0.4, z * 0.4, 77) > 0.6) return noise(x * 0.5, z * 0.5, 7) < 0.5 ? G.rockA : G.rockB;
+    if (dep < 0.45) return noise(x * 0.4, z * 0.4, 11) < 0.5 ? G.shelf : G.sand;
+    if (dep < 1.2) return noise(x * 0.3, z * 0.3, 13) > 0.62 ? (noise(x * 0.8, z * 0.8, 9) < 0.5 ? G.weed : G.weedB) : noise(x * 0.35, z * 0.35, 15) < 0.5 ? G.shelfB : G.mid;
     return dep < 1.8 ? G.deep : G.deepest;
   }
-  for (const f of inFlat.at(x, z)) if (inR(x, z, f.r, f.m) && PADS.some((p) => p.r === f.r)) return cell(0.5, 17) < 0.5 ? G.paveA : G.paveB;
+  for (const f of inFlat.at(x, z)) if (inR(x, z, f.r, f.m) && PADS.some((p) => p.r === f.r)) return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
   if (inR(x, z, PLAZA, 0.2)) {
     const r = Math.hypot(x - FOUNT.x, z - FOUNT.z);
     if (r > 2.3 && r < 2.7) return G.kerb; // a ring of light stone round the fountain
     return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
   }
   if (inR(x, z, GARDEN)) return Math.floor(z / 0.5) % 2 ? G.soil : G.furrow;
-  if (inR(x, z, COOK, 0.2)) return cell(0.4, 19) < 0.5 ? G.paveA : G.paveB;
+  if (inR(x, z, COOK, 0.2)) return G.paveB;
   for (const F of FIELDS) if (inR(x, z, F)) return Math.floor(z / 0.3) % 2 ? G.soil : G.furrow;
-  if (townMask(x, z, e) > 0.5) { const v = cell(0.2, 21); return v < 0.33 ? G.cobA : v < 0.66 ? G.cobB : G.cobC; }
-  if (MILLPADS.some((p) => inR(x, z, p.r)) || roadDist(x, z) < 0) return cell(0.3, 23) < 0.6 ? G.dirt : G.dirtB;
+  if (townMask(x, z, e) > 0.5) { const v = noise(x * 0.45, z * 0.45, 21); return v < 0.38 ? G.cobA : v < 0.62 ? G.cobB : G.cobC; }
+  if (MILLPADS.some((p) => inR(x, z, p.r)) || roadDist(x, z) < 0) return noise(x * 0.5, z * 0.5, 23) < 0.55 ? G.dirt : G.dirtB;
   // the cliffs: bare rock, banded
   if (rk > 0.4 && e < 2.6) { const v = noise(x * 0.6, h * 1.4, 35); return v < 0.35 ? G.cliffB : v < 0.7 ? G.cliffA : G.cliffC; }
   if (rk > 0.4 && noise(x * 0.3, z * 0.3, 31) > 0.74) { const v = noise(x * 0.9, z * 0.9, 33); return v < 0.4 ? G.rockB : v < 0.7 ? G.rockA : G.rockC; }
@@ -303,6 +311,16 @@ export function groundColor(x: number, z: number): RGB {
   return n < 0.3 ? G.grassB : n > 0.72 ? G.dry : n > 0.58 ? G.grassC : G.grassA;
 }
 
+/** what is under the top cell, by material, in strata (see Scene.innerOf): few lists, so whole hills merge into big boxes */
+const IN = { soil: [hex("#6e5238"), hex("#644a33")], sand: [hex("#c9b98c")], stone: [hex("#9a907e")], cliff: [G.cliffB, G.cliffA, G.cliffC, G.cliffA], rock: [G.rockB] };
+export function innerOf(x: number, z: number): readonly RGB[] {
+  const e = edge(x, z), rk = rocky(z), h = heightAt(x, z);
+  if (harbourWater(x, z) || inR(x, z, QUAYW) || inR(x, z, QUAYE) || Math.hypot(x - HC.x, z - HC.z) < RING_R1 + 4 || townMask(x, z, e) > 0.5) return IN.stone;
+  if (rk > 0.4 && e > -3) return IN.cliff;
+  if (h < 0.7 || e < 9) return rk > 0.4 ? IN.rock : IN.sand;
+  return IN.soil;
+}
+
 // ───────────────────────── things ─────────────────────────
 
 /** where a rowboat can be pushed off the south beach, west of the harbour mouth (found on the terrain) */
@@ -315,7 +333,7 @@ const BEACH = (() => {
 })();
 
 /** reserved spots, for the cooking game and anything else that builds on the island */
-export const ISLAND_LAYOUT = { garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE };
+export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE };
 
 const BOATS: { k: string; at: Placement }[] = [];
 function islandKinds(): Kind[] {
@@ -491,9 +509,11 @@ const KINDS = islandKinds();
 export const islandScene: Scene = {
   name: "island", label: "island",
   half: HALF, haze: 0.35, ymin: -2.4, ymax: 28.0, waterY: WATER_Y,
-  heightAt, groundColor, kinds: () => KINDS,
+  heightAt, groundColor, innerOf, kinds: () => KINDS,
   // the AO grid spans the whole 232 m world: at 40 cm it is 27 MB, at 20 cm it would be eight times that
   aoCell: 0.4,
+  // ... and it opens on the 20 cm grid: at 10 cm the ground alone is ~190 MB of cells and takes three times as long to build
+  floor: 0.2,
   sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES] },
   pools: [[FOUNT.x - FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + 0.1, FOUNT.z - FOUNTAIN.r, FOUNT.x + FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + FOUNTAIN.water, FOUNT.z + FOUNTAIN.r, 1]],
   sea: { floorY: FLOOR_Y, floor: G.deepest, wade: 1.15 },

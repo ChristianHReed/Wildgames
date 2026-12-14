@@ -22,7 +22,7 @@ import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
 import { LAMP, GLASSES, doorsMesh } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
-import { ringFor, cellOf } from "./lod";
+import { ringFor, cellOf, GROW } from "./lod";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -174,7 +174,7 @@ void main(){
   vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
   vec3 bounce = vec3(0.32, 0.27, 0.18) * (0.5 - 0.5 * n.y);
   vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
-  if (all(lessThan(abs(vCol.rgb - LAMP), vec3(0.003)))) lit = vec3(1.0, 0.78, 0.45) * mix(3.5, 2.0, uDay); // lamp glass glows
+  if (all(lessThan(abs(vCol.rgb - LAMP), vec3(0.003)))) lit = vec3(1.0, 0.78, 0.45) * mix(1.4, 2.0, uDay); // lamp glass glows
   o = vec4(toScreen(haze(lit, vW)), vCol.a);
 }`;
 const SVS = `#version 300 es
@@ -234,7 +234,7 @@ void main(){
   vec4 L = uLight * vec4(vW, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
   float sh = texture(uShadow, vec3(lc.xy, lc.z - 0.001));
   if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0;
-  vec3 body = vec3(0.004, 0.19, 0.17) * (0.45 + 0.55 * sh);
+  vec3 body = vec3(0.004, 0.19, 0.17) * (0.45 + 0.55 * sh) * mix(0.06, 1.0, uDay);
   vec3 col = mix(body, sky(r) * 0.9, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
   float alpha = mix(0.7, 0.96, fres);
   if (flow > 0.05) { // running water: white streaks that slide down (sides) or along (tops)
@@ -355,7 +355,8 @@ export function start(S: Scene) {
   const ringOf = (ch: Chunk, was: number) => {
     if (!lodOn) return 0;
     const x0 = ch.m.ox, z0 = ch.m.oz, s = world.CN * world.u;
-    return ringFor(Math.hypot(Math.max(x0 - lodAt[0]!, 0, lodAt[0]! - x0 - s), Math.max(z0 - lodAt[1]!, 0, lodAt[1]! - z0 - s)), was);
+    // (no coarser than ~1 m cells: past that a big world's far hills and houses melt into blobs)
+    return Math.min(Math.floor(Math.log(1.0 / world.u) / Math.log(GROW) + 1e-6), ringFor(Math.hypot(Math.max(x0 - lodAt[0]!, 0, lodAt[0]! - x0 - s), Math.max(z0 - lodAt[1]!, 0, lodAt[1]! - z0 - s)), was));
   };
   /** draw a chunk at ring L */
   const show = (ch: Chunk, d: Draw, L: number) => {
@@ -420,7 +421,7 @@ export function start(S: Scene) {
   // on past the edge of the world, so the haze, not an edge, is what you see far out
   const seaDraw = makeDraw(new Float32Array(0), []), seaFloorDraw = makeDraw(new Float32Array(0), []);
   if (S.sea) {
-    const R = 390, y = S.waterY, H = S.half, f = S.sea.floor, fy = S.sea.floorY, v: number[] = [], g: number[] = [];
+    const R = 1400, y = S.waterY, H = S.half, f = S.sea.floor, fy = S.sea.floorY, v: number[] = [], g: number[] = [];
     const quad = (o: number[], x0: number, z0: number, x1: number, z1: number, yy: number, c: readonly number[]) => {
       for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z0], [x1, z1], [x0, z1]] as const) o.push(x, yy, z, c[0]!, c[1]!, c[2]!, 1);
     };
@@ -544,13 +545,13 @@ export function start(S: Scene) {
       vp = mul(persp(FOVY, w / h, 0.05, 400), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else {
       eye = [cam.tx + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, Math.sin(cam.pitch) * cam.dist, cam.tz + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
-      vp = mul(persp(0.9, w / h, 0.2, 400), lookAt(eye, [cam.tx, 1, cam.tz]));
+      vp = mul(persp(0.9, w / h, 0.2, 1600), lookAt(eye, [cam.tx, 1, cam.tz]));
     }
     const time = (performance.now() - t0) / 1000;
     const common = (prog: WebGLProgram) => {
       gl.useProgram(prog);
       const U = (n: string) => gl.getUniformLocation(prog, n);
-      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), S.haze ?? 1);
+      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (mode === "orbit" ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
       gl.uniform1f(U("uDay"), day);
       return U;
     };
@@ -990,7 +991,7 @@ export function start(S: Scene) {
     setDay: (v: number) => { day = dayGoal = v; refresh(); render(); },
     /** get on bike i, or off */
     ride: (i: number) => { if (i < 0) getOff(); else getOn(bikes[i]!); },
-    bikes, useThing,
+    bikes, useThing, cam, get day() { return day; },
     /** open or shut door i (and let it swing for t seconds) */
     door: (i: number, t = 1) => { world.toggleDoor(world.doors[i]!); for (let k = 0; k < t * 60; k++) world.stepDoors(1 / 60); setMesh(doorDraw, doorsMesh(world.doors)); shadowDirty = true; render(); },
     /** run the water for `n` steps and show it (for tests) */

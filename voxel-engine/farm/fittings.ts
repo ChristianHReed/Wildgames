@@ -35,7 +35,7 @@ export type Fit = { doors?: DoorSpec[]; lights?: LightSpec[] };
 /** a door in the world: hinge, shut direction, open direction (unit, level), size, how open it is now (0..1) */
 export type Door = { p: number[]; a: number[]; n: number[]; w: number; h: number; tris: number[]; t: number; open: boolean;
   /** world cells made solid while it is shut (indices into its chunk's occupancy), to clear when it opens */
-  cells: { occ: Uint8Array; i: number }[] };
+  cells: { ch: { occ: Uint8Array }; i: number }[] };
 export type Light = { p: number[]; box: number[]; k: number };
 
 /** how far a door swings open (radians) and how long it takes (s) */

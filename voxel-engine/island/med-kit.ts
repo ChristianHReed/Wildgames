@@ -64,14 +64,14 @@ class Mason {
     return { a: [a[0] - o[0], 0, a[2] - o[2]] as V3, n: [n[0] - o[0], 0, n[2] - o[2]] as V3 };
   }
   /** a lantern on the wall beside an opening, lighting the street in front of it */
-  lantern(s: Side, a: number, y: number, k = 1.8) {
+  lantern(s: Side, a: number, y: number, k = 3) {
     const p = this.P(s, a, y, 0), { n } = this.dirs(s), out: V3 = [-n[0], 0, -n[2]];
     lantern(this.t, p, out);
     const c = this.P(s, a, y, -0.22), q0 = this.P(s, a - 3, -0.6, -4), q1 = this.P(s, a + 3, y + 1.6, 0.02);
     this.fit.lights.push({ p: c, k, box: [Math.min(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.min(q0[2], q1[2]), Math.max(q0[0], q1[0]), Math.max(q0[1], q1[1]), Math.max(q0[2], q1[2])] });
   }
   /** a lamp hanging in a room [x0,y0,z0,x1,y1,z1] (inner faces), from a ceiling at `top` */
-  lamp(x: number, y: number, z: number, top: number, room: number[], k = 2.4) {
+  lamp(x: number, y: number, z: number, top: number, room: number[], k = 2.8) {
     hangingLamp(this.t, x, y, z, top);
     this.fit.lights.push({ p: [x, y, z], k, box: room });
   }

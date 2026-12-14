@@ -110,6 +110,12 @@ Target: shader-style voxel renders with warm sun, soft shadows, AO, big clouds, 
 - Shared GLSL: `uHaze` scales the haze; outside the shadow map a surface counts as lit (no stripes at the edge of the 104 m map over open sea).
 - Built shells with thousands of pieces (stone houses: ~4000) cost 60 to 400 ms to prepare on a desktop; `builtOf` looks each smallest cube's bucket up once and tests its middle first. Watch this on a phone when adding big built things: `World.warm()` prepares them one per 50 ms after load.
 
+Scene options for big maps (island v2, 232 m): `floor` (the grid a page opens at: 0.2 on the island; at 10 cm the ground alone is ~190 MB of cells), `aoCell` (0.4 m AO cells: the AO grid spans the whole world), `innerOf(x, z)` (the colours under the top cell in 0.6 m strata, by material: few lists so whole hills merge into big boxes; this halved the island's boxes), `dry` (world triangles drawn depth-only just before the sea, so it doesn't show inside floating hulls), `bikes` (bicycles to ride).
+
+Night and lamps: `uDay` (1 day, 0 night; N key or the 🌙 button, `?night=1`) scales the sun (to a dim blue moon), sky, ambient, water and exposure; stars and a moon in the sky. Lamps come from `Part.fit.lights` (`farm/fittings.ts`): each is a point plus the box it lights; the fragment shader adds the 12 nearest to the eye only inside their boxes (no light through walls). Lamp glass painted `LAMP` glows. Glass painted `GLASS` (or the farm's old pane colour) is split out of each chunk mesh when it is shown and drawn in a blended pass after the water (`GLASS_FS`: Fresnel sky reflection, warm glow at night).
+
+Doors (`Part.fit.doors`) are not in the building's mesh: the World keeps them (`world.doors`), the viewer draws them all as one small mesh made again only while one swings; a shut door makes its cells solid (occupancy 3), an open one clears them. A tap that first meets a door (or a bike) within 3.5 m uses it instead of the tool (`useThing`). Detail rings stop at ~1 m cells (past that far hills melted into blobs).
+
 ## Working in the repo
 
 - `cd voxel-engine && npm install && npm run build` after every engine change; commit the built `index.html` and `dist/` (GitHub Pages serves `/Wildgames/voxel-engine/`). There is no CI.
