@@ -1,0 +1,75 @@
+/**
+ * The outdoor kitchen: a hand mill (wheat → flour), a wood-fired bread oven (bread, pizza) and a stew pot over an
+ * open fire (fish stew, grilled fish). The three are scene kinds (world things); the fire, the food in the oven's
+ * mouth, steam and smoke are drawn by the game. Cooking takes a few seconds and carries on while you walk away;
+ * the food goes into the bag when it is done.
+ */
+import { Tris } from "../farm/farm-scene";
+import type { Kind } from "../farm/farm-scene";
+import type { Scene } from "../farm/scene";
+import { breadOven, stewPot, quern, flames, puffs, cooking, K } from "./models";
+import { RECIPES, has, take, type Recipe, type Station } from "./items";
+import type { Rect } from "./layout";
+
+export type Spot = { at: Station; x: number; y: number; z: number; yaw: number };
+export type Job = { r: Recipe; t: number; spot: Spot };
+
+export class Kitchen {
+  spots: Spot[];
+  jobs: Job[] = [];
+  constructor(scene: Scene, r: Rect) {
+    const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+    const at = (s: Station, x: number, z: number, yaw = 0): Spot => ({ at: s, x, y: scene.heightAt(x, z), z, yaw });
+    this.spots = [at("oven", cx - 0.9, cz - 0.8), at("pot", cx + 1.0, cz - 0.5), at("quern", cx - 0.7, cz + 1.2)];
+  }
+  kinds(): Kind[] {
+    const make: Record<Station, () => ReturnType<typeof breadOven>> = { oven: breadOven, pot: stewPot, quern };
+    return this.spots.map((s) => ({ name: s.at === "pot" ? "stew-pot" : s.at, parts: make[s.at](), at: [{ x: s.x, y: s.y, z: s.z, yaw: s.yaw }] }));
+  }
+  /** the station within reach of (x, z) */
+  near(x: number, z: number, reach = 2.0) {
+    let best: Spot | null = null, bd = reach;
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : 0.3); if (d < bd) { bd = d; best = s; } }
+    return best;
+  }
+  recipes(s: Station) { return RECIPES.filter((r) => r.at === s); }
+  busy(s: Spot) { return this.jobs.some((j) => j.spot === s); }
+  /** start a recipe if the bag holds what it needs and the station is free */
+  start(r: Recipe, s: Spot, bag: Record<string, number>) {
+    if (!has(bag, r.needs) || this.busy(s)) return false;
+    take(bag, r.needs); this.jobs.push({ r, t: 0, spot: s });
+    return true;
+  }
+  /** cook; returns what finished */
+  update(dt: number) {
+    const done: Recipe[] = [];
+    for (const j of this.jobs) j.t += dt;
+    this.jobs = this.jobs.filter((j) => (j.t >= j.r.secs ? (done.push(j.r), false) : true));
+    return done;
+  }
+  /** fire, food in the oven, steam and smoke */
+  mesh(out: number[], time: number) {
+    const job = (a: Station) => this.jobs.find((j) => j.spot.at === a);
+    for (const s of this.spots) {
+      const t = new Tris(), c = Math.cos(s.yaw), sn = Math.sin(s.yaw), j = job(s.at);
+      const add = (ox: number, oy: number, oz: number) => {
+        for (let i = 0; i < t.a.length; i += 6) {
+          const lx = t.a[i]! + ox, lz = t.a[i + 2]! + oz;
+          out.push(s.x + lx * c + lz * sn, s.y + t.a[i + 1]! + oy, s.z - lx * sn + lz * c, t.a[i + 3]!, t.a[i + 4]!, t.a[i + 5]!, 41);
+        }
+        t.a = [];
+      };
+      if (s.at === "pot") {
+        flames(t, time, j ? 1 : 0.55, 0.28); add(0, 0.05, 0);
+        if (j) { puffs(t, time, 5, K.steam); add(0, 0.86, 0); }
+      } else if (s.at === "oven") {
+        flames(t, time + 3, j ? 0.75 : 0.4, 0.14); add(0, 0.86, 0.82); // the fire in the mouth
+        if (j) { cooking(t, j.r.out, j.t / j.r.secs); add(0.62, 0.845, 0.6); puffs(t, time * 0.6, 4, [0.62, 0.6, 0.58]); add(0, 1.8, 0.43); }
+      } else { // the mill's handle: it goes round while grinding
+        const a = j ? j.t * 4 : 0;
+        t.cylinder("y", Math.cos(a) * 0.2, 0.92, Math.sin(a) * 0.2, 0.026, 0.19, 6, K.wood); add(0, 0, 0);
+      }
+    }
+  }
+}
+export { has };

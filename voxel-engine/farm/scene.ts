@@ -7,6 +7,8 @@
  */
 import type { Placement } from "../voxelcore";
 import type { Kind } from "./farm-scene";
+import type { World } from "./world";
+import type { Player, Input } from "./player";
 
 type RGB = readonly [number, number, number];
 
@@ -42,4 +44,33 @@ export type Scene = {
   haze?: number;
   /** the page's name for the HUD */
   label: string;
+  /** gameplay that runs on top of the viewer (the island's cozy survival loop, game/): made once the world is built */
+  game?: (host: GameHost) => Game;
+};
+
+/** what the viewer hands a game: the live world and player (both change when the grid size changes) and the bag */
+export type GameHost = {
+  readonly world: World; readonly player: Player; readonly touchy: boolean;
+  /** the bag the tools gather into (wood, wheat...); the game adds to it and takes from it */
+  inventory: Record<string, number>;
+  /** an emoji for each thing in the bag */
+  icons: Record<string, string>;
+  /** redraw the bag after changing it */
+  showInventory(): void;
+  /** the view ray through a screen point (ndc -1..1) */
+  rayDir(ndc: [number, number]): number[];
+  /** walking (first person) or the overview */
+  mode(): "walk" | "orbit";
+};
+/** a game: called by the viewer every frame and on every tap; draws its own moving things as world meshes */
+export type Game = {
+  /** before the player moves (walk mode). Return true when the game placed the player itself (riding a boat) */
+  update(dt: number, inp: Input): boolean;
+  /** a tap or click in walk mode: true when the game used it, so the tool does not act */
+  tap(ndc: [number, number]): boolean;
+  /** meshes to draw (7 floats a vertex, world space); `v` changes when a mesh has changed. `dry` layers only write
+   * depth before the sea is drawn (inside a hull floating on the water) */
+  layers: { mesh: Float32Array; v: number; dry?: boolean }[];
+  /** what the hand holds instead of the tool (a fishing rod), or null */
+  held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };

@@ -1,0 +1,16 @@
+/**
+ * Where the cozy loop's places are on a map: a vegetable garden (~8 x 6 m), an outdoor kitchen (~4 x 4 m: the bread
+ * oven, the stew pot, the hand mill) and a beach to launch the rowboat from (the boat's bow points out to sea,
+ * `yaw` the engine's way: the bow lies along (cos yaw, 0, −sin yaw)). The island scene reserves these places and
+ * keeps them flat and clear; `CURRENT_ISLAND` fits today's island until it exports its own.
+ */
+export type Rect = { x0: number; z0: number; x1: number; z1: number };
+export type Layout = { garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number } };
+
+/** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
+ * south-west beach with its bow to the south */
+export const CURRENT_ISLAND: Layout = {
+  garden: { x0: -21, z0: -1, x1: -13, z1: 5 },
+  cook: { x0: -12, z0: 17, x1: -8, z1: 21 },
+  beach: { x: -6, z: 28.5, yaw: -Math.PI / 2 },
+};
