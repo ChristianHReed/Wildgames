@@ -19,6 +19,8 @@ import type { Scene } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
+import { LAMP, GLASSES, doorsMesh } from "./fittings";
+import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { ringFor, cellOf } from "./lod";
 
@@ -62,7 +64,9 @@ const invert = (m: M4): M4 => {
 /** shared by every pass: sun, sky radiance, noise, haze and the filmic curve (all lighting in linear light) */
 const LIB = `
 uniform vec3 uSun; uniform vec3 uEye; uniform float uTime; uniform float uHaze;
-const vec3 SUN = vec3(1.0, 0.86, 0.68) * 2.7;
+// uDay: 1 by day, 0 at night (the same light from the same side: the moon, dim and blue)
+uniform float uDay;
+#define SUN mix(vec3(0.55, 0.68, 1.0) * 0.16, vec3(1.0, 0.86, 0.68) * 2.7, uDay)
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), w.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), w.x), w.y); }
@@ -72,7 +76,9 @@ vec3 sky(vec3 d) {
   vec3 c = mix(vec3(0.70, 0.80, 0.94) * 1.25, vec3(0.16, 0.36, 0.86) * 1.0, pow(h, 0.45));
   c += vec3(1.0, 0.82, 0.6) * (pow(s, 6.0) * 0.45 + pow(s, 48.0) * 0.8);
   if (d.y < 0.0) c = mix(c, vec3(0.55, 0.6, 0.55) * 0.9, min(-d.y * 4.0, 1.0));
-  return c;
+  vec3 n = mix(vec3(0.05, 0.08, 0.17), vec3(0.012, 0.022, 0.06), pow(h, 0.5)) + vec3(0.5, 0.6, 0.8) * pow(s, 24.0) * 0.12;
+  if (d.y < 0.0) n = mix(n, vec3(0.02, 0.03, 0.05), min(-d.y * 4.0, 1.0));
+  return mix(n, c, uDay);
 }
 /** aerial perspective: distant things fade into the sky colour of their direction, warmer toward the sun */
 vec3 haze(vec3 col, vec3 p) {
@@ -82,7 +88,7 @@ vec3 haze(vec3 col, vec3 p) {
   vec3 hc = sky(vec3(dir.x, max(dir.y, 0.02) * 0.3, dir.z)) * 0.95;
   return mix(col, hc, clamp(f, 0.0, 0.9));
 }
-vec3 filmic(vec3 x) { float l = dot(x, vec3(0.2126, 0.7152, 0.0722)); x = max(mix(vec3(l), x, 0.96), 0.0) * 0.56; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 filmic(vec3 x) { float l = dot(x, vec3(0.2126, 0.7152, 0.0722)); x = max(mix(vec3(l), x, 0.96), 0.0) * 0.56 * mix(2.2, 1.0, uDay); return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
 `;
 
@@ -102,6 +108,10 @@ void main(){
   float ring = floor(a / 100.0); a -= ring * 100.0; vCell = uCell * pow(1.25, ring);
   vSmooth = a > 39.5 ? 1.0 : 0.0;
   if (a > 39.5) a -= 40.0;
+  if (a > 36.5 && a < 37.5) { // afloat: rides a long slow swell, which rocks a boat as it passes along it
+    g.y += 0.035 * sin(uTime * 1.1 + w.x * 0.16 + w.z * 0.11) + 0.015 * sin(uTime * 1.9 - w.x * 0.07 + w.z * 0.23);
+    a = 1.0;
+  }
   if (a > 1.5) {
     bool stalk = a < 19.5; float h = stalk ? a - 2.0 : a - 20.0;
     float wave = sin(dot(w.xz, vec2(0.42, 0.27)) - uTime * 1.7), gust = 0.55 + 0.45 * wave + 0.25 * sin(dot(w.xz, vec2(-0.9, 1.3)) - uTime * 2.9);
@@ -113,13 +123,28 @@ void main(){
   vW = w; vCol = vec4(aCol.rgb, min(a, 1.0)); gl_Position = uVP * vec4(g, 1.0);
 }`;
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
+const NL = 12;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow; precision mediump sampler3D;
+#define NL ${NL}
 in vec3 vW; in vec4 vCol; in float vSmooth; in float vCell;
 uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uTexel;
 uniform sampler3D uAO; uniform vec3 uW0; uniform vec3 uWS; uniform float uAOU;
+// lamps (fittings.ts): position and brightness, and the box each one lights (nothing outside it: no light through walls)
+uniform vec4 uLP[NL]; uniform vec3 uLB0[NL]; uniform vec3 uLB1[NL]; uniform int uNL;
 out vec4 o;
 ${LIB}
+const vec3 LAMP = vec3(${LAMP.map((v) => v.toFixed(5)).join(", ")});
+vec3 lamps(vec3 p, vec3 n) {
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < NL; i++) {
+    if (i >= uNL) break;
+    if (any(lessThan(p, uLB0[i] - 0.03)) || any(greaterThan(p, uLB1[i] + 0.03))) continue;
+    vec3 L = uLP[i].xyz - p; float d2 = dot(L, L);
+    s += uLP[i].w * (0.2 + 0.8 * max(dot(n, L * inversesqrt(d2)), 0.0)) / (1.0 + d2 * 0.45);
+  }
+  return s * vec3(1.0, 0.6, 0.28);
+}
 float hash3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float occ(vec3 p) { vec3 t = (p - uW0) / uWS; return texture(uAO, vec3(t.x, t.z, t.y)).r; }
 const vec2 PD[12] = vec2[12](vec2(-0.326,-0.406), vec2(-0.840,-0.074), vec2(-0.696,0.457), vec2(-0.203,0.621), vec2(0.962,-0.195), vec2(0.473,-0.480),
@@ -148,7 +173,8 @@ void main(){
   float ndl = max(dot(n, uSun), 0.0);
   vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
   vec3 bounce = vec3(0.32, 0.27, 0.18) * (0.5 - 0.5 * n.y);
-  vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78);
+  vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+  if (all(lessThan(abs(vCol.rgb - LAMP), vec3(0.003)))) lit = vec3(1.0, 0.78, 0.45) * mix(3.5, 2.0, uDay); // lamp glass glows
   o = vec4(toScreen(haze(lit, vW)), vCol.a);
 }`;
 const SVS = `#version 300 es
@@ -176,6 +202,11 @@ void main(){
     float dens = smoothstep(0.44, 0.64, fbm(uv * 1.6 + warp * 0.8));
     float lightSide = fbm(uv * 1.6 + warp * 0.8 + uSun.xz * 0.06);
     vec3 cloud = mix(vec3(0.58, 0.64, 0.76) * 1.5, vec3(1.0, 0.97, 0.92) * 3.2, clamp(1.15 - (lightSide - 0.4) * 2.2, 0.0, 1.0));
+    cloud *= mix(0.035, 1.0, uDay);
+    // stars, and the moon where the sun was
+    vec2 sp = d.xz / (d.y + 0.3) * 160.0; float st = hash2(floor(sp));
+    c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * step(0.995, st) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5)) * 1.2 * smoothstep(0.0, 0.25, d.y);
+    c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * smoothstep(0.9993, 0.9996, dot(d, uSun)) * 2.5;
     c = mix(c, cloud, dens * smoothstep(0.0, 0.18, d.y) * 0.95);
   }
   o = vec4(toScreen(c), 1.0);
@@ -215,6 +246,29 @@ void main(){
   o = vec4(toScreen(haze(col, vW)), alpha);
 }`;
 
+/**
+ * Clear glass (fittings.ts GLASS): drawn after everything solid, blended. Mostly see-through head on, more of the
+ * sky reflected at a glancing angle (Fresnel), a sun glint; at night a lit room's window glows warm.
+ */
+const GLASS_FS = `#version 300 es
+precision highp float;
+in vec3 vW; in vec4 vCol;
+out vec4 o;
+${LIB}
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main(){
+  vec3 n = normalize(cross(dFdx(vW), dFdy(vW))), v = normalize(vW - uEye);
+  if (dot(n, v) > 0.0) n = -n;
+  vec3 r = reflect(v, n);
+  float fres = 0.05 + 0.95 * pow(1.0 - abs(dot(v, n)), 4.0);
+  vec3 col = sky(r) * 0.85 + SUN * pow(max(dot(r, uSun), 0.0), 300.0) * 4.0;
+  float alpha = mix(0.12, 0.75, fres);
+  // night: most windows glow (rooms with their lamps on), picked per 2 m patch of wall
+  float lit = step(0.3, h21(floor(vW.xz / 2.0) + floor(vW.y / 2.9) * 17.0)) * (1.0 - uDay);
+  col = mix(col, vec3(1.0, 0.62, 0.3) * 1.6, lit * 0.8); alpha = mix(alpha, 0.85, lit);
+  o = vec4(toScreen(haze(col, vW)), alpha);
+}`;
+
 function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   const sh = (type: number, src: string) => {
     const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s);
@@ -233,7 +287,25 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
  */
 type Draw = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; count: number; box: number[]; vox: number; hidden: boolean; q: WebGLQuery | null; qq: WebGLQuery | null;
   /** the detail ring it is drawn at (0 = full detail; see lod.ts) */
-  lv: number };
+  lv: number;
+  /** its clear glass, taken out of the mesh and drawn blended after everything solid */
+  g?: Draw };
+/** glass colours as the GPU meshes hold them (float32), to find glass triangles by */
+const GLASS_KEYS = GLASSES.map((c) => c.map((v) => Math.fround(v)));
+const isGlass = (f: Float32Array, i: number) => GLASS_KEYS.some((g) => f[i + 3] === g[0] && f[i + 4] === g[1] && f[i + 5] === g[2]);
+/** a chunk mesh's glass triangles (after its `vox` voxel vertices: glass is only ever on smooth things), split off */
+function splitGlass(f: Float32Array, vox: number) {
+  let n = 0;
+  for (let i = vox * 7; i < f.length; i += 21) if (isGlass(f, i)) n++;
+  if (!n) return { f, g: null };
+  const a = new Float32Array(f.length - n * 21), g = new Float32Array(n * 21);
+  a.set(f.subarray(0, vox * 7));
+  let o = vox * 7, q = 0;
+  for (let i = vox * 7; i < f.length; i += 21) {
+    if (isGlass(f, i)) { g.set(f.subarray(i, i + 21), q); q += 21; } else { a.set(f.subarray(i, i + 21), o); o += 21; }
+  }
+  return { f: a, g };
+}
 /** a hidden chunk's test box, as 36 corners of the unit cube */
 const CUBE = new Float32Array([0,0,0, 1,1,0, 1,0,0, 0,0,0, 0,1,0, 1,1,0, 0,0,1, 1,0,1, 1,1,1, 0,0,1, 1,1,1, 0,1,1, 0,0,0, 0,0,1, 0,1,1, 0,0,0, 0,1,1, 0,1,0,
   1,0,0, 1,1,1, 1,0,1, 1,0,0, 1,1,0, 1,1,1, 0,0,0, 1,0,0, 1,0,1, 0,0,0, 1,0,1, 0,0,1, 0,1,0, 0,1,1, 1,1,1, 0,1,0, 1,1,1, 1,1,0]);
@@ -251,7 +323,7 @@ export function start(S: Scene) {
   const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true })!;
   if (!gl) { hud.textContent = "WebGL2 not available"; return; }
   const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
-  let floorIx = Math.max(0, FLOORS.indexOf(num("floor", FLOORS[0]!)));
+  let floorIx = Math.max(0, FLOORS.indexOf(num("floor", S.floor ?? FLOORS[0]!)));
   // the farm's size (?farm=1, 1.5, 2 or 3, or the Farm button): 1 is the original 72 m square. Other scenes have one size
   const SIZES = S.sizes?.list ?? [1];
   let sizeIx = Math.max(0, SIZES.indexOf(num("farm", 1)));
@@ -286,7 +358,11 @@ export function start(S: Scene) {
     return ringFor(Math.hypot(Math.max(x0 - lodAt[0]!, 0, lodAt[0]! - x0 - s), Math.max(z0 - lodAt[1]!, 0, lodAt[1]! - z0 - s)), was);
   };
   /** draw a chunk at ring L */
-  const show = (ch: Chunk, d: Draw, L: number) => { const m = world.lodMesh(ch, L); setMesh(d, m.f); d.vox = m.vox; d.lv = L; d.hidden = false; };
+  const show = (ch: Chunk, d: Draw, L: number) => {
+    const m = world.lodMesh(ch, L), sp = splitGlass(m.f, m.vox);
+    setMesh(d, sp.f); d.vox = m.vox; d.lv = L; d.hidden = false;
+    if (sp.g) { d.g ??= makeDraw(new Float32Array(0), []); setMesh(d.g, sp.g); } else if (d.g?.count) setMesh(d.g, new Float32Array(0));
+  };
   let lodMoved = false, lodMs = 0;
   /** chunks whose ring changed get their new mesh, nearest first, ~4 ms of it a frame */
   const updateLod = () => {
@@ -309,7 +385,7 @@ export function start(S: Scene) {
     world.dirty.clear();
   };
 
-  const main = program(gl, VS, FS), shadow = program(gl, SVS, SFS), skyProg = program(gl, SKY_VS, SKY_FS), waterProg = program(gl, VS, WATER_FS);
+  const main = program(gl, VS, FS), shadow = program(gl, SVS, SFS), skyProg = program(gl, SKY_VS, SKY_FS), waterProg = program(gl, VS, WATER_FS), glassProg = program(gl, VS, GLASS_FS);
   const skyVao = gl.createVertexArray()!;
   // occlusion: chunks that drew nothing last time are tested with their bounding box (?occl=0 turns it off)
   const occl = q.get("occl") !== "0", boxProg = program(gl, BOX_VS, BOX_FS), boxVao = gl.createVertexArray()!;
@@ -352,6 +428,26 @@ export function start(S: Scene) {
     quad(g, -R, -R, R, -H, fy, f); quad(g, -R, H, R, R, fy, f); quad(g, -R, -H, -H, H, fy, f); quad(g, H, -H, R, H, fy, f);
     setMesh(seaDraw, new Float32Array(v)); setMesh(seaFloorDraw, new Float32Array(g));
   }
+  // things that float: where the sea is kept out of them (depth only, drawn just before the sea)
+  const dryDraw = makeDraw(new Float32Array(0), []);
+  if (S.dry?.length) { const v: number[] = []; for (let i = 0; i < S.dry.length; i += 3) v.push(S.dry[i]!, S.dry[i + 1]!, S.dry[i + 2]!, 0, 0, 0, 1); setMesh(dryDraw, new Float32Array(v)); }
+  // doors (one mesh for all, made again while any swings) and bikes
+  let doorDraw = makeDraw(doorsMesh(world.doors), []), doorsMoving = false;
+  const bikes = (S.bikes ?? []).map((b) => new Bike(b)), bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
+  /** the bike being ridden; how far the view is turned from its heading */
+  let riding: Bike | null = null, lookOff = 0;
+  // night and day: uDay eases toward its goal; the lamps nearest the eye
+  let day = q.get("night") === "1" ? 0 : 1, dayGoal = day;
+  const LP = new Float32Array(NL * 4), LB0 = new Float32Array(NL * 3), LB1 = new Float32Array(NL * 3);
+  let nLights = 0;
+  const pickLights = (eye: number[]) => {
+    const near = world.lights.map((l) => ({ l, d: Math.hypot(l.p[0]! - eye[0]!, l.p[1]! - eye[1]!, l.p[2]! - eye[2]!) })).filter((x) => x.d < 40).sort((a, b) => a.d - b.d).slice(0, NL);
+    nLights = near.length;
+    near.forEach(({ l, d }, i) => {
+      LP.set([l.p[0]!, l.p[1]!, l.p[2]!, l.k * Math.min(1, (40 - d) / 10) * (0.55 + 0.45 * (1 - day))], i * 4);
+      LB0.set(l.box.slice(0, 3), i * 3); LB1.set(l.box.slice(3, 6), i * 3);
+    });
+  };
   const SM = 4096, depth = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, depth);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SM, SM);
@@ -373,7 +469,7 @@ export function start(S: Scene) {
   const t0 = performance.now(), scale = num("scale", 1);
 
   // ── state ──
-  const O = S.orbit, cam = { yaw: num("yaw", O.yaw), pitch: num("pitch", O.pitch), dist: num("dist", O.dist), tx: num("tx", O.tx), tz: num("tz", O.tz) };
+  const O = S.orbit, maxDist = Math.max(120, O.dist * 1.8), cam = { yaw: num("yaw", O.yaw), pitch: num("pitch", O.pitch), dist: num("dist", O.dist), tx: num("tx", O.tx), tz: num("tz", O.tz) };
   let player = new Player(world, S.spawn); player.pitch = S.spawn.pitch ?? 0;
   lodAt = [player.x, player.z]; sync();
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
@@ -436,7 +532,7 @@ export function start(S: Scene) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SM, SM); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
       gl.useProgram(shadow); gl.uniformMatrix4fv(gl.getUniformLocation(shadow, "uLight"), false, lightM);
-      for (const d of draws.values()) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      for (const d of [...draws.values(), doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true);
       shadowDirty = false;
     }
@@ -455,6 +551,7 @@ export function start(S: Scene) {
       gl.useProgram(prog);
       const U = (n: string) => gl.getUniformLocation(prog, n);
       gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), S.haze ?? 1);
+      gl.uniform1f(U("uDay"), day);
       return U;
     };
     // sky first, behind everything
@@ -469,6 +566,8 @@ export function start(S: Scene) {
     const [ax, ay, az] = world.aoDims;
     gl.uniform3fv(U("uW0"), W0); gl.uniform3fv(U("uWS"), [ax * world.aoU, ay * world.aoU, az * world.aoU]);
     gl.uniform1f(U("uAOU"), world.aoU); gl.uniform1f(U("uCell"), world.u);
+    pickLights(eye);
+    gl.uniform4fv(U("uLP"), LP); gl.uniform3fv(U("uLB0"), LB0); gl.uniform3fv(U("uLB1"), LB1); gl.uniform1i(U("uNL"), nLights);
     // chunks in view, nearest first: what is drawn first hides what is behind it before its (costly) pixels run
     visible = 0; hiddenCount = 0;
     const list: { d: Draw; k: number }[] = [];
@@ -492,7 +591,7 @@ export function start(S: Scene) {
       if (ask) gl.endQuery(ANY);
       visible += d.count / 3;
     }
-    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occl && hiddenCount) {
       gl.useProgram(boxProg); gl.uniformMatrix4fv(gl.getUniformLocation(boxProg, "uVP"), false, vp);
@@ -507,11 +606,25 @@ export function start(S: Scene) {
       }
       gl.colorMask(true, true, true, true); gl.depthMask(true); gl.useProgram(main);
     }
+    if (dryDraw.count && seaDraw.count) { // keep the sea out of the boats: their insides at the water line go into the depth buffer first
+      gl.useProgram(shadow); gl.uniformMatrix4fv(gl.getUniformLocation(shadow, "uLight"), false, vp);
+      gl.colorMask(false, false, false, false); gl.bindVertexArray(dryDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, dryDraw.count, 1);
+      gl.colorMask(true, true, true, true); gl.useProgram(main);
+    }
     if (waterDraw.count || seaDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       for (const d of [seaDraw, waterDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      gl.depthMask(true); gl.disable(gl.BLEND);
+      gl.useProgram(main);
+    }
+    // clear glass, over everything solid and the water
+    if (list.some(({ d }) => d.g?.count && !d.hidden)) {
+      const Gl = common(glassProg);
+      gl.uniformMatrix4fv(Gl("uVP"), false, vp);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      for (const { d } of list) if (d.g?.count && !d.hidden) { gl.bindVertexArray(d.g.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.g.count, 1); }
       gl.depthMask(true); gl.disable(gl.BLEND);
       gl.useProgram(main);
     }
@@ -521,7 +634,7 @@ export function start(S: Scene) {
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
     // the tool in hand, over everything (its own depth, so it never pokes into a wall in front of you)
-    if (mode === "walk") {
+    if (mode === "walk" && !riding) {
       setMesh(toolDraw, toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, reach }));
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.bindVertexArray(toolDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, toolDraw.count, 1);
@@ -538,9 +651,39 @@ export function start(S: Scene) {
   };
   /** a tap or click: the tool acts once where it landed */
   const act = (ndc: [number, number], kind: Tool = tool) => {
+    if (mode === "walk" && useThing(ndc)) return;
+    if (riding) return;
     if (kind === "bow") { shoot(ndc, 0.35); return; }
     if (kind === "axe" || kind === "scythe" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
     begin(kind, ndc); commit();
+  };
+  /**
+   * A tap on a door opens or shuts it; on a bike, gets on (or off the one you are on). Only when it is the first
+   * thing the ray meets within reach. True when it did something.
+   */
+  const useThing = (ndc: [number, number]) => {
+    const e = player.eye, d = rayDir(ndc), REACH = 3.5;
+    const hit = world.raycast(e, d, REACH);
+    const wall = hit ? Math.hypot(...[0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * world.u - e[k]!)) - world.u * 0.9 : REACH;
+    const dh = world.doorHit(e, d, REACH);
+    let bk: Bike | null = null, bd = REACH;
+    for (const b of bikes) { const t = rayBike(b, e, d); if (t < bd) { bd = t; bk = b; } }
+    if (bk && bd <= wall + 0.3 && (!dh || bd < dh.dist)) { if (riding === bk) getOff(); else if (!riding) getOn(bk); return true; }
+    if (dh && dh.dist <= wall + 0.3) { world.toggleDoor(dh.door); navigator.vibrate?.(10); return true; }
+    return false;
+  };
+  const getOn = (b: Bike) => {
+    riding = b; lookOff = 0; draft = null; swing = null; drawing = null;
+    const [sx, sz] = b.seat; player.x = sx; player.z = sz; player.y = Math.max(player.y, b.y); player.yaw = b.yaw;
+    for (let t = 0; t < 8 && player.stuck(); t++) player.y += world.u;
+    refresh();
+  };
+  const getOff = () => {
+    const b = riding; if (!b) return;
+    riding = null; b.v = 0; b.steer = 0; setMesh(bikeDraws[bikes.indexOf(b)]!, bikeMesh(b)); shadowDirty = true;
+    const was = [player.x, player.z], rx = Math.cos(b.yaw), rz = -Math.sin(b.yaw);
+    for (const s of [-0.65, 0.65]) { player.x = was[0]! + rx * s; player.z = was[1]! + rz * s; if (!player.stuck()) break; player.x = was[0]!; player.z = was[1]!; }
+    refresh();
   };
   /** the bow: how far it is drawn now (0..1, full in 0.9 s) */
   const drawAmount = () => (drawing && nocked ? Math.min(1, (performance.now() - drawing.t0) / 900) : 0);
@@ -596,6 +739,7 @@ export function start(S: Scene) {
   // ── UI ──
   const $ = (id: string) => document.getElementById(id)!;
   const bar = $("bar"), help = $("help"), viewBtn = $("view"), toolbar = $("toolbar"), floorBtn = $("floor"), depthOut = $("depth"), farmBtn = $("farm");
+  const nightBtn = $("night"), rideBtn = $("ride");
   const touchy = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
   PALETTE.forEach((p, i) => {
     const b = document.createElement("button"); b.title = p.name; b.textContent = String(i + 1);
@@ -626,7 +770,11 @@ export function start(S: Scene) {
     floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
     if (S.sizes) farmBtn.textContent = `${S.sizes.label} ${Math.round(world.nc * world.CN * world.u)} m`; else farmBtn.style.display = "none";
     depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
+    nightBtn.textContent = dayGoal > 0.5 ? "🌙 Night" : "☀️ Day";
+    rideBtn.style.display = riding && mode === "walk" ? "block" : "none";
+    document.body.classList.toggle("riding", !!riding);
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
+      : riding ? (touchy ? "Left thumb: up to pedal, down to brake, sideways to steer · right thumb: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
       : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
       : tool === "bow" ? (touchy ? "Hold to draw the bow, let go to shoot where your finger is · arrows stick in what they hit" : "Hold the button to draw, let go to shoot at the cursor · arrows stick in what they hit")
@@ -645,7 +793,9 @@ export function start(S: Scene) {
       for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); }
       S.sizes?.set(SIZES[sizeIx]!);
       world = new World(FLOORS[ix], undefined, edits); world.edits = edits; setTimeout(warm, 500);
+      for (const d of draws.values()) if (d.g) { gl.deleteBuffer(d.g.vb); gl.deleteVertexArray(d.g.vao); }
       draws = new Map(); lodAt = [player.x, player.z]; sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
+      setMesh(doorDraw, doorsMesh(world.doors));
       player = new Player(world, S.spawn); Object.assign(player, pos);
       for (let t = 0; t < 60 && player.stuck(); t++) player.y += world.u; // edits can land on the player
       thick = Math.max(1, Math.round((thick * was) / world.u)); setDepth(thick); refresh();
@@ -654,6 +804,9 @@ export function start(S: Scene) {
     }, 30);
   };
   viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; refresh(); });
+  nightBtn.addEventListener("click", (e) => { e.stopPropagation(); dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); });
+  rideBtn.addEventListener("click", (e) => { e.stopPropagation(); getOff(); });
+  for (const b of [nightBtn, rideBtn]) b.addEventListener("pointerdown", (e) => e.stopPropagation());
   floorBtn.addEventListener("click", (e) => { e.stopPropagation(); setFloor((floorIx + 1) % FLOORS.length); });
   farmBtn.addEventListener("click", (e) => { e.stopPropagation(); setFloor(floorIx, (sizeIx + 1) % SIZES.length); });
   $("thinner").addEventListener("click", (e) => { e.stopPropagation(); setDepth(thick - 1); });
@@ -669,6 +822,11 @@ export function start(S: Scene) {
     if (e.code === "KeyC") { setTool("scythe"); refresh(); }
     if (e.code === "KeyV") { setTool("sword"); refresh(); }
     if (e.code === "KeyR") { setTool("bow"); refresh(); }
+    if (e.code === "KeyN") { dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); }
+    if (e.code === "KeyG" && mode === "walk") { // get on the nearest bike within 2.5 m, or off the one you ride
+      if (riding) getOff();
+      else { const b = bikes.find((k) => Math.hypot(k.x - player.x, k.z - player.z) < 2.5); if (b) getOn(b); }
+    }
     if (e.code === "KeyQ") setDepth(thick - 1);
     if (e.code === "KeyE") setDepth(thick + 1);
     if (e.code === "BracketLeft") setFloor(floorIx - 1);
@@ -729,12 +887,13 @@ export function start(S: Scene) {
       } else if (e.pointerId === look.id) {
         const dx = e.clientX - look.x, dy = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(dx) + Math.abs(dy);
         const k = e.pointerType === "mouse" ? 0.004 : 0.006;
-        player.yaw -= dx * k; player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - dy * k));
+        if (riding) lookOff -= dx * k; else player.yaw -= dx * k;
+        player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - dy * k));
       }
       return;
     }
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.size === 2 && pinch) { const d = spread(); cam.dist = Math.max(4, Math.min(120, cam.dist * (pinch / d))); pinch = d; return; }
+    if (touches.size === 2 && pinch) { const d = spread(); cam.dist = Math.max(4, Math.min(maxDist, cam.dist * (pinch / d))); pinch = d; return; }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
     if (drag.pan) { const k = cam.dist * 0.0015, c = Math.cos(cam.yaw), s = Math.sin(cam.yaw); cam.tx -= (dx * c - dy * s) * k; cam.tz -= (-dx * s - dy * c) * k; }
@@ -747,7 +906,7 @@ export function start(S: Scene) {
       else { color = (color + (e.deltaY > 0 ? 1 : PALETTE.length - 1)) % PALETTE.length; refresh(); }
       return;
     }
-    cam.dist = Math.max(4, Math.min(120, cam.dist * Math.exp(e.deltaY * 0.001)));
+    cam.dist = Math.max(4, Math.min(maxDist, cam.dist * Math.exp(e.deltaY * 0.001)));
   }, { passive: false });
   let jumpHeld = false;
   $("jump").addEventListener("pointerdown", (e) => { e.stopPropagation(); jumpHeld = true; });
@@ -762,8 +921,17 @@ export function start(S: Scene) {
       inp.fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - stick.dy;
       inp.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + stick.dx;
       inp.jump = keys.has("Space") || jumpHeld; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
-      player.update(dt, inp);
-      const moving = Math.hypot(inp.fwd, inp.right) > 0.1 && player.grounded;
+      if (riding) {
+        const b = riding;
+        b.control(dt, inp.fwd, inp.right);
+        const [fx, fz] = b.fwd;
+        player.update(dt, { ...inp, jump: false }, [fx * b.v, fz * b.v]);
+        b.follow(player.x, player.y, player.z, dt);
+        if (look.id < 0 && Math.abs(b.v) > 1) lookOff *= Math.exp(-dt * 1.5); // the view settles back ahead
+        player.yaw = b.yaw + lookOff;
+        setMesh(bikeDraws[bikes.indexOf(b)]!, bikeMesh(b));
+      } else player.update(dt, inp);
+      const moving = !riding && Math.hypot(inp.fwd, inp.right) > 0.1 && player.grounded;
       walkBob = moving ? Math.sin(t / 1000 * (inp.run ? 13 : 9)) * 0.012 : walkBob * 0.9;
       // the tool's next targets get ready between swings (a frame in ten, nothing while a swing is on)
       if ((tool === "axe" || tool === "scythe") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
@@ -777,6 +945,10 @@ export function start(S: Scene) {
     }
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
     if (mode === "walk") world.warmCells(player.x, player.z, 12, 3);
+    // doors that are swinging; night falling or day breaking
+    if (world.stepDoors(dt)) { setMesh(doorDraw, doorsMesh(world.doors)); doorsMoving = true; }
+    else if (doorsMoving) { doorsMoving = false; shadowDirty = true; }
+    if (day !== dayGoal) day = dayGoal > day ? Math.min(dayGoal, day + dt / 1.5) : Math.max(dayGoal, day - dt / 1.5);
     // water: a few cellular steps a frame while anything runs; its mesh at most ~12 times a second
     world.water.update(dt);
     if (world.water.changed && t - waterMeshT > 80) { waterMeshT = t; setMesh(waterDraw, world.waterMesh()); }
@@ -814,6 +986,13 @@ export function start(S: Scene) {
     /** cut smooth things in a box in metres, leaving the ground alone (tools such as an axe or a scythe) */
     cut: (box: number[]) => { world.cut(box); sync(); },
     setMode: (m: "walk" | "orbit") => { mode = m; refresh(); },
+    /** night (0) or day (1), straight away (for tests and screenshots) */
+    setDay: (v: number) => { day = dayGoal = v; refresh(); render(); },
+    /** get on bike i, or off */
+    ride: (i: number) => { if (i < 0) getOff(); else getOn(bikes[i]!); },
+    bikes, useThing,
+    /** open or shut door i (and let it swing for t seconds) */
+    door: (i: number, t = 1) => { world.toggleDoor(world.doors[i]!); for (let k = 0; k < t * 60; k++) world.stepDoors(1 / 60); setMesh(doorDraw, doorsMesh(world.doors)); shadowDirty = true; render(); },
     /** run the water for `n` steps and show it (for tests) */
     water: (n: number) => { for (let k = 0; k < n && world.water.active.size; k++) world.water.step(); setMesh(waterDraw, world.waterMesh()); render(); return world.water.active.size; },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };

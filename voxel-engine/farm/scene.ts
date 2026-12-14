@@ -20,6 +20,12 @@ export type Scene = {
   waterY: number;
   heightAt(x: number, z: number): number;
   groundColor(x: number, z: number): RGB;
+  /**
+   * The colours of the ground under its top cell, in bands 0.6 m thick from y = 0 (a cliff's strata). If not given,
+   * the top colour a little darker. A big scene wants few of them: columns whose cells are all one colour merge
+   * into big boxes, which is most of what the ground costs in memory and build time.
+   */
+  innerOf?(x: number, z: number): readonly RGB[];
   kinds(): Kind[];
   /** colours that sway in the wind (matched exactly): stalks bend from the ground, leaves drift */
   sway: { stalk(): RGB[]; leaf(): RGB[] };
@@ -42,4 +48,14 @@ export type Scene = {
   haze?: number;
   /** the page's name for the HUD */
   label: string;
+  /** the grid size a page opens at (m; 0.1 if not given): a big scene can start coarser to save memory */
+  floor?: number;
+  /** the size of the ambient-occlusion cells (m, a whole number of grid cells; 0.2 if not given). The AO grid spans
+   * the whole world, so a big scene wants it coarser (0.4: an eighth of the memory) */
+  aoCell?: number;
+  /** where the sea must not show inside things that float (a boat's hull below its gunwale): world triangles, x y z
+   * a corner, drawn into the depth buffer only, just before the sea */
+  dry?: number[];
+  /** bicycles standing ready to ride (origin on the ground between the axles, yaw its heading) */
+  bikes?: Placement[];
 };

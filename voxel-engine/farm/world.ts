@@ -12,6 +12,7 @@ import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 import { Field } from "./stalks";
 import { coarseMesh, meanArea, stalkLines } from "./lod";
+import { leafTris, rayDoor, SWING_S, type Door, type Light } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
 const cropLines = new WeakMap<Part, Float32Array>();
 
@@ -63,7 +64,9 @@ export type Thing = { brk: Breakable;
   /** triangles while whole */
   tris: number;
   /** the mean area of its triangles, for drawing it far away (see lod.ts); cleared when it changes */
-  area?: number };
+  area?: number;
+  /** afloat (a boat on the water): it rocks gently on the swell (the vertex shader) while whole */
+  bob?: boolean };
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
 export type Cuts = "tree" | "crop";
 export const cutsOf = (kind: string): Cuts | null =>
@@ -75,6 +78,9 @@ export type Hit = { cell: [number, number, number]; prev: [number, number, numbe
 type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number]; cuts?: Cuts; arc?: [number, number, number]; slab?: number[] };
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+/** a scene's inner ground colours (Scene.innerOf) as colour keys, worked out once a list */
+const bandCache = new WeakMap<readonly (readonly number[])[], number[]>();
+const bandKeys = (l: readonly (readonly number[])[]) => { let k = bandCache.get(l); if (!k) bandCache.set(l, (k = l.map((c) => encode(c[0]!, c[1]!, c[2]!, STEPS)))); return k; };
 
 function transform(tris: number[], at: Placement) {
   const c = Math.cos(at.yaw), s = Math.sin(at.yaw), sc = at.scale ?? 1, o = tris.slice();
@@ -107,6 +113,9 @@ export class World {
   readonly aoU: number; readonly aoF: number; readonly aoDims: [number, number, number]; ao: Uint8Array;
   /** AO cells changed by edits since the renderer last looked: [x0, y0, z0, x1, y1, z1] in AO cells */
   aoDirty: number[][] = [];
+  /** doors that open and close, and lamps (see fittings.ts), where every copy of a part that has them stands */
+  doors: Door[] = [];
+  lights: Light[] = [];
 
   constructor(readonly u = 0.1, kinds: Kind[] = SCENE.kinds(), edits: Edit[] = []) {
     const t0 = now(), S = SCENE, HALF = S.half, YMIN = S.ymin, YMAX = S.ymax, WATER_Y = S.waterY, groundColor = S.groundColor;
@@ -134,8 +143,10 @@ export class World {
         let sh = shells.get(part);
         if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); shells.set(part, sh); }
         const brk = new Breakable(sh);
-        this.things.push({ brk, at, lo, hi, mesh: null, home: null, kind: kind.name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21 });
+        this.things.push({ brk, at, lo, hi, mesh: null, home: null, kind: kind.name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21,
+          bob: /^boat/.test(kind.name) && Math.abs(at.y - S.waterY) < 0.05 });
       }
+      if (part.fit) this.fit(part, at);
       if (part.shellOnly) continue;
       const key = `${at.yaw.toFixed(5)}|${(at.scale ?? 1).toFixed(5)}|${lo.map((v, k) => (v - origin[k]!).toFixed(4)).join("|")}|${dims.join(",")}`;
       let byPart = same.get(part);
@@ -160,11 +171,14 @@ export class World {
     for (let ck = 0; ck < nc; ck++) for (let ci = 0; ci < nc; ci++) {
       const cI = ci * CN, cK = ck * CN, mine = inChunk[ck * nc + ci]!;
       const tops = new Int32Array(CN * CN), topKey = new Int32Array(CN * CN), innerKey = new Int32Array(CN * CN);
+      const bands: (number[] | null)[] = new Array(CN * CN).fill(null);
       let top = 0;
       for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
         const x = W0[0] + (cI + i + 0.5) * u, z = W0[2] + (cK + k + 0.5) * u, t = Math.max(1, Math.round((heightAt(x, z) - YMIN) / u));
         const c = groundColor(x, z);
-        tops[k * CN + i] = t; topKey[k * CN + i] = encode(c[0], c[1], c[2], STEPS); innerKey[k * CN + i] = encode(c[0] * 0.82, c[1] * 0.82, c[2] * 0.82, STEPS);
+        tops[k * CN + i] = t; topKey[k * CN + i] = encode(c[0], c[1], c[2], STEPS);
+        if (S.innerOf) bands[k * CN + i] = bandKeys(S.innerOf(x, z));
+        else innerKey[k * CN + i] = encode(c[0] * 0.82, c[1] * 0.82, c[2] * 0.82, STEPS);
         top = Math.max(top, t);
       }
       const now = mine.filter((o) => !o.smooth), later = mine.filter((o) => o.smooth);
@@ -172,7 +186,12 @@ export class World {
       const ny = Math.min(NY, top + HEAD), col = new Int32Array(CN * ny * CN), occ = new Uint8Array(CN * ny * CN);
       for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
         const t = tops[k * CN + i]!;
-        for (let j = 0; j < t; j++) { const c = (j * CN + k) * CN + i; col[c] = j === t - 1 ? topKey[k * CN + i]! : innerKey[k * CN + i]!; occ[c] = 1; }
+        const bk = bands[k * CN + i];
+        for (let j = 0; j < t; j++) {
+          const c = (j * CN + k) * CN + i;
+          col[c] = j === t - 1 ? topKey[k * CN + i]! : bk ? bk[((Math.floor((YMIN + (j + 0.5) * u) / 0.6) % bk.length) + bk.length) % bk.length]! : innerKey[k * CN + i]!;
+          occ[c] = 1;
+        }
       }
       for (const o of now) for (const b of o.m!.boxes) {
         const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
@@ -192,6 +211,8 @@ export class World {
       for (let k = 0; k < 3; k++) { ch.box[k] = Math.min(ch.box[k]!, t.lo[k]!); ch.box[k + 3] = Math.max(ch.box[k + 3]!, t.hi[k]!); }
     }
     for (const ch of this.chunks) this.compose(ch);
+
+    for (const d of this.doors) this.shut(d);
 
     // 3. water: every column whose ground is below the water line is filled up to it (the pond)
     this.water = new Water({ N: nc * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => this.occAt(I, J, K) });
@@ -231,7 +252,7 @@ export class World {
     this.debris.bits.length = 0;
 
     // 5. coarse occupancy for ambient occlusion
-    this.aoF = Math.max(1, Math.round(0.2 / u)); this.aoU = this.aoF * u;
+    this.aoF = Math.max(1, Math.round((S.aoCell ?? 0.2) / u)); this.aoU = this.aoF * u;
     this.aoDims = [Math.ceil((nc * CN) / this.aoF), Math.ceil(NY / this.aoF), Math.ceil((nc * CN) / this.aoF)];
     const [ax, , az] = this.aoDims, f = this.aoF;
     this.ao = new Uint8Array(ax * this.aoDims[1] * az);
@@ -739,6 +760,60 @@ export class World {
     const occ = new Uint8Array(this.CN * need * this.CN); occ.set(ch.occ); ch.occ = occ; ch.m.ny = need;
   }
 
+  /** a part's doors and lamps, where one copy of it stands */
+  private fit(part: Part, at: Placement) {
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), sc = at.scale ?? 1;
+    const P = (p: readonly number[]) => [at.x + (p[0]! * c + p[2]! * sn) * sc, at.y + p[1]! * sc, at.z + (-p[0]! * sn + p[2]! * c) * sc];
+    const V = (v: readonly number[]) => [v[0]! * c + v[2]! * sn, 0, -v[0]! * sn + v[2]! * c];
+    for (const d of part.fit!.doors ?? [])
+      this.doors.push({ p: P(d.p), a: V(d.a), n: V(d.n), w: d.w * sc, h: d.h * sc, tris: leafTris(d.w * sc, d.h * sc, d.rgb), t: 0, open: false, cells: [] });
+    for (const l of part.fit!.lights ?? []) {
+      const b = l.box, xs: number[] = [], zs: number[] = [];
+      for (const x of [b[0]!, b[3]!]) for (const z of [b[2]!, b[5]!]) { const q = P([x, 0, z]); xs.push(q[0]!); zs.push(q[2]!); }
+      this.lights.push({ p: P(l.p), k: l.k, box: [Math.min(...xs), at.y + b[1]! * sc, Math.min(...zs), Math.max(...xs), at.y + b[4]! * sc, Math.max(...zs)] });
+    }
+  }
+  /** a shut door's leaf fills its cells (solid smooth, 3), so it can't be walked through */
+  private shut(d: Door) {
+    const x = [d.p[0]!, d.p[0]! + d.a[0]! * d.w, d.p[0]! - d.n[0]! * 0.05], z = [d.p[2]!, d.p[2]! + d.a[2]! * d.w, d.p[2]! - d.n[2]! * 0.05];
+    const lo = this.cell(Math.min(...x) + 1e-4, d.p[1]! + 0.05, Math.min(...z) + 1e-4), hi = this.cell(Math.max(...x) - 1e-4, d.p[1]! + d.h - 0.05, Math.max(...z) - 1e-4);
+    d.cells = [];
+    for (let K = lo[2]; K <= hi[2]; K++) for (let I = lo[0]; I <= hi[0]; I++) {
+      const ch = this.chunkAt(I, K);
+      if (!ch) continue;
+      this.ensure(ch); this.grow(ch, hi[1] + 1);
+      for (let J = lo[1]; J <= hi[1]; J++) {
+        const i = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
+        if (!ch.occ[i]) { ch.occ[i] = 3; d.cells.push({ occ: ch.occ, i }); }
+      }
+    }
+  }
+  private unshut(d: Door) { for (const c of d.cells) if (c.occ[c.i] === 3) c.occ[c.i] = 0; d.cells = []; }
+  /** open a shut door, shut an open one (it swings over SWING_S seconds: see stepDoors) */
+  toggleDoor(d: Door) { d.open = !d.open; if (d.open) this.unshut(d); }
+  /** swing the doors that are moving; true while any moved (their mesh needs making again) */
+  stepDoors(dt: number) {
+    let moved = false;
+    for (const d of this.doors) {
+      const goal = d.open ? 1 : 0;
+      if (d.t === goal) continue;
+      d.t = goal > d.t ? Math.min(1, d.t + dt / SWING_S) : Math.max(0, d.t - dt / SWING_S);
+      if (d.t === 0) this.shut(d);
+      moved = true;
+    }
+    return moved;
+  }
+  /** the nearest door a ray meets within `max` metres */
+  doorHit(o: number[], dir: number[], max = 3.5) {
+    let best: Door | null = null, bd = max;
+    for (const d of this.doors) {
+      if (Math.abs(d.p[0]! - o[0]!) > max + 2 || Math.abs(d.p[2]! - o[2]!) > max + 2) continue;
+      const t = rayDoor(d, o, dir);
+      if (t < bd) { bd = t; best = d; }
+    }
+    return best ? { door: best, dist: bd } : null;
+  }
+
   stats() {
     let boxes = 0, tris = 0, cells = 0;
     for (const ch of this.chunks) { boxes += ch.m.boxes.length; tris += ch.vox.length / 21; cells += ch.occ.length; for (const t of ch.things) tris += t.mesh ? t.mesh.length / 21 : t.tris; }
@@ -803,7 +878,9 @@ function markSway(f: Float32Array, smooth = false) {
 
 /** a smooth thing's surface in the world, wind-marked like the voxels, plus 40 on alpha so the shader knows it is smooth */
 function thingMesh(t: Thing) {
-  return smoothMarks(place(t.field ? t.field.surface() : t.brk.surface(), t.at));
+  const f = smoothMarks(place(t.field ? t.field.surface() : t.brk.surface(), t.at));
+  if (t.bob && !t.brk.cut.size) for (let i = 6; i < f.length; i += 7) f[i] = 77; // (40 smooth + 37: rocks on the swell)
+  return f;
 }
 function smoothMarks(f: Float32Array) {
   markSway(f, true);

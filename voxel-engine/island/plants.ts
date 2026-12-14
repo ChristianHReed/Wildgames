@@ -11,10 +11,11 @@ type V3 = readonly [number, number, number];
 export const P = {
   pineBark: hex("#7b5236"), pineBarkB: hex("#68452d"), pineTop: hex("#4e7b39"), pineMid: hex("#3c6a2f"), pineLow: hex("#2c5027"),
   cypA: hex("#25492a"), cypB: hex("#1e3e23"), cypC: hex("#2f5733"), cypTrunk: hex("#5a4330"),
+  hedgeA: hex("#4f7436"), hedgeB: hex("#5f8640"), hedgeC: hex("#43662f"),
   oliveBark: hex("#756e5d"), oliveBarkB: hex("#5f594b"), oliveA: hex("#8c9a6a"), oliveB: hex("#a0ac7e"), oliveC: hex("#74845a"), oliveD: hex("#b2ba90"),
 };
 /** foliage colours that sway (leaves) */
-export const LEAVES: RGB[] = [P.pineTop, P.pineMid, P.pineLow, P.cypA, P.cypB, P.cypC, P.oliveA, P.oliveB, P.oliveC, P.oliveD];
+export const LEAVES: RGB[] = [P.pineTop, P.pineMid, P.pineLow, P.cypA, P.cypB, P.cypC, P.oliveA, P.oliveB, P.oliveC, P.oliveD, P.hedgeA, P.hedgeB, P.hedgeC];
 
 const norm = (v: number[]): V3 => { const l = Math.hypot(v[0]!, v[1]!, v[2]!); return [v[0]! / l, v[1]! / l, v[2]! / l]; };
 const add = (p: V3, d: V3, k: number): V3 => [p[0] + d[0] * k, p[1] + d[1] * k, p[2] + d[2] * k];
@@ -81,4 +82,18 @@ export function olive(seed: number): Part[] {
     leaf.ellipsoid(tp[0] + Math.cos(a) * d, tp[1] + 0.1 + (r() - 0.4) * 0.5, tp[2] + Math.sin(a) * d, s, s * 0.62, s, r() * 3, 9, (lat) => (lat < 0.45 ? c2 : c));
   }
   return [{ ...part(bark, false), detail: 0 }, part(leaf, true, false, 0.2)];
+}
+
+/**
+ * A hedgerow bush (the fields' borders, photo 4's patchwork): a few overlapping clumps, a darker heart, no
+ * visible trunk. About 1.4 m tall and 2.4 m long along x, so a row of them along a field's edge closes up.
+ */
+export function bush(seed: number): Part[] {
+  const r = rng(seed), leaf = new Tris(0.6), bark = new Tris(0.6), cols = [P.hedgeA, P.hedgeB, P.hedgeC];
+  bark.tube([0, -0.1, 0], [0.1, 0.5, 0.05], 0.07, 0.05, 5, P.oliveBarkB);
+  for (let k = 0; k < 4; k++) {
+    const x = -0.9 + k * 0.6 + (r() - 0.5) * 0.3, s = 0.55 + r() * 0.25, c = cols[Math.floor(r() * 3)]!;
+    leaf.ellipsoid(x, 0.55 + r() * 0.25, (r() - 0.5) * 0.3, s, s * 0.95, s * 0.85, r() * 3, 9, (lat) => (lat < 0.4 ? c : P.hedgeC));
+  }
+  return [{ ...part(bark, true), detail: 0 }, part(leaf, true, false, 0.2)];
 }
