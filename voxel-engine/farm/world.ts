@@ -6,7 +6,8 @@
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
 import { voxelize, fromCells, carve, faces, encode, Out, Debris, type Model, type Placement } from "../voxelcore";
-import { STEPS, HALF, WATER_Y, SWAY, heightAt, groundColor, farmKinds, type Kind, type Part } from "./farm-scene";
+import { STEPS, farmScene, type Kind, type Part } from "./farm-scene";
+import type { Scene } from "./scene";
 import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 import { Field } from "./stalks";
@@ -16,10 +17,15 @@ const cropLines = new WeakMap<Part, Float32Array>();
 
 export const FLOORS = [0.1, 0.2, 0.4];
 export const CHUNK = 4;
-const YMIN = -0.8, YMAX = 10.4, HEAD = 3; // empty cells kept above the tallest thing in a chunk
+const HEAD = 3; // empty cells kept above the tallest thing in a chunk
 const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
-/** the world's low corner (x and z follow the farm's size, set when a World is built) */
-export const W0: [number, number, number] = [-HALF, YMIN, -HALF];
+/** the scene the next World is built from (see scene.ts); the farm unless another is picked */
+let SCENE: Scene = farmScene;
+export const useScene = (s: Scene) => { SCENE = s; };
+export const scene = () => SCENE;
+const heightAt = (x: number, z: number) => SCENE.heightAt(x, z);
+/** the world's low corner (x and z follow the scene's size, y its bottom; set when a World is built) */
+export const W0: [number, number, number] = [-SCENE.half, SCENE.ymin, -SCENE.half];
 
 export const PALETTE: { name: string; rgb: [number, number, number] }[] = [
   { name: "Wood", rgb: [0.61, 0.44, 0.27] },
@@ -61,7 +67,7 @@ export type Thing = { brk: Breakable;
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
 export type Cuts = "tree" | "crop";
 export const cutsOf = (kind: string): Cuts | null =>
-  /^(spruce|oak|birch)/.test(kind) ? "tree" : /^(wheat|meadow)/.test(kind) ? "crop" : null;
+  /^(spruce|oak|birch|pine|cypress|olive)/.test(kind) ? "tree" : /^(wheat|meadow)/.test(kind) ? "crop" : null;
 /** world cells, end-exclusive: [I0, J0, K0, I1, J1, K1] */
 export type Region = [number, number, number, number, number, number];
 /** the cell a ray hit, the empty cell in front of it, and which face (axis, outward sign) */
@@ -85,7 +91,9 @@ export class World {
   debris = new Debris((x, z) => heightAt(x, z));
   /** smooth things, and the chunks of them in flight */
   things: Thing[] = [];
-  flying = new Chunks((x, z) => heightAt(x, z), WATER_Y);
+  flying = new Chunks((x, z) => heightAt(x, z), SCENE.waterY);
+  /** the scene it was built from */
+  readonly scene = SCENE;
   /** chunks whose mesh changed since the renderer last looked */
   dirty = new Set<Chunk>();
   edits: Edit[] = [];
@@ -100,9 +108,10 @@ export class World {
   /** AO cells changed by edits since the renderer last looked: [x0, y0, z0, x1, y1, z1] in AO cells */
   aoDirty: number[][] = [];
 
-  constructor(readonly u = 0.1, kinds: Kind[] = farmKinds(), edits: Edit[] = []) {
-    const t0 = now();
-    W0[0] = -HALF; W0[2] = -HALF;
+  constructor(readonly u = 0.1, kinds: Kind[] = SCENE.kinds(), edits: Edit[] = []) {
+    const t0 = now(), S = SCENE, HALF = S.half, YMIN = S.ymin, YMAX = S.ymax, WATER_Y = S.waterY, groundColor = S.groundColor;
+    W0[0] = -HALF; W0[1] = YMIN; W0[2] = -HALF;
+    setSway(S);
     this.CN = Math.round(CHUNK / u); this.NY = Math.round((YMAX - YMIN) / u); this.nc = Math.round((2 * HALF) / CHUNK);
     const { CN, NY, nc } = this;
 
@@ -186,11 +195,26 @@ export class World {
 
     // 3. water: every column whose ground is below the water line is filled up to it (the pond)
     this.water = new Water({ N: nc * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => this.occAt(I, J, K) });
-    // (only the original farm has a pond, so only its columns are looked at)
-    const P0 = Math.max(0, Math.floor((-36 - W0[0]) / u)), P1 = Math.min(nc * CN, Math.ceil((36 - W0[0]) / u));
-    for (let K = P0; K < P1; K++) for (let I = P0; I < P1; I++) {
-      const x = W0[0] + (I + 0.5) * u, z = W0[2] + (K + 0.5) * u, h = heightAt(x, z);
-      if (h < WATER_Y) this.water.fillColumn(I, K, Math.max(1, Math.round((h - YMIN) / u)), WATER_Y);
+    // (only the scene's pond area is looked at: the farm's pond. An island's sea is not cellular water: the viewer
+    // draws it as one surface, and whatever lies below the water line is under it)
+    const pa = S.pondArea;
+    if (pa) {
+      const I0 = Math.max(0, Math.floor((pa[0]! - W0[0]) / u)), I1 = Math.min(nc * CN, Math.ceil((pa[2]! - W0[0]) / u));
+      const K0 = Math.max(0, Math.floor((pa[1]! - W0[2]) / u)), K1 = Math.min(nc * CN, Math.ceil((pa[3]! - W0[2]) / u));
+      for (let K = K0; K < K1; K++) for (let I = I0; I < I1; I++) {
+        const x = W0[0] + (I + 0.5) * u, z = W0[2] + (K + 0.5) * u, h = heightAt(x, z);
+        if (h < WATER_Y) this.water.fillColumn(I, K, Math.max(1, Math.round((h - YMIN) / u)), WATER_Y);
+      }
+    }
+    // basins (a town fountain): every open cell inside is filled up to the basin's water line
+    for (const b of S.pools ?? []) {
+      const [I0, J0, K0] = this.cell(b[0]!, b[1]!, b[2]!), [I1, , K1] = this.cell(b[3]!, b[4]!, b[5]!);
+      const cx = (b[0]! + b[3]!) / 2, cz = (b[2]! + b[5]!) / 2, rx = (b[3]! - b[0]!) / 2, rz = (b[5]! - b[2]!) / 2;
+      for (let K = K0; K <= K1; K++) for (let I = I0; I <= I1; I++) {
+        const x = W0[0] + (I + 0.5) * u, z = W0[2] + (K + 0.5) * u;
+        if (b[6] && ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2 > 1) continue; // a round basin (7th number 1)
+        this.water.fillColumn(I, K, J0, b[4]!);
+      }
     }
 
     // 4. edits made at another floor size, replayed on this grid, and the water let settle after them
@@ -725,7 +749,8 @@ export class World {
 type Gatherable = { pull?: number; lie?: number };
 /** what a kind of thing gives when gathered */
 function gatherName(kind: string) {
-  if (/^(spruce|oak|birch)/.test(kind)) return "Wood";
+  if (/^(spruce|oak|birch|pine|cypress|olive)/.test(kind)) return "Wood";
+  if (/^(house|church|fountain|tower|windmill|bench)/.test(kind)) return "Stone";
   if (/^wheat/.test(kind)) return "Wheat";
   if (/^meadow/.test(kind)) return "Flowers";
   if (/^melon/.test(kind)) return "Melons";
@@ -752,8 +777,6 @@ export function ghostMesh(b: number[], rgb: [number, number, number], alpha: num
 
 /** colour keys of the things that move in the wind: 1 stalks (bend from the ground), 2 leaves (drift) */
 const swayKind = new Map<number, number>();
-for (const c of SWAY.stalk()) swayKind.set(encode(c[0], c[1], c[2], STEPS), 1);
-for (const c of SWAY.leaf()) swayKind.set(encode(c[0], c[1], c[2], STEPS), 2);
 /**
  * Marks swaying vertices in a mesh through their alpha, which the opaque pass does not otherwise need:
  * 2 + h for a stalk and 20 + h for a leaf, h being the height above the ground in metres. The vertex
@@ -763,8 +786,12 @@ for (const c of SWAY.leaf()) swayKind.set(encode(c[0], c[1], c[2], STEPS), 2);
  * colour of a wheat ear does not blow about) */
 const exact = (r: number, g: number, b: number) => (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
 const swayExact = new Map<number, number>();
-for (const c of SWAY.stalk()) swayExact.set(exact(c[0], c[1], c[2]), 1);
-for (const c of SWAY.leaf()) swayExact.set(exact(c[0], c[1], c[2]), 2);
+/** the scene's sway colours (each World sets them from its scene) */
+function setSway(S: Scene) {
+  swayKind.clear(); swayExact.clear();
+  for (const c of S.sway.stalk()) { swayKind.set(encode(c[0], c[1], c[2], STEPS), 1); swayExact.set(exact(c[0], c[1], c[2]), 1); }
+  for (const c of S.sway.leaf()) { swayKind.set(encode(c[0], c[1], c[2], STEPS), 2); swayExact.set(exact(c[0], c[1], c[2]), 2); }
+}
 function markSway(f: Float32Array, smooth = false) {
   for (let i = 0; i < f.length; i += 7) {
     const k = smooth ? swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!)) : swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));

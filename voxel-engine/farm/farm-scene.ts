@@ -11,6 +11,7 @@
 import type { Placement } from "../voxelcore";
 import type { Stuff } from "../shellcore";
 import { builtHouse, builtTruck } from "./structures";
+import type { Scene } from "./scene";
 
 /** colour steps per channel for every model (more than the default 7 so greens and golds stay distinct) */
 export const STEPS = 15;
@@ -18,13 +19,13 @@ export const STEPS = 15;
 type V3 = readonly [number, number, number];
 type RGB = readonly [number, number, number];
 
-const hex = (h: string): RGB => {
+export const hex = (h: string): RGB => {
   const n = parseInt(h.replace("#", ""), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 
 /** small deterministic RNG so the scene is identical every run */
-function rng(seed: number) {
+export function rng(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -180,9 +181,9 @@ export type Part = { tris: number[]; solid: boolean;
   stalks?: Stalk[] };
 /** one stalk of a crop: its triangles in the part (floats from..to of `tris`), and the line it stands along */
 export type Stalk = { from: number; to: number; base: V3; top: V3 };
-const part = (t: Tris, solid: boolean, soft = false, detail = 0, maxFloor = Infinity): Part => ({ tris: t.a, solid, soft, detail, maxFloor });
+export const part = (t: Tris, solid: boolean, soft = false, detail = 0, maxFloor = Infinity): Part => ({ tris: t.a, solid, soft, detail, maxFloor });
 /** a smooth part: drawn as its own triangles while whole, broken into grid-sized pieces where it is hit (shellcore) */
-const smooth = (t: Tris): Part => ({ tris: t.a, solid: true, smooth: true });
+export const smooth = (t: Tris): Part => ({ tris: t.a, solid: true, smooth: true });
 
 // ───────────────────────── palette ─────────────────────────
 
@@ -263,7 +264,7 @@ const onTrack = (x: number, z: number) => TRACK.some((p, i) => i > 0 && segDist(
 const inRect = (x: number, z: number, r: { x0: number; x1: number; z0: number; z1: number }, m = 0) => x >= r.x0 - m && x < r.x1 + m && z >= r.z0 - m && z < r.z1 + m;
 
 /** value noise 0..1 */
-function noise(x: number, z: number, seed: number) {
+export function noise(x: number, z: number, seed: number) {
   const h = (i: number, j: number) => { const s = Math.sin(i * 127.1 + j * 311.7 + seed * 74.7) * 43758.5453; return s - Math.floor(s); };
   const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
   return (h(i, j) * (1 - sx) + h(i + 1, j) * sx) * (1 - sz) + (h(i, j + 1) * (1 - sx) + h(i + 1, j + 1) * sx) * sz;
@@ -305,7 +306,7 @@ export function groundColor(x: number, z: number): RGB {
 // ───────────────────────── models ─────────────────────────
 
 /** a tall spruce: a bare lower trunk, then many ragged tiers that shrink to a spike */
-function spruce(seed: number, tall: number): Part[] {
+export function spruce(seed: number, tall: number): Part[] {
   const r = rng(seed), t = new Tris(0.6), H = 7.4 * tall, tiers = 8;
   t.cylinder("y", 0, 0.7 * tall, 0, 0.17, 1.6 * tall, 8, C.trunk);
   const cols = [C.spruceA, C.spruceB, C.spruceC];
@@ -318,7 +319,7 @@ function spruce(seed: number, tall: number): Part[] {
   return [part(t, true, false, 0.2)];
 }
 
-function oak(seed: number): Part[] {
+export function oak(seed: number): Part[] {
   const r = rng(seed), t = new Tris(0.6);
   t.cylinder("y", 0, 0.9, 0, 0.26, 2.4, 8, C.trunk);
   t.box(-0.12, 1.6, -0.12, 0.9, 1.8, 0.12, C.trunk); // a branch
@@ -335,7 +336,7 @@ function oak(seed: number): Part[] {
  * A white birch: one to three thin stems that lean apart and wander as they grow, black bark marks, side
  * branches, and leaves in small clusters at the branch ends. Bark is cut at the world floor (thin), leaves at 20 cm.
  */
-function birch(seed: number, stems: number): Part[] {
+export function birch(seed: number, stems: number): Part[] {
   const r = rng(seed), bark = new Tris(0.6), leaf = new Tris(0.6);
   const lc = () => { const v = r(); return v < 0.35 ? C.birchLeafA : v < 0.62 ? C.birchLeafB : v < 0.9 ? C.birchLeafC : C.birchGold; };
   const cluster = (p: V3, s: number) => {
@@ -381,7 +382,7 @@ function birch(seed: number, stems: number): Part[] {
  * empty on one edge makes tramlines every 2 m. Stems and ears are drawn straight, without subdividing, to keep
  * the count down (13 triangles a stalk).
  */
-function wheatPatch(cx: number, cz: number): Part[] {
+export function wheatPatch(cx: number, cz: number): Part[] {
   const r = rng(Math.floor(cx * 131 + cz * 71 + 9999)), t = new Tris(0.5);
   const heads = [C.headD, C.headB, C.headA, C.headA, C.headC], N = 16, step = 2 / N, stalks: Stalk[] = [];
   for (let gk = 1; gk < N; gk++) for (let gi = 0; gi < N; gi++) { // row 0 is the tramline
@@ -414,7 +415,7 @@ function meadowCell(x: number, z: number) {
  * stems with a flat head of petals round an eye, in drifts of one colour (daisies here, poppies there). Every
  * blade and stem is a stalk of its own, so a cut topples each one. Only on the 10 cm grid.
  */
-function meadowPatch(cx: number, cz: number, open = meadowCell): Part[] {
+export function meadowPatch(cx: number, cz: number, open = meadowCell): Part[] {
   const r = rng(Math.floor(cx * 197 + cz * 53 + 4242)), t = new Tris(0.3), stalks: Stalk[] = [];
   const tufts = [C.tuftA, C.tuftB, C.tuftC, C.tuftD], flowers = [C.daisy, C.buttercup, C.poppy, C.clover, C.cornflower, C.pink];
   /** a blade of grass: two crossed tapering strips, 4 triangles */
@@ -497,7 +498,7 @@ function melonPatch(seed: number): Part[] {
   return [part(t, true, true)];
 }
 
-function fenceSegment(): Part[] {
+export function fenceSegment(): Part[] {
   // 2 m along +x: post at each end, two rails
   const t = new Tris(0.5);
   for (const x of [0, 1.88]) t.box(x, -0.1, -0.06, x + 0.12, 1.1, 0.06, C.wood, C.woodDark);
@@ -648,6 +649,15 @@ export function farmKinds(): Kind[] {
   // every thing in the farm is a smooth model that breaks like voxels; only the ground and placed pieces are grid voxels
   // A kind made of several parts (house walls, roof and porch; birch bark and leaves) breaks as ONE shell, so the
   // roof stays held up by the walls; its parts still make their own cells.
+  return smoothKinds(kinds);
+}
+
+/**
+ * Every thing in a scene is a smooth model that breaks like voxels; only the ground and placed pieces are grid voxels.
+ * A kind made of several parts (house walls, roof and porch; birch bark and leaves) breaks as ONE shell, so the
+ * roof stays held up by the walls; its parts still make their own cells.
+ */
+export function smoothKinds(kinds: Kind[]): Kind[] {
   for (const k of kinds) {
     for (const p of k.parts) p.smooth = true;
     if (k.parts.length > 1) {
@@ -657,3 +667,15 @@ export function farmKinds(): Kind[] {
   }
   return kinds;
 }
+
+/** the farm as a scene (see scene.ts): the World is built from it unless another scene is picked */
+export const farmScene: Scene = {
+  name: "farm", label: "farm",
+  get half() { return HALF; },
+  ymin: -0.8, ymax: 10.4, waterY: WATER_Y,
+  heightAt, groundColor, kinds: farmKinds, sway: SWAY,
+  pondArea: [-CORE, -CORE, CORE, CORE],
+  spawn: { x: 0, y: 0.2, z: 9, yaw: 0 },
+  orbit: { yaw: 0.72, pitch: 0.42, dist: 30, tx: 6, tz: 1 },
+  sizes: { list: [1, 1.5, 2, 3], set: setFarmSize, label: "Farm" },
+};

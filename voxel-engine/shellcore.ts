@@ -279,10 +279,8 @@ function builtOf(shell: Shell, vol: Stuff[]): Sol {
   });
   const pack = (c: number[]) => 0x1000000 | (Math.round(c[0]! * 255) << 16) | (Math.round(c[1]! * 255) << 8) | Math.round(c[2]! * 255);
   const cols = vol.map((p) => pack(p.rgb));
-  const at = (i: number, j: number, k: number) => {
-    const x = ox + (i + 0.5) * g, y = oy + (j + 0.5) * g, z = oz + (k + 0.5) * g;
-    const b = bucket.get(cellKey(Math.floor(x / sm), Math.floor(y / sm), Math.floor(z / sm)));
-    if (!b) return 0;
+  /** the colour of the stuff at a point, from the pieces of its bucket (0: none) */
+  const inB = (b: number[], x: number, y: number, z: number) => {
     for (let m = b.length - 1; m >= 0; m--) {
       const n = b[m]!, p = vol[n]!, h = pad[n]!, dx = x - p.c[0]!, dy = y - p.c[1]!, dz = z - p.c[2]!;
       const s = (dx * p.a[0]! + dy * p.a[1]! + dz * p.a[2]!) / h[0]!, t = (dx * p.b[0]! + dy * p.b[1]! + dz * p.b[2]!) / h[1]!, w = (dx * p.n[0]! + dy * p.n[1]! + dz * p.n[2]!) / h[2]!;
@@ -291,13 +289,20 @@ function builtOf(shell: Shell, vol: Stuff[]): Sol {
     }
     return 0;
   };
+  const at = (i: number, j: number, k: number) => {
+    const x = ox + (i + 0.5) * g, y = oy + (j + 0.5) * g, z = oz + (k + 0.5) * g;
+    const b = bucket.get(cellKey(Math.floor(x / sm), Math.floor(y / sm), Math.floor(z / sm)));
+    return b ? inB(b, x, y, z) : 0;
+  };
   const cs = new Uint8Array(cnx * cny * cnz);
   let minj = cny;
-  for (const key of bucket.keys()) {
+  for (const [key, bk] of bucket) {
     const ci = unKey(key), i = ci[0]! - cx0, j = ci[1]! - cy0, k = ci[2]! - cz0;
     if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) continue;
-    let any = false;
-    for (let a = 0; a < sub && !any; a++) for (let b = 0; b < sub && !any; b++) for (let c = 0; c < sub && !any; c++) if (at(i * sub + a, j * sub + b, k * sub + c)) any = true;
+    // (every tiny cube of a smallest cube is in that cube's bucket: look it up once, test the middle first)
+    let any = !!inB(bk, ox + (i * sub + 1.5) * g, oy + (j * sub + 1.5) * g, oz + (k * sub + 1.5) * g);
+    for (let a = 0; a < sub && !any; a++) for (let b = 0; b < sub && !any; b++) for (let c = 0; c < sub && !any; c++)
+      if (inB(bk, ox + (i * sub + a + 0.5) * g, oy + (j * sub + b + 0.5) * g, oz + (k * sub + c + 0.5) * g)) any = true;
     if (any) { cs[(j * cnz + k) * cnx + i] = 1; minj = Math.min(minj, j); }
   }
   return { sub, g, ox, oy, oz, nx, ny, nz, solid: new Uint8Array(0), col: new Uint8Array(0), pal: [], cs, cnx, cny, cnz, cx0, cy0, cz0, minj, at };

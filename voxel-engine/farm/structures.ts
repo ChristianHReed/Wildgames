@@ -36,7 +36,7 @@ const M = {
  * corners and its middle) is inside some other piece, like the back of a siding board against the sheathing or
  * the top of one board under the next. They are still there to be seen when the thing is broken open.
  */
-function cullCovered(t: Tris) {
+export function cullCovered(t: Tris) {
   const vol = t.vol, B = 0.5, cells = new Map<string, number[]>();
   vol.forEach((p, n) => {
     const l = [0, 0, 0], u = [0, 0, 0];
