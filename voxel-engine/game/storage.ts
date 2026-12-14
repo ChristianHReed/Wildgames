@@ -1,0 +1,179 @@
+/**
+ * Storage you can pick up: wooden crates for produce, barrels for fish, terracotta jars for olive oil.
+ *
+ * Each container is a thing in the world (drawn by the game, since it moves) with what is inside it. Walk up to
+ * one to Open it (move things between it and your bag) or Pick it up; carry it in both arms (no running, no tools)
+ * and Put it down in front of you: on the ground, on a quay, or stacked on another container. A container with
+ * another one on top has to wait until the top one is lifted off.
+ *
+ * Boats take carried containers as cargo: the game offers a carried box to a boat (`boat.stow`, the trade
+ * thread's hold) before it is set down, and a box the boat takes leaves the world (`remove`); `add` puts one back.
+ * Everything is kept in localStorage between visits.
+ */
+import type { World } from "../farm/world";
+import { crate, barrel, jar, crateFill, BOX_SIZE, type BoxKind } from "./props";
+import { put } from "./models";
+
+const SAVE = "cozy-island-stores-1";
+
+export type Box = { id: number; kind: BoxKind; x: number; y: number; z: number; yaw: number; items: Record<string, number> };
+
+/** what each kind is called and holds, and how much */
+export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; takes: string[] }> = {
+  crate: { name: "Crate", icon: "📦", cap: 24, takes: ["Tomato", "Onion", "Basil", "Olives", "Wheat", "Flour", "Bread"] },
+  barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish"] },
+  jar: { name: "Oil jar", icon: "🏺", cap: 6, takes: ["Olive oil"] },
+};
+export const count = (b: Box) => Object.values(b.items).reduce((a, n) => a + n, 0);
+
+const MODEL: Record<BoxKind, number[]> = { crate: crate(), barrel: barrel(), jar: jar() };
+
+/** where the character's arms hold each kind (character space: hands at ±x, height y, forward z), and the box's foot */
+export function carryPose(kind: BoxKind) {
+  const s = BOX_SIZE[kind], foot = kind === "barrel" ? 0.62 : kind === "jar" ? 0.7 : 0.82, fwd = 0.2 + s.hd;
+  return { foot, fwd, hands: { x: s.hw + 0.01, y: foot + Math.min(0.3, s.h * 0.5), z: -fwd } };
+}
+
+export class Stores {
+  boxes: Box[] = [];
+  carried: Box | null = null;
+  /** the still boxes' mesh, rebuilt when one moves or its contents change */
+  mesh = new Float32Array(0); v = 0;
+  private dirty = true;
+  private fills = new Map<number, { key: string; tris: number[] }>();
+  private nextId = 1;
+
+  constructor(start: Omit<Box, "id" | "items">[]) {
+    if (!this.load()) for (const s of start) this.boxes.push({ ...s, id: this.nextId++, items: {} });
+  }
+
+  // ── where things are ──
+  private top(b: Box) { return b.y + BOX_SIZE[b.kind].h; }
+  /** does (x, z) stand on box b's top */
+  private over(b: Box, x: number, z: number, m = 0) {
+    const s = BOX_SIZE[b.kind], c = Math.cos(b.yaw), sn = Math.sin(b.yaw), dx = x - b.x, dz = z - b.z;
+    const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    return Math.abs(lx) < s.hw + m && Math.abs(lz) < s.hd + m;
+  }
+  /** the boxes sitting on b */
+  onTop(b: Box) { return this.boxes.filter((o) => o !== b && o !== this.carried && Math.abs(o.y - this.top(b)) < 0.03 && this.over(b, o.x, o.z)); }
+
+  /** the box within reach of a player at (x, y, z), nearest first; the top of a stack wins */
+  near(x: number, y: number, z: number, reach = 1.4) {
+    let best: Box | null = null, bd = reach;
+    for (const b of this.boxes) {
+      if (b === this.carried || b.y > y + 1.8 || this.top(b) < y - 0.6) continue;
+      const d = Math.hypot(b.x - x, b.z - z) - BOX_SIZE[b.kind].hw - (b.y - y) * 0.05;
+      if (d < bd) { bd = d; best = b; }
+    }
+    while (best && this.onTop(best).length) best = this.onTop(best)[0]!;
+    return best;
+  }
+  /** the box a tap points at (a ray from the eye), within 5 m */
+  under(eye: number[], d: number[]) {
+    let best: Box | null = null, bt = 5;
+    for (const b of this.boxes) {
+      if (b === this.carried) continue;
+      const s = BOX_SIZE[b.kind], c = Math.cos(b.yaw), sn = Math.sin(b.yaw);
+      // the ray in the box's own space, against its bounding box
+      const ox = eye[0]! - b.x, oz = eye[2]! - b.z, o = [ox * c - oz * sn, eye[1]! - b.y, ox * sn + oz * c], v = [d[0]! * c - d[2]! * sn, d[1]!, d[0]! * sn + d[2]! * c];
+      const lo = [-s.hw, 0, -s.hd], hi = [s.hw, s.h, s.hd];
+      let t0 = 0, t1 = bt;
+      for (let k = 0; k < 3; k++) {
+        if (Math.abs(v[k]!) < 1e-9) { if (o[k]! < lo[k]! || o[k]! > hi[k]!) { t0 = Infinity; break; } continue; }
+        let a = (lo[k]! - o[k]!) / v[k]!, e = (hi[k]! - o[k]!) / v[k]!; if (a > e) [a, e] = [e, a];
+        t0 = Math.max(t0, a); t1 = Math.min(t1, e);
+      }
+      if (t0 <= t1 && t0 < bt) { bt = t0; best = b; }
+    }
+    return best;
+  }
+
+  // ── carrying ──
+  /** lift a box (not one with another on top) */
+  lift(b: Box) {
+    if (this.carried || this.onTop(b).length) return false;
+    this.carried = b; this.dirty = true;
+    return true;
+  }
+  /**
+   * Where a box set down in front of the player would rest: on another box's top, or on whatever is solid below
+   * (the ground, a quay, a floor). Null when there is nothing to stand it on (deep water, a cliff's edge).
+   */
+  restAt(world: World, x: number, z: number, feetY: number, waterY: number): number | null {
+    let y: number | null = null;
+    for (const o of this.boxes) if (o !== this.carried && this.over(o, x, z, 0.05) && this.top(o) <= feetY + 1.3 && (y === null || this.top(o) > y)) y = this.top(o);
+    if (y !== null) return y;
+    for (let h = feetY + 0.6; h > feetY - 2.5; h -= 0.05) if (world.solid(x, h, z)) {
+      let lo = h, hi = h + 0.05; // the solid cell's top, to a centimetre
+      for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (world.solid(x, m, z)) lo = m; else hi = m; }
+      return lo < waterY - 0.4 ? null : lo;
+    }
+    return null;
+  }
+  /** set the carried box down at (x, y, z) facing yaw */
+  drop(x: number, y: number, z: number, yaw: number) {
+    const b = this.carried; if (!b) return null;
+    Object.assign(b, { x, y, z, yaw }); this.carried = null; this.dirty = true;
+    return b;
+  }
+  /** take a box out of the world (stowed aboard a boat), or put one in */
+  remove(b: Box) { this.boxes = this.boxes.filter((o) => o !== b); if (this.carried === b) this.carried = null; this.dirty = true; }
+  add(b: Omit<Box, "id"> & { id?: number }) { const n = { ...b, id: b.id ?? this.nextId++ }; this.nextId = Math.max(this.nextId, n.id + 1); this.boxes.push(n); this.dirty = true; return n; }
+
+  // ── what is inside ──
+  room(b: Box) { return HOLDS[b.kind].cap - count(b); }
+  /** move up to n of k from the bag into the box; returns how many went in */
+  store(b: Box, bag: Record<string, number>, k: string, n = Infinity) {
+    if (!HOLDS[b.kind].takes.includes(k)) return 0;
+    const m = Math.min(Math.floor(bag[k] ?? 0), this.room(b), n);
+    if (m <= 0) return 0;
+    bag[k] = (bag[k] ?? 0) - m; if (bag[k]! < 1e-6) delete bag[k];
+    b.items[k] = (b.items[k] ?? 0) + m; this.dirty = true;
+    return m;
+  }
+  /** move up to n of k from the box into the bag */
+  take(b: Box, bag: Record<string, number>, k: string, n = Infinity) {
+    const m = Math.min(b.items[k] ?? 0, n);
+    if (m <= 0) return 0;
+    b.items[k]! -= m; if (b.items[k]! <= 0) delete b.items[k];
+    bag[k] = (bag[k] ?? 0) + m; this.dirty = true;
+    return m;
+  }
+
+  // ── drawing ──
+  private draw(b: Box, x: number, y: number, z: number, yaw: number, out: number[]) {
+    put(MODEL[b.kind], x, y, z, yaw, out);
+    if (b.kind !== "crate") return;
+    const key = JSON.stringify(b.items);
+    let f = this.fills.get(b.id);
+    if (!f || f.key !== key) { f = { key, tris: crateFill(b.items, HOLDS.crate.cap) }; this.fills.set(b.id, f); }
+    put(f.tris, x, y, z, yaw, out);
+  }
+  /** rebuild the still boxes' mesh if anything changed */
+  update() {
+    if (!this.dirty) return;
+    this.dirty = false;
+    const out: number[] = [];
+    for (const b of this.boxes) if (b !== this.carried) this.draw(b, b.x, b.y, b.z, b.yaw, out);
+    this.mesh = new Float32Array(out); this.v++;
+  }
+  /** the carried box, in the arms of a character standing at (x, y, z) facing yaw (the walker's: forward is (−sin, −cos)) */
+  carriedMesh(out: number[], x: number, y: number, z: number, yaw: number) {
+    const b = this.carried; if (!b) return;
+    const p = carryPose(b.kind), s = Math.sin(yaw), c = Math.cos(yaw);
+    this.draw(b, x - s * p.fwd, y + p.foot, z - c * p.fwd, yaw, out);
+  }
+
+  // ── saving ──
+  save() { try { localStorage.setItem(SAVE, JSON.stringify({ boxes: this.boxes, carried: this.carried?.id ?? null })); } catch { /* private mode */ } }
+  private load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVE) ?? "null");
+      if (!s?.boxes?.length) return false;
+      this.boxes = s.boxes; this.nextId = Math.max(...this.boxes.map((b) => b.id)) + 1;
+      // a box that was being carried is set down where it was last left standing (its last resting place)
+      return true;
+    } catch { return false; }
+  }
+}
