@@ -327,9 +327,9 @@ export function innerOf(x: number, z: number): readonly RGB[] {
 const BEACH = (() => {
   for (let x = -24; x > -70; x -= 1) {
     const z0 = Math.sqrt(Math.max(0, coastR(x, 95) ** 2 - x * x));
-    for (let z = z0 - 12; z < z0 + 4; z += 0.5) if (edge(x, z) < 3 && edge(x, z) > 1 && heightAt(x, z) > 0.05 && heightAt(x, z) < 0.5) return { x: r10(x), z: r10(z), yaw: Math.PI };
+    for (let z = z0 - 12; z < z0 + 4; z += 0.5) if (edge(x, z) < 3 && edge(x, z) > 1 && heightAt(x, z) > 0.05 && heightAt(x, z) < 0.5) return { x: r10(x), z: r10(z), yaw: -Math.PI / 2 }; // (bow out to sea, south: the bow lies along (cos yaw, 0, -sin yaw))
   }
-  return { x: -40, z: 88, yaw: Math.PI };
+  return { x: -40, z: 88, yaw: -Math.PI / 2 };
 })();
 
 /** reserved spots, for the cooking game and anything else that builds on the island */
