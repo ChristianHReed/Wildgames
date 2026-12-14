@@ -26,7 +26,7 @@ import { hex, rng, noise, birch, spruce, meadowPatch, wheatPatch, fenceSegment, 
 import type { Placement } from "../voxelcore";
 import type { Scene } from "../farm/scene";
 import { medHouse, medChurch, medTower, medFountain, medWindmill, medWarehouse, MED, FOUNTAIN } from "./med-kit";
-import { pier, boat, barrel, bench, boatDry, slipSheds, causeway, harbourChain, cargo, lowWall, outcrop } from "./harbour";
+import { pier, boat, barrel, bench, slipSheds, causeway, harbourChain, cargo, lowWall, outcrop } from "./harbour";
 import { stonePine, cypress, olive, bush, LEAVES } from "./plants";
 
 type RGB = readonly [number, number, number];
@@ -402,8 +402,15 @@ const BEACH = (() => {
   return { x: -40, z: 88, yaw: -Math.PI / 2 };
 })();
 
+/**
+ * The boats moored afloat in the basins: not scene things but the game's (game/boat.ts), so you can take any of
+ * them out. `seed` and `paint` make the hull (harbour.ts `boat`); the two big merchantmen (scale 1.6) carry a sail.
+ * A sailing dinghy waits by the west quay, next to where you start.
+ */
+export type Mooring = { x: number; z: number; yaw: number; scale: number; seed: number; paint: RGB; rig: "oars" | "sail" | "dinghy" };
+const MOORINGS: Mooring[] = [];
 /** reserved spots, for the cooking game and anything else that builds on the island */
-export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE };
+export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS };
 
 const BOATS: { k: string; at: Placement }[] = [];
 function islandKinds(): Kind[] {
@@ -452,10 +459,12 @@ function islandKinds(): Kind[] {
   // the trade harbour: short jetties out from the quays, the chain across the mouth between the outer towers
   const JW = [HC.z + 42, HC.z + 64], JE = [HC.z + 52, HC.z + 74];
   add("pier", pier(4.6), [...JW.map((z) => ({ x: -TW - 0.2, y: QUAY_Y - 0.05, z, yaw: Math.PI / 2 })), ...JE.map((z) => ({ x: TW + 0.2, y: QUAY_Y - 0.05, z, yaw: -Math.PI / 2 }))]);
-  add("chain", harbourChain(2 * TW + 0.4, 1.3), [{ x: 0, y: 1.2, z: MOUTH - 2.2, yaw: 0 }]);
+  add("chain", harbourChain(2 * TW + 0.4, 1.3), [{ x: 0, y: 0.35, z: MOUTH - 2.2, yaw: 0 }]); // let down, so boats pass over it
 
   // boats: drawn up in the sheds (bow to the water), moored in the basins, and on the beaches
-  const afloat = (k: string, x: number, z: number, yaw: number, scale = 1) => BOATS.push({ k, at: { x, y: WATER_Y, z, yaw, scale } });
+  const paint: Record<string, RGB> = { "boat-a": hex("#2f6fa8"), "boat-b": hex("#3b7d5c"), "boat-c": hex("#e0b43c") };
+  const seedOf = (k: string) => 61 + Object.keys(paint).indexOf(k);
+  const afloat = (k: string, x: number, z: number, yaw: number, scale = 1) => MOORINGS.push({ x, z, yaw, scale, seed: seedOf(k), paint: paint[k]!, rig: scale > 1.2 ? "sail" : "oars" });
   const ashore = (k: string, x: number, z: number, yaw: number) => BOATS.push({ k, at: { x, y: heightAt(x, z) + 0.36, z, yaw } });
   const kinds3 = ["boat-a", "boat-b", "boat-c"];
   for (const p of ring) for (let i = 0; i < 6; i++) {
@@ -482,8 +491,8 @@ function islandKinds(): Kind[] {
   afloat("boat-a", 0.6, MOUTH - 9, 0.25);
   ashore("boat-b", BEACH.x - 4, BEACH.z - 1.5, 1.2); ashore("boat-c", BEACH.x + 5, BEACH.z - 0.5, 1.9);
   for (const z of [-4, 6]) { const x = BAY.x - BAY.r - 2.5; ashore(z < 0 ? "boat-a" : "boat-c", x, BAY.z + z, z * 0.05); }
-  const paint: Record<string, RGB> = { "boat-a": hex("#2f6fa8"), "boat-b": hex("#3b7d5c"), "boat-c": hex("#e0b43c") };
-  for (const k of ["boat-a", "boat-b", "boat-c"]) add(k, boat(61 + Object.keys(paint).indexOf(k), paint[k]!), BOATS.filter((b) => b.k === k).map((b) => b.at));
+  MOORINGS.push({ x: -TW + 1.3, z: HC.z + 28, yaw: -Math.PI / 2, scale: 1, seed: 71, paint: hex("#f4f1e8"), rig: "dinghy" });
+  for (const k of ["boat-a", "boat-b", "boat-c"]) add(k, boat(seedOf(k), paint[k]!), BOATS.filter((b) => b.k === k).map((b) => b.at));
   // cargo and barrels on the quays, by the warehouse doors
   const cg: Placement[] = [], bar: Placement[] = [];
   for (const w of BUILDINGS) if (w.kind.startsWith("wh-")) {
@@ -618,7 +627,6 @@ export const islandScene: Scene = {
   sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES] },
   pools: [[FOUNT.x - FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + 0.1, FOUNT.z - FOUNTAIN.r, FOUNT.x + FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + FOUNTAIN.water, FOUNT.z + FOUNTAIN.r, 1]],
   sea: { floorY: FLOOR_Y, floor: G.deepest, wade: 1.15 },
-  dry: BOATS.filter((b) => b.at.y === WATER_Y).flatMap((b) => boatDry(b.at)),
   bikes: [{ x: -TW - 2.4, y: QUAY_Y, z: HC.z + 47, yaw: 0 }, { x: 60, y: 0, z: 8.6, yaw: Math.PI / 2 }].map((b) => ({ ...b, y: heightAt(b.x, b.z) })),
   spawn: { x: -TW - 2.2, y: 0.8, z: HC.z + 50, yaw: 0, pitch: -0.12 },
   orbit: { yaw: 0.5, pitch: 0.78, dist: 260, tx: 0, tz: 8 },

@@ -11,7 +11,8 @@ import type { Scene, Game, GameHost } from "../farm/scene";
 import type { Input } from "../farm/player";
 import { smoothKinds, hex } from "../farm/farm-scene";
 import { ICONS, FOOD, STATION_NAME, has, give, type Recipe } from "./items";
-import { Rowboat } from "./boat";
+import { Boat, type BoatSpec, type Wind } from "./boat";
+import { SeaLife } from "./sealife";
 import { Fishing } from "./fishing";
 import { Garden } from "./garden";
 import { Kitchen, type Spot } from "./kitchen";
@@ -33,9 +34,20 @@ export function withGame(scene: Scene, layout: Layout): Scene {
   };
 }
 
+/** the layers the game draws: what changes slowly, and what moves every frame */
+const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5;
+
 class CozyGame implements Game {
   layers: { mesh: Float32Array; v: number; dry?: boolean }[];
-  private boat: Rowboat;
+  /** every boat: the rowboat on the beach first, then those moored in the harbours */
+  private boats: Boat[];
+  /** the one you are in (or were last in) */
+  private boat: Boat;
+  /** the boats drawn as one still mesh, rocked by the swell on the GPU (rebuilt when one leaves or joins) */
+  private moored = new Set<Boat>();
+  private sea: SeaLife;
+  private wind: Wind = { x: -1, z: 0, k: 0.8 };
+  private ironsT = 0;
   private fishing: Fishing;
   private hud = new Hud();
   private time = 0;
@@ -48,12 +60,18 @@ class CozyGame implements Game {
 
   constructor(private h: GameHost, private scene: Scene, layout: Layout, private garden: Garden, private kitchen: Kitchen) {
     Object.assign(h.icons, ICONS);
-    this.boat = new Rowboat(scene, layout.beach, hex("#c0452f"));
+    const moorings: BoatSpec[] = layout.moorings ?? [];
+    this.boats = [new Boat(scene, { ...layout.beach, paint: hex("#c0452f"), rig: "oars", beached: true }), ...moorings.map((m) => new Boat(scene, m))];
+    this.boat = this.boats[0]!;
+    const hb = layout.harbour;
+    this.sea = new SeaLife(scene, hb ? [{ x: hb.x + 15, z: hb.z + 3 }, { x: hb.x, z: hb.z + 52 }] : []);
     this.fishing = new Fishing(scene, {
       circle: (o) => this.hud.circle(o), cancelCircle: () => this.hud.cancelCircle(), say: (t, s) => this.hud.say(t, s), tug: (on) => this.hud.tug(on),
       caught: (name, cm) => this.hud.caught("🐟", name, `${cm} cm · into the bag`),
+      fishNear: (x, z) => this.sea.fishNear(x, z),
     });
-    this.layers = [{ mesh: new Float32Array(0), v: 0 }, { mesh: new Float32Array(0), v: 0 }, { mesh: new Float32Array(0), v: 0, dry: true }];
+    const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
+    this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty()];
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
     this.load();
     this.hud.say("Push the boat out, fish, pick, cook ✨", 3);
@@ -80,23 +98,34 @@ class CozyGame implements Game {
     for (const r of this.kitchen.update(dt)) { give(bag, r.out, r.n); this.h.showInventory(); this.hud.say(`${ICONS[r.out] ?? ""} ${r.out} is ready!`, 2); buzz([20, 40, 20]); this.refreshPanel(); }
     this.hud.jobs(this.kitchen.jobs.map((j) => ({ icon: ICONS[j.r.out] ?? "", name: j.r.out, left: j.r.secs - j.t })));
     this.garden.update(t);
-    if (this.garden.v !== this.layers[0]!.v) this.layers[0] = { mesh: this.garden.mesh, v: this.garden.v };
+    if (this.garden.v !== this.layers[L_GARDEN]!.v) this.layers[L_GARDEN] = { mesh: this.garden.mesh, v: this.garden.v };
     this.fishing.update(dt, t, (k) => { give(bag, k); this.h.showInventory(); });
 
-    // the boat: pushed down the beach, or rowed with the move stick while you sit in it
+    // the wind turns slowly round the east and gusts
+    const wa = Math.PI + 0.45 * Math.sin(t / 95) + 0.15 * Math.sin(t / 23);
+    this.wind = { x: Math.cos(wa), z: Math.sin(wa), k: 0.7 + 0.3 * Math.sin(t / 41) };
+    // the boats: the one you sit in is steered with the move stick; the rest drift to a stop and rest
     let moved = false;
+    const b = this.boat;
+    for (const o of this.boats) if (o !== b || !this.seated) o.drift(dt, this.h.world, t, this.wind, this.boats);
     if (this.seated) {
-      const turn = this.fishing.busy ? this.boat.row(dt, 0, 0, this.h.world, t) : this.boat.row(dt, inp.fwd, inp.right, this.h.world, t);
-      if (this.boat.knocked()) buzz(25);
-      const e = this.boat.eye;
+      const turn = this.fishing.busy ? b.drive(dt, 0, 0, this.h.world, t, this.wind, this.boats) : b.drive(dt, inp.fwd, inp.right, this.h.world, t, this.wind, this.boats);
+      if (b.knocked()) buzz(25);
+      const e = b.eye;
       p.yaw += turn; p.x = e[0]!; p.z = e[2]!; p.y = e[1]! - 1.6; p.vy = 0;
       moved = true;
+      if (b.sails) {
+        this.ironsT -= dt;
+        if (b.irons && b.sheet > 0.4 && this.ironsT <= 0) { this.ironsT = 6; this.hud.say("In irons: steer off the wind ↩︎", 1.8); }
+        const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+        this.hud.wind(Math.atan2(this.wind.x * rx + this.wind.z * rz, this.wind.x * fx + this.wind.z * fz), b.irons && b.sheet > 0.1, b.sheet);
+      } else this.hud.wind(null);
     } else {
-      this.boat.row(dt, 0, 0, this.h.world, t); // it bobs (and drifts to a stop) while you are ashore
+      this.hud.wind(null);
       if (this.hud.holding === "push") {
-        const d = this.boat.push(1.1 * dt), [fx, fz] = this.boat.fwd;
+        const r = this.boats[0]!, d = r.push(1.1 * dt), [fx, fz] = r.fwd;
         p.x += fx * d; p.z += fz * d; // you walk along behind it
-        if (this.boat.afloat) { this.hud.holding = null; this.hud.say("It floats! Wade out and get in", 2.2); buzz(30); }
+        if (r.afloat) { this.hud.holding = null; this.hud.say("It floats! Wade out and get in", 2.2); buzz(30); }
         else if (Math.random() < dt * 3) buzz(6);
       }
     }
@@ -108,32 +137,49 @@ class CozyGame implements Game {
     if (this.panel?.kind === "cook" && Math.hypot(this.panel.spot.x - p.x, this.panel.spot.z - p.z) > 3.5) this.open(null);
     if ((this.saveT -= dt) <= 0) { this.saveT = 4; this.save(); }
 
-    // moving meshes: the boat, the line and bobber, the fires
+    // moving meshes: the boats under way, the line and bobber, the fires; the moored boats when one comes or goes
     const out: number[] = [], dry: number[] = [];
-    this.boat.mesh(out); this.boat.dry(dry);
+    let changed = false;
+    for (const o of this.boats) {
+      const rest = o.resting && !(this.seated && o === b);
+      if (rest !== this.moored.has(o)) { changed = true; if (rest) this.moored.add(o); else this.moored.delete(o); }
+      if (!rest) { o.mesh(out, t); o.dry(dry); }
+      o.rollerMesh(out);
+    }
+    if (changed) {
+      const m: number[] = [], md: number[] = [];
+      for (const o of this.moored) { o.restMesh(m); o.dry(md, true); }
+      this.layers[L_MOORED] = { mesh: new Float32Array(m), v: this.layers[L_MOORED]!.v + 1 };
+      this.layers[L_MOORED_DRY] = { mesh: new Float32Array(md), v: this.layers[L_MOORED_DRY]!.v + 1, dry: true };
+    }
     this.fishing.mesh(out, p.eye, t);
     this.kitchen.mesh(out, t);
-    this.layers[1] = { mesh: new Float32Array(out), v: this.layers[1]!.v + 1 };
-    this.layers[2] = { mesh: new Float32Array(dry), v: this.layers[2]!.v + 1, dry: true };
+    this.layers[L_MOVING] = { mesh: new Float32Array(out), v: this.layers[L_MOVING]!.v + 1 };
+    this.layers[L_DRY] = { mesh: new Float32Array(dry), v: this.layers[L_DRY]!.v + 1, dry: true };
+    // the sea's life: dolphins come to ride with a boat that is under way
+    const [bx, bz] = b.fwd;
+    this.layers[L_LIFE] = { mesh: this.sea.update(dt, t, p.eye, this.seated ? { x: b.x, z: b.z, fx: bx, fz: bz, speed: b.speed } : null), v: this.layers[L_LIFE]!.v + 1 };
     return moved;
   }
 
   /** the actions for where you are, best first */
   private scan() {
-    const p = this.h.player, list: Action[] = [], b = this.boat, f = this.fishing;
+    const p = this.h.player, list: Action[] = [], b = this.boat, f = this.fishing, r = this.boats[0]!;
     if (this.h.mode() !== "walk") { this.hud.actions([]); return; }
     if (this.seated) {
       this.landing = b.landing(this.h.world);
       if (f.state === "idle") { this.castTo = f.aim(p.eye, p.dir, 0.4); if (this.castTo) list.push({ id: "cast", icon: "🎣", label: "Cast" }); }
       else if (f.state === "wait" || f.state === "cast") list.push({ id: "reel-in", icon: "↩️", label: "Reel in" });
       if (this.landing && f.state === "idle") list.push({ id: "get-out", icon: "🪜", label: "Get out" });
+      else if (f.state === "idle" && list.length < 2) list.push({ id: "swim", icon: "🏊", label: "Swim" });
       this.hud.actions(list); return;
     }
     if (f.state === "wait" || f.state === "cast") list.push({ id: "reel-in", icon: "↩️", label: "Reel in" });
     if (f.busy) { this.hud.actions(list); return; }
-    const [sx, sz] = b.stern;
-    if (!b.afloat && Math.hypot(sx - p.x, sz - p.z) < 2.6) list.push({ id: "push", icon: "💪", label: "Hold to push", hold: true });
-    if (b.afloat && Math.hypot(b.x - p.x, b.z - p.z) < 3.4) list.push({ id: "get-in", icon: "⛵", label: "Get in" });
+    const [sx, sz] = r.stern;
+    if (!r.afloat && Math.hypot(sx - p.x, sz - p.z) < 2.6) list.push({ id: "push", icon: "💪", label: "Hold to push", hold: true });
+    const near = this.nearBoat();
+    if (near) list.push({ id: "get-in", icon: near.sails ? "⛵" : "🚣", label: near.sails ? "Sail" : "Get in" });
     const s = this.kitchen.near(p.x, p.z);
     if (s) list.push({ id: "cook", icon: s.at === "quern" ? "🌾" : s.at === "oven" ? "🔥" : "🍲", label: s.at === "quern" ? "Grind" : s.at === "oven" ? "Bake" : "Cook" });
     const pl = this.garden.ripeNear(p.x, p.z, this.time);
@@ -142,13 +188,25 @@ class CozyGame implements Game {
     this.hud.actions(list);
   }
 
+  /** the afloat boat within reach to climb into (from a quay, the shallows or swimming), nearest first */
+  private nearBoat() {
+    const p = this.h.player; let best: Boat | null = null, d = Infinity;
+    for (const o of this.boats) { const e = Math.hypot(o.x - p.x, o.z - p.z) - o.LH * 0.6; if (o.afloat && e < 2.4 && e < d) { d = e; best = o; } }
+    return best;
+  }
   private press(id: string) {
-    const p = this.h.player, b = this.boat;
+    const p = this.h.player;
     if (id === "cast" && this.castTo) { this.fishing.cast(this.castTo, p.eye); this.open(null); }
     else if (id === "reel-in") this.fishing.stop();
-    else if (id === "get-in" && b.afloat) {
-      this.seated = true; p.yaw = b.faceBow; p.pitch = -0.05; this.open(null);
-      this.hud.say("Row with the move stick · cast from the boat", 2.4); buzz(15);
+    else if (id === "get-in") {
+      const b = this.nearBoat(); if (!b) return;
+      this.boat = b; this.seated = true; p.yaw = b.faceBow; p.pitch = -0.05; this.open(null);
+      this.hud.say(b.sails ? "Stick up: haul in the sail · left/right: steer" : "Row with the move stick · cast from the boat", 2.6); buzz(15);
+    } else if (id === "swim") {
+      this.seated = false; this.fishing.stop();
+      const [x, y, z] = this.boat.overSide();
+      p.x = x!; p.z = z!; p.y = y! - 1.32; p.vy = -1; buzz(20);
+      this.hud.say("Splash! Swim with the move stick", 1.8);
     } else if (id === "get-out" && this.landing) {
       this.seated = false; this.fishing.stop();
       p.x = this.landing[0]!; p.y = this.landing[1]! + 0.02; p.z = this.landing[2]!; p.vy = 0;
