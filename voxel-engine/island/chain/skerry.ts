@@ -119,7 +119,6 @@ function kinds() {
   const racks: Placement[] = [], nets: Placement[] = [], bar: Placement[] = [], cr: Placement[] = [];
   for (const d of [-98, -81, -59, -37, -14, 4]) { const m = d * deg, [x, z] = B(m, BAY.r + 5); (d % 2 ? racks : nets).push({ x, y: QUAY_Y, z, yaw: -m + Math.PI / 2 }); }
   for (const h of HOUSES) { const m = HOUSE_M[h.i]!, [x, z] = B(m + 5.5 * deg, BAY.r + 7.8); bar.push({ x, y: QUAY_Y, z, yaw: h.i }); if (h.i % 2) cr.push({ x: B(m - 6 * deg, BAY.r + 7.5)[0], y: QUAY_Y, z: B(m - 6 * deg, BAY.r + 7.5)[1], yaw: -m }); }
-  const [mx, mz] = MARKET; cr.push({ x: mx + 1.2, y: QUAY_Y, z: mz - 1, yaw: 0.3 }); bar.push({ x: mx - 1, y: QUAY_Y, z: mz + 0.8, yaw: 0 }, { x: mx - 1.6, y: QUAY_Y, z: mz + 0.2, yaw: 1 });
   K.add("fish-rack", fishRack(65), racks); K.add("net-rack", netRack(66), nets); K.add("barrel", barrel(), bar); K.add("crates", crates(67), cr);
   K.add("bench", bench(), [{ x: B(-48 * deg, BAY.r + 1.4)[0], y: QUAY_Y, z: B(-48 * deg, BAY.r + 1.4)[1], yaw: -(-48 * deg) - Math.PI / 2 }]);
   // boats: drawn up on the quay, and moored in the bay (those you can take out: game/boat.ts)
@@ -149,9 +148,10 @@ export const skerryScene = isleScene({
   floor: 0.1, aoCell: 0.2,
 });
 
-export const SKERRY_LAYOUT: Layout & { market: { x: number; z: number; name: string; prices?: Record<string, number> } } = {
+export const SKERRY_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, moorings: MOORINGS, harbour: { x: BAY.x, z: BAY.z },
-  market: { x: MARKET[0], z: MARKET[1], name: "Gull Skerry fish quay", prices: { fish: 0.8, "canned fish": 1.1, bread: 1.3, flour: 1.3, wine: 1.2, "olive oil": 1.2 } },
+  berth: { x: B(-25 * deg, 8)[0], z: B(-25 * deg, 8)[1], yaw: 25 * deg + Math.PI / 2 },
+  market: { x: MARKET[0], z: MARKET[1], yaw: Math.atan2(-Math.cos(-37 * deg), -Math.sin(-37 * deg)), name: "Gull Skerry fish quay", prices: { Fish: 0.8, "Grilled fish": 0.9, Bread: 1.3, Flour: 1.3, Tomato: 1.4, Onion: 1.4, preserved: 1.2, "Olive oil": 1.3 } },
 };
 /** where things are, for the islanders (folk.ts) */
 export const SKERRY_SPOTS = {

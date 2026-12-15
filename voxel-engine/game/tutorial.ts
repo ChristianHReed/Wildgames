@@ -36,6 +36,8 @@ export type TourWorld = {
   wheat(): P | null;
   station(at: "quern" | "oven" | "pot" | "press"): P | null;
   sailboat(): P | null;
+  /** the market stall on the quay */
+  market(): P | null;
   /** the nearest olive tree with ripe olives; the nearest container (of a kind); whether you carry one */
   olive(): P | null;
   box(kind?: "crate" | "barrel" | "jar"): P | null;
@@ -152,16 +154,9 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🏊", title: "Swim",
-    touch: "Out on the water, press <b>Swim</b> to slip over the side. Swim with the left stick, then come back and press <b>Get in</b>.",
-    keys: "Out on the water, press <b>Swim</b> to slip over the side. Swim with WASD, then come back and press <b>Get in</b>.",
+    touch: "Out on the water, press <b>Stand up</b> to walk about the boat, then <b>Dive in</b> (or jump over the side). Swim with the left stick, then come back and press <b>Get in</b>.",
+    keys: "Out on the water, press <b>Stand up</b> to walk about the boat, then <b>Dive in</b> (or jump over the side). Swim with WASD, then come back and press <b>Get in</b>.",
     done: (_w, m, seen) => { if (seen.has("swim")) m.wet = true; return !!m.wet && seen.has("get-in:after-swim"); },
-  },
-  {
-    icon: "⛵", title: "Go sailing",
-    touch: "Moor at the harbour, then step aboard a sailing dinghy or a merchant ship with <b>Sail</b>. Stick <b>up hauls in the sail</b>, sideways steers. The dial shows the wind: never point straight into it.",
-    keys: "Moor at the harbour, then press <b>Sail</b> by a dinghy or a merchant ship. <b>W hauls in</b> the sail, A/D steer. Never point straight into the wind.",
-    to: (w) => (w.boat().seated && w.boat().sails ? null : w.sailboat()),
-    done: (w) => { const b = w.boat(); return b.seated && b.sails && b.speed > 1; },
   },
   {
     icon: "🍲", title: "Cook a fish stew",
@@ -194,6 +189,25 @@ export const STEPS: Step[] = [
     touch: "The <b>bar at the top</b> is your hunger. It empties slowly, and when it is empty you can't run. Open the <b>🎒 Bag</b> and press <b>Eat</b>.",
     glow: "#g-bag",
     done: (_w, _m, seen) => seen.has("eat"),
+  },
+  {
+    icon: "🪙", title: "Sell at the market",
+    touch: "Take what you caught and cooked to the <b>market stall</b> on the harbour quay and press <b>Market</b>. Cooked food pays more than raw, and jars from the preserving bench pay the most.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("sell"),
+  },
+  {
+    icon: "⛵", title: "Save up for a boat",
+    touch: "At the market, <b>Shipwright</b> sells boats. A <b>fishing sailboat</b> reaches the near islands; bigger ships carry crates of goods to trade on far islands, and pay more.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("buy-boat"),
+  },
+  {
+    icon: "⛵", title: "Go sailing",
+    touch: "Your boat waits at the quay by the market. Step aboard with <b>Sail</b>. Stick <b>up hauls in the sail</b>, sideways steers. The dial shows the wind: never point straight into it.",
+    keys: "Your boat waits at the quay by the market: press <b>Sail</b> by it. <b>W hauls in</b> the sail, A/D steer. Never point straight into the wind.",
+    to: (w) => (w.boat().seated && w.boat().sails ? null : w.sailboat()),
+    done: (w) => { const b = w.boat(); return b.seated && b.sails && b.speed > 1; },
   },
 ];
 

@@ -38,7 +38,19 @@ const sstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.
 /** the wind over the sea: the way it blows toward (unit, level) and how strong (0..1) */
 export type Wind = { x: number; z: number; k: number };
 
-export type BoatSpec = { x: number; z: number; yaw: number; scale?: number; seed?: number; paint: RGB; rig: Rig; beached?: boolean };
+export type BoatSpec = {
+  x: number; z: number; yaw: number; scale?: number; seed?: number; paint: RGB; rig: Rig; beached?: boolean;
+  /** the class it was bought as (game/fleet.ts), so it is known again after a save or a trip to another island */
+  id?: string;
+  /** the roughest water it takes (0 calm .. 3 the far islands' swell: game/fleet.ts) */
+  seaworthy?: number;
+  /** how many crates its hold takes, and whether it has a deck over the hull */
+  crates?: number; decked?: boolean;
+  /** yours: you may take the helm (the others belong to the islanders) */
+  owned?: boolean;
+};
+/** a crate (or barrel, or case of jars) in a hold: what it is and what is in it (game/storage.ts `Box` fits) */
+export type Cargo = { kind: string; items: Record<string, number> };
 
 export class Boat {
   x: number; z: number; y: number; yaw: number; pitch = 0; roll = 0;
@@ -62,11 +74,24 @@ export class Boat {
   rowing = false;
   private rollers: number[] | null;
   private bump = 0;
-  constructor(private scene: Scene, s: BoatSpec) {
+  /** the crates in the hold (drawn on the deck), and how many fit */
+  hold: Cargo[] = [];
+  readonly capacity: number;
+  /** the hands who sail her (drawn on deck, the first at the helm when you are not) */
+  crew = 0;
+  /** the floor you stand on, in the boat's own frame (a deck at a quarter depth, or the floorboards) */
+  readonly deckY: number;
+  readonly decked: boolean;
+  private cargoMesh: number[] | null = null;
+  constructor(private scene: Scene, readonly spec: BoatSpec) {
+    const s = spec;
     this.k = s.scale ?? (s.rig === "dinghy" ? 0.74 : 1); this.rig = s.rig; this.LH = LH0 * this.k;
     this.x = s.x; this.z = s.z; this.yaw = s.yaw; this.start = { x: s.x, z: s.z };
     const p = boat(s.seed ?? 64, s.paint, { oars: s.rig === "oars", net: s.rig !== "dinghy" })[0]!, keep: number[] = [], k = this.k;
     for (let i = 0, f = 0; i < p.tris.length; i += 18, f++) if (!p.hid?.[f]) for (let j = i; j < i + 18; j += 6) keep.push(p.tris[j]! * k, p.tris[j + 1]! * k, p.tris[j + 2]! * k, p.tris[j + 3]!, p.tris[j + 4]!, p.tris[j + 5]!);
+    this.decked = !!s.decked; this.capacity = s.crates ?? 0;
+    this.deckY = this.decked ? 0.25 * this.k : -0.26 * this.k;
+    if (this.decked) this.deck(keep);
     if (s.rig !== "oars") this.fittings(keep);
     this.hull = keep;
     if (s.rig === "oars") {
@@ -82,7 +107,8 @@ export class Boat {
   get sails() { return this.rig !== "oars"; }
   /** the mast: how far forward, its top, the boom's height and length (metres, the boat's frame) */
   private get mast() {
-    return this.rig === "dinghy" ? { x: 0.55, top: 4.6, boomY: 1.45, boom: 2.05 } : { x: 0.45 * this.k, top: 6.6, boomY: 5.6, boom: 1.6 };
+    const g = Math.max(1, this.k / 1.6); // a big ship's mast is taller
+    return this.rig === "dinghy" ? { x: 0.55 * this.k, top: 4.6 * Math.max(1, this.k), boomY: 1.45 * Math.max(1, this.k), boom: 2.05 * Math.max(1, this.k) } : { x: 0.45 * this.k, top: 6.6 * g, boomY: 5.6 * g, boom: 1.6 };
   }
   /** the mast (fixed), a tiller and rudder on the dinghy */
   private fittings(out: number[]) {
@@ -96,6 +122,79 @@ export class Boat {
       rod(t, [m.x, m.top - 0.3, 0], [m.x - 0.4 - i * 0.3, 0.62 * this.k, sg * 0.62 * this.k], 0.008, SPAR_B);
     }
     out.push(...t.a);
+  }
+
+  /** the hull's inside half width at height ly (the boat's frame, scaled) */
+  inner(lx: number, ly: number) {
+    const k = this.k, x = lx / k, y = ly / k;
+    return (beam0(x) * (0.55 + 0.45 * Math.min(1, Math.max(0, (y + 0.3) / 0.76))) - 0.035) * k;
+  }
+  /** a planked deck across the hull at deckY, a hatch, and a raised rail round it (the big ships) */
+  private deck(out: number[]) {
+    const t = new Tris(), k = this.k, y = this.deckY, N = 18, L = this.LH;
+    const P = hex("#b48a5c"), P2 = hex("#a27a4f"), RAIL = hex("#6e4f33");
+    for (let i = 0; i < N; i++) {
+      const x0 = -L + 0.05 * k + ((2 * L - 0.1 * k) * i) / N, x1 = x0 + (2 * L - 0.1 * k) / N, w = Math.min(this.inner(x0, y), this.inner(x1, y));
+      if (w > 0.05) t.box(x0, y - 0.04 * k, -w, x1, y, w, i % 2 ? P : P2);
+    }
+    t.box(-0.35 * k, y, -0.3 * k, 0.15 * k, y + 0.06 * k, 0.3 * k, RAIL); // the hatch
+    for (const sg of [-1, 1]) for (let i = 0; i < N; i++) { // a rail on the gunwale
+      const x0 = -L + (2 * L * i) / N, x1 = x0 + (2 * L) / N, z0 = sg * this.inner(x0, 0.46 * k), z1 = sg * this.inner(x1, 0.46 * k);
+      if (Math.abs(z0) + Math.abs(z1) < 0.1) continue;
+      rod(t, [x0, 0.5 * k + 0.3, z0], [x1, 0.5 * k + 0.3, z1], 0.03, RAIL);
+      if (i % 2 === 0) rod(t, [x0, 0.5 * k, z0], [x0, 0.5 * k + 0.3, z0], 0.025, RAIL);
+    }
+    out.push(...t.a);
+  }
+  /**
+   * Is a world point inside the boat's solid parts: under its deck (or floorboards) and its sides up to the
+   * gunwale (and the rail on a decked ship)? The walker stands on these (game/deck.ts). Pitch and roll are left out.
+   */
+  solidAt(x: number, y: number, z: number) { return this.topAt(x, y, z) !== null; }
+  /** the top of the boat's solid part at a world point inside it (world y), or null */
+  topAt(x: number, y: number, z: number): number | null {
+    if (!this.afloat) return null;
+    const dx = x - this.x, dz = z - this.z, k = this.k, L = this.LH;
+    if (dx * dx + dz * dz > (L + 0.2) * (L + 0.2)) return null;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c, ly = y - this.y;
+    if (ly < -0.42 * k || Math.abs(lx) > L + 0.04) return null;
+    const out = beam0(lx / k) * k * (0.55 + 0.45 * Math.min(1, Math.max(0, (ly / k + 0.3) / 0.76))) + 0.03;
+    if (Math.abs(lz) > out) return null;
+    const rim = 0.5 * k + (this.decked ? 0.45 : 0.14), inside = this.inner(lx, this.deckY + 0.15 * k) - 0.05; // (upright sides: the hull flares out above, and a step up must not find room there)
+    if (Math.abs(lz) > inside || Math.abs(lx) > L - 0.22 * k) return ly < rim ? this.y + rim : null; // the sides, stem and stern
+    return ly < this.deckY ? this.y + this.deckY : null;
+  }
+  /** a world point → the boat's own frame (level: pitch and roll left out) */
+  toLocal(x: number, y: number, z: number) {
+    const dx = x - this.x, dz = z - this.z, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    return [dx * c - dz * s, y - this.y, dx * s + dz * c] as const;
+  }
+  /** the boat's own frame → the world (level) */
+  fromLocal(lx: number, ly: number, lz: number) {
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    return [this.x + lx * c + lz * s, this.y + ly, this.z - lx * s + lz * c] as const;
+  }
+  /** load a crate into the hold (false when full) */
+  stow(c: Cargo) { if (this.hold.length >= this.capacity) return false; this.hold.push(c); this.cargoMesh = null; this.stirred = true; return true; }
+  /** take everything out of the hold */
+  unload() { const h = this.hold; this.hold = []; this.cargoMesh = null; this.stirred = true; return h; }
+  /** the stowed crates on deck, in rows from the mast aft (the boat's frame) */
+  private cargo() {
+    if (this.cargoMesh) return this.cargoMesh;
+    const t = new Tris(), k = this.k, y = this.deckY;
+    const WOOD = hex("#9a6b3f"), WOOD2 = hex("#7f5532"), HOOP = hex("#4a4340");
+    this.hold.forEach((c, i) => {
+      const col = i % 3, row = Math.floor(i / 3), x = 0.6 * k - row * 0.75 - (this.decked ? 0.9 : 0.3), z = (col - 1) * 0.68;
+      if (c.kind === "barrel") {
+        t.cylinder("y", x, y + 0.36, z, 0.27, 0.72, 8, WOOD, WOOD2);
+        for (const h of [0.12, 0.6]) t.cylinder("y", x, y + h, z, 0.285, 0.04, 8, HOOP);
+      } else {
+        const hgt = c.kind === "jar" ? 0.45 : 0.55;
+        t.box(x - 0.3, y, z - 0.3, x + 0.3, y + hgt, z + 0.3, WOOD);
+        for (const e of [-0.3, 0.27]) t.box(x - 0.31, y + 0.04, z + e, x + 0.31, y + 0.1, z + e + 0.03, WOOD2);
+      }
+    });
+    return (this.cargoMesh = t.a);
   }
 
   /** the bow's direction on the ground */
@@ -222,9 +321,14 @@ export class Boat {
     return [this.x + x1 * c + z2 * s, this.y + y2, this.z - x1 * s + z2 * c];
   }
   /** where you sit: the stern thwart facing the bow (the helm, on a sailing boat); the eye above it */
-  get eye() { return this.rig === "dinghy" ? this.world(-1.0, 1.0, 0.25) : this.world(-1.1 * this.k, 1.02 * Math.max(1, this.k * 0.9), 0); }
-  /** the seat (the boat's own frame) the eye is over, 1.6 m above the sitter's feet */
-  private get seat() { return this.rig === "dinghy" ? [-1.0, 1.0, 0.25] : [-1.1 * this.k, 1.02 * Math.max(1, this.k * 0.9), 0]; }
+  get eye() { const [x, y, z] = this.seat as [number, number, number]; return this.world(x, y, z); }
+  /** the seat (the boat's own frame) the eye is over, 1.6 m above the sitter's feet (on a decked ship: the helm's
+   * bench aft, feet on the deck) */
+  get seat() {
+    if (this.decked) return [-this.LH + 1.3, this.deckY + 1.6, 0];
+    const f = this.k / 0.74; // the dinghy's seat was set for its own size (0.74)
+    return this.rig === "dinghy" ? [-1.0 * f, 1.0 * Math.max(1, f * 0.8), 0.25 * f] : [-1.1 * this.k, 1.02 * Math.max(1, this.k * 0.9), 0];
+  }
   /**
    * The sitter's own space (farm/character.ts: y up, facing the bow, feet 1.6 m under the eye) in the world, and in
    * it: the seat's height, the right oarlock (the left is its mirror) and the tiller's end, swung by `tiller` (rad).
@@ -237,9 +341,9 @@ export class Boat {
     const LH = this.LH, tl = 0.9 * k;
     return {
       frame: { m: [...ax(0, 0, 1), ...ax(0, 1, 0), ...ax(-1, 0, 0)], t: O as [number, number, number] },
-      seatY: 0.23 * k - oy,
+      seatY: this.decked ? 0.45 : 0.23 * k - oy,
       lock: toMe(sx + 0.38 * k, 0.5 * k, 0.765 * k),
-      tiller: this.rig === "dinghy" ? toMe(-LH + tl * Math.cos(tiller), 0.4, tl * Math.sin(tiller)) : toMe(sx + 0.25, 0.23 * k + 0.45, 0.3),
+      tiller: this.rig === "dinghy" ? toMe(-LH + tl * Math.cos(tiller), 0.4, tl * Math.sin(tiller)) : toMe(sx + 0.25, this.decked ? this.deckY + 0.9 : 0.23 * k + 0.45, 0.3),
     };
   }
   get faceBow() { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return Math.atan2(-c, s); }
@@ -248,8 +352,9 @@ export class Boat {
 
   /** the boat in its own frame: hull, rig and sail (6-float vertices) */
   private local(t: number) {
-    if (!this.sails) return this.rowing && this.bare ? this.bare : this.hull;
-    const out = this.hull.slice(), tr = new Tris(), m = this.mast, cb = Math.cos(this.boom), sb = Math.sin(this.boom);
+    const base = this.hold.length ? this.hull.concat(this.cargo()) : this.hull;
+    if (!this.sails) return this.rowing && this.bare ? (this.hold.length ? this.bare.concat(this.cargo()) : this.bare) : base;
+    const out = base.slice(), tr = new Tris(), m = this.mast, cb = Math.cos(this.boom), sb = Math.sin(this.boom);
     const [c0, c1] = SAIL[this.rig === "dinghy" ? "dinghy" : "sail"];
     const draft = 0.12 + 0.1 * this.full, flap = (1 - this.full) * 0.18, n = this.rig === "dinghy" ? 5 : 4;
     // the sail's surface: u across (luff to leech), v up; it bellies out to leeward and ripples when it flaps

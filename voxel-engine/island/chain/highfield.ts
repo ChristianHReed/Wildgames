@@ -155,7 +155,7 @@ function kinds() {
   K.add("barrel", barrel(), [P.at(BARN.x - 4.8, BARN.z + 2), P.at(BARN.x - 4.6, BARN.z + 2.8, 1), P.at(HOUSE.x - 3.2, HOUSE.z + 3.4)]);
   // the quay below: a jetty out into the cove, cargo, a boat drawn up
   K.add("pier", pier(6), [{ x: 6, y: QUAY_Y - 0.05, z: QUAY.z1 - 0.2, yaw: 0 }]);
-  K.add("crates", crates(76), [{ x: MARKET[0] + 1.5, y: QUAY_Y, z: MARKET[1] - 1.5, yaw: 0 }, { x: -8, y: QUAY_Y, z: 56, yaw: 1.2 }]);
+  K.add("crates", crates(76), [{ x: -11, y: QUAY_Y, z: 58.6, yaw: 1.2 }]);
   K.add("boat-a", boat(61, hex("#3b7d5c")), [{ x: -10, y: QUAY_Y + 0.36, z: 58.5, yaw: 0.2 }]);
   // the stair's parapets: on the outer (downhill, south) side of each flight, stepped with it
   const par: Placement[][] = [], rises: number[] = [];
@@ -216,9 +216,10 @@ export const highfieldScene = isleScene({
   orbit: { yaw: 0.3, pitch: 0.7, dist: 200, tx: 0, tz: 6 },
 });
 
-export const HIGHFIELD_LAYOUT: Layout & { market: { x: number; z: number; name: string; prices?: Record<string, number> } } = {
+export const HIGHFIELD_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, wheat: WHEAT,
-  market: { x: MARKET[0], z: MARKET[1], name: "Highfield quay", prices: { wheat: 0.7, flour: 0.8, bread: 0.9, fish: 1.4, "canned fish": 1.8, wine: 1.5, "olive oil": 1.4 } },
+  berth: { x: -3, z: 64.5, yaw: 0 },
+  market: { x: MARKET[0], z: MARKET[1], yaw: 0, name: "Highfield quay", prices: { Wheat: 0.7, Flour: 0.8, Bread: 0.9, Tomato: 0.8, Onion: 0.8, Fish: 1.4, "Fish stew": 1.3, preserved: 1.7, "Olive oil": 1.4 } },
 };
 /** where things are, for the islanders (folk.ts) */
 export const HIGHFIELD_SPOTS = {

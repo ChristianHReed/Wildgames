@@ -12,7 +12,7 @@
  */
 import type { Scene } from "../../farm/scene";
 import type { Layout } from "../../game/layout";
-import type { BoatSpec } from "../../game/boat";
+import type { BoatSpec, Cargo } from "../../game/boat";
 import { islandScene, ISLAND_LAYOUT, releaseIsland } from "../island-scene";
 import { homeScene, HOME_LAYOUT } from "./home";
 import { skerryScene, SKERRY_LAYOUT } from "./skerry";
@@ -26,7 +26,7 @@ export type Isle = {
   r: number;
   /** in the home waters (a rowboat may go) */
   near: boolean;
-  scene: Scene; layout: Layout & { market?: { x: number; z: number; name: string; prices?: Record<string, number> } };
+  scene: Scene; layout: Layout;
   /** let its things go when you sail away */
   release(): void;
   /** a line for the chart */
@@ -38,7 +38,8 @@ export const ISLES: Isle[] = [
   { id: "skerry", name: "Gull Skerry", at: [300, 70], r: 34, near: true, scene: skerryScene, layout: SKERRY_LAYOUT, release: skerryScene.release, blurb: "Fishing village · fish quay" },
   {
     id: "porto", name: "Carthage town", at: [-30, -400], r: 100, near: true, scene: islandScene, release: releaseIsland, blurb: "Harbour town · market",
-    layout: { ...ISLAND_LAYOUT, market: { x: -10.7, z: 70, name: "Carthage trade harbour", prices: { fish: 1.0, bread: 1.0, wheat: 1.0, flour: 1.0, "canned fish": 1.3, wine: 1.3, "olive oil": 1.3 } } },
+    // (your home is on the home isle: the town keeps its market and the berth where a ship you buy here waits)
+    layout: (({ home: _h, plot2: _p, jars: _j, ...rest }) => rest)(ISLAND_LAYOUT),
   },
   { id: "highfield", name: "Highfield", at: [-720, -200], r: 80, near: false, scene: highfieldScene, layout: HIGHFIELD_LAYOUT, release: highfieldScene.release, blurb: "Plateau farm · wheat, vegetables, sheep" },
   { id: "vinara", name: "Vinara", at: [690, -560], r: 64, near: false, scene: vinaraScene, layout: VINARA_LAYOUT, release: vinaraScene.release, blurb: "Vineyards · wine and olives" },
@@ -65,10 +66,10 @@ export function swellAt(sx: number, sz: number) {
 export const SWELL_NAME = ["calm", "a moderate swell", "rough open water", "the open ocean"];
 
 /** how much sea a boat can take when the fleet does not say (BoatSpec.seaworthy): the big sailing merchantmen 2, a sailing dinghy 1, oars 0 */
-export const seaworthyOf = (s: BoatSpec) => (s as BoatSpec & { seaworthy?: number }).seaworthy ?? (s.rig === "sail" && (s.scale ?? 1) > 1.3 ? 2 : s.rig === "sail" || s.rig === "dinghy" ? 1 : 0);
+export const seaworthyOf = (s: BoatSpec) => s.seaworthy ?? (s.rig === "sail" && (s.scale ?? 1) > 1.3 ? 2 : s.rig === "sail" || s.rig === "dinghy" ? 1 : 0);
 
 // ── a voyage under way: what the next island's game picks up ──
-export type Arrival = { isle: IsleId; spec: BoatSpec; speed: number };
+export type Arrival = { isle: IsleId; spec: BoatSpec; speed: number; hold: Cargo[]; crew: number; ship: boolean };
 let pending: Arrival | null = null;
 export const setArrival = (a: Arrival | null) => { pending = a; };
 /** the boat sailed in on, for the island that has just been built (once) */

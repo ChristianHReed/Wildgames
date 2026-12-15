@@ -138,8 +138,8 @@ function kinds() {
   K.add("vat", treadVat(), [{ x: VAT.x, y: tpad.y, z: VAT.z, yaw: 0 }]);
   for (const [x, z, r] of [[VILLA.x, VILLA.z, 6], [WINERY.x, WINERY.z, 8], [VAT.x, VAT.z, 3]] as const) P.hold(x, z, r);
   K.add("barrel", barrel(), [P.at(VAT.x + 2.2, VAT.z - 1), P.at(VAT.x + 2.6, VAT.z, 1), P.at(VAT.x + 2.2, VAT.z + 1, 2), P.at(WINERY.x - 7.5, WINERY.z + 2), P.at(WINERY.x - 7.6, WINERY.z + 3, 1),
-    P.at(MARKET[0] - 1, MARKET[1] + 2), P.at(MARKET[0] - 0.4, MARKET[1] + 2.6, 2), { x: PIER.x + PIER.len - 2, y: 0.55, z: PIER.z + 0.5, yaw: 0 }]);
-  K.add("crates", crates(83), [P.at(MARKET[0] + 1, MARKET[1]), P.at(WINERY.x - 4, WINERY.z - 5.5, 0.4)]);
+    { x: PIER.x + PIER.len - 2, y: 0.55, z: PIER.z + 0.5, yaw: 0 }]);
+  K.add("crates", crates(83), [P.at(WINERY.x - 4, WINERY.z - 5.5, 0.4)]);
   K.add("bench", bench(), [P.at(VILLA.x - 2, VILLA.z + 3.6)]);
   // the pier and its T-head, boats
   K.add("pier-long", pier(PIER.len), [{ x: PIER.x, y: 0.55, z: PIER.z, yaw: Math.PI / 2 }]);
@@ -181,9 +181,10 @@ export const vinaraScene = isleScene({
   orbit: { yaw: 0.6, pitch: 0.7, dist: 170, tx: 0, tz: 0 },
 });
 
-export const VINARA_LAYOUT: Layout & { market: { x: number; z: number; name: string; prices?: Record<string, number> } } = {
+export const VINARA_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH,
-  market: { x: MARKET[0], z: MARKET[1], name: "Vinara pier", prices: { wine: 0.7, grapes: 0.8, "olive oil": 0.9, fish: 1.5, "canned fish": 1.9, bread: 1.4, flour: 1.3 } },
+  berth: { x: PIER.x + 8, z: PIER.z + 3.2, yaw: 0 },
+  market: { x: MARKET[0], z: MARKET[1], yaw: Math.PI / 2, name: "Vinara pier", prices: { Olives: 0.8, "Olive oil": 0.9, Fish: 1.5, Bread: 1.4, Flour: 1.3, Pizza: 1.3, preserved: 1.8 } },
 };
 /** where things are, for the islanders (folk.ts) */
 export const VINARA_SPOTS = { rows, vat: VAT, winery: WINERY, villa: VILLA, pier: PIER, grove: GROVE, market: MARKET, track: TRACK };

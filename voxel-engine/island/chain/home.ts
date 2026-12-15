@@ -1,6 +1,6 @@
 /**
- * The home isle, where the game starts: a small rocky island (about 70 x 55 m) with one little whitewashed house,
- * a kitchen garden and an outdoor kitchen beside it, a cove of sand in the south where the rowboat is drawn up,
+ * The home isle, where the game starts: a small rocky island (about 70 x 55 m) with your fisher's hut (it grows
+ * into a cottage and a farmhouse as you buy them: game/property.ts), a kitchen garden and an outdoor kitchen, a cove of sand in the south where the rowboat is drawn up,
  * and a rocky point in the east with a short wooden jetty out over deep water, the place to fish from land.
  * Olives, a stone pine and a pair of cypresses by the house; dry grass and wild flowers over the rest.
  *
@@ -8,7 +8,6 @@
  */
 import { stonePine, cypress, olive, bush } from "../plants";
 import { pier, barrel, bench, lowWall, outcrop } from "../harbour";
-import { medHouse, MED } from "../med-kit";
 import { meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
@@ -32,15 +31,17 @@ const edge = (x: number, z: number) => Math.min(coastR(Math.atan2(z, x)) - Math.
 const rocky = (x: number, z: number) => 1 - smooth(14, 4, Math.hypot(x - COVE.x, z - COVE.z + 9));
 
 const HOUSE: Placement = { x: -3, y: 0, z: -7, yaw: 0 };
-const HOUSE_R = rect(HOUSE.x, HOUSE.z, 3.255, 2.755);
-export const GARDEN: Rect = { x0: 4, z0: -11, x1: 12, z1: -5 };
-export const COOK: Rect = { x0: -14, z0: -6, x1: -10, z1: -2 };
+/** room for the house to grow: the hut, the cottage's room and pergola east of it, the farmhouse's block west */
+const HOUSE_R: Rect = { x0: HOUSE.x - 9.6, z0: HOUSE.z - 3.0, x1: HOUSE.x + 5.9, z1: HOUSE.z + 4.6 };
+export const GARDEN: Rect = { x0: 5, z0: -11, x1: 13, z1: -5 };
+export const PLOT2: Rect = { x0: 5, z0: -18.5, x1: 13, z1: -13.5 };
+export const COOK: Rect = { x0: -11, z0: 0.5, x1: -7, z1: 4.5 };
 /** the jetty: its root on the east point, running east over deep water */
 const JETTY = { x: 33.5, z: 1.6, len: 7 };
 const PATHS = new Paths();
 PATHS.add([[-3, -3.6], [-1, 4], [2, 12], [3, 19]]);
 PATHS.add([[0, 0], [10, 1], [20, 2], [JETTY.x - 1.5, JETTY.z]], 0.9);
-PATHS.add([[-6.5, -3.8], [-10.5, -3.2]], 0.8);
+PATHS.add([[-4, -2.2], [-7, 0.2]], 0.8);
 
 function natural(x: number, z: number) {
   const e = edge(x, z), rk = rocky(x, z);
@@ -61,8 +62,8 @@ function natural(x: number, z: number) {
 
 const FLATS = new Flats(24);
 FLATS.add(HOUSE_R, natural(HOUSE.x, HOUSE.z), 0.8);
-FLATS.add(GARDEN, natural(8, -8), 0.4);
-FLATS.add(COOK, natural(-12, -4), 0.4);
+FLATS.add(GARDEN, natural(8, -8), 0.4); FLATS.add(PLOT2, natural(9, -16), 0.4);
+FLATS.add(COOK, natural(-9, 2.5), 0.4);
 const housePad = FLATS.list[0]!;
 
 let lastX = NaN, lastZ = NaN, lastH = 0;
@@ -77,7 +78,7 @@ export function heightAt(x: number, z: number) {
 function groundColor(x: number, z: number): RGB {
   const h = heightAt(x, z), e = edge(x, z), rk = rocky(x, z);
   if (h < WATER_Y) return rk > 0.5 && h > -1.2 && noise(x * 0.5, z * 0.5, 311) > 0.6 ? G.rockB : seaColor(x, h);
-  if (inR(x, z, GARDEN)) return Math.floor(z / 0.5) % 2 ? G.soil : G.furrow;
+  if (inR(x, z, GARDEN) || inR(x, z, PLOT2)) return Math.floor(z / 0.5) % 2 ? G.soil : G.furrow;
   if (inR(x, z, COOK, 0.2) || inR(x, z, HOUSE_R, 0.8)) return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
   if (PATHS.dist(x, z) < 0) return noise(x * 0.5, z * 0.5, 23) < 0.55 ? G.dirt : G.dirtB;
   if (rk > 0.45 && e < 3.5) { const v = noise(x * 0.7, h * 1.6, 335); return v < 0.35 ? G.rockB : v < 0.7 ? G.rockA : G.rockC; }
@@ -103,22 +104,21 @@ const BEACH = (() => {
 function kinds() {
   const K = new KindList(), P = new Placer(heightAt);
   const hy = housePad.y;
-  K.add("home-house", medHouse({ seed: 41, hx: 3.255, hz: 2.755, floors: 1, roof: "gable", plaster: MED.white, shutter: MED.shBlue, chimney: true, pots: true }), [{ ...HOUSE, y: hy }]);
-  P.hold(HOUSE.x, HOUSE.z, 6);
+  P.hold(HOUSE.x - 2, HOUSE.z, 9); // (the house itself is the game's: it grows)
   K.add("home-jetty", pier(JETTY.len), [{ x: JETTY.x, y: 0.55, z: JETTY.z, yaw: Math.PI / 2 }]);
-  K.add("bench", bench(), [{ x: HOUSE.x + 1.8, y: hy, z: HOUSE.z + 3.6, yaw: 0 }]);
-  K.add("barrel", barrel(), [P.at(HOUSE.x - 2.6, HOUSE.z + 3.3), P.at(JETTY.x - 2.2, JETTY.z + 1.4, 0.7)]);
+  K.add("bench", bench(), [{ x: HOUSE.x + 7.2, y: P.at(HOUSE.x + 7.2, HOUSE.z + 5.4).y, z: HOUSE.z + 5.4, yaw: 0 }]);
+  K.add("barrel", barrel(), [P.at(COOK.x0 - 0.8, COOK.z0 + 0.6), P.at(JETTY.x - 2.2, JETTY.z + 1.4, 0.7)]);
+  void hy;
   K.add("net-rack", netRack(43), [P.at(BEACH.x - 5, BEACH.z - 5, 0.4)]);
   P.hold(BEACH.x, BEACH.z, 5); P.hold(BEACH.x - 5, BEACH.z - 5, 2);
   // a low wall round the garden (open toward the house)
   const walls: Placement[] = [];
-  for (let x = GARDEN.x0 + 1.2; x < GARDEN.x1; x += 2.4) walls.push(P.at(x, GARDEN.z0 - 0.6, 0, 1, -0.08));
-  for (let z = GARDEN.z0 + 1.2; z < GARDEN.z1; z += 2.4) walls.push(P.at(GARDEN.x1 + 0.6, z, Math.PI / 2, 1, -0.08));
+  for (let z = PLOT2.z0 + 1.2; z < GARDEN.z1; z += 2.4) walls.push(P.at(GARDEN.x1 + 0.7, z, Math.PI / 2, 1, -0.08));
   K.add("wall-a", lowWall(2.4, 45), walls);
   // trees: cypresses by the door, olives round the house, a stone pine on the hill, bushes on the rocks
-  const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && heightAt(x, z) > 0.6 && PATHS.dist(x, z) > 0.8 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5) && !inR(x, z, COOK, 1.5);
+  const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && heightAt(x, z) > 0.6 && PATHS.dist(x, z) > 0.8 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5) && !inR(x, z, PLOT2, 1.5) && !inR(x, z, COOK, 1.5);
   const cyp: Placement[] = [], pin: Placement[] = [], olv: Placement[][] = [[], []], bsh: Placement[][] = [[], []], rocks: Placement[] = [];
-  for (const [x, z] of [[HOUSE.x - 4.6, HOUSE.z + 1.5], [HOUSE.x + 4.6, HOUSE.z + 1.5]] as P2[]) { cyp.push(P.at(x, z, 0.3)); P.hold(x, z, 1.4); }
+  for (const [x, z] of [[HOUSE.x - 10.6, HOUSE.z + 1.5], [HOUSE.x + 6.8, HOUSE.z - 1.5]] as P2[]) { cyp.push(P.at(x, z, 0.3)); P.hold(x, z, 1.4); }
   pin.push(P.at(-12, -15, 1.1, 1.05)); P.hold(-12, -15, 6);
   P.scatter(olv, 7, 400, disc(-4, -2, 24), 3.4, [0.9, 1.15], 47, ok(4));
   P.scatter(bsh, 9, 400, disc(0, -4, 30), 2.2, [0.8, 1.1], 48, ok(2));
@@ -141,12 +141,15 @@ export const homeScene = isleScene({
   half: HALF, ymin: -3.0, ymax: 16, waterY: WATER_Y,
   heightAt, groundColor, innerOf, kinds,
   sea: { floorY: -2.6, floor: G.deepest, wade: 1.15 },
-  spawn: { x: HOUSE.x + 0.5, y: housePad.y + 0.2, z: HOUSE.z + 4.4, yaw: -0.3, pitch: -0.1 },
+  spawn: { x: HOUSE.x + 0.5, y: housePad.y + 0.2, z: HOUSE.z + 5.2, yaw: -0.3, pitch: -0.1 },
   orbit: { yaw: 0.6, pitch: 0.7, dist: 90, tx: 2, tz: 0 },
   floor: 0.1, aoCell: 0.2,
 });
 
 export const HOME_LAYOUT: Layout & { jetty: P2 } = {
-  garden: GARDEN, cook: COOK, beach: BEACH,
+  garden: GARDEN, cook: COOK, beach: BEACH, plot2: PLOT2,
+  home: { x: HOUSE.x, z: HOUSE.z, yaw: 0 },
+  // your ship's berth: alongside the jetty, bow out to sea
+  berth: { x: JETTY.x + 4, z: JETTY.z + 3.4, yaw: 0 },
   jetty: [JETTY.x + JETTY.len - 0.6, JETTY.z],
 };
