@@ -14,7 +14,7 @@
  * snapping it never adds any. Every coarse grid is aligned to the same world origin, so neighbouring chunks of
  * one ring line up cell for cell.
  */
-import { fromCells, faces, encode, Out, type Box, type Placement } from "../voxelcore";
+import { fromCells, faces, encode, Out, shapeAt, shapeCodes, shapeFaces, CUBE_CODE, type Box, type Placement, type ShapeRules } from "../voxelcore";
 import { place } from "../shellcore";
 
 /** 25 ft in metres: the width of one detail ring */
@@ -55,6 +55,8 @@ export type CoarseIn = {
   /** ground height, to hide the coarse chunk's sides where they are under a neighbour's ground */
   heightAt: (x: number, z: number) => number;
   steps: number;
+  /** draw the ground with slopes (voxelcore shapeAt) */
+  slopes?: boolean;
   /** colour keys that sway in the wind (marked by `mark`), so a still thing of the same colour is nudged off it */
   sways: Map<number, number>;
   /** whether a smooth thing's colour sways (by its exact colour) */
@@ -213,12 +215,34 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
   // 3. merge and mesh. Outside the coarse grid: below it is solid, and to the sides whatever is a cell or more
   //    under the ground (so the neighbouring chunks' ground hides those faces, whatever their own size)
   const m = fromCells(col, s, [ox, oy, oz], [nx, nyc, nz], { surface: false });
-  const out = new Out();
-  faces(m, m.boxes, out, { x: 0, y: 0, z: 0, yaw: 0 }, 1, c.steps, (x, y, z) => {
+  const out = new Out(), HERE = { x: 0, y: 0, z: 0, yaw: 0 };
+  const beyond = (x: number, y: number, z: number) => {
     if (y < 0) return true;
     const wx = ox + (x + 0.5) * s, wz = oz + (z + 0.5) * s;
     return oy + (y + 1) * s <= c.heightAt(wx, wz) - 1.3 * s;
-  });
+  };
+  if (!c.slopes) faces(m, m.boxes, out, HERE, 1, c.steps, beyond);
+  else {
+    // the ground in slopes, as near (voxelcore shapeAt): a coarse cell is ground when its middle is under the
+    // scene's ground; past the coarse grid the scene's ground stands in for the neighbouring chunk's cells
+    const ground = (x: number, y: number, z: number) => oy + (y + 0.5) * s < c.heightAt(ox + (x + 0.5) * s, oz + (z + 0.5) * s);
+    const inGrid = (x: number, y: number, z: number) => x >= 0 && z >= 0 && x < nx && z < nz && y >= 0 && y < nyc;
+    const solid = (x: number, y: number, z: number) => y < 0 || (inGrid(x, y, z) ? col[(y * nz + z) * nx + x] !== 0 : ground(x, y, z));
+    const rules: ShapeRules = { solid, can: (x, y, z) => ground(x, y, z) && (!inGrid(x, y, z) || !mine[(y * nz + z) * nx + x]) };
+    const sh = shapeCodes(m, m.boxes, rules);
+    sh.beyond = (x, y, z) => { const k = shapeAt(rules, x, y, z); return k === CUBE_CODE ? 0 : k + 1; };
+    faces(m, m.boxes, out, HERE, 1, c.steps, beyond, sh);
+    if (sh.n) shapeFaces(m, sh, solid, out, HERE, 1, c.steps);
+  }
+  // the ground's top drawn at the fine grid's height: a coarse cell rounds the ground up or down by up to a cell,
+  // differently each ring, which shows as steps where rings meet (most of all on a flat sea bed seen through clear
+  // water). Every corner within 3/4 of a cell of the ground's fine height is moved onto it. A corner's new height
+  // depends only on where it is, so corners that meet still meet; heights keep their order, so nothing turns over.
+  const fv = out.floats, win = 0.75 * s;
+  for (let i = 0; i < fv.length; i += 7) {
+    const x = fv[i]!, y = fv[i + 1]!, z = fv[i + 2]!, g = c.y0 + Math.round((c.heightAt(x, z) - c.y0) / u) * u;
+    if (Math.abs(y - g) <= win) fv[i + 1] = g;
+  }
   let n = out.floats.length;
   c.mark(out.floats);
   for (const t of snapped) n += t.length;

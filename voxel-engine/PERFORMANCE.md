@@ -138,3 +138,17 @@ Before this, the 72 m farm drew 205k triangles in view from the porch and 372k f
 - **Load**: what used to dominate was voxelizing every copy of every thing at 10 cm for its cells. Now copies that land the same way on the grid share one voxelization (reused crop patches), and smooth things' cells are made lazily per chunk (on first need, or warmed ~3 ms a frame within 12 m of the player). Ambient occlusion of a far chunk's things fills in when its cells are made.
 - **Memory**: chunk meshes and untouched things' world-space triangles are no longer kept on the CPU (the GPU holds them); crops keep no per-copy stalk data until first cut. Cells held: 7 MB at 72 m instead of 35 MB. What is left is mostly each unique part's triangle data (the original farm's wheat and meadow patches are all different), ~310 MB of JS heap in Node.
 - **Next**: draw calls grow with the farm (one per 4 m chunk in view; ~1,300 chunks at 144 m before culling). Merging far chunks into bigger draw batches, building ring meshes in a worker, and freeing cells of far chunks nobody has touched would be the next steps for 216 m and beyond.
+
+## Shaped ground, view distance and the sea's depth
+Measured in Node 22 on the island at 20 cm (scratch script, whole world):
+
+| | Voxel triangles | Build |
+| --- | --- | --- |
+| cubes only (`?slopes=0`) | ~568k | ~9.5 s |
+| slopes, per cube | ~720k | ~9.7 s |
+| slopes, rows of one shape merged | ~603k | ~9.7–11 s |
+
+- **Shapes** (voxelcore `shapeAt`) cost no memory: a cube's shape comes from its neighbours each time a chunk is meshed, and only the top layer of each box is looked at.
+- **Detail**: full detail now reaches 12 m before the 25 ft rings start (was 0). On the island from a hillside, about 46k triangles in view in third person. `?detail=0` is the old behaviour if a phone struggles.
+- **Not drawn**: chunks past the view distance (320 m, haze whole there) and chunks wholly under deep water seen from above. The HUD counts them ("past the view").
+- **Ring seams**: coarse rings rounded the ground up or down by up to a coarse cell, so a flat sea bed showed every ring edge through clear water. Coarse ground corners are now moved onto the fine ground height. A few hairline cracks are left where rings of different cell sizes meet.

@@ -41,7 +41,17 @@ export type Scene = {
    * water line is under it. `floorY` and `floor` are the sea bed beyond the edge of the world; the player may wade
    * until the ground is `wade` metres under the water line, and then only back toward the shore.
    */
-  sea?: { floorY: number; floor: RGB; wade: number };
+  sea?: { floorY: number; floor: RGB; wade: number;
+    /** how deep the sea bed falls far out (m below the water line; default 40), over `shelf` metres past the edge */
+    deep?: number; shelf?: number;
+    /** how far you see through the water (m): the bed fades into deep water colour with depth and distance (default 9) */
+    clear?: number };
+  /** natural ground drawn with slopes, corners and bevelled cliff tops where it steps (default true) */
+  slopes?: boolean;
+  /** how far out (m) chunks keep full detail before the detail rings start (default 12) */
+  detail?: number;
+  /** how far (m) the walking view reaches: past it the haze is whole and nothing is drawn (default 320) */
+  view?: number;
   /** where the player starts, and the overview camera */
   spawn: Placement & { pitch?: number };
   orbit: { yaw: number; pitch: number; dist: number; tx: number; tz: number };
