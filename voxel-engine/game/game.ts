@@ -128,6 +128,7 @@ class CozyGame implements Game {
       this.boats.push(b); this.boat = b; this.seated = true; this.moored.clear();
     }
     this.tour = new Tour(this.tourWorld(scene, layout));
+    if (came) this.tour.event("landfall");
     this.tour.onSay = (t, s) => this.hud.say(t, s);
     this.tour.onMenu = () => this.open(this.panel?.kind === "tour" ? null : { kind: "tour" });
     if (!this.tour.on && !document.getElementById("t-ask")) this.hud.say("Push the boat out, fish, pick, cook ✨", 3);

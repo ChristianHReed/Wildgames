@@ -66,7 +66,7 @@ PATHS.add([[2, 0], [18, -2], [36, -4]], 0.9);
 PATHS.add([[4, 24], [-12, 30], [-21, 34]], 0.9);
 
 /** the plateau's gentle swell, before anything is levelled on it */
-const plateau = (x: number, z: number) => TOP + (noise(x * 0.025, z * 0.025, 503) - 0.5) * 1.6 + (noise(x * 0.08, z * 0.08, 504) - 0.5) * 0.4;
+const plateau = (x: number, z: number) => TOP + (noise(x * 0.025, z * 0.025, 503) - 0.5) * 0.8 + (noise(x * 0.08, z * 0.08, 504) - 0.5) * 0.3;
 
 function natural(x: number, z: number) {
   if (inCove(x, z) && z > QUAY.z1) return seabed(-(((x / COVE.rx) ** 2 + ((z - COVE.z) / COVE.rz) ** 2 < 0.6 ? 12 : 4)), -2.4, 6);
@@ -87,7 +87,7 @@ const FLATS = new Flats(30);
 const hpad = FLATS.add(rect(HOUSE.x, HOUSE.z, 3.755, 2.755), TOP, 0.8), bpad = FLATS.add(rect(BARN.x, BARN.z, 4.0, 6.5), TOP, 0.8);
 const tpad = FLATS.add(rect(THRESH.x, THRESH.z, THRESH.r, THRESH.r), TOP, 0.6), mpad = FLATS.add(rect(MILL.x, MILL.z, 2.6, 2.6), plateau(MILL.x, MILL.z), 0.4);
 const fpad = FLATS.add(rect(FOLD.x, FOLD.z, 2.755, 2.255), plateau(FOLD.x, FOLD.z), 0.6);
-for (const r of [...WHEAT, VEG, GARDEN, COOK]) FLATS.add(r, plateau((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2), 0.4);
+for (const r of [...WHEAT, VEG, GARDEN, COOK]) FLATS.add(r, plateau((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2), 1.6);
 
 let lastX = NaN, lastZ = NaN, lastH = 0;
 export function heightAt(x: number, z: number) {
