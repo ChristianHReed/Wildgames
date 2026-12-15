@@ -156,7 +156,7 @@ let seedN = 1;
 const rnd = () => { const v = Math.sin(seedN++ * 91.7) * 43758.5453; return v - Math.floor(v); };
 
 export class Folk implements Extra {
-  mesh = new Float32Array(0); v = 0;
+  mesh: Float32Array = new Float32Array(0); v = 0;
   private buf = new Float32Array(60000); private n = 0;
   private people: Person[]; private animals: Animal[] = [];
   private t = 0;

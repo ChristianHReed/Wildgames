@@ -63,7 +63,7 @@ const CSS = `
 `;
 
 export class Voyage implements Extra {
-  mesh = new Float32Array(0); v = 0;
+  mesh: Float32Array = new Float32Array(0); v = 0;
   private others: Isle[];
   private lastEye = [NaN, NaN, NaN];
   private safe: [number, number] | null = null;

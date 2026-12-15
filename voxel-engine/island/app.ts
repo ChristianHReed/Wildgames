@@ -1,7 +1,27 @@
-/** The island page: the viewer on the island scene, with the cozy survival loop on top (build.mjs bundles this into island/index.html). */
+/**
+ * The island page: a chain of islands (island/chain/), the cozy survival loop on each. You start on the small home
+ * isle (or the island in ?isle=home|skerry|porto|highfield|vinara); sailing into another island's waters builds
+ * the world afresh for it (build.mjs bundles this into island/index.html).
+ */
 import { start } from "../farm/viewer";
-import { islandScene, ISLAND_LAYOUT } from "./island-scene";
+import type { Scene } from "../farm/scene";
 import { withGame } from "../game/game";
+import { setOpenSea } from "../game/boat";
+import { ISLES, isle, lastIsle, takeArrival, type Isle } from "./chain/chart";
+import { Voyage, setPlayable, CHAIN_SEA } from "./chain/voyage";
+import { ISLANDERS } from "./chain/islanders";
 
-start(withGame(islandScene, ISLAND_LAYOUT));
-Object.assign(window, { __island: ISLAND_LAYOUT });
+setOpenSea(CHAIN_SEA);
+const made = new Map<Isle, Scene>();
+const playable = (i: Isle) => {
+  let s = made.get(i);
+  if (!s) {
+    s = withGame(i.scene, { ...i.layout, extras: () => [new Voyage(i), ISLANDERS[i.id](i.scene.heightAt)], arrive: () => takeArrival(i.id) });
+    made.set(i, s);
+  }
+  return s;
+};
+setPlayable(playable);
+const q = new URLSearchParams(location.search).get("isle");
+start(playable(isle(q && ISLES.some((i) => i.id === q) ? q : lastIsle())));
+Object.assign(window, { __chain: ISLES });
