@@ -30,7 +30,13 @@ export class Player {
   private swimT = 0;
   /** how far the eye still trails below the body after a step up (eased out, so ledges don't jolt the view) */
   private lag = 0;
+  /**
+   * The highest ledge you walk up: 36 cm, or two cells on a coarse grid. A stair of 18 cm risers turned off the
+   * grid's axes fills cells that span two steps, so on the 20 cm grid neighbouring cells can differ by 40 cm.
+   */
+  readonly step: number;
   constructor(private w: World, private spawn: { x: number; y: number; z: number; yaw: number }) {
+    this.step = Math.max(STEP, w.u * 2 + 0.02);
     this.x = spawn.x; this.y = spawn.y; this.z = spawn.z; this.yaw = spawn.yaw;
   }
   get eye() { return [this.x, this.y + EYE - this.lag, this.z]; }
@@ -42,7 +48,7 @@ export class Player {
   /** body (above step height) touching anything solid? */
   private solid(x: number, y: number, z: number) { return this.w.solid(x, y, z) || (!!this.extra && this.extra.solid(x, y, z)); }
   private hits(x: number, y: number, z: number) {
-    for (const h of [STEP + 0.04, 0.9, 1.4, H - 0.02]) {
+    for (const h of [this.step + 0.04, 0.9, 1.4, H - 0.02]) {
       if (this.solid(x, y + h, z)) return true;
       for (const [dx, dz] of DIRS) if (this.solid(x + dx * R, y + h, z + dz * R)) return true;
     }
@@ -76,7 +82,7 @@ export class Player {
     for (const [dx, dz] of pts) { const t = this.extra.top(this.x + dx!, y, this.z + dz!); if (t !== null && (best === null || t > best)) best = t; }
     return best;
   }
-  /** walk one axis; climb a ledge up to STEP high when on the ground */
+  /** walk one axis; climb a ledge up to `step` high when on the ground */
   private slide(nx: number, nz: number) {
     // the sea: past the edge of the world only so far
     if (this.w.scene.sea && !this.onExtra) { const lim = this.w.scene.half + SWIM_OUT; if (Math.abs(nx) > lim || Math.abs(nz) > lim) return; }
@@ -88,11 +94,11 @@ export class Player {
       }
       return;
     }
-    if (this.grounded && !this.hits(nx, this.y + STEP, nz)) {
+    if (this.grounded && !this.hits(nx, this.y + this.step, nz)) {
       const y0 = this.y;
       this.x = nx; this.z = nz;
-      this.y = this.standOn(this.y + 0.001) ?? this.y + STEP; // onto the ledge's top
-      if (this.y > y0 + STEP) this.y = y0 + STEP;
+      this.y = this.standOn(this.y + 0.001) ?? this.y + this.step; // onto the ledge's top
+      if (this.y > y0 + this.step) this.y = y0 + this.step;
       this.lag += this.y - y0;
     }
   }
@@ -120,7 +126,7 @@ export class Player {
         this.y += this.vy * dt + (want - this.y) * Math.min(1, dt * 3);
         this.grounded = false;
       }
-      this.lag = Math.min(STEP, this.lag) * Math.exp(-dt * 14);
+      this.lag = Math.min(this.step, this.lag) * Math.exp(-dt * 14);
       return;
     }
     for (let s = 0; s < n; s++) {
@@ -135,7 +141,7 @@ export class Player {
       } else if (this.vy > 0 && this.solid(this.x, ny + H, this.z)) { this.vy = 0; }
       else { this.y = ny; if (this.vy < -0.5) this.grounded = false; }
     }
-    this.lag = Math.min(STEP, this.lag) * Math.exp(-dt * 14);
+    this.lag = Math.min(this.step, this.lag) * Math.exp(-dt * 14);
     if (this.y < -10) { this.x = this.spawn.x; this.y = this.spawn.y; this.z = this.spawn.z; this.vy = 0; }
   }
 }

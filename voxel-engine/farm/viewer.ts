@@ -621,7 +621,7 @@ export function start(S: Scene) {
       if (ask) gl.endQuery(ANY);
       visible += d.count / 3;
     }
-    const me = mode === "walk" && third ? [charDraw, rodDraw] : [];
+    const me = mode === "walk" && third && camD > 0.55 ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
     for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws, ...me]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     if (me.length && blobDraw.count) { // the character's soft shadow on the ground (it is not in the sun's shadow map)
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -4);
@@ -996,12 +996,20 @@ export function start(S: Scene) {
       }
       setMesh(blobDraw, new Float32Array(b));
     } else if (blobDraw.count) setMesh(blobDraw, new Float32Array(0));
-    // the camera: back along the look from over the head, pulled in before a wall, kept out of the ground and the sea
+    // the camera: back along the look from over the head, pulled in before a wall, kept out of the ground and the sea.
+    // Five rays (the middle one and four round it, 25 cm out at the camera) so that in a room or a stairwell it
+    // stops short of the walls beside it and the ceiling above it too, not only the wall behind; it may come right
+    // up to the head (the character is then not drawn, see `me`), never into a wall.
     const t = player.eye, d = player.dir, far = camZoom * (st.act === "row" || st.act === "helm" || (st.act === "fish" && st.frame) ? 4.8 : riding ? 4 : 3.6);
     const up = 0.45 * camZoom, back = [-d[0]! * far, -d[1]! * far + up, -d[2]! * far], bl = Math.hypot(back[0]!, back[1]!, back[2]!), bd = back.map((x) => x / bl);
-    const hit = world.raycast(t, bd, bl);
+    const sl = Math.hypot(bd[0]!, bd[2]!) || 1, sx = [-bd[2]! / sl, 0, bd[0]! / sl], sy = [sx[1]! * bd[2]! - sx[2]! * bd[1]!, sx[2]! * bd[0]! - sx[0]! * bd[2]!, sx[0]! * bd[1]! - sx[1]! * bd[0]!];
     let want = bl;
-    if (hit) want = Math.max(0.6, Math.hypot(...[0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * world.u - t[k]!)) - world.u * 1.2);
+    for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const e = [0, 1, 2].map((k) => bd[k]! * bl + (sx[k]! * a + sy[k]! * b) * 0.25), el = Math.hypot(e[0]!, e[1]!, e[2]!), ed = e.map((v) => v / el);
+      const hit = world.raycast(t, ed, el);
+      if (hit) want = Math.min(want, (hit.t! / el) * bl - 0.15); // (as far along the middle ray as this one got)
+    }
+    want = Math.max(0.1, want);
     const cd = Math.hypot(...[0, 1, 2].map((k) => camEye[k]! - t[k]!));
     const dist = want < cd ? want : cd + (want - cd) * Math.min(1, dt * 4); // pull in at once, ease back out
     camEye = [t[0]! + bd[0]! * dist, t[1]! + bd[1]! * dist, t[2]! + bd[2]! * dist];
