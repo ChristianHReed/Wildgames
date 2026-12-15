@@ -1,0 +1,145 @@
+/**
+ * Models for the storage containers and the olive harvest, made like the rest (farm/farm-scene.ts `Tris`: real
+ * parts, palette colours, smooth game meshes placed with models.ts `put`):
+ *
+ * - a slatted wooden crate (open top: what is in it shows), an oak barrel with iron hoops, a terracotta oil jar
+ *   with a cork. Each is built once, in its own space (feet on y = 0, its middle over the origin, the long side
+ *   along x), and drawn by the game, because you pick them up and carry them.
+ * - the olive press: a round stone basin with a post in its middle (a scene kind), and its upright millstone on a
+ *   long beam that goes round the post while olives are pressed (drawn by the game).
+ * - olives hanging in an olive tree's leaf clumps, green while they ripen and nearly black when ready.
+ */
+import { Tris, hex, rng, type Part } from "../farm/farm-scene";
+import { K } from "./models";
+
+type RGB = readonly [number, number, number];
+type V3 = readonly [number, number, number];
+
+export const PK = {
+  pine: hex("#c09060"), pineB: hex("#a97a4b"), pineC: hex("#d2a673"), rope: hex("#cdb991"),
+  oak: hex("#7a5232"), oakB: hex("#694528"), oakEnd: hex("#a77c52"), hoop: hex("#3a3634"),
+  terra: hex("#c4744a"), terraB: hex("#b0643c"), terraC: hex("#d58a5e"), cork: hex("#b48d5c"), glaze: hex("#5d6b3a"),
+  olive: hex("#3a2734"), oliveB: hex("#4b3141"), oliveGreen: hex("#7d8d3c"), oliveGreenB: hex("#93a24a"), oliveStem: hex("#5b5a3a"),
+  paste: hex("#4b4a2a"), stone: hex("#b3a68f"), stoneB: hex("#9f927c"), stoneC: hex("#c4b8a2"),
+};
+
+/** what each container is: its size (half width along x, half depth along z, height) */
+export type BoxKind = "crate" | "barrel" | "jar";
+export const BOX_SIZE: Record<BoxKind, { hw: number; hd: number; h: number }> = {
+  crate: { hw: 0.31, hd: 0.21, h: 0.38 },
+  barrel: { hw: 0.27, hd: 0.27, h: 0.72 },
+  jar: { hw: 0.2, hd: 0.2, h: 0.68 },
+};
+
+/** an open crate of pine slats: a floor, three slats a side with gaps, corner posts, rope handles at the ends */
+export function crate(): number[] {
+  const t = new Tris(), { hw, hd, h } = BOX_SIZE.crate, th = 0.018, p = 0.035, r = rng(611);
+  t.box(-hw + p, 0, -hd + p, hw - p, 0.02, hd - p, PK.pineB);
+  for (const [x0, x1] of [[-hw, -hw + p], [hw - p, hw]] as const) for (const [z0, z1] of [[-hd, -hd + p], [hd - p, hd]] as const) t.box(x0, 0, z0, x1, h, z1, PK.pineB);
+  const sl = (h - 0.02) / 3;
+  for (let k = 0; k < 3; k++) {
+    const y0 = 0.01 + k * sl, y1 = y0 + sl - 0.018, c = () => [PK.pine, PK.pineC, PK.pine][Math.floor(r() * 3)]!;
+    t.box(-hw + p, y0, -hd, hw - p, y1, -hd + th, c()); t.box(-hw + p, y0, hd - th, hw - p, y1, hd, c());
+    t.box(-hw, y0, -hd + p, -hw + th, y1, hd - p, c()); t.box(hw - th, y0, -hd + p, hw, y1, hd - p, c());
+  }
+  for (const s of [-1, 1]) t.tube([s * (hw + 0.012), h - 0.07, -0.07], [s * (hw + 0.012), h - 0.07, 0.07], 0.012, 0.012, 4, PK.rope);
+  return t.a;
+}
+
+/** an oak barrel: bellied staves (stacked rings), four iron hoops, a lid of end grain */
+export function barrel(): number[] {
+  const t = new Tris(), { hw, h } = BOX_SIZE.barrel, n = 8, rr = (y: number) => hw * (0.82 + 0.18 * Math.sin(Math.PI * y));
+  for (let k = 0; k < n; k++) {
+    const y0 = (k / n) * h, y1 = ((k + 1) / n) * h, r = rr((k + 0.5) / n);
+    t.cylinder("y", 0, (y0 + y1) / 2, 0, r, y1 - y0, 14, k % 2 ? PK.oak : PK.oakB, PK.oakEnd);
+  }
+  for (const f of [0.08, 0.28, 0.72, 0.92]) t.cylinder("y", 0, f * h, 0, rr(f) + 0.008, 0.035, 14, PK.hoop, PK.hoop);
+  t.cylinder("y", 0, h - 0.01, 0, rr(1) - 0.01, 0.02, 14, PK.oakEnd, PK.oakEnd);
+  t.box(-0.02, h, -0.06, 0.02, h + 0.015, 0.06, PK.oakB); // the bung
+  return t.a;
+}
+
+/** a terracotta oil jar: a foot, a round belly with a dark glazed band, a neck and rim, two handles, a cork */
+export function jar(): number[] {
+  const t = new Tris();
+  t.cylinder("y", 0, 0.025, 0, 0.11, 0.05, 12, PK.terraB);
+  t.ellipsoid(0, 0.31, 0, 0.2, 0.27, 0.2, 0, 12, (lat) => (lat > 0.55 && lat < 0.62 ? PK.glaze : lat > 0.5 ? PK.terraC : PK.terra));
+  t.cylinder("y", 0, 0.6, 0, 0.075, 0.1, 10, PK.terra);
+  t.cylinder("y", 0, 0.655, 0, 0.095, 0.03, 12, PK.terraC);
+  t.cylinder("y", 0, 0.68, 0, 0.06, 0.04, 8, PK.cork);
+  for (const s of [-1, 1]) { t.tube([s * 0.075, 0.62, 0], [s * 0.19, 0.6, 0], 0.016, 0.016, 5, PK.terraB); t.tube([s * 0.19, 0.6, 0], [s * 0.16, 0.45, 0], 0.016, 0.016, 5, PK.terraB); }
+  return t.a;
+}
+
+/** the colour of a thing in a crate (and how it is shaped there: round fruit, sheaves, sacks) */
+const STUFF: Record<string, { c: RGB; c2: RGB; shape: "ball" | "long" | "sack" }> = {
+  Tomato: { c: K.red, c2: K.redB, shape: "ball" }, Onion: { c: K.onion, c2: K.onionB, shape: "ball" }, Basil: { c: K.basil, c2: K.basilB, shape: "ball" },
+  Olives: { c: PK.olive, c2: PK.oliveB, shape: "ball" }, Wheat: { c: hex("#d4b45c"), c2: hex("#c7a64f"), shape: "long" },
+  Flour: { c: hex("#e6dcc3"), c2: hex("#d8cdb2"), shape: "sack" }, Bread: { c: K.bread, c2: K.crust, shape: "sack" },
+};
+/** what a crate holds, piled up inside it (`items`: name → how many, `cap`: when it is full) */
+export function crateFill(items: Record<string, number>, cap: number): number[] {
+  const t = new Tris(), { hw, hd, h } = BOX_SIZE.crate, r = rng(613);
+  const total = Object.values(items).reduce((a, b) => a + b, 0);
+  if (total < 1) return t.a;
+  const list: string[] = [];
+  for (const [k, n] of Object.entries(items)) for (let i = 0; i < Math.round((n / total) * 36); i++) list.push(k);
+  const level = 0.04 + (h - 0.1) * Math.min(1, total / cap), cell = 0.075, nx = Math.floor((2 * hw - 0.08) / cell), nz = Math.floor((2 * hd - 0.08) / cell);
+  let i = 0;
+  for (let ix = 0; ix < nx; ix++) for (let iz = 0; iz < nz; iz++) {
+    const k = list[i++ % list.length]!, s = STUFF[k] ?? STUFF.Onion!, x = -hw + 0.04 + (ix + 0.5) * cell, z = -hd + 0.04 + (iz + 0.5) * cell;
+    const y = level - 0.03 + r() * 0.03, c = r() < 0.5 ? s.c : s.c2;
+    if (s.shape === "ball") t.ellipsoid(x, y, z, 0.036, 0.032, 0.036, r() * 3, 5, () => c);
+    else if (s.shape === "long") t.box(x - 0.035, y - 0.02, z - 0.012, x + 0.035, y + 0.01, z + 0.012, c);
+    else t.box(x - 0.034, y - 0.03, z - 0.034, x + 0.034, y + 0.02, z + 0.034, c);
+  }
+  // the pile underneath: one block of the main colour up to the level
+  const main = STUFF[list[0]!] ?? STUFF.Onion!;
+  t.box(-hw + 0.035, 0.02, -hd + 0.035, hw - 0.035, Math.max(0.03, level - 0.04), hd - 0.035, main.c2);
+  return t.a;
+}
+
+/**
+ * The olive press (a scene kind): a round stone basin, its floor dark with paste, a stone spout at the front (+z)
+ * dripping into a jar, and the oak post in the middle the millstone's beam turns round.
+ */
+export function olivePress(): Part[] {
+  const t = new Tris(2, true), r = rng(621);
+  for (let k = 0; k < 14; k++) { // the basin's wall of dressed stones
+    const a = (k / 14) * Math.PI * 2;
+    t.obox([Math.cos(a) * 0.86, 0.3, Math.sin(a) * 0.86], [Math.cos(a), 0, Math.sin(a)], [0, 1, 0], [-Math.sin(a), 0, Math.cos(a)], [0.11, 0.3, 0.2], [PK.stone, PK.stoneB, PK.stoneC][Math.floor(r() * 3)]!);
+  }
+  t.cylinder("y", 0, 0.22, 0, 0.8, 0.44, 16, PK.stoneB, PK.stone);
+  t.cylinder("y", 0, 0.45, 0, 0.74, 0.02, 16, PK.paste, PK.paste);
+  t.box(-0.06, 0.3, 0.9, 0.06, 0.38, 1.2, PK.stoneC); // the spout
+  t.cylinder("y", 0, 0.9, 0, 0.09, 0.9, 8, K.log, K.logEnd);
+  t.cylinder("y", 0, 1.38, 0, 0.11, 0.06, 8, K.iron);
+  return [{ tris: t.a, solid: true, vol: t.vol, hid: t.hid }];
+}
+
+/** the press's moving part, at rest along +x from the post: the upright millstone rolling in the basin and the beam you push */
+export function pressWheel(): number[] {
+  const t = new Tris();
+  t.cylinder("x", 0.42, 0.85, 0, 0.38, 0.22, 16, PK.stoneB, PK.stoneC);
+  t.cylinder("x", 0.42, 0.85, 0, 0.06, 0.3, 8, K.iron);
+  t.box(0, 1.29, -0.04, 1.75, 1.37, 0.04, K.wood); // the beam, from the post out past the basin
+  t.tube([0.42, 1.29, 0], [0.42, 1.0, 0], 0.03, 0.03, 5, K.wood);
+  t.cylinder("y", 1.7, 1.15, 0, 0.03, 0.3, 6, K.log); // a peg to push on
+  return t.a;
+}
+
+/** olives hanging under an olive tree's leaf clumps (its own space): green or ripe (nearly black) */
+export function oliveFruit(blobs: { c: V3; s: number }[], seed: number, ripe: boolean): number[] {
+  const t = new Tris(), r = rng(seed * 7 + 3);
+  for (const b of blobs) for (let k = 0; k < 6; k++) {
+    // on the clump's lower and outer side, where a hand can reach in
+    const a = r() * Math.PI * 2, e = -0.15 - r() * 0.6, ce = Math.sqrt(1 - e * e);
+    const x = b.c[0] + Math.cos(a) * ce * b.s * 0.98, y = b.c[1] + e * b.s * 0.62, z = b.c[2] + Math.sin(a) * ce * b.s * 0.98;
+    t.tube([x, y + 0.06, z], [x, y - 0.01, z], 0.004, 0.004, 3, PK.oliveStem);
+    for (let j = 0; j < 3; j++) {
+      const ox = Math.cos(a + j * 2.1) * 0.025, oz = Math.sin(a + j * 2.1) * 0.025, c = ripe ? (j % 2 ? PK.olive : PK.oliveB) : (j % 2 ? PK.oliveGreen : PK.oliveGreenB);
+      t.ellipsoid(x + ox * 1.3, y - 0.035 - j * 0.016, z + oz * 1.3, 0.024, 0.032, 0.024, 0, 5, () => c);
+    }
+  }
+  return t.a;
+}
