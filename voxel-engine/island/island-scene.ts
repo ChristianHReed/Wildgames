@@ -410,7 +410,13 @@ const BEACH = (() => {
 export type Mooring = { x: number; z: number; yaw: number; scale: number; seed: number; paint: RGB; rig: "oars" | "sail" | "dinghy" };
 const MOORINGS: Mooring[] = [];
 /** reserved spots, for the cooking game and anything else that builds on the island */
-export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS };
+/** the trade loop (game/economy.ts, fleet.ts, property.ts): the market stall on the west quay between the tower and
+ * the first warehouse, the berth for the ship you buy along the quay below it (bow north), your hut up from the
+ * beach (door to the south), a second garden plot north of the first, the preserving bench beside the kitchen */
+const MARKET = { x: -18, z: 49.6, yaw: Math.PI / 2, name: "Harbour market" }, BERTH = { x: -TW + 2.3, z: HC.z + 34, yaw: Math.PI / 2 };
+const HOME = { x: -40, z: 74, yaw: 0 }, PLOT2: Rect = { x0: -44, z0: 64.5, x1: -36, z1: 69.5 }, JARS = { x: -35.6, z: 52, yaw: 0 };
+export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS,
+  market: MARKET, berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS };
 
 const BOATS: { k: string; at: Placement }[] = [];
 function islandKinds(): Kind[] {
@@ -485,13 +491,12 @@ function islandKinds(): Kind[] {
   }
   // along the trade harbour's quays (two big merchantmen among them) and beside the jetties
   const zq = HC.z + 34;
-  afloat("boat-a", -TW + 1.2, zq + 2, Math.PI / 2); afloat("boat-c", -TW + 1.5, JW[0]! + 8, Math.PI / 2 + 0.03, 1.6); afloat("boat-b", -TW + 1.2, JW[1]! + 7, Math.PI / 2 - 0.04);
+  afloat("boat-c", -TW + 1.5, JW[0]! + 8, Math.PI / 2 + 0.03, 1.6); afloat("boat-b", -TW + 1.2, JW[1]! + 7, Math.PI / 2 - 0.04);
   afloat("boat-c", TW - 1.2, zq + 4, -Math.PI / 2); afloat("boat-b", TW - 1.5, JE[0]! + 10, -Math.PI / 2 + 0.03, 1.6); afloat("boat-a", TW - 1.2, JE[1]! + 8, -Math.PI / 2);
   afloat("boat-b", -TW + 2.6, JW[0]! + 1.9, 0); afloat("boat-a", -TW + 2.6, JW[1]! - 1.9, 0.04); afloat("boat-c", TW - 2.6, JE[0]! - 1.9, Math.PI); afloat("boat-b", TW - 2.6, JE[1]! + 2.1, Math.PI - 0.05);
   afloat("boat-a", 0.6, MOUTH - 9, 0.25);
   ashore("boat-b", BEACH.x - 4, BEACH.z - 1.5, 1.2); ashore("boat-c", BEACH.x + 5, BEACH.z - 0.5, 1.9);
   for (const z of [-4, 6]) { const x = BAY.x - BAY.r - 2.5; ashore(z < 0 ? "boat-a" : "boat-c", x, BAY.z + z, z * 0.05); }
-  MOORINGS.push({ x: -TW + 1.3, z: HC.z + 28, yaw: -Math.PI / 2, scale: 1, seed: 71, paint: hex("#f4f1e8"), rig: "dinghy" });
   for (const k of ["boat-a", "boat-b", "boat-c"]) add(k, boat(seedOf(k), paint[k]!), BOATS.filter((b) => b.k === k).map((b) => b.at));
   // cargo and barrels on the quays, by the warehouse doors
   const cg: Placement[] = [], bar: Placement[] = [];

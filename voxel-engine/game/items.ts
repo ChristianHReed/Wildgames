@@ -6,14 +6,15 @@
 
 export const ICONS: Record<string, string> = {
   Fish: "🐟", Tomato: "🍅", Onion: "🧅", Basil: "🌿", Flour: "🥡", Bread: "🍞", Pizza: "🍕", "Fish stew": "🍲", "Grilled fish": "🍢",
+  "Jar of sardines": "🥫", Passata: "🫙", "Pickled onions": "🧆", Coins: "🪙",
 };
 
 /** how much each food fills you up (the hunger bar runs 0..100) */
 export const FOOD: Record<string, number> = { Bread: 25, Pizza: 55, "Fish stew": 65, "Grilled fish": 20, Tomato: 4, Onion: 2 };
 
 /** where a recipe is made */
-export type Station = "quern" | "oven" | "pot";
-export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot" };
+export type Station = "quern" | "oven" | "pot" | "jars";
+export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot", jars: "Preserving bench" };
 
 export type Recipe = { out: string; n: number; at: Station; needs: Record<string, number>; secs: number };
 export const RECIPES: Recipe[] = [
@@ -22,6 +23,10 @@ export const RECIPES: Recipe[] = [
   { out: "Pizza", n: 1, at: "oven", needs: { Flour: 1, Tomato: 2, Basil: 1 }, secs: 10 },
   { out: "Fish stew", n: 1, at: "pot", needs: { Fish: 2, Tomato: 2, Onion: 1 }, secs: 12 },
   { out: "Grilled fish", n: 1, at: "pot", needs: { Fish: 1 }, secs: 5 },
+  // the preserving bench (bought: game/property.ts): jars keep, so they sell best and travel in crates
+  { out: "Jar of sardines", n: 1, at: "jars", needs: { Fish: 3 }, secs: 10 },
+  { out: "Passata", n: 1, at: "jars", needs: { Tomato: 4, Basil: 1 }, secs: 10 },
+  { out: "Pickled onions", n: 1, at: "jars", needs: { Onion: 3 }, secs: 8 },
 ];
 
 export const has = (bag: Record<string, number>, needs: Record<string, number>) => Object.entries(needs).every(([k, n]) => (bag[k] ?? 0) >= n - 1e-6);

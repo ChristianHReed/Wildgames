@@ -5,6 +5,7 @@
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
 import type { BoatSpec } from "./boat";
+import type { Market } from "./economy";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 export type Layout = {
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
@@ -12,6 +13,11 @@ export type Layout = {
   moorings?: BoatSpec[]; harbour?: { x: number; z: number };
   /** the wheat fields (the scythe's harvest), for the tour's arrow */
   wheat?: Rect[];
+  /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
+   * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
+   * garden plot for sale, and where the preserving bench goes */
+  market?: Market; berth?: { x: number; z: number; yaw: number }; home?: { x: number; z: number; yaw: number };
+  plot2?: Rect; jars?: { x: number; z: number; yaw: number };
 };
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
