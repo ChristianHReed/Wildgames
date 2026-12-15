@@ -5,7 +5,7 @@
  * (made with `fromCells`), meshed with `faces`. Breaking and placing are the same operation on that grid:
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
-import { voxelize, fromCells, carve, faces, encode, Out, Debris, type Model, type Placement } from "../voxelcore";
+import { voxelize, fromCells, carve, faces, encode, Out, Debris, shapeAt, shapeCodes, shapeFaces, CUBE_CODE, type Model, type Placement, type ShapeRules } from "../voxelcore";
 import { STEPS, farmScene, type Kind, type Part } from "./farm-scene";
 import type { Scene } from "./scene";
 import { Water } from "./water";
@@ -43,6 +43,9 @@ export const PALETTE: { name: string; rgb: [number, number, number] }[] = [
  * in it; `mesh` is both, drawn and culled together (`box` covers the things that reach out of the chunk).
  */
 export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; vox: Float32Array; things: Thing[]; box: number[];
+  /** each column's natural ground height in cells (the scene's, before any edit): only cubes below it are shaped
+   * into slopes, so placed blocks stay square */
+  top0: Uint16Array;
   /** smooth things whose cells are not in `occ` yet (see World.ensure) */
   pending: Obj[] | null };
 /**
@@ -118,6 +121,32 @@ export class World {
   /** doors that open and close, and lamps (see fittings.ts), where every copy of a part that has them stands */
   doors: Door[] = [];
   lights: Light[] = [];
+
+  /** natural ground drawn with slopes, corners and bevels (Scene.slopes; ?slopes=0 turns them off) */
+  readonly slopes: boolean = SCENE.slopes !== false && !(typeof location !== "undefined" && new URLSearchParams(location.search).get("slopes") === "0");
+  /** which cubes of the world grid are shaped (voxelcore shapeAt), in world cells */
+  readonly shapeRules: ShapeRules = {
+    solid: (I, J, K) => { if (J < 0) return true; const o = this.groundAt(I, J, K); return o === 1 || o === 2; },
+    can: (I, J, K) => {
+      const ch = this.chunkAt(I, K);
+      if (!ch || J >= ch.m.ny) return false;
+      const x = I - ch.ci * this.CN, z = K - ch.ck * this.CN;
+      return J < ch.top0[z * this.CN + x]! && ch.occ[(J * this.CN + z) * this.CN + x] === 1;
+    },
+  };
+  /**
+   * The height the ground is drawn at under (x, z), for feet resting on the top of cell row J - 1 (y the top of
+   * that cell): lower than y where that cube is drawn as a slope. The walker stands on whole cubes and its
+   * feet and eye are lowered to this, so they follow the slope.
+   */
+  surfaceY(x: number, y: number, z: number) {
+    if (!this.slopes) return y;
+    const [I, J, K] = this.cell(x, y - this.u * 0.5, z), code = shapeAt(this.shapeRules, I, J, K);
+    if (code === CUBE_CODE) return y;
+    const fx = (x - W0[0]) / this.u - I, fz = (z - W0[2]) / this.u - K, h = (k: number) => ((code >> (k * 2)) & 3) / 2;
+    const top = h(0) * (1 - fx) * (1 - fz) + h(1) * fx * (1 - fz) + h(2) * fx * fz + h(3) * (1 - fx) * fz;
+    return W0[1] + (J + top) * this.u;
+  }
 
   constructor(readonly u = 0.1, kinds: Kind[] = SCENE.kinds(), edits: Edit[] = []) {
     const t0 = now(), S = SCENE, HALF = S.half, YMIN = S.ymin, YMAX = S.ymax, WATER_Y = S.waterY, groundColor = S.groundColor;
@@ -201,7 +230,7 @@ export class World {
         for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const c = (y * CN + z) * CN + x; col[c] = b.c; occ[c] = o.soft ? 2 : 1; }
       }
       const m = fromCells(col, u, [W0[0] + ci * CHUNK, YMIN, W0[2] + ck * CHUNK], [CN, ny, CN], { surface: false });
-      const ch: Chunk = { ci, ck, m, occ, vox: new Float32Array(0), things: [], box: [m.ox, m.oy, m.oz, m.ox + m.nx * u, m.oy + m.ny * u, m.oz + m.nz * u], pending: later.length ? later : null };
+      const ch: Chunk = { ci, ck, m, occ, top0: Uint16Array.from(tops), vox: new Float32Array(0), things: [], box: [m.ox, m.oy, m.oz, m.ox + m.nx * u, m.oy + m.ny * u, m.oz + m.nz * u], pending: later.length ? later : null };
       this.chunks.push(ch);
     }
     for (const ch of this.chunks) this.voxMesh(ch); // once every chunk exists, so seams can look at their neighbours
@@ -316,12 +345,27 @@ export class World {
 
   /** the chunk's grid voxels, meshed again. Faces against a neighbouring chunk's voxels are hidden, so they are left out */
   private voxMesh(ch: Chunk) {
-    const out = new Out(), { CN } = this, I0 = ch.ci * CN, K0 = ch.ck * CN;
-    faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, (x, y, z) => {
+    const out = new Out(), { CN } = this, I0 = ch.ci * CN, K0 = ch.ck * CN, ny = ch.m.ny, occ = ch.occ, top0 = ch.top0;
+    const beyond = (x: number, y: number, z: number) => {
       if (y < 0) return true;
       const o = this.groundAt(I0 + x, y, K0 + z);
       return o === 1 || o === 2;
-    });
+    };
+    if (!this.slopes) { faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond); ch.vox = out.floats.slice(); markSway(ch.vox); return; }
+    // natural ground is drawn with slopes and bevels where it steps (voxelcore shapeAt): the same cubes, shaped
+    const inside = (x: number, z: number) => x >= 0 && z >= 0 && x < CN && z < CN;
+    const solid = (x: number, y: number, z: number) => {
+      if (!inside(x, z)) return beyond(x, y, z);
+      if (y < 0) return true;
+      if (y >= ny) return false;
+      const o = occ[(y * CN + z) * CN + x]!;
+      return o === 1 || o === 2;
+    };
+    const rules: ShapeRules = { solid, can: (x, y, z) => inside(x, z) ? y < top0[z * CN + x]! && occ[(y * CN + z) * CN + x] === 1 : this.shapeRules.can(I0 + x, y, K0 + z) };
+    const sh = shapeCodes(ch.m, ch.m.boxes, rules);
+    sh.beyond = (x, y, z) => { const k = shapeAt(this.shapeRules, I0 + x, y, K0 + z); return k === CUBE_CODE ? 0 : k + 1; };
+    faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond, sh);
+    if (sh.n) shapeFaces(ch.m, sh, solid, out, HERE, 1, STEPS);
     ch.vox = out.floats.slice();
     markSway(ch.vox);
   }
@@ -358,7 +402,7 @@ export class World {
         let lines = t.crop ? cropLines.get(t.crop) : undefined;
         if (t.crop && !lines) { lines = stalkLines(t.crop.tris, t.crop.stalks!); cropLines.set(t.crop, lines); }
         return { f: t.brk.shell.look, at: t.at, lines, area: (t.area ??= meanArea(Float32Array.from(t.brk.shell.look)) * (t.at.scale ?? 1) ** 2) };
-      }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks }, L);
+      }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, slopes: this.slopes, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks }, L);
   }
   private remesh(ch: Chunk) { this.voxMesh(ch); this.compose(ch); }
   chunkAt(I: number, K: number) {

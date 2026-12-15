@@ -39,7 +39,15 @@ export class Player {
     this.step = Math.max(STEP, w.u * 2 + 0.02);
     this.x = spawn.x; this.y = spawn.y; this.z = spawn.z; this.yaw = spawn.yaw;
   }
-  get eye() { return [this.x, this.y + EYE - this.lag, this.z]; }
+  /**
+   * How far below the cube top the feet stand: the ground is drawn as a slope where it steps (World.surfaceY),
+   * while the body stands on whole cubes, so the feet and the eye are lowered to the slope (eased, so the view
+   * glides down a hill instead of stepping).
+   */
+  sink = 0;
+  /** where the feet are drawn (the body's y, lowered onto a slope) */
+  get footY() { return this.y - this.sink; }
+  get eye() { return [this.x, this.y + EYE - this.lag - this.sink, this.z]; }
   get dir() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
   /** inside something solid (after the world changed under the player)? */
   stuck() { return this.hits(this.x, this.y, this.z) || this.feet(this.x, this.y + 0.05, this.z); }
@@ -127,6 +135,7 @@ export class Player {
         this.grounded = false;
       }
       this.lag = Math.min(this.step, this.lag) * Math.exp(-dt * 14);
+      this.sink *= Math.exp(-dt * 10);
       return;
     }
     for (let s = 0; s < n; s++) {
@@ -142,6 +151,8 @@ export class Player {
       else { this.y = ny; if (this.vy < -0.5) this.grounded = false; }
     }
     this.lag = Math.min(this.step, this.lag) * Math.exp(-dt * 14);
+    const want = this.grounded && !vel ? Math.max(0, this.y - this.w.surfaceY(this.x, this.y, this.z)) : 0;
+    this.sink += (want - this.sink) * Math.min(1, dt * 12);
     if (this.y < -10) { this.x = this.spawn.x; this.y = this.spawn.y; this.z = this.spawn.z; this.vy = 0; }
   }
 }
