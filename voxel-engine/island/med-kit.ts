@@ -281,6 +281,7 @@ export function medHouse(o: HouseOpt): Part[] {
   for (let f = 1; f < o.floors; f++) for (let i = 0; i < nb; i++) { const F = Y0 + f * FH, a = atb(i); add("-z", { a0: a - 0.4, a1: a + 0.4, y0: F + 0.9, y1: F + 2.1 }, "window"); }
   if (hz > 2.6) for (let f = 0; f < o.floors; f++) for (const s of ["+x", "-x"] as const) {
     if (f === 0 && s === "-x") continue;
+    if (f % 2 === 1 && f < o.floors - 1 + (o.roof === "flat" ? 1 : 0) && s === "-x") continue; // (a stair runs up that wall)
     const F = Y0 + f * FH; add(s, { a0: -0.4, a1: 0.4, y0: F + 0.9, y1: F + 2.1 }, "window");
   }
   // walls: a parapet above a flat roof; gables above the side walls of a gable roof
@@ -307,30 +308,62 @@ export function medHouse(o: HouseOpt): Part[] {
   // ground floor: lime screed under terracotta tiles
   t.hide = true; t.box(-ix, base, -iz, ix, Y0 - 0.03, iz, MED.screed); t.hide = false;
   tiles(t, -ix, -iz, ix, iz, Y0 - 0.03, Y0, 0.33, MED.floorA, MED.floorB);
-  // the stair along the back wall, and the hole in the floor above it
-  const N = 12, rise = FH / N, run = Math.min(0.27, (2 * ix - 0.3) / N), sx = -ix + 0.1, sz0 = -iz, sz1 = -iz + 0.85;
-  const stairHole = (x: number, z: number) => o.floors > 1 && x > sx + run * 4 && x < sx + run * N + 0.05 && z < sz1 + 0.05;
-  if (o.floors > 1) for (let i = 0; i < N; i++) t.box(sx + i * run, Y0 - 0.03, sz0, sx + (i + 1) * run, Y0 + (i + 1) * rise, sz1, i % 2 ? MED.dressed : MED.dressedB);
-  // upper floors: chestnut beams across, boards, tiles
+  // stairs: one up from each storey (and onto a terrace roof). The first runs along the back wall (up toward +x),
+  // the next along the -x wall from near the front up toward the back, and so on. Each starts 60 cm from the wall
+  // at its foot, so you walk onto it head on. Risers are at most 19 cm, so on
+  // the 20 cm grid no step reads as more than two cells (see Player.step); each stair is 1 m wide and its hole in
+  // the floor above 1.3 m wide and its whole length but the first step, so a body turned off the grid's axes (where
+  // the wall and the floor edge read as a ragged line of cells) still fits up it and the head clears the floor.
+  const lvl = (f: number) => (f === 0 ? Y0 : f === o.floors ? Yw + 0.11 : Y0 + f * FH - 0.2); // each floor's top
+  const nSt = o.floors - 1 + (o.roof === "flat" ? 1 : 0), SW = 1.0, HW = 1.3;
+  type Rect = [number, number, number, number]; // x0, z0, x1, z1
+  const holesAt: Rect[][] = Array.from({ length: o.floors + 1 }, () => []);
+  for (let k = 0; k < nSt; k++) {
+    const y0 = lvl(k), y1 = lvl(k + 1), N = Math.ceil((y1 - y0) / 0.19), rise = (y1 - y0) / N, c = (i: number) => (i % 2 ? MED.dressed : MED.dressedB);
+    if (k % 2 === 0) { // along the back wall
+      const run = Math.min(0.27, (2 * ix - 1.15) / N), sx = -ix + 0.6;
+      for (let i = 0; i < N; i++) t.box(sx + i * run, y0 - 0.03, -iz, sx + (i + 1) * run, y0 + (i + 1) * rise, -iz + SW, c(i));
+      holesAt[k + 1]!.push([sx + run, -iz, sx + run * N + 0.05, -iz + HW]);
+    } else { // along the -x wall, clear of the balcony door and of the hole behind
+      const sz = iz - 0.6 - (bal >= 0 && at(bal) < 0 ? 1.0 : 0), run = Math.min(0.27, (sz + iz - HW - 0.1) / N);
+      for (let i = 0; i < N; i++) t.box(-ix, y0 - 0.03, sz - (i + 1) * run, -ix + SW, y0 + (i + 1) * rise, sz - i * run, c(i));
+      holesAt[k + 1]!.push([-ix, sz - run * N - 0.05, -ix + HW, sz - run]);
+    }
+  }
+  /** a rectangle less the holes that cross it */
+  const minus = (r: Rect, hs: Rect[]): Rect[] => {
+    let out = [r];
+    for (const h of hs) out = out.flatMap(([x0, z0, x1, z1]): Rect[] => {
+      if (h[0] >= x1 || h[2] <= x0 || h[1] >= z1 || h[3] <= z0) return [[x0, z0, x1, z1]];
+      const o: Rect[] = [];
+      if (h[0] > x0) o.push([x0, z0, h[0], z1]);
+      if (h[2] < x1) o.push([h[2], z0, x1, z1]);
+      const a = Math.max(x0, h[0]), b = Math.min(x1, h[2]);
+      if (h[1] > z0) o.push([a, z0, b, h[1]]);
+      if (h[3] < z1) o.push([a, h[3], b, z1]);
+      return o;
+    });
+    return out;
+  };
+  const inHole = (f: number) => (x: number, z: number) => holesAt[f]!.some((h) => x > h[0] && x < h[2] && z > h[1] && z < h[3]);
+  // upper floors: chestnut beams across, boards, tiles (round the stair holes)
   for (let f = 1; f <= o.floors; f++) {
     const F = Y0 + f * FH, flat = f === o.floors;
     if (flat && o.roof === "gable") break;
-    const yb = flat ? Yw : F - 0.2;
-    for (let x = -ix + 0.25; x < ix - 0.1; x += 0.6) {
-      const cut = f === 1 && x > sx + run * 4 - 0.1 && x < sx + run * N + 0.1;
-      t.box(x - 0.07, yb - 0.24, cut ? sz1 + 0.05 : -hz + 0.2, x + 0.07, yb - 0.05, hz - 0.2, MED.beam);
-    }
-    if (f === 1 && o.floors > 1) t.box(sx + run * 4 - 0.1, yb - 0.24, sz1 + 0.05, sx + run * N + 0.12, yb - 0.05, sz1 + 0.19, MED.beam); // trimmer
-    for (let z = -iz, k = 0; z < iz - 1e-6; z += 0.2, k++) { // boards (round the stair hole)
+    const yb = flat ? Yw : F - 0.2, hs = holesAt[f]!, wide = hs.map((h): Rect => [h[0] - 0.1, h[1] - 0.05, h[2] + 0.1, h[3] + 0.05]);
+    for (let x = -ix + 0.25; x < ix - 0.1; x += 0.6) for (const [x0, z0, x1, z1] of minus([x - 0.07, -hz + 0.2, x + 0.07, hz - 0.2], wide))
+      if (x1 - x0 > 0.13 && z1 - z0 > 0.05) t.box(x0, yb - 0.24, z0, x1, yb - 0.05, z1, MED.beam);
+    for (const h of hs) for (const z of [h[1] - 0.14, h[3]]) if (z > -iz && z + 0.14 < iz) t.box(h[0] - 0.1, yb - 0.24, z, h[2] + 0.1, yb - 0.05, z + 0.14, MED.beam); // trimmers
+    for (let z = -iz, k = 0; z < iz - 1e-6; z += 0.2, k++) { // boards
       const z1 = Math.min(iz, z + 0.195);
-      if (f === 1 && o.floors > 1 && z < sz1 + 0.05) { t.box(-ix, yb - 0.05, z, sx + run * 4, yb - 0.02, z1, MED.plank); t.box(sx + run * N + 0.05, yb - 0.05, z, ix, yb - 0.02, z1, MED.plank); }
-      else t.box(-ix, yb - 0.05, z, ix, yb - 0.02, z1, k % 3 ? MED.plank : MED.board);
+      for (const [x0, , x1] of minus([-ix, z, ix, z1], hs.map((h): Rect => [h[0], -99, h[2], h[3] > z && h[1] < z1 ? 99 : -98])))
+        if (x1 - x0 > 1e-3) t.box(x0, yb - 0.05, z, x1, yb - 0.02, z1, k % 3 ? MED.plank : MED.board);
     }
     if (flat) { // the terrace: screed and tiles, a water tank
-      t.box(-ix, yb - 0.02, -iz, ix, yb + 0.08, iz, MED.screed);
-      tiles(t, -ix, -iz, ix, iz, yb + 0.08, yb + 0.11, 0.4, MED.slab, MED.slabB);
+      for (const [x0, z0, x1, z1] of minus([-ix, -iz, ix, iz], hs)) t.box(x0, yb - 0.02, z0, x1, yb + 0.08, z1, MED.screed);
+      tiles(t, -ix, -iz, ix, iz, yb + 0.08, yb + 0.11, 0.4, MED.slab, MED.slabB, inHole(f));
       t.box(ix - 1.3, yb + 0.11, -iz + 0.3, ix - 0.3, yb + 0.9, -iz + 1.0, MED.white);
-    } else tiles(t, -ix, -iz, ix, iz, yb - 0.02, yb, 0.33, MED.floorA, MED.floorB, f === 1 ? stairHole : undefined);
+    } else tiles(t, -ix, -iz, ix, iz, yb - 0.02, yb, 0.33, MED.floorA, MED.floorB, inHole(f));
   }
   // coping on a parapet
   if (o.roof === "flat") for (const s of ["+z", "-z", "+x", "-x"] as const) { const L = s[1] === "z" ? hx + 0.03 : hz - 0.1; m.wb(s, -L, L, top, top + 0.07, -0.03, PI + 0.03, MED.dressed); }
