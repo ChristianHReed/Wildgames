@@ -191,6 +191,11 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("eat"),
   },
   {
+    icon: "🧭", title: "Row to another island",
+    touch: "Row out to <b>Gull Skerry</b> (east) or the <b>Carthage harbour town</b> (north): the <b>chart</b> in the boat shows where each island lies. Row into its waters and you make landfall there. The far islands need a bigger boat.",
+    done: (_w, _m, seen) => seen.has("landfall"),
+  },
+  {
     icon: "🪙", title: "Sell at the market",
     touch: "Take what you caught and cooked to the <b>market stall</b> on the harbour quay and press <b>Market</b>. Cooked food pays more than raw, and jars from the preserving bench pay the most.",
     to: (w) => w.market(),

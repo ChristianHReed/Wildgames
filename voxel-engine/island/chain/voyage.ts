@@ -1,0 +1,165 @@
+/**
+ * Sailing between the islands of the chain (chart.ts), as a part of the cozy game (game.ts `Extra`):
+ *
+ *  - The other islands on the horizon: each is drawn as a coarse block model of its ground (2-3 m columns, made
+ *    once from its own height and colour functions), with cliffs. Anything further than ~340 m is drawn smaller
+ *    and nearer along the same line of sight, so it looks exactly as far as it is but stays inside the view's far
+ *    plane and costs nothing; it is faded toward the haze by its real distance.
+ *  - The swell: out of the home waters the sea gets rough. A boat that is not seaworthy enough is turned back
+ *    (the rowboat only goes round the home waters; a trader or merchant vessel crosses to the far islands).
+ *  - Landfall: sail into another island's waters and the world is built afresh for that island with you and your
+ *    boat in it; the island you left lets its things go. Only one island is in memory at a time.
+ *  - A small chart while you are in a boat: each island's bearing, distance, and whether your boat can make it.
+ */
+import type { GameHost } from "../../farm/scene";
+import type { Boat, BoatSpec } from "../../game/boat";
+import type { Extra, ExtraCtx } from "../../game/game";
+import { ISLES, swellAt, SWELL_NAME, seaworthyOf, setArrival, rememberIsle, type Isle } from "./chart";
+
+type RGB = readonly [number, number, number];
+const LIM = 340, HAZE: RGB = [0.74, 0.82, 0.88];
+/** the open sea a boat may roam past the edge of the world it is in (game/boat.ts OPEN_SEA) */
+export const CHAIN_SEA = 900;
+
+/** an island as a coarse block model in sea coordinates (x y z r g b per vertex) */
+const shapes = new Map<string, Float32Array>();
+function shapeOf(i: Isle): Float32Array {
+  const got = shapes.get(i.id);
+  if (got) return got;
+  const S = i.scene, H = S.half, st = H > 100 ? 3 : 2, n = Math.floor((2 * H) / st), v: number[] = [];
+  const hs = new Float32Array(n * n), cs: RGB[] = [];
+  for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) {
+    const x = -H + (j + 0.5) * st, z = -H + (k + 0.5) * st;
+    hs[k * n + j] = S.heightAt(x, z); cs[k * n + j] = S.groundColor(x, z);
+  }
+  const X = (j: number) => i.at[0] - H + j * st, Z = (k: number) => i.at[1] - H + k * st;
+  const quad = (a: number[], b: number[], c: number[], d: number[], col: RGB) => { for (const p of [a, b, c, a, c, d]) v.push(p[0]!, p[1]!, p[2]!, col[0], col[1], col[2]); };
+  const land = (k: number, j: number) => (k < 0 || j < 0 || k >= n || j >= n ? -1 : hs[k * n + j]!);
+  for (let k = 0; k < n; k++) for (let j = 0; j < n; ) {
+    const h = hs[k * n + j]!;
+    if (h <= 0.05) { j++; continue; }
+    const c = cs[k * n + j]!;
+    let e = j + 1; // (a run of columns of the same height and colour is one quad)
+    while (e < n && hs[k * n + e] === h && cs[k * n + e]![0] === c[0] && cs[k * n + e]![1] === c[1]) e++;
+    quad([X(j), h, Z(k)], [X(e), h, Z(k)], [X(e), h, Z(k + 1)], [X(j), h, Z(k + 1)], c);
+    for (let m = j; m < e; m++) {
+      const hm = hs[k * n + m]!, cm = cs[k * n + m]!, dk: RGB = [cm[0] * 0.8, cm[1] * 0.78, cm[2] * 0.75];
+      for (const [dk2, dj, ax, az, bx, bz] of [[-1, 0, m, k, m + 1, k], [1, 0, m, k + 1, m + 1, k + 1], [0, -1, m, k, m, k + 1], [0, 1, m + 1, k, m + 1, k + 1]] as const) {
+        const nb = Math.max(0, land(k + dk2, m + dj));
+        if (nb < hm - 0.05) quad([X(ax), nb - (nb === 0 ? 0.6 : 0), Z(az)], [X(bx), nb - (nb === 0 ? 0.6 : 0), Z(bz)], [X(bx), hm, Z(bz)], [X(ax), hm, Z(az)], dk);
+      }
+    }
+    j = e;
+  }
+  const f = new Float32Array(v); shapes.set(i.id, f);
+  return f;
+}
+
+const CSS = `
+#ch-chart{position:fixed;left:10px;top:calc(176px + env(safe-area-inset-top,0px));background:#0008;color:#fff;border-radius:12px;padding:6px 9px;font:600 12.5px system-ui,sans-serif;display:none;pointer-events:none;min-width:170px}
+#ch-chart.on{display:block}#ch-chart div{display:flex;align-items:center;gap:6px;padding:2px 0;white-space:nowrap}
+#ch-chart i{display:inline-block;width:16px;text-align:center;font-style:normal;color:#9fe0ff}#ch-chart small{opacity:.75;font-weight:500}
+#ch-chart .no{color:#ffb08a}#ch-chart h4{margin:0 0 3px;font-size:12px;opacity:.85}
+`;
+
+export class Voyage implements Extra {
+  mesh: Float32Array = new Float32Array(0); v = 0;
+  private others: Isle[];
+  private lastEye = [NaN, NaN, NaN];
+  private safe: [number, number] | null = null;
+  private warnT = 0; private chartT = 0; private leaving = false;
+  private el: HTMLElement | null = null;
+  constructor(private here: Isle) {
+    this.others = ISLES.filter((i) => i !== here);
+    rememberIsle(here.id);
+    if (typeof document !== "undefined") {
+      if (!document.getElementById("ch-css")) { const s = document.createElement("style"); s.id = "ch-css"; s.textContent = CSS; document.head.appendChild(s); }
+      this.el = document.getElementById("ch-chart") ?? Object.assign(document.createElement("div"), { id: "ch-chart" });
+      document.body.appendChild(this.el);
+    }
+  }
+
+  /** sea coordinates of a point on this island */
+  sea(x: number, z: number): [number, number] { return [this.here.at[0] + x, this.here.at[1] + z]; }
+
+  update(dt: number, _t: number, c: ExtraCtx) {
+    const h = c.host, eye = h.player.eye;
+    if (this.leaving) return;
+    // the other islands, redrawn when the eye has moved a few metres
+    if (Math.hypot(eye[0]! - this.lastEye[0]!, eye[1]! - this.lastEye[1]!, eye[2]! - this.lastEye[2]!) > 3 || isNaN(this.lastEye[0]!)) {
+      this.lastEye = [eye[0]!, eye[1]!, eye[2]!];
+      this.mesh = this.horizon(eye); this.v++;
+    }
+    const b = c.seated ? c.boat : null;
+    // the swell turns back a boat that cannot take it
+    if (b) {
+      const [sx, sz] = this.sea(b.x, b.z), sw = swellAt(sx, sz), can = seaworthyOf(c.specOf(b));
+      if (sw > can && this.safe) {
+        b.x = this.safe[0]; b.z = this.safe[1]; b.speed *= -0.3;
+        if ((this.warnT -= dt) <= 0) {
+          this.warnT = 4;
+          c.say(can === 0 ? "🌊 The swell is too big for this boat: the far islands need a bigger one" : `🌊 ${SWELL_NAME[sw]}: this boat can't take it`, 2.6);
+        }
+      } else this.safe = [b.x, b.z];
+      // landfall: into another island's waters
+      for (const o of this.others) {
+        const lx = sx - o.at[0], lz = sz - o.at[1], H = o.scene.half - 4;
+        if (Math.abs(lx) < H && Math.abs(lz) < H) { this.sail(o, b, lx, lz, c); return; }
+      }
+    } else this.safe = null;
+    if ((this.chartT -= dt) <= 0) { this.chartT = 0.5; this.chart(c, b); }
+  }
+
+  private sail(to: Isle, b: Boat, lx: number, lz: number, c: ExtraCtx) {
+    const h: GameHost = c.host;
+    if (!h.travel) return;
+    this.leaving = true;
+    c.save();
+    const spec: BoatSpec = { ...c.specOf(b), x: lx, z: lz, yaw: b.yaw, beached: false };
+    setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold], crew: b.crew, ship: b === c.ship() });
+    this.here.release();
+    this.el?.classList.remove("on");
+    h.travel(playable(to), { x: lx, y: 1.5, z: lz, yaw: h.player.yaw });
+  }
+
+  private horizon(eye: number[]): Float32Array {
+    const [ex, ez] = this.sea(eye[0]!, eye[2]!), ey = eye[1]!, parts: Float32Array[] = [];
+    let total = 0;
+    for (const o of this.others) {
+      const D = Math.max(1, Math.hypot(o.at[0] - ex, o.at[1] - ez) - o.r * 0.5);
+      if (D > 1500) continue;
+      const k = D > LIM ? LIM / D : 1, fog = Math.min(0.8, Math.max(0, (D - 120) / 1300)), src = shapeOf(o), out = new Float32Array((src.length / 6) * 7);
+      for (let i = 0, j = 0; i < src.length; i += 6, j += 7) {
+        out[j] = ex + (src[i]! - ex) * k - this.here.at[0]; out[j + 1] = ey + (src[i + 1]! - ey) * k; out[j + 2] = ez + (src[i + 2]! - ez) * k - this.here.at[1];
+        for (let m = 0; m < 3; m++) out[j + 3 + m] = src[i + 3 + m]! + (HAZE[m]! - src[i + 3 + m]!) * fog;
+        out[j + 6] = 41;
+      }
+      parts.push(out); total += out.length;
+    }
+    const all = new Float32Array(total); let o = 0;
+    for (const p of parts) { all.set(p, o); o += p.length; }
+    return all;
+  }
+
+  /** the chart: each island's bearing (an arrow turned to where you look), distance, and whether your boat can go */
+  private chart(c: ExtraCtx, b: Boat | null) {
+    if (!this.el) return;
+    this.el.classList.toggle("on", !!b);
+    if (!b) return;
+    const p = c.host.player, [sx, sz] = this.sea(p.x, p.z), can = seaworthyOf(c.specOf(b));
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const rows = ISLES.map((i) => {
+      const dx = i.at[0] - sx, dz = i.at[1] - sz, d = Math.max(0, Math.hypot(dx, dz) - i.r), rel = Math.atan2(dx * -fz + dz * fx, dx * fx + dz * fz);
+      const arrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"], a = arrows[(Math.round((rel / (Math.PI * 2)) * 8) + 8) % 8]!;
+      const ok = i.near || can >= 2;
+      return `<div><i>${i === this.here ? "⚓" : a}</i>${i.name} <small>${i === this.here ? "here" : `${Math.round(d / 10) * 10} m`}</small>${ok ? "" : ' <small class="no">needs a bigger boat</small>'}</div>`;
+    });
+    const sw = swellAt(sx, sz);
+    this.el.innerHTML = `<h4>🧭 Chart · ${SWELL_NAME[sw]}</h4>${rows.join("")}`;
+  }
+}
+
+/** an island ready to play: its scene with the cozy game on it (made once, see app.ts) */
+let makePlayable: (i: Isle) => import("../../farm/scene").Scene = () => { throw new Error("chain not started"); };
+export const playable = (i: Isle) => makePlayable(i);
+export const setPlayable = (f: typeof makePlayable) => { makePlayable = f; };

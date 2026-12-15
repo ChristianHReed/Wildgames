@@ -19,7 +19,8 @@ import { Garden } from "./garden";
 import { Kitchen, type Spot } from "./kitchen";
 import { Hud, type Action } from "./hud";
 import { buzz } from "./haptics";
-import type { Layout } from "./layout";
+import type { Layout, Extra, ExtraCtx } from "./layout";
+export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
 import { FLEET, classOf, specOf, TRADE_IN, CREW_FEE, type BoatClass } from "./fleet";
 import { priceAt, crateValue, crateKind, CRATE_FILL, PRESERVED } from "./economy";
@@ -46,7 +47,7 @@ export function withGame(scene: Scene, layout: Layout): Scene {
 }
 
 /** the layers the game draws: what changes slowly, and what moves every frame */
-const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_STORES = 6, L_OLIVES = 7, L_HOME = 8, L_CREW = 9;
+const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_STORES = 6, L_OLIVES = 7, L_HOME = 8, L_CREW = 9, L_EXTRA = 10;
 
 class CozyGame implements Game {
   layers: { mesh: Float32Array; v: number; dry?: boolean }[];
@@ -85,6 +86,9 @@ class CozyGame implements Game {
   /** the optional tour for new players (asked on the first visit; ❓ brings it back) */
   private tour: Tour;
   private fishWas = "idle";
+  /** more going on here (layout.extras): each draws one layer after the game's own */
+  private extras: Extra[] = [];
+  private ctx: ExtraCtx;
 
   constructor(private h: GameHost, private scene: Scene, private layout: Layout, private garden: Garden, private kitchen: Kitchen) {
     Object.assign(h.icons, ICONS);
@@ -104,9 +108,27 @@ class CozyGame implements Game {
     this.decks = new Decks(() => this.boats, this.property);
     this.stores = new Stores(startBoxes(scene, layout));
     this.grove = new OliveGrove(layout.olives ?? []);
+    const self = this;
+    this.ctx = {
+      host: h, get seated() { return self.seated; }, get boat() { return self.boat; },
+      specOf: (b) => b.spec, ship: () => self.ship,
+      say: (t, secs) => self.hud.say(t, secs), save: () => self.save(),
+    };
+    this.extras = layout.extras?.() ?? [];
+    for (const _ of this.extras) this.layers.push(empty());
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
     this.load();
+    // sailed in from another island: in that boat, under way (your ship, with its hold and hands, if it was her)
+    const came = layout.arrive?.();
+    if (came) {
+      const b = new Boat(scene, came.spec); b.speed = came.speed;
+      for (const c of came.hold) b.stow(c);
+      b.crew = came.crew;
+      if (came.ship) { if (this.ship) this.boats = this.boats.filter((o) => o !== this.ship); this.ship = b; }
+      this.boats.push(b); this.boat = b; this.seated = true; this.moored.clear();
+    }
     this.tour = new Tour(this.tourWorld(scene, layout));
+    if (came) this.tour.event("landfall");
     this.tour.onSay = (t, s) => this.hud.say(t, s);
     this.tour.onMenu = () => this.open(this.panel?.kind === "tour" ? null : { kind: "tour" });
     if (!this.tour.on && !document.getElementById("t-ask")) this.hud.say("Push the boat out, fish, pick, cook ✨", 3);
@@ -151,7 +173,7 @@ class CozyGame implements Game {
         this.coins = s.coins ?? 0;
         for (const d of s.deeds ?? []) this.property?.owned.add(d);
         const c = classOf(s.ship?.id);
-        if (c && c.id !== "rowboat") {
+        if (c && c.id !== "rowboat" && (!s.ship.isle || !this.layout.isle || s.ship.isle === this.layout.isle)) { // (moored at another island of a chain: not here)
           const at = this.layout.berth && !s.ship.x ? this.layout.berth : { x: s.ship.x, z: s.ship.z, yaw: s.ship.yaw };
           this.newShip(c, at);
           for (const h of s.ship.hold ?? []) this.ship!.stow(h);
@@ -164,10 +186,13 @@ class CozyGame implements Game {
   }
   private save() {
     const sh = this.ship;
+    // (a ship moored at another island of a chain is kept as it was saved there)
+    let s0: { ship?: { isle?: string } } | null = null;
+    try { s0 = JSON.parse(localStorage.getItem(SAVE) ?? "null"); } catch { /* a fresh start */ }
     try {
       localStorage.setItem(SAVE, JSON.stringify({
         bag: this.h.inventory, hunger: this.hunger, coins: this.coins, deeds: [...(this.property?.owned ?? [])],
-        ship: sh ? { id: sh.spec.id, x: sh.x, z: sh.z, yaw: sh.yaw, hold: sh.hold, crew: sh.crew } : null,
+        ship: sh ? { id: sh.spec.id, x: sh.x, z: sh.z, yaw: sh.yaw, hold: sh.hold, crew: sh.crew, isle: this.layout.isle } : (s0?.ship?.isle && s0.ship.isle !== this.layout.isle ? s0.ship : null),
       }));
     } catch { /* private mode */ }
     this.stores.save();
@@ -288,6 +313,11 @@ class CozyGame implements Game {
     this.layers[L_DRY] = { mesh: new Float32Array(dry), v: this.layers[L_DRY]!.v + 1, dry: true };
     // the sea's life: dolphins come to ride with a boat that is under way
     const [bx, bz] = b.fwd;
+    this.extras.forEach((x, i) => {
+      x.update(dt, t, this.ctx);
+      const l = this.layers[L_EXTRA + i]!;
+      if (l.v !== x.v) this.layers[L_EXTRA + i] = { mesh: x.mesh, v: x.v };
+    });
     this.layers[L_LIFE] = { mesh: this.sea.update(dt, t, p.eye, this.seated ? { x: b.x, z: b.z, fx: bx, fz: bz, speed: b.speed } : null), v: this.layers[L_LIFE]!.v + 1 };
     return moved;
   }
