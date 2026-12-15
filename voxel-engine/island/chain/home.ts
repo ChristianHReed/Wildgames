@@ -1,0 +1,152 @@
+/**
+ * The home isle, where the game starts: a small rocky island (about 70 x 55 m) with one little whitewashed house,
+ * a kitchen garden and an outdoor kitchen beside it, a cove of sand in the south where the rowboat is drawn up,
+ * and a rocky point in the east with a short wooden jetty out over deep water, the place to fish from land.
+ * Olives, a stone pine and a pair of cypresses by the house; dry grass and wild flowers over the rest.
+ *
+ * North is -z. The world is 96 m square (half 48); the sea runs on past it.
+ */
+import { stonePine, cypress, olive, bush } from "../plants";
+import { pier, barrel, bench, lowWall, outcrop } from "../harbour";
+import { medHouse, MED } from "../med-kit";
+import { meadowPatch } from "../../farm/farm-scene";
+import type { Placement } from "../../voxelcore";
+import type { Layout } from "../../game/layout";
+import { netRack } from "./props";
+import {
+  G, INNER, Flats, Paths, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
+} from "./kit";
+
+const HALF = 48;
+/** the coast's distance from the middle by direction: a rough round islet, a cove in the south, a point east */
+function coastR(a: number) {
+  const c = Math.cos(a), s = Math.sin(a);
+  let r = 27 + 5 * noise(c * 1.6 + 7, s * 1.6 + 7, 301) + 3 * Math.max(0, -s) ** 2; // (a broader north)
+  r += 9 * Math.exp(-(((a - 0.08) / 0.32) ** 2)); // the east point
+  return r;
+}
+const COVE = { x: 3, z: 31, r: 11 };
+/** metres inside the coast (negative: out at sea) */
+const edge = (x: number, z: number) => Math.min(coastR(Math.atan2(z, x)) - Math.hypot(x, z), Math.hypot(x - COVE.x, z - COVE.z) - COVE.r);
+/** how rocky the shore is here (0 in the cove, 1 on the north and east shores) */
+const rocky = (x: number, z: number) => 1 - smooth(14, 4, Math.hypot(x - COVE.x, z - COVE.z + 9));
+
+const HOUSE: Placement = { x: -3, y: 0, z: -7, yaw: 0 };
+const HOUSE_R = rect(HOUSE.x, HOUSE.z, 3.255, 2.755);
+export const GARDEN: Rect = { x0: 4, z0: -11, x1: 12, z1: -5 };
+export const COOK: Rect = { x0: -14, z0: -6, x1: -10, z1: -2 };
+/** the jetty: its root on the east point, running east over deep water */
+const JETTY = { x: 33.5, z: 1.6, len: 7 };
+const PATHS = new Paths();
+PATHS.add([[-3, -3.6], [-1, 4], [2, 12], [3, 19]]);
+PATHS.add([[0, 0], [10, 1], [20, 2], [JETTY.x - 1.5, JETTY.z]], 0.9);
+PATHS.add([[-6.5, -3.8], [-10.5, -3.2]], 0.8);
+
+function natural(x: number, z: number) {
+  const e = edge(x, z), rk = rocky(x, z);
+  if (e < 0) {
+    const steep = Math.hypot(x - JETTY.x - 6, z - JETTY.z) < 14 ? 5 : 14 - 8 * rk; // deep water off the jetty
+    let h = seabed(e, -2.6, steep);
+    if (rk > 0.5 && -e < 5 && noise(x * 0.5, z * 0.5, 311) > 0.66) h = Math.max(h, 0.6 - (-e) * 0.2); // rocks awash
+    return h;
+  }
+  const r = Math.hypot(x + 4, z + 6), hill = 4.2 * Math.max(0, 1 - (r / 30) ** 2) ** 1.5;
+  let inland = 1.2 + hill + (noise(x * 0.07, z * 0.07, 303) - 0.5) * 1.6;
+  inland = Math.max(0.6, inland);
+  const ramp = smooth(0, 1.2 + 9 * (1 - rk), e);
+  let h = inland * ramp;
+  if (rk > 0.4) h += (noise(x * 0.35, z * 0.35, 305) - 0.35) * 0.9 * rk * smooth(0, 2.5, e);
+  return h;
+}
+
+const FLATS = new Flats(24);
+FLATS.add(HOUSE_R, natural(HOUSE.x, HOUSE.z), 0.8);
+FLATS.add(GARDEN, natural(8, -8), 0.4);
+FLATS.add(COOK, natural(-12, -4), 0.4);
+const housePad = FLATS.list[0]!;
+
+let lastX = NaN, lastZ = NaN, lastH = 0;
+export function heightAt(x: number, z: number) {
+  if (x === lastX && z === lastZ) return lastH;
+  let h = natural(x, z);
+  if (edge(x, z) > 0.5) h = FLATS.clamp(x, z, h);
+  lastX = x; lastZ = z; lastH = q(h);
+  return lastH;
+}
+
+function groundColor(x: number, z: number): RGB {
+  const h = heightAt(x, z), e = edge(x, z), rk = rocky(x, z);
+  if (h < WATER_Y) return rk > 0.5 && h > -1.2 && noise(x * 0.5, z * 0.5, 311) > 0.6 ? G.rockB : seaColor(x, h);
+  if (inR(x, z, GARDEN)) return Math.floor(z / 0.5) % 2 ? G.soil : G.furrow;
+  if (inR(x, z, COOK, 0.2) || inR(x, z, HOUSE_R, 0.8)) return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
+  if (PATHS.dist(x, z) < 0) return noise(x * 0.5, z * 0.5, 23) < 0.55 ? G.dirt : G.dirtB;
+  if (rk > 0.45 && e < 3.5) { const v = noise(x * 0.7, h * 1.6, 335); return v < 0.35 ? G.rockB : v < 0.7 ? G.rockA : G.rockC; }
+  if (h <= 0.7 && e < 7) return h <= 0 ? G.sandWet : G.sand;
+  const n = noise(x * 0.25, z * 0.25, 9);
+  return n < 0.3 ? G.grassB : n > 0.72 ? G.dry : n > 0.58 ? G.grassC : G.grassA;
+}
+function innerOf(x: number, z: number): readonly RGB[] {
+  const e = edge(x, z), rk = rocky(x, z);
+  if (rk > 0.45 && e < 4) return INNER.rock;
+  return e < 7 ? INNER.sand : INNER.soil;
+}
+
+/** where the rowboat is drawn up in the cove, bow to the sea (south) */
+const BEACH = (() => {
+  for (let dx = 0; dx < 8; dx += 1) for (const x of [COVE.x - dx, COVE.x + dx]) for (let z = 10; z < 34; z += 0.5) {
+    const e = edge(x, z), h = heightAt(x, z);
+    if (e < 3 && e > 1 && h > 0.05 && h < 0.5) return { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, yaw: -Math.PI / 2 };
+  }
+  return { x: 3, z: 21, yaw: -Math.PI / 2 };
+})();
+
+function kinds() {
+  const K = new KindList(), P = new Placer(heightAt);
+  const hy = housePad.y;
+  K.add("home-house", medHouse({ seed: 41, hx: 3.255, hz: 2.755, floors: 1, roof: "gable", plaster: MED.white, shutter: MED.shBlue, chimney: true, pots: true }), [{ ...HOUSE, y: hy }]);
+  P.hold(HOUSE.x, HOUSE.z, 6);
+  K.add("home-jetty", pier(JETTY.len), [{ x: JETTY.x, y: 0.55, z: JETTY.z, yaw: Math.PI / 2 }]);
+  K.add("bench", bench(), [{ x: HOUSE.x + 1.8, y: hy, z: HOUSE.z + 3.6, yaw: 0 }]);
+  K.add("barrel", barrel(), [P.at(HOUSE.x - 2.6, HOUSE.z + 3.3), P.at(JETTY.x - 2.2, JETTY.z + 1.4, 0.7)]);
+  K.add("net-rack", netRack(43), [P.at(BEACH.x - 5, BEACH.z - 5, 0.4)]);
+  P.hold(BEACH.x, BEACH.z, 5); P.hold(BEACH.x - 5, BEACH.z - 5, 2);
+  // a low wall round the garden (open toward the house)
+  const walls: Placement[] = [];
+  for (let x = GARDEN.x0 + 1.2; x < GARDEN.x1; x += 2.4) walls.push(P.at(x, GARDEN.z0 - 0.6, 0, 1, -0.08));
+  for (let z = GARDEN.z0 + 1.2; z < GARDEN.z1; z += 2.4) walls.push(P.at(GARDEN.x1 + 0.6, z, Math.PI / 2, 1, -0.08));
+  K.add("wall-a", lowWall(2.4, 45), walls);
+  // trees: cypresses by the door, olives round the house, a stone pine on the hill, bushes on the rocks
+  const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && heightAt(x, z) > 0.6 && PATHS.dist(x, z) > 0.8 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5) && !inR(x, z, COOK, 1.5);
+  const cyp: Placement[] = [], pin: Placement[] = [], olv: Placement[][] = [[], []], bsh: Placement[][] = [[], []], rocks: Placement[] = [];
+  for (const [x, z] of [[HOUSE.x - 4.6, HOUSE.z + 1.5], [HOUSE.x + 4.6, HOUSE.z + 1.5]] as P2[]) { cyp.push(P.at(x, z, 0.3)); P.hold(x, z, 1.4); }
+  pin.push(P.at(-12, -15, 1.1, 1.05)); P.hold(-12, -15, 6);
+  P.scatter(olv, 7, 400, disc(-4, -2, 24), 3.4, [0.9, 1.15], 47, ok(4));
+  P.scatter(bsh, 9, 400, disc(0, -4, 30), 2.2, [0.8, 1.1], 48, ok(2));
+  rocks.push(P.at(18, -14, 0.5, 0.8));
+  K.add("cypress-a", cypress(81), cyp); K.add("pine-0", stonePine(151), pin);
+  olv.forEach((l, i) => K.add(`olive-${i}`, olive(91 + i), l)); bsh.forEach((l, i) => K.add(`bush-${i}`, bush(171 + i), l));
+  K.add("outcrop", outcrop(97), rocks);
+  // wild flowers in drifts over the grass
+  const mead: Placement[][] = [[], [], []];
+  for (let x = -26; x < 30; x += 2) for (let z = -30; z < 22; z += 2) {
+    if (noise(x * 0.12, z * 0.12, 351) < 0.6 || !ok(3)(x, z) || !P.free(x, z, 1.8) || hash(x, z, 352) < 0.3) continue;
+    mead[Math.floor(hash(x, z, 353) * 3)]!.push(P.at(x, z, Math.floor(hash(x, z, 354) * 4) * (Math.PI / 2)));
+  }
+  mead.forEach((l, i) => K.add("meadow", meadowPatch(5000 + i * 13, 5000 + i * 29, () => true), l));
+  return K.list;
+}
+
+export const homeScene = isleScene({
+  name: "home", label: "Home isle",
+  half: HALF, ymin: -3.0, ymax: 16, waterY: WATER_Y,
+  heightAt, groundColor, innerOf, kinds,
+  sea: { floorY: -2.6, floor: G.deepest, wade: 1.15 },
+  spawn: { x: HOUSE.x + 0.5, y: housePad.y + 0.2, z: HOUSE.z + 4.4, yaw: -0.3, pitch: -0.1 },
+  orbit: { yaw: 0.6, pitch: 0.7, dist: 90, tx: 2, tz: 0 },
+  floor: 0.1, aoCell: 0.2,
+});
+
+export const HOME_LAYOUT: Layout & { jetty: P2 } = {
+  garden: GARDEN, cook: COOK, beach: BEACH,
+  jetty: [JETTY.x + JETTY.len - 0.6, JETTY.z],
+};

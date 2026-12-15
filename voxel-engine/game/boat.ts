@@ -26,7 +26,9 @@ type RGB = readonly [number, number, number];
 export type Rig = "oars" | "sail" | "dinghy";
 const LH0 = 2.3, KEEL0 = 0.4, ROLL_R = 0.12;
 /** how far past the edge of the world a boat may go (the sea is drawn out to the horizon) */
-export const OPEN_SEA = 260;
+export let OPEN_SEA = 260;
+/** a chain of islands lets boats go much further, to the next island's waters (island/chain/voyage.ts) */
+export const setOpenSea = (m: number) => { OPEN_SEA = m; };
 /** the hull's half beam at x (harbour.ts `beam`, kept in step with it), for a hull of half length LH0 */
 const beam0 = (x: number) => 0.8 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / LH0, 2.2)), 0.55);
 const SAIL: Record<Exclude<Rig, "oars">, RGB[]> = { dinghy: [hex("#f3eee2"), hex("#e8e1d0")], sail: [hex("#efe2c4"), hex("#b8432f")] };

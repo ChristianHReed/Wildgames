@@ -414,6 +414,7 @@ export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, c
 
 const BOATS: { k: string; at: Placement }[] = [];
 function islandKinds(): Kind[] {
+  MOORINGS.length = 0; BOATS.length = 0; // (made again after a voyage away and back)
   const kinds: Kind[] = [];
   const add = (name: string, parts: Part[], at: Placement[]) => { if (at.length) kinds.push({ name, parts, at }); };
   const at = (x: number, z: number, yaw = 0, scale = 1, dy = 0): Placement => ({ x, y: heightAt(x, z) + dy, z, yaw, scale });
@@ -612,14 +613,15 @@ function islandKinds(): Kind[] {
   return smoothKinds(kinds);
 }
 
-// built once, here, so the scene can list the boats' dry insides
-const KINDS = islandKinds();
+// made when the world is first built from the island (and let go again by `release` when you sail away from it,
+// as one island of a chain: island/chain/)
+let KINDS: Kind[] | null = null;
 
 /** the island as a scene (see farm/scene.ts) */
 export const islandScene: Scene = {
   name: "island", label: "island", thirdPerson: true,
   half: HALF, haze: 0.35, ymin: -2.4, ymax: 28.0, waterY: WATER_Y,
-  heightAt, groundColor, innerOf, kinds: () => KINDS,
+  heightAt, groundColor, innerOf, kinds: () => (KINDS ??= islandKinds()),
   // the AO grid spans the whole 256 m world: at 40 cm it is 33 MB, at 20 cm it would be eight times that
   aoCell: 0.4,
   // ... and it opens on the 20 cm grid: at 10 cm the ground alone is ~190 MB of cells and takes three times as long to build
@@ -631,3 +633,5 @@ export const islandScene: Scene = {
   spawn: { x: -TW - 2.2, y: 0.8, z: HC.z + 50, yaw: 0, pitch: -0.12 },
   orbit: { yaw: 0.5, pitch: 0.78, dist: 260, tx: 0, tz: 8 },
 };
+/** let the island's things go (the world built from them is gone): they are made again if you come back */
+export const releaseIsland = () => { KINDS = null; };

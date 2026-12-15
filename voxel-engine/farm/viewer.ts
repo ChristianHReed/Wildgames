@@ -319,7 +319,9 @@ precision lowp float; out vec4 o; void main(){ o = vec4(0.0); }`;
 const ID = new Float32Array([0, 0, 0, 0, 1]);
 
 /** run the app on a scene (the farm, the island) */
-export function start(S: Scene) {
+export function start(S0: Scene) {
+  /** the scene shown now: a chain of islands swaps it when you sail to another (`travel`) */
+  let S = S0;
   useScene(S);
   const canvas = document.querySelector("canvas")!, hud = document.getElementById("hud")!;
   const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true })!;
@@ -422,7 +424,8 @@ export function start(S: Scene) {
   // an endless sea (an island): one water surface out to the horizon at the water line, over a sea bed that carries
   // on past the edge of the world, so the haze, not an edge, is what you see far out
   const seaDraw = makeDraw(new Float32Array(0), []), seaFloorDraw = makeDraw(new Float32Array(0), []);
-  if (S.sea) {
+  const seaMeshes = () => {
+    if (!S.sea) { setMesh(seaDraw, new Float32Array(0)); setMesh(seaFloorDraw, new Float32Array(0)); return; }
     const R = 1400, y = S.waterY, H = S.half, f = S.sea.floor, fy = S.sea.floorY, v: number[] = [], g: number[] = [];
     const quad = (o: number[], x0: number, z0: number, x1: number, z1: number, yy: number, c: readonly number[]) => {
       for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z0], [x1, z1], [x0, z1]] as const) o.push(x, yy, z, c[0]!, c[1]!, c[2]!, 1);
@@ -430,13 +433,15 @@ export function start(S: Scene) {
     quad(v, -R, -R, R, R, y, [0.5, 1, 0.5]); // (the water shader reads the face normal from the colour: straight up)
     quad(g, -R, -R, R, -H, fy, f); quad(g, -R, H, R, R, fy, f); quad(g, -R, -H, -H, H, fy, f); quad(g, H, -H, R, H, fy, f);
     setMesh(seaDraw, new Float32Array(v)); setMesh(seaFloorDraw, new Float32Array(g));
-  }
+  };
+  seaMeshes();
   // things that float: where the sea is kept out of them (depth only, drawn just before the sea)
   const dryDraw = makeDraw(new Float32Array(0), []);
-  if (S.dry?.length) { const v: number[] = []; for (let i = 0; i < S.dry.length; i += 3) v.push(S.dry[i]!, S.dry[i + 1]!, S.dry[i + 2]!, 0, 0, 0, 1); setMesh(dryDraw, new Float32Array(v)); }
+  const dryMesh = () => { const v: number[] = [], D = S.dry ?? []; for (let i = 0; i < D.length; i += 3) v.push(D[i]!, D[i + 1]!, D[i + 2]!, 0, 0, 0, 1); setMesh(dryDraw, new Float32Array(v)); };
+  dryMesh();
   // doors (one mesh for all, made again while any swings) and bikes
   let doorDraw = makeDraw(doorsMesh(world.doors), []), doorsMoving = false;
-  const bikes = (S.bikes ?? []).map((b) => new Bike(b)), bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
+  let bikes = (S.bikes ?? []).map((b) => new Bike(b)), bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
   /** the bike being ridden; how far the view is turned from its heading */
   let riding: Bike | null = null, lookOff = 0;
   // night and day: uDay eases toward its goal; the lamps nearest the eye
@@ -1093,16 +1098,44 @@ export function start(S: Scene) {
     setDay: (v: number) => { day = dayGoal = v; refresh(); render(); },
     /** get on bike i, or off */
     ride: (i: number) => { if (i < 0) getOff(); else getOn(bikes[i]!); },
-    bikes, useThing, cam, get day() { return day; },
+    get bikes() { return bikes; }, useThing, cam, get day() { return day; },
     /** open or shut door i (and let it swing for t seconds) */
     door: (i: number, t = 1) => { world.toggleDoor(world.doors[i]!); for (let k = 0; k < t * 60; k++) world.stepDoors(1 / 60); setMesh(doorDraw, doorsMesh(world.doors)); shadowDirty = true; render(); },
     /** run the water for `n` steps and show it (for tests) */
     water: (n: number) => { for (let k = 0; k < n && world.water.active.size; k++) world.water.step(); setMesh(waterDraw, world.waterMesh()); render(); return world.water.active.size; },
     step: (s: number, i: Partial<typeof inp>) => { for (let k = 0; k < s * 60; k++) player.update(1 / 60, { ...inp, fwd: 0, right: 0, jump: false, run: false, ...i }); updateGhost(); render(); } };
-  if (S.game) game = S.game({
-    get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding,
-  });
-  Object.assign(window, { __farm: api, __game: game, __ready: true });
+  /**
+   * Sail to another scene (an island of a chain): the world, the sea, the bikes and the game are made afresh for
+   * it and the player is put at `at` (the next scene's own coordinates). The game saves what must last before.
+   */
+  const travel = (next: Scene, at: { x: number; y: number; z: number; yaw: number }) => {
+    hud.textContent = `Making landfall at ${next.label}…`; draft = null; swing = null;
+    if (riding) getOff();
+    setTimeout(() => { // let the message paint first
+      for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); if (d.g) { gl.deleteBuffer(d.g.vb); gl.deleteVertexArray(d.g.vao); } }
+      draws = new Map(); game = null; world = null as unknown as World; // (let the last island go before the next is built)
+      S = next; useScene(S);
+      floorIx = Math.max(0, FLOORS.indexOf(S.floor ?? FLOORS[0]!));
+      world = new World(FLOORS[floorIx]); setTimeout(warm, 500);
+      lodAt = [at.x, at.z]; sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
+      setMesh(doorDraw, doorsMesh(world.doors)); seaMeshes(); dryMesh();
+      for (const d of bikeDraws) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
+      bikes = (S.bikes ?? []).map((b) => new Bike(b)); bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
+      player = new Player(world, { ...S.spawn, ...at }); player.yaw = at.yaw; faceYaw = at.yaw; lastPos = [at.x, at.z];
+      Object.assign(cam, { tx: S.orbit.tx, tz: S.orbit.tz, dist: S.orbit.dist });
+      api.world = world; api.player = player; arrows.list.length = 0; shadowDirty = true;
+      gameV.length = 0; startGame();
+      refresh();
+    }, 30);
+  };
+  const startGame = () => {
+    game = S.game ? S.game({
+      get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
+    }) : null;
+    Object.assign(window, { __game: game });
+  };
+  startGame();
+  Object.assign(window, { __farm: api, __ready: true });
   const warm = () => { if (world.warm()) setTimeout(warm, 50); }; // big smooth things, ready before their first hit
   setTimeout(warm, 500);
   requestAnimationFrame(loop);

@@ -19,7 +19,8 @@ import { Garden } from "./garden";
 import { Kitchen, type Spot } from "./kitchen";
 import { Hud, type Action } from "./hud";
 import { buzz } from "./haptics";
-import type { Layout } from "./layout";
+import type { Layout, Extra, ExtraCtx } from "./layout";
+export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
 
 const SAVE = "cozy-island-1";
@@ -37,7 +38,7 @@ export function withGame(scene: Scene, layout: Layout): Scene {
 }
 
 /** the layers the game draws: what changes slowly, and what moves every frame */
-const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5;
+const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_EXTRA = 6;
 
 class CozyGame implements Game {
   layers: { mesh: Float32Array; v: number; dry?: boolean }[];
@@ -64,12 +65,24 @@ class CozyGame implements Game {
   /** the optional tour for new players (asked on the first visit; ❓ brings it back) */
   private tour: Tour;
   private fishWas = "idle";
+  /** what each boat was made from (a voyage to another island takes it along) */
+  private specs = new Map<Boat, BoatSpec>();
+  /** more going on here (layout.extras): each draws one layer after the game's own */
+  private extras: Extra[] = [];
+  private ctx: ExtraCtx;
 
   constructor(private h: GameHost, private scene: Scene, layout: Layout, private garden: Garden, private kitchen: Kitchen) {
     Object.assign(h.icons, ICONS);
     const moorings: BoatSpec[] = layout.moorings ?? [];
-    this.boats = [new Boat(scene, { ...layout.beach, paint: hex("#c0452f"), rig: "oars", beached: true }), ...moorings.map((m) => new Boat(scene, m))];
+    const specs: BoatSpec[] = [{ ...layout.beach, paint: hex("#c0452f"), rig: "oars", beached: true }, ...moorings];
+    this.boats = specs.map((m) => { const b = new Boat(scene, m); this.specs.set(b, m); return b; });
     this.boat = this.boats[0]!;
+    // sailed in from another island: in your boat, under way
+    const came = layout.arrive?.();
+    if (came) {
+      const b = new Boat(scene, came.spec); b.speed = came.speed; this.specs.set(b, came.spec);
+      this.boats.push(b); this.boat = b; this.seated = true;
+    }
     const hb = layout.harbour;
     this.sea = new SeaLife(scene, hb ? [{ x: hb.x + 15, z: hb.z + 3 }, { x: hb.x, z: hb.z + 52 }] : []);
     this.fishing = new Fishing(scene, {
@@ -79,6 +92,14 @@ class CozyGame implements Game {
     });
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
     this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty()];
+    const self = this;
+    this.ctx = {
+      host: h, get seated() { return self.seated; }, get boat() { return self.boat; },
+      specOf: (b) => self.specs.get(b) ?? { x: b.x, z: b.z, yaw: b.yaw, paint: hex("#c0452f"), rig: b.rig },
+      say: (t, secs) => self.hud.say(t, secs), save: () => self.save(),
+    };
+    this.extras = layout.extras?.() ?? [];
+    for (const _ of this.extras) this.layers.push(empty());
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
     this.load();
     this.tour = new Tour(this.tourWorld(scene, layout));
@@ -203,6 +224,11 @@ class CozyGame implements Game {
     this.layers[L_DRY] = { mesh: new Float32Array(dry), v: this.layers[L_DRY]!.v + 1, dry: true };
     // the sea's life: dolphins come to ride with a boat that is under way
     const [bx, bz] = b.fwd;
+    this.extras.forEach((x, i) => {
+      x.update(dt, t, this.ctx);
+      const l = this.layers[L_EXTRA + i]!;
+      if (l.v !== x.v) this.layers[L_EXTRA + i] = { mesh: x.mesh, v: x.v };
+    });
     this.layers[L_LIFE] = { mesh: this.sea.update(dt, t, p.eye, this.seated ? { x: b.x, z: b.z, fx: bx, fz: bz, speed: b.speed } : null), v: this.layers[L_LIFE]!.v + 1 };
     return moved;
   }

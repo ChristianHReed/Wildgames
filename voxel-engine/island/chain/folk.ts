@@ -1,0 +1,343 @@
+/**
+ * The islanders and their animals, busy about their day (an Extra of the cozy game, drawn as one moving mesh).
+ *
+ * An islander is a small figure of boxes (about 200 triangles: a torso, a head with a straw hat, a cap or a
+ * headscarf, arms and legs in two pieces) posed every frame on a little skeleton, the way the player character is
+ * but much cheaper. Each one works through a job: a loop of steps, each a walk along a path (on the ground, up a
+ * stair, along a pier) and/or a while spent doing something: hoeing a row, scything wheat, picking grapes into a
+ * basket, weeding on their knees, fishing off a jetty, mending a net, treading grapes in the vat, drawing water,
+ * herding with a crook, or carrying a crate, a sack, a basket or a barrel from one place to another.
+ *
+ * Animals (sheep, goats, hens) wander inside their pen, graze with their heads down, and look up now and then.
+ *
+ * Anyone more than 110 m from the eye is not drawn.
+ */
+import type { Extra, ExtraCtx } from "../../game/layout";
+
+type RGB = readonly [number, number, number];
+type V3 = [number, number, number];
+type M3 = number[];
+export type P = [number, number] | [number, number, number];
+
+// ───────────────────────── maths ─────────────────────────
+const I3 = (): M3 => [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const mm = (a: M3, b: M3): M3 => {
+  const o = new Array(9) as M3;
+  for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = a[r]! * b[c * 3]! + a[3 + r]! * b[c * 3 + 1]! + a[6 + r]! * b[c * 3 + 2]!;
+  return o;
+};
+const mv = (m: M3, v: readonly number[]): V3 => [m[0]! * v[0]! + m[3]! * v[1]! + m[6]! * v[2]!, m[1]! * v[0]! + m[4]! * v[1]! + m[7]! * v[2]!, m[2]! * v[0]! + m[5]! * v[1]! + m[8]! * v[2]!];
+const rx = (a: number): M3 => { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, c, s, 0, -s, c]; };
+const ry = (a: number): M3 => { const c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 1, 0, s, 0, c]; };
+const rz = (a: number): M3 => { const c = Math.cos(a), s = Math.sin(a); return [c, s, 0, -s, c, 0, 0, 0, 1]; };
+/** a frame: rotation and origin */
+type F = { m: M3; t: V3 };
+const child = (p: F, at: readonly number[], r: M3): F => { const o = mv(p.m, at); return { m: mm(p.m, r), t: [p.t[0] + o[0], p.t[1] + o[1], p.t[2] + o[2]] }; };
+
+// ───────────────────────── models ─────────────────────────
+/** a box's 12 triangles (x y z r g b each vertex), x0..x1 etc. in the part's own space */
+function box(o: number[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: RGB, top: RGB = c) {
+  const q = (a: V3, b: V3, cc: V3, d: V3, k: RGB) => { for (const p of [a, b, cc, a, cc, d]) o.push(p[0], p[1], p[2], k[0], k[1], k[2]); };
+  const dk: RGB = [c[0] * 0.86, c[1] * 0.86, c[2] * 0.86];
+  q([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], top); q([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], dk);
+  q([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], c); q([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0], dk);
+  q([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], dk); q([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], c);
+}
+const hx = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+
+export type Look = { shirt: RGB; legs: RGB; skin?: RGB; hair?: RGB; hat?: "straw" | "scarf" | "cap" | "none"; hatRgb?: RGB; apron?: RGB; skirt?: boolean; beard?: boolean };
+export const LOOKS = {
+  farmer: { shirt: hx("#e9e2cf"), legs: hx("#6b5a44"), hat: "straw", beard: true } as Look,
+  farmerB: { shirt: hx("#8aa0b8"), legs: hx("#5a4a3a"), hat: "cap", hatRgb: hx("#4a4038") } as Look,
+  wife: { shirt: hx("#b5533c"), legs: hx("#3b3a4a"), hat: "scarf", hatRgb: hx("#f1ede2"), apron: hx("#efe7d4"), skirt: true } as Look,
+  girl: { shirt: hx("#e0b43c"), legs: hx("#5d6f8a"), hat: "scarf", hatRgb: hx("#c0452f"), skirt: true, skin: hx("#d9a37e") } as Look,
+  fisher: { shirt: hx("#2f4f78"), legs: hx("#3a3633"), hat: "cap", hatRgb: hx("#1e2a3a"), beard: true } as Look,
+  fisherB: { shirt: hx("#efe9da"), legs: hx("#2f4f78"), hat: "none", hair: hx("#2a2018"), beard: true, skin: hx("#b9805a") } as Look,
+  old: { shirt: hx("#2b2a29"), legs: hx("#2b2a29"), hat: "scarf", hatRgb: hx("#2b2a29"), skirt: true, skin: hx("#d8a789") } as Look,
+  vintner: { shirt: hx("#7a3b5c"), legs: hx("#4a3f35"), hat: "straw", apron: hx("#6b4a30") } as Look,
+  shepherd: { shirt: hx("#8d7a5a"), legs: hx("#5a4a3a"), hat: "straw", hatRgb: hx("#6b5540"), beard: true } as Look,
+  porter: { shirt: hx("#c9b48a"), legs: hx("#4a5a6a"), hat: "cap", hatRgb: hx("#7a4b2a") } as Look,
+};
+type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[] };
+function personParts(L: Look): Parts {
+  const skin = L.skin ?? hx("#c98f66"), hair = L.hair ?? hx("#4a3220"), torso: number[] = [], head: number[] = [];
+  box(torso, -0.17, 0.0, -0.1, 0.17, 0.55, 0.1, L.shirt); // (from the hips up)
+  box(torso, -0.18, -0.06, -0.11, 0.18, 0.06, 0.11, L.legs); // the belt line
+  if (L.apron) box(torso, -0.15, -0.35, 0.1, 0.15, 0.36, 0.125, L.apron);
+  box(head, -0.045, 0, -0.045, 0.045, 0.06, 0.045, skin); // neck
+  box(head, -0.1, 0.05, -0.1, 0.1, 0.27, 0.1, skin);
+  box(head, -0.105, 0.2, -0.11, 0.105, 0.29, 0.07, hair); // hair at the back and top
+  box(head, -0.06, 0.15, 0.099, -0.025, 0.18, 0.104, hx("#1a1512")); box(head, 0.025, 0.15, 0.099, 0.06, 0.18, 0.104, hx("#1a1512")); // eyes
+  if (L.beard) box(head, -0.095, 0.04, 0.02, 0.095, 0.12, 0.115, hair);
+  const hc = L.hatRgb ?? hx("#ddc480");
+  if (L.hat === "straw") { box(head, -0.2, 0.27, -0.2, 0.2, 0.29, 0.2, hc); box(head, -0.11, 0.28, -0.11, 0.11, 0.38, 0.11, hc, hx("#cfb46c")); box(head, -0.112, 0.29, -0.112, 0.112, 0.32, 0.112, hx("#7a3b2c")); }
+  else if (L.hat === "cap") { box(head, -0.11, 0.25, -0.11, 0.11, 0.33, 0.11, hc); box(head, -0.1, 0.25, 0.1, 0.1, 0.27, 0.18, hc); }
+  else if (L.hat === "scarf") { box(head, -0.11, 0.12, -0.12, 0.11, 0.31, 0.08, hc); box(head, -0.07, 0.0, -0.13, 0.07, 0.14, -0.08, hc); }
+  const uarm: number[] = [], farm: number[] = [], thigh: number[] = [], shin: number[] = [], skirt: number[] = [];
+  box(uarm, -0.055, -0.3, -0.055, 0.055, 0.03, 0.055, L.shirt);
+  box(farm, -0.045, -0.26, -0.045, 0.045, 0.0, 0.045, L.shirt); box(farm, -0.04, -0.33, -0.04, 0.04, -0.25, 0.05, skin);
+  box(thigh, -0.07, -0.44, -0.075, 0.07, 0.02, 0.075, L.legs);
+  box(shin, -0.06, -0.44, -0.065, 0.06, 0.0, 0.065, L.skirt ? skin : L.legs); box(shin, -0.06, -0.5, -0.07, 0.06, -0.43, 0.13, hx("#5a3b24"));
+  if (L.skirt) box(skirt, -0.2, -0.62, -0.15, 0.2, 0.02, 0.15, L.legs);
+  return { torso, head, uarm, farm, thigh, shin, skirt };
+}
+
+/** what a hand can hold or a figure carry (own space: in front of the chest, y up) */
+export type Item = "crate" | "basket" | "grapes" | "veg" | "sack" | "barrel" | "sheaf" | "fish" | "jar" | "hoe" | "scythe" | "rod" | "crook" | "net" | "none";
+const ITEMS = new Map<Item, number[]>();
+function itemTris(k: Item): number[] {
+  const got = ITEMS.get(k); if (got) return got;
+  const o: number[] = [], wood = hx("#8a6a48"), iron = hx("#5a5856"), wick = hx("#a8844e");
+  if (k === "crate") { box(o, -0.25, -0.2, -0.2, 0.25, 0.2, 0.2, hx("#b08a5c")); box(o, -0.26, 0.1, -0.21, 0.26, 0.14, 0.21, hx("#9a7448")); }
+  else if (k === "basket" || k === "grapes" || k === "veg" || k === "fish") {
+    box(o, -0.2, -0.16, -0.15, 0.2, 0.1, 0.15, wick);
+    const top = k === "grapes" ? hx("#4b2a4f") : k === "veg" ? hx("#6f9a5a") : k === "fish" ? hx("#b8c2c4") : wick;
+    box(o, -0.18, 0.1, -0.13, 0.18, 0.15, 0.13, top);
+  } else if (k === "sack") box(o, -0.18, -0.26, -0.14, 0.18, 0.26, 0.14, hx("#d8c8a0"));
+  else if (k === "barrel") { box(o, -0.22, -0.3, -0.22, 0.22, 0.3, 0.22, hx("#8a6240")); for (const y of [-0.2, 0.2]) box(o, -0.23, y - 0.03, -0.23, 0.23, y + 0.03, 0.23, hx("#3a3633")); }
+  else if (k === "sheaf") { box(o, -0.12, -0.4, -0.12, 0.12, 0.3, 0.12, hx("#d4b45c")); box(o, -0.13, -0.05, -0.13, 0.13, 0.0, 0.13, hx("#8a6a48")); }
+  else if (k === "jar") { box(o, -0.13, -0.2, -0.13, 0.13, 0.15, 0.13, hx("#c9875a")); box(o, -0.07, 0.15, -0.07, 0.07, 0.25, 0.07, hx("#b97a50")); }
+  else if (k === "hoe") { box(o, -0.02, -0.02, -0.7, 0.02, 0.02, 0.6, wood); box(o, -0.08, -0.15, 0.55, 0.08, 0.0, 0.6, iron); }
+  else if (k === "scythe") { box(o, -0.02, -0.02, -0.6, 0.02, 0.02, 0.8, wood); box(o, -0.6, -0.01, 0.74, 0.0, 0.01, 0.82, iron); }
+  else if (k === "rod") { box(o, -0.015, -0.015, -0.3, 0.015, 0.015, 2.6, wood); }
+  else if (k === "crook") { box(o, -0.02, -0.02, -0.4, 0.02, 0.02, 1.3, wood); box(o, -0.02, -0.15, 1.25, 0.02, 0.02, 1.32, wood); }
+  else if (k === "net") box(o, -0.3, -0.02, -0.25, 0.3, 0.02, 0.25, hx("#b85f36"));
+  ITEMS.set(k, o);
+  return o;
+}
+
+/** what an islander is doing during a step */
+export type Act = "stand" | "hoe" | "scythe" | "pick" | "weed" | "fish" | "mend" | "tread" | "draw" | "lean" | "talk";
+export type Step = {
+  /** walk this way first (x z, or x y z where the ground is not the floor: a pier's deck) */
+  go?: P[];
+  /** then do this for `secs` seconds, facing `face` (a point, or a heading) */
+  act?: Act; secs?: number; face?: [number, number] | number;
+  /** what is carried on the walk (in the arms, or a sack on the shoulder), and what is in hand while working */
+  carry?: Item; hold?: Item;
+  /** walking pace (m/s) */
+  pace?: number;
+};
+export type Job = { look: Look; steps: Step[]; start?: number };
+
+type Person = { parts: Parts; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number };
+
+// ───────────────────────── animals ─────────────────────────
+export type Kind = "sheep" | "goat" | "hen" | "lamb";
+export type Pen = { kind: Kind; n: number; x0: number; z0: number; x1: number; z1: number; seed?: number };
+type Animal = { kind: Kind; pen: Pen; x: number; z: number; y: number; yaw: number; tx: number; tz: number; state: "graze" | "walk" | "look"; t: number; ph: number; parts: { body: number[]; head: number[]; leg: number[] }; s: number };
+const ANIMALS = new Map<Kind, Animal["parts"]>();
+function animalParts(k: Kind): Animal["parts"] {
+  const got = ANIMALS.get(k); if (got) return got;
+  const body: number[] = [], head: number[] = [], leg: number[] = [];
+  if (k === "sheep" || k === "lamb") {
+    const w = hx("#ece6d6"), wb = hx("#ddd5c2"), f = hx("#2b2724");
+    box(body, -0.22, 0.38, -0.42, 0.22, 0.8, 0.42, w, hx("#f4efe2")); box(body, -0.24, 0.45, -0.3, 0.24, 0.76, 0.32, wb); box(body, -0.06, 0.55, -0.5, 0.06, 0.68, -0.42, w);
+    box(head, -0.08, -0.12, 0.0, 0.08, 0.06, 0.22, f); box(head, -0.11, 0.0, 0.02, 0.11, 0.08, 0.1, w); box(head, -0.14, -0.02, 0.04, 0.14, 0.02, 0.08, f);
+    box(leg, -0.035, -0.4, -0.035, 0.035, 0.0, 0.035, f);
+  } else if (k === "goat") {
+    const c = hx("#8a6a48"), d = hx("#5a4430"), wht = hx("#e8e0cc");
+    box(body, -0.16, 0.45, -0.4, 0.16, 0.78, 0.4, c, d); box(body, -0.165, 0.45, 0.0, 0.165, 0.7, 0.2, wht); box(body, -0.03, 0.68, -0.5, 0.03, 0.82, -0.4, d);
+    box(head, -0.07, -0.14, 0.0, 0.07, 0.07, 0.24, c); box(head, -0.025, -0.24, 0.16, 0.025, -0.12, 0.22, d);
+    box(head, -0.07, 0.05, -0.04, -0.03, 0.22, 0.0, d); box(head, 0.03, 0.05, -0.04, 0.07, 0.22, 0.0, d);
+    box(leg, -0.03, -0.46, -0.03, 0.03, 0.0, 0.03, d);
+  } else {
+    const wh = hx("#f2ede2"), red = hx("#c0392b"), yel = hx("#e0b43c");
+    box(body, -0.09, 0.14, -0.14, 0.09, 0.32, 0.12, wh); box(body, -0.04, 0.26, -0.2, 0.04, 0.4, -0.12, wh);
+    box(head, -0.04, 0.0, -0.03, 0.04, 0.1, 0.06, wh); box(head, -0.01, 0.1, -0.02, 0.01, 0.15, 0.05, red); box(head, -0.015, 0.03, 0.06, 0.015, 0.06, 0.1, yel);
+    box(leg, -0.012, -0.14, -0.012, 0.012, 0.0, 0.012, yel);
+  }
+  const p = { body, head, leg }; ANIMALS.set(k, p);
+  return p;
+}
+
+// ───────────────────────── the crowd ─────────────────────────
+let seedN = 1;
+const rnd = () => { const v = Math.sin(seedN++ * 91.7) * 43758.5453; return v - Math.floor(v); };
+
+export class Folk implements Extra {
+  mesh = new Float32Array(0); v = 0;
+  private buf = new Float32Array(60000); private n = 0;
+  private people: Person[]; private animals: Animal[] = [];
+  private t = 0;
+  constructor(private heightAt: (x: number, z: number) => number, jobs: Job[], pens: Pen[] = []) {
+    this.people = jobs.map((job) => {
+      const i = job.start ?? 0, s = job.steps[i]!, p0 = (s.go?.[0] ?? job.steps.find((x) => x.go)?.go?.[0] ?? [0, 0]) as P;
+      const per: Person = { parts: personParts(job.look), job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0 };
+      per.y = this.yAt(per.x, per.z, p0.length === 3 ? p0[1] : undefined);
+      this.begin(per, true);
+      return per;
+    });
+    for (const pen of pens) for (let k = 0; k < pen.n; k++) {
+      const x = pen.x0 + rnd() * (pen.x1 - pen.x0), z = pen.z0 + rnd() * (pen.z1 - pen.z0);
+      const kind: Kind = pen.kind === "sheep" && k % 4 === 3 ? "lamb" : pen.kind;
+      this.animals.push({ kind, pen, x, z, y: heightAt(x, z), yaw: rnd() * 6, tx: x, tz: z, state: "graze", t: rnd() * 8, ph: rnd() * 6, parts: animalParts(kind === "lamb" ? "sheep" : kind), s: kind === "lamb" ? 0.62 : 1 });
+    }
+  }
+  private yAt(x: number, z: number, y?: number) { return y ?? this.heightAt(x, z); }
+  /** start the person's current step: the path to walk (from where they stand) */
+  private begin(p: Person, first = false) {
+    const s = p.job.steps[p.i]!;
+    p.pts = (s.go ?? []).map((q) => [q[0], q.length === 3 ? q[1]! : NaN, q[q.length - 1]!] as V3);
+    if (first && p.pts.length) p.pts.shift();
+    p.seg = 0; p.segT = 0; p.t = 0; p.walking = p.pts.length > 0;
+    if (p.walking) p.pts.unshift([p.x, p.y, p.z]);
+  }
+
+  update(dt: number, _t: number, c: ExtraCtx) {
+    this.t += dt;
+    const eye = c.host.player.eye;
+    for (const p of this.people) this.step(p, Math.min(dt, 0.1));
+    for (const a of this.animals) this.graze(a, Math.min(dt, 0.1));
+    // the mesh: only who is within 110 m
+    this.n = 0;
+    const near = (x: number, z: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < 110;
+    for (const p of this.people) if (near(p.x, p.z)) this.drawPerson(p);
+    for (const a of this.animals) if (near(a.x, a.z)) this.drawAnimal(a);
+    this.mesh = this.buf.subarray(0, this.n); this.v++;
+  }
+
+  // ── people ──
+  private step(p: Person, dt: number) {
+    const s = p.job.steps[p.i]!;
+    if (p.walking) {
+      const a = p.pts[p.seg]!, b = p.pts[p.seg + 1]!, L = Math.max(0.01, Math.hypot(b[0] - a[0], b[2] - a[2])), pace = s.pace ?? (s.carry && s.carry !== "none" ? 0.95 : 1.15);
+      p.segT += (dt * pace) / L;
+      const u = Math.min(1, p.segT);
+      p.x = a[0] + (b[0] - a[0]) * u; p.z = a[2] + (b[2] - a[2]) * u;
+      const ya = isNaN(a[1]) ? this.heightAt(a[0], a[2]) : a[1], yb = isNaN(b[1]) ? this.heightAt(b[0], b[2]) : b[1];
+      const want = isNaN(a[1]) && isNaN(b[1]) ? this.heightAt(p.x, p.z) : ya + (yb - ya) * u;
+      p.y += (want - p.y) * Math.min(1, dt * 12);
+      const yw = Math.atan2(b[0] - a[0], b[2] - a[2]);
+      p.yaw += angDiff(yw, p.yaw) * Math.min(1, dt * 8);
+      p.ph += dt * pace * 5.2;
+      if (p.segT >= 1) { p.seg++; p.segT = 0; if (p.seg >= p.pts.length - 1) p.walking = false; }
+      return;
+    }
+    p.t += dt;
+    if (s.face !== undefined) { const yw = typeof s.face === "number" ? s.face : Math.atan2(s.face[0] - p.x, s.face[1] - p.z); p.yaw += angDiff(yw, p.yaw) * Math.min(1, dt * 4); }
+    p.ph += dt * 3;
+    if (p.t >= (s.secs ?? 0)) { p.i = (p.i + 1) % p.job.steps.length; this.begin(p); }
+  }
+
+  private drawPerson(p: Person) {
+    const s = p.job.steps[p.i]!, act: Act | "walk" = p.walking ? "walk" : s.act ?? "stand", t = p.t, ph = p.ph;
+    const carry = p.walking ? s.carry ?? "none" : "none", hold = !p.walking ? s.hold ?? "none" : s.hold === "crook" ? "crook" : "none";
+    // the pose: [shoulder pitch, shoulder roll, elbow] each arm, [hip, knee] each leg, the body's bend, twist and drop
+    let aL = [0.1, 0.08, -0.15], aR = [0.1, -0.08, -0.15], lL = [0, 0], lR = [0, 0], bend = 0, twist = 0, drop = 0, headP = 0.05;
+    const sw = Math.sin(ph);
+    if (act === "walk") {
+      lL = [sw * 0.5, Math.max(0, -sw) * 0.7 + 0.1]; lR = [-sw * 0.5, Math.max(0, sw) * 0.7 + 0.1];
+      aL = [-sw * 0.4, 0.08, -0.25]; aR = [sw * 0.4, -0.08, -0.25];
+      drop = -Math.abs(Math.cos(ph)) * 0.03;
+      if (carry === "crate" || carry === "basket" || carry === "grapes" || carry === "veg" || carry === "fish" || carry === "barrel") { aL = [-1.0, 0.25, -0.9]; aR = [-1.0, -0.25, -0.9]; }
+      if (carry === "sack" || carry === "sheaf") { aR = [-2.7, -0.2, -1.6]; }
+      if (carry === "jar") { aR = [-2.9, -0.3, -1.2]; }
+      if (hold === "crook") aR = [-0.5, -0.1, -0.6];
+    } else if (act === "hoe") {
+      const k = (t * 0.9) % 1, up = k < 0.55 ? k / 0.55 : 1 - (k - 0.55) / 0.45;
+      bend = 0.25 + 0.15 * (1 - up); aL = [-0.6 - 1.6 * up, 0.2, -0.4]; aR = [-0.5 - 1.6 * up, -0.2, -0.3]; lL = [0.3, 0.3]; lR = [-0.2, 0.15];
+    } else if (act === "scythe") {
+      const k = Math.sin(t * 2.2); twist = k * 0.6; bend = 0.25; aL = [-1.0, 0.3, -0.6]; aR = [-0.9, -0.4, -0.5]; lL = [0.35, 0.35]; lR = [-0.25, 0.2];
+    } else if (act === "pick") {
+      const k = Math.sin(t * 2.5); aR = [-1.5 + k * 0.3, -0.3, -0.5 + k * 0.3]; aL = [-0.5, 0.35, -1.2]; bend = 0.15; lL = [0.15, 0.25]; lR = [-0.1, 0.1];
+    } else if (act === "weed") {
+      const k = Math.sin(t * 3); drop = -0.42; bend = 0.95; lL = [-1.3, 2.2]; lR = [-1.1, 2.0]; aL = [-1.2 + k * 0.3, 0.15, -0.3]; aR = [-1.2 - k * 0.3, -0.15, -0.3]; headP = -0.2;
+    } else if (act === "fish") {
+      const jerk = (t % 9) < 0.5 ? Math.sin(((t % 9) / 0.5) * Math.PI) * 0.5 : 0;
+      aL = [-0.9 - jerk, 0.1, -0.6]; aR = [-0.8 - jerk, -0.1, -0.7]; lL = [0.1, 0.05]; lR = [-0.1, 0.05];
+    } else if (act === "mend") {
+      const k = Math.sin(t * 4); drop = -0.47; lL = [-1.5, 1.5]; lR = [-1.5, 1.5]; aL = [-1.1, 0.25, -1.0 + k * 0.2]; aR = [-1.1, -0.25, -1.0 - k * 0.2]; headP = -0.35; bend = 0.15;
+    } else if (act === "tread") {
+      const k = Math.sin(t * 5); lL = [Math.max(0, k) * -0.9, Math.max(0, k) * 1.5]; lR = [Math.max(0, -k) * -0.9, Math.max(0, -k) * 1.5]; aL = [-0.3, 0.9, -0.4]; aR = [-0.3, -0.9, -0.4];
+      drop = -Math.abs(k) * 0.04;
+    } else if (act === "draw") {
+      const k = Math.sin(t * 2.4); aL = [-1.4 - k * 0.6, 0.15, -0.5]; aR = [-1.4 + k * 0.6, -0.15, -0.5]; bend = 0.1;
+    } else if (act === "lean") {
+      aR = [-0.7, -0.15, -0.6]; aL = [0.05, 0.1, -0.1]; lL = [0.1, 0.05]; headP = 0.1 * Math.sin(t * 0.3);
+    } else if (act === "talk") {
+      aR = [-0.4 + 0.3 * Math.sin(t * 3), -0.2, -1.2]; headP = 0.1 * Math.sin(t * 1.7);
+    } else { headP = 0.05 * Math.sin(t * 0.5); }
+    const pr = p.parts, root: F = { m: ry(p.yaw), t: [p.x, p.y + drop, p.z] };
+    const pelvis = child(root, [0, 0.92, 0], I3()), torso = child(pelvis, [0, 0, 0], mm(ry(twist), rx(bend)));
+    this.emit(pr.torso, torso); if (pr.skirt.length) this.emit(pr.skirt, pelvis);
+    this.emit(pr.head, child(torso, [0, 0.55, 0], rx(headP)));
+    const arm = (side: number, a: number[]) => {
+      const sh = child(torso, [side * 0.23, 0.5, 0], mm(rx(a[0]!), rz(a[1]!))), el = child(sh, [0, -0.3, 0], rx(a[2]!));
+      this.emit(pr.uarm, sh); this.emit(pr.farm, el);
+      return el;
+    };
+    const eL = arm(-1, aL), eR = arm(1, aR);
+    const leg = (side: number, l: number[]) => { const hp = child(pelvis, [side * 0.09, -0.02, 0], rx(-l[0]!)), kn = child(hp, [0, -0.44, 0], rx(l[1]!)); this.emit(pr.thigh, hp); this.emit(pr.shin, kn); };
+    leg(-1, lL); leg(1, lR);
+    // what is in the hands or arms
+    if (carry !== "none") {
+      if (carry === "sack" || carry === "sheaf") this.emit(itemTris(carry), child(torso, [0.16, 0.62, -0.02], rz(-0.3)));
+      else if (carry === "jar") this.emit(itemTris(carry), child(torso, [0, 0.98, 0], I3()));
+      else this.emit(itemTris(carry), child(torso, [0, carry === "barrel" ? 0.25 : 0.2, 0.36], I3()));
+    }
+    const tool = act === "walk" ? hold : hold !== "none" ? hold : act === "hoe" ? "hoe" : act === "scythe" ? "scythe" : act === "fish" ? "rod" : act === "pick" ? "none" : act === "mend" ? "net" : act === "lean" ? "crook" : "none";
+    if (tool !== "none") {
+      const hand = child(eR, [0, -0.3, 0.02], I3());
+      if (tool === "rod") this.emit(itemTris("rod"), { m: mm(root.m, rx(-0.5)), t: hand.t });
+      else if (tool === "net") this.emit(itemTris("net"), child(torso, [0, -0.38, 0.42], I3()));
+      else if (tool === "crook") this.emit(itemTris("crook"), { m: mm(root.m, rx(-1.45)), t: hand.t });
+      else this.emit(itemTris(tool), { m: hand.m, t: hand.t } as F, true);
+    }
+    if (act === "pick" && !p.walking) this.emit(itemTris(s.carry === "veg" ? "veg" : "grapes"), child(eL, [0, -0.3, 0.12], I3()));
+    if (act === "fish") { // the line, from the rod's tip down to the water
+      const tip = [hand0(eR)[0] + Math.sin(p.yaw) * 2.3, eR.t[1] + 1.2, hand0(eR)[2] + Math.cos(p.yaw) * 2.3], end = [tip[0]! + Math.sin(p.yaw) * 1.5, -0.05, tip[2]! + Math.cos(p.yaw) * 1.5];
+      this.line(tip, end, [0.92, 0.9, 0.84]);
+    }
+  }
+
+  // ── animals ──
+  private graze(a: Animal, dt: number) {
+    a.t -= dt;
+    if (a.state === "walk") {
+      const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz), sp = a.kind === "hen" ? 0.6 : 0.45;
+      if (d < 0.15) { a.state = "graze"; a.t = 4 + rnd() * 10; }
+      else { a.x += (dx / d) * sp * dt; a.z += (dz / d) * sp * dt; a.yaw += angDiff(Math.atan2(dx, dz), a.yaw) * Math.min(1, dt * 5); a.ph += dt * 7; }
+      // keep a little apart from the others
+      for (const o of this.animals) if (o !== a && Math.abs(o.x - a.x) < 0.7 && Math.abs(o.z - a.z) < 0.7) { const e = Math.hypot(o.x - a.x, o.z - a.z) || 1; a.x -= ((o.x - a.x) / e) * 0.3 * dt; a.z -= ((o.z - a.z) / e) * 0.3 * dt; }
+      a.y += (this.heightAt(a.x, a.z) - a.y) * Math.min(1, dt * 10);
+    } else if (a.t <= 0) {
+      if (rnd() < 0.3 && a.state === "graze") { a.state = "look"; a.t = 2 + rnd() * 3; }
+      else {
+        const r = a.kind === "hen" ? 3 : 7, P = a.pen;
+        a.tx = Math.max(P.x0 + 0.6, Math.min(P.x1 - 0.6, a.x + (rnd() - 0.5) * r)); a.tz = Math.max(P.z0 + 0.6, Math.min(P.z1 - 0.6, a.z + (rnd() - 0.5) * r));
+        a.state = "walk";
+      }
+    }
+  }
+  private drawAnimal(a: Animal) {
+    const s = a.s, root: F = { m: mm(ry(a.yaw), [s, 0, 0, 0, s, 0, 0, 0, s]), t: [a.x, a.y, a.z] }, P = a.parts, hen = a.kind === "hen";
+    const walk = a.state === "walk", sw = walk ? Math.sin(a.ph) * 0.45 : 0;
+    this.emit(P.body, root);
+    const headDown = a.state === "graze" ? (hen ? 0.9 + 0.5 * Math.max(0, Math.sin(this.t * 6 + a.ph)) : 1.0) : a.state === "look" ? -0.2 : 0.2;
+    const neck: V3 = hen ? [0, 0.38, 0.1] : a.kind === "goat" ? [0, 0.72, 0.38] : [0, 0.68, 0.4];
+    this.emit(P.head, child(root, neck, rx(headDown + (a.state === "graze" && !hen ? 0.1 * Math.sin(this.t * 2 + a.ph) : 0))));
+    const legs: [number, number][] = hen ? [[-0.04, 0], [0.04, 0]] : [[-0.14, 0.3], [0.14, 0.3], [-0.14, -0.3], [0.14, -0.3]];
+    legs.forEach(([lx, lz], i) => this.emit(P.leg, child(root, [lx, hen ? 0.15 : a.kind === "goat" ? 0.48 : 0.42, lz], rx((i % 2 ? 1 : -1) * (i < 2 ? 1 : -1) * sw))));
+  }
+
+  // ── output ──
+  private grow(k: number) { if (this.n + k > this.buf.length) { const b = new Float32Array(Math.ceil((this.n + k) * 1.5)); b.set(this.buf.subarray(0, this.n)); this.buf = b; } }
+  private emit(tris: number[], f: F, flip = false) {
+    this.grow((tris.length / 6) * 7);
+    const m = f.m, b = this.buf;
+    for (let i = 0; i < tris.length; i += 6) {
+      const x = flip ? tris[i]! : tris[i]!, y = tris[i + 1]!, z = tris[i + 2]!;
+      b[this.n++] = f.t[0] + m[0]! * x + m[3]! * y + m[6]! * z; b[this.n++] = f.t[1] + m[1]! * x + m[4]! * y + m[7]! * z; b[this.n++] = f.t[2] + m[2]! * x + m[5]! * y + m[8]! * z;
+      b[this.n++] = tris[i + 3]!; b[this.n++] = tris[i + 4]!; b[this.n++] = tris[i + 5]!; b[this.n++] = 41;
+    }
+  }
+  /** a thin line as a flat strip (a fishing line) */
+  private line(a: number[], b: number[], c: RGB) {
+    const o: number[] = [], w = 0.006;
+    for (const [dx, dz] of [[w, 0], [0, w]]) for (const p of [[a[0]! - dx, a[1]!, a[2]! - dz], [a[0]! + dx, a[1]!, a[2]! + dz], [b[0]! + dx, b[1]!, b[2]! + dz], [a[0]! - dx, a[1]!, a[2]! - dz], [b[0]! + dx, b[1]!, b[2]! + dz], [b[0]! - dx, b[1]!, b[2]! - dz]]) o.push(p[0]!, p[1]!, p[2]!, c[0], c[1], c[2]);
+    this.emit(o, { m: I3(), t: [0, 0, 0] });
+  }
+}
+const hand0 = (f: F): V3 => { const o = mv(f.m, [0, -0.3, 0]); return [f.t[0] + o[0], f.t[1] + o[1], f.t[2] + o[2]]; };
+const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
