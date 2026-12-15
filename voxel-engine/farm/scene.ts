@@ -92,6 +92,9 @@ export type GameHost = {
   mode(): "walk" | "orbit";
   /** on a bike */
   riding(): boolean;
+  /** sail on to another scene (an island of a chain): the world is built afresh for it, the player put at `at`
+   * (that scene's coordinates) and its game started; this game is dropped (save first) */
+  travel?(next: Scene, at: { x: number; y: number; z: number; yaw: number }): void;
 };
 /** a game: called by the viewer every frame and on every tap; draws its own moving things as world meshes */
 export type Game = {

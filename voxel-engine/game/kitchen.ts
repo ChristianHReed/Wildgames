@@ -28,8 +28,8 @@ export class Kitchen {
     if (press) this.spots.push(at("press", (press.x0 + press.x1) / 2, (press.z0 + press.z1) / 2));
   }
   kinds(): Kind[] {
-    const make: Record<Station, () => ReturnType<typeof breadOven>> = { oven: breadOven, pot: stewPot, quern, press: olivePress };
-    return this.spots.map((s) => ({ name: s.at === "pot" ? "stew-pot" : s.at, parts: make[s.at](), at: [{ x: s.x, y: s.y, z: s.z, yaw: s.yaw }] }));
+    const make: Partial<Record<Station, () => ReturnType<typeof breadOven>>> = { oven: breadOven, pot: stewPot, quern, press: olivePress };
+    return this.spots.filter((s) => make[s.at]).map((s) => ({ name: s.at === "pot" ? "stew-pot" : s.at, parts: make[s.at]!(), at: [{ x: s.x, y: s.y, z: s.z, yaw: s.yaw }] }));
   }
   /** the station within reach of (x, z) */
   near(x: number, z: number, reach = 2.0) {
@@ -72,7 +72,7 @@ export class Kitchen {
         if (j) { cooking(t, j.r.out, j.t / j.r.secs); add(0.62, 0.845, 0.6); puffs(t, time * 0.6, 4, [0.62, 0.6, 0.58]); add(0, 1.8, 0.43); }
       } else if (s.at === "press") { // the millstone rolls round the basin while olives are pressed
         put(WHEEL, s.x, s.y, s.z, s.yaw + (j ? j.t * 0.9 : 0.6), out);
-      } else { // the mill's handle: it goes round while grinding
+      } else if (s.at === "quern") { // the mill's handle: it goes round while grinding
         const a = j ? j.t * 4 : 0;
         t.cylinder("y", Math.cos(a) * 0.2, 0.92, Math.sin(a) * 0.2, 0.026, 0.19, 6, K.wood); add(0, 0, 0);
       }

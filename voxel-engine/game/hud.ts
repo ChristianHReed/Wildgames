@@ -11,8 +11,8 @@ const CSS = `
 #g-hunger i{display:block;width:110px;height:9px;border-radius:5px;background:#fff3;overflow:hidden}
 #g-hunger b{display:block;height:100%;background:linear-gradient(90deg,#f0a04a,#f5d16a);border-radius:5px;transition:width .4s}
 #g-hunger.low b{background:#e5533b}#g-hunger.low{animation:gpulse 1.2s infinite}
-#help{top:calc(46px + env(safe-area-inset-top,0px))!important}
-#g-jobs{position:fixed;left:50%;top:calc(84px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;gap:6px;pointer-events:none}
+#help{top:calc(76px + env(safe-area-inset-top,0px))!important}
+#g-jobs{position:fixed;left:50%;top:calc(110px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;gap:6px;pointer-events:none}
 #g-jobs span{font:600 13px system-ui,sans-serif;color:#fff;background:#0009;padding:4px 9px;border-radius:12px}
 .g-btn{position:fixed;right:14px;width:86px;height:86px;border-radius:50%;border:3px solid #fff;background:#1d4f5ccc;color:#fff;font:700 12px system-ui,sans-serif;display:none;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;padding:4px;box-shadow:0 3px 10px #0005;touch-action:none;-webkit-tap-highlight-color:transparent}
 .g-btn b{font-size:30px;line-height:1.05}
@@ -22,6 +22,8 @@ const CSS = `
 body:not(.touchy) #g-act{bottom:calc(30px + env(safe-area-inset-bottom,0px))}
 body:not(.touchy) #g-act2{bottom:calc(38px + env(safe-area-inset-bottom,0px))}
 #g-bag{position:fixed;right:10px;top:calc(98px + env(safe-area-inset-top,0px))}
+#g-coins{position:fixed;left:50%;top:calc(44px + env(safe-area-inset-top,0px));transform:translateX(-50%);font:700 14px system-ui,sans-serif;color:#ffe9a8;background:#0008;padding:4px 11px;border-radius:12px;pointer-events:none}
+#g-coins.pop{animation:gcoin .5s}@keyframes gcoin{40%{transform:translateX(-50%) scale(1.25)}}
 #cam{top:calc(186px + env(safe-area-inset-top,0px))}
 body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
 #g-say{position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);font:700 20px system-ui,sans-serif;color:#fff;text-shadow:0 2px 6px #000a;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap}
@@ -72,6 +74,7 @@ export class Hud {
     mk("g-tug");
     mk("g-hunger", "div", "🍽 <i><b style='width:100%'></b></i>");
     mk("g-jobs");
+    mk("g-coins", "div", "🪙 0");
     mk("g-say");
     mk("g-catch");
     mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>");
@@ -119,6 +122,12 @@ export class Hud {
   hunger(v: number) {
     const h = this.el["g-hunger"]!; (h.querySelector("b") as HTMLElement).style.width = `${Math.max(0, Math.min(100, v))}%`;
     h.classList.toggle("low", v < 25);
+  }
+  /** the purse */
+  coins(n: number) {
+    const c = this.el["g-coins"]!, t = `🪙 ${Math.floor(n)}`;
+    if (c.textContent === t) return;
+    c.textContent = t; c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop");
   }
   jobs(list: { icon: string; name: string; left: number }[]) {
     const html = list.map((j) => `<span>${j.icon} ${j.name} ${Math.ceil(j.left)}s</span>`).join("");

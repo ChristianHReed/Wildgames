@@ -13,7 +13,17 @@ const FLOAT = 1.32, SWIM = 2.2, SWIM_FAST = 3.4;
 const SWIM_OUT = 80;
 const DIRS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)] as const);
 
+/**
+ * Solid things that are not in the world's grid and may move (a boat's deck and sides): solid at a point, and the
+ * top of what is solid there (to stand on it exactly). The game sets it (game/deck.ts).
+ */
+export type Extra = { solid(x: number, y: number, z: number): boolean; top(x: number, y: number, z: number): number | null };
+
 export class Player {
+  /** solid things outside the grid (boat decks), or null */
+  extra: Extra | null = null;
+  /** standing on something of `extra`'s (a deck), so past the edge of the world is fine */
+  onExtra = false;
   x: number; y: number; z: number; vy = 0; yaw: number; pitch = 0; grounded = false;
   /** afloat in water too deep to stand in */
   swimming = false;
@@ -44,16 +54,17 @@ export class Player {
   get body() { return { x: this.x, y: this.y, z: this.z, r: R, h: H }; }
 
   /** body (above step height) touching anything solid? */
+  private solid(x: number, y: number, z: number) { return this.w.solid(x, y, z) || (!!this.extra && this.extra.solid(x, y, z)); }
   private hits(x: number, y: number, z: number) {
     for (const h of [this.step + 0.04, 0.9, 1.4, H - 0.02]) {
-      if (this.w.solid(x, y + h, z)) return true;
-      for (const [dx, dz] of DIRS) if (this.w.solid(x + dx * R, y + h, z + dz * R)) return true;
+      if (this.solid(x, y + h, z)) return true;
+      for (const [dx, dz] of DIRS) if (this.solid(x + dx * R, y + h, z + dz * R)) return true;
     }
     return false;
   }
   private feet(x: number, y: number, z: number) {
-    if (this.w.solid(x, y, z)) return true;
-    for (let i = 0; i < 8; i += 2) if (this.w.solid(x + DIRS[i]![0] * R * 0.7, y, z + DIRS[i]![1] * R * 0.7)) return true;
+    if (this.solid(x, y, z)) return true;
+    for (let i = 0; i < 8; i += 2) if (this.solid(x + DIRS[i]![0] * R * 0.7, y, z + DIRS[i]![1] * R * 0.7)) return true;
     return false;
   }
   /**
@@ -65,14 +76,24 @@ export class Player {
     const u = this.w.u;
     for (let t = 0; t < 8; t++) {
       if (!this.feet(this.x, y, this.z)) return y;
+      const e = this.extraTop(y);
+      if (e !== null && !this.feet(this.x, e, this.z)) return e; // a deck: its exact top, not the grid's
       y = W0[1] + (Math.floor((y - W0[1]) / u + 1e-6) + 1) * u;
     }
     return null;
   }
+  /** the highest top of `extra` under the feet at height y (centre and four sides) */
+  private extraTop(y: number) {
+    if (!this.extra) return null;
+    let best: number | null = null;
+    const pts = [[0, 0], ...[0, 2, 4, 6].map((i) => [DIRS[i]![0] * R * 0.7, DIRS[i]![1] * R * 0.7])];
+    for (const [dx, dz] of pts) { const t = this.extra.top(this.x + dx!, y, this.z + dz!); if (t !== null && (best === null || t > best)) best = t; }
+    return best;
+  }
   /** walk one axis; climb a ledge up to `step` high when on the ground */
   private slide(nx: number, nz: number) {
     // the sea: past the edge of the world only so far
-    if (this.w.scene.sea) { const lim = this.w.scene.half + SWIM_OUT; if (Math.abs(nx) > lim || Math.abs(nz) > lim) return; }
+    if (this.w.scene.sea && !this.onExtra) { const lim = this.w.scene.half + SWIM_OUT; if (Math.abs(nx) > lim || Math.abs(nz) > lim) return; }
     if (!this.hits(nx, this.y, nz)) { this.x = nx; this.z = nz; return; }
     if (this.swimming) { // swum up to a quay, a slip or a rock: climb out if its top is in reach of the hands
       const top = this.w.scene.waterY + 1.4;
@@ -93,6 +114,7 @@ export class Player {
   /** `vel` (m/s, level) moves the body instead of the input: riding a bike */
   update(dt: number, inp: Input, vel?: readonly [number, number]) {
     dt = Math.min(dt, 1 / 20);
+    this.onExtra = !!this.extra && this.grounded && this.extra.solid(this.x, this.y - 0.05, this.z);
     // in water too deep to stand in, you float with your head out and swim (no gravity, no jumping)
     const sea = this.w.scene.sea, float = this.w.scene.waterY - FLOAT;
     this.swimming = !vel && !!sea && this.w.scene.heightAt(this.x, this.z) < float - 0.02 && this.y <= float + 0.08 && !this.feet(this.x, this.y - 0.02, this.z);
@@ -125,7 +147,7 @@ export class Player {
         const y = this.standOn(ny) ?? this.y;
         if (y > this.y) this.lag += y - this.y; // walked up onto something low: the eye follows smoothly
         this.y = y; this.vy = 0; this.grounded = true;
-      } else if (this.vy > 0 && this.w.solid(this.x, ny + H, this.z)) { this.vy = 0; }
+      } else if (this.vy > 0 && this.solid(this.x, ny + H, this.z)) { this.vy = 0; }
       else { this.y = ny; if (this.vy < -0.5) this.grounded = false; }
     }
     this.lag = Math.min(this.step, this.lag) * Math.exp(-dt * 14);
