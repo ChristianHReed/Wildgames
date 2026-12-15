@@ -21,19 +21,27 @@ export class Garden {
   private tomato = new Map<number, ReturnType<typeof tomatoPlant>>();
   mesh = new Float32Array(0); v = 0;
   private beds: { x: number; z: number; y: number }[] = [];
-  constructor(scene: Scene, r: Rect) {
-    const cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0;
+  /** beds bought later (game/property.ts): drawn by the game with the plants, not scene kinds */
+  private drawn: { x: number; z: number; y: number }[] = [];
+  constructor(private scene: Scene, r: Rect) { this.plot(r, this.beds); }
+  /** three beds side by side across a plot (tomatoes, onions, basil), and their plants */
+  private plot(r: Rect, beds: { x: number; z: number; y: number }[]) {
+    const cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, base = this.plants.length;
     const crops: Crop[] = ["Tomato", "Onion", "Basil"];
     crops.forEach((crop, b) => {
-      const x = r.x0 + (w * (b + 0.5)) / 3, y = scene.heightAt(x, cz);
-      this.beds.push({ x, z: cz, y });
+      const x = r.x0 + (w * (b + 0.5)) / 3, y = this.scene.heightAt(x, cz);
+      beds.push({ x, z: cz, y });
       const rows = crop === "Tomato" ? [0] : [-0.3, 0.3], n = crop === "Tomato" ? 5 : crop === "Onion" ? 7 : 5;
       for (const dx of rows) for (let k = 0; k < n; k++) {
         const z = cz - BED.d / 2 + 0.4 + ((BED.d - 0.8) * k) / (n - 1);
-        this.plants.push({ crop, x: x + dx, y: y + BED.soil, z, seed: 500 + b * 50 + k * 7 + Math.round(dx * 10), picked: -1e9, regrow: REGROW[crop], shown: -1 });
+        this.plants.push({ crop, x: x + dx, y: y + BED.soil, z, seed: 500 + base + b * 50 + k * 7 + Math.round(dx * 10), picked: -1e9, regrow: REGROW[crop], shown: -1 });
       }
     });
   }
+  /** a second plot, bought: its beds appear (drawn) and are ready to pick */
+  addPlot(r: Rect) { this.plot(r, this.drawn); this.dirty = true; this.bedMesh = null; }
+  private dirty = false;
+  private bedMesh: number[] | null = null;
   /** the raised beds, as scene kinds */
   kinds(): Kind[] { return [{ name: "garden-bed", parts: gardenBed(BED.w, BED.d), at: this.beds.map((b) => ({ x: b.x, y: b.y, z: b.z, yaw: 0 })) }]; }
 
@@ -42,10 +50,14 @@ export class Garden {
 
   /** rebuild the plants' mesh when any of them looks different (they grow in quarter steps) */
   update(now: number) {
-    let changed = this.v === 0;
+    let changed = this.v === 0 || this.dirty; this.dirty = false;
     for (const p of this.plants) { const s = Math.floor(this.grown(p, now) * 4); if (s !== p.shown) { p.shown = s; changed = true; } }
     if (!changed) return;
     const out: number[] = [];
+    if (this.drawn.length) {
+      if (!this.bedMesh) { const m: number[] = []; for (const b of this.drawn) for (const pt of gardenBed(BED.w, BED.d)) put(pt.tris, b.x, b.y, b.z, 0, m); this.bedMesh = m; }
+      for (let i = 0; i < this.bedMesh.length; i++) out.push(this.bedMesh[i]!);
+    }
     for (const p of this.plants) {
       const t = new Tris(), g = this.grown(p, now);
       if (p.crop === "Tomato") {

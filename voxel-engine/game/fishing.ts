@@ -98,6 +98,8 @@ export class Fishing {
     this.fishOn = null; this.progress = 0; this.misses = 0; this.tension = 0;
     buzz(8);
   }
+  /** bites come this much sooner (fishing from a boat with better gear: game/fleet.ts `bites`) */
+  quick = 1;
   /** wind the line back in (or give up on a fish) */
   stop() {
     if (this.state === "idle") return;
@@ -121,6 +123,7 @@ export class Fishing {
         this.biteAt = 2.5 + Math.random() * 4.5 - Math.min(1.5, deep * 0.5);
         const school = this.ui.fishNear?.(q[0], q[2]) ?? 1; // in a school they bite at once; far from one, slowly
         if (school > 0.25) this.biteAt *= 0.75 - 0.35 * school; else this.biteAt = this.biteAt * 2 + 6;
+        this.biteAt *= this.quick;
         this.nibbles = [0.3, 0.55, 0.8].map((f) => f * this.biteAt + (Math.random() - 0.5) * 0.4).filter(() => Math.random() < 0.75);
         this.ui.say(school > 0.25 ? "Right in the school! Wait for the tug…" : "Few fish here… (cast where they jump)", 1.8);
       }

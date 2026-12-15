@@ -4,7 +4,9 @@
  * `yaw` the engine's way: the bow lies along (cos yaw, 0, −sin yaw)). The island scene reserves these places and
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
-import type { BoatSpec } from "./boat";
+import type { Boat, BoatSpec, Cargo } from "./boat";
+import type { GameHost } from "../farm/scene";
+import type { Market } from "./economy";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 export type Layout = {
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
@@ -12,10 +14,38 @@ export type Layout = {
   moorings?: BoatSpec[]; harbour?: { x: number; z: number };
   /** the wheat fields (the scythe's harvest), for the tour's arrow */
   wheat?: Rect[];
+  /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
+   * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
+   * garden plot for sale, and where the preserving bench goes */
+  market?: Market; berth?: { x: number; z: number; yaw: number }; home?: { x: number; z: number; yaw: number };
+  plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** the olive press's plot (kept flat), and the olive trees to pick (placed as scene kinds; `seed` is plants.ts `olive`'s) */
   press?: Rect;
   olives?: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[];
+  /** more that goes on in this place, made when the game starts on it (a chain of islands: the voyage between them,
+   * the islanders at work: island/chain/) */
+  extras?: () => Extra[];
+  /** the boat you sailed in on from another island (taken once, when the game starts): you are in it, under way */
+  arrive?: () => { spec: BoatSpec; speed: number; hold: Cargo[]; crew: number; ship: boolean } | null;
+  /** which island of a chain this is (where your ship is moored is saved by it) */
+  isle?: string;
 };
+
+/** what the game lets an extra see and do */
+export type ExtraCtx = {
+  readonly host: GameHost;
+  /** in a boat, and which (or the last one) */
+  readonly seated: boolean; readonly boat: Boat;
+  /** what a boat was made from */
+  specOf(b: Boat): BoatSpec;
+  /** your own ship (bought at a market), if any */
+  ship(): Boat | null;
+  say(text: string, secs: number): void;
+  /** keep the game's state (before the world is rebuilt for another island) */
+  save(): void;
+};
+/** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
+export type Extra = { mesh: Float32Array; v: number; update(dt: number, t: number, c: ExtraCtx): void };
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
  * south-west beach with its bow to the south */
