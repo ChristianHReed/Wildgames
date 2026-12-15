@@ -81,7 +81,49 @@ export declare class Out {
  * cut into chunks passes the neighbouring chunks here, so faces pressed against a neighbour's solid cubes (the
  * chunk seams) are not meshed. Without it, everything outside the grid is open air.
  */
-export declare function faces(m: Model, boxes: Box[], out: Out, at?: Placement, alpha?: number, steps?: number, beyond?: (x: number, y: number, z: number) => boolean): void;
+export declare function faces(m: Model, boxes: Box[], out: Out, at?: Placement, alpha?: number, steps?: number, beyond?: (x: number, y: number, z: number) => boolean, shape?: Shapes): void;
+/**
+ * A cube can be drawn as a SHAPE instead: its four top corners each stand at full height, half height or down
+ * on its bottom. That covers the wedge (a slope: two corners down), the outer corner (three down), the inner
+ * corner (one down), the ridge and the saddle (two opposite), a flat cap (all down: a one-cube bump smoothed away)
+ * and the bevel (half height: the worn edge of a cliff top). The shape is worked out from the neighbours alone,
+ * so it costs no memory per cube, changes by itself when a neighbour is broken or placed, and every cube meeting
+ * at a corner agrees on its height (no cracks). Collision, picking and breaking still use the whole cube.
+ *
+ * The rule, for a corner of the top of cube (x, y, z), looking at the four columns around that corner:
+ *  - something solid one layer up in any of them: full height (a slope never digs under a higher neighbour);
+ *  - else one of them is open at y but solid at y - 1 (a step of one cube): down on the bottom, a slope;
+ *  - else one of them is open at y and y - 1 (a drop of two or more, a cliff) and `bevel`: half height;
+ *  - else full height.
+ * A code packs the four corners (2 bits each: 0 down, 1 half, 2 full) in the order (x0,z0) (x1,z0) (x1,z1)
+ * (x0,z1); all four full (170) is a plain cube.
+ */
+export declare const CUBE_CODE = 170;
+/** what a shape sampler needs: solid(x, y, z) for any cube (outside a model too), and which solid cubes may be shaped */
+export type ShapeRules = {
+    solid: (x: number, y: number, z: number) => boolean;
+    can: (x: number, y: number, z: number) => boolean;
+    /** cliff tops get a half-height bevel (default true) */
+    bevel?: boolean;
+};
+/** a model's shaped cubes: code + 1 per cube (0: a plain cube), and the code of a cube just outside it */
+export type Shapes = {
+    code: Uint8Array;
+    beyond?: (x: number, y: number, z: number) => number;
+    /** the colour of each shaped cube (set by shapeCodes) */
+    col?: Int32Array;
+};
+/** the shape code of cube (x, y, z), or CUBE_CODE when it is drawn as a plain cube (or is not one that may be shaped) */
+export declare function shapeAt(r: ShapeRules, x: number, y: number, z: number): number;
+/** the shapes of a model's cubes: only the tops of its boxes are looked at (a shaped cube always has air above) */
+export declare function shapeCodes(m: Model, boxes: Box[], r: ShapeRules): Shapes & {
+    n: number;
+};
+/**
+ * Mesh the shaped cubes (their top, and their sides open to the air), counter-clockwise from outside, in the
+ * cube's colour. Faces of plain cubes come from `faces` given the same shapes; together they close up.
+ */
+export declare function shapeFaces(m: Model, sh: Shapes, solid: (x: number, y: number, z: number) => boolean, out: Out, at?: Placement, alpha?: number, steps?: number): void;
 export type Bit = {
     x: number;
     y: number;

@@ -66,6 +66,9 @@ const invert = (m: M4): M4 => {
 /** shared by every pass: sun, sky radiance, noise, haze and the filmic curve (all lighting in linear light) */
 const LIB = `
 uniform vec3 uSun; uniform vec3 uEye; uniform float uTime; uniform float uHaze;
+// uFar: how far the view reaches (the haze is whole there, and nothing past it is drawn). uSeaY, uClear: the sea's
+// water line and how far you see through it (0: no sea)
+uniform float uFar; uniform float uSeaY; uniform float uClear;
 // uDay: 1 by day, 0 at night (the same light from the same side: the moon, dim and blue)
 uniform float uDay;
 #define SUN mix(vec3(0.55, 0.68, 1.0) * 0.16, vec3(1.0, 0.86, 0.68) * 2.7, uDay)
@@ -88,7 +91,20 @@ vec3 haze(vec3 col, vec3 p) {
   float f = 1.0 - exp(-(d * 0.0035 + d * d * 0.000035) * uHaze);
   f *= mix(1.0, 0.6, clamp(p.y / 30.0, 0.0, 1.0));
   vec3 hc = sky(vec3(dir.x, max(dir.y, 0.02) * 0.3, dir.z)) * 0.95;
-  return mix(col, hc, clamp(f, 0.0, 0.9));
+  return mix(col, hc, max(clamp(f, 0.0, 0.9), smoothstep(uFar * 0.7, uFar, d)));
+}
+/**
+ * Seen through the sea: light is lost along the way through the water and with depth (red first), and what lies
+ * deeper or further fades into the colour of deep water. Near an island the bed shows clear and turquoise; out in
+ * open water it is gone within a few metres.
+ */
+vec3 underwater(vec3 col, vec3 p) {
+  if (uClear <= 0.0 || p.y >= uSeaY) return col;
+  vec3 v = p - uEye; float d = length(v), depth = uSeaY - p.y;
+  float path = uEye.y > uSeaY ? d * depth / max(uEye.y - p.y, 1e-3) : d; // (the part of the sight line under water)
+  float k = (path + depth * 0.7) / uClear;
+  col *= exp(-vec3(1.1, 0.32, 0.24) * k);
+  return mix(col, vec3(0.004, 0.085, 0.10) * mix(0.06, 1.0, uDay), 1.0 - exp(-k * 1.3));
 }
 vec3 filmic(vec3 x) { float l = dot(x, vec3(0.2126, 0.7152, 0.0722)); x = max(mix(vec3(l), x, 0.96), 0.0) * 0.56 * mix(2.2, 1.0, uDay); return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
@@ -177,7 +193,7 @@ void main(){
   vec3 bounce = vec3(0.32, 0.27, 0.18) * (0.5 - 0.5 * n.y);
   vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
   if (all(lessThan(abs(vCol.rgb - LAMP), vec3(0.003)))) lit = vec3(1.0, 0.78, 0.45) * mix(1.4, 2.0, uDay); // lamp glass glows
-  o = vec4(toScreen(haze(lit, vW)), vCol.a);
+  o = vec4(toScreen(haze(underwater(lit, vW), vW)), vCol.a);
 }`;
 const SVS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
@@ -238,7 +254,7 @@ void main(){
   if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0;
   vec3 body = vec3(0.004, 0.19, 0.17) * (0.45 + 0.55 * sh) * mix(0.06, 1.0, uDay);
   vec3 col = mix(body, sky(r) * 0.9, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
-  float alpha = mix(0.7, 0.96, fres);
+  float alpha = mix(uClear > 0.0 ? 0.4 : 0.7, 0.96, fres); // (over a sea the bed beneath carries the depth: see underwater())
   if (flow > 0.05) { // running water: white streaks that slide down (sides) or along (tops)
     vec2 sq = fn.y < 0.5 ? vec2(dot(vW.xz, fn.zx * vec2(1.0, -1.0)) * 9.0, vW.y * 2.5 + t * 3.5) : q * 6.0 + t * vec2(0.9, 0.6);
     float foam = smoothstep(0.55, 0.9, vnoise(sq) * 0.7 + vnoise(sq * 2.3) * 0.5);
@@ -352,13 +368,21 @@ export function start(S: Scene) {
   let shadowDirty = true;
   // ── detail by distance: every 25 ft (7.62 m) from the player the voxels get 25% bigger (lod.ts; ?lod=0 turns it off)
   const lodOn = q.get("lod") !== "0";
+  /** chunks this close (m) keep full detail before the first ring (Scene.detail, ?detail=) */
+  const detailNear = Number(q.get("detail") ?? S.detail ?? 12);
+  /** how far the walking view reaches (Scene.view, ?view=): the haze is whole there and chunks past it are not drawn */
+  const viewFar = Number(q.get("view") ?? S.view ?? 320);
+  /** chunks wholly below this are under so much water that nothing of them shows from above it (not drawn) */
+  const deepCut = S.sea ? S.waterY - 4 * (S.sea.clear ?? 9) : null;
+  let culledFar = 0;
   /** where the rings are measured from: the player (walking) or the eye (overview) */
   let lodAt = [S.spawn.x, S.spawn.z];
   const ringOf = (ch: Chunk, was: number) => {
     if (!lodOn) return 0;
     const x0 = ch.m.ox, z0 = ch.m.oz, s = world.CN * world.u;
     // (no coarser than ~1 m cells: past that a big world's far hills and houses melt into blobs)
-    return Math.min(Math.floor(Math.log(1.0 / world.u) / Math.log(GROW) + 1e-6), ringFor(Math.hypot(Math.max(x0 - lodAt[0]!, 0, lodAt[0]! - x0 - s), Math.max(z0 - lodAt[1]!, 0, lodAt[1]! - z0 - s)), was));
+    // (full detail out to `detailNear` metres, then a ring every 25 ft)
+    return Math.min(Math.floor(Math.log(1.0 / world.u) / Math.log(GROW) + 1e-6), ringFor(Math.max(0, Math.hypot(Math.max(x0 - lodAt[0]!, 0, lodAt[0]! - x0 - s), Math.max(z0 - lodAt[1]!, 0, lodAt[1]! - z0 - s)) - detailNear), was));
   };
   /** draw a chunk at ring L */
   const show = (ch: Chunk, d: Draw, L: number) => {
@@ -424,11 +448,19 @@ export function start(S: Scene) {
   const seaDraw = makeDraw(new Float32Array(0), []), seaFloorDraw = makeDraw(new Float32Array(0), []);
   if (S.sea) {
     const R = 1400, y = S.waterY, H = S.half, f = S.sea.floor, fy = S.sea.floorY, v: number[] = [], g: number[] = [];
-    const quad = (o: number[], x0: number, z0: number, x1: number, z1: number, yy: number, c: readonly number[]) => {
-      for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z0], [x1, z1], [x0, z1]] as const) o.push(x, yy, z, c[0]!, c[1]!, c[2]!, 1);
+    const quad = (o: number[], x0: number, z0: number, x1: number, z1: number, yy: number | ((x: number, z: number) => number), c: readonly number[]) => {
+      for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z0], [x1, z1], [x0, z1]] as const) o.push(x, typeof yy === "number" ? yy : yy(x, z), z, c[0]!, c[1]!, c[2]!, 1);
     };
     quad(v, -R, -R, R, R, y, [0.5, 1, 0.5]); // (the water shader reads the face normal from the colour: straight up)
-    quad(g, -R, -R, R, -H, fy, f); quad(g, -R, H, R, R, fy, f); quad(g, -R, -H, -H, H, fy, f); quad(g, H, -H, R, H, fy, f);
+    // the sea bed past the edge of the world: it carries on from the world's edge and falls away to the deep over a
+    // shelf (a grid of ~8 m squares), then lies flat out to the horizon. The water hides it as it gets deeper
+    const deep = y - (S.sea.deep ?? 40), shelf = S.sea.shelf ?? 160, n = Math.ceil(H / 8), st = H / n, E = H + Math.ceil(shelf / st) * st;
+    const bed = (x: number, z: number) => { const e = Math.min(1, Math.max(0, (Math.max(Math.abs(x), Math.abs(z)) - H) / shelf)); return fy + (deep - fy) * e * e * (3 - 2 * e); };
+    for (let x0 = -E; x0 < E - 1e-6; x0 += st) for (let z0 = -E; z0 < E - 1e-6; z0 += st) {
+      if (x0 >= -H - 1e-6 && x0 + st <= H + 1e-6 && z0 >= -H - 1e-6 && z0 + st <= H + 1e-6) continue; // (the world's own ground)
+      quad(g, x0, z0, x0 + st, z0 + st, bed, f);
+    }
+    quad(g, -R, -R, R, -E, deep, f); quad(g, -R, E, R, R, deep, f); quad(g, -R, -E, -E, E, deep, f); quad(g, E, -E, R, E, deep, f);
     setMesh(seaDraw, new Float32Array(v)); setMesh(seaFloorDraw, new Float32Array(g));
   }
   // things that float: where the sea is kept out of them (depth only, drawn just before the sea)
@@ -571,7 +603,7 @@ export function start(S: Scene) {
     let eye: number[], vp: M4;
     if (mode === "walk") {
       eye = third ? camEye : player.eye; const d = player.dir;
-      vp = mul(persp(FOVY, w / h, 0.05, 400), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
+      vp = mul(persp(FOVY, w / h, 0.05, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else {
       eye = [cam.tx + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, Math.sin(cam.pitch) * cam.dist, cam.tz + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
       vp = mul(persp(0.9, w / h, 0.2, 1600), lookAt(eye, [cam.tx, 1, cam.tz]));
@@ -582,6 +614,7 @@ export function start(S: Scene) {
       const U = (n: string) => gl.getUniformLocation(prog, n);
       gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (mode === "orbit" ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
       gl.uniform1f(U("uDay"), day);
+      gl.uniform1f(U("uFar"), mode === "walk" ? viewFar : 1e6); gl.uniform1f(U("uSeaY"), S.waterY); gl.uniform1f(U("uClear"), S.sea ? S.sea.clear ?? 9 : 0);
       return U;
     };
     // sky first, behind everything
@@ -599,13 +632,15 @@ export function start(S: Scene) {
     pickLights(eye);
     gl.uniform4fv(U("uLP"), LP); gl.uniform3fv(U("uLB0"), LB0); gl.uniform3fv(U("uLB1"), LB1); gl.uniform1i(U("uNL"), nLights);
     // chunks in view, nearest first: what is drawn first hides what is behind it before its (costly) pixels run
-    visible = 0; hiddenCount = 0;
+    visible = 0; hiddenCount = 0; culledFar = 0;
     const list: { d: Draw; k: number }[] = [];
     for (const d of draws.values()) {
       if (!d.count) continue;
       if (!inView(vp, d.box)) { d.hidden = false; continue; } // comes back into view drawn, never missing
       const b = d.box, dx = Math.max(b[0]! - eye[0]!, 0, eye[0]! - b[3]!), dy = Math.max(b[1]! - eye[1]!, 0, eye[1]! - b[4]!), dz = Math.max(b[2]! - eye[2]!, 0, eye[2]! - b[5]!);
       const k = dx * dx + dy * dy + dz * dz;
+      if (mode === "walk" && k > viewFar * viewFar) { d.hidden = false; culledFar++; continue; } // past the view (all haze there)
+      if (deepCut !== null && eye[1]! > S.waterY && b[4]! < deepCut) { d.hidden = false; culledFar++; continue; } // under deep water, seen from above it: all deep-water colour
       if (d.q && gl.getQueryParameter(d.q, gl.QUERY_RESULT_AVAILABLE)) { d.hidden = !gl.getQueryParameter(d.q, gl.QUERY_RESULT); d.qq = d.q; d.q = null; }
       if (k < 1) d.hidden = false; // the eye is in (or right next to) its box
       list.push({ d, k });
@@ -976,7 +1011,7 @@ export function start(S: Scene) {
     }
     let st: AvatarState = {
       act: riding ? "ride" : player.swimming ? "swim" : !player.grounded && Math.abs(player.vy) > 0.5 ? "air" : gaitSpeed > 0.25 ? "walk" : "stand",
-      x: player.x, y: player.y, z: player.z, yaw: faceYaw, speed: gaitSpeed, run: inp.run, vy: player.vy, look: player.pitch,
+      x: player.x, y: player.footY, z: player.z, yaw: faceYaw, speed: gaitSpeed, run: inp.run, vy: player.vy, look: player.pitch,
       bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
       tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" },
     };
@@ -984,7 +1019,7 @@ export function start(S: Scene) {
     avatar.update(st, dt);
     setMesh(charDraw, avatar.mesh);
     // a soft round shadow on the ground under the feet (not afloat, not in a boat)
-    const g = player.grounded || riding ? player.y : null;
+    const g = player.grounded || riding ? player.footY : null;
     if (g !== null && !st.frame && st.act !== "swim") {
       const b: number[] = [], n = 14, cx = player.x, cz = player.z, y = g + 0.012;
       for (let i = 0; i < n; i++) {
@@ -1071,7 +1106,7 @@ export function start(S: Scene) {
     const s = world.stats();
     let coarse = 0, far = 0, drawn = 0;
     for (const d of draws.values()) { drawn += d.count / 3; if (d.lv) { coarse++; far = Math.max(far, d.lv); } }
-    hud.textContent = `${s.chunks} chunks · ${Math.round(drawn).toLocaleString()} tris drawn of ${Math.round(s.tris).toLocaleString()} full (${Math.round(visible).toLocaleString()} in view${hiddenCount ? `, ${hiddenCount} chunks hidden` : ""}) · ` +
+    hud.textContent = `${s.chunks} chunks · ${Math.round(drawn).toLocaleString()} tris drawn of ${Math.round(s.tris).toLocaleString()} full (${Math.round(visible).toLocaleString()} in view${hiddenCount ? `, ${hiddenCount} chunks hidden` : ""}${culledFar ? `, ${culledFar} past the view` : ""}) · ` +
       (lodOn ? `${coarse} chunks coarser, up to ${(cellOf(world.u, far) * 100).toFixed(0)} cm · ` : "detail rings off · ") + `${S.label} ${(world.CN * world.u * world.nc).toFixed(0)} m · grid ${s.floorCm} cm · built in ${(s.buildMs / 1000).toFixed(1)} s${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
     requestAnimationFrame(loop);
   };

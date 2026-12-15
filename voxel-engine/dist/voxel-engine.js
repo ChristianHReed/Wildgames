@@ -254,7 +254,7 @@ var Out = class {
 var quadBuf = new Array(12).fill(0);
 var scratch = { buf: new Int32Array(1 << 14) };
 var HERE = { x: 0, y: 0, z: 0, yaw: 0 };
-function faces(m, boxes, out, at = HERE, alpha = 1, steps = 7, beyond) {
+function faces(m, boxes, out, at = HERE, alpha = 1, steps = 7, beyond, shape) {
   const { nx, ny, nz, u } = m, sc = at.scale ?? 1;
   const air = outside(fillOcc(m, boxes), nx, ny, nz), c = Math.cos(at.yaw), sn = Math.sin(at.yaw);
   const place2 = (k, X, Y, Z) => {
@@ -278,11 +278,25 @@ function faces(m, boxes, out, at = HERE, alpha = 1, steps = 7, beyond) {
       const layer = plus ? hi[ax] : lo[ax], key = f * 4096 + layer;
       probe[ax] = plus ? hi[ax] : lo[ax] - 1;
       let list;
+      const own = plus ? -1 : 1, side = ax === 1 ? -1 : SIDE_OF[ax * 2 + (plus ? 1 : 0)];
       for (let b = lo[pb]; b < hi[pb]; b++) for (let a = lo[pa]; a < hi[pa]; a++) {
         probe[pa] = a;
         probe[pb] = b;
         const px = probe[0], py = probe[1], pz = probe[2];
-        const ex = px < 0 || py < 0 || pz < 0 || px >= nx || py >= ny || pz >= nz ? !beyond || !beyond(px, py, pz) : air[(py * nz + pz) * nx + px] === 1;
+        const inside = !(px < 0 || py < 0 || pz < 0 || px >= nx || py >= ny || pz >= nz);
+        let ex = inside ? air[(py * nz + pz) * nx + px] === 1 : !beyond || !beyond(px, py, pz);
+        if (shape) {
+          if (!(ax === 1 && !plus)) {
+            probe[ax] += own;
+            const oc = shape.code[(probe[1] * nz + probe[2]) * nx + probe[0]];
+            probe[ax] -= own;
+            if (oc) continue;
+          }
+          if (!ex && side >= 0) {
+            const k = inside ? shape.code[(py * nz + pz) * nx + px] : shape.beyond ? shape.beyond(px, py, pz) : 0;
+            if (k && sideLow(k - 1, side)) ex = true;
+          }
+        }
         if (!ex) continue;
         if (!list) {
           list = planes.get(key);
@@ -325,6 +339,106 @@ function faces(m, boxes, out, at = HERE, alpha = 1, steps = 7, beyond) {
       }
       const [cr, cg, cb] = decode(k, steps);
       out.quad(quadBuf, cr, cg, cb, alpha);
+    }
+  }
+}
+var CUBE_CODE = 170;
+var SIDE_OF = [1, 0, -1, -1, 3, 2];
+var SIDE_CORNERS = [[0, 3], [1, 2], [0, 1], [3, 2]];
+var sideLow = (code, side) => (code >> SIDE_CORNERS[side][0] * 2 & 3) < 2 || (code >> SIDE_CORNERS[side][1] * 2 & 3) < 2;
+var CORNER_XZ = [[0, 0], [1, 0], [1, 1], [0, 1]];
+function cornerLevel(r, X, y, Z) {
+  let lvl = 2;
+  for (let n = 0; n < 4; n++) {
+    const x = X - 1 + (n & 1), z = Z - 1 + (n >> 1);
+    if (r.solid(x, y + 1, z)) return 2;
+    if (!r.solid(x, y, z)) lvl = Math.min(lvl, r.solid(x, y - 1, z) ? 0 : r.bevel === false ? 2 : 1);
+  }
+  return lvl;
+}
+function shapeAt(r, x, y, z) {
+  if (!r.solid(x, y, z) || r.solid(x, y + 1, z) || !r.can(x, y, z)) return CUBE_CODE;
+  let code = 0;
+  for (let k = 0; k < 4; k++) code |= cornerLevel(r, x + CORNER_XZ[k][0], y, z + CORNER_XZ[k][1]) << k * 2;
+  return code;
+}
+function shapeCodes(m, boxes, r) {
+  const { nx, ny, nz } = m, code = new Uint8Array(nx * ny * nz);
+  let n = 0, col;
+  for (const b of boxes) {
+    const y = b.y1 - 1;
+    for (let z = b.z0; z < b.z1; z++) for (let x = b.x0; x < b.x1; x++) {
+      const k = shapeAt(r, x, y, z);
+      if (k === CUBE_CODE) continue;
+      const i = (y * nz + z) * nx + x;
+      code[i] = k + 1;
+      n++;
+      (col ?? (col = new Int32Array(code.length)))[i] = b.c;
+    }
+  }
+  return { code, n, col };
+}
+function shapeFaces(m, sh, solid, out, at = HERE, alpha = 1, steps = 7) {
+  const { nx, ny, nz, u } = m, sc = at.scale ?? 1, c = Math.cos(at.yaw), sn = Math.sin(at.yaw), code = sh.code;
+  const P = new Float32Array(15), topDone = new Uint8Array(code.length);
+  const put = (i, X, Y, Z) => {
+    const lx = (m.ox + X * u) * sc, lz = (m.oz + Z * u) * sc;
+    P[i * 3] = at.x + lx * c + lz * sn;
+    P[i * 3 + 1] = at.y + (m.oy + Y * u) * sc;
+    P[i * 3 + 2] = at.z - lx * sn + lz * c;
+  };
+  const tri = (a, b, d, fx, fy, fz, r, g, bl) => {
+    const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+    const vx = P[d * 3] - P[a * 3], vy = P[d * 3 + 1] - P[a * 3 + 1], vz = P[d * 3 + 2] - P[a * 3 + 2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (cx * cx + cy * cy + cz * cz < 1e-14) return;
+    const wx = fx * c + fz * sn, wz = -fx * sn + fz * c;
+    if (cx * wx + cy * fy + cz * wz < 0) {
+      const t = b;
+      b = d;
+      d = t;
+    }
+    out.ensure(21);
+    for (const v of [a, b, d]) out.vert(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], r, g, bl, alpha);
+  };
+  for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
+    const k0 = code[(y * nz + z) * nx + x];
+    if (!k0) continue;
+    const k = k0 - 1, h = [k & 3, k >> 2 & 3, k >> 4 & 3, k >> 6 & 3];
+    const [r, g, bl] = decode(sh.col[(y * nz + z) * nx + x], steps);
+    const i0 = (y * nz + z) * nx + x;
+    if (!topDone[i0]) {
+      let x1 = x + 1, z1 = z + 1;
+      const same = (j) => code[j] === k0 && sh.col[j] === sh.col[i0] && !topDone[j];
+      if (h[0] === h[1] && h[3] === h[2]) {
+        while (x1 < nx && same(i0 + x1 - x)) topDone[i0 + x1 - x] = 1, x1++;
+      } else if (h[0] === h[3] && h[1] === h[2]) {
+        while (z1 < nz && same(i0 + (z1 - z) * nx)) topDone[i0 + (z1 - z) * nx] = 1, z1++;
+      }
+      const xs = [x, x1, x1, x], zs = [z, z, z1, z1];
+      for (let i = 0; i < 4; i++) put(i, xs[i], y + h[i] / 2, zs[i]);
+      const d02 = h[0] === h[2], d13 = h[1] === h[3];
+      const use13 = d13 && (!d02 || h[1] >= h[0]);
+      if (use13) {
+        tri(0, 1, 3, 0, 1, 0, r, g, bl);
+        tri(1, 2, 3, 0, 1, 0, r, g, bl);
+      } else {
+        tri(0, 1, 2, 0, 1, 0, r, g, bl);
+        tri(0, 2, 3, 0, 1, 0, r, g, bl);
+      }
+    }
+    for (let s = 0; s < 4; s++) {
+      const [ca, cb] = SIDE_CORNERS[s], ha = h[ca], hb = h[cb];
+      if (!ha && !hb) continue;
+      const dx = s === 0 ? -1 : s === 1 ? 1 : 0, dz = s === 2 ? -1 : s === 3 ? 1 : 0;
+      if (solid(x + dx, y, z + dz)) continue;
+      const ax = x + CORNER_XZ[ca][0], az = z + CORNER_XZ[ca][1], bx = x + CORNER_XZ[cb][0], bz = z + CORNER_XZ[cb][1];
+      put(0, ax, y, az);
+      put(1, bx, y, bz);
+      put(2, bx, y + hb / 2, bz);
+      put(3, ax, y + ha / 2, az);
+      if (hb) tri(0, 1, 2, dx, 0, dz, r, g, bl);
+      if (ha) tri(0, 2, 3, dx, 0, dz, r, g, bl);
     }
   }
 }
@@ -1537,6 +1651,7 @@ var Chunks = class {
 };
 export {
   Breakable,
+  CUBE_CODE,
   Chunks,
   Debris,
   Out,
@@ -1553,6 +1668,9 @@ export {
   fromCells,
   place,
   prepare,
+  shapeAt,
+  shapeCodes,
+  shapeFaces,
   shellOf,
   split,
   toLocal,

@@ -214,7 +214,7 @@ const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
  * cut into chunks passes the neighbouring chunks here, so faces pressed against a neighbour's solid cubes (the
  * chunk seams) are not meshed. Without it, everything outside the grid is open air.
  */
-export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, alpha = 1, steps = 7, beyond?: (x: number, y: number, z: number) => boolean) {
+export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, alpha = 1, steps = 7, beyond?: (x: number, y: number, z: number) => boolean, shape?: Shapes) {
   const { nx, ny, nz, u } = m, sc = at.scale ?? 1;
   const air = outside(fillOcc(m, boxes), nx, ny, nz), c = Math.cos(at.yaw), sn = Math.sin(at.yaw);
   const place = (k: number, X: number, Y: number, Z: number) => {
@@ -232,10 +232,26 @@ export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, al
       const layer = plus ? hi[ax]! : lo[ax]!, key = f * 4096 + layer;
       probe[ax] = plus ? hi[ax]! : lo[ax]! - 1;
       let list: number[] | undefined;
+      // (with shapes: a shaped cube draws its own top and sides, and a face looking into a shaped cube shows where
+      // that cube's side is lowered; the face under a shaped cube stays hidden, as its bottom is whole)
+      const own = plus ? -1 : 1, side = ax === 1 ? -1 : SIDE_OF[ax * 2 + (plus ? 1 : 0)]!;
       for (let b = lo[pb]!; b < hi[pb]!; b++) for (let a = lo[pa]!; a < hi[pa]!; a++) {
         probe[pa] = a; probe[pb] = b;
         const px = probe[0]!, py = probe[1]!, pz = probe[2]!;
-        const ex = px < 0 || py < 0 || pz < 0 || px >= nx || py >= ny || pz >= nz ? !beyond || !beyond(px, py, pz) : air[(py * nz + pz) * nx + px] === 1;
+        const inside = !(px < 0 || py < 0 || pz < 0 || px >= nx || py >= ny || pz >= nz);
+        let ex = inside ? air[(py * nz + pz) * nx + px] === 1 : !beyond || !beyond(px, py, pz);
+        if (shape) {
+          if (!(ax === 1 && !plus)) { // its own cube shaped: drawn by shapeFaces (all but its bottom)
+            probe[ax] += own;
+            const oc = shape.code[(probe[1]! * nz + probe[2]!) * nx + probe[0]!]!;
+            probe[ax] -= own;
+            if (oc) continue;
+          }
+          if (!ex && side >= 0) {
+            const k = inside ? shape.code[(py * nz + pz) * nx + px]! : shape.beyond ? shape.beyond(px, py, pz) : 0;
+            if (k && sideLow(k - 1, side)) ex = true;
+          }
+        }
         if (!ex) continue;
         if (!list) { list = planes.get(key); if (!list) planes.set(key, (list = [])); }
         list.push(b * na + a, bx.c);
@@ -263,6 +279,133 @@ export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, al
       for (let q = 0; q < 4; q++) { const j = plus ? q : (4 - q) & 3; P[ax] = layer; P[pa] = j === 1 || j === 2 ? a1 : a; P[pb] = j >= 2 ? b1 : b; place(q, P[0]!, P[1]!, P[2]!); }
       const [cr, cg, cb] = decode(k, steps);
       out.quad(quadBuf, cr, cg, cb, alpha);
+    }
+  }
+}
+
+// ── shapes: slopes, corners and bevels ──
+/**
+ * A cube can be drawn as a SHAPE instead: its four top corners each stand at full height, half height or down
+ * on its bottom. That covers the wedge (a slope: two corners down), the outer corner (three down), the inner
+ * corner (one down), the ridge and the saddle (two opposite), a flat cap (all down: a one-cube bump smoothed away)
+ * and the bevel (half height: the worn edge of a cliff top). The shape is worked out from the neighbours alone,
+ * so it costs no memory per cube, changes by itself when a neighbour is broken or placed, and every cube meeting
+ * at a corner agrees on its height (no cracks). Collision, picking and breaking still use the whole cube.
+ *
+ * The rule, for a corner of the top of cube (x, y, z), looking at the four columns around that corner:
+ *  - something solid one layer up in any of them: full height (a slope never digs under a higher neighbour);
+ *  - else one of them is open at y but solid at y - 1 (a step of one cube): down on the bottom, a slope;
+ *  - else one of them is open at y and y - 1 (a drop of two or more, a cliff) and `bevel`: half height;
+ *  - else full height.
+ * A code packs the four corners (2 bits each: 0 down, 1 half, 2 full) in the order (x0,z0) (x1,z0) (x1,z1)
+ * (x0,z1); all four full (170) is a plain cube.
+ */
+export const CUBE_CODE = 170;
+/** what a shape sampler needs: solid(x, y, z) for any cube (outside a model too), and which solid cubes may be shaped */
+export type ShapeRules = {
+  solid: (x: number, y: number, z: number) => boolean;
+  can: (x: number, y: number, z: number) => boolean;
+  /** cliff tops get a half-height bevel (default true) */
+  bevel?: boolean;
+};
+/** a model's shaped cubes: code + 1 per cube (0: a plain cube), and the code of a cube just outside it */
+export type Shapes = { code: Uint8Array; beyond?: (x: number, y: number, z: number) => number;
+  /** the colour of each shaped cube (set by shapeCodes) */
+  col?: Int32Array };
+/** the side of a shaped cube a face looks into, by the face's axis and side: -x side 0, +x 1, -z 2, +z 3 */
+const SIDE_OF = [1, 0, -1, -1, 3, 2]; // (a face on a cube's + side looks into the - side of the next cube)
+/** a side's two corners (indices into the code) */
+const SIDE_CORNERS = [[0, 3], [1, 2], [0, 1], [3, 2]] as const;
+/** is any corner on that side below full height? */
+const sideLow = (code: number, side: number) => ((code >> (SIDE_CORNERS[side]![0] * 2)) & 3) < 2 || ((code >> (SIDE_CORNERS[side]![1] * 2)) & 3) < 2;
+const CORNER_XZ = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
+
+/** the height (0 down, 1 half, 2 full) of the top corner at grid point (X, Z) of a cube in layer y */
+function cornerLevel(r: ShapeRules, X: number, y: number, Z: number) {
+  let lvl = 2;
+  for (let n = 0; n < 4; n++) {
+    const x = X - 1 + (n & 1), z = Z - 1 + (n >> 1);
+    if (r.solid(x, y + 1, z)) return 2;
+    if (!r.solid(x, y, z)) lvl = Math.min(lvl, r.solid(x, y - 1, z) ? 0 : r.bevel === false ? 2 : 1);
+  }
+  return lvl;
+}
+/** the shape code of cube (x, y, z), or CUBE_CODE when it is drawn as a plain cube (or is not one that may be shaped) */
+export function shapeAt(r: ShapeRules, x: number, y: number, z: number) {
+  if (!r.solid(x, y, z) || r.solid(x, y + 1, z) || !r.can(x, y, z)) return CUBE_CODE;
+  let code = 0;
+  for (let k = 0; k < 4; k++) code |= cornerLevel(r, x + CORNER_XZ[k]![0], y, z + CORNER_XZ[k]![1]) << (k * 2);
+  return code;
+}
+/** the shapes of a model's cubes: only the tops of its boxes are looked at (a shaped cube always has air above) */
+export function shapeCodes(m: Model, boxes: Box[], r: ShapeRules): Shapes & { n: number } {
+  const { nx, ny, nz } = m, code = new Uint8Array(nx * ny * nz);
+  let n = 0, col: Int32Array | undefined;
+  for (const b of boxes) {
+    const y = b.y1 - 1;
+    for (let z = b.z0; z < b.z1; z++) for (let x = b.x0; x < b.x1; x++) {
+      const k = shapeAt(r, x, y, z);
+      if (k === CUBE_CODE) continue;
+      const i = (y * nz + z) * nx + x;
+      code[i] = k + 1; n++;
+      (col ??= new Int32Array(code.length))[i] = b.c;
+    }
+  }
+  return { code, n, col };
+}
+/**
+ * Mesh the shaped cubes (their top, and their sides open to the air), counter-clockwise from outside, in the
+ * cube's colour. Faces of plain cubes come from `faces` given the same shapes; together they close up.
+ */
+export function shapeFaces(m: Model, sh: Shapes, solid: (x: number, y: number, z: number) => boolean, out: Out, at: Placement = HERE, alpha = 1, steps = 7) {
+  const { nx, ny, nz, u } = m, sc = at.scale ?? 1, c = Math.cos(at.yaw), sn = Math.sin(at.yaw), code = sh.code;
+  const P = new Float32Array(15), topDone = new Uint8Array(code.length); // (P: a polygon's corners, placed in the world)
+  const put = (i: number, X: number, Y: number, Z: number) => {
+    const lx = (m.ox + X * u) * sc, lz = (m.oz + Z * u) * sc;
+    P[i * 3] = at.x + lx * c + lz * sn; P[i * 3 + 1] = at.y + (m.oy + Y * u) * sc; P[i * 3 + 2] = at.z - lx * sn + lz * c;
+  };
+  // a triangle of P's corners, turned to face along (nx, ny, nz) in the model's own frame
+  const tri = (a: number, b: number, d: number, fx: number, fy: number, fz: number, r: number, g: number, bl: number) => {
+    const ux = P[b * 3]! - P[a * 3]!, uy = P[b * 3 + 1]! - P[a * 3 + 1]!, uz = P[b * 3 + 2]! - P[a * 3 + 2]!;
+    const vx = P[d * 3]! - P[a * 3]!, vy = P[d * 3 + 1]! - P[a * 3 + 1]!, vz = P[d * 3 + 2]! - P[a * 3 + 2]!;
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (cx * cx + cy * cy + cz * cz < 1e-14) return;
+    const wx = fx * c + fz * sn, wz = -fx * sn + fz * c; // (the wanted facing, turned with the model)
+    if (cx * wx + cy * fy + cz * wz < 0) { const t = b; b = d; d = t; }
+    out.ensure(21);
+    for (const v of [a, b, d]) out.vert(P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!, r, g, bl, alpha);
+  };
+  for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
+    const k0 = code[(y * nz + z) * nx + x]!;
+    if (!k0) continue;
+    const k = k0 - 1, h = [k & 3, (k >> 2) & 3, (k >> 4) & 3, (k >> 6) & 3];
+    const [r, g, bl] = decode(sh.col![(y * nz + z) * nx + x]!, steps);
+    // top: two triangles, split along the diagonal whose ends are level (the higher such one), so a slope is one
+    // plane and a corner a flat part and a sloped part. A shape that is the same all along x (or z) is merged with
+    // the same shapes of the same colour next to it in that row: a long even slope is two triangles
+    const i0 = (y * nz + z) * nx + x;
+    if (!topDone[i0]) {
+      let x1 = x + 1, z1 = z + 1;
+      const same = (j: number) => code[j] === k0 && sh.col![j] === sh.col![i0] && !topDone[j];
+      if (h[0] === h[1] && h[3] === h[2]) { while (x1 < nx && same(i0 + x1 - x)) topDone[i0 + x1 - x] = 1, x1++; }
+      else if (h[0] === h[3] && h[1] === h[2]) { while (z1 < nz && same(i0 + (z1 - z) * nx)) topDone[i0 + (z1 - z) * nx] = 1, z1++; }
+      const xs = [x, x1, x1, x], zs = [z, z, z1, z1];
+      for (let i = 0; i < 4; i++) put(i, xs[i]!, y + h[i]! / 2, zs[i]!);
+      const d02 = h[0] === h[2], d13 = h[1] === h[3];
+      const use13 = d13 && (!d02 || h[1]! >= h[0]!);
+      if (use13) { tri(0, 1, 3, 0, 1, 0, r, g, bl); tri(1, 2, 3, 0, 1, 0, r, g, bl); }
+      else { tri(0, 1, 2, 0, 1, 0, r, g, bl); tri(0, 2, 3, 0, 1, 0, r, g, bl); }
+    }
+    // sides open to the air: from the bottom up to the corners (a triangle where one corner is down)
+    for (let s = 0; s < 4; s++) {
+      const [ca, cb] = SIDE_CORNERS[s]!, ha = h[ca]!, hb = h[cb]!;
+      if (!ha && !hb) continue;
+      const dx = s === 0 ? -1 : s === 1 ? 1 : 0, dz = s === 2 ? -1 : s === 3 ? 1 : 0;
+      if (solid(x + dx, y, z + dz)) continue;
+      const ax = x + CORNER_XZ[ca]![0], az = z + CORNER_XZ[ca]![1], bx = x + CORNER_XZ[cb]![0], bz = z + CORNER_XZ[cb]![1];
+      put(0, ax, y, az); put(1, bx, y, bz); put(2, bx, y + hb / 2, bz); put(3, ax, y + ha / 2, az);
+      if (hb) tri(0, 1, 2, dx, 0, dz, r, g, bl);
+      if (ha) tri(0, 2, 3, dx, 0, dz, r, g, bl);
     }
   }
 }
