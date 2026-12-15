@@ -7,29 +7,34 @@
 import { Tris } from "../farm/farm-scene";
 import type { Kind } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
-import { breadOven, stewPot, quern, flames, puffs, cooking, K } from "./models";
+import { breadOven, stewPot, quern, flames, puffs, cooking, put, K } from "./models";
+import { olivePress, pressWheel } from "./props";
 import { RECIPES, has, take, type Recipe, type Station } from "./items";
 import type { Rect } from "./layout";
 
 export type Spot = { at: Station; x: number; y: number; z: number; yaw: number };
 export type Job = { r: Recipe; t: number; spot: Spot };
 
+const WHEEL = pressWheel();
+
 export class Kitchen {
   spots: Spot[];
   jobs: Job[] = [];
-  constructor(scene: Scene, r: Rect) {
+  /** `press`: the olive press's plot, if there is one */
+  constructor(scene: Scene, r: Rect, press?: Rect) {
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
     const at = (s: Station, x: number, z: number, yaw = 0): Spot => ({ at: s, x, y: scene.heightAt(x, z), z, yaw });
     this.spots = [at("oven", cx - 0.9, cz - 0.8), at("pot", cx + 1.0, cz - 0.5), at("quern", cx + 0.9, cz + 1.5)];
+    if (press) this.spots.push(at("press", (press.x0 + press.x1) / 2, (press.z0 + press.z1) / 2));
   }
   kinds(): Kind[] {
-    const make: Record<Station, () => ReturnType<typeof breadOven>> = { oven: breadOven, pot: stewPot, quern };
+    const make: Record<Station, () => ReturnType<typeof breadOven>> = { oven: breadOven, pot: stewPot, quern, press: olivePress };
     return this.spots.map((s) => ({ name: s.at === "pot" ? "stew-pot" : s.at, parts: make[s.at](), at: [{ x: s.x, y: s.y, z: s.z, yaw: s.yaw }] }));
   }
   /** the station within reach of (x, z) */
   near(x: number, z: number, reach = 2.0) {
     let best: Spot | null = null, bd = reach;
-    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : 0.3); if (d < bd) { bd = d; best = s; } }
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : 0.3); if (d < bd) { bd = d; best = s; } }
     return best;
   }
   recipes(s: Station) { return RECIPES.filter((r) => r.at === s); }
@@ -65,6 +70,8 @@ export class Kitchen {
       } else if (s.at === "oven") {
         flames(t, time + 3, j ? 0.75 : 0.4, 0.14); add(0, 0.86, 0.82); // the fire in the mouth
         if (j) { cooking(t, j.r.out, j.t / j.r.secs); add(0.62, 0.845, 0.6); puffs(t, time * 0.6, 4, [0.62, 0.6, 0.58]); add(0, 1.8, 0.43); }
+      } else if (s.at === "press") { // the millstone rolls round the basin while olives are pressed
+        put(WHEEL, s.x, s.y, s.z, s.yaw + (j ? j.t * 0.9 : 0.6), out);
       } else { // the mill's handle: it goes round while grinding
         const a = j ? j.t * 4 : 0;
         t.cylinder("y", Math.cos(a) * 0.2, 0.92, Math.sin(a) * 0.2, 0.026, 0.19, 6, K.wood); add(0, 0, 0);

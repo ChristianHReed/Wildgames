@@ -13,6 +13,9 @@ export type Layout = {
   moorings?: BoatSpec[]; harbour?: { x: number; z: number };
   /** the wheat fields (the scythe's harvest), for the tour's arrow */
   wheat?: Rect[];
+  /** the olive press's plot (kept flat), and the olive trees to pick (placed as scene kinds; `seed` is plants.ts `olive`'s) */
+  press?: Rect;
+  olives?: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[];
   /** more that goes on in this place, made when the game starts on it (a chain of islands: the voyage between them,
    * the islanders at work: island/chain/) */
   extras?: () => Extra[];
