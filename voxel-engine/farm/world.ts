@@ -77,7 +77,9 @@ export const cutsOf = (kind: string): Cuts | null =>
 /** world cells, end-exclusive: [I0, J0, K0, I1, J1, K1] */
 export type Region = [number, number, number, number, number, number];
 /** the cell a ray hit, the empty cell in front of it, and which face (axis, outward sign) */
-export type Hit = { cell: [number, number, number]; prev: [number, number, number]; axis: number; sign: number };
+export type Hit = { cell: [number, number, number]; prev: [number, number, number]; axis: number; sign: number;
+  /** how far along the ray it entered the cell (raycast) */
+  t?: number };
 type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number]; cuts?: Cuts; arc?: [number, number, number]; slab?: number[] };
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -488,10 +490,11 @@ export class World {
     for (let n = 0; n < 4000; n++) {
       const a = tMax[0]! < tMax[1]! ? (tMax[0]! < tMax[2]! ? 0 : 2) : tMax[1]! < tMax[2]! ? 1 : 2;
       if (tMax[a]! > max) return null;
+      const t = tMax[a]!;
       c[a]! += step[a]!; tMax[a]! += tDelta[a]!;
       if (this.occAt(c[0]!, c[1]!, c[2]!)) {
         const prev = c.slice() as [number, number, number]; prev[a]! -= step[a]!;
-        return { cell: c, prev, axis: a, sign: -step[a]! };
+        return { cell: c, prev, axis: a, sign: -step[a]!, t };
       }
     }
     return null;
@@ -832,7 +835,34 @@ export class World {
       }
     }
   }
-  private unshut(d: Door) { for (const c of d.cells) if (c.ch.occ[c.i] === 3) c.ch.occ[c.i] = 0; d.cells = []; }
+  private unshut(d: Door) { for (const c of d.cells) if (c.ch.occ[c.i] === 3) c.ch.occ[c.i] = 0; d.cells = []; this.passage(d); }
+  /**
+   * An open doorway is clear to walk through: every cell whose middle lies in the opening (across the leaf's width,
+   * from a little outside the wall to a little inside the room, above the threshold) is emptied. On a coarse grid
+   * the frame, the reveals and the hinge side of the leaf are only a few centimetres into the opening, but each
+   * fills a whole cell, and a 1 m door left a gap no wider than the body. (Their faces are still drawn: only
+   * walking and aiming go through those slivers.)
+   */
+  private passage(d: Door) {
+    const { u } = this, A0 = -0.04, A1 = d.w + 0.04, N0 = -0.45, N1 = 0.25, Y0 = d.p[1]! + 0.04, Y1 = d.p[1]! + d.h;
+    const xs: number[] = [], zs: number[] = [];
+    for (const a of [A0, A1]) for (const n of [N0, N1]) { xs.push(d.p[0]! + d.a[0]! * a + d.n[0]! * n); zs.push(d.p[2]! + d.a[2]! * a + d.n[2]! * n); }
+    const lo = this.cell(Math.min(...xs), Y0, Math.min(...zs)), hi = this.cell(Math.max(...xs), Y1, Math.max(...zs));
+    for (let K = lo[2]; K <= hi[2]; K++) for (let I = lo[0]; I <= hi[0]; I++) {
+      const ch = this.chunkAt(I, K);
+      if (!ch) continue;
+      this.ensure(ch); // (its things' cells first, or they would fill the doorway again later)
+      const x = W0[0] + (I + 0.5) * u - d.p[0]!, z = W0[2] + (K + 0.5) * u - d.p[2]!;
+      const a = x * d.a[0]! + z * d.a[2]!, n = x * d.n[0]! + z * d.n[2]!;
+      if (a < A0 || a > A1 || n < N0 || n > N1) continue;
+      for (let J = lo[1]; J <= hi[1]; J++) {
+        const y = W0[1] + (J + 0.5) * u;
+        if (y < Y0 || y > Y1 || J >= ch.m.ny) continue;
+        const i = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
+        if (ch.occ[i] === 3) ch.occ[i] = 0;
+      }
+    }
+  }
   /** open a shut door, shut an open one (it swings over SWING_S seconds: see stepDoors) */
   toggleDoor(d: Door) { d.open = !d.open; if (d.open) this.unshut(d); }
   /** swing the doors that are moving; true while any moved (their mesh needs making again) */

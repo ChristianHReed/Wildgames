@@ -26,6 +26,7 @@
     "package": "node build.mjs && node package.mjs",
     "stats": "esbuild farm/stats.ts --bundle --platform=node --log-level=warning | node -",
     "example": "esbuild example.ts --bundle --platform=node --log-level=warning | node",
+    "walk": "esbuild island/walk-test.ts --bundle --platform=node --log-level=warning | node --max-old-space-size=4000 -",
     "sizes": "esbuild farm/sizes.ts --bundle --platform=node --log-level=warning | node --expose-gc --max-old-space-size=4000 - "
   },
   "devDependencies": {
