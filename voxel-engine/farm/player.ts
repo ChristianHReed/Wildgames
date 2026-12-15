@@ -93,7 +93,8 @@ export class Player {
   /** walk one axis; climb a ledge up to `step` high when on the ground */
   private slide(nx: number, nz: number) {
     // the sea: past the edge of the world only so far
-    if (this.w.scene.sea && !this.onExtra) { const lim = this.w.scene.half + SWIM_OUT; if (Math.abs(nx) > lim || Math.abs(nz) > lim) return; }
+    // (only further out: off a boat's deck far out at sea you can always swim back)
+    if (this.w.scene.sea && !this.onExtra) { const lim = this.w.scene.half + SWIM_OUT; if ((Math.abs(nx) > lim && Math.abs(nx) > Math.abs(this.x)) || (Math.abs(nz) > lim && Math.abs(nz) > Math.abs(this.z))) return; }
     if (!this.hits(nx, this.y, nz)) { this.x = nx; this.z = nz; return; }
     if (this.swimming) { // swum up to a quay, a slip or a rock: climb out if its top is in reach of the hands
       const top = this.w.scene.waterY + 1.4;
@@ -114,7 +115,7 @@ export class Player {
   /** `vel` (m/s, level) moves the body instead of the input: riding a bike */
   update(dt: number, inp: Input, vel?: readonly [number, number]) {
     dt = Math.min(dt, 1 / 20);
-    this.onExtra = !!this.extra && this.grounded && this.extra.solid(this.x, this.y - 0.05, this.z);
+    this.onExtra = !!this.extra && (this.grounded ? this.extra.solid(this.x, this.y - 0.05, this.z) : this.onExtra); // (still so in a jump off the deck)
     // in water too deep to stand in, you float with your head out and swim (no gravity, no jumping)
     const sea = this.w.scene.sea, float = this.w.scene.waterY - FLOAT;
     this.swimming = !vel && !!sea && this.w.scene.heightAt(this.x, this.z) < float - 0.02 && this.y <= float + 0.08 && !this.feet(this.x, this.y - 0.02, this.z);

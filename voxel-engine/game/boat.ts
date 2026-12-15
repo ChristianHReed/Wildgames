@@ -160,7 +160,8 @@ export class Boat {
     if (ly < -0.42 * k || Math.abs(lx) > L + 0.04) return null;
     const out = beam0(lx / k) * k * (0.55 + 0.45 * Math.min(1, Math.max(0, (ly / k + 0.3) / 0.76))) + 0.03;
     if (Math.abs(lz) > out) return null;
-    const rim = 0.5 * k + (this.decked ? 0.45 : 0.14), inside = this.inner(lx, this.deckY + 0.15 * k) - 0.05; // (upright sides: the hull flares out above, and a step up must not find room there)
+    // (a metre above the floor: the walker steps up to twice the grid size, so a lower side is a step)
+    const rim = Math.max(0.5 * k + (this.decked ? 0.45 : 0.14), this.deckY + 1.0), inside = this.inner(lx, this.deckY + 0.15 * k) - 0.05; // (upright sides: the hull flares out above, and a step up must not find room there)
     if (Math.abs(lz) > inside || Math.abs(lx) > L - 0.22 * k) return ly < rim ? this.y + rim : null; // the sides, stem and stern
     return ly < this.deckY ? this.y + this.deckY : null;
   }
