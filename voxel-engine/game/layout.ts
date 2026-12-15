@@ -18,6 +18,9 @@ export type Layout = {
    * garden plot for sale, and where the preserving bench goes */
   market?: Market; berth?: { x: number; z: number; yaw: number }; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
+  /** the olive press's plot (kept flat), and the olive trees to pick (placed as scene kinds; `seed` is plants.ts `olive`'s) */
+  press?: Rect;
+  olives?: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[];
 };
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the

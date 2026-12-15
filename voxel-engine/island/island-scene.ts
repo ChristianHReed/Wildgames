@@ -87,6 +87,10 @@ const HILL = { x: -42 * S, z: -38 * S, r: 46 * S, h: 12 }, RIDGE = { x: 30, z: -
 const MILLS = [{ x: 24, z: -24 }, { x: 32, z: -30 }, { x: 40, z: -36 }];
 /** reserved for the cooking game: a vegetable garden, an oven and cooking spot, a launch for a rowboat */
 const GARDEN: Rect = { x0: -44, z0: 57, x1: -36, z1: 63 }, COOK: Rect = { x0: -42, z0: 50, x1: -38, z1: 54 };
+/** the olive press, by the garden on the way up to the grove */
+const PRESS: Rect = { x0: -50, z0: 56.5, x1: -46, z1: 60.5 };
+/** every olive tree (the game hangs olives on them to pick), filled in when the trees are placed */
+const OLIVES: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[] = [];
 const FIELDS: Rect[] = [{ x0: 37, z0: -57, x1: 51, z1: -46 }, { x0: -90, z0: 24, x1: -77, z1: 35 }];
 
 /** where the ring of ship sheds is (not across its opening) */
@@ -254,6 +258,7 @@ const FLATS = [
   ...FIELDS.map((r) => ({ r, y: q(natural((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2)), m: 0.6 })),
   { r: GARDEN, y: townY((GARDEN.x0 + GARDEN.x1) / 2, (GARDEN.z0 + GARDEN.z1) / 2), m: 0.4 },
   { r: COOK, y: townY((COOK.x0 + COOK.x1) / 2, (COOK.z0 + COOK.z1) / 2), m: 0.4 },
+  { r: PRESS, y: q(natural((PRESS.x0 + PRESS.x1) / 2, (PRESS.z0 + PRESS.z1) / 2)), m: 0.4 },
 ];
 type Flat = (typeof FLATS)[number];
 // round every flat place the ground climbs or falls at most 0.36 m a metre (steps of one 20 cm cube), which
@@ -416,7 +421,7 @@ const MOORINGS: Mooring[] = [];
 const MARKET = { x: -18, z: 49.6, yaw: Math.PI / 2, name: "Harbour market" }, BERTH = { x: -TW + 2.3, z: HC.z + 34, yaw: Math.PI / 2 };
 const HOME = { x: -40, z: 74, yaw: 0 }, PLOT2: Rect = { x0: -44, z0: 64.5, x1: -36, z1: 69.5 }, JARS = { x: -35.6, z: 52, yaw: 0 };
 export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS,
-  market: MARKET, berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS };
+  market: MARKET, berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES };
 
 const BOATS: { k: string; at: Placement }[] = [];
 function islandKinds(): Kind[] {
@@ -560,6 +565,7 @@ function islandKinds(): Kind[] {
   bir.forEach((l, i) => add(`birch-${i}`, birch(131 + i, i + 1), l));
   pin.forEach((l, i) => add(`pine-${i}`, stonePine(151 + i), l));
   olv.forEach((l, i) => add(`olive-${i}`, olive(91 + i), l));
+  olv.forEach((l, i) => { for (const o of l) OLIVES.push({ x: o.x, y: o.y, z: o.z, yaw: o.yaw, scale: o.scale ?? 1, seed: 91 + i }); });
 
   // hedgerows along some edges of the fields (only where nothing else stands)
   const hed: Placement[][] = [[], [], []], hr = rng(79);

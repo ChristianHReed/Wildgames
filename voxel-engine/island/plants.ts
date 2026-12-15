@@ -64,7 +64,14 @@ export function cypress(seed: number, tall = 1): Part[] {
 
 /** an olive: a short gnarled trunk of two or three twisting stems, a low wide crown of small silvery clumps */
 export function olive(seed: number): Part[] {
+  const { bark, leaf } = oliveShape(seed);
+  return [{ ...part(bark, false), detail: 0 }, part(leaf, true, false, 0.2)];
+}
+/** an olive tree's leaf clumps (middle and radius, the tree's own space): where the game hangs its olives */
+export function oliveCanopy(seed: number) { return oliveShape(seed).blobs; }
+function oliveShape(seed: number) {
   const r = rng(seed), bark = new Tris(0.6), leaf = new Tris(0.6), cols = [P.oliveA, P.oliveB, P.oliveC, P.oliveD];
+  const blobs: { c: V3; s: number }[] = [];
   const stems = 2 + Math.floor(r() * 2), tips: V3[] = [];
   for (let k = 0; k < stems; k++) {
     const a0 = (k / stems) * Math.PI * 2 + r();
@@ -79,9 +86,11 @@ export function olive(seed: number): Part[] {
   }
   for (const tp of tips) for (let j = 0; j < 4; j++) {
     const a = r() * Math.PI * 2, d = 0.3 + r() * 0.7, s = 0.55 + r() * 0.35, c = cols[Math.floor(r() * 4)]!, c2 = cols[Math.floor(r() * 4)]!;
-    leaf.ellipsoid(tp[0] + Math.cos(a) * d, tp[1] + 0.1 + (r() - 0.4) * 0.5, tp[2] + Math.sin(a) * d, s, s * 0.62, s, r() * 3, 9, (lat) => (lat < 0.45 ? c2 : c));
+    const c3: V3 = [tp[0] + Math.cos(a) * d, tp[1] + 0.1 + (r() - 0.4) * 0.5, tp[2] + Math.sin(a) * d];
+    leaf.ellipsoid(c3[0], c3[1], c3[2], s, s * 0.62, s, r() * 3, 9, (lat) => (lat < 0.45 ? c2 : c));
+    blobs.push({ c: c3, s });
   }
-  return [{ ...part(bark, false), detail: 0 }, part(leaf, true, false, 0.2)];
+  return { bark, leaf, blobs };
 }
 
 /**

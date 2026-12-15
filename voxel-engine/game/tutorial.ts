@@ -34,10 +34,14 @@ export type TourWorld = {
   bike(): P | null;
   garden(): P;
   wheat(): P | null;
-  station(at: "quern" | "oven" | "pot"): P | null;
+  station(at: "quern" | "oven" | "pot" | "press"): P | null;
   sailboat(): P | null;
   /** the market stall on the quay */
   market(): P | null;
+  /** the nearest olive tree with ripe olives; the nearest container (of a kind); whether you carry one */
+  olive(): P | null;
+  box(kind?: "crate" | "barrel" | "jar"): P | null;
+  carrying(): boolean;
 };
 
 type Mem = Record<string, number | string | boolean>;
@@ -159,6 +163,26 @@ export const STEPS: Step[] = [
     touch: "At the <b>stew pot</b> press <b>Cook</b>: fish stew takes 2 fish, 2 tomatoes and an onion. Or grill one fish.",
     to: (w) => w.station("pot"),
     done: (_w, _m, seen) => seen.has("cook:Fish stew") || seen.has("cook:Grilled fish"),
+  },
+  {
+    icon: "🫒", title: "Pick olives",
+    touch: "Walk into the olive grove past the garden. Under a tree with <b>dark ripe olives</b> press <b>Pick olives</b>, or tap the tree. Get 8.",
+    keys: "Walk into the olive grove past the garden. Under a tree with <b>dark ripe olives</b> press <b>Enter</b> (Pick olives), or click the tree. Get 8.",
+    to: (w) => w.olive(),
+    done: (w, _m, seen) => (w.bag().Olives ?? 0) >= 8 || seen.has("cook:Olive oil"),
+  },
+  {
+    icon: "🏺", title: "Press olive oil",
+    touch: "At the <b>olive press</b> by the garden press <b>Press</b>: 8 olives make a jar of oil. The millstone rolls round while you wait.",
+    to: (w) => w.station("press"),
+    done: (_w, _m, seen) => seen.has("cook:Olive oil"),
+  },
+  {
+    icon: "📦", title: "Store and carry",
+    touch: "Walk up to a crate, barrel or oil jar and press <b>Open</b> to put things in (crates: produce, barrels: fish, jars: oil). Then <b>Pick up</b> one, carry it and <b>Put down</b>. Stack crates on each other.",
+    keys: "Walk up to a crate, barrel or oil jar and <b>Open</b> it to put things in (crates: produce, barrels: fish, jars: oil). Then <b>Pick up</b> one, carry it and <b>Put down</b>.",
+    to: (w) => (w.carrying() ? null : w.box()),
+    done: (_w, m, seen) => { if (seen.has("store")) m.s = true; if (seen.has("lift")) m.l = true; return !!m.s && !!m.l && seen.has("drop"); },
   },
   {
     icon: "🍽", title: "Eat",
