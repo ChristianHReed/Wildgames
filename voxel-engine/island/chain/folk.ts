@@ -13,7 +13,7 @@
  *
  * Anyone more than 110 m from the eye is not drawn.
  */
-import type { Extra, ExtraCtx } from "../../game/layout";
+import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
 
 type RGB = readonly [number, number, number];
@@ -137,7 +137,7 @@ type Person = { parts: Parts; job: Job; i: number; t: number; seg: number; x: nu
 // ───────────────────────── animals ─────────────────────────
 export type Kind = "sheep" | "goat" | "hen" | "lamb";
 export type Pen = { kind: Kind; n: number; x0: number; z0: number; x1: number; z1: number; seed?: number };
-type Animal = { kind: Kind; pen: Pen; x: number; z: number; y: number; yaw: number; tx: number; tz: number; state: "graze" | "walk" | "look"; t: number; ph: number; parts: { body: number[]; head: number[]; leg: number[] }; s: number };
+type Animal = { kind: Kind; pen: Pen; x: number; z: number; y: number; yaw: number; tx: number; tz: number; state: "graze" | "walk" | "look"; t: number; ph: number; parts: { body: number[]; head: number[]; leg: number[] }; s: number; held: boolean };
 const ANIMALS = new Map<Kind, Animal["parts"]>();
 function animalParts(k: Kind): Animal["parts"] {
   const got = ANIMALS.get(k); if (got) return got;
@@ -183,7 +183,7 @@ export class Folk implements Extra {
     for (const pen of pens) for (let k = 0; k < pen.n; k++) {
       const x = pen.x0 + rnd() * (pen.x1 - pen.x0), z = pen.z0 + rnd() * (pen.z1 - pen.z0);
       const kind: Kind = pen.kind === "sheep" && k % 4 === 3 ? "lamb" : pen.kind;
-      this.animals.push({ kind, pen, x, z, y: heightAt(x, z), yaw: rnd() * 6, tx: x, tz: z, state: "graze", t: rnd() * 8, ph: rnd() * 6, parts: animalParts(kind === "lamb" ? "sheep" : kind), s: kind === "lamb" ? 0.62 : 1 });
+      this.animals.push({ kind, pen, x, z, y: heightAt(x, z), yaw: rnd() * 6, tx: x, tz: z, state: "graze", t: rnd() * 8, ph: rnd() * 6, parts: animalParts(kind === "lamb" ? "sheep" : kind), s: kind === "lamb" ? 0.62 : 1, held: false });
     }
   }
   private yAt(x: number, z: number, y?: number) { return y ?? this.heightAt(x, z); }
@@ -200,14 +200,44 @@ export class Folk implements Extra {
     this.t += dt;
     const eye = c.host.player.eye;
     for (const p of this.people) this.step(p, Math.min(dt, 0.1));
-    for (const a of this.animals) this.graze(a, Math.min(dt, 0.1));
+    for (const a of this.animals) if (!a.held) this.graze(a, Math.min(dt, 0.1));
     // the mesh: only who is within 110 m
     this.n = 0;
     const near = (x: number, z: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < 110;
     for (const p of this.people) if (near(p.x, p.z)) this.drawPerson(p);
-    for (const a of this.animals) if (near(a.x, a.z)) this.drawAnimal(a);
+    for (const a of this.animals) {
+      if (a.held) this.drawAnimal(a, c.host.player);
+      else if (near(a.x, a.z)) this.drawAnimal(a);
+    }
     this.mesh = this.buf.subarray(0, this.n); this.v++;
   }
+
+  animalNear(x: number, z: number, reach = 1.8): AnimalTarget | null {
+    let best: AnimalTarget | null = null, bd = reach;
+    for (const [id, a] of this.animals.entries()) {
+      if (a.held) continue;
+      const radius = a.kind === "hen" ? 0.18 : a.kind === "lamb" ? 0.34 : 0.46;
+      const d = Math.hypot(a.x - x, a.z - z) - radius;
+      if (d < bd) { best = { id, kind: a.kind, x: a.x, z: a.z }; bd = d; }
+    }
+    return best;
+  }
+  pickAnimal(x: number, z: number, reach = 1.8) {
+    if (this.carryingAnimal()) return false;
+    const target = this.animalNear(x, z, reach);
+    const animal = target && this.animals[target.id];
+    if (!animal) return false;
+    animal.held = true; animal.state = "look"; animal.t = 0;
+    return true;
+  }
+  dropAnimal(x: number, z: number, yaw: number) {
+    const animal = this.animals.find((a) => a.held);
+    if (!animal) return false;
+    animal.x = x; animal.z = z; animal.y = this.heightAt(x, z); animal.yaw = yaw + Math.PI;
+    animal.tx = x; animal.tz = z; animal.state = "look"; animal.t = 2; animal.held = false;
+    return true;
+  }
+  carryingAnimal() { return this.animals.some((a) => a.held); }
 
   // ── people ──
   private step(p: Person, dt: number) {
@@ -322,8 +352,10 @@ export class Folk implements Extra {
       }
     }
   }
-  private drawAnimal(a: Animal) {
-    const s = a.s, root: F = { m: mm(ry(a.yaw), [s, 0, 0, 0, s, 0, 0, 0, s]), t: [a.x, a.y, a.z] }, P = a.parts, hen = a.kind === "hen";
+  private drawAnimal(a: Animal, heldBy?: { x: number; y: number; z: number; yaw: number }) {
+    const s = a.s * (heldBy ? a.kind === "hen" ? 0.8 : 0.62 : 1);
+    const yaw = heldBy ? heldBy.yaw + Math.PI : a.yaw;
+    const root: F = { m: mm(ry(yaw), [s, 0, 0, 0, s, 0, 0, 0, s]), t: heldBy ? [heldBy.x - Math.sin(heldBy.yaw) * 0.28, heldBy.y + 0.38, heldBy.z - Math.cos(heldBy.yaw) * 0.28] : [a.x, a.y, a.z] }, P = a.parts, hen = a.kind === "hen";
     const walk = a.state === "walk", sw = walk ? Math.sin(a.ph) * 0.45 : 0;
     this.emit(P.body, root);
     const headDown = a.state === "graze" ? (hen ? 0.9 + 0.5 * Math.max(0, Math.sin(this.t * 6 + a.ph)) : 1.0) : a.state === "look" ? -0.2 : 0.2;

@@ -46,8 +46,15 @@ export type ExtraCtx = {
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
 };
+export type AnimalTarget = { id: number; kind: "sheep" | "goat" | "hen" | "lamb"; x: number; z: number };
+export type AnimalInteraction = {
+  animalNear(x: number, z: number, reach?: number): AnimalTarget | null;
+  pickAnimal(x: number, z: number, reach?: number): boolean;
+  dropAnimal(x: number, z: number, yaw: number): boolean;
+  carryingAnimal(): boolean;
+};
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
-export type Extra = { mesh: Float32Array; v: number; update(dt: number, t: number, c: ExtraCtx): void };
+export type Extra = { mesh: Float32Array; v: number; update(dt: number, t: number, c: ExtraCtx): void } & Partial<AnimalInteraction>;
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
  * south-west beach with its bow to the south */
