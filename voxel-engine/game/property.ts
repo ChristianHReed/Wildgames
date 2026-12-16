@@ -10,8 +10,8 @@
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { put, K } from "./models";
+import { MED, medHouse } from "../island/med-kit";
 
-type RGB = readonly [number, number, number];
 export type Deed = { id: string; name: string; icon: string; blurb: string; price: number; needs?: string };
 export const DEEDS: Deed[] = [
   { id: "beds", name: "Second garden plot", icon: "🌱", blurb: "Three more raised beds: tomatoes, onions, basil", price: 80 },
@@ -21,68 +21,88 @@ export const DEEDS: Deed[] = [
 ];
 
 const C = {
-  wall: hex("#ece4d2"), wallB: hex("#e2d8c2"), plinth: hex("#b4a68c"), plinthB: hex("#a3967e"), roof: hex("#b85a34"), roofB: hex("#a44d2b"),
-  door: hex("#4f7896"), shutter: hex("#3f7f6a"), sill: hex("#d8ccb3"), beam: hex("#7a5636"), vine: hex("#4e7d33"), vineB: hex("#628f3e"), grape: hex("#5b3a6a"),
-  tile: hex("#c98b62"),
+  beam: hex("#7a5636"),
 };
 /** an axis-aligned box in the house's own frame (x right, z to the front, y up from the floor) */
 type B = [number, number, number, number, number, number];
 
-/** the house at a tier: wall boxes (they also block), and the rest (roof, shutters, vines) */
+function homeShape(tier: number) {
+  const hx = tier >= 2 ? 3.255 : 2.255, hz = tier >= 2 ? 2.755 : 2.255;
+  const n = Math.max(2, Math.floor((2 * hx - 0.8) / 1.6)), door = Math.floor((n - 1) / 2);
+  return { hx, hz, floors: tier >= 3 ? 2 : 1, door, doorX: -hx + ((door + 0.5) * 2 * hx) / n };
+}
+
+/** the home at a tier, using the same real-part Mediterranean construction as the island houses */
 export function home(tier: number) {
-  const walls: B[] = [], t = new Tris(), th = 0.3;
-  /** a room: walls round x0..x1, z0..z1, h high, with a door gap in the front (+z) wall and windows */
-  const room = (x0: number, z0: number, x1: number, z1: number, h: number, door: number | null, back = true) => {
-    const dw = 0.5;
-    if (door === null) walls.push([x0, 0, z1 - th, x1, h, z1]);
-    else { walls.push([x0, 0, z1 - th, door - dw, h, z1], [door + dw, 0, z1 - th, x1, h, z1], [door - dw, 2.1, z1 - th, door + dw, h, z1]); }
-    if (back) walls.push([x0, 0, z0, x1, h, z0 + th]);
-    walls.push([x0, 0, z0, x0 + th, h, z1], [x1 - th, 0, z0, x1, h, z1]);
-    if (door !== null) { // a blue door standing open, shutters beside the windows
-      t.box(door - dw, 0, z1, door - dw + 0.06, 2.05, z1 + 0.95, C.door);
-      for (const wx of [x0 + 0.9, x1 - 0.9]) if (Math.abs(wx - door) > 1.2) {
-        t.box(wx - 0.38, 1.0, z1, wx + 0.38, 1.04, z1 + 0.12, C.sill);
-        for (const sg of [-1, 1]) t.box(wx + sg * 0.38 - (sg > 0 ? 0 : 0.34), 1.05, z1, wx + sg * 0.38 + (sg > 0 ? 0.34 : 0), 1.9, z1 + 0.05, C.shutter);
-        t.box(wx - 0.36, 1.05, z1 - 0.01, wx + 0.36, 1.9, z1 + 0.005, hex("#2e3a40"));
+  const { hx, hz, floors, door, doorX } = homeShape(tier), roof = tier >= 3 ? "flat" : "gable";
+  const part = medHouse({
+    seed: 70 + tier, hx, hz, floors, roof,
+    plaster: tier >= 2 ? MED.ochre : MED.white,
+    shutter: tier >= 2 ? MED.shGreen : MED.shBlue,
+    chimney: tier < 3, door, pots: true,
+  })[0]!;
+  const t = new Tris();
+  for (const vertex of part.tris) t.a.push(vertex);
+  // Leave the door visibly open, matching the opening and hinged-door convention of the kit.
+  t.obox([doorX - 0.5, 1.3, hz - 0.05 - 0.45], [0, 0, 1], [0, 1, 0], [1, 0, 0], [0.45, 1.1, 0.04], MED.door);
+
+  const walls: B[] = [], base = -0.3, top = floors * 2.9, thick = 0.42;
+  walls.push(
+    [-hx, base, -hz, hx, top, -hz + thick],
+    [-hx, base, -hz, -hx + thick, top, hz],
+    [hx - thick, base, -hz, hx, top, hz],
+  );
+  walls.push(
+    [-hx, base, hz - thick, doorX - 0.5, top, hz],
+    [doorX + 0.5, base, hz - thick, hx, top, hz],
+    [doorX - 0.5, 2.4, hz - thick, doorX + 0.5, top, hz],
+  );
+  if (roof === "flat") {
+    const parapet = top + 0.75;
+    walls.push(
+      [-hx, top, -hz, hx, parapet, -hz + thick],
+      [-hx, top, -hz, -hx + thick, parapet, hz],
+      [hx - thick, top, -hz, hx, parapet, hz],
+      [-hx, top, hz - thick, hx, parapet, hz],
+    );
+    const ix = hx - 0.41, iz = hz - 0.41, flights = 2;
+    let firstHole: B | undefined, roofHole: B | undefined;
+    for (let k = 0; k < flights; k++) {
+      const y0 = k === 0 ? 0.2 : 2.9, y1 = k === 0 ? 2.9 : top + 0.11;
+      const count = Math.ceil((y1 - y0) / 0.19), rise = (y1 - y0) / count;
+      if (k === 0) {
+        const run = Math.min(0.27, (2 * ix - 1.15) / count), sx = -ix + 0.6;
+        firstHole = [sx + run, -iz, sx + run * count + 0.05, -iz + 1.3];
+        for (let i = 0; i < count; i++) walls.push([sx + i * run, y0, -iz, sx + (i + 1) * run, y0 + (i + 1) * rise, -iz + 1]);
+      } else {
+        const sz = iz - 0.6, run = Math.min(0.27, (sz + iz - 1.4) / count);
+        roofHole = [-ix, sz - run * count - 0.05, -ix + 1.3, sz - run];
+        for (let i = 0; i < count; i++) walls.push([-ix, y0, sz - (i + 1) * run, -ix + 1, y0 + (i + 1) * rise, sz - i * run]);
       }
     }
-  };
-  /** a gable roof over x0..x1 (ridge along x), eaves at y */
-  const gable = (x0: number, z0: number, x1: number, z1: number, y: number) => {
-    const o = 0.35, zm = (z0 + z1) / 2, rise = (z1 - z0) * 0.32;
-    const a: [number, number, number][] = [[x0 - o, y, z0 - o], [x1 + o, y, z0 - o], [x1 + o, y + rise, zm], [x0 - o, y + rise, zm]];
-    const b: [number, number, number][] = [[x0 - o, y, z1 + o], [x0 - o, y + rise, zm], [x1 + o, y + rise, zm], [x1 + o, y, z1 + o]];
-    for (const q of [a, b]) { t.quad(q[0]!, q[1]!, q[2]!, q[3]!, C.roof); t.quad(q[0]!, q[3]!, q[2]!, q[1]!, C.roofB); }
-    for (const x of [x0, x1]) { t.tri([x, y, z0], [x, y + rise, zm], [x, y, z1], C.wallB); t.tri([x, y, z0], [x, y, z1], [x, y + rise, zm], C.wallB); }
-    for (let z = z0 - o; z < zm; z += 0.45) t.box(x0 - o - 0.02, y + ((z - z0 + o) / (zm - z0 + o)) * rise - 0.02, z, x1 + o + 0.02, y + ((z - z0 + o) / (zm - z0 + o)) * rise + 0.03, z + 0.08, C.roofB);
-  };
-  // tier 1, the fisher's hut: one room, 3.6 by 3.2
-  room(-1.8, -1.6, 1.8, 1.6, 2.5, 0);
-  gable(-1.8, -1.6, 1.8, 1.6, 2.5);
-  t.box(1.9, 0, 1.0, 2.5, 0.45, 1.4, K.wood); // a bench by the door, a net drying
-  if (tier < 3) { t.box(-2.6, 0, -0.6, -2.5, 1.6, -0.5, C.beam); t.box(-2.6, 0, 0.6, -2.5, 1.6, 0.7, C.beam); t.box(-2.62, 0.5, -0.5, -2.58, 1.5, 0.6, hex("#7d8a78")); }
-  if (tier >= 2) { // the cottage: a second room to the east, a pergola with a vine over the terrace
-    room(1.5, -1.6, 5.3, 1.6, 2.3, 3.4, true);
-    gable(1.8, -1.6, 5.3, 1.6, 2.3);
-    for (const [x, z] of [[-1.8, 4], [1.8, 4], [5.3, 4]]) t.box(x! - 0.08, 0, z! - 0.08, x! + 0.08, 2.4, z! + 0.08, C.beam);
-    t.box(-1.9, 2.4, 1.6, 5.4, 2.5, 4.1, C.beam);
-    for (let x = -1.6; x < 5.2; x += 0.5) for (let z = 1.8; z < 4; z += 0.55) t.box(x, 2.5, z, x + 0.42, 2.58, z + 0.4, (Math.round(x * 3 + z * 5) & 1) ? C.vine : C.vineB);
-    for (const x of [-0.8, 0.9, 3.1]) t.box(x, 2.25, 3.3, x + 0.1, 2.4, 3.4, C.grape);
-    t.box(-1.8, -0.02, 1.6, 5.3, 0.04, 4.0, C.tile);
+    const floorAround = (y0: number, y1: number, hole: B) => {
+      const [x0, z0, x1, z1] = [-ix, -iz, ix, iz], [a0, b0, a1, b1] = hole;
+      const add = (xa: number, za: number, xb: number, zb: number) => {
+        if (xa < xb && za < zb) walls.push([xa, y0, za, xb, y1, zb]);
+      };
+      add(x0, z0, a0, z1);
+      add(a1, z0, x1, z1);
+      add(Math.max(x0, a0), z0, Math.min(x1, a1), Math.max(z0, b0));
+      add(Math.max(x0, a0), Math.min(z1, b1), Math.min(x1, a1), z1);
+    };
+    if (firstHole && roofHole) {
+      floorAround(2.8, 2.9, firstHole);
+      floorAround(top - 0.05, top + 0.11, roofHole);
+    }
   }
-  if (tier >= 3) { // the farmhouse: a two-storey block to the west with a stair up the front to a roof terrace
-    const X0 = -9.0, X1 = -1.8;
-    room(X0, -2.4, X1 + 0.3, 1.6, 4.85, -5.4);
-    walls.push([X0, 2.4, -2.4, X1, 2.6, 1.6], [X0, 4.85, -2.4, X1 + 0.3, 5.0, 1.6]); // the upper floor, the roof terrace
-    t.box(X0 - 0.1, 5.0, -2.5, X1 + 0.4, 5.06, 1.7, C.tile);
-    for (const w of [[X0, 5.0, -2.4, X1 + 0.3, 5.8, -2.25], [X0, 5.0, 1.45, -4.4, 5.8, 1.6], [X0, 5.0, -2.4, X0 + 0.15, 5.8, 1.6], [X1 + 0.15, 5.0, -2.4, X1 + 0.3, 5.8, 1.6]] as B[]) walls.push(w);
-    for (let i = 0; i < 15; i++) walls.push([X0 + 0.4 + i * 0.32, 0, 1.6, X0 + 0.72 + i * 0.32, 0.3 + i * 0.334, 2.6]); // the stair (each step a walkable rise)
-    walls.push([X0 + 0.4 + 15 * 0.32, 4.85, 1.6, X1 + 0.3, 5.0, 2.6]); // its landing, into the gap in the parapet
-    for (const x of [-7.6, -5.0]) { t.box(x - 0.36, 3.3, 1.6, x + 0.36, 4.2, 1.66, hex("#2e3a40")); t.box(x - 0.42, 3.26, 1.6, x + 0.42, 3.3, 1.75, C.sill); }
-    for (let i = 0; i < 4; i++) t.cylinder("y", -8 + i * 0.9, 5.2, -1.7, 0.18, 0.3, 6, K.clay, K.clayB); // pots on the terrace
+  if (tier >= 2) {
+    const x0 = hx + 0.35, x1 = hx + 2.15, z0 = -0.7, z1 = 2.1, y = 2.6;
+    for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1]] as const) t.box(x - 0.07, 0.2, z - 0.07, x + 0.07, y, z + 0.07, MED.beam);
+    t.box(x0 - 0.07, y, z0 - 0.07, x1 + 0.07, y + 0.12, z0 + 0.07, MED.beam);
+    t.box(x1 - 0.07, y, z0 - 0.07, x1 + 0.07, y + 0.12, z1 + 0.07, MED.beam);
+    for (let x = x0; x < x1; x += 0.45) t.box(x, y + 0.12, z0, x + 0.3, y + 0.18, z1, (Math.round(x * 7) & 1) ? MED.potLeaf : MED.shGreen);
   }
-  for (const w of walls) t.box(w[0], w[1], w[2], w[3], w[4], w[5], w[1] === 0 ? C.wall : C.wallB);
-  return { tris: t.a, walls };
+  return { tris: t.a, walls, bounds: { x0: -hx - 0.3, x1: tier >= 2 ? hx + 2.3 : hx + 0.3, z0: -hz - 0.3, z1: hz + 0.3 } };
 }
 
 /** a garden bed's soil and boards for the second plot (drawn: the first plot's beds are scene kinds) */
@@ -121,16 +141,16 @@ export class Property {
     const out: number[] = [], h = home(this.tier), { x, z, yaw } = this.at;
     // the floor: level with the highest ground under the house, on a stone plinth down to the lowest
     let hi = -Infinity, lo = Infinity;
-    for (let i = -10; i <= 6; i += 1) for (let j = -3; j <= 4; j += 1) {
-      if (this.tier < 3 && i < -2) continue;
+    for (let i = h.bounds.x0; i <= h.bounds.x1; i += 1) for (let j = h.bounds.z0; j <= h.bounds.z1; j += 1) {
       const c = Math.cos(yaw), s = Math.sin(yaw), g = this.scene.heightAt(x + i * c + j * s, z - i * s + j * c);
       hi = Math.max(hi, g); lo = Math.min(lo, g);
     }
-    const y = (this.floorY = hi + 0.12), t = new Tris(), x0 = this.tier >= 3 ? -9.2 : -2.0, x1 = this.tier >= 2 ? 5.5 : 2.0, z1 = this.tier >= 2 ? 4.2 : 1.8;
-    t.box(x0, lo - 0.3 - y, -2.6, x1, 0, z1, C.plinth, C.plinthB);
+    const y = hi, t = new Tris();
+    this.floorY = y + 0.2;
+    t.box(h.bounds.x0, lo - 0.3 - y, h.bounds.z0, h.bounds.x1, 0.15, h.bounds.z1, MED.base, MED.base);
     put(t.a, x, y, z, yaw, out); put(h.tris, x, y, z, yaw, out);
     this.boxes = placeBoxes(h.walls, x, y, z, yaw);
-    this.boxes.push(...placeBoxes([[x0, lo - 0.3 - y, -2.6, x1, 0, z1]], x, y, z, yaw));
+    this.boxes.push(...placeBoxes([[h.bounds.x0, lo - 0.3 - y, h.bounds.z0, h.bounds.x1, 0.15, h.bounds.z1]], x, y, z, yaw));
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
     this.mesh = new Float32Array(out); this.v++;
   }
@@ -140,7 +160,10 @@ export class Property {
     return null;
   }
   /** the door: where to stand in front of the house */
-  get door() { const c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw); return { x: this.at.x + 2.5 * s, z: this.at.z + 2.5 * c }; }
+  get door() {
+    const { hz, doorX } = homeShape(this.tier), c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw), front = hz + 1.2;
+    return { x: this.at.x + doorX * c + front * s, z: this.at.z - doorX * s + front * c };
+  }
 }
 
 /** the market stall on the quay (a scene kind: solid, casts shadows): a counter under a striped awning, crates,
