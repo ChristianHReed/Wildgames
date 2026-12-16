@@ -55,6 +55,32 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 #g-catch{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%) scale(.8);background:#fbf6ea;color:#2a2018;border-radius:18px;padding:14px 22px;text-align:center;font:700 18px system-ui,sans-serif;box-shadow:0 10px 30px #0008;opacity:0;pointer-events:none;transition:all .25s}
 #g-catch.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #g-catch b{display:block;font-size:46px}#g-catch small{display:block;font-weight:500;color:#7a6a58;font-size:14px}
+:root{--g-glass:rgba(14,28,37,.76);--g-edge:rgba(255,255,255,.2);--g-shadow:0 8px 26px rgba(0,0,0,.24);--g-text:#f8f6ed}
+#g-hunger,#g-coins,#g-jobs span,#g-wind{backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--g-edge);box-shadow:var(--g-shadow)}
+#g-hunger{gap:9px;padding:8px 12px;border-radius:999px;background:var(--g-glass);font-size:12px;letter-spacing:.02em}
+#g-hunger i{width:clamp(72px,18vw,112px);height:7px;background:rgba(255,255,255,.2)}
+#g-hunger b{background:linear-gradient(90deg,#f3a64a,#f7d782)}
+#g-jobs{top:calc(112px + env(safe-area-inset-top,0px));max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center}
+#g-jobs span{background:var(--g-glass);border-radius:999px;padding:6px 10px;font-size:12px}
+.g-btn{border:1px solid rgba(255,255,255,.72);background:rgba(20,66,79,.82);box-shadow:0 6px 20px rgba(0,0,0,.32);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .14s ease,background .14s ease,box-shadow .14s ease}
+.g-btn b{filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
+.g-btn:active,.g-btn.held{background:rgba(41,111,126,.95);box-shadow:0 3px 12px rgba(0,0,0,.28)}
+#g-bag{border:1px solid var(--g-edge);border-radius:999px;background:var(--g-glass);color:var(--g-text);box-shadow:var(--g-shadow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:9px 14px}
+#g-coins{background:var(--g-glass);border-radius:999px;padding:7px 12px;font-size:13px}
+#g-say{top:35%;max-width:calc(100vw - 32px);white-space:normal;padding:11px 16px;border:1px solid var(--g-edge);border-radius:16px;background:var(--g-glass);box-shadow:var(--g-shadow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:16px;text-shadow:0 1px 3px #0008}
+#g-wind{background:var(--g-glass);border-color:var(--g-edge)}
+#g-panel{border:1px solid rgba(255,255,255,.72);border-radius:22px;background:rgba(250,247,239,.96);box-shadow:0 16px 48px rgba(0,0,0,.32);padding:15px 16px max(16px,env(safe-area-inset-bottom,0px));overscroll-behavior:contain}
+#g-panel h3{position:sticky;top:-15px;margin:-15px -16px 8px;padding:14px 16px 11px;background:rgba(250,247,239,.97);border-bottom:1px solid rgba(42,32,24,.08);z-index:1}
+#g-panel h3 button{width:34px;height:34px;padding:0;border-radius:50%;background:#e9e3d8;color:#4a4238}
+.g-row{gap:12px;padding:10px 4px;border-color:rgba(42,32,24,.09)}
+.g-row .ic{width:36px;font-size:27px}
+.g-row .nm{font-weight:650}
+.g-row .nm small{line-height:1.35}
+.g-row button{min-width:76px;border-radius:12px;background:#28624d;font-weight:700;transition:filter .12s ease,transform .12s ease}
+.g-row button:not(:disabled):active{transform:scale(.97);filter:brightness(.92)}
+#g-catch{border:1px solid rgba(255,255,255,.68);box-shadow:0 14px 40px rgba(0,0,0,.28);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+@media(max-width:520px){#g-jobs{top:calc(114px + env(safe-area-inset-top,0px));gap:4px}#g-jobs span{font-size:11px;padding:5px 8px}.g-row{gap:8px}.g-row .ic{width:30px}}
+@media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch{transition:none}}
 `;
 
 export type Action = { id: string; icon: string; label: string; hold?: boolean };
@@ -97,7 +123,7 @@ export class Hud {
     const p = mk("g-panel");
     p.addEventListener("pointerdown", (e) => e.stopPropagation());
     addEventListener("keydown", (e) => {
-      if (e.code !== "Enter" && e.code !== "KeyG") return;
+      if (e.code !== "Enter" && e.code !== "KeyG" && e.code !== "KeyE") return;
       if (this.circleDone) { this.answer(); return; }
       if (this.acts[0]) { this.pressed = this.acts[0].id; if (this.acts[0].hold) this.holding = this.acts[0].id; }
     });

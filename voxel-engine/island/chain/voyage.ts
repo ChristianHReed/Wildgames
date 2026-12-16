@@ -60,6 +60,10 @@ const CSS = `
 #ch-chart.on{display:block}#ch-chart div{display:flex;align-items:center;gap:6px;padding:2px 0;white-space:nowrap}
 #ch-chart i{display:inline-block;width:16px;text-align:center;font-style:normal;color:#9fe0ff}#ch-chart small{opacity:.75;font-weight:500}
 #ch-chart .no{color:#ffb08a}#ch-chart h4{margin:0 0 3px;font-size:12px;opacity:.85}
+#ch-station{position:fixed;left:50%;bottom:calc(82px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:none;gap:8px;z-index:18;max-width:calc(100vw - 24px)}
+#ch-station.on{display:flex}#ch-station button{border:1px solid rgba(255,255,255,.25);background:rgba(14,28,37,.82);color:#f8f6ed;border-radius:999px;padding:10px 15px;font:700 13px system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.24);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);white-space:nowrap;touch-action:manipulation}
+#ch-station button:active{transform:scale(.97)}#ch-station button:disabled{opacity:.55}
+@media(max-width:520px){#ch-station{gap:6px}#ch-station button{padding:9px 11px;font-size:12px}}
 `;
 
 export class Voyage implements Extra {
@@ -69,6 +73,8 @@ export class Voyage implements Extra {
   private safe: [number, number] | null = null;
   private warnT = 0; private chartT = 0; private leaving = false;
   private el: HTMLElement | null = null;
+  private station: HTMLElement | null = null;
+  private stationT = 0;
   constructor(private here: Isle) {
     this.others = ISLES.filter((i) => i !== here);
     rememberIsle(here.id);
@@ -76,6 +82,8 @@ export class Voyage implements Extra {
       if (!document.getElementById("ch-css")) { const s = document.createElement("style"); s.id = "ch-css"; s.textContent = CSS; document.head.appendChild(s); }
       this.el = document.getElementById("ch-chart") ?? Object.assign(document.createElement("div"), { id: "ch-chart" });
       document.body.appendChild(this.el);
+      this.station = document.getElementById("ch-station") ?? Object.assign(document.createElement("div"), { id: "ch-station" });
+      document.body.appendChild(this.station);
     }
   }
 
@@ -108,6 +116,7 @@ export class Voyage implements Extra {
       }
     } else this.safe = null;
     if ((this.chartT -= dt) <= 0) { this.chartT = 0.5; this.chart(c, b); }
+    if ((this.stationT -= dt) <= 0) { this.stationT = 0.5; this.stationUpdate(c); }
   }
 
   private sail(to: Isle, b: Boat, lx: number, lz: number, c: ExtraCtx) {
@@ -119,7 +128,55 @@ export class Voyage implements Extra {
     setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold], crew: b.crew, ship: b === c.ship() });
     this.here.release();
     this.el?.classList.remove("on");
+    this.station?.classList.remove("on");
     h.travel(playable(to), { x: lx, y: 1.5, z: lz, yaw: h.player.yaw });
+  }
+
+  /** A boat recall/ferry station at each island's berth. The ferry ignores swell and goes to the nearest island. */
+  private stationUpdate(c: ExtraCtx) {
+    if (!this.station) return;
+    const berth = this.here.layout.berth;
+    if (!berth) { this.station.classList.remove("on"); return; }
+    const p = c.host.player, near = Math.hypot(p.x - berth.x, p.z - berth.z) < 3.8;
+    this.station.classList.toggle("on", near && !this.leaving);
+    if (!near || this.station.dataset.isle === this.here.id) return;
+    this.station.dataset.isle = this.here.id;
+
+    const [sx, sz] = this.sea(p.x, p.z);
+    let nearest: Isle | null = null, nearestD = Infinity;
+    for (const o of this.others) {
+      const d = Math.hypot(o.at[0] - sx, o.at[1] - sz);
+      if (d < nearestD) { nearestD = d; nearest = o; }
+    }
+    const recall = document.createElement("button");
+    recall.textContent = "⚓ Recall boats";
+    recall.onclick = () => {
+      c.recall(berth);
+      c.say("⚓ Your boats are recalled to this berth", 2.4);
+      this.station?.classList.remove("on");
+    };
+    const ferry = document.createElement("button");
+    ferry.textContent = nearest ? `⛴ Ferry · ${nearest.name}` : "⛴ Ferry";
+    ferry.onclick = () => { if (nearest) this.ferry(nearest, c); };
+    ferry.disabled = !nearest;
+    this.station.replaceChildren(recall, ferry);
+  }
+
+  private ferry(to: Isle, c: ExtraCtx) {
+    const h: GameHost = c.host;
+    if (!h.travel) return;
+    this.leaving = true;
+    const berth = to.layout.berth;
+    if (!berth) return;
+    const owned = c.ship();
+    const source = owned ?? c.boat;
+    const spec: BoatSpec = { ...c.specOf(source), x: berth.x, z: berth.z, yaw: berth.yaw, beached: false, owned: true };
+    c.save();
+    setArrival({ isle: to.id, spec, speed: 0, hold: owned ? [...owned.hold] : [], crew: owned ? owned.crew : 0, ship: !!owned });
+    this.here.release();
+    this.el?.classList.remove("on");
+    this.station?.classList.remove("on");
+    h.travel(playable(to), { x: berth.x, y: to.scene.heightAt(berth.x, berth.z) + 1.5, z: berth.z, yaw: h.player.yaw });
   }
 
   private horizon(eye: number[]): Float32Array {

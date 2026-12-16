@@ -1,9 +1,10 @@
 /**
  * The islanders and their animals, busy about their day (an Extra of the cozy game, drawn as one moving mesh).
  *
- * An islander is a small figure of boxes (about 200 triangles: a torso, a head with a straw hat, a cap or a
- * headscarf, arms and legs in two pieces) posed every frame on a little skeleton, the way the player character is
- * but much cheaper. Each one works through a job: a loop of steps, each a walk along a path (on the ground, up a
+ * An islander is a voxel-carved figure (2 cm body cells, 1 cm head cells: a torso, a head with a straw hat, a cap
+ * or a headscarf, arms and legs in two pieces) posed every frame on a little skeleton, like the player character.
+ * The parts are built once per look and shared by every islander with that look. Each one works through a job: a
+ * loop of steps, each a walk along a path (on the ground, up a
  * stair, along a pier) and/or a while spent doing something: hoeing a row, scything wheat, picking grapes into a
  * basket, weeding on their knees, fishing off a jetty, mending a net, treading grapes in the vat, drawing water,
  * herding with a crook, or carrying a crate, a sack, a basket or a barrel from one place to another.
@@ -13,6 +14,7 @@
  * Anyone more than 110 m from the eye is not drawn.
  */
 import type { Extra, ExtraCtx } from "../../game/layout";
+import { Carver } from "../../farm/tools";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
@@ -59,27 +61,37 @@ export const LOOKS = {
   porter: { shirt: hx("#c9b48a"), legs: hx("#4a5a6a"), hat: "cap", hatRgb: hx("#7a4b2a") } as Look,
 };
 type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[] };
+const PERSON_PARTS = new WeakMap<Look, Parts>();
+function partMesh(v: Carver): number[] {
+  const mesh = v.mesh(), tris: number[] = [];
+  for (let i = 0; i < mesh.length; i += 7) tris.push(mesh[i]!, mesh[i + 1]!, mesh[i + 2]!, mesh[i + 3]!, mesh[i + 4]!, mesh[i + 5]!);
+  return tris;
+}
 function personParts(L: Look): Parts {
-  const skin = L.skin ?? hx("#c98f66"), hair = L.hair ?? hx("#4a3220"), torso: number[] = [], head: number[] = [];
-  box(torso, -0.17, 0.0, -0.1, 0.17, 0.55, 0.1, L.shirt); // (from the hips up)
-  box(torso, -0.18, -0.06, -0.11, 0.18, 0.06, 0.11, L.legs); // the belt line
-  if (L.apron) box(torso, -0.15, -0.35, 0.1, 0.15, 0.36, 0.125, L.apron);
-  box(head, -0.045, 0, -0.045, 0.045, 0.06, 0.045, skin); // neck
-  box(head, -0.1, 0.05, -0.1, 0.1, 0.27, 0.1, skin);
-  box(head, -0.105, 0.2, -0.11, 0.105, 0.29, 0.07, hair); // hair at the back and top
-  box(head, -0.06, 0.15, 0.099, -0.025, 0.18, 0.104, hx("#1a1512")); box(head, 0.025, 0.15, 0.099, 0.06, 0.18, 0.104, hx("#1a1512")); // eyes
-  if (L.beard) box(head, -0.095, 0.04, 0.02, 0.095, 0.12, 0.115, hair);
+  const cached = PERSON_PARTS.get(L);
+  if (cached) return cached;
+  const skin = L.skin ?? hx("#c98f66"), hair = L.hair ?? hx("#4a3220"), torso = new Carver(0.02), head = new Carver(0.01);
+  torso.box(-0.17, 0.0, -0.1, 0.17, 0.55, 0.1, L.shirt); // (from the hips up)
+  torso.box(-0.18, -0.06, -0.11, 0.18, 0.06, 0.11, L.legs); // the belt line
+  if (L.apron) torso.box(-0.15, -0.35, 0.1, 0.15, 0.36, 0.125, L.apron);
+  head.box(-0.045, 0, -0.045, 0.045, 0.06, 0.045, skin); // neck
+  head.box(-0.1, 0.05, -0.1, 0.1, 0.27, 0.1, skin);
+  head.box(-0.105, 0.2, -0.11, 0.105, 0.29, 0.07, hair); // hair at the back and top
+  head.box(-0.06, 0.15, 0.099, -0.025, 0.18, 0.104, hx("#1a1512")); head.box(0.025, 0.15, 0.099, 0.06, 0.18, 0.104, hx("#1a1512")); // eyes
+  if (L.beard) head.box(-0.095, 0.04, 0.02, 0.095, 0.12, 0.115, hair);
   const hc = L.hatRgb ?? hx("#ddc480");
-  if (L.hat === "straw") { box(head, -0.2, 0.27, -0.2, 0.2, 0.29, 0.2, hc); box(head, -0.11, 0.28, -0.11, 0.11, 0.38, 0.11, hc, hx("#cfb46c")); box(head, -0.112, 0.29, -0.112, 0.112, 0.32, 0.112, hx("#7a3b2c")); }
-  else if (L.hat === "cap") { box(head, -0.11, 0.25, -0.11, 0.11, 0.33, 0.11, hc); box(head, -0.1, 0.25, 0.1, 0.1, 0.27, 0.18, hc); }
-  else if (L.hat === "scarf") { box(head, -0.11, 0.12, -0.12, 0.11, 0.31, 0.08, hc); box(head, -0.07, 0.0, -0.13, 0.07, 0.14, -0.08, hc); }
-  const uarm: number[] = [], farm: number[] = [], thigh: number[] = [], shin: number[] = [], skirt: number[] = [];
-  box(uarm, -0.055, -0.3, -0.055, 0.055, 0.03, 0.055, L.shirt);
-  box(farm, -0.045, -0.26, -0.045, 0.045, 0.0, 0.045, L.shirt); box(farm, -0.04, -0.33, -0.04, 0.04, -0.25, 0.05, skin);
-  box(thigh, -0.07, -0.44, -0.075, 0.07, 0.02, 0.075, L.legs);
-  box(shin, -0.06, -0.44, -0.065, 0.06, 0.0, 0.065, L.skirt ? skin : L.legs); box(shin, -0.06, -0.5, -0.07, 0.06, -0.43, 0.13, hx("#5a3b24"));
-  if (L.skirt) box(skirt, -0.2, -0.62, -0.15, 0.2, 0.02, 0.15, L.legs);
-  return { torso, head, uarm, farm, thigh, shin, skirt };
+  if (L.hat === "straw") { head.box(-0.2, 0.27, -0.2, 0.2, 0.29, 0.2, hc); head.box(-0.11, 0.28, -0.11, 0.11, 0.38, 0.11, hc); head.box(-0.112, 0.29, -0.112, 0.112, 0.32, 0.112, hx("#7a3b2c")); }
+  else if (L.hat === "cap") { head.box(-0.11, 0.25, -0.11, 0.11, 0.33, 0.11, hc); head.box(-0.1, 0.25, 0.1, 0.1, 0.27, 0.18, hc); }
+  else if (L.hat === "scarf") { head.box(-0.11, 0.12, -0.12, 0.11, 0.31, 0.08, hc); head.box(-0.07, 0.0, -0.13, 0.07, 0.14, -0.08, hc); }
+  const uarm = new Carver(0.02), farm = new Carver(0.02), thigh = new Carver(0.02), shin = new Carver(0.02), skirt = new Carver(0.02);
+  uarm.box(-0.055, -0.3, -0.055, 0.055, 0.03, 0.055, L.shirt);
+  farm.box(-0.045, -0.26, -0.045, 0.045, 0.0, 0.045, L.shirt); farm.box(-0.04, -0.33, -0.04, 0.04, -0.25, 0.05, skin);
+  thigh.box(-0.07, -0.44, -0.075, 0.07, 0.02, 0.075, L.legs);
+  shin.box(-0.06, -0.44, -0.065, 0.06, 0.0, 0.065, L.skirt ? skin : L.legs); shin.box(-0.06, -0.5, -0.07, 0.06, -0.43, 0.13, hx("#5a3b24"));
+  if (L.skirt) skirt.box(-0.2, -0.62, -0.15, 0.2, 0.02, 0.15, L.legs);
+  const parts = { torso: partMesh(torso), head: partMesh(head), uarm: partMesh(uarm), farm: partMesh(farm), thigh: partMesh(thigh), shin: partMesh(shin), skirt: partMesh(skirt) };
+  PERSON_PARTS.set(L, parts);
+  return parts;
 }
 
 /** what a hand can hold or a figure carry (own space: in front of the chest, y up) */

@@ -76,9 +76,8 @@ export const setArrival = (a: Arrival | null) => { pending = a; };
 export const takeArrival = (id: IsleId) => { const a = pending && pending.isle === id ? pending : null; if (a) pending = null; return a; };
 
 const SAVE = "cozy-chain-1";
-/** where you were: you come back there on the next visit if it is in the home waters (out on a far island without
- * a boat you could be stranded, so you start at home) */
+/** where you were: you come back to the exact island on the next visit, restoring an active boat if one was saved */
 export function lastIsle(): IsleId {
-  try { const s = JSON.parse(localStorage.getItem(SAVE) ?? "null"); const i = s && ISLES.find((x) => x.id === s.isle); return i && i.near ? i.id : "home"; } catch { return "home"; }
+  try { const s = JSON.parse(localStorage.getItem(SAVE) ?? "null"); const i = s && ISLES.find((x) => x.id === s.isle); return i ? i.id : "home"; } catch { return "home"; }
 }
 export function rememberIsle(id: IsleId) { try { localStorage.setItem(SAVE, JSON.stringify({ isle: id })); } catch { /* private mode */ } }

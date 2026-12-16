@@ -104,6 +104,14 @@ export class Boat {
     this.y = scene.waterY;
     if (s.beached) this.settle();
   }
+  /** bring an owned boat back to a harbour berth (used by a recall station) */
+  recall(at: { x: number; z: number; yaw: number }) {
+    this.x = at.x; this.z = at.z; this.yaw = at.yaw;
+    this.y = this.scene.waterY;
+    this.afloat = true; this.pushed = 0; this.rollers = null;
+    this.speed = 0; this.turn = 0; this.pitch = 0; this.roll = 0;
+    this.stirred = true;
+  }
   get sails() { return this.rig !== "oars"; }
   /** the mast: how far forward, its top, the boom's height and length (metres, the boat's frame) */
   private get mast() {

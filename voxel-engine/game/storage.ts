@@ -42,8 +42,10 @@ export class Stores {
   private dirty = true;
   private fills = new Map<number, { key: string; tris: number[] }>();
   private nextId = 1;
+  private key: string;
 
-  constructor(start: Omit<Box, "id" | "items">[]) {
+  constructor(start: Omit<Box, "id" | "items">[], isle = "home") {
+    this.key = `${SAVE}:${isle}`;
     if (!this.load()) for (const s of start) this.boxes.push({ ...s, id: this.nextId++, items: {} });
   }
 
@@ -166,10 +168,13 @@ export class Stores {
   }
 
   // ── saving ──
-  save() { try { localStorage.setItem(SAVE, JSON.stringify({ boxes: this.boxes, carried: this.carried?.id ?? null })); } catch { /* private mode */ } }
+  save() { try { localStorage.setItem(this.key, JSON.stringify({ boxes: this.boxes, carried: this.carried?.id ?? null })); } catch { /* private mode */ } }
   private load() {
     try {
-      const s = JSON.parse(localStorage.getItem(SAVE) ?? "null");
+      let raw = localStorage.getItem(this.key);
+      // Keep existing home-island saves; migrate them to the island-scoped key.
+      if (!raw && this.key === `${SAVE}:home`) raw = localStorage.getItem(SAVE);
+      const s = JSON.parse(raw ?? "null");
       if (!s?.boxes?.length) return false;
       this.boxes = s.boxes; this.nextId = Math.max(...this.boxes.map((b) => b.id)) + 1;
       // a box that was being carried is set down where it was last left standing (its last resting place)

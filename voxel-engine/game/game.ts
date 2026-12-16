@@ -12,7 +12,7 @@ import type { AvatarState } from "../farm/character";
 import type { Input } from "../farm/player";
 import { smoothKinds, hex } from "../farm/farm-scene";
 import { ICONS, FOOD, STATION_NAME, has, give, type Recipe } from "./items";
-import { Boat, type BoatSpec, type Wind } from "./boat";
+import { Boat, type BoatSpec, type Cargo, type Wind } from "./boat";
 import { SeaLife } from "./sealife";
 import { Fishing } from "./fishing";
 import { Garden } from "./garden";
@@ -106,18 +106,22 @@ class CozyGame implements Game {
     this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty(), empty(), empty(), empty(), empty()];
     if (layout.home) this.property = new Property(scene, layout.home, layout.jars ?? { x: (layout.cook.x0 + layout.cook.x1) / 2 + 3.2, z: (layout.cook.z0 + layout.cook.z1) / 2, yaw: 0 });
     this.decks = new Decks(() => this.boats, this.property);
-    this.stores = new Stores(startBoxes(scene, layout));
+    this.stores = new Stores(startBoxes(scene, layout), layout.isle ?? "home");
     this.grove = new OliveGrove(layout.olives ?? []);
     const self = this;
     this.ctx = {
       host: h, get seated() { return self.seated; }, get boat() { return self.boat; },
       specOf: (b) => b.spec, ship: () => self.ship,
       say: (t, secs) => self.hud.say(t, secs), save: () => self.save(),
+      recall: (at) => self.recallBoats(at),
     };
     this.extras = layout.extras?.() ?? [];
     for (const _ of this.extras) this.layers.push(empty());
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
     this.load();
+    addEventListener("pagehide", () => this.save());
+    addEventListener("beforeunload", () => this.save());
+    addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") this.save(); });
     // sailed in from another island: in that boat, under way (your ship, with its hold and hands, if it was her)
     const came = layout.arrive?.();
     if (came) {
@@ -174,10 +178,42 @@ class CozyGame implements Game {
         for (const d of s.deeds ?? []) this.property?.owned.add(d);
         const c = classOf(s.ship?.id);
         if (c && c.id !== "rowboat" && (!s.ship.isle || !this.layout.isle || s.ship.isle === this.layout.isle)) { // (moored at another island of a chain: not here)
-          const at = this.layout.berth && !s.ship.x ? this.layout.berth : { x: s.ship.x, z: s.ship.z, yaw: s.ship.yaw };
+          const at = this.layout.berth && typeof s.ship.x !== "number" ? this.layout.berth : { x: s.ship.x, z: s.ship.z, yaw: s.ship.yaw };
           this.newShip(c, at);
           for (const h of s.ship.hold ?? []) this.ship!.stow(h);
           this.ship!.crew = s.ship.crew ?? 0;
+        }
+        for (const saved of s.ownedBoats ?? []) {
+          if (saved.isle && this.layout.isle && saved.isle !== this.layout.isle) continue;
+          if (saved.id === "rowboat") {
+            const r = this.boats[0];
+            if (r) r.recall({ x: saved.x, z: saved.z, yaw: saved.yaw });
+          } else {
+            const ownedClass = classOf(saved.id);
+            if (ownedClass && ownedClass.id !== "rowboat") {
+              const at = { x: saved.x, z: saved.z, yaw: saved.yaw };
+              if (!this.ship || this.ship.spec.id !== ownedClass.id) this.newShip(ownedClass, at);
+              else this.ship.recall(at);
+              this.ship!.speed = saved.speed ?? 0;
+              this.ship!.hold = saved.hold ?? [];
+              this.ship!.crew = saved.crew ?? 0;
+            }
+          }
+        }
+        const active = s.active;
+        if (active && (!this.layout.isle || active.isle === this.layout.isle)) {
+          if (active.ship && this.ship) {
+            this.ship.recall({ x: active.x, z: active.z, yaw: active.yaw });
+            this.ship.speed = active.speed ?? 0;
+            this.ship.hold = active.hold ?? [];
+            this.ship.crew = active.crew ?? 0;
+            this.boat = this.ship; this.seated = true;
+          } else {
+            const r = this.boats.find((o) => o.spec.id === active.id && o.spec.owned) ?? this.boats[0]!;
+            r.recall({ x: active.x, z: active.z, yaw: active.yaw });
+            r.speed = active.speed ?? 0;
+            this.boat = r; this.seated = true;
+          }
         }
       }
     } catch { /* a fresh start */ }
@@ -186,13 +222,35 @@ class CozyGame implements Game {
   }
   private save() {
     const sh = this.ship;
+    const currentIsle = this.layout.isle ?? "home";
+    const currentOwnedBoats = this.boats
+      .filter((b) => b.spec.owned)
+      .map((b) => ({
+        id: b.spec.id,
+        x: b.x, z: b.z, yaw: b.yaw, speed: b.speed,
+        hold: b.hold, crew: b.crew, isle: currentIsle,
+      }));
+    const activeBoat = this.seated || this.decks.under(this.h.player)
+      ? {
+          isle: this.layout.isle ?? "home",
+          ship: this.boat === sh,
+          id: this.boat.spec.id,
+          x: this.boat.x, z: this.boat.z, yaw: this.boat.yaw,
+          speed: this.boat.speed, hold: this.boat.hold, crew: this.boat.crew,
+        }
+      : null;
     // (a ship moored at another island of a chain is kept as it was saved there)
-    let s0: { ship?: { isle?: string } } | null = null;
+    let s0: { ship?: { isle?: string }; ownedBoats?: { id?: string; x: number; z: number; yaw: number; speed?: number; hold?: Cargo[]; crew?: number; isle?: string }[] } | null = null;
     try { s0 = JSON.parse(localStorage.getItem(SAVE) ?? "null"); } catch { /* a fresh start */ }
+    const ownedBoats = [
+      ...(s0?.ownedBoats ?? []).filter((b) => b.isle !== currentIsle),
+      ...currentOwnedBoats,
+    ];
     try {
       localStorage.setItem(SAVE, JSON.stringify({
         bag: this.h.inventory, hunger: this.hunger, coins: this.coins, deeds: [...(this.property?.owned ?? [])],
         ship: sh ? { id: sh.spec.id, x: sh.x, z: sh.z, yaw: sh.yaw, hold: sh.hold, crew: sh.crew, isle: this.layout.isle } : (s0?.ship?.isle && s0.ship.isle !== this.layout.isle ? s0.ship : null),
+        active: activeBoat, ownedBoats,
       }));
     } catch { /* private mode */ }
     this.stores.save();
@@ -202,6 +260,13 @@ class CozyGame implements Game {
     if (this.ship) { this.boats = this.boats.filter((b) => b !== this.ship); this.moored.delete(this.ship); }
     this.ship = new Boat(this.scene, specOf(c, at));
     this.boats.push(this.ship); this.moored.clear(); // (the moored boats' mesh is made again)
+  }
+  /** Recall station: return owned boats to this island's berth. */
+  private recallBoats(at: { x: number; z: number; yaw: number }) {
+    for (const b of this.boats) if (b.spec.owned) b.recall(at);
+    this.boat = this.ship ?? this.boats[0]!;
+    this.seated = false;
+    this.save();
   }
   /** the preserving bench, once bought, is a kitchen station */
   private addJars() {
@@ -407,7 +472,7 @@ class CozyGame implements Game {
     const pl = this.garden.ripeNear(p.x, p.z, this.time);
     if (pl) list.push({ id: "pick", icon: ICONS[pl.crop]!, label: `Pick ${pl.crop.toLowerCase()}` });
     const box = this.stores.near(p.x, p.y, p.z);
-    if (box) { list.push({ id: "open-box", icon: HOLDS[box.kind].icon, label: `Open ${HOLDS[box.kind].name.toLowerCase()}` }); list.push({ id: "lift", icon: "🙌", label: "Pick up" }); }
+    if (box) { list.push({ id: "lift", icon: "🙌", label: "Pick up" }); list.push({ id: "open-box", icon: HOLDS[box.kind].icon, label: `Open ${HOLDS[box.kind].name.toLowerCase()}` }); }
     if (!pl && this.grove.ripeNear(p.x, p.z, this.time)) list.unshift({ id: "olives", icon: "🫒", label: "Pick olives" });
     if (list.length < 2) { this.castTo = f.aim(p.eye, p.dir, 0.35); if (this.castTo) list.push({ id: "cast", icon: "🎣", label: "Cast" }); }
     if (deck && list.length < 2 && deck.depth() > 1.2) list.push({ id: "dive", icon: "🏊", label: "Dive in" });

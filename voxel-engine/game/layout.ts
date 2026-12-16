@@ -40,6 +40,8 @@ export type ExtraCtx = {
   specOf(b: Boat): BoatSpec;
   /** your own ship (bought at a market), if any */
   ship(): Boat | null;
+  /** put the owned ship and the rowboat back at an island berth */
+  recall(at: { x: number; z: number; yaw: number }): void;
   say(text: string, secs: number): void;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
