@@ -1,0 +1,81 @@
+/**
+ * Food keeps, or it goes off. Fresh things (fish and the rest of the catch, ripe vegetables, cooked food) last a
+ * while in your bag and then spoil one by one into Spoiled food (good only for the compost heap). What is put up
+ * keeps: jars, oil, salt, flour and grain, and anything dried on the drying rack.
+ *
+ * Where you keep it matters:
+ *  - in your bag, food lasts its plain time (`KEEPS`, game seconds)
+ *  - in a crate, produce and bread last 3× as long; in a barrel, the catch lasts 2× as long
+ *  - a barrel with salt in it (1 salt for every 6 of the catch) keeps the catch for good: salting
+ *  - crates and barrels in your cellar (bought at Vinara) last 4× longer again
+ *
+ * How old a stack is, is kept per kind: adding n fresh ones to m that are a minutes old makes them a·m/(m+n) old,
+ * so topping up freshens the stack. Moving things between your bag and a box takes their age along.
+ */
+import { SEAFOOD } from "./economy";
+
+/** how long fresh things keep in the bag (game seconds); anything not here keeps for good */
+export const KEEPS: Record<string, number> = {
+  Fish: 420, Crab: 420, Squid: 360, Octopus: 360, Lobster: 420, Tuna: 420, Swordfish: 420,
+  Tomato: 900, Basil: 600, Onion: 2400, Olives: 1800,
+  Bread: 1200, Pizza: 720, "Fish stew": 720, "Grilled fish": 540, "Fried fish": 540, "Seafood stew": 720,
+  "Grilled octopus": 540, "Fried squid": 540, "Boiled crab": 540,
+};
+export const SPOILED = "Spoiled food";
+/** once a stack is past its time, one goes off this often (s) */
+const EACH = 20;
+
+/** how fast things age in a box (0: not at all) */
+export function boxRate(kind: string, items: Record<string, number>, k: string, cellar: boolean) {
+  let r = 1;
+  if (kind === "crate") r = 1 / 3;
+  else if (kind === "barrel") {
+    const catchN = SEAFOOD.reduce((a, s) => a + (items[s] ?? 0), 0);
+    if (SEAFOOD.includes(k) && (items.Salt ?? 0) * 6 >= catchN) return 0;
+    r = 1 / 2;
+  }
+  return cellar ? r / 4 : r;
+}
+
+/**
+ * Ages a store of things (the bag, or a box's items) by dt seconds at `rate(k)`; what has gone off turns into
+ * Spoiled food in the same store. Returns what spoiled. `seen` remembers the counts last time, so new arrivals
+ * (picked, caught, cooked: added anywhere) are noticed and freshen their stack.
+ */
+export function age(items: Record<string, number>, ages: Record<string, number>, seen: Record<string, number>, dt: number, rate: (k: string) => number = () => 1) {
+  const spoiled: string[] = [];
+  for (const k of Object.keys(ages)) if (!((items[k] ?? 0) >= 1)) { delete ages[k]; delete seen[k]; }
+  for (const [k, n] of Object.entries(items)) {
+    const keeps = KEEPS[k];
+    if (!keeps || n < 1) continue;
+    const was = seen[k] ?? 0, a = ages[k] ?? 0;
+    if (n > was) ages[k] = (a * was) / n; // fresh ones in: the stack is younger
+    ages[k] = (ages[k] ?? 0) + dt * rate(k);
+    if (ages[k]! >= keeps) {
+      items[k] = n - 1; if (items[k]! < 1) delete items[k];
+      items[SPOILED] = (items[SPOILED] ?? 0) + 1;
+      ages[k] = keeps - EACH;
+      spoiled.push(k);
+    }
+    seen[k] = items[k] ?? 0;
+  }
+  return spoiled;
+}
+
+/** move n of k from one store to another, taking their age along (call before moving the items themselves) */
+export function carryAge(k: string, n: number, from: { items: Record<string, number>; ages: Record<string, number> }, to: { items: Record<string, number>; ages: Record<string, number> }) {
+  if (!KEEPS[k] || n <= 0) return;
+  const m = to.items[k] ?? 0, a = from.ages[k] ?? 0, b = to.ages[k] ?? 0;
+  to.ages[k] = (b * m + a * n) / (m + n);
+}
+
+/** how fresh, in words: for the bag and box panels */
+export function freshness(k: string, ageS: number | undefined, rate = 1) {
+  const keeps = KEEPS[k];
+  if (!keeps) return "Keeps";
+  if (rate === 0) return "Salted: keeps for good";
+  const left = Math.max(0, (keeps - (ageS ?? 0)) / Math.max(rate, 1e-6));
+  if (left < 60) return "⚠️ Going off!";
+  const min = Math.round(left / 60);
+  return `Fresh · keeps ~${min} min${rate < 1 ? " here" : ""}`;
+}

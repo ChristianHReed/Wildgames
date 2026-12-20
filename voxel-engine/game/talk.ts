@@ -14,7 +14,7 @@ import type { Market } from "./economy";
 import { PRICES, PRESERVED } from "./economy";
 
 /** what an answer does when it doesn't lead to another line */
-export type TalkAct = "sell" | "upgrades" | "path" | "close";
+export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close";
 export type Choice = { label: string; next?: string; act?: TalkAct };
 export type Node = { text: string; choices: Choice[] };
 export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
@@ -64,13 +64,15 @@ const listAnd = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -
 const ISLE_NEWS: Record<string, string[]> = {
   home: [
     "The harbour town lies north of you, and Gull Skerry east. Both are an easy row.",
-    "Keep your garden watered by the rain and your oven warm, and you'll never go hungry out here.",
+    "Keep your garden watered and your oven warm, and you'll never go hungry out here.",
+    "The harbour town sells watering cans and hoes, and seed for anything you care to grow.",
   ],
   porto: [
     "Gull Skerry, south-east of here, is drowning in fish. They'll pay well for tomatoes and onions though.",
     "Highfield sits up on its cliffs far to the west. Fish fetches a fine price up there, they've only wheat and sheep.",
     "Vinara, out north-east past the rough water, pays the most for jars and bread. You'll want a cog to get through that swell.",
     "A merchantman needs two hands to sail. Hire them here, at the market.",
+    "Bram on Gull Skerry sells crab pots and drying racks. Highfield has the scythes; Vinara the brass cans and cellars.",
   ],
   skerry: [
     "Everyone here fishes, so fish sells cheap. Take your catch to the harbour town, or further to Highfield and Vinara.",
@@ -131,11 +133,20 @@ export const TELLERS: Record<string, TellerSpec> = {
   vinara: { name: "Lucio", greet: "Welcome to Vinara pier! Taste the wine later, trade first." },
 };
 
+/** what each island's market sells for the garden and the catch (game/kit.ts, game/economy.ts SHOP) */
+const SHOP_TALK: Record<string, string> = {
+  porto: "Watering cans and hoes, and seed for tomatoes, onions, basil and wheat. Salt too, for a barrel of fish. Plant it, water it, and it grows itself!",
+  skerry: "Crab pots: drop one off the mole and come back for crabs. And drying racks, so your fish keeps for good. Salt's cheap here.",
+  highfield: "Scythes, for real fields of wheat. Wheat seed for next to nothing, and a compost heap: what goes off feeds the garden.",
+  vinara: "A brass watering can that holds twenty, and a cool cellar for your house: food in it keeps four times longer. Tomato and basil seed, cheap.",
+};
+
 export function tellerTalk(c: TalkCtx): Talk {
   const t = TELLERS[c.isle] ?? { name: "The teller", greet: "Welcome to the market!" }, m = c.market;
   const menu = (): Choice[] => [
     { label: "🪙 Let's trade", act: "sell" },
     { label: "💰 What sells well here?", next: "prices" },
+    { label: "🧰 What tools and seeds do you sell?", next: "tools" },
     { label: "🏝 What should I save for?", next: "upgrades" },
     { label: "🧭 What do the other islands want?", next: "isles" },
     { label: "👋 Goodbye", next: "bye" },
@@ -146,6 +157,7 @@ export function tellerTalk(c: TalkCtx): Talk {
     nodes: {
       hi: { text: `${hello(c)}! I'm ${t.name}. ${t.greet} ${bagTalk(c)}`, choices: menu() },
       prices: { text: priceTalk(m), choices: [{ label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
+      tools: { text: SHOP_TALK[c.isle] ?? SHOP_TALK.porto!, choices: [{ label: "🧺 Show me the shop", act: "shop" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       upgrades: { text: upgradeTalk(c), choices: [{ label: "🏝 Show me the upgrades", act: "upgrades" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       isles: { text: news.slice(0, 3).join(" "), choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
       more: { text: "What else can I do for you?", choices: menu() },

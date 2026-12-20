@@ -56,6 +56,26 @@ body.g-on #toolbar small{font-size:9px}
 body.g-on #toolbar:not(.open) button:not(.on):not(.t-glow){display:none}
 body.g-on #toolbar.open{grid-template-columns:repeat(3,48px)}
 body.g-on #toolbar.open button.on{order:-1}
+/* the game's tools slot replaces the builder's tool bar (which comes back with menu ▸ Builder tools) */
+body.g-on:not(.g-dev) #toolbar,body.g-on:not(.g-dev) #bar{display:none!important}
+#g-tool{position:fixed;left:calc(8px + var(--sl));top:calc(56px + var(--st) + var(--tut));z-index:4;display:flex;gap:6px;align-items:flex-start}
+#g-tool button{position:relative;width:52px;height:52px;border-radius:15px;padding:0;font-size:25px;line-height:1;display:flex;align-items:center;justify-content:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#g-tool button:active{transform:scale(.94)}
+#g-tool .slot{border:2px solid #fff;background:#1d4f5c}
+#g-tool .slot small{position:absolute;left:0;right:0;bottom:-15px;font:700 10px system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px #000;white-space:nowrap;text-align:center}
+#g-tool .badge{position:absolute;right:-6px;top:-6px;min-width:20px;height:20px;padding:0 4px;box-sizing:border-box;border-radius:10px;background:#f0b44a;color:#2a1a08;font:800 11px/20px system-ui,sans-serif;text-align:center}
+#g-tool .badge:empty{display:none}
+#g-tool .badge.no{background:#e5533b;color:#fff}
+#g-tool .seed{width:44px;height:44px;font-size:20px;border-radius:50%;margin-top:4px}
+#g-tool .seed:empty{display:none}
+#g-tray{position:fixed;left:calc(8px + var(--sl));top:calc(128px + var(--st) + var(--tut));z-index:9;border-radius:16px;padding:6px;display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:min(320px,calc(100vw - 16px));box-sizing:border-box}
+#g-tray.on{display:grid}
+#g-tray button{display:flex;gap:8px;align-items:center;text-align:left;min-height:50px;padding:6px 9px;border-radius:11px;background:rgba(255,255,255,.08);color:var(--g-text);font:650 13.5px/1.2 system-ui,sans-serif;touch-action:manipulation}
+#g-tray button b{font-size:24px;flex:none}
+#g-tray button small{display:block;font-weight:500;font-size:11px;opacity:.75}
+#g-tray button.on{background:#2b7186;outline:2px solid #fff}
+#g-tray .more{grid-column:1/-1;font:500 11.5px system-ui,sans-serif;opacity:.8;padding:2px 6px 4px}
+body.g-rod #g-tool,body.g-rod #g-tray,body.g-dev #g-tool,body.g-dev #g-tray{display:none!important}
 /* sailing: the wind dial and the chart take the tool's place */
 html body.g-on #g-wind{left:calc(8px + var(--sl));top:calc(56px + var(--st) + var(--tut))}
 body.g-on #ch-chart{left:calc(8px + var(--sl));top:calc(130px + var(--st) + var(--tut));background:var(--g-glass);border:1px solid var(--g-edge);max-width:calc(100vw - 80px)}
@@ -203,6 +223,11 @@ export class Hud {
     coins.addEventListener("pointerdown", (e) => e.stopPropagation());
     coins.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onCoins(); });
     mk("g-jobs");
+    const slot = mk("g-tool", "div", "<button class='slot g-glass' aria-label='Tool in hand'><span class='i'></span><small></small><span class='badge'></span></button><button class='seed g-glass' aria-label='Seed to plant'></button>");
+    const tray = mk("g-tray"); tray.classList.add("g-glass");
+    for (const e of [slot, tray]) e.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    slot.querySelector(".slot")!.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onTool(); });
+    slot.querySelector(".seed")!.addEventListener("click", (e) => { e.stopPropagation(); this.onSeed(); });
     mk("g-say").classList.add("g-glass");
     mk("g-catch");
     mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>").classList.add("g-glass");
@@ -461,5 +486,35 @@ export class Hud {
     p.insertAdjacentHTML("beforeend", `<div class="p-end">Sell fish, food and jars at a market to earn coins. Tap 🪙 any time to see this.</div>`);
     p.classList.add("on"); p.scrollTop = keep;
   }
+  /** the tools slot was tapped (open the tray), or the seed chip beside it (the next seed) */
+  onTool: () => void = () => {};
+  onSeed: () => void = () => {};
+  private slotWas = "";
+  /** the tool in hand: its icon and name, a badge (water left in the can, seeds), and the seed chip (trowel only) */
+  toolSlot(icon: string, name: string, badge = "", low = false, seed = "") {
+    const k = `${icon}|${name}|${badge}|${low}|${seed}`;
+    if (k === this.slotWas) return;
+    this.slotWas = k;
+    const e = this.el["g-tool"]!;
+    (e.querySelector(".i") as HTMLElement).textContent = icon;
+    (e.querySelector("small") as HTMLElement).textContent = name;
+    const b = e.querySelector(".badge") as HTMLElement; b.textContent = badge; b.classList.toggle("no", low);
+    (e.querySelector(".seed") as HTMLElement).textContent = seed;
+  }
+  /** the tray of tools you own (null: shut); a line at the foot says what else there is to find */
+  tray(list: { icon: string; name: string; use: string; on: boolean; go: () => void }[] | null, more = "") {
+    const t = this.el["g-tray"]!;
+    if (!list) { t.classList.remove("on"); return; }
+    t.replaceChildren();
+    for (const it of list) {
+      const b = document.createElement("button"); if (it.on) b.className = "on";
+      b.innerHTML = `<b>${it.icon}</b><span>${it.name}<small>${it.use}</small></span>`;
+      b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); });
+      t.appendChild(b);
+    }
+    if (more) { const m = document.createElement("div"); m.className = "more"; m.textContent = more; t.appendChild(m); }
+    t.classList.add("on");
+  }
+  get trayOpen() { return this.el["g-tray"]!.classList.contains("on"); }
   get panelOpen() { return this.el["g-panel"]!.classList.contains("on"); }
 }

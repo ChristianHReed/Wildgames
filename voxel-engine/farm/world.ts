@@ -80,7 +80,7 @@ export type Region = [number, number, number, number, number, number];
 export type Hit = { cell: [number, number, number]; prev: [number, number, number]; axis: number; sign: number;
   /** how far along the ray it entered the cell (raycast) */
   t?: number };
-type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number]; cuts?: Cuts; arc?: [number, number, number]; slab?: number[] };
+type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number]; cuts?: Cuts; arc?: [number, number, number]; reach?: number; slab?: number[] };
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 /** a scene's inner ground colours (Scene.innerOf) as colour keys, worked out once a list */
@@ -274,7 +274,7 @@ export class World {
     // 4. edits made at another floor size, replayed on this grid, and the water let settle after them
     for (const e of edits) {
       const r = this.toCells(e.box);
-      if (e.op === "cut" && e.arc) this.mowArc(e.arc, false);
+      if (e.op === "cut" && e.arc) this.mowArc(e.arc, false, e.reach);
       else if (e.op === "cut" && e.slab) this.slashSlab(e.slab, false);
       else if (e.op === "cut") this.breakThings(e.box, false, e.cuts);
       else if (e.op === "break") { this.apply(r, 0); this.breakThings(e.box, false); this.water.wake(r); }
@@ -701,9 +701,10 @@ export class World {
     return got;
   }
 
-  mow(x: number, z: number, yaw: number) { return this.mowArc([x, z, yaw], true); }
-  private mowArc([x, z, yaw]: [number, number, number], fly: boolean) {
-    const R0 = 0.35, R1 = 1.6, HALF_ARC = 0.95, TALL = Math.max(0.12, this.u * 1.2), fx = -Math.sin(yaw), fz = -Math.cos(yaw), cosA = Math.cos(HALF_ARC);
+  /** mow an arc in front of (x, z) facing yaw, out to `reach` m (the scythe 1.6, the sickle about 1) */
+  mow(x: number, z: number, yaw: number, reach = 1.6) { return this.mowArc([x, z, yaw], true, reach); }
+  private mowArc([x, z, yaw]: [number, number, number], fly: boolean, R1 = 1.6) {
+    const R0 = 0.35, HALF_ARC = 0.95, TALL = Math.max(0.12, this.u * 1.2), fx = -Math.sin(yaw), fz = -Math.cos(yaw), cosA = Math.cos(HALF_ARC);
     let g0 = Infinity, g1 = -Infinity;
     for (let a = -HALF_ARC; a <= HALF_ARC + 1e-6; a += HALF_ARC / 3) for (const r of [R0, R1]) {
       const g = heightAt(x - Math.sin(yaw + a) * r, z - Math.cos(yaw + a) * r); g0 = Math.min(g0, g); g1 = Math.max(g1, g);
@@ -717,7 +718,7 @@ export class World {
       return wy >= g && wy < g + TALL;
     };
     if (!this.breakThings(b, fly, "crop", inArc)) return false;
-    if (fly) this.edits.push({ op: "cut", box: b, cuts: "crop", arc: [x, z, yaw] });
+    if (fly) this.edits.push({ op: "cut", box: b, cuts: "crop", arc: [x, z, yaw], reach: R1 });
     return true;
   }
   /** the smooth thing a hit cell belongs to (nearest by its stuff), if any */

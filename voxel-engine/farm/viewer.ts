@@ -19,7 +19,7 @@
 import type { Scene, Game } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
-import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
+import { toolMesh, SWING, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
 import { LAMP, GLASSES, doorsMesh } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
@@ -738,7 +738,7 @@ export function start(S0: Scene) {
     if (kind === "bow") { shoot(ndc, 0.35); return; }
     if (GAME_TOOLS.has(kind)) return; // (the game's tools act only through the game)
     if (kind === "axe" || kind === "scythe" || kind === "sickle" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
-    begin(kind, ndc); commit();
+    if (kind === "break" || kind === "place") { begin(kind, ndc); commit(); }
   };
   /**
    * A tap on a door opens or shuts it; on a bike, gets on (or off the one you are on). Only when it is the first
@@ -1180,6 +1180,7 @@ export function start(S0: Scene) {
     game = S.game ? S.game({
       get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
+      clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
       swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;
     Object.assign(window, { __game: game });

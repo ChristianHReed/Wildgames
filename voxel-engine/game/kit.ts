@@ -1,0 +1,101 @@
+/**
+ * The tools slot: what is in your hand, and the tools you own.
+ *
+ * Instead of the engine's builder tools (break, place, axe, scythe, sword, bow), the game gives you one slot for
+ * the tool in hand and a small kit you add to: your hands, the gardener's tools and the fisher's. Each has a use in
+ * the world:
+ *
+ *   ✋ Hands          pick a ripe plant, open and carry boxes, talk (they always can, whatever you hold)
+ *   🎣 Fishing rod    tap the water to cast there (your best rod: game/catches.ts RODS, bought on the upgrade path)
+ *   🌱 Trowel         tap an empty spot in a bed or a tilled patch to plant the seed you chose
+ *   🌙 Sickle         reap the ripe plants in front of you, and cut a little wheat
+ *   🚿 Watering can   water the plants round where you tap (watered plants grow 3× as fast); fill it at a rain butt
+ *   🪏 Hoe            turn a patch of open ground into soil to plant in, anywhere on any island
+ *   🦀 Crab pots      drop one in the water from a quay, a beach or a boat; come back later and haul it up
+ *   🌾 Scythe         Highfield's: a wide sweep that reaps whole rows and mows a field of wheat
+ *
+ * You start with the first four. The rest are sold at the islands' markets (each island its own: see `TOOLS[].isle`
+ * and game/progress.ts, where they are steps on the upgrade path).
+ */
+import type { ToolKind } from "../farm/tools";
+
+export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe";
+
+/** the islands of the chain, by id, as people call them */
+export const ISLE_NAME: Record<string, string> = { home: "your home isle", porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
+
+export type ToolSpec = {
+  id: ToolId; name: string; icon: string;
+  /** the engine model and swing (farm/tools.ts) */
+  kind: ToolKind;
+  /** what it does, one line, for the tray and the shop */
+  use: string;
+  /** 0: in your kit from the start */
+  price: number;
+  /** where it is sold (an island id) */
+  isle?: string;
+};
+export const TOOLS: ToolSpec[] = [
+  { id: "hands", name: "Hands", icon: "✋", kind: "hands", price: 0, use: "Pick, carry, open, talk" },
+  { id: "rod", name: "Fishing rod", icon: "🎣", kind: "rod", price: 0, use: "Tap the water to cast there" },
+  { id: "trowel", name: "Trowel", icon: "🌱", kind: "trowel", price: 0, use: "Tap empty soil to plant a seed" },
+  { id: "sickle", name: "Sickle", icon: "🌙", kind: "sickle", price: 0, use: "Reap ripe plants and wheat in front of you" },
+  { id: "can", name: "Watering can", icon: "🚿", kind: "can", price: 20, isle: "porto", use: "Water plants: they grow 3× as fast" },
+  { id: "hoe", name: "Hoe", icon: "🪏", kind: "hoe", price: 35, isle: "porto", use: "Turn open ground into soil to plant in" },
+  { id: "pots", name: "Crab pots", icon: "🦀", kind: "pots", price: 40, isle: "skerry", use: "Drop in the water, haul up crabs later" },
+  { id: "scythe", name: "Scythe", icon: "🌾", kind: "scythe", price: 120, isle: "highfield", use: "Reap whole rows and mow wheat fields" },
+];
+export const toolOf = (id: string | undefined) => TOOLS.find((t) => t.id === id);
+
+/** the seeds the trowel plants, and what each grows */
+export const SEEDS: { item: string; crop: Crop; icon: string }[] = [
+  { item: "Tomato seeds", crop: "Tomato", icon: "🍅" },
+  { item: "Onion sets", crop: "Onion", icon: "🧅" },
+  { item: "Basil seeds", crop: "Basil", icon: "🌿" },
+  { item: "Wheat seed", crop: "Wheat", icon: "🌾" },
+];
+export type Crop = "Tomato" | "Onion" | "Basil" | "Wheat";
+export const seedFor = (crop: Crop) => SEEDS.find((s) => s.crop === crop)!.item;
+
+/** how many waterings a can holds (the brass one from Vinara holds more) */
+export const CAN_SIZE = 8, BIG_CAN_SIZE = 20;
+/** how many crab pots you have to set */
+export const POTS = 3;
+
+/** your kit: which tools you own, which is in your hand, the seed the trowel plants, and the water in the can */
+export class Kit {
+  own = new Set<ToolId>(TOOLS.filter((t) => t.price === 0).map((t) => t.id));
+  held: ToolId = "rod";
+  seed = SEEDS[0]!.item;
+  water = CAN_SIZE;
+  /** the brass can (an upgrade bought at Vinara) */
+  big = false;
+  get spec() { return toolOf(this.held)!; }
+  get canSize() { return this.big ? BIG_CAN_SIZE : CAN_SIZE; }
+  has(id: ToolId) { return this.own.has(id); }
+  /** the tools you own, in the catalogue's order */
+  list() { return TOOLS.filter((t) => this.own.has(t.id)); }
+  hold(id: ToolId) { if (this.own.has(id)) this.held = id; }
+  /** the seed to plant: the chosen one if you have any, else the first you do have (null: none) */
+  seedToPlant(bag: Record<string, number>) {
+    if ((bag[this.seed] ?? 0) >= 1) return this.seed;
+    const s = SEEDS.find((x) => (bag[x.item] ?? 0) >= 1);
+    return s ? s.item : null;
+  }
+  /** the next seed you have (the trowel's chip cycles through them) */
+  nextSeed(bag: Record<string, number>) {
+    const have = SEEDS.filter((x) => (bag[x.item] ?? 0) >= 1);
+    if (!have.length) return;
+    const i = have.findIndex((x) => x.item === this.seed);
+    this.seed = have[(i + 1) % have.length]!.item;
+  }
+  save() { return { own: [...this.own], held: this.held, seed: this.seed, water: this.water, big: this.big }; }
+  load(s: { own?: string[]; held?: string; seed?: string; water?: number; big?: boolean } | undefined) {
+    if (!s) return;
+    for (const id of s.own ?? []) if (toolOf(id)) this.own.add(id as ToolId);
+    if (s.held && this.own.has(s.held as ToolId)) this.held = s.held as ToolId;
+    if (s.seed && SEEDS.some((x) => x.item === s.seed)) this.seed = s.seed;
+    this.big = !!s.big;
+    this.water = Math.max(0, Math.min(this.canSize, s.water ?? this.canSize));
+  }
+}

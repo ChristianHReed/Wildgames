@@ -10,15 +10,20 @@ export const ICONS: Record<string, string> = {
   Olives: "🫒", "Olive oil": "🏺", "Fried fish": "🍤",
   Crab: "🦀", Octopus: "🐙", Squid: "🦑", Lobster: "🦞", Tuna: "🐟", Swordfish: "🗡️",
   "Grilled octopus": "🍢", "Fried squid": "🍤", "Seafood stew": "🥘", "Jar of tuna": "🥫",
+  // the garden's seeds, and keeping food (game/kit.ts, game/pantry.ts)
+  "Tomato seeds": "🌱", "Onion sets": "🌱", "Basil seeds": "🌱", "Wheat seed": "🌱", Wheat: "🌾",
+  Salt: "🧂", "Dried fish": "🐠", "Sun-dried tomatoes": "🍂", "Dried herbs": "🍃", "Boiled crab": "🦀",
+  "Spoiled food": "🤢", Compost: "🪱",
 };
 
 /** how much each food fills you up (the hunger bar runs 0..100) */
 export const FOOD: Record<string, number> = { Bread: 25, Pizza: 55, "Fish stew": 65, "Grilled fish": 20, Tomato: 4, Onion: 2, Olives: 3, "Fried fish": 45,
-  "Grilled octopus": 35, "Fried squid": 40, "Seafood stew": 85 };
+  "Grilled octopus": 35, "Fried squid": 40, "Seafood stew": 85,
+  "Boiled crab": 30, "Dried fish": 18, "Sun-dried tomatoes": 6 };
 
 /** where a recipe is made */
-export type Station = "quern" | "oven" | "pot" | "press" | "jars";
-export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot", press: "Olive press", jars: "Preserving bench" };
+export type Station = "quern" | "oven" | "pot" | "press" | "jars" | "rack" | "compost";
+export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot", press: "Olive press", jars: "Preserving bench", rack: "Drying rack", compost: "Compost heap" };
 
 export type Recipe = { out: string; n: number; at: Station; needs: Record<string, number>; secs: number };
 export const RECIPES: Recipe[] = [
@@ -38,6 +43,13 @@ export const RECIPES: Recipe[] = [
   { out: "Fried squid", n: 1, at: "pot", needs: { Squid: 2, "Olive oil": 1 }, secs: 7 },
   { out: "Seafood stew", n: 1, at: "pot", needs: { Fish: 1, Crab: 1, Squid: 1, Tomato: 2 }, secs: 14 },
   { out: "Jar of tuna", n: 3, at: "jars", needs: { Tuna: 1, "Olive oil": 1 }, secs: 12 },
+  { out: "Boiled crab", n: 1, at: "pot", needs: { Crab: 1 }, secs: 6 },
+  // the drying rack (bought at Gull Skerry): sun and sea wind dry food so it keeps for good
+  { out: "Dried fish", n: 1, at: "rack", needs: { Fish: 2, Salt: 1 }, secs: 40 },
+  { out: "Sun-dried tomatoes", n: 1, at: "rack", needs: { Tomato: 3 }, secs: 40 },
+  { out: "Dried herbs", n: 1, at: "rack", needs: { Basil: 2 }, secs: 30 },
+  // the compost heap (bought at Highfield): what went off feeds the garden (a seed planted with compost grows twice as fast)
+  { out: "Compost", n: 1, at: "compost", needs: { "Spoiled food": 2 }, secs: 30 },
 ];
 
 export const has = (bag: Record<string, number>, needs: Record<string, number>) => Object.entries(needs).every(([k, n]) => (bag[k] ?? 0) >= n - 1e-6);

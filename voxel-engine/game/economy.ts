@@ -14,9 +14,10 @@ export const PRICES: Record<string, number> = {
   "Olive oil": 16, "Jar of sardines": 28, Passata: 16, "Pickled onions": 10,
   Crab: 7, Squid: 9, Octopus: 14, Lobster: 40, Tuna: 45, Swordfish: 90,
   "Grilled octopus": 30, "Fried squid": 26, "Seafood stew": 60, "Jar of tuna": 34,
+  "Boiled crab": 12, Salt: 1, "Dried fish": 18, "Sun-dried tomatoes": 9, "Dried herbs": 6, Compost: 1,
 };
 /** preserved things: in jars, they keep (a crate of them pays the far islands' premium) */
-export const PRESERVED = new Set(["Jar of sardines", "Jar of tuna", "Passata", "Pickled onions", "Olive oil"]);
+export const PRESERVED = new Set(["Jar of sardines", "Jar of tuna", "Passata", "Pickled onions", "Olive oil", "Dried fish", "Sun-dried tomatoes", "Dried herbs"]);
 /** a full crate sells for this much more than its contents sold loose */
 export const CRATE_BONUS = 1.3;
 /** how many go in a crate */
@@ -37,3 +38,15 @@ export const crateValue = (m: Market | null, c: Cargo) =>
 /** what comes out of the sea raw goes in a barrel */
 export const SEAFOOD = ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish"];
 export const crateKind = (k: string) => (SEAFOOD.includes(k) ? "barrel" : PRESERVED.has(k) ? "jar" : "crate");
+
+/**
+ * What each island's market sells besides tools and upgrades (game/kit.ts TOOLS, game/progress.ts): seeds and salt.
+ * The town has everything; the fishing islet salt; Highfield cheap wheat seed and compost; Vinara cheap tomato
+ * and basil seed. Bought one at a time (or five).
+ */
+export const SHOP: Record<string, { item: string; price: number }[]> = {
+  porto: [{ item: "Tomato seeds", price: 3 }, { item: "Onion sets", price: 2 }, { item: "Basil seeds", price: 2 }, { item: "Wheat seed", price: 2 }, { item: "Salt", price: 3 }],
+  skerry: [{ item: "Salt", price: 2 }, { item: "Onion sets", price: 3 }],
+  highfield: [{ item: "Wheat seed", price: 1 }, { item: "Onion sets", price: 2 }, { item: "Compost", price: 4 }, { item: "Salt", price: 3 }],
+  vinara: [{ item: "Tomato seeds", price: 2 }, { item: "Basil seeds", price: 1 }, { item: "Salt", price: 3 }],
+};
