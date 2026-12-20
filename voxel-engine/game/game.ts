@@ -117,6 +117,8 @@ class CozyGame implements Game {
       specOf: (b) => b.spec, ship: () => self.ship,
       say: (t, secs) => self.hud.say(t, secs), save: () => self.save(),
       recall: (at) => self.recallBoats(at),
+      coins: () => self.coins,
+      pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
     };
     this.extras = layout.extras?.() ?? [];
     for (const _ of this.extras) this.layers.push(empty());
@@ -131,7 +133,12 @@ class CozyGame implements Game {
     addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") keep(); });
     // sailed in from another island: in that boat, under way (your ship, with its hold and hands, if it was her)
     const came = layout.arrive?.();
-    if (came) {
+    if (came && !came.ship && came.spec.id === "rowboat") { // rowed in: this island's own rowboat is the one you came in (not a second one beside it)
+      const r = this.boats[0]!;
+      r.recall({ x: came.spec.x, z: came.spec.z, yaw: came.spec.yaw }); r.speed = came.speed;
+      for (const c of came.hold) r.stow(c);
+      this.boat = r; this.seated = true; this.moored.clear();
+    } else if (came) {
       const b = new Boat(scene, came.spec); b.speed = came.speed;
       for (const c of came.hold) b.stow(c);
       b.crew = came.crew;
@@ -200,8 +207,10 @@ class CozyGame implements Game {
         for (const saved of s.ownedBoats ?? []) {
           if (saved.isle && this.layout.isle && saved.isle !== this.layout.isle) continue;
           if (saved.id === "rowboat") {
-            const r = this.boats[0];
-            if (r) r.recall({ x: saved.x, z: saved.z, yaw: saved.yaw });
+            const r = this.boats[0], edge = this.scene.half - 8;
+            // (left out at the edge of these waters, where you rowed away to another island: back up its beach)
+            if (r && (Math.abs(saved.x) > edge || Math.abs(saved.z) > edge)) r.home();
+            else if (r) r.recall({ x: saved.x, z: saved.z, yaw: saved.yaw });
           } else {
             const ownedClass = classOf(saved.id);
             // (only the ship you own now, where she was saved: never an old one traded in, or a copy left behind)
@@ -282,7 +291,9 @@ class CozyGame implements Game {
   }
   /** Recall station: return owned boats to this island's berth. */
   private recallBoats(at: { x: number; z: number; yaw: number }) {
-    for (const b of this.boats) if (b.spec.owned) b.recall(at);
+    if (this.ship) this.ship.recall(at);
+    this.boats[0]!.home(); // (the rowboat goes back up its beach, out of the ship's way)
+    this.moored.clear();
     this.boat = this.ship ?? this.boats[0]!;
     this.seated = false;
     this.save();

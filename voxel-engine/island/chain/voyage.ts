@@ -66,6 +66,9 @@ const CSS = `
 @media(max-width:520px){#ch-station{gap:6px}#ch-station button{padding:9px 11px;font-size:12px}}
 `;
 
+/** a ferry passage: 5 🪙 and 1 more for every 25 m of sea */
+const fare = (d: number) => 5 + Math.round(d / 25);
+
 export class Voyage implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
   private others: Isle[];
@@ -132,50 +135,62 @@ export class Voyage implements Extra {
     h.travel(playable(to), { x: lx, y: 1.5, z: lz, yaw: h.player.yaw });
   }
 
-  /** A boat recall/ferry station at each island's berth. The ferry ignores swell and goes to the nearest island. */
+  /** The berth's station: recall your boats here, or take the ferry (a fare by the distance) as a passenger to the
+   * nearest island, or home. You go on foot and land at the island's landing; your boats stay where they are. */
   private stationUpdate(c: ExtraCtx) {
     if (!this.station) return;
     const berth = this.here.layout.berth;
     if (!berth) { this.station.classList.remove("on"); return; }
-    const p = c.host.player, near = Math.hypot(p.x - berth.x, p.z - berth.z) < 3.8;
+    const p = c.host.player, near = !c.seated && Math.hypot(p.x - berth.x, p.z - berth.z) < 3.8;
     this.station.classList.toggle("on", near && !this.leaving);
-    if (!near || this.station.dataset.isle === this.here.id) return;
-    this.station.dataset.isle = this.here.id;
-
-    const [sx, sz] = this.sea(p.x, p.z);
+    if (!near) return;
+    const trips: { to: Isle; fare: number }[] = [];
     let nearest: Isle | null = null, nearestD = Infinity;
     for (const o of this.others) {
-      const d = Math.hypot(o.at[0] - sx, o.at[1] - sz);
+      const d = Math.hypot(o.at[0] - this.here.at[0], o.at[1] - this.here.at[1]);
       if (d < nearestD) { nearestD = d; nearest = o; }
     }
+    if (nearest) trips.push({ to: nearest, fare: fare(nearestD) });
+    const home = ISLES.find((i) => i.id === "home");
+    if (home && home !== this.here && home !== nearest) trips.push({ to: home, fare: fare(Math.hypot(home.at[0] - this.here.at[0], home.at[1] - this.here.at[1])) });
+    // (rebuilt only when what it shows changes: a button swapped under a finger loses the tap)
+    const coins = c.coins(), key = `${this.here.id}:${trips.map((t) => t.fare <= coins ? 1 : t.to.id === "home" ? 2 : 0).join("")}`;
+    if (this.station.dataset.key === key) return;
+    this.station.dataset.key = key;
     const recall = document.createElement("button");
     recall.textContent = "⚓ Recall boats";
     recall.onclick = () => {
       c.recall(berth);
-      c.say("⚓ Your boats are recalled to this berth", 2.4);
-      this.station?.classList.remove("on");
+      c.say(c.ship() ? "⚓ Your ship is at this berth, the rowboat back on its beach" : "⚓ The rowboat is back on its beach", 2.4);
     };
-    const ferry = document.createElement("button");
-    ferry.textContent = nearest ? `⛴ Ferry · ${nearest.name}` : "⛴ Ferry";
-    ferry.onclick = () => { if (nearest) this.ferry(nearest, c); };
-    ferry.disabled = !nearest;
-    this.station.replaceChildren(recall, ferry);
+    const buttons = trips.map(({ to, fare: f }) => {
+      const b = document.createElement("button");
+      // (out of coins, the ferry still takes you home: nobody is stranded on a far island)
+      const free = to.id === "home" && coins < f;
+      b.textContent = `⛴ ${to.name} · ${free ? "free" : `${f} 🪙`}`;
+      b.disabled = !free && coins < f;
+      b.onclick = () => {
+        if (this.leaving) return;
+        if (!(to.id === "home" && c.coins() < f) && !c.pay(f)) { c.say(`The ferry to ${to.name} is ${f} 🪙`, 2); return; }
+        this.ferry(to, c);
+      };
+      return b;
+    });
+    this.station.replaceChildren(recall, ...buttons);
   }
 
   private ferry(to: Isle, c: ExtraCtx) {
     const h: GameHost = c.host;
-    const berth = to.layout.berth;
-    if (!h.travel || !berth) return;
+    if (!h.travel) return;
     this.leaving = true;
-    const owned = c.ship();
-    const source = owned ?? c.boat;
-    const spec: BoatSpec = { ...c.specOf(source), x: berth.x, z: berth.z, yaw: berth.yaw, beached: false, owned: true };
-    c.save();
-    setArrival({ isle: to.id, spec, speed: 0, hold: owned ? [...owned.hold] : [], crew: owned ? owned.crew : 0, ship: !!owned });
+    c.save(); // (your boats stay here, where they are)
+    setArrival(null);
     this.here.release();
     this.el?.classList.remove("on");
     this.station?.classList.remove("on");
-    h.travel(playable(to), { x: berth.x, y: to.scene.heightAt(berth.x, berth.z) + 1.5, z: berth.z, yaw: h.player.yaw });
+    const sp = to.scene.spawn;
+    c.say(`⛴ Off to ${to.name}…`, 2);
+    h.travel(playable(to), { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw ?? h.player.yaw });
   }
 
   private horizon(eye: number[]): Float32Array {

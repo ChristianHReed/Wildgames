@@ -112,6 +112,12 @@ export class Boat {
     this.speed = 0; this.turn = 0; this.pitch = 0; this.roll = 0;
     this.stirred = true;
   }
+  /** back where it started: a beached boat (the rowboat) up on its beach again, any other at its first mooring */
+  home() {
+    const s = this.spec;
+    this.recall({ x: s.x, z: s.z, yaw: s.yaw });
+    if (s.beached) { this.afloat = false; this.rollers = [-1.3, 0.1, 1.5]; this.settle(); }
+  }
   get sails() { return this.rig !== "oars"; }
   /** the mast: how far forward, its top, the boom's height and length (metres, the boat's frame) */
   private get mast() {
