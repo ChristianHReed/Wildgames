@@ -119,6 +119,17 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 .g-row button:disabled{background:#cfc5b2;color:#fff}
 .g-row button:not(:disabled):active{transform:scale(.97);filter:brightness(.92)}
 @media(max-width:400px){.g-row{gap:8px}.g-row .ic{width:28px;font-size:24px}.g-row button{min-width:64px;padding:10px;font-size:14px}}
+/* ── talking with someone: their words in a bubble, your answers as big buttons ── */
+#g-panel.talk{max-height:56vh}
+.t-say{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
+.t-say .who{flex:none;width:44px;height:44px;border-radius:50%;background:#e9dcc2;display:flex;align-items:center;justify-content:center;font-size:26px}
+.t-say .bub{position:relative;flex:1;background:#fff;border:1px solid rgba(42,32,24,.1);border-radius:4px 16px 16px 16px;padding:9px 12px;line-height:1.4;font-size:15px;box-shadow:0 2px 6px rgba(0,0,0,.05)}
+.t-say .bub b{display:block;font-size:12px;color:#8a6a48;letter-spacing:.02em;margin-bottom:3px}
+.t-ans{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.t-ans button{min-height:44px;padding:8px 12px;border-radius:14px;background:#ece5d6;color:#2a2018;font:650 14px/1.25 system-ui,sans-serif;text-align:left;touch-action:manipulation}
+.t-ans button:first-child{background:#28624d;color:#fff;grid-column:1/-1}
+.t-ans button:last-child:nth-child(even){grid-column:1/-1}
+.t-ans button:active{transform:scale(.98);filter:brightness(.94)}
 /* ── the upgrade path: where you are, what's next, what each step opens up ── */
 #g-coins{pointer-events:auto;cursor:pointer;position:relative;overflow:hidden;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #g-coins small{font-weight:600;font-size:12px;opacity:.8}
@@ -381,11 +392,28 @@ export class Hud {
     }
     p.classList.add("on"); p.scrollTop = keep;
   }
+  /** a conversation: who is talking, what they say, and the answers you can tap (each one big enough for a thumb) */
+  talk(title: string, who: { icon: string; name: string }, text: string, answers: { label: string; go: () => void }[]) {
+    const p = this.el["g-panel"]!;
+    this.frame(title);
+    p.classList.add("talk");
+    const say = document.createElement("div"); say.className = "t-say";
+    say.innerHTML = `<div class="who">${who.icon}</div><div class="bub"><b></b><span></span></div>`;
+    (say.querySelector("b") as HTMLElement).textContent = who.name; (say.querySelector("span") as HTMLElement).textContent = text;
+    const ans = document.createElement("div"); ans.className = "t-ans";
+    for (const a of answers) {
+      const b = document.createElement("button"); b.textContent = a.label;
+      b.addEventListener("click", (e) => { e.stopPropagation(); a.go(); });
+      ans.appendChild(b);
+    }
+    p.append(say, ans);
+    p.classList.add("on"); p.scrollTop = 0;
+  }
   /** the panel's title bar and tabs, emptied; returns the scroll to keep (the same panel, redrawn, stays put) */
   private frame(title: string, tabs?: { label: string; on: boolean; go: () => void }[]) {
     const p = this.el["g-panel"]!;
     const key = title.replace(/[\d,]+/g, ""), keep = p.classList.contains("on") && p.dataset.key === key ? p.scrollTop : 0;
-    p.dataset.key = key;
+    p.dataset.key = key; p.classList.remove("talk");
     p.innerHTML = `<h3><span>${title}</span><button aria-label="Close">✕</button></h3>`;
     (p.querySelector("h3 button") as HTMLElement).addEventListener("click", (e) => { e.stopPropagation(); p.classList.remove("on"); this.onClose(); });
     if (tabs?.length) {

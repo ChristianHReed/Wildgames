@@ -15,6 +15,7 @@
  */
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
+import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
@@ -131,9 +132,13 @@ export type Step = {
   /** walking pace (m/s) */
   pace?: number;
 };
-export type Job = { look: Look; steps: Step[]; start?: number };
+export type Job = {
+  look: Look; steps: Step[]; start?: number;
+  /** who they are, and what they say when you talk to them (else a name and talk made from their work: talk.ts) */
+  name?: string; talk?: (c: TalkCtx) => Talk;
+};
 
-type Person = { parts: Parts; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number };
+type Person = { id: number; name: string; listen: { x: number; z: number } | null; parts: Parts; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number };
 
 // ───────────────────────── animals ─────────────────────────
 export type Kind = "sheep" | "goat" | "hen" | "lamb";
@@ -168,15 +173,16 @@ function animalParts(k: Kind): Animal["parts"] {
 let seedN = 1;
 const rnd = () => { const v = Math.sin(seedN++ * 91.7) * 43758.5453; return v - Math.floor(v); };
 
-export class Folk implements Extra {
+export class Folk implements Extra, TalkInteraction {
   mesh: Float32Array = new Float32Array(0); v = 0;
   private buf = new Float32Array(60000); private n = 0;
   private people: Person[]; private animals: Animal[] = [];
   private t = 0;
   constructor(private heightAt: (x: number, z: number) => number, jobs: Job[], pens: Pen[] = []) {
-    this.people = jobs.map((job) => {
+    this.people = jobs.map((job, id) => {
       const i = job.start ?? 0, s = job.steps[i]!, p0 = (s.go?.[0] ?? job.steps.find((x) => x.go)?.go?.[0] ?? [0, 0]) as P;
-      const per: Person = { parts: personParts(job.look), job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0 };
+      const L = job.look, name = job.name ?? nameFor(id, !!L.skirt, L === LOOKS.old);
+      const per: Person = { id, name, listen: null, parts: personParts(job.look), job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0 };
       per.y = this.yAt(per.x, per.z, p0.length === 3 ? p0[1] : undefined);
       this.begin(per, true);
       return per;
@@ -240,9 +246,37 @@ export class Folk implements Extra {
   }
   carryingAnimal() { return this.animals.some((a) => a.held); }
 
+  // ── talking ──
+  private talker(p: Person): Talker {
+    const busy = this.busy(p);
+    const L = p.job.look, icon = L.skirt ? (L === LOOKS.old ? "👵" : "👩") : L.beard ? "🧔" : "👨";
+    return { id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, talk: (c) => ({ ...(p.job.talk?.(c) ?? islanderTalk(p.name, busy, p.id, c)), icon }) };
+  }
+  /** what they are busy with, for what they say */
+  private busy(p: Person): Busy {
+    const s = p.job.steps[p.i]!;
+    if (p.walking) return s.carry && s.carry !== "none" ? "carry" : s.hold === "crook" ? "lean" : "stand";
+    return s.act ?? "stand";
+  }
+  talkerNear(x: number, z: number, reach = 2.2): Talker | null {
+    let best: Person | null = null, bd = reach;
+    for (const p of this.people) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
+    return best ? this.talker(best) : null;
+  }
+  talkerUnder(eye: readonly number[], dir: readonly number[], reach = 6): Talker | null {
+    let best: Person | null = null, bt = reach;
+    for (const p of this.people) { const t = rayPerson(eye, dir, p.x, p.y, p.z, bt); if (t !== null && t < bt) { bt = t; best = p; } }
+    return best ? this.talker(best) : null;
+  }
+  listen(id: number, at: { x: number; z: number } | null) { const p = this.people[id]; if (p) p.listen = at; }
+
   // ── people ──
   private step(p: Person, dt: number) {
     const s = p.job.steps[p.i]!;
+    if (p.listen) { // talking with you: stop where they are and turn to you
+      p.yaw += angDiff(Math.atan2(p.listen.x - p.x, p.listen.z - p.z), p.yaw) * Math.min(1, dt * 6);
+      p.tw += dt; return;
+    }
     if (p.walking) {
       const a = p.pts[p.seg]!, b = p.pts[p.seg + 1]!, L = Math.max(0.01, Math.hypot(b[0] - a[0], b[2] - a[2])), pace = s.pace ?? (s.carry && s.carry !== "none" ? 0.95 : 1.15);
       p.segT += (dt * pace) / L;
@@ -264,8 +298,8 @@ export class Folk implements Extra {
   }
 
   private drawPerson(p: Person) {
-    const s = p.job.steps[p.i]!, act: Act | "walk" = p.walking ? "walk" : s.act ?? "stand", t = p.t, ph = p.ph;
-    const carry = p.walking ? s.carry ?? "none" : "none", hold = !p.walking ? s.hold ?? "none" : s.hold === "crook" ? "crook" : "none";
+    const s = p.job.steps[p.i]!, act: Act | "walk" = p.listen ? "talk" : p.walking ? "walk" : s.act ?? "stand", t = p.listen ? p.tw : p.t, ph = p.ph;
+    const carry = p.walking ? s.carry ?? "none" : "none", hold = p.listen ? "none" : !p.walking ? s.hold ?? "none" : s.hold === "crook" ? "crook" : "none";
     // the pose: [shoulder pitch, shoulder roll, elbow] each arm, [hip, knee] each leg, the body's bend, twist and drop
     let aL = [0.1, 0.08, -0.15], aR = [0.1, -0.08, -0.15], lL = [0, 0], lR = [0, 0], bend = 0, twist = 0, drop = 0, headP = 0.05;
     const sw = Math.sin(ph);
@@ -273,9 +307,6 @@ export class Folk implements Extra {
       lL = [sw * 0.5, Math.max(0, -sw) * 0.7 + 0.1]; lR = [-sw * 0.5, Math.max(0, sw) * 0.7 + 0.1];
       aL = [-sw * 0.4, 0.08, -0.25]; aR = [sw * 0.4, -0.08, -0.25];
       drop = -Math.abs(Math.cos(ph)) * 0.03;
-      if (carry === "crate" || carry === "basket" || carry === "grapes" || carry === "veg" || carry === "fish" || carry === "barrel") { aL = [-1.0, 0.25, -0.9]; aR = [-1.0, -0.25, -0.9]; }
-      if (carry === "sack" || carry === "sheaf") { aR = [-2.7, -0.2, -1.6]; }
-      if (carry === "jar") { aR = [-2.9, -0.3, -1.2]; }
       if (hold === "crook") aR = [-0.5, -0.1, -0.6];
     } else if (act === "hoe") {
       const k = (t * 0.9) % 1, up = k < 0.55 ? k / 0.55 : 1 - (k - 0.55) / 0.45;
@@ -301,6 +332,10 @@ export class Folk implements Extra {
     } else if (act === "talk") {
       aR = [-0.4 + 0.3 * Math.sin(t * 3), -0.2, -1.2]; headP = 0.1 * Math.sin(t * 1.7);
     } else { headP = 0.05 * Math.sin(t * 0.5); }
+    // a load in the arms (walking, or stopped to talk with it)
+    if (carry === "crate" || carry === "basket" || carry === "grapes" || carry === "veg" || carry === "fish" || carry === "barrel") { aL = [-1.0, 0.25, -0.9]; aR = [-1.0, -0.25, -0.9]; }
+    if (carry === "sack" || carry === "sheaf") { aR = [-2.7, -0.2, -1.6]; if (act === "talk") aL = [-0.4 + 0.3 * Math.sin(t * 3), 0.2, -1.2]; }
+    if (carry === "jar") { aR = [-2.9, -0.3, -1.2]; if (act === "talk") aL = [-0.4 + 0.3 * Math.sin(t * 3), 0.2, -1.2]; }
     const pr = p.parts, root: F = { m: ry(p.yaw), t: [p.x, p.y + drop, p.z] };
     const pelvis = child(root, [0, 0.92, 0], I3()), torso = child(pelvis, [0, 0, 0], mm(ry(twist), rx(bend)));
     this.emit(pr.torso, torso); if (pr.skirt.length) this.emit(pr.skirt, pelvis);
