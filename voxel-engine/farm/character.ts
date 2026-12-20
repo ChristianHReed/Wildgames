@@ -27,7 +27,7 @@ type M3 = number[];
 /** where the character's own space goes in the world: rotation (column-major 3x3) and origin */
 export type Affine = { m: M3; t: V3 };
 
-export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride";
+export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "sit";
 export type AvatarState = {
   act: AvatarAct;
   /** placement: the walker's feet and heading (yaw, the walker's convention), or a whole frame (in a boat) */
@@ -35,7 +35,7 @@ export type AvatarState = {
   frame?: Affine;
   /** ground (or swimming) speed in m/s, running, vertical speed, the camera's pitch (the head follows it) */
   speed?: number; run?: boolean; vy?: number; look?: number;
-  /** sitting: the seat's height in the character's space (rowing, sailing, fishing from a boat) */
+  /** sitting: the seat's height in the character's space (rowing, sailing, fishing from a boat, on a bench) */
   seatY?: number;
   /** rowing: the oarlocks (character space, the right one; the left is its mirror), the stroke (0..1 a cycle) and
    * whether the blades bite (pulling) */
@@ -235,7 +235,7 @@ const PARTS: { n: Part; p: number; at: V3; make: () => Float32Array }[] = [
   { n: "shinL", p: 9, at: [0, -0.42, 0], make: shinModel },
 ];
 /** actions that keep the hands busy (no tool shown) */
-const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride"]);
+const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit"]);
 const IX = Object.fromEntries(PARTS.map((p, i) => [p.n, i])) as Record<Part, number>;
 const ARM = 0.29, FORE = 0.285, THIGH = 0.42, SHIN = 0.445; // (the shin to the ball of the foot, for pedals)
 /** how high that point of the shin sits when standing straight (hips 0.95, hip joints 0.90) */
@@ -422,6 +422,14 @@ export class Character {
         }
         break;
       }
+      case "sit": { // at rest on a bench, a stool or a table's edge: hands on the knees, breathing slowly
+        const h = s.seatY ?? 0.45, br = Math.sin(t * 1.4);
+        sit(h);
+        if (h > 0.6) { set("shinR", -1.2 + 0.08 * Math.sin(t * 1.1)); set("shinL", -1.3 - 0.08 * Math.sin(t * 1.1 + 1)); } // up high: the legs swing a little
+        set("chest", 0.02 + 0.015 * br);
+        p.ik.armR = [0.17, h + 0.14 + 0.005 * br, -0.3]; p.ik.armL = [-0.17, h + 0.14 + 0.005 * br, -0.3];
+        break;
+      }
       case "helm": {
         sit(s.seatY ?? 0.8);
         set("chest", -0.06, 0.25 * Math.sin(t * 0.3) * 0.2);
@@ -475,7 +483,7 @@ export class Character {
     if (s.act === "stand" || s.act === "walk" || s.act === "fish" || s.act === "cook" || s.act === "air") {
       r[IX.chest]![0] -= 0.16; r[IX.head]![0] += 0.14;
       if (s.act === "stand" || s.act === "walk") { p.root[1] -= 0.018; r[IX.thighR]![0] += 0.07; r[IX.thighL]![0] += 0.07; r[IX.shinR]![0] -= 0.13; r[IX.shinL]![0] -= 0.13; }
-    } else if (s.act === "row" || s.act === "helm") { r[IX.chest]![0] -= 0.08; r[IX.head]![0] += 0.08; }
+    } else if (s.act === "row" || s.act === "helm" || s.act === "sit") { r[IX.chest]![0] -= 0.08; r[IX.head]![0] += 0.08; }
     this.bowOn = false;
     if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool);
     return p;

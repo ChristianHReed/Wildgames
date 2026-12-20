@@ -1046,8 +1046,9 @@ export function start(S0: Scene) {
     let want = bl;
     for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const e = [0, 1, 2].map((k) => bd[k]! * bl + (sx[k]! * a + sy[k]! * b) * 0.25), el = Math.hypot(e[0]!, e[1]!, e[2]!), ed = e.map((v) => v / el);
-      const hit = world.raycast(t, ed, el);
+      const hit = world.raycast(t, ed, el), own = game?.rayHit?.(t, ed, el) ?? null;
       if (hit) want = Math.min(want, (hit.t! / el) * bl - 0.15); // (as far along the middle ray as this one got)
+      if (own !== null) want = Math.min(want, (own / el) * bl - 0.15);
     }
     want = Math.max(0.1, want);
     const cd = Math.hypot(...[0, 1, 2].map((k) => camEye[k]! - t[k]!));

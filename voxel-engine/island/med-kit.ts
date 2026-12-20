@@ -56,7 +56,7 @@ const darker = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
  */
 class Mason {
   /** the doors and lamps that come with the building (fittings.ts) */
-  fit: Required<Fit> = { doors: [], lights: [] };
+  fit: Required<Fit> = { doors: [], lights: [], seats: [] };
   constructor(readonly t: Tris, readonly hx: number, readonly hz: number, readonly r: () => number) {}
   /** the way along a side (a), and the way in from its outer face (n) */
   dirs(s: Side) {
@@ -261,6 +261,12 @@ export type HouseOpt = { seed: number; hx: number; hz: number; floors: number; r
  * A town house of one to three storeys: stone walls, plastered, a floor of tiles on each storey, a stone stair up
  * the back wall, a gable roof of barrel tiles or a flat terrace roof behind a parapet.
  */
+/** a three-legged wooden stool standing at (x, y, z): a round seat 46 cm up */
+export function stool(t: Tris, x: number, y: number, z: number) {
+  t.cylinder("y", x, y + 0.43, z, 0.16, 0.05, 10, MED.wood);
+  for (let k = 0; k < 3; k++) { const a = (k * 2 * Math.PI) / 3 + 0.3, lx = x + Math.cos(a) * 0.1, lz = z + Math.sin(a) * 0.1; t.box(lx - 0.022, y, lz - 0.022, lx + 0.022, y + 0.41, lz + 0.022, MED.beam); }
+}
+
 export function medHouse(o: HouseOpt): Part[] {
   const r = rng(o.seed), t = new Tris(2, true), m = new Mason(t, o.hx, o.hz, r), { hx, hz } = o;
   const Y0 = 0.2, FH = 2.9, Yw = Y0 + o.floors * FH - 0.2, base = -0.3, ix = hx - PI, iz = hz - PI;
@@ -390,6 +396,15 @@ export function medHouse(o: HouseOpt): Part[] {
   t.box(tx - 0.6, Y0 + 0.7, tz - 0.35, tx + 0.6, Y0 + 0.75, tz + 0.35, MED.wood);
   for (const [dx, dz] of [[-0.52, -0.28], [0.47, -0.28], [-0.52, 0.23], [0.47, 0.23]] as const) t.box(tx + dx, Y0, tz + dz, tx + dx + 0.05, Y0 + 0.7, tz + dz + 0.05, MED.beam);
   for (const dz of [-0.62, 0.52]) { t.box(tx - 0.55, Y0 + 0.4, tz + dz, tx + 0.55, Y0 + 0.44, tz + dz + 0.1, MED.wood); for (const dx of [-0.5, 0.45]) t.box(tx + dx, Y0, tz + dz + 0.03, tx + dx + 0.05, Y0 + 0.4, tz + dz + 0.07, MED.beam); }
+  // and a stool at the table's far end
+  stool(t, tx + 0.95, Y0, tz);
+  // all of them to sit on (game/seats.ts): the benches facing the table, the stool any way, the table's edge too
+  m.fit.seats.push(
+    { p: [tx, Y0 + 0.44, tz - 0.57], hx: 0.55, hz: 0.05, h: 0.44, kind: "bench", face: Math.PI },
+    { p: [tx, Y0 + 0.44, tz + 0.57], hx: 0.55, hz: 0.05, h: 0.44, kind: "bench", face: 0 },
+    { p: [tx + 0.95, Y0 + 0.46, tz], hx: 0.16, hz: 0.16, h: 0.46, kind: "stool" },
+    { p: [tx, Y0 + 0.75, tz], hx: 0.6, hz: 0.35, h: 0.75, kind: "table" },
+  );
   cullCovered(t);
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit: m.fit }];
 }
@@ -433,6 +448,8 @@ export function medChurch(): Part[] {
     t.box(x, Y0 + 0.42, z0, x + 0.4, Y0 + 0.47, z1, MED.wood);
     t.box(x + 0.36, Y0 + 0.47, z0, x + 0.42, Y0 + 0.95, z1, MED.wood);
     for (const z of [z0 + 0.05, z1 - 0.1]) t.box(x + 0.02, Y0, z, x + 0.4, Y0 + 0.42, z + 0.05, MED.beam);
+    // sat on facing the altar (-x), the back rest behind
+    m.fit.seats.push({ p: [x + 0.18, Y0 + 0.47, (z0 + z1) / 2], hx: 0.18, hz: (z1 - z0) / 2, h: 0.47, kind: "pew", face: Math.PI / 2 });
   }
   gableRoof({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r, 0.4, 0.3);
   // two lamps down the nave, lanterns either side of the portal

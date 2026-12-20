@@ -42,6 +42,8 @@ export type TourWorld = {
   olive(): P | null;
   box(kind?: "crate" | "barrel" | "jar"): P | null;
   carrying(): boolean;
+  /** the nearest bench, stool, pew or table to sit on */
+  seat(): P | null;
 };
 
 type Mem = Record<string, number | string | boolean>;
@@ -202,8 +204,15 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("sell"),
   },
   {
+    icon: "🏝", title: "See what's next",
+    touch: "Tap your <b>🪙 coins</b> (top left) for the <b>island upgrades</b>: every boat and building in order, what each opens up and where to buy it. The bar under your coins fills toward the next one.",
+    keys: "Click your <b>🪙 coins</b> (top left), or ☰ ▸ Island upgrades: every boat and building in order, what each opens up and where to buy it.",
+    glow: "#g-coins",
+    done: (_w, _m, seen) => seen.has("path"),
+  },
+  {
     icon: "⛵", title: "Save up for a boat",
-    touch: "At the market, <b>Shipwright</b> sells boats. A <b>fishing sailboat</b> reaches the near islands; bigger ships carry crates of goods to trade on far islands, and pay more.",
+    touch: "At the market, open <b>🏝 Upgrades</b>. A <b>fishing sailboat</b> sails faster and fish bite sooner; the trading cog reaches the far islands with crates of goods, which pay more.",
     to: (w) => w.market(),
     done: (_w, _m, seen) => seen.has("buy-boat"),
   },
@@ -213,6 +222,13 @@ export const STEPS: Step[] = [
     keys: "Your boat waits at the quay by the market: press <b>Sail</b> by it. <b>W hauls in</b> the sail, A/D steer. Never point straight into the wind.",
     to: (w) => (w.boat().seated && w.boat().sails ? null : w.sailboat()),
     done: (w) => { const b = w.boat(); return b.seated && b.sails && b.speed > 1; },
+  },
+  {
+    icon: "🪑", title: "Take a rest",
+    touch: "Walk up to a <b>bench, stool or table</b> and press <b>🪑 Sit down</b>. Push the stick (or press <b>Stand up</b>) to get up again.",
+    keys: "Walk up to a <b>bench, stool or table</b> and press <b>🪑 Sit down</b> (Enter). Walk (or press <b>Stand up</b>) to get up again.",
+    to: (w) => w.seat(),
+    done: (_w, _m, seen) => seen.has("sit"),
   },
 ];
 

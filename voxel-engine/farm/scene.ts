@@ -108,6 +108,9 @@ export type Game = {
   /** what the player character is doing, given what the viewer sees (walking, swimming, riding, a tool): the game
    * says when it is rowing, sailing, fishing, cooking or pushing the boat, and may place it in a boat's frame */
   avatar?(base: AvatarState): AvatarState;
+  /** how far along a ray (origin o, unit d, up to len) it first meets one of the game's own solid things (the walls
+   * of a house it draws), or null: the camera behind the player stops short of them as it does of the world's */
+  rayHit?(o: readonly number[], d: readonly number[], len: number): number | null;
   /** what the hand holds instead of the tool (a fishing rod), or null */
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };
