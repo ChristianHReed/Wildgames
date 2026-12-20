@@ -17,6 +17,7 @@ import type { Scene } from "../farm/scene";
 import { bite, catchModel, seaDepth, RODS, type Rod, type Species } from "./catches";
 import { bobber, ring, K } from "./models";
 import { buzz } from "./haptics";
+import { sfx } from "./audio";
 import { OPEN_SEA } from "./boat";
 
 type V3 = [number, number, number];
@@ -110,7 +111,7 @@ export class Fishing {
     const near = Math.hypot(this.tip[0] - eye[0]!, this.tip[1] - eye[1]!, this.tip[2] - eye[2]!) < 3;
     this.state = "cast"; this.t = 0; this.target = to; this.from = near ? [...this.tip] as V3 : [eye[0]!, eye[1]! + 0.6, eye[2]!];
     this.fishOn = null; this.progress = 0; this.misses = 0; this.tension = 0;
-    buzz(8);
+    buzz(8); sfx("cast", { delay: 0.15 });
   }
   /** bites come this much sooner (fishing from a boat with better gear: game/fleet.ts `bites`) */
   quick = 1;
@@ -119,6 +120,7 @@ export class Fishing {
     if (this.state === "idle") return;
     this.ui.cancelCircle(); this.ui.tug(false);
     if (this.state === "reel" || this.state === "bite") this.ui.say("It got away…", 1.6);
+    if (this.state !== "cast") sfx("reel", { rate: 1.2 });
     this.state = "idle"; this.circling = false;
   }
 
@@ -132,7 +134,7 @@ export class Fishing {
       const p = this.from, q = this.target, arc = Math.hypot(q[0] - p[0], q[2] - p[2]) * 0.35;
       this.bob = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k + Math.sin(Math.PI * k) * arc, p[2] + (q[2] - p[2]) * k];
       if (k >= 1) {
-        this.state = "wait"; this.t = 0; this.rings.push({ x: q[0], z: q[2], t: 0, big: false });
+        this.state = "wait"; this.t = 0; this.rings.push({ x: q[0], z: q[2], t: 0, big: false }); sfx("splash", { vol: 0.7 });
         const deep = seaDepth(this.scene, q[0], q[2]);
         this.biteAt = 2.5 + Math.random() * 4.5 - Math.min(1.5, deep * 0.5);
         const school = this.ui.fishNear?.(q[0], q[2]) ?? 1; // in a school they bite at once; far from one, slowly
@@ -144,13 +146,13 @@ export class Fishing {
     } else if (this.state === "wait") {
       let dip = 0;
       for (const n of this.nibbles) { const d = this.t - n; if (d > 0 && d < 0.35) dip = Math.max(dip, Math.sin((d / 0.35) * Math.PI) * 0.05); }
-      if (this.nibbles.length && this.t > this.nibbles[0]!) { this.nibbles.shift(); buzz(10); this.rings.push({ x: this.target[0], z: this.target[2], t: 0.5, big: false }); }
+      if (this.nibbles.length && this.t > this.nibbles[0]!) { this.nibbles.shift(); buzz(10); sfx("plop"); this.rings.push({ x: this.target[0], z: this.target[2], t: 0.5, big: false }); }
       this.bob = [this.target[0], wy + Math.sin(time * 2.2) * 0.012 - dip, this.target[2]];
       if (this.t > this.biteAt) { // the bite
         this.state = "bite"; this.t = 0; this.jerk = 1; this.tension = 1;
         this.fishOn = bite(seaDepth(this.scene, this.target[0], this.target[2]), this.rod);
         this.rings.push({ x: this.target[0], z: this.target[2], t: 0, big: true });
-        buzz([70, 50, 110]); this.ui.tug(true);
+        buzz([70, 50, 110]); this.ui.tug(true); sfx("bite");
         this.ui.circle({ where: "hook", secs: 1.25 + this.rod.ease, done: (g) => this.hooked(g) });
       }
     } else if (this.state === "bite") {
@@ -190,7 +192,7 @@ export class Fishing {
     if (this.state !== "bite") return;
     if (g === "miss") { this.ui.say("Too slow, it got away…", 1.8); this.state = "idle"; return; }
     this.ui.say(g === "perfect" ? "Perfect hook! Reel it in" : "Hooked! Reel it in", 1.6);
-    buzz(g === "perfect" ? [30, 30, 30] : 25);
+    buzz(g === "perfect" ? [30, 30, 30] : 25); sfx("reel");
     this.state = "reel"; this.t = 0; this.need = this.fishOn!.s.pull + 1 + (this.fishOn!.cm > 40 ? 1 : 0);
     this.progress = g === "perfect" ? 0.15 : 0; this.circling = false; this.nextCircle = 0.7;
   }
@@ -200,7 +202,7 @@ export class Fishing {
     this.nextCircle = this.t + 0.45 + Math.random() * 0.7;
     if (g === "miss") {
       this.misses++; this.progress = Math.max(0, this.progress - 0.18); this.jerk = 1;
-      buzz([40, 30, 40]);
+      buzz([40, 30, 40]); sfx("snap");
       this.rings.push({ x: this.bob[0], z: this.bob[2], t: 0, big: true });
       const left = this.rod.slips - this.misses;
       if (left <= 0) { this.ui.say("The line went slack. It got away…", 2); this.state = "idle"; return; }
@@ -208,8 +210,8 @@ export class Fishing {
       return;
     }
     this.progress += (1 / this.need) * (g === "perfect" ? 1.35 : 1);
-    buzz(g === "perfect" ? 30 : 18); this.jerk = 0.6;
-    if (this.progress >= 0.999) { this.state = "land"; this.t = 0; this.ui.say("Here it comes!", 1.2); }
+    buzz(g === "perfect" ? 30 : 18); this.jerk = 0.6; sfx("reel");
+    if (this.progress >= 0.999) { this.state = "land"; this.t = 0; sfx("landed"); this.ui.say("Here it comes!", 1.2); }
   }
 
   /** the rod in hand (view space → world), bent by the pull; also where its tip is */
