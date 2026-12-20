@@ -15,6 +15,7 @@
  *
  * Each island keeps its own garden (localStorage "cozy-island-garden-1:<isle>").
  */
+import { seasonGrowth } from "./seasons";
 import { Tris, hex } from "../farm/farm-scene";
 import type { Kind } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
@@ -105,7 +106,7 @@ export class Garden {
     for (const p of this.plants) {
       if (!p.crop || p.g >= 1 || dt <= 0) continue;
       const wetFor = Math.max(0, Math.min(dt, p.wet - (now - dt)));
-      const k = (p.fed ? 2 : 1) / GROW[p.crop];
+      const k = ((p.fed ? 2 : 1) * seasonGrowth()) / GROW[p.crop]; // (quicker in spring, slow in winter: seasons.ts)
       p.g = Math.min(1, p.g + k * (wetFor + (dt - wetFor) * DRY));
     }
   }
