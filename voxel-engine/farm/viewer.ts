@@ -736,7 +736,8 @@ export function start(S0: Scene) {
     if (riding) return;
     if (game?.tap(ndc)) return;
     if (kind === "bow") { shoot(ndc, 0.35); return; }
-    if (kind === "axe" || kind === "scythe" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
+    if (GAME_TOOLS.has(kind)) return; // (the game's tools act only through the game)
+    if (kind === "axe" || kind === "scythe" || kind === "sickle" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
     begin(kind, ndc); commit();
   };
   /**
@@ -794,7 +795,7 @@ export function start(S0: Scene) {
       const n = [-rz * d[1]!, rz * d[0]! - rx * d[2]!, rx * d[1]!], nl = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
       if (world.slash(player.eye, d, n.map((v) => v / nl))) { sync(); navigator.vibrate?.(15); }
     } else {
-      if (world.mow(player.x, player.z, Math.atan2(-d[0]!, -d[2]!))) { sync(); navigator.vibrate?.(10); }
+      if (world.mow(player.x, player.z, Math.atan2(-d[0]!, -d[2]!), s.kind === "sickle" ? 1.05 : 1.6)) { sync(); navigator.vibrate?.(10); }
     }
   };
   const commit = () => {
@@ -838,6 +839,8 @@ export function start(S0: Scene) {
     b.addEventListener("click", (e) => { e.stopPropagation(); setTool(t); refresh(); });
     toolbar.appendChild(b); return b;
   });
+  /** the engine's own tool keys are a builder's: with a game on, only once its builder tools are opened */
+  const builder = () => !document.body.classList.contains("g-on") || document.body.classList.contains("g-dev");
   const setTool = (t: Tool) => { tool = t; draft = null; swing = null; drawing = null; toolBtns.forEach((b, i) => b.classList.toggle("on", TOOLS[i]![0] === t)); };
   const ICON: Record<string, string> = { Stone: "🪨", Wood: "🪵", Wheat: "🌾", Flowers: "🌼", Melons: "🍉", Straw: "🟨", Planks: "🪚", Scrap: "🔩" };
   const invEl = $("inv"), under = $("under");
@@ -863,6 +866,7 @@ export function start(S0: Scene) {
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
       : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
       : tool === "bow" ? (touchy ? "Hold to draw the bow, let go to shoot where your finger is · arrows stick in what they hit" : "Hold the button to draw, let go to shoot at the cursor · arrows stick in what they hit")
+      : GAME_TOOLS.has(tool) || tool === "sickle" ? (touchy ? "Left thumb: move · right thumb: look · tap: use what is in your hand" : "WASD · Space · Shift run · drag to look · click: use what is in your hand")
       : tool === "scythe" ? (touchy ? "Tap to swing the scythe through wheat and flowers in front of you" : "Click to swing the scythe through wheat and flowers in front of you · drag to look")
       : touchy ? "Left thumb: move · right thumb: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
       : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C/V/R: break/axe/scythe/sword/bow · F: overview";
@@ -903,11 +907,11 @@ export function start(S0: Scene) {
   addEventListener("keydown", (e) => {
     keys.add(e.code);
     if (e.code === "KeyF") { mode = mode === "walk" ? "orbit" : "walk"; refresh(); }
-    if (e.code === "KeyB") { setTool("break"); refresh(); }
-    if (e.code === "KeyX") { setTool("axe"); refresh(); }
-    if (e.code === "KeyC") { setTool("scythe"); refresh(); }
-    if (e.code === "KeyV") { setTool("sword"); refresh(); }
-    if (e.code === "KeyR") { setTool("bow"); refresh(); }
+    if (e.code === "KeyB" && builder()) { setTool("break"); refresh(); }
+    if (e.code === "KeyX" && builder()) { setTool("axe"); refresh(); }
+    if (e.code === "KeyC" && builder()) { setTool("scythe"); refresh(); }
+    if (e.code === "KeyV" && builder()) { setTool("sword"); refresh(); }
+    if (e.code === "KeyR" && builder()) { setTool("bow"); refresh(); }
     if (e.code === "KeyT") { third = !third; refresh(); }
     if (e.code === "KeyN") { dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); }
     if (e.code === "KeyG" && mode === "walk") { // get on the nearest bike within 2.5 m, or off the one you ride
@@ -1018,7 +1022,7 @@ export function start(S0: Scene) {
       act: riding ? "ride" : player.swimming ? "swim" : !player.grounded && Math.abs(player.vy) > 0.5 ? "air" : gaitSpeed > 0.25 ? "walk" : "stand",
       x: player.x, y: player.footY, z: player.z, yaw: faceYaw, speed: gaitSpeed, run: inp.run, vy: player.vy, look: player.pitch,
       bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
-      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" },
+      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands" },
     };
     if (game?.avatar) st = game.avatar(st);
     avatar.update(st, dt);
@@ -1082,7 +1086,7 @@ export function start(S0: Scene) {
       const moving = !riding && Math.hypot(inp.fwd, inp.right) > 0.1 && player.grounded;
       walkBob = moving ? Math.sin(t / 1000 * (inp.run ? 13 : 9)) * 0.012 : walkBob * 0.9;
       // the tool's next targets get ready between swings (a frame in ten, nothing while a swing is on)
-      if ((tool === "axe" || tool === "scythe") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
+      if ((tool === "axe" || tool === "scythe" || tool === "sickle") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
       if (!nocked && performance.now() >= reloadAt) nocked = true;
       if (swing && !swing.held) {
         swing.t += dt / SWING[swing.kind];
@@ -1175,6 +1179,8 @@ export function start(S0: Scene) {
   const startGame = () => {
     game = S.game ? S.game({
       get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
+      setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
+      swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;
     Object.assign(window, { __game: game });
   };
