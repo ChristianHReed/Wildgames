@@ -179,6 +179,16 @@ A person is a tool-style voxel model on a skeleton, not a scene thing. Build it 
 - **Drawing**: write straight into one reused Float32Array (one matrix per part, ~0.3 ms a frame); alpha 41 (smooth). It is not in the sun's shadow map: draw a soft blended disc under the feet (alpha 40 + 0..0.42). In a boat it is placed in the boat's frame (`Boat.sitter`).
 - **Third-person camera**: from the eye, back 3.6 m (4.8 in a boat) along the look and 0.45 m up, pulled in at once before a wall (raycast), eased back out, kept over the ground and the sea. Taps aim from the camera; reach is still measured from the eye.
 
+## 10c. Sea life and fishing rods (`game/catches.ts`)
+
+Everything you can catch follows the 10 cm plan's **smooth look**: one triangle model per creature from real parts, at real size (the catch's length in cm), no cell-by-cell colour, a few hundred triangles (octopus and squid ~1.3k). Head at +x, middle at the origin, back up; cached per species and size. The same models are reused live in the sea (rays on the sand, tuna in their boils).
+
+- **Fish** (`fishBody`): an ellipsoid body (poles on x) painted by (lat head→tail, lon back→belly): belly band, flank line in the species' mark colour, optional dark bars (mackerel) or a band over the head (bream). A tapered tail stalk, a forked tail (tuna and swordfish: a tall crescent, plus finlets), a dorsal fin (dorado and scorpionfish: one long fin down the back), an anal fin, two pectorals, eyes with a white ring. Proportions: plain 0.12 high / 0.07 wide of length, tall 0.2, long 0.05 with a bill, tuna 0.15 / 0.12. Swordfish: a 0.3-length bill.
+- **Crab**: a shell wider than long, four two-piece legs a side, claws (arm, palm, finger and thumb), eyes on stalks. **Lobster**: carapace, rostrum, six tail shells to a five-blade fan, two crusher claws, four walking legs a side, long antennae.
+- **Octopus**: mantle and head at +x, eight arms as chains of tapering tubes that curl at the tips (alternate segments in the pale underside colour). **Squid**: long mantle with arrow fins, eight short arms and two long tentacles with clubs. **Ray**: a flat fan of triangles (spotted back, pale belly), a thorny tail. **Moray**: a sinuous chain of tubes, a fin all down the back, open jaw.
+- **Rods**: smooth tapered tubes in 9 bending segments over a grip, a fist, a reel (drum, foot, handle) and wraps with line guides on every other segment. Tiers differ in blank colour, segment length (16–20 cm), thickness, reel size and finish; the deep-sea rod has a gimbal butt.
+- **Gameplay numbers**: depth of water under the bobber (`seaDepth`, which follows the viewer's shelf past the world's edge) and the rod's tier decide what bites; each species has a shallowest depth, an optional deepest (crabs), a pull 1–5 and a rarity. Rods: hand (2 m, cast 11 m, 3 slips), cane (4 m, 14 m), brass reel (12 m, 18 m, 4 slips), deep-sea (60 m, 24 m, 5 slips).
+
 ## 11. Breaking and destruction
 
 - A break is a grid-aligned region. Boxes it touches split at its edges (a plank becomes two planks); the cut faces are flat and take the colour of what was cut.
