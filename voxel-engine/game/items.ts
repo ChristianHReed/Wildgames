@@ -8,10 +8,13 @@ export const ICONS: Record<string, string> = {
   Fish: "🐟", Tomato: "🍅", Onion: "🧅", Basil: "🌿", Flour: "🥡", Bread: "🍞", Pizza: "🍕", "Fish stew": "🍲", "Grilled fish": "🍢",
   "Jar of sardines": "🥫", Passata: "🫙", "Pickled onions": "🧆", Coins: "🪙",
   Olives: "🫒", "Olive oil": "🏺", "Fried fish": "🍤",
+  Crab: "🦀", Octopus: "🐙", Squid: "🦑", Lobster: "🦞", Tuna: "🐟", Swordfish: "🗡️",
+  "Grilled octopus": "🍢", "Fried squid": "🍤", "Seafood stew": "🥘", "Jar of tuna": "🥫",
 };
 
 /** how much each food fills you up (the hunger bar runs 0..100) */
-export const FOOD: Record<string, number> = { Bread: 25, Pizza: 55, "Fish stew": 65, "Grilled fish": 20, Tomato: 4, Onion: 2, Olives: 3, "Fried fish": 45 };
+export const FOOD: Record<string, number> = { Bread: 25, Pizza: 55, "Fish stew": 65, "Grilled fish": 20, Tomato: 4, Onion: 2, Olives: 3, "Fried fish": 45,
+  "Grilled octopus": 35, "Fried squid": 40, "Seafood stew": 85 };
 
 /** where a recipe is made */
 export type Station = "quern" | "oven" | "pot" | "press" | "jars";
@@ -30,6 +33,11 @@ export const RECIPES: Recipe[] = [
   { out: "Pickled onions", n: 1, at: "jars", needs: { Onion: 3 }, secs: 8 },
   { out: "Fried fish", n: 1, at: "pot", needs: { Fish: 1, "Olive oil": 1 }, secs: 6 },
   { out: "Olive oil", n: 1, at: "press", needs: { Olives: 8 }, secs: 10 },
+  // from the sea life the better rods bring up (game/catches.ts)
+  { out: "Grilled octopus", n: 1, at: "pot", needs: { Octopus: 1 }, secs: 8 },
+  { out: "Fried squid", n: 1, at: "pot", needs: { Squid: 2, "Olive oil": 1 }, secs: 7 },
+  { out: "Seafood stew", n: 1, at: "pot", needs: { Fish: 1, Crab: 1, Squid: 1, Tomato: 2 }, secs: 14 },
+  { out: "Jar of tuna", n: 3, at: "jars", needs: { Tuna: 1, "Olive oil": 1 }, secs: 12 },
 ];
 
 export const has = (bag: Record<string, number>, needs: Record<string, number>) => Object.entries(needs).every(([k, n]) => (bag[k] ?? 0) >= n - 1e-6);
@@ -38,18 +46,5 @@ export function take(bag: Record<string, number>, needs: Record<string, number>)
 }
 export const give = (bag: Record<string, number>, k: string, n = 1) => { bag[k] = (bag[k] ?? 0) + n; };
 
-/** the fish of these waters: deeper water, bigger fish */
-export type Species = { name: string; min: number; max: number; deep: number; pull: number; rgb: [number, number, number]; belly: [number, number, number] };
-export const SPECIES: Species[] = [
-  { name: "Sardine", min: 14, max: 22, deep: 0, pull: 1, rgb: [0.42, 0.52, 0.6], belly: [0.85, 0.87, 0.88] },
-  { name: "Mackerel", min: 25, max: 38, deep: 0.8, pull: 2, rgb: [0.22, 0.42, 0.4], belly: [0.88, 0.88, 0.84] },
-  { name: "Sea bream", min: 25, max: 45, deep: 1.2, pull: 2, rgb: [0.62, 0.62, 0.58], belly: [0.9, 0.86, 0.78] },
-  { name: "Red mullet", min: 18, max: 30, deep: 0.5, pull: 1, rgb: [0.78, 0.36, 0.3], belly: [0.93, 0.8, 0.72] },
-  { name: "Sea bass", min: 35, max: 70, deep: 1.6, pull: 3, rgb: [0.5, 0.54, 0.56], belly: [0.9, 0.9, 0.88] },
-];
-/** a fish for water this deep (metres under the bobber), and how long it is */
-export function bite(depth: number, r = Math.random) {
-  const ok = SPECIES.filter((s) => s.deep <= depth + 0.2);
-  const s = ok[Math.floor(r() * ok.length)] ?? SPECIES[0]!;
-  return { s, cm: Math.round(s.min + (s.max - s.min) * Math.pow(r(), 1.6)) };
-}
+/** the fish and the rest of the sea life, and the rods that catch them: game/catches.ts */
+export { SPECIES, bite, type Species } from "./catches";

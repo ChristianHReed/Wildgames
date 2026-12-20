@@ -3,7 +3,9 @@
  * boat), a family of orcas cruising with their tall black fins out, two humpback whales far out that blow, roll,
  * show their flukes as they dive and now and then breach, and schools of small fish near the shore and in the
  * harbours. The schools show where to cast: you see them turning under the surface, the water over them ripples,
- * and every few seconds one jumps. A line cast into a school bites much sooner (`fishNear`).
+ * and every few seconds one jumps. A line cast into a school bites much sooner (`fishNear`). Far out past the edge
+ * of the shelf, where only a deep-sea rod reaches, tuna "boil" at the surface with gulls over them; rays glide over
+ * the sand in the shallows and sea turtles paddle about and come up to breathe.
  *
  * Each animal is one triangle list in its own frame (+x the head, y up), made once, and bent and placed on the
  * CPU every frame (whales and dolphins beat their flukes up and down, fish their tails side to side). Everything
@@ -14,6 +16,7 @@ import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { K } from "./models";
 import { OPEN_SEA } from "./boat";
+import { SPECIES, catchModel, seaDepth } from "./catches";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
@@ -88,7 +91,31 @@ function smallFish(L: number, back: RGB, side: RGB): Body {
 }
 /** (their silver flanks are pushed past white, like a flash of scales in the sun, so they show through the water) */
 const bright = (h: string, k = 2.0): RGB => hex(h).map((v) => v * k) as unknown as RGB;
-const FISH = [smallFish(0.5, bright("#5f9fc2", 1.2), bright("#e2f2f8")), smallFish(0.44, bright("#8fb7c9", 1.2), bright("#f0f6f8")), smallFish(0.56, bright("#d9b15a", 1.2), bright("#f7ecd0"))];
+const FISH = [smallFish(0.5, bright("#5f9fc2", 1.2), bright("#e2f2f8")), smallFish(0.44, bright("#8fb7c9", 1.2), bright("#f0f6f8")), smallFish(0.56, bright("#d9b15a", 1.2), bright("#f7ecd0")),
+  { a: catchModel(SPECIES.find((s) => s.shape === "tuna")!, 170), L: 1.7 }]; // (the last: tuna, out in the deep: the catch model)
+const TUNA = 3;
+/** a ray gliding over the sand: the catch model of the thornback (catches.ts), 70 cm */
+const RAY: Body = { a: catchModel(SPECIES.find((s) => s.shape === "ray")!, 70), L: 0.7 };
+/** a sea turtle: a domed shell over a pale plastron, a head and hind flippers; `turtleFlap` adds the front ones */
+const TURTLE: Body = (() => {
+  const t = new Tris(), shell = hex("#6b5a32"), scute = hex("#8a7442"), skin = hex("#8d8a6a"), eye = hex("#151515");
+  t.ellipsoid(0, 0, 0, 0.45, 0.16, 0.36, 0, 12, (lat, lon) => (lat > 0.5 ? hex("#d9cfa4") : Math.floor(lat * 6 + lon * 10) % 2 ? shell : scute));
+  t.ellipsoid(0.52, 0.02, 0, 0.13, 0.09, 0.09, 0, 8, () => skin, true);
+  t.ellipsoid(0.6, 0.06, 0.06, 0.018, 0.018, 0.018, 0, 4, () => eye); t.ellipsoid(0.6, 0.06, -0.06, 0.018, 0.018, 0.018, 0, 4, () => eye);
+  for (const w of [-1, 1]) { t.tri([-0.38, 0, w * 0.15], [-0.6, -0.02, w * 0.32], [-0.45, 0, w * 0.05], skin); t.tri([-0.38, 0, w * 0.15], [-0.45, 0, w * 0.05], [-0.6, -0.02, w * 0.32], skin); }
+  return { a: new Float32Array(t.a), L: 1.0 };
+})();
+/** the turtle's front flippers, beating (`up` −0.6..0.6), placed where the turtle was just placed */
+function turtleFlap(out: Buf, up: number) {
+  const t = new Tris(), skin = hex("#8d8a6a"), c = Math.cos(up), s = Math.sin(up);
+  for (const sd of [-1, 1]) {
+    const root: V3 = [0.25, 0, sd * 0.3], tip: V3 = [-0.05, 0.5 * s, sd * (0.3 + 0.5 * c)], back: V3 = [0.05, 0, sd * 0.3];
+    t.tri(root, tip, back, skin); t.tri(root, back, tip, skin);
+  }
+  FLIPS.a = new Float32Array(t.a);
+  const p = LAST; place(FLIPS, out, p.x, p.y, p.z, p.yaw, 0, p.roll, 0, 0);
+}
+const FLIPS: Body = { a: new Float32Array(0), L: 1 };
 
 /** a gull: a white body; its wings are added by `flap` */
 const GULL: Body = (() => {
@@ -143,6 +170,7 @@ function foamRing(x: number, y: number, z: number, r: number, w: number, n = 14)
 const yawOf = (hx: number, hz: number) => Math.atan2(-hz, hx);
 type Splash = { x: number; z: number; t: number; big: number };
 type School = { hx: number; hz: number; x: number; z: number; n: number; kind: number; ph: number; jumpAt: number; jump: { t: number; a: number; r: number } | null; ripples: { a: number; r: number; t: number }[] };
+type Loop = { x: number; z: number; r: number; ph: number; sp: number };
 type Pod = { x: number; z: number; hx: number; hz: number; speed: number; turn: number; wander: number };
 
 export class SeaLife {
@@ -152,6 +180,9 @@ export class SeaLife {
   private dolphins: Pod = { x: 0, z: 0, hx: 1, hz: 0, speed: 3.6, turn: 0, wander: 0 };
   private orcas: Pod = { x: 0, z: 0, hx: 0, hz: 1, speed: 2.6, turn: 0, wander: 3 };
   private whales: (Pod & { ph: number; breachAt: number })[] = [];
+  /** rays over the sand and turtles: each goes round its own loop */
+  private rays: Loop[] = [];
+  private turtles: Loop[] = [];
   private wy: number; private lim: number;
   constructor(private scene: Scene, extra: { x: number; z: number }[] = []) {
     this.wy = scene.waterY; this.lim = scene.half + OPEN_SEA * 0.7;
@@ -168,6 +199,22 @@ export class SeaLife {
       homes.push([x, z]);
     }
     homes.forEach(([x, z], i) => this.schools.push({ hx: x, hz: z, x, z, n: 18 + (i % 3) * 3, kind: i % 3, ph: i * 1.7, jumpAt: 1 + (i % 4), jump: null, ripples: [] }));
+    // tuna boils: out in the deep (over 14 m of water, past the edge of the shelf), one to each side
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * TAU + 0.6, c = Math.cos(a), s = Math.sin(a);
+      let r = scene.half;
+      while (r < scene.half + 140 && seaDepth(scene, c * r, s * r) < 14) r += 2;
+      const x = c * (r + 6), z = s * (r + 6);
+      this.schools.push({ hx: x, hz: z, x, z, n: 9, kind: TUNA, ph: k * 2.3, jumpAt: 2 + k, jump: null, ripples: [] });
+    }
+    // rays and turtles in the shallows off the shore (1.3–3 m of water)
+    for (let k = 0; k < 10 && this.rays.length + this.turtles.length < 6; k++) {
+      const a = (k / 10) * TAU + 0.37, c = Math.cos(a), s = Math.sin(a);
+      let r = 20;
+      while (r < scene.half + 20 && !deep(c * r, s * r, 1.3)) r += 1;
+      if (!deep(c * r, s * r, 1.3) || deep(c * r, s * r, 3.2)) continue;
+      (k % 2 ? this.turtles : this.rays).push({ x: c * r, z: s * r, r: 3 + (k % 3) * 1.5, ph: k * 1.9, sp: 0.12 + (k % 3) * 0.03 });
+    }
     // the pods start out at sea, south of the island where the boats go
     const R = scene.half + 12;
     Object.assign(this.dolphins, { x: -30, z: R });
@@ -182,10 +229,10 @@ export class SeaLife {
     for (const s of this.schools) best = Math.max(best, 1 - Math.max(0, Math.hypot(s.x - x, s.z - z) - 3) / 11);
     return best;
   }
-  /** the nearest school's middle (for hints) */
+  /** the nearest school's middle (for hints; not the tuna out in the deep) */
   nearestSchool(x: number, z: number) {
     let b: School | null = null, d = Infinity;
-    for (const s of this.schools) { const e = Math.hypot(s.x - x, s.z - z); if (e < d) { d = e; b = s; } }
+    for (const s of this.schools) { const e = Math.hypot(s.x - x, s.z - z); if (s.kind !== TUNA && e < d) { d = e; b = s; } }
     return b ? { x: b.x, z: b.z, d } : null;
   }
 
@@ -267,29 +314,47 @@ export class SeaLife {
     for (const s of this.schools) {
       s.ph += dt;
       s.x = s.hx + Math.cos(s.ph * 0.09) * 4; s.z = s.hz + Math.sin(s.ph * 0.13) * 3;
-      if (!near(s.x, s.z, 70)) continue;
+      const big = s.kind === TUNA ? 2.6 : 1;
+      if (!near(s.x, s.z, 70 * big)) continue;
       const kind = FISH[s.kind]!, dir = s.kind === 1 ? -1 : 1;
       for (let i = 0; i < s.n; i++) {
-        const r = 0.7 + ((i * 7) % 5) * 0.3, a = s.ph * (0.55 + (i % 3) * 0.08) * dir + (i / s.n) * TAU, dep = 0.1 + ((i * 5) % 4) * 0.05;
+        const r = (0.7 + ((i * 7) % 5) * 0.3) * big, a = s.ph * (0.55 + (i % 3) * 0.08) * dir + (i / s.n) * TAU, dep = 0.1 + ((i * 5) % 4) * 0.05;
         const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r * 0.8, tx = -Math.sin(a) * dir, tz = Math.cos(a) * 0.8 * dir;
         place(kind, out, x, wy - dep + 0.05 * Math.sin(s.ph * 2 + i), z, yawOf(tx, tz), 0, 0, 0.05, s.ph * 14 + i, true);
       }
       // nervous water: little rings where they touch the surface
-      if (Math.random() < dt * 5) s.ripples.push({ a: Math.random() * TAU, r: Math.random() * 1.8, t: 0 });
+      if (Math.random() < dt * 5) s.ripples.push({ a: Math.random() * TAU, r: Math.random() * 1.8 * big, t: 0 });
       s.ripples = s.ripples.filter((p) => (p.t += dt) < 1.1);
-      for (const p of s.ripples) foamRing(s.x + Math.cos(p.a) * p.r, wy + 0.012, s.z + Math.sin(p.a) * p.r, 0.05 + p.t * 0.35, 0.025 * (1.1 - p.t), 10);
+      for (const p of s.ripples) foamRing(s.x + Math.cos(p.a) * p.r, wy + 0.012, s.z + Math.sin(p.a) * p.r, (0.05 + p.t * 0.35) * big, 0.025 * (1.1 - p.t) * big, 10);
       // and one jumps clear every few seconds
-      if (!s.jump && s.ph > s.jumpAt) s.jump = { t: 0, a: Math.random() * TAU, r: Math.random() * 1.5 };
+      if (!s.jump && s.ph > s.jumpAt) s.jump = { t: 0, a: Math.random() * TAU, r: Math.random() * 1.5 * big };
       if (s.jump) {
-        const j = s.jump, k = (j.t += dt) / 0.55, x0 = s.x + Math.cos(j.a) * j.r, z0 = s.z + Math.sin(j.a) * j.r;
-        const x = x0 + Math.cos(j.a + 1.2) * k * 0.8, z = z0 + Math.sin(j.a + 1.2) * k * 0.8;
-        place(kind, out, x, wy + Math.sin(Math.PI * Math.min(1, k)) * 0.45, z, yawOf(Math.cos(j.a + 1.2), Math.sin(j.a + 1.2)), Math.cos(Math.PI * Math.min(1, k)) * 0.9, 0, 0.08, s.ph * 20, true);
-        if (k >= 1) { this.splashes.push({ x, z, t: 0, big: 0.15 }); s.jump = null; s.jumpAt = s.ph + 1.5 + Math.random() * 2.5; }
+        const j = s.jump, k = (j.t += dt) / (0.55 * Math.sqrt(big)), x0 = s.x + Math.cos(j.a) * j.r, z0 = s.z + Math.sin(j.a) * j.r;
+        const x = x0 + Math.cos(j.a + 1.2) * k * 0.8 * big, z = z0 + Math.sin(j.a + 1.2) * k * 0.8 * big;
+        place(kind, out, x, wy + Math.sin(Math.PI * Math.min(1, k)) * 0.45 * big, z, yawOf(Math.cos(j.a + 1.2), Math.sin(j.a + 1.2)), Math.cos(Math.PI * Math.min(1, k)) * 0.9, 0, 0.08, s.ph * 20, true);
+        if (k >= 1) { this.splashes.push({ x, z, t: 0, big: 0.15 * big * big }); s.jump = null; s.jumpAt = s.ph + 1.5 + Math.random() * 2.5; }
       }
+    }
+    // rays glide in slow loops just over the sand, their wings rippling; turtles paddle under the surface and come up to breathe
+    for (const r of this.rays) {
+      r.ph += dt * r.sp;
+      const a = r.ph, x = r.x + Math.cos(a) * r.r, z = r.z + Math.sin(a) * r.r;
+      if (!near(x, z, 45)) continue;
+      place(RAY, out, x, this.scene.heightAt(x, z) + 0.09, z, yawOf(-Math.sin(a), Math.cos(a)), 0, Math.sin(t * 1.3 + r.ph * 9) * 0.12, 0.04, t * 4);
+    }
+    for (const tu of this.turtles) {
+      tu.ph += dt * tu.sp;
+      const a = tu.ph, x = tu.x + Math.cos(a) * tu.r * 1.6, z = tu.z + Math.sin(a) * tu.r * 1.6;
+      if (!near(x, z, 70)) continue;
+      const f = (t * 0.05 + tu.ph) % 1, up = f < 0.12 ? Math.sin((f / 0.12) * Math.PI) : 0; // up to breathe now and then
+      const floor = this.scene.heightAt(x, z) + 0.35, y = Math.max(floor, wy - 0.7 + up * 0.62);
+      place(TURTLE, out, x, y, z, yawOf(-Math.sin(a), Math.cos(a)), up > 0 ? 0.15 : 0, 0, 0, 0);
+      turtleFlap(out, Math.sin(t * 2.2 + tu.ph * 5) * 0.55);
+      if (up > 0.95 && Math.random() < dt * 3) this.splashes.push({ x: x + Math.cos(a + 1.57) * 0.5, z: z + Math.sin(a + 1.57) * 0.5, t: 0.5, big: 0.3 });
     }
     // gulls wheel over every school: you see them from far off, and they show where the fish are
     for (const s of this.schools) {
-      if (!near(s.x, s.z, 160)) continue;
+      if (!near(s.x, s.z, s.kind === TUNA ? 260 : 160)) continue;
       for (let i = 0; i < 2; i++) {
         const a = s.ph * (0.35 + i * 0.12) + i * 2.6, r = 3.5 + i * 1.5, x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
         place(GULL, out, x, wy + 5 + i * 1.3 + Math.sin(s.ph * 0.7 + i) * 0.6, z, yawOf(-Math.sin(a), Math.cos(a)), 0, 0.35, 0, 0);
