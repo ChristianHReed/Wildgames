@@ -21,6 +21,8 @@ import type { Scene } from "../farm/scene";
 import type { World } from "../farm/world";
 import { boat } from "../island/harbour";
 import { roller, put } from "./models";
+import { sky } from "../farm/sky";
+import { seaClock, waveHeight, CHOP_H } from "../farm/sea";
 
 type RGB = readonly [number, number, number];
 export type Rig = "oars" | "sail" | "dinghy";
@@ -309,9 +311,16 @@ export class Boat {
     }
     const half = this.scene.half + OPEN_SEA; // the open sea runs on past the edge of the world
     this.x = Math.max(-half, Math.min(half, this.x)); this.z = Math.max(-half, Math.min(half, this.z));
-    this.y = this.scene.waterY + 0.025 * Math.sin(t * 1.3) - 0.03;
-    this.roll += (0.035 * Math.sin(t * 0.9) + this.turn * this.speed * 0.04 + heel - this.roll) * Math.min(1, dt * 3);
-    this.pitch = 0.018 * Math.sin(t * 1.1 + 1) - this.speed * 0.008;
+    // riding the waves (farm/sea.ts, the very ones drawn): the hull's middle rises and falls with the sea under it,
+    // and it pitches and rolls with the slope between bow and stern, and side and side. A bigger hull spans more of a
+    // wave, so it rides steadier.
+    const st = seaClock(), sw = sky.swell, ch = sky.chop, [fx2, fz2] = this.fwd, L = this.LH * 0.8, B = 0.75 * this.k;
+    const H = (dx: number, dz: number) => waveHeight(this.x + dx, this.z + dz, st, sw, ch);
+    const bow = H(fx2 * L, fz2 * L), stern = H(-fx2 * L, -fz2 * L), port = H(-fz2 * B, fx2 * B), stbd = H(fz2 * B, -fx2 * B);
+    const mid = (bow + stern + port + stbd) / 4, k2 = Math.min(1, dt * 6);
+    this.y += (this.scene.waterY + mid - 0.03 - this.y) * k2;
+    this.roll += (0.035 * Math.sin(t * 0.9) * (1 - Math.min(1, sw * 3)) + Math.atan2(stbd - port, 2 * B) * 0.8 + this.turn * this.speed * 0.04 + heel - this.roll) * Math.min(1, dt * 3);
+    this.pitch += (Math.atan2(bow - stern, 2 * L) * 0.85 + 0.018 * Math.sin(t * 1.1 + 1) * (1 - Math.min(1, sw * 3)) - this.speed * 0.008 - this.pitch) * k2;
     if (Math.abs(this.speed) > 0.02 || this.yaw !== was.yaw) this.stirred = true;
     return this.yaw - was.yaw;
   }
@@ -323,7 +332,7 @@ export class Boat {
     this.speed *= Math.exp(-dt * 0.8); this.turn *= Math.exp(-dt * 2);
   }
   /** still enough to rest with the moored boats (drawn once, rocked by the swell on the GPU) */
-  get resting() { return this.afloat && Math.abs(this.speed) < 0.03 && Math.abs(this.turn) < 0.01 && Math.abs(this.boom) < 0.2; }
+  get resting() { return this.afloat && sky.swell + sky.chop * CHOP_H < 0.12 && Math.abs(this.speed) < 0.03 && Math.abs(this.turn) < 0.01 && Math.abs(this.boom) < 0.2; }
   /** did it just knock into something (read once) */
   knocked() { const b = this.bump; this.bump = 0; return b > 0; }
 

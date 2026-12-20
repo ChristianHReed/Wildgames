@@ -14,7 +14,9 @@
 import type { GameHost } from "../../farm/scene";
 import type { Boat, BoatSpec } from "../../game/boat";
 import type { Extra, ExtraCtx } from "../../game/game";
-import { ISLES, swellAt, SWELL_NAME, seaworthyOf, setArrival, rememberIsle, type Isle } from "./chart";
+import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, rememberIsle, type Isle } from "./chart";
+import { stormBump } from "./seas";
+import { storminess } from "../../farm/sky";
 
 type RGB = readonly [number, number, number];
 const LIM = 340, HAZE: RGB = [0.74, 0.82, 0.88];
@@ -104,8 +106,9 @@ export class Voyage implements Extra {
     const b = c.seated ? c.boat : null;
     // the swell turns back a boat that cannot take it
     if (b) {
-      const [sx, sz] = this.sea(b.x, b.z), sw = swellAt(sx, sz), can = seaworthyOf(c.specOf(b));
-      if (sw > can && this.safe) {
+      // (a sea a little too rough makes the boat struggle and drift back: seas.ts; far too rough turns it back here)
+      const [sx, sz] = this.sea(b.x, b.z), sw = swellAt(sx, sz), can = seaworthyOf(c.specOf(b)), r = roughAt(sx, sz);
+      if (r + stormBump(r, storminess()) > can + 1 && this.safe) {
         b.x = this.safe[0]; b.z = this.safe[1]; b.speed *= -0.3;
         if ((this.warnT -= dt) <= 0) {
           this.warnT = 4;

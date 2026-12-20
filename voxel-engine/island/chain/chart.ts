@@ -63,6 +63,21 @@ export function swellAt(sx: number, sz: number) {
   if (near < 230) return 1;
   return any < 460 ? 2 : 3;
 }
+/**
+ * The same, smoothly (0..3, for the height of the waves and how hard they push a boat back): it climbs through
+ * each step over a few dozen metres, and falls to calm within ~60 m of any island's coast (its lee).
+ */
+export function roughAt(sx: number, sz: number) {
+  let near = Infinity, any = Infinity;
+  for (const i of ISLES) {
+    const d = Math.hypot(sx - i.at[0], sz - i.at[1]) - i.r;
+    any = Math.min(any, d);
+    if (i.near) near = Math.min(near, d);
+  }
+  const c = (x: number) => Math.max(0, Math.min(1, x));
+  const lee = c((any - 30) / 30);
+  return (c((near - 130) / 40) + c((near - 215) / 30) + c((any - 445) / 30)) * lee * lee * (3 - 2 * lee);
+}
 export const SWELL_NAME = ["calm", "a moderate swell", "rough open water", "the open ocean"];
 
 /** how much sea a boat can take when the fleet does not say (BoatSpec.seaworthy): the big sailing merchantmen 2, a sailing dinghy 1, oars 0 */

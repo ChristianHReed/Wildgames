@@ -18,9 +18,18 @@ export const sky = {
   cloud: 0, rain: 0, fog: 0, wind: 1,
   /** a lightning flash, 0..1 (fades by itself) */
   flash: 0,
+  /** the sea (farm/sea.ts): the swell's height where you are (m, crest over the still water line) and a storm's
+   * short breaking chop on top (0..1) */
+  swell: 0.07, chop: 0,
+  /** the year (game/seasons.ts): 0 spring, 1 summer, 2 autumn, 3 winter, in between while one turns into the next;
+   * snow lying on the ground (0..1); ice on the sea (0..1) */
+  season: 1, snow: 0, ice: 0,
   /** the ☰ menu's day/night button: the game moves its clock on (to the evening, or the next morning) */
   skip: null as null | (() => void),
 };
+
+/** how stormy it is, 0..1 (the wind past a breeze) */
+export const storminess = () => Math.max(0, Math.min(1, (sky.wind - 1) / 1.6));
 
 const norm = (v: number[]) => { const l = Math.hypot(v[0]!, v[1]!, v[2]!); return v.map((x) => x / l); };
 const wrap = (h: number) => ((h % 24) + 24) % 24;

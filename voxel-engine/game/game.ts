@@ -40,7 +40,8 @@ import { nearSeat, seatSpot, type SeatSpot } from "./seats";
 import type { Talk, TalkCtx, TalkInteraction, Talker } from "./talk";
 import { teller } from "./teller";
 import { Weather, CLOTHES, NEED_TEXT, NEED_DRAIN, WEATHER, clothesFor, type Need, type WeatherId } from "./weather";
-import { sky, clockText } from "../farm/sky";
+import { sky, clockText, storminess } from "../farm/sky";
+import { applySeason, seasonOf, dayOfSeason, dayFor, DAYS, SEASONS, type SeasonId } from "./seasons";
 
 const SAVE = "cozy-island-1";
 /** the hunger bar empties in 15 minutes */
@@ -117,6 +118,8 @@ class CozyGame implements Game {
   private ctx: ExtraCtx;
   /** the clock and the weather; the clothes you own; what the weather asks of you that they don't meet */
   private wx: Weather;
+  /** the season last told of */
+  private seasonSeen: SeasonId | null = null;
   private freshSky: boolean;
   private clothes = new Set<string>();
   private needs: Need[] = [];
@@ -169,6 +172,8 @@ class CozyGame implements Game {
       if (hr !== null && isFinite(+hr)) { this.wx.hour = +hr; sky.hour = +hr; }
       else if (q.get("night") === "1") { this.wx.hour = 23; sky.hour = 23; }
       if (wq && WEATHER[wq]) this.wx.set(wq);
+      const sq = q.get("season") as SeasonId | null;
+      if (sq && SEASONS.some((e) => e.id === sq)) this.wx.day = dayFor(sq, this.wx.day);
     }
     sky.skip = () => { if (live === this) { this.wx.skip(); this.save(); } };
     this.wx.onChange = (w) => { if (live === this) this.hud.say(`${w.icon} ${w.tell}`, 2.6); };
@@ -373,6 +378,10 @@ class CozyGame implements Game {
     const t = this.time, p = this.h.player, bag = this.h.inventory;
     // the clock and the weather; what the weather asks of you (checked twice a second)
     this.wx.update(dt, this.tour.on);
+    // the year turns with the days; the sea is choppier in a storm (out at sea, island/chain/seas.ts says how big the swell is there)
+    const se = seasonOf(applySeason(this.wx.day, this.wx.hour));
+    if (se.id !== this.seasonSeen) { if (this.seasonSeen) this.hud.say(`${se.icon} ${se.tell}`, 3); this.seasonSeen = se.id; }
+    sky.chop = storminess() * 0.55; sky.swell = 0.07 * (1 + storminess());
     if ((this.needT -= dt) <= 0) { this.needT = 0.5; this.weatherCheck(); }
     // hunger: it drains faster for each need your clothes don't meet; empty, you pass out
     this.hunger = Math.max(0, this.hunger - HUNGER_PER_S * (1 + NEED_DRAIN * this.needs.length) * dt);
@@ -1066,6 +1075,9 @@ class CozyGame implements Game {
       { icon: this.wx.icon, name: `${w.name}${this.wx.night ? " night" : ""}`, sub: w.tell, btn: "", ok: false, go: () => {} },
       { icon: nx.icon, name: `Later: ${nx.name.toLowerCase()}`, sub: `In about ${mins} min`, btn: "", ok: false, go: () => {} },
     ];
+    const se = seasonOf(sky.season), nextSe = SEASONS[(SEASONS.indexOf(se) + 1) % 4]!;
+    rows.push({ icon: se.icon, name: `${se.name} · day ${dayOfSeason(this.wx.day)} of ${DAYS}`, sub: se.tell, btn: `${nextSe.icon} ${nextSe.name}`, ok: true,
+      go: () => { this.wx.day = dayFor(nextSe.id, this.wx.day + 1); this.wx.hour = 9; this.save(); this.refreshPanel(); } });
     for (const n of this.needs) rows.push({ icon: NEED_TEXT[n].icon, name: `${NEED_TEXT[n].name}: hungry faster`, sub: `${NEED_TEXT[n].fix}, or get under a roof`, btn: "", ok: false, go: () => {} });
     const m = this.where().market;
     for (const c of CLOTHES) {

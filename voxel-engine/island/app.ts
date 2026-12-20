@@ -10,13 +10,14 @@ import { setOpenSea } from "../game/boat";
 import { ISLES, isle, lastIsle, takeArrival, type Isle } from "./chain/chart";
 import { Voyage, setPlayable, CHAIN_SEA } from "./chain/voyage";
 import { ISLANDERS } from "./chain/islanders";
+import { Seas } from "./chain/seas";
 
 setOpenSea(CHAIN_SEA);
 const made = new Map<Isle, Scene>();
 const playable = (i: Isle) => {
   let s = made.get(i);
   if (!s) {
-    s = withGame(i.scene, { ...i.layout, isle: i.id, extras: () => [new Voyage(i), ISLANDERS[i.id](i.scene.heightAt)], arrive: () => takeArrival(i.id) });
+    s = withGame(i.scene, { ...i.layout, isle: i.id, extras: () => [new Voyage(i), new Seas(i), ISLANDERS[i.id](i.scene.heightAt)], arrive: () => takeArrival(i.id) });
     made.set(i, s);
   }
   return s;

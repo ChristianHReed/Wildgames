@@ -57,6 +57,8 @@ const isNight = (h: number) => h < SUNRISE || h >= SUNSET;
 
 export class Weather {
   hour = 9;
+  /** whole days gone by (the seasons turn with them: game/seasons.ts) */
+  day = 0;
   id: WeatherId = "clear";
   next: WeatherId = "cloudy";
   /** seconds left of this spell */
@@ -67,15 +69,16 @@ export class Weather {
 
   constructor() { sky.cycle = true; this.apply(1); }
 
-  load(s: { hour?: number; id?: WeatherId; next?: WeatherId; left?: number } | undefined) {
+  load(s: { hour?: number; day?: number; id?: WeatherId; next?: WeatherId; left?: number } | undefined) {
     if (!s) return;
+    if (typeof s.day === "number" && isFinite(s.day)) this.day = Math.max(0, s.day);
     if (typeof s.hour === "number") this.hour = ((s.hour % 24) + 24) % 24;
     if (s.id && WEATHER[s.id]) this.id = s.id;
     if (s.next && WEATHER[s.next]) this.next = s.next;
     if (typeof s.left === "number") this.left = s.left;
     this.apply(1);
   }
-  save() { return { hour: this.hour, id: this.id, next: this.next, left: this.left }; }
+  save() { return { hour: this.hour, day: this.day, id: this.id, next: this.next, left: this.left }; }
 
   get spell() { return WEATHER[this.id]; }
   get night() { return lightAt(this.hour).day < 0.5; }
@@ -87,7 +90,7 @@ export class Weather {
 
   update(dt: number, calm: boolean) {
     this.hour += dt / (isNight(this.hour) ? NIGHT_HOUR : DAY_HOUR);
-    if (this.hour >= 24) this.hour -= 24;
+    if (this.hour >= 24) { this.hour -= 24; this.day++; }
     sky.hour = this.hour;
     if (calm && !KIND.includes(this.id)) this.set(this.pick(this.id, true));
     if ((this.left -= dt) <= 0) {
@@ -117,7 +120,7 @@ export class Weather {
   /** on to the evening (by day) or the next morning (at night) */
   skip() {
     if (!this.night) this.hour = SUNSET - 0.4;
-    else { this.hour = SUNRISE + 0.4; }
+    else { if (this.hour > SUNRISE) this.day++; this.hour = SUNRISE + 0.4; }
     sky.hour = this.hour;
   }
 
