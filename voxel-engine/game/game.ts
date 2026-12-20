@@ -1,7 +1,11 @@
 /**
  * The cozy survival loop, put on top of a scene (`withGame`): fish from a rowboat or the shore, harvest wheat with
  * the scythe and grind it, pick tomatoes, onions and basil, then bake bread and pizza and cook a fish stew. Food
- * fills the hunger bar, which slowly empties (when it is empty you can no longer run).
+ * fills the hunger bar, which slowly empties. Let it run dry and you pass out: the ferryman carries you home, and
+ * charges the fare for the ride (all the coins you have, if that is less).
+ *
+ * The day turns and the weather changes (game/weather.ts): out in the cold or the rain without the right clothes,
+ * the hunger bar drains faster. The clothes are bought on the upgrade path and put on by themselves.
  *
  * The viewer calls `update` every frame and `tap` on every tap (scene.ts `Game`); the game draws its moving things
  * as extra meshes (`layers`) and holds the fishing rod when fishing. The bag is the viewer's (the one the scythe
@@ -35,10 +39,20 @@ import { BOX_SIZE } from "./props";
 import { nearSeat, seatSpot, type SeatSpot } from "./seats";
 import type { Talk, TalkCtx, TalkInteraction, Talker } from "./talk";
 import { teller } from "./teller";
+import { Weather, CLOTHES, NEED_TEXT, NEED_DRAIN, WEATHER, clothesFor, type Need, type WeatherId } from "./weather";
+import { sky, clockText } from "../farm/sky";
 
 const SAVE = "cozy-island-1";
 /** the hunger bar empties in 15 minutes */
 const HUNGER_PER_S = 100 / (15 * 60);
+/** the ferryman's fare for carrying you to your door on the home island itself */
+const HOME_FARE = 5;
+/** where hunger is when you come round at home */
+const WAKE_HUNGER = 30;
+/** the day and the weather go on from island to island (one for the page) */
+let weather: Weather | null = null;
+/** passed out and carried to another island: what to wake up to there */
+let wake: string | null = null;
 
 /** the scene with the cozy loop's places added (garden beds, kitchen) and the game started on it */
 export function withGame(scene: Scene, layout: Layout): Scene {
@@ -79,7 +93,11 @@ class CozyGame implements Game {
   private scanT = 0; private saveT = 0;
   /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
   private rowPh = 0; private rowPull = 0; private tillerA = 0;
+<<<<<<< HEAD
   private panel: { kind: "bag" } | { kind: "cook"; spot: Spot } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "market"; tab: "sell" | "up" | "crew" } | { kind: "path" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string } | null = null;
+=======
+  private panel: { kind: "sky" } | { kind: "bag" } | { kind: "cook"; spot: Spot } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "market"; tab: "sell" | "up" | "crew" } | { kind: "path" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string } | null = null;
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
   /** the purse, and your ship (one at a time, besides the rowboat: a bigger one takes the smaller in part exchange) */
   private coins = 0;
   /** the rod you own (index in catches.ts RODS): bought on the upgrade path */
@@ -101,6 +119,16 @@ class CozyGame implements Game {
   /** more going on here (layout.extras): each draws one layer after the game's own */
   private extras: Extra[] = [];
   private ctx: ExtraCtx;
+  /** the clock and the weather; the clothes you own; what the weather asks of you that they don't meet */
+  private wx: Weather;
+  private freshSky: boolean;
+  private clothes = new Set<string>();
+  private needs: Need[] = [];
+  private needT = 0;
+  private outfit: { jumper: boolean; oilskin: boolean } = { jumper: false, oilskin: false };
+  /** seconds since you passed out (-1: awake), and the trip home, made once the screen is dark */
+  private faintT = -1;
+  private faintGo: (() => void) | null = null;
 
   constructor(private h: GameHost, private scene: Scene, private layout: Layout, private garden: Garden, private kitchen: Kitchen) {
     Object.assign(h.icons, ICONS);
@@ -137,7 +165,17 @@ class CozyGame implements Game {
     if (layout.market) this.extras.push(teller(layout.market, layout.isle ?? "porto", scene.heightAt)); // (someone behind every market's counter)
     for (const _ of this.extras) this.layers.push(empty());
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
+    this.freshSky = !weather;
+    this.wx = weather ??= new Weather();
     this.load();
+    if (this.freshSky) { // (for tests and screenshots: ?hour=19.5 &weather=rain)
+      const q = new URLSearchParams(location.search), hr = q.get("hour"), wq = q.get("weather") as WeatherId | null;
+      if (hr !== null && isFinite(+hr)) { this.wx.hour = +hr; sky.hour = +hr; }
+      else if (q.get("night") === "1") { this.wx.hour = 23; sky.hour = 23; }
+      if (wq && WEATHER[wq]) this.wx.set(wq);
+    }
+    sky.skip = () => { if (live === this) { this.wx.skip(); this.save(); } };
+    this.wx.onChange = (w) => { if (live === this) this.hud.say(`${w.icon} ${w.tell}`, 2.6); };
     // (only the island you are on saves: the game left behind on another island keeps its listeners, and its old
     // state written over the new would put your ship and boats back where they were there)
     live = this;
@@ -161,10 +199,16 @@ class CozyGame implements Game {
     }
     this.tour = new Tour(this.tourWorld(scene, layout));
     if (came) this.tour.event("landfall");
+    if (wake) { // carried here by the ferryman: come round at your door
+      const text = wake; wake = null;
+      this.hud.faint(text); this.faintT = 1.5; this.faintGo = null;
+      this.toDoor();
+    }
     this.tour.onSay = (t, s) => this.hud.say(t, s);
     this.tour.onMenu = () => this.open(this.panel?.kind === "tour" ? null : { kind: "tour" });
     this.hud.onClose = () => { this.letGo(); this.panel = null; };
     this.hud.onCoins = () => this.open(this.panel?.kind === "path" ? null : { kind: "path" });
+    this.hud.onSky = () => this.open(this.panel?.kind === "sky" ? null : { kind: "sky" });
     this.hud.menu([
       { label: "🏝 Island upgrades", go: () => this.open({ kind: "path" }) },
       { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
@@ -216,6 +260,8 @@ class CozyGame implements Game {
         this.coins = s.coins ?? 0;
         this.rod = rodTier(s.rod);
         for (const d of s.deeds ?? []) this.property?.owned.add(d);
+        for (const c of s.clothes ?? []) this.clothes.add(c);
+        if (this.freshSky) this.wx.load(s.weather);
         const c = classOf(s.ship?.id);
         if (c && c.id !== "rowboat" && (!s.ship.isle || !this.layout.isle || s.ship.isle === this.layout.isle)) { // (moored at another island of a chain: not here)
           const at = this.layout.berth && typeof s.ship.x !== "number" ? this.layout.berth : { x: s.ship.x, z: s.ship.z, yaw: s.ship.yaw };
@@ -294,7 +340,12 @@ class CozyGame implements Game {
     ];
     try {
       localStorage.setItem(SAVE, JSON.stringify({
+<<<<<<< HEAD
         bag: this.h.inventory, hunger: this.hunger, coins: this.coins, rod: RODS[this.rod]!.id,
+=======
+        bag: this.h.inventory, hunger: this.hunger, coins: this.coins,
+        clothes: [...this.clothes], weather: this.wx.save(),
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
         // (the deeds are kept as they were on islands where your home isn't)
         deeds: this.property ? [...this.property.owned] : (s0?.deeds ?? []),
         ship: sh ? { id: sh.spec.id, x: sh.x, z: sh.z, yaw: sh.yaw, hold: sh.hold, crew: sh.crew, isle: this.layout.isle } : (s0?.ship?.isle && s0.ship.isle !== this.layout.isle ? s0.ship : null),
@@ -328,9 +379,17 @@ class CozyGame implements Game {
   update(dt: number, inp: Input): boolean {
     this.time += dt;
     const t = this.time, p = this.h.player, bag = this.h.inventory;
-    // hunger: empty means no running and a slower walk
-    this.hunger = Math.max(0, this.hunger - HUNGER_PER_S * dt);
+    // the clock and the weather; what the weather asks of you (checked twice a second)
+    this.wx.update(dt, this.tour.on);
+    if ((this.needT -= dt) <= 0) { this.needT = 0.5; this.weatherCheck(); }
+    // hunger: it drains faster for each need your clothes don't meet; empty, you pass out
+    this.hunger = Math.max(0, this.hunger - HUNGER_PER_S * (1 + NEED_DRAIN * this.needs.length) * dt);
     this.hud.hunger(this.hunger);
+    if (this.faintT >= 0) {
+      this.faintT += dt; inp.fwd = 0; inp.right = 0; inp.run = false; inp.jump = false;
+      if (this.faintGo && this.faintT > 1.4) { const go = this.faintGo; this.faintGo = null; go(); }
+      if (this.faintT > 5) { this.faintT = -1; this.hud.faint(null); }
+    } else if (this.hunger <= 0) this.passOut();
     this.hud.bagCount(Object.values(bag).reduce((a, n) => a + (n >= 1 ? Math.floor(n) : 0), 0));
     if (this.hunger < 20 && !this.warnedHungry) { this.warnedHungry = true; this.hud.say("Hungry! Open 🎒 and eat, or cook something", 3); }
     else if (this.hunger > 30) this.warnedHungry = false;
@@ -351,8 +410,9 @@ class CozyGame implements Game {
     this.tour.update(dt);
 
     // the wind turns slowly round the east and gusts
+    // (stronger in a gale or a storm, softer in fog: farm/sky.ts wind)
     const wa = Math.PI + 0.45 * Math.sin(t / 95) + 0.15 * Math.sin(t / 23);
-    this.wind = { x: Math.cos(wa), z: Math.sin(wa), k: 0.7 + 0.3 * Math.sin(t / 41) };
+    this.wind = { x: Math.cos(wa), z: Math.sin(wa), k: (0.7 + 0.3 * Math.sin(t / 41)) * Math.min(1.5, 0.6 + 0.4 * sky.wind) };
     // the boats: the one you sit in is steered with the move stick; the rest drift to a stop and rest
     let moved = false;
     const b = this.boat;
@@ -477,6 +537,10 @@ class CozyGame implements Game {
 
   /** the player character: rowing, at the helm or fishing in a boat; pushing the boat out; fishing; cooking */
   avatar(base: AvatarState): AvatarState {
+    const o = this.outfit, st = this.pose(base);
+    return o.jumper || o.oilskin ? { ...st, outfit: o } : st;
+  }
+  private pose(base: AvatarState): AvatarState {
     const p = this.h.player, b = this.boat, f = this.fishing, still = (base.speed ?? 0) < 0.3;
     const fish = { state: f.state, t: f.stateT };
     for (const o of this.boats) o.rowing = false;
@@ -732,7 +796,7 @@ class CozyGame implements Game {
   }
   private talkCtx(): TalkCtx {
     const h = this.holdings(), n = nextStep(h);
-    return { isle: this.layout.isle ?? "porto", market: this.layout.market ?? null, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory };
+    return { isle: this.layout.isle ?? "porto", market: this.layout.market ?? null, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory, day: this.wx.hour / 24 };
   }
   private talkTo(who: Talker, by: TalkInteraction) {
     const talk = who.talk(this.talkCtx());
@@ -774,7 +838,11 @@ class CozyGame implements Game {
       return;
     }
     if (p.kind === "market") { this.marketPanel(p.tab); return; }
+<<<<<<< HEAD
     if (p.kind === "book") { this.bookPanel(); return; }
+=======
+    if (p.kind === "sky") { this.skyPanel(); return; }
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
     if (p.kind === "talk") { this.talkPanel(p); return; }
     if (p.kind === "path") { this.hud.path("🏝 Island upgrades", this.pathView()); this.tour.event("path"); return; }
     if (p.kind === "box") {
@@ -868,7 +936,11 @@ class CozyGame implements Game {
     if (!this.ship) { // (your ship may be moored at another island: the save knows her)
       try { const sv = JSON.parse(localStorage.getItem(SAVE) ?? "null")?.ship; if (sv?.id && sv.id !== "rowboat") { ship = sv.id; crew = sv.crew ?? 0; } } catch { /* a fresh start */ }
     }
+<<<<<<< HEAD
     return { deeds: this.deeds(), ship, crew, coins: Math.floor(this.coins), rod: this.rod };
+=======
+    return { deeds: this.deeds(), ship, crew, coins: Math.floor(this.coins), clothes: this.clothes };
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
   }
   /** standing at your house, or at a market */
   private where() {
@@ -891,7 +963,11 @@ class CozyGame implements Game {
     const verdict = (s: PathStep) => {
       const cost = costNow(s, h);
       if (s.kind === "deed") return w.home || w.market ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyDeed(DEEDS.find((d) => d.id === s.id)!) } : { btn: "At home", ok: false, go: () => {} };
+<<<<<<< HEAD
       if (s.kind === "rod") return w.market ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyRod(rodTier(s.id)) } : { btn: "At market", ok: false, go: () => {} };
+=======
+      if (s.kind === "clothes") return w.market ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyClothes(s.id) } : { btn: "At market", ok: false, go: () => {} };
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
       if (s.kind === "boat") return w.market && this.layout.berth ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyBoat(classOf(s.id)!, cost) } : { btn: "At market", ok: false, go: () => {} };
       const sh = this.ship;
       return w.market && sh?.spec.id === "merchant" ? { btn: `Hire ${CREW_FEE}`, ok: this.coins >= CREW_FEE, go: () => this.hire() } : { btn: "At market", ok: false, go: () => {} };
@@ -986,6 +1062,77 @@ class CozyGame implements Game {
     this.pay(-cost); buzz([20, 40, 20, 40]); this.tour.event("buy-boat");
     this.hud.say(`${c.icon} The ${c.name.toLowerCase()} is yours! She's moored at the quay`, 2.6);
     this.refreshPanel();
+  }
+
+  // ── the weather, the clothes, and passing out ──
+  /** what the weather asks of you now, what you wear for it, and the clock chip */
+  private weatherCheck() {
+    const p = this.h.player, deck = this.decks.under(p), e = p.eye;
+    const sheltered = !this.seated && !deck && (!!this.property?.inside(p.x, p.z) || !!this.h.world.raycast([e[0]!, e[1]! + 0.3, e[2]!], [0, 1, 0], 14));
+    const atSea = this.seated || !!deck, out = this.wx.needs(atSea, false), now = sheltered ? [] : out;
+    // (you keep your coat on under a roof: only out in it do the needs count)
+    this.outfit = { jumper: out.includes("cold") && this.clothes.has("jumper"), oilskin: out.includes("wet") && this.clothes.has("oilskins") };
+    const unmet = now.filter((n) => !this.clothes.has(clothesFor(n).id));
+    for (const n of unmet) if (!this.needs.includes(n) && this.faintT < 0) this.hud.say(`${NEED_TEXT[n].icon} ${NEED_TEXT[n].name}! ${NEED_TEXT[n].fix}: you'll get hungry faster`, 3);
+    this.needs = unmet;
+    this.hud.sky(this.wx.icon, clockText(this.wx.hour), unmet.map((n) => NEED_TEXT[n].icon).join(""));
+  }
+  /** the forecast and your clothes */
+  private skyPanel() {
+    const w = this.wx.spell, nx = WEATHER[this.wx.next], mins = Math.max(1, Math.round(this.wx.left / 60));
+    const rows: { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void }[] = [
+      { icon: this.wx.icon, name: `${w.name}${this.wx.night ? " night" : ""}`, sub: w.tell, btn: "", ok: false, go: () => {} },
+      { icon: nx.icon, name: `Later: ${nx.name.toLowerCase()}`, sub: `In about ${mins} min`, btn: "", ok: false, go: () => {} },
+    ];
+    for (const n of this.needs) rows.push({ icon: NEED_TEXT[n].icon, name: `${NEED_TEXT[n].name}: hungry faster`, sub: `${NEED_TEXT[n].fix}, or get under a roof`, btn: "", ok: false, go: () => {} });
+    const m = this.where().market;
+    for (const c of CLOTHES) {
+      const own = this.clothes.has(c.id);
+      rows.push({ icon: c.icon, name: own ? `${c.name} · yours` : `${c.name} · ${c.price} 🪙`, sub: own ? `${c.blurb}. You put it on when you need it` : `${c.blurb}. Sold at any market`,
+        btn: own ? "" : m ? "Buy" : "Upgrades", ok: !own && (!m || this.coins >= c.price), go: () => (m ? this.buyClothes(c.id) : this.open({ kind: "path" })) });
+    }
+    this.hud.panel(`${this.wx.icon} ${clockText(this.wx.hour)} · ${w.name}`, rows);
+  }
+  private buyClothes(id: string) {
+    const c = CLOTHES.find((e) => e.id === id);
+    if (!c || this.clothes.has(id) || this.coins < c.price) return;
+    this.clothes.add(id); this.pay(-c.price); this.save();
+    this.refreshGoal(); buzz([20, 40, 20]);
+    this.hud.say(`${c.icon} ${c.name}: yours! You'll put ${c.id === "jumper" ? "it" : "them"} on when the weather calls for it`, 2.6);
+    this.needT = 0; this.refreshPanel();
+  }
+  /**
+   * The hunger bar ran dry: you pass out. The screen goes dark, the ferryman carries you home (to your door), and
+   * charges the ride: the fare home from this island (5 🪙 on the home island itself). Short of it, he takes what
+   * coins you have; with an empty purse the ride is free. You come round a couple of hours later, still hungry.
+   */
+  private passOut() {
+    this.faintT = 0;
+    this.open(null); this.fishing.stop();
+    if (this.sitting) this.getUp();
+    if (this.stores.carried) this.putDown();
+    if (this.carryingAnimal()) { const p = this.h.player; this.animalExtra()?.dropAnimal?.(p.x, p.z, p.yaw); }
+    this.seated = false; this.hud.holding = null;
+    const ferry = this.extras.find((x) => typeof x.homeFare === "function"), away = ferry?.homeFare?.() ?? null;
+    const fare = away ?? HOME_FARE, have = Math.floor(this.coins), paid = Math.min(have, fare);
+    if (paid > 0) this.pay(-paid);
+    this.hunger = WAKE_HUNGER; this.wx.hour = (this.wx.hour + 2) % 24; sky.hour = this.wx.hour;
+    const bill = paid >= fare ? `The ride cost ${fare} 🪙.` : paid > 0 ? `The ride is ${fare} 🪙: he took the ${paid} 🪙 you had.` : `The ride is ${fare} 🪙, but your purse was empty, so he let it go.`;
+    const text = `<b>😵 You passed out from hunger</b>The ferryman found you and carried you home. ${bill}<br><br>Eat something soon 🍞`;
+    this.hud.faint(text); buzz([60, 80, 60]);
+    this.faintGo = () => {
+      if (away !== null && ferry?.carryHome) { wake = text; this.save(); ferry.carryHome(this.ctx); }
+      else { this.toDoor(); this.save(); }
+    };
+  }
+  /** stand at your front door (or the island's landing, with no home here) */
+  private toDoor() {
+    const p = this.h.player, d = this.property?.door, sp = this.scene.spawn;
+    this.seated = false;
+    if (d) { p.x = d.x; p.z = d.z; p.y = this.scene.heightAt(d.x, d.z) + 0.05; p.yaw = this.layout.home!.yaw + Math.PI; }
+    else { p.x = sp.x; p.y = sp.y; p.z = sp.z; p.yaw = sp.yaw ?? p.yaw; }
+    p.vy = 0;
+    for (let k = 0; k < 40 && p.stuck(); k++) p.y += 0.1;
   }
 
   private eat(k: string) {

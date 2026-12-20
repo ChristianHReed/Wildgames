@@ -8,9 +8,15 @@
  */
 import { DEEDS } from "./property";
 import { CREW_FEE, TRADE_IN, classOf } from "./fleet";
+<<<<<<< HEAD
 import { RODS, rodTier } from "./catches";
 
 export type StepKind = "deed" | "boat" | "crew" | "rod";
+=======
+import { CLOTHES } from "./weather";
+
+export type StepKind = "deed" | "boat" | "crew" | "clothes";
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
 export type PathStep = {
   id: string; kind: StepKind; icon: string; name: string; price: number;
   /** what it opens up, one short line each */
@@ -29,9 +35,15 @@ const boat = (id: string, unlocks: string[]): PathStep => {
   return { id, kind: "boat", icon: c.icon, name: c.name, price: c.price, unlocks };
 };
 
+<<<<<<< HEAD
 const rod = (id: string, unlocks: string[]): PathStep => {
   const i = rodTier(id), r = RODS[i]!;
   return { id, kind: "rod", icon: r.icon, name: r.name, price: r.price, unlocks, needs: i > 1 ? RODS[i - 1]!.id : undefined };
+=======
+const clothes = (id: string, unlocks: string[]): PathStep => {
+  const c = CLOTHES.find((e) => e.id === id)!;
+  return { id, kind: "clothes", icon: c.icon, name: c.name, price: c.price, unlocks };
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
 };
 
 /** the plan, cheapest first (each chapter's steps can be bought in any order unless one `needs` another) */
@@ -39,6 +51,13 @@ export const CHAPTERS: Chapter[] = [
   {
     icon: "🛖", title: "Fisher's hut", blurb: "Where you start: a hut, a garden, a rowboat",
     steps: [],
+  },
+  {
+    icon: "🧥", title: "Dressed for weather", blurb: "Keep warm and dry through nights, rain and storms",
+    steps: [
+      clothes("jumper", ["Warm on cold nights, in fog and in storms", "Cold makes you hungry nearly twice as fast"]),
+      clothes("oilskins", ["Dry in rain and storms", "Soaked, you get hungry nearly twice as fast"]),
+    ],
   },
   {
     icon: "🌱", title: "Smallholder", blurb: "Grow more and make food that keeps",
@@ -76,14 +95,22 @@ export const CHAPTERS: Chapter[] = [
 export const STEPS_ALL = CHAPTERS.flatMap((c) => c.steps);
 
 /** what you have, for working out the path */
+<<<<<<< HEAD
 export type Holdings = { deeds: Set<string>; ship: string | null; crew: number; coins: number; rod?: number };
+=======
+export type Holdings = { deeds: Set<string>; ship: string | null; crew: number; coins: number; clothes: Set<string> };
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
 
 export type StepState = "own" | "next" | "open" | "locked";
 
 /** whether a step is yours already */
 export function owns(s: PathStep, h: Holdings) {
   if (s.kind === "deed") return h.deeds.has(s.id);
+<<<<<<< HEAD
   if (s.kind === "rod") return (h.rod ?? 0) >= rodTier(s.id); // (a better rod means the ones before it are behind you)
+=======
+  if (s.kind === "clothes") return h.clothes.has(s.id);
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
   const mine = classOf(h.ship ?? undefined);
   if (s.kind === "boat") return !!mine && mine.price >= s.price; // (one ship at a time: a bigger one means the smaller is behind you)
   return mine?.id === "merchant" && h.crew >= 2;
@@ -118,5 +145,9 @@ export const doneShare = (h: Holdings) => STEPS_ALL.filter((s) => owns(s, h)).le
 
 /** where a step is bought, in words */
 export function whereToBuy(s: PathStep) {
+<<<<<<< HEAD
   return s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "At any market: your ship waits at its quay" : "At any market, with her moored there";
+=======
+  return s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "boat" ? "At any market: your ship waits at its quay" : "At any market, with her moored there";
+>>>>>>> 48e361379ec3ee132234d0d3dc7bc932b8f523a2
 }

@@ -188,7 +188,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🍽", title: "Eat",
-    touch: "The <b>bar at the top left</b> is your hunger. It empties slowly, and when it is empty you can't run. Open the <b>🎒</b> bag (top right) and press <b>Eat</b>.",
+    touch: "The <b>bar at the top left</b> is your hunger. It empties slowly (faster when you are cold or wet), and if it runs out you pass out and the ferryman carries you home, for the fare. Open the <b>🎒</b> bag (top right) and press <b>Eat</b>.",
     glow: "#g-bag",
     done: (_w, _m, seen) => seen.has("eat"),
   },
