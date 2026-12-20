@@ -19,12 +19,15 @@
 import type { Scene, Game } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
-import { toolMesh, SWING, IMPACT, type ToolKind } from "./tools";
+import { toolMesh, SWING, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
 import { LAMP, GLASSES, doorsMesh } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
 import { ringFor, cellOf, GROW } from "./lod";
+import { sky, lightAt as skyLight } from "./sky";
+import { Rain } from "./rain";
+import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -71,7 +74,9 @@ uniform vec3 uSun; uniform vec3 uEye; uniform float uTime; uniform float uHaze;
 uniform float uFar; uniform float uSeaY; uniform float uClear;
 // uDay: 1 by day, 0 at night (the same light from the same side: the moon, dim and blue)
 uniform float uDay;
-#define SUN mix(vec3(0.55, 0.68, 1.0) * 0.16, vec3(1.0, 0.86, 0.68) * 2.7, uDay)
+// the weather and the hour (farm/sky.ts): uDusk, the low sun's warm light (0..1); uCloud, overcast (0..1); uWet, rain
+uniform float uDusk; uniform float uCloud; uniform float uWet; uniform float uFog;
+#define SUN (mix(vec3(0.55, 0.68, 1.0) * 0.16, vec3(1.0, 0.86, 0.68) * 2.7 * mix(vec3(1.0), vec3(1.0, 0.62, 0.36), uDusk), uDay) * (1.0 - 0.72 * uCloud))
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), w.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), w.x), w.y); }
@@ -83,15 +88,21 @@ vec3 sky(vec3 d) {
   if (d.y < 0.0) c = mix(c, vec3(0.55, 0.6, 0.55) * 0.9, min(-d.y * 4.0, 1.0));
   vec3 n = mix(vec3(0.05, 0.08, 0.17), vec3(0.012, 0.022, 0.06), pow(h, 0.5)) + vec3(0.5, 0.6, 0.8) * pow(s, 24.0) * 0.12;
   if (d.y < 0.0) n = mix(n, vec3(0.02, 0.03, 0.05), min(-d.y * 4.0, 1.0));
-  return mix(n, c, uDay);
+  // dusk and dawn: the sky low down glows orange and pink, most toward the sun
+  c = mix(c, vec3(1.25, 0.55, 0.32) * (0.5 + 0.9 * pow(s, 3.0)) + vec3(0.25, 0.1, 0.25) * h, uDusk * pow(1.0 - h, 2.5) * 0.85);
+  vec3 col = mix(n, c, uDay);
+  // overcast: a flat grey, darker in rain
+  float g = dot(col, vec3(0.3, 0.5, 0.2));
+  return mix(col, vec3(g * 0.95, g, g * 1.06) * (1.0 - 0.25 * uWet), uCloud * 0.85);
 }
 /** aerial perspective: distant things fade into the sky colour of their direction, warmer toward the sun */
 vec3 haze(vec3 col, vec3 p) {
   vec3 v = p - uEye; float d = length(v); vec3 dir = v / d;
   float f = 1.0 - exp(-(d * 0.0035 + d * d * 0.000035) * uHaze);
   f *= mix(1.0, 0.6, clamp(p.y / 30.0, 0.0, 1.0));
+  f = max(f, (1.0 - exp(-d * 0.05 * uFog)) * 0.985); // fog: thick within a few tens of metres
   vec3 hc = sky(vec3(dir.x, max(dir.y, 0.02) * 0.3, dir.z)) * 0.95;
-  return mix(col, hc, max(clamp(f, 0.0, 0.9), smoothstep(uFar * 0.7, uFar, d)));
+  return mix(col, hc, max(clamp(f, 0.0, mix(0.9, 0.985, uCloud)), smoothstep(uFar * 0.7, uFar, d)));
 }
 /**
  * Seen through the sea: light is lost along the way through the water and with depth (red first), and what lies
@@ -113,8 +124,9 @@ vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol;
 layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
-uniform mat4 uVP; uniform float uTime; uniform float uCell;
-out vec3 vW; out vec4 vCol; out float vSmooth; out float vCell;
+uniform mat4 uVP; uniform float uTime; uniform float uCell; uniform float uWind; uniform vec2 uSeaOff;
+out vec3 vW; out vec4 vCol; out float vSmooth; out float vCell; out float vPlant;
+${SEA_GLSL}
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), g = w;
@@ -126,15 +138,21 @@ void main(){
   float ring = floor(a / 100.0); a -= ring * 100.0; vCell = uCell * pow(1.25, ring);
   vSmooth = a > 39.5 ? 1.0 : 0.0;
   if (a > 39.5) a -= 40.0;
-  if (a > 36.5 && a < 37.5) { // afloat: rides a long slow swell, which rocks a boat as it passes along it
-    g.y += 0.035 * sin(uTime * 1.1 + w.x * 0.16 + w.z * 0.11) + 0.015 * sin(uTime * 1.9 - w.x * 0.07 + w.z * 0.23);
+  vPlant = a > 1.5 && a < 36.5 ? (a < 19.5 ? 1.0 : 2.0) : 0.0; // (stalks and leaves: the seasons colour them)
+  if (a > 36.5 && a < 37.5) { // afloat: rides a long slow swell, which rocks a boat as it passes along it (more in a storm)
+    g.y += (0.035 * sin(uTime * 1.1 + w.x * 0.16 + w.z * 0.11) + 0.015 * sin(uTime * 1.9 - w.x * 0.07 + w.z * 0.23)) * (1.0 + 2.5 * uChop);
     a = 1.0;
+  }
+  if (a > 37.5 && a < 38.5) { // the near sea (farm/sea.ts seaGrid): follows the eye, lifted on the waves close by
+    w.xz += uSeaOff; w.y += seaH(w.xz) * (1.0 - smoothstep(55.0, 90.0, length(p.xz)));
+    g = w; a = 1.0; vSmooth = 2.0;
   }
   if (a > 1.5) {
     bool stalk = a < 19.5; float h = stalk ? a - 2.0 : a - 20.0;
     float wave = sin(dot(w.xz, vec2(0.42, 0.27)) - uTime * 1.7), gust = 0.55 + 0.45 * wave + 0.25 * sin(dot(w.xz, vec2(-0.9, 1.3)) - uTime * 2.9);
     float flutter = sin(uTime * 4.3 + w.x * 3.1 + w.z * 2.3);
     float amp = stalk ? 0.11 * h * h * gust + 0.012 * h * flutter : clamp((h - 1.0) * 0.5, 0.0, 1.0) * (0.035 * gust + 0.012 * flutter);
+    amp *= uWind;
     g.xz += vec2(0.84, 0.54) * amp;
     if (stalk) g.y -= 0.03 * h * h * gust * gust;
   }
@@ -145,8 +163,10 @@ const NL = 12;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow; precision mediump sampler3D;
 #define NL ${NL}
-in vec3 vW; in vec4 vCol; in float vSmooth; in float vCell;
+in vec3 vW; in vec4 vCol; in float vSmooth; in float vCell; in float vPlant;
 uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uTexel;
+// the year (game/seasons.ts): 0 spring, 1 summer, 2 autumn, 3 winter (in between while one turns into the next); snow lying
+uniform float uSeason; uniform float uSnow;
 uniform sampler3D uAO; uniform vec3 uW0; uniform vec3 uWS; uniform float uAOU;
 // lamps (fittings.ts): position and brightness, and the box each one lights (nothing outside it: no light through walls)
 uniform vec4 uLP[NL]; uniform vec3 uLB0[NL]; uniform vec3 uLB1[NL]; uniform int uNL;
@@ -182,6 +202,36 @@ void main(){
   float far = occ(p + n * a * 2.0 + vec3(0.0, a * 2.0, 0.0)) + occ(vW + vec3(0.0, 1.2, 0.0) + n * a) + occ(vW + vec3(0.0, 2.6, 0.0) + n * a * 2.0);
   float ao = clamp(1.0 - near * 0.16 - occ(p) * 0.3, 0.25, 1.0);
   float skyVis = clamp(1.0 - far * 0.26, 0.2, 1.0);
+  // the seasons: what is green (leaves, grass, young crops) turns with the year. Spring a fresh bright green with
+  // blossom on the broad-leaved trees, summer as painted, autumn gold and rust, winter bare and brown with snow on
+  // whatever faces the open sky. Dark or blue-green needles stay green.
+  vec3 sc = vCol.rgb; float lum = dot(sc, vec3(0.3, 0.55, 0.15)), green = smoothstep(0.02, 0.12, sc.g - max(sc.r, sc.b));
+  float spW = max(0.0, 1.0 - uSeason) + max(0.0, uSeason - 3.0), auW = max(0.0, 1.0 - abs(uSeason - 2.0)), wiW = max(0.0, 1.0 - abs(uSeason - 3.0));
+  if (spW + auW + wiW > 0.01) {
+    float leafy = vPlant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
+    float straw = vPlant > 0.5 && vPlant < 1.5 ? smoothstep(0.0, 0.06, sc.r - sc.g * 0.92) : 0.0; // ripe stalks: wheat, straw
+    float bl = dot(base, vec3(0.3, 0.55, 0.15));
+    if (leafy > 0.5 && hash3(cell + 7.3) < wiW * 0.8) discard; // bare branches
+    vec3 autumn = mix(vec3(0.62, 0.2, 0.03), vec3(0.75, 0.48, 0.06), h1) * (0.6 + bl * 2.2);
+    vec3 grassAut = mix(base, vec3(0.5, 0.36, 0.09) * (0.5 + bl * 2.0), 0.62);
+    vec3 wint = vec3(0.3, 0.24, 0.15) * (0.5 + bl * 2.0);
+    vec3 spring = base * vec3(0.72, 1.22, 0.55);
+    spring = mix(spring, vec3(0.95, 0.55, 0.68), step(0.8, h2) * leafy); // blossom
+    vec3 sprStalk = vec3(0.16, 0.38, 0.06) * (0.6 + bl * 1.5);
+    vec3 g2 = base;
+    g2 = mix(g2, spring, spW * max(green, leafy));
+    g2 = mix(g2, sprStalk, spW * straw * 0.85);
+    g2 = mix(g2, mix(grassAut, autumn, leafy), auW * max(green * 0.8, leafy));
+    g2 = mix(g2, wint, wiW * max(max(green, leafy) * 0.7, straw * 0.5));
+    base = g2;
+  }
+  if (uSnow > 0.01) {
+    // (lying thickest up high: down by the shore only in drifts)
+    float snow = smoothstep(0.55, 0.85, n.y) * smoothstep(0.5, 0.85, skyVis) * step(uSeaY + 0.12, vW.y);
+    float deep = uSnow * (0.35 + 0.5 * smoothstep(uSeaY + 2.0, uSeaY + 14.0, vW.y));
+    snow *= smoothstep(0.45, 0.6, vnoise(vW.xz * 0.45) * 0.55 + vnoise(vW.xz * 2.1) * 0.3 + deep * 0.75 - 0.25);
+    base = mix(base, vec3(0.86, 0.9, 0.96), snow);
+  }
   // soft sun shadow (normal offset, 12 Poisson taps)
   vec4 L = uLight * vec4(vW + n * 0.04, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
   float sh = 0.0;
@@ -191,7 +241,8 @@ void main(){
   float ndl = max(dot(n, uSun), 0.0);
   vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
   vec3 bounce = vec3(0.32, 0.27, 0.18) * (0.5 - 0.5 * n.y);
-  vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+  base *= 1.0 - 0.28 * uWet * clamp(n.y + 0.3, 0.0, 1.0); // rain darkens what it wets
+  vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) * (1.0 - 0.3 * uCloud) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
   if (all(lessThan(abs(vCol.rgb - LAMP), vec3(0.003)))) lit = vec3(1.0, 0.78, 0.45) * mix(1.4, 2.0, uDay); // lamp glass glows
   o = vec4(toScreen(haze(underwater(lit, vW), vW)), vCol.a);
 }`;
@@ -217,10 +268,10 @@ void main(){
   if (d.y > 0.0) {
     vec2 uv = d.xz / (d.y + 0.08) * 0.55 + uTime * vec2(0.006, 0.002);
     vec2 warp = vec2(fbm(uv * 1.3 + 3.1), fbm(uv * 1.3 + 7.7)) - 0.5;
-    float dens = smoothstep(0.44, 0.64, fbm(uv * 1.6 + warp * 0.8));
+    float dens = smoothstep(0.44 - 0.34 * uCloud, 0.64 - 0.3 * uCloud, fbm(uv * 1.6 + warp * 0.8));
     float lightSide = fbm(uv * 1.6 + warp * 0.8 + uSun.xz * 0.06);
     vec3 cloud = mix(vec3(0.58, 0.64, 0.76) * 1.5, vec3(1.0, 0.97, 0.92) * 3.2, clamp(1.15 - (lightSide - 0.4) * 2.2, 0.0, 1.0));
-    cloud *= mix(0.035, 1.0, uDay);
+    cloud *= mix(0.035, 1.0, uDay) * mix(1.0, 0.42 - 0.12 * uWet, uCloud) * mix(vec3(1.0), vec3(1.25, 0.72, 0.55), uDusk * 0.8);
     // stars, and the moon where the sun was
     vec2 sp = d.xz / (d.y + 0.3) * 160.0; float st = hash2(floor(sp));
     c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * step(0.995, st) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5)) * 1.2 * smoothstep(0.0, 0.25, d.y);
@@ -233,19 +284,25 @@ void main(){
 /** water: ripples, sky reflection by Fresnel, turquoise body you can see the bed through, sun glints */
 const WATER_FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
-in vec3 vW; in vec4 vCol;
-uniform sampler2DShadow uShadow; uniform mat4 uLight;
+in vec3 vW; in vec4 vCol; in float vSmooth;
+uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uIce;
 out vec4 o;
 ${LIB}
+${SEA_GLSL}
 void main(){
   vec2 q = vW.xz; float t = uTime;
+  bool sea = vSmooth > 1.5;
+  // the open sea's waves (farm/sea.ts): their slope tilts the surface; the short ones fade out with distance
+  float dist = length(vW.xz - uEye.xz), nearW = 1.0 - smoothstep(50.0, 240.0, dist);
+  vec2 sg = sea ? seaG(vW.xz, nearW) * (1.0 - 0.8 * smoothstep(120.0, 450.0, dist)) : vec2(0.0); // (far off, the long waves blur into one sheen)
+  float rip = sea ? 1.0 + 1.6 * uChop : 1.0;
   float e = 0.05;
   float h0 = vnoise(q * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise(q * 5.1 - t * vec2(0.4, 0.7));
   float hx = vnoise((q + vec2(e, 0.0)) * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise((q + vec2(e, 0.0)) * 5.1 - t * vec2(0.4, 0.7));
   float hz = vnoise((q + vec2(0.0, e)) * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise((q + vec2(0.0, e)) * 5.1 - t * vec2(0.4, 0.7));
   // colour carries the face normal; alpha is 1 - how fast it runs (1 still, 0.1 falling)
   vec3 fn = normalize(vCol.rgb * 2.0 - 1.0); float flow = 1.0 - vCol.a;
-  vec3 n = normalize(vec3((h0 - hx) * 0.9, 1.0, (h0 - hz) * 0.9));
+  vec3 n = normalize(vec3((h0 - hx) * 0.9 * rip - sg.x, 1.0, (h0 - hz) * 0.9 * rip - sg.y));
   if (fn.y < 0.5) n = normalize(fn + vec3(h0 - hx, 0.0, h0 - hz) * 0.6); // a side: a curtain of falling water
   vec3 v = normalize(vW - uEye), r = reflect(v, n);
   float fres = 0.03 + 0.97 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
@@ -253,7 +310,18 @@ void main(){
   float sh = texture(uShadow, vec3(lc.xy, lc.z - 0.001));
   if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0;
   vec3 body = vec3(0.004, 0.19, 0.17) * (0.45 + 0.55 * sh) * mix(0.06, 1.0, uDay);
-  vec3 col = mix(body, sky(r) * 0.9, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
+  // rough water is darker and greyer (a storm's churned sea), a winter sea colder
+  body = mix(body, vec3(0.02, 0.07, 0.09) * mix(0.06, 1.0, uDay), clamp(uChop * 0.7 + max(uSwell - 0.3, 0.0) * 0.25, 0.0, 0.8));
+  body = mix(body, vec3(0.05, 0.11, 0.14) * mix(0.06, 1.0, uDay), uIce * 0.45);
+  if (sea) r.y = max(r.y, 0.03); // (a steep wave's reflection can't dip under the horizon)
+  float refl = sea ? 0.9 * (1.0 - 0.5 * uChop) : 0.9; // (a storm's sea is dark under its dark sky)
+  vec3 col = mix(body, sky(r) * refl, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
+  if (sea && (uChop > 0.02 || uSwell > 0.45)) { // white caps on the crests: a storm's chop, and the big ocean swell
+    float top = seaH(vW.xz) / (uSwell + ${CHOP_H.toFixed(3)} * uChop + 0.01);
+    float cap = smoothstep(0.45, 0.95, top) * smoothstep(0.35, 0.75, vnoise(q * 1.7 + t * vec2(0.3, 0.2)) * 0.6 + vnoise(q * 4.3) * 0.5);
+    cap *= clamp(uChop * 1.1 + smoothstep(0.6, 1.4, uSwell) * 0.45, 0.0, 1.0) * nearW * nearW * nearW;
+    col = mix(col, vec3(0.82, 0.88, 0.9) * (0.55 + 0.45 * sh) * mix(0.08, 1.0, uDay), cap);
+  }
   float alpha = mix(uClear > 0.0 ? 0.4 : 0.7, 0.96, fres); // (over a sea the bed beneath carries the depth: see underwater())
   if (flow > 0.05) { // running water: white streaks that slide down (sides) or along (tops)
     vec2 sq = fn.y < 0.5 ? vec2(dot(vW.xz, fn.zx * vec2(1.0, -1.0)) * 9.0, vW.y * 2.5 + t * 3.5) : q * 6.0 + t * vec2(0.9, 0.6);
@@ -450,11 +518,11 @@ export function start(S0: Scene) {
   const seaDraw = makeDraw(new Float32Array(0), []), seaFloorDraw = makeDraw(new Float32Array(0), []);
   const seaMeshes = () => {
     if (!S.sea) { setMesh(seaDraw, new Float32Array(0)); setMesh(seaFloorDraw, new Float32Array(0)); return; }
-    const R = 1400, y = S.waterY, H = S.half, f = S.sea.floor, fy = S.sea.floorY, v: number[] = [], g: number[] = [];
+    const R = 1400, y = S.waterY, H = S.half, f = S.sea.floor, fy = S.sea.floorY, g: number[] = [];
     const quad = (o: number[], x0: number, z0: number, x1: number, z1: number, yy: number | ((x: number, z: number) => number), c: readonly number[]) => {
       for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z0], [x1, z1], [x0, z1]] as const) o.push(x, typeof yy === "number" ? yy : yy(x, z), z, c[0]!, c[1]!, c[2]!, 1);
     };
-    quad(v, -R, -R, R, R, y, [0.5, 1, 0.5]); // (the water shader reads the face normal from the colour: straight up)
+    const surface = seaGrid(y, R); // (it follows the eye: farm/sea.ts)
     // the sea bed past the edge of the world: it carries on from the world's edge and falls away to the deep over a
     // shelf (a grid of ~8 m squares), then lies flat out to the horizon. The water hides it as it gets deeper
     const deep = y - (S.sea.deep ?? 40), shelf = S.sea.shelf ?? 160, n = Math.ceil(H / 8), st = H / n, E = H + Math.ceil(shelf / st) * st;
@@ -464,7 +532,7 @@ export function start(S0: Scene) {
       quad(g, x0, z0, x0 + st, z0 + st, bed, f);
     }
     quad(g, -R, -R, R, -E, deep, f); quad(g, -R, E, R, R, deep, f); quad(g, -R, -E, -E, E, deep, f); quad(g, E, -E, R, E, deep, f);
-    setMesh(seaDraw, new Float32Array(v)); setMesh(seaFloorDraw, new Float32Array(g));
+    setMesh(seaDraw, surface); setMesh(seaFloorDraw, new Float32Array(g));
   };
   seaMeshes();
   // things that float: where the sea is kept out of them (depth only, drawn just before the sea)
@@ -498,7 +566,19 @@ export function start(S0: Scene) {
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-  const sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
+  let sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
+  // a game's clock (farm/sky.ts) moves the sun: the light follows it, and the shadow map is made again each time it
+  // has turned ~0.7° (every few seconds), so the shadows creep round with the day
+  let dusk = 0, sunShadow = sunDir;
+  const skyStep = () => {
+    if (!sky.cycle) return;
+    const L = skyLight(sky.hour);
+    day = dayGoal = L.day; dusk = L.dusk; sunDir = L.light;
+    if (sunDir[0]! * sunShadow[0]! + sunDir[1]! * sunShadow[1]! + sunDir[2]! * sunShadow[2]! < 0.99992) { sunShadow = sunDir; shadowDirty = true; }
+    if ((day > 0.5) !== wasDay) { wasDay = day > 0.5; refresh(); } // (the ☰ menu's skip button says which way it goes)
+  };
+  let wasDay = day > 0.5;
+  const rain = new Rain();
   // the shadow map covers 104 m round the player, and follows when they walk 8 m from its middle
   const center = [0, 0, 0];
   const lightAt = (cx: number, cz: number) => {
@@ -592,6 +672,7 @@ export function start(S0: Scene) {
     lodAt = mode === "walk" ? [player.x, player.z] : [cam.tx, cam.tz];
     updateLod();
     const now = performance.now();
+    skyStep();
     if (Math.hypot(lodAt[0]! - center[0]!, lodAt[1]! - center[2]!) > 8) shadowDirty = true;
     if (lodMoved && now - shadowT > 400) shadowDirty = true; // new rings cast new shadows, at most a few times a second
     if (shadowDirty) {
@@ -617,8 +698,12 @@ export function start(S0: Scene) {
     const common = (prog: WebGLProgram) => {
       gl.useProgram(prog);
       const U = (n: string) => gl.getUniformLocation(prog, n);
-      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (mode === "orbit" ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
-      gl.uniform1f(U("uDay"), day);
+      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (1 + sky.fog * 2 + sky.rain * 1.5) * (mode === "orbit" ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
+      gl.uniform1f(U("uDay"), day); gl.uniform1f(U("uDusk"), dusk);
+      gl.uniform2f(U("uSeaOff"), Math.round(eye[0]! / SEA_STEP) * SEA_STEP, Math.round(eye[2]! / SEA_STEP) * SEA_STEP);
+      gl.uniform1f(U("uSeaT"), seaClock()); gl.uniform1f(U("uSwell"), S.sea ? sky.swell : 0); gl.uniform1f(U("uChop"), S.sea ? sky.chop : 0);
+      gl.uniform1f(U("uIce"), sky.ice); gl.uniform1f(U("uSeason"), sky.season); gl.uniform1f(U("uSnow"), sky.snow);
+      gl.uniform1f(U("uCloud"), sky.cloud); gl.uniform1f(U("uWet"), sky.rain); gl.uniform1f(U("uWind"), sky.wind); gl.uniform1f(U("uFog"), sky.fog);
       gl.uniform1f(U("uFar"), mode === "walk" ? viewFar : 1e6); gl.uniform1f(U("uSeaY"), S.waterY); gl.uniform1f(U("uClear"), S.sea ? S.sea.clear ?? 9 : 0);
       return U;
     };
@@ -736,8 +821,9 @@ export function start(S0: Scene) {
     if (riding) return;
     if (game?.tap(ndc)) return;
     if (kind === "bow") { shoot(ndc, 0.35); return; }
-    if (kind === "axe" || kind === "scythe" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
-    begin(kind, ndc); commit();
+    if (GAME_TOOLS.has(kind)) return; // (the game's tools act only through the game)
+    if (kind === "axe" || kind === "scythe" || kind === "sickle" || kind === "sword") { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc, landed: false }; return; }
+    if (kind === "break" || kind === "place") { begin(kind, ndc); commit(); }
   };
   /**
    * A tap on a door opens or shuts it; on a bike, gets on (or off the one you are on). Only when it is the first
@@ -794,7 +880,7 @@ export function start(S0: Scene) {
       const n = [-rz * d[1]!, rz * d[0]! - rx * d[2]!, rx * d[1]!], nl = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
       if (world.slash(player.eye, d, n.map((v) => v / nl))) { sync(); navigator.vibrate?.(15); }
     } else {
-      if (world.mow(player.x, player.z, Math.atan2(-d[0]!, -d[2]!))) { sync(); navigator.vibrate?.(10); }
+      if (world.mow(player.x, player.z, Math.atan2(-d[0]!, -d[2]!), s.kind === "sickle" ? 1.05 : 1.6)) { sync(); navigator.vibrate?.(10); }
     }
   };
   const commit = () => {
@@ -838,6 +924,8 @@ export function start(S0: Scene) {
     b.addEventListener("click", (e) => { e.stopPropagation(); setTool(t); refresh(); });
     toolbar.appendChild(b); return b;
   });
+  /** the engine's own tool keys are a builder's: with a game on, only once its builder tools are opened */
+  const builder = () => !document.body.classList.contains("g-on") || document.body.classList.contains("g-dev");
   const setTool = (t: Tool) => { tool = t; draft = null; swing = null; drawing = null; toolBtns.forEach((b, i) => b.classList.toggle("on", TOOLS[i]![0] === t)); };
   const ICON: Record<string, string> = { Stone: "🪨", Wood: "🪵", Wheat: "🌾", Flowers: "🌼", Melons: "🍉", Straw: "🟨", Planks: "🪚", Scrap: "🔩" };
   const invEl = $("inv"), under = $("under");
@@ -853,7 +941,7 @@ export function start(S0: Scene) {
     floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
     if (S.sizes) farmBtn.textContent = `${S.sizes.label} ${Math.round(world.nc * world.CN * world.u)} m`; else farmBtn.style.display = "none";
     depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
-    nightBtn.textContent = dayGoal > 0.5 ? "🌙 Night" : "☀️ Day";
+    nightBtn.textContent = sky.cycle ? (day > 0.5 ? "🌙 Skip to evening" : "☀️ Skip to morning") : dayGoal > 0.5 ? "🌙 Night" : "☀️ Day";
     camBtn.textContent = third ? "👁 1st person" : "👤 3rd person"; camBtn.style.display = mode === "walk" ? "block" : "none";
     document.body.classList.toggle("third", third && mode === "walk");
     rideBtn.style.display = riding && mode === "walk" ? "block" : "none";
@@ -863,6 +951,7 @@ export function start(S0: Scene) {
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
       : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
       : tool === "bow" ? (touchy ? "Hold to draw the bow, let go to shoot where your finger is · arrows stick in what they hit" : "Hold the button to draw, let go to shoot at the cursor · arrows stick in what they hit")
+      : GAME_TOOLS.has(tool) || tool === "sickle" ? (touchy ? "Left thumb: move · right thumb: look · tap: use what is in your hand" : "WASD · Space · Shift run · drag to look · click: use what is in your hand")
       : tool === "scythe" ? (touchy ? "Tap to swing the scythe through wheat and flowers in front of you" : "Click to swing the scythe through wheat and flowers in front of you · drag to look")
       : touchy ? "Left thumb: move · right thumb: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
       : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C/V/R: break/axe/scythe/sword/bow · F: overview";
@@ -889,7 +978,8 @@ export function start(S0: Scene) {
     }, 30);
   };
   viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; refresh(); });
-  nightBtn.addEventListener("click", (e) => { e.stopPropagation(); dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); });
+  const dayNight = () => { if (sky.cycle) sky.skip?.(); else dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); };
+  nightBtn.addEventListener("click", (e) => { e.stopPropagation(); dayNight(); });
   rideBtn.addEventListener("click", (e) => { e.stopPropagation(); getOff(); });
   camBtn.addEventListener("click", (e) => { e.stopPropagation(); third = !third; refresh(); });
   for (const b of [nightBtn, rideBtn, camBtn]) b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -903,13 +993,13 @@ export function start(S0: Scene) {
   addEventListener("keydown", (e) => {
     keys.add(e.code);
     if (e.code === "KeyF") { mode = mode === "walk" ? "orbit" : "walk"; refresh(); }
-    if (e.code === "KeyB") { setTool("break"); refresh(); }
-    if (e.code === "KeyX") { setTool("axe"); refresh(); }
-    if (e.code === "KeyC") { setTool("scythe"); refresh(); }
-    if (e.code === "KeyV") { setTool("sword"); refresh(); }
-    if (e.code === "KeyR") { setTool("bow"); refresh(); }
+    if (e.code === "KeyB" && builder()) { setTool("break"); refresh(); }
+    if (e.code === "KeyX" && builder()) { setTool("axe"); refresh(); }
+    if (e.code === "KeyC" && builder()) { setTool("scythe"); refresh(); }
+    if (e.code === "KeyV" && builder()) { setTool("sword"); refresh(); }
+    if (e.code === "KeyR" && builder()) { setTool("bow"); refresh(); }
     if (e.code === "KeyT") { third = !third; refresh(); }
-    if (e.code === "KeyN") { dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); }
+    if (e.code === "KeyN") dayNight();
     if (e.code === "KeyG" && mode === "walk") { // get on the nearest bike within 2.5 m, or off the one you ride
       if (riding) getOff();
       else { const b = bikes.find((k) => Math.hypot(k.x - player.x, k.z - player.z) < 2.5); if (b) getOn(b); }
@@ -1018,7 +1108,7 @@ export function start(S0: Scene) {
       act: riding ? "ride" : player.swimming ? "swim" : !player.grounded && Math.abs(player.vy) > 0.5 ? "air" : gaitSpeed > 0.25 ? "walk" : "stand",
       x: player.x, y: player.footY, z: player.z, yaw: faceYaw, speed: gaitSpeed, run: inp.run, vy: player.vy, look: player.pitch,
       bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
-      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" },
+      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands" },
     };
     if (game?.avatar) st = game.avatar(st);
     avatar.update(st, dt);
@@ -1082,7 +1172,7 @@ export function start(S0: Scene) {
       const moving = !riding && Math.hypot(inp.fwd, inp.right) > 0.1 && player.grounded;
       walkBob = moving ? Math.sin(t / 1000 * (inp.run ? 13 : 9)) * 0.012 : walkBob * 0.9;
       // the tool's next targets get ready between swings (a frame in ten, nothing while a swing is on)
-      if ((tool === "axe" || tool === "scythe") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
+      if ((tool === "axe" || tool === "scythe" || tool === "sickle") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
       if (!nocked && performance.now() >= reloadAt) nocked = true;
       if (swing && !swing.held) {
         swing.t += dt / SWING[swing.kind];
@@ -1099,6 +1189,7 @@ export function start(S0: Scene) {
     if (world.stepDoors(dt)) { setMesh(doorDraw, doorsMesh(world.doors)); doorsMoving = true; }
     else if (doorsMoving) { doorsMoving = false; shadowDirty = true; }
     if (day !== dayGoal) day = dayGoal > day ? Math.min(dayGoal, day + dt / 1.5) : Math.max(dayGoal, day - dt / 1.5);
+    rain.draw(dt, sky, mode === "walk" ? player.yaw : cam.yaw);
     // water: a few cellular steps a frame while anything runs; its mesh at most ~12 times a second
     world.water.update(dt);
     if (world.water.changed && t - waterMeshT > 80) { waterMeshT = t; setMesh(waterDraw, world.waterMesh()); }
@@ -1175,11 +1266,14 @@ export function start(S0: Scene) {
   const startGame = () => {
     game = S.game ? S.game({
       get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
+      setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
+      clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
+      swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;
     Object.assign(window, { __game: game });
   };
   startGame();
-  Object.assign(window, { __farm: api, __ready: true });
+  Object.assign(window, { __farm: api, __sky: sky, __ready: true });
   const warm = () => { if (world.warm()) setTimeout(warm, 50); }; // big smooth things, ready before their first hit
   setTimeout(warm, 500);
   requestAnimationFrame(loop);

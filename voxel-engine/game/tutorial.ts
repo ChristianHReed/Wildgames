@@ -96,10 +96,22 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("pick"),
   },
   {
+    icon: "🌱", title: "Plant a seed",
+    touch: "Tap the <b>tool slot</b> (top left) and choose the <b>🌱 Trowel</b>. Then tap an <b>empty spot</b> in a bed (or press <b>Plant</b>). The chip beside the slot picks which seed.",
+    keys: "Click the <b>tool slot</b> (top left) and choose the <b>🌱 Trowel</b>, then click an <b>empty spot</b> in a bed (or press <b>Enter</b> for Plant).",
+    to: (w) => w.garden(), glow: "#g-tool .slot",
+    done: (_w, _m, seen) => seen.has("plant"),
+  },
+  {
+    icon: "💧", title: "Water and wait",
+    touch: "Plants grow on their own, <b>3× as fast when watered</b> (rain waters them too). Buy a <b>🚿 watering can</b> at Carthage town's market (🧺 Shop), fill it at the <b>rain butt</b> by the garden and tap your plants. Picked crops sometimes drop seeds.",
+    done: (_w, _m, seen) => seen.has("water") || seen.has("buy-tool"),
+  },
+  {
     icon: "🌾", title: "Harvest wheat",
-    touch: "Choose the <b>🌾 Scythe</b> in the tool bar, then <b>tap</b> to swing it through the wheat. Walk over what you cut to gather it. Get 3 wheat.",
-    keys: "Press <b>C</b> for the scythe and <b>click</b> to swing it through the wheat. Walk over what you cut to gather it. Get 3 wheat.",
-    to: (w) => w.wheat(), glow: "#toolbar button:nth-child(4)",
+    touch: "Choose the <b>🌙 Sickle</b> in the tool slot, then <b>tap</b> the wheat to cut it (in town, or wheat you planted). Walk over what you cut to gather it. Get 3 wheat.",
+    keys: "Choose the <b>🌙 Sickle</b> in the tool slot and <b>click</b> the wheat to cut it. Walk over what you cut to gather it. Get 3 wheat.",
+    to: (w) => w.wheat(), glow: "#g-tool .slot",
     done: (w) => (w.bag().Wheat ?? 0) >= 3 || (w.bag().Flour ?? 0) >= 1,
   },
   {
@@ -139,8 +151,8 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🎣", title: "Cast",
-    touch: "Look at the water over the school and press <b>Cast</b>. The bobber lands where you look.",
-    keys: "Look at the water over the school and press <b>Enter</b> (Cast). The bobber lands where you look.",
+    touch: "With the <b>🎣 rod</b> in your tool slot, <b>tap the water</b> over the school (or press <b>Cast</b>). The bobber lands where you tapped.",
+    keys: "With the <b>🎣 rod</b> in your tool slot, <b>click the water</b> over the school (or press <b>Enter</b> for Cast).",
     done: (_w, _m, seen) => seen.has("cast"),
   },
   {
@@ -187,8 +199,14 @@ export const STEPS: Step[] = [
     done: (_w, m, seen) => { if (seen.has("store")) m.s = true; if (seen.has("lift")) m.l = true; return !!m.s && !!m.l && seen.has("drop"); },
   },
   {
+    icon: "🧂", title: "Keep food fresh",
+    touch: "Fresh fish and vegetables <b>go off</b> in your bag after a while (🎒 shows how long they keep). Crates keep produce 3× longer, barrels keep fish longer, and a <b>barrel with salt</b> in it keeps fish for good. Jars and the drying rack keep food forever. Put something in a crate or barrel.",
+    to: (w) => (w.carrying() ? null : w.box()),
+    done: (_w, _m, seen) => seen.has("store"),
+  },
+  {
     icon: "🍽", title: "Eat",
-    touch: "The <b>bar at the top left</b> is your hunger. It empties slowly, and when it is empty you can't run. Open the <b>🎒</b> bag (top right) and press <b>Eat</b>.",
+    touch: "The <b>bar at the top left</b> is your hunger. It empties slowly (faster when you are cold or wet), and if it runs out you pass out and the ferryman carries you home, for the fare. Open the <b>🎒</b> bag (top right) and press <b>Eat</b>.",
     glow: "#g-bag",
     done: (_w, _m, seen) => seen.has("eat"),
   },
@@ -260,6 +278,7 @@ const CSS = `
 @keyframes tyay{30%{transform:translateX(-50%) scale(1.05);background:#d9f2d2}}
 body.g-tut #help{display:none!important}
 body.g-tut #toolbar{top:calc(58px + var(--tut,0px) + env(safe-area-inset-top,0px))}
+body.g-tut #g-tool{top:calc(58px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #inv{top:calc(228px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #night{top:calc(54px + var(--tut,0px) + env(safe-area-inset-top,0px))}
 body.g-tut #g-bag,body.g-tut #g-wind{top:calc(98px + var(--tut,0px) + env(safe-area-inset-top,0px))}

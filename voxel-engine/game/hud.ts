@@ -56,6 +56,26 @@ body.g-on #toolbar small{font-size:9px}
 body.g-on #toolbar:not(.open) button:not(.on):not(.t-glow){display:none}
 body.g-on #toolbar.open{grid-template-columns:repeat(3,48px)}
 body.g-on #toolbar.open button.on{order:-1}
+/* the game's tools slot replaces the builder's tool bar (which comes back with menu ▸ Builder tools) */
+body.g-on:not(.g-dev) #toolbar,body.g-on:not(.g-dev) #bar{display:none!important}
+#g-tool{position:fixed;left:calc(8px + var(--sl));top:calc(56px + var(--st) + var(--tut));z-index:4;display:flex;gap:6px;align-items:flex-start}
+#g-tool button{position:relative;width:52px;height:52px;border-radius:15px;padding:0;font-size:25px;line-height:1;display:flex;align-items:center;justify-content:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#g-tool button:active{transform:scale(.94)}
+#g-tool .slot{border:2px solid #fff;background:#1d4f5c}
+#g-tool .slot small{position:absolute;left:0;right:0;bottom:-15px;font:700 10px system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px #000;white-space:nowrap;text-align:center}
+#g-tool .badge{position:absolute;right:-6px;top:-6px;min-width:20px;height:20px;padding:0 4px;box-sizing:border-box;border-radius:10px;background:#f0b44a;color:#2a1a08;font:800 11px/20px system-ui,sans-serif;text-align:center}
+#g-tool .badge:empty{display:none}
+#g-tool .badge.no{background:#e5533b;color:#fff}
+#g-tool .seed{width:44px;height:44px;font-size:20px;border-radius:50%;margin-top:4px}
+#g-tool .seed:empty{display:none}
+#g-tray{position:fixed;left:calc(8px + var(--sl));top:calc(128px + var(--st) + var(--tut));z-index:9;border-radius:16px;padding:6px;display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:min(320px,calc(100vw - 16px));box-sizing:border-box}
+#g-tray.on{display:grid}
+#g-tray button{display:flex;gap:8px;align-items:center;text-align:left;min-height:50px;padding:6px 9px;border-radius:11px;background:rgba(255,255,255,.08);color:var(--g-text);font:650 13.5px/1.2 system-ui,sans-serif;touch-action:manipulation}
+#g-tray button b{font-size:24px;flex:none}
+#g-tray button small{display:block;font-weight:500;font-size:11px;opacity:.75}
+#g-tray button.on{background:#2b7186;outline:2px solid #fff}
+#g-tray .more{grid-column:1/-1;font:500 11.5px system-ui,sans-serif;opacity:.8;padding:2px 6px 4px}
+body.g-rod #g-tool,body.g-rod #g-tray,body.g-dev #g-tool,body.g-dev #g-tray{display:none!important}
 /* sailing: the wind dial and the chart take the tool's place */
 html body.g-on #g-wind{left:calc(8px + var(--sl));top:calc(56px + var(--st) + var(--tut))}
 body.g-on #ch-chart{left:calc(8px + var(--sl));top:calc(130px + var(--st) + var(--tut));background:var(--g-glass);border:1px solid var(--g-edge);max-width:calc(100vw - 80px)}
@@ -167,6 +187,13 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 .p-st.locked{opacity:.6}
 .p-end{text-align:center;padding:16px 8px 6px;color:#7a6a58;font-size:13px}
 @media(max-width:400px){.p-st{padding-left:20px}.p-st ul,.p-st .where,.p-st .go{margin-left:0}.p-st button{min-width:64px;padding:10px;font-size:14px}}
+/* ── the clock and the weather (tap: the forecast and your clothes), and what the weather is doing to you ── */
+#g-sky{position:fixed;right:calc(8px + var(--sr));top:calc(58px + var(--st) + var(--tut));height:34px;box-sizing:border-box;border-radius:17px;display:flex;align-items:center;gap:6px;padding:0 11px;font:700 13px system-ui,sans-serif;white-space:nowrap;z-index:4;touch-action:manipulation;cursor:pointer}
+#g-sky em{font-style:normal;font-size:12px;border-radius:10px;padding:2px 7px;background:#c8442e;color:#fff;animation:gpulse 1.6s infinite}
+#g-sky em:empty{display:none}
+#g-faint{position:fixed;inset:0;background:#05080b;color:#f3efe4;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;font:600 17px/1.45 system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity 1.2s;z-index:30}
+#g-faint.on{opacity:1;pointer-events:auto}#g-faint div{max-width:420px}#g-faint b{display:block;font-size:22px;margin-bottom:8px}
+@media(prefers-reduced-motion:reduce){#g-sky em{animation:none}}
 @media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch{transition:none}}
 `;
 
@@ -203,6 +230,18 @@ export class Hud {
     coins.addEventListener("pointerdown", (e) => e.stopPropagation());
     coins.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onCoins(); });
     mk("g-jobs");
+    const slot = mk("g-tool", "div", "<button class='slot g-glass' aria-label='Tool in hand'><span class='i'></span><small></small><span class='badge'></span></button><button class='seed g-glass' aria-label='Seed to plant'></button>");
+    const tray = mk("g-tray"); tray.classList.add("g-glass");
+    for (const e of [slot, tray]) e.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    slot.querySelector(".slot")!.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onTool(); });
+    slot.querySelector(".seed")!.addEventListener("click", (e) => { e.stopPropagation(); this.onSeed(); });
+    const skyEl = mk("g-sky", "div", "<span></span><em></em>"); skyEl.classList.add("g-glass");
+    skyEl.setAttribute("role", "button"); skyEl.setAttribute("aria-label", "Weather and clothes");
+    skyEl.addEventListener("pointerdown", (e) => e.stopPropagation());
+    skyEl.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onSky(); });
+    // (one for the page: it stays dark while the ferry carries you to another island and the next island's game
+    // takes it over there)
+    const fa = document.getElementById("g-faint"); if (fa) this.el["g-faint"] = fa; else mk("g-faint");
     mk("g-say").classList.add("g-glass");
     mk("g-catch");
     mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>").classList.add("g-glass");
@@ -313,6 +352,20 @@ export class Hud {
   }
   /** the coins were tapped */
   onCoins: () => void = () => {};
+  /** the clock and weather chip was tapped */
+  onSky: () => void = () => {};
+  /** the clock and the weather, and the needs the clothes don't meet (🥶 💧) */
+  sky(icon: string, clock: string, needs: string) {
+    const e = this.el["g-sky"]!, a = e.firstElementChild as HTMLElement, b = e.lastElementChild as HTMLElement, t = `${icon} ${clock}`;
+    if (a.textContent !== t) a.textContent = t;
+    if (b.textContent !== needs) b.textContent = needs;
+  }
+  /** fade to black with a few words over it (passing out), or back (null) */
+  faint(html: string | null) {
+    const f = this.el["g-faint"]!;
+    if (html !== null) f.innerHTML = `<div>${html}</div>`;
+    f.classList.toggle("on", html !== null);
+  }
   jobs(list: { icon: string; name: string; left: number }[]) {
     const html = list.map((j) => `<span>${j.icon} ${j.name} ${Math.ceil(j.left)}s</span>`).join("");
     if (this.el["g-jobs"]!.innerHTML !== html) this.el["g-jobs"]!.innerHTML = html;
@@ -461,5 +514,35 @@ export class Hud {
     p.insertAdjacentHTML("beforeend", `<div class="p-end">Sell fish, food and jars at a market to earn coins. Tap 🪙 any time to see this.</div>`);
     p.classList.add("on"); p.scrollTop = keep;
   }
+  /** the tools slot was tapped (open the tray), or the seed chip beside it (the next seed) */
+  onTool: () => void = () => {};
+  onSeed: () => void = () => {};
+  private slotWas = "";
+  /** the tool in hand: its icon and name, a badge (water left in the can, seeds), and the seed chip (trowel only) */
+  toolSlot(icon: string, name: string, badge = "", low = false, seed = "") {
+    const k = `${icon}|${name}|${badge}|${low}|${seed}`;
+    if (k === this.slotWas) return;
+    this.slotWas = k;
+    const e = this.el["g-tool"]!;
+    (e.querySelector(".i") as HTMLElement).textContent = icon;
+    (e.querySelector("small") as HTMLElement).textContent = name;
+    const b = e.querySelector(".badge") as HTMLElement; b.textContent = badge; b.classList.toggle("no", low);
+    (e.querySelector(".seed") as HTMLElement).textContent = seed;
+  }
+  /** the tray of tools you own (null: shut); a line at the foot says what else there is to find */
+  tray(list: { icon: string; name: string; use: string; on: boolean; go: () => void }[] | null, more = "") {
+    const t = this.el["g-tray"]!;
+    if (!list) { t.classList.remove("on"); return; }
+    t.replaceChildren();
+    for (const it of list) {
+      const b = document.createElement("button"); if (it.on) b.className = "on";
+      b.innerHTML = `<b>${it.icon}</b><span>${it.name}<small>${it.use}</small></span>`;
+      b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); });
+      t.appendChild(b);
+    }
+    if (more) { const m = document.createElement("div"); m.className = "more"; m.textContent = more; t.appendChild(m); }
+    t.classList.add("on");
+  }
+  get trayOpen() { return this.el["g-tray"]!.classList.contains("on"); }
   get panelOpen() { return this.el["g-panel"]!.classList.contains("on"); }
 }

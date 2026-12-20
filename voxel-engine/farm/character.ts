@@ -54,7 +54,11 @@ export type AvatarState = {
   /** the tool in hand: its kind, how far into a swing (0 = at rest), the bow's draw, the block's colour, and
    * whether it is shown at rest (axe, scythe, sword and bow are carried; the pick and a block only while used) */
   tool?: { kind: ToolKind; t: number; draw: number; nocked: boolean; rgb: RGB; carry: boolean };
+  /** what the weather has them wearing over the striped shirt (game/weather.ts) */
+  outfit?: Outfit;
 };
+/** a navy knitted fisherman's jumper (cold), or yellow oilskins and a sou'wester (rain: worn over the jumper) */
+export type Outfit = { jumper?: boolean; oilskin?: boolean };
 
 // ───────────────────────── looks ─────────────────────────
 const C = {
@@ -71,37 +75,51 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** the Breton stripes: one 2 cm blue row in three */
 const stripe = (y: number) => (Math.floor(y / BODY + 1000) % 3 === 0 ? C.stripe : C.shirt);
+// the weather's clothes: the jumper knitted in ribbed rows, the oilskin with a darker seam every 12 cm (rows, so the
+// engine still merges cells into long boxes)
+const KNIT: RGB = [0.17, 0.23, 0.37], KNIT_D: RGB = [0.12, 0.17, 0.29], OIL: RGB = [0.93, 0.72, 0.15], OIL_D: RGB = [0.79, 0.58, 0.1];
+const covered = (o: Outfit) => !!(o.jumper || o.oilskin);
+/** the top's colour at a height: oilskin, jumper, or the striped shirt */
+const top = (o: Outfit, y: number) => o.oilskin ? (Math.floor(y / BODY + 1000) % 6 === 0 ? OIL_D : OIL) : o.jumper ? (Math.floor(y / BODY + 1000) % 3 === 0 ? KNIT_D : KNIT) : stripe(y);
+/** how much bulkier the top is than the shirt (m) */
+const bulk = (o: Outfit) => (o.oilskin ? 0.018 : o.jumper ? 0.009 : 0);
 
-function hipsModel() {
+function hipsModel(o: Outfit = {}) {
   const v = new Carver(BODY);
-  v.fill([-0.18, -0.16, -0.13], [0.18, 0.1, 0.13], (x, y, z) => {
+  v.fill([-0.2, -0.16, -0.15], [0.2, 0.1, 0.15], (x, y, z) => {
+    if (o.oilskin) { // the coat's skirt over the hips
+      const d = z < 0 ? 0.15 : 0.135;
+      if (sq(sq(x / 0.198)) + sq(sq(z / d)) > 1) return null;
+      return Math.abs(x) < 0.012 && z < 0 ? OIL_D : top(o, y);
+    }
     const belt = y > 0.02 && y < 0.08, k = belt ? 1.08 : 1, d = z < 0 ? 0.135 : 0.12;
     if (sq(sq(x / (0.18 * k))) + sq(sq(z / (d * k))) > 1) return null;
-    if (belt) return Math.abs(x) < 0.03 && z < -0.06 ? C.brass : C.belt;
+    if (belt) return o.jumper ? top(o, 0.04) : Math.abs(x) < 0.03 && z < -0.06 ? C.brass : C.belt; // (the jumper hangs over the belt)
     return C.trousers;
   });
   return v.mesh();
 }
-function chestModel() {
-  const v = new Carver(BODY);
+function chestModel(o: Outfit = {}) {
+  const v = new Carver(BODY), g = bulk(o);
   // a burly old man: broad and deep, a round belly over the belt, heavy sloping shoulders, a rounded upper back
-  v.fill([-0.25, -0.02, -0.24], [0.25, 0.46, 0.18], (x, y, z) => {
-    const hw = y < 0.12 ? 0.185 + 0.03 * Math.sin((Math.PI * clamp(y + 0.02, 0, 0.14)) / 0.14) : y < 0.36 ? 0.19 + 0.04 * ((y - 0.12) / 0.24) : 0.23 - sq(y - 0.36) * 9;
-    const hd = 0.11 + 0.02 * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42);
+  v.fill([-0.27, -0.02, -0.26], [0.27, 0.46, 0.21], (x, y, z) => {
+    const hw = g + (y < 0.12 ? 0.185 + 0.03 * Math.sin((Math.PI * clamp(y + 0.02, 0, 0.14)) / 0.14) : y < 0.36 ? 0.19 + 0.04 * ((y - 0.12) / 0.24) : 0.23 - sq(y - 0.36) * 9);
+    const hd = g + 0.11 + 0.02 * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42);
     const lim = z < 0 ? hd + 0.075 * Math.exp(-sq((y - 0.1) / 0.11)) : hd + 0.035 * Math.exp(-sq((y - 0.34) / 0.09));
     if (Math.abs(x) ** 3 / hw ** 3 + Math.abs(z) ** 3 / lim ** 3 > 1) return null;
-    if (z < -0.02 && y > 0.33 && Math.abs(x) < (y - 0.33) * 0.9 + 0.012) return C.scarf; // the neckerchief's knot hangs in the open collar
-    return stripe(y);
+    if (!covered(o) && z < -0.02 && y > 0.33 && Math.abs(x) < (y - 0.33) * 0.9 + 0.012) return C.scarf; // the neckerchief's knot hangs in the open collar
+    if (o.oilskin && z < -0.02 && Math.abs(x) < 0.012) return OIL_D; // the coat's buttoned front
+    return top(o, y);
   });
   // neck and the neckerchief round it
   v.fill([-0.07, 0.38, -0.07], [0.07, 0.52, 0.07], (x, y, z) => {
     const r = Math.hypot(x, z - 0.005);
-    if (y < 0.45 && r < 0.08) return y > 0.41 ? C.scarfD : null;
+    if (y < 0.45 && r < 0.08 + g * 0.5) return y > 0.41 ? (o.oilskin ? OIL : o.jumper ? KNIT_D : C.scarfD) : null; // (a roll neck, or the coat's collar)
     return r < 0.062 ? C.skin : null; // a thick neck
   });
   return v.mesh();
 }
-function headModel() {
+function headModel(o: Outfit = {}) {
   const v = new Carver(FINE), cy = 0.125, cz = 0.005, rx = 0.092, ry = 0.118, rz = 0.105;
   const rxAt = (y: number) => rx * (0.8 + 0.2 * clamp((y - 0.02) / 0.1, 0, 1)); // the jaw is narrower
   const inSkull = (x: number, y: number, z: number) => sq(x / rxAt(y)) + sq((y - cy) / ry) + sq((z - cz) / rz) <= 1;
@@ -148,6 +166,17 @@ function headModel() {
       v.rod([s * x0, y0, mz(x0)], [s * x1, y1, mz(x1)], th, C.stache);
     }
   }
+  if (o.oilskin) { // a sou'wester: a round yellow crown, the brim short in front and long down the back of the neck
+    v.fill([-0.22, 0.1, -0.22], [0.22, 0.3, 0.26], (x, y, z) => {
+      const dz = z - cz, r = Math.hypot(x, dz), back = r > 1e-6 ? Math.max(0, dz / r) : 0;
+      const brimR = 0.165 + 0.06 * back, brimY = 0.185 - Math.max(0, r - 0.1) * (0.12 + 0.6 * back);
+      if (r > 0.1 && r < brimR && y >= brimY && y < brimY + 0.014) return Math.floor(r / 0.03) & 1 ? OIL : OIL_D;
+      const cr = 0.112;
+      if (r < cr && y >= 0.18 && y < 0.18 + 0.1 * Math.sqrt(Math.max(0, 1 - sq(r / cr)))) return y < 0.2 ? OIL_D : OIL;
+      return null;
+    });
+    return v.mesh();
+  }
   // the straw hat: a brim that droops a little at its edge, a crown with a blue band, the straw woven in two shades
   v.fill([-0.22, 0.17, -0.22], [0.22, 0.3, 0.22], (x, y, z) => {
     // (the straw is plaited in rings round the brim and rows up the crown: a per-cell checker would stop the
@@ -161,19 +190,27 @@ function headModel() {
   });
   return v.mesh();
 }
-function upperArmModel() {
+function upperArmModel(o: Outfit = {}) {
   const v = new Carver(BODY);
   v.fill([-0.1, -0.32, -0.1], [0.1, 0.08, 0.1], (x, y, z) => {
     const r = Math.hypot(x, z);
+    if (covered(o)) { // a long sleeve all the way down
+      if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.08 + bulk(o) * 0.5 ? top(o, y + 1.4) : null;
+      return r < 0.066 + bulk(o) * 0.5 ? top(o, y + 1.4) : null;
+    }
     if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.08 ? stripe(y + 1.4) : null; // the shoulder
     if (y > -0.15) return r < 0.072 ? (y < -0.13 ? C.shirt : stripe(y + 1.4)) : null; // a short sleeve, its hem rolled
     return r < 0.056 + (y + 0.29) * 0.03 ? C.skin : null;
   });
   return v.mesh();
 }
-function forearmModel() {
+function forearmModel(o: Outfit = {}) {
   const v = new Carver(FINE);
-  v.fill([-0.05, -0.33, -0.05], [0.05, 0.03, 0.05], (x, y, z) => {
+  v.fill([-0.07, -0.33, -0.07], [0.07, 0.03, 0.07], (x, y, z) => {
+    if (covered(o) && y > -0.215) { // the sleeve to the wrist, a turned cuff at its end
+      const r = Math.hypot(x, z), cuff = y < -0.18;
+      return r < 0.058 + bulk(o) * 0.4 + (cuff ? 0.004 : 0) || Math.hypot(x, y, z) < 0.058 ? (o.oilskin ? (cuff ? OIL_D : OIL) : cuff ? KNIT_D : KNIT) : null;
+    }
     if (y > -0.235) return Math.hypot(x, z) < 0.052 - (-y) * 0.04 || Math.hypot(x, y, z) < 0.052 ? C.skin : null;
     // the fist (big and square): closed knuckles forward-in, the thumb over them
     if (y > -0.33 && Math.abs(x) < 0.037 && z > -0.045 && z < 0.048) return C.skin;
@@ -221,7 +258,7 @@ function spoonModel() {
 }
 
 type Part = "hips" | "chest" | "head" | "armR" | "foreR" | "armL" | "foreL" | "thighR" | "shinR" | "thighL" | "shinL";
-const PARTS: { n: Part; p: number; at: V3; make: () => Float32Array }[] = [
+const PARTS: { n: Part; p: number; at: V3; make: (o: Outfit) => Float32Array }[] = [
   { n: "hips", p: -1, at: [0, 0, 0], make: hipsModel },
   { n: "chest", p: 0, at: [0, 0.05, 0], make: chestModel },
   { n: "head", p: 1, at: [0, 0.46, -0.035], make: headModel },
@@ -245,6 +282,15 @@ const FOOT_Y = 0.95 - 0.05 - THIGH - SHIN;
 const GRIP: V3 = [0, -0.285, 0], TX: V3 = [-1, 0, 0], TY: V3 = [0, 0, -1], TZ: V3 = [0, -1, 0];
 
 export let MODELS: Float32Array[] | null = null;
+/** the parts dressed for each outfit, made the first time it is worn */
+const DRESSED = new Map<string, Float32Array[]>();
+const dressed = (o: Outfit | undefined) => {
+  const key = o?.oilskin ? "o" : o?.jumper ? "j" : "";
+  if (!key) return MODELS!;
+  let m = DRESSED.get(key);
+  if (!m) { m = PARTS.map((p) => p.make(o!)); DRESSED.set(key, m); }
+  return m;
+};
 let PROPS: { oar: number[]; spoon: Float32Array } | null = null;
 
 // ───────────────────────── maths ─────────────────────────
@@ -293,7 +339,7 @@ export class Character {
   private buf = new Float32Array(0);
 
   constructor() {
-    MODELS ??= PARTS.map((p) => p.make());
+    MODELS ??= PARTS.map((p) => p.make({}));
     PROPS ??= { oar: oarModel(), spoon: spoonModel() };
   }
 
@@ -496,17 +542,21 @@ export class Character {
     if (!shown) return;
     const ch = r[IX.chest]!;
     switch (tl.kind) {
-      case "axe": case "break":
+      case "axe": case "break": case "hoe":
         set("armR", curve(t, 0.35, 2.75, 0.75), 0, curve(t, 0.12, 0.3, 0.05)); set("foreR", curve(t, 1.15, 1.3, 0.35));
         set("armL", curve(t, 0.2, 2.4, 0.7), 0, -0.25); set("foreL", curve(t, 0.4, 1.4, 0.5));
         ch[0] += curve(t, 0, 0.18, -0.35); break;
-      case "sword":
+      case "sword": case "sickle":
         set("armR", curve(t, 0.75, 1.45, 1.35), 0, curve(t, 0.15, 1.1, -0.45)); set("foreR", curve(t, 1.0, 1.35, 0.15));
         ch[1] += curve(t, 0, 0.6, -0.75); break;
       case "scythe":
         set("armR", 1.0, 0, 0.18); set("foreR", 0.45); set("armL", 0.85, 0, -0.05); set("foreL", 0.9);
         ch[0] -= 0.25; ch[1] += curve(t, 0.35, 0.9, -0.85); break;
-      case "place":
+      case "can": // carried at the side, raised and tipped forward to pour
+        set("armR", curve(t, 0.25, 0.5, 1.05), 0, 0.14); set("foreR", curve(t, 0.35, 0.5, 0.25)); break;
+      case "rod": // held up ahead; back over the shoulder and a flick forward
+        set("armR", curve(t, 0.75, 2.3, 0.95), 0, 0.1); set("foreR", curve(t, 1.0, 1.4, 0.4)); break;
+      case "place": case "trowel": case "pots":
         set("armR", curve(t, 0.4, 0.3, 1.15), 0, 0.12); set("foreR", curve(t, 1.0, 1.2, 0.35)); break;
       case "bow": {
         set("armL", 1.5, 0, -0.08); set("foreL", 0.0); ch[1] += 0.25;
@@ -580,7 +630,8 @@ export class Character {
         buf[n + 3] = m[i + 3]!; buf[n + 4] = m[i + 4]!; buf[n + 5] = m[i + 5]!; buf[n + 6] = 41;
       }
     };
-    for (let i = 0; i < PARTS.length; i++) emit(MODELS![i]!, this.R[i]!, this.P[i]!, 7);
+    const models = dressed(s.outfit);
+    for (let i = 0; i < PARTS.length; i++) emit(models[i]!, this.R[i]!, this.P[i]!, 7);
     /** the tool frame in a hand (character space), turned by a tilt about the tool's own x */
     const handFrame = (fore: Part, tilt = 0): [M3, V3] => {
       const R = this.R[IX[fore]]!, F = basis(mv(R, TX), mv(R, TY)), c = Math.cos(tilt), sn = Math.sin(tilt);
@@ -619,7 +670,7 @@ export class Character {
   /** the head's top in the world (for a camera to look over) */
   headTop(place: Affine) { return add(place.t, mv(place.m, this.at("head", [0, 0.2, 0]))); }
   /** how many triangles the character is (without what is in its hands) */
-  static triangles() { MODELS ??= PARTS.map((p) => p.make()); return MODELS.reduce((n, m) => n + m.length / 21, 0); }
+  static triangles() { MODELS ??= PARTS.map((p) => p.make({})); return MODELS.reduce((n, m) => n + m.length / 21, 0); }
 }
 
 /** a thin square rod from a to b (the bow string) */

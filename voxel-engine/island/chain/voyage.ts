@@ -14,7 +14,9 @@
 import type { GameHost } from "../../farm/scene";
 import type { Boat, BoatSpec } from "../../game/boat";
 import type { Extra, ExtraCtx } from "../../game/game";
-import { ISLES, swellAt, SWELL_NAME, seaworthyOf, setArrival, rememberIsle, type Isle } from "./chart";
+import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, rememberIsle, type Isle } from "./chart";
+import { stormBump } from "./seas";
+import { storminess } from "../../farm/sky";
 
 type RGB = readonly [number, number, number];
 const LIM = 340, HAZE: RGB = [0.74, 0.82, 0.88];
@@ -67,7 +69,7 @@ const CSS = `
 `;
 
 /** a ferry passage: 5 🪙 and 1 more for every 25 m of sea */
-const fare = (d: number) => 5 + Math.round(d / 25);
+export const fare = (d: number) => 5 + Math.round(d / 25);
 
 export class Voyage implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
@@ -104,8 +106,9 @@ export class Voyage implements Extra {
     const b = c.seated ? c.boat : null;
     // the swell turns back a boat that cannot take it
     if (b) {
-      const [sx, sz] = this.sea(b.x, b.z), sw = swellAt(sx, sz), can = seaworthyOf(c.specOf(b));
-      if (sw > can && this.safe) {
+      // (a sea a little too rough makes the boat struggle and drift back: seas.ts; far too rough turns it back here)
+      const [sx, sz] = this.sea(b.x, b.z), sw = swellAt(sx, sz), can = seaworthyOf(c.specOf(b)), r = roughAt(sx, sz);
+      if (r + stormBump(r, storminess()) > can + 1 && this.safe) {
         b.x = this.safe[0]; b.z = this.safe[1]; b.speed *= -0.3;
         if ((this.warnT -= dt) <= 0) {
           this.warnT = 4;
@@ -154,7 +157,7 @@ export class Voyage implements Extra {
     const home = ISLES.find((i) => i.id === "home");
     if (home && home !== this.here && home !== nearest) trips.push({ to: home, fare: fare(Math.hypot(home.at[0] - this.here.at[0], home.at[1] - this.here.at[1])) });
     // (rebuilt only when what it shows changes: a button swapped under a finger loses the tap)
-    const coins = c.coins(), key = `${this.here.id}:${trips.map((t) => t.fare <= coins ? 1 : t.to.id === "home" ? 2 : 0).join("")}`;
+    const coins = Math.floor(c.coins()), key = `${this.here.id}:${coins}:${trips.map((t) => t.fare <= coins ? 1 : t.to.id === "home" ? 2 : 0).join("")}`;
     if (this.station.dataset.key === key) return;
     this.station.dataset.key = key;
     const recall = document.createElement("button");
@@ -165,13 +168,16 @@ export class Voyage implements Extra {
     };
     const buttons = trips.map(({ to, fare: f }) => {
       const b = document.createElement("button");
-      // (out of coins, the ferry still takes you home: nobody is stranded on a far island)
-      const free = to.id === "home" && coins < f;
-      b.textContent = `⛴ ${to.name} · ${free ? "free" : `${f} 🪙`}`;
-      b.disabled = !free && coins < f;
+      // (short of the fare, the ferry still takes you home for all the coins you have: nobody is stranded on a far
+      // island. With an empty purse the ride home is free)
+      const short = to.id === "home" && coins < f;
+      b.textContent = `⛴ ${to.name} · ${short ? (coins > 0 ? `all your ${coins} 🪙` : "free") : `${f} 🪙`}`;
+      b.disabled = !short && coins < f;
       b.onclick = () => {
         if (this.leaving) return;
-        if (!(to.id === "home" && c.coins() < f) && !c.pay(f)) { c.say(`The ferry to ${to.name} is ${f} 🪙`, 2); return; }
+        const have = Math.floor(c.coins());
+        if (to.id === "home" && have < f) { if (have > 0) c.pay(have); }
+        else if (!c.pay(f)) { c.say(`The ferry to ${to.name} is ${f} 🪙`, 2); return; }
         this.ferry(to, c);
       };
       return b;
@@ -179,7 +185,19 @@ export class Voyage implements Extra {
     this.station.replaceChildren(recall, ...buttons);
   }
 
-  private ferry(to: Isle, c: ExtraCtx) {
+  /** the fare home from here (null: this is home) */
+  homeFare() {
+    const home = ISLES.find((i) => i.id === "home");
+    if (!home || home === this.here) return null;
+    return fare(Math.hypot(home.at[0] - this.here.at[0], home.at[1] - this.here.at[1]));
+  }
+  /** passed out: the ferryman carries you home (the fare is the game's business) */
+  carryHome(c: ExtraCtx) {
+    const home = ISLES.find((i) => i.id === "home");
+    if (home && home !== this.here && !this.leaving) this.ferry(home, c, true);
+  }
+
+  private ferry(to: Isle, c: ExtraCtx, quiet = false) {
     const h: GameHost = c.host;
     if (!h.travel) return;
     this.leaving = true;
@@ -189,7 +207,7 @@ export class Voyage implements Extra {
     this.el?.classList.remove("on");
     this.station?.classList.remove("on");
     const sp = to.scene.spawn;
-    c.say(`⛴ Off to ${to.name}…`, 2);
+    if (!quiet) c.say(`⛴ Off to ${to.name}…`, 2);
     h.travel(playable(to), { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw ?? h.player.yaw });
   }
 

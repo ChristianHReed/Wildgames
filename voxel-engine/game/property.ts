@@ -13,12 +13,19 @@ import { put, K } from "./models";
 import { MED, medHouse } from "../island/med-kit";
 import type { Seat } from "../farm/fittings";
 
-export type Deed = { id: string; name: string; icon: string; blurb: string; price: number; needs?: string };
+export type Deed = { id: string; name: string; icon: string; blurb: string; price: number; needs?: string;
+  /** sold only at this island's market (built at home all the same) */
+  isle?: string };
 export const DEEDS: Deed[] = [
   { id: "beds", name: "Second garden plot", icon: "🌱", blurb: "Three more raised beds: tomatoes, onions, basil", price: 80 },
   { id: "jars", name: "Preserving bench", icon: "🫙", blurb: "Jars of sardines, passata, pickled onions: they sell best", price: 120 },
   { id: "cottage", name: "Cottage", icon: "🏡", blurb: "Your hut grows a second room and a vine pergola", price: 400 },
   { id: "farmhouse", name: "Farmhouse", icon: "🏘️", blurb: "Two storeys, a wing and a terrace", price: 1200, needs: "cottage" },
+  // keeping food (game/pantry.ts), each sold on its own island
+  { id: "rack", name: "Drying rack", icon: "🎏", blurb: "Dry fish, tomatoes and herbs by the kitchen: dried food keeps for good", price: 60, isle: "skerry" },
+  { id: "compost", name: "Compost heap", icon: "🪱", blurb: "Spoiled food becomes compost: seeds planted with it grow twice as fast", price: 80, isle: "highfield" },
+  { id: "cellar", name: "Cool cellar", icon: "🚪", blurb: "Crates and barrels by your house keep food 4× longer", price: 250, isle: "vinara" },
+  { id: "bigcan", name: "Brass watering can", icon: "🫗", blurb: "Holds 20 waterings instead of 8", price: 90, isle: "vinara" },
 ];
 
 const C = {
@@ -121,6 +128,38 @@ export function bench(): number[] {
   return t.a;
 }
 
+/** a drying rack: two A-frame trestles, rails with fish and tomatoes hung to dry, a slatted tray of herbs */
+export function dryingRack(): number[] {
+  const t = new Tris(), cane = hex("#c9b27a"), fish = hex("#a8b3b8"), tom = hex("#a8321f"), herb = hex("#5f7d3a"), net = hex("#d8c79a");
+  for (const x of [-0.85, 0.85]) for (const s of [-1, 1]) { const a: [number, number, number] = [x, 0, s * 0.38], b: [number, number, number] = [x, 1.5, 0]; const m: [number, number, number] = [(a[0] + b[0]) / 2, 0.75, s * 0.19], d = [0, 1.5, -s * 0.38], l = Math.hypot(d[1]!, d[2]!); t.obox(m, [1, 0, 0], [0, d[1]! / l, d[2]! / l], [0, -d[2]! / l, d[1]! / l], [0.03, l / 2, 0.03], K.plankB); }
+  t.box(-0.95, 1.46, -0.025, 0.95, 1.52, 0.025, cane);
+  for (const s of [-1, 1]) t.box(-0.9, 1.0, s * 0.2 - 0.02, 0.9, 1.04, s * 0.2 + 0.02, cane);
+  for (let i = 0; i < 6; i++) { const x = -0.7 + i * 0.28; t.box(x - 0.004, 1.12, -0.004, x + 0.004, 1.46, 0.004, net); t.obox([x, 0.98, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1], [0.13, 0.04, 0.012], fish); }
+  for (let i = 0; i < 7; i++) for (const s of [-1, 1]) t.box(-0.75 + i * 0.25 - 0.03, 0.92, s * 0.2 - 0.03, -0.75 + i * 0.25 + 0.03, 0.98, s * 0.2 + 0.03, tom);
+  t.box(-0.8, 0.55, -0.32, 0.8, 0.58, 0.32, cane);
+  for (let i = 0; i < 10; i++) t.box(-0.72 + i * 0.16, 0.58, -0.25, -0.62 + i * 0.16, 0.62, 0.25, herb);
+  return t.a;
+}
+/** a compost heap: a three-sided bin of boards, dark crumbly compost heaped inside, a fork leaning on it */
+export function compostBin(): number[] {
+  const t = new Tris(), dark = hex("#3a2a1c"), mid = hex("#5a4128"), green = hex("#6f8f3a");
+  for (let k = 0; k < 4; k++) { const y = 0.04 + k * 0.2; t.box(-0.62, y, -0.62, 0.62, y + 0.16, -0.54, K.plankB); t.box(-0.62, y, -0.62, -0.54, y + 0.16, 0.6, K.plank); t.box(0.54, y, -0.62, 0.62, y + 0.16, 0.6, K.plank); }
+  for (const [x, z] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.58], [0.6, 0.58]] as const) t.box(x - 0.04, 0, z - 0.04, x + 0.04, 0.9, z + 0.04, K.plankB);
+  t.box(-0.54, 0, -0.54, 0.54, 0.42, 0.5, mid, dark);
+  t.box(-0.4, 0.42, -0.45, 0.35, 0.56, 0.3, dark);
+  for (let i = 0; i < 5; i++) t.box(-0.3 + i * 0.14, 0.56, -0.2 + (i % 2) * 0.2, -0.22 + i * 0.14, 0.6, -0.14 + (i % 2) * 0.2, green);
+  t.obox([0.75, 0.6, 0.4], [0, 0.96, -0.28], [1, 0, 0], [0, 0.28, 0.96], [0.015, 0.62, 0.015], K.wood);
+  return t.a;
+}
+/** a cellar's way in: a stone surround and two oak doors lying in the ground, iron rings on them */
+export function cellarHatch(): number[] {
+  const t = new Tris(), oak = hex("#6b4a30"), oak2 = hex("#7a5636");
+  t.box(-0.75, -0.05, -0.6, 0.75, 0.12, 0.6, MED.base);
+  t.box(-0.62, 0.12, -0.48, -0.01, 0.17, 0.48, oak); t.box(0.01, 0.12, -0.48, 0.62, 0.17, 0.48, oak2);
+  for (const x of [-0.3, 0.3]) { t.box(x - 0.2, 0.17, -0.3, x + 0.2, 0.19, -0.26, K.iron); t.box(x - 0.2, 0.17, 0.26, x + 0.2, 0.19, 0.3, K.iron); t.cylinder("x", x + (x < 0 ? 0.24 : -0.24), 0.19, 0, 0.03, 0.06, 6, K.iron); }
+  return t.a;
+}
+
 /** a placed thing's walls in the world: axis-aligned boxes (quarter turns only) */
 export type WorldBox = [number, number, number, number, number, number];
 export function placeBoxes(walls: B[], x: number, y: number, z: number, yaw: number): WorldBox[] {
@@ -139,7 +178,16 @@ export class Property {
   /** the table, benches and stool inside the house, to sit on (game/seats.ts) */
   seats: Seat[] = [];
   floorY = 0;
-  constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }) {}
+  /** where the drying rack and the compost heap go (by the kitchen, by the garden), and the cellar's hatch (by the house) */
+  rackAt: { x: number; z: number; yaw: number }; compostAt: { x: number; z: number; yaw: number };
+  constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number }; compost: { x: number; z: number; yaw: number } }) {
+    this.rackAt = spots.rack; this.compostAt = spots.compost;
+  }
+  /** the cellar hatch: beside the house, off the door's side */
+  get cellarAt() {
+    const { hx, hz } = homeShape(this.tier), c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw), lx = hx + 1.0, lz = hz - 0.9;
+    return { x: this.at.x + lx * c + lz * s, z: this.at.z - lx * s + lz * c, yaw: this.at.yaw };
+  }
   get tier() { return this.owned.has("farmhouse") ? 3 : this.owned.has("cottage") ? 2 : 1; }
   /** remake the mesh and walls (after buying) */
   build() {
@@ -159,6 +207,9 @@ export class Property {
     this.seats = h.seats.map((st) => ({ p: [x + st.p[0] * c + st.p[2] * sn, y + st.p[1], z - st.p[0] * sn + st.p[2] * c], hx: st.hx, hz: st.hz, h: st.h, kind: st.kind, yaw, face: st.face === undefined ? undefined : st.face + yaw }));
     this.boxes.push(...placeBoxes([[h.bounds.x0, lo - 0.3 - y, h.bounds.z0, h.bounds.x1, 0.15, h.bounds.z1]], x, y, z, yaw));
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
+    if (this.owned.has("rack")) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.95, g, b.z - 0.45, b.x + 0.95, g + 1.5, b.z + 0.45]); }
+    if (this.owned.has("compost")) { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
+    if (this.owned.has("cellar")) { const b = this.cellarAt, g = this.scene.heightAt(b.x, b.z); put(cellarHatch(), b.x, g, b.z, b.yaw, out); }
     this.mesh = new Float32Array(out); this.v++;
   }
   /** how far along a ray (o, unit d, up to len) it first enters one of the walls, or null (the camera, game.ts rayHit) */
@@ -181,6 +232,12 @@ export class Property {
   topAt(x: number, y: number, z: number) {
     for (const b of this.boxes) if (x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && y >= b[1] && y < b[4]) return b[4];
     return null;
+  }
+  /** under your own roof (out of the rain and the wind) */
+  inside(x: number, z: number) {
+    const { hx, hz } = homeShape(this.tier), c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw), dx = x - this.at.x, dz = z - this.at.z;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    return Math.abs(lx) < hx && Math.abs(lz) < hz;
   }
   /** the door: where to stand in front of the house */
   get door() {
