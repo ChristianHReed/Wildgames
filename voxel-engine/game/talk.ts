@@ -1,0 +1,213 @@
+/**
+ * Talking to people: the market tellers and every islander at work.
+ *
+ * A conversation is a little tree of `Node`s: a line the person says and the answers you can tap. An answer leads to
+ * another node, or does something (open the market's Sell or Upgrades tab, open the island upgrades) and ends the
+ * talk. The game shows a node in the panel (Hud.talk); whoever you are talking to stops what they are doing, turns
+ * to you and talks with their hands until you walk off or say goodbye.
+ *
+ * Who says what is worked out here from what the game knows when you start talking (`TalkCtx`): the island, its
+ * market's prices, your coins and the next thing on the upgrade path, so the hints are always true for this save.
+ * Anyone can be given their own conversation; everyone else gets one made from what they are doing (`islanderTalk`).
+ */
+import type { Market } from "./economy";
+import { PRICES, PRESERVED } from "./economy";
+
+/** what an answer does when it doesn't lead to another line */
+export type TalkAct = "sell" | "upgrades" | "path" | "close";
+export type Choice = { label: string; next?: string; act?: TalkAct };
+export type Node = { text: string; choices: Choice[] };
+export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
+
+/** what the game knows when you start talking */
+export type TalkCtx = {
+  isle: string;
+  market: Market | null;
+  coins: number;
+  /** the next thing on the upgrade path, and what it costs you now */
+  next: { icon: string; name: string; cost: number } | null;
+  bag: Record<string, number>;
+  /** 0..1, 0 = midnight (for "good morning") */
+  day?: number;
+};
+
+/** someone you can talk to (an Extra lists them: Folk, the market tellers) */
+export type Talker = { id: number; name: string; x: number; y: number; z: number; talk(c: TalkCtx): Talk };
+export type TalkInteraction = {
+  /** the nearest person within reach (m) of a point on the ground */
+  talkerNear(x: number, z: number, reach?: number): Talker | null;
+  /** the person a tap's ray (from the eye) goes through, within `reach` of the eye */
+  talkerUnder(eye: readonly number[], dir: readonly number[], reach?: number): Talker | null;
+  /** stop and face this point while you talk (null: back to work) */
+  listen(id: number, at: { x: number; z: number } | null): void;
+};
+
+/** a ray through a standing figure (a 0.38 m upright cylinder, 1.9 m tall): the distance along it, or null */
+export function rayPerson(eye: readonly number[], dir: readonly number[], x: number, y: number, z: number, reach: number): number | null {
+  const ox = eye[0]! - x, oz = eye[2]! - z, dx = dir[0]!, dz = dir[2]!, R = 0.38;
+  const a = dx * dx + dz * dz; if (a < 1e-6) return null;
+  const b = ox * dx + oz * dz, c = ox * ox + oz * oz - R * R, disc = b * b - a * c;
+  if (disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / a;
+  if (t < 0 || t > reach) return null;
+  const hy = eye[1]! + dir[1]! * t - y;
+  return hy >= -0.1 && hy <= 1.95 ? t : null;
+}
+
+// ───────────────────────── words ─────────────────────────
+const pick = <T>(list: readonly T[], k: number) => list[((k % list.length) + list.length) % list.length]!;
+const hello = (c: TalkCtx) => { const d = c.day; if (d === undefined) return "Hello"; return d < 0.22 || d > 0.85 ? "Evening" : d < 0.5 ? "Morning" : "Good day"; };
+const lc = (s: string) => s.toLowerCase();
+const listAnd = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+
+/** what each island's people say about the others (true to the markets' prices and the sea chart) */
+const ISLE_NEWS: Record<string, string[]> = {
+  home: [
+    "The harbour town lies north of you, and Gull Skerry east. Both are an easy row.",
+    "Keep your garden watered by the rain and your oven warm, and you'll never go hungry out here.",
+  ],
+  porto: [
+    "Gull Skerry, south-east of here, is drowning in fish. They'll pay well for tomatoes and onions though.",
+    "Highfield sits up on its cliffs far to the west. Fish fetches a fine price up there, they've only wheat and sheep.",
+    "Vinara, out north-east past the rough water, pays the most for jars and bread. You'll want a cog to get through that swell.",
+    "A merchantman needs two hands to sail. Hire them here, at the market.",
+  ],
+  skerry: [
+    "Everyone here fishes, so fish sells cheap. Take your catch to the harbour town, or further to Highfield and Vinara.",
+    "We'd give a lot for vegetables. Nothing grows on this rock but goats.",
+    "The far islands are past the open water. A rowboat will swamp out there; get yourself a cog first.",
+  ],
+  highfield: [
+    "Wheat and flour are cheap up here, there's a sea of it. Bread from your own oven sells better elsewhere.",
+    "We pay dear for fish, and for a good fish stew. Nobody here has time to sit with a line.",
+    "Vinara's across the water north-east. They pay best of all for preserved jars.",
+    "Mind the cliff stair, it's a long way down to the quay.",
+  ],
+  vinara: [
+    "Fish fetches a fortune here. We're too busy with the grapes to fish.",
+    "Olives and oil are cheap on Vinara, the groves are full. Take oil to Highfield or the skerry.",
+    "Jars of preserves sell better here than anywhere in the islands.",
+    "Bread and flour come dear: we grow vines, not wheat. Highfield is where the grain is.",
+  ],
+};
+
+const PLURAL: Record<string, string> = { preserved: "preserved jars", Tomato: "tomatoes", Onion: "onions", Olives: "olives" };
+/** a market's best and worst prices against the usual: what sells well here, and what doesn't */
+function priceTalk(m: Market | null) {
+  const mul = Object.entries(m?.prices ?? {}).filter(([k]) => k === "preserved" || PRICES[k]);
+  const name = (k: string) => PLURAL[k] ?? lc(k);
+  const hi = mul.filter(([, v]) => v > 1.05).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => name(k));
+  const lo = mul.filter(([, v]) => v < 0.95).sort((a, b) => a[1] - b[1]).slice(0, 2).map(([k]) => name(k));
+  if (!hi.length && !lo.length) return "I pay a fair price for everything, the same as the books say. Cooked food fetches more than raw, and jars from a preserving bench the most of all.";
+  let s = hi.length ? `I pay best for ${listAnd(hi)}.` : "";
+  if (lo.length) s += ` ${listAnd(lo).replace(/^./, (c) => c.toUpperCase())} ${lo.length > 1 ? "are" : "is"} cheap here, everyone has ${lo.length > 1 ? "them" : "it"}.`;
+  return `${s.trim()} Cooked food always fetches more than raw.`;
+}
+
+/** something good in your bag to sell here, if you have it */
+function bagTalk(c: TalkCtx) {
+  const m = c.market, have = Object.entries(c.bag).filter(([k, n]) => n >= 1 && PRICES[k]);
+  if (!have.length) return "Your bag looks light. Go and catch, pick or bake something, and come back!";
+  const mulOf = (k: string) => m?.prices?.[k] ?? (PRESERVED.has(k) ? m?.prices?.preserved : undefined) ?? 1;
+  const best = have.sort((a, b) => PRICES[b[0]]! * mulOf(b[0]) - PRICES[a[0]]! * mulOf(a[0]))[0]![0];
+  return mulOf(best) > 1.05 ? `Is that ${lc(best)} in your bag? I'll give you a good price for that.` : `I see some ${lc(best)} in your bag. Shall we trade?`;
+}
+
+function upgradeTalk(c: TalkCtx) {
+  const n = c.next;
+  if (!n) return "You own every boat and building there is to own! You don't need my advice.";
+  const left = n.cost - Math.floor(c.coins);
+  return left <= 0
+    ? `You've ${Math.floor(c.coins)} coins: enough for the ${lc(n.name)} ${n.icon} right now! Shall I show you?`
+    : `Next for you is the ${lc(n.name)} ${n.icon}, for ${n.cost} coins. ${left} more to go: keep selling and you'll have it soon.`;
+}
+
+// ───────────────────────── the market tellers ─────────────────────────
+export type TellerSpec = { name: string; greet: string };
+export const TELLERS: Record<string, TellerSpec> = {
+  porto: { name: "Marta", greet: "Welcome to the harbour market! Fish, bread, oil, I buy it all." },
+  skerry: { name: "Old Bram", greet: "Fish quay's open, not that we're short of fish round here." },
+  highfield: { name: "Hedda", greet: "You climbed all those steps? Or came by boat? Either way, welcome to the quay." },
+  vinara: { name: "Lucio", greet: "Welcome to Vinara pier! Taste the wine later, trade first." },
+};
+
+export function tellerTalk(c: TalkCtx): Talk {
+  const t = TELLERS[c.isle] ?? { name: "The teller", greet: "Welcome to the market!" }, m = c.market;
+  const menu = (): Choice[] => [
+    { label: "🪙 Let's trade", act: "sell" },
+    { label: "💰 What sells well here?", next: "prices" },
+    { label: "🏝 What should I save for?", next: "upgrades" },
+    { label: "🧭 What do the other islands want?", next: "isles" },
+    { label: "👋 Goodbye", next: "bye" },
+  ];
+  const news = ISLE_NEWS[c.isle] ?? ISLE_NEWS.porto!;
+  return {
+    name: t.name, role: m?.name ?? "Market", icon: "🧑‍🌾", start: "hi",
+    nodes: {
+      hi: { text: `${hello(c)}! I'm ${t.name}. ${t.greet} ${bagTalk(c)}`, choices: menu() },
+      prices: { text: priceTalk(m), choices: [{ label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
+      upgrades: { text: upgradeTalk(c), choices: [{ label: "🏝 Show me the upgrades", act: "upgrades" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
+      isles: { text: news.slice(0, 3).join(" "), choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
+      more: { text: "What else can I do for you?", choices: menu() },
+      bye: { text: pick(["Fair winds!", "Come back with a full hold!", "Mind the gulls, they steal from the counter.", "Until next time, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
+    },
+  };
+}
+
+// ───────────────────────── islanders ─────────────────────────
+/** what someone is busy with, as the game's folk see it */
+export type Busy = "fish" | "mend" | "hoe" | "scythe" | "pick" | "weed" | "tread" | "draw" | "lean" | "carry" | "talk" | "stand";
+const HI: Record<Busy, string[]> = {
+  fish: ["Shh, you'll scare them off. …Ah, never mind, they're not biting anyway.", "Quiet day on the water. Want to know a secret?"],
+  mend: ["These nets don't mend themselves. Sit a while, if you like.", "Every storm, another hole. Hello there."],
+  hoe: ["Hard ground today. Good for the arms, bad for the back!", "Hello! Mind the rows, I just hoed them."],
+  scythe: ["Stand clear of the blade, friend! Harvest waits for no one.", "The wheat's heavy this year. Good bread coming."],
+  pick: ["Want a taste? Go on, one won't be missed.", "Ripe and sweet today. Hello!"],
+  weed: ["Oof, my knees. Weeds grow faster than anything I plant.", "Hello down here! Don't step on the seedlings."],
+  tread: ["Squish, squish! Best job on the island. Come to try?", "Hello! Don't mind the purple feet."],
+  draw: ["The well's sweet water, the best on the island.", "Thirsty? There's plenty."],
+  lean: ["The flock's grazing nicely. Just you and me and the sheep up here.", "Easy, they spook at strangers. Hello though."],
+  carry: ["Heavy load, can't stop long!", "Coming through! Oh, hello."],
+  talk: ["Nice to see a new face around here.", "Oh, hello! We were just talking about you, the newcomer."],
+  stand: ["Lovely weather for it, isn't it?", "Hello, stranger! New to the islands?"],
+};
+const TIP: Record<Busy, string[]> = {
+  fish: ["Look for ripples, a jumping fish and gulls overhead: that's a school. Cast right over it, and tap the circle when the ring meets it.", "A sailboat's better than a rowboat for fishing. The fish come quicker out where she can take you."],
+  mend: ["Barrels are for fish, crates for produce and jars for oil. Pack a crate full and it sells for more than the loose goods.", "Carry a crate to your boat and load it aboard. Bigger boats hold more crates."],
+  hoe: ["Tomatoes, onions and basil grow back after you pick them. Come back to the garden every few minutes.", "A second garden plot doubles your harvest. Worth saving for."],
+  scythe: ["Swing the scythe through standing wheat, then walk over what you cut to gather it. Three wheat grind into one flour.", "Flour, tomatoes and basil make a pizza. That sells far better than the wheat."],
+  pick: ["Pick olives when they're dark. Eight make a jar of oil at the press.", "Fresh goods sell, but cooked or preserved goods sell for much more."],
+  weed: ["Eat before your belly's empty: a hungry body can't run.", "A fish stew fills you right up: two fish, two tomatoes and an onion."],
+  tread: ["Jars from a preserving bench pay the most of anything at market.", "Every island pays different prices. Buy where it's cheap, sell where it's dear."],
+  draw: ["Sit and rest on a bench when your legs are tired. Nobody minds.", "Your house can grow: a cottage, then a farmhouse. Ask at any market about upgrades."],
+  lean: ["Animals can be picked up and carried. Just don't drop them in the sea.", "Get a boat with sails before trying the far islands. The swell out there is no joke."],
+  carry: ["Cargo pays better carried in crates. Load them aboard and sail them to a market that wants them.", "If you're stuck, there's a ferry at the berths that'll take you home."],
+  talk: ["The market teller knows what sells best. Have a word before you trade.", "Tap your coins at the top to see what you can save for next."],
+  stand: ["Doors open with a tap. Most houses don't mind a visitor.", "Bikes are quicker than walking on the roads. Hop on one."],
+};
+
+/** a conversation made from what an islander is doing */
+export function islanderTalk(name: string, busy: Busy, k: number, c: TalkCtx): Talk {
+  const news = ISLE_NEWS[c.isle] ?? ISLE_NEWS.home!, role = ROLE[busy];
+  const shop = c.market ? [{ label: "🏪 Where's the market?", next: "market" }] : [];
+  return {
+    name, role, icon: "🙂", start: "hi",
+    nodes: {
+      hi: { text: `${hello(c)}! I'm ${name}. ${pick(HI[busy], k)}`, choices: [{ label: "💡 Any advice?", next: "tip" }, { label: "🗞 What's the news?", next: "news" }, ...shop, { label: "👋 Goodbye", next: "bye" }] },
+      tip: { text: pick(TIP[busy], k + 1), choices: [{ label: "💡 Anything else?", next: "tip2" }, { label: "🗞 What's the news?", next: "news" }, { label: "👋 Thanks!", next: "bye" }] },
+      tip2: { text: pick(TIP[busy], k), choices: [{ label: "🗞 What's the news?", next: "news" }, { label: "👋 Thanks!", next: "bye" }] },
+      news: { text: pick(news, k), choices: [{ label: "🗞 Anything else?", next: "news2" }, { label: "💡 Any advice?", next: "tip" }, { label: "👋 Goodbye", next: "bye" }] },
+      news2: { text: pick(news, k + 1), choices: [{ label: "💡 Any advice?", next: "tip" }, { label: "👋 Goodbye", next: "bye" }] },
+      market: { text: `${c.market!.name}. Look for the striped awning. ${(TELLERS[c.isle]?.name ?? "The teller")} runs it, and knows what sells.`, choices: [{ label: "👋 Thanks!", next: "bye" }] },
+      bye: { text: pick(["Take care now.", "See you around!", "Back to work for me.", "Mind how you go."], k), choices: [{ label: "👋 Bye", act: "close" }] },
+    },
+  };
+}
+const ROLE: Record<Busy, string> = {
+  fish: "Fisher", mend: "Net mender", hoe: "Farmer", scythe: "Harvester", pick: "Picker", weed: "Gardener", tread: "Grape treader",
+  draw: "Water carrier", lean: "Shepherd", carry: "Porter", talk: "Islander", stand: "Islander",
+};
+const MEN = ["Nikos", "Tomas", "Aurelio", "Yannis", "Pietro", "Matteo", "Corin", "Stavros", "Emil", "Dario"];
+const WOMEN = ["Elena", "Rosa", "Mira", "Sofia", "Lena", "Irini", "Chiara", "Thea"];
+/** a name for the k-th islander (women in skirts and old women get theirs from the second list) */
+export const nameFor = (k: number, woman: boolean, old: boolean) => (old ? "Old " : "") + pick(woman ? WOMEN : MEN, k * 3 + (woman ? 1 : 0));

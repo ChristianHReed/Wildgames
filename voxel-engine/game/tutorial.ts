@@ -199,7 +199,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🪙", title: "Sell at the market",
-    touch: "Take what you caught and cooked to the <b>market stall</b> on the harbour quay and press <b>Market</b>. Cooked food pays more than raw, and jars from the preserving bench pay the most.",
+    touch: "Take what you caught and cooked to the <b>market stall</b> on the harbour quay and press <b>Market</b> (or talk to the teller behind the counter). Cooked food pays more than raw, and jars from the preserving bench pay the most.",
     to: (w) => w.market(),
     done: (_w, _m, seen) => seen.has("sell"),
   },
@@ -229,6 +229,13 @@ export const STEPS: Step[] = [
     keys: "Walk up to a <b>bench, stool or table</b> and press <b>🪑 Sit down</b> (Enter). Walk (or press <b>Stand up</b>) to get up again.",
     to: (w) => w.seat(),
     done: (_w, _m, seen) => seen.has("sit"),
+  },
+  {
+    icon: "💬", title: "Have a chat",
+    touch: "Islanders love to talk. Walk up to someone (or the <b>teller at a market stall</b>) and press <b>💬 Talk</b>, or just <b>tap them</b>. They know what sells, where, and what to save for.",
+    keys: "Islanders love to talk. Walk up to someone (or the <b>teller at a market stall</b>) and press <b>💬 Talk</b> (Enter), or <b>click them</b>. They know what sells, where, and what to save for.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("talk"),
   },
 ];
 
