@@ -24,6 +24,7 @@ import { LAMP, GLASSES, doorsMesh } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
+import { COZY } from "./style";
 import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
@@ -76,13 +77,31 @@ uniform float uFar; uniform float uSeaY; uniform float uClear;
 uniform float uDay;
 // the weather and the hour (farm/sky.ts): uDusk, the low sun's warm light (0..1); uCloud, overcast (0..1); uWet, rain
 uniform float uDusk; uniform float uCloud; uniform float uWet; uniform float uFog;
+#ifdef COZY
+// the cozy look (?style=real turns it off): a softer, warmer, peachier sun, and a brighter lavender moon
+#define SUN (mix(vec3(0.58, 0.64, 1.0) * 0.22, vec3(1.0, 0.9, 0.74) * 2.35 * mix(vec3(1.0), vec3(1.0, 0.66, 0.46), uDusk), uDay) * (1.0 - 0.6 * uCloud))
+#else
 #define SUN (mix(vec3(0.55, 0.68, 1.0) * 0.16, vec3(1.0, 0.86, 0.68) * 2.7 * mix(vec3(1.0), vec3(1.0, 0.62, 0.36), uDusk), uDay) * (1.0 - 0.72 * uCloud))
+#endif
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), w.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), w.x), w.y); }
 float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return s; }
 vec3 sky(vec3 d) {
   float h = max(d.y, 0.0), s = max(dot(d, uSun), 0.0);
+#ifdef COZY
+  // a clear storybook blue: pale and minty at the horizon, a saturated sky blue overhead
+  vec3 c = mix(vec3(0.62, 0.86, 0.98) * 1.1, vec3(0.10, 0.40, 1.0) * 1.25, pow(h, 0.5));
+  c += vec3(1.0, 0.86, 0.66) * (pow(s, 6.0) * 0.35 + pow(s, 48.0) * 0.7);
+  if (d.y < 0.0) c = mix(c, vec3(0.6, 0.78, 0.78) * 0.95, min(-d.y * 4.0, 1.0));
+  // the night: a deep, readable navy rather than black
+  vec3 n = mix(vec3(0.09, 0.12, 0.3), vec3(0.03, 0.05, 0.15), pow(h, 0.5)) + vec3(0.6, 0.65, 0.95) * pow(s, 24.0) * 0.15;
+  if (d.y < 0.0) n = mix(n, vec3(0.04, 0.06, 0.12), min(-d.y * 4.0, 1.0));
+  // dusk: peach low down, pink above it and lavender overhead
+  vec3 dk = mix(vec3(1.15, 0.56, 0.38), vec3(0.9, 0.42, 0.56), smoothstep(0.0, 0.25, h)) * (0.5 + 0.55 * pow(s, 3.0));
+  dk = mix(dk, vec3(0.45, 0.4, 0.85), smoothstep(0.2, 0.75, h));
+  c = mix(c, dk, uDusk * mix(0.9, 0.6, h));
+#else
   vec3 c = mix(vec3(0.70, 0.80, 0.94) * 1.25, vec3(0.16, 0.36, 0.86) * 1.0, pow(h, 0.45));
   c += vec3(1.0, 0.82, 0.6) * (pow(s, 6.0) * 0.45 + pow(s, 48.0) * 0.8);
   if (d.y < 0.0) c = mix(c, vec3(0.55, 0.6, 0.55) * 0.9, min(-d.y * 4.0, 1.0));
@@ -90,6 +109,7 @@ vec3 sky(vec3 d) {
   if (d.y < 0.0) n = mix(n, vec3(0.02, 0.03, 0.05), min(-d.y * 4.0, 1.0));
   // dusk and dawn: the sky low down glows orange and pink, most toward the sun
   c = mix(c, vec3(1.25, 0.55, 0.32) * (0.5 + 0.9 * pow(s, 3.0)) + vec3(0.25, 0.1, 0.25) * h, uDusk * pow(1.0 - h, 2.5) * 0.85);
+#endif
   vec3 col = mix(n, c, uDay);
   // overcast: a flat grey, darker in rain
   float g = dot(col, vec3(0.3, 0.5, 0.2));
@@ -98,7 +118,11 @@ vec3 sky(vec3 d) {
 /** aerial perspective: distant things fade into the sky colour of their direction, warmer toward the sun */
 vec3 haze(vec3 col, vec3 p) {
   vec3 v = p - uEye; float d = length(v); vec3 dir = v / d;
+#ifdef COZY
+  float f = 1.0 - exp(-(d * 0.0016 + d * d * 0.000016) * uHaze); // (clear air: a diorama you can see across)
+#else
   float f = 1.0 - exp(-(d * 0.0035 + d * d * 0.000035) * uHaze);
+#endif
   f *= mix(1.0, 0.6, clamp(p.y / 30.0, 0.0, 1.0));
   f = max(f, (1.0 - exp(-d * 0.05 * uFog)) * 0.985); // fog: thick within a few tens of metres
   vec3 hc = sky(vec3(dir.x, max(dir.y, 0.02) * 0.3, dir.z)) * 0.95;
@@ -115,10 +139,24 @@ vec3 underwater(vec3 col, vec3 p) {
   float path = uEye.y > uSeaY ? d * depth / max(uEye.y - p.y, 1e-3) : d; // (the part of the sight line under water)
   float k = (path + depth * 0.7) / uClear;
   col *= exp(-vec3(1.1, 0.32, 0.24) * k);
+#ifdef COZY
+  return mix(col, vec3(0.006, 0.15, 0.2) * mix(0.12, 1.0, uDay), 1.0 - exp(-k * 1.3));
+#else
   return mix(col, vec3(0.004, 0.085, 0.10) * mix(0.06, 1.0, uDay), 1.0 - exp(-k * 1.3));
+#endif
 }
 vec3 filmic(vec3 x) { float l = dot(x, vec3(0.2126, 0.7152, 0.0722)); x = max(mix(vec3(l), x, 0.96), 0.0) * 0.56 * mix(2.2, 1.0, uDay); return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+#ifdef COZY
+// the cozy grade: a little more colour, gentle contrast, and the darks lifted toward a soft lavender (nothing goes
+// harsh black), a touch of warmth in the lights
+vec3 toScreen(vec3 c) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(mix(vec3(l), c, 1.25), 0.0) * mix(vec3(0.42, 0.5, 0.85), vec3(1.0), uDay); // (night: a moonlit blue)
+  c = pow(filmic(c / 0.96), vec3(1.0 / 2.2));
+  return c * vec3(0.96, 0.96, 0.93) + vec3(0.028, 0.022, 0.05) * (1.0 - c) + vec3(0.02, 0.014, 0.0) * c;
+}
+#else
 vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
+#endif
 `;
 
 const VS = `#version 300 es
@@ -181,7 +219,11 @@ vec3 lamps(vec3 p, vec3 n) {
     vec3 L = uLP[i].xyz - p; float d2 = dot(L, L);
     s += uLP[i].w * (0.2 + 0.8 * max(dot(n, L * inversesqrt(d2)), 0.0)) / (1.0 + d2 * 0.45);
   }
+#ifdef COZY
+  return s * vec3(1.0, 0.68, 0.36) * 1.25; // (a honey glow, a little further-reaching)
+#else
   return s * vec3(1.0, 0.6, 0.28);
+#endif
 }
 float hash3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float occ(vec3 p) { vec3 t = (p - uW0) / uWS; return texture(uAO, vec3(t.x, t.z, t.y)).r; }
@@ -193,15 +235,31 @@ void main(){
   vec3 cell = floor((vW - vec3(uW0.x, 0.0, uW0.z)) / vCell - n * 0.5); // (every grid is aligned to y = 0)
   float h1 = hash3(cell), h2 = hash3(cell + 41.7);
   vec3 base = pow(vCol.rgb, vec3(2.2));
+#ifdef COZY
+  // (only a whisper of per-cell grain: clean, painted-looking surfaces)
+  base *= mix(0.95 + 0.09 * h1, 1.0, vSmooth);
+  base *= mix(mix(vec3(1.0), vec3(1.03, 1.01, 0.96), h2 - 0.35), vec3(1.0), vSmooth);
+  // the storybook palette: yellowed greens turn a fresh, juicy green; greys warm toward cream
+  float gr = smoothstep(0.0, 0.08, base.g - max(base.r, base.b) * 0.9);
+  base = mix(base, base * vec3(0.5, 0.9, 1.1), gr * 0.8);
+  float grey = 1.0 - smoothstep(0.02, 0.1, max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b));
+  base *= mix(vec3(1.0), vec3(1.06, 1.02, 0.92), grey * 0.7);
+#else
   base *= mix(0.84 + 0.28 * h1, 1.0, vSmooth);
   base *= mix(mix(vec3(1.0), vec3(1.07, 1.03, 0.9), h2 - 0.35), vec3(1.0), vSmooth);
+#endif
   // ambient occlusion and sky visibility from the coarse occupancy grid
   float a = uAOU;
   vec3 t1 = abs(n.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), t2 = cross(n, t1), p = vW + n * a * 0.6;
   float near = occ(p + t1 * a) + occ(p - t1 * a) + occ(p + t2 * a) + occ(p - t2 * a);
   float far = occ(p + n * a * 2.0 + vec3(0.0, a * 2.0, 0.0)) + occ(vW + vec3(0.0, 1.2, 0.0) + n * a) + occ(vW + vec3(0.0, 2.6, 0.0) + n * a * 2.0);
+#ifdef COZY
+  float ao = clamp(1.0 - near * 0.13 - occ(p) * 0.25, 0.45, 1.0);
+  float skyVis = clamp(1.0 - far * 0.2, 0.45, 1.0);
+#else
   float ao = clamp(1.0 - near * 0.16 - occ(p) * 0.3, 0.25, 1.0);
   float skyVis = clamp(1.0 - far * 0.26, 0.2, 1.0);
+#endif
   // the seasons: what is green (leaves, grass, young crops) turns with the year. Spring a fresh bright green with
   // blossom on the broad-leaved trees, summer as painted, autumn gold and rust, winter bare and brown with snow on
   // whatever faces the open sky. Dark or blue-green needles stay green.
@@ -238,11 +296,28 @@ void main(){
   for (int i = 0; i < 12; i++) sh += texture(uShadow, vec3(lc.xy + PD[i] * uTexel * 2.2, lc.z - 0.0006));
   sh /= 12.0;
   if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0; // (beyond the shadow map: lit)
+#ifdef COZY
+  // soft toon light: the sun wraps a little round each form and settles into two broad tones (lit, shade) with a
+  // gentle step between them; shadows keep soft edges but are lavender-blue and see-through, never grey-black.
+  // A pale rim on the sides away from you rounds off chunky shapes.
+  float wrapL = clamp((dot(n, uSun) + 0.2) / 1.2, 0.0, 1.0);
+  float ndl = mix(wrapL, smoothstep(0.08, 0.42, wrapL), 0.6);
+  sh = smoothstep(0.1, 0.9, sh);
+  vec3 skyL = mix(vec3(0.46, 0.5, 0.78), vec3(0.6, 0.74, 1.0), 0.5 + 0.5 * n.y);
+  skyL = mix(skyL, vec3(0.82, 0.56, 0.66), uDusk * 0.55); // (the evening's shade glows rosy, not blue)
+  vec3 bounce = vec3(0.42, 0.36, 0.26) * (0.5 - 0.5 * n.y);
+  base *= 1.0 - 0.22 * uWet * clamp(n.y + 0.3, 0.0, 1.0); // rain darkens what it wets
+  vec3 vv = normalize(uEye - vW);
+  float rim = pow(1.0 - max(dot(n, vv), 0.0), 3.0) * (1.0 - abs(n.y)) * 0.35;
+  vec3 lit = base * (SUN * ndl * sh * 0.86 + (skyL * skyVis + bounce) * ao * 0.92 * mix(0.1, 1.0, uDay) * (1.0 - 0.25 * uCloud) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+  lit += base * skyL * rim * mix(0.4, 1.0, uDay);
+#else
   float ndl = max(dot(n, uSun), 0.0);
   vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
   vec3 bounce = vec3(0.32, 0.27, 0.18) * (0.5 - 0.5 * n.y);
   base *= 1.0 - 0.28 * uWet * clamp(n.y + 0.3, 0.0, 1.0); // rain darkens what it wets
   vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) * (1.0 - 0.3 * uCloud) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+#endif
   if (all(lessThan(abs(vCol.rgb - LAMP), vec3(0.003)))) lit = vec3(1.0, 0.78, 0.45) * mix(1.4, 2.0, uDay); // lamp glass glows
   o = vec4(toScreen(haze(underwater(lit, vW), vW)), vCol.a);
 }`;
@@ -268,9 +343,16 @@ void main(){
   if (d.y > 0.0) {
     vec2 uv = d.xz / (d.y + 0.08) * 0.55 + uTime * vec2(0.006, 0.002);
     vec2 warp = vec2(fbm(uv * 1.3 + 3.1), fbm(uv * 1.3 + 7.7)) - 0.5;
+#ifdef COZY
+    // puffy cartoon clouds: big rounded heaps with clean edges, bright white tops and lavender bellies
+    float dens = smoothstep(0.56 - 0.4 * uCloud, 0.6 - 0.34 * uCloud, fbm(uv * 1.0 + warp * 0.45));
+    float lightSide = fbm(uv * 1.0 + warp * 0.45 + uSun.xz * 0.05);
+    vec3 cloud = mix(vec3(0.72, 0.74, 0.98) * 1.7, vec3(1.0, 0.99, 0.96) * 3.0, smoothstep(0.35, 0.75, 1.15 - (lightSide - 0.4) * 2.2));
+#else
     float dens = smoothstep(0.44 - 0.34 * uCloud, 0.64 - 0.3 * uCloud, fbm(uv * 1.6 + warp * 0.8));
     float lightSide = fbm(uv * 1.6 + warp * 0.8 + uSun.xz * 0.06);
     vec3 cloud = mix(vec3(0.58, 0.64, 0.76) * 1.5, vec3(1.0, 0.97, 0.92) * 3.2, clamp(1.15 - (lightSide - 0.4) * 2.2, 0.0, 1.0));
+#endif
     cloud *= mix(0.035, 1.0, uDay) * mix(1.0, 0.42 - 0.12 * uWet, uCloud) * mix(vec3(1.0), vec3(1.25, 0.72, 0.55), uDusk * 0.8);
     // stars, and the moon where the sun was
     vec2 sp = d.xz / (d.y + 0.3) * 160.0; float st = hash2(floor(sp));
@@ -309,13 +391,23 @@ void main(){
   vec4 L = uLight * vec4(vW, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
   float sh = texture(uShadow, vec3(lc.xy, lc.z - 0.001));
   if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0;
+#ifdef COZY
+  vec3 body = vec3(0.01, 0.30, 0.32) * (0.6 + 0.4 * sh) * mix(0.12, 1.0, uDay); // (a bright cartoon teal)
+  fres *= 0.6;
+#else
   vec3 body = vec3(0.004, 0.19, 0.17) * (0.45 + 0.55 * sh) * mix(0.06, 1.0, uDay);
+#endif
   // rough water is darker and greyer (a storm's churned sea), a winter sea colder
   body = mix(body, vec3(0.02, 0.07, 0.09) * mix(0.06, 1.0, uDay), clamp(uChop * 0.7 + max(uSwell - 0.3, 0.0) * 0.25, 0.0, 0.8));
   body = mix(body, vec3(0.05, 0.11, 0.14) * mix(0.06, 1.0, uDay), uIce * 0.45);
   if (sea) r.y = max(r.y, 0.03); // (a steep wave's reflection can't dip under the horizon)
   float refl = sea ? 0.9 * (1.0 - 0.5 * uChop) : 0.9; // (a storm's sea is dark under its dark sky)
   vec3 col = mix(body, sky(r) * refl, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
+#ifdef COZY
+  // little white sparkles that come and go on the ripples, more toward the sun
+  float spk = step(0.82, vnoise(q * 3.3 + t * vec2(0.7, -0.4)) * vnoise(q * 1.7 - t * vec2(0.3, 0.5)) * 1.6);
+  col += vec3(0.9, 0.95, 1.0) * spk * (0.25 + 0.75 * pow(max(dot(r, uSun), 0.0), 6.0)) * sh * uDay * (1.0 - smoothstep(30.0, 120.0, dist)) * (1.0 - uChop);
+#endif
   if (sea && (uChop > 0.02 || uSwell > 0.45)) { // white caps on the crests: a storm's chop, and the big ocean swell
     float top = seaH(vW.xz) / (uSwell + ${CHOP_H.toFixed(3)} * uChop + 0.01);
     float cap = smoothstep(0.45, 0.95, top) * smoothstep(0.35, 0.75, vnoise(q * 1.7 + t * vec2(0.3, 0.2)) * 0.6 + vnoise(q * 4.3) * 0.5);
@@ -357,6 +449,7 @@ void main(){
 
 function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   const sh = (type: number, src: string) => {
+    if (COZY) src = src.replace("#version 300 es\n", "#version 300 es\n#define COZY 1\n");
     const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
     return s;

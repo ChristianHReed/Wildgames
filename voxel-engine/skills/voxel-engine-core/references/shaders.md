@@ -221,3 +221,18 @@ Occlusion-query box fragment.
 precision lowp float; out vec4 o; void main(){ o = vec4(0.0); }
 ```
 
+
+## The cozy look (default) and `?style=real`
+
+`farm/style.ts` exports `COZY` (off with `?style=real`). `program()` adds `#define COZY 1` to every shader, and the
+look's changes sit in `#ifdef COZY` blocks, so the old photographic look is still there:
+- light: a softer peachy sun that wraps round forms (`(n·l + 0.2) / 1.2`) and settles into two broad tones
+  (`mix(wrap, smoothstep(0.08, 0.42, wrap), 0.6)`); shadow edges tightened (`smoothstep(0.1, 0.9, sh)`); lavender-blue
+  shade light (rosy at dusk); AO and sky visibility floored at 0.45; a pale rim on side faces rounds off chunky shapes.
+- colour: per-cell grain cut to a whisper; yellowed greens pushed to a fresh green, greys warmed toward cream; the grade
+  adds saturation (×1.25), lifts the darks toward lavender and tints the night a moonlit blue.
+- sky: saturated blue over a pale minty horizon, puffy clouds with clean edges, peach/pink/lavender dusk, navy night;
+  haze about half as thick.
+- water: bright cartoon teal, less Fresnel mirror, small white sparkles near the eye.
+- characters: `chunky()` grows the head 1.2× and the chest 6% wider when the meshes are made.
+Cost: a few ALU ops per fragment, no new passes or textures.
