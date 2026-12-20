@@ -8,14 +8,14 @@
  *               it closer, a miss lets it run; three misses and it is gone)
  *       → land (it comes up out of the water on the line, flapping, and into the bag)
  *
- * The rod is a voxel tool like the others (1 cm cells, `Carver`), drawn in segments so it can bend under the pull.
- * Deeper water has bigger fish: depth under the bobber picks the species (items.ts `bite`).
+ * The rod is a smooth model (catches.ts `RODS`: one per tier, the 10 cm plan's smooth look), drawn in segments so
+ * it can bend under the pull. The water's depth under the bobber and the rod in hand pick what bites (catches.ts
+ * `bite`): a better rod casts farther, reaches deeper water and its creatures, and gives a little more time.
  */
-import { Carver } from "../farm/tools";
 import { Tris } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
-import { bite, type Species } from "./items";
-import { bobber, fish, ring, K } from "./models";
+import { bite, catchModel, seaDepth, RODS, type Rod, type Species } from "./catches";
+import { bobber, ring, K } from "./models";
 import { buzz } from "./haptics";
 import { OPEN_SEA } from "./boat";
 
@@ -27,34 +27,46 @@ export type FishingUI = {
   circle(o: { where: "hook" | "reel"; secs: number; done: (g: Grade) => void }): void;
   cancelCircle(): void;
   say(text: string, secs?: number): void;
-  caught(name: string, cm: number): void;
+  caught(s: Species, cm: number, n: number): void;
   tug(on: boolean): void;
   /** how close a spot is to a school of fish (1 in it .. 0 none near): fish bite much sooner where they are */
   fishNear?(x: number, z: number): number;
 };
 
-const lin = (c: readonly number[]): RGB => [c[0]!, c[1]!, c[2]!];
-const CORK: RGB = [0.72, 0.56, 0.38], BLANK: RGB = [0.18, 0.2, 0.24], WRAP: RGB = [0.6, 0.12, 0.1], REEL: RGB = [0.62, 0.64, 0.66], TIP: RGB = lin(K.bobRed);
-const SEG = 9, SEG_L = 0.16;
+const SEG = 9;
+const FIST: RGB = [0.87, 0.67, 0.52], KNOB: RGB = [0.2, 0.2, 0.2];
 
 const MODELS = new Map<string, Float32Array>();
-const model = (name: string, make: (v: Carver) => void) => {
+const model = (name: string, make: (t: Tris) => void) => {
   let m = MODELS.get(name);
-  if (!m) { const v = new Carver(); make(v); m = v.mesh(); MODELS.set(name, m); }
+  if (!m) {
+    const t = new Tris(); make(t);
+    const a = t.a, o = new Float32Array((a.length / 6) * 7);
+    for (let i = 0, j = 0; i < a.length; i += 6, j += 7) { o[j] = a[i]!; o[j + 1] = a[i + 1]!; o[j + 2] = a[i + 2]!; o[j + 3] = a[i + 3]!; o[j + 4] = a[i + 4]!; o[j + 5] = a[i + 5]!; o[j + 6] = 41; }
+    m = o; MODELS.set(name, m);
+  }
   return m;
 };
-/** the butt: a cork grip with the fist round it, the reel under it (along +y, 0..0.3) */
-const butt = () => model("rod-butt", (v) => {
-  v.box(-0.016, 0, -0.016, 0.016, 0.3, 0.016, CORK);
-  v.box(-0.03, 0.1, -0.025, 0.035, 0.17, 0.03, [0.87, 0.67, 0.52]); // the fist
-  v.box(-0.012, 0.2, 0.016, 0.012, 0.23, 0.04, REEL); v.box(-0.03, 0.18, 0.04, 0.03, 0.25, 0.07, REEL); v.box(0.03, 0.2, 0.05, 0.05, 0.22, 0.06, [0.2, 0.2, 0.2]);
-  v.box(-0.012, 0.29, -0.012, 0.012, 0.31, 0.012, WRAP);
+/** the butt: a grip with the fist round it, the reel under it (along +y, 0..0.3); the deep-sea rod's ends in a gimbal */
+const butt = (rod: Rod) => model("rod-butt-" + rod.id, (t) => {
+  const L = rod.look, R = L.reelR;
+  t.tube([0, 0, 0], [0, 0.3, 0], L.r * 1.6, L.r * 1.35, 8, L.grip);
+  t.ellipsoid(0.002, 0.135, 0.002, 0.034, 0.045, 0.03, 0, 8, () => FIST); // the fist
+  t.tube([0, 0.2, 0.012], [0, 0.215, 0.012 + R * 0.6], 0.008, 0.008, 5, L.reel); // the reel's foot, the drum, its handle
+  t.cylinder("x", 0, 0.215, 0.016 + R, R, 0.03 + R * 0.4, 12, L.reel, KNOB);
+  t.tube([0.02 + R * 0.2, 0.215, 0.016 + R], [0.03 + R * 0.2, 0.215 - R * 0.9, 0.016 + R * 1.3], 0.004, 0.004, 4, L.reel);
+  t.ellipsoid(0.03 + R * 0.2, 0.215 - R * 0.9, 0.016 + R * 1.3, 0.008, 0.012, 0.008, 0, 6, () => KNOB);
+  t.tube([0, 0.285, 0], [0, 0.31, 0], L.r * 1.25, L.r * 1.1, 8, L.wrap);
+  if (L.gimbal) t.cylinder("y", 0, -0.01, 0, L.r * 1.9, 0.03, 8, L.reel, L.reel);
 });
-/** one length of the blank; the last is the red tip */
-const seg = (k: number) => model("rod-" + k, (v) => {
-  const r = k < 3 ? 0.012 : k < 6 ? 0.008 : 0.005;
-  v.box(-r, 0, -r, r, SEG_L, r, k === SEG - 1 ? TIP : BLANK);
-  if (k % 2 === 1) v.box(-0.009, SEG_L - 0.02, 0.004, 0.009, SEG_L - 0.01, 0.02, REEL); // a line guide
+/** one length of the blank (thinner to the tip), with a wrap and a line guide on every other; the last is the tip */
+const seg = (rod: Rod, k: number) => model(`rod-${rod.id}-${k}`, (t) => {
+  const L = rod.look, r0 = L.r * (1 - (k / SEG) * 0.6), r1 = L.r * (1 - ((k + 1) / SEG) * 0.6);
+  t.tube([0, 0, 0], [0, L.segL, 0], r0, r1, 6, k === SEG - 1 ? L.tip : L.blank);
+  if (k % 2 === 1) {
+    t.tube([0, L.segL - 0.025, 0], [0, L.segL - 0.012, 0], r1 * 1.3, r1 * 1.3, 6, L.wrap);
+    t.tube([0, L.segL - 0.02, r1], [0, L.segL - 0.016, r1 + 0.014], 0.0025, 0.0025, 4, L.reel);
+  }
 });
 
 export class Fishing {
@@ -66,6 +78,8 @@ export class Fishing {
   bob: V3 = [0, 0, 0];
   private biteAt = 0; private nibbles: number[] = [];
   private fishOn: { s: Species; cm: number } | null = null;
+  /** the rod in hand (catches.ts RODS): how far it casts, how deep it reaches, how forgiving it is */
+  rod: Rod = RODS[0]!;
   private progress = 0; private misses = 0; private need = 2; private nextCircle = 0; private circling = false;
   private rings: { x: number; z: number; t: number; big: boolean }[] = [];
   private tension = 0; private jerk = 0;
@@ -80,12 +94,12 @@ export class Fishing {
   /** seconds in the present state (the player character's casting arm follows it) */
   get stateT() { return this.t; }
 
-  /** somewhere to cast to, along the look, from the eye: open water at least `deep` deep, 4–11 m out */
+  /** somewhere to cast to, along the look, from the eye: open water at least `deep` deep, from 4 m out to the rod's reach */
   aim(eye: number[], dir: number[], deep = 0.35): V3 | null {
-    const l = Math.hypot(dir[0]!, dir[2]!) || 1, dx = dir[0]! / l, dz = dir[2]! / l, wy = this.scene.waterY;
-    for (const d of [9, 10.5, 7.5, 6, 11.5, 5, 4]) {
-      const x = eye[0]! + dx * d, z = eye[2]! + dz * d, h = this.scene.heightAt(x, z);
-      if (h < wy - deep && Math.abs(x) < this.scene.half + OPEN_SEA && Math.abs(z) < this.scene.half + OPEN_SEA) return [x, wy, z];
+    const l = Math.hypot(dir[0]!, dir[2]!) || 1, dx = dir[0]! / l, dz = dir[2]! / l, wy = this.scene.waterY, R = this.rod.reach;
+    for (const d of [0.8 * R, 0.92 * R, 0.68 * R, R, 0.55 * R, 0.45 * R, 4]) {
+      const x = eye[0]! + dx * d, z = eye[2]! + dz * d;
+      if (seaDepth(this.scene, x, z) > deep && Math.abs(x) < this.scene.half + OPEN_SEA && Math.abs(z) < this.scene.half + OPEN_SEA) return [x, wy, z];
     }
     return null;
   }
@@ -108,7 +122,7 @@ export class Fishing {
     this.state = "idle"; this.circling = false;
   }
 
-  update(dt: number, time: number, give: (fish: string) => void) {
+  update(dt: number, time: number, give: (item: string, n: number) => void) {
     this.t += dt;
     const wy = this.scene.waterY;
     this.rings = this.rings.filter((r) => (r.t += dt) < (r.big ? 1.4 : 1.0));
@@ -119,7 +133,7 @@ export class Fishing {
       this.bob = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k + Math.sin(Math.PI * k) * arc, p[2] + (q[2] - p[2]) * k];
       if (k >= 1) {
         this.state = "wait"; this.t = 0; this.rings.push({ x: q[0], z: q[2], t: 0, big: false });
-        const deep = wy - this.scene.heightAt(q[0], q[2]);
+        const deep = seaDepth(this.scene, q[0], q[2]);
         this.biteAt = 2.5 + Math.random() * 4.5 - Math.min(1.5, deep * 0.5);
         const school = this.ui.fishNear?.(q[0], q[2]) ?? 1; // in a school they bite at once; far from one, slowly
         if (school > 0.25) this.biteAt *= 0.75 - 0.35 * school; else this.biteAt = this.biteAt * 2 + 6;
@@ -134,10 +148,10 @@ export class Fishing {
       this.bob = [this.target[0], wy + Math.sin(time * 2.2) * 0.012 - dip, this.target[2]];
       if (this.t > this.biteAt) { // the bite
         this.state = "bite"; this.t = 0; this.jerk = 1; this.tension = 1;
-        this.fishOn = bite(wy - this.scene.heightAt(this.target[0], this.target[2]));
+        this.fishOn = bite(seaDepth(this.scene, this.target[0], this.target[2]), this.rod);
         this.rings.push({ x: this.target[0], z: this.target[2], t: 0, big: true });
         buzz([70, 50, 110]); this.ui.tug(true);
-        this.ui.circle({ where: "hook", secs: 1.25, done: (g) => this.hooked(g) });
+        this.ui.circle({ where: "hook", secs: 1.25 + this.rod.ease, done: (g) => this.hooked(g) });
       }
     } else if (this.state === "bite") {
       this.bob = [this.target[0] + Math.sin(time * 23) * 0.03, wy - 0.12 - Math.sin(time * 17) * 0.03, this.target[2]];
@@ -152,7 +166,7 @@ export class Fishing {
       if (!this.circling && this.t > this.nextCircle) {
         this.circling = true;
         const pull = this.fishOn!.s.pull;
-        this.ui.circle({ where: "reel", secs: 1.25 - pull * 0.1, done: (g) => this.reeled(g) });
+        this.ui.circle({ where: "reel", secs: Math.max(0.7, 1.25 - pull * 0.09 + this.rod.ease), done: (g) => this.reeled(g) });
       }
     } else if (this.state === "land") {
       // up out of the water in an arc, to hang on the line in front of you
@@ -160,7 +174,8 @@ export class Fishing {
       this.bob = [near[0] + (h[0] - near[0]) * e, near[1] + (h[1] - near[1]) * e + Math.sin(Math.PI * k) * 0.6, near[2] + (h[2] - near[2]) * e];
       this.tension = 0.4;
       if (this.t > 1.6) {
-        give("Fish"); this.ui.caught(this.fishOn!.s.name, this.fishOn!.cm); buzz([20, 40, 20]);
+        const { s, cm } = this.fishOn!, n = s.n ?? 1;
+        give(s.item, n); this.ui.caught(s, cm, n); buzz([20, 40, 20]);
         this.state = "idle"; this.landT = 0;
       }
     }
@@ -187,8 +202,9 @@ export class Fishing {
       this.misses++; this.progress = Math.max(0, this.progress - 0.18); this.jerk = 1;
       buzz([40, 30, 40]);
       this.rings.push({ x: this.bob[0], z: this.bob[2], t: 0, big: true });
-      if (this.misses >= 3) { this.ui.say("The line went slack. It got away…", 2); this.state = "idle"; return; }
-      this.ui.say(`It's pulling! ${3 - this.misses} more slip${this.misses === 2 ? "" : "s"} and it's gone`, 1.4);
+      const left = this.rod.slips - this.misses;
+      if (left <= 0) { this.ui.say("The line went slack. It got away…", 2); this.state = "idle"; return; }
+      this.ui.say(`It's pulling! ${left} more slip${left === 1 ? "" : "s"} and it's gone`, 1.4);
       return;
     }
     this.progress += (1 / this.need) * (g === "perfect" ? 1.35 : 1);
@@ -221,16 +237,18 @@ export class Fishing {
     const dirAt = (e: number) => { const v = [Math.sin(turn) * Math.cos(e), Math.sin(e), Math.cos(turn) * Math.cos(e)]; return v; };
     let p = [0.25, -0.36 + bob, 0.42], e = elev;
     const d0 = dirAt(e);
-    along(butt(), [p[0]! - d0[0]! * 0.12, p[1]! - d0[1]! * 0.12, p[2]! - d0[2]! * 0.12], d0);
+    const rod = this.rod, SEG_L = rod.look.segL;
+    along(butt(rod), [p[0]! - d0[0]! * 0.12, p[1]! - d0[1]! * 0.12, p[2]! - d0[2]! * 0.12], d0);
     p = [p[0]! + d0[0]! * 0.18, p[1]! + d0[1]! * 0.18, p[2]! + d0[2]! * 0.18];
     for (let k = 0; k < SEG; k++) {
       e -= (bend * (k + 1)) / ((SEG * (SEG + 1)) / 2) * 1.0; // the tip bends most
       const d = dirAt(e);
-      along(seg(k), p, d);
+      along(seg(rod, k), p, d);
       p = [p[0]! + d[0]! * SEG_L, p[1]! + d[1]! * SEG_L, p[2]! + d[2]! * SEG_L];
     }
     this.tip = W(p);
-    this.show = W([0.12, -0.05, 0.95]);
+    const big = this.fishOn ? Math.max(0, this.fishOn.cm / 100 - 0.4) : 0; // (a big catch hangs farther off, so it fits on screen)
+    this.show = W([0.12 + big * 0.15, -0.05 - big * 0.1, 0.95 + big * 1.3]);
     return new Float32Array(out);
   }
 
@@ -248,13 +266,17 @@ export class Fishing {
       t.quad([p[0] - w, p[1], p[2] - w], [q[0] - w, q[1], q[2] - w], [q[0] + w, q[1], q[2] + w], [p[0] + w, p[1], p[2] + w], K.line);
     }
     const base = t.a.length;
-    if (this.state === "land") fish((this.fishOn!.cm / 100) * 1.0, this.fishOn!.s.rgb, this.fishOn!.s.belly, t);
+    if (this.state === "land") { const m = catchModel(this.fishOn!.s, this.fishOn!.cm); for (let i = 0; i < m.length; i++) t.a.push(m[i]!); }
     else bobber(t);
     // the bobber or fish sits at the end of the line (a fish hangs head up and flaps)
     const flap = this.state === "land" ? Math.sin(time * 18) * 0.5 : 0;
+    const flat = this.fishOn?.s.shape === "ray";
     for (let i = base; i < t.a.length; i += 6) {
       let x = t.a[i]!, y = t.a[i + 1]!, z = t.a[i + 2]!;
-      if (this.state === "land") { const L = (this.fishOn!.cm / 100) * 0.5; const ny = x - L, nx = y; x = nx * Math.cos(flap); z = nx * Math.sin(flap) + z; y = ny; }
+      if (this.state === "land") {
+        if (flat) { const k = y; y = z; z = -k; } // (a ray hangs with its back to you)
+        const L = (this.fishOn!.cm / 100) * 0.5; const ny = x - L, nx = y; x = nx * Math.cos(flap); z = nx * Math.sin(flap) + z; y = ny;
+      }
       t.a[i] = x + b[0]; t.a[i + 1] = y + b[1]; t.a[i + 2] = z + b[2];
     }
     for (const r of this.rings) ring(t, r.x, this.scene.waterY + 0.01, r.z, (r.big ? 0.15 : 0.08) + r.t * (r.big ? 0.9 : 0.5), (r.big ? 0.05 : 0.03) * (1 - r.t / (r.big ? 1.4 : 1.0)));

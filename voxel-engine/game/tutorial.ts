@@ -237,6 +237,11 @@ export const STEPS: Step[] = [
     to: (w) => w.market(),
     done: (_w, _m, seen) => seen.has("talk"),
   },
+  {
+    icon: "🎋", title: "A better rod",
+    touch: "Every market's teller sells tackle: in <b>🏝 Upgrades</b> buy the <b>cane rod</b>. It casts farther and reaches deeper water, where octopus and squid live. <b>☰ → 📖 Catch book</b> shows what's still out there.",
+    done: (_w, _m, seen) => seen.has("buy-rod"),
+  },
 ];
 
 const CSS = `

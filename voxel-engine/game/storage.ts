@@ -40,7 +40,7 @@ export function spotsAround(at: At, list: readonly { kind: BoxKind; x: number; z
 /** what each kind is called and holds, and how much */
 export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; takes: string[] }> = {
   crate: { name: "Crate", icon: "📦", cap: 24, takes: ["Tomato", "Onion", "Basil", "Olives", "Wheat", "Flour", "Bread"] },
-  barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish"] },
+  barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish"] },
   jar: { name: "Oil jar", icon: "🏺", cap: 6, takes: ["Olive oil"] },
 };
 export const count = (b: Box) => Object.values(b.items).reduce((a, n) => a + n, 0);
