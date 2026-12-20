@@ -26,7 +26,8 @@ import { hex, rng, noise, birch, spruce, meadowPatch, wheatPatch, fenceSegment, 
 import type { Placement } from "../voxelcore";
 import type { Scene } from "../farm/scene";
 import { medHouse, medChurch, medTower, medFountain, medWindmill, medWarehouse, MED, FOUNTAIN } from "./med-kit";
-import { pier, boat, barrel, bench, slipSheds, causeway, harbourChain, cargo, lowWall, outcrop } from "./harbour";
+import { pier, boat, bench, slipSheds, causeway, harbourChain, cargo, CARGO_CRATES, lowWall, outcrop } from "./harbour";
+import { spotsAt, spotsAround } from "../game/storage";
 import { stonePine, cypress, olive, bush, LEAVES } from "./plants";
 
 type RGB = readonly [number, number, number];
@@ -420,8 +421,22 @@ const MOORINGS: Mooring[] = [];
  * beach (door to the south), a second garden plot north of the first, the preserving bench beside the kitchen */
 const MARKET = { x: -18, z: 49.6, yaw: Math.PI / 2, name: "Harbour market" }, BERTH = { x: -TW + 2.3, z: HC.z + 34, yaw: Math.PI / 2 };
 const HOME = { x: -40, z: 74, yaw: 0 }, PLOT2: Rect = { x0: -44, z0: 64.5, x1: -36, z1: 69.5 }, JARS = { x: -35.6, z: 52, yaw: 0 };
+/** by every warehouse door on the trade quays: a heap of cargo and two barrels */
+function quayCargo() {
+  const at = (x: number, z: number, yaw = 0): Placement => ({ x, y: heightAt(x, z), z, yaw });
+  const cg: Placement[] = [], bar: Placement[] = [];
+  for (const w of BUILDINGS) if (w.kind.startsWith("wh-")) {
+    const side = Math.sign(w.x), fx = w.x - side * (SIZE[w.kind]![1] + 1.6), r = hash(Math.round(w.z), 3, 7);
+    cg.push({ x: fx, y: QUAY_Y, z: w.z + (r - 0.5) * 4, yaw: side > 0 ? 0 : Math.PI });
+    bar.push(at(fx - side * 0.3, w.z + 3.6 + r, r * 6), at(fx, w.z + 4.3 + r, 1 + r));
+  }
+  bar.push(at(HC.x + 2.4, HC.z - 3.0), at(HC.x + 3.0, HC.z - 2.4, 0.8), at(COOK.x0 + 0.6, COOK.z0 - 0.6));
+  return { cg, bar };
+}
+/** the town's crates and barrels (on the quays, on the admiral's isle, by the kitchen): carryable, game/storage.ts */
+const townBoxes = () => { const { cg, bar } = quayCargo(); return [...spotsAt("barrel", bar), ...cg.flatMap((p) => spotsAround(p, CARGO_CRATES))]; };
 export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS,
-  market: MARKET, berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES };
+  market: MARKET, berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes };
 
 const BOATS: { k: string; at: Placement }[] = [];
 function islandKinds(): Kind[] {
@@ -504,15 +519,8 @@ function islandKinds(): Kind[] {
   ashore("boat-b", BEACH.x - 4, BEACH.z - 1.5, 1.2); ashore("boat-c", BEACH.x + 5, BEACH.z - 0.5, 1.9);
   for (const z of [-4, 6]) { const x = BAY.x - BAY.r - 2.5; ashore(z < 0 ? "boat-a" : "boat-c", x, BAY.z + z, z * 0.05); }
   for (const k of ["boat-a", "boat-b", "boat-c"]) add(k, boat(seedOf(k), paint[k]!), BOATS.filter((b) => b.k === k).map((b) => b.at));
-  // cargo and barrels on the quays, by the warehouse doors
-  const cg: Placement[] = [], bar: Placement[] = [];
-  for (const w of BUILDINGS) if (w.kind.startsWith("wh-")) {
-    const side = Math.sign(w.x), fx = w.x - side * (SIZE[w.kind]![1] + 1.6), r = hash(Math.round(w.z), 3, 7);
-    cg.push({ x: fx, y: QUAY_Y, z: w.z + (r - 0.5) * 4, yaw: side > 0 ? 0 : Math.PI });
-    bar.push(at(fx - side * 0.3, w.z + 3.6 + r, r * 6), at(fx, w.z + 4.3 + r, 1 + r));
-  }
-  add("cargo", cargo(31), cg);
-  add("barrel", barrel(), [...bar, at(HC.x + 2.4, HC.z - 3.0), at(HC.x + 3.0, HC.z - 2.4, 0.8), at(COOK.x0 + 0.6, COOK.z0 - 0.6)]);
+  // cargo on the quays, by the warehouse doors (its crates and the barrels there are the game's: quayBoxes)
+  add("cargo", cargo(31), quayCargo().cg);
 
   // nature: keep clear of the town, the square, roads, fields, beaches and each other
   const busy = (x: number, z: number, m: number) => townMask(x, z, edge(x, z)) > 0.05 || FLATS.some((f) => inR(x, z, f.r, f.m + m)) || roadDist(x, z) < 0.8 + m * 0.5;
