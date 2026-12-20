@@ -27,7 +27,7 @@ type M3 = number[];
 /** where the character's own space goes in the world: rotation (column-major 3x3) and origin */
 export type Affine = { m: M3; t: V3 };
 
-export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "sit";
+export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "sit" | "sleep" | "dance";
 export type AvatarState = {
   act: AvatarAct;
   /** placement: the walker's feet and heading (yaw, the walker's convention), or a whole frame (in a boat) */
@@ -272,7 +272,7 @@ const PARTS: { n: Part; p: number; at: V3; make: (o: Outfit) => Float32Array }[]
   { n: "shinL", p: 9, at: [0, -0.42, 0], make: shinModel },
 ];
 /** actions that keep the hands busy (no tool shown) */
-const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit"]);
+const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit", "sleep", "dance"]);
 const IX = Object.fromEntries(PARTS.map((p, i) => [p.n, i])) as Record<Part, number>;
 const ARM = 0.29, FORE = 0.285, THIGH = 0.42, SHIN = 0.445; // (the shin to the ball of the foot, for pedals)
 /** how high that point of the shin sits when standing straight (hips 0.95, hip joints 0.90) */
@@ -474,6 +474,23 @@ export class Character {
         if (h > 0.6) { set("shinR", -1.2 + 0.08 * Math.sin(t * 1.1)); set("shinL", -1.3 - 0.08 * Math.sin(t * 1.1 + 1)); } // up high: the legs swing a little
         set("chest", 0.02 + 0.015 * br);
         p.ik.armR = [0.17, h + 0.14 + 0.005 * br, -0.3]; p.ik.armL = [-0.17, h + 0.14 + 0.005 * br, -0.3];
+        break;
+      }
+      case "sleep": { // lying on the back in bed (the frame lays the body down): legs out straight, hands folded on the belly, breathing slowly
+        const br = Math.sin(t * 0.9);
+        set("thighR", -0.06, 0, 0.05); set("thighL", -0.06, 0, -0.05); set("shinR", 0); set("shinL", 0);
+        set("chest", 0.04 + 0.02 * br); set("head", 0.25);
+        p.ik.armR = [0.06, 1.12 + 0.01 * br, -0.24]; p.ik.armL = [-0.08, 1.08 + 0.01 * br, -0.24];
+        break;
+      }
+      case "dance": { // a jolly old man's jig: a hop from foot to foot, arms up and swinging, the body swaying with the tune
+        const w = t * 5.2, k = Math.sin(w), up = Math.abs(Math.sin(w));
+        p.root = [k * 0.05, 0.93 + up * 0.06, 0];
+        set("thighR", 0.15 + Math.max(0, k) * 0.7, 0, 0.1); set("shinR", -Math.max(0, k) * 1.1 - 0.05);
+        set("thighL", 0.15 + Math.max(0, -k) * 0.7, 0, -0.1); set("shinL", -Math.max(0, -k) * 1.1 - 0.05);
+        set("chest", -0.04, k * 0.25, k * 0.08); set("hips", 0, -k * 0.2, 0);
+        set("armR", 2.3 + 0.4 * Math.sin(w * 0.5), 0, 0.5 + 0.2 * k); set("foreR", 0.9);
+        set("armL", 2.3 - 0.4 * Math.sin(w * 0.5), 0, -0.5 + 0.2 * k); set("foreL", 0.9);
         break;
       }
       case "helm": {

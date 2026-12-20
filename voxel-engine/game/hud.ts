@@ -366,8 +366,9 @@ export class Hud {
     if (html !== null) f.innerHTML = `<div>${html}</div>`;
     f.classList.toggle("on", html !== null);
   }
-  jobs(list: { icon: string; name: string; left: number }[]) {
-    const html = list.map((j) => `<span>${j.icon} ${j.name} ${Math.ceil(j.left)}s</span>`).join("");
+  /** the chips under the bars: what is cooking (and how long it has left), a contest you are fishing */
+  jobs(list: { icon: string; name: string; left: number; text?: string }[]) {
+    const html = list.map((j) => `<span>${j.icon} ${j.name} ${j.text ?? `${Math.ceil(j.left)}s`}</span>`).join("");
     if (this.el["g-jobs"]!.innerHTML !== html) this.el["g-jobs"]!.innerHTML = html;
   }
   say(text: string, secs = 1.6) {
