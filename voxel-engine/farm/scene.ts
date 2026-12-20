@@ -5,6 +5,7 @@
  * grid, the kinds of things that stand on it (each a triangle list placed many times), the colours that sway in
  * the wind, and where water is. `useScene` picks the one the next World is built from (the farm if none).
  */
+import type { ToolKind } from "./tools";
 import type { AvatarState } from "./character";
 import type { Placement } from "../voxelcore";
 import type { Kind } from "./farm-scene";
@@ -95,6 +96,12 @@ export type GameHost = {
   /** sail on to another scene (an island of a chain): the world is built afresh for it, the player put at `at`
    * (that scene's coordinates) and its game started; this game is dropped (save first) */
   travel?(next: Scene, at: { x: number; y: number; z: number; yaw: number }): void;
+  /** put a tool in the hand (the game's tools slot: game/kit.ts); its model, swing and the engine's own action follow it */
+  setTool?(kind: ToolKind): void;
+  /** cut the grass, flowers and crops standing in a box (metres), leaving the ground (a patch dug with the hoe) */
+  clearPlants?(box: number[]): void;
+  /** play a swing of the tool in hand (the game did something with it: dug, watered, planted) */
+  swing?(): void;
 };
 /** a game: called by the viewer every frame and on every tap; draws its own moving things as world meshes */
 export type Game = {

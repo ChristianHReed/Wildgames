@@ -8,42 +8,69 @@
  */
 import { DEEDS } from "./property";
 import { CREW_FEE, TRADE_IN, classOf } from "./fleet";
+<<<<<<< HEAD
 import { RODS, rodTier } from "./catches";
+=======
+>>>>>>> origin/claude/project-thread-3m80fv
 import { CLOTHES } from "./weather";
+import { RODS, rodTier } from "./catches";
+import { toolOf, ISLE_NAME } from "./kit";
 
+<<<<<<< HEAD
 export type StepKind = "deed" | "boat" | "crew" | "rod" | "clothes";
+=======
+export type StepKind = "deed" | "boat" | "crew" | "clothes" | "rod" | "tool";
+>>>>>>> origin/claude/project-thread-3m80fv
 export type PathStep = {
   id: string; kind: StepKind; icon: string; name: string; price: number;
   /** what it opens up, one short line each */
   unlocks: string[];
   /** a step that must come first (by id) */
   needs?: string;
+  /** sold only at this island's market (tools, and the upgrades for keeping food) */
+  isle?: string;
 };
 export type Chapter = { icon: string; title: string; blurb: string; steps: PathStep[] };
 
 const deed = (id: string, unlocks: string[]): PathStep => {
   const d = DEEDS.find((e) => e.id === id)!;
-  return { id, kind: "deed", icon: d.icon, name: d.name, price: d.price, unlocks, needs: d.needs };
+  return { id, kind: "deed", icon: d.icon, name: d.name, price: d.price, unlocks, needs: d.needs, isle: d.isle };
 };
 const boat = (id: string, unlocks: string[]): PathStep => {
   const c = classOf(id)!;
   return { id, kind: "boat", icon: c.icon, name: c.name, price: c.price, unlocks };
 };
 
+<<<<<<< HEAD
 const rod = (id: string, unlocks: string[]): PathStep => {
   const i = rodTier(id), r = RODS[i]!;
   return { id, kind: "rod", icon: r.icon, name: r.name, price: r.price, unlocks, needs: i > 1 ? RODS[i - 1]!.id : undefined };
+=======
+const tool = (id: string, unlocks: string[]): PathStep => {
+  const t = toolOf(id)!;
+  return { id, kind: "tool", icon: t.icon, name: t.name, price: t.price, unlocks, isle: t.isle };
+>>>>>>> origin/claude/project-thread-3m80fv
 };
 const clothes = (id: string, unlocks: string[]): PathStep => {
   const c = CLOTHES.find((e) => e.id === id)!;
   return { id, kind: "clothes", icon: c.icon, name: c.name, price: c.price, unlocks };
+<<<<<<< HEAD
+=======
+};
+const rod = (id: string, unlocks: string[]): PathStep => {
+  const i = rodTier(id), r = RODS[i]!;
+  return { id, kind: "rod", icon: r.icon, name: r.name, price: r.price, unlocks, needs: i > 1 ? RODS[i - 1]!.id : undefined };
+>>>>>>> origin/claude/project-thread-3m80fv
 };
 
 /** the plan, cheapest first (each chapter's steps can be bought in any order unless one `needs` another) */
 export const CHAPTERS: Chapter[] = [
   {
-    icon: "🛖", title: "Fisher's hut", blurb: "Where you start: a hut, a garden, a rowboat",
-    steps: [],
+    icon: "🛖", title: "Fisher's hut", blurb: "Where you start: a hut, a garden, a rowboat, a rod, a trowel and a sickle",
+    steps: [
+      tool("can", ["Water your plants: they grow 3× as fast", "Fill it at the rain butt by the garden"]),
+      tool("hoe", ["Dig a patch of soil anywhere on open ground", "Grow as much as you like, on any island"]),
+    ],
   },
   {
     icon: "🧥", title: "Dressed for weather", blurb: "Keep warm and dry through nights, rain and storms",
@@ -58,6 +85,8 @@ export const CHAPTERS: Chapter[] = [
       rod("cane", ["Fishes water down to 4 m: octopus, squid, rays", "Casts farther, a little more time on each circle"]),
       deed("beds", ["3 more beds: tomatoes, onions, basil", "Twice the harvest to cook or sell"]),
       deed("jars", ["Make jars of sardines and passata", "Jars sell best: up to 28 🪙 each, more on far islands"]),
+      tool("pots", ["Three pots to set in the water", "Come back for crabs, now and then a lobster"]),
+      deed("rack", ["Dried fish, sun-dried tomatoes, dried herbs", "Dried food never goes off"]),
     ],
   },
   {
@@ -73,6 +102,8 @@ export const CHAPTERS: Chapter[] = [
       deed("cottage", ["A second room and a vine pergola"]),
       boat("cog", ["Reach the far islands: Highfield and Vinara", "4 crates in the hold: crates pay 30% more", "A deck to walk on"]),
       rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]),
+      tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"]),
+      deed("compost", ["Spoiled food turns into compost", "Seeds planted with compost grow twice as fast"]),
     ],
   },
   {
@@ -82,21 +113,33 @@ export const CHAPTERS: Chapter[] = [
       boat("merchant", ["12 crates: the biggest trade runs", "Takes the open ocean's swell"]),
       { id: "hands", kind: "crew", icon: "🧑‍✈️", name: "Two hired hands", price: 2 * CREW_FEE, needs: "merchant",
         unlocks: ["The merchant vessel needs 2 to sail", "They hold her course while you walk the deck"] },
+      deed("bigcan", ["20 waterings in a fill instead of 8"]),
+      deed("cellar", ["Food in crates and barrels by your house keeps 4× longer"]),
     ],
   },
 ];
 export const STEPS_ALL = CHAPTERS.flatMap((c) => c.steps);
 
 /** what you have, for working out the path */
+<<<<<<< HEAD
 export type Holdings = { deeds: Set<string>; ship: string | null; crew: number; coins: number; rod?: number; clothes: Set<string> };
+=======
+export type Holdings = { deeds: Set<string>; ship: string | null; crew: number; coins: number; clothes: Set<string>; rod?: number; tools?: Set<string> };
+>>>>>>> origin/claude/project-thread-3m80fv
 
 export type StepState = "own" | "next" | "open" | "locked";
 
 /** whether a step is yours already */
 export function owns(s: PathStep, h: Holdings) {
   if (s.kind === "deed") return h.deeds.has(s.id);
+<<<<<<< HEAD
   if (s.kind === "rod") return (h.rod ?? 0) >= rodTier(s.id); // (a better rod means the ones before it are behind you)
   if (s.kind === "clothes") return h.clothes.has(s.id);
+=======
+  if (s.kind === "tool") return !!h.tools?.has(s.id);
+  if (s.kind === "clothes") return h.clothes.has(s.id);
+  if (s.kind === "rod") return (h.rod ?? 0) >= rodTier(s.id); // (a better rod means the ones before it are behind you)
+>>>>>>> origin/claude/project-thread-3m80fv
   const mine = classOf(h.ship ?? undefined);
   if (s.kind === "boat") return !!mine && mine.price >= s.price; // (one ship at a time: a bigger one means the smaller is behind you)
   return mine?.id === "merchant" && h.crew >= 2;
@@ -131,5 +174,10 @@ export const doneShare = (h: Holdings) => STEPS_ALL.filter((s) => owns(s, h)).le
 
 /** where a step is bought, in words */
 export function whereToBuy(s: PathStep) {
+<<<<<<< HEAD
   return s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "clothes" ? "At any market" : s.kind === "boat" ? "At any market: your ship waits at its quay" : "At any market, with her moored there";
+=======
+  if (s.isle) return `Only at ${ISLE_NAME[s.isle] ?? s.isle}'s market${s.kind === "deed" && s.id !== "bigcan" ? ": built at your home" : ""}`;
+  return s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "At any market: your ship waits at its quay" : "At any market, with her moored there";
+>>>>>>> origin/claude/project-thread-3m80fv
 }

@@ -542,17 +542,21 @@ export class Character {
     if (!shown) return;
     const ch = r[IX.chest]!;
     switch (tl.kind) {
-      case "axe": case "break":
+      case "axe": case "break": case "hoe":
         set("armR", curve(t, 0.35, 2.75, 0.75), 0, curve(t, 0.12, 0.3, 0.05)); set("foreR", curve(t, 1.15, 1.3, 0.35));
         set("armL", curve(t, 0.2, 2.4, 0.7), 0, -0.25); set("foreL", curve(t, 0.4, 1.4, 0.5));
         ch[0] += curve(t, 0, 0.18, -0.35); break;
-      case "sword":
+      case "sword": case "sickle":
         set("armR", curve(t, 0.75, 1.45, 1.35), 0, curve(t, 0.15, 1.1, -0.45)); set("foreR", curve(t, 1.0, 1.35, 0.15));
         ch[1] += curve(t, 0, 0.6, -0.75); break;
       case "scythe":
         set("armR", 1.0, 0, 0.18); set("foreR", 0.45); set("armL", 0.85, 0, -0.05); set("foreL", 0.9);
         ch[0] -= 0.25; ch[1] += curve(t, 0.35, 0.9, -0.85); break;
-      case "place":
+      case "can": // carried at the side, raised and tipped forward to pour
+        set("armR", curve(t, 0.25, 0.5, 1.05), 0, 0.14); set("foreR", curve(t, 0.35, 0.5, 0.25)); break;
+      case "rod": // held up ahead; back over the shoulder and a flick forward
+        set("armR", curve(t, 0.75, 2.3, 0.95), 0, 0.1); set("foreR", curve(t, 1.0, 1.4, 0.4)); break;
+      case "place": case "trowel": case "pots":
         set("armR", curve(t, 0.4, 0.3, 1.15), 0, 0.12); set("foreR", curve(t, 1.0, 1.2, 0.35)); break;
       case "bow": {
         set("armL", 1.5, 0, -0.08); set("foreL", 0.0); ch[1] += 0.25;

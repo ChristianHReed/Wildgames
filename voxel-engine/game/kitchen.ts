@@ -34,7 +34,7 @@ export class Kitchen {
   /** the station within reach of (x, z) */
   near(x: number, z: number, reach = 2.0) {
     let best: Spot | null = null, bd = reach;
-    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : 0.3); if (d < bd) { bd = d; best = s; } }
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : s.at === "rack" ? 0.9 : s.at === "compost" ? 0.6 : 0.3); if (d < bd) { bd = d; best = s; } }
     return best;
   }
   recipes(s: Station) { return RECIPES.filter((r) => r.at === s); }
@@ -51,6 +51,21 @@ export class Kitchen {
     for (const j of this.jobs) j.t += dt;
     this.jobs = this.jobs.filter((j) => (j.t >= j.r.secs ? (done.push(j.r), false) : true));
     return done;
+  }
+  /** what is cooking, by island (localStorage "cozy-island-kitchen-1:<isle>"): it carries on after a reload */
+  save(isle: string) {
+    try { localStorage.setItem(`cozy-island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t })))); } catch { /* private mode */ }
+  }
+  /** (call once the bought stations are in `spots`) */
+  load(isle: string) {
+    try {
+      const s = JSON.parse(localStorage.getItem(`cozy-island-kitchen-1:${isle}`) ?? "null");
+      if (!Array.isArray(s)) return;
+      for (const e of s) {
+        const r = RECIPES.find((x) => x.out === e.out && x.at === e.at), spot = this.spots.find((x) => x.at === e.at);
+        if (r && spot && !this.busy(spot)) this.jobs.push({ r, t: Math.min(r.secs, Math.max(0, +e.t || 0)), spot });
+      }
+    } catch { /* nothing cooking */ }
   }
   /** fire, food in the oven, steam and smoke */
   mesh(out: number[], time: number) {

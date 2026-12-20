@@ -10,7 +10,11 @@
 import { fromCells, faces, encode, Out } from "../voxelcore";
 import { STEPS } from "./farm-scene";
 
-export type ToolKind = "break" | "place" | "axe" | "scythe" | "sword" | "bow";
+export type ToolKind = "break" | "place" | "axe" | "scythe" | "sword" | "bow"
+  /** the game's tools (game/kit.ts): empty hands, the gardener's and the fisher's; the viewer leaves their taps to the game */
+  | "hands" | "hoe" | "can" | "trowel" | "sickle" | "rod" | "pots";
+/** tools whose taps only the game acts on (the sickle mows like the scythe when the game leaves a tap alone) */
+export const GAME_TOOLS: ReadonlySet<ToolKind> = new Set<ToolKind>(["hands", "hoe", "can", "trowel", "rod", "pots"]);
 type V3 = readonly [number, number, number];
 type RGB = readonly [number, number, number];
 
@@ -155,8 +159,66 @@ const rod = (name: string, c: RGB, r: number) => model(name, (v) => v.box(-r, 0,
 const block = (c: RGB) => model("block-" + c.join(","), (v) => { v.box(-0.05, -0.02, -0.05, 0.05, 0.08, 0.05, c); fist(v, -0.04); });
 const bareFist = () => model("fist", (v) => fist(v, 0));
 
+// ── the gardener's and the fisher's tools (game/kit.ts) ──
+const ZINC: RGB = [0.5, 0.6, 0.56], ZINC_D: RGB = [0.36, 0.45, 0.42], CORK: RGB = [0.72, 0.56, 0.38], BLANK: RGB = [0.18, 0.2, 0.24], TWINE: RGB = [0.78, 0.68, 0.48];
+/** a draw hoe: held mid-handle, the blade hanging off the top toward the front, its edge down */
+const hoe = () => model("hoe", (v) => {
+  v.box(-0.016, -0.55, -0.016, 0.016, 0.62, 0.016, WOOD); fist(v, 0);
+  v.rod([0, 0.6, 0], [0, 0.63, 0.07], 0.012, IRON);
+  v.box(-0.08, 0.5, 0.07, 0.08, 0.64, 0.085, STEEL);
+  v.box(-0.08, 0.49, 0.07, 0.08, 0.505, 0.085, EDGE);
+});
+/** a watering can carried by its top handle: a round-shouldered body below the fist, the spout and rose out front */
+const can = () => model("can", (v) => {
+  v.fill([-0.09, -0.3, -0.12], [0.09, -0.05, 0.12], (x, y, z) => {
+    const r = Math.hypot(x, z * 0.85), top = -0.05 - Math.max(0, r - 0.06) * 0.6;
+    return r < 0.095 && y < top ? (y < -0.285 || r > 0.085 ? ZINC_D : ZINC) : null;
+  });
+  v.rod([0, -0.02, -0.09], [0, 0, 0], 0.01, ZINC_D); v.rod([0, 0, 0], [0, -0.03, 0.08], 0.01, ZINC_D); fist(v, 0);
+  v.rod([0, -0.25, 0.08], [0, -0.07, 0.3], 0.013, ZINC);
+  v.box(-0.035, -0.09, 0.29, 0.035, -0.04, 0.33, ZINC_D); // the rose
+});
+/** a hand trowel: a short handle and a pointed scoop */
+const trowel = () => model("trowel", (v) => {
+  v.box(-0.018, -0.07, -0.018, 0.018, 0.06, 0.018, WOOD); fist(v, -0.005);
+  v.box(-0.01, 0.06, -0.01, 0.01, 0.09, 0.01, IRON);
+  for (let i = 0; i < 16; i++) { const y = 0.09 + i * 0.01, w = 0.045 * Math.min(1, (16 - i) / 9); v.box(-w, y, 0.004, w, y + 0.01, 0.014, i > 12 ? EDGE : STEEL); v.box(-w, y, 0.0, -w + 0.008, y + 0.01, 0.02, STEEL); v.box(w - 0.008, y, 0.0, w, y + 0.01, 0.02, STEEL); }
+});
+/** a sickle: a short handle and a crescent blade hooking forward, its edge on the inside */
+const sickle = () => model("sickle", (v) => {
+  v.box(-0.017, -0.08, -0.017, 0.017, 0.07, 0.017, WOOD); fist(v, -0.01);
+  const n = 40;
+  for (let i = 0; i < n; i++) { // round from the handle's top, over the front and back down: the inner side is the edge
+    const a = 0.15 + (i / n) * 3.3, r = 0.13, w = 0.022 * (1 - (i / n) * 0.7);
+    const y = 0.2 - Math.cos(a) * r, z = Math.sin(a) * r * 1.15;
+    v.rod([0, y, z], [0, y, z], 0.006, STEEL);
+    v.rod([0, y + Math.cos(a) * w, z - Math.sin(a) * w], [0, y + Math.cos(a) * w, z - Math.sin(a) * w], 0.005, EDGE);
+  }
+});
+/** a fishing rod at rest: the cork butt in the fist, a thin blank up and ahead */
+const fishingRod = () => model("rod-rest", (v) => {
+  v.box(-0.016, -0.12, -0.016, 0.016, 0.18, 0.016, CORK); fist(v, 0);
+  v.box(-0.012, 0.06, 0.016, 0.012, 0.09, 0.04, STEEL); v.box(-0.03, 0.04, 0.04, 0.03, 0.11, 0.07, STEEL);
+  v.rod([0, 0.18, 0], [0, 1.45, 0], 0.007, BLANK);
+  v.box(-0.006, 1.42, -0.006, 0.006, 1.47, 0.006, FEATHER_R);
+});
+/** a crab pot carried by its rope: a wooden frame with twine mesh, hanging below the fist */
+const crabPot = () => model("crab-pot", (v) => {
+  fist(v, 0);
+  v.rod([0, 0, 0], [0, -0.12, 0], 0.005, TWINE);
+  v.fill([-0.17, -0.36, -0.12], [0.17, -0.12, 0.12], (x, y, z) => {
+    const yy = y + 0.36, r = Math.hypot(x * 0.7, yy - 0.0), dome = r < 0.24 && yy < 0.24;
+    if (!dome) return null;
+    const shell = r > 0.215 || Math.abs(z) > 0.11 || yy < 0.015;
+    if (!shell) return null;
+    if (yy < 0.015) return WOOD_D;
+    return (Math.abs(x) < 0.012 || Math.abs(z) > 0.11 || Math.round(x * 50) % 3 === 0) ? WOOD : (Math.round((x + z + y) * 60) % 2 ? TWINE : null);
+  });
+});
+
 /** how long one swing takes (s), and when in it the blow lands (0..1) */
-export const SWING: Record<ToolKind, number> = { break: 0.32, place: 0.26, axe: 0.42, scythe: 0.5, sword: 0.36, bow: 0.3 };
+export const SWING: Record<ToolKind, number> = { break: 0.32, place: 0.26, axe: 0.42, scythe: 0.5, sword: 0.36, bow: 0.3,
+  hands: 0.25, hoe: 0.46, can: 0.8, trowel: 0.36, sickle: 0.4, rod: 0.55, pots: 0.6 };
 export const IMPACT = 0.45;
 
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -239,8 +301,27 @@ export function toolMesh(kind: ToolKind, eye: number[], dir: number[], s: ToolSt
     forearm(RIGHT_ELBOW, hand);
     return new Float32Array(out);
   }
+  if (kind === "hands") return new Float32Array(0); // (nothing in hand: the view is clear)
   let grip: V3, tilt: number, turn: number, roll = 0, m: Float32Array;
-  if (kind === "axe" || kind === "break") {
+  if (kind === "hoe") { // a chop down into the soil
+    tilt = curve(t, 0.35, -0.45, 1.2); turn = curve(t, -0.12, -0.08, 0.05);
+    grip = [0.26, -0.36 + bob, 0.46]; m = hoe();
+  } else if (kind === "can") { // tipped forward to pour, and back
+    tilt = curve(t, -0.05, -0.1, 0.85); turn = -0.12;
+    grip = [0.28, -0.1 + bob, 0.48 + Math.sin(Math.PI * t) * 0.08]; m = can();
+  } else if (kind === "trowel") { // pushed down and forward into the soil
+    tilt = curve(t, 0.35, 0.1, 1.35); turn = -0.15;
+    grip = [0.26, -0.27 + bob - Math.sin(Math.PI * t) * 0.08, 0.42 + Math.sin(Math.PI * t) * 0.14]; m = trowel();
+  } else if (kind === "sickle") { // a low sweep from right to left
+    tilt = curve(t, 0.45, 0.9, 1.35); turn = curve(t, -0.12, -0.95, 0.9); roll = curve(t, 0, -0.6, -0.8);
+    grip = [0.28, -0.3 + bob, 0.44]; m = sickle();
+  } else if (kind === "rod") { // back over the shoulder and a flick forward
+    tilt = curve(t, 0.55, -0.35, 1.05); turn = -0.18;
+    grip = [0.25, -0.3 + bob, 0.38]; m = fishingRod();
+  } else if (kind === "pots") { // swung out and let go
+    tilt = curve(t, 0, -0.35, 0.9); turn = -0.1;
+    grip = [0.24, -0.12 + bob, 0.46 + Math.sin(Math.PI * t) * 0.12]; m = crabPot();
+  } else if (kind === "axe" || kind === "break") {
     tilt = curve(t, 0.55, -0.6, 1.25); turn = curve(t, -0.1, -0.05, 0.3);
     grip = [0.3, -0.27 + bob, 0.42]; m = kind === "axe" ? axe() : pick();
   } else if (kind === "sword") {
@@ -296,6 +377,13 @@ export function heldModel(kind: ToolKind, rgb: RGB): Float32Array {
     }
     MODELS.set(key, out); return out;
   }
+  if (kind === "hands") return new Float32Array(0);
+  if (kind === "hoe") return hoe();
+  if (kind === "can") return can();
+  if (kind === "trowel") return trowel();
+  if (kind === "sickle") return sickle();
+  if (kind === "rod") return fishingRod();
+  if (kind === "pots") return crabPot();
   return kind === "axe" ? axe() : kind === "break" ? pick() : kind === "sword" ? sword() : kind === "bow" ? bow() : block(rgb);
 }
 /** the bow's string tips (tool space) and the arrow model (tip at the origin, shaft along −z) */

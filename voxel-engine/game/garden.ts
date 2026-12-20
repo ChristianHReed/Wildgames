@@ -1,20 +1,58 @@
 /**
- * The kitchen garden: three raised beds (scene kinds), planted with staked tomatoes, onions and basil (drawn by the
- * game, because they change). Walk up and pick, or tap a plant. What you pick grows back after a while: tomatoes
- * ripen green → orange → red, onions sprout again, basil fills out.
+ * The kitchen garden, and every patch you dig: plant, water, wait, harvest.
+ *
+ * Planting spots are the rows of the raised beds (three beds a plot: scene kinds; a bought second plot is drawn by
+ * the game) and the patches you turn over with the hoe anywhere on open ground. A spot is empty soil, or it has a
+ * plant in it: tomatoes, onions, basil or wheat, from a seed you plant with the trowel.
+ *
+ *  - A plant grows only while it lives (game time: `now` is the game's clock, kept in the save, so growth goes on
+ *    across reloads and while you are on another island). Watered soil (dark, for a few minutes after the can) grows
+ *    it 3× as fast as dry soil; a seed planted with compost grows twice as fast again.
+ *  - Ripe: tomatoes go green → orange → red, basil fills out, onions swell, wheat turns gold. Pick by hand (one
+ *    plant) or reap with the sickle or the scythe (everything ripe in reach).
+ *  - Tomatoes and basil keep cropping: picked, they grow back from half way. Onions and wheat are pulled up: the
+ *    spot is empty again. A harvest now and then gives a seed back, so a garden can keep itself going.
+ *
+ * Each island keeps its own garden (localStorage "cozy-island-garden-1:<isle>").
  */
-import { Tris } from "../farm/farm-scene";
+import { Tris, hex } from "../farm/farm-scene";
 import type { Kind } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
-import { tomatoPlant, tomatoes, onion, basil, gardenBed, put } from "./models";
+import { tomatoPlant, tomatoes, onion, basil, gardenBed, put, K } from "./models";
 import type { Rect } from "./layout";
+import { seedFor, type Crop } from "./kit";
 
-type Crop = "Tomato" | "Onion" | "Basil";
-type Plant = { crop: Crop; x: number; y: number; z: number; seed: number; picked: number; regrow: number; shown: number };
-/** what one picking gives */
-const YIELD: Record<Crop, number> = { Tomato: 2, Onion: 1, Basil: 1 };
-const REGROW: Record<Crop, number> = { Tomato: 70, Onion: 90, Basil: 50 };
+const SAVE = "cozy-island-garden-1";
+export type { Crop };
+export type Plant = {
+  crop: Crop | null; x: number; y: number; z: number; seed: number;
+  /** 0..1 grown (1: ripe) */
+  g: number;
+  /** watered until this time (game clock) */
+  wet: number;
+  /** planted with compost: grows twice as fast */
+  fed: boolean;
+  /** a patch dug with the hoe (not a bed's row) */
+  dug?: boolean;
+  shown: string;
+};
+/** what one harvest gives */
+const YIELD: Record<Crop, number> = { Tomato: 2, Onion: 2, Basil: 1, Wheat: 3 };
+/** seconds from seed to ripe in watered soil */
+const GROW: Record<Crop, number> = { Tomato: 150, Onion: 120, Basil: 90, Wheat: 130 };
+/** tomatoes and basil crop again: picked, they are back at this much grown */
+const AGAIN: Partial<Record<Crop, number>> = { Tomato: 0.55, Basil: 0.45 };
+/** dry soil grows plants at this share of the watered speed */
+const DRY = 1 / 3;
+/** a watering lasts this long (s) */
+export const WET_SECS = 240;
+/** the chance a harvest also gives a seed back */
+const SEED_BACK = 0.35;
 const BED = { w: 1.3, d: 4.6, soil: 0.25 };
+/** a dug patch: its size and how close two may be */
+export const PATCH = 0.6;
+const MAX_DUG = 48;
+const C = { wet: hex("#33241a"), dry: hex("#6b4c30"), dryB: hex("#5b4029"), stalk: hex("#7aa04a"), ear: hex("#d9b54a"), earG: hex("#9dbb5a"), sprout: hex("#6fae44"), water: hex("#4a7f93") };
 
 export class Garden {
   plants: Plant[] = [];
@@ -23,9 +61,17 @@ export class Garden {
   private beds: { x: number; z: number; y: number }[] = [];
   /** beds bought later (game/property.ts): drawn by the game with the plants, not scene kinds */
   private drawn: { x: number; z: number; y: number }[] = [];
-  constructor(private scene: Scene, r: Rect) { this.plot(r, this.beds); }
-  /** three beds side by side across a plot (tomatoes, onions, basil), and their plants */
-  private plot(r: Rect, beds: { x: number; z: number; y: number }[]) {
+  /** the rain butt by the garden: where the watering can is filled */
+  readonly butt: { x: number; y: number; z: number };
+  private key = SAVE;
+  private savedAt = 0;
+  constructor(private scene: Scene, r: Rect) {
+    this.plot(r, this.beds, true);
+    const bx = r.x0 + 0.32, bz = r.z0 + 0.32; // (in the corner, clear of the beds)
+    this.butt = { x: bx, y: scene.heightAt(bx, bz), z: bz };
+  }
+  /** three beds side by side across a plot (tomatoes, onions, basil), and their rows of planting spots */
+  private plot(r: Rect, beds: { x: number; z: number; y: number }[], ripe: boolean) {
     const cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, base = this.plants.length;
     const crops: Crop[] = ["Tomato", "Onion", "Basil"];
     crops.forEach((crop, b) => {
@@ -34,64 +80,189 @@ export class Garden {
       const rows = crop === "Tomato" ? [0] : [-0.3, 0.3], n = crop === "Tomato" ? 5 : crop === "Onion" ? 7 : 5;
       for (const dx of rows) for (let k = 0; k < n; k++) {
         const z = cz - BED.d / 2 + 0.4 + ((BED.d - 0.8) * k) / (n - 1);
-        this.plants.push({ crop, x: x + dx, y: y + BED.soil, z, seed: 500 + base + b * 50 + k * 7 + Math.round(dx * 10), picked: -1e9, regrow: REGROW[crop], shown: -1 });
+        this.plants.push({ crop, x: x + dx, y: y + BED.soil, z, seed: 500 + base + b * 50 + k * 7 + Math.round(dx * 10), g: ripe ? 1 : 0.6, wet: 0, fed: false, shown: "" });
       }
     });
   }
-  /** a second plot, bought: its beds appear (drawn) and are ready to pick */
-  addPlot(r: Rect) { this.plot(r, this.drawn); this.dirty = true; this.bedMesh = null; }
+  /** a second plot, bought: its beds appear (drawn), planted and nearly ready */
+  addPlot(r: Rect) { if (this.drawn.length) return; this.plot(r, this.drawn, false); this.dirty = true; this.bedMesh = null; }
   private dirty = false;
   private bedMesh: number[] | null = null;
-  /** the raised beds, as scene kinds */
-  kinds(): Kind[] { return [{ name: "garden-bed", parts: gardenBed(BED.w, BED.d), at: this.beds.map((b) => ({ x: b.x, y: b.y, z: b.z, yaw: 0 })) }]; }
+  /** the raised beds and the rain butt, as scene kinds */
+  kinds(): Kind[] {
+    const t = new Tris(2, true); // a tall oak butt with iron hoops, full to the brim
+    for (let k = 0; k < 6; k++) t.cylinder("y", 0, 0.07 + k * 0.14, 0, 0.27 + 0.03 * Math.sin((Math.PI * (k + 0.5)) / 6), 0.14, 12, k % 2 ? K.plank : K.plankB, C.water);
+    for (const y of [0.12, 0.72]) t.cylinder("y", 0, y, 0, 0.305, 0.035, 12, K.iron);
+    return [
+      { name: "garden-bed", parts: gardenBed(BED.w, BED.d), at: this.beds.map((b) => ({ x: b.x, y: b.y, z: b.z, yaw: 0 })) },
+      { name: "rain-butt", parts: [{ tris: t.a, solid: true, vol: t.vol, hid: t.hid }], at: [{ x: this.butt.x, y: this.butt.y, z: this.butt.z, yaw: 0 }] },
+    ];
+  }
 
-  /** 0..1: how far it has grown back (1: ready to pick) */
-  grown(p: Plant, now: number) { return Math.min(1, (now - p.picked) / p.regrow); }
-
-  /** rebuild the plants' mesh when any of them looks different (they grow in quarter steps) */
+  // ── growing ──
+  /** grow everything by dt seconds of game time, `now` being the clock at the end of it */
+  private grow(dt: number, now: number) {
+    for (const p of this.plants) {
+      if (!p.crop || p.g >= 1 || dt <= 0) continue;
+      const wetFor = Math.max(0, Math.min(dt, p.wet - (now - dt)));
+      const k = (p.fed ? 2 : 1) / GROW[p.crop];
+      p.g = Math.min(1, p.g + k * (wetFor + (dt - wetFor) * DRY));
+    }
+  }
+  private last = -1;
+  /** grow, and rebuild the mesh when any plant looks different (they show in eighth steps) */
   update(now: number) {
+    if (this.last < 0) this.last = now;
+    if (now - this.last >= 0.5) { this.grow(now - this.last, now); this.last = now; }
     let changed = this.v === 0 || this.dirty; this.dirty = false;
-    for (const p of this.plants) { const s = Math.floor(this.grown(p, now) * 4); if (s !== p.shown) { p.shown = s; changed = true; } }
-    if (!changed) return;
+    for (const p of this.plants) {
+      const s = `${p.crop ?? "-"}${Math.floor(p.g * 8)}${p.wet > now ? "w" : ""}`;
+      if (s !== p.shown) { p.shown = s; changed = true; }
+    }
+    if (changed) this.build(now);
+  }
+  private build(now: number) {
     const out: number[] = [];
     if (this.drawn.length) {
       if (!this.bedMesh) { const m: number[] = []; for (const b of this.drawn) for (const pt of gardenBed(BED.w, BED.d)) put(pt.tris, b.x, b.y, b.z, 0, m); this.bedMesh = m; }
       for (let i = 0; i < this.bedMesh.length; i++) out.push(this.bedMesh[i]!);
     }
     for (const p of this.plants) {
-      const t = new Tris(), g = this.grown(p, now);
+      const t = new Tris(), g = p.g, wet = p.wet > now;
+      if (p.dug) { // the turned soil: a low mound, dark when watered, with furrows
+        const h = PATCH / 2;
+        t.box(-h, -0.05, -h, h, 0.02, h, wet ? C.wet : C.dryB, wet ? C.wet : C.dry);
+        for (const dz of [-0.15, 0.05]) t.box(-h + 0.04, 0.02, dz, h - 0.04, 0.035, dz + 0.1, wet ? C.wet : C.dryB);
+      } else if (wet) t.box(-0.22, -0.005, -0.22, 0.22, 0.008, 0.22, C.wet); // a dark wet patch in the bed's soil
       if (p.crop === "Tomato") {
         let tp = this.tomato.get(p.seed); if (!tp) { tp = tomatoPlant(p.seed); this.tomato.set(p.seed, tp); }
-        for (let i = 0; i < tp.tris.length; i++) t.a.push(tp.tris[i]!);
-        if (g > 0.15) for (const f of tp.fruit) tomatoes(f, (g - 0.15) / 0.85, t);
+        const s = Math.min(1, 0.25 + g * 1.1); // a seedling grows up into the staked plant
+        for (let i = 0; i < tp.tris.length; i += 6) t.a.push(tp.tris[i]! * s, tp.tris[i + 1]! * s, tp.tris[i + 2]! * s, tp.tris[i + 3]!, tp.tris[i + 4]!, tp.tris[i + 5]!);
+        const ripe = (g - 0.55) / 0.45;
+        if (ripe > 0) for (const f of tp.fruit) tomatoes(f, Math.min(1, ripe), t);
       } else if (p.crop === "Onion") onion(p.seed, g, t);
-      else basil(p.seed, g, t);
-      put(t.a, p.x, p.y, p.z, p.seed * 0.7, out);
+      else if (p.crop === "Basil") basil(p.seed, g, t);
+      else if (p.crop === "Wheat") wheat(p.seed, g, t);
+      put(t.a, p.x, p.y, p.z, p.dug ? 0 : p.seed * 0.7, out);
     }
     this.mesh = new Float32Array(out); this.v++;
   }
 
+  // ── finding spots ──
   /** the nearest plant ready to pick within reach of (x, z) */
-  ripeNear(x: number, z: number, now: number, reach = 1.4) {
+  ripeNear(x: number, z: number, _now?: number, reach = 1.4) {
     let best: Plant | null = null, bd = reach;
-    for (const p of this.plants) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd && this.grown(p, now) >= 1) { bd = d; best = p; } }
+    for (const p of this.plants) { const d = Math.hypot(p.x - x, p.z - z); if (p.crop && p.g >= 1 && d < bd) { bd = d; best = p; } }
     return best;
   }
-  /** the ripe plant a tap points at (a ray from the eye), within 4 m */
-  under(eye: number[], d: number[], now: number) {
-    let best: Plant | null = null, bt = 4;
+  /** every ripe plant within r of (x, z) */
+  ripeAround(x: number, z: number, r: number) { return this.plants.filter((p) => p.crop && p.g >= 1 && Math.hypot(p.x - x, p.z - z) < r); }
+  /** the nearest empty spot within reach of (x, z) */
+  emptyNear(x: number, z: number, reach = 1.3) {
+    let best: Plant | null = null, bd = reach;
+    for (const p of this.plants) { const d = Math.hypot(p.x - x, p.z - z); if (!p.crop && d < bd) { bd = d; best = p; } }
+    return best;
+  }
+  /** the nearest growing (not ripe) plant within reach whose soil is dry */
+  dryNear(x: number, z: number, now: number, reach = 1.6) {
+    let best: Plant | null = null, bd = reach;
+    for (const p of this.plants) { const d = Math.hypot(p.x - x, p.z - z); if (p.crop && p.g < 1 && p.wet <= now && d < bd) { bd = d; best = p; } }
+    return best;
+  }
+  /** the spot a tap points at (where the ray comes down to its soil), within 5 m; `want` filters */
+  spotUnder(eye: number[], d: number[], want: (p: Plant) => boolean = () => true) {
+    let best: Plant | null = null, bt = 5;
     for (const p of this.plants) {
-      if (this.grown(p, now) < 1) continue;
-      const cy = p.y + (p.crop === "Tomato" ? 0.55 : 0.12), rad = p.crop === "Tomato" ? 0.35 : 0.22;
-      const ox = p.x - eye[0]!, oy = cy - eye[1]!, oz = p.z - eye[2]!, t = ox * d[0]! + oy * d[1]! + oz * d[2]!;
-      if (t < 0 || t > bt) continue;
-      const miss = Math.hypot(ox - d[0]! * t, oy - d[1]! * t, oz - d[2]! * t);
-      if (miss < rad) { bt = t; best = p; }
+      if (!want(p)) continue;
+      const tall = p.crop === "Tomato" && p.g > 0.3 ? 0.55 : p.crop ? 0.15 : 0;
+      for (const y of tall ? [p.y + tall, p.y + 0.05] : [p.y + 0.02]) {
+        if (Math.abs(d[1]!) < 1e-4) continue;
+        const t = (y - eye[1]!) / d[1]!; if (t < 0 || t > bt) continue;
+        const hx = eye[0]! + d[0]! * t - p.x, hz = eye[2]! + d[2]! * t - p.z;
+        if (Math.hypot(hx, hz) < (tall > 0.3 ? 0.38 : 0.3)) { bt = t; best = p; break; }
+      }
     }
     return best;
   }
-  pick(p: Plant, now: number): [Crop, number] {
-    p.picked = now;
-    return [p.crop, YIELD[p.crop]];
+  /** the ripe plant a tap points at */
+  under(eye: number[], d: number[], _now?: number) { return this.spotUnder(eye, d, (p) => !!p.crop && p.g >= 1); }
+
+  // ── what you do ──
+  /** harvest a ripe plant: what it gives, and a seed now and then */
+  pick(p: Plant, _now?: number, r = Math.random): { crop: Crop; n: number; seed: string | null } {
+    const crop = p.crop!;
+    const again = AGAIN[crop];
+    if (again !== undefined) p.g = again; else { p.crop = null; p.g = 0; p.fed = false; }
+    this.dirty = true;
+    return { crop, n: YIELD[crop], seed: r() < SEED_BACK || again === undefined && r() < 0.6 ? seedFor(crop) : null };
   }
+  plant(p: Plant, crop: Crop, fed: boolean) {
+    if (p.crop) return false;
+    p.crop = crop; p.g = 0.02; p.fed = fed; this.dirty = true;
+    return true;
+  }
+  /** water every spot within r of (x, z); how many took it */
+  water(x: number, z: number, now: number, r = 0.95) {
+    let n = 0;
+    for (const p of this.plants) if (Math.hypot(p.x - x, p.z - z) < r) { p.wet = now + WET_SECS; n++; }
+    if (n) this.dirty = true;
+    return n;
+  }
+  /** rain waters everything (the weather, when it rains) */
+  rain(now: number) { for (const p of this.plants) p.wet = Math.max(p.wet, now + 30); }
+  /**
+   * Can a patch be dug at (x, z)? Open natural ground: not in the sea or on the shore, not steep, not on a quay or
+   * a floor (the ground there is the scene's own height), not on top of another spot. Returns the patch's middle
+   * (snapped to a 60 cm grid, so patches line up in rows) or why not.
+   */
+  canDig(x: number, z: number, hitY: number, solidAt: (x: number, y: number, z: number) => boolean): { x: number; z: number; y: number } | string {
+    if (this.plants.filter((p) => p.dug).length >= MAX_DUG) return "That's as many patches as you can keep up with";
+    const sx = Math.round(x / PATCH) * PATCH, sz = Math.round(z / PATCH) * PATCH, h = this.scene.heightAt(sx, sz);
+    if (Math.abs(hitY - h) > 0.3) return "Dig in open ground, not on stone or boards";
+    if (h < (this.scene.waterY ?? -1e9) + 0.25) return "Too wet here: dig further up from the water";
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (Math.abs(this.scene.heightAt(sx + dx! * 0.3, sz + dz! * 0.3) - h) > 0.22) return "Too steep to dig here";
+    if (this.plants.some((p) => Math.abs(p.x - sx) < PATCH * 0.9 && Math.abs(p.z - sz) < PATCH * 0.9)) return "Something is growing there already";
+    if (solidAt(sx, h + 0.35, sz)) return "Something is in the way";
+    return { x: sx, z: sz, y: h };
+  }
+  dig(at: { x: number; z: number; y: number }) {
+    this.plants.push({ crop: null, x: at.x, y: at.y + 0.02, z: at.z, seed: 900 + this.plants.length, g: 0, wet: 0, fed: false, dug: true, shown: "" });
+    this.dirty = true;
+  }
+
+  // ── saving: every spot's state, by island ──
+  save(now: number) {
+    try { localStorage.setItem(this.key, JSON.stringify({ at: now, spots: this.plants.map((p) => [p.crop, +p.g.toFixed(3), Math.round(p.wet), p.fed ? 1 : 0, p.dug ? [+p.x.toFixed(2), +p.z.toFixed(2)] : 0]) })); } catch { /* private mode */ }
+  }
+  /** load this island's garden and grow it on to `now` (the time since it was saved: you were away, or elsewhere) */
+  load(isle: string, now: number) {
+    this.key = `${SAVE}:${isle}`;
+    try {
+      const s = JSON.parse(localStorage.getItem(this.key) ?? "null");
+      if (!s?.spots) { this.last = now; return; }
+      const fixed = this.plants.filter((p) => !p.dug).length;
+      s.spots.forEach((e: [Crop | null, number, number, number, 0 | [number, number]], i: number) => {
+        let p = this.plants[i];
+        if (e[4]) { const [x, z] = e[4]; if (i < fixed) return; p = { crop: null, x, y: this.scene.heightAt(x, z) + 0.02, z, seed: 900 + i, g: 0, wet: 0, fed: false, dug: true, shown: "" }; this.plants.push(p); }
+        if (!p || (p.dug && !e[4])) return;
+        p.crop = e[0]; p.g = e[1]; p.wet = e[2]; p.fed = !!e[3];
+      });
+      this.savedAt = typeof s.at === "number" ? s.at : now;
+      this.grow(Math.max(0, now - this.savedAt), now);
+    } catch { /* a fresh garden */ }
+    this.last = now; this.dirty = true;
+  }
+}
+
+/** a tuft of wheat: green stalks shooting up, ears that fill and turn gold when ripe */
+function wheat(seed: number, g: number, t: Tris) {
+  let s = seed * 9301 + 49297;
+  const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+  const n = 16, h = 0.12 + g * 0.72, ripe = g >= 1;
+  for (let i = 0; i < n; i++) {
+    const x = (rnd() - 0.5) * 0.42, z = (rnd() - 0.5) * 0.42, hh = h * (0.85 + rnd() * 0.25), lean = (rnd() - 0.5) * 0.06;
+    t.box(x - 0.006, 0, z - 0.006, x + 0.006, hh, z + 0.006, g > 0.85 && ripe ? C.ear : C.stalk);
+    if (g > 0.45) t.box(x + lean - 0.014, hh, z - 0.014, x + lean + 0.014, hh + 0.04 + g * 0.05, z + 0.014, ripe ? C.ear : g > 0.8 ? K.unripe : C.earG);
+  }
+  if (g < 0.2) for (let i = 0; i < 6; i++) t.box(-0.15 + i * 0.06, 0, -0.01, -0.14 + i * 0.06, 0.05 + g * 0.3, 0.01, C.sprout);
 }
