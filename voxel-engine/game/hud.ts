@@ -187,6 +187,13 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 .p-st.locked{opacity:.6}
 .p-end{text-align:center;padding:16px 8px 6px;color:#7a6a58;font-size:13px}
 @media(max-width:400px){.p-st{padding-left:20px}.p-st ul,.p-st .where,.p-st .go{margin-left:0}.p-st button{min-width:64px;padding:10px;font-size:14px}}
+/* ── the clock and the weather (tap: the forecast and your clothes), and what the weather is doing to you ── */
+#g-sky{position:fixed;right:calc(8px + var(--sr));top:calc(58px + var(--st) + var(--tut));height:34px;box-sizing:border-box;border-radius:17px;display:flex;align-items:center;gap:6px;padding:0 11px;font:700 13px system-ui,sans-serif;white-space:nowrap;z-index:4;touch-action:manipulation;cursor:pointer}
+#g-sky em{font-style:normal;font-size:12px;border-radius:10px;padding:2px 7px;background:#c8442e;color:#fff;animation:gpulse 1.6s infinite}
+#g-sky em:empty{display:none}
+#g-faint{position:fixed;inset:0;background:#05080b;color:#f3efe4;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;font:600 17px/1.45 system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity 1.2s;z-index:30}
+#g-faint.on{opacity:1;pointer-events:auto}#g-faint div{max-width:420px}#g-faint b{display:block;font-size:22px;margin-bottom:8px}
+@media(prefers-reduced-motion:reduce){#g-sky em{animation:none}}
 @media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch{transition:none}}
 `;
 
@@ -228,6 +235,13 @@ export class Hud {
     for (const e of [slot, tray]) e.addEventListener("pointerdown", (ev) => ev.stopPropagation());
     slot.querySelector(".slot")!.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onTool(); });
     slot.querySelector(".seed")!.addEventListener("click", (e) => { e.stopPropagation(); this.onSeed(); });
+    const skyEl = mk("g-sky", "div", "<span></span><em></em>"); skyEl.classList.add("g-glass");
+    skyEl.setAttribute("role", "button"); skyEl.setAttribute("aria-label", "Weather and clothes");
+    skyEl.addEventListener("pointerdown", (e) => e.stopPropagation());
+    skyEl.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onSky(); });
+    // (one for the page: it stays dark while the ferry carries you to another island and the next island's game
+    // takes it over there)
+    const fa = document.getElementById("g-faint"); if (fa) this.el["g-faint"] = fa; else mk("g-faint");
     mk("g-say").classList.add("g-glass");
     mk("g-catch");
     mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>").classList.add("g-glass");
@@ -338,6 +352,20 @@ export class Hud {
   }
   /** the coins were tapped */
   onCoins: () => void = () => {};
+  /** the clock and weather chip was tapped */
+  onSky: () => void = () => {};
+  /** the clock and the weather, and the needs the clothes don't meet (🥶 💧) */
+  sky(icon: string, clock: string, needs: string) {
+    const e = this.el["g-sky"]!, a = e.firstElementChild as HTMLElement, b = e.lastElementChild as HTMLElement, t = `${icon} ${clock}`;
+    if (a.textContent !== t) a.textContent = t;
+    if (b.textContent !== needs) b.textContent = needs;
+  }
+  /** fade to black with a few words over it (passing out), or back (null) */
+  faint(html: string | null) {
+    const f = this.el["g-faint"]!;
+    if (html !== null) f.innerHTML = `<div>${html}</div>`;
+    f.classList.toggle("on", html !== null);
+  }
   jobs(list: { icon: string; name: string; left: number }[]) {
     const html = list.map((j) => `<span>${j.icon} ${j.name} ${Math.ceil(j.left)}s</span>`).join("");
     if (this.el["g-jobs"]!.innerHTML !== html) this.el["g-jobs"]!.innerHTML = html;

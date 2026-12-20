@@ -25,6 +25,8 @@ import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
 import { ringFor, cellOf, GROW } from "./lod";
+import { sky, lightAt as skyLight } from "./sky";
+import { Rain } from "./rain";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -71,7 +73,9 @@ uniform vec3 uSun; uniform vec3 uEye; uniform float uTime; uniform float uHaze;
 uniform float uFar; uniform float uSeaY; uniform float uClear;
 // uDay: 1 by day, 0 at night (the same light from the same side: the moon, dim and blue)
 uniform float uDay;
-#define SUN mix(vec3(0.55, 0.68, 1.0) * 0.16, vec3(1.0, 0.86, 0.68) * 2.7, uDay)
+// the weather and the hour (farm/sky.ts): uDusk, the low sun's warm light (0..1); uCloud, overcast (0..1); uWet, rain
+uniform float uDusk; uniform float uCloud; uniform float uWet; uniform float uFog;
+#define SUN (mix(vec3(0.55, 0.68, 1.0) * 0.16, vec3(1.0, 0.86, 0.68) * 2.7 * mix(vec3(1.0), vec3(1.0, 0.62, 0.36), uDusk), uDay) * (1.0 - 0.72 * uCloud))
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), w.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), w.x), w.y); }
@@ -83,15 +87,21 @@ vec3 sky(vec3 d) {
   if (d.y < 0.0) c = mix(c, vec3(0.55, 0.6, 0.55) * 0.9, min(-d.y * 4.0, 1.0));
   vec3 n = mix(vec3(0.05, 0.08, 0.17), vec3(0.012, 0.022, 0.06), pow(h, 0.5)) + vec3(0.5, 0.6, 0.8) * pow(s, 24.0) * 0.12;
   if (d.y < 0.0) n = mix(n, vec3(0.02, 0.03, 0.05), min(-d.y * 4.0, 1.0));
-  return mix(n, c, uDay);
+  // dusk and dawn: the sky low down glows orange and pink, most toward the sun
+  c = mix(c, vec3(1.25, 0.55, 0.32) * (0.5 + 0.9 * pow(s, 3.0)) + vec3(0.25, 0.1, 0.25) * h, uDusk * pow(1.0 - h, 2.5) * 0.85);
+  vec3 col = mix(n, c, uDay);
+  // overcast: a flat grey, darker in rain
+  float g = dot(col, vec3(0.3, 0.5, 0.2));
+  return mix(col, vec3(g * 0.95, g, g * 1.06) * (1.0 - 0.25 * uWet), uCloud * 0.85);
 }
 /** aerial perspective: distant things fade into the sky colour of their direction, warmer toward the sun */
 vec3 haze(vec3 col, vec3 p) {
   vec3 v = p - uEye; float d = length(v); vec3 dir = v / d;
   float f = 1.0 - exp(-(d * 0.0035 + d * d * 0.000035) * uHaze);
   f *= mix(1.0, 0.6, clamp(p.y / 30.0, 0.0, 1.0));
+  f = max(f, (1.0 - exp(-d * 0.05 * uFog)) * 0.985); // fog: thick within a few tens of metres
   vec3 hc = sky(vec3(dir.x, max(dir.y, 0.02) * 0.3, dir.z)) * 0.95;
-  return mix(col, hc, max(clamp(f, 0.0, 0.9), smoothstep(uFar * 0.7, uFar, d)));
+  return mix(col, hc, max(clamp(f, 0.0, mix(0.9, 0.985, uCloud)), smoothstep(uFar * 0.7, uFar, d)));
 }
 /**
  * Seen through the sea: light is lost along the way through the water and with depth (red first), and what lies
@@ -113,7 +123,7 @@ vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol;
 layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
-uniform mat4 uVP; uniform float uTime; uniform float uCell;
+uniform mat4 uVP; uniform float uTime; uniform float uCell; uniform float uWind;
 out vec3 vW; out vec4 vCol; out float vSmooth; out float vCell;
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
@@ -135,6 +145,7 @@ void main(){
     float wave = sin(dot(w.xz, vec2(0.42, 0.27)) - uTime * 1.7), gust = 0.55 + 0.45 * wave + 0.25 * sin(dot(w.xz, vec2(-0.9, 1.3)) - uTime * 2.9);
     float flutter = sin(uTime * 4.3 + w.x * 3.1 + w.z * 2.3);
     float amp = stalk ? 0.11 * h * h * gust + 0.012 * h * flutter : clamp((h - 1.0) * 0.5, 0.0, 1.0) * (0.035 * gust + 0.012 * flutter);
+    amp *= uWind;
     g.xz += vec2(0.84, 0.54) * amp;
     if (stalk) g.y -= 0.03 * h * h * gust * gust;
   }
@@ -191,7 +202,8 @@ void main(){
   float ndl = max(dot(n, uSun), 0.0);
   vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
   vec3 bounce = vec3(0.32, 0.27, 0.18) * (0.5 - 0.5 * n.y);
-  vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+  base *= 1.0 - 0.28 * uWet * clamp(n.y + 0.3, 0.0, 1.0); // rain darkens what it wets
+  vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) * (1.0 - 0.3 * uCloud) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
   if (all(lessThan(abs(vCol.rgb - LAMP), vec3(0.003)))) lit = vec3(1.0, 0.78, 0.45) * mix(1.4, 2.0, uDay); // lamp glass glows
   o = vec4(toScreen(haze(underwater(lit, vW), vW)), vCol.a);
 }`;
@@ -217,10 +229,10 @@ void main(){
   if (d.y > 0.0) {
     vec2 uv = d.xz / (d.y + 0.08) * 0.55 + uTime * vec2(0.006, 0.002);
     vec2 warp = vec2(fbm(uv * 1.3 + 3.1), fbm(uv * 1.3 + 7.7)) - 0.5;
-    float dens = smoothstep(0.44, 0.64, fbm(uv * 1.6 + warp * 0.8));
+    float dens = smoothstep(0.44 - 0.34 * uCloud, 0.64 - 0.3 * uCloud, fbm(uv * 1.6 + warp * 0.8));
     float lightSide = fbm(uv * 1.6 + warp * 0.8 + uSun.xz * 0.06);
     vec3 cloud = mix(vec3(0.58, 0.64, 0.76) * 1.5, vec3(1.0, 0.97, 0.92) * 3.2, clamp(1.15 - (lightSide - 0.4) * 2.2, 0.0, 1.0));
-    cloud *= mix(0.035, 1.0, uDay);
+    cloud *= mix(0.035, 1.0, uDay) * mix(1.0, 0.42 - 0.12 * uWet, uCloud) * mix(vec3(1.0), vec3(1.25, 0.72, 0.55), uDusk * 0.8);
     // stars, and the moon where the sun was
     vec2 sp = d.xz / (d.y + 0.3) * 160.0; float st = hash2(floor(sp));
     c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * step(0.995, st) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5)) * 1.2 * smoothstep(0.0, 0.25, d.y);
@@ -498,7 +510,19 @@ export function start(S0: Scene) {
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-  const sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
+  let sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
+  // a game's clock (farm/sky.ts) moves the sun: the light follows it, and the shadow map is made again each time it
+  // has turned ~0.7° (every few seconds), so the shadows creep round with the day
+  let dusk = 0, sunShadow = sunDir;
+  const skyStep = () => {
+    if (!sky.cycle) return;
+    const L = skyLight(sky.hour);
+    day = dayGoal = L.day; dusk = L.dusk; sunDir = L.light;
+    if (sunDir[0]! * sunShadow[0]! + sunDir[1]! * sunShadow[1]! + sunDir[2]! * sunShadow[2]! < 0.99992) { sunShadow = sunDir; shadowDirty = true; }
+    if ((day > 0.5) !== wasDay) { wasDay = day > 0.5; refresh(); } // (the ☰ menu's skip button says which way it goes)
+  };
+  let wasDay = day > 0.5;
+  const rain = new Rain();
   // the shadow map covers 104 m round the player, and follows when they walk 8 m from its middle
   const center = [0, 0, 0];
   const lightAt = (cx: number, cz: number) => {
@@ -592,6 +616,7 @@ export function start(S0: Scene) {
     lodAt = mode === "walk" ? [player.x, player.z] : [cam.tx, cam.tz];
     updateLod();
     const now = performance.now();
+    skyStep();
     if (Math.hypot(lodAt[0]! - center[0]!, lodAt[1]! - center[2]!) > 8) shadowDirty = true;
     if (lodMoved && now - shadowT > 400) shadowDirty = true; // new rings cast new shadows, at most a few times a second
     if (shadowDirty) {
@@ -617,8 +642,9 @@ export function start(S0: Scene) {
     const common = (prog: WebGLProgram) => {
       gl.useProgram(prog);
       const U = (n: string) => gl.getUniformLocation(prog, n);
-      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (mode === "orbit" ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
-      gl.uniform1f(U("uDay"), day);
+      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (1 + sky.fog * 2 + sky.rain * 1.5) * (mode === "orbit" ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
+      gl.uniform1f(U("uDay"), day); gl.uniform1f(U("uDusk"), dusk);
+      gl.uniform1f(U("uCloud"), sky.cloud); gl.uniform1f(U("uWet"), sky.rain); gl.uniform1f(U("uWind"), sky.wind); gl.uniform1f(U("uFog"), sky.fog);
       gl.uniform1f(U("uFar"), mode === "walk" ? viewFar : 1e6); gl.uniform1f(U("uSeaY"), S.waterY); gl.uniform1f(U("uClear"), S.sea ? S.sea.clear ?? 9 : 0);
       return U;
     };
@@ -856,7 +882,7 @@ export function start(S0: Scene) {
     floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
     if (S.sizes) farmBtn.textContent = `${S.sizes.label} ${Math.round(world.nc * world.CN * world.u)} m`; else farmBtn.style.display = "none";
     depthOut.textContent = `Depth ${thick} (${(thick * world.u * 100).toFixed(0)} cm)`;
-    nightBtn.textContent = dayGoal > 0.5 ? "🌙 Night" : "☀️ Day";
+    nightBtn.textContent = sky.cycle ? (day > 0.5 ? "🌙 Skip to evening" : "☀️ Skip to morning") : dayGoal > 0.5 ? "🌙 Night" : "☀️ Day";
     camBtn.textContent = third ? "👁 1st person" : "👤 3rd person"; camBtn.style.display = mode === "walk" ? "block" : "none";
     document.body.classList.toggle("third", third && mode === "walk");
     rideBtn.style.display = riding && mode === "walk" ? "block" : "none";
@@ -893,7 +919,8 @@ export function start(S0: Scene) {
     }, 30);
   };
   viewBtn.addEventListener("click", (e) => { e.stopPropagation(); mode = mode === "walk" ? "orbit" : "walk"; refresh(); });
-  nightBtn.addEventListener("click", (e) => { e.stopPropagation(); dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); });
+  const dayNight = () => { if (sky.cycle) sky.skip?.(); else dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); };
+  nightBtn.addEventListener("click", (e) => { e.stopPropagation(); dayNight(); });
   rideBtn.addEventListener("click", (e) => { e.stopPropagation(); getOff(); });
   camBtn.addEventListener("click", (e) => { e.stopPropagation(); third = !third; refresh(); });
   for (const b of [nightBtn, rideBtn, camBtn]) b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -913,7 +940,7 @@ export function start(S0: Scene) {
     if (e.code === "KeyV" && builder()) { setTool("sword"); refresh(); }
     if (e.code === "KeyR" && builder()) { setTool("bow"); refresh(); }
     if (e.code === "KeyT") { third = !third; refresh(); }
-    if (e.code === "KeyN") { dayGoal = dayGoal > 0.5 ? 0 : 1; refresh(); }
+    if (e.code === "KeyN") dayNight();
     if (e.code === "KeyG" && mode === "walk") { // get on the nearest bike within 2.5 m, or off the one you ride
       if (riding) getOff();
       else { const b = bikes.find((k) => Math.hypot(k.x - player.x, k.z - player.z) < 2.5); if (b) getOn(b); }
@@ -1103,6 +1130,7 @@ export function start(S0: Scene) {
     if (world.stepDoors(dt)) { setMesh(doorDraw, doorsMesh(world.doors)); doorsMoving = true; }
     else if (doorsMoving) { doorsMoving = false; shadowDirty = true; }
     if (day !== dayGoal) day = dayGoal > day ? Math.min(dayGoal, day + dt / 1.5) : Math.max(dayGoal, day - dt / 1.5);
+    rain.draw(dt, sky, mode === "walk" ? player.yaw : cam.yaw);
     // water: a few cellular steps a frame while anything runs; its mesh at most ~12 times a second
     world.water.update(dt);
     if (world.water.changed && t - waterMeshT > 80) { waterMeshT = t; setMesh(waterDraw, world.waterMesh()); }

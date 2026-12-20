@@ -233,6 +233,12 @@ export class Property {
     for (const b of this.boxes) if (x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && y >= b[1] && y < b[4]) return b[4];
     return null;
   }
+  /** under your own roof (out of the rain and the wind) */
+  inside(x: number, z: number) {
+    const { hx, hz } = homeShape(this.tier), c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw), dx = x - this.at.x, dz = z - this.at.z;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    return Math.abs(lx) < hx && Math.abs(lz) < hz;
+  }
   /** the door: where to stand in front of the house */
   get door() {
     const { hz, doorX } = homeShape(this.tier), c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw), front = hz + 1.2;

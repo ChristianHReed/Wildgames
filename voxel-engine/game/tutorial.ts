@@ -104,7 +104,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "💧", title: "Water and wait",
-    touch: "Plants grow on their own, <b>3× as fast when watered</b>. Buy a <b>🚿 watering can</b> at Carthage town's market (🧺 Shop), fill it at the <b>rain butt</b> by the garden and tap your plants. Picked crops sometimes drop seeds.",
+    touch: "Plants grow on their own, <b>3× as fast when watered</b> (rain waters them too). Buy a <b>🚿 watering can</b> at Carthage town's market (🧺 Shop), fill it at the <b>rain butt</b> by the garden and tap your plants. Picked crops sometimes drop seeds.",
     done: (_w, _m, seen) => seen.has("water") || seen.has("buy-tool"),
   },
   {
@@ -206,7 +206,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🍽", title: "Eat",
-    touch: "The <b>bar at the top left</b> is your hunger. It empties slowly, and when it is empty you can't run. Open the <b>🎒</b> bag (top right) and press <b>Eat</b>.",
+    touch: "The <b>bar at the top left</b> is your hunger. It empties slowly (faster when you are cold or wet), and if it runs out you pass out and the ferryman carries you home, for the fare. Open the <b>🎒</b> bag (top right) and press <b>Eat</b>.",
     glow: "#g-bag",
     done: (_w, _m, seen) => seen.has("eat"),
   },

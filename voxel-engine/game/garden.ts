@@ -209,7 +209,7 @@ export class Garden {
     return n;
   }
   /** rain waters everything (the weather, when it rains) */
-  rain(now: number) { for (const p of this.plants) p.wet = Math.max(p.wet, now + 30); this.dirty = true; }
+  rain(now: number) { for (const p of this.plants) p.wet = Math.max(p.wet, now + 30); }
   /**
    * Can a patch be dug at (x, z)? Open natural ground: not in the sea or on the shore, not steep, not on a quay or
    * a floor (the ground there is the scene's own height), not on top of another spot. Returns the patch's middle

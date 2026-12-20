@@ -61,8 +61,11 @@ export type AnimalInteraction = {
   dropAnimal(x: number, z: number, yaw: number): boolean;
   carryingAnimal(): boolean;
 };
+/** the ferry that carries you home when you pass out (island/chain/voyage.ts): the fare from here (null: this is
+ * the home island), and the passage itself (the world is built afresh for home) */
+export type FerryHome = { homeFare(): number | null; carryHome(c: ExtraCtx): void };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
-export type Extra = { mesh: Float32Array; v: number; update(dt: number, t: number, c: ExtraCtx): void } & Partial<AnimalInteraction>;
+export type Extra = { mesh: Float32Array; v: number; update(dt: number, t: number, c: ExtraCtx): void } & Partial<AnimalInteraction> & Partial<FerryHome>;
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
  * south-west beach with its bow to the south */
