@@ -26,10 +26,11 @@ import { FLEET, classOf, specOf, TRADE_IN, CREW_FEE, type BoatClass } from "./fl
 import { priceAt, crateValue, crateKind, CRATE_FILL, PRESERVED } from "./economy";
 import { Property, DEEDS, marketStall } from "./property";
 import { Decks } from "./deck";
-import { Character, type AvatarState as Av } from "../farm/character";
+import { Character, placeAt, type AvatarState as Av } from "../farm/character";
 import { Stores, HOLDS, count, carryPose, type Box } from "./storage";
 import { OliveGrove } from "./olives";
 import { BOX_SIZE } from "./props";
+import { nearSeat, seatSpot, type SeatSpot } from "./seats";
 
 const SAVE = "cozy-island-1";
 /** the hunger bar empties in 15 minutes */
@@ -67,6 +68,8 @@ class CozyGame implements Game {
   private time = 0;
   private hunger = 80;
   private seated = false;
+  /** sitting on a bench, a stool, a pew or a table's edge, and where you stood before (to stand up there again) */
+  private sitting: { spot: SeatSpot; from: { x: number; y: number; z: number }; armed: boolean } | null = null;
   private landing: number[] | null = null;
   private castTo: [number, number, number] | null = null;
   private scanT = 0; private saveT = 0;
@@ -186,6 +189,7 @@ class CozyGame implements Game {
       olive: () => nearest(this.grove.trees.filter((t) => this.grove.ripe(t, this.time) >= 1)),
       box: (kind) => nearest(this.stores.boxes.filter((b) => !kind || b.kind === kind)),
       carrying: () => !!this.stores.carried,
+      seat: () => nearest(this.seats().map((st) => ({ x: st.p[0]!, z: st.p[2]! }))),
     };
   }
 
@@ -345,6 +349,13 @@ class CozyGame implements Game {
       else o.drift(dt, this.h.world, t, this.wind, this.boats);
     }
     if (!this.seated) { const turn = this.decks.carry(p); p.yaw += turn; }
+    if (this.sitting) { // the move stick or jump gets you up; till then you stay put on the seat
+      // (still holding the stick from walking up to it doesn't count: it must be let go first)
+      const push = Math.hypot(inp.fwd, inp.right) > 0.5 || inp.jump;
+      if (!push && Math.hypot(inp.fwd, inp.right) < 0.2) this.sitting.armed = true;
+      if (this.seated || (push && this.sitting.armed)) this.getUp();
+      else { const sp = this.sitting.spot; p.x = sp.x; p.z = sp.z; p.y = sp.y + 0.82 - 1.6; p.vy = 0; moved = true; }
+    }
     const short = this.seated && b === this.ship && b.crew < (classOf(b.spec.id)?.crew ?? 0);
     if (this.seated) {
       if (short && (inp.fwd > 0.2) && this.ironsT <= 0) { this.ironsT = 4; this.hud.say(`She needs ${classOf(b.spec.id)!.crew} hands to sail: hire them at the market`, 2.4); }
@@ -456,6 +467,10 @@ class CozyGame implements Game {
       b.rowing = true;
       return { ...base, act: "row", frame: s.frame, seatY: s.seatY, oars: { lock: s.lock, phase: this.rowPh, pull: this.rowPull }, tool: undefined };
     }
+    if (this.sitting) {
+      const sp = this.sitting.spot, fx = -Math.sin(sp.yaw), fz = -Math.cos(sp.yaw); // (the hips sit 6 cm behind the frame)
+      return { ...base, act: "sit", frame: placeAt(sp.x + fx * 0.06, sp.y - sp.h, sp.z + fz * 0.06, sp.yaw), seatY: sp.h, speed: 0, tool: undefined };
+    }
     if (this.hud.holding === "push") return { ...base, act: "push", yaw: this.boats[0]!.faceBow, speed: 1.1, tool: undefined };
     const c = this.stores.carried;
     if (c) {
@@ -477,6 +492,9 @@ class CozyGame implements Game {
     return base;
   }
 
+  /** the camera stops short of your house's walls (drawn by the game, so not in the world it looks through) */
+  rayHit(o: readonly number[], d: readonly number[], len: number) { return this.property?.rayHit(o, d, len) ?? null; }
+
   /** the actions for where you are, best first */
   private scan() {
     const p = this.h.player, list: Action[] = [], b = this.boat, f = this.fishing, r = this.boats[0]!;
@@ -489,6 +507,7 @@ class CozyGame implements Game {
       else if (f.state === "idle" && list.length < 2) list.push({ id: "stand", icon: "🧍", label: "Stand up" });
       this.hud.actions(list); return;
     }
+    if (this.sitting) { this.hud.actions([{ id: "get-up", icon: "🧍", label: "Stand up" }]); return; }
     const deck = this.decks.under(p);
     if (f.state === "wait" || f.state === "cast") list.push({ id: "reel-in", icon: "↩️", label: "Reel in" });
     if (f.busy) { this.hud.actions(list); return; }
@@ -529,6 +548,8 @@ class CozyGame implements Game {
     // the place's own job (cook, press, market, pick...) keeps the big button; a box or an animal beside it gets the
     // other one (a box can also be opened with a tap on it), and casting and diving only when nothing else is here
     const out = list.length ? [list[0]!, ...pickups.filter((x) => x.id !== "open-box"), ...list.slice(1)] : pickups;
+    const seat = !deck && out.length < 2 && p.grounded && !p.swimming ? nearSeat(this.seats(), p.x, p.footY, p.z) : null;
+    if (seat) out.push({ id: "sit", icon: "🪑", label: seat.kind === "table" ? "Sit on the table" : "Sit down" });
     if (out.length < 2) { this.castTo = f.aim(p.eye, p.dir, 0.35); if (this.castTo) out.push({ id: "cast", icon: "🎣", label: "Cast" }); }
     if (deck && out.length < 2 && deck.depth() > 1.2) out.push({ id: "dive", icon: "🏊", label: "Dive in" });
     this.hud.actions(out.slice(0, 2));
@@ -553,6 +574,8 @@ class CozyGame implements Game {
       this.fishing.cast(this.castTo, p.eye); this.open(null);
     }
     else if (id === "reel-in") this.fishing.stop();
+    else if (id === "sit") this.sitDown();
+    else if (id === "get-up") this.getUp();
     else if (id === "get-in") {
       const b = this.nearBoat(); if (!b || this.stores.carried) return;
       this.boat = b; this.seated = true; this.tour.event("get-in"); p.yaw = b.faceBow; p.pitch = -0.05; this.open(null);
@@ -611,6 +634,28 @@ class CozyGame implements Game {
       if (c && b?.stow?.(c)) { this.stores.remove(c); buzz([15, 30, 15]); this.tour.event("drop"); this.hud.say(`${HOLDS[c.kind].icon} Loaded aboard`, 1.4); }
       else if (c) this.hud.say("The hold is full", 1.4);
     }
+    this.scanT = 0;
+  }
+  /** every seat on this island: the world's benches, pews, stools and tables, and those in your house */
+  private seats() { return this.property ? [...this.h.world.seats, ...this.property.seats] : this.h.world.seats; }
+  /** sit on the seat within reach, facing the way it is sat on (or from where you stand) */
+  private sitDown() {
+    const p = this.h.player, s = nearSeat(this.seats(), p.x, p.footY, p.z);
+    if (!s || this.seated || this.stores.carried || this.carryingAnimal()) return;
+    const spot = seatSpot(s, p.x, p.z);
+    this.sitting = { spot, from: { x: p.x, y: p.y, z: p.z }, armed: false };
+    this.fishing.stop(); this.open(null);
+    p.yaw = spot.yaw; p.pitch = -0.05; buzz(12); this.tour.event("sit");
+    this.hud.say(this.h.touchy ? "Take a rest · move the stick to stand up" : "Take a rest · move to stand up", 1.8);
+  }
+  /** up off the seat, back where you stood to sit down */
+  private getUp() {
+    const s = this.sitting; if (!s) return;
+    this.sitting = null;
+    if (this.seated) return;
+    const p = this.h.player;
+    p.x = s.from.x; p.y = s.from.y; p.z = s.from.z; p.vy = 0;
+    for (let k = 0; k < 20 && p.stuck(); k++) p.y += 0.05;
     this.scanT = 0;
   }
   /** set the box in your arms down just in front of you: on the ground, a quay, or on another box */
@@ -812,7 +857,7 @@ class CozyGame implements Game {
   }
 
   tap(ndc: [number, number]) {
-    if (this.seated || this.fishing.busy || this.stores.carried || this.carryingAnimal()) return true; // in the boat, while fishing or carrying, taps don't swing tools
+    if (this.seated || this.sitting || this.fishing.busy || this.stores.carried || this.carryingAnimal()) return true; // in the boat, sitting, while fishing or carrying, taps don't swing tools
     const eye = this.h.player.eye, dir = this.h.rayDir(ndc);
     const pl = this.garden.under(eye, dir, this.time);
     if (pl) { this.picked(pl); return true; }

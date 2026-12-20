@@ -99,7 +99,8 @@ export function bench(): Part[] {
   for (const x of [-0.65, 0.5]) t.box(x, 0, -0.18, x + 0.15, 0.4, 0.18, MED.dressedB);
   t.box(-0.8, 0.4, -0.24, 0.8, 0.48, 0.24, MED.dressed);
   cullCovered(t);
-  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+  // no back: sat on from either long side (game/seats.ts)
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit: { seats: [{ p: [0, 0.48, 0], hx: 0.8, hz: 0.24, h: 0.48, kind: "bench" }] } }];
 }
 
 /** a boat's inside at the water line (the hull's inner face), as world triangles: where the sea must not show */

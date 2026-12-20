@@ -5,6 +5,7 @@
  *    viewer draws all doors as one small mesh that is made again only while one swings. While a door is shut
  *    its cells on the world grid are solid (occupancy 3, like any smooth thing), so you can't walk through it;
  *    while it is open they are empty again.
+ *  - Seats: the top of a bench, stool, pew or table, where the player can sit down (game/seats.ts).
  *  - Lights: a lamp's position and the box it lights (a room, or the street in front of a door). The viewer
  *    lights every fragment inside the box from that point (no light leaks through walls: outside the box it
  *    adds nothing), using the few lights nearest the eye.
@@ -30,7 +31,17 @@ export const GLASSES: RGB[] = [GLASS, hex("#2c4a6b")];
 export type DoorSpec = { p: V3; a: V3; n: V3; w: number; h: number; rgb: RGB };
 /** a lamp in its part's space: where the light comes from, the box it lights [x0,y0,z0,x1,y1,z1], how bright */
 export type LightSpec = { p: V3; box: number[]; k: number };
-export type Fit = { doors?: DoorSpec[]; lights?: LightSpec[] };
+/**
+ * Somewhere to sit in its part's space: the middle of the seat's top `p`, its half size along x and z (level, square to
+ * the part), how high the top is above the floor in front of it, and `face` when it is sat on one way only (the
+ * heading of someone sitting on it, the walker's yaw convention: forward is (-sin, -cos)). Without `face` a long seat
+ * (a stone bench) is sat on from either long side, a table from any side, a stool facing wherever you came from.
+ */
+export type SeatKind = "bench" | "stool" | "table" | "pew";
+export type SeatSpec = { p: V3; hx: number; hz: number; h: number; kind: SeatKind; face?: number };
+/** a seat in the world: as SeatSpec, turned by the copy's yaw (its sides run along (c, -s) and (s, c)) */
+export type Seat = { p: number[]; hx: number; hz: number; h: number; kind: SeatKind; yaw: number; face?: number };
+export type Fit = { doors?: DoorSpec[]; lights?: LightSpec[]; seats?: SeatSpec[] };
 
 /** a door in the world: hinge, shut direction, open direction (unit, level), size, how open it is now (0..1) */
 export type Door = { p: number[]; a: number[]; n: number[]; w: number; h: number; tris: number[]; t: number; open: boolean;
