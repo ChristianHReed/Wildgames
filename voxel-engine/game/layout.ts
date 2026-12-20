@@ -7,6 +7,7 @@
 import type { Boat, BoatSpec, Cargo } from "./boat";
 import type { GameHost } from "../farm/scene";
 import type { Market } from "./economy";
+import type { BoxSpot } from "./storage";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 export type Layout = {
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
@@ -27,6 +28,9 @@ export type Layout = {
   extras?: () => Extra[];
   /** the boat you sailed in on from another island (taken once, when the game starts): you are in it, under way */
   arrive?: () => { spec: BoatSpec; speed: number; hold: Cargo[]; crew: number; ship: boolean } | null;
+  /** the crates and barrels the scene sets out (on quays, by doors, in a winery): carryable containers
+   * (game/storage.ts), never still scene kinds */
+  boxes?: () => BoxSpot[];
   /** which island of a chain this is (where your ship is moored is saved by it) */
   isle?: string;
 };

@@ -7,13 +7,14 @@
  *
  * North is -z; the world is 96 m square.
  */
-import { pier, barrel, boat, lowWall, bench } from "../harbour";
+import { pier, boat, lowWall, bench } from "../harbour";
+import { spotsAt, spotsAround } from "../../game/storage";
 import { medHouse, medTower, MED } from "../med-kit";
 import { bush, olive } from "../plants";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
 import type { Mooring } from "../island-scene";
-import { fishRack, netRack, crates, chapel } from "./props";
+import { fishRack, netRack, crates, CRATE_STACK, chapel } from "./props";
 import {
   G, INNER, Flats, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, hex, rect, inR, seg, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
@@ -116,10 +117,9 @@ function kinds() {
   K.add("tower", medTower(), [{ x: end[0], y: QUAY_Y + 0.4, z: end[1], yaw: 0.6 }]);
   K.add("pier", pier(6), JETTIES.map((m) => { const [x, z] = B(m, BAY.r + 0.2); return { x, y: QUAY_Y - 0.05, z, yaw: Math.atan2(-Math.cos(m), -Math.sin(m)) }; }));
   // racks of fish and nets along the quay, barrels and crates by the doors, a bench looking out
-  const racks: Placement[] = [], nets: Placement[] = [], bar: Placement[] = [], cr: Placement[] = [];
+  const racks: Placement[] = [], nets: Placement[] = [];
   for (const d of [-98, -81, -59, -37, -14, 4]) { const m = d * deg, [x, z] = B(m, BAY.r + 5); (d % 2 ? racks : nets).push({ x, y: QUAY_Y, z, yaw: -m + Math.PI / 2 }); }
-  for (const h of HOUSES) { const m = HOUSE_M[h.i]!, [x, z] = B(m + 5.5 * deg, BAY.r + 7.8); bar.push({ x, y: QUAY_Y, z, yaw: h.i }); if (h.i % 2) cr.push({ x: B(m - 6 * deg, BAY.r + 7.5)[0], y: QUAY_Y, z: B(m - 6 * deg, BAY.r + 7.5)[1], yaw: -m }); }
-  K.add("fish-rack", fishRack(65), racks); K.add("net-rack", netRack(66), nets); K.add("barrel", barrel(), bar); K.add("crates", crates(67), cr);
+  K.add("fish-rack", fishRack(65), racks); K.add("net-rack", netRack(66), nets); K.add("crates", crates(67), doorCargo().cr);
   K.add("bench", bench(), [{ x: B(-48 * deg, BAY.r + 1.4)[0], y: QUAY_Y, z: B(-48 * deg, BAY.r + 1.4)[1], yaw: -(-48 * deg) - Math.PI / 2 }]);
   // boats: drawn up on the quay, and moored in the bay (those you can take out: game/boat.ts)
   const paint = [hex("#2f6fa8"), hex("#3b7d5c"), hex("#e0b43c"), hex("#c0452f")];
@@ -148,8 +148,17 @@ export const skerryScene = isleScene({
   floor: 0.1, aoCell: 0.2,
 });
 
+/** by each house's door on the quay: a barrel, and at every other house a heap of cargo (its sacks are a scene
+ * kind, its crates and the barrels are carryable: game/storage.ts) */
+function doorCargo() {
+  const bar: Placement[] = [], cr: Placement[] = [];
+  for (const h of HOUSES) { const m = HOUSE_M[h.i]!, [x, z] = B(m + 5.5 * deg, BAY.r + 7.8); bar.push({ x, y: QUAY_Y, z, yaw: h.i }); if (h.i % 2) cr.push({ x: B(m - 6 * deg, BAY.r + 7.5)[0], y: QUAY_Y, z: B(m - 6 * deg, BAY.r + 7.5)[1], yaw: -m }); }
+  return { bar, cr };
+}
+const skerryBoxes = () => { const { bar, cr } = doorCargo(); return [...spotsAt("barrel", bar), ...cr.flatMap((p) => spotsAround(p, CRATE_STACK))]; };
+
 export const SKERRY_LAYOUT: Layout = {
-  garden: GARDEN, cook: COOK, beach: BEACH, moorings: MOORINGS, harbour: { x: BAY.x, z: BAY.z },
+  garden: GARDEN, cook: COOK, beach: BEACH, moorings: MOORINGS, harbour: { x: BAY.x, z: BAY.z }, boxes: skerryBoxes,
   berth: { x: B(-25 * deg, 8)[0], z: B(-25 * deg, 8)[1], yaw: 25 * deg + Math.PI / 2 },
   market: { x: MARKET[0], z: MARKET[1], yaw: Math.atan2(-Math.cos(-37 * deg), -Math.sin(-37 * deg)), name: "Gull Skerry fish quay", prices: { Fish: 0.8, "Grilled fish": 0.9, Bread: 1.3, Flour: 1.3, Tomato: 1.4, Onion: 1.4, preserved: 1.2, "Olive oil": 1.3 } },
 };

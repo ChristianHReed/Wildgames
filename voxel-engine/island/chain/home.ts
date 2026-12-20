@@ -7,7 +7,8 @@
  * North is -z. The world is 96 m square (half 48); the sea runs on past it.
  */
 import { stonePine, cypress, olive, bush } from "../plants";
-import { pier, barrel, bench, lowWall, outcrop } from "../harbour";
+import { pier, bench, lowWall, outcrop } from "../harbour";
+import { spotsAt } from "../../game/storage";
 import { meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
@@ -107,7 +108,6 @@ function kinds() {
   P.hold(HOUSE.x - 2, HOUSE.z, 9); // (the house itself is the game's: it grows)
   K.add("home-jetty", pier(JETTY.len), [{ x: JETTY.x, y: 0.55, z: JETTY.z, yaw: Math.PI / 2 }]);
   K.add("bench", bench(), [{ x: HOUSE.x + 7.2, y: P.at(HOUSE.x + 7.2, HOUSE.z + 5.4).y, z: HOUSE.z + 5.4, yaw: 0 }]);
-  K.add("barrel", barrel(), [P.at(COOK.x0 - 0.8, COOK.z0 + 0.6), P.at(JETTY.x - 2.2, JETTY.z + 1.4, 0.7)]);
   void hy;
   K.add("net-rack", netRack(43), [P.at(BEACH.x - 5, BEACH.z - 5, 0.4)]);
   P.hold(BEACH.x, BEACH.z, 5); P.hold(BEACH.x - 5, BEACH.z - 5, 2);
@@ -146,8 +146,11 @@ export const homeScene = isleScene({
   floor: 0.1, aoCell: 0.2,
 });
 
+/** the barrels by the kitchen and at the jetty's root (carryable: game/storage.ts) */
+const homeBoxes = () => spotsAt("barrel", [{ x: COOK.x0 - 0.8, y: heightAt(COOK.x0 - 0.8, COOK.z0 + 0.6), z: COOK.z0 + 0.6, yaw: 0 }, { x: JETTY.x - 2.2, y: heightAt(JETTY.x - 2.2, JETTY.z + 1.4), z: JETTY.z + 1.4, yaw: 0.7 }]);
+
 export const HOME_LAYOUT: Layout & { jetty: P2 } = {
-  garden: GARDEN, cook: COOK, beach: BEACH, plot2: PLOT2,
+  garden: GARDEN, cook: COOK, beach: BEACH, plot2: PLOT2, boxes: homeBoxes,
   home: { x: HOUSE.x, z: HOUSE.z, yaw: 0 },
   // your ship's berth: alongside the jetty, bow out to sea
   berth: { x: JETTY.x + 4, z: JETTY.z + 3.4, yaw: 0 },

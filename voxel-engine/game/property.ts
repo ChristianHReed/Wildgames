@@ -7,7 +7,7 @@
  * walker through the same hook as boat decks (game/deck.ts): every wall is a box, and the mesh is made from the
  * same boxes, so what you see is what you bump into.
  */
-import { Tris, hex, rng, type Part } from "../farm/farm-scene";
+import { Tris, hex, type Part } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { put, K } from "./models";
 import { MED, medHouse } from "../island/med-kit";
@@ -168,10 +168,16 @@ export class Property {
   }
 }
 
-/** the market stall on the quay (a scene kind: solid, casts shadows): a counter under a striped awning, crates,
- * barrels and a slate of prices; the counter faces local +z */
+/** the crates and the barrel set out round the market stall (its own space): the game's, so they can be carried */
+export const STALL_BOXES = [
+  { kind: "crate", x: -2.4, z: 0.35, a: Math.PI / 2 }, { kind: "crate", x: -2.4, z: -0.4, a: Math.PI / 2 + 0.1 }, { kind: "crate", x: -2.4, z: 0.35, up: 1, a: Math.PI / 2 - 0.08 },
+  { kind: "barrel", x: 2.35, z: 0.2 },
+] as const;
+
+/** the market stall on the quay (a scene kind: solid, casts shadows): a counter under a striped awning and a slate
+ * of prices (the crates and the barrel beside it are the game's: `STALL_BOXES`); the counter faces local +z */
 export function marketStall(): Part[] {
-  const t = new Tris(2, true), r = rng(907), W = 1.6, D = 0.7;
+  const t = new Tris(2, true), W = 1.6, D = 0.7;
   const AW = hex("#e9e2d0"), AW2 = hex("#c0452f");
   t.box(-W, 0, -D, W, 0.95, D, K.plankB, K.plank); // the counter
   t.box(-W - 0.05, 0.95, -D - 0.05, W + 0.05, 1.0, D + 0.1, K.plank);
@@ -187,9 +193,5 @@ export function marketStall(): Part[] {
   for (let i = 0; i < 9; i++) t.box(-0.3 + (i % 3) * 0.13, 1.0, -0.2 + Math.floor(i / 3) * 0.13, -0.2 + (i % 3) * 0.13, 1.1, -0.1 + Math.floor(i / 3) * 0.13, K.red);
   for (let i = 0; i < 4; i++) t.cylinder("y", 0.5 + i * 0.22, 1.1, 0, 0.07, 0.2, 6, hex("#a9c7c0"), hex("#c9a24a"));
   t.box(1.2, 1.0, -0.1, 1.5, 1.55, -0.06, hex("#2f3436")); t.box(1.18, 1.0, -0.12, 1.52, 1.57, -0.1, K.plankB);
-  for (const [x, z] of [[-2.3, 0.3], [-2.3, -0.5], [2.35, 0.2]] as const) {
-    if (x > 0) { t.cylinder("y", x, 0.4, z, 0.3, 0.8, 8, K.wood, K.plank); continue; }
-    t.box(x - 0.3, 0, z - 0.3, x + 0.3, 0.5 + r() * 0.1, z + 0.3, K.plank, K.plankB);
-  }
   return [{ tris: t.a, solid: true, vol: t.vol, hid: t.hid }];
 }

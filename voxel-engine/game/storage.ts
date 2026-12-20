@@ -17,6 +17,25 @@ import { put } from "./models";
 const SAVE = "cozy-island-stores-1";
 
 export type Box = { id: number; kind: BoxKind; x: number; y: number; z: number; yaw: number; items: Record<string, number> };
+/**
+ * Where a container stands when an island is first visited. Every crate and barrel on an island's quays, by its
+ * doors and in its kitchens is one of these (a scene never draws a still one of its own), so all of them can be
+ * opened and carried. `legacy`: one of the first few (the kitchen's and the press's), which older saves already have.
+ */
+export type BoxSpot = Omit<Box, "id" | "items"> & { items?: Record<string, number>; legacy?: boolean };
+const spotKey = (s: BoxSpot) => `${s.kind}@${s.x.toFixed(1)},${s.z.toFixed(1)},${s.y.toFixed(1)}`;
+
+type At = { x: number; y: number; z: number; yaw: number };
+/** containers of one kind standing at scene placements (feet at the placement's height) */
+export const spotsAt = (kind: BoxKind, at: readonly At[]): BoxSpot[] => at.map((p) => ({ kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw }));
+/**
+ * Containers set out round a placement: each at (x, z) in the placement's own space, `up` boxes high on a stack
+ * (stacked ones sit on the top of the one below), turned by `a` more (the scene kinds' rotation: models.ts `put`).
+ */
+export function spotsAround(at: At, list: readonly { kind: BoxKind; x: number; z: number; up?: number; a?: number }[]): BoxSpot[] {
+  const c = Math.cos(at.yaw), s = Math.sin(at.yaw);
+  return list.map((l) => ({ kind: l.kind, x: at.x + l.x * c + l.z * s, y: at.y + (l.up ?? 0) * BOX_SIZE[l.kind].h, z: at.z - l.x * s + l.z * c, yaw: at.yaw + (l.a ?? 0) }));
+}
 
 /** what each kind is called and holds, and how much */
 export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; takes: string[] }> = {
@@ -43,10 +62,21 @@ export class Stores {
   private fills = new Map<number, { key: string; tris: number[] }>();
   private nextId = 1;
   private key: string;
+  /** the spots whose box has been put in the world already (a box moved or shipped away isn't put back) */
+  private placed = new Set<string>();
 
-  constructor(start: Omit<Box, "id" | "items">[], isle = "home") {
+  constructor(start: BoxSpot[], isle = "home") {
     this.key = `${SAVE}:${isle}`;
-    if (!this.load()) for (const s of start) this.boxes.push({ ...s, id: this.nextId++, items: {} });
+    const old = this.load();
+    // a save from before every crate and barrel could be carried has only the first few: add the rest once
+    if (old === "legacy") for (const s of start) if (s.legacy) this.placed.add(spotKey(s));
+    for (const s of start) {
+      const k = spotKey(s);
+      if (this.placed.has(k)) continue;
+      this.placed.add(k);
+      const { legacy: _l, items, ...at } = s;
+      this.boxes.push({ ...at, id: this.nextId++, items: { ...(items ?? {}) } });
+    }
   }
 
   // ── where things are ──
@@ -56,6 +86,17 @@ export class Stores {
     const s = BOX_SIZE[b.kind], c = Math.cos(b.yaw), sn = Math.sin(b.yaw), dx = x - b.x, dz = z - b.z;
     const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
     return Math.abs(lx) < s.hw + m && Math.abs(lz) < s.hd + m;
+  }
+  /**
+   * The top of a still box at (x, z) when height y is inside it, else null: boxes are solid to the walker (you
+   * walk round a barrel, step up onto a crate; game/deck.ts).
+   */
+  topAt(x: number, y: number, z: number) {
+    for (const b of this.boxes) {
+      if (b === this.carried || y < b.y || y >= this.top(b) || Math.abs(b.x - x) > 0.8 || Math.abs(b.z - z) > 0.8) continue;
+      if (this.over(b, x, z)) return this.top(b);
+    }
+    return null;
   }
   /** the boxes sitting on b */
   onTop(b: Box) { return this.boxes.filter((o) => o !== b && o !== this.carried && Math.abs(o.y - this.top(b)) < 0.03 && this.over(b, o.x, o.z)); }
@@ -168,17 +209,19 @@ export class Stores {
   }
 
   // ── saving ──
-  save() { try { localStorage.setItem(this.key, JSON.stringify({ boxes: this.boxes, carried: this.carried?.id ?? null })); } catch { /* private mode */ } }
-  private load() {
+  save() { try { localStorage.setItem(this.key, JSON.stringify({ boxes: this.boxes, carried: this.carried?.id ?? null, placed: [...this.placed] })); } catch { /* private mode */ } }
+  /** "legacy": a save from before the scenes' crates and barrels were boxes (it has no list of placed spots) */
+  private load(): false | true | "legacy" {
     try {
       let raw = localStorage.getItem(this.key);
       // Keep existing home-island saves; migrate them to the island-scoped key.
       if (!raw && this.key === `${SAVE}:home`) raw = localStorage.getItem(SAVE);
       const s = JSON.parse(raw ?? "null");
-      if (!s?.boxes?.length) return false;
+      if (Array.isArray(s?.placed)) for (const k of s.placed) this.placed.add(k);
+      if (!s?.boxes?.length) return s?.placed ? true : false;
       this.boxes = s.boxes; this.nextId = Math.max(...this.boxes.map((b) => b.id)) + 1;
       // a box that was being carried is set down where it was last left standing (its last resting place)
-      return true;
+      return s.placed ? true : "legacy";
     } catch { return false; }
   }
 }

@@ -121,7 +121,7 @@ Same rule as buildings: real parts, hollow where real ones are hollow.
 - Wheels: radius **0.42 m**, 30 cm wide tyre, rim, brake drum, hub cap. Axles at x = +1.75 (front) and −1.55 (rear); track ±0.8 m.
 - Body of 2 cm panels at ±0.95 m: hood, fenders cut round the wheel arches (arch radius = wheel + 8 cm), nose, grille, lights, bumper.
 - Cab: floor, firewall, back wall round the rear window, doors, pillars, roof (cab from x −0.25 to 1.25, belt line 1.3 m, roof 1.9 m), glass, dash, steering column and wheel (driver on the left), bench seat.
-- Bed: floor, front, tailgate, sides round the wheel arches, wheel wells, rail caps, tail lights, bumper. Cargo as its own small built things (a slatted crate).
+- Bed: floor, front, tailgate, sides round the wheel arches, wheel wells, rail caps, tail lights, bumper. Cargo as its own small built things (a slatted crate). On the islands, crates, barrels and jars are never still scene kinds: they are carryable game boxes (`game/storage.ts`), set out through `Layout.boxes`.
 - Nose points +x, wheels sit on y = 0, centred on the origin.
 
 ## 8. Trees

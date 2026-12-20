@@ -1,6 +1,6 @@
 /**
  * Things the chain's islands need that the town did not: vine rows on a trellis, racks for drying fish and nets,
- * haystacks, a grape-treading vat, a well, rows of vegetables, stacks of crates and sacks, and a stone stair's
+ * haystacks, a grape-treading vat, a well, rows of vegetables, piles of sacks (the crates by them are carryable game boxes), and a stone stair's
  * parapet. Made like the rest of the kit (real parts, a piece list so they break open; foliage colours of their
  * own, listed in VINE_LEAVES so they drift in the wind).
  *
@@ -143,15 +143,15 @@ export function vegRow(seed: number, kind: "cabbage" | "lettuce" | "pumpkin"): P
   return [{ ...part(t, true, true), detail: 0 }];
 }
 
-/** cargo waiting on a quay: crates stacked two high and a pile of sacks */
+/** the crates of a heap of cargo on a quay (in its own space): carryable game boxes (game/storage.ts `spotsAround`) */
+export const CRATE_STACK = [
+  { kind: "crate", x: 0, z: 0, a: 0.08 }, { kind: "crate", x: 0.66, z: 0.05, a: -0.06 }, { kind: "crate", x: 0.05, z: 0.02, up: 1, a: 0.15 },
+  { kind: "crate", x: -0.1, z: 0.7, a: 0.2 },
+] as const;
+/** cargo waiting on a quay: a pile of sacks beside the crates (`CRATE_STACK`, which the game sets out) */
 export function crates(seed: number): Part[] {
   const r = rng(seed), t = new Tris(2, true);
-  const crate = (x: number, y: number, z: number, a: number) => {
-    const c = Math.cos(a), s = Math.sin(a), h = 0.3;
-    t.obox([x, y + h, z], [c, 0, -s], [0, 1, 0], [s, 0, c], [0.3, h, 0.3], PR.crate);
-    for (const k of [-1, 1]) t.obox([x + s * 0.305 * k, y + h, z + c * 0.305 * k], [c, 0, -s], [0, 1, 0], [s, 0, c], [0.31, 0.05, 0.006], PR.crateB);
-  };
-  crate(0, 0, 0, r() * 0.2); crate(0.66, 0, 0.05, r() * 0.2); crate(0.3, 0.6, 0.02, r() * 0.3); crate(-0.1, 0, 0.7, r() * 0.3);
+  for (let k = 0; k < 4; k++) r(); // (the crates' turns, once drawn here: keeps the sacks as they were)
   for (let k = 0; k < 4; k++) t.ellipsoid(1.2 + (k % 2) * 0.5, 0.16 + Math.floor(k / 2) * 0.27, 0.6 + (k % 2) * 0.1, 0.28, 0.16, 0.2, r(), 8, () => (k % 2 ? PR.sack : PR.sackB));
   cullCovered(t);
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];

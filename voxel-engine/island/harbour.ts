@@ -1,5 +1,7 @@
 /**
- * The harbour's built things: a wooden pier on piles, small clinker-style fishing boats, barrels and benches.
+ * The harbour's built things: a wooden pier on piles, small clinker-style fishing boats, barrels and benches
+ * (the barrels you see on the islands are the game's carryable ones: game/props.ts; `barrel` here is kept for other
+ * scenes).
  * Real parts as always (planks, strakes, ribs, staves and hoops), with a piece list so they break open properly.
  * Boats face +x (bow) with the waterline at y = 0; the pier runs out along +z from its root at the quay.
  */
@@ -229,22 +231,16 @@ export function harbourChain(len: number, sag: number): Part[] {
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }
 
+/** the crates of a quay's heap of cargo (in its own space): carryable game boxes (game/storage.ts `spotsAround`) */
+export const CARGO_CRATES = [
+  { kind: "crate", x: -0.5, z: -0.3, a: 0.05 }, { kind: "crate", x: 0.25, z: -0.35, a: -0.1 }, { kind: "crate", x: -0.45, z: -0.3, up: 1, a: 0.12 },
+] as const;
 /**
- * A heap of cargo on a quay or a warehouse floor (~2 x 1.5 m): crates of boards with corner battens, sacks, and
- * amphorae in a rack.
+ * A heap of cargo on a quay or a warehouse floor (~2 x 1.5 m): sacks and amphorae in a rack, beside its crates
+ * (`CARGO_CRATES`, which the game sets out so they can be carried).
  */
 export function cargo(seed: number): Part[] {
   const r = rng(seed), t = new Tris(2, true), sack = hex("#cdb991"), sackB = hex("#bba77c"), clay = hex("#b8693f"), clayB = hex("#a65c36");
-  const crate = (x: number, y: number, z: number, s: number) => {
-    for (const a of [0, 1]) for (let k = 0; k < 4; k++) { // boards on the four sides
-      const f0 = -s / 2 + (k * s) / 4 + 0.008, f1 = f0 + s / 4 - 0.016, c = (k + a) % 2 ? H.deck : H.deckB;
-      for (const sg of [-1, 1]) if (a) t.box(x + f0, y + 0.01, z + sg * s / 2 - 0.02, x + f1, y + s - 0.01, z + sg * s / 2 + 0.02, c);
-        else t.box(x + sg * s / 2 - 0.02, y + 0.01, z + f0, x + sg * s / 2 + 0.02, y + s - 0.01, z + f1, c);
-    }
-    t.box(x - s / 2 + 0.02, y + s - 0.03, z - s / 2 + 0.02, x + s / 2 - 0.02, y + s, z + s / 2 - 0.02, H.deckB); // lid
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) t.box(x + sx * s / 2 - 0.04, y, z + sz * s / 2 - 0.04, x + sx * s / 2 + 0.04, y + s, z + sz * s / 2 + 0.04, H.joist);
-  };
-  crate(-0.5, 0, -0.3, 0.7); crate(0.25, 0, -0.35, 0.6); crate(-0.45, 0.7, -0.3, 0.55);
   for (let k = 0; k < 4; k++) t.ellipsoid(-0.6 + k * 0.38 + r() * 0.05, 0.16, 0.45, 0.2, 0.17, 0.3, r(), 8, (lat) => (lat < 0.5 ? sack : sackB));
   t.ellipsoid(-0.4, 0.45, 0.45, 0.2, 0.15, 0.3, r(), 8, () => sackB);
   // amphorae leaning in a wooden rack

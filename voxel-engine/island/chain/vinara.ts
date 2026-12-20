@@ -9,12 +9,13 @@
  * North is -z; the world is 160 m square (half 80).
  */
 import { stonePine, cypress, olive, bush } from "../plants";
-import { pier, barrel, boat, bench } from "../harbour";
+import { pier, boat, bench } from "../harbour";
+import { spotsAt, spotsAround } from "../../game/storage";
 import { medHouse, medWarehouse, MED } from "../med-kit";
 import { meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
-import { vineRow, treadVat, crates, VINE_LEAVES } from "./props";
+import { vineRow, treadVat, crates, CRATE_STACK, VINE_LEAVES } from "./props";
 import {
   G, INNER, hex, Flats, Paths, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
@@ -137,8 +138,6 @@ function kinds() {
   K.add("winery", medWarehouse({ seed: 82, hx: 6.5, hz: 4.0, plaster: MED.white }), [{ x: WINERY.x, y: wpad.y, z: WINERY.z, yaw: Math.PI }]);
   K.add("vat", treadVat(), [{ x: VAT.x, y: tpad.y, z: VAT.z, yaw: 0 }]);
   for (const [x, z, r] of [[VILLA.x, VILLA.z, 6], [WINERY.x, WINERY.z, 8], [VAT.x, VAT.z, 3]] as const) P.hold(x, z, r);
-  K.add("barrel", barrel(), [P.at(VAT.x + 2.2, VAT.z - 1), P.at(VAT.x + 2.6, VAT.z, 1), P.at(VAT.x + 2.2, VAT.z + 1, 2), P.at(WINERY.x - 7.5, WINERY.z + 2), P.at(WINERY.x - 7.6, WINERY.z + 3, 1),
-    { x: PIER.x + PIER.len - 2, y: 0.55, z: PIER.z + 0.5, yaw: 0 }]);
   K.add("crates", crates(83), [P.at(WINERY.x - 4, WINERY.z - 5.5, 0.4)]);
   K.add("bench", bench(), [P.at(VILLA.x - 2, VILLA.z + 3.6)]);
   // the pier and its T-head, boats
@@ -181,8 +180,19 @@ export const vinaraScene = isleScene({
   orbit: { yaw: 0.6, pitch: 0.7, dist: 170, tx: 0, tz: 0 },
 });
 
+/** the barrels by the treading vat, at the winery door and on the pier's end, and the crates by the winery
+ * (carryable: game/storage.ts) */
+function vinaraBoxes() {
+  const at = (x: number, z: number, yaw = 0) => ({ x, y: heightAt(x, z), z, yaw });
+  return [
+    ...spotsAt("barrel", [at(VAT.x + 2.2, VAT.z - 1), at(VAT.x + 2.6, VAT.z, 1), at(VAT.x + 2.2, VAT.z + 1, 2), at(WINERY.x - 7.5, WINERY.z + 2), at(WINERY.x - 7.6, WINERY.z + 3, 1),
+      { x: PIER.x + PIER.len - 2, y: 0.55, z: PIER.z + 0.5, yaw: 0 }]),
+    ...spotsAround(at(WINERY.x - 4, WINERY.z - 5.5, 0.4), CRATE_STACK),
+  ];
+}
+
 export const VINARA_LAYOUT: Layout = {
-  garden: GARDEN, cook: COOK, beach: BEACH,
+  garden: GARDEN, cook: COOK, beach: BEACH, boxes: vinaraBoxes,
   berth: { x: PIER.x + 8, z: PIER.z + 3.2, yaw: 0 },
   market: { x: MARKET[0], z: MARKET[1], yaw: Math.PI / 2, name: "Vinara pier", prices: { Olives: 0.8, "Olive oil": 0.9, Fish: 1.5, Bread: 1.4, Flour: 1.3, Pizza: 1.3, preserved: 1.8 } },
 };

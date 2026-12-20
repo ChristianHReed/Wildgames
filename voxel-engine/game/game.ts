@@ -24,10 +24,10 @@ export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
 import { FLEET, classOf, specOf, TRADE_IN, CREW_FEE, type BoatClass } from "./fleet";
 import { priceAt, crateValue, crateKind, CRATE_FILL, PRESERVED } from "./economy";
-import { Property, DEEDS, marketStall } from "./property";
+import { Property, DEEDS, marketStall, STALL_BOXES } from "./property";
 import { Decks } from "./deck";
 import { Character, type AvatarState as Av } from "../farm/character";
-import { Stores, HOLDS, count, carryPose, type Box } from "./storage";
+import { Stores, HOLDS, count, carryPose, spotsAround, type Box, type BoxSpot } from "./storage";
 import { OliveGrove } from "./olives";
 import { BOX_SIZE } from "./props";
 
@@ -108,8 +108,8 @@ class CozyGame implements Game {
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
     this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty(), empty(), empty(), empty(), empty()];
     if (layout.home) this.property = new Property(scene, layout.home, layout.jars ?? { x: (layout.cook.x0 + layout.cook.x1) / 2 + 3.2, z: (layout.cook.z0 + layout.cook.z1) / 2, yaw: 0 });
-    this.decks = new Decks(() => this.boats, this.property);
     this.stores = new Stores(startBoxes(scene, layout), layout.isle ?? "home");
+    this.decks = new Decks(() => this.boats, this.property, this.stores);
     this.grove = new OliveGrove(layout.olives ?? []);
     const self = this;
     this.ctx = {
@@ -835,16 +835,20 @@ const STATION_ICON: Record<Spot["at"], string> = { quern: "🌾", oven: "🔥", 
 const STATION_VERB: Record<Spot["at"], string> = { quern: "Grind", oven: "Bake", pot: "Cook", press: "Press", jars: "Preserve" };
 
 /**
- * The containers you start with: two crates (one stacked on the other) and a barrel by the outdoor kitchen, and two
- * oil jars beside the olive press. Kept flat by the layout's plots.
+ * The containers on this island when you first come: two crates (one stacked on the other) and a barrel by the
+ * outdoor kitchen, two oil jars beside the olive press (kept flat by the layout's plots), the crates and the barrel
+ * round the market stall, and every crate and barrel the island's scene sets out on its quays and by its doors
+ * (`layout.boxes`). All of them can be opened and carried.
  */
-function startBoxes(scene: Scene, layout: Layout): Omit<Box, "id" | "items">[] {
-  const c = layout.cook, at = (kind: Box["kind"], x: number, z: number, yaw = 0, up = 0) => ({ kind, x, y: scene.heightAt(x, z) + up, z, yaw });
+function startBoxes(scene: Scene, layout: Layout): BoxSpot[] {
+  const c = layout.cook, at = (kind: Box["kind"], x: number, z: number, yaw = 0, up = 0): BoxSpot => ({ kind, x, y: scene.heightAt(x, z) + up, z, yaw, legacy: true });
   const list = [
     at("crate", c.x0 + 0.45, c.z1 - 0.4, 0.1), at("crate", c.x0 + 0.45, c.z1 - 0.4, 0.1, BOX_SIZE.crate.h),
     at("barrel", c.x0 + 0.4, c.z1 - 1.25),
   ];
   const pr = layout.press;
   if (pr) list.push(at("jar", pr.x1 - 0.35, pr.z1 - 0.35), at("jar", pr.x1 - 0.85, pr.z1 - 0.3));
-  return list;
+  const m = layout.market;
+  if (m) list.push(...spotsAround({ x: m.x, y: scene.heightAt(m.x, m.z), z: m.z, yaw: m.yaw ?? 0 }, STALL_BOXES));
+  return [...list, ...(layout.boxes?.() ?? [])];
 }

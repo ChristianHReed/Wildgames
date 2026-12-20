@@ -12,12 +12,13 @@
  * North is -z; the world is 192 m square (half 96).
  */
 import { stonePine, cypress, olive, bush } from "../plants";
-import { pier, barrel, boat, lowWall, bench } from "../harbour";
+import { pier, boat, lowWall, bench } from "../harbour";
+import { spotsAt, spotsAround } from "../../game/storage";
 import { medHouse, medWarehouse, medWindmill, MED } from "../med-kit";
 import { wheatPatch, meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
-import { haystack, well, vegRow, crates, parapet } from "./props";
+import { haystack, well, vegRow, crates, CRATE_STACK, parapet } from "./props";
 import {
   G, INNER, hex, Flats, Paths, Stair, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, rect, inR, out, disc, inRect, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
@@ -152,7 +153,6 @@ function kinds() {
   K.add("haystack", haystack(75), [P.at(BARN.x + 7, BARN.z - 5), P.at(BARN.x + 8, BARN.z + 1), P.at(BARN.x + 6.5, BARN.z + 6.5)]);
   for (const [x, z, r] of [[HOUSE.x, HOUSE.z, 6], [BARN.x, BARN.z, 8], [MILL.x, MILL.z, 4], [WELL.x, WELL.z, 2], [FOLD.x, FOLD.z, 4], [BARN.x + 7, BARN.z, 6]] as const) P.hold(x, z, r);
   K.add("bench", bench(), [P.at(HOUSE.x + 2.5, HOUSE.z + 3.8)]);
-  K.add("barrel", barrel(), [P.at(BARN.x - 4.8, BARN.z + 2), P.at(BARN.x - 4.6, BARN.z + 2.8, 1), P.at(HOUSE.x - 3.2, HOUSE.z + 3.4)]);
   // the quay below: a jetty out into the cove, cargo, a boat drawn up
   K.add("pier", pier(6), [{ x: 6, y: QUAY_Y - 0.05, z: QUAY.z1 - 0.2, yaw: 0 }]);
   K.add("crates", crates(76), [{ x: -11, y: QUAY_Y, z: 58.6, yaw: 1.2 }]);
@@ -216,8 +216,17 @@ export const highfieldScene = isleScene({
   orbit: { yaw: 0.3, pitch: 0.7, dist: 200, tx: 0, tz: 6 },
 });
 
+/** the barrels by the barn and the house, and the crates on the quay (carryable: game/storage.ts) */
+function highfieldBoxes() {
+  const at = (x: number, z: number, yaw = 0) => ({ x, y: heightAt(x, z), z, yaw });
+  return [
+    ...spotsAt("barrel", [at(BARN.x - 4.8, BARN.z + 2), at(BARN.x - 4.6, BARN.z + 2.8, 1), at(HOUSE.x - 3.2, HOUSE.z + 3.4)]),
+    ...spotsAround({ x: -11, y: QUAY_Y, z: 58.6, yaw: 1.2 }, CRATE_STACK),
+  ];
+}
+
 export const HIGHFIELD_LAYOUT: Layout = {
-  garden: GARDEN, cook: COOK, beach: BEACH, wheat: WHEAT,
+  garden: GARDEN, cook: COOK, beach: BEACH, wheat: WHEAT, boxes: highfieldBoxes,
   berth: { x: -3, z: 64.5, yaw: 0 },
   market: { x: MARKET[0], z: MARKET[1], yaw: 0, name: "Highfield quay", prices: { Wheat: 0.7, Flour: 0.8, Bread: 0.9, Tomato: 0.8, Onion: 0.8, Fish: 1.4, "Fish stew": 1.3, preserved: 1.7, "Olive oil": 1.4 } },
 };
