@@ -106,7 +106,7 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 /* ── the sheet from the bottom: bag, kitchen, market, boxes ── */
 #g-panel{position:fixed;left:50%;bottom:calc(8px + var(--sb));transform:translateX(-50%);width:min(560px,calc(100vw - 16px - var(--sl) - var(--sr)));box-sizing:border-box;max-height:62vh;overflow:auto;background:rgba(250,247,239,.97);color:#2a2018;border:1px solid rgba(255,255,255,.72);border-radius:22px;box-shadow:0 16px 48px rgba(0,0,0,.32);display:none;font:15px system-ui,sans-serif;padding:0 14px 12px;overscroll-behavior:contain;z-index:10}
 #g-panel.on{display:block}
-#g-panel h3{position:sticky;top:0;margin:0 -14px 4px;padding:12px 14px 10px;background:rgba(250,247,239,.98);border-bottom:1px solid rgba(42,32,24,.08);font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:8px;z-index:1}
+#g-panel h3{position:sticky;top:0;margin:0 -14px 4px;padding:12px 14px 10px;background:#faf7ef;border-bottom:1px solid rgba(42,32,24,.08);font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:8px;z-index:1}
 #g-panel h3 button{flex:none;width:36px;height:36px;padding:0;border-radius:50%;background:#e9e3d8;color:#4a4238;font-size:16px}
 #g-panel .tabs{display:flex;gap:6px;overflow-x:auto;margin:6px 0 4px;padding-bottom:2px}
 #g-panel .tabs button{flex:none;padding:8px 12px;border-radius:999px;background:#ece5d6;color:#4a4238;font:700 13px system-ui,sans-serif}
@@ -119,8 +119,53 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 .g-row button:disabled{background:#cfc5b2;color:#fff}
 .g-row button:not(:disabled):active{transform:scale(.97);filter:brightness(.92)}
 @media(max-width:400px){.g-row{gap:8px}.g-row .ic{width:28px;font-size:24px}.g-row button{min-width:64px;padding:10px;font-size:14px}}
+/* ── the upgrade path: where you are, what's next, what each step opens up ── */
+#g-coins{pointer-events:auto;cursor:pointer;position:relative;overflow:hidden;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#g-coins small{font-weight:600;font-size:12px;opacity:.8}
+#g-coins i{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}
+#g-coins i:empty{display:none}
+#g-coins i u{display:block;height:100%;background:#ffd24a;transition:width .4s}
+#g-coins.ready{border-color:#ffd24a;box-shadow:0 0 0 2px rgba(255,210,74,.45),var(--g-shadow)}
+#g-coins.ready i u{background:#7be07b}
+.p-sum{display:flex;gap:12px;align-items:center;margin:8px 0 6px;padding:12px;border-radius:16px;background:#28624d;color:#fff}
+.p-sum .big{font-size:38px;line-height:1}
+.p-sum .tx{flex:1;min-width:0}.p-sum .tx b{display:block;font-size:16px}.p-sum .tx small{display:block;opacity:.85;font-size:12.5px;margin-top:2px}
+.p-bar{height:8px;border-radius:4px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:7px}
+.p-bar u{display:block;height:100%;background:#ffd24a;border-radius:4px}
+.p-ch{display:flex;align-items:center;gap:9px;margin:14px 0 4px}
+.p-ch .n{flex:none;width:26px;height:26px;border-radius:50%;background:#ece5d6;color:#4a4238;font:800 13px/26px system-ui,sans-serif;text-align:center}
+.p-ch.done .n{background:#28624d;color:#fff}.p-ch.now .n{background:#f0b44a;color:#2a1a08}
+.p-ch .t{flex:1;font-weight:750;font-size:15px}.p-ch .t small{display:block;font-weight:500;font-size:12.5px;color:#7a6a58}
+.p-st{position:relative;margin-left:12px;padding:10px 10px 10px 26px;border-left:3px solid #e3dbc9}
+.p-st::before{content:"";position:absolute;left:-9px;top:16px;width:15px;height:15px;border-radius:50%;background:#fff;border:3px solid #cfc5b2;box-sizing:border-box}
+.p-st.own::before{background:#28624d;border-color:#28624d}.p-st.own{border-left-color:#28624d}
+.p-st.next::before{background:#f0b44a;border-color:#f0b44a;box-shadow:0 0 0 4px rgba(240,180,74,.3)}
+.p-st .hd{display:flex;align-items:center;gap:9px}
+.p-st .ic{font-size:26px;width:32px;text-align:center;flex:none}
+.p-st .nm{flex:1;min-width:0;font-weight:700}.p-st .nm small{display:block;font-weight:600;color:#7a6a58;font-size:12.5px;margin-top:1px}
+.p-st.own .nm small{color:#28624d}
+.p-st button{flex:none;min-width:76px;padding:11px 12px;border-radius:12px;background:#28624d;color:#fff;font:700 15px system-ui,sans-serif}
+.p-st button:disabled{background:#cfc5b2;color:#fff;font-size:13px}
+.p-st button:not(:disabled):active{transform:scale(.97);filter:brightness(.92)}
+.p-st ul{margin:6px 0 0 41px;padding:0;list-style:none;font-size:13px;color:#4a4238;line-height:1.4}
+.p-st ul li::before{content:"✦ ";color:#c9a24a}
+.p-st .where{margin:5px 0 0 41px;font-size:12px;color:#7a6a58}
+.p-st .go{margin:7px 0 0 41px;height:6px;border-radius:3px;background:#ece5d6;overflow:hidden}.p-st .go u{display:block;height:100%;background:#f0b44a}
+.p-st.next{background:#fff6df;border-radius:0 14px 14px 0}
+.p-st.own ul,.p-st.own .where,.p-st.locked ul{display:none}
+.p-st.locked{opacity:.6}
+.p-end{text-align:center;padding:16px 8px 6px;color:#7a6a58;font-size:13px}
+@media(max-width:400px){.p-st{padding-left:20px}.p-st ul,.p-st .where,.p-st .go{margin-left:0}.p-st button{min-width:64px;padding:10px;font-size:14px}}
 @media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch{transition:none}}
 `;
+
+/** what the upgrade path panel shows (game/progress.ts works it out) */
+export type PathView = {
+  now: number; coins: number; share: number;
+  next: { icon: string; name: string; cost: number } | null;
+  chapters: { icon: string; title: string; blurb: string; state: "done" | "now" | "later";
+    steps: { icon: string; name: string; cost: number; state: "own" | "next" | "open" | "locked"; note: string; unlocks: string[]; where: string; btn: string; ok: boolean; go: () => void }[] }[];
+};
 
 export type Action = { id: string; icon: string; label: string; hold?: boolean };
 
@@ -143,6 +188,9 @@ export class Hud {
     const top = mk("g-top");
     top.append(mk("g-hunger", "div", "🍽 <i><b style='width:100%'></b></i>"), mk("g-coins", "div", "🪙 0"));
     for (const id of ["g-hunger", "g-coins"]) this.el[id]!.classList.add("g-glass");
+    const coins = this.el["g-coins"]!; coins.setAttribute("role", "button"); coins.setAttribute("aria-label", "Upgrades");
+    coins.addEventListener("pointerdown", (e) => e.stopPropagation());
+    coins.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onCoins(); });
     mk("g-jobs");
     mk("g-say").classList.add("g-glass");
     mk("g-catch");
@@ -237,12 +285,23 @@ export class Hud {
     const h = this.el["g-hunger"]!; (h.querySelector("b") as HTMLElement).style.width = `${Math.max(0, Math.min(100, v))}%`;
     h.classList.toggle("low", v < 25);
   }
-  /** the purse */
+  private goalAt: { icon: string; cost: number } | null = null; private purse = 0;
+  /** the purse, and how far it is toward the next upgrade (the bar under it; tap it for the upgrade path) */
   coins(n: number) {
-    const c = this.el["g-coins"]!, t = `🪙 ${Math.floor(n)}`;
-    if (c.textContent === t) return;
-    c.textContent = t; c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop");
+    const c = this.el["g-coins"]!, g = this.goalAt, have = Math.floor(n);
+    const t = `🪙 ${have}` + (g ? `<small> / ${g.cost} ${g.icon}</small><i><u style="width:${Math.min(100, (100 * have) / Math.max(1, g.cost)).toFixed(1)}%"></u></i>` : "");
+    if (c.innerHTML === t) return;
+    const up = have > this.purse; this.purse = have;
+    c.innerHTML = t; c.classList.toggle("ready", !!g && have >= g.cost);
+    if (up) { c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
   }
+  /** the next upgrade to save for (null: nothing left to buy) */
+  goal(g: { icon: string; cost: number } | null) {
+    if (g?.icon === this.goalAt?.icon && g?.cost === this.goalAt?.cost) return;
+    this.goalAt = g; this.coins(this.purse);
+  }
+  /** the coins were tapped */
+  onCoins: () => void = () => {};
   jobs(list: { icon: string; name: string; left: number }[]) {
     const html = list.map((j) => `<span>${j.icon} ${j.name} ${Math.ceil(j.left)}s</span>`).join("");
     if (this.el["g-jobs"]!.innerHTML !== html) this.el["g-jobs"]!.innerHTML = html;
@@ -308,19 +367,8 @@ export class Hud {
   panel(title: string, rows: { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void }[] | null, tabs?: { label: string; on: boolean; go: () => void }[]) {
     const p = this.el["g-panel"]!;
     if (!rows) { p.classList.remove("on"); return; }
-    const key = title.replace(/[\d,]+/g, ""), keep = p.classList.contains("on") && p.dataset.key === key ? p.scrollTop : 0;
-    p.dataset.key = key;
-    p.innerHTML = `<h3><span>${title}</span><button aria-label="Close">✕</button></h3>` + (rows.length ? "" : "<div class='g-row'>Nothing here yet. Fish, pick and harvest to fill your bag.</div>");
-    (p.querySelector("h3 button") as HTMLElement).addEventListener("click", (e) => { e.stopPropagation(); p.classList.remove("on"); this.onClose(); });
-    if (tabs?.length) {
-      const t = document.createElement("div"); t.className = "tabs";
-      for (const tb of tabs) {
-        const b = document.createElement("button"); b.textContent = tb.label; if (tb.on) b.className = "on";
-        b.addEventListener("click", (e) => { e.stopPropagation(); tb.go(); });
-        t.appendChild(b);
-      }
-      p.insertBefore(t, p.children[1] ?? null);
-    }
+    const keep = this.frame(title, tabs);
+    if (!rows.length) p.insertAdjacentHTML("beforeend", "<div class='g-row'>Nothing here yet. Fish, pick and harvest to fill your bag.</div>");
     for (const r of rows) {
       const d = document.createElement("div"); d.className = "g-row";
       d.innerHTML = `<div class="ic">${r.icon}</div><div class="nm">${r.name}<small>${r.sub}</small></div>`;
@@ -331,6 +379,58 @@ export class Hud {
       }
       p.appendChild(d);
     }
+    p.classList.add("on"); p.scrollTop = keep;
+  }
+  /** the panel's title bar and tabs, emptied; returns the scroll to keep (the same panel, redrawn, stays put) */
+  private frame(title: string, tabs?: { label: string; on: boolean; go: () => void }[]) {
+    const p = this.el["g-panel"]!;
+    const key = title.replace(/[\d,]+/g, ""), keep = p.classList.contains("on") && p.dataset.key === key ? p.scrollTop : 0;
+    p.dataset.key = key;
+    p.innerHTML = `<h3><span>${title}</span><button aria-label="Close">✕</button></h3>`;
+    (p.querySelector("h3 button") as HTMLElement).addEventListener("click", (e) => { e.stopPropagation(); p.classList.remove("on"); this.onClose(); });
+    if (tabs?.length) {
+      const t = document.createElement("div"); t.className = "tabs";
+      for (const tb of tabs) {
+        const b = document.createElement("button"); b.textContent = tb.label; if (tb.on) b.className = "on";
+        b.addEventListener("click", (e) => { e.stopPropagation(); tb.go(); });
+        t.appendChild(b);
+      }
+      p.appendChild(t);
+    }
+    return keep;
+  }
+  /**
+   * The upgrade path: a card with the chapter you are in and the next goal, then every chapter with its steps on a
+   * line (done, next, open, locked), what each opens up, where it's bought and a Buy button when you are there.
+   */
+  path(title: string, v: PathView, tabs?: { label: string; on: boolean; go: () => void }[]) {
+    const p = this.el["g-panel"]!, keep = this.frame(title, tabs);
+    const sum = document.createElement("div"); sum.className = "p-sum";
+    const n = v.next;
+    sum.innerHTML = `<div class="big">${v.chapters[v.now]!.icon}</div><div class="tx"><b>Chapter ${v.now + 1} of ${v.chapters.length} · ${v.chapters[v.now]!.title}</b>`
+      + `<small>${n ? `Next: ${n.icon} ${n.name} · ${n.cost <= v.coins ? "you can afford it!" : `${n.cost - v.coins} 🪙 to go`}` : "Every upgrade is yours ✨"}</small>`
+      + `<div class="p-bar"><u style="width:${(v.share * 100).toFixed(1)}%"></u></div></div>`;
+    p.appendChild(sum);
+    v.chapters.forEach((c, i) => {
+      const h = document.createElement("div"); h.className = `p-ch ${c.state}`;
+      h.innerHTML = `<div class="n">${c.state === "done" ? "✓" : i + 1}</div><div class="t">${c.icon} ${c.title}<small>${c.blurb}</small></div>`;
+      p.appendChild(h);
+      for (const st of c.steps) {
+        const d = document.createElement("div"); d.className = `p-st ${st.state}`;
+        const sub = st.state === "own" ? "✓ Yours" : st.state === "locked" ? `🔒 ${st.note}` : `${st.cost} 🪙${st.note ? ` · ${st.note}` : ""}`;
+        d.innerHTML = `<div class="hd"><div class="ic">${st.icon}</div><div class="nm">${st.name}<small>${sub}</small></div></div>`
+          + `<ul>${st.unlocks.map((u) => `<li>${u}</li>`).join("")}</ul>`
+          + (st.state === "next" || st.state === "open" ? `<div class="where">📍 ${st.where}</div>` : "")
+          + (st.state === "next" && st.cost > v.coins ? `<div class="go"><u style="width:${((100 * v.coins) / Math.max(1, st.cost)).toFixed(1)}%"></u></div>` : "");
+        if (st.btn) {
+          const b = document.createElement("button"); b.textContent = st.btn; b.disabled = !st.ok;
+          b.addEventListener("click", (e) => { e.stopPropagation(); st.go(); });
+          d.querySelector(".hd")!.appendChild(b);
+        }
+        p.appendChild(d);
+      }
+    });
+    p.insertAdjacentHTML("beforeend", `<div class="p-end">Sell fish, food and jars at a market to earn coins. Tap 🪙 any time to see this.</div>`);
     p.classList.add("on"); p.scrollTop = keep;
   }
   get panelOpen() { return this.el["g-panel"]!.classList.contains("on"); }
