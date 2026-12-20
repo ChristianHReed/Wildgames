@@ -11,6 +11,7 @@ import { Tris, hex, type Part } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { put, K } from "./models";
 import { MED, medHouse } from "../island/med-kit";
+import type { Seat } from "../farm/fittings";
 
 export type Deed = { id: string; name: string; icon: string; blurb: string; price: number; needs?: string };
 export const DEEDS: Deed[] = [
@@ -104,7 +105,7 @@ export function home(tier: number) {
     t.box(x1 - 0.07, y, z0 - 0.07, x1 + 0.07, y + 0.12, z1 + 0.07, MED.beam);
     for (let x = x0; x < x1; x += 0.45) t.box(x, y + 0.12, z0, x + 0.3, y + 0.18, z1, (Math.round(x * 7) & 1) ? MED.potLeaf : MED.shGreen);
   }
-  return { tris: t.a, walls, bounds: { x0: -hx - 0.3, x1: tier >= 2 ? hx + 2.3 : hx + 0.3, z0: -hz - 0.3, z1: hz + 0.3 } };
+  return { tris: t.a, walls, seats: part.fit?.seats ?? [], bounds: { x0: -hx - 0.3, x1: tier >= 2 ? hx + 2.3 : hx + 0.3, z0: -hz - 0.3, z1: hz + 0.3 } };
 }
 
 /** a garden bed's soil and boards for the second plot (drawn: the first plot's beds are scene kinds) */
@@ -135,6 +136,8 @@ export class Property {
   owned = new Set<string>();
   mesh = new Float32Array(0); v = 0;
   boxes: WorldBox[] = [];
+  /** the table, benches and stool inside the house, to sit on (game/seats.ts) */
+  seats: Seat[] = [];
   floorY = 0;
   constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }) {}
   get tier() { return this.owned.has("farmhouse") ? 3 : this.owned.has("cottage") ? 2 : 1; }
@@ -152,9 +155,27 @@ export class Property {
     t.box(h.bounds.x0, lo - 0.3 - y, h.bounds.z0, h.bounds.x1, 0.15, h.bounds.z1, MED.base, MED.base);
     put(t.a, x, y, z, yaw, out); put(h.tris, x, y, z, yaw, out);
     this.boxes = placeBoxes(h.walls, x, y, z, yaw);
+    const c = Math.cos(yaw), sn = Math.sin(yaw);
+    this.seats = h.seats.map((st) => ({ p: [x + st.p[0] * c + st.p[2] * sn, y + st.p[1], z - st.p[0] * sn + st.p[2] * c], hx: st.hx, hz: st.hz, h: st.h, kind: st.kind, yaw, face: st.face === undefined ? undefined : st.face + yaw }));
     this.boxes.push(...placeBoxes([[h.bounds.x0, lo - 0.3 - y, h.bounds.z0, h.bounds.x1, 0.15, h.bounds.z1]], x, y, z, yaw));
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
     this.mesh = new Float32Array(out); this.v++;
+  }
+  /** how far along a ray (o, unit d, up to len) it first enters one of the walls, or null (the camera, game.ts rayHit) */
+  rayHit(o: readonly number[], d: readonly number[], len: number) {
+    let best: number | null = null;
+    for (const b of this.boxes) {
+      let t0 = 0, t1 = len;
+      for (let k = 0; k < 3 && t0 <= t1; k++) {
+        const lo = b[k]!, hi = b[k + 3]!, ok = o[k]!, dk = d[k]!;
+        if (Math.abs(dk) < 1e-9) { if (ok < lo || ok > hi) t0 = Infinity; continue; }
+        let a = (lo - ok) / dk, c = (hi - ok) / dk;
+        if (a > c) [a, c] = [c, a];
+        t0 = Math.max(t0, a); t1 = Math.min(t1, c);
+      }
+      if (t0 <= t1 && t0 > 0 && (best === null || t0 < best)) best = t0;
+    }
+    return best;
   }
   /** inside a wall: the wall's top, else null */
   topAt(x: number, y: number, z: number) {

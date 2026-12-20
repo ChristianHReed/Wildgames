@@ -12,7 +12,7 @@ import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 import { Field } from "./stalks";
 import { coarseMesh, meanArea, stalkLines } from "./lod";
-import { leafTris, rayDoor, SWING_S, type Door, type Light } from "./fittings";
+import { leafTris, rayDoor, SWING_S, type Door, type Light, type Seat } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
 const cropLines = new WeakMap<Part, Float32Array>();
 
@@ -121,6 +121,8 @@ export class World {
   /** doors that open and close, and lamps (see fittings.ts), where every copy of a part that has them stands */
   doors: Door[] = [];
   lights: Light[] = [];
+  /** benches, stools, pews and tables to sit on (game/seats.ts), where every copy of a part that has them stands */
+  seats: Seat[] = [];
 
   /** natural ground drawn with slopes, corners and bevels (Scene.slopes; ?slopes=0 turns them off) */
   readonly slopes: boolean = SCENE.slopes !== false && !(typeof location !== "undefined" && new URLSearchParams(location.search).get("slopes") === "0");
@@ -819,6 +821,8 @@ export class World {
       for (const x of [b[0]!, b[3]!]) for (const z of [b[2]!, b[5]!]) { const q = P([x, 0, z]); xs.push(q[0]!); zs.push(q[2]!); }
       this.lights.push({ p: P(l.p), k: l.k, box: [Math.min(...xs), at.y + b[1]! * sc, Math.min(...zs), Math.max(...xs), at.y + b[4]! * sc, Math.max(...zs)] });
     }
+    for (const s of part.fit!.seats ?? [])
+      this.seats.push({ p: P(s.p), hx: s.hx * sc, hz: s.hz * sc, h: s.h * sc, kind: s.kind, yaw: at.yaw, face: s.face === undefined ? undefined : s.face + at.yaw });
   }
   /** a shut door's leaf fills its cells (solid smooth, 3), so it can't be walked through */
   private shut(d: Door) {
