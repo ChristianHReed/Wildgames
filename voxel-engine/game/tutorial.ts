@@ -186,7 +186,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🍽", title: "Eat",
-    touch: "The <b>bar at the top</b> is your hunger. It empties slowly, and when it is empty you can't run. Open the <b>🎒 Bag</b> and press <b>Eat</b>.",
+    touch: "The <b>bar at the top left</b> is your hunger. It empties slowly, and when it is empty you can't run. Open the <b>🎒</b> bag (top right) and press <b>Eat</b>.",
     glow: "#g-bag",
     done: (_w, _m, seen) => seen.has("eat"),
   },
@@ -277,7 +277,7 @@ export class Tour {
     card.addEventListener("pointerdown", stop);
     card.querySelector(".hd")!.addEventListener("click", (e) => { stop(e); card.classList.toggle("min"); this.fit(); });
     card.querySelector(".skip")!.addEventListener("click", (e) => { stop(e); this.next(); });
-    card.querySelector(".end")!.addEventListener("click", (e) => { stop(e); this.end("The tour is over. Tap ❓ to take it again any time", 3); });
+    card.querySelector(".end")!.addEventListener("click", (e) => { stop(e); this.end("The tour is over. It is in the ☰ menu any time", 3); });
     const q = document.createElement("button"); q.id = "g-tour"; q.textContent = "❓ Tour";
     q.addEventListener("pointerdown", stop);
     q.addEventListener("click", (e) => { stop(e); this.onMenu(); });
@@ -305,7 +305,7 @@ export class Tour {
       <button class="yes">Show me around</button><button class="no">I'll explore on my own</button></div>`;
     for (const ev of ["pointerdown", "pointermove", "pointerup", "touchstart", "wheel"]) a.addEventListener(ev, (e) => e.stopPropagation());
     a.querySelector(".yes")!.addEventListener("click", () => { a.remove(); this.go(0); });
-    a.querySelector(".no")!.addEventListener("click", () => { a.remove(); this.end("Have fun! Tap ❓ Tour if you want it later", 3); });
+    a.querySelector(".no")!.addEventListener("click", () => { a.remove(); this.end("Have fun! The tour is in the ☰ menu if you want it later", 3); });
     document.body.appendChild(a);
   }
 
@@ -328,7 +328,7 @@ export class Tour {
   }
   private next() {
     if (this.step + 1 < STEPS.length) this.go(this.step + 1);
-    else this.end("That's the whole loop 🎉 Tap ❓ Tour to see any step again", 3.5);
+    else this.end("That's the whole loop 🎉 The tour is in the ☰ menu to see any step again", 3.5);
   }
   end(msg?: string, secs = 3) {
     this.step = -1; this.card.className = ""; this.glow(null);

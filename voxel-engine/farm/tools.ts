@@ -26,6 +26,8 @@ const U = 0.01;
  * otherwise (the player character's body uses 2 cm) */
 export class Carver {
   private cells = new Map<number, number>();
+  /** how many cells are filled (0: nothing to mesh) */
+  get size() { return this.cells.size; }
   constructor(readonly u = U) {}
   private key = (i: number, j: number, k: number) => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
   cell(i: number, j: number, k: number, c: RGB) { this.cells.set(this.key(i, j, k), encode(c[0], c[1], c[2], STEPS)); }

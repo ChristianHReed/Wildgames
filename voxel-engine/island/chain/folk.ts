@@ -63,6 +63,7 @@ export const LOOKS = {
 type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[] };
 const PERSON_PARTS = new WeakMap<Look, Parts>();
 function partMesh(v: Carver): number[] {
+  if (!v.size) return []; // (an empty part, such as the skirt on a figure in trousers: nothing to mesh)
   const mesh = v.mesh(), tris: number[] = [];
   for (let i = 0; i < mesh.length; i += 7) tris.push(mesh[i]!, mesh[i + 1]!, mesh[i + 2]!, mesh[i + 3]!, mesh[i + 4]!, mesh[i + 5]!);
   return tris;

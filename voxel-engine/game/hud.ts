@@ -7,79 +7,118 @@
 import type { Grade } from "./fishing";
 
 const CSS = `
-#g-hunger{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;align-items:center;gap:6px;font:600 13px system-ui,sans-serif;color:#fff;background:#0008;padding:5px 10px;border-radius:14px;pointer-events:none}
-#g-hunger i{display:block;width:110px;height:9px;border-radius:5px;background:#fff3;overflow:hidden}
-#g-hunger b{display:block;height:100%;background:linear-gradient(90deg,#f0a04a,#f5d16a);border-radius:5px;transition:width .4s}
-#g-hunger.low b{background:#e5533b}#g-hunger.low{animation:gpulse 1.2s infinite}
-#help{top:calc(76px + env(safe-area-inset-top,0px))!important}
-#g-jobs{position:fixed;left:50%;top:calc(110px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;gap:6px;pointer-events:none}
-#g-jobs span{font:600 13px system-ui,sans-serif;color:#fff;background:#0009;padding:4px 9px;border-radius:12px}
-.g-btn{position:fixed;right:14px;width:86px;height:86px;border-radius:50%;border:3px solid #fff;background:#1d4f5ccc;color:#fff;font:700 12px system-ui,sans-serif;display:none;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;padding:4px;box-shadow:0 3px 10px #0005;touch-action:none;-webkit-tap-highlight-color:transparent}
-.g-btn b{font-size:30px;line-height:1.05}
-.g-btn.on{display:flex}.g-btn:active,.g-btn.held{transform:scale(.94);background:#2b7186}
-#g-act{bottom:calc(176px + env(safe-area-inset-bottom,0px))}
-#g-act2{bottom:calc(184px + env(safe-area-inset-bottom,0px));width:70px;height:70px;right:112px;font-size:11px}#g-act2 b{font-size:24px}
-body:not(.touchy) #g-act{bottom:calc(30px + env(safe-area-inset-bottom,0px))}
-body:not(.touchy) #g-act2{bottom:calc(38px + env(safe-area-inset-bottom,0px))}
-#g-bag{position:fixed;right:10px;top:calc(98px + env(safe-area-inset-top,0px))}
-#g-coins{position:fixed;left:50%;top:calc(44px + env(safe-area-inset-top,0px));transform:translateX(-50%);font:700 14px system-ui,sans-serif;color:#ffe9a8;background:#0008;padding:4px 11px;border-radius:12px;pointer-events:none}
-#g-coins.pop{animation:gcoin .5s}@keyframes gcoin{40%{transform:translateX(-50%) scale(1.25)}}
-#cam{top:calc(186px + env(safe-area-inset-top,0px))}
+body.g-on{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--tut:0px;
+  --g-glass:rgba(14,28,37,.72);--g-edge:rgba(255,255,255,.22);--g-shadow:0 6px 20px rgba(0,0,0,.25);--g-text:#f8f6ed}
+.g-glass{background:var(--g-glass);border:1px solid var(--g-edge);box-shadow:var(--g-shadow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:var(--g-text)}
+
+/* ── the top row: what you have (left), the bag and the menu (right) ── */
+#g-top{position:fixed;left:calc(8px + var(--sl));top:calc(8px + var(--st));display:flex;gap:6px;align-items:center;pointer-events:none;z-index:4}
+#g-top>div{height:40px;box-sizing:border-box;border-radius:20px;display:flex;align-items:center;gap:7px;padding:0 12px;font:700 14px system-ui,sans-serif;white-space:nowrap}
+#g-hunger i{display:block;width:clamp(56px,16vw,96px);height:8px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}
+#g-hunger b{display:block;height:100%;background:linear-gradient(90deg,#f3a64a,#f7d782);border-radius:4px;transition:width .4s}
+#g-hunger.low b{background:#e5533b}#g-hunger.low{animation:gpulse 1.2s infinite;border-color:#ff8a6a}
+#g-coins{color:#ffe9a8!important}
+#g-coins.pop{animation:gcoin .5s}@keyframes gcoin{40%{transform:scale(1.18)}}
+@keyframes gpulse{50%{transform:scale(1.06)}}
+#g-right{position:fixed;right:calc(8px + var(--sr));top:calc(8px + var(--st));display:flex;gap:6px;z-index:8}
+#g-right>button{position:relative!important;top:auto!important;right:auto!important;width:44px;height:44px;border-radius:50%;padding:0;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+#g-right>button:active{transform:scale(.94)}
+#g-bag .n{position:absolute;right:-4px;top:-4px;min-width:19px;height:19px;padding:0 4px;box-sizing:border-box;border-radius:10px;background:#f0b44a;color:#2a1a08;font:800 11px/19px system-ui,sans-serif}
+#g-bag .n:empty{display:none}
+#g-menu.on{background:#2b7186}
+
+/* ── the menu: page settings, the tour, builder tools, getting unstuck ── */
+#g-sheet{position:fixed;right:calc(8px + var(--sr));top:calc(58px + var(--st));width:min(250px,calc(100vw - 16px));max-height:calc(100vh - 120px - var(--st) - var(--sb));overflow:auto;border-radius:16px;padding:6px;box-sizing:border-box;display:none;flex-direction:column;gap:4px;z-index:9}
+#g-sheet.on{display:flex}
+#g-sheet>button{position:static!important;width:100%;height:44px;text-align:left;padding:0 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--g-text);font:600 15px system-ui,sans-serif;box-shadow:none;transform:none!important}
+#g-sheet>button:active{background:rgba(255,255,255,.2)}
+#g-sheet>button.on{background:#2b7186}
+#g-sheet hr{border:0;border-top:1px solid var(--g-edge);margin:3px 4px;width:calc(100% - 8px)}
+#g-sheet .warn{color:#ffb08a}
+#g-sheet #view::before{content:"🗺 "}
+
+/* the engine's own builder controls are tucked away until asked for (menu ▸ Builder tools) */
+body.g-on:not(.g-dev) #tools,body.g-on:not(.g-dev) #hud.stats{display:none!important}
+body.g-on #hud{left:50%;right:auto;transform:translateX(-50%);bottom:auto;top:calc(56px + var(--st) + var(--tut));background:var(--g-glass);color:var(--g-text);border-radius:12px;padding:6px 10px;max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center}
+body.g-on.g-dev #tools{top:calc(56px + var(--st) + var(--tut));left:calc(8px + var(--sl));flex-wrap:wrap;max-width:calc(100vw - 80px)}
+body.g-on.g-dev #hud.stats{top:auto;bottom:calc(6px + var(--sb));font-size:11px;opacity:.85}
+body.g-on #inv{display:none!important}
+body.g-on #help{display:none!important}
+body.g-on.g-hint:not(.g-tut) #help{display:block!important;top:calc(56px + var(--st));background:var(--g-glass);border-radius:12px;padding:7px 12px}
+/* the colours to build with, only with the Place tool in hand */
+body.g-on:not(:has(#toolbar button:nth-child(2).on)) #bar{display:none!important}
+/* the tool in hand: one button; tap it to choose another */
+html body.g-on #toolbar{left:calc(8px + var(--sl));top:calc(56px + var(--st) + var(--tut));grid-template-columns:48px;gap:6px}
+html body.g-on.g-dev #toolbar{top:calc(100px + var(--st) + var(--tut))}
+body.g-on #toolbar button{width:48px;height:48px;border-radius:14px;background:var(--g-glass);color:var(--g-text);border:1px solid var(--g-edge);box-shadow:var(--g-shadow)}
+body.g-on #toolbar button.on{background:#1d4f5c;border:2px solid #fff;box-shadow:var(--g-shadow)}
+body.g-on #toolbar small{font-size:9px}
+body.g-on #toolbar:not(.open) button:not(.on):not(.t-glow){display:none}
+body.g-on #toolbar.open{grid-template-columns:repeat(3,48px)}
+body.g-on #toolbar.open button.on{order:-1}
+/* sailing: the wind dial and the chart take the tool's place */
+html body.g-on #g-wind{left:calc(8px + var(--sl));top:calc(56px + var(--st) + var(--tut))}
+body.g-on #ch-chart{left:calc(8px + var(--sl));top:calc(130px + var(--st) + var(--tut));background:var(--g-glass);border:1px solid var(--g-edge);max-width:calc(100vw - 80px)}
+html body.g-on #t-card{top:calc(56px + var(--st))}
+#g-jobs{position:fixed;left:50%;transform:translateX(-50%)}
+html body.g-on #g-jobs{top:calc(56px + var(--st) + var(--tut));display:flex;gap:6px;pointer-events:none;max-width:calc(100vw - 140px);flex-wrap:wrap;justify-content:center}
+#g-jobs span{font:600 12px system-ui,sans-serif;border-radius:999px;padding:6px 10px;background:var(--g-glass);color:var(--g-text);border:1px solid var(--g-edge)}
+
+/* ── the thumb buttons (right hand) ── */
+.g-btn{position:fixed;right:calc(14px + var(--sr));width:86px;height:86px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(20,66,79,.86);color:#fff;font:700 12px system-ui,sans-serif;display:none;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.32);touch-action:none;-webkit-tap-highlight-color:transparent;text-align:center;transition:transform .14s ease,background .14s ease}
+.g-btn b{font-size:30px;line-height:1.05;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
+.g-btn.on{display:flex}.g-btn:active,.g-btn.held{transform:scale(.94);background:rgba(41,111,126,.96)}
+#g-act{bottom:calc(176px + var(--sb))}
+#g-act2{bottom:calc(184px + var(--sb));width:70px;height:70px;right:calc(112px + var(--sr));font-size:11px}#g-act2 b{font-size:24px}
+body.g-on #jump{right:calc(18px + var(--sr));background:var(--g-glass);color:var(--g-text);border:1px solid var(--g-edge);box-shadow:var(--g-shadow)}
+body.g-on #ride{right:calc(18px + var(--sr))}
+body:not(.touchy) #g-act{bottom:calc(30px + var(--sb))}
+body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
+/* a short landscape phone: the buttons sit lower and closer */
+@media (max-height:500px){
+  body.touchy #g-act{bottom:calc(104px + var(--sb));width:76px;height:76px}
+  body.touchy #g-act2{bottom:calc(110px + var(--sb));right:calc(100px + var(--sr))}
+  body.g-on #jump{bottom:calc(20px + var(--sb))!important;width:64px;height:64px}
+  #g-panel{max-height:calc(100vh - 70px)!important}
+}
 body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
-#g-say{position:fixed;left:50%;top:32%;transform:translate(-50%,-50%);font:700 20px system-ui,sans-serif;color:#fff;text-shadow:0 2px 6px #000a;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap}
+
+/* ── messages ── */
+#g-say{position:fixed;left:50%;top:35%;transform:translate(-50%,-50%);max-width:calc(100vw - 40px);box-sizing:border-box;padding:10px 16px;border-radius:16px;font:700 16px system-ui,sans-serif;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 1px 3px #0008}
 #g-say.on{opacity:1}
 #g-tug{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 0 #ffd24a00;transition:box-shadow .15s}
 #g-tug.on{animation:gtug .35s infinite}
 @keyframes gtug{0%,100%{box-shadow:inset 0 0 40px 12px #ffcf4a99}50%{box-shadow:inset 0 0 80px 26px #ff8a3acc}}
-@keyframes gpulse{50%{transform:translateX(-50%) scale(1.06)}}
-#g-circle{position:fixed;width:210px;height:210px;margin:-105px 0 0 -105px;display:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+#g-circle{position:fixed;width:210px;height:210px;margin:-105px 0 0 -105px;display:none;touch-action:none;-webkit-tap-highlight-color:transparent;z-index:5}
 #g-circle.on{display:block}
 #g-circle .t{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;border-radius:50%;background:#ffffff38;border:5px solid #fff;box-shadow:0 0 12px #0006}
 #g-circle .r{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;border-radius:50%;border:4px solid #ffd24a;box-shadow:0 0 8px #000a}
 #g-circle .w{position:absolute;left:0;right:0;top:50%;margin-top:-12px;text-align:center;font:800 18px system-ui,sans-serif;color:#fff;text-shadow:0 1px 4px #000}
 #g-circle.perfect .t{background:#7be07b99;border-color:#c8ffc8}#g-circle.good .t{background:#ffe07a88}#g-circle.miss .t{background:#ff6a5a88}
-#g-panel{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(560px,calc(100vw - 20px));max-height:62vh;overflow:auto;background:#fbf6ea;color:#2a2018;border-radius:16px;box-shadow:0 8px 30px #0007;display:none;font:15px system-ui,sans-serif;padding:12px 14px 14px}
-#g-panel.on{display:block}
-#g-panel h3{margin:2px 0 10px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
-#g-panel h3 button{font-size:18px;padding:4px 12px;background:#e9dfc8}
-.g-row{display:flex;align-items:center;gap:10px;padding:8px 6px;border-top:1px solid #0001}
-.g-row .ic{font-size:30px;width:40px;text-align:center}
-.g-row .nm{flex:1}.g-row .nm small{display:block;color:#7a6a58;font-size:12.5px;margin-top:2px}
-.g-row .nm small span{display:inline-block;margin-right:6px}.g-row .nm small .no{color:#c0392b;font-weight:700}
-.g-row button{min-width:84px;padding:11px 12px;background:#2f6f4f;color:#fff;font-size:15px}
-.g-row button:disabled{background:#cfc5b2;color:#fff}
-#g-wind{position:fixed;left:14px;top:calc(98px + env(safe-area-inset-top,0px));width:66px;height:66px;border-radius:50%;background:#0007;border:2px solid #fff8;display:none;color:#fff;font:700 10px system-ui,sans-serif;text-align:center;pointer-events:none}
+#g-catch{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%) scale(.8);background:#fbf6ea;color:#2a2018;border-radius:18px;padding:14px 22px;text-align:center;font:700 18px system-ui,sans-serif;box-shadow:0 14px 40px rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:all .25s}
+#g-catch.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#g-catch b{display:block;font-size:46px}#g-catch small{display:block;font-weight:500;color:#7a6a58;font-size:14px}
+#g-wind{position:fixed;width:66px;height:66px;border-radius:50%;display:none;font:700 10px system-ui,sans-serif;text-align:center;pointer-events:none}
 #g-wind.on{display:block}#g-wind i{position:absolute;left:50%;top:7px;width:0;height:0;margin-left:-9px;border:9px solid transparent;border-bottom:26px solid #9fe0ff;transform-origin:50% 26px;border-top:0}
 #g-wind span{position:absolute;left:0;right:0;bottom:4px}#g-wind.irons i{border-bottom-color:#ff8a6a}
 #g-wind b{position:absolute;left:8px;right:8px;bottom:17px;height:4px;border-radius:2px;background:#fff3;overflow:hidden}#g-wind b u{display:block;height:100%;background:#ffd24a}
-#g-catch{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%) scale(.8);background:#fbf6ea;color:#2a2018;border-radius:18px;padding:14px 22px;text-align:center;font:700 18px system-ui,sans-serif;box-shadow:0 10px 30px #0008;opacity:0;pointer-events:none;transition:all .25s}
-#g-catch.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
-#g-catch b{display:block;font-size:46px}#g-catch small{display:block;font-weight:500;color:#7a6a58;font-size:14px}
-:root{--g-glass:rgba(14,28,37,.76);--g-edge:rgba(255,255,255,.2);--g-shadow:0 8px 26px rgba(0,0,0,.24);--g-text:#f8f6ed}
-#g-hunger,#g-coins,#g-jobs span,#g-wind{backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--g-edge);box-shadow:var(--g-shadow)}
-#g-hunger{gap:9px;padding:8px 12px;border-radius:999px;background:var(--g-glass);font-size:12px;letter-spacing:.02em}
-#g-hunger i{width:clamp(72px,18vw,112px);height:7px;background:rgba(255,255,255,.2)}
-#g-hunger b{background:linear-gradient(90deg,#f3a64a,#f7d782)}
-#g-jobs{top:calc(112px + env(safe-area-inset-top,0px));max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center}
-#g-jobs span{background:var(--g-glass);border-radius:999px;padding:6px 10px;font-size:12px}
-.g-btn{border:1px solid rgba(255,255,255,.72);background:rgba(20,66,79,.82);box-shadow:0 6px 20px rgba(0,0,0,.32);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:transform .14s ease,background .14s ease,box-shadow .14s ease}
-.g-btn b{filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
-.g-btn:active,.g-btn.held{background:rgba(41,111,126,.95);box-shadow:0 3px 12px rgba(0,0,0,.28)}
-#g-bag{border:1px solid var(--g-edge);border-radius:999px;background:var(--g-glass);color:var(--g-text);box-shadow:var(--g-shadow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:9px 14px}
-#g-coins{background:var(--g-glass);border-radius:999px;padding:7px 12px;font-size:13px}
-#g-say{top:35%;max-width:calc(100vw - 32px);white-space:normal;padding:11px 16px;border:1px solid var(--g-edge);border-radius:16px;background:var(--g-glass);box-shadow:var(--g-shadow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:16px;text-shadow:0 1px 3px #0008}
-#g-wind{background:var(--g-glass);border-color:var(--g-edge)}
-#g-panel{border:1px solid rgba(255,255,255,.72);border-radius:22px;background:rgba(250,247,239,.96);box-shadow:0 16px 48px rgba(0,0,0,.32);padding:15px 16px max(16px,env(safe-area-inset-bottom,0px));overscroll-behavior:contain}
-#g-panel h3{position:sticky;top:-15px;margin:-15px -16px 8px;padding:14px 16px 11px;background:rgba(250,247,239,.97);border-bottom:1px solid rgba(42,32,24,.08);z-index:1}
-#g-panel h3 button{width:34px;height:34px;padding:0;border-radius:50%;background:#e9e3d8;color:#4a4238}
-.g-row{gap:12px;padding:10px 4px;border-color:rgba(42,32,24,.09)}
-.g-row .ic{width:36px;font-size:27px}
-.g-row .nm{font-weight:650}
-.g-row .nm small{line-height:1.35}
-.g-row button{min-width:76px;border-radius:12px;background:#28624d;font-weight:700;transition:filter .12s ease,transform .12s ease}
+
+/* ── the sheet from the bottom: bag, kitchen, market, boxes ── */
+#g-panel{position:fixed;left:50%;bottom:calc(8px + var(--sb));transform:translateX(-50%);width:min(560px,calc(100vw - 16px - var(--sl) - var(--sr)));box-sizing:border-box;max-height:62vh;overflow:auto;background:rgba(250,247,239,.97);color:#2a2018;border:1px solid rgba(255,255,255,.72);border-radius:22px;box-shadow:0 16px 48px rgba(0,0,0,.32);display:none;font:15px system-ui,sans-serif;padding:0 14px 12px;overscroll-behavior:contain;z-index:10}
+#g-panel.on{display:block}
+#g-panel h3{position:sticky;top:0;margin:0 -14px 4px;padding:12px 14px 10px;background:rgba(250,247,239,.98);border-bottom:1px solid rgba(42,32,24,.08);font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:8px;z-index:1}
+#g-panel h3 button{flex:none;width:36px;height:36px;padding:0;border-radius:50%;background:#e9e3d8;color:#4a4238;font-size:16px}
+#g-panel .tabs{display:flex;gap:6px;overflow-x:auto;margin:6px 0 4px;padding-bottom:2px}
+#g-panel .tabs button{flex:none;padding:8px 12px;border-radius:999px;background:#ece5d6;color:#4a4238;font:700 13px system-ui,sans-serif}
+#g-panel .tabs button.on{background:#28624d;color:#fff}
+.g-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-top:1px solid rgba(42,32,24,.09)}
+.g-row .ic{font-size:27px;width:34px;text-align:center;flex:none}
+.g-row .nm{flex:1;font-weight:650;min-width:0}.g-row .nm small{display:block;color:#7a6a58;font-size:12.5px;margin-top:2px;font-weight:500;line-height:1.35}
+.g-row .nm small span{display:inline-block;margin-right:6px}.g-row .nm small .no{color:#c0392b;font-weight:700}
+.g-row button{flex:none;min-width:76px;padding:11px 12px;border-radius:12px;background:#28624d;color:#fff;font:700 15px system-ui,sans-serif}
+.g-row button:disabled{background:#cfc5b2;color:#fff}
 .g-row button:not(:disabled):active{transform:scale(.97);filter:brightness(.92)}
-#g-catch{border:1px solid rgba(255,255,255,.68);box-shadow:0 14px 40px rgba(0,0,0,.28);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-@media(max-width:520px){#g-jobs{top:calc(114px + env(safe-area-inset-top,0px));gap:4px}#g-jobs span{font-size:11px;padding:5px 8px}.g-row{gap:8px}.g-row .ic{width:30px}}
+@media(max-width:400px){.g-row{gap:8px}.g-row .ic{width:28px;font-size:24px}.g-row button{min-width:64px;padding:10px;font-size:14px}}
 @media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch{transition:none}}
 `;
 
@@ -94,19 +133,38 @@ export class Hud {
   private circleT0 = 0; private circleSecs = 1; private circleRaf = 0;
   private sayT = 0;
   onBag: () => void = () => {};
+  /** the panel's ✕ was pressed */
+  onClose: () => void = () => {};
   constructor() {
     const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
     const mk = (id: string, tag = "div", html = "") => { const e = document.createElement(tag); e.id = id; e.innerHTML = html; document.body.appendChild(e); this.el[id] = e; return e; };
+    document.body.classList.add("g-on");
     mk("g-tug");
-    mk("g-hunger", "div", "🍽 <i><b style='width:100%'></b></i>");
+    const top = mk("g-top");
+    top.append(mk("g-hunger", "div", "🍽 <i><b style='width:100%'></b></i>"), mk("g-coins", "div", "🪙 0"));
+    for (const id of ["g-hunger", "g-coins"]) this.el[id]!.classList.add("g-glass");
     mk("g-jobs");
-    mk("g-coins", "div", "🪙 0");
-    mk("g-say");
+    mk("g-say").classList.add("g-glass");
     mk("g-catch");
-    mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>");
-    const bag = mk("g-bag", "button", "🎒 Bag");
-    bag.addEventListener("pointerdown", (e) => e.stopPropagation());
-    bag.addEventListener("click", (e) => { e.stopPropagation(); this.onBag(); });
+    mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>").classList.add("g-glass");
+    const right = mk("g-right");
+    const bag = mk("g-bag", "button", "🎒<span class='n'></span>"); bag.title = "Bag"; bag.setAttribute("aria-label", "Bag");
+    const menu = mk("g-menu", "button", "☰"); menu.title = "Menu"; menu.setAttribute("aria-label", "Menu");
+    right.append(bag, menu);
+    for (const b of [bag, menu]) { b.classList.add("g-glass"); b.addEventListener("pointerdown", (e) => e.stopPropagation()); }
+    bag.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onBag(); });
+    menu.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(); });
+    const sh = mk("g-sheet"); sh.classList.add("g-glass");
+    sh.addEventListener("pointerdown", (e) => e.stopPropagation());
+    // a tap on any menu entry closes the menu (after the entry has done its job)
+    sh.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("button")) setTimeout(() => this.sheet(false), 0); });
+    // the hints line comes up for a few seconds at the start and when the tool changes, then gets out of the way
+    this.hint(8);
+    const tb = document.getElementById("toolbar");
+    tb?.addEventListener("click", () => { tb.classList.toggle("open"); this.hint(5); }, true);
+    // the engine's stats line only in builder mode; its other messages (rebuilding, landfall) always
+    const hud = document.getElementById("hud");
+    if (hud) new MutationObserver(() => hud.classList.toggle("stats", / tris drawn /.test(hud.textContent ?? ""))).observe(hud, { childList: true, characterData: true, subtree: true });
     for (const [k, id] of [[0, "g-act"], [1, "g-act2"]] as const) {
       const b = mk(id, "button"); b.className = "g-btn";
       const up = () => { b.classList.remove("held"); if (this.holding === this.acts[k]?.id) this.holding = null; };
@@ -127,7 +185,37 @@ export class Hud {
       if (this.circleDone) { this.answer(); return; }
       if (this.acts[0]) { this.pressed = this.acts[0].id; if (this.acts[0].hold) this.holding = this.acts[0].id; }
     });
-    addEventListener("keyup", (e) => { if (e.code === "Enter" || e.code === "KeyG") this.holding = null; });
+    addEventListener("keyup", (e) => { if (e.code === "Enter" || e.code === "KeyG" || e.code === "KeyE") this.holding = null; });
+  }
+  private hintT = 0;
+  /** show the controls line for a few seconds */
+  hint(secs: number) {
+    document.body.classList.add("g-hint"); clearTimeout(this.hintT);
+    this.hintT = window.setTimeout(() => document.body.classList.remove("g-hint"), secs * 1000);
+  }
+  /** open or close the ☰ menu */
+  sheet(on = !this.el["g-sheet"]!.classList.contains("on")) {
+    this.el["g-sheet"]!.classList.toggle("on", on); this.el["g-menu"]!.classList.toggle("on", on);
+  }
+  /**
+   * Fill the ☰ menu: the page's own buttons (moved in whole, so they keep working: night, camera, overview, tour)
+   * and the game's entries. A null is a divider.
+   */
+  menu(items: (string | { label: string; go: () => void; warn?: boolean; on?: () => boolean } | null)[]) {
+    const sh = this.el["g-sheet"]!; sh.replaceChildren();
+    for (const it of items) {
+      if (it === null) { sh.appendChild(document.createElement("hr")); continue; }
+      if (typeof it === "string") { const e = document.getElementById(it); if (e) sh.appendChild(e); continue; }
+      const b = document.createElement("button"); b.textContent = it.label; if (it.warn) b.className = "warn";
+      b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); if (it.on) b.classList.toggle("on", it.on()); });
+      if (it.on) b.classList.toggle("on", it.on());
+      sh.appendChild(b);
+    }
+  }
+  /** how many things are in the bag (the badge on 🎒) */
+  bagCount(n: number) {
+    const e = this.el["g-bag"]!.querySelector(".n") as HTMLElement, t = n > 0 ? String(n > 99 ? "99+" : n) : "";
+    if (e.textContent !== t) e.textContent = t;
   }
   /** the action buttons: the first is the big one */
   actions(list: Action[]) {
@@ -217,11 +305,22 @@ export class Hud {
   get circling() { return !!this.circleDone; }
 
   /** a panel from the bottom: a title and rows (icon, name, a line under it, one button) */
-  panel(title: string, rows: { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void }[] | null) {
+  panel(title: string, rows: { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void }[] | null, tabs?: { label: string; on: boolean; go: () => void }[]) {
     const p = this.el["g-panel"]!;
     if (!rows) { p.classList.remove("on"); return; }
-    p.innerHTML = `<h3>${title}<button>✕</button></h3>` + (rows.length ? "" : "<div class='g-row'>Nothing here yet. Fish, pick and harvest to fill your bag.</div>");
-    (p.querySelector("h3 button") as HTMLElement).addEventListener("click", () => p.classList.remove("on"));
+    const key = title.replace(/[\d,]+/g, ""), keep = p.classList.contains("on") && p.dataset.key === key ? p.scrollTop : 0;
+    p.dataset.key = key;
+    p.innerHTML = `<h3><span>${title}</span><button aria-label="Close">✕</button></h3>` + (rows.length ? "" : "<div class='g-row'>Nothing here yet. Fish, pick and harvest to fill your bag.</div>");
+    (p.querySelector("h3 button") as HTMLElement).addEventListener("click", (e) => { e.stopPropagation(); p.classList.remove("on"); this.onClose(); });
+    if (tabs?.length) {
+      const t = document.createElement("div"); t.className = "tabs";
+      for (const tb of tabs) {
+        const b = document.createElement("button"); b.textContent = tb.label; if (tb.on) b.className = "on";
+        b.addEventListener("click", (e) => { e.stopPropagation(); tb.go(); });
+        t.appendChild(b);
+      }
+      p.insertBefore(t, p.children[1] ?? null);
+    }
     for (const r of rows) {
       const d = document.createElement("div"); d.className = "g-row";
       d.innerHTML = `<div class="ic">${r.icon}</div><div class="nm">${r.name}<small>${r.sub}</small></div>`;
@@ -232,7 +331,7 @@ export class Hud {
       }
       p.appendChild(d);
     }
-    p.classList.add("on");
+    p.classList.add("on"); p.scrollTop = keep;
   }
   get panelOpen() { return this.el["g-panel"]!.classList.contains("on"); }
 }
