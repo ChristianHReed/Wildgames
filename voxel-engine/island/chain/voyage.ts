@@ -164,10 +164,9 @@ export class Voyage implements Extra {
 
   private ferry(to: Isle, c: ExtraCtx) {
     const h: GameHost = c.host;
-    if (!h.travel) return;
-    this.leaving = true;
     const berth = to.layout.berth;
-    if (!berth) return;
+    if (!h.travel || !berth) return;
+    this.leaving = true;
     const owned = c.ship();
     const source = owned ?? c.boat;
     const spec: BoatSpec = { ...c.specOf(source), x: berth.x, z: berth.z, yaw: berth.yaw, beached: false, owned: true };

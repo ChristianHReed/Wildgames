@@ -49,6 +49,8 @@ export function withGame(scene: Scene, layout: Layout): Scene {
 /** the layers the game draws: what changes slowly, and what moves every frame */
 const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_STORES = 6, L_OLIVES = 7, L_HOME = 8, L_CREW = 9, L_EXTRA = 10;
 
+/** the game on the island you are on now (sailing to another island makes a new one) */
+let live: CozyGame | null = null;
 class CozyGame implements Game {
   layers: { mesh: Float32Array; v: number; dry?: boolean }[];
   /** every boat: the rowboat on the beach first, then those moored in the harbours */
@@ -120,9 +122,13 @@ class CozyGame implements Game {
     for (const _ of this.extras) this.layers.push(empty());
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
     this.load();
-    addEventListener("pagehide", () => this.save());
-    addEventListener("beforeunload", () => this.save());
-    addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") this.save(); });
+    // (only the island you are on saves: the game left behind on another island keeps its listeners, and its old
+    // state written over the new would put your ship and boats back where they were there)
+    live = this;
+    const keep = () => { if (live === this) this.save(); };
+    addEventListener("pagehide", keep);
+    addEventListener("beforeunload", keep);
+    addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") keep(); });
     // sailed in from another island: in that boat, under way (your ship, with its hold and hands, if it was her)
     const came = layout.arrive?.();
     if (came) {

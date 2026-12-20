@@ -62,6 +62,7 @@ export class Carver {
   }
   /** the engine's model of it, meshed: 7 floats a vertex, in tool space */
   mesh() {
+    if (!this.cells.size) return new Float32Array(0); // nothing carved: nothing to mesh (its bounds would be infinite)
     let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     const at = (key: number) => [Math.floor(key / (1024 * 1024)) - 512, (Math.floor(key / 1024) % 1024) - 512, (key % 1024) - 512];
     for (const k of this.cells.keys()) { const p = at(k); for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a]!, p[a]!); hi[a] = Math.max(hi[a]!, p[a]!); } }
