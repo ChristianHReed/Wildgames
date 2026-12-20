@@ -32,6 +32,8 @@ import { Stores, HOLDS, count, carryPose, spotsAround, type Box, type BoxSpot } 
 import { OliveGrove } from "./olives";
 import { BOX_SIZE } from "./props";
 import { nearSeat, seatSpot, type SeatSpot } from "./seats";
+import type { Talk, TalkCtx, TalkInteraction, Talker } from "./talk";
+import { teller } from "./teller";
 
 const SAVE = "cozy-island-1";
 /** the hunger bar empties in 15 minutes */
@@ -76,7 +78,7 @@ class CozyGame implements Game {
   private scanT = 0; private saveT = 0;
   /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
   private rowPh = 0; private rowPull = 0; private tillerA = 0;
-  private panel: { kind: "bag" } | { kind: "cook"; spot: Spot } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "market"; tab: "sell" | "up" | "crew" } | { kind: "path" } | null = null;
+  private panel: { kind: "bag" } | { kind: "cook"; spot: Spot } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "market"; tab: "sell" | "up" | "crew" } | { kind: "path" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string } | null = null;
   /** the purse, and your ship (one at a time, besides the rowboat: a bigger one takes the smaller in part exchange) */
   private coins = 0;
   private ship: Boat | null = null;
@@ -125,6 +127,7 @@ class CozyGame implements Game {
       pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
     };
     this.extras = layout.extras?.() ?? [];
+    if (layout.market) this.extras.push(teller(layout.market, layout.isle ?? "porto", scene.heightAt)); // (someone behind every market's counter)
     for (const _ of this.extras) this.layers.push(empty());
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
     this.load();
@@ -153,7 +156,7 @@ class CozyGame implements Game {
     if (came) this.tour.event("landfall");
     this.tour.onSay = (t, s) => this.hud.say(t, s);
     this.tour.onMenu = () => this.open(this.panel?.kind === "tour" ? null : { kind: "tour" });
-    this.hud.onClose = () => { this.panel = null; };
+    this.hud.onClose = () => { this.letGo(); this.panel = null; };
     this.hud.onCoins = () => this.open(this.panel?.kind === "path" ? null : { kind: "path" });
     this.hud.menu([
       { label: "🏝 Island upgrades", go: () => this.open({ kind: "path" }) },
@@ -401,6 +404,7 @@ class CozyGame implements Game {
       const w = this.where(), k = `${w.home}${w.market}`;
       if (k !== this.whereWas) { this.whereWas = k; this.refreshPanel(); }
     }
+    if (this.panel?.kind === "talk" && Math.hypot(this.panel.who.x - p.x, this.panel.who.z - p.z) > 4.5) this.open(null); // walked off mid-chat
     if (this.panel?.kind === "box" && (Math.hypot(this.panel.box.x - p.x, this.panel.box.z - p.z) > 3 || this.stores.carried === this.panel.box)) this.open(null);
     if ((this.saveT -= dt) <= 0) { this.saveT = 4; this.save(); }
 
@@ -533,7 +537,12 @@ class CozyGame implements Game {
     if (deck && !f.busy && (this.landing = deck.landing(this.h.world))) list.push({ id: "get-out", icon: "🪜", label: "Step ashore" });
     if (deck && deck.spec.owned && !f.busy) list.push({ id: "helm", icon: deck.sails ? "⛵" : "🚣", label: deck.sails ? "Take the helm" : "Sit down" });
     const m = this.layout.market;
-    if (m && Math.hypot(m.x - p.x, m.z - p.z) < 3.6) list.push({ id: "market", icon: "🏪", label: "Market" });
+    const atStall = !!m && Math.hypot(m.x - p.x, m.z - p.z) < 3.6;
+    const who = deck ? null : this.talkerNear(atStall ? 3.4 : 2.2); // (the teller is across the counter)
+    if (atStall) {
+      if (who) list.push({ id: "talk", icon: "💬", label: `Talk to ${who.t.name}` });
+      list.push({ id: "market", icon: "🏪", label: "Market" });
+    }
     const hm = this.layout.home;
     if (this.property && hm && !deck && Math.hypot(hm.x - p.x, hm.z - p.z) < 4.5 && list.length < 2) list.push({ id: "home", icon: "🏡", label: "Improve home" });
     const near = deck ? null : this.nearBoat();
@@ -554,6 +563,7 @@ class CozyGame implements Game {
     // the place's own job (cook, press, market, pick...) keeps the big button; a box or an animal beside it gets the
     // other one (a box can also be opened with a tap on it), and casting and diving only when nothing else is here
     const out = list.length ? [list[0]!, ...pickups.filter((x) => x.id !== "open-box"), ...list.slice(1)] : pickups;
+    if (who && out.length < 2 && !out.some((a) => a.id === "talk")) out.push({ id: "talk", icon: "💬", label: `Talk to ${who.t.name}` });
     const seat = !deck && out.length < 2 && p.grounded && !p.swimming ? nearSeat(this.seats(), p.x, p.footY, p.z) : null;
     if (seat) out.push({ id: "sit", icon: "🪑", label: seat.kind === "table" ? "Sit on the table" : "Sit down" });
     if (out.length < 2) { this.castTo = f.aim(p.eye, p.dir, 0.35); if (this.castTo) out.push({ id: "cast", icon: "🎣", label: "Cast" }); }
@@ -603,6 +613,8 @@ class CozyGame implements Game {
       this.boat = b; this.seated = true; p.yaw = b.faceBow; p.pitch = -0.05; this.open(null); buzz(12);
     } else if (id === "market") {
       this.open({ kind: "market", tab: "sell" });
+    } else if (id === "talk") {
+      const m = this.layout.market, w = this.talkerNear(m && Math.hypot(m.x - p.x, m.z - p.z) < 3.6 ? 3.4 : 2.2); if (w) this.talkTo(w.t, w.by);
     } else if (id === "home") {
       this.open({ kind: "path" });
     } else if (id === "get-out" && this.landing) {
@@ -695,7 +707,49 @@ class CozyGame implements Game {
   }
 
   // ── panels ──
-  private open(p: CozyGame["panel"]) { this.panel = p; this.refreshPanel(); }
+  private open(p: CozyGame["panel"]) {
+    if (this.panel?.kind === "talk" && (p?.kind !== "talk" || p.who.id !== this.panel.who.id || p.by !== this.panel.by)) this.letGo();
+    this.panel = p; this.refreshPanel();
+  }
+
+  // ── talking with people (talk.ts): the tellers and every islander ──
+  private talkers() { return this.extras.filter((x): x is typeof x & TalkInteraction => typeof (x as Partial<TalkInteraction>).talkerNear === "function"); }
+  /** the nearest person to talk to, within reach */
+  private talkerNear(reach = 2.2) {
+    const p = this.h.player; let best: { t: Talker; by: TalkInteraction } | null = null, bd = Infinity;
+    for (const by of this.talkers()) { const t = by.talkerNear(p.x, p.z, reach); if (t) { const d = Math.hypot(t.x - p.x, t.z - p.z); if (d < bd) { bd = d; best = { t, by }; } } }
+    return best;
+  }
+  private talkCtx(): TalkCtx {
+    const h = this.holdings(), n = nextStep(h);
+    return { isle: this.layout.isle ?? "porto", market: this.layout.market ?? null, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory };
+  }
+  private talkTo(who: Talker, by: TalkInteraction) {
+    const talk = who.talk(this.talkCtx());
+    this.fishing.stop();
+    this.open({ kind: "talk", who, by, talk, node: talk.start });
+    const p = this.h.player;
+    by.listen(who.id, { x: p.x, z: p.z });
+    p.yaw = Math.atan2(p.x - who.x, p.z - who.z); p.pitch = -0.12; // (and you turn to them: the camera looks along −z at yaw 0)
+    buzz(10); this.tour.event("talk");
+  }
+  /** they go back to work */
+  private letGo() { const t = this.panel?.kind === "talk" ? this.panel : null; if (t) t.by.listen(t.who.id, null); }
+  private talkPanel(t: Extract<NonNullable<CozyGame["panel"]>, { kind: "talk" }>) {
+    const node = t.talk.nodes[t.node] ?? t.talk.nodes[t.talk.start]!;
+    const answers = node.choices.map((c) => ({
+      label: c.label,
+      go: () => {
+        buzz(8);
+        if (c.next) { this.open({ ...t, node: c.next }); return; }
+        if (c.act === "sell") this.open({ kind: "market", tab: "sell" });
+        else if (c.act === "upgrades") this.open({ kind: "market", tab: "up" });
+        else if (c.act === "path") this.open({ kind: "path" });
+        else this.open(null);
+      },
+    }));
+    this.hud.talk(`💬 ${t.talk.name} · ${t.talk.role}`, { icon: t.talk.icon, name: t.talk.name }, node.text, answers);
+  }
   private refreshPanel() {
     const bag = this.h.inventory, p = this.panel;
     if (!p) { this.hud.panel("", null); return; }
@@ -710,6 +764,7 @@ class CozyGame implements Game {
       return;
     }
     if (p.kind === "market") { this.marketPanel(p.tab); return; }
+    if (p.kind === "talk") { this.talkPanel(p); return; }
     if (p.kind === "path") { this.hud.path("🏝 Island upgrades", this.pathView()); this.tour.event("path"); return; }
     if (p.kind === "box") {
       const b = p.box, H = HOLDS[b.kind], rows: { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void }[] = [];
@@ -912,6 +967,10 @@ class CozyGame implements Game {
   tap(ndc: [number, number]) {
     if (this.seated || this.sitting || this.fishing.busy || this.stores.carried || this.carryingAnimal()) return true; // in the boat, sitting, while fishing or carrying, taps don't swing tools
     const eye = this.h.player.eye, dir = this.h.rayDir(ndc);
+    for (const by of this.talkers()) { // tap someone to talk with them
+      const t = by.talkerUnder(eye, dir, 6);
+      if (t && Math.hypot(t.x - this.h.player.x, t.z - this.h.player.z) < 4) { this.talkTo(t, by); return true; }
+    }
     const pl = this.garden.under(eye, dir, this.time);
     if (pl) { this.picked(pl); return true; }
     const box = this.stores.under(eye, dir);
