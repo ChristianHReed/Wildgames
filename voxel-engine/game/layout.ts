@@ -43,6 +43,10 @@ export type ExtraCtx = {
   /** put the owned ship and the rowboat back at an island berth */
   recall(at: { x: number; z: number; yaw: number }): void;
   say(text: string, secs: number): void;
+  /** the purse */
+  coins(): number;
+  /** take a fare (false: not enough coins) */
+  pay(n: number): boolean;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
 };

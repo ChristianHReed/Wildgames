@@ -25,6 +25,8 @@ const C = {
 };
 /** an axis-aligned box in the house's own frame (x right, z to the front, y up from the floor) */
 type B = [number, number, number, number, number, number];
+/** a stairwell in a floor: x0, z0, x1, z1 */
+type Hole = [number, number, number, number];
 
 function homeShape(tier: number) {
   const hx = tier >= 2 ? 3.255 : 2.255, hz = tier >= 2 ? 2.755 : 2.255;
@@ -66,7 +68,7 @@ export function home(tier: number) {
       [-hx, top, hz - thick, hx, parapet, hz],
     );
     const ix = hx - 0.41, iz = hz - 0.41, flights = 2;
-    let firstHole: B | undefined, roofHole: B | undefined;
+    let firstHole: Hole | undefined, roofHole: Hole | undefined;
     for (let k = 0; k < flights; k++) {
       const y0 = k === 0 ? 0.2 : 2.9, y1 = k === 0 ? 2.9 : top + 0.11;
       const count = Math.ceil((y1 - y0) / 0.19), rise = (y1 - y0) / count;
@@ -80,7 +82,7 @@ export function home(tier: number) {
         for (let i = 0; i < count; i++) walls.push([-ix, y0, sz - (i + 1) * run, -ix + 1, y0 + (i + 1) * rise, sz - i * run]);
       }
     }
-    const floorAround = (y0: number, y1: number, hole: B) => {
+    const floorAround = (y0: number, y1: number, hole: Hole) => {
       const [x0, z0, x1, z1] = [-ix, -iz, ix, iz], [a0, b0, a1, b1] = hole;
       const add = (xa: number, za: number, xb: number, zb: number) => {
         if (xa < xb && za < zb) walls.push([xa, y0, za, xb, y1, zb]);
