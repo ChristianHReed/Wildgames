@@ -42,6 +42,7 @@ const ROLL_R = 0.12;
 export let OPEN_SEA = 260;
 /** a chain of islands lets boats go much further, to the next island's waters (island/chain/voyage.ts) */
 export const setOpenSea = (m: number) => { OPEN_SEA = m; };
+const PLANK = hex("#a98157");
 const SPAR = hex("#8a6440"), SPAR_B = hex("#6e4f33"), ROPE = hex("#8f7c5a"), OAR = hex("#b08c5c"), BLADE = hex("#c0452f");
 const sstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -139,6 +140,12 @@ export class Boat {
   private windL: [number, number] = [-1, 0];
   /** the walls' inside half width along her (sampled) */
   private walls: Float32Array;
+  /**
+   * The gangplank, run out while she lies still beside a quay or a pier (game.ts calls `gangway`): in her own frame,
+   * across from the gangway port's sill on side sg (±z) at x, from z0 (her side) at height y0 to z1 on the quay at y1
+   */
+  plank: { x: number; z0: number; z1: number; y0: number; y1: number } | null = null;
+  private plankAt: number[] = [NaN, NaN, NaN];
   constructor(private scene: Scene, readonly spec: BoatSpec) {
     const s = spec, f = formOf(s);
     this.form = f;
@@ -163,6 +170,7 @@ export class Boat {
       for (const p of [b.galley, b.chart, b.hatch, b.foot, ...b.bunks, ...b.crew]) if (p) sc(p);
       for (const v of [...b.holdSlots, ...b.deckSlots, b.cathead]) { v[0] *= g; v[1] *= g; v[2] *= g; }
       const st = b.stand; b.stand = (x) => st(x / g) * g;
+      if (b.port) b.port = { x0: b.port.x0 * g, x1: b.port.x1 * g, sill: b.port.sill * g };
     }
     return b;
   }
@@ -241,6 +249,7 @@ export class Boat {
   /** the top of the boat's solid part at a world point inside it (world y), or null */
   topAt(x: number, y: number, z: number): number | null {
     if (!this.afloat) return null;
+    if (this.plank) { const t = this.plankTop(x, y, z); if (t !== null) return t; }
     const dx = x - this.x, dz = z - this.z, L = this.LH;
     if (dx * dx + dz * dz > (L + 1.2) * (L + 1.2)) return null;
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c, ly = y - this.y, g = this.g, f = this.form;
@@ -250,11 +259,66 @@ export class Boat {
     if (out <= 0.03 || Math.abs(fz) > out) return null;
     const inside = this.wallAt(fx), u = clamp(fx / f.L, -1, 1);
     if (Math.abs(fz) > inside || inside < 0.22) { // the sides, the stem and stern
-      const rim = Math.max(sheerAt(f, u) + f.rail, this.built.stand(lx) / g + 1.0);
+      const port = this.built.port;
+      // the gangway port: open above its sill on the side the gangplank is out (a gate shuts it otherwise)
+      if (port && lx >= port.x0 && lx <= port.x1 && this.plank && this.plank.z1 * fz > 0) return ly < port.sill ? this.y + port.sill : null;
+      const rim = Math.max(sheerAt(f, u) + f.rail, this.decked ? (this.built.stand(lx) + 1.0) / g : this.built.stand(lx) / g + 1.0); // (on a ship, a metre over the deck whatever her size: more than a step)
       return fy < rim ? this.y + rim * g : null;
     }
     for (const q of this.built.solids) if (lx >= q.x0 && lx <= q.x1 && ly >= q.y0 && ly <= q.y1 && lz >= q.z0 && lz <= q.z1) return this.y + q.y1;
     return fy < f.floor ? this.y + f.floor * g : null;
+  }
+  /** on the gangplank: its top there (world y), or null */
+  private plankTop(x: number, y: number, z: number) {
+    const p = this.plank!, [lx, ly, lz] = this.toLocal(x, y, z);
+    if (Math.abs(lx - p.x) > 0.38) return null;
+    const k = (lz - p.z0) / (p.z1 - p.z0);
+    if (k < 0 || k > 1) return null;
+    const h = p.y0 + (p.y1 - p.y0) * k;
+    return ly >= h - 0.3 && ly <= h + 0.02 ? this.y + h : null;
+  }
+  /**
+   * Run the gangplank out from the gangway port to whatever you can stand on beside her (a quay, a pier), or take it
+   * in when she moves. `surf` gives the top of anything walkable at a point under a height (not the boats).
+   */
+  gangway(surf: (x: number, z: number, under: number) => number | null) {
+    const port = this.built.port;
+    const set = (p: Boat["plank"]) => { if (JSON.stringify(p) !== JSON.stringify(this.plank)) { this.plank = p; this.stirred = true; } };
+    if (!port || !this.afloat || Math.abs(this.speed) > 0.08 || this.set > 0.05) { this.plankAt = [NaN, NaN, NaN]; set(null); return; }
+    if (Math.hypot(this.x - this.plankAt[0]!, this.z - this.plankAt[1]!) < 0.15 && Math.abs(this.yaw - this.plankAt[2]!) < 0.02) return;
+    this.plankAt = [this.x, this.z, this.yaw];
+    const x = (port.x0 + port.x1) / 2, sill = port.sill, side = this.half(x, sill), wy = this.scene.waterY;
+    let best: Boat["plank"] = null, bestD = Infinity;
+    for (const sg of [-1, 1]) for (let d = 0.3; d <= 3.4 && d < bestD; d += 0.15) {
+      const [wx, , wz] = this.fromLocal(x, 0, sg * (side + d)), top = surf(wx, wz, this.y + sill + 0.5);
+      if (top === null || top < wy + 0.12 || top - this.y > sill + 0.5) continue;
+      // (on the quay its last 0.35 m, sloping no steeper than 1 in 1.3)
+      const y1 = top - this.y + 0.04, run = Math.max(d + 0.35, (sill - y1) * 1.3);
+      if (run > d + 1.6) continue; // (too steep from here: a little further out it may be lower)
+      best = { x, z0: sg * (side - 0.06), z1: sg * (side + run), y0: sill, y1 }; bestD = d;
+    }
+    set(best);
+  }
+  /** the gangplank: a cleated board with a hand rope each side on stanchions; a gate across the port where it isn't */
+  private plankTris(t: Tris) {
+    const port = this.built.port, p = this.plank;
+    if (port) for (const sg of [-1, 1]) {
+      if (p && p.z1 * sg > 0) continue;
+      const w = this.half((port.x0 + port.x1) / 2, port.sill) - 0.05 * this.g;
+      for (const h of [0.35, 0.75]) t.box(port.x0, port.sill + h * this.g, sg * w - 0.03, port.x1, port.sill + (h + 0.09) * this.g, sg * w + 0.03, SPAR_B);
+      t.box((port.x0 + port.x1) / 2 - 0.03, port.sill, sg * w - 0.025, (port.x0 + port.x1) / 2 + 0.03, port.sill + 0.84 * this.g, sg * w + 0.025, SPAR_B);
+    }
+    if (!p) return;
+    const dz = p.z1 - p.z0, dy = p.y1 - p.y0, L = Math.hypot(dz, dy), a: [number, number, number] = [0, dy / L, dz / L];
+    const n: [number, number, number] = [0, a[2] * Math.sign(dz), -a[1] * Math.sign(dz)], nn = n[1] < 0 ? n.map((v) => -v) as [number, number, number] : n;
+    const at = (k: number, up = 0): [number, number, number] => [p.x, p.y0 + dy * k + up, p.z0 + dz * k];
+    const c = at(0.5, -0.04);
+    t.obox(c, a, [1, 0, 0], nn, [L / 2, 0.36, 0.04], PLANK);
+    for (let s = 0.3; s < L - 0.2; s += 0.34) { const q = at(s / L, 0.01); t.obox(q, a, [1, 0, 0], nn, [0.03, 0.34, 0.02], SPAR_B); } // cleats
+    for (const sx of [-0.34, 0.34]) {
+      for (const k of [0.04, 0.96]) { const q = at(k); rod(t, [q[0] + sx, q[1], q[2]], [q[0] + sx, q[1] + 0.9, q[2]], 0.022, SPAR_B); }
+      const A = at(0.04, 0.88), B = at(0.96, 0.88); rod(t, [A[0] + sx, A[1], A[2]], [B[0] + sx, B[1], B[2]], 0.012, ROPE);
+    }
   }
   /** a world point → the boat's own frame (level: pitch and roll left out) */
   toLocal(x: number, y: number, z: number) {
@@ -527,6 +591,7 @@ export class Boat {
     const tr = new Tris();
     if (this.rig === "oars" && !this.rowing) for (const z of [-0.18, 0.18]) { const k = this.k; tr.box(-1.4 * k, 0.24, z - 0.025, 1.45 * k, 0.27, z + 0.025, OAR); tr.box(1.1 * k, 0.235, z - 0.07, 1.45 * k, 0.255, z + 0.07, BLADE); }
     this.anchorGear(tr);
+    if (!this.cut) this.plankTris(tr);
     if (this.sails && !this.cut) this.rigging(tr, t);
     const hull = this.hullTris(), cargo = this.hold.length || this.deckLoad.length ? this.cargo() : [];
     return hull.concat(this.cut ? below(cargo, this.cutY) : cargo, tr.a);

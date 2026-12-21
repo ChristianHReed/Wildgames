@@ -61,6 +61,8 @@ export type HullForm = {
   floor: number; deck: number | null;
   /** bulwark rail above the gunwale */
   rail: number;
+  /** a gangway port each side (x0..x1 along her): the side is open down to the deck there, to walk aboard from a quay */
+  port?: [number, number];
   /** hull planking thickness */
   th: number;
   rig: RigKind;
@@ -95,14 +97,14 @@ const SMACK: HullForm = {
 };
 const COG: HullForm = {
   id: "cog", L: 5.6, B: 2.25, keel: 0.95, sheer: 2.85, rise: 0.3, riseAft: 1.6, rakeF: 0.3, rakeA: 0.2, transom: 0,
-  pf: 3.0, pa: 2.6, flat: 0.8, tumble: 0, strakes: 9, clinker: true, stations: 26, floor: 0.1, deck: 2.0, rail: 0.22, th: 0.06,
+  pf: 3.0, pa: 2.6, flat: 0.8, tumble: 0, strakes: 9, clinker: true, stations: 26, floor: 0.1, deck: 2.0, rail: 0.22, th: 0.06, port: [-2.585, -1.723],
   rig: "square", masts: [{ x: 0.3, top: 12.2 }],
   sails: [{ kind: "square", x: 0.3, yard: 10.6, foot: 4.1, w: 3.7, emblem: true }],
   helm: { eye: [-4.55, 3.6, 0], bench: 0.45, hand: [-4.05, 2.92, 0] }, top: 4.0, point: 1.1, stiff: 1.0, rode: 35,
 };
 const MERCHANT: HullForm = {
   id: "merchant", L: 7.6, B: 2.5, keel: 1.25, sheer: 2.95, rise: 0.55, riseAft: 1.5, rakeF: 0.28, rakeA: 0.07, transom: 0.5,
-  pf: 2.6, pa: 2.4, flat: 0.45, tumble: 0.12, strakes: 12, clinker: false, stations: 30, floor: 0.1, deck: 2.0, rail: 0.2, th: 0.07,
+  pf: 2.6, pa: 2.4, flat: 0.45, tumble: 0.12, strakes: 12, clinker: false, stations: 30, floor: 0.1, deck: 2.0, rail: 0.2, th: 0.07, port: [-0.51, 0.51],
   rig: "ship", masts: [{ x: 3.4, top: 15.5 }, { x: -0.9, top: 17.5 }],
   sails: [
     { kind: "square", x: 3.4, yard: 9.2, foot: 4.0, w: 3.6, emblem: false },
@@ -187,6 +189,8 @@ export type Built = {
   crew: Spot[]; cathead: V3;
   /** the highest standing level over x (for the rail's height: a wall a metre above wherever you can stand) */
   stand(x: number): number;
+  /** the gangway port (x0..x1 along her) and the top of its sill, or null */
+  port: { x0: number; x1: number; sill: number } | null;
 };
 
 const rod = (t: Tris, a: V3, b: V3, r: number, col: RGB) => {
@@ -207,11 +211,12 @@ export function buildHull(f: HullForm, paint: RGB, look: Look = {}, seed = 64): 
   const main = rgb(look.hull, paint), trim = rgb(look.trim, f.id === "cog" ? C.oakD : f.id === "merchant" ? hex("#9a3a2a") : C.white); // (a red band: gold on black read as a bee)
   const bottom = rgb(look.bottom, f.id === "cog" ? C.tar : f.id === "merchant" ? hex("#ddd3bd") : hex("#8e3b2c")); // (a ship's bottom was paid with white tallow)
   shell(t, f, main, trim, bottom, seed, !!look.hull);
-  const out: Built = { tris: [], solids, galley: null, bunks: [], chart: null, hatch: null, foot: null, holdSlots: [], deckSlots: [], crew: [], cathead: [f.L * 0.92, sheerAt(f, 0.92) + 0.05, 0], stand: () => f.floor };
+  const out: Built = { tris: [], solids, galley: null, bunks: [], chart: null, hatch: null, foot: null, holdSlots: [], deckSlots: [], crew: [], cathead: [f.L * 0.92, sheerAt(f, 0.92) + 0.05, 0], stand: () => f.floor, port: null };
   if (f.id === "rowboat") rowboatFit(t, f);
   else if (f.id === "smack") smackFit(t, f, solids, out);
   else if (f.id === "cog") cogFit(t, f, solids, out, main);
   else merchantFit(t, f, solids, out, main, trim);
+  if (f.port) out.port = gangwayPort(t, f, trim);
   mastsAndStays(t, f);
   dress(t, f, look, main);
   out.tris = t.a;
@@ -246,10 +251,14 @@ function shell(t: Tris, f: HullForm, main: RGB, trim: RGB, bottom: RGB, seed: nu
     if (push) p[2] += side * push * (0.4 + 0.6 * Math.min(1, plan(f, u) * 3)), p[1] -= push * 0.4;
     return p;
   };
+  // the gangway port: the strakes wholly above the deck are left out there (gangwayPort frames the opening)
+  const inPort = (u0: number, u1: number) => !!f.port && u0 * f.L >= f.port[0] - 1e-3 && u1 * f.L <= f.port[1] + 1e-3;
+  const portSill = f.port ? sillOf(f) : 0, sOf = (u: number, y: number) => { const b = bottomAt(f, u); return (y - b) / (sheerAt(f, u) - b); };
   for (const side of [-1, 1]) for (let j = 0; j < M; j++) {
     const c = colOf(j), s0 = ss[j]!, s1 = ss[j + 1]!;
     for (let i = 0; i < N; i++) {
       const u0 = us[i]!, u1 = us[i + 1]!;
+      if (inPort(u0, u1) && s0 >= sOf((u0 + u1) / 2, portSill) - 1e-3) continue;
       const A = out(u0, s0, side, j ? lap : 0), B = out(u1, s0, side, j ? lap : 0), Cc = out(u1, s1, side), D = out(u0, s1, side);
       t.quad(A, B, Cc, D, c);
       if (lap && j) t.quad(out(u0, s0, side), out(u1, s0, side), B, A, c); // the lap's edge
@@ -260,10 +269,12 @@ function shell(t: Tris, f: HullForm, main: RGB, trim: RGB, bottom: RGB, seed: nu
   const sFloor = (u: number) => { const b = bottomAt(f, u), tp = sheerAt(f, u); return clamp((f.floor - b) / (tp - b), 0, 1); };
   for (const side of [-1, 1]) for (let i = 0; i < N; i++) {
     const u0 = us[i]!, u1 = us[i + 1]!, a0 = sFloor(u0), a1 = sFloor(u1);
+    const port = inPort(u0, u1), top0 = port ? sOf(u0, portSill) : 1, top1 = port ? sOf(u1, portSill) : 1;
     for (let k = 0; k < 3; k++) {
       const v0 = k / 3, v1 = (k + 1) / 3;
-      t.quad(inner(u0, a0 + (1 - a0) * v0, side), inner(u1, a1 + (1 - a1) * v0, side), inner(u1, a1 + (1 - a1) * v1, side), inner(u0, a0 + (1 - a0) * v1, side), k === 2 ? C.inside : C.insideD);
+      t.quad(inner(u0, a0 + (top0 - a0) * v0, side), inner(u1, a1 + (top1 - a1) * v0, side), inner(u1, a1 + (top1 - a1) * v1, side), inner(u0, a0 + (top0 - a0) * v1, side), k === 2 ? C.inside : C.insideD);
     }
+    if (port) continue;
     t.quad(out(u0, 1, side), out(u1, 1, side), inner(u1, 1, side), inner(u0, 1, side), trim);
     // the gunwale (a rubbing strake along the top outside)
     const g0 = out(u0, 1, side), g1 = out(u1, 1, side), gw = f.th * 1.4 + 0.015;
@@ -310,7 +321,7 @@ function transomPanel(t: Tris, f: HullForm, main: RGB, trim: RGB, bottom: RGB, s
 function ribs(t: Tris, f: HullForm, from: number, to: number, step: number, y0: number, y1: number) {
   for (let x = from; x <= to; x += step) for (const sg of [-1, 1]) {
     const w0 = innerAt(f, x, y0), w1 = innerAt(f, x, y1);
-    if (w0 < 0.08 || w1 < 0.08) continue;
+    if (w0 < 0.08 || w1 < 0.08 || (f.port && x > f.port[0] - 0.05 && x < f.port[1] + 0.05)) continue;
     rod(t, [x, y0, sg * (w0 - 0.015)], [x, y1, sg * (w1 - 0.015)], 0.022 + f.th * 0.2, C.insideD);
   }
 }
@@ -362,12 +373,28 @@ function hatch(t: Tris, h: Solid, y: number, grating: boolean) {
   }
 }
 /** a bulwark rail on posts above the gunwale, from x0 to x1 */
+/** the top of a gangway port's sill: the first strake edge at or above the deck (amidships of the port) */
+function sillOf(f: HullForm) {
+  const M = f.strakes, u = (f.port![0] + f.port![1]) / 2 / f.L, b = bottomAt(f, u), tp = sheerAt(f, u), D = f.deck ?? f.floor;
+  for (let j = 0; j <= M; j++) { const a = j / M, y = b + (a * a * 0.25 + a * 0.75) * (tp - b); if (y >= D - 0.02) return y; }
+  return tp;
+}
+/** the gangway port each side: a capped sill, a post at each end up to the rail; returns where it is */
+function gangwayPort(t: Tris, f: HullForm, trim: RGB) {
+  const [x0, x1] = f.port!, sill = sillOf(f), top = sheerAt(f, ((x0 + x1) / 2) / f.L) + f.rail;
+  for (const sg of [-1, 1]) {
+    const w0 = halfAt(f, x0, sill), w1 = halfAt(f, x1, sill), w = (w0 + w1) / 2;
+    t.box(x0, sill - 0.05, sg > 0 ? w - f.th - 0.04 : -w - 0.03, x1, sill + 0.02, sg > 0 ? w + 0.03 : -w + f.th + 0.04, trim);
+    for (const x of [x0, x1]) { const wx = halfAt(f, x, sill); rod(t, [x, sill - 0.05, sg * (wx - f.th * 0.5)], [x, top + 0.03, sg * (wx - f.th * 0.5)], 0.06, C.oakD); }
+  }
+  return { x0, x1, sill: sill + 0.02 };
+}
 function bulwark(t: Tris, f: HullForm, x0: number, x1: number, h: number, col: RGB) {
   const n = Math.max(3, Math.round((x1 - x0) / 0.55));
   for (const sg of [-1, 1]) for (let i = 0; i < n; i++) {
     const a = x0 + ((x1 - x0) * i) / n, b = x0 + ((x1 - x0) * (i + 1)) / n;
     const pa = halfAt(f, a, sheerAt(f, a / f.L)), pb = halfAt(f, b, sheerAt(f, b / f.L)), ya = sheerAt(f, a / f.L), yb = sheerAt(f, b / f.L);
-    if (pa < 0.1 || pb < 0.1) continue;
+    if (pa < 0.1 || pb < 0.1 || (f.port && b > f.port[0] - 0.05 && a < f.port[1] + 0.05)) continue;
     rod(t, [a, ya + h, sg * (pa - 0.02)], [b, yb + h, sg * (pb - 0.02)], 0.035, col);
     rod(t, [a, ya, sg * (pa - 0.02)], [a, ya + h, sg * (pa - 0.02)], 0.03, col);
   }
@@ -450,7 +477,7 @@ function cogFit(t: Tris, f: HullForm, solids: Solid[], b: Built, main: RGB) {
   b.chart = { x: -3.55, y: D, z: -0.62, yaw: -Math.PI / 2 }; // (yaw: the way you face, in her frame: −z, the table is to port)
   b.hatch = { x: comp.x0 - 0.4, y: D, z: 0, yaw: 0 }; b.foot = { x: comp.x1 + 0.1, y: f.floor, z: 0, yaw: 0 };
   b.holdSlots = [[-1.2, f.floor, -0.75], [-1.2, f.floor, 0.0], [-1.2, f.floor, 0.75], [-2.0, f.floor, -0.4], [-2.0, f.floor, 0.4], [-2.8, f.floor, 0]].slice(0, 4) as V3[];
-  b.deckSlots = [[-1.35, D, -1.45], [-1.35, D, 1.45], [2.55, D, -1.3], [2.55, D, 1.3]].slice(0, 2) as V3[];
+  b.deckSlots = [[-1.15, D, -1.45], [-1.15, D, 1.45], [2.55, D, -1.3], [2.55, D, 1.3]].slice(0, 2) as V3[]; // (clear of the gangway port)
   b.crew = [{ x: 0.85, y: D, z: 0.9, yaw: 0.9 }, { x: -2.2, y: D, z: -1.2, yaw: -0.9 }];
   b.cathead = [f.L * 0.86, sheerAt(f, 0.86) + 0.1, 0.9];
   b.stand = (x) => (x < aft ? Math.max(castleY, D) : x > fwd ? foreY : D);

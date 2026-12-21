@@ -212,6 +212,9 @@ in vec3 vW; in vec4 vCol; in float vSmooth; in float vCell; in float vPlant;
 uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uTexel;
 // the year (game/seasons.ts): 0 spring, 1 summer, 2 autumn, 3 winter (in between while one turns into the next); snow lying
 uniform float uSeason; uniform float uSnow;
+// where snow can lie: the top-down depth of what is overhead (a roof, a deck above): nothing settles under it. Not on
+// people either; on the game's buildings it lies evenly (uSnowKind: 0 as on the land, 1 none (people), 2 even (roofs))
+uniform sampler2DShadow uCover; uniform mat4 uCoverM; uniform float uSnowKind;
 uniform sampler3D uAO; uniform vec3 uW0; uniform vec3 uWS; uniform float uAOU;
 // lamps (fittings.ts): position and brightness, and the box each one lights (nothing outside it: no light through walls)
 uniform vec4 uLP[NL]; uniform vec3 uLB0[NL]; uniform vec3 uLB1[NL]; uniform vec3 uLC[NL]; uniform int uNL;
@@ -302,11 +305,14 @@ void main(){
     g2 = mix(g2, wint, wiW * max(max(green, leafy) * 0.7, straw * 0.5));
     base = g2;
   }
-  if (uSnow > 0.01) {
+  if (uSnow > 0.01 && (uSnowKind < 0.5 || uSnowKind > 1.5)) {
     // (lying thickest up high: down by the shore only in drifts)
     float snow = smoothstep(0.55, 0.85, n.y) * smoothstep(0.5, 0.85, skyVis) * step(uSeaY + 0.12, vW.y);
+    vec4 C = uCoverM * vec4(vW, 1.0); vec3 cc = C.xyz * 0.5 + 0.5;
+    if (all(greaterThan(cc.xy, vec2(0.0))) && all(lessThan(cc.xy, vec2(1.0)))) snow *= texture(uCover, vec3(cc.xy, cc.z - 0.0006)); // (open to the sky: nothing above it)
     float deep = uSnow * (0.35 + 0.5 * smoothstep(uSeaY + 2.0, uSeaY + 14.0, vW.y));
-    snow *= smoothstep(0.45, 0.6, vnoise(vW.xz * 0.45) * 0.55 + vnoise(vW.xz * 2.1) * 0.3 + deep * 0.75 - 0.25);
+    snow *= uSnowKind > 1.5 ? smoothstep(0.3, 0.42, vnoise(vW.xz * 2.7) * 0.4 + uSnow * 0.3) // (a roof under an even coat, ragged only at its edges)
+      : smoothstep(0.45, 0.6, vnoise(vW.xz * 0.45) * 0.55 + vnoise(vW.xz * 2.1) * 0.3 + deep * 0.75 - 0.25);
     base = mix(base, vec3(0.86, 0.9, 0.96), snow);
   }
   // soft sun shadow (normal offset; quality.ts SH_TAPS: 12 Poisson taps, or 8 or 4 on two rings, or 1). uTexel is
@@ -362,6 +368,15 @@ layout(location=0) in vec3 aPos; layout(location=2) in vec4 iAt; layout(location
 uniform mat4 uLight;
 void main(){ float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   gl_Position = uLight * vec4(iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), 1.0); }`;
+/** the snow cover map (seen from straight above): what stands over the ground keeps snow off what is under it.
+ * Stalks and leaves are left out (they sway, and snow lies under a bare tree), and so is the sea */
+const COVER_VS = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
+uniform mat4 uLight;
+void main(){ float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
+  float a = aCol.a; a -= floor(a / 100.0) * 100.0; if (a > 39.5) a -= 40.0;
+  gl_Position = a > 1.5 && a < 36.5 || a > 37.5 && a < 38.5 ? vec4(0.0, 0.0, -2.0, 1.0)
+    : uLight * vec4(iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), 1.0); }`;
 const SFS = `#version 300 es
 precision mediump float; out vec4 o; void main(){ o = vec4(1.0); }`;
 
@@ -802,6 +817,16 @@ export function start(S0: Scene) {
     shadowDirty = true;
   };
   shadowMap(quality.tier.shadowMap);
+  // the snow cover map: 96 m round the player from straight above, 512 a side (19 cm), only while snow lies; made
+  // again when the world changes, the player walks on, or once a second for what the game moves
+  const CM = 512, coverTex = gl.createTexture()!, coverFbo = gl.createFramebuffer()!, coverProg = program(gl, COVER_VS, SFS);
+  gl.bindTexture(gl.TEXTURE_2D, coverTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, CM, CM);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, coverFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, coverTex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  let coverM: M4 = new Float32Array(16), coverT = -1e9, coverAt = [NaN, NaN], coverDirty = true;
   viewFar = viewFar0 * quality.tier.far;
   quality.onChange = () => { useProgs(); shadowMap(quality.tier.shadowMap); viewFar = viewFar0 * quality.tier.far; gfxBtn.textContent = `⚙️ Graphics: ${quality.label()}`; };
   quality.quiet(5000); // (the first seconds build chunks and warm things up: not a fair test)
@@ -876,13 +901,19 @@ export function start(S0: Scene) {
   };
   /** player 1's view matrix last drawn (for the name tags over friends online) */
   let p1VP: M4 | null = null;
-  const gameLayers = (dry: boolean) => {
+  /** the game's layers; `snowKind`: the main program's uniform, set while a layer of people (no snow lies on them) or
+   * of buildings (an even coat) is drawn; `cover`: for the snow cover map, which leaves the people out */
+  const gameLayers = (dry: boolean, cover = false, snowKind: WebGLUniformLocation | null = null) => {
     if (!game) return;
     game.layers.forEach((l, i) => {
-      if (!!l.dry !== dry) return;
+      if (!!l.dry !== dry || (cover && l.people)) return;
       const d = gameDraws[i] ?? (gameDraws[i] = makeDraw(new Float32Array(0), []));
       if (gameV[i] !== l.v) { gameV[i] = l.v; setMesh(d, l.mesh); }
-      if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      if (!d.count) return;
+      const kind = l.people ? 1 : l.built ? 2 : 0;
+      if (snowKind && kind) gl.uniform1f(snowKind, kind);
+      gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1);
+      if (snowKind && kind) gl.uniform1f(snowKind, 0);
     });
   };
 
@@ -956,7 +987,22 @@ export function start(S0: Scene) {
       for (const d of draws.values()) if (d.count && inView(lightM, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       for (const d of [doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true);
-      shadowDirty = false;
+      shadowDirty = false; coverDirty = true;
+    }
+    if (sky.snow > 0.01) { // the snow cover map (see COVER_VS)
+      const cx = Math.round(lodAt[0]! / 8) * 8, cz = Math.round(lodAt[1]! / 8) * 8;
+      if (cx !== coverAt[0] || cz !== coverAt[1] || now - coverT > 1000) coverDirty = true;
+      if (coverDirty) {
+        coverAt = [cx, cz]; coverT = now; coverDirty = false;
+        coverM = mul(ortho(-48, 48, -48, 48, 1, 401), lookAt([cx, 300, cz], [cx, 0, cz], [0, 0, -1]));
+        gl.bindFramebuffer(gl.FRAMEBUFFER, coverFbo); gl.viewport(0, 0, CM, CM); gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.colorMask(false, false, false, false);
+        gl.useProgram(coverProg); gl.uniformMatrix4fv(loc(coverProg, "uLight"), false, coverM);
+        for (const d of draws.values()) if (d.count && inView(coverM, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+        for (const d of [doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+        gameLayers(false, true);
+        gl.colorMask(true, true, true, true);
+      }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     // one view, or a view for each player at this screen (farm/coop.ts), all from the same shadow map
@@ -1006,6 +1052,8 @@ export function start(S0: Scene) {
     gl.uniformMatrix4fv(U("uVP"), false, vp); gl.uniformMatrix4fv(U("uLight"), false, lightM); gl.uniform1f(U("uTexel"), 2.2 / 4096);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, depth); gl.uniform1i(U("uShadow"), 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, aoTex); gl.uniform1i(U("uAO"), 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, coverTex); gl.uniform1i(U("uCover"), 2);
+    gl.uniformMatrix4fv(U("uCoverM"), false, coverM); gl.uniform1f(U("uSnowKind"), 0);
     const [ax, ay, az] = world.aoDims;
     gl.uniform3fv(U("uW0"), W0); gl.uniform3fv(U("uWS"), [ax * world.aoU, ay * world.aoU, az * world.aoU]);
     gl.uniform1f(U("uAOU"), world.aoU); gl.uniform1f(U("uCell"), world.u);
@@ -1041,13 +1089,16 @@ export function start(S0: Scene) {
     const them = coop.split ? coop.helpers.filter((o) => o !== hp || o.camD > 0.55).map(helperDraw) : [];
     if (online.active) for (const r of online.here()) them.push(remoteDraw(r));
     if (isP1) p1VP = vp;
-    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws, ...me, ...them]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    gl.uniform1f(U("uSnowKind"), 1); // (people: snow never lies on them)
+    for (const d of [...me, ...them]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    gl.uniform1f(U("uSnowKind"), 0);
     if (me.length && blobDraw.count) { // the character's soft shadow on the ground (it is not in the sun's shadow map)
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -4);
       gl.bindVertexArray(blobDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, blobDraw.count, 1);
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true); gl.disable(gl.BLEND);
     }
-    gameLayers(false);
+    gameLayers(false, false, U("uSnowKind"));
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occlNow && hiddenCount) {
       gl.useProgram(boxProg); gl.uniformMatrix4fv(loc(boxProg, "uVP"), false, vp);

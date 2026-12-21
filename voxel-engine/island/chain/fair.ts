@@ -28,7 +28,7 @@ export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: nu
 const AT: Record<Where, readonly [number, number]> = { stall: [0, -1], judge: [1, 0], food: [-0.97, 0.24], fiddler: [-0.72, -0.72] };
 
 export class Fair implements Extra, TalkInteraction {
-  mesh: Float32Array = new Float32Array(0); v = 0;
+  mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true;
   private folk: Folk | null = null;
   private mode = "";
   private still: Float32Array = new Float32Array(0);

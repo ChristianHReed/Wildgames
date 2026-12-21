@@ -226,13 +226,19 @@ export function fence(r: Rect, m = 0.6) {
 export function shed() {
   const t = new Tris(), hx = 2.0, hz = 1.5, h = 2.3;
   t.box(-hx - 0.1, -0.4, -hz - 0.1, hx + 0.1, 0.15, hz + 0.1, MED.stoneB);
-  for (let x = -hx, k = 0; x < hx - 0.01; x += 0.25, k++) { t.box(x, 0.15, -hz, x + 0.25, h, -hz + 0.06, k % 2 ? C.board : C.boardB); t.box(x, 0.15, hz - 0.06, x + 0.25, h, hz, k % 2 ? C.board : C.boardB); }
-  for (let z = -hz, k = 0; z < hz - 0.01; z += 0.25, k++) for (const x of [-hx, hx - 0.06]) t.box(x, 0.15, z, x + 0.06, h + (hz - Math.abs(z + 0.125)) * 0.5, z + 0.25, k % 2 ? C.board : C.boardB);
+  // the gable ends are the front and the back (the ridge runs front to back): their boards rise under the roof's
+  // slope; the sides stop at the eaves
+  const ER = hx + 0.3, RISE = 0.75, under = (x: number) => h + ((ER - x) * RISE) / ER - 0.03;
+  for (let x = -hx, k = 0; x < hx - 0.01; x += 0.25, k++) {
+    const top = under(Math.max(Math.abs(x), Math.abs(x + 0.25)));
+    t.box(x, 0.15, -hz, x + 0.25, top, -hz + 0.06, k % 2 ? C.board : C.boardB); t.box(x, 0.15, hz - 0.06, x + 0.25, top, hz, k % 2 ? C.board : C.boardB);
+  }
+  for (let z = -hz, k = 0; z < hz - 0.01; z += 0.25, k++) for (const x of [-hx, hx - 0.06]) t.box(x, 0.15, z, x + 0.06, h, z + 0.25, k % 2 ? C.board : C.boardB);
   t.box(-0.85, 0.15, hz, 0.85, 2.0, hz + 0.05, MED.door); t.box(-0.02, 0.15, hz + 0.04, 0.02, 2.0, hz + 0.07, MED.beam);
   for (const y of [0.5, 1.6]) t.box(-0.8, y, hz + 0.05, 0.8, y + 0.1, hz + 0.08, MED.beam);
   t.box(-0.8, 0.5, hz + 0.05, 0.8, 0.6, hz + 0.08, MED.beam); t.cylinder("z", 0.12, 1.1, hz + 0.1, 0.03, 0.04, 6, K.iron);
   for (const [x, z] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]] as const) t.box(x - 0.07, 0.15, z - 0.07, x + 0.07, h, z + 0.07, MED.beam);
-  gableXZ(t, hx + 0.3, hz + 0.35, h, 0.75);
+  gableXZ(t, ER, hz + 0.35, h, RISE);
   // firewood under the eaves on the +x side, and a cart wheel leaning on it
   for (let row = 0; row < 5; row++) for (let i = 0; i < 9; i++) t.cylinder("x", hx + 0.35, 0.22 + row * 0.18, -hz + 0.2 + i * 0.32 + (row % 2) * 0.12, 0.085, 0.55, 7, K.log, K.logEnd);
   t.cylinder("z", -0.9, 0.55, -hz - 0.12, 0.55, 0.07, 14, MED.wood, MED.board);

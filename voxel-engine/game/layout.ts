@@ -77,7 +77,8 @@ export type AnimalInteraction = {
  * the home island), and the passage itself (the world is built afresh for home) */
 export type FerryHome = { homeFare(): number | null; carryHome(c: ExtraCtx): void };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
-export type Extra = { mesh: Float32Array; v: number; update(dt: number, t: number, c: ExtraCtx): void } & Partial<AnimalInteraction> & Partial<FerryHome>;
+/** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
+export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void } & Partial<AnimalInteraction> & Partial<FerryHome>;
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
  * south-west beach with its bow to the south */

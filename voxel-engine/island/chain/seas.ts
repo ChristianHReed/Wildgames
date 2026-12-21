@@ -52,7 +52,7 @@ function iceField(): Berg[] {
 }
 
 type RGB = readonly [number, number, number];
-const SNOW: RGB = [0.93, 0.96, 1.0], BLUE: RGB = [0.66, 0.82, 0.92], DEEP: RGB = [0.42, 0.66, 0.8];
+const SNOW: RGB = [0.93, 0.96, 1.0], ICE_TOP: RGB = [0.8, 0.9, 0.96], BLUE: RGB = [0.66, 0.82, 0.92], DEEP: RGB = [0.42, 0.66, 0.8];
 /** a box (x0..x1, y0..y1, z0..z1) as 12 triangles, top lighter than its sides; alpha 77: afloat, smooth (bobs on the GPU) */
 function box(v: number[], x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, top: RGB, side: RGB, a = 77) {
   const q = (p: number[][], c: RGB) => { for (const i of [0, 1, 2, 0, 2, 3]) v.push(p[i]![0]!, p[i]![1]!, p[i]![2]!, c[0], c[1], c[2], a); };
@@ -64,6 +64,54 @@ function box(v: number[], x0: number, y0: number, z0: number, x1: number, y1: nu
   q([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], side);
 }
 
+/** the island's shallows: water depth (m) at each corner of an n x n grid of st-metre cells from (x0, x0) */
+type Shore = { n: number; x0: number; st: number; c: Float32Array };
+/** smooth value noise, 0..1 */
+function vnoise(x: number, z: number) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, h = (a: number, b: number) => rnd(a * 0.1271 + b * 0.3117 + 0.17);
+  const u = fx * fx * (3 - 2 * fx), w = fz * fz * (3 - 2 * fz);
+  return (h(ix, iz) * (1 - u) + h(ix + 1, iz) * u) * (1 - w) + (h(ix, iz + 1) * (1 - u) + h(ix + 1, iz + 1) * u) * w;
+}
+/** the shore ice: where the water is between 0.1 m above the ground (under the sand) and `reach` deep (that varying
+ * along the shore), a sheet at the water line with a rim at its outer edge */
+function shoreSheet(v: number[], sh: Shore, y: number, reach: number) {
+  const { n, x0, st, c } = sh, N = n + 1, top = y + 0.06, bot = y - 0.16;
+  const g = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = x0 + i * st, z = x0 + j * st, d = c[j * N + i]!;
+    g[j * N + i] = Math.min(d + 0.1, reach * (0.65 + 0.7 * vnoise(x * 0.13, z * 0.13)) - d);
+  }
+  const col = (x: number, z: number): RGB => { const k = vnoise(x * 0.6, z * 0.6) * 0.7 + vnoise(x * 2.3, z * 2.3) * 0.3; return [ICE_TOP[0] + (SNOW[0] - ICE_TOP[0]) * k, ICE_TOP[1] + (SNOW[1] - ICE_TOP[1]) * k, ICE_TOP[2] + (SNOW[2] - ICE_TOP[2]) * k]; };
+  const tri = (a: number[], b: number[], d: number[]) => { for (const p of [a, b, d]) { const k = col(p[0]!, p[1]!); v.push(p[0]!, top, p[1]!, k[0], k[1], k[2], 41); } };
+  const rim = (a: number[], b: number[]) => {
+    for (const [p, yy] of [[a, top], [b, top], [b, bot], [a, top], [b, bot], [a, bot]] as const) v.push(p[0]!, yy, p[1]!, BLUE[0], BLUE[1], BLUE[2], 41);
+  };
+  const poly: number[][] = [], cross: boolean[] = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const k = [j * N + i, j * N + i + 1, (j + 1) * N + i + 1, (j + 1) * N + i], gv = k.map((q) => g[q]!);
+    if (gv.every((q) => q <= 0)) continue;
+    const P = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => [x0 + a! * st, x0 + b! * st]);
+    poly.length = 0; cross.length = 0;
+    for (let e = 0; e < 4; e++) {
+      const f = (e + 1) % 4, ga = gv[e]!, gb = gv[f]!;
+      if (ga > 0) { poly.push(P[e]!); cross.push(false); }
+      if (ga > 0 !== gb > 0) { const t = ga / (ga - gb); poly.push([P[e]![0]! + (P[f]![0]! - P[e]![0]!) * t, P[e]![1]! + (P[f]![1]! - P[e]![1]!) * t]); cross.push(true); }
+    }
+    for (let q = 1; q + 1 < poly.length; q++) tri(poly[0]!, poly[q]!, poly[q + 1]!);
+    // the outer rim (the inshore edge lies under the sand)
+    for (let q = 0; q < poly.length; q++) {
+      const r = (q + 1) % poly.length;
+      if (cross[q] && cross[r] && poly.length > 2) { const m = [(poly[q]![0]! + poly[r]![0]!) / 2, (poly[q]![1]! + poly[r]![1]!) / 2]; if (depthAt(sh, m[0]!, m[1]!) > 0.05) rim(poly[q]!, poly[r]!); }
+    }
+  }
+}
+/** the water's depth at a point (bilinear in the shore grid) */
+function depthAt(sh: Shore, x: number, z: number) {
+  const { n, x0, st, c } = sh, N = n + 1, fx = Math.min(n - 1e-3, Math.max(0, (x - x0) / st)), fz = Math.min(n - 1e-3, Math.max(0, (z - x0) / st));
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, w = fz - j;
+  return (c[j * N + i]! * (1 - u) + c[j * N + i + 1]! * u) * (1 - w) + (c[(j + 1) * N + i]! * (1 - u) + c[(j + 1) * N + i + 1]! * u) * w;
+}
+
 export class Seas implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
   private builtAt: [number, number] = [NaN, NaN];
@@ -71,8 +119,8 @@ export class Seas implements Extra {
   private warnT = 0;
   /** the sea where you are, eased (-1: not yet) */
   private swell = -1; private chop = 0;
-  /** the shore ice of this island: flat plates in the shallows (island coordinates x0 z0 x1 z1 per plate) */
-  private shore: number[] | null = null;
+  /** the shore ice of this island: how deep the water is over each half-metre cell of the shallows (made once) */
+  private shore: Shore | null = null;
   constructor(private here: Isle) {}
 
   sea(x: number, z: number): [number, number] { return [this.here.at[0] + x, this.here.at[1] + z]; }
@@ -161,25 +209,20 @@ export class Seas implements Extra {
         y0 += lh; w *= 0.62;
       }
     }
-    // the island's frozen shallows: plates of ice where the water is too shallow for a keel
-    for (let i = 0; i < (this.shore ??= this.shoreIce(c)).length; i += 4) {
-      const [x0, z0, x1, z1] = [this.shore[i]!, this.shore[i + 1]!, this.shore[i + 2]!, this.shore[i + 3]!];
-      if (rnd(x0 * 0.37 + z0 * 0.11) > ice * 1.3) continue;
-      box(v, x0, y - 0.06, z0, x1, y + 0.04, z1, SNOW, BLUE, 41);
-    }
+    // the island's frozen shallows: one smooth sheet of ice out from the water's edge, reaching further out the colder
+    // it is. Its outline is traced through the depth field (marching squares on half-metre cells), so it follows the
+    // shore in curves; inshore it runs a little up under the sand, so no edge shows there; a thin rim shows at the
+    // outer edge, and the top is mottled white and pale blue
+    const sh = (this.shore ??= this.shoreIce());
+    shoreSheet(v, sh, y, 0.12 + 0.5 * Math.min(1, ice * 1.3));
     return new Float32Array(v);
   }
 
-  private shoreIce(c: ExtraCtx) {
-    const S = this.here.scene, H = S.half, y = S.waterY, st = 2, out: number[] = [];
-    for (let z = -H; z < H; z += st) {
-      let run = -1;
-      for (let x = -H; x <= H; x += st) {
-        const d = x < H ? y - S.heightAt(x + st / 2, z + st / 2) : -1, ok = d > 0.04 && d < 0.32;
-        if (ok && run < 0) run = x;
-        if (!ok && run >= 0) { out.push(run, z, x, z + st); run = -1; }
-      }
-    }
-    return out;
+  /** how deep the water stands over the ground at each corner of the half-metre grid over the island (made once) */
+  private shoreIce(): Shore {
+    const S = this.here.scene, H = S.half, y = S.waterY, st = 0.5, n = Math.floor((2 * H) / st), x0 = -H;
+    const c = new Float32Array((n + 1) * (n + 1));
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) c[j * (n + 1) + i] = y - S.heightAt(x0 + i * st, x0 + j * st);
+    return { n, x0, st, c };
   }
 }
