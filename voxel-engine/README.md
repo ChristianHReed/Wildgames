@@ -147,3 +147,15 @@ The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, i
 3. `Chunks` throws pieces and steps them. `drop(pieces, place, cluster, spin, extra)` lets them fall as one rigid lump, which breaks into parts about `cluster` across where its lowest point meets the ground; `extra` carries more surface, such as `Breakable.fallCaps` (the faces that close a fallen part). `throwPieces(pieces, place, want, speed, life, cubes)` sends them flying, and with `cubes` they fly as solid cubes of their colour. Chunks bounce, split on hard landings, sink in water and fade, and `mesh()` returns them to draw.
 4. `place` and `toLocal` move between a thing's own space and the world.
 
+
+## Sound and music (island game)
+
+- `game/audio.ts`: one AudioContext for the page, started by the first tap (iPhone Safari needs that), suspended while
+  the page is hidden. Music / sounds sliders and a mute switch live in the ☰ menu (`soundControls()`), saved in
+  localStorage `cozy-island-audio-1`. `sfx("splash")` plays a one-shot by name; footsteps by ground with `step()`.
+- `game/music.ts`: the soundtrack, composed in code: a 6/8 Venetian barcarolle (nylon guitar, mandolin tremolo,
+  musette accordion, soft strings). Day theme in D major, softer night theme in A minor for night, rain, fog and
+  storms. The music ducks under the fishing minigame.
+- `game/ambience.ts`: shore waves by how much sea is near, lapping when afloat, wind, rain, birds, gulls, crickets.
+- Recordings are in `island/audio/` (all CC0, under 1 MB). Every file's source and licence is in
+  `island/audio/CREDITS.md`; add a row there with any new file. Opened from disk (file://) the code-made sounds stand in.
