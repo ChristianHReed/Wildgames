@@ -66,10 +66,12 @@ type Outfit = {
   /** what shows in the open neck: a knotted neckerchief, a white shirt in a V, bare skin (a scoop neck) */
   neck: "scarf" | "vee" | "skin" | "collar";
   legs: Legs; legRgb: (L: Look) => RGB; cuff?: RGB; belt?: RGB;
+  /** a soft sash round the waist instead of a buckled belt */
+  sash?: RGB;
   /** the hips' colour above the legs (dungarees, a dress's waist) */
   hips?: (x: number, y: number, z: number, L: Look) => RGB;
   /** a skirt from the waist: its length below the hips' origin, flare, colour and hem, an apron on the front */
-  skirt?: { len: number; flare: number; rgb: (L: Look) => RGB; hem?: RGB; apron?: RGB };
+  skirt?: { len: number; flare: number; rgb: (L: Look) => RGB; hem?: RGB; apron?: RGB; dots?: RGB };
   feet: Feet; footRgb: RGB;
 };
 const hx = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
@@ -90,6 +92,7 @@ export const OUTFITS: Record<Sex, Outfit[]> = {
       top: (x, y, z, L) => {
         const denim = pick(L, L.legs, hx("#4d6a8c"));
         if (z < 0 && Math.abs(x) < 0.12 && y < 0.31) return Math.abs(x) < 0.05 && y > 0.22 && y < 0.28 ? hx("#3f5a78") : denim; // the bib and its pocket
+        if (z < 0 && Math.abs(Math.abs(x) - 0.095) < 0.02 && y >= 0.27 && y < 0.31) return BRASS; // the straps' buttons
         if (Math.abs(Math.abs(x) - 0.095) < 0.022 && y >= 0.31) return denim; // the straps over the shoulders
         if (z > 0 && Math.abs(x) < 0.13 && y < 0.2) return denim; // the back
         return pick(L, L.top, hx("#ece3cb"));
@@ -97,15 +100,15 @@ export const OUTFITS: Record<Sex, Outfit[]> = {
       sleeve: "rolled", sleeveRgb: (_y, L) => pick(L, L.top, hx("#ece3cb")), neck: "collar",
       legs: "long", legRgb: (L) => pick(L, L.legs, hx("#4d6a8c")), hips: (_x, _y, _z, L) => pick(L, L.legs, hx("#4d6a8c")), feet: "boot", footRgb: BOOT,
     },
-    { // the captain: a navy jacket with brass buttons over a white shirt, dark trousers, boots, a peaked cap
+    { // the captain: a navy jacket with brass buttons over a white shirt, white trousers, boots, a peaked cap
       name: "Captain", icon: "⚓", hat: "captain",
       top: (x, y, z, L) => {
         if (z < 0 && y > 0.3 && Math.abs(x) < (y - 0.3) * 0.75 + 0.012) return WHITE; // the shirt in the V
-        if (z < 0 && Math.abs(Math.abs(x) - 0.065) < 0.014 && y > 0.06 && y < 0.3 && rows(y, 4)) return BRASS;
+        if (z < 0 && Math.abs(Math.abs(x) - 0.065) < 0.02 && y > 0.06 && y < 0.3 && ((y - 0.06) % 0.08) < 0.04) return BRASS; // two rows of brass buttons
         return pick(L, L.top, NAVY);
       },
       sleeve: "long", sleeveRgb: (y, L) => (y < 1.4 - 0.47 ? BRASS : pick(L, L.top, NAVY)), neck: "vee",
-      legs: "long", legRgb: (L) => pick(L, L.legs, hx("#3a3a42")), belt: hx("#262321"), feet: "boot", footRgb: hx("#1f1b19"),
+      legs: "long", legRgb: (L) => pick(L, L.legs, hx("#ebe5d6")), belt: hx("#2a2622"), feet: "boot", footRgb: hx("#2a2320"),
     },
   ],
   f: [
@@ -114,12 +117,12 @@ export const OUTFITS: Record<Sex, Outfit[]> = {
       top: (_x, y, _z, L) => (rows(y, 3) ? pick(L, L.top, hx("#b8392e")) : WHITE), sleeve: "short", sleeveRgb: (y, L) => (rows(y, 3) ? pick(L, L.top, hx("#b8392e")) : WHITE),
       neck: "skin", legs: "rolled", legRgb: (L) => pick(L, L.legs, hx("#2f4470")), cuff: hx("#435a88"), belt: hx("#54331e"), feet: "sandal", footRgb: hx("#734726"),
     },
-    { // the sundress: sunflower yellow, bare shoulders, a knee-length skirt with a white hem, sandals, a wide sun hat
+    { // the sundress: sunflower yellow, bare shoulders, a white sash, a knee-length polka-dot skirt with a white hem, sandals, a wide sun hat
       name: "Sundress", icon: "🌻", hat: "sunhat",
       top: (x, y, _z, L) => (y > 0.36 && !(Math.abs(Math.abs(x) - 0.08) < 0.022) ? null : pick(L, L.top, hx("#f0c23a"))), // (straps over bare shoulders)
       sleeve: "none", sleeveRgb: (_y, L) => pick(L, L.top, hx("#f0c23a")), neck: "skin",
       legs: "bare", legRgb: (L) => pick(L, L.top, hx("#f0c23a")), hips: (_x, _y, _z, L) => pick(L, L.top, hx("#f0c23a")),
-      skirt: { len: 0.44, flare: 0.1, rgb: (L) => pick(L, L.top, hx("#f0c23a")), hem: WHITE }, feet: "sandal", footRgb: hx("#8a5a30"),
+      skirt: { len: 0.44, flare: 0.1, rgb: (L) => pick(L, L.top, hx("#f0c23a")), hem: WHITE, dots: WHITE }, sash: WHITE, feet: "sandal", footRgb: hx("#8a5a30"),
     },
     { // the market keeper: a cream blouse, a sage bodice, a long brown skirt with an apron, boots
       name: "Market", icon: "🧺", hat: "none",
@@ -189,8 +192,8 @@ export function bodyOf(L: Look): Body {
     ? { w: [[-0.02, 0.185], [0.06, 0.215], [0.12, 0.19], [0.36, 0.23], [0.41, 0.207], [0.46, 0.14]], depth: 0.11, bulge: 0.02, belly: [0.075, 0.1, 0.11], bust: [0, 0, 1], back: 0.035, neck: 0.062, shoulder: 0.225, arm: 1, leg: 1, hipW: 0.18, hipD: 0.135, stoop: 1, stance: 0.12, armOut: 0.17 }
     : { w: [[-0.02, 0.16], [0.1, 0.155], [0.22, 0.18], [0.35, 0.21], [0.41, 0.19], [0.46, 0.12]], depth: 0.095, bulge: 0.015, belly: [0.012, 0.08, 0.1], bust: [0.018, 0.3, 0.06], back: 0.015, neck: 0.055, shoulder: 0.205, arm: 0.92, leg: 0.95, hipW: 0.16, hipD: 0.12, stoop: 0, stance: 0.11, armOut: 0.12 };
   return old
-    ? { w: [[-0.02, 0.18], [0.1, 0.16], [0.22, 0.165], [0.34, 0.175], [0.41, 0.16], [0.46, 0.1]], depth: 0.088, bulge: 0.014, belly: [0.03, 0.08, 0.1], bust: [0.045, 0.24, 0.07], back: 0.025, neck: 0.046, shoulder: 0.178, arm: 0.82, leg: 0.88, hipW: 0.185, hipD: 0.14, stoop: 0.6, stance: 0.1, armOut: 0.1 }
-    : { w: [[-0.02, 0.165], [0.1, 0.132], [0.22, 0.148], [0.34, 0.168], [0.41, 0.152], [0.46, 0.1]], depth: 0.082, bulge: 0.012, belly: [0, 0.08, 0.1], bust: [0.05, 0.27, 0.06], back: 0.01, neck: 0.044, shoulder: 0.172, arm: 0.8, leg: 0.86, hipW: 0.172, hipD: 0.13, stoop: 0, stance: 0.095, armOut: 0.08 };
+    ? { w: [[-0.02, 0.18], [0.1, 0.16], [0.22, 0.165], [0.34, 0.175], [0.41, 0.16], [0.46, 0.1]], depth: 0.088, bulge: 0.014, belly: [0.03, 0.08, 0.1], bust: [0.045, 0.24, 0.07], back: 0.025, neck: 0.05, shoulder: 0.178, arm: 0.86, leg: 0.9, hipW: 0.185, hipD: 0.14, stoop: 0.6, stance: 0.1, armOut: 0.1 }
+    : { w: [[-0.02, 0.165], [0.1, 0.132], [0.22, 0.148], [0.34, 0.168], [0.41, 0.152], [0.46, 0.1]], depth: 0.082, bulge: 0.012, belly: [0, 0.08, 0.1], bust: [0.05, 0.27, 0.06], back: 0.01, neck: 0.049, shoulder: 0.172, arm: 0.85, leg: 0.9, hipW: 0.172, hipD: 0.13, stoop: 0, stance: 0.095, armOut: 0.08 };
 }
 const sq = (v: number) => v * v;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -206,11 +209,13 @@ const covered = (w: Weather) => !!(w.jumper || w.oilskin);
 const overTop = (w: Weather, y: number) => (w.oilskin ? (rows(y, 6) ? OIL_D : OIL) : rows(y, 3) ? KNIT_D : KNIT);
 const bulk = (w: Weather) => (w.oilskin ? 0.018 : w.jumper ? 0.009 : 0);
 
-/** how the parts are meshed (?smooth=relax,err,border to try others) */
+/** how the parts are meshed (?smooth=relax,err,border,curves to try others) */
 const SMOOTH = (() => {
   const q = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("smooth");
   const [relax, err, border] = (q ?? "").split(",").map(Number);
-  return { relax: relax || 20, err: Number.isFinite(err) ? err! : 0.2, border: border || 20 };
+  const [, , , cv] = (q ?? "").split(",").map(Number);
+  const curves = Number.isFinite(cv) ? cv! : 3;
+  return { relax: relax || 20, err: Number.isFinite(err) ? err! : 0.2, border: border || 20, curves };
 })();
 
 function hipsModel(L: Look, w: Weather) {
@@ -229,6 +234,11 @@ function hipsModel(L: Look, w: Weather) {
       if (y > -sk.len + 0.12 && r < 0.72) return y > -0.16 ? skin : null; // hollow below the hips: the legs swing inside
       if (sk.apron && z < 0 && Math.abs(x) < rx * 0.62 && y > -sk.len + 0.08) return sk.apron;
       if (sk.hem && y < -sk.len + 0.045) return sk.hem;
+      if (sk.dots && y < -0.03 && y > -sk.len + 0.07) { // dots on a staggered lattice round the skirt, about 5 cm across
+        const D = 0.09, row = Math.round(y / D), a = Math.atan2(x, z) * 0.2 + (row & 1) * D * 0.5;
+        if (sq(a - Math.round(a / D) * D) + sq(y - row * D) < sq(0.024)) return sk.dots;
+      }
+      if (O.sash && y > -0.02) return O.sash;
       return sk.rgb(L);
     }
     if (y < -0.16) return null;
@@ -276,11 +286,11 @@ function upperArmModel(L: Look, w: Weather) {
   v.fill([-0.1, -0.32, -0.1], [0.1, 0.08, 0.1], (x, y, z) => {
     const r = Math.hypot(x, z);
     if (covered(w)) {
-      if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.08 * k + bulk(w) * 0.5 ? overTop(w, y + 1.4) : null;
+      if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.072 * k + bulk(w) * 0.5 ? overTop(w, y + 1.4) : null;
       return r < 0.066 * k + bulk(w) * 0.5 ? overTop(w, y + 1.4) : null;
     }
     const cloth = O.sleeve === "none" ? skin : O.sleeveRgb(y + 1.4, L);
-    if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.078 * k ? cloth : null; // the shoulder
+    if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.07 * k ? cloth : null; // the shoulder, round under the sleeve
     if (O.sleeve === "long") return r < 0.066 * k ? cloth : null;
     if (O.sleeve === "rolled") return r < (y < -0.2 ? 0.07 : 0.064) * k ? (y < -0.2 ? O.sleeveRgb(1.2, L) : cloth) : null;
     if (O.sleeve === "short" && y > -0.15) return r < 0.07 * k ? cloth : null;
@@ -300,7 +310,7 @@ function forearmModel(L: Look, w: Weather) {
     }
     if (y > -0.235) return Math.hypot(x, z) < (0.052 - -y * 0.04) * k || Math.hypot(x, y, z) < 0.052 * k ? skin : null;
     // the fist: closed knuckles forward-in, the thumb over them
-    if (y > -0.33 && Math.abs(x) < 0.037 * fk && z > -0.045 * fk && z < 0.048 * fk) return skin;
+    if (sq(x / (0.04 * fk)) + sq((y + 0.285) / 0.05) + sq((z - 0.002) / (0.05 * fk)) < 1) return skin; // a round mitten of a fist
     if (y > -0.305 && y < -0.26 && x > 0.032 * fk && x < 0.047 * fk && z > -0.035 && z < 0.025) return skD;
     return null;
   });
@@ -350,7 +360,7 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] 
 function headModel(L: Look, w: Weather) {
   const v = new Carver(FINE), f = L.sex === "f", old = L.age === "old";
   const skin = SKINS[L.skin]!.rgb, skinD = shade(skin, 0.86), hair = HAIR_COLOURS[L.hairColour]!.rgb, hairD = shade(hair, 0.78);
-  const beardC = L.hairColour === 2 ? hx("#6b4224") : hair, beardD = shade(beardC, 0.72), stache = shade(beardC, 0.5);
+  const beardC = L.hairColour === 2 ? hx("#6b4224") : hair, stache = shade(beardC, 0.5);
   const cy = 0.125, cz = 0.005, rx = f ? 0.088 : 0.092, ry = f ? 0.114 : 0.118, rz = f ? 0.102 : 0.105;
   const jaw = f ? 0.74 : old && L.sex === "m" ? 0.82 : 0.78;
   const rxAt = (y: number) => rx * (jaw + (1 - jaw) * clamp((y - 0.02) / 0.1, 0, 1)); // the jaw is narrower
@@ -370,7 +380,7 @@ function headModel(L: Look, w: Weather) {
     return scalp(x, y, z) && !hatCut(x, y, z) ? hair : skin;
   });
   // ears
-  for (const s of [-1, 1]) v.fill([s > 0 ? 0.072 : -0.105, 0.085, -0.015], [s > 0 ? 0.105 : -0.072, 0.14, 0.03], (x, y) => (Math.abs(x) > 0.078 && (y < 0.13 || Math.abs(x) < 0.1) ? skinD : null));
+  for (const s of [-1, 1]) v.fill([s > 0 ? 0.06 : -0.11, 0.07, -0.03], [s > 0 ? 0.11 : -0.06, 0.16, 0.04], (x, y, z) => (sq((Math.abs(x) - 0.083) / 0.017) + sq((y - 0.115) / 0.028) + sq((z - 0.008) / 0.02) < 1 ? skin : null)); // rounded ears
   // the hair's volume, outside the skull
   const shell = (k: number, where: (x: number, y: number, z: number) => boolean, c = hair, bump = 0) => v.fill([-0.17, -0.2, -0.17], [0.17, 0.32, 0.25], (x, y, z) => {
     const kk = bump ? k + bump * Math.sin(x * 90) * Math.sin(y * 90 + 1) * Math.sin(z * 90 + 2) : k;
@@ -383,21 +393,24 @@ function headModel(L: Look, w: Weather) {
     shell(1.13, (x, y, z) => top(x, y, z) || (z < 0 && y > 0.18 && y < 0.26), hair);
     v.fill([-0.07, 0.2, -0.13], [0.07, 0.27, -0.03], (x, y, z) => (sq(x / 0.07) + sq((y - 0.22) / 0.04) + sq((z + 0.08) / 0.05) < 1 && !hatCut(x, y, z) && skull(x, y, z) > 1 ? (x < -0.03 && x > -0.045 ? hairD : hair) : null));
   } else if (st === 3) shell(1.16, (x, y, z) => top(x, y, z) || (z < 0 && y > 0.17), hair, 0.05); // curls
-  else if (st === 4 || st === 5) { // a bob to the chin, or long hair over the shoulders, with a fringe
-    const bottom = st === 4 ? 0.03 : -0.13;
-    v.fill([-0.16, bottom, -0.16], [0.16, 0.3, 0.2], (x, y, z) => {
-      if (skull(x, y, z) <= 1 || hatCut(x, y, z)) return null;
-      const inShell = skull(x, y, z, 1.12) <= 1 && (top(x, y, z) || y > 0.16 && z < -0.03 && y < 0.205);
-      // the fall: a rounded wall round the back and sides, behind the face
-      const r = Math.hypot(x, (z - 0.01) * 0.95), R = 0.118 + (st === 5 ? 0.012 * clamp((0.06 - y) / 0.15, 0, 1) : 0) - Math.max(0, bottom + 0.035 - y) * 1.1; // (the ends curl under)
-      const fall = y < 0.16 && r < R && r > 0.06 && z > -0.045 + Math.max(0, 0.05 - y) * 0.3 && !(z < -0.02 && Math.abs(x) < 0.08 && y > 0.02) && (st === 5 || y > bottom + (Math.abs(x) < 0.05 && z > 0 ? 0 : 0.0));
-      if (st === 5 && y < 0.0 && z < 0.0) return null; // (long hair falls behind the shoulders, not over the chest)
-      return inShell || fall ? (rows(y, 4, FINE) && st === 5 ? hairD : hair) : null;
+  else if (st === 4 || st === 5) { // a bob to the chin, or long hair down the back, with a fringe
+    const bottom = st === 4 ? 0.025 : -0.13, long = st === 5;
+    shell(1.1, (x, y, z) => top(x, y, z) || (y > 0.165 && z < -0.03 && y < 0.205));
+    // the fall: hangs straight down from the widest part of the head (an oval round it), framing the face, the ends
+    // turned under
+    v.fill([-0.16, bottom, -0.16], [0.16, 0.2, 0.2], (x, y, z) => {
+      if (y > 0.17 || skull(x, y, z) <= 1 || hatCut(x, y, z)) return null;
+      const under = clamp((bottom + 0.035 - y) / 0.035, 0, 1), flare = long ? 0.012 * clamp((0.06 - y) / 0.15, 0, 1) : 0;
+      const Rx = (rx * 1.2 + flare) * (1 - 0.18 * under), Rz = (rz * 1.13 + flare) * (1 - 0.18 * under);
+      if (sq(x / Rx) + sq((z - cz - 0.008) / Rz) > 1) return null;
+      if (z < cz - rz * 0.25 && Math.abs(x) < rx * (y > 0.1 ? 0.86 : 0.9)) return null; // the face stays open
+      if (long && y < 0.02 && z < cz) return null; // (long hair falls behind the shoulders, not over the chest)
+      return hair;
     });
   } else if (st === 6 || st === 7) {
     shell(1.06, top);
     if (!hatted) {
-      if (st === 6) v.fill([-0.06, 0.16, 0.04], [0.06, 0.28, 0.16], (x, y, z) => (sq(x / 0.052) + sq((y - 0.215) / 0.05) + sq((z - 0.1) / 0.05) < 1 ? (rows(y, 3, FINE) ? hairD : hair) : null));
+      if (st === 6) v.fill([-0.07, 0.17, 0.0], [0.07, 0.31, 0.15], (x, y, z) => (sq(x / 0.056) + sq((y - 0.245) / 0.05) + sq((z - 0.075) / 0.052) < 1 ? hair : null)); // a round bun on the crown
       else { // a ponytail: tied at the back of the crown, falling to the shoulders
         v.rod([0, 0.17, 0.1], [0, 0.12, 0.14], 0.03, hairD);
         v.rod([0, 0.12, 0.14], [0, 0.0, 0.15], 0.028, hair);
@@ -414,29 +427,37 @@ function headModel(L: Look, w: Weather) {
       for (let d = -out; d <= 1; d++) v.cell(i, j, k + d, c);
     }
   };
+  /** an oval patch of the face (cells whose centres fall inside it) */
+  const oval = (x: number, y: number, rx: number, ry: number, c: RGB, out = 0) => {
+    for (let i = Math.floor((x - rx) / FINE); i <= Math.ceil((x + rx) / FINE); i++) for (let j = Math.floor((y - ry) / FINE); j <= Math.ceil((y + ry) / FINE); j++) {
+      const px = (i + 0.5) * FINE, py = (j + 0.5) * FINE;
+      if (sq((px - x) / rx) + sq((py - y) / ry) <= 1) paint(px - FINE / 2, px + FINE / 2, py - FINE / 2, py + FINE / 2, c, out);
+    }
+  };
   const eye = EYES[L.eyes]!.rgb, dark: RGB = [0.1, 0.08, 0.07], browC = L.hairColour >= 6 ? shade(hair, 0.85) : shade(hair, 0.7);
   for (const s of [-1, 1]) {
-    const x0 = s > 0 ? 0.02 : -0.04, x1 = x0 + 0.02;
-    paint(x0, x1, 0.11, 0.13, mix(eye, dark, 0.3)); // the eye
-    paint(s > 0 ? x1 - 0.01 : x0, s > 0 ? x1 : x0 + 0.01, 0.12, 0.13, WHITE); // a glint, toward the outside
-    if (f) { paint(x0, x1, 0.13, 0.135, dark); paint(s > 0 ? x1 : x0 - 0.01, s > 0 ? x1 + 0.01 : x0, 0.13, 0.14, dark); } // lashes, flicking out
-    // brows, well above the eyes
-    const bw = L.brows === 0 ? 0.024 : 0.028, bx0 = s > 0 ? 0.019 : -0.019 - bw;
-    if (L.brows === 0) paint(bx0, bx0 + bw, 0.162, 0.168, browC);
-    else if (L.brows === 1) paint(bx0, bx0 + bw, 0.16, 0.17, browC, 1);
-    else paint(bx0 - 0.004, bx0 + bw + 0.004, 0.16, 0.178, browC, 1);
-    if (L.blush) paint(s > 0 ? 0.035 : -0.06, s > 0 ? 0.06 : -0.035, 0.085, 0.1, mix(skin, hx("#e0706a"), 0.55));
-    if (old) paint(s > 0 ? 0.05 : -0.06, s > 0 ? 0.06 : -0.05, 0.135, 0.14, skinD); // crow's feet
+    // the eyes: tall dark ovals tinted by their colour, a white glint up toward the outside (the cozy-game look)
+    const ex = s * 0.035;
+    oval(ex, 0.12, 0.016, 0.019, mix(eye, dark, 0.6));
+    paint(s > 0 ? 0.04 : -0.05, s > 0 ? 0.05 : -0.04, 0.125, 0.135, WHITE);
+    if (f) paint(s > 0 ? 0.03 : -0.06, s > 0 ? 0.06 : -0.03, 0.14, 0.15, dark); // lashes over the eye, flicking out
+    // brows, well above the eyes: a thin line, a soft line standing a little proud, or a bushy one
+    const bx0 = s > 0 ? 0.02 : -0.05;
+    if (L.brows === 0) paint(bx0, bx0 + 0.03, 0.16, 0.168, browC);
+    else if (L.brows === 1) paint(bx0, bx0 + 0.03, 0.158, 0.168, browC, 1);
+    else paint(s > 0 ? 0.017 : -0.057, s > 0 ? 0.057 : -0.017, 0.155, 0.175, browC, 1);
+    if (L.blush) oval(s * 0.058, 0.09, 0.016, 0.009, mix(skin, hx("#e98a80"), 0.5));
+    if (old) paint(s > 0 ? 0.06 : -0.07, s > 0 ? 0.07 : -0.06, 0.12, 0.13, skinD); // crow's feet
   }
-  if (old) paint(-0.03, 0.03, 0.185, 0.19, skinD); // a line across the brow
-  if (L.nose === 0) paint(-0.006, 0.006, 0.1, 0.115, skinD, 1);
-  else if (L.nose === 1) { paint(-0.01, 0.01, 0.098, 0.118, skinD, 1); paint(-0.006, 0.006, 0.1, 0.11, skinD, 2); }
-  else paint(-0.012, 0.012, 0.092, 0.124, skinD, 1);
+  if (old) paint(-0.03, 0.03, 0.188, 0.195, skinD); // a line across the brow
+  const nose = skin; // (a bump, not a patch of colour: it reads as a soft nose in the light)
+  if (L.nose === 0) paint(-0.01, 0.01, 0.095, 0.115, nose, 1);
+  else if (L.nose === 1) { paint(-0.01, 0.01, 0.092, 0.115, nose, 1); paint(-0.006, 0.006, 0.096, 0.108, nose, 2); }
+  else { paint(-0.02, 0.02, 0.09, 0.12, nose, 1); paint(-0.01, 0.01, 0.09, 0.11, nose, 2); }
   // the mouth: a little smile (under a moustache it is hidden)
   const lip = LIPS[L.lips]!.rgb ?? mix(skin, hx("#9a4a3e"), 0.55);
-  paint(-0.015, 0.015, 0.068, 0.076, lip); paint(-0.025, -0.015, 0.075, 0.083, lip); paint(0.015, 0.025, 0.075, 0.083, lip);
+  paint(-0.02, 0.02, 0.07, 0.08, lip); paint(-0.03, -0.02, 0.08, 0.09, lip); paint(0.02, 0.03, 0.08, 0.09, lip); // (cells either side of the middle line)
   // facial hair
-  const band = (y: number) => (Math.floor(y / 0.02 + 100) % 3 === 0 ? beardD : beardC); // (rows of shade, so cells still merge)
   const bd = L.beard;
   if (bd === 1) { // stubble: the jaw and upper lip shaded
     const stub = mix(skin, beardC, 0.45);
@@ -447,8 +468,8 @@ function headModel(L: Look, w: Weather) {
     const big = bd === 6, ry2 = big ? 0.115 : 0.08, rz2 = big ? 0.09 : 0.072, yc = big ? 0.03 : 0.05;
     v.fill([-0.12, -0.09, -0.15], [0.12, 0.14, 0.06], (x, y, z) => {
       const ax = Math.abs(x);
-      if (sq(x / (big ? 0.1 : 0.094)) + sq((y - yc) / ry2) + sq((z + 0.045) / rz2) <= 1 && y < 0.074 + Math.max(0, ax - 0.03) * 1.4 && z < 0.045 && !(y > 0.055 && ax < 0.03 && !big)) return band(y);
-      if (ax > 0.06 && y > 0.06 && y < 0.14 && z < -0.012 && skull(x, y, z, 1.12) <= 1 && skull(x, y, z) > 1) return band(y); // sideburns
+      if (sq(x / (big ? 0.1 : 0.094)) + sq((y - yc) / ry2) + sq((z + 0.045) / rz2) <= 1 && y < 0.074 + Math.max(0, ax - 0.03) * 1.4 && z < 0.045 && !(y > 0.055 && ax < 0.03 && !big)) return beardC;
+      if (ax > 0.06 && y > 0.06 && y < 0.14 && z < -0.012 && skull(x, y, z, 1.12) <= 1 && skull(x, y, z) > 1) return beardC; // sideburns
       return null;
     });
   }
@@ -508,7 +529,7 @@ function headModel(L: Look, w: Weather) {
     });
     v.fill([-0.04, 0.02, 0.09], [0.04, 0.1, 0.15], (x, y, z) => (sq(x / 0.035) + sq((y - 0.07) / 0.03) + sq((z - 0.115) / 0.025) < 1 ? scD : null));
   }
-  return v.smooth(SMOOTH);
+  return v.smooth({ ...SMOOTH, err: SMOOTH.err * 0.45 }); // (finer on the face, which is seen up close)
 }
 
 // ───────────────────────── all the parts ─────────────────────────
