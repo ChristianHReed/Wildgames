@@ -218,8 +218,11 @@ export class Hud {
   onBag: () => void = () => {};
   /** the panel's ✕ was pressed */
   onClose: () => void = () => {};
+  /** takes this HUD's page-wide listeners away (dispose) */
+  private off = new AbortController();
+  private watch: MutationObserver | null = null;
   constructor() {
-    const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
+    if (!document.getElementById("g-css")) { const st = document.createElement("style"); st.id = "g-css"; st.textContent = CSS; document.head.appendChild(st); }
     const mk = (id: string, tag = "div", html = "") => { const e = document.createElement(tag); e.id = id; e.innerHTML = html; document.body.appendChild(e); this.el[id] = e; return e; };
     document.body.classList.add("g-on");
     mk("g-tug");
@@ -259,10 +262,10 @@ export class Hud {
     // the hints line comes up for a few seconds at the start and when the tool changes, then gets out of the way
     this.hint(8);
     const tb = document.getElementById("toolbar");
-    tb?.addEventListener("click", () => { tb.classList.toggle("open"); this.hint(5); }, true);
+    tb?.addEventListener("click", () => { tb.classList.toggle("open"); this.hint(5); }, { capture: true, signal: this.off.signal });
     // the engine's stats line only in builder mode; its other messages (rebuilding, landfall) always
     const hud = document.getElementById("hud");
-    if (hud) new MutationObserver(() => hud.classList.toggle("stats", / tris drawn /.test(hud.textContent ?? ""))).observe(hud, { childList: true, characterData: true, subtree: true });
+    if (hud) (this.watch = new MutationObserver(() => hud.classList.toggle("stats", / tris drawn /.test(hud.textContent ?? "")))).observe(hud, { childList: true, characterData: true, subtree: true });
     for (const [k, id] of [[0, "g-act"], [1, "g-act2"]] as const) {
       const b = mk(id, "button"); b.className = "g-btn";
       const up = () => { b.classList.remove("held"); if (this.holding === this.acts[k]?.id) this.holding = null; };
@@ -278,12 +281,27 @@ export class Hud {
     c.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); this.answer(); });
     const p = mk("g-panel");
     p.addEventListener("pointerdown", (e) => e.stopPropagation());
+    const signal = this.off.signal;
     addEventListener("keydown", (e) => {
       if (e.code !== "Enter" && e.code !== "KeyG" && e.code !== "KeyE") return;
       if (this.circleDone) { this.answer(); return; }
       if (this.acts[0]) { this.pressed = this.acts[0].id; if (this.acts[0].hold) this.holding = this.acts[0].id; }
-    });
-    addEventListener("keyup", (e) => { if (e.code === "Enter" || e.code === "KeyG" || e.code === "KeyE") this.holding = null; });
+    }, { signal });
+    addEventListener("keyup", (e) => { if (e.code === "Enter" || e.code === "KeyG" || e.code === "KeyE") this.holding = null; }, { signal });
+  }
+  /**
+   * Sailing away: take this HUD off the page (the next island's game makes its own). Left there, its buttons and
+   * key listeners would hold the old game, and with it the whole old island, in memory.
+   */
+  dispose() {
+    this.off.abort("sailed away"); // (a plain reason: the default one keeps a stack that holds this)
+    this.watch?.disconnect(); cancelAnimationFrame(this.circleRaf);
+    // the page's own buttons in the ☰ menu (night, camera, graphics…) wait out of sight for the next menu
+    const park = document.getElementById("g-park") ?? Object.assign(document.body.appendChild(document.createElement("div")), { id: "g-park", hidden: true });
+    for (const e of [...this.el["g-sheet"]!.children]) if (e.id) park.appendChild(e);
+    for (const [id, e] of Object.entries(this.el)) if (id !== "g-faint") e.remove(); // (the faint screen is the page's)
+    this.el = { "g-faint": this.el["g-faint"]! };
+    this.circleDone = null; this.onBag = this.onClose = this.onCoins = this.onTool = this.onSeed = this.onSky = () => {};
   }
   /** a controller pressed (or let go of) action button k: the same as a thumb on it (and the bite's circle for the first) */
   pressAct(k: 0 | 1, down: boolean) {
