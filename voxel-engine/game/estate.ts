@@ -3,7 +3,7 @@
  *
  *  1. Fisher's hut: an outdoor kitchen under a lean-to on the hut's side, one fenced garden, a short jetty.
  *  2. Cottage: the lean-to becomes a walled kitchen with a tiled roof, a counter, shelves and copper pans; a third
- *     garden plot, a timber store shed by the path, a T-head on the jetty and a skiff moored beside it.
+ *     garden plot, a timber store shed by the path, a pier head on the jetty and a skiff moored beside it.
  *  3. Farmhouse: the kitchen grows a scullery with a second bread oven and a big copper (two more cooking spots), a
  *     brick chimney; a wheat plot, a stone granary, a crane on the jetty and a fishing sailboat moored at it.
  *  4. Island estate: a canning hall behind the kitchen (a steam boiler, a smokestack, a canning line that is a second
@@ -39,7 +39,7 @@ export type EstatePlan = {
   plots: { r: Rect; level: number; deed?: string; crops?: Crop[] }[];
   stores: { kind: "shed" | "granary" | "cannery"; at: Spot; level: number }[];
   /** the jetty (a scene kind) runs along +x from x0 to x1 at z, its deck at y; the quay of level 4 */
-  dock: { x0: number; x1: number; z: number; y: number; quay: Rect & { y: number } };
+  dock: { x0: number; x1: number; z: number; y: number; head: { w: number; z1: number }; quay: Rect & { y: number } };
   boats: { cls: "skiff" | "smack" | "cog"; at: Spot; level: number; paint: string }[];
   /** the cooking spots each level adds (drawn here; worked like any station) */
   stations: { at: Station; x: number; z: number; yaw: number; level: number }[];
@@ -342,19 +342,23 @@ function place6(src: number[], x: number, y: number, z: number, yaw: number, dst
 }
 const bollard = (t: Tris, x: number, y: number, z: number) => { t.cylinder("y", x, y + 0.22, z, 0.12, 0.44, 8, K.iron); t.cylinder("y", x, y + 0.46, z, 0.16, 0.06, 8, K.iron); };
 
-/** the dock: a T-head on the jetty (2), a crane on it (3), a stone quay with a crane and lamps (4) */
+/**
+ * The dock: a pier head along deep water from the jetty's end (2), a crane on it (3), a stone quay with a crane and
+ * lamps (4). The head's outer side is kept clear for your ship (home.ts `berth`: any of them fits), and the islanders'
+ * boats lie inside it and at the quay (home.ts ESTATE.boats). The way out between the jetty and the quay stays open.
+ */
 export function dock(level: number, d: EstatePlan["dock"]) {
   const t = new Tris(), walls: WorldBox[] = [];
   if (level < 2) return { t, walls };
   const H = { pile: hex("#5e4a36"), deck: hex("#a68660"), deckB: hex("#957652"), joist: hex("#6f5a42") };
-  const y = d.y, x0 = d.x1, x1 = d.x1 + 2.2, z0 = d.z - 4.4, z1 = d.z + 2.6;
+  const y = d.y, x0 = d.x1 - d.head.w, x1 = d.x1, z0 = d.z + 1.0, z1 = d.head.z1;
   for (let z = z0 + 0.3; z < z1; z += 1.6) for (const x of [x0 + 0.3, x1 - 0.2]) t.cylinder("y", x, y - 1.6, z, 0.12, 3.2, 8, H.pile);
   for (let z = z0, k = 0; z < z1 - 1e-6; z += 0.16, k++) t.box(x0, y - 0.05, z + 0.008, x1, y, Math.min(z1, z + 0.15), k % 4 ? H.deck : H.deckB);
   t.box(x0, y - 0.3, z0, x1, y - 0.05, z1, H.joist);
-  for (const z of [z0 + 0.4, z1 - 0.4]) bollard(t, x1 - 0.3, y, z);
-  lampPost(t, x1 - 0.3, y, d.z - 0.9);
+  for (const z of [z0 + 2.4, z1 - 0.4]) { bollard(t, x1 - 0.3, y, z); bollard(t, x0 + 0.3, y, z); }
+  lampPost(t, x0 + 0.3, y, (z0 + z1) / 2 + 1.0);
   walls.push([x0, y - 0.6, z0, x1, y, z1]);
-  if (level >= 3) { const c = crane(); place6(c.a, x0 + 1.1, y, z0 + 0.9, Math.PI / 2, t.a); walls.push([x0 + 0.7, y, z0 + 0.5, x0 + 1.5, y + 4.2, z0 + 1.3]); }
+  if (level >= 3) { const c = crane(); place6(c.a, x0 + 1.1, y, z1 - 1.3, -Math.PI / 2, t.a); walls.push([x0 + 0.7, y, z1 - 1.7, x0 + 1.5, y + 4.2, z1 - 0.9]); }
   if (level >= 4) {
     const q = d.quay, qy = q.y;
     for (let x = q.x0, i = 0; x < q.x1 - 0.01; x += 1.0, i++) for (let yy = -2.4, k = 0; yy < qy - 0.01; yy += 0.5, k++) {
@@ -380,6 +384,9 @@ export class Estate {
   /** chimney tops smoking (world), the roofed parts of the kitchen (to keep you dry) */
   private smokes: [number, number, number][] = [];
   private roofs: Rect[] = [];
+  /** the dock's solid parts (also in the property's walls): the boats keep off them, and you can step out onto them */
+  private dockWalls: WorldBox[] = [];
+  dockAt(x: number, y: number, z: number) { for (const b of this.dockWalls) if (x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && y >= b[1] && y < b[4]) return true; return false; }
   level = 1;
   constructor(private scene: Scene, readonly plan: EstatePlan) {}
   /** add this level's buildings, plots' fences and dock to the house's mesh, walls and seats */
@@ -413,7 +420,7 @@ export class Estate {
       }
     }
     const d = dock(level, P.dock); for (let i = 0; i < d.t.a.length; i += 6) out.push(d.t.a[i]!, d.t.a[i + 1]!, d.t.a[i + 2]!, d.t.a[i + 3]!, d.t.a[i + 4]!, d.t.a[i + 5]!, 41);
-    boxes.push(...d.walls);
+    boxes.push(...d.walls); this.dockWalls = d.walls;
   }
   /** the garden plots this level has (in a fixed order, so the garden's save lines up) */
   plots(owned: ReadonlySet<string>) { const level = estateLevel(owned); return this.plan.plots.map((p, i) => ({ ...p, order: i })).filter((p) => p.level <= level && (!p.deed || owned.has(p.deed))); }

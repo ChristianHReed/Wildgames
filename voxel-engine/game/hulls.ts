@@ -372,6 +372,15 @@ function hatch(t: Tris, h: Solid, y: number, grating: boolean) {
     for (let z = h.z0 + 0.1; z < h.z1 - 0.05; z += 0.2) t.box(h.x0, y + 0.03, z - 0.025, h.x1, y + hy, z + 0.025, C.deck);
   }
 }
+/** the companion hatch's cover: boards you can walk over (it lies in the middle of the deck: open, you fell down it),
+ * with a ring each end. The ladder under it is taken with the "Go below" and "Go on deck" buttons */
+function hatchCover(t: Tris, solids: Solid[], h: Solid, y: number) {
+  const n = Math.max(3, Math.round((h.x1 - h.x0) / 0.28));
+  for (let i = 0; i < n; i++) t.box(h.x0 + ((h.x1 - h.x0) * i) / n + 0.006, y, h.z0, h.x0 + ((h.x1 - h.x0) * (i + 1)) / n - 0.006, y + 0.06, h.z1, i % 2 ? C.deckB : C.oakL);
+  for (const z of [h.z0 + 0.16, h.z1 - 0.22]) t.box(h.x0 + 0.02, y + 0.06, z, h.x1 - 0.02, y + 0.085, z + 0.06, C.oakD);
+  for (const x of [h.x0 + 0.2, h.x1 - 0.2]) t.box(x - 0.05, y + 0.06, (h.z0 + h.z1) / 2 - 0.05, x + 0.05, y + 0.09, (h.z0 + h.z1) / 2 + 0.05, C.iron);
+  solids.push({ x0: h.x0, y0: y - 0.1, z0: h.z0, x1: h.x1, y1: y, z1: h.z1 });
+}
 /** a bulwark rail on posts above the gunwale, from x0 to x1 */
 /** the top of a gangway port's sill: the first strake edge at or above the deck (amidships of the port) */
 function sillOf(f: HullForm) {
@@ -446,7 +455,7 @@ function cogFit(t: Tris, f: HullForm, solids: Solid[], b: Built, main: RGB) {
   planks(t, f, D, -5.15, 5.15, [comp]);
   deckSolids(f, solids, D, -5.2, 5.2, [comp]);
   stairs(t, solids, comp.x0, comp.x1 - 0.2, comp.z0, comp.z1, f.floor, D, 6);
-  hatch(t, comp, D, false); hatch(t, grate, D, true);
+  hatch(t, comp, D, false); hatch(t, grate, D, true); hatchCover(t, solids, comp, D);
   // beams under the deck (seen from the hold) and pillars
   for (let x = -4.4; x < 4.6; x += 1.1) { const w = innerAt(f, x, D - 0.1); if (w > 0.2 && !(x > comp.x0 - 0.1 && x < comp.x1 + 0.1)) t.box(x - 0.08, D - 0.26, -w, x + 0.08, D - 0.1, w, C.insideD); }
   // the aft castle: a platform on posts over the stern, a crenellated rail round it; the helm under it
@@ -516,7 +525,7 @@ function merchantFit(t: Tris, f: HullForm, solids: Solid[], b: Built, main: RGB,
   planks(t, f, D, qx, fx, [comp]);
   deckSolids(f, solids, D, qx - 0.05, fx + 0.05, [comp]);
   stairs(t, solids, comp.x0, comp.x1 - 0.2, comp.z0, comp.z1, f.floor, D, 6);
-  hatch(t, comp, D, false); hatch(t, grate, D, true);
+  hatch(t, comp, D, false); hatch(t, grate, D, true); hatchCover(t, solids, comp, D);
   for (let x = -6.4; x < 6.6; x += 1.2) { const w = innerAt(f, x, D - 0.1); if (w > 0.2 && !(x > comp.x0 - 0.1 && x < comp.x1 + 0.1)) t.box(x - 0.09, D - 0.28, -w, x + 0.09, D - 0.1, w, C.insideD); }
   // the quarterdeck (raised aft, the wheel on it) and the forecastle, each up three steps; solid under (cabins)
   planks(t, f, QD, -f.L - 0.1, qx);

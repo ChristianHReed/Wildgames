@@ -420,7 +420,7 @@ const MOORINGS: Mooring[] = [];
 /** the trade loop (game/economy.ts, fleet.ts, property.ts): the market stall on the west quay between the tower and
  * the first warehouse, the berth for the ship you buy along the quay below it (bow north), your hut up from the
  * beach (door to the south), a second garden plot north of the first, the preserving bench beside the kitchen */
-const MARKET = { x: -18, z: 49.6, yaw: Math.PI / 2, name: "Harbour market" }, BERTH = { x: -TW + 2.3, z: HC.z + 34, yaw: Math.PI / 2 };
+const MARKET = { x: -18, z: 49.6, yaw: Math.PI / 2, name: "Harbour market" }, BERTH = { x: -TW + 2.3, z: HC.z + 32, yaw: Math.PI / 2, edge: [-TW, HC.z + 32] as const };
 const HOME = { x: -40, z: 74, yaw: 0 }, PLOT2: Rect = { x0: -44, z0: 64.5, x1: -36, z1: 69.5 }, JARS = { x: -35.6, z: 52, yaw: 0 };
 /** by every warehouse door on the trade quays: a heap of cargo and two barrels */
 function quayCargo() {

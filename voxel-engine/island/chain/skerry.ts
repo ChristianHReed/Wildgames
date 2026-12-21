@@ -136,7 +136,7 @@ function kinds() {
   for (const d of [12, 20]) { const m = d * deg, [x, z] = B(m, BAY.r + 3); ashore[d === 12 ? 0 : 1]!.push({ x, y: QUAY_Y + 0.36, z, yaw: -m + Math.PI }); }
   K.add("boat-a", boat(61, paint[0]!), ashore[0]!); K.add("boat-b", boat(62, paint[1]!), ashore[1]!);
   MOORINGS.length = 0;
-  for (const [d, R, k] of [[-75, 12, 2], [-33, 10, 1], [-5, 13, 3]] as const) { const m = d * deg, [x, z] = B(m, R); MOORINGS.push({ x, z, yaw: -m + Math.PI / 2, scale: 1, seed: 63 + k, paint: paint[k]!, rig: "oars" }); }
+  for (const [d, R, k] of [[-75, 12, 2], [20, 15.5, 1], [42, 15.5, 3]] as const) { const m = d * deg, [x, z] = B(m, R); MOORINGS.push({ x, z, yaw: -m + Math.PI / 2, scale: 1, seed: 63 + k, paint: paint[k]!, rig: "oars" }); }
   // a few low walls and olives on the ridge, bushes in the rocks
   const ok = (x: number, z: number) => edge(x, z) > 3 && fromBay(x, z) > 16 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5);
   const olv: Placement[][] = [[]], bsh: Placement[][] = [[], []], walls: Placement[] = [];
@@ -168,7 +168,8 @@ const skerryBoxes = () => { const { bar, cr } = doorCargo(); return [...spotsAt(
 
 export const SKERRY_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, moorings: MOORINGS, harbour: { x: BAY.x, z: BAY.z }, boxes: skerryBoxes,
-  berth: { x: B(-25 * deg, 8)[0], z: B(-25 * deg, 8)[1], yaw: 25 * deg + Math.PI / 2 },
+  // (across the end of the second jetty, bow to the bay's mouth; the islanders' boats lie further round the quay)
+  berth: { x: B(JETTIES[1]!, BAY.r - 8.6)[0], z: B(JETTIES[1]!, BAY.r - 8.6)[1], yaw: -JETTIES[1]! - Math.PI / 2, edge: B(JETTIES[1]!, BAY.r - 5.8) },
   // the Fishing Derby's fair (game/festivals.ts): on the open quay south of the cottages, the boats drawn up west of it
   fair: { x: 13, z: 21.5, r: 2.4, at: { food: [-0.75, -0.66], fiddler: [0.55, -0.83] } },
   market: { x: MARKET[0], z: MARKET[1], yaw: Math.atan2(-Math.cos(-37 * deg), -Math.sin(-37 * deg)), name: "Gull Skerry fish quay", prices: { Fish: 0.8, "Grilled fish": 0.9, Bread: 1.3, Flour: 1.3, Tomato: 1.4, Onion: 1.4, preserved: 1.2, "Olive oil": 1.3 } },

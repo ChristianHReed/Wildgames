@@ -195,7 +195,8 @@ function vinaraBoxes() {
 
 export const VINARA_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, boxes: vinaraBoxes,
-  berth: { x: PIER.x + 8, z: PIER.z + 3.2, yaw: 0 },
+  // (along the outer side of the pier head, in deep water: beside the long pier she lay on the shore)
+  berth: { x: PIER.x + PIER.len + 4.8, z: PIER.z, yaw: Math.PI / 2, edge: [PIER.x + PIER.len + 2, PIER.z] },
   // the Vintage Feast's fair (game/festivals.ts): the green north of the villa
   fair: { x: 44, z: -17, r: 3.2 },
   market: { x: MARKET[0], z: MARKET[1], yaw: Math.PI / 2, name: "Vinara pier", prices: { Olives: 0.8, "Olive oil": 0.9, Fish: 1.5, Bread: 1.4, Flour: 1.3, Pizza: 1.3, preserved: 1.8 } },

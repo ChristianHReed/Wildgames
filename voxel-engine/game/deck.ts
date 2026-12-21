@@ -42,6 +42,20 @@ export class Decks implements Extra {
     p.x = x; p.z = z; if (y > p.y) p.y = y; // a swell lifts you; gravity takes you down with it
     return turn;
   }
+  /** the feet and the eye of someone standing on a boat go with her deck as she pitches and rolls */
+  sway(p: Player, dt: number) {
+    if (!p.grounded && !p.swimming) return; // (in a jump: as it was when you left the deck)
+    const b = p.grounded ? this.under(p) : null, want = b ? Math.max(-1.5, Math.min(1.5, b.heaveAt(p.x, p.y, p.z))) : 0;
+    p.heave += Math.max(-4 * dt, Math.min(4 * dt, want - p.heave)); // (faster than any deck moves: only stepping aboard or ashore is eased)
+  }
+  /** put down inside a deck's planks or just under them (a save made on a wave's back, read in calm water): up onto them */
+  onto(p: Player) {
+    for (let d = 0.6; d > -0.05; d -= 0.05) for (const b of this.boats()) {
+      const t = b.topAt(p.x, p.y + d, p.z);
+      if (t !== null && t - p.y < 0.7 && b.topAt(p.x, t + 0.05, p.z) === null) { p.y = Math.max(p.y, t + 0.01); return true; }
+    }
+    return false;
+  }
   get boat() { return this.on?.b ?? null; }
   /** the same for another player (split-screen co-op): where they stand on a boat before it moves... */
   grip(p: Player) { const b = this.under(p); return b ? { b, l: b.toLocal(p.x, p.y, p.z), yaw: b.yaw } : null; }
