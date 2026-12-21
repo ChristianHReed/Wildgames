@@ -1,6 +1,6 @@
 /**
- * The island upgrade path: everything you can buy, in the order a player meets it, grouped into five chapters
- * from a fisher's hut with a rowboat to a farmhouse with a merchant vessel and her crew. Each step says what it
+ * The island upgrade path: everything you can buy, in the order a player meets it, grouped into six chapters
+ * from a fisher's hut with a rowboat to an island estate with a quay, a cannery and a merchant vessel and her crew. Each step says what it
  * costs, what it opens up, and where to buy it, so the next goal is always plain.
  *
  * This file only knows the plan and works out where you are on it. The game (game.ts) gives it what you own and
@@ -82,7 +82,7 @@ export const CHAPTERS: Chapter[] = [
   {
     icon: "📦", title: "Trader", blurb: "A bigger home and a ship for the far islands",
     steps: [
-      deed("cottage", ["A second room and a vine pergola"]),
+      deed("cottage", ["A second room and a vine pergola", "The kitchen gets walls, a tiled roof, shelves and pans", "A new garden plot, a store shed, a T-head on the jetty"]),
       boat("cog", ["Reach the far islands: Highfield and Vinara", "4 crates in the hold: crates pay 30% more", "A deck to walk on"]),
       rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]),
       tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"]),
@@ -92,12 +92,18 @@ export const CHAPTERS: Chapter[] = [
   {
     icon: "🚢", title: "Merchant", blurb: "The finest house on the islands, and a ship with a crew",
     steps: [
-      deed("farmhouse", ["Two storeys, a wing and a roof terrace"]),
+      deed("farmhouse", ["Two storeys, a wing and a roof terrace", "A scullery: a second oven and a big copper to cook two at once", "A wheat plot, a stone granary, a crane on the jetty"]),
       boat("merchant", ["12 crates: the biggest trade runs", "Takes the open ocean's swell"]),
       { id: "hands", kind: "crew", icon: "🧑‍✈️", name: "Two hired hands", price: 2 * CREW_FEE, needs: "merchant",
         unlocks: ["The merchant vessel needs 2 to sail", "They hold her course while you walk the deck"] },
       deed("bigcan", ["20 waterings in a fill instead of 8"]),
       deed("cellar", ["Food in crates and barrels by your house keeps 4× longer"]),
+    ],
+  },
+  {
+    icon: "🏭", title: "Island estate", blurb: "Your island at its grandest",
+    steps: [
+      deed("estate", ["A canning hall: a boiler, a smokestack and a canning line (a second preserving bench)", "A cannery on the shore and a stone quay with a crane", "A fifth garden plot, and a trading cog moored at your quay"]),
     ],
   },
 ];

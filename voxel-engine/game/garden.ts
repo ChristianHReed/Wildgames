@@ -35,6 +35,8 @@ export type Plant = {
   fed: boolean;
   /** a patch dug with the hoe (not a bed's row) */
   dug?: boolean;
+  /** which plot's bed it is in (0 the first; game/garden.ts addPlot) */
+  plot?: number;
   shown: string;
 };
 /** what one harvest gives */
@@ -71,22 +73,31 @@ export class Garden {
     const bx = r.x0 + 0.32, bz = r.z0 + 0.32; // (in the corner, clear of the beds)
     this.butt = { x: bx, y: scene.heightAt(bx, bz), z: bz };
   }
-  /** three beds side by side across a plot (tomatoes, onions, basil), and their rows of planting spots */
-  private plot(r: Rect, beds: { x: number; z: number; y: number }[], ripe: boolean) {
-    const cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, base = this.plants.length;
-    const crops: Crop[] = ["Tomato", "Onion", "Basil"];
+  /** three beds side by side across a plot (tomatoes, onions, basil, or the crops given), and their rows of planting spots */
+  private plot(r: Rect, beds: { x: number; z: number; y: number }[], ripe: boolean, crops: Crop[] = ["Tomato", "Onion", "Basil"], order = 0) {
+    const cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, base = this.plants.length, add: Plant[] = [];
     crops.forEach((crop, b) => {
       const x = r.x0 + (w * (b + 0.5)) / 3, y = this.scene.heightAt(x, cz);
       beds.push({ x, z: cz, y });
-      const rows = crop === "Tomato" ? [0] : [-0.3, 0.3], n = crop === "Tomato" ? 5 : crop === "Onion" ? 7 : 5;
+      const rows = crop === "Tomato" ? [0] : [-0.3, 0.3], n = crop === "Tomato" ? 5 : crop === "Onion" || crop === "Wheat" ? 7 : 5;
       for (const dx of rows) for (let k = 0; k < n; k++) {
         const z = cz - BED.d / 2 + 0.4 + ((BED.d - 0.8) * k) / (n - 1);
-        this.plants.push({ crop, x: x + dx, y: y + BED.soil, z, seed: 500 + base + b * 50 + k * 7 + Math.round(dx * 10), g: ripe ? 1 : 0.6, wet: 0, fed: false, shown: "" });
+        add.push({ crop, x: x + dx, y: y + BED.soil, z, seed: 500 + base + b * 50 + k * 7 + Math.round(dx * 10), g: ripe ? 1 : 0.6, wet: 0, fed: false, shown: "", plot: order });
       }
     });
+    // (a plot's spots go before the dug patches and after the plots that come before it, so the save lines up however
+    // late a plot is bought)
+    let at = this.plants.findIndex((p) => p.dug || (p.plot ?? 0) > order);
+    if (at < 0) at = this.plants.length;
+    this.plants.splice(at, 0, ...add);
   }
-  /** a second plot, bought: its beds appear (drawn), planted and nearly ready */
-  addPlot(r: Rect) { if (this.drawn.length) return; this.plot(r, this.drawn, false); this.dirty = true; this.bedMesh = null; }
+  /** a plot bought later (the second plot, the plots the estate adds as your home grows: game/estate.ts): its beds
+   * appear (drawn), planted and nearly ready. `order` is its place in the island's list of plots (1 the second plot) */
+  addPlot(r: Rect, order = 1, crops?: Crop[]) {
+    if (this.added.has(order)) return;
+    this.added.add(order); this.plot(r, this.drawn, false, crops, order); this.dirty = true; this.bedMesh = null;
+  }
+  private added = new Set<number>();
   private dirty = false;
   private bedMesh: number[] | null = null;
   /** the raised beds and the rain butt, as scene kinds */

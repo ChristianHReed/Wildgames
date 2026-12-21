@@ -8,6 +8,7 @@ import type { Boat, BoatSpec, Cargo } from "./boat";
 import type { GameHost } from "../farm/scene";
 import type { Market } from "./economy";
 import type { BoxSpot } from "./storage";
+import type { EstatePlan } from "./estate";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 export type Layout = {
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
@@ -20,6 +21,10 @@ export type Layout = {
    * garden plot for sale, and where the preserving bench goes */
   market?: Market; berth?: { x: number; z: number; yaw: number }; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
+  /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
+  rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number };
+  /** how the home island grows with the house: kitchen wing, plots, stores, dock, moored boats (game/estate.ts) */
+  estate?: EstatePlan;
   /** the olive press's plot (kept flat), and the olive trees to pick (placed as scene kinds; `seed` is plants.ts `olive`'s) */
   press?: Rect;
   olives?: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[];

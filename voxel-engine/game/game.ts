@@ -30,6 +30,7 @@ import { Tour, STEPS, type TourWorld } from "./tutorial";
 import { classOf, specOf, CREW_FEE, type BoatClass } from "./fleet";
 import { priceAt, crateValue, crateKind, CRATE_FILL, PRESERVED } from "./economy";
 import { Property, DEEDS, marketStall, STALL_BOXES, type Deed } from "./property";
+import { Estate } from "./estate";
 import { CHAPTERS, stateOf, costNow, nextStep, chapterOf, doneShare, owns, whereToBuy, type Holdings, type PathStep } from "./progress";
 import { Decks } from "./deck";
 import { Character, placeAt, type AvatarState as Av } from "../farm/character";
@@ -71,6 +72,12 @@ export function withGame(scene: Scene, layout: Layout): Scene {
 }
 
 /** the layers the game draws: what changes slowly, and what moves every frame */
+/** what each level of the home island adds, told when you reach it (game/estate.ts) */
+const ESTATE_NEWS: Record<number, string> = {
+  2: "The kitchen gets walls and a tiled roof, a new garden plot is fenced, a store shed goes up and a skiff ties up at the jetty's new T-head.",
+  3: "A scullery with a second oven and a big copper, a wheat plot, a stone granary, a crane on the jetty and a fishing boat moored there.",
+  4: "A canning hall with a boiler and a canning line, a cannery on the shore, a stone quay with a crane, a fifth plot and a trading cog alongside.",
+};
 const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_STORES = 6, L_OLIVES = 7, L_HOME = 8, L_CREW = 9, L_POTS = 10, L_EXTRA = 11;
 
 /** the game on the island you are on now (sailing to another island makes a new one) */
@@ -164,9 +171,10 @@ class CozyGame implements Game {
     if (layout.home) {
       const jars = layout.jars ?? { x: (layout.cook.x0 + layout.cook.x1) / 2 + 3.2, z: (layout.cook.z0 + layout.cook.z1) / 2, yaw: 0 }, g = layout.garden;
       this.property = new Property(scene, layout.home, jars, {
-        rack: { x: (layout.cook.x0 + layout.cook.x1) / 2 - 3.2, z: (layout.cook.z0 + layout.cook.z1) / 2, yaw: 0 },
-        compost: { x: g.x1 + 1.1, z: g.z0 + 0.9, yaw: 0 },
+        rack: layout.rack ?? { x: (layout.cook.x0 + layout.cook.x1) / 2 - 3.2, z: (layout.cook.z0 + layout.cook.z1) / 2, yaw: 0 },
+        compost: layout.compost ?? { x: g.x1 + 1.1, z: g.z0 + 0.9, yaw: 0 },
       });
+      if (layout.estate) this.property.estate = new Estate(scene, layout.estate);
     }
     this.pots = new Pots(scene);
     this.stores = new Stores(startBoxes(scene, layout), layout.isle ?? "home");
@@ -337,7 +345,7 @@ class CozyGame implements Game {
     try { if (!JSON.parse(localStorage.getItem(SAVE) ?? "null")?.kit) for (const [k, n] of [["Tomato seeds", 2], ["Onion sets", 3], ["Basil seeds", 2], ["Wheat seed", 4]] as const) give(this.h.inventory, k, n); } catch { /* private mode */ }
     this.fishing.rod = RODS[this.rod]!;
     this.refreshGoal(true); this.hud.coins(this.coins);
-    if (this.property) { if (this.property.owned.has("beds") && this.layout.plot2) this.garden.addPlot(this.layout.plot2); this.addStations(); this.property.build(); }
+    if (this.property) { this.addPlots(); this.addStations(); this.property.build(); this.estateBoats(); }
     // the garden, the cooking and the pots carry on from where they were (the game's clock is in the save)
     const isle = this.layout.isle ?? "home";
     this.garden.load(isle, this.time);
@@ -410,10 +418,24 @@ class CozyGame implements Game {
   private addStations() {
     const pr = this.property; if (!pr) return;
     const add = (at: "jars" | "rack" | "compost", b: { x: number; z: number; yaw: number }) => {
-      if (pr.owned.has(at) && !this.kitchen.spots.some((s) => s.at === at)) this.kitchen.spots.push({ at, x: b.x, y: this.scene.heightAt(b.x, b.z), z: b.z, yaw: b.yaw });
+      if (pr.owned.has(at) && !this.kitchen.spots.some((s) => s.at === at && Math.hypot(s.x - b.x, s.z - b.z) < 0.5)) this.kitchen.spots.push({ at, x: b.x, y: this.scene.heightAt(b.x, b.z), z: b.z, yaw: b.yaw });
     };
     add("jars", pr.jarsAt); add("rack", pr.rackAt); add("compost", pr.compostAt);
+    // the second oven, the copper and the canning line, as the home grows (game/estate.ts)
+    for (const s of pr.estate?.stations(pr.owned) ?? []) if (!this.kitchen.spots.some((o) => o.at === s.at && Math.hypot(o.x - s.x, o.z - s.z) < 0.5)) this.kitchen.spots.push({ at: s.at, x: s.x, y: this.scene.heightAt(s.x, s.z), z: s.z, yaw: s.yaw });
   }
+  /** the garden plots you have: the second plot (bought), and those the estate adds as the home grows */
+  private addPlots() {
+    const pr = this.property; if (!pr) return;
+    if (pr.estate) { for (const p of pr.estate.plots(pr.owned)) if (p.order > 0) this.garden.addPlot(p.r, p.order, p.crops); }
+    else if (pr.owned.has("beds") && this.layout.plot2) this.garden.addPlot(this.layout.plot2);
+  }
+  /** the islanders' boats moored at your dock: more of them as the home grows */
+  private estateBoats() {
+    const pr = this.property; if (!pr?.estate) return;
+    for (const spec of pr.estate.boats(pr.owned)) if (!this.estateKeys.has(spec.key)) { this.estateKeys.add(spec.key); this.boats.push(new Boat(this.scene, spec)); this.moored.clear(); }
+  }
+  private estateKeys = new Set<string>();
 
 
   // ── frame ──
@@ -548,6 +570,7 @@ class CozyGame implements Game {
     }
     this.fishing.mesh(out, p.eye, t);
     this.kitchen.mesh(out, t);
+    this.property?.estate?.smoke(out, t);
     if (this.property && this.property.v !== this.layers[L_HOME]!.v) this.layers[L_HOME] = { mesh: this.property.mesh, v: this.property.v };
     this.crewMesh(dt);
     // the box in your arms: where the character stood last frame (in first person, just in front of you)
@@ -1268,16 +1291,21 @@ class CozyGame implements Game {
     const pr = this.property, owned = this.deeds();
     if (this.coins < d.price || owned.has(d.id) || (d.needs && !owned.has(d.needs)) || (d.isle && d.isle !== this.layout.isle)) return;
     owned.add(d.id); this.coins -= d.price; this.hud.coins(this.coins);
+    let news = "";
     if (d.id === "bigcan") { this.kit.big = true; this.kit.own.add("can"); this.kit.water = this.kit.canSize; this.toolUi(); }
     if (pr) {
-      if (d.id === "beds" && this.layout.plot2) this.garden.addPlot(this.layout.plot2);
+      const was = pr.estate?.level ?? 0;
+      this.addPlots();
       this.addStations();
       pr.build();
+      this.estateBoats();
+      const now = pr.estate?.level ?? 0;
+      if (now > was) news = ESTATE_NEWS[now] ?? "";
     }
     this.save();
     if (!pr) this.saveDeeds(owned);
     this.refreshGoal(); this.hud.coins(this.coins);
-    buzz([20, 40, 20]); this.tour.event("buy-land"); this.hud.say(`${d.icon} ${d.name} is yours!${pr || d.id === "bigcan" ? "" : " It's built at home"}`, 2); this.refreshPanel();
+    buzz([20, 40, 20]); this.tour.event("buy-land"); this.hud.say(`${d.icon} ${d.name} is yours!${pr || d.id === "bigcan" ? "" : " It's built at home"}${news ? ` ${news}` : ""}`, news ? 5 : 2); this.refreshPanel();
   }
   /** a tool from this island's market: in your kit, and in your hand */
   private buyTool(id: ToolId) {

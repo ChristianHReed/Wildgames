@@ -7,11 +7,12 @@
  * North is -z. The world is 96 m square (half 48); the sea runs on past it.
  */
 import { stonePine, cypress, olive, bush } from "../plants";
-import { pier, bench, lowWall, outcrop } from "../harbour";
+import { pier, bench, outcrop } from "../harbour";
 import { spotsAt } from "../../game/storage";
 import { meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
+import type { EstatePlan } from "../../game/estate";
 import { netRack } from "./props";
 import {
   G, INNER, Flats, Paths, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
@@ -32,17 +33,26 @@ const edge = (x: number, z: number) => Math.min(coastR(Math.atan2(z, x)) - Math.
 const rocky = (x: number, z: number) => 1 - smooth(14, 4, Math.hypot(x - COVE.x, z - COVE.z + 9));
 
 const HOUSE: Placement = { x: -3, y: 0, z: -7, yaw: 0 };
-/** room for the house to grow: the hut, the cottage's room and pergola east of it, the farmhouse's block west */
-const HOUSE_R: Rect = { x0: HOUSE.x - 9.6, z0: HOUSE.z - 3.0, x1: HOUSE.x + 5.9, z1: HOUSE.z + 4.6 };
+/** room for the house to grow: the hut, the cottage's room and pergola east of it, the kitchen wing on its west side
+ * (a lean-to, then a walled kitchen, a scullery, and a canning hall behind: game/estate.ts) */
+const HOUSE_R: Rect = { x0: HOUSE.x - 15, z0: HOUSE.z - 7.4, x1: HOUSE.x + 5.9, z1: HOUSE.z + 4.6 };
 export const GARDEN: Rect = { x0: 5, z0: -11, x1: 13, z1: -5 };
 export const PLOT2: Rect = { x0: 5, z0: -18.5, x1: 13, z1: -13.5 };
-export const COOK: Rect = { x0: -11, z0: 0.5, x1: -7, z1: 4.5 };
+/** the plots the estate adds as the house grows (cottage, farmhouse, island estate) */
+const PLOT3: Rect = { x0: 15.2, z0: -11, x1: 21.4, z1: -5 }, PLOT4: Rect = { x0: 15.2, z0: -18.5, x1: 21.4, z1: -13.5 }, PLOT5: Rect = { x0: -4.5, z0: -21.5, x1: 2.5, z1: -16.5 };
+/** the outdoor kitchen: against the house's west wall, where its wing is built round it */
+export const COOK: Rect = { x0: HOUSE.x - 8.4, z0: HOUSE.z - 1.9, x1: HOUSE.x - 4.4, z1: HOUSE.z + 2.1 };
+/** the store shed (cottage), the granary (farmhouse) and the cannery (estate), by the track to the jetty */
+const SHED = { x: 17.2, z: 5.6, yaw: Math.PI }, GRANARY = { x: 26.2, z: -3.9, yaw: 0 }, CANNERY = { x: 26.4, z: 7.7, yaw: Math.PI };
 /** the jetty: its root on the east point, running east over deep water */
 const JETTY = { x: 33.5, z: 1.6, len: 7 };
+/** the stone quay of the island estate, north of the jetty (a little basin between them), and the ground at its root */
+const QUAY: Rect & { y: number } = { x0: 30.5, z0: -7.4, x1: 40.5, z1: -3.0, y: 0.75 };
+const ROOT: Rect = { x0: 30, z0: -7.6, x1: 34.5, z1: 3.4 };
 const PATHS = new Paths();
 PATHS.add([[-3, -3.6], [-1, 4], [2, 12], [3, 19]]);
 PATHS.add([[0, 0], [10, 1], [20, 2], [JETTY.x - 1.5, JETTY.z]], 0.9);
-PATHS.add([[-4, -2.2], [-7, 0.2]], 0.8);
+PATHS.add([[20, 2.2], [SHED.x, SHED.z - 2.2]], 0.7);
 
 function natural(x: number, z: number) {
   const e = edge(x, z), rk = rocky(x, z);
@@ -64,7 +74,13 @@ function natural(x: number, z: number) {
 const FLATS = new Flats(24);
 FLATS.add(HOUSE_R, natural(HOUSE.x, HOUSE.z), 0.8);
 FLATS.add(GARDEN, natural(8, -8), 0.4); FLATS.add(PLOT2, natural(9, -16), 0.4);
-FLATS.add(COOK, natural(-9, 2.5), 0.4);
+FLATS.add(PLOT3, natural(18, -8), 0.4); FLATS.add(PLOT4, natural(18, -16), 0.4); FLATS.add(PLOT5, natural(-1, -19), 0.4);
+FLATS.add(rect(SHED.x, SHED.z, 2.8, 2.2), natural(SHED.x, SHED.z - 1.6), 0.4);
+FLATS.add(rect(GRANARY.x, GRANARY.z, 4.2, 3.0), natural(GRANARY.x - 2.5, GRANARY.z), 0.6);
+FLATS.add(rect(CANNERY.x, CANNERY.z, 4.4, 3.2), natural(CANNERY.x, CANNERY.z), 0.6);
+FLATS.add(ROOT, 0.75, 0.5);
+/** the estate's ground, kept clear of trees and flowers */
+const KEEP: Rect[] = [PLOT3, PLOT4, PLOT5, rect(SHED.x, SHED.z, 3.4, 2.6), rect(GRANARY.x, GRANARY.z, 4.6, 3.4), rect(CANNERY.x, CANNERY.z, 4.8, 3.6), ROOT, HOUSE_R];
 const housePad = FLATS.list[0]!;
 
 let lastX = NaN, lastZ = NaN, lastH = 0;
@@ -111,15 +127,13 @@ function kinds() {
   void hy;
   K.add("net-rack", netRack(43), [P.at(BEACH.x - 5, BEACH.z - 5, 0.4)]);
   P.hold(BEACH.x, BEACH.z, 5); P.hold(BEACH.x - 5, BEACH.z - 5, 2);
-  // a low wall round the garden (open toward the house)
-  const walls: Placement[] = [];
-  for (let z = PLOT2.z0 + 1.2; z < GARDEN.z1; z += 2.4) walls.push(P.at(GARDEN.x1 + 0.7, z, Math.PI / 2, 1, -0.08));
-  K.add("wall-a", lowWall(2.4, 45), walls);
+  // (the garden plots are fenced by the game, a plot at a time: game/estate.ts)
+  for (const r of KEEP) P.hold((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, Math.hypot(r.x1 - r.x0, r.z1 - r.z0) / 2);
   // trees: cypresses by the door, olives round the house, a stone pine on the hill, bushes on the rocks
-  const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && heightAt(x, z) > 0.6 && PATHS.dist(x, z) > 0.8 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5) && !inR(x, z, PLOT2, 1.5) && !inR(x, z, COOK, 1.5);
+  const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && heightAt(x, z) > 0.6 && PATHS.dist(x, z) > 0.8 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5) && !inR(x, z, PLOT2, 1.5) && !inR(x, z, COOK, 1.5) && !KEEP.some((r) => inR(x, z, r, 1.2));
   const cyp: Placement[] = [], pin: Placement[] = [], olv: Placement[][] = [[], []], bsh: Placement[][] = [[], []], rocks: Placement[] = [];
-  for (const [x, z] of [[HOUSE.x - 10.6, HOUSE.z + 1.5], [HOUSE.x + 6.8, HOUSE.z - 1.5]] as P2[]) { cyp.push(P.at(x, z, 0.3)); P.hold(x, z, 1.4); }
-  pin.push(P.at(-12, -15, 1.1, 1.05)); P.hold(-12, -15, 6);
+  for (const [x, z] of [[HOUSE.x - 15.4, HOUSE.z + 4.4], [HOUSE.x + 6.8, HOUSE.z - 1.5]] as P2[]) { cyp.push(P.at(x, z, 0.3)); P.hold(x, z, 1.4); }
+  pin.push(P.at(-14, -21.5, 1.1, 1.05)); P.hold(-14, -21.5, 6);
   P.scatter(olv, 7, 400, disc(-4, -2, 24), 3.4, [0.9, 1.15], 47, ok(4));
   P.scatter(bsh, 9, 400, disc(0, -4, 30), 2.2, [0.8, 1.1], 48, ok(2));
   rocks.push(P.at(18, -14, 0.5, 0.8));
@@ -147,10 +161,36 @@ export const homeScene = isleScene({
 });
 
 /** the barrels by the kitchen and at the jetty's root (carryable: game/storage.ts) */
-const homeBoxes = () => spotsAt("barrel", [{ x: COOK.x0 - 0.8, y: heightAt(COOK.x0 - 0.8, COOK.z0 + 0.6), z: COOK.z0 + 0.6, yaw: 0 }, { x: JETTY.x - 2.2, y: heightAt(JETTY.x - 2.2, JETTY.z + 1.4), z: JETTY.z + 1.4, yaw: 0.7 }]);
+const homeBoxes = () => spotsAt("barrel", [{ x: COOK.x1 + 0.9, y: heightAt(COOK.x1 + 0.9, COOK.z1 + 2.0), z: COOK.z1 + 2.0, yaw: 0 }, { x: JETTY.x - 2.2, y: heightAt(JETTY.x - 2.2, JETTY.z + 1.4), z: JETTY.z + 1.4, yaw: 0.7 }]);
+
+/** how the home isle grows with the house (game/estate.ts): the kitchen wing on the house's west wall, the plots in
+ * order, the stores by the track, the jetty's T-head and the quay, and the islanders' boats that come to moor there */
+const KX = HOUSE.x - 3.255;
+export const ESTATE: EstatePlan = {
+  kitchen: { x: KX, z: HOUSE.z },
+  plots: [
+    { r: GARDEN, level: 1 }, { r: PLOT2, level: 1, deed: "beds" },
+    { r: PLOT3, level: 2 }, { r: PLOT4, level: 3, crops: ["Wheat", "Wheat", "Wheat"] }, { r: PLOT5, level: 4, crops: ["Tomato", "Wheat", "Onion"] },
+  ],
+  stores: [{ kind: "shed", at: SHED, level: 2 }, { kind: "granary", at: GRANARY, level: 3 }, { kind: "cannery", at: CANNERY, level: 4 }],
+  dock: { x0: JETTY.x, x1: JETTY.x + JETTY.len, z: JETTY.z, y: 0.55, quay: QUAY },
+  boats: [
+    { cls: "skiff", at: { x: JETTY.x + 3.2, z: JETTY.z - 2.5, yaw: 0 }, level: 2, paint: "#2a8686" },
+    { cls: "smack", at: { x: JETTY.x + JETTY.len + 3.4, z: JETTY.z - 2.3, yaw: Math.PI / 2 }, level: 3, paint: "#d9a93a" },
+    { cls: "cog", at: { x: QUAY.x0 + 6.0, z: QUAY.z0 - 3.4, yaw: 0 }, level: 4, paint: "#8a3b3b" },
+  ],
+  stations: [
+    { at: "oven", x: KX - 7.95, z: HOUSE.z - 0.9, yaw: 0, level: 3 },
+    { at: "pot", x: KX - 7.75, z: HOUSE.z + 1.6, yaw: 0, level: 3 },
+    { at: "jars", x: KX - 3.5, z: HOUSE.z - 4.9, yaw: 0, level: 4 },
+  ],
+};
 
 export const HOME_LAYOUT: Layout & { jetty: P2 } = {
-  garden: GARDEN, cook: COOK, beach: BEACH, plot2: PLOT2, boxes: homeBoxes,
+  garden: GARDEN, cook: COOK, beach: BEACH, plot2: PLOT2, boxes: homeBoxes, estate: ESTATE,
+  // the preserving bench inside the kitchen's west end; the drying rack in the yard; the compost by the second plot
+  jars: { x: KX - 5.75, z: HOUSE.z + 1.4, yaw: Math.PI / 2 },
+  rack: { x: HOUSE.x - 11.2, z: HOUSE.z + 6.3, yaw: 0 }, compost: { x: 3.4, z: -15.6, yaw: 0 },
   home: { x: HOUSE.x, z: HOUSE.z, yaw: 0 },
   // your ship's berth: alongside the jetty, bow out to sea
   berth: { x: JETTY.x + 4, z: JETTY.z + 3.4, yaw: 0 },

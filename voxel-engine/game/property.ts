@@ -12,6 +12,7 @@ import type { Scene } from "../farm/scene";
 import { put, K } from "./models";
 import { MED, medHouse } from "../island/med-kit";
 import type { Seat } from "../farm/fittings";
+import type { Estate } from "./estate";
 
 export type Deed = { id: string; name: string; icon: string; blurb: string; price: number; needs?: string;
   /** sold only at this island's market (built at home all the same) */
@@ -21,6 +22,7 @@ export const DEEDS: Deed[] = [
   { id: "jars", name: "Preserving bench", icon: "🫙", blurb: "Jars of sardines, passata, pickled onions: they sell best", price: 120 },
   { id: "cottage", name: "Cottage", icon: "🏡", blurb: "Your hut grows a second room and a vine pergola", price: 400 },
   { id: "farmhouse", name: "Farmhouse", icon: "🏘️", blurb: "Two storeys, a wing and a terrace", price: 1200, needs: "cottage" },
+  { id: "estate", name: "Island estate", icon: "🏭", blurb: "A canning hall, a cannery, a stone quay and a fifth plot", price: 3000, needs: "farmhouse" },
   // keeping food (game/pantry.ts), each sold on its own island
   { id: "rack", name: "Drying rack", icon: "🎏", blurb: "Dry fish, tomatoes and herbs by the kitchen: dried food keeps for good", price: 60, isle: "skerry" },
   { id: "compost", name: "Compost heap", icon: "🪱", blurb: "Spoiled food becomes compost: seeds planted with it grow twice as fast", price: 80, isle: "highfield" },
@@ -178,6 +180,8 @@ export class Property {
   /** the table, benches and stool inside the house, to sit on (game/seats.ts) */
   seats: Seat[] = [];
   floorY = 0;
+  /** the island that grows with the house: kitchen wing, plots' fences, stores, dock (game/estate.ts), where it has a plan */
+  estate: Estate | null = null;
   /** where the drying rack and the compost heap go (by the kitchen, by the garden), and the cellar's hatch (by the house) */
   rackAt: { x: number; z: number; yaw: number }; compostAt: { x: number; z: number; yaw: number };
   constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number }; compost: { x: number; z: number; yaw: number } }) {
@@ -210,6 +214,7 @@ export class Property {
     if (this.owned.has("rack")) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.95, g, b.z - 0.45, b.x + 0.95, g + 1.5, b.z + 0.45]); }
     if (this.owned.has("compost")) { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
     if (this.owned.has("cellar")) { const b = this.cellarAt, g = this.scene.heightAt(b.x, b.z); put(cellarHatch(), b.x, g, b.z, b.yaw, out); }
+    this.estate?.build(this.owned, out, this.boxes, this.seats);
     this.mesh = new Float32Array(out); this.v++;
   }
   /** how far along a ray (o, unit d, up to len) it first enters one of the walls, or null (the camera, game.ts rayHit) */
@@ -237,7 +242,7 @@ export class Property {
   inside(x: number, z: number) {
     const { hx, hz } = homeShape(this.tier), c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw), dx = x - this.at.x, dz = z - this.at.z;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
-    return Math.abs(lx) < hx && Math.abs(lz) < hz;
+    return (Math.abs(lx) < hx && Math.abs(lz) < hz) || !!this.estate?.inside(x, z);
   }
   /** the door: where to stand in front of the house */
   get door() {
