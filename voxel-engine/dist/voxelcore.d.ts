@@ -205,5 +205,11 @@ export type SmoothOpts = {
     alpha?: number;
     /** how firmly colour borders hold their place while simplifying. Default 4 */
     border?: number;
+    /** smooth the colour borders too: while relaxing, a vertex on a border between two colours slides along the
+     * surface toward the middle of its two border neighbours, so a border that steps from cube to cube becomes a clean
+     * line or curve (a stripe, a neckline, an eye). The number is how many of the relax passes do it (more = rounder;
+     * a few cut the corners of the steps but keep small spots of colour from shrinking away), true = 4. After them a
+     * border vertex only moves across the surface. Default 0 (borders keep their steps) */
+    curves?: boolean | number;
 };
 export declare function smoothCells(col: Int32Array, u: number, origin: [number, number, number], dims: [number, number, number], o?: SmoothOpts): Float32Array;
