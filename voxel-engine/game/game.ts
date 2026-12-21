@@ -347,7 +347,7 @@ class CozyGame implements Game {
             const r = this.boats[0], edge = this.scene.half - 8;
             // (left out at the edge of these waters, where you rowed away to another island: back up its beach)
             if (r && (Math.abs(saved.x) > edge || Math.abs(saved.z) > edge)) r.home();
-            else if (r) r.recall({ x: saved.x, z: saved.z, yaw: saved.yaw });
+            else if (r) r.restore(saved);
           } else {
             const ownedClass = classOf(saved.id);
             // (only the ship you own now, where she was saved: never an old one traded in, or a copy left behind)
@@ -401,7 +401,7 @@ class CozyGame implements Game {
       .filter((b) => b.spec.owned)
       .map((b) => ({
         id: b.spec.id,
-        x: b.x, z: b.z, yaw: b.yaw, speed: b.speed,
+        x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, afloat: b.afloat, pushed: b.pushed,
         hold: b.hold, crew: b.crew, isle: currentIsle,
       }));
     const activeBoat = this.seated || this.decks.under(this.h.player)
@@ -414,7 +414,7 @@ class CozyGame implements Game {
         }
       : null;
     // (a ship moored at another island of a chain is kept as it was saved there)
-    let s0: { deeds?: string[]; ship?: { isle?: string }; ownedBoats?: { id?: string; x: number; z: number; yaw: number; speed?: number; hold?: Cargo[]; crew?: number; isle?: string }[] } | null = null;
+    let s0: { deeds?: string[]; ship?: { isle?: string }; ownedBoats?: { id?: string; x: number; z: number; yaw: number; speed?: number; afloat?: boolean; pushed?: number; hold?: Cargo[]; crew?: number; isle?: string }[] } | null = null;
     try { s0 = JSON.parse(localStorage.getItem(SAVE) ?? "null"); } catch { /* a fresh start */ }
     const ownedBoats = [
       // (your ship lives in `ship`, wherever she is: an old copy of her left at another island would come back as a second ship)
