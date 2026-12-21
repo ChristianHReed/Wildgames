@@ -1,0 +1,667 @@
+/**
+ * The boats' hulls, drawn after real plans (Christian's blueprints, 2026-12-21) instead of one rowboat scaled up:
+ *
+ *  - Rowboat: a Norwegian church boat (kyrkjebåt, Stavanger maritime museum plan): double-ended and clinker built,
+ *    five lapped strakes a side, raked stem and stern posts that rise high above the gunwale, ribs, three thwarts and
+ *    tholes for the oars.
+ *  - Fishing sailboat: a Dutch pilot jol ("kleine loodsjol", Marinemuseum Den Helder): a beamy clinker boat with a
+ *    narrow transom, an outboard rudder and tiller, a centreboard, a short foredeck, and a gaff mainsail with a jib.
+ *  - Trading cog: a medieval cog (the "Sandwich cog" plan): flat floored and high sided, a long straight raked stem
+ *    and sternpost, clinker planking, a deck over a walk-in hold, a castle aft (the helm and the chart table under it)
+ *    and a smaller one forward, one mast with a big square sail.
+ *  - Merchant vessel: an 18th-century ship (the cutaway plates): carvel planked with wales, tumblehome, a square
+ *    stern, a quarterdeck with the wheel, a forecastle, a bowsprit and figurehead, two square-rigged masts and a jib;
+ *    below deck a hold, a galley stove forward and bunks and the chart table aft.
+ *
+ * Everything here is in the boat's own frame: +x the bow, y = 0 the waterline, +z starboard. One shape function
+ * (`HullForm.half`) gives the hull's half width at any point; the mesh is built from it, and so are the walls and
+ * floors you walk on (`Solid`s: decks with holes for the hatches, stairs, the castles, furniture) in game/boat.ts.
+ */
+import { Tris, hex } from "../farm/farm-scene";
+
+type RGB = readonly [number, number, number];
+type V3 = [number, number, number];
+export type HullId = "rowboat" | "smack" | "cog" | "merchant";
+export type RigKind = "oars" | "gaff" | "square" | "ship";
+
+/** a walkable or blocking box in the boat's frame (a deck plank run, a stair step, a castle, a bunk) */
+export type Solid = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number };
+/** a sail on a mast: square (on a yard) or gaff (a four-cornered fore-and-aft sail), or a jib on the forestay */
+export type SailPlan =
+  | { kind: "square"; x: number; yard: number; foot: number; w: number; emblem: boolean }
+  | { kind: "gaff"; x: number; boom: number; boomLen: number; throat: number; peak: [number, number] }
+  | { kind: "jib"; tack: V3; head: V3; clewX: number; clewY: number };
+export type Spot = { x: number; y: number; z: number; yaw: number };
+
+/** how a boat looks: paint, sail cloth and what is fitted on her (game/shipwright.ts sells these) */
+export type Look = {
+  hull?: string; trim?: string; bottom?: string;
+  sail?: SailCloth; emblem?: EmblemId;
+  figure?: FigureId; eyes?: boolean; flag?: string; bunting?: boolean; lanterns?: boolean; name?: string;
+};
+export type SailCloth = "linen" | "tan" | "ochre" | "stripes" | "white" | "blue";
+export type EmblemId = "none" | "lions" | "sun" | "fish" | "star" | "rose";
+export type FigureId = "none" | "dragon" | "lion" | "swan" | "maiden";
+
+export type HullForm = {
+  id: HullId;
+  /** half length at the gunwale, half beam at the gunwale amidships */
+  L: number; B: number;
+  /** the keel's depth below the waterline and the gunwale's height above it, amidships; how much higher the gunwale
+   * rises at the bow (and the stern, times riseAft) */
+  keel: number; sheer: number; rise: number; riseAft: number;
+  /** how far the stem and the stern post rake out (a part of L that the keel is shorter by) */
+  rakeF: number; rakeA: number;
+  /** the stern's half width as a part of B (0: double-ended) */
+  transom: number;
+  /** plan fullness (higher = fuller ends) forward and aft; flatness of the floor 0..1; the sides' tumblehome */
+  pf: number; pa: number; flat: number; tumble: number;
+  strakes: number; clinker: boolean; stations: number;
+  /** where you stand below: the floorboards (open boats) or the hold's floor; the main deck (decked ships) */
+  floor: number; deck: number | null;
+  /** bulwark rail above the gunwale */
+  rail: number;
+  /** hull planking thickness */
+  th: number;
+  rig: RigKind;
+  masts: { x: number; top: number }[];
+  sails: SailPlan[];
+  /** the helmsman's seat (the eye 1.6 m above the feet: game/boat.ts `seat`), the bench height above the feet and
+   * where the hands go (the tiller's end or the wheel) */
+  helm: { eye: V3; bench: number; hand: V3; wheel?: boolean };
+  /** top speed (m/s) at full sail in a fresh breeze, the slowest pointing (rad off the wind that still drives),
+   * and the wind it carries full sail in before she is overpressed */
+  top: number; point: number; stiff: number;
+  /** how deep the anchor's rode reaches (m) */
+  rode: number;
+};
+
+// ───────────────────────── the forms ─────────────────────────
+
+const ROW: HullForm = {
+  id: "rowboat", L: 2.3, B: 0.8, keel: 0.36, sheer: 0.48, rise: 0.2, riseAft: 0.9, rakeF: 0.16, rakeA: 0.14, transom: 0,
+  pf: 2.2, pa: 2.2, flat: 0.25, tumble: 0, strakes: 5, clinker: true, stations: 20, floor: -0.26, deck: null, rail: 0, th: 0.03,
+  rig: "oars", masts: [], sails: [], helm: { eye: [-1.1, 1.02, 0], bench: 0.23, hand: [0, 0, 0] }, top: 2.8, point: 0, stiff: 1, rode: 10,
+};
+const SMACK: HullForm = {
+  id: "smack", L: 2.8, B: 1.02, keel: 0.44, sheer: 0.56, rise: 0.2, riseAft: 0.55, rakeF: 0.2, rakeA: 0.05, transom: 0.42,
+  pf: 2.3, pa: 2.6, flat: 0.32, tumble: 0, strakes: 6, clinker: true, stations: 22, floor: -0.28, deck: null, rail: 0, th: 0.03,
+  rig: "gaff", masts: [{ x: 1.35, top: 5.7 }],
+  sails: [
+    { kind: "gaff", x: 1.35, boom: 1.05, boomLen: 3.35, throat: 4.6, peak: [-1.55, 5.85] },
+    { kind: "jib", tack: [2.95, 0.85, 0], head: [1.38, 4.75, 0], clewX: 0.45, clewY: 0.95 },
+  ],
+  helm: { eye: [-1.95, 1.14, 0.36], bench: 0.4, hand: [-2.78, 0.54, 0] }, top: 4.6, point: 0.66, stiff: 0.85, rode: 18,
+};
+const COG: HullForm = {
+  id: "cog", L: 5.6, B: 2.25, keel: 0.95, sheer: 2.85, rise: 0.3, riseAft: 1.6, rakeF: 0.3, rakeA: 0.2, transom: 0,
+  pf: 3.0, pa: 2.6, flat: 0.8, tumble: 0, strakes: 9, clinker: true, stations: 26, floor: 0.1, deck: 2.0, rail: 0.22, th: 0.06,
+  rig: "square", masts: [{ x: 0.3, top: 12.2 }],
+  sails: [{ kind: "square", x: 0.3, yard: 10.6, foot: 4.1, w: 3.7, emblem: true }],
+  helm: { eye: [-4.55, 3.6, 0], bench: 0.45, hand: [-4.05, 2.92, 0] }, top: 4.0, point: 1.1, stiff: 1.0, rode: 35,
+};
+const MERCHANT: HullForm = {
+  id: "merchant", L: 7.6, B: 2.5, keel: 1.25, sheer: 2.95, rise: 0.55, riseAft: 1.5, rakeF: 0.28, rakeA: 0.07, transom: 0.5,
+  pf: 2.6, pa: 2.4, flat: 0.45, tumble: 0.12, strakes: 12, clinker: false, stations: 30, floor: 0.1, deck: 2.0, rail: 0.2, th: 0.07,
+  rig: "ship", masts: [{ x: 3.4, top: 15.5 }, { x: -0.9, top: 17.5 }],
+  sails: [
+    { kind: "square", x: 3.4, yard: 9.2, foot: 4.0, w: 3.6, emblem: false },
+    { kind: "square", x: 3.4, yard: 14.2, foot: 9.5, w: 2.7, emblem: false },
+    { kind: "square", x: -0.9, yard: 10.2, foot: 4.2, w: 4.2, emblem: true },
+    { kind: "square", x: -0.9, yard: 16.0, foot: 10.5, w: 3.1, emblem: false },
+    { kind: "jib", tack: [10.6, 4.9, 0], head: [3.45, 13.6, 0], clewX: 5.6, clewY: 4.1 },
+  ],
+  helm: { eye: [-6.15, 4.6, 0], bench: 0.45, hand: [-5.45, 3.98, 0], wheel: true }, top: 5.2, point: 0.98, stiff: 1.12, rode: 55,
+};
+export const FORMS: Record<HullId, HullForm> = { rowboat: ROW, smack: SMACK, cog: COG, merchant: MERCHANT };
+
+// ───────────────────────── the shape ─────────────────────────
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+/** the plan's half width (a part of B) at u = x / L */
+function plan(f: HullForm, u: number) {
+  const a = Math.min(1, Math.abs(u));
+  if (u >= 0) return Math.sqrt(Math.max(0, 1 - Math.pow(a, f.pf)));
+  const p = Math.sqrt(Math.max(0, 1 - Math.pow(a, f.pa)));
+  return f.transom > 0 ? f.transom + (1 - f.transom) * p : p;
+}
+/** the keel line's height at u (rising a little to the ends) */
+export const bottomAt = (f: HullForm, u: number) => -f.keel * (1 - 0.38 * Math.pow(Math.min(1, Math.abs(u)), 3));
+/** the gunwale's height at u */
+export const sheerAt = (f: HullForm, u: number) => f.sheer + f.rise * (u > 0 ? 1 : f.riseAft) * u * u;
+/** the section's width at height s (0 the keel .. 1 the gunwale) as a part of the plan width */
+function section(f: HullForm, s: number) {
+  const a = 0.1 + 0.55 * f.flat, k = 0.55 - 0.25 * f.flat;
+  let w = a + (1 - a) * Math.pow(Math.sin(Math.min(1, s / k) * Math.PI / 2), 0.8);
+  if (f.tumble && s > 0.72) w *= 1 - f.tumble * ((s - 0.72) / 0.28) ** 2;
+  return w;
+}
+/** the hull's outer surface: u along (−1 stern .. 1 bow), s up (0 keel .. 1 gunwale), side ±1 */
+export function hullPt(f: HullForm, u: number, s: number, side: number): V3 {
+  const rake = u > 0 ? f.rakeF : f.rakeA, Lb = f.L * (1 - rake * (1 - s) * (1 - s));
+  const b = bottomAt(f, u), t = sheerAt(f, u);
+  return [u * Lb, b + s * (t - b), side * f.B * plan(f, u) * section(f, s)];
+}
+/** the outer half width at a point of the boat's frame (0 outside the hull's length or below its keel) */
+export function halfAt(f: HullForm, x: number, y: number) {
+  let u = clamp(x / f.L, -1, 1), s = 0.5;
+  for (let i = 0; i < 3; i++) {
+    const b = bottomAt(f, u), t = sheerAt(f, u);
+    s = (y - b) / (t - b);
+    const sc = clamp(s, 0, 1), rake = u > 0 ? f.rakeF : f.rakeA, Lb = f.L * (1 - rake * (1 - sc) * (1 - sc));
+    u = x / Lb;
+    if (Math.abs(u) > 1) return 0;
+  }
+  if (s < 0) return 0;
+  return f.B * plan(f, u) * section(f, Math.min(1, s));
+}
+
+// ───────────────────────── colours ─────────────────────────
+
+const C = {
+  tar: hex("#3b2e26"), oak: hex("#8b6a45"), oakL: hex("#9d7a51"), oakD: hex("#6f5236"), inside: hex("#a77b4f"), insideD: hex("#8d6741"),
+  deck: hex("#b48a5c"), deckB: hex("#a27a4f"), seam: hex("#5d4630"), spar: hex("#8a6440"), sparD: hex("#6e4f33"), iron: hex("#2b2a29"),
+  rope: hex("#c9b48a"), ropeD: hex("#8f7c5a"), brass: hex("#c9a04a"), white: hex("#efebe1"), black: hex("#1d1b1a"), red: hex("#b8432f"),
+  canvas: hex("#efe6d2"), mattress: hex("#d9cdb4"), blanket: hex("#6d8fae"), blanket2: hex("#b0574a"), stove: hex("#3a3633"), fire: hex("#ff9a3a"),
+  chart: hex("#e9dcb8"), gold: hex("#d9b44a"), net: hex("#c46a3a"),
+};
+export const PAINTS: Record<string, string> = {
+  red: "#c0452f", blue: "#2f6fa8", green: "#3b7d5c", yellow: "#e0b43c", white: "#efebe1", black: "#2a2624", teal: "#2c8a8a", plum: "#7a3b5e", oak: "#8b6a45", sky: "#7fb6d9",
+};
+const rgb = (h: string | undefined, d: RGB) => (h ? hex(h) : d);
+
+// ───────────────────────── building ─────────────────────────
+
+export type Built = {
+  /** everything fixed on her (hull, decks, castles, masts, standing rigging, furniture), 6-float vertices */
+  tris: number[];
+  /** the solid parts you walk on inside the hull (decks, stairs, castles, masts, bunks...) */
+  solids: Solid[];
+  /** places: the galley stove, the bunks (head toward +x... see `head`), the chart table, the hatch, crates' slots */
+  galley: Spot | null; bunks: (Spot & { head: number })[]; chart: Spot | null;
+  /** the deck by the companion's top, and the hold's floor at its foot (to go below and back up in one step) */
+  hatch: Spot | null; foot: Spot | null;
+  /** crate slots (bottom centre) in the hold and on deck */
+  holdSlots: V3[]; deckSlots: V3[];
+  /** where the crew stand, and the cathead the anchor hangs from */
+  crew: Spot[]; cathead: V3;
+  /** the highest standing level over x (for the rail's height: a wall a metre above wherever you can stand) */
+  stand(x: number): number;
+};
+
+const rod = (t: Tris, a: V3, b: V3, r: number, col: RGB) => {
+  const d: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d) || 1e-4, x: V3 = [d[0] / L, d[1] / L, d[2] / L];
+  const up: V3 = Math.abs(x[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const y = norm([up[1] * x[2] - up[2] * x[1], up[2] * x[0] - up[0] * x[2], up[0] * x[1] - up[1] * x[0]]);
+  const z: V3 = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  t.obox([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], x, y, z, [L / 2, r, r], col);
+};
+export { rod };
+function norm(v: V3): V3 { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
+
+/**
+ * Build a hull of form `f` in a look. Returns its mesh, its solids and its places.
+ */
+export function buildHull(f: HullForm, paint: RGB, look: Look = {}, seed = 64): Built {
+  const t = new Tris(), solids: Solid[] = [];
+  const main = rgb(look.hull, paint), trim = rgb(look.trim, f.id === "cog" ? C.oakD : f.id === "merchant" ? hex("#9a3a2a") : C.white); // (a red band: gold on black read as a bee)
+  const bottom = rgb(look.bottom, f.id === "cog" ? C.tar : f.id === "merchant" ? hex("#ddd3bd") : hex("#8e3b2c")); // (a ship's bottom was paid with white tallow)
+  shell(t, f, main, trim, bottom, seed, !!look.hull);
+  const out: Built = { tris: [], solids, galley: null, bunks: [], chart: null, hatch: null, foot: null, holdSlots: [], deckSlots: [], crew: [], cathead: [f.L * 0.92, sheerAt(f, 0.92) + 0.05, 0], stand: () => f.floor };
+  if (f.id === "rowboat") rowboatFit(t, f);
+  else if (f.id === "smack") smackFit(t, f, solids, out);
+  else if (f.id === "cog") cogFit(t, f, solids, out, main);
+  else merchantFit(t, f, solids, out, main, trim);
+  mastsAndStays(t, f);
+  dress(t, f, look, main);
+  out.tris = t.a;
+  return out;
+}
+
+/** inner half width (the inside of the planking) */
+export const innerAt = (f: HullForm, x: number, y: number) => Math.max(0, halfAt(f, x, y) - f.th - 0.01);
+
+/** the planking: strakes (lapped on a clinker boat), the inside skin, the gunwale, keel, stem and stern */
+function shell(t: Tris, f: HullForm, main: RGB, trim: RGB, bottom: RGB, seed: number, painted = false) {
+  const N = f.stations, M = f.strakes, lap = f.clinker ? Math.max(0.012, f.th * 0.35) : 0;
+  const us = Array.from({ length: N + 1 }, (_, i) => -1 + (2 * i) / N);
+  // the strakes' edges: a little closer together near the keel (the garboards are narrow)
+  const ss = Array.from({ length: M + 1 }, (_, j) => { const a = j / M; return a * a * 0.25 + a * 0.75; });
+  const yMid = (j: number) => { const b = bottomAt(f, 0), tp = sheerAt(f, 0); return b + ((ss[j]! + ss[j + 1]!) / 2) * (tp - b); };
+  const wl = (j: number) => { const b = bottomAt(f, 0), tp = sheerAt(f, 0); return [b + ss[j]! * (tp - b), b + ss[j + 1]! * (tp - b)] as const; };
+  const colOf = (j: number): RGB => {
+    const [y0, y1] = wl(j);
+    if (j === M - 1) return trim;
+    if (y1 < 0.02) return bottom;
+    if (y0 < 0.02) return f.id === "cog" ? C.tar : C.white; // the boot top
+    // (the big ships come varnished oak; paint from the shipwright covers the planking, every other strake a shade darker)
+    const wood = painted ? (j % 2 ? main : main.map((v) => v * 0.86) as unknown as RGB) : j % 2 ? C.oak : C.oakL;
+    if (f.id === "cog") return wood;
+    if (f.id === "merchant") return j === M - 3 ? trim : j >= M - 2 ? main : j === M - 4 || j === M - 6 ? C.black : wood; // varnished oak, black wales and a painted band
+    return main;
+  };
+  void yMid; void seed;
+  const out = (u: number, s: number, side: number, push = 0): V3 => {
+    const p = hullPt(f, u, s, side);
+    if (push) p[2] += side * push * (0.4 + 0.6 * Math.min(1, plan(f, u) * 3)), p[1] -= push * 0.4;
+    return p;
+  };
+  for (const side of [-1, 1]) for (let j = 0; j < M; j++) {
+    const c = colOf(j), s0 = ss[j]!, s1 = ss[j + 1]!;
+    for (let i = 0; i < N; i++) {
+      const u0 = us[i]!, u1 = us[i + 1]!;
+      const A = out(u0, s0, side, j ? lap : 0), B = out(u1, s0, side, j ? lap : 0), Cc = out(u1, s1, side), D = out(u0, s1, side);
+      t.quad(A, B, Cc, D, c);
+      if (lap && j) t.quad(out(u0, s0, side), out(u1, s0, side), B, A, c); // the lap's edge
+    }
+  }
+  // the inside skin from the floor up, and the gunwale's cap
+  const inner = (u: number, s: number, side: number): V3 => { const p = hullPt(f, u, s, side); p[2] -= side * f.th * Math.min(1, plan(f, u) * 4); return p; };
+  const sFloor = (u: number) => { const b = bottomAt(f, u), tp = sheerAt(f, u); return clamp((f.floor - b) / (tp - b), 0, 1); };
+  for (const side of [-1, 1]) for (let i = 0; i < N; i++) {
+    const u0 = us[i]!, u1 = us[i + 1]!, a0 = sFloor(u0), a1 = sFloor(u1);
+    for (let k = 0; k < 3; k++) {
+      const v0 = k / 3, v1 = (k + 1) / 3;
+      t.quad(inner(u0, a0 + (1 - a0) * v0, side), inner(u1, a1 + (1 - a1) * v0, side), inner(u1, a1 + (1 - a1) * v1, side), inner(u0, a0 + (1 - a0) * v1, side), k === 2 ? C.inside : C.insideD);
+    }
+    t.quad(out(u0, 1, side), out(u1, 1, side), inner(u1, 1, side), inner(u0, 1, side), trim);
+    // the gunwale (a rubbing strake along the top outside)
+    const g0 = out(u0, 1, side), g1 = out(u1, 1, side), gw = f.th * 1.4 + 0.015;
+    t.quad([g0[0], g0[1] - 0.06 - f.th, g0[2] + side * gw], [g1[0], g1[1] - 0.06 - f.th, g1[2] + side * gw], [g1[0], g1[1] + 0.005, g1[2] + side * gw], [g0[0], g0[1] + 0.005, g0[2] + side * gw], f.id === "merchant" ? C.black : C.oakD);
+  }
+  // the bottom between the garboards (a flat run of planks on the cog's floor)
+  for (let i = 0; i < N; i++) {
+    const u0 = us[i]!, u1 = us[i + 1]!;
+    t.quad(out(u0, 0, -1), out(u1, 0, -1), out(u1, 0, 1), out(u0, 0, 1), bottom);
+  }
+  // the keel, the stem and the stern post (following the hull's ends from the keel up past the gunwale)
+  const kw = f.th * 1.3 + 0.025;
+  for (let i = 0; i < N; i++) {
+    const a = hullPt(f, us[i]!, 0, 0), b = hullPt(f, us[i + 1]!, 0, 0);
+    t.quad([a[0], a[1] - 0.06 - f.th, -kw], [b[0], b[1] - 0.06 - f.th, -kw], [b[0], b[1] - 0.06 - f.th, kw], [a[0], a[1] - 0.06 - f.th, kw], bottom);
+    for (const z of [-kw, kw]) t.quad([a[0], a[1] - 0.06 - f.th, z], [b[0], b[1] - 0.06 - f.th, z], [b[0], b[1], z], [a[0], a[1], z], bottom);
+  }
+  for (const end of [1, -1]) {
+    if (end < 0 && f.transom > 0) { transomPanel(t, f, main, trim, bottom, ss); continue; }
+    const up = f.id === "rowboat" ? 0.42 : f.id === "cog" ? 0.5 : 0.25, K = 8;
+    for (let k = 0; k < K; k++) {
+      const s0 = k / K, s1 = (k + 1) / K, a = hullPt(f, end, s0, 0), b = hullPt(f, end, s1, 0);
+      const c = s1 * (sheerAt(f, end) - bottomAt(f, end)) + bottomAt(f, end) < 0.02 ? bottom : f.id === "cog" ? C.oakD : trim;
+      rod(t, [a[0] + end * 0.02, a[1], 0], [b[0] + end * 0.02, b[1], 0], kw * 0.9, c);
+    }
+    // the post's head above the gunwale: it curls on the Norwegian boat, stands straight on the cog
+    const top = hullPt(f, end, 1, 0), tip: V3 = [top[0] + end * (f.id === "rowboat" ? 0.16 : 0.08 * f.L / 5), top[1] + up, 0];
+    rod(t, [top[0] + end * 0.02, top[1] - 0.05, 0], tip, kw * 0.85, f.id === "cog" ? C.oakD : trim);
+    if (f.id === "rowboat") rod(t, tip, [tip[0] - end * 0.1, tip[1] + 0.06, 0], kw * 0.7, trim);
+  }
+}
+function transomPanel(t: Tris, f: HullForm, main: RGB, trim: RGB, bottom: RGB, ss: number[]) {
+  for (let j = 0; j < ss.length - 1; j++) {
+    const a = hullPt(f, -1, ss[j]!, 1), b = hullPt(f, -1, ss[j + 1]!, 1);
+    const c = b[1] < 0.02 ? bottom : j === ss.length - 2 ? trim : main;
+    t.quad([a[0] - 0.01, a[1], -a[2]], [a[0] - 0.01, a[1], a[2]], [b[0] - 0.01, b[1], b[2]], [b[0] - 0.01, b[1], -b[2]], c);
+    t.quad([a[0] + f.th, a[1], -a[2] + f.th], [a[0] + f.th, a[1], a[2] - f.th], [b[0] + f.th, b[1], b[2] - f.th], [b[0] + f.th, b[1], -b[2] + f.th], C.inside);
+  }
+  const top = hullPt(f, -1, 1, 1);
+  t.box(top[0] - 0.04, top[1] - 0.05, -top[2] - 0.03, top[0] + f.th + 0.03, top[1] + 0.03, top[2] + 0.03, trim);
+}
+
+/** ribs inside, from the floor up (every `every` stations) */
+function ribs(t: Tris, f: HullForm, from: number, to: number, step: number, y0: number, y1: number) {
+  for (let x = from; x <= to; x += step) for (const sg of [-1, 1]) {
+    const w0 = innerAt(f, x, y0), w1 = innerAt(f, x, y1);
+    if (w0 < 0.08 || w1 < 0.08) continue;
+    rod(t, [x, y0, sg * (w0 - 0.015)], [x, y1, sg * (w1 - 0.015)], 0.022 + f.th * 0.2, C.insideD);
+  }
+}
+/** a plank floor across the inside at height y from x0 to x1, in boards along the boat; holes left open */
+function planks(t: Tris, f: HullForm, y: number, x0: number, x1: number, holes: Solid[] = [], col: [RGB, RGB] = [C.deck, C.deckB], th = 0.05) {
+  const n = Math.max(4, Math.round((x1 - x0) / 0.45));
+  for (let i = 0; i < n; i++) {
+    const a = x0 + ((x1 - x0) * i) / n, b = x0 + ((x1 - x0) * (i + 1)) / n, w = Math.min(innerAt(f, a, y - th), innerAt(f, b, y - th), innerAt(f, a, y), innerAt(f, b, y));
+    if (w < 0.05) continue;
+    // split across the boat round any hole in this run
+    let zs: [number, number][] = [[-w, w]];
+    for (const h of holes) if (h.x1 > a && h.x0 < b) zs = zs.flatMap(([p, q]) => (h.z1 <= p || h.z0 >= q ? [[p, q]] : [[p, Math.max(p, h.z0)], [Math.min(q, h.z1), q]]).filter(([m, n2]) => n2 - m > 0.02) as [number, number][]);
+    for (const [p, q] of zs) {
+      // boards along the boat: 3 tones
+      const nb = Math.max(1, Math.round((q - p) / 0.22));
+      for (let k = 0; k < nb; k++) { const z0 = p + ((q - p) * k) / nb, z1 = p + ((q - p) * (k + 1)) / nb; t.box(a, y - th, z0 + 0.004, b, y, z1 - 0.004, (k + i) % 3 === 0 ? col[1] : col[0]); }
+    }
+  }
+}
+/** solid deck boxes between x0 and x1 at height y (top), the hull's inside width, minus holes */
+function deckSolids(f: HullForm, solids: Solid[], y: number, x0: number, x1: number, holes: Solid[], th = 0.1) {
+  const n = Math.max(2, Math.round((x1 - x0) / 0.3));
+  for (let i = 0; i < n; i++) {
+    const a = x0 + ((x1 - x0) * i) / n, b = x0 + ((x1 - x0) * (i + 1)) / n, w = Math.max(innerAt(f, a, y), innerAt(f, b, y)) + 0.05;
+    let zs: [number, number][] = [[-w, w]];
+    for (const h of holes) if (h.x1 > a + 1e-6 && h.x0 < b - 1e-6) zs = zs.flatMap(([p, q]) => (h.z1 <= p || h.z0 >= q ? [[p, q]] : [[p, Math.max(p, h.z0)], [Math.min(q, h.z1), q]]).filter(([m, n2]) => n2 - m > 0.02) as [number, number][]);
+    for (const [p, q] of zs) solids.push({ x0: a, y0: y - th, z0: p, x1: b, y1: y, z1: q });
+  }
+}
+/** a flight of steps from a low floor up to a deck: `n` risers along x from xa (the top end) to xb */
+function stairs(t: Tris, solids: Solid[], xa: number, xb: number, z0: number, z1: number, lo: number, hi: number, n: number) {
+  const run = (xb - xa) / n, rise = (hi - lo) / (n + 1);
+  for (let i = 0; i < n; i++) {
+    const a = xa + run * i, b = a + run, top = hi - rise * (i + 1);
+    const x0 = Math.min(a, b), x1 = Math.max(a, b);
+    solids.push({ x0, y0: lo - 0.05, z0, x1, y1: top, z1 });
+    t.box(x0, top - 0.05, z0, x1, top, z1, C.deck);
+    t.box(x0, lo, z0 - 0.04, x1, top, z0, C.insideD); t.box(x0, lo, z1, x1, top, z1 + 0.04, C.insideD); // stringers
+  }
+}
+/** a coaming (raised frame) round a hatch, and its grating or opening */
+function hatch(t: Tris, h: Solid, y: number, grating: boolean) {
+  const c = C.sparD, e = 0.06, hy = 0.08;
+  t.box(h.x0 - e, y, h.z0 - e, h.x1 + e, y + hy, h.z0, c); t.box(h.x0 - e, y, h.z1, h.x1 + e, y + hy, h.z1 + e, c);
+  t.box(h.x0 - e, y, h.z0, h.x0, y + hy, h.z1, c); t.box(h.x1, y, h.z0, h.x1 + e, y + hy, h.z1, c);
+  if (grating) {
+    for (let x = h.x0 + 0.1; x < h.x1 - 0.05; x += 0.2) t.box(x - 0.025, y + 0.02, h.z0, x + 0.025, y + hy - 0.01, h.z1, C.deckB);
+    for (let z = h.z0 + 0.1; z < h.z1 - 0.05; z += 0.2) t.box(h.x0, y + 0.03, z - 0.025, h.x1, y + hy, z + 0.025, C.deck);
+  }
+}
+/** a bulwark rail on posts above the gunwale, from x0 to x1 */
+function bulwark(t: Tris, f: HullForm, x0: number, x1: number, h: number, col: RGB) {
+  const n = Math.max(3, Math.round((x1 - x0) / 0.55));
+  for (const sg of [-1, 1]) for (let i = 0; i < n; i++) {
+    const a = x0 + ((x1 - x0) * i) / n, b = x0 + ((x1 - x0) * (i + 1)) / n;
+    const pa = halfAt(f, a, sheerAt(f, a / f.L)), pb = halfAt(f, b, sheerAt(f, b / f.L)), ya = sheerAt(f, a / f.L), yb = sheerAt(f, b / f.L);
+    if (pa < 0.1 || pb < 0.1) continue;
+    rod(t, [a, ya + h, sg * (pa - 0.02)], [b, yb + h, sg * (pb - 0.02)], 0.035, col);
+    rod(t, [a, ya, sg * (pa - 0.02)], [a, ya + h, sg * (pa - 0.02)], 0.03, col);
+  }
+}
+
+// ── the open boats ──
+
+function rowboatFit(t: Tris, f: HullForm) {
+  ribs(t, f, -1.8, 1.9, 0.4, f.floor, f.sheer - 0.04);
+  planks(t, f, f.floor, -1.6, 1.6, [], [C.inside, C.insideD], 0.03);
+  for (const x of [-1.1, 0.2, 1.3]) { const w = innerAt(f, x, 0.21); t.box(x - 0.13, 0.19, -w, x + 0.13, 0.23, w, C.inside); }
+  // the tholes: a pair of pegs on each gunwale by the rowing thwart
+  for (const sg of [-1, 1]) for (const dx of [-0.08, 0.08]) { const x = -0.72 + dx, w = halfAt(f, x, f.sheer); t.box(x - 0.018, f.sheer - 0.02, sg * w - 0.018, x + 0.018, f.sheer + 0.13, sg * w + 0.018, C.oakD); }
+  // a heap of net in the stern
+  t.ellipsoid(-1.65, -0.18, 0, 0.38, 0.16, 0.26, 0.3, 8, (lat) => (lat < 0.5 ? C.net : C.rope));
+}
+function smackFit(t: Tris, f: HullForm, solids: Solid[], b: Built) {
+  ribs(t, f, -2.5, 2.5, 0.42, f.floor, f.sheer - 0.04);
+  planks(t, f, f.floor, -2.45, 2.2, [], [C.inside, C.insideD], 0.03);
+  // the foredeck over the bow: you can't walk under it
+  const fd = 1.62, fy = sheerAt(f, fd / f.L) - 0.05;
+  planks(t, f, fy, fd, f.L * 0.98, [], [C.deck, C.deckB], 0.04);
+  solids.push({ x0: fd, y0: f.floor - 0.1, z0: -1.2, x1: f.L + 0.3, y1: fy, z1: 1.2 });
+  t.box(fd - 0.04, f.floor, -innerAt(f, fd, 0.2), fd, fy, innerAt(f, fd, 0.2), C.inside);
+  // the mast thwart, the centreboard trunk, stern sheets (side benches aft and across)
+  { const x = f.masts[0]!.x, w = innerAt(f, x, 0.3); t.box(x - 0.14, 0.26, -w, x + 0.14, 0.31, w, C.inside); }
+  t.box(-0.1, f.floor, -0.06, 1.0, 0.22, 0.06, C.insideD); t.box(-0.15, 0.2, -0.09, 1.05, 0.25, 0.09, C.inside);
+  solids.push({ x0: -0.1, y0: f.floor - 0.1, z0: -0.07, x1: 1.0, y1: 0.22, z1: 0.07 });
+  t.box(0.15, -0.95, -0.025, 0.85, f.floor, 0.025, C.sparD); // the board itself, let down
+  for (const sg of [-1, 1]) { const w = innerAt(f, -1.6, 0.12); t.box(-2.55, 0.07, sg * (w - 0.3), -0.9, 0.12, sg * w, C.inside); }
+  { const w = innerAt(f, -2.5, 0.12); t.box(-2.62, 0.07, -w, -2.3, 0.12, w, C.inside); }
+  // the rudder on the transom and the tiller over it
+  const sx = hullPt(f, -1, 1, 0)[0];
+  t.box(sx - 0.42, -0.55, -0.025, sx - 0.02, 0.5, 0.025, C.sparD);
+  t.box(sx - 0.07, 0.48, -0.03, sx + 1.05, 0.54, 0.03, C.spar);
+  b.holdSlots = [[0.3, f.floor, 0.5]];
+  b.cathead = [f.L * 0.96, sheerAt(f, 0.96) + 0.02, 0.12];
+  b.stand = () => f.floor;
+}
+
+// ── the cog ──
+
+function cogFit(t: Tris, f: HullForm, solids: Solid[], b: Built, main: RGB) {
+  const D = f.deck!, aft = -3.05, castleY = D + 1.95, fwd = 3.75, foreY = sheerAt(f, 0.8) + 0.85;
+  const comp: Solid = { x0: 0.95, y0: f.floor, z0: -0.55, x1: 3.15, y1: D + 1, z1: 0.55 }, grate: Solid = { x0: -2.4, y0: 0, z0: -0.85, x1: -0.45, y1: 0, z1: 0.85 };
+  ribs(t, f, -4.6, 4.6, 0.55, f.floor, f.sheer - 0.1);
+  // the hold's floor, the deck (open over the companion), the stair
+  planks(t, f, f.floor, -4.4, 4.5, [], [C.inside, C.insideD], 0.05);
+  planks(t, f, D, -5.15, 5.15, [comp]);
+  deckSolids(f, solids, D, -5.2, 5.2, [comp]);
+  stairs(t, solids, comp.x0, comp.x1 - 0.2, comp.z0, comp.z1, f.floor, D, 6);
+  hatch(t, comp, D, false); hatch(t, grate, D, true);
+  // beams under the deck (seen from the hold) and pillars
+  for (let x = -4.4; x < 4.6; x += 1.1) { const w = innerAt(f, x, D - 0.1); if (w > 0.2 && !(x > comp.x0 - 0.1 && x < comp.x1 + 0.1)) t.box(x - 0.08, D - 0.26, -w, x + 0.08, D - 0.1, w, C.insideD); }
+  // the aft castle: a platform on posts over the stern, a crenellated rail round it; the helm under it
+  const cw = (x: number) => halfAt(f, x, castleY - 0.3) + 0.12;
+  for (let x = aft; x > -f.L - 0.45; x -= 0.42) { const w = Math.max(0.6, cw(Math.max(x, -f.L + 0.2))); t.box(x - 0.42, castleY - 0.12, -w, x, castleY, w, (Math.round(x * 10) % 2) ? C.deck : C.deckB); }
+  for (const z of [-1.55, 1.55]) t.box(aft - 0.12, D, z - 0.1, aft + 0.08, castleY - 0.1, z + 0.1, C.oakD);
+  t.box(aft - 0.14, castleY - 0.32, -cw(aft), aft + 0.1, castleY - 0.1, cw(aft), C.oakD); // its front beam
+  crenels(t, aft, -f.L - 0.45, castleY, cw, main);
+  solids.push({ x0: -f.L - 0.6, y0: castleY - 0.12, z0: -2.6, x1: aft, y1: castleY, z1: 2.6 });
+  for (const z of [-1.55, 1.55]) solids.push({ x0: aft - 0.12, y0: D - 0.1, z0: z - 0.1, x1: aft + 0.08, y1: castleY, z1: z + 0.1 });
+  // the forecastle: a smaller platform over the bow, on its own posts
+  const fcw = (x: number) => halfAt(f, Math.min(x, f.L - 0.5), foreY - 0.3) + 0.12;
+  for (let x = fwd; x < f.L + 0.6; x += 0.4) { const w = Math.max(0.35, fcw(x)); t.box(x, foreY - 0.1, -w, x + 0.4, foreY, w, C.deck); }
+  for (const z of [-1.0, 1.0]) t.box(fwd, D, z - 0.09, fwd + 0.16, foreY - 0.1, z + 0.09, C.oakD);
+  crenels(t, fwd, f.L + 0.6, foreY, fcw, main, true);
+  solids.push({ x0: fwd, y0: foreY - 0.1, z0: -2, x1: f.L + 1, y1: foreY, z1: 2 });
+  for (const z of [-1.0, 1.0]) solids.push({ x0: fwd, y0: D - 0.1, z0: z - 0.09, x1: fwd + 0.16, y1: foreY, z1: z + 0.09 });
+  bulwark(t, f, aft, fwd, 0.22, C.oakD);
+  // the helm under the castle: a bench, the tiller from the sternpost
+  t.box(-4.85, D, -0.35, -4.35, D + 0.45, 0.35, C.oakD); solids.push({ x0: -4.85, y0: D - 0.1, z0: -0.35, x1: -4.35, y1: D + 0.45, z1: 0.35 });
+  t.box(-f.L - 0.1, D + 0.86, -0.04, -4.0, D + 0.94, 0.04, C.spar);
+  // the sternpost rudder
+  const s0 = hullPt(f, -1, 0.05, 0), s1 = hullPt(f, -1, 0.85, 0);
+  t.quad([s0[0] - 0.05, s0[1], -0.05], [s1[0] - 0.05, s1[1], -0.05], [s1[0] - 0.75, s1[1] - 0.2, -0.05], [s0[0] - 0.9, s0[1], -0.05], C.oakD);
+  t.quad([s0[0] - 0.05, s0[1], 0.05], [s1[0] - 0.05, s1[1], 0.05], [s1[0] - 0.75, s1[1] - 0.2, 0.05], [s0[0] - 0.9, s0[1], 0.05], C.oakD);
+  // the chart table under the castle (port side), a lantern over it
+  chartTable(t, solids, -3.55, D, -1.25, 0.82, 0.62);
+  b.chart = { x: -3.55, y: D, z: -0.62, yaw: -Math.PI / 2 }; // (yaw: the way you face, in her frame: −z, the table is to port)
+  b.hatch = { x: comp.x0 - 0.4, y: D, z: 0, yaw: 0 }; b.foot = { x: comp.x1 + 0.1, y: f.floor, z: 0, yaw: 0 };
+  b.holdSlots = [[-1.2, f.floor, -0.75], [-1.2, f.floor, 0.0], [-1.2, f.floor, 0.75], [-2.0, f.floor, -0.4], [-2.0, f.floor, 0.4], [-2.8, f.floor, 0]].slice(0, 4) as V3[];
+  b.deckSlots = [[-1.35, D, -1.45], [-1.35, D, 1.45], [2.55, D, -1.3], [2.55, D, 1.3]].slice(0, 2) as V3[];
+  b.crew = [{ x: 0.85, y: D, z: 0.9, yaw: 0.9 }, { x: -2.2, y: D, z: -1.2, yaw: -0.9 }];
+  b.cathead = [f.L * 0.86, sheerAt(f, 0.86) + 0.1, 0.9];
+  b.stand = (x) => (x < aft ? Math.max(castleY, D) : x > fwd ? foreY : D);
+  // the mast's step through the deck (solid)
+  const m = f.masts[0]!; solids.push({ x0: m.x - 0.18, y0: f.floor - 0.1, z0: -0.18, x1: m.x + 0.18, y1: D + 3, z1: 0.18 });
+}
+/** crenellations round a castle's edge (from xa to xb; `open` leaves the aft side open: the forecastle's back) */
+function crenels(t: Tris, xa: number, xb: number, y: number, w: (x: number) => number, col: RGB, fore = false) {
+  const n = Math.max(3, Math.round(Math.abs(xb - xa) / 0.42)), dir = Math.sign(xb - xa);
+  for (const sg of [-1, 1]) for (let i = 0; i < n; i++) {
+    const a = xa + (dir * Math.abs(xb - xa) * i) / n, c = xa + (dir * Math.abs(xb - xa) * (i + 1)) / n, z = sg * Math.max(fore ? 0.35 : 0.6, w((a + c) / 2));
+    const x0 = Math.min(a, c), x1 = Math.max(a, c);
+    t.box(x0, y, z - 0.07, x1, y + 0.5, z + 0.07, i % 2 ? C.oakL : col);
+    if (i % 2 === 0) t.box(x0 + 0.04, y + 0.5, z - 0.08, x1 - 0.04, y + 0.78, z + 0.08, col);
+  }
+  // the end across the boat (the stern's, or the forecastle's front)
+  const xe = fore ? xb - 0.1 : xb + 0.1, we = Math.max(fore ? 0.35 : 0.6, w(fore ? xb - 0.8 : xb + 0.6));
+  t.box(xe - 0.07, y, -we, xe + 0.07, y + 0.6, we, col);
+}
+function chartTable(t: Tris, solids: Solid[], x: number, y: number, z: number, w: number, d: number) {
+  t.box(x - w / 2, y + 0.84, z - d / 2, x + w / 2, y + 0.9, z + d / 2, C.oakD);
+  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) t.box(x + dx * (w / 2 - 0.06) - 0.03, y, z + dz * (d / 2 - 0.06) - 0.03, x + dx * (w / 2 - 0.06) + 0.03, y + 0.84, z + dz * (d / 2 - 0.06) + 0.03, C.sparD);
+  t.box(x - w / 2 + 0.06, y + 0.9, z - d / 2 + 0.06, x + w / 2 - 0.06, y + 0.905, z + d / 2 - 0.06, C.chart); // a chart on it
+  t.box(x + w / 2 - 0.22, y + 0.9, z - d / 2 + 0.1, x + w / 2 - 0.1, y + 0.98, z - d / 2 + 0.22, C.brass); // the compass box
+  rod(t, [x - 0.1, y + 0.91, z], [x + 0.05, y + 0.96, z + 0.12], 0.006, C.brass); rod(t, [x + 0.05, y + 0.96, z + 0.12], [x + 0.18, y + 0.91, z + 0.02], 0.006, C.brass); // dividers
+  solids.push({ x0: x - w / 2, y0: y - 0.1, z0: z - d / 2, x1: x + w / 2, y1: y + 0.9, z1: z + d / 2 });
+}
+
+// ── the merchant ship ──
+
+function merchantFit(t: Tris, f: HullForm, solids: Solid[], b: Built, main: RGB, trim: RGB) {
+  const D = f.deck!, QD = D + 1.0, qx = -4.1, FD = D + 0.95, fx = 5.0;
+  const comp: Solid = { x0: -3.0, y0: f.floor, z0: 0.35, x1: -1.0, y1: D + 1, z1: 1.35 }, grate: Solid = { x0: 0.0, y0: 0, z0: -0.9, x1: 2.2, y1: 0, z1: 0.9 };
+  ribs(t, f, -6.8, 6.8, 0.6, f.floor, f.sheer - 0.1);
+  planks(t, f, f.floor, -6.6, 6.6, [], [C.inside, C.insideD], 0.05);
+  planks(t, f, D, qx, fx, [comp]);
+  deckSolids(f, solids, D, qx - 0.05, fx + 0.05, [comp]);
+  stairs(t, solids, comp.x0, comp.x1 - 0.2, comp.z0, comp.z1, f.floor, D, 6);
+  hatch(t, comp, D, false); hatch(t, grate, D, true);
+  for (let x = -6.4; x < 6.6; x += 1.2) { const w = innerAt(f, x, D - 0.1); if (w > 0.2 && !(x > comp.x0 - 0.1 && x < comp.x1 + 0.1)) t.box(x - 0.09, D - 0.28, -w, x + 0.09, D - 0.1, w, C.insideD); }
+  // the quarterdeck (raised aft, the wheel on it) and the forecastle, each up three steps; solid under (cabins)
+  planks(t, f, QD, -f.L - 0.1, qx);
+  deckSolids(f, solids, QD, -f.L - 0.2, qx, []);
+  solids.push({ x0: -f.L - 0.2, y0: D - 0.1, z0: -3, x1: qx, y1: QD - 0.1, z1: 3 });
+  { const w = innerAt(f, qx, D + 0.5); t.box(qx - 0.06, D, -w, qx, QD, w, main); for (const z of [-1.4, 1.4]) { t.box(qx + 0.002, D + 0.25, z - 0.25, qx + 0.01, D + 0.75, z + 0.25, C.chart); } }
+  stairs(t, solids, qx, qx + 0.9, -0.7, 0.7, D, QD, 3);
+  planks(t, f, FD, fx, f.L - 0.15);
+  deckSolids(f, solids, FD, fx, f.L + 0.3, []);
+  solids.push({ x0: fx, y0: D - 0.1, z0: -3, x1: f.L + 0.3, y1: FD - 0.1, z1: 3 });
+  { const w = innerAt(f, fx, D + 0.5); t.box(fx, D, -w, fx + 0.06, FD, w, main); }
+  stairs(t, solids, fx, fx - 0.9, -0.6, 0.6, D, FD, 3);
+  bulwark(t, f, -f.L + 0.3, f.L - 0.3, 0.2, C.black);
+  // balusters on the quarterdeck's and forecastle's fronts
+  for (const [x, y] of [[qx, QD], [fx, FD]] as const) { const w = innerAt(f, x, y); for (let z = -w + 0.1; z < w; z += 0.22) if (Math.abs(z) > 0.75) t.box(x - 0.03, y, z - 0.025, x + 0.03, y + 0.7, z + 0.025, trim); t.box(x - 0.05, y + 0.68, -w, x + 0.05, y + 0.76, -0.75, C.black); t.box(x - 0.05, y + 0.68, 0.75, x + 0.05, y + 0.76, w, C.black); }
+  // the wheel on the quarterdeck, a bench behind it
+  const wx = -5.45;
+  t.box(wx - 0.1, QD, -0.12, wx + 0.1, QD + 0.95, 0.12, C.oakD);
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; rod(t, [wx + 0.16, QD + 1.0, 0], [wx + 0.16, QD + 1.0 + Math.cos(a) * 0.52, Math.sin(a) * 0.52], 0.018, C.spar); }
+  for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, a2 = ((k + 1) / 16) * Math.PI * 2; rod(t, [wx + 0.16, QD + 1.0 + Math.cos(a) * 0.42, Math.sin(a) * 0.42], [wx + 0.16, QD + 1.0 + Math.cos(a2) * 0.42, Math.sin(a2) * 0.42], 0.026, C.oakD); }
+  t.box(-6.45, QD, -0.4, -5.95, QD + 0.45, 0.4, C.oakD); solids.push({ x0: -6.45, y0: QD - 0.1, z0: -0.4, x1: -5.95, y1: QD + 0.45, z1: 0.4 });
+  solids.push({ x0: wx - 0.12, y0: QD - 0.1, z0: -0.14, x1: wx + 0.12, y1: QD + 1.3, z1: 0.14 });
+  // the stern: windows across the transom, a lantern; the bowsprit (mastsAndStays) and a figurehead (dress)
+  const st = hullPt(f, -1, 0.82, 1);
+  for (let z = -st[2] + 0.35; z < st[2] - 0.3; z += 0.55) t.box(st[0] - 0.03, st[1] - 0.15, z - 0.18, st[0] - 0.02, st[1] + 0.28, z + 0.18, hex("#ffe2a0"));
+  rod(t, [hullPt(f, -1, 1, 0)[0] - 0.05, QD + 0.8, 0], [hullPt(f, -1, 1, 0)[0] - 0.3, QD + 1.4, 0], 0.03, C.iron);
+  // the rudder
+  const s0 = hullPt(f, -1, 0.03, 0), s1 = hullPt(f, -1, 0.75, 0);
+  for (const z of [-0.06, 0.06]) t.quad([s0[0] - 0.02, s0[1], z], [s1[0] - 0.02, s1[1], z], [s1[0] - 0.6, s1[1], z], [s0[0] - 0.8, s0[1], z], C.oakD);
+  // below: the galley stove forward with its chimney up through the forecastle, a pot on it; a stack of firewood
+  const gx = 5.0, gz = -0.6;
+  t.box(gx - 0.4, f.floor, gz - 0.4, gx + 0.4, f.floor + 0.8, gz + 0.4, C.stove);
+  t.box(gx - 0.42, f.floor + 0.78, gz - 0.42, gx + 0.42, f.floor + 0.84, gz + 0.42, C.iron);
+  t.box(gx - 0.3, f.floor + 0.2, gz + 0.401, gx + 0.05, f.floor + 0.45, gz + 0.41, C.fire);
+  t.cylinder("y", gx + 0.1, f.floor + 0.95, gz - 0.05, 0.16, 0.22, 8, C.iron);
+  t.cylinder("y", gx - 0.2, (f.floor + 0.84 + FD + 0.7) / 2, gz - 0.2, 0.07, FD + 0.7 - f.floor - 0.84, 6, C.iron);
+  for (let i = 0; i < 3; i++) t.cylinder("z", gx - 0.1, f.floor + 0.08 + i * 0.13, gz + 1.05, 0.06, 0.6, 6, C.oakD);
+  solids.push({ x0: gx - 0.42, y0: f.floor - 0.1, z0: gz - 0.42, x1: gx + 0.42, y1: f.floor + 0.84, z1: gz + 0.42 });
+  b.galley = { x: gx, y: f.floor + 0.84, z: gz, yaw: 0 }; // (the stove's top)
+  // aft below: two pairs of bunks along the sides and the chart table between them, a lantern over it
+  for (const sg of [-1, 1]) {
+    const x0 = -6.2, x1 = -4.35, wIn = innerAt(f, -5.2, 0.6), z0 = sg * (wIn - 0.82), z1 = sg * (wIn - 0.05);
+    const za = Math.min(z0, z1), zb = Math.max(z0, z1);
+    for (const [y, top] of [[f.floor, 0.55], [1.05, 1.18]] as const) {
+      t.box(x0, y, za, x1, top, zb, C.oakD); t.box(x0 + 0.05, top, za + 0.05, x1 - 0.05, top + 0.1, zb - 0.05, C.mattress);
+      t.box(x0 + 0.45, top + 0.1, za + 0.06, x1 - 0.06, top + 0.14, zb - 0.06, sg < 0 ? C.blanket : C.blanket2);
+      t.box(x0 + 0.08, top + 0.1, za + 0.15, x0 + 0.4, top + 0.18, zb - 0.15, C.white); // the pillow
+      solids.push({ x0, y0: y - 0.1, z0: za, x1, y1: top + 0.1, z1: zb });
+    }
+    for (const x of [x0, x1 - 0.05]) t.box(x, f.floor, sg > 0 ? za : zb - 0.05, x + 0.05, 1.3, sg > 0 ? za + 0.05 : zb, C.oakD);
+    b.bunks.push({ x: (x0 + x1) / 2, y: 0.55 + 0.1, z: (za + zb) / 2, yaw: 0, head: -1 });
+  }
+  chartTable(t, solids, -3.75, f.floor, -0.15, 1.0, 0.7);
+  b.chart = { x: -3.05, y: f.floor, z: -0.15, yaw: Math.PI }; // (standing forward of it, facing aft)
+  b.hatch = { x: comp.x0 - 0.4, y: D, z: (comp.z0 + comp.z1) / 2, yaw: 0 }; b.foot = { x: comp.x1 + 0.1, y: f.floor, z: (comp.z0 + comp.z1) / 2, yaw: 0 };
+  // cargo: in the hold between the hatch and the galley (3 across, 2 along, 2 high), on deck by the masts
+  for (let h = 0; h < 2; h++) for (const x of [0.6, 1.4, 2.2]) for (const z of [-0.65, 0.65]) b.holdSlots.push([x, f.floor + h * 0.6, z]);
+  b.deckSlots = [[1.0, D, -1.55], [1.0, D, 1.55], [-2.2, D, -1.6], [2.5, D, -1.5]];
+  b.crew = [{ x: 3.9, y: D, z: 0.9, yaw: 0.9 }, { x: -0.3, y: D, z: -1.2, yaw: -0.9 }];
+  b.cathead = [f.L * 0.84, sheerAt(f, 0.84) + 0.1, 1.25];
+  b.stand = (x) => (x < qx + 0.1 ? QD : x > fx - 0.1 ? FD : D);
+  for (const m of f.masts) solids.push({ x0: m.x - 0.22, y0: f.floor - 0.1, z0: -0.22, x1: m.x + 0.22, y1: D + 4, z1: 0.22 });
+}
+
+// ── rig: masts, shrouds, stays, the bowsprit ──
+
+function mastsAndStays(t: Tris, f: HullForm) {
+  if (!f.masts.length) return;
+  const base = f.deck ?? f.floor, r = f.id === "smack" ? 0.06 : f.id === "cog" ? 0.17 : 0.2;
+  for (const [i, m] of f.masts.entries()) {
+    t.cylinder("y", m.x, (base + m.top) / 2, 0, r, m.top - base, 8, C.spar, C.sparD);
+    if (f.id === "merchant") { // a doubling and a fighting top part way up, the topmast above
+      const ty = m.top * 0.6;
+      t.box(m.x - 0.55, ty - 0.08, -0.6, m.x + 0.55, ty, 0.6, C.sparD);
+      t.cylinder("y", m.x, ty + 0.4, 0, r * 1.15, 0.8, 8, C.sparD);
+    }
+    if (f.id === "cog") { const ty = m.top - 1.0; t.cylinder("y", m.x, ty, 0, 0.55, 0.7, 10, C.oakD); } // the cog's round top
+    // shrouds from the mast to the sides (ratlines on the big ships), a stay forward
+    const n = f.id === "smack" ? 1 : 3;
+    for (const sg of [-1, 1]) for (let k = 0; k < n; k++) {
+      const x = m.x - 0.3 - k * 0.45, w = halfAt(f, x, sheerAt(f, x / f.L)) + 0.04, y0 = sheerAt(f, x / f.L) + f.rail;
+      const top: V3 = [m.x, (f.id === "merchant" ? m.top * 0.6 : m.top - 0.4), 0];
+      rod(t, top, [x, y0, sg * w], f.id === "smack" ? 0.006 : 0.014, C.ropeD);
+      if (f.id !== "smack" && k === 1) for (let q = 1; q < 9; q++) { // ratlines
+        const a = q / 10, b2 = (q + 0.2) / 10;
+        const pA: V3 = [x + (top[0] - x) * a, y0 + (top[1] - y0) * a, sg * w * (1 - a)], prev: V3 = [x + 0.45 + (top[0] - x - 0.45) * b2, y0 + (top[1] - y0) * b2, sg * w * (1 - b2)];
+        rod(t, pA, prev, 0.008, C.ropeD);
+      }
+    }
+    // the forestay: to the stem head (or the bowsprit, or the mast ahead)
+    const ahead = f.masts[i - 1];
+    const to: V3 = ahead ? [ahead.x, ahead.top * 0.6, 0] : f.id === "merchant" ? [10.2, 4.7, 0] : [hullPt(f, 1, 1, 0)[0], sheerAt(f, 1) + 0.15, 0];
+    rod(t, [m.x, m.top - 0.6, 0], to, f.id === "smack" ? 0.006 : 0.016, C.ropeD);
+  }
+  if (f.id === "merchant") { // the bowsprit
+    const a = hullPt(f, 1, 1, 0);
+    t.tube([a[0] - 1.6, a[1] + 0.2, 0], [10.9, 4.95, 0], 0.17, 0.07, 6, C.spar);
+  }
+}
+
+// ── the look: figurehead, eyes, pennant, bunting, lanterns, a name board ──
+
+function dress(t: Tris, f: HullForm, look: Look, main: RGB) {
+  const head = hullPt(f, 1, 1, 0), k = f.id === "rowboat" ? 0.45 : f.id === "smack" ? 0.55 : f.id === "cog" ? 1.0 : 1.2;
+  const fig = look.figure ?? (f.id === "merchant" ? "lion" : "none");
+  if (fig !== "none") figurehead(t, fig, [head[0] + 0.08 * k, head[1] - (f.id === "merchant" ? 0.5 : 0.15) * k, 0], k);
+  if (look.eyes) for (const sg of [-1, 1]) { // the oculus: a painted eye each side of the bow (the junk plate)
+    const u = 0.86, s = f.id === "rowboat" ? 0.72 : 0.78, p = hullPt(f, u, s, sg), r = 0.11 * k * 1.4;
+    // (the bow's side runs in along x: the disc lies in the plane of x and y, set out from the planking)
+    const q2 = hullPt(f, u - 0.04, s, sg), sl = (p[2] - q2[2]) / Math.max(1e-3, p[0] - q2[0]);
+    const disc = (rad: number, col: RGB, off: number, sx = 1.6) => {
+      for (let a = 0; a < 12; a++) {
+        const a0 = (a / 12) * Math.PI * 2, a1 = ((a + 1) / 12) * Math.PI * 2;
+        const P = (q: number): V3 => { const dx = Math.cos(q) * rad * sx; return [p[0] + dx, p[1] + Math.sin(q) * rad, p[2] + dx * sl + sg * off]; };
+        t.tri([p[0], p[1], p[2] + sg * off], P(a0), P(a1), col);
+      }
+    };
+    disc(r, C.white, 0.02); disc(r * 0.55, C.black, 0.026, 1); disc(r * 0.2, C.white, 0.03, 1);
+  }
+  if (look.name && f.id !== "rowboat") { // a name board across the stern (or the quarter) in gold on black
+    const p = hullPt(f, -1, 0.92, 0), w = Math.min(1.2, halfAt(f, p[0] + 0.3, p[1]) * 0.7) * (f.transom ? 1 : 0.6);
+    t.box(p[0] - 0.05 + (f.transom ? 0 : 0.3), p[1] - 0.09, -w, p[0] - 0.02 + (f.transom ? 0 : 0.3), p[1] + 0.09, w, C.black);
+    for (let i = 0; i < Math.min(10, look.name.length); i++) { const z = -w + 0.08 + ((2 * w - 0.16) * (i + 0.5)) / Math.min(10, look.name.length); t.box(p[0] - 0.06 + (f.transom ? 0 : 0.3), p[1] - 0.05, z - 0.03, p[0] - 0.05 + (f.transom ? 0 : 0.3), p[1] + 0.05, z + 0.03, C.gold); }
+  }
+  if (look.lanterns) { // a lantern on a bracket at each quarter and on the bow (lit at night with the rest: nightlife)
+    const q = hullPt(f, -0.82, 1, 1), lp: V3[] = [[q[0], q[1] + f.rail + 0.35, q[2]], [q[0], q[1] + f.rail + 0.35, -q[2]]];
+    for (const p of lp) { t.box(p[0] - 0.07, p[1] - 0.12, p[2] - 0.07, p[0] + 0.07, p[1] + 0.12, p[2] + 0.07, hex("#ffd27a")); t.box(p[0] - 0.09, p[1] + 0.12, p[2] - 0.09, p[0] + 0.09, p[1] + 0.16, p[2] + 0.09, C.iron); rod(t, [p[0], p[1] - 0.12, p[2]], [p[0], p[1] - 0.4, p[2]], 0.015, C.iron); }
+  }
+  void main;
+}
+/** a carved figure at the stem head: a dragon (the junk and the longships), a lion (the ship plates), a swan, a maiden */
+function figurehead(t: Tris, kind: FigureId, at: V3, k: number) {
+  const [x, y] = at, G = C.gold, R2 = hex("#b8432f"), Wd = hex("#e8e1d0");
+  if (kind === "dragon") {
+    rod(t, [x - 0.1 * k, y - 0.15 * k, 0], [x + 0.25 * k, y + 0.35 * k, 0], 0.07 * k, hex("#3b7d5c"));
+    t.box(x + 0.15 * k, y + 0.3 * k, -0.08 * k, x + 0.5 * k, y + 0.45 * k, 0.08 * k, hex("#3b7d5c")); // the head
+    t.box(x + 0.4 * k, y + 0.26 * k, -0.06 * k, x + 0.55 * k, y + 0.32 * k, 0.06 * k, R2); // the open jaw
+    for (const sg of [-1, 1]) { t.box(x + 0.3 * k, y + 0.4 * k, sg * 0.085 * k - 0.02 * k, x + 0.36 * k, y + 0.44 * k, sg * 0.085 * k + 0.02 * k, G); rod(t, [x + 0.2 * k, y + 0.45 * k, sg * 0.05 * k], [x + 0.05 * k, y + 0.62 * k, sg * 0.09 * k], 0.02 * k, G); }
+  } else if (kind === "lion") {
+    rod(t, [x - 0.2 * k, y - 0.3 * k, 0], [x + 0.15 * k, y + 0.1 * k, 0], 0.09 * k, G);
+    t.ellipsoid(x + 0.2 * k, y + 0.2 * k, 0, 0.17 * k, 0.17 * k, 0.15 * k, 0, 8, () => hex("#c88a2a"));
+    t.box(x + 0.3 * k, y + 0.12 * k, -0.06 * k, x + 0.42 * k, y + 0.24 * k, 0.06 * k, G);
+    for (const sg of [-1, 1]) t.box(x + 0.36 * k, y + 0.25 * k, sg * 0.05 * k - 0.012 * k, x + 0.39 * k, y + 0.28 * k, sg * 0.05 * k + 0.012 * k, C.black);
+  } else if (kind === "swan") {
+    rod(t, [x - 0.05 * k, y - 0.1 * k, 0], [x + 0.2 * k, y + 0.2 * k, 0], 0.06 * k, Wd);
+    rod(t, [x + 0.2 * k, y + 0.2 * k, 0], [x + 0.18 * k, y + 0.5 * k, 0], 0.045 * k, Wd);
+    t.box(x + 0.15 * k, y + 0.48 * k, -0.04 * k, x + 0.3 * k, y + 0.56 * k, 0.04 * k, Wd);
+    t.box(x + 0.3 * k, y + 0.5 * k, -0.02 * k, x + 0.38 * k, y + 0.53 * k, 0.02 * k, hex("#e07a2a"));
+  } else { // a maiden: a blue gown, folded arms, golden hair
+    rod(t, [x - 0.15 * k, y - 0.35 * k, 0], [x + 0.1 * k, y + 0.05 * k, 0], 0.1 * k, hex("#2f6fa8"));
+    t.ellipsoid(x + 0.14 * k, y + 0.12 * k, 0, 0.09 * k, 0.1 * k, 0.1 * k, 0, 8, () => hex("#e8c3a0"));
+    t.ellipsoid(x + 0.1 * k, y + 0.16 * k, 0, 0.1 * k, 0.1 * k, 0.11 * k, 0, 8, (lat) => (lat < 0.6 ? G : hex("#e8c3a0")));
+  }
+}
+
+// ── sail emblems: 8x8 pictures painted on a sail's cloth ──
+
+const EMB: Record<Exclude<EmblemId, "none">, string[]> = {
+  lions: ["........", ".##..##.", "#####.##", ".######.", "..####..", ".##..##.", ".#....#.", "........"],
+  sun: ["...##...", ".#.##.#.", "..####..", "########", "########", "..####..", ".#.##.#.", "...##..."],
+  fish: ["........", "..###...", ".#####.#", "########", ".#####.#", "..###...", "........", "........"],
+  star: ["...##...", "...##...", "########", ".######.", "..####..", ".##..##.", "##....##", "........"],
+  rose: ["...##...", "...##...", "..#..#..", "###..###", "###..###", "..#..#..", "...##...", "...##..."],
+};
+/** is cell (i across, j down, of n x m) of a sail part of its emblem? */
+export function emblemAt(id: EmblemId | undefined, i: number, j: number, n: number, m: number) {
+  if (!id || id === "none") return false;
+  const g = EMB[id], gi = Math.floor(((i + 0.5) / n) * 12) - 2, gj = Math.floor(((j + 0.5) / m) * 12) - 2;
+  return gi >= 0 && gi < 8 && gj >= 0 && gj < 8 && g[gj]![gi] === "#";
+}
+export const SAILS: Record<SailCloth, [RGB, RGB]> = {
+  linen: [hex("#efe6d2"), hex("#e4d9c0")], white: [hex("#f6f3ea"), hex("#ece8dc")], tan: [hex("#c9955e"), hex("#bb874f")],
+  ochre: [hex("#c86a3a"), hex("#b85f32")], stripes: [hex("#efe2c4"), hex("#b8432f")], blue: [hex("#7fa7c9"), hex("#f1ece0")],
+};
+export const EMBLEM_RGB = hex("#b8432f"), EMBLEM_ON_DARK = hex("#f3e7c6");

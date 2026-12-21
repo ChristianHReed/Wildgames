@@ -29,12 +29,14 @@ type M3 = number[];
 /** where the character's own space goes in the world: rotation (column-major 3x3) and origin */
 export type Affine = { m: M3; t: V3 };
 
-export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "sit" | "sleep" | "dance";
+export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "sit" | "sleep" | "dance" | "map";
 export type AvatarState = {
   act: AvatarAct;
   /** placement: the walker's feet and heading (yaw, the walker's convention), or a whole frame (in a boat) */
   x: number; y: number; z: number; yaw: number;
   frame?: Affine;
+  /** the third-person camera's pull back and lift (m), where the default would sit in a wall: a big ship's helm */
+  cam?: { far: number; up: number };
   /** ground (or swimming) speed in m/s, running, vertical speed, the camera's pitch (the head follows it) */
   speed?: number; run?: boolean; vy?: number; look?: number;
   /** sitting: the seat's height in the character's space (rowing, sailing, fishing from a boat, on a bench) */
@@ -58,6 +60,9 @@ export type AvatarState = {
   tool?: { kind: ToolKind; t: number; draw: number; nocked: boolean; rgb: RGB; carry: boolean };
   /** what the weather has them wearing over the striped shirt (game/weather.ts) */
   outfit?: Outfit;
+  /** reading a chart: held up in both hands (sitting or standing), or leaning on a chart table with both hands on it;
+   * `t` is how long it has been out (it is taken out and lifted over the first half second) */
+  map?: { lean: boolean; t: number };
 };
 /** a navy knitted fisherman's jumper (cold), or yellow oilskins and a sou'wester (rain: worn over the jumper) */
 export type Outfit = Weather;
@@ -101,7 +106,7 @@ const PARTS: { n: Part; p: number; at: V3 }[] = [
   { n: "shinL", p: 9, at: [0, -0.42, 0] },
 ];
 /** actions that keep the hands busy (no tool shown) */
-const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit", "sleep", "dance"]);
+const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit", "sleep", "dance", "map"]);
 const IX = Object.fromEntries(PARTS.map((p, i) => [p.n, i])) as Record<Part, number>;
 const ARM = 0.29, FORE = 0.285, THIGH = 0.42, SHIN = 0.445; // (the shin to the ball of the foot, for pedals)
 /** how high that point of the shin sits when standing straight (hips 0.95, hip joints 0.90) */
@@ -342,6 +347,20 @@ export class Character {
         p.ik.armL = [-0.12, (s.seatY ?? 0.8) + 0.55, -0.32]; // the sheet in hand
         break;
       }
+      case "map": { // a chart in both hands, the head bent over it; or both hands flat on a chart table, leaning in
+        const m = s.map ?? { lean: false, t: 1 }, up = clamp(m.t / 0.5, 0, 1), eyeY = s.seatY !== undefined ? s.seatY + 0.76 : 1.6;
+        if (s.seatY !== undefined) sit(s.seatY);
+        if (m.lean) {
+          set("chest", -0.42 * up); set("head", -0.35 * up); p.root[1] -= 0.03 * up;
+          p.ik.armR = [0.24, 0.95 - 0.04 * Math.sin(t * 0.7), -0.45]; p.ik.armL = [-0.24, 0.95, -0.5];
+        } else {
+          set("chest", -0.1 * up); set("head", -0.55 * up + 0.03 * Math.sin(t * 0.6));
+          const y = eyeY - 0.75 + 0.2 * up, z = -0.18 - 0.16 * up;
+          p.ik.armR = [0.21, y + 0.01 * Math.sin(t * 1.1), z]; p.ik.armL = [-0.21, y, z];
+          this.mapUp = up;
+        }
+        break;
+      }
       case "fish": {
         if (s.seatY !== undefined) sit(s.seatY); else set("chest", 0.0);
         const f = s.fish ?? { state: "idle", t: 0 }, eyeY = s.seatY !== undefined ? s.seatY + 0.76 : 1.6;
@@ -434,6 +453,7 @@ export class Character {
     return { F, G, W: (q: readonly number[]) => add(G, mv(F, [-q[0]!, q[1]!, q[2]!])) };
   }
   private rodLocal: V3 | null = null;
+  private mapUp = 0;
   private oarAt: ({ from: V3; dir: V3 } | null)[] = [null, null];
 
   // ── forward kinematics, then the reaching limbs ──
@@ -519,6 +539,22 @@ export class Character {
       const X = o.dir, Y = norm(cross([0, 0, 1], X)); emit(PROPS!.oar, basis(X, Y), o.from, 6);
     }
     if (s.act === "cook" && s.cook?.at === "pot") { const [F, G] = handFrame("foreR", -1.5); emit(PROPS!.spoon, F, G, 7); }
+    if (s.act === "map" && !s.map?.lean) { // the chart between the hands: a sheet of paper, tipped up toward the face
+      const L = this.at("foreL", GRIP), Rr = this.at("foreR", GRIP), mid = scl(add(L, Rr), 0.5), x = sub(Rr, L), w = Math.hypot(...x) / 2 + 0.06;
+      const ax = norm(x), fw = norm(cross([0, 1, 0], ax)), up = norm(add(scl(fw, 0.75), [0, 0.65, 0])); // (away from the chest and tipped up)
+      const fold = 0.42 * this.mapUp, P = (u: number, v: number): V3 => add(add(mid, scl(ax, u * w)), add(scl(up, v * 0.36 * (0.3 + 0.7 * this.mapUp)), [0, -0.02, 0]));
+      const t = new Tris(), paper: RGB = [0.92, 0.86, 0.7], ink: RGB = [0.45, 0.33, 0.2], sea: RGB = [0.62, 0.74, 0.76];
+      t.quad(P(-1, -0.15), P(1, -0.15), P(1, 0.85), P(-1, 0.85), paper);
+      void fold;
+      // a coast or two in ink, and a wash of sea
+      t.quad(P(-0.8, 0.05), P(0.8, 0.05), P(0.8, 0.7), P(-0.8, 0.7), sea);
+      t.quad(P(-0.5, 0.2), P(-0.1, 0.25), P(-0.15, 0.5), P(-0.55, 0.45), ink);
+      t.quad(P(0.25, 0.35), P(0.6, 0.3), P(0.55, 0.6), P(0.3, 0.55), ink);
+      // lift the drawn faces a hair off the paper toward the eye so they don't fight it
+      const n = norm(cross(ax, up)), out = t.a;
+      for (let i = 36; i < out.length; i += 6) { out[i] = out[i]! + n[0] * 0.004; out[i + 1] = out[i + 1]! + n[1] * 0.004; out[i + 2] = out[i + 2]! + n[2] * 0.004; }
+      emit(out, I3(), [0, 0, 0], 6);
+    }
     // the fishing rod's stand-in eye: the rod's grip (0.25 right, 0.36 down, 0.42 ahead of it) lands in the right hand
     if (s.act === "fish" && this.rodLocal) {
       const e = this.rodLocal;

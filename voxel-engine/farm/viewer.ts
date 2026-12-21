@@ -1428,8 +1428,8 @@ export function start(S0: Scene) {
     // Five rays (the middle one and four round it, 25 cm out at the camera) so that in a room or a stairwell it
     // stops short of the walls beside it and the ceiling above it too, not only the wall behind; it may come right
     // up to the head (the character is then not drawn, see `me`), never into a wall.
-    const t = player.eye, d = player.dir, far = camZoom * (st.act === "row" || st.act === "helm" || (st.act === "fish" && st.frame) ? 4.8 : riding ? 4 : 3.6);
-    const up = 0.45 * camZoom, back = [-d[0]! * far, -d[1]! * far + up, -d[2]! * far], bl = Math.hypot(back[0]!, back[1]!, back[2]!), bd = back.map((x) => x / bl);
+    const t = player.eye, d = player.dir, far = camZoom * (st.cam ? st.cam.far : st.act === "row" || st.act === "helm" || (st.act === "fish" && st.frame) ? 4.8 : riding ? 4 : 3.6);
+    const up = (st.cam ? st.cam.up : 0.45) * camZoom, back = [-d[0]! * far, -d[1]! * far + up, -d[2]! * far], bl = Math.hypot(back[0]!, back[1]!, back[2]!), bd = back.map((x) => x / bl);
     const sl = Math.hypot(bd[0]!, bd[2]!) || 1, sx = [-bd[2]! / sl, 0, bd[0]! / sl], sy = [sx[1]! * bd[2]! - sx[2]! * bd[1]!, sx[2]! * bd[0]! - sx[0]! * bd[2]!, sx[0]! * bd[1]! - sx[1]! * bd[0]!];
     let want = bl;
     for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {

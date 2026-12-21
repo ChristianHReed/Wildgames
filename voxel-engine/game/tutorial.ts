@@ -236,8 +236,8 @@ export const STEPS: Step[] = [
   },
   {
     icon: "⛵", title: "Go sailing",
-    touch: "Your boat waits at the quay by the market. Step aboard with <b>Sail</b>. Stick <b>up hauls in the sail</b>, sideways steers. The dial shows the wind: never point straight into it.",
-    keys: "Your boat waits at the quay by the market: press <b>Sail</b> by it. <b>W hauls in</b> the sail, A/D steer. Never point straight into the wind.",
+    touch: "Your boat waits at the quay by the market. Step aboard with <b>Sail</b>, tap <b>⛵ Set sail</b>, then trim: stick <b>up hauls the sheet in</b>, <b>down eases it out</b>, sideways steers. Keep the marker under the compass in the green. Never point straight into the wind.",
+    keys: "Your boat waits at the quay by the market: press <b>Sail</b> by it, then <b>Z</b> (⛵ Set sail). <b>W hauls the sheet in, S eases it out</b>, A/D steer: keep the marker under the compass in the green. X drops the anchor, M the map.",
     to: (w) => (w.boat().seated && w.boat().sails ? null : w.sailboat()),
     done: (w) => { const b = w.boat(); return b.seated && b.sails && b.speed > 1; },
   },
