@@ -236,7 +236,9 @@ function boxPick(q: (typeof panels)[number], m: Press, add: boolean) {
   const ids: number[] = [];
   for (const u of sim.units) {
     if (u.owner !== sim.lead[q.p] || u.hp <= 0 || u.aboard) continue;
-    const s = screenOf(q, u.x, u.y);
+    // (in 3D, where each is drawn: on a hill, a deck or a wall's top)
+    const v = q.v3 ? q.v3.screen(u.x, q.v3.standY(sim, u) + 0.4, u.y) : null;
+    const s: [number, number] | null = q.v3 ? (v ? [v[0] - q.w / 2, v[1] - q.h / 2] : null) : screenOf(q, u.x, u.y);
     if (s && s[0] >= x0 && s[0] <= x1 && s[1] >= y0 && s[1] <= y1) ids.push(u.id);
   }
   send(q.p, { t: "select", ids, add });
@@ -246,7 +248,7 @@ function boxPick(q: (typeof panels)[number], m: Press, add: boolean) {
 function worldAt(q: (typeof panels)[number], x: number, y: number, snap = true) {
   if (q.v3) {
     if (snap) return q.v3.tapAt(sim, q.p, x, y);
-    const g = q.v3.ground(x, y);
+    const g = q.v3.pointAt(x, y);
     return g ? { x: g[0], y: g[1] } : null;
   }
   const dir = sim.flip[q.p] ? -1 : 1;
@@ -255,7 +257,8 @@ function worldAt(q: (typeof panels)[number], x: number, y: number, snap = true) 
 /** where a map point shows on the canvas, from its centre */
 function screenOf(q: (typeof panels)[number], x: number, y: number, h = 0.4): [number, number] | null {
   if (q.v3) {
-    const s = q.v3.screen(x, h, y);
+    // (on the land as it lies)
+    const s = q.v3.screenOn(x, h, y);
     return s ? [s[0] - q.w / 2, s[1] - q.h / 2] : null;
   }
   const dir = sim.flip[q.p] ? -1 : 1;

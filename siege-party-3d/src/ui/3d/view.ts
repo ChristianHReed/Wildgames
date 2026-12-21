@@ -496,6 +496,64 @@ export class View3d {
     return [a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t];
   }
 
+  /**
+   * The map point under a spot on the screen, on the land as it lies: hills, ridges and the water's
+   * surface (the plain ground() takes the land as flat). It walks down the line of sight from above
+   * the highest ridge to the first place it meets the ground, then narrows that down.
+   */
+  pointAt(x: number, y: number): [number, number] | null {
+    const TOP = 4;
+    const LOW = WATER_Y - 0.2;
+    const a = this.ground(x, y, TOP);
+    const b = this.ground(x, y, LOW);
+    if (!a || !b) return this.ground(x, y);
+    const at = (t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, TOP + (LOW - TOP) * t];
+    const above = (t: number) => {
+      const [px, pz, py] = at(t);
+      return py - Math.max(heightAt(px, pz), WATER_Y);
+    };
+    const STEPS = 64;
+    let lo = 0;
+    for (let i = 1; i <= STEPS; i++) {
+      const hi = i / STEPS;
+      if (above(hi) > 0) {
+        lo = hi;
+        continue;
+      }
+      let l = lo;
+      let h = hi;
+      for (let k = 0; k < 8; k++) {
+        const m = (l + h) / 2;
+        if (above(m) > 0) l = m;
+        else h = m;
+      }
+      const [px, pz] = at((l + h) / 2);
+      return [px, pz];
+    }
+    return [b[0], b[1]];
+  }
+
+  /** a point on the land (or water) at (x, z), `h` above it, to css pixels from the view's top-left */
+  screenOn(x: number, h: number, z: number) {
+    return this.screen(x, Math.max(heightAt(x, z), WATER_Y) + h, z);
+  }
+
+  /** how high a building stands: on the lie of the land under it (a wall follows the ground) */
+  baseY(b: Building) {
+    const s = BUILDINGS[b.kind];
+    if (s.bridge) return 0;
+    if (s.wall) return heightAt(b.tx + 0.5, b.ty + 0.5);
+    let sum = 0;
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) sum += reliefAt(b.tx + x + 0.5, b.ty + y + 0.5);
+    return Math.max(0, sum / (s.w * s.h));
+  }
+
+  /** how high a unit is drawn: on the land, a bridge's deck, a wall's top, or afloat */
+  standY(sim: Sim, u: Unit) {
+    if (UNITS[u.kind].naval) return WATER_Y + 0.02;
+    return bridgeAt(sim, u.x, u.y) ? BRIDGE_DECK : heightAt(u.x, u.y) + (u.onWall ? 1 : 0);
+  }
+
   /** a world point to css pixels from the view's top-left, or null behind the camera */
   screen(x: number, y: number, z: number): [number, number] | null {
     const c = project(this.vp, x, y, z);
@@ -1292,7 +1350,7 @@ export class View3d {
       if (!chosen.has(u.id) && u.hp >= full - 0.5) continue;
       if (u.owner !== sim.lead[p] && !canSee(sim, p, u.x, u.y)) continue;
       const naval = !!UNITS[u.kind].naval;
-      const s = this.screen(u.x, naval ? 0.75 : 0.95, u.y);
+      const s = this.screen(u.x, naval ? 0.75 : this.standY(sim, u) + 0.95, u.y);
       if (!s || s[0] < -20 || s[1] < -20 || s[0] > this.w + 20 || s[1] > this.h + 20) continue;
       bar(s[0], s[1], Math.max(12, 18 * k), u.hp / full);
     }
@@ -1302,14 +1360,14 @@ export class View3d {
       if (sim.sel[p].building !== b.id && b.hp >= full - 0.5) continue;
       const s0 = BUILDINGS[b.kind];
       const m = models.get(`b${b.kind}${sim.style[b.owner]}${ageOf(sim, b.owner)}0`);
-      const s = this.screen(b.tx + s0.w / 2, (m?.height ?? 1) + 0.25, b.ty + s0.h / 2);
+      const s = this.screen(b.tx + s0.w / 2, this.baseY(b) + (m?.height ?? 1) + 0.25, b.ty + s0.h / 2);
       if (!s || s[0] < -60 || s[1] < -20 || s[0] > this.w + 60 || s[1] > this.h + 20) continue;
       bar(s[0], s[1], Math.max(20, s0.w * 22 * k), b.hp / full);
     }
     for (const a of sim.animals) {
       const full = BEASTS[a.kind].hp;
       if (a.hp >= full - 0.5 || !canSee(sim, p, a.x, a.y)) continue;
-      const s = this.screen(a.x, 0.7, a.y);
+      const s = this.screen(a.x, heightAt(a.x, a.y) + 0.7, a.y);
       if (!s || s[0] < -20 || s[1] < -20 || s[0] > this.w + 20 || s[1] > this.h + 20) continue;
       bar(s[0], s[1], Math.max(12, 16 * k), a.hp / full);
     }
@@ -1340,7 +1398,7 @@ export class View3d {
       if (!(n && allied(sim, p, b.owner)) && !empty) continue;
       const s0 = BUILDINGS[b.kind];
       const m = models.get(`b${b.kind}${sim.style[b.owner]}${ageOf(sim, b.owner)}0`);
-      const s = this.screen(b.tx + s0.w - 0.2, (m?.height ?? 1) * 0.8, b.ty + 0.2);
+      const s = this.screen(b.tx + s0.w - 0.2, this.baseY(b) + (m?.height ?? 1) * 0.8, b.ty + 0.2);
       if (onView(s)) badge(s[0]!, s[1]!, String(n), empty);
     }
     for (const u of sim.units) {
@@ -1354,7 +1412,7 @@ export class View3d {
     g.lineJoin = "round";
     for (const fl of sim.floaters) {
       if (!canSee(sim, p, fl.x, fl.y)) continue;
-      const s = this.screen(fl.x, 0.9 + (0.9 - fl.life) * 0.6, fl.y);
+      const s = this.screen(fl.x, heightAt(fl.x, fl.y) + 0.9 + (0.9 - fl.life) * 0.6, fl.y);
       if (!s) continue;
       g.strokeStyle = "rgba(20,16,10,.85)";
       g.lineWidth = 3;
@@ -1372,7 +1430,7 @@ export class View3d {
    * is for the tree. Returns where it is, what it is, and how far a fingertip spans in tiles.
    */
   tapAt(sim: Sim, p: PlayerId, x: number, y: number): { x: number; y: number; aim?: TapAim; reach: number } | null {
-    const g = this.ground(x, y);
+    const g = this.pointAt(x, y);
     if (!g) return null;
     const FINGER = 22;
     const reach = FINGER / Math.max(1, this.ppt);
@@ -1381,9 +1439,10 @@ export class View3d {
     const sy = y + this.h / 2;
     const choosing = sim.sel[p].units.length > 0;
     let best: { x: number; y: number; d: number; aim: TapAim } | null = null;
-    const near = (wx: number, wy: number, h: number, r: number, gx: number, gy: number, prio: number, aim: TapAim, own = false, finger = 1) => {
-      const a = this.screen(wx, 0, wy);
-      const b = this.screen(wx, h, wy);
+    // each thing as drawn: standing on the land (or a deck, a wall, the water) at height `y0`
+    const near = (wx: number, wy: number, h: number, r: number, gx: number, gy: number, prio: number, aim: TapAim, own = false, finger = 1, y0 = heightAt(wx, wy)) => {
+      const a = this.screen(wx, y0, wy);
+      const b = this.screen(wx, y0 + h, wy);
       if (!a || !b) return;
       // inside a capsule from the foot to the top
       const vx = b[0] - a[0], vy = b[1] - a[1];
@@ -1398,12 +1457,12 @@ export class View3d {
       const score = dist / rad + (own && choosing && dist > body ? 0.6 : prio) - a[1] * 0.0001;
       if (!best || score < best.d) best = { x: gx, y: gy, d: score, aim };
     };
-    const vx0 = g[0] - 6, vx1 = g[0] + 6, vz0 = g[1] - 6, vz1 = g[1] + 8;
+    const vx0 = g[0] - 7, vx1 = g[0] + 7, vz0 = g[1] - 8, vz1 = g[1] + 9;
     for (const u of sim.units) {
       if (u.x < vx0 || u.x > vx1 || u.y < vz0 || u.y > vz1) continue;
       if (u.owner !== sim.lead[p] && !canSee(sim, p, u.x, u.y)) continue;
       const naval = !!UNITS[u.kind].naval;
-      near(u.x, u.y, naval ? 0.6 : 0.7, naval ? 0.55 : 0.36, u.x, u.y, -0.3, { kind: "unit", id: u.id }, u.owner === sim.lead[p]);
+      near(u.x, u.y, naval ? 0.6 : 0.7, naval ? 0.55 : 0.36, u.x, u.y, -0.3, { kind: "unit", id: u.id }, u.owner === sim.lead[p], 1, this.standY(sim, u));
     }
     for (const a of sim.animals) {
       if (a.x < vx0 || a.x > vx1 || a.y < vz0 || a.y > vz1 || !canSee(sim, p, a.x, a.y)) continue;
@@ -1416,7 +1475,8 @@ export class View3d {
       if (cx < vx0 - 2 || cx > vx1 + 2 || cz < vz0 - 2 || cz > vz1 + 2) continue;
       if (b.kind === "farm") continue;
       const m = models.get(`b${b.kind}${sim.style[b.owner]}${ageOf(sim, b.owner)}0`);
-      near(cx, cz, (m?.height ?? 1.2) * 0.8, Math.min(s.w, s.h) * 0.5, cx, cz, 0.2, { kind: "building" }, false, 0.7);
+      // (standing on the lie of the land under it, as it is drawn)
+      near(cx, cz, (m?.height ?? 1.2) * 0.8, Math.min(s.w, s.h) * 0.5, cx, cz, 0.2, { kind: "building" }, false, 0.7, this.baseY(b));
     }
     for (const n of sim.nodes) {
       if (n.farm || n.sea || n.amount <= 0) continue;
