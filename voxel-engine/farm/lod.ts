@@ -57,6 +57,8 @@ export type CoarseIn = {
   steps: number;
   /** draw the ground with slopes (voxelcore shapeAt) */
   slopes?: boolean;
+  /** the near ground is smoothed (voxelcore smoothGround): corners near the ground go onto the scene's ground itself, not its cell tops */
+  smooth?: boolean;
   /** colour keys that sway in the wind (marked by `mark`), so a still thing of the same colour is nudged off it */
   sways: Map<number, number>;
   /** whether a smooth thing's colour sways (by its exact colour) */
@@ -240,7 +242,7 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
   // depends only on where it is, so corners that meet still meet; heights keep their order, so nothing turns over.
   const fv = out.floats, win = 0.75 * s;
   for (let i = 0; i < fv.length; i += 7) {
-    const x = fv[i]!, y = fv[i + 1]!, z = fv[i + 2]!, g = c.y0 + Math.round((c.heightAt(x, z) - c.y0) / u) * u;
+    const x = fv[i]!, y = fv[i + 1]!, z = fv[i + 2]!, h = c.heightAt(x, z), g = c.smooth ? h : c.y0 + Math.round((h - c.y0) / u) * u;
     if (Math.abs(y - g) <= win) fv[i + 1] = g;
   }
   let n = out.floats.length;

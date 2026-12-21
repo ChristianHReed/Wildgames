@@ -5,7 +5,7 @@
  * (made with `fromCells`), meshed with `faces`. Breaking and placing are the same operation on that grid:
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
-import { voxelize, fromCells, carve, faces, encode, Out, Debris, shapeAt, shapeCodes, shapeFaces, CUBE_CODE, type Model, type Placement, type ShapeRules } from "../voxelcore";
+import { voxelize, fromCells, carve, faces, encode, Out, Debris, shapeAt, shapeCodes, shapeFaces, smoothGround, smoothWeights, cornerOf, CUBE_CODE, LEVELS, type Model, type Placement, type ShapeRules } from "../voxelcore";
 import { STEPS, farmScene, type Kind, type Part } from "./farm-scene";
 import type { Scene } from "./scene";
 import { Water } from "./water";
@@ -126,6 +126,37 @@ export class World {
 
   /** natural ground drawn with slopes, corners and bevels (Scene.slopes; ?slopes=0 turns them off) */
   readonly slopes: boolean = SCENE.slopes !== false && !(typeof location !== "undefined" && new URLSearchParams(location.search).get("slopes") === "0");
+  /**
+   * The slopes follow a soft average of the ground's height (voxelcore smoothGround) instead of turning each
+   * step into a 45° ramp: terraces of one-cell steps become one even hillside (Scene.smooth; ?smooth=0 for steps)
+   */
+  readonly smooth: boolean = this.slopes && SCENE.smooth !== false && !(typeof location !== "undefined" && new URLSearchParams(location.search).get("smooth") === "0");
+  /**
+   * The natural ground's top in world column (I, K), in cells: the highest ground cell at or under its first top
+   * (dug holes count, placed blocks and things standing on it don't), NaN off the world
+   */
+  /** how many columns each way the smoothing averages: about 60 cm, so 20 cm terraces even out on a 10 cm grid too */
+  get reach() { return Math.max(3, Math.round(0.6 / this.u)); }
+  /** column tops looked up across chunk edges while a chunk is meshed (cleared for each mesh, so edits show) */
+  private tops = new Map<number, number>();
+  groundTop(I: number, K: number) {
+    const key = I * 65536 + K, hit = this.tops.get(key);
+    if (hit !== undefined) return hit;
+    const ch = this.chunkAt(I, K);
+    const t = ch ? this.topOf(ch, I - ch.ci * this.CN, K - ch.ck * this.CN) : NaN;
+    this.tops.set(key, t);
+    return t;
+  }
+  private topOf(ch: Chunk, x: number, z: number) {
+    const CN = this.CN, t0 = ch.top0[z * CN + x]!;
+    for (let J = Math.min(t0, ch.m.ny) - 1; J >= t0 - 12 && J >= 0; J--) if (ch.occ[(J * CN + z) * CN + x] === 1) return J + 1;
+    return Math.max(0, t0 - 12);
+  }
+  /** is (I, J, K) the top of its column's first ground (not dug down), so its top may be smoothed up into a step? */
+  private atFirstTop(I: number, J: number, K: number) {
+    const ch = this.chunkAt(I, K);
+    return !!ch && ch.top0[(K - ch.ck * this.CN) * this.CN + (I - ch.ci * this.CN)] === J + 1;
+  }
   /** which cubes of the world grid are shaped (voxelcore shapeAt), in world cells */
   readonly shapeRules: ShapeRules = {
     solid: (I, J, K) => { if (J < 0) return true; const o = this.groundAt(I, J, K); return o === 1 || o === 2; },
@@ -135,17 +166,18 @@ export class World {
       const x = I - ch.ci * this.CN, z = K - ch.ck * this.CN;
       return J < ch.top0[z * this.CN + x]! && ch.occ[(J * this.CN + z) * this.CN + x] === 1;
     },
+    ...(this.smooth ? { reach: this.reach, ground: (I: number, K: number) => this.groundTop(I, K), fill: (I: number, J: number, K: number) => this.atFirstTop(I, J, K) } : {}),
   };
   /**
    * The height the ground is drawn at under (x, z), for feet resting on the top of cell row J - 1 (y the top of
-   * that cell): lower than y where that cube is drawn as a slope. The walker stands on whole cubes and its
-   * feet and eye are lowered to this, so they follow the slope.
+   * that cell): lower than y where that cube is drawn as a slope, higher (by up to a cell) where a smoothed step
+   * is filled in. The walker stands on whole cubes and its feet and eye are moved to this, so they follow the slope.
    */
   surfaceY(x: number, y: number, z: number) {
     if (!this.slopes) return y;
     const [I, J, K] = this.cell(x, y - this.u * 0.5, z), code = shapeAt(this.shapeRules, I, J, K);
     if (code === CUBE_CODE) return y;
-    const fx = (x - W0[0]) / this.u - I, fz = (z - W0[2]) / this.u - K, h = (k: number) => ((code >> (k * 2)) & 3) / 2;
+    const fx = (x - W0[0]) / this.u - I, fz = (z - W0[2]) / this.u - K, h = (k: number) => cornerOf(code, k) / LEVELS;
     const top = h(0) * (1 - fx) * (1 - fz) + h(1) * fx * (1 - fz) + h(2) * fx * fz + h(3) * (1 - fx) * fz;
     return W0[1] + (J + top) * this.u;
   }
@@ -363,11 +395,46 @@ export class World {
       const o = occ[(y * CN + z) * CN + x]!;
       return o === 1 || o === 2;
     };
-    const rules: ShapeRules = { solid, can: (x, y, z) => inside(x, z) ? y < top0[z * CN + x]! && occ[(y * CN + z) * CN + x] === 1 : this.shapeRules.can(I0 + x, y, K0 + z) };
+    // the ground's tops round the chunk, looked up once each (a smoothed corner averages 36 of them)
+    const M = this.reach + 2, W = CN + 2 * M, topAt = new Float32Array(W * W).fill(-1);
+    const tops = (x: number, z: number) => {
+      if (x < -M || z < -M || x >= CN + M || z >= CN + M) return this.groundTop(I0 + x, K0 + z);
+      const i = (z + M) * W + x + M;
+      let t = topAt[i]!;
+      if (t < 0) t = topAt[i] = inside(x, z) ? this.topOf(ch, x, z) : this.groundTop(I0 + x, K0 + z);
+      return t;
+    };
+    // and every corner's average over them (voxelcore smoothGround), worked out for the whole chunk at once: a
+    // weighted sum along x, then along z
+    let avg: Float64Array | null = null;
+    const R = this.reach, wts = smoothWeights(R), N = CN + 1;
+    const average = (X: number, Z: number) => {
+      if (X < 0 || Z < 0 || X > CN || Z > CN) return smoothGround({ ...rules, average: undefined }, X, Z);
+      if (!avg) {
+        const rows = 2 * R + CN, sx = new Float64Array(rows * N), wx = new Float64Array(rows * N);
+        for (let j = 0; j < rows; j++) for (let X0 = 0; X0 < N; X0++) {
+          let a = 0, b = 0;
+          for (let i = 0; i < 2 * R; i++) { const t = tops(X0 - R + i, j - R); if (t === t) { a += t * wts[i]!; b += wts[i]!; } }
+          sx[j * N + X0] = a; wx[j * N + X0] = b;
+        }
+        avg = new Float64Array(N * N);
+        for (let Z0 = 0; Z0 < N; Z0++) for (let X0 = 0; X0 < N; X0++) {
+          let a = 0, b = 0;
+          for (let i = 0; i < 2 * R; i++) { const q = (Z0 + i) * N + X0; a += sx[q]! * wts[i]!; b += wx[q]! * wts[i]!; }
+          avg[Z0 * N + X0] = b ? a / b : NaN;
+        }
+      }
+      return avg[Z * N + X]!;
+    };
+    const sr = this.shapeRules;
+    if (sr.ground) { sr.memo = new Map(); this.tops.clear(); } // (the world's own rules look past the chunk's edge: remembered for this mesh only)
+    const rules: ShapeRules = { solid, can: (x, y, z) => inside(x, z) ? y < top0[z * CN + x]! && occ[(y * CN + z) * CN + x] === 1 : sr.can(I0 + x, y, K0 + z),
+      ...(sr.ground ? { reach: R, ground: tops, fill: (x: number, y: number, z: number) => inside(x, z) ? top0[z * CN + x] === y + 1 : sr.fill!(I0 + x, y, K0 + z), average } : {}) };
     const sh = shapeCodes(ch.m, ch.m.boxes, rules);
-    sh.beyond = (x, y, z) => { const k = shapeAt(this.shapeRules, I0 + x, y, K0 + z); return k === CUBE_CODE ? 0 : k + 1; };
+    sh.beyond = (x, y, z) => { const k = shapeAt(sr, I0 + x, y, K0 + z); return k === CUBE_CODE ? 0 : k + 1; };
     faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond, sh);
     if (sh.n) shapeFaces(ch.m, sh, solid, out, HERE, 1, STEPS);
+    if (sr.ground) { sr.memo = undefined; this.tops.clear(); }
     ch.vox = out.floats.slice();
     markSway(ch.vox);
   }
@@ -404,7 +471,7 @@ export class World {
         let lines = t.crop ? cropLines.get(t.crop) : undefined;
         if (t.crop && !lines) { lines = stalkLines(t.crop.tris, t.crop.stalks!); cropLines.set(t.crop, lines); }
         return { f: t.brk.shell.look, at: t.at, lines, area: (t.area ??= meanArea(Float32Array.from(t.brk.shell.look)) * (t.at.scale ?? 1) ** 2) };
-      }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, slopes: this.slopes, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks }, L);
+      }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, slopes: this.slopes, smooth: this.smooth, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks }, L);
   }
   private remesh(ch: Chunk) { this.voxMesh(ch); this.compose(ch); }
   chunkAt(I: number, K: number) {

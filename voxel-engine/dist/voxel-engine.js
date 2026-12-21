@@ -295,6 +295,9 @@ function faces(m, boxes, out, at = HERE, alpha = 1, steps = 7, beyond, shape) {
           if (!ex && side >= 0) {
             const k = inside ? shape.code[(py * nz + pz) * nx + px] : shape.beyond ? shape.beyond(px, py, pz) : 0;
             if (k && sideLow(k - 1, side)) ex = true;
+          } else if (ex && side >= 0 && py > 0) {
+            const k = inside ? shape.code[((py - 1) * nz + pz) * nx + px] : shape.beyond ? shape.beyond(px, py - 1, pz) : 0;
+            if (k && cornerOf(k - 1, SIDE_CORNERS[side][0]) >= 2 * LEVELS && cornerOf(k - 1, SIDE_CORNERS[side][1]) >= 2 * LEVELS) ex = false;
           }
         }
         if (!ex) continue;
@@ -342,28 +345,84 @@ function faces(m, boxes, out, at = HERE, alpha = 1, steps = 7, beyond, shape) {
     }
   }
 }
-var CUBE_CODE = 170;
+var LEVELS = 16;
+var FULL_CODE = (h0, h1, h2, h3) => h0 | h1 << 6 | h2 << 12 | h3 << 18;
+var CUBE_CODE = FULL_CODE(16, 16, 16, 16);
+var cornerOf = (code, k) => code >> k * 6 & 63;
+var smoothKey = (X, Z) => (X + 32768) * 65536 + (Z + 32768);
 var SIDE_OF = [1, 0, -1, -1, 3, 2];
 var SIDE_CORNERS = [[0, 3], [1, 2], [0, 1], [3, 2]];
-var sideLow = (code, side) => (code >> SIDE_CORNERS[side][0] * 2 & 3) < 2 || (code >> SIDE_CORNERS[side][1] * 2 & 3) < 2;
+var ACROSS = [[1, 2], [0, 3], [3, 2], [0, 1]];
+var sideLow = (code, side) => cornerOf(code, SIDE_CORNERS[side][0]) < LEVELS || cornerOf(code, SIDE_CORNERS[side][1]) < LEVELS;
 var CORNER_XZ = [[0, 0], [1, 0], [1, 1], [0, 1]];
+var binomial = (n) => {
+  const w = [1];
+  for (let i = 0; i < n; i++) {
+    w.push(1);
+    for (let j = w.length - 2; j > 0; j--) w[j] += w[j - 1];
+  }
+  return w;
+};
+var weightsOf = /* @__PURE__ */ new Map();
+function smoothWeights(reach = 3) {
+  let w = weightsOf.get(reach);
+  if (!w) {
+    w = binomial(2 * reach - 1);
+    weightsOf.set(reach, w);
+  }
+  return w;
+}
 function cornerLevel(r, X, y, Z) {
-  let lvl = 2;
+  let lvl = LEVELS;
   for (let n = 0; n < 4; n++) {
     const x = X - 1 + (n & 1), z = Z - 1 + (n >> 1);
-    if (r.solid(x, y + 1, z)) return 2;
-    if (!r.solid(x, y, z)) lvl = Math.min(lvl, r.solid(x, y - 1, z) ? 0 : r.bevel === false ? 2 : 1);
+    if (r.solid(x, y + 1, z)) return LEVELS;
+    if (!r.solid(x, y, z)) lvl = Math.min(lvl, r.solid(x, y - 1, z) ? 0 : r.bevel === false ? LEVELS : LEVELS / 2);
   }
   return lvl;
+}
+function smoothGround(r, X, Z) {
+  const key = r.memo ? smoothKey(X, Z) : 0, hit = r.memo?.get(key);
+  if (hit !== void 0) return hit;
+  const R = r.reach ?? 3, w = smoothWeights(R);
+  let sum = 0, wt = 0;
+  for (let j = 0; j < 2 * R; j++) for (let i = 0; i < 2 * R; i++) {
+    const t = r.ground(X - R + i, Z - R + j);
+    if (t !== t) continue;
+    const k = w[i] * w[j];
+    sum += t * k;
+    wt += k;
+  }
+  const S = wt ? sum / wt : NaN;
+  r.memo?.set(key, S);
+  return S;
+}
+function smoothLevel(r, X, y, Z, fill) {
+  const S = r.average ? r.average(X, Z) : smoothGround(r, X, Z);
+  if (S !== S) return LEVELS;
+  let A = -Infinity, B = Infinity, lo = y;
+  for (let n = 0; n < 4; n++) {
+    const cx = X - 1 + (n & 1), cz = Z - 1 + (n >> 1);
+    if (r.solid(cx, y + 1, cz)) lo = y + 1;
+    const t = r.ground(cx, cz);
+    if (t !== t || t < 1 || r.solid(cx, t, cz) || !r.can(cx, t - 1, cz)) continue;
+    A = Math.max(A, t - 1);
+    B = Math.min(B, r.fill && r.fill(cx, t - 1, cz) ? t + 1 : t);
+  }
+  const V2 = A <= B ? Math.min(B, Math.max(A, S)) : S;
+  return Math.max(Math.round((lo - y) * LEVELS), Math.min(fill ? 2 * LEVELS : LEVELS, Math.round((V2 - y) * LEVELS)));
 }
 function shapeAt(r, x, y, z) {
   if (!r.solid(x, y, z) || r.solid(x, y + 1, z) || !r.can(x, y, z)) return CUBE_CODE;
   let code = 0;
-  for (let k = 0; k < 4; k++) code |= cornerLevel(r, x + CORNER_XZ[k][0], y, z + CORNER_XZ[k][1]) << k * 2;
+  if (r.ground) {
+    const fill = !!r.fill && r.fill(x, y, z);
+    for (let k = 0; k < 4; k++) code |= smoothLevel(r, x + CORNER_XZ[k][0], y, z + CORNER_XZ[k][1], fill) << k * 6;
+  } else for (let k = 0; k < 4; k++) code |= cornerLevel(r, x + CORNER_XZ[k][0], y, z + CORNER_XZ[k][1]) << k * 6;
   return code;
 }
 function shapeCodes(m, boxes, r) {
-  const { nx, ny, nz } = m, code = new Uint8Array(nx * ny * nz);
+  const { nx, ny, nz } = m, code = new Uint32Array(nx * ny * nz);
   let n = 0, col;
   for (const b of boxes) {
     const y = b.y1 - 1;
@@ -379,7 +438,7 @@ function shapeCodes(m, boxes, r) {
   return { code, n, col };
 }
 function shapeFaces(m, sh, solid, out, at = HERE, alpha = 1, steps = 7) {
-  const { nx, ny, nz, u } = m, sc = at.scale ?? 1, c = Math.cos(at.yaw), sn = Math.sin(at.yaw), code = sh.code;
+  const { nx, ny, nz, u } = m, sc = at.scale ?? 1, c = Math.cos(at.yaw), sn = Math.sin(at.yaw), code = sh.code, L = LEVELS;
   const P = new Float32Array(15), topDone = new Uint8Array(code.length);
   const put = (i, X, Y, Z) => {
     const lx = (m.ox + X * u) * sc, lz = (m.oz + Z * u) * sc;
@@ -401,24 +460,32 @@ function shapeFaces(m, sh, solid, out, at = HERE, alpha = 1, steps = 7) {
     out.ensure(21);
     for (const v of [a, b, d]) out.vert(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], r, g, bl, alpha);
   };
+  const codeAt = (x, y, z) => x >= 0 && z >= 0 && y >= 0 && x < nx && z < nz && y < ny ? code[(y * nz + z) * nx + x] : sh.beyond ? sh.beyond(x, y, z) : 0;
   for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
     const k0 = code[(y * nz + z) * nx + x];
     if (!k0) continue;
-    const k = k0 - 1, h = [k & 3, k >> 2 & 3, k >> 4 & 3, k >> 6 & 3];
+    const k = k0 - 1, h = [cornerOf(k, 0), cornerOf(k, 1), cornerOf(k, 2), cornerOf(k, 3)];
     const [r, g, bl] = decode(sh.col[(y * nz + z) * nx + x], steps);
     const i0 = (y * nz + z) * nx + x;
     if (!topDone[i0]) {
       let x1 = x + 1, z1 = z + 1;
-      const same = (j) => code[j] === k0 && sh.col[j] === sh.col[i0] && !topDone[j];
-      if (h[0] === h[1] && h[3] === h[2]) {
-        while (x1 < nx && same(i0 + x1 - x)) topDone[i0 + x1 - x] = 1, x1++;
-      } else if (h[0] === h[3] && h[1] === h[2]) {
-        while (z1 < nz && same(i0 + (z1 - z) * nx)) topDone[i0 + (z1 - z) * nx] = 1, z1++;
+      const gx = h[1] - h[0], gz = h[3] - h[0];
+      const plane = (j, n, ax) => {
+        const kj = code[j];
+        if (!kj || topDone[j] || sh.col[j] !== sh.col[i0]) return false;
+        const a = cornerOf(kj - 1, 0), b = cornerOf(kj - 1, 1), d = cornerOf(kj - 1, 2), e = cornerOf(kj - 1, 3);
+        return b - a === gx && e - a === gz && a + d === b + e && a === h[0] + (ax ? gx : gz) * n;
+      };
+      if (h[0] + h[2] === h[1] + h[3]) {
+        while (x1 < nx && plane(i0 + x1 - x, x1 - x, true)) topDone[i0 + x1 - x] = 1, x1++;
+        if (x1 === x + 1) while (z1 < nz && plane(i0 + (z1 - z) * nx, z1 - z, false)) topDone[i0 + (z1 - z) * nx] = 1, z1++;
       }
-      const xs = [x, x1, x1, x], zs = [z, z, z1, z1];
-      for (let i = 0; i < 4; i++) put(i, xs[i], y + h[i] / 2, zs[i]);
-      const d02 = h[0] === h[2], d13 = h[1] === h[3];
-      const use13 = d13 && (!d02 || h[1] >= h[0]);
+      const xs = [x, x1, x1, x], zs = [z, z, z1, z1], nX = x1 - x, nZ = z1 - z;
+      const hs = [h[0], h[0] + gx * nX, h[0] + gx * nX + gz * nZ, h[0] + gz * nZ];
+      if (nX === 1 && nZ === 1) hs[2] = h[2];
+      for (let i = 0; i < 4; i++) put(i, xs[i], y + hs[i] / L, zs[i]);
+      const d02 = hs[0] === hs[2], d13 = hs[1] === hs[3];
+      const use13 = d13 || d02 ? d13 && (!d02 || hs[1] >= hs[0]) : Math.abs(hs[1] - hs[3]) < Math.abs(hs[0] - hs[2]);
       if (use13) {
         tri(0, 1, 3, 0, 1, 0, r, g, bl);
         tri(1, 2, 3, 0, 1, 0, r, g, bl);
@@ -431,14 +498,42 @@ function shapeFaces(m, sh, solid, out, at = HERE, alpha = 1, steps = 7) {
       const [ca, cb] = SIDE_CORNERS[s], ha = h[ca], hb = h[cb];
       if (!ha && !hb) continue;
       const dx = s === 0 ? -1 : s === 1 ? 1 : 0, dz = s === 2 ? -1 : s === 3 ? 1 : 0;
-      if (solid(x + dx, y, z + dz)) continue;
+      let ba = 0, bb = 0;
+      if (solid(x + dx, y, z + dz)) {
+        if (solid(x + dx, y + 1, z + dz)) continue;
+        const kn = codeAt(x + dx, y, z + dz);
+        if (kn) {
+          ba = cornerOf(kn - 1, ACROSS[s][0]);
+          bb = cornerOf(kn - 1, ACROSS[s][1]);
+        } else ba = bb = L;
+      } else {
+        const kn = codeAt(x + dx, y - 1, z + dz);
+        if (kn) {
+          ba = Math.max(0, cornerOf(kn - 1, ACROSS[s][0]) - L);
+          bb = Math.max(0, cornerOf(kn - 1, ACROSS[s][1]) - L);
+        }
+      }
+      if (ha <= ba && hb <= bb) continue;
       const ax = x + CORNER_XZ[ca][0], az = z + CORNER_XZ[ca][1], bx = x + CORNER_XZ[cb][0], bz = z + CORNER_XZ[cb][1];
-      put(0, ax, y, az);
-      put(1, bx, y, bz);
-      put(2, bx, y + hb / 2, bz);
-      put(3, ax, y + ha / 2, az);
-      if (hb) tri(0, 1, 2, dx, 0, dz, r, g, bl);
-      if (ha) tri(0, 2, 3, dx, 0, dz, r, g, bl);
+      if (ha >= ba && hb >= bb) {
+        put(0, ax, y + ba / L, az);
+        put(1, bx, y + bb / L, bz);
+        put(2, bx, y + hb / L, bz);
+        put(3, ax, y + ha / L, az);
+        tri(0, 1, 2, dx, 0, dz, r, g, bl);
+        tri(0, 2, 3, dx, 0, dz, r, g, bl);
+      } else {
+        const t = (ha - ba) / (ha - ba - (hb - bb)), my = (ba + (bb - ba) * t) / L, mx = ax + (bx - ax) * t, mz = az + (bz - az) * t;
+        put(0, mx, y + my, mz);
+        if (ha > ba) {
+          put(1, ax, y + ba / L, az);
+          put(2, ax, y + ha / L, az);
+        } else {
+          put(1, bx, y + bb / L, bz);
+          put(2, bx, y + hb / L, bz);
+        }
+        tri(0, 1, 2, dx, 0, dz, r, g, bl);
+      }
     }
   }
 }
@@ -1654,6 +1749,7 @@ export {
   CUBE_CODE,
   Chunks,
   Debris,
+  LEVELS,
   Out,
   V,
   blow,
@@ -1662,6 +1758,7 @@ export {
   chunkOf,
   clipPoly,
   clipToBox,
+  cornerOf,
   decode,
   encode,
   faces,
@@ -1672,6 +1769,9 @@ export {
   shapeCodes,
   shapeFaces,
   shellOf,
+  smoothGround,
+  smoothKey,
+  smoothWeights,
   split,
   toLocal,
   voxelize

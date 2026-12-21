@@ -40,7 +40,7 @@ export class Player {
     this.x = spawn.x; this.y = spawn.y; this.z = spawn.z; this.yaw = spawn.yaw;
   }
   /**
-   * How far below the cube top the feet stand: the ground is drawn as a slope where it steps (World.surfaceY),
+   * How far below the cube top the feet stand (above it where a smoothed step is filled in): the ground is drawn as a slope where it steps (World.surfaceY),
    * while the body stands on whole cubes, so the feet and the eye are lowered to the slope (eased, so the view
    * glides down a hill instead of stepping).
    */
@@ -152,7 +152,7 @@ export class Player {
       else { this.y = ny; if (this.vy < -0.5) this.grounded = false; }
     }
     this.lag = Math.min(this.step, this.lag) * Math.exp(-dt * 14);
-    const want = this.grounded && !vel ? Math.max(0, this.y - this.w.surfaceY(this.x, this.y, this.z)) : 0;
+    const want = this.grounded && !vel ? Math.max(-this.w.u, this.y - this.w.surfaceY(this.x, this.y, this.z)) : 0; // (below 0: a filled-in step lifts the feet)
     this.sink += (want - this.sink) * Math.min(1, dt * 12);
     if (this.y < -10) { this.x = this.spawn.x; this.y = this.spawn.y; this.z = this.spawn.z; this.vy = 0; }
   }

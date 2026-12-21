@@ -148,6 +148,7 @@ Measured in Node 22 on the island at 20 cm (scratch script, whole world):
 | slopes, per cube | ~720k | ~9.7 s |
 | slopes, rows of one shape merged | ~603k | ~9.7–11 s |
 
+- **Smooth ground** (`rules.ground`, default on): home isle (10 cm) ~465k → ~535k chunk triangles, all-chunk meshing ~1.5 → ~2.5 s in headless Chromium; vinara (20 cm, steep vineyard) ~217k → ~350k. The cost is in the 12 m full-detail ring only: far rings are coarse cells snapped onto the scene's ground. Hidden sides under filled steps are skipped and flat or even tops merge, which took vinara down from ~548k.
 - **Shapes** (voxelcore `shapeAt`) cost no memory: a cube's shape comes from its neighbours each time a chunk is meshed, and only the top layer of each box is looked at.
 - **Detail**: full detail now reaches 12 m before the 25 ft rings start (was 0). On the island from a hillside, about 46k triangles in view in third person. `?detail=0` is the old behaviour if a phone struggles.
 - **Not drawn**: chunks past the view distance (320 m, haze whole there) and chunks wholly under deep water seen from above. The HUD counts them ("past the view").
