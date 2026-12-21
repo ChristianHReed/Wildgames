@@ -15,6 +15,7 @@
  */
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
+import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, type Look as CharLook } from "../../farm/looks";
 import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
 
 type RGB = readonly [number, number, number];
@@ -48,51 +49,52 @@ function box(o: number[], x0: number, y0: number, z0: number, x1: number, y1: nu
 }
 const hx = (h: string): RGB => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 
-export type Look = { shirt: RGB; legs: RGB; skin?: RGB; hair?: RGB; hat?: "straw" | "scarf" | "cap" | "none"; hatRgb?: RGB; apron?: RGB; skirt?: boolean; beard?: boolean };
+export type Look = CharLook;
+/** an islander's look: the character creator's options (looks.ts), filled in from a few */
+export const islander = (l: Partial<Look> & Pick<Look, "sex" | "age" | "outfit">): Look => ({ ...DEFAULT_LOOK, beard: 0, brows: 1, nose: 1, hat: true, ...l });
 export const LOOKS = {
-  farmer: { shirt: hx("#e9e2cf"), legs: hx("#6b5a44"), hat: "straw", beard: true } as Look,
-  farmerB: { shirt: hx("#8aa0b8"), legs: hx("#5a4a3a"), hat: "cap", hatRgb: hx("#4a4038") } as Look,
-  wife: { shirt: hx("#b5533c"), legs: hx("#3b3a4a"), hat: "scarf", hatRgb: hx("#f1ede2"), apron: hx("#efe7d4"), skirt: true } as Look,
-  girl: { shirt: hx("#e0b43c"), legs: hx("#5d6f8a"), hat: "scarf", hatRgb: hx("#c0452f"), skirt: true, skin: hx("#d9a37e") } as Look,
-  fisher: { shirt: hx("#2f4f78"), legs: hx("#3a3633"), hat: "cap", hatRgb: hx("#1e2a3a"), beard: true } as Look,
-  fisherB: { shirt: hx("#efe9da"), legs: hx("#2f4f78"), hat: "none", hair: hx("#2a2018"), beard: true, skin: hx("#b9805a") } as Look,
-  old: { shirt: hx("#2b2a29"), legs: hx("#2b2a29"), hat: "scarf", hatRgb: hx("#2b2a29"), skirt: true, skin: hx("#d8a789") } as Look,
-  vintner: { shirt: hx("#7a3b5c"), legs: hx("#4a3f35"), hat: "straw", apron: hx("#6b4a30") } as Look,
-  shepherd: { shirt: hx("#8d7a5a"), legs: hx("#5a4a3a"), hat: "straw", hatRgb: hx("#6b5540"), beard: true } as Look,
-  porter: { shirt: hx("#c9b48a"), legs: hx("#4a5a6a"), hat: "cap", hatRgb: hx("#7a4b2a") } as Look,
+  farmer: islander({ sex: "m", age: "old", outfit: 1, hatKind: "straw", top: hx("#e9e2cf"), legs: hx("#6b5a44"), beard: 5, hair: 1, hairColour: 6 }),
+  farmerB: islander({ sex: "m", age: "young", outfit: 1, hatKind: "cap", top: hx("#8aa0b8"), legs: hx("#5a4a3a"), hair: 1, hairColour: 1, skin: 3 }),
+  wife: islander({ sex: "f", age: "old", outfit: 2, hatKind: "scarf", top: hx("#b5533c"), legs: hx("#3b3a4a"), hair: 6, hairColour: 2, blush: true }),
+  girl: islander({ sex: "f", age: "young", outfit: 1, top: hx("#e0b43c"), skin: 3, hair: 7, hairColour: 0, lips: 1, blush: true, brows: 0, nose: 0 }),
+  fisher: islander({ sex: "m", age: "old", outfit: 0, hatKind: "cap", top: hx("#2f4f78"), legs: hx("#3a3633"), beard: 6, hairColour: 7, skin: 1 }),
+  fisherB: islander({ sex: "m", age: "young", outfit: 0, hat: false, top: hx("#2f4f78"), legs: hx("#2f4f78"), hair: 3, hairColour: 0, beard: 2, skin: 4 }),
+  old: islander({ sex: "f", age: "old", outfit: 2, hatKind: "scarf", top: hx("#2b2a29"), legs: hx("#2b2a29"), hair: 6, hairColour: 7, skin: 1, nose: 2 }),
+  vintner: islander({ sex: "m", age: "young", outfit: 1, hatKind: "straw", top: hx("#7a3b5c"), legs: hx("#4a3f35"), hair: 2, hairColour: 3, beard: 1 }),
+  shepherd: islander({ sex: "m", age: "old", outfit: 1, hatKind: "straw", top: hx("#8d7a5a"), legs: hx("#5a4a3a"), beard: 6, hairColour: 6, skin: 3 }),
+  porter: islander({ sex: "m", age: "young", outfit: 1, hatKind: "cap", top: hx("#c9b48a"), legs: hx("#4a5a6a"), hair: 1, hairColour: 1, beard: 4, skin: 2 }),
 };
-type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[] };
-const PERSON_PARTS = new WeakMap<Look, Parts>();
-function partMesh(v: Carver): number[] {
-  if (!v.size) return []; // (an empty part, such as the skirt on a figure in trousers: nothing to mesh)
-  const mesh = v.mesh(), tris: number[] = [];
-  for (let i = 0; i < mesh.length; i += 7) tris.push(mesh[i]!, mesh[i + 1]!, mesh[i + 2]!, mesh[i + 3]!, mesh[i + 4]!, mesh[i + 5]!);
-  return tris;
+/** islanders who share a look still differ a little: skin, hair colour and style, facial hair (from their number) */
+function vary(L: Look, id: number): Look {
+  const h = (k: number) => { const x = Math.sin(id * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const v = { ...L };
+  v.skin = Math.max(0, Math.min(SKINS.length - 1, L.skin + Math.floor(h(1) * 3) - 1));
+  if (L.hairColour < 6) v.hairColour = Math.floor(h(2) * 6);
+  else if (h(2) < 0.5) v.hairColour = L.hairColour === 6 ? 7 : 6;
+  if (L.sex === "m" && L.beard && h(3) < 0.6) v.beard = L.age === "old" ? [3, 5, 6][Math.floor(h(4) * 3)]! : [1, 2, 4, 5][Math.floor(h(4) * 4)]!;
+  v.eyes = Math.floor(h(5) * EYES.length);
+  return v;
+}
+/** an islander's parts, from the player character's (looks.ts), turned to face +z and moved onto this skeleton:
+ * the pelvis at 0.92, the torso from it, the head 0.55 up, shoulders at `sh` and `shY`, knees 0.44 below the hips */
+type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number };
+const PERSON_PARTS = new Map<string, Parts>();
+function partOf(m: Float32Array, dx: number, dy: number, dz: number): number[] {
+  const o = new Array<number>((m.length / 7) * 6);
+  for (let i = 0, j = 0; i < m.length; i += 7) { o[j++] = -(m[i]! + dx); o[j++] = m[i + 1]! + dy; o[j++] = -(m[i + 2]! + dz); o[j++] = m[i + 3]!; o[j++] = m[i + 4]!; o[j++] = m[i + 5]!; }
+  // (turning about y keeps the winding; nothing to flip)
+  return o;
 }
 function personParts(L: Look): Parts {
-  const cached = PERSON_PARTS.get(L);
+  const key = JSON.stringify(L), cached = PERSON_PARTS.get(key);
   if (cached) return cached;
-  const skin = L.skin ?? hx("#c98f66"), hair = L.hair ?? hx("#4a3220"), torso = new Carver(0.02), head = new Carver(0.01);
-  torso.box(-0.17, 0.0, -0.1, 0.17, 0.55, 0.1, L.shirt); // (from the hips up)
-  torso.box(-0.18, -0.06, -0.11, 0.18, 0.06, 0.11, L.legs); // the belt line
-  if (L.apron) torso.box(-0.15, -0.35, 0.1, 0.15, 0.36, 0.125, L.apron);
-  head.box(-0.045, 0, -0.045, 0.045, 0.06, 0.045, skin); // neck
-  head.box(-0.1, 0.05, -0.1, 0.1, 0.27, 0.1, skin);
-  head.box(-0.105, 0.2, -0.11, 0.105, 0.29, 0.07, hair); // hair at the back and top
-  head.box(-0.06, 0.15, 0.099, -0.025, 0.18, 0.104, hx("#1a1512")); head.box(0.025, 0.15, 0.099, 0.06, 0.18, 0.104, hx("#1a1512")); // eyes
-  if (L.beard) head.box(-0.095, 0.04, 0.02, 0.095, 0.12, 0.115, hair);
-  const hc = L.hatRgb ?? hx("#ddc480");
-  if (L.hat === "straw") { head.box(-0.2, 0.27, -0.2, 0.2, 0.29, 0.2, hc); head.box(-0.11, 0.28, -0.11, 0.11, 0.38, 0.11, hc); head.box(-0.112, 0.29, -0.112, 0.112, 0.32, 0.112, hx("#7a3b2c")); }
-  else if (L.hat === "cap") { head.box(-0.11, 0.25, -0.11, 0.11, 0.33, 0.11, hc); head.box(-0.1, 0.25, 0.1, 0.1, 0.27, 0.18, hc); }
-  else if (L.hat === "scarf") { head.box(-0.11, 0.12, -0.12, 0.11, 0.31, 0.08, hc); head.box(-0.07, 0.0, -0.13, 0.07, 0.14, -0.08, hc); }
-  const uarm = new Carver(0.02), farm = new Carver(0.02), thigh = new Carver(0.02), shin = new Carver(0.02), skirt = new Carver(0.02);
-  uarm.box(-0.055, -0.3, -0.055, 0.055, 0.03, 0.055, L.shirt);
-  farm.box(-0.045, -0.26, -0.045, 0.045, 0.0, 0.045, L.shirt); farm.box(-0.04, -0.33, -0.04, 0.04, -0.25, 0.05, skin);
-  thigh.box(-0.07, -0.44, -0.075, 0.07, 0.02, 0.075, L.legs);
-  shin.box(-0.06, -0.44, -0.065, 0.06, 0.0, 0.065, L.skirt ? skin : L.legs); shin.box(-0.06, -0.5, -0.07, 0.06, -0.43, 0.13, hx("#5a3b24"));
-  if (L.skirt) skirt.box(-0.2, -0.62, -0.15, 0.2, 0.02, 0.15, L.legs);
-  const parts = { torso: partMesh(torso), head: partMesh(head), uarm: partMesh(uarm), farm: partMesh(farm), thigh: partMesh(thigh), shin: partMesh(shin), skirt: partMesh(skirt) };
-  PERSON_PARTS.set(L, parts);
+  const m = buildParts(L), B = bodyOf(L);
+  const parts: Parts = {
+    skirt: partOf(m[0]!, 0, 0.03, 0), torso: partOf(m[1]!, 0, 0.08, 0), head: partOf(m[2]!, 0, -0.01, -0.035),
+    uarm: partOf(m[3]!, 0, 0, 0), farm: partOf(m[4]!, 0, 0, 0), thigh: partOf(m[7]!, 0, 0, 0), shin: partOf(m[8]!, 0, 0.02, 0),
+    sh: B.shoulder, shY: 0.46,
+  };
+  PERSON_PARTS.set(key, parts);
   return parts;
 }
 
@@ -141,7 +143,7 @@ export type Job = {
   name?: string; talk?: (c: TalkCtx) => Talk;
 };
 
-type Person = { id: number; name: string; listen: { x: number; z: number } | null; parts: Parts; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number };
+type Person = { id: number; name: string; listen: { x: number; z: number } | null; look: Look; parts: Parts | null; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number };
 
 // ───────────────────────── animals ─────────────────────────
 export type Kind = "sheep" | "goat" | "hen" | "lamb";
@@ -184,8 +186,8 @@ export class Folk implements Extra, TalkInteraction {
   constructor(private heightAt: (x: number, z: number) => number, jobs: Job[], pens: Pen[] = []) {
     this.people = jobs.map((job, id) => {
       const i = job.start ?? 0, s = job.steps[i]!, p0 = (s.go?.[0] ?? job.steps.find((x) => x.go)?.go?.[0] ?? [0, 0]) as P;
-      const L = job.look, name = job.name ?? nameFor(id, !!L.skirt, L === LOOKS.old);
-      const per: Person = { id, name, listen: null, parts: personParts(job.look), job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0 };
+      const L = vary(job.look, id), name = job.name ?? nameFor(id, L.sex === "f", L.age === "old");
+      const per: Person = { id, name, listen: null, look: L, parts: null, job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0 };
       per.y = this.yAt(per.x, per.z, p0.length === 3 ? p0[1] : undefined);
       this.begin(per, true);
       return per;
@@ -214,7 +216,12 @@ export class Folk implements Extra, TalkInteraction {
     // the mesh: only who is within 110 m
     this.n = 0;
     const near = (x: number, z: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < 110;
-    for (const p of this.people) if (near(p.x, p.z)) this.drawPerson(p);
+    // (an islander's parts are built the first time they come near, one islander a frame, so arriving stays smooth)
+    let built = false;
+    for (const p of this.people) if (near(p.x, p.z)) {
+      if (!p.parts) { if (built) continue; p.parts = personParts(p.look); built = true; }
+      this.drawPerson(p);
+    }
     for (const a of this.animals) {
       if (a.held) this.drawAnimal(a, c.host.player);
       else if (near(a.x, a.z)) this.drawAnimal(a);
@@ -252,7 +259,7 @@ export class Folk implements Extra, TalkInteraction {
   // ── talking ──
   private talker(p: Person): Talker {
     const busy = this.busy(p);
-    const L = p.job.look, icon = L.skirt ? (L === LOOKS.old ? "👵" : "👩") : L.beard ? "🧔" : "👨";
+    const L = p.look, icon = L.sex === "f" ? (L.age === "old" ? "👵" : "👩") : L.beard >= 5 ? "🧔" : L.age === "old" ? "👴" : "👨";
     return { id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, talk: (c) => ({ ...(p.job.talk?.(c) ?? islanderTalk(p.name, busy, p.id, c)), icon }) };
   }
   /** what they are busy with, for what they say */
@@ -354,12 +361,12 @@ export class Folk implements Extra, TalkInteraction {
     if (carry === "crate" || carry === "basket" || carry === "grapes" || carry === "veg" || carry === "fish" || carry === "barrel") { aL = [-1.0, 0.25, -0.9]; aR = [-1.0, -0.25, -0.9]; }
     if (carry === "sack" || carry === "sheaf") { aR = [-2.7, -0.2, -1.6]; if (act === "talk") aL = [-0.4 + 0.3 * Math.sin(t * 3), 0.2, -1.2]; }
     if (carry === "jar") { aR = [-2.9, -0.3, -1.2]; if (act === "talk") aL = [-0.4 + 0.3 * Math.sin(t * 3), 0.2, -1.2]; }
-    const pr = p.parts, root: F = { m: ry(p.yaw), t: [p.x, p.y + drop, p.z] };
+    const pr = p.parts!, root: F = { m: ry(p.yaw), t: [p.x, p.y + drop, p.z] };
     const pelvis = child(root, [0, 0.92, 0], I3()), torso = child(pelvis, [0, 0, 0], mm(ry(twist), rx(bend)));
-    this.emit(pr.torso, torso); if (pr.skirt.length) this.emit(pr.skirt, pelvis);
+    this.emit(pr.torso, torso); this.emit(pr.skirt, pelvis);
     this.emit(pr.head, child(torso, [0, 0.55, 0], rx(headP)));
     const arm = (side: number, a: number[]) => {
-      const sh = child(torso, [side * 0.23, 0.5, 0], mm(rx(a[0]!), rz(a[1]!))), el = child(sh, [0, -0.3, 0], rx(a[2]!));
+      const sh = child(torso, [side * pr.sh, pr.shY, 0], mm(rx(a[0]!), rz(a[1]!))), el = child(sh, [0, -0.29, 0], rx(a[2]!));
       this.emit(pr.uarm, sh); this.emit(pr.farm, el);
       return el;
     };

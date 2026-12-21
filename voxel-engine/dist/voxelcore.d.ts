@@ -194,3 +194,16 @@ export declare class Debris {
     /** all pieces as one triangle list (7 floats/vertex), shrinking away over their last 0.8 s */
     mesh(): Out;
 }
+export type SmoothOpts = {
+    /** smoothing passes (each vertex moves halfway to its neighbours' middle, kept inside its own cell). Default 6 */
+    relax?: number;
+    /** how far (in cubes) the simplified surface may stray from the smoothed one. 0 = no simplifying. Default 0.3 */
+    err?: number;
+    /** colour steps (as in `encode`). Default 7 */
+    steps?: number;
+    /** output alpha. Default 1 */
+    alpha?: number;
+    /** how firmly colour borders hold their place while simplifying. Default 4 */
+    border?: number;
+};
+export declare function smoothCells(col: Int32Array, u: number, origin: [number, number, number], dims: [number, number, number], o?: SmoothOpts): Float32Array;

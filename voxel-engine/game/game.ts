@@ -34,6 +34,10 @@ import { Estate } from "./estate";
 import { CHAPTERS, stateOf, costNow, nextStep, chapterOf, doneShare, owns, whereToBuy, type Holdings, type PathStep } from "./progress";
 import { Decks } from "./deck";
 import { Character, placeAt, type AvatarState as Av } from "../farm/character";
+import { randomLook } from "../farm/looks";
+import { openCreator } from "../farm/creator";
+/** a small repeatable random sequence (the crew's looks) */
+const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 import { Stores, HOLDS, count, carryPose, spotsAround, type Box, type BoxSpot } from "./storage";
 import { OliveGrove } from "./olives";
 import { BOX_SIZE } from "./props";
@@ -277,6 +281,7 @@ class CozyGame implements Game {
       { label: "🏝 Island upgrades", go: () => this.open({ kind: "path" }) },
       { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
       { label: "🐚 Collection", go: () => this.open({ kind: "collection" }) },
+      { label: "🧑 My character", go: () => { this.open(null); void openCreator({ first: false }); } },
       soundControls(), "night", "cam", "view", "g-tour", null,
       { label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") },
       { label: "🧭 Unstuck me", go: () => this.unstick() },
@@ -646,7 +651,7 @@ class CozyGame implements Game {
     const sh = this.ship, p = this.h.player, L = this.layers[L_CREW]!;
     const show = !!sh && sh.crew > 0 && Math.hypot(sh.x - p.x, sh.z - p.z) < 90;
     if (!show) { if (L.mesh.length) this.layers[L_CREW] = { mesh: new Float32Array(0), v: L.v + 1 }; return; }
-    while (this.crewMen.length < sh.crew) this.crewMen.push(new Character());
+    while (this.crewMen.length < sh.crew) { const k = this.crewMen.length; this.crewMen.push(new Character(randomLook(seeded(31 + k * 17), k % 2 ? "f" : "m"))); }
     const parts: Float32Array[] = [];
     for (let i = 0; i < sh.crew; i++) {
       const c = this.crewMen[i]!, atHelm = i === 0 && !(this.seated && this.boat === sh);
