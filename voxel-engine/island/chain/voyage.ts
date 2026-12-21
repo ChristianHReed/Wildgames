@@ -18,6 +18,7 @@ import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, rememberI
 import { stormBump } from "./seas";
 import { setSeaChart } from "../../game/helm";
 import { storminess } from "../../farm/sky";
+import { visit } from "../../game/saves";
 
 type RGB = readonly [number, number, number];
 const LIM = 340, HAZE: RGB = [0.74, 0.82, 0.88];
@@ -106,7 +107,7 @@ export class Voyage implements Extra {
       this.lastEye = [eye[0]!, eye[1]!, eye[2]!];
       this.mesh = this.horizon(eye); this.v++;
     }
-    const b = c.seated ? c.boat : null;
+    const b = c.seated ? c.boat : null, was = this.safe;
     // the swell turns back a boat that cannot take it
     if (b) {
       // (a sea a little too rough makes the boat struggle and drift back: seas.ts; far too rough turns it back here)
@@ -121,6 +122,11 @@ export class Voyage implements Extra {
       // landfall: into another island's waters
       for (const o of this.others) {
         const lx = sx - o.at[0], lz = sz - o.at[1], H = o.scene.half - 4;
+        if (Math.abs(lx) < H + 15 && Math.abs(lz) < H + 15 && visit.on) { // (on a friend's island online: the host leads the way, and you come along)
+          if (was) { b.x = was[0]; b.z = was[1]; } b.speed *= -0.3; this.safe = was;
+          if ((this.warnT -= dt) <= 0) { this.warnT = 4; c.say("🧭 Your host leads the way between islands: when they sail or take the ferry, you come along", 3); }
+          break;
+        }
         if (Math.abs(lx) < H && Math.abs(lz) < H) { this.sail(o, b, lx, lz, c); return; }
       }
     } else this.safe = null;
@@ -145,6 +151,7 @@ export class Voyage implements Extra {
    * nearest island, or home. You go on foot and land at the island's landing; your boats stay where they are. */
   private stationUpdate(c: ExtraCtx) {
     if (!this.station) return;
+    if (visit.on) { this.station.classList.remove("on"); return; } // (visiting online: the host takes the ferry for everyone)
     const berth = this.here.layout.berth;
     if (!berth) { this.station.classList.remove("on"); return; }
     const p = c.host.player, near = !c.seated && Math.hypot(p.x - berth.x, p.z - berth.z) < 3.8;

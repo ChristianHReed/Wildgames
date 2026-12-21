@@ -275,6 +275,8 @@ export class Boat {
     this.cargoMesh = null; this.stirred = true; return true;
   }
   /** room left: in the hold, on deck */
+  /** the cargo was changed from outside (a friend online loaded or sold it): draw it afresh */
+  cargoChanged() { this.cargoMesh = null; this.stirred = true; }
   get room() { return { hold: this.capacity - this.hold.length, deck: this.deckCap - this.deckLoad.length }; }
   /** take everything out of the hold and off the deck */
   unload() { const h = [...this.hold, ...this.deckLoad]; this.hold = []; this.deckLoad = []; this.cargoMesh = null; this.stirred = true; return h; }

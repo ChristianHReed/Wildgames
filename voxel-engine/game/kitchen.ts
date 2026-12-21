@@ -13,7 +13,8 @@ import { RECIPES, has, take, type Recipe, type Station } from "./items";
 import type { Rect } from "./layout";
 
 export type Spot = { at: Station; x: number; y: number; z: number; yaw: number };
-export type Job = { r: Recipe; t: number; spot: Spot };
+/** `seat`: started by a friend playing online (farm/online.ts): what it makes goes to their bag, not this device's */
+export type Job = { r: Recipe; t: number; spot: Spot; seat?: number };
 
 const WHEEL = pressWheel();
 
@@ -46,15 +47,22 @@ export class Kitchen {
     return true;
   }
   /** cook; returns what finished */
-  update(dt: number) {
+  /** a friend online started cooking `out` at the station of kind `at` nearest (x, z): it cooks here too, for them */
+  mirror(out: string, at: string, x: number, z: number, seat: number) {
+    const r = RECIPES.find((e) => e.out === out && e.at === at);
+    let s: Spot | null = null, d = 3;
+    for (const o of this.spots) if (o.at === at && !this.busy(o)) { const e = Math.hypot(o.x - x, o.z - z); if (e < d) { d = e; s = o; } }
+    if (r && s) this.jobs.push({ r, t: 0, spot: s, seat });
+  }
+  update(dt: number, mine: (j: Job) => boolean = () => true) {
     const done: Recipe[] = [];
     for (const j of this.jobs) j.t += dt;
-    this.jobs = this.jobs.filter((j) => (j.t >= j.r.secs ? (done.push(j.r), false) : true));
+    this.jobs = this.jobs.filter((j) => (j.t >= j.r.secs ? (mine(j) && done.push(j.r), false) : true));
     return done;
   }
   /** what is cooking, by island (localStorage "cozy-island-kitchen-1:<isle>"): it carries on after a reload */
   save(isle: string) {
-    try { localStorage.setItem(`cozy-island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t })))); } catch { /* private mode */ }
+    try { localStorage.setItem(`cozy-island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, seat: j.seat })))); } catch { /* private mode */ }
   }
   /** (call once the bought stations are in `spots`) */
   load(isle: string) {
@@ -62,8 +70,8 @@ export class Kitchen {
       const s = JSON.parse(localStorage.getItem(`cozy-island-kitchen-1:${isle}`) ?? "null");
       if (!Array.isArray(s)) return;
       for (const e of s) {
-        const r = RECIPES.find((x) => x.out === e.out && x.at === e.at), spot = this.spots.find((x) => x.at === e.at);
-        if (r && spot && !this.busy(spot)) this.jobs.push({ r, t: Math.min(r.secs, Math.max(0, +e.t || 0)), spot });
+        const r = RECIPES.find((x) => x.out === e.out && x.at === e.at), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));
+        if (r && spot) this.jobs.push({ r, t: Math.min(r.secs, Math.max(0, +e.t || 0)), spot, ...(typeof e.seat === "number" ? { seat: e.seat } : {}) });
       }
     } catch { /* nothing cooking */ }
   }

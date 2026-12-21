@@ -621,7 +621,7 @@ class CozyGame implements Game {
     this.stores.update();
     if (this.stores.v !== this.layers[L_STORES]!.v) this.layers[L_STORES] = { mesh: this.stores.mesh, v: this.stores.v };
     // cooking
-    for (const r of this.kitchen.update(dt)) { sfx("done"); give(bag, r.out, r.n); this.h.showInventory(); this.hud.say(`${ICONS[r.out] ?? ""} ${r.out} is ready!`, 2); buzz([20, 40, 20]); this.refreshPanel(); }
+    for (const r of this.kitchen.update(dt, (j) => j.seat === undefined || j.seat === this.netSeat || (this.netSeat === 0 && !this.netCarriers.has(j.seat)))) { sfx("done"); give(bag, r.out, r.n); this.h.showInventory(); this.hud.say(`${ICONS[r.out] ?? ""} ${r.out} is ready!`, 2); buzz([20, 40, 20]); this.refreshPanel(); }
     this.hud.jobs([...this.kitchen.jobs.map((j) => ({ icon: ICONS[j.r.out] ?? "", name: j.r.out, left: j.r.secs - j.t })), ...this.contestChip()]);
     this.garden.update(t);
     if (this.garden.v !== this.layers[L_GARDEN]!.v) this.layers[L_GARDEN] = { mesh: this.garden.mesh, v: this.garden.v };
@@ -741,6 +741,7 @@ class CozyGame implements Game {
     // the box in your arms: where the character stood last frame (in first person, just in front of you)
     const bd = this.time - this.body.t < 0.2 ? this.body : { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
     this.stores.carriedMesh(out, bd.x, bd.y, bd.z, bd.yaw);
+    for (const [, e] of this.netHeld) { const c = this.netCarriers.get(e.seat); if (c) this.stores.heldMesh(out, e.b, c.x, c.y, c.z, c.yaw); }
     this.layers[L_MOVING] = { mesh: new Float32Array(out), v: this.layers[L_MOVING]!.v + 1 };
     this.layers[L_DRY] = { mesh: new Float32Array(dry), v: this.layers[L_DRY]!.v + 1, dry: true };
     // the sea's life: dolphins come to ride with a boat that is under way
@@ -1561,7 +1562,7 @@ class CozyGame implements Game {
     const rows = this.kitchen.recipes(s.at).map((r) => ({
       icon: ICONS[r.out] ?? "", name: r.out + (busy?.r === r ? ` · ${Math.ceil(r.secs - busy.t)}s` : ""), sub: chips(r),
       btn: STATION_VERB[s.at], ok: !busy && has(bag, r.needs),
-      go: () => { if (this.kitchen.start(r, s, bag)) { this.h.showInventory(); buzz(15); this.tour.event(`cook:${r.out}`); this.hud.say(`${ICONS[r.out]} ${r.out}: ${r.secs}s`, 1.4); } this.refreshPanel(); },
+      go: () => { if (this.kitchen.start(r, s, bag)) { this.kitchen.jobs[this.kitchen.jobs.length - 1]!.seat = this.netSeat; this.net.cooked?.(r.out, s.at, s.x, s.z); this.h.showInventory(); buzz(15); this.tour.event(`cook:${r.out}`); this.hud.say(`${ICONS[r.out]} ${r.out}: ${r.secs}s`, 1.4); } this.refreshPanel(); },
     }));
     this.hud.panel(`${STATION_NAME[s.at]}${busy ? " · busy" : ""}`, rows);
   }
@@ -2193,7 +2194,7 @@ class CozyGame implements Game {
     const text = `<b>😵 You passed out from hunger</b>The ferryman found you and carried you home. ${bill}<br><br>Eat something soon 🍞`;
     this.hud.faint(text); buzz([60, 80, 60]);
     this.faintGo = () => {
-      if (away !== null && ferry?.carryHome) { wake = text; this.save(); ferry.carryHome(this.ctx); }
+      if (away !== null && ferry?.carryHome && !saves.visit.on) { wake = text; this.save(); ferry.carryHome(this.ctx); }
       else { this.toDoor(); this.save(); }
     };
   }
@@ -2302,7 +2303,35 @@ class CozyGame implements Game {
     },
     isle: () => this.layout.isle ?? "home",
     myBoat: () => this.seated ? { id: this.boat.spec.id ?? "", x: this.boat.x, z: this.boat.z, yaw: this.boat.yaw, speed: this.boat.speed, set: this.boat.set } : null,
-    boats: (list) => { this.netBoats = list; },
+    boats: (list) => {
+      this.netBoats = list;
+      for (const n of list) { // (a ship sailed here by a friend, not moored here in this copy of the world: she comes too)
+        if (this.boats.some((o) => o.spec.id === n.id)) continue;
+        const c = classOf(n.id); if (!c || c.id === "rowboat") continue;
+        this.newShip(c, { x: n.x, z: n.z, yaw: n.yaw });
+      }
+    },
+    seat: (n) => { this.netSeat = n ?? 0; },
+    cooked: null,
+    cook: (out, at, x, z, seat) => this.kitchen.mirror(out, at, x, z, seat),
+    boxes: () => [...this.stores.boxes.map((b) => ({ id: b.id, kind: b.kind, x: b.x, y: b.y, z: b.z, yaw: b.yaw, items: b.items, held: b === this.stores.carried }))],
+    setBoxes: (put, gone, seat) => {
+      const st = this.stores;
+      for (const id of gone) { const b = st.boxes.find((o) => o.id === id); if (b && b !== st.carried) st.remove(b); this.netHeld.delete(id); }
+      for (const w of put) {
+        if (st.carried?.id === w.id) continue; // (in my arms: mine till I put it down)
+        if (w.held) { const b = st.boxes.find((o) => o.id === w.id); if (b) st.remove(b); this.netHeld.set(w.id, { b: { ...(b ?? {}), ...w, items: { ...w.items } } as Box, seat }); }
+        else { this.netHeld.delete(w.id); st.upsert(w); }
+      }
+      if (this.panel?.kind === "box") this.refreshPanel();
+    },
+    carriers: (list) => { this.netCarriers = new Map(list.map((c) => [c.seat, c])); },
+    holds: () => this.boats.filter((b) => b.spec.id).map((b) => ({ id: b.spec.id!, hold: b.hold, deck: b.deckLoad })),
+    setHold: (id, hold, deck) => {
+      const b = this.boats.find((o) => o.spec.id === id); if (!b) return;
+      b.hold = hold.map((c) => ({ ...c })); b.deckLoad = deck.map((c) => ({ ...c }));
+      b.cargoChanged();
+    },
     tap: (p, dir, tool, seed, yard) => {
       if (tool === "build") { // (a friend's change in build mode: the op itself, done here to the world only)
         try { const op = JSON.parse(yard ?? "null") as BuildOp | null; if (op && typeof op.o === "string") this.build.apply(op, false); } catch { /* not ours */ }
@@ -2326,6 +2355,10 @@ class CozyGame implements Game {
     stopSaving: () => { this.wiped = true; },
   };
   private netBoats: { id: string; x: number; z: number; yaw: number; speed: number; set: number }[] = [];
+  /** this device's seat online (cooking it starts is its own); boxes in friends' arms, and where those friends stand */
+  private netSeat = 0;
+  private netHeld = new Map<number, { b: Box; seat: number }>();
+  private netCarriers = new Map<number, { seat: number; x: number; y: number; z: number; yaw: number }>();
   /** a change made in build mode, for everyone else online (the op rides in the tap message's yard field) */
   private toldBuild(op: BuildOp) {
     const w = this.who; this.net.told?.("build", w.eye, [0, -1, 0], null, JSON.stringify(op), { x: w.x, y: w.y, z: w.z, yaw: w.yaw });
@@ -2339,6 +2372,7 @@ class CozyGame implements Game {
     if (!this.netBoats.length || !o.spec.id) return false;
     const n = this.netBoats.find((x) => x.id === o.spec.id);
     if (!n) return false;
+    if (this.seated && this.boat === o) return false;
     const k = Math.min(1, dt * 8), far = Math.hypot(n.x - o.x, n.z - o.z) > 8;
     let dy = n.yaw - o.yaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
     o.x = far ? n.x : o.x + (n.x - o.x) * k; o.z = far ? n.z : o.z + (n.z - o.z) * k; o.yaw += far ? dy : dy * k;

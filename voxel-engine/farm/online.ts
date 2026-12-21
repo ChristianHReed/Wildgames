@@ -52,6 +52,11 @@ export class Remote {
   constructor(public seat: number, public name: string, public look: Look) { this.avatar = new Character(look); }
 }
 
+/** a change to the world itself (the engine's cells), as one player made it: done again on every device on that island */
+export type Edit = { k: "chop"; e: number[]; d: number[]; r: number } | { k: "slash"; e: number[]; d: number[]; n: number[] }
+  | { k: "mow"; x: number; z: number; yaw: number; reach: number } | { k: "region"; kind: "break" | "place"; r: [number, number, number, number, number, number]; rgb: [number, number, number] };
+const EDITS = ["chop", "slash", "mow", "region"];
+
 type Host = {
   game(): Game | null; player(): Player; world(): World;
   /** the scene played now (its name), to tell who is on the same island */
@@ -59,6 +64,8 @@ type Host = {
   /** how player 1's character stands now (null before the first frame) */
   state(): AvatarState | null;
   travel(next: Scene, at: { x: number; y: number; z: number; yaw: number }): void;
+  /** do a friend's change to the world's cells here */
+  edit(op: Edit): void;
 };
 type Purse = { coins: number; bag: Record<string, number> };
 
@@ -86,6 +93,11 @@ export class Online {
   private base: Purse | null = null;
   /** a friend, while the host's world is being built here: messages wait till it is */
   private arriving = false;
+  /** what the boxes and the boats' cargo were last told as (only what changes is sent); the host's last purse totals */
+  private boxSig = new Map<number, string>(); private holdSig = new Map<string, string>(); private shareT = 0;
+  private lastHH: Purse | null = null;
+  /** a friend: how long the host has been on another island (a missed move asks for the world again) */
+  private apartT = 0;
   constructor(private host: Host) {
     this.panel = el("div", "g-glass"); this.panel.id = "online"; document.body.appendChild(this.panel);
     this.panel.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -129,12 +141,41 @@ export class Online {
       if (r.boat) boats.push(r.boat);
     }
     g?.net?.boats(boats);
+    g?.net?.carriers([...this.remotes.values()].filter((r) => r.st).map((r) => ({ seat: r.seat, x: r.cur.x, y: r.cur.y, z: r.cur.z, yaw: r.cur.yaw })));
+    // boxes moved, filled or emptied, and boats loaded or sold: what changed goes to the others on this island
+    if (g?.net && (this.shareT -= dt) <= 0) { this.shareT = 0.3; this.shareStores(); }
+    // a friend kept apart from the host (a move missed): the world is asked for again
+    const h0 = this.remotes.get(0);
+    if (this.role === "guest" && h0?.st && h0.place !== place) { if ((this.apartT += dt) > 6) { this.apartT = -10; this.hostLink?.send({ t: "sync" }); } }
+    else this.apartT = 0;
     if (this.role === "host" && g?.net) {
       if ((this.clockT -= dt) <= 0) { this.clockT = 2; this.toAll({ t: "clk", ...g.net.clock() }); }
       const p = g.net.purse(), text = JSON.stringify(p);
       if ((this.purseT -= dt) <= 0 && (text !== this.purseSent || this.purseT < -5)) { this.purseT = 0.25; this.purseSent = text; this.toAll({ t: "hh", c: p.coins, b: p.bag }); }
     }
     if (this.role === "guest" && g?.net && this.base && (this.purseT -= dt) <= 0) { this.purseT = 0.25; this.flushPurse(); }
+  }
+  /** send what changed in the boxes and the boats' cargo since last time */
+  private shareStores() {
+    const g = this.host.game(); if (!g?.net) return;
+    const put = [], gone: number[] = [], seen = new Set<number>();
+    for (const b of g.net.boxes()) {
+      seen.add(b.id); const k = JSON.stringify(b);
+      if (this.boxSig.get(b.id) !== k) { this.boxSig.set(b.id, k); put.push(b); }
+    }
+    for (const id of [...this.boxSig.keys()]) if (!seen.has(id)) { this.boxSig.delete(id); gone.push(id); }
+    if (put.length || gone.length) this.toAll({ t: "bx", s: this.seat, w: this.host.place(), put, gone });
+    for (const h of g.net.holds()) {
+      const k = JSON.stringify(h);
+      if (this.holdSig.get(h.id) !== k) { this.holdSig.set(h.id, k); this.toAll({ t: "hold", s: this.seat, w: this.host.place(), ...h }); }
+    }
+  }
+  /** what is here now is what was last told (after a friend's change was done here, or a new island) */
+  private knowStores() {
+    const g = this.host.game(); this.boxSig.clear(); this.holdSig.clear();
+    if (!g?.net) return;
+    for (const b of g.net.boxes()) this.boxSig.set(b.id, JSON.stringify(b));
+    for (const h of g.net.holds()) this.holdSig.set(h.id, JSON.stringify(h));
   }
   /** the others to draw on this island */
   here() { const place = this.host.place(); return [...this.remotes.values()].filter((r) => r.st && r.place === place); }
@@ -176,6 +217,21 @@ export class Online {
       if (!r.stand || r.standIn !== this.host.world()) { r.stand = new Player(this.host.world(), at); r.standIn = this.host.world(); }
       Object.assign(r.stand, { x: at.x, y: at.y, z: at.z, yaw: at.yaw, vy: 0 });
       g.net.tap(r.stand, m.d.map((v: unknown) => num(v)), String(m.k), typeof m.seed === "string" ? m.seed : null, typeof m.yard === "string" ? m.yard : null);
+    } else if (m.t === "ed" || m.t === "bx" || m.t === "hold" || m.t === "ck") {
+      const s = this.role === "host" ? from : num(m.s);
+      if (this.role === "host") this.toAll({ ...m, s }, from);
+      if (String(m.w) !== this.host.place() || !g?.net) return;
+      if (m.t === "ed") { if (m.op && EDITS.includes(m.op.k)) try { this.host.edit(m.op as Edit); } catch { /* not an edit this world can do */ } }
+      else if (m.t === "ck") g.net.cook(String(m.out), String(m.at), num(m.x), num(m.z), s);
+      else if (m.t === "bx") {
+        const put = (Array.isArray(m.put) ? m.put : []).filter((b: any) => b && typeof b.id === "number" && ["crate", "barrel", "jar"].includes(b.kind) && b.items && typeof b.items === "object");
+        g.net.setBoxes(put, (Array.isArray(m.gone) ? m.gone : []).filter((x: unknown) => typeof x === "number"), s);
+        this.knowStores();
+      } else if (typeof m.id === "string" && Array.isArray(m.hold) && Array.isArray(m.deck)) { g.net.setHold(m.id, m.hold, m.deck); this.knowStores(); }
+    } else if (m.t === "sync" && this.role === "host") {
+      this.moveFriends([from]);
+    } else if (m.t === "move" && this.role === "guest") {
+      this.welcome(m, "Your host went to another island: you came along.");
     } else if (m.t === "look" && this.role === "host") {
       const r = this.remotes.get(from); if (!r || !m.look) return;
       r.look = m.look; r.name = String(m.name ?? "").slice(0, 24); r.avatar = new Character(r.look); this.roster();
@@ -203,7 +259,7 @@ export class Online {
       const bag: Record<string, number> = {};
       for (const [k, v] of Object.entries(m.b ?? {})) if (typeof v === "number" && isFinite(v)) bag[k] = v;
       g.net.setPurse(num(m.c), bag);
-      this.base = { coins: num(m.c), bag };
+      this.base = { coins: num(m.c), bag }; this.lastHH = { coins: num(m.c), bag: { ...bag } };
     }
   }
   /** a friend: what changed in the purse and the bag since the host's last totals goes to the host */
@@ -222,18 +278,39 @@ export class Online {
   private hook() {
     const g = this.host.game();
     if (!g?.net) return;
+    g.net.cooked = (out, at, x, z) => { if (this.active && !this.arriving) this.toAll({ t: "ck", s: this.seat, w: this.host.place(), out, at, x, z }); };
     g.net.told = (tool, eye, dir, seed, yard, at) => {
       if (!this.active || this.arriving) return;
       this.toAll(trim({ t: "act", s: this.seat, w: this.host.place(), k: tool, e: eye, d: dir, seed, yard, ...at }));
     };
   }
+  /** a change of mine to the world's cells, for everyone else on this island */
+  edited(op: Edit) { if (this.active && !this.arriving) this.toAll(trim({ t: "ed", s: this.seat, w: this.host.place(), op })); }
   /** the viewer made a new game (another island, or the host's world): tell it about us again */
   gameChanged() {
     this.hook();
-    if (this.role === "guest" && this.arriving) {
-      this.arriving = false;
-      const g = this.host.game(); this.base = g?.net?.purse() ?? null;
-      this.say("You're on your friend's island. Have fun!");
+    const g = this.host.game();
+    g?.net?.seat(this.role === "guest" ? this.seat : 0);
+    this.knowStores();
+    if (this.role === "guest") {
+      // (the household's purse as the host last told it: the new game read an older one from the save)
+      if (this.lastHH && g?.net) g.net.setPurse(this.lastHH.coins, { ...this.lastHH.bag });
+      this.base = g?.net?.purse() ?? null;
+      if (this.arriving) { this.arriving = false; this.say(this.arriveSay); }
+    }
+    if (this.role === "host" && this.links.size) this.moveFriends([...this.links.keys()]);
+  }
+  private arriveSay = "";
+  /** the host is on another island now (sailed, took the ferry, passed out and was carried home): friends come too,
+   * with the world as it is now. They land beside the host, or at the landing while the host is still at sea */
+  private moveFriends(seats: number[]) {
+    const g = this.host.game(), me = this.host.player(); if (!g?.net) return;
+    g.net.save();
+    const keys = saves.visitKeys(), isle = g.net.isle(), afloat = !!g.net.myBoat();
+    for (const s of seats) {
+      const l = this.links.get(s); if (!l) continue;
+      const a = me.yaw + Math.PI / 2 + s * 0.6;
+      l.send({ t: "move", seat: s, keys, isle, landing: afloat, at: { x: me.x - Math.sin(a) * 1.5, y: me.y + 0.3, z: me.z - Math.cos(a) * 1.5, yaw: me.yaw } });
     }
   }
 
@@ -333,11 +410,16 @@ export class Online {
     link.send({ t: "hello", v: VERSION, name: this.myName(), look: this.myLook() });
     this.say("Connected. Your friend's world is on its way…");
   }
-  private welcome(m: any) {
-    const g = this.host.game(), at = m.at && typeof m.at.x === "number" ? m.at : null;
+  private welcome(m: any, said = "You're on your friend's island. Have fun!") {
+    const g = this.host.game();
     const next = isleScene?.(String(m.isle)) ?? null;
+    let at = m.at && typeof m.at.x === "number" ? m.at : null;
+    if (next && m.landing) { const sp = next.spawn; at = { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw }; said = "Your host is sailing in: you came ahead on the ferry. Meet them ashore!"; }
     if (!next || !at || !m.keys || typeof m.keys !== "object") { this.say("This page can't visit that island."); return; }
-    g?.net?.save(); g?.net?.stopSaving(); // (my own game, as it is now, is put by: nothing more of it is written)
+    if (this.role === "guest") this.flushPurse(); // (what changed here goes to the host before the world is swapped)
+    else g?.net?.save(); // (my own game, as it is now, is put by: nothing more of it is written)
+    g?.net?.stopSaving();
+    this.arriveSay = said;
     if (!saves.beginVisit(m.keys)) { this.say("This browser has no room for your friend's world."); return; }
     freshWorld?.();
     this.role = "guest"; this.seat = num(m.seat, 1); this.arriving = true; this.base = null;
