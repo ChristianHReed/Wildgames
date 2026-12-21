@@ -50,6 +50,9 @@ import { Decor, decorTris, slots, itemOf, DECOR, mountPrice, type DecorItem } fr
 import { Beachcomb } from "./beachcomb";
 import { FESTS, festHere, nextFest, enter, progress, standings, scoreText, place as placeName, prizeFor, yearOf, hourText, whenText, ISLE_TITLE, type Entry } from "./festivals";
 import { SUNRISE } from "../farm/sky";
+import { audio, sfx, step, soundControls, type Ground } from "./audio";
+import { music } from "./music";
+import { ambience } from "./ambience";
 
 const SAVE = "cozy-island-1";
 /** the hunger bar empties in 15 minutes */
@@ -164,6 +167,8 @@ class CozyGame implements Game {
   /** rested till this moment (days × 24 + hour); up past midnight */
   private restedUntil = -1;
   private tired = false;
+  /** sound: how far you have walked since the last footstep, the last oar stroke, the lightning seen, how much sea is near */
+  private stepD = 0; private stepAt = [0, 0]; private oarWas = 0; private flashWas = 0; private seaNear = 0; private seaT = 0; private swamWas = false;
 
   constructor(private h: GameHost, private scene: Scene, private layout: Layout, private garden: Garden, private kitchen: Kitchen) {
     Object.assign(h.icons, ICONS);
@@ -179,6 +184,7 @@ class CozyGame implements Game {
         this.hud.caught(s.icon, s.name, `${cm} cm · +${n} ${ICONS[s.item] ?? ""} ${s.item}${first ? " · new in your 📖 catch book!" : ""}`);
         this.tour.event("caught"); if (first) this.tour.event("catch-new");
         this.contestCatch(s.name, cm);
+        sfx("caught");
       },
       fishNear: (x, z) => this.sea.fishNear(x, z),
     });
@@ -263,7 +269,7 @@ class CozyGame implements Game {
       { label: "🏝 Island upgrades", go: () => this.open({ kind: "path" }) },
       { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
       { label: "🐚 Collection", go: () => this.open({ kind: "collection" }) },
-      "night", "cam", "view", "g-tour", null,
+      soundControls(), "night", "cam", "view", "g-tour", null,
       { label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") },
       { label: "🧭 Unstuck me", go: () => this.unstick() },
       { label: "🔄 Start a new game", go: () => this.startOver(), warn: true },
@@ -491,7 +497,7 @@ class CozyGame implements Game {
     this.stores.update();
     if (this.stores.v !== this.layers[L_STORES]!.v) this.layers[L_STORES] = { mesh: this.stores.mesh, v: this.stores.v };
     // cooking
-    for (const r of this.kitchen.update(dt)) { give(bag, r.out, r.n); this.h.showInventory(); this.hud.say(`${ICONS[r.out] ?? ""} ${r.out} is ready!`, 2); buzz([20, 40, 20]); this.refreshPanel(); }
+    for (const r of this.kitchen.update(dt)) { sfx("done"); give(bag, r.out, r.n); this.h.showInventory(); this.hud.say(`${ICONS[r.out] ?? ""} ${r.out} is ready!`, 2); buzz([20, 40, 20]); this.refreshPanel(); }
     this.hud.jobs([...this.kitchen.jobs.map((j) => ({ icon: ICONS[j.r.out] ?? "", name: j.r.out, left: j.r.secs - j.t })), ...this.contestChip()]);
     this.garden.update(t);
     if (this.garden.v !== this.layers[L_GARDEN]!.v) this.layers[L_GARDEN] = { mesh: this.garden.mesh, v: this.garden.v };
@@ -499,6 +505,7 @@ class CozyGame implements Game {
     const fs = this.fishing.state;
     if (fs !== this.fishWas) { if (fs === "wait") this.tour.event("cast"); if (fs === "reel") this.tour.event("hooked"); this.fishWas = fs; }
     this.tour.update(dt);
+    this.sound(dt, inp);
 
     // the wind turns slowly round the east and gusts
     // (stronger in a gale or a storm, softer in fog: farm/sky.ts wind)
@@ -836,7 +843,7 @@ class CozyGame implements Game {
       if (b) this.open({ kind: "box", box: b });
     } else if (id === "lift") {
       const b = this.stores.near(p.x, p.y, p.z);
-      if (b && this.stores.lift(b)) { this.open(null); buzz(15); this.tour.event("lift"); this.hud.say(`${HOLDS[b.kind].icon} Carrying: no running`, 1.4); }
+      if (b && this.stores.lift(b)) { this.open(null); buzz(15); this.tour.event("lift"); sfx("lift"); this.hud.say(`${HOLDS[b.kind].icon} Carrying: no running`, 1.4); }
       else if (b) this.hud.say("Lift the top one off first", 1.4);
     } else if (id === "lift-animal") {
       const animals = this.animalExtra();
@@ -850,7 +857,7 @@ class CozyGame implements Game {
     else if (id === "put-animal-down") this.putAnimalDown();
     else if (id === "stow") {
       const c = this.stores.carried, b = this.nearBoat() as (Boat & { stow?: (x: Box) => boolean }) | null;
-      if (c && b?.stow?.(c)) { this.stores.remove(c); buzz([15, 30, 15]); this.tour.event("drop"); this.hud.say(`${HOLDS[c.kind].icon} Loaded aboard`, 1.4); }
+      if (c && b?.stow?.(c)) { this.stores.remove(c); buzz([15, 30, 15]); sfx("knock"); this.tour.event("drop"); this.hud.say(`${HOLDS[c.kind].icon} Loaded aboard`, 1.4); }
       else if (c) this.hud.say("The hold is full", 1.4);
     }
     this.scanT = 0;
@@ -864,7 +871,7 @@ class CozyGame implements Game {
     const spot = seatSpot(s, p.x, p.z);
     this.sitting = { spot, from: { x: p.x, y: p.y, z: p.z }, armed: false };
     this.fishing.stop(); this.open(null);
-    p.yaw = spot.yaw; p.pitch = -0.05; buzz(12); this.tour.event("sit");
+    p.yaw = spot.yaw; p.pitch = -0.05; buzz(12); this.tour.event("sit"); sfx("knock", { vol: 0.5 });
     this.hud.say(this.h.touchy ? "Take a rest · move the stick to stand up" : "Take a rest · move to stand up", 1.8);
   }
   /** up off the seat, back where you stood to sit down */
@@ -884,7 +891,7 @@ class CozyGame implements Game {
     const x = bd.x - Math.sin(bd.yaw) * f, z = bd.z - Math.cos(bd.yaw) * f;
     const y = this.stores.restAt(this.h.world, x, z, p.y, this.scene.waterY ?? 0);
     if (y === null || p.swimming) { this.hud.say("Nowhere to set it down here", 1.4); return; }
-    this.stores.drop(x, y, z, bd.yaw); buzz(20); this.tour.event("drop");
+    this.stores.drop(x, y, z, bd.yaw); buzz(20); sfx("drop"); this.tour.event("drop");
     this.hud.say(`${HOLDS[c.kind].icon} Set down`, 1);
   }
   private putAnimalDown() {
@@ -898,13 +905,13 @@ class CozyGame implements Game {
   }
   private pickedOlives(t: OliveGrove["trees"][number]) {
     const n = this.grove.pick(t, this.time);
-    give(this.h.inventory, "Olives", n); this.h.showInventory(); buzz(12); this.tour.event("olives");
+    give(this.h.inventory, "Olives", n); this.h.showInventory(); buzz(12); this.tour.event("olives"); sfx("rustle");
     this.hud.say(`+${n} 🫒 Olives`, 1);
   }
   private picked(pl: Parameters<Garden["pick"]>[0]) {
     const { crop: k, n, seed } = this.garden.pick(pl, this.time);
     give(this.h.inventory, k, n); if (seed) give(this.h.inventory, seed, 1);
-    this.h.showInventory(); buzz(12); this.tour.event("pick");
+    this.h.showInventory(); buzz(12); this.tour.event("pick"); sfx("rustle");
     this.hud.say(`+${n} ${ICONS[k]} ${k}${seed ? ` · +1 🌱 ${seed.toLowerCase()}` : ""}`, 1.2);
   }
 
@@ -957,14 +964,14 @@ class CozyGame implements Game {
 
   private fillCan() {
     if (!this.kit.has("can")) return;
-    this.kit.water = this.kit.canSize; this.h.swing?.(); buzz([10, 20, 10]); this.toolUi();
+    this.kit.water = this.kit.canSize; sfx("pour", { rate: 0.8 }); this.h.swing?.(); buzz([10, 20, 10]); this.toolUi();
     this.hud.say(`🚿 Filled: ${this.kit.water} waterings`, 1.4); this.tour.event("fill");
   }
   private waterAround(x: number, z: number) {
     if (this.kit.water <= 0) { this.hud.say(this.atButt(this.h.player.x, this.h.player.z, 4) ? "The can is empty: fill it at the rain butt" : "The can is empty: fill it at the rain butt by the garden", 2); return true; }
     const n = this.garden.water(x, z, this.time, this.kit.big ? 1.2 : 0.95);
     if (!n) return false;
-    this.kit.water--; this.h.swing?.(); buzz(12); this.toolUi(); this.tour.event("water");
+    this.kit.water--; this.h.swing?.(); buzz(12); this.toolUi(); this.tour.event("water"); sfx("pour");
     this.hud.say(`💧 Watered ${n === 1 ? "a plant" : `${n} plants`}: they grow 3× as fast for 4 min`, 1.6);
     return true;
   }
@@ -975,14 +982,14 @@ class CozyGame implements Game {
     if (!this.garden.plant(p, crop, fed)) return;
     bag[seed]! -= 1; if (bag[seed]! < 1) delete bag[seed];
     if (fed) { bag.Compost! -= 1; if (bag.Compost! < 1) delete bag.Compost; }
-    this.h.showInventory(); this.h.swing?.(); buzz(12); this.toolUi(); this.tour.event("plant");
+    this.h.showInventory(); this.h.swing?.(); buzz(12); this.toolUi(); this.tour.event("plant"); sfx("rustle");
     this.hud.say(`🌱 ${crop} planted${fed ? " with compost: grows twice as fast" : ""}${this.kit.has("can") ? " · water it 💧" : ""}`, 1.8);
   }
   private digAt(x: number, y: number, z: number) {
     const w = this.h.world, at = this.garden.canDig(x, z, y, (a, b, c) => w.solid(a, b, c) || this.decks.solid(a, b, c));
     if (typeof at === "string") { this.hud.say(at, 1.6); return true; }
     this.h.clearPlants?.([at.x - 0.32, at.y + 0.04, at.z - 0.32, at.x + 0.32, at.y + 1.4, at.z + 0.32]); // (the grass and flowers there are dug up)
-    this.garden.dig(at); this.h.swing?.(); buzz(18); this.tour.event("dig");
+    this.garden.dig(at); this.h.swing?.(); buzz(18); this.tour.event("dig"); sfx("dig");
     this.hud.say("🪏 A patch of soil: plant it with the 🌱 trowel", 1.6);
     return true;
   }
@@ -993,14 +1000,14 @@ class CozyGame implements Game {
     const got: Record<string, number> = {};
     for (const pl of list) { const h = this.garden.pick(pl); got[h.crop] = (got[h.crop] ?? 0) + h.n; if (h.seed) got[h.seed] = (got[h.seed] ?? 0) + 1; }
     for (const [k, n] of Object.entries(got)) give(this.h.inventory, k, n);
-    this.h.showInventory(); this.h.swing?.(); buzz(15); this.tour.event("pick"); this.toolUi();
+    this.h.showInventory(); this.h.swing?.(); buzz(15); this.tour.event("pick"); sfx("rustle"); this.toolUi();
     this.hud.say(Object.entries(got).map(([k, n]) => `+${n} ${ICONS[k] ?? ""}`).join("  "), 1.6);
     return true;
   }
   private setPot(x: number, z: number) {
     if (this.pots.list.length >= POTS) { this.hud.say("All three pots are in the water: haul one up first", 1.8); return true; }
     if (!this.pots.set(x, z, this.time)) { this.hud.say("Too shallow for a pot: try deeper water", 1.4); return true; }
-    this.h.swing?.(); buzz([10, 30]); this.toolUi(); this.tour.event("pot");
+    this.h.swing?.(); buzz([10, 30]); this.toolUi(); this.tour.event("pot"); sfx("splash", { vol: 0.5 });
     this.hud.say("🦀 Pot set: come back in a few minutes and haul it up", 2);
     return true;
   }
@@ -1008,7 +1015,7 @@ class CozyGame implements Game {
     const got = this.pots.haul(pt, this.time);
     const list = Object.entries(got);
     for (const [k, n] of list) give(this.h.inventory, k, n);
-    this.h.showInventory(); buzz([15, 30, 15]); this.toolUi(); this.tour.event("haul");
+    this.h.showInventory(); buzz([15, 30, 15]); this.toolUi(); this.tour.event("haul"); sfx("splash", { vol: 0.6, rate: 0.9 });
     this.hud.say(list.length ? `Hauled up: ${list.map(([k, n]) => `+${n} ${ICONS[k] ?? ""} ${k}`).join(", ")}` : "Empty: it hadn't soaked long enough", 2);
   }
   /** a tap with the tool in hand: true when it did something */
@@ -1103,6 +1110,7 @@ class CozyGame implements Game {
 
   // ── panels ──
   private open(p: CozyGame["panel"]) {
+    if (p?.kind === "market" && this.panel?.kind !== "market") sfx("bell");
     if (this.panel?.kind === "talk" && (p?.kind !== "talk" || p.who.id !== this.panel.who.id || p.by !== this.panel.by)) this.letGo();
     this.panel = p; this.refreshPanel();
   }
@@ -1429,7 +1437,53 @@ class CozyGame implements Game {
   }
 
   // ── the market: sell, the ship's hold, boats, hands, land ──
-  private pay(n: number) { this.coins += n; this.refreshGoal(); this.hud.coins(this.coins); this.save(); }
+  /** the soundtrack, the world's sounds and the footsteps (game/audio.ts, music.ts, ambience.ts) */
+  private sound(dt: number, inp: Input) {
+    if (!audio.running) return;
+    const p = this.h.player, wy = this.scene.waterY ?? 0, sc = this.scene;
+    // how much of what is around is sea (checked twice a second): the shore's waves are louder the nearer the water
+    if ((this.seaT -= dt) <= 0) {
+      this.seaT = 0.5; let n = 0, k = 0;
+      for (const r of [8, 20, 40]) for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + r, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+        n++; if (Math.abs(x) > sc.half || Math.abs(z) > sc.half || sc.heightAt(x, z) < wy - 0.15) k += r === 8 ? 1.5 : 1;
+      }
+      this.seaNear = Math.min(1, k / n);
+    }
+    const m = this.layout.market, town = m ? Math.max(0, 1 - Math.hypot(p.x - m.x, p.z - m.z) / 45) : 0;
+    const fs = this.fishing.state;
+    music.follow(this.wx.hour, this.wx.id, storminess());
+    audio.duck(this.faintT >= 0 ? 0.3 : fs === "bite" || fs === "reel" || fs === "land" ? 0.35 : fs === "wait" ? 0.7 : 1);
+    ambience.update(dt, {
+      hour: this.wx.hour, weather: this.wx.id, rain: sky.rain, wind: sky.wind, storm: storminess(), season: sky.season, snow: sky.snow,
+      sea: this.seated ? 1 : this.seaNear, afloat: this.seated || (p.onExtra && this.seaNear > 0.6), swimming: p.swimming, alt: p.y + 1.6 - wy, town,
+    });
+    // thunder follows the flash, a moment later
+    if (sky.flash > 0.8 && this.flashWas <= 0.8) sfx("thunder", { delay: 0.4 + Math.random() * 2, vol: 0.7 + Math.random() * 0.3 });
+    this.flashWas = sky.flash;
+    // into the water with a splash; the oars' strokes
+    if (p.swimming && !this.swamWas) sfx("splashIn");
+    this.swamWas = p.swimming;
+    if (this.seated && !this.boat.sails && !this.fishing.busy) {
+      const k = Math.floor(this.rowPh * 2); // (twice a stroke: the blades bite, then lift)
+      if (k !== this.oarWas && this.rowPull > 0.25) sfx(k % 2 ? "stroke" : "oar", { vol: 0.6 + this.rowPull * 0.5 });
+      this.oarWas = k;
+    }
+    // footsteps: one every stride, by what is underfoot
+    const dx = p.x - this.stepAt[0]!, dz = p.z - this.stepAt[1]!, d = Math.hypot(dx, dz);
+    this.stepAt = [p.x, p.z];
+    const walking = Math.hypot(inp.fwd, inp.right) > 0.1 && !this.seated && !this.sitting && !this.h.riding() && this.h.mode() === "walk";
+    if (!walking || d > 2) { this.stepD = 0; return; }
+    if (!p.grounded && !p.swimming) return;
+    const run = d / Math.max(dt, 1e-3) > 3.6, stride = p.swimming ? 1.1 : run ? 0.95 : 0.72;
+    if ((this.stepD += d) < stride) return;
+    this.stepD = 0;
+    const g: Ground = p.swimming ? "water" : p.onExtra ? "wood" : sky.snow > 0.4 ? "snow" : p.footY - wy < 0.15 ? "water"
+      : p.footY - wy < 1.3 && this.seaNear > 0.2 ? "sand" : town > 0.45 ? "stone" : "grass";
+    step(g, run);
+  }
+
+  private pay(n: number) { if (n > 0) sfx("coins"); else if (n < 0) sfx("pay"); this.coins += n; this.refreshGoal(); this.hud.coins(this.coins); this.save(); }
   /** your ship, if it is moored within reach of the market's quay */
   private shipAtQuay() {
     const sh = this.ship, m = this.layout.market;
