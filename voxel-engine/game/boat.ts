@@ -120,6 +120,20 @@ export class Boat {
     this.recall({ x: s.x, z: s.z, yaw: s.yaw });
     if (s.beached) { this.afloat = false; this.rollers = [-1.3, 0.1, 1.5]; this.settle(); }
   }
+  /**
+   * where a save left it. The beach rowboat may still be up on its rollers (never launched, or pushed part way):
+   * recalling it afloat there would sink it level into the sand, so it goes back on its rollers, pushed as far as it
+   * was. (Saves from before `afloat` was kept: a hull with ground above its keel line was not afloat.)
+   */
+  restore(at: { x: number; z: number; yaw: number; afloat?: boolean; pushed?: number }) {
+    this.recall(at);
+    if (!this.spec.beached) return;
+    const aground = at.afloat === false || (at.afloat === undefined && this.shoal() > this.scene.waterY - KEEL0 * this.k + 0.02);
+    if (!aground) return;
+    this.home();
+    const d = at.pushed ?? 0;
+    if (d > 0) this.push(d);
+  }
   get sails() { return this.rig !== "oars"; }
   /** the mast: how far forward, its top, the boom's height and length (metres, the boat's frame) */
   private get mast() {
