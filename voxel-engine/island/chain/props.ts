@@ -115,7 +115,8 @@ export function well(seed: number): Part[] {
   const r = rng(seed), t = new Tris(2, true), cs = [MED.stoneA, MED.stoneB, MED.stoneC, MED.stoneD];
   for (let y = 0, k = 0; y < 0.8; y += 0.2, k++) for (let a = 0; a < 12; a++) {
     const q = ((a + (k % 2) * 0.5) / 12) * Math.PI * 2, c = Math.cos(q), s = Math.sin(q);
-    t.obox([c * 0.75, y + 0.1, s * 0.75], [-s, 0, c], [0, 1, 0], [c, 0, s], [0.2, 0.1, 0.13], cs[Math.floor(r() * 4)]!);
+    const e = (a % 2) * 0.0015; // (every other block 3 mm taller: neighbours overlap at their corners, so their tops must not share a plane)
+    t.obox([c * 0.75, y + 0.1 + e, s * 0.75], [-s, 0, c], [0, 1, 0], [c, 0, s], [0.2, 0.1 + e, 0.13], cs[Math.floor(r() * 4)]!);
   }
   for (const x of [-0.8, 0.8]) t.box(x - 0.06, 0.8, -0.06, x + 0.06, 2.1, 0.06, PR.post);
   t.cylinder("x", 0, 1.75, 0, 0.06, 1.6, 8, PR.postB);

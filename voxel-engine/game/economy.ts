@@ -10,10 +10,10 @@ import type { Cargo } from "./boat";
 /** what one of each thing fetches at a home market (coins) */
 export const PRICES: Record<string, number> = {
   Fish: 5, Tomato: 1, Onion: 1, Basil: 1, Wheat: 1, Wood: 1, Olives: 2,
-  Flour: 4, Bread: 10, Pizza: 22, "Fish stew": 26, "Grilled fish": 8, "Fried fish": 9,
+  Flour: 4, Bread: 10, Pizza: 22, "Fish stew": 26, "Grilled fish": 8, "Fried fish": 25,
   "Olive oil": 16, "Jar of sardines": 28, Passata: 16, "Pickled onions": 10,
   Crab: 7, Squid: 9, Octopus: 14, Lobster: 40, Tuna: 45, Swordfish: 90,
-  "Grilled octopus": 30, "Fried squid": 26, "Seafood stew": 60, "Jar of tuna": 34,
+  "Grilled octopus": 30, "Fried squid": 40, "Seafood stew": 60, "Jar of tuna": 34,
   "Boiled crab": 12, Salt: 1, "Dried fish": 18, "Sun-dried tomatoes": 9, "Dried herbs": 6, Compost: 1,
   // fruit from your own trees (game/yard.ts): the town pays a little more for what doesn't grow there
   Apple: 3, Cherries: 4, Peach: 4, Orange: 4, Lemon: 3, Coconut: 6, Blueberries: 3,

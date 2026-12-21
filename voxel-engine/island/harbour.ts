@@ -152,7 +152,7 @@ export function slipSheds(o: { rw: number; rb: number; span: number; bays: numbe
     const q = qs[i]!, p = P(rw + d * 0.35, q, 0);
     t.obox([p[0], FY + 0.15, p[2]], tan(q), up, rad(q), [0.3, 0.15, 0.3], MED.dressedB);
     t.obox([p[0], (FY + 0.3 + H0) / 2, p[2]], tan(q), up, rad(q), [0.19, (H0 - FY - 0.3) / 2, 0.19], i % 2 ? MED.dressed : MED.dressedB);
-    t.obox([p[0], H0 - 0.08, p[2]], tan(q), up, rad(q), [0.27, 0.08, 0.27], MED.dressed);
+    t.obox([p[0], H0 - 0.0785, p[2]], tan(q), up, rad(q), [0.27, 0.0815, 0.27], MED.dressed); // (its top 3 mm up into the beam: no shared plane)
     // a low wall between this slip and the next, from the column back to the wall
     if (i > 0 && i < NB) { const c = P(rw + d * (0.6 + (run - 0.6) / 2), q, FY + 0.3); t.obox(c, rad(q), up, tan(q), [(run - 0.6) / 2, 0.3, 0.16], MED.stoneB); }
   }
@@ -213,8 +213,8 @@ export function causeway(len: number, w = 2.4): Part[] {
   for (let z = 0, k = 0; z < len - 1e-6; z += 0.6, k++) t.box(-hw, -0.4, z, hw, 0, Math.min(len, z + 0.6), k % 2 ? MED.slab : MED.slabB);
   for (const sg of [-1, 1]) {
     const x0 = sg > 0 ? hw - 0.05 : -hw - 0.2, x1 = x0 + 0.25;
-    t.box(x0, -0.4, 0, x1, 0.55, len, MED.stoneA);
-    t.box(x0 - 0.03, 0.55, 0, x1 + 0.03, 0.66, len, MED.dressed);
+    t.box(x0, -0.4, -0.004, x1, 0.55, len + 0.004, MED.stoneA); // (4 mm past the deck's ends, the coping 4 mm more: no shared end planes)
+    t.box(x0 - 0.03, 0.55, -0.008, x1 + 0.03, 0.66, len + 0.008, MED.dressed);
   }
   cullCovered(t);
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
@@ -259,12 +259,12 @@ export function cargo(seed: number): Part[] {
 /** a low dry-stone wall along a path (the cliff path's), `len` long along x: two faces of rough blocks and a row of copes */
 export function lowWall(len: number, seed: number): Part[] {
   const r = rng(seed), t = new Tris(2, true), cs = [MED.stoneA, MED.stoneB, MED.stoneC, MED.stoneD];
-  for (let y = 0, k = 0; y < 0.45; y += 0.15, k++) for (let x = -len / 2 + (k % 2) * 0.2; x < len / 2 - 0.05; ) {
+  for (let k = 0, y = 0; k < 3; k++, y = k * 0.15) for (let x = -len / 2 + (k % 2) * 0.2; x < len / 2 - 0.05; ) { // (three courses: counting by y let a fourth creep in by rounding, inside the coping)
     const L = Math.min(len / 2 - x, 0.3 + r() * 0.35);
     t.box(x + 0.01, y, -0.24, x + L - 0.01, y + 0.15, 0.24, cs[Math.floor(r() * 4)]!);
     x += L;
   }
-  for (let x = -len / 2; x < len / 2 - 0.05; x += 0.4) t.box(x + 0.01, 0.45, -0.27, Math.min(len / 2, x + 0.4) - 0.01, 0.6, 0.27, r() < 0.5 ? MED.dressed : MED.dressedB);
+  for (let x = -len / 2; x < len / 2 - 0.05; x += 0.4) t.box(x + 0.006, 0.45, -0.27, Math.min(len / 2, x + 0.4) - 0.006, 0.6, 0.27, r() < 0.5 ? MED.dressed : MED.dressedB); // (6 mm gaps: the coping's ends never line up with the stones' 1 cm ones)
   cullCovered(t);
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }
