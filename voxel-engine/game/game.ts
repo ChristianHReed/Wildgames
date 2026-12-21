@@ -111,7 +111,7 @@ let live: CozyGame | null = null;
 /** a bed to sleep in: its middle and mattress top, the floor, which way the head lies, and where to stand by it */
 type Bed = { x: number; z: number; y: number; floor: number; head: [number, number]; side: { x: number; z: number } };
 class CozyGame implements Game {
-  layers: { mesh: Float32Array; v: number; dry?: boolean }[];
+  layers: { mesh: Float32Array; v: number; dry?: boolean; people?: boolean; built?: boolean }[];
   /** every boat: the rowboat on the beach first, then those moored in the harbours */
   private boats: Boat[];
   /** the one you are in (or were last in) */
@@ -736,7 +736,7 @@ class CozyGame implements Game {
     this.kitchen.mesh(out, t);
     this.property?.estate?.smoke(out, t);
     if (this.comb) { this.comb.glints(out, t, p.eye); if (this.comb.v !== this.layers[L_COMB]!.v) this.layers[L_COMB] = { mesh: this.comb.mesh, v: this.comb.v }; }
-    if (this.property && this.property.v !== this.layers[L_HOME]!.v) this.layers[L_HOME] = { mesh: this.property.mesh, v: this.property.v };
+    if (this.property && this.property.v !== this.layers[L_HOME]!.v) this.layers[L_HOME] = { mesh: this.property.mesh, v: this.property.v, built: true };
     this.crewMesh(dt);
     // the box in your arms: where the character stood last frame (in first person, just in front of you)
     const bd = this.time - this.body.t < 0.2 ? this.body : { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
@@ -749,7 +749,7 @@ class CozyGame implements Game {
     this.extras.forEach((x, i) => {
       x.update(dt, t, this.ctx);
       const l = this.layers[L_EXTRA + i]!;
-      if (l.v !== x.v) this.layers[L_EXTRA + i] = { mesh: x.mesh, v: x.v };
+      if (l.v !== x.v) this.layers[L_EXTRA + i] = { mesh: x.mesh, v: x.v, people: x.snowless };
     });
     this.layers[L_LIFE] = { mesh: this.sea.update(dt, t, p.eye, this.seated ? { x: b.x, z: b.z, fx: bx, fz: bz, speed: b.speed } : null), v: this.layers[L_LIFE]!.v + 1 };
     const wy = this.scene.waterY, wet = p.swimming || (!this.seated && p.y < wy - 0.12);
@@ -782,10 +782,23 @@ class CozyGame implements Game {
       trim: b.trim, ideal: b.ideal, trimRange: b.trimRange, hint: b.trimHint, over: b.over, irons: b.irons, handsTrim: b.handsTrim,
     };
   }
+  /** the top of what you can stand on at (x, z) below `under` (the world, the house and estate, the stores: not the
+   * boats), down to just over the water; null if nothing */
+  private surf = (x: number, z: number, under: number) => {
+    const w = this.h.world, wy = this.scene.waterY;
+    for (let y = under; y > wy; y -= 0.05) {
+      const t = this.property?.topAt(x, y, z) ?? this.stores?.topAt(x, y, z) ?? null;
+      if (t !== null) return t;
+      if (w.solid(x, y, z)) { let top = y; while (top < under && w.solid(x, top + 0.01, z)) top += 0.01; return top; }
+    }
+    return null;
+  };
   /** each frame: the compass, the cut-away view below deck, the ship's galley stove, a storm's seas on deck */
   private seafaring(dt: number) {
     const p = this.who, under = this.seated ? null : this.decks.under(p), on = this.seated ? this.boat : under;
     for (const o of this.boats) { const c = !!under && o === under && o.below(p.y - o.y); if (c !== o.cut) { o.cut = c; o.stirred = true; } }
+    // the big ships lying alongside run a gangplank out to the quay (game/boat.ts gangway), so you walk aboard
+    for (const o of this.boats) if (o.decked) o.gangway(this.surf);
     this.helm.update(dt, on ? this.helmView(on) : null);
     if (this.helm.mapMode) {
       this.helm.tick(this.seaPos(), this.heading(on));
@@ -906,7 +919,7 @@ class CozyGame implements Game {
   private crewMesh(dt: number) {
     const sh = this.ship, p = this.who, L = this.layers[L_CREW]!;
     const show = !!sh && sh.crew > 0 && Math.hypot(sh.x - p.x, sh.z - p.z) < 90;
-    if (!show) { if (L.mesh.length) this.layers[L_CREW] = { mesh: new Float32Array(0), v: L.v + 1 }; return; }
+    if (!show) { if (L.mesh.length) this.layers[L_CREW] = { mesh: new Float32Array(0), v: L.v + 1, people: true }; return; }
     while (this.crewMen.length < sh.crew) { const k = this.crewMen.length; this.crewMen.push(new Character(randomLook(seeded(31 + k * 17), k % 2 ? "f" : "m"))); }
     const parts: Float32Array[] = [];
     for (let i = 0; i < sh.crew; i++) {
@@ -921,7 +934,7 @@ class CozyGame implements Game {
     }
     const n = parts.reduce((a, m) => a + m.length, 0), mesh = new Float32Array(n);
     let o = 0; for (const m of parts) { mesh.set(m, o); o += m.length; }
-    this.layers[L_CREW] = { mesh, v: L.v + 1 };
+    this.layers[L_CREW] = { mesh, v: L.v + 1, people: true };
   }
 
   /** the player character: rowing, at the helm or fishing in a boat; pushing the boat out; fishing; cooking */
