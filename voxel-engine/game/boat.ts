@@ -1,46 +1,50 @@
 /**
- * Boats you can take out: the rowboat you launch from the beach, every boat moored in the harbours, and the sailing
- * ones (a one-sail dinghy by the west quay, the two big merchantmen). They all use the harbour's hull
- * (island/harbour.ts `boat`: real strakes, ribs and thwarts), scaled, and are drawn by the game as moving meshes.
+ * Boats you can take out: the rowboat you launch from the beach, every boat moored in the harbours, and the ships
+ * you buy. Each is built from its own plan (game/hulls.ts: a Norwegian church boat, a Dutch pilot jol, a cog, an
+ * 18th-century merchant ship) and drawn by the game as a moving mesh.
  *
- * - Rowing (`rig` "oars"): the move stick pulls on the oars (up: forward, down: back water) and turns the boat.
- * - Sailing ("dinghy", "sail"): the stick's up/down hauls the sail in or lets it fly, left/right is the tiller.
- *   The wind (game.ts `Wind`) drives the boat by how far off the wind it points: nothing head to wind ("in irons":
- *   the sail flaps), fastest across it (a beam reach), a little slower running before it. The boom swings out
- *   to leeward on its own and the boat heels with the pressure.
+ * Handling grows with the boat:
+ *  - Rowing (`rig` "oars"): the move stick pulls on the oars (up: forward, down: back water) and turns the boat.
+ *  - Sailing ("dinghy": the jol's gaff main and jib; "sail": the cog's and the merchant's square sails): left/right
+ *    is the helm, up/down hauls the sheets in or eases them out (`trim`: the sail's angle off the centreline). The
+ *    sails only drive when they are set (`set`: furled, reefed or full) and trimmed to the wind: too far out and they
+ *    luff and flap, too far in and they stall. Head to wind ("in irons") nothing drives; a square rig can't point as
+ *    high as a fore-and-aft one. Too much sail in a strong wind overpresses her: she heels hard and slows (reef!).
+ *    With her hands aboard (the merchant's crew) they trim the sheets for you.
+ *  - Any boat can anchor: the anchor goes down (if the rode reaches the bottom), she stops and swings head to wind;
+ *    weighing it takes a few seconds.
  *
  * The beach rowboat starts hauled up on three roller logs, bow to the sea: push it from behind and it rolls down
  * the beach until it floats. Afloat, a boat stops on shoals and against quays and piers (never further onto a
  * shoal, always off one), and may go far past the edge of the world: the sea runs on to the horizon.
  *
- * Frames: the boat's own +x is its bow, y = 0 its waterline (as harbour.ts builds it). `yaw` turns it the engine's
- * way: own +x lies along (cos yaw, 0, −sin yaw) in the world.
+ * Frames: the boat's own +x is its bow, y = 0 its waterline, +z starboard. `yaw` turns it the engine's way: own +x
+ * lies along (cos yaw, 0, −sin yaw) in the world.
  */
 import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import type { World } from "../farm/world";
-import { boat } from "../island/harbour";
 import { roller, put } from "./models";
 import { sky } from "../farm/sky";
 import { seaClock, waveHeight, CHOP_H } from "../farm/sea";
 import { NAV_RED, NAV_GREEN, NAV_WHITE } from "../farm/fittings";
+import { FORMS, buildHull, halfAt, innerAt, sheerAt, rod, emblemAt, SAILS, EMBLEM_RGB, EMBLEM_ON_DARK, type HullForm, type HullId, type Built, type Look, type Solid, type SailPlan } from "./hulls";
 
 /** a lit lamp on a boat (the boat's frame): where, and which colour it shows */
 export type NavLamp = { p: readonly [number, number, number]; c: "red" | "green" | "white" };
 const IRON: RGB = hex("#2b2a29"), SCREEN: RGB = hex("#1d1b1a");
 
 type RGB = readonly [number, number, number];
+type V3 = [number, number, number];
 export type Rig = "oars" | "sail" | "dinghy";
-const LH0 = 2.3, KEEL0 = 0.4, ROLL_R = 0.12;
+const ROLL_R = 0.12;
 /** how far past the edge of the world a boat may go (the sea is drawn out to the horizon) */
 export let OPEN_SEA = 260;
 /** a chain of islands lets boats go much further, to the next island's waters (island/chain/voyage.ts) */
 export const setOpenSea = (m: number) => { OPEN_SEA = m; };
-/** the hull's half beam at x (harbour.ts `beam`, kept in step with it), for a hull of half length LH0 */
-const beam0 = (x: number) => 0.8 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / LH0, 2.2)), 0.55);
-const SAIL: Record<Exclude<Rig, "oars">, RGB[]> = { dinghy: [hex("#f3eee2"), hex("#e8e1d0")], sail: [hex("#efe2c4"), hex("#b8432f")] };
-const SPAR = hex("#8a6440"), SPAR_B = hex("#6e4f33");
+const SPAR = hex("#8a6440"), SPAR_B = hex("#6e4f33"), ROPE = hex("#8f7c5a"), OAR = hex("#b08c5c"), BLADE = hex("#c0452f");
 const sstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** the wind over the sea: the way it blows toward (unit, level) and how strong (0..1) */
 export type Wind = { x: number; z: number; k: number };
@@ -53,70 +57,133 @@ export type BoatSpec = {
   seaworthy?: number;
   /** how many crates its hold takes, and whether it has a deck over the hull */
   crates?: number; decked?: boolean;
+  /** crates lashed on deck besides */
+  deckCrates?: number;
   /** yours: you may take the helm (the others belong to the islanders) */
   owned?: boolean;
+  /** her paint, sails and fittings (game/shipwright.ts) */
+  look?: Look;
 };
 /** a crate (or barrel, or case of jars) in a hold: what it is and what is in it (game/storage.ts `Box` fits) */
 export type Cargo = { kind: string; items: Record<string, number> };
 
+/** which plan a boat is built to: its class, or (an islander's boat) by its rig and size */
+export function formOf(s: Pick<BoatSpec, "id" | "rig" | "scale">): HullForm {
+  if (s.id && s.id in FORMS) return FORMS[s.id as HullId];
+  if (s.rig === "oars") return FORMS.rowboat;
+  if (s.rig === "dinghy") return FORMS.smack;
+  return (s.scale ?? 1) > 2.1 ? FORMS.merchant : FORMS.cog;
+}
+/** the triangles of a 6-float mesh lying wholly below height y */
+function below(a: readonly number[], y: number) {
+  const out: number[] = [];
+  for (let i = 0; i < a.length; i += 18) if (a[i + 1]! <= y && a[i + 7]! <= y && a[i + 13]! <= y) for (let j = i; j < i + 18; j++) out.push(a[j]!);
+  return out;
+}
+/** the sail set's steps for each rig (furled, reefed, full) */
+const SET_STEPS = [0, 0.55, 1];
+export const SET_NAME = ["Furled", "Reefed", "Full sail"];
+
 export class Boat {
   x: number; z: number; y: number; yaw: number; pitch = 0; roll = 0;
+  /** her size against the old 4.6 m rowboat (wakes, sounds), her rig and her half length (m) */
   readonly k: number; readonly rig: Rig; readonly LH: number;
+  /** the plan she is built to, and the size it is built at (an islander's cog may be a small one) */
+  readonly form: HullForm; readonly g: number;
   /** along the launch line while on the rollers (metres pushed) */
   pushed = 0;
   afloat: boolean;
   speed = 0; turn = 0;
-  /** the boom (or yard) off the centreline (radians, + to port), how full the sail is (0 flapping .. 1), and the
-   * sheet (how far the sail is hauled in by the stick, 0..1) */
-  boom = 0; full = 0; sheet = 0;
+  /** the sails' angle off the centreline, signed to leeward (+ starboard); how full they draw (0 flapping .. 1) */
+  boom = 0; full = 0;
+  /** the sheets: how far out the sails are let (rad off the centreline, 0..max); the sail set (0 furled .. 1 full)
+   * and where it is going; which way the wind comes over (±1: the side the sails go to) */
+  trim = 0.9; set = 0; setGoal = 0; tack = 1;
+  /** how well the sails draw for their trim (0..1), and why not: "luff" let out too far, "stall" hauled in too far */
+  eff = 0; trimHint: "" | "luff" | "stall" | "good" = "";
+  /** the trim the wind wants now (for the gauge) */
+  ideal = 0.9;
+  /** too much sail for the wind (0 fine .. 1 badly overpressed) */
+  over = 0;
+  /** the sheet as the HUD's old wind dial showed it (0..1) */
+  get sheet() { return this.set; }
   /** head to wind (read by the game to say "in irons") */
   irons = false;
+  /** at anchor: where it holds, and how far the anchor is up (0 down .. 1 stowed) while it comes up or goes down */
+  anchored = false; anchorAt: [number, number] | null = null; anchorT = 1; weighing = false;
+  /** the hands trim the sheets (set by the game while she has her crew) */
+  handsTrim = false;
   /** moved since it was last drawn into the moored boats' mesh */
   stirred = false;
+  /** drawn cut away: everything above the hold's head height left out, to see in below deck */
+  cut = false;
   private start: { x: number; z: number };
-  private hull: number[];
-  /** the rowboat's hull with its oars out (in the rower's hands: the player character draws them) */
-  private bare: number[] | null = null;
+  private built: Built;
+  private cutTris: number[] | null = null;
   /** someone is rowing it: the oars are not lying on the thwarts */
   rowing = false;
   private rollers: number[] | null;
   private bump = 0;
-  /** the crates in the hold (drawn on the deck), and how many fit */
+  /** the crates in the hold, and how many fit; those lashed on deck, and how many fit there */
   hold: Cargo[] = [];
   readonly capacity: number;
+  deckLoad: Cargo[] = [];
+  readonly deckCap: number;
   /** the hands who sail her (drawn on deck, the first at the helm when you are not) */
   crew = 0;
-  /** the floor you stand on, in the boat's own frame (a deck at a quarter depth, or the floorboards) */
+  /** the floor you stand on, in the boat's own frame (the main deck, or the floorboards) */
   readonly deckY: number;
   readonly decked: boolean;
   private cargoMesh: number[] | null = null;
+  /** the wind in her own frame (toward which it blows), for the pennant */
+  private windL: [number, number] = [-1, 0];
+  /** the walls' inside half width along her (sampled) */
+  private walls: Float32Array;
   constructor(private scene: Scene, readonly spec: BoatSpec) {
-    const s = spec;
-    this.k = s.scale ?? (s.rig === "dinghy" ? 0.74 : 1); this.rig = s.rig; this.LH = LH0 * this.k;
+    const s = spec, f = formOf(s);
+    this.form = f;
+    this.g = s.id && s.id in FORMS ? 1 : clamp((2.3 * (s.scale ?? (s.rig === "dinghy" ? 0.74 : 1))) / f.L, 0.5, 1.25);
+    this.rig = s.rig; this.LH = f.L * this.g; this.k = this.LH / 2.3;
     this.x = s.x; this.z = s.z; this.yaw = s.yaw; this.start = { x: s.x, z: s.z };
-    const p = boat(s.seed ?? 64, s.paint, { oars: s.rig === "oars", net: s.rig !== "dinghy" })[0]!, keep: number[] = [], k = this.k;
-    for (let i = 0, f = 0; i < p.tris.length; i += 18, f++) if (!p.hid?.[f]) for (let j = i; j < i + 18; j += 6) keep.push(p.tris[j]! * k, p.tris[j + 1]! * k, p.tris[j + 2]! * k, p.tris[j + 3]!, p.tris[j + 4]!, p.tris[j + 5]!);
-    this.decked = !!s.decked; this.capacity = s.crates ?? 0;
-    this.deckY = this.decked ? 0.25 * this.k : -0.26 * this.k;
-    if (this.decked) this.deck(keep);
-    if (s.rig !== "oars") this.fittings(keep);
-    this.hull = keep;
-    if (s.rig === "oars") {
-      const q = boat(s.seed ?? 64, s.paint, { oars: false, net: true })[0]!, bare: number[] = [];
-      for (let i = 0, f = 0; i < q.tris.length; i += 18, f++) if (!q.hid?.[f]) for (let j = i; j < i + 18; j += 6) bare.push(q.tris[j]! * k, q.tris[j + 1]! * k, q.tris[j + 2]! * k, q.tris[j + 3]!, q.tris[j + 4]!, q.tris[j + 5]!);
-      this.bare = bare;
-    }
+    this.decked = f.deck !== null; this.capacity = s.crates ?? 0; this.deckCap = s.deckCrates ?? 0;
+    this.deckY = (f.deck ?? f.floor) * this.g;
+    this.built = this.build();
+    this.walls = this.wallTable();
     this.rollers = s.beached ? [-1.3, 0.1, 1.5] : null;
     this.afloat = !s.beached;
     this.y = scene.waterY;
     if (s.beached) this.settle();
   }
+  private build() {
+    const b = buildHull(this.form, this.spec.paint, this.spec.look, this.spec.seed ?? 64), g = this.g;
+    if (g !== 1) {
+      for (let i = 0; i < b.tris.length; i += 6) { b.tris[i] = b.tris[i]! * g; b.tris[i + 1] = b.tris[i + 1]! * g; b.tris[i + 2] = b.tris[i + 2]! * g; }
+      b.solids = b.solids.map((q) => ({ x0: q.x0 * g, y0: q.y0 * g, z0: q.z0 * g, x1: q.x1 * g, y1: q.y1 * g, z1: q.z1 * g }));
+      const sc = (p: { x: number; y: number; z: number }) => { p.x *= g; p.y *= g; p.z *= g; };
+      for (const p of [b.galley, b.chart, b.hatch, b.foot, ...b.bunks, ...b.crew]) if (p) sc(p);
+      for (const v of [...b.holdSlots, ...b.deckSlots, b.cathead]) { v[0] *= g; v[1] *= g; v[2] *= g; }
+      const st = b.stand; b.stand = (x) => st(x / g) * g;
+    }
+    return b;
+  }
+  /** a new look (paint, sails, fittings): rebuilt now */
+  restyle(look: Look) { this.spec.look = look; this.built = this.build(); this.cutTris = null; this.navCache.clear(); this.stirred = true; }
+  get look(): Look { return this.spec.look ?? {}; }
+  /** the boat's own places (her frame): the galley stove, the bunks, the chart table, the hatch */
+  get places() { const b = this.built; return { galley: b.galley, bunks: b.bunks, chart: b.chart, hatch: b.hatch, foot: b.foot }; }
+  /** the hold's floor (her frame), and the head height below deck (where the cut-away view cuts) */
+  get floorY() { return this.form.floor * this.g; }
+  get cutY() { return (this.form.floor + 1.55) * this.g; }
+  /** is a point of her frame below deck (in the hold)? */
+  below(ly: number) { return this.decked && ly < this.deckY - 0.45; }
+
   /** bring an owned boat back to a harbour berth (used by a recall station) */
   recall(at: { x: number; z: number; yaw: number }) {
     this.x = at.x; this.z = at.z; this.yaw = at.yaw;
     this.y = this.scene.waterY;
     this.afloat = true; this.pushed = 0; this.rollers = null;
     this.speed = 0; this.turn = 0; this.pitch = 0; this.roll = 0;
+    this.anchored = false; this.anchorAt = null; this.anchorT = 1; this.weighing = false;
     this.stirred = true;
   }
   /** back where it started: a beached boat (the rowboat) up on its beach again, any other at its first mooring */
@@ -130,75 +197,64 @@ export class Boat {
    * recalling it afloat there would sink it level into the sand, so it goes back on its rollers, pushed as far as it
    * was. (Saves from before `afloat` was kept: a hull with ground above its keel line was not afloat.)
    */
-  restore(at: { x: number; z: number; yaw: number; afloat?: boolean; pushed?: number }) {
+  restore(at: { x: number; z: number; yaw: number; afloat?: boolean; pushed?: number; anchored?: boolean }) {
     this.recall(at);
+    if (at.anchored) { this.anchored = true; this.anchorT = 0; this.anchorAt = [at.x, at.z]; }
     if (!this.spec.beached) return;
-    const aground = at.afloat === false || (at.afloat === undefined && this.shoal() > this.scene.waterY - KEEL0 * this.k + 0.02);
+    const aground = at.afloat === false || (at.afloat === undefined && this.shoal() > this.scene.waterY - this.form.keel * this.g + 0.02);
     if (!aground) return;
     this.home();
     const d = at.pushed ?? 0;
     if (d > 0) this.push(d);
   }
   get sails() { return this.rig !== "oars"; }
-  /** the mast: how far forward, its top, the boom's height and length (metres, the boat's frame) */
-  private get mast() {
-    const g = Math.max(1, this.k / 1.6); // a big ship's mast is taller
-    return this.rig === "dinghy" ? { x: 0.55 * this.k, top: 4.6 * Math.max(1, this.k), boomY: 1.45 * Math.max(1, this.k), boom: 2.05 * Math.max(1, this.k) } : { x: 0.45 * this.k, top: 6.6 * g, boomY: 5.6 * g, boom: 1.6 };
-  }
-  /** the mast (fixed), a tiller and rudder on the dinghy */
-  private fittings(out: number[]) {
-    const t = new Tris(), m = this.mast;
-    t.cylinder("y", m.x, (m.top - 0.25) / 2, 0, this.rig === "dinghy" ? 0.04 : 0.08, m.top + 0.25, 6, SPAR, SPAR_B);
-    if (this.rig === "dinghy") {
-      t.box(-this.LH - 0.05, -0.45, -0.025, -this.LH + 0.12, 0.35, 0.025, SPAR_B); // rudder
-      t.box(-this.LH + 0.05, 0.34, -0.02, -this.LH + 0.9, 0.38, 0.02, SPAR); // tiller
-      t.box(m.x - 0.25, -0.55, -0.02, m.x + 0.1, -0.25, 0.02, SPAR_B); // centreboard
-    } else for (const sg of [-1, 1]) for (let i = 0; i < 3; i++) { // shrouds: thin lines from the masthead to the gunwale
-      rod(t, [m.x, m.top - 0.3, 0], [m.x - 0.4 - i * 0.3, 0.62 * this.k, sg * 0.62 * this.k], 0.008, SPAR_B);
-    }
-    out.push(...t.a);
-  }
+  /** the masthead (her frame), for the anchor light */
+  private get masthead(): V3 { const m = this.form.masts[this.form.masts.length - 1]; return m ? [m.x * this.g, m.top * this.g, 0] : [-this.LH + 0.06, 1, 0]; }
 
-  /** the hull's inside half width at height ly (the boat's frame, scaled) */
-  inner(lx: number, ly: number) {
-    const k = this.k, x = lx / k, y = ly / k;
-    return (beam0(x) * (0.55 + 0.45 * Math.min(1, Math.max(0, (y + 0.3) / 0.76))) - 0.035) * k;
+  /** the hull's inside half width at height ly (the boat's frame) */
+  inner(lx: number, ly: number) { return innerAt(this.form, lx / this.g, ly / this.g) * this.g; }
+  /** the outside half width */
+  half(lx: number, ly: number) { return halfAt(this.form, lx / this.g, ly / this.g) * this.g; }
+  /** the upright walls' inside half width along her, from the floor to a metre over the highest place you stand */
+  private wallTable() {
+    const f = this.form, n = 160, t = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = -f.L - 1 + ((2 * f.L + 2) * i) / (n - 1), top = Math.min(this.built.stand(x * this.g) / this.g + 1.2, sheerAt(f, x / f.L) - 0.02);
+      let w = Infinity;
+      for (let y = f.floor + 0.05; y <= top; y += 0.15) w = Math.min(w, innerAt(f, x, y));
+      t[i] = isFinite(w) ? Math.max(0, w - 0.05) : 0;
+    }
+    return t;
   }
-  /** a planked deck across the hull at deckY, a hatch, and a raised rail round it (the big ships) */
-  private deck(out: number[]) {
-    const t = new Tris(), k = this.k, y = this.deckY, N = 18, L = this.LH;
-    const P = hex("#b48a5c"), P2 = hex("#a27a4f"), RAIL = hex("#6e4f33");
-    for (let i = 0; i < N; i++) {
-      const x0 = -L + 0.05 * k + ((2 * L - 0.1 * k) * i) / N, x1 = x0 + (2 * L - 0.1 * k) / N, w = Math.min(this.inner(x0, y), this.inner(x1, y));
-      if (w > 0.05) t.box(x0, y - 0.04 * k, -w, x1, y, w, i % 2 ? P : P2);
-    }
-    t.box(-0.35 * k, y, -0.3 * k, 0.15 * k, y + 0.06 * k, 0.3 * k, RAIL); // the hatch
-    for (const sg of [-1, 1]) for (let i = 0; i < N; i++) { // a rail on the gunwale
-      const x0 = -L + (2 * L * i) / N, x1 = x0 + (2 * L) / N, z0 = sg * this.inner(x0, 0.46 * k), z1 = sg * this.inner(x1, 0.46 * k);
-      if (Math.abs(z0) + Math.abs(z1) < 0.1) continue;
-      rod(t, [x0, 0.5 * k + 0.3, z0], [x1, 0.5 * k + 0.3, z1], 0.03, RAIL);
-      if (i % 2 === 0) rod(t, [x0, 0.5 * k, z0], [x0, 0.5 * k + 0.3, z0], 0.025, RAIL);
-    }
-    out.push(...t.a);
+  private wallAt(fx: number) {
+    const f = this.form, n = this.walls.length, i = ((fx + f.L + 1) / (2 * f.L + 2)) * (n - 1);
+    if (i < 0 || i > n - 1) return 0;
+    const a = Math.floor(i), b = Math.min(n - 1, a + 1), w = i - a;
+    return this.walls[a]! * (1 - w) + this.walls[b]! * w;
   }
   /**
-   * Is a world point inside the boat's solid parts: under its deck (or floorboards) and its sides up to the
-   * gunwale (and the rail on a decked ship)? The walker stands on these (game/deck.ts). Pitch and roll are left out.
+   * Is a world point inside the boat's solid parts: the hull below its floor, its sides (up to a rail a metre above
+   * wherever you can stand), its decks, stairs, castles and furniture? The walker stands on these (game/deck.ts).
+   * Pitch and roll are left out.
    */
   solidAt(x: number, y: number, z: number) { return this.topAt(x, y, z) !== null; }
   /** the top of the boat's solid part at a world point inside it (world y), or null */
   topAt(x: number, y: number, z: number): number | null {
     if (!this.afloat) return null;
-    const dx = x - this.x, dz = z - this.z, k = this.k, L = this.LH;
-    if (dx * dx + dz * dz > (L + 0.2) * (L + 0.2)) return null;
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c, ly = y - this.y;
-    if (ly < -0.42 * k || Math.abs(lx) > L + 0.04) return null;
-    const out = beam0(lx / k) * k * (0.55 + 0.45 * Math.min(1, Math.max(0, (ly / k + 0.3) / 0.76))) + 0.03;
-    if (Math.abs(lz) > out) return null;
-    // (a metre above the floor: the walker steps up to twice the grid size, so a lower side is a step)
-    const rim = Math.max(0.5 * k + (this.decked ? 0.45 : 0.14), this.deckY + 1.0), inside = this.inner(lx, this.deckY + 0.15 * k) - 0.05; // (upright sides: the hull flares out above, and a step up must not find room there)
-    if (Math.abs(lz) > inside || Math.abs(lx) > L - 0.22 * k) return ly < rim ? this.y + rim : null; // the sides, stem and stern
-    return ly < this.deckY ? this.y + this.deckY : null;
+    const dx = x - this.x, dz = z - this.z, L = this.LH;
+    if (dx * dx + dz * dz > (L + 1.2) * (L + 1.2)) return null;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c, ly = y - this.y, g = this.g, f = this.form;
+    const fx = lx / g, fy = ly / g, fz = lz / g;
+    if (fy < -f.keel - 0.08) return null;
+    const out = halfAt(f, fx, Math.min(fy, sheerAt(f, clamp(fx / f.L, -1, 1)))) + 0.03;
+    if (out <= 0.03 || Math.abs(fz) > out) return null;
+    const inside = this.wallAt(fx), u = clamp(fx / f.L, -1, 1);
+    if (Math.abs(fz) > inside || inside < 0.22) { // the sides, the stem and stern
+      const rim = Math.max(sheerAt(f, u) + f.rail, this.built.stand(lx) / g + 1.0);
+      return fy < rim ? this.y + rim * g : null;
+    }
+    for (const q of this.built.solids) if (lx >= q.x0 && lx <= q.x1 && ly >= q.y0 && ly <= q.y1 && lz >= q.z0 && lz <= q.z1) return this.y + q.y1;
+    return fy < f.floor ? this.y + f.floor * g : null;
   }
   /** a world point → the boat's own frame (level: pitch and roll left out) */
   toLocal(x: number, y: number, z: number) {
@@ -210,17 +266,27 @@ export class Boat {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     return [this.x + lx * c + lz * s, this.y + ly, this.z - lx * s + lz * c] as const;
   }
-  /** load a crate into the hold (false when full) */
-  stow(c: Cargo) { if (this.hold.length >= this.capacity) return false; this.hold.push(c); this.cargoMesh = null; this.stirred = true; return true; }
-  /** take everything out of the hold */
-  unload() { const h = this.hold; this.hold = []; this.cargoMesh = null; this.stirred = true; return h; }
-  /** the stowed crates on deck, in rows from the mast aft (the boat's frame) */
+  /** load a crate: below into the hold if there's room (or `where` says so), else lashed on deck (false when full) */
+  stow(c: Cargo, where: "hold" | "deck" | "any" = "any") {
+    const inHold = this.hold.length < this.capacity, onDeck = this.deckLoad.length < this.deckCap;
+    if ((where === "hold" || where === "any") && inHold) this.hold.push(c);
+    else if ((where === "deck" || where === "any") && onDeck) this.deckLoad.push(c);
+    else return false;
+    this.cargoMesh = null; this.stirred = true; return true;
+  }
+  /** room left: in the hold, on deck */
+  get room() { return { hold: this.capacity - this.hold.length, deck: this.deckCap - this.deckLoad.length }; }
+  /** take everything out of the hold and off the deck */
+  unload() { const h = [...this.hold, ...this.deckLoad]; this.hold = []; this.deckLoad = []; this.cargoMesh = null; this.stirred = true; return h; }
+  /** a crate on deck goes over the side (a storm's sea) */
+  lose() { const c = this.deckLoad.pop(); if (c) { this.cargoMesh = null; this.stirred = true; } return c ?? null; }
+  /** the crates: in the hold's slots below, on deck at the deck's slots (her frame) */
   private cargo() {
     if (this.cargoMesh) return this.cargoMesh;
-    const t = new Tris(), k = this.k, y = this.deckY;
-    const WOOD = hex("#9a6b3f"), WOOD2 = hex("#7f5532"), HOOP = hex("#4a4340");
-    this.hold.forEach((c, i) => {
-      const col = i % 3, row = Math.floor(i / 3), x = 0.6 * k - row * 0.75 - (this.decked ? 0.9 : 0.3), z = (col - 1) * 0.68;
+    const t = new Tris(), b = this.built;
+    const WOOD = hex("#9a6b3f"), WOOD2 = hex("#7f5532"), HOOP = hex("#4a4340"), LASH = hex("#c9b48a");
+    const draw = (c: Cargo, p: readonly number[], lashed: boolean) => {
+      const [x, y, z] = p as V3;
       if (c.kind === "barrel") {
         t.cylinder("y", x, y + 0.36, z, 0.27, 0.72, 8, WOOD, WOOD2);
         for (const h of [0.12, 0.6]) t.cylinder("y", x, y + h, z, 0.285, 0.04, 8, HOOP);
@@ -229,7 +295,11 @@ export class Boat {
         t.box(x - 0.3, y, z - 0.3, x + 0.3, y + hgt, z + 0.3, WOOD);
         for (const e of [-0.3, 0.27]) t.box(x - 0.31, y + 0.04, z + e, x + 0.31, y + 0.1, z + e + 0.03, WOOD2);
       }
-    });
+      if (lashed) { t.box(x - 0.02, y, z - 0.32, x + 0.02, y + 0.62, z + 0.32, LASH); t.box(x - 0.32, y + 0.6, z - 0.02, x + 0.32, y + 0.64, z + 0.02, LASH); }
+    };
+    const fallback = (i: number): V3 => { const col = i % 3, row = Math.floor(i / 3); return [0.6 * this.k - row * 0.75 - 0.3, this.deckY, (col - 1) * 0.68]; };
+    this.hold.forEach((c, i) => draw(c, b.holdSlots[i] ?? fallback(i), false));
+    this.deckLoad.forEach((c, i) => draw(c, b.deckSlots[i] ?? fallback(i + this.hold.length), true));
     return (this.cargoMesh = t.a);
   }
 
@@ -237,12 +307,14 @@ export class Boat {
   get fwd() { return [Math.cos(this.yaw), -Math.sin(this.yaw)] as const; }
   private at(lx: number, lz = 0) { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.x + lx * c + lz * s, this.z - lx * s + lz * c] as const; }
   private ground(lx: number, lz = 0) { const [x, z] = this.at(lx, lz); return this.scene.heightAt(x, z); }
+  /** the keel's depth (m below the waterline) */
+  get draught() { return this.form.keel * this.g; }
 
   /** on the beach: sit on the rollers, nose following the ground; it floats once the water carries it */
   private settle() {
     if (this.afloat) return;
     const LH = this.LH, hb = this.ground(LH - 0.4), hs = this.ground(-LH + 0.4), hm = this.ground(0);
-    const yg = Math.max((hb + hs) / 2, hm - 0.1) + KEEL0 * this.k + ROLL_R * 2;
+    const yg = Math.max((hb + hs) / 2, hm - 0.1) + this.draught + ROLL_R * 2;
     const wy = this.scene.waterY;
     if (yg <= wy) { this.afloat = true; this.y = wy; this.pitch = 0; return; }
     this.y = yg; this.pitch = Math.atan2(hb - hs, 2 * (LH - 0.4));
@@ -262,14 +334,14 @@ export class Boat {
 
   /** the boat's grip on the shore: the highest ground under its keel and sides */
   private shoal() {
-    let h = -Infinity; const L = this.LH, k = this.k;
-    for (const [lx, lz] of [[L - 0.15 * k, 0], [-L + 0.15 * k, 0], [0, 0.72 * k], [0, -0.72 * k], [1.2 * k, 0.5 * k], [1.2 * k, -0.5 * k], [-1.2 * k, 0.5 * k], [-1.2 * k, -0.5 * k]] as const) h = Math.max(h, this.ground(lx, lz));
+    let h = -Infinity; const L = this.LH, B = this.form.B * this.g;
+    for (const [lx, lz] of [[L - 0.15 * this.k, 0], [-L + 0.15 * this.k, 0], [0, 0.9 * B], [0, -0.9 * B], [0.52 * L, 0.62 * B], [0.52 * L, -0.62 * B], [-0.52 * L, 0.62 * B], [-0.52 * L, -0.62 * B]] as const) h = Math.max(h, this.ground(lx, lz));
     return h;
   }
   /** is anything solid (the pier's piles, the quay) in the hull's way at its waterline? */
   private blocked(w: World) {
-    const L = this.LH, k = this.k;
-    for (const [lx, lz] of [[L, 0], [-L, 0], [0, 0.8 * k], [0, -0.8 * k], [1.4 * k, 0.6 * k], [1.4 * k, -0.6 * k], [-1.4 * k, 0.6 * k], [-1.4 * k, -0.6 * k]] as const) {
+    const L = this.LH, B = this.form.B * this.g;
+    for (const [lx, lz] of [[L, 0], [-L, 0], [0, B], [0, -B], [0.6 * L, 0.75 * B], [0.6 * L, -0.75 * B], [-0.6 * L, 0.75 * B], [-0.6 * L, -0.75 * B]] as const) {
       const [x, z] = this.at(lx, lz);
       if (w.solid(x, this.scene.waterY + 0.15, z)) return true;
     }
@@ -285,38 +357,88 @@ export class Boat {
     return null;
   }
 
+  // ── the rig's controls ──
+  /** the sail's trim range: a square sail's yard can only be braced so far round */
+  get trimRange(): [number, number] { return this.form.rig === "gaff" ? [0.08, 1.45] : [0.6, Math.PI / 2]; }
+  /** set more sail (or reef, or furl): one step up or down */
+  setSail(dir: 1 | -1) {
+    const i = SET_STEPS.findIndex((v) => Math.abs(v - this.setGoal) < 0.01), j = clamp((i < 0 ? 0 : i) + dir, 0, SET_STEPS.length - 1);
+    this.setGoal = SET_STEPS[j]!; return j;
+  }
+  get setStep() { const i = SET_STEPS.findIndex((v) => Math.abs(v - this.setGoal) < 0.01); return i < 0 ? 0 : i; }
+  /** let the anchor go (false: too deep for the rode, or already down) */
+  dropAnchor(depth: number) {
+    if (this.anchored || !this.afloat) return "down" as const;
+    if (depth > this.form.rode * this.g) return "deep" as const;
+    this.anchored = true; this.weighing = false; this.anchorAt = [this.x, this.z]; this.anchorT = 1; this.stirred = true;
+    return "ok" as const;
+  }
+  /** start bringing the anchor up (it takes a few seconds; the hands help) */
+  weigh() { if (this.anchored) this.weighing = true; }
+  /** how long weighing takes (s) */
+  get weighTime() { return this.form.id === "rowboat" ? 1.2 : this.form.id === "smack" ? 2.2 : (this.crew > 0 ? 3 : 5.5); }
+
   /**
    * Steer it for a frame: `fwd` and `right` from the move stick (−1..1). Rowing: pull and turn. Sailing: haul the
-   * sheet in (up) or let it fly (down), steer with the tiller. Returns how much it turned (to turn the view with it).
+   * sheets in (up) or ease them out (down), steer with the helm. Returns how much it turned (to turn the view with it).
    */
-  drive(dt: number, fwd: number, right: number, w: World, t: number, wind: Wind, others: readonly Boat[] = []) {
+  drive(dt: number, fwd: number, right: number, w: World, t: number, wind: Wind, others: readonly Boat[] = [], idle = false) {
     if (!this.afloat) return 0;
-    const was = { x: this.x, z: this.z, yaw: this.yaw }, h0 = this.shoal(), lim = this.scene.waterY - KEEL0 * this.k + 0.02;
+    const was = { x: this.x, z: this.z, yaw: this.yaw }, h0 = this.shoal(), lim = this.scene.waterY - this.draught + 0.02, f = this.form;
     let heel = 0;
+    // the wind in her own frame
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), wx = wind.x * c - wind.z * s, wz = wind.x * s + wind.z * c;
+    this.windL = [wx, wz];
+    // the anchor: going down, holding, coming up
+    if (this.anchored) {
+      if (this.weighing) { this.anchorT = Math.min(1, this.anchorT + dt / this.weighTime); if (this.anchorT >= 1) { this.anchored = false; this.weighing = false; this.anchorAt = null; } }
+      else this.anchorT = Math.max(0, this.anchorT - dt / 1.2);
+    }
+    const held = this.anchored && !this.weighing;
     if (!this.sails) {
-      this.speed += fwd * 1.8 * dt; this.speed *= Math.exp(-dt * 0.7); this.speed = Math.max(-1.2, Math.min(2.8, this.speed));
+      if (!held) this.speed += fwd * 1.8 * dt;
+      this.speed *= Math.exp(-dt * 0.7); this.speed = Math.max(-1.2, Math.min(f.top, this.speed));
       const want = -right * (0.5 + 0.25 * Math.min(1, Math.abs(this.speed))); // it turns standing still too (one oar back)
-      this.turn += (want - this.turn) * Math.min(1, dt * 3);
+      this.turn += ((held ? 0 : want) - this.turn) * Math.min(1, dt * 3);
     } else {
-      const [hx, hz] = this.fwd;
-      // how far off the wind it points: 0 head to wind, pi running before it; which side the wind comes over
-      const off = Math.acos(Math.max(-1, Math.min(1, -(hx * wind.x + hz * wind.z)))), side = Math.sign(hx * wind.z - hz * wind.x) || 1;
-      this.sheet += (Math.max(0, fwd) > 0.2 ? 1 : fwd < -0.2 ? -1 : 0) * dt * 1.2; this.sheet = Math.max(0, Math.min(1, this.sheet));
-      const drive = sstep(0.62, 1.45, off) * (1 - 0.18 * sstep(2.3, Math.PI, off));
-      this.irons = off < 0.7;
-      const top = (this.rig === "dinghy" ? 4.4 : 3.4) * (0.55 + 0.45 * wind.k), want = top * drive * this.sheet;
-      this.speed += (want - this.speed) * Math.min(1, dt * (want > this.speed ? 0.45 : 0.3));
-      if (this.irons) this.speed = Math.max(-0.4, this.speed - dt * 0.25); // pushed back a little, head to wind
+      // how far off the wind she points (0 head to wind .. pi running before it); the sails go to leeward
+      const off = Math.acos(clamp(-wx, -1, 1)), side = Math.sign(wz) || this.tack;
+      if (side !== this.tack && off > 0.35) this.tack = side; // (the boom crosses over once she is through the wind)
+      this.set += (this.setGoal - this.set) * Math.min(1, dt * 1.4);
+      // the sheets: the stick hauls them in or eases them out; the hands trim them for you
+      const [lo, hi] = this.trimRange;
+      this.ideal = clamp(0.62 * (off - 0.6) + 0.14, lo, hi);
+      if (Math.abs(fwd) > 0.2) this.trim -= Math.sign(fwd) * (Math.abs(fwd) - 0.2) * 1.0 * dt;
+      else if (this.handsTrim) this.trim += (this.ideal - this.trim) * Math.min(1, dt * 0.9);
+      this.trim = clamp(this.trim, lo, hi);
+      const err = this.trim - this.ideal;
+      this.eff = err > 0.13 ? Math.max(0, 1 - (err - 0.13) * 2.6) : err < -0.13 ? Math.max(0.2, 1 - (-err - 0.13) * 1.5) : 1;
+      this.trimHint = this.set < 0.05 ? "" : err > 0.13 ? "luff" : err < -0.13 ? "stall" : "good";
+      // a fore-and-aft rig points higher; a square rig runs best before the wind
+      const pt = f.point, drive = sstep(pt, pt + 0.55, off) * (f.rig === "gaff" ? 1 - 0.18 * sstep(2.3, Math.PI, off) : 0.92 + 0.08 * sstep(2.0, Math.PI, off));
+      this.irons = off < pt * 0.92 && this.set > 0.05;
+      const power = this.set * wind.k;
+      this.over = clamp((power - f.stiff) / 0.4, 0, 1);
+      const want = held || idle ? 0 : f.top * drive * this.eff * Math.pow(this.set, 0.7) * (0.55 + 0.45 * Math.min(1.2, wind.k)) * (1 - 0.55 * this.over);
+      this.speed += (want - this.speed) * Math.min(1, dt * (want > this.speed ? 0.4 : 0.28));
+      if (this.irons && !held) this.speed = Math.max(-0.4, this.speed - dt * 0.25); // pushed back a little, head to wind
       const steer = 0.22 + 0.4 * Math.min(1, Math.abs(this.speed) / 2);
-      this.turn += (-right * steer - this.turn) * Math.min(1, dt * 2.5);
-      // the boom: let out to leeward by how far off the wind it is (and how far the sheet is eased), flapping when
-      // head to wind or let fly
-      // (a square sail's yard is braced round less: square across running before the wind, ~45 degrees on a reach)
-      const out = this.rig === "dinghy" ? Math.min(1.35, Math.max(0.12, off * 0.55)) * (1.25 - 0.25 * this.sheet) : Math.min(0.95, Math.max(0.05, (Math.PI - off) * 0.5 + 0.05));
-      this.full += ((this.irons || this.sheet < 0.08 ? 0 : 1) - this.full) * Math.min(1, dt * 2);
+      // (overpressed, she gripes up toward the wind)
+      const gripe = this.over * 0.12 * -side;
+      this.turn += ((held ? 0 : -right * steer + gripe) - this.turn) * Math.min(1, dt * 2.5);
+      const drawing = !this.irons && this.set > 0.05 && this.eff > 0.3;
+      this.full += ((drawing ? Math.min(1, this.eff + 0.2) : 0) - this.full) * Math.min(1, dt * 2);
       const flap = (1 - this.full) * 0.12 * Math.sin(t * 9);
-      this.boom += (side * out + flap - this.boom) * Math.min(1, dt * 2.5);
-      heel = side * this.full * this.sheet * drive * (0.1 + 0.08 * wind.k) * (1 - 0.6 * sstep(2.2, 3, off));
+      this.boom += (this.tack * this.trim + flap - this.boom) * Math.min(1, dt * 2.5);
+      heel = this.tack * this.full * this.set * drive * this.eff * (0.1 + 0.08 * wind.k) * (1 + 1.6 * this.over) * (1 - 0.6 * sstep(2.2, 3, off)) * (f.id === "smack" ? 1.3 : 1);
+    }
+    if (held && this.anchorAt) { // the anchor holds her: she stops, and swings head to wind on her rode
+      this.speed *= Math.exp(-dt * 1.6);
+      const head = Math.atan2(wind.z, -wind.x); // (her yaw with the bow into the wind)
+      let e = head - this.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
+      this.turn += (clamp(e * 0.25, -0.15, 0.15) - this.turn) * Math.min(1, dt * 1.5);
+      const ax = this.anchorAt[0] - this.x, az = this.anchorAt[1] - this.z, d = Math.hypot(ax, az), R = this.LH * 0.5;
+      if (d > R) { this.x += (ax / d) * (d - R) * Math.min(1, dt * 2); this.z += (az / d) * (d - R) * Math.min(1, dt * 2); }
     }
     this.yaw += this.turn * dt;
     const [fx, fz] = this.fwd;
@@ -333,7 +455,7 @@ export class Boat {
     // riding the waves (farm/sea.ts, the very ones drawn): the hull's middle rises and falls with the sea under it,
     // and it pitches and rolls with the slope between bow and stern, and side and side. A bigger hull spans more of a
     // wave, so it rides steadier.
-    const st = seaClock(), sw = sky.swell, ch = sky.chop, [fx2, fz2] = this.fwd, L = this.LH * 0.8, B = 0.75 * this.k;
+    const st = seaClock(), sw = sky.swell, ch = sky.chop, [fx2, fz2] = this.fwd, L = this.LH * 0.8, B = Math.min(0.75 * this.k, this.form.B * this.g * 0.9);
     const H = (dx: number, dz: number) => waveHeight(this.x + dx, this.z + dz, st, sw, ch);
     const bow = H(fx2 * L, fz2 * L), stern = H(-fx2 * L, -fz2 * L), port = H(-fz2 * B, fx2 * B), stbd = H(fz2 * B, -fx2 * B);
     const mid = (bow + stern + port + stbd) / 4, k2 = Math.min(1, dt * 6);
@@ -343,15 +465,14 @@ export class Boat {
     if (Math.abs(this.speed) > 0.02 || this.yaw !== was.yaw) this.stirred = true;
     return this.yaw - was.yaw;
   }
-  /** no one aboard: it drifts to a stop and the sail flaps loose */
+  /** no one aboard: it drifts to a stop; the sails flap loose unless furled (the anchor still holds) */
   drift(dt: number, w: World, t: number, wind: Wind, others: readonly Boat[]) {
     if (!this.afloat || (!this.stirred && this.pushed === 0)) return;
-    this.sheet = 0;
-    this.drive(dt, 0, 0, w, t, wind, others);
+    this.drive(dt, 0, 0, w, t, wind, others, true);
     this.speed *= Math.exp(-dt * 0.8); this.turn *= Math.exp(-dt * 2);
   }
   /** still enough to rest with the moored boats (drawn once, rocked by the swell on the GPU) */
-  get resting() { return this.afloat && sky.swell + sky.chop * CHOP_H < 0.12 && Math.abs(this.speed) < 0.03 && Math.abs(this.turn) < 0.01 && Math.abs(this.boom) < 0.2; }
+  get resting() { return this.afloat && !this.cut && sky.swell + sky.chop * CHOP_H < 0.12 && Math.abs(this.speed) < 0.03 && Math.abs(this.turn) < 0.01 && this.set < 0.05 && !(this.anchored && this.anchorT > 0) && !this.weighing; }
   /** did it just knock into something (read once) */
   knocked() { const b = this.bump; this.bump = 0; return b > 0; }
 
@@ -365,67 +486,145 @@ export class Boat {
   }
   /** where you sit: the stern thwart facing the bow (the helm, on a sailing boat); the eye above it */
   get eye() { const [x, y, z] = this.seat as [number, number, number]; return this.world(x, y, z); }
-  /** the seat (the boat's own frame) the eye is over, 1.6 m above the sitter's feet (on a decked ship: the helm's
-   * bench aft, feet on the deck) */
-  get seat() {
-    if (this.decked) return [-this.LH + 1.3, this.deckY + 1.6, 0];
-    const f = this.k / 0.74; // the dinghy's seat was set for its own size (0.74)
-    return this.rig === "dinghy" ? [-1.0 * f, 1.0 * Math.max(1, f * 0.8), 0.25 * f] : [-1.1 * this.k, 1.02 * Math.max(1, this.k * 0.9), 0];
-  }
+  /** the seat (the boat's own frame) the eye is over, 1.6 m above the sitter's feet */
+  get seat() { const e = this.form.helm.eye, g = this.g; return [e[0] * g, e[1] * g, e[2] * g]; }
   /**
    * The sitter's own space (farm/character.ts: y up, facing the bow, feet 1.6 m under the eye) in the world, and in
-   * it: the seat's height, the right oarlock (the left is its mirror) and the tiller's end, swung by `tiller` (rad).
+   * it: the seat's height, the right oarlock (the left is its mirror) and the tiller's end (or the wheel's spokes),
+   * swung by `tiller` (rad).
    */
   sitter(tiller = 0) {
-    const [sx, sy, sz] = this.seat as [number, number, number], oy = sy - 1.6, O = this.world(sx, oy, sz), k = this.k;
+    const [sx, sy, sz] = this.seat as [number, number, number], oy = sy - 1.6, O = this.world(sx, oy, sz), k = this.k, g = this.g, h = this.form.helm;
     const ax = (lx: number, ly: number, lz: number) => { const p = this.world(sx + lx, oy + ly, sz + lz); return [p[0]! - O[0]!, p[1]! - O[1]!, p[2]! - O[2]!]; };
     // the sitter's x is the boat's +z, their y its y, their z its −x
     const toMe = (bx: number, by: number, bz: number): [number, number, number] => [bz - sz, by - oy, -(bx - sx)];
-    const LH = this.LH, tl = 0.9 * k;
+    const bench = (this.form.id === "rowboat" ? 0.23 * k : (this.decked ? this.deckY : this.form.floor * g) + h.bench * g);
+    let hand: [number, number, number];
+    if (this.form.id === "smack") { const L = 1.05 * g; hand = toMe(h.hand[0] * g + L * Math.cos(tiller), h.hand[1] * g, L * Math.sin(tiller)); }
+    else if (h.wheel) hand = toMe(h.hand[0] * g, h.hand[1] * g + 0.2 * Math.sin(tiller), 0.25 + 0.2 * Math.cos(tiller));
+    else hand = toMe(h.hand[0] * g, h.hand[1] * g, 0.3 + 0.4 * Math.sin(tiller));
     return {
       frame: { m: [...ax(0, 0, 1), ...ax(0, 1, 0), ...ax(-1, 0, 0)], t: O as [number, number, number] },
-      seatY: this.decked ? 0.45 : 0.23 * k - oy,
+      seatY: bench - oy,
       lock: toMe(sx + 0.38 * k, 0.5 * k, 0.765 * k),
-      tiller: this.rig === "dinghy" ? toMe(-LH + tl * Math.cos(tiller), 0.4, tl * Math.sin(tiller)) : toMe(sx + 0.25, this.decked ? this.deckY + 0.9 : 0.23 * k + 0.45, 0.3),
+      tiller: hand,
     };
   }
   get faceBow() { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return Math.atan2(-c, s); }
   /** the deepest water round it (for what bites) */
   depth() { return this.scene.waterY - this.ground(0); }
 
-  /** the boat in its own frame: hull, rig and sail (6-float vertices) */
+  // ── drawing ──
+  /** the fixed hull (cut away to see below deck, when `cut`) */
+  private hullTris() {
+    if (!this.cut) return this.built.tris;
+    return (this.cutTris ??= below(this.built.tris, this.cutY));
+  }
+  /** the boat in its own frame: hull, cargo, oars, anchor, rig and sails (6-float vertices) */
   private local(t: number) {
-    const base = this.hold.length ? this.hull.concat(this.cargo()) : this.hull;
-    if (!this.sails) return this.rowing && this.bare ? (this.hold.length ? this.bare.concat(this.cargo()) : this.bare) : base;
-    const out = base.slice(), tr = new Tris(), m = this.mast, cb = Math.cos(this.boom), sb = Math.sin(this.boom);
-    const [c0, c1] = SAIL[this.rig === "dinghy" ? "dinghy" : "sail"];
-    const draft = 0.12 + 0.1 * this.full, flap = (1 - this.full) * 0.18, n = this.rig === "dinghy" ? 5 : 4;
-    // the sail's surface: u across (luff to leech), v up; it bellies out to leeward and ripples when it flaps
-    const bulge = (u: number, v: number) => Math.sin(Math.PI * u) * (draft * (this.boom >= 0 ? 1 : -1) * this.full + flap * Math.sin(t * 11 + u * 7 + v * 3));
-    let P: (u: number, v: number) => number[];
-    if (this.rig === "dinghy") { // a tall three-cornered mainsail on the mast and boom
-      tr.obox([m.x - (m.boom / 2) * cb, m.boomY, (m.boom / 2) * sb], [cb, 0, -sb], [0, 1, 0], [sb, 0, cb], [m.boom / 2, 0.03, 0.03], SPAR);
-      P = (u, v) => { const L = m.boom * u * (1 - v), b = bulge(u, v) * (1 - v); return [m.x - L * cb + b * sb, m.boomY + 0.05 + v * (m.top - m.boomY - 0.2), L * sb + b * cb]; };
-    } else { // a square sail hung from a yard across the mast
-      const W = 2.2 * this.k * 0.8, H = m.boomY - 1.3;
-      tr.obox([m.x, m.boomY, 0], [sb, 0, cb], [0, 1, 0], [cb, 0, -sb], [W + 0.15, 0.05, 0.05], SPAR);
-      // (it bellies out forward, before the wind)
-      const sq = (u: number, v: number) => Math.sin(Math.PI * u) * (draft * this.full + flap * Math.sin(t * 11 + u * 7 + v * 3)) * 2.4 * Math.sin(Math.PI * (0.15 + 0.85 * v));
-      P = (u, v) => { const a = (u - 0.5) * 2 * W, b = sq(u, v), y = m.boomY - 0.08 - v * H; return [m.x + a * sb + b * cb, y, a * cb - b * sb]; };
+    const tr = new Tris();
+    if (this.rig === "oars" && !this.rowing) for (const z of [-0.18, 0.18]) { const k = this.k; tr.box(-1.4 * k, 0.24, z - 0.025, 1.45 * k, 0.27, z + 0.025, OAR); tr.box(1.1 * k, 0.235, z - 0.07, 1.45 * k, 0.255, z + 0.07, BLADE); }
+    this.anchorGear(tr);
+    if (this.sails && !this.cut) this.rigging(tr, t);
+    const hull = this.hullTris(), cargo = this.hold.length || this.deckLoad.length ? this.cargo() : [];
+    return hull.concat(this.cut ? below(cargo, this.cutY) : cargo, tr.a);
+  }
+  /** the anchor: at the cathead when stowed, its rode down into the water while it is out */
+  private anchorGear(t: Tris) {
+    const [cx, cy, cz] = this.built.cathead, s = Math.max(0.35, this.k * 0.42), down = 1 - this.anchorT;
+    if (this.anchored || this.anchorT < 1) {
+      const deep = -0.6 - down * 2.5;
+      rod(t, [cx, cy, cz], [cx + 0.5 * s, deep, cz + 0.2 * s], 0.012 + 0.006 * this.k, ROPE);
+      if (this.anchorT > 0.15) this.anchorShape(t, cx + 0.5 * s, deep + (this.anchorT - 0.15) * (cy - deep) * 1.15, cz + 0.2 * s, s);
+    } else this.anchorShape(t, cx + 0.04, cy - 0.55 * s, cz + 0.05 * Math.sign(cz || 1), s);
+  }
+  private anchorShape(t: Tris, x: number, y: number, z: number, s: number) {
+    t.box(x - 0.03 * s, y - 0.5 * s, z - 0.03 * s, x + 0.03 * s, y + 0.5 * s, z + 0.03 * s, IRON); // the shank
+    t.box(x - 0.32 * s, y + 0.42 * s, z - 0.03 * s, x + 0.32 * s, y + 0.48 * s, z + 0.03 * s, SPAR_B); // the stock
+    rod(t, [x, y - 0.5 * s, z], [x - 0.3 * s, y - 0.25 * s, z], 0.03 * s, IRON); rod(t, [x, y - 0.5 * s, z], [x + 0.3 * s, y - 0.25 * s, z], 0.03 * s, IRON); // the arms
+    t.box(x - 0.06 * s, y + 0.5 * s, z - 0.06 * s, x + 0.06 * s, y + 0.6 * s, z + 0.06 * s, IRON); // the ring
+  }
+  /** yards, booms, gaffs and the sails themselves, trimmed and set as they are now, and a pennant */
+  private rigging(tr: Tris, t: number) {
+    const g = this.g, look = this.look, cloth = SAILS[look.sail ?? (this.form.id === "cog" ? "stripes" : this.form.id === "smack" ? "tan" : "linen")];
+    const a = Math.abs(this.boom), sd = Math.sign(this.boom) || this.tack;
+    const cx = -Math.cos(a), cz = sd * Math.sin(a), nx = Math.sin(a), nz = sd * Math.cos(a); // chord (luff → leech) and belly direction
+    const draft = 0.1 + 0.12 * this.full, flap = (1 - this.full) * 0.16, set = this.set;
+    const dark = cloth[0][0] + cloth[0][1] < 1.1, emb = dark ? EMBLEM_ON_DARK : EMBLEM_RGB;
+    const sheet = (n: number, m: number, P: (u: number, v: number) => V3, col: (i: number, j: number) => RGB) => {
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+        const q = [P(i / n, j / m), P((i + 1) / n, j / m), P((i + 1) / n, (j + 1) / m), P(i / n, (j + 1) / m)];
+        const c = col(i, j);
+        tr.tri(q[0]!, q[1]!, q[2]!, c); tr.tri(q[0]!, q[2]!, q[3]!, c);
+      }
+    };
+    const ripple = (u: number, v: number) => flap * Math.sin(t * 11 + u * 7 + v * 3);
+    for (const sp of this.form.sails as SailPlan[]) {
+      if (sp.kind === "square") {
+        const mx = sp.x * g, yy = sp.yard * g, W = sp.w * g, drop = (sp.yard - sp.foot) * g * (0.3 + 0.7 * set);
+        // the yard across the mast along the sail's chord (braced round by the trim)
+        rod(tr, [mx - cx * W - 0.15, yy, -cz * W], [mx + cx * W + 0.15, yy, cz * W], 0.06 * Math.max(1, g * 1.3) * (W > 3 ? 1.3 : 1), SPAR);
+        if (set < 0.04) { tr.tube([mx - cx * W * 0.95, yy - 0.12, -cz * W * 0.95], [mx + cx * W * 0.95, yy - 0.12, cz * W * 0.95], 0.13 * g + 0.05, 0.13 * g + 0.05, 6, cloth[0]); continue; }
+        const P = (u: number, v: number): V3 => {
+          const s = (u - 0.5) * 2 * W, b = Math.sin(Math.PI * u) * (draft * this.full + ripple(u, v)) * 2.2 * Math.sin(Math.PI * (0.12 + 0.88 * v)) * Math.max(1, g);
+          return [mx + cx * s + nx * b, yy - 0.08 - v * drop, cz * s + nz * b];
+        };
+        sheet(8, 6, P, (i, j) => (sp.emblem && emblemAt(look.emblem ?? (this.form.id === "cog" ? "lions" : "none"), i, j, 8, 6) ? emb : look.sail === "stripes" || (!look.sail && this.form.id === "cog") ? cloth[i % 2]! : cloth[(i + j) % 4 === 0 ? 1 : 0]!));
+        // sheets from the clews down to the rail
+        for (const u of [0, 1]) { const p = P(u, 1); rod(tr, p, [p[0] * 0.8 - 0.4, (this.form.deck ?? 0.5) * g + 0.6, Math.sign(p[2] || 1) * this.form.B * g * 0.9], 0.012, ROPE); }
+      } else if (sp.kind === "gaff") {
+        const mx = sp.x * g, by = sp.boom * g, BL = sp.boomLen * g, th = (sp.boom + (sp.throat - sp.boom) * (0.45 + 0.55 * set)) * g;
+        const gl = Math.hypot(sp.peak[0] - sp.x, sp.peak[1] - sp.throat) * g, ga = Math.atan2(sp.peak[1] - sp.throat, -(sp.peak[0] - sp.x)); // the gaff's length and rise
+        const tack: V3 = [mx, by + 0.05, 0], clew: V3 = [mx + cx * BL, by + 0.05, cz * BL];
+        const throat: V3 = [mx, th, 0], peak: V3 = [mx + cx * gl * Math.cos(ga), th + gl * Math.sin(ga) * (0.4 + 0.6 * set), cz * gl * Math.cos(ga)];
+        rod(tr, [mx, by, 0], [mx + cx * BL, by, cz * BL], 0.045, SPAR); // the boom
+        rod(tr, throat, peak, 0.04, SPAR); // the gaff
+        if (set < 0.04) { tr.tube([mx + cx * 0.2, by + 0.1, cz * 0.2], [mx + cx * BL * 0.9, by + 0.1, cz * BL * 0.9], 0.11, 0.08, 6, cloth[0]); continue; }
+        const P = (u: number, v: number): V3 => { // u luff → leech, v foot → head (a bilinear patch on the four corners)
+          const lo = [tack[0] + (clew[0] - tack[0]) * u, tack[1] + (clew[1] - tack[1]) * u, tack[2] + (clew[2] - tack[2]) * u];
+          const hi = [throat[0] + (peak[0] - throat[0]) * u, throat[1] + (peak[1] - throat[1]) * u, throat[2] + (peak[2] - throat[2]) * u];
+          const b = Math.sin(Math.PI * u) * Math.sin(Math.PI * (0.15 + 0.7 * v)) * (draft * this.full + ripple(u, v)) * 1.6;
+          return [lo[0]! + (hi[0]! - lo[0]!) * v + nx * b, lo[1]! + (hi[1]! - lo[1]!) * v, lo[2]! + (hi[2]! - lo[2]!) * v + nz * b];
+        };
+        sheet(6, 6, P, (i, j) => (emblemAt(look.emblem, i, 5 - j, 6, 6) ? emb : cloth[look.sail === "stripes" ? j % 2 : i % 3 === 2 ? 1 : 0]!));
+        rod(tr, clew, [-this.LH + 0.3, (this.form.floor + 0.8) * g, 0], 0.01, ROPE); // the mainsheet
+      } else { // the jib on the forestay, its clew to leeward
+        const T: V3 = [sp.tack[0] * g, sp.tack[1] * g, 0], Hd: V3 = [sp.head[0] * g, sp.head[1] * g, 0];
+        if (set < 0.3) { tr.tube(T, [T[0] + (Hd[0] - T[0]) * 0.3, T[1] + (Hd[1] - T[1]) * 0.3, 0], 0.07, 0.05, 5, cloth[0]); continue; }
+        const ja = Math.min(1.1, a * 0.85), C2: V3 = [sp.clewX * g + (1 - Math.cos(ja)) * 0.5, sp.clewY * g, sd * Math.sin(ja) * (T[0] - sp.clewX * g) * 0.55];
+        const P = (u: number, v: number): V3 => { // u along the foot, v up toward the head
+          const lo = [T[0] + (C2[0] - T[0]) * u, T[1] + (C2[1] - T[1]) * u, T[2] + (C2[2] - T[2]) * u];
+          const b = Math.sin(Math.PI * u) * (1 - v) * (draft * this.full + ripple(u, v)) * 1.3;
+          return [lo[0]! + (Hd[0] - lo[0]!) * v + nx * b * 0.3, lo[1]! + (Hd[1] - lo[1]!) * v, lo[2]! + (Hd[2] - lo[2]!) * v + sd * b];
+        };
+        sheet(4, 4, P, (i) => cloth[i % 2 ? 1 : 0]!);
+      }
     }
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      const q = [P(i / n, j / n), P((i + 1) / n, j / n), P((i + 1) / n, (j + 1) / n), P(i / n, (j + 1) / n)] as [number, number, number][];
-      const col = this.rig !== "dinghy" && j % 2 ? c1! : c0!;
-      tr.tri(q[0]!, q[1]!, q[2]!, col); tr.tri(q[0]!, q[2]!, q[3]!, col); tr.tri(q[0]!, q[2]!, q[1]!, col); tr.tri(q[0]!, q[3]!, q[2]!, col); // both sides
+    // a pennant streaming downwind from the masthead (and the flag you chose)
+    const m = this.masthead, col = look.flag ? hex(look.flag) : hex("#b8432f"), [wx, wz] = this.windL, wl = Math.hypot(wx, wz) || 1;
+    const dx = wx / wl, dz = wz / wl, L = 1.2 + this.k * 0.5, wave = (q: number) => 0.12 * q * Math.sin(t * 7 - q * 4);
+    for (let i = 0; i < 6; i++) {
+      const q0 = i / 6, q1 = (i + 1) / 6, h0 = 0.22 * (1 - q0) * Math.max(1, this.k * 0.5), h1 = 0.22 * (1 - q1) * Math.max(1, this.k * 0.5);
+      const A: V3 = [m[0] + dx * L * q0 - dz * wave(q0), m[1] + 0.1, m[2] + dz * L * q0 + dx * wave(q0)], B: V3 = [m[0] + dx * L * q1 - dz * wave(q1), m[1] + 0.1, m[2] + dz * L * q1 + dx * wave(q1)];
+      tr.quad(A, B, [B[0], B[1] - h1, B[2]], [A[0], A[1] - h0, A[2]], col);
     }
-    for (let i = 0; i < tr.a.length; i++) out.push(tr.a[i]!);
-    return out;
+    if (look.bunting) { // a line of little flags from the bow up to the masthead and down to the stern
+      const bow: V3 = [this.LH * 0.98, sheerAt(this.form, 1) * g + 0.2, 0], stern: V3 = [-this.LH * 0.95, sheerAt(this.form, -1) * g + 0.2, 0];
+      const cols = [hex("#e0b43c"), hex("#2f6fa8"), hex("#c0452f"), hex("#3b7d5c"), hex("#f3eee2")];
+      let k = 0;
+      for (const [p, q] of [[bow, m], [m, stern]] as const) for (let i = 0; i < 10; i++) {
+        const u0 = i / 10, u1 = (i + 1) / 10, sag = (u: number) => -Math.sin(Math.PI * u) * 0.3;
+        const A: V3 = [p[0] + (q[0] - p[0]) * u0, p[1] + (q[1] - p[1]) * u0 + sag(u0), 0], B: V3 = [p[0] + (q[0] - p[0]) * u1, p[1] + (q[1] - p[1]) * u1 + sag(u1), 0];
+        tr.tri(A, B, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2 - 0.28, 0.02 * Math.sin(t * 5 + i)], cols[k++ % cols.length]!);
+      }
+    }
   }
 
   /** the boat as 7-float vertices, as it is now */
   mesh(out: number[], t: number) {
     const h = this.local(t);
     for (let i = 0; i < h.length; i += 6) { const p = this.world(h[i]!, h[i + 1]!, h[i + 2]!); out.push(p[0]!, p[1]!, p[2]!, h[i + 3]!, h[i + 4]!, h[i + 5]!, 41); }
+    if (this.cut) return;
     const n = this.nav(false).tris;
     for (let i = 0; i < n.length; i += 6) { const p = this.world(n[i]!, n[i + 1]!, n[i + 2]!); out.push(p[0]!, p[1]!, p[2]!, n[i + 3]!, n[i + 4]!, n[i + 5]!, 41); }
   }
@@ -437,37 +636,39 @@ export class Boat {
    *  - a sailing boat under way: sidelights, red to port and green to starboard, each in a box screened inboard so it
    *    shows only on its own side and ahead (rule 25(a)), a white sternlight on the stern post; a decked ship also
    *    carries the optional red over green all-round lights at the masthead (rule 25(c));
-   *  - at her mooring: one white all-round anchor light where it is best seen (rule 30): at the masthead of a sailing
-   *    boat, on the rowboat's stern staff.
+   *  - at her mooring or at anchor: one white all-round anchor light where it is best seen (rule 30): at the
+   *    masthead of a sailing boat, on the rowboat's stern staff.
    * Port is the boat's −z side (own +x is the bow, y up: +z lies to starboard).
    */
   nav(moored: boolean) {
+    moored = moored || (this.anchored && !this.weighing);
     const key = `${moored}${this.afloat}`;
     let c = this.navCache.get(key);
     if (c) return c;
-    const t = new Tris(), lamps: NavLamp[] = [], k = this.k, LH = this.LH;
+    const t = new Tris(), lamps: NavLamp[] = [], k = this.k, LH = this.LH, f = this.form, g = this.g;
     const lamp = (x: number, y: number, z: number, col: "red" | "green" | "white", s = 1, screen = 0) => {
-      const g = col === "red" ? NAV_RED : col === "green" ? NAV_GREEN : NAV_WHITE, a = 0.05 * s, h = 0.07 * s;
+      const gl = col === "red" ? NAV_RED : col === "green" ? NAV_GREEN : NAV_WHITE, a = 0.05 * s, h = 0.07 * s;
       t.box(x - a - 0.012, y + h, z - a - 0.012, x + a + 0.012, y + h + 0.03, z + a + 0.012, IRON);
-      t.box(x - a, y - h, z - a, x + a, y + h, z + a, g);
+      t.box(x - a, y - h, z - a, x + a, y + h, z + a, gl);
       t.box(x - a - 0.01, y - h - 0.025, z - a - 0.01, x + a + 0.01, y - h, z + a + 0.01, IRON);
       if (screen) t.box(x - a - 0.05, y - h - 0.03, z - screen * (a + 0.03), x + a + 0.02, y + h + 0.03, z - screen * (a + 0.012), SCREEN); // (the inboard screen)
       lamps.push({ p: [x, y, z], c: col });
     };
+    const sternTop = sheerAt(f, -1) * g;
     const stern = () => { // a short staff on the stern post with the white light at its top
-      const x = -LH + 0.06 * k, y0 = 0.55 * k;
+      const x = -LH + 0.06 * k, y0 = sternTop + 0.05;
       t.box(x - 0.015, y0 - 0.1, -0.015, x + 0.015, y0 + 0.42, 0.015, IRON);
       t.box(x - 0.015, y0 + 0.4, -0.015, x + 0.1, y0 + 0.43, 0.015, IRON);
       lamp(x + 0.1, y0 + 0.31, 0, "white");
     };
     if (!this.sails) { if (this.afloat || moored) stern(); }
-    else if (moored) { const m = this.mast; lamp(m.x, m.top + 0.08, 0, "white"); }
+    else if (moored) { const m = this.masthead; lamp(m[0], m[1] + 0.08, 0, "white"); }
     else {
-      const x = LH * 0.42, y = 0.6 * k + (this.decked ? 0.3 : 0.06), w = beam0(x / k) * k + 0.06;
+      const x = LH * 0.42, y = (sheerAt(f, 0.42) + f.rail) * g + 0.1, w = this.half(x, sheerAt(f, 0.42) * g) + 0.06;
       lamp(x, y, -w, "red", 1, -1); lamp(x, y, w, "green", 1, 1);
-      for (const z of [-w, w]) t.box(x - 0.02, 0.46 * k, z - 0.012, x + 0.02, y - 0.08, z + 0.012, IRON); // (their brackets)
+      for (const z of [-w, w]) t.box(x - 0.02, y - 0.35, z - 0.012, x + 0.02, y - 0.08, z + 0.012, IRON); // (their brackets)
       stern();
-      if (this.decked) { const m = this.mast; lamp(m.x + 0.14, m.top - 0.35, 0, "red", 1.2); lamp(m.x + 0.14, m.top - 0.75, 0, "green", 1.2); }
+      if (this.decked) { const m = this.masthead; lamp(m[0] + 0.24, m[1] - 0.35, 0, "red", 1.2); lamp(m[0] + 0.24, m[1] - 0.75, 0, "green", 1.2); }
     }
     c = { tris: t.a, lamps };
     this.navCache.set(key, c);
@@ -502,10 +703,12 @@ export class Boat {
   /** the water inside the hull, as a depth-only lid just over the waterline (so the sea is not drawn in the boat) */
   dry(out: number[], level = false) {
     if (!this.afloat) return;
-    const N = 14, k = this.k, y = level ? 0.012 : 0.1, LH = this.LH, at = (i: number) => -LH + 0.1 * k + ((2 * LH - 0.2 * k) * i) / N;
+    // (cut away below deck, the lid goes up to the cut: heeled, the lee side of her hold floor is under the sea's level,
+    // and the camera looks down into the hold from above the cut)
+    const N = 18, y = this.cut ? this.cutY : Math.min(level ? 0.012 : 0.1, this.decked ? this.floorY - 0.04 : 9), LH = this.LH, at = (i: number) => -LH + ((2 * LH) * i) / N;
     const W = level ? (lx: number, ly: number, lz: number) => { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.x + lx * c + lz * s, this.scene.waterY + ly, this.z - lx * s + lz * c]; } : this.world.bind(this);
     for (let i = 0; i < N; i++) {
-      const x0 = at(i), x1 = at(i + 1), w0 = (beam0(x0 / k) * 0.86 - 0.02) * k, w1 = (beam0(x1 / k) * 0.86 - 0.02) * k;
+      const x0 = at(i), x1 = at(i + 1), yi = this.cut ? y : 0.02, w0 = this.inner(x0, yi) * 0.97, w1 = this.inner(x1, yi) * 0.97;
       if (w0 <= 0 && w1 <= 0) continue;
       const P = [W(x0, y, -w0), W(x1, y, -w1), W(x1, y, w1), W(x0, y, w0)];
       for (const q of [P[0], P[1], P[2], P[0], P[2], P[3]]) out.push(q![0]!, q![1]!, q![2]!, 0, 0, 0, 1);
@@ -514,9 +717,9 @@ export class Boat {
   /** somewhere to step out: land, a pier deck or water shallow enough to wade, within reach of the side */
   landing(w: World): number[] | null {
     let best: number[] | null = null, bestY = -Infinity;
-    const wy = this.scene.waterY, sea = this.scene.sea, r0 = 0.5 + this.LH * 0.35;
-    for (let r = r0; r <= r0 + 2.1; r += 0.35) for (let k = 0; k < 16; k++) {
-      const a = (k / 16) * Math.PI * 2, x = this.x + Math.cos(a) * r, z = this.z + Math.sin(a) * r;
+    const wy = this.scene.waterY, sea = this.scene.sea, B = this.form.B * this.g, r0 = 0.5 + Math.max(this.LH * 0.35, B);
+    for (let r = r0; r <= r0 + 2.1 + this.LH * 0.3; r += 0.35) for (let k = 0; k < 20; k++) {
+      const a = (k / 20) * Math.PI * 2, x = this.x + Math.cos(a) * r, z = this.z + Math.sin(a) * r;
       let top = this.scene.heightAt(x, z);
       for (let y = wy + 1.5; y > top; y -= 0.05) if (w.solid(x, y, z)) { top = y + 0.05; break; } // a deck over the ground
       if (top < wy - (sea ? sea.wade - 0.25 : 0.5) || top > wy + 1.6) continue;
@@ -526,13 +729,9 @@ export class Boat {
     return best;
   }
   /** a spot in the water beside it, to slip over the side and swim */
-  overSide(): number[] { const [x, z] = this.at(0, this.LH * 0.45 + 0.9); return [x, this.scene.waterY, z]; }
-}
-type V3 = [number, number, number];
-function norm(v: number[]): V3 { const l = Math.hypot(v[0]!, v[1]!, v[2]!) || 1; return [v[0]! / l, v[1]! / l, v[2]! / l]; }
-/** a thin square rod from a to b (a stay, a line) */
-function rod(t: Tris, a: V3, b: V3, r: number, col: RGB) {
-  const d = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), side = norm(Math.abs(d[1]) < 0.9 ? [d[2], 0, -d[0]] : [1, 0, 0]);
-  const up = norm([d[1] * side[2] - d[2] * side[1], d[2] * side[0] - d[0] * side[2], d[0] * side[1] - d[1] * side[0]]);
-  t.obox([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], d, up, side, [Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 2, r, r], col);
+  overSide(): number[] { const [x, z] = this.at(0, this.form.B * this.g + 0.9); return [x, this.scene.waterY, z]; }
+  /** the solid parts (her frame), for tests */
+  get solids(): readonly Solid[] { return this.built.solids; }
+  /** where the crew stand (her frame) */
+  get crewSpots() { return this.built.crew; }
 }

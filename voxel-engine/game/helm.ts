@@ -1,0 +1,368 @@
+/**
+ * Navigating and handling a boat, on screen:
+ *
+ *  - The compass (top left while you are afloat): a card that turns with your heading, the wind's arrow, the course
+ *    you set on the chart as a gold pointer, your speed in knots; under it what the sails are doing ("drawing well",
+ *    "luffing: haul in", "stalled: ease out", "overpressed: reef!").
+ *  - The rigging buttons (left side): set more sail or reef, let go or weigh the anchor, and on the small boats the
+ *    map in your hand. (On the cog and the merchant ship the chart lies on the chart table: walk to it.)
+ *  - The chart: the islands drawn from their own ground (their real coastlines), the rough water shaded, your boat,
+ *    the wind, a scale and a compass rose. Drag to scroll, pinch or wheel to zoom, tap to set a course. In a small
+ *    boat it is a map held in your hands (it tilts up into view as the character takes it out); at a chart table it
+ *    lies flat on the table's wood.
+ *
+ * Sea coordinates: metres, north is −z, east +x (island/chain/chart.ts). Bearings: 0 north, 90 east.
+ */
+
+export type ChartIsle = {
+  id: string; name: string; at: [number, number]; r: number; half: number; near: boolean;
+  heightAt(x: number, z: number): number; groundColor(x: number, z: number): readonly [number, number, number];
+};
+export type SeaChart = { isles: ChartIsle[]; rough(sx: number, sz: number): number; here: string };
+let chart: SeaChart | null = null;
+/** the island chain tells the helm what the sea looks like (island/chain/voyage.ts) */
+export const setSeaChart = (c: SeaChart) => { chart = c; };
+export const seaChart = () => chart;
+
+const COURSE = "cozy-island-course-1";
+let course: [number, number] | null = (() => { try { const c = JSON.parse(localStorage.getItem(COURSE) ?? "null"); return Array.isArray(c) && c.length === 2 ? [+c[0], +c[1]] as [number, number] : null; } catch { return null; } })();
+const saveCourse = () => { try { localStorage.setItem(COURSE, JSON.stringify(course)); } catch { /* private mode */ } };
+/** where you have been (sea coordinates), for the chart's track */
+const track: [number, number][] = [];
+
+export const bearing = (dx: number, dz: number) => ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+export const pointOf = (deg: number) => POINTS[Math.round(deg / 45) % 8]!;
+
+const CSS = `
+#h-compass{position:fixed;right:calc(10px + var(--sr,0px));top:calc(104px + var(--st,0px));z-index:4;display:none;flex-direction:column;align-items:flex-end;gap:5px;pointer-events:none}
+#h-compass.on{display:flex}
+#h-compass .dial{position:relative;width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 50% 45%,#2a4652 0,#14262f 70%);border:2px solid #c9a04a;box-shadow:0 6px 20px rgba(0,0,0,.3),inset 0 0 0 3px rgba(0,0,0,.25)}
+#h-compass .card{position:absolute;inset:6px;border-radius:50%;transition:transform .12s linear}
+#h-compass .card b{position:absolute;left:50%;top:50%;width:20px;margin:-8px 0 0 -10px;text-align:center;font:800 12px Georgia,serif;color:#f3e7c6}
+#h-compass .card b.n{color:#ff8a6a}
+#h-compass .card i{position:absolute;left:50%;top:0;width:2px;height:7px;margin-left:-1px;background:#f3e7c680;transform-origin:1px 42px}
+#h-compass .lub{position:absolute;left:50%;top:-3px;margin-left:-6px;border:6px solid transparent;border-top:10px solid #ffd24a;filter:drop-shadow(0 1px 1px #000)}
+#h-compass .wind{position:absolute;left:50%;top:50%;width:0;height:0;transform-origin:0 0}
+#h-compass .wind u{position:absolute;left:-4px;top:-30px;width:8px;height:44px;background:linear-gradient(#9fe0ff,#9fe0ff00);clip-path:polygon(50% 100%,100% 22%,64% 22%,64% 0,36% 0,36% 22%,0 22%)}
+#h-compass .crs{position:absolute;left:50%;top:50%;width:0;height:0;display:none}
+#h-compass .crs.on{display:block}#h-compass .crs u{position:absolute;left:-6px;top:-47px;border:6px solid transparent;border-bottom:11px solid #ffd24a;filter:drop-shadow(0 0 2px #000)}
+#h-compass .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:800 13px system-ui,sans-serif;color:#fff;text-shadow:0 1px 2px #000;line-height:1.05}
+#h-compass .mid small{font-size:9.5px;font-weight:700;opacity:.85}
+#h-compass .st{font:700 12px system-ui,sans-serif;color:#fff;background:rgba(14,28,37,.78);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:5px 10px;white-space:nowrap;max-width:calc(100vw - 30px);overflow:hidden;text-overflow:ellipsis}
+#h-compass .st:empty{display:none}
+#h-compass .st.warn{background:rgba(160,52,30,.9)}#h-compass .st.ok{background:rgba(36,104,72,.88)}
+#h-compass .trim{width:96px;height:8px;border-radius:4px;background:linear-gradient(90deg,#e07a5a 0,#e07a5a 30%,#7be07b 38%,#7be07b 62%,#e0b45a 70%,#e0b45a);position:relative;box-shadow:0 1px 3px #0008;display:none}
+#h-compass .trim.on{display:block}#h-compass .trim u{position:absolute;top:-3px;width:4px;height:14px;margin-left:-2px;background:#fff;border-radius:2px;box-shadow:0 0 3px #000}
+#h-rig{position:fixed;left:calc(10px + var(--sl,0px));top:50%;transform:translateY(-38%);z-index:6;display:none;flex-direction:column;gap:8px}
+#h-rig.on{display:flex}
+#h-rig button{width:58px;height:58px;border-radius:50%;border:2px solid rgba(255,255,255,.8);background:rgba(20,66,79,.86);color:#fff;font:700 10px/1.05 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;box-shadow:0 5px 16px rgba(0,0,0,.3);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#h-rig button b{font-size:21px;line-height:1.1}
+#h-rig button:active{transform:scale(.93)}#h-rig button.on{background:#a8642a}#h-rig button[hidden]{display:none}
+@media (max-height:500px){#h-rig{top:auto;bottom:calc(150px + var(--sb,0px));transform:none;flex-direction:row}#h-rig button{width:50px;height:50px}#h-compass{top:calc(8px + var(--st,0px));right:calc(112px + var(--sr,0px))}#h-compass .dial{width:80px;height:80px}#h-compass .card i{transform-origin:1px 34px}#h-compass .crs u{top:-39px}}
+@media (max-height:500px){body.h-sea #ch-chart{display:none!important}} /* (a phone held sideways: the chart's list makes room for the rigging; the map has it all) */
+body:not(.touchy) #h-rig{top:auto;bottom:calc(24px + var(--sb,0px));transform:none}
+
+#h-map{position:fixed;inset:0;z-index:30;display:none;background:rgba(10,20,26,0);transition:background .45s}
+#h-map.on{display:block}#h-map.show{background:rgba(10,20,26,.38)}
+#h-map .sheet{position:absolute;left:50%;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;touch-action:none}
+#h-map .sheet.hand{bottom:calc(-3vh + var(--sb,0px));width:min(94vw,760px);height:min(78vh,560px);margin-left:calc(min(94vw,760px) / -2);border-radius:10px 12px 8px 14px;
+  background:radial-gradient(ellipse at 30% 20%,#f3e8c8 0,#e6d4a6 60%,#d2b98a 100%);box-shadow:0 30px 60px rgba(0,0,0,.45),inset 0 0 40px rgba(120,80,30,.35);
+  transform-origin:50% 100%;transform:perspective(1000px) translateY(105%) rotateX(55deg);transition:transform .6s cubic-bezier(.2,.8,.25,1)}
+#h-map.show .sheet.hand{transform:perspective(1000px) translateY(0) rotateX(14deg)}
+#h-map .sheet.hand .thumb{position:absolute;bottom:6%;width:54px;height:84px;border-radius:26px 26px 22px 22px;background:linear-gradient(#e7b48c,#c98d66);box-shadow:0 4px 10px rgba(0,0,0,.35);z-index:3;pointer-events:none}
+#h-map .sheet.hand .thumb.l{left:-14px;transform:rotate(18deg)}#h-map .sheet.hand .thumb.r{right:-14px;transform:rotate(-18deg)}
+#h-map .sheet.table{top:50%;width:min(96vw,980px);height:min(88vh,700px);margin-left:calc(min(96vw,980px) / -2);transform:translateY(-50%) scale(.86);opacity:0;transition:transform .5s ease,opacity .4s;
+  border:18px solid #6b4a2b;border-image:none;border-radius:6px;background:#e6d4a6;box-shadow:0 0 0 4px #4a321d,0 30px 70px rgba(0,0,0,.55),inset 0 0 50px rgba(120,80,30,.35)}
+#h-map.show .sheet.table{transform:translateY(-50%) scale(1);opacity:1}
+#h-map .sheet.table::before{content:"";position:absolute;inset:-18px;border:18px solid transparent;background:repeating-linear-gradient(90deg,#7a5532 0 7px,#6b4a2b 7px 15px,#5e4026 15px 19px) border-box;-webkit-mask:linear-gradient(#000 0 0) padding-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) padding-box exclude,linear-gradient(#000 0 0);pointer-events:none;z-index:2}
+#h-map canvas{flex:1;width:100%;min-height:0;display:block;cursor:grab}
+#h-map .top,#h-map .bot{display:flex;align-items:center;gap:8px;padding:8px 12px;font:700 14px Georgia,serif;color:#4a321d;z-index:4}
+#h-map .top{justify-content:space-between}#h-map .top span{font-style:italic;font-size:17px}
+#h-map .bot{justify-content:space-between;flex-wrap:wrap;font:600 12.5px system-ui,sans-serif}
+#h-map button{border:1px solid #8a6a40;background:#f3e7c6;color:#4a321d;border-radius:999px;padding:7px 12px;font:700 13px system-ui,sans-serif;touch-action:manipulation}
+#h-map button:active{transform:scale(.95)}
+#h-map .x{width:38px;height:38px;padding:0;border-radius:50%;font-size:16px}
+`;
+
+export type HelmView = {
+  /** in a boat or on a deck (the compass shows) */
+  afloat: boolean;
+  /** the rigging buttons show (at the helm) */
+  helm: boolean;
+  heading: number; speed: number;
+  /** where the wind blows toward, as a bearing; how strong (0..1.5) */
+  windTo: number; windK: number;
+  sea: [number, number];
+  sails: boolean; setStep: number; setName: string; anchored: boolean; weighing: boolean;
+  /** the hand map is in this boat (not a chart table) */
+  handMap: boolean;
+  trim: number; ideal: number; trimRange: [number, number]; hint: string; over: number; irons: boolean; handsTrim: boolean;
+};
+
+export type HelmAct = "sail-up" | "sail-down" | "anchor" | "map" | "map-closed";
+let one: Helm | null = null;
+/** the one helm on the page (every island's game uses it in turn) */
+export const sharedHelm = () => (one ??= new Helm());
+
+export class Helm {
+  private root: { compass: HTMLElement; rig: HTMLElement; map: HTMLElement } | null = null;
+  private els: Record<string, HTMLElement> = {};
+  /** the map is open: in the hands, or on a chart table */
+  mapMode: "hand" | "table" | null = null;
+  private canvas: HTMLCanvasElement | null = null;
+  private view = { cx: 0, cz: 0, s: 0.5 };
+  private seaNow: [number, number] = [0, 0]; private headNow = 0; private windNow = 0;
+  private trackT = 0;
+  private drawn = false;
+  private pend: number | null = null;
+  /** what the buttons do (the game on the island you are at sets it) */
+  act: (id: HelmAct) => void = () => {};
+  constructor() {
+    if (typeof document === "undefined") return;
+    if (!document.getElementById("h-css")) { const s = document.createElement("style"); s.id = "h-css"; s.textContent = CSS; document.head.appendChild(s); }
+    const mk = (id: string, html: string) => { document.getElementById(id)?.remove(); const e = document.createElement("div"); e.id = id; e.innerHTML = html; document.body.appendChild(e); return e; };
+    const ticks = Array.from({ length: 24 }, (_, i) => `<i style="transform:rotate(${i * 15}deg)"></i>`).join("");
+    const letters = ["N", "E", "S", "W"].map((l, i) => { const a = (i * Math.PI) / 2, r = 30; return `<b class="${l === "N" ? "n" : ""}" style="transform:translate(${Math.sin(a) * r}px,${-Math.cos(a) * r}px) rotate(${i * 90}deg)">${l}</b>`; }).join("");
+    const compass = mk("h-compass", `<div class="dial"><div class="card">${ticks}${letters}</div><div class="wind"><u></u></div><div class="crs"><u></u></div><div class="lub"></div><div class="mid"><span class="hd">000°</span><small class="kn"></small></div></div><div class="trim"><u></u></div><div class="st"></div>`);
+    const rig = mk("h-rig", `<button data-a="sail-up"><b>⛵</b>Set sail</button><button data-a="sail-down"><b>🪢</b>Reef</button><button data-a="anchor"><b>⚓</b>Anchor</button><button data-a="map"><b>🗺️</b>Map</button>`);
+    rig.addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest("button"); if (b) { e.stopPropagation(); this.act(b.dataset.a as "map"); } });
+    for (const ev of ["pointerdown", "touchstart", "mousedown"]) rig.addEventListener(ev, (e) => e.stopPropagation());
+    const map = mk("h-map", `<div class="sheet"><div class="top"><span class="ttl">Chart of the isles</span><button class="x" data-m="close">✕</button></div><canvas></canvas><div class="bot"><span class="rd"></span><span><button data-m="in">＋</button> <button data-m="out">−</button> <button data-m="me">◎ Me</button> <button data-m="clear">Clear course</button></span></div><div class="thumb l"></div><div class="thumb r"></div></div>`);
+    for (const ev of ["pointerdown", "touchstart", "mousedown", "wheel", "click"]) map.addEventListener(ev, (e) => e.stopPropagation(), { passive: ev !== "wheel" && ev !== "touchstart" });
+    map.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest("button"); if (!b) { if (e.target === map) this.close(); return; }
+      const m = b.dataset.m;
+      if (m === "close") this.close();
+      else if (m === "in") this.zoom(1.5);
+      else if (m === "out") this.zoom(1 / 1.5);
+      else if (m === "me") { this.view.cx = this.seaNow[0]; this.view.cz = this.seaNow[1]; this.draw(); }
+      else if (m === "clear") { course = null; saveCourse(); this.draw(); }
+    });
+    this.root = { compass, rig, map };
+    for (const k of ["card", "wind", "crs", "hd", "kn", "st", "trim"]) this.els[k] = compass.querySelector(`.${k}`) as HTMLElement;
+    this.canvas = map.querySelector("canvas");
+    this.bindCanvas();
+    addEventListener("keydown", (e) => {
+      if (!this.root!.rig.classList.contains("on") && !this.mapMode) return;
+      if (e.code === "KeyM") this.act("map");
+      else if (e.code === "Escape" && this.mapMode) this.close();
+      else if (!this.mapMode && e.code === "KeyZ") this.act(e.shiftKey ? "sail-down" : "sail-up");
+      else if (!this.mapMode && e.code === "KeyX" && !document.body.classList.contains("g-dev")) this.act("anchor");
+      else if (!this.mapMode && e.code === "KeyC" && !document.body.classList.contains("g-dev")) this.act("sail-down");
+    });
+  }
+
+  // ── the compass and the buttons, each frame ──
+  update(dt: number, v: HelmView | null) {
+    if (!this.root) return;
+    const on = !!v && v.afloat;
+    this.root.compass.classList.toggle("on", on); document.body.classList.toggle("h-sea", on);
+    this.root.rig.classList.toggle("on", !!v && v.helm && !this.mapMode);
+    if (!v || !on) return;
+    this.seaNow = v.sea; this.headNow = v.heading; this.windNow = v.windTo;
+    if ((this.trackT -= dt) <= 0) { this.trackT = 3; const l = track[track.length - 1]; if (!l || Math.hypot(l[0] - v.sea[0], l[1] - v.sea[1]) > 4) { track.push([...v.sea]); if (track.length > 400) track.shift(); } }
+    const e = this.els;
+    e.card!.style.transform = `rotate(${-v.heading}deg)`;
+    e.wind!.style.transform = `rotate(${v.windTo - v.heading}deg)`;
+    (e.wind!.firstElementChild as HTMLElement).style.opacity = `${0.45 + 0.4 * Math.min(1, v.windK)}`;
+    e.hd!.textContent = `${String(Math.round(v.heading) % 360).padStart(3, "0")}° ${pointOf(v.heading)}`;
+    e.kn!.textContent = `${(Math.abs(v.speed) * 1.94).toFixed(1)} kn`;
+    if (course) {
+      const b = bearing(course[0] - v.sea[0], course[1] - v.sea[1]), d = Math.hypot(course[0] - v.sea[0], course[1] - v.sea[1]);
+      e.crs!.classList.toggle("on", d > 15); e.crs!.style.transform = `rotate(${b - v.heading}deg)`;
+    } else e.crs!.classList.remove("on");
+    // what the sails are doing
+    let st = "", cls = "";
+    if (v.anchored) { st = v.weighing ? "⚓ Weighing anchor…" : "⚓ At anchor"; }
+    else if (v.sails) {
+      if (v.setStep === 0) st = "⛵ Sails furled · Set sail to get under way";
+      else if (v.irons) { st = "🌬️ In irons: steer off the wind"; cls = "warn"; }
+      else if (v.over > 0.25) { st = "⚠️ Overpressed: reef the sails"; cls = "warn"; }
+      else if (v.hint === "luff") st = v.handsTrim ? "🧑‍✈️ The hands are trimming…" : "〰️ Luffing: haul in (stick ↑)";
+      else if (v.hint === "stall") st = v.handsTrim ? "🧑‍✈️ The hands are trimming…" : "🪢 Stalled: ease out (stick ↓)";
+      else if (v.hint === "good") { st = `✓ ${v.setName} · drawing well`; cls = "ok"; }
+    }
+    if (course && !st) { const d = Math.hypot(course[0] - v.sea[0], course[1] - v.sea[1]); st = d < 40 ? "📍 You're on the mark" : `📍 Course ${Math.round(bearing(course[0] - v.sea[0], course[1] - v.sea[1]))}° · ${Math.round(d / 10) * 10} m`; }
+    if (e.st!.textContent !== st) e.st!.textContent = st;
+    e.st!.className = `st ${cls}`;
+    const tr = e.trim!, showTrim = v.sails && v.setStep > 0 && !v.anchored;
+    tr.classList.toggle("on", showTrim);
+    if (showTrim) { // the gauge: green where the trim draws; the marker is where the sheets are (left: hauled in .. right: eased)
+      const [lo, hi] = v.trimRange, k = Math.max(0, Math.min(1, 0.5 + (v.trim - v.ideal) / (hi - lo) * 1.4));
+      (tr.firstElementChild as HTMLElement).style.left = `${k * 100}%`;
+    }
+    // the buttons
+    const r = this.root.rig, q = (a: string) => r.querySelector(`[data-a="${a}"]`) as HTMLButtonElement;
+    q("sail-up").hidden = !v.sails; q("sail-down").hidden = !v.sails;
+    q("sail-up").disabled = v.setStep >= 2; q("sail-down").disabled = v.setStep <= 0;
+    q("sail-up").innerHTML = `<b>⛵</b>${v.setStep === 0 ? "Set sail" : "More sail"}`;
+    q("sail-down").innerHTML = `<b>🪢</b>${v.setStep === 1 ? "Furl" : "Reef"}`;
+    const an = q("anchor"); an.classList.toggle("on", v.anchored); an.innerHTML = `<b>⚓</b>${v.anchored ? "Weigh" : "Anchor"}`;
+    q("map").hidden = !v.handMap;
+  }
+
+  // ── the chart ──
+  /** open the chart: "hand" (a map held in the hands) or "table" (on a chart table) */
+  open(mode: "hand" | "table", sea: [number, number], heading: number) {
+    if (!this.root) return;
+    this.mapMode = mode; this.seaNow = sea; this.headNow = heading;
+    const m = this.root.map, sheet = m.querySelector(".sheet") as HTMLElement;
+    sheet.className = `sheet ${mode}`;
+    (m.querySelector(".ttl") as HTMLElement).textContent = mode === "table" ? "🧭 The chart table" : "🗺️ Chart of the isles";
+    for (const t of m.querySelectorAll(".thumb")) (t as HTMLElement).style.display = mode === "hand" ? "" : "none";
+    m.classList.add("on"); m.classList.remove("show");
+    if (!this.drawn) { this.view = { cx: sea[0], cz: sea[1], s: 0.42 }; this.drawn = true; } else { this.view.cx = sea[0]; this.view.cz = sea[1]; }
+    this.root.rig.classList.remove("on");
+    requestAnimationFrame(() => requestAnimationFrame(() => { m.classList.add("show"); this.draw(); }));
+    setTimeout(() => this.draw(), 650);
+  }
+  close() {
+    if (!this.root || !this.mapMode) return;
+    const m = this.root.map;
+    m.classList.remove("show");
+    this.mapMode = null;
+    setTimeout(() => { if (!this.mapMode) m.classList.remove("on"); }, 480);
+    this.act("map-closed");
+  }
+  /** keep the open chart's boat where it is now (redrawn a few times a second) */
+  tick(sea: [number, number], heading: number) {
+    if (!this.mapMode) return;
+    this.seaNow = sea; this.headNow = heading;
+    if (this.pend === null) this.pend = window.setTimeout(() => { this.pend = null; this.draw(); }, 250);
+  }
+  private zoom(k: number, px?: number, py?: number) {
+    const c = this.canvas!, v = this.view, W = c.clientWidth, H = c.clientHeight;
+    const ox = px ?? W / 2, oy = py ?? H / 2, wx = v.cx + (ox - W / 2) / v.s, wz = v.cz + (oy - H / 2) / v.s;
+    v.s = Math.max(0.08, Math.min(4, v.s * k));
+    v.cx = wx - (ox - W / 2) / v.s; v.cz = wz - (oy - H / 2) / v.s;
+    this.draw();
+  }
+  private bindCanvas() {
+    const c = this.canvas!, pts = new Map<number, { x: number; y: number }>();
+    let moved = 0, pinch = 0;
+    c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a!.x - b!.x, a!.y - b!.y); } });
+    c.addEventListener("pointermove", (e) => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      const dx = e.offsetX - p.x, dy = e.offsetY - p.y;
+      if (pts.size === 1) { this.view.cx -= dx / this.view.s; this.view.cz -= dy / this.view.s; moved += Math.abs(dx) + Math.abs(dy); this.draw(); }
+      p.x = e.offsetX; p.y = e.offsetY;
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a!.x - b!.x, a!.y - b!.y); if (pinch > 0) this.zoom(d / pinch, (a!.x + b!.x) / 2, (a!.y + b!.y) / 2); pinch = d; moved += 10; }
+    });
+    const up = (e: PointerEvent) => {
+      if (pts.size === 1 && moved < 6 && pts.has(e.pointerId)) { // a tap: set (or clear) the course
+        const v = this.view, W = c.clientWidth, H = c.clientHeight, wx = v.cx + (e.offsetX - W / 2) / v.s, wz = v.cz + (e.offsetY - H / 2) / v.s;
+        if (course && Math.hypot(course[0] - wx, course[1] - wz) * v.s < 18) course = null; else course = [wx, wz];
+        saveCourse(); this.draw();
+      }
+      pts.delete(e.pointerId); if (pts.size < 2) pinch = 0;
+    };
+    c.addEventListener("pointerup", up); c.addEventListener("pointercancel", (e) => pts.delete(e.pointerId));
+    c.addEventListener("wheel", (e) => { e.preventDefault(); this.zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.offsetX, e.offsetY); }, { passive: false });
+  }
+
+  /** each island as a small painted picture of its ground, made once */
+  private isleArt = new Map<string, HTMLCanvasElement>();
+  private art(i: ChartIsle) {
+    let cv = this.isleArt.get(i.id);
+    if (cv) return cv;
+    const st = i.half > 100 ? 3 : 2, n = Math.floor((2 * i.half) / st);
+    cv = document.createElement("canvas"); cv.width = n; cv.height = n;
+    const g = cv.getContext("2d")!, img = g.createImageData(n, n), land = new Uint8Array(n * n), hs = new Float32Array(n * n);
+    for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) { const h = i.heightAt(-i.half + (j + 0.5) * st, -i.half + (k + 0.5) * st); hs[k * n + j] = h; land[k * n + j] = h > 0.05 ? 1 : 0; }
+    for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) {
+      const o = (k * n + j) * 4;
+      if (!land[k * n + j]) { // the shallows round the coast, a pale wash
+        let near = false; for (let a = -2; a <= 2 && !near; a++) for (let b = -2; b <= 2; b++) { const kk = k + a, jj = j + b; if (kk >= 0 && jj >= 0 && kk < n && jj < n && land[kk * n + jj]) { near = true; break; } }
+        if (near) { img.data[o] = 150; img.data[o + 1] = 190; img.data[o + 2] = 196; img.data[o + 3] = 90; }
+        continue;
+      }
+      const edge = [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([a, b]) => { const kk = k + a!, jj = j + b!; return kk < 0 || jj < 0 || kk >= n || jj >= n || !land[kk * n + jj]; });
+      if (edge) { img.data[o] = 74; img.data[o + 1] = 50; img.data[o + 2] = 29; img.data[o + 3] = 255; continue; }
+      const c = i.groundColor(-i.half + (j + 0.5) * st, -i.half + (k + 0.5) * st), h = hs[k * n + j]!;
+      // painted: the ground's colour washed toward the paper, darker up high (a hint of the hills)
+      const wash = 0.45, sh = Math.max(0.72, 1 - h * 0.012);
+      img.data[o] = Math.round((c[0] * (1 - wash) + 0.9 * wash) * 255 * sh); img.data[o + 1] = Math.round((c[1] * (1 - wash) + 0.85 * wash) * 255 * sh); img.data[o + 2] = Math.round((c[2] * (1 - wash) + 0.7 * wash) * 255 * sh); img.data[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    this.isleArt.set(i.id, cv);
+    return cv;
+  }
+  /** the rough water, shaded (made once): calm paper, then darker washes of blue for each step of swell */
+  private roughArt: HTMLCanvasElement | null = null;
+  private static R = 1300;
+  private rough() {
+    if (this.roughArt || !chart) return this.roughArt;
+    const n = 200, R = Helm.R, cv = document.createElement("canvas"); cv.width = n; cv.height = n;
+    const g = cv.getContext("2d")!, img = g.createImageData(n, n);
+    for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) {
+      const r = chart.rough(-R + ((j + 0.5) * 2 * R) / n, -R + ((k + 0.5) * 2 * R) / n), o = (k * n + j) * 4, a = Math.min(1, r / 3);
+      img.data[o] = 60; img.data[o + 1] = 104; img.data[o + 2] = 128; img.data[o + 3] = Math.round(a * 120 + (r > 0.05 ? 10 : 0));
+    }
+    g.putImageData(img, 0, 0);
+    return (this.roughArt = cv);
+  }
+  draw() {
+    const c = this.canvas; if (!c || !this.mapMode) return;
+    const W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+    if (!W || !H) return;
+    if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    const g = c.getContext("2d")!, v = this.view;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const X = (sx: number) => W / 2 + (sx - v.cx) * v.s, Y = (sz: number) => H / 2 + (sz - v.cz) * v.s;
+    // the paper
+    g.fillStyle = "#ead9b0"; g.fillRect(0, 0, W, H);
+    const rg = this.rough();
+    if (rg) { g.imageSmoothingEnabled = true; g.drawImage(rg, X(-Helm.R), Y(-Helm.R), 2 * Helm.R * v.s, 2 * Helm.R * v.s); }
+    // a grid every 200 m, and the swell's names along its edges
+    g.strokeStyle = "rgba(90,60,30,.18)"; g.lineWidth = 1;
+    for (let s = Math.floor((v.cx - W / 2 / v.s) / 200) * 200; s < v.cx + W / 2 / v.s; s += 200) { g.beginPath(); g.moveTo(X(s), 0); g.lineTo(X(s), H); g.stroke(); }
+    for (let s = Math.floor((v.cz - H / 2 / v.s) / 200) * 200; s < v.cz + H / 2 / v.s; s += 200) { g.beginPath(); g.moveTo(0, Y(s)); g.lineTo(W, Y(s)); g.stroke(); }
+    // the islands, their names
+    const isles = chart?.isles ?? [];
+    g.imageSmoothingEnabled = false;
+    for (const i of isles) { const a = this.art(i); g.drawImage(a, X(i.at[0] - i.half), Y(i.at[1] - i.half), 2 * i.half * v.s, 2 * i.half * v.s); }
+    g.imageSmoothingEnabled = true;
+    g.textAlign = "center"; g.fillStyle = "#4a321d";
+    for (const i of isles) {
+      g.font = `italic 700 ${Math.max(12, Math.min(22, 14 + v.s * 6))}px Georgia,serif`;
+      g.fillText(i.name, X(i.at[0]), Y(i.at[1] + i.r) + 18);
+      if (!i.near) { g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#8a4a2a"; g.fillText("open water: a decked ship", X(i.at[0]), Y(i.at[1] + i.r) + 33); g.fillStyle = "#4a321d"; }
+    }
+    // where you've sailed: a dotted track
+    if (track.length > 1) { g.setLineDash([2, 5]); g.strokeStyle = "rgba(74,50,29,.55)"; g.lineWidth = 1.5; g.beginPath(); track.forEach((p, k) => (k ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.lineTo(X(this.seaNow[0]), Y(this.seaNow[1])); g.stroke(); g.setLineDash([]); }
+    // the course: a dashed line to a cross
+    const [px, pz] = this.seaNow;
+    let read = `You: ${Math.round(px)} E, ${Math.round(-pz)} N · heading ${Math.round(this.headNow)}° ${pointOf(this.headNow)}`;
+    if (course) {
+      g.setLineDash([8, 6]); g.strokeStyle = "#b8432f"; g.lineWidth = 2.2; g.beginPath(); g.moveTo(X(px), Y(pz)); g.lineTo(X(course[0]), Y(course[1])); g.stroke(); g.setLineDash([]);
+      const cx = X(course[0]), cy = Y(course[1]); g.lineWidth = 3; g.beginPath(); g.moveTo(cx - 7, cy - 7); g.lineTo(cx + 7, cy + 7); g.moveTo(cx + 7, cy - 7); g.lineTo(cx - 7, cy + 7); g.stroke();
+      const b = bearing(course[0] - px, course[1] - pz), d = Math.hypot(course[0] - px, course[1] - pz);
+      read = `Course ${String(Math.round(b)).padStart(3, "0")}° ${pointOf(b)} · ${d >= 1000 ? (d / 1000).toFixed(1) + " km" : Math.round(d / 10) * 10 + " m"} · tap the cross to clear`;
+    } else read += " · tap the sea to set a course";
+    // you: a little ship, pointing your heading
+    g.save(); g.translate(X(px), Y(pz)); g.rotate((this.headNow * Math.PI) / 180);
+    g.fillStyle = "#b8432f"; g.strokeStyle = "#2a1a0c"; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(0, -12); g.lineTo(7, 7); g.lineTo(0, 3); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
+    // the compass rose, top right, and the wind under it
+    const rx = W - 58, ry = 62, rr = 40;
+    g.save(); g.translate(rx, ry);
+    g.strokeStyle = "#4a321d"; g.lineWidth = 1; g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.arc(0, 0, rr - 6, 0, Math.PI * 2); g.stroke();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4, L = k % 2 ? rr * 0.55 : rr - 2;
+      g.fillStyle = k % 2 ? "#8a6a40" : k === 0 ? "#b8432f" : "#4a321d";
+      g.beginPath(); g.moveTo(Math.sin(a) * L, -Math.cos(a) * L); g.lineTo(Math.sin(a + 0.25) * 7, -Math.cos(a + 0.25) * 7); g.lineTo(Math.sin(a - 0.25) * 7, -Math.cos(a - 0.25) * 7); g.closePath(); g.fill();
+    }
+    g.font = "700 12px Georgia,serif"; g.fillStyle = "#4a321d"; g.fillText("N", 0, -rr - 4);
+    g.restore();
+    g.save(); g.translate(rx, ry + rr + 34); g.rotate((this.windNow * Math.PI) / 180);
+    g.strokeStyle = "#3a6a86"; g.lineWidth = 2.5; g.beginPath(); g.moveTo(0, 14); g.lineTo(0, -12); g.stroke();
+    g.fillStyle = "#3a6a86"; g.beginPath(); g.moveTo(0, -16); g.lineTo(5, -8); g.lineTo(-5, -8); g.closePath(); g.fill();
+    g.restore(); g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#3a6a86"; g.fillText("wind", rx, ry + rr + 62);
+    // a scale: 100 m (or 500 m zoomed out)
+    const sm = v.s > 0.6 ? 100 : v.s > 0.15 ? 500 : 1000, sw = sm * v.s;
+    g.strokeStyle = "#4a321d"; g.lineWidth = 2; g.beginPath(); g.moveTo(16, H - 18); g.lineTo(16 + sw, H - 18); g.moveTo(16, H - 23); g.lineTo(16, H - 13); g.moveTo(16 + sw, H - 23); g.lineTo(16 + sw, H - 13); g.stroke();
+    g.textAlign = "left"; g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#4a321d"; g.fillText(sm >= 1000 ? `${sm / 1000} km` : `${sm} m`, 20 + sw, H - 14);
+    const rd = this.root!.map.querySelector(".rd") as HTMLElement; if (rd.textContent !== read) rd.textContent = read;
+  }
+}

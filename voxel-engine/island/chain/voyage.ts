@@ -16,6 +16,7 @@ import type { Boat, BoatSpec } from "../../game/boat";
 import type { Extra, ExtraCtx } from "../../game/game";
 import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, rememberIsle, type Isle } from "./chart";
 import { stormBump } from "./seas";
+import { setSeaChart } from "../../game/helm";
 import { storminess } from "../../farm/sky";
 
 type RGB = readonly [number, number, number];
@@ -83,6 +84,8 @@ export class Voyage implements Extra {
   constructor(private here: Isle) {
     this.others = ISLES.filter((i) => i !== here);
     rememberIsle(here.id);
+    // (the chart in the game's map view: every island's own ground, the swell between them)
+    setSeaChart({ here: here.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
     if (typeof document !== "undefined") {
       if (!document.getElementById("ch-css")) { const s = document.createElement("style"); s.id = "ch-css"; s.textContent = CSS; document.head.appendChild(s); }
       this.el = document.getElementById("ch-chart") ?? Object.assign(document.createElement("div"), { id: "ch-chart" });
@@ -131,7 +134,7 @@ export class Voyage implements Extra {
     this.leaving = true;
     c.save();
     const spec: BoatSpec = { ...c.specOf(b), x: lx, z: lz, yaw: b.yaw, beached: false };
-    setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold], crew: b.crew, ship: b === c.ship() });
+    setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold, ...b.deckLoad], crew: b.crew, ship: b === c.ship() });
     this.here.release();
     this.el?.classList.remove("on");
     this.station?.classList.remove("on");
