@@ -87,6 +87,8 @@ function gates(k: Kind, sway: number[][]) {
   // (faces not drawn while whole, `hid`, and faces wholly under the ground are left out; two colours a shade apart
   // flicker too faintly to see, so they only warn)
   let fights = 0, faint = 0; const fightAt: string[] = [];
+  /** the fights by colour pair, with one place and its facing: what to fix first */
+  const byPair = new Map<string, { n: number; at: number[]; normal: number[] }>();
   const buried = (i: number) => t[i * 18 + 1]! < -0.03 && t[i * 18 + 7]! < -0.03 && t[i * 18 + 13]! < -0.03;
   const near = (i: number, j: number) => [3, 4, 5].every((q) => Math.abs(snap(t[i * 18 + q]!) - snap(t[j * 18 + q]!)) <= 1);
   const proj = (i: number, ax: number): number[][] => { const o = i * 18, u = (ax + 1) % 3, v = (ax + 2) % 3; return [0, 1, 2].map((q) => [t[o + q * 6 + u]!, t[o + q * 6 + v]!]); };
@@ -101,16 +103,38 @@ function gates(k: Kind, sway: number[][]) {
     }
     return false;
   };
+  // a face with solid stuff on both sides of it (a door's foot standing on the sill, a lintel's underside pressed on
+  // the jamb) can't be seen: test a point 2 mm off each side of the face's middle against the kind's pieces
+  const pieces = k.parts.flatMap((p: Part) => (p.cellsOnly ? [] : (p.vol ?? []).filter((v) => v.k !== 2)));
+  const inside = (q: number[]) => pieces.some((v) => [v.a, v.b, v.n].every((ax, w) => Math.abs((q[0]! - v.c[0]!) * ax[0]! + (q[1]! - v.c[1]!) * ax[1]! + (q[2]! - v.c[2]!) * ax[2]!) < v.h[w]! - 1e-4));
+  const sealed = new Map<number, boolean>();
+  const enclosed = (i: number) => {
+    let e = sealed.get(i);
+    if (e === undefined) {
+      const o = i * 18, c = [0, 1, 2].map((a) => (t[o + a]! + t[o + 6 + a]! + t[o + 12 + a]!) / 3), nn = N[i]!;
+      e = inside(c.map((x, a) => x + nn[a]! * 0.002)) && inside(c.map((x, a) => x - nn[a]! * 0.002));
+      sealed.set(i, e);
+    }
+    return e;
+  };
+  /** the same test at the middle of two faces (where they overlap, near enough, when one only partly covers the other) */
+  const between = (i: number, j: number) => {
+    const c = [0, 1, 2].map((a) => (t[i * 18 + a]! + t[i * 18 + 6 + a]! + t[i * 18 + 12 + a]! + t[j * 18 + a]! + t[j * 18 + 6 + a]! + t[j * 18 + 12 + a]!) / 6), nn = N[i]!;
+    return inside(c.map((x, a) => x + nn[a]! * 0.002)) && inside(c.map((x, a) => x - nn[a]! * 0.002));
+  };
   for (const list of planes.values()) {
     if (list.length < 2 || list.length > 3000) continue;
     const nn = N[list[0]!]!, ax = Math.abs(nn[0]) > Math.abs(nn[1]) ? (Math.abs(nn[0]) > Math.abs(nn[2]) ? 0 : 2) : Math.abs(nn[1]) > Math.abs(nn[2]) ? 1 : 2;
     for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
       const i = list[a]!, j = list[b]!;
-      if (hidden[i] || hidden[j] || buried(i) || buried(j) || (nn[1] < -0.99 && Math.abs(t[i * 18 + 1]! - lo[1]!) < 0.002)) continue; // (the underside it stands on)
+      if (hidden[i] || hidden[j] || buried(i) || buried(j) || (Math.abs(nn[1]) > 0.99 && Math.abs(t[i * 18 + 1]! - lo[1]!) < 0.002)) continue; // (the underside it stands on)
       if (key(t[i * 18 + 3]!, t[i * 18 + 4]!, t[i * 18 + 5]!) === key(t[j * 18 + 3]!, t[j * 18 + 4]!, t[j * 18 + 5]!)) continue;
-      if (sep(proj(i, ax), proj(j, ax))) continue;
+      if (sep(proj(i, ax), proj(j, ax)) || enclosed(i) || enclosed(j) || between(i, j)) continue;
       if (near(i, j)) { faint++; continue; }
-      { fights++; if (fightAt.length < 5) fightAt.push(`${hex(t[i * 18 + 3]!, t[i * 18 + 4]!, t[i * 18 + 5]!)} on ${hex(t[j * 18 + 3]!, t[j * 18 + 4]!, t[j * 18 + 5]!)} near (${[0, 1, 2].map((q) => t[i * 18 + q]!.toFixed(2)).join(", ")})`); }
+      { fights++;
+        const pk = [hex(t[i * 18 + 3]!, t[i * 18 + 4]!, t[i * 18 + 5]!), hex(t[j * 18 + 3]!, t[j * 18 + 4]!, t[j * 18 + 5]!)].sort().join(" / ");
+        const g = byPair.get(pk) ?? { n: 0, at: [0, 1, 2].map((q) => +t[i * 18 + q]!.toFixed(2)), normal: N[i]!.map((v) => +v.toFixed(2)) }; g.n++; byPair.set(pk, g);
+        if (fightAt.length < 5) fightAt.push(`${hex(t[i * 18 + 3]!, t[i * 18 + 4]!, t[i * 18 + 5]!)} on ${hex(t[j * 18 + 3]!, t[j * 18 + 4]!, t[j * 18 + 5]!)} near (${[0, 1, 2].map((q) => t[i * 18 + q]!.toFixed(2)).join(", ")})`); }
     }
   }
   if (faint) warnings.push(`${faint} coplanar overlapping pairs in colours a shade apart (faint flicker at most)`);
@@ -135,6 +159,7 @@ function gates(k: Kind, sway: number[][]) {
     kind: k.name, parts: k.parts.length, placed: k.at.length, triangles: n, budget,
     size_m: [0, 1, 2].map((a) => +(hi[a]! - lo[a]!).toFixed(3)), min: lo.map((v) => +v.toFixed(3)), max: hi.map((v) => +v.toFixed(3)),
     palette: [...used.entries()].sort((a, b) => b[1].tris - a[1].tris).map(([h, u]) => `${h} ×${u.tris}`),
+    zfight: Object.fromEntries([...byPair.entries()].sort((a, b) => b[1].n - a[1].n)),
     errors, warnings, pass: errors.length === 0,
   };
 }

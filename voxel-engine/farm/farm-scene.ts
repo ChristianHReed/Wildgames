@@ -505,7 +505,7 @@ export function fenceSegment(): Part[] {
   // 2 m along +x: post at each end, two rails
   const t = new Tris(0.5);
   for (const x of [0, 1.88]) t.box(x, -0.1, -0.06, x + 0.12, 1.1, 0.06, C.wood, C.woodDark);
-  for (const y of [0.4, 0.8]) t.box(0, y, -0.03, 2, y + 0.12, 0.05, C.woodDark);
+  for (const y of [0.4, 0.8]) t.box(0.003, y, -0.03, 1.997, y + 0.12, 0.05, C.woodDark); // (3 mm inside the posts' outer faces: no shared plane)
   return [part(t, false)];
 }
 
