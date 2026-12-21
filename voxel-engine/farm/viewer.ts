@@ -28,6 +28,7 @@ import { COZY } from "./style";
 import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
+import { Coop, type View, type Helper } from "./coop";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 
 type M4 = Float32Array;
@@ -711,6 +712,14 @@ export function start(S0: Scene) {
   /** the scene's gameplay (S.game), started once the page is up; its moving things are drawn as extra meshes */
   let game: Game | null = null;
   const gameDraws: Draw[] = [], gameV: number[] = [];
+  /** the other players' characters (split-screen co-op), each mesh uploaded when it changed */
+  const helperDraws = new Map<Helper, { d: Draw; v: number }>();
+  const helperDraw = (o: Helper) => {
+    let e = helperDraws.get(o);
+    if (!e) { e = { d: makeDraw(new Float32Array(0), []), v: -1 }; helperDraws.set(o, e); }
+    if (e.v !== o.v) { e.v = o.v; setMesh(e.d, o.avatar.mesh); }
+    return e.d;
+  };
   const gameLayers = (dry: boolean) => {
     if (!game) return;
     game.layers.forEach((l, i) => {
@@ -723,16 +732,20 @@ export function start(S0: Scene) {
 
   /** the view ray through a screen point (ndc -1..1, y up), matching the walk camera */
   const FOVY = 1.15;
+  /** player 1's part of the screen (css px from the canvas's top left): all of it, unless the screen is split (farm/coop.ts) */
+  let p1View: View = { seat: 0, helper: null, x: 0, y: 0, w: canvas.clientWidth || innerWidth, h: canvas.clientHeight || innerHeight };
+  /** occlusion queries this frame (off while the screen is split: a query remembers one view) */
+  let occlNow = true;
   const rayDir = (ndc: [number, number]) => {
     const f = player.dir, rl = Math.hypot(f[0]!, f[2]!) || 1, r = [-f[2]! / rl, 0, f[0]! / rl];
     const up = [r[1]! * f[2]! - r[2]! * f[1]!, r[2]! * f[0]! - r[0]! * f[2]!, r[0]! * f[1]! - r[1]! * f[0]!];
-    const th = Math.tan(FOVY / 2), asp = canvas.width / Math.max(1, canvas.height), x = ndc[0] * th * asp, y = ndc[1] * th;
+    const th = Math.tan(FOVY / 2), asp = p1View.w / Math.max(1, p1View.h), x = ndc[0] * th * asp, y = ndc[1] * th;
     const d = [0, 1, 2].map((k) => f[k]! + r[k]! * x + up[k]! * y), l = Math.hypot(d[0]!, d[1]!, d[2]!);
     return d.map((v) => v / l);
   };
   const ndcOf = (e: { clientX: number; clientY: number }): [number, number] => {
-    const b = canvas.getBoundingClientRect();
-    return [((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2];
+    const b = canvas.getBoundingClientRect(), v = p1View;
+    return [((e.clientX - b.left - v.x) / v.w) * 2 - 1, 1 - ((e.clientY - b.top - v.y) / v.h) * 2];
   };
 
   /** where taps are aimed from: the eye, or the third-person camera (the ray then reaches this much further) */
@@ -763,6 +776,7 @@ export function start(S0: Scene) {
     gl.enable(gl.DEPTH_TEST);
     // rings are measured from the player when walking, from the middle of the view in the overview
     lodAt = mode === "walk" ? [player.x, player.z] : [cam.tx, cam.tz];
+    if (coop.split) { const ps = [player, ...coop.others()]; lodAt = [ps.reduce((a, p) => a + p.x, 0) / ps.length, ps.reduce((a, p) => a + p.z, 0) / ps.length]; } // (between everyone)
     updateLod();
     const now = performance.now();
     skyStep();
@@ -777,10 +791,30 @@ export function start(S0: Scene) {
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true);
       shadowDirty = false;
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // one view, or a view for each player at this screen (farm/coop.ts), all from the same shadow map
+    const vs = coop.views(canvas.clientWidth, canvas.clientHeight), k = w / Math.max(1, canvas.clientWidth);
+    p1View = vs[0]!; coop.placeTags(vs);
+    occlNow = occl && vs.length === 1;
+    visible = 0; hiddenCount = 0; culledFar = 0;
+    if (vs.length > 1) { gl.disable(gl.SCISSOR_TEST); gl.viewport(0, 0, w, h); gl.clearColor(0.04, 0.06, 0.07, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); }
+    for (const v of vs) {
+      const x = Math.round(v.x * k), y = Math.round(h - (v.y + v.h) * k), vw = Math.max(1, Math.round(v.w * k)), vh = Math.max(1, Math.round(v.h * k));
+      gl.viewport(x, y, vw, vh); if (vs.length > 1) gl.scissor(x, y, vw, vh);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      drawView(v, vw, vh);
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindVertexArray(null);
+  };
+  /** the world drawn into one view: player 1's (walking or the overview), or another player's camera behind them */
+  const drawView = (v: View, w: number, h: number) => {
+    const isP1 = v.seat === 0, hp = v.helper, walkV = isP1 ? mode === "walk" : true;
     let eye: number[], vp: M4;
-    if (mode === "walk") {
+    if (hp) {
+      eye = hp.camEye; const d = hp.player.dir;
+      vp = mul(persp(FOVY, w / h, 0.05, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
+    } else if (mode === "walk") {
       eye = third ? camEye : player.eye; const d = player.dir;
       vp = mul(persp(FOVY, w / h, 0.05, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else {
@@ -791,13 +825,13 @@ export function start(S0: Scene) {
     const common = (prog: WebGLProgram) => {
       gl.useProgram(prog);
       const U = (n: string) => gl.getUniformLocation(prog, n);
-      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (1 + sky.fog * 2 + sky.rain * 1.5) * (mode === "orbit" ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
+      gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (1 + sky.fog * 2 + sky.rain * 1.5) * (!walkV ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
       gl.uniform1f(U("uDay"), day); gl.uniform1f(U("uDusk"), dusk);
       gl.uniform2f(U("uSeaOff"), Math.round(eye[0]! / SEA_STEP) * SEA_STEP, Math.round(eye[2]! / SEA_STEP) * SEA_STEP);
       gl.uniform1f(U("uSeaT"), seaClock()); gl.uniform1f(U("uSwell"), S.sea ? sky.swell : 0); gl.uniform1f(U("uChop"), S.sea ? sky.chop : 0);
       gl.uniform1f(U("uIce"), sky.ice); gl.uniform1f(U("uSeason"), sky.season); gl.uniform1f(U("uSnow"), sky.snow);
       gl.uniform1f(U("uCloud"), sky.cloud); gl.uniform1f(U("uWet"), sky.rain); gl.uniform1f(U("uWind"), sky.wind); gl.uniform1f(U("uFog"), sky.fog);
-      gl.uniform1f(U("uFar"), mode === "walk" ? viewFar : 1e6); gl.uniform1f(U("uSeaY"), S.waterY); gl.uniform1f(U("uClear"), S.sea ? S.sea.clear ?? 9 : 0);
+      gl.uniform1f(U("uFar"), walkV ? viewFar : 1e6); gl.uniform1f(U("uSeaY"), S.waterY); gl.uniform1f(U("uClear"), S.sea ? S.sea.clear ?? 9 : 0);
       return U;
     };
     // sky first, behind everything
@@ -815,23 +849,23 @@ export function start(S0: Scene) {
     pickLights(eye);
     gl.uniform4fv(U("uLP"), LP); gl.uniform3fv(U("uLB0"), LB0); gl.uniform3fv(U("uLB1"), LB1); gl.uniform1i(U("uNL"), nLights);
     // chunks in view, nearest first: what is drawn first hides what is behind it before its (costly) pixels run
-    visible = 0; hiddenCount = 0; culledFar = 0;
     const list: { d: Draw; k: number }[] = [];
     for (const d of draws.values()) {
       if (!d.count) continue;
       if (!inView(vp, d.box)) { d.hidden = false; continue; } // comes back into view drawn, never missing
       const b = d.box, dx = Math.max(b[0]! - eye[0]!, 0, eye[0]! - b[3]!), dy = Math.max(b[1]! - eye[1]!, 0, eye[1]! - b[4]!), dz = Math.max(b[2]! - eye[2]!, 0, eye[2]! - b[5]!);
       const k = dx * dx + dy * dy + dz * dz;
-      if (mode === "walk" && k > viewFar * viewFar) { d.hidden = false; culledFar++; continue; } // past the view (all haze there)
+      if (walkV && k > viewFar * viewFar) { d.hidden = false; culledFar++; continue; } // past the view (all haze there)
       if (deepCut !== null && eye[1]! > S.waterY && b[4]! < deepCut) { d.hidden = false; culledFar++; continue; } // under deep water, seen from above it: all deep-water colour
-      if (d.q && gl.getQueryParameter(d.q, gl.QUERY_RESULT_AVAILABLE)) { d.hidden = !gl.getQueryParameter(d.q, gl.QUERY_RESULT); d.qq = d.q; d.q = null; }
+      if (!occlNow) d.hidden = false;
+      else if (d.q && gl.getQueryParameter(d.q, gl.QUERY_RESULT_AVAILABLE)) { d.hidden = !gl.getQueryParameter(d.q, gl.QUERY_RESULT); d.qq = d.q; d.q = null; }
       if (k < 1) d.hidden = false; // the eye is in (or right next to) its box
       list.push({ d, k });
     }
     list.sort((a, b) => a.k - b.k);
     for (const { d } of list) {
       if (d.hidden) { hiddenCount++; continue; }
-      const ask = occl && !d.q;
+      const ask = occlNow && !d.q;
       if (ask) { d.q = d.qq ?? gl.createQuery()!; d.qq = null; gl.beginQuery(ANY, d.q); }
       gl.bindVertexArray(d.vao);
       if (d.vox) { gl.enable(gl.CULL_FACE); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.vox, 1); gl.disable(gl.CULL_FACE); }
@@ -839,8 +873,10 @@ export function start(S0: Scene) {
       if (ask) gl.endQuery(ANY);
       visible += d.count / 3;
     }
-    const me = mode === "walk" && third && camD > 0.55 ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
-    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws, ...me]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    const me = (isP1 ? walkV && third && camD > 0.55 : mode === "walk" && third) ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
+    // the other players at this screen (not your own character with your camera right up against its head)
+    const them = coop.split ? coop.helpers.filter((o) => o !== hp || o.camD > 0.55).map(helperDraw) : [];
+    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws, ...me, ...them]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     if (me.length && blobDraw.count) { // the character's soft shadow on the ground (it is not in the sun's shadow map)
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -4);
       gl.bindVertexArray(blobDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, blobDraw.count, 1);
@@ -848,7 +884,7 @@ export function start(S0: Scene) {
     }
     gameLayers(false);
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
-    if (occl && hiddenCount) {
+    if (occlNow && hiddenCount) {
       gl.useProgram(boxProg); gl.uniformMatrix4fv(gl.getUniformLocation(boxProg, "uVP"), false, vp);
       const uLo = gl.getUniformLocation(boxProg, "uLo"), uHi = gl.getUniformLocation(boxProg, "uHi");
       gl.colorMask(false, false, false, false); gl.depthMask(false); gl.bindVertexArray(boxVao);
@@ -884,15 +920,15 @@ export function start(S0: Scene) {
       gl.depthMask(true); gl.disable(gl.BLEND);
       gl.useProgram(main);
     }
-    if (ghostDraw.count && mode === "walk") {
+    if (ghostDraw.count && isP1 && walkV) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       gl.bindVertexArray(ghostDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, ghostDraw.count, 1);
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
     // the tool in hand, over everything (its own depth, so it never pokes into a wall in front of you)
-    if (mode === "walk" && third) { // (the game still learns whether a rod is in hand: the stand-in eye puts it in the character's hand)
+    if (isP1 && walkV && third) { // (the game still learns whether a rod is in hand: the stand-in eye puts it in the character's hand)
       setMesh(rodDraw, game?.held(avatar.rodEye, avatar.rodDir, 0) ?? new Float32Array(0));
-    } else if (mode === "walk" && !riding) {
+    } else if (isP1 && walkV && !riding) {
       const held = game?.held(eye, player.dir, walkBob);
       setMesh(toolDraw, held ?? toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, reach }));
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -1247,10 +1283,18 @@ export function start(S0: Scene) {
   let frames = 0, last = performance.now(), fps = 0, prev = performance.now();
   const loop = () => {
     const t = performance.now(), dt = Math.min(0.05, (t - prev) / 1000); prev = t;
+    // controllers: menus, players joining, player 1's stick and look, everyone else's walk (farm/coop.ts)
+    const pad = coop.frame(dt);
+    if (coop.split && !third) { third = true; refresh(); } // (split, everyone sees their own character)
+    for (const [o, e] of helperDraws) if (!coop.helpers.includes(o)) { gl.deleteBuffer(e.d.vb); gl.deleteVertexArray(e.d.vao); helperDraws.delete(o); }
     if (mode === "walk") {
       inp.fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - stick.dy;
       inp.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + stick.dx;
       inp.jump = keys.has("Space") || jumpHeld; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
+      inp.fwd = Math.max(-1, Math.min(1, inp.fwd + pad.fwd)); inp.right = Math.max(-1, Math.min(1, inp.right + pad.right));
+      inp.jump ||= pad.jump; inp.run ||= pad.run;
+      if (pad.yaw) { if (riding) lookOff += pad.yaw; else player.yaw += pad.yaw; }
+      if (pad.pitch) player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch + pad.pitch));
       if (riding) {
         const b = riding;
         b.control(dt, inp.fwd, inp.right);
@@ -1309,9 +1353,19 @@ export function start(S0: Scene) {
     requestAnimationFrame(loop);
   };
 
+  /** playing together at this screen: split screen and controllers (farm/coop.ts) */
+  const coop = new Coop({
+    world: () => world, player: () => player, game: () => game, scene: () => S, place: () => S.name,
+    p1: (b, down) => {
+      if (b === "use") { if (down && mode === "walk") act([0, 0]); return; }
+      if (b === "menu") { if (down) document.getElementById("g-menu")?.click(); return; }
+      if (b === "cam") { if (down) { third = !third; refresh(); } return; }
+      game?.pad?.(b, down);
+    },
+  });
   refresh();
   render();
-  const api = { world, player, act, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
+  const api = { world, player, act, coop, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
     /** hold the tool at a point of its swing (for screenshots) */
     pose: (t: number) => { swing = { kind: tool, t, ndc: [0, 0], landed: true, held: true }; render(); },
     arrows, inventory, shoot, draw: (on: boolean) => { drawing = on ? { t0: performance.now() } : null; }, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
@@ -1350,6 +1404,7 @@ export function start(S0: Scene) {
       for (const d of bikeDraws) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
       bikes = (S.bikes ?? []).map((b) => new Bike(b)); bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
       player = new Player(world, { ...S.spawn, ...at }); player.yaw = at.yaw; faceYaw = at.yaw; lastPos = [at.x, at.z];
+      coop.rebuild(world); // (everyone playing at this screen comes along)
       Object.assign(cam, { tx: S.orbit.tx, tz: S.orbit.tz, dist: S.orbit.dist });
       api.world = world; api.player = player; arrows.list.length = 0; shadowDirty = true;
       gameV.length = 0; startGame();
@@ -1359,6 +1414,7 @@ export function start(S0: Scene) {
   const startGame = () => {
     game = S.game ? S.game({
       get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
+      together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
       swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
