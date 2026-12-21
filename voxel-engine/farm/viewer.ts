@@ -1573,7 +1573,9 @@ export function start(S0: Scene) {
     if (riding) getOff();
     loading(rowingTo(next.label), () => { // (the rowing screen paints first: the build holds the page)
       for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); if (d.g) { gl.deleteBuffer(d.g.vb); gl.deleteVertexArray(d.g.vao); } }
-      draws = new Map(); game = null; world = null as unknown as World; // (let the last island go before the next is built)
+      game?.dispose?.(); (window as unknown as { __game?: unknown }).__game = null;
+      // (let the last island go before the next is built: a phone has no room for two of them at once)
+      draws = new Map(); game = null; world = null as unknown as World; player = null as unknown as Player; api.world = world; api.player = player;
       S = next; useScene(S);
       floorIx = Math.max(0, FLOORS.indexOf(S.floor ?? FLOORS[0]!));
       world = new World(FLOORS[floorIx]); setTimeout(warm, 500);

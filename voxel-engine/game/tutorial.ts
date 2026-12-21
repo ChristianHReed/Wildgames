@@ -314,6 +314,7 @@ export class Tour {
   private mem: Mem = {};
   private doneT = -1;
   private card: HTMLElement;
+  private off = new AbortController();
   private glowing: Element | null = null;
   private arrowT = 0;
   /** told when the tour starts, moves on or ends (to save, to say something) */
@@ -322,7 +323,7 @@ export class Tour {
   onMenu: () => void = () => {};
 
   constructor(private w: TourWorld) {
-    const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
+    if (!document.getElementById("t-css")) { const st = document.createElement("style"); st.id = "t-css"; st.textContent = CSS; document.head.appendChild(st); }
     const card = (this.card = document.createElement("div")); card.id = "t-card";
     card.innerHTML = `<div class="hd"><span class="ic"></span><span class="ti"></span><span class="n"></span></div><div class="tx"></div>
       <div class="ft"><span class="go"><i></i><span></span></span><span class="sp"></span><button class="skip">Skip step</button><button class="end">End tour</button></div>`;
@@ -336,7 +337,7 @@ export class Tour {
     q.addEventListener("pointerdown", stop);
     q.addEventListener("click", (e) => { stop(e); this.onMenu(); });
     document.body.appendChild(q);
-    addEventListener("resize", () => this.fit());
+    addEventListener("resize", () => this.fit(), { signal: this.off.signal });
 
     const s = this.load(), force = new URLSearchParams(location.search).get("tutorial");
     if (force === "0") return;
@@ -361,6 +362,13 @@ export class Tour {
     a.querySelector(".yes")!.addEventListener("click", () => { a.remove(); this.go(0); });
     a.querySelector(".no")!.addEventListener("click", () => { a.remove(); this.end("Have fun! The tour is in the ☰ menu if you want it later", 3); });
     document.body.appendChild(a);
+  }
+
+  /** sailing away: off the page (the next island's game makes its own tour, which carries on from the saved step) */
+  dispose() {
+    this.off.abort("sailed away"); // (a plain reason: the default one keeps a stack that holds this)
+    for (const id of ["t-card", "g-tour", "t-ask"]) document.getElementById(id)?.remove();
+    this.onSay = this.onMenu = () => {};
   }
 
   /** show step i (from the start, the ❓ menu, or after the last one) */
