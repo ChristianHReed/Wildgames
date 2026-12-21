@@ -164,6 +164,8 @@ class CozyGame implements Game {
   private body = { x: 0, y: 0, z: 0, yaw: 0, t: -1 };
   /** the optional tour for new players (asked on the first visit; ❓ brings it back) */
   private tour: Tour;
+  /** takes this game's page-wide listeners away when you sail on (dispose) */
+  private off = new AbortController();
   private fishWas = "idle";
   private warnedHungry = false;
   /** more going on here (layout.extras): each draws one layer after the game's own */
@@ -285,11 +287,11 @@ class CozyGame implements Game {
     // state written over the new would put your ship and boats back where they were there)
     live = this;
     (window as unknown as { __game?: unknown }).__game = this; // (for tests and screenshots)
-    const keep = () => { if (live === this) this.save(); };
-    addEventListener("pagehide", keep);
-    addEventListener("beforeunload", keep);
-    addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") keep(); });
-    addEventListener("keydown", (e) => { if (live === this && (e.ctrlKey || e.metaKey) && e.code === "KeyS") { e.preventDefault(); this.quickSave(); } });
+    const keep = () => { if (live === this) this.save(); }, signal = this.off.signal;
+    addEventListener("pagehide", keep, { signal });
+    addEventListener("beforeunload", keep, { signal });
+    addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") keep(); }, { signal });
+    addEventListener("keydown", (e) => { if (live === this && (e.ctrlKey || e.metaKey) && e.code === "KeyS") { e.preventDefault(); this.quickSave(); } }, { signal });
     // sailed in from another island: in that boat, under way (your ship, with its hold and hands, if it was her)
     const came = layout.arrive?.();
     if (came && !came.ship && came.spec.id === "rowboat") { // rowed in: this island's own rowboat is the one you came in (not a second one beside it)
@@ -546,6 +548,18 @@ class CozyGame implements Game {
 
 
   // ── frame ──
+  /**
+   * Sailing away (the viewer calls this before it builds the next island): let go of everything on the page that
+   * points back at this game. Otherwise its window listeners, HUD and tour keep the game, and through it the old
+   * island's world, alive: Carthage is ~600 MB, and an iPhone tab with two islands in memory is killed (it reloads).
+   */
+  dispose() {
+    this.off.abort("sailed away"); // (a plain reason: the default one keeps a stack that holds this)
+    this.hud.dispose(); this.tour.dispose();
+    if (live === this) { live = null; sky.skip = null; this.wx.onChange = null; }
+    const w = window as unknown as { __game?: unknown };
+    if (w.__game === this) w.__game = null;
+  }
   update(dt: number, inp: Input): boolean {
     this.time += dt;
     const t = this.time, p = this.who, bag = this.h.inventory;

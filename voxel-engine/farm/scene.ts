@@ -116,6 +116,8 @@ export type GameHost = {
 export type PadAct = "act" | "act2" | "toolNext" | "toolPrev" | "bag" | "save";
 /** a game: called by the viewer every frame and on every tap; draws its own moving things as world meshes */
 export type Game = {
+  /** sailing away to another scene: let go of the page (listeners, HUD) so this game and its world can be freed */
+  dispose?(): void;
   /** before the player moves (walk mode). Return true when the game placed the player itself (riding a boat) */
   update(dt: number, inp: Input): boolean;
   /** a tap or click in walk mode: true when the game used it, so the tool does not act */
