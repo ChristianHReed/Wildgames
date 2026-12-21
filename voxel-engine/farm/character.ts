@@ -19,6 +19,7 @@
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
+import { COZY, chunky } from "./style";
 
 type V3 = [number, number, number];
 type RGB = readonly [number, number, number];
@@ -260,8 +261,8 @@ function spoonModel() {
 type Part = "hips" | "chest" | "head" | "armR" | "foreR" | "armL" | "foreL" | "thighR" | "shinR" | "thighL" | "shinL";
 const PARTS: { n: Part; p: number; at: V3; make: (o: Outfit) => Float32Array }[] = [
   { n: "hips", p: -1, at: [0, 0, 0], make: hipsModel },
-  { n: "chest", p: 0, at: [0, 0.05, 0], make: chestModel },
-  { n: "head", p: 1, at: [0, 0.46, -0.035], make: headModel },
+  { n: "chest", p: 0, at: [0, 0.05, 0], make: (o) => chunky(chestModel(o), 1, 1.06) }, // (and a rounder middle)
+  { n: "head", p: 1, at: [0, 0.46, -0.035], make: (o) => chunky(headModel(o), 1.2) }, // (cozy: a bigger, friendlier head)
   { n: "armR", p: 1, at: [0.225, 0.38, 0.01], make: upperArmModel },
   { n: "foreR", p: 3, at: [0, -0.29, 0], make: forearmModel },
   { n: "armL", p: 1, at: [-0.225, 0.38, 0.01], make: upperArmModel },
@@ -685,7 +686,7 @@ export class Character {
   }
 
   /** the head's top in the world (for a camera to look over) */
-  headTop(place: Affine) { return add(place.t, mv(place.m, this.at("head", [0, 0.2, 0]))); }
+  headTop(place: Affine) { return add(place.t, mv(place.m, this.at("head", [0, COZY ? 0.24 : 0.2, 0]))); }
   /** how many triangles the character is (without what is in its hands) */
   static triangles() { MODELS ??= PARTS.map((p) => p.make({})); return MODELS.reduce((n, m) => n + m.length / 21, 0); }
 }
