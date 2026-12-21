@@ -8,6 +8,7 @@ import type { Boat, BoatSpec, Cargo } from "./boat";
 import type { GameHost } from "../farm/scene";
 import type { Market } from "./economy";
 import type { BoxSpot } from "./storage";
+import type { EstatePlan } from "./estate";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 export type Layout = {
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
@@ -20,6 +21,10 @@ export type Layout = {
    * garden plot for sale, and where the preserving bench goes */
   market?: Market; berth?: { x: number; z: number; yaw: number }; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
+  /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
+  rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number };
+  /** how the home island grows with the house: kitchen wing, plots, stores, dock, moored boats (game/estate.ts) */
+  estate?: EstatePlan;
   /** the olive press's plot (kept flat), and the olive trees to pick (placed as scene kinds; `seed` is plants.ts `olive`'s) */
   press?: Rect;
   olives?: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[];
@@ -33,6 +38,9 @@ export type Layout = {
   boxes?: () => BoxSpot[];
   /** which island of a chain this is (where your ship is moored is saved by it) */
   isle?: string;
+  /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and
+   * the ring's radius (the fair's tables and poles stand round it) */
+  fair?: { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>> };
 };
 
 /** what the game lets an extra see and do */
@@ -53,6 +61,8 @@ export type ExtraCtx = {
   pay(n: number): boolean;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
+  /** the day count and the hour (game/weather.ts) */
+  clock(): { day: number; hour: number };
 };
 export type AnimalTarget = { id: number; kind: "sheep" | "goat" | "hen" | "lamb"; x: number; z: number };
 export type AnimalInteraction = {

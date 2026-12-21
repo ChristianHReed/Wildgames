@@ -19,6 +19,7 @@
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
+import { COZY, chunky } from "./style";
 
 type V3 = [number, number, number];
 type RGB = readonly [number, number, number];
@@ -27,7 +28,7 @@ type M3 = number[];
 /** where the character's own space goes in the world: rotation (column-major 3x3) and origin */
 export type Affine = { m: M3; t: V3 };
 
-export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "sit";
+export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "sit" | "sleep" | "dance";
 export type AvatarState = {
   act: AvatarAct;
   /** placement: the walker's feet and heading (yaw, the walker's convention), or a whole frame (in a boat) */
@@ -260,8 +261,8 @@ function spoonModel() {
 type Part = "hips" | "chest" | "head" | "armR" | "foreR" | "armL" | "foreL" | "thighR" | "shinR" | "thighL" | "shinL";
 const PARTS: { n: Part; p: number; at: V3; make: (o: Outfit) => Float32Array }[] = [
   { n: "hips", p: -1, at: [0, 0, 0], make: hipsModel },
-  { n: "chest", p: 0, at: [0, 0.05, 0], make: chestModel },
-  { n: "head", p: 1, at: [0, 0.46, -0.035], make: headModel },
+  { n: "chest", p: 0, at: [0, 0.05, 0], make: (o) => chunky(chestModel(o), 1, 1.06) }, // (and a rounder middle)
+  { n: "head", p: 1, at: [0, 0.46, -0.035], make: (o) => chunky(headModel(o), 1.2) }, // (cozy: a bigger, friendlier head)
   { n: "armR", p: 1, at: [0.225, 0.38, 0.01], make: upperArmModel },
   { n: "foreR", p: 3, at: [0, -0.29, 0], make: forearmModel },
   { n: "armL", p: 1, at: [-0.225, 0.38, 0.01], make: upperArmModel },
@@ -272,7 +273,7 @@ const PARTS: { n: Part; p: number; at: V3; make: (o: Outfit) => Float32Array }[]
   { n: "shinL", p: 9, at: [0, -0.42, 0], make: shinModel },
 ];
 /** actions that keep the hands busy (no tool shown) */
-const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit"]);
+const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit", "sleep", "dance"]);
 const IX = Object.fromEntries(PARTS.map((p, i) => [p.n, i])) as Record<Part, number>;
 const ARM = 0.29, FORE = 0.285, THIGH = 0.42, SHIN = 0.445; // (the shin to the ball of the foot, for pedals)
 /** how high that point of the shin sits when standing straight (hips 0.95, hip joints 0.90) */
@@ -476,6 +477,23 @@ export class Character {
         p.ik.armR = [0.17, h + 0.14 + 0.005 * br, -0.3]; p.ik.armL = [-0.17, h + 0.14 + 0.005 * br, -0.3];
         break;
       }
+      case "sleep": { // lying on the back in bed (the frame lays the body down): legs out straight, hands folded on the belly, breathing slowly
+        const br = Math.sin(t * 0.9);
+        set("thighR", -0.06, 0, 0.05); set("thighL", -0.06, 0, -0.05); set("shinR", 0); set("shinL", 0);
+        set("chest", 0.04 + 0.02 * br); set("head", 0.25);
+        p.ik.armR = [0.06, 1.12 + 0.01 * br, -0.24]; p.ik.armL = [-0.08, 1.08 + 0.01 * br, -0.24];
+        break;
+      }
+      case "dance": { // a jolly old man's jig: a hop from foot to foot, arms up and swinging, the body swaying with the tune
+        const w = t * 5.2, k = Math.sin(w), up = Math.abs(Math.sin(w));
+        p.root = [k * 0.05, 0.93 + up * 0.06, 0];
+        set("thighR", 0.15 + Math.max(0, k) * 0.7, 0, 0.1); set("shinR", -Math.max(0, k) * 1.1 - 0.05);
+        set("thighL", 0.15 + Math.max(0, -k) * 0.7, 0, -0.1); set("shinL", -Math.max(0, -k) * 1.1 - 0.05);
+        set("chest", -0.04, k * 0.25, k * 0.08); set("hips", 0, -k * 0.2, 0);
+        set("armR", 2.3 + 0.4 * Math.sin(w * 0.5), 0, 0.5 + 0.2 * k); set("foreR", 0.9);
+        set("armL", 2.3 - 0.4 * Math.sin(w * 0.5), 0, -0.5 + 0.2 * k); set("foreL", 0.9);
+        break;
+      }
       case "helm": {
         sit(s.seatY ?? 0.8);
         set("chest", -0.06, 0.25 * Math.sin(t * 0.3) * 0.2);
@@ -668,7 +686,7 @@ export class Character {
   }
 
   /** the head's top in the world (for a camera to look over) */
-  headTop(place: Affine) { return add(place.t, mv(place.m, this.at("head", [0, 0.2, 0]))); }
+  headTop(place: Affine) { return add(place.t, mv(place.m, this.at("head", [0, COZY ? 0.24 : 0.2, 0]))); }
   /** how many triangles the character is (without what is in its hands) */
   static triangles() { MODELS ??= PARTS.map((p) => p.make({})); return MODELS.reduce((n, m) => n + m.length / 21, 0); }
 }

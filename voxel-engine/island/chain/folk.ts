@@ -97,7 +97,7 @@ function personParts(L: Look): Parts {
 }
 
 /** what a hand can hold or a figure carry (own space: in front of the chest, y up) */
-export type Item = "crate" | "basket" | "grapes" | "veg" | "sack" | "barrel" | "sheaf" | "fish" | "jar" | "hoe" | "scythe" | "rod" | "crook" | "net" | "none";
+export type Item = "crate" | "basket" | "grapes" | "veg" | "sack" | "barrel" | "sheaf" | "fish" | "jar" | "hoe" | "scythe" | "rod" | "crook" | "net" | "fiddle" | "none";
 const ITEMS = new Map<Item, number[]>();
 function itemTris(k: Item): number[] {
   const got = ITEMS.get(k); if (got) return got;
@@ -116,12 +116,13 @@ function itemTris(k: Item): number[] {
   else if (k === "rod") { box(o, -0.015, -0.015, -0.3, 0.015, 0.015, 2.6, wood); }
   else if (k === "crook") { box(o, -0.02, -0.02, -0.4, 0.02, 0.02, 1.3, wood); box(o, -0.02, -0.15, 1.25, 0.02, 0.02, 1.32, wood); }
   else if (k === "net") box(o, -0.3, -0.02, -0.25, 0.3, 0.02, 0.25, hx("#b85f36"));
+  else if (k === "fiddle") { box(o, -0.09, -0.03, -0.17, 0.09, 0.03, 0.12, hx("#9a5a2a")); box(o, -0.02, -0.02, 0.12, 0.02, 0.02, 0.34, hx("#2a2018")); box(o, -0.06, 0.03, -0.1, 0.06, 0.035, 0.05, hx("#c9a070")); }
   ITEMS.set(k, o);
   return o;
 }
 
 /** what an islander is doing during a step */
-export type Act = "stand" | "hoe" | "scythe" | "pick" | "weed" | "fish" | "mend" | "tread" | "draw" | "lean" | "talk";
+export type Act = "stand" | "hoe" | "scythe" | "pick" | "weed" | "fish" | "mend" | "tread" | "draw" | "lean" | "talk" | "dance" | "play" | "clap";
 export type Step = {
   /** walk this way first (x z, or x y z where the ground is not the floor: a pier's deck) */
   go?: P[];
@@ -131,6 +132,8 @@ export type Step = {
   carry?: Item; hold?: Item;
   /** walking pace (m/s) */
   pace?: number;
+  /** the walk is a ring dance: a skipping step, arms out to the neighbours' hands */
+  dance?: boolean;
 };
 export type Job = {
   look: Look; steps: Step[]; start?: number;
@@ -303,11 +306,26 @@ export class Folk implements Extra, TalkInteraction {
     // the pose: [shoulder pitch, shoulder roll, elbow] each arm, [hip, knee] each leg, the body's bend, twist and drop
     let aL = [0.1, 0.08, -0.15], aR = [0.1, -0.08, -0.15], lL = [0, 0], lR = [0, 0], bend = 0, twist = 0, drop = 0, headP = 0.05;
     const sw = Math.sin(ph);
-    if (act === "walk") {
+    if (act === "walk" && s.dance) { // the ring dance: a skip on every step, arms out sideways holding hands, a sway
+      lL = [sw * 0.4 + Math.max(0, -sw) * 0.5, Math.max(0, -sw) * 1.1 + 0.1]; lR = [-sw * 0.4 + Math.max(0, sw) * 0.5, Math.max(0, sw) * 1.1 + 0.1];
+      aL = [-0.25, -1.15 + 0.1 * sw, -0.15]; aR = [-0.25, 1.15 + 0.1 * sw, -0.15];
+      drop = Math.abs(Math.sin(ph)) * 0.07; twist = 0.15 * sw; headP = 0.15;
+    } else if (act === "walk") {
       lL = [sw * 0.5, Math.max(0, -sw) * 0.7 + 0.1]; lR = [-sw * 0.5, Math.max(0, sw) * 0.7 + 0.1];
       aL = [-sw * 0.4, 0.08, -0.25]; aR = [sw * 0.4, -0.08, -0.25];
       drop = -Math.abs(Math.cos(ph)) * 0.03;
       if (hold === "crook") aR = [-0.5, -0.1, -0.6];
+    } else if (act === "dance") { // dancing on the spot: a hop from foot to foot, arms up, a turn now and then
+      const k = Math.sin(t * 5);
+      lL = [Math.max(0, k) * 0.8, Math.max(0, k) * 1.2]; lR = [Math.max(0, -k) * 0.8, Math.max(0, -k) * 1.2];
+      aL = [-2.6 + 0.3 * k, 0.4, -0.3]; aR = [-2.6 - 0.3 * k, -0.4, -0.3]; drop = Math.abs(k) * 0.05; twist = 0.3 * k; headP = 0.2;
+    } else if (act === "play") { // a fiddle under the chin, the bow arm sawing
+      const k = Math.sin(t * 6);
+      aL = [-1.3, 0.55, -1.4]; aR = [-1.1, -0.2 + 0.35 * k, -1.2 + 0.25 * k]; headP = -0.15; twist = 0.08 * k;
+      lL = [0.05, 0.05 + Math.max(0, Math.sin(t * 3)) * 0.2];
+    } else if (act === "clap") { // clapping along to the music, bobbing at the knees
+      const k = Math.sin(t * 10);
+      aL = [-1.2, 0.35 - 0.25 * k, -1.1]; aR = [-1.2, -0.35 + 0.25 * k, -1.1]; drop = -Math.abs(Math.sin(t * 5)) * 0.03; headP = 0.1;
     } else if (act === "hoe") {
       const k = (t * 0.9) % 1, up = k < 0.55 ? k / 0.55 : 1 - (k - 0.55) / 0.45;
       bend = 0.25 + 0.15 * (1 - up); aL = [-0.6 - 1.6 * up, 0.2, -0.4]; aR = [-0.5 - 1.6 * up, -0.2, -0.3]; lL = [0.3, 0.3]; lR = [-0.2, 0.15];
@@ -362,6 +380,7 @@ export class Folk implements Extra, TalkInteraction {
       else if (tool === "crook") this.emit(itemTris("crook"), { m: mm(root.m, rx(-1.45)), t: hand.t });
       else this.emit(itemTris(tool), { m: hand.m, t: hand.t } as F, true);
     }
+    if (act === "play") this.emit(itemTris("fiddle"), child(torso, [-0.12, 0.45, 0.2], mm(ry(0.5), rx(-0.2))));
     if (act === "pick" && !p.walking) this.emit(itemTris(s.carry === "veg" ? "veg" : "grapes"), child(eL, [0, -0.3, 0.12], I3()));
     if (act === "fish") { // the line, from the rod's tip down to the water
       const tip = [hand0(eR)[0] + Math.sin(p.yaw) * 2.3, eR.t[1] + 1.2, hand0(eR)[2] + Math.cos(p.yaw) * 2.3], end = [tip[0]! + Math.sin(p.yaw) * 1.5, -0.05, tip[2]! + Math.cos(p.yaw) * 1.5];

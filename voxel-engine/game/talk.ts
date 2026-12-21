@@ -14,7 +14,7 @@ import type { Market } from "./economy";
 import { PRICES, PRESERVED } from "./economy";
 
 /** what an answer does when it doesn't lead to another line */
-export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close";
+export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance";
 export type Choice = { label: string; next?: string; act?: TalkAct };
 export type Node = { text: string; choices: Choice[] };
 export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
@@ -29,6 +29,10 @@ export type TalkCtx = {
   bag: Record<string, number>;
   /** 0..1, 0 = midnight (for "good morning") */
   day?: number;
+  /** the next festival, told as news (game/festivals.ts) */
+  soon?: string;
+  /** the festival on here now: what the judge and the stall keeper say (game/game.ts festTalk) */
+  fest?: { name: string; icon: string; dancing: boolean; contest: null | { name: string; open: boolean; over: boolean; entered: boolean; fee: number; hours: string; rule: string; score: string; place: string; done: boolean } };
 };
 
 /** someone you can talk to (an Extra lists them: Folk, the market tellers) */
@@ -168,7 +172,7 @@ export function tellerTalk(c: TalkCtx): Talk {
 
 // ───────────────────────── islanders ─────────────────────────
 /** what someone is busy with, as the game's folk see it */
-export type Busy = "fish" | "mend" | "hoe" | "scythe" | "pick" | "weed" | "tread" | "draw" | "lean" | "carry" | "talk" | "stand";
+export type Busy = "fish" | "mend" | "hoe" | "scythe" | "pick" | "weed" | "tread" | "draw" | "lean" | "carry" | "talk" | "stand" | "dance" | "play" | "clap";
 const HI: Record<Busy, string[]> = {
   fish: ["Shh, you'll scare them off. …Ah, never mind, they're not biting anyway.", "Quiet day on the water. Want to know a secret?"],
   mend: ["These nets don't mend themselves. Sit a while, if you like.", "Every storm, another hole. Hello there."],
@@ -182,6 +186,9 @@ const HI: Record<Busy, string[]> = {
   carry: ["Heavy load, can't stop long!", "Coming through! Oh, hello."],
   talk: ["Nice to see a new face around here.", "Oh, hello! We were just talking about you, the newcomer."],
   stand: ["Lovely weather for it, isn't it?", "Hello, stranger! New to the islands?"],
+  dance: ["Come on, join the ring! Nobody minds the steps.", "Whew! I'm out of breath. Isn't it grand?"],
+  play: ["Any requests? I know three tunes, and they all sound the same!", "Dance, friend! The fiddle's not for listening."],
+  clap: ["Best night of the year, this.", "Look at them go! Will you dance?"],
 };
 const TIP: Record<Busy, string[]> = {
   fish: ["Look for ripples, a jumping fish and gulls overhead: that's a school. Cast right over it, and tap the circle when the ring meets it.", "A sailboat's better than a rowboat for fishing. The fish come quicker out where she can take you."],
@@ -196,6 +203,9 @@ const TIP: Record<Busy, string[]> = {
   carry: ["Cargo pays better carried in crates. Load them aboard and sail them to a market that wants them.", "If you're stuck, there's a ferry at the berths that'll take you home."],
   talk: ["The market teller knows what sells best. Have a word before you trade.", "Tap your coins at the top to see what you can save for next."],
   stand: ["Doors open with a tap. Most houses don't mind a visitor.", "Bikes are quicker than walking on the roads. Hop on one."],
+  dance: ["Dance once at every festival and you get a keepsake to take home.", "There's a stall at every fair with things you can't buy anywhere else."],
+  play: ["The year goes round: a festival every season, on its last day.", "Sleep in your own bed: you'll wake rested and not get hungry so fast."],
+  clap: ["The fishing contests pay a cup and coins, and they'll mount the winner's fish.", "Shells and sea glass wash up on the beaches every morning. Pretty on a shelf!"],
 };
 
 /** a conversation made from what an islander is doing */
@@ -208,7 +218,7 @@ export function islanderTalk(name: string, busy: Busy, k: number, c: TalkCtx): T
       hi: { text: `${hello(c)}! I'm ${name}. ${pick(HI[busy], k)}`, choices: [{ label: "💡 Any advice?", next: "tip" }, { label: "🗞 What's the news?", next: "news" }, ...shop, { label: "👋 Goodbye", next: "bye" }] },
       tip: { text: pick(TIP[busy], k + 1), choices: [{ label: "💡 Anything else?", next: "tip2" }, { label: "🗞 What's the news?", next: "news" }, { label: "👋 Thanks!", next: "bye" }] },
       tip2: { text: pick(TIP[busy], k), choices: [{ label: "🗞 What's the news?", next: "news" }, { label: "👋 Thanks!", next: "bye" }] },
-      news: { text: pick(news, k), choices: [{ label: "🗞 Anything else?", next: "news2" }, { label: "💡 Any advice?", next: "tip" }, { label: "👋 Goodbye", next: "bye" }] },
+      news: { text: c.soon ?? pick(news, k), choices: [{ label: "🗞 Anything else?", next: "news2" }, { label: "💡 Any advice?", next: "tip" }, { label: "👋 Goodbye", next: "bye" }] },
       news2: { text: pick(news, k + 1), choices: [{ label: "💡 Any advice?", next: "tip" }, { label: "👋 Goodbye", next: "bye" }] },
       market: { text: `${c.market!.name}. Look for the striped awning. ${(TELLERS[c.isle]?.name ?? "The teller")} runs it, and knows what sells.`, choices: [{ label: "👋 Thanks!", next: "bye" }] },
       bye: { text: pick(["Take care now.", "See you around!", "Back to work for me.", "Mind how you go."], k), choices: [{ label: "👋 Bye", act: "close" }] },
@@ -217,9 +227,44 @@ export function islanderTalk(name: string, busy: Busy, k: number, c: TalkCtx): T
 }
 const ROLE: Record<Busy, string> = {
   fish: "Fisher", mend: "Net mender", hoe: "Farmer", scythe: "Harvester", pick: "Picker", weed: "Gardener", tread: "Grape treader",
-  draw: "Water carrier", lean: "Shepherd", carry: "Porter", talk: "Islander", stand: "Islander",
+  draw: "Water carrier", lean: "Shepherd", carry: "Porter", talk: "Islander", stand: "Islander", dance: "Dancer", play: "Fiddler", clap: "Islander",
 };
 const MEN = ["Nikos", "Tomas", "Aurelio", "Yannis", "Pietro", "Matteo", "Corin", "Stavros", "Emil", "Dario"];
 const WOMEN = ["Elena", "Rosa", "Mira", "Sofia", "Lena", "Irini", "Chiara", "Thea"];
 /** a name for the k-th islander (women in skirts and old women get theirs from the second list) */
 export const nameFor = (k: number, woman: boolean, old: boolean) => (old ? "Old " : "") + pick(woman ? WOMEN : MEN, k * 3 + (woman ? 1 : 0));
+
+// ───────────────────────── at a festival ─────────────────────────
+/** the contest's judge, at a table at the fair: the rules, signing up, how it stands, the prizes */
+export function judgeTalk(name: string, c: TalkCtx): Talk {
+  const f = c.fest, k = f?.contest;
+  const bye: Choice = { label: "👋 Goodbye", next: "bye" };
+  if (!f || !k) return { name, role: "Judge", icon: "🧑‍⚖️", start: "hi", nodes: { hi: { text: "The contest's over for this year. Come back next year!", choices: [{ label: "👋 Bye", act: "close" }] } } };
+  const hi = k.done ? `That's the ${k.name} done for this year. ${k.place}`
+    : k.over ? `The ${k.name}'s over! ${k.entered ? k.place : "Next year, sign up early!"}`
+    : k.entered ? `You're fishing the ${k.name}. ${k.score} ${k.place}`
+    : k.open ? `${hello(c)}! The ${k.name} is on till ${k.hours.split("–")[1]}. ${k.rule} Entry's ${k.fee} coins. Fancy it?`
+    : `${hello(c)}! The ${k.name} starts at ${k.hours.split("–")[0]}. ${k.rule}`;
+  const choices: Choice[] = [];
+  if (!k.entered && k.open && !k.done) choices.push({ label: `🎣 Sign me up (${k.fee} 🪙)`, act: "enter" });
+  if (k.entered || k.over) choices.push({ label: "📋 How does it stand?", act: "standings" });
+  choices.push({ label: "🏆 What are the prizes?", next: "prizes" }, bye);
+  return {
+    name, role: `${f.icon} ${k.name} judge`, icon: "🧑‍⚖️", start: "hi",
+    nodes: {
+      hi: { text: hi, choices },
+      prizes: { text: "First: 60 coins, the gold cup, and I'll have your best fish mounted for your wall. Second: 30 and the silver cup. Third: 15 and the bronze. Fish anywhere round the island; I hear about every catch!", choices: choices.filter((x) => x.next !== "prizes") },
+      bye: { text: pick(["Tight lines!", "May the big one bite!", "Good luck, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
+    },
+  };
+}
+/** the fair's stall keeper: things you can only get at this festival */
+export function stallTalk(name: string, c: TalkCtx): Talk {
+  const f = c.fest;
+  return {
+    name, role: f ? `${f.icon} ${f.name} stall` : "Fair stall", icon: "🧺", start: "hi",
+    nodes: {
+      hi: { text: `${hello(c)}! ${f ? `Happy ${f.name}!` : ""} Everything here's made for the festival: you won't find it in any market.${f?.dancing ? " And the dancing's started!" : ""}`, choices: [{ label: "🛍 Show me", act: "fair-shop" }, ...(f?.dancing ? [{ label: "💃 Join the dance", act: "dance" as const }] : []), { label: "👋 Goodbye", act: "close" }] },
+    },
+  };
+}

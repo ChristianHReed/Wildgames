@@ -1,0 +1,14 @@
+/**
+ * The look. "Cozy" (the default) is a soft storybook style: warm pastel light, gentle two-tone shading with
+ * lavender shadows, clean painted surfaces, puffy clouds, bright teal water, a deep blue night, and friendlier
+ * chunky proportions (a bigger head on the characters). ?style=real goes back to the earlier photographic look.
+ * The viewer's shaders choose by `#ifdef COZY`.
+ */
+export const COZY = typeof location === "undefined" || new URLSearchParams(location.search).get("style") !== "real";
+
+/** cozy proportions: a mesh (7 floats a vertex: position, colour, alpha) grown by k about its own origin, wider by w in x and z */
+export function chunky(f: Float32Array, k: number, w = 1) {
+  if (!COZY) return f;
+  for (let i = 0; i < f.length; i += 7) { f[i] = f[i]! * k * w; f[i + 1] = f[i + 1]! * k; f[i + 2] = f[i + 2]! * k * w; }
+  return f;
+}
