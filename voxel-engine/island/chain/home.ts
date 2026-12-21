@@ -15,7 +15,7 @@ import type { Layout } from "../../game/layout";
 import type { EstatePlan } from "../../game/estate";
 import { netRack } from "./props";
 import {
-  G, INNER, Flats, Paths, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
+  G, INNER, Flats, Paths, Placer, KindList, isleScene, seabed, seaColor, q, qu, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
 
 const HALF = 48;
@@ -88,7 +88,7 @@ export function heightAt(x: number, z: number) {
   if (x === lastX && z === lastZ) return lastH;
   let h = natural(x, z);
   if (edge(x, z) > 0.5) h = FLATS.clamp(x, z, h);
-  lastX = x; lastZ = z; lastH = q(h);
+  lastX = x; lastZ = z; lastH = qu(h, 0.1); // (to the 10 cm grid: the smoothed slopes even the steps out)
   return lastH;
 }
 

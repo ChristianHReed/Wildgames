@@ -21,6 +21,8 @@ export type P2 = [number, number];
 
 export const GU = 0.2, WATER_Y = -0.06;
 export const q = (h: number) => Math.round(h / GU) * GU;
+/** a natural ground height to the nearest `u` (the island's own grid): on a 10 cm grid the ground steps 10 cm at a time, which the smoothed slopes even out (farm/world.ts smooth) */
+export const qu = (h: number, u: number) => Math.round(h / u) * u;
 export const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const hash = (i: number, j: number, s: number) => { const v = Math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
 export const r10 = (v: number) => Math.round(v * 10) / 10;

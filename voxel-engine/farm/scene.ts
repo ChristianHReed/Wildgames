@@ -49,6 +49,8 @@ export type Scene = {
     clear?: number };
   /** natural ground drawn with slopes, corners and bevelled cliff tops where it steps (default true) */
   slopes?: boolean;
+  /** the slopes follow a soft average of the ground's height, so one-cell terraces become an even hillside (default true) */
+  smooth?: boolean;
   /** how far out (m) chunks keep full detail before the detail rings start (default 12) */
   detail?: number;
   /** how far (m) the walking view reaches: past it the haze is whole and nothing is drawn (default 320) */

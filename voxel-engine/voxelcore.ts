@@ -250,6 +250,11 @@ export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, al
           if (!ex && side >= 0) {
             const k = inside ? shape.code[(py * nz + pz) * nx + px]! : shape.beyond ? shape.beyond(px, py, pz) : 0;
             if (k && sideLow(k - 1, side)) ex = true;
+          } else if (ex && side >= 0 && py > 0) {
+            // open, but the shaped cube under that cell fills it up to the top along this face (smoothed ground):
+            // hidden
+            const k = inside ? shape.code[((py - 1) * nz + pz) * nx + px]! : shape.beyond ? shape.beyond(px, py - 1, pz) : 0;
+            if (k && cornerOf(k - 1, SIDE_CORNERS[side]![0]) >= 2 * LEVELS && cornerOf(k - 1, SIDE_CORNERS[side]![1]) >= 2 * LEVELS) ex = false;
           }
         }
         if (!ex) continue;
@@ -285,61 +290,137 @@ export function faces(m: Model, boxes: Box[], out: Out, at: Placement = HERE, al
 
 // ── shapes: slopes, corners and bevels ──
 /**
- * A cube can be drawn as a SHAPE instead: its four top corners each stand at full height, half height or down
- * on its bottom. That covers the wedge (a slope: two corners down), the outer corner (three down), the inner
- * corner (one down), the ridge and the saddle (two opposite), a flat cap (all down: a one-cube bump smoothed away)
- * and the bevel (half height: the worn edge of a cliff top). The shape is worked out from the neighbours alone,
- * so it costs no memory per cube, changes by itself when a neighbour is broken or placed, and every cube meeting
- * at a corner agrees on its height (no cracks). Collision, picking and breaking still use the whole cube.
+ * A cube can be drawn as a SHAPE instead: each of its four top corners stands at its own height, in sixteenths
+ * of a cube from its bottom (0) to its top (16), or up to a cube above its top (32) where the ground is smoothed.
  *
- * The rule, for a corner of the top of cube (x, y, z), looking at the four columns around that corner:
+ * Two rules decide the heights, both from the neighbours alone, so a shape costs no memory per cube, changes by
+ * itself when a neighbour is broken or placed, and every cube meeting at a corner agrees on its height (no cracks).
+ * Collision, picking and breaking still use the whole cube.
+ *
+ * Stepped (no `ground` in the rules): looking at the four columns around a corner of the top of cube (x, y, z):
  *  - something solid one layer up in any of them: full height (a slope never digs under a higher neighbour);
  *  - else one of them is open at y but solid at y - 1 (a step of one cube): down on the bottom, a slope;
  *  - else one of them is open at y and y - 1 (a drop of two or more, a cliff) and `bevel`: half height;
  *  - else full height.
- * A code packs the four corners (2 bits each: 0 down, 1 half, 2 full) in the order (x0,z0) (x1,z0) (x1,z1)
- * (x0,z1); all four full (170) is a plain cube.
+ * That gives wedges, corners, ridges, saddles and bevels: one cube steps turned into 45° ramps.
+ *
+ * Smooth (`ground` given): a corner stands at a soft average (binomial weights) of the ground's height in the
+ * columns round it, `reach` columns each way, rounded to sixteenths. A ramp of one-cube terraces becomes one even
+ * slope, and a staircase outline seen from above becomes a curve. It is still held to the cube: never under a
+ * higher neighbour, never below the cube's bottom, and above its top only where `fill` allows (up to one cube),
+ * so a dug hole stays a hole.
+ *
+ * A code packs the four corners (6 bits each) in the order (x0,z0) (x1,z0) (x1,z1) (x0,z1); all four at 16
+ * (CUBE_CODE) is a plain cube.
  */
-export const CUBE_CODE = 170;
+export const LEVELS = 16;
+const FULL_CODE = (h0: number, h1: number, h2: number, h3: number) => h0 | (h1 << 6) | (h2 << 12) | (h3 << 18);
+export const CUBE_CODE = FULL_CODE(16, 16, 16, 16);
+/** corner k's height (0..32, sixteenths of a cube above its bottom) in a shape code */
+export const cornerOf = (code: number, k: number) => (code >> (k * 6)) & 63;
 /** what a shape sampler needs: solid(x, y, z) for any cube (outside a model too), and which solid cubes may be shaped */
 export type ShapeRules = {
   solid: (x: number, y: number, z: number) => boolean;
   can: (x: number, y: number, z: number) => boolean;
-  /** cliff tops get a half-height bevel (default true) */
+  /** cliff tops get a half-height bevel (default true; stepped rule only) */
   bevel?: boolean;
+  /**
+   * Smooth ground: the height of the ground's top in column (x, z), in cubes (a column solid in layers 0..t-1 is
+   * t), or NaN where there is no ground. Given, corners follow a soft average of it instead of the stepped rule.
+   */
+  ground?: (x: number, z: number) => number;
+  /** how many columns each way the average reaches (default 3: six columns across, binomial weights) */
+  reach?: number;
+  /** may the top of cube (x, y, z) be drawn above the cube, up to a whole cube higher (filling a step in)? */
+  fill?: (x: number, y: number, z: number) => boolean;
+  /** the average at grid point (X, Z) worked out ahead (as smoothGround would), for speed */
+  average?: (X: number, Z: number) => number;
+  /** remembers each grid point's average while one model is shaped (a corner is shared by four cubes); keyed by smoothKey */
+  memo?: Map<number, number>;
 };
+/** the key of grid point (X, Z) in ShapeRules.memo */
+export const smoothKey = (X: number, Z: number) => (X + 32768) * 65536 + (Z + 32768);
 /** a model's shaped cubes: code + 1 per cube (0: a plain cube), and the code of a cube just outside it */
-export type Shapes = { code: Uint8Array; beyond?: (x: number, y: number, z: number) => number;
+export type Shapes = { code: Uint32Array; beyond?: (x: number, y: number, z: number) => number;
   /** the colour of each shaped cube (set by shapeCodes) */
   col?: Int32Array };
 /** the side of a shaped cube a face looks into, by the face's axis and side: -x side 0, +x 1, -z 2, +z 3 */
 const SIDE_OF = [1, 0, -1, -1, 3, 2]; // (a face on a cube's + side looks into the - side of the next cube)
 /** a side's two corners (indices into the code) */
 const SIDE_CORNERS = [[0, 3], [1, 2], [0, 1], [3, 2]] as const;
+/** the same two corners seen from the cube across that side */
+const ACROSS = [[1, 2], [0, 3], [3, 2], [0, 1]] as const;
 /** is any corner on that side below full height? */
-const sideLow = (code: number, side: number) => ((code >> (SIDE_CORNERS[side]![0] * 2)) & 3) < 2 || ((code >> (SIDE_CORNERS[side]![1] * 2)) & 3) < 2;
+const sideLow = (code: number, side: number) => cornerOf(code, SIDE_CORNERS[side]![0]) < LEVELS || cornerOf(code, SIDE_CORNERS[side]![1]) < LEVELS;
 const CORNER_XZ = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
+const binomial = (n: number) => { const w = [1]; for (let i = 0; i < n; i++) { w.push(1); for (let j = w.length - 2; j > 0; j--) w[j]! += w[j - 1]!; } return w; };
+const weightsOf = new Map<number, number[]>();
+/** the weights smoothGround averages `reach` columns each way with (2·reach of them, binomial) */
+export function smoothWeights(reach = 3) {
+  let w = weightsOf.get(reach);
+  if (!w) { w = binomial(2 * reach - 1); weightsOf.set(reach, w); }
+  return w;
+}
 
-/** the height (0 down, 1 half, 2 full) of the top corner at grid point (X, Z) of a cube in layer y */
+/** the stepped height (0, 8 or 16) of the top corner at grid point (X, Z) of a cube in layer y */
 function cornerLevel(r: ShapeRules, X: number, y: number, Z: number) {
-  let lvl = 2;
+  let lvl = LEVELS;
   for (let n = 0; n < 4; n++) {
     const x = X - 1 + (n & 1), z = Z - 1 + (n >> 1);
-    if (r.solid(x, y + 1, z)) return 2;
-    if (!r.solid(x, y, z)) lvl = Math.min(lvl, r.solid(x, y - 1, z) ? 0 : r.bevel === false ? 2 : 1);
+    if (r.solid(x, y + 1, z)) return LEVELS;
+    if (!r.solid(x, y, z)) lvl = Math.min(lvl, r.solid(x, y - 1, z) ? 0 : r.bevel === false ? LEVELS : LEVELS / 2);
   }
   return lvl;
+}
+/** the soft average of the ground's height round grid point (X, Z), in cubes (NaN with no ground near) */
+export function smoothGround(r: ShapeRules, X: number, Z: number) {
+  const key = r.memo ? smoothKey(X, Z) : 0, hit = r.memo?.get(key);
+  if (hit !== undefined) return hit;
+  const R = r.reach ?? 3, w = smoothWeights(R);
+  let sum = 0, wt = 0;
+  for (let j = 0; j < 2 * R; j++) for (let i = 0; i < 2 * R; i++) {
+    const t = r.ground!(X - R + i, Z - R + j);
+    if (t !== t) continue;
+    const k = w[i]! * w[j]!;
+    sum += t * k; wt += k;
+  }
+  const S = wt ? sum / wt : NaN;
+  r.memo?.set(key, S);
+  return S;
+}
+/**
+ * The smooth height (0..32) of the top corner at grid point (X, Z) of cube (x, y, z). Every smoothed column at
+ * the corner gets the same height where it can: not below any of their tops less one cube (or a plain cube
+ * under a top would stick out of the slope next door), not above any of their tops (plus a cube where it may
+ * fill). Where no height fits them all (a cliff), each keeps to its own cube and the sides show.
+ */
+function smoothLevel(r: ShapeRules, X: number, y: number, Z: number, fill: boolean) {
+  const S = r.average ? r.average(X, Z) : smoothGround(r, X, Z);
+  if (S !== S) return LEVELS;
+  let A = -Infinity, B = Infinity, lo = y;
+  for (let n = 0; n < 4; n++) {
+    const cx = X - 1 + (n & 1), cz = Z - 1 + (n >> 1);
+    if (r.solid(cx, y + 1, cz)) lo = y + 1; // (never dig under something higher)
+    const t = r.ground!(cx, cz);
+    if (t !== t || t < 1 || r.solid(cx, t, cz) || !r.can(cx, t - 1, cz)) continue; // (its top is not smoothed)
+    A = Math.max(A, t - 1); B = Math.min(B, r.fill && r.fill(cx, t - 1, cz) ? t + 1 : t);
+  }
+  const V = A <= B ? Math.min(B, Math.max(A, S)) : S;
+  return Math.max(Math.round((lo - y) * LEVELS), Math.min(fill ? 2 * LEVELS : LEVELS, Math.round((V - y) * LEVELS)));
 }
 /** the shape code of cube (x, y, z), or CUBE_CODE when it is drawn as a plain cube (or is not one that may be shaped) */
 export function shapeAt(r: ShapeRules, x: number, y: number, z: number) {
   if (!r.solid(x, y, z) || r.solid(x, y + 1, z) || !r.can(x, y, z)) return CUBE_CODE;
   let code = 0;
-  for (let k = 0; k < 4; k++) code |= cornerLevel(r, x + CORNER_XZ[k]![0], y, z + CORNER_XZ[k]![1]) << (k * 2);
+  if (r.ground) {
+    const fill = !!r.fill && r.fill(x, y, z);
+    for (let k = 0; k < 4; k++) code |= smoothLevel(r, x + CORNER_XZ[k]![0], y, z + CORNER_XZ[k]![1], fill) << (k * 6);
+  } else for (let k = 0; k < 4; k++) code |= cornerLevel(r, x + CORNER_XZ[k]![0], y, z + CORNER_XZ[k]![1]) << (k * 6);
   return code;
 }
 /** the shapes of a model's cubes: only the tops of its boxes are looked at (a shaped cube always has air above) */
 export function shapeCodes(m: Model, boxes: Box[], r: ShapeRules): Shapes & { n: number } {
-  const { nx, ny, nz } = m, code = new Uint8Array(nx * ny * nz);
+  const { nx, ny, nz } = m, code = new Uint32Array(nx * ny * nz);
   let n = 0, col: Int32Array | undefined;
   for (const b of boxes) {
     const y = b.y1 - 1;
@@ -354,11 +435,12 @@ export function shapeCodes(m: Model, boxes: Box[], r: ShapeRules): Shapes & { n:
   return { code, n, col };
 }
 /**
- * Mesh the shaped cubes (their top, and their sides open to the air), counter-clockwise from outside, in the
- * cube's colour. Faces of plain cubes come from `faces` given the same shapes; together they close up.
+ * Mesh the shaped cubes (their top, and their sides where they stand above what is next to them), counter-
+ * clockwise from outside, in the cube's colour. Faces of plain cubes come from `faces` given the same shapes;
+ * together they close up.
  */
 export function shapeFaces(m: Model, sh: Shapes, solid: (x: number, y: number, z: number) => boolean, out: Out, at: Placement = HERE, alpha = 1, steps = 7) {
-  const { nx, ny, nz, u } = m, sc = at.scale ?? 1, c = Math.cos(at.yaw), sn = Math.sin(at.yaw), code = sh.code;
+  const { nx, ny, nz, u } = m, sc = at.scale ?? 1, c = Math.cos(at.yaw), sn = Math.sin(at.yaw), code = sh.code, L = LEVELS;
   const P = new Float32Array(15), topDone = new Uint8Array(code.length); // (P: a polygon's corners, placed in the world)
   const put = (i: number, X: number, Y: number, Z: number) => {
     const lx = (m.ox + X * u) * sc, lz = (m.oz + Z * u) * sc;
@@ -375,37 +457,71 @@ export function shapeFaces(m: Model, sh: Shapes, solid: (x: number, y: number, z
     out.ensure(21);
     for (const v of [a, b, d]) out.vert(P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!, r, g, bl, alpha);
   };
+  // the code (+ 1, 0 for none) of the cube next door, inside the model or past its edge
+  const codeAt = (x: number, y: number, z: number) => x >= 0 && z >= 0 && y >= 0 && x < nx && z < nz && y < ny ? code[(y * nz + z) * nx + x]! : sh.beyond ? sh.beyond(x, y, z) : 0;
   for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
     const k0 = code[(y * nz + z) * nx + x]!;
     if (!k0) continue;
-    const k = k0 - 1, h = [k & 3, (k >> 2) & 3, (k >> 4) & 3, (k >> 6) & 3];
+    const k = k0 - 1, h = [cornerOf(k, 0), cornerOf(k, 1), cornerOf(k, 2), cornerOf(k, 3)];
     const [r, g, bl] = decode(sh.col![(y * nz + z) * nx + x]!, steps);
-    // top: two triangles, split along the diagonal whose ends are level (the higher such one), so a slope is one
-    // plane and a corner a flat part and a sloped part. A shape that is the same all along x (or z) is merged with
-    // the same shapes of the same colour next to it in that row: a long even slope is two triangles
+    // top: two triangles. Split along the diagonal whose ends are level (the higher such one), so a stepped slope
+    // is one plane and a corner a flat part and a sloped part; else along the diagonal that bends the least. A
+    // shape that is the same all along x (or z) is merged with the same shapes of the same colour next to it in
+    // that row: a long even slope is two triangles
     const i0 = (y * nz + z) * nx + x;
     if (!topDone[i0]) {
+      // (a flat cell, or one sloped evenly, carries on in a cell next to it whose top lies in the same plane: an
+      // even slope or flat is one quad however many cells long, along x, or else along z)
       let x1 = x + 1, z1 = z + 1;
-      const same = (j: number) => code[j] === k0 && sh.col![j] === sh.col![i0] && !topDone[j];
-      if (h[0] === h[1] && h[3] === h[2]) { while (x1 < nx && same(i0 + x1 - x)) topDone[i0 + x1 - x] = 1, x1++; }
-      else if (h[0] === h[3] && h[1] === h[2]) { while (z1 < nz && same(i0 + (z1 - z) * nx)) topDone[i0 + (z1 - z) * nx] = 1, z1++; }
-      const xs = [x, x1, x1, x], zs = [z, z, z1, z1];
-      for (let i = 0; i < 4; i++) put(i, xs[i]!, y + h[i]! / 2, zs[i]!);
-      const d02 = h[0] === h[2], d13 = h[1] === h[3];
-      const use13 = d13 && (!d02 || h[1]! >= h[0]!);
+      const gx = h[1]! - h[0]!, gz = h[3]! - h[0]!;
+      const plane = (j: number, n: number, ax: boolean) => {
+        const kj = code[j]!;
+        if (!kj || topDone[j] || sh.col![j] !== sh.col![i0]) return false;
+        const a = cornerOf(kj - 1, 0), b = cornerOf(kj - 1, 1), d = cornerOf(kj - 1, 2), e = cornerOf(kj - 1, 3);
+        return b - a === gx && e - a === gz && a + d === b + e && a === h[0]! + (ax ? gx : gz) * n;
+      };
+      if (h[0]! + h[2]! === h[1]! + h[3]!) {
+        while (x1 < nx && plane(i0 + x1 - x, x1 - x, true)) topDone[i0 + x1 - x] = 1, x1++;
+        if (x1 === x + 1) while (z1 < nz && plane(i0 + (z1 - z) * nx, z1 - z, false)) topDone[i0 + (z1 - z) * nx] = 1, z1++;
+      }
+      const xs = [x, x1, x1, x], zs = [z, z, z1, z1], nX = x1 - x, nZ = z1 - z;
+      const hs = [h[0]!, h[0]! + gx * nX, h[0]! + gx * nX + gz * nZ, h[0]! + gz * nZ];
+      if (nX === 1 && nZ === 1) hs[2] = h[2]!;
+      for (let i = 0; i < 4; i++) put(i, xs[i]!, y + hs[i]! / L, zs[i]!);
+      const d02 = hs[0] === hs[2], d13 = hs[1] === hs[3];
+      const use13 = d13 || d02 ? d13 && (!d02 || hs[1]! >= hs[0]!) : Math.abs(hs[1]! - hs[3]!) < Math.abs(hs[0]! - hs[2]!);
       if (use13) { tri(0, 1, 3, 0, 1, 0, r, g, bl); tri(1, 2, 3, 0, 1, 0, r, g, bl); }
       else { tri(0, 1, 2, 0, 1, 0, r, g, bl); tri(0, 2, 3, 0, 1, 0, r, g, bl); }
     }
-    // sides open to the air: from the bottom up to the corners (a triangle where one corner is down)
+    // sides: the part that stands above what is next door. Next door open: from this cube's bottom up. Next door a
+    // cube with air over it: from its top (or its shaped top) up, so only a filled-in top shows a side there
     for (let s = 0; s < 4; s++) {
       const [ca, cb] = SIDE_CORNERS[s]!, ha = h[ca]!, hb = h[cb]!;
       if (!ha && !hb) continue;
       const dx = s === 0 ? -1 : s === 1 ? 1 : 0, dz = s === 2 ? -1 : s === 3 ? 1 : 0;
-      if (solid(x + dx, y, z + dz)) continue;
+      let ba = 0, bb = 0;
+      if (solid(x + dx, y, z + dz)) {
+        if (solid(x + dx, y + 1, z + dz)) continue;
+        const kn = codeAt(x + dx, y, z + dz);
+        if (kn) { ba = cornerOf(kn - 1, ACROSS[s]![0]); bb = cornerOf(kn - 1, ACROSS[s]![1]); } else ba = bb = L;
+      } else {
+        // next door a layer lower: its top may be filled up into this layer (smoothed ground), hiding this side's foot
+        const kn = codeAt(x + dx, y - 1, z + dz);
+        if (kn) { ba = Math.max(0, cornerOf(kn - 1, ACROSS[s]![0]) - L); bb = Math.max(0, cornerOf(kn - 1, ACROSS[s]![1]) - L); }
+      }
+      if (ha <= ba && hb <= bb) continue;
       const ax = x + CORNER_XZ[ca]![0], az = z + CORNER_XZ[ca]![1], bx = x + CORNER_XZ[cb]![0], bz = z + CORNER_XZ[cb]![1];
-      put(0, ax, y, az); put(1, bx, y, bz); put(2, bx, y + hb / 2, bz); put(3, ax, y + ha / 2, az);
-      if (hb) tri(0, 1, 2, dx, 0, dz, r, g, bl);
-      if (ha) tri(0, 2, 3, dx, 0, dz, r, g, bl);
+      if (ha >= ba && hb >= bb) {
+        put(0, ax, y + ba / L, az); put(1, bx, y + bb / L, bz); put(2, bx, y + hb / L, bz); put(3, ax, y + ha / L, az);
+        tri(0, 1, 2, dx, 0, dz, r, g, bl); tri(0, 2, 3, dx, 0, dz, r, g, bl);
+      } else {
+        // crossing: only the end where this cube is higher shows, a triangle up to where the two edges meet
+        const t = (ha - ba) / ((ha - ba) - (hb - bb)), my = (ba + (bb - ba) * t) / L, mx = ax + (bx - ax) * t, mz = az + (bz - az) * t;
+        put(0, mx, y + my, mz);
+        if (ha > ba) { put(1, ax, y + ba / L, az); put(2, ax, y + ha / L, az); }
+        else { put(1, bx, y + bb / L, bz); put(2, bx, y + hb / L, bz); }
+        tri(0, 1, 2, dx, 0, dz, r, g, bl);
+      }
     }
   }
 }
