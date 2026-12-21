@@ -16,7 +16,7 @@ import type { Layout } from "../../game/layout";
 import type { Mooring } from "../island-scene";
 import { fishRack, netRack, crates, CRATE_STACK, chapel } from "./props";
 import {
-  G, INNER, Flats, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, hex, rect, inR, seg, disc, WATER_Y, type RGB, type Rect, type P2,
+  G, INNER, Flats, Placer, KindList, isleScene, streetLamp, seabed, seaColor, q, smooth, noise, hash, hex, rect, inR, seg, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
 
 const HALF = 48, QUAY_Y = 0.6, BASIN = -2.0;
@@ -121,6 +121,15 @@ function kinds() {
   for (const d of [-98, -81, -59, -37, -14, 4]) { const m = d * deg, [x, z] = B(m, BAY.r + 5); (d % 2 ? racks : nets).push({ x, y: QUAY_Y, z, yaw: -m + Math.PI / 2 }); }
   K.add("fish-rack", fishRack(65), racks); K.add("net-rack", netRack(66), nets); K.add("crates", crates(67), doorCargo().cr);
   K.add("bench", bench(), [{ x: B(-48 * deg, BAY.r + 1.4)[0], y: QUAY_Y, z: B(-48 * deg, BAY.r + 1.4)[1], yaw: -(-48 * deg) - Math.PI / 2 }]);
+  // street lamps along the quay's edge (lit at dusk), arms over the quay, and two out along the breakwater
+  const lamps: Placement[] = [];
+  for (const d of [-104, -84, -71, -52, -27, -6, 12]) {
+    const m = d * deg, [x, z] = B(m, BAY.r + 1.0);
+    if (!P.free(x, z, 1)) continue;
+    P.hold(x, z, 1); lamps.push({ x, y: QUAY_Y, z, yaw: Math.atan2(-Math.sin(m), Math.cos(m)) });
+  }
+  for (const i of [1, 2]) { const a = MOLE[i]!, b = MOLE[i + 1]!, x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2; lamps.push({ x, y: natural(x, z), z, yaw: 0 }); }
+  K.add("street-lamp", streetLamp(), lamps);
   // boats: drawn up on the quay, and moored in the bay (those you can take out: game/boat.ts)
   const paint = [hex("#2f6fa8"), hex("#3b7d5c"), hex("#e0b43c"), hex("#c0452f")];
   const ashore: Placement[][] = [[], []];

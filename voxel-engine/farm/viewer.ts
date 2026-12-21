@@ -20,7 +20,7 @@ import type { Scene, Game } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { toolMesh, SWING, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
-import { LAMP, GLASSES, doorsMesh } from "./fittings";
+import { LAMP, GLASSES, doorsMesh, type Light } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
@@ -199,7 +199,7 @@ void main(){
   vW = w; vCol = vec4(aCol.rgb, min(a, 1.0)); gl_Position = uVP * vec4(g, 1.0);
 }`;
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
-const NL = 12;
+const NL = 16;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow; precision mediump sampler3D;
 #define NL ${NL}
@@ -209,7 +209,7 @@ uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uTexel;
 uniform float uSeason; uniform float uSnow;
 uniform sampler3D uAO; uniform vec3 uW0; uniform vec3 uWS; uniform float uAOU;
 // lamps (fittings.ts): position and brightness, and the box each one lights (nothing outside it: no light through walls)
-uniform vec4 uLP[NL]; uniform vec3 uLB0[NL]; uniform vec3 uLB1[NL]; uniform int uNL;
+uniform vec4 uLP[NL]; uniform vec3 uLB0[NL]; uniform vec3 uLB1[NL]; uniform vec3 uLC[NL]; uniform int uNL;
 out vec4 o;
 ${LIB}
 const vec3 LAMP = vec3(${LAMP.map((v) => v.toFixed(5)).join(", ")});
@@ -219,13 +219,9 @@ vec3 lamps(vec3 p, vec3 n) {
     if (i >= uNL) break;
     if (any(lessThan(p, uLB0[i] - 0.03)) || any(greaterThan(p, uLB1[i] + 0.03))) continue;
     vec3 L = uLP[i].xyz - p; float d2 = dot(L, L);
-    s += uLP[i].w * (0.2 + 0.8 * max(dot(n, L * inversesqrt(d2)), 0.0)) / (1.0 + d2 * 0.45);
+    s += uLC[i] * uLP[i].w * (0.2 + 0.8 * max(dot(n, L * inversesqrt(d2)), 0.0)) / (1.0 + d2 * 0.45);
   }
-#ifdef COZY
-  return s * vec3(1.0, 0.68, 0.36) * 1.25; // (a honey glow, a little further-reaching)
-#else
-  return s * vec3(1.0, 0.6, 0.28);
-#endif
+  return s; // (each light's own colour: the lamps' honey glow, a fire's orange, a lantern's white)
 }
 float hash3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float occ(vec3 p) { vec3 t = (p - uW0) / uWS; return texture(uAO, vec3(t.x, t.z, t.y)).r; }
@@ -236,7 +232,9 @@ void main(){
   // each cell gets its own shade, like a texture made of the voxels themselves
   vec3 cell = floor((vW - vec3(uW0.x, 0.0, uW0.z)) / vCell - n * 0.5); // (every grid is aligned to y = 0)
   float h1 = hash3(cell), h2 = hash3(cell + 41.7);
-  vec3 base = pow(vCol.rgb, vec3(2.2));
+  float gmin = min(min(vCol.r, vCol.g), vCol.b); // (a glowing colour: see below)
+  vec3 vc = gmin > 1.5 ? clamp(vCol.rgb - (gmin > 3.5 ? 4.0 : 2.0), 0.0, 1.0) : vCol.rgb;
+  vec3 base = pow(vc, vec3(2.2));
 #ifdef COZY
   // (only a whisper of per-cell grain: clean, painted-looking surfaces)
   base *= mix(0.95 + 0.09 * h1, 1.0, vSmooth);
@@ -265,7 +263,7 @@ void main(){
   // the seasons: what is green (leaves, grass, young crops) turns with the year. Spring a fresh bright green with
   // blossom on the broad-leaved trees, summer as painted, autumn gold and rust, winter bare and brown with snow on
   // whatever faces the open sky. Dark or blue-green needles stay green.
-  vec3 sc = vCol.rgb; float lum = dot(sc, vec3(0.3, 0.55, 0.15)), green = smoothstep(0.02, 0.12, sc.g - max(sc.r, sc.b));
+  vec3 sc = vc; float lum = dot(sc, vec3(0.3, 0.55, 0.15)), green = smoothstep(0.02, 0.12, sc.g - max(sc.r, sc.b));
   float spW = max(0.0, 1.0 - uSeason) + max(0.0, uSeason - 3.0), auW = max(0.0, 1.0 - abs(uSeason - 2.0)), wiW = max(0.0, 1.0 - abs(uSeason - 3.0));
   if (spW + auW + wiW > 0.01) {
     float leafy = vPlant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
@@ -321,6 +319,15 @@ void main(){
   vec3 lit = base * (SUN * ndl * sh + (skyL * skyVis + bounce) * ao * 0.78 * mix(0.06, 1.0, uDay) * (1.0 - 0.3 * uCloud) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
 #endif
   if (all(lessThan(abs(vCol.rgb - LAMP), vec3(0.003)))) lit = vec3(1.0, 0.78, 0.45) * mix(1.4, 2.0, uDay); // lamp glass glows
+  // glowing colours (fittings.ts glow): 2 added to each channel gives off light always (flames), 4 only at night (a
+  // lantern: by day it is plain coloured glass). Bright enough to stay their own colour under the night's blue grade
+  if (gmin > 1.5) {
+    vec3 e = pow(vc, vec3(2.2)) * mix(2.6, 2.2, uDay);
+#ifdef COZY
+    e /= mix(vec3(0.42, 0.5, 0.85), vec3(1.0), uDay);
+#endif
+    lit = gmin > 3.5 ? mix(lit, e, smoothstep(0.75, 0.25, uDay)) : e;
+  }
   o = vec4(toScreen(haze(underwater(lit, vW), vW)), vCol.a);
 }`;
 const SVS = `#version 300 es
@@ -365,11 +372,36 @@ void main(){
   o = vec4(toScreen(c), 1.0);
 }`;
 
+/** glows: a round soft point (a firefly, a lantern's halo), its size in metres, added to what is on screen */
+const GLOW_VS = `#version 300 es
+layout(location=0) in vec4 aP; layout(location=1) in vec4 aC;
+uniform mat4 uVP; uniform float uPx; uniform vec3 uEye; uniform float uHaze;
+out vec4 vC;
+void main(){
+  gl_Position = uVP * vec4(aP.xyz, 1.0);
+  float px = aP.w * uPx / max(gl_Position.w, 0.05);
+  gl_PointSize = clamp(px, 2.0, 160.0);
+  // (a point smaller than its least size is dimmed instead; far ones fade into the haze)
+  float d = length(aP.xyz - uEye);
+  vC = vec4(aC.rgb, aC.a * min(1.0, px * px / 4.0) * exp(-d * 0.012 * uHaze));
+}`;
+const GLOW_FS = `#version 300 es
+precision mediump float;
+in vec4 vC; out vec4 o;
+void main(){
+  vec2 c = gl_PointCoord * 2.0 - 1.0; float r2 = dot(c, c);
+  if (r2 > 1.0) discard;
+  float f = (exp(-r2 * 5.0) - 0.0067) * 0.5 + exp(-r2 * 45.0) * 1.3;
+  o = vec4(vC.rgb * f * vC.a, 0.0); // (alpha 0: added light leaves the canvas's alpha as it was)
+}`;
+
 /** water: ripples, sky reflection by Fresnel, turquoise body you can see the bed through, sun glints */
 const WATER_FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 vW; in vec4 vCol; in float vSmooth;
 uniform sampler2DShadow uShadow; uniform mat4 uLight; uniform float uIce;
+// glowing plankton stirred up (game.seaGlow): x z, strength, radius of each place; their colour
+uniform vec4 uGl[24]; uniform int uGlN; uniform vec3 uGlC;
 out vec4 o;
 ${LIB}
 ${SEA_GLSL}
@@ -417,6 +449,15 @@ void main(){
     col = mix(col, vec3(0.82, 0.88, 0.9) * (0.55 + 0.45 * sh) * mix(0.08, 1.0, uDay), cap);
   }
   float alpha = mix(uClear > 0.0 ? 0.4 : 0.7, 0.96, fres); // (over a sea the bed beneath carries the depth: see underwater())
+  if (sea && uGlN > 0) { // bioluminescence: where the water is stirred, tiny shrimp flash blue, in sparks that come and go
+    float g = 0.0;
+    for (int i = 0; i < 24; i++) { if (i >= uGlN) break; vec2 d = vW.xz - uGl[i].xy; g += uGl[i].z * exp(-dot(d, d) / (uGl[i].w * uGl[i].w)); }
+    if (g > 0.002) {
+      float sp = vnoise(q * 7.0 + t * vec2(1.7, -1.1)) * vnoise(q * 3.1 - t * vec2(0.8, 0.5));
+      float glowA = min(g, 2.0) * (0.12 + 2.0 * smoothstep(0.25, 0.55, sp));
+      col += uGlC * glowA; alpha = min(1.0, alpha + glowA * 0.25);
+    }
+  }
   if (flow > 0.05) { // running water: white streaks that slide down (sides) or along (tops)
     vec2 sq = fn.y < 0.5 ? vec2(dot(vW.xz, fn.zx * vec2(1.0, -1.0)) * 9.0, vW.y * 2.5 + t * 3.5) : q * 6.0 + t * vec2(0.9, 0.6);
     float foam = smoothstep(0.55, 0.9, vnoise(sq) * 0.7 + vnoise(sq * 2.3) * 0.5);
@@ -641,16 +682,45 @@ export function start(S0: Scene) {
   let riding: Bike | null = null, lookOff = 0;
   // night and day: uDay eases toward its goal; the lamps nearest the eye
   let day = q.get("night") === "1" ? 0 : 1, dayGoal = day;
-  const LP = new Float32Array(NL * 4), LB0 = new Float32Array(NL * 3), LB1 = new Float32Array(NL * 3);
+  const LP = new Float32Array(NL * 4), LB0 = new Float32Array(NL * 3), LB1 = new Float32Array(NL * 3), LC = new Float32Array(NL * 3);
+  /** the lamps' own honey glow (a light that names no colour) */
+  const HONEY = COZY ? [1.25, 0.85, 0.45] : [1.0, 0.6, 0.28];
   let nLights = 0;
+  /** the lights this frame: the world's lamps and the game's (fires, lanterns); street lamps only once it is dusk */
+  let frameLights: Light[] = [];
   const pickLights = (eye: number[]) => {
-    const near = world.lights.map((l) => ({ l, d: Math.hypot(l.p[0]! - eye[0]!, l.p[1]! - eye[1]!, l.p[2]! - eye[2]!) })).filter((x) => x.d < 40).sort((a, b) => a.d - b.d).slice(0, NL);
+    const dark = Math.min(1, Math.max(0, (0.8 - day) / 0.55));
+    const near = frameLights.filter((l) => !l.night || dark > 0).map((l) => ({ l, d: Math.hypot(l.p[0]! - eye[0]!, l.p[1]! - eye[1]!, l.p[2]! - eye[2]!) })).filter((x) => x.d < 40).sort((a, b) => a.d - b.d).slice(0, NL);
     nLights = near.length;
     near.forEach(({ l, d }, i) => {
-      LP.set([l.p[0]!, l.p[1]!, l.p[2]!, l.k * Math.min(1, (40 - d) / 10) * (0.55 + 0.45 * (1 - day))], i * 4);
-      LB0.set(l.box.slice(0, 3), i * 3); LB1.set(l.box.slice(3, 6), i * 3);
+      LP.set([l.p[0]!, l.p[1]!, l.p[2]!, l.k * Math.min(1, (40 - d) / 10) * (l.night ? dark : 0.55 + 0.45 * (1 - day))], i * 4);
+      LB0.set(l.box.slice(0, 3), i * 3); LB1.set(l.box.slice(3, 6), i * 3); LC.set(l.rgb ?? HONEY, i * 3);
     });
   };
+  /** soft glowing points (fittings' lamps at night, and the game's: fireflies, lanterns, jellyfish), drawn added over
+   * everything, depth tested so a wall hides them */
+  const glowProg = program(gl, GLOW_VS, GLOW_FS), glowVao = gl.createVertexArray()!, glowBuf = gl.createBuffer()!;
+  gl.bindVertexArray(glowVao); gl.bindBuffer(gl.ARRAY_BUFFER, glowBuf);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+  gl.bindVertexArray(null);
+  let glowN = 0;
+  /** gather this frame's glows (once a frame, for every view) */
+  const gatherGlows = () => {
+    const dark = Math.min(1, Math.max(0, (0.8 - day) / 0.55)), own = game?.glows?.() ?? null, ex = [player.x, player.y + 1.6, player.z];
+    const halos: number[] = [];
+    if (dark > 0) for (const l of world.lights) {
+      if (!l.night || Math.abs(l.p[0]! - ex[0]!) > 70 || Math.abs(l.p[2]! - ex[2]!) > 70) continue; // (the street lamps' halos, the near ones)
+      halos.push(l.p[0]!, l.p[1]!, l.p[2]!, 2.4, 1.0, 0.72, 0.38, 0.85 * dark);
+    }
+    const all = new Float32Array(halos.length + (own?.length ?? 0));
+    all.set(halos); if (own) all.set(own, halos.length);
+    glowN = all.length / 8;
+    gl.bindBuffer(gl.ARRAY_BUFFER, glowBuf); gl.bufferData(gl.ARRAY_BUFFER, all, gl.DYNAMIC_DRAW);
+  };
+  /** the plankton stirred up in the sea (game.seaGlow), for the water pass */
+  const GL = new Float32Array(24 * 4);
+  let glN = 0, glC = [0, 0, 0];
   const SM = 4096, depth = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, depth);
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SM, SM);
@@ -781,6 +851,13 @@ export function start(S0: Scene) {
     updateLod();
     const now = performance.now();
     skyStep();
+    // the lights, glows and stirred-up plankton the game has this frame (the same for every view)
+    const gLights = game?.lights?.();
+    frameLights = gLights?.length ? world.lights.concat(gLights) : world.lights;
+    gatherGlows();
+    const sg = game?.seaGlow?.() ?? null;
+    glN = sg ? Math.min(24, sg.n) : 0;
+    if (sg) { GL.set(sg.pts.subarray(0, glN * 4)); glC = [...sg.rgb]; }
     if (Math.hypot(lodAt[0]! - center[0]!, lodAt[1]! - center[2]!) > 8) shadowDirty = true;
     if (lodMoved && now - shadowT > 400) shadowDirty = true; // new rings cast new shadows, at most a few times a second
     if (shadowDirty) {
@@ -848,7 +925,7 @@ export function start(S0: Scene) {
     gl.uniform3fv(U("uW0"), W0); gl.uniform3fv(U("uWS"), [ax * world.aoU, ay * world.aoU, az * world.aoU]);
     gl.uniform1f(U("uAOU"), world.aoU); gl.uniform1f(U("uCell"), world.u);
     pickLights(eye);
-    gl.uniform4fv(U("uLP"), LP); gl.uniform3fv(U("uLB0"), LB0); gl.uniform3fv(U("uLB1"), LB1); gl.uniform1i(U("uNL"), nLights);
+    gl.uniform4fv(U("uLP"), LP); gl.uniform3fv(U("uLB0"), LB0); gl.uniform3fv(U("uLB1"), LB1); gl.uniform3fv(U("uLC"), LC); gl.uniform1i(U("uNL"), nLights);
     // chunks in view, nearest first: what is drawn first hides what is behind it before its (costly) pixels run
     const list: { d: Draw; k: number }[] = [];
     for (const d of draws.values()) {
@@ -907,6 +984,7 @@ export function start(S0: Scene) {
     if (waterDraw.count || seaDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
+      gl.uniform4fv(W("uGl"), GL); gl.uniform1i(W("uGlN"), glN); gl.uniform3fv(W("uGlC"), glC);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       for (const d of [seaDraw, waterDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.depthMask(true); gl.disable(gl.BLEND);
@@ -918,6 +996,14 @@ export function start(S0: Scene) {
       gl.uniformMatrix4fv(Gl("uVP"), false, vp);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       for (const { d } of list) if (d.g?.count && !d.hidden) { gl.bindVertexArray(d.g.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.g.count, 1); }
+      gl.depthMask(true); gl.disable(gl.BLEND);
+      gl.useProgram(main);
+    }
+    if (glowN) { // glows: added light, soft round points, over everything solid and the water and glass
+      const Gw = common(glowProg);
+      gl.uniformMatrix4fv(Gw("uVP"), false, vp); gl.uniform1f(Gw("uPx"), h / (2 * Math.tan((hp || mode === "walk" ? FOVY : 0.9) / 2)));
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+      gl.bindVertexArray(glowVao); gl.drawArrays(gl.POINTS, 0, glowN);
       gl.depthMask(true); gl.disable(gl.BLEND);
       gl.useProgram(main);
     }

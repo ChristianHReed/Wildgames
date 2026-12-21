@@ -29,6 +29,7 @@ import { medHouse, medChurch, medTower, medFountain, medWindmill, medWarehouse, 
 import { pier, boat, bench, slipSheds, causeway, harbourChain, cargo, CARGO_CRATES, lowWall, outcrop } from "./harbour";
 import { spotsAt, spotsAround } from "../game/storage";
 import { stonePine, cypress, olive, bush, LEAVES } from "./plants";
+import { streetLamp } from "./chain/kit";
 
 type RGB = readonly [number, number, number];
 
@@ -543,6 +544,36 @@ function islandKinds(): Kind[] {
   };
   const disc = (cx: number, cz: number, R: number) => (r: () => number): [number, number] => { const a = r() * Math.PI * 2, d = Math.sqrt(r()) * R; return [cx + Math.cos(a) * d, cz + Math.sin(a) * d]; };
   const anywhere = (r: () => number): [number, number] => [-HALF + r() * HALF * 2, -HALF + r() * HALF * 2];
+
+  // street lamps (lit at dusk): along the trade quays' edges, round the ring street, at the square's corners and
+  // out along the roads near town; kept clear of the cargo, the market stall, the bikes and the berth
+  const lamps: Placement[] = [], { cg, bar } = quayCargo();
+  const keepOff = [...cg, ...bar, MARKET, BERTH, ...(islandScene.bikes ?? [])];
+  const lamp = (x: number, z: number, yaw: number) => {
+    if (!free(x, z, 1.2) || keepOff.some((p) => Math.hypot(p.x - x, p.z - z) < 2.6) || edge(x, z) < 0.5) return;
+    put(lamps, x, z, 1.2, 1, yaw);
+  };
+  for (let z = HC.z + 19; z < MOUTH - 2; z += 13) { lamp(-TW - 0.9, z, Math.PI); lamp(TW + 0.9, z + 6.5, 0); }
+  for (let a = -Math.PI; a < Math.PI; a += Math.PI / 7) {
+    if (offA(a, SOUTH) < OPEN + 0.12) continue;
+    const R = RING_R1 + RING_ST - 0.45;
+    lamp(HC.x + Math.cos(a) * R, HC.z + Math.sin(a) * R, Math.atan2(Math.sin(a), -Math.cos(a)));
+  }
+  for (const [x, z] of [[PLAZA.x0 + 0.9, PLAZA.z0 + 0.9], [PLAZA.x1 - 0.9, PLAZA.z0 + 0.9], [PLAZA.x0 + 0.9, PLAZA.z1 - 0.9], [PLAZA.x1 - 0.9, PLAZA.z1 - 0.9]] as const)
+    lamp(x, z, Math.atan2(-(FOUNT.z - z), FOUNT.x - x));
+  for (const rd of ROADS.slice(0, 4)) {
+    let along = 0;
+    for (let i = 1; i < rd.length && along < 70; i++) {
+      const a = rd[i - 1]!, b = rd[i]!, L = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L;
+      for (let t = 4; t < L && along + t < 70; t += 14) {
+        const sg = (i + Math.round(t)) % 2 ? 1 : -1, x = a[0] + ((b[0] - a[0]) * t) / L + nx * sg * 1.9, z = a[1] + ((b[1] - a[1]) * t) / L + nz * sg * 1.9;
+        if (FLATS.some((f) => inR(x, z, f.r, f.m + 0.6))) continue;
+        lamp(x, z, Math.atan2(nz * sg, -nx * sg));
+      }
+      along += L;
+    }
+  }
+  add("street-lamp", streetLamp(), lamps);
 
   // the lone fir on a headland of the cliff path, a rock outcrop beside it (photo 3)
   const head = CLIFF[Math.floor(CLIFF.length * 0.55)]!, hx = head[0] * 1.04, hz = head[1] * 1.04;

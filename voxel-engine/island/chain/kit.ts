@@ -14,6 +14,7 @@ import { hex, rng, noise, SWAY, smoothKinds, type Kind, type Part } from "../../
 import type { Placement } from "../../voxelcore";
 import type { Scene } from "../../farm/scene";
 import { LEAVES } from "../plants";
+import { lampPost } from "../../farm/fittings";
 
 export type RGB = readonly [number, number, number];
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
@@ -194,6 +195,35 @@ export class Placer {
 }
 export const disc = (cx: number, cz: number, R: number) => (r: () => number): P2 => { const a = r() * Math.PI * 2, d = Math.sqrt(r()) * R; return [cx + Math.cos(a) * d, cz + Math.sin(a) * d]; };
 export const inRect = (R: Rect) => (r: () => number): P2 => [R.x0 + r() * (R.x1 - R.x0), R.z0 + r() * (R.z1 - R.z0)];
+
+/**
+ * Street lamps along paths: one every `every` metres, on alternating sides, standing just off the path's edge with
+ * their arm out over it, where `ok` and the placer has room (they are held in it, so trees keep clear). `skip`: how
+ * far along each line the first stands.
+ */
+export function lampsAlong(lines: { pts: P2[]; w: number }[], P: Placer, every: number, ok: (x: number, z: number) => boolean, skip = every / 2): Placement[] {
+  const out: Placement[] = [];
+  let side = 1;
+  for (const { pts, w } of lines) {
+    let next = skip, run = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!, b = pts[i]!, L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
+      for (; next <= run + L; next += every) {
+        const s = next - run;
+        if (s < 1.2 && i > 1) continue; // (not on a bend)
+        for (const sg of [side, -side]) {
+          const nx = -dz * sg, nz = dx * sg, x = a[0] + dx * s + nx * (w + 0.55), z = a[1] + dz * s + nz * (w + 0.55);
+          if (!ok(x, z) || !P.free(x, z, 1.0)) continue;
+          P.hold(x, z, 1.0); out.push(P.at(x, z, Math.atan2(nz, -nx), 1, -0.02)); side = -sg; break;
+        }
+      }
+      run += L;
+    }
+  }
+  return out;
+}
+/** the street lamp's kind (farm/fittings.ts lampPost: lit at dusk) */
+export function streetLamp(): Part[] { const { t, fit } = lampPost(); return [{ tris: t.a, solid: true, fit }]; }
 
 /** a list of kinds being made: add a kind only if it has placements */
 export class KindList {

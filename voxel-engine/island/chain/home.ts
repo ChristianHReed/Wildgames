@@ -15,7 +15,7 @@ import type { Layout } from "../../game/layout";
 import type { EstatePlan } from "../../game/estate";
 import { netRack } from "./props";
 import {
-  G, INNER, Flats, Paths, Placer, KindList, isleScene, seabed, seaColor, q, qu, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
+  G, INNER, Flats, Paths, Placer, KindList, isleScene, lampsAlong, streetLamp, seabed, seaColor, q, qu, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
 
 const HALF = 48;
@@ -129,6 +129,11 @@ function kinds() {
   P.hold(BEACH.x, BEACH.z, 5); P.hold(BEACH.x - 5, BEACH.z - 5, 2);
   // (the garden plots are fenced by the game, a plot at a time: game/estate.ts)
   for (const r of KEEP) P.hold((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, Math.hypot(r.x1 - r.x0, r.z1 - r.z0) / 2);
+  // street lamps along the tracks (lit at dusk), and one at the jetty's root
+  const lampOk = (x: number, z: number) => edge(x, z) > 1.2 && heightAt(x, z) > 0.3 && !FLATS.on(x, z) && !KEEP.some((r) => inR(x, z, r, 0.4)) && !inR(x, z, GARDEN, 0.6) && !inR(x, z, COOK, 0.6);
+  const lamps = lampsAlong(PATHS.lines, P, 11, lampOk, 5);
+  if (P.free(JETTY.x - 1.2, JETTY.z - 1.6, 1)) { P.hold(JETTY.x - 1.2, JETTY.z - 1.6, 1); lamps.push({ ...P.at(JETTY.x - 1.2, JETTY.z - 1.6), yaw: Math.PI / 2 }); }
+  K.add("street-lamp", streetLamp(), lamps);
   // trees: cypresses by the door, olives round the house, a stone pine on the hill, bushes on the rocks
   const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && heightAt(x, z) > 0.6 && PATHS.dist(x, z) > 0.8 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5) && !inR(x, z, PLOT2, 1.5) && !inR(x, z, COOK, 1.5) && !KEEP.some((r) => inR(x, z, r, 1.2));
   const cyp: Placement[] = [], pin: Placement[] = [], olv: Placement[][] = [[], []], bsh: Placement[][] = [[], []], rocks: Placement[] = [];

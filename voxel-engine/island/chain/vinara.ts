@@ -17,7 +17,7 @@ import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
 import { vineRow, treadVat, crates, CRATE_STACK, VINE_LEAVES } from "./props";
 import {
-  G, INNER, hex, Flats, Paths, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
+  G, INNER, hex, Flats, Paths, Placer, KindList, isleScene, lampsAlong, streetLamp, seabed, seaColor, q, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
 
 const HALF = 80;
@@ -153,6 +153,8 @@ function kinds() {
   for (let x = 52; x > 22; x -= 4) for (const s of [-1, 1]) { const z = 3 + (x - 44) * -0.05 + s * 2.8; if (P.free(x, z, 1.2)) { cyp.push(P.at(x, z, x)); P.hold(x, z, 1.2); } }
   K.add("cypress-a", cypress(81), cyp.filter((_, i) => i % 2 === 0)); K.add("cypress-b", cypress(82, 1.15), cyp.filter((_, i) => i % 2 === 1));
   const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && terrace(x, z) === null && PATHS.dist(x, z) > 1 && !FLATS.on(x, z) && heightAt(x, z) > 0.7;
+  // street lamps up the track from the pier (lit at dusk)
+  K.add("street-lamp", streetLamp(), lampsAlong(PATHS.lines, P, 13, (x, z) => edge(x, z) > 1.5 && terrace(x, z) === null && !FLATS.on(x, z) && heightAt(x, z) > 0.5, 4));
   const olv: Placement[][] = [[], [], []], pin: Placement[][] = [[]], bsh: Placement[][] = [[], []];
   for (let x = GROVE.x - GROVE.r; x <= GROVE.x + GROVE.r; x += 5) for (let z = GROVE.z - GROVE.r; z <= GROVE.z + GROVE.r; z += 5) {
     const jx = x + (hash(x, z, 613) - 0.5) * 1.5, jz = z + (hash(x, z, 614) - 0.5) * 1.5;

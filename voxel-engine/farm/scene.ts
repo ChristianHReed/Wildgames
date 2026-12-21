@@ -5,6 +5,7 @@
  * grid, the kinds of things that stand on it (each a triangle list placed many times), the colours that sway in
  * the wind, and where water is. `useScene` picks the one the next World is built from (the farm if none).
  */
+import type { Light } from "./fittings";
 import type { ToolKind } from "./tools";
 import type { AvatarState } from "./character";
 import type { Placement } from "../voxelcore";
@@ -132,6 +133,14 @@ export type Game = {
   helperTap?(p: Player, dir: number[], tool: string): boolean;
   /** the tools another player can carry (the household's, less the rod: one line in the water at a time) */
   helperTools?(): { id: string; icon: string; name: string }[];
+  /** lights the game carries (a cooking fire, a boat's lanterns), added to the world's lamps (fittings.ts Light) */
+  lights?(): Light[];
+  /** soft glowing points drawn over everything, added (fireflies, the halo round a lantern, a jellyfish's glow):
+   * 8 floats each, x y z, size (m across), r g b (screen colour), strength */
+  glows?(): Float32Array;
+  /** where the sea's glowing plankton is stirred up (a boat's wake, an oar's stroke, a swimmer): 4 floats each,
+   * x z, strength, radius (m); `rgb` the glow's colour (linear) */
+  seaGlow?(): { pts: Float32Array; n: number; rgb: readonly number[] } | null;
   /** what the hand holds instead of the tool (a fishing rod), or null */
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };

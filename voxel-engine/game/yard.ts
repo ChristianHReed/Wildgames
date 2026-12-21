@@ -20,6 +20,7 @@
  *
  * Saved per island in localStorage "cozy-island-yard-1:<isle>" (the save slots copy every "cozy-" key).
  */
+import { glow } from "../farm/fittings";
 import { Tris, hex, rng } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import type { Seat } from "../farm/fittings";
@@ -298,7 +299,7 @@ const C = {
   rose: hex("#d6283c"), hyd: hex("#6f8fe0"), hydP: hex("#e08ab8"), lav: hex("#9a7ad8"), stem: hex("#5a9a3a"),
   tulipR: hex("#e0342c"), tulipY: hex("#f4cf2a"), tulipP: hex("#f08ab8"), sun: hex("#f6c21c"), sunEye: hex("#5a3a1c"), poppy: hex("#e0301e"), daisy: hex("#f7f4ea"), eye: hex("#f0b51e"),
   white: hex("#f1ece0"), whiteD: hex("#d9d2c2"), stone: hex("#a8a094"), stoneB: hex("#958c80"), stoneL: hex("#bcb4a6"), brick: hex("#b8603c"), brickB: hex("#a5522f"),
-  sand: hex("#e8dcc0"), shell: hex("#f4ece0"), wood: hex("#9a6e48"), woodD: hex("#7a5436"), iron: hex("#2f2f33"), lampLit: hex("#ffd27a").map((v) => Math.min(1.7, v * 1.7)) as unknown as RGB,
+  sand: hex("#e8dcc0"), shell: hex("#f4ece0"), wood: hex("#9a6e48"), woodD: hex("#7a5436"), iron: hex("#2f2f33"), lampLit: glow(hex("#ffd27a"), true),
   soil: hex("#4e3722"), geranium: hex("#e0304a"), water: hex("#7ab8c8"), straw: hex("#e0c060"), shirt: hex("#4a6fa8"), hat: hex("#c9a24a"), sack: hex("#d8c8a0"),
 };
 const cache = new Map<string, { s: number[]; l: number[]; k: number[] }>();

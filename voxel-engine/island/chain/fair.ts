@@ -9,6 +9,7 @@
  *
  * The stall keeper and the judge can be talked to (talk.ts stallTalk, judgeTalk); so can everyone else.
  */
+import { glow as litColour } from "../../farm/fittings";
 import type { Extra, ExtraCtx } from "../../game/layout";
 import type { TalkInteraction, Talker } from "../../game/talk";
 import { judgeTalk, stallTalk } from "../../game/talk";
@@ -19,7 +20,7 @@ import { put, K } from "../../game/models";
 import { decorModel, DECOR } from "../../game/decor";
 
 type RGB = readonly [number, number, number];
-const glow = (h: string): RGB => hex(h).map((v) => v * 1.8) as unknown as RGB;
+const glow = (h: string): RGB => litColour(hex(h), true);
 type Where = "stall" | "judge" | "food" | "fiddler";
 export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<Where, readonly [number, number]>> };
 
