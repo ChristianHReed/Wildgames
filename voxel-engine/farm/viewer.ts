@@ -604,6 +604,7 @@ export function start(S0: Scene) {
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
   const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []);
+  const gameGhost = makeDraw(new Float32Array(0), []); let gameGhostV = -1;
   const flyDraw = makeDraw(new Float32Array(0), []), toolDraw = makeDraw(new Float32Array(0), []), arrowDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
   // ── detail by distance: every 25 ft (7.62 m) from the player the voxels get 25% bigger (lod.ts; ?lod=0 turns it off)
@@ -1103,6 +1104,15 @@ export function start(S0: Scene) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       gl.bindVertexArray(ghostDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, ghostDraw.count, 1);
       gl.depthMask(true); gl.disable(gl.BLEND);
+    }
+    const gg = game?.ghost;
+    if (gg && isP1 && walkV) { // the game's own preview (build mode): see-through, over what it would stand in
+      if (gameGhostV !== gg.v) { gameGhostV = gg.v; setMesh(gameGhost, gg.mesh); }
+      if (gameGhost.count) {
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+        gl.bindVertexArray(gameGhost.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, gameGhost.count, 1);
+        gl.depthMask(true); gl.disable(gl.BLEND);
+      }
     }
     // the tool in hand, over everything (its own depth, so it never pokes into a wall in front of you)
     if (isP1 && walkV && third) { // (the game still learns whether a rod is in hand: the stand-in eye puts it in the character's hand)

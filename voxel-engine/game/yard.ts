@@ -91,7 +91,9 @@ export const DAY = 1440;
 const MAX = 220, MAX_TREES = 40;
 
 /** a thing in the yard: what (spec id), where (the middle of its 1 m cell, on the ground), how it faces, grown 0..1, fruit 0..1 */
-export type Thing = { id: string; x: number; y: number; z: number; yaw: number; g: number; f: number; seed: number; shown?: string };
+export type Thing = { id: string; x: number; y: number; z: number; yaw: number; g: number; f: number; seed: number; shown?: string;
+  /** lifted in build mode (game/build.ts): not drawn or solid till it is put down again */
+  hidden?: boolean };
 
 export class Yard {
   things: Thing[] = [];
@@ -133,8 +135,9 @@ export class Yard {
   private build() {
     const out: number[] = [], s = this.season(), cells = new Map<string, Thing>();
     this.solids = []; this.seats = [];
-    for (const t of this.things) cells.set(cellKey(t.x, t.z), t);
-    for (const t of this.things) {
+    const shown = this.things.filter((t) => !t.hidden);
+    for (const t of shown) cells.set(cellKey(t.x, t.z), t);
+    for (const t of shown) {
       const sp = yardOf(t.id); if (!sp) continue;
       if (sp.kind === "path") { pathTile(t, sp.id, (x, z) => this.scene.heightAt(x, z), out); continue; }
       if (sp.kind === "fence") {
@@ -186,6 +189,7 @@ export class Yard {
   under(eye: number[], d: number[], max = 6) {
     let best: Thing | null = null, bt = max;
     for (const t of this.things) {
+      if (t.hidden) continue;
       if (Math.abs(t.x - eye[0]!) > max + 2 || Math.abs(t.z - eye[2]!) > max + 2) continue;
       const sp = yardOf(t.id)!, st = stageOf(t.g), k = sp.kind === "tree" ? [0.35, 0.55, 0.78, 1][st]! : 1;
       const balls: [number, number][] = sp.kind === "tree" ? (t.id === "cypress" ? [[1.2, 0.5], [2.4, 0.55], [3.5, 0.45]] : t.id === "palm" ? [[1.5, 0.35], [3.3, 1.1]] : [[0.8, 0.3], [2.3, 1.25]])
@@ -201,7 +205,7 @@ export class Yard {
   /** fruit ready to pick: within reach of (x, z) */
   ripeNear(x: number, z: number, reach = 1.9) {
     let best: Thing | null = null, bd = reach;
-    for (const t of this.things) { const d = Math.hypot(t.x - x, t.z - z); if (d < bd && ripe(t)) { bd = d; best = t; } }
+    for (const t of this.things) { const d = Math.hypot(t.x - x, t.z - z); if (d < bd && !t.hidden && ripe(t)) { bd = d; best = t; } }
     return best;
   }
   /** pick a tree's or bush's fruit: what and how many */
@@ -216,23 +220,46 @@ export class Yard {
    * may go nearer the water), not steep, not on a floor, quay or boards, not where something already is. Trees want
    * room round them. Returns the spot or why not.
    */
-  canPlace(sp: YardSpec, x: number, z: number, hitY: number, blocked: (x: number, y: number, z: number) => boolean): { x: number; y: number; z: number } | string {
-    if (this.things.length >= MAX) return "Your island is full: dig something up first";
-    if (sp.kind === "tree" && this.things.filter((t) => yardOf(t.id)?.kind === "tree").length >= MAX_TREES) return `That's ${MAX_TREES} trees: dig one up to plant another`;
+  canPlace(sp: YardSpec, x: number, z: number, hitY: number, blocked: (x: number, y: number, z: number) => boolean, moving?: Thing): { x: number; y: number; z: number } | string {
+    if (!moving && this.things.length >= MAX) return "Your island is full: dig something up first";
+    if (!moving && sp.kind === "tree" && this.things.filter((t) => yardOf(t.id)?.kind === "tree").length >= MAX_TREES) return `That's ${MAX_TREES} trees: dig one up to plant another`;
     const cx = Math.floor(x) + 0.5, cz = Math.floor(z) + 0.5, h = this.scene.heightAt(cx, cz);
     if (Math.abs(hitY - h) > 0.35) return sp.kind === "path" ? "Lay paths on open ground" : "Plant in open ground, not on stone or boards";
     if (h < (this.scene.waterY ?? -1e9) + (sp.id === "palm" || sp.kind === "path" ? 0.12 : 0.3)) return "Too near the water here";
     const steep = sp.kind === "path" ? 0.3 : 0.24;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (Math.abs(this.scene.heightAt(cx + dx! * 0.45, cz + dz! * 0.45) - h) > steep) return "Too steep here";
-    if (this.at(cx, cz)) return "Something is there already";
-    if (sp.kind === "tree") for (const t of this.things) if (yardOf(t.id)?.kind === "tree" && Math.abs(t.x - cx) < 1.6 && Math.abs(t.z - cz) < 1.6) return "Too close to another tree: give it a metre's room";
+    const there = this.at(cx, cz);
+    if (there && there !== moving) return "Something is there already";
+    if (sp.kind === "tree") for (const t of this.things) if (t !== moving && yardOf(t.id)?.kind === "tree" && Math.abs(t.x - cx) < 1.6 && Math.abs(t.z - cz) < 1.6) return "Too close to another tree: give it a metre's room";
     if (sp.kind !== "path" && blocked(cx, h + 0.4, cz)) return "Something is in the way";
     return { x: cx, y: h, z: cz };
   }
-  place(sp: YardSpec, at: { x: number; y: number; z: number }, yaw: number, fruit = false) {
-    const t: Thing = { id: sp.id, x: at.x, y: at.y, z: at.z, yaw: Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2), g: sp.grow ? (fruit ? 0 : 0.02) : 1, f: 0, seed: Math.floor(Math.random() * 1e6) };
+  place(sp: YardSpec, at: { x: number; y: number; z: number }, yaw: number, fruit = false, keep?: { seed?: number; g?: number; f?: number }) {
+    const t: Thing = { id: sp.id, x: at.x, y: at.y, z: at.z, yaw: quarter(yaw), g: keep?.g ?? (sp.grow ? (fruit ? 0 : 0.02) : 1), f: keep?.f ?? 0, seed: keep?.seed ?? Math.floor(Math.random() * 1e6) };
     this.things.push(t); this.build(); // (at once: what's solid now, for the next thing put down)
     return t;
+  }
+  /** move a thing to another cell (or turn it where it is), keeping how grown it is and its fruit */
+  move(t: Thing, at: { x: number; y: number; z: number }, yaw: number) {
+    t.x = at.x; t.y = at.y; t.z = at.z; t.yaw = quarter(yaw); t.hidden = false; t.shown = undefined; this.build();
+  }
+  /** hide a thing while build mode carries it (or show it again) */
+  hide(t: Thing, on: boolean) { if (!!t.hidden !== on) { t.hidden = on; this.build(); } }
+  /**
+   * The see-through preview of a thing at (x, z) for build mode: its model as it would look there (a fence joined to
+   * its neighbours, a path following the ground), 7 floats a vertex, every alpha 40 + `see` (smooth, half clear).
+   */
+  ghost(id: string, x: number, z: number, yaw: number, look: { g: number; f: number; seed: number }, see = 0.5): number[] {
+    const sp = yardOf(id), out: number[] = [];
+    if (!sp) return out;
+    const t: Thing = { id, x, y: this.scene.heightAt(x, z), z, yaw: quarter(yaw), ...look };
+    if (sp.kind === "path") pathTile(t, id, (a, b) => this.scene.heightAt(a, b), out);
+    else if (sp.kind === "fence") {
+      const n = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]).filter(([dx, dz]) => { const o = this.at(t.x + dx, t.z + dz); return !!o && !o.hidden && o.id === id; });
+      fence(id, n, t, out);
+    } else emit(model(sp, t, this.season()), t.x, t.y, t.z, t.yaw, out);
+    for (let i = 6; i < out.length; i += 7) out[i] = 40 + see;
+    return out;
   }
   /** dig up / lift a thing: what goes back in your bag */
   lift(t: Thing) {
@@ -263,6 +290,8 @@ export class Yard {
   }
 }
 
+/** a heading snapped to a quarter turn (things in the yard line up with the 1 m grid) */
+const quarter = (yaw: number) => Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2);
 const cellKey = (x: number, z: number) => `${Math.floor(x)},${Math.floor(z)}`;
 /** 0 sapling, 1 small, 2 young, 3 grown */
 const stageOf = (g: number) => (g >= 1 ? 3 : g >= 0.66 ? 2 : g >= 0.33 ? 1 : 0);

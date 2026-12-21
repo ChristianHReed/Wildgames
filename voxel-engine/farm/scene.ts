@@ -125,6 +125,9 @@ export type Game = {
   /** meshes to draw (7 floats a vertex, world space); `v` changes when a mesh has changed. `dry` layers only write
    * depth before the sea is drawn (inside a hull floating on the water) */
   layers: { mesh: Float32Array; v: number; dry?: boolean }[];
+  /** a see-through preview drawn blended over everything solid (build mode's ghost, game/build.ts): 7 floats a vertex,
+   * alpha 40 + how solid it looks (0..1); `v` changes when it has changed */
+  ghost?: { mesh: Float32Array; v: number };
   /** what the player character is doing, given what the viewer sees (walking, swimming, riding, a tool): the game
    * says when it is rowing, sailing, fishing, cooking or pushing the boat, and may place it in a boat's frame */
   avatar?(base: AvatarState): AvatarState;
