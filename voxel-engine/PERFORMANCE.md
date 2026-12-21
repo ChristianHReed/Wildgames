@@ -153,3 +153,26 @@ Measured in Node 22 on the island at 20 cm (scratch script, whole world):
 - **Detail**: full detail now reaches 12 m before the 25 ft rings start (was 0). On the island from a hillside, about 46k triangles in view in third person. `?detail=0` is the old behaviour if a phone struggles.
 - **Not drawn**: chunks past the view distance (320 m, haze whole there) and chunks wholly under deep water seen from above. The HUD counts them ("past the view").
 - **Ring seams**: coarse rings rounded the ground up or down by up to a coarse cell, so a flat sea bed showed every ring edge through clear water. Coarse ground corners are now moved onto the fine ground height. A few hairline cracks are left where rings of different cell sizes meet.
+
+## Phones: graphics quality and Auto (farm/quality.ts)
+Christian's iPhone 11 ran the island at a steady ~14 fps. In headless Chromium the island is limited by its pixels, not its triangles: only ~32k triangles are in view from the home isle, and a quarter of the pixels draws 2.3x faster. So the levers are the resolution and the work each pixel does.
+
+Four shader tiers, picked by `#define`s (`tierDefines`):
+
+| Tier | Shadow taps | Shadow map | AO taps | Cloud octaves | Water ripples | View distance |
+| --- | --- | --- | --- | --- | --- | --- |
+| High | 12 | 4096 | 8 | 5 | 2 octaves + sparkles | 100% |
+| Medium | 8 | 2048 | 4 | 4 | 2 octaves + sparkles | 100% |
+| Low | 4 | 2048 | 4 | 3 | 1 octave | 80% |
+| Lowest | 1 | 1024 | 2 | 3 | 1 octave | 62% |
+
+Auto moves through eight steps (a tier and the most device pixels per CSS pixel: High 2x/1.7x, Medium 1.7x/1.45x, Low 1.45x/1.2x, Lowest 1.0x/0.8x). A phone starts at Medium 1.45x, a tablet at Medium 1.7x, a desktop at High. Every 2 s it checks the frame rate. Under 27 fps, when our own JS is under 3/4 of the frame (otherwise a cheaper picture would not help), it steps down. Over 50 fps for 6 s, it steps up, but not into a step it gave up within the last minute. A resolution step is free; a new tier compiles its programs once. The ☰ menu's Graphics button (and `?quality=auto|high|medium|low|lowest`) fixes a tier instead (saved as localStorage "voxel-gfx-1"). The builder stats line shows the tier, the taps, the pixel ratio and the JS ms a frame.
+
+Measured in headless Chromium (SwiftShader, 414x896 at 2x, home isle start view, median frame): before 983 ms · High 983 ms · Medium 417 ms (2.4x faster) · Low 283 ms (3.5x) · Lowest 117 ms (8.4x). SwiftShader is not a phone GPU, so take these as ratios. If an iPhone 11 scales the same way, Medium lands around 30 fps and Low around 45.
+
+Also changed, on every tier:
+- **No `preserveDrawingBuffer`**: it cost phones a copy of the whole screen every frame. Each view now clears colour and depth, so a tiled GPU starts the frame fresh.
+- **Sky last**: it is drawn after the solid world at the far plane (`LEQUAL`, no depth writes), so its fbm clouds run only where sky shows.
+- **No `discard` in the main shader** except in winter (`BARE`, bare branches). A shader that can discard stops Apple GPUs from skipping hidden pixels.
+- **Shadow pass culled** to the chunks inside the map's 104 m box (it drew the whole world). Redraws while the rings move are spaced 0.4–1.4 s by tier.
+- **Uniform locations cached** per program (`loc`). The stats line (`world.stats()` and a text change that a MutationObserver watches) is updated twice a second, and only while it shows.
