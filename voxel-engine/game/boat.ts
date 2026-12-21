@@ -23,7 +23,6 @@
  */
 import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
-import type { World } from "../farm/world";
 import { roller, put } from "./models";
 import { sky } from "../farm/sky";
 import { seaClock, waveHeight, CHOP_H } from "../farm/sea";
@@ -84,6 +83,24 @@ function below(a: readonly number[], y: number) {
 /** the sail set's steps for each rig (furled, reefed, full) */
 const SET_STEPS = [0, 0.55, 1];
 export const SET_NAME = ["Furled", "Reefed", "Full sail"];
+
+/** what stands in the water or by it and stops a hull: the world, and the dock the game builds (game/game.ts `shore`) */
+export type Shore = { solid(x: number, y: number, z: number): boolean };
+/**
+ * A ship's berth. `edge` is the point on the quay's edge where her gangplank comes ashore: with it, any size of ship
+ * lies clear of the quay, on the side of it that (x, z) is, with her gangway port at that point (`berthFor`). Without,
+ * (x, z) is where her middle goes, whatever her size.
+ */
+export type Berth = { x: number; z: number; yaw: number; edge?: readonly [number, number] };
+/** the gap left between a berthed ship's side and the quay (her fenders) */
+const FENDER = 0.35;
+/** where a boat of this plan (built at size g) lies at a berth */
+export function berthFor(b: Berth, f: HullForm, g = 1) {
+  if (!b.edge) return { x: b.x, z: b.z, yaw: b.yaw };
+  const fx = Math.cos(b.yaw), fz = -Math.sin(b.yaw), side = Math.sign((b.x - b.edge[0]) * -fz + (b.z - b.edge[1]) * fx) || 1;
+  const off = side * (f.B * g + FENDER), along = -((f.port ? (f.port[0] + f.port[1]) / 2 : 0) * g);
+  return { x: b.edge[0] - fz * off + fx * along, z: b.edge[1] + fx * off + fz * along, yaw: b.yaw };
+}
 
 export class Boat {
   x: number; z: number; y: number; yaw: number; pitch = 0; roll = 0;
@@ -325,6 +342,11 @@ export class Boat {
     const dx = x - this.x, dz = z - this.z, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     return [dx * c - dz * s, y - this.y, dx * s + dz * c] as const;
   }
+  /** how far her deck, as drawn (pitched and rolled), is over where it would be if she lay level, at a world point */
+  heaveAt(x: number, y: number, z: number) {
+    const [lx, ly, lz] = this.toLocal(x, y, z), a = this.world(lx, ly, lz), d = this.toLocal(a[0]!, y, a[2]!);
+    return this.world(2 * lx - d[0], ly, 2 * lz - d[2])[1]! - y; // (the plank that is now over that point)
+  }
   /** the boat's own frame → the world (level) */
   fromLocal(lx: number, ly: number, lz: number) {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
@@ -404,12 +426,28 @@ export class Boat {
     for (const [lx, lz] of [[L - 0.15 * this.k, 0], [-L + 0.15 * this.k, 0], [0, 0.9 * B], [0, -0.9 * B], [0.52 * L, 0.62 * B], [0.52 * L, -0.62 * B], [-0.52 * L, 0.62 * B], [-0.52 * L, -0.62 * B]] as const) h = Math.max(h, this.ground(lx, lz));
     return h;
   }
-  /** is anything solid (the pier's piles, the quay) in the hull's way at its waterline? */
-  private blocked(w: World) {
-    const L = this.LH, B = this.form.B * this.g;
+  /** how much of the hull's waterline is in something solid (the pier's deck, the quay), of 8 points round it */
+  private blocked(w: Shore) {
+    const L = this.LH, B = this.form.B * this.g; let n = 0;
     for (const [lx, lz] of [[L, 0], [-L, 0], [0, B], [0, -B], [0.6 * L, 0.75 * B], [0.6 * L, -0.75 * B], [-0.6 * L, 0.75 * B], [-0.6 * L, -0.75 * B]] as const) {
       const [x, z] = this.at(lx, lz);
-      if (w.solid(x, this.scene.waterY + 0.15, z)) return true;
+      if (w.solid(x, this.scene.waterY + 0.15, z)) n++;
+    }
+    return n;
+  }
+  /** is she lying in something: aground, through a pier or a quay, or through another boat? (a save from before the
+   * dock grew, or from before the berths fitted her) */
+  fouled(w: Shore, others: readonly Boat[] = []) {
+    if (!this.afloat) return false;
+    const wy = this.scene.waterY, near = others.filter((o) => o !== this && o.afloat && Math.hypot(o.x - this.x, o.z - this.z) < o.LH + this.LH);
+    for (let i = -10; i <= 10; i++) {
+      const lx = (i / 10) * this.LH * 0.97, half = this.half(lx, 0.3 * this.g);
+      for (const k of [-1, -0.5, 0, 0.5, 1]) {
+        const lz = k * half, [x, z] = this.at(lx, lz);
+        if (Math.abs(k) < 1 && this.scene.heightAt(x, z) > wy - this.draught * 0.5) return true;
+        if (w.solid(x, wy + 0.15, z) || w.solid(x, wy + 0.5, z)) return true;
+        for (const o of near) { const [ox, , oz] = o.toLocal(x, wy, z); if (Math.abs(oz) < o.half(ox, 0.3 * o.g)) return true; }
+      }
     }
     return false;
   }
@@ -448,9 +486,9 @@ export class Boat {
    * Steer it for a frame: `fwd` and `right` from the move stick (−1..1). Rowing: pull and turn. Sailing: haul the
    * sheets in (up) or ease them out (down), steer with the helm. Returns how much it turned (to turn the view with it).
    */
-  drive(dt: number, fwd: number, right: number, w: World, t: number, wind: Wind, others: readonly Boat[] = [], idle = false) {
+  drive(dt: number, fwd: number, right: number, w: Shore, t: number, wind: Wind, others: readonly Boat[] = [], idle = false) {
     if (!this.afloat) return 0;
-    const was = { x: this.x, z: this.z, yaw: this.yaw }, h0 = this.shoal(), lim = this.scene.waterY - this.draught + 0.02, f = this.form;
+    const was = { x: this.x, z: this.z, yaw: this.yaw }, n0 = this.blocked(w), h0 = this.shoal(), lim = this.scene.waterY - this.draught + 0.02, f = this.form;
     let heel = 0;
     // the wind in her own frame
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), wx = wind.x * c - wind.z * s, wz = wind.x * s + wind.z * c;
@@ -511,7 +549,7 @@ export class Boat {
     this.x += fx * this.speed * dt; this.z += fz * this.speed * dt;
     const h1 = this.shoal();
     // it may always move off a shoal, never further onto one; the pier, the quay and other boats stop it
-    if ((h1 > lim && h1 > h0 + 1e-4) || this.blocked(w) || this.touches(others, was.x, was.z)) {
+    if ((h1 > lim && h1 > h0 + 1e-4) || this.blocked(w) > n0 || this.touches(others, was.x, was.z)) {
       Object.assign(this, was);
       if (Math.abs(this.speed) > 0.4) this.bump = 1;
       this.speed *= -0.25; this.turn *= 0.3;
@@ -532,7 +570,7 @@ export class Boat {
     return this.yaw - was.yaw;
   }
   /** no one aboard: it drifts to a stop; the sails flap loose unless furled (the anchor still holds) */
-  drift(dt: number, w: World, t: number, wind: Wind, others: readonly Boat[]) {
+  drift(dt: number, w: Shore, t: number, wind: Wind, others: readonly Boat[]) {
     if (!this.afloat || (!this.stirred && this.pushed === 0)) return;
     this.drive(dt, 0, 0, w, t, wind, others, true);
     this.speed *= Math.exp(-dt * 0.8); this.turn *= Math.exp(-dt * 2);
@@ -782,7 +820,7 @@ export class Boat {
     }
   }
   /** somewhere to step out: land, a pier deck or water shallow enough to wade, within reach of the side */
-  landing(w: World): number[] | null {
+  landing(w: Shore): number[] | null {
     let best: number[] | null = null, bestY = -Infinity;
     const wy = this.scene.waterY, sea = this.scene.sea, B = this.form.B * this.g, r0 = 0.5 + Math.max(this.LH * 0.35, B);
     for (let r = r0; r <= r0 + 2.1 + this.LH * 0.3; r += 0.35) for (let k = 0; k < 20; k++) {

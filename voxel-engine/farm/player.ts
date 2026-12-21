@@ -45,9 +45,15 @@ export class Player {
    * glides down a hill instead of stepping).
    */
   sink = 0;
-  /** where the feet are drawn (the body's y, lowered onto a slope) */
-  get footY() { return this.y - this.sink; }
-  get eye() { return [this.x, this.y + EYE - this.lag - this.sink, this.z]; }
+  /**
+   * How far the deck under the feet is above (or below) where the body stands on it: a boat's deck is solid as if she
+   * lay level, but she is drawn pitching and rolling, so the feet and the eye go up and down with the planks
+   * (set by the game each frame, game/deck.ts; 0 on land).
+   */
+  heave = 0;
+  /** where the feet are drawn (the body's y, lowered onto a slope, on a boat moved with her deck) */
+  get footY() { return this.y - this.sink + this.heave; }
+  get eye() { return [this.x, this.y + EYE - this.lag - this.sink + this.heave, this.z]; }
   get dir() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
   /** inside something solid (after the world changed under the player)? */
   stuck() { return this.hits(this.x, this.y, this.z) || this.feet(this.x, this.y + 0.05, this.z); }
@@ -152,7 +158,7 @@ export class Player {
       else { this.y = ny; if (this.vy < -0.5) this.grounded = false; }
     }
     this.lag = Math.min(this.step, this.lag) * Math.exp(-dt * 14);
-    const want = this.grounded && !vel ? Math.max(-this.w.u, this.y - this.w.surfaceY(this.x, this.y, this.z)) : 0; // (below 0: a filled-in step lifts the feet)
+    const want = this.grounded && !vel && !this.onExtra ? Math.max(-this.w.u, this.y - this.w.surfaceY(this.x, this.y, this.z)) : 0; // (below 0: a filled-in step lifts the feet; a deck or a floor of the game's is flat, and not the grid's)
     this.sink += (want - this.sink) * Math.min(1, dt * 12);
     if (this.y < -10) { this.x = this.spawn.x; this.y = this.spawn.y; this.z = this.spawn.z; this.vy = 0; }
   }

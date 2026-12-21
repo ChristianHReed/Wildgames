@@ -45,7 +45,11 @@ export const COOK: Rect = { x0: HOUSE.x - 8.4, z0: HOUSE.z - 1.9, x1: HOUSE.x - 
 /** the store shed (cottage), the granary (farmhouse) and the cannery (estate), by the track to the jetty */
 const SHED = { x: 17.2, z: 5.6, yaw: Math.PI }, GRANARY = { x: 26.2, z: -3.9, yaw: 0 }, CANNERY = { x: 26.4, z: 7.7, yaw: Math.PI };
 /** the jetty: its root on the east point, running east over deep water */
-const JETTY = { x: 33.5, z: 1.6, len: 7 };
+const JETTY = { x: 33.5, z: 1.6, len: 9.2 };
+/** the pier head the estate adds along the jetty's end, how far south it runs */
+const HEAD = { w: 2.2, z1: 9.4 };
+/** the dock's water: dug out and clear of rocks, so the boats that lie there float */
+const DOCK: Rect = { x0: 34.6, z0: -14, x1: 48, z1: 12 };
 /** the stone quay of the island estate, north of the jetty (a little basin between them), and the ground at its root */
 const QUAY: Rect & { y: number } = { x0: 30.5, z0: -7.4, x1: 40.5, z1: -3.0, y: 0.75 };
 const ROOT: Rect = { x0: 30, z0: -7.6, x1: 34.5, z1: 3.4 };
@@ -59,6 +63,7 @@ function natural(x: number, z: number) {
   if (e < 0) {
     const steep = Math.hypot(x - JETTY.x - 6, z - JETTY.z) < 14 ? 5 : 14 - 8 * rk; // deep water off the jetty
     let h = seabed(e, -2.6, steep);
+    if (inR(x, z, DOCK)) return Math.min(h, -1.3 * smooth(DOCK.x0, DOCK.x0 + 1.6, x));
     if (rk > 0.5 && -e < 5 && noise(x * 0.5, z * 0.5, 311) > 0.66) h = Math.max(h, 0.6 - (-e) * 0.2); // rocks awash
     return h;
   }
@@ -169,7 +174,7 @@ export const homeScene = isleScene({
 const homeBoxes = () => spotsAt("barrel", [{ x: COOK.x1 + 0.9, y: heightAt(COOK.x1 + 0.9, COOK.z1 + 2.0), z: COOK.z1 + 2.0, yaw: 0 }, { x: JETTY.x - 2.2, y: heightAt(JETTY.x - 2.2, JETTY.z + 1.4), z: JETTY.z + 1.4, yaw: 0.7 }]);
 
 /** how the home isle grows with the house (game/estate.ts): the kitchen wing on the house's west wall, the plots in
- * order, the stores by the track, the jetty's T-head and the quay, and the islanders' boats that come to moor there */
+ * order, the stores by the track, the jetty's pier head and the quay, and the islanders' boats that come to moor there */
 const KX = HOUSE.x - 3.255;
 export const ESTATE: EstatePlan = {
   kitchen: { x: KX, z: HOUSE.z },
@@ -178,11 +183,11 @@ export const ESTATE: EstatePlan = {
     { r: PLOT3, level: 2 }, { r: PLOT4, level: 3, crops: ["Wheat", "Wheat", "Wheat"] }, { r: PLOT5, level: 4, crops: ["Tomato", "Wheat", "Onion"] },
   ],
   stores: [{ kind: "shed", at: SHED, level: 2 }, { kind: "granary", at: GRANARY, level: 3 }, { kind: "cannery", at: CANNERY, level: 4 }],
-  dock: { x0: JETTY.x, x1: JETTY.x + JETTY.len, z: JETTY.z, y: 0.55, quay: QUAY },
+  dock: { x0: JETTY.x, x1: JETTY.x + JETTY.len, z: JETTY.z, y: 0.55, head: HEAD, quay: QUAY },
   boats: [
-    { cls: "skiff", at: { x: JETTY.x + 3.2, z: JETTY.z - 2.5, yaw: 0 }, level: 2, paint: "#2a8686" },
-    { cls: "smack", at: { x: JETTY.x + JETTY.len + 3.4, z: JETTY.z - 2.3, yaw: Math.PI / 2 }, level: 3, paint: "#d9a93a" },
-    { cls: "cog", at: { x: QUAY.x0 + 6.0, z: QUAY.z0 - 3.4, yaw: 0 }, level: 4, paint: "#8a3b3b" },
+    { cls: "skiff", at: { x: 38.4, z: -0.6, yaw: 0 }, level: 2, paint: "#2a8686" },
+    { cls: "smack", at: { x: JETTY.x + JETTY.len - HEAD.w - 1.2, z: 6.2, yaw: -Math.PI / 2 }, level: 3, paint: "#d9a93a" },
+    { cls: "cog", at: { x: QUAY.x0 + 6.0, z: QUAY.z0 - 2.0, yaw: 0 }, level: 4, paint: "#8a3b3b" },
   ],
   stations: [
     { at: "oven", x: KX - 7.95, z: HOUSE.z - 0.9, yaw: 0, level: 3 },
@@ -201,7 +206,7 @@ export const HOME_LAYOUT: Layout & { jetty: P2 } = {
   jars: { x: KX - 5.75, z: HOUSE.z + 1.4, yaw: Math.PI / 2 },
   rack: { x: HOUSE.x - 11.2, z: HOUSE.z + 6.3, yaw: 0 }, compost: { x: 3.4, z: -15.6, yaw: 0 },
   home: { x: HOUSE.x, z: HOUSE.z, yaw: 0 },
-  // your ship's berth: alongside the jetty, bow out to sea
-  berth: { x: JETTY.x + 4, z: JETTY.z + 3.4, yaw: 0 },
+  // your ship's berth: along the outer side of the pier head, in deep water, bow north, her gangplank at the jetty's end
+  berth: { x: JETTY.x + JETTY.len + 2.8, z: JETTY.z, yaw: Math.PI / 2, edge: [JETTY.x + JETTY.len, JETTY.z] },
   jetty: [JETTY.x + JETTY.len - 0.6, JETTY.z],
 };

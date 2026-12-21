@@ -4,7 +4,7 @@
  * `yaw` the engine's way: the bow lies along (cos yaw, 0, −sin yaw)). The island scene reserves these places and
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
-import type { Boat, BoatSpec, Cargo } from "./boat";
+import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
 import type { GameHost } from "../farm/scene";
 import type { Market } from "./economy";
 import type { BoxSpot } from "./storage";
@@ -19,7 +19,7 @@ export type Layout = {
   /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
    * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
    * garden plot for sale, and where the preserving bench goes */
-  market?: Market; berth?: { x: number; z: number; yaw: number }; home?: { x: number; z: number; yaw: number };
+  market?: Market; berth?: Berth; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
   rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number };
@@ -55,7 +55,7 @@ export type ExtraCtx = {
   /** your own ship (bought at a market), if any */
   ship(): Boat | null;
   /** put the owned ship and the rowboat back at an island berth */
-  recall(at: { x: number; z: number; yaw: number }): void;
+  recall(at: Berth): void;
   say(text: string, secs: number): void;
   /** the purse */
   coins(): number;

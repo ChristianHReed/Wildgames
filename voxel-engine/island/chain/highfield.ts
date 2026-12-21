@@ -229,7 +229,8 @@ function highfieldBoxes() {
 
 export const HIGHFIELD_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, wheat: WHEAT, boxes: highfieldBoxes,
-  berth: { x: -3, z: 64.5, yaw: 0 },
+  // (across the end of the short pier: alongside the quay her bow lay against that pier; bow west, where the cove is open)
+  berth: { x: 6, z: QUAY.z1 + 8.6, yaw: Math.PI, edge: [6, QUAY.z1 + 5.8] },
   market: { x: MARKET[0], z: MARKET[1], yaw: 0, name: "Highfield quay", prices: { Wheat: 0.7, Flour: 0.8, Bread: 0.9, Tomato: 0.8, Onion: 0.8, Fish: 1.4, "Fish stew": 1.3, preserved: 1.7, "Olive oil": 1.4 } },
 };
 /** where things are, for the islanders (folk.ts) */
