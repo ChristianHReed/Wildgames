@@ -9,7 +9,7 @@ How each asset in the Wildgames voxel engine is made, so new buildings, vehicles
 
 Reference code in `ChristianHReed/Wildgames/voxel-engine/`: `farm/farm-scene.ts` (`Tris` builder, parts, palette `C`, fence, bale), `farm/structures.ts` (house, truck, `cullCovered`), `farm/tools.ts` (`Carver`, tool models, poses), `farm/arrows.ts`, `farm/character.ts` (player character), `farm/world.ts` (`chop`, `mow`, `slash`, `gather`, `cut`). `voxel-engine/ASSET_RULES.md` is the full rules list; keep it updated when a rule changes. Read the code before editing it.
 
-Units metres, y up, hex sRGB colours. Companion skills: **voxel-engine-core** (grid, shells, breaking, LOD, look) and **voxel-nature-and-water** (terrain, plants, wind, water).
+Units metres, y up, hex sRGB colours. Companion skills: **voxel-engine-core** (grid, shells, breaking, LOD, look), **voxel-nature-and-water** (terrain, plants, wind, water), and **voxel-lowpoly-modeling** (the budget → parts → five views → gates procedure for any new model, with `npm run asset`).
 
 ## Authoring format
 

@@ -248,3 +248,4 @@ Target: shader-style voxel renders. Warm sun, soft shadows, AO, big clouds, haze
 8. Breaks: falls whole, breaks on landing, gives a gather resource.
 9. Has a sensible far-distance form (snapped triangles or coarse voxels).
 10. Fits the look: warm sun, soft shadows, natural colour variation, medieval/Mediterranean where it's a building.
+11. Within its triangle budget, built from 4–12 primitive parts with no two parts coplanar (sink ≥ 2 mm or stand ≥ 2 mm proud), and checked from five sides: `npm run asset -- <scene> <kind> --budget N` (or `-- file model.json` for a Blender export) must PASS. Procedure and budgets: skills/voxel-lowpoly-modeling.
