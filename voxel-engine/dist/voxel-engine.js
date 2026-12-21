@@ -676,6 +676,301 @@ var Debris = class {
     return out;
   }
 };
+var EDGE0 = [];
+var EDGE1 = [];
+for (let e = 0; e < 12; e++) {
+  const a = e >> 2, p = e & 1, q2 = e >> 1 & 1, c0 = [0, 0, 0];
+  c0[(a + 1) % 3] = p;
+  c0[(a + 2) % 3] = q2;
+  EDGE0.push(...c0);
+  c0[a] = 1;
+  EDGE1.push(...c0);
+}
+function smoothCells(col, u, origin, dims, o = {}) {
+  const [nx, ny, nz] = dims, [ox, oy, oz] = origin, steps = o.steps ?? 7, alpha = o.alpha ?? 1;
+  const at = (x, y, z) => x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz ? 0 : col[(y * nz + z) * nx + x];
+  const bx = nx + 1, by = ny + 1, bz = nz + 1, vid = new Int32Array(bx * by * bz).fill(-1);
+  const bkey = (x, y, z) => ((y + 1) * bz + (z + 1)) * bx + (x + 1);
+  const pos = [], home = [];
+  const vert = (x, y, z) => {
+    const k = bkey(x, y, z);
+    let v = vid[k];
+    if (v >= 0) return v;
+    v = vid[k] = pos.length / 3;
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for (let e = 0; e < 36; e += 3) {
+      const ax = EDGE0[e], ay = EDGE0[e + 1], az = EDGE0[e + 2], cx = EDGE1[e], cy = EDGE1[e + 1], cz = EDGE1[e + 2];
+      if (!at(x + ax, y + ay, z + az) !== !at(x + cx, y + cy, z + cz)) {
+        sx += (ax + cx) / 2;
+        sy += (ay + cy) / 2;
+        sz += (az + cz) / 2;
+        n++;
+      }
+    }
+    if (!n) {
+      sx = sy = sz = 0.5;
+      n = 1;
+    }
+    pos.push(x + 0.5 + sx / n, y + 0.5 + sy / n, z + 0.5 + sz / n);
+    home.push(x, y, z);
+    return v;
+  };
+  const quads = [], qcol = [], g = [0, 0, 0], ids = [0, 0, 0, 0];
+  for (let y = -1; y < ny; y++) for (let z = -1; z < nz; z++) for (let x = -1; x < nx; x++) {
+    const c = at(x, y, z);
+    for (let a = 0; a < 3; a++) {
+      const n = a === 0 ? at(x + 1, y, z) : a === 1 ? at(x, y + 1, z) : at(x, y, z + 1);
+      if (!c === !n) continue;
+      const b = (a + 1) % 3, cc = (a + 2) % 3;
+      for (let k = 0; k < 4; k++) {
+        g[0] = x;
+        g[1] = y;
+        g[2] = z;
+        g[b] = g[b] - (k === 0 || k === 3 ? 1 : 0);
+        g[cc] = g[cc] - (k < 2 ? 1 : 0);
+        ids[k] = vert(g[0], g[1], g[2]);
+      }
+      if (c) quads.push(ids[0], ids[1], ids[2], ids[3]);
+      else quads.push(ids[3], ids[2], ids[1], ids[0]);
+      qcol.push(c || n);
+    }
+  }
+  const nv = pos.length / 3;
+  const nb = Array.from({ length: nv }, () => []);
+  for (let i = 0; i < quads.length; i += 4) for (let k = 0; k < 4; k++) {
+    const a = quads[i + k], b = quads[i + (k + 1 & 3)];
+    if (!nb[a].includes(b)) nb[a].push(b);
+    if (!nb[b].includes(a)) nb[b].push(a);
+  }
+  const tmp = new Float64Array(nv * 3);
+  for (let it = 0; it < (o.relax ?? 6); it++) {
+    for (let v = 0; v < nv; v++) {
+      const l = nb[v];
+      for (let a = 0; a < 3; a++) {
+        let s = 0;
+        for (const w2 of l) s += pos[w2 * 3 + a];
+        const lo = home[v * 3 + a] + 0.5 + 0.02, hi = lo + 1 - 0.04;
+        tmp[v * 3 + a] = Math.max(lo, Math.min(hi, 0.5 * pos[v * 3 + a] + 0.5 * (l.length ? s / l.length : pos[v * 3 + a])));
+      }
+    }
+    for (let i = 0; i < nv * 3; i++) pos[i] = tmp[i];
+  }
+  const tri = [], tcol = [];
+  const d2 = (a, b) => (pos[a * 3] - pos[b * 3]) ** 2 + (pos[a * 3 + 1] - pos[b * 3 + 1]) ** 2 + (pos[a * 3 + 2] - pos[b * 3 + 2]) ** 2;
+  for (let i = 0, f = 0; i < quads.length; i += 4, f++) {
+    const [a, b, c, d] = [quads[i], quads[i + 1], quads[i + 2], quads[i + 3]];
+    if (d2(a, c) <= d2(b, d)) tri.push(a, b, c, a, c, d);
+    else tri.push(a, b, d, b, c, d);
+    tcol.push(qcol[f], qcol[f]);
+  }
+  const err = o.err ?? 0.3;
+  const keep = err > 0 ? simplify(pos, tri, tcol, err * err, o.border ?? 4) : null;
+  const out = new Float32Array((keep ? keep.length : tcol.length) * 21);
+  let w = 0;
+  const list = keep ?? tcol.map((_, i) => i);
+  for (const t of list) {
+    const [r, g2, b] = decode(tcol[t], steps);
+    for (let k = 0; k < 3; k++) {
+      const v = tri[t * 3 + k];
+      out[w++] = ox + pos[v * 3] * u;
+      out[w++] = oy + pos[v * 3 + 1] * u;
+      out[w++] = oz + pos[v * 3 + 2] * u;
+      out[w++] = r;
+      out[w++] = g2;
+      out[w++] = b;
+      out[w++] = alpha;
+    }
+  }
+  return out;
+}
+function simplify(pos, tri, tcol, maxErr, border) {
+  const nv = pos.length / 3, nt = tcol.length;
+  const Q = new Float64Array(nv * 10), W = new Float64Array(nv), alive = new Uint8Array(nt).fill(1), gone = new Uint8Array(nv), ver = new Uint32Array(nv);
+  const vt = Array.from({ length: nv }, () => []);
+  for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) vt[tri[t * 3 + k]].push(t);
+  const P = (v, a) => pos[v * 3 + a];
+  const normal = (a, b, c, pa) => {
+    const A = pa ?? [P(a, 0), P(a, 1), P(a, 2)];
+    const ux = P(b, 0) - A[0], uy = P(b, 1) - A[1], uz = P(b, 2) - A[2], wx = P(c, 0) - A[0], wy = P(c, 1) - A[1], wz = P(c, 2) - A[2];
+    return [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx];
+  };
+  const addPlane = (v, n, d, w) => {
+    const [a, b, c] = n, q2 = v * 10;
+    const add = [a * a, a * b, a * c, a * d, b * b, b * c, b * d, c * c, c * d, d * d];
+    for (let i = 0; i < 10; i++) Q[q2 + i] = Q[q2 + i] + w * add[i];
+    W[v] = W[v] + w;
+  };
+  const unit = (n) => {
+    const l = Math.hypot(n[0], n[1], n[2]);
+    return l > 1e-12 ? [n[0] / l, n[1] / l, n[2] / l] : null;
+  };
+  for (let t = 0; t < nt; t++) {
+    const a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2], n = unit(normal(a, b, c));
+    if (!n) continue;
+    const d = -(n[0] * P(a, 0) + n[1] * P(a, 1) + n[2] * P(a, 2));
+    for (const v of [a, b, c]) addPlane(v, n, d, 1);
+  }
+  const edgeTris = /* @__PURE__ */ new Map();
+  const ek = (a, b) => a < b ? a * nv + b : b * nv + a;
+  for (let t = 0; t < nt; t++) for (let k = 0; k < 3; k++) {
+    const key = ek(tri[t * 3 + k], tri[t * 3 + (k + 1) % 3]);
+    const l = edgeTris.get(key);
+    if (l) l.push(t);
+    else edgeTris.set(key, [t]);
+  }
+  for (const [key, ts] of edgeTris) {
+    if (ts.length === 2 && tcol[ts[0]] === tcol[ts[1]]) continue;
+    const a = Math.floor(key / nv), b = key % nv, e = [P(b, 0) - P(a, 0), P(b, 1) - P(a, 1), P(b, 2) - P(a, 2)];
+    for (const t of ts) {
+      const fn = unit(normal(tri[t * 3], tri[t * 3 + 1], tri[t * 3 + 2]));
+      if (!fn) continue;
+      const n = unit([e[1] * fn[2] - e[2] * fn[1], e[2] * fn[0] - e[0] * fn[2], e[0] * fn[1] - e[1] * fn[0]]);
+      if (!n) continue;
+      const d = -(n[0] * P(a, 0) + n[1] * P(a, 1) + n[2] * P(a, 2));
+      addPlane(a, n, d, border);
+      addPlane(b, n, d, border);
+    }
+  }
+  const cost = (q2, x, y, z) => q2[0] * x * x + 2 * q2[1] * x * y + 2 * q2[2] * x * z + 2 * q2[3] * x + q2[4] * y * y + 2 * q2[5] * y * z + 2 * q2[6] * y + q2[7] * z * z + 2 * q2[8] * z + q2[9];
+  const qs = new Float64Array(10);
+  let cap = 1024, hn = 0, hc = new Float64Array(cap), hd = new Float64Array(cap * 3), hi = new Int32Array(cap * 4);
+  const swap = (i, j) => {
+    let t = hc[i];
+    hc[i] = hc[j];
+    hc[j] = t;
+    for (let k = 0; k < 3; k++) {
+      t = hd[i * 3 + k];
+      hd[i * 3 + k] = hd[j * 3 + k];
+      hd[j * 3 + k] = t;
+    }
+    for (let k = 0; k < 4; k++) {
+      t = hi[i * 4 + k];
+      hi[i * 4 + k] = hi[j * 4 + k];
+      hi[j * 4 + k] = t;
+    }
+  };
+  const push = (c, a, b, x, y, z) => {
+    if (hn === cap) {
+      cap *= 2;
+      const c2 = new Float64Array(cap);
+      c2.set(hc);
+      hc = c2;
+      const d2 = new Float64Array(cap * 3);
+      d2.set(hd);
+      hd = d2;
+      const i2 = new Int32Array(cap * 4);
+      i2.set(hi);
+      hi = i2;
+    }
+    let i = hn++;
+    hc[i] = c;
+    hd[i * 3] = x;
+    hd[i * 3 + 1] = y;
+    hd[i * 3 + 2] = z;
+    hi[i * 4] = a;
+    hi[i * 4 + 1] = b;
+    hi[i * 4 + 2] = ver[a];
+    hi[i * 4 + 3] = ver[b];
+    while (i > 0) {
+      const p = i - 1 >> 1;
+      if (hc[p] <= hc[i]) break;
+      swap(i, p);
+      i = p;
+    }
+  };
+  const popTop = () => {
+    hn--;
+    swap(0, hn);
+    let i = 0;
+    for (; ; ) {
+      const l = 2 * i + 1, r = l + 1;
+      let m = i;
+      if (l < hn && hc[l] < hc[m]) m = l;
+      if (r < hn && hc[r] < hc[m]) m = r;
+      if (m === i) break;
+      swap(i, m);
+      i = m;
+    }
+    return hn;
+  };
+  const consider = (a, b) => {
+    for (let i = 0; i < 10; i++) qs[i] = Q[a * 10 + i] + Q[b * 10 + i];
+    const wt = W[a] + W[b] || 1;
+    let best = Infinity, bx = 0, by = 0, bz = 0;
+    for (const [x, y, z] of [[P(a, 0), P(a, 1), P(a, 2)], [P(b, 0), P(b, 1), P(b, 2)], [(P(a, 0) + P(b, 0)) / 2, (P(a, 1) + P(b, 1)) / 2, (P(a, 2) + P(b, 2)) / 2]]) {
+      const c = cost(qs, x, y, z) / wt;
+      if (c < best) {
+        best = c;
+        bx = x;
+        by = y;
+        bz = z;
+      }
+    }
+    if (best <= maxErr) push(best, a, b, bx, by, bz);
+  };
+  const ring = (v) => {
+    const s = /* @__PURE__ */ new Set();
+    for (const t of vt[v]) if (alive[t]) for (let k = 0; k < 3; k++) s.add(tri[t * 3 + k]);
+    s.delete(v);
+    return s;
+  };
+  for (const key of edgeTris.keys()) consider(Math.floor(key / nv), key % nv);
+  while (hn) {
+    const e = popTop(), a = hi[e * 4], b = hi[e * 4 + 1];
+    if (gone[a] || gone[b] || ver[a] !== hi[e * 4 + 2] || ver[b] !== hi[e * 4 + 3]) continue;
+    const ra = ring(a), rb = ring(b);
+    let shared = 0;
+    for (const v of ra) if (rb.has(v)) shared++;
+    if (shared !== 2) continue;
+    const np = [hd[e * 3], hd[e * 3 + 1], hd[e * 3 + 2]];
+    let ok = true;
+    for (const v of [a, b]) {
+      for (const t of vt[v]) {
+        if (!alive[t]) continue;
+        const c = [tri[t * 3], tri[t * 3 + 1], tri[t * 3 + 2]];
+        if (c.includes(a) && c.includes(b)) continue;
+        const before = unit(normal(c[0], c[1], c[2]));
+        const save = [P(v, 0), P(v, 1), P(v, 2)];
+        pos[v * 3] = np[0];
+        pos[v * 3 + 1] = np[1];
+        pos[v * 3 + 2] = np[2];
+        const after = unit(normal(c[0], c[1], c[2]));
+        pos[v * 3] = save[0];
+        pos[v * 3 + 1] = save[1];
+        pos[v * 3 + 2] = save[2];
+        if (!before || !after || before[0] * after[0] + before[1] * after[1] + before[2] * after[2] < 0.3) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) break;
+    }
+    if (!ok) continue;
+    pos[a * 3] = np[0];
+    pos[a * 3 + 1] = np[1];
+    pos[a * 3 + 2] = np[2];
+    for (let i = 0; i < 10; i++) Q[a * 10 + i] = Q[a * 10 + i] + Q[b * 10 + i];
+    W[a] = W[a] + W[b];
+    for (const t of vt[b]) {
+      if (!alive[t]) continue;
+      let hasA = false;
+      for (let k = 0; k < 3; k++) if (tri[t * 3 + k] === a) hasA = true;
+      if (hasA) {
+        alive[t] = 0;
+        continue;
+      }
+      for (let k = 0; k < 3; k++) if (tri[t * 3 + k] === b) tri[t * 3 + k] = a;
+      vt[a].push(t);
+    }
+    gone[b] = 1;
+    ver[a] = ver[a] + 1;
+    vt[a] = vt[a].filter((t) => alive[t]);
+    for (const w of ring(a)) consider(a, w);
+  }
+  const left = [];
+  for (let t = 0; t < nt; t++) if (alive[t]) left.push(t);
+  return left;
+}
 
 // shellcore.ts
 var V = 7;
@@ -1769,6 +2064,7 @@ export {
   shapeCodes,
   shapeFaces,
   shellOf,
+  smoothCells,
   smoothGround,
   smoothKey,
   smoothWeights,

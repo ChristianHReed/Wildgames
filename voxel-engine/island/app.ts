@@ -12,6 +12,8 @@ import { Voyage, setPlayable, CHAIN_SEA } from "./chain/voyage";
 import { ISLANDERS } from "./chain/islanders";
 import { Seas } from "./chain/seas";
 import { Fair } from "./chain/fair";
+import { savedLook } from "../farm/looks";
+import { openCreator } from "../farm/creator";
 
 setOpenSea(CHAIN_SEA);
 const made = new Map<Isle, Scene>();
@@ -24,6 +26,9 @@ const playable = (i: Isle) => {
   return s;
 };
 setPlayable(playable);
-const q = new URLSearchParams(location.search).get("isle");
-start(playable(isle(q && ISLES.some((i) => i.id === q) ? q : lastIsle())));
+const url = new URLSearchParams(location.search), q = url.get("isle");
+const go = () => start(playable(isle(q && ISLES.some((i) => i.id === q) ? q : lastIsle())));
+// a new player names and makes their islander first, then enters the world (?creator=1 always asks, 0 never does)
+const ask = url.get("creator");
+if (ask === "1" || (!savedLook() && ask !== "0")) openCreator({ first: true }).then(go); else go();
 Object.assign(window, { __chain: ISLES });

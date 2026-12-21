@@ -1,8 +1,8 @@
 /**
- * The player character: an islander in a Breton-striped linen shirt, terracotta trousers rolled to the calf, leather
- * sandals, a red neckerchief and a straw hat, made the way the tools are (tools.ts `Carver`): every body part is
- * painted into voxel cells (2 cm for the body, 1 cm for the head and hands, where the face and fists need it),
- * merged into boxes and meshed by the engine once. Each frame the parts are posed on a small skeleton and placed.
+ * The player character (and the crews): whoever the player made in the character creator (looks.ts: a man or a
+ * woman, young or old, three outfits each, hair, facial hair and face). Every body part is painted into voxel cells
+ * (2 cm for the body, 1 cm for the head and hands, where the face and fists need it) and meshed once as a smooth,
+ * greedily simplified surface (looks.ts `buildParts`). Each frame the parts are posed on a small skeleton and placed.
  *
  * Skeleton (metres, the character's own space: y up, facing −z, right hand +x, feet on y = 0, the origin between
  * the feet, where the walker stands): hips at 0.95 → chest (waist 1.0) → head (neck 1.47); shoulders ±0.19 at 1.40,
@@ -19,7 +19,8 @@
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
-import { COZY, chunky } from "./style";
+import { COZY } from "./style";
+import { buildParts, bodyOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
 
 type V3 = [number, number, number];
 type RGB = readonly [number, number, number];
@@ -59,188 +60,15 @@ export type AvatarState = {
   outfit?: Outfit;
 };
 /** a navy knitted fisherman's jumper (cold), or yellow oilskins and a sou'wester (rain: worn over the jumper) */
-export type Outfit = { jumper?: boolean; oilskin?: boolean };
+export type Outfit = Weather;
 
-// ───────────────────────── looks ─────────────────────────
+// ───────────────────────── props ─────────────────────────
 const C = {
-  skin: [0.80, 0.58, 0.42] as RGB, skinD: [0.70, 0.47, 0.33] as RGB, cheek: [0.84, 0.50, 0.40] as RGB, lips: [0.62, 0.33, 0.28] as RGB,
-  hair: [0.36, 0.22, 0.12] as RGB, beard: [0.42, 0.26, 0.14] as RGB, beardD: [0.30, 0.18, 0.09] as RGB, stache: [0.20, 0.11, 0.05] as RGB, eye: [0.10, 0.08, 0.07] as RGB, white: [0.96, 0.95, 0.91] as RGB,
-  shirt: [0.94, 0.92, 0.86] as RGB, stripe: [0.17, 0.29, 0.54] as RGB, scarf: [0.76, 0.19, 0.14] as RGB, scarfD: [0.62, 0.14, 0.11] as RGB,
-  trousers: [0.67, 0.35, 0.22] as RGB, cuff: [0.76, 0.45, 0.30] as RGB, belt: [0.33, 0.20, 0.12] as RGB, brass: [0.74, 0.58, 0.26] as RGB,
-  sandal: [0.45, 0.28, 0.15] as RGB, straw: [0.88, 0.76, 0.48] as RGB, strawD: [0.77, 0.64, 0.37] as RGB, band: [0.17, 0.27, 0.48] as RGB,
   wood: [0.55, 0.38, 0.22] as RGB, woodD: [0.40, 0.27, 0.15] as RGB, oar: [0.70, 0.55, 0.36] as RGB, blade: [0.75, 0.30, 0.20] as RGB, string: [0.90, 0.87, 0.78] as RGB,
 };
-const BODY = 0.02, FINE = 0.01;
+const FINE = 0.01;
 const sq = (v: number) => v * v;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-
-/** the Breton stripes: one 2 cm blue row in three */
-const stripe = (y: number) => (Math.floor(y / BODY + 1000) % 3 === 0 ? C.stripe : C.shirt);
-// the weather's clothes: the jumper knitted in ribbed rows, the oilskin with a darker seam every 12 cm (rows, so the
-// engine still merges cells into long boxes)
-const KNIT: RGB = [0.17, 0.23, 0.37], KNIT_D: RGB = [0.12, 0.17, 0.29], OIL: RGB = [0.93, 0.72, 0.15], OIL_D: RGB = [0.79, 0.58, 0.1];
-const covered = (o: Outfit) => !!(o.jumper || o.oilskin);
-/** the top's colour at a height: oilskin, jumper, or the striped shirt */
-const top = (o: Outfit, y: number) => o.oilskin ? (Math.floor(y / BODY + 1000) % 6 === 0 ? OIL_D : OIL) : o.jumper ? (Math.floor(y / BODY + 1000) % 3 === 0 ? KNIT_D : KNIT) : stripe(y);
-/** how much bulkier the top is than the shirt (m) */
-const bulk = (o: Outfit) => (o.oilskin ? 0.018 : o.jumper ? 0.009 : 0);
-
-function hipsModel(o: Outfit = {}) {
-  const v = new Carver(BODY);
-  v.fill([-0.2, -0.16, -0.15], [0.2, 0.1, 0.15], (x, y, z) => {
-    if (o.oilskin) { // the coat's skirt over the hips
-      const d = z < 0 ? 0.15 : 0.135;
-      if (sq(sq(x / 0.198)) + sq(sq(z / d)) > 1) return null;
-      return Math.abs(x) < 0.012 && z < 0 ? OIL_D : top(o, y);
-    }
-    const belt = y > 0.02 && y < 0.08, k = belt ? 1.08 : 1, d = z < 0 ? 0.135 : 0.12;
-    if (sq(sq(x / (0.18 * k))) + sq(sq(z / (d * k))) > 1) return null;
-    if (belt) return o.jumper ? top(o, 0.04) : Math.abs(x) < 0.03 && z < -0.06 ? C.brass : C.belt; // (the jumper hangs over the belt)
-    return C.trousers;
-  });
-  return v.mesh();
-}
-function chestModel(o: Outfit = {}) {
-  const v = new Carver(BODY), g = bulk(o);
-  // a burly old man: broad and deep, a round belly over the belt, heavy sloping shoulders, a rounded upper back
-  v.fill([-0.27, -0.02, -0.26], [0.27, 0.46, 0.21], (x, y, z) => {
-    const hw = g + (y < 0.12 ? 0.185 + 0.03 * Math.sin((Math.PI * clamp(y + 0.02, 0, 0.14)) / 0.14) : y < 0.36 ? 0.19 + 0.04 * ((y - 0.12) / 0.24) : 0.23 - sq(y - 0.36) * 9);
-    const hd = g + 0.11 + 0.02 * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42);
-    const lim = z < 0 ? hd + 0.075 * Math.exp(-sq((y - 0.1) / 0.11)) : hd + 0.035 * Math.exp(-sq((y - 0.34) / 0.09));
-    if (Math.abs(x) ** 3 / hw ** 3 + Math.abs(z) ** 3 / lim ** 3 > 1) return null;
-    if (!covered(o) && z < -0.02 && y > 0.33 && Math.abs(x) < (y - 0.33) * 0.9 + 0.012) return C.scarf; // the neckerchief's knot hangs in the open collar
-    if (o.oilskin && z < -0.02 && Math.abs(x) < 0.012) return OIL_D; // the coat's buttoned front
-    return top(o, y);
-  });
-  // neck and the neckerchief round it
-  v.fill([-0.07, 0.38, -0.07], [0.07, 0.52, 0.07], (x, y, z) => {
-    const r = Math.hypot(x, z - 0.005);
-    if (y < 0.45 && r < 0.08 + g * 0.5) return y > 0.41 ? (o.oilskin ? OIL : o.jumper ? KNIT_D : C.scarfD) : null; // (a roll neck, or the coat's collar)
-    return r < 0.062 ? C.skin : null; // a thick neck
-  });
-  return v.mesh();
-}
-function headModel(o: Outfit = {}) {
-  const v = new Carver(FINE), cy = 0.125, cz = 0.005, rx = 0.092, ry = 0.118, rz = 0.105;
-  const rxAt = (y: number) => rx * (0.8 + 0.2 * clamp((y - 0.02) / 0.1, 0, 1)); // the jaw is narrower
-  const inSkull = (x: number, y: number, z: number) => sq(x / rxAt(y)) + sq((y - cy) / ry) + sq((z - cz) / rz) <= 1;
-  v.fill([-0.05, -0.04, -0.05], [0.05, 0.03, 0.05], (x, _y, z) => (Math.hypot(x, z) < 0.045 ? C.skin : null)); // neck
-  v.fill([-0.1, 0, -0.11], [0.1, 0.25, 0.12], (x, y, z) => {
-    if (!inSkull(x, y, z)) return null;
-    const face = z < -0.025 && y < 0.18 || z < 0.03 && y < 0.07 && Math.abs(x) < 0.07;
-    if (!face && (y > 0.15 || z > 0.0 && y > 0.05 || Math.abs(x) > 0.07 && y > 0.1)) return C.hair;
-    return C.skin;
-  });
-  // ears
-  for (const s of [-1, 1]) v.fill([s > 0 ? 0.075 : -0.105, 0.085, -0.015], [s > 0 ? 0.105 : -0.075, 0.14, 0.03], (x, y) => (Math.abs(x) > 0.08 && (y < 0.13 || Math.abs(x) < 0.1) ? C.skinD : null));
-  // the face, painted on the front of the skull (and its features pushed out a cell where they stand proud)
-  const front = (x: number, y: number) => { const q = 1 - sq(x / rxAt(y)) - sq((y - cy) / ry); return q > 0 ? cz - rz * Math.sqrt(q) : null; };
-  const paint = (x0: number, x1: number, y0: number, y1: number, c: RGB, out = 0) => {
-    for (let i = Math.round(x0 / FINE); i < Math.round(x1 / FINE); i++) for (let j = Math.round(y0 / FINE); j < Math.round(y1 / FINE); j++) {
-      const z = front((i + 0.5) * FINE, (j + 0.5) * FINE); if (z === null) continue;
-      const k = Math.floor(z / FINE);
-      for (let d = -out; d <= 1; d++) v.cell(i, j, k + d, c);
-    }
-  };
-  // a simple face: two dark eyes, brows, a nose; then a big brown beard and a curly moustache over the mouth
-  for (const s of [-1, 1]) {
-    paint(s > 0 ? 0.02 : -0.04, s > 0 ? 0.04 : -0.02, 0.12, 0.14, C.eye);
-    paint(s > 0 ? 0.018 : -0.046, s > 0 ? 0.046 : -0.018, 0.158, 0.168, C.beardD, 1); // brows
-  }
-  paint(-0.01, 0.01, 0.095, 0.122, C.skinD, 1); // nose
-  const inSkullBy = (x: number, y: number, z: number, k: number) => sq(x / (rxAt(y) * k)) + sq((y - cy) / (ry * k)) + sq((z - cz) / (rz * k)) <= 1;
-  v.fill([-0.12, -0.09, -0.15], [0.12, 0.14, 0.06], (x, y, z) => {
-    const ax = Math.abs(x), band = Math.floor(y / 0.02 + 100) % 3 === 0 ? C.beardD : C.beard; // (rows of shade, so cells still merge)
-    // the full beard: round and deep, from the cheeks down over the throat, rising to the sideburns
-    if (sq(x / 0.1) + sq((y - 0.03) / 0.115) + sq((z + 0.045) / 0.09) <= 1 && y < 0.074 + Math.max(0, ax - 0.03) * 1.4 && z < 0.045) return band;
-    // sideburns in front of the ears
-    if (ax > 0.06 && y > 0.06 && y < 0.14 && z < -0.012 && inSkullBy(x, y, z, 1.12)) return band;
-    return null;
-  });
-  // the moustache: a thick bar under the nose, standing proud of the beard, each end sweeping out past the cheeks
-  // and curling up and round in the air (rods, darker than the beard so it reads)
-  const mz = (x: number) => -0.137 + sq(x) * 4.2;
-  for (const s of [-1, 1]) {
-    const pts: [number, number][] = [[0, 0.086], [0.03, 0.084], [0.055, 0.08], [0.078, 0.079], [0.097, 0.086], [0.106, 0.1], [0.1, 0.113], [0.088, 0.114], [0.083, 0.104], [0.091, 0.098]];
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const [x0, y0] = pts[i]!, [x1, y1] = pts[i + 1]!, th = i < 3 ? 0.012 : i < 5 ? 0.009 : 0.006;
-      v.rod([s * x0, y0, mz(x0)], [s * x1, y1, mz(x1)], th, C.stache);
-    }
-  }
-  if (o.oilskin) { // a sou'wester: a round yellow crown, the brim short in front and long down the back of the neck
-    v.fill([-0.22, 0.1, -0.22], [0.22, 0.3, 0.26], (x, y, z) => {
-      const dz = z - cz, r = Math.hypot(x, dz), back = r > 1e-6 ? Math.max(0, dz / r) : 0;
-      const brimR = 0.165 + 0.06 * back, brimY = 0.185 - Math.max(0, r - 0.1) * (0.12 + 0.6 * back);
-      if (r > 0.1 && r < brimR && y >= brimY && y < brimY + 0.014) return Math.floor(r / 0.03) & 1 ? OIL : OIL_D;
-      const cr = 0.112;
-      if (r < cr && y >= 0.18 && y < 0.18 + 0.1 * Math.sqrt(Math.max(0, 1 - sq(r / cr)))) return y < 0.2 ? OIL_D : OIL;
-      return null;
-    });
-    return v.mesh();
-  }
-  // the straw hat: a brim that droops a little at its edge, a crown with a blue band, the straw woven in two shades
-  v.fill([-0.22, 0.17, -0.22], [0.22, 0.3, 0.22], (x, y, z) => {
-    // (the straw is plaited in rings round the brim and rows up the crown: a per-cell checker would stop the
-    // engine merging cells and cost ten times the triangles)
-    const r = Math.hypot(x, z - cz), weave = (y > 0.205 ? Math.floor(y / 0.02) : Math.floor(r / 0.025)) & 1 ? C.straw : C.strawD;
-    const brimY = 0.19 - Math.max(0, r - 0.15) * 0.25;
-    if (r < 0.205 && y >= brimY && y < brimY + 0.014) return weave;
-    const top = 0.29 - Math.max(0, r - 0.07) * 0.4, cr = 0.108 - (y - 0.19) * 0.12;
-    if (y >= 0.19 && y < top && r < cr) return y < 0.222 && r > cr - 0.016 ? C.band : weave;
-    return null;
-  });
-  return v.mesh();
-}
-function upperArmModel(o: Outfit = {}) {
-  const v = new Carver(BODY);
-  v.fill([-0.1, -0.32, -0.1], [0.1, 0.08, 0.1], (x, y, z) => {
-    const r = Math.hypot(x, z);
-    if (covered(o)) { // a long sleeve all the way down
-      if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.08 + bulk(o) * 0.5 ? top(o, y + 1.4) : null;
-      return r < 0.066 + bulk(o) * 0.5 ? top(o, y + 1.4) : null;
-    }
-    if (y > -0.02) return Math.hypot(x, y + 0.02, z) < 0.08 ? stripe(y + 1.4) : null; // the shoulder
-    if (y > -0.15) return r < 0.072 ? (y < -0.13 ? C.shirt : stripe(y + 1.4)) : null; // a short sleeve, its hem rolled
-    return r < 0.056 + (y + 0.29) * 0.03 ? C.skin : null;
-  });
-  return v.mesh();
-}
-function forearmModel(o: Outfit = {}) {
-  const v = new Carver(FINE);
-  v.fill([-0.07, -0.33, -0.07], [0.07, 0.03, 0.07], (x, y, z) => {
-    if (covered(o) && y > -0.215) { // the sleeve to the wrist, a turned cuff at its end
-      const r = Math.hypot(x, z), cuff = y < -0.18;
-      return r < 0.058 + bulk(o) * 0.4 + (cuff ? 0.004 : 0) || Math.hypot(x, y, z) < 0.058 ? (o.oilskin ? (cuff ? OIL_D : OIL) : cuff ? KNIT_D : KNIT) : null;
-    }
-    if (y > -0.235) return Math.hypot(x, z) < 0.052 - (-y) * 0.04 || Math.hypot(x, y, z) < 0.052 ? C.skin : null;
-    // the fist (big and square): closed knuckles forward-in, the thumb over them
-    if (y > -0.33 && Math.abs(x) < 0.037 && z > -0.045 && z < 0.048) return C.skin;
-    if (y > -0.305 && y < -0.26 && x > 0.032 && x < 0.047 && z > -0.035 && z < 0.025) return C.skinD;
-    return null;
-  });
-  return v.mesh();
-}
-function thighModel() {
-  const v = new Carver(BODY);
-  v.fill([-0.09, -0.44, -0.09], [0.09, 0.04, 0.09], (x, y, z) => (Math.hypot(x, z) < 0.092 + y * 0.04 ? C.trousers : null));
-  return v.mesh();
-}
-function shinModel() {
-  const v = new Carver(BODY);
-  v.fill([-0.08, -0.49, -0.19], [0.08, 0.04, 0.08], (x, y, z) => {
-    const r = Math.hypot(x, z);
-    if (y > -0.17) return r < 0.072 ? C.trousers : null;
-    if (y > -0.225) return r < 0.078 ? C.cuff : null; // rolled up
-    if (y > -0.41) return r < 0.056 + (y + 0.22) * 0.06 ? C.skin : null;
-    // the foot in its sandal: a sole, a strap over the toes and one round the ankle
-    if (y < -0.462) return Math.abs(x) < 0.05 && z > -0.175 && z < 0.055 ? C.sandal : null;
-    if (Math.abs(x) > 0.044 || z < -0.165 || z > 0.048) return null;
-    if (y > -0.44 && z > -0.04) return r < 0.05 ? (y < -0.425 ? C.sandal : C.skin) : null;
-    if (y < -0.44 + (-0.03 - z) * 0.25) return z > -0.125 && z < -0.095 ? C.sandal : C.skin;
-    return null;
-  });
-  return v.mesh();
-}
 
 /** props: an oar (along +x from its handle, the blade's flat across y), a wooden spoon (along −y) */
 function oarModel() {
@@ -258,19 +86,19 @@ function spoonModel() {
   return v.mesh();
 }
 
-type Part = "hips" | "chest" | "head" | "armR" | "foreR" | "armL" | "foreL" | "thighR" | "shinR" | "thighL" | "shinL";
-const PARTS: { n: Part; p: number; at: V3; make: (o: Outfit) => Float32Array }[] = [
-  { n: "hips", p: -1, at: [0, 0, 0], make: hipsModel },
-  { n: "chest", p: 0, at: [0, 0.05, 0], make: (o) => chunky(chestModel(o), 1, 1.06) }, // (and a rounder middle)
-  { n: "head", p: 1, at: [0, 0.46, -0.035], make: (o) => chunky(headModel(o), 1.2) }, // (cozy: a bigger, friendlier head)
-  { n: "armR", p: 1, at: [0.225, 0.38, 0.01], make: upperArmModel },
-  { n: "foreR", p: 3, at: [0, -0.29, 0], make: forearmModel },
-  { n: "armL", p: 1, at: [-0.225, 0.38, 0.01], make: upperArmModel },
-  { n: "foreL", p: 5, at: [0, -0.29, 0], make: forearmModel },
-  { n: "thighR", p: 0, at: [0.1, -0.05, 0], make: thighModel },
-  { n: "shinR", p: 7, at: [0, -0.42, 0], make: shinModel },
-  { n: "thighL", p: 0, at: [-0.1, -0.05, 0], make: thighModel },
-  { n: "shinL", p: 9, at: [0, -0.42, 0], make: shinModel },
+type Part = PartName;
+const PARTS: { n: Part; p: number; at: V3 }[] = [
+  { n: "hips", p: -1, at: [0, 0, 0] },
+  { n: "chest", p: 0, at: [0, 0.05, 0] },
+  { n: "head", p: 1, at: [0, 0.46, -0.035] },
+  { n: "armR", p: 1, at: [0.225, 0.38, 0.01] },
+  { n: "foreR", p: 3, at: [0, -0.29, 0] },
+  { n: "armL", p: 1, at: [-0.225, 0.38, 0.01] },
+  { n: "foreL", p: 5, at: [0, -0.29, 0] },
+  { n: "thighR", p: 0, at: [0.1, -0.05, 0] },
+  { n: "shinR", p: 7, at: [0, -0.42, 0] },
+  { n: "thighL", p: 0, at: [-0.1, -0.05, 0] },
+  { n: "shinL", p: 9, at: [0, -0.42, 0] },
 ];
 /** actions that keep the hands busy (no tool shown) */
 const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit", "sleep", "dance"]);
@@ -282,16 +110,6 @@ const FOOT_Y = 0.95 - 0.05 - THIGH - SHIN;
  * are mirrored in x first, see `held`) */
 const GRIP: V3 = [0, -0.285, 0], TX: V3 = [-1, 0, 0], TY: V3 = [0, 0, -1], TZ: V3 = [0, -1, 0];
 
-export let MODELS: Float32Array[] | null = null;
-/** the parts dressed for each outfit, made the first time it is worn */
-const DRESSED = new Map<string, Float32Array[]>();
-const dressed = (o: Outfit | undefined) => {
-  const key = o?.oilskin ? "o" : o?.jumper ? "j" : "";
-  if (!key) return MODELS!;
-  let m = DRESSED.get(key);
-  if (!m) { m = PARTS.map((p) => p.make(o!)); DRESSED.set(key, m); }
-  return m;
-};
 let PROPS: { oar: number[]; spoon: Float32Array } | null = null;
 
 // ───────────────────────── maths ─────────────────────────
@@ -339,9 +157,32 @@ export class Character {
   private walkPh = 0; private stride = 1.4; private gait = 0; private swimPh = 0; private time = 0;
   private buf = new Float32Array(0);
 
-  constructor() {
-    MODELS ??= PARTS.map((p) => p.make({}));
+  /** how this character looks, its body's measurements, and where its joints sit (the shoulders follow the body) */
+  look: Look; body: Body;
+  private ats: V3[] = PARTS.map((p) => [...p.at] as V3);
+  private models: Float32Array[] = [];
+  private wkey = "-";
+  private follow: (() => void) | null = null;
+
+  /** with no look, the character wears the player's look and changes when the player saves a new one */
+  constructor(look?: Look) {
     PROPS ??= { oar: oarModel(), spoon: spoonModel() };
+    this.look = look ?? playerLook(); this.body = bodyOf(this.look);
+    if (!look) this.follow = onLook((l) => this.setLook(l));
+    this.setLook(this.look);
+  }
+  /** wear another look (the parts are built, or taken from the cache, the next frame) */
+  setLook(l: Look) {
+    this.look = { ...l }; this.body = bodyOf(this.look); this.wkey = "-";
+    const sx = this.body.shoulder;
+    this.ats[IX.armR] = [sx, 0.38, 0.01]; this.ats[IX.armL] = [-sx, 0.38, 0.01];
+  }
+  /** stop following the player's look */
+  dispose() { this.follow?.(); this.follow = null; }
+  private dressFor(w: Weather | undefined) {
+    const k = w?.oilskin ? "o" : w?.jumper ? "j" : "";
+    if (k !== this.wkey) { this.models = buildParts(this.look, w ?? {}); this.wkey = k; }
+    return this.models;
   }
 
   /** pose the character for this frame and remake its mesh */
@@ -399,13 +240,13 @@ export class Character {
           const q = (uu - duty) / (1 - duty); // lifts early (toe-off), reaches forward, sets down gently
           return [x, FOOT_Y + lift * Math.sin(Math.PI * Math.pow(q, 0.75)), lerp(half, -half, ease(q)) * m];
         };
-        p.ik.legR = foot(u, 0.12); p.ik.legL = foot((u + 0.5) % 1, -0.12);
+        const B = this.body; p.ik.legR = foot(u, B.stance); p.ik.legL = foot((u + 0.5) % 1, -B.stance);
         const sn = Math.cos(2 * Math.PI * u), side = Math.cos(2 * Math.PI * (u - duty / 2)); // sn 1: right foot forward
         const bob = walky * Math.min(0.94, hy) + (1 - walky) * (Math.min(0.92, reach(half * m)) - 0.03 * m + 0.035 * m * Math.cos(4 * Math.PI * (u - duty / 2) + Math.PI));
         // (the FK angles roughly match the IK legs, so switching to a jump or a fall starts close to where the legs are)
         const A = Math.asin(clamp(half / 0.87, 0, 0.95)) * m;
         set("thighR", sn * A); set("thighL", -sn * A); set("shinR", -0.3 * m); set("shinL", -0.3 * m);
-        set("armR", -sn * (run ? 0.45 : 0.25) * m, 0, 0.17); set("armL", sn * (run ? 0.45 : 0.25) * m, 0, -0.17);
+        set("armR", -sn * (run ? 0.45 : 0.25) * m, 0, B.armOut); set("armL", sn * (run ? 0.45 : 0.25) * m, 0, -B.armOut); // (out round a belly, or close to the body)
         set("foreR", 0.25 + (run ? 1.0 : 0.15) * m); set("foreL", 0.25 + (run ? 1.0 : 0.15) * m);
         set("chest", (run ? -0.1 : -0.02 - 0.02 * clamp(speed / 4, 0, 1)) * m + 0.015 * Math.sin(t * 1.3) * (1 - m), sn * 0.06 * m, side * 0.05 * m);
         set("hips", 0, -sn * 0.06 * m, -side * 0.07 * m); // the pelvis turns with the stride and drops over the swing leg
@@ -543,11 +384,13 @@ export class Character {
         break;
       }
     }
-    // an old man's stoop: the back rounded forward, the head lifted to look ahead, knees never quite straight
+    // an old body's stoop: the back rounded forward, the head lifted to look ahead, knees never quite straight (a
+    // young one stands tall)
+    const so = this.body.stoop;
     if (s.act === "stand" || s.act === "walk" || s.act === "fish" || s.act === "cook" || s.act === "air") {
-      r[IX.chest]![0] -= 0.16; r[IX.head]![0] += 0.14;
-      if (s.act === "stand" || s.act === "walk") { p.root[1] -= 0.018; r[IX.thighR]![0] += 0.07; r[IX.thighL]![0] += 0.07; r[IX.shinR]![0] -= 0.13; r[IX.shinL]![0] -= 0.13; }
-    } else if (s.act === "row" || s.act === "helm" || s.act === "sit") { r[IX.chest]![0] -= 0.08; r[IX.head]![0] += 0.08; }
+      r[IX.chest]![0] -= 0.16 * so + 0.02; r[IX.head]![0] += 0.14 * so;
+      if (s.act === "stand" || s.act === "walk") { p.root[1] -= 0.018 * so; r[IX.thighR]![0] += 0.07 * so; r[IX.thighL]![0] += 0.07 * so; r[IX.shinR]![0] -= 0.13 * so; r[IX.shinL]![0] -= 0.13 * so; }
+    } else if (s.act === "row" || s.act === "helm" || s.act === "sit") { r[IX.chest]![0] -= 0.08 * so; r[IX.head]![0] += 0.08 * so; }
     this.bowOn = false;
     if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool);
     return p;
@@ -599,7 +442,7 @@ export class Character {
     for (let i = 0; i < PARTS.length; i++) {
       const b = PARTS[i]!, a = p.r[i]!;
       if (b.p < 0) { R[i] = mm(rot(p.rootR[0], p.rootR[1], p.rootR[2]), rot(a[0], a[1], a[2])); P[i] = [...p.root]; continue; }
-      R[i] = mm(R[b.p]!, rot(a[0], a[1], a[2])); P[i] = add(P[b.p]!, mv(R[b.p]!, b.at));
+      R[i] = mm(R[b.p]!, rot(a[0], a[1], a[2])); P[i] = add(P[b.p]!, mv(R[b.p]!, this.ats[i]!));
     }
     const ik = p.ik;
     const limb = (up: Part, low: Part, T: V3 | undefined, a: number, b: number, pole: V3, sign: number) => {
@@ -648,7 +491,7 @@ export class Character {
         buf[n + 3] = m[i + 3]!; buf[n + 4] = m[i + 4]!; buf[n + 5] = m[i + 5]!; buf[n + 6] = 41;
       }
     };
-    const models = dressed(s.outfit);
+    const models = this.dressFor(s.outfit);
     for (let i = 0; i < PARTS.length; i++) emit(models[i]!, this.R[i]!, this.P[i]!, 7);
     /** the tool frame in a hand (character space), turned by a tilt about the tool's own x */
     const handFrame = (fore: Part, tilt = 0): [M3, V3] => {
@@ -688,7 +531,7 @@ export class Character {
   /** the head's top in the world (for a camera to look over) */
   headTop(place: Affine) { return add(place.t, mv(place.m, this.at("head", [0, COZY ? 0.24 : 0.2, 0]))); }
   /** how many triangles the character is (without what is in its hands) */
-  static triangles() { MODELS ??= PARTS.map((p) => p.make({})); return MODELS.reduce((n, m) => n + m.length / 21, 0); }
+  static triangles(look?: Look) { return buildParts(look ?? playerLook()).reduce((n, m) => n + m.length / 21, 0); }
 }
 
 /** a thin square rod from a to b (the bow string) */

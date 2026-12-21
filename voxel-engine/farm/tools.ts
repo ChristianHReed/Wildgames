@@ -7,7 +7,7 @@
  * turns it about its own handle. The forearm is a voxel rod stretched from a fixed elbow to the grip, so the arm
  * follows the tool. The bow also bends its string to the nock and carries the nocked arrow back as it draws.
  */
-import { fromCells, faces, encode, Out } from "../voxelcore";
+import { fromCells, faces, encode, Out, smoothCells, type SmoothOpts } from "../voxelcore";
 import { STEPS } from "./farm-scene";
 
 export type ToolKind = "break" | "place" | "axe" | "scythe" | "sword" | "bow"
@@ -64,19 +64,30 @@ export class Carver {
         if (di * di + dj * dj + dk * dk <= R * R + 0.5) this.cell(i0 + di, j0 + dj, k0 + dk, c);
     }
   }
-  /** the engine's model of it, meshed: 7 floats a vertex, in tool space */
-  mesh() {
-    if (!this.cells.size) return new Float32Array(0); // nothing carved: nothing to mesh (its bounds would be infinite)
+  /** the cells packed into a colour grid (with a cell of air all round), for the engine's meshers */
+  private grid() {
     let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     const at = (key: number) => [Math.floor(key / (1024 * 1024)) - 512, (Math.floor(key / 1024) % 1024) - 512, (key % 1024) - 512];
     for (const k of this.cells.keys()) { const p = at(k); for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a]!, p[a]!); hi[a] = Math.max(hi[a]!, p[a]!); } }
     lo = lo.map((v) => v - 1); hi = hi.map((v) => v + 1); // a cell of air all round (the engine never meshes the bottom layer's underside)
     const nx = hi[0]! - lo[0]! + 1, ny = hi[1]! - lo[1]! + 1, nz = hi[2]! - lo[2]! + 1, col = new Int32Array(nx * ny * nz);
     for (const [k, c] of this.cells) { const p = at(k); col[((p[1]! - lo[1]!) * nz + (p[2]! - lo[2]!)) * nx + (p[0]! - lo[0]!)] = c; }
-    const u = this.u, m = fromCells(col, u, [lo[0]! * u, lo[1]! * u, lo[2]! * u], [nx, ny, nz], { surface: false });
+    const u = this.u;
+    return { col, origin: [lo[0]! * u, lo[1]! * u, lo[2]! * u] as [number, number, number], dims: [nx, ny, nz] as [number, number, number] };
+  }
+  /** the engine's model of it, meshed as boxes: 7 floats a vertex, in tool space */
+  mesh() {
+    if (!this.cells.size) return new Float32Array(0); // nothing carved: nothing to mesh (its bounds would be infinite)
+    const g = this.grid(), m = fromCells(g.col, this.u, g.origin, g.dims, { surface: false });
     const out = new Out();
     faces(m, m.boxes, out, undefined, 1, STEPS);
     return out.floats.slice();
+  }
+  /** the same cells meshed as one smooth surface (voxelcore `smoothCells`: relaxed, then greedily simplified) */
+  smooth(o: SmoothOpts = {}) {
+    if (!this.cells.size) return new Float32Array(0);
+    const g = this.grid();
+    return smoothCells(g.col, this.u, g.origin, g.dims, { steps: STEPS, ...o });
   }
 }
 
