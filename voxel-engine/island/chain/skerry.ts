@@ -160,6 +160,8 @@ const skerryBoxes = () => { const { bar, cr } = doorCargo(); return [...spotsAt(
 export const SKERRY_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, moorings: MOORINGS, harbour: { x: BAY.x, z: BAY.z }, boxes: skerryBoxes,
   berth: { x: B(-25 * deg, 8)[0], z: B(-25 * deg, 8)[1], yaw: 25 * deg + Math.PI / 2 },
+  // the Fishing Derby's fair (game/festivals.ts): on the open quay south of the cottages, the boats drawn up west of it
+  fair: { x: 13, z: 21.5, r: 2.4, at: { food: [-0.75, -0.66], fiddler: [0.55, -0.83] } },
   market: { x: MARKET[0], z: MARKET[1], yaw: Math.atan2(-Math.cos(-37 * deg), -Math.sin(-37 * deg)), name: "Gull Skerry fish quay", prices: { Fish: 0.8, "Grilled fish": 0.9, Bread: 1.3, Flour: 1.3, Tomato: 1.4, Onion: 1.4, preserved: 1.2, "Olive oil": 1.3 } },
 };
 /** where things are, for the islanders (folk.ts) */

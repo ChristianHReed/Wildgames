@@ -13,6 +13,7 @@ import { put, K } from "./models";
 import { MED, medHouse } from "../island/med-kit";
 import type { Seat } from "../farm/fittings";
 import type { Estate } from "./estate";
+import { bedSpot, MATTRESS } from "./decor";
 
 export type Deed = { id: string; name: string; icon: string; blurb: string; price: number; needs?: string;
   /** sold only at this island's market (built at home all the same) */
@@ -182,6 +183,10 @@ export class Property {
   floorY = 0;
   /** the island that grows with the house: kitchen wing, plots' fences, stores, dock (game/estate.ts), where it has a plan */
   estate: Estate | null = null;
+  /** the bed and the things put up round the house (game/decor.ts), in the house's own frame: set by the game */
+  decorate: ((tier: number) => number[]) | null = null;
+  /** the ground the house stands on (its floor is 20 cm above) */
+  private baseY = 0;
   /** where the drying rack and the compost heap go (by the kitchen, by the garden), and the cellar's hatch (by the house) */
   rackAt: { x: number; z: number; yaw: number }; compostAt: { x: number; z: number; yaw: number };
   constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number }; compost: { x: number; z: number; yaw: number } }) {
@@ -210,6 +215,8 @@ export class Property {
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     this.seats = h.seats.map((st) => ({ p: [x + st.p[0] * c + st.p[2] * sn, y + st.p[1], z - st.p[0] * sn + st.p[2] * c], hx: st.hx, hz: st.hz, h: st.h, kind: st.kind, yaw, face: st.face === undefined ? undefined : st.face + yaw }));
     this.boxes.push(...placeBoxes([[h.bounds.x0, lo - 0.3 - y, h.bounds.z0, h.bounds.x1, 0.15, h.bounds.z1]], x, y, z, yaw));
+    this.baseY = y;
+    if (this.decorate) { put(this.decorate(this.tier), x, y, z, yaw, out); this.boxes.push(...placeBoxes([bedSpot(this.tier).box], x, y, z, yaw)); }
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
     if (this.owned.has("rack")) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.95, g, b.z - 0.45, b.x + 0.95, g + 1.5, b.z + 0.45]); }
     if (this.owned.has("compost")) { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
@@ -243,6 +250,13 @@ export class Property {
     const { hx, hz } = homeShape(this.tier), c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw), dx = x - this.at.x, dz = z - this.at.z;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     return (Math.abs(lx) < hx && Math.abs(lz) < hz) || !!this.estate?.inside(x, z);
+  }
+  /** the bed in the world: its middle, the mattress's top, which way the head lies (unit x, z), and a spot beside it to stand */
+  get bed() {
+    const b = bedSpot(this.tier), c = Math.cos(this.at.yaw), s = Math.sin(this.at.yaw);
+    const W = (lx: number, lz: number) => ({ x: this.at.x + lx * c + lz * s, z: this.at.z - lx * s + lz * c });
+    const m = W(b.x, b.z), side = W(b.x + b.head[1] * 0.95, b.z - b.head[0] * 0.95), hx = b.head[0] * c + b.head[1] * s, hz = -b.head[0] * s + b.head[1] * c;
+    return { x: m.x, z: m.z, y: this.baseY + b.y + MATTRESS, floor: this.baseY + b.y, head: [hx, hz] as [number, number], side };
   }
   /** the door: where to stand in front of the house */
   get door() {

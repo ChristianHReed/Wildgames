@@ -38,6 +38,9 @@ export type Layout = {
   boxes?: () => BoxSpot[];
   /** which island of a chain this is (where your ship is moored is saved by it) */
   isle?: string;
+  /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and
+   * the ring's radius (the fair's tables and poles stand round it) */
+  fair?: { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>> };
 };
 
 /** what the game lets an extra see and do */
@@ -58,6 +61,8 @@ export type ExtraCtx = {
   pay(n: number): boolean;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
+  /** the day count and the hour (game/weather.ts) */
+  clock(): { day: number; hour: number };
 };
 export type AnimalTarget = { id: number; kind: "sheep" | "goat" | "hen" | "lamb"; x: number; z: number };
 export type AnimalInteraction = {
