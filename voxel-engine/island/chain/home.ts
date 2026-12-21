@@ -46,10 +46,12 @@ export const COOK: Rect = { x0: HOUSE.x - 8.4, z0: HOUSE.z - 1.9, x1: HOUSE.x - 
 const SHED = { x: 17.2, z: 5.6, yaw: Math.PI }, GRANARY = { x: 26.2, z: -3.9, yaw: 0 }, CANNERY = { x: 26.4, z: 7.7, yaw: Math.PI };
 /** the jetty: its root on the east point, running east over deep water */
 const JETTY = { x: 33.5, z: 1.6, len: 9.2 };
-/** the pier head the estate adds along the jetty's end, how far south it runs */
-const HEAD = { w: 2.2, z1: 9.4 };
+/** the pier runs on out from the jetty over open water, past the edge of the island's grid (so the game draws it:
+ * game/estate.ts `dock`), to where any ship has sea all round her; the head the estate adds along its end, and how
+ * far south that runs */
+const PIER_END = 56, HEAD = { w: 2.2, z1: 9.4 };
 /** the dock's water: dug out and clear of rocks, so the boats that lie there float */
-const DOCK: Rect = { x0: 34.6, z0: -14, x1: 48, z1: 12 };
+const DOCK: Rect = { x0: 34.6, z0: -14, x1: 60, z1: 12 };
 /** the stone quay of the island estate, north of the jetty (a little basin between them), and the ground at its root */
 const QUAY: Rect & { y: number } = { x0: 30.5, z0: -7.4, x1: 40.5, z1: -3.0, y: 0.75 };
 const ROOT: Rect = { x0: 30, z0: -7.6, x1: 34.5, z1: 3.4 };
@@ -183,10 +185,10 @@ export const ESTATE: EstatePlan = {
     { r: PLOT3, level: 2 }, { r: PLOT4, level: 3, crops: ["Wheat", "Wheat", "Wheat"] }, { r: PLOT5, level: 4, crops: ["Tomato", "Wheat", "Onion"] },
   ],
   stores: [{ kind: "shed", at: SHED, level: 2 }, { kind: "granary", at: GRANARY, level: 3 }, { kind: "cannery", at: CANNERY, level: 4 }],
-  dock: { x0: JETTY.x, x1: JETTY.x + JETTY.len, z: JETTY.z, y: 0.55, head: HEAD, quay: QUAY },
+  dock: { x0: JETTY.x + JETTY.len, x1: PIER_END, z: JETTY.z, y: 0.55, head: HEAD, quay: QUAY },
   boats: [
-    { cls: "skiff", at: { x: 38.4, z: -0.6, yaw: 0 }, level: 2, paint: "#2a8686" },
-    { cls: "smack", at: { x: JETTY.x + JETTY.len - HEAD.w - 1.2, z: 6.2, yaw: -Math.PI / 2 }, level: 3, paint: "#d9a93a" },
+    { cls: "skiff", at: { x: 46, z: JETTY.z - 2.2, yaw: 0 }, level: 2, paint: "#2a8686" },
+    { cls: "smack", at: { x: 47.5, z: JETTY.z + 2.3, yaw: 0 }, level: 3, paint: "#d9a93a" },
     { cls: "cog", at: { x: QUAY.x0 + 6.0, z: QUAY.z0 - 2.0, yaw: 0 }, level: 4, paint: "#8a3b3b" },
   ],
   stations: [
@@ -206,7 +208,7 @@ export const HOME_LAYOUT: Layout & { jetty: P2 } = {
   jars: { x: KX - 5.75, z: HOUSE.z + 1.4, yaw: Math.PI / 2 },
   rack: { x: HOUSE.x - 11.2, z: HOUSE.z + 6.3, yaw: 0 }, compost: { x: 3.4, z: -15.6, yaw: 0 },
   home: { x: HOUSE.x, z: HOUSE.z, yaw: 0 },
-  // your ship's berth: along the outer side of the pier head, in deep water, bow north, her gangplank at the jetty's end
-  berth: { x: JETTY.x + JETTY.len + 2.8, z: JETTY.z, yaw: Math.PI / 2, edge: [JETTY.x + JETTY.len, JETTY.z] },
+  // your ship's berth: off the end of the pier, 20 m out from the shore in open water, bow north, her gangplank at the pier's end
+  berth: { x: PIER_END + 2.8, z: JETTY.z, yaw: Math.PI / 2, edge: [PIER_END, JETTY.z] },
   jetty: [JETTY.x + JETTY.len - 0.6, JETTY.z],
 };

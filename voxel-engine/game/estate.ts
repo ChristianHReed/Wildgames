@@ -343,14 +343,23 @@ function place6(src: number[], x: number, y: number, z: number, yaw: number, dst
 const bollard = (t: Tris, x: number, y: number, z: number) => { t.cylinder("y", x, y + 0.22, z, 0.12, 0.44, 8, K.iron); t.cylinder("y", x, y + 0.46, z, 0.16, 0.06, 8, K.iron); };
 
 /**
- * The dock: a pier head along deep water from the jetty's end (2), a crane on it (3), a stone quay with a crane and
+ * The dock: the pier on from the jetty out to deep water (1), a pier head along its end (2), a crane on it (3), a stone quay with a crane and
  * lamps (4). The head's outer side is kept clear for your ship (home.ts `berth`: any of them fits), and the islanders'
  * boats lie inside it and at the quay (home.ts ESTATE.boats). The way out between the jetty and the quay stays open.
  */
 export function dock(level: number, d: EstatePlan["dock"]) {
   const t = new Tris(), walls: WorldBox[] = [];
-  if (level < 2) return { t, walls };
   const H = { pile: hex("#5e4a36"), deck: hex("#a68660"), deckB: hex("#957652"), joist: hex("#6f5a42") };
+  { // the pier: piles, joists and boards like the jetty's (island/harbour.ts `pier`), a lamp half way
+    const y = d.y, za = d.z - 1.0, zb = d.z + 1.0;
+    for (let x = d.x0 + 0.9; x < d.x1; x += 1.9) { for (const z of [za + 0.15, zb - 0.15]) t.cylinder("y", x, y - 1.6, z, 0.11, 3.1, 8, H.pile); t.box(x - 0.08, y - 0.36, za, x + 0.08, y - 0.2, zb, H.joist); }
+    for (const z of [za + 0.1, d.z, zb - 0.1]) t.box(d.x0, y - 0.2, z - 0.04, d.x1, y - 0.04, z + 0.04, H.joist);
+    for (let x = d.x0, k = 0; x < d.x1 - 1e-6; x += 0.155, k++) t.box(x + 0.008, y - 0.04, za, Math.min(d.x1, x + 0.147), y, zb, k % 4 ? H.deck : H.deckB);
+    lampPost(t, (d.x0 + d.x1) / 2 - 3, y, za + 0.15);
+    for (const z of [za + 0.2, zb - 0.2]) bollard(t, d.x1 - 0.3, y, z);
+    walls.push([d.x0 - 0.05, y - 0.6, za, d.x1, y, zb]);
+  }
+  if (level < 2) return { t, walls };
   const y = d.y, x0 = d.x1 - d.head.w, x1 = d.x1, z0 = d.z + 1.0, z1 = d.head.z1;
   for (let z = z0 + 0.3; z < z1; z += 1.6) for (const x of [x0 + 0.3, x1 - 0.2]) t.cylinder("y", x, y - 1.6, z, 0.12, 3.2, 8, H.pile);
   for (let z = z0, k = 0; z < z1 - 1e-6; z += 0.16, k++) t.box(x0, y - 0.05, z + 0.008, x1, y, Math.min(z1, z + 0.15), k % 4 ? H.deck : H.deckB);
