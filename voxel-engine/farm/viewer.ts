@@ -30,6 +30,7 @@ import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
+import { loading, loaded, rowingTo } from "./loading";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -542,9 +543,9 @@ export function start(S0: Scene) {
   /** the scene shown now: a chain of islands swaps it when you sail to another (`travel`) */
   let S = S0;
   useScene(S);
-  const canvas = document.querySelector("canvas")!, hud = document.getElementById("hud")!;
+  const canvas = document.querySelector("body > canvas") as HTMLCanvasElement, hud = document.getElementById("hud")!;
   const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true })!;
-  if (!gl) { hud.textContent = "WebGL2 not available"; return; }
+  if (!gl) { hud.textContent = "WebGL2 not available"; loaded(); return; }
   const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
   let floorIx = Math.max(0, FLOORS.indexOf(num("floor", S.floor ?? FLOORS[0]!)));
   // the farm's size (?farm=1, 1.5, 2 or 3, or the Farm button): 1 is the original 72 m square. Other scenes have one size
@@ -1367,7 +1368,10 @@ export function start(S0: Scene) {
 
   // ── loop ──
   let frames = 0, last = performance.now(), fps = 0, prev = performance.now();
+  /** the loading screen goes once the world's first frame after a build is drawn */
+  let building = true;
   const loop = () => {
+    if (building) { building = false; loaded(); }
     const t = performance.now(), dt = Math.min(0.05, (t - prev) / 1000); prev = t;
     // controllers: menus, players joining, player 1's stick and look, everyone else's walk (farm/coop.ts)
     const pad = coop.frame(dt);
@@ -1479,7 +1483,7 @@ export function start(S0: Scene) {
   const travel = (next: Scene, at: { x: number; y: number; z: number; yaw: number }) => {
     hud.textContent = `Making landfall at ${next.label}…`; draft = null; swing = null;
     if (riding) getOff();
-    setTimeout(() => { // let the message paint first
+    loading(rowingTo(next.label), () => { // (the rowing screen paints first: the build holds the page)
       for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); if (d.g) { gl.deleteBuffer(d.g.vb); gl.deleteVertexArray(d.g.vao); } }
       draws = new Map(); game = null; world = null as unknown as World; // (let the last island go before the next is built)
       S = next; useScene(S);
@@ -1495,7 +1499,8 @@ export function start(S0: Scene) {
       api.world = world; api.player = player; arrows.list.length = 0; shadowDirty = true;
       gameV.length = 0; startGame();
       refresh();
-    }, 30);
+      building = true; // (the next frame drawn is the new island's: the rowing screen fades then)
+    });
   };
   const startGame = () => {
     game = S.game ? S.game({

@@ -18,10 +18,13 @@ if (only !== "lib") {
     { entry: "farm/app.ts", out: "index.html", title: "Voxel engine: farm test" },
     { entry: "island/app.ts", out: "island/index.html", title: "Voxel engine: island town" },
   ];
+  // the rowing loading screen: its own small script ahead of the app, so it shows (and rows) while the app loads and builds
+  const loader = (await build({ entryPoints: [here("farm/loader.ts")], bundle: true, format: "iife", minify: true, target: "es2020", write: false }))
+    .outputFiles[0].text.replaceAll("</script", "<\\/script");
   for (const p of pages) {
     const out = await build({ entryPoints: [here(p.entry)], bundle: true, format: "iife", minify: true, target: "es2020", write: false });
     const js = out.outputFiles[0].text.replaceAll("</script", "<\\/script");
-    const html = readFileSync(here("farm/page.html"), "utf8").replace(/<title>.*?<\/title>/, () => `<title>${p.title}</title>`).replace("/*APP*/", () => js);
+    const html = readFileSync(here("farm/page.html"), "utf8").replace(/<title>.*?<\/title>/, () => `<title>${p.title}</title>`).replace("/*LOADER*/", () => loader).replace("/*APP*/", () => js);
     writeFileSync(here(p.out), html);
     console.log(`wrote ${p.out}`);
   }
