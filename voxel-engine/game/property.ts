@@ -186,7 +186,8 @@ export class Property {
   /** the bed and the things put up round the house (game/decor.ts), in the house's own frame: set by the game */
   decorate: ((tier: number) => number[]) | null = null;
   /** the ground the house stands on (its floor is 20 cm above) */
-  private baseY = 0;
+  /** the house's floor height (its frame's y) */
+  baseY = 0;
   /** where the drying rack and the compost heap go (by the kitchen, by the garden), and the cellar's hatch (by the house) */
   rackAt: { x: number; z: number; yaw: number }; compostAt: { x: number; z: number; yaw: number };
   constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number }; compost: { x: number; z: number; yaw: number } }) {

@@ -262,9 +262,9 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🌳", title: "Plant a tree",
-    touch: "On your home isle choose the <b>🌳 Spade</b> in the tool slot. The <b>chip beside the slot</b> picks what to put down: you start with an apple sapling, tulip bulbs and a few fence pieces. <b>Tap open ground</b> to plant it. Trees grow over a few days and fruit trees bear in their season. Markets sell more saplings, flowers, fences, paths and benches (🧺 Shop).",
-    keys: "On your home isle choose the <b>🌳 Spade</b> in the tool slot. The <b>chip beside the slot</b> picks what to put down. <b>Click open ground</b> to plant it (or press Enter). Tap a thing again with the spade to dig it up.",
-    glow: "#g-tool .slot",
+    touch: "On your home isle press <b>🔨</b> (top right) for build mode. Pick what to put out in the strip: you start with an apple sapling, tulip bulbs and a few fence pieces. <b>Tap open ground</b> and a ghost shows where it goes (green: it fits), then <b>tap it again</b> or ✓ to plant it. ↻ turns it; tap a thing to move it. Trees grow over a few days and fruit trees bear in their season. Markets sell more saplings, flowers, fences, paths and benches (🧺 Shop).",
+    keys: "On your home isle press <b>B</b> (or 🔨) for build mode. Pick from the strip, <b>click open ground</b> to set the ghost, click it again (or Enter) to plant it. <b>R</b> turns it, <b>[ ]</b> pick the next thing, click a thing to move it, <b>Esc</b> leaves.",
+    glow: "#g-build-btn",
     done: (_w, _m, seen) => seen.has("yard-put"),
   },
 ];
