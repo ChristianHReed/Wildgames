@@ -742,15 +742,55 @@ function smoothCells(col, u, origin, dims, o = {}) {
     if (!nb[a].includes(b)) nb[a].push(b);
     if (!nb[b].includes(a)) nb[b].push(a);
   }
-  const tmp = new Float64Array(nv * 3);
+  let chain = null, nrm = null;
+  const curves = o.curves === true ? 4 : o.curves || 0;
+  if (curves) {
+    const sides = /* @__PURE__ */ new Map();
+    for (let i = 0, f = 0; i < quads.length; i += 4, f++) for (let k = 0; k < 4; k++) {
+      const a = quads[i + k], b = quads[i + (k + 1 & 3)], key = a < b ? a * nv + b : b * nv + a;
+      const l = sides.get(key);
+      if (l) l.push(qcol[f]);
+      else sides.set(key, [qcol[f]]);
+    }
+    chain = Array.from({ length: nv }, () => []);
+    for (const [key, c] of sides) if (c.length === 2 && c[0] !== c[1]) {
+      const a = Math.floor(key / nv), b = key % nv;
+      chain[a].push(b);
+      chain[b].push(a);
+    }
+    nrm = new Float64Array(nv * 3);
+    for (let i = 0; i < quads.length; i += 4) {
+      const [a, b, c, d] = [quads[i], quads[i + 1], quads[i + 2], quads[i + 3]];
+      const ux = pos[c * 3] - pos[a * 3], uy = pos[c * 3 + 1] - pos[a * 3 + 1], uz = pos[c * 3 + 2] - pos[a * 3 + 2];
+      const wx = pos[d * 3] - pos[b * 3], wy = pos[d * 3 + 1] - pos[b * 3 + 1], wz = pos[d * 3 + 2] - pos[b * 3 + 2];
+      const n = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx];
+      for (const v of [a, b, c, d]) for (let k = 0; k < 3; k++) nrm[v * 3 + k] = nrm[v * 3 + k] + n[k];
+    }
+    for (let v = 0; v < nv; v++) {
+      const l = Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]) || 1;
+      for (let k = 0; k < 3; k++) nrm[v * 3 + k] = nrm[v * 3 + k] / l;
+    }
+  }
+  const tmp = new Float64Array(nv * 3), want = [0, 0, 0];
   for (let it = 0; it < (o.relax ?? 6); it++) {
     for (let v = 0; v < nv; v++) {
       const l = nb[v];
       for (let a = 0; a < 3; a++) {
         let s = 0;
         for (const w2 of l) s += pos[w2 * 3 + a];
+        want[a] = l.length ? s / l.length : pos[v * 3 + a];
+      }
+      const c = chain?.[v];
+      if (c && c.length >= 2) {
+        const n = [nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]], m = [0, 0, 0];
+        if (c.length === 2 && it < curves) for (let a = 0; a < 3; a++) m[a] = (pos[c[0] * 3 + a] + pos[c[1] * 3 + a]) / 2 - pos[v * 3 + a];
+        const dn = m[0] * n[0] + m[1] * n[1] + m[2] * n[2];
+        const sn = (want[0] - pos[v * 3]) * n[0] + (want[1] - pos[v * 3 + 1]) * n[1] + (want[2] - pos[v * 3 + 2]) * n[2];
+        for (let a = 0; a < 3; a++) want[a] = pos[v * 3 + a] + m[a] - dn * n[a] + sn * n[a];
+      }
+      for (let a = 0; a < 3; a++) {
         const lo = home[v * 3 + a] + 0.5 + 0.02, hi = lo + 1 - 0.04;
-        tmp[v * 3 + a] = Math.max(lo, Math.min(hi, 0.5 * pos[v * 3 + a] + 0.5 * (l.length ? s / l.length : pos[v * 3 + a])));
+        tmp[v * 3 + a] = Math.max(lo, Math.min(hi, 0.5 * pos[v * 3 + a] + 0.5 * want[a]));
       }
     }
     for (let i = 0; i < nv * 3; i++) pos[i] = tmp[i];
