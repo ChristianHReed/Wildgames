@@ -153,3 +153,56 @@ export function when(at: number) {
   if (s < 86400 * 2) return `yesterday ${t}`;
   return d.toLocaleDateString([], { day: "numeric", month: "short" }) + ` ${t}`;
 }
+
+// ── visiting a friend's island online (farm/online.ts) ──
+/** your own game, put by while you play in a friend's world; and the mark that you are away */
+const OWN = "wild-island-own";
+/** kept as yours while visiting: your look and your seats at this screen (not the host's) */
+const MINE = ["cozy-island-look-1", "cozy-coop-1"];
+/** you are on a friend's island now (this page joined one): guests don't save, buy land or age the household's food */
+export const visit = { on: false };
+
+/**
+ * Play the host's world: your own game is put by first (once: joining again keeps the one already put by), then the
+ * host's keys become the game in play, all but your look. False if the browser has no room.
+ */
+export function beginVisit(keys: Record<string, string>): boolean {
+  const ls = store(); if (!ls) return false;
+  try {
+    if (!ls.getItem(OWN)) ls.setItem(OWN, JSON.stringify({ v: FORMAT, at: Date.now(), keys: snapshot() }));
+    const mine: Record<string, string> = {};
+    for (const k of MINE) { const v = ls.getItem(k); if (v !== null) mine[k] = v; }
+    const gone: string[] = [];
+    for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(LIVE) && !DEVICE_KEYS.has(k)) gone.push(k); }
+    for (const k of gone) ls.removeItem(k);
+    for (const [k, v] of Object.entries(clean(keys))) if (!MINE.includes(k)) ls.setItem(k, v);
+    for (const [k, v] of Object.entries(mine)) ls.setItem(k, v);
+    visit.on = true;
+    return true;
+  } catch { endVisit(); return false; }
+}
+/** the host's world to send a friend who joins: the game in play, less what is only this device's or yours */
+export function visitKeys(): Record<string, string> {
+  const keys = snapshot();
+  for (const k of MINE) delete keys[k];
+  return keys;
+}
+/**
+ * Back to your own game: the host's world is wiped from this device and yours put back. Called when you leave, and
+ * when a page opens with a visit still marked (closed or reloaded while away). The page must then start afresh.
+ */
+export function endVisit(): boolean {
+  const ls = store(); if (!ls) return false;
+  let own: { keys?: Record<string, string> } | null = null;
+  try { own = JSON.parse(ls.getItem(OWN) ?? "null"); } catch { /* unreadable */ }
+  visit.on = false;
+  if (!own || !own.keys) return false;
+  saveState.frozen = true;
+  const gone: string[] = [];
+  for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(LIVE) && !DEVICE_KEYS.has(k) && !MINE.includes(k)) gone.push(k); }
+  for (const k of gone) ls.removeItem(k);
+  for (const [k, v] of Object.entries(clean(own.keys))) if (!MINE.includes(k)) try { ls.setItem(k, v); } catch { /* as much as fits */ }
+  ls.removeItem(OWN);
+  saveState.frozen = false;
+  return true;
+}

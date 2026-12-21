@@ -29,6 +29,7 @@ import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
+import { Online, type Remote } from "./online";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 import { loading, loaded, rowingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
@@ -864,6 +865,16 @@ export function start(S0: Scene) {
     if (e.v !== o.v) { e.v = o.v; setMesh(e.d, o.avatar.mesh); }
     return e.d;
   };
+  /** friends playing online (farm/online.ts), the same way */
+  const remoteDraws = new Map<Remote, { d: Draw; v: number }>();
+  const remoteDraw = (o: Remote) => {
+    let e = remoteDraws.get(o);
+    if (!e) { e = { d: makeDraw(new Float32Array(0), []), v: -1 }; remoteDraws.set(o, e); }
+    if (e.v !== o.v) { e.v = o.v; setMesh(e.d, o.avatar.mesh); }
+    return e.d;
+  };
+  /** player 1's view matrix last drawn (for the name tags over friends online) */
+  let p1VP: M4 | null = null;
   const gameLayers = (dry: boolean) => {
     if (!game) return;
     game.layers.forEach((l, i) => {
@@ -1027,6 +1038,8 @@ export function start(S0: Scene) {
     const me = (isP1 ? walkV && third && camD > 0.55 : mode === "walk" && third) ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
     // the other players at this screen (not your own character with your camera right up against its head)
     const them = coop.split ? coop.helpers.filter((o) => o !== hp || o.camD > 0.55).map(helperDraw) : [];
+    if (online.active) for (const r of online.here()) them.push(remoteDraw(r));
+    if (isP1) p1VP = vp;
     for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws, ...me, ...them]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     if (me.length && blobDraw.count) { // the character's soft shadow on the ground (it is not in the sun's shadow map)
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -4);
@@ -1390,7 +1403,9 @@ export function start(S0: Scene) {
 
   // ── the player character and the camera behind it ──
   /** what the character is doing (the game may say otherwise: in a boat, fishing, cooking), posed and placed */
-  const moveAvatar = (dt: number) => {
+  /** how the character stands now, for the others online (farm/online.ts) */
+  let lastSt: AvatarState | null = null;
+  const moveAvatar = (dt: number, poseOnly = false) => {
     const vx = (player.x - lastPos[0]!) / Math.max(dt, 1e-3), vz = (player.z - lastPos[1]!) / Math.max(dt, 1e-3), v = Math.hypot(vx, vz);
     lastPos = [player.x, player.z];
     gaitSpeed += ((v < 12 ? v : gaitSpeed) - gaitSpeed) * Math.min(1, dt * 10);
@@ -1409,6 +1424,8 @@ export function start(S0: Scene) {
       tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands" },
     };
     if (game?.avatar) st = game.avatar(st);
+    lastSt = st;
+    if (poseOnly) return; // (seen through your own eyes: only the others online need the pose)
     avatar.update(st, dt);
     setMesh(charDraw, avatar.mesh);
     // a soft round shadow on the ground under the feet (not afloat, not in a boat)
@@ -1457,8 +1474,10 @@ export function start(S0: Scene) {
     const t = performance.now(), dt = Math.min(0.05, (t - prev) / 1000); prev = t;
     // controllers: menus, players joining, player 1's stick and look, everyone else's walk (farm/coop.ts)
     const pad = coop.frame(dt);
+    online.frame(dt); // (friends on other devices: their characters, the clock, the purse)
     if (coop.split && !third) { third = true; refresh(); } // (split, everyone sees their own character)
     for (const [o, e] of helperDraws) if (!coop.helpers.includes(o)) { gl.deleteBuffer(e.d.vb); gl.deleteVertexArray(e.d.vao); helperDraws.delete(o); }
+    for (const [o, e] of remoteDraws) if (online.remotes.get(o.seat) !== o) { gl.deleteBuffer(e.d.vb); gl.deleteVertexArray(e.d.vao); remoteDraws.delete(o); }
     if (mode === "walk") {
       inp.fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - stick.dy;
       inp.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + stick.dx;
@@ -1490,6 +1509,7 @@ export function start(S0: Scene) {
       }
       updateGhost();
       if (third) moveAvatar(dt);
+      else if (online.active) moveAvatar(dt, true);
     }
     else game?.update(dt, inp);
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
@@ -1515,6 +1535,14 @@ export function start(S0: Scene) {
       setMesh(flyDraw, f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
+    if (online.active && p1VP) { // name tags over friends online, where they are in player 1's view
+      const m = p1VP, V = p1View;
+      online.tags((q) => {
+        const x = m[0]! * q[0]! + m[4]! * q[1]! + m[8]! * q[2]! + m[12]!, y = m[1]! * q[0]! + m[5]! * q[1]! + m[9]! * q[2]! + m[13]!, w = m[3]! * q[0]! + m[7]! * q[1]! + m[11]! * q[2]! + m[15]!;
+        if (w < 0.1) return null;
+        return [V.x + (x / w * 0.5 + 0.5) * V.w, V.y + (0.5 - y / w * 0.5) * V.h];
+      });
+    }
     const underOn = S.sea && mode === "walk" && (third ? camEye : player.eye)[1]! < S.waterY ? "block" : "none";
     if (under.style.display !== underOn) under.style.display = underOn;
     // Auto quality learns how long this frame's own work took (the rest is the GPU, or the browser)
@@ -1541,9 +1569,14 @@ export function start(S0: Scene) {
       game?.pad?.(b, down);
     },
   });
+  /** friends on other devices and networks (farm/online.ts): one household in the host's world */
+  const online = new Online({
+    game: () => game, player: () => player, world: () => world, place: () => S.name, state: () => (mode === "walk" ? lastSt : null),
+    travel: (next, at) => travel(next, at),
+  });
   refresh();
   render();
-  const api = { world, player, act, coop, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
+  const api = { world, player, act, coop, online, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
     /** hold the tool at a point of its swing (for screenshots) */
     pose: (t: number) => { swing = { kind: tool, t, ndc: [0, 0], landed: true, held: true }; render(); },
     arrows, inventory, shoot, draw: (on: boolean) => { drawing = on ? { t0: performance.now() } : null; }, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
@@ -1596,12 +1629,13 @@ export function start(S0: Scene) {
   const startGame = () => {
     game = S.game ? S.game({
       get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
-      together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(),
+      together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
       swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;
     Object.assign(window, { __game: game });
+    online.gameChanged();
   };
   startGame();
   Object.assign(window, { __farm: api, __sky: sky, __ready: true });
