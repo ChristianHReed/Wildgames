@@ -29,7 +29,7 @@ import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
-import { Online, type Remote } from "./online";
+import { Online, type Remote, type Edit } from "./online";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 import { loading, loaded, rowingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
@@ -1181,20 +1181,31 @@ export function start(S0: Scene) {
     if (s.kind === "axe") {
       const hit = aimHit(s.ndc, 3.2);
       const r = hit && world.chop(hit, d);
-      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); }
+      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); online.edited({ k: "chop", e: [...aimFrom()], d, r: 3.2 + aimExtra() }); }
     } else if (s.kind === "sword") {
       // the blade's sheet holds the aim and the camera's right: a level cut toward where you tapped
       const rl = Math.hypot(d[0]!, d[2]!) || 1, rx = -d[2]! / rl, rz = d[0]! / rl;
       const n = [-rz * d[1]!, rz * d[0]! - rx * d[2]!, rx * d[1]!], nl = Math.hypot(n[0]!, n[1]!, n[2]!) || 1;
-      if (world.slash(player.eye, d, n.map((v) => v / nl))) { sync(); navigator.vibrate?.(15); }
+      if (world.slash(player.eye, d, n.map((v) => v / nl))) { sync(); navigator.vibrate?.(15); online.edited({ k: "slash", e: player.eye, d, n: n.map((v) => v / nl) }); }
     } else {
-      if (world.mow(player.x, player.z, Math.atan2(-d[0]!, -d[2]!), s.kind === "sickle" ? 1.05 : 1.6)) { sync(); navigator.vibrate?.(10); }
+      const yaw = Math.atan2(-d[0]!, -d[2]!), reach = s.kind === "sickle" ? 1.05 : 1.6;
+      if (world.mow(player.x, player.z, yaw, reach)) { sync(); navigator.vibrate?.(10); online.edited({ k: "mow", x: player.x, z: player.z, yaw, reach }); }
     }
+  };
+  /** what a friend online did to the world itself (felled a tree, mowed wheat, built or broke blocks): done here too */
+  const applyEdit = (op: Edit) => {
+    let ok = false;
+    if (op.k === "chop") { const hit = world.raycast(op.e, op.d, op.r); ok = !!(hit && world.chop(hit, op.d)); }
+    else if (op.k === "slash") ok = world.slash(op.e, op.d, op.n);
+    else if (op.k === "mow") ok = world.mow(op.x, op.z, op.yaw, op.reach);
+    else if (op.k === "region") { if (op.kind === "break") world.breakRegion(op.r); else world.placeRegion(op.r, op.rgb); ok = true; }
+    if (ok) sync();
   };
   const commit = () => {
     if (!draft) return;
     const r = regionOf(draft);
     if (draft.kind === "break") world.breakRegion(r); else world.placeRegion(r, PALETTE[color]!.rgb, player.body);
+    online.edited({ k: "region", kind: draft.kind, r: [...r], rgb: [...PALETTE[color]!.rgb] });
     if (draft.kind === tool) swing = { kind: tool, t: 0, ndc: draft.ndc, landed: true };
     draft = null; sync();
   };
@@ -1572,7 +1583,7 @@ export function start(S0: Scene) {
   /** friends on other devices and networks (farm/online.ts): one household in the host's world */
   const online = new Online({
     game: () => game, player: () => player, world: () => world, place: () => S.name, state: () => (mode === "walk" ? lastSt : null),
-    travel: (next, at) => travel(next, at),
+    travel: (next, at) => travel(next, at), edit: (op) => applyEdit(op),
   });
   refresh();
   render();

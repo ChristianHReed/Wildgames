@@ -153,6 +153,7 @@ export type Game = {
 
 /** a boat someone sits in, as told to the other players online */
 export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number };
+export type NetBox = { id: number; kind: "crate" | "barrel" | "jar"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean };
 type WeatherSave = { hour: number; day: number; id: string; next?: string; left?: number };
 /**
  * What the online game (farm/online.ts) asks of a game. The host's game is the household's: its purse and bag, its
@@ -176,6 +177,20 @@ export type GameNet = {
   tap(p: Player, dir: number[], tool: string, seed: string | null, yard: string | null): void;
   /** write the game in play now (before it is sent to a friend who joins) */
   save(): void;
+  /** this device's seat online: what cooking it starts is its own */
+  seat(n: number | undefined): void;
+  /** set by the online game: called when cooking was started here (recipe out, station kind, where) */
+  cooked: ((out: string, at: string, x: number, z: number) => void) | null;
+  /** a friend started cooking: it cooks here too, and goes to their bag when done */
+  cook(out: string, at: string, x: number, z: number, seat: number): void;
+  /** the crates, barrels and jars here (held: in my arms), and how a friend left some (gone: stowed aboard) */
+  boxes(): NetBox[];
+  setBoxes(put: NetBox[], gone: number[], seat: number): void;
+  /** where the friends carrying boxes stand */
+  carriers(list: { seat: number; x: number; y: number; z: number; yaw: number }[]): void;
+  /** what each boat carries, and a friend's change to it */
+  holds(): { id: string; hold: unknown[]; deck: unknown[] }[];
+  setHold(id: string, hold: any[], deck: any[]): void;
   /** this game was replaced (joining a friend): nothing more of it is written */
   stopSaving(): void;
 };

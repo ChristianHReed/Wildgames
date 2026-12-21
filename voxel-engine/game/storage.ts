@@ -213,6 +213,17 @@ export class Stores {
     this.draw(b, x - s * p.fwd, y + p.foot, z - c * p.fwd, yaw, out);
   }
 
+  /** a box in someone else's arms (a friend online), drawn where their character stands */
+  heldMesh(out: number[], b: Box, x: number, y: number, z: number, yaw: number) {
+    const p = carryPose(b.kind), s = Math.sin(yaw), c = Math.cos(yaw);
+    this.draw(b, x - s * p.fwd, y + p.foot, z - c * p.fwd, yaw, out);
+  }
+  /** a box as a friend online left it: moved, filled or emptied (added if it is new here) */
+  upsert(w: { id: number; kind: Box["kind"]; x: number; y: number; z: number; yaw: number; items: Record<string, number> }) {
+    const b = this.boxes.find((o) => o.id === w.id);
+    if (b) { Object.assign(b, { x: w.x, y: w.y, z: w.z, yaw: w.yaw, items: { ...w.items } }); this.dirty = true; return b; }
+    return this.add({ ...w, items: { ...w.items } });
+  }
   // ── saving ──
   save() { try { localStorage.setItem(this.key, JSON.stringify({ boxes: this.boxes, carried: this.carried?.id ?? null, placed: [...this.placed] })); } catch { /* private mode */ } }
   /** "legacy": a save from before the scenes' crates and barrels were boxes (it has no list of placed spots) */
