@@ -285,6 +285,14 @@ export class Hud {
     });
     addEventListener("keyup", (e) => { if (e.code === "Enter" || e.code === "KeyG" || e.code === "KeyE") this.holding = null; });
   }
+  /** a controller pressed (or let go of) action button k: the same as a thumb on it (and the bite's circle for the first) */
+  pressAct(k: 0 | 1, down: boolean) {
+    const a = this.acts[k], b = this.el[k ? "g-act2" : "g-act"];
+    if (!down) { b?.classList.remove("held"); if (this.holding === a?.id) this.holding = null; return; }
+    if (k === 0 && this.circleDone) { this.answer(); return; }
+    if (!a) return;
+    this.pressed = a.id; if (a.hold) { this.holding = a.id; b?.classList.add("held"); }
+  }
   private hintT = 0;
   /** show the controls line for a few seconds */
   hint(secs: number) {
@@ -305,7 +313,7 @@ export class Hud {
       if (it === null) { sh.appendChild(document.createElement("hr")); continue; }
       if (typeof it === "string") { const e = document.getElementById(it); if (e) sh.appendChild(e); continue; }
       const b = document.createElement("button"); b.textContent = it.label; if (it.warn) b.className = "warn";
-      b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); if (it.on) b.classList.toggle("on", it.on()); });
+      b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); if (it.on) b.classList.toggle("on", it.on()); else this.sheet(false); }); // (a switch stays open to show its state; anything else closes the menu)
       if (it.on) b.classList.toggle("on", it.on());
       sh.appendChild(b);
     }

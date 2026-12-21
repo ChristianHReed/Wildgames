@@ -159,3 +159,30 @@ The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, i
 - `game/ambience.ts`: shore waves by how much sea is near, lapping when afloat, wind, rain, birds, gulls, crickets.
 - Recordings are in `island/audio/` (all CC0, under 1 MB). Every file's source and licence is in
   `island/audio/CREDITS.md`; add a row there with any new file. Opened from disk (file://) the code-made sounds stand in.
+
+## Saving (island game)
+
+- The game in play saves itself every few seconds, on every purchase and when the page is hidden: every
+  localStorage key starting `cozy-` is part of it (the main save `cozy-island-1` with bag, coins, boats, deeds,
+  clock, weather and now where you stand; each island's garden, kitchen, pots and boxes; the catch book; your look;
+  the tour; which island; who plays together). A new module that saves under a `cozy-…` key is saved with it.
+- `game/saves.ts`: ☰ ▸ 💾 Save & load. Three slots of your own, "The game before" (kept automatically when you start a
+  new game or load another save, so a slip loses nothing), Save to a file / Load a file (carry a game to another
+  device). Ctrl+S / Cmd+S saves to the quick slot (the one used last). Slots live under `wild-island-slot-*`, so
+  Start a new game never wipes them. The sound settings (`cozy-island-audio-1`) belong to the device and are left
+  out of slots. Laid out like Siege Party's saves (`siege-party/src/ui/save.ts`).
+
+## Playing together: split screen (island game, tablets and computers)
+
+- `farm/coop.ts` + `farm/pads.ts`. Up to four players at one screen, each with a controller. Built from Siege
+  Party's shared-screen seats: the same seat colours (Blue, Red, Green, Gold), the same `bigScreen` test (every iPad
+  counts, no phone does: phones never offer it), each seat in the next place round the screen. Controllers are read
+  as in `engine/gamepad.js` (standard layout, same dead zone and menu moves), but each one on its own.
+- On your own, the first controller plays for you (X / B the two action buttons, Y or RT the tool, LB / RB change
+  tool, View the bag, Menu the menu, L3 run, R3 camera). Any other controller joins with A (or in ☰ ▸ 🎮 Play
+  together). Players 2–4 walk, swim, ride the boat decks, and use a tool of their own (X / RT; LB / RB to change:
+  pick, dig, water, plant, reap, haul pots) through `Game.helperTap`; View brings them back beside player 1. The
+  purse, bag, boats and home are shared by the household.
+- Each view draws the world once more: the views share one shadow map and the detail rings (measured from the
+  middle of everyone), and occlusion queries are off while split. Seats, looks, tools and positions are kept in
+  `cozy-coop-1` (in every save slot); after a reload each seat waits for the next controller pressed.

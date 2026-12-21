@@ -41,4 +41,13 @@ export class Decks implements Extra {
     return turn;
   }
   get boat() { return this.on?.b ?? null; }
+  /** the same for another player (split-screen co-op): where they stand on a boat before it moves... */
+  grip(p: Player) { const b = this.under(p); return b ? { b, l: b.toLocal(p.x, p.y, p.z), yaw: b.yaw } : null; }
+  /** ...and carried with it after (returns how much it turned) */
+  release(p: Player, g: { b: Boat; l: readonly [number, number, number]; yaw: number } | null) {
+    if (!g) return 0;
+    const [x, y, z] = g.b.fromLocal(g.l[0], g.l[1], g.l[2]);
+    p.x = x; p.z = z; if (y > p.y) p.y = y;
+    return g.b.yaw - g.yaw;
+  }
 }
