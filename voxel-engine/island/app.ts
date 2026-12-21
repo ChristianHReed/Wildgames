@@ -14,6 +14,7 @@ import { Seas } from "./chain/seas";
 import { Fair } from "./chain/fair";
 import { savedLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
+import { loading, hideLoading, rowingTo } from "../farm/loading";
 
 setOpenSea(CHAIN_SEA);
 const made = new Map<Isle, Scene>();
@@ -27,8 +28,11 @@ const playable = (i: Isle) => {
 };
 setPlayable(playable);
 const url = new URLSearchParams(location.search), q = url.get("isle");
-const go = () => start(playable(isle(q && ISLES.some((i) => i.id === q) ? q : lastIsle())));
+const go = () => {
+  const first = isle(q && ISLES.some((i) => i.id === q) ? q : lastIsle());
+  loading(rowingTo(first.name), () => start(playable(first))); // (the old man rows while the island is built)
+};
 // a new player names and makes their islander first, then enters the world (?creator=1 always asks, 0 never does)
 const ask = url.get("creator");
-if (ask === "1" || (!savedLook() && ask !== "0")) openCreator({ first: true }).then(go); else go();
+if (ask === "1" || (!savedLook() && ask !== "0")) { hideLoading(); openCreator({ first: true }).then(go); } else go();
 Object.assign(window, { __chain: ISLES });
