@@ -107,6 +107,8 @@ export type GameHost = {
   swing?(): void;
   /** open the "Play together" panel (split-screen co-op, farm/coop.ts); only there on tablets and computers */
   together?(): void;
+  /** open the "Play online" panel (farm/online.ts): friends on other devices and networks */
+  online?(): void;
   /** the other players at this screen (split-screen co-op): they stand on boat decks and are carried like you */
   others?(): Player[];
 };
@@ -131,6 +133,8 @@ export type Game = {
   pad?(b: PadAct, down: boolean): void;
   /** another player at this screen uses `tool` on what is in front of them (picks, digs, waters, plants): true if it did something */
   helperTap?(p: Player, dir: number[], tool: string): boolean;
+  /** playing online (farm/online.ts): the household's purse, the clock, the boats friends sail, taps on the shared world */
+  net?: GameNet;
   /** the tools another player can carry (the household's, less the rod: one line in the water at a time) */
   helperTools?(): { id: string; icon: string; name: string }[];
   /** lights the game carries (a cooking fire, a boat's lanterns), added to the world's lamps (fittings.ts Light) */
@@ -143,4 +147,33 @@ export type Game = {
   seaGlow?(): { pts: Float32Array; n: number; rgb: readonly number[] } | null;
   /** what the hand holds instead of the tool (a fishing rod), or null */
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
+};
+
+/** a boat someone sits in, as told to the other players online */
+export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number };
+type WeatherSave = { hour: number; day: number; id: string; next?: string; left?: number };
+/**
+ * What the online game (farm/online.ts) asks of a game. The host's game is the household's: its purse and bag, its
+ * clock and weather. Guests play a copy of the host's world; what a tap does to it (a pick, a dig, a watering) is
+ * told to everyone and done again there, so the gardens stay the same on every device.
+ */
+export type GameNet = {
+  /** set by the online game: called when a tap here changed the shared world */
+  told: ((tool: string, eye: number[], dir: number[], seed: string | null, yard: string | null, at: { x: number; y: number; z: number; yaw: number }) => void) | null;
+  purse(): { coins: number; bag: Record<string, number> };
+  setPurse(coins: number, bag: Record<string, number>): void;
+  addPurse(coins: number, bag: Record<string, number>): void;
+  clock(): { w: WeatherSave; time: number };
+  setClock(w: WeatherSave, time: number): void;
+  /** the island this game is on (its id in the chain) */
+  isle(): string;
+  myBoat(): NetBoat | null;
+  /** the boats friends on this island sit in now */
+  boats(list: NetBoat[]): void;
+  /** a friend's tap: `p` stands where they stood */
+  tap(p: Player, dir: number[], tool: string, seed: string | null, yard: string | null): void;
+  /** write the game in play now (before it is sent to a friend who joins) */
+  save(): void;
+  /** this game was replaced (joining a friend): nothing more of it is written */
+  stopSaving(): void;
 };

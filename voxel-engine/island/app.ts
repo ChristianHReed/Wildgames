@@ -3,6 +3,7 @@
  * isle (or the island in ?isle=home|skerry|porto|highfield|vinara); sailing into another island's waters builds
  * the world afresh for it (build.mjs bundles this into island/index.html).
  */
+import { booted } from "./boot"; // (first: your own game back, if the page was left while visiting a friend online)
 import { start } from "../farm/viewer";
 import type { Scene } from "../farm/scene";
 import { withGame } from "../game/game";
@@ -15,6 +16,7 @@ import { Fair } from "./chain/fair";
 import { savedLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
 import { loading, hideLoading, rowingTo } from "../farm/loading";
+import { setOnlineIsles } from "../farm/online";
 
 setOpenSea(CHAIN_SEA);
 const made = new Map<Isle, Scene>();
@@ -27,6 +29,8 @@ const playable = (i: Isle) => {
   return s;
 };
 setPlayable(playable);
+void booted;
+setOnlineIsles((id) => { const i = ISLES.find((x) => x.id === id); return i ? playable(i) : null; }); // (joining a friend online: their island)
 const url = new URLSearchParams(location.search), q = url.get("isle");
 const go = () => {
   const first = isle(q && ISLES.some((i) => i.id === q) ? q : lastIsle());
