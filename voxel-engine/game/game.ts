@@ -301,7 +301,7 @@ class CozyGame implements Game {
       { label: "🧑 My character", go: () => { this.open(null); void openCreator({ first: false }); } },
       { label: "💾 Save & load", go: () => this.open({ kind: "saves", tab: "save" }) },
       ...(h.together ? [{ label: "🎮 Play together", go: () => { this.open(null); h.together!(); } }] : []),
-      soundControls(), "night", "cam", "view", "g-tour", null,
+      soundControls(), "night", "cam", "view", "gfx", "g-tour", null,
       { label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") },
       { label: "🧭 Unstuck me", go: () => this.unstick() },
       { label: "🔄 Start a new game", go: () => this.startOver(), warn: true },
