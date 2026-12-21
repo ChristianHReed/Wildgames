@@ -104,7 +104,13 @@ export type GameHost = {
   clearPlants?(box: number[]): void;
   /** play a swing of the tool in hand (the game did something with it: dug, watered, planted) */
   swing?(): void;
+  /** open the "Play together" panel (split-screen co-op, farm/coop.ts); only there on tablets and computers */
+  together?(): void;
+  /** the other players at this screen (split-screen co-op): they stand on boat decks and are carried like you */
+  others?(): Player[];
 };
+/** what a controller's buttons ask of the game (farm/coop.ts): the two action buttons, the tools slot, the bag */
+export type PadAct = "act" | "act2" | "toolNext" | "toolPrev" | "bag" | "save";
 /** a game: called by the viewer every frame and on every tap; draws its own moving things as world meshes */
 export type Game = {
   /** before the player moves (walk mode). Return true when the game placed the player itself (riding a boat) */
@@ -120,6 +126,12 @@ export type Game = {
   /** how far along a ray (origin o, unit d, up to len) it first meets one of the game's own solid things (the walls
    * of a house it draws), or null: the camera behind the player stops short of them as it does of the world's */
   rayHit?(o: readonly number[], d: readonly number[], len: number): number | null;
+  /** a controller button (pressed: down true; let go: down false) */
+  pad?(b: PadAct, down: boolean): void;
+  /** another player at this screen uses `tool` on what is in front of them (picks, digs, waters, plants): true if it did something */
+  helperTap?(p: Player, dir: number[], tool: string): boolean;
+  /** the tools another player can carry (the household's, less the rod: one line in the water at a time) */
+  helperTools?(): { id: string; icon: string; name: string }[];
   /** what the hand holds instead of the tool (a fishing rod), or null */
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };

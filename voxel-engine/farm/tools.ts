@@ -12,9 +12,9 @@ import { STEPS } from "./farm-scene";
 
 export type ToolKind = "break" | "place" | "axe" | "scythe" | "sword" | "bow"
   /** the game's tools (game/kit.ts): empty hands, the gardener's and the fisher's; the viewer leaves their taps to the game */
-  | "hands" | "hoe" | "can" | "trowel" | "sickle" | "rod" | "pots";
+  | "hands" | "hoe" | "can" | "trowel" | "sickle" | "rod" | "pots" | "spade";
 /** tools whose taps only the game acts on (the sickle mows like the scythe when the game leaves a tap alone) */
-export const GAME_TOOLS: ReadonlySet<ToolKind> = new Set<ToolKind>(["hands", "hoe", "can", "trowel", "rod", "pots"]);
+export const GAME_TOOLS: ReadonlySet<ToolKind> = new Set<ToolKind>(["hands", "hoe", "can", "trowel", "rod", "pots", "spade"]);
 type V3 = readonly [number, number, number];
 type RGB = readonly [number, number, number];
 
@@ -179,6 +179,13 @@ const hoe = () => model("hoe", (v) => {
   v.box(-0.08, 0.5, 0.07, 0.08, 0.64, 0.085, STEEL);
   v.box(-0.08, 0.49, 0.07, 0.08, 0.505, 0.085, EDGE);
 });
+/** a garden spade (game/yard.ts): an ash shaft with a D-grip at the top, held low, the flat blade down in front */
+const spade = () => model("spade", (v) => {
+  v.box(-0.016, -0.62, -0.016, 0.016, 0.5, 0.016, WOOD); fist(v, 0);
+  v.box(-0.05, 0.5, -0.012, 0.05, 0.52, 0.012, WOOD_D); for (const x of [-0.05, 0.04]) v.box(x, 0.5, -0.012, x + 0.012, 0.6, 0.012, WOOD_D); v.box(-0.05, 0.59, -0.012, 0.05, 0.61, 0.012, WOOD_D);
+  v.box(-0.02, -0.7, -0.02, 0.02, -0.62, 0.02, IRON);
+  for (let i = 0; i < 20; i++) { const y = -0.7 - i * 0.01, w = 0.085 - Math.max(0, i - 15) * 0.006; v.box(-w, y - 0.01, -0.006, w, y, 0.006, i > 17 ? EDGE : STEEL); }
+});
 /** a watering can carried by its top handle: a round-shouldered body below the fist, the spout and rose out front */
 const can = () => model("can", (v) => {
   v.fill([-0.09, -0.3, -0.12], [0.09, -0.05, 0.12], (x, y, z) => {
@@ -229,7 +236,7 @@ const crabPot = () => model("crab-pot", (v) => {
 
 /** how long one swing takes (s), and when in it the blow lands (0..1) */
 export const SWING: Record<ToolKind, number> = { break: 0.32, place: 0.26, axe: 0.42, scythe: 0.5, sword: 0.36, bow: 0.3,
-  hands: 0.25, hoe: 0.46, can: 0.8, trowel: 0.36, sickle: 0.4, rod: 0.55, pots: 0.6 };
+  hands: 0.25, hoe: 0.46, spade: 0.5, can: 0.8, trowel: 0.36, sickle: 0.4, rod: 0.55, pots: 0.6 };
 export const IMPACT = 0.45;
 
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -317,6 +324,9 @@ export function toolMesh(kind: ToolKind, eye: number[], dir: number[], s: ToolSt
   if (kind === "hoe") { // a chop down into the soil
     tilt = curve(t, 0.35, -0.45, 1.2); turn = curve(t, -0.12, -0.08, 0.05);
     grip = [0.26, -0.36 + bob, 0.46]; m = hoe();
+  } else if (kind === "spade") { // pushed down into the ground, and a lift
+    tilt = curve(t, 0.15, -0.1, 0.55); turn = -0.1;
+    grip = [0.27, 0.12 + bob - Math.sin(Math.PI * t) * 0.18, 0.5]; m = spade();
   } else if (kind === "can") { // tipped forward to pour, and back
     tilt = curve(t, -0.05, -0.1, 0.85); turn = -0.12;
     grip = [0.28, -0.1 + bob, 0.48 + Math.sin(Math.PI * t) * 0.08]; m = can();
@@ -390,6 +400,7 @@ export function heldModel(kind: ToolKind, rgb: RGB): Float32Array {
   }
   if (kind === "hands") return new Float32Array(0);
   if (kind === "hoe") return hoe();
+  if (kind === "spade") return spade();
   if (kind === "can") return can();
   if (kind === "trowel") return trowel();
   if (kind === "sickle") return sickle();

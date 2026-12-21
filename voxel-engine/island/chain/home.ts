@@ -188,6 +188,10 @@ export const ESTATE: EstatePlan = {
 
 export const HOME_LAYOUT: Layout & { jetty: P2 } = {
   garden: GARDEN, cook: COOK, beach: BEACH, plot2: PLOT2, boxes: homeBoxes, estate: ESTATE,
+  // (kept clear of your planting: the house as it grows, every plot, the stores, the rack and compost, the jetty's root)
+  keep: [HOUSE_R, COOK, GARDEN, PLOT2, PLOT3, PLOT4, PLOT5, ROOT, QUAY,
+    ...[SHED, GRANARY, CANNERY].map((s) => ({ x0: s.x - 3.8, z0: s.z - 3.8, x1: s.x + 3.8, z1: s.z + 3.8 })),
+    ...[{ x: HOUSE.x - 11.2, z: HOUSE.z + 6.3 }, { x: 3.4, z: -15.6 }].map((s) => ({ x0: s.x - 1.5, z0: s.z - 1.5, x1: s.x + 1.5, z1: s.z + 1.5 }))].map((r) => ({ x0: r.x0 - 0.6, z0: r.z0 - 0.6, x1: r.x1 + 0.6, z1: r.z1 + 0.6 })),
   // the preserving bench inside the kitchen's west end; the drying rack in the yard; the compost by the second plot
   jars: { x: KX - 5.75, z: HOUSE.z + 1.4, yaw: Math.PI / 2 },
   rack: { x: HOUSE.x - 11.2, z: HOUSE.z + 6.3, yaw: 0 }, compost: { x: 3.4, z: -15.6, yaw: 0 },

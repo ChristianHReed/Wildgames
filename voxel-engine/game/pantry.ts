@@ -20,6 +20,7 @@ export const KEEPS: Record<string, number> = {
   Tomato: 900, Basil: 600, Onion: 2400, Olives: 1800,
   Bread: 1200, Pizza: 720, "Fish stew": 720, "Grilled fish": 540, "Fried fish": 540, "Seafood stew": 720,
   "Grilled octopus": 540, "Fried squid": 540, "Boiled crab": 540,
+  Apple: 3600, Cherries: 1200, Peach: 1500, Orange: 3600, Lemon: 4800, Coconut: 7200, Blueberries: 900,
 };
 export const SPOILED = "Spoiled food";
 /** once a stack is past its time, one goes off this often (s) */

@@ -13,13 +13,15 @@
  *   🪏 Hoe            turn a patch of open ground into soil to plant in, anywhere on any island
  *   🦀 Crab pots      drop one in the water from a quay, a beach or a boat; come back later and haul it up
  *   🌾 Scythe         Highfield's: a wide sweep that reaps whole rows and mows a field of wheat
+ *   🌳 Spade          on your home isle: plant trees, bushes and flowers, set out fences, paths and furniture, dig
+ *                     them up again (game/yard.ts); the chip beside the slot picks what to put down
  *
- * You start with the first four. The rest are sold at the islands' markets (each island its own: see `TOOLS[].isle`
+ * You start with the first four and the spade. The rest are sold at the islands' markets (each island its own: see `TOOLS[].isle`
  * and game/progress.ts, where they are steps on the upgrade path).
  */
 import type { ToolKind } from "../farm/tools";
 
-export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe";
+export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade";
 
 /** the islands of the chain, by id, as people call them */
 export const ISLE_NAME: Record<string, string> = { home: "your home isle", porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
@@ -40,6 +42,7 @@ export const TOOLS: ToolSpec[] = [
   { id: "rod", name: "Fishing rod", icon: "🎣", kind: "rod", price: 0, use: "Tap the water to cast there" },
   { id: "trowel", name: "Trowel", icon: "🌱", kind: "trowel", price: 0, use: "Tap empty soil to plant a seed" },
   { id: "sickle", name: "Sickle", icon: "🌙", kind: "sickle", price: 0, use: "Reap ripe plants and wheat in front of you" },
+  { id: "spade", name: "Spade", icon: "🌳", kind: "spade", price: 0, use: "Plant trees and flowers, lay paths and fences at home" },
   { id: "can", name: "Watering can", icon: "🚿", kind: "can", price: 20, isle: "porto", use: "Water plants: they grow 3× as fast" },
   { id: "hoe", name: "Hoe", icon: "🪏", kind: "hoe", price: 35, isle: "porto", use: "Turn open ground into soil to plant in" },
   { id: "pots", name: "Crab pots", icon: "🦀", kind: "pots", price: 40, isle: "skerry", use: "Drop in the water, haul up crabs later" },
@@ -89,13 +92,16 @@ export class Kit {
     const i = have.findIndex((x) => x.item === this.seed);
     this.seed = have[(i + 1) % have.length]!.item;
   }
-  save() { return { own: [...this.own], held: this.held, seed: this.seed, water: this.water, big: this.big }; }
-  load(s: { own?: string[]; held?: string; seed?: string; water?: number; big?: boolean } | undefined) {
+  /** what the spade puts down next (a bag item: game/yard.ts yardFor) */
+  yard = "";
+  save() { return { own: [...this.own], held: this.held, seed: this.seed, water: this.water, big: this.big, yard: this.yard }; }
+  load(s: { own?: string[]; held?: string; seed?: string; water?: number; big?: boolean; yard?: string } | undefined) {
     if (!s) return;
     for (const id of s.own ?? []) if (toolOf(id)) this.own.add(id as ToolId);
     if (s.held && this.own.has(s.held as ToolId)) this.held = s.held as ToolId;
     if (s.seed && SEEDS.some((x) => x.item === s.seed)) this.seed = s.seed;
     this.big = !!s.big;
+    if (typeof s.yard === "string") this.yard = s.yard;
     this.water = Math.max(0, Math.min(this.canSize, s.water ?? this.canSize));
   }
 }

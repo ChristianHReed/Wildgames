@@ -2,7 +2,7 @@
  * Standing on boats. A boat is the game's (drawn every frame, never in the world's grid), so the walker can't stand
  * on it through the grid: this hook (farm/player.ts `Extra`) tells it where each afloat boat's deck (or floorboards)
  * and sides are, where the walls of bought buildings are (game/property.ts), and where the crates and barrels stand
- * (game/storage.ts: you walk round them, or step up onto a crate). You can step out of the helm and
+ * (game/storage.ts: you walk round them, or step up onto a crate), and the trees, fences and benches you put out (game/yard.ts). You can step out of the helm and
  * walk about a boat in the middle of the sea, step aboard from a quay, and jump over the side to swim.
  *
  * While you stand on a boat, it carries you: each frame `carry` moves you by however far the boat moved and turned.
@@ -15,12 +15,14 @@ import type { Stores } from "./storage";
 export class Decks implements Extra {
   /** the boat whose deck you stood on last frame (and where, in its own frame) */
   private on: { b: Boat; l: readonly [number, number, number]; yaw: number } | null = null;
-  constructor(private boats: () => readonly Boat[], private property: Property | null, private stores: Stores | null = null) {}
+  constructor(private boats: () => readonly Boat[], private property: Property | null, private stores: Stores | null = null,
+    /** the trees, bushes, fences and garden furniture you have put out (game/yard.ts) */
+    private yard: { topAt(x: number, y: number, z: number): number | null } | null = null) {}
   solid(x: number, y: number, z: number) { return this.top(x, y, z) !== null; }
   top(x: number, y: number, z: number) {
     for (const b of this.boats()) { const t = b.topAt(x, y, z); if (t !== null) return t; }
     const t = this.property ? this.property.topAt(x, y, z) : null;
-    return t ?? (this.stores ? this.stores.topAt(x, y, z) : null);
+    return t ?? (this.stores ? this.stores.topAt(x, y, z) : null) ?? (this.yard ? this.yard.topAt(x, y, z) : null);
   }
   /** the boat under the player's feet, if any */
   under(p: Player) {
@@ -41,4 +43,13 @@ export class Decks implements Extra {
     return turn;
   }
   get boat() { return this.on?.b ?? null; }
+  /** the same for another player (split-screen co-op): where they stand on a boat before it moves... */
+  grip(p: Player) { const b = this.under(p); return b ? { b, l: b.toLocal(p.x, p.y, p.z), yaw: b.yaw } : null; }
+  /** ...and carried with it after (returns how much it turned) */
+  release(p: Player, g: { b: Boat; l: readonly [number, number, number]; yaw: number } | null) {
+    if (!g) return 0;
+    const [x, y, z] = g.b.fromLocal(g.l[0], g.l[1], g.l[2]);
+    p.x = x; p.z = z; if (y > p.y) p.y = y;
+    return g.b.yaw - g.yaw;
+  }
 }

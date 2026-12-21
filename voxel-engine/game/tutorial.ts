@@ -260,6 +260,13 @@ export const STEPS: Step[] = [
     touch: "Every market's teller sells tackle: in <b>🏝 Upgrades</b> buy the <b>cane rod</b>. It casts farther and reaches deeper water, where octopus and squid live. <b>☰ → 📖 Catch book</b> shows what's still out there.",
     done: (_w, _m, seen) => seen.has("buy-rod"),
   },
+  {
+    icon: "🌳", title: "Plant a tree",
+    touch: "On your home isle choose the <b>🌳 Spade</b> in the tool slot. The <b>chip beside the slot</b> picks what to put down: you start with an apple sapling, tulip bulbs and a few fence pieces. <b>Tap open ground</b> to plant it. Trees grow over a few days and fruit trees bear in their season. Markets sell more saplings, flowers, fences, paths and benches (🧺 Shop).",
+    keys: "On your home isle choose the <b>🌳 Spade</b> in the tool slot. The <b>chip beside the slot</b> picks what to put down. <b>Click open ground</b> to plant it (or press Enter). Tap a thing again with the spade to dig it up.",
+    glow: "#g-tool .slot",
+    done: (_w, _m, seen) => seen.has("yard-put"),
+  },
 ];
 
 const CSS = `
