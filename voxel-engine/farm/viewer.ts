@@ -31,6 +31,7 @@ import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 import { loading, loaded, rowingTo } from "./loading";
+import { Quality, TIERS, tierDefines } from "./quality";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -71,6 +72,9 @@ const invert = (m: M4): M4 => {
 
 /** shared by every pass: sun, sky radiance, noise, haze and the filmic curve (all lighting in linear light) */
 const LIB = `
+#ifndef CLOUD_OCT
+#define CLOUD_OCT 5
+#endif
 uniform vec3 uSun; uniform vec3 uEye; uniform float uTime; uniform float uHaze;
 // uFar: how far the view reaches (the haze is whole there, and nothing past it is drawn). uSeaY, uClear: the sea's
 // water line and how far you see through it (0: no sea)
@@ -88,7 +92,7 @@ uniform float uDusk; uniform float uCloud; uniform float uWet; uniform float uFo
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), w.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), w.x), w.y); }
-float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return s; }
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < CLOUD_OCT; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return s; }
 vec3 sky(vec3 d) {
   float h = max(d.y, 0.0), s = max(dot(d, uSun), 0.0);
 #ifdef COZY
@@ -227,6 +231,8 @@ float hash3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return 
 float occ(vec3 p) { vec3 t = (p - uW0) / uWS; return texture(uAO, vec3(t.x, t.z, t.y)).r; }
 const vec2 PD[12] = vec2[12](vec2(-0.326,-0.406), vec2(-0.840,-0.074), vec2(-0.696,0.457), vec2(-0.203,0.621), vec2(0.962,-0.195), vec2(0.473,-0.480),
   vec2(0.519,0.767), vec2(0.185,-0.893), vec2(0.507,0.064), vec2(0.896,0.412), vec2(-0.322,-0.933), vec2(-0.792,-0.598));
+// fewer taps: an inner ring of four, then an outer ring of four turned 45 degrees
+const vec2 PR[8] = vec2[8](vec2(-0.42,-0.17), vec2(0.17,-0.42), vec2(0.42,0.17), vec2(-0.17,0.42), vec2(-0.6,0.6), vec2(0.6,0.6), vec2(0.6,-0.6), vec2(-0.6,-0.6));
 void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   // each cell gets its own shade, like a texture made of the voxels themselves
@@ -251,8 +257,18 @@ void main(){
   // ambient occlusion and sky visibility from the coarse occupancy grid
   float a = uAOU;
   vec3 t1 = abs(n.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), t2 = cross(n, t1), p = vW + n * a * 0.6;
+  // (quality.ts AO_Q: 2 = eight taps; 1 = four, two diagonal round the point and one up for the sky; 0 = two)
+#if AO_Q >= 2
   float near = occ(p + t1 * a) + occ(p - t1 * a) + occ(p + t2 * a) + occ(p - t2 * a);
   float far = occ(p + n * a * 2.0 + vec3(0.0, a * 2.0, 0.0)) + occ(vW + vec3(0.0, 1.2, 0.0) + n * a) + occ(vW + vec3(0.0, 2.6, 0.0) + n * a * 2.0);
+#elif AO_Q == 1
+  vec3 dg = (t1 + t2) * a * 0.75;
+  float near = 2.0 * (occ(p + dg) + occ(p - dg));
+  float far = 3.0 * occ(vW + vec3(0.0, 1.6, 0.0) + n * a * 1.5);
+#else
+  float near = 0.0;
+  float far = 3.0 * occ(vW + vec3(0.0, 1.6, 0.0) + n * a * 1.5);
+#endif
 #ifdef COZY
   float ao = clamp(1.0 - near * 0.13 - occ(p) * 0.25, 0.45, 1.0);
   float skyVis = clamp(1.0 - far * 0.2, 0.45, 1.0);
@@ -269,7 +285,9 @@ void main(){
     float leafy = vPlant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
     float straw = vPlant > 0.5 && vPlant < 1.5 ? smoothstep(0.0, 0.06, sc.r - sc.g * 0.92) : 0.0; // ripe stalks: wheat, straw
     float bl = dot(base, vec3(0.3, 0.55, 0.15));
-    if (leafy > 0.5 && hash3(cell + 7.3) < wiW * 0.8) discard; // bare branches
+#ifdef BARE
+    if (leafy > 0.5 && hash3(cell + 7.3) < wiW * 0.8) discard; // bare branches (only compiled in for winter: a shader that can discard costs every pixel under it on a phone's GPU)
+#endif
     vec3 autumn = mix(vec3(0.62, 0.2, 0.03), vec3(0.75, 0.48, 0.06), h1) * (0.6 + bl * 2.2);
     vec3 grassAut = mix(base, vec3(0.5, 0.36, 0.09) * (0.5 + bl * 2.0), 0.62);
     vec3 wint = vec3(0.3, 0.24, 0.15) * (0.5 + bl * 2.0);
@@ -290,11 +308,19 @@ void main(){
     snow *= smoothstep(0.45, 0.6, vnoise(vW.xz * 0.45) * 0.55 + vnoise(vW.xz * 2.1) * 0.3 + deep * 0.75 - 0.25);
     base = mix(base, vec3(0.86, 0.9, 0.96), snow);
   }
-  // soft sun shadow (normal offset, 12 Poisson taps)
+  // soft sun shadow (normal offset; quality.ts SH_TAPS: 12 Poisson taps, or 8 or 4 on two rings, or 1). uTexel is
+  // the blur's radius on the map, the same width in metres whatever the map's size
   vec4 L = uLight * vec4(vW + n * 0.04, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
   float sh = 0.0;
-  for (int i = 0; i < 12; i++) sh += texture(uShadow, vec3(lc.xy + PD[i] * uTexel * 2.2, lc.z - 0.0006));
+#if SH_TAPS >= 12
+  for (int i = 0; i < 12; i++) sh += texture(uShadow, vec3(lc.xy + PD[i] * uTexel, lc.z - 0.0006));
   sh /= 12.0;
+#elif SH_TAPS >= 4
+  for (int i = 0; i < SH_TAPS; i++) sh += texture(uShadow, vec3(lc.xy + PR[i] * uTexel, lc.z - 0.0006));
+  sh /= float(SH_TAPS);
+#else
+  sh = texture(uShadow, vec3(lc.xy, lc.z - 0.0006));
+#endif
   if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0; // (beyond the shadow map: lit)
 #ifdef COZY
   // soft toon light: the sun wraps a little round each form and settles into two broad tones (lit, shade) with a
@@ -340,7 +366,7 @@ precision mediump float; out vec4 o; void main(){ o = vec4(1.0); }`;
 
 /** sky: one full-screen triangle; gradient, sun, and drifting fbm clouds lit from the sun's side */
 const SKY_VS = `#version 300 es
-out vec2 vN; void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0; vN = p; gl_Position = vec4(p, 0.9999, 1.0); }`;
+out vec2 vN; void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0; vN = p; gl_Position = vec4(p, 1.0, 1.0); }`;
 const SKY_FS = `#version 300 es
 precision highp float;
 in vec2 vN; uniform mat4 uInvVP; out vec4 o;
@@ -413,9 +439,14 @@ void main(){
   vec2 sg = sea ? seaG(vW.xz, nearW) * (1.0 - 0.8 * smoothstep(120.0, 450.0, dist)) : vec2(0.0); // (far off, the long waves blur into one sheen)
   float rip = sea ? 1.0 + 1.6 * uChop : 1.0;
   float e = 0.05;
+#if WATER_Q >= 1
   float h0 = vnoise(q * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise(q * 5.1 - t * vec2(0.4, 0.7));
   float hx = vnoise((q + vec2(e, 0.0)) * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise((q + vec2(e, 0.0)) * 5.1 - t * vec2(0.4, 0.7));
   float hz = vnoise((q + vec2(0.0, e)) * 2.2 + t * vec2(0.5, 0.3)) + 0.5 * vnoise((q + vec2(0.0, e)) * 5.1 - t * vec2(0.4, 0.7));
+#else
+  // (one octave, a little stronger)
+  float h0 = 1.3 * vnoise(q * 2.2 + t * vec2(0.5, 0.3)), hx = 1.3 * vnoise((q + vec2(e, 0.0)) * 2.2 + t * vec2(0.5, 0.3)), hz = 1.3 * vnoise((q + vec2(0.0, e)) * 2.2 + t * vec2(0.5, 0.3));
+#endif
   // colour carries the face normal; alpha is 1 - how fast it runs (1 still, 0.1 falling)
   vec3 fn = normalize(vCol.rgb * 2.0 - 1.0); float flow = 1.0 - vCol.a;
   vec3 n = normalize(vec3((h0 - hx) * 0.9 * rip - sg.x, 1.0, (h0 - hz) * 0.9 * rip - sg.y));
@@ -437,7 +468,7 @@ void main(){
   if (sea) r.y = max(r.y, 0.03); // (a steep wave's reflection can't dip under the horizon)
   float refl = sea ? 0.9 * (1.0 - 0.5 * uChop) : 0.9; // (a storm's sea is dark under its dark sky)
   vec3 col = mix(body, sky(r) * refl, fres) + SUN * pow(max(dot(r, uSun), 0.0), 400.0) * 6.0 * sh;
-#ifdef COZY
+#if defined(COZY) && WATER_Q >= 1
   // little white sparkles that come and go on the ripples, more toward the sun
   float spk = step(0.82, vnoise(q * 3.3 + t * vec2(0.7, -0.4)) * vnoise(q * 1.7 - t * vec2(0.3, 0.5)) * 1.6);
   col += vec3(0.9, 0.95, 1.0) * spk * (0.25 + 0.75 * pow(max(dot(r, uSun), 0.0), 6.0)) * sh * uDay * (1.0 - smoothstep(30.0, 120.0, dist)) * (1.0 - uChop);
@@ -490,9 +521,10 @@ void main(){
   o = vec4(toScreen(haze(col, vW)), alpha);
 }`;
 
-function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
+/** a shader program; `defs` are #define lines (quality.ts tierDefines: every program gets a tier's, High's by default) */
+function program(gl: WebGL2RenderingContext, vs: string, fs: string, defs = tierDefines(TIERS[0]!)) {
   const sh = (type: number, src: string) => {
-    if (COZY) src = src.replace("#version 300 es\n", "#version 300 es\n#define COZY 1\n");
+    src = src.replace("#version 300 es\n", "#version 300 es\n" + (COZY ? "#define COZY 1\n" : "") + defs);
     const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
     return s;
@@ -544,7 +576,8 @@ export function start(S0: Scene) {
   let S = S0;
   useScene(S);
   const canvas = document.querySelector("body > canvas") as HTMLCanvasElement, hud = document.getElementById("hud")!;
-  const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true })!;
+  // (no preserveDrawingBuffer: keeping the last frame costs phones a copy of the whole screen every frame)
+  const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" })!;
   if (!gl) { hud.textContent = "WebGL2 not available"; loaded(); return; }
   const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
   let floorIx = Math.max(0, FLOORS.indexOf(num("floor", S.floor ?? FLOORS[0]!)));
@@ -577,7 +610,8 @@ export function start(S0: Scene) {
   /** chunks this close (m) keep full detail before the first ring (Scene.detail, ?detail=) */
   const detailNear = Number(q.get("detail") ?? S.detail ?? 12);
   /** how far the walking view reaches (Scene.view, ?view=): the haze is whole there and chunks past it are not drawn */
-  const viewFar = Number(q.get("view") ?? S.view ?? 320);
+  const viewFar0 = Number(q.get("view") ?? S.view ?? 320);
+  let viewFar = viewFar0; // (the quality tier draws in nearer on a slow phone: see quality.ts)
   /** chunks wholly below this are under so much water that nothing of them shows from above it (not drawn) */
   const deepCut = S.sea ? S.waterY - 4 * (S.sea.clear ?? 9) : null;
   let culledFar = 0;
@@ -618,7 +652,35 @@ export function start(S0: Scene) {
     world.dirty.clear();
   };
 
-  const main = program(gl, VS, FS), shadow = program(gl, SVS, SFS), skyProg = program(gl, SKY_VS, SKY_FS), waterProg = program(gl, VS, WATER_FS), glassProg = program(gl, VS, GLASS_FS);
+  // graphics quality (farm/quality.ts): Auto steps the resolution and the shaders' tier to keep the frame rate up
+  const touchDevice = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window, small = Math.min(screen.width, screen.height);
+  const quality = new Quality(q, touchDevice && small < 600, touchDevice && small >= 600);
+  /** the programs that draw what you see, one set per shader tier (and with or without winter's bare branches), made
+   * the first time they are needed */
+  type Progs = { main: WebGLProgram; sky: WebGLProgram; water: WebGLProgram; glass: WebGLProgram };
+  const progCache = new Map<string, Progs>();
+  const progsFor = (tier: number, bare: boolean) => {
+    const key = `${tier}${bare ? "b" : ""}`;
+    let p = progCache.get(key);
+    if (!p) {
+      const defs = tierDefines(TIERS[tier]!), fsDefs = defs + (bare ? "#define BARE 1\n" : "");
+      p = { main: program(gl, VS, FS, fsDefs), sky: progCache.get(String(tier))?.sky ?? program(gl, SKY_VS, SKY_FS, defs),
+        water: progCache.get(String(tier))?.water ?? program(gl, VS, WATER_FS, defs), glass: progCache.get(String(tier))?.glass ?? program(gl, VS, GLASS_FS, defs) };
+      progCache.set(key, p);
+    }
+    return p;
+  };
+  let main!: WebGLProgram, skyProg!: WebGLProgram, waterProg!: WebGLProgram, glassProg!: WebGLProgram;
+  const useProgs = () => { ({ main, sky: skyProg, water: waterProg, glass: glassProg } = progsFor(quality.tierIx, sky.season > 2.01)); };
+  useProgs();
+  /** uniform locations, looked up once per program (a lookup by name every frame adds up on a phone) */
+  const locs = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
+  const loc = (prog: WebGLProgram, n: string) => {
+    let m = locs.get(prog); if (!m) locs.set(prog, (m = new Map()));
+    let l = m.get(n); if (l === undefined) m.set(n, (l = gl.getUniformLocation(prog, n)));
+    return l;
+  };
+  const shadow = program(gl, SVS, SFS);
   const skyVao = gl.createVertexArray()!;
   // occlusion: chunks that drew nothing last time are tested with their bounding box (?occl=0 turns it off)
   const occl = q.get("occl") !== "0", boxProg = program(gl, BOX_VS, BOX_FS), boxVao = gl.createVertexArray()!;
@@ -721,15 +783,26 @@ export function start(S0: Scene) {
   /** the plankton stirred up in the sea (game.seaGlow), for the water pass */
   const GL = new Float32Array(24 * 4);
   let glN = 0, glC = [0, 0, 0];
-  const SM = 4096, depth = gl.createTexture()!;
-  gl.bindTexture(gl.TEXTURE_2D, depth);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SM, SM);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-  const fbo = gl.createFramebuffer()!; gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  // the sun's shadow map: its size follows the quality tier (4096 a side on High; a phone's tiers use 2048 or 1024)
+  let SM = 0, depth = gl.createTexture()!;
+  const fbo = gl.createFramebuffer()!;
+  const shadowMap = (size: number) => {
+    if (size === SM) return;
+    gl.deleteTexture(depth); depth = gl.createTexture()!; SM = size;
+    gl.bindTexture(gl.TEXTURE_2D, depth);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SM, SM);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    shadowDirty = true;
+  };
+  shadowMap(quality.tier.shadowMap);
+  viewFar = viewFar0 * quality.tier.far;
+  quality.onChange = () => { useProgs(); shadowMap(quality.tier.shadowMap); viewFar = viewFar0 * quality.tier.far; gfxBtn.textContent = `⚙️ Graphics: ${quality.label()}`; };
+  quality.quiet(5000); // (the first seconds build chunks and warm things up: not a fair test)
 
   let sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
   // a game's clock (farm/sky.ts) moves the sun: the light follows it, and the shadow map is made again each time it
@@ -840,9 +913,11 @@ export function start(S0: Scene) {
   };
 
   const render = () => {
-    const dpr = Math.min(devicePixelRatio, 2) * scale; // phones run at up to 3x; 2x is plenty and saves a lot of fill
+    // phones run at up to 3x; at most 2x is drawn, and the quality step (quality.ts) may draw fewer pixels still
+    const dpr = quality.dpr(devicePixelRatio) * scale;
     const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
     syncAO();
+    useProgs(); // (winter's bare branches need their own program)
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.enable(gl.DEPTH_TEST);
     // rings are measured from the player when walking, from the middle of the view in the overview
@@ -859,13 +934,15 @@ export function start(S0: Scene) {
     glN = sg ? Math.min(24, sg.n) : 0;
     if (sg) { GL.set(sg.pts.subarray(0, glN * 4)); glC = [...sg.rgb]; }
     if (Math.hypot(lodAt[0]! - center[0]!, lodAt[1]! - center[2]!) > 8) shadowDirty = true;
-    if (lodMoved && now - shadowT > 400) shadowDirty = true; // new rings cast new shadows, at most a few times a second
+    if (lodMoved && now - shadowT > quality.tier.shadowEvery) shadowDirty = true; // new rings cast new shadows, at most a few times a second
     if (shadowDirty) {
       lightM = lightAt(lodAt[0]!, lodAt[1]!); shadowT = now; lodMoved = false; // the world only changes on an edit, so the shadow map is kept until then
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SM, SM); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
-      gl.useProgram(shadow); gl.uniformMatrix4fv(gl.getUniformLocation(shadow, "uLight"), false, lightM);
-      for (const d of [...draws.values(), doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      gl.useProgram(shadow); gl.uniformMatrix4fv(loc(shadow, "uLight"), false, lightM);
+      // only the chunks inside the map's 104 m box (the rest of the world casts nothing onto it)
+      for (const d of draws.values()) if (d.count && inView(lightM, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      for (const d of [doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true);
       shadowDirty = false;
     }
@@ -879,7 +956,7 @@ export function start(S0: Scene) {
     for (const v of vs) {
       const x = Math.round(v.x * k), y = Math.round(h - (v.y + v.h) * k), vw = Math.max(1, Math.round(v.w * k)), vh = Math.max(1, Math.round(v.h * k));
       gl.viewport(x, y, vw, vh); if (vs.length > 1) gl.scissor(x, y, vw, vh);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); // (clearing both lets a phone's GPU start the frame fresh instead of loading the last one)
       drawView(v, vw, vh);
     }
     gl.disable(gl.SCISSOR_TEST);
@@ -902,7 +979,7 @@ export function start(S0: Scene) {
     const time = (performance.now() - t0) / 1000;
     const common = (prog: WebGLProgram) => {
       gl.useProgram(prog);
-      const U = (n: string) => gl.getUniformLocation(prog, n);
+      const U = (n: string) => loc(prog, n);
       gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (1 + sky.fog * 2 + sky.rain * 1.5) * (!walkV ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
       gl.uniform1f(U("uDay"), day); gl.uniform1f(U("uDusk"), dusk);
       gl.uniform2f(U("uSeaOff"), Math.round(eye[0]! / SEA_STEP) * SEA_STEP, Math.round(eye[2]! / SEA_STEP) * SEA_STEP);
@@ -912,13 +989,9 @@ export function start(S0: Scene) {
       gl.uniform1f(U("uFar"), walkV ? viewFar : 1e6); gl.uniform1f(U("uSeaY"), S.waterY); gl.uniform1f(U("uClear"), S.sea ? S.sea.clear ?? 9 : 0);
       return U;
     };
-    // sky first, behind everything
-    gl.disable(gl.DEPTH_TEST);
-    gl.uniformMatrix4fv(common(skyProg)("uInvVP"), false, invert(vp));
-    gl.bindVertexArray(skyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.enable(gl.DEPTH_TEST);
+    // (the sky is drawn after the solid world, only where nothing hides it: see below)
     const U = common(main);
-    gl.uniformMatrix4fv(U("uVP"), false, vp); gl.uniformMatrix4fv(U("uLight"), false, lightM); gl.uniform1f(U("uTexel"), 1 / SM);
+    gl.uniformMatrix4fv(U("uVP"), false, vp); gl.uniformMatrix4fv(U("uLight"), false, lightM); gl.uniform1f(U("uTexel"), 2.2 / 4096);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, depth); gl.uniform1i(U("uShadow"), 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, aoTex); gl.uniform1i(U("uAO"), 1);
     const [ax, ay, az] = world.aoDims;
@@ -963,8 +1036,8 @@ export function start(S0: Scene) {
     gameLayers(false);
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occlNow && hiddenCount) {
-      gl.useProgram(boxProg); gl.uniformMatrix4fv(gl.getUniformLocation(boxProg, "uVP"), false, vp);
-      const uLo = gl.getUniformLocation(boxProg, "uLo"), uHi = gl.getUniformLocation(boxProg, "uHi");
+      gl.useProgram(boxProg); gl.uniformMatrix4fv(loc(boxProg, "uVP"), false, vp);
+      const uLo = loc(boxProg, "uLo"), uHi = loc(boxProg, "uHi");
       gl.colorMask(false, false, false, false); gl.depthMask(false); gl.bindVertexArray(boxVao);
       for (const { d } of list) {
         if (!d.hidden || d.q) continue;
@@ -975,8 +1048,14 @@ export function start(S0: Scene) {
       }
       gl.colorMask(true, true, true, true); gl.depthMask(true); gl.useProgram(main);
     }
+    // the sky, behind everything solid: drawn at the far plane with the depth test on, so its clouds are worked out
+    // only for the pixels where sky shows (not again under every wall and hill)
+    gl.depthMask(false); gl.depthFunc(gl.LEQUAL);
+    gl.uniformMatrix4fv(common(skyProg)("uInvVP"), false, invert(vp));
+    gl.bindVertexArray(skyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthFunc(gl.LESS); gl.depthMask(true); gl.useProgram(main);
     if (dryDraw.count && seaDraw.count) { // keep the sea out of the boats: their insides at the water line go into the depth buffer first
-      gl.useProgram(shadow); gl.uniformMatrix4fv(gl.getUniformLocation(shadow, "uLight"), false, vp);
+      gl.useProgram(shadow); gl.uniformMatrix4fv(loc(shadow, "uLight"), false, vp);
       gl.colorMask(false, false, false, false); gl.bindVertexArray(dryDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, dryDraw.count, 1);
       gl.colorMask(true, true, true, true); gl.useProgram(main);
     }
@@ -1124,7 +1203,10 @@ export function start(S0: Scene) {
   // ── UI ──
   const $ = (id: string) => document.getElementById(id)!;
   const bar = $("bar"), help = $("help"), viewBtn = $("view"), toolbar = $("toolbar"), floorBtn = $("floor"), depthOut = $("depth"), farmBtn = $("farm");
-  const nightBtn = $("night"), rideBtn = $("ride"), camBtn = $("cam");
+  const nightBtn = $("night"), rideBtn = $("ride"), camBtn = $("cam"), gfxBtn = $("gfx");
+  // graphics: Auto → High → Medium → Low → Lowest (the ☰ menu adopts this button)
+  gfxBtn.textContent = `⚙️ Graphics: ${quality.label()}`;
+  gfxBtn.addEventListener("click", (e) => { e.stopPropagation(); quality.cycle(); quality.onChange(); });
   const touchy = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
   PALETTE.forEach((p, i) => {
     const b = document.createElement("button"); b.title = p.name; b.textContent = String(i + 1);
@@ -1371,7 +1453,7 @@ export function start(S0: Scene) {
   /** the loading screen goes once the world's first frame after a build is drawn */
   let building = true;
   const loop = () => {
-    if (building) { building = false; loaded(); }
+    if (building) { building = false; loaded(); quality.quiet(4000); }
     const t = performance.now(), dt = Math.min(0.05, (t - prev) / 1000); prev = t;
     // controllers: menus, players joining, player 1's stick and look, everyone else's walk (farm/coop.ts)
     const pad = coop.frame(dt);
@@ -1433,14 +1515,20 @@ export function start(S0: Scene) {
       setMesh(flyDraw, f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
-    under.style.display = S.sea && mode === "walk" && (third ? camEye : player.eye)[1]! < S.waterY ? "block" : "none";
-    if (t - last > 500) { fps = (frames * 1000) / (t - last); frames = 0; last = t; }
+    const underOn = S.sea && mode === "walk" && (third ? camEye : player.eye)[1]! < S.waterY ? "block" : "none";
+    if (under.style.display !== underOn) under.style.display = underOn;
+    // Auto quality learns how long this frame's own work took (the rest is the GPU, or the browser)
+    quality.frame(t, performance.now() - t);
+    requestAnimationFrame(loop);
+    if (t - last <= 500) return; // (the stats line twice a second, and only while it shows)
+    fps = (frames * 1000) / (t - last); frames = 0; last = t;
+    if (!hud.getClientRects().length) return; // (hidden: a game shows it only in builder mode)
     const s = world.stats();
     let coarse = 0, far = 0, drawn = 0;
     for (const d of draws.values()) { drawn += d.count / 3; if (d.lv) { coarse++; far = Math.max(far, d.lv); } }
     hud.textContent = `${s.chunks} chunks · ${Math.round(drawn).toLocaleString()} tris drawn of ${Math.round(s.tris).toLocaleString()} full (${Math.round(visible).toLocaleString()} in view${hiddenCount ? `, ${hiddenCount} chunks hidden` : ""}${culledFar ? `, ${culledFar} past the view` : ""}) · ` +
-      (lodOn ? `${coarse} chunks coarser, up to ${(cellOf(world.u, far) * 100).toFixed(0)} cm · ` : "detail rings off · ") + `${S.label} ${(world.CN * world.u * world.nc).toFixed(0)} m · grid ${s.floorCm} cm · built in ${(s.buildMs / 1000).toFixed(1)} s${fps ? ` · ${fps.toFixed(0)} fps` : ""}`;
-    requestAnimationFrame(loop);
+      (lodOn ? `${coarse} chunks coarser, up to ${(cellOf(world.u, far) * 100).toFixed(0)} cm · ` : "detail rings off · ") + `${S.label} ${(world.CN * world.u * world.nc).toFixed(0)} m · grid ${s.floorCm} cm · built in ${(s.buildMs / 1000).toFixed(1)} s${fps ? ` · ${fps.toFixed(0)} fps` : ""}` +
+      ` · ${quality.label()} ${quality.tier.taps} taps ×${quality.dpr(devicePixelRatio).toFixed(2)} px · JS ${quality.busy.toFixed(1)} ms`;
   };
 
   /** playing together at this screen: split screen and controllers (farm/coop.ts) */
@@ -1500,6 +1588,7 @@ export function start(S0: Scene) {
       gameV.length = 0; startGame();
       refresh();
       building = true; // (the next frame drawn is the new island's: the rowing screen fades then)
+      quality.quiet(6000);
     });
   };
   const startGame = () => {
