@@ -365,7 +365,7 @@ export function place(tris: readonly number[], x: number, y: number, z: number, 
 }
 
 /** the bed, the plank shelf and whatever is in each place, in the house's own frame (6 floats a vertex) */
-export function decorTris(tier: number, at: Record<string, string>): number[] {
+export function decorTris(tier: number, at: Record<string, string>, turn: Record<string, number> = {}, hide: string | null = null): number[] {
   const out: number[] = [], b = BED[tier] ?? BED[1]!, sh = SHELF[tier] ?? SHELF[1]!;
   place(bedModel(), b.x, b.y, b.z, b.yaw, out);
   const t = new Tris(); // the shelf: a plank on two iron brackets
@@ -373,9 +373,9 @@ export function decorTris(tier: number, at: Record<string, string>): number[] {
   for (const x of [-sh.half * 0.7, sh.half * 0.7]) { t.box(x - 0.015, -0.2, 0, x + 0.015, -0.03, 0.02, C.iron); t.box(x - 0.015, -0.05, 0.02, x + 0.015, -0.03, 0.2, C.iron); }
   place(t.a, sh.x, sh.y, sh.z, sh.yaw, out);
   for (const s of slots(tier)) {
-    const id = at[s.id]; if (!id) continue;
+    const id = at[s.id]; if (!id || s.id === hide) continue;
     const m = decorModel(id, s.w ?? 1.4); if (!m.length) continue;
-    place(m, s.x, s.y, s.z, s.yaw, out);
+    place(m, s.x, s.y, s.z, s.yaw + (turns(s.kind) ? turn[s.id] ?? 0 : 0), out);
   }
   return out;
 }
@@ -387,17 +387,25 @@ export function bedSpot(tier: number) {
   return { ...b, head: [c, -s] as [number, number], box: [b.x - hx, b.y - 0.2, b.z - hz, b.x + hx, b.y + MATTRESS - 0.06, b.z + hz] as [number, number, number, number, number, number] };
 }
 
-/** what you own: counts by id (a mounted fish: "fish:Name@cm") */
-export type DecorSave = { own: Record<string, number>; at: Record<string, string> };
+/** things on the floor and on the table or shelf can be turned in build mode (game/build.ts); a wall's things hang flat */
+export const turns = (k: SlotKind) => k !== "wall";
+/** what you own: counts by id (a mounted fish: "fish:Name@cm"); what is in each place; how far each place's thing is
+ * turned (radians, only when turned: older saves have no `turn`) */
+export type DecorSave = { own: Record<string, number>; at: Record<string, string>; turn?: Record<string, number> };
 export class Decor {
   own: Record<string, number> = {};
   at: Record<string, string> = {};
+  turn: Record<string, number> = {};
   load(s: Partial<DecorSave> | undefined) {
     if (!s) return;
     if (s.own && typeof s.own === "object") for (const [k, n] of Object.entries(s.own)) if (typeof n === "number" && n > 0) this.own[k] = n;
     if (s.at && typeof s.at === "object") for (const [k, v] of Object.entries(s.at)) if (typeof v === "string") this.at[k] = v;
+    if (s.turn && typeof s.turn === "object") for (const [k, v] of Object.entries(s.turn)) if (typeof v === "number" && isFinite(v) && v) this.turn[k] = v;
   }
-  save(): DecorSave { return { own: { ...this.own }, at: { ...this.at } }; }
+  save(): DecorSave {
+    const turn = Object.fromEntries(Object.entries(this.turn).filter(([k, v]) => v && this.at[k]));
+    return { own: { ...this.own }, at: { ...this.at }, ...(Object.keys(turn).length ? { turn } : {}) };
+  }
   has(id: string) { return (this.own[id] ?? 0) > 0; }
   give(id: string, n = 1) { this.own[id] = (this.own[id] ?? 0) + n; }
   /** how many of a thing are put up somewhere (other than in `except`) */

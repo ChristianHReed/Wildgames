@@ -1,0 +1,642 @@
+/**
+ * Build mode: every way of making the home isle and the house your own, in one place. Press 🔨 (or ☰ ▸ Build mode,
+ * or B on a keyboard) and the tools step aside for a strip of the things you can put out:
+ *
+ *  - Outdoors, the yard (game/yard.ts): saplings, bushes, flowers, fences, paths and garden furniture from your bag.
+ *    Everything snaps to the 1 m grid and turns in quarter turns; fences join their neighbours as you go.
+ *  - Indoors, the house (game/decor.ts): the decorations you own. They snap into the house's places (on the walls,
+ *    on the floor, on the table and the shelf); the rings show the free places for the thing you have chosen.
+ *
+ * Phone first: tap a spot and a see-through ghost of the thing jumps there, green where it can go and red (with
+ * why) where it can't. Tap the ghost again, or the big ✓ button, to put it down. ↻ turns it. Tap something already
+ * out to pick it up: carry it to another spot (a tree keeps its growth, a fish keeps its plaque), or 🎒 put it away.
+ * ↶ takes back the last change. After a fence or a path piece the ghost steps on to the next cell, so a line is
+ * ✓ ✓ ✓. With a controller the ghost follows the middle of the screen: Y/RT puts down, X is the big button, B the
+ * other, LB/RB pick what to put down, View leaves.
+ *
+ * Every change is one small op (`BuildOp`), done here and told to friends online through the same tap message the
+ * garden uses (tool "build", the op as JSON in its `yard` field), so their copy of the island and house changes the
+ * same way. Saves are the yard's and the decor's own, as before ("cozy-island-yard-1:<isle>", "cozy-island-1".decor).
+ */
+import type { Scene } from "../farm/scene";
+import type { Player } from "../farm/player";
+import { yardFor, yardOf, type Thing, type Yard, type YardSpec } from "./yard";
+import { decorModel, itemOf, slots, turns, place as placeIn, type Decor, type Slot, type SlotKind } from "./decor";
+import type { Property } from "./property";
+import type { Action } from "./hud";
+import { buzz } from "./haptics";
+import { sfx } from "./audio";
+
+/** one change: a yard thing put out from the bag (with its look when it is put back), moved, or put away; a
+ * decoration put up, moved (swapped with what is there) or taken down */
+export type BuildOp =
+  | { o: "yp"; i: string; x: number; z: number; r: number; s: number; g?: number; f?: number }
+  | { o: "ym"; x: number; z: number; X: number; Z: number; r: number }
+  | { o: "yl"; x: number; z: number }
+  | { o: "dp"; s: string; i: string; r: number }
+  | { o: "dm"; s: string; S: string; r: number }
+  | { o: "dl"; s: string };
+
+/** what build mode needs of the game */
+export type BuildHost = {
+  scene: Scene; yard: Yard; decor: Decor;
+  property(): Property | null;
+  who(): Player;
+  bag(): Record<string, number>;
+  icon(item: string): string;
+  rayDir(ndc: [number, number]): number[];
+  /** where a ray first meets the world (ground, floor, quay) within `max` m */
+  groundAt(eye: number[], d: number[], max: number): number[] | null;
+  /** something of the game's or the world's in the way at (x, y, z): walls, boards, the garden's plants */
+  blocked(x: number, y: number, z: number): boolean;
+  /** ground kept clear for the estate to grow on */
+  keepClear(x: number, z: number): boolean;
+  /** the wild grass and flowers in a box make way */
+  clearPlants(box: number[]): void;
+  say(text: string, secs?: number): void;
+  bagChanged(): void;
+  homeChanged(): void;
+  /** the yard item chosen (kept in the kit's save) */
+  chose(item: string): void;
+  /** a change made here: save it and tell friends online */
+  done(op: BuildOp): void;
+  /** the tour's events */
+  event(id: string): void;
+  /** the house's places as a list (game.ts decorPanel): another way to decorate, one place at a time */
+  list(): void;
+};
+
+type Cell = { x: number; y: number; z: number };
+const QT = Math.PI / 2;
+const KIND_ORDER = ["tree", "bush", "flower", "fence", "path", "furn"];
+const PLACE_NAME: Record<SlotKind, string> = { wall: "wall", floor: "floor", shelf: "table or shelf" };
+const OK = [0.2, 0.9, 0.35] as const, NO = [1, 0.3, 0.22] as const, FREE = [1, 0.97, 0.85] as const;
+const cellOf = (x: number, z: number) => ({ x: Math.floor(x) + 0.5, z: Math.floor(z) + 0.5 });
+
+export class Build {
+  on = false;
+  /** outdoors (the yard) or in the house (decorations): where you stand decides */
+  area: "yard" | "home" = "yard";
+  /** what is chosen to put down: a bag item outdoors, a decoration's id indoors */
+  pick: { yard: string | null; home: string | null } = { yard: null, home: null };
+  /** how the next thing faces (quarter turns) */
+  yaw = 0;
+  /** a thing picked up to move or put away */
+  held: { k: "yard"; t: Thing } | { k: "home"; slot: string; id: string; r: number } | null = null;
+  /** where the ghost is: a yard cell, or a place in the house */
+  cursor: Cell | null = null;
+  slot: string | null = null;
+  /** touch: the ghost goes where you tap; a controller: it follows the middle of the screen */
+  aim: "tap" | "centre" = "tap";
+  /** the see-through preview for the viewer */
+  ghost = { mesh: new Float32Array(0), v: 0 };
+  /** the ops that take back the last changes (↶) */
+  private undos: BuildOp[] = [];
+  /** the last fence or path cell put down (the next one steps on along the line) */
+  private lastLine: { x: number; z: number; id: string } | null = null;
+  private ghostKey = "";
+  private why: true | string = true;
+  private seed = Math.floor(Math.random() * 1e6);
+  private el: HTMLElement | null = null;
+  private btn: HTMLElement | null = null;
+  private barKey = "";
+  private barT = 0;
+  private off = new AbortController();
+  constructor(private h: BuildHost) {
+    this.makeUi();
+  }
+
+  /** the house's place a carried decoration came from (drawn empty while it is carried) */
+  get hiddenSlot() { return this.held?.k === "home" ? this.held.slot : null; }
+
+  // ───────────────────────── in and out ─────────────────────────
+  enter(area?: "yard" | "home") {
+    const pr = this.h.property();
+    if (!pr) { this.h.say("🔨 Build on your own home isle", 1.8); return; }
+    const p = this.h.who();
+    this.on = true; this.area = area ?? (pr.inside(p.x, p.z) ? "home" : "yard");
+    this.aim = "tap"; this.undos = []; this.lastLine = null; this.yaw = this.area === "yard" ? Math.round(p.yaw / QT) * QT + Math.PI : 0;
+    this.placeCursorAhead();
+    document.body.classList.add("g-building");
+    this.barKey = ""; this.refreshBar(); buzz(10); sfx("knock", { vol: 0.4 });
+    this.h.say(this.area === "home" ? "🔨 Tap a ring to set the ghost · tap again or ✓ to put it up · tap a decoration to move it" : "🔨 Tap the ground to set the ghost · tap again or ✓ to put it down · tap a thing to move it", 3.2);
+    this.h.event("build");
+  }
+  exit() {
+    if (!this.on) return;
+    this.cancelHeld();
+    this.on = false; this.cursor = null; this.slot = null;
+    document.body.classList.remove("g-building");
+    this.ghostKey = ""; this.ghost = { mesh: new Float32Array(0), v: this.ghost.v + 1 };
+    buzz(8);
+  }
+  toggle() { if (this.on) this.exit(); else this.enter(); }
+  /** the 🔨 button shows where you could build (on the home isle, on foot) */
+  canBuild(on: boolean) { this.btn?.classList.toggle("on", on); }
+  dispose() {
+    this.off.abort("sailed away"); this.el?.remove(); this.btn?.remove(); this.el = this.btn = null;
+    document.body.classList.remove("g-building");
+  }
+
+  // ───────────────────────── every frame ─────────────────────────
+  update(dt: number) {
+    if (!this.on) return;
+    const pr = this.h.property(), p = this.h.who();
+    if (!pr) { this.exit(); return; }
+    const area = pr.inside(p.x, p.z) ? "home" : "yard";
+    if (area !== this.area) { this.cancelHeld(); this.area = area; this.yaw = 0; this.lastLine = null; this.placeCursorAhead(); this.barKey = ""; }
+    if (this.aim === "centre") this.aimAt(this.h.rayDir([0, 0]), false);
+    if ((this.barT -= dt) <= 0) { this.barT = 0.3; this.refreshBar(); }
+    this.drawGhost();
+  }
+
+  /** the ghost starts a little in front of you (or at the house's place you face) */
+  private placeCursorAhead() {
+    const p = this.h.who();
+    if (this.area === "yard") {
+      const c = cellOf(p.x - Math.sin(p.yaw) * 2, p.z - Math.cos(p.yaw) * 2);
+      this.cursor = { ...c, y: this.h.scene.heightAt(c.x, c.z) }; this.slot = null;
+    } else { this.cursor = null; this.slot = this.slotUnder(p.eye, this.h.rayDir([0, 0]), this.kindNow(), "any")?.id ?? null; }
+  }
+
+  // ───────────────────────── what can be put down ─────────────────────────
+  /** the yard things in your bag, trees first */
+  yardList() {
+    const bag = this.h.bag();
+    return Object.keys(bag).filter((k) => (bag[k] ?? 0) >= 1 && yardFor(k))
+      .sort((a, b) => KIND_ORDER.indexOf(yardFor(a)!.kind) - KIND_ORDER.indexOf(yardFor(b)!.kind) || a.localeCompare(b));
+  }
+  /** the decorations you own that are not up yet */
+  homeList() {
+    const d = this.h.decor;
+    return Object.keys(d.own).filter((id) => itemOf(id) && d.free(id) > 0)
+      .sort((a, b) => ["wall", "floor", "shelf"].indexOf(itemOf(a)!.slot) - ["wall", "floor", "shelf"].indexOf(itemOf(b)!.slot) || a.localeCompare(b));
+  }
+  private list() { return this.area === "yard" ? this.yardList() : this.homeList(); }
+  /** the chosen thing (the first one you have, if the chosen one ran out) */
+  private chosen() {
+    const l = this.list(), k = this.pick[this.area];
+    return k && l.includes(k) ? k : l[0] ?? null;
+  }
+  choose(k: string) {
+    this.cancelHeld();
+    this.pick[this.area] = k; if (this.area === "yard") this.h.chose(k);
+    this.lastLine = null; this.barKey = ""; this.refreshBar(); buzz(6);
+    if (this.area === "home" && this.slot && !this.slotFits(this.slot, itemOf(k)!.slot)) this.slot = null;
+  }
+  /** LB / RB: the next or the last thing in the strip */
+  cycle(dir: number) {
+    const l = this.list(); if (!l.length) return;
+    const i = l.indexOf(this.chosen() ?? "");
+    this.choose(l[(i + dir + l.length) % l.length]!);
+    const k = this.chosen()!; this.h.say(`${this.iconOf(k)} ${this.nameOf(k)}`, 1);
+  }
+  private iconOf(k: string) { return this.area === "yard" ? this.h.icon(k) : itemOf(k)?.icon ?? "❔"; }
+  private nameOf(k: string) { return this.area === "yard" ? k : itemOf(k)?.name ?? k; }
+  /** the kind of house place the chosen or carried decoration goes in */
+  private kindNow(): SlotKind | null {
+    if (this.held?.k === "home") return itemOf(this.held.id)?.slot ?? null;
+    const k = this.chosen(); return k ? itemOf(k)?.slot ?? null : null;
+  }
+
+  // ───────────────────────── taps ─────────────────────────
+  tap(ndc: [number, number]) {
+    if (!this.on) return false;
+    if (ndc[0] !== 0 || ndc[1] !== 0) this.aim = "tap"; // (a controller's press comes from the middle of the screen)
+    this.aimAt(this.h.rayDir(ndc), true);
+    return true;
+  }
+  /** a tap (or the middle of the screen, `tapped` false) along d: pick up what is there, set the ghost, or put down */
+  private aimAt(d: number[], tapped: boolean) {
+    const eye = this.h.who().eye;
+    if (this.area === "home") { this.aimHome(eye, d, tapped); return; }
+    const g = this.h.groundAt(eye, d, 14), yard = this.h.yard;
+    if (!this.held) {
+      const th = yard.under(eye, d, 12);
+      if (th && (!g || Math.hypot(th.x - eye[0]!, th.z - eye[2]!) <= Math.hypot(g[0]! - eye[0]!, g[2]! - eye[2]!) + 0.6)) {
+        if (tapped) this.liftYard(th);
+        else this.cursor = { x: th.x, y: th.y, z: th.z };
+        return;
+      }
+    }
+    if (!g) { if (tapped) this.h.say("Tap the ground nearer you", 1.2); return; }
+    const c = cellOf(g[0]!, g[2]!), same = this.cursor && this.cursor.x === c.x && this.cursor.z === c.z;
+    if (tapped && same) { this.commit(); return; }
+    this.cursor = { ...c, y: g[1]! };
+    if (tapped) { buzz(5); this.explain(); }
+  }
+  private aimHome(eye: number[], d: number[], tapped: boolean) {
+    const kind = this.kindNow();
+    if (!this.held) {
+      const full = this.slotUnder(eye, d, null, "full"), empty = kind ? this.slotUnder(eye, d, kind, "empty") : null;
+      if (full && (!empty || full.d <= empty.d)) {
+        if (tapped) this.liftHome(full.id); else this.slot = full.id;
+        return;
+      }
+      if (!empty) { if (tapped) this.h.say(kind ? `Tap a ring: a free place on the ${PLACE_NAME[kind]}` : "Nothing to put up: buy decorations at a market's 🖼️ Home tab, or win and find them", 1.8); if (!tapped) this.slot = null; return; }
+      if (tapped && this.slot === empty.id) { this.commit(); return; }
+      this.slot = empty.id; if (tapped) buzz(5);
+      return;
+    }
+    const to = this.slotUnder(eye, d, kind, "any");
+    if (!to) { if (tapped) this.h.say(`Tap a place on the ${PLACE_NAME[kind ?? "floor"]}`, 1.4); return; }
+    if (tapped && this.slot === to.id) { this.commit(); return; }
+    this.slot = to.id; if (tapped) buzz(5);
+  }
+
+  /** the ghost was set on a spot it can't go: say why */
+  private explain() {
+    const c = this.cursor, H = this.held?.k === "yard" ? this.held.t : null, item = H ? null : this.chosen(), sp = H ? yardOf(H.id) : item ? yardFor(item) : null;
+    if (!c || !sp) return;
+    const w = this.yardSpot(sp, c, H ?? undefined);
+    if (typeof w === "string") this.h.say(w, 1.4);
+  }
+
+  // ───────────────────────── the buttons ─────────────────────────
+  actions(): Action[] {
+    if (!this.on) return [];
+    if (this.held) return [{ id: "b-put", icon: "✓", label: this.area === "home" ? "Put it here" : "Put down" }, { id: "b-away", icon: "🎒", label: "Put away" }];
+    const k = this.chosen();
+    if (!k) return [{ id: "b-done", icon: "✓", label: "Done" }];
+    return [{ id: "b-put", icon: "✓", label: this.area === "home" ? "Put up" : yardFor(k) && ["tree", "bush", "flower"].includes(yardFor(k)!.kind) ? "Plant" : "Place" }, { id: "b-turn", icon: "↻", label: "Turn" }];
+  }
+  press(id: string) {
+    if (id === "b-put") this.commit();
+    else if (id === "b-turn") this.turn();
+    else if (id === "b-away") this.putAway();
+    else if (id === "b-undo") this.undo();
+    else if (id === "b-done") this.exit();
+    else if (id === "b-enter") this.enter();
+  }
+  turn() {
+    if (this.area === "home") {
+      const k = this.kindNow();
+      if (k && !turns(k)) { this.h.say("Things on the wall hang straight", 1.2); return; }
+    }
+    this.yaw = (this.yaw + QT) % (Math.PI * 2); buzz(6); sfx("knock", { vol: 0.25, rate: 1.4 });
+  }
+
+  // ───────────────────────── changes ─────────────────────────
+  /** put down the chosen (or carried) thing where the ghost is */
+  commit() {
+    if (this.area === "home") { this.commitHome(); return; }
+    const c = this.cursor; if (!c) return;
+    const yard = this.h.yard;
+    if (this.held?.k === "yard") {
+      const t = this.held.t, sp = yardOf(t.id)!, why = this.yardSpot(sp, c, t);
+      if (typeof why === "string") { this.h.say(why, 1.6); buzz([8, 30, 8]); return; }
+      const op: BuildOp = { o: "ym", x: t.x, z: t.z, X: c.x, Z: c.z, r: this.yaw }, back: BuildOp = { o: "ym", x: c.x, z: c.z, X: t.x, Z: t.z, r: t.yaw };
+      this.held = null;
+      if (this.run(op, back)) { sfx(sp.kind === "tree" || sp.kind === "bush" || sp.kind === "flower" ? "dig" : "knock"); this.h.say(`${sp.icon} Moved`, 1); }
+      return;
+    }
+    const item = this.chosen();
+    if (!item) { this.h.say("Nothing to put down: buy saplings, flowers, fences and paths at a market's 🧺 Shop", 2.4); return; }
+    const sp = yardFor(item)!, why = this.yardSpot(sp, c);
+    if (typeof why === "string") { this.h.say(why, 1.6); buzz([8, 30, 8]); return; }
+    const op: BuildOp = { o: "yp", i: item, x: c.x, z: c.z, r: this.yaw, s: this.seed };
+    if (!this.run(op, { o: "yl", x: c.x, z: c.z })) return;
+    this.seed = Math.floor(Math.random() * 1e6);
+    sfx(sp.kind === "fence" || sp.kind === "furn" || sp.kind === "path" ? "knock" : "dig");
+    this.h.event("yard-put");
+    const fruit = item === sp.fruit, days = sp.grow ? (sp.grow >= 1 ? `${sp.grow} days` : "half a day") : "";
+    this.h.say(sp.kind === "tree" ? `${sp.icon} ${fruit ? `Planted ${item.toLowerCase()}: it grows into a tree` : `${item} planted`} · grown in about ${days}`
+      : sp.kind === "bush" || sp.kind === "flower" ? `${sp.icon} Planted · ${sp.kind === "flower" ? "flowers" : "grown"} in about ${days}` : `${sp.icon} ${item} set down`, 1.8);
+    if (sp.kind === "fence" || sp.kind === "path") { // (step on along the line, so a fence is ✓ ✓ ✓)
+      const L = this.lastLine;
+      let dx = 0, dz = 0;
+      if (L && L.id === sp.id && Math.abs(c.x - L.x) + Math.abs(c.z - L.z) === 1) { dx = c.x - L.x; dz = c.z - L.z; }
+      else { const p = this.h.who(), fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw); if (Math.abs(fx) > Math.abs(fz)) dx = Math.sign(fx); else dz = Math.sign(fz); }
+      this.lastLine = { x: c.x, z: c.z, id: sp.id };
+      const n = { x: c.x + dx, z: c.z + dz };
+      this.cursor = { ...n, y: this.h.scene.heightAt(n.x, n.z) };
+    }
+  }
+  private commitHome() {
+    const s = this.slot; if (!s) { this.h.say("Tap a ring to choose a place", 1.4); return; }
+    const d = this.h.decor;
+    if (this.held?.k === "home") {
+      const H = this.held, r = turns(itemOf(H.id)!.slot) ? this.yaw : 0;
+      this.held = null;
+      const back: BuildOp = s === H.slot ? { o: "dm", s, S: s, r: H.r } : { o: "dm", s, S: H.slot, r: H.r };
+      if (this.run({ o: "dm", s: H.slot, S: s, r }, back)) { sfx("knock"); this.h.say(`${itemOf(H.id)!.icon} ${s === H.slot ? "Turned" : d.at[H.slot] ? "Swapped round" : "Moved"}`, 1); }
+      else this.h.homeChanged();
+      return;
+    }
+    const id = this.chosen(); if (!id) return;
+    const it = itemOf(id)!;
+    if (d.at[s]) { this.h.say("Something is up there already: tap it to move it", 1.6); return; }
+    if (!this.slotFits(s, it.slot)) { this.h.say(`That goes on the ${PLACE_NAME[it.slot]}`, 1.4); return; }
+    if (this.run({ o: "dp", s, i: id, r: turns(it.slot) ? this.yaw : 0 }, { o: "dl", s })) { sfx("knock"); this.h.say(`${it.icon} ${it.name} put up`, 1.4); this.h.event("decorate"); }
+  }
+  /** pick up a thing in the yard to carry it */
+  private liftYard(t: Thing) {
+    this.held = { k: "yard", t }; this.h.yard.hide(t, true);
+    this.cursor = { x: t.x, y: t.y, z: t.z }; this.yaw = t.yaw; this.lastLine = null;
+    buzz(10); sfx("dig", { vol: 0.5 });
+    const sp = yardOf(t.id)!;
+    this.h.say(`✋ ${sp.item.replace(/ sapling| bulbs| seeds/, "")}: tap where it goes, then ✓ · 🎒 puts it away`, 2.2);
+  }
+  private liftHome(slot: string) {
+    const id = this.h.decor.at[slot]; if (!id) return;
+    this.held = { k: "home", slot, id, r: this.h.decor.turn[slot] ?? 0 }; this.slot = slot; this.yaw = this.held.r;
+    this.h.homeChanged(); buzz(10); sfx("knock", { vol: 0.4 });
+    this.h.say(`✋ ${itemOf(id)!.name}: tap another place, then ✓ · 🎒 takes it down`, 2.2);
+  }
+  /** what is carried goes back where it was */
+  cancelHeld() {
+    const H = this.held; if (!H) return;
+    this.held = null;
+    if (H.k === "yard") this.h.yard.hide(H.t, false); else this.h.homeChanged();
+  }
+  /** what is carried goes into the bag (a yard thing) or comes down off the wall (a decoration) */
+  putAway() {
+    const H = this.held; if (!H) return;
+    this.held = null;
+    if (H.k === "yard") {
+      const t = H.t, sp = yardOf(t.id)!;
+      if (this.run({ o: "yl", x: t.x, z: t.z }, { o: "yp", i: sp.item, x: t.x, z: t.z, r: t.yaw, s: t.seed, g: t.g, f: t.f })) { sfx("dig"); this.h.say(`🎒 +1 ${sp.item.toLowerCase()}`, 1.4); }
+      else this.h.yard.hide(t, false);
+    } else if (this.run({ o: "dl", s: H.slot }, { o: "dp", s: H.slot, i: H.id, r: H.r })) { sfx("knock"); this.h.say(`🎒 ${itemOf(H.id)!.name} taken down`, 1.4); }
+    else this.h.homeChanged();
+  }
+  undo() {
+    this.cancelHeld();
+    const op = this.undos.pop();
+    if (!op) { this.h.say("Nothing to take back", 1); return; }
+    if (this.apply(op, true)) { this.h.done(op); buzz([6, 20, 6]); this.h.say("↶ Taken back", 1); }
+    else this.h.say("That can't be taken back now", 1.4);
+    this.lastLine = null; this.barKey = "";
+  }
+  /** do a change here (`back` takes it back), save it and tell friends online */
+  run(op: BuildOp, back: BuildOp) {
+    if (!this.apply(op, true)) return false;
+    this.undos.push(back); if (this.undos.length > 30) this.undos.shift();
+    this.h.done(op); this.barKey = ""; buzz(14);
+    return true;
+  }
+
+  /**
+   * Make a change to the yard or the house. `local`: done here, so it comes out of (or goes back into) the bag; a
+   * friend's change online only changes the world (the host keeps the household's bag).
+   */
+  apply(op: BuildOp, local: boolean): boolean {
+    const yard = this.h.yard, bag = this.h.bag(), d = this.h.decor, sc = this.h.scene;
+    if (!local) this.dropIfTouched(op);
+    switch (op.o) {
+      case "yp": {
+        const sp = yardFor(op.i), c = cellOf(op.x, op.z); if (!sp || yard.at(c.x, c.z)) return false;
+        if (local) { if ((bag[op.i] ?? 0) < 1) return false; bag[op.i]! -= 1; if (bag[op.i]! < 1) delete bag[op.i]; this.h.bagChanged(); }
+        const y = sc.heightAt(c.x, c.z);
+        yard.place(sp, { x: c.x, y, z: c.z }, op.r, op.i === sp.fruit, { seed: op.s, g: op.g, f: op.f });
+        this.h.clearPlants([c.x - 0.5, y + 0.04, c.z - 0.5, c.x + 0.5, y + 1.4, c.z + 0.5]);
+        return true;
+      }
+      case "ym": {
+        const t = yard.at(op.x, op.z), c = cellOf(op.X, op.Z); if (!t) return false;
+        const there = yard.at(c.x, c.z); if (there && there !== t) return false;
+        const y = sc.heightAt(c.x, c.z);
+        yard.move(t, { x: c.x, y, z: c.z }, op.r);
+        this.h.clearPlants([c.x - 0.5, y + 0.04, c.z - 0.5, c.x + 0.5, y + 1.4, c.z + 0.5]);
+        return true;
+      }
+      case "yl": {
+        const t = yard.at(op.x, op.z); if (!t) return false;
+        const item = yard.lift(t);
+        if (local) { bag[item] = (bag[item] ?? 0) + 1; this.h.bagChanged(); }
+        return true;
+      }
+      case "dp": {
+        if (d.at[op.s] || !itemOf(op.i)) return false;
+        if (d.free(op.i) < 1) { if (local) return false; d.own[op.i] = d.placed(op.i) + 1; } // (a friend's own decoration: it is the household's now)
+        d.at[op.s] = op.i; if (op.r) d.turn[op.s] = op.r; else delete d.turn[op.s];
+        this.h.homeChanged(); return true;
+      }
+      case "dm": {
+        const a = d.at[op.s], b = d.at[op.S]; if (!a) return false;
+        const tb = d.turn[op.S];
+        if (b && itemOf(b)?.slot !== itemOf(a)?.slot) return false;
+        d.at[op.S] = a; if (op.r) d.turn[op.S] = op.r; else delete d.turn[op.S];
+        if (op.S !== op.s) { if (b) { d.at[op.s] = b; if (tb) d.turn[op.s] = tb; else delete d.turn[op.s]; } else { delete d.at[op.s]; delete d.turn[op.s]; } }
+        this.h.homeChanged(); return true;
+      }
+      case "dl": {
+        if (!d.at[op.s]) return false;
+        delete d.at[op.s]; delete d.turn[op.s];
+        this.h.homeChanged(); return true;
+      }
+    }
+    return false;
+  }
+  /** a friend changed what we are carrying: let go of it first */
+  private dropIfTouched(op: BuildOp) {
+    const H = this.held; if (!H) return;
+    if (H.k === "yard" && (op.o === "ym" || op.o === "yl") && cellOf(op.x, op.z).x === H.t.x && cellOf(op.x, op.z).z === H.t.z) this.cancelHeld();
+    if (H.k === "home" && ((op.o === "dm" && (op.s === H.slot || op.S === H.slot)) || (op.o === "dl" && op.s === H.slot))) this.cancelHeld();
+  }
+
+  // ───────────────────────── where things can go ─────────────────────────
+  /** can this yard thing go in this cell: the spot, or why not */
+  private yardSpot(sp: YardSpec, c: Cell, moving?: Thing) {
+    if (this.h.keepClear(c.x, c.z)) return "Keep this ground clear: your home, its plots and stores grow here";
+    return this.h.yard.canPlace(sp, c.x, c.z, c.y, (a, b, e) => this.h.blocked(a, b, e), moving);
+  }
+  /** the house's places (its own frame) and where they are in the world */
+  private slotsNow() {
+    const pr = this.h.property(); if (!pr) return [];
+    const c = Math.cos(pr.at.yaw), s = Math.sin(pr.at.yaw);
+    return slots(pr.tier).map((sl) => ({ sl, x: pr.at.x + sl.x * c + sl.z * s, y: pr.baseY + sl.y, z: pr.at.z - sl.x * s + sl.z * c, yaw: pr.at.yaw + sl.yaw }));
+  }
+  private slotFits(id: string, kind: SlotKind) { return this.slotsNow().some((w) => w.sl.id === id && w.sl.kind === kind); }
+  /** the house's place nearest a ray (of a kind, empty, full or any), within reach */
+  private slotUnder(eye: number[], d: number[], kind: SlotKind | null, want: "empty" | "full" | "any") {
+    const at = this.h.decor.at, hide = this.hiddenSlot;
+    let best: { id: string; d: number } | null = null;
+    for (const w of this.slotsNow()) {
+      if (kind && w.sl.kind !== kind) continue;
+      const full = !!at[w.sl.id] && w.sl.id !== hide;
+      if ((want === "empty" && full) || (want === "full" && !full)) continue;
+      const up = w.sl.kind === "floor" ? 0.25 : w.sl.kind === "shelf" ? 0.08 : 0;
+      const ox = w.x - eye[0]!, oy = w.y + up - eye[1]!, oz = w.z - eye[2]!, t = ox * d[0]! + oy * d[1]! + oz * d[2]!;
+      if (t < 0.2 || t > 9) continue;
+      const off = Math.hypot(ox - d[0]! * t, oy - d[1]! * t, oz - d[2]! * t), lim = w.sl.kind === "shelf" ? 0.35 : 0.6;
+      if (off > lim) continue;
+      const score = off / lim + t * 0.02;
+      if (!best || score < best.d) best = { id: w.sl.id, d: score };
+    }
+    return best;
+  }
+
+  // ───────────────────────── the ghost ─────────────────────────
+  private drawGhost() {
+    const yard = this.h.yard;
+    let key = "";
+    if (this.area === "yard") {
+      const c = this.cursor, H = this.held?.k === "yard" ? this.held.t : null, item = H ? null : this.chosen();
+      const sp = H ? yardOf(H.id) : item ? yardFor(item) : null;
+      if (c && sp) {
+        const w = this.yardSpot(sp, c, H ?? undefined); this.why = typeof w === "string" ? w : true;
+        key = `y|${sp.id}|${c.x}|${c.z}|${this.yaw}|${this.why === true}|${yard.v}|${H ? `${H.g.toFixed(2)}${H.f.toFixed(2)}` : item}`;
+      } else if (c) key = `y|-|${c.x}|${c.z}|${yard.v}`;
+    } else {
+      const k = this.kindNow(), id = this.held?.k === "home" ? this.held.id : this.chosen();
+      key = `h|${k}|${id}|${this.slot}|${this.yaw}|${JSON.stringify(this.h.decor.at)}`;
+    }
+    if (key === this.ghostKey) return;
+    this.ghostKey = key;
+    const out: number[] = [];
+    if (this.area === "yard") this.yardGhost(out); else this.homeGhost(out);
+    this.ghost = { mesh: new Float32Array(out), v: this.ghost.v + 1 };
+  }
+  private yardGhost(out: number[]) {
+    const c = this.cursor; if (!c) return;
+    const H = this.held?.k === "yard" ? this.held.t : null, item = H ? null : this.chosen(), sp = H ? yardOf(H.id) : item ? yardFor(item) : null;
+    const ok = !!sp && this.why === true, col = !sp ? FREE : ok ? OK : NO, sc = this.h.scene;
+    if (sp) {
+      const look = H ? { g: H.g, f: H.f, seed: H.seed } : { g: sp.grow ? (item === sp.fruit ? 0 : 0.02) : 1, f: 0, seed: this.seed };
+      for (const v of this.h.yard.ghost(sp.id, c.x, c.z, this.yaw, look, ok ? 0.68 : 0.4)) out.push(v);
+    }
+    // the cell's outline on the ground, and an arrow for which way it faces
+    const y = (x: number, z: number) => sc.heightAt(x, z) + 0.04, w = 0.045, e = 0.5;
+    const bar = (x0: number, z0: number, x1: number, z1: number) => {
+      const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * w, nz = (dx / l) * w;
+      quad(out, [x0 + nx, y(x0, z0), z0 + nz], [x1 + nx, y(x1, z1), z1 + nz], [x1 - nx, y(x1, z1), z1 - nz], [x0 - nx, y(x0, z0), z0 - nz], col, 0.9);
+    };
+    bar(c.x - e, c.z - e, c.x + e, c.z - e); bar(c.x + e, c.z - e, c.x + e, c.z + e); bar(c.x + e, c.z + e, c.x - e, c.z + e); bar(c.x - e, c.z + e, c.x - e, c.z - e);
+    if (sp && sp.kind !== "path" && sp.kind !== "fence") {
+      const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), ax = c.x + fx * 0.62, az = c.z + fz * 0.62, sx = -fz * 0.13, sz = fx * 0.13;
+      const tip = [ax + fx * 0.2, y(ax, az) + 0.01, az + fz * 0.2];
+      quad(out, [ax + sx, y(ax, az) + 0.01, az + sz], tip, tip, [ax - sx, y(ax, az) + 0.01, az - sz], col, 0.9);
+    }
+  }
+  private homeGhost(out: number[]) {
+    const kind = this.kindNow(), id = this.held?.k === "home" ? this.held.id : this.chosen(), at = this.h.decor.at, hide = this.hiddenSlot;
+    for (const w of this.slotsNow()) {
+      const here = w.sl.id === this.slot, full = !!at[w.sl.id] && w.sl.id !== hide;
+      if (kind && w.sl.kind !== kind && !here) continue;
+      if (!kind && !here) continue;
+      if (full && !here && !this.held) continue; // (a full place shows its own thing; while carrying, it can be swapped with)
+      const ok = !full || !!this.held;
+      ring(out, w, here ? (ok ? OK : NO) : FREE, here ? 0.95 : 0.6, here ? 1 : 0.7);
+      if (here && id && ok) {
+        const it = itemOf(id)!, m = decorModel(id, w.sl.w ?? 1.4), tmp: number[] = [];
+        placeIn(m, w.x, w.y, w.z, w.yaw + (turns(it.slot) ? this.yaw : 0), tmp);
+        for (let i = 0; i < tmp.length; i += 6) out.push(tmp[i]!, tmp[i + 1]!, tmp[i + 2]!, tmp[i + 3]!, tmp[i + 4]!, tmp[i + 5]!, 40.6);
+      }
+    }
+  }
+
+  // ───────────────────────── the strip ─────────────────────────
+  private makeUi() {
+    if (!document.getElementById("g-build-css")) { const st = document.createElement("style"); st.id = "g-build-css"; st.textContent = CSS; document.head.appendChild(st); }
+    const right = document.getElementById("g-right"), btn = document.createElement("button");
+    btn.id = "g-build-btn"; btn.className = "g-glass"; btn.textContent = "🔨"; btn.title = "Build"; btn.setAttribute("aria-label", "Build mode");
+    btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    btn.addEventListener("click", (e) => { e.stopPropagation(); this.toggle(); });
+    if (right) right.insertBefore(btn, right.firstChild); else document.body.appendChild(btn);
+    this.btn = btn;
+    const el = document.createElement("div"); el.id = "g-build"; el.className = "g-glass";
+    el.innerHTML = "<div class='top'><button class='done' aria-label='Leave build mode'>✓ Done</button><b class='where'></b><button class='turn' aria-label='Turn'>↻</button><button class='undo' aria-label='Take back'>↶</button><button class='list' aria-label='Places as a list'>📋</button></div><div class='chips'></div><div class='tip'></div>";
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    el.querySelector(".done")!.addEventListener("click", (e) => { e.stopPropagation(); this.exit(); });
+    el.querySelector(".turn")!.addEventListener("click", (e) => { e.stopPropagation(); this.turn(); });
+    el.querySelector(".undo")!.addEventListener("click", (e) => { e.stopPropagation(); this.undo(); });
+    el.querySelector(".list")!.addEventListener("click", (e) => { e.stopPropagation(); this.cancelHeld(); this.h.list(); });
+    document.body.appendChild(el); this.el = el;
+    addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.closest?.("input,textarea")) { if (this.on && (e.ctrlKey || e.metaKey) && e.code === "KeyZ") { e.preventDefault(); this.undo(); } return; }
+      if (document.body.classList.contains("g-dev")) return; // (the builder tools have their own keys)
+      if (e.code === "KeyB" && this.btn?.classList.contains("on")) this.toggle();
+      else if (!this.on) return;
+      else if (e.code === "KeyR") this.turn();
+      else if (e.code === "Escape") { if (this.held) this.cancelHeld(); else this.exit(); }
+      else if (e.code === "Delete" || e.code === "Backspace") this.putAway();
+      else if (e.code === "BracketRight") this.cycle(1);
+      else if (e.code === "BracketLeft") this.cycle(-1);
+    }, { signal: this.off.signal });
+  }
+  private refreshBar() {
+    const el = this.el; if (!el || !this.on) return;
+    const list = this.list(), now = this.chosen(), bag = this.h.bag(), d = this.h.decor;
+    const key = `${this.area}|${now}|${!!this.held}|${this.undos.length}|${list.map((k) => `${k}:${this.area === "yard" ? Math.floor(bag[k] ?? 0) : d.free(k)}`).join(",")}`;
+    if (key === this.barKey) return;
+    this.barKey = key;
+    el.classList.toggle("home", this.area === "home");
+    (el.querySelector(".where") as HTMLElement).textContent = this.area === "home" ? "🏠 Your home" : "🏝 Your island";
+    (el.querySelector(".undo") as HTMLButtonElement).disabled = !this.undos.length;
+    const chips = el.querySelector(".chips") as HTMLElement; chips.replaceChildren();
+    for (const k of list) {
+      const b = document.createElement("button"), n = this.area === "yard" ? Math.floor(bag[k] ?? 0) : d.free(k);
+      b.className = k === now && !this.held ? "on" : "";
+      const nm = this.nameOf(k).replace(/ sapling| bulbs| seeds/, ""), sub = this.area === "home" ? itemOf(k)!.slot : yardFor(k)!.kind === "furn" ? "garden" : yardFor(k)!.kind;
+      b.innerHTML = `<b>${this.iconOf(k)}</b><span>${nm}</span><small>${sub}</small><i>${n > 1 ? n : ""}</i>`;
+      b.setAttribute("aria-label", `${this.nameOf(k)}, ${n}`);
+      b.addEventListener("click", (e) => { e.stopPropagation(); this.choose(k); });
+      chips.appendChild(b);
+    }
+    if (!list.length) {
+      const p = document.createElement("div"); p.className = "none";
+      p.textContent = this.area === "home" ? "Every decoration you own is up. Buy more at a market's 🖼️ Home tab, win them at the fairs, find them on the beaches." : "Nothing in your bag to put out. Markets sell saplings, flowers, fences, paths and benches (🧺 Shop); fruit from your trees plants too.";
+      chips.appendChild(p);
+    }
+    (el.querySelector(".tip") as HTMLElement).textContent = this.held ? "Tap where it goes · ✓ puts it down · 🎒 puts it away" : this.area === "home" ? "Tap a ring, then again (or ✓) · tap a decoration to move it" : "Tap the ground, then again (or ✓) · tap a thing to move it";
+    const on = chips.querySelector("button.on") as HTMLElement | null;
+    on?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }
+}
+
+/** a flat quad in a ghost mesh (7 floats a vertex, smooth, `see` solid) */
+function quad(out: number[], a: number[], b: number[], c: number[], d: number[], col: readonly number[], see: number) {
+  for (const p of [a, b, c, a, c, d]) out.push(p[0]!, p[1]!, p[2]!, col[0]!, col[1]!, col[2]!, 40 + see);
+}
+/** the ring that marks a place in the house: in the wall's plane for a wall, flat on the floor, table or shelf */
+function ring(out: number[], w: { sl: Slot; x: number; y: number; z: number; yaw: number }, col: readonly number[], see: number, k: number) {
+  const r = (w.sl.kind === "wall" ? 0.28 : w.sl.kind === "floor" ? 0.32 : 0.11) * k, t = w.sl.kind === "shelf" ? 0.018 : 0.035, c = Math.cos(w.yaw), s = Math.sin(w.yaw);
+  // local (a along the wall / x, b up or forward) to the world
+  const P = (a: number, b: number) => w.sl.kind === "wall"
+    ? [w.x + a * c + 0.03 * s, w.y + b, w.z - a * s + 0.03 * c]
+    : [w.x + a * c + b * s, w.y + 0.015, w.z - a * s + b * c];
+  const n = 16;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2, ca = Math.cos(a0), sa = Math.sin(a0), cb = Math.cos(a1), sb = Math.sin(a1);
+    quad(out, P(ca * r, sa * r), P(cb * r, sb * r), P(cb * (r - t), sb * (r - t)), P(ca * (r - t), sa * (r - t)), col, see);
+  }
+}
+
+const CSS = `
+#g-build-btn{display:none!important}
+#g-build-btn.on{display:flex!important}
+body.g-building #g-build-btn{background:#2b7186}
+#g-build{position:fixed;left:calc(8px + var(--sl));right:calc(8px + var(--sr));top:calc(56px + var(--st) + var(--tut));z-index:6;border-radius:16px;padding:6px;box-sizing:border-box;display:none;flex-direction:column;gap:5px;max-width:640px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+body.g-building #g-build{display:flex}
+body.g-building #g-tool,body.g-building #g-tray,body.g-building #g-jobs{display:none!important}
+#g-build .top{display:flex;gap:6px;align-items:center}
+#g-build .top b{flex:1;font:700 14px system-ui,sans-serif;color:var(--g-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#g-build .top button{height:38px;min-width:42px;border-radius:12px;background:rgba(255,255,255,.1);color:var(--g-text);font:700 18px system-ui,sans-serif;padding:0 10px;border:0;touch-action:manipulation}
+#g-build:not(.home) .top .list{display:none}
+#g-build .top .done{background:#2b7186;font-size:14px;color:#fff}
+#g-build .top button:disabled{opacity:.35}
+#g-build .top button:active{transform:scale(.94)}
+#g-build .chips{display:flex;gap:5px;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:1px}
+#g-build .chips::-webkit-scrollbar{display:none}
+#g-build .chips button{position:relative;flex:none;width:70px;height:72px;border-radius:12px;border:0;background:rgba(255,255,255,.08);color:var(--g-text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:3px;touch-action:manipulation}
+#g-build .chips button b{font-size:26px;line-height:1}
+#g-build .chips button span{font:650 10.5px/1.1 system-ui,sans-serif;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#g-build .chips button small{font:500 9px system-ui,sans-serif;opacity:.65}
+#g-build .chips button i{position:absolute;right:3px;top:3px;font:800 10px/16px system-ui,sans-serif;font-style:normal;min-width:16px;border-radius:8px;background:#f0b44a;color:#2a1a08}
+#g-build .chips button i:empty{display:none}
+#g-build .chips button.on{background:#2b7186;outline:2px solid #fff;outline-offset:-2px}
+#g-build .none{font:500 12.5px/1.3 system-ui,sans-serif;color:var(--g-text);opacity:.85;padding:6px 4px}
+#g-build .tip{font:500 11px system-ui,sans-serif;color:var(--g-text);opacity:.7;padding:0 4px}
+/* a phone on its side: one row (Done, the strip, turn, take back), clear of the action buttons below */
+@media (max-height:500px){
+#g-build{flex-direction:row;align-items:center;max-width:min(640px,calc(100vw - 130px - var(--sl) - var(--sr)));padding:5px}
+#g-build .top{display:contents}
+#g-build .top b,#g-build .tip,#g-build .chips button small{display:none}
+#g-build .top .done{order:-1;height:54px;padding:0 9px}
+#g-build .chips{order:0;flex:1;min-width:0}
+#g-build .top .turn,#g-build .top .undo,#g-build .top .list{order:1;height:54px}
+#g-build .chips button{height:54px;width:58px}
+#g-build .chips button b{font-size:22px}
+}
+`;
