@@ -61,6 +61,7 @@ import { audio, sfx, step, soundControls, type Ground } from "./audio";
 import { music } from "./music";
 import { ambience } from "./ambience";
 import * as saves from "./saves";
+import { NightLife } from "./nightlife";
 
 const SAVE = "cozy-island-1";
 /** the hunger bar empties in 15 minutes */
@@ -94,7 +95,7 @@ const ESTATE_NEWS: Record<number, string> = {
   3: "A scullery with a second oven and a big copper, a wheat plot, a stone granary, a crane on the jetty and a fishing boat moored there.",
   4: "A canning hall with a boiler and a canning line, a cannery on the shore, a stone quay with a crane, a fifth plot and a trading cog alongside.",
 };
-const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_STORES = 6, L_OLIVES = 7, L_HOME = 8, L_CREW = 9, L_POTS = 10, L_COMB = 11, L_YARD = 12, L_EXTRA = 13;
+const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_STORES = 6, L_OLIVES = 7, L_HOME = 8, L_CREW = 9, L_POTS = 10, L_COMB = 11, L_YARD = 12, L_NIGHT = 13, L_EXTRA = 14;
 /** hunger drains this much slower for a day after a night in your own bed */
 const RESTED = 0.7;
 
@@ -109,6 +110,8 @@ class CozyGame implements Game {
   /** the boats drawn as one still mesh, rocked by the swell on the GPU (rebuilt when one leaves or joins) */
   private moored = new Set<Boat>();
   private sea: SeaLife;
+  /** firelight, lanterns, fireflies and the glowing sea (game/nightlife.ts) */
+  private nightLife: NightLife;
   private wind: Wind = { x: -1, z: 0, k: 0.8 };
   private ironsT = 0;
   private fishing: Fishing;
@@ -211,7 +214,8 @@ class CozyGame implements Game {
       fishNear: (x, z) => this.sea.fishNear(x, z),
     });
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
-    this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty()];
+    this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty()];
+    this.nightLife = new NightLife(scene, layout.isle ?? "porto", new URLSearchParams(location.search).get("glow") === "1");
     if (layout.home) {
       const jars = layout.jars ?? { x: (layout.cook.x0 + layout.cook.x1) / 2 + 3.2, z: (layout.cook.z0 + layout.cook.z1) / 2, yaw: 0 }, g = layout.garden;
       this.property = new Property(scene, layout.home, jars, {
@@ -258,6 +262,7 @@ class CozyGame implements Game {
     // (only the island you are on saves: the game left behind on another island keeps its listeners, and its old
     // state written over the new would put your ship and boats back where they were there)
     live = this;
+    (window as unknown as { __game?: unknown }).__game = this; // (for tests and screenshots)
     const keep = () => { if (live === this) this.save(); };
     addEventListener("pagehide", keep);
     addEventListener("beforeunload", keep);
@@ -678,6 +683,13 @@ class CozyGame implements Game {
       if (l.v !== x.v) this.layers[L_EXTRA + i] = { mesh: x.mesh, v: x.v };
     });
     this.layers[L_LIFE] = { mesh: this.sea.update(dt, t, p.eye, this.seated ? { x: b.x, z: b.z, fx: bx, fz: bz, speed: b.speed } : null), v: this.layers[L_LIFE]!.v + 1 };
+    const wy = this.scene.waterY, wet = p.swimming || (!this.seated && p.y < wy - 0.12);
+    this.nightLife.update(dt, t, {
+      eye: p.eye, day: this.wx.day, boats: this.boats.map((o) => ({ b: o, moored: this.moored.has(o) })),
+      me: { boat: this.seated ? b : null, rowing: this.seated && !b.sails ? this.rowPull : 0, rowPh: this.rowPh, inWater: wet, moving: Math.hypot(inp.fwd, inp.right) > 0.2, x: p.x, z: p.z },
+      kitchen: this.kitchen, yard: this.yard, say: (text) => { this.hud.say(text, 5); buzz(20); },
+    });
+    if (this.nightLife.v !== this.layers[L_NIGHT]!.v) this.layers[L_NIGHT] = { mesh: this.nightLife.mesh, v: this.nightLife.v };
     return moved;
   }
 
@@ -2061,6 +2073,9 @@ class CozyGame implements Game {
   /** who a tap is done by: you, or (for a moment) another player at this screen */
   private actor: Player | null = null;
   private get who() { return this.actor ?? this.h.player; }
+  lights() { return this.nightLife.lights(); }
+  glows() { return this.nightLife.glows(); }
+  seaGlow() { return this.nightLife.seaGlow(); }
   held(eye: number[], dir: number[], bob: number) {
     const rod = this.seated || this.fishing.busy;
     if (rod !== document.body.classList.contains("g-rod")) document.body.classList.toggle("g-rod", rod); // the tool bar steps aside

@@ -5,13 +5,14 @@
  * (plants that are picked and grow back, the rowboat, rollers, the bobber, fish, flames) are drawn by the game as
  * its own meshes: 7 floats a vertex, alpha 41 (smooth: no per-cell shading), placed with `put`.
  */
+import { glow as litColour } from "../farm/fittings";
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
 
 type RGB = readonly [number, number, number];
 type V3 = readonly [number, number, number];
 
 /** fire gives its own light: its colour is pushed past white so the sun's shading and the shadows don't dull it */
-const glow = (h: string): RGB => hex(h).map((v) => v * 1.7) as unknown as RGB;
+const glow = (h: string): RGB => litColour(hex(h));
 
 export const K = {
   plank: hex("#9c7046"), plankB: hex("#87603b"), soil: hex("#5b4029"), soilB: hex("#4e3722"), stake: hex("#a88a5f"), twine: hex("#d8c79a"),

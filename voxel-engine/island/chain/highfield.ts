@@ -20,7 +20,7 @@ import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
 import { haystack, well, vegRow, crates, CRATE_STACK, parapet } from "./props";
 import {
-  G, INNER, hex, Flats, Paths, Stair, Placer, KindList, isleScene, seabed, seaColor, q, smooth, noise, hash, rect, inR, out, disc, inRect, WATER_Y, type RGB, type Rect, type P2,
+  G, INNER, hex, Flats, Paths, Stair, Placer, KindList, isleScene, lampsAlong, streetLamp, seabed, seaColor, q, smooth, noise, hash, rect, inR, out, disc, inRect, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
 
 const HALF = 96, QUAY_Y = 0.6;
@@ -186,6 +186,8 @@ function kinds() {
   }
   K.add("wall-a", lowWall(2.4, 95), walls[0]!); K.add("wall-b", lowWall(2.4, 96), walls[1]!);
   for (const p of PASTURES) P.hold((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2, 0); // (pastures stay open: see `ok`)
+  // street lamps along the tracks round the farmstead (lit at dusk)
+  K.add("street-lamp", streetLamp(), lampsAlong(PATHS.lines, P, 14, (x, z) => edge(x, z) > 2 && !FLATS.on(x, z) && ![...WHEAT, ...STUBBLE, VEG, ...PASTURES, GARDEN, COOK].some((r) => inR(x, z, r, 0.6)) && !inR(x, z, GULLY, 2), 6));
   // trees: cypresses up the track, olives and stone pines round the edges, a few bushes on the cliff tops
   const busy = (x: number, z: number) => [...WHEAT, ...STUBBLE, VEG, ...PASTURES, GARDEN, COOK].some((r) => inR(x, z, r, 1.5)) || PATHS.dist(x, z) < 1 || !!FLATS.on(x, z) || inR(x, z, GULLY, 3);
   const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && heightAt(x, z) > TOP - 2 && !busy(x, z);

@@ -19,6 +19,17 @@ type V3 = readonly [number, number, number];
 
 /** the glowing colour of lamp glass and candle flames (the shader draws it as a light) */
 export const LAMP: RGB = hex("#ffd58a");
+/**
+ * Any colour can glow: `glow(rgb)` marks it as giving off its own light (a flame, an ember), `glow(rgb, true)` as a
+ * lamp that is lit only at night (by day it shows as plain coloured glass). The mark is carried in the colour
+ * itself (2 or 4 is added to every channel, which no painted colour reaches), so it works in chunk meshes and
+ * game layers alike; the shader takes it off again.
+ */
+export const glow = (rgb: readonly number[], night = false): RGB => rgb.map((v) => Math.min(1, v) + (night ? 4 : 2)) as unknown as RGB;
+/** street lamp and lantern glass that is lit at night only */
+export const LAMP_NIGHT: RGB = glow(LAMP, true);
+/** a ship's running lights (lit at night only): port red, starboard green, the white stern and anchor lights */
+export const NAV_RED: RGB = glow(hex("#ff3b2c"), true), NAV_GREEN: RGB = glow(hex("#2bff86"), true), NAV_WHITE: RGB = glow(hex("#fff1c8"), true);
 /** clear window glass (drawn see-through, with sky reflections) */
 export const GLASS: RGB = hex("#a9cbd6");
 /** every colour drawn as clear glass (the farm house's panes too) */
@@ -30,7 +41,9 @@ export const GLASSES: RGB[] = [GLASS, hex("#2c4a6b")];
  */
 export type DoorSpec = { p: V3; a: V3; n: V3; w: number; h: number; rgb: RGB };
 /** a lamp in its part's space: where the light comes from, the box it lights [x0,y0,z0,x1,y1,z1], how bright */
-export type LightSpec = { p: V3; box: number[]; k: number };
+export type LightSpec = { p: V3; box: number[]; k: number;
+  /** lit only at night (a street lamp: off by day); its colour (linear, the lamps' honey if not given) */
+  night?: boolean; rgb?: readonly number[] };
 /**
  * Somewhere to sit in its part's space: the middle of the seat's top `p`, its half size along x and z (level, square to
  * the part), how high the top is above the floor in front of it, and `face` when it is sat on one way only (the
@@ -47,7 +60,12 @@ export type Fit = { doors?: DoorSpec[]; lights?: LightSpec[]; seats?: SeatSpec[]
 export type Door = { p: number[]; a: number[]; n: number[]; w: number; h: number; tris: number[]; t: number; open: boolean;
   /** world cells made solid while it is shut (indices into its chunk's occupancy), to clear when it opens */
   cells: { ch: { occ: Uint8Array }; i: number }[] };
-export type Light = { p: number[]; box: number[]; k: number };
+export type Light = { p: number[]; box: number[]; k: number; night?: boolean; rgb?: readonly number[];
+  /** a soft halo is drawn round the lamp at night (the default for lamps; a fire's flames make their own) */
+  halo?: number };
+/** a light in the open: it lights a cube of half size `r` round itself */
+export const openLight = (p: number[], k: number, r: number, rgb?: readonly number[], night?: boolean): Light =>
+  ({ p, k, box: [p[0]! - r, p[1]! - r, p[2]! - r, p[0]! + r, p[1]! + r, p[2]! + r], rgb, night });
 
 /** how far a door swings open (radians) and how long it takes (s) */
 export const OPEN = 1.5, SWING_S = 0.45;
@@ -79,6 +97,26 @@ export function lantern(t: Tris, p: V3, out: V3) {
   t.box(c[0] - 0.09, p[1] + 0.13, c[2] - 0.09, c[0] + 0.09, p[1] + 0.17, c[2] + 0.09, iron); // cap
   t.box(c[0] - 0.07, p[1] - 0.12, c[2] - 0.07, c[0] + 0.07, p[1] + 0.13, c[2] + 0.07, LAMP);
   t.box(c[0] - 0.08, p[1] - 0.16, c[2] - 0.08, c[0] + 0.08, p[1] - 0.12, c[2] + 0.08, iron);
+}
+
+/**
+ * A street lamp: a stone foot, an iron post with a bracket arm and a four-sided lantern hanging from it, lit at
+ * dusk (the glass is LAMP_NIGHT). In its own space: the post at the origin, the arm reaching out along +x.
+ * `h` the height of the lantern's middle. The light is in its `fit` (night only, lighting the street round it).
+ */
+export function lampPost(h = 2.7): { t: Tris; fit: Fit } {
+  const t = new Tris(), iron = hex("#2b2a29"), ironB = hex("#3a3836"), stone = hex("#b9ae99"), ax = 0.42;
+  t.box(-0.17, -0.3, -0.17, 0.17, 0.22, 0.17, stone); t.box(-0.13, 0.22, -0.13, 0.13, 0.3, 0.13, stone);
+  t.cylinder("y", 0, (0.3 + h + 0.45) / 2, 0, 0.045, h + 0.15, 6, iron, ironB);
+  t.box(-0.07, h + 0.5, -0.07, 0.07, h + 0.6, 0.07, iron); // the finial
+  t.box(0, h + 0.36, -0.025, ax + 0.06, h + 0.41, 0.025, iron); // the arm, and a brace under it
+  t.obox([ax * 0.42, h + 0.2, 0], [0.83, 0.55, 0], [-0.55, 0.83, 0], [0, 0, 1], [0.2, 0.012, 0.012], iron);
+  t.box(ax - 0.012, h + 0.24, -0.012, ax + 0.012, h + 0.38, 0.012, iron); // the hook
+  t.box(ax - 0.13, h + 0.17, -0.13, ax + 0.13, h + 0.24, 0.13, iron); // the lantern's cap
+  t.box(ax - 0.1, h - 0.16, -0.1, ax + 0.1, h + 0.17, 0.1, LAMP_NIGHT);
+  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) t.box(ax + dx * 0.1 - 0.012, h - 0.18, dz * 0.1 - 0.012, ax + dx * 0.1 + 0.012, h + 0.18, dz * 0.1 + 0.012, iron);
+  t.box(ax - 0.11, h - 0.21, -0.11, ax + 0.11, h - 0.16, 0.11, iron);
+  return { t, fit: { lights: [{ p: [ax, h, 0], box: [ax - 8, -1.5, -8, ax + 8, h + 3, 8], k: 4.2, night: true }] } };
 }
 
 /** a lamp hanging from a ceiling at height `top`: a chain, an iron frame and glowing glass, the light at its middle */

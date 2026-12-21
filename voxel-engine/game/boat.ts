@@ -23,6 +23,11 @@ import { boat } from "../island/harbour";
 import { roller, put } from "./models";
 import { sky } from "../farm/sky";
 import { seaClock, waveHeight, CHOP_H } from "../farm/sea";
+import { NAV_RED, NAV_GREEN, NAV_WHITE } from "../farm/fittings";
+
+/** a lit lamp on a boat (the boat's frame): where, and which colour it shows */
+export type NavLamp = { p: readonly [number, number, number]; c: "red" | "green" | "white" };
+const IRON: RGB = hex("#2b2a29"), SCREEN: RGB = hex("#1d1b1a");
 
 type RGB = readonly [number, number, number];
 export type Rig = "oars" | "sail" | "dinghy";
@@ -421,6 +426,59 @@ export class Boat {
   mesh(out: number[], t: number) {
     const h = this.local(t);
     for (let i = 0; i < h.length; i += 6) { const p = this.world(h[i]!, h[i + 1]!, h[i + 2]!); out.push(p[0]!, p[1]!, p[2]!, h[i + 3]!, h[i + 4]!, h[i + 5]!, 41); }
+    const n = this.nav(false).tris;
+    for (let i = 0; i < n.length; i += 6) { const p = this.world(n[i]!, n[i + 1]!, n[i + 2]!); out.push(p[0]!, p[1]!, p[2]!, n[i + 3]!, n[i + 4]!, n[i + 5]!, 41); }
+  }
+
+  private navCache = new Map<string, { tris: number[]; lamps: NavLamp[] }>();
+  /**
+   * The lights the rules of the road ask of her (COLREGs), lit at night only (fittings NAV_*), in her own frame:
+   *  - a rowing boat: a white lantern, hung from a short staff at the stern (rule 25(d): a lighted lantern ready);
+   *  - a sailing boat under way: sidelights, red to port and green to starboard, each in a box screened inboard so it
+   *    shows only on its own side and ahead (rule 25(a)), a white sternlight on the stern post; a decked ship also
+   *    carries the optional red over green all-round lights at the masthead (rule 25(c));
+   *  - at her mooring: one white all-round anchor light where it is best seen (rule 30): at the masthead of a sailing
+   *    boat, on the rowboat's stern staff.
+   * Port is the boat's −z side (own +x is the bow, y up: +z lies to starboard).
+   */
+  nav(moored: boolean) {
+    const key = `${moored}${this.afloat}`;
+    let c = this.navCache.get(key);
+    if (c) return c;
+    const t = new Tris(), lamps: NavLamp[] = [], k = this.k, LH = this.LH;
+    const lamp = (x: number, y: number, z: number, col: "red" | "green" | "white", s = 1, screen = 0) => {
+      const g = col === "red" ? NAV_RED : col === "green" ? NAV_GREEN : NAV_WHITE, a = 0.05 * s, h = 0.07 * s;
+      t.box(x - a - 0.012, y + h, z - a - 0.012, x + a + 0.012, y + h + 0.03, z + a + 0.012, IRON);
+      t.box(x - a, y - h, z - a, x + a, y + h, z + a, g);
+      t.box(x - a - 0.01, y - h - 0.025, z - a - 0.01, x + a + 0.01, y - h, z + a + 0.01, IRON);
+      if (screen) t.box(x - a - 0.05, y - h - 0.03, z - screen * (a + 0.03), x + a + 0.02, y + h + 0.03, z - screen * (a + 0.012), SCREEN); // (the inboard screen)
+      lamps.push({ p: [x, y, z], c: col });
+    };
+    const stern = () => { // a short staff on the stern post with the white light at its top
+      const x = -LH + 0.06 * k, y0 = 0.55 * k;
+      t.box(x - 0.015, y0 - 0.1, -0.015, x + 0.015, y0 + 0.42, 0.015, IRON);
+      t.box(x - 0.015, y0 + 0.4, -0.015, x + 0.1, y0 + 0.43, 0.015, IRON);
+      lamp(x + 0.1, y0 + 0.31, 0, "white");
+    };
+    if (!this.sails) { if (this.afloat || moored) stern(); }
+    else if (moored) { const m = this.mast; lamp(m.x, m.top + 0.08, 0, "white"); }
+    else {
+      const x = LH * 0.42, y = 0.6 * k + (this.decked ? 0.3 : 0.06), w = beam0(x / k) * k + 0.06;
+      lamp(x, y, -w, "red", 1, -1); lamp(x, y, w, "green", 1, 1);
+      for (const z of [-w, w]) t.box(x - 0.02, 0.46 * k, z - 0.012, x + 0.02, y - 0.08, z + 0.012, IRON); // (their brackets)
+      stern();
+      if (this.decked) { const m = this.mast; lamp(m.x + 0.14, m.top - 0.35, 0, "red", 1.2); lamp(m.x + 0.14, m.top - 0.75, 0, "green", 1.2); }
+    }
+    c = { tris: t.a, lamps };
+    this.navCache.set(key, c);
+    return c;
+  }
+  /** where her lit lamps are in the world now (moored: level, as restMesh draws her) */
+  lampsAt(moored: boolean) {
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    return this.nav(moored).lamps.map((l) => ({ c: l.c, p: moored
+      ? [this.x + l.p[0] * cy + l.p[2] * sy, this.scene.waterY + l.p[1], this.z - l.p[0] * sy + l.p[2] * cy]
+      : this.world(l.p[0], l.p[1], l.p[2]) }));
   }
   /** the roller logs on the beach (left where the water took the boat off them) */
   rollerMesh(out: number[]) {
@@ -439,6 +497,7 @@ export class Boat {
   restMesh(out: number[]) {
     this.pitch = 0; this.roll = 0; this.y = this.scene.waterY; this.boom = 0; this.full = 0; this.stirred = false;
     put(this.local(0), this.x, this.y, this.z, this.yaw, out, 77);
+    put(this.nav(true).tris, this.x, this.y, this.z, this.yaw, out, 77);
   }
   /** the water inside the hull, as a depth-only lid just over the waterline (so the sea is not drawn in the boat) */
   dry(out: number[], level = false) {

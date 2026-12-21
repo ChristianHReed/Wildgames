@@ -12,12 +12,13 @@
  * a pot, its soil and the tree's crown, the cup's bowl, stem and foot), a few hundred triangles each, no cell-by-cell
  * colour. A mounted fish is the catch model itself (game/catches.ts) on an oak plaque.
  */
+import { glow as litColour } from "../farm/fittings";
 import { Tris, hex } from "../farm/farm-scene";
 import { SPECIES, catchModel } from "./catches";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
-const glow = (h: string): RGB => hex(h).map((v) => v * 1.7) as unknown as RGB;
+const glow = (h: string): RGB => litColour(hex(h), true);
 
 export type SlotKind = "wall" | "floor" | "shelf";
 /** what can be owned and put somewhere in the house */

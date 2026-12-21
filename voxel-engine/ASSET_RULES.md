@@ -110,6 +110,8 @@ Build every building the way a real one is built, at real lumber sizes. The fine
 
 - Doors open and close: never bake a door leaf into the building. Declare it as a fitting (`Part.fit.doors`: hinge, shut direction, open direction, size, colour); it is solid on the grid while shut.
 - Every room gets a lamp (`Part.fit.lights`: a point and the room's inner box); front doors get a wall lantern lighting the street. Lamp glass uses the `LAMP` colour (glows); window glass uses `GLASS` (drawn clear). Never use either colour for anything else.
+- Anything that gives off its own light paints it with a glow colour (`fittings.ts glow(rgb)`: +2 on every channel, always lit, for flames and embers; `glow(rgb, true)`: +4, lit only at night, for lantern glass and running lights; by day it shows as the plain colour). The shader takes the mark off and draws the colour as light. Street lamps (`lampPost`, glass `LAMP_NIGHT`) carry a `night: true` light that lights the street round them at dusk. A light may name its colour (`LightSpec.rgb`, linear); without one it is the lamps' honey.
+- Boats carry their running lights where the rules of the road put them (game/boat.ts `nav`): red to port (−z), green to starboard (+z), each screened inboard, a white sternlight, a white anchor light at the masthead when moored; a rowing boat a white lantern on a stern staff.
 
 ## 7. Vehicles (rules from the pickup)
 
