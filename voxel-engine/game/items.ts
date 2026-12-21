@@ -14,12 +14,15 @@ export const ICONS: Record<string, string> = {
   "Tomato seeds": "🌱", "Onion sets": "🌱", "Basil seeds": "🌱", "Wheat seed": "🌱", Wheat: "🌾",
   Salt: "🧂", "Dried fish": "🐠", "Sun-dried tomatoes": "🍂", "Dried herbs": "🍃", "Boiled crab": "🦀",
   "Spoiled food": "🤢", Compost: "🪱",
+  // fruit from the trees and bushes you plant at home (game/yard.ts); the saplings and the rest take their icons from YARD
+  Apple: "🍎", Cherries: "🍒", Peach: "🍑", Orange: "🍊", Lemon: "🍋", Coconut: "🥥", Blueberries: "🫐",
 };
 
 /** how much each food fills you up (the hunger bar runs 0..100) */
 export const FOOD: Record<string, number> = { Bread: 25, Pizza: 55, "Fish stew": 65, "Grilled fish": 20, Tomato: 4, Onion: 2, Olives: 3, "Fried fish": 45,
   "Grilled octopus": 35, "Fried squid": 40, "Seafood stew": 85,
-  "Boiled crab": 30, "Dried fish": 18, "Sun-dried tomatoes": 6 };
+  "Boiled crab": 30, "Dried fish": 18, "Sun-dried tomatoes": 6,
+  Apple: 8, Cherries: 5, Peach: 9, Orange: 8, Lemon: 2, Coconut: 12, Blueberries: 4 };
 
 /** where a recipe is made */
 export type Station = "quern" | "oven" | "pot" | "press" | "jars" | "rack" | "compost";

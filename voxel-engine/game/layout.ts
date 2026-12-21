@@ -25,6 +25,8 @@ export type Layout = {
   rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number };
   /** how the home island grows with the house: kitchen wing, plots, stores, dock, moored boats (game/estate.ts) */
   estate?: EstatePlan;
+  /** ground kept clear of what you plant and set out (game/yard.ts): where the house, its plots and stores grow */
+  keep?: Rect[];
   /** the olive press's plot (kept flat), and the olive trees to pick (placed as scene kinds; `seed` is plants.ts `olive`'s) */
   press?: Rect;
   olives?: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[];
