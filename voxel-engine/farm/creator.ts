@@ -1,15 +1,16 @@
 /**
- * The character creator: the first thing a new player sees. Name your islander, pick a man or a woman, young or old,
- * one of three outfits, skin, hair, facial hair and face, then save and set sail into the world. It opens again from
- * the ☰ menu (🧑 My character) to change any of it later.
+ * The character creator: the first thing a new player sees. Name your islander, then go along the tabs: body, whole
+ * outfits, hair, facial hair, face, each piece of clothing, hats, extras. Every option is a small picture of your own
+ * islander wearing it, and every option fits every body. It opens again from the ☰ menu (🧑 My character).
  *
  * The character turns on a little stage of its own (a small WebGL2 canvas with a soft sun), posed by the same
- * Character code as in the world, so what you see is what you get. Drag it to turn it; Face zooms in on the head.
+ * Character code as in the world, so what you see is what you get. Drag it to turn it; the camera moves in on the head
+ * for the tabs about the head. The pictures are drawn by the same painter on one hidden canvas, a few each frame.
  */
 import { Character } from "./character";
 import {
-  OUTFITS, SKINS, HAIR_COLOURS, HAIRS, BEARDS, EYES, BROWS, NOSES, LIPS, DEFAULT_LOOK,
-  baseLook, randomLook, savedLook, saveLook, describe, type Look, type RGB, type Sex, type Age,
+  OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
+  randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, type Look, type RGB, type Sex, type Age,
 } from "./looks";
 
 const CSS = `
@@ -17,15 +18,24 @@ const CSS = `
   background:linear-gradient(180deg,#bfe3ef 0%,#e7f2df 55%,#f6ead2 100%);touch-action:none;user-select:none;-webkit-user-select:none}
 #cc .stage{position:relative;flex:1 1 55%;min-width:0}
 #cc canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
-#cc .views{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:6px}
+#cc .views{position:absolute;right:14px;bottom:18px;display:flex;flex-direction:column;gap:6px}
 #cc .views button,#cc .turn{border:0;border-radius:99px;padding:7px 14px;background:#fffaf0cc;color:#3b2f25;font:inherit;font-weight:600;box-shadow:0 2px 6px #0002}
 #cc .views button.on{background:#e8763e;color:#fff}
 #cc .badge{position:absolute;left:18px;top:calc(16px + env(safe-area-inset-top,0px));background:#fffaf0d9;border-radius:14px;padding:8px 14px;box-shadow:0 2px 8px #0002}
 #cc .badge b{display:block;font-size:20px}
 #cc .badge small{opacity:.75}
-#cc .panel{flex:0 0 min(430px,45%);overflow-y:auto;background:#fffaf2;box-shadow:-4px 0 18px #0002;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));
-  touch-action:pan-y;-webkit-overflow-scrolling:touch}
-#cc h1{margin:0 0 2px;font-size:22px}
+#cc .panel{flex:0 0 min(470px,50%);min-width:0;display:flex;flex-direction:column;background:#fffaf2;box-shadow:-4px 0 18px #0002}
+#cc .tabs{flex:none;display:flex;gap:6px;overflow-x:auto;padding:12px 14px 8px;touch-action:pan-x;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#cc .tabs::-webkit-scrollbar{display:none}
+#cc .tabs button{flex:none;border:0;border-radius:99px;padding:9px 13px;min-height:40px;background:#f0e4d2;color:#6b5440;font:inherit;font-weight:600;white-space:nowrap}
+#cc .tabs button.on{background:#e8763e;color:#fff}
+#cc .opts{flex:1 1 0;min-height:0;overflow-y:auto;padding:4px 16px 16px;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+#cc .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}
+#cc .tile{border:2px solid #eadcc8;background:#fff;border-radius:14px;padding:3px 2px 6px;font:inherit;font-size:12px;line-height:1.15;font-weight:600;color:#3b2f25;display:flex;flex-direction:column;align-items:center;min-width:0}
+#cc .tile canvas{position:static;width:100%;height:auto;aspect-ratio:1;cursor:pointer;touch-action:pan-y;border-radius:11px;background:linear-gradient(#e4f1f2,#f3efdf)}
+#cc .tile span{margin-top:4px;min-height:2.3em;display:flex;align-items:center;text-align:center}
+#cc .tile.on{border-color:#e8763e;background:#fff3ea}
+#cc h1{margin:4px 0 2px;font-size:20px}
 #cc .sub{margin:0 0 14px;opacity:.75}
 #cc .sec{margin:12px 0 4px;font-weight:700;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#8a6a4e}
 #cc input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:17px;padding:10px 12px;border:2px solid #e3d3bd;border-radius:12px;background:#fff;color:#3b2f25;user-select:text;-webkit-user-select:text}
@@ -34,135 +44,148 @@ const CSS = `
 #cc .seg{display:flex;background:#f0e4d2;border-radius:12px;padding:3px;flex:1}
 #cc .seg button{flex:1;border:0;background:none;border-radius:9px;padding:8px 6px;font:inherit;font-weight:600;color:#6b5440}
 #cc .seg button.on{background:#fff;color:#3b2f25;box-shadow:0 1px 4px #0002}
-#cc .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-#cc .cards button{border:2px solid #eadcc8;background:#fff;border-radius:14px;padding:8px 4px;font:inherit;font-weight:600;color:#3b2f25}
-#cc .cards button b{display:block;font-size:24px;line-height:1.2}
-#cc .cards button.on{border-color:#e8763e;background:#fff3ea}
-#cc .sw{display:flex;gap:7px;flex-wrap:wrap}
-#cc .sw button{width:32px;height:32px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #d8c6ae;padding:0}
+#cc .sw{display:flex;gap:9px;padding:3px;flex-wrap:wrap}
+#cc .sw.long{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:4px 19px 6px;touch-action:pan-x;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#cc .sw.long::-webkit-scrollbar{display:none}
+#cc .sw button{flex:none}
+#cc .note{margin:6px 0 0;font-size:13px;opacity:.75}
+#cc .sw button{width:36px;height:36px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #d8c6ae;padding:0}
 #cc .sw button.on{box-shadow:0 0 0 3px #e8763e}
-#cc .pick{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
-#cc .pick span{flex:1;text-align:center;font-weight:600;background:#fff;border:2px solid #eadcc8;border-radius:12px;padding:7px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#cc .pick button{border:0;background:#f0e4d2;border-radius:10px;width:38px;height:38px;font-size:18px;color:#6b5440;flex:none}
-#cc .lbl{width:92px;flex:none;font-weight:600;color:#6b5440}
-#cc .line{display:flex;align-items:center;gap:8px;margin:6px 0}
 #cc .tog{border:2px solid #eadcc8;background:#fff;border-radius:12px;padding:7px 12px;font:inherit;font-weight:600;color:#6b5440}
 #cc .tog.on{border-color:#e8763e;background:#fff3ea;color:#3b2f25}
-#cc .foot{position:sticky;bottom:-18px;margin:16px -18px -18px;padding:12px 18px calc(14px + env(safe-area-inset-bottom,0px));background:linear-gradient(#fffaf200,#fffaf2 30%);display:flex;gap:8px}
+#cc .foot{flex:none;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#fffaf2;box-shadow:0 -4px 12px #0000000f;display:flex;gap:8px}
+#cc .own{background:conic-gradient(#e9e0d0 25%,#fff 0 50%,#e9e0d0 0 75%,#fff 0) 0 0/12px 12px!important}
 #cc .dice{border:0;border-radius:14px;padding:12px 14px;background:#f0e4d2;font:inherit;font-weight:700;color:#6b5440}
 #cc .go{flex:1;border:0;border-radius:14px;padding:12px;background:#e8763e;color:#fff;font:inherit;font-size:17px;font-weight:700;box-shadow:0 3px 0 #b9572a}
-#cc .go:disabled{background:#d9c7b2;box-shadow:none}
 #cc .x{position:absolute;right:16px;top:calc(14px + env(safe-area-inset-top,0px));border:0;border-radius:50%;width:38px;height:38px;background:#fffaf0d9;font-size:18px;box-shadow:0 2px 6px #0002}
 @media (max-aspect-ratio:1/1){
   #cc{flex-direction:column}
-  #cc .stage{flex:0 0 40%}
+  #cc .stage{flex:0 0 38%}
   #cc .panel{flex:1 1 auto;box-shadow:0 -4px 18px #0002;border-radius:20px 20px 0 0}
   #cc .badge{padding:6px 11px;left:12px}
   #cc .badge b{font-size:16px}
   #cc .badge small{font-size:12px}
+  #cc .views{bottom:10px}
 }`;
 
 const rgbCss = (c: RGB) => `rgb(${c.map((v) => Math.round(v * 255)).join(",")})`;
+const same = (a: RGB | undefined, b: RGB) => !!a && a.every((v, i) => Math.abs(v - b[i]!) < 0.004);
+
+// ───────────────────────── the tabs ─────────────────────────
+/** where a tile's picture is taken from: the height it looks at, how far away, and from how far round */
+type Shot = { y: number; d: number; yaw: number };
+const HEAD: Shot = { y: 1.6, d: 1.12, yaw: 0.45 }, FACE: Shot = { y: 1.585, d: 0.8, yaw: 0.2 }, SIDE: Shot = { y: 1.55, d: 1.2, yaw: 0.75 }, FULL: Shot = { y: 0.9, d: 4, yaw: 0.35 }, CHEST: Shot = { y: 1.24, d: 1.75, yaw: 0.35 }, LEGS_AT: Shot = { y: 0.6, d: 2.3, yaw: 0.35 }, FEET: Shot = { y: 0.13, d: 1.15, yaw: 0.8 };
+type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look> };
+type Group =
+  | { title: string; tiles: Tile[]; shot: Shot }
+  | { title: string; colours: { name: string; rgb: RGB | null }[]; on: (L: Look, i: number) => boolean; pick: (i: number) => Partial<Look> };
+type Tab = { id: string; label: string; view: "body" | "face"; /** the hat is off while choosing here (it would hide the hair) */ bare?: boolean; groups: Group[] };
+const list = (k: "hair" | "beard" | "brows" | "nose" | "lips" | "glasses" | "earrings", names: string[], order = names.map((_, i) => i)): Tile[] => order.map((i) => ({ name: names[i]!, on: (L) => (L[k] ?? 0) === i, to: { [k]: i } }));
+/** dyes for one piece: its own colour first */
+const dyes = (k: "top" | "legs" | "shoeRgb" | "hatRgb" | "neckRgb"): Group => ({ title: "Colour", colours: [{ name: "Its own colour", rgb: null }, ...DYES], on: (L, i) => (i ? same(L[k], DYES[i - 1]!.rgb) : !L[k]), pick: (i) => ({ [k]: i ? DYES[i - 1]!.rgb : undefined }) });
+const hairColour: Group = { title: "Hair colour", colours: HAIR_COLOURS, on: (L, i) => L.hairColour === i, pick: (i) => ({ hairColour: i }) };
+/** light to dark */
+const skinOrder = SKINS.map((_, i) => i).sort((a, b) => SKINS[b]!.rgb.reduce((x, y) => x + y) - SKINS[a]!.rgb.reduce((x, y) => x + y));
+/** a whole outfit replaces every piece worn before */
+const outfit = (i: number): Partial<Look> => ({ kit: i, hat: OUTFITS[i]!.hat !== "none", topKind: undefined, top: undefined, legKind: undefined, legs: undefined, shoe: undefined, shoeRgb: undefined, hatKind: undefined, hatRgb: undefined, neck: undefined, neckRgb: undefined });
+const ownPieces = (L: Look) => !!(L.topKind || L.legKind || L.shoe || L.top || L.legs);
+const TABS: Tab[] = [
+  { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
+  { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i) })) }] },
+  { id: "hair", label: "💇 Hair", view: "face", bare: true, groups: [hairColour, { title: "Style", shot: HEAD, tiles: list("hair", HAIRS, HAIR_ORDER) }] },
+  { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.56, d: 0.95 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, hairColour] },
+  { id: "face", label: "👁️ Face", view: "face", groups: [
+    { title: "Eyes", colours: EYES, on: (L, i) => L.eyes === i, pick: (i) => ({ eyes: i }) },
+    { title: "Lashes and cheeks", shot: FACE, tiles: [
+      { name: "Lashes", on: (L) => L.lashes ?? L.sex === "f", to: { lashes: true } }, { name: "No lashes", on: (L) => !(L.lashes ?? L.sex === "f"), to: { lashes: false } },
+      { name: "Rosy", on: (L) => L.blush, to: { blush: true } }, { name: "Not rosy", on: (L) => !L.blush, to: { blush: false } }] },
+    { title: "Brows", shot: FACE, tiles: list("brows", BROWS, [4, 0, 1, 2, 3]) }, { title: "Nose", shot: { ...FACE, yaw: 0.75 }, tiles: list("nose", NOSES) }, { title: "Lips", shot: FACE, tiles: list("lips", LIPS.map((l) => l.name)) }] },
+  { id: "hat", label: "👒 Hats", view: "face", groups: [dyes("hatRgb"), { title: "Hat", shot: { y: 1.6, d: 1.5, yaw: 0.45 }, tiles: HATS.map((h) => ({ name: h.name, on: (L) => wearOf(L).hat === h.kind, to: h.kind === "none" ? { hat: false } : { hat: true, hatKind: h.kind, hatRgb: undefined } })) }] },
+  { id: "top", label: "👕 Tops", view: "body", groups: [dyes("top"), { title: "Top", shot: CHEST, tiles: TOPS.map((t) => ({ name: t.name, on: (L) => wearOf(L).top.kind === t.kind, to: { topKind: t.kind, top: undefined } })) }] },
+  { id: "legs", label: "👖 Bottoms", view: "body", groups: [dyes("legs"), { title: "Trousers and skirts", shot: LEGS_AT, tiles: LEGS.map((t) => ({ name: t.name, on: (L) => wearOf(L).legs.kind === t.kind, to: { legKind: t.kind, legs: undefined } })) }] },
+  { id: "shoes", label: "🥾 Shoes", view: "body", groups: [dyes("shoeRgb"), { title: "Shoes", shot: FEET, tiles: SHOES.map((t) => ({ name: t.name, on: (L) => wearOf(L).shoes.kind === t.kind, to: { shoe: t.kind, shoeRgb: undefined } })) }] },
+  { id: "extras", label: "👓 Extras", view: "face", groups: [
+    { title: "Glasses", shot: FACE, tiles: list("glasses", GLASSES) }, { title: "Earrings", shot: SIDE, tiles: list("earrings", EARRINGS) },
+    { title: "Round the neck", shot: { ...CHEST, y: 1.38, d: 1.3 }, tiles: NECKS.map((t) => ({ name: t.name, on: (L) => wearOf(L).neck === t.kind, to: { neck: t.kind, neckRgb: undefined } })) }, { ...dyes("neckRgb"), title: "Neckwear colour" }] },
+];
 
 /** open the creator; resolves with the saved look (first: there is no way out but saving) */
 export function openCreator(o: { first: boolean } = { first: false }): Promise<Look> {
   document.getElementById("cc")?.remove();
   if (!document.getElementById("cc-css")) { const st = document.createElement("style"); st.id = "cc-css"; st.textContent = CSS; document.head.appendChild(st); }
-  let L: Look = { ...(savedLook() ?? DEFAULT_LOOK) };
+  let L: Look = { ...(savedLook() ?? DEFAULT_LOOK) }, tab = TABS[0]!, view: "body" | "face" = "body";
   const root = document.createElement("div"); root.id = "cc";
   root.innerHTML = `<div class="stage"><canvas></canvas><div class="badge"><b></b><small></small></div>
     <div class="views"><button data-v="body" class="on">Body</button><button data-v="face">Face</button></div>${o.first ? "" : `<button class="x" aria-label="Close">✕</button>`}</div>
-    <div class="panel"></div>`;
+    <div class="panel"><div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-t="${t.id}">${t.label}</button>`).join("")}</div><div class="opts"></div>
+    <div class="foot"><button class="dice" title="Surprise me" aria-label="Surprise me">🎲</button><button class="go">${o.first ? "Save & set sail ⛵" : "Save"}</button></div></div>`;
   // keep the world (when it runs behind) from seeing these keys, taps and drags
   for (const e of ["keydown", "keyup", "pointerdown", "pointermove", "pointerup", "wheel", "touchstart", "contextmenu"]) root.addEventListener(e, (ev) => ev.stopPropagation());
   document.body.appendChild(root);
-  const panel = root.querySelector(".panel") as HTMLElement, canvas = root.querySelector("canvas") as HTMLCanvasElement;
-  const stage = makeStage(canvas);
-  Object.assign(window, { __creator: { stage, set: (l: Partial<Look>) => { L = { ...L, ...l }; stage.wear(L); badge(); }, view: (v: "body" | "face") => { view = v; } } });
-  let view: "body" | "face" = "body";
-  root.querySelectorAll<HTMLButtonElement>(".views button").forEach((b) => b.addEventListener("click", () => {
-    view = b.dataset.v as "body" | "face"; root.querySelectorAll(".views button").forEach((x) => x.classList.toggle("on", x === b));
-  }));
-  const badge = () => {
-    (root.querySelector(".badge b") as HTMLElement).textContent = L.name.trim() || "Your islander";
-    (root.querySelector(".badge small") as HTMLElement).textContent = describe(L);
-  };
+  const $ = <T extends HTMLElement>(q: string) => root.querySelector(q) as T;
+  const opts = $(".opts"), stage = makeStage($<HTMLCanvasElement>(".stage canvas")), pics = makePictures();
+  const setView = (v: "body" | "face") => { view = v; root.querySelectorAll<HTMLElement>(".views button").forEach((x) => x.classList.toggle("on", x.dataset.v === v)); };
+  root.querySelectorAll<HTMLElement>(".views button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.v as "body" | "face")));
+  stage.view = () => view;
+  const badge = () => { $(".badge b").textContent = L.name.trim() || "Your islander"; $(".badge small").textContent = describe(L); };
 
   return new Promise<Look>((done) => {
     const finish = (save: boolean) => {
       if (save) saveLook({ ...L, name: L.name.trim() });
-      stage.stop(); root.remove();
+      stage.stop(); pics.stop(); root.remove();
       done(save ? { ...L } : savedLook() ?? DEFAULT_LOOK);
     };
     root.querySelector(".x")?.addEventListener("click", () => finish(false));
 
+    const shown = (l: Look): Look => (tab.bare ? { ...l, hat: false } : l);
+    /** what is on now: rings round the chosen tiles and colours, fresh pictures, the stage and the name plate */
+    let marks: (() => void)[] = [];
+    const sync = () => { for (const f of marks) f(); stage.wear(shown(L)); badge(); };
+    const choose = (c: Partial<Look>) => { L = { ...L, ...c }; sync(); };
     const render = () => {
-      const outfits = OUTFITS[L.sex];
-      panel.innerHTML = `<h1>${o.first ? "Make your islander" : "Your islander"}</h1>
-        <p class="sub">${o.first ? "Who's moving to Fair Shores? You can change this later from the ☰ menu." : "Change anything, then save."}</p>
-        <div class="sec">Name</div><input type="text" maxlength="18" placeholder="Your name" autocomplete="off" enterkeyhint="done">
-        <div class="sec">Body</div>
-        <div class="row"><div class="seg" data-k="sex"><button data-v="m">Man</button><button data-v="f">Woman</button></div>
-          <div class="seg" data-k="age"><button data-v="young">Young</button><button data-v="old">Old</button></div></div>
-        <div class="sec">Outfit</div>
-        <div class="cards">${outfits.map((f, i) => `<button data-o="${i}"><b>${f.icon}</b>${f.name}</button>`).join("")}</div>
-        <div class="line"><button class="tog" data-t="hat">👒 Hat</button></div>
-        <div class="sec">Skin</div><div class="sw" data-s="skin">${SKINS.map((s, i) => `<button data-i="${i}" title="${s.name}" style="background:${rgbCss(s.rgb)}"></button>`).join("")}</div>
-        <div class="sec">Hair</div>
-        <div class="line"><span class="lbl">Style</span>${picker("hair", HAIRS)}</div>
-        <div class="sw" data-s="hairColour">${HAIR_COLOURS.map((s, i) => `<button data-i="${i}" title="${s.name}" style="background:${rgbCss(s.rgb)}"></button>`).join("")}</div>
-        <div class="line"><span class="lbl">Facial hair</span>${picker("beard", BEARDS)}</div>
-        <div class="sec">Face</div>
-        <div class="line"><span class="lbl">Eyes</span><div class="sw" data-s="eyes">${EYES.map((s, i) => `<button data-i="${i}" title="${s.name}" style="background:${rgbCss(s.rgb)}"></button>`).join("")}</div></div>
-        <div class="line"><span class="lbl">Brows</span>${picker("brows", BROWS)}</div>
-        <div class="line"><span class="lbl">Nose</span>${picker("nose", NOSES)}</div>
-        <div class="line"><span class="lbl">Lips</span>${picker("lips", LIPS.map((l) => l.name))}</div>
-        <div class="line"><span class="lbl">Cheeks</span><button class="tog" data-t="blush">🌸 Rosy</button></div>
-        <div class="foot"><button class="dice" title="Surprise me">🎲</button><button class="go"></button></div>`;
-      const name = panel.querySelector("input") as HTMLInputElement, go = panel.querySelector(".go") as HTMLButtonElement;
-      name.value = L.name;
-      const goState = () => { go.disabled = !L.name.trim(); go.textContent = o.first ? (L.name.trim() ? `Save & set sail ⛵` : "Name your islander") : "Save"; };
-      name.addEventListener("input", () => { L.name = name.value; goState(); badge(); });
-      name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
-      goState();
-      const sync = () => {
-        panel.querySelectorAll<HTMLElement>(".seg").forEach((s) => s.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.classList.toggle("on", String(L[s.dataset.k as "sex" | "age"]) === b.dataset.v)));
-        panel.querySelectorAll<HTMLButtonElement>(".cards button").forEach((b) => b.classList.toggle("on", Number(b.dataset.o) === L.outfit));
-        panel.querySelectorAll<HTMLElement>(".sw").forEach((s) => s.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === L[s.dataset.s as "skin"])));
-        panel.querySelectorAll<HTMLElement>(".pick").forEach((p) => { const k = p.dataset.k as "hair", list = JSON.parse(p.dataset.l!) as string[]; (p.querySelector("span") as HTMLElement).textContent = list[L[k]]!; });
-        panel.querySelectorAll<HTMLButtonElement>(".tog").forEach((b) => b.classList.toggle("on", !!L[b.dataset.t as "hat"]));
-        stage.wear(L); badge();
-      };
-      panel.querySelectorAll<HTMLElement>(".seg").forEach((s) => s.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => {
-        const k = s.dataset.k!;
-        L = baseLook(k === "sex" ? (b.dataset.v as Sex) : L.sex, k === "age" ? (b.dataset.v as Age) : L.age, L);
-        if (k === "sex") render(); else sync();
-      })));
-      panel.querySelectorAll<HTMLButtonElement>(".cards button").forEach((b) => b.addEventListener("click", () => { L.outfit = Number(b.dataset.o); sync(); }));
-      panel.querySelectorAll<HTMLElement>(".sw").forEach((s) => s.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => {
-        (L as unknown as Record<string, number>)[s.dataset.s!] = Number(b.dataset.i); if (s.dataset.s === "eyes") faceView(); sync();
-      })));
-      panel.querySelectorAll<HTMLElement>(".pick").forEach((p) => p.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => {
-        const k = p.dataset.k!, n = (JSON.parse(p.dataset.l!) as string[]).length, rec = L as unknown as Record<string, number>;
-        rec[k] = (rec[k]! + Number(b.dataset.d) + n) % n;
-        if (k !== "hair") faceView();
-        sync();
-      })));
-      panel.querySelectorAll<HTMLButtonElement>(".tog").forEach((b) => b.addEventListener("click", () => { const k = b.dataset.t as "hat" | "blush"; L[k] = !L[k]; sync(); }));
-      (panel.querySelector(".dice") as HTMLButtonElement).addEventListener("click", () => { L = { ...randomLook(Math.random), name: L.name }; render(); });
-      go.addEventListener("click", () => { if (L.name.trim()) finish(true); else name.focus(); });
+      marks = []; pics.clear(); opts.innerHTML = ""; opts.scrollTop = 0;
+      root.querySelectorAll<HTMLElement>(".tabs button").forEach((b) => { const on = b.dataset.t === tab.id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); if (on) { const row = $(".tabs"); row.scrollLeft = b.offsetLeft - row.offsetLeft - (row.clientWidth - b.offsetWidth) / 2; } });
+      if (tab.id === "body") {
+        const d = document.createElement("div");
+        d.innerHTML = `<h1>${o.first ? "Make your islander" : "Your islander"}</h1><p class="sub">${o.first ? "Who's moving to Fair Shores? You can change this later from the ☰ menu." : "Change anything, then save."}</p>
+          <div class="sec">Name</div><input type="text" maxlength="18" placeholder="Your name" autocomplete="off" enterkeyhint="done">
+          <div class="sec">Body</div><div class="row"><div class="seg" data-k="sex"><button data-v="m">Man</button><button data-v="f">Woman</button></div><div class="seg" data-k="age"><button data-v="young">Young</button><button data-v="old">Old</button></div></div>`;
+        const name = d.querySelector("input") as HTMLInputElement; name.value = L.name;
+        name.addEventListener("input", () => { L.name = name.value; badge(); });
+        name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
+        d.querySelectorAll<HTMLElement>(".seg").forEach((s) => s.querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
+          const k = s.dataset.k as "sex" | "age", v = b.dataset.v!;
+          b.addEventListener("click", () => { L = withBody(k === "sex" ? (v as Sex) : L.sex, k === "age" ? (v as Age) : L.age, L); sync(); });
+          marks.push(() => b.classList.toggle("on", L[k] === v));
+        }));
+        opts.appendChild(d);
+      }
+      for (const g of tab.groups) {
+        const h = document.createElement("div"); h.className = "sec"; h.textContent = g.title; opts.appendChild(h);
+        const box = document.createElement("div"); box.className = "tiles" in g ? "grid" : g.colours.length > 10 ? "sw long" : "sw"; opts.appendChild(box);
+        if ("tiles" in g) for (const t of g.tiles) {
+          const b = document.createElement("button"), c = document.createElement("canvas"), n = document.createElement("span"); b.className = "tile"; c.width = c.height = PIC; n.textContent = t.name; b.append(c, n); box.appendChild(b);
+          b.addEventListener("click", () => choose(t.to));
+          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to }), g.shot); });
+        } else g.colours.forEach((c, i) => {
+          const b = document.createElement("button"); b.title = c.name; b.setAttribute("aria-label", c.name); if (c.rgb) b.style.background = rgbCss(c.rgb); else b.className = "own"; box.appendChild(b);
+          b.addEventListener("click", () => choose(g.pick(i)));
+          marks.push(() => { const on = g.on(L, i); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+        });
+      }
+      if (tab.bare && L.hat) { const n = document.createElement("p"); n.className = "note"; n.textContent = "Your hat is off while you pick your hair."; opts.prepend(n); }
       sync();
     };
-    const faceView = () => { view = "face"; root.querySelectorAll<HTMLButtonElement>(".views button").forEach((x) => x.classList.toggle("on", x.dataset.v === "face")); };
-    stage.view = () => view;
+    const go = (id: string) => { tab = TABS.find((t) => t.id === id) ?? TABS[0]!; setView(tab.view); render(); };
+    root.querySelectorAll<HTMLElement>(".tabs button").forEach((b) => b.addEventListener("click", () => go(b.dataset.t!)));
+    $(".dice").addEventListener("click", () => { L = { ...randomLook(Math.random), name: L.name }; sync(); });
+    $(".go").addEventListener("click", () => { if (L.name.trim()) finish(true); else { go("body"); const n = opts.querySelector("input")!; n.placeholder = "Name your islander first"; n.focus(); } });
+    Object.assign(window, { __creator: { stage, set: (l: Partial<Look>) => choose(l), view: setView, tab: go, idle: () => pics.idle(), look: () => L } });
     render();
-    badge();
   });
 }
 
-const picker = (k: string, list: string[]) => `<div class="pick" data-k="${k}" data-l='${JSON.stringify(list)}'><button data-d="-1" aria-label="Previous">‹</button><span></span><button data-d="1" aria-label="Next">›</button></div>`;
-
-// ───────────────────────── the stage ─────────────────────────
+// ───────────────────────── drawing ─────────────────────────
 const VS = `#version 300 es
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aC;
 uniform mat4 uVP; out vec3 vW; out vec3 vC;
@@ -172,7 +195,7 @@ precision highp float; in vec3 vW; in vec3 vC; out vec4 o;
 uniform vec3 uEye;
 void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
-  vec3 L = normalize(vec3(-0.45, 0.8, -0.6)), V = normalize(uEye - vW);
+  vec3 L = normalize(vec3(-0.5, 0.75, 0.65)), V = normalize(uEye - vW);
   if (dot(n, V) < 0.0) n = -n;
   float d = dot(n, L), wrap = clamp((d + 0.35) / 1.35, 0.0, 1.0);
   vec3 shade = mix(vec3(0.62, 0.58, 0.78), vec3(1.07, 1.0, 0.9), wrap);
@@ -181,14 +204,48 @@ void main(){
   o = vec4(pow(c, vec3(0.95)), 1.0);
 }`;
 
-function makeStage(canvas: HTMLCanvasElement) {
+/** draws a mesh (7 floats a corner) on a canvas of its own, from `eye` toward `tgt` */
+function painter(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true })!;
   const sh = (t: number, src: string) => { const s = gl.createShader(t)!; gl.shaderSource(s, src); gl.compileShader(s); return s; };
   const prog = gl.createProgram()!; gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
-  const vao = gl.createVertexArray()!, vb = gl.createBuffer()!;
+  const vao = gl.createVertexArray()!, vb = gl.createBuffer()!, uVP = gl.getUniformLocation(prog, "uVP"), uEye = gl.getUniformLocation(prog, "uEye");
   gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+  gl.useProgram(prog); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
+  const draw = (mesh: Float32Array, w: number, h: number, fov: number, eye: number[], tgt: number[]) => {
+    gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniformMatrix4fv(uVP, false, mul(persp(fov, w / h, 0.05, 30), look(eye, tgt))); gl.uniform3fv(uEye, eye);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, mesh.length / 7);
+  };
+  return Object.assign(draw, { free: () => gl.getExtension("WEBGL_lose_context")?.loseContext() });
+}
+
+/** the tiles' pictures: a queue drawn a few at a time (6 ms a frame), so changing a colour never stalls the stage */
+const PIC = 168;
+function makePictures() {
+  const cv = document.createElement("canvas"); cv.width = cv.height = PIC;
+  const paint = painter(cv), queue = new Map<HTMLCanvasElement, { look: Look; shot: Shot }>(), ch = new Character(DEFAULT_LOOK), drawn = new WeakMap<HTMLCanvasElement, string>(); let raf = 0;
+  const one = (c: HTMLCanvasElement, l: Look, s: Shot) => {
+    ch.setLook(l); ch.update({ act: "stand", x: 0, y: 0, z: 0, yaw: Math.PI + s.yaw, speed: 0 }, 1);
+    paint(ch.mesh, PIC, PIC, 0.5, [0, s.y + s.d * 0.09, s.d], [0, s.y, 0]);
+    const g = c.getContext("2d")!; g.clearRect(0, 0, PIC, PIC); g.drawImage(cv, 0, 0);
+  };
+  const step = () => {
+    raf = 0; const t0 = performance.now();
+    for (const [c, q] of queue) { queue.delete(c); one(c, q.look, q.shot); if (performance.now() - t0 > 6) break; }
+    if (queue.size) raf = requestAnimationFrame(step);
+  };
+  return {
+    want: (c: HTMLCanvasElement, look: Look, shot: Shot) => { const k = JSON.stringify({ ...look, name: "" }); if (drawn.get(c) === k) return; drawn.set(c, k); queue.delete(c); queue.set(c, { look, shot }); raf ||= requestAnimationFrame(step); },
+    clear: () => queue.clear(), idle: () => !queue.size,
+    stop: () => { cancelAnimationFrame(raf); queue.clear(); paint.free(); ch.dispose(); },
+  };
+}
+
+function makeStage(canvas: HTMLCanvasElement) {
+  const paint = painter(canvas);
   // a round grassy plinth to stand on
   const disc: number[] = [];
   for (let i = 0; i < 40; i++) {
@@ -209,7 +266,7 @@ function makeStage(canvas: HTMLCanvasElement) {
   const api = {
     view: (): "body" | "face" => "body",
     wear: (l: Look) => ch.setLook(l),
-    stop: () => { cancelAnimationFrame(raf); },
+    stop: () => { cancelAnimationFrame(raf); paint.free(); ch.dispose(); },
     /** test hook: turn to an angle and hold still */
     turn: (a: number) => { yaw = a; spin = 0; hold = true; },
   };
@@ -227,14 +284,9 @@ function makeStage(canvas: HTMLCanvasElement) {
     camT += ((api.view() === "face" ? 1 : 0) - camT) * Math.min(1, dt * 6);
     const head = ch.headTop({ m: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] });
     const aspect = w / h, fit = aspect < 0.8 ? 0.8 / aspect : 1;
-    const tall = aspect < 1.4 ? 0.14 : 0, tgt = [0, 0.95 + tall * (1 - camT) + (head[1] - 0.18 - 0.95) * camT, 0], dist = (3.9 * fit) * (1 - camT) + 1.05 * camT;
+    const tall = aspect < 1.4 ? 0.14 : 0, tgt = [0, 0.95 + tall * (1 - camT) + (head[1] - 0.15 - 0.95) * camT, 0], dist = (3.9 * fit) * (1 - camT) + 1.25 * camT;
     const eye = [0, tgt[1]! + 0.25 - 0.12 * camT, dist];
-    const vp = mul(persp(0.62, aspect, 0.05, 30), look(eye, tgt));
-    gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
-    gl.useProgram(prog);
-    gl.uniformMatrix4fv(gl.getUniformLocation(prog, "uVP"), false, vp); gl.uniform3fv(gl.getUniformLocation(prog, "uEye"), eye);
-    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, all, gl.DYNAMIC_DRAW);
-    gl.drawArrays(gl.TRIANGLES, 0, all.length / 7);
+    paint(all, w, h, 0.62, eye, tgt);
   };
   frame();
   return api;

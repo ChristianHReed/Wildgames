@@ -1,8 +1,7 @@
 /**
- * The player character (and the crews): whoever the player made in the character creator (looks.ts: a man or a
- * woman, young or old, three outfits each, hair, facial hair and face). Every body part is painted into voxel cells
- * (2 cm for the body, 1 cm for the head and hands, where the face and fists need it) and meshed once as a smooth,
- * greedily simplified surface (looks.ts `buildParts`). Each frame the parts are posed on a small skeleton and placed.
+ * The player character (and the crews): whoever the player made in the character creator (looks.ts: a body, and
+ * any hair, facial hair, face, hat and clothes on it). Every body part is a low-poly mesh made once from the look
+ * (looks.ts `buildParts`, head.ts, clothes.ts). Each frame the parts are posed on a small skeleton and placed.
  *
  * Skeleton (metres, the character's own space: y up, facing −z, right hand +x, feet on y = 0, the origin between
  * the feet, where the walker stands): hips at 0.95 → chest (waist 1.0) → head (neck 1.47); shoulders ±0.19 at 1.40,
@@ -20,6 +19,7 @@
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
 import { COZY } from "./style";
+import { seated } from "./clothes";
 import { buildParts, bodyOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
 
 type V3 = [number, number, number];
@@ -105,6 +105,8 @@ const PARTS: { n: Part; p: number; at: V3 }[] = [
   { n: "thighL", p: 0, at: [-0.1, -0.05, 0] },
   { n: "shinL", p: 9, at: [0, -0.42, 0] },
 ];
+/** acts done sitting down: a skirt lies over the lap */
+const SEATED = new Set<AvatarAct>(["row", "helm", "fish", "ride", "sit"]);
 /** actions that keep the hands busy (no tool shown) */
 const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit", "sleep", "dance", "map"]);
 const IX = Object.fromEntries(PARTS.map((p, i) => [p.n, i])) as Record<Part, number>;
@@ -511,8 +513,11 @@ export class Character {
         buf[n + 3] = m[i + 3]!; buf[n + 4] = m[i + 4]!; buf[n + 5] = m[i + 5]!; buf[n + 6] = 41;
       }
     };
-    const models = this.dressFor(s.outfit);
-    for (let i = 0; i < PARTS.length; i++) emit(models[i]!, this.R[i]!, this.P[i]!, 7);
+    const models = this.dressFor(s.outfit), hp = this.R[IX.hips]!;
+    /** how far a thigh is raised in front of the hips */
+    const raised = (part: Part) => { const R = this.R[IX[part]]!, d: V3 = [-R[3]!, -R[4]!, -R[5]!]; return Math.atan2(-dot(d, [hp[6]!, hp[7]!, hp[8]!]), -dot(d, [hp[3]!, hp[4]!, hp[5]!])); };
+    const lap = SEATED.has(s.act) ? (raised("thighR") + raised("thighL")) / 2 : 0;
+    for (let i = 0; i < PARTS.length; i++) emit(i === IX.hips ? seated(models[i]!, lap) : models[i]!, this.R[i]!, this.P[i]!, 7);
     /** the tool frame in a hand (character space), turned by a tilt about the tool's own x */
     const handFrame = (fore: Part, tilt = 0): [M3, V3] => {
       const R = this.R[IX[fore]]!, F = basis(mv(R, TX), mv(R, TY)), c = Math.cos(tilt), sn = Math.sin(tilt);

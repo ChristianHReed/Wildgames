@@ -5,9 +5,10 @@
  *
  *   npm run asset -- <scene> <kind> [--budget N] [--out dir]
  *   npm run asset -- <scene> list
+ *   npm run asset -- <scene> all [--budget N]     (the gates for every kind, no pictures)
  *
- * Scenes: farm, island, home, skerry, highfield, vinara, props (the game's crate, barrel, jar, olive press), and
- * file (a model exported from Blender by tools/blender/voxel_export.py: npm run asset -- file path/model.json).
+ * Scenes: farm, island, home, skerry, highfield, vinara, props (the game's crate, barrel, jar, olive press), people
+ * (every character option: people-check.ts), and file (a model exported from Blender by tools/blender/voxel_export.py: npm run asset -- file path/model.json).
  * Writes <out>/<kind>.png (front, right, back, top, three-quarter: flat-lit orthographic views with a 1 m or
  * 10 cm scale bar, drawn here in software, no browser) and <out>/<kind>.json, and prints the gate report:
  *  - triangles against the budget (when one is given)
@@ -39,6 +40,10 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
     case "skerry": return fromScene((await import("../island/chain/skerry")).skerryScene);
     case "highfield": return fromScene((await import("../island/chain/highfield")).highfieldScene);
     case "vinara": return fromScene((await import("../island/chain/vinara")).vinaraScene);
+    case "people": { // the characters: every outfit, hairstyle, beard and hat, standing on the ground
+      const { peopleKinds } = await import("./people-check");
+      return { kinds: peopleKinds(), sway: [] };
+    }
     case "file": { // a model exported from Blender (tools/blender/voxel_export.py): the "kind" is the JSON file's path
       const { readFileSync } = await import("node:fs"), { blenderPart } = await import("./blender");
       const m = JSON.parse(readFileSync(kindName, "utf8"));
@@ -50,7 +55,7 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       return { kinds: [one("crate", p.crate()), one("barrel", p.barrel()), one("jar", p.jar()), { name: "olive-press", parts: p.olivePress(), at: [] }, one("press-wheel", p.pressWheel())], sway: [] };
     }
   }
-  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara or props`);
+  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props or people`);
 }
 
 /** a kind's triangles as one list (x y z r g b per vertex), and which part each triangle came from */
@@ -122,6 +127,12 @@ function gates(k: Kind, sway: number[][]) {
     const c = [0, 1, 2].map((a) => (t[i * 18 + a]! + t[i * 18 + 6 + a]! + t[i * 18 + 12 + a]! + t[j * 18 + a]! + t[j * 18 + 6 + a]! + t[j * 18 + 12 + a]!) / 6), nn = N[i]!;
     return inside(c.map((x, a) => x + nn[a]! * 0.002)) && inside(c.map((x, a) => x - nn[a]! * 0.002));
   };
+  /** really apart: the smaller face lies wholly on one side of the other's plane, over 1.2 mm off it (the plane list
+   * rounds the facing, which far from the origin can put two planes a few mm apart in one group) */
+  const apart = (i: number, j: number) => {
+    const off = (a: number, b: number) => [0, 6, 12].map((q) => [0, 1, 2].reduce((d, x) => d + N[a]![x]! * (t[b * 18 + q + x]! - t[a * 18 + x]!), 0));
+    return [off(i, j), off(j, i)].some((d) => d.every((v) => v > 0.0012) || d.every((v) => v < -0.0012));
+  };
   for (const list of planes.values()) {
     if (list.length < 2 || list.length > 3000) continue;
     const nn = N[list[0]!]!, ax = Math.abs(nn[0]) > Math.abs(nn[1]) ? (Math.abs(nn[0]) > Math.abs(nn[2]) ? 0 : 2) : Math.abs(nn[1]) > Math.abs(nn[2]) ? 1 : 2;
@@ -130,6 +141,7 @@ function gates(k: Kind, sway: number[][]) {
       if (hidden[i] || hidden[j] || buried(i) || buried(j) || (Math.abs(nn[1]) > 0.99 && Math.abs(t[i * 18 + 1]! - lo[1]!) < 0.002)) continue; // (the underside it stands on)
       if (key(t[i * 18 + 3]!, t[i * 18 + 4]!, t[i * 18 + 5]!) === key(t[j * 18 + 3]!, t[j * 18 + 4]!, t[j * 18 + 5]!)) continue;
       if (sep(proj(i, ax), proj(j, ax)) || enclosed(i) || enclosed(j) || between(i, j)) continue;
+      if (apart(i, j)) continue;
       if (near(i, j)) { faint++; continue; }
       { fights++;
         const pk = [hex(t[i * 18 + 3]!, t[i * 18 + 4]!, t[i * 18 + 5]!), hex(t[j * 18 + 3]!, t[j * 18 + 4]!, t[j * 18 + 5]!)].sort().join(" / ");
@@ -224,10 +236,15 @@ function png(w: number, h: number, rgb: Uint8Array) {
 }
 
 const main = async () => {
-  if (!sceneName) { console.log("npm run asset -- <farm|island|home|skerry|highfield|vinara|props> <kind|list> [--budget N] [--out dir]"); return; }
+  if (!sceneName) { console.log("npm run asset -- <farm|island|home|skerry|highfield|vinara|props|people> <kind|list|all> [--budget N] [--out dir]"); return; }
   const { kinds, sway } = await sceneOf(sceneName);
   const names = [...new Set(kinds.map((k) => k.name))];
   if (kindName === "list") { for (const nm of names) { const ks = kinds.filter((k) => k.name === nm); console.log(`${nm.padEnd(24)} ${ks.length} variant(s), ${ks.reduce((a, k) => a + k.at.length, 0)} placed, ${ks.reduce((a, k) => a + trianglesOf(k).t.length / 18, 0)} tris`); } return; }
+  if (kindName === "all") { // the gates only, for every kind (no pictures)
+    let bad = 0;
+    for (const k of kinds) { const r = gates(k, sway); if (!r.pass) { bad++; console.log(`FAIL ${k.name}: ${r.errors.join(" ")}`); } }
+    console.log(`${kinds.length - bad} of ${kinds.length} pass`); if (bad) process.exitCode = 1; return;
+  }
   const k = kinds.find((x) => x.name === kindName);
   if (!k) throw new Error(`no kind "${kindName}" in ${sceneName}; try: ${names.join(", ")}`);
   mkdirSync(outDir, { recursive: true });
