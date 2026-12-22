@@ -1,5 +1,5 @@
 /**
- * The character creator: the first thing a new player sees. Name your islander, then go along the tabs: body, whole
+ * The character creator: the first thing a new player sees. Name your islander, then go along the tabs: body type and height, whole
  * outfits, hair, facial hair, face, each piece of clothing, hats, extras. Every option is a small picture of your own
  * islander wearing it, and every option fits every body. It opens again from the ☰ menu (🧑 My character).
  *
@@ -10,7 +10,7 @@
 import { Character } from "./character";
 import {
   OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
-  randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, hasGarment, type Garment, type IsleOf, type Look, type RGB, type Sex, type Age,
+  BUILDS, BUILD_ORDER, HEIGHTS, heightOf, randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, hasGarment, type Garment, type IsleOf, type Look, type RGB, type Sex, type Age,
 } from "./looks";
 
 const CSS = `
@@ -31,6 +31,8 @@ const CSS = `
 #cc .tabs button.on{background:#e8763e;color:#fff}
 #cc .opts{flex:1 1 0;min-height:0;overflow-y:auto;padding:4px 16px 16px;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 #cc .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}
+#cc .grid.five{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#cc .grid.five .tile span{min-height:1.4em}
 #cc .tile{border:2px solid #eadcc8;background:#fff;border-radius:14px;padding:3px 2px 6px;font:inherit;font-size:12px;line-height:1.15;font-weight:600;color:#3b2f25;display:flex;flex-direction:column;align-items:center;min-width:0}
 #cc .tile canvas{position:static;width:100%;height:auto;aspect-ratio:1;cursor:pointer;touch-action:pan-y;border-radius:11px;background:linear-gradient(#e4f1f2,#f3efdf)}
 #cc .tile span{margin-top:4px;min-height:2.3em;display:flex;align-items:center;text-align:center}
@@ -54,6 +56,9 @@ const CSS = `
 #cc .sw button.on{box-shadow:0 0 0 3px #e8763e}
 #cc .tog{border:2px solid #eadcc8;background:#fff;border-radius:12px;padding:7px 12px;font:inherit;font-weight:600;color:#6b5440}
 #cc .tog.on{border-color:#e8763e;background:#fff3ea;color:#3b2f25}
+#cc .tall{display:flex;align-items:center;gap:10px;font-weight:600;color:#6b5440}
+#cc .tall input{flex:1;min-width:0;height:40px;margin:0;color-scheme:light;accent-color:#e8763e;touch-action:none}
+#cc .tall output{flex:none;min-width:104px;text-align:right;color:#3b2f25;font-variant-numeric:tabular-nums}
 #cc .foot{flex:none;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#fffaf2;box-shadow:0 -4px 12px #0000000f;display:flex;gap:8px}
 #cc .own{background:conic-gradient(#e9e0d0 25%,#fff 0 50%,#e9e0d0 0 75%,#fff 0) 0 0/12px 12px!important}
 #cc .dice{border:0;border-radius:14px;padding:12px 14px;background:#f0e4d2;font:inherit;font-weight:700;color:#6b5440}
@@ -80,9 +85,10 @@ type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look>; /** the
 const SOLD: Record<IsleOf, string> = { porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
 type Group =
   | { title: string; tiles: Tile[]; shot: Shot }
+  | { title: string; height: true }
   | { title: string; colours: { name: string; rgb: RGB | null }[]; on: (L: Look, i: number) => boolean; pick: (i: number) => Partial<Look> };
 type Tab = { id: string; label: string; view: "body" | "face"; /** the hat is off while choosing here (it would hide the hair) */ bare?: boolean; groups: Group[] };
-const list = (k: "hair" | "beard" | "brows" | "nose" | "lips" | "glasses" | "earrings", names: string[], order = names.map((_, i) => i)): Tile[] => order.map((i) => ({ name: names[i]!, on: (L) => (L[k] ?? 0) === i, to: { [k]: i } }));
+const list = (k: "build" | "hair" | "beard" | "brows" | "nose" | "lips" | "glasses" | "earrings", names: string[], order = names.map((_, i) => i)): Tile[] => order.map((i) => ({ name: names[i]!, on: (L) => (L[k] ?? 0) === i, to: { [k]: i } }));
 /** dyes for one piece: its own colour first */
 const dyes = (k: "top" | "legs" | "shoeRgb" | "hatRgb" | "neckRgb"): Group => ({ title: "Colour", colours: [{ name: "Its own colour", rgb: null }, ...DYES], on: (L, i) => (i ? same(L[k], DYES[i - 1]!.rgb) : !L[k]), pick: (i) => ({ [k]: i ? DYES[i - 1]!.rgb : undefined }) });
 const hairColour: Group = { title: "Hair colour", colours: HAIR_COLOURS, on: (L, i) => L.hairColour === i, pick: (i) => ({ hairColour: i }) };
@@ -90,9 +96,11 @@ const hairColour: Group = { title: "Hair colour", colours: HAIR_COLOURS, on: (L,
 const skinOrder = SKINS.map((_, i) => i).sort((a, b) => SKINS[b]!.rgb.reduce((x, y) => x + y) - SKINS[a]!.rgb.reduce((x, y) => x + y));
 /** a whole outfit replaces every piece worn before */
 const outfit = (i: number): Partial<Look> => ({ kit: i, hat: OUTFITS[i]!.hat !== "none", topKind: undefined, top: undefined, legKind: undefined, legs: undefined, shoe: undefined, shoeRgb: undefined, hatKind: undefined, hatRgb: undefined, neck: undefined, neckRgb: undefined });
+/** a height as people say it: feet and inches, and centimetres */
+const sayHeight = (h: number) => { const cm = Math.round(h * HEIGHTS.cm), inch = Math.round(cm / 2.54); return `${Math.floor(inch / 12)}′${inch % 12}″ · ${cm} cm`; };
 const ownPieces = (L: Look) => !!(L.topKind || L.legKind || L.shoe || L.top || L.legs);
 const TABS: Tab[] = [
-  { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
+  { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Body type", shot: FULL, tiles: list("build", BUILDS.map((b) => b.name), BUILD_ORDER) }, { title: "Height", height: true }, { title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
   { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i), isle: o.isle, needs: o.isle ? [o.hat, o.top, o.legs] : undefined })) }] },
   { id: "hair", label: "💇 Hair", view: "face", bare: true, groups: [hairColour, { title: "Style", shot: HEAD, tiles: list("hair", HAIRS, HAIR_ORDER) }] },
   { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.56, d: 0.95 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, hairColour] },
@@ -164,7 +172,15 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
       }
       for (const g of tab.groups) {
         const h = document.createElement("div"); h.className = "sec"; h.textContent = g.title; opts.appendChild(h);
-        const box = document.createElement("div"); box.className = "tiles" in g ? "grid" : g.colours.length > 10 ? "sw long" : "sw"; opts.appendChild(box);
+        if ("height" in g) {
+          const b = document.createElement("div"); b.className = "tall";
+          b.innerHTML = `<span>Short</span><input type="range" min="${HEIGHTS.min * 100}" max="${HEIGHTS.max * 100}" step="1" aria-label="Height"><span>Tall</span><output></output>`;
+          const at = b.querySelector("input")!, says = b.querySelector("output")!;
+          at.addEventListener("input", () => choose({ height: Number(at.value) / 100 }));
+          marks.push(() => { const h = heightOf(L); at.value = String(Math.round(h * 100)); says.textContent = sayHeight(h); at.setAttribute("aria-valuetext", says.textContent); });
+          opts.appendChild(b); continue;
+        }
+        const box = document.createElement("div"); box.className = "tiles" in g ? (g.title === "Body type" ? "grid five" : "grid") : g.colours.length > 10 ? "sw long" : "sw"; opts.appendChild(box);
         if ("tiles" in g) for (const t of g.tiles) {
           const b = document.createElement("button"), c = document.createElement("canvas"), n = document.createElement("span"); b.className = "tile"; c.width = c.height = PIC; n.textContent = t.name; b.append(c, n); box.appendChild(b);
           const locked = !!t.isle && !(t.needs ?? []).every(hasGarment);
@@ -174,7 +190,7 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
             const p = opts.querySelector<HTMLElement>(".sold") ?? opts.insertBefore(Object.assign(document.createElement("p"), { className: "note sold" }), opts.firstChild);
             p.textContent = t.needs!.length > 1 ? `🔒 ${t.name}'s hat, top and bottoms are sold only at the market in ${SOLD[t.isle!]}.` : `🔒 The ${t.name.toLowerCase()} is sold only at the market in ${SOLD[t.isle!]}.`; opts.scrollTop = 0;
           });
-          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to }), g.shot); });
+          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to, height: 1 }), g.shot); });
         } else g.colours.forEach((c, i) => {
           const b = document.createElement("button"); b.title = c.name; b.setAttribute("aria-label", c.name); if (c.rgb) b.style.background = rgbCss(c.rgb); else b.className = "own"; box.appendChild(b);
           b.addEventListener("click", () => choose(g.pick(i)));

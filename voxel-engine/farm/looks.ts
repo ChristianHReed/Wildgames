@@ -28,6 +28,8 @@ export type Look = {
   name: string;
   /** which body is underneath (it limits nothing: every option below fits both) */
   sex: Sex; age: Age;
+  /** the body type, its place in BUILDS (left out: Medium), and how tall, as a share of the usual height (left out: 1) */
+  build?: number; height?: number;
   /** a whole outfit to start from. `kit` is its place in OUTFITS; looks made before there was one list have only
    * `outfit`, 0..2 of the three their body had then */
   outfit: number; kit?: number;
@@ -45,6 +47,21 @@ export type Look = {
 export type Weather = { jumper?: boolean; oilskin?: boolean };
 
 // (these lists are saved by place: add to the end, never in the middle. `order` is how the creator shows them)
+/** body types, for either body at either age: how much wider (or narrower) than the usual one each measurement is, and
+ * how the belly comes out (its share of the usual one, and how much is added, m) */
+type Build = { name: string; waist: number; chest: number; depth: number; belly: [number, number]; hip: number; arm: number; leg: number; neck: number };
+export const BUILDS: Build[] = [
+  { name: "Medium", waist: 1, chest: 1, depth: 1, belly: [1, 0], hip: 1, arm: 1, leg: 1, neck: 1 },
+  { name: "Slim", waist: 0.82, chest: 0.87, depth: 0.85, belly: [0.15, 0], hip: 0.86, arm: 0.78, leg: 0.81, neck: 0.92 },
+  { name: "Athletic", waist: 0.95, chest: 1.14, depth: 1.06, belly: [0.15, 0], hip: 0.97, arm: 1.22, leg: 1.08, neck: 1.1 },
+  { name: "Stocky", waist: 1.17, chest: 1.13, depth: 1.14, belly: [0.9, 0.02], hip: 1.12, arm: 1.17, leg: 1.14, neck: 1.12 },
+  { name: "Round", waist: 1.37, chest: 1.13, depth: 1.16, belly: [0.55, 0.092], hip: 1.27, arm: 1.12, leg: 1.16, neck: 1.1 },
+];
+export const BUILD_ORDER = [1, 0, 2, 3, 4];
+/** how short and how tall anyone can be (shares of the usual height), and that height in cm */
+export const HEIGHTS = { min: 0.88, max: 1.1, cm: 175 };
+/** how tall a look is, as a share of the usual height (always in range, whatever a save or a friend's game says) */
+export const heightOf = (L: Look) => (typeof L.height === "number" && Number.isFinite(L.height) ? Math.max(HEIGHTS.min, Math.min(HEIGHTS.max, L.height)) : 1);
 export const SKINS: { name: string; rgb: RGB }[] = [
   { name: "Fair", rgb: [0.93, 0.77, 0.65] }, { name: "Light", rgb: [0.88, 0.67, 0.52] }, { name: "Warm", rgb: [0.80, 0.58, 0.42] },
   { name: "Olive", rgb: [0.69, 0.50, 0.34] }, { name: "Brown", rgb: [0.54, 0.36, 0.24] }, { name: "Deep", rgb: [0.37, 0.24, 0.16] },
@@ -149,7 +166,7 @@ export function tidy(L: Look): Look {
   const n = (v: unknown, len: number, d = 0) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < len ? v : d);
   const c = (v: unknown) => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && x >= 0 && x <= 1) ? (v as unknown as RGB) : undefined);
   return {
-    ...L, sex: L.sex === "f" ? "f" : "m", age: L.age === "young" ? "young" : "old", outfit: n(L.outfit, 3), kit: L.kit === undefined ? undefined : n(L.kit, OUTFITS.length),
+    ...L, sex: L.sex === "f" ? "f" : "m", age: L.age === "young" ? "young" : "old", build: n(L.build, BUILDS.length), height: heightOf(L), outfit: n(L.outfit, 3), kit: L.kit === undefined ? undefined : n(L.kit, OUTFITS.length),
     skin: n(L.skin, SKINS.length, 2), hair: n(L.hair, HAIRS.length, 1), hairColour: n(L.hairColour, HAIR_COLOURS.length, 2), beard: n(L.beard, BEARDS.length), eyes: n(L.eyes, EYES.length), brows: n(L.brows, BROWS.length, 1),
     nose: n(L.nose, NOSES.length, 1), lips: n(L.lips, LIPS.length), glasses: n(L.glasses, GLASSES.length), earrings: n(L.earrings, EARRINGS.length), top: c(L.top), legs: c(L.legs), shoeRgb: c(L.shoeRgb), hatRgb: c(L.hatRgb), neckRgb: c(L.neckRgb),
   };
@@ -171,6 +188,7 @@ export function randomLook(rnd: () => number, sex?: Sex, age?: Age): Look {
   if (rnd() < 0.3) L.legs = from(DYES).rgb;
   if (rnd() < 0.35) { L.topKind = from(all(TOPS)).kind; L.legKind = from(all(LEGS)).kind; }
   if (L.hat && rnd() < 0.4) L.hatKind = from(all(HATS).slice(1)).kind;
+  L.build = r(BUILDS.length); L.height = Math.round((HEIGHTS.min + (HEIGHTS.max - HEIGHTS.min) * (rnd() + rnd()) / 2) * 100) / 100; // (last, so a seed's other picks stay as they were)
   return L;
 }
 
@@ -213,7 +231,18 @@ export type Body = {
   w: [number, number][]; depth: number; bulge: number; belly: [number, number, number]; bust: [number, number, number]; back: number;
   neck: number; shoulder: number; arm: number; leg: number; hipW: number; hipD: number; stoop: number; stance: number; armOut: number;
 };
+/** the measurements of a look's body, with its body type */
 export function bodyOf(L: Look): Body {
+  const b = plainBody(L), k = BUILDS[L.build ?? 0] ?? BUILDS[0]!;
+  if (k === BUILDS[0]) return b;
+  const wide = (y: number) => k.waist + (k.chest - k.waist) * Math.max(0, Math.min(1, (y - 0.08) / 0.26)); // (the waist's share low down, the chest's from the armpits up)
+  return {
+    ...b, w: b.w.map(([y, x]) => [y, x * wide(y)]), depth: b.depth * k.depth, belly: [b.belly[0] * k.belly[0] + k.belly[1], b.belly[1] + (k.belly[1] > 0.05 ? 0.015 : 0), b.belly[2] + (k.belly[1] > 0.05 ? 0.02 : 0)],
+    neck: b.neck * k.neck, shoulder: b.shoulder * k.chest, arm: b.arm * k.arm, leg: b.leg * k.leg, hipW: b.hipW * k.hip, hipD: b.hipD * (1 + (k.hip - 1) * 0.8),
+    stance: b.stance * Math.max(1, k.hip), armOut: b.armOut * (1 + (k.waist - 1) * 0.5) + Math.max(0, k.waist - k.chest) * 0.35,
+  };
+}
+function plainBody(L: Look): Body {
   const old = L.age === "old";
   if (L.sex === "m") return old
     ? { w: [[-0.02, 0.185], [0.06, 0.215], [0.12, 0.19], [0.36, 0.23], [0.41, 0.207], [0.46, 0.14]], depth: 0.11, bulge: 0.02, belly: [0.075, 0.1, 0.11], bust: [0, 0, 1], back: 0.035, neck: 0.062, shoulder: 0.225, arm: 1, leg: 1, hipW: 0.18, hipD: 0.135, stoop: 1, stance: 0.12, armOut: 0.17 }
@@ -230,7 +259,7 @@ const cache = new Map<string, Float32Array>();
 const cached = (key: string, make: () => Float32Array) => { let m = cache.get(key); if (!m) { m = make(); if (cache.size > 600) cache.delete(cache.keys().next().value!); cache.set(key, m); } return m; };
 /** the 11 part meshes of a look (character.ts order), each in its own space, cozy proportions applied */
 export function buildParts(look: Look, w: Weather = {}): Float32Array[] {
-  const L = tidy(look), W = wearOf(L), wk = w.oilskin ? "o" : w.jumper ? "j" : "", who = `${L.sex}${L.age}|${L.skin}|${wk}`;
+  const L = tidy(look), W = wearOf(L), wk = w.oilskin ? "o" : w.jumper ? "j" : "", who = `${L.sex}${L.age}${L.build}|${L.skin}|${wk}`;
   const top = `${W.top.kind}${W.top.rgb}`, legs = `${W.legs.kind}${W.legs.rgb}`;
   const headK = `${who}|${L.hair}|${L.hairColour}|${L.beard}|${L.eyes}|${L.brows}|${L.nose}|${L.lips}|${L.blush}|${L.lashes ?? ""}|${L.glasses}|${L.earrings}|${W.hat}${W.hatRgb ?? ""}|${W.hat === "scarf" || W.hat === "sunhat" ? W.top.rgb : ""}|${W.top.kind === "peacoat" || W.top.kind === "jumper"}`;
   const hips = cached(`hips|${who}|${legs}|${top}`, () => hipsModel(L, w));

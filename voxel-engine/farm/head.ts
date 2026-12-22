@@ -10,7 +10,7 @@
  */
 import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, ring, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
 import { chestBack } from "./clothes";
-import { EYES, HAIR_COLOURS, LIPS, SKINS, bodyOf, wearOf, type HatKind, type Look, type Weather } from "./looks";
+import { EYES, HAIR_COLOURS, LIPS, SKINS, bodyOf, wearOf, type Body, type HatKind, type Look, type Weather } from "./looks";
 
 const CZ = 0.005, TOP = 0.243, OIL: RGB = hx("#edb826"), OIL_D: RGB = hx("#c9941a");
 type Row = [y: number, w: number, f: number, b: number];
@@ -252,6 +252,8 @@ function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
 }
 
 // ───────────────────────── facial hair ─────────────────────────
+/** how far the chest stands out under a long beard (a deeper chest pushes the beard forward) */
+const chestFront = (B: Body) => B.depth + B.belly[0] * Math.exp(-sq((0.3 - B.belly[1]) / B.belly[2]));
 /** a beard grown over the jaw: its top edge (the cheek line) and bottom by angle, how thick, how it narrows below the chin */
 function jawHair(H: HeadShape, o: { to: number; top: Line; bottom: (g: number) => number; out: (g: number, t: number) => number; taper?: number; fwd?: number; k: RGB | ((r: number, c: number) => RGB); cols?: number; rows?: number; point?: (p: V3, g: number, t: number) => V3 }): Low {
   const C = o.cols ?? 12, R = o.rows ?? 5, outer: V3[][] = [], inner: V3[][] = [];
@@ -272,7 +274,7 @@ function jawHair(H: HeadShape, o: { to: number; top: Line; bottom: (g: number) =
 const CHEEK: Line = [[0, 0.056], [14, 0.058], [24, 0.074], [40, 0.082], [58, 0.092], [70, 0.112], [80, 0.128]];
 const FULL: Line = [[0, 0.076], [18, 0.078], [40, 0.086], [58, 0.094], [70, 0.112], [80, 0.128]];
 function beardOf(L: Look, H: HeadShape): Low {
-  const m = new Low(), hair = HAIR_COLOURS[L.hairColour]!.rgb, bd = L.beard, coat = bulky(L) ? 0.026 : 0, k: RGB = L.hairColour === 2 ? hx("#6b4224") : shade(hair, 0.93), d = shade(k, 0.82), mo = shade(k, L.hairColour === 0 ? 1.7 : 0.66);
+  const m = new Low(), hair = HAIR_COLOURS[L.hairColour]!.rgb, bd = L.beard, proud = Math.max(0, chestFront(bodyOf(L)) - chestFront(bodyOf({ ...L, build: 0 }))) / 1.2, coat = (bulky(L) ? 0.026 : 0) + proud, k: RGB = L.hairColour === 2 ? hx("#6b4224") : shade(hair, 0.93), d = shade(k, 0.82), mo = shade(k, L.hairColour === 0 ? 1.7 : 0.66);
   const strands = (_r: number, c: number) => (c % 3 === 1 ? d : k);
   const z = (x: number, o: number) => faceZ(H, clamp(x, -0.075, 0.075), 0.084) - o + sq(Math.max(0, Math.abs(x) - 0.06)) * 8;
   /** a moustache: each half a tapering tube from under the nose along `p` */
@@ -289,7 +291,7 @@ function beardOf(L: Look, H: HeadShape): Low {
     case 8: for (const s of [-1, 1]) { // mutton chops
       const o: V3[][] = [], n: V3[][] = []; for (let i = 0; i <= 5; i++) { const g = lerp(34, 82, i / 5), y0 = along([[34, 0.062], [55, 0.084], [70, 0.112], [82, 0.13]], g), y1 = along([[34, 0.034], [60, 0.024], [82, 0.05]], g); const c = [0, 1, 2, 3].map((j) => lerp(y0, y1, j / 3)); o.push(c.map((y, j) => headAt(H, rad(s * g), y, j === 0 ? 0.005 : 0.014))); n.push(c.map((y) => headAt(H, rad(s * g), y, -0.004))); }
       m.add(sheet(o, n, (_r, c) => (c & 1 ? d : k), false, () => true)); } break;
-    case 9: m.add(jawHair(H, { to: 84, top: [[0, 0.035], [22, 0.037], [45, 0.05], [62, 0.078], [74, 0.112], [84, 0.13]], bottom: (g) => along([[0, -0.035], [40, -0.02], [84, 0.05]], g), out: () => 0.012, taper: 0.8, k: strands })); break; // sailor's beard: no moustache
+    case 9: m.add(jawHair(H, { to: 84, top: [[0, 0.035], [22, 0.037], [45, 0.05], [62, 0.078], [74, 0.112], [84, 0.13]], bottom: (g) => along([[0, -0.035], [40, -0.02], [84, 0.05]], g), out: () => 0.012, taper: 0.8, fwd: proud, k: strands })); break; // sailor's beard: no moustache
     case 10: stache([[0.001, 0.0855], [0.018, 0.087], [0.036, 0.0835], [0.052, 0.087], [0.06, 0.094]], [0.006, 0.0072, 0.0055, 0.0035, 0.0015], 0.004); m.add(jawHair(H, { to: 15, cols: 4, rows: 4, top: [[0, 0.05], [15, 0.05]], bottom: () => -0.03, out: (_g, t) => 0.008 + 0.003 * t, taper: 3, k })); break; // Van Dyke
     case 11: case 12: case 13: { // long: a wizard's point, a fork, a braid
       plain(0.017);
