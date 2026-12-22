@@ -562,6 +562,12 @@ export class Boat {
     if (stopped()) this.fendOff(was, stopped, dt);
     const half = this.scene.half + OPEN_SEA; // the open sea runs on past the edge of the world
     this.x = Math.max(-half, Math.min(half, this.x)); this.z = Math.max(-half, Math.min(half, this.z));
+    this.wave(dt, t, heel);
+    if (Math.abs(this.speed) > 0.02 || this.contact > 0 || this.yaw !== was.yaw) this.stirred = true;
+    return this.yaw - was.yaw;
+  }
+  /** rise, fall, pitch and roll with the sea under her (`heel`: how far the sails lean her) */
+  private wave(dt: number, t: number, heel: number) {
     // riding the waves (farm/sea.ts, the very ones drawn): the hull's middle rises and falls with the sea under it,
     // and it pitches and rolls with the slope between bow and stern, and side and side. A bigger hull spans more of a
     // wave, so it rides steadier.
@@ -572,8 +578,13 @@ export class Boat {
     this.y += (this.scene.waterY + mid - 0.03 - this.y) * k2;
     this.roll += (0.035 * Math.sin(t * 0.9) * (1 - Math.min(1, sw * 3)) + Math.atan2(stbd - port, 2 * B) * 0.8 + this.turn * this.speed * 0.04 + heel - this.roll) * Math.min(1, dt * 3);
     this.pitch += (Math.atan2(bow - stern, 2 * L) * 0.85 + 0.018 * Math.sin(t * 1.1 + 1) * (1 - Math.min(1, sw * 3)) - this.speed * 0.008 - this.pitch) * k2;
-    if (Math.abs(this.speed) > 0.02 || this.contact > 0 || this.yaw !== was.yaw) this.stirred = true;
-    return this.yaw - was.yaw;
+  }
+  /** carried along a course that is known to be clear, under sail (the ferry: game/ferry.ts): put there, and riding the waves */
+  glide(dt: number, t: number, x: number, z: number, yaw: number, speed: number, set: number) {
+    this.turn = dt > 0 ? (yaw - this.yaw) / dt : 0;
+    this.x = x; this.z = z; this.yaw = yaw; this.speed = speed; this.afloat = true; this.stirred = true;
+    this.set = this.setGoal = set; this.full = set; this.boom = 1.35;
+    this.wave(dt, t, 0);
   }
   /** seconds left of being fended off after she touched something (one knock for a whole scrape) */
   private contact = 0;

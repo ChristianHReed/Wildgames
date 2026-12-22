@@ -44,6 +44,9 @@ export type TourWorld = {
   carrying(): boolean;
   /** the nearest bench, stool, pew or table to sit on */
   seat(): P | null;
+  /** the boathouse and the ferry stand at the main dock */
+  boathouse(): P | null;
+  ferry(): P | null;
 };
 
 type Mem = Record<string, number | string | boolean>;
@@ -266,6 +269,18 @@ export const STEPS: Step[] = [
     keys: "On your home isle press <b>B</b> (or 🔨) for build mode. Pick from the strip, <b>click open ground</b> to set the ghost, click it again (or Enter) to plant it. <b>R</b> turns it, <b>[ ]</b> pick the next thing, click a thing to move it, <b>Esc</b> leaves.",
     glow: "#g-build-btn",
     done: (_w, _m, seen) => seen.has("yard-put"),
+  },
+  {
+    icon: "🛎", title: "Call a boat",
+    touch: "The blue <b>boathouse</b> at every island's main dock keeps your boats. Stand at its counter, press <b>🛎 Call a boat</b> and pick one: she comes to the dock, whichever island you left her at, ready to load.",
+    to: (w) => w.boathouse(),
+    done: (_w, _m, seen) => seen.has("call-boat"),
+  },
+  {
+    icon: "⛴", title: "Take the ferry",
+    touch: "Look for the <b>red and white awning</b> at the main dock. Captain Barnaby sails you to any island for a few coins: press <b>⛴ Take the ferry</b> and pick one. Sit back, or press <b>Skip</b> to be there at once.",
+    to: (w) => w.ferry(),
+    done: (_w, _m, seen) => seen.has("ferry"),
   },
 ];
 

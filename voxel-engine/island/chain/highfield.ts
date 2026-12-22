@@ -19,6 +19,7 @@ import { wheatPatch, meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
 import { haystack, well, vegRow, crates, CRATE_STACK, parapet } from "./props";
+import { dockside } from "./dockside";
 import {
   G, INNER, hex, Flats, Paths, Stair, Placer, KindList, isleScene, lampsAlong, streetLamp, seabed, seaColor, q, smooth, noise, hash, rect, inR, out, disc, inRect, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
@@ -31,7 +32,15 @@ const TOP = STAIR.top;
 /** the gully the stair climbs: open to the cove in the south */
 const GULLY = { x0: -13, x1: 13, z0: 34, z1: 56 };
 const COVE = { x: 0, z: 71, rx: 19, rz: 11 };
+/** the way in to the cove from the sea, kept deep and clear of rocks */
+const FAIRWAY: Rect = { x0: -5.5, z0: 72, x1: 3.5, z1: 95 };
 const QUAY: Rect = { x0: -13, z0: 54.6, x1: 13, z1: 60.6 };
+/** the boathouse on piles beside the jetty; the ferry alongside the quay west of it, her stand on the quay */
+const BOATHOUSE: Layout["boathouse"] = { x: 2.94, y: QUAY_Y - 0.05, z: 63.3, yaw: Math.PI / 2, piles: true, slip: { x: 8.05, z: 63.4, yaw: -Math.PI / 2 } };
+const FERRY: Layout["ferry"] = {
+  stand: { x: -4.6, y: QUAY_Y, z: 58.1, yaw: 0 }, boat: { x: -4, z: QUAY.z1 + 1.75, yaw: 0 }, land: [-4, QUAY_Y, QUAY.z1 - 0.7],
+  out: [[-4.5, 66.5], [-3.5, 72], [-1.2, 78], [-1, 86], [-1, 98], [-2, 116]],
+};
 
 function coastR(a: number) { const c = Math.cos(a), s = Math.sin(a); return 74 + 7 * noise(c * 1.4 + 3, s * 1.4 + 3, 501); }
 const inCove = (x: number, z: number) => ((x - COVE.x) / COVE.rx) ** 2 + ((z - COVE.z) / COVE.rz) ** 2 < 1;
@@ -70,6 +79,7 @@ PATHS.add([[4, 24], [-12, 30], [-21, 34]], 0.9);
 const plateau = (x: number, z: number) => TOP + (noise(x * 0.025, z * 0.025, 503) - 0.5) * 0.8 + (noise(x * 0.08, z * 0.08, 504) - 0.5) * 0.3;
 
 function natural(x: number, z: number) {
+  if (inR(x, z, FAIRWAY) && !inCove(x, z)) return -2.2;
   if (inCove(x, z) && z > QUAY.z1) return seabed(-(((x / COVE.rx) ** 2 + ((z - COVE.z) / COVE.rz) ** 2 < 0.6 ? 12 : 4)), -2.4, 6);
   const e = edge(x, z);
   if (e < 0) {
@@ -155,6 +165,7 @@ function kinds() {
   K.add("bench", bench(), [P.at(HOUSE.x + 2.5, HOUSE.z + 3.8)]);
   // the quay below: a jetty out into the cove, cargo, a boat drawn up
   K.add("pier", pier(6), [{ x: 6, y: QUAY_Y - 0.05, z: QUAY.z1 - 0.2, yaw: 0 }]);
+  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY });
   K.add("crates", crates(76), [{ x: -11, y: QUAY_Y, z: 58.6, yaw: 1.2 }]);
   K.add("boat-a", boat(61, hex("#3b7d5c")), [{ x: -10, y: QUAY_Y + 0.36, z: 58.5, yaw: 0.2 }]);
   // the stair's parapets: on the outer (downhill, south) side of each flight, stepped with it
@@ -230,6 +241,7 @@ function highfieldBoxes() {
 export const HIGHFIELD_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, wheat: WHEAT, boxes: highfieldBoxes,
   // (across the end of the short pier: alongside the quay her bow lay against that pier; bow west, where the cove is open)
+  boathouse: BOATHOUSE, ferry: FERRY,
   berth: { x: 6, z: QUAY.z1 + 8.6, yaw: Math.PI, edge: [6, QUAY.z1 + 5.8] },
   market: { x: MARKET[0], z: MARKET[1], yaw: 0, name: "Highfield quay", prices: { Wheat: 0.7, Flour: 0.8, Bread: 0.9, Tomato: 0.8, Onion: 0.8, Fish: 1.4, "Fish stew": 1.3, preserved: 1.7, "Olive oil": 1.4 } },
 };

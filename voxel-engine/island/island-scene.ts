@@ -30,6 +30,7 @@ import { pier, boat, bench, slipSheds, causeway, harbourChain, cargo, CARGO_CRAT
 import { spotsAt, spotsAround } from "../game/storage";
 import { stonePine, cypress, olive, bush, LEAVES } from "./plants";
 import { streetLamp } from "./chain/kit";
+import { boathouse, boathousePiles, ferryStand } from "./chain/dockside";
 
 type RGB = readonly [number, number, number];
 
@@ -422,6 +423,13 @@ const MOORINGS: Mooring[] = [];
  * beach (door to the south), a second garden plot north of the first, the preserving bench beside the kitchen */
 const MARKET = { x: -18, z: 49.6, yaw: Math.PI / 2, name: "Harbour market" }, BERTH = { x: -TW + 2.3, z: HC.z + 32, yaw: Math.PI / 2, edge: [-TW, HC.z + 32] as const };
 const HOME = { x: -40, z: 74, yaw: 0 }, PLOT2: Rect = { x0: -44, z0: 64.5, x1: -36, z1: 69.5 }, JARS = { x: -35.6, z: 52, yaw: 0 };
+/** the boathouse, on piles beside the west quay's first jetty (below the berth), and the ferry along the quay south of it with her stand
+ * against the warehouse */
+const BOATHOUSE = { x: -TW + 2.35, y: QUAY_Y - 0.05, z: HC.z + 45.06, yaw: Math.PI, piles: true, slip: { x: -TW + 5.65, z: HC.z + 42, yaw: Math.PI / 2 } };
+const FERRY = {
+  stand: { x: -TW - 3.05, y: QUAY_Y, z: HC.z + 54.5, yaw: Math.PI / 2 }, boat: { x: -TW + 1.75, z: HC.z + 52, yaw: -Math.PI / 2 }, land: [-TW - 0.7, QUAY_Y, HC.z + 52] as const,
+  out: [[-2.6, 74], [-2, 82], [-1.8, 92], [-2.4, 104], [-1.5, 116], [0, 136]] as const, turn: 2.5,
+};
 /** by every warehouse door on the trade quays: a heap of cargo and two barrels */
 function quayCargo() {
   const at = (x: number, z: number, yaw = 0): Placement => ({ x, y: heightAt(x, z), z, yaw });
@@ -437,7 +445,7 @@ function quayCargo() {
 /** the town's crates and barrels (on the quays, on the admiral's isle, by the kitchen): carryable, game/storage.ts */
 const townBoxes = () => { const { cg, bar } = quayCargo(); return [...spotsAt("barrel", bar), ...cg.flatMap((p) => spotsAround(p, CARGO_CRATES))]; };
 export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS,
-  market: MARKET, berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes,
+  market: MARKET, berth: BERTH, boathouse: BOATHOUSE, ferry: FERRY, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes,
   // the festivals' fair (game/festivals.ts): a ring dance round the fountain in the square
   fair: { x: FOUNT.x, z: FOUNT.z, r: 3.3, gap: 1.8 } };
 
@@ -489,6 +497,7 @@ function islandKinds(): Kind[] {
   // the trade harbour: short jetties out from the quays, the chain across the mouth between the outer towers
   const JW = [HC.z + 42, HC.z + 64], JE = [HC.z + 52, HC.z + 74];
   add("pier", pier(4.6), [...JW.map((z) => ({ x: -TW - 0.2, y: QUAY_Y - 0.05, z, yaw: Math.PI / 2 })), ...JE.map((z) => ({ x: TW + 0.2, y: QUAY_Y - 0.05, z, yaw: -Math.PI / 2 }))]);
+  add("boathouse", boathouse(), [BOATHOUSE]); add("boathouse-piles", boathousePiles(), [BOATHOUSE]); add("ferry-stand", ferryStand(), [FERRY.stand]);
   add("chain", harbourChain(2 * TW + 0.4, 1.3), [{ x: 0, y: 0.35, z: MOUTH - 2.2, yaw: 0 }]); // let down, so boats pass over it
 
   // boats: drawn up in the sheds (bow to the water), moored in the basins, and on the beaches
@@ -513,12 +522,12 @@ function islandKinds(): Kind[] {
     const t = (deg * Math.PI) / 180;
     afloat(k, HC.x + Math.cos(t) * R, HC.z + Math.sin(t) * R, -t + Math.PI / 2);
   }
-  // along the trade harbour's quays (two big merchantmen among them) and beside the jetties
+  // along the trade harbour's quays (a big merchantman among them; the ferry and the boathouse have the west quay by the first jetty) and beside the jetties
   const zq = HC.z + 34;
-  afloat("boat-c", -TW + 1.5, JW[0]! + 8, Math.PI / 2 + 0.03, 1.6); afloat("boat-b", -TW + 1.2, JW[1]! + 7, Math.PI / 2 - 0.04);
+  afloat("boat-b", -TW + 1.2, JW[1]! + 7, Math.PI / 2 - 0.04);
   afloat("boat-c", TW - 1.2, zq + 4, -Math.PI / 2); afloat("boat-b", TW - 1.5, JE[0]! + 10, -Math.PI / 2 + 0.03, 1.6); afloat("boat-a", TW - 1.2, JE[1]! + 8, -Math.PI / 2);
-  afloat("boat-b", -TW + 2.6, JW[0]! + 1.9, 0); afloat("boat-a", -TW + 2.6, JW[1]! - 1.9, 0.04); afloat("boat-c", TW - 2.6, JE[0]! - 1.9, Math.PI); afloat("boat-b", TW - 2.6, JE[1]! + 2.1, Math.PI - 0.05);
-  afloat("boat-a", 0.6, MOUTH - 9, 0.25);
+  afloat("boat-a", -TW + 2.6, JW[1]! - 1.9, 0.04); afloat("boat-c", TW - 2.6, JE[0]! - 1.9, Math.PI); afloat("boat-b", TW - 2.6, JE[1]! + 2.1, Math.PI - 0.05);
+  afloat("boat-a", 2.4, MOUTH - 12.5, 0.25);
   ashore("boat-b", BEACH.x - 4, BEACH.z - 1.5, 1.2); ashore("boat-c", BEACH.x + 5, BEACH.z - 0.5, 1.9);
   for (const z of [-4, 6]) { const x = BAY.x - BAY.r - 2.5; ashore(z < 0 ? "boat-a" : "boat-c", x, BAY.z + z, z * 0.05); }
   for (const k of ["boat-a", "boat-b", "boat-c"]) add(k, boat(seedOf(k), paint[k]!), BOATS.filter((b) => b.k === k).map((b) => b.at));

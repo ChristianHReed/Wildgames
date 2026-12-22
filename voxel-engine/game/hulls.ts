@@ -24,7 +24,7 @@ import { Tris, hex } from "../farm/farm-scene";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
-export type HullId = "rowboat" | "jol" | "smack" | "cog" | "merchant";
+export type HullId = "rowboat" | "jol" | "smack" | "cog" | "merchant" | "ferry";
 export type RigKind = "oars" | "gaff" | "lateen" | "square" | "ship";
 
 /** a walkable or blocking box in the boat's frame (a deck plank run, a stair step, a castle, a bunk) */
@@ -131,7 +131,15 @@ const MERCHANT: HullForm = {
   ],
   helm: { eye: [-6.15, 4.6, 0], bench: 0.45, hand: [-5.45, 3.98, 0], wheel: true }, top: 5.2, point: 0.98, stiff: 1.12, rode: 55,
 };
-export const FORMS: Record<HullId, HullForm> = { rowboat: ROW, jol: JOL, smack: SMACK, cog: COG, merchant: MERCHANT };
+/** the islands' ferry (game/ferry.ts): a beamy double-ender, benches under a striped awning, one square sail well forward */
+const FERRY: HullForm = {
+  id: "ferry", L: 3.7, B: 1.35, keel: 0.45, sheer: 0.72, rise: 0.42, riseAft: 0.9, rakeF: 0.2, rakeA: 0.14, transom: 0,
+  pf: 2.8, pa: 2.8, flat: 0.55, tumble: 0, strakes: 6, clinker: true, stations: 24, floor: -0.16, deck: null, rail: 0, th: 0.045,
+  rig: "square", masts: [{ x: 1.95, top: 6.3 }],
+  sails: [{ kind: "square", x: 1.95, yard: 5.75, foot: 2.55, w: 1.75, emblem: false }],
+  helm: { eye: [-2.75, 1.24, 0], bench: 0.45, hand: [-2.95, 0.95, 0] }, top: 4.6, point: 0.9, stiff: 1, rode: 18,
+};
+export const FORMS: Record<HullId, HullForm> = { rowboat: ROW, jol: JOL, smack: SMACK, cog: COG, merchant: MERCHANT, ferry: FERRY };
 
 // ───────────────────────── the shape ─────────────────────────
 
@@ -232,6 +240,7 @@ export function buildHull(f: HullForm, paint: RGB, look: Look = {}, seed = 64): 
   if (f.id === "rowboat") rowboatFit(t, f);
   else if (f.id === "jol") jolFit(t, f, solids, out);
   else if (f.id === "smack") smackFit(t, f, solids, out);
+  else if (f.id === "ferry") ferryFit(t, f, solids, out);
   else if (f.id === "cog") cogFit(t, f, solids, out, main);
   else merchantFit(t, f, solids, out, main, trim);
   if (f.port) out.port = gangwayPort(t, f, trim);
@@ -461,6 +470,50 @@ function jolFit(t: Tris, f: HullForm, solids: Solid[], b: Built) {
   b.holdSlots = [[0.3, f.floor, 0.5]];
   b.cathead = [f.L * 0.96, sheerAt(f, 0.96) + 0.02, 0.12];
   b.stand = () => f.floor;
+}
+
+// ── the ferry ──
+
+/** her awning's posts (x), half width and height; the passengers' benches (their middles along her), and where one sits */
+const AWNING = { x0: -2.0, x1: 1.35, w: 1.12, y: 1.95 };
+export const FERRY_SEATS: V3[] = [[-0.25, 0.29, 0.5], [-0.25, 0.29, -0.5], [0.75, 0.29, 0.45], [0.75, 0.29, -0.45]];
+/** where her captain stands to steer (on the floorboards, by the tiller) */
+export const FERRY_HELM: V3 = [-2.45, -0.16, 0.12];
+function ferryFit(t: Tris, f: HullForm, solids: Solid[], b: Built) {
+  const F = f.floor, red = C.red, cream = C.canvas, K = AWNING;
+  ribs(t, f, -2.7, 2.7, 0.54, F, f.sheer - 0.05);
+  planks(t, f, F, -3.1, 2.75, [], [C.deck, C.deckB], 0.04);
+  // the passengers' benches, each with a back, a gap to walk through between them
+  for (const x of [-0.25, 0.75]) for (const sg of [-1, 1]) {
+    const w = Math.min(innerAt(f, x - 0.25, 0.29), innerAt(f, x + 0.2, 0.29)) - 0.02, z0 = Math.min(sg * 0.18, sg * w), z1 = Math.max(sg * 0.18, sg * w);
+    t.box(x - 0.2, 0.24, z0, x + 0.2, 0.29, z1, C.inside); t.box(x - 0.25, 0.42, z0, x - 0.21, 0.72, z1, C.inside);
+    for (const z of [z0 + 0.03, z1 - 0.1]) { t.box(x - 0.245, F, z, x - 0.205, 0.42, z + 0.06, C.insideD); t.box(x + 0.12, F, z, x + 0.17, 0.24, z + 0.06, C.insideD); }
+    solids.push({ x0: x - 0.25, y0: F - 0.1, z0, x1: x + 0.2, y1: 0.29, z1 });
+  }
+  // the awning: four posts, a rail along each side, stripes across, a scalloped edge
+  for (const x of [K.x0, K.x1]) for (const sg of [-1, 1]) {
+    const y0 = sheerAt(f, x / f.L) - 0.04, z = sg * Math.min(K.w, halfAt(f, x, y0) - 0.04);
+    rod(t, [x, y0, z], [x, K.y, sg * (K.w - 0.02)], 0.03, C.white);
+  }
+  const n = 9, w = (K.x1 - K.x0 + 0.3) / n, crown = 0.2;
+  for (let i = 0; i < n; i++) {
+    const a = K.x0 - 0.15 + i * w, c = i % 2 ? cream : red, h = 0.13;
+    for (const sg of [-1, 1]) {
+      t.quad([a, K.y, sg * (K.w + 0.08)], [a + w, K.y, sg * (K.w + 0.08)], [a + w, K.y + crown, 0], [a, K.y + crown, 0], c);
+      t.quad([a, K.y - 0.02, sg * (K.w + 0.06)], [a + w, K.y - 0.02, sg * (K.w + 0.06)], [a + w, K.y + crown - 0.02, 0], [a, K.y + crown - 0.02, 0], cream);
+      t.quad([a + 0.008, K.y - h, sg * (K.w + 0.09)], [a + w - 0.008, K.y - h, sg * (K.w + 0.09)], [a + w - 0.008, K.y, sg * (K.w + 0.08)], [a + 0.008, K.y, sg * (K.w + 0.08)], c);
+    }
+  }
+  for (const sg of [-1, 1]) rod(t, [K.x0 - 0.15, K.y - 0.05, sg * (K.w - 0.02)], [K.x1 + 0.15, K.y - 0.05, sg * (K.w - 0.02)], 0.025, C.spar);
+  // life rings on her sides, the rudder and its tiller, the mast's thwart
+  for (const sg of [-1, 1]) for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4, c = ((i + 1) * Math.PI) / 4, z = sg * (halfAt(f, -1.25, 0.55) + 0.1);
+    t.tube([-1.25 + 0.22 * Math.cos(a), 0.5 + 0.22 * Math.sin(a), z], [-1.25 + 0.22 * Math.cos(c), 0.5 + 0.22 * Math.sin(c), z], i % 2 ? 0.052 : 0.046, i % 2 ? 0.052 : 0.046, 5, i % 2 ? red : C.white);
+  }
+  const sx = hullPt(f, -1, 1, 0)[0], ry = sheerAt(f, -1);
+  t.box(sx - 0.5, -0.55, -0.025, sx - 0.05, ry - 0.1, 0.025, C.sparD); rod(t, [sx - 0.12, ry - 0.06, 0], [-2.8, 0.95, 0], 0.028, C.spar);
+  { const m = f.masts[0]!.x, z = innerAt(f, m, 0.3); t.box(m - 0.13, 0.28, -z, m + 0.13, 0.33, z, C.inside); solids.push({ x0: m - 0.1, y0: F - 0.1, z0: -0.1, x1: m + 0.1, y1: 2.4, z1: 0.1 }); }
+  b.cathead = [f.L * 0.94, sheerAt(f, 0.94) + 0.02, 0.14];
 }
 
 // ── the fishing sailboat (the small dhow) ──
@@ -713,7 +766,7 @@ function merchantFit(t: Tris, f: HullForm, solids: Solid[], b: Built, main: RGB,
 function mastsAndStays(t: Tris, f: HullForm) {
   if (!f.masts.length) return;
   if (f.id === "smack") { smackRig(t, f); return; }
-  const base = f.deck ?? f.floor, r = f.id === "jol" ? 0.06 : f.id === "cog" ? 0.17 : 0.2;
+  const base = f.deck ?? f.floor, r = f.id === "jol" ? 0.06 : f.id === "ferry" ? 0.075 : f.id === "cog" ? 0.17 : 0.2;
   for (const [i, m] of f.masts.entries()) {
     t.cylinder("y", m.x, (base + m.top) / 2, 0, r, m.top - base, 8, C.spar, C.sparD);
     if (f.id === "merchant") { // a doubling and a fighting top part way up, the topmast above
@@ -723,12 +776,12 @@ function mastsAndStays(t: Tris, f: HullForm) {
     }
     if (f.id === "cog") { const ty = m.top - 1.0; t.cylinder("y", m.x, ty, 0, 0.55, 0.7, 10, C.oakD); } // the cog's round top
     // shrouds from the mast to the sides (ratlines on the big ships), a stay forward
-    const n = f.id === "jol" ? 1 : 3;
+    const small = f.id === "jol" || f.id === "ferry", n = small ? 1 : 3;
     for (const sg of [-1, 1]) for (let k = 0; k < n; k++) {
       const x = m.x - 0.3 - k * 0.45, w = halfAt(f, x, sheerAt(f, x / f.L)) + 0.04, y0 = sheerAt(f, x / f.L) + f.rail;
       const top: V3 = [m.x, (f.id === "merchant" ? m.top * 0.6 : m.top - 0.4), 0];
-      rod(t, top, [x, y0, sg * w], f.id === "jol" ? 0.006 : 0.014, C.ropeD);
-      if (f.id !== "jol" && k === 1) for (let q = 1; q < 9; q++) { // ratlines
+      rod(t, top, [x, y0, sg * w], small ? 0.006 : 0.014, C.ropeD);
+      if (!small && k === 1) for (let q = 1; q < 9; q++) { // ratlines
         const a = q / 10, b2 = (q + 0.2) / 10;
         const pA: V3 = [x + (top[0] - x) * a, y0 + (top[1] - y0) * a, sg * w * (1 - a)], prev: V3 = [x + 0.45 + (top[0] - x - 0.45) * b2, y0 + (top[1] - y0) * b2, sg * w * (1 - b2)];
         rod(t, pA, prev, 0.008, C.ropeD);

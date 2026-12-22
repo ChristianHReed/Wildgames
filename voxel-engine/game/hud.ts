@@ -107,7 +107,7 @@ body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
   body.touchy #g-way{bottom:calc(188px + var(--sb));right:calc(20px + var(--sr));width:64px;height:64px}
   #g-panel{max-height:calc(100vh - 70px)!important}
 }
-body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
+body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
 
 /* ── messages ── */
 #g-say{position:fixed;left:50%;top:35%;transform:translate(-50%,-50%);max-width:calc(100vw - 40px);box-sizing:border-box;padding:10px 16px;border-radius:16px;font:700 16px system-ui,sans-serif;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 1px 3px #0008}

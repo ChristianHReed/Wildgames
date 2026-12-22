@@ -15,6 +15,7 @@ import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
 import type { Mooring } from "../island-scene";
 import { fishRack, netRack, crates, CRATE_STACK, chapel } from "./props";
+import { dockside } from "./dockside";
 import {
   G, INNER, Flats, Placer, KindList, isleScene, streetLamp, seabed, seaColor, q, smooth, noise, hash, hex, rect, inR, seg, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
@@ -101,6 +102,21 @@ const BEACH = (() => {
   return { x: 32, z: 2, yaw: 0 };
 })();
 
+/** a point by jetty `j`: `R` from the bay's middle along it, `side` metres off its middle line (+ clockwise, seen from above) */
+const by = (j: number, R: number, side: number): P2 => { const m = JETTIES[j]!, [x, z] = B(m, R); return [x - Math.sin(m) * side, z + Math.cos(m) * side]; };
+/** the boathouse on piles beside the second jetty (where your ship lies), and the ferry beside the first, her stand on the quay */
+const BOATHOUSE: Layout["boathouse"] = (() => {
+  const m = JETTIES[1]!, [x, z] = by(1, 16.4, -3.06), [sx, sz] = by(1, 16.2, 1.95);
+  return { x, y: QUAY_Y - 0.05, z, yaw: Math.atan2(-Math.sin(m), Math.cos(m)), piles: true, slip: { x: sx, z: sz, yaw: Math.PI - m } };
+})();
+const FERRY: Layout["ferry"] = (() => {
+  const m = JETTIES[0]!, [bx, bz] = by(0, 14.6, -2.65), [sx, sz] = B(-67.5 * deg, BAY.r + 3.6), [lx, lz] = by(0, 15, -0.4);
+  return {
+    stand: { x: sx, y: QUAY_Y, z: sz, yaw: Math.atan2(-Math.cos(-67.5 * deg), -Math.sin(-67.5 * deg)) }, boat: { x: bx, z: bz, yaw: Math.PI - m }, land: [lx, QUAY_Y, lz],
+    out: [[-14, 4], [-15, 11], [-14, 18], [-10.5, 25], [-9, 32], [-9, 42], [-8, 60]],
+  };
+})();
+
 const MOORINGS: Mooring[] = [];
 function kinds() {
   const K = new KindList(), P = new Placer(heightAt);
@@ -119,6 +135,7 @@ function kinds() {
   // racks of fish and nets along the quay, barrels and crates by the doors, a bench looking out
   const racks: Placement[] = [], nets: Placement[] = [];
   for (const d of [-98, -81, -59, -37, -14, 4]) { const m = d * deg, [x, z] = B(m, BAY.r + 5); (d % 2 ? racks : nets).push({ x, y: QUAY_Y, z, yaw: -m + Math.PI / 2 }); }
+  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY });
   K.add("fish-rack", fishRack(65), racks); K.add("net-rack", netRack(66), nets); K.add("crates", crates(67), doorCargo().cr);
   K.add("bench", bench(), [{ x: B(-48 * deg, BAY.r + 1.4)[0], y: QUAY_Y, z: B(-48 * deg, BAY.r + 1.4)[1], yaw: -(-48 * deg) - Math.PI / 2 }]);
   // street lamps along the quay's edge (lit at dusk), arms over the quay, and two out along the breakwater
@@ -136,7 +153,7 @@ function kinds() {
   for (const d of [12, 20]) { const m = d * deg, [x, z] = B(m, BAY.r + 3); ashore[d === 12 ? 0 : 1]!.push({ x, y: QUAY_Y + 0.36, z, yaw: -m + Math.PI }); }
   K.add("boat-a", boat(61, paint[0]!), ashore[0]!); K.add("boat-b", boat(62, paint[1]!), ashore[1]!);
   MOORINGS.length = 0;
-  for (const [d, R, k] of [[-75, 12, 2], [20, 15.5, 1], [42, 15.5, 3]] as const) { const m = d * deg, [x, z] = B(m, R); MOORINGS.push({ x, z, yaw: -m + Math.PI / 2, scale: 1, seed: 63 + k, paint: paint[k]!, rig: "oars" }); }
+  for (const [d, R, k] of [[-100, 15.5, 2], [20, 15.5, 1], [42, 15.5, 3]] as const) { const m = d * deg, [x, z] = B(m, R); MOORINGS.push({ x, z, yaw: -m + Math.PI / 2, scale: 1, seed: 63 + k, paint: paint[k]!, rig: "oars" }); }
   // a few low walls and olives on the ridge, bushes in the rocks
   const ok = (x: number, z: number) => edge(x, z) > 3 && fromBay(x, z) > 16 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5);
   const olv: Placement[][] = [[]], bsh: Placement[][] = [[], []], walls: Placement[] = [];
@@ -170,6 +187,7 @@ export const SKERRY_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, moorings: MOORINGS, harbour: { x: BAY.x, z: BAY.z }, boxes: skerryBoxes,
   // (across the end of the second jetty, bow to the bay's mouth; the islanders' boats lie further round the quay)
   berth: { x: B(JETTIES[1]!, BAY.r - 8.6)[0], z: B(JETTIES[1]!, BAY.r - 8.6)[1], yaw: -JETTIES[1]! - Math.PI / 2, edge: B(JETTIES[1]!, BAY.r - 5.8) },
+  boathouse: BOATHOUSE, ferry: FERRY,
   // the Fishing Derby's fair (game/festivals.ts): on the open quay south of the cottages, the boats drawn up west of it
   fair: { x: 13, z: 21.5, r: 2.4, at: { food: [-0.75, -0.66], fiddler: [0.55, -0.83] } },
   market: { x: MARKET[0], z: MARKET[1], yaw: Math.atan2(-Math.cos(-37 * deg), -Math.sin(-37 * deg)), name: "Gull Skerry fish quay", prices: { Fish: 0.8, "Grilled fish": 0.9, Bread: 1.3, Flour: 1.3, Tomato: 1.4, Onion: 1.4, preserved: 1.2, "Olive oil": 1.3 } },

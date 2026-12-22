@@ -10,6 +10,8 @@ import type { Market } from "./economy";
 import type { BoxSpot } from "./storage";
 import type { EstatePlan } from "./estate";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
+/** a place something stands: on what (y), turned by yaw */
+export type Spot = { x: number; y: number; z: number; yaw: number };
 export type Layout = {
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
   /** boats moored afloat that you can take out (game/boat.ts), and the harbour's middle (a fish school lives there) */
@@ -19,6 +21,12 @@ export type Layout = {
   /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
    * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
    * garden plot for sale, and where the preserving bench goes */
+  /** the boathouse at the main dock (island/chain/dockside.ts; its front, where you call your boats, to local +z; `piles`:
+   * it stands over the water), and where the rowboat lies when you call her there */
+  boathouse?: Spot & { piles?: boolean; slip: { x: number; z: number; yaw: number } };
+  /** the ferry (game/ferry.ts): the stand on the dock (its front to local +z), where the boat lies, where you step
+   * ashore from her, and her way out to the open sea: the first point is clear abeam of her mooring; `turn`: how far along it she has room to swing round (m, 9 unless told) */
+  ferry?: { stand: Spot; boat: { x: number; z: number; yaw: number }; land: readonly [number, number, number]; out: readonly (readonly [number, number])[]; turn?: number };
   market?: Market; berth?: Berth; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
@@ -54,10 +62,6 @@ export type ExtraCtx = {
   specOf(b: Boat): BoatSpec;
   /** your own ship (bought at a market), if any */
   ship(): Boat | null;
-  /** put the owned ship and the rowboat back at an island berth */
-  recall(at: Berth): void;
-  /** open (or shut) the boat list: every boat there is, the dock each needs, and buying them */
-  boats(): void;
   say(text: string, secs: number): void;
   /** the purse */
   coins(): number;
@@ -77,7 +81,13 @@ export type AnimalInteraction = {
 };
 /** the ferry that carries you home when you pass out (island/chain/voyage.ts): the fare from here (null: this is
  * the home island), and the passage itself (the world is built afresh for home) */
-export type FerryHome = { homeFare(): number | null; carryHome(c: ExtraCtx): void };
+export type FerryHome = {
+  homeFare(): number | null; carryHome(c: ExtraCtx): void;
+  /** every island the ferry sails to from here, nearest first, and the passage there (the fare is the game's business) */
+  trips(): Trip[]; passage(id: string, c: ExtraCtx): void;
+};
+/** a ferry ride: to which island, how far over the sea (m), the fare */
+export type Trip = { id: string; name: string; blurb: string; d: number; fare: number };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void } & Partial<AnimalInteraction> & Partial<FerryHome>;
