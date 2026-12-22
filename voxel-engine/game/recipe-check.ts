@@ -16,7 +16,9 @@ import { SPECIES } from "./catches";
 import { SEEDS } from "./kit";
 import { YARD } from "./yard";
 import { COOKABLE, canFill, cookMix, dishOf, dishName, fillOf, type Mix } from "./cook";
-import { SPOILED } from "./pantry";
+import { KEEPS, SPOILED } from "./pantry";
+import { useOf, buyBack } from "./things";
+import { takes } from "./storage";
 
 /** where things come from without a recipe, and how (the game's code is the source of truth: keep this in step) */
 const SOURCES: Record<string, string[]> = {
@@ -26,6 +28,7 @@ const SOURCES: Record<string, string[]> = {
   "planted trees and bushes (yard.ts)": YARD.filter((y) => y.fruit).map((y) => y.fruit!),
   "olive trees (olives.ts)": ["Olives"],
   "the axe": ["Wood"],
+  "the sickle and the scythe (meadow flowers)": ["Flowers"],
   "food left to spoil (pantry.ts)": [SPOILED],
 };
 
@@ -48,7 +51,7 @@ for (const k of Object.keys(FOOD)) if (!have.has(k)) problems.push(`food "${k}" 
 for (const k of Object.keys(PRICES)) if (!have.has(k)) problems.push(`"${k}" has a price but can't be had`);
 
 // anything cooks with anything: every single thing, pair and three, and many bigger mixes with several of each
-const NOT_FOOD = new Set(["Wood", "Compost", SPOILED, ...SEEDS.map((s) => s.item)]);
+const NOT_FOOD = new Set(["Wood", "Flowers", "Compost", SPOILED, ...SEEDS.map((s) => s.item)]);
 for (const k of have.keys()) if (!NOT_FOOD.has(k) && !COOKABLE.includes(k)) problems.push(`"${k}" can't be cooked: give it a line in cook.ts WORDS (or in NOT_FOOD here)`);
 for (const k of COOKABLE) if (!canFill(k)) problems.push(`"${k}" has no filling value for a dish: cook.ts RAW_FILL`);
 let mixes = 0;
@@ -75,6 +78,14 @@ console.log(`${COOKABLE.length} foods and ingredients cook alone or together: ${
 const first = cookMix({ Apple: 2, Fish: 1 }, "pot")!, then = cookMix({ [first.out]: 2, Onion: 1 }, "oven")!;
 if (then.out !== dishName({ at: "oven", parts: { Fish: 2, Apple: 4, Onion: 1 } })) problems.push(`cooking on from ${first.out} made ${then.out}`);
 for (const k of have.keys()) if (dishOf(k)) problems.push(`"${k}" is read as a dish`);
+
+// nothing you can hold is a dead end: it can be eaten, or the bag says what it is for; a market takes it (but for what
+// went off: that is the compost heap's); and all food that goes off can be put in a crate or a barrel to keep longer
+for (const k of new Set([...have.keys(), ...YARD.map((y) => y.item), ...SEEDS.map((s) => s.item)])) {
+  if (!fillOf(k) && !useOf(k)) problems.push(`"${k}" can't be eaten and the bag doesn't say what it is for: things.ts useOf`);
+  if (k !== SPOILED && k !== "Flowers" && !priceOf(k) && !buyBack(k)) problems.push(`"${k}" can't be sold: economy.ts PRICES or things.ts buyBack`);
+}
+for (const k of [...Object.keys(KEEPS), SPOILED]) if (!takes("crate", k) && !takes("barrel", k)) problems.push(`"${k}" goes off but fits in no crate or barrel: storage.ts HOLDS`);
 
 // the clock: game/game.ts — the bar runs 0..100 and empties in 15 minutes; a day is ~24 minutes (game/seasons.ts)
 const BAR_MIN = 15, DAY_MIN = 24;

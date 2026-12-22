@@ -35,7 +35,7 @@ const BY_WORD = new Map(COOKABLE.flatMap((k) => WORDS[k]!.map((w) => [w, k] as c
 const RAW_FILL: Record<string, number> = {
   Fish: 14, Crab: 20, Squid: 14, Octopus: 24, Lobster: 30, Tuna: 45, Swordfish: 60,
   Wheat: 3, Flour: 10, Basil: 1, Salt: 0, "Olive oil": 8, "Dried herbs": 2,
-  "Jar of sardines": 45, "Jar of tuna": 25, Passata: 18, "Pickled onions": 8,
+  Passata: 18,
 };
 export const canFill = (k: string) => k in RAW_FILL || k in FOOD;
 

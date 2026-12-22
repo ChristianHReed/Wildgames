@@ -82,18 +82,18 @@ export const CHAPTERS: Chapter[] = [
   {
     icon: "📦", title: "Trader", blurb: "A bigger home and a ship for the far islands",
     steps: [
-      deed("cottage", ["A second room and a vine pergola", "The kitchen gets walls, a tiled roof, shelves and pans", "A new garden plot, a store shed, a skiff at your dock"]),
+      deed("cottage", ["A second room and a vine pergola", "The kitchen gets walls, a tiled roof, shelves and pans", "A new garden plot, a store shed, a neighbour's skiff at your dock"]),
       deed("dock2", ["Your dock takes boats up to 12 m long", "Room at home for a trading cog"]),
       boat("cog", ["Reach the far islands: Highfield and Vinara", "4 crates in the hold: crates pay 30% more", "A deck to walk on"]),
       rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]),
       tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"]),
-      deed("compost", ["Spoiled food turns into compost", "Seeds planted with compost grow twice as fast"]),
+      deed("compost", ["Your compost heap makes twice as much from what goes off", "And twice as quick: plants with compost grow twice as fast"]),
     ],
   },
   {
     icon: "🚢", title: "Merchant", blurb: "The finest house on the islands, and a ship with a crew",
     steps: [
-      deed("farmhouse", ["Two storeys, a wing and a roof terrace", "A scullery: a second oven and a big copper to cook two at once", "A wheat plot, a stone granary, a fishing boat moored at your dock"]),
+      deed("farmhouse", ["Two storeys, a wing and a roof terrace", "A scullery: a second oven and a big copper to cook two at once", "A wheat plot, a stone granary, a neighbour's fishing boat at your dock"]),
       deed("dock3", ["Your dock takes boats up to 18 m long", "A second arm to the pier and a crane", "Room at home for a merchant vessel"]),
       boat("merchant", ["12 crates: the biggest trade runs", "Takes the open ocean's swell"]),
       { id: "hands", kind: "crew", icon: "🧑‍✈️", name: "Two hired hands", price: 2 * CREW_FEE, needs: "merchant",
@@ -105,7 +105,7 @@ export const CHAPTERS: Chapter[] = [
   {
     icon: "🏭", title: "Island estate", blurb: "Your island at its grandest",
     steps: [
-      deed("estate", ["A canning hall: a boiler, a smokestack and a canning line (a second preserving bench)", "A cannery on the shore and a stone quay with a crane", "A fifth garden plot, and a trading cog moored at your quay"]),
+      deed("estate", ["A canning hall: a boiler, a smokestack and a canning line (a second preserving bench)", "A cannery on the shore and a stone quay with a crane", "A fifth garden plot, and a trader's cog moored at your quay"]),
     ],
   },
 ];

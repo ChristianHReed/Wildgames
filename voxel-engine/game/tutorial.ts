@@ -34,7 +34,7 @@ export type TourWorld = {
   bike(): P | null;
   garden(): P;
   wheat(): P | null;
-  station(at: "quern" | "oven" | "pot" | "press"): P | null;
+  station(at: "quern" | "oven" | "pot" | "press" | "compost"): P | null;
   sailboat(): P | null;
   /** the market stall on the quay */
   market(): P | null;
@@ -59,6 +59,7 @@ type Step = {
   done: (w: TourWorld, m: Mem, seen: Set<string>, dt: number) => boolean;
 };
 
+// (in the order they can be done: everything at home first, then the crossing, then what only the town has)
 export const STEPS: Step[] = [
   {
     icon: "👀", title: "Look around",
@@ -82,13 +83,6 @@ export const STEPS: Step[] = [
     done: (w, m) => { const s = w.doors(); if (m.s === undefined) m.s = s; return s !== m.s; },
   },
   {
-    icon: "🚲", title: "Ride a bike",
-    touch: "Find a bike and <b>tap it</b> to get on. Left thumb up pedals, down brakes, sideways steers. <b>Get off</b> when you like.",
-    keys: "Find a bike and <b>click it</b> (or press <b>G</b> by it). W pedals, S brakes, A/D steer. G gets off.",
-    to: (w) => (w.me().riding ? null : w.bike()),
-    done: (w) => w.me().riding,
-  },
-  {
     icon: "🍅", title: "Pick vegetables",
     touch: "Go to the garden and <b>tap a ripe plant</b> (or press <b>Pick</b>). Tomatoes, onions and basil grow back.",
     keys: "Go to the garden and <b>click a ripe plant</b> (or press <b>Enter</b> for Pick). They grow back.",
@@ -101,30 +95,6 @@ export const STEPS: Step[] = [
     keys: "Click the <b>tool slot</b> (top left) and choose the <b>🌱 Trowel</b>, then click an <b>empty spot</b> in a bed (or press <b>Enter</b> for Plant).",
     to: (w) => w.garden(), glow: "#g-tool .slot",
     done: (_w, _m, seen) => seen.has("plant"),
-  },
-  {
-    icon: "💧", title: "Water and wait",
-    touch: "Plants grow on their own, <b>3× as fast when watered</b> (rain waters them too). Buy a <b>🚿 watering can</b> at Carthage town's market (🧺 Shop), fill it at the <b>rain butt</b> by the garden and tap your plants. Picked crops sometimes drop seeds.",
-    done: (_w, _m, seen) => seen.has("water") || seen.has("buy-tool"),
-  },
-  {
-    icon: "🌾", title: "Harvest wheat",
-    touch: "Choose the <b>🌙 Sickle</b> in the tool slot, then <b>tap</b> the wheat to cut it (in town, or wheat you planted). Walk over what you cut to gather it. Get 3 wheat.",
-    keys: "Choose the <b>🌙 Sickle</b> in the tool slot and <b>click</b> the wheat to cut it. Walk over what you cut to gather it. Get 3 wheat.",
-    to: (w) => w.wheat(), glow: "#g-tool .slot",
-    done: (w) => (w.bag().Wheat ?? 0) >= 3 || (w.bag().Flour ?? 0) >= 1,
-  },
-  {
-    icon: "🥡", title: "Mill the grain",
-    touch: "At the outdoor kitchen, stand by the <b>hand mill</b> and press <b>Grind</b>. 3 wheat make 1 flour.",
-    to: (w) => w.station("quern"),
-    done: (_w, _m, seen) => seen.has("cook:Flour"),
-  },
-  {
-    icon: "🍞", title: "Bake",
-    touch: "At the <b>bread oven</b> press <b>Bake</b>: bread takes 2 flour, pizza 1 flour, 2 tomatoes and basil. It bakes while you walk away and goes into your bag.",
-    to: (w) => w.station("oven"),
-    done: (_w, _m, seen) => seen.has("cook:Bread") || seen.has("cook:Pizza"),
   },
   {
     icon: "💪", title: "Launch the rowboat",
@@ -179,19 +149,6 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("cook:Fish stew") || seen.has("cook:Grilled fish") || seen.has("cook:mix"),
   },
   {
-    icon: "🫒", title: "Pick olives",
-    touch: "Walk into the olive grove past the garden. Under a tree with <b>dark ripe olives</b> press <b>Pick olives</b>, or tap the tree. Get 8.",
-    keys: "Walk into the olive grove past the garden. Under a tree with <b>dark ripe olives</b> press <b>Enter</b> (Pick olives), or click the tree. Get 8.",
-    to: (w) => w.olive(),
-    done: (w, _m, seen) => (w.bag().Olives ?? 0) >= 8 || seen.has("cook:Olive oil"),
-  },
-  {
-    icon: "🏺", title: "Press olive oil",
-    touch: "At the <b>olive press</b> by the garden press <b>Press</b>: 8 olives make a jar of oil. The millstone rolls round while you wait.",
-    to: (w) => w.station("press"),
-    done: (_w, _m, seen) => seen.has("cook:Olive oil"),
-  },
-  {
     icon: "📦", title: "Store and carry",
     touch: "Walk up to a crate, barrel or oil jar and press <b>Open</b> to put things in (crates: produce, barrels: fish, jars: oil). Then <b>Pick up</b> one, carry it and <b>Put down</b>. Stack crates on each other.",
     keys: "Walk up to a crate, barrel or oil jar and <b>Open</b> it to put things in (crates: produce, barrels: fish, jars: oil). Then <b>Pick up</b> one, carry it and <b>Put down</b>.",
@@ -203,6 +160,12 @@ export const STEPS: Step[] = [
     touch: "Fresh fish and vegetables <b>go off</b> in your bag after a while (🎒 shows how long they keep). Crates keep produce 3× longer, barrels keep fish longer, and a <b>barrel with salt</b> in it keeps fish for good. Jars and the drying rack keep food forever. Put something in a crate or barrel.",
     to: (w) => (w.carrying() ? null : w.box()),
     done: (_w, _m, seen) => seen.has("store"),
+  },
+  {
+    icon: "🪱", title: "Compost what goes off",
+    touch: "Food that <b>goes off</b> isn't wasted. Take it to the <b>🪱 compost heap</b> by your garden and press <b>Compost</b>: 2 spoiled food make 1 compost. With the <b>🌱 trowel</b> it goes in with each seed you plant, or press <b>Feed compost</b> by a growing plant: it grows twice as fast. Have a look at the heap.",
+    to: (w) => w.station("compost"),
+    done: (_w, _m, seen) => seen.has("open:compost"),
   },
   {
     icon: "🍽", title: "Eat",
@@ -220,6 +183,50 @@ export const STEPS: Step[] = [
     touch: "Take what you caught and cooked to the <b>market stall</b> on the harbour quay and press <b>Market</b> (or talk to the teller behind the counter). Cooked food pays more than raw, and jars from the preserving bench pay the most.",
     to: (w) => w.market(),
     done: (_w, _m, seen) => seen.has("sell"),
+  },
+  {
+    icon: "💧", title: "Water and wait",
+    touch: "Plants grow on their own, <b>3× as fast when watered</b> (rain waters them too). Buy a <b>🚿 watering can</b> at Carthage town's market (🧺 Shop), fill it at the <b>rain butt</b> by the garden and tap your plants. Picked crops sometimes drop seeds.",
+    done: (_w, _m, seen) => seen.has("water") || seen.has("buy-tool"),
+  },
+  {
+    icon: "🚲", title: "Ride a bike",
+    touch: "There are bikes in Carthage town. Find one and <b>tap it</b> to get on. Left thumb up pedals, down brakes, sideways steers. <b>Get off</b> when you like.",
+    keys: "There are bikes in Carthage town. Find one and <b>click it</b> (or press <b>G</b> by it). W pedals, S brakes, A/D steer. G gets off.",
+    to: (w) => (w.me().riding ? null : w.bike()),
+    done: (w) => w.me().riding,
+  },
+  {
+    icon: "🌾", title: "Harvest wheat",
+    touch: "Choose the <b>🌙 Sickle</b> in the tool slot, then <b>tap</b> the wheat to cut it (in town, or wheat you planted). Walk over what you cut to gather it. Get 3 wheat.",
+    keys: "Choose the <b>🌙 Sickle</b> in the tool slot and <b>click</b> the wheat to cut it. Walk over what you cut to gather it. Get 3 wheat.",
+    to: (w) => w.wheat(), glow: "#g-tool .slot",
+    done: (w) => (w.bag().Wheat ?? 0) >= 3 || (w.bag().Flour ?? 0) >= 1,
+  },
+  {
+    icon: "🥡", title: "Mill the grain",
+    touch: "At the outdoor kitchen, stand by the <b>hand mill</b> and press <b>Grind</b>. 3 wheat make 1 flour.",
+    to: (w) => w.station("quern"),
+    done: (_w, _m, seen) => seen.has("cook:Flour"),
+  },
+  {
+    icon: "🍞", title: "Bake",
+    touch: "At the <b>bread oven</b> press <b>Bake</b>: bread takes 2 flour, pizza 1 flour, 2 tomatoes and basil. It bakes while you walk away and goes into your bag.",
+    to: (w) => w.station("oven"),
+    done: (_w, _m, seen) => seen.has("cook:Bread") || seen.has("cook:Pizza"),
+  },
+  {
+    icon: "🫒", title: "Pick olives",
+    touch: "Carthage town and Vinara have olive groves. Under a tree with <b>dark ripe olives</b> press <b>Pick olives</b>, or tap the tree. Get 8.",
+    keys: "Carthage town and Vinara have olive groves. Under a tree with <b>dark ripe olives</b> press <b>Enter</b> (Pick olives), or click the tree. Get 8.",
+    to: (w) => w.olive(),
+    done: (w, _m, seen) => (w.bag().Olives ?? 0) >= 8 || seen.has("cook:Olive oil"),
+  },
+  {
+    icon: "🏺", title: "Press olive oil",
+    touch: "At the <b>olive press</b> by Carthage town's garden press <b>Press</b>: 8 olives make a jar of oil. The millstone rolls round while you wait.",
+    to: (w) => w.station("press"),
+    done: (_w, _m, seen) => seen.has("cook:Olive oil"),
   },
   {
     icon: "🏝", title: "See what's next",
