@@ -355,7 +355,7 @@ export class Tour {
   ask() {
     document.getElementById("t-ask")?.remove();
     const a = document.createElement("div"); a.id = "t-ask";
-    a.innerHTML = `<div><b class="big">🏝️</b><h2>Welcome to the island</h2>
+    a.innerHTML = `<div><b class="big">🏝️</b><h2>Welcome to Fair Shores</h2>
       <p>Want a quick tour? It shows you how to get about, fish from a boat, grow and grind food, and cook a feast. You can skip any step.</p>
       <button class="yes">Show me around</button><button class="no">I'll explore on my own</button></div>`;
     for (const ev of ["pointerdown", "pointermove", "pointerup", "touchstart", "wheel"]) a.addEventListener(ev, (e) => e.stopPropagation());

@@ -99,7 +99,7 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
     const render = () => {
       const outfits = OUTFITS[L.sex];
       panel.innerHTML = `<h1>${o.first ? "Make your islander" : "Your islander"}</h1>
-        <p class="sub">${o.first ? "Who's moving to the island? You can change this later from the ☰ menu." : "Change anything, then save."}</p>
+        <p class="sub">${o.first ? "Who's moving to Fair Shores? You can change this later from the ☰ menu." : "Change anything, then save."}</p>
         <div class="sec">Name</div><input type="text" maxlength="18" placeholder="Your name" autocomplete="off" enterkeyhint="done">
         <div class="sec">Body</div>
         <div class="row"><div class="seg" data-k="sex"><button data-v="m">Man</button><button data-v="f">Woman</button></div>

@@ -77,7 +77,7 @@ export async function unpackCode(kind: "offer" | "answer", code: string): Promis
       ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text()
       : new TextDecoder().decode(bytes);
   const o = JSON.parse(text);
-  if (o.g !== "wild-island" || o.k !== kind || typeof o.s !== "string") throw new Error(`not an island game ${kind === "offer" ? "invite" : "reply"} code`);
+  if (o.g !== "wild-island" || o.k !== kind || typeof o.s !== "string") throw new Error(`not a Fair Shores ${kind === "offer" ? "invite" : "reply"} code`);
   return o.s;
 }
 

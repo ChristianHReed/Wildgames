@@ -34,6 +34,7 @@ body.g-on{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)
 #g-sheet>button:active{background:rgba(255,255,255,.2)}
 #g-sheet>button.on{background:#2b7186}
 #g-sheet hr{border:0;border-top:1px solid var(--g-edge);margin:3px 4px;width:calc(100% - 8px)}
+#g-sheet .name{font:700 19px Georgia,"Times New Roman",serif;text-align:center;padding:6px 0 4px;color:var(--g-text)}
 #g-sheet .warn{color:#ffb08a}
 #g-sheet #view::before{content:"🗺 "}
 
@@ -326,7 +327,8 @@ export class Hud {
    * and the game's entries. A null is a divider.
    */
   menu(items: (string | { label: string; go: () => void; warn?: boolean; on?: () => boolean } | null)[]) {
-    const sh = this.el["g-sheet"]!; sh.replaceChildren();
+    const sh = this.el["g-sheet"]!, name = document.createElement("div");
+    name.className = "name"; name.textContent = "Fair Shores"; sh.replaceChildren(name);
     for (const it of items) {
       if (it === null) { sh.appendChild(document.createElement("hr")); continue; }
       if (typeof it === "string") { const e = document.getElementById(it); if (e) sh.appendChild(e); continue; }
