@@ -1,9 +1,9 @@
 /**
- * Playing online: friends on other devices and other networks (Wi-Fi, mobile data) play in one world. Built the way
- * Siege Party plays across networks (siege-party/src/ui/lobby.ts and net.ts, copied here as farm/net.ts): the host
- * makes up a quick word, friends type it, the free ntfy.sh relay passes the two connection codes across once, and
- * from then on the devices talk directly over WebRTC (STUN to find each other, Open Relay's TURN server when a network
- * won't allow a direct path). The host's device is the room: up to three friends join it, and everything they say
+ * Playing online: friends on other devices and other networks (Wi-Fi, mobile data) play in one world. Built this
+ * way: the host makes up a quick word and friends type it. A friend's device knocks at the public message services the
+ * word points to (farm/meet.ts) until the host's answers, and the two swap connection codes there. From then on they
+ * talk directly over WebRTC (farm/net.ts); if no direct path opens in ten seconds, the game goes through the message
+ * services instead, encrypted. The host's device is the room: up to three friends join it, and everything they say
  * goes through it to the others.
  *
  * What is shared, and who keeps it:
@@ -27,12 +27,13 @@ import { Player } from "./player";
 import { savedLook, randomLook, type Look } from "./looks";
 import type { Scene, Game, NetBoat } from "./scene";
 import type { World } from "./world";
-import { canConnect, invite, join, relayPost, relayRead, topicFor, type Link } from "./net";
+import { canConnect, invite, join, type Link } from "./net";
+import { Meeting, cleanWord, randomId, relayLink, type Note } from "./meet";
 import { SEATS } from "./coop";
 import * as saves from "../game/saves";
 
 /** both ends must run the same game: the messages and the save's shape change between versions */
-const VERSION = 1;
+const VERSION = 2;
 /** players in one room: the host and three friends (each draws the others' characters: kept small for phones) */
 export const MAX_ONLINE = 4;
 const SEND_HZ = 10;
@@ -84,9 +85,14 @@ export class Online {
   private links = new Map<number, Link>(); // (the host: one per friend)
   private hostLink: Link | null = null; // (a friend: the link to the host)
   private word: string | null = null;
-  private pending: Awaited<ReturnType<typeof invite>> | null = null;
-  private stopPolling = () => {};
-  private attempt: { cancel: () => void } | null = null;
+  /** the meeting place of the word (kept open by the host while playing, and by a friend whose game goes through it) */
+  private meet: Meeting | null = null;
+  /** the host: friends who knocked, by their id */
+  private callers = new Map<string, Caller>();
+  /** a friend: ends the attempt to join in progress */
+  private quitJoin: (() => void) | null = null;
+  /** what was typed in the two boxes (the panel is drawn again as things happen), and which way the game is going */
+  private typed = { host: "", join: "" }; private through = "";
   private panel: HTMLElement; private tagBox: HTMLElement; private status = "";
   private sendT = 0; private lastSent = ""; private quietT = 0; private clockT = 0; private purseT = 0; private purseSent = "";
   /** a friend: the purse as last agreed with the host (what changed since is sent) */
@@ -108,7 +114,7 @@ export class Online {
   get active() { return this.role !== "off"; }
   get open() { return this.panel.classList.contains("on"); }
   show(on = true) { this.panel.classList.toggle("on", on); if (on) this.draw(); }
-  private say(s: string) { this.status = s; if (this.open) this.draw(); }
+  private say(s: string) { if (s === this.status) return; this.status = s; if (this.open) this.draw(); }
   private myName() { return String(savedLook()?.name ?? "").slice(0, 24); }
   private myLook(): Look { return savedLook() ?? randomLook(Math.random); }
 
@@ -339,7 +345,6 @@ export class Online {
         link.send({ t: "welcome", v: VERSION, seat, keys: saves.visitKeys(), isle: g?.net?.isle() ?? "home", at: { x: me.x - Math.sin(a) * 1.5, y: me.y + 0.3, z: me.z - Math.cos(a) * 1.5, yaw: me.yaw } });
         this.roster(); this.lastSent = ""; this.purseSent = ""; this.clockT = 0;
         this.say(`${this.remotes.get(seat)!.name || "A friend"} joined!`);
-        if (this.word && this.links.size < MAX_ONLINE - 1) void this.share(this.word); // (ready for the next friend straight away)
       } else if (seat >= 0) this.heard(m, seat);
     };
     link.onClose = () => {
@@ -348,60 +353,141 @@ export class Online {
       this.links.delete(seat); this.remotes.delete(seat);
       this.say(`${r?.name || "A friend"} left.`); this.roster();
       this.host.game()?.net?.boats([]);
-      if (this.word && this.links.size === MAX_ONLINE - 2) void this.share(this.word);
     };
-    this.pending = null;
     this.say("A friend is connecting…");
   }
-  private async share(w: string) {
-    const topic = topicFor(w);
-    if (!topic) return this.say("Type a word of at least 4 letters or numbers.");
-    this.word = w.toLowerCase(); this.role = "host"; this.seat = 0; this.hook();
-    this.stopPolling(); this.pending?.cancel();
+  private async share(text: string) {
+    const w = cleanWord(text);
+    if (!w) return this.say("Type a word of at least 4 letters or numbers.");
+    if (this.quitJoin) this.quitJoin();
+    this.word = w; this.role = "host"; this.seat = 0; this.hook();
+    this.say("Opening your island…");
     try {
-      this.say("Making the invite…");
-      const made = (this.pending = await invite(true, (l) => this.connected(l), () => {
-        if (this.pending === made) this.say("A friend couldn't connect: one of the networks blocks game connections. Press Share again to try once more.");
-      }));
-      const posted = await relayPost(topic, "offer", made.code);
-      if (this.pending !== made) return;
-      this.say(`Ready! Your friends open Fair Shores, ☰ ▸ 🌐 Play online, and type "${this.word}".`);
-      this.stopPolling = poll(async () => {
-        const reply = (await relayRead(topic, "answer")).filter((a) => a.time >= (posted.time ?? 0)).pop();
-        if (!reply || this.pending !== made) return false;
-        try { await made.accept(reply.message); this.say("Friend found. Connecting…"); } catch { return false; }
-        return true;
-      });
-    } catch (e) { this.say(`The quick word didn't work: ${why(e)}.`); }
+      const meet = await Meeting.at(w, "host");
+      if (this.word !== w || this.role !== "host" || this.meet) return meet.close();
+      this.meet = meet;
+      meet.onNote = (n, via) => this.knocked(meet, n, via);
+      const t0 = Date.now(); let was = -1;
+      const look = setInterval(() => {
+        if (this.meet !== meet) return clearInterval(look);
+        const up = meet.live.length ? 1 : 0;
+        if (up === was || (!up && Date.now() - t0 < 8000)) return;
+        was = up;
+        if (this.links.size) return;
+        this.say(up ? `Ready! Your friends open Fair Shores, ☰ ▸ 🌐 Play online, and type "${w}". Keep the game open on this screen while they join.` : `${offline()} Still trying… (${meet.report()})`);
+      }, 400);
+    } catch (e) { this.role = "off"; this.word = null; this.say(`Couldn't start: ${why(e)}.`); }
+  }
+  /** the host: a friend's device says something at the meeting place */
+  private knocked(meet: Meeting, n: Note, via: Meeting["carriers"][number]) {
+    const id = n.f; let c = this.callers.get(id);
+    if (n.k === "knock") {
+      if (!c) {
+        if (this.links.size >= MAX_ONLINE - 1) return void meet.send(id, { k: "full", f: "host" }, [via]);
+        const mine: Caller = c = { code: null, made: null, link: null, relay: null, answered: false };
+        this.callers.set(id, mine);
+        mine.code = (async () => {
+          if (!canConnect()) return "";
+          try {
+            const made = await invite(true, (l) => { if (mine.relay) return l.close(); mine.link = l; this.connected(l); });
+            if (this.meet !== meet || mine.relay) made.cancel(); else mine.made = made;
+            return made.code;
+          } catch { return ""; } // (no direct path from here: the friend goes through the services)
+        })();
+        setTimeout(() => { if (!mine.link && !mine.relay) { mine.made?.cancel(); this.callers.delete(id); } }, 90_000);
+      }
+      void c?.code?.then((code) => { if (this.meet === meet) void meet.send(id, { k: "offer", f: "host", s: code }, [via]); });
+    } else if (!c) {
+      if (n.k === "d") void meet.send(id, { k: "bye", f: "host" }, [via]); // (someone from before this game was opened)
+    } else if (n.k === "answer") {
+      if (c.answered || !c.made) return;
+      c.answered = true;
+      const asked = c;
+      c.made.accept(String(n.s)).catch(() => { asked.answered = false; });
+    } else if (n.k === "d" || n.k === "bye") {
+      if (!c.relay) {
+        if (n.k === "bye") return;
+        // no direct path opened for them: they talk through the services from now on
+        c.made?.cancel(); c.link?.close(); c.link?.onClose();
+        c.relay = relayLink(meet, "host", id, via);
+        this.connected(c.relay);
+      }
+      c.relay.take(n, via);
+    }
   }
 
   // ── a friend ──
-  private async joinWord(w: string) {
-    const topic = topicFor(w);
-    if (!topic) return this.say("Type the word your friend gave you.");
+  private async joinWord(text: string) {
+    const w = cleanWord(text);
+    if (!w) return this.say("Type the word your friend gave you.");
+    this.quitJoin?.();
+    const me = randomId(), t0 = Date.now();
+    let meet: Meeting | null = null, tries = 0, over = false, busy = false, direct: Awaited<ReturnType<typeof join>> | null = null;
+    let since = 0, relay: ReturnType<typeof relayLink> | null = null, paths = "none", timer: ReturnType<typeof setInterval> | undefined;
+    const quit = this.quitJoin = () => { over = true; clearInterval(timer); direct?.cancel(); relay?.close(); meet?.close(); if (this.quitJoin === quit) this.quitJoin = null; };
+    const fail = (s: string) => { const d = `${meet?.report() ?? ""}; paths ${paths}`; quit(); this.say(`${s} (Details: ${d})`); };
+    /** connected: directly (the meeting place is done with) or through the services */
+    const done = (link: Link, how: string) => {
+      over = true; clearInterval(timer); this.quitJoin = null; this.through = how;
+      if (relay) this.meet = meet; else meet?.close();
+      this.joined(link);
+    };
+    this.say("Looking for your friend…");
     try {
-      this.say("Looking for your friend…");
-      const offer = (await relayRead(topic, "offer")).pop();
-      if (!offer) return this.say("Nobody is sharing that word right now. Check it, and that your friend pressed Share.");
-      this.attempt?.cancel();
-      const made = (this.attempt = await join(offer.message, true, (l) => this.joined(l), () => {
-        if (!this.hostLink && this.attempt === made) this.say(NO_PATH);
-      }));
-      await relayPost(topic, "answer", made.reply);
-      this.say("Found your friend. Connecting…");
-      setTimeout(() => { if (!this.hostLink && this.attempt === made) this.say(`Still not connected. ${NO_PATH}`); }, 20000);
-    } catch (e) { this.say(`The quick word didn't work: ${why(e)}.`); }
+      const m = meet = await Meeting.at(w, me);
+      if (over) return m.close();
+      /** no direct path: the game goes through the services */
+      const around = () => {
+        if (over || relay) return;
+        direct?.cancel(); since = Date.now();
+        this.say("No direct path between your networks. Going through the relay instead…");
+        const link = relay = relayLink(m, me, "host");
+        const take = link.take;
+        link.take = (n, via) => { if (!over && n.k === "d") done(link, "through the relay"); take(n, via); };
+        link.send({ t: "hi" }); // (the host's first acknowledgement shows that it works)
+      };
+      m.onNote = async (n, via) => {
+        if (relay) { if (n.k === "d" || n.k === "bye") relay.take(n, via); return; }
+        if (over) return;
+        if (n.k === "full") return fail("The game is full.");
+        if (n.k !== "offer" || busy) return;
+        busy = true; since = Date.now();
+        this.say("Found your friend. Connecting…");
+        if (!n.s || !canConnect()) return around();
+        try {
+          const made = await join(String(n.s), true, (l) => { if (over || relay) l.close(); else done(l, "directly"); }, around);
+          paths = made.paths;
+          if (over || relay) { if (!this.hostLink) made.cancel(); return; }
+          direct = made; since = Date.now();
+          const answer = () => { if (!over && !relay) { void m.send("host", { k: "answer", f: me, s: made.reply }, [via]); setTimeout(answer, via.fast ? 2000 : 6000); } };
+          answer();
+        } catch { around(); }
+      };
+      timer = setInterval(() => {
+        const now = Date.now();
+        if (relay) { if (now - since > 15000) fail(m.fast.length ? "Your friend's device stopped answering. Ask them to keep Fair Shores open on their screen, then press Join again." : "Your networks block direct connections, and the relay can't be reached from here. Try mobile data instead of Wi-Fi, or the other way round."); return; }
+        if (busy) { if (now - since > 10000) around(); return; }
+        // knock until the host answers (sparingly on ntfy.sh, which counts messages)
+        tries++;
+        const slow = tries === 3 || tries % 12 === 0;
+        void m.send("host", { k: "knock", f: me }, m.carriers.filter((c) => (c.fast ? c.live : slow)));
+        if (now - t0 > 180_000) return fail("Nobody answered. Check the word with your friend, then press Join again.");
+        if (now - t0 > 8000) this.say(m.live.length
+          ? `Nobody is answering to "${w}" yet. Check the word, and that your friend pressed Share and has Fair Shores open on their screen. Still trying…`
+          : `${offline()} Still trying… (${m.report()})`);
+      }, 1000);
+    } catch (e) { quit(); this.say(`Couldn't join: ${why(e)}.`); }
   }
   private joined(link: Link) {
-    this.hostLink = link; this.attempt = null;
+    this.hostLink = link;
     link.onMessage = (m) => {
       if (m.t === "welcome") this.welcome(m);
-      else if (m.t === "nope") { this.say(String(m.why)); link.onClose = () => {}; link.close(); this.hostLink = null; }
+      else if (m.t === "nope") { this.say(String(m.why)); link.onClose = () => {}; link.close(); this.hostLink = null; this.meet?.close(); this.meet = null; }
       else if (!this.arriving || m.t === "roster") this.heard(m, 0);
     };
     link.onClose = () => {
       const was = this.role === "guest";
-      this.hostLink = null;
+      this.hostLink = null; this.meet?.close(); this.meet = null;
       if (!was) return this.say("The connection closed. Try again.");
       this.say("Your friend's game has ended. Back to your own island…");
       this.show(true);
@@ -431,16 +517,18 @@ export class Online {
     if (this.role === "guest") {
       if (this.hostLink) { this.hostLink.onClose = () => {}; this.hostLink.close(); }
       this.host.game()?.net?.stopSaving();
-      saves.endVisit();
-      location.reload();
+      setTimeout(() => { saves.endVisit(); location.reload(); }, this.meet ? 300 : 0); // (the goodbye goes out through the relay first)
       return;
     }
     this.stop();
   }
   /** the host stops: friends are told, and go back to their own islands */
   private stop() {
-    this.stopPolling(); this.pending?.cancel(); this.pending = null; this.word = null;
+    const meet = this.meet; this.meet = null; this.word = null;
+    for (const c of this.callers.values()) if (!c.link && !c.relay) c.made?.cancel();
+    this.callers.clear();
     for (const l of this.links.values()) { l.onClose = () => {}; l.send({ t: "bye" }); setTimeout(() => l.close(), 300); }
+    setTimeout(() => meet?.close(), 800); // (goodbyes go through it)
     this.links.clear(); this.remotes.clear(); this.role = "off";
     this.host.game()?.net?.boats([]);
     this.say("Stopped. Your friends went home.");
@@ -460,15 +548,17 @@ export class Online {
       const t = d.lastChild as HTMLElement; t.append(el("b", "", name), el("small", "", sub));
       P.appendChild(d);
     };
-    if (!canConnect()) { p("This browser can't connect to other devices."); return; }
     if (this.role === "off" && !this.hostLink) {
       p("Play with friends on other phones, tablets and computers, on any Wi-Fi or mobile data. One of you hosts: friends join your island, and share your purse, bag, boats and home.");
       const word = el("input"); word.type = "text"; word.maxLength = 24; word.autocapitalize = "off"; word.autocomplete = "off"; word.spellcheck = false;
-      word.value = `${WORDS[Math.floor(Math.random() * WORDS.length)]}${10 + Math.floor(Math.random() * 90)}`;
+      const pick = () => WORDS[Math.floor(Math.random() * WORDS.length)]!;
+      word.value = this.typed.host ||= `${pick()}${pick()}${10 + Math.floor(Math.random() * 90)}`;
+      word.addEventListener("input", () => { this.typed.host = word.value; });
       word.setAttribute("aria-label", "Quick word");
       const h = el("div", "box"); h.append(el("b", "", "Host my island"), el("small", "", "Make up a quick word and tell it to your friends."), word, btn("Share this word", () => void this.share(word.value), "go"));
       const jw = el("input"); jw.type = "text"; jw.maxLength = 24; jw.autocapitalize = "off"; jw.autocomplete = "off"; jw.spellcheck = false; jw.placeholder = "Your friend's word"; jw.setAttribute("aria-label", "Your friend's word");
-      const j = el("div", "box"); j.append(el("b", "", "Join a friend"), el("small", "", "Your own game is kept safe and comes back when you leave."), jw, btn("Join", () => void this.joinWord(jw.value), "go"));
+      jw.value = this.typed.join; jw.addEventListener("input", () => { this.typed.join = jw.value; });
+      const j = el("div", "box"); j.append(el("b", "", "Join a friend"), el("small", "", "Your own game is kept safe and comes back when you leave."), jw, this.quitJoin ? btn("Stop trying", () => { this.quitJoin?.(); this.say(""); }) : btn("Join", () => void this.joinWord(jw.value), "go"));
       P.append(h, j);
     } else {
       const you = this.myName() || "You";
@@ -477,6 +567,7 @@ export class Online {
       if (this.role === "host") { if (this.word) p(`Quick word: ${this.word} · ${MAX_ONLINE - 1 - this.links.size} more can join`, "word"); P.appendChild(btn("Stop playing online", () => this.stop())); }
       else P.appendChild(btn("Leave and go home", () => this.leave()));
     }
+    if (this.role === "guest" && this.through) p(`Connected ${this.through}.`, "word");
     if (this.status) p(this.status, "status");
   }
 }
@@ -485,22 +576,12 @@ export class Online {
 let freshWorld: (() => void) | null = null;
 export const setFreshWorld = (f: () => void) => { freshWorld = f; };
 
-const NO_PATH = "Some networks (school or work Wi-Fi, a few phone hotspots) block game connections. Ask your friend to press Share again, then Join, or try another network.";
-const why = (e: unknown) => {
-  const text = e instanceof Error ? e.message : String(e);
-  return /fetch|network|load failed/i.test(text) ? "no connection to the relay. Are you online?" : text;
-};
-/** runs `check` every few seconds until it returns true or is stopped (siege-party/src/ui/lobby.ts) */
-function poll(check: () => Promise<boolean>) {
-  let stopped = false, busy = false;
-  const timer = setInterval(async () => {
-    if (busy || stopped) return;
-    busy = true;
-    try { if (await check()) clearInterval(timer); } catch { /* try again next time */ }
-    busy = false;
-  }, 2500);
-  return () => { stopped = true; clearInterval(timer); };
-}
+/** the host: a friend who knocked. `code` the invite made for them, `link` a direct link, `relay` one through the services */
+type Caller = { code: Promise<string> | null; made: Awaited<ReturnType<typeof invite>> | null; link: Link | null; relay: ReturnType<typeof relayLink> | null; answered: boolean };
+
+const offline = () => navigator.onLine === false ? "This device is offline: turn on Wi-Fi or mobile data."
+  : "Can't reach any meeting service from this network. It may block games: try mobile data instead of Wi-Fi, or the other way round.";
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const CSS = `
 #online{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,94vw);max-height:86vh;overflow:auto;z-index:30;display:none;color:#fff;font:14px/1.35 system-ui,sans-serif;padding:0 14px 12px;border-radius:18px;box-sizing:border-box}

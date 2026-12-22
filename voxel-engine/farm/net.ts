@@ -1,13 +1,10 @@
 /**
- * Direct device-to-device connections (WebRTC), set up the same way as in Siege Party (siege-party/src/ui/net.ts).
- * Two devices swap an invite code and a reply code, either by copy and paste (works with
- * no internet when both are on one network) or through a quick word that both type,
- * which uses the free public relay ntfy.sh only to pass the two codes across.
+ * Direct device-to-device connections (WebRTC), as in Siege Party (siege-party/src/ui/net.ts). The two connection
+ * codes are passed across by farm/meet.ts.
  *
- * Across the internet (different Wi-Fi, mobile data) each device first asks public STUN
- * servers how it looks from outside, so the two can usually reach each other directly. When
- * a network won't allow that (some phone carriers, school or work Wi-Fi), the game's
- * messages go through Metered's free Open Relay TURN server instead.
+ * Across the internet (different Wi-Fi, mobile data) each device first asks public STUN servers how it looks from
+ * outside, so the two can usually reach each other directly, or through Metered's free Open Relay TURN server. When
+ * neither works, farm/online.ts sends the game through the message services instead (farm/meet.ts `relayLink`).
  */
 export type Link = {
   send: (msg: unknown) => void;
@@ -85,7 +82,7 @@ export async function unpackCode(kind: "offer" | "answer", code: string): Promis
 function gathered(pc: RTCPeerConnection) {
   return new Promise<void>((done) => {
     if (pc.iceGatheringState === "complete") return done();
-    const timer = setTimeout(done, 5000);
+    const timer = setTimeout(done, 2500);
     pc.addEventListener("icegatheringstatechange", () => {
       if (pc.iceGatheringState === "complete") {
         clearTimeout(timer);
@@ -159,6 +156,9 @@ function watchFail(pc: RTCPeerConnection, onFail?: () => void) {
   });
 }
 
+/** The kinds of path this device found for itself ("host" = its own network, "srflx" = seen from outside, "relay" = TURN). */
+const paths = (pc: RTCPeerConnection) => [...new Set([...(pc.localDescription?.sdp ?? "").matchAll(/ typ (\w+)/g)].map((m) => m[1]!))].join("+") || "none";
+
 /** Host side: an invite code, then the friend's reply code completes the connection. */
 export async function invite(internet: boolean, onLink: (link: Link) => void, onFail?: () => void) {
   const pc = new RTCPeerConnection({ iceServers: await iceServers(internet) });
@@ -170,6 +170,7 @@ export async function invite(internet: boolean, onLink: (link: Link) => void, on
   return {
     code: await packCode("offer", pc.localDescription!.sdp),
     accept: async (reply: string) => pc.setRemoteDescription({ type: "answer", sdp: await unpackCode("answer", reply) }),
+    paths: paths(pc),
     cancel: () => pc.close(),
   };
 }
@@ -187,34 +188,5 @@ export async function join(code: string, internet: boolean, onLink: (link: Link)
   await pc.setRemoteDescription({ type: "offer", sdp });
   await pc.setLocalDescription(await pc.createAnswer());
   await gathered(pc);
-  return { reply: await packCode("answer", pc.localDescription!.sdp), cancel: () => pc.close() };
-}
-
-const RELAY = "https://ntfy.sh/";
-
-export function topicFor(word: string) {
-  const w = word.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24);
-  return w.length >= 4 ? `wild-island-${w}` : null;
-}
-
-export async function relayPost(topic: string, title: "offer" | "answer", body: string): Promise<{ time?: number }> {
-  if (body.length > 3900) throw new Error("the code is too long for a quick word; use the long code instead");
-  const r = await fetch(RELAY + topic, { method: "POST", body, headers: { Title: title } });
-  if (!r.ok) throw new Error(`the relay answered ${r.status}`);
-  return r.json();
-}
-
-export async function relayRead(topic: string, title: "offer" | "answer"): Promise<{ time: number; message: string }[]> {
-  const r = await fetch(`${RELAY}${topic}/json?poll=1&since=10m`);
-  if (!r.ok) throw new Error(`the relay answered ${r.status}`);
-  const out: { time: number; message: string }[] = [];
-  for (const line of (await r.text()).split("\n")) {
-    try {
-      const m = JSON.parse(line);
-      if (m.event === "message" && m.title === title) out.push(m);
-    } catch {
-      /* blank line */
-    }
-  }
-  return out;
+  return { reply: await packCode("answer", pc.localDescription!.sdp), paths: paths(pc), cancel: () => pc.close() };
 }
