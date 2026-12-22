@@ -365,7 +365,7 @@ export class Online {
       }));
       const posted = await relayPost(topic, "offer", made.code);
       if (this.pending !== made) return;
-      this.say(`Ready! Your friends open the island game, ☰ ▸ 🌐 Play online, and type "${this.word}".`);
+      this.say(`Ready! Your friends open Fair Shores, ☰ ▸ 🌐 Play online, and type "${this.word}".`);
       this.stopPolling = poll(async () => {
         const reply = (await relayRead(topic, "answer")).filter((a) => a.time >= (posted.time ?? 0)).pop();
         if (!reply || this.pending !== made) return false;

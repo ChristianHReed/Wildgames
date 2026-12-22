@@ -13,10 +13,10 @@ const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const only = process.argv[2];   // "app" or "lib" builds just that one
 
 if (only !== "lib") {
-  // one page per scene, all from the same viewer and page: the farm (index.html) and the island (island/index.html)
+  // one page per scene (`name` is the game's name over the loading screen), all from the same viewer and page: the farm (index.html) and the island (island/index.html)
   const pages = [
     { entry: "farm/app.ts", out: "index.html", title: "Voxel engine: farm test" },
-    { entry: "island/app.ts", out: "island/index.html", title: "Voxel engine: island town" },
+    { entry: "island/app.ts", out: "island/index.html", title: "Fair Shores", name: "Fair Shores" },
   ];
   // the rowing loading screen: its own small script ahead of the app, so it shows (and rows) while the app loads and builds
   const loader = (await build({ entryPoints: [here("farm/loader.ts")], bundle: true, format: "iife", minify: true, target: "es2020", write: false }))
@@ -24,7 +24,7 @@ if (only !== "lib") {
   for (const p of pages) {
     const out = await build({ entryPoints: [here(p.entry)], bundle: true, format: "iife", minify: true, target: "es2020", write: false });
     const js = out.outputFiles[0].text.replaceAll("</script", "<\\/script");
-    const html = readFileSync(here("farm/page.html"), "utf8").replace(/<title>.*?<\/title>/, () => `<title>${p.title}</title>`).replace("/*LOADER*/", () => loader).replace("/*APP*/", () => js);
+    const html = readFileSync(here("farm/page.html"), "utf8").replace(/<title>.*?<\/title>/, () => `<title>${p.title}</title>`).replace("data-name=\"\"", () => `data-name="${p.name ?? ""}"`).replace("/*LOADER*/", () => loader).replace("/*APP*/", () => js);
     writeFileSync(here(p.out), html);
     console.log(`wrote ${p.out}`);
   }

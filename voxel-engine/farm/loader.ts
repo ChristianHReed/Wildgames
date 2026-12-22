@@ -111,6 +111,7 @@ const strokeFrames = () => {
 
 // ── building it ──
 const px = Math.max(3, Math.min(8, Math.floor(Math.min(innerWidth / 72, innerHeight / 60))));
+const NAME = Math.max(30, Math.min(64, 9 * px)); // the game's name, in screen pixels
 /** a part: a box at `at` (its pivot) holding its picture, and any child parts */
 const part = (at: [number, number], rects: Rect[], cls = "") => {
   const el = document.createElement("div");
@@ -156,6 +157,8 @@ const css = (f: ReturnType<typeof strokeFrames>) => `
 #loader .lr-oar{animation:lr-oar ${PERIOD}s linear infinite}
 #loader .lr-isle{animation:lr-drift ${PERIOD * 12}s linear infinite}
 #loader .lr-text{position:absolute;left:0;right:0;text-align:center;padding:0 16px;color:#fffbea;text-shadow:0 1px 2px #0006}
+#loader .lr-name{position:absolute;left:0;right:0;text-align:center;padding:0 16px;font:700 ${NAME}px/1.1 Georgia,"Times New Roman",serif;color:#3b2f25;text-shadow:0 1px 0 #fff8}
+#loader .lr-name.low{color:#fffbea;text-shadow:0 1px 2px #0006}
 #loader .lr-text i{display:inline-block;width:1.2em;text-align:left;font-style:normal}
 #loader .lr-text i:after{content:"";animation:lr-dots 1.6s steps(4) infinite}
 @keyframes lr-dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
@@ -199,6 +202,15 @@ function make() {
   const text = document.createElement("div"); text.className = "lr-text"; text.style.top = `${top + (H + 4) * px}px`;
   text.innerHTML = `<span id="loader-text">${root.dataset.text || "Rowing out"}</span><i></i>`;
   root.append(back, stage, front, text);
+  // the game's name in the sky (a page without one, such as the farm test, shows none)
+  if (root.dataset.name) {
+    const name = document.createElement("div"); name.className = "lr-name"; name.textContent = root.dataset.name;
+    // over the man's hat; a phone held sideways has no sky to spare, so there it goes in the sea under the text
+    const y = Math.max(8, Math.round(top * 0.5)), low = y + NAME > top + 7 * px;
+    name.classList.toggle("low", low);
+    name.style.top = low ? `${top + (H + 4) * px + 34}px` : `max(calc(8px + env(safe-area-inset-top,0px)),${y}px)`;
+    root.appendChild(name);
+  }
   root.style.display = "block";
 }
 make();
