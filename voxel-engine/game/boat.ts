@@ -1,11 +1,11 @@
 /**
  * Boats you can take out: the rowboat you launch from the beach, every boat moored in the harbours, and the ships
- * you buy. Each is built from its own plan (game/hulls.ts: a Norwegian church boat, a Dutch pilot jol, a cog, an
- * 18th-century merchant ship) and drawn by the game as a moving mesh.
+ * you buy. Each is built from its own plan (game/hulls.ts: a Norwegian church boat, a Dutch pilot jol, a cog, a
+ * three-masted xebec) and drawn by the game as a moving mesh.
  *
  * Handling grows with the boat:
  *  - Rowing (`rig` "oars"): the move stick pulls on the oars (up: forward, down: back water) and turns the boat.
- *  - Sailing ("dinghy": the jol's gaff main and jib; "sail": the cog's and the merchant's square sails): left/right
+ *  - Sailing ("dinghy": the jol's gaff main and jib; "sail": the cog's square sail and the merchant's three lateens): left/right
  *    is the helm, up/down hauls the sheets in or eases them out (`trim`: the sail's angle off the centreline). The
  *    sails only drive when they are set (`set`: furled, reefed or full) and trimmed to the wind: too far out and they
  *    luff and flap, too far in and they stall. Into the wind (`upwind`) she still makes way, but slowly (BEAT of her
@@ -46,6 +46,8 @@ const SPAR = hex("#8a6440"), SPAR_B = hex("#6e4f33"), ROPE = hex("#8f7c5a"), OAR
 const sstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** how much of her top speed a boat makes straight into the wind */
 const BEAT = 0.26;
+/** how far under a ship's deck its own walls begin (inside the deck's thickness: the hold's narrower ones are below) */
+const DECK_LIP = 0.08;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** the wind over the sea: the way it blows toward (unit, level) and how strong (0..1) */
@@ -157,8 +159,8 @@ export class Boat {
   private cargoMesh: number[] | null = null;
   /** the wind in her own frame (toward which it blows), for the pennant */
   private windL: [number, number] = [-1, 0];
-  /** the walls' inside half width along her (sampled) */
-  private walls: Float32Array;
+  /** the walls' inside half width along her (sampled): in the hold (or the whole open boat), and over a ship's deck */
+  private walls: Float32Array; private upper: Float32Array;
   /**
    * The gangplank, run out while she lies still beside a quay or a pier (game.ts calls `gangway`): in her own frame,
    * across from the gangway port's sill on side sg (±z) at x, from z0 (her side) at height y0 to z1 on the quay at y1
@@ -174,7 +176,8 @@ export class Boat {
     this.decked = f.deck !== null; this.capacity = s.crates ?? 0; this.deckCap = s.deckCrates ?? 0;
     this.deckY = (f.deck ?? f.floor) * this.g;
     this.built = this.build();
-    this.walls = this.wallTable();
+    this.walls = this.wallTable(f.floor);
+    this.upper = f.deck === null ? this.walls : this.wallTable(f.deck - DECK_LIP);
     this.rollers = s.beached ? [-1.3, 0.1, 1.5] : null;
     this.afloat = !s.beached;
     this.y = scene.waterY;
@@ -236,28 +239,28 @@ export class Boat {
   }
   get sails() { return this.rig !== "oars"; }
   /** the masthead (her frame), for the anchor light */
-  private get masthead(): V3 { const m = this.form.masts[this.form.masts.length - 1]; return m ? [m.x * this.g, m.top * this.g, 0] : [-this.LH + 0.06, 1, 0]; }
+  private get masthead(): V3 { const m = this.form.masts[this.form.masts.length - 1]; return m ? [(m.x + (m.lean ?? 0)) * this.g, m.top * this.g, 0] : [-this.LH + 0.06, 1, 0]; }
 
   /** the hull's inside half width at height ly (the boat's frame) */
   inner(lx: number, ly: number) { return innerAt(this.form, lx / this.g, ly / this.g) * this.g; }
   /** the outside half width */
   half(lx: number, ly: number) { return halfAt(this.form, lx / this.g, ly / this.g) * this.g; }
-  /** the upright walls' inside half width along her, from the floor to a metre over the highest place you stand */
-  private wallTable() {
+  /** the upright walls' inside half width along her, from a height to a metre over the highest place you stand */
+  private wallTable(from: number) {
     const f = this.form, n = 160, t = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const x = -f.L - 1 + ((2 * f.L + 2) * i) / (n - 1), top = Math.min(this.built.stand(x * this.g) / this.g + 1.2, sheerAt(f, x / f.L) - 0.02);
       let w = Infinity;
-      for (let y = f.floor + 0.05; y <= top; y += 0.15) w = Math.min(w, innerAt(f, x, y));
+      for (let y = from + 0.05; y <= top; y += 0.15) w = Math.min(w, innerAt(f, x, y));
       t[i] = isFinite(w) ? Math.max(0, w - 0.05) : 0;
     }
     return t;
   }
-  private wallAt(fx: number) {
-    const f = this.form, n = this.walls.length, i = ((fx + f.L + 1) / (2 * f.L + 2)) * (n - 1);
+  private wallAt(fx: number, fy: number) {
+    const f = this.form, walls = f.deck !== null && fy > f.deck - DECK_LIP ? this.upper : this.walls, n = walls.length, i = ((fx + f.L + 1) / (2 * f.L + 2)) * (n - 1);
     if (i < 0 || i > n - 1) return 0;
     const a = Math.floor(i), b = Math.min(n - 1, a + 1), w = i - a;
-    return this.walls[a]! * (1 - w) + this.walls[b]! * w;
+    return walls[a]! * (1 - w) + walls[b]! * w;
   }
   /**
    * Is a world point inside the boat's solid parts: the hull below its floor, its sides (up to a rail a metre above
@@ -276,7 +279,7 @@ export class Boat {
     if (fy < -f.keel - 0.08) return null;
     const out = halfAt(f, fx, Math.min(fy, sheerAt(f, clamp(fx / f.L, -1, 1)))) + 0.03;
     if (out <= 0.03 || Math.abs(fz) > out) return null;
-    const inside = this.wallAt(fx), u = clamp(fx / f.L, -1, 1);
+    const inside = this.wallAt(fx, fy), u = clamp(fx / f.L, -1, 1);
     if (Math.abs(fz) > inside || inside < 0.22) { // the sides, the stem and stern
       const port = this.built.port;
       // the gangway port: open above its sill on the side the gangplank is out (a gate shuts it otherwise)
@@ -468,7 +471,7 @@ export class Boat {
 
   // ── the rig's controls ──
   /** a fore-and-aft rig (gaff or lateen), not a square one */
-  private get foreAft() { return this.form.rig === "gaff" || this.form.rig === "lateen"; }
+  private get foreAft() { return this.form.rig !== "square"; }
   /** the sail's trim range: a square sail's yard can only be braced so far round */
   get trimRange(): [number, number] { return this.foreAft ? [0.08, 1.45] : [0.6, Math.PI / 2]; }
   /** set more sail (or reef, or furl): one step up or down */
@@ -638,7 +641,7 @@ export class Boat {
     const ax = (lx: number, ly: number, lz: number) => { const p = this.world(sx + lx, oy + ly, sz + lz); return [p[0]! - O[0]!, p[1]! - O[1]!, p[2]! - O[2]!]; };
     // the sitter's x is the boat's +z, their y its y, their z its −x
     const toMe = (bx: number, by: number, bz: number): [number, number, number] => [bz - sz, by - oy, -(bx - sx)];
-    const bench = (this.form.id === "rowboat" ? 0.23 * k : (this.decked ? this.deckY : this.form.floor * g) + h.bench * g);
+    const bench = (this.form.id === "rowboat" ? 0.23 * k : this.decked ? oy + h.bench * g : (this.form.floor + h.bench) * g); // (a ship's helm may be on a raised deck)
     let hand: [number, number, number];
     if (this.foreAft) { const L = 1.05 * g; hand = toMe(h.hand[0] * g + L * Math.cos(tiller), h.hand[1] * g, L * Math.sin(tiller)); }
     else if (h.wheel) hand = toMe(h.hand[0] * g, h.hand[1] * g + 0.2 * Math.sin(tiller), 0.25 + 0.2 * Math.cos(tiller));
@@ -730,7 +733,7 @@ export class Boat {
         sheet(6, 6, P, (i, j) => (emblemAt(look.emblem, i, 5 - j, 6, 6) ? emb : cloth[look.sail === "stripes" ? j % 2 : i % 3 === 2 ? 1 : 0]!));
         rod(tr, clew, [-this.LH + 0.3, (this.form.floor + 0.8) * g, 0], 0.01, ROPE); // the mainsheet
       } else if (sp.kind === "lateen") { // (the yard turns about the mast: its peak goes to leeward, its fore end to windward)
-        const mx = sp.x * g, at = (q: readonly [number, number]): V3 => { const d = (sp.x - q[0]) * g; return [mx + cx * d, q[1] * g, cz * d]; };
+        const mx = sp.x * g, mast = this.form.masts.reduce((a, m) => (Math.abs(m.x - sp.x) < Math.abs(a.x - sp.x) ? m : a)), at = (q: readonly [number, number]): V3 => { const d = (sp.x - q[0]) * g; return [mx + cx * d, q[1] * g, cz * d]; };
         // the yard lies on the mast's lee side
         const F = at(sp.fore), K = at(sp.peak), T = at(sp.tack), C2 = at(sp.clew), off = 0.12 * g;
         for (const q of [F, K, T, C2]) { q[0] += nx * off; q[2] += nz * off; }
@@ -738,8 +741,8 @@ export class Boat {
         tr.tube(Y(-0.05), Y(0.45), 0.065 * g, 0.06 * g, 6, SPAR); tr.tube(Y(0.45), Y(1.05), 0.06 * g, 0.032 * g, 6, SPAR);
         const sling = Y((sp.fore[0] - sp.x) / (sp.fore[0] - sp.peak[0]));
         tr.cylinder("y", mx + nx * off * 0.5, sling[1], nz * off * 0.5, 0.13 * g, 0.12 * g, 6, ROPE); // (the parrel holding it to the mast)
-        rod(tr, sling, [mx, (this.form.masts[this.form.masts.length - 1]!.top - 0.35) * g, 0], 0.012, ROPE); // the halyard
-        const quarter: V3 = [-this.LH * 1.02, 1.95 * g, 0];
+        rod(tr, sling, [(mast.x + (mast.lean ?? 0)) * g, (mast.top - 0.35) * g, 0], 0.012, ROPE); // the halyard
+        const lee = (p: V3): V3 => [p[0] * g, p[1] * g, sd * p[2] * g], quarter: V3 = sp.vang ? lee(sp.vang) : [-this.LH * 1.02, 1.95 * g, 0];
         rod(tr, Y(0.98), quarter, 0.011, ROPE); // the vang from the yard's peak to the stern
         if (set < 0.04) { // furled along the yard, tied every so often
           const L = (u: number): V3 => { const p = Y(u); return [p[0], p[1] - 0.13 * g, p[2]]; };
@@ -754,9 +757,9 @@ export class Boat {
           const hollow = -0.3 * g * u * Math.sin(Math.PI * v), sag = -0.14 * g * v * Math.sin(Math.PI * u); // (the leech cut hollow, the foot round)
           return [hi[0] + (lo[0] - hi[0]) * w + nx * b + cx * hollow, hi[1] - 0.05 * g + (lo[1] - hi[1]) * w + sag, hi[2] + (lo[2] - hi[2]) * w + nz * b + cz * hollow];
         };
-        sheet(9, 6, P, (i, j) => (emblemAt(look.emblem, 8 - i, j, 9, 6) ? emb : cloth[look.sail === "stripes" || !look.sail ? i % 2 : i % 3 === 2 ? 1 : 0]!));
-        rod(tr, P(1, 1), [-this.LH * 0.93, 2.02 * g, sd * 0.9 * g], 0.012, ROPE); // the sheet, back to the quarter
-        rod(tr, P(0, 1), [T[0] + 0.1 * g, (sheerAt(this.form, sp.tack[0] / this.form.L) + 0.02) * g, T[2] * 0.8], 0.012, ROPE); // the tack line
+        sheet(9, 6, P, (i, j) => (!sp.off && emblemAt(look.emblem, 8 - i, j, 9, 6) ? emb : cloth[look.sail === "stripes" || !look.sail ? i % 2 : i % 3 === 2 ? 1 : 0]!));
+        rod(tr, P(1, 1), sp.sheet ? lee(sp.sheet) : [-this.LH * 0.93, 2.02 * g, sd * 0.9 * g], 0.012, ROPE); // the sheet, back to the quarter
+        rod(tr, P(0, 1), sp.lead ? [sp.lead[0] * g, sp.lead[1] * g, 0] : [T[0] + 0.1 * g, (sheerAt(this.form, sp.tack[0] / this.form.L) + 0.02) * g, T[2] * 0.8], 0.012, ROPE); // the tack line
       } else { // the jib on the forestay, its clew to leeward
         const cloth = sp.own && !look.sail ? SAILS.linen : SAILS[look.sail ?? "linen"]!;
         const T: V3 = [sp.tack[0] * g, sp.tack[1] * g, 0], Hd: V3 = [sp.head[0] * g, sp.head[1] * g, 0];
