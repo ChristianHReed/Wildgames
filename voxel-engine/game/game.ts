@@ -32,7 +32,7 @@ import { buzz } from "./haptics";
 import type { Layout, Extra, ExtraCtx } from "./layout";
 export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
-import { classOf, specOf, CREW_FEE, type BoatClass } from "./fleet";
+import { classOf, specOf, CREW_FEE, type BoatClass, FLEET, DOCKS, dockLevel, docksOwed, TRADE_IN } from "./fleet";
 import { priceAt, priceOf, crateValue, crateKind, CRATE_FILL, PRESERVED } from "./economy";
 import { Property, DEEDS, marketStall, STALL_BOXES, type Deed } from "./property";
 import { Estate } from "./estate";
@@ -99,8 +99,8 @@ export function withGame(scene: Scene, layout: Layout): Scene {
 /** the layers the game draws: what changes slowly, and what moves every frame */
 /** what each level of the home island adds, told when you reach it (game/estate.ts) */
 const ESTATE_NEWS: Record<number, string> = {
-  2: "The kitchen gets walls and a tiled roof, a new garden plot is fenced, a store shed goes up and a skiff ties up at the jetty's new pier head.",
-  3: "A scullery with a second oven and a big copper, a wheat plot, a stone granary, a crane on the jetty and a fishing boat moored there.",
+  2: "The kitchen gets walls and a tiled roof, a new garden plot is fenced, a store shed goes up and a skiff ties up at your pier.",
+  3: "A scullery with a second oven and a big copper, a wheat plot, a stone granary and a fishing boat moored at your pier.",
   4: "A canning hall with a boiler and a canning line, a cannery on the shore, a stone quay with a crane, a fifth plot and a trading cog alongside.",
 };
 const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_STORES = 6, L_OLIVES = 7, L_HOME = 8, L_CREW = 9, L_POTS = 10, L_COMB = 11, L_YARD = 12, L_NIGHT = 13, L_EXTRA = 14;
@@ -149,7 +149,7 @@ class CozyGame implements Game {
   private scanT = 0; private saveT = 0;
   /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
   private rowPh = 0; private rowPull = 0; private tillerA = 0;
-  private panel: { kind: "sky" } | { kind: "bag" } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "market"; tab: "sell" | "shop" | "decor" | "up" | "crew" } | { kind: "path" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
+  private panel: { kind: "sky" } | { kind: "bag" } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "market"; tab: "sell" | "shop" | "decor" | "boats" | "up" | "crew" } | { kind: "path" } | { kind: "boats" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
     | { kind: "decor" } | { kind: "pick"; slot: string } | { kind: "wright"; boat: string; section: WrightSection | null } | { kind: "collection" } | { kind: "fair" } | { kind: "standings" } | { kind: "saves"; tab: "save" | "load" } | null = null;
   /** the purse, and your ship (one at a time, besides the rowboat: a bigger one takes the smaller in part exchange) */
   private coins = 0;
@@ -261,6 +261,7 @@ class CozyGame implements Game {
       specOf: (b) => b.spec, ship: () => self.ship,
       say: (t, secs) => self.hud.say(t, secs), save: () => self.save(),
       recall: (at) => self.recallBoats(at),
+      boats: () => self.open(self.panel?.kind === "boats" ? null : { kind: "boats" }),
       coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }),
       pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
     };
@@ -326,6 +327,8 @@ class CozyGame implements Game {
       if (came.ship) { if (this.ship) this.boats = this.boats.filter((o) => o !== this.ship); this.ship = b; }
       this.boats.push(b); this.boat = b; this.seated = true; this.moored.clear();
     }
+    // home without your ship (rowed, or by the ferry): she has been brought round, and lies at your dock
+    const brought = this.property && !this.ship ? this.fetchShip() : null;
     this.tour = new Tour(this.tourWorld(scene, layout));
     if (came) this.tour.event("landfall");
     if (wake) { // carried here by the ferryman: come round at your door
@@ -341,6 +344,7 @@ class CozyGame implements Game {
     this.hud.menu([
       { label: "🔨 Build mode", go: () => { this.open(null); this.build.enter(); } },
       { label: "🏝 Island upgrades", go: () => this.open({ kind: "path" }) },
+      { label: "⛵ Boats & dock", go: () => this.open({ kind: "boats" }) },
       { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
       { label: "🐚 Collection", go: () => this.open({ kind: "collection" }) },
       { label: "🧑 My character", go: () => { this.open(null); void openCreator({ first: false }); } },
@@ -353,6 +357,7 @@ class CozyGame implements Game {
       { label: "🔄 Start a new game", go: () => this.startOver(), warn: true },
     ]);
     if (!this.tour.on && !document.getElementById("t-ask")) this.hud.say("Push the boat out, fish, pick, cook ✨", 3);
+    if (brought) this.hud.say(`${brought.icon} Your ${brought.name.toLowerCase()} has been brought round to your dock`, 4);
   }
 
   /** what the tour looks at */
@@ -391,6 +396,10 @@ class CozyGame implements Game {
     try {
       const s = JSON.parse(localStorage.getItem(SAVE) ?? "null");
       if (s) {
+        if (!s.dock) { // (a save from before docks were sold apart: the dock that stood there, and the one your ship lies at, are yours)
+          s.dock = 1; s.deeds = [...new Set([...(s.deeds ?? []), ...docksOwed(new Set(s.deeds ?? []), s.ship?.id)])];
+          localStorage.setItem(SAVE, JSON.stringify(s));
+        }
         Object.assign(this.h.inventory, s.bag ?? {}); this.hunger = s.hunger ?? 80; this.h.showInventory();
         this.coins = s.coins ?? 0;
         this.rod = rodTier(s.rod);
@@ -513,7 +522,7 @@ class CozyGame implements Game {
     ];
     try {
       localStorage.setItem(SAVE, JSON.stringify({
-        bag: this.h.inventory, hunger: this.hunger, coins: this.coins, rod: RODS[this.rod]!.id,
+        dock: 1, bag: this.h.inventory, hunger: this.hunger, coins: this.coins, rod: RODS[this.rod]!.id,
         clock: this.time, kit: this.kit.save(), ages: this.ages,
         clothes: [...this.clothes], weather: this.wx.save(),
         decor: this.decor.save(), fest: { entry: this.entry, year: this.festYear }, rested: this.restedUntil,
@@ -537,6 +546,20 @@ class CozyGame implements Game {
     this.ship = new Boat(this.scene, { ...specOf(c, at), look: this.looks[c.id] });
     this.boats.push(this.ship); this.moored.clear(); // (the moored boats' mesh is made again)
   }
+  /** your ship, moored at another island by the save, brought here to the berth with her cargo and her hands (null: she
+   * isn't anywhere else). A ship you bought and then rowed home without used to stay behind at the island that sold her */
+  private fetchShip(): BoatClass | null {
+    if (this.ship || !this.layout.berth) return null;
+    let sv: { id?: string; hold?: Cargo[]; deck?: Cargo[]; crew?: number } | null = null;
+    try { sv = JSON.parse(localStorage.getItem(SAVE) ?? "null")?.ship ?? null; } catch { /* a fresh start */ }
+    const c = classOf(sv?.id);
+    if (!c || c.id === "rowboat") return null;
+    this.newShip(c, berthFor(this.layout.berth, FORMS[c.id as HullId]));
+    for (const h of sv!.hold ?? []) this.ship!.stow(h, "hold");
+    for (const h of sv!.deck ?? []) this.ship!.stow(h, "deck");
+    this.ship!.crew = sv!.crew ?? 0;
+    return c;
+  }
   /** a ship left where the dock now stands (or aground, or through another boat) goes to her berth, and you with her */
   private clearShip() {
     const sh = this.ship, at = this.layout.berth, p = this.who;
@@ -549,8 +572,9 @@ class CozyGame implements Game {
   }
   /** what stops a boat and what you can step out onto: the world, and the dock your home has grown */
   private shore = { solid: (x: number, y: number, z: number) => this.h.world.solid(x, y, z) || !!this.property?.estate?.dockAt(x, y, z) };
-  /** Recall station: return owned boats to this island's berth. */
+  /** Recall station: return owned boats to this island's berth, your ship from wherever she lies. */
   private recallBoats(at: Berth) {
+    this.fetchShip();
     if (this.ship) this.ship.recall(berthFor(at, this.ship.form));
     this.boats[0]!.home(); // (the rowboat goes back up its beach, out of the ship's way)
     this.moored.clear();
@@ -726,8 +750,8 @@ class CozyGame implements Game {
     const mk = this.layout.market;
     if (this.panel?.kind === "market" && mk && Math.hypot(mk.x - p.x, mk.z - p.z) > 5) this.open(null);
     // the upgrade path's Buy buttons work where you stand: redraw it when you come to (or leave) your house or a market
-    if (this.panel?.kind === "path" || (this.panel?.kind === "market" && this.panel.tab === "up")) {
-      const w = this.where(), k = `${w.home}${w.market}`;
+    if (this.panel?.kind === "path" || this.panel?.kind === "boats" || (this.panel?.kind === "market" && this.panel.tab === "up")) {
+      const w = this.where(), k = `${w.home}${w.market}${w.boats}`;
       if (k !== this.whereWas) { this.whereWas = k; this.refreshPanel(); }
     }
     if (this.panel?.kind === "talk" && Math.hypot(this.panel.who.x - p.x, this.panel.who.z - p.z) > 4.5) this.open(null); // walked off mid-chat
@@ -1600,6 +1624,7 @@ class CozyGame implements Game {
     if (p.kind === "standings") { this.standingsPanel(); return; }
     if (p.kind === "saves") { this.savesPanel(p.tab); return; }
     if (p.kind === "wright") { this.wrightPanel(p); return; }
+    if (p.kind === "boats") { this.hud.panel(`⛵ Boats & dock · 🪙 ${Math.floor(this.coins)}`, this.boatRows()); return; }
     if (p.kind === "path") { this.hud.path("🏝 Island upgrades", this.pathView()); this.tour.event("path"); return; }
     if (p.kind === "box") {
       const b = p.box, H = HOLDS[b.kind], rows: { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void }[] = [];
@@ -1940,11 +1965,11 @@ class CozyGame implements Game {
     const sh = this.ship, m = this.layout.market;
     return sh && m && sh.afloat && Math.hypot(sh.x - m.x, sh.z - m.z) < 26 ? sh : null;
   }
-  private marketPanel(tab: "sell" | "shop" | "decor" | "up" | "crew") {
+  private marketPanel(tab: "sell" | "shop" | "decor" | "boats" | "up" | "crew") {
     const m = this.layout.market ?? null, bag = this.h.inventory, icons = this.h.icons;
     type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
     const rows: Row[] = [], go = (t: typeof tab) => () => this.open({ kind: "market", tab: t });
-    const tabs: [typeof tab, string, string][] = [["sell", "🪙", "Sell"], ["shop", "🧺", "Shop"], ["decor", "🖼️", "Home"], ["up", "🏝", "Upgrades"], ["crew", "🧑‍✈️", "Hands"]];
+    const tabs: [typeof tab, string, string][] = [["sell", "🪙", "Sell"], ["shop", "🧺", "Shop"], ["boats", "⛵", "Boats"], ["decor", "🖼️", "Home"], ["up", "🏝", "Upgrades"], ["crew", "🧑‍✈️", "Hands"]];
     const tabBar = tabs.map(([t, i, n]) => ({ label: `${i} ${n}`, on: t === tab, go: go(t) }));
     const refresh = () => this.refreshPanel();
     if (tab === "up") { this.tour.event("path"); this.hud.path(`🏪 ${m?.name ?? "Market"} · upgrades`, this.pathView(), tabBar); return; }
@@ -2012,6 +2037,8 @@ class CozyGame implements Game {
           btn: same ? "" : `Mount ${pr}`, ok: this.coins >= pr, go: () => { if (this.coins < pr) return; this.swapMount(sp.name, `fish:${sp.name}@${cm}`); this.pay(-pr); buzz([20, 40, 20]); this.hud.say(`${sp.icon} Your ${sp.name.toLowerCase()} is mounted! Put it up at home in 🔨 Build`, 2.6); refresh(); } });
       }
       if (!Object.keys(book).length) rows.push({ icon: "🎣", name: "Catch something worth mounting", sub: "Your best of each kind can be mounted here", btn: "", ok: false, go: () => {} });
+    } else if (tab === "boats") {
+      rows.push(...this.boatRows());
     } else if (tab === "crew") {
       const sh = this.ship, need = classOf(sh?.spec.id)?.crew ?? 0;
       rows.push({ icon: "🧑‍✈️", name: `Hire a hand · ${CREW_FEE} 🪙`, sub: sh ? `${sh.crew} aboard${need ? `, ${need} needed to sail her` : " · they hold her course while you walk the deck"}` : "You need a ship first",
@@ -2036,11 +2063,11 @@ class CozyGame implements Game {
   }
   /** standing at your house, or at a market */
   private where() {
-    const p = this.who, hm = this.layout.home, m = this.layout.market;
-    return {
-      home: !!this.property && !!hm && Math.hypot(hm.x - p.x, hm.z - p.z) < 9,
-      market: !!m && Math.hypot(m.x - p.x, m.z - p.z) < 5,
-    };
+    const p = this.who, hm = this.layout.home, m = this.layout.market, b = this.layout.berth, d = this.property ? this.layout.estate?.dock : undefined;
+    const home = !!this.property && !!hm && Math.hypot(hm.x - p.x, hm.z - p.z) < 9, market = !!m && Math.hypot(m.x - p.x, m.z - p.z) < 5;
+    // (your own dock: from the jetty's root out along the pier; any quay a ship berths at)
+    const dock = !!d && p.x > d.x0 - 12 && p.x < d.x1 + 5 && Math.abs(p.z - d.z) < 10;
+    return { home, market, dock, boats: !!b && (home || market || dock || Math.hypot(b.x - p.x, b.z - p.z) < 7) };
   }
   /** the coins' bar: how far to the next step; and a word when you can first afford it */
   private refreshGoal(quiet = false) {
@@ -2057,10 +2084,10 @@ class CozyGame implements Game {
       const here = !s.isle || s.isle === this.layout.isle;
       if (s.kind === "tool") return w.market && here ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyTool(s.id as ToolId) } : { btn: here ? "At market" : `At ${ISLE_NAME[s.isle!]}`, ok: false, go: () => {} };
       if (s.kind === "deed" && s.isle) return w.market && here ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyDeed(DEEDS.find((d) => d.id === s.id)!) } : { btn: `At ${ISLE_NAME[s.isle]}`, ok: false, go: () => {} };
-      if (s.kind === "deed") return w.home || w.market ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyDeed(DEEDS.find((d) => d.id === s.id)!) } : { btn: "At home", ok: false, go: () => {} };
+      if (s.kind === "deed") return w.home || w.market || (s.id.startsWith("dock") && w.boats) ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyDeed(DEEDS.find((d) => d.id === s.id)!) } : { btn: "At home", ok: false, go: () => {} };
       if (s.kind === "clothes") return w.market ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyClothes(s.id) } : { btn: "At market", ok: false, go: () => {} };
       if (s.kind === "rod") return w.market ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyRod(rodTier(s.id)) } : { btn: "At market", ok: false, go: () => {} };
-      if (s.kind === "boat") return w.market && this.layout.berth ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyBoat(classOf(s.id)!, cost) } : { btn: "At market", ok: false, go: () => {} };
+      if (s.kind === "boat") return w.boats ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyBoat(classOf(s.id)!, cost) } : { btn: "At a dock", ok: false, go: () => {} };
       const sh = this.ship;
       return w.market && sh?.spec.id === "merchant" ? { btn: `Hire ${CREW_FEE}`, ok: this.coins >= CREW_FEE, go: () => this.hire() } : { btn: "At market", ok: false, go: () => {} };
     };
@@ -2081,6 +2108,37 @@ class CozyGame implements Game {
       })),
     };
   }
+  /**
+   * The boat list: your dock and what it takes, then every boat from the smallest up. A boat too long for the dock you have
+   * can't be bought: her row says which dock she needs, and that dock's row stands over hers.
+   */
+  private boatRows() {
+    type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
+    const h = this.holdings(), w = this.where(), lvl = dockLevel(h.deeds), dock = DOCKS[lvl - 1]!, mine = classOf(h.ship ?? undefined), rows: Row[] = [], none = { btn: "", ok: false, go: () => {} };
+    const m = (n: number) => `${Math.round(n)} m`;
+    rows.push({ icon: "⚓", name: `Your dock: ${dock.name.toLowerCase()}`, sub: `Boats up to ${m(dock.fits)} long can lie here${w.boats ? "" : ". Buy at your dock, a harbour quay or a market"}`, ...none });
+    let shown = lvl;
+    for (const c of FLEET) {
+      const own = c.id === "rowboat" || mine?.id === c.id, behind = !own && !!mine && mine.price > c.price;
+      for (; shown < c.dock && !own && !behind; shown++) { // the docks between yours and the one she needs
+        const d = DOCKS[shown]!, deed = DEEDS.find((e) => e.id === d.id)!, locked = !!deed.needs && !h.deeds.has(deed.needs);
+        rows.push({ icon: deed.icon, name: `${d.name} · ${deed.price} 🪙`, sub: `Makes your dock take boats up to ${m(d.fits)}${locked ? `. First: ${DEEDS.find((e) => e.id === deed.needs)!.name.toLowerCase()}` : ""}`,
+          btn: locked ? "" : w.boats ? `Build ${deed.price}` : "At a dock", ok: !locked && w.boats && this.coins >= deed.price, go: () => this.buyDeed(deed) });
+      }
+      const name = `${c.name} · ${m(c.len)}`;
+      if (own) {
+        const away = c.id !== "rowboat" && !this.ship;
+        rows.push({ icon: c.icon, name, sub: c.id === "rowboat" ? "✓ Yours, on the beach" : away ? "✓ Yours, moored at another island" : "✓ Yours, moored at this island", btn: away && w.boats && this.layout.berth ? "Bring here" : "", ok: away,
+          go: () => { if (saves.visit.on || !this.fetchShip()) return; this.save(); buzz(15); this.hud.say(`⚓ Your ${c.name.toLowerCase()} is at the ${this.property ? "dock" : "quay"}`, 2.6); this.refreshPanel(); } });
+      } else if (behind) rows.push({ icon: c.icon, name, sub: `Behind you: you sail the ${mine!.name.toLowerCase()} now`, ...none });
+      else {
+        const cost = Math.max(0, c.price - (mine ? Math.round(mine.price * TRADE_IN) : 0)), fits = c.dock <= lvl;
+        rows.push({ icon: fits ? c.icon : "🔒", name, sub: `${fits ? "✓ Fits your dock" : `${cost} 🪙 · needs the ${DOCKS[c.dock - 1]!.name.toLowerCase()}`} · ${c.blurb}${cost < c.price ? ` · ${c.price - cost} 🪙 off for your ${mine!.name.toLowerCase()}` : ""}`,
+          btn: !fits ? "Dock too small" : w.boats ? `Buy ${cost}` : "At a dock", ok: fits && w.boats && this.coins >= cost, go: () => this.buyBoat(c, cost) });
+      }
+    }
+    return rows;
+  }
   /** buy land or a building: built at once if your home is on this island, else kept in the save for when you're back */
   private buyDeed(d: Deed) {
     if (this.hostBuys()) return;
@@ -2097,6 +2155,8 @@ class CozyGame implements Game {
       this.estateBoats(); this.clearShip();
       const now = pr.estate?.level ?? 0;
       if (now > was) news = ESTATE_NEWS[now] ?? "";
+      const dk = DOCKS.find((o) => o.id === d.id);
+      if (dk) news = `Boats up to ${dk.fits} m can lie at your dock now.`;
     }
     this.save();
     if (!pr) this.saveDeeds(owned);
@@ -2210,14 +2270,15 @@ class CozyGame implements Game {
   }
   private buyBoat(c: BoatClass, cost: number) {
     if (this.hostBuys()) return;
-    if (this.coins < cost || !this.layout.berth) return;
+    if (this.coins < cost || !this.layout.berth || dockLevel(this.deeds()) < c.dock) return; // (no room at home for her)
+    this.fetchShip(); // (your old ship may lie at another island: she's traded in, her cargo and hands go aboard the new one)
     const keep = this.ship ? [...this.ship.hold, ...this.ship.deckLoad] : [], crew = this.ship?.crew ?? 0;
     if (this.seated && this.boat === this.ship) { this.seated = false; this.boat = this.boats[0]!; }
     this.newShip(c, berthFor(this.layout.berth, FORMS[c.id as HullId]));
     for (const h of keep) this.ship!.stow(h);
     this.ship!.crew = c.id === "smack" ? 0 : crew;
     this.pay(-cost); buzz([20, 40, 20, 40]); this.tour.event("buy-boat");
-    this.hud.say(`${c.icon} The ${c.name.toLowerCase()} is yours! She's moored at the quay`, 2.6);
+    this.hud.say(`${c.icon} The ${c.name.toLowerCase()} is yours! ${this.property ? "She's moored at the end of your pier" : "She's at the quay here, or go home and she'll be at your dock"}`, 4);
     this.refreshPanel();
   }
 

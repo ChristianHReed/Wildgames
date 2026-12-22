@@ -73,7 +73,7 @@ export type Cargo = { kind: string; items: Record<string, number> };
 export function formOf(s: Pick<BoatSpec, "id" | "rig" | "scale">): HullForm {
   if (s.id && s.id in FORMS) return FORMS[s.id as HullId];
   if (s.rig === "oars") return FORMS.rowboat;
-  if (s.rig === "dinghy") return FORMS.smack;
+  if (s.rig === "dinghy") return FORMS.jol;
   return (s.scale ?? 1) > 2.1 ? FORMS.merchant : FORMS.cog;
 }
 /** the triangles of a 6-float mesh lying wholly below height y */
@@ -467,8 +467,10 @@ export class Boat {
   }
 
   // ── the rig's controls ──
+  /** a fore-and-aft rig (gaff or lateen), not a square one */
+  private get foreAft() { return this.form.rig === "gaff" || this.form.rig === "lateen"; }
   /** the sail's trim range: a square sail's yard can only be braced so far round */
-  get trimRange(): [number, number] { return this.form.rig === "gaff" ? [0.08, 1.45] : [0.6, Math.PI / 2]; }
+  get trimRange(): [number, number] { return this.foreAft ? [0.08, 1.45] : [0.6, Math.PI / 2]; }
   /** set more sail (or reef, or furl): one step up or down */
   setSail(dir: 1 | -1) {
     const i = SET_STEPS.findIndex((v) => Math.abs(v - this.setGoal) < 0.01), j = clamp((i < 0 ? 0 : i) + dir, 0, SET_STEPS.length - 1);
@@ -485,7 +487,7 @@ export class Boat {
   /** start bringing the anchor up (it takes a few seconds; the hands help) */
   weigh() { if (this.anchored) this.weighing = true; }
   /** how long weighing takes (s) */
-  get weighTime() { return this.form.id === "rowboat" ? 1.2 : this.form.id === "smack" ? 2.2 : (this.crew > 0 ? 3 : 5.5); }
+  get weighTime() { return this.form.id === "rowboat" ? 1.2 : !this.decked ? 2.2 : (this.crew > 0 ? 3 : 5.5); }
 
   /**
    * Steer it for a frame: `fwd` and `right` from the move stick (−1..1). Rowing: pull and turn. Sailing: haul the
@@ -524,7 +526,7 @@ export class Boat {
       this.eff = err > 0.13 ? Math.max(0, 1 - (err - 0.13) * 2.6) : err < -0.13 ? Math.max(0.2, 1 - (-err - 0.13) * 1.5) : 1;
       this.trimHint = this.set < 0.05 ? "" : err > 0.13 ? "luff" : err < -0.13 ? "stall" : "good";
       // a fore-and-aft rig points higher; a square rig runs best before the wind
-      const pt = f.point, drive = sstep(pt, pt + 0.55, off) * (f.rig === "gaff" ? 1 - 0.18 * sstep(2.3, Math.PI, off) : 0.92 + 0.08 * sstep(2.0, Math.PI, off));
+      const pt = f.point, drive = sstep(pt, pt + 0.55, off) * (this.foreAft ? 1 - 0.18 * sstep(2.3, Math.PI, off) : 0.92 + 0.08 * sstep(2.0, Math.PI, off));
       this.upwind = off < pt * 0.92 && this.set > 0.05;
       // into the wind she works her way up slowly, however the sheets are set (well trimmed, a little faster), till the sails draw
       const beat = BEAT * (1 - drive * this.eff) * (1 - sstep(1.2, 1.9, off)) * (0.75 + 0.25 * this.eff);
@@ -540,7 +542,7 @@ export class Boat {
       this.full += ((this.upwind ? 0.35 : drawing ? Math.min(1, this.eff + 0.2) : 0) - this.full) * Math.min(1, dt * 2);
       const flap = (1 - this.full) * 0.12 * Math.sin(t * 9);
       this.boom += (this.tack * this.trim + flap - this.boom) * Math.min(1, dt * 2.5);
-      heel = this.tack * this.full * this.set * drive * this.eff * (0.1 + 0.08 * wind.k) * (1 + 1.6 * this.over) * (1 - 0.6 * sstep(2.2, 3, off)) * (f.id === "smack" ? 1.3 : 1);
+      heel = this.tack * this.full * this.set * drive * this.eff * (0.1 + 0.08 * wind.k) * (1 + 1.6 * this.over) * (1 - 0.6 * sstep(2.2, 3, off)) * (f.id === "jol" ? 1.3 : f.id === "smack" ? 1.1 : 1);
     }
     if (held && this.anchorAt) { // the anchor holds her: she stops, and swings head to wind on her rode
       this.speed *= Math.exp(-dt * 1.6);
@@ -638,7 +640,7 @@ export class Boat {
     const toMe = (bx: number, by: number, bz: number): [number, number, number] => [bz - sz, by - oy, -(bx - sx)];
     const bench = (this.form.id === "rowboat" ? 0.23 * k : (this.decked ? this.deckY : this.form.floor * g) + h.bench * g);
     let hand: [number, number, number];
-    if (this.form.id === "smack") { const L = 1.05 * g; hand = toMe(h.hand[0] * g + L * Math.cos(tiller), h.hand[1] * g, L * Math.sin(tiller)); }
+    if (this.foreAft) { const L = 1.05 * g; hand = toMe(h.hand[0] * g + L * Math.cos(tiller), h.hand[1] * g, L * Math.sin(tiller)); }
     else if (h.wheel) hand = toMe(h.hand[0] * g, h.hand[1] * g + 0.2 * Math.sin(tiller), 0.25 + 0.2 * Math.cos(tiller));
     else hand = toMe(h.hand[0] * g, h.hand[1] * g, 0.3 + 0.4 * Math.sin(tiller));
     return {
@@ -679,13 +681,13 @@ export class Boat {
   }
   private anchorShape(t: Tris, x: number, y: number, z: number, s: number) {
     t.box(x - 0.03 * s, y - 0.5 * s, z - 0.03 * s, x + 0.03 * s, y + 0.5 * s, z + 0.03 * s, IRON); // the shank
-    t.box(x - 0.32 * s, y + 0.42 * s, z - 0.03 * s, x + 0.32 * s, y + 0.48 * s, z + 0.03 * s, SPAR_B); // the stock
+    t.box(x - 0.32 * s, y + 0.42 * s, z - 0.038 * s, x + 0.32 * s, y + 0.48 * s, z + 0.038 * s, SPAR_B); // the stock
     rod(t, [x, y - 0.5 * s, z], [x - 0.3 * s, y - 0.25 * s, z], 0.03 * s, IRON); rod(t, [x, y - 0.5 * s, z], [x + 0.3 * s, y - 0.25 * s, z], 0.03 * s, IRON); // the arms
     t.box(x - 0.06 * s, y + 0.5 * s, z - 0.06 * s, x + 0.06 * s, y + 0.6 * s, z + 0.06 * s, IRON); // the ring
   }
   /** yards, booms, gaffs and the sails themselves, trimmed and set as they are now, and a pennant */
   private rigging(tr: Tris, t: number) {
-    const g = this.g, look = this.look, cloth = SAILS[look.sail ?? (this.form.id === "cog" ? "stripes" : this.form.id === "smack" ? "tan" : "linen")];
+    const g = this.g, look = this.look, cloth = SAILS[look.sail ?? (this.form.id === "cog" ? "stripes" : this.form.id === "smack" ? "slate" : this.form.id === "jol" ? "tan" : "linen")];
     const a = Math.abs(this.boom), sd = Math.sign(this.boom) || this.tack;
     const cx = -Math.cos(a), cz = sd * Math.sin(a), nx = Math.sin(a), nz = sd * Math.cos(a); // chord (luff → leech) and belly direction
     const draft = 0.1 + 0.12 * this.full, flap = (1 - this.full) * 0.16, set = this.set;
@@ -727,7 +729,36 @@ export class Boat {
         };
         sheet(6, 6, P, (i, j) => (emblemAt(look.emblem, i, 5 - j, 6, 6) ? emb : cloth[look.sail === "stripes" ? j % 2 : i % 3 === 2 ? 1 : 0]!));
         rod(tr, clew, [-this.LH + 0.3, (this.form.floor + 0.8) * g, 0], 0.01, ROPE); // the mainsheet
+      } else if (sp.kind === "lateen") { // (the yard turns about the mast: its peak goes to leeward, its fore end to windward)
+        const mx = sp.x * g, at = (q: readonly [number, number]): V3 => { const d = (sp.x - q[0]) * g; return [mx + cx * d, q[1] * g, cz * d]; };
+        // the yard lies on the mast's lee side
+        const F = at(sp.fore), K = at(sp.peak), T = at(sp.tack), C2 = at(sp.clew), off = 0.12 * g;
+        for (const q of [F, K, T, C2]) { q[0] += nx * off; q[2] += nz * off; }
+        const Y = (u: number): V3 => [F[0] + (K[0] - F[0]) * u, F[1] + (K[1] - F[1]) * u, F[2] + (K[2] - F[2]) * u];
+        tr.tube(Y(-0.05), Y(0.45), 0.065 * g, 0.06 * g, 6, SPAR); tr.tube(Y(0.45), Y(1.05), 0.06 * g, 0.032 * g, 6, SPAR);
+        const sling = Y((sp.fore[0] - sp.x) / (sp.fore[0] - sp.peak[0]));
+        tr.cylinder("y", mx + nx * off * 0.5, sling[1], nz * off * 0.5, 0.13 * g, 0.12 * g, 6, ROPE); // (the parrel holding it to the mast)
+        rod(tr, sling, [mx, (this.form.masts[this.form.masts.length - 1]!.top - 0.35) * g, 0], 0.012, ROPE); // the halyard
+        const quarter: V3 = [-this.LH * 1.02, 1.95 * g, 0];
+        rod(tr, Y(0.98), quarter, 0.011, ROPE); // the vang from the yard's peak to the stern
+        if (set < 0.04) { // furled along the yard, tied every so often
+          const L = (u: number): V3 => { const p = Y(u); return [p[0], p[1] - 0.13 * g, p[2]]; };
+          tr.tube(L(0.04), L(0.5), 0.09 * g, 0.12 * g, 6, cloth[0]); tr.tube(L(0.5), L(0.95), 0.12 * g, 0.05 * g, 6, cloth[0]);
+          for (const u of [0.15, 0.35, 0.55, 0.75, 0.9]) { const p = L(u); tr.box(p[0] - 0.03, p[1] - 0.14 * g, p[2] - 0.13 * g, p[0] + 0.03, p[1] + 0.12 * g, p[2] + 0.13 * g, ROPE); }
+          continue;
+        }
+        const drop = 0.25 + 0.75 * set; // (reefed, the foot is gathered up toward the yard)
+        const P = (u: number, v: number): V3 => { // u luff → leech, v yard → foot
+          const hi = Y(0.02 + 0.95 * u), lo: V3 = [T[0] + (C2[0] - T[0]) * u, T[1] + (C2[1] - T[1]) * u, T[2] + (C2[2] - T[2]) * u], w = v * drop;
+          const b = Math.sin(Math.PI * u) * Math.sin(Math.PI * (0.1 + 0.75 * v)) * (draft * this.full + ripple(u, v)) * 2.4 * g;
+          const hollow = -0.3 * g * u * Math.sin(Math.PI * v), sag = -0.14 * g * v * Math.sin(Math.PI * u); // (the leech cut hollow, the foot round)
+          return [hi[0] + (lo[0] - hi[0]) * w + nx * b + cx * hollow, hi[1] - 0.05 * g + (lo[1] - hi[1]) * w + sag, hi[2] + (lo[2] - hi[2]) * w + nz * b + cz * hollow];
+        };
+        sheet(9, 6, P, (i, j) => (emblemAt(look.emblem, 8 - i, j, 9, 6) ? emb : cloth[look.sail === "stripes" || !look.sail ? i % 2 : i % 3 === 2 ? 1 : 0]!));
+        rod(tr, P(1, 1), [-this.LH * 0.93, 2.02 * g, sd * 0.9 * g], 0.012, ROPE); // the sheet, back to the quarter
+        rod(tr, P(0, 1), [T[0] + 0.1 * g, (sheerAt(this.form, sp.tack[0] / this.form.L) + 0.02) * g, T[2] * 0.8], 0.012, ROPE); // the tack line
       } else { // the jib on the forestay, its clew to leeward
+        const cloth = sp.own && !look.sail ? SAILS.linen : SAILS[look.sail ?? "linen"]!;
         const T: V3 = [sp.tack[0] * g, sp.tack[1] * g, 0], Hd: V3 = [sp.head[0] * g, sp.head[1] * g, 0];
         if (set < 0.3) { tr.tube(T, [T[0] + (Hd[0] - T[0]) * 0.3, T[1] + (Hd[1] - T[1]) * 0.3, 0], 0.07, 0.05, 5, cloth[0]); continue; }
         const ja = Math.min(1.1, a * 0.85), C2: V3 = [sp.clewX * g + (1 - Math.cos(ja)) * 0.5, sp.clewY * g, sd * Math.sin(ja) * (T[0] - sp.clewX * g) * 0.55];
@@ -844,10 +875,12 @@ export class Boat {
     if (!this.afloat) return;
     // (cut away below deck, the lid goes up to the cut: heeled, the lee side of her hold floor is under the sea's level,
     // and the camera looks down into the hold from above the cut)
-    const N = 18, y = this.cut ? this.cutY : Math.min(level ? 0.012 : 0.1, this.decked ? this.floorY - 0.04 : 9), LH = this.LH, at = (i: number) => -LH + ((2 * LH) * i) / N;
+    // (a beamy open boat, heeled: the lid rises with the sea along her lee side, or it shows over her floorboards)
+    const heeled = this.form.id === "smack" && !level ? clamp(Math.abs(this.roll) * this.form.B * this.g + 0.08, 0.1, this.form.sheer * this.g * 0.7) : 0.1;
+    const N = 18, y = this.cut ? this.cutY : Math.min(level ? 0.012 : heeled, this.decked ? this.floorY - 0.04 : 9), LH = this.LH, at = (i: number) => -LH + ((2 * LH) * i) / N;
     const W = level ? (lx: number, ly: number, lz: number) => { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.x + lx * c + lz * s, this.scene.waterY + ly, this.z - lx * s + lz * c]; } : this.world.bind(this);
     for (let i = 0; i < N; i++) {
-      const x0 = at(i), x1 = at(i + 1), yi = this.cut ? y : 0.02, w0 = this.inner(x0, yi) * 0.97, w1 = this.inner(x1, yi) * 0.97;
+      const x0 = at(i), x1 = at(i + 1), yi = this.cut || y > 0.1 ? y : 0.02, w0 = this.inner(x0, yi) * 0.97, w1 = this.inner(x1, yi) * 0.97;
       if (w0 <= 0 && w1 <= 0) continue;
       const P = [W(x0, y, -w0), W(x1, y, -w1), W(x1, y, w1), W(x0, y, w0)];
       for (const q of [P[0], P[1], P[2], P[0], P[2], P[3]]) out.push(q![0]!, q![1]!, q![2]!, 0, 0, 0, 1);

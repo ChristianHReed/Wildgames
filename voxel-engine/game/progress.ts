@@ -7,7 +7,7 @@
  * where you stand, and the HUD (hud.ts `path`) draws it.
  */
 import { DEEDS } from "./property";
-import { CREW_FEE, TRADE_IN, classOf } from "./fleet";
+import { CREW_FEE, DOCKS, TRADE_IN, classOf } from "./fleet";
 import { CLOTHES } from "./weather";
 import { RODS, rodTier } from "./catches";
 import { toolOf, ISLE_NAME } from "./kit";
@@ -30,7 +30,7 @@ const deed = (id: string, unlocks: string[]): PathStep => {
 };
 const boat = (id: string, unlocks: string[]): PathStep => {
   const c = classOf(id)!;
-  return { id, kind: "boat", icon: c.icon, name: c.name, price: c.price, unlocks };
+  return { id, kind: "boat", icon: c.icon, name: c.name, price: c.price, unlocks, needs: DOCKS[c.dock - 1]!.id ?? undefined };
 };
 
 const tool = (id: string, unlocks: string[]): PathStep => {
@@ -75,14 +75,15 @@ export const CHAPTERS: Chapter[] = [
   {
     icon: "⛵", title: "Sailor", blurb: "Your first sail",
     steps: [
-      boat("smack", ["Sail with the wind, faster than rowing", "Fish bite sooner", "Takes a moderate swell · 1 crate"]),
+      boat("smack", ["Sail with the wind, faster than rowing", "Fish bite sooner", "Takes a moderate swell · 2 crates"]),
       rod("brass", ["Fishes 12 m down, past the edge of the shelf", "Grouper, moray, lobster, dorado, amberjack", "4 slips before a fish gets away"]),
     ],
   },
   {
     icon: "📦", title: "Trader", blurb: "A bigger home and a ship for the far islands",
     steps: [
-      deed("cottage", ["A second room and a vine pergola", "The kitchen gets walls, a tiled roof, shelves and pans", "A new garden plot, a store shed, a pier head on the jetty"]),
+      deed("cottage", ["A second room and a vine pergola", "The kitchen gets walls, a tiled roof, shelves and pans", "A new garden plot, a store shed, a skiff at your dock"]),
+      deed("dock2", ["Your dock takes boats up to 12 m long", "Room at home for a trading cog"]),
       boat("cog", ["Reach the far islands: Highfield and Vinara", "4 crates in the hold: crates pay 30% more", "A deck to walk on"]),
       rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]),
       tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"]),
@@ -92,7 +93,8 @@ export const CHAPTERS: Chapter[] = [
   {
     icon: "🚢", title: "Merchant", blurb: "The finest house on the islands, and a ship with a crew",
     steps: [
-      deed("farmhouse", ["Two storeys, a wing and a roof terrace", "A scullery: a second oven and a big copper to cook two at once", "A wheat plot, a stone granary, a crane on the jetty"]),
+      deed("farmhouse", ["Two storeys, a wing and a roof terrace", "A scullery: a second oven and a big copper to cook two at once", "A wheat plot, a stone granary, a fishing boat moored at your dock"]),
+      deed("dock3", ["Your dock takes boats up to 18 m long", "A second arm to the pier and a crane", "Room at home for a merchant vessel"]),
       boat("merchant", ["12 crates: the biggest trade runs", "Takes the open ocean's swell"]),
       { id: "hands", kind: "crew", icon: "🧑‍✈️", name: "Two hired hands", price: 2 * CREW_FEE, needs: "merchant",
         unlocks: ["The merchant vessel needs 2 to sail", "They hold her course while you walk the deck"] },
@@ -155,5 +157,5 @@ export const doneShare = (h: Holdings) => STEPS_ALL.filter((s) => owns(s, h)).le
 /** where a step is bought, in words */
 export function whereToBuy(s: PathStep) {
   if (s.isle) return `Only at ${ISLE_NAME[s.isle] ?? s.isle}'s market${s.kind === "deed" && s.id !== "bigcan" ? ": built at your home" : ""}`;
-  return s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "At any market: your ship waits at its quay" : "At any market, with her moored there";
+  return s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "From the ⛵ boat list: at your dock, a harbour quay or a market" : "At any market, with her moored there";
 }

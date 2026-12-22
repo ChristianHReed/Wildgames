@@ -49,13 +49,24 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       const m = JSON.parse(readFileSync(kindName, "utf8"));
       return { kinds: [{ name: kindName, parts: [blenderPart(m)], at: [] }], sway: [] };
     }
+    case "boats": { // the boats' plans (game/hulls.ts) as the game draws them: sails set and drawing, and moored with them furled
+      const { Boat } = await import("../game/boat"), { FLEET, specOf } = await import("../game/fleet"), { hex } = await import("./farm-scene");
+      const sea = { waterY: 0, half: 100, heightAt: () => -50 } as unknown as Scene;
+      const kinds = [...FLEET.map((c) => specOf(c, { x: 0, z: 0, yaw: 0 })), { x: 0, z: 0, yaw: 0, rig: "dinghy" as const, scale: 1.2, paint: hex("#d9a93a") }].flatMap((spec) => [false, true].map((set) => {
+        const b = new Boat(sea, spec); if (set) { b.set = b.setGoal = 1; b.full = 1; b.boom = 0.3; }
+        const m: number[] = [], tris: number[] = []; b.mesh(m, 0);
+        for (let i = 0; i < m.length; i += 7) tris.push(m[i]!, m[i + 1]! + b.draught + 0.2, m[i + 2]!, m[i + 3]!, m[i + 4]!, m[i + 5]!);
+        return { name: `${b.form.id}${set ? "-sailing" : ""}`, parts: [{ tris, solid: true }], at: [] } as Kind;
+      }));
+      return { kinds, sway: [] };
+    }
     case "props": {
       const p = await import("../game/props");
       const one = (name: string, tris: number[]): Kind => ({ name, parts: [{ tris, solid: true }], at: [] });
       return { kinds: [one("crate", p.crate()), one("barrel", p.barrel()), one("jar", p.jar()), { name: "olive-press", parts: p.olivePress(), at: [] }, one("press-wheel", p.pressWheel())], sway: [] };
     }
   }
-  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props or people`);
+  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props, boats or people`);
 }
 
 /** a kind's triangles as one list (x y z r g b per vertex), and which part each triangle came from */
@@ -236,7 +247,7 @@ function png(w: number, h: number, rgb: Uint8Array) {
 }
 
 const main = async () => {
-  if (!sceneName) { console.log("npm run asset -- <farm|island|home|skerry|highfield|vinara|props|people> <kind|list|all> [--budget N] [--out dir]"); return; }
+  if (!sceneName) { console.log("npm run asset -- <farm|island|home|skerry|highfield|vinara|props|boats|people> <kind|list|all> [--budget N] [--out dir]"); return; }
   const { kinds, sway } = await sceneOf(sceneName);
   const names = [...new Set(kinds.map((k) => k.name))];
   if (kindName === "list") { for (const nm of names) { const ks = kinds.filter((k) => k.name === nm); console.log(`${nm.padEnd(24)} ${ks.length} variant(s), ${ks.reduce((a, k) => a + k.at.length, 0)} placed, ${ks.reduce((a, k) => a + trianglesOf(k).t.length / 18, 0)} tris`); } return; }

@@ -24,6 +24,9 @@ export const DEEDS: Deed[] = [
   { id: "cottage", name: "Cottage", icon: "🏡", blurb: "Your hut grows a second room and a vine pergola", price: 400 },
   { id: "farmhouse", name: "Farmhouse", icon: "🏘️", blurb: "Two storeys, a wing and a terrace", price: 1200, needs: "cottage" },
   { id: "estate", name: "Island estate", icon: "🏭", blurb: "A canning hall, a cannery, a stone quay and a fifth plot", price: 3000, needs: "farmhouse" },
+  // the dock (game/fleet.ts DOCKS): how big a boat can lie at home
+  { id: "dock2", name: "Pier head", icon: "⚓", blurb: "Your dock takes boats up to 12 m: the trading cog", price: 200 },
+  { id: "dock3", name: "Harbour dock", icon: "🏗️", blurb: "Your dock takes boats up to 18 m: the merchant vessel", price: 500, needs: "dock2" },
   // keeping food (game/pantry.ts), each sold on its own island
   { id: "rack", name: "Drying rack", icon: "🎏", blurb: "Dry fish, tomatoes and herbs by the kitchen: dried food keeps for good", price: 60, isle: "skerry" },
   { id: "compost", name: "Compost heap", icon: "🪱", blurb: "Spoiled food becomes compost: seeds planted with it grow twice as fast", price: 80, isle: "highfield" },

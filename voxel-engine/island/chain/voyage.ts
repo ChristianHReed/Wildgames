@@ -65,7 +65,7 @@ const CSS = `
 #ch-chart i{display:inline-block;width:16px;text-align:center;font-style:normal;color:#9fe0ff}#ch-chart small{opacity:.75;font-weight:500}
 #ch-chart .no{color:#ffb08a}#ch-chart h4{margin:0 0 3px;font-size:12px;opacity:.85}
 #ch-station{position:fixed;left:50%;bottom:calc(82px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:none;gap:8px;z-index:18;max-width:calc(100vw - 24px)}
-#ch-station.on{display:flex}#ch-station button{border:1px solid rgba(255,255,255,.25);background:rgba(14,28,37,.82);color:#f8f6ed;border-radius:999px;padding:10px 15px;font:700 13px system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.24);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);white-space:nowrap;touch-action:manipulation}
+#ch-station.on{display:flex;flex-wrap:wrap;justify-content:center;width:max-content}#ch-station button{border:1px solid rgba(255,255,255,.25);background:rgba(14,28,37,.82);color:#f8f6ed;border-radius:999px;padding:10px 15px;font:700 13px system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.24);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);white-space:nowrap;touch-action:manipulation}
 #ch-station button:active{transform:scale(.97)}#ch-station button:disabled{opacity:.55}
 @media(max-width:520px){#ch-station{gap:6px}#ch-station button{padding:9px 11px;font-size:12px}}
 `;
@@ -176,6 +176,9 @@ export class Voyage implements Extra {
       c.recall(berth);
       c.say(c.ship() ? "⚓ Your ship is at this berth, the rowboat back on its beach" : "⚓ The rowboat is back on its beach", 2.4);
     };
+    const list = document.createElement("button");
+    list.textContent = "⛵ Boats";
+    list.onclick = () => c.boats();
     const buttons = trips.map(({ to, fare: f }) => {
       const b = document.createElement("button");
       // (short of the fare, the ferry still takes you home for all the coins you have: nobody is stranded on a far
@@ -192,7 +195,7 @@ export class Voyage implements Extra {
       };
       return b;
     });
-    this.station.replaceChildren(recall, ...buttons);
+    this.station.replaceChildren(list, recall, ...buttons);
   }
 
   /** the fare home from here (null: this is home) */
