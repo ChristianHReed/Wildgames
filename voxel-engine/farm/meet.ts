@@ -16,7 +16,7 @@ import type { Link } from "./net";
 const BROKERS: [name: string, url: string][] = [
   ["emqx", "wss://broker.emqx.io:8084/mqtt"],
   ["hivemq", "wss://broker.hivemq.com:8884/mqtt"],
-  ["eclipse", "wss://mqtt.eclipseprojects.io:443/mqtt"], // (the ordinary web port: gets through where others are blocked)
+  ["mosquitto", "wss://test.mosquitto.org:8081/mqtt"], // (up less often than the other two: a spare)
 ];
 
 const enc = new TextEncoder(), dec = new TextDecoder();
