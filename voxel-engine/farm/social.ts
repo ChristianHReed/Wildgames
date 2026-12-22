@@ -220,6 +220,9 @@ body.walk #s-tray.on{display:grid}
 #s-chat .go{padding:0 16px;min-height:44px;border-radius:12px;background:#f0b44a;color:#2a1a08;font:700 14px system-ui,sans-serif}
 #s-feed{position:fixed;left:calc(10px + var(--sl,0px));bottom:calc(16px + var(--sb,0px));max-width:min(340px,58vw);z-index:4;pointer-events:none;display:flex;flex-direction:column;align-items:flex-start;gap:4px;font:14px/1.3 system-ui,sans-serif;color:#fff}
 body.h-sea:not(.touchy) #s-feed{bottom:calc(96px + var(--sb,0px))}
+/* (over the walking stick; held sideways, between the thumbs) */
+body.touchy #s-feed{bottom:calc(196px + var(--sb,0px))}
+@media (max-height:500px){body.touchy #s-feed{left:50%;translate:-50% 0;max-width:min(340px,40vw);bottom:calc(10px + var(--sb,0px))}}
 #s-feed .l{background:rgba(14,28,37,.72);border-radius:12px;padding:5px 10px;transition:opacity .6s}
 #s-feed .l.old{opacity:0}
 #s-over{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden}

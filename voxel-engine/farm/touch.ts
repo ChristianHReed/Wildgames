@@ -32,6 +32,7 @@ const ITEMS: Item[] = [
   { id: "g-way", name: "Door", icon: "🚪", sel: ["#g-way"], thumb: true },
   { id: "h-rig", name: "Sails", icon: "⛵", sel: ["#h-rig"], thumb: true },
   { id: "g-tool", name: "Tool", icon: "🎣", sel: ["#g-tool"] },
+  { id: "s-btns", name: "Emotes, chat", icon: "😊", sel: ["#s-btns"] },
 ];
 /** what stays put: a button over one of these is marked, since one of the two would be hard to press */
 const FIXED = ["g-top", "g-right", "g-sky"];
@@ -154,8 +155,8 @@ const CSS = `
 body.stick-float #base{display:none;bottom:auto;translate:-50% -50%}
 /* while the editor is open every button is laid out (so it can be measured) but only its stand-in is seen */
 html body.tl-on.tl-on #touch,html body.tl-on.tl-on #base,html body.tl-on.tl-on #jump{display:block!important}
-html body.tl-on.tl-on .g-btn,html body.tl-on.tl-on #g-tool,html body.tl-on.tl-on #h-rig,html body.tl-on.tl-on #h-rig button{display:flex!important}
-html body.tl-on.tl-on :is(#base,#jump,.g-btn,#g-tool,#h-rig,#ride){visibility:hidden!important}
+html body.tl-on.tl-on .g-btn,html body.tl-on.tl-on #g-tool,html body.tl-on.tl-on #h-rig,html body.tl-on.tl-on #h-rig button,html body.tl-on.tl-on #s-btns,html body.tl-on.tl-on #s-btns button{display:flex!important}
+html body.tl-on.tl-on :is(#base,#jump,.g-btn,#g-tool,#h-rig,#ride,#s-btns){visibility:hidden!important}
 #tl-edit{position:fixed;inset:0;z-index:40;background:rgba(8,18,24,.42);touch-action:none;font:600 14px/1.25 system-ui,sans-serif;color:#f8f6ed}
 #tl-edit .it{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:999px;border:2px dashed #fffc;background:rgba(20,66,79,.92);font:700 11px/1.1 system-ui,sans-serif;text-align:center;touch-action:none;cursor:grab;text-shadow:0 1px 2px #000}
 #tl-edit .it b{font-size:24px;line-height:1.1}
