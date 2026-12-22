@@ -422,7 +422,7 @@ export class Online {
     if (!w) return this.say("Type the word your friend gave you.");
     this.quitJoin?.();
     const me = randomId(), t0 = Date.now();
-    let meet: Meeting | null = null, tries = 0, over = false, busy = false, direct: Awaited<ReturnType<typeof join>> | null = null;
+    let meet: Meeting | null = null, over = false, busy = false, direct: Awaited<ReturnType<typeof join>> | null = null;
     let since = 0, relay: ReturnType<typeof relayLink> | null = null, paths = "none", timer: ReturnType<typeof setInterval> | undefined;
     const quit = this.quitJoin = () => { over = true; clearInterval(timer); direct?.cancel(); relay?.close(); meet?.close(); if (this.quitJoin === quit) this.quitJoin = null; };
     const fail = (s: string) => { const d = `${meet?.report() ?? ""}; paths ${paths}`; quit(); this.say(`${s} (Details: ${d})`); };
@@ -459,18 +459,15 @@ export class Online {
           paths = made.paths;
           if (over || relay) { if (!this.hostLink) made.cancel(); return; }
           direct = made; since = Date.now();
-          const answer = () => { if (!over && !relay) { void m.send("host", { k: "answer", f: me, s: made.reply }, [via]); setTimeout(answer, via.fast ? 2000 : 6000); } };
+          const answer = () => { if (!over && !relay) { void m.send("host", { k: "answer", f: me, s: made.reply }, [via]); setTimeout(answer, 2000); } };
           answer();
         } catch { around(); }
       };
       timer = setInterval(() => {
         const now = Date.now();
-        if (relay) { if (now - since > 15000) fail(m.fast.length ? "Your friend's device stopped answering. Ask them to keep Fair Shores open on their screen, then press Join again." : "Your networks block direct connections, and the relay can't be reached from here. Try mobile data instead of Wi-Fi, or the other way round."); return; }
+        if (relay) { if (now - since > 15000) fail(m.live.length ? "Your friend's device stopped answering. Ask them to keep Fair Shores open on their screen, then press Join again." : "Your networks block direct connections, and the relay can't be reached from here. Try mobile data instead of Wi-Fi, or the other way round."); return; }
         if (busy) { if (now - since > 10000) around(); return; }
-        // knock until the host answers (sparingly on ntfy.sh, which counts messages)
-        tries++;
-        const slow = tries === 3 || tries % 12 === 0;
-        void m.send("host", { k: "knock", f: me }, m.carriers.filter((c) => (c.fast ? c.live : slow)));
+        void m.send("host", { k: "knock", f: me }, m.live); // (until the host answers)
         if (now - t0 > 180_000) return fail("Nobody answered. Check the word with your friend, then press Join again.");
         if (now - t0 > 8000) this.say(m.live.length
           ? `Nobody is answering to "${w}" yet. Check the word, and that your friend pressed Share and has Fair Shores open on their screen. Still trying…`
