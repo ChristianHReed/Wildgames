@@ -14,6 +14,7 @@ export type Rect = { x0: number; z0: number; x1: number; z1: number };
 /** a place something stands: on what (y), turned by yaw */
 export type Spot = { x: number; y: number; z: number; yaw: number };
 export type Layout = {
+  /** (on a `wild` place the garden is not made and `cook` is only a campfire's clearing) */
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
   /** boats moored afloat that you can take out (game/boat.ts), and the harbour's middle (a fish school lives there) */
   moorings?: BoatSpec[]; harbour?: { x: number; z: number };
@@ -28,7 +29,7 @@ export type Layout = {
   /** the ferry (game/ferry.ts): the stand on the dock (its front to local +z), where the boat lies, where you step
    * ashore from her, and her way out to the open sea: the first point is clear abeam of her mooring; `turn`: how far along it she has room to swing round (m, 9 unless told) */
   ferry?: { stand: Spot; boat: { x: number; z: number; yaw: number }; land: readonly [number, number, number]; out: readonly (readonly [number, number])[]; turn?: number };
-  market?: Market; berth?: Berth; home?: { x: number; z: number; yaw: number };
+  market?: Market; /** where the market's regular customers stand (game/customers.ts) */ regulars?: readonly (readonly [number, number])[]; berth?: Berth; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
   rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number };
@@ -49,8 +50,18 @@ export type Layout = {
   /** the crates and barrels the scene sets out (on quays, by doors, in a winery): carryable containers
    * (game/storage.ts), never still scene kinds */
   boxes?: () => BoxSpot[];
+  /** nobody farms here (an uninhabited islet, the country outside the town): no garden beds, no kitchen but a campfire
+   * with a pot, no boxes set out */
+  wild?: boolean;
+  /** the sea round it glows every night (game/nightlife.ts) */
+  glow?: boolean;
   /** which island of a chain this is (where your ship is moored is saved by it) */
   isle?: string;
+  /** the island this is a section of, if it is only a part of one (island/island-scene.ts SECTIONS): your ship lies at
+   * the whole island's berth */
+  whole?: string;
+  /** the box you walked in with over the line from another section (taken once, when the game starts) */
+  carryIn?: () => { kind: "crate" | "barrel" | "jar"; items: Record<string, number>; ages?: Record<string, number> } | null;
   /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and
    * the ring's radius (the fair's tables and poles stand round it) */
   fair?: { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>> };
@@ -70,6 +81,8 @@ export type ExtraCtx = {
   coins(): number;
   /** take a fare (false: not enough coins) */
   pay(n: number): boolean;
+  /** the box in your arms, taken out of this place's things to go on with you (null: empty hands) */
+  handOver(): ReturnType<NonNullable<Layout["carryIn"]>>;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
   /** the day count and the hour (game/weather.ts) */

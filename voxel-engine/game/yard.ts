@@ -41,6 +41,8 @@ export type YardSpec = {
   grow?: number;
   /** what one costs at a market, and the islands that sell it */
   price: number; isles: string[];
+  /** sold on its one island and nowhere else: shown in that market's ✨ Only here tab */
+  only?: boolean;
 };
 const ALL = ["porto", "skerry", "highfield", "vinara"];
 export const YARD: YardSpec[] = [
@@ -76,6 +78,11 @@ export const YARD: YardSpec[] = [
   { id: "lamp", item: "Lamp post", icon: "🏮", kind: "furn", price: 35, isles: ["porto"], blurb: "A lantern on an iron post" },
   { id: "planter", item: "Flower planter", icon: "🪴", kind: "furn", price: 20, isles: ["porto", "vinara"], blurb: "A wooden box of geraniums" },
   { id: "birdbath", item: "Bird bath", icon: "🐦", kind: "furn", price: 30, isles: ["porto", "skerry"], blurb: "Stone bowl of rainwater for the birds" },
+  // (one on each island, and nowhere else)
+  { id: "runestone", item: "Rune stone", icon: "🗿", kind: "furn", price: 90, isles: ["skerry"], only: true, blurb: "A tall grey stone with a red serpent carved round it" },
+  { id: "skeps", item: "Bee bench", icon: "🐝", kind: "furn", price: 80, isles: ["highfield"], only: true, blurb: "Three straw hives under a little roof" },
+  { id: "pithos", item: "Painted garden jar", icon: "🏺", kind: "furn", price: 85, isles: ["vinara"], only: true, blurb: "Waist high, white and blue, spilling flowers" },
+  { id: "lion", item: "Stone lion", icon: "🦁", kind: "furn", price: 110, isles: ["porto"], only: true, blurb: "He has watched the harbour for five hundred years" },
   { id: "scarecrow", item: "Scarecrow", icon: "🧑‍🌾", kind: "furn", price: 25, isles: ["highfield"], blurb: "Keeps the gulls off the garden" },
 ];
 export const yardOf = (id: string) => YARD.find((y) => y.id === id);
@@ -175,6 +182,10 @@ export class Yard {
     else if (id === "planter") box(0.45, 0.25, 0.9);
     else if (id === "birdbath") box(0.3, 0.3, 0.9);
     else if (id === "scarecrow") box(0.15, 0.15, 1.8);
+    else if (id === "runestone") box(0.35, 0.2, 1.7);
+    else if (id === "skeps") box(0.85, 0.3, 1.5);
+    else if (id === "pithos") box(0.36, 0.36, 1.1);
+    else if (id === "lion") box(0.3, 0.62, 1.2);
   }
 
   // ── where you stand and walk (the Decks hook: farm/player.ts Extra) ──
@@ -518,6 +529,8 @@ function pathTile(t: Thing, id: string, heightAt: (x: number, z: number) => numb
 }
 
 /** garden furniture, in its own frame (z forward: a bench is sat on facing +z) */
+/** a piece of furniture by itself (npm run asset -- special) */
+export function furnitureTris(id: string) { const m = mk(); furniture(id, m); return [...m.s.a, ...m.l.a, ...m.k.a]; }
 function furniture(id: string, m: M) {
   const s = m.s;
   if (id === "bench") {
@@ -549,6 +562,32 @@ function furniture(id: string, m: M) {
     s.tube([0, 0.68, 0], [0, 0.82, 0], 0.12, 0.33, 12, C.stoneL);
     s.cylinder("y", 0, 0.8, 0, 0.29, 0.02, 12, C.water);
     s.ellipsoid(0.24, 0.88, 0.05, 0.05, 0.04, 0.03, 0.4, 6, () => hex("#8a6a4a")); s.ellipsoid(0.27, 0.92, 0.05, 0.025, 0.025, 0.025, 0, 5, () => hex("#8a6a4a")); // a sparrow on the rim
+  } else if (id === "runestone") {
+    const red = hex("#b0452f"), g = hex("#8f949a"), gD = hex("#7d8288");
+    s.obox([0, 0.8, 0], [1, 0.03, 0], [-0.03, 1, 0], [0, 0, 1], [0.34, 0.85, 0.13], g); s.obox([-0.05, 1.66, 0], [0.96, 0.28, 0], [-0.28, 0.96, 0], [0, 0, 1], [0.24, 0.16, 0.115], gD);
+    for (const [x, z, r] of [[-0.35, 0.1, 0.16], [0.32, 0.14, 0.14], [0.1, -0.22, 0.17]] as const) s.ellipsoid(x, 0.05, z, r, r * 0.6, r, x, 6, () => gD);
+    const pt = (k: number): V3 => { const a = (k / 16) * Math.PI * 1.75 - 1.2; return [Math.cos(a) * 0.22, 0.95 + Math.sin(a) * 0.52, 0.135]; };
+    for (let k = 0; k < 16; k++) s.tube(pt(k), pt(k + 1), 0.024, 0.024, 4, red); s.ellipsoid(pt(16)[0], pt(16)[1], 0.14, 0.05, 0.035, 0.02, 0.6, 6, () => red);
+    for (let k = 0; k < 5; k++) { const y = 0.65 + k * 0.14; s.box(-0.045, y, 0.11, -0.025, y + 0.1, 0.148, red); s.obox([0.005, y + 0.07 - (k % 2) * 0.03, 0.1375], [0.8, k % 2 ? -0.6 : 0.6, 0], [k % 2 ? 0.6 : -0.6, 0.8, 0], [0, 0, 1], [0.035, 0.01, 0.012], red); }
+  } else if (id === "skeps") {
+    for (const x of [-0.75, 0.75]) for (const z of [-0.22, 0.22]) s.box(x - 0.04, 0, z - 0.04, x + 0.04, z > 0 ? 1.2 : 1.35, z + 0.04, C.woodD);
+    s.box(-0.85, 0.48, -0.27, 0.85, 0.54, 0.27, C.wood); s.obox([0, 1.33, 0], [1, 0, 0], [0, 0.945, 0.327], [0, -0.327, 0.945], [0.95, 0.035, 0.42], C.straw);
+    for (const x of [-0.5, 0, 0.5]) { [0.19, 0.195, 0.185, 0.165, 0.13, 0.08].forEach((r, i) => s.ellipsoid(x, 0.58 + i * 0.065, 0, r, 0.045, r, 0, 10, () => (i % 2 ? hex("#c0954a") : hex("#d9b060")))); s.ellipsoid(x, 0.58, 0.18, 0.04, 0.03, 0.02, 0, 6, () => C.iron); }
+    for (const [x, y, z] of [[-0.3, 0.9, 0.3], [0.2, 0.75, 0.33], [0.62, 1.0, 0.28], [-0.62, 0.7, 0.3]] as const) s.ellipsoid(x, y, z, 0.025, 0.018, 0.018, 0, 5, () => hex("#e8b52c"));
+  } else if (id === "pithos") {
+    const w = hex("#f1ede2"), b = hex("#2f6ea5");
+    for (const [y0, y1, r0, r1, c] of [[0, 0.08, 0.17, 0.2, b], [0.08, 0.35, 0.2, 0.33, w], [0.35, 0.43, 0.33, 0.35, b], [0.43, 0.6, 0.35, 0.345, w], [0.6, 0.66, 0.345, 0.32, b], [0.66, 0.84, 0.32, 0.22, w], [0.84, 0.94, 0.22, 0.27, b]] as const) s.tube([0, y0 && y0 - 0.004, 0], [0, y1, 0], r0, r1, 14, c);
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; s.ellipsoid(Math.cos(a) * 0.345, 0.515, Math.sin(a) * 0.345, 0.035, 0.05, 0.035, 0, 6, () => b); }
+    for (const q of [-1, 1]) { s.tube([q * 0.24, 0.85, 0], [q * 0.4, 0.78, 0], 0.025, 0.025, 6, w); s.tube([q * 0.4, 0.78, 0], [q * 0.32, 0.64, 0], 0.025, 0.025, 6, w); }
+    for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.07 + 0.02 * i, x = Math.cos(a) * r, z = Math.sin(a) * r; m.l.ellipsoid(x, 0.98 + (i % 3) * 0.03, z, 0.1, 0.08, 0.1, a, 6, () => C.bushL); s.ellipsoid(x * 1.15, 1.06 + (i % 3) * 0.03, z * 1.15, 0.05, 0.045, 0.05, a, 5, () => (i % 2 ? hex("#c9479a") : hex("#e070b4"))); }
+  } else if (id === "lion") { // lying on his plinth, looking out along +z
+    const a = hex("#d8c6a0"), b = hex("#c4ae84"), d = hex("#8a7450");
+    s.box(-0.3, 0, -0.62, 0.3, 0.3, 0.62, C.stone); s.box(-0.34, 0.3, -0.66, 0.34, 0.36, 0.66, C.stoneL);
+    s.ellipsoid(0, 0.55, -0.12, 0.19, 0.2, 0.42, 0, 10, () => a); for (const q of [-1, 1]) { s.ellipsoid(q * 0.17, 0.48, -0.32, 0.1, 0.13, 0.2, 0, 8, () => a); s.tube([q * 0.13, 0.42, 0.1], [q * 0.13, 0.41, 0.56], 0.065, 0.055, 7, a); s.ellipsoid(q * 0.13, 0.41, 0.58, 0.065, 0.045, 0.06, 0, 7, () => a); }
+    s.ellipsoid(0, 0.8, 0.22, 0.24, 0.27, 0.18, 0, 10, () => b); for (let k = 0; k < 10; k++) { const t = (k / 10) * Math.PI * 2; s.ellipsoid(Math.cos(t) * 0.21, 0.82 + Math.sin(t) * 0.22, 0.27, 0.07, 0.07, 0.06, 0, 6, () => (k % 2 ? b : d)); }
+    s.ellipsoid(0, 0.85, 0.35, 0.14, 0.15, 0.12, 0, 9, () => a); s.ellipsoid(0, 0.79, 0.45, 0.08, 0.06, 0.07, 0, 7, () => a); s.ellipsoid(0, 0.82, 0.515, 0.03, 0.02, 0.018, 0, 6, () => d);
+    for (const q of [-1, 1]) { s.ellipsoid(q * 0.06, 0.88, 0.45, 0.018, 0.018, 0.014, 0, 6, () => d); s.ellipsoid(q * 0.13, 0.99, 0.32, 0.045, 0.045, 0.025, 0, 6, () => a); }
+    s.tube([0.05, 0.45, -0.5], [0.24, 0.4, -0.42], 0.03, 0.025, 6, a); s.ellipsoid(0.25, 0.4, -0.36, 0.045, 0.04, 0.07, 0, 6, () => d);
   } else if (id === "scarecrow") {
     s.tube([0, 0, 0], [0, 1.75, 0], 0.03, 0.03, 5, C.woodD);
     s.tube([-0.55, 1.25, 0], [0.55, 1.25, 0], 0.025, 0.025, 5, C.woodD);

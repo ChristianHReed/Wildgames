@@ -13,9 +13,10 @@ export const P = {
   cypA: hex("#25492a"), cypB: hex("#1e3e23"), cypC: hex("#2f5733"), cypTrunk: hex("#5a4330"),
   hedgeA: hex("#4f7436"), hedgeB: hex("#5f8640"), hedgeC: hex("#43662f"),
   oliveBark: hex("#756e5d"), oliveBarkB: hex("#5f594b"), oliveA: hex("#8c9a6a"), oliveB: hex("#a0ac7e"), oliveC: hex("#74845a"), oliveD: hex("#b2ba90"),
+  palmA: hex("#a08a68"), palmB: hex("#8a7355"), frondA: hex("#6f9a42"), frondB: hex("#86ab4e"), frondC: hex("#5c873a"), nut: hex("#7a5a34"),
 };
 /** foliage colours that sway (leaves) */
-export const LEAVES: RGB[] = [P.pineTop, P.pineMid, P.pineLow, P.cypA, P.cypB, P.cypC, P.oliveA, P.oliveB, P.oliveC, P.oliveD, P.hedgeA, P.hedgeB, P.hedgeC];
+export const LEAVES: RGB[] = [P.pineTop, P.pineMid, P.pineLow, P.cypA, P.cypB, P.cypC, P.oliveA, P.oliveB, P.oliveC, P.oliveD, P.hedgeA, P.hedgeB, P.hedgeC, P.frondA, P.frondB, P.frondC];
 
 const norm = (v: number[]): V3 => { const l = Math.hypot(v[0]!, v[1]!, v[2]!); return [v[0]! / l, v[1]! / l, v[2]! / l]; };
 const add = (p: V3, d: V3, k: number): V3 => [p[0] + d[0] * k, p[1] + d[1] * k, p[2] + d[2] * k];
@@ -60,6 +61,27 @@ export function cypress(seed: number, tall = 1): Part[] {
   }
   leaf.cone(0, H - 1.1, 0, 0.32, 1.3, 7, P.cypC);
   return [{ ...part(bark, true), detail: 0 }, part(leaf, true, false, 0.2)];
+}
+
+/** a coconut palm: a ringed trunk that leans and curves up, a head of long drooping fronds, a few nuts under it */
+export function palm(seed: number, tall = 1): Part[] {
+  const r = rng(seed), bark = new Tris(0.6), leaf = new Tris(0.6), H = (4.6 + r() * 1.2) * tall, lean = r() * 6.28, bend = 0.9 + r() * 1.1, n = 9;
+  let p: V3 = [0, -0.2, 0];
+  for (let i = 1; i <= n; i++) {
+    const f = i / n, q: V3 = [Math.cos(lean) * bend * f * f, H * f, Math.sin(lean) * bend * f * f];
+    bark.tube(p, q, 0.2 - 0.09 * f + 0.02, 0.2 - 0.09 * f - 0.012, 7, i % 2 ? P.palmA : P.palmB); p = q; // (each ring flares a little over the one above it)
+  }
+  for (let j = 0; j < 11; j++) {
+    const a = (j / 11) * Math.PI * 2 + r() * 0.35, ca = Math.cos(a), sa = Math.sin(a), L = 2.1 + r() * 0.5, rise = j % 2 ? 0.75 : 0.25, col = j % 3 ? P.frondA : P.frondB;
+    let c: V3 = [p[0], p[1] + 0.05, p[2]], w0 = 0.12;
+    for (let s = 1; s <= 5; s++) { // (a frond: two blades folded down from the rib, arching out and over)
+      const f = s / 5, q: V3 = [p[0] + ca * L * f, p[1] + rise * Math.sin(f * 2.2) - 1.5 * f * f, p[2] + sa * L * f], w = 0.42 * Math.sin(Math.PI * Math.min(0.96, 0.18 + f * 0.8));
+      for (const e of [-1, 1]) leaf.quad(c, q, [q[0] - sa * w * e, q[1] - w * 0.45, q[2] + ca * w * e], [c[0] - sa * w0 * e, c[1] - w0 * 0.45, c[2] + ca * w0 * e], s % 2 ? col : P.frondC);
+      c = q; w0 = w;
+    }
+  }
+  for (let k = 0; k < 4; k++) { const a = k * 1.6 + r(); bark.ellipsoid(p[0] + Math.cos(a) * 0.2, p[1] - 0.16, p[2] + Math.sin(a) * 0.2, 0.13, 0.15, 0.13, a, 7, () => P.nut); }
+  return [{ ...part(bark, true), detail: 0 }, part(leaf, false, false, 0.2)];
 }
 
 /** an olive: a short gnarled trunk of two or three twisting stems, a low wide crown of small silvery clumps */

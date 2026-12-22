@@ -396,6 +396,33 @@ export function hatOf(L: Look, H: HeadShape, w: Weather): Hat | null {
       for (let i = 0; i < 11; i++) { const a = (i / 11) * Math.PI * 2 + 0.0, big = i % 2 === 0, p = headAt(H, a, y(a) + (big ? 0.003 : -0.002), 0.027), r = big ? 0.0175 : 0.0135; m.add(ball(p, r, r * 0.85, r, petal[i % petal.length]!, 6, 3), ball(headAt(H, a, y(a) + (big ? 0.004 : -0.002), 0.027 + r * 0.72), r * 0.4, r * 0.4, r * 0.4, hx("#e0a52c"), 4, 2)); }
       return { mesh: m, press: (q) => (q > 0.165 && q < 0.212 ? 0.0145 : 1), open: true };
     }
+    case "earflaps": { // a knitted cap with a star band, flaps over the ears and their plaits
+      const k: RGB = own ?? hx("#a23f2e"), kd = shade(k, 0.78), white: RGB = hx("#f2eee4");
+      m.add(capOf(H, { line: [[0, 0.176], [48, 0.168], [66, 0.12], [80, 0.066], [100, 0.062], [116, 0.112], [134, 0.146], [180, 0.146]], out: (_a, y) => 0.0165 + 0.02 * clamp((y - 0.21) / 0.03, 0, 1), k: (r, c) => (r === 3 ? white : r === 2 ? (c & 1 ? white : k) : r >= 6 ? kd : k), rows: 7, edge: 1 }, null), ball([0, 0.292, 0.006], 0.029, 0.027, 0.029, white, 8, 6));
+      for (const s of [-1, 1]) { const p = headAt(H, rad(s * 90), 0.066, 0.014); m.add(tube([p, [p[0] * 1.02, 0.03, p[2] - 0.004], [p[0] * 1.0, -0.012, p[2] - 0.01]], [0.007, 0.0075, 0.006], (r) => (r & 1 ? white : k), 6), ball([p[0], -0.024, p[2] - 0.011], 0.011, 0.014, 0.011, white, 6, 4)); }
+      return { mesh: m, press: pressAt(0.13) };
+    }
+    case "harvest": { // a wide straw hat, wheat ears and poppies tucked in its band
+      const a: RGB = hx("#e6c877"), b: RGB = hx("#cfae62"), ribbon: RGB = own ?? hx("#a8322a"), wheat: RGB = hx("#d9a640"), R = 0.222;
+      m.add(tilt(turn({ n: 20, p: [[0.074, 0.18, b], [R, 0.176, b], [R + 0.003, 0.181, a], [0.16, 0.187, b], [0.107, 0.193, a], [0.1055, 0.215, ribbon], [0.101, 0.244, a], [0.074, 0.266, b], [0, 0.272, a]], warp: (an, r, y) => (r > 0.12 ? [r, y - (r - 0.11) * 0.16 + 0.008 * Math.sin(an * 3 + 1)] : [r, y]) })));
+      for (const [g, l] of [[34, 0.075], [44, 0.09], [54, 0.08]] as const) { const c = Math.sin(rad(g)), d = -Math.cos(rad(g)) * SZ, p: V3 = [0.108 * c, 0.2, CZ + 0.108 * d], q: V3 = [0.125 * c, 0.2 + l, CZ + 0.125 * d]; m.add(tube([p, [lerp(p[0], q[0], 0.5), lerp(p[1], q[1], 0.5), lerp(p[2], q[2], 0.5)], q], [0.002, 0.0085, 0.002], wheat, 5)); }
+      for (const g of [28, 60, 14]) { const p: V3 = [0.112 * Math.sin(rad(g)), 0.204, CZ - 0.112 * SZ * Math.cos(rad(g))]; m.add(ball(p, 0.0165, 0.0145, 0.0165, hx("#d8402e"), 6, 3), ball([p[0] * 1.13, p[1], CZ + (p[2] - CZ) * 1.13], 0.006, 0.006, 0.006, hx("#2a2622"), 5, 3)); }
+      return { mesh: m, press: pressAt(0.172) };
+    }
+    case "vine": { // vine leaves all round, a bunch of grapes over each temple
+      const leaf: RGB = own ?? hx("#5f8a45"), o: V3[][] = [], n: V3[][] = [], grape: RGB = hx("#6b3a78"), y = (a: number) => 0.196 - 0.018 * (deg(a) / 180);
+      for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2, r = [y(a) - 0.007, y(a), y(a) + 0.007]; o.push(r.map((q, j) => headAt(H, a, q, j === 1 ? 0.023 : 0.018))); n.push(r.map((q) => headAt(H, a, q, 0.001))); }
+      m.add(sheet(o, n, hx("#7a5a38"), true));
+      for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2 + 0.22, up = i & 1 ? 1 : -1; m.add(ball(headAt(H, a, y(a) + up * 0.007, 0.0265), 0.0155, 0.0165, 0.0125, i % 3 ? leaf : shade(leaf, 0.8), 5, 3)); }
+      for (const s of [-1, 1]) for (const [g, dy] of [[46, 0], [55, 0], [50, -0.014], [58, -0.013], [53, -0.027]] as const) m.add(ball(headAt(H, rad(s * g), 0.186 + dy, 0.033), 0.0085, 0.0085, 0.0085, shade(grape, g & 1 ? 1.2 : 1), 6, 4));
+      return { mesh: m, press: (q) => (q > 0.165 && q < 0.212 ? 0.0145 : 1), open: true };
+    }
+    case "turban": { // cloth wound round and round, a gold pin in front
+      const k: RGB = own ?? hx("#e8dcc0"), b: RGB = own ? shade(own, 0.78) : hx("#6b2f63"), gold: RGB = hx("#d9a640");
+      m.add(turn({ n: 15, p: [[0.086, 0.168, b], [0.104, 0.166, b], [0.122, 0.178, k], [0.124, 0.19, b], [0.132, 0.203, k], [0.131, 0.215, b], [0.128, 0.23, k], [0.116, 0.244, b], [0.096, 0.258, k], [0.05, 0.268, b], [0, 0.27, k]], warp: (a, r, y) => [r, y + (r > 0.1 ? 0.012 * Math.cos(a) : 0)] }).tilt(0.05, 0.19, 0));
+      const z = CZ + 0.004 - 0.134 * SZ; m.add(ball([0, 0.218, z], 0.015, 0.018, 0.008, gold, 8, 4), ball([0, 0.218, z - 0.007], 0.007, 0.009, 0.005, hx("#3f9aa0"), 6, 4), tube([[0, 0.232, z + 0.002], [0.006, 0.268, z + 0.004], [0.002, 0.302, z + 0.016]], [0.005, 0.013, 0.002], hx("#f2eee4"), 6, 0.4));
+      return { mesh: m, press: pressAt(0.16) };
+    }
     case "tricorn": {
       const k: RGB = own ?? hx("#33302e"), gold: RGB = hx("#c4993f");
       const up = (a: number) => 0.5 + 0.5 * Math.cos(3 * a + Math.PI); // the brim turned up on three sides, a corner in front

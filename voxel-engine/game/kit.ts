@@ -24,7 +24,7 @@ import type { ToolKind } from "../farm/tools";
 export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade";
 
 /** the islands of the chain, by id, as people call them */
-export const ISLE_NAME: Record<string, string> = { home: "your home isle", porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
+export const ISLE_NAME: Record<string, string> = { home: "your home isle", porto: "Carthage town", "porto-wood": "Pinewood Hill", "porto-ridge": "Windmill Ridge", "porto-bay": "White Bay", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara", cay: "Turtle Cay", wreck: "Wreck Rock", ember: "Ember Rock", seals: "Seal Skerries" };
 
 export type ToolSpec = {
   id: ToolId; name: string; icon: string;

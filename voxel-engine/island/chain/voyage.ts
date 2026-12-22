@@ -15,7 +15,8 @@ import type { GameHost } from "../../farm/scene";
 import type { Boat, BoatSpec } from "../../game/boat";
 import type { Extra, ExtraCtx } from "../../game/game";
 import type { Trip } from "../../game/layout";
-import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, rememberIsle, type Isle } from "./chart";
+import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, setCarried, rememberIsle, wholeOf, sectionIsle, landingAt, type Isle } from "./chart";
+import { sectionPast, coastEdge, type SectionScene } from "../island-scene";
 import { stormBump } from "./seas";
 import { setSeaChart } from "../../game/helm";
 import { storminess } from "../../farm/sky";
@@ -70,19 +71,29 @@ const CSS = `
 /** a ferry passage: 5 🪙 and 1 more for every 25 m of sea */
 export const fare = (d: number) => 5 + Math.round(d / 25);
 
+/** the rest of the island you are on, past the edge of the section that is built (made once: it never moves) */
+export class Beyond implements Extra {
+  mesh: Float32Array = new Float32Array(0); v = 0;
+  constructor(private scene: SectionScene) {}
+  update() { if (!this.v) { this.mesh = this.scene.far(); this.v = 1; } }
+}
+
 export class Voyage implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
   private others: Isle[];
+  /** the island this place belongs to (itself, unless it is a section of a bigger one) */
+  private whole: Isle;
   private lastEye = [NaN, NaN, NaN];
   private safe: [number, number] | null = null;
   private warnT = 0; private chartT = 0; private leaving = false;
   private el: HTMLElement | null = null;
   constructor(private here: Isle) {
-    this.others = ISLES.filter((i) => i !== here);
+    this.whole = wholeOf(here);
+    this.others = ISLES.filter((i) => i !== this.whole);
     rememberIsle(here.id);
     for (const i of ISLES) if (i !== here && i.scene.begin) { i.scene.begin(); shapes.delete(i.id); } // (your island as you have shaped it)
     // (the chart in the game's map view: every island's own ground, the swell between them)
-    setSeaChart({ here: here.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
+    setSeaChart({ here: this.whole.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, wild: i.wild, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
     if (typeof document !== "undefined") {
       if (!document.getElementById("ch-css")) { const s = document.createElement("style"); s.id = "ch-css"; s.textContent = CSS; document.head.appendChild(s); }
       this.el = document.getElementById("ch-chart") ?? Object.assign(document.createElement("div"), { id: "ch-chart" });
@@ -113,6 +124,11 @@ export class Voyage implements Extra {
           c.say(can === 0 ? "🌊 The swell is too big for this boat: the far islands need a bigger one" : `🌊 ${SWELL_NAME[sw]}: this boat can't take it`, 2.6);
         }
       } else this.safe = [b.x, b.z];
+      // round the coast into the next section of this island
+      if (this.here.part && coastEdge(b.x, b.z) > -14) {
+        const to = sectionPast(this.here.part.id, b.x, b.z);
+        if (to && !visit.on) { this.sail(sectionIsle(to), b, b.x, b.z, c); return; }
+      }
       // landfall: into another island's waters
       for (const o of this.others) {
         const lx = sx - o.at[0], lz = sz - o.at[1], H = o.scene.half - 4;
@@ -121,9 +137,12 @@ export class Voyage implements Extra {
           if ((this.warnT -= dt) <= 0) { this.warnT = 4; c.say("🧭 Your host leads the way between islands: when they sail or take the ferry, you come along", 3); }
           break;
         }
-        if (Math.abs(lx) < H && Math.abs(lz) < H) { this.sail(o, b, lx, lz, c); return; }
+        if (Math.abs(lx) < H && Math.abs(lz) < H) { this.sail(landingAt(o, lx, lz), b, lx, lz, c); return; }
       }
-    } else this.safe = null;
+    } else {
+      this.safe = null;
+      if (this.here.part && this.cross(dt, c)) return;
+    }
     if ((this.chartT -= dt) <= 0) { this.chartT = 0.5; this.chart(c, b); }
   }
 
@@ -139,10 +158,26 @@ export class Voyage implements Extra {
     h.travel(playable(to), { x: lx, y: 1.5, z: lz, yaw: h.player.yaw });
   }
 
-  /** where the ferry goes from here: every other island, the nearest first (you go on foot, and land at its dock; your boats
+  /** on foot (or swimming, or on a bike) over the line into the next section of this island: the box in your arms
+   * comes along. True when you are on your way */
+  private cross(dt: number, c: ExtraCtx) {
+    const h: GameHost = c.host, p = h.player, to = sectionPast(this.here.part!.id, p.x, p.z);
+    if (!to || !h.travel || h.mode() !== "walk") return false;
+    if (visit.on) { if ((this.warnT -= dt) <= 0) { this.warnT = 4; c.say("🧭 Your host leads the way: when they go on, you come along", 3); } return false; }
+    const next = sectionIsle(to);
+    this.leaving = true;
+    setCarried(c.handOver());
+    c.save();
+    setArrival(null);
+    this.here.release();
+    h.travel(playable(next), { x: p.x, y: p.y + 0.05, z: p.z, yaw: p.yaw }, "foot");
+    return true;
+  }
+
+  /** where the ferry goes from here: every other island people live on, the nearest first (you go on foot, and land at its dock; your boats
    * stay where they are) */
   trips(): Trip[] {
-    return this.others.map((o) => { const d = Math.hypot(o.at[0] - this.here.at[0], o.at[1] - this.here.at[1]); return { id: o.id, name: o.name, blurb: o.blurb, d, fare: fare(d) }; }).sort((a, b) => a.d - b.d);
+    return this.others.filter((o) => !o.wild).map((o) => { const d = Math.hypot(o.at[0] - this.here.at[0], o.at[1] - this.here.at[1]); return { id: o.id, name: o.name, blurb: o.blurb, d, fare: fare(d) }; }).sort((a, b) => a.d - b.d);
   }
   /** the ferry is out at sea with you aboard: on to that island (the game there brings her in to the dock) */
   passage(id: string, c: ExtraCtx) { const to = this.others.find((o) => o.id === id); if (to && !this.leaving) this.ferry(to, c); }
@@ -150,13 +185,13 @@ export class Voyage implements Extra {
   /** the fare home from here (null: this is home) */
   homeFare() {
     const home = ISLES.find((i) => i.id === "home");
-    if (!home || home === this.here) return null;
+    if (!home || home === this.whole) return null;
     return fare(Math.hypot(home.at[0] - this.here.at[0], home.at[1] - this.here.at[1]));
   }
   /** passed out: the ferryman carries you home (the fare is the game's business) */
   carryHome(c: ExtraCtx) {
     const home = ISLES.find((i) => i.id === "home");
-    if (home && home !== this.here && !this.leaving) this.ferry(home, c);
+    if (home && home !== this.whole && !this.leaving) this.ferry(home, c);
   }
 
   private ferry(to: Isle, c: ExtraCtx) {
@@ -197,11 +232,12 @@ export class Voyage implements Extra {
     if (!b) return;
     const p = c.host.player, [sx, sz] = this.sea(p.x, p.z), can = seaworthyOf(c.specOf(b));
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-    const rows = ISLES.map((i) => {
+    // (the islets only when they are close: a short list on a phone)
+    const rows = ISLES.filter((i) => !i.wild || i === this.whole || Math.hypot(i.at[0] - sx, i.at[1] - sz) < 260).map((i) => {
       const dx = i.at[0] - sx, dz = i.at[1] - sz, d = Math.max(0, Math.hypot(dx, dz) - i.r), rel = Math.atan2(dx * -fz + dz * fx, dx * fx + dz * fz);
       const arrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"], a = arrows[(Math.round((rel / (Math.PI * 2)) * 8) + 8) % 8]!;
       const ok = i.near || can >= 2;
-      return `<div><i>${i === this.here ? "⚓" : a}</i>${i.name} <small>${i === this.here ? "here" : `${Math.round(d / 10) * 10} m`}</small>${ok ? "" : ' <small class="no">needs a bigger boat</small>'}</div>`;
+      return `<div><i>${i === this.whole ? "⚓" : a}</i>${i.name} <small>${i === this.whole ? "here" : `${Math.round(d / 10) * 10} m`}</small>${ok ? "" : ' <small class="no">needs a bigger boat</small>'}</div>`;
     });
     const sw = swellAt(sx, sz);
     this.el.innerHTML = `<h4>🧭 Chart · ${SWELL_NAME[sw]}</h4>${rows.join("")}`;

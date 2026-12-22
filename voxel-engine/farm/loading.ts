@@ -24,5 +24,7 @@ export function loaded() {
 /** take it away at once (another screen, such as the character creator, comes first) */
 export function hideLoading() { const l = el(); if (l) l.style.display = "none"; }
 
+/** the line under the rower for walking on into the next part of an island */
+export const walkingTo = (label: string) => `On to ${label}`;
 /** the line under the rower for sailing to a scene */
 export const rowingTo = (label: string) => (/^home/i.test(label) ? "Rowing home" : `Rowing to ${label}`);

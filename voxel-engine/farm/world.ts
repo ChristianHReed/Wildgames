@@ -103,7 +103,9 @@ function transform(tris: number[], at: Placement) {
 }
 
 export class World {
-  readonly CN: number; readonly NY: number; readonly nc: number;
+  readonly CN: number; readonly NY: number;
+  /** chunks along x and along z (the same unless the scene has a `window`) */
+  readonly nc: number; readonly ncz: number;
   chunks: Chunk[] = [];
   debris = new Debris((x, z) => heightAt(x, z));
   /** smooth things, and the chunks of them in flight */
@@ -194,10 +196,11 @@ export class World {
   constructor(readonly u = 0.1, kinds: Kind[] = SCENE.kinds(), edits: Edit[] = []) {
     SCENE.begin?.();
     const t0 = now(), S = SCENE, HALF = S.half, YMIN = S.ymin, YMAX = S.ymax, WATER_Y = S.waterY, groundColor = S.groundColor;
-    W0[0] = -HALF; W0[1] = YMIN; W0[2] = -HALF;
+    const V = S.window ?? { x0: -HALF, z0: -HALF, x1: HALF, z1: HALF }; // (a section of a big island builds only its own part of it)
+    W0[0] = V.x0; W0[1] = YMIN; W0[2] = V.z0;
     setSway(S);
-    this.CN = Math.round(CHUNK / u); this.NY = Math.round((YMAX - YMIN) / u); this.nc = Math.round((2 * HALF) / CHUNK);
-    const { CN, NY, nc } = this;
+    this.CN = Math.round(CHUNK / u); this.NY = Math.round((YMAX - YMIN) / u); this.nc = Math.round((V.x1 - V.x0) / CHUNK); this.ncz = Math.round((V.z1 - V.z0) / CHUNK);
+    const { CN, NY, nc, ncz } = this;
 
     // 1. every copy of every kind, to be voxelized straight into world-aligned cells. A smooth thing's cells (to
     //    walk into and aim at) are only made when something first needs that chunk's cells (see `ensure`), so a
@@ -245,13 +248,13 @@ export class World {
     // (a shell works out its inside on its first hit, not here: most things are never hit)
 
     // 2. each chunk: ground columns, then every object that reaches into it, merged into boxes
-    const inChunk: Obj[][] = Array.from({ length: nc * nc }, () => []);
+    const inChunk: Obj[][] = Array.from({ length: nc * ncz }, () => []);
     for (const o of objs) {
       const a0 = Math.max(0, Math.floor(o.I0 / CN)), a1 = Math.min(nc - 1, Math.floor((o.I0 + o.dims[0] * o.f - 1) / CN));
-      const b0 = Math.max(0, Math.floor(o.K0 / CN)), b1 = Math.min(nc - 1, Math.floor((o.K0 + o.dims[2] * o.f - 1) / CN));
+      const b0 = Math.max(0, Math.floor(o.K0 / CN)), b1 = Math.min(ncz - 1, Math.floor((o.K0 + o.dims[2] * o.f - 1) / CN));
       for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { inChunk[b * nc + a]!.push(o); o.left++; }
     }
-    for (let ck = 0; ck < nc; ck++) for (let ci = 0; ci < nc; ci++) {
+    for (let ck = 0; ck < ncz; ck++) for (let ci = 0; ci < nc; ci++) {
       const cI = ci * CN, cK = ck * CN, mine = inChunk[ck * nc + ci]!;
       const tops = new Int32Array(CN * CN), topKey = new Int32Array(CN * CN), innerKey = new Int32Array(CN * CN);
       const bands: (number[] | null)[] = new Array(CN * CN).fill(null);
@@ -289,7 +292,7 @@ export class World {
 
     // each smooth thing lives in the chunk under its origin and is drawn with it
     for (const t of this.things) {
-      const [I, , K] = this.cell(t.at.x, 0, t.at.z), ch = this.chunkAt(Math.max(0, Math.min(nc * CN - 1, I)), Math.max(0, Math.min(nc * CN - 1, K)))!;
+      const [I, , K] = this.cell(t.at.x, 0, t.at.z), ch = this.chunkAt(Math.max(0, Math.min(nc * CN - 1, I)), Math.max(0, Math.min(ncz * CN - 1, K)))!;
       t.home = ch; ch.things.push(t);
       for (let k = 0; k < 3; k++) { ch.box[k] = Math.min(ch.box[k]!, t.lo[k]!); ch.box[k + 3] = Math.max(ch.box[k + 3]!, t.hi[k]!); }
     }
@@ -298,13 +301,13 @@ export class World {
     for (const d of this.doors) this.shut(d);
 
     // 3. water: every column whose ground is below the water line is filled up to it (the pond)
-    this.water = new Water({ N: nc * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => this.occAt(I, J, K) });
+    this.water = new Water({ N: Math.max(nc, ncz) * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => (I >= nc * CN || K >= ncz * CN ? 1 : this.occAt(I, J, K)) });
     // (only the scene's pond area is looked at: the farm's pond. An island's sea is not cellular water: the viewer
     // draws it as one surface, and whatever lies below the water line is under it)
     const pa = S.pondArea;
     if (pa) {
       const I0 = Math.max(0, Math.floor((pa[0]! - W0[0]) / u)), I1 = Math.min(nc * CN, Math.ceil((pa[2]! - W0[0]) / u));
-      const K0 = Math.max(0, Math.floor((pa[1]! - W0[2]) / u)), K1 = Math.min(nc * CN, Math.ceil((pa[3]! - W0[2]) / u));
+      const K0 = Math.max(0, Math.floor((pa[1]! - W0[2]) / u)), K1 = Math.min(ncz * CN, Math.ceil((pa[3]! - W0[2]) / u));
       for (let K = K0; K < K1; K++) for (let I = I0; I < I1; I++) {
         const x = W0[0] + (I + 0.5) * u, z = W0[2] + (K + 0.5) * u, h = heightAt(x, z);
         if (h < WATER_Y) this.water.fillColumn(I, K, Math.max(1, Math.round((h - YMIN) / u)), WATER_Y);
@@ -336,7 +339,7 @@ export class World {
 
     // 5. coarse occupancy for ambient occlusion
     this.aoF = Math.max(1, Math.round((S.aoCell ?? 0.2) / u)); this.aoU = this.aoF * u;
-    this.aoDims = [Math.ceil((nc * CN) / this.aoF), Math.ceil(NY / this.aoF), Math.ceil((nc * CN) / this.aoF)];
+    this.aoDims = [Math.ceil((nc * CN) / this.aoF), Math.ceil(NY / this.aoF), Math.ceil((ncz * CN) / this.aoF)];
     const [ax, , az] = this.aoDims, f = this.aoF;
     this.ao = new Uint8Array(ax * this.aoDims[1] * az);
     for (const ch of this.chunks) for (let y = 0; y < ch.m.ny; y++) for (let z = 0; z < CN; z++) {
@@ -501,9 +504,9 @@ export class World {
    * and what stands on the ground (trees, bushes) goes up or down with it (Scene.standAt).
    */
   reshape([x0, z0, x1, z1]: readonly [number, number, number, number]) {
-    const { CN, u, NY } = this, S = this.scene, end = this.nc * CN;
+    const { CN, u, NY } = this, S = this.scene, endI = this.nc * CN, endK = this.ncz * CN;
     const a = this.cell(x0 + u / 2, 0, z0 + u / 2), b = this.cell(x1 - u / 2, 0, z1 - u / 2);
-    const I0 = Math.max(0, a[0]), K0 = Math.max(0, a[2]), I1 = Math.min(end, b[0] + 1), K1 = Math.min(end, b[2] + 1);
+    const I0 = Math.max(0, a[0]), K0 = Math.max(0, a[2]), I1 = Math.min(endI, b[0] + 1), K1 = Math.min(endK, b[2] + 1);
     if (I0 >= I1 || K0 >= K1) return;
     // what stands there first: its cells are taken out while the ground is still as it was, and put back after
     const moved: { s: Stand; to: Placement | null }[] = [];
@@ -516,7 +519,7 @@ export class World {
     }
     let J0 = NY, J1 = 0;
     // (the box is generous: note which columns really changed height, and mesh no more than that needs)
-    let i0m = end, i1m = 0, k0m = end, k1m = 0;
+    let i0m = endI, i1m = 0, k0m = endK, k1m = 0;
     const redo = new Set<Chunk>();
     for (let ck = Math.floor(K0 / CN); ck * CN < K1; ck++) for (let ci = Math.floor(I0 / CN); ci * CN < I1; ci++) {
       const ch = this.chunks[ck * this.nc + ci]!, i0 = Math.max(0, I0 - ci * CN), i1 = Math.min(CN, I1 - ci * CN), k0 = Math.max(0, K0 - ck * CN), k1 = Math.min(CN, K1 - ck * CN);
@@ -561,7 +564,7 @@ export class World {
     }
     // the smoothed slopes look a little past a column's own edge, so the chunks round about may change too
     const m = this.reach + 2;
-    if (i1m > i0m) for (let ck = Math.max(0, Math.floor((k0m - m) / CN)); ck < this.chunks.length / this.nc && ck * CN < k1m + m; ck++) for (let ci = Math.max(0, Math.floor((i0m - m) / CN)); ci < this.nc && ci * CN < i1m + m; ci++) redo.add(this.chunks[ck * this.nc + ci]!);
+    if (i1m > i0m) for (let ck = Math.max(0, Math.floor((k0m - m) / CN)); ck < this.ncz && ck * CN < k1m + m; ck++) for (let ci = Math.max(0, Math.floor((i0m - m) / CN)); ci < this.nc && ci * CN < i1m + m; ci++) redo.add(this.chunks[ck * this.nc + ci]!);
     for (const ch of redo) this.remesh(ch);
     this.water.changed = true;
   }
@@ -590,7 +593,7 @@ export class World {
   private remesh(ch: Chunk) { this.voxMesh(ch); this.compose(ch); }
   chunkAt(I: number, K: number) {
     const ci = Math.floor(I / this.CN), ck = Math.floor(K / this.CN);
-    return ci < 0 || ck < 0 || ci >= this.nc || ck >= this.nc ? null : this.chunks[ck * this.nc + ci]!;
+    return ci < 0 || ck < 0 || ci >= this.nc || ck >= this.ncz ? null : this.chunks[ck * this.nc + ci]!;
   }
   /**
    * Make sure a chunk's cells include its smooth things (trees, crops, the house...): they are voxelized when a
@@ -627,7 +630,7 @@ export class World {
     const t0 = now(), { CN, u } = this, c = this.cell(x, 0, z), R = Math.ceil(r / CHUNK);
     const ci = Math.floor(c[0] / CN), ck = Math.floor(c[2] / CN), todo: [number, Chunk][] = [];
     for (let b = ck - R; b <= ck + R; b++) for (let a = ci - R; a <= ci + R; a++) {
-      if (a < 0 || b < 0 || a >= this.nc || b >= this.nc) continue;
+      if (a < 0 || b < 0 || a >= this.nc || b >= this.ncz) continue;
       const ch = this.chunks[b * this.nc + a]!;
       if (!ch.pending) continue;
       const dx = Math.max(ch.m.ox - x, 0, x - ch.m.ox - CN * u), dz = Math.max(ch.m.oz - z, 0, z - ch.m.oz - CN * u), d = Math.hypot(dx, dz);
@@ -992,7 +995,7 @@ export class World {
   /** the one edit: carve the region out of every chunk it touches, then (key > 0) fill it with one box */
   private apply(r: Region, key: number) {
     const { CN } = this, redo = new Set<Chunk>();
-    for (let ck = Math.max(0, Math.floor(r[2] / CN)); ck <= Math.min(this.nc - 1, Math.floor((r[5] - 1) / CN)); ck++)
+    for (let ck = Math.max(0, Math.floor(r[2] / CN)); ck <= Math.min(this.ncz - 1, Math.floor((r[5] - 1) / CN)); ck++)
       for (let ci = Math.max(0, Math.floor(r[0] / CN)); ci <= Math.min(this.nc - 1, Math.floor((r[3] - 1) / CN)); ci++) {
         const ch = this.chunks[ck * this.nc + ci]!;
         this.ensure(ch);
@@ -1013,7 +1016,7 @@ export class World {
           redo.add(ch);
           // a seam face of the next chunk shows (or hides) when the edit reaches this chunk's edge
           if (x0 === 0 && ci > 0) redo.add(this.chunks[ck * this.nc + ci - 1]!); if (x1 === CN && ci < this.nc - 1) redo.add(this.chunks[ck * this.nc + ci + 1]!);
-          if (z0 === 0 && ck > 0) redo.add(this.chunks[(ck - 1) * this.nc + ci]!); if (z1 === CN && ck < this.nc - 1) redo.add(this.chunks[(ck + 1) * this.nc + ci]!);
+          if (z0 === 0 && ck > 0) redo.add(this.chunks[(ck - 1) * this.nc + ci]!); if (z1 === CN && ck < this.ncz - 1) redo.add(this.chunks[(ck + 1) * this.nc + ci]!);
         }
       }
     for (const ch of redo) this.remesh(ch);

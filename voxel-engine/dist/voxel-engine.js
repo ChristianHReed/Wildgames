@@ -1085,9 +1085,10 @@ function split(p) {
 var cellKey = (i, j, k) => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
 var unKey = (key) => [Math.floor(key / 1048576) - 512, Math.floor(key / 1024) % 1024 - 512, key % 1024 - 512];
 function shellOf(tris6, smin, vol, hid) {
-  const base = [], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i + 6 <= tris6.length; i += 6) {
-    base.push(tris6[i], tris6[i + 1], tris6[i + 2], tris6[i + 3], tris6[i + 4], tris6[i + 5], hid?.[i / 18 | 0] ? 0 : 1);
+  const nv = Math.floor(tris6.length / 6), base = new Float32Array(nv * V), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0, o = 0; i + 6 <= tris6.length; i += 6, o += V) {
+    for (let a = 0; a < 6; a++) base[o + a] = tris6[i + a];
+    base[o + 6] = hid?.[i / 18 | 0] ? 0 : 1;
     for (let a = 0; a < 3; a++) {
       lo[a] = Math.min(lo[a], tris6[i + a]);
       hi[a] = Math.max(hi[a], tris6[i + a]);
@@ -1095,9 +1096,21 @@ function shellOf(tris6, smin, vol, hid) {
   }
   let look = base;
   if (hid) {
-    look = [];
-    for (let t = 0; t + V * 3 <= base.length; t += V * 3) if (base[t + 6]) for (let k = t; k < t + V * 3; k++) look.push(base[k]);
+    let n = 0;
+    for (let t = 0; t + V * 3 <= base.length; t += V * 3) if (base[t + 6]) n += V * 3;
+    look = new Float32Array(n);
+    n = 0;
+    for (let t = 0; t + V * 3 <= base.length; t += V * 3) if (base[t + 6]) {
+      look.set(base.subarray(t, t + V * 3), n);
+      n += V * 3;
+    }
   }
+  let pieces = null;
+  return { base, look, get pieces() {
+    return pieces ?? (pieces = piecesOf(base, smin));
+  }, smin, lo, hi, vol, hidden: !!hid };
+}
+function piecesOf(base, smin) {
   const s0 = smin * 8, part = /* @__PURE__ */ new Map();
   for (let t = 0; t + V * 3 <= base.length; t += V * 3) {
     const l = [Infinity, Infinity, Infinity], h = [-Infinity, -Infinity, -Infinity];
@@ -1105,7 +1118,7 @@ function shellOf(tris6, smin, vol, hid) {
       l[a] = Math.min(l[a], base[t + V * k + a]);
       h[a] = Math.max(h[a], base[t + V * k + a]);
     }
-    const i0 = l.map((q2) => Math.floor(q2 / s0)), i1 = h.map((q2) => Math.floor(q2 / s0)), tri = base.slice(t, t + V * 3);
+    const i0 = l.map((q2) => Math.floor(q2 / s0)), i1 = h.map((q2) => Math.floor(q2 / s0)), tri = Array.from(base.subarray(t, t + V * 3));
     const one = i0[0] === i1[0] && i0[1] === i1[1] && i0[2] === i1[2];
     for (let i = i0[0]; i <= i1[0]; i++) for (let j = i0[1]; j <= i1[1]; j++) for (let k = i0[2]; k <= i1[2]; k++) {
       const key = cellKey(i, j, k);
@@ -1123,7 +1136,7 @@ function shellOf(tris6, smin, vol, hid) {
     const [i, j, k] = unKey(key);
     pieces.push({ x: i * s0, y: j * s0, z: k * s0, s: s0, t });
   }
-  return { base, look, pieces, smin, lo, hi, vol, hidden: !!hid };
+  return pieces;
 }
 function prepare(shell) {
   solidOf(shell);
@@ -1382,7 +1395,7 @@ function chunkOf(shell, p) {
 var Breakable = class {
   constructor(shell) {
     __publicField(this, "shell", shell);
-    __publicField(this, "pieces");
+    __publicField(this, "left", null);
     __publicField(this, "cut", /* @__PURE__ */ new Set());
     /** the caps of each cut cube, kept between surfaces; cubes whose caps may have changed */
     __publicField(this, "caps", /* @__PURE__ */ new Map());
@@ -1392,7 +1405,10 @@ var Breakable = class {
     __publicField(this, "blows", 0);
     /** after collapse(): the faces (own space) that close the falling part where it was cut off, to fall with it */
     __publicField(this, "fallCaps", []);
-    this.pieces = shell.pieces.slice();
+  }
+  /** the pieces still there (all of the shell's until it is first cut) */
+  get pieces() {
+    return this.left ?? this.shell.pieces;
   }
   addCut(key) {
     if (this.cut.has(key)) return false;
@@ -1433,7 +1449,7 @@ var Breakable = class {
       }
       (inside(p.x + p.s / 2, p.y + p.s / 2, p.z + p.s / 2) ? gone : keep).push(p);
     }
-    this.pieces = keep;
+    this.left = keep;
     let any = gone.length > 0;
     for (let i = Math.floor(lo[0] / sm); i <= Math.floor(hi[0] / sm); i++)
       for (let j = Math.floor(lo[1] / sm); j <= Math.floor(hi[1] / sm); j++)
@@ -1499,7 +1515,7 @@ var Breakable = class {
       const q2 = at3(i, j, k);
       if (cs[q2] && !reached[q2]) this.addCut(cellKey(i + cx0, j + cy0, k + cz0));
     }
-    this.pieces = keep;
+    this.left = keep;
     return falling;
   }
   /**

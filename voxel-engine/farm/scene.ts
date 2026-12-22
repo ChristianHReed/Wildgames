@@ -19,6 +19,12 @@ export type Scene = {
   name: string;
   /** ground runs -half..half in x and z (2·half is a whole number of 4 m chunks) */
   readonly half: number;
+  /**
+   * The part of the ground that is built (whole 4 m chunks, in the scene's own coordinates; all of it if not given):
+   * one section of an island too big to hold in memory at once. The land outside it is not walkable; the island's
+   * game draws it from afar and travels to the next section when you reach the edge (island/chain/voyage.ts).
+   */
+  readonly window?: { x0: number; z0: number; x1: number; z1: number };
   /** the grid's bottom and top in metres (whole cells of every grid size; y = 0 lies on a grid line) */
   ymin: number; ymax: number;
   /** the water line: still water stands up to here */
@@ -89,6 +95,10 @@ export type Scene = {
   game?: (host: GameHost) => Game;
 };
 
+/** how you go on to another scene: by sea, or on foot into the next section of the same island (a bike you ride
+ * comes with you) */
+export type TravelHow = "sea" | "foot";
+
 /** what the viewer hands a game: the live world and player (both change when the grid size changes) and the bag */
 export type GameHost = {
   readonly world: World; readonly player: Player; readonly touchy: boolean;
@@ -106,7 +116,7 @@ export type GameHost = {
   riding(): boolean;
   /** sail on to another scene (an island of a chain): the world is built afresh for it, the player put at `at`
    * (that scene's coordinates) and its game started; this game is dropped (save first) */
-  travel?(next: Scene, at: { x: number; y: number; z: number; yaw: number }): void;
+  travel?(next: Scene, at: { x: number; y: number; z: number; yaw: number }, how?: TravelHow): void;
   /** put a tool in the hand (the game's tools slot: game/kit.ts); its model, swing and the engine's own action follow it */
   setTool?(kind: ToolKind): void;
   /** cut the grass, flowers and crops standing in a box (metres), leaving the ground (a patch dug with the hoe) */

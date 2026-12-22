@@ -13,10 +13,11 @@
 import type { Market } from "./economy";
 import { PRICES, PRESERVED, priceOf } from "./economy";
 import { label } from "./cook";
+import { ordersOn, orderText, type Order } from "./customers";
 
 /** what an answer does when it doesn't lead to another line */
-export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "ferry";
-export type Choice = { label: string; next?: string; act?: TalkAct };
+export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver" | "ferry";
+export type Choice = { label: string; next?: string; act?: TalkAct; /** "deliver": the order handed over */ order?: Order };
 export type Node = { text: string; choices: Choice[] };
 export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
 
@@ -30,6 +31,8 @@ export type TalkCtx = {
   bag: Record<string, number>;
   /** 0..1, 0 = midnight (for "good morning") */
   day?: number;
+  /** the day count, and whether a customer's order has been filled today (game/customers.ts) */
+  dayN?: number; served?(id: string): boolean;
   /** the next festival, told as news (game/festivals.ts) */
   soon?: string;
   /** the festival on here now: what the judge and the stall keeper say (game/game.ts festTalk) */
@@ -78,6 +81,21 @@ const ISLE_NEWS: Record<string, string[]> = {
     "Vinara, out north-east past the rough water, pays the most for jars and bread. You'll want a cog to get through that swell.",
     "A merchantman needs two hands to sail. Hire them here, at the market.",
     "Bram on Gull Skerry sells crab pots and drying racks. Highfield has the scythes; Vinara the brass cans and cellars.",
+  ],
+  "porto-wood": [
+    "The harbour town is down the hill to the south, and the windmills are over east.",
+    "Mushrooms come up under the pines here. Take a basket, and something for the pot.",
+    "There's a ring for a fire in the clearing. Anyone may cook there.",
+  ],
+  "porto-ridge": [
+    "The mills grind all the town's wheat. The road down goes straight to the harbour.",
+    "Walk the cliff path on a clear day and you can see your own isle.",
+    "White Bay is south-east of here, down past the farms.",
+  ],
+  "porto-bay": [
+    "The olives on this side are the best on the island. Pick what you like.",
+    "Town's a short walk west, over the rise. They'll buy your fish there.",
+    "It's quiet here. The big ships keep to the harbour and leave us the beach.",
   ],
   skerry: [
     "Everyone here fishes, so fish sells cheap. Take your catch to the harbour town, or further to Highfield and Vinara.",
@@ -154,17 +172,19 @@ export function tellerTalk(c: TalkCtx): Talk {
   const menu = (): Choice[] => [
     { label: "🪙 Let's trade", act: "sell" },
     { label: "💰 What sells well here?", next: "prices" },
+    { label: "🧺 Who's buying today?", next: "orders" },
     { label: "🧰 What tools and seeds do you sell?", next: "tools" },
     { label: "🏝 What should I save for?", next: "upgrades" },
     { label: "🧭 What do the other islands want?", next: "isles" },
     { label: "👋 Goodbye", next: "bye" },
   ];
-  const news = ISLE_NEWS[c.isle] ?? ISLE_NEWS.porto!;
+  const news = ISLE_NEWS[c.isle] ?? ISLE_NEWS.porto!, open = ordersOn(c.isle, c.dayN ?? 0, m).filter((o) => !c.served?.(o.id));
   return {
     name: t.name, role: m?.name ?? "Market", icon: "🧑‍🌾", start: "hi",
     nodes: {
       hi: { text: `${hello(c)}! I'm ${t.name}. ${t.greet} ${bagTalk(c)}`, choices: menu() },
       prices: { text: priceTalk(m), choices: [{ label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
+      orders: { text: open.length ? `${open.map((o) => `${o.who} wants ${orderText(o)}, for ${o.pay} coins.`).join(" ")} They're standing about by the stall, and they pay better than I do.` : "Everyone's had what they came for. There'll be new orders tomorrow.", choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       tools: { text: SHOP_TALK[c.isle] ?? SHOP_TALK.porto!, choices: [{ label: "🧺 Show me the shop", act: "shop" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       upgrades: { text: upgradeTalk(c), choices: [{ label: "🏝 Show me the upgrades", act: "upgrades" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       isles: { text: news.slice(0, 3).join(" "), choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
