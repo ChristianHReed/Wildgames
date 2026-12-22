@@ -25,7 +25,7 @@ const STYLE: Record<string, Style> = {
     skins: [3, 4, 2, 5, 3, 8], hair: [0, 1, 0, 0, 1],
     men: [
       { topKind: "waistcoat", top: hx("#8a2f35"), legKind: "long", legs: hx("#4a3f35"), shoe: "sandal", hatKind: "felt", hatRgb: hx("#b85a3a"), neck: "kerchief", neckRgb: hx("#e0a93c") },
-      { topKind: "shirt", top: hx("#e8c987"), legKind: "rolled", legs: hx("#74405f"), shoe: "sandal", hatKind: "bandana", hatRgb: hx("#b8392e") },
+      { topKind: "tunic", legKind: "sirwal", shoe: "sandal", hatKind: "turban" },
       { topKind: "breton", top: hx("#b8392e"), legKind: "rolled", legs: hx("#2f4470"), shoe: "bare", hatKind: "scarf", hatRgb: hx("#e0a93c") },
       { topKind: "vest", top: hx("#efe6d0"), legKind: "long", legs: hx("#7a4b2a"), shoe: "sandal", hat: false, neck: "beads", neckRgb: hx("#3f9aa0") },
     ],
@@ -39,7 +39,7 @@ const STYLE: Record<string, Style> = {
     skins: [0, 1, 0, 1], hair: [8, 9, 8, 5, 9],
     men: [
       { topKind: "jumper", top: hx("#2b3a5e"), legKind: "long", legs: hx("#4a4f5c"), shoe: "welly", shoeRgb: hx("#33383a"), hatKind: "souwester", hatRgb: hx("#e8b52c") },
-      { topKind: "jumper", top: hx("#e4dac2"), legKind: "long", legs: hx("#34405a"), shoe: "welly", hatKind: "beanie", hatRgb: hx("#a23f2e") },
+      { topKind: "snowknit", legKind: "long", legs: hx("#34405a"), shoe: "welly", hatKind: "earflaps" },
       { topKind: "peacoat", top: hx("#34405a"), legKind: "long", legs: hx("#5a5348"), shoe: "boot", hatKind: "bobble", hatRgb: hx("#7fa0b0"), neck: "scarf", neckRgb: hx("#a23f2e") },
       { topKind: "dungarees", top: hx("#e8b52c"), legKind: "long", legs: hx("#e8b52c"), shoe: "welly", shoeRgb: hx("#33383a"), hatKind: "beanie", hatRgb: hx("#34405a") },
     ],
@@ -58,7 +58,7 @@ const STYLE: Record<string, Style> = {
       { topKind: "waistcoat", top: hx("#3f6346"), legKind: "long", legs: hx("#6b4a34"), shoe: "clog", hatKind: "drover", hatRgb: hx("#4a3f2f") },
     ],
     women: [
-      { topKind: "bodice", top: hx("#6f8a4a"), legKind: "apron", legs: hx("#7a5236"), shoe: "clog", hatKind: "straw" },
+      { topKind: "smock", legKind: "plaid", shoe: "clog", hatKind: "harvest" },
       { topKind: "check", top: hx("#c9793a"), legKind: "apron", legs: hx("#3f6346"), shoe: "clog", hatKind: "scarf", hatRgb: hx("#efe6d0") },
       { topKind: "bodice", top: hx("#8a4a42"), legKind: "apron", legs: hx("#5a4a3a"), shoe: "boot", hatKind: "scarf", hatRgb: hx("#c9ae7c") },
     ],
@@ -73,7 +73,7 @@ const STYLE: Record<string, Style> = {
     ],
     women: [
       { topKind: "strap", top: hx("#f4f0e4"), legKind: "skirt", legs: hx("#2f6ea5"), shoe: "sandal", hatKind: "sunhat" },
-      { topKind: "strap", top: hx("#7fb0d0"), legKind: "pleats", legs: hx("#f4f0e4"), shoe: "bare", hatKind: "flowers" },
+      { topKind: "wavetop", legKind: "wave", shoe: "bare", hatKind: "vine" },
       { topKind: "blouse", top: hx("#f4f0e4"), legKind: "skirt", legs: hx("#74405f"), shoe: "sandal", hatKind: "scarf", hatRgb: hx("#2f6ea5") },
     ],
   },

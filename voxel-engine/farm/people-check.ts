@@ -69,7 +69,7 @@ function check() {
   console.log(`${all.length} looks, ${Math.round(sum / all.length)} triangles on average, ${most} at most (${whose})`);
   // hair through hats: look at the crown from all round above
   let pairs = 0;
-  for (const sex of ["m", "f"] as const) for (const h of HATS) if (h.kind !== "none" && h.kind !== "flowers") for (let hair = 0; hair < HAIRS.length; hair++) {
+  for (const sex of ["m", "f"] as const) for (const h of HATS) if (h.kind !== "none" && h.kind !== "flowers" && h.kind !== "vine") for (let hair = 0; hair < HAIRS.length; hair++) {
     const p = headPieces({ ...plain, sex, hat: true, hatKind: h.kind, hair }); pairs++; let through = 0;
     const at = (m: Low, o: number[], d: number[]) => hit(m.t, o, d, true).at;
     for (let e = 28; e <= 88; e += 6) for (let a = 0; a < 360; a += 15) {

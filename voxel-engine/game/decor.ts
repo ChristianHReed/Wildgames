@@ -26,6 +26,8 @@ export type DecorItem = {
   id: string; name: string; icon: string; slot: SlotKind; blurb: string;
   /** sold at any market for this (else found, won or got at a fair) */
   price?: number;
+  /** sold on this island only (the market's ✨ Only here tab) */
+  only?: "porto" | "skerry" | "highfield" | "vinara";
   /** sold at this festival's fair stall (game/festivals.ts) */
   fair?: string;
   /** one of the collectables: shown in the 🐚 collection, with a hint where to find it */
@@ -46,6 +48,19 @@ export const DECOR: DecorItem[] = [
   { id: "oars", name: "Crossed oars", icon: "🚣", slot: "wall", price: 18, blurb: "Your first rowboat's spares" },
   { id: "vase", name: "Jug of wild flowers", icon: "💐", slot: "shelf", price: 10, blurb: "Poppies and daisies from the meadow" },
   { id: "bottle-ship", name: "Ship in a bottle", icon: "⛵", slot: "shelf", price: 45, blurb: "How did they get it in there?" },
+  // ── sold on one island only ──
+  { id: "sk-trunk", name: "Painted trunk", icon: "🧰", slot: "floor", only: "skerry", price: 70, blurb: "Blue pine with painted roses, a bride's chest" },
+  { id: "sk-hanging", name: "Star wall rug", icon: "❄️", slot: "wall", only: "skerry", price: 60, blurb: "White stars on red wool, for long nights" },
+  { id: "sk-puffin", name: "Carved puffin", icon: "🐧", slot: "shelf", only: "skerry", price: 40, blurb: "Whittled from driftwood, with a fish in its beak" },
+  { id: "hf-wheel", name: "Spinning wheel", icon: "🧵", slot: "floor", only: "highfield", price: 80, blurb: "Turned oak, with wool on the spindle" },
+  { id: "hf-sheaf", name: "Lucky harvest sheaf", icon: "🌾", slot: "wall", only: "highfield", price: 45, blurb: "The last wheat of the harvest and a horseshoe" },
+  { id: "hf-skep", name: "Straw beehive", icon: "🐝", slot: "shelf", only: "highfield", price: 40, blurb: "A little woven skep, the bees moved out" },
+  { id: "vi-cask", name: "Wine cask", icon: "🛢️", slot: "floor", only: "vinara", price: 75, blurb: "On its cradle, with a brass tap" },
+  { id: "vi-plates", name: "Blue painted plates", icon: "🍽️", slot: "wall", only: "vinara", price: 55, blurb: "A fish, a sun and a flower" },
+  { id: "vi-grapes", name: "Bowl of grapes", icon: "🍇", slot: "shelf", only: "vinara", price: 35, blurb: "Glazed clay, and never empty" },
+  { id: "po-lamp", name: "Bronze oil lamp", icon: "🪔", slot: "floor", only: "porto", price: 85, blurb: "Three flames on a tall stand, lit at all hours" },
+  { id: "po-mosaic", name: "Dolphin mosaic", icon: "🐬", slot: "wall", only: "porto", price: 90, blurb: "Hundreds of little stones" },
+  { id: "po-elephant", name: "Bronze elephant", icon: "🐘", slot: "shelf", only: "porto", price: 60, blurb: "One of Hannibal's, they'll swear to it" },
   // ── only at a festival's fair stall ──
   { id: "wreath", name: "Blossom wreath", icon: "🌸", slot: "wall", fair: "blossom", price: 30, blurb: "Almond blossom woven on willow" },
   { id: "derby-reel", name: "Brass reel on a board", icon: "🎣", slot: "wall", fair: "derby", price: 40, blurb: "An old champion's reel" },
@@ -314,6 +329,103 @@ export function decorModel(id: string, w = 1.4): number[] {
         t.tube([0.13, 0.11, 0], [0.2, 0.11, 0], 0.025, 0.02, 6, C.glass); t.cylinder("x", 0.21, 0.11, 0, 0.022, 0.025, 6, C.cork);
         t.box(-0.07, 0.07, -0.015, 0.07, 0.09, 0.015, hex("#c0452f")); t.box(-0.003, 0.09, -0.003, 0.003, 0.16, 0.003, C.oakD);
         t.quad([0, 0.1, 0], [0, 0.155, 0], [0.05, 0.1, 0], [0.05, 0.1, 0], hex("#f3efe6")); t.quad([0, 0.1, 0], [0.05, 0.1, 0], [0.05, 0.1, 0], [0, 0.155, 0], hex("#f3efe6"));
+        break;
+      }
+      case "sk-trunk": {
+        const blue = hex("#3f6d8c"), blueD = hex("#33596f"), red = hex("#b8432f"), y1 = 0.38;
+        t.box(-0.45, 0.04, -0.25, 0.45, y1, 0.25, blueD, blue);
+        for (const x of [-0.4, 0.4]) for (const z of [-0.2, 0.2]) t.box(x - 0.046, 0, z - 0.046, x + 0.046, 0.05, z + 0.046, C.oakD);
+        t.box(-0.48, y1, -0.28, 0.48, y1 + 0.07, 0.28, blueD, blue); t.box(-0.44, y1 + 0.07, -0.24, 0.44, y1 + 0.11, 0.24, blue);
+        for (const x of [-0.3, 0.3]) { t.box(x - 0.02, 0.05, 0.25, x + 0.02, y1, 0.262, C.iron); t.box(x - 0.02, y1, 0.28, x + 0.02, y1 + 0.07, 0.292, C.iron); }
+        for (const x of [-0.13, 0.13]) { for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + 0.3; t.ellipsoid(x + Math.cos(a) * 0.035, 0.21 + Math.sin(a) * 0.035, 0.252, 0.026, 0.026, 0.01, 0, 6, () => red); } t.ellipsoid(x, 0.21, 0.26, 0.018, 0.018, 0.008, 0, 6, () => C.ochre); for (const s of [-1, 1]) t.ellipsoid(x + s * 0.05, 0.13, 0.252, 0.035, 0.014, 0.008, 0, 6, () => C.cream); }
+        t.box(-0.03, y1 - 0.07, 0.25, 0.03, y1 + 0.02, 0.3, C.brass);
+        break;
+      }
+      case "sk-hanging": {
+        const red = hex("#a23f2e"), W = 0.42, H = 0.5;
+        t.cylinder("x", 0, H + 0.02, 0.03, 0.018, 2 * W + 0.14, 8, C.oakD); t.box(-W, -H, 0.012, W, H, 0.03, red);
+        const at = (x: number, y: number, w: number, h: number, c: RGB) => t.box(x - w, y - h, 0.03, x + w, y + h, 0.036, c);
+        for (const y of [-0.42, 0.42]) at(0, y, W, 0.025, C.cream);
+        const S = ["1100011", "1110111", "0111110", "0011100", "0111110", "1110111", "1100011"], star = (cx: number, cy: number, p: number, c: RGB) => S.forEach((r, j) => { for (let i = 0; i < 7; ) { if (r[i] === "0") { i++; continue; } let e = i; while (e < 7 && r[e] === "1") e++; t.box(cx + (i - 3.5) * p, cy + (2.5 - j) * p, 0.03, cx + (e - 3.5) * p, cy + (3.5 - j) * p, 0.036, c); i = e; } });
+        star(0, 0, 0.066, C.cream); for (const x of [-0.29, 0.29]) for (const y of [-0.31, 0.31]) star(x, y, 0.022, hex("#e0b04a"));
+        for (let i = 0; i < 12; i++) t.box(-W + 0.02 + i * 0.07, -H - 0.07, 0.016, -W + 0.035 + i * 0.07, -H, 0.024, C.cream);
+        break;
+      }
+      case "sk-puffin": {
+        const black = hex("#2b2c33"), white = hex("#f2eee4"), orange = hex("#e07a2e");
+        t.cylinder("y", 0, 0.012, 0, 0.07, 0.024, 10, C.oakD);
+        t.ellipsoid(0, 0.11, 0, 0.055, 0.08, 0.06, 0, 9, () => black); t.ellipsoid(0, 0.105, 0.018, 0.043, 0.066, 0.05, 0, 8, () => white);
+        t.ellipsoid(0, 0.198, 0.004, 0.04, 0.038, 0.042, 0, 9, () => black); for (const s of [-1, 1]) { t.ellipsoid(s * 0.021, 0.2, 0.018, 0.023, 0.025, 0.026, 0, 7, () => white); t.ellipsoid(s * 0.038, 0.207, 0.032, 0.005, 0.006, 0.006, 0, 5, () => black); t.ellipsoid(s * 0.056, 0.11, -0.006, 0.014, 0.055, 0.034, 0, 6, () => black); t.box(s * 0.024 - 0.016, 0.022, 0.0, s * 0.024 + 0.016, 0.032, 0.05, orange); }
+        t.tube([0, 0.194, 0.035], [0, 0.187, 0.085], 0.022, 0.006, 6, orange); t.tube([-0.045, 0.182, 0.066], [0.05, 0.178, 0.066], 0.007, 0.003, 5, hex("#9fb4bd"));
+        break;
+      }
+      case "hf-wheel": {
+        const R = 0.3, cy = 0.55, cx = -0.12;
+        t.obox([0.05, 0.27, 0], [0.98, -0.18, 0], [0.18, 0.98, 0], [0, 0, 1], [0.36, 0.022, 0.07], C.oak);
+        for (const [x, z] of [[-0.25, 0.14], [-0.25, -0.14], [0.36, 0]] as const) t.tube([x, 0, z], [x * 0.85, 0.28, z * 0.4], 0.018, 0.022, 6, C.oakD);
+        for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2, b = ((k + 1) / 14) * Math.PI * 2; t.tube([cx + Math.cos(a) * R, cy + Math.sin(a) * R, 0], [cx + Math.cos(b) * R, cy + Math.sin(b) * R, 0], 0.022, 0.022, 6, C.oak); if (k % 2) t.tube([cx, cy, 0], [cx + Math.cos(a) * R, cy + Math.sin(a) * R, 0], 0.01, 0.012, 5, C.pine); }
+        t.cylinder("z", cx, cy, 0, 0.045, 0.1, 8, C.oakD); for (const z of [-0.055, 0.055]) t.tube([cx + 0.05, 0.28, z], [cx, cy, z], 0.016, 0.014, 6, C.oakD);
+        t.tube([0.32, 0.22, 0], [0.32, 0.62, 0], 0.016, 0.014, 6, C.oakD); t.cylinder("x", 0.32, 0.6, 0, 0.035, 0.14, 8, C.wool); t.tube([0.36, 0.24, 0.05], [0.38, 0.88, 0.05], 0.012, 0.01, 5, C.oakD); t.ellipsoid(0.38, 0.86, 0.05, 0.065, 0.1, 0.065, 0, 8, () => C.wool);
+        break;
+      }
+      case "hf-sheaf": {
+        for (let i = 0; i < 13; i++) { const a = (i - 6) * 0.095, c = Math.cos(a), s = Math.sin(a), z = 0.03 + (i % 3) * 0.014, x = s * 0.4, y = c * 0.36; t.tube([-s * 0.28, -c * 0.3, z], [x, y, z], 0.007, 0.006, 4, C.ochre); t.tube([x, y, z], [x + s * 0.13, y + c * 0.13, z + 0.01], 0.02, 0.005, 5, i % 2 ? hex("#e0b85a") : hex("#c99a3a")); }
+        t.box(-0.075, -0.035, 0.014, 0.075, 0.035, 0.085, C.red); for (const s of [-1, 1]) t.obox([s * 0.05, -0.12, 0.09], [0.3 * s, -0.954, 0], [0.954, 0.3 * s, 0], [0, 0, s], [0.1, 0.02, 0.005], C.red);
+        const p = (k: number): V3 => { const a = (-220 + k * 26) * (Math.PI / 180); return [Math.cos(a) * 0.085, 0.13 - Math.sin(a) * 0.095 - 0.02, 0.1]; }; for (let k = 0; k < 10; k++) t.tube(p(k), p(k + 1), 0.016, 0.016, 5, C.iron);
+        break;
+      }
+      case "hf-skep": {
+        const a = hex("#d9b060"), b = hex("#c0954a"); t.box(-0.12, 0, -0.12, 0.12, 0.018, 0.12, C.oak);
+        [0.098, 0.1, 0.097, 0.089, 0.075, 0.053, 0.026].forEach((r, i) => t.ellipsoid(0, 0.035 + i * 0.026, 0, r, 0.018, r, 0, 12, () => (i % 2 ? b : a)));
+        t.ellipsoid(0, 0.04, 0.09, 0.022, 0.02, 0.014, 0, 7, () => hex("#3a2c1c")); for (const [x, y, z] of [[0.07, 0.13, 0.08], [-0.05, 0.19, 0.06], [0.03, 0.09, 0.115]] as const) { t.ellipsoid(x, y, z, 0.012, 0.008, 0.008, 0, 6, () => hex("#e8b52c")); t.ellipsoid(x, y + 0.008, z, 0.006, 0.003, 0.012, 0, 5, () => C.cream); }
+        break;
+      }
+      case "vi-cask": {
+        const R = [0.2, 0.235, 0.25, 0.235, 0.2]; for (let i = 0; i < 4; i++) { const x = -0.36 + i * 0.18; for (const [r0, r1, c] of [[R[i]!, R[i + 1]!, C.oak]] as const) t.tube([x, 0.32, 0], [x + 0.18, 0.32, 0], r0, r1, 14, c); }
+        for (const [x, r] of [[-0.33, 0.21], [-0.14, 0.247], [0.14, 0.247], [0.33, 0.21]] as const) t.cylinder("x", x, 0.32, 0, r + 0.004, 0.03, 14, C.iron);
+        for (const x of [-0.24, 0.24]) { t.box(x - 0.04, 0, -0.26, x + 0.04, 0.1, 0.26, C.oakD); for (const s of [-1, 1]) t.box(x - 0.04, 0.1, s * 0.2 - 0.05, x + 0.04, 0.2, s * 0.2 + 0.05, C.oakD); }
+        t.cylinder("y", 0, 0.575, 0, 0.03, 0.04, 8, C.cork); t.tube([0.34, 0.2, 0], [0.45, 0.2, 0], 0.016, 0.014, 6, C.brass); t.tube([0.44, 0.2, 0], [0.44, 0.15, 0], 0.012, 0.012, 6, C.brass); t.box(0.42, 0.21, -0.03, 0.436, 0.226, 0.03, C.brass);
+        break;
+      }
+      case "vi-plates": {
+        const blue = hex("#2f6ea5"), white = hex("#f4f0e4");
+        for (const [x, y, r] of [[-0.34, 0.06, 0.17], [0, -0.08, 0.2], [0.35, 0.09, 0.16]] as const) { t.cylinder("z", x, y, 0.02, r, 0.025, 18, blue); t.cylinder("z", x, y, 0.028, r - 0.025, 0.022, 18, white); }
+        const z = 0.039; // a fish, a sun, a flower
+        t.ellipsoid(-0.355, 0.06, z, 0.075, 0.035, 0.006, 0, 8, () => blue); t.obox([-0.265, 0.06, z], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.012, 0.035, 0.004], blue); t.ellipsoid(-0.4, 0.068, z + 0.005, 0.007, 0.007, 0.003, 0, 5, () => white);
+        t.cylinder("z", 0, -0.08, z, 0.06, 0.008, 12, C.ochre); for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); t.obox([c * 0.105, -0.08 + s * 0.105, z], [c, s, 0], [-s, c, 0], [0, 0, 1], [0.024, 0.008, 0.003], blue); }
+        for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; t.ellipsoid(0.35 + Math.cos(a) * 0.05, 0.09 + Math.sin(a) * 0.05, z, 0.028, 0.028, 0.005, 0, 7, () => blue); } t.ellipsoid(0.35, 0.09, z + 0.004, 0.024, 0.024, 0.006, 0, 7, () => C.ochre);
+        break;
+      }
+      case "vi-grapes": {
+        const blue = hex("#2f6ea5"), g = [hex("#5b2f6b"), hex("#73407f"), hex("#8fae4a")];
+        t.tube([0, 0, 0], [0, 0.02, 0], 0.045, 0.04, 10, blue); t.tube([0, 0.02, 0], [0, 0.07, 0], 0.05, 0.115, 12, blue); t.cylinder("y", 0, 0.072, 0, 0.118, 0.01, 12, hex("#f4f0e4"));
+        for (let k = 0; k < 24; k++) { const a = k * 2.4, r = 0.088 * Math.sqrt((k + 0.5) / 24), y = 0.088 + (0.088 - r) * 0.55; t.ellipsoid(Math.cos(a) * r, y, Math.sin(a) * r, 0.019, 0.019, 0.019, 0, 6, () => g[k % 7 === 3 ? 2 : k % 2]!); }
+        t.tube([0, 0.14, 0], [0.02, 0.185, 0], 0.005, 0.004, 4, C.oakD); t.ellipsoid(0.05, 0.165, 0.01, 0.036, 0.006, 0.027, 0.4, 6, () => C.leafB);
+        break;
+      }
+      case "po-lamp": {
+        const br = hex("#a9762f"), brD = hex("#86591f");
+        for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2 + 0.5, c = Math.cos(a), s = Math.sin(a); t.tube([0, 0.12, 0], [c * 0.17, 0.02, s * 0.17], 0.018, 0.022, 6, brD); }
+        t.tube([0, 0.1, 0], [0, 1.15, 0], 0.024, 0.018, 8, br); for (const y of [0.16, 0.62, 1.08]) t.ellipsoid(0, y, 0, 0.038, 0.022, 0.038, 0, 8, () => brD);
+        t.tube([0, 1.15, 0], [0, 1.2, 0], 0.05, 0.13, 12, br);
+        for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2 + 0.5, c = Math.cos(a), s = Math.sin(a); t.tube([c * 0.09, 1.19, s * 0.09], [c * 0.18, 1.215, s * 0.18], 0.032, 0.02, 6, br); t.ellipsoid(c * 0.18, 1.262, s * 0.18, 0.02, 0.042, 0.02, 0, 6, () => glow("#ffb24a")); }
+        break;
+      }
+      case "po-mosaic": {
+        // (little stones in rows, a letter a colour: runs of one colour are one tile)
+        const K: Record<string, RGB> = { ".": hex("#cfe3e2"), w: hex("#5fa5b5"), W: hex("#2f7488"), d: hex("#3a4f6e"), g: hex("#7d95ab"), o: hex("#d9a640"), e: hex("#f2eee4") };
+        const M = ["....................", ".............o......", "..........dd........", ".......ddddddd......", ".....dddddddddd.....", "....dddddddddded....", "...dddggggggddddddd.", "..dddgg....ggggdd...", ".ddd........gg......", "dddd...o............", "d..d......ww....ww..", "ww..www.wwWWwwwwWWww", "WWwwWWWwWWWWWWwWWWWW", "WWWWWWWWWWWWWWWWWWWW"];
+        const p = 0.05, W = (20 * p) / 2, H = (M.length * p) / 2; t.box(-W - 0.04, -H - 0.04, 0, W + 0.04, H + 0.04, 0.03, hex("#8a4a30"));
+        M.forEach((r, j) => [...r].forEach((ch, i) => { const c = K[ch]!, k = 0.93 + 0.12 * (((i * 7 + j * 13) % 5) / 4); const x0 = -W + i * p + 0.003, x1 = x0 + p - 0.006, y0 = H - (j + 1) * p + 0.003, y1 = y0 + p - 0.006; t.quad([x0, y0, 0.034], [x1, y0, 0.034], [x1, y1, 0.034], [x0, y1, 0.034], [c[0] * k, c[1] * k, c[2] * k]); }));
+        break;
+      }
+      case "po-elephant": {
+        const br = hex("#a9762f"), brD = hex("#86591f"), red = C.red;
+        t.box(-0.11, 0, -0.06, 0.11, 0.018, 0.06, C.oakD); t.ellipsoid(-0.01, 0.115, 0, 0.082, 0.055, 0.05, 0, 10, () => br);
+        for (const x of [-0.055, 0.035]) for (const z of [-0.026, 0.026]) t.tube([x, 0.018, z], [x, 0.1, z], 0.019, 0.021, 7, br);
+        t.ellipsoid(0.085, 0.145, 0, 0.04, 0.042, 0.036, 0, 8, () => br); for (const s of [-1, 1]) { t.ellipsoid(0.068, 0.145, s * 0.043, 0.026, 0.036, 0.009, 0, 7, () => brD); t.tube([0.108, 0.122, s * 0.02], [0.142, 0.118, s * 0.024], 0.006, 0.003, 5, C.cream); }
+        t.tube([0.115, 0.14, 0], [0.135, 0.09, 0], 0.017, 0.013, 7, br); t.tube([0.135, 0.09, 0], [0.142, 0.045, 0], 0.013, 0.01, 7, br); t.tube([-0.088, 0.13, 0], [-0.1, 0.08, 0], 0.005, 0.004, 4, brD);
+        t.box(-0.045, 0.155, -0.045, 0.03, 0.178, 0.045, red); t.box(-0.035, 0.178, -0.03, 0.02, 0.21, 0.03, C.ochre);
         break;
       }
       case "rosette": {
