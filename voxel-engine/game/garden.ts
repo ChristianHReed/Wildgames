@@ -68,7 +68,8 @@ export class Garden {
   readonly butt: { x: number; y: number; z: number };
   private key = SAVE;
   private savedAt = 0;
-  constructor(private scene: Scene, r: Rect) {
+  constructor(private scene: Scene, r: Rect, private readonly wild = false) {
+    if (wild) { this.butt = { x: 1e6, y: 0, z: 1e6 }; return; } // (nobody farms here: only what you dig yourself)
     this.plot(r, this.beds, true);
     const bx = r.x0 + 0.32, bz = r.z0 + 0.32; // (in the corner, clear of the beds)
     this.butt = { x: bx, y: scene.heightAt(bx, bz), z: bz };
@@ -102,6 +103,7 @@ export class Garden {
   private bedMesh: number[] | null = null;
   /** the raised beds and the rain butt, as scene kinds */
   kinds(): Kind[] {
+    if (this.wild) return [];
     const t = new Tris(2, true); // a tall oak butt with iron hoops, full to the brim
     for (let k = 0; k < 6; k++) t.cylinder("y", 0, 0.07 + k * 0.14, 0, 0.27 + 0.03 * Math.sin((Math.PI * (k + 0.5)) / 6), 0.14, 12, k % 2 ? K.plank : K.plankB, C.water);
     for (const y of [0.12, 0.72]) t.cylinder("y", 0, y, 0, 0.305, 0.035, 12, K.iron);

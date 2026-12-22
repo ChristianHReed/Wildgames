@@ -6,6 +6,7 @@
  * It is a Folk crowd of one, so it is drawn, posed and talked to exactly like every other islander.
  */
 import { Folk, islander, type Look } from "../island/chain/folk";
+import { dressed } from "../island/chain/wardrobe";
 import type { Market } from "./economy";
 import { TELLERS, tellerTalk } from "./talk";
 
@@ -23,7 +24,7 @@ export function teller(m: Market, isle: string, heightAt: (x: number, z: number)
   const yaw = m.yaw ?? 0, back = 1.05, x = m.x - Math.sin(yaw) * back, z = m.z - Math.cos(yaw) * back, y = heightAt(m.x, m.z);
   const at: [number, number, number] = [x, y, z];
   return new Folk(heightAt, [{
-    look: LOOK[isle] ?? LOOK.porto!, name: TELLERS[isle]?.name ?? "Teller", talk: tellerTalk,
+    look: dressed(isle, 0, LOOK[isle] ?? LOOK.porto!), name: TELLERS[isle]?.name ?? "Teller", talk: tellerTalk,
     steps: [{ go: [at], act: "stand", secs: 9, face: yaw }, { go: [at], act: "talk", secs: 2.5, face: yaw }, { go: [at], act: "stand", secs: 6, face: yaw - 0.4 }],
   }]);
 }

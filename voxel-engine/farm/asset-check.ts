@@ -35,7 +35,11 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
   const fromScene = (s: Scene) => ({ kinds: s.kinds(), sway: [...s.sway.stalk(), ...s.sway.leaf()].map((c) => [...c]) });
   switch (name) {
     case "farm": { const m = await import("./farm-scene"); return { kinds: m.farmKinds(), sway: [] }; }
-    case "island": return fromScene((await import("../island/island-scene")).islandScene);
+    case "island": { // the largest island: the things of all its sections, each once
+      const m = await import("../island/island-scene"), kinds = new Map<string, Kind>();
+      for (const s of [m.islandScene, m.woodScene, m.ridgeScene, m.bayScene]) for (const k of s.kinds()) if (!kinds.has(k.name)) kinds.set(k.name, k);
+      return { ...fromScene(m.islandScene), kinds: [...kinds.values()] };
+    }
     case "home": return fromScene((await import("../island/chain/home")).homeScene);
     case "skerry": return fromScene((await import("../island/chain/skerry")).skerryScene);
     case "highfield": return fromScene((await import("../island/chain/highfield")).highfieldScene);

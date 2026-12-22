@@ -52,6 +52,7 @@ import { Flock, GIFTS } from "./flock";
 import { BOX_SIZE } from "./props";
 import { nearSeat, seatSpot, type SeatSpot } from "./seats";
 import type { Talk, TalkCtx, TalkInteraction, Talker } from "./talk";
+import type { Order } from "./customers";
 import { teller } from "./teller";
 import { Kit, TOOLS, SEEDS, POTS, toolOf, ISLE_NAME, type ToolId, type Crop } from "./kit";
 import { Pots } from "./pots";
@@ -98,7 +99,7 @@ setFreshWorld(() => { weather = null; });
 
 /** the scene with the cozy loop's places added (garden beds, kitchen) and the game started on it */
 export function withGame(scene: Scene, layout: Layout): Scene {
-  const garden = new Garden(scene, layout.garden), kitchen = new Kitchen(scene, layout.cook, layout.press);
+  const garden = new Garden(scene, layout.garden, layout.wild), kitchen = new Kitchen(scene, layout.cook, layout.press, layout.wild);
   const m = layout.market, stall = m ? [{ name: "market-stall", parts: marketStall(), at: [{ x: m.x, y: scene.heightAt(m.x, m.z), z: m.z, yaw: m.yaw ?? 0 }] }] : [];
   return {
     ...scene,
@@ -221,6 +222,8 @@ class CozyGame implements Game {
   private canBuildWas = false; private buildWas = false;
   /** the shore's finds today (game/beachcomb.ts), and what was picked on each island which day */
   private comb: Beachcomb | null = null;
+  /** the customers' orders filled, by the day (game/customers.ts) */
+  private served: Record<string, number> = {};
   private combSave: Record<string, { day: number; taken: number[] }> = {};
   /** the fishing contest you have signed up for (game/festivals.ts), and the year each keepsake and contest was last had */
   private entry: Entry | null = null;
@@ -260,7 +263,7 @@ class CozyGame implements Game {
     });
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
     this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty()];
-    this.nightLife = new NightLife(scene, layout.isle ?? "porto", new URLSearchParams(location.search).get("glow") === "1");
+    this.nightLife = new NightLife(scene, layout.isle ?? "porto", new URLSearchParams(location.search).get("glow") === "1" || !!layout.glow);
     if (layout.home) {
       const jars = layout.jars ?? { x: (layout.cook.x0 + layout.cook.x1) / 2 + 3.2, z: (layout.cook.z0 + layout.cook.z1) / 2, yaw: 0 }, g = layout.garden;
       this.property = new Property(scene, layout.home, jars, {
@@ -272,6 +275,7 @@ class CozyGame implements Game {
     }
     this.pots = new Pots(scene);
     this.stores = new Stores(startBoxes(scene, layout), layout.isle ?? "home");
+    if (scene.window) this.stores.gather(scene.window, scene.spawn, scene.heightAt);
     this.decks = new Decks(() => this.boats, this.property, this.stores, this.yard);
     // (an island that doesn't list its olive trees: every one standing in its world)
     this.grove = new OliveGrove(layout.olives ?? h.world.things.filter((t) => /^olive-\d$/.test(t.kind)).map((t) => ({ x: t.at.x, y: t.at.y, z: t.at.z, yaw: t.at.yaw, scale: t.at.scale ?? 1, seed: 91 + +t.kind.slice(6) })));
@@ -285,6 +289,7 @@ class CozyGame implements Game {
       host: h, get seated() { return self.seated; }, get boat() { return self.boat; },
       specOf: (b) => b.spec, ship: () => self.ship,
       say: (t, secs) => self.hud.say(t, secs), save: () => self.save(),
+      handOver: () => { const b = self.stores.carried; if (!b) return null; self.stores.remove(b); return { kind: b.kind, items: b.items, ages: b.ages }; },
       coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }),
       pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
     };
@@ -319,7 +324,7 @@ class CozyGame implements Game {
     this.load(); pageStart = false;
     const w = h.world;
     this.landDelivery();
-    this.comb = new Beachcomb(scene, layout.isle ?? "home", (x, y, z) => !!w.raycast([x, y + 2.5, z], [0, -1, 0], 2.3));
+    this.comb = new Beachcomb(scene, layout.isle ?? "home", (x, y, z) => !!w.raycast([x, y + 2.5, z], [0, -1, 0], 2.3), layout.wild && !layout.whole ? 6 : 3); // (nobody else walks the islets' beaches)
     if (this.freshSky) { // (for tests and screenshots: ?hour=19.5 &weather=rain)
       const q = new URLSearchParams(location.search), hr = q.get("hour"), wq = q.get("weather") as WeatherId | null;
       if (hr !== null && isFinite(+hr)) { this.wx.hour = +hr; sky.hour = +hr; }
@@ -353,6 +358,9 @@ class CozyGame implements Game {
       if (came.ship) { if (this.ship) this.boats = this.boats.filter((o) => o !== this.ship); this.ship = b; }
       this.boats.push(b); this.boat = b; this.seated = true; this.moored.clear();
     }
+    // walked in from the next section with a box in your arms
+    const box = layout.carryIn?.();
+    if (box) this.stores.lift(this.stores.add({ ...box, x: this.who.x, y: this.who.y, z: this.who.z, yaw: 0 }));
     // in on the ferry: aboard her still, coming in to the dock
     if (ferried && this.ferry && !came) { this.ride = { to: null, paid: 0 }; this.ferry.arrive(() => this.ashore()); this.faceBow(); }
     ferried = false;
@@ -443,6 +451,7 @@ class CozyGame implements Game {
         this.decor.load(s.decor);
         if (s.fest && typeof s.fest === "object") { this.entry = s.fest.entry ?? null; this.festYear = s.fest.year ?? {}; }
         if (typeof s.rested === "number") this.restedUntil = s.rested;
+        if (s.served && typeof s.served === "object") this.served = s.served;
         if (s.comb && typeof s.comb === "object") this.combSave = s.comb;
         if (this.freshSky) this.wx.load(s.weather);
         if (s.looks && typeof s.looks === "object") this.looks = s.looks;
@@ -558,6 +567,7 @@ class CozyGame implements Game {
         clock: this.time, kit: this.kit.save(), ages: this.ages,
         clothes: [...this.clothes], weather: this.wx.save(),
         decor: this.decor.save(), fest: { entry: this.entry, year: this.festYear }, rested: this.restedUntil,
+        served: this.served,
         comb: this.comb && this.comb.day >= 0 ? { ...this.combSave, [this.layout.isle ?? "home"]: { day: this.comb.day, taken: this.comb.taken } } : this.combSave,
         // (the deeds are kept as they were on islands where your home isn't)
         deeds: this.property ? [...this.property.owned] : (s0?.deeds ?? []),
@@ -1750,7 +1760,7 @@ class CozyGame implements Game {
   }
   private talkCtx(): TalkCtx {
     const h = this.holdings(), n = nextStep(h);
-    return { isle: this.layout.isle ?? "porto", market: this.layout.market ?? null, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory, day: this.wx.hour / 24, soon: this.soonText(), fest: this.festTalk() };
+    return { isle: this.layout.isle ?? "porto", market: this.layout.market ?? null, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory, day: this.wx.hour / 24, dayN: Math.floor(this.wx.day), served: (id) => this.served[id] === Math.floor(this.wx.day), soon: this.soonText(), fest: this.festTalk() };
   }
   private talkTo(who: Talker, by: TalkInteraction) {
     const talk = who.talk(this.talkCtx());
@@ -1760,6 +1770,16 @@ class CozyGame implements Game {
     by.listen(who.id, { x: p.x, z: p.z });
     p.yaw = Math.atan2(p.x - who.x, p.z - who.z); p.pitch = -0.12; // (and you turn to them: the camera looks along −z at yaw 0)
     buzz(10); this.tour.event("talk");
+  }
+  /** hand a customer what they asked for (once a day each) */
+  private deliver(o: Order, t: Extract<NonNullable<CozyGame["panel"]>, { kind: "talk" }>) {
+    const bag = this.h.inventory, day = Math.floor(this.wx.day);
+    if ((bag[o.item] ?? 0) < o.n || this.served[o.id] === day) { this.open(null); return; }
+    bag[o.item]! -= o.n; if (bag[o.item]! < 1) delete bag[o.item];
+    this.served[o.id] = day; this.h.showInventory(); this.pay(o.pay); buzz([10, 30, 10]); this.tour.event("sell");
+    this.hud.say(`+${o.pay} 🪙`, 1.4);
+    const talk = t.who.talk(this.talkCtx());
+    this.open({ ...t, talk, node: talk.start });
   }
   /** they go back to work */
   private letGo() { const t = this.panel?.kind === "talk" ? this.panel : null; if (t) t.by.listen(t.who.id, null); }
@@ -1778,6 +1798,7 @@ class CozyGame implements Game {
         else if (c.act === "enter") this.enterContest();
         else if (c.act === "standings") this.open({ kind: "standings" });
         else if (c.act === "fair-shop") this.open({ kind: "fair" });
+        else if (c.act === "deliver" && c.order) this.deliver(c.order, t);
         else if (c.act === "dance") { this.open(null); this.startDance(); }
         else this.open(null);
       },
@@ -2840,7 +2861,7 @@ const STATION_VERB: Record<Spot["at"], string> = { quern: "Grind", oven: "Bake",
  */
 function startBoxes(scene: Scene, layout: Layout): BoxSpot[] {
   const c = layout.cook, at = (kind: Box["kind"], x: number, z: number, yaw = 0, up = 0): BoxSpot => ({ kind, x, y: scene.heightAt(x, z) + up, z, yaw, legacy: true });
-  const list = [
+  const list = layout.wild ? [] : [
     at("crate", c.x0 + 0.45, c.z1 - 0.4, 0.1), at("crate", c.x0 + 0.45, c.z1 - 0.4, 0.1, BOX_SIZE.crate.h),
     at("barrel", c.x0 + 0.4, c.z1 - 1.25),
   ];
