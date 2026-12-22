@@ -162,7 +162,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🧂", title: "Keep food fresh",
-    touch: "Fresh fish and vegetables <b>go off</b> in your bag after a while (🎒 shows how long they keep). Crates keep produce 3× longer, barrels keep fish longer, and a <b>barrel with salt</b> in it keeps fish for good. Jars and the drying rack keep food forever. Put something in a crate or barrel.",
+    touch: "Fresh fish and vegetables <b>go off</b> in your bag after a while (🎒 shows how long they keep). Crates keep produce 3× longer, barrels keep fish longer, and a <b>barrel with salt</b> in it keeps fish for good. Jars and the drying rack keep food forever: eat it as it is, or cook with it to fill up more. Put something in a crate or barrel.",
     to: (w) => (w.carrying() ? null : w.box()),
     done: (_w, _m, seen) => seen.has("store"),
   },
