@@ -19,9 +19,9 @@ export type { RGB };
 // ───────────────────────── the options ─────────────────────────
 export type Sex = "m" | "f";
 export type Age = "young" | "old";
-export type HatKind = "none" | "straw" | "sunhat" | "cap" | "captain" | "scarf" | "beanie" | "bobble" | "beret" | "bucket" | "felt" | "drover" | "bandana" | "flowers" | "tricorn" | "souwester";
-export type TopKind = "breton" | "shirt" | "dungarees" | "captain" | "strap" | "bodice" | "waistcoat" | "jumper" | "tee" | "check" | "peacoat" | "vest" | "blouse";
-export type LegKind = "rolled" | "long" | "shorts" | "skirt" | "dots" | "apron" | "pleats" | "ruffle";
+export type HatKind = "none" | "straw" | "sunhat" | "cap" | "captain" | "scarf" | "beanie" | "bobble" | "beret" | "bucket" | "felt" | "drover" | "bandana" | "flowers" | "tricorn" | "souwester" | "earflaps" | "harvest" | "vine" | "turban";
+export type TopKind = "breton" | "shirt" | "dungarees" | "captain" | "strap" | "bodice" | "waistcoat" | "jumper" | "tee" | "check" | "peacoat" | "vest" | "blouse" | "snowknit" | "smock" | "wavetop" | "tunic";
+export type LegKind = "rolled" | "long" | "shorts" | "skirt" | "dots" | "apron" | "pleats" | "ruffle" | "striped" | "plaid" | "wave" | "sirwal";
 export type ShoeKind = "sandal" | "boot" | "shoe" | "welly" | "clog" | "bare";
 export type NeckKind = "none" | "kerchief" | "scarf" | "beads";
 export type Look = {
@@ -71,20 +71,29 @@ export const LIPS: { name: string; rgb: RGB | null }[] = [{ name: "Natural", rgb
 export const GLASSES = ["None", "Round", "Square", "Dark", "Eye patch"];
 export const EARRINGS = ["None", "Studs", "Hoops", "Drops"];
 
-export const HATS: { kind: HatKind; name: string }[] = [
+/** sold on one island only (game: the market's ✨ Only here tab): where, and for how much */
+type Special = { isle?: IsleOf; price?: number; icon?: string; blurb?: string };
+export type IsleOf = "porto" | "skerry" | "highfield" | "vinara";
+export const HATS: ({ kind: HatKind; name: string } & Special)[] = [
   { kind: "none", name: "No hat" }, { kind: "straw", name: "Straw hat" }, { kind: "sunhat", name: "Sun hat" }, { kind: "cap", name: "Flat cap" }, { kind: "captain", name: "Captain's cap" }, { kind: "scarf", name: "Headscarf" },
   { kind: "beanie", name: "Beanie" }, { kind: "bobble", name: "Bobble hat" }, { kind: "beret", name: "Beret" }, { kind: "bucket", name: "Bucket hat" }, { kind: "felt", name: "Felt hat" }, { kind: "drover", name: "Drover's hat" },
   { kind: "bandana", name: "Bandana" }, { kind: "flowers", name: "Flower crown" }, { kind: "tricorn", name: "Tricorn" }, { kind: "souwester", name: "Sou'wester" },
+  { kind: "earflaps", name: "Earflap hat", isle: "skerry", price: 35, icon: "🧢", blurb: "Knitted, with flaps to tie down in a gale" }, { kind: "harvest", name: "Harvest hat", isle: "highfield", price: 35, icon: "👒", blurb: "Straw, with wheat ears and poppies in the band" },
+  { kind: "vine", name: "Vine wreath", isle: "vinara", price: 40, icon: "🍇", blurb: "Vine leaves and ripe grapes" }, { kind: "turban", name: "Wrapped turban", isle: "porto", price: 45, icon: "👳", blurb: "Striped cloth, held by a gold pin" },
 ];
-type Piece<K> = { kind: K; name: string; rgb: RGB };
+type Piece<K> = { kind: K; name: string; rgb: RGB } & Special;
 export const TOPS: Piece<TopKind>[] = [
   { kind: "breton", name: "Striped top", rgb: hx("#2c4a8a") }, { kind: "tee", name: "T-shirt", rgb: hx("#5f9a94") }, { kind: "vest", name: "Vest", rgb: hx("#efe6d0") }, { kind: "strap", name: "Strappy top", rgb: hx("#f0c23a") },
   { kind: "shirt", name: "Linen shirt", rgb: hx("#ece3cb") }, { kind: "check", name: "Checked shirt", rgb: hx("#c4523f") }, { kind: "blouse", name: "Festival blouse", rgb: hx("#b8392e") }, { kind: "bodice", name: "Laced bodice", rgb: hx("#7d9a6a") },
   { kind: "waistcoat", name: "Waistcoat", rgb: hx("#6b4a34") }, { kind: "dungarees", name: "Dungarees", rgb: hx("#ece3cb") }, { kind: "jumper", name: "Roll-neck", rgb: hx("#e4dac2") }, { kind: "captain", name: "Captain's jacket", rgb: hx("#2b3f6b") }, { kind: "peacoat", name: "Pea coat", rgb: hx("#34405a") },
+  { kind: "snowknit", name: "Snowflake jumper", rgb: hx("#33507a"), isle: "skerry", price: 60, icon: "🧶", blurb: "A white star yoke, knitted by the net menders" }, { kind: "smock", name: "Embroidered smock", rgb: hx("#e9dfc4"), isle: "highfield", price: 55, icon: "🌼", blurb: "Farm linen, stitched with red and gold flowers" },
+  { kind: "wavetop", name: "Sea wave top", rgb: hx("#2f6ea5"), isle: "vinara", price: 55, icon: "🌊", blurb: "White linen with a running wave round it" }, { kind: "tunic", name: "Purple tunic", rgb: hx("#6b2f63"), isle: "porto", price: 80, icon: "👘", blurb: "Real Punic purple, edged in gold" },
 ];
 export const LEGS: Piece<LegKind>[] = [
   { kind: "rolled", name: "Rolled trousers", rgb: hx("#ab5938") }, { kind: "long", name: "Trousers", rgb: hx("#4d6a8c") }, { kind: "shorts", name: "Shorts", rgb: hx("#b99b6b") }, { kind: "skirt", name: "Skirt", rgb: hx("#4f7a78") },
   { kind: "pleats", name: "Pleated skirt", rgb: hx("#8a4a42") }, { kind: "dots", name: "Dotted skirt", rgb: hx("#f0c23a") }, { kind: "apron", name: "Skirt and apron", rgb: hx("#7a5236") }, { kind: "ruffle", name: "Festival skirt", rgb: hx("#b8392e") },
+  { kind: "striped", name: "Striped wool trousers", rgb: hx("#5a6470"), isle: "skerry", price: 45, icon: "👖", blurb: "Thick wool in broad stripes" }, { kind: "plaid", name: "Plaid skirt", rgb: hx("#4f6b3c"), isle: "highfield", price: 45, icon: "🌾", blurb: "Woven from the plateau's own wool" },
+  { kind: "wave", name: "Island skirt", rgb: hx("#f1ede2"), isle: "vinara", price: 45, icon: "💠", blurb: "White, with sea blue bands" }, { kind: "sirwal", name: "Baggy trousers", rgb: hx("#b85a3a"), isle: "porto", price: 50, icon: "👖", blurb: "Loose and cool, with gold cuffs" },
 ];
 export const SHOES: Piece<ShoeKind>[] = [
   { kind: "sandal", name: "Sandals", rgb: hx("#734726") }, { kind: "shoe", name: "Shoes", rgb: hx("#6a4a34") }, { kind: "boot", name: "Boots", rgb: hx("#4f3727") }, { kind: "welly", name: "Wellies", rgb: hx("#4a6b4a") }, { kind: "clog", name: "Clogs", rgb: hx("#c9a26a") }, { kind: "bare", name: "Barefoot", rgb: hx("#734726") },
@@ -97,7 +106,7 @@ export const DYES: { name: string; rgb: RGB }[] = [
 ].map(([name, h]) => ({ name: name!, rgb: hx(h!) }));
 
 /** whole outfits: a quick way to dress, for anybody */
-type Kit = { name: string; icon: string; top: TopKind; topRgb?: string; legs: LegKind; legRgb?: string; shoe: ShoeKind; shoeRgb?: string; hat: HatKind; hatRgb?: string; neck?: NeckKind; neckRgb?: string; /** the skirt matches the top (a dress) */ dress?: boolean };
+type Kit = { name: string; icon: string; top: TopKind; topRgb?: string; legs: LegKind; legRgb?: string; shoe: ShoeKind; shoeRgb?: string; hat: HatKind; hatRgb?: string; neck?: NeckKind; neckRgb?: string; /** the skirt matches the top (a dress) */ dress?: boolean; /** made of one island's own clothes */ isle?: IsleOf };
 export const OUTFITS: Kit[] = [
   { name: "Fisherman", icon: "🎣", top: "breton", legs: "rolled", shoe: "sandal", hat: "straw", neck: "kerchief" },
   { name: "Farmer", icon: "🌾", top: "dungarees", legs: "long", shoe: "boot", hat: "cap" },
@@ -113,6 +122,10 @@ export const OUTFITS: Kit[] = [
   { name: "Drover", icon: "🐑", top: "check", legs: "long", legRgb: "#6b5a44", shoe: "boot", hat: "drover", neck: "kerchief", neckRgb: "#2f7f80" },
   { name: "Pirate", icon: "🏴‍☠️", top: "waistcoat", topRgb: "#7a2f2a", legs: "rolled", legRgb: "#3a3633", shoe: "boot", shoeRgb: "#38302c", hat: "tricorn", neck: "kerchief", neckRgb: "#2c2a2e" },
   { name: "Gardener", icon: "🌷", top: "dungarees", topRgb: "#d98a96", legs: "long", legRgb: "#5f8a6a", shoe: "welly", hat: "sunhat", hatRgb: "#5f8a6a" },
+  { name: "Gull Skerry", icon: "❄️", top: "snowknit", legs: "striped", shoe: "boot", hat: "earflaps", isle: "skerry" },
+  { name: "Highfield", icon: "🌾", top: "smock", legs: "plaid", shoe: "clog", hat: "harvest", isle: "highfield" },
+  { name: "Vinara", icon: "🍇", top: "wavetop", legs: "wave", shoe: "sandal", hat: "vine", isle: "vinara" },
+  { name: "Carthage", icon: "🐘", top: "tunic", legs: "sirwal", shoe: "sandal", hat: "turban", isle: "porto" },
 ];
 /** an outfit's place in OUTFITS (older looks have only their body's three) */
 export const kitOf = (L: Look) => { const n = L.kit ?? (L.sex === "f" ? 3 : 0) + L.outfit; return OUTFITS[n] ? n : 0; };
@@ -146,7 +159,7 @@ export const withBody = (sex: Sex, age: Age, from: Look): Look => ({ ...from, ki
 /** a random look (the creator's dice, and islanders) from a seed in 0..1 steps: anything goes with anybody */
 export function randomLook(rnd: () => number, sex?: Sex, age?: Age): Look {
   const r = (n: number) => Math.floor(rnd() * n), from = <T>(a: readonly T[]) => a[r(a.length)]!;
-  const s: Sex = sex ?? (rnd() < 0.5 ? "m" : "f"), a: Age = age ?? (rnd() < 0.5 ? "young" : "old"), old = a === "old", kit = r(OUTFITS.length);
+  const s: Sex = sex ?? (rnd() < 0.5 ? "m" : "f"), a: Age = age ?? (rnd() < 0.5 ? "young" : "old"), old = a === "old", all = <K extends { isle?: IsleOf }>(l: readonly K[]) => l.filter((x) => !x.isle), kit = OUTFITS.indexOf(from(all(OUTFITS)));  // (one island's own clothes have to be bought)
   const L: Look = {
     name: "", sex: s, age: a, outfit: 0, kit, hat: rnd() < 0.6, skin: r(SKINS.length), hair: r(HAIRS.length),
     hairColour: old && rnd() < 0.6 ? 6 + r(2) : rnd() < 0.88 ? from([0, 1, 2, 3, 4, 5, 8, 9]) : 10 + r(4),
@@ -156,13 +169,26 @@ export function randomLook(rnd: () => number, sex?: Sex, age?: Age): Look {
   };
   if (rnd() < 0.45) L.top = from(DYES).rgb;
   if (rnd() < 0.3) L.legs = from(DYES).rgb;
-  if (rnd() < 0.35) { L.topKind = from(TOPS).kind; L.legKind = from(LEGS).kind; }
-  if (L.hat && rnd() < 0.4) L.hatKind = HATS[1 + r(HATS.length - 1)]!.kind;
+  if (rnd() < 0.35) { L.topKind = from(all(TOPS)).kind; L.legKind = from(all(LEGS)).kind; }
+  if (L.hat && rnd() < 0.4) L.hatKind = from(all(HATS).slice(1)).kind;
   return L;
 }
 
 // ───────────────────────── saving the player's look ─────────────────────────
 const KEY = "cozy-island-look-1";
+/** the pieces bought on one island only, by kind (a hat, a top or a bottom) */
+const CLOSET = "cozy-island-wardrobe-1";
+export type Garment = HatKind | TopKind | LegKind;
+const closet = (): string[] => { try { const l = JSON.parse(localStorage.getItem(CLOSET) ?? "[]"); return Array.isArray(l) ? l : []; } catch { return []; } };
+/** every piece sold on one island only, and how it is put on */
+export const SPECIALS: { kind: Garment; name: string; isle: IsleOf; price: number; icon: string; blurb: string; wear: Partial<Look> }[] = [
+  ...HATS.map((p) => ({ ...p, wear: { hat: true, hatKind: p.kind, hatRgb: undefined } })), ...TOPS.map((p) => ({ ...p, wear: { topKind: p.kind, top: undefined } })), ...LEGS.map((p) => ({ ...p, wear: { legKind: p.kind, legs: undefined } })),
+].flatMap((p) => (p.isle ? [{ kind: p.kind, name: p.name, isle: p.isle, price: p.price ?? 50, icon: p.icon ?? "👕", blurb: p.blurb ?? "", wear: p.wear as Partial<Look> }] : []));
+/** may you put this on: anything not sold on one island, or bought there */
+export const hasGarment = (k: Garment) => !SPECIALS.some((p) => p.kind === k) || closet().includes(k);
+/** is a look wearing this piece */
+export const wears = (L: Look, k: Garment) => { const w = wearOf(L); return w.hat === k || w.top.kind === k || w.legs.kind === k; };
+export function buyGarment(k: Garment) { try { localStorage.setItem(CLOSET, JSON.stringify([...new Set([...closet(), k])])); } catch { /* no storage */ } }
 let mine: Look | null = null;
 const listeners = new Set<(l: Look) => void>();
 /** the player's saved look, or null before the creator has been used */
