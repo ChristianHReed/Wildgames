@@ -218,7 +218,7 @@ export class Online {
   /** the top of a friend's head (world), if they are drawn here */
   headOf(seat: number): number[] | null {
     const r = this.remotes.get(seat); if (!r?.st || r.place !== this.host.place()) return null;
-    const c = r.cur; return r.st.frame ? [c.t[0]!, c.t[1]! + seatedHead(r.st), c.t[2]!] : [c.x, c.y + (r.emote?.id === "sit" ? 1.45 : 2.15), c.z];
+    const c = r.cur; return r.st.frame ? [c.t[0]!, c.t[1]! + seatedHead(r.st), c.t[2]!] : [c.x, c.y + (r.emote?.id === "sit" ? 1.45 : 2.15) * r.avatar.tall, c.z];
   }
   /** name tags over the others' heads (`at`: a world point to css px in the view, or null behind) */
   tags(at: (p: number[]) => [number, number] | null) {

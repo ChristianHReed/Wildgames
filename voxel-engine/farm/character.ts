@@ -16,13 +16,16 @@
  * tend the oven), push (leaning on the boat's stern), ride (bike). A tool swing (axe, pick, scythe, sword, place,
  * bow) plays on the arms over whatever the legs do, and so do the emotes (emotes.ts: wave, clap, bow, sit down...). The
  * pose eases toward each frame's target, so actions blend.
+ *
+ * Height: everybody is posed at the usual height, then drawn bigger or smaller about the feet (`tall`). What they
+ * reach for in the world (seats, oars, a tiller, a pot) is measured in their own size first, so hands still land on it.
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
 import { COZY } from "./style";
 import { seated } from "./clothes";
 import { shownEmote, type Emote, type EmoteId } from "./emotes";
-import { buildParts, bodyOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
+import { buildParts, bodyOf, heightOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
 
 type V3 = [number, number, number];
 type RGB = readonly [number, number, number];
@@ -170,6 +173,10 @@ export class Character {
 
   /** how this character looks, its body's measurements, and where its joints sit (the shoulders follow the body) */
   look: Look; body: Body;
+  /** how tall, as a share of the usual height */
+  tall = 1;
+  /** how much further out the front is than the burly old fisherman's (m): hands held at the belly go round it */
+  private girth = 0;
   private ats: V3[] = PARTS.map((p) => [...p.at] as V3);
   private models: Float32Array[] = [];
   private wkey = "-";
@@ -185,7 +192,9 @@ export class Character {
   /** wear another look (the parts are built, or taken from the cache, the next frame) */
   setLook(l: Look) {
     this.look = { ...l }; this.body = bodyOf(this.look); this.wkey = "-";
-    const sx = this.body.shoulder;
+    const B = this.body, sx = B.shoulder, hx = Math.max(0.1, 0.092 * B.leg);
+    this.tall = heightOf(this.look); this.girth = Math.max(0, B.depth + B.bulge + B.belly[0] - 0.205);
+    this.ats[IX.thighR] = [hx, -0.05, 0]; this.ats[IX.thighL] = [-hx, -0.05, 0];
     this.ats[IX.armR] = [sx, 0.38, 0.01]; this.ats[IX.armL] = [-sx, 0.38, 0.01];
   }
   /** stop following the player's look */
@@ -197,7 +206,8 @@ export class Character {
   }
 
   /** pose the character for this frame and remake its mesh */
-  update(s: AvatarState, dt: number) {
+  update(st: AvatarState, dt: number) {
+    const s = this.sized(st);
     this.time += dt;
     const want = this.target(s, dt);
     // ease toward the target (fast enough to keep up with a swing, slow enough to blend one action into the next)
@@ -214,15 +224,27 @@ export class Character {
     const place = s.frame ?? placeAt(s.x, s.y, s.z, s.yaw);
     this.build(s, place);
   }
+  /** the state as someone this tall measures it: everything given in metres of the world, in their own size */
+  private sized(s: AvatarState): AvatarState {
+    const k = 1 / this.tall; if (k === 1) return s;
+    return {
+      ...s, speed: s.speed === undefined ? undefined : s.speed * k, seatY: s.seatY === undefined ? undefined : s.seatY * k,
+      oars: s.oars && { ...s.oars, lock: scl(s.oars.lock, k) }, tiller: s.tiller && scl(s.tiller, k),
+      cook: s.cook && { ...s.cook, d: s.cook.d * k }, carry: s.carry && { x: s.carry.x * k, y: s.carry.y * k, z: s.carry.z * k },
+    };
+  }
 
   // ── the target pose for an action ──
   private target(s: AvatarState, dt: number): Pose {
     const p = restPose(), r = p.r, t = this.time, look = clamp(s.look ?? 0, -0.8, 0.8);
+    /** a height or a point fixed in the world, in this person's own size */
+    const k = 1 / this.tall, fix = (x: number, y: number, z: number): V3 => [x * k, y * k, z * k], g = this.girth;
     const set = (n: Part, x: number, y = 0, z = 0) => { r[IX[n]] = [x, y, z]; };
     const arms = (x: number, z: number, fore: number) => { set("armR", x, 0, z); set("armL", x, 0, -z); set("foreR", fore); set("foreL", fore); };
     const sit = (seat: number) => {
       p.root = [0, seat + 0.1, 0.06];
-      set("thighR", 1.45, 0, 0.1); set("thighL", 1.45, 0, -0.1); set("shinR", -1.35); set("shinL", -1.35);
+      const knee = -1.45 + Math.max(0.1, Math.acos(Math.min(1, 0.995 * k))); // (long legs stretch forward, so the feet stay on the floor)
+      set("thighR", 1.45, 0, 0.1); set("thighL", 1.45, 0, -0.1); set("shinR", knee); set("shinL", knee);
     };
     const speed = s.speed ?? 0;
     set("head", look * 0.6);
@@ -264,7 +286,7 @@ export class Character {
         p.root = [side * 0.035 * m, lerp(0.95, bob, m), 0]; p.ride = m; // weight shifts over the planted foot
         if (s.act === "push") { // leaning into the boat's stern, arms out to it, short steps
           p.rootR = [-0.42, 0, 0]; p.root[1] -= 0.04; p.root[2] = 0.12;
-          set("chest", -0.15); p.ik.armR = [0.2, 1.08, -0.62]; p.ik.armL = [-0.2, 1.08, -0.62];
+          set("chest", -0.15); p.ik.armR = fix(0.2, 1.08, -0.62); p.ik.armL = fix(-0.2, 1.08, -0.62);
         }
         if (s.carry && s.act !== "push") { // the load held against the chest, leaning back a little under it
           const c = s.carry;
@@ -283,7 +305,7 @@ export class Character {
         if (speed > 0.3) { // breaststroke: pull out and round, hands together under the chin, shoot forward; frog kick
           this.swimPh += dt * (0.55 + speed * 0.18);
           const c = this.swimPh % 1;
-          p.root = [0, 1.06, 0.5]; p.rootR = [-1.2, 0, 0]; set("head", 1.0);
+          p.root = [0, 1.06 * k, 0.5]; p.rootR = [-1.2, 0, 0]; set("head", 1.0);
           let ax: number, az: number, fore: number;
           if (c < 0.4) { const q = ease(c / 0.4); ax = lerp(2.85, 1.35, q); az = lerp(0.15, 1.25, q); fore = lerp(0.1, 0.6, q); }
           else if (c < 0.6) { const q = ease((c - 0.4) / 0.2); ax = lerp(1.35, 1.9, q); az = lerp(1.25, 0.2, q); fore = lerp(0.6, 1.9, q); }
@@ -294,7 +316,7 @@ export class Character {
           set("shinR", -0.1 - 1.7 * kick); set("shinL", -0.1 - 1.7 * kick);
         } else { // treading water: upright, legs cycling, hands sculling
           const w = t * 2.2;
-          p.root = [0, 0.93 + 0.02 * Math.sin(w * 2), 0]; set("chest", -0.08);
+          p.root = [0, 1.47 * k - 0.54 + 0.02 * Math.sin(w * 2), 0]; set("chest", -0.08); // (the chin just clear of the water, however tall)
           set("thighR", 0.45 + 0.35 * Math.sin(w), 0, 0.1); set("thighL", 0.45 - 0.35 * Math.sin(w), 0, -0.1);
           set("shinR", -0.8 - 0.4 * Math.cos(w)); set("shinL", -0.8 + 0.4 * Math.cos(w));
           set("armR", 0.55, 0.3 * Math.sin(w * 1.3), 0.75); set("armL", 0.55, -0.3 * Math.sin(w * 1.3), -0.75);
@@ -333,7 +355,7 @@ export class Character {
         const br = Math.sin(t * 0.9);
         set("thighR", -0.06, 0, 0.05); set("thighL", -0.06, 0, -0.05); set("shinR", 0); set("shinL", 0);
         set("chest", 0.04 + 0.02 * br); set("head", 0.25);
-        p.ik.armR = [0.06, 1.12 + 0.01 * br, -0.24]; p.ik.armL = [-0.08, 1.08 + 0.01 * br, -0.24];
+        p.ik.armR = [0.06, 1.12 + 0.01 * br, -0.24 - g]; p.ik.armL = [-0.08, 1.08 + 0.01 * br, -0.24 - g];
         break;
       }
       case "dance": { // a jolly old man's jig: a hop from foot to foot, arms up and swinging, the body swaying with the tune
@@ -358,7 +380,7 @@ export class Character {
         if (s.seatY !== undefined) sit(s.seatY);
         if (m.lean) {
           set("chest", -0.42 * up); set("head", -0.35 * up); p.root[1] -= 0.03 * up;
-          p.ik.armR = [0.24, 0.95 - 0.04 * Math.sin(t * 0.7), -0.45]; p.ik.armL = [-0.24, 0.95, -0.5];
+          p.ik.armR = fix(0.24, 0.95 - 0.04 * Math.sin(t * 0.7), -0.45); p.ik.armL = fix(-0.24, 0.95, -0.5);
         } else {
           set("chest", -0.1 * up); set("head", -0.55 * up + 0.03 * Math.sin(t * 0.6));
           const y = eyeY - 0.75 + 0.2 * up, z = -0.18 - 0.16 * up;
@@ -380,31 +402,31 @@ export class Character {
         break;
       }
       case "cook": {
-        const c = s.cook ?? { at: "pot", d: 0.8 }, d = clamp(c.d - 0.25, 0.25, 0.7);
+        const c = s.cook ?? { at: "pot", d: 0.8 }, d = clamp(c.d * this.tall - 0.25, 0.25, 0.7) * k;
         if (c.at === "pot") { // stirring with a long spoon
           const w = t * 3.2;
           set("chest", -0.22); p.root[1] = 0.93; set("thighR", 0.15); set("thighL", 0.05); set("shinR", -0.25); set("shinL", -0.12);
-          p.ik.armR = [0.06 + 0.07 * Math.cos(w), 1.02, -d + 0.07 * Math.sin(w)];
+          p.ik.armR = [0.06 + 0.07 * Math.cos(w), 1.02 * k, -d + 0.07 * Math.sin(w)];
           set("armL", 0.1, 0, -0.45); set("foreL", 1.9); // hand on the hip
         } else if (c.at === "quern") { // turning the hand mill's peg, the other hand on the top stone
           const w = t * 2.6;
           p.root[1] = 0.86; set("chest", -0.45); set("thighR", 0.55, 0, 0.12); set("thighL", 0.55, 0, -0.12); set("shinR", -0.95); set("shinL", -0.95);
-          p.ik.armR = [0.05 + 0.13 * Math.cos(w), 0.72, -d + 0.13 * Math.sin(w)];
-          p.ik.armL = [-0.14, 0.7, -d + 0.05];
+          p.ik.armR = [(0.05 + 0.13 * Math.cos(w)) * k, 0.72 * k, -d + 0.13 * k * Math.sin(w)];
+          p.ik.armL = fix(-0.14, 0.7, -d * this.tall + 0.05);
         } else { // tending the oven: sliding the loaves in with both hands
           const w = Math.sin(t * 1.8);
-          set("chest", -0.18); p.ik.armR = [0.14, 1.05, -d - 0.08 * w]; p.ik.armL = [-0.14, 1.05, -d - 0.08 * w];
+          set("chest", -0.18); p.ik.armR = [0.14, 1.05 * k, -d - 0.08 * w]; p.ik.armL = [-0.14, 1.05 * k, -d - 0.08 * w];
         }
         break;
       }
       case "ride": {
-        p.root = [0, 1.02, 0.03]; set("chest", -0.38); set("head", 0.25 + look * 0.4);
+        p.root = [0, 0.92 * k + 0.1, 0.03]; set("chest", -0.38); set("head", 0.25 + look * 0.4);
         const b = s.bike ?? { crank: 0, steer: 0 }, sc = Math.cos(-b.steer), ss = Math.sin(-b.steer);
         // (the bike's own space is ours moved 0.26 m forward: we sit over its saddle)
-        const grip = (x: number): V3 => { const dz = 0.15; return [x * sc + dz * ss, 1.03, -0.45 - x * ss + dz * sc - 0.26]; }; // (about the steering pivot)
+        const grip = (x: number): V3 => { const dz = 0.15; return fix(x * sc + dz * ss, 1.03, -0.45 - x * ss + dz * sc - 0.26); }; // (about the steering pivot)
         p.ik.armR = grip(0.29); p.ik.armL = grip(-0.29);
         const a = -b.crank, ca = Math.cos(a), sa = Math.sin(a);
-        const pedal = (sd: number): V3 => { const y = -sd * 0.17; return [sd * 0.11, y * ca + 0.3 + 0.03, y * sa + 0.08 - 0.26]; };
+        const pedal = (sd: number): V3 => { const y = -sd * 0.17; return fix(sd * 0.11, y * ca + 0.3 + 0.03, y * sa + 0.08 - 0.26); };
         p.ik.legR = pedal(1); p.ik.legL = pedal(-1);
         break;
       }
@@ -429,7 +451,7 @@ export class Character {
     const free = (...a: ("armR" | "armL")[]) => { for (const k of a) delete p.ik[k]; };
     const ch = r[IX.chest]!, hd = r[IX.head]!, hips = p.root[1];
     /** a point in front of the body: `x` to the right, `y` above the hips, `z` ahead (kept clear of a round belly) */
-    const at = (x: number, y: number, z: number): V3 => [x, hips + y, p.root[2] - z];
+    const at = (x: number, y: number, z: number): V3 => [x, hips + y, p.root[2] - z - this.girth * (y < 0.45 ? 1 : 0.4)];
     /** up at the start, down at the end */
     const swell = Math.sin(Math.PI * clamp(t / e.secs, 0, 1));
     switch (e.id) {
@@ -566,7 +588,8 @@ export class Character {
   private build(s: AvatarState, place: Affine) {
     // written straight into one typed buffer (grown when needed), so a frame makes no garbage
     let buf = this.buf, n = 0;
-    const M = place.m, T0 = place.t;
+    // (a sleeper's head stays on the pillow: the difference in height goes to the feet)
+    const h = this.tall, M = h === 1 ? place.m : place.m.map((v) => v * h), T0 = s.act === "sleep" ? add(place.t, mv(place.m, [0, (1 - h) * 1.5, 0])) : place.t;
     const emit = (m: Float32Array | number[], R: M3, P: readonly number[], stride: number, mirror = false) => {
       const need = n + (m.length / stride) * 7;
       if (need > buf.length) { const b = new Float32Array(Math.ceil(need * 1.25)); b.set(buf.subarray(0, n)); buf = this.buf = b; }
@@ -632,14 +655,15 @@ export class Character {
     // the fishing rod's stand-in eye: the rod's grip (0.25 right, 0.36 down, 0.42 ahead of it) lands in the right hand
     if (s.act === "fish" && this.rodLocal) {
       const e = this.rodLocal;
-      this.rodEye = add(T0, mv(M, e));
+      // (the rod is drawn at its own size from that eye: moved so its grip is still in a bigger or smaller person's hand)
+      this.rodEye = add(add(T0, mv(M, e)), mv(place.m, scl([0.25, -0.36, -0.42], h - 1)));
       this.rodDir = norm(mv(M, [0, 0, -1]));
     }
     this.mesh = buf.subarray(0, n);
   }
 
   /** the head's top in the world (for a camera to look over) */
-  headTop(place: Affine) { return add(place.t, mv(place.m, this.at("head", [0, COZY ? 0.24 : 0.2, 0]))); }
+  headTop(place: Affine) { return add(place.t, mv(place.m, scl(this.at("head", [0, COZY ? 0.24 : 0.2, 0]), this.tall))); }
   /** how many triangles the character is (without what is in its hands) */
   static triangles(look?: Look) { return buildParts(look ?? playerLook()).reduce((n, m) => n + m.length / 21, 0); }
 }
