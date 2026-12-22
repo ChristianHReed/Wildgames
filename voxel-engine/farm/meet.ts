@@ -2,8 +2,8 @@
  * How two devices that share a quick word find each other, and how they talk when no direct path exists.
  *
  * Meeting places are free public message services, all used at once so that one being down, blocked or busy doesn't
- * matter: three MQTT brokers over secure WebSockets, and ntfy.sh. Everything is live (the services push to us, nothing
- * is polled: ntfy.sh allows a visitor only one request every five seconds in the long run).
+ * matter: three MQTT brokers over secure WebSockets, which push messages to us. (Not ntfy.sh, which the game used at
+ * first: it now refuses messages sent from web pages.)
  *
  * These services are public, so everything sent through them is encrypted (AES-GCM) with a key made from the word, and
  * the topic is a hash of it. Someone who guesses the word can read and join: it is a game room, not a vault.
@@ -16,16 +16,11 @@ import type { Link } from "./net";
 const BROKERS: [name: string, url: string][] = [
   ["emqx", "wss://broker.emqx.io:8084/mqtt"],
   ["hivemq", "wss://broker.hivemq.com:8884/mqtt"],
-  ["eclipse", "wss://mqtt.eclipseprojects.io:443/mqtt"], // (the ordinary web port: gets through where others are blocked)
+  ["mosquitto", "wss://test.mosquitto.org:8081/mqtt"], // (up less often than the other two: a spare)
 ];
-const NTFY = "ntfy.sh";
-/** ntfy.sh turns longer messages into attachments */
-const NTFY_MAX = 4000;
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 export const randomId = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
-const toB64 = (b: Uint8Array) => { let s = ""; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
-const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 /** the word as both ends spell it, or null when it is too short to use */
 export function cleanWord(word: string) {
@@ -39,8 +34,6 @@ abstract class Carrier {
   live = false;
   private ws: WebSocket | null = null; private closed = false; private wait = 1000; private timer: ReturnType<typeof setTimeout> | undefined;
   constructor(readonly name: string, private url: string, private protocol: string | undefined, protected topic: string, protected heard: (data: Uint8Array) => void) {}
-  /** can carry the game itself, not just the introduction */
-  abstract readonly fast: boolean;
   abstract send(topic: string, data: Uint8Array): void;
   protected abstract opened(): void;
   protected abstract got(data: ArrayBuffer | string): void;
@@ -70,7 +63,6 @@ abstract class Carrier {
 
 /** MQTT 3.1.1, only what is needed: connect, subscribe to one topic, publish without receipts */
 class Mqtt extends Carrier {
-  readonly fast = true;
   private buf = new Uint8Array(0); private ping: ReturnType<typeof setInterval> | undefined;
   private packet(head: number, ...parts: Uint8Array[]) {
     let n = parts.reduce((s, p) => s + p.length, 0);
@@ -116,23 +108,6 @@ class Mqtt extends Carrier {
   close() { clearInterval(this.ping); super.close(); }
 }
 
-/** ntfy.sh: listens over a WebSocket, sends by POST. A few messages a minute at most, so only for introductions */
-class Ntfy extends Carrier {
-  readonly fast = false;
-  protected opened() { /* (it says "open" itself) */ }
-  protected got(data: ArrayBuffer | string) {
-    try {
-      const m = JSON.parse(String(data));
-      if (m.event === "open") this.ready();
-      else if (m.event === "message") this.heard(fromB64(String(m.message)));
-    } catch { /* not ours */ }
-  }
-  send(topic: string, data: Uint8Array) {
-    const body = toB64(data);
-    if (body.length <= NTFY_MAX) fetch(`https://${NTFY}/${topic}`, { method: "POST", body }).catch(() => { /* the others carry it */ });
-  }
-}
-
 // ── the meeting place ──
 /** a message between two devices: `f` who it is from, `k` what it is */
 export type Note = { k: string; f: string; [x: string]: unknown };
@@ -144,8 +119,6 @@ export class Meeting {
   private constructor(private key: CryptoKey, private room: string, me: string) {
     const topic = this.topic(me), heard = (c: () => Carrier) => (d: Uint8Array) => void this.open(d, c());
     this.carriers = BROKERS.map(([name, url]) => { const c: Mqtt = new Mqtt(name, url, "mqtt", topic, heard(() => c)); return c; });
-    const n: Ntfy = new Ntfy("ntfy", `wss://${NTFY}/${topic}/ws`, undefined, topic, heard(() => n));
-    this.carriers.push(n);
     for (const c of this.carriers) c.connect();
     // a phone that slept, or was in another app, has lost its connections without being told: make them afresh
     document.addEventListener("visibilitychange", this.wake); addEventListener("online", this.wake);
@@ -158,8 +131,7 @@ export class Meeting {
     const key = await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]);
     return new Meeting(key, [...bits.slice(32)].map((b) => b.toString(16).padStart(2, "0")).join(""), me);
   }
-  // (one name with no slashes: ntfy.sh topics can't have them)
-  private topic(who: string) { return `fairshores-${this.room}-${who}`; }
+  private topic(who: string) { return `fairshores/${this.room}/${who}`; }
   private async open(data: Uint8Array, via: Carrier) {
     let n: Note;
     try {
@@ -176,8 +148,6 @@ export class Meeting {
     for (const c of over) c.send(this.topic(who), out);
   }
   get live() { return this.carriers.filter((c) => c.live); }
-  /** the services that can carry the game */
-  get fast() { return this.live.filter((c) => c.fast); }
   /** which services answered, for the "Details" line */
   report() { return this.carriers.map((c) => `${c.name} ${c.live ? "ok" : "no"}`).join(", "); }
   close() {
@@ -195,11 +165,11 @@ const MAX_MESSAGE = 4_000_000;
 export function relayLink(meet: Meeting, me: string, who: string, via?: Carrier): Link & { take: (n: Note, via: Carrier) => void } {
   let out: string[] = [], outSize = 0; // pieces waiting for a packet
   let flying: { n: number; p: string[]; at: number; tries: number }[] = [];
-  let next = 1, got = 0, owe = false, closed = false, lastSent = 0, lastHeard = performance.now(), best = via?.fast ? via : undefined;
+  let next = 1, got = 0, owe = false, closed = false, lastSent = 0, lastHeard = performance.now(), best = via;
   const early = new Map<number, string[]>();
   let parts: string[] = [], size = 0;
   const post = (n: number, p: string[]) => {
-    const live = meet.fast;
+    const live = meet.live;
     if (!best || !live.includes(best)) best = live[0];
     if (!best) return;
     owe = false; lastSent = performance.now();
@@ -211,7 +181,7 @@ export function relayLink(meet: Meeting, me: string, who: string, via?: Carrier)
     const old = flying[0];
     if (old && now - old.at > Math.min(6000, 1500 * 2 ** old.tries)) {
       // nothing came back: another service, if there is one, and everything outstanding again
-      const live = meet.fast;
+      const live = meet.live;
       if (live.length > 1) best = live[(live.indexOf(best!) + 1) % live.length];
       for (const f of flying) { f.at = now; f.tries++; post(f.n, f.p); }
     }
@@ -249,13 +219,13 @@ export function relayLink(meet: Meeting, me: string, who: string, via?: Carrier)
       if (closed) return;
       tick(); // (what was said last still goes out)
       if (closed) return;
-      end(); void meet.send(who, { k: "bye", f: me }, meet.fast);
+      end(); void meet.send(who, { k: "bye", f: me }, meet.live);
     },
     take(n: Note, from: Carrier) {
       if (closed) return;
       lastHeard = performance.now();
       if (n.k === "bye") return drop();
-      if (from.fast && !flying.some((f) => f.tries)) best = from;
+      if (!flying.some((f) => f.tries)) best = from;
       const ack = Number(n.a) || 0, id = Number(n.n) || 0;
       flying = flying.filter((f) => f.n > ack);
       if (!id) return;
