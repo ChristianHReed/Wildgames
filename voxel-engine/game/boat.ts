@@ -225,14 +225,13 @@ export class Boat {
   /**
    * where a save left it. The beach rowboat may still be up on its rollers (never launched, or pushed part way):
    * recalling it afloat there would sink it level into the sand, so it goes back on its rollers, pushed as far as it
-   * was. (Saves from before `afloat` was kept: a hull with ground above its keel line was not afloat.)
+   * was. (Whatever the save says: some wrote a boat up on the beach down as afloat, and she came back sunk in the sand.)
    */
   restore(at: { x: number; z: number; yaw: number; afloat?: boolean; pushed?: number; anchored?: boolean }) {
     this.recall(at);
     if (at.anchored) { this.anchored = true; this.anchorT = 0; this.anchorAt = [at.x, at.z]; }
     if (!this.spec.beached) return;
-    const aground = at.afloat === false || (at.afloat === undefined && this.shoal() > this.scene.waterY - this.form.keel * this.g + 0.02);
-    if (!aground) return;
+    if (at.afloat !== false && !this.aground) return;
     this.home();
     const d = at.pushed ?? 0;
     if (d > 0) this.push(d);
@@ -405,14 +404,27 @@ export class Boat {
   /** the keel's depth (m below the waterline) */
   get draught() { return this.form.keel * this.g; }
 
-  /** on the beach: sit on the rollers, nose following the ground; it floats once the water carries it */
+  /** the hull's points the ground can touch: the keel's two ends, and the sides */
+  private get feet() {
+    const L = this.LH, B = this.form.B * this.g, e = 0.15 * this.k;
+    return [[L - e, 0], [-L + e, 0], [0, 0.9 * B], [0, -0.9 * B], [0.52 * L, 0.62 * B], [0.52 * L, -0.62 * B], [-0.52 * L, 0.62 * B], [-0.52 * L, -0.62 * B]] as const;
+  }
+  /**
+   * On the beach: sit on the rollers, nose following the ground. As she goes in, each end is borne by whichever is
+   * higher, the ground or the water, so the bow lifts first while the stern still rides the sand; she is afloat only
+   * when the water carries all of her (floated any sooner, her stern dropped into the sand and she stuck there).
+   */
   private settle() {
     if (this.afloat) return;
-    const LH = this.LH, hb = this.ground(LH - 0.4), hs = this.ground(-LH + 0.4), hm = this.ground(0);
-    const yg = Math.max((hb + hs) / 2, hm - 0.1) + this.draught + ROLL_R * 2;
-    const wy = this.scene.waterY;
-    if (yg <= wy) { this.afloat = true; this.y = wy; this.pitch = 0; return; }
-    this.y = yg; this.pitch = Math.atan2(hb - hs, 2 * (LH - 0.4));
+    const wy = this.scene.waterY, dr = this.draught;
+    if (this.shoal() <= wy - dr + 0.02) { this.afloat = true; this.y = wy; this.pitch = 0; return; }
+    /** how high her waterline is held at a point `d` m deep (the rollers count for less as she leaves them for the water) */
+    const held = (lx: number, lz: number, d: number) => { const over = this.ground(lx, lz) + d - wy; return over <= 0 ? wy : wy + over + ROLL_R * 2 * Math.min(1, over / 0.3); };
+    const pts = [...this.feet, [0, 0] as const].map(([lx, lz]) => [lx, held(lx, lz, lz ? dr * 0.5 : dr)] as const); // (her sides are not as deep as her keel)
+    const [[xb, hb], [xs, hs]] = pts as unknown as [readonly [number, number], readonly [number, number]], slope = (hb - hs) / (xb - xs), mid = (hb + hs) / 2;
+    let lift = 0; // (a hump under her middle holds her up off both ends)
+    for (const [lx, h] of pts) lift = Math.max(lift, h - (mid + slope * lx));
+    this.y = mid + lift; this.pitch = Math.atan(slope);
   }
 
   /** where you stand to push it: behind the stern */
@@ -429,10 +441,12 @@ export class Boat {
 
   /** the boat's grip on the shore: the highest ground under its keel and sides */
   private shoal() {
-    let h = -Infinity; const L = this.LH, B = this.form.B * this.g;
-    for (const [lx, lz] of [[L - 0.15 * this.k, 0], [-L + 0.15 * this.k, 0], [0, 0.9 * B], [0, -0.9 * B], [0.52 * L, 0.62 * B], [0.52 * L, -0.62 * B], [-0.52 * L, 0.62 * B], [-0.52 * L, -0.62 * B]] as const) h = Math.max(h, this.ground(lx, lz));
+    let h = -Infinity;
+    for (const [lx, lz] of this.feet) h = Math.max(h, this.ground(lx, lz));
     return h;
   }
+  /** is the ground holding her here, not the water? (a scrape on a shoal doesn't count: she can be rowed off it) */
+  get aground() { return this.shoal() > this.scene.waterY - this.draught + 0.06; }
   /** how much of the hull's waterline is in something solid (the pier's deck, the quay), of 8 points round it */
   private blocked(w: Shore) {
     const L = this.LH, B = this.form.B * this.g; let n = 0;
@@ -886,7 +900,7 @@ export class Boat {
   }
   /** the water inside the hull, as a depth-only lid just over the waterline (so the sea is not drawn in the boat) */
   dry(out: number[], level = false) {
-    if (!this.afloat) return;
+    if (!this.afloat && !this.pushed) return; // (part way in, her bow is in the water already)
     // (cut away below deck, the lid goes up to the cut: heeled, the lee side of her hold floor is under the sea's level,
     // and the camera looks down into the hold from above the cut)
     // (a beamy open boat, heeled: the lid rises with the sea along her lee side, or it shows over her floorboards)
