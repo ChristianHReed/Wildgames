@@ -193,7 +193,7 @@ export class Character {
   /** wear another look (the parts are built, or taken from the cache, the next frame) */
   setLook(l: Look) {
     this.look = { ...l }; this.body = bodyOf(this.look); this.wkey = "-";
-    const B = this.body, sx = B.shoulder, hx = Math.max(0.1, 0.092 * B.leg);
+    const B = this.body, sx = B.shoulder, hx = B.legX;
     this.tall = heightOf(this.look); this.girth = Math.max(0, B.depth + B.bulge + B.belly[0] - 0.205);
     this.ats[IX.thighR] = [hx, -0.05, 0]; this.ats[IX.thighL] = [-hx, -0.05, 0];
     this.ats[IX.armR] = [sx, 0.38, 0.01]; this.ats[IX.armL] = [-sx, 0.38, 0.01];

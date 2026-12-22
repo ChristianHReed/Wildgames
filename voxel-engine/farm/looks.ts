@@ -37,6 +37,10 @@ export type Look = {
   hat: boolean;
   skin: number; hair: number; hairColour: number; beard: number;
   eyes: number; brows: number; nose: number; lips: number; blush: boolean;
+  /** the face's shape, its place in FACES (left out: as `faceOf` says) */
+  face?: number;
+  /** the facial hair's colour, its place in HAIR_COLOURS (left out: the hair's own) */
+  beardColour?: number;
   /** long lashes (left out: as the body had them before this was a choice) */
   lashes?: boolean;
   glasses?: number; earrings?: number;
@@ -83,6 +87,12 @@ export const EYES: { name: string; rgb: RGB }[] = [
   { name: "Green", rgb: [0.27, 0.6, 0.35] }, { name: "Grey", rgb: [0.52, 0.58, 0.64] }, { name: "Amber", rgb: [0.80, 0.52, 0.14] }, { name: "Violet", rgb: [0.50, 0.38, 0.74] },
 ];
 export const BROWS = ["Thin", "Soft", "Bushy", "Extra bushy", "None"];
+/** the colour of the facial hair, its place in HAIR_COLOURS */
+export const beardDye = (L: Look) => (HAIR_COLOURS[L.beardColour ?? -1] ? L.beardColour! : L.hairColour);
+/** face shapes (looks from before there was a choice have none: a square jaw for a man, an oval for a woman) */
+export const FACES = ["Round", "Oval", "Square jaw", "Chiselled", "Heart", "Long", "Full cheeks"];
+export const FACE_ORDER = [2, 3, 1, 0, 4, 5, 6];
+export const faceOf = (L: Look) => (FACES[L.face ?? -1] ? L.face! : L.sex === "f" ? 1 : 2);
 export const NOSES = ["Button", "Round", "Big", "Long", "Upturned"];
 export const LIPS: { name: string; rgb: RGB | null }[] = [{ name: "Natural", rgb: null }, { name: "Rose", rgb: [0.78, 0.33, 0.38] }, { name: "Berry", rgb: [0.55, 0.16, 0.25] }, { name: "Coral", rgb: [0.88, 0.42, 0.32] }];
 export const GLASSES = ["None", "Round", "Square", "Dark", "Eye patch"];
@@ -166,8 +176,8 @@ export function tidy(L: Look): Look {
   const n = (v: unknown, len: number, d = 0) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < len ? v : d);
   const c = (v: unknown) => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && x >= 0 && x <= 1) ? (v as unknown as RGB) : undefined);
   return {
-    ...L, sex: L.sex === "f" ? "f" : "m", age: L.age === "young" ? "young" : "old", build: n(L.build, BUILDS.length), height: heightOf(L), outfit: n(L.outfit, 3), kit: L.kit === undefined ? undefined : n(L.kit, OUTFITS.length),
-    skin: n(L.skin, SKINS.length, 2), hair: n(L.hair, HAIRS.length, 1), hairColour: n(L.hairColour, HAIR_COLOURS.length, 2), beard: n(L.beard, BEARDS.length), eyes: n(L.eyes, EYES.length), brows: n(L.brows, BROWS.length, 1),
+    ...L, sex: L.sex === "f" ? "f" : "m", age: L.age === "young" ? "young" : "old", build: n(L.build, BUILDS.length), height: heightOf(L), face: faceOf(L), outfit: n(L.outfit, 3), kit: L.kit === undefined ? undefined : n(L.kit, OUTFITS.length),
+    skin: n(L.skin, SKINS.length, 2), hair: n(L.hair, HAIRS.length, 1), hairColour: n(L.hairColour, HAIR_COLOURS.length, 2), beard: n(L.beard, BEARDS.length), beardColour: HAIR_COLOURS[L.beardColour ?? -1] ? L.beardColour : undefined, eyes: n(L.eyes, EYES.length), brows: n(L.brows, BROWS.length, 1),
     nose: n(L.nose, NOSES.length, 1), lips: n(L.lips, LIPS.length), glasses: n(L.glasses, GLASSES.length), earrings: n(L.earrings, EARRINGS.length), top: c(L.top), legs: c(L.legs), shoeRgb: c(L.shoeRgb), hatRgb: c(L.hatRgb), neckRgb: c(L.neckRgb),
   };
 }
@@ -188,7 +198,7 @@ export function randomLook(rnd: () => number, sex?: Sex, age?: Age): Look {
   if (rnd() < 0.3) L.legs = from(DYES).rgb;
   if (rnd() < 0.35) { L.topKind = from(all(TOPS)).kind; L.legKind = from(all(LEGS)).kind; }
   if (L.hat && rnd() < 0.4) L.hatKind = from(all(HATS).slice(1)).kind;
-  L.build = r(BUILDS.length); L.height = Math.round((HEIGHTS.min + (HEIGHTS.max - HEIGHTS.min) * (rnd() + rnd()) / 2) * 100) / 100; // (last, so a seed's other picks stay as they were)
+  L.build = r(BUILDS.length); L.height = Math.round((HEIGHTS.min + (HEIGHTS.max - HEIGHTS.min) * (rnd() + rnd()) / 2) * 100) / 100; L.face = r(FACES.length); // (last, so a seed's other picks stay as they were)
   return L;
 }
 
@@ -230,26 +240,34 @@ export function onLook(f: (l: Look) => void) { listeners.add(f); return () => li
 export type Body = {
   w: [number, number][]; depth: number; bulge: number; belly: [number, number, number]; bust: [number, number, number]; back: number;
   neck: number; shoulder: number; arm: number; leg: number; hipW: number; hipD: number; stoop: number; stance: number; armOut: number;
+  /** how far out the thighs hang, how much fuller they are at the top than a plain leg (it tapers off to the knee),
+   * and how much the hips draw in towards the waist, at the sides and in front and behind (shares) */
+  legX: number; thigh: number; cinch: number; tuck: number;
 };
 /** the measurements of a look's body, with its body type */
 export function bodyOf(L: Look): Body {
-  const b = plainBody(L), k = BUILDS[L.build ?? 0] ?? BUILDS[0]!;
+  const b = builtBody(L), woman = L.sex === "f", waist = Math.max(...b.w.filter(([y]) => y > 0.05 && y < 0.15).map(([, x]) => x));
+  return { ...b, legX: Math.max(woman ? 0.103 : 0.1, 0.092 * b.leg * (1 + (b.thigh - 1) * 0.6)), cinch: woman ? Math.max(0, Math.min(0.22, 1 - (waist * 1.1) / b.hipW)) : 0, tuck: woman ? Math.max(0, Math.min(0.2, 1 - (b.depth + b.bulge + b.belly[0] + 0.012) / b.hipD)) : 0 };
+}
+function builtBody(L: Look): Body {
+  const b = plainBody(L), k = BUILDS[L.build ?? 0] ?? BUILDS[0]!, hip = L.sex === "f" && k.hip > 1 ? 1 + (k.hip - 1) * 0.6 : k.hip; // (her hips are wide to begin with)
   if (k === BUILDS[0]) return b;
   const wide = (y: number) => k.waist + (k.chest - k.waist) * Math.max(0, Math.min(1, (y - 0.08) / 0.26)); // (the waist's share low down, the chest's from the armpits up)
   return {
     ...b, w: b.w.map(([y, x]) => [y, x * wide(y)]), depth: b.depth * k.depth, belly: [b.belly[0] * k.belly[0] + k.belly[1], b.belly[1] + (k.belly[1] > 0.05 ? 0.015 : 0), b.belly[2] + (k.belly[1] > 0.05 ? 0.02 : 0)],
-    neck: b.neck * k.neck, shoulder: b.shoulder * k.chest, arm: b.arm * k.arm, leg: b.leg * k.leg, hipW: b.hipW * k.hip, hipD: b.hipD * (1 + (k.hip - 1) * 0.8),
+    neck: b.neck * k.neck, shoulder: b.shoulder * k.chest, arm: b.arm * k.arm, leg: b.leg * k.leg, hipW: b.hipW * hip, hipD: b.hipD * (1 + (hip - 1) * 0.8),
     stance: b.stance * Math.max(1, k.hip), armOut: b.armOut * (1 + (k.waist - 1) * 0.5) + Math.max(0, k.waist - k.chest) * 0.35,
   };
 }
+/** a man's thighs are the plain leg; a woman's shoulders are narrower than her hips, and her thighs full at the top */
 function plainBody(L: Look): Body {
   const old = L.age === "old";
   if (L.sex === "m") return old
-    ? { w: [[-0.02, 0.185], [0.06, 0.215], [0.12, 0.19], [0.36, 0.23], [0.41, 0.207], [0.46, 0.14]], depth: 0.11, bulge: 0.02, belly: [0.075, 0.1, 0.11], bust: [0, 0, 1], back: 0.035, neck: 0.062, shoulder: 0.225, arm: 1, leg: 1, hipW: 0.18, hipD: 0.135, stoop: 1, stance: 0.12, armOut: 0.17 }
-    : { w: [[-0.02, 0.16], [0.1, 0.155], [0.22, 0.18], [0.35, 0.21], [0.41, 0.19], [0.46, 0.12]], depth: 0.095, bulge: 0.015, belly: [0.012, 0.08, 0.1], bust: [0.018, 0.3, 0.06], back: 0.015, neck: 0.055, shoulder: 0.205, arm: 0.92, leg: 0.95, hipW: 0.16, hipD: 0.12, stoop: 0, stance: 0.11, armOut: 0.12 };
+    ? { w: [[-0.02, 0.185], [0.06, 0.215], [0.12, 0.19], [0.36, 0.23], [0.41, 0.207], [0.46, 0.14]], depth: 0.11, bulge: 0.02, belly: [0.075, 0.1, 0.11], bust: [0, 0, 1], back: 0.035, neck: 0.062, shoulder: 0.225, arm: 1, leg: 1, hipW: 0.18, hipD: 0.135, stoop: 1, stance: 0.12, armOut: 0.17, legX: 0, thigh: 1, cinch: 0, tuck: 0 }
+    : { w: [[-0.02, 0.16], [0.1, 0.155], [0.22, 0.18], [0.35, 0.21], [0.41, 0.19], [0.46, 0.12]], depth: 0.095, bulge: 0.015, belly: [0.012, 0.08, 0.1], bust: [0.018, 0.3, 0.06], back: 0.015, neck: 0.055, shoulder: 0.205, arm: 0.92, leg: 0.95, hipW: 0.16, hipD: 0.12, stoop: 0, stance: 0.11, armOut: 0.12, legX: 0, thigh: 1, cinch: 0, tuck: 0 };
   return old
-    ? { w: [[-0.02, 0.18], [0.1, 0.16], [0.22, 0.165], [0.34, 0.175], [0.41, 0.16], [0.46, 0.1]], depth: 0.088, bulge: 0.014, belly: [0.03, 0.08, 0.1], bust: [0.045, 0.24, 0.07], back: 0.025, neck: 0.05, shoulder: 0.178, arm: 0.86, leg: 0.9, hipW: 0.185, hipD: 0.14, stoop: 0.6, stance: 0.1, armOut: 0.1 }
-    : { w: [[-0.02, 0.165], [0.1, 0.132], [0.22, 0.148], [0.34, 0.168], [0.41, 0.152], [0.46, 0.1]], depth: 0.082, bulge: 0.012, belly: [0, 0.08, 0.1], bust: [0.05, 0.27, 0.06], back: 0.01, neck: 0.049, shoulder: 0.172, arm: 0.85, leg: 0.9, hipW: 0.172, hipD: 0.13, stoop: 0, stance: 0.095, armOut: 0.08 };
+    ? { w: [[-0.02, 0.18], [0.1, 0.16], [0.22, 0.157], [0.34, 0.156], [0.41, 0.137], [0.46, 0.09]], depth: 0.088, bulge: 0.014, belly: [0.03, 0.08, 0.1], bust: [0.045, 0.24, 0.07], back: 0.025, neck: 0.05, shoulder: 0.155, arm: 0.82, leg: 0.9, hipW: 0.206, hipD: 0.147, stoop: 0.6, stance: 0.1, armOut: 0.18, legX: 0, thigh: 1.27, cinch: 0, tuck: 0 }
+    : { w: [[-0.02, 0.165], [0.1, 0.132], [0.22, 0.138], [0.34, 0.146], [0.41, 0.128], [0.46, 0.088]], depth: 0.082, bulge: 0.012, belly: [0, 0.08, 0.1], bust: [0.05, 0.27, 0.06], back: 0.01, neck: 0.049, shoulder: 0.146, arm: 0.8, leg: 0.9, hipW: 0.198, hipD: 0.138, stoop: 0, stance: 0.095, armOut: 0.18, legX: 0, thigh: 1.32, cinch: 0, tuck: 0 };
 }
 
 // ───────────────────────── all the parts ─────────────────────────
@@ -261,7 +279,7 @@ const cached = (key: string, make: () => Float32Array) => { let m = cache.get(ke
 export function buildParts(look: Look, w: Weather = {}): Float32Array[] {
   const L = tidy(look), W = wearOf(L), wk = w.oilskin ? "o" : w.jumper ? "j" : "", who = `${L.sex}${L.age}${L.build}|${L.skin}|${wk}`;
   const top = `${W.top.kind}${W.top.rgb}`, legs = `${W.legs.kind}${W.legs.rgb}`;
-  const headK = `${who}|${L.hair}|${L.hairColour}|${L.beard}|${L.eyes}|${L.brows}|${L.nose}|${L.lips}|${L.blush}|${L.lashes ?? ""}|${L.glasses}|${L.earrings}|${W.hat}${W.hatRgb ?? ""}|${W.hat === "scarf" || W.hat === "sunhat" ? W.top.rgb : ""}|${W.top.kind === "peacoat" || W.top.kind === "jumper"}`;
+  const headK = `${who}|${L.hair}|${L.hairColour}|${L.beard}|${L.beard ? beardDye(L) : ""}|${L.eyes}|${L.brows}|${L.nose}|${L.face}|${L.lips}|${L.blush}|${L.lashes ?? ""}|${L.glasses}|${L.earrings}|${W.hat}${W.hatRgb ?? ""}|${W.hat === "scarf" || W.hat === "sunhat" ? W.top.rgb : ""}|${W.top.kind === "peacoat" || W.top.kind === "jumper"}`;
   const hips = cached(`hips|${who}|${legs}|${top}`, () => hipsModel(L, w));
   const chest = cached(`chest|${who}|${top}|${W.top.kind === "dungarees" ? legs : ""}|${W.neck}${W.neckRgb}`, () => chunky(chestModel(L, w), 1, L.sex === "m" && L.age === "old" ? 1.06 : 1.02));
   const head = cached(`head|${headK}`, () => chunky(headModel(L, w), HEAD));

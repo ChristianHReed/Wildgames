@@ -10,7 +10,7 @@
 import { Character } from "./character";
 import { SOFT_GLSL } from "./soft";
 import {
-  OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
+  OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, FACES, FACE_ORDER, faceOf, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
   BUILDS, BUILD_ORDER, HEIGHTS, heightOf, randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, hasGarment, type Garment, type IsleOf, type Look, type RGB, type Sex, type Age,
 } from "./looks";
 
@@ -85,7 +85,7 @@ const HEAD: Shot = { y: 1.6, d: 1.12, yaw: 0.45 }, FACE: Shot = { y: 1.585, d: 0
 type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look>; /** the island's own pieces it needs (looks.ts SPECIALS), and which island sells them */ needs?: Garment[]; isle?: IsleOf };
 const SOLD: Record<IsleOf, string> = { porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
 type Group =
-  | { title: string; tiles: Tile[]; shot: Shot }
+  | { title: string; tiles: Tile[]; shot: Shot; /** pictured with no beard, which would hide the jaw */ plain?: boolean }
   | { title: string; height: true }
   | { title: string; colours: { name: string; rgb: RGB | null }[]; on: (L: Look, i: number) => boolean; pick: (i: number) => Partial<Look> };
 type Tab = { id: string; label: string; view: "body" | "face"; /** the hat is off while choosing here (it would hide the hair) */ bare?: boolean; groups: Group[] };
@@ -93,6 +93,7 @@ const list = (k: "build" | "hair" | "beard" | "brows" | "nose" | "lips" | "glass
 /** dyes for one piece: its own colour first */
 const dyes = (k: "top" | "legs" | "shoeRgb" | "hatRgb" | "neckRgb"): Group => ({ title: "Colour", colours: [{ name: "Its own colour", rgb: null }, ...DYES], on: (L, i) => (i ? same(L[k], DYES[i - 1]!.rgb) : !L[k]), pick: (i) => ({ [k]: i ? DYES[i - 1]!.rgb : undefined }) });
 const hairColour: Group = { title: "Hair colour", colours: HAIR_COLOURS, on: (L, i) => L.hairColour === i, pick: (i) => ({ hairColour: i }) };
+const beardColour: Group = { title: "Facial hair colour", colours: [{ name: "Same as the hair", rgb: null }, ...HAIR_COLOURS], on: (L, i) => (i ? L.beardColour === i - 1 : L.beardColour === undefined), pick: (i) => ({ beardColour: i ? i - 1 : undefined }) };
 /** light to dark */
 const skinOrder = SKINS.map((_, i) => i).sort((a, b) => SKINS[b]!.rgb.reduce((x, y) => x + y) - SKINS[a]!.rgb.reduce((x, y) => x + y));
 /** a whole outfit replaces every piece worn before */
@@ -104,8 +105,9 @@ const TABS: Tab[] = [
   { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Body type", shot: FULL, tiles: list("build", BUILDS.map((b) => b.name), BUILD_ORDER) }, { title: "Height", height: true }, { title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
   { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i), isle: o.isle, needs: o.isle ? [o.hat, o.top, o.legs] : undefined })) }] },
   { id: "hair", label: "💇 Hair", view: "face", bare: true, groups: [hairColour, { title: "Style", shot: HEAD, tiles: list("hair", HAIRS, HAIR_ORDER) }] },
-  { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.56, d: 0.95 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, hairColour] },
+  { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.56, d: 0.95 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, beardColour] },
   { id: "face", label: "👁️ Face", view: "face", groups: [
+    { title: "Face shape", shot: { ...FACE, d: 0.95, yaw: 0.3 }, plain: true, tiles: FACE_ORDER.map((i) => ({ name: FACES[i]!, on: (L) => faceOf(L) === i, to: { face: i } })) },
     { title: "Eyes", colours: EYES, on: (L, i) => L.eyes === i, pick: (i) => ({ eyes: i }) },
     { title: "Lashes and cheeks", shot: FACE, tiles: [
       { name: "Lashes", on: (L) => L.lashes ?? L.sex === "f", to: { lashes: true } }, { name: "No lashes", on: (L) => !(L.lashes ?? L.sex === "f"), to: { lashes: false } },
@@ -191,7 +193,7 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
             const p = opts.querySelector<HTMLElement>(".sold") ?? opts.insertBefore(Object.assign(document.createElement("p"), { className: "note sold" }), opts.firstChild);
             p.textContent = t.needs!.length > 1 ? `🔒 ${t.name}'s hat, top and bottoms are sold only at the market in ${SOLD[t.isle!]}.` : `🔒 The ${t.name.toLowerCase()} is sold only at the market in ${SOLD[t.isle!]}.`; opts.scrollTop = 0;
           });
-          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to, height: 1 }), g.shot); });
+          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to, height: 1, ...(g.plain ? { beard: 0 } : {}) }), g.shot); });
         } else g.colours.forEach((c, i) => {
           const b = document.createElement("button"); b.title = c.name; b.setAttribute("aria-label", c.name); if (c.rgb) b.style.background = rgbCss(c.rgb); else b.className = "own"; box.appendChild(b);
           b.addEventListener("click", () => choose(g.pick(i)));

@@ -15,7 +15,7 @@
  */
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
-import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, type Look as CharLook } from "../../farm/looks";
+import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, FACES, type Look as CharLook } from "../../farm/looks";
 import { normalsOf, setNormals, softNormals, writeSoft } from "../../farm/soft";
 import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
 
@@ -74,13 +74,14 @@ function vary(L: Look, id: number): Look {
   else if (L.hairColour < 8 && h(2) < 0.5) v.hairColour = L.hairColour === 6 ? 7 : 6;
   if (L.sex === "m" && L.beard && h(3) < 0.6) v.beard = L.age === "old" ? [3, 5, 6][Math.floor(h(4) * 3)]! : [1, 2, 4, 5][Math.floor(h(4) * 4)]!;
   v.eyes = Math.floor(h(5) * EYES.length);
+  v.face ??= Math.floor(h(6) * FACES.length);
   return v;
 }
 /** how near (m) people are lit softly: further off nobody could tell, and it is work for every corner */
 const SOFT = 40;
 /** an islander's parts, from the player character's (looks.ts), turned to face +z and moved onto this skeleton:
  * the pelvis at 0.92, the torso from it, the head 0.55 up, shoulders at `sh` and `shY`, knees 0.44 below the hips */
-type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number };
+type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number; hx: number };
 const PERSON_PARTS = new Map<string, Parts>();
 function partOf(m: Float32Array, dx: number, dy: number, dz: number): number[] {
   const o = new Array<number>((m.length / 7) * 6);
@@ -97,7 +98,7 @@ function personParts(L: Look): Parts {
   const parts: Parts = {
     skirt: partOf(m[0]!, 0, 0.03, 0), torso: partOf(m[1]!, 0, 0.08, 0), head: partOf(m[2]!, 0, -0.01, -0.035),
     uarm: partOf(m[3]!, 0, 0, 0), farm: partOf(m[4]!, 0, 0, 0), thigh: partOf(m[7]!, 0, 0, 0), shin: partOf(m[8]!, 0, 0.02, 0),
-    sh: B.shoulder, shY: 0.46,
+    sh: B.shoulder, shY: 0.46, hx: B.legX - 0.01,
   };
   PERSON_PARTS.set(key, parts);
   return parts;
@@ -404,7 +405,7 @@ export class Folk implements Extra, TalkInteraction {
       return el;
     };
     const eL = arm(-1, aL), eR = arm(1, aR);
-    const leg = (side: number, l: number[]) => { const hp = child(pelvis, [side * 0.09, -0.02, 0], rx(-l[0]!)), kn = child(hp, [0, -0.44, 0], rx(l[1]!)); this.emit(pr.thigh, hp); this.emit(pr.shin, kn); };
+    const leg = (side: number, l: number[]) => { const hp = child(pelvis, [side * pr.hx, -0.02, 0], rx(-l[0]!)), kn = child(hp, [0, -0.44, 0], rx(l[1]!)); this.emit(pr.thigh, hp); this.emit(pr.shin, kn); };
     leg(-1, lL); leg(1, lR);
     // what is in the hands or arms
     if (carry !== "none") {

@@ -244,17 +244,19 @@ export function forearm(L: Look, w: Weather): Low {
 // ───────────────────────── hips and skirts ─────────────────────────
 export function hipsModel(L: Look, w: Weather): Float32Array {
   const B = bodyOf(L), W = wearOf(L), k = W.legs.rgb, d = shade(k, 0.78), out = new Low(), hw = B.hipW, hd = B.hipD, sk = SKIRTS[W.legs.kind];
-  const R = (y: number, q: number, g = 0, z = q) => ring(SIDES, y, hw * q + g, hd * z + g, (hd - 0.012) * z + g, 2.5);
-  /** above the waistband: no deeper behind than the top that hangs over it */
-  const up = (y: number, q: number, g = 0) => ring(SIDES, y, hw * q + g, hd * q + g, Math.min((hd - 0.012) * q, B.depth * 1.02 - 0.012) + g, 2.5);
+  /** the hips' width and depth at a height: drawn in towards the waist */
+  const waist = (y: number) => clamp((y + 0.03) / 0.1, 0, 1), wide = (y: number) => hw * (1 - B.cinch * waist(y)), deep = (y: number) => hd * (1 - B.tuck * waist(y));
+  const R = (y: number, q: number, g = 0, z = q) => ring(SIDES, y, wide(y) * q + g, deep(y) * z + g, (deep(y) - 0.012) * z + g, 2.5);
+  /** above the waistband: no deeper behind than the top that hangs over it (nor wider, or further out in front, for a drawn-in waist) */
+  const up = (y: number, q: number, g = 0) => { const c = B.cinch || B.tuck ? -0.004 : 1; return ring(SIDES, y, Math.min(wide(y) * q, along(B.w, y - 0.05) + c) + g, Math.min(deep(y) * q, -frontAt(B, 0, y - 0.05) + c) + g, Math.min((deep(y) - 0.012) * q, B.depth * 1.02 - 0.012) + g, 2.5); };
   const pelvis = (c: RGB | ((row: number) => RGB), g = 0) => loft([R(-0.15, 0.3, g, 0.2), R(-0.135, 0.62, g, 0.4), R(-0.105, 0.98, g, 0.64), R(-0.06, 1.1, g, 0.84), R(-0.01, 1.08, g, 0.97), up(0.055, 1.0, g), up(0.085, 0.95, g)], c);
   out.add(pelvis(k)); const seat = out.count * 3;
   let cloth: Cloth | null = null;
   if (sk) {
     const n = 18, at = (t: number, o: number): V3[] => Array.from({ length: n }, (_, i) => {
       const a = (i / n) * Math.PI * 2, f = sk.flare * Math.pow(t, 0.75), wave = sk.pleat ? 1 + (i & 1 ? 0.035 : -0.035) * Math.min(1, t * 3) : 1 + 0.03 * t * Math.cos(6 * a);
-      const [x, z] = oval(a, (hw * 1.05 + f) * wave + o, (hd * 1.05 + f * 0.85) * wave + o, (hd * 1.0 + f * 0.85) * wave + o, 2.2);
-      return [x, 0.05 - (sk.len + 0.05) * t, z];
+      const y = 0.05 - (sk.len + 0.05) * t, [x, z] = oval(a, (wide(y) * 1.05 + f) * wave + o, (deep(y) * 1.05 + f * 0.85) * wave + o, (deep(y) + f * 0.85) * wave + o, 2.2);
+      return [x, y, z];
     });
     // (rows from the hem up: the hem's own row, and the bands of a festival skirt, are where the colour changes)
     const rows: [number, RGB][] = sk.check ? [[1, sk.hem!], [0.95, k], [0.72, sk.check], [0.665, k], [0.5, sk.check], [0.445, k], [0.28, sk.check], [0.225, k], [0, k]] : [[1, sk.hem ?? k], [sk.hem ? 0.94 : 0.86, k], [0.62, k], [0.34, k], [0.14, k], [0, k]];
@@ -264,23 +266,23 @@ export function hipsModel(L: Look, w: Weather): Float32Array {
       const rows = [0.24, 0.45, 0.66, 0.86]; rows.forEach((t, r) => { const A = at(t, 0); for (let i = r & 1; i < n; i += 2) { const p = A[i]!, q = A[(i + 1) % n]!, c: V3 = [(p[0] + q[0]) / 2, p[1], (p[2] + q[2]) / 2]; s.dot(c, [c[0] / (hw * hw), 0.6, c[2] / (hd * hd)], 0.0165, sk.dots!, 7); } });
     }
     if (sk.apron) { const y0 = -sk.len + 0.09; s.front([[-hw * 0.62, 0.05], [hw * 0.62, 0.05], [hw * 0.82, y0 + 0.03], [hw * 0.7, y0], [-hw * 0.7, y0], [-hw * 0.82, y0 + 0.03]], sk.apron); s.front([[0.03, -0.1], [0.1, -0.1], [0.095, -0.18], [0.035, -0.18]], shade(sk.apron, 0.88)); }
-    const from = out.mesh().length; out.add(s); cloth = { from, trim: from + plain, to: out.mesh().length, len: sk.len, flare: sk.flare * 0.85, depth: hd * 1.05, lap: 0.115 * B.leg };
+    const from = out.mesh().length; out.add(s); cloth = { from, trim: from + plain, to: out.mesh().length, len: sk.len, flare: sk.flare * 0.85, depth: hd * 1.05, lap: 0.115 * B.leg * B.thigh };
   } else { // a fly and pockets
     out.line([[hw * 0.9, 0.0], [hw * 0.62, -0.045]], 0.006, d); out.line([[-hw * 0.9, 0.0], [-hw * 0.62, -0.045]], 0.006, d);
     for (const s of [-1, 1]) out.front([[s * 0.045, -0.02], [s * 0.115, -0.02], [s * 0.11, -0.085], [s * 0.05, -0.085]], shade(k, 0.9), true);
   }
   const coat = w.oilskin ? OIL : !w.jumper && W.top.kind === "peacoat" ? W.top.rgb : null;
-  const belt = (c: RGB, buckle: RGB | null) => { if (B.belly[0] > 0.05) return; /* (a big belly hangs over it) */ out.add(loft([R(0.018, 1.03, 0.002), R(0.02, 1.03, 0.008), R(0.066, 1.0, 0.008), R(0.068, 0.99, 0.002)], c)); if (buckle) { const z = -hd * 1.02 - 0.009; out.add(box(-0.026, 0.02, z - 0.005, 0.026, 0.066, z + 0.01, buckle), box(-0.015, 0.03, z - 0.007, 0.015, 0.056, z + 0.013, c)); } };
+  const belt = (c: RGB, buckle: RGB | null) => { if (B.belly[0] > 0.05) return; /* (a big belly hangs over it) */ out.add(loft([R(0.018, 1.03, 0.002), R(0.02, 1.03, 0.008), R(0.066, 1.0, 0.008), R(0.068, 0.99, 0.002)], c)); if (buckle) { const z = -deep(0.043) * 1.02 - 0.009; out.add(box(-0.026, 0.02, z - 0.005, 0.026, 0.066, z + 0.01, buckle), box(-0.015, 0.03, z - 0.007, 0.015, 0.056, z + 0.013, c)); } };
   if (coat) { // the coat's skirt over the hips
     const cd = shade(coat, 0.78), c = loft([R(-0.12, 0.9, 0.02), R(-0.165, 1.1, 0.012), R(-0.165, 1.12, 0.022), R(-0.06, 1.09, 0.02), R(0.03, 1.02, 0.016), R(0.075, 0.96, 0.012)], (r) => (r < 2 ? cd : coat));
     c.front([[-0.004, -0.2], [0.004, -0.2], [0.004, 0.1], [-0.004, 0.1]], cd); for (const s of [-1, 1]) c.front([[s * 0.06, -0.04], [s * 0.13, -0.04], [s * 0.13, -0.058], [s * 0.06, -0.058]], cd); out.add(c);
   } else if (w.jumper || knit(W.top.kind)) { /* the jumper's rib hangs over the waist */ }
-  else if (W.top.kind === "dungarees" && !sk) for (const s of [-1, 1]) out.add(ball([s * hw * 1.04, 0.035, 0], 0.006, 0.011, 0.011, BRASS, 6, 3));
+  else if (W.top.kind === "dungarees" && !sk) for (const s of [-1, 1]) out.add(ball([s * wide(0.035) * 1.04, 0.035, 0], 0.006, 0.011, 0.011, BRASS, 6, 3));
   else if (sk) out.add(loft([R(0.026, 1.03, 0.004), R(0.028, 1.03, 0.012), R(0.07, 1.0, 0.011), R(0.072, 0.98, 0.004)], sk.sash ?? sk.apron ?? shade(k, 0.72)));
   else belt(W.top.kind === "captain" ? hx("#2a2622") : W.top.kind === "tunic" ? GOLD : LEATHER, W.top.kind === "tunic" ? hx("#3f9aa0") : BRASS);
   const m = out.mesh(); if (cloth) { CLOTH.set(m, cloth); return m; }
   // (the seat's lower half is lit as the two legs it runs into)
-  const lx = Math.max(0.1, 0.092 * B.leg), on = coat ? undefined : laidOf(m); // (its pockets too)
+  const lx = B.legX, on = coat ? undefined : laidOf(m); // (its pockets too)
   return bendNormals(m, (p, n, v) => { const t = clamp((0.03 - p[1]) / 0.1, 0, 1), x = p[0] - Math.sign(p[0]) * lx, dx = x * p[0] < 0 ? x * 0.3 : x, l = Math.hypot(dx, p[2]) || 1; return !t || (v >= seat && !on?.has(Math.floor(v / 3))) ? null : [lerp(n[0], dx / l, t), lerp(n[1], 0, t), lerp(n[2], p[2] / l, t)]; });
 }
 /** the part of a hips mesh that is a skirt (its dots and apron from `trim` on), and its shape (for `seated`) */
@@ -318,10 +320,12 @@ const SKIRTS: Partial<Record<string, { len: number; flare: number; pleat?: boole
 // ───────────────────────── legs and feet ─────────────────────────
 const WOOL: RGB = hx("#8f979c");
 export function thighModel(L: Look): Float32Array {
-  const g = bodyOf(L).leg, { legs } = wearOf(L), skin = SKINS[L.skin]!.rgb, bare = !!SKIRTS[legs.kind] || legs.kind === "shorts", out = new Low(), k = bare ? skin : legs.rgb, f = bare ? 0.95 : 1;
-  out.add(limb([[0.045, 0.034 * g], [0.03, 0.058 * g], [-0.01, 0.079 * g * f], [-0.08, 0.0925 * g * f], [-0.18, 0.087 * g * f], [-0.32, 0.071 * g * f], [-0.41, 0.066 * g * f], [-0.44, 0.056 * g], [-0.462, 0.028 * g]], legs.kind === "striped" ? (r) => (r & 1 ? WOOL : k) : k));
-  if (legs.kind === "sirwal") out.add(limb([[0.05, 0.05 * g], [0.03, 0.085 * g], [0, 0.104 * g], [-0.1, 0.116 * g], [-0.24, 0.112 * g], [-0.38, 0.1 * g], [-0.44, 0.09 * g], [-0.462, 0.05 * g]], k));
-  if (legs.kind === "shorts") out.add(limb([[0.05, 0.04 * g], [0.03, 0.062 * g], [-0.01, 0.082 * g], [-0.08, 0.0955 * g], [-0.27, 0.0935 * g], [-0.305, 0.0945 * g], [-0.307, 0.084 * g]], (r) => (r >= 4 ? shade(legs.rgb, 0.85) : legs.rgb)));
+  const B = bodyOf(L), g = B.leg, { legs } = wearOf(L), skin = SKINS[L.skin]!.rgb, bare = !!SKIRTS[legs.kind] || legs.kind === "shorts", out = new Low(), k = bare ? skin : legs.rgb, f = bare ? 0.95 : 1;
+  /** a leg's rows, fuller at the top and tapering to the knee */
+  const full = (rows: [number, number][], most = 1) => rows.map(([y, r]): [number, number] => [y, r * (1 + (B.thigh - 1) * most * clamp((y + 0.41) / 0.31, 0, 1))]);
+  out.add(limb(full([[0.045, 0.034 * g], [0.03, 0.058 * g], [-0.01, 0.079 * g * f], [-0.08, 0.0925 * g * f], [-0.18, 0.087 * g * f], [-0.32, 0.071 * g * f], [-0.41, 0.066 * g * f], [-0.44, 0.056 * g], [-0.462, 0.028 * g]]), legs.kind === "striped" ? (r) => (r & 1 ? WOOL : k) : k));
+  if (legs.kind === "sirwal") out.add(limb(full([[0.05, 0.05 * g], [0.03, 0.085 * g], [0, 0.104 * g], [-0.1, 0.116 * g], [-0.24, 0.112 * g], [-0.38, 0.1 * g], [-0.44, 0.09 * g], [-0.462, 0.05 * g]], 0.5), k));
+  if (legs.kind === "shorts") out.add(limb(full([[0.05, 0.04 * g], [0.03, 0.062 * g], [-0.01, 0.082 * g], [-0.08, 0.0955 * g], [-0.27, 0.0935 * g], [-0.305, 0.0945 * g], [-0.307, 0.084 * g]]), (r) => (r >= 4 ? shade(legs.rgb, 0.85) : legs.rgb)));
   return bendNormals(out.mesh(), (p, n) => { const t = clamp((p[1] + 0.1) / 0.06, 0, 1); return t ? [n[0], n[1] * (1 - t), n[2]] : null; });
 }
 export function shinModel(L: Look): Float32Array {
