@@ -101,6 +101,9 @@ export class Player {
     // the sea: past the edge of the world only so far
     // (only further out: off a boat's deck far out at sea you can always swim back)
     if (this.w.scene.sea && !this.onExtra) { const lim = this.w.scene.half + SWIM_OUT; if ((Math.abs(nx) > lim && Math.abs(nx) > Math.abs(this.x)) || (Math.abs(nz) > lim && Math.abs(nz) > Math.abs(this.z))) return; }
+    // the edge of a section of a bigger island: the land goes on, but it is another world (island/chain/voyage.ts)
+    const win = this.w.scene.window;
+    if (win && !this.onExtra && !this.swimming && (nx < win.x0 + 0.6 || nx > win.x1 - 0.6 || nz < win.z0 + 0.6 || nz > win.z1 - 0.6) && this.w.scene.heightAt(nx, nz) > this.w.scene.waterY - 1.3) return;
     if (!this.hits(nx, this.y, nz)) { this.x = nx; this.z = nz; return; }
     if (this.swimming) { // swum up to a quay, a slip or a rock: climb out if its top is in reach of the hands
       const top = this.w.scene.waterY + 1.4;

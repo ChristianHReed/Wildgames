@@ -9,6 +9,9 @@
  * fold. The farmstead in the middle: a two-storey farmhouse, a big barn, haystacks, a well and a round threshing
  * floor; a windmill near the south-west rim grinds the grain.
  *
+ * The farm is built the inland way: oak frames with limewashed walls between, under thick straw thatch, and two
+ * more cottages stand round the farmstead.
+ *
  * North is -z; the world is 192 m square (half 96).
  */
 import { stonePine, cypress, olive, bush } from "../plants";
@@ -17,6 +20,7 @@ import { spotsAt, spotsAround } from "../../game/storage";
 import { medHouse, medWarehouse, medWindmill, MED } from "../med-kit";
 import { wheatPatch, meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
+import { aroundStall, type Mooring } from "../island-scene";
 import type { Layout } from "../../game/layout";
 import { haystack, well, vegRow, crates, CRATE_STACK, parapet } from "./props";
 import { dockside } from "./dockside";
@@ -57,6 +61,8 @@ function stairS(i: number) { let s = 0; for (let k = 1; k <= i; k++) s += Math.h
 
 // ── the farm on top ──
 const HOUSE = { x: -6, z: 10 }, BARN = { x: 12, z: 6 }, THRESH = { x: 2, z: 24, r: 4 }, WELL = { x: -1, z: 18 }, MILL = { x: -24, z: 36 };
+/** the farmhands' cottages */
+const COTTAGES = [{ x: -18, z: 14, yaw: 0 }, { x: 14, z: 23, yaw: -Math.PI / 2 }] as const;
 export const WHEAT: Rect[] = [{ x0: 20, z0: -26, x1: 34, z1: -12 }, { x0: 24, z0: 12, x1: 38, z1: 26 }];
 /** golden fields without standing stalks (cut, or painted bands of ripe wheat seen from afar) */
 const STUBBLE: Rect[] = [{ x0: 38, z0: -30, x1: 56, z1: -6 }, { x0: 20, z0: -6, x1: 40, z1: 8 }, { x0: 40, z0: 4, x1: 56, z1: 28 }];
@@ -97,6 +103,7 @@ function natural(x: number, z: number) {
 const FLATS = new Flats(30);
 const hpad = FLATS.add(rect(HOUSE.x, HOUSE.z, 3.755, 2.755), TOP, 0.8), bpad = FLATS.add(rect(BARN.x, BARN.z, 4.0, 6.5), TOP, 0.8);
 const tpad = FLATS.add(rect(THRESH.x, THRESH.z, THRESH.r, THRESH.r), TOP, 0.6), mpad = FLATS.add(rect(MILL.x, MILL.z, 2.6, 2.6), plateau(MILL.x, MILL.z), 0.4);
+const cpads = COTTAGES.map((c) => FLATS.add(c.yaw ? rect(c.x, c.z, 2.755, 3.255) : rect(c.x, c.z, 3.255, 2.755), TOP, 0.8));
 const fpad = FLATS.add(rect(FOLD.x, FOLD.z, 2.755, 2.255), plateau(FOLD.x, FOLD.z), 0.6);
 for (const r of [...WHEAT, VEG, GARDEN, COOK]) FLATS.add(r, plateau((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2), 1.6);
 
@@ -129,7 +136,7 @@ function groundColor(x: number, z: number): RGB {
   }
   const f = FLATS.on(x, z);
   if (f === tpad) { const r = Math.hypot(x - THRESH.x, z - THRESH.z); return r < THRESH.r - 0.3 ? (Math.floor(r / 0.6) % 2 ? G.paveA : G.paveB) : r < THRESH.r ? G.kerb : G.grassB; }
-  if (f === hpad || f === bpad || f === fpad || f === mpad) return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
+  if (f === hpad || f === bpad || f === fpad || f === mpad || (f && cpads.some((c) => c === f))) return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
   if (inR(x, z, GARDEN) || inR(x, z, VEG)) return Math.floor(z / 0.5) % 2 ? G.soil : G.furrow;
   if (inR(x, z, COOK, 0.2)) return G.paveB;
   if (PATHS.dist(x, z) < 0) return noise(x * 0.5, z * 0.5, 23) < 0.55 ? G.dirt : G.dirtB;
@@ -143,21 +150,26 @@ function innerOf(x: number, z: number): readonly RGB[] {
   return inR(x, z, QUAY) || STAIR.at(x, z) ? INNER.stone : edge(x, z) < 14 || inR(x, z, GULLY, 2) ? INNER.cliff : INNER.soil;
 }
 
-/** a rowboat on the shingle at the west end of the cove */
-const BEACH = (() => {
-  for (let x = -14; x > -22; x -= 0.5) for (let z = 58; z < 72; z += 0.5) {
-    const h = heightAt(x, z);
-    if (h > 0.05 && h < 0.5 && heightAt(x, z + 2) < 0) return { x, z, yaw: -Math.PI / 2 };
-  }
-  return { x: -15, z: 62, yaw: -Math.PI / 2 };
-})();
+/** no beach here, only cliffs and the quay: the rowboat lies afloat at the boathouse (a beach looked for in the cove's
+ * west end found none, and left her on top of the cliff) */
+const BEACH = BOATHOUSE!.slip;
+
+/** oak frames, limewash and thatch */
+const FARM = { skin: "frame" as const, cover: "thatch" as const, casing: hex("#4a3424") };
+/** the cove's boats: farm green under tan sails, and a plain oak one for the milk */
+const MOORINGS: Mooring[] = [
+  { x: -4.6, z: 63.0, yaw: 0, scale: 1.2, seed: 91, paint: hex("#4d7a3f"), rig: "dinghy", look: { hull: "#4d7a3f", trim: "#e3cf9a", bottom: "#5a4630", sail: "tan" } },
+  { x: 11.4, z: 63.4, yaw: Math.PI, scale: 1, seed: 92, paint: hex("#8a6a45"), rig: "oars", look: { hull: "#a07c4e", trim: "#4d7a3f", bottom: "#5a4630" } },
+];
 
 function kinds() {
   const K = new KindList(), P = new Placer(heightAt);
   // the farmstead
-  K.add("farmhouse", medHouse({ seed: 71, hx: 3.755, hz: 2.755, floors: 2, roof: "gable", plaster: MED.ochre, shutter: MED.shGreen, balcony: true, chimney: true, pots: true }), [{ x: HOUSE.x, y: hpad.y, z: HOUSE.z, yaw: 0 }]);
-  K.add("barn", medWarehouse({ seed: 72, hx: 6.5, hz: 4.0, plaster: MED.white }), [{ x: BARN.x, y: bpad.y, z: BARN.z, yaw: Math.PI / 2 }]);
-  K.add("fold", medHouse({ seed: 73, hx: 2.755, hz: 2.255, floors: 1, roof: "gable", plaster: MED.white, shutter: MED.shBrown, door: 0 }), [{ x: FOLD.x, y: fpad.y, z: FOLD.z, yaw: 0 }]);
+  K.add("farmhouse", medHouse({ seed: 71, hx: 3.755, hz: 2.755, floors: 2, roof: "gable", plaster: hex("#efe6cf"), shutter: MED.shGreen, chimney: true, pots: true, ...FARM, pitch: 0.9 }), [{ x: HOUSE.x, y: hpad.y, z: HOUSE.z, yaw: 0 }]);
+  K.add("barn", medWarehouse({ seed: 72, hx: 6.5, hz: 4.0, plaster: hex("#e6d6ae"), ...FARM, pitch: 0.8 }), [{ x: BARN.x, y: bpad.y, z: BARN.z, yaw: Math.PI / 2 }]);
+  K.add("fold", medHouse({ seed: 73, hx: 2.755, hz: 2.255, floors: 1, roof: "gable", plaster: MED.stoneC, shutter: MED.shBrown, door: 0, cover: "thatch", pitch: 0.75, casing: hex("#4a3424") }), [{ x: FOLD.x, y: fpad.y, z: FOLD.z, yaw: 0 }]);
+  K.add("cottage", medHouse({ seed: 74, hx: 3.255, hz: 2.755, floors: 1, roof: "gable", plaster: hex("#f1e7d0"), shutter: MED.shGreen, chimney: true, pots: true, ...FARM, pitch: 0.95, doorRgb: hex("#4d7a3f") }), COTTAGES.map((c, i) => ({ ...c, y: cpads[i]!.y })));
+  for (const c of COTTAGES) { P.hold(c.x, c.z, 5); P.hold(c.x + Math.sin(c.yaw) * 5, c.z + Math.cos(c.yaw) * 5, 3); }
   K.add("windmill", medWindmill(), [{ x: MILL.x, y: mpad.y, z: MILL.z, yaw: 0.8 }]);
   K.add("well", well(74), [{ x: WELL.x, y: P.at(WELL.x, WELL.z).y, z: WELL.z, yaw: 0.2 }]);
   K.add("haystack", haystack(75), [P.at(BARN.x + 7, BARN.z - 5), P.at(BARN.x + 8, BARN.z + 1), P.at(BARN.x + 6.5, BARN.z + 6.5)]);
@@ -167,7 +179,7 @@ function kinds() {
   K.add("pier", pier(6), [{ x: 6, y: QUAY_Y - 0.05, z: QUAY.z1 - 0.2, yaw: 0 }]);
   dockside(K, { boathouse: BOATHOUSE, ferry: FERRY });
   K.add("crates", crates(76), [{ x: -11, y: QUAY_Y, z: 58.6, yaw: 1.2 }]);
-  K.add("boat-a", boat(61, hex("#3b7d5c")), [{ x: -10, y: QUAY_Y + 0.36, z: 58.5, yaw: 0.2 }]);
+  K.add("boat-a", boat(61, hex("#4d7a3f")), [{ x: -10, y: QUAY_Y + 0.36, z: 58.5, yaw: 0.2 }]);
   // the stair's parapets: on the outer (downhill, south) side of each flight, stepped with it
   const par: Placement[][] = [], rises: number[] = [];
   for (let i = 1; i < STAIR.pts.length - 1; i++) {
@@ -239,10 +251,11 @@ function highfieldBoxes() {
 }
 
 export const HIGHFIELD_LAYOUT: Layout = {
-  garden: GARDEN, cook: COOK, beach: BEACH, wheat: WHEAT, boxes: highfieldBoxes,
+  garden: GARDEN, cook: COOK, beach: BEACH, wheat: WHEAT, boxes: highfieldBoxes, moorings: MOORINGS,
   // (across the end of the short pier: alongside the quay her bow lay against that pier; bow west, where the cove is open)
   boathouse: BOATHOUSE, ferry: FERRY,
   berth: { x: 6, z: QUAY.z1 + 8.6, yaw: Math.PI, edge: [6, QUAY.z1 + 5.8] },
+  regulars: aroundStall({ x: MARKET[0], z: MARKET[1] }, [[-2.7, 1.2], [2.4, 1.9], [-0.6, 2.2]]),
   market: { x: MARKET[0], z: MARKET[1], yaw: 0, name: "Highfield quay", prices: { Wool: 0.7, Wheat: 0.7, Flour: 0.8, Bread: 0.9, Tomato: 0.8, Onion: 0.8, Fish: 1.4, "Fish stew": 1.3, preserved: 1.7, "Olive oil": 1.4 } },
 };
 /** where things are, for the islanders (folk.ts) */

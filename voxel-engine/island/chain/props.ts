@@ -173,6 +173,40 @@ export function parapet(len: number, rise: number, seed: number): Part[] {
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }
 
+/**
+ * The fishermen's wooden chapel on Gull Skerry: upright boards painted red with white corners, a steep slate roof,
+ * and a little belfry with a spire over the door (+z). Shut: its door is painted on.
+ */
+export function woodChapel(): Part[] {
+  const t = new Tris(2, true), cols = [hex("#9c3b2c"), hex("#a84433"), hex("#8f3527")], W = hex("#efe9dc"), slate = [hex("#5d666d"), hex("#6b747a"), hex("#525a62")], dark = hex("#2b2f33");
+  const hx = 2.255, hz = 3.255, H = 2.9, P = 1.15;
+  t.box(-hx - 0.05, -0.3, -hz - 0.05, hx + 0.05, 0.3, hz + 0.05, MED.stoneB);
+  t.box(-hx + 0.04, 0.3, -hz + 0.04, hx - 0.04, H, hz - 0.04, cols[0]!);
+  for (const sg of [-1, 1]) for (let z = -hz, k = 0; z < hz - 0.02; z += 0.25, k++) t.box(sg > 0 ? hx - 0.04 : -hx - 0.01 * (k % 2), 0.3, z, sg > 0 ? hx + 0.01 * (k % 2) : -hx + 0.04, H, Math.min(hz, z + 0.245), cols[k % 3]!);
+  for (const sg of [-1, 1]) for (let x = -hx, k = 0; x < hx - 0.02; x += 0.25, k++) {
+    const x1 = Math.min(hx, x + 0.245), top = H + (hx - Math.max(Math.abs(x), Math.abs(x1))) * P;
+    t.box(x, 0.3, sg > 0 ? hz - 0.04 : -hz - 0.01 * (k % 2), x1, Math.max(H, top), sg > 0 ? hz + 0.01 * (k % 2) : -hz + 0.04, cols[(k + 1) % 3]!);
+  }
+  for (const x of [-hx - 0.03, hx - 0.12]) for (const z of [-hz - 0.03, hz - 0.12]) t.box(x, 0.3, z, x + 0.15, H, z + 0.15, W);
+  // the roof: slates in courses down both sides
+  const cs = 1 / Math.hypot(1, P), S = hx + 0.35;
+  for (const sg of [-1, 1]) for (let s = 0, j = 0; s < S; s += 0.4, j++) for (let z = -hz - 0.3, k = 0; z < hz + 0.29; z += 0.6, k++) {
+    const m = s + 0.2, y = H + (hx - m) * P + 0.1 + ((j + k) % 2) * 0.008;
+    t.obox([sg * m, y, z + 0.3], [sg * cs, -P * cs, 0], [sg * P * cs, cs, 0], [0, 0, 1], [0.215 / cs, 0.035, 0.298], slate[(j * 2 + k) % 3]!);
+  }
+  t.box(-0.1, H + hx * P + 0.05, -hz - 0.3, 0.1, H + hx * P + 0.2, hz + 0.3, slate[2]!);
+  // tall white-cased windows, the door
+  for (const sg of [-1, 1]) for (const z of [-1.8, 0, 1.8]) { t.box(sg * hx - 0.05, 1.05, z - 0.36, sg * hx + 0.05, 2.45, z + 0.36, W); t.box(sg * hx - 0.07, 1.15, z - 0.26, sg * hx + 0.07, 2.35, z + 0.26, dark); }
+  t.box(-0.75, 0, hz - 0.05, 0.75, 2.4, hz + 0.05, W); t.box(-0.6, 0, hz, 0.6, 2.25, hz + 0.08, hex("#2f5d57")); t.box(-0.9, -0.1, hz, 0.9, 0.12, hz + 0.6, MED.stoneA);
+  // the belfry and its spire
+  const by = H + hx * P - 0.5;
+  t.box(-0.65, by, hz - 1.5, 0.65, by + 1.5, hz - 0.2, W); t.box(-0.35, by + 0.6, hz - 1.55, 0.35, by + 1.25, hz - 0.15, dark);
+  t.cylinder("y", 0, by + 0.95, hz - 0.2, 0.16, 0.3, 8, hex("#b08a3c"));
+  t.cone(0, by + 1.5, hz - 0.85, 1.0, 2.6, 4, slate[2]!); t.box(-0.025, by + 4.0, hz - 0.875, 0.025, by + 4.5, hz - 0.825, dark); t.box(-0.15, by + 4.2, hz - 0.875, 0.15, by + 4.25, hz - 0.825, dark);
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+}
+
 /** a little whitewashed chapel: a box with a barrel vault painted blue, a bell gable and a cross */
 export function chapel(): Part[] {
   const t = new Tris(2, true), W = MED.white, B = hex("#3d6fb0");

@@ -16,7 +16,7 @@
  * Touch: left thumb joystick, right thumb looks; tap uses the tool; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
-import type { Scene, Game } from "./scene";
+import type { Scene, Game, TravelHow } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { toolMesh, SWING, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
@@ -31,7 +31,7 @@ import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
 import { Online, type Remote, type Edit } from "./online";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
-import { loading, loaded, rowingTo } from "./loading";
+import { loading, loaded, rowingTo, walkingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
 
 type M4 = Float32Array;
@@ -1672,10 +1672,11 @@ export function start(S0: Scene) {
    * Sail to another scene (an island of a chain): the world, the sea, the bikes and the game are made afresh for
    * it and the player is put at `at` (the next scene's own coordinates). The game saves what must last before.
    */
-  const travel = (next: Scene, at: { x: number; y: number; z: number; yaw: number }) => {
-    hud.textContent = `Making landfall at ${next.label}…`; draft = null; swing = null;
+  const travel = (next: Scene, at: { x: number; y: number; z: number; yaw: number }, how: TravelHow = "sea") => {
+    hud.textContent = how === "foot" ? `On to ${next.label}…` : `Making landfall at ${next.label}…`; draft = null; swing = null;
+    const mount = how === "foot" && riding ? { x: at.x, y: at.y, z: at.z, yaw: at.yaw } : null; // (the bike under you comes along)
     if (riding) getOff();
-    loading(rowingTo(next.label), () => { // (the rowing screen paints first: the build holds the page)
+    loading(how === "foot" ? walkingTo(next.label) : rowingTo(next.label), () => { // (the rowing screen paints first: the build holds the page)
       for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); if (d.g) { gl.deleteBuffer(d.g.vb); gl.deleteVertexArray(d.g.vao); } }
       game?.dispose?.(); (window as unknown as { __game?: unknown }).__game = null;
       // (let the last island go before the next is built: a phone has no room for two of them at once)
@@ -1686,12 +1687,13 @@ export function start(S0: Scene) {
       lodAt = [at.x, at.z]; sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
       setMesh(doorDraw, doorsMesh(world.doors)); seaMeshes(); dryMesh();
       for (const d of bikeDraws) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
-      bikes = (S.bikes ?? []).map((b) => new Bike(b)); bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
+      bikes = [...(S.bikes ?? []), ...(mount ? [mount] : [])].map((b) => new Bike(b)); bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
       player = new Player(world, { ...S.spawn, ...at }); player.yaw = at.yaw; faceYaw = at.yaw; lastPos = [at.x, at.z];
       coop.rebuild(world); // (everyone playing at this screen comes along)
       Object.assign(cam, { tx: S.orbit.tx, tz: S.orbit.tz, dist: S.orbit.dist });
       api.world = world; api.player = player; arrows.list.length = 0; shadowDirty = true;
       gameV.length = 0; startGame();
+      if (mount) getOn(bikes[bikes.length - 1]!);
       refresh();
       building = true; // (the next frame drawn is the new island's: the rowing screen fades then)
       quality.quiet(6000);

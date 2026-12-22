@@ -2,21 +2,29 @@
 // (farm/player.ts, the real collision) can get to from outside each door, and reports how much of each storey's
 // floor it reached. A storey at 0% means a doorway, a stair or a stairwell is blocking the way.
 // Run: npm run walk            (all buildings)
+//      npm run walk -- far       (the outer islands' houses)
 //      npm run walk -- house-d map   (one kind, with a map of each storey: o reached, # wall, + low obstacle)
 import { World, useScene } from "../farm/world";
-import { islandScene } from "./island-scene";
+import { islandScene, woodScene, ridgeScene, bayScene, sectionAt, SECTIONS } from "./island-scene";
+import { skerryScene } from "./chain/skerry";
+import { highfieldScene } from "./chain/highfield";
+import { vinaraScene } from "./chain/vinara";
 import { Player } from "../farm/player";
-useScene(islandScene);
-const t0 = Date.now();
-const w = new World(islandScene.floor ?? 0.2);
-console.error("built", Date.now() - t0);
-for (const d of w.doors) w.toggleDoor(d); for (let i = 0; i < 40; i++) w.stepDoors(1 / 30);
-const DIM: Record<string, [number, number, number]> = { "house-a": [3.755, 2.755, 2], "house-b": [2.755, 2.755, 2], "house-c": [3.755, 2.755, 1], "house-d": [2.255, 3.255, 3], "house-e": [3.255, 3.255, 2], "house-f": [3.255, 2.755, 2], "house-g": [2.255, 3.255, 3], "house-h": [3.255, 2.755, 1], "house-i": [3.755, 2.755, 2], church: [6.255, 4.255, 1], tower: [1.755, 1.755, 1], "wh-a": [6.5, 4, 1], "wh-b": [5.5, 4, 1] };
-const only = process.argv[2] && process.argv[2] !== "all" && process.argv[2] !== "map" ? process.argv[2] : null, MAP = process.argv.includes("map");
+const DIM: Record<string, [number, number, number]> = { "house-a": [3.755, 2.755, 2], "house-b": [2.755, 2.755, 2], "house-c": [3.755, 2.755, 1], "house-d": [2.255, 3.255, 3], "house-e": [3.255, 3.255, 2], "house-f": [3.255, 2.755, 2], "house-g": [2.255, 3.255, 3], "house-h": [3.255, 2.755, 1], "house-i": [3.755, 2.755, 2], church: [6.255, 4.255, 1], tower: [1.755, 1.755, 1], "wh-a": [6.5, 4, 1], "wh-b": [5.5, 4, 1],
+  "sk-house-0": [3.255, 2.755, 1], "sk-house-1": [2.755, 2.755, 2], "sk-house-2": [3.255, 2.755, 1], farmhouse: [3.755, 2.755, 2], barn: [6.5, 4, 1], fold: [2.755, 2.255, 1], cottage: [3.255, 2.755, 1],
+  villa: [3.755, 2.755, 2], winery: [6.5, 4, 1], "vi-house-0": [2.755, 2.755, 2], "vi-house-1": [3.255, 2.755, 1], "vi-house-2": [3.255, 3.255, 1] };
+const only = process.argv[2] && process.argv[2] !== "all" && process.argv[2] !== "map" && process.argv[2] !== "far" ? process.argv[2] : null, MAP = process.argv.includes("map");
 const idle = { fwd: 0, right: 0, jump: false, run: false };
 let fails = 0;
+const ISLES = process.argv.includes("far") ? [skerryScene, highfieldScene, vinaraScene] : [islandScene, woodScene, ridgeScene, bayScene];
+for (const scene of ISLES) { // (section by section, as the game builds it)
+const t0 = Date.now();
+useScene(scene);
+const w = new World(scene.floor ?? 0.2);
+console.error("built", scene.label, Date.now() - t0);
+for (const d of w.doors) w.toggleDoor(d); for (let i = 0; i < 40; i++) w.stepDoors(1 / 30);
 for (const th of w.things) {
-  const dim = DIM[th.kind]; if (!dim) continue; if (only && th.kind !== only) continue;
+  const dim = DIM[th.kind]; if (!dim || scene.window && SECTIONS[sectionAt(th.at.x, th.at.z)].label !== scene.label) continue; if (only && th.kind !== only) continue;
   const [hx, hz, floors] = dim, at = th.at, c = Math.cos(at.yaw), s = Math.sin(at.yaw);
   const W = (lx: number, lz: number) => [at.x + lx * c + lz * s, at.z - lx * s + lz * c] as const;
   const L = (x: number, z: number) => { const dx = x - at.x, dz = z - at.z; return [dx * c - dz * s, dx * s + dz * c] as const; };
@@ -59,6 +67,7 @@ for (const th of w.things) {
       for (const [vx, vy, vz] of vis.values()) if (Math.abs(vx - x) < 0.05 && Math.abs(vz - z) < 0.05 && Math.floor((vy - at.y + 0.3) / 2.9) === f) { ch = "o"; break; }
       r += ch; } console.log(r); }
   }
+}
 }
 console.log(`${fails} failed`);
 if (fails) process.exit(1);
