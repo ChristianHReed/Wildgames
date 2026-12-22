@@ -150,14 +150,9 @@ function innerOf(x: number, z: number): readonly RGB[] {
   return inR(x, z, QUAY) || STAIR.at(x, z) ? INNER.stone : edge(x, z) < 14 || inR(x, z, GULLY, 2) ? INNER.cliff : INNER.soil;
 }
 
-/** a rowboat on the shingle at the west end of the cove */
-const BEACH = (() => {
-  for (let x = -14; x > -22; x -= 0.5) for (let z = 58; z < 72; z += 0.5) {
-    const h = heightAt(x, z);
-    if (h > 0.05 && h < 0.5 && heightAt(x, z + 2) < 0) return { x, z, yaw: -Math.PI / 2 };
-  }
-  return { x: -15, z: 62, yaw: -Math.PI / 2 };
-})();
+/** no beach here, only cliffs and the quay: the rowboat lies afloat at the boathouse (a beach looked for in the cove's
+ * west end found none, and left her on top of the cliff) */
+const BEACH = BOATHOUSE!.slip;
 
 /** oak frames, limewash and thatch */
 const FARM = { skin: "frame" as const, cover: "thatch" as const, casing: hex("#4a3424") };

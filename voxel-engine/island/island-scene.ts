@@ -854,14 +854,15 @@ export const islandScene = sectionScene("town", { x: -TW - 2.2, y: 0.8, z: HC.z 
 export const woodScene = sectionScene("wood", on(-26, -38, 0.6), { yaw: 0.5, pitch: 0.7, dist: 150, tx: -46, tz: -50 });
 export const ridgeScene = sectionScene("ridge", on(20, -27, 0.4), { yaw: 0.5, pitch: 0.7, dist: 150, tx: 40, tz: -50 });
 export const bayScene = sectionScene("bay", on(75, 20, 0.9), { yaw: 0.8, pitch: 0.7, dist: 150, tx: 78, tz: 10 });
-/** a beach in a section for the rowboat, its bow out to sea: the first level sand going round the coast from `a` (degrees) */
+/** a beach in a section for the rowboat, its bow out to sea and no rocks or bars before it: the first level sand going
+ * round the coast between two directions (degrees) */
 function landing(id: SectionId, from: number, to: number) {
   for (let d = from; from < to ? d <= to : d >= to; d += from < to ? 1 : -1) {
     const a = (d * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
     for (let R = 125; R > 60; R -= 0.5) {
       const x = c * R, z = s * R, e = edge(x, z);
       if (e < 1) continue;
-      if (e < 3.5 && sectionAt(x, z) === id && heightAt(x, z) > 0.05 && heightAt(x, z) < 0.55 && heightAt(x + c * 4, z + s * 4) < -0.2) return { x: r10(x), z: r10(z), yaw: Math.atan2(-s, c) };
+      if (e < 3.5 && sectionAt(x, z) === id && heightAt(x, z) > 0.05 && heightAt(x, z) < 0.55 && heightAt(x + c * 4, z + s * 4) < -0.2 && [5, 6, 7, 8, 9, 10].every((o) => [-1, 0, 1].every((l) => heightAt(x + c * o - s * l, z + s * o + c * l) < -0.35))) return { x: r10(x), z: r10(z), yaw: Math.atan2(-s, c) };
       break;
     }
   }
