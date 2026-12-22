@@ -14,7 +14,8 @@
 import type { GameHost } from "../../farm/scene";
 import type { Boat, BoatSpec } from "../../game/boat";
 import type { Extra, ExtraCtx } from "../../game/game";
-import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, rememberIsle, type Isle } from "./chart";
+import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, setCarried, rememberIsle, wholeOf, sectionIsle, landingAt, type Isle } from "./chart";
+import { sectionPast, coastEdge, type SectionScene } from "../island-scene";
 import { stormBump } from "./seas";
 import { setSeaChart } from "../../game/helm";
 import { storminess } from "../../farm/sky";
@@ -73,9 +74,18 @@ const CSS = `
 /** a ferry passage: 5 🪙 and 1 more for every 25 m of sea */
 export const fare = (d: number) => 5 + Math.round(d / 25);
 
+/** the rest of the island you are on, past the edge of the section that is built (made once: it never moves) */
+export class Beyond implements Extra {
+  mesh: Float32Array = new Float32Array(0); v = 0;
+  constructor(private scene: SectionScene) {}
+  update() { if (!this.v) { this.mesh = this.scene.far(); this.v = 1; } }
+}
+
 export class Voyage implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
   private others: Isle[];
+  /** the island this place belongs to (itself, unless it is a section of a bigger one) */
+  private whole: Isle;
   private lastEye = [NaN, NaN, NaN];
   private safe: [number, number] | null = null;
   private warnT = 0; private chartT = 0; private leaving = false;
@@ -83,10 +93,11 @@ export class Voyage implements Extra {
   private station: HTMLElement | null = null;
   private stationT = 0;
   constructor(private here: Isle) {
-    this.others = ISLES.filter((i) => i !== here);
+    this.whole = wholeOf(here);
+    this.others = ISLES.filter((i) => i !== this.whole);
     rememberIsle(here.id);
     // (the chart in the game's map view: every island's own ground, the swell between them)
-    setSeaChart({ here: here.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
+    setSeaChart({ here: this.whole.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
     if (typeof document !== "undefined") {
       if (!document.getElementById("ch-css")) { const s = document.createElement("style"); s.id = "ch-css"; s.textContent = CSS; document.head.appendChild(s); }
       this.el = document.getElementById("ch-chart") ?? Object.assign(document.createElement("div"), { id: "ch-chart" });
@@ -119,6 +130,11 @@ export class Voyage implements Extra {
           c.say(can === 0 ? "🌊 The swell is too big for this boat: the far islands need a bigger one" : `🌊 ${SWELL_NAME[sw]}: this boat can't take it`, 2.6);
         }
       } else this.safe = [b.x, b.z];
+      // round the coast into the next section of this island
+      if (this.here.part && coastEdge(b.x, b.z) > -14) {
+        const to = sectionPast(this.here.part.id, b.x, b.z);
+        if (to && !visit.on) { this.sail(sectionIsle(to), b, b.x, b.z, c); return; }
+      }
       // landfall: into another island's waters
       for (const o of this.others) {
         const lx = sx - o.at[0], lz = sz - o.at[1], H = o.scene.half - 4;
@@ -127,9 +143,12 @@ export class Voyage implements Extra {
           if ((this.warnT -= dt) <= 0) { this.warnT = 4; c.say("🧭 Your host leads the way between islands: when they sail or take the ferry, you come along", 3); }
           break;
         }
-        if (Math.abs(lx) < H && Math.abs(lz) < H) { this.sail(o, b, lx, lz, c); return; }
+        if (Math.abs(lx) < H && Math.abs(lz) < H) { this.sail(landingAt(o, lx, lz), b, lx, lz, c); return; }
       }
-    } else this.safe = null;
+    } else {
+      this.safe = null;
+      if (this.here.part && this.cross(dt, c)) return;
+    }
     if ((this.chartT -= dt) <= 0) { this.chartT = 0.5; this.chart(c, b); }
     if ((this.stationT -= dt) <= 0) { this.stationT = 0.5; this.stationUpdate(c); }
   }
@@ -145,6 +164,23 @@ export class Voyage implements Extra {
     this.el?.classList.remove("on");
     this.station?.classList.remove("on");
     h.travel(playable(to), { x: lx, y: 1.5, z: lz, yaw: h.player.yaw });
+  }
+
+  /** on foot (or swimming, or on a bike) over the line into the next section of this island: the box in your arms
+   * comes along. True when you are on your way */
+  private cross(dt: number, c: ExtraCtx) {
+    const h: GameHost = c.host, p = h.player, to = sectionPast(this.here.part!.id, p.x, p.z);
+    if (!to || !h.travel || h.mode() !== "walk") return false;
+    if (visit.on) { if ((this.warnT -= dt) <= 0) { this.warnT = 4; c.say("🧭 Your host leads the way: when they go on, you come along", 3); } return false; }
+    const next = sectionIsle(to);
+    this.leaving = true;
+    setCarried(c.handOver());
+    c.save();
+    setArrival(null);
+    this.here.release();
+    this.station?.classList.remove("on");
+    h.travel(playable(next), { x: p.x, y: p.y + 0.05, z: p.z, yaw: p.yaw }, "foot");
+    return true;
   }
 
   /** The berth's station: recall your boats here, or take the ferry (a fare by the distance) as a passenger to the
@@ -165,7 +201,7 @@ export class Voyage implements Extra {
     }
     if (nearest) trips.push({ to: nearest, fare: fare(nearestD) });
     const home = ISLES.find((i) => i.id === "home");
-    if (home && home !== this.here && home !== nearest) trips.push({ to: home, fare: fare(Math.hypot(home.at[0] - this.here.at[0], home.at[1] - this.here.at[1])) });
+    if (home && home !== this.whole && home !== nearest) trips.push({ to: home, fare: fare(Math.hypot(home.at[0] - this.here.at[0], home.at[1] - this.here.at[1])) });
     // (rebuilt only when what it shows changes: a button swapped under a finger loses the tap)
     const coins = Math.floor(c.coins()), key = `${this.here.id}:${coins}:${trips.map((t) => t.fare <= coins ? 1 : t.to.id === "home" ? 2 : 0).join("")}`;
     if (this.station.dataset.key === key) return;
@@ -201,13 +237,13 @@ export class Voyage implements Extra {
   /** the fare home from here (null: this is home) */
   homeFare() {
     const home = ISLES.find((i) => i.id === "home");
-    if (!home || home === this.here) return null;
+    if (!home || home === this.whole) return null;
     return fare(Math.hypot(home.at[0] - this.here.at[0], home.at[1] - this.here.at[1]));
   }
   /** passed out: the ferryman carries you home (the fare is the game's business) */
   carryHome(c: ExtraCtx) {
     const home = ISLES.find((i) => i.id === "home");
-    if (home && home !== this.here && !this.leaving) this.ferry(home, c, true);
+    if (home && home !== this.whole && !this.leaving) this.ferry(home, c, true);
   }
 
   private ferry(to: Isle, c: ExtraCtx, quiet = false) {
@@ -254,7 +290,7 @@ export class Voyage implements Extra {
       const dx = i.at[0] - sx, dz = i.at[1] - sz, d = Math.max(0, Math.hypot(dx, dz) - i.r), rel = Math.atan2(dx * -fz + dz * fx, dx * fx + dz * fz);
       const arrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"], a = arrows[(Math.round((rel / (Math.PI * 2)) * 8) + 8) % 8]!;
       const ok = i.near || can >= 2;
-      return `<div><i>${i === this.here ? "⚓" : a}</i>${i.name} <small>${i === this.here ? "here" : `${Math.round(d / 10) * 10} m`}</small>${ok ? "" : ' <small class="no">needs a bigger boat</small>'}</div>`;
+      return `<div><i>${i === this.whole ? "⚓" : a}</i>${i.name} <small>${i === this.whole ? "here" : `${Math.round(d / 10) * 10} m`}</small>${ok ? "" : ' <small class="no">needs a bigger boat</small>'}</div>`;
     });
     const sw = swellAt(sx, sz);
     this.el.innerHTML = `<h4>🧭 Chart · ${SWELL_NAME[sw]}</h4>${rows.join("")}`;

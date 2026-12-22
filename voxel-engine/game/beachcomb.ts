@@ -41,7 +41,7 @@ export class Beachcomb {
     if (day === this.day) return;
     this.day = day; this.taken = taken.slice(); this.finds = [];
     if (!this.spots.length) { this.build(); return; }
-    const pool = DECOR.filter((d) => d.collect === "beach" && (!d.isles || d.isles.includes(this.isle))), tot = pool.reduce((a, d) => a + (d.w ?? 1), 0);
+    const pool = DECOR.filter((d) => d.collect === "beach" && (!d.isles || d.isles.includes(this.isle.split("-")[0]!))), tot = pool.reduce((a, d) => a + (d.w ?? 1), 0);
     const seed = day * 977 + strHash(this.isle), used = new Set<number>();
     for (let k = 0; k < PER_DAY; k++) {
       let i = Math.floor(hash(seed + k * 13) * this.spots.length);

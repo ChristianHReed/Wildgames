@@ -79,6 +79,21 @@ const ISLE_NEWS: Record<string, string[]> = {
     "A merchantman needs two hands to sail. Hire them here, at the market.",
     "Bram on Gull Skerry sells crab pots and drying racks. Highfield has the scythes; Vinara the brass cans and cellars.",
   ],
+  "porto-wood": [
+    "The harbour town is down the hill to the south, and the windmills are over east.",
+    "Mushrooms come up under the pines here. Take a basket, and something for the pot.",
+    "There's a ring for a fire in the clearing. Anyone may cook there.",
+  ],
+  "porto-ridge": [
+    "The mills grind all the town's wheat. The road down goes straight to the harbour.",
+    "Walk the cliff path on a clear day and you can see your own isle.",
+    "White Bay is south-east of here, down past the farms.",
+  ],
+  "porto-bay": [
+    "The olives on this side are the best on the island. Pick what you like.",
+    "Town's a short walk west, over the rise. They'll buy your fish there.",
+    "It's quiet here. The big ships keep to the harbour and leave us the beach.",
+  ],
   skerry: [
     "Everyone here fishes, so fish sells cheap. Take your catch to the harbour town, or further to Highfield and Vinara.",
     "We'd give a lot for vegetables. Nothing grows on this rock but goats.",

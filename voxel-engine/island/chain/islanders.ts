@@ -5,7 +5,8 @@
  *  - Gull Skerry: two men fishing off the jetty ends, an old woman mending nets on the quay, a lad carrying the
  *    catch up to the houses in baskets, a woman hanging fish on the racks; goats on the ridge.
  *  - Carthage town: porters carrying crates along the trade quays, men fishing off the quay edge, a farmer
- *    scything the wheat.
+ *    scything the west wheat. Pinewood Hill: mushroom pickers and a goatherd. Windmill Ridge: a harvester, the
+ *    miller's men with sacks, sheep on the cliffs. White Bay: olive pickers, a net mender and fishers, hens.
  *  - Highfield: a man scything the standing wheat, two hoeing and weeding the vegetable ground, a shepherd with
  *    his flock (and a second flock in the north pasture), hens in the yard, a woman drawing water at the well and
  *    carrying it home in a jar, a man taking sacks of grain from the barn to the windmill, and a porter who carries
@@ -17,7 +18,7 @@ import { Folk, LOOKS, type Job, type Pen, type P, type Step } from "./folk";
 import { SKERRY_SPOTS } from "./skerry";
 import { HIGHFIELD_SPOTS } from "./highfield";
 import { VINARA_SPOTS } from "./vinara";
-import { ISLAND_LAYOUT } from "../island-scene";
+import { ISLAND_LAYOUT, FIELDS, MILLS, CAMPS, BUILDINGS, BEACHES } from "../island-scene";
 import type { IsleId } from "./chart";
 
 type H = (x: number, z: number) => number;
@@ -50,9 +51,60 @@ function porto(h: H) {
     jobs.push({ look: [LOOKS.porter, LOOKS.farmerB, LOOKS.fisherB][k]!, start: k % 2, steps: [{ go: [[x - k * 2, z0], [x - k * 2, z1]], carry: "crate", act: "stand", secs: 3 }, { go: [[x - k * 2, z0]], act: "talk", secs: 4 + k }] });
   }
   for (const [i, z] of [[0, L.trade.z0 + 20], [1, L.trade.z0 + 46]] as const) jobs.push({ look: i ? LOOKS.fisher : LOOKS.fisherB, steps: [{ go: [[L.trade.x0 - 0.4, z]], act: "fish", secs: 120, face: Math.PI / 2 }] });
-  const W = L.wheat[0]!;
-  jobs.push({ look: LOOKS.farmer, steps: [{ go: [[W.x0 + 1, W.z0 + 1.5]], act: "scythe", secs: 10, face: Math.PI / 2 }, { go: [[W.x0 + 4, W.z0 + 1.5]], act: "scythe", secs: 10, face: Math.PI / 2 }, { go: [[W.x0 + 7, W.z0 + 1.5]], act: "scythe", secs: 10, face: Math.PI / 2 }, { go: [[W.x0 + 1, W.z0 - 1]], act: "stand", secs: 6 }] });
+  jobs.push(harvester(FIELDS[1]!));
   return new Folk(h, jobs);
+}
+/** a farmer working along the near edge of a wheat field */
+function harvester(W: { x0: number; z0: number }): Job {
+  return { look: LOOKS.farmer, steps: [{ go: [[W.x0 + 1, W.z0 + 1.5]], act: "scythe", secs: 10, face: Math.PI / 2 }, { go: [[W.x0 + 4, W.z0 + 1.5]], act: "scythe", secs: 10, face: Math.PI / 2 }, { go: [[W.x0 + 7, W.z0 + 1.5]], act: "scythe", secs: 10, face: Math.PI / 2 }, { go: [[W.x0 + 1, W.z0 - 1]], act: "stand", secs: 6 }] };
+}
+/** the island's farmhouses and hamlet in a part of it */
+const housesIn = (x0: number, z0: number, x1: number, z1: number) => BUILDINGS.filter((b) => b.x >= x0 && b.x <= x1 && b.z >= z0 && b.z <= z1);
+/** a point `d` metres in front of a house's door side, `side` along it */
+const before = (b: { x: number; z: number; yaw: number }, d: number, side = 0): [number, number] => [b.x + Math.sin(b.yaw) * d + Math.cos(b.yaw) * side, b.z + Math.cos(b.yaw) * d - Math.sin(b.yaw) * side];
+
+function portoWood(h: H) {
+  const [cx, cz] = mid(CAMPS.wood), jobs: Job[] = [];
+  for (const [k, look] of [[0, LOOKS.wife], [1, LOOKS.girl]] as const) {
+    const st: Step[] = [];
+    for (let i = 0; i < 4; i++) { const a = k * 2.4 + i * 0.7; st.push({ go: [[cx + Math.cos(a) * 8, cz + Math.sin(a) * 8]], act: "weed", secs: 9 }); }
+    st.push({ go: [[cx + 2.8 - k, cz + 3.4]], carry: "basket", act: "talk", secs: 8, face: [cx, cz] });
+    jobs.push({ look, steps: st, start: k * 2 });
+  }
+  const farm = housesIn(-112, -112, 0, -40)[0];
+  const pens: Pen[] = [];
+  if (farm) {
+    const [fx, fz] = before(farm, 9);
+    pens.push({ kind: "goat", n: 7, x0: fx - 8, z0: fz - 3, x1: fx + 8, z1: fz + 7 });
+    jobs.push({ look: LOOKS.shepherd, steps: [{ go: [[fx - 5, fz + 2]], hold: "crook", act: "lean", secs: 16, face: [fx, fz + 3] }, { go: [[fx + 5, fz]], hold: "crook", act: "lean", secs: 12, face: [fx, fz + 3] }] });
+  }
+  return new Folk(h, jobs, pens);
+}
+
+function portoRidge(h: H) {
+  const jobs: Job[] = [harvester(FIELDS[0]!)], W = FIELDS[0]!, m = MILLS[2]!, m2 = MILLS[0]!;
+  // sacks from the field's edge down to the mills
+  jobs.push({ look: LOOKS.porter, steps: [{ go: [[W.x0 + 4, W.z1 + 1.6]], act: "stand", secs: 4 }, { go: [[41, -42], [m.x + 3.2, m.z + 1]], carry: "sack", act: "stand", secs: 5 }, { go: [[41, -42], [W.x0 + 4, W.z1 + 1.6]], act: "talk", secs: 4 }] });
+  jobs.push({ look: LOOKS.old, steps: [{ go: [[m2.x - 3.4, m2.z + 1.5]], act: "talk", secs: 20 }, { go: [[m2.x - 3.4, m2.z - 1.5]], act: "stand", secs: 12 }] });
+  const [cx, cz] = mid(CAMPS.ridge);
+  jobs.push({ look: LOOKS.shepherd, steps: [{ go: [[cx + 5, cz - 3]], hold: "crook", act: "lean", secs: 18, face: [cx + 12, cz - 8] }, { go: [[cx + 14, cz - 1]], hold: "crook", act: "lean", secs: 14, face: [cx + 12, cz - 8] }] });
+  return new Folk(h, jobs, [{ kind: "sheep", n: 10, x0: cx + 5, z0: cz - 14, x1: cx + 20, z1: cz - 4 }]);
+}
+
+function portoBay(h: H) {
+  const jobs: Job[] = [], homes = housesIn(50, -30, 112, 36), b = BEACHES.bay;
+  const out = [Math.cos(b.yaw), -Math.sin(b.yaw)] as const; // (toward the sea)
+  jobs.push({ look: LOOKS.fisher, steps: [{ go: [[b.x + out[0] * 0.8 - out[1] * 5, b.z + out[1] * 0.8 + out[0] * 5]], act: "fish", secs: 90, face: Math.atan2(out[0], out[1]) }] });
+  homes.slice(0, 4).forEach((o, i) => {
+    const [x, z] = before(o, 5.2, 1.6), [x2, z2] = before(o, 8.5, -2);
+    if (i === 0) jobs.push({ look: LOOKS.old, steps: [{ go: [[x, z]], act: "mend", secs: 60, face: [x2, z2] }, { act: "stand", secs: 5 }] });
+    else if (i === 1) jobs.push({ look: LOOKS.fisherB, steps: [{ go: [[x, z]], act: "talk", secs: 9 }, { go: [[x2, z2]], carry: "fish", act: "stand", secs: 5 }] });
+    else if (i === 2) jobs.push({ look: LOOKS.wife, steps: [{ go: [[x2, z2]], act: "pick", secs: 20 }, { go: [[x, z]], carry: "basket", act: "talk", secs: 8 }] });
+    else jobs.push({ look: LOOKS.girl, steps: [{ go: [[x, z]], carry: "jar", act: "stand", secs: 8 }, { go: [[x2, z2]], act: "stand", secs: 10 }] });
+  });
+  const hen = homes[2];
+  const [hx0, hz0] = hen ? before(hen, 7) : mid(CAMPS.bay);
+  return new Folk(h, jobs, [{ kind: "hen", n: 6, x0: hx0 - 3, z0: hz0 - 3, x1: hx0 + 3, z1: hz0 + 3 }]);
 }
 
 function highfield(h: H) {
@@ -116,4 +168,4 @@ function vinara(h: H) {
   return new Folk(h, jobs, [{ kind: "goat", n: 8, x0: g.x - g.r * 0.7, z0: g.z - g.r * 0.7, x1: g.x + g.r * 0.7, z1: g.z + g.r * 0.7 }]);
 }
 
-export const ISLANDERS: Record<IsleId, (h: H) => Folk> = { home, skerry, porto, highfield, vinara };
+export const ISLANDERS: Record<IsleId, (h: H) => Folk> = { home, skerry, porto, "porto-wood": portoWood, "porto-ridge": portoRidge, "porto-bay": portoBay, highfield, vinara };

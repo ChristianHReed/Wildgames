@@ -87,7 +87,7 @@ setFreshWorld(() => { weather = null; });
 
 /** the scene with the cozy loop's places added (garden beds, kitchen) and the game started on it */
 export function withGame(scene: Scene, layout: Layout): Scene {
-  const garden = new Garden(scene, layout.garden), kitchen = new Kitchen(scene, layout.cook, layout.press);
+  const garden = new Garden(scene, layout.garden, layout.wild), kitchen = new Kitchen(scene, layout.cook, layout.press, layout.wild);
   const m = layout.market, stall = m ? [{ name: "market-stall", parts: marketStall(), at: [{ x: m.x, y: scene.heightAt(m.x, m.z), z: m.z, yaw: m.yaw ?? 0 }] }] : [];
   return {
     ...scene,
@@ -260,6 +260,7 @@ class CozyGame implements Game {
       host: h, get seated() { return self.seated; }, get boat() { return self.boat; },
       specOf: (b) => b.spec, ship: () => self.ship,
       say: (t, secs) => self.hud.say(t, secs), save: () => self.save(),
+      handOver: () => { const b = self.stores.carried; if (!b) return null; self.stores.remove(b); return { kind: b.kind, items: b.items, ages: b.ages }; },
       recall: (at) => self.recallBoats(at),
       boats: () => self.open(self.panel?.kind === "boats" ? null : { kind: "boats" }),
       coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }),
@@ -327,6 +328,9 @@ class CozyGame implements Game {
       if (came.ship) { if (this.ship) this.boats = this.boats.filter((o) => o !== this.ship); this.ship = b; }
       this.boats.push(b); this.boat = b; this.seated = true; this.moored.clear();
     }
+    // walked in from the next section with a box in your arms
+    const box = layout.carryIn?.();
+    if (box) this.stores.lift(this.stores.add({ ...box, x: this.who.x, y: this.who.y, z: this.who.z, yaw: 0 }));
     // home without your ship (rowed, or by the ferry): she has been brought round, and lies at your dock
     const brought = this.property && !this.ship ? this.fetchShip() : null;
     this.tour = new Tour(this.tourWorld(scene, layout));
@@ -2571,7 +2575,7 @@ const STATION_VERB: Record<Spot["at"], string> = { quern: "Grind", oven: "Bake",
  */
 function startBoxes(scene: Scene, layout: Layout): BoxSpot[] {
   const c = layout.cook, at = (kind: Box["kind"], x: number, z: number, yaw = 0, up = 0): BoxSpot => ({ kind, x, y: scene.heightAt(x, z) + up, z, yaw, legacy: true });
-  const list = [
+  const list = layout.wild ? [] : [
     at("crate", c.x0 + 0.45, c.z1 - 0.4, 0.1), at("crate", c.x0 + 0.45, c.z1 - 0.4, 0.1, BOX_SIZE.crate.h),
     at("barrel", c.x0 + 0.4, c.z1 - 1.25),
   ];

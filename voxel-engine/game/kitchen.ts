@@ -23,9 +23,10 @@ export class Kitchen {
   spots: Spot[];
   jobs: Job[] = [];
   /** `press`: the olive press's plot, if there is one */
-  constructor(scene: Scene, r: Rect, press?: Rect) {
+  constructor(scene: Scene, r: Rect, press?: Rect, wild = false) {
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
     const at = (s: Station, x: number, z: number, yaw = 0): Spot => ({ at: s, x, y: scene.heightAt(x, z), z, yaw });
+    if (wild) { this.spots = [at("pot", cx, cz)]; return; } // (a campfire with a pot over it)
     this.spots = [at("oven", cx - 0.9, cz - 0.8), at("pot", cx + 1.0, cz - 0.5), at("quern", cx + 0.9, cz + 1.5)];
     if (press) this.spots.push(at("press", (press.x0 + press.x1) / 2, (press.z0 + press.z1) / 2));
   }
