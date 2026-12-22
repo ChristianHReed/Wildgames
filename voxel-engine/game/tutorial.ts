@@ -40,6 +40,8 @@ export type TourWorld = {
   market(): P | null;
   /** the nearest olive tree with ripe olives; the nearest container (of a kind); whether you carry one */
   olive(): P | null;
+  /** the nearest animal with something to give (an egg, milk, wool) */
+  animal(): P | null;
   box(kind?: "crate" | "barrel" | "jar"): P | null;
   carrying(): boolean;
   /** the nearest bench, stool, pew or table to sit on */
@@ -169,6 +171,12 @@ export const STEPS: Step[] = [
     touch: "Food that <b>goes off</b> isn't wasted. Take it to the <b>🪱 compost heap</b> by your garden and press <b>Compost</b>: 2 spoiled food make 1 compost. With the <b>🌱 trowel</b> it goes in with each seed you plant, or press <b>Feed compost</b> by a growing plant: it grows twice as fast. Have a look at the heap.",
     to: (w) => w.station("compost"),
     done: (_w, _m, seen) => seen.has("open:compost"),
+  },
+  {
+    icon: "🥚", title: "Eggs from your hens",
+    touch: "Your hens lay. Walk up to one and press <b>Take an egg</b>: each has another a few hours later. Two eggs and an onion make an <b>omelette</b>. On other islands goats give <b>milk</b> and sheep <b>wool</b>.",
+    to: (w) => w.animal(),
+    done: (_w, _m, seen) => seen.has("tend"),
   },
   {
     icon: "🍽", title: "Eat",

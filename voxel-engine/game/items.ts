@@ -14,6 +14,8 @@ export const ICONS: Record<string, string> = {
   "Tomato seeds": "🌱", "Onion sets": "🌱", "Basil seeds": "🌱", "Wheat seed": "🌱", Wheat: "🌾",
   Salt: "🧂", "Dried fish": "🐠", "Sun-dried tomatoes": "🍂", "Dried herbs": "🍃", "Boiled crab": "🦀",
   "Spoiled food": "🤢", Compost: "🪱", Flowers: "🌼",
+  // from the animals and the vines (game/flock.ts, game/vines.ts)
+  Egg: "🥚", Milk: "🥛", Wool: "🧶", "Goat's cheese": "🧀", Omelette: "🍳", Grapes: "🍇", Wine: "🍷",
   // fruit from the trees and bushes you plant at home (game/yard.ts); the saplings and the rest take their icons from YARD
   Apple: "🍎", Cherries: "🍒", Peach: "🍑", Orange: "🍊", Lemon: "🍋", Coconut: "🥥", Blueberries: "🫐",
 };
@@ -24,11 +26,12 @@ export const FOOD: Record<string, number> = { Bread: 25, Pizza: 55, "Fish stew":
   "Boiled crab": 30, "Dried fish": 18, "Sun-dried tomatoes": 6,
   // jars open anywhere: food for a long trip
   "Jar of sardines": 45, "Jar of tuna": 25, "Pickled onions": 8,
+  Milk: 8, "Goat's cheese": 24, Omelette: 32, Grapes: 3,
   Apple: 8, Cherries: 5, Peach: 9, Orange: 8, Lemon: 2, Coconut: 12, Blueberries: 4 };
 
 /** where a recipe is made */
-export type Station = "quern" | "oven" | "pot" | "press" | "jars" | "rack" | "compost";
-export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot", press: "Olive press", jars: "Preserving bench", rack: "Drying rack", compost: "Compost heap" };
+export type Station = "quern" | "oven" | "pot" | "press" | "jars" | "rack" | "compost" | "vat";
+export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot", press: "Olive press", jars: "Preserving bench", rack: "Drying rack", compost: "Compost heap", vat: "Treading vat" };
 
 export type Recipe = { out: string; n: number; at: Station; needs: Record<string, number>; secs: number };
 export const RECIPES: Recipe[] = [
@@ -49,13 +52,17 @@ export const RECIPES: Recipe[] = [
   { out: "Seafood stew", n: 1, at: "pot", needs: { Fish: 1, Crab: 1, Squid: 1, Tomato: 2 }, secs: 14 },
   { out: "Jar of tuna", n: 3, at: "jars", needs: { Tuna: 1, "Olive oil": 1 }, secs: 12 },
   { out: "Boiled crab", n: 1, at: "pot", needs: { Crab: 1 }, secs: 6 },
+  // eggs from the hens, milk from the goats, wine from Vinara's grapes
+  { out: "Omelette", n: 1, at: "pot", needs: { Egg: 2, Onion: 1 }, secs: 6 },
+  { out: "Goat's cheese", n: 1, at: "pot", needs: { Milk: 3, Salt: 1 }, secs: 12 },
+  { out: "Wine", n: 1, at: "vat", needs: { Grapes: 10 }, secs: 12 },
   // the drying rack (bought at Gull Skerry): sun and sea wind dry food so it keeps for good
   { out: "Dried fish", n: 1, at: "rack", needs: { Fish: 2, Salt: 1 }, secs: 40 },
   { out: "Sun-dried tomatoes", n: 1, at: "rack", needs: { Tomato: 3 }, secs: 40 },
   { out: "Dried herbs", n: 1, at: "rack", needs: { Basil: 2 }, secs: 30 },
   // the compost heap (at home from the start): what went off, and cut flowers, feed the garden (a plant with compost grows twice as fast)
   { out: "Compost", n: 1, at: "compost", needs: { "Spoiled food": 2 }, secs: 30 },
-  { out: "Compost", n: 1, at: "compost", needs: { Flowers: 40 }, secs: 30 },
+  { out: "Compost", n: 1, at: "compost", needs: { Flowers: 4 }, secs: 30 },
 ];
 /** a compost recipe in the hot bin (bought at Highfield): twice as much, twice as quick */
 export const hotCompost = (r: Recipe): Recipe => ({ ...r, n: r.n * 2, secs: r.secs / 2 });

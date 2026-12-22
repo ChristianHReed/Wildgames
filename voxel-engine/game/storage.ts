@@ -45,7 +45,7 @@ export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; t
   crate: { name: "Crate", icon: "📦", cap: 24, takes: ["Tomato", "Onion", "Basil", "Olives", "Wheat", "Flour", "Bread", "Pizza", "Dried fish", "Sun-dried tomatoes", "Dried herbs",
     "Tomato seeds", "Onion sets", "Basil seeds", "Wheat seed", "Salt", "Compost", "Jar of sardines", "Jar of tuna", "Passata", "Pickled onions",
     "Apple", "Cherries", "Peach", "Orange", "Lemon", "Coconut", "Blueberries",
-    "Fish stew", "Grilled fish", "Fried fish", "Seafood stew", "Grilled octopus", "Fried squid", "Boiled crab", "Spoiled food", "Flowers"] },
+    "Fish stew", "Grilled fish", "Fried fish", "Seafood stew", "Grilled octopus", "Fried squid", "Boiled crab", "Spoiled food", "Flowers", "Egg", "Milk", "Wool", "Goat's cheese", "Omelette", "Grapes", "Wine"] },
   barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish", "Salt"] },
   jar: { name: "Oil jar", icon: "🏺", cap: 6, takes: ["Olive oil"] },
 };
