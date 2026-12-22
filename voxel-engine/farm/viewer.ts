@@ -13,7 +13,7 @@
  * Walk: WASD/Space/Shift; drag with the mouse to look. Left click uses the tool, right click places; hold still,
  * then drag, to stretch the piece across the face; wheel (while holding) or Q/E sets its depth; [ ] the grid size.
  * B / X / C / V / R pick break / axe / scythe / sword / bow; 1–7 a colour to place.
- * Touch: left thumb joystick, right thumb looks; tap uses the tool; hold still, then look around, to stretch.
+ * Touch: a joystick that walks (farm/touch.ts: where it and the buttons sit is yours to set), anywhere else looks; tap uses the tool; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
 import type { Scene, Game, TravelHow } from "./scene";
@@ -35,6 +35,7 @@ import { emoteOf } from "./emotes";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 import { loading, loaded, rowingTo, walkingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
+import { touchStick } from "./touch";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -1330,13 +1331,13 @@ export function start(S0: Scene) {
     rideBtn.style.display = riding && mode === "walk" ? "block" : "none";
     document.body.classList.toggle("riding", !!riding);
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
-      : riding ? (touchy ? "Left thumb: up to pedal, down to brake, sideways to steer · right thumb: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
+      : riding ? (touchy ? "Stick: up to pedal, down to brake, sideways to steer · drag anywhere else: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
       : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
       : tool === "bow" ? (touchy ? "Hold to draw the bow, let go to shoot where your finger is · arrows stick in what they hit" : "Hold the button to draw, let go to shoot at the cursor · arrows stick in what they hit")
-      : GAME_TOOLS.has(tool) || tool === "sickle" ? (touchy ? "Left thumb: move · right thumb: look · tap: use what is in your hand" : "WASD · Space · Shift run · drag to look · click: use what is in your hand")
+      : GAME_TOOLS.has(tool) || tool === "sickle" ? (touchy ? "Stick: move · drag anywhere else: look · tap: use what is in your hand" : "WASD · Space · Shift run · drag to look · click: use what is in your hand")
       : tool === "scythe" ? (touchy ? "Tap to swing the scythe through wheat and flowers in front of you" : "Click to swing the scythe through wheat and flowers in front of you · drag to look")
-      : touchy ? "Left thumb: move · right thumb: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
+      : touchy ? "Stick: move · drag anywhere else: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
       : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C/V/R: break/axe/scythe/sword/bow · F: overview";
   };
   setTool("break");
@@ -1402,16 +1403,12 @@ export function start(S0: Scene) {
   const touches = new Map<number, { x: number; y: number }>();
   let pinch = 0, holdTimer = 0;
   const spread = () => { const [a, b] = [...touches.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
-  const stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }, look = { id: -1, x: 0, y: 0, moved: 0, t: 0, ndc: [0, 0] as [number, number], place: false };
-  const knob = $("knob"), base = $("base");
+  const stick = touchStick(), look = { id: -1, x: 0, y: 0, moved: 0, t: 0, ndc: [0, 0] as [number, number], place: false };
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     if (mode === "walk") {
       canvas.setPointerCapture(e.pointerId);
-      if (e.pointerType !== "mouse" && e.clientX < innerWidth / 2 && stick.id < 0) {
-        Object.assign(stick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
-        base.style.display = "block"; base.style.left = e.clientX + "px"; base.style.top = e.clientY + "px"; knob.style.transform = "";
-      } else if (look.id < 0) {
+      if (!stick.down(e) && look.id < 0) {
         // the press is aimed where it lands on the screen; a right click always places
         Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp, ndc: ndcOf(e), place: e.pointerType === "mouse" && e.button === 2 });
         clearTimeout(holdTimer); // holding still starts a stretch (break and place); looking around then drags it
@@ -1425,7 +1422,7 @@ export function start(S0: Scene) {
     if (touches.size === 2) { drag = null; pinch = spread(); } else drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
   });
   const lift = (e: PointerEvent) => {
-    if (e.pointerId === stick.id) { stick.id = -1; stick.dx = stick.dy = 0; base.style.display = "none"; }
+    if (stick.up(e) === "tap") act(ndcOf(e), tool);
     if (e.pointerId === look.id) {
       clearTimeout(holdTimer);
       if (draft) { if (e.type === "pointerup") commit(); else draft = null; }
@@ -1440,11 +1437,7 @@ export function start(S0: Scene) {
   canvas.addEventListener("pointermove", (e) => {
     if (mode === "walk") {
       if (e.pointerType === "mouse") hover = ndcOf(e);
-      if (e.pointerId === stick.id) {
-        let dx = e.clientX - stick.x, dy = e.clientY - stick.y; const l = Math.hypot(dx, dy), m = 50;
-        if (l > m) { dx *= m / l; dy *= m / l; }
-        stick.dx = dx / m; stick.dy = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`;
-      } else if (e.pointerId === look.id) {
+      if (!stick.move(e) && e.pointerId === look.id) {
         const dx = e.clientX - look.x, dy = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(dx) + Math.abs(dy);
         const k = e.pointerType === "mouse" ? 0.004 : 0.006;
         if (riding) lookOff -= dx * k; else player.yaw -= dx * k;

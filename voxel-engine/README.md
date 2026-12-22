@@ -26,7 +26,7 @@ It shows a farmhouse beside a forest, a pickup truck, a wheat field and a waterm
 
 | | Computer | iPhone / iPad |
 | --- | --- | --- |
-| Walk, look | WASD, and drag with the mouse to look. Shift runs | Left thumb is a joystick (push it all the way to run), right thumb looks |
+| Walk, look | WASD, and drag with the mouse to look. Shift runs | The round stick walks (push it all the way to run), a drag anywhere else looks. On the island, ☰ ▸ Touch controls moves, resizes and fades the stick and buttons (`farm/touch.ts`) |
 | Jump | Space | Jump button |
 | Aim | Every click lands where the cursor is (an outline shows where) | Every tap lands where your finger is |
 | Break | ⛏ (B), left button: click, or hold still and then drag to stretch | ⛏ tool: tap, or hold still for a moment and then look around to stretch |
