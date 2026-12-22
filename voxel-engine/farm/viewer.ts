@@ -29,7 +29,9 @@ import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
-import { Online, type Remote, type Edit } from "./online";
+import { Online, seatedHead, type Remote, type Edit } from "./online";
+import { Social } from "./social";
+import { emoteOf } from "./emotes";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 import { loading, loaded, rowingTo, walkingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
@@ -1494,6 +1496,7 @@ export function start(S0: Scene) {
       tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands" },
     };
     if (game?.avatar) st = game.avatar(st);
+    st = social.step(dt, st);
     lastSt = st;
     if (poseOnly) return; // (seen through your own eyes: only the others online need the pose)
     avatar.update(st, dt);
@@ -1579,7 +1582,7 @@ export function start(S0: Scene) {
       }
       updateGhost();
       if (third) moveAvatar(dt);
-      else if (online.active) moveAvatar(dt, true);
+      else if (online.active || social.mine.id) moveAvatar(dt, true);
     }
     else game?.update(dt, inp);
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
@@ -1605,12 +1608,19 @@ export function start(S0: Scene) {
       setMesh(flyDraw, f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
-    if (online.active && p1VP) { // name tags over friends online, where they are in player 1's view
+    if (p1VP) { // name tags over friends online, and what everyone says and shows, where they are in player 1's view
       const m = p1VP, V = p1View;
-      online.tags((q) => {
+      const at = (q: number[]): [number, number] | null => {
         const x = m[0]! * q[0]! + m[4]! * q[1]! + m[8]! * q[2]! + m[12]!, y = m[1]! * q[0]! + m[5]! * q[1]! + m[9]! * q[2]! + m[13]!, w = m[3]! * q[0]! + m[7]! * q[1]! + m[11]! * q[2]! + m[15]!;
         if (w < 0.1) return null;
         return [V.x + (x / w * 0.5 + 0.5) * V.w, V.y + (0.5 - y / w * 0.5) * V.h];
+      };
+      online.tags(at);
+      social.frame(dt, (seat) => {
+        if (seat !== online.seat) { const h = online.headOf(seat), p = h && at(h); return p && [p[0], p[1] - 26]; } // (over the name tag)
+        if (mode !== "walk") return null;
+        if (!third || camD < 0.55) return [V.x + V.w / 2, V.y + V.h * 0.72]; // (through your own eyes: low in the view)
+        const f = lastSt?.frame; return at(f ? [f.t[0], f.t[1] + seatedHead(lastSt!), f.t[2]] : [player.x, player.footY + (social.mine.id === "sit" ? 1.35 : 2.05), player.z]);
       });
     }
     const underOn = S.sea && mode === "walk" && (third ? camEye : player.eye)[1]! < S.waterY ? "block" : "none";
@@ -1632,10 +1642,11 @@ export function start(S0: Scene) {
   /** playing together at this screen: split screen and controllers (farm/coop.ts) */
   const coop = new Coop({
     world: () => world, player: () => player, game: () => game, scene: () => S, place: () => S.name,
-    p1: (b, down) => {
+    p1: (b, down, id) => {
       if (b === "way") { if (down && mode === "walk" && !game?.way?.()) act([0, 0]); return; }
       if (b === "use") { if (down && mode === "walk") act([0, 0]); return; }
       if (b === "menu") { if (down) document.getElementById("g-menu")?.click(); return; }
+      if (b === "emote") { if (down && mode === "walk" && id) social.emote(id); return; }
       if (b === "cam") { if (down) { third = !third; refresh(); } return; }
       game?.pad?.(b, down);
     },
@@ -1644,10 +1655,17 @@ export function start(S0: Scene) {
   const online = new Online({
     game: () => game, player: () => player, world: () => world, place: () => S.name, state: () => (mode === "walk" ? lastSt : null),
     travel: (next, at) => travel(next, at), edit: (op) => applyEdit(op),
+    said: (seat, name, text) => social.said(seat, name, text), emoted: (seat, id) => social.pop(seat, emoteOf(id)!), news: (text) => social.note(text),
+  });
+  /** the emotes tray, and the chat while friends are visiting (farm/social.ts) */
+  const social = new Social({
+    friends: () => online.friends, send: (text) => online.tell(text), seat: () => online.seat, touchy,
+    far: (seat) => { const h = online.headOf(seat); return h ? Math.hypot(h[0]! - player.x, h[2]! - player.z) : Infinity; },
+    face: () => { if (gaitSpeed < 0.3) faceYaw = player.yaw; },
   });
   refresh();
   render();
-  const api = { world, player, act, coop, online, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
+  const api = { world, player, act, coop, online, social, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
     /** hold the tool at a point of its swing (for screenshots) */
     pose: (t: number) => { swing = { kind: tool, t, ndc: [0, 0], landed: true, held: true }; render(); },
     arrows, inventory, shoot, draw: (on: boolean) => { drawing = on ? { t0: performance.now() } : null; }, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
@@ -1702,7 +1720,7 @@ export function start(S0: Scene) {
   const startGame = () => {
     game = S.game ? S.game({
       get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, aimFrom, mode: () => mode, riding: () => !!riding, travel,
-      together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(),
+      together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(), emotes: () => social.showTray(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
       reshape: (box) => {

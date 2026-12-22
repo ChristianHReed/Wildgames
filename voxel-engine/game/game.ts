@@ -421,6 +421,7 @@ class CozyGame implements Game {
       { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
       { label: "🐚 Collection", go: () => this.open({ kind: "collection" }) },
       { label: "🧑 My character", go: () => { this.open(null); void openCreator({ first: false }); } },
+      ...(h.emotes ? [{ label: "😊 Emotes", go: () => { this.open(null); h.emotes!(); } }] : []),
       { label: "💾 Save & load", go: () => this.open({ kind: "saves", tab: "save" }) },
       ...(h.together ? [{ label: "🎮 Play together", go: () => { this.open(null); h.together!(); } }] : []),
       ...(h.online ? [{ label: "🌐 Play online", go: () => { this.open(null); h.online!(); } }] : []),

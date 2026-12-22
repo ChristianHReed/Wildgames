@@ -160,6 +160,14 @@ The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, i
 - Recordings are in `island/audio/` (all CC0, under 1 MB). Every file's source and licence is in
   `island/audio/CREDITS.md`; add a row there with any new file. Opened from disk (file://) the code-made sounds stand in.
 
+## Emotes and chat (island game)
+
+- `farm/emotes.ts` is the list of 16 emotes and their timing; the poses are `emotePose` in `farm/character.ts`. Arm emotes
+  play while walking, sitting or at the helm; whole-body ones (dance, sit, bow) only while standing. To add one: a row in
+  `EMOTES` and a case in `emotePose`. 😊 or H opens the tray; a controller's d-pad does four of them.
+- `farm/social.ts` is the tray, the emoji and speech bubbles, and the chat (💬 or Y). Chat exists only while a friend is in
+  the room (`Online.friends`); messages go through `farm/online.ts` (`say`), are always shown as plain text, and are not saved.
+
 ## Saving (island game)
 
 - The game in play saves itself every few seconds, on every purchase and when the page is hidden: every

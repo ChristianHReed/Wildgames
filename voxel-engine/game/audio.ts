@@ -237,6 +237,9 @@ const SFX: Record<string, SfxSpec> = {
     a.burst({ when: t + 0.05, dur: 3.8, vol: v * 0.8, type: "lowpass", f: 220, f2: 70, pink: true, attack: 0.2 });
   } },
   splashIn: { files: ["splash.mp3"], vol: 0.7, rate: 0.7, make: (a, t, v) => splashMade(a, t, v * 1.4) },
+  pop: { vol: 0.35, vary: 0.12, make: (a, t, v) => a.tone({ when: t, dur: 0.11, vol: v * 0.22, f: 420, f2: 900 }) },
+  say: { vol: 0.4, make: (a, t, v) => { a.tone({ when: t, dur: 0.12, vol: v * 0.16, f: 660, type: "triangle" }); a.tone({ when: t + 0.09, dur: 0.2, vol: v * 0.16, f: 880, type: "triangle" }); } },
+  clap: { vol: 0.5, make: (a, t, v) => { for (let i = 0; i < 7; i++) a.burst({ when: t + 0.15 + i * 0.349, dur: 0.06, vol: v * rnd(0.3, 0.42), f: rnd(1300, 1700), q: 0.9 }); } },
   click: { files: ["click.mp3"], vol: 0.25, make: (a, t, v) => a.burst({ when: t, dur: 0.03, vol: v * 0.3, f: 3000, q: 2 }) },
 };
 
