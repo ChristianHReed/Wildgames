@@ -12,7 +12,7 @@
 import { chestModel, forearm, hipsModel, shinModel, thighModel, upperArmModel } from "./clothes";
 import { headModel } from "./head";
 import { hx, type RGB } from "./lowmesh";
-import { HEAD, chunky } from "./style";
+import { HEAD, NECK, chunky } from "./style";
 
 export type { RGB };
 
@@ -30,6 +30,8 @@ export type Look = {
   sex: Sex; age: Age;
   /** the body type, its place in BUILDS (left out: Medium), and how tall, as a share of the usual height (left out: 1) */
   build?: number; height?: number;
+  /** where the head sits on the neck, in cm from the usual place: up (+) or down, forward (+) or back (left out: 0) */
+  headUp?: number; headFwd?: number;
   /** a whole outfit to start from. `kit` is its place in OUTFITS; looks made before there was one list have only
    * `outfit`, 0..2 of the three their body had then */
   outfit: number; kit?: number;
@@ -176,7 +178,7 @@ export function tidy(L: Look): Look {
   const n = (v: unknown, len: number, d = 0) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < len ? v : d);
   const c = (v: unknown) => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && x >= 0 && x <= 1) ? (v as unknown as RGB) : undefined);
   return {
-    ...L, sex: L.sex === "f" ? "f" : "m", age: L.age === "young" ? "young" : "old", build: n(L.build, BUILDS.length), height: heightOf(L), face: faceOf(L), outfit: n(L.outfit, 3), kit: L.kit === undefined ? undefined : n(L.kit, OUTFITS.length),
+    ...L, sex: L.sex === "f" ? "f" : "m", age: L.age === "young" ? "young" : "old", build: n(L.build, BUILDS.length), height: heightOf(L), headUp: headUpOf(L), headFwd: headFwdOf(L), face: faceOf(L), outfit: n(L.outfit, 3), kit: L.kit === undefined ? undefined : n(L.kit, OUTFITS.length),
     skin: n(L.skin, SKINS.length, 2), hair: n(L.hair, HAIRS.length, 1), hairColour: n(L.hairColour, HAIR_COLOURS.length, 2), beard: n(L.beard, BEARDS.length), beardColour: HAIR_COLOURS[L.beardColour ?? -1] ? L.beardColour : undefined, eyes: n(L.eyes, EYES.length), brows: n(L.brows, BROWS.length, 1),
     nose: n(L.nose, NOSES.length, 1), lips: n(L.lips, LIPS.length), glasses: n(L.glasses, GLASSES.length), earrings: n(L.earrings, EARRINGS.length), top: c(L.top), legs: c(L.legs), shoeRgb: c(L.shoeRgb), hatRgb: c(L.hatRgb), neckRgb: c(L.neckRgb),
   };
@@ -212,6 +214,10 @@ const closet = (): string[] => { try { const l = JSON.parse(localStorage.getItem
 export const SPECIALS: { kind: Garment; name: string; isle: IsleOf; price: number; icon: string; blurb: string; wear: Partial<Look> }[] = [
   ...HATS.map((p) => ({ ...p, wear: { hat: true, hatKind: p.kind, hatRgb: undefined } })), ...TOPS.map((p) => ({ ...p, wear: { topKind: p.kind, top: undefined } })), ...LEGS.map((p) => ({ ...p, wear: { legKind: p.kind, legs: undefined } })),
 ].flatMap((p) => (p.isle ? [{ kind: p.kind, name: p.name, isle: p.isle, price: p.price ?? 50, icon: p.icon ?? "👕", blurb: p.blurb ?? "", wear: p.wear as Partial<Look> }] : []));
+/** how far the head can be moved on the neck (cm) */
+export const HEAD_UP = { min: -3, max: 5 }, HEAD_FWD = { min: -3, max: 3 };
+const within = (v: unknown, r: { min: number; max: number }) => (typeof v === "number" && Number.isFinite(v) ? Math.max(r.min, Math.min(r.max, v)) : 0);
+export const headUpOf = (L: Look) => within(L.headUp, HEAD_UP), headFwdOf = (L: Look) => within(L.headFwd, HEAD_FWD);
 /** may you put this on: anything not sold on one island, or bought there */
 export const hasGarment = (k: Garment) => !SPECIALS.some((p) => p.kind === k) || closet().includes(k);
 /** is a look wearing this piece */
@@ -243,13 +249,16 @@ export type Body = {
   /** how far out the thighs hang, how much fuller they are at the top than a plain leg (it tapers off to the knee),
    * and how much the hips draw in towards the waist, at the sides and in front and behind (shares) */
   legX: number; thigh: number; cinch: number; tuck: number;
+  /** where the head joins the chest: how high above the waist, and how far behind (+) the middle */
+  headY: number; headZ: number;
 };
 /** the measurements of a look's body, with its body type */
 export function bodyOf(L: Look): Body {
   const b = builtBody(L), woman = L.sex === "f", waist = Math.max(...b.w.filter(([y]) => y > 0.05 && y < 0.15).map(([, x]) => x));
-  return { ...b, legX: Math.max(woman ? 0.103 : 0.1, 0.092 * b.leg * (1 + (b.thigh - 1) * 0.6)), cinch: woman ? Math.max(0, Math.min(0.22, 1 - (waist * 1.1) / b.hipW)) : 0, tuck: woman ? Math.max(0, Math.min(0.2, 1 - (b.depth + b.bulge + b.belly[0] + 0.012) / b.hipD)) : 0 };
+  return { ...b, headY: NECK + headUpOf(L) / 100, headZ: -0.035 - headFwdOf(L) / 100, legX: Math.max(woman ? 0.103 : 0.1, 0.092 * b.leg * (1 + (b.thigh - 1) * 0.6)), cinch: woman ? Math.max(0, Math.min(0.22, 1 - (waist * 1.1) / b.hipW)) : 0, tuck: woman ? Math.max(0, Math.min(0.2, 1 - (b.depth + b.bulge + b.belly[0] + 0.012) / b.hipD)) : 0 };
 }
-function builtBody(L: Look): Body {
+type Plain = Omit<Body, "headY" | "headZ">;
+function builtBody(L: Look): Plain {
   const b = plainBody(L), k = BUILDS[L.build ?? 0] ?? BUILDS[0]!, hip = L.sex === "f" && k.hip > 1 ? 1 + (k.hip - 1) * 0.6 : k.hip; // (her hips are wide to begin with)
   if (k === BUILDS[0]) return b;
   const wide = (y: number) => k.waist + (k.chest - k.waist) * Math.max(0, Math.min(1, (y - 0.08) / 0.26)); // (the waist's share low down, the chest's from the armpits up)
@@ -260,7 +269,7 @@ function builtBody(L: Look): Body {
   };
 }
 /** a man's thighs are the plain leg; a woman's shoulders are narrower than her hips, and her thighs full at the top */
-function plainBody(L: Look): Body {
+function plainBody(L: Look): Plain {
   const old = L.age === "old";
   if (L.sex === "m") return old
     ? { w: [[-0.02, 0.185], [0.06, 0.215], [0.12, 0.19], [0.36, 0.23], [0.41, 0.207], [0.46, 0.14]], depth: 0.11, bulge: 0.02, belly: [0.075, 0.1, 0.11], bust: [0, 0, 1], back: 0.035, neck: 0.062, shoulder: 0.225, arm: 1, leg: 1, hipW: 0.18, hipD: 0.135, stoop: 1, stance: 0.12, armOut: 0.17, legX: 0, thigh: 1, cinch: 0, tuck: 0 }
@@ -279,9 +288,9 @@ const cached = (key: string, make: () => Float32Array) => { let m = cache.get(ke
 export function buildParts(look: Look, w: Weather = {}): Float32Array[] {
   const L = tidy(look), W = wearOf(L), wk = w.oilskin ? "o" : w.jumper ? "j" : "", who = `${L.sex}${L.age}${L.build}|${L.skin}|${wk}`;
   const top = `${W.top.kind}${W.top.rgb}`, legs = `${W.legs.kind}${W.legs.rgb}`;
-  const headK = `${who}|${L.hair}|${L.hairColour}|${L.beard}|${L.beard ? beardDye(L) : ""}|${L.eyes}|${L.brows}|${L.nose}|${L.face}|${L.lips}|${L.blush}|${L.lashes ?? ""}|${L.glasses}|${L.earrings}|${W.hat}${W.hatRgb ?? ""}|${W.hat === "scarf" || W.hat === "sunhat" ? W.top.rgb : ""}|${W.top.kind === "peacoat" || W.top.kind === "jumper"}`;
+  const at = `${L.headUp}/${L.headFwd}`, headK = `${who}|${at}|${L.hair}|${L.hairColour}|${L.beard}|${L.beard ? beardDye(L) : ""}|${L.eyes}|${L.brows}|${L.nose}|${L.face}|${L.lips}|${L.blush}|${L.lashes ?? ""}|${L.glasses}|${L.earrings}|${W.hat}${W.hatRgb ?? ""}|${W.hat === "scarf" || W.hat === "sunhat" ? W.top.rgb : ""}|${W.top.kind === "peacoat" || W.top.kind === "jumper"}`;
   const hips = cached(`hips|${who}|${legs}|${top}`, () => hipsModel(L, w));
-  const chest = cached(`chest|${who}|${top}|${W.top.kind === "dungarees" ? legs : ""}|${W.neck}${W.neckRgb}`, () => chunky(chestModel(L, w), 1, L.sex === "m" && L.age === "old" ? 1.06 : 1.02));
+  const chest = cached(`chest|${who}|${at}|${top}|${W.top.kind === "dungarees" ? legs : ""}|${W.neck}${W.neckRgb}`, () => chunky(chestModel(L, w), 1, L.sex === "m" && L.age === "old" ? 1.06 : 1.02));
   const head = cached(`head|${headK}`, () => chunky(headModel(L, w), HEAD));
   const arm = cached(`arm|${who}|${top}`, () => upperArmModel(L, w));
   const foreR = cached(`foreR|${who}|${top}`, () => forearm(L, w).mesh()), foreL = cached(`foreL|${who}|${top}`, () => forearm(L, w).mirrored().mesh());

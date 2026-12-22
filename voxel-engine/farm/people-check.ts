@@ -26,6 +26,7 @@ export function peopleLooks(): [string, Look][] {
     ...OUTFITS.map((o, i): [string, Look] => [`outfit-${slug(o.name)}`, { ...plain, ...sex(i), kit: i, hat: true, hair: i }]),
     ...BUILDS.flatMap((b, i) => (["m", "f"] as const).flatMap((sex) => (["young", "old"] as const).map((age): [string, Look] => [`body-${slug(b.name)}-${age}-${sex}`, { ...plain, sex, age, build: i }]))),
     ...FACES.flatMap((n, i) => (["m", "f"] as const).map((sex): [string, Look] => [`face-${slug(n)}-${sex}`, { ...plain, sex, age: "young", face: i }])),
+    ...[[-3, -3], [-3, 3], [5, -3], [5, 3]].flatMap(([headUp, headFwd]) => (["m", "f"] as const).map((sex): [string, Look] => [`head-${headUp! < 0 ? "low" : "high"}-${headFwd! < 0 ? "back" : "forward"}-${sex}`, { ...plain, sex, headUp, headFwd, beard: sex === "m" ? 6 : 0, hair: 5 }])),
     ...HAIRS.map((n, i): [string, Look] => [`hair-${slug(n)}`, { ...plain, ...sex(i), hair: i }]),
     ...BEARDS.map((n, i): [string, Look] => [`beard-${slug(n)}`, { ...plain, ...sex(i), beard: i }]),
     ...HATS.map((h, i): [string, Look] => [`hat-${h.kind}`, { ...plain, ...sex(i), hat: true, hatKind: h.kind, hair: 5 }]),

@@ -4,7 +4,6 @@
  * without opening. Clothes are the body's own rings pushed out a little; patterns are laid on them (lowmesh.ts).
  */
 import { Low, along, ball, box, clamp, hx, lerp, limb, loft, mix, oval, rad, ring, round, shade, sheet, sq, tube, type RGB, type V2, type V3 } from "./lowmesh";
-import { NECK } from "./style";
 import { bendNormals, laidOf, setLaid } from "./soft";
 import { SKINS, bodyOf, wearOf, type Body, type Look, type Weather } from "./looks";
 
@@ -186,8 +185,8 @@ export function chestModel(L: Look, w: Weather): Float32Array {
   }
   function roll(c: RGB) { const n = B.neck; out.add(loft([ring(14, 0.44, n + 0.01, n + 0.012, n + 0.018), ring(14, 0.445, n + 0.026, n + 0.028, n + 0.034), ring(14, 0.468, n + 0.029, n + 0.03, n + 0.036), ring(14, 0.492, n + 0.02, n + 0.021, n + 0.027), ring(14, 0.494, n + 0.006, n + 0.007, n + 0.011)], c)); }
   { // the neck: from the collar up into the head, leaning a little forward to it, shaded under the chin
-    const n = B.neck, r = (y: number, q: number, z: number) => ring(12, y, n * q, n * q * 0.98, n * q * 1.02, 2, 0, z);
-    out.add(loft([r(0.43, 1.12, 0), r(0.47, 1, -0.008), r(NECK - 0.012, 0.95, -0.018), r(NECK + 0.045, 0.95, -0.024)], shade(skin, 0.97)).wash((p) => 1 - 0.13 * clamp((p[1] - 0.47) / 0.035, 0, 1)));
+    const n = B.neck, up = B.headY - 0.43, z = B.headZ + 0.011, r = (y: number, q: number, t: number) => ring(12, y, n * q, n * q * 0.98, n * q * 1.02, 2, 0, z * t);
+    out.add(loft([r(0.43, 1.12, 0), r(0.43 + up * 0.47, 1, 0.35), r(0.43 + up * 0.86, 0.95, 0.77), r(B.headY + 0.045, 0.95, 1)], shade(skin, 0.97)).wash((p) => 1 - 0.13 * clamp((p[1] - 0.43) / up / 0.41 - 1.15, 0, 1)));
   }
   if (!w.oilskin) out.add(neckwear(L, B, W.neck, W.neckRgb, over ? 0.018 : W.top.kind === "peacoat" ? 0.02 : knit(W.top.kind) ? 0.02 : 0));
   return out.mesh();

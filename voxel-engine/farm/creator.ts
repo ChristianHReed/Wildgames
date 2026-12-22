@@ -11,7 +11,7 @@ import { Character } from "./character";
 import { SOFT_GLSL } from "./soft";
 import {
   OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, FACES, FACE_ORDER, faceOf, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
-  BUILDS, BUILD_ORDER, HEIGHTS, heightOf, randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, hasGarment, type Garment, type IsleOf, type Look, type RGB, type Sex, type Age,
+  BUILDS, BUILD_ORDER, HEIGHTS, heightOf, HEAD_UP, HEAD_FWD, headUpOf, headFwdOf, randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, hasGarment, type Garment, type IsleOf, type Look, type RGB, type Sex, type Age,
 } from "./looks";
 
 const CSS = `
@@ -84,9 +84,11 @@ type Shot = { y: number; d: number; yaw: number };
 const HEAD: Shot = { y: 1.65, d: 1.15, yaw: 0.45 }, FACE: Shot = { y: 1.64, d: 0.82, yaw: 0.2 }, SIDE: Shot = { y: 1.605, d: 1.2, yaw: 0.75 }, FULL: Shot = { y: 0.9, d: 4, yaw: 0.35 }, CHEST: Shot = { y: 1.24, d: 1.75, yaw: 0.35 }, LEGS_AT: Shot = { y: 0.6, d: 2.3, yaw: 0.35 }, FEET: Shot = { y: 0.13, d: 1.15, yaw: 0.8 };
 type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look>; /** the island's own pieces it needs (looks.ts SPECIALS), and which island sells them */ needs?: Garment[]; isle?: IsleOf };
 const SOLD: Record<IsleOf, string> = { porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
+/** one measurement on a slider, in whole steps between two named ends; `face`: look at the face while it moves */
+type Slider = { ends: [string, string]; min: number; max: number; at: (L: Look) => number; to: (v: number) => Partial<Look>; say: (v: number) => string; face?: boolean };
 type Group =
   | { title: string; tiles: Tile[]; shot: Shot; /** pictured with no beard, which would hide the jaw */ plain?: boolean }
-  | { title: string; height: true }
+  | { title: string; slider: Slider }
   | { title: string; colours: { name: string; rgb: RGB | null }[]; on: (L: Look, i: number) => boolean; pick: (i: number) => Partial<Look> };
 type Tab = { id: string; label: string; view: "body" | "face"; /** the hat is off while choosing here (it would hide the hair) */ bare?: boolean; groups: Group[] };
 const list = (k: "build" | "hair" | "beard" | "brows" | "nose" | "lips" | "glasses" | "earrings", names: string[], order = names.map((_, i) => i)): Tile[] => order.map((i) => ({ name: names[i]!, on: (L) => (L[k] ?? 0) === i, to: { [k]: i } }));
@@ -100,9 +102,13 @@ const skinOrder = SKINS.map((_, i) => i).sort((a, b) => SKINS[b]!.rgb.reduce((x,
 const outfit = (i: number): Partial<Look> => ({ kit: i, hat: OUTFITS[i]!.hat !== "none", topKind: undefined, top: undefined, legKind: undefined, legs: undefined, shoe: undefined, shoeRgb: undefined, hatKind: undefined, hatRgb: undefined, neck: undefined, neckRgb: undefined });
 /** a height as people say it: feet and inches, and centimetres */
 const sayHeight = (h: number) => { const cm = Math.round(h * HEIGHTS.cm), inch = Math.round(cm / 2.54); return `${Math.floor(inch / 12)}′${inch % 12}″ · ${cm} cm`; };
+/** how far from the usual place, in cm */
+const sayShift = (v: number) => (v ? `${v > 0 ? "+" : "−"}${Math.abs(v)} cm` : "Usual");
 const ownPieces = (L: Look) => !!(L.topKind || L.legKind || L.shoe || L.top || L.legs);
 const TABS: Tab[] = [
-  { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Body type", shot: FULL, tiles: list("build", BUILDS.map((b) => b.name), BUILD_ORDER) }, { title: "Height", height: true }, { title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
+  { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Body type", shot: FULL, tiles: list("build", BUILDS.map((b) => b.name), BUILD_ORDER) }, { title: "Height", slider: { ends: ["Short", "Tall"], min: HEIGHTS.min * 100, max: HEIGHTS.max * 100, at: (L) => heightOf(L) * 100, to: (v) => ({ height: v / 100 }), say: (v) => sayHeight(v / 100) } },
+    { title: "Neck length", slider: { ends: ["Short", "Long"], ...HEAD_UP, at: headUpOf, to: (v) => ({ headUp: v }), say: sayShift, face: true } },
+    { title: "Head position", slider: { ends: ["Back", "Forward"], ...HEAD_FWD, at: headFwdOf, to: (v) => ({ headFwd: v }), say: sayShift, face: true } }, { title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
   { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i), isle: o.isle, needs: o.isle ? [o.hat, o.top, o.legs] : undefined })) }] },
   { id: "hair", label: "💇 Hair", view: "face", bare: true, groups: [hairColour, { title: "Style", shot: HEAD, tiles: list("hair", HAIRS, HAIR_ORDER) }] },
   { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.61, d: 0.97 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, beardColour] },
@@ -175,12 +181,12 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
       }
       for (const g of tab.groups) {
         const h = document.createElement("div"); h.className = "sec"; h.textContent = g.title; opts.appendChild(h);
-        if ("height" in g) {
-          const b = document.createElement("div"); b.className = "tall";
-          b.innerHTML = `<span>Short</span><input type="range" min="${HEIGHTS.min * 100}" max="${HEIGHTS.max * 100}" step="1" aria-label="Height"><span>Tall</span><output></output>`;
+        if ("slider" in g) {
+          const S = g.slider, b = document.createElement("div"); b.className = "tall";
+          b.innerHTML = `<span>${S.ends[0]}</span><input type="range" min="${S.min}" max="${S.max}" step="1" aria-label="${g.title}"><span>${S.ends[1]}</span><output></output>`;
           const at = b.querySelector("input")!, says = b.querySelector("output")!;
-          at.addEventListener("input", () => choose({ height: Number(at.value) / 100 }));
-          marks.push(() => { const h = heightOf(L); at.value = String(Math.round(h * 100)); says.textContent = sayHeight(h); at.setAttribute("aria-valuetext", says.textContent); });
+          at.addEventListener("input", () => { if (S.face && view !== "face") setView("face"); choose(S.to(Number(at.value))); });
+          marks.push(() => { const v = Math.round(S.at(L)); at.value = String(v); says.textContent = S.say(v); at.setAttribute("aria-valuetext", says.textContent); });
           opts.appendChild(b); continue;
         }
         const box = document.createElement("div"); box.className = "tiles" in g ? (g.title === "Body type" ? "grid five" : "grid") : g.colours.length > 10 ? "sw long" : "sw"; opts.appendChild(box);
@@ -193,7 +199,7 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
             const p = opts.querySelector<HTMLElement>(".sold") ?? opts.insertBefore(Object.assign(document.createElement("p"), { className: "note sold" }), opts.firstChild);
             p.textContent = t.needs!.length > 1 ? `🔒 ${t.name}'s hat, top and bottoms are sold only at the market in ${SOLD[t.isle!]}.` : `🔒 The ${t.name.toLowerCase()} is sold only at the market in ${SOLD[t.isle!]}.`; opts.scrollTop = 0;
           });
-          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to, height: 1, ...(g.plain ? { beard: 0 } : {}) }), g.shot); });
+          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to, height: 1, headUp: 0, ...(g.plain ? { beard: 0 } : {}) }), g.shot); });
         } else g.colours.forEach((c, i) => {
           const b = document.createElement("button"); b.title = c.name; b.setAttribute("aria-label", c.name); if (c.rgb) b.style.background = rgbCss(c.rgb); else b.className = "own"; box.appendChild(b);
           b.addEventListener("click", () => choose(g.pick(i)));

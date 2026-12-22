@@ -10,7 +10,7 @@
  */
 import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
 import { chestBack } from "./clothes";
-import { HEAD, NECK } from "./style";
+import { HEAD } from "./style";
 import { EYES, HAIR_COLOURS, LIPS, SKINS, beardDye, bodyOf, faceOf, wearOf, type Body, type HatKind, type Look, type Weather } from "./looks";
 
 const CZ = 0.005, TOP = 0.243, OIL: RGB = hx("#edb826"), OIL_D: RGB = hx("#c9941a");
@@ -203,7 +203,7 @@ function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
   // how far the back of the neck and shoulders reach at a height, so long hair lies outside the clothes
   const B = bodyOf(L), bulk = w.oilskin ? 0.022 : bulky(L) ? 0.038 : 0.01;
   // (and further out the lower it hangs, the more so on a rounded back: the head turns against the shoulders)
-  const clear = (y: number) => (y > 0.03 ? 0 : 0.014 * B.stoop + (chestBack(B, y * HEAD + NECK) * 1.06 + 0.035 + bulk + 0.014) / HEAD - y * (0.1 + 0.3 * B.stoop));
+  const clear = (y: number) => (y > 0.03 ? 0 : 0.014 * B.stoop + (chestBack(B, y * HEAD + B.headY) * 1.06 + 0.035 + bulk + 0.014 - 0.035 - B.headZ) / HEAD - y * (0.1 + 0.3 * B.stoop));
   /** hair falling straight from the widest part of the head; `flare` widens it, `under` turns the ends in */
   const fall = (bottom: number, out: number, flare = 0, under = 0.16, wave = 0) => (a: number, y: number, i = -1): V3 => {
     const p = headAt(H, a, 0.125, out + (i < 0 ? 0 : ridge(i, 1))), e = clamp((bottom + 0.035 - y) / 0.035, 0, 1), s = 1 + flare * clamp((0.12 - y) / 0.2, 0, 1) - under * e + wave * Math.sin(y * 75 + deg(a) * 0.04);
@@ -328,7 +328,7 @@ function jawHair(H: HeadShape, o: { to: number; top: Line; bottom: (g: number) =
 const CHEEK: Line = [[0, 0.049], [12, 0.05], [22, 0.066], [38, 0.074], [55, 0.082], [68, 0.1], [80, 0.12]];
 const FULL: Line = [[0, 0.07], [18, 0.072], [38, 0.078], [55, 0.085], [68, 0.102], [80, 0.12]];
 function beardOf(L: Look, H: HeadShape): Low {
-  const m = new Low(), dye = beardDye(L), hair = HAIR_COLOURS[dye]!.rgb, bd = L.beard, proud = Math.max(0, chestFront(bodyOf(L)) - chestFront(bodyOf({ ...L, build: 0 }))) / HEAD, coat = (bulky(L) ? 0.026 : 0) + proud, k: RGB = dye === 2 ? hx("#6b4224") : shade(hair, 0.93), d = shade(k, 0.92), mo = shade(k, dye === 0 ? 1.5 : 0.78);
+  const m = new Low(), dye = beardDye(L), hair = HAIR_COLOURS[dye]!.rgb, bd = L.beard, proud = Math.max(0, chestFront(bodyOf(L)) - chestFront(bodyOf({ ...L, build: 0 }))) / HEAD + Math.max(0, bodyOf(L).headZ + 0.035) / HEAD, coat = (bulky(L) ? 0.026 : 0) + proud, k: RGB = dye === 2 ? hx("#6b4224") : shade(hair, 0.93), d = shade(k, 0.92), mo = shade(k, dye === 0 ? 1.5 : 0.78);
   const strands = (_r: number, c: number) => (c % 3 === 1 ? d : k);
   const z = (x: number, o: number) => faceZ(H, clamp(x, -0.075, 0.075), 0.084) - o + sq(Math.max(0, Math.abs(x) - 0.06)) * 8;
   /** a moustache: each half a tapering tube from under the nose along `p` */
