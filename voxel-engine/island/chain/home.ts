@@ -14,6 +14,7 @@ import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
 import type { EstatePlan } from "../../game/estate";
 import { netRack } from "./props";
+import { dockside } from "./dockside";
 import {
   G, INNER, Flats, Paths, Placer, KindList, isleScene, lampsAlong, streetLamp, seabed, seaColor, q, qu, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
@@ -54,7 +55,14 @@ const PIER_END = 56, HEAD = { w: 2.2, z0: -7.0, z1: 9.4 };
 const DOCK: Rect = { x0: 34.6, z0: -14, x1: 60, z1: 12 };
 /** the stone quay of the island estate, north of the jetty (a little basin between them), and the ground at its root */
 const QUAY: Rect & { y: number } = { x0: 30.5, z0: -7.4, x1: 40.5, z1: -3.0, y: 0.75 };
-const ROOT: Rect = { x0: 30, z0: -7.6, x1: 34.5, z1: 3.4 };
+const ROOT: Rect = { x0: 30, z0: -7.6, x1: 34.5, z1: 6.2 };
+/** the boathouse, on piles over the water on the jetty's south side; the ferry stand on the shore by the jetty's root, and
+ * the ferry lying further out along the pier's south side */
+const BOATHOUSE: Layout["boathouse"] = { x: 38.6, y: 0.55, z: JETTY.z + 3.06, yaw: Math.PI, piles: true, slip: { x: 39.4, z: JETTY.z - 2.0, yaw: 0 } };
+const FERRY: Layout["ferry"] = {
+  stand: { x: 32.3, y: 0.8, z: 5.1, yaw: Math.PI }, boat: { x: 47.2, z: JETTY.z + 2.65, yaw: 0 }, land: [47.2, 0.55, JETTY.z + 0.4],
+  out: [[47.6, 8.6], [51, 14.5], [60, 21], [74, 26], [90, 30]],
+};
 const PATHS = new Paths();
 PATHS.add([[-3, -3.6], [-1, 4], [2, 12], [3, 19]]);
 PATHS.add([[0, 0], [10, 1], [20, 2], [JETTY.x - 1.5, JETTY.z]], 0.9);
@@ -130,6 +138,7 @@ function kinds() {
   const hy = housePad.y;
   P.hold(HOUSE.x - 2, HOUSE.z, 9); // (the house itself is the game's: it grows)
   K.add("home-jetty", pier(JETTY.len), [{ x: JETTY.x, y: 0.55, z: JETTY.z, yaw: Math.PI / 2 }]);
+  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY });
   K.add("bench", bench(), [{ x: HOUSE.x + 7.2, y: P.at(HOUSE.x + 7.2, HOUSE.z + 5.4).y, z: HOUSE.z + 5.4, yaw: 0 }]);
   void hy;
   K.add("net-rack", netRack(43), [P.at(BEACH.x - 5, BEACH.z - 5, 0.4)]);
@@ -187,8 +196,8 @@ export const ESTATE: EstatePlan = {
   stores: [{ kind: "shed", at: SHED, level: 2 }, { kind: "granary", at: GRANARY, level: 3 }, { kind: "cannery", at: CANNERY, level: 4 }],
   dock: { x0: JETTY.x + JETTY.len, x1: PIER_END, z: JETTY.z, y: 0.55, head: HEAD, quay: QUAY },
   boats: [
-    { cls: "skiff", at: { x: 46, z: JETTY.z - 2.2, yaw: 0 }, level: 2, paint: "#2a8686" },
-    { cls: "smack", at: { x: 47.5, z: JETTY.z + 2.3, yaw: 0 }, level: 3, paint: "#d9a93a" },
+    { cls: "skiff", at: { x: 46, z: JETTY.z - 2.0, yaw: 0 }, level: 2, paint: "#2a8686" },
+    { cls: "smack", at: { x: 50.9, z: JETTY.z - 2.2, yaw: 0 }, level: 3, paint: "#d9a93a" },
     { cls: "cog", at: { x: QUAY.x0 + 6.0, z: QUAY.z0 - 2.0, yaw: 0 }, level: 4, paint: "#8a3b3b" },
   ],
   stations: [
@@ -207,7 +216,7 @@ export const HOME_LAYOUT: Layout & { jetty: P2 } = {
   // the preserving bench inside the kitchen's west end; the drying rack in the yard; the compost by the second plot
   jars: { x: KX - 5.75, z: HOUSE.z + 1.4, yaw: Math.PI / 2 },
   rack: { x: HOUSE.x - 11.2, z: HOUSE.z + 6.3, yaw: 0 }, compost: { x: 3.4, z: -15.6, yaw: 0 },
-  home: { x: HOUSE.x, z: HOUSE.z, yaw: 0 },
+  home: { x: HOUSE.x, z: HOUSE.z, yaw: 0 }, boathouse: BOATHOUSE, ferry: FERRY,
   // your ship's berth: off the end of the pier, 20 m out from the shore in open water, bow north, her gangplank at the pier's end
   berth: { x: PIER_END + 2.8, z: JETTY.z, yaw: Math.PI / 2, edge: [PIER_END, JETTY.z] },
   jetty: [JETTY.x + JETTY.len - 0.6, JETTY.z],
