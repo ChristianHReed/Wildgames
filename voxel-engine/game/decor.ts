@@ -178,6 +178,18 @@ export function bedModel(): number[] {
   });
 }
 
+/** a bedroll laid out on the ground (its own frame: +x to the head): a straw mat, a blanket turned down, a rolled pillow */
+export function bedrollModel(): number[] {
+  return once("bedroll", () => {
+    const t = new Tris(), L = 0.98, W = 0.4;
+    t.box(-L, 0, -W, L, 0.05, W, C.linenD, C.linen);
+    for (let i = 0; i < 6; i++) { const a = -L + 0.02 + i * 0.22; t.box(a, 0.05, -W - 0.02, a + 0.22, 0.11, W + 0.02, i % 2 ? C.red : C.cream); }
+    t.box(0.34, 0.05, -W - 0.02, 0.44, 0.125, W + 0.02, C.linen);
+    t.cylinder("z", L - 0.16, 0.12, 0, 0.09, 0.6, 10, C.wool, C.cream);
+    return t.a;
+  });
+}
+
 function plaque(t: Tris, w: number, h: number) {
   t.box(-w / 2, -h / 2, 0, w / 2, h / 2, 0.03, C.oakD);
   t.box(-w / 2 + 0.03, -h / 2 + 0.03, 0.03, w / 2 - 0.03, h / 2 - 0.03, 0.04, C.oak);

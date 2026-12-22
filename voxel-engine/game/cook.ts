@@ -26,6 +26,8 @@ const WORDS: Record<string, readonly [string, string]> = {
   Bread: ["bread", "bread"], Pizza: ["pizza", "pizzas"], "Fish stew": ["fish stew", "fish stews"], "Seafood stew": ["seafood stew", "seafood stews"],
   "Grilled fish": ["grilled fish", "grilled fish"], "Fried fish": ["fried fish", "fried fish"], "Grilled octopus": ["grilled octopus", "grilled octopuses"],
   "Fried squid": ["fried squid", "fried squid"], "Boiled crab": ["boiled crab", "boiled crabs"],
+  // (new foods go at the end: a dish is kept by its name, which lists them in this order)
+  Egg: ["egg", "eggs"], Milk: ["milk", "milk"], "Goat's cheese": ["goat's cheese", "goat's cheese"], Omelette: ["omelette", "omelettes"], Grapes: ["grape", "grapes"], Wine: ["wine", "wine"],
 };
 /** everything that can be cooked */
 export const COOKABLE = Object.keys(WORDS);
@@ -35,7 +37,7 @@ const BY_WORD = new Map(COOKABLE.flatMap((k) => WORDS[k]!.map((w) => [w, k] as c
 const RAW_FILL: Record<string, number> = {
   Fish: 14, Crab: 20, Squid: 14, Octopus: 24, Lobster: 30, Tuna: 45, Swordfish: 60,
   Wheat: 3, Flour: 10, Basil: 1, Salt: 0, "Olive oil": 8, "Dried herbs": 2,
-  Passata: 18,
+  Passata: 18, Egg: 10, Wine: 4,
 };
 export const canFill = (k: string) => k in RAW_FILL || k in FOOD;
 

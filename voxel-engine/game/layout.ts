@@ -87,7 +87,10 @@ export type ExtraCtx = {
 };
 export type AnimalTarget = { id: number; kind: "sheep" | "goat" | "hen" | "lamb"; x: number; z: number };
 export type AnimalInteraction = {
-  animalNear(x: number, z: number, reach?: number): AnimalTarget | null;
+  /** (`ok`: only the ones it says yes to) */
+  animalNear(x: number, z: number, reach?: number, ok?: (a: AnimalTarget) => boolean): AnimalTarget | null;
+  /** set by the game: is this sheep's fleece off? */
+  shorn?: (id: number) => boolean;
   pickAnimal(x: number, z: number, reach?: number): boolean;
   dropAnimal(x: number, z: number, yaw: number): boolean;
   carryingAnimal(): boolean;

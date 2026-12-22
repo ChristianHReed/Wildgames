@@ -1705,6 +1705,7 @@ export function start(S0: Scene) {
       together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
+      regrow: (now: number, after: number, away: number) => { if (world.regrow(now, after, away, [player, ...coop.others()])) sync(); },
       swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;
     Object.assign(window, { __game: game });

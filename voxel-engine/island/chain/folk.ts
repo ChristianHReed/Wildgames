@@ -229,13 +229,16 @@ export class Folk implements Extra, TalkInteraction {
     this.mesh = this.buf.subarray(0, this.n); this.v++;
   }
 
-  animalNear(x: number, z: number, reach = 1.8): AnimalTarget | null {
+  shorn?: (id: number) => boolean;
+  animalNear(x: number, z: number, reach = 1.8, ok?: (a: AnimalTarget) => boolean): AnimalTarget | null {
     let best: AnimalTarget | null = null, bd = reach;
     for (const [id, a] of this.animals.entries()) {
       if (a.held) continue;
       const radius = a.kind === "hen" ? 0.18 : a.kind === "lamb" ? 0.34 : 0.46;
       const d = Math.hypot(a.x - x, a.z - z) - radius;
-      if (d < bd) { best = { id, kind: a.kind, x: a.x, z: a.z }; bd = d; }
+      if (d >= bd) continue;
+      const at = { id, kind: a.kind, x: a.x, z: a.z };
+      if (!ok || ok(at)) { best = at; bd = d; }
     }
     return best;
   }
@@ -429,7 +432,8 @@ export class Folk implements Extra, TalkInteraction {
     const yaw = heldBy ? heldBy.yaw + Math.PI : a.yaw;
     const root: F = { m: mm(ry(yaw), [s, 0, 0, 0, s, 0, 0, 0, s]), t: heldBy ? [heldBy.x - Math.sin(heldBy.yaw) * 0.28, heldBy.y + 0.38, heldBy.z - Math.cos(heldBy.yaw) * 0.28] : [a.x, a.y, a.z] }, P = a.parts, hen = a.kind === "hen";
     const walk = a.state === "walk", sw = walk ? Math.sin(a.ph) * 0.45 : 0;
-    this.emit(P.body, root);
+    // (a sheep without its fleece is a slim one)
+    this.emit(P.body, a.kind === "sheep" && this.shorn?.(this.animals.indexOf(a)) ? { m: mm(root.m, [0.62, 0, 0, 0, 0.94, 0, 0, 0, 0.9]), t: root.t } : root);
     const headDown = a.state === "graze" ? (hen ? 0.9 + 0.5 * Math.max(0, Math.sin(this.t * 6 + a.ph)) : 1.0) : a.state === "look" ? -0.2 : 0.2;
     const neck: V3 = hen ? [0, 0.38, 0.1] : a.kind === "goat" ? [0, 0.72, 0.38] : [0, 0.68, 0.4];
     this.emit(P.head, child(root, neck, rx(headDown + (a.state === "graze" && !hen ? 0.1 * Math.sin(this.t * 2 + a.ph) : 0))));

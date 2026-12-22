@@ -113,6 +113,8 @@ export type GameHost = {
   setTool?(kind: ToolKind): void;
   /** cut the grass, flowers and crops standing in a box (metres), leaving the ground (a patch dug with the hoe) */
   clearPlants?(box: number[]): void;
+  /** let what was mown grow back (World.regrow), and draw it */
+  regrow?(now: number, after: number, away: number): void;
   /** play a swing of the tool in hand (the game did something with it: dug, watered, planted) */
   swing?(): void;
   /** open the "Play together" panel (split-screen co-op, farm/coop.ts); only there on tablets and computers */

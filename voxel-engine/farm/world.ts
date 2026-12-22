@@ -68,6 +68,8 @@ export type Thing = { brk: Breakable;
   tris: number;
   /** the mean area of its triangles, for drawing it far away (see lod.ts); cleared when it changes */
   area?: number;
+  /** a crop that was mown, and when (the clock `regrow` is called with; NaN: since it was last called) */
+  mown?: number;
   /** afloat (a boat on the water): it rocks gently on the swell (the vertex shader) while whole */
   bob?: boolean };
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
@@ -642,7 +644,7 @@ export class World {
         const wx = t.at.x + (x * c + z * sn) * sc, wy = t.at.y + y * sc, wz = t.at.z + (-x * sn + z * c) * sc;
         return wx >= b[0]! && wx < b[3]! && wy >= b[1]! && wy < b[4]! && wz >= b[2]! && wz < b[5]! && (!test || test(wx, wy, wz));
       };
-      if (t.crop) { t.field ??= new Field(t.crop.tris, t.crop.stalks!); if (this.cutField(t, b, lo, hi, inside, fly)) { hit = true; this.tagBits(t); } continue; }
+      if (t.crop) { t.field ??= new Field(t.crop.tris, t.crop.stalks!); if (this.cutField(t, b, lo, hi, inside, fly)) { hit = true; this.tagBits(t); if (fly && test) t.mown = NaN; } continue; }
       const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
       if (t.brk.blows === blows) continue;
       hit = true;
@@ -738,10 +740,12 @@ export class World {
   }
 
   /** what a thing gives when its cut pieces are gathered */
+  /** how many cut stalks count as one in the bag (a game with prices sets a handful: a swing cuts dozens) */
+  sheaf = 1; private stalksCut = 0;
   private tagBits(t: Thing) {
     const name = gatherName(t.kind);
     // a stalk is one; a lump is worth more the bigger it is (a felled tree's top is a dozen wood, a chip is one)
-    for (const b of this.flying.bits) if (!b.src) { b.src = name; b.amt = b.stick ? 1 : Math.max(1, Math.round(b.r * 4)); }
+    for (const b of this.flying.bits) if (!b.src) { b.src = name; b.amt = b.stick ? (++this.stalksCut % this.sheaf ? 0 : 1) : Math.max(1, Math.round(b.r * 4)); }
   }
   /**
    * Pieces that were cut off and have come to rest within reach of the player fly to them and are counted: wood
@@ -763,7 +767,7 @@ export class World {
         const sp = Math.min(d, (2 + g.pull * 9) * dt);
         b.x += (dx / d) * sp; b.z += (dz / d) * sp; b.y += (dy / d) * sp + Math.max(0, 0.5 - g.pull) * 3 * dt;
         b.ay += 7 * dt; b.ax += 3 * dt;
-        if (d < 0.35 || g.pull > 2.5) { got[b.src!] = (got[b.src!] ?? 0) + (b.amt ?? 1); this.flying.tris -= b.t.length / 7 / 3; continue; }
+        if (d < 0.35 || g.pull > 2.5) { if (b.amt !== 0) got[b.src!] = (got[b.src!] ?? 0) + (b.amt ?? 1); this.flying.tris -= b.t.length / 7 / 3; continue; }
       }
       keep.push(b);
     }
@@ -790,6 +794,36 @@ export class World {
     if (!this.breakThings(b, fly, "crop", inArc)) return false;
     if (fly) this.edits.push({ op: "cut", box: b, cuts: "crop", arc: [x, z, yaw], reach: R1 });
     return true;
+  }
+  /**
+   * Mown wheat, grass and flowers stand again `after` seconds of the caller's clock, once nobody is within `away` m to
+   * see it: one thing a call (call it now and then). What was cleared for good (`cut`: a patch dug in it) stays clear.
+   */
+  regrow(now: number, after: number, away: number, people: readonly { x: number; z: number }[]) {
+    for (const t of this.things) {
+      if (t.mown === undefined) continue;
+      if (Number.isNaN(t.mown)) t.mown = now; // (the clock is the caller's: mown since it last asked)
+      if (now - t.mown < after || people.some((p) => p.x > t.lo[0]! - away && p.x < t.hi[0]! + away && p.z > t.lo[2]! - away && p.z < t.hi[2]! + away)) continue;
+      const over = (b: number[]) => b[0]! < t.hi[0]! && b[3]! > t.lo[0]! && b[2]! < t.hi[2]! && b[5]! > t.lo[2]!;
+      this.edits = this.edits.filter((e) => !(e.op === "cut" && e.arc && over(e.box)));
+      t.mown = undefined; t.field = new Field(t.crop!.tris, t.crop!.stalks!); t.mesh = null; t.area = undefined;
+      // its stalks fill their cells again
+      const u = this.u, rr = u / (t.at.scale ?? 1), A = this.cell(t.lo[0]!, t.lo[1]!, t.lo[2]!), B = this.cell(t.hi[0]!, t.hi[1]!, t.hi[2]!);
+      for (let K = A[2]; K <= B[2]; K++) for (let I = A[0]; I <= B[0]; I++) {
+        const ch = this.chunkAt(I, K); if (!ch) continue;
+        if (ch.pending) this.ensure(ch);
+        for (let J = Math.max(0, A[1]); J <= Math.min(B[1], ch.m.ny - 1); J++) {
+          const ci = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
+          if (ch.occ[ci]) continue;
+          const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
+          if (t.field.stuffNear(l[0], l[1], l[2], rr / 2) === 1) ch.occ[ci] = 4;
+        }
+      }
+      t.field = undefined; this.compose(t.home!); this.refreshAO([A[0], A[1], A[2], B[0] + 1, B[1] + 1, B[2] + 1]);
+      for (const e of this.edits) if (e.op === "cut" && !e.arc && e.cuts !== "tree" && over(e.box)) { if (e.slab) this.slashSlab(e.slab, false); else this.breakThings(e.box, false, e.cuts ?? t); }
+      return true;
+    }
+    return false;
   }
   /** the smooth thing a hit cell belongs to (nearest by its stuff), if any */
   thingAt(cell: [number, number, number]) {

@@ -37,7 +37,7 @@ export class Kitchen {
   /** the station within reach of (x, z) */
   near(x: number, z: number, reach = 2.0) {
     let best: Spot | null = null, bd = reach;
-    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : s.at === "rack" ? 0.9 : s.at === "compost" ? 0.6 : 0.3); if (d < bd) { bd = d; best = s; } }
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : s.at === "rack" ? 0.9 : s.at === "compost" ? 0.6 : s.at === "vat" ? 1.1 : 0.3); if (d < bd) { bd = d; best = s; } }
     return best;
   }
   recipes(s: Station) { return RECIPES.filter((r) => r.at === s); }
