@@ -14,12 +14,14 @@
  * still), row (sitting, pushing the oars facing the bow, the Mediterranean way), helm (sitting, a hand on the
  * tiller and one on the sheet), fish (rod in hand, standing or sitting), cook (stir the pot, turn the hand mill,
  * tend the oven), push (leaning on the boat's stern), ride (bike). A tool swing (axe, pick, scythe, sword, place,
- * bow) plays on the arms over whatever the legs do. The pose eases toward each frame's target, so actions blend.
+ * bow) plays on the arms over whatever the legs do, and so do the emotes (emotes.ts: wave, clap, bow, sit down...). The
+ * pose eases toward each frame's target, so actions blend.
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
 import { COZY } from "./style";
 import { seated } from "./clothes";
+import { shownEmote, type Emote, type EmoteId } from "./emotes";
 import { buildParts, bodyOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
 
 type V3 = [number, number, number];
@@ -63,6 +65,8 @@ export type AvatarState = {
   /** reading a chart: held up in both hands (sitting or standing), or leaning on a chart table with both hands on it;
    * `t` is how long it has been out (it is taken out and lifted over the first half second) */
   map?: { lean: boolean; t: number };
+  /** a gesture the player chose (emotes.ts) and how many seconds in it is, played over the act where it can be */
+  emote?: { id: EmoteId; t: number };
 };
 /** a navy knitted fisherman's jumper (cold), or yellow oilskins and a sou'wester (rain: worn over the jumper) */
 export type Outfit = Weather;
@@ -413,8 +417,73 @@ export class Character {
       if (s.act === "stand" || s.act === "walk") { p.root[1] -= 0.018 * so; r[IX.thighR]![0] += 0.07 * so; r[IX.thighL]![0] += 0.07 * so; r[IX.shinR]![0] -= 0.13 * so; r[IX.shinL]![0] -= 0.13 * so; }
     } else if (s.act === "row" || s.act === "helm" || s.act === "sit") { r[IX.chest]![0] -= 0.08 * so; r[IX.head]![0] += 0.08 * so; }
     this.bowOn = false;
-    if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool);
+    const em = shownEmote(s);
+    if (em) this.emotePose(p, em, s.emote!.t, look, s.act !== "walk" && s.act !== "air");
+    else if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool);
     return p;
+  }
+
+  /** a chosen gesture over the pose so far: `t` seconds in; `still`: not walking, so the hips may move too */
+  private emotePose(p: Pose, e: Emote, t: number, look: number, still: boolean) {
+    const r = p.r, w = this.time, set = (n: Part, x: number, y = 0, z = 0) => { r[IX[n]] = [x, y, z]; };
+    const free = (...a: ("armR" | "armL")[]) => { for (const k of a) delete p.ik[k]; };
+    const ch = r[IX.chest]!, hd = r[IX.head]!, hips = p.root[1];
+    /** a point in front of the body: `x` to the right, `y` above the hips, `z` ahead (kept clear of a round belly) */
+    const at = (x: number, y: number, z: number): V3 => [x, hips + y, p.root[2] - z];
+    /** up at the start, down at the end */
+    const swell = Math.sin(Math.PI * clamp(t / e.secs, 0, 1));
+    switch (e.id) {
+      case "wave":
+        free("armR"); set("armR", 0.25, 0, 2.25); set("foreR", 0.1, 0, 0.35 + 0.5 * Math.sin(t * 10)); hd[2] -= 0.12; break;
+      case "cheer": { // both fists up, hopping
+        const hop = Math.abs(Math.sin(t * 6.5));
+        free("armR", "armL"); set("armR", 2.75 + 0.2 * hop, 0, 0.35); set("armL", 2.75 + 0.2 * hop, 0, -0.35); set("foreR", 0.5 - 0.4 * hop); set("foreL", 0.5 - 0.4 * hop);
+        hd[0] += 0.2;
+        if (still && p.ik.legR && p.ik.legL) { p.root[1] += 0.12 * hop - 0.03; p.ik.legR[1] += 0.11 * hop; p.ik.legL[1] += 0.11 * hop; p.ride = Math.max(p.ride ?? 0, 0.5); }
+        break;
+      }
+      case "clap": { const g = 0.015 + 0.13 * Math.abs(Math.sin(t * 9)); p.ik.armR = at(g, 0.36, 0.42); p.ik.armL = at(-g, 0.36, 0.42); hd[0] += 0.05; break; }
+      case "laugh": // hands on a shaking belly, the head thrown back
+        p.ik.armR = at(0.12, 0.14, 0.3); p.ik.armL = at(-0.12, 0.14, 0.3);
+        ch[0] += 0.12 + 0.05 * Math.sin(t * 19); hd[0] += 0.28 + 0.06 * Math.sin(t * 19 + 1); break;
+      case "point": free("armR"); set("armR", 1.5 + look, 0, -0.05); set("foreR", 0.05); ch[1] += 0.18; hd[1] -= 0.18; break;
+      case "love": // a kiss from the lips, thrown forward with an open arm
+        if (t < 0.9) { p.ik.armR = at(0.03, 0.6, 0.38); hd[0] -= 0.05; } else { free("armR"); set("armR", 1.35, 0, 0.35); set("foreR", 0.3); hd[0] += 0.08; }
+        p.ik.armL = at(-0.05, 0.3, 0.28); break;
+      case "yes": p.ik.armR = at(0.2, 0.42, 0.42); hd[0] += 0.22 * Math.sin(t * 9); break;
+      case "no": p.ik.armR = at(0.22 + 0.07 * Math.sin(t * 9), 0.34, 0.4); hd[1] += 0.45 * Math.sin(t * 8); break;
+      case "shrug": p.ik.armR = at(0.44, 0.2 + 0.1 * swell, 0.24); p.ik.armL = at(-0.44, 0.2 + 0.1 * swell, 0.24); hd[2] += 0.22 * swell; ch[0] += 0.05; break;
+      case "think": // chin in hand, the other arm across under the elbow
+        p.ik.armR = at(0.05, 0.5, 0.36); p.ik.armL = at(0.08, 0.24, 0.33); hd[1] += 0.2; hd[2] += 0.1 + 0.05 * Math.sin(t * 2); break;
+      case "bow": // from the waist, a hand on the belly and one swept out behind
+        ch[0] -= 0.85 * swell; hd[0] -= 0.2 * swell; p.root[2] += 0.1 * swell;
+        set("armL", -0.7 * swell, 0, -0.5 * swell - 0.12); p.ik.armR = undefined; set("armR", 0.6 * swell, 0, 0.12 - 0.3 * swell); set("foreR", 1.6 * swell); break;
+      case "salute": p.ik.armR = at(0.17, 0.7, 0.3); hd[0] += 0.05; ch[0] += 0.06; break;
+      case "sad": // the face in both hands
+        p.ik.armR = at(0.07, 0.5, 0.52); p.ik.armL = at(-0.07, 0.5, 0.52); ch[0] -= 0.22 + 0.03 * Math.sin(t * 12); hd[0] -= 0.3; break;
+      case "sleepy": { // a stretch, and a hand over the yawn
+        free("armL"); set("armL", 2.7 * swell, 0, -0.55 * swell - 0.1); set("foreL", 0.9 - 0.5 * swell);
+        p.ik.armR = at(0.04, 0.62, 0.35); hd[0] += 0.25 * swell; ch[0] += 0.1 * swell; break;
+      }
+      case "dance": { // side to side, arms swinging overhead, a twist in the hips
+        const b = w * 5.6, k = Math.sin(b), up = Math.abs(Math.cos(b));
+        p.ik = {}; p.ride = 0; p.root = [k * 0.07, 0.91 + up * 0.05, 0];
+        set("thighR", 0.2 + Math.max(0, k) * 0.65, 0, 0.12); set("shinR", -0.2 - Math.max(0, k) * 1.0);
+        set("thighL", 0.2 + Math.max(0, -k) * 0.65, 0, -0.12); set("shinL", -0.2 - Math.max(0, -k) * 1.0);
+        set("chest", -0.03, k * 0.3, -k * 0.1); set("hips", 0, -k * 0.3, k * 0.06); hd[2] = k * 0.12;
+        set("armR", 2.0 + 0.6 * k, 0, 0.55); set("foreR", 0.8); set("armL", 2.0 - 0.6 * k, 0, -0.55); set("foreL", 0.8);
+        break;
+      }
+      case "sit": { // down on the ground, knees up, hands on them
+        const br = Math.sin(w * 1.3);
+        p.ik = {}; p.ride = 0; p.root = [0, 0.13, 0.12];
+        set("hips", 0); set("chest", -0.12 + 0.015 * br); hd[0] = look * 0.6 + 0.1;
+        set("thighR", 2.05, 0, 0.16); set("thighL", 2.05, 0, -0.16); set("shinR", -1.75); set("shinL", -1.75);
+        p.ik.legR = [0.15, FOOT_Y, -0.5]; p.ik.legL = [-0.15, FOOT_Y, -0.5];
+        p.ik.armR = [0.17, 0.52, -0.36]; p.ik.armL = [-0.17, 0.52, -0.36];
+        break;
+      }
+    }
   }
 
   /** the arms (and a twist of the body) for the tool in hand, over whatever the legs do */
@@ -516,7 +585,7 @@ export class Character {
     const models = this.dressFor(s.outfit), hp = this.R[IX.hips]!;
     /** how far a thigh is raised in front of the hips */
     const raised = (part: Part) => { const R = this.R[IX[part]]!, d: V3 = [-R[3]!, -R[4]!, -R[5]!]; return Math.atan2(-dot(d, [hp[6]!, hp[7]!, hp[8]!]), -dot(d, [hp[3]!, hp[4]!, hp[5]!])); };
-    const lap = SEATED.has(s.act) ? (raised("thighR") + raised("thighL")) / 2 : 0;
+    const em = shownEmote(s), lap = SEATED.has(s.act) || em?.id === "sit" ? (raised("thighR") + raised("thighL")) / 2 : 0;
     for (let i = 0; i < PARTS.length; i++) emit(i === IX.hips ? seated(models[i]!, lap) : models[i]!, this.R[i]!, this.P[i]!, 7);
     /** the tool frame in a hand (character space), turned by a tilt about the tool's own x */
     const handFrame = (fore: Part, tilt = 0): [M3, V3] => {
@@ -524,7 +593,7 @@ export class Character {
       return [mm(F, [1, 0, 0, 0, c, sn, 0, -sn, c]), this.at(fore, GRIP)];
     };
     const tl = s.tool;
-    if (tl && !BUSY.has(s.act) && (tl.carry || tl.t > 0)) {
+    if (tl && !em && !BUSY.has(s.act) && (tl.carry || tl.t > 0)) {
       if (tl.kind === "bow") {
         const { F, G, W } = this.bowFrame(), tips = bowTips();
         emit(heldModel("bow", tl.rgb), F, G, 7, true);

@@ -46,7 +46,7 @@ export function readPads(): Pad[] {
 
 // ── menus ──
 /** the open menus, the one on top last */
-const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#cc"];
+const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#s-tray.on", "#s-chat.on", "#cc"];
 export function menuOpen(): HTMLElement | null {
   let top: HTMLElement | null = null;
   for (const s of MENUS) { const e = document.querySelector<HTMLElement>(s); if (e && e.getBoundingClientRect().width > 0) top = e; }
@@ -84,6 +84,7 @@ function press(root: HTMLElement) {
 function back(root: HTMLElement) {
   if (root.id === "g-sheet") { document.getElementById("g-menu")?.click(); return; }
   if (root.id === "g-tray") { (document.querySelector("#g-tool .slot") as HTMLElement | null)?.click(); return; }
+  if (root.id === "s-tray") { (document.querySelector("#s-btns button") as HTMLElement | null)?.click(); return; }
   const b = [...root.querySelectorAll<HTMLElement>("button")].find((x) => vis(x) && /^(✕|×|close|done|back|cancel)$/i.test((x.getAttribute("aria-label") ?? x.textContent ?? "").trim()));
   b?.click();
 }

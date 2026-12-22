@@ -43,6 +43,7 @@ import { Decks } from "./deck";
 import { Character, placeAt, type AvatarState as Av } from "../farm/character";
 import { randomLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
+import { editTouch } from "../farm/touch";
 import { SPECIALS, TOPS, buyGarment, hasGarment, playerLook, saveLook, wears } from "../farm/looks";
 /** a small repeatable random sequence (the crew's looks) */
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -421,9 +422,11 @@ class CozyGame implements Game {
       { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
       { label: "🐚 Collection", go: () => this.open({ kind: "collection" }) },
       { label: "🧑 My character", go: () => { this.open(null); void openCreator({ first: false }); } },
+      ...(h.emotes ? [{ label: "😊 Emotes", go: () => { this.open(null); h.emotes!(); } }] : []),
       { label: "💾 Save & load", go: () => this.open({ kind: "saves", tab: "save" }) },
       ...(h.together ? [{ label: "🎮 Play together", go: () => { this.open(null); h.together!(); } }] : []),
       ...(h.online ? [{ label: "🌐 Play online", go: () => { this.open(null); h.online!(); } }] : []),
+      ...(h.touchy ? [{ label: "👆 Touch controls", go: () => { this.open(null); editTouch(); } }] : []),
       soundControls(), "night", "cam", "view", "gfx", "g-tour", null,
       { label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") },
       { label: "🧭 Unstuck me", go: () => this.unstick() },
