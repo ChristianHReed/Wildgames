@@ -1195,18 +1195,16 @@ export function start(S0: Scene) {
     if (kind === "break" || kind === "place") { begin(kind, ndc); commit(); }
   };
   /**
-   * A tap on a door opens or shuts it; on a bike, gets on (or off the one you are on). Only when it is the first
-   * thing the ray meets within reach. True when it did something.
+   * A tap on a bike gets on it (or off the one you are on). Only when it is the first thing the ray meets within
+   * reach. True when it did something. (Doors have their own action button: game/game.ts wayHere.)
    */
   const useThing = (ndc: [number, number]) => {
     const e = aimFrom(), d = rayDir(ndc), REACH = 3.5 + aimExtra();
     const hit = world.raycast(e, d, REACH);
     const wall = hit ? Math.hypot(...[0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * world.u - e[k]!)) - world.u * 0.9 : REACH;
-    const dh = world.doorHit(e, d, REACH);
     let bk: Bike | null = null, bd = REACH;
     for (const b of bikes) { const t = rayBike(b, e, d); if (t < bd) { bd = t; bk = b; } }
-    if (bk && bd <= wall + 0.3 && (!dh || bd < dh.dist)) { if (riding === bk) getOff(); else if (!riding) getOn(bk); return true; }
-    if (dh && dh.dist <= wall + 0.3) { world.toggleDoor(dh.door); navigator.vibrate?.(10); return true; }
+    if (bk && bd <= wall + 0.3) { if (riding === bk) getOff(); else if (!riding) getOn(bk); return true; }
     return false;
   };
   const getOn = (b: Bike) => {
@@ -1587,7 +1585,7 @@ export function start(S0: Scene) {
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
     if (mode === "walk") world.warmCells(player.x, player.z, 12, 3);
     // doors that are swinging; night falling or day breaking
-    if (world.stepDoors(dt)) { setMesh(doorDraw, doorsMesh(world.doors)); doorsMoving = true; }
+    if (world.stepDoors(dt, (d) => [player, ...coop.others()].some((p) => world.inDoorway(d, p.x, p.y, p.z)))) { setMesh(doorDraw, doorsMesh(world.doors)); doorsMoving = true; }
     else if (doorsMoving) { doorsMoving = false; shadowDirty = true; }
     if (day !== dayGoal) day = dayGoal > day ? Math.min(dayGoal, day + dt / 1.5) : Math.max(dayGoal, day - dt / 1.5);
     rain.draw(dt, sky, mode === "walk" ? player.yaw : cam.yaw);
@@ -1635,6 +1633,7 @@ export function start(S0: Scene) {
   const coop = new Coop({
     world: () => world, player: () => player, game: () => game, scene: () => S, place: () => S.name,
     p1: (b, down) => {
+      if (b === "way") { if (down && mode === "walk" && !game?.way?.()) act([0, 0]); return; }
       if (b === "use") { if (down && mode === "walk") act([0, 0]); return; }
       if (b === "menu") { if (down) document.getElementById("g-menu")?.click(); return; }
       if (b === "cam") { if (down) { third = !third; refresh(); } return; }

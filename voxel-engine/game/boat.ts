@@ -8,8 +8,8 @@
  *  - Sailing ("dinghy": the jol's gaff main and jib; "sail": the cog's and the merchant's square sails): left/right
  *    is the helm, up/down hauls the sheets in or eases them out (`trim`: the sail's angle off the centreline). The
  *    sails only drive when they are set (`set`: furled, reefed or full) and trimmed to the wind: too far out and they
- *    luff and flap, too far in and they stall. Head to wind ("in irons") nothing drives; a square rig can't point as
- *    high as a fore-and-aft one. Too much sail in a strong wind overpresses her: she heels hard and slows (reef!).
+ *    luff and flap, too far in and they stall. Into the wind (`upwind`) she still makes way, but slowly (BEAT of her
+ *    top speed); a square rig can't point as high as a fore-and-aft one before she slows. Too much sail in a strong wind overpresses her: she heels hard and slows (reef!).
  *    With her hands aboard (the merchant's crew) they trim the sheets for you.
  *  - Any boat can anchor: the anchor goes down (if the rode reaches the bottom), she stops and swings head to wind;
  *    weighing it takes a few seconds.
@@ -44,6 +44,8 @@ export const setOpenSea = (m: number) => { OPEN_SEA = m; };
 const PLANK = hex("#a98157");
 const SPAR = hex("#8a6440"), SPAR_B = hex("#6e4f33"), ROPE = hex("#8f7c5a"), OAR = hex("#b08c5c"), BLADE = hex("#c0452f");
 const sstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** how much of her top speed a boat makes straight into the wind */
+const BEAT = 0.26;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** the wind over the sea: the way it blows toward (unit, level) and how strong (0..1) */
@@ -125,8 +127,8 @@ export class Boat {
   over = 0;
   /** the sheet as the HUD's old wind dial showed it (0..1) */
   get sheet() { return this.set; }
-  /** head to wind (read by the game to say "in irons") */
-  irons = false;
+  /** pointing too high for the sails to fill: she makes way against the wind, slowly (read by the game to say so) */
+  upwind = false;
   /** at anchor: where it holds, and how far the anchor is up (0 down .. 1 stowed) while it comes up or goes down */
   anchored = false; anchorAt: [number, number] | null = null; anchorT = 1; weighing = false;
   /** the hands trim the sheets (set by the game while she has her crew) */
@@ -523,18 +525,19 @@ export class Boat {
       this.trimHint = this.set < 0.05 ? "" : err > 0.13 ? "luff" : err < -0.13 ? "stall" : "good";
       // a fore-and-aft rig points higher; a square rig runs best before the wind
       const pt = f.point, drive = sstep(pt, pt + 0.55, off) * (f.rig === "gaff" ? 1 - 0.18 * sstep(2.3, Math.PI, off) : 0.92 + 0.08 * sstep(2.0, Math.PI, off));
-      this.irons = off < pt * 0.92 && this.set > 0.05;
+      this.upwind = off < pt * 0.92 && this.set > 0.05;
+      // into the wind she works her way up slowly, however the sheets are set (well trimmed, a little faster), till the sails draw
+      const beat = BEAT * (1 - drive * this.eff) * (1 - sstep(1.2, 1.9, off)) * (0.75 + 0.25 * this.eff);
       const power = this.set * wind.k;
       this.over = clamp((power - f.stiff) / 0.4, 0, 1);
-      const want = held || idle || this.contact > 0 ? 0 : f.top * drive * this.eff * Math.pow(this.set, 0.7) * (0.55 + 0.45 * Math.min(1.2, wind.k)) * (1 - 0.55 * this.over);
+      const want = held || idle || this.contact > 0 ? 0 : f.top * (drive * this.eff + beat) * Math.pow(this.set, 0.7) * (0.55 + 0.45 * Math.min(1.2, wind.k)) * (1 - 0.55 * this.over);
       this.speed += (want - this.speed) * Math.min(1, dt * (want > this.speed ? 0.4 : 0.28));
-      if (this.irons && !held && this.contact <= 0) this.speed = Math.max(-0.4, this.speed - dt * 0.25); // pushed back a little, head to wind
       const steer = 0.22 + 0.4 * Math.min(1, Math.abs(this.speed) / 2);
       // (overpressed, she gripes up toward the wind)
       const gripe = this.over * 0.12 * -side;
       this.turn += ((held ? 0 : -right * steer + gripe) - this.turn) * Math.min(1, dt * 2.5);
-      const drawing = !this.irons && this.set > 0.05 && this.eff > 0.3;
-      this.full += ((drawing ? Math.min(1, this.eff + 0.2) : 0) - this.full) * Math.min(1, dt * 2);
+      const drawing = this.set > 0.05 && this.eff > 0.3;
+      this.full += ((this.upwind ? 0.35 : drawing ? Math.min(1, this.eff + 0.2) : 0) - this.full) * Math.min(1, dt * 2);
       const flap = (1 - this.full) * 0.12 * Math.sin(t * 9);
       this.boom += (this.tack * this.trim + flap - this.boom) * Math.min(1, dt * 2.5);
       heel = this.tack * this.full * this.set * drive * this.eff * (0.1 + 0.08 * wind.k) * (1 + 1.6 * this.over) * (1 - 0.6 * sstep(2.2, 3, off)) * (f.id === "smack" ? 1.3 : 1);

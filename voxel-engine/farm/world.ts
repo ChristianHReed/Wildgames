@@ -12,7 +12,7 @@ import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 import { Field } from "./stalks";
 import { coarseMesh, meanArea, stalkLines } from "./lod";
-import { leafTris, rayDoor, SWING_S, type Door, type Light, type Seat } from "./fittings";
+import { leafTris, SWING_S, type Door, type DoorSpec, type Light, type Seat } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
 const cropLines = new WeakMap<Part, Float32Array>();
 
@@ -881,9 +881,7 @@ export class World {
   private fit(part: Part, at: Placement) {
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), sc = at.scale ?? 1;
     const P = (p: readonly number[]) => [at.x + (p[0]! * c + p[2]! * sn) * sc, at.y + p[1]! * sc, at.z + (-p[0]! * sn + p[2]! * c) * sc];
-    const V = (v: readonly number[]) => [v[0]! * c + v[2]! * sn, 0, -v[0]! * sn + v[2]! * c];
-    for (const d of part.fit!.doors ?? [])
-      this.doors.push({ p: P(d.p), a: V(d.a), n: V(d.n), w: d.w * sc, h: d.h * sc, tris: leafTris(d.w * sc, d.h * sc, d.rgb), t: 0, open: false, cells: [] });
+    for (const d of part.fit!.doors ?? []) this.doors.push(this.doorAt(d, at));
     for (const l of part.fit!.lights ?? []) {
       const b = l.box, xs: number[] = [], zs: number[] = [];
       for (const x of [b[0]!, b[3]!]) for (const z of [b[2]!, b[5]!]) { const q = P([x, 0, z]); xs.push(q[0]!); zs.push(q[2]!); }
@@ -891,6 +889,23 @@ export class World {
     }
     for (const s of part.fit!.seats ?? [])
       this.seats.push({ p: P(s.p), hx: s.hx * sc, hz: s.hz * sc, h: s.h * sc, kind: s.kind, yaw: at.yaw, face: s.face === undefined ? undefined : s.face + at.yaw });
+  }
+  private doorAt(d: DoorSpec, at: Placement): Door {
+    const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), sc = at.scale ?? 1;
+    const V = (v: readonly number[]) => [v[0]! * c + v[2]! * sn, 0, -v[0]! * sn + v[2]! * c], q = V(d.p);
+    return { p: [at.x + q[0]! * sc, at.y + d.p[1]! * sc, at.z + q[2]! * sc], a: V(d.a), n: V(d.n), w: d.w * sc, h: d.h * sc, tris: leafTris(d.w * sc, d.h * sc, d.rgb), t: 0, open: false, cells: [] };
+  }
+  /** doors of a building the game draws itself (your house), hung in the world's list after its own */
+  private hung: Door[] = [];
+  private doorsNew = false;
+  /** hang the game's doors in place of the ones it hung before (they stand as those stood; the first ones open) */
+  hang(specs: readonly DoorSpec[], at: Placement) {
+    const open = this.hung[0]?.open ?? true;
+    for (const d of this.hung) this.unshut(d);
+    this.doors = this.doors.filter((d) => !this.hung.includes(d));
+    this.hung = specs.map((s) => this.doorAt(s, at));
+    for (const d of this.hung) { this.doors.push(d); d.open = open; d.t = open ? 1 : 0; if (open) this.passage(d); else this.shut(d); }
+    this.doorsNew = true;
   }
   /** a shut door's leaf fills its cells (solid smooth, 3), so it can't be walked through */
   private shut(d: Door) {
@@ -937,29 +952,38 @@ export class World {
   }
   /** open a shut door, shut an open one (it swings over SWING_S seconds: see stepDoors) */
   toggleDoor(d: Door) { d.open = !d.open; if (d.open) this.unshut(d); }
-  /** swing the doors that are moving; true while any moved (their mesh needs making again) */
-  stepDoors(dt: number) {
-    let moved = false;
+  /** is a body with its feet at (x, y, z) in a door's opening, where the shut leaf would be? */
+  inDoorway(d: Door, x: number, y: number, z: number) {
+    const dx = x - d.p[0]!, dz = z - d.p[2]!, a = dx * d.a[0]! + dz * d.a[2]!, n = dx * d.n[0]! + dz * d.n[2]!, R = 0.3 + this.u;
+    return a > -0.27 && a < d.w + 0.27 && Math.abs(n) < R && y > d.p[1]! - 1.6 && y < d.p[1]! + d.h;
+  }
+  /** the door to open or shut from (x, y, z) (the feet), facing `yaw`: the nearest within reach, the one ahead first */
+  doorNear(x: number, y: number, z: number, yaw: number, reach = 2) {
+    let best: Door | null = null, bs = Infinity;
+    for (const d of this.doors) {
+      const dx = d.p[0]! + d.a[0]! * d.w / 2 - x, dz = d.p[2]! + d.a[2]! * d.w / 2 - z, r = Math.hypot(dx, dz);
+      if (r > reach || Math.abs(d.p[1]! - y) > 1) continue;
+      const s = r - 0.6 * (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / Math.max(r, 0.01);
+      if (s < bs) { bs = s; best = d; }
+    }
+    return best;
+  }
+  /**
+   * Swing the doors that are moving; true while any moved (their mesh needs making again). A door about to shut on
+   * someone (`inWay`) swings open again.
+   */
+  stepDoors(dt: number, inWay?: (d: Door) => boolean) {
+    let moved = this.doorsNew;
+    this.doorsNew = false;
     for (const d of this.doors) {
       const goal = d.open ? 1 : 0;
       if (d.t === goal) continue;
       d.t = goal > d.t ? Math.min(1, d.t + dt / SWING_S) : Math.max(0, d.t - dt / SWING_S);
-      if (d.t === 0) this.shut(d);
+      if (d.t === 0) { if (inWay?.(d)) { d.open = true; d.t = 0.01; } else this.shut(d); }
       moved = true;
     }
     return moved;
   }
-  /** the nearest door a ray meets within `max` metres */
-  doorHit(o: number[], dir: number[], max = 3.5) {
-    let best: Door | null = null, bd = max;
-    for (const d of this.doors) {
-      if (Math.abs(d.p[0]! - o[0]!) > max + 2 || Math.abs(d.p[2]! - o[2]!) > max + 2) continue;
-      const t = rayDoor(d, o, dir);
-      if (t < bd) { bd = t; best = d; }
-    }
-    return best ? { door: best, dist: bd } : null;
-  }
-
   stats() {
     let boxes = 0, tris = 0, cells = 0;
     for (const ch of this.chunks) { boxes += ch.m.boxes.length; tris += ch.vox.length / 21; cells += ch.occ.length; for (const t of ch.things) tris += t.mesh ? t.mesh.length / 21 : t.tris; }

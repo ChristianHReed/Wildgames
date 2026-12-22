@@ -67,8 +67,9 @@ type Host = {
   world(): World; player(): Player; game(): Game | null; scene(): Scene;
   /** the island (or scene) played now, for where the players were saved */
   place(): string;
-  /** player 1's controller: what a button asks for (use: the same as a tap in the middle of the view) */
-  p1(b: "use" | "menu" | "cam" | "act" | "act2" | "toolNext" | "toolPrev" | "bag", down: boolean): void;
+  /** player 1's controller: what a button asks for (use: the same as a tap in the middle of the view; way: the
+   * door or the ship's ladder here, else the same as use) */
+  p1(b: "use" | "way" | "menu" | "cam" | "act" | "act2" | "toolNext" | "toolPrev" | "bag", down: boolean): void;
 };
 
 export class Coop {
@@ -134,7 +135,7 @@ export class Coop {
     add.fwd = -p.ly; add.right = p.lx; add.jump = p.b[BTN.A]!; add.run = this.p1Run || p.b[BTN.LT]!;
     add.yaw = -p.rx * 2.6 * dt; add.pitch = -p.ry * 2.0 * dt;
     const H = this.host;
-    if (p.down(BTN.Y) || p.down(BTN.RT)) H.p1("use", true);
+    if (p.down(BTN.Y)) H.p1("way", true); if (p.down(BTN.RT)) H.p1("use", true);
     if (p.down(BTN.X)) H.p1("act", true); if (p.up(BTN.X)) H.p1("act", false);
     if (p.down(BTN.B)) H.p1("act2", true); if (p.up(BTN.B)) H.p1("act2", false);
     if (p.down(BTN.LB)) H.p1("toolPrev", true); if (p.down(BTN.RB)) H.p1("toolNext", true);
