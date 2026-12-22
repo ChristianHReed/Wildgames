@@ -243,6 +243,12 @@ export class Yard {
   move(t: Thing, at: { x: number; y: number; z: number }, yaw: number) {
     t.x = at.x; t.y = at.y; t.z = at.z; t.yaw = quarter(yaw); t.hidden = false; t.shown = undefined; this.build();
   }
+  /** the ground in a box has been reshaped: what stands there goes up or down with it */
+  settle([x0, z0, x1, z1]: readonly [number, number, number, number]) {
+    let moved = false;
+    for (const t of this.things) if (t.x > x0 && t.x < x1 && t.z > z0 && t.z < z1) { t.y = this.scene.heightAt(t.x, t.z); moved = true; } // (a path lies on the ground: drawn again even if its middle stayed)
+    if (moved) this.build();
+  }
   /** hide a thing while build mode carries it (or show it again) */
   hide(t: Thing, on: boolean) { if (!!t.hidden !== on) { t.hidden = on; this.build(); } }
   /**

@@ -80,6 +80,7 @@ export class Voyage implements Extra {
   constructor(private here: Isle) {
     this.others = ISLES.filter((i) => i !== here);
     rememberIsle(here.id);
+    for (const i of ISLES) if (i !== here && i.scene.begin) { i.scene.begin(); shapes.delete(i.id); } // (your island as you have shaped it)
     // (the chart in the game's map view: every island's own ground, the swell between them)
     setSeaChart({ here: here.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
     if (typeof document !== "undefined") {

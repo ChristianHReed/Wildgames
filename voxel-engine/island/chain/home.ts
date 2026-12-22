@@ -13,6 +13,7 @@ import { meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
 import type { EstatePlan } from "../../game/estate";
+import { Land } from "../../game/land";
 import { netRack } from "./props";
 import { dockside } from "./dockside";
 import {
@@ -99,7 +100,7 @@ const KEEP: Rect[] = [PLOT3, PLOT4, PLOT5, rect(SHED.x, SHED.z, 3.4, 2.6), rect(
 const housePad = FLATS.list[0]!;
 
 let lastX = NaN, lastZ = NaN, lastH = 0;
-export function heightAt(x: number, z: number) {
+function made(x: number, z: number) {
   if (x === lastX && z === lastZ) return lastH;
   let h = natural(x, z);
   if (edge(x, z) > 0.5) h = FLATS.clamp(x, z, h);
@@ -107,8 +108,8 @@ export function heightAt(x: number, z: number) {
   return lastH;
 }
 
-function groundColor(x: number, z: number): RGB {
-  const h = heightAt(x, z), e = edge(x, z), rk = rocky(x, z);
+function madeColor(x: number, z: number, h: number): RGB {
+  const e = edge(x, z), rk = rocky(x, z);
   if (h < WATER_Y) return rk > 0.5 && h > -1.2 && noise(x * 0.5, z * 0.5, 311) > 0.6 ? G.rockB : seaColor(x, h);
   if (inR(x, z, GARDEN) || inR(x, z, PLOT2)) return Math.floor(z / 0.5) % 2 ? G.soil : G.furrow;
   if (inR(x, z, COOK, 0.2) || inR(x, z, HOUSE_R, 0.8)) return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
@@ -118,7 +119,7 @@ function groundColor(x: number, z: number): RGB {
   const n = noise(x * 0.25, z * 0.25, 9);
   return n < 0.3 ? G.grassB : n > 0.72 ? G.dry : n > 0.58 ? G.grassC : G.grassA;
 }
-function innerOf(x: number, z: number): readonly RGB[] {
+function madeInner(x: number, z: number): readonly RGB[] {
   const e = edge(x, z), rk = rocky(x, z);
   if (rk > 0.45 && e < 4) return INNER.rock;
   return e < 7 ? INNER.sand : INNER.soil;
@@ -127,14 +128,45 @@ function innerOf(x: number, z: number): readonly RGB[] {
 /** where the rowboat is drawn up in the cove, bow to the sea (south) */
 const BEACH = (() => {
   for (let dx = 0; dx < 8; dx += 1) for (const x of [COVE.x - dx, COVE.x + dx]) for (let z = 10; z < 34; z += 0.5) {
-    const e = edge(x, z), h = heightAt(x, z);
+    const e = edge(x, z), h = made(x, z);
     if (e < 3 && e > 1 && h > 0.05 && h < 0.5) return { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, yaw: -Math.PI / 2 };
   }
   return { x: 3, z: 21, yaw: -Math.PI / 2 };
 })();
 
+// ── the island as you shape it (game/land.ts, 🔨 ▸ Land) ──
+/** why the ground can't be shaped at a point (or painted): what is built there, the ways to it, and room for the boats */
+function locked(x: number, z: number, paint: boolean): string | null {
+  if (Math.abs(x) > HALF - 4 || Math.abs(z) > HALF - 4 || edge(x, z) < -9) return "That's too far out to sea";
+  if (HOME_LAYOUT.keep!.some((r) => inR(x, z, r, 0.5))) return "Keep this ground: your home, its plots and stores grow here";
+  if (paint) return null;
+  if (inR(x, z, WATERWAY)) return "Keep the dock's water clear for the boats";
+  if (Math.hypot(x - BEACH.x, z - BEACH.z) < 4.5 || (z > BEACH.z && Math.abs(x - BEACH.x) < 4.5)) return "Keep the cove clear: your rowboat goes out here";
+  if (PATHS.dist(x, z) < 0.55) return "Keep the track: it's the way to the dock and the beach";
+  if (FIXED.some(([a, b, r]) => Math.hypot(x - a, z - b) < r)) return "Something is built here";
+  return null;
+}
+/** open water kept for the ships and the ferry, east of the island */
+const WATERWAY: Rect = { x0: 34, z0: -18, x1: HALF, z1: 26 };
+/** what the scene built that must stay where it is (x, z, how much ground round it), noted as the kinds are made */
+let FIXED: [number, number, number][] = [];
+const PAINT: readonly (readonly [RGB, RGB])[] = [[G.grassA, G.grassA], [G.grassA, G.grassC], [G.sand, G.shelf], [G.dirt, G.dirtB], [G.paveA, G.paveB], [G.lush, G.grassA]];
+export const LAND = new Land({
+  isle: "home", half: HALF, waterY: WATER_Y, height: made, color: madeColor, inner: madeInner, locked,
+  paint: (g, x, z) => PAINT[g]![g === 4 ? (Math.floor(x / 0.5) + Math.floor(z / 0.5)) & 1 : noise(x * 0.5, z * 0.5, 23) < 0.5 ? 0 : 1]!,
+  sand: G.sand, wet: G.sandWet, bed: G.mid, cliff: (x, z) => (edge(x, z) >= 5 ? INNER.cliff : madeInner(x, z)),
+});
+export const heightAt = LAND.heightAt;
+/** trees, bushes and rocks go up and down with the ground; the wild flowers give way where it is shaped or painted */
+function standAt(kind: string, at: Placement): Placement | null {
+  if (kind === "meadow") return LAND.touched(at.x - 1, at.z - 1, at.x + 1, at.z + 1, true) ? null : at;
+  if (!/^(olive|cypress|pine|bush|outcrop)/.test(kind)) return at;
+  const dy = heightAt(at.x, at.z) - made(at.x, at.z);
+  return dy ? { ...at, y: at.y + dy } : at;
+}
+
 function kinds() {
-  const K = new KindList(), P = new Placer(heightAt);
+  const K = new KindList(), P = new Placer(made);
   const hy = housePad.y;
   P.hold(HOUSE.x - 2, HOUSE.z, 9); // (the house itself is the game's: it grows)
   K.add("home-jetty", pier(JETTY.len), [{ x: JETTY.x, y: 0.55, z: JETTY.z, yaw: Math.PI / 2 }]);
@@ -146,12 +178,12 @@ function kinds() {
   // (the garden plots are fenced by the game, a plot at a time: game/estate.ts)
   for (const r of KEEP) P.hold((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, Math.hypot(r.x1 - r.x0, r.z1 - r.z0) / 2);
   // street lamps along the tracks (lit at dusk), and one at the jetty's root
-  const lampOk = (x: number, z: number) => edge(x, z) > 1.2 && heightAt(x, z) > 0.3 && !FLATS.on(x, z) && !KEEP.some((r) => inR(x, z, r, 0.4)) && !inR(x, z, GARDEN, 0.6) && !inR(x, z, COOK, 0.6);
+  const lampOk = (x: number, z: number) => edge(x, z) > 1.2 && made(x, z) > 0.3 && !FLATS.on(x, z) && !KEEP.some((r) => inR(x, z, r, 0.4)) && !inR(x, z, GARDEN, 0.6) && !inR(x, z, COOK, 0.6);
   const lamps = lampsAlong(PATHS.lines, P, 11, lampOk, 5);
   if (P.free(JETTY.x - 1.2, JETTY.z - 1.6, 1)) { P.hold(JETTY.x - 1.2, JETTY.z - 1.6, 1); lamps.push({ ...P.at(JETTY.x - 1.2, JETTY.z - 1.6), yaw: Math.PI / 2 }); }
   K.add("street-lamp", streetLamp(), lamps);
   // trees: cypresses by the door, olives round the house, a stone pine on the hill, bushes on the rocks
-  const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && heightAt(x, z) > 0.6 && PATHS.dist(x, z) > 0.8 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5) && !inR(x, z, PLOT2, 1.5) && !inR(x, z, COOK, 1.5) && !KEEP.some((r) => inR(x, z, r, 1.2));
+  const ok = (m: number) => (x: number, z: number) => edge(x, z) > m && made(x, z) > 0.6 && PATHS.dist(x, z) > 0.8 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5) && !inR(x, z, PLOT2, 1.5) && !inR(x, z, COOK, 1.5) && !KEEP.some((r) => inR(x, z, r, 1.2));
   const cyp: Placement[] = [], pin: Placement[] = [], olv: Placement[][] = [[], []], bsh: Placement[][] = [[], []], rocks: Placement[] = [];
   for (const [x, z] of [[HOUSE.x - 15.4, HOUSE.z + 4.4], [HOUSE.x + 6.8, HOUSE.z - 1.5]] as P2[]) { cyp.push(P.at(x, z, 0.3)); P.hold(x, z, 1.4); }
   pin.push(P.at(-14, -21.5, 1.1, 1.05)); P.hold(-14, -21.5, 6);
@@ -161,6 +193,7 @@ function kinds() {
   K.add("cypress-a", cypress(81), cyp); K.add("pine-0", stonePine(151), pin);
   olv.forEach((l, i) => K.add(`olive-${i}`, olive(91 + i), l)); bsh.forEach((l, i) => K.add(`bush-${i}`, bush(171 + i), l));
   K.add("outcrop", outcrop(97), rocks);
+  FIXED = [...lamps.map((l): [number, number, number] => [l.x, l.z, 1.1]), [HOUSE.x + 7.2, HOUSE.z + 5.4, 1.5], [BEACH.x - 5, BEACH.z - 5, 2]];
   // wild flowers in drifts over the grass
   const mead: Placement[][] = [[], [], []];
   for (let x = -26; x < 30; x += 2) for (let z = -30; z < 22; z += 2) {
@@ -174,7 +207,8 @@ function kinds() {
 export const homeScene = isleScene({
   name: "home", label: "Home isle",
   half: HALF, ymin: -3.0, ymax: 16, waterY: WATER_Y,
-  heightAt, groundColor, innerOf, kinds,
+  heightAt, groundColor: LAND.colorAt, innerOf: LAND.innerAt, kinds,
+  begin: LAND.load, standAt, still: LAND.still,
   sea: { floorY: -2.6, floor: G.deepest, wade: 1.15 },
   spawn: { x: HOUSE.x + 0.5, y: housePad.y + 0.2, z: HOUSE.z + 5.2, yaw: -0.3, pitch: -0.1 },
   orbit: { yaw: 0.6, pitch: 0.7, dist: 90, tx: 2, tz: 0 },
@@ -208,7 +242,7 @@ export const ESTATE: EstatePlan = {
 };
 
 export const HOME_LAYOUT: Layout & { jetty: P2 } = {
-  garden: GARDEN, cook: COOK, beach: BEACH, plot2: PLOT2, boxes: homeBoxes, estate: ESTATE,
+  garden: GARDEN, cook: COOK, beach: BEACH, land: LAND, plot2: PLOT2, boxes: homeBoxes, estate: ESTATE,
   // (kept clear of your planting: the house as it grows, every plot, the stores, the rack and compost, the jetty's root)
   keep: [HOUSE_R, COOK, GARDEN, PLOT2, PLOT3, PLOT4, PLOT5, ROOT, QUAY,
     ...[SHED, GRANARY, CANNERY].map((s) => ({ x0: s.x - 3.8, z0: s.z - 3.8, x1: s.x + 3.8, z1: s.z + 3.8 })),

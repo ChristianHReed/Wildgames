@@ -9,6 +9,7 @@ import type { GameHost } from "../farm/scene";
 import type { Market } from "./economy";
 import type { BoxSpot } from "./storage";
 import type { EstatePlan } from "./estate";
+import type { Land } from "./land";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 /** a place something stands: on what (y), turned by yaw */
 export type Spot = { x: number; y: number; z: number; yaw: number };
@@ -35,6 +36,8 @@ export type Layout = {
   estate?: EstatePlan;
   /** ground kept clear of what you plant and set out (game/yard.ts): where the house, its plots and stores grow */
   keep?: Rect[];
+  /** the island's ground as you shape it in build mode (game/land.ts) */
+  land?: Land;
   /** the olive press's plot (kept flat), and the olive trees to pick (placed as scene kinds; `seed` is plants.ts `olive`'s) */
   press?: Rect;
   olives?: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[];

@@ -303,6 +303,12 @@ class CozyGame implements Game {
       groundAt: (eye, d, max) => { const hit = this.h.world.raycast(eye, d, max); return hit && hit.t !== undefined ? [eye[0]! + d[0]! * hit.t, eye[1]! + d[1]! * hit.t, eye[2]! + d[2]! * hit.t] : null; },
       blocked: (a, b, c) => this.h.world.solid(a, b, c) || this.decks.solid(a, b, c) || !!this.property?.inside(a, c) || this.garden.plants.some((pl) => Math.abs(pl.x - a) < 0.8 && Math.abs(pl.z - c) < 0.8),
       keepClear: (x, z) => !!this.layout.keep?.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1),
+      land: this.h.reshape ? layout.land ?? null : null,
+      busy: (x, z, how) => this.inTheWay(x, z, how),
+      reshaped: (box) => {
+        this.h.reshape?.(box);
+        this.grove.settle(this.h.world.things.map((t) => t.at)); this.comb?.settle(); this.helm.repaint();
+      },
       clearPlants: (box) => this.h.clearPlants?.(box),
       say: (t, secs) => this.hud.say(t, secs),
       bagChanged: () => { this.h.showInventory(); this.toolUi(); },
@@ -570,7 +576,7 @@ class CozyGame implements Game {
     } catch { /* private mode */ }
     this.stores.save();
     const isle = this.layout.isle ?? "home";
-    this.garden.save(this.time); this.yard.save(this.time); this.kitchen.save(isle); this.pots.save(); this.flock.save();
+    this.garden.save(this.time); this.yard.save(this.time); this.layout.land?.save(); this.kitchen.save(isle); this.pots.save(); this.flock.save();
   }
   /** your new ship, moored at the berth */
   private newShip(c: BoatClass, at: { x: number; z: number; yaw: number }) {
@@ -785,7 +791,12 @@ class CozyGame implements Game {
     this.buildStep(dt);
     this.hangDoor();
     this.yard.update(t);
-    if (this.yard.v !== this.layers[L_YARD]!.v) this.layers[L_YARD] = { mesh: this.yard.mesh, v: this.yard.v };
+    const land = this.layout.land, yv = this.yard.v + (land?.v ?? 0) * 1e6;
+    if (yv !== this.layers[L_YARD]!.v) { // (with the flowers of the meadows you painted)
+      const a = this.yard.mesh, b = land?.flowers((x, z) => !!this.yard.at(x, z)), m = b?.length ? new Float32Array(a.length + b.length) : a;
+      if (b?.length) { m.set(a); m.set(b, a.length); }
+      this.layers[L_YARD] = { mesh: m, v: yv };
+    }
     this.fishing.update(dt, t, (k, n) => { give(bag, k, n); this.h.showInventory(); });
     const fs = this.fishing.state;
     if (fs !== this.fishWas) { if (fs === "wait") this.tour.event("cast"); if (fs === "reel") this.tour.event("hooked"); this.fishWas = fs; }
@@ -1600,6 +1611,18 @@ class CozyGame implements Game {
     if (this.build.on && !can) this.build.exit();
     if (this.build.on !== this.buildWas) { this.buildWas = this.build.on; this.h.setTool?.(this.build.on ? "hands" : this.kit.spec.kind); } // (empty hands while building)
     this.build.update(dt);
+  }
+  /** what must be moved before the ground at a point is shaped (build mode's land tools) */
+  private inTheWay(x: number, z: number, how: "move" | "wet" | "paint"): string | null {
+    if (how === "paint") return null;
+    const near = (l: readonly { x: number; z: number }[], r: number) => l.some((o) => Math.abs(o.x - x) < r && Math.abs(o.z - z) < r);
+    if (this.boats.some((b) => Math.hypot(b.x - x, b.z - z) < b.LH + 1)) return "A boat lies here: move her first";
+    if (near(this.stores.boxes, 0.9)) return "Carry the crates and barrels off this ground first";
+    if (near(this.garden.plants, 0.85)) return "Your garden grows here";
+    if (near(this.pots.list, 1)) return "A crab pot lies here: haul it first";
+    if (how === "wet" && this.yard.at(x, z)) return "Move what stands here first (🌳 Garden)";
+    if (how === "wet" && near(this.h.world.things.filter((t) => !t.gone && !/^meadow/.test(t.kind)).map((t) => t.at), 0.6)) return "A tree or a rock stands here";
+    return null;
   }
   /** build mode's see-through ghost, for the viewer */
   get ghost() { return this.build.ghost; }

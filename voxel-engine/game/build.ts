@@ -4,6 +4,7 @@
  *
  *  - Outdoors, the yard (game/yard.ts): saplings, bushes, flowers, fences, paths and garden furniture from your bag.
  *    Everything snaps to the 1 m grid and turns in quarter turns; fences join their neighbours as you go.
+ *  - Outdoors, the land itself (⛰️ Land, game/shaper.ts): raise it, lower it, dig ponds, paint the ground.
  *  - Indoors, the house (game/decor.ts): the decorations you own. They snap into the house's places (on the walls,
  *    on the floor, on the table and the shelf); the rings show the free places for the thing you have chosen.
  *
@@ -26,6 +27,8 @@ import type { Property } from "./property";
 import type { Action } from "./hud";
 import { buzz } from "./haptics";
 import { sfx } from "./audio";
+import type { Land, Patch } from "./land";
+import { Shaper, LAND_TOOLS, landTool } from "./shaper";
 
 /** one change: a yard thing put out from the bag (with its look when it is put back), moved, or put away; a
  * decoration put up, moved (swapped with what is there) or taken down */
@@ -35,11 +38,19 @@ export type BuildOp =
   | { o: "yl"; x: number; z: number }
   | { o: "dp"; s: string; i: string; r: number }
   | { o: "dm"; s: string; S: string; r: number }
-  | { o: "dl"; s: string };
+  | { o: "dl"; s: string }
+  /** the land reshaped: those cells as they are now (game/land.ts Patch) */
+  | { o: "ls"; c: Patch };
 
 /** what build mode needs of the game */
 export type BuildHost = {
   scene: Scene; yard: Yard; decor: Decor;
+  /** the island's ground, where it can be shaped */
+  land: Land | null;
+  /** what is in the way of shaping the ground at a point: moving it, putting it under water */
+  busy(x: number, z: number, how: "move" | "wet" | "paint"): string | null;
+  /** the ground in a box has changed: build it again, and settle what stands on it */
+  reshaped(box: readonly [number, number, number, number]): void;
   property(): Property | null;
   who(): Player;
   bag(): Record<string, number>;
@@ -76,9 +87,12 @@ const cellOf = (x: number, z: number) => ({ x: Math.floor(x) + 0.5, z: Math.floo
 export class Build {
   on = false;
   /** outdoors (the yard) or in the house (decorations): where you stand decides */
-  area: "yard" | "home" = "yard";
+  area: "yard" | "home" | "land" = "yard";
+  /** outdoors: shaping the land, rather than putting things out */
+  landOn = false;
+  readonly shaper: Shaper | null;
   /** what is chosen to put down: a bag item outdoors, a decoration's id indoors */
-  pick: { yard: string | null; home: string | null } = { yard: null, home: null };
+  pick: { yard: string | null; home: string | null; land: string | null } = { yard: null, home: null, land: null };
   /** how the next thing faces (quarter turns) */
   yaw = 0;
   /** a thing picked up to move or put away */
@@ -103,6 +117,7 @@ export class Build {
   private barT = 0;
   private off = new AbortController();
   constructor(private h: BuildHost) {
+    this.shaper = h.land ? new Shaper(h.land, h.busy) : null;
     this.makeUi();
   }
 
@@ -114,13 +129,23 @@ export class Build {
     const pr = this.h.property();
     if (!pr) { this.h.say("🔨 Build on your own home isle", 1.8); return; }
     const p = this.h.who();
-    this.on = true; this.area = area ?? (pr.inside(p.x, p.z) ? "home" : "yard");
-    this.aim = "tap"; this.undos = []; this.lastLine = null; this.yaw = this.area === "yard" ? Math.round(p.yaw / QT) * QT + Math.PI : 0;
+    this.on = true; this.area = area ?? this.areaAt(pr, p);
+    if (area === "yard") this.landOn = false;
+    this.aim = "tap"; this.undos = []; this.lastLine = null; this.yaw = this.area !== "home" ? Math.round(p.yaw / QT) * QT + Math.PI : 0;
     this.placeCursorAhead();
     document.body.classList.add("g-building");
     this.barKey = ""; this.refreshBar(); buzz(10); sfx("knock", { vol: 0.4 });
-    this.h.say(this.area === "home" ? "🔨 Tap a ring to set the ghost · tap again or ✓ to put it up · tap a decoration to move it" : "🔨 Tap the ground to set the ghost · tap again or ✓ to put it down · tap a thing to move it", 3.2);
+    this.h.say(this.area === "land" ? LAND_HINT : this.area === "home" ? "🔨 Tap a ring to set the ghost · tap again or ✓ to put it up · tap a decoration to move it" : "🔨 Tap the ground to set the ghost · tap again or ✓ to put it down · tap a thing to move it", 3.2);
     this.h.event("build");
+  }
+  /** in the house, on the land, or in the yard: where you stand and what you chose */
+  private areaAt(pr: Property, p: Player) { return pr.inside(p.x, p.z) ? "home" as const : this.landOn && this.shaper ? "land" as const : "yard" as const; }
+  /** outdoors: from putting things out to shaping the land, and back */
+  swap() {
+    if (!this.shaper || this.area === "home") return;
+    this.cancelHeld(); this.landOn = !this.landOn; this.area = this.landOn ? "land" : "yard"; this.lastLine = null;
+    this.placeCursorAhead(); this.barKey = ""; this.refreshBar(); buzz(8);
+    if (this.landOn) this.h.say(LAND_HINT, 3);
   }
   exit() {
     if (!this.on) return;
@@ -143,7 +168,7 @@ export class Build {
     if (!this.on) return;
     const pr = this.h.property(), p = this.h.who();
     if (!pr) { this.exit(); return; }
-    const area = pr.inside(p.x, p.z) ? "home" : "yard";
+    const area = this.areaAt(pr, p);
     if (area !== this.area) { this.cancelHeld(); this.area = area; this.yaw = 0; this.lastLine = null; this.placeCursorAhead(); this.barKey = ""; }
     if (this.aim === "centre") this.aimAt(this.h.rayDir([0, 0]), false);
     if ((this.barT -= dt) <= 0) { this.barT = 0.3; this.refreshBar(); }
@@ -153,7 +178,7 @@ export class Build {
   /** the ghost starts a little in front of you (or at the house's place you face) */
   private placeCursorAhead() {
     const p = this.h.who();
-    if (this.area === "yard") {
+    if (this.area !== "home") {
       const c = cellOf(p.x - Math.sin(p.yaw) * 2, p.z - Math.cos(p.yaw) * 2);
       this.cursor = { ...c, y: this.h.scene.heightAt(c.x, c.z) }; this.slot = null;
     } else { this.cursor = null; this.slot = this.slotUnder(p.eye, this.h.rayDir([0, 0]), this.kindNow(), "any")?.id ?? null; }
@@ -172,7 +197,7 @@ export class Build {
     return Object.keys(d.own).filter((id) => itemOf(id) && d.free(id) > 0)
       .sort((a, b) => ["wall", "floor", "shelf"].indexOf(itemOf(a)!.slot) - ["wall", "floor", "shelf"].indexOf(itemOf(b)!.slot) || a.localeCompare(b));
   }
-  private list() { return this.area === "yard" ? this.yardList() : this.homeList(); }
+  private list(): string[] { return this.area === "land" ? LAND_TOOLS.map((t) => t.id) : this.area === "yard" ? this.yardList() : this.homeList(); }
   /** the chosen thing (the first one you have, if the chosen one ran out) */
   private chosen() {
     const l = this.list(), k = this.pick[this.area];
@@ -191,8 +216,8 @@ export class Build {
     this.choose(l[(i + dir + l.length) % l.length]!);
     const k = this.chosen()!; this.h.say(`${this.iconOf(k)} ${this.nameOf(k)}`, 1);
   }
-  private iconOf(k: string) { return this.area === "yard" ? this.h.icon(k) : itemOf(k)?.icon ?? "❔"; }
-  private nameOf(k: string) { return this.area === "yard" ? k : itemOf(k)?.name ?? k; }
+  private iconOf(k: string) { return this.area === "land" ? landTool(k)!.icon : this.area === "yard" ? this.h.icon(k) : itemOf(k)?.icon ?? "❔"; }
+  private nameOf(k: string) { return this.area === "land" ? landTool(k)!.name : this.area === "yard" ? k : itemOf(k)?.name ?? k; }
   /** the kind of house place the chosen or carried decoration goes in */
   private kindNow(): SlotKind | null {
     if (this.held?.k === "home") return itemOf(this.held.id)?.slot ?? null;
@@ -210,6 +235,7 @@ export class Build {
   private aimAt(d: number[], tapped: boolean) {
     const eye = this.h.who().eye;
     if (this.area === "home") { this.aimHome(eye, d, tapped); return; }
+    if (this.area === "land") { this.aimLand(eye, d, tapped); return; }
     const g = this.h.groundAt(eye, d, 14), yard = this.h.yard;
     if (!this.held) {
       const th = yard.under(eye, d, 12);
@@ -225,6 +251,23 @@ export class Build {
     this.cursor = { ...c, y: g[1]! };
     if (tapped) { buzz(5); this.explain(); }
   }
+  private aimLand(eye: number[], d: number[], tapped: boolean) {
+    const wy = this.h.scene.waterY, g = this.h.groundAt(eye, d, 18), s = d[1]! < -0.02 ? (wy - eye[1]!) / d[1]! : Infinity; // (out at sea: where it meets the water)
+    const p = s > 0 && s < 18 && (!g || g[1]! < wy) ? [eye[0]! + d[0]! * s, wy, eye[2]! + d[2]! * s] : g;
+    if (!p) { if (tapped) this.h.say("Tap the ground nearer you", 1.2); return; }
+    const c = cellOf(p[0]!, p[2]!), same = this.cursor && this.cursor.x === c.x && this.cursor.z === c.z;
+    if (tapped && same) { this.commit(); return; }
+    this.cursor = { ...c, y: p[1]! };
+    if (tapped) { buzz(5); const w = this.landPlan(); if (typeof w === "string") this.h.say(w, 1.6); }
+  }
+  private landPlan() { const c = this.cursor; return c && this.shaper ? this.shaper.plan(this.chosen()!, c.x, c.z, this.yaw) : "Tap the ground"; }
+  private commitLand() {
+    const w = this.landPlan(), t = landTool(this.chosen()!)!;
+    if (typeof w === "string") { this.h.say(w, 1.8); buzz([8, 30, 8]); return; }
+    if (this.run({ o: "ls", c: w }, { o: "ls", c: this.h.land!.now(w) })) { sfx("dig"); this.h.event("land"); this.h.say(`${t.icon} ${t.did}`, 0.9); }
+  }
+  /** a bigger or smaller brush */
+  private size() { if (!this.shaper) return; this.shaper.grow(); this.barKey = ""; buzz(6); this.h.say(`Brush: ${this.shaper.size} × ${this.shaper.size} m`, 0.9); }
   private aimHome(eye: number[], d: number[], tapped: boolean) {
     const kind = this.kindNow();
     if (!this.held) {
@@ -257,12 +300,14 @@ export class Build {
     if (!this.on) return [];
     if (this.held) return [{ id: "b-put", icon: "✓", label: this.area === "home" ? "Put it here" : "Put down" }, { id: "b-away", icon: "🎒", label: "Put away" }];
     const k = this.chosen();
+    if (this.area === "land") return [{ id: "b-put", icon: "✓", label: landTool(k!)!.act }, k === "slope" ? { id: "b-turn", icon: "↻", label: "Turn" } : { id: "b-size", icon: "⛶", label: `${this.shaper!.size} m wide` }];
     if (!k) return [{ id: "b-done", icon: "✓", label: "Done" }];
     return [{ id: "b-put", icon: "✓", label: this.area === "home" ? "Put up" : yardFor(k) && ["tree", "bush", "flower"].includes(yardFor(k)!.kind) ? "Plant" : "Place" }, { id: "b-turn", icon: "↻", label: "Turn" }];
   }
   press(id: string) {
     if (id === "b-put") this.commit();
     else if (id === "b-turn") this.turn();
+    else if (id === "b-size") this.size();
     else if (id === "b-away") this.putAway();
     else if (id === "b-undo") this.undo();
     else if (id === "b-done") this.exit();
@@ -280,6 +325,7 @@ export class Build {
   /** put down the chosen (or carried) thing where the ghost is */
   commit() {
     if (this.area === "home") { this.commitHome(); return; }
+    if (this.area === "land") { this.commitLand(); return; }
     const c = this.cursor; if (!c) return;
     const yard = this.h.yard;
     if (this.held?.k === "yard") {
@@ -364,6 +410,8 @@ export class Build {
     this.cancelHeld();
     const op = this.undos.pop();
     if (!op) { this.h.say("Nothing to take back", 1); return; }
+    const w = op.o === "ls" ? this.shaper!.held(op.c) : null; // (something put there since)
+    if (w) { this.undos.push(op); this.h.say(w, 1.6); return; }
     if (this.apply(op, true)) { this.h.done(op); buzz([6, 20, 6]); this.h.say("↶ Taken back", 1); }
     else this.h.say("That can't be taken back now", 1.4);
     this.lastLine = null; this.barKey = "";
@@ -384,6 +432,12 @@ export class Build {
     const yard = this.h.yard, bag = this.h.bag(), d = this.h.decor, sc = this.h.scene;
     if (!local) this.dropIfTouched(op);
     switch (op.o) {
+      case "ls": {
+        const r = Array.isArray(op.c) ? this.h.land?.apply(op.c) : null; if (!r) return false;
+        yard.settle(r); this.h.reshaped(r); this.ghostKey = "";
+        if (this.cursor) this.cursor.y = sc.heightAt(this.cursor.x, this.cursor.z);
+        return true;
+      }
       case "yp": {
         const sp = yardFor(op.i), c = cellOf(op.x, op.z); if (!sp || yard.at(c.x, c.z)) return false;
         if (local) { if ((bag[op.i] ?? 0) < 1) return false; bag[op.i]! -= 1; if (bag[op.i]! < 1) delete bag[op.i]; this.h.bagChanged(); }
@@ -471,7 +525,9 @@ export class Build {
   private drawGhost() {
     const yard = this.h.yard;
     let key = "";
-    if (this.area === "yard") {
+    if (this.area === "land") {
+      const c = this.cursor; key = c ? `l|${this.chosen()}|${c.x}|${c.z}|${this.yaw}|${this.shaper!.size}|${this.h.land!.v}|${yard.v}` : "";
+    } else if (this.area === "yard") {
       const c = this.cursor, H = this.held?.k === "yard" ? this.held.t : null, item = H ? null : this.chosen();
       const sp = H ? yardOf(H.id) : item ? yardFor(item) : null;
       if (c && sp) {
@@ -485,7 +541,8 @@ export class Build {
     if (key === this.ghostKey) return;
     this.ghostKey = key;
     const out: number[] = [];
-    if (this.area === "yard") this.yardGhost(out); else this.homeGhost(out);
+    if (this.area === "land") { if (this.cursor) this.shaper!.ghost(this.chosen()!, this.cursor.x, this.cursor.z, this.yaw, out); }
+    else if (this.area === "yard") this.yardGhost(out); else this.homeGhost(out);
     this.ghost = { mesh: new Float32Array(out), v: this.ghost.v + 1 };
   }
   private yardGhost(out: number[]) {
@@ -536,9 +593,11 @@ export class Build {
     if (right) right.insertBefore(btn, right.firstChild); else document.body.appendChild(btn);
     this.btn = btn;
     const el = document.createElement("div"); el.id = "g-build"; el.className = "g-glass";
-    el.innerHTML = "<div class='top'><button class='done' aria-label='Leave build mode'>✓ Done</button><b class='where'></b><button class='turn' aria-label='Turn'>↻</button><button class='undo' aria-label='Take back'>↶</button><button class='list' aria-label='Places as a list'>📋</button></div><div class='chips'></div><div class='tip'></div>";
+    el.innerHTML = "<div class='top'><button class='done' aria-label='Leave build mode'>✓ Done</button><b class='where'></b><button class='swap'></button><button class='size' aria-label='Brush size'>⛶</button><button class='turn' aria-label='Turn'>↻</button><button class='undo' aria-label='Take back'>↶</button><button class='list' aria-label='Places as a list'>📋</button></div><div class='chips'></div><div class='tip'></div>";
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
     el.querySelector(".done")!.addEventListener("click", (e) => { e.stopPropagation(); this.exit(); });
+    el.querySelector(".swap")!.addEventListener("click", (e) => { e.stopPropagation(); this.swap(); });
+    el.querySelector(".size")!.addEventListener("click", (e) => { e.stopPropagation(); this.size(); });
     el.querySelector(".turn")!.addEventListener("click", (e) => { e.stopPropagation(); this.turn(); });
     el.querySelector(".undo")!.addEventListener("click", (e) => { e.stopPropagation(); this.undo(); });
     el.querySelector(".list")!.addEventListener("click", (e) => { e.stopPropagation(); this.cancelHeld(); this.h.list(); });
@@ -551,6 +610,8 @@ export class Build {
       else if (e.code === "KeyR") this.turn();
       else if (e.code === "Escape") { if (this.held) this.cancelHeld(); else this.exit(); }
       else if (e.code === "Delete" || e.code === "Backspace") this.putAway();
+      else if (e.code === "KeyL") this.swap();
+      else if (e.code === "KeyK" && this.area === "land") this.size();
       else if (e.code === "BracketRight") this.cycle(1);
       else if (e.code === "BracketLeft") this.cycle(-1);
     }, { signal: this.off.signal });
@@ -558,19 +619,22 @@ export class Build {
   private refreshBar() {
     const el = this.el; if (!el || !this.on) return;
     const list = this.list(), now = this.chosen(), bag = this.h.bag(), d = this.h.decor;
-    const key = `${this.area}|${now}|${!!this.held}|${this.undos.length}|${list.map((k) => `${k}:${this.area === "yard" ? Math.floor(bag[k] ?? 0) : d.free(k)}`).join(",")}`;
+    const key = `${this.area}|${now}|${!!this.held}|${this.undos.length}|${this.shaper?.size}|${list.map((k) => `${k}:${this.area === "land" ? 0 : this.area === "yard" ? Math.floor(bag[k] ?? 0) : d.free(k)}`).join(",")}`;
     if (key === this.barKey) return;
     this.barKey = key;
-    el.classList.toggle("home", this.area === "home");
-    (el.querySelector(".where") as HTMLElement).textContent = this.area === "home" ? "🏠 Your home" : "🏝 Your island";
+    el.classList.toggle("home", this.area === "home"); el.classList.toggle("land", this.area === "land");
+    const swap = el.querySelector(".swap") as HTMLElement; swap.style.display = this.shaper && this.area !== "home" ? "" : "none";
+    swap.textContent = this.area === "land" ? "🌳 Garden" : "⛰️ Land"; swap.setAttribute("aria-label", this.area === "land" ? "Put things out" : "Shape the land");
+    (el.querySelector(".size") as HTMLElement).textContent = `⛶ ${this.shaper?.size ?? 1}`;
+    (el.querySelector(".where") as HTMLElement).textContent = this.area === "home" ? "🏠 Your home" : this.area === "land" ? "⛰️ Your land" : "🏝 Your island";
     (el.querySelector(".undo") as HTMLButtonElement).disabled = !this.undos.length;
     const chips = el.querySelector(".chips") as HTMLElement; chips.replaceChildren();
     for (const k of list) {
-      const b = document.createElement("button"), n = this.area === "yard" ? Math.floor(bag[k] ?? 0) : d.free(k);
+      const b = document.createElement("button"), n = this.area === "land" ? 1 : this.area === "yard" ? Math.floor(bag[k] ?? 0) : d.free(k);
       b.className = k === now && !this.held ? "on" : "";
-      const nm = this.nameOf(k).replace(/ sapling| bulbs| seeds/, ""), sub = this.area === "home" ? itemOf(k)!.slot : yardFor(k)!.kind === "furn" ? "garden" : yardFor(k)!.kind;
+      const nm = this.nameOf(k).replace(/ sapling| bulbs| seeds/, ""), sub = this.area === "land" ? landTool(k)!.kind : this.area === "home" ? itemOf(k)!.slot : yardFor(k)!.kind === "furn" ? "garden" : yardFor(k)!.kind;
       b.innerHTML = `<b>${this.iconOf(k)}</b><span>${nm}</span><small>${sub}</small><i>${n > 1 ? n : ""}</i>`;
-      b.setAttribute("aria-label", `${this.nameOf(k)}, ${n}`);
+      b.setAttribute("aria-label", this.area === "land" ? this.nameOf(k) : `${this.nameOf(k)}, ${n}`);
       b.addEventListener("click", (e) => { e.stopPropagation(); this.choose(k); });
       chips.appendChild(b);
     }
@@ -579,7 +643,7 @@ export class Build {
       p.textContent = this.area === "home" ? "Every decoration you own is up. Buy more at a market's 🖼️ Home tab, win them at the fairs, find them on the beaches." : "Nothing in your bag to put out. Markets sell saplings, flowers, fences, paths and benches (🧺 Shop); fruit from your trees plants too.";
       chips.appendChild(p);
     }
-    (el.querySelector(".tip") as HTMLElement).textContent = this.held ? "Tap where it goes · ✓ puts it down · 🎒 puts it away" : this.area === "home" ? "Tap a ring, then again (or ✓) · tap a decoration to move it" : "Tap the ground, then again (or ✓) · tap a thing to move it";
+    (el.querySelector(".tip") as HTMLElement).textContent = this.held ? "Tap where it goes · ✓ puts it down · 🎒 puts it away" : this.area === "land" ? landTool(now!)!.tip : this.area === "home" ? "Tap a ring, then again (or ✓) · tap a decoration to move it" : "Tap the ground, then again (or ✓) · tap a thing to move it";
     const on = chips.querySelector("button.on") as HTMLElement | null;
     on?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }
@@ -603,6 +667,8 @@ function ring(out: number[], w: { sl: Slot; x: number; y: number; z: number; yaw
   }
 }
 
+const LAND_HINT = "⛰️ Pick a tool, tap the ground to see what it does · tap again or ✓ to do it · ↶ takes it back";
+
 const CSS = `
 #g-build-btn{display:none!important}
 #g-build-btn.on{display:flex!important}
@@ -613,7 +679,9 @@ body.g-building #g-tool,body.g-building #g-tray,body.g-building #g-jobs{display:
 #g-build .top{display:flex;gap:6px;align-items:center}
 #g-build .top b{flex:1;font:700 14px system-ui,sans-serif;color:var(--g-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #g-build .top button{height:38px;min-width:42px;border-radius:12px;background:rgba(255,255,255,.1);color:var(--g-text);font:700 18px system-ui,sans-serif;padding:0 10px;border:0;touch-action:manipulation}
-#g-build:not(.home) .top .list{display:none}
+#g-build:not(.home) .top .list,#g-build:not(.land) .top .size,#g-build.land .top .turn{display:none}
+#g-build .top .swap{font-size:13px;background:#5a7f3a;color:#fff;white-space:nowrap}
+#g-build .top .size{font-size:14px}
 #g-build .top .done{background:#2b7186;font-size:14px;color:#fff}
 #g-build .top button:disabled{opacity:.35}
 #g-build .top button:active{transform:scale(.94)}
@@ -635,7 +703,7 @@ body.g-building #g-tool,body.g-building #g-tray,body.g-building #g-jobs{display:
 #g-build .top b,#g-build .tip,#g-build .chips button small{display:none}
 #g-build .top .done{order:-1;height:54px;padding:0 9px}
 #g-build .chips{order:0;flex:1;min-width:0}
-#g-build .top .turn,#g-build .top .undo,#g-build .top .list{order:1;height:54px}
+#g-build .top .turn,#g-build .top .undo,#g-build .top .list,#g-build .top .size,#g-build .top .swap{order:1;height:54px}
 #g-build .chips button{height:54px;width:58px}
 #g-build .chips button b{font-size:22px}
 }
