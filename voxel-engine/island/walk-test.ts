@@ -10,7 +10,7 @@ import { islandScene, woodScene, ridgeScene, bayScene, sectionAt, SECTIONS } fro
 import { skerryScene } from "./chain/skerry";
 import { highfieldScene } from "./chain/highfield";
 import { vinaraScene } from "./chain/vinara";
-import { homeScene, HOME_LAYOUT } from "./chain/home";
+import { homeScene, HOME_LAYOUT, GROUNDS } from "./chain/home";
 import { Property } from "../game/property";
 import { Estate, STORE_NAME } from "../game/estate";
 import { Stores } from "../game/storage";
@@ -81,6 +81,7 @@ for (const th of w.things) {
 if (process.argv.includes("home")) {
   useScene(homeScene);
   const w = new World(homeScene.floor ?? 0.2), L = HOME_LAYOUT, at0 = { x: 0, z: 0, yaw: 0 };
+  GROUNDS.settle(); // (everything put out where the island first had it)
   for (const deeds of [["cottage"], ["cottage", "farmhouse"], ["cottage", "farmhouse", "estate"]]) {
     const pr = new Property(homeScene, L.home!, at0, { rack: at0, compost: at0 }); pr.estate = new Estate(homeScene, L.estate!);
     for (const d of deeds) pr.owned.add(d);

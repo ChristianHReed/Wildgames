@@ -16,6 +16,9 @@
  * garden plots (game/garden.ts), the extra kitchen spots real stations (game/kitchen.ts), the moored boats real boats
  * that rock on the swell (islanders' boats: you can walk their decks but not take the helm).
  *
+ * The kitchen wing is part of the house, on its foundation. The rest are pieces: you put them where you like in build mode, and
+ * move them (game/grounds.ts). A step you buy adds its pieces to build mode's strip; nothing of them is there until placed.
+ *
  * The plan of where it all goes is the island's (island/chain/home.ts `ESTATE`). The kitchen is built in the house's
  * frame on its -x side and assumes the house faces +z (yaw 0), as it does on the home isle.
  */
@@ -31,12 +34,16 @@ import type { Crop } from "./kit";
 import type { Station } from "./items";
 import type { BoatSpec } from "./boat";
 import { dockLevel } from "./fleet";
+import type { Grounds } from "./grounds";
 
 type RGB = readonly [number, number, number];
 type B = [number, number, number, number, number, number];
 export type Spot = { x: number; z: number; yaw: number };
 
 export type EstatePlan = {
+  /** where each piece stands: the plots ("plot0".."plot4"), the stores (by kind) and the dock can be moved, or not be placed yet.
+   * The places below are where the island has them (game/grounds.ts `Piece.at`) */
+  grounds: Grounds;
   /** the house's -x wall at the cottage's size (x), and the house's middle (z): the kitchen wing is built onto it */
   kitchen: { x: number; z: number };
   /** the garden plots: the first (level 1), the second (the "beds" deed) and those each level adds */
@@ -437,6 +444,12 @@ export function dock(level: number, d: EstatePlan["dock"], stone: boolean) {
   return { t, walls };
 }
 
+/** a rectangle moved to lie round (0, 0); triangles moved by (-x, -z) */
+const middled = (r: Rect): Rect => { const w = (r.x1 - r.x0) / 2, d = (r.z1 - r.z0) / 2; return { x0: -w, z0: -d, x1: w, z1: d }; };
+const aside = (a: number[], x: number, z: number) => { const o = a.slice(); for (let i = 0; i < o.length; i += 6) { o[i]! -= x; o[i + 2]! -= z; } return o; };
+/** what each store building adds to the home stores (items) */
+const HOLD = { shed: 120, granary: 120, cannery: 240 } as const;
+
 export class Estate {
   /** chimney tops smoking (world), the roofed parts of the kitchen (to keep you dry) */
   private smokes: [number, number, number][] = [];
@@ -465,13 +478,14 @@ export class Estate {
       put(m.tris, s.x, y, s.z, s.yaw, out);
       if (s.at === "oven") boxes.push(...placeBoxes([[-0.92, 0, -0.92, 0.92, 1.3, 0.92]], s.x, y, s.z, s.yaw));
     }
-    // fences round the garden plots you have
-    for (const p of P.plots) if (p.level <= level && (!p.deed || owned.has(p.deed))) {
-      const f = fence(p.r), y = g((p.r.x0 + p.r.x1) / 2, (p.r.z0 + p.r.z1) / 2);
-      put(f.t.a, 0, y, 0, 0, out); boxes.push(...placeBoxes(f.walls, 0, y, 0, 0));
+    // fences round the garden plots you have placed
+    for (const p of this.plots(owned)) {
+      const at = P.grounds.of(`plot${p.order}`); if (!at) continue;
+      const f = fence(middled(p.r)), y = g(at[0], at[1]);
+      put(f.t.a, at[0], y, at[1], at[2], out); boxes.push(...placeBoxes(f.walls, at[0], y, at[1], at[2]));
     }
     // the store shed, the granary, the cannery
-    for (const s of P.stores) if (s.level <= level) {
+    for (const s of this.stores()) {
       const y = g(s.at.x, s.at.z);
       const b = s.kind === "shed" ? shed() : storehouse(s.kind), at = { x: s.at.x, y, z: s.at.z, yaw: s.at.yaw };
       put(b.t.a, at.x, y, at.z, at.yaw, out); boxes.push(...placeBoxes(b.walls, at.x, y, at.z, at.yaw));
@@ -479,8 +493,23 @@ export class Estate {
       const top = "chimney" in b ? b.chimney as [number, number, number] | null : null;
       if (top) { const c = Math.cos(s.at.yaw), sn = Math.sin(s.at.yaw), [lx, ly, lz] = top; this.smokes.push([s.at.x + lx * c + lz * sn, y + ly, s.at.z - lx * sn + lz * c]); }
     }
-    const d = dock(dockLevel(owned), P.dock, level >= 4); for (let i = 0; i < d.t.a.length; i += 6) out.push(d.t.a[i]!, d.t.a[i + 1]!, d.t.a[i + 2]!, d.t.a[i + 3]!, d.t.a[i + 4]!, d.t.a[i + 5]!, 41);
-    boxes.push(...d.walls); this.dockWalls = d.walls;
+    const d = dock(dockLevel(owned), P.dock, level >= 4), to = P.grounds.of("dock")!, [ax, az] = P.grounds.piece("dock")!.at;
+    put(aside(d.t.a, ax, az), to[0], 0, to[1], to[2], out);
+    this.dockWalls = placeBoxes(d.walls.map(([x0, y0, z0, x1, y1, z1]) => [x0 - ax, y0, z0 - az, x1 - ax, y1, z1 - az]), to[0], 0, to[1], to[2]); boxes.push(...this.dockWalls);
+  }
+  /** the store buildings that stand, and where */
+  private stores() { return this.plan.stores.flatMap((s) => { const at = s.level <= this.level ? this.plan.grounds.of(s.kind) : null; return at ? [{ ...s, at: { x: at[0], z: at[1], yaw: at[2] } }] : []; }); }
+  /** how much the stores that stand hold together */
+  get cap() { return this.stores().reduce((n, s) => n + HOLD[s.kind], 0); }
+  /** a piece's model in its own frame (6 floats a vertex), for build mode's ghost */
+  model(id: string, owned: ReadonlySet<string>): number[] {
+    const p = /^plot(\d)$/.exec(id), level = estateLevel(owned);
+    if (p) return fence(middled(this.plan.plots[+p[1]!]!.r)).t.a;
+    if (id === "shed") return shed().t.a;
+    if (id === "granary" || id === "cannery") return storehouse(id).t.a;
+    if (id !== "dock") return [];
+    const [ax, az] = this.plan.grounds.piece("dock")!.at;
+    return aside(dock(dockLevel(owned), { ...this.plan.dock, x0: ax }, level >= 4).t.a, ax, az);
   }
   /** the garden plots this level has (in a fixed order, so the garden's save lines up) */
   plots(owned: ReadonlySet<string>) { const level = estateLevel(owned); return this.plan.plots.map((p, i) => ({ ...p, order: i })).filter((p) => p.level <= level && (!p.deed || owned.has(p.deed))); }
@@ -489,15 +518,15 @@ export class Estate {
   /** the islanders' boats moored at your dock at this level */
   boats(owned: ReadonlySet<string>): (BoatSpec & { key: string })[] {
     const level = estateLevel(owned);
-    return this.plan.boats.filter((b) => b.level <= level).map((b, i) => ({
-      key: `estate-${b.cls}-${i}`, x: b.at.x, z: b.at.z, yaw: b.at.yaw, paint: hex(b.paint), seed: 71 + i * 3,
+    return this.plan.boats.filter((b) => b.level <= level).map((b, i) => ({ b, i, at: this.plan.grounds.carry("dock", b.at.x, b.at.z)! })).map(({ b, i, at }) => ({
+      key: `estate-${b.cls}-${i}`, x: at[0], z: at[1], yaw: b.at.yaw + at[2], paint: hex(b.paint), seed: 71 + i * 3,
       rig: b.cls === "skiff" ? "oars" : b.cls === "smack" ? "dinghy" : "sail", scale: b.cls === "skiff" ? 0.92 : b.cls === "smack" ? 1.05 : 1.7,
       decked: b.cls === "cog", crates: b.cls === "cog" ? 4 : 0, owned: false,
     }));
   }
   /** the store building you are in at (x, z), if any */
   storeAt(x: number, z: number) {
-    for (const s of this.plan.stores) if (s.level <= this.level) {
+    for (const s of this.stores()) {
       const c = Math.cos(s.at.yaw), sn = Math.sin(s.at.yaw), dx = x - s.at.x, dz = z - s.at.z, [hx, hz] = FLOOR[s.kind] as readonly [number, number];
       if (Math.abs(dx * c - dz * sn) < hx && Math.abs(dx * sn + dz * c) < hz) return s.kind;
     }
@@ -505,7 +534,7 @@ export class Estate {
   }
   /** where the store's shelves stand (in the shed), once there is one */
   get shelf() {
-    const s = this.plan.stores.find((o) => o.kind === "shed" && o.level <= this.level); if (!s) return null;
+    const s = this.stores().find((o) => o.kind === "shed"); if (!s) return null;
     const c = Math.cos(s.at.yaw), sn = Math.sin(s.at.yaw);
     return { x: s.at.x + SHELF.x * c + SHELF.z * sn, y: this.scene.heightAt(s.at.x, s.at.z) + SHELF.y, z: s.at.z - SHELF.x * sn + SHELF.z * c, yaw: s.at.yaw };
   }

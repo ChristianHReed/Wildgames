@@ -13,8 +13,7 @@
  * stored: outer corners of terraces, ponds and paint are rounded, banks slope into water so you can wade in and out,
  * and low land you add runs down into the sea as a beach.
  *
- * Some ground never changes (`Plan.locked`: the house, its plots and stores as they grow, the dock and its water, the
- * tracks). A change is a list of whole cells as they are afterwards (`Patch`), so taking it back, saving it and
+ * Some ground never changes (`Plan.locked`: the house's foundation); what stands on the rest is moved first (game/grounds.ts). A change is a list of whole cells as they are afterwards (`Patch`), so taking it back, saving it and
  * telling friends online are all the same thing, and doing one twice does no harm.
  */
 type RGB = readonly [number, number, number];
@@ -325,6 +324,8 @@ export class Land {
     if (this.trial(out, () => this.spills(out))) return tool === "water" ? "The water would run out here: try a flatter spot" : "The water beside it would run out: dig water here too";
     return out;
   }
+  /** would water run out with a change made? */
+  leaks(p: Patch) { return p.length > 0 && this.trial(p, () => this.spills(p)); }
   /** the ground as it would be with a change made: `f` reads it, then it is put back */
   preview<T>(p: Patch, f: () => T) { return this.trial(p, f); }
 

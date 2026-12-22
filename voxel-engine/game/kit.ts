@@ -13,15 +13,16 @@
  *   🪏 Hoe            turn a patch of open ground into soil to plant in, anywhere on any island
  *   🦀 Crab pots      drop one in the water from a quay, a beach or a boat; come back later and haul it up
  *   🌾 Scythe         Highfield's: a wide sweep that reaps whole rows and mows a field of wheat
- *   🌳 Spade          on your home isle: plant trees, bushes and flowers, set out fences, paths and furniture, dig
- *                     them up again (game/yard.ts); the chip beside the slot picks what to put down
+ *   🌳 Spade          on your home isle: digs up what you tap, whole: trees, rocks, bushes, fences (they wait in build mode's
+ *                     strip or your bag, to be put out anywhere); on open ground it opens build mode (game/build.ts)
+ *   🪓 Axe            on your home isle: three blows fell a tree, for its wood; it is gone for good
  *
- * You start with the first four and the spade. The rest are sold at the islands' markets (each island its own: see `TOOLS[].isle`
+ * You start with the first four, the spade and the axe. The rest are sold at the islands' markets (each island its own: see `TOOLS[].isle`
  * and game/progress.ts, where they are steps on the upgrade path).
  */
 import type { ToolKind } from "../farm/tools";
 
-export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade";
+export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe";
 
 /** the islands of the chain, by id, as people call them */
 export const ISLE_NAME: Record<string, string> = { home: "your home isle", porto: "Carthage town", "porto-wood": "Pinewood Hill", "porto-ridge": "Windmill Ridge", "porto-bay": "White Bay", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara", cay: "Turtle Cay", wreck: "Wreck Rock", ember: "Ember Rock", seals: "Seal Skerries" };
@@ -42,7 +43,8 @@ export const TOOLS: ToolSpec[] = [
   { id: "rod", name: "Fishing rod", icon: "🎣", kind: "rod", price: 0, use: "Tap the water to cast there" },
   { id: "trowel", name: "Trowel", icon: "🌱", kind: "trowel", price: 0, use: "Tap empty soil to plant a seed" },
   { id: "sickle", name: "Sickle", icon: "🌙", kind: "sickle", price: 0, use: "Reap ripe plants and wheat in front of you" },
-  { id: "spade", name: "Spade", icon: "🌳", kind: "spade", price: 0, use: "Plant trees and flowers, lay paths and fences at home" },
+  { id: "spade", name: "Spade", icon: "🌳", kind: "spade", price: 0, use: "At home: dig up trees and rocks whole, to put them elsewhere" },
+  { id: "axe", name: "Axe", icon: "🪓", kind: "axe", price: 0, use: "At home: fell a tree in three blows, for its wood" },
   { id: "can", name: "Watering can", icon: "🚿", kind: "can", price: 20, isle: "porto", use: "Water plants: they grow 3× as fast" },
   { id: "hoe", name: "Hoe", icon: "🪏", kind: "hoe", price: 35, isle: "porto", use: "Turn open ground into soil to plant in" },
   { id: "pots", name: "Crab pots", icon: "🦀", kind: "pots", price: 40, isle: "skerry", use: "Drop in the water, haul up crabs later" },
