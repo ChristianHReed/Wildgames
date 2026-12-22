@@ -39,7 +39,7 @@ const QUAY: Rect = { x0: -13, z0: 54.6, x1: 13, z1: 60.6 };
 const BOATHOUSE: Layout["boathouse"] = { x: 2.94, y: QUAY_Y - 0.05, z: 63.3, yaw: Math.PI / 2, piles: true, slip: { x: 8.05, z: 63.4, yaw: -Math.PI / 2 } };
 const FERRY: Layout["ferry"] = {
   stand: { x: -4.6, y: QUAY_Y, z: 58.1, yaw: 0 }, boat: { x: -4, z: QUAY.z1 + 1.75, yaw: 0 }, land: [-4, QUAY_Y, QUAY.z1 - 0.7],
-  out: [[-4.5, 66.5], [-3.5, 72], [-1.2, 78], [-1, 86], [-1, 98], [-2, 116]],
+  out: [[-5.5, 66.5], [-4.8, 72], [-2.2, 79], [-1, 86], [-1, 98], [-2, 116]],
 };
 
 function coastR(a: number) { const c = Math.cos(a), s = Math.sin(a); return 74 + 7 * noise(c * 1.4 + 3, s * 1.4 + 3, 501); }
