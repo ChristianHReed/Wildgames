@@ -1,7 +1,7 @@
 /**
  * Fittings: the moving and glowing bits of a building. A part can carry them (Part.fit) in its own space; the
  * World turns them into the world where each copy of the part stands.
- *  - Doors: a leaf on hinges that opens and closes with a tap. It is not baked into the building's mesh: the
+ *  - Doors: a leaf on hinges that opens and closes with an action button (game/game.ts). It is not baked into the building's mesh: the
  *    viewer draws all doors as one small mesh that is made again only while one swings. While a door is shut
  *    its cells on the world grid are solid (occupancy 3, like any smooth thing), so you can't walk through it;
  *    while it is open they are empty again.
@@ -129,7 +129,7 @@ export function hangingLamp(t: Tris, x: number, y: number, z: number, top: numbe
   t.box(x - 0.12, y - 0.18, z - 0.12, x + 0.12, y - 0.14, z + 0.12, iron);
 }
 
-/** the leaf's corner points now (for picking): hinge + x·along + y·up + z·through */
+/** the leaf's axes now: hinge + x·along + y·up + z·through */
 export function leafAxes(d: Door) {
   const q = d.t * d.t * (3 - 2 * d.t) * OPEN, c = Math.cos(q), s = Math.sin(q);
   const along = [c * d.a[0]! + s * d.n[0]!, 0, c * d.a[2]! + s * d.n[2]!];
@@ -152,22 +152,4 @@ export function doorsMesh(doors: Door[]) {
     }
   }
   return f;
-}
-
-/** where a ray first meets a door's leaf (as a box), or Infinity */
-export function rayDoor(d: Door, o: number[], dir: number[]) {
-  const { along, thru } = leafAxes(d), up = [0, 1, 0];
-  // the leaf's box: centre and half sizes along its three axes
-  const c = [0, 1, 2].map((k) => d.p[k]! + along[k]! * d.w / 2 + up[k]! * d.h / 2 + thru[k]! * TH / 2);
-  const ax = [along, up, thru], hs = [d.w / 2, d.h / 2, TH / 2 + 0.05];
-  let t0 = 0, t1 = Infinity;
-  for (let k = 0; k < 3; k++) {
-    const a = ax[k]!, e = a[0]! * (c[0]! - o[0]!) + a[1]! * (c[1]! - o[1]!) + a[2]! * (c[2]! - o[2]!), f = a[0]! * dir[0]! + a[1]! * dir[1]! + a[2]! * dir[2]!;
-    if (Math.abs(f) < 1e-9) { if (Math.abs(e) > hs[k]!) return Infinity; continue; }
-    let ta = (e + hs[k]!) / f, tb = (e - hs[k]!) / f;
-    if (ta > tb) [ta, tb] = [tb, ta];
-    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
-    if (t0 > t1) return Infinity;
-  }
-  return t0;
 }

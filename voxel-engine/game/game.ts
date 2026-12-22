@@ -123,7 +123,8 @@ class CozyGame implements Game {
   /** firelight, lanterns, fireflies and the glowing sea (game/nightlife.ts) */
   private nightLife: NightLife;
   private wind: Wind = { x: -1, z: 0, k: 0.8 };
-  private ironsT = 0;
+  /** seconds till the next word about the sails, and whether going upwind was explained (once is enough: the compass says it too) */
+  private sailT = 0; private upwindSaid = false;
   private fishing: Fishing;
   private hud = new Hud();
   /** the compass, the rigging buttons and the chart (game/helm.ts) */
@@ -641,6 +642,7 @@ class CozyGame implements Game {
     this.garden.update(t);
     if (this.garden.v !== this.layers[L_GARDEN]!.v) this.layers[L_GARDEN] = { mesh: this.garden.mesh, v: this.garden.v };
     this.buildStep(dt);
+    this.hangDoor();
     this.yard.update(t);
     if (this.yard.v !== this.layers[L_YARD]!.v) this.layers[L_YARD] = { mesh: this.yard.mesh, v: this.yard.v };
     this.fishing.update(dt, t, (k, n) => { give(bag, k, n); this.h.showInventory(); });
@@ -687,7 +689,7 @@ class CozyGame implements Game {
     }
     const short = this.seated && b === this.ship && b.crew < (classOf(b.spec.id)?.crew ?? 0);
     if (this.seated) {
-      if (short && (inp.fwd > 0.2) && this.ironsT <= 0) { this.ironsT = 4; this.hud.say(`She needs ${classOf(b.spec.id)!.crew} hands to sail: hire them at the market`, 2.4); }
+      if (short && (inp.fwd > 0.2) && this.sailT <= 0) { this.sailT = 4; this.hud.say(`She needs ${classOf(b.spec.id)!.crew} hands to sail: hire them at the market`, 2.4); }
       const turn = this.fishing.busy || short ? b.drive(dt, short ? -1 : 0, short ? inp.right : 0, this.shore, t, this.wind, this.boats) : b.drive(dt, inp.fwd, inp.right, this.shore, t, this.wind, this.boats);
       if (b.knocked()) buzz(25);
       const e = b.eye;
@@ -700,9 +702,9 @@ class CozyGame implements Game {
       p.yaw += turn; p.x = e[0]!; p.z = e[2]!; p.y = e[1]! - 1.6; p.vy = 0;
       moved = true;
       if (b.sails) {
-        this.ironsT -= dt;
-        if (b.irons && b.set > 0.4 && this.ironsT <= 0) { this.ironsT = 6; this.hud.say("In irons: steer off the wind ↩︎", 1.8); }
-        if (b.over > 0.5 && this.ironsT <= 0) { this.ironsT = 8; this.hud.say("⚠️ Too much sail for this wind: reef!", 2); buzz([20, 30, 20]); }
+        this.sailT -= dt;
+        if (b.upwind && !this.upwindSaid && b.set > 0.4 && this.sailT <= 0) { this.sailT = 6; this.upwindSaid = true; this.hud.say("Into the wind: slow going. Steer off it to go faster", 2.4); }
+        if (b.over > 0.5 && this.sailT <= 0) { this.sailT = 8; this.hud.say("⚠️ Too much sail for this wind: reef!", 2); buzz([20, 30, 20]); }
       }
     } else {
       if (this.hud.holding === "push") {
@@ -794,7 +796,7 @@ class CozyGame implements Game {
       afloat: true, helm: this.seated && b === this.boat && !this.fishing.busy && !!b.spec.owned, heading: this.heading(b), speed: b.speed,
       windTo: bearing(w.x, w.z), windK: w.k, sea: this.seaPos(),
       sails: b.sails, setStep: b.setStep, setName: SET_NAME[b.setStep]!, anchored: b.anchored, weighing: b.weighing, handMap: !b.places.chart,
-      trim: b.trim, ideal: b.ideal, trimRange: b.trimRange, hint: b.trimHint, over: b.over, irons: b.irons, handsTrim: b.handsTrim,
+      trim: b.trim, ideal: b.ideal, trimRange: b.trimRange, hint: b.trimHint, over: b.over, upwind: b.upwind, handsTrim: b.handsTrim,
     };
   }
   /** the top of what you can stand on at (x, z) below `under` (the world, the house and estate, the stores: not the
@@ -1008,8 +1010,43 @@ class CozyGame implements Game {
   /** the camera stops short of your house's walls (drawn by the game, so not in the world it looks through) */
   rayHit(o: readonly number[], d: readonly number[], len: number) { return this.property?.rayHit(o, d, len) ?? null; }
 
+  /** the house whose door hangs in the world, and which world (it is hung again when either is made again) */
+  private hungFor: { w: unknown; v: number } | null = null;
+  private hangDoor() {
+    const pr = this.property, w = this.h.world;
+    if (!pr || (this.hungFor?.w === w && this.hungFor.v === pr.v)) return;
+    this.hungFor = { w, v: pr.v };
+    w.hang(pr.doors, { x: pr.at.x, y: pr.baseY, z: pr.at.z, yaw: pr.at.yaw });
+  }
+  /** the way through here: a door to open or shut, or a decked ship's companion ladder (its own button: Hud.way) */
+  private wayHere(): Action | null {
+    const p = this.who;
+    if (this.h.mode() !== "walk" || this.h.riding() || this.build.on || this.seated || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.helm.mapMode) return null;
+    const deck = this.decks.under(p);
+    if (deck) {
+      const hs = deck.places.hatch;
+      if (!hs) return null;
+      if (deck.below(p.y - deck.y)) return { id: "above", icon: "🪜", label: "Go on deck" };
+      const [hx, , hz] = deck.fromLocal(hs.x, hs.y, hs.z); // (her deck's own height, not the feet's: they rise and fall with her pitch)
+      return Math.hypot(hx - p.x, hz - p.z) < 2.9 && Math.abs(p.y - (deck.y + hs.y)) < 0.6 ? { id: "below", icon: "🪜", label: "Go below" } : null;
+    }
+    const d = p.swimming ? null : this.h.world.doorNear(p.x, p.y, p.z, p.yaw);
+    return d && { id: "door", icon: "🚪", label: d.open ? "Close door" : "Open door" };
+  }
+  /** a controller's button for it */
+  way() { return this.hud.pressWay(); }
+  /** open the door here, or shut it (not on someone standing in it) */
+  private useDoor() {
+    const p = this.who, w = this.h.world, d = w.doorNear(p.x, p.y, p.z, p.yaw);
+    if (!d) return;
+    if (d.open && [p, ...(this.h.others?.() ?? []), ...this.netCarriers.values()].some((o) => w.inDoorway(d, o.x, o.y, o.z))) { this.hud.say("Step out of the doorway to close it", 1.6); return; }
+    w.toggleDoor(d); buzz(10); sfx("knock", { vol: 0.4 });
+    this.net.told?.("door", p.eye, p.dir, null, JSON.stringify({ i: w.doors.indexOf(d), open: d.open }), { x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+  }
+
   /** the actions for where you are, best first */
   private scan() {
+    this.hud.way(this.wayHere());
     const p = this.who, list: Action[] = [], b = this.boat, f = this.fishing, r = this.boats[0]!;
     if (this.h.mode() !== "walk") { this.hud.actions([]); return; }
     if (this.build.on) { this.hud.actions(this.build.actions()); return; }
@@ -1058,12 +1095,9 @@ class CozyGame implements Game {
     if (fh?.dancing && fair && !deck && Math.hypot(fair.x - p.x, fair.z - p.z) < fair.r + 3) list.unshift({ id: "dance", icon: "💃", label: "Join the dance" });
     const hm = this.layout.home, inside = !!this.property && !deck && this.property.inside(p.x, p.z);
     if (this.bedNear()) list.push({ id: "sleep", icon: "🛏️", label: this.wx.hour >= 19 || this.wx.hour < SUNRISE ? "Sleep till morning" : "Take a nap" });
-    if (deck && !f.busy) { // aboard a decked ship: the chart table, the companion ladder down to the hold and back up
-      const ct = deck.places.chart, below = deck.below(p.y - deck.y);
+    if (deck && !f.busy) { // aboard a decked ship: the chart table (the companion ladder has its own button: wayHere)
+      const ct = deck.places.chart;
       if (ct) { const [cx, cy, cz] = deck.fromLocal(ct.x, ct.y, ct.z); if (Math.hypot(cx - p.x, cz - p.z) < 1.5 && Math.abs(p.footY - cy) < 0.8) list.unshift({ id: "chart", icon: "🧭", label: "Chart table" }); }
-      const hs = deck.places.hatch;
-      if (hs && !below) { const [hx, , hz] = deck.fromLocal(hs.x, hs.y, hs.z); if (Math.hypot(hx - p.x, hz - p.z) < 2.9 && Math.abs(p.footY - (deck.y + hs.y)) < 0.6) list.push({ id: "below", icon: "🪜", label: "Go below" }); }
-      if (hs && below) list.push({ id: "above", icon: "🪜", label: "Go on deck" });
     }
     const wb = this.layout.isle === "porto" ? this.layout.berth : undefined;
     if (wb && !deck && Math.hypot(wb.x - p.x, wb.z - p.z) < 9) list.push({ id: "wright", icon: "🎨", label: "Shipwright" });
@@ -1203,6 +1237,7 @@ class CozyGame implements Game {
       else if (c) this.hud.say(where === "deck" ? "No room left on deck" : "The hold is full", 1.4);
     }
     else if (id === "chart") { const d = this.decks.under(p); if (d) this.chartTable(d); }
+    else if (id === "door") this.useDoor();
     else if (id === "below" || id === "above") { const d = this.decks.under(p); if (d) this.companion(d, id === "below"); }
     else if (id === "wright") {
       const sh = this.ship, berth = this.layout.berth, near = sh && berth && Math.hypot(sh.x - berth.x, sh.z - berth.z) < 40;
@@ -2394,6 +2429,10 @@ class CozyGame implements Game {
       b.cargoChanged();
     },
     tap: (p, dir, tool, seed, yard) => {
+      if (tool === "door") { // (a friend opened or shut a door)
+        try { const o = JSON.parse(yard ?? "null"), w = this.h.world, d = w.doors[o?.i]; if (d && d.open !== !!o.open) w.toggleDoor(d); } catch { /* not ours */ }
+        return;
+      }
       if (tool === "build") { // (a friend's change in build mode: the op itself, done here to the world only)
         try { const op = JSON.parse(yard ?? "null") as BuildOp | null; if (op && typeof op.o === "string") this.build.apply(op, false); } catch { /* not ours */ }
         return;

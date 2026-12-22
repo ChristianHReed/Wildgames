@@ -93,6 +93,10 @@ html body.g-on #g-jobs{top:calc(56px + var(--st) + var(--tut));display:flex;gap:
 #g-act2{bottom:calc(184px + var(--sb));width:70px;height:70px;right:calc(112px + var(--sr));font-size:11px}#g-act2 b{font-size:24px}
 body.g-on #jump{right:calc(18px + var(--sr));background:var(--g-glass);color:var(--g-text);border:1px solid var(--g-edge);box-shadow:var(--g-shadow)}
 body.g-on #ride{right:calc(18px + var(--sr))}
+/* the door or the ship's ladder here: its own button, over the big one */
+#g-way{bottom:calc(272px + var(--sb));width:74px;height:74px;right:calc(20px + var(--sr));font-size:11px;background:rgba(122,84,42,.92)}#g-way b{font-size:25px}
+#g-way.held,#g-way:active{background:rgba(158,112,60,.96)}
+body:not(.touchy) #g-way{bottom:calc(126px + var(--sb))}
 body:not(.touchy) #g-act{bottom:calc(30px + var(--sb))}
 body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
 /* a short landscape phone: the buttons sit lower and closer */
@@ -100,6 +104,7 @@ body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
   body.touchy #g-act{bottom:calc(104px + var(--sb));width:76px;height:76px}
   body.touchy #g-act2{bottom:calc(110px + var(--sb));right:calc(100px + var(--sr))}
   body.g-on #jump{bottom:calc(20px + var(--sb))!important;width:64px;height:64px}
+  body.touchy #g-way{bottom:calc(188px + var(--sb));right:calc(20px + var(--sr));width:64px;height:64px}
   #g-panel{max-height:calc(100vh - 70px)!important}
 }
 body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
@@ -300,12 +305,15 @@ export class Hud {
       });
       b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up);
     }
+    const way = mk("g-way", "button"); way.className = "g-btn";
+    way.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); this.pressWay(); });
     const c = mk("g-circle", "div", "<div class='t'></div><div class='r'></div><div class='w'></div>");
     c.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); this.answer(); });
     const p = mk("g-panel");
     p.addEventListener("pointerdown", (e) => e.stopPropagation());
     const signal = this.off.signal;
     addEventListener("keydown", (e) => {
+      if (e.code === "KeyO" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target as HTMLElement)?.closest?.("input,textarea")) { this.pressWay(); return; }
       if (e.code !== "Enter" && e.code !== "KeyG" && e.code !== "KeyE") return;
       if (this.circleDone) { this.answer(); return; }
       if (this.acts[0]) { this.pressed = this.acts[0].id; if (this.acts[0].hold) this.holding = this.acts[0].id; }
@@ -379,6 +387,16 @@ export class Hud {
       else if (this.holding === was?.id) this.holding = null;
     }
   }
+  private wayAct: Action | null = null;
+  /** the button for the door or the ship's ladder here (null: none); it never takes an action button's place */
+  way(a: Action | null) {
+    if (a?.id === this.wayAct?.id && a?.label === this.wayAct?.label) return;
+    this.wayAct = a;
+    const b = this.el["g-way"]!; b.classList.toggle("on", !!a);
+    if (a) b.innerHTML = `<b>${a.icon}</b>${a.label}`;
+  }
+  /** press it: false when there is none */
+  pressWay() { if (!this.wayAct) return false; this.pressed = this.wayAct.id; return true; }
   take() { const p = this.pressed; this.pressed = null; return p; }
 
   hunger(v: number) {
