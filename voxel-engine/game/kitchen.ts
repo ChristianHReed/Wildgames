@@ -63,7 +63,7 @@ export class Kitchen {
   }
   /** what is cooking, by island (localStorage "cozy-island-kitchen-1:<isle>"): it carries on after a reload */
   save(isle: string) {
-    try { localStorage.setItem(`cozy-island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, seat: j.seat })))); } catch { /* private mode */ }
+    try { localStorage.setItem(`cozy-island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, seat: j.seat, n: j.r.n, secs: j.r.secs })))); } catch { /* private mode */ }
   }
   /** (call once the bought stations are in `spots`) */
   load(isle: string) {
@@ -71,7 +71,8 @@ export class Kitchen {
       const s = JSON.parse(localStorage.getItem(`cozy-island-kitchen-1:${isle}`) ?? "null");
       if (!Array.isArray(s)) return;
       for (const e of s) {
-        const r = recipeOf(String(e.out), String(e.at)), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));
+        const r0 = recipeOf(String(e.out), String(e.at)), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));
+        const r = r0 && { ...r0, n: +e.n > 0 ? +e.n : r0.n, secs: +e.secs > 0 ? +e.secs : r0.secs }; // (a batch in the compost heap: as many as went in)
         if (r && spot) this.jobs.push({ r, t: Math.min(r.secs, Math.max(0, +e.t || 0)), spot, ...(typeof e.seat === "number" ? { seat: e.seat } : {}) });
       }
     } catch { /* nothing cooking */ }

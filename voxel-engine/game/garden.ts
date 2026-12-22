@@ -7,7 +7,7 @@
  *
  *  - A plant grows only while it lives (game time: `now` is the game's clock, kept in the save, so growth goes on
  *    across reloads and while you are on another island). Watered soil (dark, for a few minutes after the can) grows
- *    it 3× as fast as dry soil; a seed planted with compost grows twice as fast again.
+ *    it 3× as fast as dry soil; a plant with compost (sown with it, or fed later) grows twice as fast again.
  *  - Ripe: tomatoes go green → orange → red, basil fills out, onions swell, wheat turns gold. Pick by hand (one
  *    plant) or reap with the sickle or the scythe (everything ripe in reach).
  *  - Tomatoes and basil keep cropping: picked, they grow back from half way. Onions and wheat are pulled up: the
@@ -31,7 +31,7 @@ export type Plant = {
   g: number;
   /** watered until this time (game clock) */
   wet: number;
-  /** planted with compost: grows twice as fast */
+  /** has had compost (sown with it, or fed): grows twice as fast */
   fed: boolean;
   /** a patch dug with the hoe (not a bed's row) */
   dug?: boolean;
@@ -213,6 +213,21 @@ export class Garden {
     p.crop = crop; p.g = 0.02; p.fed = fed; this.dirty = true;
     return true;
   }
+  /** compost for a plant that is still growing and has had none */
+  feed(p: Plant) {
+    if (!this.hungry(p)) return false;
+    p.fed = true; this.dirty = true;
+    return true;
+  }
+  private hungry(p: Plant) { return !!p.crop && p.g < 1 && !p.fed; }
+  /** the nearest plant that compost would help, within reach of (x, z) */
+  hungryNear(x: number, z: number, reach = 1.3) {
+    let best: Plant | null = null, bd = reach;
+    for (const p of this.plants) { const d = Math.hypot(p.x - x, p.z - z); if (this.hungry(p) && d < bd) { bd = d; best = p; } }
+    return best;
+  }
+  /** the spot at (x, z) */
+  spotAt(x: number, z: number) { return this.plants.find((p) => Math.hypot(p.x - x, p.z - z) < 0.12) ?? null; }
   /** water every spot within r of (x, z); how many took it */
   water(x: number, z: number, now: number, r = 0.95) {
     let n = 0;
