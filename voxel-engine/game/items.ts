@@ -23,28 +23,29 @@ export const ICONS: Record<string, string> = {
 /** how much each food fills you up (the hunger bar runs 0..100) */
 export const FOOD: Record<string, number> = { Bread: 25, Pizza: 55, "Fish stew": 65, "Grilled fish": 20, Tomato: 4, Onion: 2, Olives: 3, "Fried fish": 45,
   "Grilled octopus": 35, "Fried squid": 40, "Seafood stew": 85,
-  "Boiled crab": 30, "Dried fish": 18, "Sun-dried tomatoes": 6,
-  // jars open anywhere: food for a long trip
-  "Jar of sardines": 45, "Jar of tuna": 25, "Pickled onions": 8,
-  Milk: 8, "Goat's cheese": 24, Omelette: 32, Grapes: 3,
+  "Boiled crab": 30,
+  // put up to keep: eaten as they are they tide you over on a long trip, but they fill you more in a dish (cook.ts IN_DISH)
+  "Dried fish": 14, "Sun-dried tomatoes": 5, "Dried herbs": 1,
+  "Jar of sardines": 30, "Jar of tuna": 18, Passata: 10, "Pickled onions": 5, "Goat's cheese": 24,
+  Milk: 8, Omelette: 32, Grapes: 3,
   Apple: 8, Cherries: 5, Peach: 9, Orange: 8, Lemon: 2, Coconut: 12, Blueberries: 4 };
 
 /** where a recipe is made */
 export type Station = "quern" | "oven" | "pot" | "press" | "jars" | "rack" | "compost" | "vat";
 export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot", press: "Olive press", jars: "Preserving bench", rack: "Drying rack", compost: "Compost heap", vat: "Treading vat" };
 
-export type Recipe = { out: string; n: number; at: Station; needs: Record<string, number>; secs: number };
+export type Recipe = { out: string; n: number; at: Station; needs: Record<string, number>; secs: number; /** made with fresh things only: no jars or dried food in their place (cook.ts withKept) */ fresh?: true };
 export const RECIPES: Recipe[] = [
   { out: "Flour", n: 1, at: "quern", needs: { Wheat: 3 }, secs: 3 },
   { out: "Bread", n: 1, at: "oven", needs: { Flour: 2 }, secs: 8 },
   { out: "Pizza", n: 1, at: "oven", needs: { Flour: 1, Tomato: 2, Basil: 1 }, secs: 10 },
   { out: "Fish stew", n: 1, at: "pot", needs: { Fish: 2, Tomato: 2, Onion: 1 }, secs: 12 },
-  { out: "Grilled fish", n: 1, at: "pot", needs: { Fish: 1 }, secs: 5 },
+  { out: "Grilled fish", n: 1, at: "pot", needs: { Fish: 1 }, secs: 5, fresh: true },
   // the preserving bench (bought: game/property.ts): jars keep, so they sell best and travel in crates
   { out: "Jar of sardines", n: 1, at: "jars", needs: { Fish: 3 }, secs: 10 },
   { out: "Passata", n: 1, at: "jars", needs: { Tomato: 4, Basil: 1 }, secs: 10 },
   { out: "Pickled onions", n: 1, at: "jars", needs: { Onion: 3 }, secs: 8 },
-  { out: "Fried fish", n: 1, at: "pot", needs: { Fish: 1, "Olive oil": 1 }, secs: 6 },
+  { out: "Fried fish", n: 1, at: "pot", needs: { Fish: 1, "Olive oil": 1 }, secs: 6, fresh: true },
   { out: "Olive oil", n: 1, at: "press", needs: { Olives: 8 }, secs: 10 },
   // from the sea life the better rods bring up (game/catches.ts)
   { out: "Grilled octopus", n: 1, at: "pot", needs: { Octopus: 1 }, secs: 8 },

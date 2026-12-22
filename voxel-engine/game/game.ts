@@ -18,7 +18,7 @@ import type { Input } from "../farm/player";
 import { smoothKinds, hex } from "../farm/farm-scene";
 import { ICONS, STATION_NAME, has, give, hotCompost, batch, type Recipe } from "./items";
 import { useOf, keepTip, buyBack, decorBack, EMPTY_BOXES } from "./things";
-import { cookMix, cookable, cooksAnything, dishOf, fillOf, iconOf, label, type Mix } from "./cook";
+import { cookMix, cookable, cooksAnything, dishOf, fillOf, iconOf, label, withKept, type Mix } from "./cook";
 import { Boat, SET_NAME, berthFor, sizeOf, type Berth, type BoatSpec, type Cargo, type Wind } from "./boat";
 import { sharedHelm, setSeaChart, seaChart, bearing, type Helm, type HelmAct, type HelmView } from "./helm";
 import { SECTIONS, options as wrightOptions, has as wrightHas, current as wrightNow, apply as wrightApply, NAMES, type WrightSection } from "./shipwright";
@@ -43,6 +43,7 @@ import { Decks } from "./deck";
 import { Character, placeAt, type AvatarState as Av } from "../farm/character";
 import { randomLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
+import { editTouch } from "../farm/touch";
 import { SPECIALS, TOPS, buyGarment, hasGarment, playerLook, saveLook, wears } from "../farm/looks";
 /** a small repeatable random sequence (the crew's looks) */
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -422,9 +423,11 @@ class CozyGame implements Game {
       { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
       { label: "🐚 Collection", go: () => this.open({ kind: "collection" }) },
       { label: "🧑 My character", go: () => { this.open(null); void openCreator({ first: false }); } },
+      ...(h.emotes ? [{ label: "😊 Emotes", go: () => { this.open(null); h.emotes!(); } }] : []),
       { label: "💾 Save & load", go: () => this.open({ kind: "saves", tab: "save" }) },
       ...(h.together ? [{ label: "🎮 Play together", go: () => { this.open(null); h.together!(); } }] : []),
       ...(h.online ? [{ label: "🌐 Play online", go: () => { this.open(null); h.online!(); } }] : []),
+      ...(h.touchy ? [{ label: "👆 Touch controls", go: () => { this.open(null); editTouch(); } }] : []),
       soundControls(), "night", "cam", "view", "gfx", "g-tour", null,
       { label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") },
       { label: "🧭 Unstuck me", go: () => this.unstick() },
@@ -2136,8 +2139,9 @@ class CozyGame implements Game {
     const s = p.spot, busy = this.kitchen.jobs.find((j) => j.spot === s), have = this.larder(s);
     const chips = (r: Recipe) => Object.entries(r.needs).map(([k, n]) => `<span class="${(have[k] ?? 0) >= n ? "" : "no"}">${this.h.icons[k] ?? ""} ${k} ${Math.floor(have[k] ?? 0)}/${n}</span>`).join("");
     if (s.at === "compost") { this.heapPanel(s, busy, chips); return; }
-    const rows = this.kitchen.recipes(s.at).map((r) => ({
-      icon: ICONS[r.out] ?? "", name: r.out + (busy?.r === r ? ` · ${Math.ceil(r.secs - busy.t)}s` : ""), sub: chips(r),
+    // (jars and dried food go in for whatever fresh is short)
+    const rows = this.kitchen.recipes(s.at).map((r0) => withKept(r0, have)).map((r) => ({
+      icon: ICONS[r.out] ?? "", name: r.out + (busy?.r.out === r.out ? ` · ${Math.ceil(r.secs - busy.t)}s` : ""), sub: chips(r),
       btn: STATION_VERB[s.at], ok: !busy && has(have, r.needs),
       go: () => { this.startCooking(r, s); this.refreshPanel(); },
     }));

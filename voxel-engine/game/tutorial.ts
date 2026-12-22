@@ -68,12 +68,12 @@ type Step = {
 export const STEPS: Step[] = [
   {
     icon: "👀", title: "Look around",
-    touch: "Drag your <b>right thumb</b> across the screen to look around.", keys: "<b>Drag</b> with the mouse to look around.",
+    touch: "Drag your thumb <b>anywhere but the round stick</b> to look around.", keys: "<b>Drag</b> with the mouse to look around.",
     done: (w, m) => { const y = w.me().yaw; if (m.y === undefined) m.y = y; m.turn = (m.turn as number ?? 0) + Math.abs(y - (m.y as number)); m.y = y; return (m.turn as number) > 1.4; },
   },
   {
     icon: "🚶", title: "Walk",
-    touch: "Push the <b>left thumb</b> stick to walk. Push it all the way to jog. <b>Jump</b> hops up steps and walls.",
+    touch: "Push the <b>round stick</b> to walk. Push it all the way to jog. <b>Jump</b> hops up steps and walls. Move or resize any button in <b>☰ ▸ Touch controls</b>.",
     keys: "<b>WASD</b> to walk, <b>Shift</b> to run, <b>Space</b> to jump.",
     done: (w, m) => {
       const p = w.me(); if (m.x === undefined) { m.x = p.x; m.z = p.z; m.d = 0; }
@@ -143,7 +143,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🏊", title: "Swim",
-    touch: "Out on the water, press <b>Stand up</b> to walk about the boat, then <b>Dive in</b> (or jump over the side). Swim with the left stick, then come back and press <b>Get in</b>.",
+    touch: "Out on the water, press <b>Stand up</b> to walk about the boat, then <b>Dive in</b> (or jump over the side). Swim with the stick, then come back and press <b>Get in</b>.",
     keys: "Out on the water, press <b>Stand up</b> to walk about the boat, then <b>Dive in</b> (or jump over the side). Swim with WASD, then come back and press <b>Get in</b>.",
     done: (_w, m, seen) => { if (seen.has("swim")) m.wet = true; return !!m.wet && seen.has("get-in:after-swim"); },
   },
@@ -162,7 +162,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🧂", title: "Keep food fresh",
-    touch: "Fresh fish and vegetables <b>go off</b> in your bag after a while (🎒 shows how long they keep). Crates keep produce 3× longer, barrels keep fish longer, and a <b>barrel with salt</b> in it keeps fish for good. Jars and the drying rack keep food forever. Put something in a crate or barrel.",
+    touch: "Fresh fish and vegetables <b>go off</b> in your bag after a while (🎒 shows how long they keep). Crates keep produce 3× longer, barrels keep fish longer, and a <b>barrel with salt</b> in it keeps fish for good. Jars and the drying rack keep food forever: eat it as it is, or cook with it to fill up more. Put something in a crate or barrel.",
     to: (w) => (w.carrying() ? null : w.box()),
     done: (_w, _m, seen) => seen.has("store"),
   },

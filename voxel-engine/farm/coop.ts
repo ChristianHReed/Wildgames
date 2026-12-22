@@ -25,6 +25,7 @@ import type { World } from "./world";
 import type { Scene, Game } from "./scene";
 import type { ToolKind } from "./tools";
 import { readPads, menuPad, menuOpen, BTN, type Pad } from "./pads";
+import { Emoter, type EmoteId } from "./emotes";
 import { saveState } from "../game/saves";
 
 /** the seats' colours, Siege Party's first four (siege-party/src/game/content.ts SEATS) */
@@ -45,6 +46,9 @@ export const bigScreen = () => {
   return room(innerWidth, innerHeight, 600, 740) || (room(screen.width, screen.height, 740, 1000) && room(innerWidth, innerHeight, 540, 700));
 };
 
+/** the d-pad's emotes (the rest are in the tray) */
+const DPAD: readonly (readonly [number, EmoteId])[] = [[BTN.UP, "wave"], [BTN.RIGHT, "cheer"], [BTN.LEFT, "laugh"], [BTN.DOWN, "dance"]];
+
 const SAVE = "cozy-coop-1";
 type Saved = { seat: number; look: Look; tool: string; isle?: string; x?: number; y?: number; z?: number; yaw?: number };
 
@@ -56,6 +60,7 @@ export class Helper {
   pad: number | null = null;
   /** a swing of the tool (0..1), and the character's mesh version */
   swing = 0; v = 0; run = false;
+  emote = new Emoter();
   constructor(public seat: number, world: World, at: { x: number; y: number; z: number; yaw: number }, public look: Look, public tool: string) {
     this.player = new Player(world, at); this.player.yaw = at.yaw; this.faceYaw = at.yaw; this.last = [at.x, at.z];
     this.avatar = new Character(look);
@@ -69,7 +74,7 @@ type Host = {
   place(): string;
   /** player 1's controller: what a button asks for (use: the same as a tap in the middle of the view; way: the
    * door or the ship's ladder here, else the same as use) */
-  p1(b: "use" | "way" | "menu" | "cam" | "act" | "act2" | "toolNext" | "toolPrev" | "bag", down: boolean): void;
+  p1(b: "use" | "way" | "menu" | "cam" | "act" | "act2" | "toolNext" | "toolPrev" | "bag" | "emote", down: boolean, emote?: EmoteId): void;
 };
 
 export class Coop {
@@ -141,6 +146,7 @@ export class Coop {
     if (p.down(BTN.LB)) H.p1("toolPrev", true); if (p.down(BTN.RB)) H.p1("toolNext", true);
     if (p.down(BTN.MENU)) H.p1("menu", true);
     if (p.down(BTN.VIEW)) H.p1("bag", true);
+    for (const [b, id] of DPAD) if (p.down(b)) H.p1("emote", true, id);
     if (p.down(BTN.R3) && !this.split) H.p1("cam", true);
   }
   private helperInput(h: Helper, p: Pad, dt: number) {
@@ -149,6 +155,7 @@ export class Coop {
     pl.yaw -= p.rx * 2.6 * dt; pl.pitch = Math.max(-1.3, Math.min(1.3, pl.pitch - p.ry * 2.0 * dt));
     if (p.down(BTN.X) || p.down(BTN.RT) || p.down(BTN.Y)) this.use(h);
     if (p.down(BTN.LB) || p.down(BTN.RB)) this.nextTool(h, p.down(BTN.RB) ? 1 : -1);
+    for (const [b, id] of DPAD) if (p.down(b)) { if (h.gait < 0.3) h.faceYaw = pl.yaw; h.emote.start(id); }
     if (p.down(BTN.VIEW)) this.toP1(h, true);
     if (p.down(BTN.MENU)) this.host.p1("menu", true);
     this.step(h, dt, { fwd: -p.ly, right: p.lx, jump: p.b[BTN.A]!, run: h.run || p.b[BTN.LT]! || Math.hypot(p.lx, p.ly) > 0.97 });
@@ -184,7 +191,7 @@ export class Coop {
       x: pl.x, y: pl.footY, z: pl.z, yaw: h.faceYaw, speed: h.gait, run: inp.run, vy: pl.vy, look: pl.pitch,
       tool: { kind, t: h.swing, draw: 0, nocked: true, rgb: [1, 1, 1], carry: kind !== "hands" },
     };
-    h.avatar.update(st, dt); h.v++;
+    h.avatar.update(h.emote.step(dt, st), dt); h.v++;
     // the camera: back along the look from over the head, pulled in before a wall (as player 1's, with one ray)
     const t = pl.eye, d = pl.dir, far = 3.6, up = 0.45;
     const back = [-d[0]! * far, -d[1]! * far + up, -d[2]! * far], bl = Math.hypot(back[0]!, back[1]!, back[2]!), bd = back.map((x) => x / bl);
@@ -328,7 +335,7 @@ export class Coop {
     ]);
     for (const w of this.waiting) row(w.seat, `${SEATS[w.seat]!.name} · player ${w.seat + 1}`, "Waiting: press any button on a controller", [["Leave", () => { this.waiting = this.waiting.filter((x) => x !== w); this.save(); this.refresh(); }]]);
     const help = document.createElement("p"); help.className = "help";
-    help.innerHTML = "<b>Controls</b> Left stick walk · right stick look · Ⓐ jump · Ⓧ or RT use your tool · LB / RB change tool · L3 or LT run · View: back beside player 1 · Menu: the menu<br>"
+    help.innerHTML = "<b>Controls</b> Left stick walk · right stick look · Ⓐ jump · Ⓧ or RT use your tool · LB / RB change tool · L3 or LT run · D-pad: wave, cheer, laugh, dance · View: back beside player 1 · Menu: the menu<br>"
       + "<b>Player 1 on a controller</b> Ⓧ and Ⓑ are the two action buttons · Ⓨ or RT use the tool · LB / RB change tool · View: the bag · Menu: the menu";
     P.appendChild(help);
   }

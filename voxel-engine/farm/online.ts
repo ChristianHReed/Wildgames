@@ -20,6 +20,8 @@
  *    farm/character.ts AvatarState) ten times a second while it changes, about 200 bytes each, and once a second while
  *    it doesn't. Everyone draws the others' characters from that, eased between updates. A boat a friend sits in
  *    follows them on everyone else's screen.
+ *  - An emote (farm/emotes.ts) is part of that pose. What friends say to each other (farm/social.ts) goes to everyone in
+ *    the room as it is written, is shown, and is kept nowhere.
  *  - Players on another island of the chain are not drawn; their taps there don't touch this island.
  */
 import { Character, type AvatarState } from "./character";
@@ -30,10 +32,12 @@ import type { World } from "./world";
 import { canConnect, invite, join, type Link } from "./net";
 import { Meeting, cleanWord, randomId, relayLink, type Note } from "./meet";
 import { SEATS } from "./coop";
+import { emoteOf, type EmoteId } from "./emotes";
+import { cleanChat } from "./social";
 import * as saves from "../game/saves";
 
 /** both ends must run the same game: the messages and the save's shape change between versions */
-const VERSION = 4;
+const VERSION = 5;
 /** players in one room: the host and three friends (each draws the others' characters: kept small for phones) */
 export const MAX_ONLINE = 4;
 const SEND_HZ = 10;
@@ -41,6 +45,9 @@ const SEND_HZ = 10;
 /** how to build an island of the chain by its id (island/app.ts gives it; other pages have no islands to visit) */
 let isleScene: ((id: string) => Scene | null) | null = null;
 export const setOnlineIsles = (f: (id: string) => Scene | null) => { isleScene = f; };
+
+/** how high over its frame's origin the head's top is, for someone placed by a frame (in a boat, on a bench, in bed) */
+export const seatedHead = (s: AvatarState) => (s.seatY === undefined ? 1.25 : s.seatY + 1.15);
 
 /** another player, as this device draws them */
 export class Remote {
@@ -50,6 +57,10 @@ export class Remote {
   cur = { x: 0, y: 0, z: 0, yaw: 0, t: [0, 0, 0] as number[] }; fresh = true;
   /** a stand-in for their taps on the shared world */
   stand: Player | null = null; standIn: World | null = null;
+  /** the emote they are doing, its clock run on here between updates */
+  emote: { id: EmoteId; t: number } | null = null;
+  /** when they last said something (ms): a flood of messages is cut off */
+  talk: number[] = [];
   constructor(public seat: number, public name: string, public look: Look) { this.avatar = new Character(look); }
 }
 
@@ -67,7 +78,13 @@ type Host = {
   travel(next: Scene, at: { x: number; y: number; z: number; yaw: number }): void;
   /** do a friend's change to the world's cells here */
   edit(op: Edit): void;
+  /** a friend said something, a friend began an emote, or news of the visit (who came and went) */
+  said(seat: number, name: string, text: string): void;
+  emoted(seat: number, id: EmoteId): void;
+  news(text: string): void;
 };
+/** a friend may say this many things in this many ms */
+const TALK_MAX = 8, TALK_MS = 6000;
 type Purse = { coins: number; bag: Record<string, number> };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => { const n = document.createElement(tag); n.className = cls; n.textContent = text; return n; };
@@ -104,6 +121,8 @@ export class Online {
   private lastHH: Purse | null = null;
   /** a friend: how long the host has been on another island (a missed move asks for the world again) */
   private apartT = 0;
+  /** a friend: who was here is known (the next new face has just joined) */
+  private met = false;
   constructor(private host: Host) {
     this.panel = el("div", "g-glass"); this.panel.id = "online"; document.body.appendChild(this.panel);
     this.panel.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -112,6 +131,16 @@ export class Online {
     const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
   }
   get active() { return this.role !== "off"; }
+  /** how many friends are in the room now (chat is there only while there are any) */
+  get friends() { return this.role === "off" || (this.role === "guest" && !this.hostLink) ? 0 : this.remotes.size; }
+  /** say something to everyone in the room */
+  tell(text: string) {
+    if (!this.friends) return false;
+    const msg = { t: "say", s: this.seat, x: text };
+    if (this.role === "host") for (const l of this.links.values()) l.send(msg); else this.hostLink!.send(msg);
+    return true;
+  }
+  private nameOf(r: Remote) { return r.name || `${SEATS[r.seat]!.name} player`; }
   get open() { return this.panel.classList.contains("on"); }
   show(on = true) { this.panel.classList.toggle("on", on); if (on) this.draw(); }
   private say(s: string) { if (s === this.status) return; this.status = s; if (this.open) this.draw(); }
@@ -143,7 +172,8 @@ export class Online {
       c.x = far ? s.x : c.x + (s.x - c.x) * k; c.y = far ? s.y : c.y + (s.y - c.y) * k; c.z = far ? s.z : c.z + (s.z - c.z) * k; c.yaw = far ? s.yaw : c.yaw + dy * k;
       if (s.frame) for (let i = 0; i < 3; i++) c.t[i] = far ? s.frame.t[i]! : c.t[i]! + (s.frame.t[i]! - c.t[i]!) * k;
       r.fresh = false;
-      try { r.avatar.update({ ...s, x: c.x, y: c.y, z: c.z, yaw: c.yaw, frame: s.frame ? { m: s.frame.m, t: [c.t[0]!, c.t[1]!, c.t[2]!] } : undefined }, dt); r.v++; } catch { /* a pose this version can't draw */ }
+      const m = r.emote; if (m && !emoteOf(m.id)!.loop) m.t += dt;
+      try { r.avatar.update({ ...s, emote: m ?? undefined, x: c.x, y: c.y, z: c.z, yaw: c.yaw, frame: s.frame ? { m: s.frame.m, t: [c.t[0]!, c.t[1]!, c.t[2]!] } : undefined }, dt); r.v++; } catch { /* a pose this version can't draw */ }
       if (r.boat) boats.push(r.boat);
     }
     g?.net?.boats(boats);
@@ -185,16 +215,21 @@ export class Online {
   }
   /** the others to draw on this island */
   here() { const place = this.host.place(); return [...this.remotes.values()].filter((r) => r.st && r.place === place); }
+  /** the top of a friend's head (world), if they are drawn here */
+  headOf(seat: number): number[] | null {
+    const r = this.remotes.get(seat); if (!r?.st || r.place !== this.host.place()) return null;
+    const c = r.cur; return r.st.frame ? [c.t[0]!, c.t[1]! + seatedHead(r.st), c.t[2]!] : [c.x, c.y + (r.emote?.id === "sit" ? 1.45 : 2.15), c.z];
+  }
   /** name tags over the others' heads (`at`: a world point to css px in the view, or null behind) */
   tags(at: (p: number[]) => [number, number] | null) {
     const list = this.active ? this.here() : [];
     while (this.tagBox.children.length > list.length) this.tagBox.lastChild!.remove();
     while (this.tagBox.children.length < list.length) this.tagBox.appendChild(el("div", "tag"));
     list.forEach((r, i) => {
-      const e = this.tagBox.children[i] as HTMLElement, c = r.cur, f = r.st!.frame;
-      const p = at(f ? [c.t[0]!, c.t[1]! + 1.25, c.t[2]!] : [c.x, c.y + 2.15, c.z]);
+      const e = this.tagBox.children[i] as HTMLElement;
+      const p = at(this.headOf(r.seat)!);
       if (!p) { e.style.display = "none"; return; }
-      const text = r.name || `${SEATS[r.seat]!.name} player`;
+      const text = this.nameOf(r);
       if (e.textContent !== text) e.textContent = text;
       e.style.cssText = `display:block;transform:translate(${p[0].toFixed(0)}px,${p[1].toFixed(0)}px) translate(-50%,-100%);--c:${SEATS[r.seat]!.main}`;
     });
@@ -212,8 +247,20 @@ export class Online {
       const s = this.role === "host" ? from : num(m.s), r = this.remotes.get(s);
       if (!r || s === this.seat || !m.a || typeof m.a !== "object") return;
       if (r.place !== String(m.w)) r.fresh = true;
-      r.st = m.a as AvatarState; r.place = String(m.w); r.boat = m.b && typeof m.b.id === "string" ? m.b as NetBoat : null;
+      r.st = m.a as AvatarState; r.place = String(m.w);
+      const em = emoteOf(m.a.emote?.id), t = num(m.a.emote?.t), was = r.emote;
+      if (!em) r.emote = null;
+      else if (!was || was.id !== em.id || t < was.t - 0.5) { r.emote = { id: em.id, t }; if (r.place === this.host.place()) this.host.emoted(s, em.id); }
+      else if (Math.abs(was.t - t) > 0.4) was.t = t;
+ r.boat = m.b && typeof m.b.id === "string" ? m.b as NetBoat : null;
       if (this.role === "host") this.toAll({ ...m, s }, from);
+    } else if (m.t === "say") {
+      const s = this.role === "host" ? from : num(m.s, -1), r = this.remotes.get(s), text = cleanChat(m.x), now = performance.now();
+      if (!r || !text) return;
+      if ((r.talk = r.talk.filter((t) => now - t < TALK_MS)).length >= TALK_MAX) return;
+      r.talk.push(now);
+      if (this.role === "host") for (const [k, l] of this.links) if (k !== s) l.send({ t: "say", s, x: text });
+      this.host.said(s, this.nameOf(r), text);
     } else if (m.t === "act") {
       const s = this.role === "host" ? from : num(m.s);
       if (this.role === "host") this.toAll({ ...m, s }, from);
@@ -252,10 +299,11 @@ export class Online {
         const s = num(p.seat); if (s === this.seat || !p.look) continue;
         seen.add(s);
         const r = this.remotes.get(s);
-        if (!r) this.remotes.set(s, new Remote(s, String(p.name ?? ""), p.look));
+        if (!r) { const n = new Remote(s, String(p.name ?? "").slice(0, 24), p.look); this.remotes.set(s, n); if (this.met) this.host.news(`${this.nameOf(n)} joined`); }
         else if (JSON.stringify(r.look) !== JSON.stringify(p.look)) { r.look = p.look; r.name = String(p.name ?? ""); r.avatar = new Character(r.look); }
       }
-      for (const s of [...this.remotes.keys()]) if (!seen.has(s)) this.remotes.delete(s);
+      for (const [s, r] of [...this.remotes]) if (!seen.has(s)) { this.host.news(`${this.nameOf(r)} left`); this.remotes.delete(s); }
+      this.met = true;
       this.draw();
     } else if (m.t === "clk" && this.role === "guest") {
       if (m.w && typeof m.w === "object") g?.net?.setClock(m.w, num(m.time));
@@ -345,6 +393,7 @@ export class Online {
         link.send({ t: "welcome", v: VERSION, seat, keys: saves.visitKeys(), isle: g?.net?.isle() ?? "home", at: { x: me.x - Math.sin(a) * 1.5, y: me.y + 0.3, z: me.z - Math.cos(a) * 1.5, yaw: me.yaw } });
         this.roster(); this.lastSent = ""; this.purseSent = ""; this.clockT = 0;
         this.say(`${this.remotes.get(seat)!.name || "A friend"} joined!`);
+        this.host.news(`${this.nameOf(this.remotes.get(seat)!)} joined`);
       } else if (seat >= 0) this.heard(m, seat);
     };
     link.onClose = () => {
@@ -352,6 +401,7 @@ export class Online {
       const r = this.remotes.get(seat);
       this.links.delete(seat); this.remotes.delete(seat);
       this.say(`${r?.name || "A friend"} left.`); this.roster();
+      if (r) this.host.news(`${this.nameOf(r)} left`);
       this.host.game()?.net?.boats([]);
     };
     this.say("A friend is connecting…");
@@ -480,7 +530,7 @@ export class Online {
     link.onMessage = (m) => {
       if (m.t === "welcome") this.welcome(m);
       else if (m.t === "nope") { this.say(String(m.why)); link.onClose = () => {}; link.close(); this.hostLink = null; this.meet?.close(); this.meet = null; }
-      else if (!this.arriving || m.t === "roster") this.heard(m, 0);
+      else if (!this.arriving || m.t === "roster" || m.t === "say") this.heard(m, 0);
     };
     link.onClose = () => {
       const was = this.role === "guest";

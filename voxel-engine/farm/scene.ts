@@ -133,6 +133,8 @@ export type GameHost = {
   together?(): void;
   /** open the "Play online" panel (farm/online.ts): friends on other devices and networks */
   online?(): void;
+  /** open the tray of emotes (farm/social.ts) */
+  emotes?(): void;
   /** the other players at this screen (split-screen co-op): they stand on boat decks and are carried like you */
   others?(): Player[];
 };

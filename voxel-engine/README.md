@@ -26,7 +26,7 @@ It shows a farmhouse beside a forest, a pickup truck, a wheat field and a waterm
 
 | | Computer | iPhone / iPad |
 | --- | --- | --- |
-| Walk, look | WASD, and drag with the mouse to look. Shift runs | Left thumb is a joystick (push it all the way to run), right thumb looks |
+| Walk, look | WASD, and drag with the mouse to look. Shift runs | The round stick walks (push it all the way to run), a drag anywhere else looks. On the island, ☰ ▸ Touch controls moves, resizes and fades the stick and buttons (`farm/touch.ts`) |
 | Jump | Space | Jump button |
 | Aim | Every click lands where the cursor is (an outline shows where) | Every tap lands where your finger is |
 | Break | ⛏ (B), left button: click, or hold still and then drag to stretch | ⛏ tool: tap, or hold still for a moment and then look around to stretch |
@@ -159,6 +159,14 @@ The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, i
 - `game/ambience.ts`: shore waves by how much sea is near, lapping when afloat, wind, rain, birds, gulls, crickets.
 - Recordings are in `island/audio/` (all CC0, under 1 MB). Every file's source and licence is in
   `island/audio/CREDITS.md`; add a row there with any new file. Opened from disk (file://) the code-made sounds stand in.
+
+## Emotes and chat (island game)
+
+- `farm/emotes.ts` is the list of 16 emotes and their timing; the poses are `emotePose` in `farm/character.ts`. Arm emotes
+  play while walking, sitting or at the helm; whole-body ones (dance, sit, bow) only while standing. To add one: a row in
+  `EMOTES` and a case in `emotePose`. 😊 or H opens the tray; a controller's d-pad does four of them.
+- `farm/social.ts` is the tray, the emoji and speech bubbles, and the chat (💬 or Y). Chat exists only while a friend is in
+  the room (`Online.friends`); messages go through `farm/online.ts` (`say`), are always shown as plain text, and are not saved.
 
 ## Saving (island game)
 
