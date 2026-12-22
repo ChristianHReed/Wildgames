@@ -84,6 +84,19 @@ const STUFF: Record<string, { c: RGB; c2: RGB; shape: "ball" | "long" | "sack" }
   Flour: { c: hex("#e6dcc3"), c2: hex("#d8cdb2"), shape: "sack" }, Bread: { c: K.bread, c2: K.crust, shape: "sack" },
 };
 const stuff = (k: string) => { const p = PARCELS[k]; return STUFF[k] ?? (p ? { c: hex(p.c), c2: hex(p.c2), shape: "sack" as const } : STUFF.Onion!); };
+/** what a crate aboard a boat holds, as a few heaps of its colours: dozens are drawn every frame */
+export function crateTop(items: Record<string, number>, cap = 24): number[] {
+  const t = new Tris(), { hw, hd, h } = BOX_SIZE.crate, list = Object.entries(items).filter(([, n]) => n > 0), total = list.reduce((a, [, n]) => a + n, 0);
+  if (!total) return t.a;
+  const y = 0.05 + (h - 0.09) * Math.min(1, total / cap);
+  for (let i = 0; i < 6; i++) { // (each heap goes to what the crate has at that part of the way through it)
+    let k = ((i + 0.5) / 6) * total, j = 0;
+    while (j < list.length - 1 && k > list[j]![1]) k -= list[j++]![1];
+    const s = stuff(list[j]![0]), w = (hw - 0.04) / 3, x = -hw + 0.04 + w * (2 * (i % 3) + 1), z = i < 3 ? -hd / 2 + 0.015 : hd / 2 - 0.015;
+    t.box(x - w, 0.02, z - hd / 2 + 0.02, x + w, y - 0.02, z + hd / 2 - 0.02, s.c2); t.box(x - w * 0.7, y - 0.02, z - hd * 0.32, x + w * 0.7, y, z + hd * 0.32, s.c);
+  }
+  return t.a;
+}
 /** what a crate holds, piled up inside it (`items`: name → how many, `cap`: when it is full) */
 export function crateFill(items: Record<string, number>, cap: number): number[] {
   const t = new Tris(), { hw, hd, h } = BOX_SIZE.crate, r = rng(613);

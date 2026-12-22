@@ -5,6 +5,7 @@
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
 import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
+import type { Beast } from "./livestock";
 import type { GameHost } from "../farm/scene";
 import type { Market } from "./economy";
 import type { BoxSpot } from "./storage";
@@ -46,7 +47,7 @@ export type Layout = {
    * the islanders at work: island/chain/) */
   extras?: () => Extra[];
   /** the boat you sailed in on from another island (taken once, when the game starts): you are in it, under way */
-  arrive?: () => { spec: BoatSpec; speed: number; hold: Cargo[]; crew: number; ship: boolean } | null;
+  arrive?: () => { spec: BoatSpec; speed: number; hold: Cargo[]; stock?: Beast[]; crew: number; ship: boolean } | null;
   /** the crates and barrels the scene sets out (on quays, by doors, in a winery): carryable containers
    * (game/storage.ts), never still scene kinds */
   boxes?: () => BoxSpot[];
@@ -94,9 +95,11 @@ export type AnimalInteraction = {
   animalNear(x: number, z: number, reach?: number, ok?: (a: AnimalTarget) => boolean): AnimalTarget | null;
   /** set by the game: is this sheep's fleece off? */
   shorn?: (id: number) => boolean;
-  pickAnimal(x: number, z: number, reach?: number): boolean;
-  dropAnimal(x: number, z: number, yaw: number): boolean;
-  carryingAnimal(): boolean;
+  /** set by the game: what an animal set down here can walk on at (x, z), near height y */
+  ground?: (x: number, y: number, z: number) => number | null;
+  /** one leaves the flock (into your arms, or away on a boat); one is set down here and stays */
+  takeAnimal(id: number): AnimalTarget | null;
+  putAnimal(id: number, kind: AnimalTarget["kind"], x: number, y: number, z: number, yaw: number): void;
 };
 /** the ferry that carries you home when you pass out (island/chain/voyage.ts): the fare from here (null: this is
  * the home island), and the passage itself (the world is built afresh for home) */

@@ -233,7 +233,7 @@ export class Online {
         const put = (Array.isArray(m.put) ? m.put : []).filter((b: any) => b && typeof b.id === "number" && ["crate", "barrel", "jar"].includes(b.kind) && b.items && typeof b.items === "object");
         g.net.setBoxes(put, (Array.isArray(m.gone) ? m.gone : []).filter((x: unknown) => typeof x === "number"), s);
         this.knowStores();
-      } else if (typeof m.id === "string" && Array.isArray(m.hold) && Array.isArray(m.deck)) { g.net.setHold(m.id, m.hold, m.deck); this.knowStores(); }
+      } else if (typeof m.id === "string" && Array.isArray(m.hold) && Array.isArray(m.deck)) { g.net.setHold(m.id, m.hold, m.deck, Array.isArray(m.stock) ? m.stock : undefined); this.knowStores(); }
     } else if (m.t === "sync" && this.role === "host") {
       this.moveFriends([from]);
     } else if (m.t === "move" && this.role === "guest") {

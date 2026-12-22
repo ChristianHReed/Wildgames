@@ -110,6 +110,8 @@ export type GameHost = {
   showInventory(): void;
   /** the view ray through a screen point (ndc -1..1) */
   rayDir(ndc: [number, number]): number[];
+  /** where that ray starts: the eye, or the camera behind you */
+  aimFrom?(): number[];
   /** walking (first person) or the overview */
   mode(): "walk" | "orbit";
   /** on a bike */
@@ -216,8 +218,8 @@ export type GameNet = {
   /** where the friends carrying boxes stand */
   carriers(list: { seat: number; x: number; y: number; z: number; yaw: number }[]): void;
   /** what each boat carries, and a friend's change to it */
-  holds(): { id: string; hold: unknown[]; deck: unknown[] }[];
-  setHold(id: string, hold: any[], deck: any[]): void;
+  holds(): { id: string; hold: unknown[]; deck: unknown[]; stock?: unknown[] }[];
+  setHold(id: string, hold: any[], deck: any[], stock?: any[]): void;
   /** this game was replaced (joining a friend): nothing more of it is written */
   stopSaving(): void;
 };

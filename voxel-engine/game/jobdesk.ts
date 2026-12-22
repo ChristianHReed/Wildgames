@@ -12,7 +12,7 @@ import { Character } from "../farm/character";
 import { randomLook, type Look } from "../farm/looks";
 import type { Scene } from "../farm/scene";
 import { Folk } from "../island/chain/folk";
-import type { Boat, Cargo } from "./boat";
+import type { Boat } from "./boat";
 import { iconOf, label } from "./cook";
 import { bestIsle, percent, pricesNow, TRADING, wants, type Want } from "./demand";
 import { CRATE_FILL, type Market } from "./economy";
@@ -49,6 +49,8 @@ const inStall = (m: Market, lx: number, lz: number) => { const c = Math.cos(m.ya
 const name = (isle: string) => ISLE_NAME[isle] ?? isle;
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const icon = (k: string) => PARCELS[k]?.icon ?? iconOf(k) ?? "📦";
+/** how much deck a passenger needs (m) */
+const RIDER_R = 0.22;
 /** the island your last boat ride set out from: her passengers come along */
 let setOut: string | null = null;
 
@@ -125,7 +127,23 @@ export class JobDesk implements Extra, TalkInteraction {
     this.jobs.save();
   }
   private riders(b: Boat) { return this.jobs.active.filter((j) => j.boat && j.boat === b.spec.id && j.at === this.h.isle); }
-  private room(b: Boat) { return PLACES[b.spec.id ?? ""]?.length ?? 0; }
+  /** each passenger's place aboard (an index in PLACES), kept while they ride */
+  private seats = new Map<string, number>();
+  /** a place no other passenger has, clear of her cargo and animals (none: -1) */
+  private freeSeat(b: Boat) {
+    const taken = this.riders(b).map((j) => this.seats.get(j.id));
+    return (PLACES[b.spec.id ?? ""] ?? []).findIndex((s, i) => !taken.includes(i) && !b.cluttered(s.x, s.y ?? b.deckY, s.z, RIDER_R));
+  }
+  /** give her passengers their places, and keep cargo from being set down on them */
+  private seatAll(b: Boat) {
+    const l = PLACES[b.spec.id ?? ""] ?? [], on = this.riders(b).slice(0, l.length);
+    for (const j of on) if (!this.seats.has(j.id)) {
+      const i = this.freeSeat(b), taken = on.map((o) => this.seats.get(o.id));
+      this.seats.set(j.id, i >= 0 ? i : l.findIndex((_, k) => !taken.includes(k))); // (loaded full from an older save: they squeeze in)
+    }
+    if (on.length || b.riders.length) b.riders = on.map((j) => { const s = l[this.seats.get(j.id)!]!; return { x: s.x, y: s.y ?? b.deckY, z: s.z, r: RIDER_R, why: `${j.who} is here` }; });
+    return on;
+  }
   private seafit(b: Boat, j: Job) { return (b.spec.seaworthy ?? 0) >= seaFor(j.from, j.to); }
   /** by the quay in your own boat, nearly stopped: who waits here gets in, who is bound for here gets out */
   private embark() {
@@ -139,8 +157,9 @@ export class JobDesk implements Extra, TalkInteraction {
     }
     for (const j of this.jobs.active) if (j.kind === "passenger" && !j.boat && j.from === this.h.isle && j.to !== this.h.isle) {
       if (!this.seafit(b, j)) this.once(`fit:${j.id}`, `🧍 ${j.who} shakes their head: this boat won't make it to ${name(j.to)}`);
-      else if (this.riders(b).length >= this.room(b)) this.once(`room:${j.id}`, `🧍 There's no room aboard for ${j.who}`);
-      else { j.boat = b.spec.id!; j.at = this.h.isle; this.jobs.save(); this.h.cheer(); this.h.say(`🧍 ${j.who} steps aboard, bound for ${name(j.to)}`, 3); }
+      else if (this.riders(b).length >= (PLACES[b.spec.id ?? ""]?.length ?? 0)) this.once(`room:${j.id}`, `🧍 There's no room aboard for ${j.who}`);
+      else if (this.freeSeat(b) < 0) this.once(`cargo:${j.id}`, `🧍 ${j.who} finds no room among the cargo: move something on deck`);
+      else { this.seats.delete(j.id); j.boat = b.spec.id!; j.at = this.h.isle; this.jobs.save(); this.h.cheer(); this.h.say(`🧍 ${j.who} steps aboard, bound for ${name(j.to)}`, 3); }
     }
   }
   private told = new Set<string>();
@@ -161,7 +180,7 @@ export class JobDesk implements Extra, TalkInteraction {
     const parts: Float32Array[] = [];
     if (this.folk) { this.folk.update(dt, t, c); parts.push(this.folk.mesh); }
     const p = c.host.player;
-    for (const b of this.h.boats()) if (!b.cut && Math.hypot(b.x - p.x, b.z - p.z) < 90) this.riders(b).forEach((j, i) => { const m = this.sit(b, j, i, dt); if (m) parts.push(m); });
+    for (const b of this.h.boats()) if (!b.cut && Math.hypot(b.x - p.x, b.z - p.z) < 90) for (const j of this.seatAll(b)) { const m = this.sit(b, j, this.seats.get(j.id)!, dt); if (m) parts.push(m); }
     const n = parts.reduce((a, m) => a + m.length, 0);
     if (!n && !this.mesh.length) return;
     this.mesh = new Float32Array(n); let o = 0;
@@ -230,7 +249,11 @@ export class JobDesk implements Extra, TalkInteraction {
     for (const b of [...st.boxes]) { const had = stray(b.items).length; if (empty(b)) st.remove(b); touched ||= had > 0; }
     if (touched) st.touch();
     const sh = this.h.ship();
-    if (sh && [...sh.hold, ...sh.deckLoad].some((c) => stray(c.items).length)) { const keep = (l: Cargo[]) => l.filter((c) => !empty(c)); sh.hold = keep(sh.hold); sh.deckLoad = keep(sh.deckLoad); sh.cargoChanged(); }
+    if (sh && [...sh.hold, ...sh.deckLoad].some((c) => stray(c.items).length)) {
+      // (from the top of each stack down: a crate with something still on it stays, empty)
+      for (const { c } of [...sh.loads].sort((p, q) => q.at[1] - p.at[1])) if (empty(c) && !sh.piled(c)) sh.take(c);
+      sh.cargoChanged();
+    }
   }
   /** a job's crates, set out on the quay beside the board (stacked when the quay is full) */
   private setOut(k: string, n: number) {
