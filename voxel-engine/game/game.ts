@@ -43,6 +43,7 @@ import { Decks } from "./deck";
 import { Character, placeAt, type AvatarState as Av } from "../farm/character";
 import { randomLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
+import { SPECIALS, TOPS, buyGarment, hasGarment, playerLook, saveLook, wears } from "../farm/looks";
 /** a small repeatable random sequence (the crew's looks) */
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 import { takes, Stores, HOLDS, count, carryPose, spotsAround, type Box, type BoxSpot } from "./storage";
@@ -165,7 +166,7 @@ class CozyGame implements Game {
   private scanT = 0; private saveT = 0;
   /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
   private rowPh = 0; private rowPull = 0; private tillerA = 0;
-  private panel: { kind: "sky" } | { kind: "bag" } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "cargo"; boat: Boat } | { kind: "market"; tab: "sell" | "shop" | "decor" | "boats" | "up" | "crew" | "jobs" } | { kind: "jobs" } | { kind: "prices" } | { kind: "path" } | { kind: "boats" } | { kind: "boathouse" } | { kind: "ferry" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
+  private panel: { kind: "sky" } | { kind: "bag" } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "cargo"; boat: Boat } | { kind: "market"; tab: "sell" | "shop" | "only" | "decor" | "boats" | "up" | "crew" | "jobs" } | { kind: "jobs" } | { kind: "prices" } | { kind: "path" } | { kind: "boats" } | { kind: "boathouse" } | { kind: "ferry" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
     | { kind: "decor" } | { kind: "pick"; slot: string } | { kind: "wright"; boat: string; section: WrightSection | null } | { kind: "collection" } | { kind: "fair" } | { kind: "standings" } | { kind: "saves"; tab: "save" | "load" } | null = null;
   /** the purse, and your ship (one at a time, besides the rowboat: a bigger one takes the smaller in part exchange) */
   private coins = 0;
@@ -2244,12 +2245,11 @@ class CozyGame implements Game {
     const sh = this.ship, m = this.layout.market;
     return sh && m && sh.afloat && Math.hypot(sh.x - m.x, sh.z - m.z) < 26 ? sh : null;
   }
-  private marketPanel(tab: "jobs" | "sell" | "shop" | "decor" | "boats" | "up" | "crew") {
+  private marketPanel(tab: "jobs" | "sell" | "shop" | "only" | "decor" | "boats" | "up" | "crew") {
     const m = this.layout.market ?? null, bag = this.h.inventory, icons = this.h.icons;
     type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
     const rows: Row[] = [], go = (t: typeof tab) => () => this.open({ kind: "market", tab: t });
-    const tabs: [typeof tab, string, string][] = [["sell", "🪙", "Sell"], ["shop", "🧺", "Shop"], ["boats", "⛵", "Boats"], ["decor", "🖼️", "Home"], ["up", "🏝", "Upgrades"], ["crew", "🧑‍✈️", "Hands"]];
-    tabs.splice(1, 0, ["jobs", "📜", "Jobs"]);
+    const tabs: [typeof tab, string, string][] = [["sell", "🪙", "Sell"], ["jobs", "📜", "Jobs"], ["shop", "🧺", "Shop"], ["only", "✨", "Only here"], ["boats", "⛵", "Boats"], ["decor", "🖼️", "Home"], ["up", "🏝", "Upgrades"], ["crew", "🧑‍✈️", "Hands"]];
     const tabBar = tabs.map(([t, i, n]) => ({ label: `${i} ${n}`, on: t === tab, go: go(t) }));
     const refresh = () => this.refreshPanel();
     if (tab === "up") { this.tour.event("path"); this.hud.path(`🏪 ${m?.name ?? "Market"} · upgrades`, this.pathView(), tabBar); return; }
@@ -2317,7 +2317,7 @@ class CozyGame implements Game {
         this.sendHome(e.kind); this.pay(-e.price); buzz(10); this.hud.say(`${H.icon} ${H.name} sent home: it'll be by your kitchen`, 2.4); refresh();
       } }); }
       // for your home isle: saplings, bushes, flower seeds, fences, paths and garden furniture (game/yard.ts)
-      const yard = YARD.filter((y) => y.isles.includes(isle));
+      const yard = YARD.filter((y) => y.isles.includes(isle) && !y.only);
       if (yard.length) rows.push({ icon: "🌳", name: "For your home isle", sub: "Plant and set them out in 🔨 Build (or with the 🌳 spade)", btn: "", ok: false, go: () => {} });
       for (const y of yard) {
         const have = Math.floor(bag[y.item] ?? 0), many = y.kind === "fence" || y.kind === "path" || y.kind === "flower" ? 5 : 0;
@@ -2328,8 +2328,25 @@ class CozyGame implements Game {
       const elsewhere = TOOLS.filter((t) => t.isle && t.isle !== isle && !this.kit.has(t.id));
       if (elsewhere.length) rows.push({ icon: "🧭", name: "Sold on other islands", sub: elsewhere.map((t) => `${t.icon} ${t.name}: ${ISLE_NAME[t.isle!]}`).join(" · "), btn: "", ok: false, go: () => {} });
       if (!rows.length) rows.push({ icon: "🧺", name: "Nothing for sale here", sub: "", btn: "", ok: false, go: () => {} });
+    } else if (tab === "only") {
+      // what this island makes and no other sells: clothes, things for the house, a piece for the garden
+      const isle = this.layout.isle ?? "porto", head = (icon: string, name: string, sub: string) => rows.push({ icon, name, sub, btn: "", ok: false, go: () => {} });
+      head("👕", "Clothes", "They fit everybody. Change any time in ☰ 🧑 My character");
+      for (const g of SPECIALS.filter((x) => x.isle === isle)) {
+        const own = hasGarment(g.kind), on = own && wears(playerLook(), g.kind);
+        rows.push({ icon: g.icon, name: g.name, sub: on ? "✓ You are wearing it" : own ? "✓ In your wardrobe" : g.blurb, btn: on ? "" : own ? "Wear" : `Buy ${g.price}`, ok: own || this.coins >= g.price, go: () => {
+          if (!own) { if (this.coins < g.price) return; buyGarment(g.kind); this.pay(-g.price); }
+          saveLook({ ...playerLook(), ...g.wear }); buzz([15, 30, 15]); this.hud.say(`${g.icon} ${g.name}: it suits you!`, 2.2); refresh();
+        } });
+      }
+      head("🏠", "For your house", "Put them up at home in 🔨 Build");
+      rows.push(...this.decorShopRows(DECOR.filter((d) => d.only === isle)));
+      const yard = YARD.filter((y) => y.only && y.isles.includes(isle));
+      if (yard.length) head("🌳", "For your garden", "Set it out on your home isle in 🔨 Build");
+      for (const y of yard) { const have = Math.floor(bag[y.item] ?? 0); rows.push({ icon: y.icon, name: `${y.item}${have ? ` · ${have} in bag` : ""}`, sub: y.blurb, btn: `Buy ${y.price}`, ok: this.coins >= y.price, go: () => { if (this.coins < y.price) return; give(bag, y.item, 1); this.h.showInventory(); this.pay(-y.price); buzz(10); this.tour.event("buy-yard"); refresh(); } }); }
+      head("🧭", "On the other islands", (["skerry", "porto", "highfield", "vinara"] as const).filter((i) => i !== isle).map((i) => `${ISLE_NAME[i]}: ${SPECIALS.find((g) => g.isle === i && TOPS.some((t) => t.kind === g.kind))!.name.toLowerCase()}, ${DECOR.find((d) => d.only === i)!.name.toLowerCase()}`).join(" · "));
     } else if (tab === "decor") {
-      rows.push(...this.decorShopRows(DECOR.filter((d) => d.price && !d.fair)));
+      rows.push(...this.decorShopRows(DECOR.filter((d) => d.price && !d.fair && !d.only)));
       // your best catches, mounted on an oak plaque for the wall
       const book = readBook();
       for (const sp of SPECIES.filter((x) => book[x.name])) {
