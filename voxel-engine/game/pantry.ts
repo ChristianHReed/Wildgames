@@ -7,7 +7,8 @@
  *  - in your bag, food lasts its plain time (`KEEPS`, game seconds)
  *  - in a crate, produce and bread last 3× as long; in a barrel, the catch lasts 2× as long
  *  - a barrel with salt in it (1 salt for every 6 of the catch) keeps the catch for good: salting
- *  - crates and barrels in your cellar (bought at Vinara) last 4× longer again
+ *  - on the shelves of your home store (the shed), everything lasts 3× as long
+ *  - the store, and crates and barrels by your house, once you have a cellar (bought at Vinara) last 4× longer again
  *
  * How old a stack is, is kept per kind: adding n fresh ones to m that are a minutes old makes them a·m/(m+n) old,
  * so topping up freshens the stack. Moving things between your bag and a box takes their age along.
@@ -33,7 +34,7 @@ const EACH = 20;
 /** how fast things age in a box (0: not at all) */
 export function boxRate(kind: string, items: Record<string, number>, k: string, cellar: boolean) {
   let r = 1;
-  if (kind === "crate") r = 1 / 3;
+  if (kind === "crate" || kind === "store") r = 1 / 3;
   else if (kind === "barrel") {
     const catchN = SEAFOOD.reduce((a, s) => a + (items[s] ?? 0), 0);
     if (SEAFOOD.includes(k) && (items.Salt ?? 0) * 6 >= catchN) return 0;

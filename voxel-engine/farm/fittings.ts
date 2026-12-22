@@ -37,9 +37,11 @@ export const GLASSES: RGB[] = [GLASS, hex("#2c4a6b")];
 
 /**
  * A door in its part's space: the hinge at the foot of the leaf, on its inside face `p`, `a` the way the leaf runs
- * from the hinge when shut (level), `n` the way it swings open (level, into the room), its width, height, colour.
+ * from the hinge when shut (level), `n` the way it swings open (level: into the room, or out of it for a barn's
+ * doors), its width, height, colour. `pair`: one leaf of a double door, the one after it in the list is the other, and
+ * the two open and shut together.
  */
-export type DoorSpec = { p: V3; a: V3; n: V3; w: number; h: number; rgb: RGB };
+export type DoorSpec = { p: V3; a: V3; n: V3; w: number; h: number; rgb: RGB; pair?: boolean };
 /** a lamp in its part's space: where the light comes from, the box it lights [x0,y0,z0,x1,y1,z1], how bright */
 export type LightSpec = { p: V3; box: number[]; k: number;
   /** lit only at night (a street lamp: off by day); its colour (linear, the lamps' honey if not given) */
@@ -58,6 +60,8 @@ export type Fit = { doors?: DoorSpec[]; lights?: LightSpec[]; seats?: SeatSpec[]
 
 /** a door in the world: hinge, shut direction, open direction (unit, level), size, how open it is now (0..1) */
 export type Door = { p: number[]; a: number[]; n: number[]; w: number; h: number; tris: number[]; t: number; open: boolean;
+  /** the other leaf of a double door */
+  mate?: Door;
   /** world cells made solid while it is shut (indices into its chunk's occupancy), to clear when it opens */
   cells: { ch: { occ: Uint8Array }; i: number }[] };
 export type Light = { p: number[]; box: number[]; k: number; night?: boolean; rgb?: readonly number[];

@@ -160,6 +160,8 @@ export type Game = {
   /** how far along a ray (origin o, unit d, up to len) it first meets one of the game's own solid things (the walls
    * of a house it draws), or null: the camera behind the player stops short of them as it does of the world's */
   rayHit?(o: readonly number[], d: readonly number[], len: number): number | null;
+  /** in a room so small that the character would fill the picture: they are left out of it sooner */
+  snug?(): boolean;
   /** a controller button (pressed: down true; let go: down false) */
   pad?(b: PadAct, down: boolean): void;
   /** open or shut the door here, or take the ship's ladder: true if there was one (a controller's button) */
@@ -184,7 +186,7 @@ export type Game = {
 
 /** a boat someone sits in, as told to the other players online */
 export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number };
-export type NetBox = { id: number; kind: "crate" | "barrel" | "jar"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean };
+export type NetBox = { id: number; kind: "crate" | "barrel" | "jar" | "store"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean };
 type WeatherSave = { hour: number; day: number; id: string; next?: string; left?: number };
 /**
  * What the online game (farm/online.ts) asks of a game. The host's game is the household's: its purse and bag, its

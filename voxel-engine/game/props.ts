@@ -25,12 +25,28 @@ export const PK = {
 };
 
 /** what each container is: its size (half width along x, half depth along z, height) */
-export type BoxKind = "crate" | "barrel" | "jar";
+/** ("store": the shelves in your store shed, which hold your home's stock and stay where they are) */
+export type BoxKind = "crate" | "barrel" | "jar" | "store";
 export const BOX_SIZE: Record<BoxKind, { hw: number; hd: number; h: number }> = {
   crate: { hw: 0.31, hd: 0.21, h: 0.38 },
   barrel: { hw: 0.27, hd: 0.27, h: 0.72 },
   jar: { hw: 0.2, hd: 0.2, h: 0.68 },
+  store: { hw: 1.5, hd: 0.27, h: 1.75 },
 };
+
+/** where the crates stand on the store's shelves (their feet): four on each of two shelves */
+export const SHELF_CRATES = [0.12, 0.72].flatMap((y) => [-1.08, -0.36, 0.36, 1.08].map((x) => [x, y, 0] as const));
+/** the shelves in the store shed: uprights, three boards, crates on the lower two, jars and baskets on top */
+export function shelves(): number[] {
+  const t = new Tris(), { hw, hd, h } = BOX_SIZE.store, box = crate();
+  for (const x of [-hw, -0.02, hw - 0.05]) for (const z of [-hd, hd - 0.05]) t.box(x, 0, z, x + 0.05, 1.42, z + 0.05, PK.oakB);
+  for (const y of [0.08, 0.68, 1.28]) for (const s of [-1, 1]) t.box(-hw - 0.01, y, s < 0 ? -hd - 0.01 : 0.004, hw + 0.01, y + 0.04, s < 0 ? -0.004 : hd + 0.01, s < 0 ? PK.pineB : PK.pine);
+  for (const [x, y, z] of SHELF_CRATES) for (let i = 0; i < box.length; i += 6) t.a.push(box[i]! + x, box[i + 1]! + y, box[i + 2]! + z, box[i + 3]!, box[i + 4]!, box[i + 5]!);
+  for (let i = 0; i < 4; i++) { const x = -1.25 + i * 0.27; t.cylinder("y", x, 1.44, 0, 0.085, 0.24, 8, i % 2 ? PK.terraB : PK.terra); t.cylinder("y", x, 1.585, 0, 0.05, 0.05, 7, PK.cork); }
+  for (const x of [0.3, 0.85]) { t.cylinder("y", x, 1.42, 0, 0.2, 0.2, 10, PK.rope, PK.pineB); t.cylinder("y", x, 1.52, 0, 0.215, 0.03, 10, PK.pineB); }
+  t.box(1.18, 1.32, -0.12, 1.42, h - 0.2, 0.12, PK.pineC);
+  return t.a;
+}
 
 /** an open crate of pine slats: a floor, three slats a side with gaps, corner posts, rope handles at the ends */
 export function crate(): number[] {

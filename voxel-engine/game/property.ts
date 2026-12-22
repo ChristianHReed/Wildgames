@@ -12,6 +12,7 @@ import type { Scene } from "../farm/scene";
 import { put, K } from "./models";
 import { MED, medHouse } from "../island/med-kit";
 import type { DoorSpec, Seat } from "../farm/fittings";
+import type { Hanging } from "../farm/world";
 import type { Estate } from "./estate";
 import { bedSpot, MATTRESS } from "./decor";
 
@@ -32,7 +33,7 @@ export const DEEDS: Deed[] = [
   // keeping food (game/pantry.ts), each sold on its own island
   { id: "rack", name: "Drying rack", icon: "🎏", blurb: "Dry fish, tomatoes and herbs by the kitchen: dried food keeps for good", price: 60, isle: "skerry" },
   { id: "compost", name: "Hot compost bin", icon: "🪱", blurb: "Your compost heap makes twice as much, twice as quick", price: 80, isle: "highfield" },
-  { id: "cellar", name: "Cool cellar", icon: "🚪", blurb: "Crates and barrels by your house keep food 4× longer", price: 250, isle: "vinara" },
+  { id: "cellar", name: "Cool cellar", icon: "🚪", blurb: "Your stores hold 80 more, and food in them and in boxes by your house keeps 4× longer", price: 250, isle: "vinara" },
   { id: "bigcan", name: "Brass watering can", icon: "🫗", blurb: "Holds 20 waterings instead of 8", price: 90, isle: "vinara" },
 ];
 
@@ -163,12 +164,26 @@ export function compostBin(hot = false): number[] {
   }
   return t.a;
 }
-/** a cellar's way in: a stone surround and two oak doors lying in the ground, iron rings on them */
+/** a cellar's way in: a stone surround and the dark way down (its two doors are drawn by `hatchDoors`) */
 export function cellarHatch(): number[] {
-  const t = new Tris(), oak = hex("#6b4a30"), oak2 = hex("#7a5636");
-  t.box(-0.75, -0.05, -0.6, 0.75, 0.12, 0.6, MED.base);
-  t.box(-0.62, 0.12, -0.48, -0.01, 0.17, 0.48, oak); t.box(0.01, 0.12, -0.48, 0.62, 0.17, 0.48, oak2);
-  for (const x of [-0.3, 0.3]) { t.box(x - 0.2, 0.17, -0.3, x + 0.2, 0.19, -0.26, K.iron); t.box(x - 0.2, 0.17, 0.26, x + 0.2, 0.19, 0.3, K.iron); t.cylinder("x", x + (x < 0 ? 0.24 : -0.24), 0.19, 0, 0.03, 0.06, 6, K.iron); }
+  const t = new Tris();
+  t.box(-0.75, -0.05, -0.6, 0.75, 0.05, 0.6, K.soot);
+  t.box(-0.75, -0.05, -0.6, -0.62, 0.12, 0.6, MED.base); t.box(0.62, -0.05, -0.6, 0.75, 0.12, 0.6, MED.base);
+  t.box(-0.62, -0.05, -0.6, 0.62, 0.12, -0.48, MED.base); t.box(-0.62, -0.05, 0.48, 0.62, 0.12, 0.6, MED.base);
+  for (let i = 0; i < 4; i++) t.box(-0.4, 0.05, -0.36 + i * 0.22, 0.4, 0.058 + i * 0.012, -0.24 + i * 0.22, i % 2 ? MED.board : MED.beam); // the first steps
+  return t.a;
+}
+/** its two oak doors, lying in the ground (`open` 0) or thrown back on their hinges (1), iron straps and rings on them */
+export function hatchDoors(open: number): number[] {
+  const t = new Tris(), q = open * open * (3 - 2 * open) * 1.9;
+  for (const s of [-1, 1]) {
+    // (each hinged at its outer edge, and swung up and over away from the middle)
+    const a: [number, number, number] = [-s * Math.cos(q), Math.sin(q), 0], n: [number, number, number] = [s * Math.sin(q), Math.cos(q), 0], Z: [number, number, number] = [0, 0, 1];
+    const at = (d: number, up: number, z: number): [number, number, number] => [s * 0.62 + a[0] * d + n[0] * up, 0.12 + a[1] * d + n[1] * up, z];
+    t.obox(at(0.305, 0.025, 0), a, n, Z, [0.303, 0.025, 0.48], hex(s < 0 ? "#6b4a30" : "#7a5636"));
+    for (const z of [-0.28, 0.28]) t.obox(at(0.31, 0.058, z), a, n, Z, [0.2, 0.008, 0.02], K.iron);
+    t.obox(at(0.55, 0.07, 0), a, n, Z, [0.03, 0.02, 0.03], K.iron);
+  }
   return t.a;
 }
 
@@ -197,6 +212,10 @@ export class Property {
   /** the ground the house stands on (its floor is 20 cm above) */
   /** its front door (the house's own frame), hung in the world by the game so it opens and shuts like any other */
   doors: readonly DoorSpec[] = [];
+  /** every door of what the game draws here: the front door (it stands open at first), the kitchen's and the stores' */
+  hangings(): Hanging[] { return [{ key: "house", doors: this.doors, at: { x: this.at.x, y: this.baseY, z: this.at.z, yaw: this.at.yaw }, open: true }, ...(this.estate?.hangings ?? [])]; }
+  /** how much your home stores hold: the shed's shelves, more with the granary and the cannery, and the cellar (0: none yet) */
+  get storeCap() { return (this.estate ? [0, 0, 120, 240, 480][this.estate.level]! : 0) + (this.owned.has("cellar") ? 80 : 0); }
   /** the house's floor height (its frame's y) */
   baseY = 0;
   /** where the drying rack and the compost heap go (by the kitchen, by the garden), and the cellar's hatch (by the house) */

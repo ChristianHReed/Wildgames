@@ -124,7 +124,7 @@ export const seaworthyOf = (s: BoatSpec) => s.seaworthy ?? (s.rig === "sail" && 
 export type Arrival = { isle: IsleId; spec: BoatSpec; speed: number; hold: Cargo[]; stock?: Beast[]; crew: number; ship: boolean };
 let pending: Arrival | null = null;
 /** the box in your arms, carried over the line from one section into the next */
-type Carried = { kind: "crate" | "barrel" | "jar"; items: Record<string, number>; ages?: Record<string, number> };
+type Carried = { kind: "crate" | "barrel" | "jar" | "store"; items: Record<string, number>; ages?: Record<string, number> };
 let carried: Carried | null = null;
 export const setCarried = (b: Carried | null) => { carried = b; };
 export const takeCarried = () => { const b = carried; carried = null; return b; };

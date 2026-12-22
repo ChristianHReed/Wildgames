@@ -1087,7 +1087,7 @@ export function start(S0: Scene) {
       if (ask) gl.endQuery(ANY);
       visible += d.count / 3;
     }
-    const me = (isP1 ? walkV && third && camD > 0.55 : mode === "walk" && third) ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
+    const me = (isP1 ? walkV && third && camD > (game?.snug?.() ? 1.4 : 0.55) : mode === "walk" && third) ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
     // the other players at this screen (not your own character with your camera right up against its head)
     const them = coop.split ? coop.helpers.filter((o) => o !== hp || o.camD > 0.55).map(helperDraw) : [];
     if (online.active) for (const r of online.here()) them.push(remoteDraw(r));

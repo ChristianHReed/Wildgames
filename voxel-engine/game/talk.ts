@@ -226,7 +226,7 @@ const TIP: Record<Busy, string[]> = {
   lean: ["A sheep gives wool, a goat milk and a hen an egg. Give them a while and they'll have more.", "Animals can be picked up and carried. Just don't drop them in the sea.", "Get a boat with sails before trying the far islands. The swell out there is no joke."],
   carry: ["Cargo pays better carried in crates. Load them aboard and sail them to a market that wants them.", "If you're stuck, there's a ferry at the dock. The captain will always see you home."],
   talk: ["The market teller knows what sells best. Have a word before you trade.", "Tap your coins at the top to see what you can save for next."],
-  stand: ["Doors open with a tap. Most houses don't mind a visitor.", "Bikes are quicker than walking on the roads. Hop on one."],
+  stand: ["Walk up to a door and press the door button. Most houses don't mind a visitor.", "Bikes are quicker than walking on the roads. Hop on one."],
   dance: ["Dance once at every festival and you get a keepsake to take home.", "There's a stall at every fair with things you can't buy anywhere else."],
   play: ["The year goes round: a festival every season, on its last day.", "Sleep in your own bed: you'll wake rested and not get hungry so fast."],
   clap: ["The fishing contests pay a cup and coins, and they'll mount the winner's fish.", "Shells and sea glass wash up on the beaches every morning. Pretty on a shelf!"],
