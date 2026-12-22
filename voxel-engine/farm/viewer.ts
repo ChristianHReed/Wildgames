@@ -1699,7 +1699,7 @@ export function start(S0: Scene) {
   };
   const startGame = () => {
     game = S.game ? S.game({
-      get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
+      get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, aimFrom, mode: () => mode, riding: () => !!riding, travel,
       together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },

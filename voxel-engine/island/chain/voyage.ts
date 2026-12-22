@@ -132,7 +132,7 @@ export class Voyage implements Extra {
     this.leaving = true;
     c.save();
     const spec: BoatSpec = { ...c.specOf(b), x: lx, z: lz, yaw: b.yaw, beached: false };
-    setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold, ...b.deckLoad], crew: b.crew, ship: b === c.ship() });
+    setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold, ...b.deckLoad], stock: b.stock, crew: b.crew, ship: b === c.ship() });
     this.here.release();
     this.el?.classList.remove("on");
     h.travel(playable(to), { x: lx, y: 1.5, z: lz, yaw: h.player.yaw });

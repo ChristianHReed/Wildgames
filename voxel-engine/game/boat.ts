@@ -27,6 +27,9 @@ import { roller, put } from "./models";
 import { sky } from "../farm/sky";
 import { seaClock, waveHeight, CHOP_H } from "../farm/sea";
 import { NAV_RED, NAV_GREEN, NAV_WHITE } from "../farm/fittings";
+import { BOX_SIZE, crate, crateTop, type BoxKind } from "./props";
+import { fit, near, onTop, over, topOf, type At, type Clear, type Fit, type Hull, type Load, type Size } from "./stowage";
+import type { Beast } from "./livestock";
 import { FORMS, buildHull, halfAt, innerAt, sheerAt, rod, emblemAt, SAILS, EMBLEM_RGB, EMBLEM_ON_DARK, type HullForm, type HullId, type Built, type Look, type Solid, type SailPlan } from "./hulls";
 
 /** a lit lamp on a boat (the boat's frame): where, and which colour it shows */
@@ -43,6 +46,7 @@ export let OPEN_SEA = 260;
 export const setOpenSea = (m: number) => { OPEN_SEA = m; };
 const PLANK = hex("#a98157");
 const SPAR = hex("#8a6440"), SPAR_B = hex("#6e4f33"), ROPE = hex("#8f7c5a"), OAR = hex("#b08c5c"), BLADE = hex("#c0452f");
+const OAK = hex("#74502f"), OAK_END = hex("#a77c52"), HOOP = hex("#3a3634"), TERRA = hex("#c4744a"), LASH = hex("#c9b48a");
 const sstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** how much of her top speed a boat makes straight into the wind */
 const BEAT = 0.26;
@@ -63,13 +67,19 @@ export type BoatSpec = {
   crates?: number; decked?: boolean;
   /** crates lashed on deck besides */
   deckCrates?: number;
+  /** how many animals she takes */
+  beasts?: number;
   /** yours: you may take the helm (the others belong to the islanders) */
   owned?: boolean;
   /** her paint, sails and fittings (game/shipwright.ts) */
   look?: Look;
 };
-/** a crate (or barrel, or case of jars) in a hold: what it is and what is in it (game/storage.ts `Box` fits) */
-export type Cargo = { kind: string; items: Record<string, number> };
+/**
+ * A crate (or barrel, or jar) aboard: what it is, what is in it (game/storage.ts `Box` fits), and where it stands in
+ * her frame (x, foot, z, yaw). Without `at` (an older save, goods packed at a market) she finds it a place herself.
+ */
+export type Cargo = { kind: string; items: Record<string, number>; ages?: Record<string, number>; at?: At };
+export const sizeOf = (c: { kind: string }): Size => BOX_SIZE[c.kind as BoxKind] ?? BOX_SIZE.crate;
 
 /** which plan a boat is built to: its class, or (an islander's boat) by its rig and size */
 export function formOf(s: Pick<BoatSpec, "id" | "rig" | "scale">): HullForm {
@@ -146,11 +156,15 @@ export class Boat {
   rowing = false;
   private rollers: number[] | null;
   private bump = 0;
-  /** the crates in the hold, and how many fit; those lashed on deck, and how many fit there */
+  /** the cargo below (or anywhere in an open boat) and on deck, and how many she carries in all, wherever they stand */
   hold: Cargo[] = [];
-  readonly capacity: number;
   deckLoad: Cargo[] = [];
-  readonly deckCap: number;
+  readonly capacity: number;
+  /** the animals aboard (game/livestock.ts), and how many she takes */
+  stock: Beast[] = [];
+  readonly stockCap: number;
+  /** what is aboard changed: the moored boats' mesh is made again */
+  reloaded = false;
   /** the hands who sail her (drawn on deck, the first at the helm when you are not) */
   crew = 0;
   /** the floor you stand on, in the boat's own frame (the main deck, or the floorboards) */
@@ -173,7 +187,7 @@ export class Boat {
     this.g = s.id && s.id in FORMS ? 1 : clamp((2.3 * (s.scale ?? (s.rig === "dinghy" ? 0.74 : 1))) / f.L, 0.5, 1.25);
     this.rig = s.rig; this.LH = f.L * this.g; this.k = this.LH / 2.3;
     this.x = s.x; this.z = s.z; this.yaw = s.yaw; this.start = { x: s.x, z: s.z };
-    this.decked = f.deck !== null; this.capacity = s.crates ?? 0; this.deckCap = s.deckCrates ?? 0;
+    this.decked = f.deck !== null; this.capacity = (s.crates ?? 0) + (s.deckCrates ?? 0); this.stockCap = s.beasts ?? 0;
     this.deckY = (f.deck ?? f.floor) * this.g;
     this.built = this.build();
     this.walls = this.wallTable(f.floor);
@@ -187,7 +201,8 @@ export class Boat {
     const b = buildHull(this.form, this.spec.paint, this.spec.look, this.spec.seed ?? 64), g = this.g;
     if (g !== 1) {
       for (let i = 0; i < b.tris.length; i += 6) { b.tris[i] = b.tris[i]! * g; b.tris[i + 1] = b.tris[i + 1]! * g; b.tris[i + 2] = b.tris[i + 2]! * g; }
-      b.solids = b.solids.map((q) => ({ x0: q.x0 * g, y0: q.y0 * g, z0: q.z0 * g, x1: q.x1 * g, y1: q.y1 * g, z1: q.z1 * g }));
+      const big = (q: Solid) => ({ x0: q.x0 * g, y0: q.y0 * g, z0: q.z0 * g, x1: q.x1 * g, y1: q.y1 * g, z1: q.z1 * g });
+      b.solids = b.solids.map(big); b.fittings = b.fittings.map(big);
       const sc = (p: { x: number; y: number; z: number }) => { p.x *= g; p.y *= g; p.z *= g; };
       for (const p of [b.galley, b.chart, b.hatch, b.foot, ...b.bunks, ...b.crew]) if (p) sc(p);
       for (const v of [...b.holdSlots, ...b.deckSlots, b.cathead]) { v[0] *= g; v[1] *= g; v[2] *= g; }
@@ -197,8 +212,19 @@ export class Boat {
     return b;
   }
   /** a new look (paint, sails, fittings): rebuilt now */
-  restyle(look: Look) { this.spec.look = look; this.built = this.build(); this.cutTris = null; this.navCache.clear(); this.stirred = true; }
+  restyle(look: Look) { this.spec.look = look; this.built = this.build(); this.cutTris = this.airyTris = null; this.navCache.clear(); this.stirred = true; }
   get look(): Look { return this.spec.look ?? {}; }
+  /** drawn without her canopy, for the camera behind someone placing cargo under it */
+  airy = false;
+  get canopied() { return !!this.built.roof; }
+  private airyTris: number[] | null = null;
+  /** her hull without the canopy: the triangles that lie wholly in it left out */
+  private bare() {
+    const a = this.built.tris, q = this.built.roof!, g = this.g, out: number[] = [];
+    const over = (i: number) => a[i]! > q.x0 * g && a[i]! < q.x1 * g && a[i + 1]! > q.y0 * g && a[i + 1]! < q.y1 * g;
+    for (let i = 0; i < a.length; i += 18) if (!(over(i) && over(i + 6) && over(i + 12))) for (let k = i; k < i + 18; k++) out.push(a[k]!);
+    return out;
+  }
   /** the boat's own places (her frame): the galley stove, the bunks, the chart table, the hatch */
   get places() { const b = this.built; return { galley: b.galley, bunks: b.bunks, chart: b.chart, hatch: b.hatch, foot: b.foot }; }
   /** the hold's floor (her frame), and the head height below deck (where the cut-away view cuts) */
@@ -290,7 +316,9 @@ export class Boat {
     // (a hair under each top is still the top: with the boat's own height added and taken off again, feet standing exactly
     // on a deck came out inside it on some frames, and were thrown up to the next cell of the world's grid)
     for (const q of this.built.solids) if (lx >= q.x0 && lx <= q.x1 && ly >= q.y0 && ly < q.y1 - 1e-6 && lz >= q.z0 && lz <= q.z1) return this.y + q.y1;
-    return fy < f.floor - 1e-6 ? this.y + f.floor * g : null;
+    if (fy < f.floor - 1e-6) return this.y + f.floor * g;
+    for (const l of this.loads) if (ly >= l.at[1] && ly < topOf(l) - 1e-6 && over(l, lx, lz)) return this.y + topOf(l); // (you walk round the cargo, or climb on it)
+    return null;
   }
   /** on the gangplank: its top there (world y), or null */
   private plankTop(x: number, y: number, z: number) {
@@ -359,43 +387,120 @@ export class Boat {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     return [this.x + lx * c + lz * s, this.y + ly, this.z - lx * s + lz * c] as const;
   }
-  /** load a crate: below into the hold if there's room (or `where` says so), else lashed on deck (false when full) */
-  stow(c: Cargo, where: "hold" | "deck" | "any" = "any") {
-    const inHold = this.hold.length < this.capacity, onDeck = this.deckLoad.length < this.deckCap;
-    if ((where === "hold" || where === "any") && inHold) this.hold.push(c);
-    else if ((where === "deck" || where === "any") && onDeck) this.deckLoad.push(c);
-    else return false;
-    this.cargoMesh = null; this.stirred = true; return true;
+  // ── cargo ──
+  private loadCache: (Load & { c: Cargo })[] | null = null;
+  /** everything stowed aboard with its size and place (what had none is given one) */
+  get loads() {
+    if (this.loadCache) return this.loadCache;
+    const out: (Load & { c: Cargo })[] = [], homeless: [Cargo, boolean][] = [];
+    for (const [list, below] of [[this.hold, true], [this.deckLoad, false]] as const) for (const c of list) {
+      if (c.at) out.push({ size: sizeOf(c), at: c.at, c }); else homeless.push([c, below]);
+    }
+    this.loadCache = out;
+    for (const [c, below] of homeless) {
+      // (nowhere left, in a boat she was traded into: on top of the first thing there)
+      const s = sizeOf(c), b = this.built, p = (below ? b.holdSlots : b.deckSlots)[0] ?? b.holdSlots[0] ?? [0, this.deckY, 0];
+      c.at = this.place(s, below) ?? [p[0]!, p[1]!, p[2]!, 0];
+      out.push({ size: s, at: c.at, c });
+    }
+    return out;
   }
-  /** room left: in the hold, on deck */
+  /** what a thing set down aboard has to fit round (game/stowage.ts) */
+  private get inside(): Hull {
+    const b = this.built, g = this.g, clear: Clear[] = [], e = this.seat as V3;
+    const way = (s: { x: number; y: number; z: number } | null, r: number, why: string) => { if (s) clear.push({ x: s.x, y: s.y, z: s.z, r, why }); };
+    way(b.hatch, 0.42, "Keep the ladder clear"); way(b.foot, 0.42, "Keep the ladder clear");
+    clear.push({ x: e[0] + 0.35, y: e[1] - 1.6, z: e[2], r: 0.45, why: "Keep the helm clear" });
+    if (b.port) for (const sg of [-1, 1]) { const x = (b.port.x0 + b.port.x1) / 2; clear.push({ x, y: this.deckY, z: sg * (this.half(x, b.port.sill) - 0.45), r: 0.42, why: "Keep the gangway clear" }); }
+    if (this.crew) for (const c of b.crew.slice(0, this.crew)) way(c, 0.28, "The hands need room to work");
+    return { slabs: b.fittings.length ? [...b.solids, ...b.fittings] : b.solids, floor: this.floorY, wall: (x, y) => this.wallAt(x / g, y / g) * g, clear };
+  }
+  private get stockLoads(): Load[] { return this.stock.map((s) => ({ size: s.size, at: s.at, live: true })); }
+  /** can a thing of this size stand at (x, z) in her frame, put there by someone standing at `feet`? (`far`: or that near to it) */
+  spot(s: Size, x: number, z: number, yaw: number, feet: number, far = 0, extra: readonly Clear[] = []): Fit {
+    const all = [...this.loads, ...this.stockLoads];
+    return far ? near(this.inside, all, s, x, z, yaw, feet, far, extra) : fit(this.inside, all, s, x, z, yaw, feet, extra);
+  }
+  /** may an animal step to (x, z) at the height it stands at? */
+  roams(me: Beast, x: number, z: number) {
+    const f = fit(this.inside, [...this.loads, ...this.stock.filter((o) => o !== me).map((o) => ({ size: o.size, at: o.at, live: true }))], { ...me.size, hd: me.size.hw }, x, z, 0, me.at[1]);
+    return f.ok && Math.abs(f.at[1] - me.at[1]) < 0.05;
+  }
+  /** a free place she finds herself, below or on deck: the plan's own slots first, stacked two or three high, then anywhere */
+  place(s: Size, below: boolean): At | null {
+    const b = this.built, feet = below ? this.floorY : this.deckY, slots = below ? b.holdSlots : b.deckSlots, h = this.inside, all = [...this.loads, ...this.stockLoads];
+    for (const up of [0.1, 9]) for (const p of slots) { const f = fit(h, all, s, p[0], p[2], 0, feet); if (f.ok && f.at[1] < p[1] + up) return f.at; } // (side by side first, then on top)
+    const mid = slots[0]?.[0] ?? 0, spots: [number, number][] = [];
+    for (let x = -this.LH; x < this.LH; x += 0.35) for (let z = -this.form.B * this.g; z < this.form.B * this.g; z += 0.3) spots.push([x, z]);
+    spots.sort((p, q) => Math.abs(p[0] - mid) - Math.abs(q[0] - mid));
+    for (const [x, z] of spots) { const f = fit(h, all, s, x, z, 0, feet); if (f.ok && f.at[1] < feet + 1) return f.at; }
+    return null;
+  }
+  /** load a crate: where its `at` says, else she finds it a place, below or on deck as `where` says (false when full) */
+  stow(c: Cargo, where: "hold" | "deck" | "any" = "any") {
+    if (this.room < 1) return false;
+    let below = !this.decked || where !== "deck";
+    if (c.at) below = !this.decked || this.below(c.at[1]);
+    else {
+      const s = sizeOf(c);
+      let at = this.place(s, below);
+      if (!at && where === "any" && this.decked) { below = false; at = this.place(s, false); }
+      if (!at) return false;
+      c = { ...c, at };
+    }
+    (below ? this.hold : this.deckLoad).push(c); this.cargoChanged();
+    return true;
+  }
+  /** what stands on a piece of cargo (it can't be taken out from under it) */
+  piled(c: Cargo) { const l = this.loads.find((o) => o.c === c); return l ? onTop<Load>(l, [...this.loads, ...this.stockLoads]).length > 0 : false; }
+  /** take one piece off her */
+  take(c: Cargo) {
+    this.hold = this.hold.filter((o) => o !== c); this.deckLoad = this.deckLoad.filter((o) => o !== c);
+    this.cargoChanged();
+  }
+  /** everything aboard, as a save or a friend online has it */
+  setCargo(hold: readonly Cargo[] = [], deck: readonly Cargo[] = []) { this.hold = [...hold]; this.deckLoad = [...deck]; this.cargoChanged(); }
   /** the cargo was changed from outside (a friend online loaded or sold it): draw it afresh */
-  cargoChanged() { this.cargoMesh = null; this.stirred = true; }
-  get room() { return { hold: this.capacity - this.hold.length, deck: this.deckCap - this.deckLoad.length }; }
+  cargoChanged() { this.cargoMesh = null; this.loadCache = null; this.stirred = true; this.reloaded = true; }
+  /** how many more she carries */
+  get room() { return this.capacity - this.hold.length - this.deckLoad.length; }
   /** take everything out of the hold and off the deck */
-  unload() { const h = [...this.hold, ...this.deckLoad]; this.hold = []; this.deckLoad = []; this.cargoMesh = null; this.stirred = true; return h; }
-  /** a crate on deck goes over the side (a storm's sea) */
-  lose() { const c = this.deckLoad.pop(); if (c) { this.cargoMesh = null; this.stirred = true; } return c ?? null; }
-  /** the crates: in the hold's slots below, on deck at the deck's slots (her frame) */
+  unload() { const h = [...this.hold, ...this.deckLoad]; this.setCargo(); return h; }
+  /** a crate on deck goes over the side (a storm's sea): one with nothing on it, nearest the rail */
+  lose() {
+    const free = this.loads.filter((l) => this.deckLoad.includes(l.c) && !onTop<Load>(l, [...this.loads, ...this.stockLoads]).length).sort((p, q) => Math.abs(q.at[2]) - Math.abs(p.at[2]));
+    if (!free[0]) return null;
+    this.take(free[0].c); return free[0].c;
+  }
+  /** a point of the world → her frame as she is drawn, pitched and rolled (the inverse of `world`) */
+  toDrawn(x: number, y: number, z: number): V3 {
+    const dx = x - this.x, dz = z - this.z, c = Math.cos(this.yaw), s = Math.sin(this.yaw), x1 = dx * c - dz * s, z2 = dx * s + dz * c, y2 = y - this.y;
+    const cr = Math.cos(this.roll), sr = Math.sin(this.roll), y1 = y2 * cr + z2 * sr, lz = -y2 * sr + z2 * cr, cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    return [x1 * cp + y1 * sp, -x1 * sp + y1 * cp, lz];
+  }
+  /** the crates, barrels and jars where they stand (her frame); a rope over those on deck with nothing on them */
   private cargo() {
     if (this.cargoMesh) return this.cargoMesh;
-    const t = new Tris(), b = this.built;
-    const WOOD = hex("#9a6b3f"), WOOD2 = hex("#7f5532"), HOOP = hex("#4a4340"), LASH = hex("#c9b48a");
-    const draw = (c: Cargo, p: readonly number[], lashed: boolean) => {
-      const [x, y, z] = p as V3;
-      if (c.kind === "barrel") {
-        t.cylinder("y", x, y + 0.36, z, 0.27, 0.72, 8, WOOD, WOOD2);
-        for (const h of [0.12, 0.6]) t.cylinder("y", x, y + h, z, 0.285, 0.04, 8, HOOP);
-      } else {
-        const hgt = c.kind === "jar" ? 0.45 : 0.55;
-        t.box(x - 0.3, y, z - 0.3, x + 0.3, y + hgt, z + 0.3, WOOD);
-        for (const e of [-0.3, 0.27]) t.box(x - 0.31, y + 0.04, z + e, x + 0.31, y + 0.1, z + e + 0.03, WOOD2);
+    const out: number[] = [];
+    for (const l of this.loads) {
+      const t = new Tris(), { hw, hd, h } = l.size, items = l.c.items;
+      let a = t.a;
+      if (l.c.kind === "barrel") { // (plainer than the one in your arms: dozens may be aboard, and she is drawn every frame)
+        for (const [y0, y1, r] of [[0, 0.2, 0.87], [0.2, 0.52, 1], [0.52, 0.72, 0.87]] as const) t.cylinder("y", 0, (y0 + y1) / 2, 0, hw * r, y1 - y0, 10, OAK, OAK_END);
+        for (const y of [0.1, 0.62]) t.cylinder("y", 0, y, 0, hw * 0.9, 0.035, 10, HOOP);
+      } else if (l.c.kind === "jar") {
+        for (const [y0, y1, r] of [[0, 0.12, 0.6], [0.12, 0.44, 1], [0.44, 0.56, 0.7], [0.56, 0.68, 0.42]] as const) t.cylinder("y", 0, (y0 + y1) / 2, 0, hw * r, y1 - y0, 10, TERRA);
+      } else a = [...crate(), ...crateTop(items)];
+      if (this.decked && l.c.kind !== "jar" && l.c.kind !== "barrel" && this.deckLoad.includes(l.c) && !onTop<Load>(l, [...this.loads, ...this.stockLoads]).length) {
+        const r = new Tris(), w = 0.014, o = 0.012; // (up one side, over the top and down the other, both ways)
+        for (const sg of [-1, 1]) { r.box(-w, 0, sg * (hd + o / 2) - o / 2, w, h + 0.02, sg * (hd + o / 2) + o / 2, LASH); r.box(sg * (hw + o / 2) - o / 2, 0, -w, sg * (hw + o / 2) + o / 2, h + 0.02, w, LASH); }
+        r.box(-w, h + 0.004, -hd, w, h + 0.02, hd, LASH); r.box(-hw, h + 0.004, -w, hw, h + 0.02, w, LASH);
+        a = [...a, ...r.a];
       }
-      if (lashed) { t.box(x - 0.02, y, z - 0.32, x + 0.02, y + 0.62, z + 0.32, LASH); t.box(x - 0.32, y + 0.6, z - 0.02, x + 0.32, y + 0.64, z + 0.02, LASH); }
-    };
-    const fallback = (i: number): V3 => { const col = i % 3, row = Math.floor(i / 3); return [0.6 * this.k - row * 0.75 - 0.3, this.deckY, (col - 1) * 0.68]; };
-    this.hold.forEach((c, i) => draw(c, b.holdSlots[i] ?? fallback(i), false));
-    this.deckLoad.forEach((c, i) => draw(c, b.deckSlots[i] ?? fallback(i + this.hold.length), true));
-    return (this.cargoMesh = t.a);
+      const c = Math.cos(l.at[3]), n = Math.sin(l.at[3]);
+      for (let i = 0; i < a.length; i += 6) out.push(l.at[0] + a[i]! * c + a[i + 2]! * n, l.at[1] + a[i + 1]!, l.at[2] - a[i]! * n + a[i + 2]! * c, a[i + 3]!, a[i + 4]!, a[i + 5]!);
+    }
+    return (this.cargoMesh = out);
   }
 
   /** the bow's direction on the ground */
@@ -626,7 +731,7 @@ export class Boat {
     this.speed *= Math.exp(-dt * 0.8); this.turn *= Math.exp(-dt * 2);
   }
   /** still enough to rest with the moored boats (drawn once, rocked by the swell on the GPU) */
-  get resting() { return this.afloat && !this.cut && sky.swell + sky.chop * CHOP_H < 0.12 && Math.abs(this.speed) < 0.03 && Math.abs(this.turn) < 0.01 && this.contact <= 0 && this.set < 0.05 && !(this.anchored && this.anchorT > 0) && !this.weighing; }
+  get resting() { return this.afloat && !this.cut && !this.airy && sky.swell + sky.chop * CHOP_H < 0.12 && Math.abs(this.speed) < 0.03 && Math.abs(this.turn) < 0.01 && this.contact <= 0 && this.set < 0.05 && !(this.anchored && this.anchorT > 0) && !this.weighing; }
   /** did it just knock into something (read once) */
   knocked() { const b = this.bump; this.bump = 0; return b > 0; }
 
@@ -671,6 +776,7 @@ export class Boat {
   // ── drawing ──
   /** the fixed hull (cut away to see below deck, when `cut`) */
   private hullTris() {
+    if (this.airy && this.built.roof) return (this.airyTris ??= this.bare());
     if (!this.cut) return this.built.tris;
     return (this.cutTris ??= below(this.built.tris, this.cutY));
   }
@@ -880,7 +986,7 @@ export class Boat {
   }
   /** resting on the water: level, at the water line, rocked by the swell on the GPU (alpha 77) */
   restMesh(out: number[]) {
-    this.pitch = 0; this.roll = 0; this.y = this.scene.waterY; this.boom = 0; this.full = 0; this.stirred = false;
+    this.pitch = 0; this.roll = 0; this.y = this.scene.waterY; this.boom = 0; this.full = 0; this.stirred = false; this.reloaded = false;
     put(this.local(0), this.x, this.y, this.z, this.yaw, out, 77);
     put(this.nav(true).tris, this.x, this.y, this.z, this.yaw, out, 77);
   }
