@@ -92,7 +92,7 @@ const ISLE_NEWS: Record<string, string[]> = {
   ],
   vinara: [
     "Fish fetches a fortune here. We're too busy with the grapes to fish.",
-    "Olives and oil are cheap on Vinara, the groves are full. Take oil to Highfield or the skerry.",
+    "Pick all the olives you like, the grove's full. The press is in Carthage town: take the oil on to Highfield or the skerry.",
     "Jars of preserves sell better here than anywhere in the islands.",
     "Bread and flour come dear: we grow vines, not wheat. Highfield is where the grain is.",
   ],
@@ -142,7 +142,7 @@ export const TELLERS: Record<string, TellerSpec> = {
 const SHOP_TALK: Record<string, string> = {
   porto: "Watering cans and hoes, and seed for tomatoes, onions, basil and wheat. Salt too, for a barrel of fish. Plant it, water it, and it grows itself!",
   skerry: "Crab pots: drop one off the mole and come back for crabs. And drying racks, so your fish keeps for good. Salt's cheap here.",
-  highfield: "Scythes, for real fields of wheat. Wheat seed for next to nothing, and a compost heap: what goes off feeds the garden.",
+  highfield: "Scythes, for real fields of wheat. Wheat seed for next to nothing, and a hot compost bin: twice the compost from whatever goes off at home.",
   vinara: "A brass watering can that holds twenty, and a cool cellar for your house: food in it keeps four times longer. Tomato and basil seed, cheap.",
 };
 
@@ -197,7 +197,7 @@ const TIP: Record<Busy, string[]> = {
   hoe: ["Tomatoes, onions and basil grow back after you pick them. Come back to the garden every few minutes.", "A second garden plot doubles your harvest. Worth saving for."],
   scythe: ["Swing the scythe through standing wheat, then walk over what you cut to gather it. Three wheat grind into one flour.", "Flour, tomatoes and basil make a pizza. That sells far better than the wheat."],
   pick: ["Pick olives when they're dark. Eight make a jar of oil at the press.", "Fresh goods sell, but cooked or preserved goods sell for much more."],
-  weed: ["Eat before your belly's empty: a hungry body can't run.", "A fish stew fills you right up: two fish, two tomatoes and an onion."],
+  weed: ["Eat before your belly's empty: a hungry body can't run.", "A fish stew fills you right up: two fish, two tomatoes and an onion.", "Food gone off? Don't throw it out. Your compost heap turns it into feed for the garden."],
   tread: ["Jars from a preserving bench pay the most of anything at market.", "Every island pays different prices. Buy where it's cheap, sell where it's dear."],
   draw: ["Sit and rest on a bench when your legs are tired. Nobody minds.", "Your house can grow: a cottage, then a farmhouse. Ask at any market about upgrades."],
   lean: ["Animals can be picked up and carried. Just don't drop them in the sea.", "Get a boat with sails before trying the far islands. The swell out there is no joke."],

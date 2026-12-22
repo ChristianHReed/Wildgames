@@ -13,7 +13,7 @@ export const ICONS: Record<string, string> = {
   // the garden's seeds, and keeping food (game/kit.ts, game/pantry.ts)
   "Tomato seeds": "🌱", "Onion sets": "🌱", "Basil seeds": "🌱", "Wheat seed": "🌱", Wheat: "🌾",
   Salt: "🧂", "Dried fish": "🐠", "Sun-dried tomatoes": "🍂", "Dried herbs": "🍃", "Boiled crab": "🦀",
-  "Spoiled food": "🤢", Compost: "🪱",
+  "Spoiled food": "🤢", Compost: "🪱", Flowers: "🌼",
   // fruit from the trees and bushes you plant at home (game/yard.ts); the saplings and the rest take their icons from YARD
   Apple: "🍎", Cherries: "🍒", Peach: "🍑", Orange: "🍊", Lemon: "🍋", Coconut: "🥥", Blueberries: "🫐",
 };
@@ -22,6 +22,8 @@ export const ICONS: Record<string, string> = {
 export const FOOD: Record<string, number> = { Bread: 25, Pizza: 55, "Fish stew": 65, "Grilled fish": 20, Tomato: 4, Onion: 2, Olives: 3, "Fried fish": 45,
   "Grilled octopus": 35, "Fried squid": 40, "Seafood stew": 85,
   "Boiled crab": 30, "Dried fish": 18, "Sun-dried tomatoes": 6,
+  // jars open anywhere: food for a long trip
+  "Jar of sardines": 45, "Jar of tuna": 25, "Pickled onions": 8,
   Apple: 8, Cherries: 5, Peach: 9, Orange: 8, Lemon: 2, Coconut: 12, Blueberries: 4 };
 
 /** where a recipe is made */
@@ -51,9 +53,14 @@ export const RECIPES: Recipe[] = [
   { out: "Dried fish", n: 1, at: "rack", needs: { Fish: 2, Salt: 1 }, secs: 40 },
   { out: "Sun-dried tomatoes", n: 1, at: "rack", needs: { Tomato: 3 }, secs: 40 },
   { out: "Dried herbs", n: 1, at: "rack", needs: { Basil: 2 }, secs: 30 },
-  // the compost heap (bought at Highfield): what went off feeds the garden (a seed planted with compost grows twice as fast)
+  // the compost heap (at home from the start): what went off, and cut flowers, feed the garden (a plant with compost grows twice as fast)
   { out: "Compost", n: 1, at: "compost", needs: { "Spoiled food": 2 }, secs: 30 },
+  { out: "Compost", n: 1, at: "compost", needs: { Flowers: 40 }, secs: 30 },
 ];
+/** a compost recipe in the hot bin (bought at Highfield): twice as much, twice as quick */
+export const hotCompost = (r: Recipe): Recipe => ({ ...r, n: r.n * 2, secs: r.secs / 2 });
+/** a recipe k times over in one go (the compost heap takes all you have): a little longer for each */
+export const batch = (r: Recipe, k: number): Recipe => ({ ...r, n: r.n * k, needs: Object.fromEntries(Object.entries(r.needs).map(([i, n]) => [i, n * k])), secs: Math.min(90, Math.round(r.secs * (1 + (k - 1) * 0.2))) });
 
 export const has = (bag: Record<string, number>, needs: Record<string, number>) => Object.entries(needs).every(([k, n]) => (bag[k] ?? 0) >= n - 1e-6);
 export function take(bag: Record<string, number>, needs: Record<string, number>) {
