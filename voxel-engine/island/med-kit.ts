@@ -280,8 +280,9 @@ function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony"
     const { a, n } = m.dirs(s);
     m.fit.doors.push({ p: m.P(s, h.a0 + fw, h.y0 + 0.01, G + 0.05), a, n, w: w - 2 * fw - 0.01, h: h.y1 - fw - h.y0 - 0.02, rgb: o.door ?? MED.door });
   } else if (kind === "balcony") {
-    // the balcony's glazed door stands open, swung in on its hinges
-    m.wb(s, h.a0 + fw, h.a0 + fw + 0.05, h.y0 + 0.01, h.y1 - fw, G, G + w - 2 * fw, shutter);
+    // the balcony's door, painted like the shutters, on hinges like the front door
+    const { a, n } = m.dirs(s);
+    m.fit.doors.push({ p: m.P(s, h.a0 + fw, h.y0 + 0.012, G + 0.05), a, n, w: w - 2 * fw - 0.01, h: h.y1 - fw - h.y0 - 0.022, rgb: o.door ?? shutter });
     if (kind === "balcony") {
       const y = h.y0; // a stone slab on two corbels, an iron railing
       m.wb(s, h.a0 - 0.45, h.a1 + 0.45, y - 0.14, y + 0.003, -0.85, 0.02, MED.dressed); // (3 mm over the plaster under the door)
@@ -612,12 +613,12 @@ export function medFountain(): Part[] {
 }
 
 /**
- * A whitewashed tower windmill: a round stone tower (courses of blocks round a ring), a door and two small windows,
- * a turning cap of boards, and six sails of canvas on spars facing +z.
+ * A whitewashed tower windmill: a round stone tower (courses of blocks round a ring), a door you can go in by, two small
+ * windows, the millstones inside, a turning cap of boards, and six sails of canvas on spars facing +z.
  */
 export function medWindmill(): Part[] {
   const r = rng(503), t = new Tris(2, true), R = 2.0, TH = 0.45, H = 6.0, seg = 22;
-  const gaps = [{ q0: Math.PI / 2 - 0.25, q1: Math.PI / 2 + 0.25, y0: 0, y1: 2.2 }, { q0: -0.12, q1: 0.12, y0: 3.4, y1: 4.2 }, { q0: Math.PI - 0.12, q1: Math.PI + 0.12, y0: 3.4, y1: 4.2 }];
+  const gaps = [{ q0: Math.PI / 2 - 0.3, q1: Math.PI / 2 + 0.3, y0: 0.2, y1: 2.4 }, { q0: -0.12, q1: 0.12, y0: 3.4, y1: 4.2 }, { q0: Math.PI - 0.12, q1: Math.PI + 0.12, y0: 3.4, y1: 4.2 }];
   const open = (q: number, y0: number, y1: number) => gaps.some((g) => { const d = Math.atan2(Math.sin(q - (g.q0 + g.q1) / 2), Math.cos(q - (g.q0 + g.q1) / 2)); return Math.abs(d) < (g.q1 - g.q0) / 2 && y1 > g.y0 && y0 < g.y1; });
   const cols = [MED.stoneA, MED.stoneB, MED.stoneC, MED.stoneD];
   t.hide = true;
@@ -636,9 +637,17 @@ export function medWindmill(): Part[] {
       t.obox([c * rad, (y + H) / 2, s * rad], [-s, 0, c], [0, 1, 0], [c, 0, s], [(Math.PI * rad) / (seg * 2) + 0.005, (H - y) / 2, 0.01], col);
     }
   }
-  // a floor inside, the door leaf standing open, lintels
+  // a floor inside; the doorway: a threshold, dressed jambs and a lintel closing the ring's ragged edge, a door on hinges
   t.cylinder("y", 0, 0.05, 0, R - TH + 0.02, 0.3, 16, MED.slabB);
-  t.obox([0.25, 1.1, R - TH - 0.35], [0, 0, 1], [0, 1, 0], [1, 0, 0], [0.4, 1.05, 0.03], MED.door);
+  t.box(-0.5, -0.3, R - TH - 0.1, 0.5, 0.197, R + 0.06, MED.dressed);
+  for (const s of [-1, 1]) t.box(Math.min(s * 0.5, s * 0.86), -0.3, R - TH - 0.06, Math.max(s * 0.5, s * 0.86), 2.33, R + 0.03, MED.dressed);
+  t.box(-0.86, 2.33, R - TH - 0.06, 0.86, 2.62, R + 0.05, MED.dressedB);
+  const fit: Fit = { doors: [{ p: [-0.495, 0.215, R - TH + 0.1], a: [1, 0, 0], n: [0, 0, -1], w: 0.985, h: 2.1, rgb: MED.shBlue }], lights: [{ p: [0, 3.0, 0], box: [-R, 0, -R, R, H + 1.8, R], k: 2.4 }] };
+  // the mill: the bedstone and the runner stone on their timber frame, the shaft down from the cap, sacks of grain
+  t.cylinder("y", 0, 0.4, -0.5, 0.62, 0.4, 14, MED.beam); t.cylinder("y", 0, 0.68, -0.5, 0.56, 0.16, 16, MED.stoneC); t.cylinder("y", 0, 0.85, -0.5, 0.54, 0.16, 16, MED.stoneA);
+  t.cylinder("y", 0, 3.2, -0.5, 0.07, 4.6, 8, MED.wood);
+  for (const [x, z] of [[-1.05, 0.35], [-1.15, -0.15]] as const) t.ellipsoid(x, 0.46, z, 0.22, 0.28, 0.2, x * 3, 8, (lat) => (lat < 0.15 ? hex("#c9b48a") : hex("#e3d6b5")));
+  hangingLamp(t, 0.5, 3.0, 0.2, H);
   // the cap: a cone of boards over a timber ring, the windshaft through it toward +z
   t.cylinder("y", 0, H + 0.08, 0, R + 0.08, 0.16, 20, MED.beam);
   t.hide = true; for (let y = H + 0.16, k = 0; k < 7; k++, y += 0.25) t.cylinder("y", 0, y + 0.125, 0, (R + 0.1) * (1 - (k + 1) / 7.5), 0.25, 12, MED.thatch); t.hide = false;
@@ -646,14 +655,14 @@ export function medWindmill(): Part[] {
   t.cylinder("z", 0, H - 0.6, R - 0.2, 0.12, 1.4, 8, MED.beam);
   const hub: V3 = [0, H - 0.6, R + 0.55];
   t.cylinder("z", hub[0], hub[1], hub[2], 0.2, 0.3, 10, MED.beam);
-  for (let k = 0; k < 6; k++) {
-    const q = (k / 6) * Math.PI * 2 + 0.3, c = Math.cos(q), s = Math.sin(q), L = 3.6;
+  for (let k = 0; k < 6; k++) { // (none of them hangs down before the door, and their tips clear a head in it)
+    const q = (k / 6) * Math.PI * 2, c = Math.cos(q), s = Math.sin(q), L = 3.3;
     t.obox([c * L / 2, hub[1] + s * L / 2, hub[2] + 0.1], [c, s, 0], [-s, c, 0], [0, 0, 1], [L / 2, 0.04, 0.04], MED.wood);
     // the canvas: a long triangle along the spar, the sheet on its trailing side
     t.obox([c * (L * 0.58) - s * 0.36, hub[1] + s * (L * 0.58) + c * 0.36, hub[2] + 0.14], [c, s, 0], [-s, c, 0], [0, 0, 1], [L * 0.38, 0.34, 0.008], MED.canvas);
   }
   cullCovered(t);
-  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit }];
 }
 
 /**

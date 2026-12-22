@@ -33,7 +33,7 @@ import { SEATS } from "./coop";
 import * as saves from "../game/saves";
 
 /** both ends must run the same game: the messages and the save's shape change between versions */
-const VERSION = 3;
+const VERSION = 4;
 /** players in one room: the host and three friends (each draws the others' characters: kept small for phones) */
 export const MAX_ONLINE = 4;
 const SEND_HZ = 10;

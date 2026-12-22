@@ -1032,7 +1032,7 @@ export class World {
   private fit(part: Part, at: Placement) {
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), sc = at.scale ?? 1;
     const P = (p: readonly number[]) => [at.x + (p[0]! * c + p[2]! * sn) * sc, at.y + p[1]! * sc, at.z + (-p[0]! * sn + p[2]! * c) * sc];
-    for (const d of part.fit!.doors ?? []) this.doors.push(this.doorAt(d, at));
+    this.doors.push(...this.doorsAt(part.fit!.doors ?? [], at));
     for (const l of part.fit!.lights ?? []) {
       const b = l.box, xs: number[] = [], zs: number[] = [];
       for (const x of [b[0]!, b[3]!]) for (const z of [b[2]!, b[5]!]) { const q = P([x, 0, z]); xs.push(q[0]!); zs.push(q[2]!); }
@@ -1041,21 +1041,37 @@ export class World {
     for (const s of part.fit!.seats ?? [])
       this.seats.push({ p: P(s.p), hx: s.hx * sc, hz: s.hz * sc, h: s.h * sc, kind: s.kind, yaw: at.yaw, face: s.face === undefined ? undefined : s.face + at.yaw });
   }
+  /** the doors of one building, the leaves of its double doors tied together */
+  private doorsAt(specs: readonly DoorSpec[], at: Placement) {
+    const l = specs.map((s) => this.doorAt(s, at));
+    specs.forEach((s, i) => { const a = l[i]!, b = l[i + 1]; if (s.pair && b) { a.mate = b; b.mate = a; } });
+    return l;
+  }
   private doorAt(d: DoorSpec, at: Placement): Door {
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), sc = at.scale ?? 1;
     const V = (v: readonly number[]) => [v[0]! * c + v[2]! * sn, 0, -v[0]! * sn + v[2]! * c], q = V(d.p);
     return { p: [at.x + q[0]! * sc, at.y + d.p[1]! * sc, at.z + q[2]! * sc], a: V(d.a), n: V(d.n), w: d.w * sc, h: d.h * sc, tris: leafTris(d.w * sc, d.h * sc, d.rgb), t: 0, open: false, cells: [] };
   }
-  /** doors of a building the game draws itself (your house), hung in the world's list after its own */
+  /** doors of the buildings the game draws itself (your house, its sheds), hung in the world's list after its own */
   private hung: Door[] = [];
+  /** which building's which door each of them is */
+  private hungAs: string[] = [];
   private doorsNew = false;
-  /** hang the game's doors in place of the ones it hung before (they stand as those stood; the first ones open) */
-  hang(specs: readonly DoorSpec[], at: Placement) {
-    const open = this.hung[0]?.open ?? true;
-    for (const d of this.hung) this.unshut(d);
+  /**
+   * Hang the game's doors in place of the ones it hung before. A building's doors (its `key`) stand as they stood; new
+   * ones stand `open` or shut, and a door with someone in its way (`inWay`: put back there by a save) stands open.
+   */
+  hang(sets: readonly Hanging[], inWay?: (d: Door) => boolean) {
+    const was = new Map(this.hung.map((d, i) => [this.hungAs[i]!, d.open]));
+    for (const d of this.hung) if (d.cells.length) this.unshut(d);
     this.doors = this.doors.filter((d) => !this.hung.includes(d));
-    this.hung = specs.map((s) => this.doorAt(s, at));
-    for (const d of this.hung) { this.doors.push(d); d.open = open; d.t = open ? 1 : 0; if (open) this.passage(d); else this.shut(d); }
+    this.hung = []; this.hungAs = [];
+    for (const s of sets) this.doorsAt(s.doors, s.at).forEach((d, i) => {
+      const as = `${s.key}:${i}`;
+      d.open = was.get(as) ?? s.open ?? false; this.hung.push(d); this.hungAs.push(as);
+    });
+    if (inWay) for (const d of this.hung) if (!d.open && inWay(d)) { d.open = true; if (d.mate) d.mate.open = true; }
+    for (const d of this.hung) { this.doors.push(d); d.t = d.open ? 1 : 0; if (d.open) this.passage(d); else this.shut(d); }
     this.doorsNew = true;
   }
   /** a shut door's leaf fills its cells (solid smooth, 3), so it can't be walked through */
@@ -1101,8 +1117,8 @@ export class World {
       }
     }
   }
-  /** open a shut door, shut an open one (it swings over SWING_S seconds: see stepDoors) */
-  toggleDoor(d: Door) { d.open = !d.open; if (d.open) this.unshut(d); }
+  /** open a shut door, shut an open one, both leaves of a double one (it swings over SWING_S seconds: see stepDoors) */
+  toggleDoor(d: Door) { const open = !d.open; for (const l of d.mate ? [d, d.mate] : [d]) { l.open = open; if (open) this.unshut(l); } }
   /** is a body with its feet at (x, y, z) in a door's opening, where the shut leaf would be? */
   inDoorway(d: Door, x: number, y: number, z: number) {
     const dx = x - d.p[0]!, dz = z - d.p[2]!, a = dx * d.a[0]! + dz * d.a[2]!, n = dx * d.n[0]! + dz * d.n[2]!, R = 0.3 + this.u;
@@ -1130,7 +1146,7 @@ export class World {
       const goal = d.open ? 1 : 0;
       if (d.t === goal) continue;
       d.t = goal > d.t ? Math.min(1, d.t + dt / SWING_S) : Math.max(0, d.t - dt / SWING_S);
-      if (d.t === 0) { if (inWay?.(d)) { d.open = true; d.t = 0.01; } else this.shut(d); }
+      if (d.t === 0) { if (inWay?.(d)) { d.t = 0.01; for (const l of d.mate ? [d, d.mate] : [d]) { l.open = true; this.unshut(l); } } else this.shut(d); }
       moved = true;
     }
     return moved;
@@ -1142,6 +1158,8 @@ export class World {
   }
 }
 
+/** the doors of one building the game draws (World.hang): `open`, how they stand at first */
+export type Hanging = { key: string; doors: readonly DoorSpec[]; at: Placement; open?: boolean };
 const NOTHING = new Float32Array(0);
 type Gatherable = { pull?: number; lie?: number };
 /** what a kind of thing gives when gathered */

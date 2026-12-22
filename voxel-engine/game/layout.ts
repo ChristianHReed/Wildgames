@@ -62,7 +62,7 @@ export type Layout = {
    * the whole island's berth */
   whole?: string;
   /** the box you walked in with over the line from another section (taken once, when the game starts) */
-  carryIn?: () => { kind: "crate" | "barrel" | "jar"; items: Record<string, number>; ages?: Record<string, number> } | null;
+  carryIn?: () => { kind: "crate" | "barrel" | "jar" | "store"; items: Record<string, number>; ages?: Record<string, number> } | null;
   /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and
    * the ring's radius (the fair's tables and poles stand round it) */
   fair?: { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>> };

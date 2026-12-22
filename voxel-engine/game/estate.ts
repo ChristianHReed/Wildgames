@@ -3,7 +3,7 @@
  *
  *  1. Fisher's hut: an outdoor kitchen under a lean-to on the hut's side, one fenced garden, a short jetty.
  *  2. Cottage: the lean-to becomes a walled kitchen with a tiled roof, a counter, shelves and copper pans; a third
- *     garden plot, a timber store shed by the path and a skiff moored at the pier.
+ *     garden plot, a timber store shed by the path (shelves for your goods, which the kitchen cooks from) and a skiff moored at the pier.
  *  3. Farmhouse: the kitchen grows a scullery with a second bread oven and a big copper (two more cooking spots), a
  *     brick chimney; a wheat plot, a stone granary and a sailing dinghy moored at the pier.
  *  4. Island estate: a canning hall behind the kitchen (a steam boiler, a smokestack, a canning line that is a second
@@ -21,7 +21,8 @@
  */
 import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
-import type { Seat } from "../farm/fittings";
+import type { DoorSpec, Seat } from "../farm/fittings";
+import type { Hanging } from "../farm/world";
 import { put, puffs, breadOven, stewPot, K } from "./models";
 import { MED } from "../island/med-kit";
 import { placeBoxes, type WorldBox } from "./property";
@@ -98,7 +99,7 @@ const sackAt = (t: Tris, x: number, y: number, z: number, s = 1) => { t.ellipsoi
 
 /** the kitchen wing, in the frame of the house's -x wall (x0 = that wall, -x away from the house, +z the front) */
 export function kitchenWing(level: number) {
-  const t = new Tris(), walls: B[] = [], roofs: Rect[] = [], smoke: [number, number, number][] = [];
+  const t = new Tris(), walls: B[] = [], roofs: Rect[] = [], smoke: [number, number, number][] = [], doors: DoorSpec[] = [];
   const r = (i: number) => { const v = Math.sin(i * 91.7 + level * 13.1) * 43758.5; return v - Math.floor(v); };
   if (level === 1) {
     // a lean-to off the hut's wall (the hut is a metre narrower than the cottage): four posts, a reed roof
@@ -115,7 +116,7 @@ export function kitchenWing(level: number) {
     for (let i = 0; i < 4; i++) t.ellipsoid(0.35 + (i % 2) * 0.14, 0.94, -2.05 + i * 0.12, 0.06, 0.055, 0.06, i, 6, () => K.onion);
     for (let i = 0; i < 5; i++) { const x = -5.0 + i * 0.5; t.box(x - 0.006, 1.85, 2.44, x + 0.006, 2.32, 2.46, C.rope); for (let k = 0; k < 4; k++) t.ellipsoid(x, 1.9 + k * 0.1, 2.45, 0.045, 0.05, 0.045, k, 5, () => C.garlic); }
     roofs.push({ x0: x0 - 0.3, z0: -2.7, x1: xw, z1: 2.6 });
-    return { t, walls, roofs, smoke };
+    return { t, walls, roofs, smoke, doors };
   }
   // ── a walled kitchen (and, at level 3, its scullery): stone-footed plaster walls, an open front of arches ──
   const W = level >= 3 ? -10.0 : -6.7, H = 2.45, plaster = MED.ochre, foot = MED.stoneB;
@@ -179,7 +180,9 @@ export function kitchenWing(level: number) {
     // ── the canning hall behind: a boiler on a brick firebox, a smokestack, a canning line, stacks of tins ──
     const z0 = -6.9, zb = -2.9, Hh = 3.0;
     wall(W, 0, z0, 0, Hh, z0 + 0.4); wall(W, 0, z0, W + 0.4, Hh, -4.0); wall(W, 0, -3.0, W + 0.4, Hh, zb);
-    t.box(W, 2.2, -4.0, W + 0.4, Hh, -3.0, plaster); t.box(W - 0.05, 0, -3.95, W + 0.02, 2.15, -3.05, MED.door); // a side door, shut
+    t.box(W, 2.2, -4.0, W + 0.4, Hh, -3.0, plaster); t.box(W - 0.04, 2.2, -4.1, W + 0.44, 2.32, -2.9, MED.beam); // (over the side door)
+    doors.push({ p: [W, 0.045, -3.985], a: [0, 0, 1], n: [-1, 0, 0], w: 0.97, h: 2.14, rgb: MED.door }); // it swings out
+    walls.push([W, 2.2, -4.0, W + 0.4, Hh, -3.0]);
     for (let k = 0; k < 5; k++) { const y = Hh + k * 0.2, s = (k + 1) * 0.35; t.box(W, y, z0 + s, W + 0.4, y + 0.12, zb - s, plaster); }
     gableX(t, W - 0.3, 0.3, z0 - 0.35, zb + 0.15, Hh, 1.2);
     for (let x = W + 0.4, i = 0; x < -0.01; x += 0.8, i++) for (let z = z0 + 0.4, j = 0; z < zb - 0.01; z += 0.8, j++) t.box(x + 0.01, 0, z + 0.01, Math.min(0, x + 0.8) - 0.01, 0.035, Math.min(zb, z + 0.8) - 0.01, (i + j) & 1 ? MED.slab : MED.slabB);
@@ -209,7 +212,7 @@ export function kitchenWing(level: number) {
     for (let i = 0; i < 4; i++) sackAt(t, -2.2 + i * 0.45, 0, -6.2, 0.9);
     walls.push([-2.45, 0, -6.45, -0.5, 0.5, -5.95]);
   }
-  return { t, walls, roofs, smoke };
+  return { t, walls, roofs, smoke, doors };
 }
 
 /** a white picket fence round a garden plot (a gate gap in the middle of its -x side) */
@@ -225,27 +228,58 @@ export function fence(r: Rect, m = 0.6) {
   return { t, walls };
 }
 
-/** a timber store shed, 4 x 3 m, its doors to +z: board walls, a shingle roof, firewood stacked on its side */
+/** a pair of doors filling an opening from x0 to x1 (y0 up, h high) in a front wall whose face is at z: they swing out */
+const pairOut = (x0: number, x1: number, y0: number, h: number, z: number, rgb: RGB): DoorSpec[] => {
+  const w = (x1 - x0) / 2 - 0.006, n = [0, 0, 1] as const;
+  return [{ p: [x0, y0, z], a: [1, 0, 0], n, w, h, rgb, pair: true }, { p: [x1, y0, z], a: [-1, 0, 0], n, w, h, rgb }];
+};
+/** the shed's shelves (a game box of kind "store": game/storage.ts), in its own space: along the back wall */
+export const SHELF = { x: 0, y: 0.15, z: -1.16 };
+/** half the floor inside a store building (its own space), to tell when you are in it */
+const FLOOR = { shed: [1.94, 1.44], granary: [3.38, 2.18], cannery: [3.58, 2.38] } as const;
+export const STORE_NAME = { shed: "Store shed", granary: "Granary", cannery: "Cannery" } as const;
+
+/** a timber store shed, 4 x 3 m, its double doors to +z: board walls, a shingle roof, firewood stacked on its side.
+ * Inside: room for the store's shelves along the back, garden tools on one wall, a stool and sacks by the other */
 export function shed() {
-  const t = new Tris(), hx = 2.0, hz = 1.5, h = 2.3;
-  t.box(-hx - 0.1, -0.4, -hz - 0.1, hx + 0.1, 0.15, hz + 0.1, MED.stoneB);
+  const t = new Tris(), hx = 2.0, hz = 1.5, h = 2.3, F = 0.15, D = 0.75, DH = 2.0;
+  t.box(-hx - 0.1, -0.4, -hz - 0.1, hx + 0.1, 0.12, hz + 0.1, MED.stoneB);
+  for (let x = -hx + 0.06, k = 0; x < hx - 0.07; x += 0.2425, k++) t.box(x, 0.12, -hz + 0.06, x + 0.2375, F, hz, k % 3 ? MED.board : MED.plank); // the floor
   // the gable ends are the front and the back (the ridge runs front to back): their boards rise under the roof's
   // slope; the sides stop at the eaves
   const ER = hx + 0.3, RISE = 0.75, under = (x: number) => h + ((ER - x) * RISE) / ER - 0.03;
   for (let x = -hx, k = 0; x < hx - 0.01; x += 0.25, k++) {
-    const top = under(Math.max(Math.abs(x), Math.abs(x + 0.25)));
-    t.box(x, 0.15, -hz, x + 0.25, top, -hz + 0.06, k % 2 ? C.board : C.boardB); t.box(x, 0.15, hz - 0.06, x + 0.25, top, hz, k % 2 ? C.board : C.boardB);
+    const top = under(Math.max(Math.abs(x), Math.abs(x + 0.25))), c = k % 2 ? C.board : C.boardB;
+    t.box(x, 0.12, -hz, x + 0.25, top, -hz + 0.06, c); t.box(x, Math.abs(x + 0.125) < D ? DH + 0.02 : 0.12, hz - 0.06, x + 0.25, top, hz, c);
   }
-  for (let z = -hz, k = 0; z < hz - 0.01; z += 0.25, k++) for (const x of [-hx, hx - 0.06]) t.box(x, 0.15, z, x + 0.06, h, z + 0.25, k % 2 ? C.board : C.boardB);
-  t.box(-0.85, 0.15, hz, 0.85, 2.0, hz + 0.05, MED.door); t.box(-0.02, 0.15, hz + 0.04, 0.02, 2.0, hz + 0.07, MED.beam);
-  for (const y of [0.5, 1.6]) t.box(-0.8, y, hz + 0.05, 0.8, y + 0.1, hz + 0.08, MED.beam);
-  t.box(-0.8, 0.5, hz + 0.05, 0.8, 0.6, hz + 0.08, MED.beam); t.cylinder("z", 0.12, 1.1, hz + 0.1, 0.03, 0.04, 6, K.iron);
-  for (const [x, z] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]] as const) t.box(x - 0.07, 0.15, z - 0.07, x + 0.07, h, z + 0.07, MED.beam);
+  for (let z = -hz, k = 0; z < hz - 0.01; z += 0.25, k++) for (const x of [-hx, hx - 0.06]) t.box(x, 0.12, z, x + 0.06, h, z + 0.25, k % 2 ? C.board : C.boardB);
+  // the doorway's posts and lintel, the corner posts, tie beams
+  for (const s of [-1, 1]) t.box(Math.min(s * D, s * (D + 0.09)), 0.12, hz - 0.08, Math.max(s * D, s * (D + 0.09)), DH + 0.1, hz + 0.03, MED.beam);
+  t.box(-D, DH, hz - 0.08, D, DH + 0.1, hz + 0.03, MED.beam);
+  for (const [x, z] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]] as const) t.box(x - 0.07, 0.12, z - 0.07, x + 0.07, h, z + 0.07, MED.beam);
+  for (const z of [-0.75, 0.75]) t.box(-hx + 0.05, h - 0.12, z - 0.05, hx - 0.05, h, z + 0.05, MED.beam);
   gableXZ(t, ER, hz + 0.35, h, RISE);
   // firewood under the eaves on the +x side, and a cart wheel leaning on it
   for (let row = 0; row < 5; row++) for (let i = 0; i < 9; i++) t.cylinder("x", hx + 0.35, 0.22 + row * 0.18, -hz + 0.2 + i * 0.32 + (row % 2) * 0.12, 0.085, 0.55, 7, K.log, K.logEnd);
   t.cylinder("z", -0.9, 0.55, -hz - 0.12, 0.55, 0.07, 14, MED.wood, MED.board);
-  return { t, walls: [[-hx - 0.1, -0.4, -hz - 0.1, hx + 0.7, h + 0.5, hz + 0.1]] as B[] };
+  // on the -x wall: a rail with a rake, a spade and a coil of rope
+  const wx = -hx + 0.06;
+  t.box(wx, 1.62, -0.6, wx + 0.05, 1.72, 1.2, MED.beam);
+  for (const [z, head] of [[-0.35, "rake"], [0.1, "spade"]] as const) {
+    t.box(wx + 0.06, 0.6, z - 0.016, wx + 0.092, 1.9, z + 0.016, MED.wood);
+    if (head === "rake") { t.box(wx + 0.05, 0.56, z - 0.2, wx + 0.09, 0.6, z + 0.2, K.iron); for (let i = 0; i < 6; i++) t.box(wx + 0.09, 0.565, z - 0.19 + i * 0.07, wx + 0.16, 0.585, z - 0.175 + i * 0.07, K.iron); }
+    else t.box(wx + 0.065, 0.32, z - 0.1, wx + 0.085, 0.62, z + 0.1, K.ironB);
+  }
+  for (const r of [0.2, 0.165]) for (let i = 0; i < 10; i++) { const p = (i / 10) * Math.PI * 2, q = ((i + 1) / 10) * Math.PI * 2; t.tube([wx + 0.09, 1.42 + r * Math.sin(p), 0.75 + r * Math.cos(p)], [wx + 0.09, 1.42 + r * Math.sin(q), 0.75 + r * Math.cos(q)], 0.022, 0.022, 5, C.rope); }
+  // by the +x wall: sacks and a stool
+  for (let i = 0; i < 3; i++) sackAt(t, hx - 0.34, F, -0.35 + i * 0.4, 0.85);
+  const W: B[] = [
+    [-hx - 0.1, -0.4, -hz - 0.1, hx + 0.1, F, hz + 0.1], [-hx, F, -hz - 0.1, hx, h, -hz + 0.06], [-hx - 0.05, F, -hz, -hx + 0.06, h, hz], [hx - 0.06, F, -hz, hx + 0.05, h, hz],
+    [-hx, F, hz - 0.08, -D, h, hz + 0.03], [D, F, hz - 0.08, hx, h, hz + 0.03], [-D, DH, hz - 0.08, D, h, hz + 0.03],
+    [-ER, h, -hz - 0.35, ER, h + 0.25, hz + 0.35], [-1.2, h + 0.25, -hz - 0.35, 1.2, h + 0.7, hz + 0.35], // (the roof)
+    [hx, -0.4, -hz + 0.05, hx + 0.65, 1.05, hz + 0.05], [hx - 0.58, F, -0.55, hx, 0.6, 0.7],
+  ];
+  return { t, walls: W, doors: pairOut(-D, D, F + 0.01, DH - F - 0.02, hz + 0.01, MED.door) };
 }
 /** a shingle gable roof with its ridge along z (a shed's) */
 function gableXZ(t: Tris, hx: number, hz: number, y: number, rise: number) {
@@ -258,8 +292,8 @@ function gableXZ(t: Tris, hx: number, hz: number, y: number, rise: number) {
   t.box(-0.1, y + rise - 0.02, -hz, 0.1, y + rise + 0.12, hz, C.shingleB);
 }
 
-/** a big stone storehouse (the granary or the cannery): plastered walls on a stone footing, wide doors to +z standing
- * open (you walk in), slit windows, a tiled gable roof; the granary has a hoist over its doors */
+/** a big stone storehouse (the granary or the cannery): plastered walls on a stone footing, two pairs of wide doors to +z
+ * that swing out (you walk in), slit windows, a tiled gable roof; the granary has a hoist over its doors */
 export function storehouse(kind: "granary" | "cannery") {
   const hx = kind === "granary" ? 3.8 : 4.0, hz = kind === "granary" ? 2.6 : 2.8, th = 0.42, Yw = 4.2, Y0 = 0.2;
   const plaster = kind === "granary" ? MED.ochre : MED.white, t = new Tris(), walls: B[] = [];
@@ -272,14 +306,14 @@ export function storehouse(kind: "granary" | "cannery") {
   wb(-hx, Y0, -hz, hx, Yw, -hz + th); wb(-hx, Y0, -hz, -hx + th, Yw, hz); wb(hx - th, Y0, -hz, hx, Yw, hz);
   // the gable ends, stepped up under the roof
   for (let k = 0; k < 6; k++) { const y = Yw + k * 0.25, s = (k + 1) * (hz / 6.5); for (const x of [-hx, hx - th]) t.box(x, y, -hz + s, x + th, y + 0.25, hz - s, plaster); }
-  // the front: two wide doorways with their leaves swung open, a lintel over each
+  // the front: two wide doorways with double doors, a lintel over each
   const nd = 2, at = (i: number) => -hx + ((i + 0.5) * 2 * hx) / nd, dw = 1.2, dh = 3.0;
-  let a = -hx;
+  let a = -hx; const doors: DoorSpec[] = [];
   for (let i = 0; i < nd; i++) {
     const c = at(i);
     wb(a, Y0, hz - th, c - dw, Yw, hz); t.box(c - dw, Y0 + dh, hz - th, c + dw, Yw, hz, plaster); walls.push([c - dw, Y0 + dh, hz - th, c + dw, Yw, hz]);
     t.box(c - dw - 0.08, Y0 + dh - 0.05, hz - 0.05, c + dw + 0.08, Y0 + dh + 0.15, hz + 0.06, MED.beam);
-    for (const s of [-1, 1]) t.obox([c + s * (dw + 0.02), Y0 + dh / 2, hz + 0.55], [0, 0, 1], [0, 1, 0], [1, 0, 0], [0.58, dh / 2 - 0.05, 0.04], MED.shBrown);
+    doors.push(...pairOut(c - dw, c + dw, Y0 + 0.01, dh - 0.07, hz + 0.035, MED.shBrown));
     a = c + dw;
   }
   wb(a, Y0, hz - th, hx, Yw, hz);
@@ -300,8 +334,8 @@ export function storehouse(kind: "granary" | "cannery") {
     // grain in sacks along the back, a heap of loose wheat, amphorae of oil, a hayfork
     for (let i = 0; i < 12; i++) sackAt(t, -ix + 0.3 + (i % 6) * 0.48, 0.2 + Math.floor(i / 6) * 0.42, -iz + 0.3, 1.05);
     t.ellipsoid(ix - 1.4, 0.2, -iz + 1.3, 1.2, 0.7, 1.0, 0.3, 12, (lat) => (lat < 0.5 ? hex("#e2c063") : hex("#d1ab4e")));
-    for (let i = 0; i < 5; i++) { const x = -ix + 0.4 + i * 0.5, z = iz - 0.5; t.ellipsoid(x, 0.65, z, 0.22, 0.38, 0.22, i, 8, () => MED.pot); t.cylinder("y", x, 1.05, z, 0.08, 0.12, 8, MED.pot); }
-    walls.push([-ix, 0.2, -iz, -ix + 3.0, 1.0, -iz + 0.6], [ix - 2.6, 0.2, -iz + 0.3, ix - 0.2, 0.8, -iz + 2.3], [-ix + 0.1, 0.2, iz - 0.8, -ix + 2.5, 1.0, iz - 0.2]);
+    for (let i = 0; i < 5; i++) { const x = i < 3 ? -0.5 + i * 0.5 : -ix + 0.3, z = i < 3 ? iz - 0.2 : -0.5 + (i - 3) * 0.5; t.ellipsoid(x, 0.65, z, 0.22, 0.38, 0.22, i, 8, () => MED.pot); t.cylinder("y", x, 1.05, z, 0.08, 0.12, 8, MED.pot); }
+    walls.push([-ix, 0.2, -iz, -ix + 3.0, 1.0, -iz + 0.6], [ix - 2.6, 0.2, -iz + 0.3, ix - 0.2, 0.8, -iz + 2.3], [-0.72, 0.2, iz - 0.42, 0.72, 1.0, iz + 0.1], [-ix, 0.2, -0.72, -ix + 0.52, 1.0, 0.22]);
   } else {
     // shelves of tins up the back wall, a second canning table, nets drying on the side wall
     for (const y of [0.25, 0.85, 1.45, 2.05]) { t.box(-ix, y + 0.2, -iz, ix - 1.0, y + 0.24, -iz + 0.45, MED.board); for (let x = -ix + 0.1, k = 0; x < ix - 1.1; x += 0.13, k++) tinAt(t, x, y + 0.44, -iz + 0.22, k); }
@@ -316,7 +350,7 @@ export function storehouse(kind: "granary" | "cannery") {
     walls.push([hx - 1.3, -0.3, -hz - 0.9, hx - 0.4, 8.2, -hz]);
     t.box(-1.6, 3.35, hz + 0.02, 1.6, 4.1, hz + 0.08, hex("#2f6ea5")); for (let i = 0; i < 5; i++) tinAt(t, -1.0 + i * 0.5, 3.6, hz + 0.1, i);
   }
-  return { t, walls, chimney: kind === "cannery" ? [hx - 0.85, 8.45, -hz - 0.45] as [number, number, number] : null };
+  return { t, walls, doors, chimney: kind === "cannery" ? [hx - 0.85, 8.45, -hz - 0.45] as [number, number, number] : null };
 }
 
 /** a timber crane: a post, a jib, a rope, a hook with a bundle of sacks */
@@ -407,6 +441,8 @@ export class Estate {
   /** chimney tops smoking (world), the roofed parts of the kitchen (to keep you dry) */
   private smokes: [number, number, number][] = [];
   private roofs: Rect[] = [];
+  /** the doors of what stands here now, for the world to hang (World.hang) */
+  hangings: Hanging[] = [];
   /** the dock's solid parts (also in the property's walls): the boats keep off them, and you can step out onto them */
   private dockWalls: WorldBox[] = [];
   dockAt(x: number, y: number, z: number) { for (const b of this.dockWalls) if (x >= b[0] && x <= b[3] && z >= b[2] && z <= b[5] && y >= b[1] && y < b[4]) return true; return false; }
@@ -415,11 +451,12 @@ export class Estate {
   /** add this level's buildings, plots' fences and dock to the house's mesh, walls and seats */
   build(owned: ReadonlySet<string>, out: number[], boxes: WorldBox[], seats: Seat[]) {
     const level = (this.level = estateLevel(owned)), P = this.plan, g = (x: number, z: number) => this.scene.heightAt(x, z);
-    this.smokes = []; this.roofs = [];
+    this.smokes = []; this.roofs = []; this.hangings = [];
     // the kitchen, on the house's floor (the pad round the house is flat)
     const kx = P.kitchen.x, kz = P.kitchen.z, ky = g(kx - 3, kz), k = kitchenWing(level);
     put(k.t.a, kx, ky, kz, 0, out); boxes.push(...placeBoxes(k.walls, kx, ky, kz, 0));
     for (const r of k.roofs) this.roofs.push({ x0: kx + r.x0, z0: kz + r.z0, x1: kx + r.x1, z1: kz + r.z1 });
+    if (k.doors.length) this.hangings.push({ key: "kitchen", doors: k.doors, at: { x: kx, y: ky, z: kz, yaw: 0 } });
     for (const s of k.smoke) this.smokes.push([kx + s[0], ky + s[1], kz + s[2]]);
     if (level >= 2) seats.push({ p: [kx - 0.25, ky + 0.48, kz - 0.2], hx: 0.2, hz: 1.0, h: 0.48, kind: "bench", yaw: 0 });
     // the cooking spots this level adds: an oven and a copper drawn here (the first ones are the world's)
@@ -436,11 +473,11 @@ export class Estate {
     // the store shed, the granary, the cannery
     for (const s of P.stores) if (s.level <= level) {
       const y = g(s.at.x, s.at.z);
-      if (s.kind === "shed") { const b = shed(); put(b.t.a, s.at.x, y, s.at.z, s.at.yaw, out); boxes.push(...placeBoxes(b.walls, s.at.x, y, s.at.z, s.at.yaw)); }
-      else {
-        const b = storehouse(s.kind); put(b.t.a, s.at.x, y, s.at.z, s.at.yaw, out); boxes.push(...placeBoxes(b.walls, s.at.x, y, s.at.z, s.at.yaw));
-        if (b.chimney) { const c = Math.cos(s.at.yaw), sn = Math.sin(s.at.yaw), [lx, ly, lz] = b.chimney; this.smokes.push([s.at.x + lx * c + lz * sn, y + ly, s.at.z - lx * sn + lz * c]); }
-      }
+      const b = s.kind === "shed" ? shed() : storehouse(s.kind), at = { x: s.at.x, y, z: s.at.z, yaw: s.at.yaw };
+      put(b.t.a, at.x, y, at.z, at.yaw, out); boxes.push(...placeBoxes(b.walls, at.x, y, at.z, at.yaw));
+      this.hangings.push({ key: s.kind, doors: b.doors, at });
+      const top = "chimney" in b ? b.chimney as [number, number, number] | null : null;
+      if (top) { const c = Math.cos(s.at.yaw), sn = Math.sin(s.at.yaw), [lx, ly, lz] = top; this.smokes.push([s.at.x + lx * c + lz * sn, y + ly, s.at.z - lx * sn + lz * c]); }
     }
     const d = dock(dockLevel(owned), P.dock, level >= 4); for (let i = 0; i < d.t.a.length; i += 6) out.push(d.t.a[i]!, d.t.a[i + 1]!, d.t.a[i + 2]!, d.t.a[i + 3]!, d.t.a[i + 4]!, d.t.a[i + 5]!, 41);
     boxes.push(...d.walls); this.dockWalls = d.walls;
@@ -457,6 +494,20 @@ export class Estate {
       rig: b.cls === "skiff" ? "oars" : b.cls === "smack" ? "dinghy" : "sail", scale: b.cls === "skiff" ? 0.92 : b.cls === "smack" ? 1.05 : 1.7,
       decked: b.cls === "cog", crates: b.cls === "cog" ? 4 : 0, owned: false,
     }));
+  }
+  /** the store building you are in at (x, z), if any */
+  storeAt(x: number, z: number) {
+    for (const s of this.plan.stores) if (s.level <= this.level) {
+      const c = Math.cos(s.at.yaw), sn = Math.sin(s.at.yaw), dx = x - s.at.x, dz = z - s.at.z, [hx, hz] = FLOOR[s.kind] as readonly [number, number];
+      if (Math.abs(dx * c - dz * sn) < hx && Math.abs(dx * sn + dz * c) < hz) return s.kind;
+    }
+    return null;
+  }
+  /** where the store's shelves stand (in the shed), once there is one */
+  get shelf() {
+    const s = this.plan.stores.find((o) => o.kind === "shed" && o.level <= this.level); if (!s) return null;
+    const c = Math.cos(s.at.yaw), sn = Math.sin(s.at.yaw);
+    return { x: s.at.x + SHELF.x * c + SHELF.z * sn, y: this.scene.heightAt(s.at.x, s.at.z) + SHELF.y, z: s.at.z - SHELF.x * sn + SHELF.z * c, yaw: s.at.yaw };
   }
   /** under the kitchen's roof */
   inside(x: number, z: number) { return this.roofs.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1); }
