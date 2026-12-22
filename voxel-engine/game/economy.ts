@@ -16,11 +16,12 @@ export const PRICES: Record<string, number> = {
   Crab: 7, Squid: 9, Octopus: 14, Lobster: 40, Tuna: 45, Swordfish: 90,
   "Grilled octopus": 30, "Fried squid": 40, "Seafood stew": 60, "Jar of tuna": 34,
   "Boiled crab": 12, Salt: 1, "Dried fish": 18, "Sun-dried tomatoes": 9, "Dried herbs": 6, Compost: 1,
+  Egg: 3, Milk: 4, Wool: 8, "Goat's cheese": 22, Omelette: 14, Grapes: 1, Wine: 24,
   // fruit from your own trees (game/yard.ts): the town pays a little more for what doesn't grow there
   Apple: 3, Cherries: 4, Peach: 4, Orange: 4, Lemon: 3, Coconut: 6, Blueberries: 3,
 };
 /** preserved things: in jars, they keep (a crate of them pays the far islands' premium) */
-export const PRESERVED = new Set(["Jar of sardines", "Jar of tuna", "Passata", "Pickled onions", "Olive oil", "Dried fish", "Sun-dried tomatoes", "Dried herbs"]);
+export const PRESERVED = new Set(["Jar of sardines", "Jar of tuna", "Passata", "Pickled onions", "Olive oil", "Dried fish", "Sun-dried tomatoes", "Dried herbs", "Goat's cheese", "Wine"]);
 /** a full crate sells for this much more than its contents sold loose */
 export const CRATE_BONUS = 1.3;
 /** how many go in a crate */

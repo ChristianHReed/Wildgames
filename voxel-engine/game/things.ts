@@ -13,12 +13,14 @@ import type { DecorItem } from "./decor";
 const USES: Record<string, string> = {
   [SPOILED]: "2 make 1 compost at the compost heap by your garden at home",
   Compost: "Goes in with the next seed you plant · or feed a growing plant with the 🌱 trowel",
-  Flowers: "An armful of 40 rots down into compost at your heap",
+  Flowers: "4 rot down into compost at your heap",
   Salt: "Salt a barrel of fish so it keeps · or dry fish with it",
   Wheat: "3 grind into flour at a hand mill",
   Flour: "Bake bread or pizza in an oven",
   Olives: "8 press into olive oil in Carthage town",
   "Olive oil": "For frying fish and squid",
+  Egg: "2 and an onion make an omelette", Milk: "3 and some salt make goat's cheese",
+  Wool: "Sell it: Vinara pays best", Grapes: "10 make wine in the treading vat on Vinara", Wine: "Sell it away from Vinara, a crate at a time · or cook with it",
   Wood: "From the builder tools: sell it",
 };
 /** what a thing in the bag is for, in a few words ("" when eating it says it all) */

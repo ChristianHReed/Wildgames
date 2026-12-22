@@ -18,6 +18,7 @@ import { YARD } from "./yard";
 import { COOKABLE, canFill, cookMix, dishOf, dishName, fillOf, type Mix } from "./cook";
 import { KEEPS, SPOILED } from "./pantry";
 import { useOf, buyBack } from "./things";
+import { GIFTS } from "./flock";
 import { takes } from "./storage";
 
 /** where things come from without a recipe, and how (the game's code is the source of truth: keep this in step) */
@@ -28,6 +29,8 @@ const SOURCES: Record<string, string[]> = {
   "planted trees and bushes (yard.ts)": YARD.filter((y) => y.fruit).map((y) => y.fruit!),
   "olive trees (olives.ts)": ["Olives"],
   "the axe": ["Wood"],
+  "the animals (flock.ts)": Object.values(GIFTS).map((g) => g.item),
+  "the vines on Vinara (vines.ts)": ["Grapes"],
   "the sickle and the scythe (meadow flowers)": ["Flowers"],
   "food left to spoil (pantry.ts)": [SPOILED],
 };
@@ -51,7 +54,7 @@ for (const k of Object.keys(FOOD)) if (!have.has(k)) problems.push(`food "${k}" 
 for (const k of Object.keys(PRICES)) if (!have.has(k)) problems.push(`"${k}" has a price but can't be had`);
 
 // anything cooks with anything: every single thing, pair and three, and many bigger mixes with several of each
-const NOT_FOOD = new Set(["Wood", "Flowers", "Compost", SPOILED, ...SEEDS.map((s) => s.item)]);
+const NOT_FOOD = new Set(["Wood", "Wool", "Flowers", "Compost", SPOILED, ...SEEDS.map((s) => s.item)]);
 for (const k of have.keys()) if (!NOT_FOOD.has(k) && !COOKABLE.includes(k)) problems.push(`"${k}" can't be cooked: give it a line in cook.ts WORDS (or in NOT_FOOD here)`);
 for (const k of COOKABLE) if (!canFill(k)) problems.push(`"${k}" has no filling value for a dish: cook.ts RAW_FILL`);
 let mixes = 0;

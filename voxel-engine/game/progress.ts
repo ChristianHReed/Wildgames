@@ -76,6 +76,7 @@ export const CHAPTERS: Chapter[] = [
     icon: "⛵", title: "Sailor", blurb: "Your first sail",
     steps: [
       boat("smack", ["Sail with the wind, faster than rowing", "Fish bite sooner", "Takes a moderate swell · 2 crates"]),
+      deed("bedroll", ["Sleep away from home: roll it out on any island after dark", "Wake rested, and hungry slower all day"]),
       rod("brass", ["Fishes 12 m down, past the edge of the shelf", "Grouper, moray, lobster, dorado, amberjack", "4 slips before a fish gets away"]),
     ],
   },
@@ -157,5 +158,5 @@ export const doneShare = (h: Holdings) => STEPS_ALL.filter((s) => owns(s, h)).le
 /** where a step is bought, in words */
 export function whereToBuy(s: PathStep) {
   if (s.isle) return `Only at ${ISLE_NAME[s.isle] ?? s.isle}'s market${s.kind === "deed" && s.id !== "bigcan" ? ": built at your home" : ""}`;
-  return s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "From the ⛵ boat list: at your dock, a harbour quay or a market" : "At any market, with her moored there";
+  return s.id === "bedroll" ? "At any market's Upgrades, or at your house" : s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "From the ⛵ boat list: at your dock, a harbour quay or a market" : "At any market, with her moored there";
 }
