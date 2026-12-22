@@ -11,7 +11,7 @@ import { Tris, hex, type Part } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { put, K } from "./models";
 import { MED, medHouse } from "../island/med-kit";
-import type { Seat } from "../farm/fittings";
+import type { DoorSpec, Seat } from "../farm/fittings";
 import type { Estate } from "./estate";
 import { bedSpot, MATTRESS } from "./decor";
 
@@ -56,8 +56,6 @@ export function home(tier: number) {
   })[0]!;
   const t = new Tris();
   for (const vertex of part.tris) t.a.push(vertex);
-  // Leave the door visibly open, matching the opening and hinged-door convention of the kit.
-  t.obox([doorX - 0.5, 1.3, hz - 0.05 - 0.45], [0, 0, 1], [0, 1, 0], [1, 0, 0], [0.45, 1.1, 0.04], MED.door);
 
   const walls: B[] = [], base = -0.3, top = floors * 2.9, thick = 0.42;
   walls.push(
@@ -115,7 +113,7 @@ export function home(tier: number) {
     t.box(x1 - 0.07, y, z0 - 0.07, x1 + 0.07, y + 0.12, z1 + 0.07, MED.beam);
     for (let x = x0; x < x1; x += 0.45) t.box(x, y + 0.12, z0, x + 0.3, y + 0.18, z1, (Math.round(x * 7) & 1) ? MED.potLeaf : MED.shGreen);
   }
-  return { tris: t.a, walls, seats: part.fit?.seats ?? [], bounds: { x0: -hx - 0.3, x1: tier >= 2 ? hx + 2.3 : hx + 0.3, z0: -hz - 0.3, z1: hz + 0.3 } };
+  return { tris: t.a, walls, seats: part.fit?.seats ?? [], doors: part.fit?.doors ?? [], bounds: { x0: -hx - 0.3, x1: tier >= 2 ? hx + 2.3 : hx + 0.3, z0: -hz - 0.3, z1: hz + 0.3 } };
 }
 
 /** a garden bed's soil and boards for the second plot (drawn: the first plot's beds are scene kinds) */
@@ -186,6 +184,8 @@ export class Property {
   /** the bed and the things put up round the house (game/decor.ts), in the house's own frame: set by the game */
   decorate: ((tier: number) => number[]) | null = null;
   /** the ground the house stands on (its floor is 20 cm above) */
+  /** its front door (the house's own frame), hung in the world by the game so it opens and shuts like any other */
+  doors: readonly DoorSpec[] = [];
   /** the house's floor height (its frame's y) */
   baseY = 0;
   /** where the drying rack and the compost heap go (by the kitchen, by the garden), and the cellar's hatch (by the house) */
@@ -216,7 +216,7 @@ export class Property {
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     this.seats = h.seats.map((st) => ({ p: [x + st.p[0] * c + st.p[2] * sn, y + st.p[1], z - st.p[0] * sn + st.p[2] * c], hx: st.hx, hz: st.hz, h: st.h, kind: st.kind, yaw, face: st.face === undefined ? undefined : st.face + yaw }));
     this.boxes.push(...placeBoxes([[h.bounds.x0, lo - 0.3 - y, h.bounds.z0, h.bounds.x1, 0.15, h.bounds.z1]], x, y, z, yaw));
-    this.baseY = y;
+    this.baseY = y; this.doors = h.doors;
     if (this.decorate) { put(this.decorate(this.tier), x, y, z, yaw, out); this.boxes.push(...placeBoxes([bedSpot(this.tier).box], x, y, z, yaw)); }
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
     if (this.owned.has("rack")) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.95, g, b.z - 0.45, b.x + 0.95, g + 1.5, b.z + 0.45]); }

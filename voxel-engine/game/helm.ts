@@ -97,7 +97,7 @@ export type HelmView = {
   sails: boolean; setStep: number; setName: string; anchored: boolean; weighing: boolean;
   /** the hand map is in this boat (not a chart table) */
   handMap: boolean;
-  trim: number; ideal: number; trimRange: [number, number]; hint: string; over: number; irons: boolean; handsTrim: boolean;
+  trim: number; ideal: number; trimRange: [number, number]; hint: string; over: number; upwind: boolean; handsTrim: boolean;
 };
 
 export type HelmAct = "sail-up" | "sail-down" | "anchor" | "map" | "map-closed";
@@ -177,7 +177,7 @@ export class Helm {
     if (v.anchored) { st = v.weighing ? "⚓ Weighing anchor…" : "⚓ At anchor"; }
     else if (v.sails) {
       if (v.setStep === 0) st = "⛵ Sails furled · Set sail to get under way";
-      else if (v.irons) { st = "🌬️ In irons: steer off the wind"; cls = "warn"; }
+      else if (v.upwind) st = "🌬️ Into the wind: slow going";
       else if (v.over > 0.25) { st = "⚠️ Overpressed: reef the sails"; cls = "warn"; }
       else if (v.hint === "luff") st = v.handsTrim ? "🧑‍✈️ The hands are trimming…" : "〰️ Luffing: haul in (stick ↑)";
       else if (v.hint === "stall") st = v.handsTrim ? "🧑‍✈️ The hands are trimming…" : "🪢 Stalled: ease out (stick ↓)";

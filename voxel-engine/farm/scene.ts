@@ -136,6 +136,8 @@ export type Game = {
   rayHit?(o: readonly number[], d: readonly number[], len: number): number | null;
   /** a controller button (pressed: down true; let go: down false) */
   pad?(b: PadAct, down: boolean): void;
+  /** open or shut the door here, or take the ship's ladder: true if there was one (a controller's button) */
+  way?(): boolean;
   /** another player at this screen uses `tool` on what is in front of them (picks, digs, waters, plants): true if it did something */
   helperTap?(p: Player, dir: number[], tool: string): boolean;
   /** playing online (farm/online.ts): the household's purse, the clock, the boats friends sail, taps on the shared world */

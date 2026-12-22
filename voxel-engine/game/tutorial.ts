@@ -77,7 +77,7 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🚪", title: "Open a door",
-    touch: "Walk up to a house and <b>tap its door</b> to open it. Tap again to shut it.", keys: "Walk up to a house and <b>click its door</b> to open it.",
+    touch: "Walk up to a house and press <b>🚪 Open door</b>. Press it again to close it behind you.", keys: "Walk up to a house and press <b>🚪 Open door</b> (or <b>O</b>). Press it again to close it.",
     to: (w) => w.door(),
     done: (w, m) => { const s = w.doors(); if (m.s === undefined) m.s = s; return s !== m.s; },
   },
@@ -236,8 +236,8 @@ export const STEPS: Step[] = [
   },
   {
     icon: "⛵", title: "Go sailing",
-    touch: "Your boat waits at the quay by the market. Step aboard with <b>Sail</b>, tap <b>⛵ Set sail</b>, then trim: stick <b>up hauls the sheet in</b>, <b>down eases it out</b>, sideways steers. Keep the marker under the compass in the green. Never point straight into the wind.",
-    keys: "Your boat waits at the quay by the market: press <b>Sail</b> by it, then <b>Z</b> (⛵ Set sail). <b>W hauls the sheet in, S eases it out</b>, A/D steer: keep the marker under the compass in the green. X drops the anchor, M the map.",
+    touch: "Your boat waits at the quay by the market. Step aboard with <b>Sail</b>, tap <b>⛵ Set sail</b>, then trim: stick <b>up hauls the sheet in</b>, <b>down eases it out</b>, sideways steers. Keep the marker under the compass in the green. She sails into the wind too, just slowly.",
+    keys: "Your boat waits at the quay by the market: press <b>Sail</b> by it, then <b>Z</b> (⛵ Set sail). <b>W hauls the sheet in, S eases it out</b>, A/D steer: keep the marker under the compass in the green. Into the wind she goes slowly. X drops the anchor, M the map.",
     to: (w) => (w.boat().seated && w.boat().sails ? null : w.sailboat()),
     done: (w) => { const b = w.boat(); return b.seated && b.sails && b.speed > 1; },
   },
