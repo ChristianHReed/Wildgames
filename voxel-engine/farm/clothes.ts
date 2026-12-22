@@ -4,6 +4,7 @@
  * without opening. Clothes are the body's own rings pushed out a little; patterns are laid on them (lowmesh.ts).
  */
 import { Low, along, ball, box, clamp, hx, lerp, limb, loft, mix, oval, rad, ring, round, shade, sheet, sq, tube, type RGB, type V2, type V3 } from "./lowmesh";
+import { NECK } from "./style";
 import { bendNormals, laidOf, setLaid } from "./soft";
 import { SKINS, bodyOf, wearOf, type Body, type Look, type Weather } from "./looks";
 
@@ -31,7 +32,7 @@ const CHEST = [-0.03, 0.03, 0.09, 0.16, 0.225, 0.285, 0.34, 0.385, 0.418];
 function torso(B: Body, k: RGB | ((row: number) => RGB), g = 0, from = -0.03, at = CHEST): Low {
   const rows = at.filter((y) => y > from + 0.01); rows.unshift(from);
   const nk = B.neck, w = along(B.w, 0.42);
-  return loft([...rows.map((y) => chestRing(B, y, g)), ring(SIDES, 0.447, lerp(w, nk, 0.5) + g, B.depth * 0.86 + g, B.depth * 0.98 + g, 2.2), ring(SIDES, 0.466, nk + 0.012 + g, nk + 0.014 + g, nk + 0.02 + g)], k);
+  return loft([...rows.map((y) => chestRing(B, y, g)), ring(SIDES, 0.447, lerp(w, nk, 0.6) + g, B.depth * 0.86 + g, B.depth * 0.98 + g, 2.2), ring(SIDES, 0.466, nk + 0.012 + g, nk + 0.014 + g, nk + 0.02 + g)], k);
 }
 /** where the chest's front is at (x, y) */
 function frontAt(B: Body, x: number, y: number, g = 0): number {
@@ -69,10 +70,10 @@ export function chestModel(L: Look, w: Weather): Float32Array {
   const over = w.oilskin ? "oil" : w.jumper ? "knit" : null;
   const collar = (c: RGB, spread = 0.05, h = 0.022, g = 0) => { // a folded collar: a band round the neck and two points in front
     const n = B.neck, o: V3[][] = [], i2: V3[][] = [];
-    for (let i = 0; i <= 14; i++) { const a = rad(18 + (i / 14) * 324), y = 0.462 + 0.01 * Math.max(0, -Math.cos(a)), at = (r: number, yy: number): V3 => { const [x, z] = oval(a, n + r, n + r + 0.004, n + r + 0.008); return [x, yy, z]; };
+    for (let i = 0; i <= 14; i++) { const a = rad(18 + (i / 14) * 324), y = 0.478 + 0.008 * Math.max(0, -Math.cos(a)), at = (r: number, yy: number): V3 => { const [x, z] = oval(a, n + r, n + r + 0.004, n + r + 0.008); return [x, yy, z]; };
       const flare = i === 0 || i === 14 ? 1.25 : 1; o.push([at((0.03 + g) * flare, y - h * flare), at(0.013 + g, y + 0.014)]); i2.push([at(0.004, y - h), at(0.004, y + 0.008)]); }
     out.add(sheet(o, i2, c));
-    for (const s of [-1, 1]) { const P: V2[] = [[s * 0.008, 0.447], [s * 0.034, 0.46], [s * (spread + 0.004), 0.432], [s * 0.026, 0.405]], z = P.map(([x, y]) => [x, y, Math.min(frontAt(B, x, Math.min(y, 0.42), g), -n - 0.016) - 0.004] as V3); out.add(loft([z.map((p) => [p[0], p[1], p[2] + 0.02] as V3), z], c)); }
+    for (const s of [-1, 1]) { const P: V2[] = [[s * 0.008, 0.452], [s * 0.034, 0.472], [s * (spread + 0.004), 0.432], [s * 0.026, 0.405]], z = P.map(([x, y]) => [x, y, Math.min(frontAt(B, x, Math.min(y, 0.42), g), -n - 0.016) - 0.004] as V3); out.add(loft([z.map((p) => [p[0], p[1], p[2] + 0.02] as V3), z], c)); }
   };
   const button = (x: number, y: number, c: RGB, r = 0.0085, g = 0) => out.add(ball([x, y, frontAt(B, x, y, g) - 0.0015], r, r, 0.005, c, 6, 3));
   const crew = (t: Low, c: RGB) => { t.front([[-0.05, 0.446], [-0.025, 0.428], [0.025, 0.428], [0.05, 0.446], [0.07, 0.49], [-0.07, 0.49]], c); t.front([[-0.043, 0.45], [-0.021, 0.4365], [0.021, 0.4365], [0.043, 0.45], [0.06, 0.49], [-0.06, 0.49]], skin); };
@@ -184,7 +185,10 @@ export function chestModel(L: Look, w: Weather): Float32Array {
     }
   }
   function roll(c: RGB) { const n = B.neck; out.add(loft([ring(14, 0.44, n + 0.01, n + 0.012, n + 0.018), ring(14, 0.445, n + 0.026, n + 0.028, n + 0.034), ring(14, 0.468, n + 0.029, n + 0.03, n + 0.036), ring(14, 0.492, n + 0.02, n + 0.021, n + 0.027), ring(14, 0.494, n + 0.006, n + 0.007, n + 0.011)], c)); }
-  { const n = B.neck; out.add(loft([ring(12, 0.43, n * 1.08, n * 1.05, n * 1.1), ring(12, 0.475, n, n * 0.98, n * 1.02), ring(12, 0.525, n * 0.97, n * 0.94, n)], shade(skin, 0.96))); }
+  { // the neck: from the collar up into the head, leaning a little forward to it, shaded under the chin
+    const n = B.neck, r = (y: number, q: number, z: number) => ring(12, y, n * q, n * q * 0.98, n * q * 1.02, 2, 0, z);
+    out.add(loft([r(0.43, 1.12, 0), r(0.47, 1, -0.008), r(NECK - 0.012, 0.95, -0.018), r(NECK + 0.045, 0.95, -0.024)], shade(skin, 0.97)).wash((p) => 1 - 0.13 * clamp((p[1] - 0.47) / 0.035, 0, 1)));
+  }
   if (!w.oilskin) out.add(neckwear(L, B, W.neck, W.neckRgb, over ? 0.018 : W.top.kind === "peacoat" ? 0.02 : knit(W.top.kind) ? 0.02 : 0));
   return out.mesh();
 }
@@ -192,11 +196,11 @@ export function chestModel(L: Look, w: Weather): Float32Array {
 function neckwear(L: Look, B: Body, kind: string, k: RGB, g: number): Low | null {
   const n = B.neck, d = shade(k, 0.78), m = new Low(), z = (x: number, y: number) => frontAt(B, x, y, g);
   if (kind === "kerchief") {
-    m.add(loft([ring(14, 0.436, n + 0.024 + g, n + 0.04 + g, n + 0.03 + g), ring(14, 0.452, n + 0.036 + g, n + 0.046 + g, n + 0.042 + g), ring(14, 0.478, n + 0.012 + g, n + 0.013 + g, n + 0.016 + g)], k));
+    m.add(loft([ring(14, 0.449, n + 0.024 + g, n + 0.04 + g, n + 0.03 + g), ring(14, 0.466, n + 0.036 + g, n + 0.046 + g, n + 0.042 + g), ring(14, 0.49, n + 0.012 + g, n + 0.013 + g, n + 0.016 + g)], k));
     const o = z(0, 0.41); m.add(ball([0, 0.424, Math.min(o, -n - 0.045 - g) - 0.004], 0.018, 0.015, 0.014, d, 7, 4));
     for (const s of [-1, 1]) m.add(tube([[s * 0.004, 0.42, Math.min(o, -n - 0.04 - g) - 0.006], [s * 0.022, 0.39, z(s * 0.022, 0.39) - 0.012], [s * 0.036, 0.345, z(s * 0.036, 0.345) - 0.006]], [0.008, 0.019, 0.003], k, 6, 0.45));
   } else if (kind === "scarf") {
-    m.add(loft([ring(14, 0.427, n + 0.03 + g, n + 0.044 + g, n + 0.034 + g), ring(14, 0.446, n + 0.05 + g, n + 0.058 + g, n + 0.052 + g), ring(14, 0.481, n + 0.044 + g, n + 0.048 + g, n + 0.048 + g), ring(14, 0.496, n + 0.012 + g, n + 0.012 + g, n + 0.016 + g)], (_r, c) => (c % 4 < 2 ? k : d)));
+    m.add(loft([ring(14, 0.434, n + 0.03 + g, n + 0.044 + g, n + 0.034 + g), ring(14, 0.455, n + 0.05 + g, n + 0.058 + g, n + 0.052 + g), ring(14, 0.488, n + 0.044 + g, n + 0.048 + g, n + 0.048 + g), ring(14, 0.502, n + 0.012 + g, n + 0.012 + g, n + 0.016 + g)], (_r, c) => (c % 4 < 2 ? k : d)));
     for (const [x, end, dz] of [[0.052, 0.12, 0.014], [0.02, 0.2, 0.026]] as const) { const p = [0.44, 0.36, 0.28, 0.2, 0.12].filter((y) => y >= end - 0.001).map((y) => [x + 0.004, y, Math.min(z(x, Math.min(y, 0.42)), y > 0.42 ? -n - 0.05 - g : 0) - dz] as V3);
       const sec = p.map(([px, y, pz]) => [[px - 0.026, y, pz], [px + 0.026, y, pz], [px + 0.026, y, pz + 0.013], [px - 0.026, y, pz + 0.013]] as V3[]); m.add(loft(sec, (r) => (r & 1 ? d : k))); }
   } else if (kind === "beads") {

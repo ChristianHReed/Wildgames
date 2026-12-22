@@ -16,6 +16,7 @@
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
 import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, FACES, type Look as CharLook } from "../../farm/looks";
+import { NECK, SHOULDER } from "../../farm/style";
 import { normalsOf, setNormals, softNormals, writeSoft } from "../../farm/soft";
 import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
 
@@ -98,7 +99,7 @@ function personParts(L: Look): Parts {
   const parts: Parts = {
     skirt: partOf(m[0]!, 0, 0.03, 0), torso: partOf(m[1]!, 0, 0.08, 0), head: partOf(m[2]!, 0, -0.01, -0.035),
     uarm: partOf(m[3]!, 0, 0, 0), farm: partOf(m[4]!, 0, 0, 0), thigh: partOf(m[7]!, 0, 0, 0), shin: partOf(m[8]!, 0, 0.02, 0),
-    sh: B.shoulder, shY: 0.46, hx: B.legX - 0.01,
+    sh: B.shoulder, shY: SHOULDER + 0.08, hx: B.legX - 0.01,
   };
   PERSON_PARTS.set(key, parts);
   return parts;
@@ -398,7 +399,7 @@ export class Folk implements Extra, TalkInteraction {
     const pr = p.parts!, root: F = { m: ry(p.yaw), t: [p.x, p.y + drop, p.z] };
     const pelvis = child(root, [0, 0.92, 0], I3()), torso = child(pelvis, [0, 0, 0], mm(ry(twist), rx(bend)));
     this.emit(pr.torso, torso); this.emit(pr.skirt, pelvis);
-    this.emit(pr.head, child(torso, [0, 0.55, 0], rx(headP)));
+    this.emit(pr.head, child(torso, [0, NECK + 0.09, 0], rx(headP)));
     const arm = (side: number, a: number[]) => {
       const sh = child(torso, [side * pr.sh, pr.shY, 0], mm(rx(a[0]!), rz(a[1]!))), el = child(sh, [0, -0.29, 0], rx(a[2]!));
       this.emit(pr.uarm, sh); this.emit(pr.farm, el);

@@ -81,7 +81,7 @@ const same = (a: RGB | undefined, b: RGB) => !!a && a.every((v, i) => Math.abs(v
 // ───────────────────────── the tabs ─────────────────────────
 /** where a tile's picture is taken from: the height it looks at, how far away, and from how far round */
 type Shot = { y: number; d: number; yaw: number };
-const HEAD: Shot = { y: 1.6, d: 1.12, yaw: 0.45 }, FACE: Shot = { y: 1.585, d: 0.8, yaw: 0.2 }, SIDE: Shot = { y: 1.55, d: 1.2, yaw: 0.75 }, FULL: Shot = { y: 0.9, d: 4, yaw: 0.35 }, CHEST: Shot = { y: 1.24, d: 1.75, yaw: 0.35 }, LEGS_AT: Shot = { y: 0.6, d: 2.3, yaw: 0.35 }, FEET: Shot = { y: 0.13, d: 1.15, yaw: 0.8 };
+const HEAD: Shot = { y: 1.65, d: 1.15, yaw: 0.45 }, FACE: Shot = { y: 1.64, d: 0.82, yaw: 0.2 }, SIDE: Shot = { y: 1.605, d: 1.2, yaw: 0.75 }, FULL: Shot = { y: 0.9, d: 4, yaw: 0.35 }, CHEST: Shot = { y: 1.24, d: 1.75, yaw: 0.35 }, LEGS_AT: Shot = { y: 0.6, d: 2.3, yaw: 0.35 }, FEET: Shot = { y: 0.13, d: 1.15, yaw: 0.8 };
 type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look>; /** the island's own pieces it needs (looks.ts SPECIALS), and which island sells them */ needs?: Garment[]; isle?: IsleOf };
 const SOLD: Record<IsleOf, string> = { porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
 type Group =
@@ -105,7 +105,7 @@ const TABS: Tab[] = [
   { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Body type", shot: FULL, tiles: list("build", BUILDS.map((b) => b.name), BUILD_ORDER) }, { title: "Height", height: true }, { title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
   { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i), isle: o.isle, needs: o.isle ? [o.hat, o.top, o.legs] : undefined })) }] },
   { id: "hair", label: "💇 Hair", view: "face", bare: true, groups: [hairColour, { title: "Style", shot: HEAD, tiles: list("hair", HAIRS, HAIR_ORDER) }] },
-  { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.56, d: 0.95 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, beardColour] },
+  { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.61, d: 0.97 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, beardColour] },
   { id: "face", label: "👁️ Face", view: "face", groups: [
     { title: "Face shape", shot: { ...FACE, d: 0.95, yaw: 0.3 }, plain: true, tiles: FACE_ORDER.map((i) => ({ name: FACES[i]!, on: (L) => faceOf(L) === i, to: { face: i } })) },
     { title: "Eyes", colours: EYES, on: (L, i) => L.eyes === i, pick: (i) => ({ eyes: i }) },
@@ -113,13 +113,13 @@ const TABS: Tab[] = [
       { name: "Lashes", on: (L) => L.lashes ?? L.sex === "f", to: { lashes: true } }, { name: "No lashes", on: (L) => !(L.lashes ?? L.sex === "f"), to: { lashes: false } },
       { name: "Rosy", on: (L) => L.blush, to: { blush: true } }, { name: "Not rosy", on: (L) => !L.blush, to: { blush: false } }] },
     { title: "Brows", shot: FACE, tiles: list("brows", BROWS, [4, 0, 1, 2, 3]) }, { title: "Nose", shot: { ...FACE, yaw: 0.75 }, tiles: list("nose", NOSES) }, { title: "Lips", shot: FACE, tiles: list("lips", LIPS.map((l) => l.name)) }] },
-  { id: "hat", label: "👒 Hats", view: "face", groups: [dyes("hatRgb"), { title: "Hat", shot: { y: 1.6, d: 1.5, yaw: 0.45 }, tiles: HATS.map((h) => ({ name: h.name, on: (L) => wearOf(L).hat === h.kind, to: h.kind === "none" ? { hat: false } : { hat: true, hatKind: h.kind, hatRgb: undefined }, isle: h.isle, needs: [h.kind] })) }] },
+  { id: "hat", label: "👒 Hats", view: "face", groups: [dyes("hatRgb"), { title: "Hat", shot: { y: 1.65, d: 1.5, yaw: 0.45 }, tiles: HATS.map((h) => ({ name: h.name, on: (L) => wearOf(L).hat === h.kind, to: h.kind === "none" ? { hat: false } : { hat: true, hatKind: h.kind, hatRgb: undefined }, isle: h.isle, needs: [h.kind] })) }] },
   { id: "top", label: "👕 Tops", view: "body", groups: [dyes("top"), { title: "Top", shot: CHEST, tiles: TOPS.map((t) => ({ name: t.name, on: (L) => wearOf(L).top.kind === t.kind, to: { topKind: t.kind, top: undefined }, isle: t.isle, needs: [t.kind] })) }] },
   { id: "legs", label: "👖 Bottoms", view: "body", groups: [dyes("legs"), { title: "Trousers and skirts", shot: LEGS_AT, tiles: LEGS.map((t) => ({ name: t.name, on: (L) => wearOf(L).legs.kind === t.kind, to: { legKind: t.kind, legs: undefined }, isle: t.isle, needs: [t.kind] })) }] },
   { id: "shoes", label: "🥾 Shoes", view: "body", groups: [dyes("shoeRgb"), { title: "Shoes", shot: FEET, tiles: SHOES.map((t) => ({ name: t.name, on: (L) => wearOf(L).shoes.kind === t.kind, to: { shoe: t.kind, shoeRgb: undefined } })) }] },
   { id: "extras", label: "👓 Extras", view: "face", groups: [
     { title: "Glasses", shot: FACE, tiles: list("glasses", GLASSES) }, { title: "Earrings", shot: SIDE, tiles: list("earrings", EARRINGS) },
-    { title: "Round the neck", shot: { ...CHEST, y: 1.38, d: 1.3 }, tiles: NECKS.map((t) => ({ name: t.name, on: (L) => wearOf(L).neck === t.kind, to: { neck: t.kind, neckRgb: undefined } })) }, { ...dyes("neckRgb"), title: "Neckwear colour" }] },
+    { title: "Round the neck", shot: { ...CHEST, y: 1.41, d: 1.3 }, tiles: NECKS.map((t) => ({ name: t.name, on: (L) => wearOf(L).neck === t.kind, to: { neck: t.kind, neckRgb: undefined } })) }, { ...dyes("neckRgb"), title: "Neckwear colour" }] },
 ];
 
 /** open the creator; resolves with the saved look (first: there is no way out but saving) */

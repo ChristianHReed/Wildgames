@@ -22,7 +22,7 @@
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
-import { COZY } from "./style";
+import { COZY, NECK, SHOULDER } from "./style";
 import { seated } from "./clothes";
 import { softNormals, writeSoft } from "./soft";
 import { shownEmote, type Emote, type EmoteId } from "./emotes";
@@ -103,10 +103,10 @@ type Part = PartName;
 const PARTS: { n: Part; p: number; at: V3 }[] = [
   { n: "hips", p: -1, at: [0, 0, 0] },
   { n: "chest", p: 0, at: [0, 0.05, 0] },
-  { n: "head", p: 1, at: [0, 0.46, -0.035] },
-  { n: "armR", p: 1, at: [0.225, 0.38, 0.01] },
+  { n: "head", p: 1, at: [0, NECK, -0.035] },
+  { n: "armR", p: 1, at: [0.225, SHOULDER, 0.01] },
   { n: "foreR", p: 3, at: [0, -0.29, 0] },
-  { n: "armL", p: 1, at: [-0.225, 0.38, 0.01] },
+  { n: "armL", p: 1, at: [-0.225, SHOULDER, 0.01] },
   { n: "foreL", p: 5, at: [0, -0.29, 0] },
   { n: "thighR", p: 0, at: [0.1, -0.05, 0] },
   { n: "shinR", p: 7, at: [0, -0.42, 0] },
@@ -196,7 +196,7 @@ export class Character {
     const B = this.body, sx = B.shoulder, hx = B.legX;
     this.tall = heightOf(this.look); this.girth = Math.max(0, B.depth + B.bulge + B.belly[0] - 0.205);
     this.ats[IX.thighR] = [hx, -0.05, 0]; this.ats[IX.thighL] = [-hx, -0.05, 0];
-    this.ats[IX.armR] = [sx, 0.38, 0.01]; this.ats[IX.armL] = [-sx, 0.38, 0.01];
+    this.ats[IX.armR] = [sx, SHOULDER, 0.01]; this.ats[IX.armL] = [-sx, SHOULDER, 0.01];
   }
   /** stop following the player's look */
   dispose() { this.follow?.(); this.follow = null; }

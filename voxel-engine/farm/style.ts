@@ -8,6 +8,10 @@ export const COZY = typeof location === "undefined" || new URLSearchParams(locat
 
 /** how much bigger than life a character's head is drawn */
 export const HEAD = COZY ? 1.38 : 1;
+/** where the head joins the chest, above the waist (m): the chin is just over it, and the neck shows from the collar up to it */
+export const NECK = 0.515;
+/** the shoulder joints' height above the waist (m) */
+export const SHOULDER = 0.366;
 
 /** cozy proportions: a mesh (7 floats a vertex: position, colour, alpha) grown by k about its own origin, wider by w in x and z */
 export function chunky(f: Float32Array, k: number, w = 1) {

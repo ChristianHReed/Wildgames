@@ -8,9 +8,9 @@
  * any hat goes with any hair. Head space: y up from the neck joint, facing −z, right +x (metres, before the cozy
  * style's bigger head).
  */
-import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, ring, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
+import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
 import { chestBack } from "./clothes";
-import { HEAD } from "./style";
+import { HEAD, NECK } from "./style";
 import { EYES, HAIR_COLOURS, LIPS, SKINS, beardDye, bodyOf, faceOf, wearOf, type Body, type HatKind, type Look, type Weather } from "./looks";
 
 const CZ = 0.005, TOP = 0.243, OIL: RGB = hx("#edb826"), OIL_D: RGB = hx("#c9941a");
@@ -124,9 +124,6 @@ function face(L: Look, H: HeadShape): Low {
     e.dot(c, [s, 0, -0.35], 0.0075, mix(shade(skin, 0.82), hx("#c0564a"), 0.12), 8);
     m.add(e);
   }
-  // the neck runs up into the head
-  const B = bodyOf(L), nk = B.neck / HEAD;
-  m.add(loft([ring(12, -0.05, nk * 1.02, nk, nk), ring(12, -0.01, nk * 0.96, nk * 0.94, nk * 0.98), ring(12, 0.045, nk * 0.96, nk * 0.9, nk)].map((r) => r.map((p) => [p[0], p[1], p[2] + 0.008] as V3)), shade(skin, 0.96)).wash((p) => 1 - 0.12 * clamp((p[1] + 0.045) / 0.05, 0, 1)));
   return m;
 }
 /** the nose: a bridge from between the eyes down to a tip, with two wings */
@@ -206,7 +203,7 @@ function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
   // how far the back of the neck and shoulders reach at a height, so long hair lies outside the clothes
   const B = bodyOf(L), bulk = w.oilskin ? 0.022 : bulky(L) ? 0.038 : 0.01;
   // (and further out the lower it hangs, the more so on a rounded back: the head turns against the shoulders)
-  const clear = (y: number) => (y > 0.03 ? 0 : 0.014 * B.stoop + (chestBack(B, y * HEAD + 0.46) * 1.06 + 0.035 + bulk + 0.014) / HEAD - y * (0.1 + 0.3 * B.stoop));
+  const clear = (y: number) => (y > 0.03 ? 0 : 0.014 * B.stoop + (chestBack(B, y * HEAD + NECK) * 1.06 + 0.035 + bulk + 0.014) / HEAD - y * (0.1 + 0.3 * B.stoop));
   /** hair falling straight from the widest part of the head; `flare` widens it, `under` turns the ends in */
   const fall = (bottom: number, out: number, flare = 0, under = 0.16, wave = 0) => (a: number, y: number, i = -1): V3 => {
     const p = headAt(H, a, 0.125, out + (i < 0 ? 0 : ridge(i, 1))), e = clamp((bottom + 0.035 - y) / 0.035, 0, 1), s = 1 + flare * clamp((0.12 - y) / 0.2, 0, 1) - under * e + wave * Math.sin(y * 75 + deg(a) * 0.04);
