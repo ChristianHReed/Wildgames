@@ -56,6 +56,8 @@ export type ExtraCtx = {
   ship(): Boat | null;
   /** put the owned ship and the rowboat back at an island berth */
   recall(at: Berth): void;
+  /** open (or shut) the boat list: every boat there is, the dock each needs, and buying them */
+  boats(): void;
   say(text: string, secs: number): void;
   /** the purse */
   coins(): number;

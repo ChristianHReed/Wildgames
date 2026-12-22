@@ -47,9 +47,9 @@ const SHED = { x: 17.2, z: 5.6, yaw: Math.PI }, GRANARY = { x: 26.2, z: -3.9, ya
 /** the jetty: its root on the east point, running east over deep water */
 const JETTY = { x: 33.5, z: 1.6, len: 9.2 };
 /** the pier runs on out from the jetty over open water, past the edge of the island's grid (so the game draws it:
- * game/estate.ts `dock`), to where any ship has sea all round her; the head the estate adds along its end, and how
- * far south that runs */
-const PIER_END = 56, HEAD = { w: 2.2, z1: 9.4 };
+ * game/estate.ts `dock`), to where any ship has sea all round her; the head a bigger dock adds along its end, and how
+ * far north and south that runs */
+const PIER_END = 56, HEAD = { w: 2.2, z0: -7.0, z1: 9.4 };
 /** the dock's water: dug out and clear of rocks, so the boats that lie there float */
 const DOCK: Rect = { x0: 34.6, z0: -14, x1: 60, z1: 12 };
 /** the stone quay of the island estate, north of the jetty (a little basin between them), and the ground at its root */
