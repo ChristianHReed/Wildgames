@@ -6,6 +6,9 @@
  */
 export const COZY = typeof location === "undefined" || new URLSearchParams(location.search).get("style") !== "real";
 
+/** how much bigger than life a character's head is drawn */
+export const HEAD = COZY ? 1.38 : 1;
+
 /** cozy proportions: a mesh (7 floats a vertex: position, colour, alpha) grown by k about its own origin, wider by w in x and z */
 export function chunky(f: Float32Array, k: number, w = 1) {
   if (!COZY) return f;

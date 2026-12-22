@@ -12,7 +12,7 @@
 import { chestModel, forearm, hipsModel, shinModel, thighModel, upperArmModel } from "./clothes";
 import { headModel } from "./head";
 import { hx, type RGB } from "./lowmesh";
-import { chunky } from "./style";
+import { HEAD, chunky } from "./style";
 
 export type { RGB };
 
@@ -63,9 +63,9 @@ export const HEIGHTS = { min: 0.88, max: 1.1, cm: 175 };
 /** how tall a look is, as a share of the usual height (always in range, whatever a save or a friend's game says) */
 export const heightOf = (L: Look) => (typeof L.height === "number" && Number.isFinite(L.height) ? Math.max(HEIGHTS.min, Math.min(HEIGHTS.max, L.height)) : 1);
 export const SKINS: { name: string; rgb: RGB }[] = [
-  { name: "Fair", rgb: [0.93, 0.77, 0.65] }, { name: "Light", rgb: [0.88, 0.67, 0.52] }, { name: "Warm", rgb: [0.80, 0.58, 0.42] },
-  { name: "Olive", rgb: [0.69, 0.50, 0.34] }, { name: "Brown", rgb: [0.54, 0.36, 0.24] }, { name: "Deep", rgb: [0.37, 0.24, 0.16] },
-  { name: "Porcelain", rgb: [0.97, 0.85, 0.77] }, { name: "Golden", rgb: [0.85, 0.63, 0.40] }, { name: "Chestnut", rgb: [0.46, 0.29, 0.19] }, { name: "Ebony", rgb: [0.26, 0.17, 0.13] },
+  { name: "Fair", rgb: [0.96, 0.81, 0.70] }, { name: "Light", rgb: [0.93, 0.73, 0.59] }, { name: "Warm", rgb: [0.87, 0.65, 0.49] },
+  { name: "Olive", rgb: [0.77, 0.57, 0.41] }, { name: "Brown", rgb: [0.61, 0.41, 0.29] }, { name: "Deep", rgb: [0.45, 0.29, 0.21] },
+  { name: "Porcelain", rgb: [0.98, 0.88, 0.81] }, { name: "Golden", rgb: [0.90, 0.69, 0.47] }, { name: "Chestnut", rgb: [0.53, 0.34, 0.24] }, { name: "Ebony", rgb: [0.35, 0.23, 0.18] },
 ];
 export const HAIR_COLOURS: { name: string; rgb: RGB }[] = [
   { name: "Black", rgb: [0.13, 0.11, 0.11] }, { name: "Dark brown", rgb: [0.25, 0.15, 0.09] }, { name: "Brown", rgb: [0.42, 0.27, 0.15] },
@@ -264,7 +264,7 @@ export function buildParts(look: Look, w: Weather = {}): Float32Array[] {
   const headK = `${who}|${L.hair}|${L.hairColour}|${L.beard}|${L.eyes}|${L.brows}|${L.nose}|${L.lips}|${L.blush}|${L.lashes ?? ""}|${L.glasses}|${L.earrings}|${W.hat}${W.hatRgb ?? ""}|${W.hat === "scarf" || W.hat === "sunhat" ? W.top.rgb : ""}|${W.top.kind === "peacoat" || W.top.kind === "jumper"}`;
   const hips = cached(`hips|${who}|${legs}|${top}`, () => hipsModel(L, w));
   const chest = cached(`chest|${who}|${top}|${W.top.kind === "dungarees" ? legs : ""}|${W.neck}${W.neckRgb}`, () => chunky(chestModel(L, w), 1, L.sex === "m" && L.age === "old" ? 1.06 : 1.02));
-  const head = cached(`head|${headK}`, () => chunky(headModel(L, w), 1.2));
+  const head = cached(`head|${headK}`, () => chunky(headModel(L, w), HEAD));
   const arm = cached(`arm|${who}|${top}`, () => upperArmModel(L, w));
   const foreR = cached(`foreR|${who}|${top}`, () => forearm(L, w).mesh()), foreL = cached(`foreL|${who}|${top}`, () => forearm(L, w).mirrored().mesh());
   const thigh = cached(`thigh|${who}|${legs}`, () => thighModel(L));

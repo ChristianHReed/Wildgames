@@ -24,6 +24,7 @@ import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from ".
 import { Tris } from "./farm-scene";
 import { COZY } from "./style";
 import { seated } from "./clothes";
+import { softNormals, writeSoft } from "./soft";
 import { shownEmote, type Emote, type EmoteId } from "./emotes";
 import { buildParts, bodyOf, heightOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
 
@@ -590,7 +591,7 @@ export class Character {
     let buf = this.buf, n = 0;
     // (a sleeper's head stays on the pillow: the difference in height goes to the feet)
     const h = this.tall, M = h === 1 ? place.m : place.m.map((v) => v * h), T0 = s.act === "sleep" ? add(place.t, mv(place.m, [0, (1 - h) * 1.5, 0])) : place.t;
-    const emit = (m: Float32Array | number[], R: M3, P: readonly number[], stride: number, mirror = false) => {
+    const emit = (m: Float32Array | number[], R: M3, P: readonly number[], stride: number, mirror = false, N: Float32Array | null = null) => {
       const need = n + (m.length / stride) * 7;
       if (need > buf.length) { const b = new Float32Array(Math.ceil(need * 1.25)); b.set(buf.subarray(0, n)); buf = this.buf = b; }
       // character space → world in one matrix: W = M · R, origin T0 + M · P
@@ -604,12 +605,13 @@ export class Character {
         buf[n] = o0 + a0 * x + b0 * y + c0 * z; buf[n + 1] = o1 + a1 * x + b1 * y + c1 * z; buf[n + 2] = o2 + a2 * x + b2 * y + c2 * z;
         buf[n + 3] = m[i + 3]!; buf[n + 4] = m[i + 4]!; buf[n + 5] = m[i + 5]!; buf[n + 6] = 41;
       }
+      if (N) writeSoft(N, [a0, a1, a2, b0, b1, b2, c0, c1, c2], buf, n - (m.length / stride) * 7);
     };
     const models = this.dressFor(s.outfit), hp = this.R[IX.hips]!;
     /** how far a thigh is raised in front of the hips */
     const raised = (part: Part) => { const R = this.R[IX[part]]!, d: V3 = [-R[3]!, -R[4]!, -R[5]!]; return Math.atan2(-dot(d, [hp[6]!, hp[7]!, hp[8]!]), -dot(d, [hp[3]!, hp[4]!, hp[5]!])); };
     const em = shownEmote(s), lap = SEATED.has(s.act) || em?.id === "sit" ? (raised("thighR") + raised("thighL")) / 2 : 0;
-    for (let i = 0; i < PARTS.length; i++) emit(i === IX.hips ? seated(models[i]!, lap) : models[i]!, this.R[i]!, this.P[i]!, 7);
+    for (let i = 0; i < PARTS.length; i++) { const m = i === IX.hips ? seated(models[i]!, lap) : models[i]!; emit(m, this.R[i]!, this.P[i]!, 7, false, softNormals(m)); }
     /** the tool frame in a hand (character space), turned by a tilt about the tool's own x */
     const handFrame = (fore: Part, tilt = 0): [M3, V3] => {
       const R = this.R[IX[fore]]!, F = basis(mv(R, TX), mv(R, TY)), c = Math.cos(tilt), sn = Math.sin(tilt);

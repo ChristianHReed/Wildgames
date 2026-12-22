@@ -7,6 +7,8 @@
  * stands 2 mm proud, so it costs only its own few triangles and never flickers. `slice` cuts the surface itself where a
  * colour changes all the way round (a hem).
  */
+import { setLaid, type Laid } from "./soft";
+
 export type RGB = readonly [number, number, number];
 export type V3 = [number, number, number];
 export type V2 = [number, number];
@@ -52,7 +54,25 @@ export class Low {
     if (ac < bd - 1e-6 || (Math.abs(ac - bd) <= 1e-6 && a[0] + c[0] >= b[0] + d[0])) { this.tri(a, b, c, k); this.tri(a, c, d, k); }
     else { this.tri(a, b, d, k); this.tri(b, c, d, k); }
   }
-  add(...o: (Low | null | undefined)[]) { for (const m of o) if (m) for (let i = 0; i < m.t.length; i++) this.t.push(m.t[i]!); return this; }
+  add(...o: (Low | null | undefined)[]) {
+    for (const m of o) if (m) { const n = this.count; for (const [t, q] of m.on) this.on.set(t + n, { tri: q.tri + n, w: q.w }); for (const [t, g] of m.tones) this.tones.set(t + n, g); for (let i = 0; i < m.t.length; i++) this.t.push(m.t[i]!); }
+    return this;
+  }
+  /** a shade over the finished mesh that changes smoothly from corner to corner (roots darker than tips, warm cheeks):
+   * `f` gives what to multiply the colour by at a point. The last thing done to a piece: move it afterwards if need be, but
+   * do not slice, recolour or stamp it */
+  wash(f: (p: V3) => number | RGB) {
+    const t = this.t;
+    for (let i = 0; i < t.length; i += 12) {
+      const tri = i / 12, g = this.tones.get(tri) ?? [1, 1, 1, 1, 1, 1, 1, 1, 1];
+      for (let k = 0; k < 9; k += 3) { const v = f([t[i + k]!, t[i + k + 1]!, t[i + k + 2]!]); for (let a = 0; a < 3; a++) g[k + a] = g[k + a]! * (typeof v === "number" ? v : v[a]!); }
+      this.tones.set(tri, g);
+    }
+    return this;
+  }
+  private tones = new Map<number, number[]>();
+  /** what each triangle of a pattern lies on (soft.ts: it is lit as the surface under it) */
+  private on: Laid = new Map();
 
   /** face outward: a closed mesh wound inside out has a negative volume, so turn it round */
   solid() {
@@ -79,7 +99,13 @@ export class Low {
   /** lean sideways about the z axis through (x, y): + leans the +x side up */
   lean(a: number, x: number, y: number) { const c = Math.cos(a), s = Math.sin(a); return this.move((p) => [x + (p[0] - x) * c - (p[1] - y) * s, y + (p[0] - x) * s + (p[1] - y) * c, p[2]]); }
   /** the mirror image across x = 0 */
-  mirrored() { const m = new Low(); m.t = this.t.slice(); m.move((p) => [-p[0], p[1], p[2]]); m.flip(); return m; }
+  mirrored() {
+    const m = new Low(); m.t = this.t.slice(); m.move((p) => [-p[0], p[1], p[2]]); m.flip();
+    for (const [t, g] of this.tones) m.tones.set(t, [g[0]!, g[1]!, g[2]!, g[6]!, g[7]!, g[8]!, g[3]!, g[4]!, g[5]!]);
+    const turn = (w: number[]) => [0, 2, 1].flatMap((k) => [w[k * 3]!, w[k * 3 + 2]!, w[k * 3 + 1]!]); // (each triangle's last two corners changed places)
+    for (const [t, q] of this.on) m.on.set(t, { tri: q.tri, w: turn(q.w) });
+    return m;
+  }
 
   /** recolour triangles by their middle and facing (null: leave it) */
   colour(f: (c: V3, n: V3) => RGB | null) {
@@ -111,22 +137,27 @@ export class Low {
   /** lay a convex outline onto the surface, 2 mm proud of it, following its facets: `proj` flattens a point to the
    * outline's plane, `ok` picks the faces it may land on (by their facing and middle). One laid over another stands a
    * little prouder still, so no two ever share a plane (that would flicker). Slice and colour before stamping */
-  stamp(poly: V2[], k: RGB, proj: (p: V3) => V2, ok: (n: V3, c: V3) => boolean) {
+  stamp(poly: V2[], k: RGB, proj: (p: V3) => V2, ok: (n: V3, c: V3) => boolean) { return this.stampAll([poly], k, proj, ok); }
+  /** several outlines side by side as one pattern, all at one height (the strips of a line) */
+  private stampAll(polys: V2[][], k: RGB, proj: (p: V3) => V2, ok: (n: V3, c: V3) => boolean) {
     if (this.base < 0) this.base = this.t.length;
-    let area = 0; for (let i = 0; i < poly.length; i++) { const a = poly[i]!, b = poly[(i + 1) % poly.length]!; area += a[0] * b[1] - a[1] * b[0]; }
-    const pl = area < 0 ? [...poly].reverse() : poly, got: { p: V3[]; n: V3; c: [V3, V3, V3] }[] = [], N = this.smooth();
-    for (let i = 0; i < this.base; i += 12) {
-      const P = this.corners(i), n = norm(cross(sub(P[1], P[0]), sub(P[2], P[0])));
-      if (!ok(n, [(P[0][0] + P[1][0] + P[2][0]) / 3, (P[0][1] + P[1][1] + P[2][1]) / 3, (P[0][2] + P[1][2] + P[2][2]) / 3])) continue;
-      let inside: V3[] = P;
-      for (let e = 0; e < pl.length && inside.length > 2; e++) {
-        const a = pl[e]!, b = pl[(e + 1) % pl.length]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        const D = inside.map((p) => { const q = proj(p); return ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / l; });
-        if (D.every((v) => v >= -1e-6)) continue;
-        inside = D.every((v) => v <= 1e-6) ? [] : split(inside, D)[0];
-      }
-      if (inside.length > 2) got.push({ p: inside, n, c: P });
-    }
+    const turned = polys.map((poly) => { let area = 0; for (let i = 0; i < poly.length; i++) { const a = poly[i]!, b = poly[(i + 1) % poly.length]!; area += a[0] * b[1] - a[1] * b[0]; } return area < 0 ? [...poly].reverse() : poly; });
+    const got: { p: V3[]; n: V3; c: [V3, V3, V3]; tri: number }[] = [], N = this.smooth(), box = (q: V2[]) => [Math.min(...q.map((v) => v[0])), Math.max(...q.map((v) => v[0])), Math.min(...q.map((v) => v[1])), Math.max(...q.map((v) => v[1]))] as const, edges = turned.map(box);
+    this.facets.forEach(({ P, n, c }, tri) => {
+      if (!ok(n, c)) return;
+      const p0 = proj(P[0]), p1 = proj(P[1]), p2 = proj(P[2]), x0 = Math.min(p0[0], p1[0], p2[0]), x1 = Math.max(p0[0], p1[0], p2[0]), y0 = Math.min(p0[1], p1[1], p2[1]), y1 = Math.max(p0[1], p1[1], p2[1]);
+      turned.forEach((pl, at) => {
+        const e0 = edges[at]!; if (x1 < e0[0] || x0 > e0[1] || y1 < e0[2] || y0 > e0[3]) return; // (nowhere near this facet)
+        let inside: V3[] = P;
+        for (let e = 0; e < pl.length && inside.length > 2; e++) {
+          const a = pl[e]!, b = pl[(e + 1) % pl.length]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          const D = inside.map((p) => { const q = proj(p); return ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / l; });
+          if (D.every((v) => v >= -1e-6)) continue;
+          inside = D.every((v) => v <= 1e-6) ? [] : split(inside, D)[0];
+        }
+        if (inside.length > 2) got.push({ p: inside, n, c: P, tri });
+      });
+    });
     const boxes = got.map((g) => ({ lo: [0, 1, 2].map((a) => Math.min(...g.p.map((p) => p[a]!))) as V3, hi: [0, 1, 2].map((a) => Math.max(...g.p.map((p) => p[a]!))) as V3, n: g.n }));
     let at = 0;
     for (const b of boxes) for (const o of this.laid) if (o.at >= at && b.n[0] * o.n[0] + b.n[1] * o.n[1] + b.n[2] * o.n[2] > 0.9 && [0, 1, 2].every((a) => b.lo[a]! < o.hi[a]! - 1e-6 + 1e-4 && b.hi[a]! > o.lo[a]! + 1e-6 - 1e-4)) at = o.at + 1;
@@ -134,31 +165,36 @@ export class Low {
     got.forEach((g, i) => {
       // lifted along the smooth normal, so the pieces on two neighbouring facets still meet at the edge between them
       const [A, B, C] = g.c, na = N.get(at3(A))!, nb = N.get(at3(B))!, nc = N.get(at3(C))!, u = sub(B, A), v = sub(C, A), uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2], uv = u[0] * v[0] + u[1] * v[1] + u[2] * v[2], vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], det = uu * vv - uv * uv || 1;
-      const lift = (p: V3): V3 => { const w = sub(p, A), wu = w[0] * u[0] + w[1] * u[1] + w[2] * u[2], wv = w[0] * v[0] + w[1] * v[1] + w[2] * v[2], b = (vv * wu - uv * wv) / det, c = (uu * wv - uv * wu) / det, a = 1 - b - c; return [0, 1, 2].map((q) => p[q]! + (na[q]! * a + nb[q]! * b + nc[q]! * c) * up) as V3; };
-      fan(this, g.p.map(lift), k); this.laid.push({ ...boxes[i]!, at });
+      const share: number[][] = [], lift = (p: V3): V3 => { const w = sub(p, A), wu = w[0] * u[0] + w[1] * u[1] + w[2] * u[2], wv = w[0] * v[0] + w[1] * v[1] + w[2] * v[2], b = (vv * wu - uv * wv) / det, c = (uu * wv - uv * wu) / det, a = 1 - b - c; share.push([a, b, c]); return [0, 1, 2].map((q) => p[q]! + (na[q]! * a + nb[q]! * b + nc[q]! * c) * up) as V3; };
+      const L = g.p.map(lift);
+      for (let j = 1; j + 1 < L.length; j++) { const n0 = this.count; this.tri(L[0]!, L[j]!, L[j + 1]!, k); if (this.count > n0) this.on.set(n0, { tri: g.tri, w: [...share[0]!, ...share[j]!, ...share[j + 1]!] }); }
+      this.laid.push({ ...boxes[i]!, at });
     });
     return this;
   }
   /** the surface's normal at each corner: the mean of the facets round it, long enough to clear each of them */
   private smooth() {
     if (this.normals) return this.normals;
-    const m = new Map<string, V3[]>();
-    for (let i = 0; i < this.base; i += 12) { const P = this.corners(i), n = norm(cross(sub(P[1], P[0]), sub(P[2], P[0]))); for (const p of P) { const k = at3(p), l = m.get(k); if (l) l.push(n); else m.set(k, [n]); } }
+    const m = new Map<number, V3[]>();
+    for (let i = 0; i < this.base; i += 12) { const P = this.corners(i), n = norm(cross(sub(P[1], P[0]), sub(P[2], P[0]))); this.facets.push({ P, n, c: [0, 1, 2].map((a) => (P[0][a]! + P[1][a]! + P[2][a]!) / 3) as V3 }); for (const p of P) { const k = at3(p), l = m.get(k); if (l) l.push(n); else m.set(k, [n]); } }
     this.normals = new Map([...m].map(([k, l]) => { const s = norm(l.reduce((a, n) => [a[0] + n[0], a[1] + n[1], a[2] + n[2]] as V3, [0, 0, 0] as V3)), least = Math.min(...l.map((n) => n[0] * s[0] + n[1] * s[1] + n[2] * s[2])), q = 1 / Math.max(0.5, least); return [k, [s[0] * q, s[1] * q, s[2] * q] as V3]; }));
     return this.normals;
   }
-  private normals: Map<string, V3> | null = null;
+  private normals: Map<number, V3> | null = null;
+  /** the surface itself, facet by facet: corners, facing and middle */
+  private facets: { P: [V3, V3, V3]; n: V3; c: V3 }[] = [];
   /** `stamp` from the front (or the back), in x and y */
   front(poly: V2[], k: RGB, back = false) { return this.stamp(poly, k, (p) => [p[0], p[1]], (n) => (back ? n[2] > 0.02 : n[2] < -0.02)); }
   /** a line of short strips from the front, `w` wide */
   line(pts: V2[], w: number | ((t: number) => number), k: RGB, back = false) {
+    const strips: V2[][] = [];
     for (let i = 0; i + 1 < pts.length; i++) {
       const [a, b] = [pts[i]!, pts[i + 1]!], W = (q: number) => (typeof w === "number" ? w : w(q / (pts.length - 1))) / 2;
       const nrm = (j: number): V2 => { const p = pts[Math.max(0, j - 1)]!, q = pts[Math.min(pts.length - 1, j + 1)]!, l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [-(q[1] - p[1]) / l, (q[0] - p[0]) / l]; };
       const u = nrm(i), v = nrm(i + 1), wa = W(i), wb = W(i + 1);
-      this.front([[a[0] - u[0] * wa, a[1] - u[1] * wa], [b[0] - v[0] * wb, b[1] - v[1] * wb], [b[0] + v[0] * wb, b[1] + v[1] * wb], [a[0] + u[0] * wa, a[1] + u[1] * wa]], k, back);
+      strips.push([[a[0] - u[0] * wa, a[1] - u[1] * wa], [b[0] - v[0] * wb, b[1] - v[1] * wb], [b[0] + v[0] * wb, b[1] + v[1] * wb], [a[0] + u[0] * wa, a[1] + u[1] * wa]]);
     }
-    return this;
+    return this.stampAll(strips, k, (p) => [p[0], p[1]], (n) => (back ? n[2] > 0.02 : n[2] < -0.02));
   }
   /** a small shape laid where a surface point `c` faces `n` (a dot on a skirt) */
   dot(c: V3, n: V3, r: number, k: RGB, sides = 6) {
@@ -170,7 +206,11 @@ export class Low {
   /** the mesh as the engine draws it: 7 floats a corner */
   mesh(): Float32Array {
     const t = this.t, out = new Float32Array((t.length / 12) * 21); let w = 0;
-    for (let i = 0; i < t.length; i += 12) for (let k = 0; k < 9; k += 3) { out[w++] = t[i + k]!; out[w++] = t[i + k + 1]!; out[w++] = t[i + k + 2]!; out[w++] = t[i + 9]!; out[w++] = t[i + 10]!; out[w++] = t[i + 11]!; out[w++] = 1; }
+    for (let i = 0; i < t.length; i += 12) {
+      const g = this.tones.get(i / 12);
+      for (let k = 0; k < 9; k += 3) { out[w++] = t[i + k]!; out[w++] = t[i + k + 1]!; out[w++] = t[i + k + 2]!; for (let a = 0; a < 3; a++) out[w++] = g ? Math.min(1, t[i + 9 + a]! * g[k + a]!) : t[i + 9 + a]!; out[w++] = 1; }
+    }
+    setLaid(out, this.on);
     return out;
   }
 }
@@ -184,7 +224,8 @@ function split(P: V3[], D: number[]): [V3[], V3[]] {
   }
   return [a, b];
 }
-const at3 = (p: V3) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)},${Math.round(p[2] * 1e5)}`;
+/** one number for a point, to a hundredth of a millimetre (within a metre or so of the origin) */
+const at3 = (p: V3) => ((Math.round(p[0] * 1e5) + 1e5) * 2e5 + Math.round(p[1] * 1e5) + 1e5) * 2e5 + Math.round(p[2] * 1e5) + 1e5;
 function fan(o: Low, P: V3[], k: RGB) { for (let i = 1; i + 1 < P.length; i++) o.tri(P[0]!, P[i]!, P[i + 1]!, k); }
 /** an oval outline for `stamp` */
 export const round = (x: number, y: number, rx: number, ry: number, n = 10): V2[] => Array.from({ length: n }, (_, i) => { const a = ((i + 0.5) / n) * Math.PI * 2; return [x + rx * Math.sin(a), y + ry * Math.cos(a)]; });

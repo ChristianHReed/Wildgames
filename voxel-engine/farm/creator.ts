@@ -8,6 +8,7 @@
  * for the tabs about the head. The pictures are drawn by the same painter on one hidden canvas, a few each frame.
  */
 import { Character } from "./character";
+import { SOFT_GLSL } from "./soft";
 import {
   OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
   BUILDS, BUILD_ORDER, HEIGHTS, heightOf, randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, hasGarment, type Garment, type IsleOf, type Look, type RGB, type Sex, type Age,
@@ -212,17 +213,19 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
 // ───────────────────────── drawing ─────────────────────────
 const VS = `#version 300 es
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aC;
-uniform mat4 uVP; out vec3 vW; out vec3 vC;
-void main(){ vW = aP; vC = aC.rgb; gl_Position = uVP * vec4(aP, 1.0); }`;
+uniform mat4 uVP; out vec3 vW; out vec3 vC; out vec4 vN;
+${SOFT_GLSL}
+void main(){ vW = aP; vC = aC.rgb; vec3 n; vN.w = softNormal(aC.a - 40.0, n) ? 1.0 : 0.0; vN.xyz = n; gl_Position = uVP * vec4(aP, 1.0); }`;
 const FS = `#version 300 es
-precision highp float; in vec3 vW; in vec3 vC; out vec4 o;
+precision highp float; in vec3 vW; in vec3 vC; in vec4 vN; out vec4 o;
 uniform vec3 uEye;
 void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   vec3 L = normalize(vec3(-0.5, 0.75, 0.65)), V = normalize(uEye - vW);
   if (dot(n, V) < 0.0) n = -n;
+  if (vN.w > 0.5) n = normalize(vN.xyz);
   float d = dot(n, L), wrap = clamp((d + 0.35) / 1.35, 0.0, 1.0);
-  vec3 shade = mix(vec3(0.62, 0.58, 0.78), vec3(1.07, 1.0, 0.9), wrap);
+  vec3 shade = mix(vec3(0.68, 0.61, 0.74), vec3(1.07, 1.01, 0.93), smoothstep(0.0, 1.0, wrap));
   float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.25;
   vec3 c = vC * shade + rim * vec3(1.0, 0.93, 0.8);
   o = vec4(pow(c, vec3(0.95)), 1.0);

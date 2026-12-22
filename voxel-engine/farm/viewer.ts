@@ -25,6 +25,7 @@ import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
 import { COZY } from "./style";
+import { SOFT_GLSL } from "./soft";
 import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
@@ -175,6 +176,7 @@ layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uVP; uniform float uTime; uniform float uCell; uniform float uWind; uniform vec2 uSeaOff;
 out vec3 vW; out vec4 vCol; out float vSmooth; out float vCell; out float vPlant;
 ${SEA_GLSL}
+${SOFT_GLSL}
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), g = w;
@@ -205,6 +207,8 @@ void main(){
     if (stalk) g.y -= 0.03 * h * h * gust * gust;
   }
   vW = w; vCol = vec4(aCol.rgb, min(a, 1.0)); gl_Position = uVP * vec4(g, 1.0);
+  // people are lit softly (soft.ts): their normals ride in the three numbers they have no other use for, marked by an alpha of 2
+  vec3 sn; if (vSmooth > 0.5 && vSmooth < 1.5 && softNormal(a, sn)) { vCol.a = 2.0; vSmooth = sn.x * c + sn.z * s; vCell = sn.y; vPlant = -sn.x * s + sn.z * c; }
 }`;
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
 const NL = 16;
@@ -242,24 +246,27 @@ const vec2 PD[12] = vec2[12](vec2(-0.326,-0.406), vec2(-0.840,-0.074), vec2(-0.6
 const vec2 PR[8] = vec2[8](vec2(-0.42,-0.17), vec2(0.17,-0.42), vec2(0.42,0.17), vec2(-0.17,0.42), vec2(-0.6,0.6), vec2(0.6,0.6), vec2(0.6,-0.6), vec2(-0.6,-0.6));
 void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+  bool soft = vCol.a > 1.5; // (a person: see the vertex shader)
+  float smoothed = soft ? 1.0 : vSmooth, plant = soft ? 0.0 : vPlant;
+  if (soft) n = normalize(vec3(vSmooth, vCell, vPlant));
   // each cell gets its own shade, like a texture made of the voxels themselves
-  vec3 cell = floor((vW - vec3(uW0.x, 0.0, uW0.z)) / vCell - n * 0.5); // (every grid is aligned to y = 0)
+  vec3 cell = floor((vW - vec3(uW0.x, 0.0, uW0.z)) / (soft ? 1.0 : vCell) - n * 0.5); // (every grid is aligned to y = 0)
   float h1 = hash3(cell), h2 = hash3(cell + 41.7);
   float gmin = min(min(vCol.r, vCol.g), vCol.b); // (a glowing colour: see below)
   vec3 vc = gmin > 1.5 ? clamp(vCol.rgb - (gmin > 3.5 ? 4.0 : 2.0), 0.0, 1.0) : vCol.rgb;
   vec3 base = pow(vc, vec3(2.2));
 #ifdef COZY
   // (only a whisper of per-cell grain: clean, painted-looking surfaces)
-  base *= mix(0.95 + 0.09 * h1, 1.0, vSmooth);
-  base *= mix(mix(vec3(1.0), vec3(1.03, 1.01, 0.96), h2 - 0.35), vec3(1.0), vSmooth);
+  base *= mix(0.95 + 0.09 * h1, 1.0, smoothed);
+  base *= mix(mix(vec3(1.0), vec3(1.03, 1.01, 0.96), h2 - 0.35), vec3(1.0), smoothed);
   // the storybook palette: yellowed greens turn a fresh, juicy green; greys warm toward cream
   float gr = smoothstep(0.0, 0.08, base.g - max(base.r, base.b) * 0.9);
   base = mix(base, base * vec3(0.5, 0.9, 1.1), gr * 0.8);
   float grey = 1.0 - smoothstep(0.02, 0.1, max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b));
   base *= mix(vec3(1.0), vec3(1.06, 1.02, 0.92), grey * 0.7);
 #else
-  base *= mix(0.84 + 0.28 * h1, 1.0, vSmooth);
-  base *= mix(mix(vec3(1.0), vec3(1.07, 1.03, 0.9), h2 - 0.35), vec3(1.0), vSmooth);
+  base *= mix(0.84 + 0.28 * h1, 1.0, smoothed);
+  base *= mix(mix(vec3(1.0), vec3(1.07, 1.03, 0.9), h2 - 0.35), vec3(1.0), smoothed);
 #endif
   // ambient occlusion and sky visibility from the coarse occupancy grid
   float a = uAOU;
@@ -289,8 +296,8 @@ void main(){
   vec3 sc = vc; float lum = dot(sc, vec3(0.3, 0.55, 0.15)), green = smoothstep(0.02, 0.12, sc.g - max(sc.r, sc.b));
   float spW = max(0.0, 1.0 - uSeason) + max(0.0, uSeason - 3.0), auW = max(0.0, 1.0 - abs(uSeason - 2.0)), wiW = max(0.0, 1.0 - abs(uSeason - 3.0));
   if (spW + auW + wiW > 0.01) {
-    float leafy = vPlant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
-    float straw = vPlant > 0.5 && vPlant < 1.5 ? smoothstep(0.0, 0.06, sc.r - sc.g * 0.92) : 0.0; // ripe stalks: wheat, straw
+    float leafy = plant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
+    float straw = plant > 0.5 && plant < 1.5 ? smoothstep(0.0, 0.06, sc.r - sc.g * 0.92) : 0.0; // ripe stalks: wheat, straw
     float bl = dot(base, vec3(0.3, 0.55, 0.15));
 #ifdef BARE
     if (leafy > 0.5 && hash3(cell + 7.3) < wiW * 0.8) discard; // bare branches (only compiled in for winter: a shader that can discard costs every pixel under it on a phone's GPU)
@@ -364,7 +371,7 @@ void main(){
 #endif
     lit = gmin > 3.5 ? mix(lit, e, smoothstep(0.75, 0.25, uDay)) : e;
   }
-  o = vec4(toScreen(haze(underwater(lit, vW), vW)), vCol.a);
+  o = vec4(toScreen(haze(underwater(lit, vW), vW)), min(vCol.a, 1.0));
 }`;
 const SVS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;

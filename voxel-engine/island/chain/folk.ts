@@ -16,6 +16,7 @@
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
 import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, type Look as CharLook } from "../../farm/looks";
+import { normalsOf, setNormals, softNormals, writeSoft } from "../../farm/soft";
 import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
 
 type RGB = readonly [number, number, number];
@@ -75,6 +76,8 @@ function vary(L: Look, id: number): Look {
   v.eyes = Math.floor(h(5) * EYES.length);
   return v;
 }
+/** how near (m) people are lit softly: further off nobody could tell, and it is work for every corner */
+const SOFT = 40;
 /** an islander's parts, from the player character's (looks.ts), turned to face +z and moved onto this skeleton:
  * the pelvis at 0.92, the torso from it, the head 0.55 up, shoulders at `sh` and `shY`, knees 0.44 below the hips */
 type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number };
@@ -83,6 +86,8 @@ function partOf(m: Float32Array, dx: number, dy: number, dz: number): number[] {
   const o = new Array<number>((m.length / 7) * 6);
   for (let i = 0, j = 0; i < m.length; i += 7) { o[j++] = -(m[i]! + dx); o[j++] = m[i + 1]! + dy; o[j++] = -(m[i + 2]! + dz); o[j++] = m[i + 3]!; o[j++] = m[i + 4]!; o[j++] = m[i + 5]!; }
   // (turning about y keeps the winding; nothing to flip)
+  const n = softNormals(m).slice(); for (let i = 0; i < n.length; i += 3) { n[i] = -n[i]!; n[i + 2] = -n[i + 2]!; }
+  setNormals(o, n);
   return o;
 }
 function personParts(L: Look): Parts {
@@ -240,6 +245,7 @@ export class Folk implements Extra, TalkInteraction {
     let built = false;
     for (const p of this.people) if (near(p.x, p.z)) {
       if (!p.parts) { if (built) continue; p.parts = personParts(p.look); built = true; }
+      this.soft = Math.hypot(p.x - eye[0]!, p.z - eye[2]!) < SOFT;
       this.drawPerson(p);
     }
     for (const a of this.animals) if (near(a.x, a.z)) this.drawAnimal(a);
@@ -449,6 +455,8 @@ export class Folk implements Extra, TalkInteraction {
 
   // ── output ──
   private grow(k: number) { if (this.n + k > this.buf.length) { const b = new Float32Array(Math.ceil((this.n + k) * 1.5)); b.set(this.buf.subarray(0, this.n)); this.buf = b; } }
+  /** whoever is drawn now is near enough for soft shading (farm/soft.ts) to show */
+  private soft = false;
   private emit(tris: number[], f: F, flip = false) {
     this.grow((tris.length / 6) * 7);
     const m = f.m, b = this.buf;
@@ -457,6 +465,8 @@ export class Folk implements Extra, TalkInteraction {
       b[this.n++] = f.t[0] + m[0]! * x + m[3]! * y + m[6]! * z; b[this.n++] = f.t[1] + m[1]! * x + m[4]! * y + m[7]! * z; b[this.n++] = f.t[2] + m[2]! * x + m[5]! * y + m[8]! * z;
       b[this.n++] = tris[i + 3]!; b[this.n++] = tris[i + 4]!; b[this.n++] = tris[i + 5]!; b[this.n++] = 41;
     }
+    const N = this.soft ? normalsOf(tris) : undefined;
+    if (N) writeSoft(N, m, b, this.n - (tris.length / 6) * 7);
   }
   /** a thin line as a flat strip (a fishing line) */
   private line(a: number[], b: number[], c: RGB) {
