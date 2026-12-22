@@ -29,7 +29,7 @@ export const DEEDS: Deed[] = [
   { id: "dock3", name: "Harbour dock", icon: "🏗️", blurb: "Your dock takes boats up to 18 m: the merchant vessel", price: 500, needs: "dock2" },
   // keeping food (game/pantry.ts), each sold on its own island
   { id: "rack", name: "Drying rack", icon: "🎏", blurb: "Dry fish, tomatoes and herbs by the kitchen: dried food keeps for good", price: 60, isle: "skerry" },
-  { id: "compost", name: "Compost heap", icon: "🪱", blurb: "Spoiled food becomes compost: seeds planted with it grow twice as fast", price: 80, isle: "highfield" },
+  { id: "compost", name: "Hot compost bin", icon: "🪱", blurb: "Your compost heap makes twice as much, twice as quick", price: 80, isle: "highfield" },
   { id: "cellar", name: "Cool cellar", icon: "🚪", blurb: "Crates and barrels by your house keep food 4× longer", price: 250, isle: "vinara" },
   { id: "bigcan", name: "Brass watering can", icon: "🫗", blurb: "Holds 20 waterings instead of 8", price: 90, isle: "vinara" },
 ];
@@ -144,8 +144,9 @@ export function dryingRack(): number[] {
   for (let i = 0; i < 10; i++) t.box(-0.72 + i * 0.16, 0.58, -0.25, -0.62 + i * 0.16, 0.62, 0.25, herb);
   return t.a;
 }
-/** a compost heap: a three-sided bin of boards, dark crumbly compost heaped inside, a fork leaning on it */
-export function compostBin(): number[] {
+/** a compost heap: a three-sided bin of boards, dark crumbly compost heaped inside, a fork leaning on it.
+ * `hot`: the bin bought at Highfield, with a slatted front and a lid propped open to keep the heat in */
+export function compostBin(hot = false): number[] {
   const t = new Tris(), dark = hex("#3a2a1c"), mid = hex("#5a4128"), green = hex("#6f8f3a");
   for (let k = 0; k < 4; k++) { const y = 0.04 + k * 0.2; t.box(-0.62, y, -0.62, 0.62, y + 0.16, -0.54, K.plankB); t.box(-0.62, y, -0.62, -0.54, y + 0.16, 0.6, K.plank); t.box(0.54, y, -0.62, 0.62, y + 0.16, 0.6, K.plank); }
   for (const [x, z] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.58], [0.6, 0.58]] as const) t.box(x - 0.04, 0, z - 0.04, x + 0.04, 0.9, z + 0.04, K.plankB);
@@ -153,6 +154,11 @@ export function compostBin(): number[] {
   t.box(-0.4, 0.42, -0.45, 0.35, 0.56, 0.3, dark);
   for (let i = 0; i < 5; i++) t.box(-0.3 + i * 0.14, 0.56, -0.2 + (i % 2) * 0.2, -0.22 + i * 0.14, 0.6, -0.14 + (i % 2) * 0.2, green);
   t.obox([0.75, 0.6, 0.4], [0, 0.96, -0.28], [1, 0, 0], [0, 0.28, 0.96], [0.015, 0.62, 0.015], K.wood);
+  if (hot) {
+    for (let k = 0; k < 2; k++) t.box(-0.54, 0.05 + k * 0.2, 0.52, 0.54, 0.21 + k * 0.2, 0.585, K.plankB);
+    for (let k = 0; k < 5; k++) t.obox([-0.5 + k * 0.25, 1.24, -0.72], [1, 0, 0], [0, 0.94, -0.34], [0, 0.34, 0.94], [0.115, 0.38, 0.02], k % 2 ? K.plank : K.plankB);
+    for (const x of [-0.4, 0.4]) t.box(x - 0.03, 0.8, -0.66, x + 0.03, 0.95, -0.615, K.iron);
+  }
   return t.a;
 }
 /** a cellar's way in: a stone surround and two oak doors lying in the ground, iron rings on them */
@@ -223,7 +229,7 @@ export class Property {
     if (this.decorate) { put(this.decorate(this.tier), x, y, z, yaw, out); this.boxes.push(...placeBoxes([bedSpot(this.tier).box], x, y, z, yaw)); }
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
     if (this.owned.has("rack")) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.95, g, b.z - 0.45, b.x + 0.95, g + 1.5, b.z + 0.45]); }
-    if (this.owned.has("compost")) { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
+    { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(this.owned.has("compost")), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
     if (this.owned.has("cellar")) { const b = this.cellarAt, g = this.scene.heightAt(b.x, b.z); put(cellarHatch(), b.x, g, b.z, b.yaw, out); }
     this.estate?.build(this.owned, out, this.boxes, this.seats);
     this.mesh = new Float32Array(out); this.v++;

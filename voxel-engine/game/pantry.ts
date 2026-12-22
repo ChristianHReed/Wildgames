@@ -1,6 +1,6 @@
 /**
  * Food keeps, or it goes off. Fresh things (fish and the rest of the catch, ripe vegetables, cooked food) last a
- * while in your bag and then spoil one by one into Spoiled food (good only for the compost heap). What is put up
+ * while in your bag and then spoil one by one into Spoiled food (the compost heap by your garden turns it into compost). What is put up
  * keeps: jars, oil, salt, flour and grain, and anything dried on the drying rack.
  *
  * Where you keep it matters:
