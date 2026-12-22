@@ -51,7 +51,7 @@ function skerry(h: H) {
   const j0 = S.jettyEnd[0]!, door = S.houseDoor[1]!, q = S.quay(-62, 2);
   jobs.push({ look: LOOKS.porter, steps: [
     { go: [[q[0], q[2]], [j0[0], j0[1] + 0.02, j0[2]]], act: "stand", secs: 4 },
-    { go: [[q[0], q[2]], S.quay(-70, 6).filter((_, i) => i !== 1) as P, [door[0], door[2]]], carry: "fish", act: "stand", secs: 3 },
+    { go: [[q[0], q[2]], S.quay(-63.5, 6).filter((_, i) => i !== 1) as P, [door[0], door[2]]], carry: "fish", act: "stand", secs: 3 },
   ] });
   const [rx, rz] = S.racks[1]!, d2 = S.houseDoor[3]!;
   jobs.push({ look: LOOKS.wife, steps: [{ go: [[rx + 0.6, rz + 0.9]], act: "pick", secs: 25, face: [rx, rz] }, { go: [[d2[0], d2[2]]], carry: "basket", act: "talk", secs: 8 }, { go: [[rx + 0.6, rz + 0.9]], act: "pick", secs: 20, face: [rx, rz] }] });

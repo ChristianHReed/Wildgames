@@ -143,7 +143,7 @@ export type Job = {
   name?: string; talk?: (c: TalkCtx) => Talk;
 };
 
-type Person = { id: number; name: string; listen: { x: number; z: number } | null; look: Look; parts: Parts | null; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number };
+type Person = { id: number; name: string; listen: { x: number; z: number } | null; look: Look; parts: Parts | null; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number; post: { x: number; y: number; z: number; yaw: number } | null };
 
 // ───────────────────────── animals ─────────────────────────
 export type Kind = "sheep" | "goat" | "hen" | "lamb";
@@ -187,7 +187,7 @@ export class Folk implements Extra, TalkInteraction {
     this.people = jobs.map((job, id) => {
       const i = job.start ?? 0, s = job.steps[i]!, p0 = (s.go?.[0] ?? job.steps.find((x) => x.go)?.go?.[0] ?? [0, 0]) as P;
       const L = vary(job.look, id), name = job.name ?? nameFor(id, L.sex === "f", L.age === "old");
-      const per: Person = { id, name, listen: null, look: L, parts: null, job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0 };
+      const per: Person = { id, name, listen: null, look: L, parts: null, job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0, post: null };
       per.y = this.yAt(per.x, per.z, p0.length === 3 ? p0[1] : undefined);
       this.begin(per, true);
       return per;
@@ -278,11 +278,19 @@ export class Folk implements Extra, TalkInteraction {
     for (const p of this.people) { const t = rayPerson(eye, dir, p.x, p.y, p.z, bt); if (t !== null && t < bt) { bt = t; best = p; } }
     return best ? this.talker(best) : null;
   }
+  /** put someone somewhere, a hand on the tiller (a captain aboard), or (null) back to where their work starts */
+  post(id: number, at: { x: number; y: number; z: number; yaw: number } | null) {
+    const p = this.people[id]; if (!p) return;
+    if (at) { Object.assign(p, at); p.listen = null; }
+    else if (p.post) { const g = p.job.steps[0]!.go![0]!; p.i = 0; p.x = g[0]; p.z = g[g.length - 1]!; p.y = this.yAt(p.x, p.z, g.length === 3 ? g[1] : undefined); this.begin(p, true); }
+    p.post = at;
+  }
   listen(id: number, at: { x: number; z: number } | null) { const p = this.people[id]; if (p) p.listen = at; }
 
   // ── people ──
   private step(p: Person, dt: number) {
     const s = p.job.steps[p.i]!;
+    if (p.post) { p.ph += dt * 3; return; }
     if (p.listen) { // talking with you: stop where they are and turn to you
       p.yaw += angDiff(Math.atan2(p.listen.x - p.x, p.listen.z - p.z), p.yaw) * Math.min(1, dt * 6);
       p.tw += dt; return;
@@ -308,7 +316,7 @@ export class Folk implements Extra, TalkInteraction {
   }
 
   private drawPerson(p: Person) {
-    const s = p.job.steps[p.i]!, act: Act | "walk" = p.listen ? "talk" : p.walking ? "walk" : s.act ?? "stand", t = p.listen ? p.tw : p.t, ph = p.ph;
+    const s = p.job.steps[p.i]!, act: Act | "walk" | "steer" = p.post ? "steer" : p.listen ? "talk" : p.walking ? "walk" : s.act ?? "stand", t = p.listen ? p.tw : p.t, ph = p.ph;
     const carry = p.walking ? s.carry ?? "none" : "none", hold = p.listen ? "none" : !p.walking ? s.hold ?? "none" : s.hold === "crook" ? "crook" : "none";
     // the pose: [shoulder pitch, shoulder roll, elbow] each arm, [hip, knee] each leg, the body's bend, twist and drop
     let aL = [0.1, 0.08, -0.15], aR = [0.1, -0.08, -0.15], lL = [0, 0], lR = [0, 0], bend = 0, twist = 0, drop = 0, headP = 0.05;
@@ -352,6 +360,8 @@ export class Folk implements Extra, TalkInteraction {
       drop = -Math.abs(k) * 0.04;
     } else if (act === "draw") {
       const k = Math.sin(t * 2.4); aL = [-1.4 - k * 0.6, 0.15, -0.5]; aR = [-1.4 + k * 0.6, -0.15, -0.5]; bend = 0.1;
+    } else if (act === "steer") { // a hand back on the tiller, feet apart, looking out ahead
+      aR = [0.55, -0.25, -0.35 + 0.08 * Math.sin(ph * 0.3)]; lL = [0.12, 0.06]; lR = [-0.12, 0.06]; headP = 0.06 * Math.sin(ph * 0.2);
     } else if (act === "lean") {
       aR = [-0.7, -0.15, -0.6]; aL = [0.05, 0.1, -0.1]; lL = [0.1, 0.05]; headP = 0.1 * Math.sin(t * 0.3);
     } else if (act === "talk") {

@@ -16,7 +16,7 @@ import { label } from "./cook";
 import { ordersOn, orderText, type Order } from "./customers";
 
 /** what an answer does when it doesn't lead to another line */
-export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver";
+export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver" | "ferry";
 export type Choice = { label: string; next?: string; act?: TalkAct; /** "deliver": the order handed over */ order?: Order };
 export type Node = { text: string; choices: Choice[] };
 export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
@@ -221,13 +221,29 @@ const TIP: Record<Busy, string[]> = {
   tread: ["Jars from a preserving bench pay the most of anything at market.", "Every island pays different prices. Buy where it's cheap, sell where it's dear."],
   draw: ["Sit and rest on a bench when your legs are tired. Nobody minds.", "Your house can grow: a cottage, then a farmhouse. Ask at any market about upgrades."],
   lean: ["Animals can be picked up and carried. Just don't drop them in the sea.", "Get a boat with sails before trying the far islands. The swell out there is no joke."],
-  carry: ["Cargo pays better carried in crates. Load them aboard and sail them to a market that wants them.", "If you're stuck, there's a ferry at the berths that'll take you home."],
+  carry: ["Cargo pays better carried in crates. Load them aboard and sail them to a market that wants them.", "If you're stuck, there's a ferry at the dock. The captain will always see you home."],
   talk: ["The market teller knows what sells best. Have a word before you trade.", "Tap your coins at the top to see what you can save for next."],
   stand: ["Doors open with a tap. Most houses don't mind a visitor.", "Bikes are quicker than walking on the roads. Hop on one."],
   dance: ["Dance once at every festival and you get a keepsake to take home.", "There's a stall at every fair with things you can't buy anywhere else."],
   play: ["The year goes round: a festival every season, on its last day.", "Sleep in your own bed: you'll wake rested and not get hungry so fast."],
   clap: ["The fishing contests pay a cup and coins, and they'll mount the winner's fish.", "Shells and sea glass wash up on the beaches every morning. Pretty on a shelf!"],
 };
+
+/** the ferry's captain (game/ferry.ts), the same at every island */
+export const CAPTAIN = "Captain Barnaby";
+export function captainTalk(c: TalkCtx): Talk {
+  const k = Math.floor(c.coins) + Math.floor((c.day ?? 0) * 24), ride = { label: "⛴ Take me across", act: "ferry" as const }, bye = { label: "👋 Goodbye", next: "bye" };
+  return {
+    name: CAPTAIN, role: "Ferry captain", icon: "🧔", start: "hi",
+    nodes: {
+      hi: { text: `${hello(c)}! ${CAPTAIN}, at your service. Where shall I sail you?`, choices: [ride, { label: "💬 How does it work?", next: "how" }, { label: "🌊 What's it like out there?", next: "sea" }, bye] },
+      how: { text: "Pick an island, pay the fare and take a seat. The further it is, the more it costs. If your purse is short I'll still see you home. You come with what's in your bag; for crates you'll want your own ship.", choices: [ride, { label: "⚓ And my boats?", next: "boats" }, bye] },
+      boats: { text: "They stay where you moored them. Ring the bell at the boathouse and your ship is brought to that dock, whichever island she's at.", choices: [ride, bye] },
+      sea: { text: pick(["The far islands lie past the big swell. A rowboat turns back out there, but she's a steady old thing, my ferry.", "I've seen whales off Vinara, big as a chapel. Keep your eyes open on the way.", "Calm as a pond round the home waters. It's past them that you hold on to your hat."], k), choices: [ride, bye] },
+      bye: { text: pick(["Fair winds to you!", "I'll be here when you need me.", "Mind the gap between boat and dock!"], k), choices: [{ label: "👋 Bye", act: "close" }] },
+    },
+  };
+}
 
 /** a conversation made from what an islander is doing */
 export function islanderTalk(name: string, busy: Busy, k: number, c: TalkCtx): Talk {

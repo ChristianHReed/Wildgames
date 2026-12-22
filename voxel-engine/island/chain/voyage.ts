@@ -14,6 +14,7 @@
 import type { GameHost } from "../../farm/scene";
 import type { Boat, BoatSpec } from "../../game/boat";
 import type { Extra, ExtraCtx } from "../../game/game";
+import type { Trip } from "../../game/layout";
 import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, setCarried, rememberIsle, wholeOf, sectionIsle, landingAt, type Isle } from "./chart";
 import { sectionPast, coastEdge, type SectionScene } from "../island-scene";
 import { stormBump } from "./seas";
@@ -65,10 +66,6 @@ const CSS = `
 #ch-chart.on{display:block}#ch-chart div{display:flex;align-items:center;gap:6px;padding:2px 0;white-space:nowrap}
 #ch-chart i{display:inline-block;width:16px;text-align:center;font-style:normal;color:#9fe0ff}#ch-chart small{opacity:.75;font-weight:500}
 #ch-chart .no{color:#ffb08a}#ch-chart h4{margin:0 0 3px;font-size:12px;opacity:.85}
-#ch-station{position:fixed;left:50%;bottom:calc(82px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:none;gap:8px;z-index:5;max-width:calc(100vw - 24px)}
-#ch-station.on{display:flex;flex-wrap:wrap;justify-content:center;width:max-content}#ch-station button{border:1px solid rgba(255,255,255,.25);background:rgba(14,28,37,.82);color:#f8f6ed;border-radius:999px;padding:10px 15px;font:700 13px system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.24);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);white-space:nowrap;touch-action:manipulation}
-#ch-station button:active{transform:scale(.97)}#ch-station button:disabled{opacity:.55}
-@media(max-width:520px){#ch-station{gap:6px}#ch-station button{padding:9px 11px;font-size:12px}}
 `;
 
 /** a ferry passage: 5 🪙 and 1 more for every 25 m of sea */
@@ -90,8 +87,6 @@ export class Voyage implements Extra {
   private safe: [number, number] | null = null;
   private warnT = 0; private chartT = 0; private leaving = false;
   private el: HTMLElement | null = null;
-  private station: HTMLElement | null = null;
-  private stationT = 0;
   constructor(private here: Isle) {
     this.whole = wholeOf(here);
     this.others = ISLES.filter((i) => i !== this.whole);
@@ -102,8 +97,6 @@ export class Voyage implements Extra {
       if (!document.getElementById("ch-css")) { const s = document.createElement("style"); s.id = "ch-css"; s.textContent = CSS; document.head.appendChild(s); }
       this.el = document.getElementById("ch-chart") ?? Object.assign(document.createElement("div"), { id: "ch-chart" });
       document.body.appendChild(this.el);
-      this.station = document.getElementById("ch-station") ?? Object.assign(document.createElement("div"), { id: "ch-station" });
-      document.body.appendChild(this.station);
     }
   }
 
@@ -150,7 +143,6 @@ export class Voyage implements Extra {
       if (this.here.part && this.cross(dt, c)) return;
     }
     if ((this.chartT -= dt) <= 0) { this.chartT = 0.5; this.chart(c, b); }
-    if ((this.stationT -= dt) <= 0) { this.stationT = 0.5; this.stationUpdate(c); }
   }
 
   private sail(to: Isle, b: Boat, lx: number, lz: number, c: ExtraCtx) {
@@ -162,7 +154,6 @@ export class Voyage implements Extra {
     setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold, ...b.deckLoad], crew: b.crew, ship: b === c.ship() });
     this.here.release();
     this.el?.classList.remove("on");
-    this.station?.classList.remove("on");
     h.travel(playable(to), { x: lx, y: 1.5, z: lz, yaw: h.player.yaw });
   }
 
@@ -178,62 +169,17 @@ export class Voyage implements Extra {
     c.save();
     setArrival(null);
     this.here.release();
-    this.station?.classList.remove("on");
     h.travel(playable(next), { x: p.x, y: p.y + 0.05, z: p.z, yaw: p.yaw }, "foot");
     return true;
   }
 
-  /** The berth's station: recall your boats here, or take the ferry (a fare by the distance) as a passenger to the
-   * nearest island, or home. You go on foot and land at the island's landing; your boats stay where they are. */
-  private stationUpdate(c: ExtraCtx) {
-    if (!this.station) return;
-    if (visit.on) { this.station.classList.remove("on"); return; } // (visiting online: the host takes the ferry for everyone)
-    const berth = this.here.layout.berth;
-    if (!berth) { this.station.classList.remove("on"); return; }
-    const p = c.host.player, near = !c.seated && Math.hypot(p.x - berth.x, p.z - berth.z) < 3.8;
-    this.station.classList.toggle("on", near && !this.leaving);
-    if (!near) return;
-    const trips: { to: Isle; fare: number }[] = [];
-    let nearest: Isle | null = null, nearestD = Infinity;
-    for (const o of this.others) {
-      if (o.wild) continue; // (the ferry goes where people live)
-      const d = Math.hypot(o.at[0] - this.here.at[0], o.at[1] - this.here.at[1]);
-      if (d < nearestD) { nearestD = d; nearest = o; }
-    }
-    if (nearest) trips.push({ to: nearest, fare: fare(nearestD) });
-    const home = ISLES.find((i) => i.id === "home");
-    if (home && home !== this.whole && home !== nearest) trips.push({ to: home, fare: fare(Math.hypot(home.at[0] - this.here.at[0], home.at[1] - this.here.at[1])) });
-    // (rebuilt only when what it shows changes: a button swapped under a finger loses the tap)
-    const coins = Math.floor(c.coins()), key = `${this.here.id}:${coins}:${trips.map((t) => t.fare <= coins ? 1 : t.to.id === "home" ? 2 : 0).join("")}`;
-    if (this.station.dataset.key === key) return;
-    this.station.dataset.key = key;
-    const recall = document.createElement("button");
-    recall.textContent = "⚓ Recall boats";
-    recall.onclick = () => {
-      c.recall(berth);
-      c.say(c.ship() ? "⚓ Your ship is at this berth, the rowboat back on its beach" : "⚓ The rowboat is back on its beach", 2.4);
-    };
-    const list = document.createElement("button");
-    list.textContent = "⛵ Boats";
-    list.onclick = () => c.boats();
-    const buttons = trips.map(({ to, fare: f }) => {
-      const b = document.createElement("button");
-      // (short of the fare, the ferry still takes you home for all the coins you have: nobody is stranded on a far
-      // island. With an empty purse the ride home is free)
-      const short = to.id === "home" && coins < f;
-      b.textContent = `⛴ ${to.name} · ${short ? (coins > 0 ? `all your ${coins} 🪙` : "free") : `${f} 🪙`}`;
-      b.disabled = !short && coins < f;
-      b.onclick = () => {
-        if (this.leaving) return;
-        const have = Math.floor(c.coins());
-        if (to.id === "home" && have < f) { if (have > 0) c.pay(have); }
-        else if (!c.pay(f)) { c.say(`The ferry to ${to.name} is ${f} 🪙`, 2); return; }
-        this.ferry(to, c);
-      };
-      return b;
-    });
-    this.station.replaceChildren(list, recall, ...buttons);
+  /** where the ferry goes from here: every other island people live on, the nearest first (you go on foot, and land at its dock; your boats
+   * stay where they are) */
+  trips(): Trip[] {
+    return this.others.filter((o) => !o.wild).map((o) => { const d = Math.hypot(o.at[0] - this.here.at[0], o.at[1] - this.here.at[1]); return { id: o.id, name: o.name, blurb: o.blurb, d, fare: fare(d) }; }).sort((a, b) => a.d - b.d);
   }
+  /** the ferry is out at sea with you aboard: on to that island (the game there brings her in to the dock) */
+  passage(id: string, c: ExtraCtx) { const to = this.others.find((o) => o.id === id); if (to && !this.leaving) this.ferry(to, c); }
 
   /** the fare home from here (null: this is home) */
   homeFare() {
@@ -244,10 +190,10 @@ export class Voyage implements Extra {
   /** passed out: the ferryman carries you home (the fare is the game's business) */
   carryHome(c: ExtraCtx) {
     const home = ISLES.find((i) => i.id === "home");
-    if (home && home !== this.whole && !this.leaving) this.ferry(home, c, true);
+    if (home && home !== this.whole && !this.leaving) this.ferry(home, c);
   }
 
-  private ferry(to: Isle, c: ExtraCtx, quiet = false) {
+  private ferry(to: Isle, c: ExtraCtx) {
     const h: GameHost = c.host;
     if (!h.travel) return;
     this.leaving = true;
@@ -255,9 +201,7 @@ export class Voyage implements Extra {
     setArrival(null);
     this.here.release();
     this.el?.classList.remove("on");
-    this.station?.classList.remove("on");
     const sp = to.scene.spawn;
-    if (!quiet) c.say(`⛴ Off to ${to.name}…`, 2);
     h.travel(playable(to), { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw ?? h.player.yaw });
   }
 

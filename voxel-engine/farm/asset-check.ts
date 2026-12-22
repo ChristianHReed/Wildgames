@@ -56,7 +56,7 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
     case "boats": { // the boats' plans (game/hulls.ts) as the game draws them: sails set and drawing, and moored with them furled
       const { Boat } = await import("../game/boat"), { FLEET, specOf } = await import("../game/fleet"), { hex } = await import("./farm-scene");
       const sea = { waterY: 0, half: 100, heightAt: () => -50 } as unknown as Scene;
-      const kinds = [...FLEET.map((c) => specOf(c, { x: 0, z: 0, yaw: 0 })), { x: 0, z: 0, yaw: 0, rig: "dinghy" as const, scale: 1.2, paint: hex("#d9a93a") }].flatMap((spec) => [false, true].map((set) => {
+      const kinds = [...FLEET.map((c) => specOf(c, { x: 0, z: 0, yaw: 0 })), { x: 0, z: 0, yaw: 0, rig: "dinghy" as const, scale: 1.2, paint: hex("#d9a93a") }, { x: 0, z: 0, yaw: 0, rig: "sail" as const, id: "ferry", paint: hex("#2f7f86") }].flatMap((spec) => [false, true].map((set) => {
         const b = new Boat(sea, spec); if (set) { b.set = b.setGoal = 1; b.full = 1; b.boom = 0.3; }
         const m: number[] = [], tris: number[] = []; b.mesh(m, 0);
         for (let i = 0; i < m.length; i += 7) tris.push(m[i]!, m[i + 1]! + b.draught + 0.2, m[i + 2]!, m[i + 3]!, m[i + 4]!, m[i + 5]!);
