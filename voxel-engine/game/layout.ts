@@ -20,7 +20,7 @@ export type Layout = {
   /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
    * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
    * garden plot for sale, and where the preserving bench goes */
-  market?: Market; berth?: Berth; home?: { x: number; z: number; yaw: number };
+  market?: Market; /** where the market's regular customers stand (game/customers.ts) */ regulars?: readonly (readonly [number, number])[]; berth?: Berth; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
   rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number };

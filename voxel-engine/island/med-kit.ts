@@ -40,6 +40,15 @@ export const MED = {
   bronze: hex("#8a6a32"), wood: hex("#8b6440"), canvas: hex("#efe6d2"), thatch: hex("#8d7a5a"),
 };
 
+/** a building's outside, by the island it stands on: plaster (none given), upright boards, or timbers with plaster between */
+export type Skin = "boards" | "frame";
+/** what lies on a gable roof's boards */
+export type Cover = "tile" | "slate" | "turf" | "thatch" | "lime";
+const COVER = {
+  slate: [hex("#5d666d"), hex("#6b747a"), hex("#525a62"), hex("#747b7d")], turf: [hex("#6d8f42"), hex("#7c9c4a"), hex("#5f8239"), hex("#8ba552")],
+  thatch: [hex("#b99a5e"), hex("#a98a50"), hex("#c4a76c"), hex("#9c7f49")], lime: [hex("#f3efe6"), hex("#ebe6da")], timber: hex("#4a3424"), flower: hex("#f0d24a"),
+};
+
 type Side = "+z" | "-z" | "+x" | "-x";
 /** an opening in a wall: along the wall a0..a1, height y0..y1 */
 export type Hole = { a0: number; a1: number; y0: number; y1: number };
@@ -160,7 +169,7 @@ function slope(R: Roof, sg: number, a0: number, a1: number, s0: number, s1: numb
  * on a ridge beam and wall plates, boards, then barrel tiles (a channel row, a row of single cover tiles, ...) and a
  * ridge of cover tiles. ov / ovg: overhang at the eaves and the gables.
  */
-function gableRoof(R: Roof, r: () => number, ov = 0.35, ovg = 0.25) {
+function gableRoof(R: Roof, r: () => number, ov = 0.35, ovg = 0.25, cover: Cover = "tile") {
   const { t, ha, hs, Yw, p } = R, RD = 0.14, BD = 0.025, cs = 1 / Math.hypot(1, p);
   const top = Yw + hs * p, tiles = [MED.tileA, MED.tileB, MED.tileC, MED.tileD];
   t.hide = true;
@@ -176,6 +185,7 @@ function gableRoof(R: Roof, r: () => number, ov = 0.35, ovg = 0.25) {
   for (const sg of [-1, 1]) for (const a of as) slope(R, sg, a - 0.04, a + 0.04, 0, hs + ov, 0, RD, MED.beam);
   // boards
   for (const sg of [-1, 1]) for (let s = 0; s < hs + ov - 1e-6; s += 0.2) slope(R, sg, -ha - ovg, ha + ovg, s, Math.min(hs + ov, s + 0.2), RD, RD + BD, MED.board);
+  if (cover !== "tile") { covering(R, r, ov, ovg, cover, RD + BD, top + (RD + BD) / cs); return; }
   // barrel tiles: channels, then cover tiles one by one (each a little thicker or thinner, so every tile's foot shows)
   for (const sg of [-1, 1]) for (let a = -ha - ovg + 0.1, k = 0; a < ha + ovg - 0.09; a += 0.3, k++) {
     slope(R, sg, a - 0.095, a + 0.095, 0.02, hs + ov, RD + BD, RD + BD + 0.03, MED.channel);
@@ -196,8 +206,64 @@ function gableRoof(R: Roof, r: () => number, ov = 0.35, ovg = 0.25) {
   }
 }
 
+/**
+ * The other islands' roofs, on the same boards from `d` up: slates in staggered courses, living turf held by edge
+ * boards, thick thatch in stepped courses under a cut ridge, or whitewashed lime slabs. `yr`: the boards' top at the ridge.
+ */
+function covering(R: Roof, r: () => number, ov: number, ovg: number, cover: Exclude<Cover, "tile">, d: number, yr: number) {
+  const { t, ha, hs } = R, cols = COVER[cover], A = ha + ovg, S = hs + ov, col = () => cols[Math.floor(r() * cols.length)]!;
+  const ridge = (a0: number, a1: number, w: number, y0: number, y1: number, c: RGB) => { if (R.ridge === "x") t.box(a0, y0, -w, a1, y1, w, c); else t.box(-w, y0, a0, w, y1, a1, c); };
+  const [ds, da, th] = cover === "slate" ? [0.42, 0.55, 0.03] : cover === "turf" ? [0.9, 1.1, 0.17] : cover === "thatch" ? [0.75, 0.9, 0.3] : [1.2, 1.5, 0.05];
+  for (const sg of [-1, 1]) for (let s = 0.02, j = 0; s < S - 0.05; s += ds, j++) for (let a = -A - (j % 2 ? da / 2 : 0), k = 0; a < A - 0.02; a += da, k++) {
+    const a0 = Math.max(-A, a), a1 = Math.min(A, a + da), s1 = Math.min(S, s + ds + (cover === "slate" ? 0.03 : 0));
+    if (a1 - a0 < 0.02) continue;
+    // (thatch steps out course by course toward the ridge; every other piece sits a little higher: no shared planes)
+    const up = ((j + k) % 2) * 0.006 + (cover === "thatch" ? (r() - 0.5) * 0.03 + Math.max(0, 0.08 - j * 0.03) : cover === "turf" ? (r() - 0.5) * 0.05 : 0);
+    slope(R, sg, a0, a1, s, s1, d + (j % 2) * 0.002, d + th + up, col());
+    if (cover === "turf" && r() < 0.55) { // a tuft of long grass or a buttercup
+      const p = R.Yw + (R.hs - s1 + ds / 2) * R.p + (d + th) * Math.hypot(1, R.p), q = roofPt(R, (a0 + a1) / 2, p, sg * (s1 - ds / 2));
+      t.cone(q[0], q[1] - 0.02, q[2], 0.1, 0.24, 5, r() < 0.3 ? COVER.flower : cols[1]!);
+    }
+  }
+  if (cover === "turf") for (const sg of [-1, 1]) slope(R, sg, -A - 0.03, A + 0.03, S - 0.03, S + 0.03, d - 0.05, d + th + 0.05, COVER.timber); // the board that holds the turf
+  if (cover === "turf") for (const sg of [-1, 1]) for (const e of [-1, 1]) slope(R, sg, e * A - 0.03, e * A + 0.03, 0, S, d - 0.05, d + th + 0.04, COVER.timber);
+  const h = (th + 0.03) * Math.hypot(1, R.p);
+  if (cover === "thatch") for (let a = -A, k = 0; a < A - 0.01; a += 0.6, k++) ridge(a, Math.min(A, a + 0.6), 0.34 - (k % 2) * 0.05, yr + h - 0.3, yr + h + 0.05 + (k % 2) * 0.01, cols[3]!);
+  else ridge(-A, A, 0.13, yr + h - 0.1, yr + h + 0.03, cover === "slate" ? cols[2]! : cover === "turf" ? cols[0]! : cols[1]!);
+}
+
+/** what goes over the plaster on the other islands: upright boards with corner boards, or a timber frame with braces */
+function clad(m: Mason, skin: Skin, holes: Record<Side, Hole[]>, o: { Yw: number; floors: number[]; pitch: number | null; col: RGB; trim: RGB }) {
+  const { hx, hz, r } = m;
+  for (const s of ["+z", "-z", "+x", "-x"] as const) {
+    const L = s[1] === "z" ? hx : hz, H = holes[s], gable = o.pitch !== null && s[1] === "x" ? o.pitch : 0, rise = (a: number) => Math.max(0, (L - Math.abs(a)) * gable);
+    if (skin === "boards") {
+      for (let a = -L, k = 0; a < L - 0.02; a += 0.24, k++) {
+        const a1 = Math.min(L, a + 0.235), c = darker(o.col, 0.92 + r() * 0.12), n = -0.022 - (k % 2) * 0.009;
+        m.panel(s, a, a1, 0.45, o.Yw, n, -0.001, c, H);
+        const up = Math.min(rise(a), rise(a1)); if (up > 0.05) m.wb(s, a, a1, o.Yw, o.Yw + up, n, -0.001, c);
+      }
+      for (const a of [-L - 0.04, L - 0.12]) m.wb(s, a, a + 0.16, 0.3, o.Yw, -0.045, -0.002, o.trim);
+      continue;
+    }
+    const D = -0.032, T = COVER.timber;
+    const n = Math.max(2, Math.round((2 * L) / 1.5));
+    for (let k = 0; k <= n; k++) { const a = Math.max(-L, Math.min(L - 0.16, -L + (k * 2 * L) / n - 0.08)); m.panel(s, a, a + 0.16, 0.45, o.Yw, D, -0.002, T, H); }
+    for (const y of [0.45, ...o.floors.map((f) => f - 0.25), o.Yw - 0.16]) m.panel(s, -L, L, y, y + 0.16, D - 0.004, -0.002, T, H);
+    if (gable) { m.wb(s, -0.08, 0.08, o.Yw, o.Yw + rise(0.08), D, -0.002, T); for (const a of [-L * 0.5, L * 0.5 - 0.14]) m.wb(s, a, a + 0.14, o.Yw, o.Yw + Math.min(rise(a), rise(a + 0.14)), D, -0.002, T); }
+    // a brace across each corner bay that has no opening in it
+    const { a: A, n: N } = m.dirs(s), lv = [0.45, ...o.floors, o.Yw];
+    for (let f = 0; f + 1 < lv.length; f++) for (const e of [-1, 1]) {
+      const a0 = e * (L - 0.16), a1 = e * (L - (2 * L) / n + 0.08), y0 = lv[f]! + 0.1, y1 = lv[f + 1]! - 0.2, lo = Math.min(a0, a1), hi = Math.max(a0, a1);
+      if (H.some((h) => h.a0 - 0.14 < hi && h.a1 + 0.14 > lo && h.y0 < y1 && h.y1 > y0)) continue;
+      const p = m.P(s, (a0 + a1) / 2, (y0 + y1) / 2, -0.014), dx = a1 - a0, dy = y1 - y0, l = Math.hypot(dx, dy), u: V3 = [(A[0] * dx) / l, dy / l, (A[2] * dx) / l], v: V3 = [(-A[0] * dy) / l, dx / l, (-A[2] * dy) / l];
+      m.t.obox(p, u, v, N, [l / 2, 0.06, 0.013], T);
+    }
+  }
+}
+
 /** louvred shutters, a frame and glass (a window) or a door standing open, a lintel, a sill and reveals */
-function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony" | "slit" | "belfry", shutter: RGB, r: () => number, o: { pots?: boolean; glass?: RGB } = {}) {
+function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony" | "slit" | "belfry", shutter: RGB, r: () => number, o: { pots?: boolean; glass?: RGB; casing?: RGB; door?: RGB } = {}) {
   const t = m.t, w = h.a1 - h.a0;
   m.wb(s, h.a0 - 0.15, h.a1 + 0.15, h.y1 - 0.003, h.y1 + 0.2, -0.012, ST, MED.dressed); // lintel, a little proud of the plaster (and 3 mm below the soffit: no shared plane)
   if (kind === "window" || kind === "slit") m.wb(s, h.a0 - 0.07, h.a1 + 0.07, h.y0 - 0.06, h.y0 + 0.003, -0.05, 0.2, MED.dressed); // sill (3 mm over the plaster under it)
@@ -212,7 +278,7 @@ function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony"
   if (kind === "door") {
     // the leaf hangs on hinges at the frame's inner edge and opens into the room (fittings.ts: it opens and shuts)
     const { a, n } = m.dirs(s);
-    m.fit.doors.push({ p: m.P(s, h.a0 + fw, h.y0 + 0.01, G + 0.05), a, n, w: w - 2 * fw - 0.01, h: h.y1 - fw - h.y0 - 0.02, rgb: MED.door });
+    m.fit.doors.push({ p: m.P(s, h.a0 + fw, h.y0 + 0.01, G + 0.05), a, n, w: w - 2 * fw - 0.01, h: h.y1 - fw - h.y0 - 0.02, rgb: o.door ?? MED.door });
   } else if (kind === "balcony") {
     // the balcony's glazed door stands open, swung in on its hinges
     m.wb(s, h.a0 + fw, h.a0 + fw + 0.05, h.y0 + 0.01, h.y1 - fw, G, G + w - 2 * fw, shutter);
@@ -231,7 +297,11 @@ function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony"
     m.wb(s, h.a0 + fw, h.a1 - fw, h.y0, h.y1 - fw, 0.165, 0.175, o.glass ?? MED.glass);
     if (kind === "window") { m.wb(s, (h.a0 + h.a1) / 2 - 0.02, (h.a0 + h.a1) / 2 + 0.02, h.y0, h.y1, F, G, frame); m.wb(s, h.a0, h.a1, h.y0 + (h.y1 - h.y0) * 0.62, h.y0 + (h.y1 - h.y0) * 0.62 + 0.03, F + 0.01, G - 0.01, frame); }
   }
-  if (kind === "window" || kind === "balcony") {
+  if (o.casing) { // plain boards round the opening instead of shutters
+    const c = o.casing;
+    for (const [p, q] of [[h.a0 - 0.13, h.a0 - 0.002], [h.a1 + 0.002, h.a1 + 0.13]] as const) m.wb(s, p, q, h.y0, h.y1, -0.055, -0.002, c);
+    m.wb(s, h.a0 - 0.16, h.a1 + 0.16, h.y1 - 0.001, h.y1 + 0.15, -0.062, -0.002, c);
+  } else if (kind === "window" || kind === "balcony") {
     // shutters opened flat against the wall each side, with louvres
     const lw = w / 2, dk = darker(shutter, 0.78);
     for (const [p, q] of [[h.a0 - lw - 0.02, h.a0 - 0.02], [h.a1 + 0.02, h.a1 + lw + 0.02]] as const) {
@@ -259,7 +329,10 @@ function tiles(t: Tris, x0: number, z0: number, x1: number, z1: number, y0: numb
 }
 
 export type HouseOpt = { seed: number; hx: number; hz: number; floors: number; roof: "gable" | "flat"; plaster: RGB; shutter: RGB;
-  balcony?: boolean; chimney?: boolean; door?: number; pots?: boolean };
+  balcony?: boolean; chimney?: boolean; door?: number; pots?: boolean } & Outside;
+/** how a building looks outside on another island than Carthage; its rooms, stairs and doors stay as they are.
+ * `pitch`: how steep the roof is; `casing`: boards round the openings (and at the corners) instead of shutters */
+export type Outside = { skin?: Skin; cover?: Cover; pitch?: number; casing?: RGB; doorRgb?: RGB };
 
 /**
  * A town house of one to three storeys: stone walls, plastered, a floor of tiles on each storey, a stone stair up
@@ -295,7 +368,7 @@ export function medHouse(o: HouseOpt): Part[] {
     const F = Y0 + f * FH; add(s, { a0: -0.4, a1: 0.4, y0: F + 0.9, y1: F + 2.1 }, "window");
   }
   // walls: a parapet above a flat roof; gables above the side walls of a gable roof
-  const pitch = 0.33, top = o.roof === "flat" ? Yw + 0.75 : Yw;
+  const pitch = o.pitch ?? 0.33, top = o.roof === "flat" ? Yw + 0.75 : Yw;
   // patches where the plaster has come off and the stones show
   const patch = (s: Side): Hole[] => {
     const L = s[1] === "z" ? hx : hz, out: Hole[] = [];
@@ -305,14 +378,15 @@ export function medHouse(o: HouseOpt): Part[] {
     }
     return out;
   };
-  for (const s of ["+z", "-z", "+x", "-x"] as const) m.wall(s, base, top, holes[s], o.plaster, { patches: patch(s) });
+  for (const s of ["+z", "-z", "+x", "-x"] as const) m.wall(s, base, top, holes[s], o.plaster, { patches: o.skin ? [] : patch(s) });
   if (o.roof === "gable") for (const s of ["+x", "-x"] as const) m.wall(s, Yw, Yw + hz * pitch, [], o.plaster, { lim: (y) => hz - (y - Yw) / pitch });
   // a stone plinth round the foot of the walls
   for (const s of ["+z", "-z", "+x", "-x"] as const) {
     const L = s[1] === "z" ? hx + 0.012 : hz;
     m.panel(s, -L, L, base, 0.45, -0.012, 0, MED.base, holes[s].filter((h) => h.y0 < 0.45));
   }
-  for (const s of ["+z", "-z", "+x", "-x"] as const) for (const h of holes[s]) opening(m, s, h, kinds.get(h)!, o.shutter, r, { pots: o.pots });
+  for (const s of ["+z", "-z", "+x", "-x"] as const) for (const h of holes[s]) opening(m, s, h, kinds.get(h)!, o.shutter, r, { pots: o.pots, casing: o.casing, door: o.doorRgb });
+  if (o.skin) clad(m, o.skin, holes, { Yw: top, floors: Array.from({ length: o.floors - 1 }, (_, f) => Y0 + (f + 1) * FH), pitch: o.roof === "gable" ? pitch : null, col: o.plaster, trim: o.casing ?? MED.white });
   // threshold
   for (const h of holes["+z"]) if (kinds.get(h) === "door") { m.wb("+z", h.a0, h.a1, 0, Y0 + 0.004, -0.25, PI, MED.dressed); } // (4 mm proud of the floor and the wall under the door)
   // ground floor: lime screed under terracotta tiles
@@ -380,7 +454,7 @@ export function medHouse(o: HouseOpt): Part[] {
   }
   // coping on a parapet
   if (o.roof === "flat") for (const s of ["+z", "-z", "+x", "-x"] as const) { const L = s[1] === "z" ? hx + 0.03 : hz - 0.1; m.wb(s, -L, L, top, top + 0.07, -0.03, PI + 0.03, MED.dressed); }
-  if (o.roof === "gable") gableRoof({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r);
+  if (o.roof === "gable") gableRoof({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r, o.cover === "thatch" ? 0.45 : 0.35, 0.25, o.cover);
   // a chimney through the roof near one gable
   if (o.chimney && o.roof === "gable") {
     const cx = hx - 1.0, y1 = Yw + hz * pitch + 0.75;
@@ -389,7 +463,7 @@ export function medHouse(o: HouseOpt): Part[] {
       t.box(cx + x0, Yw - 0.2, z0, cx + x1, y1, z1, o.plaster);
     t.box(cx - 0.38, y1, -0.33, cx + 0.38, y1 + 0.06, 0.33, MED.dressed);
     for (const [x, z] of [[-0.3, -0.25], [0.24, -0.25], [-0.3, 0.19], [0.24, 0.19]] as const) t.box(cx + x, y1 + 0.06, z, cx + x + 0.06, y1 + 0.3, z + 0.06, MED.dressedB);
-    t.box(cx - 0.42, y1 + 0.3, -0.37, cx + 0.42, y1 + 0.36, 0.37, MED.tileB);
+    t.box(cx - 0.42, y1 + 0.3, -0.37, cx + 0.42, y1 + 0.36, 0.37, o.cover && o.cover !== "tile" ? MED.base : MED.tileB);
   }
   // a lamp in every room, hung over the middle (the table on the ground floor), and a lantern by the front door
   for (let f = 0; f < o.floors; f++) {
@@ -587,9 +661,9 @@ export function medWindmill(): Part[] {
  * the quay) wide loading doors on hinges with a hoist beam over the middle one, small high windows between them, a
  * door in one end; inside a floor of stone slabs and lamps hung from the tie beams. Half sizes hx (along the quay), hz.
  */
-export function medWarehouse(o: { seed: number; hx: number; hz: number; plaster: RGB }): Part[] {
+export function medWarehouse(o: { seed: number; hx: number; hz: number; plaster: RGB } & Outside): Part[] {
   const r = rng(o.seed), t = new Tris(2, true), { hx, hz } = o, m = new Mason(t, hx, hz, r);
-  const Y0 = 0.2, Yw = 4.8, base = -0.3, pitch = 0.36, ix = hx - PI, iz = hz - PI;
+  const Y0 = 0.2, Yw = 4.8, base = -0.3, pitch = o.pitch ?? 0.36, ix = hx - PI, iz = hz - PI;
   const holes: Record<Side, Hole[]> = { "+z": [], "-z": [], "+x": [], "-x": [] };
   const kinds = new Map<Hole, "door" | "slit">();
   const add = (s: Side, h: Hole, k: "door" | "slit") => { holes[s].push(h); kinds.set(h, k); };
@@ -607,14 +681,15 @@ export function medWarehouse(o: { seed: number; hx: number; hz: number; plaster:
     const L = s[1] === "z" ? hx + 0.012 : hz;
     m.panel(s, -L, L, base, 0.6, -0.012, 0, MED.base, holes[s].filter((h) => h.y0 < 0.6));
   }
-  for (const s of ["+z", "-z", "+x", "-x"] as const) for (const h of holes[s]) opening(m, s, h, kinds.get(h)!, MED.shBrown, r, { glass: MED.glass });
+  for (const s of ["+z", "-z", "+x", "-x"] as const) for (const h of holes[s]) opening(m, s, h, kinds.get(h)!, MED.shBrown, r, { glass: MED.glass, casing: o.casing, door: o.doorRgb });
+  if (o.skin) clad(m, o.skin, holes, { Yw, floors: [], pitch, col: o.plaster, trim: o.casing ?? MED.white });
   for (const h of holes["+z"]) if (kinds.get(h) === "door") m.wb("+z", h.a0, h.a1, 0, Y0 + 0.004, -0.3, PI, MED.dressed); // thresholds (4 mm proud: no shared plane with the wall under them)
   m.wb("+x", -0.6, 0.6, 0, Y0 + 0.004, -0.3, PI, MED.dressed); // (4 mm proud, like the others)
   // floor: screed under big slabs; tie beams across under the roof
   t.hide = true; t.box(-ix, base, -iz, ix, Y0 - 0.03, iz, MED.screed); t.hide = false;
   tiles(t, -ix, -iz, ix, iz, Y0 - 0.03, Y0, 0.6, MED.slab, MED.slabB);
   for (let x = -ix + 1.2; x < ix - 0.6; x += 2.4) t.box(x - 0.1, Yw - 0.3, -hz + 0.2, x + 0.1, Yw - 0.05, hz - 0.2, MED.beam);
-  gableRoof({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r);
+  gableRoof({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r, o.cover === "thatch" ? 0.45 : 0.35, 0.25, o.cover);
   // the hoist: a beam out over the middle door from the gable wall's top, a pulley, a rope and a hook
   const ha = at(Math.floor((nd - 1) / 2)) + 0;
   t.box(ha - 0.1, Yw - 0.25, hz - 1.0, ha + 0.1, Yw - 0.05, hz + 1.1, MED.beam);

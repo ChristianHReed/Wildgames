@@ -3,18 +3,20 @@
  * its south-west, closed by a stone breakwater with a light tower on its end. A stone quay runs round the inside of
  * the crescent with two wooden jetties out into the bay; the fishermen's cottages face the water from behind it,
  * between racks of fish drying in the sun and nets hung out on poles; boats drawn up on the quay, more moored in the
- * bay. A whitewashed chapel with a blue vault stands on the ridge behind.
+ * bay. The houses are northern: painted boards (red, ochre, white) under steep roofs of slate or living turf, with
+ * white-cased windows; a red wooden chapel with a spire stands on the ridge behind.
  *
  * North is -z; the world is 96 m square.
  */
 import { pier, boat, lowWall, bench } from "../harbour";
 import { spotsAt, spotsAround } from "../../game/storage";
 import { medHouse, medTower, MED } from "../med-kit";
-import { bush, olive } from "../plants";
+import { bush } from "../plants";
+import { birch, spruce } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Layout } from "../../game/layout";
-import type { Mooring } from "../island-scene";
-import { fishRack, netRack, crates, CRATE_STACK, chapel } from "./props";
+import { aroundStall, type Mooring } from "../island-scene";
+import { fishRack, netRack, crates, CRATE_STACK, woodChapel } from "./props";
 import {
   G, INNER, Flats, Placer, KindList, isleScene, streetLamp, seabed, seaColor, q, smooth, noise, hash, hex, rect, inR, seg, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
@@ -102,17 +104,21 @@ const BEACH = (() => {
 })();
 
 const MOORINGS: Mooring[] = [];
+/** the northern timber houses: boards, white casings, a green door */
+const NORTH = { skin: "boards" as const, casing: hex("#efe9dc"), doorRgb: hex("#2f5d57") };
+/** the skerry's boats: tarred or oiled boards under one bright strake, high ends */
+const CLINKER: { hull: string; trim: string; bottom: string }[] = [{ hull: "#7a5636", trim: "#a23f2e", bottom: "#2f2a26" }, { hull: "#39332e", trim: "#d9a441", bottom: "#2f2a26" }, { hull: "#8a6a45", trim: "#e9e6dc", bottom: "#3a342e" }];
 function kinds() {
   const K = new KindList(), P = new Placer(heightAt);
   const kindsOf = [
-    () => medHouse({ seed: 61, hx: 3.255, hz: 2.755, floors: 1, roof: "flat", plaster: MED.white, shutter: MED.shBlue, pots: true }),
-    () => medHouse({ seed: 62, hx: 2.755, hz: 2.755, floors: 2, roof: "flat", plaster: MED.white, shutter: MED.shTeal, balcony: true }),
-    () => medHouse({ seed: 63, hx: 3.255, hz: 2.755, floors: 1, roof: "gable", plaster: MED.yellow, shutter: MED.shGreen, chimney: true }),
+    () => medHouse({ seed: 61, hx: 3.255, hz: 2.755, floors: 1, roof: "gable", plaster: hex("#a23f2e"), shutter: MED.shBlue, chimney: true, ...NORTH, cover: "turf", pitch: 0.62 }),
+    () => medHouse({ seed: 62, hx: 2.755, hz: 2.755, floors: 2, roof: "gable", plaster: hex("#c99a4a"), shutter: MED.shTeal, chimney: true, ...NORTH, cover: "slate", pitch: 0.85, doorRgb: hex("#8a3226") }),
+    () => medHouse({ seed: 63, hx: 3.255, hz: 2.755, floors: 1, roof: "gable", plaster: hex("#e9e6dc"), shutter: MED.shGreen, chimney: true, ...NORTH, cover: "slate", pitch: 0.75, casing: hex("#4c6f86"), doorRgb: hex("#4c6f86") }),
   ];
   const byK: Placement[][] = [[], [], []];
   for (const h of HOUSES) { byK[h.i % 3]!.push({ x: h.x, y: QUAY_Y, z: h.z, yaw: h.yaw }); P.hold(h.x, h.z, 5); }
   byK.forEach((l, i) => K.add(`sk-house-${i}`, kindsOf[i]!(), l));
-  K.add("chapel", chapel(), [{ x: CHAPEL.x, y: cpad.y, z: CHAPEL.z, yaw: Math.PI / 2 }]); P.hold(CHAPEL.x, CHAPEL.z, 5);
+  K.add("chapel", woodChapel(), [{ x: CHAPEL.x, y: cpad.y, z: CHAPEL.z, yaw: Math.PI / 2 }]); P.hold(CHAPEL.x, CHAPEL.z, 5);
   const end = MOLE[MOLE.length - 1]!;
   K.add("tower", medTower(), [{ x: end[0], y: QUAY_Y + 0.4, z: end[1], yaw: 0.6 }]);
   K.add("pier", pier(6), JETTIES.map((m) => { const [x, z] = B(m, BAY.r + 0.2); return { x, y: QUAY_Y - 0.05, z, yaw: Math.atan2(-Math.cos(m), -Math.sin(m)) }; }));
@@ -131,19 +137,19 @@ function kinds() {
   for (const i of [1, 2]) { const a = MOLE[i]!, b = MOLE[i + 1]!, x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2; lamps.push({ x, y: natural(x, z), z, yaw: 0 }); }
   K.add("street-lamp", streetLamp(), lamps);
   // boats: drawn up on the quay, and moored in the bay (those you can take out: game/boat.ts)
-  const paint = [hex("#2f6fa8"), hex("#3b7d5c"), hex("#e0b43c"), hex("#c0452f")];
+  const paint = [hex("#a23f2e"), hex("#7a5636"), hex("#d9a441"), hex("#e9e6dc")];
   const ashore: Placement[][] = [[], []];
   for (const d of [12, 20]) { const m = d * deg, [x, z] = B(m, BAY.r + 3); ashore[d === 12 ? 0 : 1]!.push({ x, y: QUAY_Y + 0.36, z, yaw: -m + Math.PI }); }
   K.add("boat-a", boat(61, paint[0]!), ashore[0]!); K.add("boat-b", boat(62, paint[1]!), ashore[1]!);
   MOORINGS.length = 0;
-  for (const [d, R, k] of [[-75, 12, 2], [20, 15.5, 1], [42, 15.5, 3]] as const) { const m = d * deg, [x, z] = B(m, R); MOORINGS.push({ x, z, yaw: -m + Math.PI / 2, scale: 1, seed: 63 + k, paint: paint[k]!, rig: "oars" }); }
-  // a few low walls and olives on the ridge, bushes in the rocks
+  for (const [d, R, k] of [[-75, 12, 2], [20, 15.5, 1], [42, 15.5, 3]] as const) { const m = d * deg, [x, z] = B(m, R); MOORINGS.push({ x, z, yaw: -m + Math.PI / 2, scale: 1, seed: 63 + k, paint: paint[k]!, rig: "oars", look: CLINKER[k - 1]! }); }
+  // a few low walls, wind-bent spruces and birches on the ridge, bushes in the rocks
   const ok = (x: number, z: number) => edge(x, z) > 3 && fromBay(x, z) > 16 && !FLATS.on(x, z) && !inR(x, z, GARDEN, 1.5);
-  const olv: Placement[][] = [[]], bsh: Placement[][] = [[], []], walls: Placement[] = [];
-  P.scatter(olv, 6, 300, disc(14, -6, 18), 3.4, [0.85, 1.05], 411, ok);
+  const fir: Placement[][] = [[], []], bsh: Placement[][] = [[], []], walls: Placement[] = [];
+  P.scatter(fir, 9, 400, disc(14, -6, 18), 3.0, [0.6, 0.85], 411, ok);
   P.scatter(bsh, 14, 500, disc(6, -4, 30), 2.2, [0.7, 1.0], 412, ok);
   for (let x = GARDEN.x0 + 1.2; x < GARDEN.x1; x += 2.4) walls.push(P.at(x, GARDEN.z1 + 0.6, 0, 1, -0.08));
-  K.add("olive-0", olive(91), olv[0]!); bsh.forEach((l, i) => K.add(`bush-${i}`, bush(171 + i), l)); K.add("wall-a", lowWall(2.4, 45), walls);
+  K.add("spruce-0", spruce(141, 0.9), fir[0]!); K.add("birch-0", birch(131, 1), fir[1]!); bsh.forEach((l, i) => K.add(`bush-${i}`, bush(171 + i), l)); K.add("wall-a", lowWall(2.4, 45), walls);
   return K.list;
 }
 
@@ -166,13 +172,15 @@ function doorCargo() {
 }
 const skerryBoxes = () => { const { bar, cr } = doorCargo(); return [...spotsAt("barrel", bar), ...cr.flatMap((p) => spotsAround(p, CRATE_STACK))]; };
 
+const STALL = { x: MARKET[0], z: MARKET[1], yaw: Math.atan2(-Math.cos(-37 * deg), -Math.sin(-37 * deg)) };
 export const SKERRY_LAYOUT: Layout = {
+  regulars: aroundStall(STALL, [[-2.7, 1.6], [2.7, 1.9], [0.4, 2.9]]),
   garden: GARDEN, cook: COOK, beach: BEACH, moorings: MOORINGS, harbour: { x: BAY.x, z: BAY.z }, boxes: skerryBoxes,
   // (across the end of the second jetty, bow to the bay's mouth; the islanders' boats lie further round the quay)
   berth: { x: B(JETTIES[1]!, BAY.r - 8.6)[0], z: B(JETTIES[1]!, BAY.r - 8.6)[1], yaw: -JETTIES[1]! - Math.PI / 2, edge: B(JETTIES[1]!, BAY.r - 5.8) },
   // the Fishing Derby's fair (game/festivals.ts): on the open quay south of the cottages, the boats drawn up west of it
   fair: { x: 13, z: 21.5, r: 2.4, at: { food: [-0.75, -0.66], fiddler: [0.55, -0.83] } },
-  market: { x: MARKET[0], z: MARKET[1], yaw: Math.atan2(-Math.cos(-37 * deg), -Math.sin(-37 * deg)), name: "Gull Skerry fish quay", prices: { Fish: 0.8, "Grilled fish": 0.9, Bread: 1.3, Flour: 1.3, Tomato: 1.4, Onion: 1.4, preserved: 1.2, "Olive oil": 1.3 } },
+  market: { ...STALL, name: "Gull Skerry fish quay", prices: { Fish: 0.8, "Grilled fish": 0.9, Bread: 1.3, Flour: 1.3, Tomato: 1.4, Onion: 1.4, preserved: 1.2, "Olive oil": 1.3 } },
 };
 /** where things are, for the islanders (folk.ts) */
 export const SKERRY_SPOTS = {

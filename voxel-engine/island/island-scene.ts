@@ -22,6 +22,7 @@
  * water: the viewer draws one surface out to the horizon at the water line, so anything below it is under water
  * (the harbour basins are the ground dug down). The fountain's basin is cellular water.
  */
+import type { Look } from "../game/hulls";
 import { hex, rng, noise, birch, spruce, meadowPatch, wheatPatch, fenceSegment, smoothKinds, SWAY, type Kind, type Part } from "../farm/farm-scene";
 import type { Placement } from "../voxelcore";
 import type { Scene } from "../farm/scene";
@@ -418,7 +419,9 @@ const BEACH = (() => {
  * them out. `seed` and `paint` make the hull (harbour.ts `boat`); the two big merchantmen (scale 1.6) carry a sail.
  * A sailing dinghy waits by the west quay, next to where you start.
  */
-export type Mooring = { x: number; z: number; yaw: number; scale: number; seed: number; paint: RGB; rig: "oars" | "sail" | "dinghy" };
+export type Mooring = { x: number; z: number; yaw: number; scale: number; seed: number; paint: RGB; rig: "oars" | "sail" | "dinghy"; look?: Look };
+/** Carthage's boats: bright hulls, a gold or white strake, and an eye each side of the bow to see the way */
+const PUNIC: Record<string, Look> = { "boat-a": { hull: "#2f6fa8", trim: "#e0a93c", bottom: "#8a2f35", eyes: true, sail: "stripes" }, "boat-b": { hull: "#8a2f35", trim: "#efe6d0", bottom: "#3a3633", eyes: true, sail: "stripes" }, "boat-c": { hull: "#e0a93c", trim: "#8a2f35", bottom: "#2f4470", eyes: true, sail: "ochre" } };
 const MOORINGS: Mooring[] = [];
 /** reserved spots, for the cooking game and anything else that builds on the island */
 /** the trade loop (game/economy.ts, fleet.ts, property.ts): the market stall on the west quay between the tower and
@@ -440,8 +443,10 @@ function quayCargo() {
 }
 /** the town's crates and barrels (on the quays, on the admiral's isle, by the kitchen): carryable, game/storage.ts */
 const townBoxes = () => { const { cg, bar } = quayCargo(); return [...spotsAt("barrel", bar), ...cg.flatMap((p) => spotsAround(p, CARGO_CRATES))]; };
+/** spots round a market stall: `side` along its counter, `front` out from it */
+export const aroundStall = (m: { x: number; z: number; yaw?: number }, at: [number, number][]) => at.map(([s, f]): [number, number] => { const c = Math.cos(m.yaw ?? 0), n = Math.sin(m.yaw ?? 0); return [m.x + s * c + f * n, m.z - s * n + f * c]; });
 export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS,
-  market: MARKET, berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes,
+  market: MARKET, regulars: aroundStall(MARKET, [[-2.6, 2.0], [2.9, 2.6], [0.6, 4.2]]), berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes,
   // the festivals' fair (game/festivals.ts): a ring dance round the fountain in the square
   fair: { x: FOUNT.x, z: FOUNT.z, r: 3.3, gap: 1.8 } };
 
@@ -507,7 +512,7 @@ function islandKinds(win: Rect, far: Map<string, Placement[]>): Kind[] {
   // boats: drawn up in the sheds (bow to the water), moored in the basins, and on the beaches
   const paint: Record<string, RGB> = { "boat-a": hex("#2f6fa8"), "boat-b": hex("#3b7d5c"), "boat-c": hex("#e0b43c") };
   const seedOf = (k: string) => 61 + Object.keys(paint).indexOf(k);
-  const afloat = (k: string, x: number, z: number, yaw: number, scale = 1) => MOORINGS.push({ x, z, yaw, scale, seed: seedOf(k), paint: paint[k]!, rig: scale > 1.2 ? "sail" : "oars" });
+  const afloat = (k: string, x: number, z: number, yaw: number, scale = 1) => MOORINGS.push({ x, z, yaw, scale, seed: seedOf(k), paint: paint[k]!, rig: scale > 1.2 ? "sail" : "oars", look: PUNIC[k] });
   const ashore = (k: string, x: number, z: number, yaw: number) => BOATS.push({ k, at: { x, y: heightAt(x, z) + 0.36, z, yaw } });
   const kinds3 = ["boat-a", "boat-b", "boat-c"];
   for (const p of ring) for (let i = 0; i < 6; i++) {
@@ -547,11 +552,13 @@ function islandKinds(win: Rect, far: Map<string, Placement[]>): Kind[] {
   const put = (list: Placement[], x: number, z: number, r: number, scale: number, rot: number) => {
     const p: [number, number, number] = [x, z, r]; placed.push(p); near.add(x - 8, z - 8, x + 8, z + 8, p); list.push(at(x, z, rot, scale, -0.05));
   };
+  // (no tree in front of a door: the 2 m before every house's front)
+  const atDoor = (x: number, z: number) => BUILDINGS.some((b) => { const d = (SIZE[b.kind]?.[1] ?? 3) + 2; return Math.hypot(b.x + Math.sin(b.yaw) * d - x, b.z + Math.cos(b.yaw) * d - z) < 3; });
   const scatter = (lists: Placement[][], n: number, tries: number, pick: (r: () => number) => [number, number], r: number, m: number, sc: [number, number], seed: number, ok = (_x: number, _z: number) => true) => {
     const rr = rng(seed);
     for (let k = 0; k < tries && lists.flat().length < n; k++) {
       const [x, z] = pick(rr);
-      if (busy(x, z, m) || !land(x, z, m + 1) || !free(x, z, r) || !ok(x, z)) continue;
+      if (busy(x, z, m) || !land(x, z, m + 1) || !free(x, z, r) || !ok(x, z) || atDoor(x, z)) continue;
       put(lists[Math.floor(rr() * lists.length)]!, x, z, r, sc[0] + rr() * (sc[1] - sc[0]), rr() * 6);
     }
   };

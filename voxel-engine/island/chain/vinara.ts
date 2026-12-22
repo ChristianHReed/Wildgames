@@ -6,6 +6,9 @@
  * a cypress avenue runs from there down to a long wooden pier with a T-head. An olive grove covers the north
  * slope, where goats graze.
  *
+ * The buildings are whitewashed all over with blue doors and shutters: cubes with flat roofs stepped round the green
+ * by the pier, and a chapel with a blue vault.
+ *
  * North is -z; the world is 160 m square (half 80).
  */
 import { stonePine, cypress, olive, bush } from "../plants";
@@ -14,8 +17,9 @@ import { spotsAt, spotsAround } from "../../game/storage";
 import { medHouse, medWarehouse, MED } from "../med-kit";
 import { meadowPatch } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
+import { aroundStall, type Mooring } from "../island-scene";
 import type { Layout } from "../../game/layout";
-import { vineRow, treadVat, crates, CRATE_STACK, VINE_LEAVES } from "./props";
+import { vineRow, treadVat, crates, CRATE_STACK, VINE_LEAVES, chapel } from "./props";
 import {
   G, INNER, hex, Flats, Paths, Placer, KindList, isleScene, lampsAlong, streetLamp, seabed, seaColor, q, smooth, noise, hash, rect, inR, disc, WATER_Y, type RGB, type Rect, type P2,
 } from "./kit";
@@ -37,6 +41,8 @@ const TRACK: P2[] = [[HILL.x - 4, 30], [HILL.x - 2, 18], [HILL.x, 6], [HILL.x, -
 const PATHS = new Paths();
 PATHS.add(TRACK, 1.3);
 const VILLA = { x: 40, z: -6 }, WINERY = { x: 38, z: 10 }, VAT = { x: 28, z: 4 };
+/** the white village between the green and the pier, and its chapel */
+const CUBES = [{ x: 50, z: -9, yaw: -Math.PI / 2, k: 0 }, { x: 50, z: 12, yaw: Math.PI / 2, k: 1 }, { x: 33, z: -19.5, yaw: 0, k: 0 }, { x: 43.4, z: 20.6, yaw: Math.PI, k: 2 }] as const, CHAPEL = { x: 36, z: 20.5 };
 const PIER = { x: 58, z: 4, len: 14 };
 export const GARDEN: Rect = { x0: 24, z0: -16, x1: 32, z1: -10 };
 export const COOK: Rect = rect(26, 14, 2, 2);
@@ -54,6 +60,7 @@ function natural(x: number, z: number) {
 }
 const FLATS = new Flats(30);
 const vpad = FLATS.add(rect(VILLA.x, VILLA.z, 3.755, 2.755), 2.0, 0.8), wpad = FLATS.add(rect(WINERY.x, WINERY.z, 6.5, 4.0), 1.6, 0.8);
+const cpads = CUBES.map((c) => FLATS.add(rect(c.x, c.z, 3.3, 3.3), Math.max(1, Math.round(natural(c.x, c.z) * 5) / 5), 0.8)), hpad = FLATS.add(rect(CHAPEL.x, CHAPEL.z, 2.5, 3.6), 1.4, 0.8);
 const tpad = FLATS.add(rect(VAT.x, VAT.z, 3, 3), 1.8, 0.4);
 FLATS.add(GARDEN, 2.4, 0.4); FLATS.add(COOK, 2.0, 0.4);
 
@@ -80,7 +87,7 @@ function groundColor(x: number, z: number): RGB {
   const h = heightAt(x, z), e = edge(x, z);
   if (h < WATER_Y) return seaColor(x, h);
   const f = FLATS.on(x, z);
-  if (f === vpad || f === wpad || f === tpad) return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
+  if (f === vpad || f === wpad || f === tpad || f === hpad || (f && cpads.some((c) => c === f))) return (Math.floor(x / 0.5) + Math.floor(z / 0.5)) % 2 ? G.paveA : G.paveB;
   if (inR(x, z, GARDEN)) return Math.floor(z / 0.5) % 2 ? G.soil : G.furrow;
   if (inR(x, z, COOK, 0.2)) return G.paveB;
   if (PATHS.dist(x, z) < 0) return noise(x * 0.5, z * 0.5, 23) < 0.55 ? G.dirt : G.dirtB;
@@ -132,10 +139,25 @@ for (let a = -Math.PI; a < Math.PI; a += 0.005) {
   return (ROWS_ = ROWS);
 }
 
+const BLUE = hex("#2f6ea5");
+/** white boats with a blue strake and an eye painted each side of the bow, by the long pier */
+const MOORINGS: Mooring[] = [
+  { x: 69.4, z: 6.9, yaw: 0, scale: 1, seed: 95, paint: hex("#f1ede2"), rig: "oars", look: { hull: "#f1ede2", trim: "#2f6ea5", bottom: "#2f6ea5", eyes: true } },
+  { x: 69.2, z: 1.0, yaw: Math.PI, scale: 1.2, seed: 96, paint: hex("#2f6ea5"), rig: "dinghy", look: { hull: "#2f6ea5", trim: "#f1ede2", bottom: "#c0452f", sail: "white", eyes: true } },
+];
+
 function kinds() {
   const K = new KindList(), P = new Placer(heightAt);
-  K.add("villa", medHouse({ seed: 81, hx: 3.755, hz: 2.755, floors: 2, roof: "gable", plaster: MED.ochre, shutter: MED.shBrown, balcony: true, chimney: true, pots: true }), [{ x: VILLA.x, y: vpad.y, z: VILLA.z, yaw: 0 }]);
-  K.add("winery", medWarehouse({ seed: 82, hx: 6.5, hz: 4.0, plaster: MED.white }), [{ x: WINERY.x, y: wpad.y, z: WINERY.z, yaw: Math.PI }]);
+  K.add("villa", medHouse({ seed: 81, hx: 3.755, hz: 2.755, floors: 2, roof: "gable", plaster: MED.white, shutter: MED.shBlue, balcony: true, chimney: true, pots: true, cover: "lime", pitch: 0.2, doorRgb: BLUE }), [{ x: VILLA.x, y: vpad.y, z: VILLA.z, yaw: 0 }]);
+  K.add("winery", medWarehouse({ seed: 82, hx: 6.5, hz: 4.0, plaster: MED.white, cover: "lime", pitch: 0.24, doorRgb: BLUE }), [{ x: WINERY.x, y: wpad.y, z: WINERY.z, yaw: Math.PI }]);
+  const cube = [
+    () => medHouse({ seed: 84, hx: 2.755, hz: 2.755, floors: 2, roof: "flat", plaster: MED.white, shutter: MED.shBlue, balcony: true, pots: true, doorRgb: BLUE }),
+    () => medHouse({ seed: 85, hx: 3.255, hz: 2.755, floors: 1, roof: "flat", plaster: MED.white, shutter: MED.shBlue, pots: true, doorRgb: BLUE }),
+    () => medHouse({ seed: 86, hx: 3.255, hz: 3.255, floors: 1, roof: "flat", plaster: MED.white, shutter: MED.shTeal, pots: true, doorRgb: MED.shTeal }),
+  ];
+  cube.forEach((f, i) => K.add(`vi-house-${i}`, f(), CUBES.flatMap((c, n) => (c.k === i ? [{ x: c.x, y: cpads[n]!.y, z: c.z, yaw: c.yaw }] : []))));
+  K.add("chapel", chapel(), [{ x: CHAPEL.x, y: hpad.y, z: CHAPEL.z, yaw: Math.PI }]);
+  for (const c of [...CUBES, CHAPEL]) P.hold(c.x, c.z, 5);
   K.add("vat", treadVat(), [{ x: VAT.x, y: tpad.y, z: VAT.z, yaw: 0 }]);
   for (const [x, z, r] of [[VILLA.x, VILLA.z, 6], [WINERY.x, WINERY.z, 8], [VAT.x, VAT.z, 3]] as const) P.hold(x, z, r);
   K.add("crates", crates(83), [P.at(WINERY.x - 4, WINERY.z - 5.5, 0.4)]);
@@ -143,7 +165,7 @@ function kinds() {
   // the pier and its T-head, boats
   K.add("pier-long", pier(PIER.len), [{ x: PIER.x, y: 0.55, z: PIER.z, yaw: Math.PI / 2 }]);
   K.add("pier", pier(8), [{ x: PIER.x + PIER.len + 1, y: 0.55, z: PIER.z - 4, yaw: 0 }]);
-  K.add("boat-a", boat(62, hex("#7a3b5c")), [P.at(BEACH.x - 3, BEACH.z - 2, 1.3, 1, 0.36)]);
+  K.add("boat-a", boat(62, hex("#2f6ea5")), [P.at(BEACH.x - 3, BEACH.z - 2, 1.3, 1, 0.36)]);
   // vines on every terrace (white grapes on the west slope)
   const vines: Placement[][] = [[], [], [], []];
   for (const r of rows()) vines[(r.x < HILL.x - 20 ? 2 : 0) + (hash(Math.round(r.x), Math.round(r.z), 611) < 0.5 ? 0 : 1)]!.push(r), P.hold(r.x, r.z, 2.2);
@@ -194,11 +216,12 @@ function vinaraBoxes() {
 }
 
 export const VINARA_LAYOUT: Layout = {
-  garden: GARDEN, cook: COOK, beach: BEACH, boxes: vinaraBoxes,
+  garden: GARDEN, cook: COOK, beach: BEACH, boxes: vinaraBoxes, moorings: MOORINGS,
   // (along the outer side of the pier head, in deep water: beside the long pier she lay on the shore)
   berth: { x: PIER.x + PIER.len + 4.8, z: PIER.z, yaw: Math.PI / 2, edge: [PIER.x + PIER.len + 2, PIER.z] },
   // the Vintage Feast's fair (game/festivals.ts): the green north of the villa
   fair: { x: 44, z: -17, r: 3.2 },
+  regulars: aroundStall({ x: MARKET[0], z: MARKET[1], yaw: Math.PI / 2 }, [[2.9, 1.4], [-2.4, 1.6], [0.4, 3.0]]),
   market: { x: MARKET[0], z: MARKET[1], yaw: Math.PI / 2, name: "Vinara pier", prices: { Olives: 0.8, "Olive oil": 0.9, Fish: 1.5, Bread: 1.4, Flour: 1.3, Pizza: 1.3, preserved: 1.8 } },
 };
 /** where things are, for the islanders (folk.ts) */

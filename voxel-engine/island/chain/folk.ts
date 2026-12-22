@@ -70,7 +70,7 @@ function vary(L: Look, id: number): Look {
   const v = { ...L };
   v.skin = Math.max(0, Math.min(SKINS.length - 1, L.skin + Math.floor(h(1) * 3) - 1));
   if (L.hairColour < 6) v.hairColour = Math.floor(h(2) * 6);
-  else if (h(2) < 0.5) v.hairColour = L.hairColour === 6 ? 7 : 6;
+  else if (L.hairColour < 8 && h(2) < 0.5) v.hairColour = L.hairColour === 6 ? 7 : 6;
   if (L.sex === "m" && L.beard && h(3) < 0.6) v.beard = L.age === "old" ? [3, 5, 6][Math.floor(h(4) * 3)]! : [1, 2, 4, 5][Math.floor(h(4) * 4)]!;
   v.eyes = Math.floor(h(5) * EYES.length);
   return v;
