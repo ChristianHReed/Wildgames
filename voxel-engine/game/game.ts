@@ -986,10 +986,10 @@ class CozyGame implements Game {
     this.moored.clear(); this.layers[L_MOORED] = { mesh: new Float32Array(0), v: this.layers[L_MOORED]!.v + 1 };
   }
 
-  /** the hired hands on your ship's deck: one at the helm when you are not, the other by the mast */
+  /** the hired hands on your ship's deck: one at the helm when you are not, the other by the mast (not while you are below: the deck they stand on is cut away) */
   private crewMesh(dt: number) {
     const sh = this.ship, p = this.who, L = this.layers[L_CREW]!;
-    const show = !!sh && sh.crew > 0 && Math.hypot(sh.x - p.x, sh.z - p.z) < 90;
+    const show = !!sh && !sh.cut && sh.crew > 0 && Math.hypot(sh.x - p.x, sh.z - p.z) < 90;
     if (!show) { if (L.mesh.length) this.layers[L_CREW] = { mesh: new Float32Array(0), v: L.v + 1, people: true }; return; }
     while (this.crewMen.length < sh.crew) { const k = this.crewMen.length; this.crewMen.push(new Character(randomLook(seeded(31 + k * 17), k % 2 ? "f" : "m"))); }
     const parts: Float32Array[] = [];
