@@ -13,6 +13,7 @@
  * so topping up freshens the stack. Moving things between your bag and a box takes their age along.
  */
 import { SEAFOOD } from "./economy";
+import { dishOf } from "./cook";
 
 /** how long fresh things keep in the bag (game seconds); anything not here keeps for good */
 export const KEEPS: Record<string, number> = {
@@ -22,6 +23,8 @@ export const KEEPS: Record<string, number> = {
   "Grilled octopus": 540, "Fried squid": 540, "Boiled crab": 540,
   Apple: 3600, Cherries: 1200, Peach: 1500, Orange: 3600, Lemon: 4800, Coconut: 7200, Blueberries: 900,
 };
+/** ... and any dish you made up keeps as long as a stew */
+export const keepsOf = (k: string): number | undefined => KEEPS[k] ?? (dishOf(k) ? KEEPS["Fish stew"] : undefined);
 export const SPOILED = "Spoiled food";
 /** once a stack is past its time, one goes off this often (s) */
 const EACH = 20;
@@ -47,7 +50,7 @@ export function age(items: Record<string, number>, ages: Record<string, number>,
   const spoiled: string[] = [];
   for (const k of Object.keys(ages)) if (!((items[k] ?? 0) >= 1)) { delete ages[k]; delete seen[k]; }
   for (const [k, n] of Object.entries(items)) {
-    const keeps = KEEPS[k];
+    const keeps = keepsOf(k);
     if (!keeps || n < 1) continue;
     const was = seen[k] ?? 0, a = ages[k] ?? 0;
     if (n > was) ages[k] = (a * was) / n; // fresh ones in: the stack is younger
@@ -65,14 +68,14 @@ export function age(items: Record<string, number>, ages: Record<string, number>,
 
 /** move n of k from one store to another, taking their age along (call before moving the items themselves) */
 export function carryAge(k: string, n: number, from: { items: Record<string, number>; ages: Record<string, number> }, to: { items: Record<string, number>; ages: Record<string, number> }) {
-  if (!KEEPS[k] || n <= 0) return;
+  if (!keepsOf(k) || n <= 0) return;
   const m = to.items[k] ?? 0, a = from.ages[k] ?? 0, b = to.ages[k] ?? 0;
   to.ages[k] = (b * m + a * n) / (m + n);
 }
 
 /** how fresh, in words: for the bag and box panels */
 export function freshness(k: string, ageS: number | undefined, rate = 1) {
-  const keeps = KEEPS[k];
+  const keeps = keepsOf(k);
   if (!keeps) return "Keeps";
   if (rate === 0) return "Salted: keeps for good";
   const left = Math.max(0, (keeps - (ageS ?? 0)) / Math.max(rate, 1e-6));

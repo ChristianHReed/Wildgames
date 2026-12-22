@@ -11,7 +11,8 @@
  * Anyone can be given their own conversation; everyone else gets one made from what they are doing (`islanderTalk`).
  */
 import type { Market } from "./economy";
-import { PRICES, PRESERVED } from "./economy";
+import { PRICES, PRESERVED, priceOf } from "./economy";
+import { label } from "./cook";
 
 /** what an answer does when it doesn't lead to another line */
 export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance";
@@ -112,11 +113,11 @@ function priceTalk(m: Market | null) {
 
 /** something good in your bag to sell here, if you have it */
 function bagTalk(c: TalkCtx) {
-  const m = c.market, have = Object.entries(c.bag).filter(([k, n]) => n >= 1 && PRICES[k]);
+  const m = c.market, have = Object.entries(c.bag).filter(([k, n]) => n >= 1 && priceOf(k));
   if (!have.length) return "Your bag looks light. Go and catch, pick or bake something, and come back!";
   const mulOf = (k: string) => m?.prices?.[k] ?? (PRESERVED.has(k) ? m?.prices?.preserved : undefined) ?? 1;
-  const best = have.sort((a, b) => PRICES[b[0]]! * mulOf(b[0]) - PRICES[a[0]]! * mulOf(a[0]))[0]![0];
-  return mulOf(best) > 1.05 ? `Is that ${lc(best)} in your bag? I'll give you a good price for that.` : `I see some ${lc(best)} in your bag. Shall we trade?`;
+  const best = have.sort((a, b) => priceOf(b[0]) * mulOf(b[0]) - priceOf(a[0]) * mulOf(a[0]))[0]![0];
+  return mulOf(best) > 1.05 ? `Is that ${lc(label(best))} in your bag? I'll give you a good price for that.` : `I see some ${lc(label(best))} in your bag. Shall we trade?`;
 }
 
 function upgradeTalk(c: TalkCtx) {

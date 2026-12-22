@@ -10,6 +10,7 @@ import type { Scene } from "../farm/scene";
 import { breadOven, stewPot, quern, flames, puffs, cooking, put, K } from "./models";
 import { olivePress, pressWheel } from "./props";
 import { RECIPES, has, take, type Recipe, type Station } from "./items";
+import { recipeOf } from "./cook";
 import type { Rect } from "./layout";
 
 export type Spot = { at: Station; x: number; y: number; z: number; yaw: number };
@@ -49,7 +50,7 @@ export class Kitchen {
   /** cook; returns what finished */
   /** a friend online started cooking `out` at the station of kind `at` nearest (x, z): it cooks here too, for them */
   mirror(out: string, at: string, x: number, z: number, seat: number) {
-    const r = RECIPES.find((e) => e.out === out && e.at === at);
+    const r = recipeOf(out, at);
     let s: Spot | null = null, d = 3;
     for (const o of this.spots) if (o.at === at && !this.busy(o)) { const e = Math.hypot(o.x - x, o.z - z); if (e < d) { d = e; s = o; } }
     if (r && s) this.jobs.push({ r, t: 0, spot: s, seat });
@@ -70,7 +71,7 @@ export class Kitchen {
       const s = JSON.parse(localStorage.getItem(`cozy-island-kitchen-1:${isle}`) ?? "null");
       if (!Array.isArray(s)) return;
       for (const e of s) {
-        const r = RECIPES.find((x) => x.out === e.out && x.at === e.at), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));
+        const r = recipeOf(String(e.out), String(e.at)), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));
         if (r && spot) this.jobs.push({ r, t: Math.min(r.secs, Math.max(0, +e.t || 0)), spot, ...(typeof e.seat === "number" ? { seat: e.seat } : {}) });
       }
     } catch { /* nothing cooking */ }

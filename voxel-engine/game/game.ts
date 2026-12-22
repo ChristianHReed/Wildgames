@@ -16,7 +16,8 @@ import type { Player } from "../farm/player";
 import type { AvatarState } from "../farm/character";
 import type { Input } from "../farm/player";
 import { smoothKinds, hex } from "../farm/farm-scene";
-import { ICONS, FOOD, STATION_NAME, has, give, type Recipe } from "./items";
+import { ICONS, STATION_NAME, has, give, type Recipe } from "./items";
+import { cookMix, cookable, cooksAnything, dishOf, fillOf, iconOf, label, type Mix } from "./cook";
 import { Boat, SET_NAME, berthFor, type Berth, type BoatSpec, type Cargo, type Wind } from "./boat";
 import { sharedHelm, setSeaChart, seaChart, bearing, type Helm, type HelmAct, type HelmView } from "./helm";
 import { SECTIONS, options as wrightOptions, has as wrightHas, current as wrightNow, apply as wrightApply, NAMES, type WrightSection } from "./shipwright";
@@ -32,7 +33,7 @@ import type { Layout, Extra, ExtraCtx } from "./layout";
 export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
 import { classOf, specOf, CREW_FEE, type BoatClass } from "./fleet";
-import { priceAt, crateValue, crateKind, CRATE_FILL, PRESERVED } from "./economy";
+import { priceAt, priceOf, crateValue, crateKind, CRATE_FILL, PRESERVED } from "./economy";
 import { Property, DEEDS, marketStall, STALL_BOXES, type Deed } from "./property";
 import { Estate } from "./estate";
 import { CHAPTERS, stateOf, costNow, nextStep, chapterOf, doneShare, owns, whereToBuy, type Holdings, type PathStep } from "./progress";
@@ -42,7 +43,7 @@ import { randomLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
 /** a small repeatable random sequence (the crew's looks) */
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-import { Stores, HOLDS, count, carryPose, spotsAround, type Box, type BoxSpot } from "./storage";
+import { takes, Stores, HOLDS, count, carryPose, spotsAround, type Box, type BoxSpot } from "./storage";
 import { OliveGrove } from "./olives";
 import { BOX_SIZE } from "./props";
 import { nearSeat, seatSpot, type SeatSpot } from "./seats";
@@ -50,7 +51,7 @@ import type { Talk, TalkCtx, TalkInteraction, Talker } from "./talk";
 import { teller } from "./teller";
 import { Kit, TOOLS, SEEDS, POTS, toolOf, ISLE_NAME, type ToolId, type Crop } from "./kit";
 import { Pots } from "./pots";
-import { age, boxRate, carryAge, freshness, KEEPS, SPOILED } from "./pantry";
+import { age, boxRate, carryAge, freshness, keepsOf, SPOILED } from "./pantry";
 import { SHOP } from "./economy";
 import { Weather, CLOTHES, NEED_TEXT, NEED_DRAIN, WEATHER, clothesFor, type Need, type WeatherId } from "./weather";
 import { sky, clockText, storminess } from "../farm/sky";
@@ -147,7 +148,7 @@ class CozyGame implements Game {
   private scanT = 0; private saveT = 0;
   /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
   private rowPh = 0; private rowPull = 0; private tillerA = 0;
-  private panel: { kind: "sky" } | { kind: "bag" } | { kind: "cook"; spot: Spot } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "market"; tab: "sell" | "shop" | "decor" | "up" | "crew" } | { kind: "path" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
+  private panel: { kind: "sky" } | { kind: "bag" } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box } | { kind: "market"; tab: "sell" | "shop" | "decor" | "up" | "crew" } | { kind: "path" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
     | { kind: "decor" } | { kind: "pick"; slot: string } | { kind: "wright"; boat: string; section: WrightSection | null } | { kind: "collection" } | { kind: "fair" } | { kind: "standings" } | { kind: "saves"; tab: "save" | "load" } | null = null;
   /** the purse, and your ship (one at a time, besides the rowboat: a bigger one takes the smaller in part exchange) */
   private coins = 0;
@@ -635,8 +636,8 @@ class CozyGame implements Game {
     this.stores.update();
     if (this.stores.v !== this.layers[L_STORES]!.v) this.layers[L_STORES] = { mesh: this.stores.mesh, v: this.stores.v };
     // cooking
-    for (const r of this.kitchen.update(dt, (j) => j.seat === undefined || j.seat === this.netSeat || (this.netSeat === 0 && !this.netCarriers.has(j.seat)))) { sfx("done"); give(bag, r.out, r.n); this.h.showInventory(); this.hud.say(`${ICONS[r.out] ?? ""} ${r.out} is ready!`, 2); buzz([20, 40, 20]); this.refreshPanel(); }
-    this.hud.jobs([...this.kitchen.jobs.map((j) => ({ icon: ICONS[j.r.out] ?? "", name: j.r.out, left: j.r.secs - j.t })), ...this.contestChip()]);
+    for (const r of this.kitchen.update(dt, (j) => j.seat === undefined || j.seat === this.netSeat || (this.netSeat === 0 && !this.netCarriers.has(j.seat)))) { sfx("done"); give(bag, r.out, r.n); this.h.showInventory(); this.hud.say(`${iconOf(r.out) ?? ""} ${label(r.out)} is ready!`, 2); buzz([20, 40, 20]); this.refreshPanel(); }
+    this.hud.jobs([...this.kitchen.jobs.map((j) => ({ icon: iconOf(j.r.out) ?? "", name: label(j.r.out), left: j.r.secs - j.t })), ...this.contestChip()]);
     this.garden.update(t);
     if (this.garden.v !== this.layers[L_GARDEN]!.v) this.layers[L_GARDEN] = { mesh: this.garden.mesh, v: this.garden.v };
     this.buildStep(dt);
@@ -1465,15 +1466,15 @@ class CozyGame implements Game {
       let seen = this.boxSeen.get(b.id);
       if (!seen) { seen = { ...b.items }; this.boxSeen.set(b.id, seen); }
       const inCellar = cellar && !!home && Math.hypot(b.x - home.x, b.z - home.z) < 10;
-      if (Object.keys(b.items).some((k) => KEEPS[k])) if (age(b.items, b.ages, seen, dt, (k) => boxRate(b.kind, b.items, k, inCellar)).length) this.stores.touch();
+      if (Object.keys(b.items).some((k) => keepsOf(k))) if (age(b.items, b.ages, seen, dt, (k) => boxRate(b.kind, b.items, k, inCellar)).length) this.stores.touch();
     }
     if (gone.length) {
       this.h.showInventory(); this.refreshPanel();
       const k = gone[0]!;
       if (this.time - (this.spoilSaid[k] ?? -1e9) > 90) {
         this.spoilSaid[k] = this.time;
-        const tip = KEEPS[k]! <= 420 ? "salt it in a barrel, dry it or cook it" : "keep it in a crate, dry it or put it in jars";
-        this.hud.say(`🤢 ${ICONS[k] ?? ""} ${k} went off in your bag: ${tip}`, 3);
+        const tip = keepsOf(k)! <= 420 ? "salt it in a barrel, dry it or cook it" : "keep it in a crate, dry it or put it in jars";
+        this.hud.say(`🤢 ${iconOf(k) ?? ""} ${label(k)} went off in your bag: ${tip}`, 3);
       }
     }
   }
@@ -1569,11 +1570,11 @@ class CozyGame implements Game {
       const b = p.box, H = HOLDS[b.kind], rows: { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void }[] = [];
       const cellar = this.deeds().has("cellar") && !!this.layout.home && !!this.property && Math.hypot(b.x - this.layout.home.x, b.z - this.layout.home.z) < 10;
       for (const [k, n] of Object.entries(b.items)) rows.push({
-        icon: this.h.icons[k] ?? "•", name: `${k} × ${n}`, sub: `In here · ${freshness(k, b.ages?.[k], boxRate(b.kind, b.items, k, cellar))}`, btn: "Take",
+        icon: this.iconFor(k), name: `${label(k)} × ${n}`, sub: `In here · ${freshness(k, b.ages?.[k], boxRate(b.kind, b.items, k, cellar))}`, btn: "Take",
         ok: true, go: () => { this.moveFood(b, k, false); this.h.showInventory(); buzz(10); this.refreshPanel(); },
       });
-      for (const k of H.takes) if ((bag[k] ?? 0) >= 1) rows.push({
-        icon: this.h.icons[k] ?? "•", name: `${k} × ${Math.floor(bag[k]!)}`, sub: `In your bag${KEEPS[k] ? ` · keeps ${b.kind === "barrel" && k !== "Salt" ? ((b.items.Salt ?? 0) ? "for good with salt" : "2× longer, for good with salt") : "3× longer"} in here` : ""}`, btn: "Put in",
+      for (const k of [...H.takes, ...Object.keys(bag).filter((d) => dishOf(d) && takes(b.kind, d))]) if ((bag[k] ?? 0) >= 1) rows.push({
+        icon: this.iconFor(k), name: `${label(k)} × ${Math.floor(bag[k]!)}`, sub: `In your bag${keepsOf(k) ? ` · keeps ${b.kind === "barrel" && k !== "Salt" ? ((b.items.Salt ?? 0) ? "for good with salt" : "2× longer, for good with salt") : "3× longer"} in here` : ""}`, btn: "Put in",
         ok: this.stores.room(b) > 0, go: () => { if (this.moveFood(b, k, true)) { this.tour.event("store"); buzz(10); } this.h.showInventory(); this.refreshPanel(); },
       });
       if (!rows.length) rows.push({ icon: H.icon, name: "Empty", sub: `${H.name}s hold ${H.takes.join(", ").toLowerCase()}`, btn: "", ok: false, go: () => {} });
@@ -1582,9 +1583,9 @@ class CozyGame implements Game {
     }
     if (p.kind === "bag") {
       const rows = Object.entries(bag).filter(([, n]) => n >= 1).map(([k, n]) => ({
-        icon: this.h.icons[k] ?? "•", name: `${k} × ${Math.floor(n)}`,
-        sub: [FOOD[k] ? `Fills ${FOOD[k]}%` : "", KEEPS[k] ? freshness(k, this.ages[k]) : "", k === SPOILED ? "Only good for a compost heap" : ""].filter(Boolean).join(" · "),
-        btn: FOOD[k] ? "Eat" : "", ok: this.hunger < 99, go: () => this.eat(k),
+        icon: this.iconFor(k), name: `${label(k)} × ${Math.floor(n)}`,
+        sub: [fillOf(k) ? `Fills ${fillOf(k)}%` : "", keepsOf(k) ? freshness(k, this.ages[k]) : "", k === SPOILED ? "Only good for a compost heap" : ""].filter(Boolean).join(" · "),
+        btn: fillOf(k) ? "Eat" : "", ok: this.hunger < 99, go: () => this.eat(k),
       }));
       this.hud.panel(`🎒 Bag · hunger ${Math.round(this.hunger)}%`, rows);
       return;
@@ -1594,10 +1595,38 @@ class CozyGame implements Game {
     const rows = this.kitchen.recipes(s.at).map((r) => ({
       icon: ICONS[r.out] ?? "", name: r.out + (busy?.r === r ? ` · ${Math.ceil(r.secs - busy.t)}s` : ""), sub: chips(r),
       btn: STATION_VERB[s.at], ok: !busy && has(bag, r.needs),
-      go: () => { if (this.kitchen.start(r, s, bag)) { this.kitchen.jobs[this.kitchen.jobs.length - 1]!.seat = this.netSeat; this.net.cooked?.(r.out, s.at, s.x, s.z); this.h.showInventory(); buzz(15); this.tour.event(`cook:${r.out}`); this.hud.say(`${ICONS[r.out]} ${r.out}: ${r.secs}s`, 1.4); } this.refreshPanel(); },
+      go: () => { this.startCooking(r, s); this.refreshPanel(); },
     }));
-    this.hud.panel(`${STATION_NAME[s.at]}${busy ? " · busy" : ""}`, rows);
+    // the pot and the oven cook anything (game/cook.ts): the recipes, or a mix of your own
+    const title = `${STATION_NAME[s.at]}${busy ? " · busy" : ""}`;
+    if (!cooksAnything(s.at)) { this.hud.panel(title, rows); return; }
+    const tabs = [
+      { label: "📖 Recipes", on: !p.mix, go: () => this.open({ kind: "cook", spot: s }) },
+      { label: "🥣 Mix your own", on: !!p.mix, go: () => this.open({ kind: "cook", spot: s, mix: p.mix ?? {} }) },
+    ];
+    if (!p.mix) { this.hud.panel(title, rows, tabs); return; }
+    // (the bag may have changed under it: food goes off, friends share it)
+    const mix: Mix = {}; for (const [k, n] of Object.entries(p.mix)) { const m = Math.min(n, Math.floor(bag[k] ?? 0)); if (m >= 1) mix[k] = m; }
+    const set = (m: Mix) => () => { buzz(8); this.open({ kind: "cook", spot: s, mix: m }); };
+    const r = cookMix(mix, s.at), any = Object.keys(mix).length > 0, foods = Object.keys(bag).filter((k) => bag[k]! >= 1 && cookable(k));
+    this.hud.mix(title, tabs, {
+      icon: r ? iconOf(r.out) ?? "🍲" : "🥣", name: r ? label(r.out) : any ? "That's cooked already" : "Put anything in",
+      sub: r ? [`Fills ${fillOf(r.out)}%`, `sells for ${priceOf(r.out)} 🪙`, `${r.secs}s`].join(" · ") : any ? "Add something else to it" : "Tap what you have below: one thing, or any mix",
+      btn: busy ? `${Math.ceil(busy.r.secs - busy.t)}s` : STATION_VERB[s.at], ok: !!r && !busy,
+      cook: () => { if (r && this.startCooking(r, s)) { this.tour.event("cook:mix"); this.open({ kind: "cook", spot: s, mix: {} }); } else this.refreshPanel(); },
+      all: set({ ...Object.fromEntries(foods.map((k) => [k, 1])), ...mix }), clear: set({}),
+      items: foods.map((k) => ({ icon: this.iconFor(k), name: label(k), have: Math.floor(bag[k]!), n: mix[k] ?? 0, add: set({ ...mix, [k]: (mix[k] ?? 0) + 1 }), less: set({ ...mix, [k]: (mix[k] ?? 0) - 1 }) })),
+    });
   }
+  /** put a recipe on at a station, if the bag holds what it needs and nothing is cooking there */
+  private startCooking(r: Recipe, s: Spot) {
+    if (!this.kitchen.start(r, s, this.h.inventory)) return false;
+    this.kitchen.jobs[this.kitchen.jobs.length - 1]!.seat = this.netSeat; this.net.cooked?.(r.out, s.at, s.x, s.z);
+    this.h.showInventory(); buzz(15); this.tour.event(`cook:${r.out}`); this.hud.say(`${iconOf(r.out)} ${label(r.out)}: ${r.secs}s`, 1.4);
+    return true;
+  }
+  /** a thing's icon in the panels */
+  private iconFor(k: string) { return this.h.icons[k] ?? iconOf(k) ?? "•"; }
   // ── the bed: sleeping through the night (or a nap by day) ──
 
   /** into bed: the screen fades, the night passes (the garden grows, the pots fill), you wake rested */
@@ -1889,7 +1918,7 @@ class CozyGame implements Game {
       for (const [k, n] of Object.entries(bag)) {
         const pr = priceAt(m, k), c = Math.floor(n);
         if (!pr || c < 1) continue;
-        rows.push({ icon: icons[k] ?? "•", name: `${k} × ${c}`, sub: `${pr} 🪙 each${PRESERVED.has(k) ? " · keeps: travels well" : ""}`, btn: `Sell ${pr * c}`, ok: true, go: () => {
+        rows.push({ icon: this.iconFor(k), name: `${label(k)} × ${c}`, sub: `${pr} 🪙 each${PRESERVED.has(k) ? " · keeps: travels well" : ""}`, btn: `Sell ${pr * c}`, ok: true, go: () => {
           delete bag[k]; this.h.showInventory(); this.pay(pr * c); buzz([10, 30, 10]); this.tour.event("sell"); this.hud.say(`+${pr * c} 🪙`, 1); refresh();
         } });
       }
@@ -1899,7 +1928,7 @@ class CozyGame implements Game {
         for (const [k, n] of Object.entries(bag)) {
           const pr = priceAt(m, k);
           if (!pr || n < CRATE_FILL) continue;
-          rows.push({ icon: "📦", name: `Pack a ${crateKind(k)} of ${CRATE_FILL} ${k}`, sub: `Worth ${crateValue(m, { kind: crateKind(k), items: { [k]: CRATE_FILL } })} 🪙 here`, btn: "Load", ok: sh.room.hold + sh.room.deck > 0, go: () => {
+          rows.push({ icon: "📦", name: `Pack a ${crateKind(k)} of ${CRATE_FILL} ${label(k)}`, sub: `Worth ${crateValue(m, { kind: crateKind(k), items: { [k]: CRATE_FILL } })} 🪙 here`, btn: "Load", ok: sh.room.hold + sh.room.deck > 0, go: () => {
             if (!sh.stow({ kind: crateKind(k), items: { [k]: CRATE_FILL } })) return;
             bag[k]! -= CRATE_FILL; if (bag[k]! < 1) delete bag[k]; this.h.showInventory(); buzz(15); this.tour.event("load"); this.save(); refresh();
           } });
@@ -2244,9 +2273,9 @@ class CozyGame implements Game {
     const bag = this.h.inventory;
     if ((bag[k] ?? 0) < 1) return;
     bag[k]! -= 1; if (bag[k]! < 1) delete bag[k];
-    this.hunger = Math.min(100, this.hunger + (FOOD[k] ?? 0));
+    this.hunger = Math.min(100, this.hunger + fillOf(k));
     this.tour.event("eat");
-    this.h.showInventory(); buzz(15); this.hud.say(`Yum! ${this.h.icons[k] ?? ""}`, 1.2); this.refreshPanel();
+    this.h.showInventory(); buzz(15); this.hud.say(`Yum! ${iconOf(k) ?? this.h.icons[k] ?? ""}`, 1.2); this.refreshPanel();
   }
 
   tap(ndc: [number, number]) {

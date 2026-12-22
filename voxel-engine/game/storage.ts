@@ -13,6 +13,7 @@
 import type { World } from "../farm/world";
 import { crate, barrel, jar, crateFill, BOX_SIZE, type BoxKind } from "./props";
 import { put } from "./models";
+import { dishOf } from "./cook";
 
 const SAVE = "cozy-island-stores-1";
 
@@ -46,6 +47,8 @@ export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; t
   barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish", "Salt"] },
   jar: { name: "Oil jar", icon: "🏺", cap: 6, takes: ["Olive oil"] },
 };
+/** does a kind of box take a thing: what it lists, and any dish of your own in a crate (game/cook.ts) */
+export const takes = (kind: BoxKind, k: string) => HOLDS[kind].takes.includes(k) || (kind === "crate" && !!dishOf(k));
 export const count = (b: Box) => Object.values(b.items).reduce((a, n) => a + n, 0);
 
 const MODEL: Record<BoxKind, number[]> = { crate: crate(), barrel: barrel(), jar: jar() };
@@ -173,7 +176,7 @@ export class Stores {
   room(b: Box) { return HOLDS[b.kind].cap - count(b); }
   /** move up to n of k from the bag into the box; returns how many went in */
   store(b: Box, bag: Record<string, number>, k: string, n = Infinity) {
-    if (!HOLDS[b.kind].takes.includes(k)) return 0;
+    if (!takes(b.kind, k)) return 0;
     const m = Math.min(Math.floor(bag[k] ?? 0), this.room(b), n);
     if (m <= 0) return 0;
     bag[k] = (bag[k] ?? 0) - m; if (bag[k]! < 1e-6) delete bag[k];

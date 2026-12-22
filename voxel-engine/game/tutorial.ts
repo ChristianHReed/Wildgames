@@ -174,9 +174,9 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🍲", title: "Cook a fish stew",
-    touch: "At the <b>stew pot</b> press <b>Cook</b>: fish stew takes 2 fish, 2 tomatoes and an onion. Or grill one fish.",
+    touch: "At the <b>stew pot</b> press <b>Cook</b>: fish stew takes 2 fish, 2 tomatoes and an onion. Or grill one fish. Under <b>Mix your own</b>, any food goes in with any other.",
     to: (w) => w.station("pot"),
-    done: (_w, _m, seen) => seen.has("cook:Fish stew") || seen.has("cook:Grilled fish"),
+    done: (_w, _m, seen) => seen.has("cook:Fish stew") || seen.has("cook:Grilled fish") || seen.has("cook:mix"),
   },
   {
     icon: "🫒", title: "Pick olives",

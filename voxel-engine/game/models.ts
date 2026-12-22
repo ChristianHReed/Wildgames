@@ -7,6 +7,7 @@
  */
 import { glow as litColour } from "../farm/fittings";
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
+import { dishOf } from "./cook";
 
 type RGB = readonly [number, number, number];
 type V3 = readonly [number, number, number];
@@ -211,6 +212,11 @@ export function ring(out: Tris, x: number, y: number, z: number, r: number, w: n
     out.quad([x + Math.cos(a0) * r, y, z + Math.sin(a0) * r], [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r], [x + Math.cos(a1) * (r + w), y, z + Math.sin(a1) * (r + w)], [x + Math.cos(a0) * (r + w), y, z + Math.sin(a0) * (r + w)], K.foam);
   }
 }
+const FOOD_TINT: Record<string, RGB> = {
+  Fish: hex("#9fb4c0"), Tuna: hex("#a8505a"), "Jar of tuna": hex("#c98f86"), Swordfish: hex("#c9b8b4"), "Jar of sardines": hex("#9fb4c0"), Crab: hex("#d9532f"), Lobster: hex("#c93a26"), Octopus: hex("#a85a78"), Squid: hex("#e6cfd2"),
+  Tomato: K.red, Passata: K.red, "Sun-dried tomatoes": K.redB, Onion: K.onionB, "Pickled onions": hex("#d9a8b4"), Basil: K.basil, "Dried herbs": K.stem, Olives: hex("#4a4a2c"),
+  Apple: hex("#c9402f"), Cherries: hex("#9c1c30"), Peach: hex("#f0a566"), Orange: hex("#f08c28"), Lemon: hex("#f2d64a"), Coconut: hex("#f3efe6"), Blueberries: hex("#3f4f96"), Flour: hex("#efe3c6"),
+};
 /** a round loaf / a pizza on a peel / a bowl of stew shown on the station while it cooks */
 export function cooking(out: Tris, what: string, done: number) {
   if (what === "Pizza") {
@@ -220,5 +226,14 @@ export function cooking(out: Tris, what: string, done: number) {
   } else if (what === "Bread") {
     const c = done > 0.6 ? K.crust : done > 0.3 ? K.bread : hex("#e9d7b0");
     out.ellipsoid(-0.1, 0.06, 0, 0.11, 0.07, 0.08, 0, 8, () => c); out.ellipsoid(0.12, 0.06, 0.02, 0.1, 0.07, 0.08, 0.4, 8, () => c);
+  } else { // a dish of your own (game/cook.ts): a clay dish with what went in it, browning
+    const d = dishOf(what); if (!d) return;
+    out.cylinder("y", 0, 0.025, 0, 0.17, 0.05, 12, K.clay);
+    out.cylinder("y", 0, 0.052, 0, 0.145, 0.01, 12, K.clayB);
+    const ks = Object.keys(d.parts), n = Math.min(7, Math.max(3, ks.length));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2, raw = FOOD_TINT[ks[k % ks.length]!] ?? K.bread, c: RGB = done > 0.6 ? [raw[0] * 0.8, raw[1] * 0.72, raw[2] * 0.62] : raw;
+      out.ellipsoid(Math.cos(a) * 0.085, 0.065, Math.sin(a) * 0.085, 0.045, 0.03, 0.036, a, 6, () => c);
+    }
   }
 }

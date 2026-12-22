@@ -17,6 +17,7 @@ Read the code before changing it. `game/game.ts` is the hub; `game/items.ts` (re
 Each tier of tools must open the next tier of resources. When that ladder breaks, the game turns into chores.
 - **Draw the ladder as a graph:** resource → tool → new place or catch → station → next resource. Each step should need one new trip outward from home: the near islet, then the town, then the far islands by bigger boat.
 - **Recipes are data** (`RECIPES`: out, n, station, needs, secs). Show a recipe once the player holds one of its ingredients, so the menu teaches the next goal.
+- **Anything cooks with anything:** `game/cook.ts` turns any mix in the pot or oven into a dish whose name says what is in it. A new food needs a line in `WORDS` there; look up what things fill, fetch and keep with `fillOf`, `priceOf` and `keepsOf`, not the tables directly.
 - **Check it:** `npm run recipes` (game/recipe-check.ts). It proves every recipe, food and priced item can be had from the game's sources: shops, catches, garden, trees, olives, the axe, spoilage. It also catches a recipe that needs its own output, prints how deep the chains go, and flags anything that sells for less than its ingredients. Add a new source of items to its `SOURCES` the day the game gains one. Run it after touching items, prices, shops or catches.
 - **Logistics:** carrying is by boxes (barrels for fish, crates for produce, jars for oil and preserves: `game/storage.ts`). Crates pay a premium on far islands (`CRATE_BONUS`), which is the reason to own a bigger boat.
 
