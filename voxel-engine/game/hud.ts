@@ -145,6 +145,22 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 .g-row button:disabled{background:#cfc5b2;color:#fff}
 .g-row button:not(:disabled):active{transform:scale(.97);filter:brightness(.92)}
 @media(max-width:400px){.g-row{gap:8px}.g-row .ic{width:28px;font-size:24px}.g-row button{min-width:64px;padding:10px;font-size:14px}}
+/* ── mixing your own dish ── */
+.m-card{position:sticky;top:57px;z-index:1;background:#fff6df;border:1px solid rgba(42,32,24,.1);border-radius:16px;padding:2px 10px;margin:6px 0;box-shadow:0 4px 12px rgba(0,0,0,.07)}
+.m-card .g-row{border-top:0;min-height:52px}
+.m-quick{display:flex;gap:6px;margin:0 0 8px}
+.m-quick button{min-height:44px;padding:8px 14px;border-radius:999px;background:#ece5d6;color:#4a4238;font:700 13px system-ui,sans-serif;touch-action:manipulation}
+.m-quick button:disabled{opacity:.45}
+.m-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:7px}
+.m-tile{position:relative;display:flex}
+.m-tile .add{flex:1;min-width:0;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:8px 4px;border-radius:14px;background:#fff;color:#2a2018;border:2px solid rgba(42,32,24,.1);touch-action:manipulation}
+.m-tile .add b{font-size:26px;line-height:1.1}.m-tile .add span{font:650 12.5px/1.2 system-ui,sans-serif;overflow-wrap:anywhere}
+.m-tile .add small{font:500 11.5px system-ui,sans-serif;color:#7a6a58}
+.m-tile.in .add{background:#e3f0e4;border-color:#28624d}.m-tile.in .add small{color:#28624d;font-weight:700}
+.m-tile .add:disabled{opacity:1}
+.m-tile .less{position:absolute;right:0;top:0;width:44px;height:44px;padding:0;background:none;color:#fff;font:800 18px/1 system-ui,sans-serif;touch-action:manipulation}
+.m-tile .less::before{content:"";position:absolute;inset:6px 6px 10px 10px;border-radius:50%;background:#28624d;z-index:-1}
+.m-tile .less{z-index:0}
 /* ── talking with someone: their words in a bubble, your answers as big buttons ── */
 #g-panel.talk{max-height:56vh}
 .t-say{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
@@ -209,6 +225,12 @@ export type PathView = {
   next: { icon: string; name: string; cost: number } | null;
   chapters: { icon: string; title: string; blurb: string; state: "done" | "now" | "later";
     steps: { icon: string; name: string; cost: number; state: "own" | "next" | "open" | "locked"; note: string; unlocks: string[]; where: string; btn: string; ok: boolean; go: () => void }[] }[];
+};
+
+/** what the mixing panel shows: the dish it would make, and what can go in it */
+export type MixView = {
+  icon: string; name: string; sub: string; btn: string; ok: boolean; cook: () => void; all: () => void; clear: () => void;
+  items: { icon: string; name: string; have: number; n: number; add: () => void; less: () => void }[];
 };
 
 export type Action = { id: string; icon: string; label: string; hold?: boolean };
@@ -490,6 +512,36 @@ export class Hud {
       }
       p.appendChild(d);
     }
+    p.classList.add("on"); p.scrollTop = keep;
+  }
+  /**
+   * Mixing a dish (game/cook.ts): a card with what it will be and the Cook button, which stays in view, then a tile for
+   * each thing that can go in. A tap on a tile puts one more in; its − takes one out.
+   */
+  mix(title: string, tabs: { label: string; on: boolean; go: () => void }[], v: MixView) {
+    const p = this.el["g-panel"]!, keep = this.frame(title, tabs);
+    const btn = (cls: string, text: string, go: () => void, ok = true) => {
+      const b = document.createElement("button"); b.className = cls; b.textContent = text; b.disabled = !ok;
+      b.addEventListener("click", (e) => { e.stopPropagation(); go(); });
+      return b;
+    };
+    const card = document.createElement("div"); card.className = "m-card";
+    card.innerHTML = `<div class="g-row"><div class="ic">${v.icon}</div><div class="nm">${v.name}<small>${v.sub}</small></div></div>`;
+    card.firstElementChild!.appendChild(btn("", v.btn, v.cook, v.ok));
+    const quick = document.createElement("div"); quick.className = "m-quick";
+    quick.append(btn("", "One of everything", v.all, v.items.some((i) => i.n < 1)), btn("", "Clear", v.clear, v.items.some((i) => i.n > 0)));
+    const grid = document.createElement("div"); grid.className = "m-grid";
+    for (const i of v.items) {
+      const t = document.createElement("div"); t.className = `m-tile${i.n ? " in" : ""}`;
+      const add = btn("add", "", i.add, i.n < i.have);
+      add.innerHTML = `<b>${i.icon}</b><span>${i.name}</span><small>${i.n ? `${i.n} in · ` : ""}${i.have - i.n} left</small>`;
+      add.setAttribute("aria-label", `Add ${i.name}`);
+      t.appendChild(add);
+      if (i.n) { const less = btn("less", "−", i.less); less.setAttribute("aria-label", `Take out ${i.name}`); t.appendChild(less); }
+      grid.appendChild(t);
+    }
+    p.append(card, quick, grid);
+    if (!v.items.length) p.insertAdjacentHTML("beforeend", "<div class='g-row'>Nothing to cook yet. Fish, pick and harvest to fill your bag.</div>");
     p.classList.add("on"); p.scrollTop = keep;
   }
   /** a conversation: who is talking, what they say, and the answers you can tap (each one big enough for a thumb) */

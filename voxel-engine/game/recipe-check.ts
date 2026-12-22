@@ -3,16 +3,19 @@
  *  - every recipe's ingredients can be had: bought, caught, grown, picked or cooked from things that can;
  *  - no recipe needs its own output, or only things made later from it;
  *  - every food and every priced thing can be had (nothing sells that nobody can get);
+ *  - every food and ingredient cooks in the pot and the oven, alone and with any others (game/cook.ts): the dish's name
+ *    reads back to what went in, it fills you up and it sells for no less than its ingredients;
  *  - the hunger clock against the day: how long a full bar lasts, and how much food a day of play takes.
  *
  *   npm run recipes
  * Exit code 1 when something can't be had. Add a new source of items to SOURCES below when the game gains one.
  */
 import { RECIPES, FOOD } from "./items";
-import { SHOP, PRICES } from "./economy";
+import { SHOP, PRICES, priceOf } from "./economy";
 import { SPECIES } from "./catches";
 import { SEEDS } from "./kit";
 import { YARD } from "./yard";
+import { COOKABLE, canFill, cookMix, dishOf, dishName, fillOf, type Mix } from "./cook";
 import { SPOILED } from "./pantry";
 
 /** where things come from without a recipe, and how (the game's code is the source of truth: keep this in step) */
@@ -43,6 +46,35 @@ for (const r of RECIPES) {
 }
 for (const k of Object.keys(FOOD)) if (!have.has(k)) problems.push(`food "${k}" can't be had`);
 for (const k of Object.keys(PRICES)) if (!have.has(k)) problems.push(`"${k}" has a price but can't be had`);
+
+// anything cooks with anything: every single thing, pair and three, and many bigger mixes with several of each
+const NOT_FOOD = new Set(["Wood", "Compost", SPOILED, ...SEEDS.map((s) => s.item)]);
+for (const k of have.keys()) if (!NOT_FOOD.has(k) && !COOKABLE.includes(k)) problems.push(`"${k}" can't be cooked: give it a line in cook.ts WORDS (or in NOT_FOOD here)`);
+for (const k of COOKABLE) if (!canFill(k)) problems.push(`"${k}" has no filling value for a dish: cook.ts RAW_FILL`);
+let mixes = 0;
+const tryMix = (mix: Mix) => {
+  for (const at of ["pot", "oven"] as const) {
+    mixes++;
+    const what = `${Object.entries(mix).map(([k, n]) => `${n} ${k}`).join(" + ")} in the ${at}`, r = cookMix(mix, at);
+    if (!r) { problems.push(`${what}: makes nothing`); continue; }
+    const cost = Object.entries(mix).reduce((a, [k, n]) => a + (PRICES[k] ?? 0) * n, 0);
+    if (!RECIPES.some((x) => x.out === r.out)) {
+      const d = dishOf(r.out), same = d && d.at === at && Object.keys(d.parts).length === Object.keys(mix).length && Object.entries(mix).every(([k, n]) => d.parts[k] === n);
+      if (!same || dishName(d) !== r.out) problems.push(`${what}: "${r.out}" doesn't read back`);
+    }
+    if (!(fillOf(r.out) >= 1)) problems.push(`${what}: ${r.out} can't be eaten`);
+    if (priceOf(r.out) * r.n < cost) problems.push(`${what}: ${r.out} sells for ${priceOf(r.out)}, its ingredients for ${cost}`);
+  }
+};
+COOKABLE.forEach((a, i) => { tryMix({ [a]: 1 }); tryMix({ [a]: 3 }); COOKABLE.slice(i + 1).forEach((b, j) => { tryMix({ [a]: 1, [b]: 1 }); COOKABLE.slice(i + j + 2).forEach((c) => tryMix({ [a]: 1, [b]: 1, [c]: 1 })); }); });
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+for (let k = 0; k < 5000; k++) { const p = rnd(); const mix: Mix = {}; for (const c of COOKABLE) if (rnd() < p) mix[c] = 1 + Math.floor(rnd() * 12); if (Object.keys(mix).length) tryMix(mix); }
+tryMix(Object.fromEntries(COOKABLE.map((k) => [k, 1])));
+console.log(`${COOKABLE.length} foods and ingredients cook alone or together: ${mixes} mixes tried in the pot and the oven`);
+// cooking on from a dish adds to it
+const first = cookMix({ Apple: 2, Fish: 1 }, "pot")!, then = cookMix({ [first.out]: 2, Onion: 1 }, "oven")!;
+if (then.out !== dishName({ at: "oven", parts: { Fish: 2, Apple: 4, Onion: 1 } })) problems.push(`cooking on from ${first.out} made ${then.out}`);
+for (const k of have.keys()) if (dishOf(k)) problems.push(`"${k}" is read as a dish`);
 
 // the clock: game/game.ts — the bar runs 0..100 and empties in 15 minutes; a day is ~24 minutes (game/seasons.ts)
 const BAR_MIN = 15, DAY_MIN = 24;

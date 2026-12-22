@@ -6,6 +6,7 @@
  * for things (`Market.prices`, multipliers): the far islands pay well for preserves.
  */
 import type { Cargo } from "./boat";
+import { dishOf, worth } from "./cook";
 
 /** what one of each thing fetches at a home market (coins) */
 export const PRICES: Record<string, number> = {
@@ -28,8 +29,11 @@ export const CRATE_FILL = 8;
 /** a market stall on a quay: where it is and what its island pays (multipliers on PRICES; "preserved" for all jars) */
 export type Market = { x: number; z: number; yaw?: number; name: string; prices?: Record<string, number> };
 
+/** what one of a thing fetches at a home market: a dish of your own goes by what is in it (game/cook.ts); 0: nobody buys it */
+export const priceOf = (k: string) => { const d = dishOf(k); return d ? worth(d, (p) => PRICES[p] ?? 0) : (PRICES[k] ?? 0); };
+
 export const priceAt = (m: Market | null, k: string) => {
-  const base = PRICES[k]; if (!base) return 0;
+  const base = priceOf(k); if (!base) return 0;
   const mul = m?.prices?.[k] ?? (PRESERVED.has(k) ? m?.prices?.preserved : undefined) ?? 1;
   return Math.max(1, Math.round(base * mul));
 };
