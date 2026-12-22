@@ -18,7 +18,7 @@ import type { Input } from "../farm/player";
 import { smoothKinds, hex } from "../farm/farm-scene";
 import { ICONS, STATION_NAME, has, give, hotCompost, batch, type Recipe } from "./items";
 import { useOf, keepTip, buyBack, decorBack, EMPTY_BOXES } from "./things";
-import { cookMix, cookable, cooksAnything, dishOf, fillOf, iconOf, label, type Mix } from "./cook";
+import { cookMix, cookable, cooksAnything, dishOf, fillOf, iconOf, label, withKept, type Mix } from "./cook";
 import { Boat, SET_NAME, berthFor, sizeOf, type Berth, type BoatSpec, type Cargo, type Wind } from "./boat";
 import { sharedHelm, setSeaChart, seaChart, bearing, type Helm, type HelmAct, type HelmView } from "./helm";
 import { SECTIONS, options as wrightOptions, has as wrightHas, current as wrightNow, apply as wrightApply, NAMES, type WrightSection } from "./shipwright";
@@ -2081,8 +2081,9 @@ class CozyGame implements Game {
     const s = p.spot, busy = this.kitchen.jobs.find((j) => j.spot === s);
     const chips = (r: Recipe) => Object.entries(r.needs).map(([k, n]) => `<span class="${(bag[k] ?? 0) >= n ? "" : "no"}">${this.h.icons[k] ?? ""} ${k} ${Math.floor(bag[k] ?? 0)}/${n}</span>`).join("");
     if (s.at === "compost") { this.heapPanel(s, busy, chips); return; }
-    const rows = this.kitchen.recipes(s.at).map((r) => ({
-      icon: ICONS[r.out] ?? "", name: r.out + (busy?.r === r ? ` · ${Math.ceil(r.secs - busy.t)}s` : ""), sub: chips(r),
+    // (jars and dried food go in for whatever fresh is short)
+    const rows = this.kitchen.recipes(s.at).map((r0) => withKept(r0, bag)).map((r) => ({
+      icon: ICONS[r.out] ?? "", name: r.out + (busy?.r.out === r.out ? ` · ${Math.ceil(r.secs - busy.t)}s` : ""), sub: chips(r),
       btn: STATION_VERB[s.at], ok: !busy && has(bag, r.needs),
       go: () => { this.startCooking(r, s); this.refreshPanel(); },
     }));

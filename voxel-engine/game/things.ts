@@ -7,7 +7,7 @@ import { SEAFOOD, priceOf } from "./economy";
 import { SEEDS } from "./kit";
 import { SPOILED } from "./pantry";
 import { YARD, yardOf } from "./yard";
-import { cookable, dishOf } from "./cook";
+import { IN_DISH, cookable, dishOf, standsFor } from "./cook";
 import { isParcel } from "./parcels";
 import type { DecorItem } from "./decor";
 
@@ -31,6 +31,7 @@ export function useOf(k: string) {
   if (SEEDS.some((s) => s.item === k)) return "Plant it with the 🌱 trowel";
   if (YARD.some((y) => y.item === k)) return "Put it out at home in 🔨 Build";
   if (SEAFOOD.includes(k)) return "Cook it";
+  if (IN_DISH[k]) { const f = standsFor(k); return `More filling in a dish${f ? `: use it for ${f === "Fish" || f === "Basil" ? f.toLowerCase() : f === "Tomato" ? "tomatoes" : "onions"} in recipes` : ""}`; }
   return cookable(k) && !dishOf(k) ? "Good in a dish" : "";
 }
 

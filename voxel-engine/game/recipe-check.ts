@@ -5,6 +5,7 @@
  *  - every food and every priced thing can be had (nothing sells that nobody can get);
  *  - every food and ingredient cooks in the pot and the oven, alone and with any others (game/cook.ts): the dish's name
  *    reads back to what went in, it fills you up and it sells for no less than its ingredients;
+ *  - preserved food can be eaten, fills more in a dish, and stands in for fresh food in the recipes;
  *  - what the islands pay (game/demand.ts), over a whole year: nothing from a shop sells back for more than it cost, every
  *    good sells everywhere, every island has things it pays more and less for;
  *  - the delivery jobs (game/jobs.ts), over a whole year: what they ask for can be had, they pay more than the stall, and
@@ -15,11 +16,11 @@
  * Exit code 1 when something can't be had. Add a new source of items to SOURCES below when the game gains one.
  */
 import { RECIPES, FOOD } from "./items";
-import { SHOP, PRICES, priceOf } from "./economy";
+import { SHOP, PRICES, PRESERVED, priceOf } from "./economy";
 import { SPECIES } from "./catches";
 import { SEEDS } from "./kit";
 import { YARD } from "./yard";
-import { COOKABLE, canFill, cookMix, dishOf, dishName, fillOf, type Mix } from "./cook";
+import { COOKABLE, IN_DISH, STANDS_IN, canFill, cookMix, cooksAnything, withKept, dishOf, dishName, fillOf, type Mix } from "./cook";
 import { KEEPS, SPOILED } from "./pantry";
 import { useOf, buyBack } from "./things";
 import { GIFTS } from "./flock";
@@ -90,6 +91,32 @@ console.log(`${COOKABLE.length} foods and ingredients cook alone or together: ${
 const first = cookMix({ Apple: 2, Fish: 1 }, "pot")!, then = cookMix({ [first.out]: 2, Onion: 1 }, "oven")!;
 if (then.out !== dishName({ at: "oven", parts: { Fish: 2, Apple: 4, Onion: 1 } })) problems.push(`cooking on from ${first.out} made ${then.out}`);
 for (const k of have.keys()) if (dishOf(k)) problems.push(`"${k}" is read as a dish`);
+
+// preserved food: eaten as it is it fills you, but less than in any dish; and every recipe that takes it in place of fresh
+// food is worth making (more filling than eating what went in)
+for (const k of PRESERVED) if (k !== "Olive oil" && k !== "Wine") { // (those two are for cooking with)
+  if (!FOOD[k]) problems.push(`preserved "${k}" can't be eaten`);
+  if (!((IN_DISH[k] ?? 0) > FOOD[k]!)) problems.push(`preserved "${k}" is no more filling in a dish: cook.ts IN_DISH`);
+  for (const at of ["pot", "oven"] as const) if (!(fillOf(cookMix({ [k]: 1 }, at)!.out) > fillOf(k))) problems.push(`"${k}" cooked in the ${at} fills no more than eaten as it is`);
+}
+let swaps = 0;
+for (const r of RECIPES) if (cooksAnything(r.at) && !r.fresh) {
+  let bags: Mix[] = [{}];
+  for (const [k, n] of Object.entries(r.needs)) {
+    const ways: Mix[] = [{ [k]: n }, ...(STANDS_IN[k] ?? []).flatMap((s) => Array.from({ length: n }, (_, f): Mix => ({ ...(f ? { [k]: f } : {}), [s.item]: 9 })))];
+    bags = bags.flatMap((b) => ways.map((w) => ({ ...b, ...w })));
+  }
+  for (const bag of bags) {
+    const { needs } = withKept(r, bag), what = `${r.out} from ${JSON.stringify(needs)}`; swaps++;
+    if (Object.entries(needs).some(([k, n]) => !(n >= 1) || (bag[k] ?? 0) < n)) problems.push(`${what}: more than the bag has (${JSON.stringify(bag)})`);
+    for (const [k, n] of Object.entries(r.needs)) if ((needs[k] ?? 0) + (STANDS_IN[k] ?? []).reduce((a, s) => a + (needs[s.item] ?? 0) * s.n, 0) < n) problems.push(`${what}: short of ${k}`);
+    const raw = Object.entries(needs).reduce((a, [k, n]) => a + fillOf(k) * n, 0);
+    if (needs !== r.needs && fillOf(r.out) <= raw) problems.push(`${what}: fills ${fillOf(r.out)}, eating what goes in ${raw}`);
+    const mix = cookMix(needs, r.at as "pot" | "oven");
+    if (mix && fillOf(mix.out) < fillOf(r.out)) problems.push(`${what}: mixed by hand it fills less (${fillOf(mix.out)})`);
+  }
+}
+console.log(`preserved food stands in for fresh: ${swaps} ways to make the pot and oven recipes`);
 
 // nothing you can hold is a dead end: it can be eaten, or the bag says what it is for; a market takes it (but for what
 // went off: that is the compost heap's); and all food that goes off can be put in a crate or a barrel to keep longer
