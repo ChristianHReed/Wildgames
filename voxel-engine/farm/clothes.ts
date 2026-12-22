@@ -8,6 +8,9 @@ import { SKINS, bodyOf, wearOf, type Body, type Look, type Weather } from "./loo
 
 const WHITE: RGB = hx("#f2eee4"), BRASS: RGB = hx("#c9a045"), LEATHER: RGB = hx("#54331e");
 const KNIT: RGB = hx("#2b3b5e"), OIL: RGB = hx("#edb826"), OIL_D: RGB = hx("#c9941a");
+const MADDER: RGB = hx("#a8322a"), GOLD: RGB = hx("#d9a640");
+/** the thick jumpers, whose rib hangs over the waist */
+const knit = (k: string) => k === "jumper" || k === "snowknit";
 const SIDES = 16, NAVEL = 2.6;
 
 // ───────────────────────── the torso's surface ─────────────────────────
@@ -54,6 +57,10 @@ function sleeveOf(L: Look): { len: "none" | "short" | "rolled" | "long" | "puff"
     case "check": return { len: "long", k, cuff: d, check: d };
     case "peacoat": return { len: "long", k, cuff: d, fat: 0.009 };
     case "blouse": return { len: "puff", k: WHITE, cuff: k };
+    case "snowknit": return { len: "long", k, cuff: WHITE, fat: 0.007 };
+    case "smock": return { len: "puff", k, cuff: MADDER };
+    case "wavetop": return { len: "short", k: WHITE, cuff: k };
+    case "tunic": return { len: "short", k, cuff: GOLD };
   }
 }
 export function chestModel(L: Look, w: Weather): Float32Array {
@@ -135,6 +142,33 @@ export function chestModel(L: Look, w: Weather): Float32Array {
       for (const x of [-0.07, 0, 0.07]) for (let y = 0.02; y < 0.38; y += 0.06) { t.line([[x - 0.016, y + 0.024], [x, y], [x + 0.016, y + 0.024]], 0.0075, shade(k, 0.86)); }
       out.add(t); roll(shade(k, 0.88)); break;
     }
+    case "snowknit": { // a white yoke of stars and peaks round the shoulders, a row of diamonds under it
+      const t = torso(B, (r) => (r === 6 || r === 8 ? WHITE : r === 7 ? k : k), 0.009, -0.05, [0.03, 0.09, 0.16, 0.225, 0.262, 0.276, 0.36, 0.376, 0.418]); t.slice((p) => p[1] - 0.0); t.colour((c) => (c[1] < 0 ? WHITE : null));
+      for (const back of [false, true]) {
+        for (let i = -2; i <= 2; i++) { const x = i * 0.052, y = 0.318; t.line([[x - 0.017, y], [x + 0.017, y]], 0.006, k, back); t.line([[x - 0.009, y - 0.016], [x + 0.009, y + 0.016]], 0.006, k, back); t.line([[x + 0.009, y - 0.016], [x - 0.009, y + 0.016]], 0.006, k, back); }
+        for (let i = -3; i <= 3; i++) { const x = i * 0.042, y = 0.19; t.front([[x - 0.012, y], [x, y - 0.018], [x + 0.012, y], [x, y + 0.018]], i & 1 ? MADDER : WHITE, back); }
+      }
+      out.add(t); roll(WHITE); break;
+    }
+    case "smock": { // gathered linen: an embroidered yoke, a slit at the neck, flowers down the front
+      const t = torso(B, k); t.front(VEE(0.028, 0.37), skin);
+      for (const back of [false, true]) { t.front([[-0.13, 0.31], [0.13, 0.31], [0.13, 0.32], [-0.13, 0.32]], MADDER, back); for (let i = -3; i <= 3; i++) if (back || i) { const x = i * 0.037; t.front([[x - 0.011, 0.342], [x, 0.329], [x + 0.011, 0.342], [x, 0.355]], i & 1 ? GOLD : MADDER, back); } }
+      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) t.line([[s * (0.03 + i * 0.024), 0.0], [s * (0.03 + i * 0.024), 0.29]], 0.0035, shade(k, 0.88));
+      for (const y of [0.06, 0.15, 0.24]) { const z = frontAt(B, 0, y); for (const [x, q] of [[0.011, 0], [-0.011, 0], [0, 0.011], [0, -0.011]] as const) out.add(ball([x, y + q, z - 0.001], 0.007, 0.007, 0.004, MADDER, 5, 3)); out.add(ball([0, y, z - 0.003], 0.0055, 0.0055, 0.004, GOLD, 5, 3)); }
+      out.add(t); collar(shade(k, 0.94), 0.04, 0.016); break;
+    }
+    case "wavetop": { // white linen: a running wave between two lines, a blue edge at the neck
+      const t = torso(B, (r) => (r === 4 || r === 6 ? k : WHITE), 0, -0.03, [0.03, 0.09, 0.15, 0.2, 0.21, 0.268, 0.278, 0.34, 0.385, 0.418]); crew(t, k);
+      for (const back of [false, true]) for (let i = -3; i <= 3; i++) { const x = i * 0.044; t.line([[x - 0.02, 0.223], [x - 0.004, 0.25], [x + 0.012, 0.248], [x + 0.012, 0.233]], 0.007, k, back); }
+      out.add(t); break;
+    }
+    case "tunic": { // two gold bands from shoulder to hem, a broad gold collar set with stones
+      const t = torso(B, k, 0.002);
+      t.front([[-0.092, 0.43], [-0.062, 0.352], [0, 0.332], [0.062, 0.352], [0.092, 0.43], [0.11, 0.5], [-0.11, 0.5]], GOLD); t.front([[-0.05, 0.446], [-0.025, 0.42], [0.025, 0.42], [0.05, 0.446], [0.07, 0.49], [-0.07, 0.49]], skin);
+      for (const back of [false, true]) for (const s of [-1, 1]) { t.front([[s * 0.075, -0.05], [s * 0.095, -0.05], [s * 0.095, back ? 0.42 : 0.36], [s * 0.075, back ? 0.42 : 0.345]], GOLD, back); }
+      out.add(t); for (const [x, y, c] of [[-0.05, 0.383, "#3f9aa0"], [0, 0.366, "#a8322a"], [0.05, 0.383, "#3f9aa0"]] as const) button(x, y, hx(c), 0.0095, 0.004);
+      break;
+    }
     case "tee": { const t = torso(B, k); crew(t, d); t.front([[0.045, 0.27], [0.105, 0.27], [0.105, 0.335], [0.045, 0.335]], shade(k, 0.88)); out.add(t); break; }
     case "peacoat": {
       const t = torso(B, k, 0.014, -0.045); t.front(VEE(0.07, 0.31), hx("#e6dcc6")); t.front(VEE(0.028, 0.41), skin);
@@ -150,7 +184,7 @@ export function chestModel(L: Look, w: Weather): Float32Array {
   }
   function roll(c: RGB) { const n = B.neck; out.add(loft([ring(14, 0.44, n + 0.01, n + 0.012, n + 0.018), ring(14, 0.445, n + 0.026, n + 0.028, n + 0.034), ring(14, 0.468, n + 0.029, n + 0.03, n + 0.036), ring(14, 0.492, n + 0.02, n + 0.021, n + 0.027), ring(14, 0.494, n + 0.006, n + 0.007, n + 0.011)], c)); }
   { const n = B.neck; out.add(loft([ring(12, 0.43, n * 1.08, n * 1.05, n * 1.1), ring(12, 0.475, n, n * 0.98, n * 1.02), ring(12, 0.525, n * 0.97, n * 0.94, n)], shade(skin, 0.96))); }
-  if (!w.oilskin) out.add(neckwear(L, B, W.neck, W.neckRgb, over ? 0.018 : W.top.kind === "peacoat" ? 0.02 : W.top.kind === "jumper" ? 0.02 : 0));
+  if (!w.oilskin) out.add(neckwear(L, B, W.neck, W.neckRgb, over ? 0.018 : W.top.kind === "peacoat" ? 0.02 : knit(W.top.kind) ? 0.02 : 0));
   return out.mesh();
 }
 /** round the neck: a knotted neckerchief, a woolly scarf, a string of beads */
@@ -237,10 +271,10 @@ export function hipsModel(L: Look, w: Weather): Float32Array {
   if (coat) { // the coat's skirt over the hips
     const cd = shade(coat, 0.78), c = loft([R(-0.12, 0.9, 0.02), R(-0.165, 1.1, 0.012), R(-0.165, 1.12, 0.022), R(-0.06, 1.09, 0.02), R(0.03, 1.02, 0.016), R(0.075, 0.96, 0.012)], (r) => (r < 2 ? cd : coat));
     c.front([[-0.004, -0.2], [0.004, -0.2], [0.004, 0.1], [-0.004, 0.1]], cd); for (const s of [-1, 1]) c.front([[s * 0.06, -0.04], [s * 0.13, -0.04], [s * 0.13, -0.058], [s * 0.06, -0.058]], cd); out.add(c);
-  } else if (w.jumper || W.top.kind === "jumper") { /* the jumper's rib hangs over the waist */ }
+  } else if (w.jumper || knit(W.top.kind)) { /* the jumper's rib hangs over the waist */ }
   else if (W.top.kind === "dungarees" && !sk) for (const s of [-1, 1]) out.add(ball([s * hw * 1.04, 0.035, 0], 0.006, 0.011, 0.011, BRASS, 6, 3));
   else if (sk) out.add(loft([R(0.026, 1.03, 0.004), R(0.028, 1.03, 0.012), R(0.07, 1.0, 0.011), R(0.072, 0.98, 0.004)], sk.sash ?? sk.apron ?? shade(k, 0.72)));
-  else belt(W.top.kind === "captain" ? hx("#2a2622") : LEATHER, BRASS);
+  else belt(W.top.kind === "captain" ? hx("#2a2622") : W.top.kind === "tunic" ? GOLD : LEATHER, W.top.kind === "tunic" ? hx("#3f9aa0") : BRASS);
   const m = out.mesh(); if (cloth) CLOTH.set(m, cloth);
   return m;
 }
@@ -273,23 +307,29 @@ export function seated(hips: Float32Array, pitch: number): Float32Array {
 const SKIRTS: Partial<Record<string, { len: number; flare: number; pleat?: boolean; hem?: RGB; apron?: RGB; dots?: RGB; sash?: RGB; check?: RGB }>> = {
   skirt: { len: 0.4, flare: 0.1 }, dots: { len: 0.44, flare: 0.11, hem: WHITE, dots: WHITE, sash: WHITE }, apron: { len: 0.5, flare: 0.09, apron: hx("#f1ead8") },
   pleats: { len: 0.36, flare: 0.1, pleat: true }, ruffle: { len: 0.52, flare: 0.14, hem: hx("#d9902f"), check: hx("#f2eee4") },
+  plaid: { len: 0.46, flare: 0.1, pleat: true, hem: hx("#7a2f2a"), check: hx("#d9a640") }, wave: { len: 0.54, flare: 0.13, hem: hx("#2f6ea5"), check: hx("#2f6ea5"), sash: hx("#2f6ea5") },
 };
 
 // ───────────────────────── legs and feet ─────────────────────────
+const WOOL: RGB = hx("#8f979c");
 export function thighModel(L: Look): Float32Array {
   const g = bodyOf(L).leg, { legs } = wearOf(L), skin = SKINS[L.skin]!.rgb, bare = !!SKIRTS[legs.kind] || legs.kind === "shorts", out = new Low(), k = bare ? skin : legs.rgb, f = bare ? 0.95 : 1;
-  out.add(limb([[0.045, 0.04 * g], [0.03, 0.07 * g], [0, 0.092 * g * f], [-0.07, 0.097 * g * f], [-0.18, 0.087 * g * f], [-0.32, 0.071 * g * f], [-0.41, 0.066 * g * f], [-0.44, 0.056 * g], [-0.462, 0.028 * g]], k));
+  out.add(limb([[0.045, 0.04 * g], [0.03, 0.07 * g], [0, 0.092 * g * f], [-0.07, 0.097 * g * f], [-0.18, 0.087 * g * f], [-0.32, 0.071 * g * f], [-0.41, 0.066 * g * f], [-0.44, 0.056 * g], [-0.462, 0.028 * g]], legs.kind === "striped" ? (r) => (r & 1 ? WOOL : k) : k));
+  if (legs.kind === "sirwal") out.add(limb([[0.05, 0.05 * g], [0.03, 0.085 * g], [0, 0.104 * g], [-0.1, 0.116 * g], [-0.24, 0.112 * g], [-0.38, 0.1 * g], [-0.44, 0.09 * g], [-0.462, 0.05 * g]], k));
   if (legs.kind === "shorts") out.add(limb([[0.05, 0.05 * g], [0.03, 0.08 * g], [0, 0.094 * g], [-0.07, 0.0985 * g], [-0.27, 0.0935 * g], [-0.305, 0.0945 * g], [-0.307, 0.084 * g]], (r) => (r >= 4 ? shade(legs.rgb, 0.85) : legs.rgb)));
   return out.mesh();
 }
 export function shinModel(L: Look): Float32Array {
   const B = bodyOf(L), g = B.leg, { legs, shoes } = wearOf(L), skin = SKINS[L.skin]!.rgb, out = new Low(), s = shoes.rgb, sole = shade(s, 0.62);
-  const long = legs.kind === "long", rolled = legs.kind === "rolled", k = legs.rgb;
+  const long = legs.kind === "long" || legs.kind === "striped", band = legs.kind === "striped", rolled = legs.kind === "rolled", k = legs.rgb;
   // the leg: a calf swelling behind, a narrow ankle (left out where a trouser leg hides it)
   if (!long || shoes.kind === "sandal" || shoes.kind === "bare" || shoes.kind === "shoe" || shoes.kind === "clog") out.add(limb([[long || rolled ? 0.038 : 0.045, 0.03 * g], [0.02, 0.055 * g], [0, 0.0625 * g], [-0.08, 0.0605 * g, 0.006], [-0.15, 0.059 * g, 0.009], [-0.27, 0.046 * g, 0.004], [-0.37, 0.0375 * g], [-0.45, 0.0385 * g]], skin));
   const tuck = shoes.kind === "boot" ? -0.29 : shoes.kind === "welly" ? -0.18 : 0; // (trouser legs go into boots)
-  if (long) out.add(limb([[0.045, 0.034 * g], [0.025, 0.06 * g], [0, 0.068 * g], [-0.15, 0.066 * g, 0.003], ...(tuck ? [[tuck, 0.0635 * g, 0.003]] : [[-0.3, 0.062 * g, 0.002], [-0.415, 0.0655 * g, -0.002], [-0.417, 0.054 * g, -0.002]]) as [number, number, number][]], k));
+  if (band && !tuck) out.add(limb([[0.045, 0.034 * g], [0.025, 0.06 * g], [0, 0.068 * g], [-0.07, 0.067 * g, 0.001], [-0.15, 0.066 * g, 0.003], [-0.23, 0.064 * g, 0.003], [-0.3, 0.062 * g, 0.002], [-0.415, 0.0655 * g, -0.002], [-0.417, 0.054 * g, -0.002]], (r) => (r & 1 ? WOOL : k)));
+  else if (band) out.add(limb([[0.045, 0.034 * g], [0.025, 0.06 * g], [0, 0.068 * g], [-0.07, 0.067 * g, 0.001], [-0.12, 0.0665 * g, 0.002], [-0.17, 0.0655 * g, 0.003], ...(tuck < -0.2 ? [[tuck, 0.0635 * g, 0.003]] : []) as [number, number, number][]], (r) => (r & 1 ? WOOL : k)));
+  else if (long) out.add(limb([[0.045, 0.034 * g], [0.025, 0.06 * g], [0, 0.068 * g], [-0.15, 0.066 * g, 0.003], ...(tuck ? [[tuck, 0.0635 * g, 0.003]] : [[-0.3, 0.062 * g, 0.002], [-0.415, 0.0655 * g, -0.002], [-0.417, 0.054 * g, -0.002]]) as [number, number, number][]], k));
   if (rolled) out.add(limb([[0.045, 0.034 * g], [0.025, 0.06 * g], [0, 0.069 * g], [-0.17, 0.0705 * g, 0.004], [-0.173, 0.078 * g, 0.004], [-0.226, 0.077 * g, 0.004], [-0.228, 0.066 * g, 0.004]], (r) => (r >= 3 ? shade(k, 1.18) : k)));
+  if (legs.kind === "sirwal") out.add(limb([[0.05, 0.06 * g], [0.03, 0.09 * g], [-0.03, 0.098 * g], [-0.12, 0.099 * g, 0.004], [-0.2, 0.09 * g, 0.004], [-0.236, 0.074 * g, 0.004], [-0.24, 0.078 * g, 0.004], [-0.266, 0.077 * g, 0.004], [-0.268, 0.062 * g, 0.004]], (r) => (r >= 5 ? GOLD : k)));
   /** a foot from heel to toe: [z, half width, top height] slices over a flat sole */
   const Y = -0.482, foot = (rows: [number, number, number][], c: RGB, y0 = Y): Low => loft(rows.map(([z, x, y]) => ([[-0.86, 0], [-1, 0.35], [-0.84, 0.74], [-0.42, 1], [0.42, 1], [0.84, 0.74], [1, 0.35], [0.86, 0]] as V2[]).map(([u, v]) => [u * x, lerp(y0, y, v), z] as V3)), c);
   const slab = (o: number, c: RGB, h = 0.018) => { const p: V2[] = [[0.052, 0.02], [0.05, 0.04], [0.0, 0.048], [-0.07, 0.046], [-0.13, 0.05], [-0.162, 0.036], [-0.172, 0.014]], r = (y: number): V3[] => [...p.map(([z, x]) => [x + o, y, z + (z > 0 ? o : -o)] as V3), ...[...p].reverse().map(([z, x]) => [-x - o, y, z + (z > 0 ? o : -o)] as V3)]; return loft([r(Y - 0.006), r(Y - 0.006 + h)], c); };

@@ -157,8 +157,8 @@ export function when(at: number) {
 // ── visiting a friend's island online (farm/online.ts) ──
 /** your own game, put by while you play in a friend's world; and the mark that you are away */
 const OWN = "wild-island-own";
-/** kept as yours while visiting: your look and your seats at this screen (not the host's) */
-const MINE = ["cozy-island-look-1", "cozy-coop-1"];
+/** kept as yours while visiting: your look, your clothes and your seats at this screen (not the host's) */
+const MINE = ["cozy-island-look-1", "cozy-island-wardrobe-1", "cozy-coop-1"];
 /** you are on a friend's island now (this page joined one): guests don't save, buy land or age the household's food */
 export const visit = { on: false };
 

@@ -10,7 +10,7 @@
 import { Character } from "./character";
 import {
   OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
-  randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, type Look, type RGB, type Sex, type Age,
+  randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, hasGarment, type Garment, type IsleOf, type Look, type RGB, type Sex, type Age,
 } from "./looks";
 
 const CSS = `
@@ -48,6 +48,7 @@ const CSS = `
 #cc .sw.long{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:4px 19px 6px;touch-action:pan-x;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #cc .sw.long::-webkit-scrollbar{display:none}
 #cc .sw button{flex:none}
+#cc .tile.locked canvas{opacity:.45}
 #cc .note{margin:6px 0 0;font-size:13px;opacity:.75}
 #cc .sw button{width:36px;height:36px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #d8c6ae;padding:0}
 #cc .sw button.on{box-shadow:0 0 0 3px #e8763e}
@@ -75,7 +76,8 @@ const same = (a: RGB | undefined, b: RGB) => !!a && a.every((v, i) => Math.abs(v
 /** where a tile's picture is taken from: the height it looks at, how far away, and from how far round */
 type Shot = { y: number; d: number; yaw: number };
 const HEAD: Shot = { y: 1.6, d: 1.12, yaw: 0.45 }, FACE: Shot = { y: 1.585, d: 0.8, yaw: 0.2 }, SIDE: Shot = { y: 1.55, d: 1.2, yaw: 0.75 }, FULL: Shot = { y: 0.9, d: 4, yaw: 0.35 }, CHEST: Shot = { y: 1.24, d: 1.75, yaw: 0.35 }, LEGS_AT: Shot = { y: 0.6, d: 2.3, yaw: 0.35 }, FEET: Shot = { y: 0.13, d: 1.15, yaw: 0.8 };
-type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look> };
+type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look>; /** the island's own pieces it needs (looks.ts SPECIALS), and which island sells them */ needs?: Garment[]; isle?: IsleOf };
+const SOLD: Record<IsleOf, string> = { porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
 type Group =
   | { title: string; tiles: Tile[]; shot: Shot }
   | { title: string; colours: { name: string; rgb: RGB | null }[]; on: (L: Look, i: number) => boolean; pick: (i: number) => Partial<Look> };
@@ -91,7 +93,7 @@ const outfit = (i: number): Partial<Look> => ({ kit: i, hat: OUTFITS[i]!.hat !==
 const ownPieces = (L: Look) => !!(L.topKind || L.legKind || L.shoe || L.top || L.legs);
 const TABS: Tab[] = [
   { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
-  { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i) })) }] },
+  { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i), isle: o.isle, needs: o.isle ? [o.hat, o.top, o.legs] : undefined })) }] },
   { id: "hair", label: "💇 Hair", view: "face", bare: true, groups: [hairColour, { title: "Style", shot: HEAD, tiles: list("hair", HAIRS, HAIR_ORDER) }] },
   { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.56, d: 0.95 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, hairColour] },
   { id: "face", label: "👁️ Face", view: "face", groups: [
@@ -100,9 +102,9 @@ const TABS: Tab[] = [
       { name: "Lashes", on: (L) => L.lashes ?? L.sex === "f", to: { lashes: true } }, { name: "No lashes", on: (L) => !(L.lashes ?? L.sex === "f"), to: { lashes: false } },
       { name: "Rosy", on: (L) => L.blush, to: { blush: true } }, { name: "Not rosy", on: (L) => !L.blush, to: { blush: false } }] },
     { title: "Brows", shot: FACE, tiles: list("brows", BROWS, [4, 0, 1, 2, 3]) }, { title: "Nose", shot: { ...FACE, yaw: 0.75 }, tiles: list("nose", NOSES) }, { title: "Lips", shot: FACE, tiles: list("lips", LIPS.map((l) => l.name)) }] },
-  { id: "hat", label: "👒 Hats", view: "face", groups: [dyes("hatRgb"), { title: "Hat", shot: { y: 1.6, d: 1.5, yaw: 0.45 }, tiles: HATS.map((h) => ({ name: h.name, on: (L) => wearOf(L).hat === h.kind, to: h.kind === "none" ? { hat: false } : { hat: true, hatKind: h.kind, hatRgb: undefined } })) }] },
-  { id: "top", label: "👕 Tops", view: "body", groups: [dyes("top"), { title: "Top", shot: CHEST, tiles: TOPS.map((t) => ({ name: t.name, on: (L) => wearOf(L).top.kind === t.kind, to: { topKind: t.kind, top: undefined } })) }] },
-  { id: "legs", label: "👖 Bottoms", view: "body", groups: [dyes("legs"), { title: "Trousers and skirts", shot: LEGS_AT, tiles: LEGS.map((t) => ({ name: t.name, on: (L) => wearOf(L).legs.kind === t.kind, to: { legKind: t.kind, legs: undefined } })) }] },
+  { id: "hat", label: "👒 Hats", view: "face", groups: [dyes("hatRgb"), { title: "Hat", shot: { y: 1.6, d: 1.5, yaw: 0.45 }, tiles: HATS.map((h) => ({ name: h.name, on: (L) => wearOf(L).hat === h.kind, to: h.kind === "none" ? { hat: false } : { hat: true, hatKind: h.kind, hatRgb: undefined }, isle: h.isle, needs: [h.kind] })) }] },
+  { id: "top", label: "👕 Tops", view: "body", groups: [dyes("top"), { title: "Top", shot: CHEST, tiles: TOPS.map((t) => ({ name: t.name, on: (L) => wearOf(L).top.kind === t.kind, to: { topKind: t.kind, top: undefined }, isle: t.isle, needs: [t.kind] })) }] },
+  { id: "legs", label: "👖 Bottoms", view: "body", groups: [dyes("legs"), { title: "Trousers and skirts", shot: LEGS_AT, tiles: LEGS.map((t) => ({ name: t.name, on: (L) => wearOf(L).legs.kind === t.kind, to: { legKind: t.kind, legs: undefined }, isle: t.isle, needs: [t.kind] })) }] },
   { id: "shoes", label: "🥾 Shoes", view: "body", groups: [dyes("shoeRgb"), { title: "Shoes", shot: FEET, tiles: SHOES.map((t) => ({ name: t.name, on: (L) => wearOf(L).shoes.kind === t.kind, to: { shoe: t.kind, shoeRgb: undefined } })) }] },
   { id: "extras", label: "👓 Extras", view: "face", groups: [
     { title: "Glasses", shot: FACE, tiles: list("glasses", GLASSES) }, { title: "Earrings", shot: SIDE, tiles: list("earrings", EARRINGS) },
@@ -165,7 +167,13 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
         const box = document.createElement("div"); box.className = "tiles" in g ? "grid" : g.colours.length > 10 ? "sw long" : "sw"; opts.appendChild(box);
         if ("tiles" in g) for (const t of g.tiles) {
           const b = document.createElement("button"), c = document.createElement("canvas"), n = document.createElement("span"); b.className = "tile"; c.width = c.height = PIC; n.textContent = t.name; b.append(c, n); box.appendChild(b);
-          b.addEventListener("click", () => choose(t.to));
+          const locked = !!t.isle && !(t.needs ?? []).every(hasGarment);
+          if (locked) { b.classList.add("locked"); n.textContent = SOLD[t.isle!]!.startsWith(t.name) ? `🔒 ${t.name}` : `${t.name} · 🔒 ${SOLD[t.isle!]}`; }
+          b.addEventListener("click", () => {
+            if (!locked) { choose(t.to); return; }
+            const p = opts.querySelector<HTMLElement>(".sold") ?? opts.insertBefore(Object.assign(document.createElement("p"), { className: "note sold" }), opts.firstChild);
+            p.textContent = t.needs!.length > 1 ? `🔒 ${t.name}'s hat, top and bottoms are sold only at the market in ${SOLD[t.isle!]}.` : `🔒 The ${t.name.toLowerCase()} is sold only at the market in ${SOLD[t.isle!]}.`; opts.scrollTop = 0;
+          });
           marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to }), g.shot); });
         } else g.colours.forEach((c, i) => {
           const b = document.createElement("button"); b.title = c.name; b.setAttribute("aria-label", c.name); if (c.rgb) b.style.background = rgbCss(c.rgb); else b.className = "own"; box.appendChild(b);
