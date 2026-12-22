@@ -474,7 +474,7 @@ function smackFit(t: Tris, f: HullForm, solids: Solid[], b: Built) {
   ribs(t, f, -0.3, 1.7, 0.5, F, f.sheer - 0.06);
   planks(t, f, F, -3.9, 2.0, [], [C.deck, C.deckB], 0.04);
   for (let i = 0; i < 16; i++) { // (the ceiling under the boards, out to the planking: no bare bottom shows past their ends)
-    const a = -4.0 + (6.1 * i) / 16, c = a + 6.1 / 16, y = F - 0.045, p = side(a, y) + 0.02, q = side(c, y) + 0.02;
+    const a = -4.0 + (6.1 * i) / 16, c = a + 6.1 / 16, y = F - 0.012, p = side(a, F) + 0.05, q = side(c, F) + 0.05;
     t.quad([a, y, -p], [c, y, -q], [c, y, q], [a, y, p], C.insideD);
   }
   // the foredeck, and the bulkhead under it
@@ -499,9 +499,9 @@ function smackFit(t: Tris, f: HullForm, solids: Solid[], b: Built) {
     // an awning rolled half down between the posts
     t.quad([houseF + 0.08, K.y - 0.04, sg * (K.w - 0.11)], [-1.42, K.y - 0.04, sg * (K.w - 0.11)], [-1.5, 1.42, sg * (K.w + 0.02)], [houseF + 0.14, 1.36, sg * (K.w + 0.02)], C.awning);
   }
-  // the bulkhead at the house's front, with a doorway in the middle
-  for (const sg of [-1, 1]) { const w = side(houseF, 0.9); for (let i = 0; i < 3; i++) { const p = 0.42 + ((w - 0.42) * i) / 3, q = 0.42 + ((w - 0.42) * (i + 1)) / 3; t.box(houseF - 0.05, foot(houseF, q), Math.min(sg * p, sg * q) + 0.004, houseF, eave, Math.max(sg * p, sg * q) - 0.004, i % 2 ? C.board : C.boardB); }
-    solids.push({ x0: houseF - 0.08, y0: F - 0.1, z0: sg > 0 ? 0.42 : -1.4, x1: houseF + 0.03, y1: eave, z1: sg > 0 ? 1.4 : -0.42 }); }
+  // the bulkhead at the house's front, with a wide doorway in the middle (the helmsman looks out through it)
+  for (const sg of [-1, 1]) { const w = side(houseF, 0.9); for (let i = 0; i < 2; i++) { const p = 0.78 + ((w - 0.78) * i) / 2, q = 0.78 + ((w - 0.78) * (i + 1)) / 2; t.box(houseF - 0.05, foot(houseF, q), Math.min(sg * p, sg * q) + 0.004, houseF, eave, Math.max(sg * p, sg * q) - 0.004, i % 2 ? C.board : C.boardB); }
+    solids.push({ x0: houseF - 0.08, y0: F - 0.1, z0: sg > 0 ? 0.78 : -1.4, x1: houseF + 0.03, y1: eave, z1: sg > 0 ? 1.4 : -0.78 }); }
   // the canopy: beams across, then slats running fore and aft over them, crowned in the middle
   const top = (z: number) => K.y + 0.045 + K.crown * (1 - (z / K.w) ** 2), nb = 5, ns = 12;
   for (let i = 0; i < nb; i++) { const x = K.x0 + 0.1 + ((K.x1 - K.x0 - 0.2) * i) / (nb - 1); for (const sg of [-1, 1]) rod(t, [x, top(0) - 0.05, 0], [x, top(K.w) - 0.05, sg * K.w], 0.035, C.spar); }
