@@ -42,6 +42,8 @@ export type Layout = {
   /** nobody farms here (an uninhabited islet, the country outside the town): no garden beds, no kitchen but a campfire
    * with a pot, no boxes set out */
   wild?: boolean;
+  /** the sea round it glows every night (game/nightlife.ts) */
+  glow?: boolean;
   /** which island of a chain this is (where your ship is moored is saved by it) */
   isle?: string;
   /** the island this is a section of, if it is only a part of one (island/island-scene.ts SECTIONS): your ship lies at

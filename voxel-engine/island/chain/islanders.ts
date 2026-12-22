@@ -35,6 +35,9 @@ const mid = (r: { x0: number; z0: number; x1: number; z1: number }): [number, nu
 /** the market's three regulars (game/customers.ts), where the island has room for them round the stall */
 const regulars = (isle: string, L: Pick<Layout, "market" | "regulars">): Job[] => (L.market && L.regulars ? customerJobs(isle, L.regulars, L.market) : []);
 
+/** the uninhabited islets (their animals: wildlife.ts) */
+const nobody = (h: H) => new Folk(h, []);
+
 function home(h: H) {
   return new Folk(h, [], [{ kind: "hen", n: 5, x0: 2, z0: -4, x1: 9, z1: 0 }]);
 }
@@ -188,4 +191,4 @@ function vinara(h: H) {
   return new Folk(h, jobs, [{ kind: "goat", n: 8, x0: g.x - g.r * 0.7, z0: g.z - g.r * 0.7, x1: g.x + g.r * 0.7, z1: g.z + g.r * 0.7 }]);
 }
 
-export const ISLANDERS: Record<IsleId, (h: H) => Folk> = { home, skerry, porto, "porto-wood": portoWood, "porto-ridge": portoRidge, "porto-bay": portoBay, highfield, vinara };
+export const ISLANDERS: Record<IsleId, (h: H) => Folk> = { home, skerry, porto, "porto-wood": portoWood, "porto-ridge": portoRidge, "porto-bay": portoBay, highfield, vinara, cay: nobody, wreck: nobody, ember: nobody, seals: nobody };

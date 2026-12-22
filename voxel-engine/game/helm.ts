@@ -16,6 +16,8 @@
 
 export type ChartIsle = {
   id: string; name: string; at: [number, number]; r: number; half: number; near: boolean;
+  /** uninhabited: drawn small, named only up close */
+  wild?: boolean;
   heightAt(x: number, z: number): number; groundColor(x: number, z: number): readonly [number, number, number];
 };
 export type SeaChart = { isles: ChartIsle[]; rough(sx: number, sz: number): number; here: string };
@@ -320,11 +322,19 @@ export class Helm {
     for (let s = Math.floor((v.cz - H / 2 / v.s) / 200) * 200; s < v.cz + H / 2 / v.s; s += 200) { g.beginPath(); g.moveTo(0, Y(s)); g.lineTo(W, Y(s)); g.stroke(); }
     // the islands, their names
     const isles = chart?.isles ?? [];
+    // the banks they stand on, in steps like a sounding chart: the deep shelf, the middle one, the pale shallows
+    for (const [grow, col] of [[70, "rgba(96,150,168,.20)"], [34, "rgba(120,178,188,.30)"], [12, "rgba(168,212,208,.55)"]] as const) {
+      g.fillStyle = col; g.beginPath();
+      for (const i of isles) { const R = (i.r * 1.02 + grow * (i.wild ? 0.55 : 1)) * v.s, x = X(i.at[0]), y = Y(i.at[1]); g.moveTo(x + R, y); for (let k = 1; k <= 40; k++) { const a = (k / 40) * Math.PI * 2, w = 1 + 0.07 * Math.sin(a * 3 + i.at[0]) + 0.05 * Math.sin(a * 5 + i.at[1]); g.lineTo(x + Math.cos(a) * R * w, y + Math.sin(a) * R * w); } }
+      g.fill();
+    }
     g.imageSmoothingEnabled = false;
     for (const i of isles) { const a = this.art(i); g.drawImage(a, X(i.at[0] - i.half), Y(i.at[1] - i.half), 2 * i.half * v.s, 2 * i.half * v.s); }
     g.imageSmoothingEnabled = true;
     g.textAlign = "center"; g.fillStyle = "#4a321d";
     for (const i of isles) {
+      if (i.wild && v.s < 0.18) continue; // (zoomed right out, only the islands with people are named)
+      if (i.wild) { g.font = "italic 600 11px Georgia,serif"; g.fillText(i.name, X(i.at[0]), Y(i.at[1] + i.r) + 13); continue; }
       g.font = `italic 700 ${Math.max(12, Math.min(22, 14 + v.s * 6))}px Georgia,serif`;
       g.fillText(i.name, X(i.at[0]), Y(i.at[1] + i.r) + 18);
       if (!i.near) { g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#8a4a2a"; g.fillText("open water: a decked ship", X(i.at[0]), Y(i.at[1] + i.r) + 33); g.fillStyle = "#4a321d"; }

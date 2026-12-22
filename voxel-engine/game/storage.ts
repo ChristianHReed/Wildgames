@@ -85,6 +85,18 @@ export class Stores {
     }
   }
 
+  /**
+   * Boxes lying outside a section of an island (a save from when the largest island was one place): the full ones
+   * are stood by the spawn, where you can reach them, the empty ones let go.
+   */
+  gather(w: { x0: number; z0: number; x1: number; z1: number }, to: { x: number; z: number }, ground: (x: number, z: number) => number) {
+    const out = this.boxes.filter((b) => b.x < w.x0 - 1 || b.x > w.x1 + 1 || b.z < w.z0 - 1 || b.z > w.z1 + 1);
+    if (!out.length) return;
+    this.boxes = this.boxes.filter((b) => !out.includes(b));
+    out.filter((b) => count(b) > 0).forEach((b, i) => { b.x = to.x + 1.6 + Math.floor(i / 6) * 1.1; b.z = to.z - 2.5 + (i % 6) * 1.0; b.y = ground(b.x, b.z); b.yaw = 0; this.boxes.push(b); });
+    this.dirty = true;
+  }
+
   // ── where things are ──
   private top(b: Box) { return b.y + BOX_SIZE[b.kind].h; }
   /** does (x, z) stand on box b's top */

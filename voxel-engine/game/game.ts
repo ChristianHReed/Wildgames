@@ -244,7 +244,7 @@ class CozyGame implements Game {
     });
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
     this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty()];
-    this.nightLife = new NightLife(scene, layout.isle ?? "porto", new URLSearchParams(location.search).get("glow") === "1");
+    this.nightLife = new NightLife(scene, layout.isle ?? "porto", new URLSearchParams(location.search).get("glow") === "1" || !!layout.glow);
     if (layout.home) {
       const jars = layout.jars ?? { x: (layout.cook.x0 + layout.cook.x1) / 2 + 3.2, z: (layout.cook.z0 + layout.cook.z1) / 2, yaw: 0 }, g = layout.garden;
       this.property = new Property(scene, layout.home, jars, {
@@ -256,6 +256,7 @@ class CozyGame implements Game {
     }
     this.pots = new Pots(scene);
     this.stores = new Stores(startBoxes(scene, layout), layout.isle ?? "home");
+    if (scene.window) this.stores.gather(scene.window, scene.spawn, scene.heightAt);
     this.decks = new Decks(() => this.boats, this.property, this.stores, this.yard);
     this.grove = new OliveGrove(layout.olives ?? []);
     const self = this;
@@ -297,7 +298,7 @@ class CozyGame implements Game {
     this.wx = weather ??= new Weather();
     this.load(); pageStart = false;
     const w = h.world;
-    this.comb = new Beachcomb(scene, layout.isle ?? "home", (x, y, z) => !!w.raycast([x, y + 2.5, z], [0, -1, 0], 2.3));
+    this.comb = new Beachcomb(scene, layout.isle ?? "home", (x, y, z) => !!w.raycast([x, y + 2.5, z], [0, -1, 0], 2.3), layout.wild && !layout.whole ? 6 : 3); // (nobody else walks the islets' beaches)
     if (this.freshSky) { // (for tests and screenshots: ?hour=19.5 &weather=rain)
       const q = new URLSearchParams(location.search), hr = q.get("hour"), wq = q.get("weather") as WeatherId | null;
       if (hr !== null && isFinite(+hr)) { this.wx.hour = +hr; sky.hour = +hr; }

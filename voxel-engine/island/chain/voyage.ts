@@ -97,7 +97,7 @@ export class Voyage implements Extra {
     this.others = ISLES.filter((i) => i !== this.whole);
     rememberIsle(here.id);
     // (the chart in the game's map view: every island's own ground, the swell between them)
-    setSeaChart({ here: this.whole.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
+    setSeaChart({ here: this.whole.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, wild: i.wild, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
     if (typeof document !== "undefined") {
       if (!document.getElementById("ch-css")) { const s = document.createElement("style"); s.id = "ch-css"; s.textContent = CSS; document.head.appendChild(s); }
       this.el = document.getElementById("ch-chart") ?? Object.assign(document.createElement("div"), { id: "ch-chart" });
@@ -196,6 +196,7 @@ export class Voyage implements Extra {
     const trips: { to: Isle; fare: number }[] = [];
     let nearest: Isle | null = null, nearestD = Infinity;
     for (const o of this.others) {
+      if (o.wild) continue; // (the ferry goes where people live)
       const d = Math.hypot(o.at[0] - this.here.at[0], o.at[1] - this.here.at[1]);
       if (d < nearestD) { nearestD = d; nearest = o; }
     }
@@ -286,7 +287,8 @@ export class Voyage implements Extra {
     if (!b) return;
     const p = c.host.player, [sx, sz] = this.sea(p.x, p.z), can = seaworthyOf(c.specOf(b));
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-    const rows = ISLES.map((i) => {
+    // (the islets only when they are close: a short list on a phone)
+    const rows = ISLES.filter((i) => !i.wild || i === this.whole || Math.hypot(i.at[0] - sx, i.at[1] - sz) < 260).map((i) => {
       const dx = i.at[0] - sx, dz = i.at[1] - sz, d = Math.max(0, Math.hypot(dx, dz) - i.r), rel = Math.atan2(dx * -fz + dz * fx, dx * fx + dz * fz);
       const arrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"], a = arrows[(Math.round((rel / (Math.PI * 2)) * 8) + 8) % 8]!;
       const ok = i.near || can >= 2;

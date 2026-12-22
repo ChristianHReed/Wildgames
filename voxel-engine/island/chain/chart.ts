@@ -7,6 +7,9 @@
  *  - Far out: Highfield (the plateau farm, west) and Vinara (the vineyard, north-east), across open water where
  *    the swell runs too high for a rowboat.
  *
+ *  - Between them, four uninhabited islets (islets.ts) to put in at on the way: Turtle Cay and Wreck Rock in the home
+ *    waters, Ember Rock and the Seal Skerries out in the open sea.
+ *
  * Only the island you are at is a world in memory (each is its own Scene); the others are drawn on the horizon
  * (voyage.ts). Each island's own coordinates have its middle at `at`.
  */
@@ -18,8 +21,9 @@ import { homeScene, HOME_LAYOUT } from "./home";
 import { skerryScene, SKERRY_LAYOUT } from "./skerry";
 import { highfieldScene, HIGHFIELD_LAYOUT } from "./highfield";
 import { vinaraScene, VINARA_LAYOUT } from "./vinara";
+import { ISLETS, type IsletId } from "./islets";
 
-export type IsleId = "home" | "skerry" | "porto" | "highfield" | "vinara" | PartId;
+export type IsleId = "home" | "skerry" | "porto" | "highfield" | "vinara" | PartId | IsletId;
 /** the sections of the largest island beside its town (which keeps the island's own id) */
 export type PartId = "porto-wood" | "porto-ridge" | "porto-bay";
 export type Isle = {
@@ -31,6 +35,8 @@ export type Isle = {
   scene: Scene; layout: Layout;
   /** let its things go when you sail away */
   release(): void;
+  /** uninhabited: no market, no ferry; its waters are no part of the home waters */
+  wild?: boolean;
   /** a line for the chart */
   blurb: string;
   /** a section of a bigger island (island-scene.ts SECTIONS): which island, and which part of it */
@@ -51,6 +57,8 @@ export const ISLES: Isle[] = [
   },
   { id: "highfield", name: "Highfield", at: [-720, -200], r: 80, near: false, scene: highfieldScene, layout: HIGHFIELD_LAYOUT, release: highfieldScene.release, blurb: "Plateau farm · wheat, vegetables, sheep" },
   { id: "vinara", name: "Vinara", at: [690, -560], r: 64, near: false, scene: vinaraScene, layout: VINARA_LAYOUT, release: vinaraScene.release, blurb: "Vineyards · wine and olives" },
+  // the islets nobody lives on (islets.ts)
+  ...ISLETS.map(({ herds: _h, ...i }): Isle => ({ ...i, release: i.scene.release, wild: true })),
 ];
 
 // ── the largest island's other sections: each a world of its own, on the same place on the chart ──
@@ -85,7 +93,7 @@ export function swellAt(sx: number, sz: number) {
   for (const i of ISLES) {
     const d = Math.hypot(sx - i.at[0], sz - i.at[1]) - i.r;
     any = Math.min(any, d);
-    if (i.near) near = Math.min(near, d);
+    if (i.near && !i.wild) near = Math.min(near, d);
   }
   if (any < 45 || near < 150) return 0;
   if (near < 230) return 1;
@@ -100,7 +108,7 @@ export function roughAt(sx: number, sz: number) {
   for (const i of ISLES) {
     const d = Math.hypot(sx - i.at[0], sz - i.at[1]) - i.r;
     any = Math.min(any, d);
-    if (i.near) near = Math.min(near, d);
+    if (i.near && !i.wild) near = Math.min(near, d);
   }
   const c = (x: number) => Math.max(0, Math.min(1, x));
   const lee = c((any - 30) / 30);

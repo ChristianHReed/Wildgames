@@ -1,6 +1,6 @@
 /**
  * The island page: a chain of islands (island/chain/), the cozy survival loop on each. You start on the small home
- * isle (or the island in ?isle=home|skerry|porto|porto-wood|porto-ridge|porto-bay|highfield|vinara); sailing into another island's waters builds
+ * isle (or the island in ?isle=home|skerry|porto|porto-wood|porto-ridge|porto-bay|highfield|vinara|cay|wreck|ember|seals); sailing into another island's waters builds
  * the world afresh for it (build.mjs bundles this into island/index.html).
  */
 import { booted } from "./boot"; // (first: your own game back, if the page was left while visiting a friend online)
@@ -12,6 +12,8 @@ import { setOpenSea } from "../game/boat";
 import { ISLES, PARTS, isle, placeOf, lastIsle, takeArrival, takeCarried, type Isle } from "./chain/chart";
 import { Voyage, Beyond, setPlayable, CHAIN_SEA } from "./chain/voyage";
 import { ISLANDERS } from "./chain/islanders";
+import { ISLETS } from "./chain/islets";
+import { Wildlife } from "./chain/wildlife";
 import { Seas } from "./chain/seas";
 import { Fair } from "./chain/fair";
 import { savedLook } from "../farm/looks";
@@ -24,7 +26,7 @@ const made = new Map<Isle, Scene>();
 const playable = (i: Isle) => {
   let s = made.get(i);
   if (!s) {
-    s = withGame(i.scene, { ...i.layout, isle: i.id, extras: () => [new Voyage(i), new Seas(i), ISLANDERS[i.id](i.scene.heightAt), ...(i.part ? [new Beyond(i.scene as SectionScene)] : []), ...(i.layout.fair ? [new Fair(i.id, i.layout.fair, i.scene.heightAt)] : [])], arrive: () => takeArrival(i.id), carryIn: takeCarried });
+    s = withGame(i.scene, { ...i.layout, isle: i.id, extras: () => [new Voyage(i), new Seas(i), ISLANDERS[i.id](i.scene.heightAt), ...(i.wild ? [new Wildlife(i.scene.heightAt, i.scene.waterY, ISLETS.find((o) => o.id === i.id)!.herds)] : []), ...(i.part ? [new Beyond(i.scene as SectionScene)] : []), ...(i.layout.fair ? [new Fair(i.id, i.layout.fair, i.scene.heightAt)] : [])], arrive: () => takeArrival(i.id), carryIn: takeCarried });
     made.set(i, s);
   }
   return s;
