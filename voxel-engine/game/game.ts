@@ -247,7 +247,7 @@ class CozyGame implements Game {
     for (const y of YARD) h.icons[y.item] = y.icon;
     this.yard = new Yard(scene);
     const moorings: BoatSpec[] = layout.moorings ?? [];
-    this.boats = [new Boat(scene, { ...layout.beach, paint: hex("#c0452f"), rig: "oars", beached: true, id: "rowboat", seaworthy: 0, owned: true }), ...moorings.map((m) => new Boat(scene, m))];
+    this.boats = [new Boat(scene, { ...layout.beach, paint: hex("#c0452f"), rig: "oars", beached: scene.heightAt(layout.beach.x, layout.beach.z) > scene.waterY, id: "rowboat", seaworthy: 0, owned: true }), ...moorings.map((m) => new Boat(scene, m))];
     this.boat = this.boats[0]!;
     const hb = layout.harbour;
     this.sea = new SeaLife(scene, hb ? [{ x: hb.x + 15, z: hb.z + 3 }, { x: hb.x, z: hb.z + 52 }] : []);
@@ -493,7 +493,8 @@ class CozyGame implements Game {
           for (let k = 0; k < 20 && p.stuck(); k++) p.y += 0.1; // (a box set down where you stood since)
           if (p.stuck()) Object.assign(p, was);
         }
-        const active = s.active;
+        // (older saves wrote one for someone standing on a deck too, always as the rowboat: those have a `pos`)
+        const active = s.pos ? null : s.active;
         if (active && (!this.layout.isle || active.isle === this.layout.isle)) {
           if (active.ship && this.ship) {
             this.ship.restore({ x: active.x, z: active.z, yaw: active.yaw, anchored: active.anchored });
@@ -505,7 +506,9 @@ class CozyGame implements Game {
             const r = this.boats.find((o) => o.spec.id === active.id && o.spec.owned) ?? this.boats[0]!;
             r.restore({ x: active.x, z: active.z, yaw: active.yaw, anchored: active.anchored, afloat: true });
             r.speed = active.speed ?? 0;
-            this.boat = r; this.seated = true;
+            this.boat = r;
+            if (r.afloat) this.seated = true;
+            else { const [x, z] = r.stern, p = this.who; p.x = x; p.z = z; p.y = this.scene.heightAt(x, z) + 0.05; p.vy = 0; p.yaw = r.faceBow; } // (saved sunk in the sand: she is back on her rollers, and you behind her, ready to push)
           }
         }
       }
@@ -545,7 +548,8 @@ class CozyGame implements Game {
         x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, afloat: b.afloat, pushed: b.pushed,
         hold: b.hold, deck: b.deckLoad, crew: b.crew, isle: currentIsle, anchored: b.anchored && !b.weighing,
       }));
-    const activeBoat = this.seated || this.decks.under(this.who)
+    // (only a boat you sit in: standing on a deck, or leaning on the rowboat up on its beach, `pos` puts you back)
+    const activeBoat = this.seated
       ? {
           isle: this.layout.isle ?? "home",
           ship: this.boat === sh,
@@ -670,7 +674,7 @@ class CozyGame implements Game {
       rows.push({ icon: c.icon, name: c.name, sub: here ? `✓ At the dock · ${load}. Carry crates over the side to load her` : `${sh ? "Out on the water here" : `At ${ISLE_NAME[sv?.isle ?? ""] ?? "another island"}`} · ${load}`, btn: here ? "" : "Call to dock", ok: !here, go: () => this.callBoat(false) });
     } else rows.push({ icon: "⛵", name: "No ship yet", sub: "Buy one that carries crates, and you can call her to any island's dock", btn: "", ok: false, go: () => {} });
     const slip = by(r, bh.slip);
-    rows.push({ icon: "🚣", name: "Rowboat", sub: slip ? "✓ By the boathouse, ready to row" : r.afloat ? "Out on the water here" : "Up on the beach", btn: slip ? "To the beach" : "Call to dock", ok: true,
+    rows.push({ icon: "🚣", name: "Rowboat", sub: slip ? "✓ By the boathouse, ready to row" : r.afloat ? "Out on the water here" : "Up on the beach", btn: !slip ? "Call to dock" : r.spec.beached ? "To the beach" : "", ok: !slip || !!r.spec.beached,
       go: () => { if (slip) { r.home(); this.moored.clear(); this.save(); buzz(15); this.refreshPanel(); } else this.callBoat(true); } });
     rows.push({ icon: "📋", name: "Boats & dock", sub: "Every boat there is, and the dock each one needs", btn: "Open", ok: true, go: () => this.open({ kind: "boats" }) });
     return rows;
@@ -866,7 +870,10 @@ class CozyGame implements Game {
     } else {
       if (this.hud.holding === "push") {
         const r = this.boats[0]!, d = r.push(1.1 * dt), [fx, fz] = r.fwd;
-        p.x += fx * d; p.z += fz * d; // you walk along behind it
+        // you walk along behind it: square to the stern, wherever you took hold and whatever the stick says
+        const [sx, sz] = r.stern, k = 1 - Math.exp(-dt * 10);
+        p.x += fx * d; p.z += fz * d; p.x += (sx - p.x) * k; p.z += (sz - p.z) * k;
+        p.y = Math.max(p.y, this.scene.heightAt(p.x, p.z));
         if (r.afloat) { this.hud.holding = null; this.hud.say("It floats! Wade out and get in", 2.2); buzz(30); }
         else if (Math.random() < dt * 3) buzz(6);
       }
