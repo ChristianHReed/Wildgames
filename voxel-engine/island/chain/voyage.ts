@@ -91,6 +91,7 @@ export class Voyage implements Extra {
     this.whole = wholeOf(here);
     this.others = ISLES.filter((i) => i !== this.whole);
     rememberIsle(here.id);
+    for (const i of ISLES) if (i !== here && i.scene.begin) { i.scene.begin(); shapes.delete(i.id); } // (your island as you have shaped it)
     // (the chart in the game's map view: every island's own ground, the swell between them)
     setSeaChart({ here: this.whole.id, rough: roughAt, isles: ISLES.map((i) => ({ id: i.id, name: i.name, at: i.at, r: i.r, near: i.near, wild: i.wild, half: i.scene.half, heightAt: (x: number, z: number) => i.scene.heightAt(x, z) - i.scene.waterY, groundColor: (x: number, z: number) => i.scene.groundColor(x, z) })) });
     if (typeof document !== "undefined") {
@@ -151,7 +152,7 @@ export class Voyage implements Extra {
     this.leaving = true;
     c.save();
     const spec: BoatSpec = { ...c.specOf(b), x: lx, z: lz, yaw: b.yaw, beached: false };
-    setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold, ...b.deckLoad], crew: b.crew, ship: b === c.ship() });
+    setArrival({ isle: to.id, spec, speed: b.speed, hold: [...b.hold, ...b.deckLoad], stock: b.stock, crew: b.crew, ship: b === c.ship() });
     this.here.release();
     this.el?.classList.remove("on");
     h.travel(playable(to), { x: lx, y: 1.5, z: lz, yaw: h.player.yaw });

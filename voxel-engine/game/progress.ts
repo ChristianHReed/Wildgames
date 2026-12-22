@@ -75,7 +75,7 @@ export const CHAPTERS: Chapter[] = [
   {
     icon: "⛵", title: "Sailor", blurb: "Your first sail",
     steps: [
-      boat("smack", ["Sail with the wind, faster than rowing", "Fish bite sooner", "Takes a moderate swell · 2 crates"]),
+      boat("smack", ["Sail with the wind, faster than rowing", "Fish bite sooner", "Takes a moderate swell · 2 crates, 2 animals"]),
       deed("bedroll", ["Sleep away from home: roll it out on any island after dark", "Wake rested, and hungry slower all day"]),
       rod("brass", ["Fishes 12 m down, past the edge of the shelf", "Grouper, moray, lobster, dorado, amberjack", "4 slips before a fish gets away"]),
     ],
@@ -85,7 +85,7 @@ export const CHAPTERS: Chapter[] = [
     steps: [
       deed("cottage", ["A second room and a vine pergola", "The kitchen gets walls, a tiled roof, shelves and pans", "A new garden plot, a store shed, a neighbour's skiff at your dock"]),
       deed("dock2", ["Your dock takes boats up to 12 m long", "Room at home for a trading cog"]),
-      boat("cog", ["Reach the far islands: Highfield and Vinara", "4 crates in the hold: crates pay 30% more", "A deck to walk on"]),
+      boat("cog", ["Reach the far islands: Highfield and Vinara", "6 crates and 5 animals: crates pay 30% more", "A deck to walk on"]),
       rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]),
       tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"]),
       deed("compost", ["Your compost heap makes twice as much from what goes off", "And twice as quick: plants with compost grow twice as fast"]),
@@ -96,7 +96,7 @@ export const CHAPTERS: Chapter[] = [
     steps: [
       deed("farmhouse", ["Two storeys, a wing and a roof terrace", "A scullery: a second oven and a big copper to cook two at once", "A wheat plot, a stone granary, a neighbour's fishing boat at your dock"]),
       deed("dock3", ["Your dock takes boats up to 18 m long", "A second arm to the pier and a crane", "Room at home for a merchant vessel"]),
-      boat("merchant", ["12 crates: the biggest trade runs", "Takes the open ocean's swell"]),
+      boat("merchant", ["16 crates and 10 animals: the biggest trade runs", "Takes the open ocean's swell"]),
       { id: "hands", kind: "crew", icon: "🧑‍✈️", name: "Two hired hands", price: 2 * CREW_FEE, needs: "merchant",
         unlocks: ["The merchant vessel needs 2 to sail", "They hold her course while you walk the deck"] },
       deed("bigcan", ["20 waterings in a fill instead of 8"]),

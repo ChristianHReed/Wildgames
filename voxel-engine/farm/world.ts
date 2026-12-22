@@ -71,7 +71,11 @@ export type Thing = { brk: Breakable;
   /** a crop that was mown, and when (the clock `regrow` is called with; NaN: since it was last called) */
   mown?: number;
   /** afloat (a boat on the water): it rocks gently on the swell (the vertex shader) while whole */
-  bob?: boolean };
+  bob?: boolean;
+  /** not there now: the ground it stood on was reshaped (Scene.standAt) */
+  gone?: boolean };
+/** a copy of a kind on ground that can be reshaped: where its scene put it, where it stands now (null: gone) */
+type Stand = { kind: string; parts: Part[]; from: Placement; at: Placement | null; things: Thing[] };
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
 export type Cuts = "tree" | "crop";
 export const cutsOf = (kind: string): Cuts | null =>
@@ -186,7 +190,11 @@ export class World {
     return W0[1] + (J + top) * this.u;
   }
 
+  /** what stands on ground that can be reshaped, and moves with it */
+  private stands: Stand[] = [];
+
   constructor(readonly u = 0.1, kinds: Kind[] = SCENE.kinds(), edits: Edit[] = []) {
+    SCENE.begin?.();
     const t0 = now(), S = SCENE, HALF = S.half, YMIN = S.ymin, YMAX = S.ymax, WATER_Y = S.waterY, groundColor = S.groundColor;
     const V = S.window ?? { x0: -HALF, z0: -HALF, x1: HALF, z1: HALF }; // (a section of a big island builds only its own part of it)
     W0[0] = V.x0; W0[1] = YMIN; W0[2] = V.z0;
@@ -201,8 +209,14 @@ export class World {
     // copies that land the same way on the grid (same turn and scale, same offset within a cell) voxelize the
     // same: a field of reused crop patches is voxelized once a patch, not once a copy
     const same = new Map<Part, Map<string, Model>>();
-    for (const kind of kinds) for (const part of kind.parts) for (const at of kind.at) {
+    const stood = new Map<Placement, Stand>();
+    if (S.standAt) for (const kind of kinds) for (const from of kind.at) {
+      const s: Stand = { kind: kind.name, parts: kind.parts, from, at: S.standAt(kind.name, from), things: [] };
+      stood.set(from, s); this.stands.push(s);
+    }
+    for (const kind of kinds) for (const part of kind.parts) for (const from of kind.at) {
       if ((part.maxFloor ?? Infinity) < u - 1e-9) continue;
+      const stand = stood.get(from), at = stand?.at ?? from, gone = !!stand && !stand.at;
       const tris = transform(part.tris, at), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
       const f = Math.max(1, Math.round((part.detail ?? 0) / u)), du = f * u; // coarser parts use whole blocks of world cells
@@ -214,8 +228,10 @@ export class World {
         if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); shells.set(part, sh); }
         const brk = new Breakable(sh);
         this.things.push({ brk, at, lo, hi, mesh: null, home: null, kind: kind.name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21,
-          bob: /^boat/.test(kind.name) && Math.abs(at.y - S.waterY) < 0.05 });
+          bob: /^boat/.test(kind.name) && Math.abs(at.y - S.waterY) < 0.05, ...(gone ? { gone } : {}) });
+        stand?.things.push(this.things[this.things.length - 1]!);
       }
+      if (gone) continue;
       if (part.fit) this.fit(part, at);
       if (part.shellOnly) continue;
       const key = `${at.yaw.toFixed(5)}|${(at.scale ?? 1).toFixed(5)}|${lo.map((v, k) => (v - origin[k]!).toFixed(4)).join("|")}|${dims.join(",")}`;
@@ -348,7 +364,11 @@ export class World {
   }
 
   /** the water's surface, for the water shader (see Water.mesh) */
-  waterMesh() { return this.water.mesh(); }
+  waterMesh() {
+    const a = this.water.mesh(), b = this.scene.still?.();
+    if (!b?.length) return a;
+    const f = new Float32Array(a.length + b.length); f.set(a); f.set(b, a.length); return f;
+  }
 
   /**
    * Work out the inside of the biggest smooth things ahead of time (the house takes ~0.2 s), so their first hit
@@ -374,7 +394,7 @@ export class World {
   warmNear(x: number, z: number, which: Cuts, r = 5) {
     let best: Shell | null = null, bd = r;
     for (const t of this.things) {
-      if (t.crop || t.brk.shell.sol || cutsOf(t.kind) !== which) continue; // (a field of stalks needs nothing worked out)
+      if (t.gone || t.crop || t.brk.shell.sol || cutsOf(t.kind) !== which) continue; // (a field of stalks needs nothing worked out)
       const dx = Math.max(t.lo[0]! - x, 0, x - t.hi[0]!), dz = Math.max(t.lo[2]! - z, 0, z - t.hi[2]!), d = Math.hypot(dx, dz);
       if (d < bd) { bd = d; best = t.brk.shell; }
     }
@@ -449,7 +469,7 @@ export class World {
     this.dirty.add(ch);
   }
   /** a thing's triangles in the world: kept once it has been hit, otherwise placed afresh (and not kept) */
-  meshOf(t: Thing) { return t.mesh ?? thingMesh(t); }
+  meshOf(t: Thing) { return t.gone ? NOTHING : t.mesh ?? thingMesh(t); }
   /**
    * The chunk's full-detail mesh: its voxels, then its smooth things. Made when asked for and not kept (the
    * renderer holds it on the GPU), so far chunks drawn coarser cost no memory for their detail.
@@ -471,12 +491,104 @@ export class World {
     if (L <= 0) return { f: this.fineMesh(ch), vox: ch.vox.length / 7 };
     return coarseMesh({ u: this.u, CN: this.CN, boxes: ch.m.boxes, ny: ch.m.ny, x0: ch.m.ox, y0: ch.m.oy, z0: ch.m.oz, box: ch.box,
       // (an untouched thing is passed as its shape and where it stands, so nothing is copied for it)
-      things: ch.things.map((t) => {
+      things: ch.things.filter((t) => !t.gone).map((t) => {
         if (t.mesh || t.field) { const f = this.meshOf(t); return { f, area: (t.area ??= meanArea(f)) }; }
         let lines = t.crop ? cropLines.get(t.crop) : undefined;
         if (t.crop && !lines) { lines = stalkLines(t.crop.tris, t.crop.stalks!); cropLines.set(t.crop, lines); }
         return { f: t.brk.shell.look, at: t.at, lines, area: (t.area ??= meanArea(Float32Array.from(t.brk.shell.look)) * (t.at.scale ?? 1) ** 2) };
       }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, slopes: this.slopes, smooth: this.smooth, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks }, L);
+  }
+  /**
+   * The ground in a box (metres: x0, z0, x1, z1) has new heights and colours (Scene.heightAt, groundColor): only its
+   * columns are made again, and only the chunks it reaches are meshed. Blocks the player placed stay where they are,
+   * and what stands on the ground (trees, bushes) goes up or down with it (Scene.standAt).
+   */
+  reshape([x0, z0, x1, z1]: readonly [number, number, number, number]) {
+    const { CN, u, NY } = this, S = this.scene, endI = this.nc * CN, endK = this.ncz * CN;
+    const a = this.cell(x0 + u / 2, 0, z0 + u / 2), b = this.cell(x1 - u / 2, 0, z1 - u / 2);
+    const I0 = Math.max(0, a[0]), K0 = Math.max(0, a[2]), I1 = Math.min(endI, b[0] + 1), K1 = Math.min(endK, b[2] + 1);
+    if (I0 >= I1 || K0 >= K1) return;
+    // what stands there first: its cells are taken out while the ground is still as it was, and put back after
+    const moved: { s: Stand; to: Placement | null }[] = [];
+    for (const s of this.stands) {
+      if (s.from.x < x0 - 3 || s.from.x > x1 + 3 || s.from.z < z0 - 3 || s.from.z > z1 + 3) continue;
+      const to = S.standAt!(s.kind, s.from);
+      if (to?.y === s.at?.y) continue;
+      if (s.at) this.standCells(s, false);
+      moved.push({ s, to });
+    }
+    let J0 = NY, J1 = 0;
+    // (the box is generous: note which columns really changed height, and mesh no more than that needs)
+    let i0m = endI, i1m = 0, k0m = endK, k1m = 0;
+    const redo = new Set<Chunk>();
+    for (let ck = Math.floor(K0 / CN); ck * CN < K1; ck++) for (let ci = Math.floor(I0 / CN); ci * CN < I1; ci++) {
+      const ch = this.chunks[ck * this.nc + ci]!, i0 = Math.max(0, I0 - ci * CN), i1 = Math.min(CN, I1 - ci * CN), k0 = Math.max(0, K0 - ck * CN), k1 = Math.min(CN, K1 - ck * CN);
+      this.ensure(ch);
+      const at = (i: number, k: number) => [W0[0] + (ci * CN + i + 0.5) * u, W0[2] + (ck * CN + k + 0.5) * u] as const;
+      const tops = new Int32Array(CN * CN);
+      let top = 0;
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { const t = (tops[k * CN + i] = Math.max(1, Math.min(NY - HEAD, Math.round((S.heightAt(...at(i, k)) - S.ymin) / u)))); top = Math.max(top, t); }
+      this.grow(ch, top);
+      const ny = ch.m.ny, occ = ch.occ, col = new Int32Array(CN * ny * CN);
+      for (const q of ch.m.boxes) for (let y = q.y0; y < q.y1; y++) for (let z = q.z0; z < q.z1; z++) col.fill(q.c, (y * CN + z) * CN + q.x0, (y * CN + z) * CN + q.x1);
+      let changed = false;
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) {
+        const n = k * CN + i, t = tops[n]!, was = ch.top0[n]!, [x, z] = at(i, k), c = S.groundColor(x, z), key = encode(c[0], c[1], c[2], STEPS);
+        const bk = S.innerOf ? bandKeys(S.innerOf(x, z)) : [encode(c[0] * 0.82, c[1] * 0.82, c[2] * 0.82, STEPS)];
+        for (let j = 0; j < Math.max(t, was); j++) {
+          const q = (j * CN + k) * CN + i;
+          const c0 = col[q];
+          if (j < t) { occ[q] = 1; col[q] = j === t - 1 ? key : bk[((Math.floor((S.ymin + (j + 0.5) * u) / 0.6) % bk.length) + bk.length) % bk.length]!; }
+          else { if (occ[q]! < 3) occ[q] = 0; col[q] = 0; }
+          if (col[q] !== c0) changed = true;
+        }
+        if (t === was) continue;
+        ch.top0[n] = t; J0 = Math.min(J0, t, was); J1 = Math.max(J1, t, was);
+        i0m = Math.min(i0m, ci * CN + i); i1m = Math.max(i1m, ci * CN + i + 1); k0m = Math.min(k0m, ck * CN + k); k1m = Math.max(k1m, ck * CN + k + 1);
+      }
+      if (!changed) continue;
+      redo.add(ch);
+      ch.m = fromCells(col, u, [ch.m.ox, ch.m.oy, ch.m.oz], [CN, ny, CN], { surface: false });
+    }
+    if (i1m > i0m) this.refreshAO([i0m, Math.max(0, J0 - 1), k0m, i1m, J1, k1m]);
+    for (const { s, to } of moved) {
+      const from = s.at ?? s.from;
+      s.at = to;
+      for (const t of s.things) {
+        const dy = (to ?? from).y - from.y;
+        t.gone = !to; t.mesh = null;
+        if (to) { t.at = to; t.lo[1]! += dy; t.hi[1]! += dy; if (t.field || t.brk.cut.size) t.mesh = thingMesh(t); }
+        if (t.home) { t.home.box[1] = Math.min(t.home.box[1]!, t.lo[1]!); t.home.box[4] = Math.max(t.home.box[4]!, t.hi[1]!); this.compose(t.home); }
+      }
+      if (to) this.standCells(s, true);
+    }
+    // the smoothed slopes look a little past a column's own edge, so the chunks round about may change too
+    const m = this.reach + 2;
+    if (i1m > i0m) for (let ck = Math.max(0, Math.floor((k0m - m) / CN)); ck < this.ncz && ck * CN < k1m + m; ck++) for (let ci = Math.max(0, Math.floor((i0m - m) / CN)); ci < this.nc && ci * CN < i1m + m; ci++) redo.add(this.chunks[ck * this.nc + ci]!);
+    for (const ch of redo) this.remesh(ch);
+    this.water.changed = true;
+  }
+  /** put a smooth stand's cells into the grid, or take them out */
+  private standCells(s: Stand, on: boolean) {
+    const { CN, u } = this;
+    for (const part of s.parts) {
+      if (part.shellOnly || (part.maxFloor ?? Infinity) < u - 1e-9) continue;
+      const tris = transform(part.tris, s.at!), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
+      const f = Math.max(1, Math.round((part.detail ?? 0) / u)), c0 = lo.map((v, k) => Math.floor((v - W0[k]!) / u + 1e-6));
+      const origin = c0.map((c, k) => W0[k]! + c * u) as [number, number, number], dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / (f * u)) + 1) as [number, number, number];
+      const r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], fill = part.soft ? 4 : 3;
+      for (const b of voxelize(tris, f * u, { origin, dims, solid: part.solid, steps: STEPS }).boxes) for (let K = b.z0 * f + c0[2]!; K < b.z1 * f + c0[2]!; K++) for (let I = b.x0 * f + c0[0]!; I < b.x1 * f + c0[0]!; I++) {
+        const ch = this.chunkAt(I, K); if (!ch) continue;
+        this.ensure(ch); if (on) this.grow(ch, b.y1 * f + c0[1]!);
+        for (let J = Math.max(0, b.y0 * f + c0[1]!); J < Math.min(ch.m.ny, b.y1 * f + c0[1]!); J++) {
+          const q = (J * CN + (K - ch.ck * CN)) * CN + (I - ch.ci * CN), o = ch.occ[q]!;
+          if (on ? !o || (o === 4 && fill === 3) : o === fill) ch.occ[q] = on ? fill : 0;
+        }
+        r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], b.y0 * f + c0[1]!); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], b.y1 * f + c0[1]!); r[5] = Math.max(r[5], K + 1);
+      }
+      if (r[3] > r[0]) this.refreshAO(r);
+    }
   }
   private remesh(ch: Chunk) { this.voxMesh(ch); this.compose(ch); }
   chunkAt(I: number, K: number) {
@@ -632,6 +744,7 @@ export class World {
     let hit = false;
     const redo = new Set<Chunk>(); // chunks to compose again, once each, after every thing is cut
     for (const t of this.things) {
+      if (t.gone) continue;
       if (only && (typeof only === "string" ? cutsOf(t.kind) !== only : t !== only)) continue;
       if (b[0]! > t.hi[0]! || b[3]! < t.lo[0]! || b[1]! > t.hi[1]! || b[4]! < t.lo[1]! || b[2]! > t.hi[2]! || b[5]! < t.lo[2]!) continue;
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -801,7 +914,7 @@ export class World {
    */
   regrow(now: number, after: number, away: number, people: readonly { x: number; z: number }[]) {
     for (const t of this.things) {
-      if (t.mown === undefined) continue;
+      if (t.mown === undefined || t.gone) continue;
       if (Number.isNaN(t.mown)) t.mown = now; // (the clock is the caller's: mown since it last asked)
       if (now - t.mown < after || people.some((p) => p.x > t.lo[0]! - away && p.x < t.hi[0]! + away && p.z > t.lo[2]! - away && p.z < t.hi[2]! + away)) continue;
       const over = (b: number[]) => b[0]! < t.hi[0]! && b[3]! > t.lo[0]! && b[2]! < t.hi[2]! && b[5]! > t.lo[2]!;
@@ -829,6 +942,7 @@ export class World {
   thingAt(cell: [number, number, number]) {
     const u = this.u, x = W0[0] + (cell[0] + 0.5) * u, y = W0[1] + (cell[1] + 0.5) * u, z = W0[2] + (cell[2] + 0.5) * u;
     for (const t of this.things) {
+      if (t.gone) continue;
       if (x < t.lo[0]! - u || x > t.hi[0]! + u || y < t.lo[1]! - u || y > t.hi[1]! + u || z < t.lo[2]! - u || z > t.hi[2]! + u) continue;
       const l = toLocal(t.at, x, y, z);
       if (t.brk.stuffNear(l[0], l[1], l[2], u / (t.at.scale ?? 1)) === 1) return t;
@@ -1028,6 +1142,7 @@ export class World {
   }
 }
 
+const NOTHING = new Float32Array(0);
 type Gatherable = { pull?: number; lie?: number };
 /** what a kind of thing gives when gathered */
 function gatherName(kind: string) {

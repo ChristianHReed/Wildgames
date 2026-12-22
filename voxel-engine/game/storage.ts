@@ -14,6 +14,7 @@ import type { World } from "../farm/world";
 import { crate, barrel, jar, crateFill, BOX_SIZE, type BoxKind } from "./props";
 import { put } from "./models";
 import { dishOf } from "./cook";
+import { isParcel } from "./parcels";
 
 const SAVE = "cozy-island-stores-1";
 
@@ -49,8 +50,8 @@ export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; t
   barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish", "Salt"] },
   jar: { name: "Oil jar", icon: "🏺", cap: 6, takes: ["Olive oil"] },
 };
-/** does a kind of box take a thing: what it lists, and any dish of your own in a crate (game/cook.ts) */
-export const takes = (kind: BoxKind, k: string) => HOLDS[kind].takes.includes(k) || (kind === "crate" && !!dishOf(k));
+/** does a kind of box take a thing: what it lists, and in a crate any dish of your own (game/cook.ts) and what a delivery job sends (game/parcels.ts) */
+export const takes = (kind: BoxKind, k: string) => HOLDS[kind].takes.includes(k) || (kind === "crate" && (!!dishOf(k) || isParcel(k)));
 export const count = (b: Box) => Object.values(b.items).reduce((a, n) => a + n, 0);
 
 const MODEL: Record<BoxKind, number[]> = { crate: crate(), barrel: barrel(), jar: jar() };
@@ -230,6 +231,8 @@ export class Stores {
     this.draw(b, x - s * p.fwd, y + p.foot, z - c * p.fwd, yaw, out);
   }
 
+  /** a kind of box with what is in it, feet on y = 0 (the preview of where it would go) */
+  model(b: Box) { const out: number[] = []; this.draw(b, 0, 0, 0, 0, out); const t: number[] = []; for (let i = 0; i < out.length; i += 7) t.push(...out.slice(i, i + 6)); return t; }
   /** a box in someone else's arms (a friend online), drawn where their character stands */
   heldMesh(out: number[], b: Box, x: number, y: number, z: number, yaw: number) {
     const p = carryPose(b.kind), s = Math.sin(yaw), c = Math.cos(yaw);
@@ -242,7 +245,8 @@ export class Stores {
     return this.add({ ...w, items: { ...w.items } });
   }
   // ── saving ──
-  save() { try { localStorage.setItem(this.key, JSON.stringify({ boxes: this.boxes, carried: this.carried?.id ?? null, placed: [...this.placed] })); } catch { /* private mode */ } }
+  /** (`aboard`: the one in your arms is on a boat with you, and kept with her cargo) */
+  save(aboard = false) { try { localStorage.setItem(this.key, JSON.stringify({ boxes: aboard ? this.boxes.filter((b) => b !== this.carried) : this.boxes, carried: aboard ? null : this.carried?.id ?? null, placed: [...this.placed] })); } catch { /* private mode */ } }
   /** "legacy": a save from before the scenes' crates and barrels were boxes (it has no list of placed spots) */
   private load(): false | true | "legacy" {
     try {

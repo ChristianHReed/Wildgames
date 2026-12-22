@@ -1701,10 +1701,14 @@ export function start(S0: Scene) {
   };
   const startGame = () => {
     game = S.game ? S.game({
-      get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
+      get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, aimFrom, mode: () => mode, riding: () => !!riding, travel,
       together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
+      reshape: (box) => {
+        world.reshape(box); sync();
+        for (const p of [player, ...coop.others()]) for (let t = 0; t < 120 && p.stuck(); t++) p.y += world.u; // (raised ground lifts whoever stands on it)
+      },
       regrow: (now: number, after: number, away: number) => { if (world.regrow(now, after, away, [player, ...coop.others()])) sync(); },
       swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;

@@ -11,12 +11,13 @@
  * Anyone can be given their own conversation; everyone else gets one made from what they are doing (`islanderTalk`).
  */
 import type { Market } from "./economy";
-import { PRICES, PRESERVED, priceOf } from "./economy";
+import { PRESERVED, priceOf } from "./economy";
+import { percent, wants, type Want } from "./demand";
 import { label } from "./cook";
 import { ordersOn, orderText, type Order } from "./customers";
 
 /** what an answer does when it doesn't lead to another line */
-export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver" | "ferry";
+export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver" | "ferry" | "jobs" | "prices";
 export type Choice = { label: string; next?: string; act?: TalkAct; /** "deliver": the order handed over */ order?: Order };
 export type Node = { text: string; choices: Choice[] };
 export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
@@ -74,6 +75,7 @@ const ISLE_NEWS: Record<string, string[]> = {
     "The harbour town lies north of you, and Gull Skerry east. Both are an easy row.",
     "Keep your garden watered and your oven warm, and you'll never go hungry out here.",
     "The harbour town sells watering cans and hoes, and seed for anything you care to grow.",
+    "Every market has a notice board beside it. Carry the mail, a few crates or a passenger and they'll pay you for the trip.",
   ],
   porto: [
     "Gull Skerry, south-east of here, is drowning in fish. They'll pay well for tomatoes and onions though.",
@@ -119,17 +121,14 @@ const ISLE_NEWS: Record<string, string[]> = {
   ],
 };
 
-const PLURAL: Record<string, string> = { preserved: "preserved jars", Tomato: "tomatoes", Onion: "onions", Olives: "olives" };
-/** a market's best and worst prices against the usual: what sells well here, and what doesn't */
-function priceTalk(m: Market | null) {
-  const mul = Object.entries(m?.prices ?? {}).filter(([k]) => k === "preserved" || PRICES[k]);
-  const name = (k: string) => PLURAL[k] ?? lc(k);
-  const hi = mul.filter(([, v]) => v > 1.05).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => name(k));
-  const lo = mul.filter(([, v]) => v < 0.95).sort((a, b) => a[1] - b[1]).slice(0, 2).map(([k]) => name(k));
-  if (!hi.length && !lo.length) return "I pay a fair price for everything, the same as the books say. Cooked food fetches more than raw, and jars from a preserving bench the most of all.";
-  let s = hi.length ? `I pay best for ${listAnd(hi)}.` : "";
-  if (lo.length) s += ` ${listAnd(lo).replace(/^./, (c) => c.toUpperCase())} ${lo.length > 1 ? "are" : "is"} cheap here, everyone has ${lo.length > 1 ? "them" : "it"}.`;
-  return `${s.trim()} Cooked food always fetches more than raw.`;
+const PLURAL: Record<string, string> = { preserved: "jars and dried food", Tomato: "tomatoes", Onion: "onions", Egg: "eggs" };
+/** what sells well here today and what doesn't, and why today is different (game/demand.ts) */
+function priceTalk(c: TalkCtx) {
+  const w = wants(c.isle, c.dayN ?? 0, (c.day ?? 0.5) * 24), name = (x: Want) => PLURAL[x.item] ?? lc(x.item), short = PLURAL[w.short] ?? lc(w.short);
+  let s = `I pay best for ${listAnd(w.up.slice(0, 4).map((x) => `${name(x)} (${percent(x.by)})`))}. We've run short of ${short} today, so bring me that if you have it.`;
+  if (w.fest) s += ` And with the ${w.fest.name} coming, we want everything for the table.`;
+  if (w.down.length) s += ` I can't give much for ${listAnd(w.down.slice(0, 3).map(name))}: everyone here has plenty.`;
+  return s;
 }
 
 /** something good in your bag to sell here, if you have it */
@@ -173,6 +172,7 @@ export function tellerTalk(c: TalkCtx): Talk {
     { label: "🪙 Let's trade", act: "sell" },
     { label: "💰 What sells well here?", next: "prices" },
     { label: "🧺 Who's buying today?", next: "orders" },
+    { label: "📜 Any work going?", act: "jobs" },
     { label: "🧰 What tools and seeds do you sell?", next: "tools" },
     { label: "🏝 What should I save for?", next: "upgrades" },
     { label: "🧭 What do the other islands want?", next: "isles" },
@@ -183,11 +183,11 @@ export function tellerTalk(c: TalkCtx): Talk {
     name: t.name, role: m?.name ?? "Market", icon: "🧑‍🌾", start: "hi",
     nodes: {
       hi: { text: `${hello(c)}! I'm ${t.name}. ${t.greet} ${bagTalk(c)}`, choices: menu() },
-      prices: { text: priceTalk(m), choices: [{ label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
+      prices: { text: priceTalk(c), choices: [{ label: "📈 And on the other islands?", act: "prices" }, { label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       orders: { text: open.length ? `${open.map((o) => `${o.who} wants ${orderText(o)}, for ${o.pay} coins.`).join(" ")} They're standing about by the stall, and they pay better than I do.` : "Everyone's had what they came for. There'll be new orders tomorrow.", choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       tools: { text: SHOP_TALK[c.isle] ?? SHOP_TALK.porto!, choices: [{ label: "🧺 Show me the shop", act: "shop" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       upgrades: { text: upgradeTalk(c), choices: [{ label: "🏝 Show me the upgrades", act: "upgrades" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
-      isles: { text: news.slice(0, 3).join(" "), choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
+      isles: { text: news.slice(0, 3).join(" "), choices: [{ label: "📈 Show me every island's prices", act: "prices" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
       more: { text: "What else can I do for you?", choices: menu() },
       bye: { text: pick(["Fair winds!", "Come back with a full hold!", "Mind the gulls, they steal from the counter.", "Until next time, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
     },
@@ -304,7 +304,7 @@ export function stallTalk(name: string, c: TalkCtx): Talk {
   return {
     name, role: f ? `${f.icon} ${f.name} stall` : "Fair stall", icon: "🧺", start: "hi",
     nodes: {
-      hi: { text: `${hello(c)}! ${f ? `Happy ${f.name}!` : ""} Everything here's made for the festival: you won't find it in any market.${f?.dancing ? " And the dancing's started!" : ""}`, choices: [{ label: "🛍 Show me", act: "fair-shop" }, ...(f?.dancing ? [{ label: "💃 Join the dance", act: "dance" as const }] : []), { label: "👋 Goodbye", act: "close" }] },
+      hi: { text: `${hello(c)}! ${f ? `Happy ${f.name}!` : ""} Everything here's made for the festival: you won't find it in any market.${f?.dancing ? " And the dancing's started!" : ""}`, choices: [{ label: "🛍 Show me", act: "fair-shop" }, { label: "📜 Can I bring you anything?", act: "jobs" }, ...(f?.dancing ? [{ label: "💃 Join the dance", act: "dance" as const }] : []), { label: "👋 Goodbye", act: "close" }] },
     },
   };
 }

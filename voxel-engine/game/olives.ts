@@ -25,6 +25,10 @@ export class OliveGrove {
   constructor(list: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[]) {
     this.trees = list.map((t) => ({ ...t, picked: -1e9, shown: -1 }));
   }
+  /** the ground under the trees was reshaped: they stand where the world's trees do now */
+  settle(list: readonly { x: number; y: number; z: number }[]) {
+    for (const t of this.trees) { const o = list.find((e) => e.x === t.x && e.z === t.z); if (o && o.y !== t.y) { t.y = o.y; this.at = [Infinity, Infinity]; } }
+  }
   /** 0..1: how ripe its crop is (1: ready to pick) */
   ripe(t: Tree, now: number) { return Math.min(1, (now - t.picked) / RIPEN); }
   private look(t: Tree, now: number) { const r = this.ripe(t, now); return r >= 1 ? 2 : r >= 0.45 ? 1 : 0; }

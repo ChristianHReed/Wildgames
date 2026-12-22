@@ -274,6 +274,12 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("talk"),
   },
   {
+    icon: "📜", title: "Take a job",
+    touch: "Beside every market stall stands a <b>notice board</b>. Press <b>📜 Notice board</b> and take a job: carry the mail, bring food, ship crates, or give someone a ride in your boat. Before a festival there are more, and they pay better. <b>☰ → 📈 Island prices</b> shows what each island pays more for.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("job"),
+  },
+  {
     icon: "🎋", title: "A better rod",
     touch: "Every market's teller sells tackle: in <b>🏝 Upgrades</b> buy the <b>cane rod</b>. It casts farther and reaches deeper water, where octopus and squid live. <b>☰ → 📖 Catch book</b> shows what's still out there.",
     done: (_w, _m, seen) => seen.has("buy-rod"),
@@ -284,6 +290,13 @@ export const STEPS: Step[] = [
     keys: "On your home isle press <b>B</b> (or 🔨) for build mode. Pick from the strip, <b>click open ground</b> to set the ghost, click it again (or Enter) to plant it. <b>R</b> turns it, <b>[ ]</b> pick the next thing, click a thing to move it, <b>Esc</b> leaves.",
     glow: "#g-build-btn",
     done: (_w, _m, seen) => seen.has("yard-put"),
+  },
+  {
+    icon: "⛰️", title: "Shape the land",
+    touch: "In build mode (<b>🔨</b>) press <b>⛰️ Land</b> to change the island itself. Pick a tool, <b>tap the ground</b> to see what it would do, then tap again or ✓. Raise terraces, cut ramps between them, dig ponds and streams (at a terrace's edge they fall), add beach or cut it back, paint sand, paths and meadows. <b>↶</b> takes a change back and <b>♻️ As found</b> puts the ground back. The house, its plots, the dock and the tracks stay as they are.",
+    keys: "In build mode (<b>B</b>) press <b>L</b> to change the island itself. <b>[ ]</b> pick a tool, <b>K</b> the brush size, click the ground to see what it would do, click again to do it, <b>R</b> turns a ramp, <b>Ctrl+Z</b> takes a change back. The house, its plots, the dock and the tracks stay as they are.",
+    glow: "#g-build-btn",
+    done: (_w, _m, seen) => seen.has("land"),
   },
   {
     icon: "🛎", title: "Call a boat",

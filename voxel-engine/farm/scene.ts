@@ -38,6 +38,14 @@ export type Scene = {
    */
   innerOf?(x: number, z: number): readonly RGB[];
   kinds(): Kind[];
+  /** ground the player can reshape (game/land.ts): called before a World is built from it, so its saved shape is in
+   * `heightAt` and `groundColor` */
+  begin?(): void;
+  /** where a copy of a kind stands on the ground as it is now (reshaped ground carries its trees), or null if it is
+   * not there any more; asked when the World is built and again where `World.reshape` changes the ground */
+  standAt?(kind: string, at: Placement): Placement | null;
+  /** still water standing above the sea (ponds, streams), in the water's own vertex format (farm/water.ts mesh) */
+  still?(): Float32Array;
   /** colours that sway in the wind (matched exactly): stalks bend from the ground, leaves drift */
   sway: { stalk(): RGB[]; leaf(): RGB[] };
   /** where columns whose ground is below the water line are filled with flowing (cellular) water at load: x0, z0, x1, z1 */
@@ -102,6 +110,8 @@ export type GameHost = {
   showInventory(): void;
   /** the view ray through a screen point (ndc -1..1) */
   rayDir(ndc: [number, number]): number[];
+  /** where that ray starts: the eye, or the camera behind you */
+  aimFrom?(): number[];
   /** walking (first person) or the overview */
   mode(): "walk" | "orbit";
   /** on a bike */
@@ -113,6 +123,8 @@ export type GameHost = {
   setTool?(kind: ToolKind): void;
   /** cut the grass, flowers and crops standing in a box (metres), leaving the ground (a patch dug with the hoe) */
   clearPlants?(box: number[]): void;
+  /** the ground in a box (metres: x0, z0, x1, z1) was reshaped (Scene.heightAt gives new heights there): build it again */
+  reshape?(box: readonly [number, number, number, number]): void;
   /** let what was mown grow back (World.regrow), and draw it */
   regrow?(now: number, after: number, away: number): void;
   /** play a swing of the tool in hand (the game did something with it: dug, watered, planted) */
@@ -206,8 +218,8 @@ export type GameNet = {
   /** where the friends carrying boxes stand */
   carriers(list: { seat: number; x: number; y: number; z: number; yaw: number }[]): void;
   /** what each boat carries, and a friend's change to it */
-  holds(): { id: string; hold: unknown[]; deck: unknown[] }[];
-  setHold(id: string, hold: any[], deck: any[]): void;
+  holds(): { id: string; hold: unknown[]; deck: unknown[]; stock?: unknown[] }[];
+  setHold(id: string, hold: any[], deck: any[], stock?: any[]): void;
   /** this game was replaced (joining a friend): nothing more of it is written */
   stopSaving(): void;
 };

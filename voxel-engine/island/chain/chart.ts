@@ -15,6 +15,7 @@
  */
 import type { Scene } from "../../farm/scene";
 import type { Layout } from "../../game/layout";
+import type { Beast } from "../../game/livestock";
 import type { BoatSpec, Cargo } from "../../game/boat";
 import { islandScene, woodScene, ridgeScene, bayScene, ISLAND_LAYOUT, CAMPS, BEACHES, FIELDS, SECTIONS, sectionAt, type SectionId, type SectionScene } from "../island-scene";
 import { homeScene, HOME_LAYOUT } from "./home";
@@ -120,7 +121,7 @@ export const SWELL_NAME = ["calm", "a moderate swell", "rough open water", "the 
 export const seaworthyOf = (s: BoatSpec) => s.seaworthy ?? (s.rig === "sail" && (s.scale ?? 1) > 1.3 ? 2 : s.rig === "sail" || s.rig === "dinghy" ? 1 : 0);
 
 // ── a voyage under way: what the next island's game picks up ──
-export type Arrival = { isle: IsleId; spec: BoatSpec; speed: number; hold: Cargo[]; crew: number; ship: boolean };
+export type Arrival = { isle: IsleId; spec: BoatSpec; speed: number; hold: Cargo[]; stock?: Beast[]; crew: number; ship: boolean };
 let pending: Arrival | null = null;
 /** the box in your arms, carried over the line from one section into the next */
 type Carried = { kind: "crate" | "barrel" | "jar"; items: Record<string, number>; ages?: Record<string, number> };

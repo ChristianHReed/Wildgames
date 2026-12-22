@@ -8,6 +8,7 @@ import { SEEDS } from "./kit";
 import { SPOILED } from "./pantry";
 import { YARD, yardOf } from "./yard";
 import { cookable, dishOf } from "./cook";
+import { isParcel } from "./parcels";
 import type { DecorItem } from "./decor";
 
 const USES: Record<string, string> = {
@@ -26,6 +27,7 @@ const USES: Record<string, string> = {
 /** what a thing in the bag is for, in a few words ("" when eating it says it all) */
 export function useOf(k: string) {
   if (USES[k]) return USES[k]!;
+  if (isParcel(k)) return "Somebody's goods: see ☰ ▸ 📜 Jobs for where they go";
   if (SEEDS.some((s) => s.item === k)) return "Plant it with the 🌱 trowel";
   if (YARD.some((y) => y.item === k)) return "Put it out at home in 🔨 Build";
   if (SEAFOOD.includes(k)) return "Cook it";

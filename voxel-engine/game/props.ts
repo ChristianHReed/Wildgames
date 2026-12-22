@@ -10,6 +10,7 @@
  * - olives hanging in an olive tree's leaf clumps, green while they ripen and nearly black when ready.
  */
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
+import { PARCELS } from "./parcels";
 import { K } from "./models";
 
 type RGB = readonly [number, number, number];
@@ -82,6 +83,20 @@ const STUFF: Record<string, { c: RGB; c2: RGB; shape: "ball" | "long" | "sack" }
   "Spoiled food": { c: hex("#5a4f2c"), c2: hex("#463d22"), shape: "ball" }, Compost: { c: hex("#3a2a1c"), c2: hex("#4a3624"), shape: "ball" }, Flowers: { c: hex("#e8d98a"), c2: hex("#c9889a"), shape: "ball" },
   Flour: { c: hex("#e6dcc3"), c2: hex("#d8cdb2"), shape: "sack" }, Bread: { c: K.bread, c2: K.crust, shape: "sack" },
 };
+const stuff = (k: string) => { const p = PARCELS[k]; return STUFF[k] ?? (p ? { c: hex(p.c), c2: hex(p.c2), shape: "sack" as const } : STUFF.Onion!); };
+/** what a crate aboard a boat holds, as a few heaps of its colours: dozens are drawn every frame */
+export function crateTop(items: Record<string, number>, cap = 24): number[] {
+  const t = new Tris(), { hw, hd, h } = BOX_SIZE.crate, list = Object.entries(items).filter(([, n]) => n > 0), total = list.reduce((a, [, n]) => a + n, 0);
+  if (!total) return t.a;
+  const y = 0.05 + (h - 0.09) * Math.min(1, total / cap);
+  for (let i = 0; i < 6; i++) { // (each heap goes to what the crate has at that part of the way through it)
+    let k = ((i + 0.5) / 6) * total, j = 0;
+    while (j < list.length - 1 && k > list[j]![1]) k -= list[j++]![1];
+    const s = stuff(list[j]![0]), w = (hw - 0.04) / 3, x = -hw + 0.04 + w * (2 * (i % 3) + 1), z = i < 3 ? -hd / 2 + 0.015 : hd / 2 - 0.015;
+    t.box(x - w, 0.02, z - hd / 2 + 0.02, x + w, y - 0.02, z + hd / 2 - 0.02, s.c2); t.box(x - w * 0.7, y - 0.02, z - hd * 0.32, x + w * 0.7, y, z + hd * 0.32, s.c);
+  }
+  return t.a;
+}
 /** what a crate holds, piled up inside it (`items`: name → how many, `cap`: when it is full) */
 export function crateFill(items: Record<string, number>, cap: number): number[] {
   const t = new Tris(), { hw, hd, h } = BOX_SIZE.crate, r = rng(613);
@@ -92,14 +107,14 @@ export function crateFill(items: Record<string, number>, cap: number): number[] 
   const level = 0.04 + (h - 0.1) * Math.min(1, total / cap), cell = 0.075, nx = Math.floor((2 * hw - 0.08) / cell), nz = Math.floor((2 * hd - 0.08) / cell);
   let i = 0;
   for (let ix = 0; ix < nx; ix++) for (let iz = 0; iz < nz; iz++) {
-    const k = list[i++ % list.length]!, s = STUFF[k] ?? STUFF.Onion!, x = -hw + 0.04 + (ix + 0.5) * cell, z = -hd + 0.04 + (iz + 0.5) * cell;
+    const k = list[i++ % list.length]!, s = stuff(k), x = -hw + 0.04 + (ix + 0.5) * cell, z = -hd + 0.04 + (iz + 0.5) * cell;
     const y = level - 0.03 + r() * 0.03, c = r() < 0.5 ? s.c : s.c2;
     if (s.shape === "ball") t.ellipsoid(x, y, z, 0.036, 0.032, 0.036, r() * 3, 5, () => c);
     else if (s.shape === "long") t.box(x - 0.035, y - 0.02, z - 0.012, x + 0.035, y + 0.01, z + 0.012, c);
     else t.box(x - 0.034, y - 0.03, z - 0.034, x + 0.034, y + 0.02, z + 0.034, c);
   }
   // the pile underneath: one block of the main colour up to the level
-  const main = STUFF[list[0]!] ?? STUFF.Onion!;
+  const main = stuff(list[0]!) ;
   t.box(-hw + 0.035, 0.02, -hd + 0.035, hw - 0.035, Math.max(0.03, level - 0.04), hd - 0.035, main.c2);
   return t.a;
 }

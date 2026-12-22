@@ -53,6 +53,12 @@ export class Beachcomb {
     }
     this.build();
   }
+  /** the shore was reshaped: the finds lie on the ground as it is now */
+  settle() {
+    let moved = false;
+    for (const f of this.finds) { const y = this.scene.heightAt(f.x, f.z); if (y !== f.y) { f.y = y; moved = true; } }
+    if (moved) this.build();
+  }
   /** the find within reach (m) */
   near(x: number, z: number, reach = 1.6) {
     let best: Find | null = null, bd = reach;

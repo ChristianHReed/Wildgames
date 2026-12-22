@@ -265,6 +265,8 @@ export class Helm {
 
   /** each island as a small painted picture of its ground, made once */
   private isleArt = new Map<string, HTMLCanvasElement>();
+  /** an island's ground was reshaped: paint them again */
+  repaint() { this.isleArt.clear(); }
   private art(i: ChartIsle) {
     let cv = this.isleArt.get(i.id);
     if (cv) return cv;

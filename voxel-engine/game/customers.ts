@@ -6,7 +6,7 @@
  * tomorrow. The market's teller knows who is buying today.
  */
 import type { Market } from "./economy";
-import { priceAt } from "./economy";
+import { lotAt } from "./economy";
 import type { Job, Look } from "../island/chain/folk";
 import { islander } from "../island/chain/folk";
 import { dressed } from "../island/chain/wardrobe";
@@ -51,7 +51,7 @@ export function ordersOn(isle: string, day: number, m: Market | null): Order[] {
   return (CUSTOMERS[isle] ?? []).map((c, i) => {
     // (never the same thing two days running: a step of 1 or more through the list each day)
     const start = Math.floor(hash(i + 3, isle.length * 7 + i) * c.wants.length), w = c.wants[(start + Math.floor(day)) % c.wants.length]!;
-    return { ...w, id: `${isle}:${i}`, who: c.name, role: c.role, icon: c.icon, pay: Math.max(2, Math.round(priceAt(m, w.item) * w.n * REGULAR)) };
+    return { ...w, id: `${isle}:${i}`, who: c.name, role: c.role, icon: c.icon, pay: Math.max(2, Math.round(lotAt(m, w.item, w.n) * REGULAR)) };
   });
 }
 export const orderText = (o: Want) => `${o.n} × ${label(o.item)}`;
