@@ -74,9 +74,9 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       return { kinds: [...DECOR.filter((d) => d.only).map((d) => { let t = decorModel(d.id); if (d.slot === "wall") { let low = 0; for (let i = 1; i < t.length; i += 6) low = Math.min(low, t[i]!); t = t.map((v, i) => (i % 6 === 1 ? v - low : v)); } return one(d.id, t); }), ...YARD.filter((y) => y.only).map((y) => one(y.id, furnitureTris(y.id)))], sway: [] };
     }
     case "props": {
-      const p = await import("../game/props");
+      const p = await import("../game/props"), { barnModel, smokehouse } = await import("../game/property");
       const one = (name: string, tris: number[]): Kind => ({ name, parts: [{ tris, solid: true }], at: [] });
-      return { kinds: [one("crate", p.crate()), one("barrel", p.barrel()), one("jar", p.jar()), { name: "olive-press", parts: p.olivePress(), at: [] }, one("press-wheel", p.pressWheel())], sway: [] };
+      return { kinds: [one("crate", p.crate()), one("barrel", p.barrel()), one("jar", p.jar()), { name: "olive-press", parts: p.olivePress(), at: [] }, one("press-wheel", p.pressWheel()), one("barn", barnModel()), one("smokehouse", smokehouse())], sway: [] };
     }
   }
   throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props, special, boats, people or animals`);

@@ -85,6 +85,7 @@ export const CHAPTERS: Chapter[] = [
     steps: [
       deed("beds", ["3 more beds, to place where you like: tomatoes, onions, basil", "Twice the harvest to cook or sell"]),
       at(1, deed("jars", ["Make jars of sardines and passata", "Jars sell best: up to 28 🪙 each, more on far islands"])),
+      at(2, deed("barn", ["Fill the trough: hens, goats and sheep that eat well give twice as much", "Buy more animals at the markets, and sheep have lambs · room for 12"])),
       at(2, deed("compost", ["Your compost heap makes twice as much from what goes off", "And twice as quick: plants with compost grow twice as fast"])),
       at(2, tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"])),
       at(3, deed("bigcan", ["20 waterings in a fill instead of 8"])),

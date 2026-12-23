@@ -98,7 +98,7 @@ const STUFF: Record<string, { c: RGB; c2: RGB; shape: "ball" | "long" | "sack" }
   Apple: { c: hex("#c23b2c"), c2: hex("#a9b04a"), shape: "ball" }, Cherries: { c: hex("#a01f2c"), c2: hex("#7d1622"), shape: "ball" }, Peach: { c: hex("#f0a868"), c2: hex("#e08a5a"), shape: "ball" },
   Orange: { c: hex("#ee8f2b"), c2: hex("#dc7a1c"), shape: "ball" }, Lemon: { c: hex("#f2d64a"), c2: hex("#e2c236"), shape: "ball" }, Coconut: { c: hex("#6b4a30"), c2: hex("#573a25"), shape: "ball" }, Blueberries: { c: hex("#3f4f8a"), c2: hex("#33406f"), shape: "ball" },
   Egg: { c: hex("#f0e2c8"), c2: hex("#dcc09a"), shape: "ball" }, Milk: { c: hex("#f4f1e8"), c2: hex("#d9d4c6"), shape: "sack" }, Wool: { c: hex("#ece6d6"), c2: hex("#ddd5c2"), shape: "ball" },
-  "Goat's cheese": { c: hex("#f3e7bf"), c2: hex("#e2d09a"), shape: "sack" }, Grapes: { c: hex("#4b2a4f"), c2: hex("#5d3460"), shape: "ball" }, Wine: { c: hex("#5a2236"), c2: hex("#3f5a3a"), shape: "long" },
+  "Goat's cheese": { c: hex("#f3e7bf"), c2: hex("#e2d09a"), shape: "sack" }, Honey: { c: hex("#d99a2b"), c2: hex("#c4831d"), shape: "ball" }, "Honey cake": { c: hex("#c98a45"), c2: hex("#e0ad62"), shape: "ball" }, Grapes: { c: hex("#4b2a4f"), c2: hex("#5d3460"), shape: "ball" }, Wine: { c: hex("#5a2236"), c2: hex("#3f5a3a"), shape: "long" },
   "Spoiled food": { c: hex("#5a4f2c"), c2: hex("#463d22"), shape: "ball" }, Compost: { c: hex("#3a2a1c"), c2: hex("#4a3624"), shape: "ball" }, Flowers: { c: hex("#e8d98a"), c2: hex("#c9889a"), shape: "ball" },
   Flour: { c: hex("#e6dcc3"), c2: hex("#d8cdb2"), shape: "sack" }, Bread: { c: K.bread, c2: K.crust, shape: "sack" },
 };

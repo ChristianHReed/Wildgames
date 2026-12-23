@@ -297,6 +297,11 @@ const ALL: Step[] = [
     done: (_w, _m, seen) => seen.has("net"),
   },
   {
+    icon: "🐐", title: "Keep animals",
+    touch: "Markets sell <b>hens, goats and sheep</b>: you carry one home in your arms, or aboard a boat. Highfield sells a <b>barn</b> to place in <b>🔨 Build</b>. Fill its <b>trough</b> with wheat, and animals that eat every day win ♥♥♥ and give <b>twice as much</b>.",
+    done: (_w, _m, seen) => seen.has("trough"),
+  },
+  {
     icon: "🗓️", title: "Plant with the seasons",
     touch: "Every crop has its <b>seasons</b>: it grows fast in them and slowly outside them. Open <b>☰ → 🗓️ Planting calendar</b> to see what to plant now. Keep a plant <b>watered</b> and pick it in season, and it may come up <b>✨ fine</b>: those sell for twice as much.",
     done: (_w, _m, seen) => seen.has("calendar") || seen.has("fine"),
