@@ -173,6 +173,6 @@ Measured in headless Chromium (SwiftShader, 414x896 at 2x, home isle start view,
 Also changed, on every tier:
 - **No `preserveDrawingBuffer`**: it cost phones a copy of the whole screen every frame. Each view now clears colour and depth, so a tiled GPU starts the frame fresh.
 - **Sky last**: it is drawn after the solid world at the far plane (`LEQUAL`, no depth writes), so its fbm clouds run only where sky shows.
-- **No `discard` in the main shader** except in winter (`BARE`, bare branches). A shader that can discard stops Apple GPUs from skipping hidden pixels.
+- **No `discard` in the main shader**, in any season. A shader that can discard stops Apple GPUs from skipping hidden pixels.
 - **Shadow pass culled** to the chunks inside the map's 104 m box (it drew the whole world). Redraws while the rings move are spaced 0.4–1.4 s by tier.
 - **Uniform locations cached** per program (`loc`). The stats line (`world.stats()` and a text change that a MutationObserver watches) is updated twice a second, and only while it shows.

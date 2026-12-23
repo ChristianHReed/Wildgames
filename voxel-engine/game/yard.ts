@@ -5,7 +5,7 @@
  *  - Trees grow from a sapling over a few days of the clock (`grow`, days): a stick with a tuft, a small tree, a young
  *    one, then grown. Fruit trees then bear in their seasons (`seasons`: 0 spring, 1 summer, 2 autumn, 3 winter):
  *    the fruit swells green, ripens, and once picked comes again a day later. Out of season the tree rests. The
- *    viewer colours the leaves with the year (blossom in spring, gold in autumn, bare in winter) the same as the
+ *    viewer colours the leaves with the year (blossom in spring, gold in autumn, brown and snowy in winter) the same as the
  *    island's own trees; citrus and cypress keep their dark leaves all year.
  *  - Plant a fruit and it grows into a tree of its kind, as in AC: an apple from your tree is an apple tree's seed.
  *  - Bushes grow in a day or two; roses and hydrangeas flower spring to autumn, blueberries crop in summer.
