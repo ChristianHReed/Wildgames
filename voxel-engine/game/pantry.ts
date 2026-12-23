@@ -15,11 +15,12 @@
  */
 import { SEAFOOD } from "./economy";
 import { dishOf } from "./cook";
+import { CROP_KEEPS } from "./crops";
 
 /** how long fresh things keep in the bag (game seconds); anything not here keeps for good */
 export const KEEPS: Record<string, number> = {
   Fish: 420, Crab: 420, Squid: 360, Octopus: 360, Lobster: 420, Tuna: 420, Swordfish: 420,
-  Tomato: 900, Basil: 600, Onion: 2400, Olives: 1800,
+  ...CROP_KEEPS, Olives: 1800, "Vegetable stew": 720, "Pumpkin soup": 720,
   Bread: 1200, Pizza: 720, "Fish stew": 720, "Grilled fish": 540, "Fried fish": 540, "Seafood stew": 720,
   "Grilled octopus": 540, "Fried squid": 540, "Boiled crab": 540,
   Egg: 3600, Milk: 900, Omelette: 720, Grapes: 1800,

@@ -89,8 +89,8 @@ for (const y of YARD) y.isles = [REALM];
 // (nothing here needs what only an olive grove gives)
 keep(RECIPES, (r) => !["Olive oil", "Olives"].some((k) => k in r.needs));
 
-// what the town's own gardens grow
-for (const [k, one, many, icon, price, fills, keeps] of [["Cabbage", "cabbage", "cabbages", "🥬", 2, 7, 2400], ["Lettuce", "lettuce", "lettuces", "🥗", 1, 4, 700], ["Pumpkin", "pumpkin", "pumpkins", "🎃", 4, 12, 4800]] as const) {
+// what the town's own gardens grow, besides the crops you can grow yourself (game/crops.ts)
+for (const [k, one, many, icon, price, fills, keeps] of [["Lettuce", "lettuce", "lettuces", "🥗", 1, 4, 700]] as const) {
   addFood(k, [one, many]); PRICES[k] = price; FOOD[k] = fills; ICONS[k] = icon; KEEPS[k] = keeps; HOLDS.crate.takes.push(k);
 }
 

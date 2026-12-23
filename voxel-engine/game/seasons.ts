@@ -7,7 +7,8 @@
  *  - spring: fresh bright green, blossom on the broad-leaved trees, green young wheat
  *  - summer: the islands as painted, golden wheat
  *  - autumn: leaves gold and rust, the grass gone olive
- *  - the garden grows fastest in spring and slowly in winter (`seasonGrowth`)
+ *  - every garden crop has its own seasons (crops.ts); planted trees, bushes and flowers grow fastest in spring and slowly
+ *    in winter (`seasonGrowth`)
  *  - winter: brown trees and grass, snow lying on what faces the sky; ice floes and bergs out at sea (island/chain/seas.ts)
  *
  * ?season=spring|summer|autumn|winter starts in that season (tests, screenshots).
@@ -57,7 +58,7 @@ export function applySeason(day: number, hour: number) {
   return s;
 }
 
-/** how fast the garden grows now: spring 1.3, summer 1, autumn 0.75, winter 0.35 (blended as one season turns into the next) */
+/** how fast planted trees, bushes and flowers grow now (yard.ts; the garden's crops go by crops.ts paceOf): spring 1.3, summer 1, autumn 0.75, winter 0.35 (blended as one season turns into the next) */
 export function seasonGrowth() {
   const s = sky.season, R = [1.3, 1, 0.75, 0.35], i = Math.floor(s) % 4, f = s - Math.floor(s);
   return R[i]! + (R[(i + 1) % 4]! - R[i]!) * f;

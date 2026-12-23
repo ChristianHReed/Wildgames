@@ -86,7 +86,8 @@ export type Stuff = {
  * Everything a kind of thing needs: its surface, the big pieces it starts as, and the smallest piece it breaks to.
  * `look` is what is drawn while it is whole: the surface without the parts nobody can see, like the
  * studs inside a wall (those triangles carry alpha 0 in `base`; once it breaks they are drawn only near a hole). `vol`, when given, is what the thing is made of: then hollows (rooms, wall cavities, a cab)
- * stay empty, instead of every closed space counting as solid.
+ * stay empty, instead of every closed space counting as solid. `pieces` are cut when something first asks for them:
+ * most things are only ever looked at, and a house's pieces are 30 MB of numbers.
  */
 export type Shell = {
     base: Float32Array;

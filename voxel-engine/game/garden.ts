@@ -3,20 +3,24 @@
  *
  * Planting spots are the rows of the raised beds (three beds a plot: scene kinds; a bought second plot is drawn by
  * the game) and the patches you turn over with the hoe anywhere on open ground. A spot is empty soil, or it has a
- * plant in it: tomatoes, onions, basil or wheat, from a seed you plant with the trowel.
+ * plant in it, from a seed you plant with the trowel: tomatoes, onions, wheat and the rest of crops.ts.
  *
  *  - A plant grows only while it lives (game time: `now` is the game's clock, kept in the save, so growth goes on
  *    across reloads and while you are on another island). Watered soil (dark, for a few minutes after the can) grows
  *    it 3× as fast as dry soil; a plant with compost (sown with it, or fed later) grows twice as fast again.
  *  - Ripe: tomatoes go green → orange → red, basil fills out, onions swell, wheat turns gold. Pick by hand (one
  *    plant) or reap with the sickle or the scythe (everything ripe in reach).
- *  - Tomatoes and basil keep cropping: picked, they grow back from half way. Onions and wheat are pulled up: the
+ *  - Every crop has its seasons: it grows well in them and slowly outside them. Picked in season, a plant kept watered may
+ *    come up fine and sell for twice as much (crops.ts `fineChance`).
+ *  - Tomatoes, basil and strawberries keep cropping: picked, they grow back from half way. The rest are pulled up: the
  *    spot is empty again. A harvest now and then gives a seed back, so a garden can keep itself going.
  *
  * Each island keeps its own garden (localStorage "cozy-island-garden-1:<isle>").
  */
+import { cropOf, fineChance, fineOf, paceOf } from "./crops";
+import { carrot, strawberries, watermelon, pumpkin, cabbage } from "./crop-models";
+import { sky } from "../farm/sky";
 import { setting } from "./setting";
-import { seasonGrowth } from "./seasons";
 import { Tris, hex } from "../farm/farm-scene";
 import type { Kind } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
@@ -32,6 +36,10 @@ export type Plant = {
   g: number;
   /** watered until this time (game clock) */
   wet: number;
+  /** how much of its growing since it was sown (or last picked) was in wet soil, 0..1 grown: a well-kept plant comes up fine (crops.ts) */
+  care?: number;
+  /** has been picked before, and grew back */
+  regrown?: boolean;
   /** has had compost (sown with it, or fed): grows twice as fast */
   fed: boolean;
   /** a patch dug with the hoe (not a bed's row) */
@@ -42,12 +50,8 @@ export type Plant = {
   l?: readonly [number, number];
   shown: string;
 };
-/** what one harvest gives */
-const YIELD: Record<Crop, number> = { Tomato: 2, Onion: 2, Basil: 1, Wheat: 3 };
-/** seconds from seed to ripe in watered soil */
-const GROW: Record<Crop, number> = { Tomato: 150, Onion: 120, Basil: 90, Wheat: 130 };
-/** tomatoes and basil crop again: picked, they are back at this much grown */
-const AGAIN: Partial<Record<Crop, number>> = { Tomato: 0.55, Basil: 0.45 };
+/** how each crop is drawn (tomatoes keep their own staked plants) */
+const MODEL: Partial<Record<Crop, (seed: number, g: number, t: Tris) => void>> = { Onion: onion, Basil: basil, Wheat: wheat, Carrot: carrot, Strawberries: strawberries, Watermelon: watermelon, Pumpkin: pumpkin, Cabbage: cabbage };
 /** dry soil grows plants at this share of the watered speed */
 const DRY = 1 / 3;
 /** a watering lasts this long (s) */
@@ -143,8 +147,9 @@ export class Garden {
     for (const p of this.plants) {
       if (!p.crop || p.g >= 1 || dt <= 0) continue;
       const wetFor = Math.max(0, Math.min(dt, p.wet - (now - dt)));
-      const k = ((p.fed ? 2 : 1) * seasonGrowth()) / GROW[p.crop]; // (quicker in spring, slow in winter: seasons.ts)
-      p.g = Math.min(1, p.g + k * (wetFor + (dt - wetFor) * DRY));
+      const k = ((p.fed ? 2 : 1) * paceOf(p.crop, sky.season)) / cropOf(p.crop).secs; // (quick in its season, slow out of it: crops.ts)
+      const wet = Math.min(1 - p.g, k * wetFor);
+      p.g = Math.min(1, p.g + k * (wetFor + (dt - wetFor) * DRY)); p.care = (p.care ?? 0) + wet;
     }
   }
   private last = -1;
@@ -179,9 +184,7 @@ export class Garden {
         for (let i = 0; i < tp.tris.length; i += 6) t.a.push(tp.tris[i]! * s, tp.tris[i + 1]! * s, tp.tris[i + 2]! * s, tp.tris[i + 3]!, tp.tris[i + 4]!, tp.tris[i + 5]!);
         const ripe = (g - 0.55) / 0.45;
         if (ripe > 0) for (const f of tp.fruit) tomatoes(f, Math.min(1, ripe), t);
-      } else if (p.crop === "Onion") onion(p.seed, g, t);
-      else if (p.crop === "Basil") basil(p.seed, g, t);
-      else if (p.crop === "Wheat") wheat(p.seed, g, t);
+      } else if (p.crop) MODEL[p.crop]?.(p.seed, g, t);
       put(t.a, p.x, p.y, p.z, p.dug ? 0 : p.seed * 0.7, out);
     }
     this.mesh = new Float32Array(out); this.v++;
@@ -227,17 +230,21 @@ export class Garden {
   under(eye: number[], d: number[], _now?: number) { return this.spotUnder(eye, d, (p) => !!p.crop && p.g >= 1); }
 
   // ── what you do ──
-  /** harvest a ripe plant: what it gives, and a seed now and then */
-  pick(p: Plant, _now?: number, r = Math.random, seeds = 1): { crop: Crop; n: number; seed: string | null } {
-    const crop = p.crop!;
-    const again = AGAIN[crop];
+  /** harvest a ripe plant: what it gives (`item`: the crop, or a fine one), and a seed now and then; `seeds` and `fine` are what your rank adds */
+  pick(p: Plant, _now?: number, r = Math.random, seeds = 1, fine = 0): { crop: Crop; item: string; n: number; seed: string | null } {
+    const crop = p.crop!, c = cropOf(crop), again = c.again;
+    const item = r() < fineChance(crop, sky.season, this.kept(p), p.fed, fine) ? fineOf(crop) : crop;
+    p.care = 0;
+    p.regrown = again !== undefined;
     if (again !== undefined) p.g = again; else { p.crop = null; p.g = 0; p.fed = false; }
     this.dirty = true;
-    return { crop, n: YIELD[crop], seed: r() < SEED_BACK * seeds || again === undefined && r() < 0.6 ? seedFor(crop) : null };
+    return { crop, item, n: c.gives, seed: r() < SEED_BACK * seeds || again === undefined && r() < 0.6 ? seedFor(crop) : null };
   }
+  /** the share of its growing done in wet soil (from the sowing, or from where the last picking left it) */
+  kept(p: Plant) { const from = p.regrown ? cropOf(p.crop!).again ?? 0 : 0.02; return Math.min(1, (p.care ?? 0) / Math.max(0.05, p.g - from)); }
   plant(p: Plant, crop: Crop, fed: boolean) {
     if (p.crop) return false;
-    p.crop = crop; p.g = 0.02; p.fed = fed; this.dirty = true;
+    p.crop = crop; p.g = 0.02; p.fed = fed; p.care = 0; p.regrown = false; this.dirty = true;
     return true;
   }
   /** compost for a plant that is still growing and has had none */
@@ -286,7 +293,7 @@ export class Garden {
 
   // ── saving: every spot's state, by island ──
   save(now: number) {
-    try { localStorage.setItem(this.key, JSON.stringify({ at: now, spots: this.plants.map((p) => [p.crop, +p.g.toFixed(3), Math.round(p.wet), p.fed ? 1 : 0, p.dug ? [+p.x.toFixed(2), +p.z.toFixed(2)] : 0]) })); } catch { /* private mode */ }
+    try { localStorage.setItem(this.key, JSON.stringify({ at: now, spots: this.plants.map((p) => [p.crop, +p.g.toFixed(3), Math.round(p.wet), p.fed ? 1 : 0, p.dug ? [+p.x.toFixed(2), +p.z.toFixed(2)] : 0, +(p.care ?? 0).toFixed(3), p.regrown ? 1 : 0]) })); } catch { /* private mode */ }
   }
   /** load this island's garden and grow it on to `now` (the time since it was saved: you were away, or elsewhere) */
   load(isle: string, now: number) {
@@ -295,11 +302,11 @@ export class Garden {
       const s = JSON.parse(localStorage.getItem(this.key) ?? "null");
       if (!s?.spots) { this.last = now; return; }
       const fixed = this.plants.filter((p) => !p.dug).length;
-      s.spots.forEach((e: [Crop | null, number, number, number, 0 | [number, number]], i: number) => {
+      s.spots.forEach((e: [Crop | null, number, number, number, 0 | [number, number], number?, number?], i: number) => {
         let p = this.plants[i];
         if (e[4]) { const [x, z] = e[4]; if (i < fixed) return; p = { crop: null, x, y: this.scene.heightAt(x, z) + 0.02, z, seed: 900 + i, g: 0, wet: 0, fed: false, dug: true, shown: "" }; this.plants.push(p); }
         if (!p || (p.dug && !e[4])) return;
-        p.crop = e[0]; p.g = e[1]; p.wet = e[2]; p.fed = !!e[3];
+        p.crop = e[0]; p.g = e[1]; p.wet = e[2]; p.fed = !!e[3]; p.care = e[5] ?? 0; p.regrown = !!e[6];
       });
       this.savedAt = typeof s.at === "number" ? s.at : now;
       this.grow(Math.max(0, now - this.savedAt), now);

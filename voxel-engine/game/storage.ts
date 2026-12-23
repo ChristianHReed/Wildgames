@@ -10,6 +10,7 @@
  * thread's hold) before it is set down, and a box the boat takes leaves the world (`remove`); `add` puts one back.
  * Everything is kept in localStorage between visits.
  */
+import { CROP_THINGS } from "./crops";
 import { setting } from "./setting";
 import type { World } from "../farm/world";
 import { crate, barrel, jar, shelves, SHELF_CRATES, crateFill, BOX_SIZE, type BoxKind } from "./props";
@@ -46,8 +47,8 @@ export function spotsAround(at: At, list: readonly { kind: BoxKind; x: number; z
 
 /** what each kind is called and holds, and how much */
 export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; takes: string[] }> = {
-  crate: { name: "Crate", icon: "📦", cap: 24, takes: ["Tomato", "Onion", "Basil", "Olives", "Wheat", "Flour", "Bread", "Pizza", "Dried fish", "Sun-dried tomatoes", "Dried herbs",
-    "Tomato seeds", "Onion sets", "Basil seeds", "Wheat seed", "Salt", "Compost", "Jar of sardines", "Jar of tuna", "Passata", "Pickled onions",
+  crate: { name: "Crate", icon: "📦", cap: 24, takes: [...CROP_THINGS, "Vegetable stew", "Pumpkin soup", "Strawberry jam", "Sauerkraut", "Olives", "Flour", "Bread", "Pizza", "Dried fish", "Sun-dried tomatoes", "Dried herbs",
+    "Salt", "Compost", "Jar of sardines", "Jar of tuna", "Passata", "Pickled onions",
     "Apple", "Cherries", "Peach", "Orange", "Lemon", "Coconut", "Blueberries",
     "Fish stew", "Grilled fish", "Fried fish", "Seafood stew", "Grilled octopus", "Fried squid", "Boiled crab", "Spoiled food", "Flowers", "Egg", "Milk", "Wool", "Goat's cheese", "Omelette", "Grapes", "Wine"] },
   barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish", "Salt"] },

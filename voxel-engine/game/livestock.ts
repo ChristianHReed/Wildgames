@@ -34,7 +34,7 @@ export const BEASTS: Record<Kind, { name: string; icon: string; size: Size }> = 
   hen: { name: "hen", icon: "🐔", size: { hw: 0.12, hd: 0.18, h: 0.48 } },
 };
 /** what they eat, the first you have */
-export const FEED = ["Wheat", "Basil", "Onion", "Tomato", "Apple", "Blueberries"];
+export const FEED = ["Wheat", "Basil", "Onion", "Tomato", "Apple", "Blueberries", "Carrot", "Cabbage"];
 /** seconds from full to empty (half a day), and when one is hungry */
 const FULL = 720, HUNGRY = 0.3;
 export const hungry = (b: Beast) => b.fed < HUNGRY;
