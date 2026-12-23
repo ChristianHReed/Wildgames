@@ -78,7 +78,7 @@ export type Entry = { fest: string; contest: ContestSpec["id"]; day: number; bes
 const rnd = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 /** sign up: the rivals' day is worked out now (the same each time for that day) */
 export function enter(f: Fest, day: number): Entry {
-  const c = f.contest!, r = rnd(day * 7919 + 17), shallow = SPECIES.filter((s) => s.rod <= 1 && s.item === "Fish");
+  const c = f.contest!, r = rnd(day * 7919 + 17), shallow = SPECIES.filter((s) => s.water !== "sea" && s.rod <= 1 && s.item === "Fish");
   const rivals = c.rivals.map((name, k): Rival => {
     const n = c.kind === "most" ? 4 + k * 2 + Math.floor(r() * 4) : 3 + Math.floor(r() * 3), catches: RivalCatch[] = [];
     for (let i = 0; i < n; i++) {

@@ -14,7 +14,7 @@ export type Setting = {
   sounds: string;
   /** words said on screen, put in this setting's terms */
   words(s: string): string;
-  /** the still water is a lake: no sea life past the fish, no tide-line shells, no glowing sea, one rowboat */
+  /** the water by the start is a lake: no tide-line shells, no glowing sea, one rowboat */
   lake: boolean;
   /** how your own house is built, if not in the islands' way (roof: what covers it) */
   house: { style: HouseStyle; plaster: readonly [number, number, number] } | null;
