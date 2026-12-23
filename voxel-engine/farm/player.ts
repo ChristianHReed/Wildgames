@@ -158,7 +158,8 @@ export class Player {
     this.onExtra = !!this.extra && (this.grounded ? this.extra.solid(this.x, this.y - 0.05, this.z) : this.onExtra); // (still so in a jump off the deck)
     // in water too deep to stand in, you float with your head out and swim (no gravity, no jumping)
     const sea = this.w.scene.sea, float = this.w.scene.waterY - FLOAT;
-    this.swimming = !vel && !!sea && this.w.scene.heightAt(this.x, this.z) < float - 0.02 && this.y <= float + 0.08 && !this.feet(this.x, this.y - 0.02, this.z);
+    this.swimming = !vel && !!sea && this.w.scene.heightAt(this.x, this.z) < float - 0.02 && this.y <= float + 0.08
+      && ((!this.onExtra && this.y < float - 0.04) || !this.feet(this.x, this.y - 0.02, this.z)); // (walked in down a gentle slope: the feet are still on the bed, but the head is going under)
     const len = Math.hypot(inp.fwd, inp.right), sp = (this.swimming ? (inp.run ? SWIM_FAST : SWIM) : inp.run ? RUN : WALK) / Math.max(1, len);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     const V = this.vel;
