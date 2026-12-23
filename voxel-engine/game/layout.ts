@@ -95,6 +95,10 @@ export type ExtraCtx = {
   handOver(): ReturnType<NonNullable<Layout["carryIn"]>>;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
+  /** something bit you (`by`: "the wolf"), from (x, z): true if that was one too many and you are carried home */
+  hurt?(by: string, x: number, z: number): boolean;
+  /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
+  away?(): boolean;
   /** the day count and the hour (game/weather.ts) */
   clock(): { day: number; hour: number };
 };

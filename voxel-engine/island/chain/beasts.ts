@@ -24,7 +24,7 @@ import { softNormals, writeSoft } from "../../farm/soft";
 export type Kind = "sheep" | "goat" | "hen" | "lamb";
 export type BeastState = "graze" | "walk" | "look" | "lie";
 /** what an animal is doing, its own beat (`ph`: no two blink together), its coat, and how it stands just now */
-export type BeastPose = { kind: Kind; state: BeastState; ph: number; coat?: number; rig?: Rig };
+export type BeastPose<K extends string = Kind> = { kind: K; state: BeastState; ph: number; coat?: number; rig?: Rig };
 
 // ───────────────────────── maths ─────────────────────────
 type M3 = number[];
@@ -54,7 +54,7 @@ export const chance = (k: number) => { const v = Math.sin(k * 127.1 + 11.7) * 43
 
 // ───────────────────────── models ─────────────────────────
 /** the measures the movement needs */
-type Build = {
+export type Build = {
   /** a leg: its joint on the body (x; z of the fore and the hind pair; height), and the lengths of its two pieces */
   legX: number; foreZ: number; hindZ: number; hip: number; upper: number; lower: number;
   /** the neck: where it leaves the body, how long; how steeply it stands (radians up from level); the head to the lips */
@@ -63,7 +63,7 @@ type Build = {
   /** a stride: its length standing and what each m/s adds; how high a foot lifts */
   stride: number; reach: number; lift: number;
 };
-const BUILDS: Record<Kind, Build> = {
+const BUILDS: Record<string, Build> = {
   sheep: { legX: 0.125, foreZ: 0.185, hindZ: -0.225, hip: 0.315, upper: 0.15, lower: 0.18, neck: [0, 0.5, 0.215], neckL: 0.2, neckUp: 0.95, headL: 0.24, ear: [0.108, 0.06, -0.005], tail: [0, 0.55, -0.385], drop: 0.17, stride: 0.2, reach: 0.34, lift: 0.07 },
   lamb: { legX: 0.078, foreZ: 0.095, hindZ: -0.115, hip: 0.222, upper: 0.106, lower: 0.13, neck: [0, 0.315, 0.1], neckL: 0.12, neckUp: 1.1, headL: 0.215, ear: [0.097, 0.055, -0.008], tail: [0, 0.35, -0.19], drop: 0.12, stride: 0.15, reach: 0.3, lift: 0.055 },
   goat: { legX: 0.105, foreZ: 0.2, hindZ: -0.235, hip: 0.4, upper: 0.187, lower: 0.228, neck: [0, 0.57, 0.225], neckL: 0.26, neckUp: 1.0, headL: 0.275, ear: [0.1, 0.05, -0.015], tail: [0, 0.655, -0.345], drop: 0.23, stride: 0.24, reach: 0.38, lift: 0.08 },
@@ -79,7 +79,7 @@ export const hull = (n: number, rows: Row[], k: RGB | ((row: number, side: numbe
 /** (a leg far off needs only its ends) */
 const ends = <T>(r: T[], lo: boolean, keep: number[]) => (lo ? keep.map((i) => r[i]!) : r);
 /** a leg piece straight down from its joint: [y, half width, half depth, how far ahead] */
-const post = (n: number, rows: [number, number, number, number?][], k: RGB | ((row: number, side: number) => RGB)) =>
+export const post = (n: number, rows: [number, number, number, number?][], k: RGB | ((row: number, side: number) => RGB)) =>
   loft(rows.map(([y, w, d, z]) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; return [w * Math.sin(a), y, (z ?? 0) + d * Math.cos(a)] as V3; })), k);
 /** a fleece: a round body in soft curls, darker in the hollows between them and underneath */
 function fleece(n: number, rows: Row[], wool: RGB, curl: number): Low {
@@ -94,7 +94,7 @@ function fleece(n: number, rows: Row[], wool: RGB, curl: number): Low {
   };
   return m.wash((p) => { const h = clamp((p[1] - low) / (high - low), 0, 1), c = clamp((plain(p) - 1) / (curl * 2 || 1), -0.5, 0.5); const k = lerp(0.76, 1.03, Math.sqrt(h)) * (1 + 0.13 * c); return [k, k, lerp(k, 1, 0.12)]; });
 }
-const INK = hx("#1d1816"), GLINT: RGB = [1, 1, 1], PINK = hx("#e3a596");
+export const INK = hx("#1d1816"), GLINT: RGB = [1, 1, 1], PINK = hx("#e3a596");
 /** an eye on each side of a head: dark and round, with a glint up and ahead (`rim`: a paler ring, on a dark face) */
 export function eyes(x: number, y: number, z: number, r: number, lo: boolean, rim?: RGB): Low {
   const e = new Low(), h = r * 1.22;
@@ -115,7 +115,7 @@ function earOf(L: number, w: number, droop: number, c: RGB, lo: boolean): Low {
 }
 
 /** every part of one animal, as the drawing wants it: 7 floats a corner, normals worked out */
-type Parts = { body: Float32Array; shorn: Float32Array | null; neck: Float32Array; neckShorn: Float32Array | null; head: Float32Array; eyes: Float32Array; eye: [number, number]; earL: Float32Array | null; earR: Float32Array | null; tail: Float32Array | null; wingL: Float32Array | null; wingR: Float32Array | null; fore: [Float32Array, Float32Array]; hind: [Float32Array, Float32Array]; foot: Float32Array | null };
+export type Parts = { body: Float32Array; shorn: Float32Array | null; neck: Float32Array; neckShorn: Float32Array | null; head: Float32Array; eyes: Float32Array; eye: [number, number]; earL: Float32Array | null; earR: Float32Array | null; tail: Float32Array | null; wingL: Float32Array | null; wingR: Float32Array | null; fore: [Float32Array, Float32Array]; hind: [Float32Array, Float32Array]; foot: Float32Array | null };
 export const done = (m: Low) => { const a = m.mesh(); softNormals(a); return a; };
 
 const SHEEP: { wool: RGB; face: RGB; skin: RGB; rim?: RGB }[] = [
@@ -128,7 +128,7 @@ const SHEEP: { wool: RGB; face: RGB; skin: RGB; rim?: RGB }[] = [
 ];
 const HORN = hx("#b9a789"), HOOF = hx("#3d342e");
 function sheepParts(coat: number, lamb: boolean, lo: boolean): Parts {
-  const C = SHEEP[coat % SHEEP.length]!, B = BUILDS[lamb ? "lamb" : "sheep"], n = lo ? 7 : lamb ? 10 : 12, leg = mix(C.face, C.skin, 0.08), s = lamb ? 0.86 : 1.18;
+  const C = SHEEP[coat % SHEEP.length]!, B = BUILDS[lamb ? "lamb" : "sheep"]!, n = lo ? 7 : lamb ? 10 : 12, leg = mix(C.face, C.skin, 0.08), s = lamb ? 0.86 : 1.18;
   const take = (r: Row[]) => (lo ? r.filter((_, i) => i % 2 === 0 || i === r.length - 1) : r);
   const wool = lamb
     ? fleece(n, take([[-0.235, 0.41, 0.03, 0.03], [-0.215, 0.405, 0.078, 0.075], [-0.165, 0.4, 0.112, 0.108], [-0.1, 0.395, 0.126, 0.12], [-0.03, 0.392, 0.128, 0.118], [0.04, 0.392, 0.126, 0.116], [0.105, 0.395, 0.115, 0.112], [0.155, 0.402, 0.085, 0.09], [0.18, 0.405, 0.035, 0.035]]), C.wool, 0.05)
@@ -166,7 +166,7 @@ const GOATS: { coat: RGB; dark: RGB; light: RGB; patch?: boolean }[] = [
   { coat: hx("#8d7f74"), dark: hx("#4c433e"), light: hx("#ece4d6") },
 ];
 function goatParts(coat: number, lo: boolean): Parts {
-  const C = GOATS[coat % GOATS.length]!, B = BUILDS.goat, n = lo ? 8 : 14, take = (r: Row[]) => (lo ? r.filter((_, i) => i % 2 === 0 || i === r.length - 1) : r);
+  const C = GOATS[coat % GOATS.length]!, B = BUILDS.goat!, n = lo ? 8 : 14, take = (r: Row[]) => (lo ? r.filter((_, i) => i % 2 === 0 || i === r.length - 1) : r);
   const rows = take([[-0.42, 0.665, 0.03, 0.035], [-0.4, 0.66, 0.095, 0.09, 0.1], [-0.33, 0.645, 0.142, 0.14, 0.16], [-0.22, 0.63, 0.155, 0.138, 0.185], [-0.09, 0.62, 0.172, 0.14, 0.2], [0.05, 0.62, 0.172, 0.142, 0.195], [0.17, 0.63, 0.152, 0.15, 0.18], [0.27, 0.645, 0.122, 0.135, 0.15], [0.33, 0.655, 0.075, 0.09, 0.1], [0.35, 0.66, 0.025, 0.03]]);
   // a dark line down the back, a pale belly; some have a white saddle
   const body = hull(n, rows, (j, i) => { const a = Math.min(i, n - 1 - i) / (n / 2), saddle = C.patch && j >= rows.length * 0.36 && j < rows.length * 0.6; return a < 0.12 ? (saddle ? C.light : C.dark) : a > 0.7 ? C.light : saddle ? C.light : C.coat; }).wash((p) => lerp(0.84, 1.05, clamp((p[1] - 0.45) / 0.28, 0, 1)));
@@ -195,7 +195,7 @@ const HENS: { coat: RGB; wing: RGB; tail: RGB; neck: RGB }[] = [
   { coat: hx("#6e6a6b"), wing: hx("#575355"), tail: hx("#3c3a3d"), neck: hx("#c9bfae") },
 ];
 function henParts(coat: number, lo: boolean): Parts {
-  const C = HENS[coat % HENS.length]!, n = lo ? 7 : 12, RED = hx("#d0382c"), YEL = hx("#e8a93a"), B = BUILDS.hen;
+  const C = HENS[coat % HENS.length]!, n = lo ? 7 : 12, RED = hx("#d0382c"), YEL = hx("#e8a93a"), B = BUILDS.hen!;
   // a plump boat of a body: a full breast, the back dipping, up to the tail
   const body = hull(n, ([[-0.175, 0.315, 0.012, 0.012], [-0.15, 0.297, 0.042, 0.033, 0.036], [-0.105, 0.268, 0.077, 0.055, 0.072], [-0.05, 0.245, 0.098, 0.068, 0.092], [0.01, 0.235, 0.104, 0.075, 0.098], [0.065, 0.238, 0.094, 0.077, 0.093], [0.105, 0.248, 0.068, 0.064, 0.072], [0.128, 0.255, 0.034, 0.036, 0.036], [0.136, 0.256, 0.01, 0.01]] as Row[]).filter((_, i) => !lo || i % 2 === 0), C.coat).wash((p) => lerp(0.8, 1.04, clamp((p[1] - 0.14) / 0.14, 0, 1)));
   // the tail: a fan of feathers standing up behind
@@ -220,11 +220,13 @@ function henParts(coat: number, lo: boolean): Parts {
   const G = 1.5, Y = 0.008 * G, Z = 0.013 * G; if (!lo) head.add(blush(0.0335, -0.012, 0.012, 0.0075, mix(C.neck, RED, 0.4))); head.move((p) => [p[0] * G, p[1] * G, p[2] * G]);
   return { body: done(body), shorn: null, neck: done(neck), neckShorn: null, head: done(head), eyes: done(eyes(0.0355 * G, Y, Z, 0.0145, lo, C.neck === HENS[3]!.neck ? undefined : hx("#e6843a"))), eye: [Y, Z], earL: null, earR: null, tail: null, wingR: done(wing), wingL: done(wing.mirrored()), fore: [up, down], hind: [up, down], foot: done(foot) };
 }
-const COATS: Record<Kind, number> = { sheep: SHEEP.length, lamb: SHEEP.length, goat: GOATS.length, hen: HENS.length };
-const PARTS = new Map<string, Parts>();
-function partsOf(k: Kind, coat: number, lo: boolean): Parts {
-  const c = ((Math.floor(coat) % COATS[k]) + COATS[k]) % COATS[k], key = `${k}${c}${lo ? "-" : ""}`; let p = PARTS.get(key);
-  if (!p) PARTS.set(key, (p = k === "hen" ? henParts(c, lo) : k === "goat" ? goatParts(c, lo) : sheepParts(c, k === "lamb", lo)));
+const COATS: Record<string, number> = { sheep: SHEEP.length, lamb: SHEEP.length, goat: GOATS.length, hen: HENS.length };
+const PARTS = new Map<string, Parts>(), OTHERS = new Map<string, (coat: number, lo: boolean) => Parts>();
+/** a kind of animal that is not of the farm (medieval/beasts.ts): its measures, how many coats it has, and its parts */
+export function addBeast(kind: string, build: Build, coats: number, make: (coat: number, lo: boolean) => Parts) { BUILDS[kind] = build; COATS[kind] = coats; OTHERS.set(kind, make); }
+function partsOf(k: string, coat: number, lo: boolean): Parts {
+  const N = COATS[k]!, c = ((Math.floor(coat) % N) + N) % N, key = `${k}${c}${lo ? "-" : ""}`; let p = PARTS.get(key);
+  if (!p) PARTS.set(key, (p = OTHERS.has(k) ? OTHERS.get(k)!(c, lo) : k === "hen" ? henParts(c, lo) : k === "goat" ? goatParts(c, lo) : sheepParts(c, k === "lamb", lo)));
   return p;
 }
 /** an animal's coat, from its number (the same ashore and aboard: game/livestock.ts keeps the last two digits) */
@@ -232,7 +234,7 @@ export const coatOf = (id: number) => { const n = id % 100; return n + Math.floo
 /** every kind in every coat, for the asset check (npm run asset -- animals all) */
 export function beastKinds() {
   const all: { name: string; tris: number[] }[] = [];
-  for (const kind of ["sheep", "lamb", "goat", "hen"] as const) for (let coat = 0; coat < COATS[kind]; coat++) for (const [tag, o] of [["", {}], ["-far", { lo: true }], ...(kind === "sheep" ? [["-shorn", { shorn: true }] as const] : [])] as [string, Drawn][]) {
+  for (const kind of ["sheep", "lamb", "goat", "hen"] as const) for (let coat = 0; coat < COATS[kind]!; coat++) for (const [tag, o] of [["", {}], ["-far", { lo: true }], ...(kind === "sheep" ? [["-shorn", { shorn: true }] as const] : [])] as [string, Drawn][]) {
     const m: number[] = [], tris: number[] = []; drawBeast(m, 0, { kind, state: "look", ph: 0.3, coat }, standing(0, 0, 0, 0), 0, o);
     m.forEach((v, i) => { if (i % 7 < 6) tris.push(v); }); all.push({ name: `${kind}-${coat}${tag}`, tris });
   }
@@ -268,9 +270,9 @@ export type Around = {
 };
 
 /** time goes by for one animal, now standing at (x, y, z) facing `yaw`: its feet, its neck and the rest follow */
-export function moveBeast(a: BeastPose, x: number, y: number, z: number, yaw: number, t: number, dt: number, o: Around = {}) {
+export function moveBeast(a: BeastPose<string>, x: number, y: number, z: number, yaw: number, t: number, dt: number, o: Around = {}) {
   if (dt <= 0) return;
-  const B = BUILDS[a.kind], hen = a.kind === "hen";
+  const B = BUILDS[a.kind]!, hen = a.kind === "hen";
   let r = a.rig;
   if (!r || Math.hypot(x - r.x, z - r.z) > 1.2) { const was = r; r = a.rig = newRig(B, hen, x, y, z, yaw); if (was) r.lie = was.lie; if (o.ground) for (const f of r.feet) f.y = f.gy = clamp(o.ground(f.x, f.z) - y, -0.25, 0.25); }
   // how it moves, from where it was
@@ -344,10 +346,10 @@ export type Drawn = {
   alpha?: number;
 };
 /** the most floats one animal takes */
-export const BEAST_ROOM = 7 * 3 * 1800;
+export const BEAST_ROOM = 7 * 3 * 2100;
 /** draw an animal standing in `at` into `out` from `n` on; returns the new end */
-export function drawBeast(out: Out, n: number, a: BeastPose, at: Frame, t: number, o: Drawn = {}): number {
-  const hen = a.kind === "hen", B = BUILDS[a.kind], P = partsOf(a.kind, a.coat ?? 0, !!o.lo), soft = !o.flat, alpha = o.alpha ?? 41, held = !!o.held;
+export function drawBeast(out: Out, n: number, a: BeastPose<string>, at: Frame, t: number, o: Drawn = {}): number {
+  const hen = a.kind === "hen", B = BUILDS[a.kind]!, P = partsOf(a.kind, a.coat ?? 0, !!o.lo), soft = !o.flat, alpha = o.alpha ?? 41, held = !!o.held;
   const r = held ? null : a.rig ?? null, k = o.k ?? 1, root: Frame = k === 1 ? at : { m: mm(at.m, grow(k)), t: at.t };
   const emit = (part: Float32Array | null, f: Frame) => { if (part) n = put(out, n, part, f, soft, alpha); };
   const speed = r?.speed ?? 0, cyc = (r?.cycle ?? 0) * TAU, moving = clamp(speed / 0.35, 0, 1), T = t + a.ph * 2.3, down = r?.down ?? 0, lie = r?.lie ?? 0, alarm = r?.alarm ?? 0, look = r?.look ?? 0, nod = r?.nod ?? 0;

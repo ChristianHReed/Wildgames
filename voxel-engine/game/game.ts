@@ -323,6 +323,7 @@ class CozyGame implements Game {
       handOver: () => { const b = self.stores.carried; if (!b) return null; self.stores.remove(b); return { kind: b.kind, items: b.items, ages: b.ages }; },
       coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }),
       pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
+      hurt: (by) => self.hurt(by), away: () => !!self.sleeping || !!self.ride || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
     };
     this.extras = layout.extras?.() ?? [];
     const place: Omit<PlaceCtx, keyof ExtraCtx> = {
@@ -1007,6 +1008,7 @@ class CozyGame implements Game {
     if (!this.sleeping && !this.ride) this.hunger = Math.max(0, this.hunger - HUNGER_PER_S * (1 + NEED_DRAIN * (this.needs.length + (this.tired ? 1 : 0))) * (rested ? RESTED : 1) * dt);
     this.sleepStep(dt, inp);
     this.hud.hunger(this.hunger);
+    if (this.hearts < 3 && (this.mendT -= dt) <= 0) { this.mendT = 20; this.hud.hearts(++this.hearts < 3 ? this.hearts : null); }
     if (this.faintT >= 0) {
       this.faintT += dt; inp.fwd = 0; inp.right = 0; inp.run = false; inp.jump = false;
       if (this.faintGo && this.faintT > 1.4) { const go = this.faintGo; this.faintGo = null; go(); }
@@ -3285,7 +3287,15 @@ class CozyGame implements Game {
    * charges the ride: the fare home from this island (5 🪙 on the home island itself). Short of it, he takes what
    * coins you have; with an empty purse the ride is free. You come round a couple of hours later, still hungry.
    */
-  private passOut() {
+  /** how whole you are: a bite takes one, and they mend by themselves; at none you are carried home */
+  private hearts = 3; private mendT = 0;
+  private hurt(by: string) {
+    this.hearts--; this.mendT = 30; this.hud.ouch(); buzz([90, 40, 90]); sfx("drop"); this.fishing.stop();
+    if (this.stores.carried) this.putDown();
+    if (this.hearts > 0) { this.hud.hearts(this.hearts); this.hud.say(`${by[0]!.toUpperCase()}${by.slice(1)} got you! ${this.hearts === 1 ? "One more and you're done for" : "Get away from it"}`, 2.4); return false; }
+    this.hearts = 3; this.hud.hearts(null); this.passOut(by); return true;
+  }
+  private passOut(by?: string) {
     this.faintT = 0;
     this.open(null); this.fishing.stop();
     if (this.sitting) this.getUp();
@@ -3295,9 +3305,10 @@ class CozyGame implements Game {
     const ferry = this.extras.find((x) => typeof x.homeFare === "function"), away = ferry?.homeFare?.() ?? null;
     const fare = away ?? HOME_FARE, have = Math.floor(this.coins), paid = Math.min(have, fare);
     if (paid > 0) this.pay(-paid);
-    this.hunger = WAKE_HUNGER; this.wx.hour = (this.wx.hour + 2) % 24; sky.hour = this.wx.hour;
+    this.hunger = by ? Math.max(WAKE_HUNGER, this.hunger) : WAKE_HUNGER; this.wx.hour = (this.wx.hour + 2) % 24; sky.hour = this.wx.hour;
     const bill = paid >= fare ? `The ride cost ${fare} 🪙.` : paid > 0 ? `The ride is ${fare} 🪙: he took the ${paid} 🪙 you had.` : `The ride is ${fare} 🪙, but your purse was empty, so he let it go.`;
-    const text = `<b>😵 You passed out from hunger</b>The ferryman found you and carried you home. ${bill}<br><br>Eat something soon 🍞`;
+    const text = by ? `<b>🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you</b>The ferryman frightened it off and carried you home. ${bill}<br><br>Shout, or throw it food, before it comes that close`
+      : `<b>😵 You passed out from hunger</b>The ferryman found you and carried you home. ${bill}<br><br>Eat something soon 🍞`;
     this.hud.faint(text); buzz([60, 80, 60]);
     this.faintGo = () => {
       if (away !== null && ferry?.carryHome && !saves.visit.on) { wake = text; this.save(); ferry.carryHome(this.ctx); }

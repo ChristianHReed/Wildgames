@@ -83,6 +83,17 @@ function treeAt(i: number, j: number): Tree | null {
   const kind = w < 0.3 && k > 0.75 ? 6 : pine ? Math.floor(k * 3) : k < 0.7 ? 3 + (k < 0.35 ? 0 : 1) : 5;
   return { x, z, y: h - 0.1, kind, yaw: Math.floor(hash(i, j, 908) * 4) * (Math.PI / 2), s: [0.9, 1.1, 1.3][Math.floor(hash(i, j, 909) * 3)]! };
 }
+/** a tree whose trunk stands within `r` of a place */
+export function trunkAt(x: number, z: number, r = 0.8) {
+  const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
+  for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) { const t = treeAt(a, b); if (t && t.kind < 6 && Math.hypot(t.x - x, t.z - z) < r) return { x: t.x, z: t.z }; }
+  return null;
+}
+/** the wild animals' view of the land (wildlife.ts) */
+export const WILD = {
+  heightAt, trunk: trunkAt, steep: (x: number, z: number) => slopeAt(x + OX, z + OZ), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
+  town: (x: number, z: number) => Math.abs(x) < TOWN_R + 25 && Math.abs(z) < 125,
+};
 function* trees(x0: number, z0: number, size: number) {
   for (let j = Math.floor(z0 / CELL) - 1; j <= Math.ceil((z0 + size) / CELL); j++) for (let i = Math.floor(x0 / CELL) - 1; i <= Math.ceil((x0 + size) / CELL); i++) {
     const t = treeAt(i, j);

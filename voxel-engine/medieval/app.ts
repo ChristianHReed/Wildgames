@@ -12,10 +12,11 @@ import { loading, hideLoading } from "../farm/loading";
 import { Fair } from "../island/chain/fair";
 import { TOWN, REALM } from "./terms";
 import { loadRealm } from "./realm";
-import { HALF, heightAt, makeLand, realmScene, waterAt } from "./land";
+import { HALF, heightAt, makeLand, realmScene, waterAt, WILD } from "./land";
 import { townLayout } from "./town";
 import { townsfolk } from "./folk";
 import { lakeside } from "./lakeside";
+import { Wildlife } from "./wildlife";
 
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
 const NEAR = 560;
@@ -30,7 +31,7 @@ async function go() {
   layout.water = waterAt;
   const town = lakeside(heightAt);
   layout.stations = town.stations; layout.work = town.work;
-  layout.extras = () => [townsfolk(heightAt), new Fair(REALM, layout.fair!, heightAt), ...town.extras()];
+  layout.extras = () => [townsfolk(heightAt), new Fair(REALM, layout.fair!, heightAt), ...town.extras(), new Wildlife(WILD)];
   setSeaChart({ here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => land.stream!.farColor(x, z, heightAt(x, z), 32) }] });
   const scene = withGame({ ...land, half: NEAR, reach: HALF }, layout);
   // (the land lists what stands in each tile from the whole scene's kinds: the town's and the game's)

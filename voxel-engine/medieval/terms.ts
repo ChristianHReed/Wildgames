@@ -94,6 +94,13 @@ for (const [k, one, many, icon, price, fills, keeps] of [["Cabbage", "cabbage", 
   addFood(k, [one, many]); PRICES[k] = price; FOOD[k] = fills; ICONS[k] = icon; KEEPS[k] = keeps; HOLDS.crate.takes.push(k);
 }
 
+// what the hunters leave, and what a pot makes of it
+addFood("Wild meat", ["wild meat", "wild meat"]); addFood("Roast meat", ["roast meat", "roast meat"]); addFood("Hunter's stew", ["hunter's stew", "hunter's stews"]);
+Object.assign(PRICES, { "Wild meat": 7, "Roast meat": 13, "Hunter's stew": 34 }); Object.assign(FOOD, { "Roast meat": 38, "Hunter's stew": 75 });
+Object.assign(ICONS, { "Wild meat": "🥩", "Roast meat": "🍖", "Hunter's stew": "🍲" }); Object.assign(KEEPS, { "Wild meat": 600, "Roast meat": 1500, "Hunter's stew": 1500 });
+RECIPES.push({ out: "Roast meat", n: 1, at: "pot", needs: { "Wild meat": 1 }, secs: 7, fresh: true }, { out: "Hunter's stew", n: 1, at: "pot", needs: { "Wild meat": 2, Onion: 1, Cabbage: 1 }, secs: 14 });
+HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew");
+
 // ── the way up ── (the trader's path is all ships and docks: it comes with wagons and a second town)
 const drop = new Set(["pots", "farmhouse", "estate", "hands"]);
 keep(CHAPTERS, (ch) => ch.id !== "trader");
