@@ -20,7 +20,7 @@ export const ICONS: Record<string, string> = {
   Egg: "🥚", Milk: "🥛", Wool: "🧶", "Goat's cheese": "🧀", Omelette: "🍳", Grapes: "🍇", Wine: "🍷",
   // fruit from the trees and bushes you plant at home (game/yard.ts); the saplings and the rest take their icons from YARD
   Apple: "🍎", Cherries: "🍒", Peach: "🍑", Orange: "🍊", Lemon: "🍋", Coconut: "🥥", Blueberries: "🫐",
-  "Vegetable stew": "🥣", "Pumpkin soup": "🥣", "Strawberry jam": "🍯", Sauerkraut: "🥬",
+  "Vegetable stew": "🥣", "Pumpkin soup": "🥣", "Strawberry jam": "🍯", Sauerkraut: "🥬", "Smoked fish": "🐡", "Smoked tuna": "🍣", "Smoked cheese": "🧀",
 };
 
 /** how much each food fills you up (the hunger bar runs 0..100) */
@@ -29,13 +29,13 @@ export const FOOD: Record<string, number> = { ...CROP_FOOD, Bread: 25, Pizza: 55
   "Boiled crab": 30,
   // put up to keep: eaten as they are they tide you over on a long trip, but they fill you more in a dish (cook.ts IN_DISH)
   "Dried fish": 14, "Sun-dried tomatoes": 5, "Dried herbs": 1,
-  "Jar of sardines": 30, "Jar of tuna": 18, Passata: 10, "Pickled onions": 5, "Goat's cheese": 24, "Strawberry jam": 10, Sauerkraut: 10,
+  "Jar of sardines": 30, "Jar of tuna": 18, Passata: 10, "Pickled onions": 5, "Goat's cheese": 24, "Strawberry jam": 10, Sauerkraut: 10, "Smoked fish": 20, "Smoked tuna": 20, "Smoked cheese": 26,
   Milk: 8, Omelette: 32, Grapes: 3,
   Apple: 8, Cherries: 5, Peach: 9, Orange: 8, Lemon: 2, Coconut: 12, Blueberries: 4 };
 
 /** where a recipe is made */
-export type Station = "quern" | "oven" | "pot" | "press" | "jars" | "rack" | "compost" | "vat";
-export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot", press: "Olive press", jars: "Preserving bench", rack: "Drying rack", compost: "Compost heap", vat: "Treading vat" };
+export type Station = "quern" | "oven" | "pot" | "press" | "jars" | "rack" | "compost" | "vat" | "smoke";
+export const STATION_NAME: Record<Station, string> = { quern: "Hand mill", oven: "Bread oven", pot: "Stew pot", press: "Olive press", jars: "Preserving bench", rack: "Drying rack", compost: "Compost heap", smoke: "Smokehouse", vat: "Treading vat" };
 
 export type Recipe = { out: string; n: number; at: Station; needs: Record<string, number>; secs: number; /** made with fresh things only: no jars or dried food in their place (cook.ts withKept) */ fresh?: true };
 export const RECIPES: Recipe[] = [
@@ -64,6 +64,10 @@ export const RECIPES: Recipe[] = [
   { out: "Dried fish", n: 1, at: "rack", needs: { Fish: 2, Salt: 1 }, secs: 40 },
   { out: "Sun-dried tomatoes", n: 1, at: "rack", needs: { Tomato: 3 }, secs: 40 },
   { out: "Dried herbs", n: 1, at: "rack", needs: { Basil: 2 }, secs: 30 },
+  // the smokehouse (bought at Gull Skerry): a net's worth at a time over a slow wood fire
+  { out: "Smoked fish", n: 4, at: "smoke", needs: { Fish: 8, Wood: 1 }, secs: 40 },
+  { out: "Smoked tuna", n: 4, at: "smoke", needs: { Tuna: 1, Wood: 1 }, secs: 40 },
+  { out: "Smoked cheese", n: 2, at: "smoke", needs: { "Goat's cheese": 2, Wood: 1 }, secs: 40 },
   // what the other seasons grow (crops.ts)
   { out: "Vegetable stew", n: 1, at: "pot", needs: { Carrot: 2, Cabbage: 1, Onion: 1 }, secs: 11 },
   { out: "Pumpkin soup", n: 1, at: "pot", needs: { Pumpkin: 1, Onion: 1 }, secs: 10 },

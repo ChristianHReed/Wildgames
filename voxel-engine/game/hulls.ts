@@ -7,6 +7,8 @@
  *  - Fishing sailboat: a small dhow (Christian's reference picture, 2026-12-22): varnished carvel planking on a dark
  *    bottom, a long raked stem with a bowsprit, a planked deckhouse aft under a slatted canopy, a tall main mast with a
  *    grey lateen sail on a long leaning yard, a cream jib, a short bare mizzen mast through the canopy, tyre fenders.
+ *  - Fishing lugger: a bragozzo, the Adriatic's decked fishing boat: a full, flat-floored, round-ended hull with a painted bow, a
+ *    flush working deck with a live well in it, two masts with coloured lugsails, a net on its roller and a capstan.
  *  - Sailing dinghy (the islanders' small boats, never yours): a Dutch pilot jol ("kleine loodsjol", Marinemuseum Den Helder): a beamy clinker boat with a
  *    narrow transom, an outboard rudder and tiller, a centreboard, a short foredeck, and a gaff mainsail with a jib.
  *  - Trading cog: a medieval cog (the "Sandwich cog" plan): flat floored and high sided, a long straight raked stem
@@ -26,7 +28,7 @@ import { Tris, hex } from "../farm/farm-scene";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
-export type HullId = "rowboat" | "jol" | "smack" | "cog" | "merchant" | "ferry";
+export type HullId = "rowboat" | "jol" | "smack" | "lugger" | "cog" | "merchant" | "ferry";
 export type RigKind = "oars" | "gaff" | "lateen" | "square" | "xebec";
 
 /** a walkable or blocking box in the boat's frame (a deck plank run, a stair step, a castle, a bunk) */
@@ -118,6 +120,16 @@ const SMACK: HullForm = {
   ],
   helm: { eye: [-3.32, 1.22, 0.36], bench: 0.4, hand: [-4.15, 0.62, 0] }, top: 4.6, point: 0.66, stiff: 0.85, rode: 18,
 };
+const LUGGER: HullForm = {
+  id: "lugger", L: 5.3, B: 1.78, keel: 0.7, sheer: 1.12, rise: 0.85, riseAft: 0.6, rakeF: 0.1, rakeA: 0.05, transom: 0,
+  pf: 2.7, pa: 2.7, flat: 0.75, tumble: 0, strakes: 8, clinker: false, stations: 26, floor: 0.34, deck: null, rail: 0, th: 0.06,
+  rig: "lateen", masts: [{ x: 3.15, top: 5.6 }, { x: -0.75, top: 8.1 }],
+  sails: [
+    { kind: "lateen", x: -0.75, fore: [1.35, 5.3], peak: [-3.1, 8.3], tack: [1.25, 2.1], clew: [-3.2, 2.35] },
+    { kind: "lateen", x: 3.15, fore: [4.5, 4.0], peak: [1.75, 6.0], tack: [4.45, 2.15], clew: [1.7, 2.2], off: true, sheet: [1.2, 1.2, 1.3] },
+  ],
+  helm: { eye: [-4.05, 1.76, 0.36], bench: 0.4, hand: [-4.85, 1.16, 0] }, top: 4.5, point: 0.72, stiff: 1.05, rode: 30,
+};
 const COG: HullForm = {
   id: "cog", L: 5.6, B: 2.25, keel: 0.95, sheer: 2.85, rise: 0.3, riseAft: 1.6, rakeF: 0.3, rakeA: 0.2, transom: 0,
   pf: 3.0, pa: 2.6, flat: 0.8, tumble: 0, strakes: 9, clinker: true, stations: 26, floor: 0.1, deck: 2.0, rail: 0.22, th: 0.06, port: [-2.585, -1.723],
@@ -145,7 +157,7 @@ const FERRY: HullForm = {
   sails: [{ kind: "square", x: 1.95, yard: 5.75, foot: 2.55, w: 1.75, emblem: false }],
   helm: { eye: [-2.75, 1.24, 0], bench: 0.45, hand: [-2.95, 0.95, 0] }, top: 4.6, point: 0.9, stiff: 1, rode: 18,
 };
-export const FORMS: Record<HullId, HullForm> = { rowboat: ROW, jol: JOL, smack: SMACK, cog: COG, merchant: MERCHANT, ferry: FERRY };
+export const FORMS: Record<HullId, HullForm> = { rowboat: ROW, jol: JOL, smack: SMACK, lugger: LUGGER, cog: COG, merchant: MERCHANT, ferry: FERRY };
 
 // ───────────────────────── the shape ─────────────────────────
 
@@ -247,13 +259,14 @@ function norm(v: V3): V3 { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [
  */
 export function buildHull(f: HullForm, paint: RGB, look: Look = {}, seed = 64): Built {
   const t = new Tris(), solids: Solid[] = [];
-  const main = rgb(look.hull, paint), trim = rgb(look.trim, f.id === "cog" ? C.oakD : f.id === "merchant" ? hex("#352a22") : f.id === "smack" ? hex("#5e3d2a") : C.white);
-  const bottom = rgb(look.bottom, f.id === "cog" ? C.tar : f.id === "merchant" ? hex("#8a7356") : f.id === "smack" ? hex("#3f4b48") : hex("#8e3b2c"));
+  const main = rgb(look.hull, paint), trim = rgb(look.trim, f.id === "cog" ? C.oakD : f.id === "merchant" ? hex("#352a22") : f.id === "smack" ? hex("#5e3d2a") : f.id === "lugger" ? hex("#e0b43c") : C.white);
+  const bottom = rgb(look.bottom, f.id === "cog" ? C.tar : f.id === "merchant" ? hex("#8a7356") : f.id === "smack" ? hex("#3f4b48") : f.id === "lugger" ? C.tar : hex("#8e3b2c"));
   shell(t, f, main, trim, bottom, seed, !!look.hull);
   const out: Built = { tris: [], solids, fittings: [], galley: null, bunks: [], chart: null, hatch: null, foot: null, holdSlots: [], deckSlots: [], crew: [], cathead: [f.L * 0.92, sheerAt(f, 0.92) + 0.05, 0], stand: () => f.floor, port: null };
   if (f.id === "rowboat") rowboatFit(t, f, out);
   else if (f.id === "jol") jolFit(t, f, solids, out);
   else if (f.id === "smack") smackFit(t, f, solids, out);
+  else if (f.id === "lugger") luggerFit(t, f, solids, out);
   else if (f.id === "ferry") ferryFit(t, f, solids, out);
   else if (f.id === "cog") cogFit(t, f, solids, out, main);
   else merchantFit(t, f, solids, out, main, trim);
@@ -632,6 +645,55 @@ function smackRig(t: Tris, f: HullForm) {
   rod(t, [mz.x, mz.top - 0.2, 0], [CANOPY.x0 - 0.22, CANOPY.y + 0.06, 0], 0.011, C.rope);
 }
 
+// ── the fishing lugger (the bragozzo) ──
+
+/** the live well in her deck: a coaming round a tank of sea water, to keep the catch alive */
+const WELL = { x0: 0.55, x1: 1.95, w: 0.55, h: 0.32 };
+function luggerFit(t: Tris, f: HullForm, solids: Solid[], b: Built) {
+  const F = f.floor, rim = (x: number) => sheerAt(f, x / f.L), side = (x: number, y: number) => innerAt(f, x, y);
+  const block = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: RGB, top: RGB = col) => { t.box(x0, y0, z0, x1, y1, z1, col, top); solids.push({ x0, y0: y0 - 0.1, z0, x1, y1, z1 }); };
+  ribs(t, f, -4.4, 4.4, 0.55, F, f.sheer - 0.06);
+  planks(t, f, F, -4.9, 4.9, [], [C.deck, C.deckB], 0.04);
+  for (let i = 0; i < 20; i++) { // (under the boards, out to the planking: no bare bottom shows past their ends)
+    const a = -5.0 + (10 * i) / 20, c = a + 0.5, y = F - 0.012, p = side(a, F) + 0.05, q = side(c, F) + 0.05;
+    t.quad([a, y, -p], [c, y, -q], [c, y, q], [a, y, p], C.insideD);
+  }
+  // the live well: a coaming round dark water, a slatted lid slid half across, a few of the catch in it
+  const W = WELL, y1 = F + W.h;
+  for (const z of [-W.w, W.w - 0.07]) t.box(W.x0, F, z, W.x1, y1, z + 0.07, C.board, C.oakL);
+  for (const x of [W.x0, W.x1 - 0.07]) t.box(x, F, -W.w + 0.07, x + 0.07, y1, W.w - 0.07, C.boardB, C.oakL);
+  t.box(W.x0 + 0.04, F + 0.01, -W.w + 0.04, W.x1 - 0.04, y1 - 0.09, W.w - 0.04, hex("#3f7c86"));
+  for (let i = 0; i < 4; i++) t.box(W.x0 + 0.02, y1 + 0.004, -W.w + 0.03 + i * 0.27, W.x0 + 0.72, y1 + 0.034, -W.w + 0.26 + i * 0.27, i % 2 ? C.slat : C.slatB);
+  for (const [x, z, a] of [[1.45, -0.15, 0.4], [1.65, 0.22, -0.5]] as const) t.ellipsoid(x, y1 - 0.09, z, 0.15, 0.03, 0.045, a, 8, () => hex("#c3cfd4"));
+  solids.push({ x0: W.x0, y0: F - 0.1, z0: -W.w, x1: W.x1, y1, z1: W.w });
+  // the net: heaped abaft the mast with its corks, and the roller it goes out over, on two posts at the stern quarter
+  for (const [x, z, r, h] of [[-2.05, 0.72, 0.42, 0.26], [-2.45, 0.45, 0.34, 0.2], [-1.75, 0.4, 0.3, 0.17]] as const) t.ellipsoid(x, F + h * 0.4, z, r, h, r * 0.85, 0.3, 9, (lat, lon) => ((Math.floor(lat * 9) + Math.floor(lon * 14)) % 2 ? C.net : hex("#a85a30")));
+  for (let i = 0; i < 9; i++) { const a = i * 0.72; t.ellipsoid(-2.08 + Math.cos(a) * 0.36, F + 0.22 - (i % 3) * 0.03, 0.62 + Math.sin(a) * 0.3, 0.06, 0.045, 0.045, a, 6, () => hex("#d9b277")); }
+  solids.push({ x0: -2.75, y0: F - 0.1, z0: 0.1, x1: -1.5, y1: F + 0.28, z1: 1.2 });
+  { const x = -3.05, z = halfAt(f, x, rim(x)); for (const d of [-0.5, 0.5]) rod(t, [x + d, rim(x + d) - 0.35, z - 0.06], [x + d, rim(x) + 0.3, z + 0.02], 0.04, C.oakD); t.cylinder("x", x, rim(x) + 0.24, z + 0.02, 0.075, 1.0, 10, C.spar, C.sparD); }
+  // the capstan that hauls it, forward of the well; a coil of rope; oilskin-yellow fish baskets by the rail
+  t.cylinder("y", 2.45, F + 0.06, 0, 0.26, 0.12, 10, C.oakD); t.cylinder("y", 2.45, F + 0.38, 0, 0.13, 0.52, 10, C.oakL, C.oakD); t.cylinder("y", 2.45, F + 0.68, 0, 0.21, 0.1, 10, C.oakD);
+  for (const a of [0.4, 0.4 + Math.PI / 2]) rod(t, [2.45 - Math.cos(a) * 0.62, F + 0.68, -Math.sin(a) * 0.62], [2.45 + Math.cos(a) * 0.62, F + 0.68, Math.sin(a) * 0.62], 0.026, C.spar);
+  solids.push({ x0: 2.2, y0: F - 0.1, z0: -0.25, x1: 2.7, y1: F + 0.74, z1: 0.25 });
+  t.cylinder("y", 3.6, F + 0.06, 0.5, 0.24, 0.12, 10, C.rope, C.ropeD);
+  for (const x of [-0.2, 0.28]) { t.cylinder("y", x, F + 0.15, -1.22, 0.2, 0.3, 9, C.slat, C.net); t.cylinder("y", x, F + 0.29, -1.22, 0.17, 0.05, 9, hex("#b8c6cc")); }
+  solids.push({ x0: -0.42, y0: F - 0.1, z0: -1.45, x1: 0.5, y1: F + 0.32, z1: -1.0 });
+  // aft: the helmsman's bench, the tiller and the rudder hung deep on the sternpost
+  block(-4.4, F, -0.85, -3.8, F + 0.4, 0.85, C.boardB, C.board);
+  const sx = hullPt(f, -1, 0.9, 0)[0];
+  t.box(sx - 0.62, -0.95, -0.045, sx - 0.02, rim(-f.L) + 0.02, 0.045, C.sparD);
+  t.box(sx - 0.3, 1.13, -0.035, -4.55, 1.19, 0.035, C.spar);
+  // the bow: a samson post, and the anchor's cathead
+  t.box(4.1, F, -0.08, 4.26, F + 0.62, 0.08, C.oakD); t.box(4.12, F + 0.42, -0.24, 4.24, F + 0.5, 0.24, C.oakD);
+  for (const sg of [-1, 1]) for (const x of [-2.2, 0, 2.2]) { const R = 0.2, y = rim(x) - 0.5, z = sg * (halfAt(f, x, y + R) + 0.03); tyre(t, x, y, z, sg, R); rod(t, [x, y + R, z + sg * 0.04], [x, rim(x) + 0.01, sg * (halfAt(f, x, rim(x)) + 0.05)], 0.012, C.rope); }
+  for (const m of f.masts) solids.push({ x0: m.x - 0.12, y0: F - 0.1, z0: -0.12, x1: m.x + 0.12, y1: F + 3, z1: 0.12 });
+  b.holdSlots = [[-1.35, F, -0.95], [-2.45, F, -0.85], [1.25, F, 1.1]];
+  b.crew = [{ x: 2.9, y: F, z: -0.6, yaw: 0.9 }, { x: -3.35, y: F, z: -0.7, yaw: -0.6 }];
+  b.cathead = [f.L * 0.86, sheerAt(f, 0.86) + 0.05, 0.62];
+  // (where the bench, the net and the baskets lie against her side you can stand on them, and stepped from there onto the rail)
+  b.stand = (x) => F + (x < -3.3 ? 0.4 : (x > -3.2 && x < -1.0) || (x > -0.9 && x < 1.0) ? 0.32 : 0);
+}
+
 // ── the cog ──
 
 function cogFit(t: Tris, f: HullForm, solids: Solid[], b: Built, main: RGB) {
@@ -954,12 +1016,12 @@ function mastsAndStays(t: Tris, f: HullForm) {
   if (!f.masts.length) return;
   if (f.id === "smack") { smackRig(t, f); return; }
   if (f.id === "merchant") { merchantRig(t, f); return; }
-  const base = f.deck ?? f.floor, r = f.id === "jol" ? 0.06 : f.id === "ferry" ? 0.075 : 0.17;
+  const base = f.deck ?? f.floor, r = f.id === "jol" ? 0.06 : f.id === "ferry" ? 0.075 : f.id === "lugger" ? 0.1 : 0.17;
   for (const [i, m] of f.masts.entries()) {
     t.cylinder("y", m.x, (base + m.top) / 2, 0, r, m.top - base, 8, C.spar, C.sparD);
     if (f.id === "cog") { const ty = m.top - 1.0; t.cylinder("y", m.x, ty, 0, 0.55, 0.7, 10, C.oakD); } // the cog's round top
     // shrouds from the mast to the sides (ratlines on the big ships), a stay forward
-    const small = f.id === "jol" || f.id === "ferry", n = small ? 1 : 3;
+    const small = f.id === "jol" || f.id === "ferry" || f.id === "lugger", n = small ? 1 : 3;
     for (const sg of [-1, 1]) for (let k = 0; k < n; k++) {
       const x = m.x - 0.3 - k * 0.45, w = halfAt(f, x, sheerAt(f, x / f.L)) + 0.04, y0 = sheerAt(f, x / f.L) + f.rail;
       const top: V3 = [m.x, m.top - 0.4, 0];
@@ -980,11 +1042,11 @@ function mastsAndStays(t: Tris, f: HullForm) {
 // ── the look: figurehead, eyes, pennant, bunting, lanterns, a name board ──
 
 function dress(t: Tris, f: HullForm, look: Look, main: RGB) {
-  const head = hullPt(f, 1, 1, 0), k = f.id === "rowboat" ? 0.45 : f.id === "jol" ? 0.55 : f.id === "smack" ? 0.75 : f.id === "cog" ? 1.0 : 1.2;
+  const head = hullPt(f, 1, 1, 0), k = f.id === "rowboat" ? 0.45 : f.id === "jol" ? 0.55 : f.id === "smack" ? 0.75 : f.id === "lugger" ? 0.95 : f.id === "cog" ? 1.0 : 1.2;
   const fig = look.figure ?? "none";
   if (f.id === "merchant" && !look.figure) beast(t, XEBEC.tip[0], XEBEC.tip[1]);
   if (fig !== "none") figurehead(t, fig, f.id === "merchant" ? [XEBEC.tip[0] + 0.05, XEBEC.tip[1] - 0.1, 0] : [head[0] + 0.08 * k, head[1] - 0.15 * k, 0], k);
-  if (look.eyes) for (const sg of [-1, 1]) { // the oculus: a painted eye each side of the bow (the junk plate)
+  if (look.eyes ?? f.id === "lugger") for (const sg of [-1, 1]) { // the oculus: a painted eye each side of the bow (the junk plate)
     const u = 0.86, s = f.id === "rowboat" ? 0.72 : 0.78, p = hullPt(f, u, s, sg), r = 0.11 * k * 1.4;
     // (the bow's side runs in along x: the disc lies in the plane of x and y, set out from the planking)
     const q2 = hullPt(f, u - 0.04, s, sg), sl = (p[2] - q2[2]) / Math.max(1e-3, p[0] - q2[0]);

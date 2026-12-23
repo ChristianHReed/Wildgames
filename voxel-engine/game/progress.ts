@@ -8,7 +8,7 @@
  * where you stand, and the HUD (hud.ts `path`) draws it.
  */
 import { DEEDS } from "./property";
-import { CREW_FEE, DOCKS, TRADE_IN, classOf } from "./fleet";
+import { CREW_FEE, DOCKS, classOf, past, shipCost } from "./fleet";
 import { CLOTHES } from "./weather";
 import { RODS, rodTier } from "./catches";
 import { toolOf, ISLE_NAME } from "./kit";
@@ -74,7 +74,10 @@ export const CHAPTERS: Chapter[] = [
       at(1, tool("pots", ["Three pots to set in the water", "Come back for crabs, now and then a lobster"])),
       at(1, deed("rack", ["Dried fish, sun-dried tomatoes, dried herbs", "Dried food never goes off"])),
       at(2, rod("brass", ["Fishes 12 m down, past the edge of the shelf", "Grouper, moray, lobster, dorado, amberjack", "4 slips before a fish gets away"])),
+      at(2, deed("net", ["Shoot it from a fishing sailboat and sail: it fills with whatever is running", "16 fish in one haul from the sailboat, 40 from a lugger"])),
+      at(3, boat("lugger", ["A wide working deck, a big net and a live well: your catch stays fresh aboard", "Fish bite soonest from her · open water, out to the far islands", "You keep her and a trading ship both: swap them in the boat list"])),
       at(3, rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"])),
+      at(4, deed("smoke", ["Smoke fish, tuna and cheese, 8 fish at a time", "Smoked fish keeps for good and sells for 25 🪙"])),
     ],
   },
   {
@@ -111,26 +114,27 @@ export const CHAPTERS: Chapter[] = [
 export const STEPS_ALL = CHAPTERS.flatMap((c) => c.steps);
 
 /** what you have, for working out the path */
-export type Holdings = { deeds: Set<string>; ship: string | null; crew: number; coins: number; clothes: Set<string>; rod?: number; tools?: Set<string>;
+export type Holdings = { deeds: Set<string>; ship: string | null; laid?: string | null; crew: number; coins: number; clothes: Set<string>; rod?: number; tools?: Set<string>;
   /** your ranks, and the path you are on just now */
   ranks: Record<Path, number>; lean: Path };
 
 export type StepState = "own" | "next" | "open" | "locked";
 
+/** the ships you own: the one you sail, and the one laid up */
+export const ships = (h: Pick<Holdings, "ship" | "laid">) => [h.ship, h.laid].filter((id): id is string => !!id);
 /** whether a step is yours already */
 export function owns(s: PathStep, h: Holdings) {
   if (s.kind === "deed") return h.deeds.has(s.id);
   if (s.kind === "tool") return !!h.tools?.has(s.id);
   if (s.kind === "clothes") return h.clothes.has(s.id);
   if (s.kind === "rod") return (h.rod ?? 0) >= rodTier(s.id); // (a better rod means the ones before it are behind you)
-  const mine = classOf(h.ship ?? undefined);
-  if (s.kind === "boat") return !!mine && mine.price >= s.price; // (one ship at a time: a bigger one means the smaller is behind you)
-  return mine?.id === "merchant" && h.crew >= 2;
+  if (s.kind === "boat") return past(classOf(s.id)!, ships(h)); // (a bigger one of the same trade means the smaller is behind you)
+  return ships(h).includes("merchant") && h.crew >= 2;
 }
 /** what the step costs you now (a ship takes your old one in part exchange; hands already aboard count) */
 export function costNow(s: PathStep, h: Holdings) {
-  if (s.kind === "boat") { const mine = classOf(h.ship ?? undefined); return Math.max(0, s.price - (mine ? Math.round(mine.price * TRADE_IN) : 0)); }
-  if (s.kind === "crew") return Math.max(0, 2 - (classOf(h.ship ?? undefined)?.id === "merchant" ? h.crew : 0)) * CREW_FEE;
+  if (s.kind === "boat") return shipCost(classOf(s.id)!, ships(h));
+  if (s.kind === "crew") return Math.max(0, 2 - (ships(h).includes("merchant") ? h.crew : 0)) * CREW_FEE;
   return s.price;
 }
 const isPath = (id: ChapterId): id is Path => id !== "start" && id !== "home";
