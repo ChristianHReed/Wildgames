@@ -75,7 +75,9 @@ export type Thing = { brk: Breakable;
   /** not there now: the ground it stood on was reshaped (Scene.standAt) */
   gone?: boolean };
 /** a copy of a kind on ground that can be reshaped: where its scene put it, where it stands now (null: gone) */
-type Stand = { kind: string; parts: Part[]; from: Placement; at: Placement | null; things: Thing[] };
+type Stand = { kind: string; parts: Part[]; from: Placement; at: Placement | null; things: Thing[];
+  /** the parts its things are drawn from, and the lamps and seats it brought */
+  drawn: Part[]; fits: { lights: Light[]; seats: Seat[] } };
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
 export type Cuts = "tree" | "crop";
 export const cutsOf = (kind: string): Cuts | null =>
@@ -211,7 +213,7 @@ export class World {
     const same = new Map<Part, Map<string, Model>>();
     const stood = new Map<Placement, Stand>();
     if (S.standAt) for (const kind of kinds) for (const from of kind.at) {
-      const s: Stand = { kind: kind.name, parts: kind.parts, from, at: S.standAt(kind.name, from), things: [] };
+      const s: Stand = { kind: kind.name, parts: kind.parts, from, at: S.standAt(kind.name, from), things: [], drawn: [], fits: { lights: [], seats: [] } };
       stood.set(from, s); this.stands.push(s);
     }
     for (const kind of kinds) for (const part of kind.parts) for (const from of kind.at) {
@@ -229,10 +231,10 @@ export class World {
         const brk = new Breakable(sh);
         this.things.push({ brk, at, lo, hi, mesh: null, home: null, kind: kind.name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21,
           bob: /^boat/.test(kind.name) && Math.abs(at.y - S.waterY) < 0.05, ...(gone ? { gone } : {}) });
-        stand?.things.push(this.things[this.things.length - 1]!);
+        stand?.things.push(this.things[this.things.length - 1]!); stand?.drawn.push(part);
       }
       if (gone) continue;
-      if (part.fit) this.fit(part, at);
+      if (part.fit) this.fit(part, at, stand?.fits);
       if (part.shellOnly) continue;
       const key = `${at.yaw.toFixed(5)}|${(at.scale ?? 1).toFixed(5)}|${lo.map((v, k) => (v - origin[k]!).toFixed(4)).join("|")}|${dims.join(",")}`;
       let byPart = same.get(part);
@@ -501,7 +503,7 @@ export class World {
   /**
    * The ground in a box (metres: x0, z0, x1, z1) has new heights and colours (Scene.heightAt, groundColor): only its
    * columns are made again, and only the chunks it reaches are meshed. Blocks the player placed stay where they are,
-   * and what stands on the ground (trees, bushes) goes up or down with it (Scene.standAt).
+   * and what stands on the ground (trees, bushes) goes up or down with it, or to wherever it has been moved (Scene.standAt).
    */
   reshape([x0, z0, x1, z1]: readonly [number, number, number, number]) {
     const { CN, u, NY } = this, S = this.scene, endI = this.nc * CN, endK = this.ncz * CN;
@@ -511,10 +513,9 @@ export class World {
     // what stands there first: its cells are taken out while the ground is still as it was, and put back after
     const moved: { s: Stand; to: Placement | null }[] = [];
     for (const s of this.stands) {
-      if (s.from.x < x0 - 3 || s.from.x > x1 + 3 || s.from.z < z0 - 3 || s.from.z > z1 + 3) continue;
-      const to = S.standAt!(s.kind, s.from);
-      if (to?.y === s.at?.y) continue;
-      if (s.at) this.standCells(s, false);
+      const to = S.standAt!(s.kind, s.from), at = s.at;
+      if (to === at || (to && at && to.x === at.x && to.y === at.y && to.z === at.z && to.yaw === at.yaw)) continue;
+      if (at) this.standCells(s, false);
       moved.push({ s, to });
     }
     let J0 = NY, J1 = 0;
@@ -552,13 +553,28 @@ export class World {
     }
     if (i1m > i0m) this.refreshAO([i0m, Math.max(0, J0 - 1), k0m, i1m, J1, k1m]);
     for (const { s, to } of moved) {
-      const from = s.at ?? s.from;
+      const from = s.at;
       s.at = to;
-      for (const t of s.things) {
-        const dy = (to ?? from).y - from.y;
+      s.things.forEach((t, i) => {
         t.gone = !to; t.mesh = null;
-        if (to) { t.at = to; t.lo[1]! += dy; t.hi[1]! += dy; if (t.field || t.brk.cut.size) t.mesh = thingMesh(t); }
-        if (t.home) { t.home.box[1] = Math.min(t.home.box[1]!, t.lo[1]!); t.home.box[4] = Math.max(t.home.box[4]!, t.hi[1]!); this.compose(t.home); }
+        if (to) {
+          t.at = to;
+          if (from && from.x === to.x && from.z === to.z && from.yaw === to.yaw) { t.lo[1]! += to.y - from.y; t.hi[1]! += to.y - from.y; }
+          else {
+            const q = transform(s.drawn[i]!.tris, to); t.lo = [Infinity, Infinity, Infinity]; t.hi = [-Infinity, -Infinity, -Infinity];
+            for (let j = 0; j < q.length; j += 6) for (let k = 0; k < 3; k++) { t.lo[k] = Math.min(t.lo[k]!, q[j + k]!); t.hi[k] = Math.max(t.hi[k]!, q[j + k]!); }
+          }
+          if (t.field || t.brk.cut.size) t.mesh = thingMesh(t);
+          const [I, , K] = this.cell(to.x, 0, to.z), home = this.chunkAt(Math.max(0, Math.min(endI - 1, I)), Math.max(0, Math.min(endK - 1, K)))!;
+          if (t.home && t.home !== home) { t.home.things = t.home.things.filter((o) => o !== t); this.compose(t.home); home.things.push(t); t.home = home; }
+        }
+        if (t.home) { for (let k = 0; k < 3; k++) { t.home.box[k] = Math.min(t.home.box[k]!, t.lo[k]!); t.home.box[k + 3] = Math.max(t.home.box[k + 3]!, t.hi[k]!); } this.compose(t.home); }
+      });
+      if (s.parts.some((p) => p.fit)) { // (its lamp and its seat go with it)
+        const f = s.fits;
+        this.lights = this.lights.filter((l) => !f.lights.includes(l)); this.seats = this.seats.filter((e) => !f.seats.includes(e));
+        s.fits = { lights: [], seats: [] };
+        if (to) for (const p of s.parts) if (p.fit) this.fit(p, to, s.fits);
       }
       if (to) this.standCells(s, true);
     }
@@ -796,6 +812,10 @@ export class World {
     return hit;
   }
 
+  /** what stands on ground that can be reshaped, by its kind: where its scene put it, where it is now, its parts */
+  get standing(): readonly { kind: string; from: Placement; at: Placement | null; parts: readonly Part[]; things: readonly Thing[] }[] { return this.stands; }
+  /** trees the axe has just felled (a game takes them from here) */
+  felled: Thing[] = [];
   /** axe blows each tree has taken */
   private chops = new Map<Thing, number>();
   /**
@@ -823,6 +843,7 @@ export class World {
       const l = Math.hypot(d[0]!, d[2]!) || 1, dx = d[0]! / l, dz = d[2]! / l;
       top.wx = dz * 1.1; top.wz = -dx * 1.1; top.wy *= 0.3; top.vx = dx * 0.4; top.vz = dz * 0.4;
     }
+    if (felled) this.felled.push(t);
     return felled ? "felled" : "notch";
   }
   /**
@@ -1029,7 +1050,8 @@ export class World {
   }
 
   /** a part's doors and lamps, where one copy of it stands */
-  private fit(part: Part, at: Placement) {
+  private fit(part: Part, at: Placement, to?: Stand["fits"]) {
+    const l0 = this.lights.length, s0 = this.seats.length;
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), sc = at.scale ?? 1;
     const P = (p: readonly number[]) => [at.x + (p[0]! * c + p[2]! * sn) * sc, at.y + p[1]! * sc, at.z + (-p[0]! * sn + p[2]! * c) * sc];
     this.doors.push(...this.doorsAt(part.fit!.doors ?? [], at));
@@ -1040,6 +1062,7 @@ export class World {
     }
     for (const s of part.fit!.seats ?? [])
       this.seats.push({ p: P(s.p), hx: s.hx * sc, hz: s.hz * sc, h: s.h * sc, kind: s.kind, yaw: at.yaw, face: s.face === undefined ? undefined : s.face + at.yaw });
+    to?.lights.push(...this.lights.slice(l0)); to?.seats.push(...this.seats.slice(s0));
   }
   /** the doors of one building, the leaves of its double doors tied together */
   private doorsAt(specs: readonly DoorSpec[], at: Placement) {

@@ -293,10 +293,17 @@ export const STEPS: Step[] = [
   },
   {
     icon: "⛰️", title: "Shape the land",
-    touch: "In build mode (<b>🔨</b>) press <b>⛰️ Land</b> to change the island itself. Pick a tool, <b>tap the ground</b> to see what it would do, then tap again or ✓. Raise terraces, cut ramps between them, dig ponds and streams (at a terrace's edge they fall), add beach or cut it back, paint sand, paths and meadows. <b>↶</b> takes a change back and <b>♻️ As found</b> puts the ground back. The house, its plots, the dock and the tracks stay as they are.",
-    keys: "In build mode (<b>B</b>) press <b>L</b> to change the island itself. <b>[ ]</b> pick a tool, <b>K</b> the brush size, click the ground to see what it would do, click again to do it, <b>R</b> turns a ramp, <b>Ctrl+Z</b> takes a change back. The house, its plots, the dock and the tracks stay as they are.",
+    touch: "In build mode (<b>🔨</b>) press <b>⛰️ Land</b> to change the island itself. Pick a tool, <b>tap the ground</b> to see what it would do, then tap again or ✓. Raise terraces, cut ramps between them, dig ponds and streams (at a terrace's edge they fall), add beach or cut it back, paint sand, paths and meadows. <b>↶</b> takes a change back and <b>♻️ As found</b> puts the ground back. Only the house's paved foundation stays as it is.",
+    keys: "In build mode (<b>B</b>) press <b>L</b> to change the island itself. <b>[ ]</b> pick a tool, <b>K</b> the brush size, click the ground to see what it would do, click again to do it, <b>R</b> turns a ramp, <b>Ctrl+Z</b> takes a change back. Only the house's paved foundation stays as it is.",
     glow: "#g-build-btn",
     done: (_w, _m, seen) => seen.has("land"),
+  },
+  {
+    icon: "📦", title: "Move your island about",
+    touch: "Everything but the house can go where you like. In build mode (<b>🔨</b>) <b>tap a tree, a rock, a garden plot, a building or the dock</b> to pick it up, tap where it goes, then ✓. 🎒 puts it away for later. What you buy for the island (a plot, the store shed, the granary...) waits in the same strip, marked <b>new</b>, for you to place. The <b>🌳 spade</b> digs things up as you walk, and the <b>🪓 axe</b> fells trees for wood.",
+    keys: "Everything but the house can go where you like. In build mode (<b>B</b>) <b>click a tree, a rock, a garden plot, a building or the dock</b> to pick it up, click where it goes, then click again. <b>R</b> turns it, <b>Delete</b> puts it away for later. What you buy for the island waits in the same strip, marked <b>new</b>. The <b>🌳 spade</b> digs things up as you walk, and the <b>🪓 axe</b> fells trees for wood.",
+    glow: "#g-build-btn",
+    done: (_w, _m, seen) => seen.has("piece"),
   },
   {
     icon: "🛎", title: "Call a boat",

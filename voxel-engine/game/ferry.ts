@@ -45,17 +45,24 @@ export function course(pts: readonly P2[]): P2[] {
 
 export class Ferry implements Extra, TalkInteraction {
   readonly boat: Boat;
-  private folk: Folk;
-  private way: P2[];
+  private folk!: Folk;
+  private way!: P2[];
   private ride: { dir: 1 | -1; phase: "off" | "sail" | "in"; t: number; s: number; v: number; from: { x: number; z: number; yaw: number }; done: () => void } | null = null;
-  constructor(scene: Scene, private at: NonNullable<Layout["ferry"]>) {
+  constructor(private scene: Scene, private at: NonNullable<Layout["ferry"]>) {
     this.boat = new Boat(scene, { ...at.boat, id: "ferry", rig: "sail", paint: hex("#2f7f86"), owned: false });
+    this.settle();
+  }
+  /** her way out, and the captain's post, where the dock is */
+  private settle() {
+    const at = this.at;
     this.way = course(at.out);
     const s = at.stand, c = Math.cos(s.yaw), n = Math.sin(s.yaw), post = (lx: number, lz: number): [number, number, number] => [s.x + lx * c + lz * n, s.y + 0.02, s.z - lx * n + lz * c];
-    this.folk = new Folk(scene.heightAt, [{ look: LOOK, name: CAPTAIN, talk: captainTalk, steps: [
+    this.folk = new Folk(this.scene.heightAt, [{ look: LOOK, name: CAPTAIN, talk: captainTalk, steps: [
       { go: [post(0.45, 1.05)], act: "stand", secs: 12, face: s.yaw }, { go: [post(0.45, 1.05)], act: "talk", secs: 3, face: s.yaw + 0.5 }, { go: [post(-0.5, 1.05)], act: "stand", secs: 10, face: s.yaw - 0.3 },
     ] }]);
   }
+  /** the dock has been moved, and all that is told of it in the layout: she lies there now, and he waits there */
+  moved() { this.settle(); if (!this.ride) this.boat.recall(this.at.boat); }
   get mesh() { return this.folk.mesh; }
   get v() { return this.folk.v; }
   readonly snowless = true;
