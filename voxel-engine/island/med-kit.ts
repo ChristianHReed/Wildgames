@@ -40,11 +40,11 @@ export const MED = {
   bronze: hex("#8a6a32"), wood: hex("#8b6440"), canvas: hex("#efe6d2"), thatch: hex("#8d7a5a"),
 };
 
-type Side = "+z" | "-z" | "+x" | "-x";
+export type Side = "+z" | "-z" | "+x" | "-x";
 /** an opening in a wall: along the wall a0..a1, height y0..y1 */
 export type Hole = { a0: number; a1: number; y0: number; y1: number };
 /** outer plaster, stone, inner plaster: their inner faces, measured in from the outer face */
-const PO = 0.02, ST = 0.39, PI = 0.41;
+export const PO = 0.02, ST = 0.39, PI = 0.41;
 /** stone course height */
 const CH = 0.25;
 
@@ -54,7 +54,7 @@ const darker = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
  * Lays walls round a rectangle (outer faces at ±hx, ±hz). `a` runs along a wall (x on the ±z walls, z on the ±x
  * walls); `n` runs in from the outer face.
  */
-class Mason {
+export class Mason {
   /** the doors and lamps that come with the building (fittings.ts) */
   fit: Required<Fit> = { doors: [], lights: [], seats: [] };
   constructor(readonly t: Tris, readonly hx: number, readonly hz: number, readonly r: () => number) {}
@@ -144,10 +144,10 @@ class Mason {
 }
 
 /** a slope of a gable roof, in roof coordinates: a along the ridge, s across it (0 at the ridge) */
-type Roof = { t: Tris; ridge: "x" | "z"; ha: number; hs: number; Yw: number; p: number };
+export type Roof = { t: Tris; ridge: "x" | "z"; ha: number; hs: number; Yw: number; p: number };
 const roofPt = (R: Roof, a: number, y: number, s: number): V3 => (R.ridge === "x" ? [a, y, s] : [s, y, a]);
 /** a board of a slope: side sg (±1), a0..a1 along the ridge, s0..s1 across (from the ridge), d0..d1 up from the rafters' feet */
-function slope(R: Roof, sg: number, a0: number, a1: number, s0: number, s1: number, d0: number, d1: number, c: RGB) {
+export function slope(R: Roof, sg: number, a0: number, a1: number, s0: number, s1: number, d0: number, d1: number, c: RGB) {
   const cs = 1 / Math.hypot(1, R.p), sn = R.p * cs, S: V3 = R.ridge === "x" ? [0, 0, sg] : [sg, 0, 0], A: V3 = R.ridge === "x" ? [1, 0, 0] : [0, 0, 1];
   const L: V3 = [S[0] * cs, -sn, S[2] * cs], N: V3 = [S[0] * sn, cs, S[2] * sn];
   const sm = (s0 + s1) / 2, yu = R.Yw + (R.hs - sm) * R.p, dm = (d0 + d1) / 2, am = (a0 + a1) / 2;
@@ -197,16 +197,16 @@ function gableRoof(R: Roof, r: () => number, ov = 0.35, ovg = 0.25) {
 }
 
 /** louvred shutters, a frame and glass (a window) or a door standing open, a lintel, a sill and reveals */
-function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony" | "slit" | "belfry", shutter: RGB, r: () => number, o: { pots?: boolean; glass?: RGB } = {}) {
-  const t = m.t, w = h.a1 - h.a0;
-  m.wb(s, h.a0 - 0.15, h.a1 + 0.15, h.y1 - 0.003, h.y1 + 0.2, -0.012, ST, MED.dressed); // lintel, a little proud of the plaster (and 3 mm below the soffit: no shared plane)
-  if (kind === "window" || kind === "slit") m.wb(s, h.a0 - 0.07, h.a1 + 0.07, h.y0 - 0.06, h.y0 + 0.003, -0.05, 0.2, MED.dressed); // sill (3 mm over the plaster under it)
+export function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony" | "slit" | "belfry", shutter: RGB, r: () => number, o: { pots?: boolean; glass?: RGB; timber?: RGB } = {}) {
+  const t = m.t, w = h.a1 - h.a0, stone = o.timber ?? MED.dressed;
+  m.wb(s, h.a0 - 0.15, h.a1 + 0.15, h.y1 - 0.003, h.y1 + 0.2, -0.012, ST, stone); // lintel, a little proud of the plaster (and 3 mm below the soffit: no shared plane)
+  if (kind === "window" || kind === "slit") m.wb(s, h.a0 - 0.07, h.a1 + 0.07, h.y0 - 0.06, h.y0 + 0.003, -0.05, 0.2, stone); // sill (3 mm over the plaster under it)
   if (kind === "window" || kind === "slit" || kind === "belfry") m.wb(s, h.a0, h.a1, h.y0 - 0.02, h.y0, 0.2, PI, MED.inner);
   // plastered reveals
   m.wb(s, h.a0, h.a0 + 0.02, h.y0, h.y1, PO, ST, MED.inner); m.wb(s, h.a1 - 0.02, h.a1, h.y0, h.y1, PO, ST, MED.inner);
   if (kind === "belfry") return;
   const F = 0.14, G = 0.2, fw = kind === "slit" ? 0.03 : 0.055;
-  const frame = kind === "slit" ? MED.dressedB : MED.frame;
+  const frame = o.timber ?? (kind === "slit" ? MED.dressedB : MED.frame);
   m.wb(s, h.a0, h.a0 + fw, h.y0, h.y1, F, G, frame); m.wb(s, h.a1 - fw, h.a1, h.y0, h.y1, F, G, frame);
   m.wb(s, h.a0, h.a1, h.y1 - fw, h.y1, F, G, frame);
   if (kind === "door") {
@@ -231,7 +231,7 @@ function opening(m: Mason, s: Side, h: Hole, kind: "window" | "door" | "balcony"
     m.wb(s, h.a0 + fw, h.a1 - fw, h.y0, h.y1 - fw, 0.165, 0.175, o.glass ?? MED.glass);
     if (kind === "window") { m.wb(s, (h.a0 + h.a1) / 2 - 0.02, (h.a0 + h.a1) / 2 + 0.02, h.y0, h.y1, F, G, frame); m.wb(s, h.a0, h.a1, h.y0 + (h.y1 - h.y0) * 0.62, h.y0 + (h.y1 - h.y0) * 0.62 + 0.03, F + 0.01, G - 0.01, frame); }
   }
-  if (kind === "window" || kind === "balcony") {
+  if ((kind === "window" || kind === "balcony") && !o.timber) {
     // shutters opened flat against the wall each side, with louvres
     const lw = w / 2, dk = darker(shutter, 0.78);
     for (const [p, q] of [[h.a0 - lw - 0.02, h.a0 - 0.02], [h.a1 + 0.02, h.a1 + lw + 0.02]] as const) {
@@ -259,7 +259,20 @@ function tiles(t: Tris, x0: number, z0: number, x1: number, z1: number, y0: numb
 }
 
 export type HouseOpt = { seed: number; hx: number; hz: number; floors: number; roof: "gable" | "flat"; plaster: RGB; shutter: RGB;
-  balcony?: boolean; chimney?: boolean; door?: number; pots?: boolean };
+  balcony?: boolean; chimney?: boolean; door?: number; pots?: boolean; style?: HouseStyle };
+/**
+ * The same house in another country's dress (medieval/kit.ts: timber-framed over a stone ground floor, under a steep
+ * thatched or shingled roof): its rooms, stairs, doors and lamps are these, only what covers them changes.
+ */
+export type HouseStyle = {
+  /** the roof's rise over its run, and who lays it */
+  pitch: number; roof(R: Roof, r: () => number): void;
+  /** bare stone up to here (from the first floor's level: `at`), plaster above */
+  stone: RGB; stoneTo(floors: number, at: number): number;
+  timber: RGB; floorA: RGB; floorB: RGB; chimney: RGB;
+  /** what goes on over the walls: the frame, stones that stand out */
+  skin(m: Mason, holes: Record<Side, Hole[]>, y: { floors: number; from: number; Yw: number; FH: number; Y0: number }): void;
+};
 
 /**
  * A town house of one to three storeys: stone walls, plastered, a floor of tiles on each storey, a stone stair up
@@ -295,7 +308,7 @@ export function medHouse(o: HouseOpt): Part[] {
     const F = Y0 + f * FH; add(s, { a0: -0.4, a1: 0.4, y0: F + 0.9, y1: F + 2.1 }, "window");
   }
   // walls: a parapet above a flat roof; gables above the side walls of a gable roof
-  const pitch = 0.33, top = o.roof === "flat" ? Yw + 0.75 : Yw;
+  const St = o.style, pitch = St?.pitch ?? 0.33, from = St ? St.stoneTo(o.floors, Y0 + FH - 0.2) : 0, top = o.roof === "flat" ? Yw + 0.75 : Yw;
   // patches where the plaster has come off and the stones show
   const patch = (s: Side): Hole[] => {
     const L = s[1] === "z" ? hx : hz, out: Hole[] = [];
@@ -305,19 +318,23 @@ export function medHouse(o: HouseOpt): Part[] {
     }
     return out;
   };
-  for (const s of ["+z", "-z", "+x", "-x"] as const) m.wall(s, base, top, holes[s], o.plaster, { patches: patch(s) });
+  for (const s of ["+z", "-z", "+x", "-x"] as const) {
+    if (St) { m.wall(s, base, from, holes[s], St.stone); m.wall(s, from, top, holes[s], o.plaster); }
+    else m.wall(s, base, top, holes[s], o.plaster, { patches: patch(s) });
+  }
   if (o.roof === "gable") for (const s of ["+x", "-x"] as const) m.wall(s, Yw, Yw + hz * pitch, [], o.plaster, { lim: (y) => hz - (y - Yw) / pitch });
   // a stone plinth round the foot of the walls
   for (const s of ["+z", "-z", "+x", "-x"] as const) {
     const L = s[1] === "z" ? hx + 0.012 : hz;
     m.panel(s, -L, L, base, 0.45, -0.012, 0, MED.base, holes[s].filter((h) => h.y0 < 0.45));
   }
-  for (const s of ["+z", "-z", "+x", "-x"] as const) for (const h of holes[s]) opening(m, s, h, kinds.get(h)!, o.shutter, r, { pots: o.pots });
+  for (const s of ["+z", "-z", "+x", "-x"] as const) for (const h of holes[s]) opening(m, s, h, kinds.get(h)!, o.shutter, r, { pots: o.pots, timber: St?.timber });
+  St?.skin(m, holes, { floors: o.floors, from, Yw, FH, Y0 });
   // threshold
   for (const h of holes["+z"]) if (kinds.get(h) === "door") { m.wb("+z", h.a0, h.a1, 0, Y0 + 0.004, -0.25, PI, MED.dressed); } // (4 mm proud of the floor and the wall under the door)
   // ground floor: lime screed under terracotta tiles
   t.hide = true; t.box(-ix, base, -iz, ix, Y0 - 0.03, iz, MED.screed); t.hide = false;
-  tiles(t, -ix, -iz, ix, iz, Y0 - 0.03, Y0, 0.33, MED.floorA, MED.floorB);
+  tiles(t, -ix, -iz, ix, iz, Y0 - 0.03, Y0, 0.33, St?.floorA ?? MED.floorA, St?.floorB ?? MED.floorB);
   // stairs: one up from each storey (and onto a terrace roof). The first runs along the back wall (up toward +x),
   // the next along the -x wall from near the front up toward the back, and so on. Each starts 60 cm from the wall
   // at its foot, so you walk onto it head on. Risers are at most 19 cm, so on
@@ -376,17 +393,17 @@ export function medHouse(o: HouseOpt): Part[] {
       for (const [x0, z0, x1, z1] of minus([-ix, -iz, ix, iz], hs)) t.box(x0, yb - 0.02, z0, x1, yb + 0.08, z1, MED.screed);
       tiles(t, -ix, -iz, ix, iz, yb + 0.08, yb + 0.11, 0.4, MED.slab, MED.slabB, inHole(f));
       t.box(ix - 1.3, yb + 0.11, -iz + 0.3, ix - 0.3, yb + 0.9, -iz + 1.0, MED.white);
-    } else tiles(t, -ix, -iz, ix, iz, yb - 0.02, yb, 0.33, MED.floorA, MED.floorB, inHole(f));
+    } else tiles(t, -ix, -iz, ix, iz, yb - 0.02, yb, 0.33, St?.floorA ?? MED.floorA, St?.floorB ?? MED.floorB, inHole(f));
   }
   // coping on a parapet
   if (o.roof === "flat") for (const s of ["+z", "-z", "+x", "-x"] as const) { const L = s[1] === "z" ? hx + 0.03 : hz - 0.1; m.wb(s, -L, L, top, top + 0.07, -0.03, PI + 0.03, MED.dressed); }
-  if (o.roof === "gable") gableRoof({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r);
+  if (o.roof === "gable") (St ? St.roof : gableRoof)({ t, ridge: "x", ha: hx, hs: hz, Yw, p: pitch }, r);
   // a chimney through the roof near one gable
   if (o.chimney && o.roof === "gable") {
     const cx = hx - 1.0, y1 = Yw + hz * pitch + 0.75;
     t.hide = true; t.box(cx - 0.12, Yw - 0.2, -0.12, cx + 0.12, y1, 0.12, hex("#2a2422")); t.hide = false; // flue
     for (const [x0, z0, x1, z1] of [[-0.32, -0.27, 0.32, -0.12], [-0.32, 0.12, 0.32, 0.27], [-0.32, -0.12, -0.12, 0.12], [0.12, -0.12, 0.32, 0.12]] as const)
-      t.box(cx + x0, Yw - 0.2, z0, cx + x1, y1, z1, o.plaster);
+      t.box(cx + x0, Yw - 0.2, z0, cx + x1, y1, z1, St?.chimney ?? o.plaster);
     t.box(cx - 0.38, y1, -0.33, cx + 0.38, y1 + 0.06, 0.33, MED.dressed);
     for (const [x, z] of [[-0.3, -0.25], [0.24, -0.25], [-0.3, 0.19], [0.24, 0.19]] as const) t.box(cx + x, y1 + 0.06, z, cx + x + 0.06, y1 + 0.3, z + 0.06, MED.dressedB);
     t.box(cx - 0.42, y1 + 0.3, -0.37, cx + 0.42, y1 + 0.36, 0.37, MED.tileB);

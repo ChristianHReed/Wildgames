@@ -4,6 +4,7 @@
  * response circle for fishing, a hunger bar, a bag with Eat buttons, the cooking panel, and short messages.
  * Everything is plain DOM over the canvas; nothing here knows about the world.
  */
+import { setting } from "./setting";
 import type { Grade } from "./fishing";
 
 const CSS = `
@@ -235,6 +236,8 @@ export type MixView = {
 
 export type Action = { id: string; icon: string; label: string; hold?: boolean };
 
+/** what is said, in this setting's words */
+const W = (s: string) => setting.words(s);
 export class Hud {
   private el: Record<string, HTMLElement> = {};
   private acts: (Action | null)[] = [null, null];
@@ -358,11 +361,11 @@ export class Hud {
    */
   menu(items: (string | { label: string; go: () => void; warn?: boolean; on?: () => boolean } | null)[]) {
     const sh = this.el["g-sheet"]!, name = document.createElement("div");
-    name.className = "name"; name.textContent = "Fair Shores"; sh.replaceChildren(name);
+    name.className = "name"; name.textContent = setting.title; sh.replaceChildren(name);
     for (const it of items) {
       if (it === null) { sh.appendChild(document.createElement("hr")); continue; }
       if (typeof it === "string") { const e = document.getElementById(it); if (e) sh.appendChild(e); continue; }
-      const b = document.createElement("button"); b.textContent = it.label; if (it.warn) b.className = "warn";
+      const b = document.createElement("button"); b.textContent = W(it.label); if (it.warn) b.className = "warn";
       b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); if (it.on) b.classList.toggle("on", it.on()); else this.sheet(false); }); // (a switch stays open to show its state; anything else closes the menu)
       if (it.on) b.classList.toggle("on", it.on());
       sh.appendChild(b);
@@ -383,7 +386,7 @@ export class Hud {
       if (a?.id === was?.id && a?.label === was?.label) continue;
       this.acts[k] = a;
       b.classList.toggle("on", !!a);
-      if (a) b.innerHTML = `<b>${a.icon}</b>${a.label}`;
+      if (a) b.innerHTML = `<b>${a.icon}</b>${W(a.label)}`;
       else if (this.holding === was?.id) this.holding = null;
     }
   }
@@ -393,7 +396,7 @@ export class Hud {
     if (a?.id === this.wayAct?.id && a?.label === this.wayAct?.label) return;
     this.wayAct = a;
     const b = this.el["g-way"]!; b.classList.toggle("on", !!a);
-    if (a) b.innerHTML = `<b>${a.icon}</b>${a.label}`;
+    if (a) b.innerHTML = `<b>${a.icon}</b>${W(a.label)}`;
   }
   /** press it: false when there is none */
   pressWay() { if (!this.wayAct) return false; this.pressed = this.wayAct.id; return true; }
@@ -431,7 +434,7 @@ export class Hud {
   /** fade to black with a few words over it (passing out), or back (null) */
   faint(html: string | null) {
     const f = this.el["g-faint"]!;
-    if (html !== null) f.innerHTML = `<div>${html}</div>`;
+    if (html !== null) f.innerHTML = `<div>${W(html)}</div>`;
     f.classList.toggle("on", html !== null);
   }
   /** the chips under the bars: what is cooking (and how long it has left), a contest you are fishing */
@@ -440,7 +443,7 @@ export class Hud {
     if (this.el["g-jobs"]!.innerHTML !== html) this.el["g-jobs"]!.innerHTML = html;
   }
   say(text: string, secs = 1.6) {
-    const s = this.el["g-say"]!; s.textContent = text; s.classList.add("on");
+    const s = this.el["g-say"]!; s.textContent = W(text); s.classList.add("on");
     clearTimeout(this.sayT); this.sayT = window.setTimeout(() => s.classList.remove("on"), secs * 1000);
   }
   /** the wind dial while sailing: the arrow shows where the wind blows (up = the way you look), the bar how far the sail is hauled in */
@@ -504,9 +507,9 @@ export class Hud {
     if (!rows.length) p.insertAdjacentHTML("beforeend", "<div class='g-row'>Nothing here yet. Fish, pick and harvest to fill your bag.</div>");
     for (const r of rows) {
       const d = document.createElement("div"); d.className = "g-row";
-      d.innerHTML = `<div class="ic">${r.icon}</div><div class="nm">${r.name}<small>${r.sub}</small></div>`;
+      d.innerHTML = `<div class="ic">${r.icon}</div><div class="nm">${W(r.name)}<small>${W(r.sub)}</small></div>`;
       if (r.btn) {
-        const b = document.createElement("button"); b.textContent = r.btn; b.disabled = !r.ok;
+        const b = document.createElement("button"); b.textContent = W(r.btn); b.disabled = !r.ok;
         b.addEventListener("click", (e) => { e.stopPropagation(); r.go(); });
         d.appendChild(b);
       }
@@ -551,10 +554,10 @@ export class Hud {
     p.classList.add("talk");
     const say = document.createElement("div"); say.className = "t-say";
     say.innerHTML = `<div class="who">${who.icon}</div><div class="bub"><b></b><span></span></div>`;
-    (say.querySelector("b") as HTMLElement).textContent = who.name; (say.querySelector("span") as HTMLElement).textContent = text;
+    (say.querySelector("b") as HTMLElement).textContent = who.name; (say.querySelector("span") as HTMLElement).textContent = W(text);
     const ans = document.createElement("div"); ans.className = "t-ans";
     for (const a of answers) {
-      const b = document.createElement("button"); b.textContent = a.label;
+      const b = document.createElement("button"); b.textContent = W(a.label);
       b.addEventListener("click", (e) => { e.stopPropagation(); a.go(); });
       ans.appendChild(b);
     }
@@ -566,12 +569,12 @@ export class Hud {
     const p = this.el["g-panel"]!;
     const key = title.replace(/[\d,]+/g, ""), keep = p.classList.contains("on") && p.dataset.key === key ? p.scrollTop : 0;
     p.dataset.key = key; p.classList.remove("talk");
-    p.innerHTML = `<h3><span>${title}</span><button aria-label="Close">✕</button></h3>`;
+    p.innerHTML = `<h3><span>${W(title)}</span><button aria-label="Close">✕</button></h3>`;
     (p.querySelector("h3 button") as HTMLElement).addEventListener("click", (e) => { e.stopPropagation(); p.classList.remove("on"); this.onClose(); });
     if (tabs?.length) {
       const t = document.createElement("div"); t.className = "tabs";
       for (const tb of tabs) {
-        const b = document.createElement("button"); b.textContent = tb.label; if (tb.on) b.className = "on";
+        const b = document.createElement("button"); b.textContent = W(tb.label); if (tb.on) b.className = "on";
         b.addEventListener("click", (e) => { e.stopPropagation(); tb.go(); });
         t.appendChild(b);
       }
@@ -593,14 +596,14 @@ export class Hud {
     p.appendChild(sum);
     v.chapters.forEach((c, i) => {
       const h = document.createElement("div"); h.className = `p-ch ${c.state}`;
-      h.innerHTML = `<div class="n">${c.state === "done" ? "✓" : i + 1}</div><div class="t">${c.icon} ${c.title}<small>${c.blurb}</small></div>`;
+      h.innerHTML = `<div class="n">${c.state === "done" ? "✓" : i + 1}</div><div class="t">${c.icon} ${c.title}<small>${W(c.blurb)}</small></div>`;
       p.appendChild(h);
       for (const st of c.steps) {
         const d = document.createElement("div"); d.className = `p-st ${st.state}`;
         const sub = st.state === "own" ? "✓ Yours" : st.state === "locked" ? `🔒 ${st.note}` : `${st.cost} 🪙${st.note ? ` · ${st.note}` : ""}`;
         d.innerHTML = `<div class="hd"><div class="ic">${st.icon}</div><div class="nm">${st.name}<small>${sub}</small></div></div>`
-          + `<ul>${st.unlocks.map((u) => `<li>${u}</li>`).join("")}</ul>`
-          + (st.state === "next" || st.state === "open" ? `<div class="where">📍 ${st.where}</div>` : "")
+          + `<ul>${st.unlocks.map((u) => `<li>${W(u)}</li>`).join("")}</ul>`
+          + (st.state === "next" || st.state === "open" ? `<div class="where">📍 ${W(st.where)}</div>` : "")
           + (st.state === "next" && st.cost > v.coins ? `<div class="go"><u style="width:${((100 * v.coins) / Math.max(1, st.cost)).toFixed(1)}%"></u></div>` : "");
         if (st.btn) {
           const b = document.createElement("button"); b.textContent = st.btn; b.disabled = !st.ok;
@@ -635,11 +638,11 @@ export class Hud {
     t.replaceChildren();
     for (const it of list) {
       const b = document.createElement("button"); if (it.on) b.className = "on";
-      b.innerHTML = `<b>${it.icon}</b><span>${it.name}<small>${it.use}</small></span>`;
+      b.innerHTML = `<b>${it.icon}</b><span>${it.name}<small>${W(it.use)}</small></span>`;
       b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); });
       t.appendChild(b);
     }
-    if (more) { const m = document.createElement("div"); m.className = "more"; m.textContent = more; t.appendChild(m); }
+    if (more) { const m = document.createElement("div"); m.className = "more"; m.textContent = W(more); t.appendChild(m); }
     t.classList.add("on");
   }
   get trayOpen() { return this.el["g-tray"]!.classList.contains("on"); }

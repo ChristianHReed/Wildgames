@@ -76,7 +76,7 @@ export class NightLife {
   private bloomKey = "";
   private emitT = 0; private toldKey = "";
   private seaPts = new Float32Array(24 * 4);
-  constructor(private scene: Scene, private isle: string, private force: boolean) {}
+  constructor(private scene: Scene, private isle: string, private force: boolean, private lake = false) {}
 
   /**
    * Tonight, on this island: does the sea glow? Warm nights only (none in winter), about half of summer's and
@@ -84,6 +84,7 @@ export class NightLife {
    */
   private tonight(day: number) {
     const key = `${this.isle}:${day}`;
+    if (this.lake) return null;
     if (key === this.bloomKey) return this.bloom;
     this.bloomKey = key; this.bloom = null; this.jellies = [];
     const s = sky.season, winter = Math.max(0, 1 - Math.abs(s - 3)), spring = Math.max(0, 1 - s) + Math.max(0, s - 3);

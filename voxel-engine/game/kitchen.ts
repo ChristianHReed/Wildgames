@@ -4,6 +4,7 @@
  * mouth, steam and smoke are drawn by the game. Cooking takes a few seconds and carries on while you walk away;
  * the food goes into the bag when it is done.
  */
+import { setting } from "./setting";
 import { Tris } from "../farm/farm-scene";
 import type { Kind } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
@@ -63,12 +64,12 @@ export class Kitchen {
   }
   /** what is cooking, by island (localStorage "cozy-island-kitchen-1:<isle>"): it carries on after a reload */
   save(isle: string) {
-    try { localStorage.setItem(`cozy-island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, seat: j.seat })))); } catch { /* private mode */ }
+    try { localStorage.setItem(`${setting.save}island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, seat: j.seat })))); } catch { /* private mode */ }
   }
   /** (call once the bought stations are in `spots`) */
   load(isle: string) {
     try {
-      const s = JSON.parse(localStorage.getItem(`cozy-island-kitchen-1:${isle}`) ?? "null");
+      const s = JSON.parse(localStorage.getItem(`${setting.save}island-kitchen-1:${isle}`) ?? "null");
       if (!Array.isArray(s)) return;
       for (const e of s) {
         const r = recipeOf(String(e.out), String(e.at)), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));

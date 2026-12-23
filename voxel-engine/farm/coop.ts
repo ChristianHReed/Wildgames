@@ -18,6 +18,7 @@
  * Who was playing, their looks, their tools and where they stood are kept with the game ("cozy-coop-1", so they are
  * in every save slot): after a reload each seat waits for a controller, and the next controller pressed takes it.
  */
+import { setting } from "../game/setting";
 import { Player, type Input } from "./player";
 import { Character, type AvatarState } from "./character";
 import { randomLook, describe, type Look } from "./looks";
@@ -45,7 +46,7 @@ export const bigScreen = () => {
   return room(innerWidth, innerHeight, 600, 740) || (room(screen.width, screen.height, 740, 1000) && room(innerWidth, innerHeight, 540, 700));
 };
 
-const SAVE = "cozy-coop-1";
+const SAVE = `${setting.save}coop-1`;
 type Saved = { seat: number; look: Look; tool: string; isle?: string; x?: number; y?: number; z?: number; yaw?: number };
 
 /** one of players 2 to 4: a walker of their own, its character, and the camera behind it */

@@ -14,6 +14,7 @@
  *   audio.bus("music")       the gain node the music plays into (game/music.ts)
  *   audio.duck(0.35)         lower the music (the fishing minigame), 1 = back up
  */
+import { setting } from "./setting";
 
 export type Bus = "music" | "sfx" | "amb";
 type Settings = { music: number; sounds: number; muted: boolean };
@@ -149,7 +150,7 @@ class AudioCore {
     const was = this.loading.get(name); if (was) return was;
     if (location.protocol === "file:") { this.buffers.set(name, null); return Promise.resolve(null); } // (opened from disk: the code-made sounds stand in)
     const ctx = this.ctx!;
-    const p = fetch(new URL(`audio/${name}`, location.href).href)
+    const p = fetch(new URL(`${setting.sounds}${name}`, location.href).href)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
       .then((a) => new Promise<AudioBuffer>((ok, no) => { const q = ctx.decodeAudioData(a, ok, no); if (q && typeof q.catch === "function") q.catch(no); }))
       .then((b) => { this.buffers.set(name, b); return b; }, () => { this.buffers.set(name, null); return null; });

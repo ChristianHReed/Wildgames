@@ -30,6 +30,7 @@ import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
 import { Online, type Remote, type Edit } from "./online";
+import { Far, type FarPatch } from "./far";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 import { loading, loaded, rowingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
@@ -232,7 +233,13 @@ vec3 lamps(vec3 p, vec3 n) {
   return s; // (each light's own colour: the lamps' honey glow, a fire's orange, a lantern's white)
 }
 float hash3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+#ifdef STREAM
+// (only the loaded land, uAOR: x0 z0 x1 z1, is in the grid, which wraps round)
+uniform vec4 uAOR;
+float occ(vec3 p) { if (any(lessThan(p.xz, uAOR.xy)) || any(greaterThan(p.xz, uAOR.zw))) return 0.0; vec3 t = (p - uW0) / uWS; return texture(uAO, vec3(t.x, t.z, t.y)).r; }
+#else
 float occ(vec3 p) { vec3 t = (p - uW0) / uWS; return texture(uAO, vec3(t.x, t.z, t.y)).r; }
+#endif
 const vec2 PD[12] = vec2[12](vec2(-0.326,-0.406), vec2(-0.840,-0.074), vec2(-0.696,0.457), vec2(-0.203,0.621), vec2(0.962,-0.195), vec2(0.473,-0.480),
   vec2(0.519,0.767), vec2(0.185,-0.893), vec2(0.507,0.064), vec2(0.896,0.412), vec2(-0.322,-0.933), vec2(-0.792,-0.598));
 // fewer taps: an inner ring of four, then an outer ring of four turned 45 degrees
@@ -328,7 +335,7 @@ void main(){
 #else
   sh = texture(uShadow, vec3(lc.xy, lc.z - 0.0006));
 #endif
-  if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0; // (beyond the shadow map: lit)
+  if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc, vec3(1.0)))) sh = 1.0; // (beyond the shadow map: lit)
 #ifdef COZY
   // soft toon light: the sun wraps a little round each form and settles into two broad tones (lit, shade) with a
   // gentle step between them; shadows keep soft edges but are lavender-blue and see-through, never grey-black.
@@ -471,7 +478,7 @@ void main(){
   float fres = 0.03 + 0.97 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
   vec4 L = uLight * vec4(vW, 1.0); vec3 lc = L.xyz / L.w * 0.5 + 0.5;
   float sh = texture(uShadow, vec3(lc.xy, lc.z - 0.001));
-  if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc.xy, vec2(1.0)))) sh = 1.0;
+  if (any(lessThan(lc.xy, vec2(0.0))) || any(greaterThan(lc, vec3(1.0)))) sh = 1.0;
 #ifdef COZY
   vec3 body = vec3(0.01, 0.30, 0.32) * (0.6 + 0.4 * sh) * mix(0.12, 1.0, uDay); // (a bright cartoon teal)
   fres *= 0.6;
@@ -648,6 +655,29 @@ export function start(S0: Scene) {
     if (sp.g) { d.g ??= makeDraw(new Float32Array(0), []); setMesh(d.g, sp.g); } else if (d.g?.count) setMesh(d.g, new Float32Array(0));
   };
   let lodMoved = false, lodMs = 0;
+  /** let go of a mesh's buffers */
+  const free = (d: Draw) => { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); if (d.g) free(d.g); };
+  // ── a streamed world (Scene.stream): its tiles come and go as you travel, with coarse land past them (farm/far.ts) ──
+  let far = S.stream ? new Far(S) : null, farDraws = new Map<FarPatch, Draw>(), farList: Draw[] = [], tilesNew = true, streamed = false;
+  const shown = new Map<string, boolean>();
+  /** are all of a tile's chunks on screen, so the coarse patch there can go? */
+  const covered = (x0: number, z0: number) => {
+    const T = S.stream!.tile, tx = Math.round((x0 - W0[0]) / T), tz = Math.round((z0 - W0[2]) / T), k = `${tx}:${tz}`;
+    let c = shown.get(k);
+    if (c === undefined) shown.set(k, (c = world.tileLoaded(tx, tz) && world.tileChunks(tx, tz).every((ch) => draws.has(ch))));
+    return c;
+  };
+  /** `quick`: how long the tiles, their meshes and the far land may each take (ms) */
+  const streamStep = (quick = 4) => {
+    if (!S.stream) return;
+    streamed = world.stream(player.x, player.z, quick);
+    sync(quick);
+    if (tilesNew) { shown.clear(); tilesNew = false; }
+    const list = far!.pick(player.x, player.z, viewFar, quick * 0.6, covered);
+    farList = list.map((p) => { let d = farDraws.get(p); if (!d) { d = makeDraw(p.mesh, p.box); farDraws.set(p, d); } return d; });
+    for (const p of far!.gone) { const d = farDraws.get(p); if (d) { free(d); farDraws.delete(p); } }
+    far!.gone.length = 0;
+  };
   /** chunks whose ring changed get their new mesh, nearest first, ~4 ms of it a frame */
   const updateLod = () => {
     if (!lodOn) return;
@@ -659,14 +689,18 @@ export function start(S0: Scene) {
     for (const { ch, d, L } of todo) { show(ch, d, L); lodMoved = true; if (performance.now() - t0 > 4) break; }
     lodMs = performance.now() - t0;
   };
-  const sync = () => {
+  /** new meshes for the chunks that changed; with `ms`, only for about that long (the rest next time) */
+  const sync = (ms = Infinity) => {
+    const t0 = performance.now(), some = world.dirty.size > 0;
+    if (world.gone.size) { for (const ch of world.gone) { const d = draws.get(ch); if (d) { free(d); draws.delete(ch); } } world.gone.clear(); tilesNew = true; }
     for (const ch of world.dirty) {
+      if (performance.now() - t0 > ms) break;
+      world.dirty.delete(ch); tilesNew = true;
       const d = draws.get(ch);
       if (d) { d.box = ch.box; show(ch, d, d.lv); }
       else { const n = makeDraw(new Float32Array(0), ch.box); draws.set(ch, n); show(ch, n, ringOf(ch, -1)); }
     }
-    if (world.dirty.size) shadowDirty = true;
-    world.dirty.clear();
+    if (some) { if (ms === Infinity) shadowDirty = true; else lodMoved = true; } // (land coming in as you travel casts its shadows a few times a second)
   };
 
   // graphics quality (farm/quality.ts): Auto steps the resolution and the shaders' tier to keep the frame rate up
@@ -680,7 +714,7 @@ export function start(S0: Scene) {
     const key = `${tier}${bare ? "b" : ""}`;
     let p = progCache.get(key);
     if (!p) {
-      const defs = tierDefines(TIERS[tier]!), fsDefs = defs + (bare ? "#define BARE 1\n" : "");
+      const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : ""), fsDefs = defs + (bare ? "#define BARE 1\n" : "");
       p = { main: program(gl, VS, FS, fsDefs), sky: progCache.get(String(tier))?.sky ?? program(gl, SKY_VS, SKY_FS, defs),
         water: progCache.get(String(tier))?.water ?? program(gl, VS, WATER_FS, defs), glass: progCache.get(String(tier))?.glass ?? program(gl, VS, GLASS_FS, defs) };
       progCache.set(key, p);
@@ -712,7 +746,7 @@ export function start(S0: Scene) {
     gl.bindTexture(gl.TEXTURE_3D, aoTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, ax, az, ay, 0, gl.RED, gl.UNSIGNED_BYTE, world.ao);
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, p, gl.LINEAR);
-    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, p, gl.CLAMP_TO_EDGE);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, p, S.stream ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     world.aoDirty.length = 0;
   };
   const syncAO = () => {
@@ -737,7 +771,8 @@ export function start(S0: Scene) {
     const quad = (o: number[], x0: number, z0: number, x1: number, z1: number, yy: number | ((x: number, z: number) => number), c: readonly number[]) => {
       for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z0], [x1, z1], [x0, z1]] as const) o.push(x, typeof yy === "number" ? yy : yy(x, z), z, c[0]!, c[1]!, c[2]!, 1);
     };
-    const surface = seaGrid(y, R); // (it follows the eye: farm/sea.ts)
+    const surface = seaGrid(y, S.stream ? viewFar0 + 60 : R); // (it follows the eye: farm/sea.ts)
+    if (S.stream) { setMesh(seaDraw, surface); return; } // (its bed is the far land)
     // the sea bed past the edge of the world: it carries on from the world's edge and falls away to the deep over a
     // shelf (a grid of ~8 m squares), then lies flat out to the horizon. The water hides it as it gets deeper
     const deep = y - (S.sea.deep ?? 40), shelf = S.sea.shelf ?? 160, n = Math.ceil(H / 8), st = H / n, E = H + Math.ceil(shelf / st) * st;
@@ -847,6 +882,7 @@ export function start(S0: Scene) {
   // the shadow map covers 104 m round the player, and follows when they walk 8 m from its middle
   const center = [0, 0, 0];
   const lightAt = (cx: number, cz: number) => {
+    if (S.stream) center[1] = Math.round(S.heightAt(cx, cz) / 4) * 4; // (it may be a mountain)
     center[0] = Math.round(cx / 4) * 4; center[2] = Math.round(cz / 4) * 4;
     return mul(ortho(-52, 52, -52, 52, 1, 160), lookAt(center.map((c, i) => c + sunDir[i]! * 80), center, [0, 1, 0]));
   };
@@ -857,6 +893,7 @@ export function start(S0: Scene) {
   const O = S.orbit, maxDist = Math.max(120, O.dist * 1.8), cam = { yaw: num("yaw", O.yaw), pitch: num("pitch", O.pitch), dist: num("dist", O.dist), tx: num("tx", O.tx), tz: num("tz", O.tz) };
   let player = new Player(world, S.spawn); player.pitch = S.spawn.pitch ?? 0;
   lodAt = [player.x, player.z]; sync();
+  if (S.stream) for (let k = 0; k < 400 && far!.count < 60; k++) streamStep(8); // (the horizon is there from the first frame)
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
   /** walking seen from behind the player character (third person) or through their eyes */
   let third = q.get("cam") ? q.get("cam") === "3" : !!S.thirdPerson;
@@ -1021,15 +1058,16 @@ export function start(S0: Scene) {
     gl.bindVertexArray(null);
   };
   /** the world drawn into one view: player 1's (walking or the overview), or another player's camera behind them */
+  const NEAR_Z = S.stream ? 0.1 : 0.05; // (a long view needs the depth buffer's precision far out)
   const drawView = (v: View, w: number, h: number) => {
     const isP1 = v.seat === 0, hp = v.helper, walkV = isP1 ? mode === "walk" : true;
     let eye: number[], vp: M4;
     if (hp) {
       eye = hp.camEye; const d = hp.player.dir;
-      vp = mul(persp(FOVY, w / h, 0.05, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
+      vp = mul(persp(FOVY, w / h, NEAR_Z, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else if (mode === "walk") {
       eye = third ? camEye : player.eye; const d = player.dir;
-      vp = mul(persp(FOVY, w / h, 0.05, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
+      vp = mul(persp(FOVY, w / h, NEAR_Z, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else {
       eye = [cam.tx + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, Math.sin(cam.pitch) * cam.dist, cam.tz + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
       vp = mul(persp(0.9, w / h, 0.2, 1600), lookAt(eye, [cam.tx, 1, cam.tz]));
@@ -1056,6 +1094,7 @@ export function start(S0: Scene) {
     gl.uniformMatrix4fv(U("uCoverM"), false, coverM); gl.uniform1f(U("uSnowKind"), 0);
     const [ax, ay, az] = world.aoDims;
     gl.uniform3fv(U("uW0"), W0); gl.uniform3fv(U("uWS"), [ax * world.aoU, ay * world.aoU, az * world.aoU]);
+    if (world.mid) { const T = S.stream!.tile, R = S.stream!.ring; gl.uniform4f(U("uAOR"), W0[0] + (world.mid[0] - R) * T, W0[2] + (world.mid[1] - R) * T, W0[0] + (world.mid[0] + R + 1) * T, W0[2] + (world.mid[1] + R + 1) * T); }
     gl.uniform1f(U("uAOU"), world.aoU); gl.uniform1f(U("uCell"), world.u);
     pickLights(eye);
     gl.uniform4fv(U("uLP"), LP); gl.uniform3fv(U("uLB0"), LB0); gl.uniform3fv(U("uLB1"), LB1); gl.uniform3fv(U("uLC"), LC); gl.uniform1i(U("uNL"), nLights);
@@ -1084,6 +1123,7 @@ export function start(S0: Scene) {
       if (ask) gl.endQuery(ANY);
       visible += d.count / 3;
     }
+    for (const d of farList) if (inView(vp, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); visible += d.count / 3; }
     const me = (isP1 ? walkV && third && camD > 0.55 : mode === "walk" && third) ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
     // the other players at this screen (not your own character with your camera right up against its head)
     const them = coop.split ? coop.helpers.filter((o) => o !== hp || o.camD > 0.55).map(helperDraw) : [];
@@ -1340,6 +1380,7 @@ export function start(S0: Scene) {
   setTool("break");
   const setDepth = (n: number) => { thick = Math.max(1, Math.min(Math.round(4 / world.u), n)); refresh(); };
   const setFloor = (ix: number, size = sizeIx) => {
+    if (S.stream) return; // (its things are placed for one grid)
     if ((ix === floorIx && size === sizeIx) || ix < 0 || ix >= FLOORS.length) return;
     const was = FLOORS[floorIx]!;
     floorIx = ix; sizeIx = size; hud.textContent = "Rebuilding the world…"; draft = null;
@@ -1582,6 +1623,7 @@ export function start(S0: Scene) {
       else if (online.active) moveAvatar(dt, true);
     }
     else game?.update(dt, inp);
+    streamStep();
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
     if (mode === "walk") world.warmCells(player.x, player.z, 12, 3);
     // doors that are swinging; night falling or day breaking
@@ -1676,7 +1718,7 @@ export function start(S0: Scene) {
     hud.textContent = `Making landfall at ${next.label}…`; draft = null; swing = null;
     if (riding) getOff();
     loading(rowingTo(next.label), () => { // (the rowing screen paints first: the build holds the page)
-      for (const d of draws.values()) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); if (d.g) { gl.deleteBuffer(d.g.vb); gl.deleteVertexArray(d.g.vao); } }
+      for (const d of draws.values()) free(d);
       game?.dispose?.(); (window as unknown as { __game?: unknown }).__game = null;
       // (let the last island go before the next is built: a phone has no room for two of them at once)
       draws = new Map(); game = null; world = null as unknown as World; player = null as unknown as Player; api.world = world; api.player = player;

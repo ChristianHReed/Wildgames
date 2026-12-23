@@ -1,0 +1,154 @@
+/**
+ * Lakeside, the test town: a market square above the lake's north shore, a dozen timber houses round it, a watchtower
+ * on its mound, fields to the west and pasture to the east, and a jetty to fish from. Your own hut stands by the west
+ * road with its garden and kitchen (they are the game's: Fair Shores' home, in the realm's dress).
+ *
+ * Metres from the middle of the square: x east, z south, toward the lake. Only the plan is here and what stands on
+ * it; the land under it is land.ts.
+ */
+import { fenceSegment, wheatPatch, type Kind } from "../farm/farm-scene";
+import type { Placement } from "../voxelcore";
+import { barrel, bench } from "../island/harbour";
+import { crates, haystack, vegRow, well } from "../island/chain/props";
+import { Flats, KindList, Paths, Placer, inR, lampsAlong, rect, hash, noise, type P2, type Rect, type RGB } from "../island/chain/kit";
+import { hex } from "../farm/farm-scene";
+import { spotsAt } from "../game/storage";
+import type { Layout } from "../game/layout";
+import { M, handcart, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
+
+type H = (x: number, z: number) => number;
+/** nothing of the town (its roads aside) is further than this from the square */
+export const TOWN_R = 170;
+
+export const SQUARE = rect(0, 0, 13, 10), GREEN = rect(39, 16, 9.5, 8.5);
+const HOME = { x: -36, z: -11, yaw: 0 };
+const HOME_R: Rect = { x0: HOME.x - 4.4, z0: HOME.z - 3.6, x1: HOME.x + 5.9, z1: HOME.z + 4.4 };
+const COOK: Rect = { x0: -44.4, z0: -13, x1: -40.4, z1: -9 }, GARDEN: Rect = { x0: -57, z0: -14, x1: -49, z1: -8 }, PLOT2: Rect = { x0: -57, z0: -22.5, x1: -49, z1: -16.5 };
+const TOWER = { x: 35, z: -28 }, JETTY = { x: -8, z: 50.4, len: 17 };
+const WHEAT: Rect[] = [{ x0: -78, z0: 7, x1: -62, z1: 19 }];
+/** open strips of the town's fields, seen as colour from afar: [where, its two colours] */
+const STRIPS: [Rect, RGB, RGB][] = [
+  [{ x0: -112, z0: -40, x1: -68, z1: -27 }, hex("#c9b06a"), hex("#b99f5a")], [{ x0: -112, z0: -25.5, x1: -68, z1: -14 }, hex("#7d6040"), hex("#6d5236")],
+  [{ x0: -112, z0: -12.5, x1: -68, z1: -5 }, hex("#86a24c"), hex("#7a9642")], [{ x0: -112, z0: 7, x1: -80, z1: 19 }, hex("#c9b06a"), hex("#b99f5a")],
+  [{ x0: -112, z0: 21, x1: -72, z1: 30 }, hex("#7d6040"), hex("#6d5236")],
+];
+const PASTURE: Rect = { x0: 58, z0: 2, x1: 78, z1: 18 };
+
+export const PATHS = new Paths();
+const road = (pts: P2[], w = 1.5) => PATHS.add(pts, w);
+road([[0, -9], [0, -24], [-1, -48], [4, -72], [2, -100], [14, -150], [6, -210], [22, -290], [12, -380]]);
+road([[-12, 0], [-30, 1.5], [-55, 1], [-84, 0], [-116, 2], [-170, 14], [-240, 8], [-320, 26], [-420, 14]]);
+road([[12, 0], [30, 1], [54, -4], [84, -9], [116, -20], [170, -34], [250, -30], [330, -60]]);
+road([[-2, 9], [-3, 24], [-7, 38], [-8, JETTY.z + 0.5]], 1.2);
+road([[HOME.x, HOME.z + 4], [HOME.x, 0]], 0.7); road([[HOME.x, -5.6], [-45, -6.2], [-53, -7]], 0.6);
+road([[TOWER.x - 1, 0], [TOWER.x - 0.5, -14], [TOWER.x, -24]], 0.8); road([[36, 1], [38, 8]], 0.8);
+
+type House = TownHouse & { x: number; z: number; yaw: number };
+const N = 0, E = Math.PI / 2, S = Math.PI, W = -Math.PI / 2;
+/** the way each front door looks: N(orth side) houses face south over the square, and so on round it */
+export const HOUSES: House[] = [
+  { x: -9, z: -15.4, yaw: N, seed: 11, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daub, chimney: true },
+  { x: 9.5, z: -15.4, yaw: N, seed: 12, hx: 3.755, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB, chimney: true },
+  { x: -19, z: -7.8, yaw: E, seed: 13, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubC },
+  { x: -19, z: 8.2, yaw: E, seed: 14, hx: 2.755, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true },
+  { x: 19.4, z: -8.6, yaw: W, seed: 15, hx: 3.755, hz: 3.255, floors: 3, roof: "shingle", daub: M.daub, chimney: true, sign: M.red }, // the inn
+  { x: 19, z: 8.2, yaw: W, seed: 16, hx: 3.255, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubD },
+  { x: -10.6, z: 16.4, yaw: S, seed: 17, hx: 3.255, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB },
+  { x: 7.5, z: 16.4, yaw: S, seed: 18, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true },
+  { x: -14, z: 29, yaw: E, seed: 19, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubC, chimney: true },
+  { x: 4.6, z: 31, yaw: W, seed: 20, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daub },
+  { x: -8.2, z: -33, yaw: E, seed: 21, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true },
+  { x: 8.4, z: -40, yaw: W, seed: 22, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubB, chimney: true },
+];
+const pad = (h: { x: number; z: number; yaw: number; hx: number; hz: number }, m: number): Rect => (Math.abs(Math.sin(h.yaw)) > 0.5 ? rect(h.x, h.z, h.hz + m, h.hx + m) : rect(h.x, h.z, h.hx + m, h.hz + m));
+export const FLATS = new Flats(26);
+const KEEP: Rect[] = [];
+/** level the ground for the town (given the land as it lies) */
+export function levelTown(h: H) {
+  FLATS.add(SQUARE, h(0, 0), 0.8);
+  for (const o of HOUSES) { const r = pad(o, 0.5); FLATS.add(r, h(o.x, o.z), 0.5); KEEP.push(r); }
+  FLATS.add(HOME_R, h(HOME.x, HOME.z), 0.6); FLATS.add(COOK, h(HOME.x, HOME.z), 0.6);
+  FLATS.add(GARDEN, h(-53, -11), 0.5); FLATS.add(PLOT2, h(-53, -19), 0.5);
+  FLATS.add(rect(TOWER.x, TOWER.z, 4, 4), h(TOWER.x, TOWER.z) + 1.6, 0.6);
+  FLATS.add(GREEN, h(39, 16), 0.8);
+  KEEP.push(SQUARE, HOME_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), rect(JETTY.x, JETTY.z, 3, 6));
+}
+
+const cob = [hex("#aaa088"), hex("#999988"), hex("#bbaa99"), hex("#99907a")], dirt = [hex("#a58a62"), hex("#98805a"), hex("#b0946a")], soil = hex("#6b4a2f"), furrow = hex("#553a24");
+/** the ground's colour where the town has its own, else null; `wide`: metres a road is broader (so coarse land far off still has it whole) */
+export function townColor(x: number, z: number, wide = 0): RGB | null {
+  if (inR(x, z, GARDEN) || inR(x, z, PLOT2)) return Math.floor(z / 0.5) % 2 ? soil : furrow;
+  if (inR(x, z, SQUARE, 0.4) || inR(x, z, COOK, 0.2)) return cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 5) * 4)]!;
+  for (const h of HOUSES) if (inR(x, z, pad(h, 0.7))) return cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 6) * 4)]!;
+  const d = PATHS.dist(x, z) + (noise(x * 0.7, z * 0.7, 21) - 0.5) * 0.5 - wide;
+  if (d < 0) return dirt[Math.floor(noise(x * 0.5, z * 0.5, 23) * 2.99)]!;
+  for (const w of WHEAT) if (inR(x, z, w)) return Math.floor(z / 0.3) % 2 ? soil : furrow;
+  for (const [r, a, b] of STRIPS) if (inR(x, z, r)) return Math.floor(z / 0.6) % 2 ? a : b;
+  return null;
+}
+/** is this kept clear of wild trees and flowers? */
+export const townKeeps = (x: number, z: number, m: number) => PATHS.dist(x, z) < m || (Math.abs(x) < TOWN_R && Math.abs(z) < 90 && KEEP.some((r) => inR(x, z, r, m)));
+
+/** where the rowboat lies: on the shore east of the jetty, bow to the lake */
+function shore(h: H) {
+  for (let dx = 0; dx < 20; dx += 1) for (let z = 40; z < 66; z += 0.5) if (h(12 + dx, z) < 0.22 && h(12 + dx, z) > 0.02) return { x: 12 + dx, z, yaw: -Math.PI / 2 };
+  return { x: 12, z: 50, yaw: -Math.PI / 2 };
+}
+
+/** everything that stands in the town */
+export function townKinds(h: H): Kind[] {
+  const K = new KindList(), P = new Placer(h), at = (x: number, z: number, yaw = 0, dy = 0): Placement => P.at(x, z, yaw, 1, dy);
+  HOUSES.forEach((o, i) => K.add(`house-${i}`, townHouse(o), [at(o.x, o.z, o.yaw)]));
+  K.add("watchtower", watchtower(), [at(TOWER.x, TOWER.z)]);
+  K.add("market-hall", marketHall(), [at(5.4, 1.2)]);
+  K.add("well", well(31), [at(-6.4, 2.6)]);
+  K.add("stall-a", stall(41, "bread", M.blue), [at(-1.6, 6.6, S)]);
+  K.add("stall-b", stall(42, "cabbage", M.green), [at(-6.2, 7.2, S)]);
+  K.add("stall-c", stall(43, "cloth", M.gold), [at(3.8, -7, 0)]);
+  K.add("wagon-hay", wagon("hay"), [at(-59.5, 5.4, 1.45), at(-24, -14.5, 0.3)]); K.add("wagon-tilt", wagon("tilt"), [at(27, 4.2, 1.5)]);
+  K.add("handcart", handcart(), [at(10.6, 6.9, -0.6), at(-12, 34.6, 2.2)]);
+  K.add("jetty", jetty(JETTY.len, 5), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
+  K.add("bench", bench(), [at(-11.4, 4.5, E), at(12, -3.6, E), at(30.6, 14, E), at(-11.2, 46.6), at(HOME.x + 3.4, -5.6)]);
+  K.add("crates", crates(51), [at(11, 3.4, -0.4), at(-4.4, 48.4, 0.7)]);
+  K.add("haystack", haystack(61), [at(-66, 3.6), at(-71, 3.4), at(54.6, 14)]);
+  // vegetables behind the houses, in short rows
+  for (const [n, kind, x, z] of [[71, "cabbage", 13.6, 18], [72, "lettuce", 9, 21.6], [73, "pumpkin", -17.6, 17.4]] as const) K.add(`veg-${kind}`, vegRow(n, kind), [0, 1, 2].map((k) => at(x, z + k * 1.0)));
+  // the sheep's fence (2 m lengths, from each post along +x), open at a gate on the road side
+  const fence: Placement[] = [], F = PASTURE;
+  for (let x = F.x0; x < F.x1; x += 2) { if (Math.abs(x - 66) > 1) fence.push(at(x, F.z0)); fence.push(at(x, F.z1)); }
+  for (let z = F.z0 + 2; z <= F.z1; z += 2) fence.push(at(F.x0, z, E), at(F.x1, z, E));
+  for (let x = GARDEN.x0 - 1; x < GARDEN.x1 + 1; x += 2) fence.push(at(x, PLOT2.z0 - 1));
+  for (let z = PLOT2.z0 + 1; z <= GARDEN.z1; z += 2) fence.push(at(GARDEN.x0 - 1, z, E));
+  K.add("fence", fenceSegment(), fence);
+  const wheat: Placement[][] = [[], [], [], []];
+  for (const R of WHEAT) for (let x = R.x0 + 1; x < R.x1; x += 2) for (let z = R.z0 + 1; z < R.z1; z += 2) wheat[(Math.floor(x) + Math.floor(z) + 400) & 3]!.push({ x, y: Math.round(h(x, z) / 0.2) * 0.2, z, yaw: 0 });
+  wheat.forEach((l, i) => K.add("wheat", wheatPatch(3000 + i * 17, 3000 - i * 23), l));
+  // lanterns on posts along the streets, lit at dusk
+  const near = { ...PATHS, lines: PATHS.lines.map((l) => ({ w: l.w, pts: l.pts.filter(([x, z]) => Math.abs(x) < 90 && Math.abs(z) < 80) })).filter((l) => l.pts.length > 1 && l.w > 1) };
+  P.hold(27, 4.2, 3.4);
+  const lamps = lampsAlong(near.lines, P, 13, (x, z) => h(x, z) > 0.4 && !KEEP.some((r) => inR(x, z, r, 0.5)), 6);
+  for (const [x, z, yaw] of [[-12, -9, -0.8], [12, 9, 2.4], [-12, 9.2, 0.8], [30, 8.4, 0]] as const) lamps.push(at(x, z, yaw));
+  K.add("street-lamp", lampPole(), lamps);
+  return K.list;
+}
+
+/** the town as the game sees it (game/layout.ts) */
+export function townLayout(h: H): Layout {
+  const on = (x: number, z: number, yaw = 0): Placement => ({ x, y: h(x, z), z, yaw });
+  return {
+    isle: "realm",
+    garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, wheat: WHEAT, beach: shore(h),
+    jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
+    market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} },
+    fair: { x: 39, z: 16, yaw: 0, r: 4.2, gap: 2.4 },
+    keep: [HOME_R, COOK, GARDEN, PLOT2, SQUARE, GREEN, ...HOUSES.map((o) => pad(o, 1.2)), PASTURE],
+    boxes: () => [
+      ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),
+      ...spotsAt("crate", [on(10.9, 0, 0.1), on(10.9, -1, 0)]),
+    ],
+  };
+}
+void barrel;
+/** where the townsfolk go about their day (folk.ts) */
+export const SPOTS = { well: [-6.4, 2.6] as P2, hall: [0, 1.4] as P2, inn: [15.4, -8.6] as P2, jettyEnd: [JETTY.x, 0.62, JETTY.z + JETTY.len - 0.8] as [number, number, number], jetty: [JETTY.x, 0.62, JETTY.z + 1] as [number, number, number], shore: [-8, 46] as P2,
+  wheat: WHEAT[0]!, pasture: PASTURE, tower: [TOWER.x, TOWER.z + 5] as P2, green: [38, 9] as P2, home: [HOME.x + 5, HOME.z + 5] as P2 };

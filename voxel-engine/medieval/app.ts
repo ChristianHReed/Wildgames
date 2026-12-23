@@ -1,0 +1,39 @@
+/**
+ * The medieval page: Fair Shores' game (game/) in a land of its own, 8 km of it, streamed round you as you travel
+ * (land.ts), with one small town by a lake to try it in (town.ts). build.mjs bundles it into medieval/index.html.
+ */
+import { TITLE } from "./setting"; // (first: whose saves the game reads)
+import { start } from "../farm/viewer";
+import { withGame } from "../game/game";
+import { setSeaChart } from "../game/helm";
+import { savedLook } from "../farm/looks";
+import { openCreator } from "../farm/creator";
+import { loading, hideLoading } from "../farm/loading";
+import { Fair } from "../island/chain/fair";
+import { TOWN, REALM } from "./terms";
+import { loadRealm } from "./realm";
+import { HALF, heightAt, inLake, makeLand, realmScene } from "./land";
+import { townLayout } from "./town";
+import { townsfolk } from "./folk";
+
+/** the game looks for shores, fish and moorings this far round the town, not over the whole realm */
+const NEAR = 560;
+
+async function go() {
+  document.title = TITLE;
+  await loadRealm();
+  makeLand();
+  const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
+  const land = realmScene(phone), layout = townLayout(heightAt);
+  layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200]].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
+  layout.fishing = { has: inLake, elsewhere: "🌊 Nothing bites in the sea: fish the big lake by the town" };
+  layout.extras = () => [townsfolk(heightAt), new Fair(REALM, layout.fair!, heightAt)];
+  setSeaChart({ here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => land.stream!.farColor(x, z, heightAt(x, z), 32) }] });
+  const scene = withGame({ ...land, half: NEAR }, layout);
+  // (the land lists what stands in each tile from the whole scene's kinds: the town's and the game's)
+  land.kinds = scene.kinds;
+  loading(`On the road to ${TOWN}`, () => start(Object.assign(land, { game: scene.game })));
+}
+
+const ask = new URLSearchParams(location.search).get("creator");
+if (ask === "1" || (!savedLook() && ask !== "0")) { hideLoading(); void openCreator({ first: true }).then(go); } else void go();

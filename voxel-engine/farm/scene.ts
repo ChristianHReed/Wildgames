@@ -32,6 +32,16 @@ export type Scene = {
    */
   innerOf?(x: number, z: number): readonly RGB[];
   kinds(): Kind[];
+  /**
+   * A world too big to build at once (medieval/): only the square tiles of `tile` metres (a whole number of 4 m chunks)
+   * within `ring` tiles of the player are there, loaded and let go as they travel (World.stream). `kindsAt` lists what
+   * stands in a tile, the same every time it is asked: a thing belongs to the tile under its origin, and may reach at
+   * most one tile past it. `kinds` is not used. `far` is the land past the loaded tiles, drawn as a simple mesh:
+   * its colour from afar (seen in squares `step` metres wide) and the trees that stand in for the real ones, one in
+   * `thin` of them, 4 floats each (x, y, z, height; a conifer's height is negative), of `treeColor`.
+   */
+  stream?: { tile: number; ring: number; kindsAt(tx: number, tz: number): Kind[];
+    farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; treeColor(x: number, z: number, conifer: boolean): RGB };
   /** colours that sway in the wind (matched exactly): stalks bend from the ground, leaves drift */
   sway: { stalk(): RGB[]; leaf(): RGB[] };
   /** where columns whose ground is below the water line are filled with flowing (cellular) water at load: x0, z0, x1, z1 */

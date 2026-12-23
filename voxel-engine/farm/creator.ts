@@ -7,6 +7,7 @@
  * Character code as in the world, so what you see is what you get. Drag it to turn it; the camera moves in on the head
  * for the tabs about the head. The pictures are drawn by the same painter on one hidden canvas, a few each frame.
  */
+import { setting } from "../game/setting";
 import { Character } from "./character";
 import {
   OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
@@ -118,7 +119,7 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
   root.innerHTML = `<div class="stage"><canvas></canvas><div class="badge"><b></b><small></small></div>
     <div class="views"><button data-v="body" class="on">Body</button><button data-v="face">Face</button></div>${o.first ? "" : `<button class="x" aria-label="Close">✕</button>`}</div>
     <div class="panel"><div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-t="${t.id}">${t.label}</button>`).join("")}</div><div class="opts"></div>
-    <div class="foot"><button class="dice" title="Surprise me" aria-label="Surprise me">🎲</button><button class="go">${o.first ? "Save & set sail ⛵" : "Save"}</button></div></div>`;
+    <div class="foot"><button class="dice" title="Surprise me" aria-label="Surprise me">🎲</button><button class="go">${o.first ? setting.words("Save & set sail ⛵") : "Save"}</button></div></div>`;
   // keep the world (when it runs behind) from seeing these keys, taps and drags
   for (const e of ["keydown", "keyup", "pointerdown", "pointermove", "pointerup", "wheel", "touchstart", "contextmenu"]) root.addEventListener(e, (ev) => ev.stopPropagation());
   document.body.appendChild(root);
@@ -127,7 +128,7 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
   const setView = (v: "body" | "face") => { view = v; root.querySelectorAll<HTMLElement>(".views button").forEach((x) => x.classList.toggle("on", x.dataset.v === v)); };
   root.querySelectorAll<HTMLElement>(".views button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.v as "body" | "face")));
   stage.view = () => view;
-  const badge = () => { $(".badge b").textContent = L.name.trim() || "Your islander"; $(".badge small").textContent = describe(L); };
+  const badge = () => { $(".badge b").textContent = L.name.trim() || setting.words("Your islander"); $(".badge small").textContent = describe(L); };
 
   return new Promise<Look>((done) => {
     const finish = (save: boolean) => {
@@ -147,7 +148,7 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
       root.querySelectorAll<HTMLElement>(".tabs button").forEach((b) => { const on = b.dataset.t === tab.id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); if (on) { const row = $(".tabs"); row.scrollLeft = b.offsetLeft - row.offsetLeft - (row.clientWidth - b.offsetWidth) / 2; } });
       if (tab.id === "body") {
         const d = document.createElement("div");
-        d.innerHTML = `<h1>${o.first ? "Make your islander" : "Your islander"}</h1><p class="sub">${o.first ? "Who's moving to Fair Shores? You can change this later from the ☰ menu." : "Change anything, then save."}</p>
+        d.innerHTML = `<h1>${setting.words(o.first ? "Make your islander" : "Your islander")}</h1><p class="sub">${o.first ? "Who's moving to " + setting.title.replace(/^The /, "the ") + "? You can change this later from the ☰ menu." : "Change anything, then save."}</p>
           <div class="sec">Name</div><input type="text" maxlength="18" placeholder="Your name" autocomplete="off" enterkeyhint="done">
           <div class="sec">Body</div><div class="row"><div class="seg" data-k="sex"><button data-v="m">Man</button><button data-v="f">Woman</button></div><div class="seg" data-k="age"><button data-v="young">Young</button><button data-v="old">Old</button></div></div>`;
         const name = d.querySelector("input") as HTMLInputElement; name.value = L.name;
@@ -179,7 +180,7 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
     const go = (id: string) => { tab = TABS.find((t) => t.id === id) ?? TABS[0]!; setView(tab.view); render(); };
     root.querySelectorAll<HTMLElement>(".tabs button").forEach((b) => b.addEventListener("click", () => go(b.dataset.t!)));
     $(".dice").addEventListener("click", () => { L = { ...randomLook(Math.random), name: L.name }; sync(); });
-    $(".go").addEventListener("click", () => { if (L.name.trim()) finish(true); else { go("body"); const n = opts.querySelector("input")!; n.placeholder = "Name your islander first"; n.focus(); } });
+    $(".go").addEventListener("click", () => { if (L.name.trim()) finish(true); else { go("body"); const n = opts.querySelector("input")!; n.placeholder = setting.words("Name your islander first"); n.focus(); } });
     Object.assign(window, { __creator: { stage, set: (l: Partial<Look>) => choose(l), view: setView, tab: go, idle: () => pics.idle(), look: () => L } });
     render();
   });

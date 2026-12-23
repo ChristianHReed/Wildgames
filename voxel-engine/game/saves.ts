@@ -10,18 +10,20 @@
  * the page afresh. The sound settings are the device's, not the game's: they are never saved into a slot or
  * overwritten by one.
  */
+import { setting } from "./setting";
 import { seasonOf, seasonAt, dayOfSeason } from "./seasons";
 import { ISLE_NAME } from "./kit";
 
 /** how many slots of your own */
 export const SLOTS = 3;
 /** the keys of the game in play */
-const LIVE = "cozy-";
+const LIVE = setting.save;
 /** kept for the device, not the game (sound settings) */
 const DEVICE_KEYS = new Set(["cozy-island-audio-1"]);
 /** where slots are kept: outside the `cozy-` keys, so starting a new game never wipes them */
-const slotKey = (i: number) => `wild-island-slot-${i}`;
-const PREV = "wild-island-slot-prev";
+const SHELF = setting.save === "cozy-" ? "wild-island" : `wild-${setting.save.slice(0, -1)}`; // (each game its own shelf)
+const slotKey = (i: number) => `${SHELF}-slot-${i}`;
+const PREV = `${SHELF}-slot-prev`;
 /**
  * The shape of a slot. Every version of the game reads every slot made so far: when the shape has to change, this
  * goes up and `read` learns the older shapes too. A slot is never thrown away for being old.
@@ -51,7 +53,7 @@ export function snapshot(): Record<string, string> {
 /** a line about a game: where you are, the purse, the season, your home */
 export function describe(keys: Record<string, string>): string {
   try {
-    const s = JSON.parse(keys["cozy-island-1"] ?? "null") ?? {}, chain = JSON.parse(keys["cozy-chain-1"] ?? "null") ?? {};
+    const s = JSON.parse(keys[`${setting.save}island-1`] ?? "null") ?? {}, chain = JSON.parse(keys[`${setting.save}chain-1`] ?? "null") ?? {};
     const name = ISLE_NAME[chain.isle ?? "home"] ?? "your home isle", isle = name[0]!.toUpperCase() + name.slice(1);
     const day = typeof s.weather?.day === "number" ? s.weather.day : 0;
     const se = seasonOf(seasonAt(day, s.weather?.hour ?? 9));
@@ -125,7 +127,7 @@ export function exportFile() {
   const keys = snapshot(), data: SlotData = { v: FORMAT, at: Date.now(), line: describe(keys), keys };
   const a = document.createElement("a"), d = new Date();
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
-  a.download = `fair-shores-save-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.json`;
+  a.download = `${setting.title.toLowerCase().replace(/ /g, "-")}-save-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.json`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
@@ -137,7 +139,7 @@ export function importFile(): Promise<boolean> {
       const f = inp.files?.[0]; if (!f) { done(false); return; }
       try {
         const d = JSON.parse(await f.text()), keys = clean(d?.keys ?? {});
-        done(!!keys["cozy-island-1"] && restore(keys));
+        done(!!keys[`${setting.save}island-1`] && restore(keys));
       } catch { done(false); }
     });
     inp.click();
@@ -156,9 +158,9 @@ export function when(at: number) {
 
 // ── visiting a friend's island online (farm/online.ts) ──
 /** your own game, put by while you play in a friend's world; and the mark that you are away */
-const OWN = "wild-island-own";
+const OWN = `${SHELF}-own`;
 /** kept as yours while visiting: your look and your seats at this screen (not the host's) */
-const MINE = ["cozy-island-look-1", "cozy-coop-1"];
+const MINE = ["cozy-island-look-1", `${setting.save}coop-1`];
 /** you are on a friend's island now (this page joined one): guests don't save, buy land or age the household's food */
 export const visit = { on: false };
 
