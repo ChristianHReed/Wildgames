@@ -13,6 +13,8 @@ import { TITLE } from "./setting"; // (first, as on the page)
 import { REALM } from "./terms";
 import { PACK, TRADES } from "./lakeside";
 import { FAR, HOUSES } from "./town";
+import { lakeside } from "./lakeside";
+import { SOLD } from "./shown";
 import { GIFTS } from "../game/flock";
 import { LIVESTOCK } from "../game/barn";
 import { CROPS } from "../game/crops";
@@ -23,7 +25,7 @@ import { DECOR, decorModel } from "../game/decor";
 import { CRATE_BONUS, CRATE_FILL, lotAt, priceOf, PRESERVED, SHOP, type Market } from "../game/economy";
 import { errandsOn, type Stop } from "../game/errands";
 import { RECIPES } from "../game/items";
-import { DEAR, sellPrice } from "../game/places";
+import { DEAR, NAME_MOST, sellPrice } from "../game/places";
 import { CHAPTERS, stateOf, STEPS_ALL, type Holdings } from "../game/progress";
 import { DEEDS } from "../game/property";
 import { PERK, TOP } from "../game/ranks";
@@ -33,7 +35,7 @@ import { YARD } from "../game/yard";
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost"]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks"]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -47,6 +49,9 @@ if (TRADING.join() !== REALM) problems.push(`the market prices are for ${TRADING
 /** what a thing costs to buy in town, at the cheapest */
 const cost = new Map<string, number>(), sells = (k: string, p: number) => { if (priceOf(k)) cost.set(k, Math.min(cost.get(k) ?? Infinity, p)); };
 for (const t of TRADES) for (const s of t.sells ?? []) sells(s.item, sellPrice(s));
+lakeside(() => 1); // (lists what lies on the tables and shelves)
+for (const [k, p] of Object.entries(SOLD)) sells(k, p);
+for (const t of TRADES) for (const b of t.buys ?? []) if (SOLD[b.item] && b.price * (1 + NAME_MOST) > SOLD[b.item]!) problems.push(`${b.item} off a shelf for ${SOLD[b.item]} can be sold to the ${t.name} for more`);
 for (const k of PACK) sells(k, Math.ceil(priceOf(k) * DEAR));
 const best = new Map<string, number>(), paid = new Map<string, number>(), bad = new Set<string>();
 for (let day = 0; day < YEAR; day++) for (let hour = 0; hour < 24; hour++) {

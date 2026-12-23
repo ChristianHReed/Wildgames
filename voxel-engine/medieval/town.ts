@@ -28,10 +28,12 @@ const HOME_R: Rect = { x0: HOME.x - 4.4, z0: HOME.z - 3.6, x1: HOME.x + 5.9, z1:
 const COOK: Rect = { x0: -44.4, z0: -13, x1: -40.4, z1: -9 }, GARDEN: Rect = { x0: -57, z0: -14, x1: -49, z1: -8 }, PLOT2: Rect = { x0: -57, z0: -22.5, x1: -49, z1: -16.5 };
 /** the barn stands behind your house, facing it; what grazes on your ground is yours */
 const BARN = { x: -36, z: -21.5, yaw: 0 }, BARN_R: Rect = { x0: BARN.x - 2.8, z0: BARN.z - 2.4, x1: BARN.x + 2.8, z1: BARN.z + 3.6 }, HOMESTEAD: Rect = { x0: -62, z0: -32, x1: -24.5, z1: -1.5 };
+/** the green's fair: the middle of its ring, how wide, how far out its tables stand */
+export const FAIR = { x: 39, z: 16, r: 4.2, gap: 2.4 };
 const TOWER = { x: 35, z: -28 }, JETTY = { x: -8, z: 50.4, len: 17 };
 const WHEAT: Rect[] = [{ x0: -78, z0: 7, x1: -62, z1: 19 }];
 /** open strips of the town's fields, seen as colour from afar: [where, its two colours] */
-const STRIPS: [Rect, RGB, RGB][] = [
+export const STRIPS: [Rect, RGB, RGB][] = [
   [{ x0: -112, z0: -40, x1: -68, z1: -27 }, hex("#c9b06a"), hex("#b99f5a")], [{ x0: -112, z0: -25.5, x1: -68, z1: -14 }, hex("#7d6040"), hex("#6d5236")],
   [{ x0: -112, z0: -12.5, x1: -68, z1: -5 }, hex("#86a24c"), hex("#7a9642")], [{ x0: -112, z0: 7, x1: -80, z1: 19 }, hex("#c9b06a"), hex("#b99f5a")],
   [{ x0: -112, z0: 21, x1: -72, z1: 30 }, hex("#7d6040"), hex("#6d5236")],
@@ -107,7 +109,9 @@ function shore(h: H) {
 export const BOARD = { x: -3.6, z: -8.7 }, WELL: P2 = [-6.4, 2.6];
 export const VEG = [[71, "cabbage", 13.6, 18], [72, "lettuce", 9, 21.6], [73, "pumpkin", -17.6, 17.4]] as const;
 export const CARTS = [{ id: "square", x: 10.6, z: 6.9, yaw: -0.6 }, { id: "lake", x: -11.4, z: 42, yaw: 2.6 }];
-export const STALLS = { bread: [-1.6, 6.6] as P2, greens: [-6.2, 7.2] as P2, cloth: [3.8, -7] as P2 }, PEDLAR: P2 = [27, 4.2];
+export const STALLS = { bread: [-1.6, 6.6] as P2, greens: [-6.2, 7.2] as P2, cloth: [3.8, -7] as P2 }, PEDLAR: P2 = [27, 4.2], HALL: P2 = [5.4, 1.2];
+/** the houses' heading, for what stands on the stalls: the two south of the square face north */
+export const STALL_YAW = { bread: S, greens: S, cloth: N };
 export const HAY: P2[] = [[-59.5, 5.4], [-24, -14.5], [-66, 3.6], [-71, 3.4], [54.6, 14]];
 /** where carts and wagons stand (lakeside.ts): a hitching rail across the road from your house, and one by the inn's road.
  * `stand`: the places for them, heading along the road */
@@ -127,18 +131,18 @@ export { TOWER, JETTY };
 export function townKinds(h: H): Kind[] {
   const K = new KindList(), P = new Placer(h), at = (x: number, z: number, yaw = 0, dy = 0): Placement => P.at(x, z, yaw, 1, dy);
   HOUSES.forEach((o, i) => K.add(`house-${i}`, townHouse(o), [at(o.x, o.z, o.yaw)]));
-  HOUSES.forEach((o, i) => K.add(`room-${i}`, furnish(o.room, o), [at(o.x, o.z, o.yaw)]));
+  HOUSES.forEach((o, i) => K.add(`room-${i}`, furnish(o.room, o, true), [at(o.x, o.z, o.yaw)]));
   K.add("notice-board", noticeBoard(), [at(BOARD.x, BOARD.z)]);
-  K.add("watchtower", watchtower(), [at(TOWER.x, TOWER.z)]);
-  K.add("market-hall", marketHall(), [at(5.4, 1.2)]);
+  K.add("watchtower", watchtower(true), [at(TOWER.x, TOWER.z)]);
+  K.add("market-hall", marketHall(true), [at(HALL[0], HALL[1])]);
   K.add("well", well(31), [at(-6.4, 2.6)]);
-  K.add("stall-a", stall(41, "bread", M.blue), [at(-1.6, 6.6, S)]);
-  K.add("stall-b", stall(42, "cabbage", M.green), [at(-6.2, 7.2, S)]);
-  K.add("stall-c", stall(43, "cloth", M.gold), [at(3.8, -7, 0)]);
+  K.add("stall-a", stall(41, "bread", M.blue, true), [at(...STALLS.bread, S)]);
+  K.add("stall-b", stall(42, "cabbage", M.green, true), [at(...STALLS.greens, S)]);
+  K.add("stall-c", stall(43, "cloth", M.gold, true), [at(...STALLS.cloth, 0)]);
   K.add("wagon-hay", wagon("hay"), [at(-59.5, 5.4, 1.45), at(-24, -14.5, 0.3)]); K.add("wagon-tilt", wagon("tilt"), [at(27, 4.2, 1.5)]);
   K.add("hitching-rail", hitchingRail(), STABLES.map((s) => at(s.x, s.z, s.yaw)));
   for (const f of FAR) K.add("hitching-rail", hitchingRail(), [at(f.x - 4, f.z + (f.yaw ? 3.6 : -5), 0)]);
-  K.add("jetty", jetty(JETTY.len, 5), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
+  K.add("jetty", jetty(JETTY.len, 5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
   K.add("bench", bench(), [at(-11.4, 4.5, E), at(12, -3.6, E), at(30.6, 14, E), at(-11.2, 46.6), at(HOME.x + 3.4, -5.6)]);
   K.add("haystack", haystack(61), [at(-66, 3.6), at(-71, 3.4), at(54.6, 14)]);
   // vegetables behind the houses, in short rows
@@ -170,7 +174,7 @@ export function townLayout(h: H): Layout {
     garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, barn: BARN, homestead: HOMESTEAD, wheat: WHEAT, beach: shore(h),
     jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, smoke: { x: -45.6, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
     market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-12.1, -2.4]],
-    fair: { x: 39, z: 16, yaw: 0, r: 4.2, gap: 2.4 },
+    fair: { ...FAIR, yaw: 0 },
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),
       ...spotsAt("crate", [on(10.9, 0, 0.1), on(10.9, -1, 0), on(11, 3.4, -0.4), on(11.1, 2.7, 0.2)]),

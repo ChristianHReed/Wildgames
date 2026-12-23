@@ -15,9 +15,13 @@ import type { Spot } from "../game/kitchen";
 import { Wagon, type Ground, type WagonClass } from "../game/wagon";
 import { farmCart, farmWagon, handcart, loneWheel, wagonPole } from "./kit";
 import { BIT, cartHorse } from "./horse";
-import { BOARD, CARTS, FAR, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
-import { WAGON } from "./terms";
+import { BOARD, CARTS, FAIR, FAR, HALL, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, STALL_YAW, STRIPS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
+import { REALM, WAGON } from "./terms";
 import { PERK } from "../game/ranks";
+import { OnShow, type Shown } from "../game/shown";
+import { Lamps } from "../game/lamps";
+import { festHere } from "../game/festivals";
+import { hallGoods, houseThings, jettyFish, leftGreens, ploughIn, stallGoods, stooks, tapFor, towerThings, trough, type Trades } from "./shown";
 import { hearthAt, innBeds, millAt, ovenAt } from "./rooms";
 
 type H = (x: number, z: number) => number;
@@ -198,9 +202,26 @@ export function lakeside(h: H) {
   const bo = at("bakery"), by = h(bo.x, bo.z) + FLOOR, op = ovenAt(bo.hx), mp = millAt(bo.hx, bo.hz), [ox, oz] = inHouse(bo, op.x, op.z), [mx, mz] = inHouse(bo, mp.x, mp.z);
   stations.push({ at: "oven", x: ox, y: by, z: oz, yaw: bo.yaw + Math.PI / 2 }, { at: "quern", x: mx, y: by, z: mz, yaw: bo.yaw });
 
+  // the fair's long table: one good plateful a day
+  const F = FAIR, fd = F.r + F.gap - 0.2, fx = F.x - 0.97 * fd, fz = F.z + 0.24 * fd;
+  list.push({ id: "fair-food", near: spot(fx, h(fx, fz), fz, 2.4), acts: (c, m) => { const o = onceADay(c, m, "ate"); return festHere(REALM, c.clock().day, c.clock().hour) && o.ready ? [{ id: "fair-food", icon: "🍗", label: "Help yourself", go: () => { o.done(); c.feed(30); c.say("🍗 Bread, stew and plums. The whole town cooked", 2.2); } }] : []; } });
+
+  // what is on display (shown.ts): the goods, the tools, the chests and the fields
+  const places = new Places(ID, list), T: Trades = { smith, baker, weaver, carpenter, herbs, greens, inn, marks: (t) => places.of(`trade:${t.id}`) };
+  const on = (x: number, z: number, yaw = 0) => ({ x, y: h(x, z), z, yaw });
+  const stand = (id: string, c: PlaceCtx) => { const p = list.find((l) => l.id === id); return p?.acts(c, places.of(id))[0]; };
+  const shown: Shown[] = [
+    ...HOUSES.flatMap((o) => houseThings(o.who.toLowerCase(), o, on(o.x, o.z, o.yaw), T)),
+    ...stallGoods("stall-bread", on(...STALLS.bread, STALL_YAW.bread), "bread", T), ...stallGoods("stall-greens", on(...STALLS.greens, STALL_YAW.greens), "cabbage", T), ...stallGoods("stall-cloth", on(...STALLS.cloth, STALL_YAW.cloth), "cloth", T),
+    ...hallGoods("hall", on(...HALL), T), ...towerThings("tower", on(TOWER.x, TOWER.z)), ...jettyFish("jetty", { x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }, JETTY.len),
+    ...STABLES.map((s) => trough(`trough-${s.id}`, on(s.x, s.z, s.yaw))), ...FAR.map((f) => trough(`trough-${f.id}`, on(f.x - 4, f.z + (f.yaw ? 3.6 : -5)))),
+    ...[STRIPS[0]!, STRIPS[3]!].flatMap((s, i) => stooks(`stooks${i}`, s[0], h)), ...leftGreens("greens", STRIPS[2]![0], h), ...[STRIPS[1]!, STRIPS[4]!].map((s, i) => ploughIn(`plough${i}`, s[0], h)),
+    tapFor("tap-pedlar", PEDLAR[0], h(...PEDLAR) + 1.4, PEDLAR[1], 1.2, (c) => stand("trade:pedlar", c)), tapFor("tap-well", WELL[0], h(WELL[0], WELL[1]) + 1, WELL[1], 0.8, (c) => stand("well", c)), tapFor("tap-board", BOARD.x, h(BOARD.x, BOARD.z) + 1.4, BOARD.z, 0.7, (c) => stand("board", c)),
+  ], show = new OnShow(ID, shown);
+
   const model = handcart(false)[0]!.tris;
   return {
     stations, work: (c: PlaceCtx) => work.rows(c, false),
-    extras: (): Extra[] => { carts.splice(0, carts.length, ...CARTS.map((k) => new Cart(`${ID}-${k.id}`, model, k, h))); return [work, ...wagons, ...carts, new Places(ID, list)]; },
+    extras: (): Extra[] => { carts.splice(0, carts.length, ...CARTS.map((k) => new Cart(`${ID}-${k.id}`, model, k, h))); return [work, show, show.mark, ...wagons, ...carts, places, new Lamps()]; },
   };
 }
