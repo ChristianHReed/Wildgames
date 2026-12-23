@@ -43,4 +43,4 @@ The sheep, lambs, goats and hens (`island/chain/beasts.ts`) are procedural too. 
 - **Gait from speed.** Left hind, left fore, right hind, right fore at a walk; diagonal pairs from about 1 m/s (`WALK`, `TROT`). A hen holds its head still while the body goes on under it.
 - **Layers on top.** Neck (grazing, looking, watching you), lying down fore end first and getting up hind end first, breathing, blinking, ears, tail, wings. Each is one eased number in `Rig`.
 
-A new kind needs a `Build` (its measures), a `...Parts` function and coats. Check it with `npm run asset -- animals all --budget 1800`. Seals and beach turtles are in `island/chain/wildlife.ts`; dolphins, whales and the swimming turtle in `game/sea-bodies.ts`.
+A new kind needs a `Build` (its measures), a `...Parts` function and coats. Check it with `npm run asset -- animals all --budget 2000`. Seals and beach turtles are in `island/chain/wildlife.ts`; dolphins, whales and the swimming turtle in `game/sea-bodies.ts`.

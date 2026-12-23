@@ -26,17 +26,19 @@ function sealParts(coat: number): Parts {
   const head = hull(10, [[-0.14, -0.05, 0.12, 0.12], [-0.06, 0.0, 0.142, 0.135], [0.03, 0.022, 0.138, 0.13], [0.11, 0.018, 0.115, 0.105], [0.17, 0.0, 0.085, 0.07], [0.215, -0.01, 0.05, 0.045], [0.23, -0.01, 0.015, 0.015]], (j, i) => (j > 2 && Math.min(i + 0.5, 9.5 - i) > 3 ? C.belly : C.coat));
   const cheek = ball([0.036, -0.022, 0.2], 0.043, 0.036, 0.04, C.belly, 7, 4); head.add(cheek, cheek.mirrored(), ball([0, 0.018, 0.232], 0.021, 0.015, 0.014, INK, 6, 3));
   for (const [y, l] of [[-0.012, 0.13], [-0.03, 0.12]] as const) { const w = tube([[0.06, y, 0.215], [l, y - 0.012, 0.2], [l + 0.03, y - 0.035, 0.18]], [0.0028, 0.0022, 0.0005], C.belly, 3); head.add(w, w.mirrored()); }
+  head.move((p) => [p[0] * 1.25, p[1] * 1.25, p[2] * 1.2]); body.move((p) => [p[0] * 1.08, p[1] * 1.06, p[2] * 0.94]);
   const flip = tube([[-0.03, 0.02, 0], [0.09, 0.0, -0.01], [0.2, -0.025, -0.04], [0.27, -0.035, -0.09]], [0.055, 0.075, 0.062, 0.01], dark, 6, 0.3);
   const hind = loft([[0.03, 0.03, 0.03], [-0.08, 0.05, 0.022], [-0.2, 0.085, 0.014], [-0.25, 0.06, 0.004]].map(([z, w, h]) => [[-w! * 0.6, 0, z!], [0, h!, z!], [w!, 0, z! + (z! < -0.1 ? 0.03 : 0)], [0, -h!, z!]] as V3[]), dark);
-  return { body: done(body), head: done(head), eyes: done(eyes(0.104, 0.045, 0.125, 0.027, false)), eye: [0.045, 0.125], neck: [0, 0.37, 0.56], right: done(flip), left: done(flip.mirrored()), fore: [0.2, 0.1, 0.3], backR: done(hind), backL: done(hind.mirrored()), back: [0.045, 0.075, -0.93] };
+  return { body: done(body), head: done(head), eyes: done(eyes(0.13, 0.05, 0.145, 0.037, false)), eye: [0.05, 0.145], neck: [0, 0.37, 0.55], right: done(flip), left: done(flip.mirrored()), fore: [0.2, 0.1, 0.3], backR: done(hind), backL: done(hind.mirrored()), back: [0.05, 0.08, -0.88] };
 }
 function turtleParts(coat: number): Parts {
   const n = 14, shell = [hx("#66793f"), hx("#7d6a3a"), hx("#54704e"), hx("#6f6240")][coat]!, scute = mix(shell, hx("#d8c077"), 0.35), skin = hx("#98a873"), under = hx("#e4d8a8");
   const body = hull(n, [[-0.43, 0.09, 0.03, 0.015], [-0.38, 0.095, 0.155, 0.06, 0.05], [-0.24, 0.1, 0.28, 0.145, 0.075], [-0.03, 0.1, 0.335, 0.19, 0.08], [0.17, 0.1, 0.3, 0.17, 0.08], [0.31, 0.1, 0.19, 0.105, 0.06], [0.365, 0.1, 0.08, 0.04, 0.03]], (j, i) => { const a = Math.min(i + 0.5, n - i - 0.5) / (n / 2); return a > 0.62 ? under : a > 0.45 ? mix(shell, INK, 0.25) : (Math.floor(i / 2) + j) % 2 ? shell : scute; });
   body.add(tube([[0, 0.075, -0.38], [0, 0.05, -0.47], [0, 0.04, -0.5]], [0.025, 0.014, 0.001], skin, 5));
   const head = hull(8, [[-0.12, -0.02, 0.045, 0.045], [0.02, 0.0, 0.05, 0.048], [0.08, 0.012, 0.068, 0.06, 0.054], [0.15, 0.008, 0.058, 0.052, 0.046], [0.2, -0.004, 0.03, 0.028], [0.215, -0.008, 0.008, 0.008]], skin);
+  head.move((p) => [p[0] * 1.35, p[1] * 1.35, p[2] * 1.2]); body.move((p) => [p[0], 0.1 + (p[1] - 0.1) * 1.18, p[2] * 0.95]);
   const flip = tube([[-0.03, 0.01, 0], [0.09, 0, 0.01], [0.2, -0.02, -0.02], [0.29, -0.035, -0.08]], [0.045, 0.065, 0.05, 0.008], skin, 6, 0.32), hind = tube([[-0.03, 0.01, 0], [0.07, 0, -0.02], [0.14, -0.025, -0.06]], [0.045, 0.055, 0.012], skin, 6, 0.35);
-  return { body: done(body), head: done(head), eyes: done(eyes(0.055, 0.03, 0.115, 0.0165, false)), eye: [0.03, 0.115], neck: [0, 0.12, 0.35], right: done(flip), left: done(flip.mirrored()), fore: [0.21, 0.08, 0.2], backR: done(hind), backL: done(hind.mirrored()), back: [0.2, 0.07, -0.25] };
+  return { body: done(body), head: done(head), eyes: done(eyes(0.077, 0.036, 0.132, 0.026, false)), eye: [0.036, 0.132], neck: [0, 0.12, 0.35], right: done(flip), left: done(flip.mirrored()), fore: [0.21, 0.08, 0.2], backR: done(hind), backL: done(hind.mirrored()), back: [0.2, 0.07, -0.25] };
 }
 const PARTS = new Map<string, Parts>();
 const parts = (k: Beast, coat: number) => { const key = k + coat; let p = PARTS.get(key); if (!p) PARTS.set(key, (p = k === "seal" ? sealParts(coat) : turtleParts(coat))); return p; };

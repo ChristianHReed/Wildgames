@@ -2,7 +2,7 @@
  * The farm animals: sheep, lambs, goats and hens, how they look and how they move (ashore: folk.ts; aboard a boat
  * and in your arms: game/livestock.ts).
  *
- * MODELS. Each kind is a handful of low-poly parts (farm/lowmesh.ts) hung on a small skeleton: a body, a neck, a head
+ * MODELS. They are stylized, toy-like: a big head with big dark eyes, a round body, short sturdy legs. Each kind is a handful of low-poly parts (farm/lowmesh.ts) hung on a small skeleton: a body, a neck, a head
  * with its eyes and ears, a tail (a hen: wings), and legs in two pieces. A sheep also has a shorn body for after its
  * fleece is taken. Every kind comes in a few coats, chosen by the animal's number so it keeps it for life, and in a
  * plainer version (about a third of the triangles) for when it is far off.
@@ -64,10 +64,10 @@ type Build = {
   stride: number; reach: number; lift: number;
 };
 const BUILDS: Record<Kind, Build> = {
-  sheep: { legX: 0.12, foreZ: 0.23, hindZ: -0.27, hip: 0.425, upper: 0.2, lower: 0.245, neck: [0, 0.57, 0.27], neckL: 0.29, neckUp: 0.85, headL: 0.285, ear: [0.08, 0.05, 0.0], tail: [0, 0.62, -0.42], drop: 0.25, stride: 0.25, reach: 0.4, lift: 0.075 },
-  lamb: { legX: 0.075, foreZ: 0.12, hindZ: -0.14, hip: 0.306, upper: 0.14, lower: 0.18, neck: [0, 0.385, 0.14], neckL: 0.165, neckUp: 1.0, headL: 0.21, ear: [0.064, 0.045, -0.005], tail: [0, 0.43, -0.215], drop: 0.2, stride: 0.18, reach: 0.36, lift: 0.06 },
-  goat: { legX: 0.1, foreZ: 0.24, hindZ: -0.28, hip: 0.507, upper: 0.235, lower: 0.29, neck: [0, 0.655, 0.27], neckL: 0.34, neckUp: 0.95, headL: 0.29, ear: [0.06, 0.04, -0.012], tail: [0, 0.735, -0.4], drop: 0.33, stride: 0.29, reach: 0.42, lift: 0.085 },
-  hen: { legX: 0.042, foreZ: 0, hindZ: 0, hip: 0.165, upper: 0.085, lower: 0.1, neck: [0, 0.265, 0.07], neckL: 0.115, neckUp: 1.25, headL: 0.085, ear: [0, 0, 0], tail: [0, 0, 0], drop: 0.1, stride: 0.13, reach: 0.22, lift: 0.045 },
+  sheep: { legX: 0.125, foreZ: 0.185, hindZ: -0.225, hip: 0.315, upper: 0.15, lower: 0.18, neck: [0, 0.5, 0.215], neckL: 0.2, neckUp: 0.95, headL: 0.24, ear: [0.108, 0.06, -0.005], tail: [0, 0.55, -0.385], drop: 0.17, stride: 0.2, reach: 0.34, lift: 0.07 },
+  lamb: { legX: 0.078, foreZ: 0.095, hindZ: -0.115, hip: 0.222, upper: 0.106, lower: 0.13, neck: [0, 0.315, 0.1], neckL: 0.12, neckUp: 1.1, headL: 0.215, ear: [0.097, 0.055, -0.008], tail: [0, 0.35, -0.19], drop: 0.12, stride: 0.15, reach: 0.3, lift: 0.055 },
+  goat: { legX: 0.105, foreZ: 0.2, hindZ: -0.235, hip: 0.4, upper: 0.187, lower: 0.228, neck: [0, 0.57, 0.225], neckL: 0.26, neckUp: 1.0, headL: 0.275, ear: [0.1, 0.05, -0.015], tail: [0, 0.655, -0.345], drop: 0.23, stride: 0.24, reach: 0.38, lift: 0.08 },
+  hen: { legX: 0.046, foreZ: 0, hindZ: 0, hip: 0.142, upper: 0.074, lower: 0.084, neck: [0, 0.255, 0.055], neckL: 0.095, neckUp: 1.3, headL: 0.1, ear: [0, 0, 0], tail: [0, 0, 0], drop: 0.085, stride: 0.11, reach: 0.2, lift: 0.04 },
 };
 
 /** a hoop round the z axis: half width, height above and below its middle */
@@ -97,12 +97,16 @@ function fleece(n: number, rows: Row[], wool: RGB, curl: number): Low {
 const INK = hx("#1d1816"), GLINT: RGB = [1, 1, 1], PINK = hx("#e3a596");
 /** an eye on each side of a head: dark and round, with a glint up and ahead (`rim`: a paler ring, on a dark face) */
 export function eyes(x: number, y: number, z: number, r: number, lo: boolean, rim?: RGB): Low {
-  const e = new Low();
-  if (rim && !lo) e.add(ball([x - r * 0.35, y, z], r * 0.75, r * 1.28, r * 1.28, rim, 7, 3));
-  e.add(ball([x, y, z], r * 0.7, r, r, INK, lo ? 4 : 7, lo ? 2 : 4));
-  if (!lo) e.add(ball([x + r * 0.55, y + r * 0.42, z + r * 0.4], r * 0.26, r * 0.32, r * 0.32, GLINT, 4, 2));
+  const e = new Low(), h = r * 1.22;
+  if (rim && !lo) e.add(ball([x - r * 0.3, y, z], r * 0.7, h * 1.2, r * 1.22, rim, 8, 4));
+  e.add(ball([x, y, z], r * 0.68, h, r, INK, lo ? 4 : 8, lo ? 2 : 5));
+  if (!lo) e.add(ball([x + r * 0.5, y + h * 0.42, z + r * 0.36], r * 0.3, r * 0.4, r * 0.38, GLINT, 6, 3), ball([x + r * 0.55, y - h * 0.4, z - r * 0.25], r * 0.14, r * 0.17, r * 0.17, GLINT, 4, 2));
   return new Low().add(e, e.mirrored()).shift(0, -y, -z);
 }
+/** a body made rounder: stretched about its middle (at height `y`), and let down by `dy` to its short legs */
+const plump = (m: Low, y: number, x: number, up: number, along: number, dy: number) => m.move((p) => [p[0] * x, y + (p[1] - y) * up - dy, p[2] * along]);
+/** a rosy cheek on each side of a head */
+const blush = (x: number, y: number, z: number, r: number, k: RGB) => { const c = ball([x, y, z], r * 0.35, r * 0.75, r, k, 7, 3); return new Low().add(c, c.mirrored()); };
 /** a leaf-shaped ear out to the +x side, pink inside (below and ahead) */
 function earOf(L: number, w: number, droop: number, c: RGB, lo: boolean): Low {
   const m = tube([[-0.01, 0, 0], [L * 0.35, -droop * 0.15, 0], [L * 0.72, -droop * 0.55, 0], [L, -droop, 0]], [w * 0.45, w, w * 0.8, 0.002], c, lo ? 4 : 6, 0.34);
@@ -124,32 +128,34 @@ const SHEEP: { wool: RGB; face: RGB; skin: RGB; rim?: RGB }[] = [
 ];
 const HORN = hx("#b9a789"), HOOF = hx("#3d342e");
 function sheepParts(coat: number, lamb: boolean, lo: boolean): Parts {
-  const C = SHEEP[coat % SHEEP.length]!, B = BUILDS[lamb ? "lamb" : "sheep"], n = lo ? 7 : lamb ? 12 : 14, leg = mix(C.face, C.skin, 0.08), s = lamb ? 0.72 : 1;
+  const C = SHEEP[coat % SHEEP.length]!, B = BUILDS[lamb ? "lamb" : "sheep"], n = lo ? 7 : lamb ? 10 : 12, leg = mix(C.face, C.skin, 0.08), s = lamb ? 0.86 : 1.18;
   const take = (r: Row[]) => (lo ? r.filter((_, i) => i % 2 === 0 || i === r.length - 1) : r);
   const wool = lamb
-    ? fleece(n, take([[-0.235, 0.41, 0.03, 0.03], [-0.215, 0.405, 0.078, 0.075], [-0.165, 0.4, 0.112, 0.108], [-0.1, 0.395, 0.126, 0.12], [-0.03, 0.392, 0.128, 0.118], [0.04, 0.392, 0.126, 0.116], [0.105, 0.395, 0.115, 0.112], [0.155, 0.402, 0.085, 0.09], [0.18, 0.405, 0.035, 0.035]]), C.wool, 0.035)
-    : fleece(n, take([[-0.45, 0.575, 0.05, 0.05], [-0.425, 0.575, 0.13, 0.13], [-0.365, 0.575, 0.195, 0.2, 0.185], [-0.275, 0.575, 0.235, 0.24, 0.21], [-0.175, 0.572, 0.25, 0.25, 0.215], [-0.07, 0.57, 0.254, 0.247, 0.215], [0.035, 0.57, 0.25, 0.243, 0.212], [0.135, 0.572, 0.24, 0.24, 0.21], [0.23, 0.575, 0.215, 0.225, 0.2], [0.305, 0.58, 0.165, 0.18, 0.165], [0.35, 0.585, 0.1, 0.11, 0.1], [0.37, 0.585, 0.035, 0.035]]), C.wool, 0.055);
+    ? fleece(n, take([[-0.235, 0.41, 0.03, 0.03], [-0.215, 0.405, 0.078, 0.075], [-0.165, 0.4, 0.112, 0.108], [-0.1, 0.395, 0.126, 0.12], [-0.03, 0.392, 0.128, 0.118], [0.04, 0.392, 0.126, 0.116], [0.105, 0.395, 0.115, 0.112], [0.155, 0.402, 0.085, 0.09], [0.18, 0.405, 0.035, 0.035]]), C.wool, 0.05)
+    : fleece(n, take([[-0.45, 0.575, 0.05, 0.05], [-0.425, 0.575, 0.13, 0.13], [-0.365, 0.575, 0.195, 0.2, 0.185], [-0.25, 0.575, 0.24, 0.245, 0.21], [-0.11, 0.572, 0.256, 0.252, 0.215], [0.03, 0.57, 0.252, 0.245, 0.212], [0.165, 0.572, 0.234, 0.238, 0.208], [0.305, 0.58, 0.165, 0.18, 0.165], [0.35, 0.585, 0.1, 0.11, 0.1], [0.37, 0.585, 0.035, 0.035]]), C.wool, 0.055);
+  if (lamb) plump(wool, 0.39, 1.12, 1.08, 0.9, 0.075); else plump(wool, 0.575, 1.12, 1.08, 0.88, 0.075);
   // shorn: the slim beast that was under it, a little ridged from the shears
   const bare = lamb ? null : hull(lo ? 8 : 12, take([[-0.4, 0.56, 0.03, 0.03], [-0.38, 0.56, 0.095, 0.1], [-0.3, 0.55, 0.142, 0.155, 0.15], [-0.18, 0.54, 0.15, 0.155, 0.17], [-0.05, 0.535, 0.158, 0.15, 0.178], [0.08, 0.535, 0.155, 0.152, 0.172], [0.2, 0.545, 0.138, 0.158, 0.158], [0.29, 0.555, 0.095, 0.12, 0.115], [0.325, 0.56, 0.035, 0.035]]), (j) => (j % 2 ? C.skin : mix(C.skin, C.wool, 0.55)))
     .wash((p) => lerp(0.78, 1.03, clamp((p[1] - 0.37) / 0.3, 0, 1)));
+  if (bare) plump(bare, 0.55, 1.15, 1.08, 0.88, 0.075);
   const L = B.neckL, nk = (w: number, k: number, c: RGB, curly: boolean) => {
     const rows: Row[] = [[-0.07 * s, 0, w * 0.6, w * 0.6], [-0.02 * s, 0, w * 1.12, w * 1.18], [L * 0.32, 0, w, w * 1.05], [L * 0.62, 0, w * 0.86, w * 0.9], [L * 0.88, 0, w * 0.72, w * 0.74], [L * 1.02, 0, w * k, w * k]];
     return curly ? fleece(lo ? 6 : 12, rows, c, 0.045) : hull(lo ? 6 : 10, rows, c).wash((p) => lerp(0.86, 1.02, clamp(p[1] / w + 0.5, 0, 1)));
   };
   // the head: a short broad skull, a soft muzzle, a woolly cap
-  const h = lamb ? 0.9 : 1.15, face = C.face, nose = mix(face, lamb || C.rim === undefined ? PINK : INK, 0.45);
-  const head = hull(lo ? 6 : 10, ([[-0.075, 0.0, 0.03, 0.03], [-0.055, 0.005, 0.062, 0.062], [0.0, 0.01, 0.079, 0.078], [0.06, 0.004, 0.075, 0.074], [0.115, -0.012, 0.06, 0.06], [0.165, -0.026, 0.05, 0.048], [0.215, -0.032, 0.045, 0.041], [0.238, -0.034, 0.032, 0.03], [0.247, -0.035, 0.012, 0.012]] as Row[]).filter((_, i) => !lo || i % 2 === 0).map(([z, y, w, u]) => [z * h * (lamb ? 0.93 : 1), y * h, w * h * (lamb ? 1.1 : 1), u * h * (lamb ? 1.12 : 1)] as Row), (j) => (j >= (lo ? 3 : 6) ? mix(face, nose, 0.55) : face)).wash((p) => lerp(0.82, 1.06, clamp((p[1] + 0.06 * h) / (0.14 * h), 0, 1)));
-  if (!lo) { const no = ball([0.017 * h, -0.024 * h, 0.231 * h * (lamb ? 0.93 : 1)], 0.007 * h, 0.006 * h, 0.009 * h, mix(nose, INK, 0.65), 5, 3); head.add(no, no.mirrored()); }
-  const cap = fleece(lo ? 6 : 10, ([[-0.1, 0.03, 0.03, 0.03], [-0.085, 0.032, 0.066, 0.06], [-0.045, 0.045, 0.085, 0.068, 0.05], [0.0, 0.058, 0.077, 0.058, 0.04], [0.035, 0.066, 0.05, 0.036, 0.025], [0.05, 0.066, 0.015, 0.012]] as Row[]).map((r) => r.map((v) => v! * h) as Row), C.wool, lo ? 0 : 0.05);
+  const h = lamb ? 1.06 : 1.2, face = C.face, nose = mix(face, lamb || C.rim === undefined ? PINK : INK, 0.45);
+  const head = hull(lo ? 6 : 12, ([[-0.088, 0.0, 0.03, 0.03], [-0.066, 0.006, 0.075, 0.075], [-0.005, 0.012, 0.104, 0.099], [0.055, 0.004, 0.1, 0.092], [0.1, -0.014, 0.081, 0.073], [0.14, -0.028, 0.066, 0.056], [0.172, -0.033, 0.052, 0.042], [0.19, -0.034, 0.03, 0.024], [0.196, -0.034, 0.01, 0.008]] as Row[]).filter((_, i) => !lo || i % 2 === 0).map((r) => r.map((v) => v! * h) as Row), (j) => (j >= (lo ? 2 : 4) ? mix(face, nose, 0.5) : face)).wash((p) => lerp(0.86, 1.06, clamp((p[1] + 0.06 * h) / (0.14 * h), 0, 1)));
+  if (!lo) { const no = ball([0.02 * h, -0.02 * h, 0.187 * h], 0.009 * h, 0.007 * h, 0.008 * h, mix(nose, INK, 0.65), 5, 3); head.add(no, no.mirrored(), C.rim ? null : blush(0.088 * h, -0.024 * h, 0.088 * h, 0.021 * h, mix(face, PINK, 0.8))); }
+  const cap = fleece(lo ? 6 : 10, ([[-0.125, 0.035, 0.04, 0.04], [-0.105, 0.04, 0.088, 0.082], [-0.05, 0.056, 0.113, 0.09, 0.062], [0.002, 0.072, 0.1, 0.075, 0.05], [0.042, 0.084, 0.064, 0.046, 0.032], [0.06, 0.086, 0.02, 0.016]] as Row[]).map((r) => r.map((v) => v! * h) as Row), C.wool, lo ? 0 : 0.07);
   head.add(cap);
-  const X = 0.0735 * h * (lamb ? 1.12 : 1), Y = 0.02 * h, Z = 0.062 * h, eye = eyes(X, Y, Z, (lamb ? 0.0215 : 0.019), lo, C.rim), ear = earOf(lamb ? 0.115 : 0.135, lamb ? 0.033 : 0.039, lamb ? 0.04 : 0.05, face, lo);
+  const X = 0.097 * h, Y = 0.014 * h, Z = 0.05 * h, eye = eyes(X, Y, Z, (lamb ? 0.031 : 0.03), lo, C.rim), ear = earOf(lamb ? 0.13 : 0.15, lamb ? 0.042 : 0.048, lamb ? 0.045 : 0.055, face, lo);
   const tail = lamb ? hull(lo ? 5 : 7, [[-0.02, 0.0, 0.016, 0.016], [0.03, -0.004, 0.024, 0.022], [0.09, -0.02, 0.022, 0.021], [0.14, -0.045, 0.017, 0.016], [0.155, -0.055, 0.005, 0.005]], C.wool) : fleece(lo ? 5 : 8, [[-0.03, 0.02, 0.03, 0.03], [0.0, 0.015, 0.05, 0.05], [0.045, -0.015, 0.052, 0.055], [0.085, -0.055, 0.036, 0.042], [0.1, -0.075, 0.01, 0.01]], C.wool, 0.05);
   tail.move((p) => [-p[0], p[1], -p[2]]).solid(); // (it points back)
   const sides = lo ? 4 : 7, U = B.upper, D = B.lower, wo = mix(C.wool, C.skin, 0.4);
   const upper = (z: number) => post(sides, [[0.05 * s, 0.045 * s, 0.05 * s * z], [0, 0.058 * s, 0.07 * s * z], [-U * 0.5, 0.047 * s, 0.05 * s * z], [-U - 0.012, 0.03 * s, 0.032 * s]].filter((_, i) => !lo || i !== 1) as [number, number, number][], (j) => (j < (lo ? 1 : 2) ? wo : leg)).wash((p) => lerp(0.86, 1, clamp(1 + p[1] / U, 0, 1)));
   const lower = post(sides, ends([[0.012, 0.022 * s, 0.024 * s], [-0.02, 0.031 * s, 0.033 * s], [-D * 0.5, 0.025 * s, 0.026 * s], [-D + 0.049 * s, 0.031 * s, 0.033 * s, 0.004], [-D + 0.044 * s, 0.033 * s, 0.036 * s, 0.006], [-D, 0.037 * s, 0.044 * s, 0.012]] as [number, number, number, number?][], lo, [1, 3, 5]), (j) => (j >= (lo ? 1 : 3) ? HOOF : leg));
   const low = done(lower);
-  return { body: done(wool), shorn: bare && done(bare), neck: done(nk(lamb ? 0.066 : 0.115, 0.42, C.wool, true)), neckShorn: lamb ? null : done(nk(0.078, 0.55, C.skin, false)), head: done(head), eyes: done(eye), eye: [Y, Z], earR: done(ear), earL: done(ear.mirrored()), tail: done(tail), wingL: null, wingR: null, fore: [done(upper(0.9)), low], hind: [done(upper(1.35)), low], foot: null };
+  return { body: done(wool), shorn: bare && done(bare), neck: done(nk(lamb ? 0.072 : 0.125, 0.42, C.wool, true)), neckShorn: lamb ? null : done(nk(0.078, 0.55, C.skin, false)), head: done(head), eyes: done(eye), eye: [Y, Z], earR: done(ear), earL: done(ear.mirrored()), tail: done(tail), wingL: null, wingR: null, fore: [done(upper(0.9)), low], hind: [done(upper(1.35)), low], foot: null };
 }
 
 const GOATS: { coat: RGB; dark: RGB; light: RGB; patch?: boolean }[] = [
@@ -165,20 +171,21 @@ function goatParts(coat: number, lo: boolean): Parts {
   // a dark line down the back, a pale belly; some have a white saddle
   const body = hull(n, rows, (j, i) => { const a = Math.min(i, n - 1 - i) / (n / 2), saddle = C.patch && j >= rows.length * 0.36 && j < rows.length * 0.6; return a < 0.12 ? (saddle ? C.light : C.dark) : a > 0.7 ? C.light : saddle ? C.light : C.coat; }).wash((p) => lerp(0.84, 1.05, clamp((p[1] - 0.45) / 0.28, 0, 1)));
   if (!lo) { const bag = ball([0, 0.435, -0.2], 0.062, 0.055, 0.075, mix(C.light, PINK, 0.65), 8, 4), teat = ball([0.026, 0.385, -0.185], 0.012, 0.024, 0.012, PINK, 5, 3); body.add(bag, teat, teat.mirrored()); }
-  const L = B.neckL, neck = hull(lo ? 6 : 10, [[-0.1, 0.0, 0.05, 0.05], [-0.04, 0.0, 0.092, 0.1], [L * 0.35, -0.002, 0.076, 0.09], [L * 0.7, 0, 0.056, 0.068], [L * 0.95, 0, 0.05, 0.056], [L * 1.06, 0, 0.03, 0.032]], (_j, i) => { const q = lo ? 6 : 10, a = Math.min(i, q - 1 - i) / (q / 2); return a < 0.15 ? C.dark : C.coat; }).wash((p) => lerp(0.86, 1.04, clamp(p[1] / 0.2 + 0.5, 0, 1)));
+  plump(body, 0.63, 1.2, 1.1, 0.85, 0.075);
+  const L = B.neckL, neck = hull(lo ? 6 : 10, [[-0.1, 0.0, 0.05, 0.05], [-0.04, 0.0, 0.092, 0.1], [L * 0.35, -0.002, 0.076, 0.09], [L * 0.7, 0, 0.066, 0.076], [L * 0.95, 0, 0.06, 0.066], [L * 1.06, 0, 0.036, 0.038]], (_j, i) => { const q = lo ? 6 : 10, a = Math.min(i, q - 1 - i) / (q / 2); return a < 0.15 ? C.dark : C.coat; }).wash((p) => lerp(0.86, 1.04, clamp(p[1] / 0.2 + 0.5, 0, 1)));
   const hn = lo ? 6 : 10, stripe = mix(C.dark, C.coat, 0.15);
-  const head = hull(hn, ([[-0.07, 0.0, 0.025, 0.03], [-0.052, 0.004, 0.053, 0.055], [-0.005, 0.012, 0.065, 0.067], [0.055, 0.006, 0.061, 0.064], [0.11, -0.012, 0.047, 0.051], [0.165, -0.027, 0.039, 0.041], [0.215, -0.036, 0.038, 0.036], [0.24, -0.038, 0.028, 0.027], [0.25, -0.039, 0.01, 0.01]] as Row[]).filter((_, i) => !lo || i % 2 === 0), (j, i) => { const a = Math.min(i, hn - 1 - i) / (hn / 2); return j >= (lo ? 3 : 6) ? mix(C.light, C.coat, 0.25) : a < 0.15 ? stripe : C.coat; }).wash((p) => lerp(0.84, 1.05, clamp((p[1] + 0.05) / 0.12, 0, 1)));
-  const horn = tube([[0.024, 0.055, -0.005], [0.031, 0.115, -0.02], [0.041, 0.165, -0.058], [0.053, 0.19, -0.112], [0.064, 0.186, -0.165]], [0.021, 0.018, 0.0145, 0.01, 0.002], lo ? HORN : (j) => (j % 2 ? HORN : mix(HORN, INK, 0.18)), lo ? 4 : 6);
-  const beard = tube([[0, -0.055, 0.175], [0, -0.09, 0.182], [0, -0.13, 0.168], [0, -0.155, 0.15]], [0.017, 0.021, 0.013, 0.001], mix(C.light, C.dark, coat % GOATS.length === 1 ? 0.35 : 0.25), lo ? 4 : 6);
+  const head = hull(hn, ([[-0.078, 0.0, 0.025, 0.03], [-0.058, 0.004, 0.062, 0.062], [-0.003, 0.012, 0.087, 0.083], [0.052, 0.004, 0.081, 0.077], [0.098, -0.013, 0.062, 0.06], [0.14, -0.026, 0.051, 0.048], [0.175, -0.032, 0.046, 0.041], [0.194, -0.034, 0.03, 0.027], [0.201, -0.034, 0.01, 0.01]] as Row[]).filter((_, i) => !lo || i % 2 === 0), (j, i) => { const a = Math.min(i, hn - 1 - i) / (hn / 2); return j >= (lo ? 3 : 5) ? mix(C.light, C.coat, 0.2) : a < 0.15 ? stripe : C.coat; }).wash((p) => lerp(0.84, 1.05, clamp((p[1] + 0.05) / 0.12, 0, 1)));
+  const horn = tube([[0.03, 0.066, -0.01], [0.038, 0.112, -0.022], [0.049, 0.148, -0.052], [0.061, 0.162, -0.094], [0.072, 0.152, -0.13]], [0.029, 0.026, 0.021, 0.014, 0.003], lo ? HORN : (j) => (j % 2 ? HORN : mix(HORN, INK, 0.18)), lo ? 4 : 7);
+  const beard = tube([[0, -0.055, 0.125], [0, -0.088, 0.134], [0, -0.122, 0.122], [0, -0.142, 0.108]], [0.022, 0.028, 0.018, 0.001], mix(C.light, C.dark, coat % GOATS.length === 1 ? 0.35 : 0.25), lo ? 4 : 6);
   head.add(horn, horn.mirrored(), beard);
-  if (!lo) { const no = ball([0.014, -0.028, 0.235], 0.006, 0.005, 0.009, INK, 5, 3); head.add(no, no.mirrored()); }
-  const G = 1.15; head.move((p) => [p[0] * G, p[1] * G, p[2] * G]);
-  const X = 0.0605 * G, Y = 0.022 * G, Z = 0.052 * G, ear = earOf(0.14, 0.032, 0.012, mix(C.coat, C.dark, 0.3), lo);
+  if (!lo) { const no = ball([0.018, -0.022, 0.19], 0.008, 0.006, 0.008, INK, 5, 3); head.add(no, no.mirrored(), blush(0.071, -0.026, 0.083, 0.018, mix(C.coat, PINK, 0.7))); }
+  const G = 1.32; head.move((p) => [p[0] * G, p[1] * G, p[2] * G]);
+  const X = 0.0795 * G, Y = 0.014 * G, Z = 0.046 * G, ear = earOf(0.155, 0.042, 0.012, mix(C.coat, C.dark, 0.3), lo);
   const tail = hull(lo ? 5 : 7, [[-0.02, -0.01, 0.018, 0.018], [0.025, 0.01, 0.03, 0.02], [0.07, 0.045, 0.028, 0.018], [0.105, 0.085, 0.004, 0.004]], C.dark).move((p) => [-p[0], p[1], -p[2]]).solid();
   const sides = lo ? 4 : 7, U = B.upper, D = B.lower, sock = mix(C.dark, INK, 0.1);
-  const upper = (z: number) => post(sides, [[0.07, 0.036, 0.045 * z], [0, 0.05, 0.068 * z], [-U * 0.5, 0.041, 0.05 * z], [-U - 0.012, 0.027, 0.03]].filter((_, i) => !lo || i !== 1) as [number, number, number][], C.coat).wash((p) => lerp(0.86, 1, clamp(1 + p[1] / U, 0, 1)));
-  const low = done(post(sides, ends([[0.012, 0.02, 0.022], [-0.02, 0.029, 0.031], [-D * 0.5, 0.0215, 0.023], [-D + 0.052, 0.027, 0.029, 0.004], [-D + 0.047, 0.029, 0.033, 0.006], [-D, 0.033, 0.041, 0.012]] as [number, number, number, number?][], lo, [1, 3, 5]), (j) => (j >= (lo ? 1 : 3) ? HOOF : lo || j >= 1 ? sock : C.coat)));
-  return { body: done(body), shorn: null, neck: done(neck), neckShorn: null, head: done(head), eyes: done(eyes(X, Y, Z, 0.018, lo, hx("#dba94a"))), eye: [Y, Z], earR: done(ear), earL: done(ear.mirrored()), tail: done(tail), wingL: null, wingR: null, fore: [done(upper(0.9)), low], hind: [done(upper(1.3)), low], foot: null };
+  const upper = (z: number) => post(sides, [[0.06, 0.04, 0.045 * z], [0, 0.06, 0.072 * z], [-U * 0.5, 0.05, 0.057 * z], [-U - 0.012, 0.035, 0.038]].filter((_, i) => !lo || i !== 1) as [number, number, number][], C.coat).wash((p) => lerp(0.86, 1, clamp(1 + p[1] / U, 0, 1)));
+  const low = done(post(sides, ends([[0.012, 0.028, 0.03], [-0.02, 0.036, 0.038], [-D * 0.5, 0.03, 0.032], [-D + 0.054, 0.036, 0.038, 0.004], [-D + 0.049, 0.039, 0.043, 0.006], [-D, 0.044, 0.052, 0.012]] as [number, number, number, number?][], lo, [1, 3, 5]), (j) => (j >= (lo ? 1 : 3) ? HOOF : lo || j >= 1 ? sock : C.coat)));
+  return { body: done(body), shorn: null, neck: done(neck), neckShorn: null, head: done(head), eyes: done(eyes(X, Y, Z, 0.028, lo, hx("#dba94a"))), eye: [Y, Z], earR: done(ear), earL: done(ear.mirrored()), tail: done(tail), wingL: null, wingR: null, fore: [done(upper(0.9)), low], hind: [done(upper(1.3)), low], foot: null };
 }
 
 const HENS: { coat: RGB; wing: RGB; tail: RGB; neck: RGB }[] = [
@@ -193,24 +200,25 @@ function henParts(coat: number, lo: boolean): Parts {
   const body = hull(n, ([[-0.175, 0.315, 0.012, 0.012], [-0.15, 0.297, 0.042, 0.033, 0.036], [-0.105, 0.268, 0.077, 0.055, 0.072], [-0.05, 0.245, 0.098, 0.068, 0.092], [0.01, 0.235, 0.104, 0.075, 0.098], [0.065, 0.238, 0.094, 0.077, 0.093], [0.105, 0.248, 0.068, 0.064, 0.072], [0.128, 0.255, 0.034, 0.036, 0.036], [0.136, 0.256, 0.01, 0.01]] as Row[]).filter((_, i) => !lo || i % 2 === 0), C.coat).wash((p) => lerp(0.8, 1.04, clamp((p[1] - 0.14) / 0.14, 0, 1)));
   // the tail: a fan of feathers standing up behind
   for (const [i, a] of (lo ? [0] : [-1, 0, 1]).entries()) {
-    const f = loft([[-0.105, 0.27, 0.03], [-0.15, 0.325, 0.045], [-0.195, 0.385, 0.045], [-0.222, 0.42, 0.02]].map(([z, y, r]) => { const w = lo ? 0.03 : 0.013; return [[-w, y! - r! * 0.6, z! - r! * 0.7], [w, y! - r! * 0.6, z! - r! * 0.7], [w * 0.6, y! + r! * 0.6, z! + r! * 0.7], [-w * 0.6, y! + r! * 0.6, z! + r! * 0.7]] as V3[]; }), i === (lo ? 0 : 1) ? C.tail : mix(C.tail, C.wing, 0.35));
-    body.add(f.lean(a * 0.3, 0, 0.27).shift(a * 0.008, a ? -0.012 : 0, 0));
+    const f = loft([[-0.105, 0.27, 0.034], [-0.15, 0.32, 0.054], [-0.19, 0.37, 0.058], [-0.212, 0.402, 0.03]].map(([z, y, r]) => { const w = lo ? 0.034 : 0.018; return [[-w, y! - r! * 0.6, z! - r! * 0.7], [w, y! - r! * 0.6, z! - r! * 0.7], [w * 0.6, y! + r! * 0.6, z! + r! * 0.7], [-w * 0.6, y! + r! * 0.6, z! + r! * 0.7]] as V3[]; }), i === (lo ? 0 : 1) ? C.tail : mix(C.tail, C.wing, 0.35));
+    body.add(f.lean(a * 0.36, 0, 0.27).shift(a * 0.008, a ? -0.012 : 0, 0));
   }
+  plump(body, 0.245, 1.17, 1.1, 0.95, 0.02);
   // the ruff of the neck, widening to the shoulders
-  const L = B.neckL, neck = hull(lo ? 6 : 10, [[-0.05, 0.012, 0.035, 0.035], [-0.02, 0.008, 0.06, 0.058], [L * 0.3, 0, 0.05, 0.053], [L * 0.7, 0, 0.037, 0.039], [L * 1.05, 0, 0.027, 0.028]], C.neck).wash((p) => lerp(0.86, 1.04, clamp(p[2] / L + 0.2, 0, 1)));
+  const L = B.neckL, neck = hull(lo ? 6 : 10, [[-0.05, 0.012, 0.035, 0.035], [-0.02, 0.006, 0.07, 0.068], [L * 0.3, 0, 0.061, 0.063], [L * 0.7, 0, 0.05, 0.051], [L * 1.05, 0, 0.037, 0.038]], C.neck).wash((p) => lerp(0.86, 1.04, clamp(p[2] / L + 0.2, 0, 1)));
   const head = hull(lo ? 6 : 10, [[-0.035, 0.0, 0.012, 0.012], [-0.022, 0.003, 0.03, 0.03], [0.004, 0.005, 0.038, 0.038], [0.03, 0.002, 0.03, 0.031], [0.045, -0.001, 0.014, 0.016]], C.neck);
-  head.add(tube([[0, 0, 0.032], [0, -0.002, 0.055], [0, -0.012, 0.082]], [0.0165, 0.0125, 0.001], YEL, lo ? 4 : 6));
+  head.add(tube([[0, -0.002, 0.03], [0, -0.004, 0.05], [0, -0.012, 0.07]], [0.018, 0.0145, 0.001], YEL, lo ? 4 : 6));
   if (lo) head.add(ball([0, 0.05, 0.004], 0.008, 0.02, 0.034, RED, 4, 3));
   else for (const [y, z, r] of [[0.047, 0.027, 0.016], [0.056, 0.004, 0.02], [0.046, -0.019, 0.0165]] as const) head.add(ball([0, y, z], 0.0085, r * 1.15, r * 0.85, RED, 6, 4));
-  const wat = ball([0.009, -0.034, 0.036], 0.0075, 0.019, 0.012, RED, lo ? 4 : 6, 3); head.add(wat, wat.mirrored());
+  const wat = ball([0.009, -0.03, 0.036], 0.0085, 0.016, 0.012, RED, lo ? 4 : 6, 3); head.add(wat, wat.mirrored());
   // a wing folded on the side: a long drop, the flight feathers darker toward its tip
   const wing = loft([[0.055, 0.018, 0.03], [0.035, 0.024, 0.05], [-0.02, 0.026, 0.058], [-0.085, 0.018, 0.045], [-0.135, 0.008, 0.02], [-0.15, 0.002, 0.004]].filter((_, i) => !lo || i % 2 === 0 || i === 5).map(([z, w, h]) => hoop(lo ? 5 : 7, z! - 0.03, -0.03 + (z! < 0 ? -z! * 0.18 : 0), w!, h!)), (j) => (j >= (lo ? 1 : 3) ? mix(C.wing, C.tail, 0.3) : C.wing)).wash((p) => lerp(0.88, 1.05, clamp(p[1] / 0.1 + 0.8, 0, 1)));
   const up = done(post(lo ? 5 : 8, [[0.03, 0.03, 0.036], [0, 0.034, 0.042], [-B.upper * 0.6, 0.02, 0.024], [-B.upper - 0.004, 0.0095, 0.01]], mix(C.coat, C.wing, 0.3)));
-  const down = done(post(lo ? 4 : 6, [[0.008, 0.0085, 0.009], [-B.lower + 0.004, 0.0075, 0.008]], YEL));
-  const toe = (a: number, l: number) => tube([[0, 0.006, 0], [Math.sin(a) * l * 0.55, 0.0075, Math.cos(a) * l * 0.55], [Math.sin(a) * l, 0.003, Math.cos(a) * l]], [0.0075, 0.0065, 0.002], YEL, 4);
+  const down = done(post(lo ? 4 : 6, [[0.008, 0.0115, 0.012], [-B.lower + 0.004, 0.0105, 0.011]], YEL));
+  const toe = (a: number, l: number) => tube([[0, 0.006, 0], [Math.sin(a) * l * 0.55, 0.0075, Math.cos(a) * l * 0.55], [Math.sin(a) * l, 0.003, Math.cos(a) * l]], [0.0105, 0.0095, 0.003], YEL, 4);
   const foot = new Low().add(toe(0, 0.052), toe(0.62, 0.044), toe(-0.62, 0.044), lo ? null : toe(Math.PI, 0.024));
-  const G = 1.15, Y = 0.012 * G, Z = 0.013 * G; head.move((p) => [p[0] * G, p[1] * G, p[2] * G]);
-  return { body: done(body), shorn: null, neck: done(neck), neckShorn: null, head: done(head), eyes: done(eyes(0.0345 * G, Y, Z, 0.0098, lo, C.neck === HENS[3]!.neck ? undefined : hx("#e6843a"))), eye: [Y, Z], earL: null, earR: null, tail: null, wingR: done(wing), wingL: done(wing.mirrored()), fore: [up, down], hind: [up, down], foot: done(foot) };
+  const G = 1.5, Y = 0.008 * G, Z = 0.013 * G; if (!lo) head.add(blush(0.0335, -0.012, 0.012, 0.0075, mix(C.neck, RED, 0.4))); head.move((p) => [p[0] * G, p[1] * G, p[2] * G]);
+  return { body: done(body), shorn: null, neck: done(neck), neckShorn: null, head: done(head), eyes: done(eyes(0.0355 * G, Y, Z, 0.0145, lo, C.neck === HENS[3]!.neck ? undefined : hx("#e6843a"))), eye: [Y, Z], earL: null, earR: null, tail: null, wingR: done(wing), wingL: done(wing.mirrored()), fore: [up, down], hind: [up, down], foot: done(foot) };
 }
 const COATS: Record<Kind, number> = { sheep: SHEEP.length, lamb: SHEEP.length, goat: GOATS.length, hen: HENS.length };
 const PARTS = new Map<string, Parts>();
@@ -377,7 +385,7 @@ export function drawBeast(out: Out, n: number, a: BeastPose, at: Frame, t: numbe
   }
   if (P.tail && (soft || a.kind === "lamb")) { const glad = a.kind === "sheep" ? 0.25 : 0.6, wag = glad * twitch(t, a.ph + 3.7, 3.1, 0.55) + moving * 0.12 * Math.sin(cyc); emit(P.tail, child(body, B.tail[0], B.tail[1], B.tail[2], mm(ry(wag), rx(a.kind === "goat" ? 0.1 * alarm : 0)))); }
   if (P.wingR) { // folded; beaten when it takes fright, half shaken out now and then
-    const f = held ? 0 : Math.max(alarm, Math.abs(twitch(t, a.ph + 1.9, 6, 0.25)) * 0.45), beat = f * (0.85 + 0.6 * Math.sin(t * 30)), W = (side: number) => child(body, side * 0.094, 0.285, 0.03, mm(rz(side * beat), ry(-side * f * 0.35 + side * 0.06)));
+    const f = held ? 0 : Math.max(alarm, Math.abs(twitch(t, a.ph + 1.9, 6, 0.25)) * 0.45), beat = f * (0.85 + 0.6 * Math.sin(t * 30)), W = (side: number) => child(body, side * 0.108, 0.272, 0.025, mm(rz(side * beat), ry(-side * f * 0.35 + side * 0.06)));
     emit(P.wingR, W(1)); emit(P.wingL, W(-1));
   }
 

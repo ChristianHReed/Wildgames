@@ -75,10 +75,10 @@ const FLIPS: Body = { a: new Float32Array(0), L: 1 };
 /** a gull: a plump white body with a round head, a yellow bill and a fan of a tail; its wings are added by `flap` */
 const GULL: Body = (() => {
   const t = new Tris(), w = hex("#f7f5ef"), g = hex("#c3c9d0"), y = hex("#eeb23c"), eye = hex("#1d1b1a");
-  t.ellipsoid(-0.02, 0, 0, 0.24, 0.075, 0.075, 0, 8, (_lat, lon) => (lon < 0.16 || lon > 0.84 ? g : w), true);
-  t.ellipsoid(0.2, 0.035, 0, 0.066, 0.056, 0.054, 0, 7, () => w, true);
-  t.ellipsoid(0.272, 0.024, 0, 0.044, 0.014, 0.013, 0, 5, () => y, true);
-  for (const s of [-1, 1]) t.ellipsoid(0.226, 0.048, s * 0.046, 0.011, 0.011, 0.008, 0, 5, () => eye);
+  t.ellipsoid(-0.02, 0, 0, 0.24, 0.1, 0.1, 0, 8, (_lat, lon) => (lon < 0.16 || lon > 0.84 ? g : w), true);
+  t.ellipsoid(0.2, 0.05, 0, 0.09, 0.082, 0.08, 0, 7, () => w, true);
+  t.ellipsoid(0.295, 0.036, 0, 0.05, 0.02, 0.019, 0, 5, () => y, true);
+  for (const s of [-1, 1]) t.ellipsoid(0.238, 0.066, s * 0.066, 0.017, 0.021, 0.012, 0, 5, () => eye);
   for (const [a, b] of [[-0.085, 0], [0, 0.085]] as const) { const r: V3 = [-0.19, 0.012, 0], p: V3 = [-0.36, 0.01, a], q: V3 = [-0.36, 0.01, b]; t.tri(r, p, q, w); t.tri(r, q, p, w); }
   // its feet, trailing under the tail
   for (const s of [-1, 1]) { const p: V3 = [-0.12, -0.062, s * 0.03], q: V3 = [-0.25, -0.052, s * 0.022], r: V3 = [-0.25, -0.05, s * 0.05]; t.tri(p, q, r, y); t.tri(p, r, q, y); }
