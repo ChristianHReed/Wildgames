@@ -19,12 +19,17 @@ im = Image.open(src).convert("RGB")
 a = np.asarray(im).astype(np.float32)
 PW, PH = im.size
 r, g, b = a[..., 0], a[..., 1], a[..., 2]
-blue = nd.gaussian_filter(np.where((b > g) & (b > r + 14) & (r + g + b < 300), 1.0, 0.0), 0.45) > 0.5
-# the sea and its inlets are what joins up with the edge of the map; inland lakes and dark woods are not
-lab, n = nd.label(blue, np.ones((3, 3)))
+strong = (b > g + 6) & (b > r + 22) & (r + g + b < 330)
+weak = (b > g - 4) & (b > r + 12) & (r + g + b < 300)  # (the inlets' heads are darker and greener)
+# the sea is what joins up with the edge of the map; its inlets are water within a few pixels of it, step by step,
+# and any fair-sized water west of the middle. Lakes and dark woods inland are neither
+lab, n = nd.label(strong, np.ones((3, 3)))
+size = np.bincount(lab.ravel())
 edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0]]))) - {0}
-big = {k for k in edge if (lab == k).sum() > 400}
-sea = np.isin(lab, list(big))
+sea = np.isin(lab, [k for k in edge if size[k] > 400])
+sea |= np.isin(lab, np.where(size > 25)[0]) & strong & (np.arange(PW)[None, :] < 470)
+sea = nd.binary_propagation(sea, np.ones((3, 3)), mask=sea | (weak & (np.arange(PW)[None, :] < 480)))
+sea = nd.binary_closing(np.pad(sea, 4, mode="edge"), np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]]))[4:-4, 4:-4]
 sea = nd.zoom(sea.astype(np.float32), (H / PH, W / PW), order=1) > 0.5
 # (specks of land or water under about 1,000 m2 are dropped)
 for flip in (False, True):
