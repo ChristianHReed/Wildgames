@@ -24,6 +24,7 @@ import { Jobs, later, MOST, offers, REP, repOf, seaFor, type Job, type When } fr
 import { ISLE_NAME } from "./kit";
 import type { Extra, ExtraCtx } from "./layout";
 import { BY, EVERY, KEPT, mostContracts, openNow, payOf, RUNS, type Contract, type Network, type Word } from "./network";
+import { GREAT, GreatOrders, greatOf, MOST_GREAT, sizeFor, SIZES, WANTED, type Great, type GreatLine } from "./orders";
 import { isParcel, PARCELS } from "./parcels";
 import { BOX_SIZE } from "./props";
 import { visit } from "./saves";
@@ -100,12 +101,14 @@ export type DeskHost = {
   tomorrow(): boolean; delivered(pay: number, contract?: boolean): void;
   /** your warehouses and contracts (game/network.ts): whether you own the one here (or on another island), your rank as a trader, and
    * goods taken out of it */
+  /** your three ranks together (great orders); one done: the rest of you is well fed, and the first time a gift for your home */
+  ranks(): number; feasted(): void; gift(id: string): string;
   network(): Network; depot(isle?: string): boolean; trader(): number; fromDepot(k: string, n: number): void;
 };
 
 export class JobDesk implements Extra, TalkInteraction {
   mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true;
-  readonly jobs = new Jobs();
+  readonly jobs = new Jobs(); readonly great = new GreatOrders().load();
   private folk: Folk | null = null; private folkKey = "";
   private men = new Map<string, Character>();
   /** passengers just put ashore here (they stay by the board till you leave) */
@@ -179,6 +182,7 @@ export class JobDesk implements Extra, TalkInteraction {
       this.t = 0.5; this.price();
       if (!visit.on) {
         for (const j of [...this.jobs.active]) if (this.late(j) && !j.boat) { this.jobs.end(j, false); this.sweep(); this.h.say(`📜 Too late: ${this.title(j).toLowerCase()} is off`, 3.4); this.h.refresh(); }
+        for (const { g, pay } of this.great.late(this.h.clock())) this.short(g.icon, g.name, "is out of time", pay);
         this.embark();
       }
     }
@@ -338,6 +342,7 @@ export class JobDesk implements Extra, TalkInteraction {
       rows.push({ icon: this.iconFor(j), name: this.title(j), sub: `${at ? `${n} of ${j.n} here · ` : ""}${j.pay} 🪙 · ${left}`, btn: ready ? "Hand over" : "Give up", ok: !visit.on, go: () => (ready ? this.handOver(j) : this.drop(j)) });
     }
     if (rows.length) rows.unshift({ icon: "📜", name: "Your jobs", sub: "Goods count in your bag, in crates by the stall, in your ship at the quay and in your warehouse here", btn: "", ok: false, go: none });
+    rows.unshift(...this.greatRows(board));
     rows.push(...this.contractRows(board));
     if (!board || !TRADING.includes(isle)) { if (!rows.length) rows.push({ icon: "📜", name: "No jobs yet", sub: "Look at the notice board beside any market stall", btn: "", ok: false, go: none }); return rows; }
     const list = this.jobs.open(offers(isle, day, hour, this.dist)), rep = this.jobs.rep[isle] ?? 0, r = repOf(rep);
@@ -347,9 +352,54 @@ export class JobDesk implements Extra, TalkInteraction {
       rows.push({ icon: this.iconFor(j), name: this.title(j), sub: `${this.fest(j)}${bar || what} · ${this.when(j.by)}`, btn: `Take ${j.pay} 🪙`, ok: !bar, go: () => this.take(j) });
     }
     if (!list.length) rows.push({ icon: "📌", name: "Nothing left today", sub: "New notes go up every morning", btn: "", ok: false, go: none });
-    rows.push(...this.contractOffers());
+    rows.push(...this.greatOffers(), ...this.contractOffers());
     return rows;
   }
+  // ── great orders (game/orders.ts) ──
+  /** those you have taken on, thing by thing: what is still wanted, and handing over what is here */
+  private greatRows(board: boolean): Row[] {
+    const rows: Row[] = [];
+    for (const o of this.great.active) {
+      const g = greatOf(o.id)!, at = g.isle === this.h.isle && board && !!this.h.market;
+      rows.push({ icon: g.icon, name: g.name, sub: `${name(g.isle)} · ${this.share(o)}% there · ${o.pay} 🪙 when it's all in · ${this.when(o.by)}`, btn: at ? "Give up" : "", ok: !visit.on, go: () => this.giveUp(o) });
+      for (const l of o.lines) {
+        const left = l.n - l.got, n = at ? Math.min(left, this.here(l)) : 0;
+        rows.push({ icon: left ? icon(l.item) : "✅", name: `${label(l.item)} · ${l.got} of ${l.n}`, sub: !left ? "All brought" : at ? (n ? `${n} here with you` : "None here: your bag, your ship at the quay, crates by the stall and your warehouse count") : `${left} still to bring`, btn: n ? `Give ${n}` : "", ok: n > 0 && !visit.on, go: () => this.bring(o, l) });
+      }
+    }
+    return rows;
+  }
+  /** how much of it has been brought, in percent */
+  private share(o: Great) { return Math.floor((o.lines.reduce((a, l) => a + l.got / l.n, 0) / o.lines.length) * 100); }
+  /** those this island asks for */
+  private greatOffers(): Row[] {
+    const isle = this.h.isle, ranks = this.h.ranks(), size = sizeFor(ranks), none = { btn: "", ok: false, go: () => {} }, full = this.great.active.length >= MOST_GREAT;
+    const rows: Row[] = [{ icon: "🎪", name: `Great orders · ${this.great.kinds} of ${GREAT.length} done`, sub: size < 0 ? `For those who can fish, farm and trade: open when your three ranks add up to ${WANTED} (now ${ranks})` : "Feasts and big deliveries that need all three: fish, farm and trade. Bring them bit by bit", ...none }];
+    if (size < 0) return rows;
+    const list = this.great.offers(isle, this.h.clock(), size);
+    for (const o of list) {
+      const g = greatOf(o.id)!, gift = this.great.done[g.id] ? "" : " · a gift for your home";
+      rows.push({ icon: g.icon, name: `${g.name}${SIZES[o.size]!.name ? ` · ${SIZES[o.size]!.name}` : ""}`, sub: `${visit.on ? "Your host takes them on" : full ? `You have ${MOST_GREAT} already: finish one first` : `${g.tell}. ${o.lines.map((l) => `${l.n} ${label(l.item).toLowerCase()}`).join(", ")}`} · ${this.when(o.by)}${gift}`, btn: `Take ${o.pay} 🪙`, ok: !visit.on && !full, go: () => {
+        if (visit.on || this.great.active.length >= MOST_GREAT || !this.great.offers(isle, this.h.clock(), size).some((x) => x.id === o.id)) return;
+        this.great.take(o, this.h.clock().day); this.h.event("great"); this.h.cheer(); this.h.say(`${g.icon} ${g.name}: it's yours to bring. See ☰ ▸ 📜 Jobs for what is wanted`, 3.4); this.h.refresh();
+      } });
+    }
+    if (!list.length) rows.push({ icon: "🎪", name: "None here just now", sub: `Festivals ask for their table a few days before. Other islands may have one`, ...none });
+    return rows;
+  }
+  private bring(o: Great, l: GreatLine) {
+    const g = greatOf(o.id)!, n = Math.min(l.n - l.got, this.here(l));
+    if (visit.on || !this.great.active.includes(o) || g.isle !== this.h.isle || !this.h.market || n <= 0 || later(this.h.clock(), o.by)) return;
+    this.use(l.item, n);
+    if (!this.great.bring(o, l, n)) { this.h.event("bring"); this.h.cheer(); this.h.say(`${icon(l.item)} ${n} ${label(l.item).toLowerCase()} handed over · ${g.icon} ${this.share(o)}% there`, 2); this.h.refresh(); return; }
+    const first = this.great.finish(o), gift = first ? this.h.gift(g.gift) : "";
+    this.jobs.rep[g.isle] = (this.jobs.rep[g.isle] ?? 0) + 4; this.jobs.save(); this.priced = "";
+    this.h.delivered(o.pay, true); this.h.pay(o.pay); this.h.feasted(); this.h.cheer();
+    this.h.say(`${g.icon} ${g.done}! +${o.pay} 🪙${gift ? ` · ${gift}` : ""}${g.fest ? " · See it on the table at the festival" : ""}`, 5); this.h.refresh();
+  }
+  private giveUp(o: Great) { if (visit.on || !this.great.active.includes(o)) return; const { g, pay } = this.great.end(o); this.short(g.icon, g.name, "is given up", pay); }
+  private short(i: string, what: string, how: string, pay: number) { if (pay) this.h.pay(pay); this.h.say(`${i} ${what} ${how}${pay ? `. They pay you for what you brought: +${pay} 🪙` : ""}`, 3.6); this.h.refresh(); }
+
   // ── standing contracts (game/network.ts) ──
   private whenDay(day: number) { return this.when({ day, hour: BY }); }
   /** the contracts you have */

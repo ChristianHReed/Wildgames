@@ -30,6 +30,10 @@ import { Barn, HEARTS, LIVESTOCK, RATION, ROOM } from "./barn";
 import { GIFTS } from "./flock";
 import { contractsAt, depotId, EVERY, KEPT, mostContracts, MOST_KEPT, Network, payOf, REGULAR, RUNS } from "./network";
 import { DEEDS } from "./property";
+import { DAYS_FOR, draw, GREAT, greatAt, GreatOrders, laden, OVER, SIZES } from "./orders";
+import { RECIPES } from "./items";
+import { decorModel, itemOf } from "./decor";
+import { FESTS, festOn } from "./festivals";
 import { Garden } from "./garden";
 import { atWork, bestRoute, chore, CHORE, finish, Helpers, HELPERS, HELPER_IDS, nightsFish, voyage, type HelperId } from "./helpers";
 import { sky } from "../farm/sky";
@@ -259,6 +263,41 @@ if (Math.max(...bySeason) > 2.2 * Math.min(...bySeason)) problems.push("the gard
   if (w.length !== 1 || w[0]!.paid || !h.resting("deckhand")) problems.push("a deckhand who can't be paid goes on working");
   const c = new Helpers(); c.hire("captain", 0); // (she has no wage: her rounds count all the same)
   if (c.dawns(3, 0, { hired: (id) => id === "captain", sea: () => ({ season: 1, hour: 5, weather: "clear" }), round: () => ({ made: 50, legs: [] }) }).reduce((n, x) => n + x.round!.made, 0) !== 150) problems.push("a captain's rounds are not all paid");
+}
+
+// ── great orders (orders.ts) ──
+{
+  const over: number[] = [], raw = (k: string, n: number, out: Record<string, number> = {}) => { const r = RECIPES.find((x) => x.out === k); if (!r) out[k] = (out[k] ?? 0) + n; else for (const [i, m] of Object.entries(r.needs)) raw(i, (m * n) / r.n, out); return out; };
+  console.log("great orders at their biggest (2 days' trade in coins for all three together, to compare: " + Math.round(((late.trader + late.farmer + late.fisherman) / 3) * 2) + ")");
+  for (const g of GREAT) {
+    if (PATHS.some((p) => g.wants.filter((x) => x.path === p).length !== 1) || Math.abs(g.wants.reduce((a, x) => a + x.share, 0) - 1) > 0.001) problems.push(`${g.name} doesn't take all three loops`);
+    for (const x of g.wants) {
+      if (!priceOf(x.item)) problems.push(`${x.item} in ${g.name} has no price`);
+      if (sellsHere(g.isle, x.item)) problems.push(`${g.name} asks ${g.isle} for its own ${x.item}`);
+      if (x.path === "trader" && !TRADING.some((i) => i !== g.isle && sellsHere(i, x.item))) problems.push(`no stall sells ${x.item} for ${g.name}`);
+      const from = Object.keys(raw(x.item, 1)), sea = from.some((k) => SPECIES.some((s) => s.item === k)), grown = from.some((k) => CROPS.some((c) => c.crop === k) || k === "Egg");
+      if ((x.path === "fisher" && !sea) || (x.path === "farmer" && (!grown || sea))) problems.push(`${x.item} in ${g.name} is not ${x.path}'s work`);
+    }
+    if (!itemOf(g.gift) || !decorModel(g.gift).length) problems.push(`${g.name} has no gift`);
+    if (g.fest && FESTS.find((f) => f.id === g.fest)?.isle !== g.isle) problems.push(`${g.name} is on the wrong island`);
+    let seen = 0; for (let day = 0; day < YEAR; day++) for (const o of greatAt(g.isle, { day, hour: 12 }, 0)) if (o.id === g.id) { seen++; if (o.by.day - day > DAYS_FOR || o.by.day < day) problems.push(`${g.name} has the wrong day`); }
+    if (seen < 3) problems.push(`${g.name} is asked for on only ${seen} days a year`);
+    for (let day = 0; day < YEAR; day++) SIZES.forEach((_, size) => {
+      const o = draw(g, day, { day: day + 3, hour: 20 }, size), m = market(g.isle, day, 12), stall = new Trade().cargo(g.isle, m, o.lines.map((l) => ({ items: { [l.item]: l.n } })), day);
+      over.push(o.pay / stall); if (o.pay < 0.9 * stall) problems.push(`${g.name} pays much less than the stall on day ${day}`); // (a shortage on the one day may beat it)
+    });
+    const o = draw(g, 0, { day: 3, hour: 20 }, SIZES.length - 1);
+    console.log(`  ${g.name.padEnd(26)} ${String(o.pay).padStart(5)} for ${o.lines.map((l) => `${l.n} ${l.item}`).join(", ")}`);
+  }
+  const avg = over.reduce((a, b) => a + b, 0) / over.length;
+  console.log(`a great order pays ${avg.toFixed(2)}x what the same goods fetch by the crate (${Math.min(...over).toFixed(2)} to ${Math.max(...over).toFixed(2)})`);
+  if (avg < 1.15 || avg > 2) problems.push(`great orders pay ${avg.toFixed(2)}x the stall`);
+  // taken on, brought bit by bit, finished; and one that runs out of time
+  const derby = Array.from({ length: YEAR }, (_, i) => i).find((i) => festOn(i)?.id === "derby")!, G = new GreatOrders(), at = { day: derby, hour: 9 }, a = G.offers("skerry", at, 1); if (a.length !== 2) problems.push(`Gull Skerry asks for ${a.length} great orders the day of the Derby`);
+  const d = a.find((o) => o.id === "derby")!; G.take(d, derby); if (G.offers("skerry", at, 1).some((o) => o.id === "derby")) problems.push("a great order can be taken twice");
+  let all = false; for (const l of d.lines) { if (all) problems.push("a great order is over too soon"); G.bring(d, l, 3); all = G.bring(d, l, 999); if (l.got !== l.n) problems.push("a great order takes too much"); }
+  if (!all || !G.finish(d) || G.active.length || laden.fest !== "derby" || laden.day !== derby) problems.push("a great order can't be finished");
+  const l2 = a.find((o) => o.id === "light")!; G.take(l2, derby); G.bring(l2, l2.lines[0]!, 2); const w = G.late({ day: derby + 6, hour: 1 }); if (w.length !== 1 || w[0]!.pay !== 2 * priceOf(l2.lines[0]!.item) || G.active.length || OVER <= 1) problems.push("a late great order isn't settled");
 }
 
 // ── the trader's network (network.ts) ──
