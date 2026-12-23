@@ -4,7 +4,7 @@
  */
 import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
-import { TOOLS, ISLE_NAME } from "../game/kit";
+import { ARROW, BOW, TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
 import { RANKS } from "../game/ranks";
@@ -78,6 +78,7 @@ DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 
 // ── what is sold, all at the one market ──
 keep(TOOLS, (t) => t.id !== "pots");
+TOOLS.splice(2, 0, BOW); // (hunting: medieval/wildlife.ts)
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
 const noDocks = new Set(["farmhouse", "estate", "dock2", "dock3"]);
 keep(DEEDS, (d) => !noDocks.has(d.id));
@@ -98,8 +99,10 @@ for (const [k, one, many, icon, price, fills, keeps] of [["Lettuce", "lettuce", 
 addFood("Wild meat", ["wild meat", "wild meat"]); addFood("Roast meat", ["roast meat", "roast meat"]); addFood("Hunter's stew", ["hunter's stew", "hunter's stews"]);
 Object.assign(PRICES, { "Wild meat": 7, "Roast meat": 13, "Hunter's stew": 34 }); Object.assign(FOOD, { "Roast meat": 38, "Hunter's stew": 75 });
 Object.assign(ICONS, { "Wild meat": "🥩", "Roast meat": "🍖", "Hunter's stew": "🍲" }); Object.assign(KEEPS, { "Wild meat": 600, "Roast meat": 1500, "Hunter's stew": 1500 });
-RECIPES.push({ out: "Roast meat", n: 1, at: "pot", needs: { "Wild meat": 1 }, secs: 7, fresh: true }, { out: "Hunter's stew", n: 1, at: "pot", needs: { "Wild meat": 2, Onion: 1, Cabbage: 1 }, secs: 14 });
-HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew");
+RECIPES.unshift({ out: "Roast meat", n: 1, at: "pot", needs: { "Wild meat": 1 }, secs: 7, fresh: true }, { out: "Hunter's stew", n: 1, at: "pot", needs: { "Wild meat": 2, Onion: 1, Cabbage: 1 }, secs: 14 });
+// hides, and the arrows (no price: they can't be sold back)
+PRICES.Hide = 10; ICONS.Hide = "🟫"; ICONS[ARROW] = "🪶";
+HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew", "Hide", ARROW);
 
 // ── the way up ── (the trader's path is all ships and docks: it comes with wagons and a second town)
 const drop = new Set(["pots", "farmhouse", "estate", "hands"]);
@@ -135,6 +138,8 @@ ISLE_NEWS[REALM] = [
   "Follow the river out of the west end of the lake and it takes you down to the open sea. Other fish down there, and whales, if you wait.",
   "The mountains in the east are the end of the world, near enough. Nobody has ever got over them.",
   "They say there are castles over the hills, and towns ten times this size. All I've seen is Lakeside.",
+  "There are deer in the woods and boar under the oaks. Take your bow, walk, don't run, and aim behind the shoulder.",
+  "Edric at the inn pays well for wild meat, and the weaver takes hides. The smith has arrows when you run out.",
   "Pike as long as your arm in the deep water off the jetty. You'll want a better rod than that one.",
   "The watchman sees the whole lake from the top of his tower. He doesn't mind if you climb up.",
 ];

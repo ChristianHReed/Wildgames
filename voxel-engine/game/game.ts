@@ -68,7 +68,7 @@ import type { Bed, PlaceAct, PlaceCtx, Row as PlaceRow } from "./places";
 import { teller } from "./teller";
 import { JobDesk, noticeBoard, boardAt, PARCEL_ICONS } from "./jobdesk";
 import { isParcel } from "./parcels";
-import { Kit, TOOLS, SEEDS, POTS, toolOf, ISLE_NAME, type ToolId, type Crop } from "./kit";
+import { ARROW, FIRST_ARROWS, Kit, TOOLS, SEEDS, POTS, toolOf, ISLE_NAME, type ToolId, type Crop } from "./kit";
 import { Pots } from "./pots";
 import { age, boxRate, carryAge, freshness, keepsOf, SPOILED } from "./pantry";
 import { SHOP } from "./economy";
@@ -362,6 +362,7 @@ class CozyGame implements Game {
     this.extras.push(this.desk);
     for (const _ of this.extras) this.layers.push(empty());
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
+    this.hud.onDrag = (dx, dy) => { if (this.hud.holding === "draw") { const q = h.player; q.yaw -= dx * 0.006; q.pitch = Math.max(-1.5, Math.min(1.5, q.pitch - dy * 0.006)); } };
     this.hud.onTool = () => this.showTray(!this.hud.trayOpen);
     this.hud.onSeed = () => { if (this.kit.held === "spade") { this.open(null); this.build.toggle(); return; } this.kit.nextSeed(this.h.inventory); buzz(8); this.toolUi(); };
     this.build = new Build({
@@ -1024,6 +1025,7 @@ class CozyGame implements Game {
     else if (this.hunger > 30) this.warnedHungry = false;
     if (this.hunger <= 0) { inp.run = false; inp.fwd *= 0.65; inp.right *= 0.65; }
     if ((this.stores.carried || this.carryingAnimal()) && !this.seated) { inp.run = false; inp.fwd *= 0.8; inp.right *= 0.8; } // a load in your arms: no running
+    this.bowStep(dt, inp);
     if (this.gripping) { inp.run = false; inp.jump = false; inp.fwd *= 0.85; inp.right *= 0.85; } // (a cart behind you)
     this.grove.update(dt, t, p.x, p.z);
     if (this.grove.v !== this.layers[L_OLIVES]!.v) this.layers[L_OLIVES] = { mesh: this.grove.mesh, v: this.grove.v };
@@ -1463,6 +1465,7 @@ class CozyGame implements Game {
       const dx = s.x - p.x, dz = s.z - p.z;
       return { ...base, act: "cook", yaw: Math.atan2(-dx, -dz), cook: { at: s.at === "jars" || s.at === "rack" || s.at === "compost" || s.at === "vat" ? "pot" : s.at, d: Math.hypot(dx, dz) }, tool: undefined };
     }
+    if (this.aimK > 0) return { ...base, cam: { far: 3.6 - 1.3 * this.aimK, up: 0.45 + 0.2 * this.aimK } }; // (drawing the bow: closer in, looking over the head)
     return base;
   }
 
@@ -1674,6 +1677,8 @@ class CozyGame implements Game {
     for (const ta of this.toolActions()) if (out.length < 2 && !out.some((x) => x.id === ta.id)) out.push(ta);
     if (out.length < 2 && this.kit.held === "rod") { this.castTo = f.aim(p.eye, p.dir, 0.35); if (this.castTo) out.push({ id: "cast", icon: "🎣", label: "Cast" }); }
     if (deck && out.length < 2 && deck.depth() > 1.2) out.push({ id: "dive", icon: "🏊", label: "Dive in" });
+    // (the bow in hand and a wolf about: drawing it stays under the thumb, shouting beside it)
+    if (this.kit.held === "bow" && out[0]?.id === "pl:wild:shout") { const [d] = this.toolActions(); if (d) out.splice(0, 2, d, out[0]); }
     this.hud.actions(out.slice(0, 2));
   }
 
@@ -1788,6 +1793,8 @@ class CozyGame implements Game {
     if (id.startsWith("pl:")) { const a = this.here.find((o) => `pl:${o.id}` === id); if (a) { buzz(12); a.go(this.pctx); this.scanT = 0; } return; }
     if (id === "stores" || id === "cellar") { const st = this.stores.home; if (st) { this.cellarOpen = this.byCellar(); if (this.cellarOpen) sfx("knock", { vol: 0.4 }); buzz(10); this.open({ kind: "box", box: st }); } return; }
     if (id === "empty-in") { this.emptyIn(); return; }
+    if (id === "draw") return; // (held, not pressed: bowStep)
+    if (id === "no-arrows") { this.noArrows(); return; }
     if (id === "ferry-skip") { this.ferry?.skip(); return; }
     if (id === "ferry") { this.open({ kind: "ferry" }); return; }
     if (id === "boathouse") { this.open({ kind: "boathouse" }); return; }
@@ -2001,7 +2008,8 @@ class CozyGame implements Game {
     } else if (t.id === "spade") {
       const it = this.yardItem();
       this.hud.toolSlot(t.icon, t.name, it ? String(Math.floor(bag[it] ?? 0)) : "0", !it, it ? (this.h.icons[it] ?? "🌳") : "＋");
-    } else if (t.id === "pots") this.hud.toolSlot(t.icon, t.name, String(POTS - this.pots.list.length), this.pots.list.length >= POTS);
+    } else if (t.id === "bow") { const n = Math.floor(bag[ARROW] ?? 0); this.hud.toolSlot(t.icon, t.name, String(n), n < 1); }
+    else if (t.id === "pots") this.hud.toolSlot(t.icon, t.name, String(POTS - this.pots.list.length), this.pots.list.length >= POTS);
     else this.hud.toolSlot(t.icon, t.name);
   }
   /** where a tap's ray first meets the world (the ground, a floor), within 6 m */
@@ -2147,6 +2155,9 @@ class CozyGame implements Game {
       if (!to) return false;
       this.castTo = to; this.press("cast"); return true;
     }
+    if (id === "bow") { // (the shot itself is the viewer's: hold to draw, let go)
+      if (!this.noArrows()) this.hud.say("Hold to draw the bow, drag to aim, let go to shoot", 2); return true;
+    }
     if (id === "pots") {
       const w = this.waterAt(eye, d, 9);
       return w ? this.setPot(w[0]!, w[2]!) : false;
@@ -2195,6 +2206,43 @@ class CozyGame implements Game {
     }
     return false;
   }
+  // ── the bow (medieval/: hunting) ──
+  private thumb = false; private aimK = 0;
+  /** no arrows left, and says so */
+  private noArrows() { if ((this.h.inventory[ARROW] ?? 0) >= 1) return false; this.hud.say("No arrows left. Look for the ones you shot, or get more from the smith", 2.6); return true; }
+  readonly bow: Game["bow"] = !toolOf("bow") ? undefined : {
+    ready: () => this.devWas || (this.kit.held === "bow" && (this.h.inventory[ARROW] ?? 0) >= 1 && !(this.seated || this.ride || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.stores.carried
+      || this.carryingAnimal() || this.gripping || this.build.on || this.faintT >= 0 || this.hud.panelOpen || this.h.player.swimming)),
+    loosed: () => {
+      sfx("loose"); buzz(15); if (this.devWas) return;
+      const bag = this.h.inventory; bag[ARROW]! -= 1; if (bag[ARROW]! < 1) delete bag[ARROW];
+      this.h.showInventory(); this.toolUi(); this.scanT = 0; this.tour.event("shoot");
+    },
+    mark: (o, d, len) => { let best: number | null = null; for (const x of this.extras) { const e: number | null = x.quarry?.mark(o, d, best ?? len) ?? null; if (e !== null) best = e; } return best; },
+    struck: (a, b, speed) => this.extras.some((x) => x.quarry?.struck(a, b, speed)),
+  };
+  /** the thumb's button, the mark in the middle of the view, a slower step while it is drawn, and arrows to pick up */
+  private bowStep(dt: number, inp: Input) {
+    const B = this.h.bow, bag = this.h.inventory, p = this.h.player; if (!B || !this.bow) return;
+    const key = `${setting.save}island-bow-1`;
+    if (!this.quiver) { // (the first arrows, once in a game: an older save gets them too)
+      this.quiver = true;
+      try { if (!localStorage.getItem(key)) { give(bag, ARROW, FIRST_ARROWS); this.h.showInventory(); localStorage.setItem(key, "1"); this.save(); } } catch { /* private mode */ }
+    }
+    const thumb = this.kit.held === "bow" && this.hud.holding === "draw";
+    if (thumb !== this.thumb) { this.thumb = thumb; B.draw(thumb); }
+    const k = this.kit.held === "bow" && !this.devWas ? B.drawn : 0;
+    if (k > 0) { inp.run = false; inp.fwd *= 0.5; inp.right *= 0.5; }
+    this.aimK += ((k > 0 ? 1 : 0) - this.aimK) * (1 - Math.exp(-dt * 7)); if (this.aimK < 0.005) this.aimK = 0;
+    const show = !this.devWas && this.h.mode() === "walk" && this.bow.ready();
+    this.hud.aim(show ? k : null, show && this.bow.mark(this.h.aimFrom?.() ?? p.eye, this.h.rayDir([0, 0]), 60) !== null);
+    if (this.devWas) return;
+    let n = 0;
+    const l = B.arrows.list;
+    for (let i = l.length - 1; i >= 0; i--) { const a = l[i]!; if (a.stuck && Math.hypot(a.p[0]! - p.x, a.p[2]! - p.z) < 1.5 && Math.abs(a.p[1]! - p.footY - 1) < 1.8) { l.splice(i, 1); n++; } }
+    if (n) { B.arrows.dirty = true; give(bag, ARROW, n); this.h.showInventory(); this.toolUi(); sfx("rustle"); buzz(10); this.hud.say(`+${n} ${ICONS[ARROW] ?? ""} ${n > 1 ? "arrows" : "arrow"}`, 1); }
+  }
+  private quiver = false;
   /** what the tool in hand can do right here, for the action buttons (the same as a tap, for thumbs) */
   private toolActions(): Action[] {
     const p = this.who, id = this.kit.held, a = this.ahead(), out: Action[] = [];
@@ -2215,6 +2263,8 @@ class CozyGame implements Game {
       if (this.property && p.grounded && !p.swimming) out.push({ id: "b-enter", icon: "🔨", label: "Build" });
     } else if (id === "axe") {
       if (p.grounded && !p.swimming && this.aheadThing(true)) out.push({ id: "chop", icon: "🪓", label: "Chop" });
+    } else if (id === "bow") {
+      if (!p.swimming) out.push((this.h.inventory[ARROW] ?? 0) >= 1 ? { id: "draw", icon: "🏹", label: "Draw", hold: true } : { id: "no-arrows", icon: "🏹", label: "No arrows" });
     } else if (id === "pots") {
       if (this.pots.list.length < POTS) { const f = this.ahead(3.5), d = this.pots.canSet(f.x, f.z); if (d !== null) out.push({ id: "set-pot", icon: "🦀", label: "Set a pot" }); }
     }

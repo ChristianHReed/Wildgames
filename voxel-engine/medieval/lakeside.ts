@@ -6,6 +6,7 @@
 import { priceOf } from "../game/economy";
 import { label } from "../game/cook";
 import { YARD } from "../game/yard";
+import { ARROW } from "../game/kit";
 import { Cart } from "../game/cart";
 import { Errands, type Stop } from "../game/errands";
 import { Places, onceADay, spot, tradePlace, type Place, type PlaceCtx, type Row, type Trade } from "../game/places";
@@ -20,9 +21,15 @@ const ID = "lakeside", FLOOR = 0.2, WALL = 0.41;
 const piece = (id: string, n = 2) => { const y = YARD.find((e) => e.id === id); return y ? [{ item: y.item, n, price: y.price }] : []; };
 
 // ── the trades ──
+/** arrows are sold by the sheaf */
+const SHEAF = 6;
 const smith: Trade = {
   id: "smith", name: "Smithy", icon: "⚒️", who: "Godfrey", hours: [7, 19],
   buys: [{ item: "Wood", n: 14, price: 1.5 }], sells: [...piece("lamp"), ...piece("birdbath", 1)],
+  more: (c) => [
+    { icon: c.icon(ARROW), name: `${SHEAF} arrows`, sub: `Good iron heads · you have ${Math.floor(c.bag[ARROW] ?? 0)}`, btn: "Buy 6", ok: c.coins() >= 6, go: () => { if (c.pay(6)) c.give(ARROW, SHEAF); } },
+    { icon: c.icon(ARROW), name: `${SHEAF} arrows for wood`, sub: `Bring the shafts: 3 wood · you have ${Math.floor(c.bag.Wood ?? 0)}`, btn: "Swap", ok: (c.bag.Wood ?? 0) >= 3, go: () => { if (c.take("Wood", 3)) c.give(ARROW, SHEAF); } },
+  ],
   chore: { icon: "🔥", name: "Work the bellows", sub: "The iron won't heat itself", pay: 8, hunger: 10, done: "🔥 The forge roars. +8 🪙" },
 };
 const baker: Trade = {
@@ -33,7 +40,7 @@ const baker: Trade = {
 };
 const weaver: Trade = {
   id: "weaver", name: "Weaver", icon: "🧶", who: "Rosamund", hours: [7, 19],
-  buys: [{ item: "Wool", n: 8, price: 10 }],
+  buys: [{ item: "Wool", n: 8, price: 10 }, { item: "Hide", n: 4, price: 13 }],
   chore: { icon: "🧺", name: "Card the wool", sub: "Comb it till it lies one way", pay: 7, hunger: 6, done: "🧶 Soft as a cloud. +7 🪙" },
 };
 const carpenter: Trade = {
@@ -76,7 +83,7 @@ const RUMOURS = [
 ];
 const inn: Trade = {
   id: "inn", name: "Inn", icon: "🍺", who: "Edric", hours: [0, 24],
-  buys: [{ item: "Fish", n: 6, price: 6 }, { item: "Milk", n: 3, price: 5 }, { item: "Cabbage", n: 3, price: 2.6 }],
+  buys: [{ item: "Fish", n: 6, price: 6 }, { item: "Wild meat", n: 6, price: 9 }, { item: "Milk", n: 3, price: 5 }, { item: "Cabbage", n: 3, price: 2.6 }],
   chore: { icon: "🧽", name: "Wash the tankards", sub: "There's always more", pay: 6, hunger: 5, done: "🧽 They nearly shine. +6 🪙" },
   more: (c) => [
     ...DISHES.map((d): Row => ({ icon: d.icon, name: d.name, sub: `Eat it here: fills you by ${d.fills}`, btn: `Order ${d.cost}`, ok: c.hunger < 98 && c.coins() >= d.cost, go: () => { if (c.pay(d.cost)) { c.feed(d.fills); c.say(`${d.icon} That hit the spot`, 1.8); } } })),
@@ -88,8 +95,8 @@ const BED = 8;
 
 /** what each trade is short of now and then (the notice board) */
 const WANTS: Partial<Record<string, Stop["wants"]>> = {
-  smithy: [{ item: "Wood", n: 10, pay: 22 }], carpenter: [{ item: "Wood", n: 12, pay: 26 }], weaver: [{ item: "Wool", n: 4, pay: 48 }],
-  bakery: [{ item: "Flour", n: 4, pay: 26 }, { item: "Egg", n: 5, pay: 25 }], inn: [{ item: "Fish", n: 5, pay: 38 }, { item: "Bread", n: 2, pay: 30 }],
+  smithy: [{ item: "Wood", n: 10, pay: 22 }], carpenter: [{ item: "Wood", n: 12, pay: 26 }], weaver: [{ item: "Wool", n: 4, pay: 48 }, { item: "Hide", n: 2, pay: 34 }],
+  bakery: [{ item: "Flour", n: 4, pay: 26 }, { item: "Egg", n: 5, pay: 25 }], inn: [{ item: "Fish", n: 5, pay: 38 }, { item: "Wild meat", n: 4, pay: 46 }, { item: "Bread", n: 2, pay: 30 }],
   herbs: [{ item: "Flowers", n: 8, pay: 14 }, { item: "Basil", n: 5, pay: 12 }],
 };
 
