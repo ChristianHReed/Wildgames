@@ -340,7 +340,7 @@ export type HouseStyle = {
   pitch: number; roof(R: Roof, r: () => number): void;
   /** bare stone up to here (from the first floor's level: `at`), plaster above */
   stone: RGB; stoneTo(floors: number, at: number): number;
-  timber: RGB; floorA: RGB; floorB: RGB; chimney: RGB;
+  timber: RGB; floorA: RGB; floorB: RGB; chimney: RGB; tank?: RGB;
   /** what goes on over the walls: the frame, stones that stand out */
   skin(m: Mason, holes: Record<Side, Hole[]>, y: { floors: number; from: number; Yw: number; FH: number; Y0: number }): void;
 };
@@ -467,7 +467,7 @@ export function medHouse(o: HouseOpt): Part[] {
     if (flat) { // the terrace: screed and tiles, a water tank
       for (const [x0, z0, x1, z1] of minus([-ix, -iz, ix, iz], hs)) t.box(x0, yb - 0.02, z0, x1, yb + 0.08, z1, MED.screed);
       tiles(t, -ix, -iz, ix, iz, yb + 0.08, yb + 0.11, 0.4, MED.slab, MED.slabB, inHole(f));
-      t.box(ix - 1.3, yb + 0.11, -iz + 0.3, ix - 0.3, yb + 0.9, -iz + 1.0, MED.white);
+      t.box(ix - 1.3, yb + 0.11, -iz + 0.3, ix - 0.3, yb + 0.9, -iz + 1.0, St?.tank ?? MED.white);
     } else tiles(t, -ix, -iz, ix, iz, yb - 0.02, yb, 0.33, St?.floorA ?? MED.floorA, St?.floorB ?? MED.floorB, inHole(f));
   }
   // coping on a parapet

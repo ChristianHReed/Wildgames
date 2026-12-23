@@ -41,7 +41,7 @@ const PASTURE: Rect = { x0: 58, z0: 2, x1: 78, z1: 18 };
 export const PATHS = new Paths();
 const road = (pts: P2[], w = 1.5) => PATHS.add(pts, w);
 road([[0, -9], [0, -24], [-1, -48], [4, -72], [2, -100], [14, -150], [6, -210], [22, -290], [12, -380]]);
-road([[-12, 0], [-30, 1.5], [-55, 1], [-84, 0], [-116, 2], [-170, 14], [-240, 8], [-320, 26], [-420, 14]]);
+road([[-12, 0], [-30, 1.5], [-55, 1], [-84, 0], [-116, 2], [-170, 14], [-240, 8], [-320, 26], [-420, 14], [-500, 60], [-580, 130], [-650, 220], [-700, 310], [-745, 400], [-770, 440], [-770, 469]]);
 road([[12, 0], [30, 1], [54, -4], [84, -9], [116, -20], [170, -34], [250, -30], [330, -60]]);
 road([[-2, 9], [-3, 24], [-7, 38], [-8, JETTY.z + 0.5]], 1.2);
 road([[HOME.x, HOME.z + 4], [HOME.x, 0]], 0.7); road([[HOME.x, -5.6], [-45, -6.2], [-53, -7]], 0.6);
@@ -83,18 +83,23 @@ export function levelTown(h: H) {
 }
 
 const cob = [hex("#aaa088"), hex("#999988"), hex("#bbaa99"), hex("#99907a")], dirt = [hex("#a58a62"), hex("#98805a"), hex("#b0946a")], soil = hex("#6b4a2f"), furrow = hex("#553a24");
-/** the ground's colour where the town has its own, else null; `wide`: metres a road is broader (so coarse land far off still has it whole) */
+/** the ground's colour on a road (ragged at its edges), else null; `wide`: metres it is broader (so coarse land far off still has it whole) */
+export function roadColor(x: number, z: number, wide = 0): RGB | null {
+  return PATHS.dist(x, z) + (noise(x * 0.7, z * 0.7, 21) - 0.5) * 0.5 - wide < 0 ? dirt[Math.floor(noise(x * 0.5, z * 0.5, 23) * 2.99)]! : null;
+}
+/** the cobbles of a square or a yard */
+export const cobbles = (x: number, z: number): RGB => cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 5) * 4)]!;
+/** the ground's colour where the town has its own, else null; `wide` as for a road */
 export function townColor(x: number, z: number, wide = 0): RGB | null {
   if (inR(x, z, GARDEN) || inR(x, z, PLOT2)) return Math.floor(z / 0.5) % 2 ? soil : furrow;
   if (inR(x, z, SQUARE, 0.4) || inR(x, z, COOK, 0.2)) return cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 5) * 4)]!;
   for (const h of HOUSES) if (inR(x, z, pad(h, 0.7))) return cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 6) * 4)]!;
-  const d = PATHS.dist(x, z) + (noise(x * 0.7, z * 0.7, 21) - 0.5) * 0.5 - wide;
-  if (d < 0) return dirt[Math.floor(noise(x * 0.5, z * 0.5, 23) * 2.99)]!;
+  const d = roadColor(x, z, wide); if (d) return d;
   for (const w of WHEAT) if (inR(x, z, w)) return Math.floor(z / 0.3) % 2 ? soil : furrow;
   for (const [r, a, b] of STRIPS) if (inR(x, z, r)) return Math.floor(z / 0.6) % 2 ? a : b;
   return null;
 }
-/** is this kept clear of wild trees and flowers? */
+/** is this kept clear of wild trees and flowers? (the roads are, by towns.ts) */
 export const townKeeps = (x: number, z: number, m: number) => PATHS.dist(x, z) < m || (Math.abs(x) < TOWN_R && Math.abs(z) < 90 && KEEP.some((r) => inR(x, z, r, m)));
 
 /** where the rowboat lies: on the shore east of the jetty, bow to the lake */

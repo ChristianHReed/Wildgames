@@ -24,8 +24,8 @@ export const M = {
   red: hex("#a93a2e"), blue: hex("#3a5f8a"), green: hex("#4e7a45"), gold: hex("#d9a83f"), cream: hex("#efe5cc"), rope: hex("#c9b07a"),
   hay: hex("#d8b85c"), apple: hex("#c23b2c"), cabbage: hex("#7fae52"), bread: hex("#c98f4c"), sack: hex("#c8b48a"), cloth: hex("#e7dcc0"),
 };
-const built = (t: Tris, fit?: Part["fit"]): Part[] => { cullCovered(t); return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit }]; };
-const pick = <T>(r: () => number, l: readonly T[]) => l[Math.floor(r() * l.length)]!;
+export const built = (t: Tris, fit?: Part["fit"]): Part[] => { cullCovered(t); return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit }]; };
+export const pick = <T>(r: () => number, l: readonly T[]) => l[Math.floor(r() * l.length)]!;
 
 // ───────────────────────── roofs ─────────────────────────
 
@@ -87,7 +87,7 @@ function brace(m: Mason, s: Side, a0: number, y0: number, a1: number, y1: number
 }
 const JET = 0.24;
 /** stones standing out of a rough wall */
-function rubble(m: Mason, s: Side, y0: number, y1: number, holes: Hole[], every = 1) {
+export function rubble(m: Mason, s: Side, y0: number, y1: number, holes: Hole[], every = 1) {
   const L = (s[1] === "z" ? m.hx : m.hz) - 0.1, r = m.r;
   for (let y = y0 + 0.02, k = 0; y < y1 - 0.2; y += 0.24, k++) for (let a = -L + (k % 2) * 0.2; a < L - 0.3; a += 0.42 + r() * 0.12) {
     if (r() > 0.5 * every) continue;

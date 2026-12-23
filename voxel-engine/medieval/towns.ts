@@ -1,0 +1,46 @@
+/**
+ * Every place built on the realm: Lakeside (town.ts), Millford (millford.ts) and Aldermere Castle (castle.ts), as the
+ * land sees them (land.ts): the ground each keeps level, its colours, what it keeps clear of trees and what stands on it.
+ * Another town is another `Site` in the list. The roads between them are all in one `PATHS` (town.ts).
+ */
+import type { Kind } from "../farm/farm-scene";
+import { inR, type Flats, type Rect, type RGB } from "../island/chain/kit";
+import { FLATS, PATHS, TOWN_R, levelTown, roadColor, townColor, townKeeps, townKinds } from "./town";
+import { MILLFORD } from "./millford";
+import { CASTLE } from "./castle";
+
+export type H = (x: number, z: number) => number;
+export type Site = {
+  id: string;
+  /** nothing of it (its roads aside) is outside this */
+  bounds: Rect;
+  /** where the town's own ground is level */
+  flats: Flats;
+  /** level the ground, given the land as it lies */
+  level(h: H): void;
+  /** the ground's colour where it has its own; `wide` as townColor's */
+  color(x: number, z: number, wide: number): RGB | null;
+  /** is this kept clear of wild trees and flowers? */
+  keeps(x: number, z: number, m: number): boolean;
+  kinds(h: H): Kind[];
+};
+const LAKESIDE: Site = { id: "lakeside", bounds: { x0: -TOWN_R, z0: -90, x1: TOWN_R, z1: 90 }, flats: FLATS, level: levelTown, color: townColor, keeps: townKeeps, kinds: townKinds };
+export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE];
+/** everywhere the roads go (coarse, so the open country costs nothing) */
+const ROADS: Rect[] = PATHS.lines.map((l) => ({ x0: Math.min(...l.pts.map((p) => p[0])) - 6, z0: Math.min(...l.pts.map((p) => p[1])) - 6, x1: Math.max(...l.pts.map((p) => p[0])) + 6, z1: Math.max(...l.pts.map((p) => p[1])) + 6 }));
+const roads = (x: number, z: number) => ROADS.some((r) => inR(x, z, r));
+
+export const levelSites = (h: H) => { for (const s of SITES) s.level(h); };
+/** the ground's height with every town's flats in it (`h`: the land's own) */
+export function sited(x: number, z: number, h: number) {
+  for (const s of SITES) if (inR(x, z, s.bounds)) return h < 0.4 && !s.flats.on(x, z) ? h : s.flats.clamp(x, z, h);
+  return h;
+}
+export function siteColor(x: number, z: number, wide = 0): RGB | null {
+  for (const s of SITES) if (inR(x, z, s.bounds)) return s.color(x, z, wide);
+  return roads(x, z) ? roadColor(x, z, wide) : null;
+}
+export const siteKeeps = (x: number, z: number, m: number) => (roads(x, z) && PATHS.dist(x, z) < m) || SITES.some((s) => inR(x, z, s.bounds, m) && s.keeps(x, z, m));
+export const siteKinds = (h: H) => SITES.flatMap((s) => s.kinds(h));
+/** in a town, or near enough to one that nothing wild comes */
+export const inTown = (x: number, z: number, m = 25) => SITES.some((s) => inR(x, z, s.bounds, m));
