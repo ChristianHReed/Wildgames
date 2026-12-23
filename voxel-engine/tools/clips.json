@@ -1,0 +1,15 @@
+{
+  "walk": { "pack": 1, "clip": "Walk_Loop", "from": 0.62, "to": 1.953, "fps": 20 },
+  "jog": { "pack": 1, "clip": "Jog_Fwd_Loop", "from": 0.45, "to": 1.383, "fps": 24 },
+  "run": { "pack": 1, "clip": "Sprint_Loop", "from": 0.33, "to": 0.997, "fps": 24 },
+  "slashA": { "pack": 2, "clip": "Sword_Regular_A", "from": 0, "to": null, "hit": 0.24, "fps": 30, "lunge": 0.3 },
+  "slashB": { "pack": 2, "clip": "Sword_Regular_B", "from": 0, "to": null, "hit": 0.26, "fps": 30, "lunge": 0.3, "back": -0.7 },
+  "slashC": { "pack": 1, "clip": "Sword_Attack", "from": 0.12, "to": 0.92, "hit": 0.43, "fps": 30 },
+  "chop": { "pack": 2, "clip": "TreeChopping_Loop", "from": 0.4, "to": 1.367, "hit": 1.13, "fps": 30 },
+  "dig": { "pack": 2, "clip": "Sword_Regular_C", "from": 0.5, "to": 0.75, "hit": 0.67, "fps": 30, "lunge": 0.1, "back": -1.6 },
+  "reap": { "pack": 2, "clip": "Farm_Harvest", "from": 0.15, "to": 2.1, "hit": 0.7, "fps": 15 },
+  "plant": { "pack": 2, "clip": "Farm_PlantSeed", "from": 0.1, "to": 2.35, "hit": 1.48, "fps": 15 },
+  "water": { "pack": 2, "clip": "Farm_Watering", "from": 0.1, "to": 3.6, "hit": 1.27, "fps": 12 },
+  "hurt": { "pack": 1, "clip": "Hit_Chest", "from": 0, "to": null, "fps": 24 },
+  "fall": { "pack": 1, "clip": "Death01", "from": 0, "to": null, "fps": 20 }
+}

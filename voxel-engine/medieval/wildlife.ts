@@ -74,6 +74,8 @@ export type Land = {
 type V3 = [number, number, number];
 /** the speed of an arrow from a full draw (m/s: farm/viewer.ts); how much bigger a mark an animal is than its body, for thumbs (m) */
 const FULL = 60, KIND = 0.12;
+/** what a cut of the sword takes (an arrow from a full draw: 1) */
+const CUT = 0.75;
 const TAU = Math.PI * 2, rnd = Math.random, clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), turnTo = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const apart = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -313,25 +315,40 @@ export class Wildlife implements Extra {
       if (who && at) this.hit(who, at, speed);
       return !!who;
     },
+    cut: (x, z, yaw) => {
+      // the nearest one in front, a sword's length from its side
+      let who: Beast | null = null, near = 1.75;
+      for (const h of this.herds) for (const a of h.list) if (a.mood !== "dead") {
+        const dx = a.x - x, dz = a.z - z, d = Math.hypot(dx, dz), S = SPECS[a.kind], gap = d - (S.hull[1] - S.hull[0]) / 2;
+        if (gap < near && Math.abs(this.land.heightAt(x, z) - a.y) < 1.8 && (d < 0.9 || Math.abs(turnTo(Math.atan2(-dx, -dz), yaw)) < 1.25)) { near = gap; who = a; }
+      }
+      if (!who) return false;
+      const o = who; o.v = 0; o.bite = Math.max(o.bite, 0.9); // (the blow stops it for a moment)
+      this.wound(o, CUT, false, true); return true;
+    },
   };
   private hit(a: Beast, at: { head: boolean; p: V3; d: V3 }, speed: number) {
-    const S = SPECS[a.kind], chest = !at.head && at.p[2] > (S.hull[0] + S.hull[1]) / 2, Y = this.you, say = this.say;
-    a.hurt += Math.min(1.1, speed / FULL) * (at.head ? 2 : chest ? 1.5 : 1);
+    const S = SPECS[a.kind], chest = !at.head && at.p[2] > (S.hull[0] + S.hull[1]) / 2;
     const deep = Math.min(0.22, S.hull[2]); a.darts.push({ p: [at.p[0] + at.d[0] * deep, at.p[1] + at.d[1] * deep, at.p[2] + at.d[2] * deep], d: at.d });
-    sfx("struck");
+    this.wound(a, Math.min(1.1, speed / FULL) * (at.head ? 2 : chest ? 1.5 : 1), at.head || chest, false);
+  }
+  /** hurt by an arrow or a sword: it falls, runs, or turns on you */
+  private wound(a: Beast, much: number, clean: boolean, blade: boolean) {
+    const S = SPECS[a.kind], Y = this.you, say = this.say;
+    a.hurt += much; sfx("struck");
     if (a.hurt >= S.tough) {
       a.mood = "dead"; a.t = 900; a.down = 0; a.v = 0; a.prey = null; [a.meat, a.hides] = S.game; a.mine = true;
       a.side = Math.sin(a.yaw) * (Y.z - a.z) - Math.cos(a.yaw) * (Y.x - a.x) > 0 ? 1 : -1;
-      buzz([20, 40, 40]); say(`${S.icon} ${at.head || chest ? "A clean shot" : "Down it goes"}! Walk up to the ${S.name}`, 2.4);
+      buzz([20, 40, 40]); say(`${S.icon} ${clean ? "A clean shot" : "Down it goes"}! Walk up to the ${S.name}`, 2.4);
     } else buzz(25);
     for (const o of a.herd.list) if (o.mood !== "dead" && o.mood !== "eat" && (o === a || apart(o, a) < 45)) {
       if (o.state === "lie") o.state = "look";
-      const angry = S.bold && apart(o, Y) < 45 && !Y.safe && !this.land.town(Y.x, Y.z) && rnd() < (a.kind === "bear" ? 0.65 : o.hunger > BOLD ? 0.35 : 0.1);
+      const angry = S.bold && apart(o, Y) < 45 && !Y.safe && !this.land.town(Y.x, Y.z) && rnd() < (a.kind === "bear" ? 0.65 : o.hunger > BOLD ? 0.35 : 0.1) + (blade ? 0.3 : 0); // (face to face it fights back more often than it runs)
       if (angry) { o.mood = "charge"; o.breath = S.wind * 0.6; o.bite = 0; o.prey = null; if (o === a) sfx("growl"); }
       else { this.flee(o, Y); o.t = S.bold ? 14 : 6; if (S.bold) o.hunger = Math.min(o.hunger, BOLD - 0.05); }
     }
     if (a.mood === "eat") { this.flee(a, Y); a.t = 14; }
-    if (a.mood === "charge") say(`${S.icon} You've made the ${S.name} angry! Shoot again, or get to water`, 2.8);
+    if (a.mood === "charge") say(`${S.icon} You've made the ${S.name} angry! ${blade ? "Strike" : "Shoot"} again, or get to water`, 2.8);
     else if (a.mood !== "dead") say(`${S.icon} Hit! ${S.bold ? "It runs from you" : "It's hurt and slower now: go after it"}`, 2.2);
   }
   private say: (text: string, secs: number) => void = () => {};
