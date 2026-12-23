@@ -811,7 +811,7 @@ export function start(S0: Scene) {
   let frameLights: Light[] = [];
   const pickLights = (eye: number[]) => {
     const dark = Math.min(1, Math.max(0, (0.8 - day) / 0.55));
-    const near = frameLights.filter((l) => !l.night || dark > 0).map((l) => ({ l, d: Math.hypot(l.p[0]! - eye[0]!, l.p[1]! - eye[1]!, l.p[2]! - eye[2]!) })).filter((x) => x.d < 40).sort((a, b) => a.d - b.d).slice(0, NL);
+    const near = frameLights.filter((l) => l.k > 0 && (!l.night || dark > 0)).map((l) => ({ l, d: Math.hypot(l.p[0]! - eye[0]!, l.p[1]! - eye[1]!, l.p[2]! - eye[2]!) })).filter((x) => x.d < 40).sort((a, b) => a.d - b.d).slice(0, NL);
     nLights = near.length;
     near.forEach(({ l, d }, i) => {
       LP.set([l.p[0]!, l.p[1]!, l.p[2]!, l.k * Math.min(1, (40 - d) / 10) * (l.night ? dark : 0.55 + 0.45 * (1 - day))], i * 4);
@@ -831,7 +831,7 @@ export function start(S0: Scene) {
     const dark = Math.min(1, Math.max(0, (0.8 - day) / 0.55)), own = game?.glows?.() ?? null, ex = [player.x, player.y + 1.6, player.z];
     const halos: number[] = [];
     if (dark > 0) for (const l of world.lights) {
-      if (!l.night || Math.abs(l.p[0]! - ex[0]!) > 70 || Math.abs(l.p[2]! - ex[2]!) > 70) continue; // (the street lamps' halos, the near ones)
+      if (!l.night || !l.k || Math.abs(l.p[0]! - ex[0]!) > 70 || Math.abs(l.p[2]! - ex[2]!) > 70) continue; // (the street lamps' halos, the near ones)
       halos.push(l.p[0]!, l.p[1]!, l.p[2]!, 2.4, 1.0, 0.72, 0.38, 0.85 * dark);
     }
     const all = new Float32Array(halos.length + (own?.length ?? 0));

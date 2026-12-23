@@ -87,6 +87,7 @@ import { put } from "./models";
 import type { Door } from "../farm/fittings";
 import { Build, type BuildOp } from "./build";
 import { Beachcomb } from "./beachcomb";
+import { along } from "./shown";
 import { FESTS, festHere, nextFest, enter, progress, standings, scoreText, place as placeName, prizeFor, yearOf, hourText, whenText, ISLE_TITLE, type Entry } from "./festivals";
 import { SUNRISE } from "../farm/sky";
 import { audio, sfx, step, soundControls, type Ground } from "./audio";
@@ -377,6 +378,9 @@ class CozyGame implements Game {
       pay: (n) => this.pay(n), say: (t, secs) => this.hud.say(t, secs), cheer: () => { buzz([15, 30, 15]); sfx("bell"); },
       clear: (x, y, z) => !this.h.world.solid(x, y, z) && !this.decks.solid(x, y, z),
       event: (id) => this.tour.event(id), refresh: () => this.refreshPanel(), trade: () => this.trade, tomorrow: () => PERK.tomorrow(this.ranks.level("trader")), delivered: (pay, contract) => this.earn("trader", pay * (contract ? WORTH.contract : WORTH.job)),
+      ranks: () => PATHS.reduce((n, p) => n + this.ranks.level(p), 0),
+      feasted: () => { this.hunger = 100; this.restedUntil = Math.max(this.restedUntil, this.wx.day * 24 + this.wx.hour + 24); this.save(); },
+      gift: (id) => { this.decor.give(id); const it = itemOf(id); return it ? `A gift: ${it.icon} ${it.name}, in your 🐚 collection` : ""; },
       network: () => this.network, depot: (isle) => this.ownsDepot(isle), trader: () => this.ranks.level("trader"), fromDepot: (k, n) => { this.depotMove(k, -n); }, prices: () => this.open({ kind: "prices" }),
     });
     this.extras.push(this.desk);
@@ -1759,7 +1763,8 @@ class CozyGame implements Game {
     if (fruitTree) { const sp = yardOf(fruitTree.id)!; list.unshift({ id: "fruit", icon: ICONS[sp.fruit!] ?? sp.icon, label: sp.kind === "tree" ? `Shake the ${sp.id === "palm" ? "palm" : `${sp.id} tree`}` : sp.fruit === "Honey" ? "Take the honey" : `Pick ${fruits(sp.fruit!)}` }); }
     const box = this.stores.near(p.x, p.y, p.z), animal = deck ? null : this.animalExtra()?.animalNear?.(p.x, p.z);
     const pickups: Action[] = [];
-    if (!deck) list.unshift(...this.placeActs("free"));
+    const place = deck ? [] : this.placeActs("free"), later = new Set(this.here.filter((a) => a.last).map((a) => `pl:${a.id}`));
+    list.unshift(...place.filter((a) => !later.has(a.id)));
     const giver = this.giver();
     if (giver) { const g = GIFTS[giver.kind]!; list.push({ id: "tend", icon: g.icon, label: g.label }); }
     const find = this.comb?.near(p.x, p.z);
@@ -1785,6 +1790,7 @@ class CozyGame implements Game {
     if (who && out.length < 2 && !out.some((a) => a.id === "talk")) out.push({ id: "talk", icon: "💬", label: `Talk to ${who.t.name}` });
     const seat = !deck && out.length < 2 && p.grounded && !p.swimming ? nearSeat(this.seats(), p.x, p.footY, p.z) : null;
     if (seat) out.push({ id: "sit", icon: "🪑", label: seat.kind === "table" ? "Sit on the table" : "Sit down" });
+    for (const a of place) if (out.length < 2 && later.has(a.id)) out.push(a);
     if (inside && out.length < 2) out.push({ id: "decorate", icon: "🔨", label: "Decorate" });
     if (out.length < 2 && this.canCamp()) out.push({ id: "camp", icon: "🏕️", label: "Lay out bedroll" });
     for (const ta of this.toolActions()) if (out.length < 2 && !out.some((x) => x.id === ta.id)) out.push(ta);
@@ -2957,7 +2963,7 @@ class CozyGame implements Game {
   }
   private collectionPanel() {
     type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
-    const rows: Row[] = [], groups: [DecorItem["collect"], string][] = [["beach", "🐚 Beach finds"], ["wood", "🍂 Woodland finds"], ["keepsake", "🎉 Festival keepsakes"], ["trophy", "🏆 Trophies"]];
+    const rows: Row[] = [], groups: [DecorItem["collect"], string][] = [["beach", "🐚 Beach finds"], ["wood", "🍂 Woodland finds"], ["keepsake", "🎉 Festival keepsakes"], ["trophy", "🏆 Trophies"], ["great", "🎪 Gifts for great orders"]];
     const all = DECOR.filter((d) => d.collect), got = all.filter((d) => this.decor.has(d.id)).length;
     for (const [g, title] of groups) {
       if (!all.some((d) => d.collect === g)) continue;
@@ -3971,6 +3977,13 @@ class CozyGame implements Game {
       const t = by.talkerUnder(eye, dir, 6);
       if (t && Math.hypot(t.x - this.who.x, t.z - this.who.z) < 4) { this.talkTo(t, by); return true; }
     }
+    const from = this.h.aimFrom?.() ?? eye;
+    for (const x of this.extras) { // something on a table, a wall or a post (game/shown.ts)
+      const a = x.tapAt?.(this.pctx, from, dir);
+      if (a) { buzz(12); a.go(this.pctx); this.scanT = 0; return true; }
+    }
+    const mk = this.layout.market;
+    if (mk && this.atStall() && [-1.1, -0.4, 0.4, 1.1].some((u) => along(from, dir, mk.x + u * Math.cos(mk.yaw ?? 0), this.scene.heightAt(mk.x, mk.z) + 1.05, mk.z - u * Math.sin(mk.yaw ?? 0), 0.45) !== null)) { this.press("market"); return true; } // (the goods on the counter)
     const find = this.comb?.under(eye, dir);
     if (find && Math.hypot(find.x - this.who.x, find.z - this.who.z) < 3) { this.pickFind(find); return this.told(eye, dir); }
     const pt = this.pots.under(eye, dir);

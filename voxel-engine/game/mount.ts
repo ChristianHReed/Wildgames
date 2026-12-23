@@ -138,7 +138,7 @@ export class Mount implements Extra {
   acts(c: PlaceCtx): PlaceAct[] {
     if (this.ridden) return [{ id: "mount-down", icon: "🧍", label: "Get down", when: ["drive"], go: () => { if (Math.abs(this.speed) > 3.2) { c.say("Whoa! Pull up first", 1.4); return; } this.letGo(c); c.sound("knock"); } }];
     const p = c.me, s = Math.sin(this.yaw), q = Math.cos(this.yaw), dx = p.x - this.x, dz = p.z - this.z, lx = dx * q - dz * s, lz = dx * s + dz * q;
-    if (Math.hypot(Math.max(0, Math.abs(lx) - HALF), Math.max(0, lz - FRONT, -BACK - lz)) > 1.25 || Math.abs(p.footY - this.y) > 1.4) return [];
+    if (Math.hypot(Math.max(0, Math.abs(lx) - HALF), Math.max(0, lz - FRONT, -BACK - lz)) > 1.6 || Math.abs(p.footY - this.y) > 1.4) return [];
     return [{ id: "mount-up", icon: "🏇", label: "Ride", go: () => this.mount(c) }];
   }
 
@@ -151,7 +151,7 @@ export class Mount implements Extra {
     if (!this.ridden) {
       if (this.called > 0) { // coming to your whistle
         this.called -= dt; const turn = wrap(Math.atan2(p.x - this.x, p.z - this.z) - this.yaw);
-        if (off < 2.6 || this.called <= 0 || this.stuckT > 1.5) { this.called = 0; this.save(); } else this.go(c, Math.min(dt, 0.05), clamp((off - 1.6) * 1.1, 1.2, 7.5) * clamp(1.2 - Math.abs(turn) * 0.6, 0.15, 1), clamp(turn * 3, -2.2, 2.2));
+        if (off < 2.3 || this.called <= 0 || this.stuckT > 1.5) { this.called = 0; this.save(); } else this.go(c, Math.min(dt, 0.05), clamp((off - 1.6) * 1.1, 1.2, 7.5) * clamp(1.2 - Math.abs(turn) * 0.6, 0.15, 1), clamp(turn * 3, -2.2, 2.2));
       } else if (this.speed) { this.speed = 0; }
       this.lay(c, dt);
     }

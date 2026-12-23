@@ -13,6 +13,7 @@ import { YARD } from "../game/yard";
 import { FOOD, ICONS, RECIPES } from "../game/items";
 import { addFood } from "../game/cook";
 import { KEEPS } from "../game/pantry";
+import { tellUse } from "../game/things";
 import { HOLDS } from "../game/storage";
 import { FESTS, ISLE_TITLE } from "../game/festivals";
 import { DECOR } from "../game/decor";
@@ -119,6 +120,13 @@ RECIPES.unshift({ out: "Roast meat", n: 1, at: "pot", needs: { "Wild meat": 1 },
 PRICES.Hide = 10; ICONS.Hide = "🟫"; ICONS[ARROW] = "🪶";
 HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew", "Hide", ARROW);
 
+// what the workshops make: at the loom, and at the bench with a plane (shown.ts)
+PRICES.Cloth = 28; ICONS.Cloth = "🧵"; PRICES.Planks = 2; ICONS.Planks = "🪚"; HOLDS.crate.takes.push("Cloth", "Planks");
+tellUse("Cloth", "Woven on the weaver's loom from 3 wool: sell it, best by the crate"); tellUse("Planks", "Planed at the carpenter's bench from wood: sell them");
+Object.assign(ICONS, { Hammer: "🔨", Tongs: "🗜️", Plane: "🪵" });
+for (const k of ["Hammer", "Tongs"]) tellUse(k, "With hammer and tongs, 2 wood make 6 arrows at the smith's anvil");
+tellUse("Plane", "At the carpenter's bench, 3 wood make 2 planks");
+
 /** (the wardrobe lists the pieces, the market its own copies of those it sells) */
 const tell = (kind: string, change: { name?: string; blurb?: string }) => { for (const p of [...SPECIALS, ...TOPS, ...LEGS] as { kind: string }[]) if (p.kind === kind) Object.assign(p, change); };
 tell("snowknit", { blurb: "A white star yoke, knitted by the weaver" });
@@ -180,7 +188,7 @@ CUSTOMERS[REALM] = [
 
 // ── things for the house, and things to find ── (the islands' ships and shells stay there)
 const sailors = new Set(["lemon", "anchor", "painting", "wheel", "bottle-ship", "po-elephant", "po-mosaic", "sk-puffin"]);
-keep(DECOR, (d) => d.collect !== "beach" || d.id === "coin");
+keep(DECOR, (d) => (d.collect !== "beach" || d.id === "coin") && d.collect !== "great"); // (great orders are the islands' too: game/orders.ts)
 for (const d of DECOR) { if (sailors.has(d.id)) d.price = 0; d.only = undefined; } // (a price of nothing: no longer sold, but one you have stays yours)
 const redo = (id: string, o: Partial<(typeof DECOR)[number]>) => Object.assign(DECOR.find((d) => d.id === id)!, o);
 redo("chest", { name: "Iron-bound chest", blurb: "Oak and iron, with a lock that sticks" }); redo("oars", { blurb: "Off an old lake boat" });

@@ -313,6 +313,12 @@ const ALL: Step[] = [
     done: (_w, _m, seen) => seen.has("helper"),
   },
   {
+    icon: "🎪", title: "Take on a great order",
+    touch: "When your three ranks add up to <b>5</b>, islands ask for <b>great orders</b> on their <b>📜 notice board</b>: a festival's whole feast, or stores for a lighthouse. Each needs something you <b>catch</b>, something you <b>grow</b> and something you <b>trade</b> for. Bring it bit by bit. It pays well, and the first time there is a gift for your home.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("great"),
+  },
+  {
     icon: "🥅", title: "Shoot a net",
     touch: "Gull Skerry sells a <b>fishing net</b> once you're a Deckhand. At the helm of a fishing sailboat or a lugger, tap <b>🥅 Shoot the net</b> and sail through the fish: it fills behind you. Tap <b>Haul net</b> and answer the circles to bring it in.",
     done: (_w, _m, seen) => seen.has("net"),
