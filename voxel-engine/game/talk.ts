@@ -13,6 +13,7 @@
 import { setting } from "./setting";
 import type { Market } from "./economy";
 import { PRESERVED, priceOf } from "./economy";
+import { GOODS } from "./trade";
 import { percent, wants, type Want } from "./demand";
 import { label } from "./cook";
 import { ordersOn, orderText, type Order } from "./customers";
@@ -173,13 +174,13 @@ export function tellerTalk(c: TalkCtx): Talk {
   const t = TELLERS[c.isle] ?? { name: "The teller", greet: "Welcome to the market!" }, m = c.market;
   const menu = (): Choice[] => [
     { label: "🪙 Let's trade", act: "sell" },
-    ...(setting.lake ? [] : [{ label: "📦 What goods do you sell?", act: "goods" } as Choice]),
+    ...(setting.lake && !GOODS[c.isle] ? [] : [{ label: "📦 What goods do you sell?", act: "goods" } as Choice]),
     { label: "💰 What sells well here?", next: "prices" },
     { label: "🧺 Who's buying today?", next: "orders" },
     ...(setting.lake ? [] : [{ label: "📜 Any work going?", act: "jobs" } as Choice]),
     { label: "🧰 What tools and seeds do you sell?", next: "tools" },
-    { label: "🏝 What should I save for?", next: "upgrades" },
-    { label: "🧭 What do the other islands want?", next: "isles" },
+    { label: `${setting.lake ? "🏠" : "🏝"} What should I save for?`, next: "upgrades" },
+    { label: setting.lake ? "🧭 Any news from the road?" : "🧭 What do the other islands want?", next: "isles" },
     { label: "👋 Goodbye", next: "bye" },
   ];
   const news = ISLE_NEWS[c.isle] ?? ISLE_NEWS.porto!, open = ordersOn(c.isle, c.dayN ?? 0, m).filter((o) => !c.served?.(o.id));
@@ -191,9 +192,9 @@ export function tellerTalk(c: TalkCtx): Talk {
       orders: { text: open.length ? `${open.map((o) => `${o.who} wants ${orderText(o)}, for ${o.pay} coins.`).join(" ")} They're standing about by the stall, and they pay better than I do.` : "Everyone's had what they came for. There'll be new orders tomorrow.", choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       tools: { text: SHOP_TALK[c.isle] ?? SHOP_TALK.porto!, choices: [{ label: "🧺 Show me the shop", act: "shop" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       upgrades: { text: upgradeTalk(c), choices: [{ label: "🏝 Show me the upgrades", act: "upgrades" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
-      isles: { text: news.slice(0, 3).join(" "), choices: [...(setting.lake ? [] : [{ label: "📈 Show me every island's prices", act: "prices" } as Choice]), { label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
+      isles: { text: news.slice(0, 3).join(" "), choices: [{ label: setting.lake ? "📈 Show me every town's prices" : "📈 Show me every island's prices", act: "prices" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
       more: { text: "What else can I do for you?", choices: menu() },
-      bye: { text: pick(["Fair winds!", "Come back with a full hold!", "Mind the gulls, they steal from the counter.", "Until next time, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
+      bye: { text: pick(setting.lake ? ["Safe roads!", "Come back with a full cart!", "Mind the geese, they bite.", "Until next time, friend."] : ["Fair winds!", "Come back with a full hold!", "Mind the gulls, they steal from the counter.", "Until next time, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
     },
   };
 }

@@ -37,7 +37,7 @@ export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
 import { classOf, specOf, CREW_FEE, type BoatClass, FLEET, DOCKS, dockLevel, docksOwed, past, shipCost, tradedFor } from "./fleet";
 import { DEEP, DRAG, Net } from "./net";
-import { rateAt, priceOf, crateKind, CRATE_FILL, PRESERVED } from "./economy";
+import { rateAt, priceOf, crateKind, CRATE_FILL, PRESERVED, type Market } from "./economy";
 import { Trade, GOODS, sellsHere, crateCost, looseCost } from "./trade";
 import { Property, DEEDS, marketStall, STALL_BOXES, hatchDoors, dryingRack, smokehouse, barnModel, compostBin, type Deed } from "./property";
 import { Estate, STORE_NAME } from "./estate";
@@ -124,10 +124,14 @@ let pageStart = true;
 // (a friend's world, joined online: its game reads the clock and the weather from the save it brought)
 setFreshWorld(() => { weather = null; });
 
+/** every market in the land: this island's, and its other towns' */
+const marketsOf = (l: Layout) => (l.market ? [{ isle: l.isle ?? "porto", market: l.market }, ...(l.towns ?? [])] : []);
+
 /** the scene with the cozy loop's places added (garden beds, kitchen) and the game started on it */
 export function withGame(scene: Scene, layout: Layout): Scene {
   const garden = new Garden(scene, layout.garden, layout.wild), kitchen = new Kitchen(scene, layout.cook, layout.press, layout.wild).add(layout.stations ?? []);
-  const m = layout.market, stall = m ? [{ name: "market-stall", parts: marketStall(), at: [{ x: m.x, y: scene.heightAt(m.x, m.z), z: m.z, yaw: m.yaw ?? 0 }] }, { name: "notice-board", parts: noticeBoard(), at: [boardAt(m)].map((b) => ({ ...b, y: scene.heightAt(b.x, b.z) })) }] : [];
+  const all = marketsOf(layout).map((t) => t.market), on = (p: { x: number; z: number; yaw?: number }) => ({ x: p.x, y: scene.heightAt(p.x, p.z), z: p.z, yaw: p.yaw ?? 0 });
+  const stall = all.length ? [{ name: "market-stall", parts: marketStall(), at: all.map(on) }, { name: "notice-board", parts: noticeBoard(), at: all.map((m) => on(boardAt(m))) }] : [];
   return {
     ...scene,
     kinds: () => [...scene.kinds(), ...smoothKinds([...garden.kinds(), ...kitchen.kinds(), ...stall])],
@@ -365,10 +369,11 @@ class CozyGame implements Game {
     };
     this.pctx = Object.defineProperties({} as PlaceCtx, { ...Object.getOwnPropertyDescriptors(this.ctx), ...Object.getOwnPropertyDescriptors(place) });
     { const a = this.animalExtra(); if (a) { a.shorn = (id) => this.flock.shorn(id, this.time); a.ground = (x, y, z) => this.footing(x, y, z); } }
-    if (layout.market) this.extras.push(teller(layout.market, layout.isle ?? "porto", scene.heightAt)); // (someone behind every market's counter)
+    for (const t of marketsOf(layout)) this.extras.push(teller(t.market, t.isle, scene.heightAt)); // (someone behind every market's counter)
+    const mart = () => this.mart;
     if (layout.ferry) { this.ferry = new Ferry(scene, layout.ferry); this.boats.push(this.ferry.boat); this.extras.push(this.ferry); }
     this.desk = new JobDesk({
-      scene, isle: layout.isle ?? "home", market: layout.market ?? null, jobs: !setting.lake, // (one town: nowhere to carry anything)
+      scene, get isle() { return layout.towns ? mart().isle : layout.isle ?? "home"; }, get market() { return mart().market; }, jobs: !setting.lake, // (one town: nowhere to carry anything)
       stores: this.stores, stand: layout.ferry?.stand ?? null,
       bag: () => this.h.inventory, bagChanged: () => { this.h.showInventory(); this.toolUi(); },
       boats: () => this.boats.filter((b) => b.spec.owned), ship: () => this.ship, shipClass: () => this.holdings().ship ?? undefined, shipAtQuay: () => this.shipAtQuay(),
@@ -1185,7 +1190,7 @@ class CozyGame implements Game {
     const a = this.hud.take();
     if (a) this.press(a);
     if (this.panel?.kind === "cook" && Math.hypot(this.panel.spot.x - p.x, this.panel.spot.z - p.z) > 3.5) this.open(null);
-    const mk = this.layout.market;
+    const mk = this.mart.market;
     if (this.panel?.kind === "place" && this.panel.at && Math.hypot(this.panel.at.x - p.x, this.panel.at.z - p.z) > 4) this.open(null);
     if (this.panel?.kind === "market" && mk && Math.hypot(mk.x - p.x, mk.z - p.z) > 5) this.open(null);
     // the upgrade path's Buy buttons work where you stand: redraw it when you come to (or leave) your house or a market
@@ -2015,7 +2020,7 @@ class CozyGame implements Game {
     } else if (id === "market") {
       this.open({ kind: "market", tab: "sell" });
     } else if (id === "talk") {
-      const m = this.layout.market, w = this.talkerNear(m && Math.hypot(m.x - p.x, m.z - p.z) < 3.6 ? 3.4 : 2.2); if (w) this.talkTo(w.t, w.by);
+      const m = this.mart.market, w = this.talkerNear(m && Math.hypot(m.x - p.x, m.z - p.z) < 3.6 ? 3.4 : 2.2); if (w) this.talkTo(w.t, w.by);
     } else if (id === "jobs") {
       this.open({ kind: "jobs" }); sfx("rustle");
     } else if (id === "home") {
@@ -2505,11 +2510,16 @@ class CozyGame implements Game {
     const p = this.who, f = this.layout.fair, fh = f && festHere(this.layout.isle ?? "", this.wx.day, this.wx.hour);
     return this.desk.near(p.x, p.z) || this.atStall() || (!!fh && Math.hypot(f.x - p.x, f.z - p.z) < f.r + (f.gap ?? 3.4) + 4);
   }
+  /** the market you trade at: this island's, or the nearest town's in a land with more than one */
+  private get mart(): { isle: string; market: Market | null } {
+    const l = this.layout, p = this.who, main = { isle: l.isle ?? "porto", market: l.market ?? null };
+    return l.towns && l.market ? marketsOf(l).reduce((a, b) => (Math.hypot(b.market.x - p.x, b.market.z - p.z) < Math.hypot(a.market.x - p.x, a.market.z - p.z) ? b : a)) : main;
+  }
   /** at the market stall */
-  private atStall() { const m = this.layout.market, p = this.who; return !!m && Math.hypot(m.x - p.x, m.z - p.z) < 3.6; }
+  private atStall() { const m = this.mart.market, p = this.who; return !!m && Math.hypot(m.x - p.x, m.z - p.z) < 3.6; }
   private talkCtx(): TalkCtx {
     const h = this.holdings(), n = nextStep(h);
-    return { isle: this.layout.isle ?? "porto", market: this.layout.market ?? null, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory, day: this.wx.hour / 24, dayN: Math.floor(this.wx.day), served: (id) => this.served[id] === Math.floor(this.wx.day), soon: this.soonText(), sea: seaTalk(this.seaNow, this.rod), fest: this.festTalk() };
+    return { ...this.mart, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory, day: this.wx.hour / 24, dayN: Math.floor(this.wx.day), served: (id) => this.served[id] === Math.floor(this.wx.day), soon: this.soonText(), sea: seaTalk(this.seaNow, this.rod), fest: this.festTalk() };
   }
   private talkTo(who: Talker, by: TalkInteraction) {
     const talk = who.talk(this.talkCtx());
@@ -2590,7 +2600,7 @@ class CozyGame implements Game {
     if (p.kind === "boathouse") { this.hud.panel("🛎 Boathouse", this.boathouseRows()); return; }
     if (p.kind === "jobs") { this.jobsAt = this.atBoard(); this.hud.panel(`📜 Jobs · 🪙 ${Math.floor(this.coins)}`, this.desk.rows(this.jobsAt)); return; }
     if (p.kind === "depot") { this.depotPanel(p.tab); return; }
-    if (p.kind === "prices") { this.hud.panel(setting.lake ? "📈 What the market pays more for" : "📈 What each island pays more for", this.desk.priceRows()); return; }
+    if (p.kind === "prices") { this.hud.panel(setting.lake ? "📈 What each market pays more for" : "📈 What each island pays more for", this.desk.priceRows()); return; }
     if (p.kind === "ferry") { this.hud.panel(`⛴ The ferry · 🪙 ${Math.floor(this.coins)}`, this.ferryRows()); return; }
     if (p.kind === "path") { this.hud.path("🏝 Island upgrades", this.pathView()); this.tour.event("path"); return; }
     if (p.kind === "box" && p.box.kind === "store") { this.storePanel(p.box, !!p.put); return; }
@@ -2967,7 +2977,7 @@ class CozyGame implements Game {
       }
       this.seaNear = Math.min(1, k / n);
     }
-    const m = this.layout.market, town = m ? Math.max(0, 1 - Math.hypot(p.x - m.x, p.z - m.z) / 45) : 0;
+    const m = this.mart.market, town = m ? Math.max(0, 1 - Math.hypot(p.x - m.x, p.z - m.z) / 45) : 0;
     const fs = this.fishing.state;
     music.follow(this.wx.hour, this.wx.id, storminess());
     audio.duck(this.faintT >= 0 ? 0.3 : fs === "bite" || fs === "reel" || fs === "land" ? 0.35 : fs === "wait" ? 0.7 : 1);
@@ -3039,12 +3049,14 @@ class CozyGame implements Game {
   private get now() { return this.wx.day + this.wx.hour / 24; }
   /** goods sold to this island's stall or bought from it: noted here, and by everyone else online */
   private dealt(what: "sold" | "bought", items: Record<string, number>) {
-    this.noteDeal(what, items); const m = this.layout.market; if (m) this.tellDo(what, m.x, m.z, { items });
+    this.noteDeal(what, items); const m = this.mart.market; if (m) this.tellDo(what, m.x, m.z, { items });
   }
   private noteDeal(what: "sold" | "bought", items: Record<string, number>) {
-    const isle = this.layout.isle ?? "porto";
+    const isle = this.mart.isle;
     for (const [k, n] of Object.entries(items)) if (what === "sold") this.trade.sold(isle, k, n, this.now); else this.trade.bought(isle, k, n, this.wx.day);
   }
+  /** the carts and wagons standing by the market */
+  private cartsBy() { const m = this.mart.market; return this.extras.flatMap((e) => { const w = e.wares; return w && m && Math.hypot(w.x - m.x, w.z - m.z) < BY_MARKET ? [w] : []; }); }
   /** the boat of yours that trades at this quay: your ship, or else the rowboat if she is in the water by it */
   private cargoBoat() {
     const m = this.layout.market, near = (b: Boat) => b.spec.owned && b.capacity > 0 && b.afloat && Math.hypot(b.x - m!.x, b.z - m!.z) < 26;
@@ -3206,7 +3218,7 @@ class CozyGame implements Game {
     const H = this.helpers, deeds = this.deeds(), rows: PlaceRow[] = [], none = { btn: "", ok: false, go: () => {} }, day = this.workDay;
     for (const id of HELPER_IDS) {
       const h = HELPERS[id], d = DEEDS.find((e) => e.id === id)!;
-      if (!deeds.has(id)) { const here = d.isle === this.layout.isle && this.where().market, wait = !!this.waitRank(id); rows.push({ icon: h.icon, name: `${d.name} · ${d.price} 🪙`, sub: `${h.does}${h.wage ? ` · ${h.wage} 🪙 a day` : ""}${this.rankNote(id)}`, btn: wait ? "" : here ? "Hire" : `At ${ISLE_NAME[d.isle!]}`, ok: here && !wait && this.coins >= d.price, go: () => { this.buyDeed(d); this.refreshPanel(); } }); continue; }
+      if (!deeds.has(id)) { const here = d.isle === this.mart.isle && this.where().market, wait = !!this.waitRank(id); rows.push({ icon: h.icon, name: `${d.name} · ${d.price} 🪙`, sub: `${h.does}${h.wage ? ` · ${h.wage} 🪙 a day` : ""}${this.rankNote(id)}`, btn: wait ? "" : here ? "Hire" : `At ${ISLE_NAME[d.isle!]}`, ok: here && !wait && this.coins >= d.price, go: () => { this.buyDeed(d); this.refreshPanel(); } }); continue; }
       const off = H.resting(id), last = H.last.day >= day - 1 ? H.last : null;
       const news = id === "deckhand" ? (last ? last.fish ? `${last.fish} fish this morning` : "Nothing this morning: there is no room for more" : "Out before dawn: fish in your stores in the morning") : id === "captain" ? (last?.made != null ? `Your half this morning: ${last.made} 🪙` : "Your half comes every dawn") : this.farmRoom <= 4 ? "Picks nothing more: there is no room for it" : "What he picks goes in your stores";
       rows.push({ icon: h.icon, name: `${h.name}, ${h.title.toLowerCase()}`, sub: off ? "At home, and paid nothing" : `${news}${h.wage ? ` · ${h.wage} 🪙 a day` : ""}`, btn: off ? "Call back" : "Send home", ok: true, go: () => { if (this.hostBuys()) return; H.setRest(id, !off, day); buzz(12); this.refreshPanel(); } });
@@ -3296,20 +3308,22 @@ class CozyGame implements Game {
   }
   /** what this island sells of its own (the market's Goods tab) */
   private goodsRows() {
-    const isle = this.layout.isle ?? "porto", m = this.layout.market ?? null, { day, hour } = this.wx, bag = this.h.inventory, tier = this.desk.goodName(), sh = this.cargoBoat(), rank = this.ranks.level("trader"), off = PERK.crateCost(rank), extra = PERK.moreCrates(rank);
+    const { isle, market: m } = this.mart, { day, hour } = this.wx, bag = this.h.inventory, tier = this.desk.goodName(), sh = this.cargoBoat(), rank = this.ranks.level("trader"), off = PERK.crateCost(rank), extra = PERK.moreCrates(rank);
     const none = () => {}, refresh = () => this.refreshPanel(), goods = GOODS[isle] ?? [];
     const rows: { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void }[] = [];
-    rows.push({ icon: "⚓", name: sh ? `${classOf(sh.spec.id)?.name ?? "Your boat"} · ${sh.hold.length + sh.deckLoad.length}/${sh.capacity} crates aboard` : "No boat of yours at this quay",
+    const cart = () => this.cartsBy().sort((a, b) => b.holds - a.holds).find((w) => w.load.length < w.holds), by = cart();
+    if (setting.lake) rows.push({ icon: by?.icon ?? "🛒", name: by ? `${by.name} · ${by.load.length}/${by.holds} crates` : "No cart of yours with room by the market", sub: by ? "Crates you buy go straight onto it" : "Crates you buy are set out beside the stall for you to load", btn: "", ok: false, go: none });
+    else rows.push({ icon: "⚓", name: sh ? `${classOf(sh.spec.id)?.name ?? "Your boat"} · ${sh.hold.length + sh.deckLoad.length}/${sh.capacity} crates aboard` : "No boat of yours at this quay",
       sub: sh && sh.room > 0 ? "Crates you buy go straight aboard" : this.ownsDepot() && this.network.room(isle) >= CRATE_FILL ? "Crates you buy go into your warehouse here" : `Crates you buy are set out beside the stall for you to carry${sh ? ": she is full" : ""}`, btn: "", ok: false, go: none });
     for (const k of goods) {
       const kind = this.boxFor(k);
       const cost = crateCost(isle, k, day, hour, off), left = Math.floor(this.trade.left(isle, k, day, tier, extra) / CRATE_FILL), to = this.desk.bestSale(k);
       rows.push({ icon: this.iconFor(k), name: `${label(k)} · ${kind} of ${CRATE_FILL}`, sub: `${left ? `${left} left today` : "Sold out: more tomorrow"} · ${to.name} pays about ${to.pays} now`, btn: left ? `Buy ${cost}` : "", ok: left > 0 && this.coins >= cost, go: () => {
         if (this.coins < cost || this.trade.left(isle, k, this.wx.day, tier, extra) < CRATE_FILL) return;
-        const items = { [k]: CRATE_FILL }, b = this.cargoBoat(), aboard = !!b?.stow({ kind, items: { ...items } }), stored = !aboard && this.ownsDepot() && this.network.room(isle) >= CRATE_FILL && this.depotMove(k, CRATE_FILL) > 0;
+        const items = { [k]: CRATE_FILL }, b = this.cargoBoat(), aboard = setting.lake ? !!cart()?.stow({ kind, items: { ...items } }) : !!b?.stow({ kind, items: { ...items } }), stored = !aboard && this.ownsDepot() && this.network.room(isle) >= CRATE_FILL && this.depotMove(k, CRATE_FILL) > 0;
         if (!aboard && !stored) this.desk.setOut(k, CRATE_FILL, kind);
         this.dealt("bought", items); this.pay(-cost); buzz(15); this.tour.event("buy-goods");
-        this.hud.say(`${this.iconFor(k)} ${aboard ? "Loaded aboard" : stored ? "In your warehouse" : "It's by the stall: carry it to your boat"}`, 2); refresh();
+        this.hud.say(`${this.iconFor(k)} ${aboard ? (setting.lake ? "Loaded" : "Loaded aboard") : stored ? "In your warehouse" : `It's by the stall: carry it to your ${setting.lake ? "cart" : "boat"}`}`, 2); refresh();
       } });
     }
     rows.push({ icon: "🧺", name: "A few for your kitchen", sub: "One at a time, and dearer than by the crate", btn: "", ok: false, go: none });
@@ -3330,14 +3344,13 @@ class CozyGame implements Game {
     return sh && m && sh.afloat && Math.hypot(sh.x - m.x, sh.z - m.z) < 26 ? sh : null;
   }
   private marketPanel(tab: "jobs" | "goods" | "sell" | "shop" | "only" | "decor" | "boats" | "up" | "crew") {
-    const m = this.layout.market ?? null, bag = this.h.inventory, icons = this.h.icons;
+    const { isle, market: m } = this.mart, bag = this.h.inventory, icons = this.h.icons;
     type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
     const rows: Row[] = [], go = (t: typeof tab) => () => this.open({ kind: "market", tab: t });
     const tabs: [typeof tab, string, string][] = [["sell", "🪙", "Sell"], ["goods", "📦", "Goods"], ["jobs", "📜", "Jobs"], ["shop", "🧺", "Shop"], setting.lake ? ["only", "👕", "Clothes"] : ["only", "✨", "Only here"], ["boats", "⛵", "Boats"], ["decor", "🖼️", "Home"], ["up", "🏝", "Upgrades"], ["crew", "🧑‍✈️", "Hands"]];
-    const tabBar = tabs.filter(([t]) => !setting.lake || !SEA_TABS.has(t)).map(([t, i, n]) => ({ label: `${i} ${n}`, on: t === tab, go: go(t) }));
+    const tabBar = tabs.filter(([t]) => !setting.lake || !SEA_TABS.has(t) || (t === "goods" && !!GOODS[isle])).map(([t, i, n]) => ({ label: `${i} ${n}`, on: t === tab, go: go(t) }));
     const refresh = () => this.refreshPanel();
     if (tab === "up") { this.tour.event("path"); this.hud.path(`🏪 ${m?.name ?? "Market"} · upgrades`, this.pathView(), tabBar); return; }
-    const isle = this.layout.isle ?? "porto";
     if (tab === "jobs") rows.push(...this.desk.rows(true));
     else if (tab === "goods") rows.push(...this.goodsRows());
     else if (tab === "sell") {
@@ -3380,7 +3393,7 @@ class CozyGame implements Game {
         if (groups.size > 1) sell(`Everything aboard (${all.length} crates)`, "💰", m?.name ? `At ${m.name}'s prices` : "", all);
       } else if (this.ship && this.ship.capacity > 0) rows.push({ icon: "⚓", name: "Bring your ship to this quay to load crates", sub: "Moor within sight of the stall", btn: "", ok: false, go: () => {} });
       // the carts standing by (game/wagon.ts, game/cart.ts): their crates of goods, each kind by itself, crate and all
-      const by = this.extras.flatMap((e) => { const w = e.wares; return w && m && Math.hypot(w.x - m.x, w.z - m.z) < BY_MARKET ? [w] : []; }), extra = PERK.crateSale(this.ranks.level("trader"));
+      const by = this.cartsBy(), extra = PERK.crateSale(this.ranks.level("trader"));
       for (const w of by) {
         const goods = w.load.filter((b) => !b.tag && Object.entries(b.items).some(([k, n]) => n >= 1 && priceOf(k)) && !Object.keys(b.items).some(isParcel)), groups = new Map<string, (typeof w.load)[number][]>();
         rows.push({ icon: w.icon, name: `${w.name} · ${w.load.length}/${w.holds} crates`, sub: goods.length ? "Goods in crates sell for 30% more than loose ones" : "Bring crates of goods on it: they sell for 30% more than loose ones", btn: "", ok: false, go: () => {} });
@@ -3454,7 +3467,7 @@ class CozyGame implements Game {
         if (many && this.coins >= y.price * many) rows.push({ icon: y.icon, name: `${many} × ${y.item}`, sub: "", btn: `Buy ${y.price * many}`, ok: true, go: buy(many) });
       }
       const elsewhere = TOOLS.filter((t) => t.isle && t.isle !== isle && !this.kit.has(t.id));
-      if (elsewhere.length) rows.push({ icon: "🧭", name: "Sold on other islands", sub: elsewhere.map((t) => `${t.icon} ${t.name}: ${ISLE_NAME[t.isle!]}`).join(" · "), btn: "", ok: false, go: () => {} });
+      if (elsewhere.length) rows.push({ icon: "🧭", name: setting.lake ? "Sold in other towns" : "Sold on other islands", sub: elsewhere.map((t) => `${t.icon} ${t.name}: ${ISLE_NAME[t.isle!]}`).join(" · "), btn: "", ok: false, go: () => {} });
       if (!rows.length) rows.push({ icon: "🧺", name: "Nothing for sale here", sub: "", btn: "", ok: false, go: () => {} });
     } else if (tab === "only") {
       // what this island makes and no other sells: clothes, things for the house, a piece for the garden
@@ -3512,7 +3525,7 @@ class CozyGame implements Game {
   }
   /** standing at your house, or at a market */
   private where() {
-    const p = this.who, hm = this.layout.home, m = this.layout.market, b = this.layout.berth, d = this.property ? this.layout.estate?.dock : undefined;
+    const p = this.who, hm = this.layout.home, m = this.mart.market, b = this.layout.berth, d = this.property ? this.layout.estate?.dock : undefined;
     const home = !!this.property && !!hm && Math.hypot(hm.x - p.x, hm.z - p.z) < 9, market = !!m && Math.hypot(m.x - p.x, m.z - p.z) < 5;
     // (your own dock: from the jetty's root out along the pier; any quay a ship berths at)
     const [dx, dz] = (d && this.layout.grounds?.plain("dock", p.x, p.z)) ?? [p.x, p.z]; // (wherever the dock is now)
@@ -3531,7 +3544,7 @@ class CozyGame implements Game {
     const h = this.holdings(), w = this.where(), now = chapterOf(h), n = nextStep(h);
     const verdict = (s: PathStep) => {
       const cost = costNow(s, h);
-      const here = !s.isle || s.isle === this.layout.isle;
+      const here = !s.isle || s.isle === this.mart.isle;
       if (s.kind === "tool") return w.market && here ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyTool(s.id as ToolId) } : { btn: here ? "At market" : `At ${ISLE_NAME[s.isle!]}`, ok: false, go: () => {} };
       if (s.kind === "deed" && s.isle) return w.market && here ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyDeed(DEEDS.find((d) => d.id === s.id)!) } : { btn: `At ${ISLE_NAME[s.isle]}`, ok: false, go: () => {} };
       if (s.kind === "deed") return w.home || w.market || (s.id.startsWith("dock") && w.boats) ? { btn: `Buy ${cost}`, ok: this.coins >= cost, go: () => this.buyDeed(DEEDS.find((d) => d.id === s.id)!) } : { btn: "At home", ok: false, go: () => {} };
@@ -3609,7 +3622,7 @@ class CozyGame implements Game {
   private buyDeed(d: Deed) {
     if (this.hostBuys()) return;
     const pr = this.property, owned = this.deeds();
-    if (this.coins < d.price || owned.has(d.id) || (d.needs && !owned.has(d.needs)) || (d.isle && d.isle !== this.layout.isle) || this.waitRank(d.id)) return;
+    if (this.coins < d.price || owned.has(d.id) || (d.needs && !owned.has(d.needs)) || (d.isle && d.isle !== this.mart.isle) || this.waitRank(d.id)) return;
     owned.add(d.id); this.coins -= d.price; this.hud.coins(this.coins);
     let news = "";
     if (isHelper(d.id)) { this.helpers.hire(d.id, this.workDay); if (d.id === "captain") { this.helpers.route = bestRoute(this.trade, this.workDay, (i) => this.desk.goodName(i)); this.helpers.save(); this.captainsShip(); } this.tour.event("helper"); }
@@ -3637,7 +3650,7 @@ class CozyGame implements Game {
   private buyTool(id: ToolId) {
     if (this.hostBuys()) return;
     const t = toolOf(id);
-    if (!t || this.kit.has(id) || this.coins < t.price || (t.isle && t.isle !== this.layout.isle) || this.waitRank(id)) return;
+    if (!t || this.kit.has(id) || this.coins < t.price || (t.isle && t.isle !== this.mart.isle) || this.waitRank(id)) return;
     this.kit.own.add(id); this.pay(-t.price); this.tour.event("buy-tool"); buzz([20, 40, 20]);
     if (id === "can") this.kit.water = this.kit.canSize;
     this.holdTool(id);
@@ -3906,7 +3919,7 @@ class CozyGame implements Game {
       const a = x.tapAt?.(this.pctx, from, dir);
       if (a) { buzz(12); a.go(this.pctx); this.scanT = 0; return true; }
     }
-    const mk = this.layout.market;
+    const mk = this.mart.market;
     if (mk && this.atStall() && [-1.1, -0.4, 0.4, 1.1].some((u) => along(from, dir, mk.x + u * Math.cos(mk.yaw ?? 0), this.scene.heightAt(mk.x, mk.z) + 1.05, mk.z - u * Math.sin(mk.yaw ?? 0), 0.45) !== null)) { this.press("market"); return true; } // (the goods on the counter)
     const find = this.comb?.under(eye, dir);
     if (find && Math.hypot(find.x - this.who.x, find.z - this.who.z) < 3) { this.pickFind(find); return this.told(eye, dir); }
@@ -4166,8 +4179,7 @@ function startBoxes(scene: Scene, layout: Layout): BoxSpot[] {
   ];
   const pr = layout.press;
   if (pr) list.push(at("jar", pr.x1 - 0.35, pr.z1 - 0.35), at("jar", pr.x1 - 0.85, pr.z1 - 0.3));
-  const m = layout.market;
-  if (m) list.push(...spotsAround({ x: m.x, y: scene.heightAt(m.x, m.z), z: m.z, yaw: m.yaw ?? 0 }, STALL_BOXES));
+  for (const { market: m } of marketsOf(layout)) list.push(...spotsAround({ x: m.x, y: scene.heightAt(m.x, m.z), z: m.z, yaw: m.yaw ?? 0 }, STALL_BOXES));
   return [...list, ...(layout.boxes?.() ?? [])];
 }
 
