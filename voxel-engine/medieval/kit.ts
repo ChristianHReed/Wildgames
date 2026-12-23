@@ -9,6 +9,7 @@
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
 import { cullCovered } from "../farm/structures";
 import { LAMP_NIGHT } from "../farm/fittings";
+import { inHall, inTower, looseParts, onJetty, onStall, type Goods } from "./loose";
 import { medHouse, Mason, opening, slope, MED, PI, PO, ST, type Hole, type HouseStyle, type Roof, type Side } from "../island/med-kit";
 
 export type RGB = readonly [number, number, number];
@@ -177,8 +178,9 @@ export function townHouse(o: TownHouse): Part[] {
   return medHouse({ seed: o.seed, hx: o.hx, hz: o.hz, floors: o.floors, roof: "gable", plaster: o.daub, shutter: M.oak, chimney: o.chimney, door: o.door, style: timbered(o.roof, o.daub, o.sign) });
 }
 
-/** the watchtower: 11 m of rough stone with a room at its foot, arrow slits, battlements and a banner */
-export function watchtower(): Part[] {
+/** the watchtower: 11 m of rough stone with a room at its foot, arrow slits, battlements and a banner (`bare`, here and
+ * below: without its loose things, which lie there to be used instead: shown.ts) */
+export function watchtower(bare = false): Part[] {
   const r = rng(811), t = new Tris(2, true), h = 2.755, m = new Mason(t, h, h, r), Yw = 10, ii = h - PI, sides = ["+z", "-z", "+x", "-x"] as const;
   const holes: Record<Side, Hole[]> = { "+z": [{ a0: -0.55, a1: 0.55, y0: 0.2, y1: 2.4 }], "-z": [], "+x": [], "-x": [] };
   for (const s of sides) { for (const y of s === "+z" ? [4.2, 7] : [1.6, 4.6, 7.2]) holes[s].push({ a0: -0.13, a1: 0.13, y0: y, y1: y + 1.1 }); }
@@ -197,18 +199,17 @@ export function watchtower(): Part[] {
   for (const y of [3.4]) { for (let x = -ii + 0.3; x < ii; x += 0.7) t.box(x - 0.08, y, -h + 0.2, x + 0.08, y + 0.18, h - 0.2, M.oak); t.box(-ii, y + 0.18, -ii, ii, y + 0.24, ii, M.plank); }
   t.box(-h + 0.02, Yw - 0.2, -h + 0.02, h - 0.02, Yw + 0.02, h - 0.02, M.stoneB);
   // a weapon rack and a chest in the guard's room
-  t.box(-ii + 0.05, 0.9, -1.4, -ii + 0.13, 1.0, 0.2, M.oak); for (let k = 0; k < 4; k++) { const z = -1.3 + k * 0.42; t.cylinder("y", -ii + 0.14, 1.3, z, 0.02, 2.2, 5, M.plank); t.cone(-ii + 0.14, 2.38, z, 0.05, 0.26, 4, M.stoneC); }
-  t.box(1.0, 0.2, -ii + 0.05, 1.9, 0.68, -ii + 0.6, M.oakC); t.box(0.97, 0.68, -ii + 0.03, 1.93, 0.76, -ii + 0.64, M.oakB);
+  t.box(-ii + 0.05, 0.9, -1.4, -ii + 0.13, 1.0, 0.2, M.oak); 
+  t.box(1.0, 0.2, -ii + 0.05, 1.9, 0.68, -ii + 0.6, M.oakC);
   // the banner
   t.cylinder("y", 0, Yw + 2.6, 0, 0.05, 5.2, 6, M.oak); t.ellipsoid(0, Yw + 5.25, 0, 0.09, 0.09, 0.09, 0, 6, () => M.gold);
-  for (let k = 0; k < 4; k++) t.box(0.05 + k * 0.42, Yw + 3.75 + k * 0.06, -0.012 + Math.sin(k * 1.6) * 0.05, 0.05 + (k + 1) * 0.42, Yw + 5.0 - k * 0.06, 0.012 + Math.sin(k * 1.6) * 0.05, k % 2 ? M.gold : M.red);
   m.lamp(0, 2.4, 0, 3.4, [-ii, 0, -ii, ii, 3.4, ii], 2.6);
   m.lantern("+z", 0.98, 2.2);
-  return built(t, m.fit);
+  return [...built(t, m.fit), ...(bare ? [] : looseParts(inTower(ii, Yw)))];
 }
 
 /** the market hall: a shingled roof on eight oak posts, open all round, with a stone floor one step up */
-export function marketHall(): Part[] {
+export function marketHall(bare = false): Part[] {
   const r = rng(77), t = new Tris(2, true), hx = 4.2, hz = 2.7, Yw = 2.9;
   t.box(-hx - 0.4, -0.5, -hz - 0.4, hx + 0.4, 0.16, hz + 0.4, M.stone);
   for (let x = -hx - 0.4; x < hx + 0.3; x += 0.6) for (let z = -hz - 0.4; z < hz + 0.3; z += 0.6) t.box(x + 0.01, 0.16, z + 0.01, Math.min(hx + 0.4, x + 0.59), 0.19 + r() * 0.012, Math.min(hz + 0.4, z + 0.59), pick(r, [M.stoneA, M.stoneB, M.stoneC, M.stone]));
@@ -222,31 +223,30 @@ export function marketHall(): Part[] {
   for (let k = 0; k < 4; k++) { const x = -hx + (k * 2 * hx) / 3; t.box(x - 0.1, Yw + 0.24, -hz - 0.2, x + 0.1, Yw + 0.42, hz + 0.2, M.oak); t.box(x - 0.08, Yw + 0.42, -0.08, x + 0.08, Yw + 0.3 + hz * 0.95, 0.08, M.oak); }
   shingle({ t, ridge: "x", ha: hx, hs: hz + 0.1, Yw: Yw + 0.3, p: 0.95 }, r);
   // tables of goods
-  for (const x of [-2.6, 0.2]) goods(t, x, 0.19, -1.2, r, x < 0 ? "bread" : "apple");
+  for (const x of [-2.6, 0.2]) goods(t, x, 0.19, -1.2, x < 0 ? "bread" : "apple");
   t.box(-0.06, Yw - 0.42, -0.06, 0.06, Yw + 0.3, 0.06, M.iron); t.box(-0.13, Yw - 0.75, -0.13, 0.13, Yw - 0.42, 0.13, LAMP_NIGHT);
-  return built(t, { lights: [{ p: [0, Yw - 0.6, 0], box: [-hx - 4, -1.5, -hz - 4, hx + 4, Yw + 0.3, hz + 4], k: 3.4, night: true }] });
+  return [...built(t, { lights: [{ p: [0, Yw - 0.6, 0], box: [-hx - 4, -1.5, -hz - 4, hx + 4, Yw + 0.3, hz + 4], k: 3.4, night: true, glass: 0.14 }] }), ...(bare ? [] : looseParts(inHall()))];
 }
-function goods(t: Tris, x: number, y: number, z: number, r: () => number, what: "bread" | "apple" | "cabbage" | "cloth", w = 1.9) {
+/** a table for goods, with two shallow boxes on it (what lies there: loose.ts `goodsOn`) */
+function goods(t: Tris, x: number, y: number, z: number, what: Goods, w = 1.9) {
   t.box(x, y + 0.78, z - 0.42, x + w, y + 0.84, z + 0.42, M.plank);
   for (const [a, b] of [[0.08, -0.34], [w - 0.16, -0.34], [0.08, 0.26], [w - 0.16, 0.26]] as const) t.box(x + a, y, z + b, x + a + 0.08, y + 0.78, z + b + 0.08, M.oak);
-  if (what === "cloth") { for (let k = 0; k < 5; k++) t.cylinder("z", x + 0.22 + k * 0.36, y + 0.93, z, 0.1, 0.7, 8, [M.red, M.blue, M.green, M.gold, M.cream][k]!, M.cream); return; }
-  for (let i = 0; i < 2; i++) { // two shallow boxes, filled
+  if (what === "cloth") return;
+  for (let i = 0; i < 2; i++) {
     const x0 = x + 0.08 + i * (w / 2), x1 = x0 + w / 2 - 0.16;
     t.box(x0, y + 0.84, z - 0.34, x1, y + 0.88, z + 0.34, M.plankB); for (const q of [-0.36, 0.33]) t.box(x0, y + 0.84, z + q, x1, y + 1.0, z + q + 0.03, M.plankB); for (const q of [x0 - 0.01, x1 - 0.02]) t.box(q, y + 0.84, z - 0.36, q + 0.03, y + 1.0, z + 0.36, M.plankB);
-    const s = what === "bread" ? 0.13 : what === "cabbage" ? 0.12 : 0.055, c = what === "bread" ? M.bread : what === "cabbage" ? M.cabbage : i ? M.apple : M.green;
-    for (let a = x0 + s + 0.02; a < x1 - s; a += s * 2.05) for (let b = z - 0.3 + s; b < z + 0.3; b += s * 2.05) t.ellipsoid(a, y + 0.9 + s * 0.6 + r() * 0.02, b, s, s * 0.75, s * (what === "bread" ? 1.3 : 1), r(), 6, () => c);
   }
 }
 /** a market stall under a striped awning */
-export function stall(seed: number, what: "bread" | "apple" | "cabbage" | "cloth", stripe: RGB): Part[] {
-  const r = rng(seed), t = new Tris(2, true);
-  goods(t, -1, 0, 0.2, r, what, 2);
+export function stall(_seed: number, what: Goods, stripe: RGB, bare = false): Part[] {
+  const t = new Tris(2, true);
+  goods(t, -1, 0, 0.2, what, 2);
   for (const x of [-1.12, 1.04]) { t.box(x, 0, 0.62, x + 0.08, 2.05, 0.7, M.oak); t.box(x, 0, -0.8, x + 0.08, 2.5, -0.72, M.oak); }
   for (let k = 0; k < 8; k++) { // the awning, sloping to the front, with a valance
     const x = -1.2 + k * 0.3, c = k % 2 ? M.cloth : stripe;
     t.quad([x, 2.52, -0.85], [x + 0.3, 2.52, -0.85], [x + 0.3, 2.0, 0.85], [x, 2.0, 0.85], c); t.quad([x, 2.0, 0.85], [x + 0.3, 2.0, 0.85], [x + 0.3, 1.82 + (k % 2) * 0.03, 0.87], [x, 1.82 + (k % 2) * 0.03, 0.87], c);
   }
-  return [{ tris: t.a, solid: false }];
+  return [{ tris: t.a, solid: false }, ...(bare ? [] : looseParts(onStall(what)))];
 }
 /** a wagon wheel in the plane across `x` */
 function wheel(t: Tris, x: number, y: number, z: number, R: number) {
@@ -348,13 +348,13 @@ export function lampPole(): Part[] {
   return [{ tris: t.a, solid: true, fit: { lights: [{ p: [a, h, 0], box: [a - 8, -2, -8, a + 8, h + 3, 8], k: 4.2, night: true }] } }];
 }
 /** a jetty out over the lake along +z, 2.2 m wide, its deck at y = 0, on piles that reach down to a deep bed */
-export function jetty(len: number, deep: number): Part[] {
+export function jetty(len: number, deep: number, bare = false): Part[] {
   const t = new Tris(2, true);
   for (let z = 0.4; z < len; z += 2.2) for (const x of [-1.0, 1.0]) t.cylinder("y", x, (0.5 - deep) / 2, z, 0.12, deep + 0.5, 7, M.oakB, M.oakC);
   for (let z = 0.4; z < len; z += 2.2) t.box(-1.15, -0.34, z - 0.09, 1.15, -0.18, z + 0.09, M.oak);
   for (const x of [-0.95, 0, 0.95]) t.box(x - 0.06, -0.18, 0, x + 0.06, -0.05, len, M.oak);
   for (let z = 0, k = 0; z < len - 1e-6; z += 0.24, k++) t.box(-1.1, -0.05, z + 0.01, 1.1, 0, Math.min(len, z + 0.23), k % 3 ? M.plank : M.plankB);
-  t.box(0.5, 0, len - 1.4, 0.95, 0.34, len - 0.95, M.plankB); for (let k = 0; k < 3; k++) t.ellipsoid(0.72, 0.36, len - 1.3 + k * 0.12, 0.17, 0.03, 0.05, 0.3 * k, 6, () => M.slateC); // a box of fish
-  return built(t);
+  t.box(0.5, 0, len - 1.4, 0.95, 0.34, len - 0.95, M.plankB); // a box of fish
+  return [...built(t), ...(bare ? [] : looseParts(onJetty(len)))];
 }
 void PO; void ST; void MED;

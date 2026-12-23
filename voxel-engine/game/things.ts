@@ -25,6 +25,8 @@ const USES: Record<string, string> = {
   Wool: "Sell it: Vinara pays best", Honey: "Sell it on the far islands · or bake a honey cake with flour and 2 eggs", Grapes: "10 make wine in the treading vat on Vinara", Wine: "Sell it away from Vinara, a crate at a time · or cook with it",
   Wood: "From trees you fell with the 🪓 axe: sell it, best in autumn",
 };
+/** say what a thing is for that only one setting has */
+export const tellUse = (k: string, text: string) => { USES[k] = text; };
 /** what a thing in the bag is for, in a few words ("" when eating it says it all) */
 export function useOf(k: string) {
   if (USES[k]) return USES[k]!;
