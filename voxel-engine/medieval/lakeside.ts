@@ -16,6 +16,8 @@ import { Wagon, type Ground, type WagonClass } from "../game/wagon";
 import { farmCart, farmWagon, handcart, loneWheel, wagonPole } from "./kit";
 import { BIT, cartHorse } from "./horse";
 import { BOARD, CARTS, FAR, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
+import { WAGON } from "./terms";
+import { PERK } from "../game/ranks";
 import { hearthAt, innBeds, millAt, ovenAt } from "./rooms";
 
 type H = (x: number, z: number) => number;
@@ -82,6 +84,7 @@ const DISHES = [{ icon: "🍲", name: "A bowl of fish stew", fills: 65, cost: 13
 const RUMOURS = [
   "“Pike go for the bait at dawn in autumn, down in the deep water.”", "“The smith never has wood enough. Nor does Piers.”", "“They say a lord is building a castle over the hills.”",
   "“Do a few turns off the notice board and folk pay you better.”", "“Hilda's tonic tastes of ditch water, but it keeps you going all day.”", "“A handcart takes six crates. Two hands take one.”", "“There's good money in cartloads, if you've a horse. See the notice board.”",
+  "“A cart full of crates does better at market than a full bag. Always has.”", "“The monk by the market pays half as much again. Holy orders, but he knows what he wants.”", "“Hens are easy. It's goats that eat your washing.”",
 ];
 const inn: Trade = {
   id: "inn", name: "Inn", icon: "🍺", who: "Edric", hours: [0, 24],
@@ -102,10 +105,14 @@ const WAGONS: WagonClass[] = [
   { id: "cart", name: "Cart", icon: "🐴", blurb: "One axle and one horse: quick, and it turns in the width of a street", price: 0,
     slots: stow(0.79, 0.32, [-0.7, -0.12], 4), base: 0, ahead: 2.35, team: [{ x: 0, coat: 0 }], half: 0.86, back: 1.05, front: 1.2,
     seat: { y: 1.24, foot: 0.8, z: 0.72 }, wheels: [{ z: 0, r: 0.6, x: 0.8 }], pace: [1.8, 5.6, 10.5], body: farmCart, wheel: loneWheel },
-  { id: "wagon", name: "Farm wagon", icon: "🐎", blurb: "Four wheels and a pair of horses", price: 320,
+  { id: "wagon", name: "Farm wagon", icon: "🐎", blurb: "Four wheels and a pair of horses", price: WAGON,
     slots: stow(0.89, 0.32, [-0.42, 0.14, 0.7, 1.26, 1.82], 6), base: 2.3, ahead: 1.95, team: [{ x: -0.46, coat: 1 }, { x: 0.46, coat: 1 }], half: 0.98, back: 0.8, front: 3.3,
     seat: { y: 1.52, foot: 0.9, z: 2.6 }, wheels: [{ z: 0, r: 0.58, x: 0.86 }, { z: 0, r: 0.5, x: 0.86, turns: true }], pace: [1.7, 5.2, 9.2], body: farmWagon, pole: wagonPole, wheel: loneWheel },
 ];
+
+/** every trade in the town (check.ts) */
+export const TRADES: readonly Trade[] = [smith, baker, weaver, carpenter, herbs, greens, pedlar, inn];
+export { PACK };
 
 /** what each trade is short of now and then (the notice board) */
 const WANTS: Partial<Record<string, Stop["wants"]>> = {
@@ -126,7 +133,7 @@ export function lakeside(h: H) {
   const ground: Ground = { heightAt: h, waterY: 0, roads: PATHS, town: (x, z) => Math.abs(x) < 46 && z > -50 && z < 46, bit: BIT };
   const wagons = WAGONS.map((k, i) => new Wagon(ID, k, STABLES[0]!.stand[i]!, ground)), far = FAR.map((f) => ({ ...f, y: h(f.x, f.z), to: f.to.map((t) => `${ID}/${t}`) }));
   const quay = { x: JETTY.x + 2.6, z: JETTY.z - 4 }, carts: Cart[] = [];
-  const work = new Errands(ID, stops, { quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons] });
+  const work = new Errands(ID, stops, { quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (p: readonly [number, number]) => spot(p[0], h(p[0], p[1]), p[1], 2.3);
 
   const list: Place[] = [
