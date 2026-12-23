@@ -15,6 +15,7 @@ import { loadRealm } from "./realm";
 import { HALF, heightAt, inLake, makeLand, realmScene } from "./land";
 import { townLayout } from "./town";
 import { townsfolk } from "./folk";
+import { lakeside } from "./lakeside";
 
 /** the game looks for shores, fish and moorings this far round the town, not over the whole realm */
 const NEAR = 560;
@@ -27,7 +28,9 @@ async function go() {
   const land = realmScene(phone), layout = townLayout(heightAt);
   layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200]].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
   layout.fishing = { has: inLake, elsewhere: "🌊 Nothing bites in the sea: fish the big lake by the town" };
-  layout.extras = () => [townsfolk(heightAt), new Fair(REALM, layout.fair!, heightAt)];
+  const town = lakeside(heightAt);
+  layout.stations = town.stations; layout.work = town.work;
+  layout.extras = () => [townsfolk(heightAt), new Fair(REALM, layout.fair!, heightAt), ...town.extras()];
   setSeaChart({ here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => land.stream!.farColor(x, z, heightAt(x, z), 32) }] });
   const scene = withGame({ ...land, half: NEAR }, layout);
   // (the land lists what stands in each tile from the whole scene's kinds: the town's and the game's)

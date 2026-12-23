@@ -9,7 +9,7 @@ import { M, timbered } from "./kit";
 const WORDS: [RegExp, string][] = [
   [/\b([Yy]our) islander\b/g, "$1 character"], [/\bSave & set sail ⛵/g, "Save & set off 🐎"],
   [/\bChart of the isles\b/g, "Map of the realm"], [/\btap the sea to set a course\b/g, "tap the map to mark a place"],
-  [/🏝️?/g, "🏰"],
+  [/🏝️?/g, "🏰"], [/📜 Jobs\b/g, "📜 Town work"],
   [/\bIsland upgrades\b/g, "Upgrades"], [/\bisland upgrades\b/g, "upgrades"],
   [/\bat Carthage town's market\b/g, "at the town market"], [/\bCarthage town\b/g, "the town"], [/\bharbour town\b/g, "town"],
   [/\b[Oo]n your home isle\b/g, "By your house"], [/\b(your|the) home isle\b/gi, "your homestead"], [/\bhome isle\b/g, "homestead"], [/\bYour island\b/g, "Your land"],

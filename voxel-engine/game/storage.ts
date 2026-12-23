@@ -21,7 +21,9 @@ const SAVE = `${setting.save}island-stores-1`;
 
 export type Box = { id: number; kind: BoxKind; x: number; y: number; z: number; yaw: number; items: Record<string, number>;
   /** how old each kind of fresh food in it is (game/pantry.ts) */
-  ages?: Record<string, number> };
+  ages?: Record<string, number>;
+  /** the town work it belongs to (game/errands.ts) */
+  tag?: string };
 /**
  * Where a container stands when an island is first visited. Every crate and barrel on an island's quays, by its
  * doors and in its kitchens is one of these (a scene never draws a still one of its own), so all of them can be

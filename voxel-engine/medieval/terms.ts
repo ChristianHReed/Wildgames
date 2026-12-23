@@ -8,9 +8,12 @@ import { TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
 import { RANKS } from "../game/ranks";
-import { SHOP } from "../game/economy";
+import { PRICES, SHOP } from "../game/economy";
 import { YARD } from "../game/yard";
-import { RECIPES } from "../game/items";
+import { FOOD, ICONS, RECIPES } from "../game/items";
+import { addFood } from "../game/cook";
+import { KEEPS } from "../game/pantry";
+import { HOLDS } from "../game/storage";
 import { FESTS, ISLE_TITLE } from "../game/festivals";
 import { TELLERS, SHOP_TALK, ISLE_NEWS, HI, TIP, MEN, WOMEN } from "../game/talk";
 import { DEFAULT_LOOK, OUTFITS } from "../farm/looks";
@@ -81,6 +84,11 @@ for (const y of YARD) y.isles = [REALM];
 // (nothing here needs what only the sea or an olive grove gives)
 keep(RECIPES, (r) => !["Octopus", "Squid", "Tuna", "Olive oil", "Olives"].some((k) => k in r.needs));
 
+// what the town's own gardens grow
+for (const [k, one, many, icon, price, fills, keeps] of [["Cabbage", "cabbage", "cabbages", "🥬", 2, 7, 2400], ["Lettuce", "lettuce", "lettuces", "🥗", 1, 4, 700], ["Pumpkin", "pumpkin", "pumpkins", "🎃", 4, 12, 4800]] as const) {
+  addFood(k, [one, many]); PRICES[k] = price; FOOD[k] = fills; ICONS[k] = icon; KEEPS[k] = keeps; HOLDS.crate.takes.push(k);
+}
+
 // ── the way up ── (the trader's path is all ships and docks: it comes with wagons and a second town)
 const drop = new Set(["pots", "farmhouse", "estate", "hands"]);
 keep(CHAPTERS, (ch) => ch.id !== "trader");
@@ -116,7 +124,7 @@ ISLE_NEWS[REALM] = [
   "The road north climbs into the woods. The mountains are a long way past them, and there's snow up there all year.",
   "They say there are castles over the hills, and towns ten times this size. All I've seen is Lakeside.",
   "Pike as long as your arm in the deep water off the jetty. You'll want a better rod than that one.",
-  "The watchman sees the whole lake from the top of his tower. He won't let anyone up, mind.",
+  "The watchman sees the whole lake from the top of his tower. He doesn't mind if you climb up.",
 ];
 Object.assign(HI, {
   fish: ["Shh, you'll scare them off. …Ah, never mind, they're not biting anyway.", "Quiet day on the lake. Want to know a secret?"],
