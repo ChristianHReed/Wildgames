@@ -227,14 +227,9 @@ export class SeaLife {
     p.x = Math.max(-this.lim, Math.min(this.lim, p.x)); p.z = Math.max(-this.lim, Math.min(this.lim, p.z));
   }
 
-  /**
-   * Move everyone on and draw them. `eye`: where you are (far things are skipped); `boat`: a boat moving out at sea
-   * (the dolphins come to ride beside it). Returns the frame's mesh (7-float vertices; valid until the next call).
-   */
-  update(dt: number, t: number, eye: number[], boat: { x: number; z: number; fx: number; fz: number; speed: number } | null) {
-    const out = this.out, wy = this.wy; out.n = 0; fx.a = [];
-    const near = (x: number, z: number, r: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < r;
-
+  /** the dolphins, orcas and humpbacks: only where there is a sea (a lake has none) */
+  private pods(dt: number, t: number, near: (x: number, z: number, r: number) => boolean, boat: { x: number; z: number; fx: number; fz: number; speed: number } | null) {
+    const out = this.out, wy = this.wy;
     // the dolphins: five abreast, each leaping in turn; they come to a boat that is moving at sea
     const pod = this.dolphins, rideTo = boat && Math.abs(boat.speed) > 1 && Math.hypot(boat.x - pod.x, boat.z - pod.z) < 90 && this.scene.heightAt(boat.x, boat.z) < wy - 1.8
       ? [boat.x + boat.fx * 7, boat.z + boat.fz * 7] as [number, number] : null;
@@ -283,6 +278,17 @@ export class SeaLife {
       if (w.ph > w.breachAt + 5) w.breachAt = w.ph + 70 + Math.random() * 60;
       place(HUMPBACK, out, w.x, y, w.z, yaw, pitch, roll, amp, w.ph * 1.1);
     }
+  }
+
+  /**
+   * Move everyone on and draw them. `eye`: where you are (far things are skipped); `boat`: a boat moving out at sea
+   * (the dolphins come to ride beside it). Returns the frame's mesh (7-float vertices; valid until the next call).
+   */
+  update(dt: number, t: number, eye: number[], boat: { x: number; z: number; fx: number; fz: number; speed: number } | null) {
+    const out = this.out, wy = this.wy; out.n = 0; fx.a = [];
+    const near = (x: number, z: number, r: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < r;
+
+    if (!this.lake) this.pods(dt, t, near, boat);
 
     // the fish schools: a ball of fish turning just under the surface; the water ripples over them; one jumps
     for (const s of this.schools) {
