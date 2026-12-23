@@ -18,7 +18,7 @@ import { K } from "./models";
 import { OPEN_SEA } from "./boat";
 import { writeSoft } from "../farm/soft";
 import { TURTLE_SKIN, dolphinBody, humpbackBody, orcaBody, turtleBody, type Body } from "./sea-bodies";
-import { SPECIES, catchModel, seaDepth } from "./catches";
+import { SPECIES, catchModel, seaDepth, type Water } from "./catches";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
@@ -141,7 +141,7 @@ const yawOf = (hx: number, hz: number) => Math.atan2(-hz, hx);
 type Splash = { x: number; z: number; t: number; big: number };
 type School = { hx: number; hz: number; x: number; z: number; n: number; kind: number; ph: number; jumpAt: number; jump: { t: number; a: number; r: number } | null; ripples: { a: number; r: number; t: number }[] };
 type Loop = { x: number; z: number; r: number; ph: number; sp: number };
-type Pod = { x: number; z: number; hx: number; hz: number; speed: number; turn: number; wander: number };
+type Pod = { x: number; z: number; hx: number; hz: number; speed: number; turn: number; wander: number; /** nowhere near (`follow`) */ gone?: boolean };
 
 export class SeaLife {
   private out = new Buf();
@@ -154,9 +154,13 @@ export class SeaLife {
   private rays: Loop[] = [];
   private turtles: Loop[] = [];
   private wy: number; private lim: number;
-  /** `lake`: only the schools at `extra`, nothing that lives in the sea */
-  constructor(private scene: Scene, extra: { x: number; z: number }[] = [], private lake = false) {
-    this.wy = scene.waterY; this.lim = scene.half + OPEN_SEA * 0.7;
+  /**
+   * `water`: set in a land too big to fill (medieval/): which kind of water a place is. The schools at `extra` stay
+   * where they are; the rest, and everything that lives in the sea, is kept near whoever is there to see it (`follow`).
+   */
+  constructor(private scene: Scene, extra: { x: number; z: number }[] = [], private water?: (x: number, z: number) => Water) {
+    const lake = !!water;
+    this.wy = scene.waterY; this.lim = (scene.reach ?? scene.half) + OPEN_SEA * 0.7;
     const deep = (x: number, z: number, d: number) => scene.heightAt(x, z) < this.wy - d;
     // fish schools: just off the shore all round (where the shelf has dropped to 1–2 m), and in the harbours
     const homes: [number, number][] = extra.map((e) => [e.x, e.z]);
@@ -186,7 +190,7 @@ export class SeaLife {
       if (!deep(c * r, s * r, 1.3) || deep(c * r, s * r, 3.2)) continue;
       (k % 2 ? this.turtles : this.rays).push({ x: c * r, z: s * r, r: 3 + (k % 3) * 1.5, ph: k * 1.9, sp: 0.12 + (k % 3) * 0.03 });
     }
-    if (lake) return;
+    if (lake) { this.fixed = homes.length; for (const [x, z, p] of [[0, 0, 3], [0, 0, 40]] as const) this.whales.push({ x, z, hx: 1, hz: 0, speed: 1.3, turn: 0, wander: p, ph: p, breachAt: p + 30, gone: true }); this.dolphins.gone = this.orcas.gone = true; return; }
     // the pods start out at sea, south of the island where the boats go
     const R = scene.half + 12;
     Object.assign(this.dolphins, { x: -30, z: R });
@@ -210,8 +214,64 @@ export class SeaLife {
     return b ? { x: b.x, z: b.z, d } : null;
   }
 
+  // ── a big land: life kept near you ──
+  private fixed = 0; private followT = 0; private n = 0;
+  /** open sea all round, deep enough for the pods (never a lake, a river or a cove) */
+  private roomy(x: number, z: number, r = 26) {
+    for (let k = 0; k < 7; k++) { const a = (k / 6) * TAU, d = k === 6 ? 0 : r, X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d; if (this.scene.heightAt(X, Z) > this.wy - 5 || this.water!(X, Z) !== "sea") return false; }
+    return true;
+  }
+  /** what kind of water is nearest (within some 60 m), if any is */
+  waterNear(x: number, z: number): Water | undefined {
+    for (let r = 0; r <= 60; r += 10) for (let k = 0; k < (r ? 10 : 1); k++) { const X = x + Math.cos((k / 10) * TAU) * r, Z = z + Math.sin((k / 10) * TAU) * r; if (this.scene.heightAt(X, Z) < this.wy - 0.4) return this.water!(X, Z); }
+    return undefined;
+  }
+  private follow(dt: number, ex: number, ez: number) {
+    if ((this.followT -= dt) > 0) return;
+    this.followT = 1.2;
+    const far = (o: { x: number; z: number }) => Math.hypot(o.x - ex, o.z - ez), deep = (x: number, z: number, d: number) => this.scene.heightAt(x, z) < this.wy - d;
+    const some = (near: number, wide: number): [number, number] => { const a = Math.random() * TAU, r = near + Math.random() * wide; return [ex + Math.cos(a) * r, ez + Math.sin(a) * r]; };
+    this.schools = this.schools.filter((s, i) => i < this.fixed || far(s) < 260);
+    this.rays = this.rays.filter((o) => far(o) < 160); this.turtles = this.turtles.filter((o) => far(o) < 160);
+    for (let k = 0, on = this.schools.filter((s) => far(s) < 170).length; k < 14 && on < 6; k++) {
+      const [x, z] = some(k < 5 ? 12 : 40, k < 5 ? 40 : 110), tuna = deep(x, z, 8) && this.n % 4 === 3 && this.water!(x, z) === "sea";
+      if (!deep(x, z, 1) || ![0, 1, 2, 3].every((q) => deep(x + [5, -5, 0, 0][q]!, z + [0, 0, 5, -5][q]!, 0.7)) || this.schools.some((s) => Math.hypot(s.x - x, s.z - z) < (tuna ? 45 : 30))) continue;
+      const i = this.n++; on++;
+      this.schools.push({ hx: x, hz: z, x, z, n: tuna ? 9 : 16 + (i % 3) * 3, kind: tuna ? TUNA : i % 3, ph: i * 1.7, jumpAt: i * 1.7 + 1 + (i % 4), jump: null, ripples: [] });
+    }
+    for (let k = 0; k < 6 && this.rays.length + this.turtles.length < 5; k++) {
+      const [x, z] = some(15, 80); if (this.water!(x, z) !== "sea" || !deep(x, z, 1.3) || deep(x, z, 3.2)) continue;
+      const i = this.n++; (i % 2 ? this.turtles : this.rays).push({ x, z, r: 3 + (i % 3) * 1.5, ph: i * 1.9, sp: 0.12 + (i % 3) * 0.03 });
+    }
+    // the pods come up out at sea, some way off; one that is left behind, or has run out of deep water, is gone until then
+    const apart = (p: Pod) => ![this.dolphins, this.orcas, ...this.whales].some((o) => o !== p && !o.gone && Math.hypot(o.x - p.x, o.z - p.z) < 45);
+    for (const p of [this.dolphins, this.orcas, ...this.whales]) {
+      if (!p.gone && (far(p) > 420 || !this.roomy(p.x, p.z, 12))) p.gone = true;
+      for (let k = 0; p.gone && k < 6; k++) {
+        const [x, z] = some(80, 200); if (!this.roomy(x, z)) continue;
+        const a = Math.random() * TAU; Object.assign(p, { x, z, hx: Math.cos(a), hz: Math.sin(a), turn: 0, gone: false });
+        if (!apart(p)) p.gone = true;
+      }
+    }
+  }
+  /** steer a pod in a big land's sea: it wanders, turns from the shallows and keeps within sight of whoever is there */
+  private cruise(p: Pod, dt: number, t: number, to?: [number, number] | null) {
+    const side = (tx: number, tz: number) => (p.hx * tz - p.hz * tx > 0 ? 1 : -1), rot = (a: number): [number, number] => [p.hx * Math.cos(a) - p.hz * Math.sin(a), p.hx * Math.sin(a) + p.hz * Math.cos(a)];
+    let want = Math.sin(t * 0.05 + p.wander) * 0.15;
+    if (to) want = side(to[0] - p.x, to[1] - p.z) * 0.4;
+    else if (Math.hypot(p.x - this.ex, p.z - this.ez) > 220) want = side(this.ex - p.x, this.ez - p.z) * 0.2;
+    const bad = (a: number, d: number) => { const [x, z] = rot(a), X = p.x + x * d, Z = p.z + z * d; return this.scene.heightAt(X, Z) > this.wy - 5 || this.water!(X, Z) !== "sea"; };
+    if (bad(0, 45) || bad(0, 22) || bad(0.5, 30) || bad(-0.5, 30)) want = (bad(0.9, 40) ? 1 : 0) + (bad(0.5, 30) ? 1 : 0) > (bad(-0.9, 40) ? 1 : 0) + (bad(-0.5, 30) ? 1 : 0) ? -0.55 : 0.55;
+    p.turn += (want - p.turn) * Math.min(1, dt * 1.5);
+    [p.hx, p.hz] = rot(p.turn * dt);
+    p.x += p.hx * p.speed * dt; p.z += p.hz * p.speed * dt;
+    if (this.scene.heightAt(p.x + p.hx * 6, p.z + p.hz * 6) > this.wy - 3.5) p.gone = true;
+  }
+  private ex = 0; private ez = 0;
+
   /** steer a pod over open water: wander, keep off the shallows and inside the sea, go toward `to` if given */
   private steer(p: Pod, dt: number, t: number, minDepth: number, ring: [number, number], to?: [number, number] | null) {
+    if (this.water) { this.cruise(p, dt, t, to); return; }
     let want = Math.sin(t * 0.05 + p.wander) * 0.18;
     const ax = p.x + p.hx * 14, az = p.z + p.hz * 14, R = Math.hypot(p.x, p.z);
     const shallow = this.scene.heightAt(ax, az) > this.wy - minDepth;
@@ -234,8 +294,8 @@ export class SeaLife {
     const pod = this.dolphins, rideTo = boat && Math.abs(boat.speed) > 1 && Math.hypot(boat.x - pod.x, boat.z - pod.z) < 90 && this.scene.heightAt(boat.x, boat.z) < wy - 1.8
       ? [boat.x + boat.fx * 7, boat.z + boat.fz * 7] as [number, number] : null;
     pod.speed += ((rideTo ? Math.max(3, Math.abs(boat!.speed) + 0.4) : 3.6) - pod.speed) * Math.min(1, dt);
-    this.steer(pod, dt, t, 1.8, [this.scene.half - 10, this.scene.half + 80], rideTo);
-    if (near(pod.x, pod.z, 330)) for (let i = 0; i < 5; i++) {
+    if (!pod.gone) this.steer(pod, dt, t, 1.8, [this.scene.half - 10, this.scene.half + 80], rideTo);
+    if (!pod.gone && near(pod.x, pod.z, 330)) for (let i = 0; i < 5; i++) {
       const side = (i - 2) * 2.2, back = Math.abs(i - 2) * 1.6 + Math.sin(t * 0.7 + i) * 0.6;
       const x = pod.x - pod.hz * side - pod.hx * back, z = pod.z + pod.hx * side - pod.hz * back;
       const P = 3.2 + i * 0.37, f = ((t + i * 1.13) % P) / P, LEAP = 0.34;
@@ -247,8 +307,8 @@ export class SeaLife {
 
     // the orcas: a big bull, a cow and a calf, surfacing together to breathe and slipping under again
     const orc = this.orcas;
-    this.steer(orc, dt, t, 2.0, [this.scene.half + 10, this.scene.half + 120]);
-    if (near(orc.x, orc.z, 330)) [[0, 0, 1.15], [-3.5, 5, 1], [3, 7, 0.6]].forEach(([side, back, sc], i) => {
+    if (!orc.gone) this.steer(orc, dt, t, 2.0, [this.scene.half + 10, this.scene.half + 120]);
+    if (!orc.gone && near(orc.x, orc.z, 330)) [[0, 0, 1.15], [-3.5, 5, 1], [3, 7, 0.6]].forEach(([side, back, sc], i) => {
       const x = orc.x - orc.hz * side! - orc.hx * back!, z = orc.z + orc.hx * side! - orc.hz * back!;
       const P = 10, f = ((t + i * 0.8) % P) / P, up = f < 0.5 ? Math.sin((Math.PI * f) / 0.5) : 0;
       const y = wy - 1.25 * sc! + up * 0.85 * sc! - (f >= 0.5 ? 0.6 * Math.sin((Math.PI * (f - 0.5)) / 0.5) : 0);
@@ -259,8 +319,9 @@ export class SeaLife {
 
     // the humpbacks: far out; a slow roll at the surface with a blow, then the flukes go up as it dives; now and then a breach
     for (const w of this.whales) {
+      if (w.gone) continue;
       this.steer(w, dt, t, 2.0, [this.scene.half + 40, this.scene.half + 200]);
-      if (!near(w.x, w.z, 360)) continue;
+      if (w.gone || !near(w.x, w.z, 360)) continue;
       w.ph += dt;
       const P = 26, f = (w.ph % P) / P, yaw = yawOf(w.hx, w.hz);
       let y = wy - 1.9, pitch = 0, roll = Math.sin(w.ph * 0.3) * 0.08, amp = 0.5;
@@ -288,7 +349,8 @@ export class SeaLife {
     const out = this.out, wy = this.wy; out.n = 0; fx.a = [];
     const near = (x: number, z: number, r: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < r;
 
-    if (!this.lake) this.pods(dt, t, near, boat);
+    if (this.water) { this.ex = eye[0]!; this.ez = eye[2]!; this.follow(dt, this.ex, this.ez); }
+    this.pods(dt, t, near, boat);
 
     // the fish schools: a ball of fish turning just under the surface; the water ripples over them; one jumps
     for (const s of this.schools) {

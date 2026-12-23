@@ -9,12 +9,14 @@
 import { fenceSegment, wheatPatch, type Kind } from "../farm/farm-scene";
 import type { Placement } from "../voxelcore";
 import { barrel, bench } from "../island/harbour";
-import { crates, haystack, vegRow, well } from "../island/chain/props";
+import { haystack, vegRow, well } from "../island/chain/props";
 import { Flats, KindList, Paths, Placer, inR, lampsAlong, rect, hash, noise, type P2, type Rect, type RGB } from "../island/chain/kit";
 import { hex } from "../farm/farm-scene";
 import { spotsAt } from "../game/storage";
+import { noticeBoard } from "../game/jobdesk";
+import { furnish, type Room } from "./rooms";
 import type { Layout } from "../game/layout";
-import { M, handcart, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
+import { M, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
 
 type H = (x: number, z: number) => number;
 /** nothing of the town (its roads aside) is further than this from the square */
@@ -43,23 +45,27 @@ road([[-2, 9], [-3, 24], [-7, 38], [-8, JETTY.z + 0.5]], 1.2);
 road([[HOME.x, HOME.z + 4], [HOME.x, 0]], 0.7); road([[HOME.x, -5.6], [-45, -6.2], [-53, -7]], 0.6);
 road([[TOWER.x - 1, 0], [TOWER.x - 0.5, -14], [TOWER.x, -24]], 0.8); road([[36, 1], [38, 8]], 0.8);
 
-type House = TownHouse & { x: number; z: number; yaw: number };
+/** `room`: what goes on inside (rooms.ts), `who` lives there, and `what` it is called */
+type House = TownHouse & { x: number; z: number; yaw: number; room: Room; who: string; what: string };
 const N = 0, E = Math.PI / 2, S = Math.PI, W = -Math.PI / 2;
 /** the way each front door looks: N(orth side) houses face south over the square, and so on round it */
 export const HOUSES: House[] = [
-  { x: -9, z: -15.4, yaw: N, seed: 11, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daub, chimney: true },
-  { x: 9.5, z: -15.4, yaw: N, seed: 12, hx: 3.755, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB, chimney: true },
-  { x: -19, z: -7.8, yaw: E, seed: 13, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubC },
-  { x: -19, z: 8.2, yaw: E, seed: 14, hx: 2.755, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true },
-  { x: 19.4, z: -8.6, yaw: W, seed: 15, hx: 3.755, hz: 3.255, floors: 3, roof: "shingle", daub: M.daub, chimney: true, sign: M.red }, // the inn
-  { x: 19, z: 8.2, yaw: W, seed: 16, hx: 3.255, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubD },
-  { x: -10.6, z: 16.4, yaw: S, seed: 17, hx: 3.255, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB },
-  { x: 7.5, z: 16.4, yaw: S, seed: 18, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true },
-  { x: -14, z: 29, yaw: E, seed: 19, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubC, chimney: true },
-  { x: 4.6, z: 31, yaw: W, seed: 20, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daub },
-  { x: -8.2, z: -33, yaw: E, seed: 21, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true },
-  { x: 8.4, z: -40, yaw: W, seed: 22, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubB, chimney: true },
+  { x: -9, z: -15.4, yaw: N, seed: 11, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daub, chimney: true, sign: M.iron, room: "smithy", who: "Godfrey", what: "The smithy, north of the square" },
+  { x: 9.5, z: -15.4, yaw: N, seed: 12, hx: 3.755, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB, chimney: true, sign: M.bread, room: "bakery", who: "Mabel", what: "The bakery, north of the square" },
+  { x: -19, z: -7.8, yaw: E, seed: 13, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubC, sign: M.blue, room: "weaver", who: "Rosamund", what: "The weaver's, west of the square" },
+  { x: -19, z: 8.2, yaw: E, seed: 14, hx: 2.755, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Agnes", what: "The thatched cottage west of the square" },
+  { x: 19.4, z: -8.6, yaw: W, seed: 15, hx: 3.755, hz: 3.255, floors: 3, roof: "shingle", daub: M.daub, chimney: true, sign: M.red, room: "inn", who: "Edric", what: "The inn, east of the square" },
+  { x: 19, z: 8.2, yaw: W, seed: 16, hx: 3.255, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubD, sign: M.plank, room: "carpenter", who: "Piers", what: "The carpenter's, east of the square" },
+  { x: -10.6, z: 16.4, yaw: S, seed: 17, hx: 3.255, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB, sign: M.green, room: "herbs", who: "Hilda", what: "The herb house, south of the square" },
+  { x: 7.5, z: 16.4, yaw: S, seed: 18, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Joan", what: "The thatched cottage south of the square" },
+  { x: -14, z: 29, yaw: E, seed: 19, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubC, chimney: true, room: "home", who: "Wat", what: "The low cottage on the lake road" },
+  { x: 4.6, z: 31, yaw: W, seed: 20, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daub, room: "home", who: "Cecily", what: "The cottage on the lake road, east side" },
+  { x: -8.2, z: -33, yaw: E, seed: 21, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Alard", what: "The cottage on the north road" },
+  { x: 8.4, z: -40, yaw: W, seed: 22, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubB, chimney: true, room: "home", who: "Simon", what: "The tall house on the north road" },
 ];
+/** a point in a house's own space (rooms.ts), in the town */
+export const inHouse = (o: { x: number; z: number; yaw: number }, lx: number, lz: number): P2 => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw); return [o.x + lx * c + lz * s, o.z - lx * s + lz * c]; };
+export const houseOf = (room: Room) => HOUSES.find((h) => h.room === room)!;
 const pad = (h: { x: number; z: number; yaw: number; hx: number; hz: number }, m: number): Rect => (Math.abs(Math.sin(h.yaw)) > 0.5 ? rect(h.x, h.z, h.hz + m, h.hx + m) : rect(h.x, h.z, h.hx + m, h.hz + m));
 export const FLATS = new Flats(26);
 const KEEP: Rect[] = [];
@@ -95,10 +101,20 @@ function shore(h: H) {
   return { x: 12, z: 50, yaw: -Math.PI / 2 };
 }
 
+/** where things to use stand: the notice board, the veg rows, the carts (lakeside.ts) */
+export const BOARD = { x: -3.6, z: -8.7 }, WELL: P2 = [-6.4, 2.6];
+export const VEG = [[71, "cabbage", 13.6, 18], [72, "lettuce", 9, 21.6], [73, "pumpkin", -17.6, 17.4]] as const;
+export const CARTS = [{ id: "square", x: 10.6, z: 6.9, yaw: -0.6 }, { id: "lake", x: -11.4, z: 42, yaw: 2.6 }];
+export const STALLS = { bread: [-1.6, 6.6] as P2, greens: [-6.2, 7.2] as P2, cloth: [3.8, -7] as P2 }, PEDLAR: P2 = [27, 4.2];
+export const HAY: P2[] = [[-59.5, 5.4], [-24, -14.5], [-66, 3.6], [-71, 3.4], [54.6, 14]];
+export { TOWER, JETTY };
+
 /** everything that stands in the town */
 export function townKinds(h: H): Kind[] {
   const K = new KindList(), P = new Placer(h), at = (x: number, z: number, yaw = 0, dy = 0): Placement => P.at(x, z, yaw, 1, dy);
   HOUSES.forEach((o, i) => K.add(`house-${i}`, townHouse(o), [at(o.x, o.z, o.yaw)]));
+  HOUSES.forEach((o, i) => K.add(`room-${i}`, furnish(o.room, o), [at(o.x, o.z, o.yaw)]));
+  K.add("notice-board", noticeBoard(), [at(BOARD.x, BOARD.z)]);
   K.add("watchtower", watchtower(), [at(TOWER.x, TOWER.z)]);
   K.add("market-hall", marketHall(), [at(5.4, 1.2)]);
   K.add("well", well(31), [at(-6.4, 2.6)]);
@@ -106,13 +122,11 @@ export function townKinds(h: H): Kind[] {
   K.add("stall-b", stall(42, "cabbage", M.green), [at(-6.2, 7.2, S)]);
   K.add("stall-c", stall(43, "cloth", M.gold), [at(3.8, -7, 0)]);
   K.add("wagon-hay", wagon("hay"), [at(-59.5, 5.4, 1.45), at(-24, -14.5, 0.3)]); K.add("wagon-tilt", wagon("tilt"), [at(27, 4.2, 1.5)]);
-  K.add("handcart", handcart(), [at(10.6, 6.9, -0.6), at(-12, 34.6, 2.2)]);
   K.add("jetty", jetty(JETTY.len, 5), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
   K.add("bench", bench(), [at(-11.4, 4.5, E), at(12, -3.6, E), at(30.6, 14, E), at(-11.2, 46.6), at(HOME.x + 3.4, -5.6)]);
-  K.add("crates", crates(51), [at(11, 3.4, -0.4), at(-4.4, 48.4, 0.7)]);
   K.add("haystack", haystack(61), [at(-66, 3.6), at(-71, 3.4), at(54.6, 14)]);
   // vegetables behind the houses, in short rows
-  for (const [n, kind, x, z] of [[71, "cabbage", 13.6, 18], [72, "lettuce", 9, 21.6], [73, "pumpkin", -17.6, 17.4]] as const) K.add(`veg-${kind}`, vegRow(n, kind), [0, 1, 2].map((k) => at(x, z + k * 1.0)));
+  for (const [n, kind, x, z] of VEG) K.add(`veg-${kind}`, vegRow(n, kind), [0, 1, 2].map((k) => at(x, z + k * 1.0)));
   // the sheep's fence (2 m lengths, from each post along +x), open at a gate on the road side
   const fence: Placement[] = [], F = PASTURE;
   for (let x = F.x0; x < F.x1; x += 2) { if (Math.abs(x - 66) > 1) fence.push(at(x, F.z0)); fence.push(at(x, F.z1)); }
@@ -143,7 +157,8 @@ export function townLayout(h: H): Layout {
     fair: { x: 39, z: 16, yaw: 0, r: 4.2, gap: 2.4 },
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),
-      ...spotsAt("crate", [on(10.9, 0, 0.1), on(10.9, -1, 0)]),
+      ...spotsAt("crate", [on(10.9, 0, 0.1), on(10.9, -1, 0), on(11, 3.4, -0.4), on(11.1, 2.7, 0.2)]),
+      ...spotsAt("barrel", [on(-4.4, 48.4, 0.7)]),
     ],
   };
 }

@@ -13,12 +13,12 @@ import type { EstatePlan } from "./estate";
 import type { Land } from "./land";
 import type { Grounds } from "./grounds";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
-import type { FishingWater } from "./fishing";
+import type { Water } from "./catches";
 /** a place something stands: on what (y), turned by yaw */
 export type Spot = { x: number; y: number; z: number; yaw: number };
 export type Layout = {
-  /** where fish gather, and the only water to fish (a lake: medieval/); off every shore if not given */
-  schools?: { x: number; z: number }[]; fishing?: FishingWater;
+  /** where fish always gather (off every shore if not given); and, in a land with a sea and fresh water both, which a place is */
+  schools?: { x: number; z: number }[]; water?(x: number, z: number): Water;
   /** (on a `wild` place the garden is not made and `cook` is only a campfire's clearing) */
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
   /** boats moored afloat that you can take out (game/boat.ts), and the harbour's middle (a fish school lives there) */
@@ -67,11 +67,16 @@ export type Layout = {
   whole?: string;
   /** the box you walked in with over the line from another section (taken once, when the game starts) */
   carryIn?: () => { kind: "crate" | "barrel" | "jar" | "store"; items: Record<string, number>; ages?: Record<string, number> } | null;
+  /** hearths, ovens and mills about the town that anyone may cook at (game/kitchen.ts) */
+  stations?: import("./kitchen").Spot[];
+  /** the town's work (its notice board: game/errands.ts), for the menu */
+  work?: (c: PlaceCtx) => Row[];
   /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and
    * the ring's radius (the fair's tables and poles stand round it) */
   fair?: { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>> };
 };
 
+import type { PlaceAct, PlaceCtx, Row } from "./places";
 /** what the game lets an extra see and do */
 export type ExtraCtx = {
   readonly host: GameHost;
@@ -90,6 +95,10 @@ export type ExtraCtx = {
   handOver(): ReturnType<NonNullable<Layout["carryIn"]>>;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
+  /** something bit you (`by`: "the wolf"), from (x, z): true if that was one too many and you are carried home */
+  hurt?(by: string, x: number, z: number): boolean;
+  /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
+  away?(): boolean;
   /** the day count and the hour (game/weather.ts) */
   clock(): { day: number; hour: number };
 };
@@ -116,7 +125,9 @@ export type FerryHome = {
 export type Trip = { id: string; name: string; blurb: string; d: number; fare: number };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
-export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void } & Partial<AnimalInteraction> & Partial<FerryHome>;
+export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;
+  /** what can be done with it here (game/places.ts); is it in your hands, so you can do nothing else (a cart's handles); keep its state */
+  acts?(c: PlaceCtx): PlaceAct[]; grips?(): boolean; save?(): void } & Partial<AnimalInteraction> & Partial<FerryHome>;
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
  * south-west beach with its bow to the south */

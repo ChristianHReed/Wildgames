@@ -420,6 +420,18 @@ export class Hud {
     const h = this.el["g-hunger"]!; (h.querySelector("b") as HTMLElement).style.width = `${Math.max(0, Math.min(100, v))}%`;
     h.classList.toggle("low", v < 25);
   }
+  /** how hurt you are: hearts under the bars while any is lost (null: whole again) */
+  hearts(left: number | null, of = 3) {
+    let e = document.getElementById("g-hearts");
+    if (left === null) { e?.remove(); return; }
+    if (!e) { e = document.createElement("div"); e.id = "g-hearts"; e.style.cssText = "font-size:19px;letter-spacing:2px;padding:4px 2px;filter:drop-shadow(0 1px 2px #0008)"; this.el["g-jobs"]!.before(e); }
+    const t = "❤️".repeat(left) + "🖤".repeat(Math.max(0, of - left)); if (e.textContent !== t) e.textContent = t;
+  }
+  /** the edges of the screen flash red */
+  ouch() {
+    const e = document.createElement("div"); e.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:5;box-shadow:inset 0 0 90px 30px #c0281ecc;transition:opacity .7s"; document.body.append(e);
+    requestAnimationFrame(() => requestAnimationFrame(() => (e.style.opacity = "0"))); setTimeout(() => e.remove(), 900);
+  }
   private goalAt: { icon: string; cost: number } | null = null; private purse = 0;
   /** the purse, and how far it is toward the next upgrade (the bar under it; tap it for the upgrade path) */
   coins(n: number) {

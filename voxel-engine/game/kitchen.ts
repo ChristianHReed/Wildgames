@@ -43,6 +43,8 @@ export class Kitchen {
     for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : s.at === "rack" ? 0.9 : s.at === "smoke" ? 1.0 : s.at === "compost" ? 0.6 : s.at === "vat" ? 1.1 : 0.3); if (d < bd) { bd = d; best = s; } }
     return best;
   }
+  /** more of them, about a town (their models stand with the rest: call it before `kinds`) */
+  add(list: readonly Spot[]) { this.spots.push(...list); return this; }
   recipes(s: Station) { return RECIPES.filter((r) => r.at === s); }
   busy(s: Spot) { return this.jobs.some((j) => j.spot === s); }
   /** start a recipe if the bag holds what it needs and the station is free */
@@ -83,9 +85,8 @@ export class Kitchen {
   }
   /** fire, food in the oven, steam and smoke */
   mesh(out: number[], time: number) {
-    const job = (a: Station) => this.jobs.find((j) => j.spot.at === a);
     for (const s of this.spots) {
-      const t = new Tris(), c = Math.cos(s.yaw), sn = Math.sin(s.yaw), j = job(s.at);
+      const t = new Tris(), c = Math.cos(s.yaw), sn = Math.sin(s.yaw), j = this.jobs.find((o) => o.spot === s);
       const add = (ox: number, oy: number, oz: number) => {
         for (let i = 0; i < t.a.length; i += 6) {
           const lx = t.a[i]! + ox, lz = t.a[i + 2]! + oz;

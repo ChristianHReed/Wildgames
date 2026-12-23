@@ -273,12 +273,12 @@ export function wagon(load: "hay" | "tilt"): Part[] {
   return [{ tris: t.a, solid: false }];
 }
 /** a two-wheeled handcart resting on its handles, with sacks in it */
-export function handcart(): Part[] {
+export function handcart(sacks = true): Part[] {
   const t = new Tris(2, true);
   t.cylinder("x", 0, 0.5, 0, 0.04, 1.3, 6, M.oakB); for (const x of [-0.62, 0.62]) wheel(t, x, 0.5, 0, 0.5);
   t.box(-0.5, 0.58, -0.85, 0.5, 0.64, 0.75, M.plank); for (const x of [-0.5, 0.46]) t.box(x, 0.64, -0.85, x + 0.04, 0.95, 0.75, M.plankB); t.box(-0.5, 0.64, -0.85, 0.5, 0.95, -0.81, M.plankB);
   for (const x of [-0.42, 0.42]) t.obox([x, 0.48, 1.2], [0, -0.28, 0.96], [0, 0.96, 0.28], [1, 0, 0], [0.62, 0.03, 0.03], M.oakC);
-  for (const [x, z] of [[-0.2, -0.5], [0.2, -0.1], [-0.15, 0.3]] as const) t.ellipsoid(x, 0.8, z, 0.26, 0.2, 0.3, x * 4, 8, () => M.sack);
+  if (sacks) for (const [x, z] of [[-0.2, -0.5], [0.2, -0.1], [-0.15, 0.3]] as const) t.ellipsoid(x, 0.8, z, 0.26, 0.2, 0.3, x * 4, 8, () => M.sack);
   return [{ tris: t.a, solid: false }];
 }
 /** a lantern on an oak post with an arm (lit at dusk): the street lamps */

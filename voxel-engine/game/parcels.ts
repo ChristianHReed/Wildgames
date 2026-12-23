@@ -4,6 +4,7 @@
  * medicine go in the bag; the rest comes by the crate.
  */
 export const PARCELS: Record<string, { icon: string; c: string; c2: string }> = {
+  Letter: { icon: "✉️", c: "#f0e6cc", c2: "#c0452f" },
   "Mail sack": { icon: "✉️", c: "#c9b48a", c2: "#b39c70" },
   "Medicine chest": { icon: "🧰", c: "#8a5a3a", c2: "#c0452f" },
   "Roof tiles": { icon: "🧱", c: "#c4633a", c2: "#b0522f" },

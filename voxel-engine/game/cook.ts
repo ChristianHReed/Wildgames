@@ -41,6 +41,12 @@ const WORDS: Record<string, readonly [string, string]> = {
 export const COOKABLE = Object.keys(WORDS);
 const BY_WORD = new Map(COOKABLE.flatMap((k) => WORDS[k]!.map((w) => [w, k] as const)));
 
+/** a food of another setting (medieval/terms.ts), to cook with like the rest */
+export function addFood(k: string, words: readonly [string, string]) {
+  if (WORDS[k]) return;
+  WORDS[k] = words; COOKABLE.push(k); for (const w of words) BY_WORD.set(w, k);
+}
+
 /** how filling the things you can't eat as they are become in a dish (the rest: FOOD) */
 const RAW_FILL: Record<string, number> = {
   Fish: 14, Crab: 20, Squid: 14, Octopus: 24, Lobster: 30, Tuna: 45, Swordfish: 60,

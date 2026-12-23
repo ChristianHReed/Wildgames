@@ -9,7 +9,7 @@ import { M, timbered } from "./kit";
 const WORDS: [RegExp, string][] = [
   [/\b([Yy]our) islander\b/g, "$1 character"], [/\bSave & set sail ⛵/g, "Save & set off 🐎"],
   [/\bChart of the isles\b/g, "Map of the realm"], [/\btap the sea to set a course\b/g, "tap the map to mark a place"],
-  [/🏝️?/g, "🏰"],
+  [/🏝️?/g, "🏰"], [/📜 Jobs\b/g, "📜 Town work"],
   [/\bIsland upgrades\b/g, "Upgrades"], [/\bisland upgrades\b/g, "upgrades"],
   [/\bat Carthage town's market\b/g, "at the town market"], [/\bCarthage town\b/g, "the town"], [/\bharbour town\b/g, "town"],
   [/\b[Oo]n your home isle\b/g, "By your house"], [/\b(your|the) home isle\b/gi, "your homestead"], [/\bhome isle\b/g, "homestead"], [/\bYour island\b/g, "Your land"],
@@ -20,7 +20,7 @@ const WORDS: [RegExp, string][] = [
   [/\b[Ff]erryman\b/g, "carter"], [/\bthe sea\b/g, "the lake"],
   [/\bJars? of sardines\b/g, "Potted fish"], [/\bjars? of sardines\b/g, "potted fish"], [/\bsardines\b/g, "potted fish"],
   [/\bPizza\b/g, "Tomato flatbread"], [/\bpizza\b/g, "tomato flatbread"], [/\bPassata\b/g, "Tomato relish"], [/\bpassata\b/g, "tomato relish"],
-  [/\bBoiled crab\b/g, "Boiled crayfish"], [/\bcrabs?\b/g, "crayfish"], [/\bCrabs?\b/g, "Crayfish"], [/🦀/g, "🦞"],
+  [/\bBoiled crab\b/g, "Boiled crayfish"], [/(?<![Ss]hore )\bcrabs?\b/g, "crayfish"], [/\bCrabs?\b/g, "Crayfish"], [/🦀/g, "🦞"],
   [/\bFair winds!/g, "Safe roads!"], [/\bfull hold\b/g, "full cart"], [/\bthe gulls\b/g, "the jackdaws"],
 ];
 

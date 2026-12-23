@@ -10,7 +10,7 @@
  * How deep the water is and what the rod reaches still come first (catches.ts `bite`). `npm run loops` checks that no
  * season, hour or weather leaves a fisherman with nothing worth casting for.
  */
-import { SPECIES, type Species } from "./catches";
+import { SPECIES, type Species, type Water } from "./catches";
 import { priceOf } from "./economy";
 import { SEASONS, seasonOf, type SeasonId } from "./seasons";
 import { WEATHER, type WeatherId } from "./weather";
@@ -66,8 +66,8 @@ export function pace(sea: Sea) { const w = wait(sea); return w < 0.85 ? "They're
 /** what one of the usual size is worth */
 export const seaValue = (s: Species) => (s.n ?? 1) * priceOf(s.item);
 /** the kinds that bite best now with a rod of this tier: in season and at their hour, the dearest first */
-export function running(sea: Sea, tier: number, most = 3) {
-  return SPECIES.filter((s) => s.rod <= tier && mood(s, sea) > 1.2).sort((a, b) => mood(b, sea) * seaValue(b) - mood(a, sea) * seaValue(a)).slice(0, most);
+export function running(sea: Sea, tier: number, most = 3, water?: Water) {
+  return SPECIES.filter((s) => (!water || s.water === water) && s.rod <= tier && mood(s, sea) > 1.2).sort((a, b) => mood(b, sea) * seaValue(b) - mood(a, sea) * seaValue(a)).slice(0, most);
 }
 /** when to look for a kind, in a line: its seasons, its hours and the weather it likes */
 export function whenRuns(s: Species) {
