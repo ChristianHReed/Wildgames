@@ -1,7 +1,9 @@
 /**
  * The boats you can own, smallest first, and the docks they need. You start with the rowboat on the beach; the boat
  * list (game.ts `boatsPanel`: at your own dock, any harbour quay or market) sells the rest,
- * one ship at a time (a bigger one takes the smaller in part exchange: `TRADE_IN` of what you paid).
+ * one ship at sea at a time. You may own a fishing lugger and a trading ship together: the one you are not sailing is laid
+ * up in the boatyard (game.ts `laid`), and the boat list swaps them. A bigger ship of the same trade takes the smaller in
+ * part exchange (`TRADE_IN` of what you paid), and any ship takes the little fishing sailboat (`tradedFor`).
  *
  * - `seaworthy` is the roughest water the boat can take (the sea chart's swell: 0 calm water round the home
  *   islands only, 1 a fresh sea to the near islands, 2 open water, 3 the far islands' big swell). Rougher water
@@ -27,13 +29,20 @@ export type BoatClass = {
   len: number; dock: number;
   /** fish bite this much sooner from it (bigger boats carry better gear) */
   bites?: number;
+  /** what she is for: you keep one fishing boat and one trading ship (`tradedFor`) */
+  trade: "fish" | "cargo";
+  /** the net she can tow (game/net.ts): how many fish it holds, and how many shoals' worth it takes a second */
+  net?: { cap: number; rate: number };
+  /** a live well: what you caught keeps fresh in your bag while you are aboard */
+  well?: boolean;
 };
 
 export const FLEET: BoatClass[] = [
-  { id: "rowboat", name: "Rowboat", icon: "🚣", blurb: "A clinker church boat · calm water by the home islands · 1 crate, 1 animal", price: 0, len: 4.6, dock: 1, rig: "oars", scale: 1, seaworthy: 0, crates: 1, deckCrates: 0, beasts: 1, crew: 0, decked: false, paint: hex("#c0452f") },
-  { id: "smack", name: "Fishing sailboat", icon: "⛵", blurb: "A small dhow: a tall grey lateen sail, a jib, a deckhouse under a canopy · near islands · fish bite sooner · 2 crates, 2 animals", price: 150, len: 8.4, dock: 1, rig: "dinghy", scale: 1.2, seaworthy: 1, crates: 2, deckCrates: 0, beasts: 2, crew: 0, decked: false, paint: hex("#925f41"), bites: 0.6 },
-  { id: "cog", name: "Trading cog", icon: "📦", blurb: "Castles fore and aft, a square sail to brace, a hold below: 6 crates, 5 animals · open water", price: 600, len: 11.2, dock: 2, rig: "sail", scale: 2.4, seaworthy: 2, crates: 4, deckCrates: 2, beasts: 5, crew: 0, decked: true, paint: hex("#8b6a45"), bites: 0.75 },
-  { id: "merchant", name: "Merchant vessel", icon: "🚢", blurb: "A three-masted xebec: three lateen sails, a carved stern gallery, galley and bunks below: 16 crates, 10 animals · the far islands · needs 2 hands", price: 1800, len: 17.4, dock: 3, rig: "sail", scale: 3.3, seaworthy: 3, crates: 12, deckCrates: 4, beasts: 10, crew: 2, decked: true, paint: hex("#a08463"), bites: 0.75 },
+  { id: "rowboat", name: "Rowboat", icon: "🚣", blurb: "A clinker church boat · calm water by the home islands · 1 crate, 1 animal", price: 0, len: 4.6, dock: 1, rig: "oars", scale: 1, seaworthy: 0, crates: 1, deckCrates: 0, beasts: 1, crew: 0, decked: false, paint: hex("#c0452f"), trade: "fish" },
+  { id: "smack", name: "Fishing sailboat", icon: "⛵", blurb: "A small dhow: a tall grey lateen sail, a jib, a deckhouse under a canopy · near islands · fish bite sooner · 2 crates, 2 animals", price: 150, len: 8.4, dock: 1, rig: "dinghy", scale: 1.2, seaworthy: 1, crates: 2, deckCrates: 0, beasts: 2, crew: 0, decked: false, paint: hex("#925f41"), bites: 0.6, trade: "fish", net: { cap: 16, rate: 0.22 } },
+  { id: "lugger", name: "Fishing lugger", icon: "🛥️", blurb: "A painted bragozzo with a wide working deck: a big net, a live well that keeps your catch fresh, fish bite soonest · open water · 3 crates, 2 animals · room for hands", price: 700, len: 10.6, dock: 2, rig: "dinghy", scale: 1.6, seaworthy: 2, crates: 3, deckCrates: 0, beasts: 2, crew: 0, decked: false, paint: hex("#2f6f8f"), bites: 0.5, trade: "fish", net: { cap: 40, rate: 0.42 }, well: true },
+  { id: "cog", name: "Trading cog", icon: "📦", blurb: "Castles fore and aft, a square sail to brace, a hold below: 6 crates, 5 animals · open water", price: 600, len: 11.2, dock: 2, rig: "sail", scale: 2.4, seaworthy: 2, crates: 4, deckCrates: 2, beasts: 5, crew: 0, decked: true, paint: hex("#8b6a45"), bites: 0.75, trade: "cargo" },
+  { id: "merchant", name: "Merchant vessel", icon: "🚢", blurb: "A three-masted xebec: three lateen sails, a carved stern gallery, galley and bunks below: 16 crates, 10 animals · the far islands · needs 2 hands", price: 1800, len: 17.4, dock: 3, rig: "sail", scale: 3.3, seaworthy: 3, crates: 12, deckCrates: 4, beasts: 10, crew: 2, decked: true, paint: hex("#a08463"), bites: 0.75, trade: "cargo" },
 ];
 /** the dock at home, a step at a time: `id` is the deed that builds it (game/property.ts DEEDS; the first is there from the
  * start), `fits` the longest boat that can lie at it (m). Drawn by game/estate.ts `dock` */
@@ -52,6 +61,12 @@ export function docksOwed(deeds: ReadonlySet<string>, ship: string | undefined) 
 export const classOf = (id: string | undefined) => FLEET.find((c) => c.id === id);
 /** what a ship fetches when you trade it in for a bigger one */
 export const TRADE_IN = 0.5;
+/** the ship you give in part exchange for this one, of those you own (null: none, you keep them both) */
+export const tradedFor = (c: BoatClass, owned: readonly string[]) => owned.map(classOf).find((o) => o && o.price > 0 && o.price < c.price && (o.id === "smack" || o.trade === c.trade)) ?? null;
+/** what she costs you now */
+export const shipCost = (c: BoatClass, owned: readonly string[]) => c.price - Math.round((tradedFor(c, owned)?.price ?? 0) * TRADE_IN);
+/** a ship you have, or have gone past: a bigger one that would take her in part exchange is yours */
+export const past = (c: BoatClass, owned: readonly string[]) => owned.some((id) => id === c.id || (classOf(id)!.price > c.price && tradedFor(classOf(id)!, [c.id])));
 /** a hand's fee, paid once when they sign on */
 export const CREW_FEE = 40;
 

@@ -166,6 +166,7 @@ const PIECES: Piece[] = [
   { id: "cannery", name: "Cannery", icon: "🥫", kind: "store", at: [CANNERY.x, CANNERY.z, CANNERY.yaw], g: { x0: -4.4, z0: -3.9, x1: 4.4, z1: 4.4 } },
   { id: "compost", name: "Compost heap", icon: "🪱", kind: "yard", start: true, at: [3.4, -15.6, 0], g: { x0: -0.9, z0: -0.6, x1: 0.9, z1: 1 } },
   { id: "rack", name: "Drying rack", icon: "🎏", kind: "yard", at: [HOUSE.x - 11.2, HOUSE.z + 6.3, 0], g: box(1.1, 0.65) },
+  { id: "smoke", name: "Smokehouse", icon: "💨", kind: "yard", at: [HOUSE.x - 14.4, HOUSE.z + 6.5, 0], g: { x0: -0.95, z0: -0.9, x1: 1.35, z1: 1.2 } },
   { id: "dock", name: "Dock", icon: "⚓", kind: "dock", start: true, needed: true, at: [JETTY.x, JETTY.z, 0], g: { x0: ROOT_L.x0, z0: WATER_L.z0, x1: WATER_L.x1, z1: WATER_L.z1 }, parts: [ROOT_L, WATER_L, STERN_L] },
   { id: "beach", name: "Rowboat's landing", icon: "🚣", kind: "landing", start: true, needed: true, at: [BEACH.x, BEACH.z, BEACH.yaw], g: { x0: -3.6, z0: -1.8, x1: 11, z1: 1.8 } },
 ];
@@ -184,7 +185,7 @@ export const GROUNDS: Grounds = new Grounds({
   ],
   owned: (deeds) => {
     const level = estateLevel(deeds);
-    return [...ESTATE.plots.flatMap((p, i) => (p.level <= level && (!p.deed || deeds.has(p.deed)) ? [`plot${i}`] : [])), ...ESTATE.stores.filter((s) => s.level <= level).map((s) => s.kind), ...(deeds.has("rack") ? ["rack"] : [])];
+    return [...ESTATE.plots.flatMap((p, i) => (p.level <= level && (!p.deed || deeds.has(p.deed)) ? [`plot${i}`] : [])), ...ESTATE.stores.filter((s) => s.level <= level).map((s) => s.kind), ...["rack", "smoke"].filter((id) => deeds.has(id))];
   },
   moved: (id, at) => {
     if (id === "beach" && at) Object.assign(HOME_LAYOUT.beach, { x: at[0], z: at[1], yaw: at[2] });
@@ -333,6 +334,16 @@ function kinds() {
   for (const [x, z] of [[HOUSE.x - 15.4, HOUSE.z + 4.4], [HOUSE.x + 6.8, HOUSE.z - 1.5]] as P2[]) { cyp.push(P.at(x, z, 0.3)); P.hold(x, z, 1.4); }
   pin.push(P.at(-14, -21.5, 1.1, 1.05)); P.hold(-14, -21.5, 6);
   P.scatter(olv, 7, 400, disc(-4, -2, 24), 3.4, [0.9, 1.15], 47, ok(4));
+  // an olive grew in front of the smokehouse door: it stands at the nearest good spot instead (moved after the scatter, so the others keep their places)
+  const smoke = { x: HOUSE.x - 14.4, z: HOUSE.z + 6.5 }, apart = (x: number, z: number, t: { x: number; z: number }, d: number) => Math.hypot(t.x - x, t.z - z) > d;
+  for (const l of olv) l.forEach((t, i) => {
+    if (apart(t.x, t.z, smoke, 3.2)) return;
+    for (let r = 3; r < 10; r += 0.5) for (let a = 0; a < 6.28; a += 0.4) {
+      const x = t.x + Math.cos(a) * r, z = t.z + Math.sin(a) * r;
+      if (!ok(3)(x, z) || !apart(x, z, smoke, 5) || !apart(x, z, { x: HOUSE.x - 11.2, z: HOUSE.z + 6.3 }, 4) || olv.some((o) => o.some((u) => u !== t && !apart(x, z, u, 3.4))) || cyp.some((u) => !apart(x, z, u, 2.5))) continue;
+      l[i] = { ...t, ...P.at(x, z, t.yaw) }; P.hold(x, z, 1.7); return;
+    }
+  });
   P.scatter(bsh, 9, 400, disc(0, -4, 30), 2.2, [0.8, 1.1], 48, ok(2));
   rocks.push(P.at(18, -14, 0.5, 0.8));
   K.add("cypress-a", cypress(81), cyp); K.add("pine-0", stonePine(151), pin);

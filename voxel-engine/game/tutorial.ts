@@ -292,6 +292,11 @@ const ALL: Step[] = [
     done: (_w, _m, seen) => seen.has("buy-goods"),
   },
   {
+    icon: "🥅", title: "Shoot a net",
+    touch: "Gull Skerry sells a <b>fishing net</b> once you're a Deckhand. At the helm of a fishing sailboat or a lugger, tap <b>🥅 Shoot the net</b> and sail through the fish: it fills behind you. Tap <b>Haul net</b> and answer the circles to bring it in.",
+    done: (_w, _m, seen) => seen.has("net"),
+  },
+  {
     icon: "🗓️", title: "Plant with the seasons",
     touch: "Every crop has its <b>seasons</b>: it grows fast in them and slowly outside them. Open <b>☰ → 🗓️ Planting calendar</b> to see what to plant now. Keep a plant <b>watered</b> and pick it in season, and it may come up <b>✨ fine</b>: those sell for twice as much.",
     done: (_w, _m, seen) => seen.has("calendar") || seen.has("fine"),
@@ -345,7 +350,7 @@ const ALL: Step[] = [
     touch: "Tap the <b>tool slot</b> and take the <b>🏹 bow</b>. <b>Hold</b> the 🏹 button or anywhere on the screen to draw, <b>drag to aim</b>, and let go when the ring is small. Deer, boar and goats live outside town: walk up slowly, for they bolt if you run. Pick your arrows up again by walking to them.",
     keys: "Click the <b>tool slot</b> and take the <b>🏹 bow</b>. <b>Hold the mouse still a moment</b> to draw, <b>drag to aim</b>, and let go when the ring is small. Deer, boar and goats live outside town: walk up slowly, for they bolt if you run. Pick your arrows up again by walking to them.",
     glow: "#g-tool",
-    done: (_w, _m, seen) => seen.has("shoot"),
+    done: (_w, _m, seen) => seen.has("arrow"),
   },
 ];
 /** the steps this setting has (game/setting.ts) */

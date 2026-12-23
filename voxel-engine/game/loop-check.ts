@@ -19,11 +19,12 @@ import { ordersOn } from "./customers";
 import { mulNow, pricesNow, TRADING } from "./demand";
 import { CROPS, fineChance, fineOf, inSeason, paceOf } from "./crops";
 import { CRATE_FILL, priceOf, PRICES, SHOP, type Market } from "./economy";
-import { FLEET } from "./fleet";
+import { FLEET, classOf, tradedFor } from "./fleet";
 import { FORMS, type HullId } from "./hulls";
 import { offers, REP } from "./jobs";
+import { fills, taken } from "./net";
 import { DAYS, seasonAt } from "./seasons";
-import { CHAPTERS, nextStep, rankShort, ranksOwed, STEPS_ALL, type Holdings } from "./progress";
+import { CHAPTERS, nextStep, rankShort, ranksOwed, ships, STEPS_ALL, type Holdings } from "./progress";
 import { AT as RANK_AT, levelAt, PATHS, PERK, RANKS, TOP, WORTH, type Path } from "./ranks";
 import { crateCost, GOODS, looseCost, sellsHere, stockOf, Trade } from "./trade";
 
@@ -114,18 +115,24 @@ const near = ["porto", "skerry"];
 const share = (isles: string[]) => (isles.length > 2 ? 0.55 : 0.7);
 /** a run of weather, about as often as it comes (weather.ts NEXT) */
 const SKIES: WeatherId[] = ["clear", "cloudy", "rain", "clear", "windy", "cloudy", "clear", "fog", "clear", "rain", "storm", "cloudy"];
-function fisherman(tier: number, depth: number, jars: boolean, isles = near) {
-  const rod = RODS[tier]!, t = new Trade(); let coins = 0; points = 0;
+function fisherman(tier: number, depth: number, jars: boolean, isles = near, boat = "", smoke = false) {
+  const net = classOf(boat)?.net, rod = RODS[tier]!, t = new Trade(); let coins = 0; points = 0;
   for (let day = 0; day < YEAR; day++) {
     const got: Record<string, number> = {};
     const all = WORK * share(isles);
     for (let left = all; left > 0;) { // (the rest: sailing out, home and to market; from six in the morning to ten at night)
       const hour = 6 + 16 * (1 - left / all), sea: Sea = { season: seasonAt(day, hour), hour, weather: SKIES[Math.floor(hour / 4 + day * 5) % SKIES.length]! };
+      if (net && left % 200 < 100) { // (half the time with the net out: half of it through a school, and a minute's worth of turning and hauling to each)
+        let secs = 25, n = 0;
+        for (let due = 0; n < net.cap && secs < 150; secs++) if ((due += fills(net, 1.9, 0.5, sea)) >= 1) { due--; const f = taken(depth, sea, rnd); if (f) { got[f.s.item] = (got[f.s.item] ?? 0) + f.n; n += f.n; } }
+        left -= secs; continue;
+      }
       const { s, cm } = bite(depth, rod, rnd, (x) => mood(x, sea));
       left -= 7 * wait(sea) + 5 + (s.pull + 1 + (cm > 40 ? 1 : 0)) * 1.7; // (cast, wait and land it; a circle at a time)
       if (rnd() > 0.12) got[s.item] = (got[s.item] ?? 0) + landed(s, cm);
     }
     for (const [k, n] of Object.entries(got)) points += (n * priceOf(k) * WORTH.caught) / YEAR;
+    if (smoke) { const n = Math.min(12, Math.floor((got.Fish ?? 0) / 8)); if (n) { got["Smoked fish"] = n * 4; got.Fish! -= n * 8; } } // (a dozen fires a day)
     if (jars && got.Fish) { const n = Math.floor(got.Fish / 3); got["Jar of sardines"] = n; got.Fish -= n * 3; }
     if (jars && got.Tuna) { got["Jar of tuna"] = got.Tuna * 3; coins -= got.Tuna * 16; delete got.Tuna; } // (the oil)
     coins += sellOff(t, day, Object.fromEntries(Object.entries(got).filter((e) => e[1] > 0)), isles, isles.length > 2);
@@ -162,9 +169,9 @@ let bySeason = [0, 0, 0, 0];
 const n = (v: number) => String(Math.round(v)).padStart(5);
 const rate: number[] = [], keep = (v: number) => { rate.push(points); return v; };
 const early = { trader: keep(trader("rowboat", 150, 0)), fisherman: keep(fisherman(0, 2, false)), farmer: keep(farmer(1, false)) };
-const middle = { trader: keep(trader("cog", 800, 1)), fisherman: keep(fisherman(2, 10, true, TRADING)), farmer: keep(farmer(3, true, TRADING, 2, 45)) };
+const middle = { trader: keep(trader("cog", 800, 1)), fisherman: keep(fisherman(2, 10, true, TRADING, "smack")), farmer: keep(farmer(3, true, TRADING, 2, 45)) };
 bySeason = [0, 0, 0, 0];
-const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisherman(3, 25, true, TRADING)), farmer: keep(farmer(5, true, TRADING, 4, 30)) };
+const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisherman(3, 25, true, TRADING, "lugger", true)), farmer: keep(farmer(5, true, TRADING, 4, 30)) };
 console.log("coins a day, roughly          trader  fisherman  farmer");
 for (const [name, l] of Object.entries({ "early (rowboat, first tools)": early, "middle (cog, jars)": middle, "late (merchant vessel)": late })) console.log(`  ${name.padEnd(29)} ${n(l.trader)}      ${n(l.fisherman)}   ${n(l.farmer)}`);
 for (const [name, l] of Object.entries({ early, middle, late })) { const v = Object.values(l); if (Math.max(...v) > 3 * Math.min(...v)) problems.push(`${name}: one loop earns over three times another (${v.map(Math.round).join(", ")})`); }
@@ -199,12 +206,12 @@ console.log("days of work to each rank, one path alone");
 {
   const all = (lvl: number) => ({ fisher: lvl, farmer: lvl, trader: lvl });
   const bare = (): Holdings => ({ deeds: new Set(), ship: null, crew: 0, coins: 0, clothes: new Set(), rod: 0, tools: new Set(), ranks: all(0), lean: "fisher" });
-  const buy = (h: Holdings, id: string) => { const s = STEPS_ALL.find((x) => x.id === id)!; if (s.kind === "deed") h.deeds.add(id); else if (s.kind === "tool") h.tools!.add(id); else if (s.kind === "clothes") h.clothes.add(id); else if (s.kind === "rod") h.rod = RODS.findIndex((r) => r.id === id); else if (s.kind === "boat") h.ship = id; else h.crew = 2; };
+  const buy = (h: Holdings, id: string) => { const s = STEPS_ALL.find((x) => x.id === id)!; if (s.kind === "deed") h.deeds.add(id); else if (s.kind === "tool") h.tools!.add(id); else if (s.kind === "clothes") h.clothes.add(id); else if (s.kind === "rod") h.rod = RODS.findIndex((r) => r.id === id); else if (s.kind === "boat") { const c = classOf(id)!, was = tradedFor(c, ships(h))?.id; if (h.ship && h.ship !== was) h.laid = h.ship; h.ship = id; } else h.crew = 2; };
   for (const lean of PATHS) { // everything can be bought, whichever path you lean to, as the ranks come in one at a time
     const h = bare(); h.lean = lean;
     for (let l = 0; l <= TOP; l++) { h.ranks = all(l); for (let s = nextStep(h), n = 0; s; s = nextStep(h)) { buy(h, s.id); if (++n > 99) break; } }
     const left = STEPS_ALL.filter((s) => !(s.kind === "deed" ? h.deeds.has(s.id) : s.kind === "tool" ? h.tools!.has(s.id) : true));
-    if (left.length || h.ship !== "merchant" || h.crew < 2 || h.rod !== RODS.length - 1) problems.push(`leaning to ${lean}, some upgrades can never be bought: ${left.map((s) => s.name).join(", ")}`);
+    if (left.length || !ships(h).includes("merchant") || !ships(h).includes("lugger") || h.crew < 2 || h.rod !== RODS.length - 1) problems.push(`leaning to ${lean}, some upgrades can never be bought: ${left.map((s) => s.name).join(", ")}`);
   }
   const old = bare(); buy(old, "dock2"); buy(old, "cog"); old.ranks = ranksOwed(old); // (a save from before the ranks: what comes next stays open)
   if (rankShort("cog", old.ranks) || rankShort("dock3", old.ranks)) problems.push("an old save with a cog can't buy the next dock");

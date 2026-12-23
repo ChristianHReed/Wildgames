@@ -11,7 +11,7 @@ import { PAINTS } from "./hulls";
 export type WrightSection = "hull" | "trim" | "sail" | "emblem" | "figure" | "flag" | "extras";
 type Opt = { label: string; icon: string; set: Partial<Look>; price: number };
 
-const SIZE: Record<HullId, number> = { rowboat: 0.5, jol: 0.8, smack: 1, cog: 1.6, merchant: 2.2, ferry: 1.2 };
+const SIZE: Record<HullId, number> = { rowboat: 0.5, jol: 0.8, smack: 1, lugger: 1.3, cog: 1.6, merchant: 2.2, ferry: 1.2 };
 const COLOURS: [string, string][] = [["Red", "red"], ["Blue", "blue"], ["Green", "green"], ["Ochre", "yellow"], ["White", "white"], ["Black", "black"], ["Teal", "teal"], ["Plum", "plum"], ["Sky", "sky"], ["Bare oak", "oak"]];
 const DOT: Record<string, string> = { red: "🟥", blue: "🟦", green: "🟩", yellow: "🟨", white: "⬜", black: "⬛", teal: "🟦", plum: "🟪", sky: "🟦", oak: "🟫" };
 

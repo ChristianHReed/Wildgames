@@ -37,7 +37,7 @@ export type Layout = {
   market?: Market; /** where the market's regular customers stand (game/customers.ts) */ regulars?: readonly (readonly [number, number])[]; berth?: Berth; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
-  rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number };
+  rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number }; smoke?: { x: number; z: number; yaw: number };
   /** how the home island grows with the house: kitchen wing, plots, stores, dock, moored boats (game/estate.ts) */
   estate?: EstatePlan;
   /** where the plots, the stores, the dock, the trees and the rocks stand, on an island you can rearrange (game/grounds.ts) */
