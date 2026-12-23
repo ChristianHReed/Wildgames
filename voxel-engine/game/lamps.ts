@@ -31,7 +31,7 @@ export class Lamps implements Extra {
     if (key === this.drawn) return;
     this.drawn = key;
     const a: number[] = [], glass = hex("#3a3c40");
-    for (const l of dark) { const t = new Tris(), g = (l.glass ?? 0.1) + 0.004; t.box(-g, -0.15 - g * 0.1, -g, g, 0.168, g, glass); put(t.a, l.p[0]!, l.p[1]!, l.p[2]!, 0, a); }
+    for (const l of dark) { const t = new Tris(), g = (l.glass ?? 0.1) + 0.004; t.box(-g, -0.15 - g * 0.1, -g, g, 0.168, g, glass); put(t.a, l.p[0]!, l.p[1]!, l.p[2]!, l.yaw ?? 0, a); }
     this.mesh = new Float32Array(a); this.v++;
   }
   private act(c: PlaceCtx, l: Light): PlaceAct {

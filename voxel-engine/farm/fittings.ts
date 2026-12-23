@@ -66,7 +66,7 @@ export type Door = { p: number[]; a: number[]; n: number[]; w: number; h: number
   mate?: Door;
   /** world cells made solid while it is shut (indices into its chunk's occupancy), to clear when it opens */
   cells: { ch: { occ: Uint8Array }; i: number }[] };
-export type Light = { p: number[]; box: number[]; k: number; night?: boolean; rgb?: readonly number[]; glass?: number;
+export type Light = { p: number[]; box: number[]; k: number; night?: boolean; rgb?: readonly number[]; glass?: number; /** how its lamp is turned */ yaw?: number;
   /** a soft halo is drawn round the lamp at night (the default for lamps; a fire's flames make their own) */
   halo?: number };
 /** a light in the open: it lights a cube of half size `r` round itself */
