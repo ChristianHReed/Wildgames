@@ -7,11 +7,14 @@
  *  - then plays a year of each loop, roughly, with the game's own prices, stock, catches and harvests, and prints the
  *    coins a day. The times are estimates (`WORK`, `STOP`, the seconds a catch or a plot takes), so read them against each
  *    other, not as promises. Selling cargo eases prices for all three alike.
+ *  - checks that something is running at every season, hour and weather, and that no season leaves a rod idle;
  *  - and with the same days, how long each rank takes, and that every upgrade can be reached.
  *
  * Exit code 1 when a check fails.
  */
-import { RODS, bite } from "./catches";
+import { RODS, SPECIES, bite, landed } from "./catches";
+import { LIKES, mood, running, seaValue, wait, type Sea } from "./running";
+import { WEATHER, type WeatherId } from "./weather";
 import { ordersOn } from "./customers";
 import { mulNow, pricesNow, TRADING } from "./demand";
 import { CRATE_FILL, priceOf, PRICES, type Market } from "./economy";
@@ -23,6 +26,7 @@ import { CHAPTERS, nextStep, rankShort, ranksOwed, STEPS_ALL, type Holdings } fr
 import { AT as RANK_AT, levelAt, PATHS, PERK, RANKS, TOP, WORTH, type Path } from "./ranks";
 import { crateCost, GOODS, looseCost, sellsHere, stockOf, Trade } from "./trade";
 
+const SEASON_NAMES = ["spring", "summer", "autumn", "winter"];
 const YEAR = DAYS * 4, problems: string[] = [];
 const market = (isle: string, day: number, hour: number, rep = 1): Market => ({ x: 0, z: 0, name: isle, prices: pricesNow(isle, day, hour, rep) });
 
@@ -107,14 +111,18 @@ function sellOff(t: Trade, day: number, goods: Record<string, number>, isles: st
 const near = ["porto", "skerry"];
 /** how much of the day is left to fish or farm when you sell next door, or as far as the far islands */
 const share = (isles: string[]) => (isles.length > 2 ? 0.55 : 0.7);
+/** a run of weather, about as often as it comes (weather.ts NEXT) */
+const SKIES: WeatherId[] = ["clear", "cloudy", "rain", "clear", "windy", "cloudy", "clear", "fog", "clear", "rain", "storm", "cloudy"];
 function fisherman(tier: number, depth: number, jars: boolean, isles = near) {
   const rod = RODS[tier]!, t = new Trade(); let coins = 0; points = 0;
   for (let day = 0; day < YEAR; day++) {
     const got: Record<string, number> = {};
-    for (let left = WORK * share(isles); left > 0;) { // (the rest: sailing out, home and to market)
-      const { s, cm } = bite(depth, rod, rnd);
-      left -= 7 + 5 + (s.pull + 1 + (cm > 40 ? 1 : 0)) * 1.7; // (cast, wait and land it; a circle at a time)
-      if (rnd() > 0.12) got[s.item] = (got[s.item] ?? 0) + (s.n ?? 1);
+    const all = WORK * share(isles);
+    for (let left = all; left > 0;) { // (the rest: sailing out, home and to market; from six in the morning to ten at night)
+      const hour = 6 + 16 * (1 - left / all), sea: Sea = { season: seasonAt(day, hour), hour, weather: SKIES[Math.floor(hour / 4 + day * 5) % SKIES.length]! };
+      const { s, cm } = bite(depth, rod, rnd, (x) => mood(x, sea));
+      left -= 7 * wait(sea) + 5 + (s.pull + 1 + (cm > 40 ? 1 : 0)) * 1.7; // (cast, wait and land it; a circle at a time)
+      if (rnd() > 0.12) got[s.item] = (got[s.item] ?? 0) + landed(s, cm);
     }
     for (const [k, n] of Object.entries(got)) points += (n * priceOf(k) * WORTH.caught) / YEAR;
     if (jars && got.Fish) { const n = Math.floor(got.Fish / 3); got["Jar of sardines"] = n; got.Fish -= n * 3; }
@@ -143,6 +151,22 @@ const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisher
 console.log("coins a day, roughly          trader  fisherman  farmer");
 for (const [name, l] of Object.entries({ "early (rowboat, first tools)": early, "middle (cog, jars)": middle, "late (merchant vessel)": late })) console.log(`  ${name.padEnd(29)} ${n(l.trader)}      ${n(l.fisherman)}   ${n(l.farmer)}`);
 for (const [name, l] of Object.entries({ early, middle, late })) { const v = Object.values(l); if (Math.max(...v) > 3 * Math.min(...v)) problems.push(`${name}: one loop earns over three times another (${v.map(Math.round).join(", ")})`); }
+
+// ── what is running (running.ts) ──
+for (const s of SPECIES) if (!LIKES[s.name]) problems.push(`${s.name} has no season`);
+console.log("a day's casts, in coins each      hand   cane  brass   deep");
+{
+  const worthAt = (tier: number, depth: number, sea: Sea) => { let v = 0; for (let i = 0; i < 1500; i++) { const { s, cm } = bite(depth, RODS[tier]!, rnd, (x) => mood(x, sea)); v += (seaValue(s) / (s.n ?? 1)) * landed(s, cm); } return v / 1500; };
+  const DEPTHS = [1.5, 3.5, 9, 25], year: number[][] = [];
+  SEASON_NAMES.forEach((name, i) => {
+    const row = DEPTHS.map((d, tier) => { let v = 0, n = 0; for (const hour of [6, 12, 18, 23]) for (const weather of ["clear", "rain"] as WeatherId[]) { v += worthAt(tier, d, { season: i, hour, weather }); n++; } return v / n; });
+    year.push(row); console.log(`  ${name.padEnd(28)} ${row.map((v) => v.toFixed(1).padStart(6)).join(" ")}`);
+  });
+  RODS.forEach((r, t) => { const v = year.map((y) => y[t]!); if (Math.max(...v) > 2 * Math.min(...v)) problems.push(`the ${r.name.toLowerCase()} earns over twice as much in one season as in another`); });
+  for (let season = 0; season < 4; season++) for (let hour = 0; hour < 24; hour++) for (const weather of Object.keys(WEATHER) as WeatherId[]) {
+    const sea = { season, hour, weather }; if (!running(sea, 1).length) problems.push(`nothing runs for a cane rod in ${SEASON_NAMES[season]} at ${hour}:00 in ${weather}`);
+  }
+}
 
 // ── the ranks (ranks.ts) and the upgrades that wait for them (progress.ts) ──
 console.log("days of work to each rank, one path alone");
