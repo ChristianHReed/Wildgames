@@ -24,6 +24,7 @@
  *    the room as it is written, is shown, and is kept nowhere.
  *  - Players on another island of the chain are not drawn; their taps there don't touch this island.
  */
+import { groundAt } from "./mover";
 import { Character, type AvatarState } from "./character";
 import { Player } from "./player";
 import { savedLook, randomLook, type Look } from "./looks";
@@ -156,7 +157,7 @@ export class Online {
       this.sendT = 1 / SEND_HZ;
       const st = this.host.state();
       if (st) {
-        const a = trim(st) as AvatarState, b = g?.net?.myBoat() ?? null, msg = { t: "p", s: this.seat, w: place, a, b: b && trim(b) };
+        const a = trim({ ...st, drift: undefined }) as AvatarState, b = g?.net?.myBoat() ?? null, msg = { t: "p", s: this.seat, w: place, a, b: b && trim(b) };
         const text = JSON.stringify(msg);
         this.quietT -= 1 / SEND_HZ;
         if (text !== this.lastSent || this.quietT <= 0) { this.lastSent = text; this.quietT = 1; this.toAll(msg); }
@@ -173,6 +174,7 @@ export class Online {
       if (s.frame) for (let i = 0; i < 3; i++) c.t[i] = far ? s.frame.t[i]! : c.t[i]! + (s.frame.t[i]! - c.t[i]!) * k;
       r.fresh = false;
       const m = r.emote; if (m && !emoteOf(m.id)!.loop) m.t += dt;
+      r.avatar.ground ??= (x, y, z) => groundAt(this.host.world(), this.host.player().extra, x, y, z);
       try { r.avatar.update({ ...s, emote: m ?? undefined, x: c.x, y: c.y, z: c.z, yaw: c.yaw, frame: s.frame ? { m: s.frame.m, t: [c.t[0]!, c.t[1]!, c.t[2]!] } : undefined }, dt); r.v++; } catch { /* a pose this version can't draw */ }
       if (r.boat) boats.push(r.boat);
     }

@@ -18,6 +18,7 @@
  * Who was playing, their looks, their tools and where they stood are kept with the game ("cozy-coop-1", so they are
  * in every save slot): after a reload each seat waits for a controller, and the next controller pressed takes it.
  */
+import { Mover, groundAt } from "./mover";
 import { Player, type Input } from "./player";
 import { Character, type AvatarState } from "./character";
 import { randomLook, describe, type Look } from "./looks";
@@ -55,14 +56,14 @@ type Saved = { seat: number; look: Look; tool: string; isle?: string; x?: number
 /** one of players 2 to 4: a walker of their own, its character, and the camera behind it */
 export class Helper {
   player: Player; avatar: Character;
-  camEye = [0, 0, 0]; camD = 3.6; faceYaw: number; gait = 0; last: [number, number];
+  camEye = [0, 0, 0]; camD = 3.6; mover: Mover;
   /** the controller playing them (null while waiting for one after a reload) */
   pad: number | null = null;
   /** a swing of the tool (0..1), and the character's mesh version */
   swing = 0; v = 0; run = false;
   emote = new Emoter();
   constructor(public seat: number, world: World, at: { x: number; y: number; z: number; yaw: number }, public look: Look, public tool: string) {
-    this.player = new Player(world, at); this.player.yaw = at.yaw; this.faceYaw = at.yaw; this.last = [at.x, at.z];
+    this.player = new Player(world, at); this.player.yaw = at.yaw; this.mover = new Mover(this.player);
     this.avatar = new Character(look);
   }
 }
@@ -155,7 +156,7 @@ export class Coop {
     pl.yaw -= p.rx * 2.6 * dt; pl.pitch = Math.max(-1.3, Math.min(1.3, pl.pitch - p.ry * 2.0 * dt));
     if (p.down(BTN.X) || p.down(BTN.RT) || p.down(BTN.Y)) this.use(h);
     if (p.down(BTN.LB) || p.down(BTN.RB)) this.nextTool(h, p.down(BTN.RB) ? 1 : -1);
-    for (const [b, id] of DPAD) if (p.down(b)) { if (h.gait < 0.3) h.faceYaw = pl.yaw; h.emote.start(id); }
+    for (const [b, id] of DPAD) if (p.down(b)) { if (h.mover.speed < 0.3) h.mover.face = pl.yaw; h.emote.start(id); }
     if (p.down(BTN.VIEW)) this.toP1(h, true);
     if (p.down(BTN.MENU)) this.host.p1("menu", true);
     this.step(h, dt, { fwd: -p.ly, right: p.lx, jump: p.b[BTN.A]!, run: h.run || p.b[BTN.LT]! || Math.hypot(p.lx, p.ly) > 0.97 });
@@ -179,18 +180,14 @@ export class Coop {
     // fallen out of the world, or swum off far away: back beside player 1
     if (pl.y < S.ymin - 4 || Math.hypot(pl.x - me.x, pl.z - me.z) > 260) this.toP1(h, false);
     w.warmCells(pl.x, pl.z, 8, 1); // (the smooth things round them are made solid, as round player 1)
-    const vx = (pl.x - h.last[0]) / Math.max(dt, 1e-3), vz = (pl.z - h.last[1]) / Math.max(dt, 1e-3), v = Math.hypot(vx, vz);
-    h.last = [pl.x, pl.z];
-    h.gait += ((v < 12 ? v : h.gait) - h.gait) * Math.min(1, dt * 10);
-    if (h.swing > 0) { h.swing += dt / 0.45; if (h.swing >= 1) h.swing = 0; h.faceYaw = pl.yaw; }
-    else if (v > 0.3 && v < 12) { let d = Math.atan2(-vx, -vz) - h.faceYaw; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; h.faceYaw += d * Math.min(1, dt * 10); }
+    if (h.swing > 0) { h.swing += dt / 0.45; if (h.swing >= 1) h.swing = 0; }
     const tool = this.host.game()?.helperTools?.().find((t) => t.id === h.tool);
     const kind = ((tool as { kind?: string } | undefined)?.kind ?? "hands") as ToolKind;
     const st: AvatarState = {
-      act: pl.swimming ? "swim" : !pl.grounded && Math.abs(pl.vy) > 0.5 ? "air" : h.gait > 0.25 ? "walk" : "stand",
-      x: pl.x, y: pl.footY, z: pl.z, yaw: h.faceYaw, speed: h.gait, run: inp.run, vy: pl.vy, look: pl.pitch,
+      ...h.mover.step(pl, dt, inp.run, h.swing > 0),
       tool: { kind, t: h.swing, draw: 0, nocked: true, rgb: [1, 1, 1], carry: kind !== "hands" },
     };
+    h.avatar.ground ??= (x, y, z) => groundAt(this.host.world(), h.player.extra, x, y, z);
     h.avatar.update(h.emote.step(dt, st), dt); h.v++;
     // the camera: back along the look from over the head, pulled in before a wall (as player 1's, with one ray)
     const t = pl.eye, d = pl.dir, far = 3.6, up = 0.45;
@@ -216,7 +213,7 @@ export class Coop {
     pl.x = at.x; pl.y = at.y; pl.z = at.z; pl.vy = 0; pl.yaw = at.yaw;
     for (let k = 0; k < 40 && pl.stuck(); k++) pl.y += 0.1;
     if (pl.stuck()) { const me = this.host.player(); pl.x = me.x; pl.y = me.y; pl.z = me.z; }
-    h.last = [pl.x, pl.z];
+    h.mover.reset(pl);
     if (say) this.say(`${SEATS[h.seat]!.name} is back with ${SEATS[0].name}`);
   }
 
@@ -245,7 +242,7 @@ export class Coop {
   rebuild(world: World) {
     for (const h of this.helpers) {
       const at = this.spot(h.seat);
-      h.player = new Player(world, at); h.player.yaw = at.yaw; h.last = [at.x, at.z];
+      h.player = new Player(world, at); h.player.yaw = at.yaw; h.mover.reset(h.player);
     }
   }
   private save() {
