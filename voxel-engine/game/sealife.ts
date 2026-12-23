@@ -7,7 +7,7 @@
  * of the shelf, where only a deep-sea rod reaches, tuna "boil" at the surface with gulls over them; rays glide over
  * the sand in the shallows and sea turtles paddle about and come up to breathe.
  *
- * Each animal is one triangle list in its own frame (+x the head, y up), made once, and bent and placed on the
+ * Each animal is one triangle list in its own frame (+x the head, y up), made once (the big ones in sea-bodies.ts), and bent and placed on the
  * CPU every frame (whales and dolphins beat their flukes up and down, fish their tails side to side). Everything
  * is drawn into one reused buffer; animals far from you are skipped (fish past 70 m, the rest past 330 m), so a
  * frame is a few thousand triangles at most.
@@ -16,6 +16,8 @@ import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { K } from "./models";
 import { OPEN_SEA } from "./boat";
+import { writeSoft } from "../farm/soft";
+import { TURTLE_SKIN, dolphinBody, humpbackBody, orcaBody, turtleBody, type Body } from "./sea-bodies";
 import { SPECIES, catchModel, seaDepth } from "./catches";
 
 type RGB = readonly [number, number, number];
@@ -31,52 +33,7 @@ class Buf {
 
 // ───────────────────────── bodies ─────────────────────────
 
-type Body = { a: Float32Array; L: number };
-/** a whale or dolphin: a long body, beak or head, dorsal fin, two flippers and flukes; `paint(lat, lon)` picks the
- * colour along the body (lat 0 head .. 1 tail; lon 0 back .. 0.5 belly) */
-function cetacean(o: { L: number; ry: number; rz: number; paint: (lat: number, lon: number) => RGB; fin: number; finX: number; fluke: number; flukeC: RGB; flukeUnder?: RGB; pect: number; pectC: RGB; beak?: number; seg?: number; knobs?: RGB }): Body {
-  const t = new Tris(), h = o.L / 2, top = o.paint(0.5, 0), seg = o.seg ?? 10;
-  t.ellipsoid(0, 0, 0, h, o.ry, o.rz, 0, seg, o.paint, true);
-  if (o.beak) t.ellipsoid(h * 0.98, -o.ry * 0.25, 0, o.beak, o.ry * 0.24, o.rz * 0.24, 0, 6, () => o.paint(0.02, 0.3), true);
-  if (o.knobs) for (let k = 0; k < 7; k++) t.ellipsoid(h * (0.55 + 0.06 * (k % 3)), o.ry * 0.82, (k - 3) * o.rz * 0.13, o.ry * 0.09, o.ry * 0.06, o.ry * 0.09, 0, 4, () => o.knobs!);
-  // dorsal fin: a swept triangle, both sides
-  const fx = o.finX * h, fb = o.fin * 0.9, ft: V3 = [fx - fb * 0.75, o.ry * 0.75 + o.fin, 0];
-  const f0: V3 = [fx + fb * 0.35, o.ry * 0.86, 0], f1: V3 = [fx - fb * 0.65, o.ry * 0.8, 0];
-  for (const w of [-1, 1]) { const p: V3 = [f0[0], f0[1], w * 0.02], q: V3 = [f1[0], f1[1], w * 0.02]; t.tri(p, ft, q, top); t.tri(p, q, ft, top); }
-  // flukes: two swept blades out to the sides at the tail
-  const tx = -h * 0.98, s = o.fluke;
-  for (const w of [-1, 1]) {
-    const a: V3 = [tx + 0.1 * s, 0, 0], b: V3 = [tx - 0.45 * s, 0.02, w * s], c: V3 = [tx - 0.2 * s, 0, 0], u = o.flukeUnder ?? o.flukeC;
-    t.tri([a[0], 0.01, a[2]], b, [c[0], 0.01, c[2]], o.flukeC); t.tri(a, c, b, u); t.tri([a[0], 0.01, a[2]], [c[0], 0.01, c[2]], b, o.flukeC); t.tri(a, b, c, u);
-  }
-  // flippers: long blades down and out from behind the head
-  const px = h * 0.5, pl = o.pect;
-  for (const w of [-1, 1]) {
-    const a: V3 = [px, -o.ry * 0.45, w * o.rz * 0.7], b: V3 = [px - pl * 0.35, -o.ry * 0.95, w * (o.rz * 0.7 + pl)], c: V3 = [px - pl * 0.22, -o.ry * 0.55, w * o.rz * 0.6];
-    t.tri(a, b, c, o.pectC); t.tri(a, c, b, o.pectC);
-  }
-  return { a: new Float32Array(t.a), L: o.L };
-}
-const lerp = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-const DOLPHIN = cetacean({
-  L: 2.3, ry: 0.27, rz: 0.25, fin: 0.32, finX: -0.05, fluke: 0.36, flukeC: hex("#69767f"), pect: 0.3, pectC: hex("#6d7984"), beak: 0.22,
-  paint: (lat, lon) => { const b = Math.abs(lon - 0.5); return b < 0.17 ? hex("#e4e6e6") : b < 0.27 ? lerp(hex("#9aa6ae"), hex("#d0d4d6"), 0.4 + 0.3 * Math.sin(lat * 9)) : hex("#6b7882"); },
-});
-const ORCA = cetacean({
-  L: 6.4, ry: 0.78, rz: 0.72, fin: 1.5, finX: 0.02, fluke: 1.0, flukeC: hex("#141618"), flukeUnder: hex("#ecebe6"), pect: 1.0, pectC: hex("#141618"), beak: 0,
-  paint: (lat, lon) => {
-    const b = Math.abs(lon - 0.5), side = Math.min(lon, 1 - lon);
-    if (b < 0.2 && lat < 0.62) return hex("#f2f0ea"); // the white chin and belly
-    if (lat > 0.12 && lat < 0.24 && side > 0.13 && side < 0.24) return hex("#f2f0ea"); // the eye patch
-    if (lat > 0.42 && lat < 0.6 && side < 0.08) return hex("#7c8186"); // the grey saddle
-    if (b < 0.1 && lat > 0.62 && lat < 0.78) return hex("#f2f0ea"); // the flank flash
-    return hex("#16181b");
-  },
-});
-const HUMPBACK = cetacean({
-  L: 13, ry: 1.35, rz: 1.55, fin: 0.45, finX: -0.38, fluke: 2.2, flukeC: hex("#2a2f35"), flukeUnder: hex("#e3e1da"), pect: 4.2, pectC: hex("#dcdbd4"), knobs: hex("#3a4047"), seg: 12,
-  paint: (lat, lon) => { const b = Math.abs(lon - 0.5); return b < 0.14 && lat < 0.55 ? (Math.floor(lon * 60) % 2 ? hex("#d8d6cf") : hex("#b9b8b2")) : b < 0.22 ? hex("#4b525a") : hex("#2c3238"); },
-});
+const DOLPHIN = dolphinBody(), ORCA = orcaBody(), HUMPBACK = humpbackBody();
 /** a small fish: a slim body seen from above and from the side, a tail (bright, so it shows through the water) */
 function smallFish(L: number, back: RGB, side: RGB): Body {
   const t = new Tris(), h = L / 2, w = L * 0.11, d = L * 0.15;
@@ -96,52 +53,61 @@ const FISH = [smallFish(0.5, bright("#5f9fc2", 1.2), bright("#e2f2f8")), smallFi
 const TUNA = 3;
 /** a ray gliding over the sand: the catch model of the thornback (catches.ts), 70 cm */
 const RAY: Body = { a: catchModel(SPECIES.find((s) => s.shape === "ray")!, 70), L: 0.7 };
-/** a sea turtle: a domed shell over a pale plastron, a head and hind flippers; `turtleFlap` adds the front ones */
-const TURTLE: Body = (() => {
-  const t = new Tris(), shell = hex("#6b5a32"), scute = hex("#8a7442"), skin = hex("#8d8a6a"), eye = hex("#151515");
-  t.ellipsoid(0, 0, 0, 0.45, 0.16, 0.36, 0, 12, (lat, lon) => (lat > 0.5 ? hex("#d9cfa4") : Math.floor(lat * 6 + lon * 10) % 2 ? shell : scute));
-  t.ellipsoid(0.52, 0.02, 0, 0.13, 0.09, 0.09, 0, 8, () => skin, true);
-  t.ellipsoid(0.6, 0.06, 0.06, 0.018, 0.018, 0.018, 0, 4, () => eye); t.ellipsoid(0.6, 0.06, -0.06, 0.018, 0.018, 0.018, 0, 4, () => eye);
-  for (const w of [-1, 1]) { t.tri([-0.38, 0, w * 0.15], [-0.6, -0.02, w * 0.32], [-0.45, 0, w * 0.05], skin); t.tri([-0.38, 0, w * 0.15], [-0.45, 0, w * 0.05], [-0.6, -0.02, w * 0.32], skin); }
-  return { a: new Float32Array(t.a), L: 1.0 };
-})();
-/** the turtle's front flippers, beating (`up` −0.6..0.6), placed where the turtle was just placed */
-function turtleFlap(out: Buf, up: number) {
-  const t = new Tris(), skin = hex("#8d8a6a"), c = Math.cos(up), s = Math.sin(up);
+/** a sea turtle (its front flippers are added by `turtleFlap`) */
+const TURTLE = turtleBody();
+/** the turtle's front flippers, rowing (`ph`: the stroke; `pull`: how hard), placed where the turtle was just placed:
+ * raised with the tip trailing, then swept down and back */
+function turtleFlap(out: Buf, ph: number, pull: number) {
+  const t = new Tris(), up = Math.sin(ph) * 0.6 * pull + 0.05, sweep = Math.cos(ph) * 0.3 * pull - 0.3, lag = Math.sin(ph - 0.9) * 0.45 * pull;
   for (const sd of [-1, 1]) {
-    const root: V3 = [0.25, 0, sd * 0.3], tip: V3 = [-0.05, 0.5 * s, sd * (0.3 + 0.5 * c)], back: V3 = [0.05, 0, sd * 0.3];
-    t.tri(root, tip, back, skin); t.tri(root, back, tip, skin);
+    const rows: [number, number, number, number][] = [[0, 0.09, -0.08, 0.018], [0.22, 0.09, -0.07, 0.014], [0.42, 0.01, -0.07, 0.008], [0.52, -0.07, -0.08, 0.001]];
+    const at = (r: number, x: number, y: number): V3 => { const a = Math.min(r, 0.22), b = r - a, h = up + lag; return [0.2 + r * sweep + x, a * Math.sin(up) + b * Math.sin(h) + y, sd * (0.24 + (a * Math.cos(up) + b * Math.cos(h)) * Math.cos(sweep))]; };
+    for (let i = 0; i + 1 < rows.length; i++) {
+      const [r0, f0, b0, h0] = rows[i]!, [r1, f1, b1, h1] = rows[i + 1]!, f = at(r0, f0, 0), F = at(r1, f1, 0), b = at(r0, b0, 0), B = at(r1, b1, 0), u = at(r0, f0 * 0.6 + b0 * 0.4, h0), U = at(r1, f1 * 0.6 + b1 * 0.4, h1), l = at(r0, f0 * 0.6 + b0 * 0.4, -h0), L = at(r1, f1 * 0.6 + b1 * 0.4, -h1);
+      for (const q of [[f, u, U, F], [u, b, B, U], [F, L, l, f], [L, B, b, l]] as [V3, V3, V3, V3][]) { if (sd > 0) t.quad(q[0], q[1], q[2], q[3], TURTLE_SKIN); else t.quad(q[3], q[2], q[1], q[0], TURTLE_SKIN); }
+    }
   }
   FLIPS.a = new Float32Array(t.a);
-  const p = LAST; place(FLIPS, out, p.x, p.y, p.z, p.yaw, 0, p.roll, 0, 0);
+  const p = LAST; place(FLIPS, out, p.x, p.y, p.z, p.yaw, p.pitch, p.roll, 0, 0);
 }
 const FLIPS: Body = { a: new Float32Array(0), L: 1 };
 
-/** a gull: a white body; its wings are added by `flap` */
+/** a gull: a plump white body with a round head, a yellow bill and a fan of a tail; its wings are added by `flap` */
 const GULL: Body = (() => {
-  const t = new Tris(), w = hex("#f4f3ef");
-  t.ellipsoid(0, 0, 0, 0.2, 0.06, 0.06, 0, 6, (lat) => (lat < 0.12 ? hex("#e9b23a") : w), true);
-  t.tri([-0.18, 0, 0], [-0.3, 0, 0.07], [-0.3, 0, -0.07], w);
+  const t = new Tris(), w = hex("#f7f5ef"), g = hex("#c3c9d0"), y = hex("#eeb23c"), eye = hex("#1d1b1a");
+  t.ellipsoid(-0.02, 0, 0, 0.24, 0.1, 0.1, 0, 8, (_lat, lon) => (lon < 0.16 || lon > 0.84 ? g : w), true);
+  t.ellipsoid(0.2, 0.05, 0, 0.09, 0.082, 0.08, 0, 7, () => w, true);
+  t.ellipsoid(0.295, 0.036, 0, 0.05, 0.02, 0.019, 0, 5, () => y, true);
+  for (const s of [-1, 1]) t.ellipsoid(0.238, 0.066, s * 0.066, 0.017, 0.021, 0.012, 0, 5, () => eye);
+  for (const [a, b] of [[-0.085, 0], [0, 0.085]] as const) { const r: V3 = [-0.19, 0.012, 0], p: V3 = [-0.36, 0.01, a], q: V3 = [-0.36, 0.01, b]; t.tri(r, p, q, w); t.tri(r, q, p, w); }
+  // its feet, trailing under the tail
+  for (const s of [-1, 1]) { const p: V3 = [-0.12, -0.062, s * 0.03], q: V3 = [-0.25, -0.052, s * 0.022], r: V3 = [-0.25, -0.05, s * 0.05]; t.tri(p, q, r, y); t.tri(p, r, q, y); }
   return { a: new Float32Array(t.a), L: 0.4 };
 })();
-/** the last gull's two wings, beating (`up` −0.5..0.5 radians): grey on top, black tips */
-function flap(out: Buf, up: number) {
+/** the last gull's two wings. Each bends at the wrist: `up` is how high the arm is raised (radians), `hand` how far the
+ * outer half bends from it (it lags behind the arm on a beat; held out flat and drooping a little in a glide) */
+function flap(out: Buf, up: number, hand: number) {
   // (placed where the gull's body was just placed: `place` keeps that in LAST)
-  const t = new Tris(), g = hex("#b9bec4"), k = hex("#2a2a2a"), c = Math.cos(up), s = Math.sin(up);
+  const t = new Tris(), g = hex("#c3c9d0"), k = hex("#2f3034"), w = hex("#f7f5ef"), TH = 0.012;
   for (const sd of [-1, 1]) {
-    const e: V3 = [0.02, 0.55 * s, sd * 0.55 * c], tip: V3 = [-0.12, 0.95 * s, sd * 0.95 * c];
-    t.tri([0.08, 0, sd * 0.04], e, [-0.1, 0, sd * 0.04], g); t.tri([0.08, 0, sd * 0.04], [-0.1, 0, sd * 0.04], e, g);
-    t.tri([0.02, e[1], e[2]], tip, [-0.08, e[1], e[2]], k); t.tri([0.02, e[1], e[2]], [-0.08, e[1], e[2]], tip, k);
+    // points along the wing: how far out, and where its fore and hind edges lie
+    const at = (r: number, x: number, dy = 0): V3 => { const a = Math.min(r, 0.42), b = Math.max(0, r - 0.42), h = up + hand; return [x, 0.045 + a * Math.sin(up) + b * Math.sin(h) + dy, sd * (0.045 + a * Math.cos(up) + b * Math.cos(h))]; };
+    const rows: [number, number, number][] = [[0, 0.115, -0.1], [0.22, 0.15, -0.085], [0.42, 0.165, -0.06], [0.68, 0.09, -0.09], [0.86, 0.0, -0.13], [1.0, -0.12, -0.165]];
+    for (let i = 0; i + 1 < rows.length; i++) {
+      const [r0, f0, b0] = rows[i]!, [r1, f1, b1] = rows[i + 1]!, top = i > 3 ? k : g, under = i > 3 ? k : w;
+      const a = at(r0, f0), b = at(r1, f1), c = at(r1, b1), d = at(r0, b0), A = at(r0, f0, -TH), B = at(r1, f1, -TH), C = at(r1, b1, -TH), D = at(r0, b0, -TH);
+      if (sd > 0) { t.quad(a, d, c, b, top); t.quad(A, B, C, D, under); } else { t.quad(a, b, c, d, top); t.quad(A, D, C, B, under); }
+    }
   }
   WING.a = new Float32Array(t.a);
-  const p = LAST; place(WING, out, p.x, p.y, p.z, p.yaw, 0, p.roll, 0, 0);
+  const p = LAST; place(WING, out, p.x, p.y, p.z, p.yaw, p.pitch, p.roll, 0, 0);
 }
 const WING: Body = { a: new Float32Array(0), L: 0.4 };
-const LAST = { x: 0, y: 0, z: 0, yaw: 0, roll: 0 };
+const LAST = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
 
 /** bend a body (flukes up and down, or a fish's tail side to side), turn it and put it in the world */
 function place(b: Body, out: Buf, x: number, y: number, z: number, yaw: number, pitch: number, roll: number, amp: number, ph: number, sideways = false) {
-  LAST.x = x; LAST.y = y; LAST.z = z; LAST.yaw = yaw; LAST.roll = roll;
+  LAST.x = x; LAST.y = y; LAST.z = z; LAST.yaw = yaw; LAST.pitch = pitch; LAST.roll = roll;
   const a = b.a, n = a.length / 6, h = b.L / 2, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
   out.room(n * 7);
   const f = out.f; let o = out.n;
@@ -152,6 +118,10 @@ function place(b: Body, out: Buf, x: number, y: number, z: number, yaw: number, 
     const x2 = lx * cp - y1 * sp, y2 = lx * sp + y1 * cp; // pitch: nose up
     f[o++] = x + x2 * cy + z1 * sy; f[o++] = y + y2; f[o++] = z - x2 * sy + z1 * cy;
     f[o++] = a[i + 3]!; f[o++] = a[i + 4]!; f[o++] = a[i + 5]!; f[o++] = 41;
+  }
+  if (b.n) { // softly lit: its normals, turned the same way
+    const X = -cr * sp, Z = sr * sp;
+    writeSoft(b.n, [cp * cy, sp, -cp * sy, X * cy + sr * sy, cr * cp, -X * sy + sr * cy, Z * cy + cr * sy, -sr * cp, -Z * sy + cr * cy], f, out.n);
   }
   out.n = o;
 }
@@ -348,17 +318,19 @@ export class SeaLife {
       if (!near(x, z, 70)) continue;
       const f = (t * 0.05 + tu.ph) % 1, up = f < 0.12 ? Math.sin((f / 0.12) * Math.PI) : 0; // up to breathe now and then
       const floor = this.scene.heightAt(x, z) + 0.35, y = Math.max(floor, wy - 0.7 + up * 0.62);
-      place(TURTLE, out, x, y, z, yawOf(-Math.sin(a), Math.cos(a)), up > 0 ? 0.15 : 0, 0, 0, 0);
-      turtleFlap(out, Math.sin(t * 2.2 + tu.ph * 5) * 0.55);
+      place(TURTLE, out, x, y, z, yawOf(-Math.sin(a), Math.cos(a)), up > 0 ? 0.15 : 0, Math.sin(t * 0.5 + tu.ph) * 0.12, 0, 0);
+      turtleFlap(out, t * 2.2 + tu.ph * 5, 0.6 + 0.4 * Math.sin(t * 0.4 + tu.ph)); // (a few strong strokes, then it glides)
       if (up > 0.95 && Math.random() < dt * 3) this.splashes.push({ x: x + Math.cos(a + 1.57) * 0.5, z: z + Math.sin(a + 1.57) * 0.5, t: 0.5, big: 0.3 });
     }
     // gulls wheel over every school: you see them from far off, and they show where the fish are
     for (const s of this.schools) {
       if (!near(s.x, s.z, s.kind === TUNA ? 260 : 160)) continue;
       for (let i = 0; i < 2; i++) {
-        const a = s.ph * (0.35 + i * 0.12) + i * 2.6, r = 3.5 + i * 1.5, x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
-        place(GULL, out, x, wy + 5 + i * 1.3 + Math.sin(s.ph * 0.7 + i) * 0.6, z, yawOf(-Math.sin(a), Math.cos(a)), 0, 0.35, 0, 0);
-        flap(out, Math.sin(s.ph * (5 + i)) * 0.5);
+        // round and round over the fish, banked into the turn: a few beats to climb, then a long glide sinking a little
+        const w = 0.3 + i * 0.08, a = s.ph * w + i * 2.6, r = 4.5 + i * 1.5 + Math.sin(s.ph * 0.23 + i) * 0.8, x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
+        const cyc = (s.ph * 0.17 + i * 0.43 + s.hx * 0.1) * TAU, c = Math.sin(cyc), beat = Math.max(0, Math.min(1, c * 2.5 + 0.5)), climb = Math.cos(cyc) , q = s.ph * (11 - i);
+        place(GULL, out, x, wy + 5 + i * 1.3 - climb * 0.55 + beat * 0.035 * Math.cos(q), z, yawOf(-Math.sin(a), Math.cos(a)), c * 0.13, 0.32 + 0.1 * Math.sin(s.ph * 0.9 + i), 0, 0);
+        flap(out, 0.14 * (1 - beat) + beat * (0.12 + 0.62 * Math.sin(q)), -0.22 * (1 - beat) + beat * (-0.12 + 0.5 * Math.sin(q - 1.1)));
       }
     }
 
@@ -377,7 +349,7 @@ export class SeaLife {
 function placeScaled(b: Body, out: Buf, k: number, x: number, y: number, z: number, yaw: number, pitch: number, roll: number, amp: number, ph: number) {
   if (k === 1) { place(b, out, x, y, z, yaw, pitch, roll, amp, ph); return; }
   let s = SCALED.get(b)?.get(k);
-  if (!s) { const a = b.a.slice(); for (let i = 0; i < a.length; i += 6) { a[i] = a[i]! * k; a[i + 1] = a[i + 1]! * k; a[i + 2] = a[i + 2]! * k; } s = { a, L: b.L * k }; if (!SCALED.has(b)) SCALED.set(b, new Map()); SCALED.get(b)!.set(k, s); }
+  if (!s) { const a = b.a.slice(); for (let i = 0; i < a.length; i += 6) { a[i] = a[i]! * k; a[i + 1] = a[i + 1]! * k; a[i + 2] = a[i + 2]! * k; } s = { a, L: b.L * k, n: b.n }; if (!SCALED.has(b)) SCALED.set(b, new Map()); SCALED.get(b)!.set(k, s); }
   place(s, out, x, y, z, yaw, pitch, roll, amp, ph);
 }
 const SCALED = new Map<Body, Map<number, Body>>();

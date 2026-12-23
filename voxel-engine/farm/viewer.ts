@@ -192,7 +192,7 @@ void main(){
   vPlant = a > 1.5 && a < 36.5 ? (a < 19.5 ? 1.0 : 2.0) : 0.0; // (stalks and leaves: the seasons colour them)
   if (a > 36.5 && a < 37.5) { // afloat: rides a long slow swell, which rocks a boat as it passes along it (more in a storm)
     g.y += (0.035 * sin(uTime * 1.1 + w.x * 0.16 + w.z * 0.11) + 0.015 * sin(uTime * 1.9 - w.x * 0.07 + w.z * 0.23)) * (1.0 + 2.5 * uChop);
-    a = 1.0;
+    a -= 36.0; // (what is left over 1 is a soft thing's normal: an animal aboard)
   }
   if (a > 37.5 && a < 38.5) { // the near sea (farm/sea.ts seaGrid): follows the eye, lifted on the waves close by
     w.xz += uSeaOff; w.y += seaH(w.xz) * (1.0 - smoothstep(55.0, 90.0, length(p.xz)));

@@ -42,3 +42,13 @@ In the game, over a walk on the home isle, the head's worst frame-to-frame jolt 
   resold as data. https://paperswithcode.com/dataset/cmu-motion-capture
 - Mixamo: free with an Adobe account, usable in games, but the clips may not be redistributed as files.
 - Not usable: Ubisoft LAFAN1 is CC BY-NC-ND (no commercial use).
+
+## Animals
+
+The sheep, lambs, goats and hens (`island/chain/beasts.ts`) are procedural too. `moveBeast` is told only where an animal is now, and works out its steps from that:
+
+- **Planted feet.** A foot stays at one point of the ground until its turn to lift, then swings to where the body will be. So nothing slides, also in a turn or a stop, whoever moves the animal (a pen ashore, a boat's deck).
+- **Gait from speed.** Left hind, left fore, right hind, right fore at a walk; diagonal pairs from about 1 m/s (`WALK`, `TROT`). A hen holds its head still while the body goes on under it.
+- **Layers on top.** Neck (grazing, looking, watching you), lying down fore end first and getting up hind end first, breathing, blinking, ears, tail, wings. Each is one eased number in `Rig`.
+
+A new kind needs a `Build` (its measures), a `...Parts` function and coats. Check it with `npm run asset -- animals all --budget 2000`. Seals and beach turtles are in `island/chain/wildlife.ts`; dolphins, whales and the swimming turtle in `game/sea-bodies.ts`.

@@ -7,7 +7,7 @@
  *   npm run asset -- <scene> list
  *   npm run asset -- <scene> all [--budget N]     (the gates for every kind, no pictures)
  *
- * Scenes: farm, island, home, skerry, highfield, vinara, props (the game's crate, barrel, jar, olive press), people
+ * Scenes: farm, island, home, skerry, highfield, vinara, props (the game's crate, barrel, jar, olive press), animals, people
  * (every character option: people-check.ts), and file (a model exported from Blender by tools/blender/voxel_export.py: npm run asset -- file path/model.json).
  * Writes <out>/<kind>.png (front, right, back, top, three-quarter: flat-lit orthographic views with a 1 m or
  * 10 cm scale bar, drawn here in software, no browser) and <out>/<kind>.json, and prints the gate report:
@@ -48,6 +48,10 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       const { peopleKinds } = await import("./people-check");
       return { kinds: peopleKinds(), sway: [] };
     }
+    case "animals": { // sheep, lambs, goats and hens in every coat (-far: the plainer one for a distance; -shorn)
+      const { beastKinds } = await import("../island/chain/beasts");
+      return { kinds: beastKinds().map((k) => ({ name: k.name, parts: [{ tris: k.tris, solid: true }], at: [] })), sway: [] };
+    }
     case "file": { // a model exported from Blender (tools/blender/voxel_export.py): the "kind" is the JSON file's path
       const { readFileSync } = await import("node:fs"), { blenderPart } = await import("./blender");
       const m = JSON.parse(readFileSync(kindName, "utf8"));
@@ -75,7 +79,7 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       return { kinds: [one("crate", p.crate()), one("barrel", p.barrel()), one("jar", p.jar()), { name: "olive-press", parts: p.olivePress(), at: [] }, one("press-wheel", p.pressWheel())], sway: [] };
     }
   }
-  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props, special, boats or people`);
+  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props, special, boats, people or animals`);
 }
 
 /** a kind's triangles as one list (x y z r g b per vertex), and which part each triangle came from */
@@ -256,7 +260,7 @@ function png(w: number, h: number, rgb: Uint8Array) {
 }
 
 const main = async () => {
-  if (!sceneName) { console.log("npm run asset -- <farm|island|home|skerry|highfield|vinara|props|special|boats|people> <kind|list|all> [--budget N] [--out dir]"); return; }
+  if (!sceneName) { console.log("npm run asset -- <farm|island|home|skerry|highfield|vinara|props|special|boats|people|animals> <kind|list|all> [--budget N] [--out dir]"); return; }
   const { kinds, sway } = await sceneOf(sceneName);
   const names = [...new Set(kinds.map((k) => k.name))];
   if (kindName === "list") { for (const nm of names) { const ks = kinds.filter((k) => k.name === nm); console.log(`${nm.padEnd(24)} ${ks.length} variant(s), ${ks.reduce((a, k) => a + k.at.length, 0)} placed, ${ks.reduce((a, k) => a + trianglesOf(k).t.length / 18, 0)} tris`); } return; }

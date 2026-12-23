@@ -10,7 +10,7 @@
  *
  * An animal keeps one number wherever it goes (`beastId`): the island it was born on and its place in the flock there.
  */
-import { drawBeast, type BeastPose, type Kind } from "../island/chain/folk";
+import { coatOf, drawBeast, moveBeast, standing, type BeastPose, type Frame, type Kind } from "../island/chain/beasts";
 import type { Boat } from "./boat";
 import type { At, Size } from "./stowage";
 
@@ -21,6 +21,8 @@ export type Beast = {
   /** 0 starving .. 1 full; how frightened (0..1); when it last gave something (the game's clock) */
   fed: number; fear: number; last: number;
   pose: BeastPose; to: [number, number] | null; t: number;
+  /** its own time, for its breathing, its ears and its glances */
+  clock: number;
 };
 /** what a save and a friend online keep of it */
 export type BeastSave = { id: number; kind: Kind; at: At; fed: number; last: number };
@@ -41,7 +43,7 @@ export const upset = (b: Beast) => hungry(b) || b.fear > 0.5;
 
 export const beast = (s: Omit<BeastSave, "at" | "fed"> & { at?: At; fed?: number }): Beast => {
   const at: At = s.at ? [...s.at] : [0, 0, 0, 0];
-  return { id: s.id, kind: s.kind, at, size: BEASTS[s.kind].size, home: [at[0], at[2]], fed: s.fed ?? 1, fear: 0, last: s.last, pose: { kind: s.kind, state: "look", ph: s.id % 7 }, to: null, t: 1 + (s.id % 5) };
+  return { id: s.id, kind: s.kind, at, size: BEASTS[s.kind].size, home: [at[0], at[2]], fed: s.fed ?? 1, fear: 0, last: s.last, pose: { kind: s.kind, state: "look", ph: s.id % 7, coat: coatOf(s.id) }, to: null, t: 1 + (s.id % 5), clock: 0 };
 };
 const cm = (v: number) => Math.round(v * 100) / 100;
 export const saved = (b: Beast): BeastSave => ({ id: b.id, kind: b.kind, at: [cm(b.home[0]), cm(b.at[1]), cm(b.home[1]), cm(b.at[3])], fed: Math.round(b.fed * 10) / 10, last: Math.round(b.last) });
@@ -72,6 +74,7 @@ export function tendStock(b: Boat, dt: number, storm: boolean, by: { x: number; 
     s.fear = Math.max(0, Math.min(1, s.fear + dt * (storm && onDeck && !near ? 0.12 : near ? -0.25 : -0.06)));
     if (!was && hungry(s)) out.push(s);
     wander(b, s, dt);
+    moveBeast(s.pose, s.at[0], s.at[1], s.at[2], s.at[3], (s.clock += Math.min(dt, 0.1)), Math.min(dt, 0.1), { scared: s.fear > 0.5 });
   }
   return out;
 }
@@ -81,29 +84,36 @@ function wander(b: Boat, s: Beast, dt: number) {
     const dx = s.to[0] - s.at[0], dz = s.to[1] - s.at[2], d = Math.hypot(dx, dz), v = (s.kind === "hen" ? 0.6 : 0.45) * (scared ? 3 : 1), k = Math.min(1, (v * dt) / Math.max(d, 1e-3));
     const x = s.at[0] + dx * k, z = s.at[2] + dz * k;
     if (d < 0.06 || !b.roams(s, x, z)) { s.to = null; P.state = scared ? "look" : "graze"; s.t = scared ? 0.3 : 4 + Math.random() * 9; return; }
-    s.at[0] = x; s.at[2] = z; P.ph += dt * (scared ? 16 : 7);
+    s.at[0] = x; s.at[2] = z;
     s.at[3] += Math.atan2(Math.sin(Math.atan2(dx, dz) - s.at[3]), Math.cos(Math.atan2(dx, dz) - s.at[3])) * Math.min(1, dt * 6);
     return;
   }
   if ((s.t -= dt) > 0) return;
-  if (P.state === "graze" && Math.random() < 0.4 && !scared) { P.state = "look"; s.t = 2 + Math.random() * 3; return; }
+  if (P.state === "graze" && !scared) { const r = Math.random(); if (r < 0.4) { P.state = "look"; s.t = 2 + Math.random() * 3; return; } if (r < 0.6) { P.state = "lie"; s.t = 12 + Math.random() * 20; return; } }
+  if (P.state === "lie") { P.state = "look"; s.t = 2; return; } // (up on its feet before it goes anywhere)
   s.t = 1.5;
   const a = Math.random() * Math.PI * 2, r = 0.3 + Math.random() * 1.1, x = s.home[0] + Math.cos(a) * r, z = s.home[1] + Math.sin(a) * r;
   for (let i = 1; i <= 6; i++) if (!b.roams(s, s.at[0] + ((x - s.at[0]) * i) / 6, s.at[2] + ((z - s.at[2]) * i) / 6)) return; // (something in the way: another way in a moment)
   s.to = [x, z]; P.state = "walk";
 }
 
+/** a place in the boat's own frame, as a frame in the world */
+function aboard(b: Boat, at: At): Frame {
+  const O = b.world(at[0], at[1], at[2]), s = Math.sin(at[3]), c = Math.cos(at[3]);
+  const X = b.world(at[0] + c, at[1], at[2] - s), Y = b.world(at[0], at[1] + 1, at[2]), Z = b.world(at[0] + s, at[1], at[2] + c), d = (p: number[]) => [p[0]! - O[0]!, p[1]! - O[1]!, p[2]! - O[2]!];
+  return { m: [...d(X), ...d(Y), ...d(Z)], t: [O[0]!, O[1]!, O[2]!] };
+}
 /** the animals aboard, as she pitches and rolls (`moored`: rocked with her by the shader); not those her deck hides */
-export function stockMesh(out: number[], b: Boat, t: number, now: number, moored: boolean) {
+export function stockMesh(out: number[], b: Boat, now: number, moored: boolean) {
   for (const s of b.stock) {
     const below = b.below(s.at[1]);
     if (b.decked && below !== b.cut) continue;
-    drawBeast((x, y, z, r, g, bl) => { const p = b.world(x, y, z); out.push(p[0]!, p[1]!, p[2]!, r, g, bl, moored ? 77 : 41); }, s.pose, s.at[0], s.at[1], s.at[2], s.at[3], t, 1, shornAt(s, now));
+    drawBeast(out, out.length, s.pose, aboard(b, s.at), s.clock, { shorn: shornAt(s, now), alpha: moored ? 77 : 41 });
   }
 }
 /** a sheep whose fleece has yet to grow back (game/flock.ts keeps the same time ashore) */
 export const shornAt = (b: { kind: Kind; last: number }, now: number) => b.kind === "sheep" && now - b.last < 1008;
 /** one in your arms */
 export function heldBeast(out: number[], b: Beast, p: { x: number; y: number; z: number; yaw: number }, t: number, now: number) {
-  drawBeast((x, y, z, r, g, bl) => out.push(x, y, z, r, g, bl, 41), { ...b.pose, state: "look" }, p.x - Math.sin(p.yaw) * 0.28, p.y + 0.38, p.z - Math.cos(p.yaw) * 0.28, p.yaw + Math.PI, t, b.kind === "hen" ? 0.8 : 0.62, shornAt(b, now));
+  drawBeast(out, out.length, { ...b.pose, state: "look" }, standing(p.x - Math.sin(p.yaw) * 0.28, p.y + 0.38, p.z - Math.cos(p.yaw) * 0.28, p.yaw + Math.PI), t, { k: b.kind === "hen" ? 0.8 : 0.62, shorn: shornAt(b, now), held: true });
 }

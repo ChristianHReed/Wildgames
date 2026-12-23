@@ -1126,7 +1126,7 @@ class CozyGame implements Game {
       else if (rest && o.reloaded) changed = true; // (loaded or unloaded where she lies)
       if (!rest) { o.mesh(out, t); o.dry(dry); }
       o.rollerMesh(out);
-      if (o.stock.length && Math.hypot(o.x - p.x, o.z - p.z) < 110) stockMesh(out, o, t, t, rest);
+      if (o.stock.length && Math.hypot(o.x - p.x, o.z - p.z) < 110) stockMesh(out, o, t, rest);
     }
     if (changed) {
       const m: number[] = [], md: number[] = [];
