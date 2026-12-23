@@ -1,0 +1,136 @@
+/**
+ * What the realm has in place of the islands' things: its lake's fish, its market, its people's news, its festivals and
+ * upgrades. The game's own lists (game/) are changed in place, once, after they are loaded and before a game starts.
+ */
+import { SPECIES, RODS } from "../game/catches";
+import { LIKES } from "../game/running";
+import { TOOLS, ISLE_NAME } from "../game/kit";
+import { DEEDS } from "../game/property";
+import { CHAPTERS, STEPS_ALL } from "../game/progress";
+import { RANKS } from "../game/ranks";
+import { SHOP } from "../game/economy";
+import { YARD } from "../game/yard";
+import { RECIPES } from "../game/items";
+import { FESTS, ISLE_TITLE } from "../game/festivals";
+import { TELLERS, SHOP_TALK, ISLE_NEWS, HI, TIP, MEN, WOMEN } from "../game/talk";
+import { DEFAULT_LOOK, OUTFITS } from "../farm/looks";
+import { hex } from "../farm/farm-scene";
+
+export const REALM = "realm", TOWN = "Lakeside";
+
+/** keep only what `ok` in a list the rest of the game holds on to */
+const keep = <T>(l: T[], ok: (v: T) => boolean) => { l.splice(0, l.length, ...l.filter(ok)); };
+const fill = <T>(l: T[], v: T[]) => { l.splice(0, l.length, ...v); };
+
+// ── the lake ──
+const c = hex;
+fill(SPECIES, [
+  // the hand rod: the shallows
+  { name: "Roach", icon: "🐟", item: "Fish", min: 12, max: 28, deep: 0, rod: 0, pull: 1, shape: "fish", rgb: c("#8a979c"), belly: c("#e4e6e2"), mark: c("#c2452e"), note: "Silver, with red fins; there's always one" },
+  { name: "Perch", icon: "🐟", item: "Fish", min: 15, max: 38, deep: 0.4, rod: 0, pull: 2, shape: "tall", rgb: c("#7d8a3e"), belly: c("#e6dcae"), mark: c("#2f3a22"), note: "Dark stripes and a spiny back" },
+  { name: "Bream", icon: "🐟", item: "Fish", min: 25, max: 55, deep: 0.9, rod: 0, pull: 2, shape: "tall", rgb: c("#8c7a4e"), belly: c("#e2d3a4"), note: "Broad as a platter" },
+  { name: "Brown trout", icon: "🐟", item: "Fish", n: 2, min: 25, max: 60, deep: 1.3, rod: 0, pull: 3, w: 0.8, shape: "fish", rgb: c("#8a6a38"), belly: c("#ecd9a0"), mark: c("#a8321f"), note: "Red spots; the best the shallows give" },
+  { name: "Crayfish", icon: "🦞", item: "Crab", min: 8, max: 14, deep: 0, shallow: 1.6, rod: 0, pull: 1, w: 0.6, shape: "lobster", rgb: c("#5a4a34"), belly: c("#a8845a"), mark: c("#a8522e"), note: "Under the jetty, by the stones" },
+  // the cane rod: down to 4 m
+  { name: "Tench", icon: "🐟", item: "Fish", n: 2, min: 25, max: 55, deep: 1.2, rod: 1, pull: 3, shape: "tall", rgb: c("#4e5c2c"), belly: c("#b8a04e"), note: "Green and slimy, and very stubborn" },
+  { name: "Carp", icon: "🐟", item: "Fish", n: 3, min: 40, max: 90, deep: 1.6, rod: 1, pull: 4, w: 0.7, shape: "tall", rgb: c("#9a7434"), belly: c("#e8cf8a"), note: "The monks breed them; this one got away" },
+  { name: "Eel", icon: "🐍", item: "Fish", n: 2, min: 40, max: 100, deep: 1.0, rod: 1, pull: 3, w: 0.6, shape: "eel", rgb: c("#3e3a28"), belly: c("#c9b878"), note: "Good in a stew, hard to hold" },
+  // the brass reel: down to 12 m
+  { name: "Pike", icon: "🐟", item: "Fish", n: 4, min: 50, max: 120, deep: 2.2, rod: 2, pull: 4, w: 0.7, shape: "long", rgb: c("#5c6e34"), belly: c("#e2dca8"), mark: c("#c8c878"), note: "The wolf of the lake. Mind the teeth" },
+  { name: "Zander", icon: "🐟", item: "Fish", n: 3, min: 40, max: 95, deep: 3, rod: 2, pull: 3, shape: "fish", rgb: c("#7a8260"), belly: c("#e6e2c8"), mark: c("#3e4630"), note: "Glass eyes; it bites at dusk" },
+  { name: "Arctic char", icon: "🐟", item: "Fish", n: 3, min: 30, max: 75, deep: 4.5, rod: 2, pull: 4, w: 0.6, shape: "fish", rgb: c("#3f5a5e"), belly: c("#d8602e"), mark: c("#efc0a0"), note: "Red-bellied, from the cold deep water" },
+  // the deep rod: the middle of the lake
+  { name: "Wels catfish", icon: "🐟", item: "Fish", n: 8, min: 100, max: 230, deep: 6, rod: 3, pull: 5, w: 0.9, shape: "long", rgb: c("#4a4438"), belly: c("#cfc4a2"), mark: c("#2e2a22"), note: "As long as a boat, says everyone" },
+  { name: "Sturgeon", icon: "🐟", item: "Fish", n: 10, min: 120, max: 260, deep: 7.5, rod: 3, pull: 5, w: 0.35, shape: "tuna", rgb: c("#5a6068"), belly: c("#e0dcd0"), mark: c("#b8b4a4"), note: "The king's fish. Don't tell the king" },
+]);
+/** when each kind is about (running.ts) */
+Object.assign(LIKES, {
+  Roach: { season: ["spring", "autumn", "winter"], watch: ["day", "dawn"] },
+  Perch: { season: ["summer", "autumn"], watch: ["dawn", "day"], sky: ["cloudy", "windy"] },
+  Bream: { season: ["spring", "summer"], watch: ["dusk", "night"], sky: ["cloudy"] },
+  "Brown trout": { season: ["spring", "autumn"], watch: ["dawn", "dusk"], sky: ["rain", "cloudy"] },
+  Crayfish: { season: ["summer", "autumn"], watch: ["night"] },
+  Tench: { season: ["spring", "summer"], watch: ["dawn", "dusk"] },
+  Carp: { season: ["summer", "autumn"], watch: ["dusk", "day"], sky: ["clear"] },
+  Eel: { season: ["summer", "autumn", "winter"], watch: ["night"], sky: ["rain", "storm"] },
+  Pike: { season: ["autumn", "winter"], watch: ["dawn", "day"], sky: ["cloudy", "windy"] },
+  Zander: { season: ["autumn", "winter"], watch: ["dusk", "night"], sky: ["fog", "cloudy"] },
+  "Arctic char": { season: ["winter", "spring"], watch: ["day", "dawn"] },
+  "Wels catfish": { season: ["summer", "spring"], watch: ["night", "dusk"], sky: ["storm", "rain"] },
+  Sturgeon: { season: ["autumn", "winter"], watch: ["dawn", "night"], sky: ["fog"] },
+} satisfies typeof LIKES);
+const rods: Record<string, [string, string]> = {
+  hand: ["Hand rod", "The shallows round the lake"], cane: ["Cane rod", "Reaches 4 m down: carp, tench and eels"],
+  brass: ["Brass-reel rod", "Reaches 12 m down: pike, zander, char"], deep: ["Heavy rod", "The lake's giants: catfish and sturgeon"],
+};
+for (const r of RODS) [r.name, r.blurb] = rods[r.id] ?? [r.name, r.blurb];
+
+// (who you are before you have made your own character: no sailor)
+DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
+
+// ── what is sold, all at the one market ──
+keep(TOOLS, (t) => t.id !== "pots");
+for (const t of TOOLS) if (t.isle) t.isle = REALM;
+const noDocks = new Set(["farmhouse", "estate", "dock2", "dock3"]);
+keep(DEEDS, (d) => !noDocks.has(d.id));
+for (const d of DEEDS) if (d.isle) d.isle = REALM;
+SHOP[REALM] = [...SHOP.porto!];
+const foreign = new Set(["palm", "orange", "lemon", "sandpath", "cypress"]);
+keep(YARD, (y) => !foreign.has(y.id));
+for (const y of YARD) y.isles = [REALM];
+// (nothing here needs what only the sea or an olive grove gives)
+keep(RECIPES, (r) => !["Octopus", "Squid", "Tuna", "Olive oil", "Olives"].some((k) => k in r.needs));
+
+// ── the way up ── (the trader's path is all ships and docks: it comes with wagons and a second town)
+const drop = new Set(["pots", "farmhouse", "estate", "hands"]);
+keep(CHAPTERS, (ch) => ch.id !== "trader");
+for (const ch of CHAPTERS) {
+  keep(ch.steps, (s) => s.kind !== "boat" && !drop.has(s.id));
+  for (const s of ch.steps) if (s.isle) s.isle = REALM;
+}
+fill(STEPS_ALL, CHAPTERS.flatMap((ch) => ch.steps));
+const say = (id: string, unlocks: string[]) => { const s = STEPS_ALL.find((e) => e.id === id); if (s) s.unlocks = unlocks; };
+say("cane", ["Reaches 4 m down: carp, tench and eels", "Casts farther, a little more time on each circle"]);
+say("brass", ["Reaches 12 m down: pike, zander and char", "4 slips before a fish gets away"]);
+say("deep", ["The lake's giants: catfish and sturgeon", "Casts 24 m · 5 slips · rare fish bite more"]);
+say("cottage", ["A bigger house: a second room, and a pergola to sit under"]);
+say("jars", ["Make potted fish, relish and pickled onions", "They keep for good and sell best"]);
+say("bedroll", ["Sleep under the stars: roll it out anywhere after dark", "Wake rested, and hungry slower all day"]);
+CHAPTERS[0]!.blurb = "What everyone needs: tools, warm clothes and a better rod";
+RANKS.fisher.names = ["New to the water", "Angler", "Lake hand", "Boatman", "Master fisher", "Old man of the lake"];
+RANKS.fisher.how = "Grows with every fish you land"; CHAPTERS.find((ch) => ch.id === "fisher")!.blurb = RANKS.fisher.how;
+RANKS.fisher.adds = ["", "", "The map (🗺️) shows where fish are running", "Fish bite sooner", "The map shows sturgeon out in the deep", "One catch in four brings one more"];
+
+// ── places, festivals, people ──
+ISLE_NAME[REALM] = TOWN; ISLE_NAME.home = `your house in ${TOWN}`; ISLE_TITLE[REALM] = TOWN;
+const fest: Record<string, [string, string]> = {
+  blossom: ["May Day", "Blossom on every tree and a dance on the green"], derby: ["Lake Fair", "The biggest fish wins a cup, then a dance on the green"],
+  vintage: ["Harvest Home", "The last sheaf is in: a long table, and dancing till late"], lantern: ["Candle Night", "The Winter Cup for the most fish, then lanterns over the green"],
+};
+for (const f of FESTS) { f.isle = REALM; f.where = "the green"; const n = fest[f.id]; if (n) [f.name, f.tell] = n; if (f.contest) f.contest.rivals = ["Old Wat", "Hugh", "Maud"]; }
+
+TELLERS[REALM] = { name: "Maud", greet: "Welcome to Lakeside market! Fish, bread, eggs in a basket, I buy it all." };
+SHOP_TALK[REALM] = "Everything a holding needs: a watering can, a hoe, a scythe. Seed for the garden, and salt so your fish keeps. Plant it, water it, and it grows itself!";
+ISLE_NEWS[REALM] = [
+  "There's no fishing anywhere but the lake. Folk have tried the sea, and come home with wet boots.",
+  "The road north climbs into the woods. The mountains are a long way past them, and there's snow up there all year.",
+  "They say there are castles over the hills, and towns ten times this size. All I've seen is Lakeside.",
+  "Pike as long as your arm in the deep water off the jetty. You'll want a better rod than that one.",
+  "The watchman sees the whole lake from the top of his tower. He won't let anyone up, mind.",
+];
+Object.assign(HI, {
+  fish: ["Shh, you'll scare them off. …Ah, never mind, they're not biting anyway.", "Quiet day on the lake. Want to know a secret?"],
+  draw: ["The town well's sweet water. Best for miles.", "Thirsty? There's plenty."],
+  stand: ["Lovely weather for it, isn't it?", "Hello, stranger! New to Lakeside?"], talk: ["Nice to see a new face around here.", "Oh, hello! We were just talking about you, the newcomer."],
+});
+Object.assign(TIP, {
+  fish: ["Look for ripples and a jumping fish: that's a school. Cast right over it, and tap the circle when the ring meets it.", "The rowboat on the shore will take you out to the deep water. Bigger fish out there, if your rod can reach them."],
+  carry: ["Crates keep food fresh three times longer than your bag does.", "Barrels for fish, crates for everything else. A barrel with salt in it keeps fish for good."],
+  lean: ["Animals can be picked up and carried. Mind your back with the ram.", "Follow the road and you'll never be lost. It's off the road that people wander into the mountains."],
+  draw: ["Sit and rest on a bench when your legs are tired. Nobody minds.", "Your hut can grow into a proper house. Ask Maud at the market about upgrades."],
+  stand: ["Doors open with a tap. Most houses here don't mind a visitor.", "Open ☰ and look at the 🗺 map. It's a big country."],
+  clap: ["The fishing contests pay a cup and coins, and they'll mount the winner's fish.", "Best night of the year. Stay for the fiddler!"],
+  mend: ["Barrels are for fish, crates for produce. Pack one full before you carry it.", "Salt keeps fish. Maud sells it by the pinch."],
+});
+fill(MEN, ["Wat", "Hugh", "Alard", "Oswin", "Piers", "Godfrey", "Rowan", "Simon", "Edric", "Tybalt"]);
+fill(WOMEN, ["Agnes", "Isolde", "Mabel", "Edith", "Joan", "Rosamund", "Hilda", "Cecily"]);

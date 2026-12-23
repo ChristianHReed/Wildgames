@@ -1,0 +1,66 @@
+# Makes the medieval realm's ground with Terrain Diffusion's detailed stage on GitHub's CPU runners and commits it to
+# the branch (the same way World Shard's islands were made). Only runs when `generate` changes on this branch.
+name: Realm terrain
+on:
+  push:
+    branches: [claude/project-thread-dloi2h]
+    paths: [voxel-engine/medieval/terrain/generate]
+permissions:
+  contents: write
+env:
+  TD_COMMIT: e8dcb4b1a834ab2f6b1a6f5256ed7c9f2f3e8230
+  DIR: voxel-engine/medieval/terrain
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Terrain Diffusion (pinned) on the CPU build of PyTorch
+        run: |
+          git clone https://github.com/xandergos/terrain-diffusion /tmp/td
+          git -C /tmp/td checkout "$TD_COMMIT"
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          grep -viE '^(torch|torchvision|torchmetrics|torch-fidelity|wandb|optuna|earthengine-api|cartopy|lpips)' /tmp/td/requirements.txt > /tmp/req.txt
+          pip install -r /tmp/req.txt
+      - name: Generate
+        env:
+          PYTHONPATH: /tmp/td
+        run: |
+          set -o pipefail
+          (cd /tmp/td && printf 'y\n' | python "$GITHUB_WORKSPACE/$DIR/generate.py" "$GITHUB_WORKSPACE/$DIR/gen" --part ${{ matrix.part }}) 2>&1 | tee "$DIR/gen/log-${{ matrix.part }}.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-${{ matrix.part }}
+          path: |
+            ${{ env.DIR }}/gen/part-*.npz
+            ${{ env.DIR }}/gen/log-*.txt
+          retention-days: 3
+  save:
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: /tmp/parts
+      - run: |
+          cp /tmp/parts/part-*/* "$DIR/gen/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "$DIR/gen"
+          git commit -m "Realm terrain: run ${{ github.run_id }}"
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin HEAD:${{ github.ref_name }}

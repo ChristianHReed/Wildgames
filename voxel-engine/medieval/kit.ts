@@ -1,0 +1,302 @@
+/**
+ * The medieval building kit: timber-framed houses with a stone ground floor, a jettied upper storey and a steep
+ * roof of thatch or shingles, a stone watchtower, a market hall on posts, stalls, wagons and a jetty. The look comes
+ * from World Shard's towns (src/models/build.rs: stone under plaster and oak, thatch, shingle and slate roofs);
+ * the rooms, stairs, doors and lamps are Fair Shores' houses (island/med-kit.ts), so every house can be walked into.
+ *
+ * Every thing is centred on its origin, stands on y = 0 and faces +z.
+ */
+import { Tris, hex, rng, type Part } from "../farm/farm-scene";
+import { cullCovered } from "../farm/structures";
+import { LAMP_NIGHT } from "../farm/fittings";
+import { medHouse, Mason, opening, slope, MED, PI, PO, ST, type Hole, type HouseStyle, type Roof, type Side } from "../island/med-kit";
+
+export type RGB = readonly [number, number, number];
+type V3 = readonly [number, number, number];
+export const M = {
+  oak: hex("#5a4030"), oakB: hex("#4b3427"), oakC: hex("#6b4d38"),
+  daub: hex("#ece0c4"), daubB: hex("#e3d1a8"), daubC: hex("#dcc6b0"), daubD: hex("#d5d0bd"),
+  stone: hex("#99958c"), stoneA: hex("#aaa59a"), stoneB: hex("#868278"), stoneC: hex("#b7b1a3"), stoneD: hex("#77736b"),
+  thatchA: hex("#c2a262"), thatchB: hex("#b39355"), thatchC: hex("#a58649"), thatchD: hex("#8e7340"),
+  shingleA: hex("#7c5f48"), shingleB: hex("#6d523e"), shingleC: hex("#8a6c52"), shingleD: hex("#5f4736"),
+  slateA: hex("#5e6874"), slateB: hex("#525b67"), slateC: hex("#6b7580"), slateD: hex("#48515c"),
+  floorA: hex("#8c6a48"), floorB: hex("#7f5f40"), plank: hex("#9a7550"), plankB: hex("#8a6745"), dark: hex("#3b2a20"), iron: hex("#2b2a29"),
+  red: hex("#a93a2e"), blue: hex("#3a5f8a"), green: hex("#4e7a45"), gold: hex("#d9a83f"), cream: hex("#efe5cc"), rope: hex("#c9b07a"),
+  hay: hex("#d8b85c"), apple: hex("#c23b2c"), cabbage: hex("#7fae52"), bread: hex("#c98f4c"), sack: hex("#c8b48a"), cloth: hex("#e7dcc0"),
+};
+const built = (t: Tris, fit?: Part["fit"]): Part[] => { cullCovered(t); return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit }]; };
+const pick = <T>(r: () => number, l: readonly T[]) => l[Math.floor(r() * l.length)]!;
+
+// ───────────────────────── roofs ─────────────────────────
+
+/** rafters under a skin of boards, for the roofs below */
+function rafters(R: Roof, ov: number, ovg: number) {
+  const top = R.Yw + R.hs * R.p;
+  R.t.box(-R.ha + 0.2, top - 0.24, -0.09, R.ha - 0.2, top, 0.09, M.oak);
+  for (const sg of [-1, 1]) {
+    for (let a = -R.ha + 0.6; a < R.ha - 0.3; a += 0.9) slope(R, sg, a - 0.05, a + 0.05, 0, R.hs + ov - 0.08, 0, 0.12, M.oak);
+    slope(R, sg, -R.ha - ovg + 0.03, R.ha + ovg - 0.03, 0, R.hs + ov - 0.03, 0.12, 0.15, M.plankB);
+    for (const e of [-1, 1]) slope(R, sg, e * (R.ha + ovg) - 0.045, e * (R.ha + ovg) + 0.045, 0.02, R.hs + ov + 0.03, -0.1, 0.2, M.oakB); // barge boards
+  }
+}
+/** thick straw in courses, each lapping the one below, under a pegged ridge */
+export function thatch(R: Roof, r: () => number, ov = 0.5, ovg = 0.32) {
+  rafters(R, ov, ovg);
+  const cols = [M.thatchA, M.thatchB, M.thatchC], end = R.hs + ov, n = Math.ceil(end / 0.62), w = end / n;
+  for (const sg of [-1, 1]) for (let k = 0; k < n; k++) {
+    let a = -R.ha - ovg + 0.02;
+    const s0 = k * w, th = 0.4 + (k % 2) * 0.012;
+    while (a < R.ha + ovg - 0.03) {
+      const a1 = Math.min(R.ha + ovg - 0.02, a + 0.7 + r() * 0.9), j = r() * 0.03;
+      slope(R, sg, a, a1, s0 + 0.01, s0 + w + 0.07 + j, 0.15, th + 0.05 - j, pick(r, cols)); // (its foot laps over the course below)
+      a = a1;
+    }
+    slope(R, sg, -R.ha - ovg + 0.03, R.ha + ovg - 0.03, s0 + w - 0.02, s0 + w + 0.05, 0.16, th - 0.02, M.thatchD); // the shadow under each course's foot
+  }
+  // the ridge: a roll of straw with a scalloped skirt, held down by pegged spars
+  for (const sg of [-1, 1]) for (let a = -R.ha - ovg, k = 0; a < R.ha + ovg - 0.05; a += 0.4, k++) slope(R, sg, a, Math.min(R.ha + ovg, a + 0.4), 0, 0.42 + (k % 2) * 0.14, 0.42, 0.52 + (k % 2) * 0.01, k % 2 ? M.thatchC : M.thatchB);
+  const y = R.Yw + R.hs * R.p + 0.5 * Math.hypot(1, R.p);
+  R.t.cylinder("x", 0, y, 0, 0.15, 2 * (R.ha + ovg) - 0.02, 7, M.thatchD, M.thatchC);
+}
+/** rows of split shingles (or slates), each row lapping the one below */
+const shingles = (cols: RGB[]) => (R: Roof, r: () => number) => {
+  const ov = 0.38, ovg = 0.28, end = R.hs + ov;
+  rafters(R, ov, ovg);
+  for (const sg of [-1, 1]) for (let s = 0.02, k = 0; s < end - 0.04; s += 0.27, k++) {
+    let a = -R.ha - ovg + 0.05;
+    while (a < R.ha + ovg - 0.06) {
+      const a1 = Math.min(R.ha + ovg - 0.05, a + 0.35 + r() * 0.6), up = (k % 2) * 0.012 + r() * 0.014;
+      slope(R, sg, a, a1 - 0.012, s, Math.min(end + 0.04, s + 0.3), 0.15, 0.185 + up, pick(r, cols));
+      a = a1;
+    }
+  }
+  const y = R.Yw + R.hs * R.p + 0.19 * Math.hypot(1, R.p);
+  R.t.box(-R.ha - ovg, y - 0.12, -0.12, R.ha + ovg, y + 0.05, 0.12, M.oakB);
+};
+export const shingle = shingles([M.shingleA, M.shingleB, M.shingleC, M.shingleD]);
+export const slate = shingles([M.slateA, M.slateB, M.slateC, M.slateD]);
+
+// ───────────────────────── the frame ─────────────────────────
+
+/** a timber in a wall's face from (a0, y0) to (a1, y1), `w` wide, standing out n0..n1 from it */
+function brace(m: Mason, s: Side, a0: number, y0: number, a1: number, y1: number, w: number, out: number, c: RGB) {
+  const p = m.P(s, a0, y0, 0), q = m.P(s, a1, y1, 0), L = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+  const u: V3 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L, (q[2] - p[2]) / L], { n } = m.dirs(s), o: V3 = [-n[0], 0, -n[2]];
+  const v: V3 = [u[1] * o[2] - u[2] * o[1], u[2] * o[0] - u[0] * o[2], u[0] * o[1] - u[1] * o[0]];
+  m.t.obox([(p[0] + q[0]) / 2 + o[0] * out / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2 + o[2] * out / 2], u, v, o, [L / 2, w / 2, Math.abs(out) / 2], c);
+}
+const JET = 0.24;
+/** stones standing out of a rough wall */
+function rubble(m: Mason, s: Side, y0: number, y1: number, holes: Hole[], every = 1) {
+  const L = (s[1] === "z" ? m.hx : m.hz) - 0.1, r = m.r;
+  for (let y = y0 + 0.02, k = 0; y < y1 - 0.2; y += 0.24, k++) for (let a = -L + (k % 2) * 0.2; a < L - 0.3; a += 0.42 + r() * 0.12) {
+    if (r() > 0.5 * every) continue;
+    const w = 0.22 + r() * 0.2, a1 = Math.min(L, a + w);
+    if (holes.some((h) => a1 > h.a0 - 0.17 && a < h.a1 + 0.17 && y + 0.2 > h.y0 - 0.1 && y < h.y1 + 0.22)) continue;
+    m.wb(s, a, a1, y, y + 0.17 + r() * 0.04, -0.022 - r() * 0.012, 0, pick(r, [M.stoneA, M.stoneB, M.stoneC, M.stoneD]));
+  }
+}
+function frame(m: Mason, holes: Record<Side, Hole[]>, y: { floors: number; from: number; Yw: number; FH: number; Y0: number }, daub: RGB, pitch: number) {
+  const { from, Yw, floors } = y, B = 0.16, D = 0.045, r = m.r;
+  for (const s of ["+z", "-z", "+x", "-x"] as const) {
+    const L = s[1] === "z" ? m.hx : m.hz, jet = floors > 1 && s[1] === "z" ? JET : 0, top = jet ? Yw - 0.16 : Yw, hs = holes[s];
+    rubble(m, s, 0.45, from - 0.05, hs);
+    // corner stones
+    for (let q = 0.45, k = 0; q < from - 0.2; q += 0.3, k++) for (const e of [-1, 1]) m.wb(s, e > 0 ? L - (k % 2 ? 0.45 : 0.28) : -L - 0.03, e > 0 ? L + 0.03 : -L + (k % 2 ? 0.45 : 0.28), q, q + 0.27, -0.03, 0, k % 2 ? M.stoneC : M.stoneA);
+    if (jet) { // the upper storey stands out over the street on the ends of its joists
+      m.panel(s, -L, L, from + 0.02, top, -jet, 0, daub, hs);
+      for (let a = -L + 0.12; a < L; a += 0.62) m.wb(s, a - 0.07, a + 0.07, from - 0.2, from - 0.02, -jet - 0.06, 0, M.oakC);
+    }
+    const face = (a0: number, a1: number, y0: number, y1: number, c: RGB, more = 0) => { if (a1 - a0 > 0.03 && y1 - y0 > 0.03) m.wb(s, a0, a1, y0, y1, -jet - D - more, -jet, c); };
+    /** a rail along the wall, broken at the openings */
+    const rail = (y0: number, y1: number, c: RGB, more = 0) => {
+      let a = -L - 0.02;
+      for (const h of hs.filter((h) => h.y0 < y1 - 0.01 && h.y1 > y0 + 0.01).sort((p, q) => p.a0 - q.a0)) { face(a, h.a0, y0, y1, c, more); a = h.a1; }
+      face(a, L + 0.02, y0, y1, c, more);
+    };
+    rail(from - 0.04, from + B, M.oak, 0.012); rail(top - B, top, M.oak, 0.012);
+    // storey by storey: posts at the corners and beside the openings, a rail at the sills, braces in the open bays
+    for (let f = floors > 1 ? 1 : 0; f < floors; f++) {
+      const lo = f === 0 ? from : y.Y0 + f * y.FH - 0.2 + (f > 1 ? 0.1 : 0), hi = f === floors - 1 ? top - B : y.Y0 + (f + 1) * y.FH - 0.2;
+      if (f > 1) rail(lo - 0.1, lo + 0.1, M.oak, 0.008);
+      const mine = hs.filter((h) => h.y1 > lo + 0.1 && h.y0 < hi).sort((p, q) => p.a0 - q.a0), posts = [-L + 0.06, L - 0.06];
+      for (const h of mine) posts.push(h.a0 - 0.08, h.a1 + 0.08);
+      posts.sort((p, q) => p - q);
+      const y0 = lo + B;
+      for (const p of posts) face(p - 0.08, p + 0.08, y0, hi, M.oakB);
+      for (const h of mine) { if (h.y0 > y0 + 0.1) face(h.a0, h.a1, h.y0 - 0.13, h.y0, M.oak); if (h.y1 < hi - 0.05) face(h.a0, h.a1, h.y1, h.y1 + 0.13, M.oak); if (h.y0 > y0 + 0.4) face((h.a0 + h.a1) / 2 - 0.05, (h.a0 + h.a1) / 2 + 0.05, y0, h.y0 - 0.13, M.oakB); }
+      for (let i = 0; i + 1 < posts.length; i++) {
+        const a = posts[i]! + 0.08, b = posts[i + 1]! - 0.08, ym = y0 + (hi - y0) * 0.45;
+        if (b - a < 0.35 || mine.some((h) => (h.a0 + h.a1) / 2 > a && (h.a0 + h.a1) / 2 < b)) continue;
+        face(a, b, ym - 0.06, ym + 0.06, M.oakC);
+        const up = i % 2 === 0, w = Math.min(b - a, 1.1);
+        const n0 = jet + D * 0.8, P = (a0: number, q0: number, a1: number, q1: number) => brace2(m, s, a0, q0, a1, q1, jet, n0, M.oakC);
+        if (w > 0.8 && r() < 0.5) { P(a + 0.05, y0, b - 0.05, ym - 0.06); P(b - 0.05, y0, a + 0.05, ym - 0.06); }
+        else if (up) P(a + 0.05, y0, a + w - 0.05, ym - 0.06); else P(b - 0.05, y0, b - w + 0.05, ym - 0.06);
+      }
+    }
+    if (s[1] === "x") { // the gable: a king post, a collar and two struts up to the slopes
+      const h = m.hz * pitch;
+      m.wb(s, -0.08, 0.08, Yw, Yw + h - 0.12, -D, 0, M.oakB); const c = h * 0.45, w = m.hz * 0.55 - 0.1;
+      m.wb(s, -w, w, Yw + c, Yw + c + 0.14, -D - 0.008, 0, M.oak);
+      for (const e of [-1, 1]) { brace(m, s, e * 0.1, Yw + 0.02, e * (m.hz * 0.6), Yw + h * 0.36, 0.13, D * 0.85, M.oakC); brace(m, s, e * m.hz, Yw + 0.02, 0, Yw + h - 0.02, 0.2, D * 0.95, M.oakB); }
+    }
+  }
+  // tie beams under the open roof, and two along it for the lamp
+  const ix = m.hx - PI, iz = m.hz - PI;
+  for (let x = -ix + 0.9; x < ix - 0.4; x += 1.8) m.t.box(x - 0.08, Yw - 0.02, -iz, x + 0.08, Yw + 0.16, iz, M.oak);
+  for (const z of [0.2, 0.4]) m.t.box(-ix, Yw + 0.28, z - 0.05, ix, Yw + 0.38, z + 0.05, M.oakC);
+}
+/** a brace on a jettied face: from n = `at` out to `to` */
+function brace2(m: Mason, s: Side, a0: number, y0: number, a1: number, y1: number, at: number, to: number, c: RGB) {
+  const p = m.P(s, a0, y0, -(at + to) / 2), q = m.P(s, a1, y1, -(at + to) / 2), L = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+  const u: V3 = [(q[0] - p[0]) / L, (q[1] - p[1]) / L, (q[2] - p[2]) / L], { n } = m.dirs(s), v: V3 = [u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0]];
+  m.t.obox([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], u, v, n, [L / 2, 0.065, (to - at) / 2], c);
+}
+
+export type TownHouse = { seed: number; hx: number; hz: number; floors: 1 | 2 | 3; roof: "thatch" | "shingle" | "slate"; daub: RGB; chimney?: boolean; door?: number; sign?: RGB };
+/** how a house is dressed: oak frame and daub over a stone foot, under a steep roof (`sign`: a painted board over the door) */
+export function timbered(roof: TownHouse["roof"], daub: RGB, sign?: RGB): HouseStyle {
+  const pitch = roof === "thatch" ? 1.0 : 1.12;
+  return {
+    pitch, roof: roof === "thatch" ? (R, r) => thatch(R, r) : roof === "shingle" ? shingle : slate,
+    stone: M.stone, stoneTo: (floors, at) => (floors > 1 ? at : 1.0), timber: M.oakB, floorA: M.floorA, floorB: M.floorB, chimney: M.stone,
+    skin: (m, holes, y) => {
+      frame(m, holes, y, daub, pitch);
+      if (sign) { // a painted board on an iron arm over the street
+        const x = -m.hx + 0.35, z = m.hz + 0.02, t = m.t;
+        t.box(x - 0.02, 2.62, z, x + 0.02, 2.66, z + 1.05, M.iron); for (const q of [0.35, 0.85]) t.box(x - 0.008, 2.5, z + q, x + 0.008, 2.62, z + q + 0.016, M.iron);
+        t.box(x - 0.03, 1.95, z + 0.25, x + 0.03, 2.5, z + 0.97, M.oak); t.box(x - 0.038, 2.0, z + 0.3, x + 0.038, 2.45, z + 0.92, sign);
+        t.cylinder("x", x, 2.23, z + 0.61, 0.13, 0.09, 8, M.gold);
+      }
+    },
+  };
+}
+/** a timber-framed house: rooms, stairs, doors and lamps inside */
+export function townHouse(o: TownHouse): Part[] {
+  return medHouse({ seed: o.seed, hx: o.hx, hz: o.hz, floors: o.floors, roof: "gable", plaster: o.daub, shutter: M.oak, chimney: o.chimney, door: o.door, style: timbered(o.roof, o.daub, o.sign) });
+}
+
+/** the watchtower: 11 m of rough stone with a room at its foot, arrow slits, battlements and a banner */
+export function watchtower(): Part[] {
+  const r = rng(811), t = new Tris(2, true), h = 2.755, m = new Mason(t, h, h, r), Yw = 10, ii = h - PI, sides = ["+z", "-z", "+x", "-x"] as const;
+  const holes: Record<Side, Hole[]> = { "+z": [{ a0: -0.55, a1: 0.55, y0: 0.2, y1: 2.4 }], "-z": [], "+x": [], "-x": [] };
+  for (const s of sides) { for (const y of s === "+z" ? [4.2, 7] : [1.6, 4.6, 7.2]) holes[s].push({ a0: -0.13, a1: 0.13, y0: y, y1: y + 1.1 }); }
+  for (const s of sides) {
+    m.wall(s, -0.8, Yw, holes[s], M.stone);
+    rubble(m, s, 0.1, Yw - 0.4, holes[s], 0.9);
+    for (const q of holes[s]) opening(m, s, q, q.a1 > 0.5 ? "door" : "slit", M.oak, r, { timber: q.a1 > 0.5 ? M.oakB : undefined });
+    m.panel(s, -h - 0.12, h + 0.12, -0.8, 0.5, -0.12, 0, M.stoneB, holes[s].filter((q) => q.y0 < 0.6)); // the battered foot
+    for (let q = 0.5, k = 0; q < Yw - 0.6; q += 0.42, k++) for (const e of [-1, 1]) { const w = k % 2 ? 0.62 : 0.38; m.wb(s, e > 0 ? h - w : -h - 0.045, e > 0 ? h + 0.045 : -h + w, q, q + 0.38, -0.045, 0, k % 2 ? M.stoneC : M.stoneA); }
+    // the wall walk stands out on corbels, with merlons round it
+    for (let a = -h - 0.1; a < h + 0.05; a += 0.55) m.wb(s, a, a + 0.24, Yw - 0.45, Yw, -0.34, 0, M.stoneB);
+    m.wb(s, -h - 0.36, h + 0.36, Yw, Yw + 0.95, -0.36, 0.02, M.stone);
+    for (let a = -h - 0.36, k = 0; a < h + 0.3; a += 0.78, k++) if (k % 2 === 0) { m.wb(s, a, Math.min(h + 0.36, a + 0.8), Yw + 0.95, Yw + 1.7, -0.36, 0.02, k % 4 ? M.stoneA : M.stone); m.wb(s, a - 0.03, Math.min(h + 0.39, a + 0.83), Yw + 1.7, Yw + 1.78, -0.39, 0.05, M.stoneC); }
+  }
+  t.box(-ii, -0.3, -ii, ii, 0.2, ii, M.stoneB);
+  for (const y of [3.4]) { for (let x = -ii + 0.3; x < ii; x += 0.7) t.box(x - 0.08, y, -h + 0.2, x + 0.08, y + 0.18, h - 0.2, M.oak); t.box(-ii, y + 0.18, -ii, ii, y + 0.24, ii, M.plank); }
+  t.box(-h + 0.02, Yw - 0.2, -h + 0.02, h - 0.02, Yw + 0.02, h - 0.02, M.stoneB);
+  // a weapon rack and a chest in the guard's room
+  t.box(-ii + 0.05, 0.9, -1.4, -ii + 0.13, 1.0, 0.2, M.oak); for (let k = 0; k < 4; k++) { const z = -1.3 + k * 0.42; t.cylinder("y", -ii + 0.14, 1.3, z, 0.02, 2.2, 5, M.plank); t.cone(-ii + 0.14, 2.38, z, 0.05, 0.26, 4, M.stoneC); }
+  t.box(1.0, 0.2, -ii + 0.05, 1.9, 0.68, -ii + 0.6, M.oakC); t.box(0.97, 0.68, -ii + 0.03, 1.93, 0.76, -ii + 0.64, M.oakB);
+  // the banner
+  t.cylinder("y", 0, Yw + 2.6, 0, 0.05, 5.2, 6, M.oak); t.ellipsoid(0, Yw + 5.25, 0, 0.09, 0.09, 0.09, 0, 6, () => M.gold);
+  for (let k = 0; k < 4; k++) t.box(0.05 + k * 0.42, Yw + 3.75 + k * 0.06, -0.012 + Math.sin(k * 1.6) * 0.05, 0.05 + (k + 1) * 0.42, Yw + 5.0 - k * 0.06, 0.012 + Math.sin(k * 1.6) * 0.05, k % 2 ? M.gold : M.red);
+  m.lamp(0, 2.4, 0, 3.4, [-ii, 0, -ii, ii, 3.4, ii], 2.6);
+  m.lantern("+z", 0.98, 2.2);
+  return built(t, m.fit);
+}
+
+/** the market hall: a shingled roof on eight oak posts, open all round, with a stone floor one step up */
+export function marketHall(): Part[] {
+  const r = rng(77), t = new Tris(2, true), hx = 4.2, hz = 2.7, Yw = 2.9;
+  t.box(-hx - 0.4, -0.5, -hz - 0.4, hx + 0.4, 0.16, hz + 0.4, M.stone);
+  for (let x = -hx - 0.4; x < hx + 0.3; x += 0.6) for (let z = -hz - 0.4; z < hz + 0.3; z += 0.6) t.box(x + 0.01, 0.16, z + 0.01, Math.min(hx + 0.4, x + 0.59), 0.19 + r() * 0.012, Math.min(hz + 0.4, z + 0.59), pick(r, [M.stoneA, M.stoneB, M.stoneC, M.stone]));
+  for (const z of [-hz, hz]) for (let k = 0; k < 4; k++) {
+    const x = -hx + (k * 2 * hx) / 3;
+    t.box(x - 0.2, 0.16, z - 0.2, x + 0.2, 0.5, z + 0.2, M.stoneC); t.box(x - 0.12, 0.5, z - 0.12, x + 0.12, Yw, z + 0.12, M.oak);
+    for (const e of [-1, 1]) if (Math.abs(x + e * 0.6) < hx) t.obox([x + e * 0.36, Yw - 0.38, z], [e * Math.SQRT1_2, Math.SQRT1_2, 0], [-e * Math.SQRT1_2, Math.SQRT1_2, 0], [0, 0, 1], [0.46, 0.06, 0.06], M.oakC);
+    t.obox([x, Yw - 0.38, z - Math.sign(z) * 0.36], [0, Math.SQRT1_2, -Math.sign(z) * Math.SQRT1_2], [0, Math.SQRT1_2, Math.sign(z) * Math.SQRT1_2], [1, 0, 0], [0.46, 0.06, 0.06], M.oakC);
+  }
+  for (const z of [-hz, hz]) t.box(-hx - 0.3, Yw, z - 0.13, hx + 0.3, Yw + 0.24, z + 0.13, M.oakB);
+  for (let k = 0; k < 4; k++) { const x = -hx + (k * 2 * hx) / 3; t.box(x - 0.1, Yw + 0.24, -hz - 0.2, x + 0.1, Yw + 0.42, hz + 0.2, M.oak); t.box(x - 0.08, Yw + 0.42, -0.08, x + 0.08, Yw + 0.3 + hz * 0.95, 0.08, M.oak); }
+  shingle({ t, ridge: "x", ha: hx, hs: hz + 0.1, Yw: Yw + 0.3, p: 0.95 }, r);
+  // tables of goods
+  for (const x of [-2.6, 0.2]) goods(t, x, 0.19, -1.2, r, x < 0 ? "bread" : "apple");
+  t.box(-0.06, Yw - 0.42, -0.06, 0.06, Yw + 0.3, 0.06, M.iron); t.box(-0.13, Yw - 0.75, -0.13, 0.13, Yw - 0.42, 0.13, LAMP_NIGHT);
+  return built(t, { lights: [{ p: [0, Yw - 0.6, 0], box: [-hx - 4, -1.5, -hz - 4, hx + 4, Yw + 0.3, hz + 4], k: 3.4, night: true }] });
+}
+function goods(t: Tris, x: number, y: number, z: number, r: () => number, what: "bread" | "apple" | "cabbage" | "cloth", w = 1.9) {
+  t.box(x, y + 0.78, z - 0.42, x + w, y + 0.84, z + 0.42, M.plank);
+  for (const [a, b] of [[0.08, -0.34], [w - 0.16, -0.34], [0.08, 0.26], [w - 0.16, 0.26]] as const) t.box(x + a, y, z + b, x + a + 0.08, y + 0.78, z + b + 0.08, M.oak);
+  if (what === "cloth") { for (let k = 0; k < 5; k++) t.cylinder("z", x + 0.22 + k * 0.36, y + 0.93, z, 0.1, 0.7, 8, [M.red, M.blue, M.green, M.gold, M.cream][k]!, M.cream); return; }
+  for (let i = 0; i < 2; i++) { // two shallow boxes, filled
+    const x0 = x + 0.08 + i * (w / 2), x1 = x0 + w / 2 - 0.16;
+    t.box(x0, y + 0.84, z - 0.34, x1, y + 0.88, z + 0.34, M.plankB); for (const q of [-0.36, 0.33]) t.box(x0, y + 0.84, z + q, x1, y + 1.0, z + q + 0.03, M.plankB); for (const q of [x0 - 0.01, x1 - 0.02]) t.box(q, y + 0.84, z - 0.36, q + 0.03, y + 1.0, z + 0.36, M.plankB);
+    const s = what === "bread" ? 0.13 : what === "cabbage" ? 0.12 : 0.055, c = what === "bread" ? M.bread : what === "cabbage" ? M.cabbage : i ? M.apple : M.green;
+    for (let a = x0 + s + 0.02; a < x1 - s; a += s * 2.05) for (let b = z - 0.3 + s; b < z + 0.3; b += s * 2.05) t.ellipsoid(a, y + 0.9 + s * 0.6 + r() * 0.02, b, s, s * 0.75, s * (what === "bread" ? 1.3 : 1), r(), 6, () => c);
+  }
+}
+/** a market stall under a striped awning */
+export function stall(seed: number, what: "bread" | "apple" | "cabbage" | "cloth", stripe: RGB): Part[] {
+  const r = rng(seed), t = new Tris(2, true);
+  goods(t, -1, 0, 0.2, r, what, 2);
+  for (const x of [-1.12, 1.04]) { t.box(x, 0, 0.62, x + 0.08, 2.05, 0.7, M.oak); t.box(x, 0, -0.8, x + 0.08, 2.5, -0.72, M.oak); }
+  for (let k = 0; k < 8; k++) { // the awning, sloping to the front, with a valance
+    const x = -1.2 + k * 0.3, c = k % 2 ? M.cloth : stripe;
+    t.quad([x, 2.52, -0.85], [x + 0.3, 2.52, -0.85], [x + 0.3, 2.0, 0.85], [x, 2.0, 0.85], c); t.quad([x, 2.0, 0.85], [x + 0.3, 2.0, 0.85], [x + 0.3, 1.82 + (k % 2) * 0.03, 0.87], [x, 1.82 + (k % 2) * 0.03, 0.87], c);
+  }
+  return [{ tris: t.a, solid: false }];
+}
+/** a wagon wheel in the plane across `x` */
+function wheel(t: Tris, x: number, y: number, z: number, R: number) {
+  const n = 12;
+  for (let k = 0; k < n; k++) { const a = ((k + 0.5) / n) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); t.obox([x, y + s * R * 0.94, z + c * R * 0.94], [0, c, -s], [0, s, c], [1, 0, 0], [(Math.PI * R) / n + 0.006, R * 0.07, 0.045], k % 2 ? M.oak : M.oakC); }
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); t.obox([x, y + s * R * 0.5, z + c * R * 0.5], [0, s, c], [0, c, -s], [1, 0, 0], [R * 0.42, 0.025, 0.022], M.plankB); }
+  t.cylinder("x", x, y, z, R * 0.17, 0.2, 8, M.oakB, M.iron);
+}
+/** a four-wheeled farm wagon with raked sides (heading +z); `load`: hay heaped on it, else a canvas tilt over hoops */
+export function wagon(load: "hay" | "tilt"): Part[] {
+  const r = rng(91), t = new Tris(2, true);
+  for (const z of [-1.15, 1.15]) { const R = z < 0 ? 0.56 : 0.48; t.cylinder("x", 0, R, z, 0.05, 1.7, 6, M.oakB); for (const x of [-0.86, 0.86]) wheel(t, x, R, z, R); }
+  t.box(-0.06, 0.55, -1.5, 0.06, 0.68, 1.5, M.oakB);
+  for (let x = -0.68, k = 0; x < 0.65; x += 0.17, k++) t.box(x, 0.72, -1.75, x + 0.16, 0.77, 1.75, k % 2 ? M.plank : M.plankB);
+  for (const e of [-1, 1]) { for (const q of [0, 0.27]) t.obox([e * (0.76 + q * 0.3), 0.92 + q, 0], [0, 0, 1], [e * 0.29, 0.957, 0], [0.957, -e * 0.29, 0], [1.76, 0.1, 0.02], q ? M.plank : M.plankB); for (const z of [-1.5, -0.5, 0.5, 1.5]) t.obox([e * 0.82, 1.0, z], [0, 0, 1], [e * 0.29, 0.957, 0], [0.957, -e * 0.29, 0], [0.04, 0.36, 0.035], M.oak); }
+  for (const z of [-1.75, 1.73]) t.box(-0.72, 0.77, z, 0.72, 1.2, z + 0.03, M.plankB);
+  t.obox([0, 0.5, 2.6], [0, -0.1, 0.995], [0, 0.995, 0.1], [1, 0, 0], [1.0, 0.04, 0.05], M.oakC); t.box(-0.5, 0.36, 3.4, 0.5, 0.44, 3.48, M.oakC); // the pole and its yoke
+  if (load === "hay") for (let k = 0; k < 12; k++) t.ellipsoid((r() - 0.5) * 0.9, 1.15 + r() * 0.45, -1.4 + (k / 11) * 2.8, 0.5 + r() * 0.15, 0.32, 0.45, r() * 3, 8, () => pick(r, [M.hay, M.thatchA, M.hay]));
+  else {
+    const n = 8, P = (k: number, z: number): V3 => { const a = Math.PI * (k / n); return [Math.cos(a) * 0.92, 1.35 + Math.sin(a) * 0.95, z]; };
+    for (let j = 0; j < 6; j++) for (let k = 0; k < n; k++) { const z0 = -1.7 + j * 0.567, z1 = z0 + 0.567; t.quad(P(k, z0), P(k + 1, z0), P(k + 1, z1), P(k, z1), (j + k) % 5 ? M.cloth : M.cream); }
+    for (let j = 0; j < 4; j++) t.box(-0.5 + (j % 2) * 0.55, 0.78, -1.3 + j * 0.6, -0.05 + (j % 2) * 0.55, 1.2, -0.8 + j * 0.6, M.sack);
+  }
+  return [{ tris: t.a, solid: false }];
+}
+/** a two-wheeled handcart resting on its handles, with sacks in it */
+export function handcart(): Part[] {
+  const t = new Tris(2, true);
+  t.cylinder("x", 0, 0.5, 0, 0.04, 1.3, 6, M.oakB); for (const x of [-0.62, 0.62]) wheel(t, x, 0.5, 0, 0.5);
+  t.box(-0.5, 0.58, -0.85, 0.5, 0.64, 0.75, M.plank); for (const x of [-0.5, 0.46]) t.box(x, 0.64, -0.85, x + 0.04, 0.95, 0.75, M.plankB); t.box(-0.5, 0.64, -0.85, 0.5, 0.95, -0.81, M.plankB);
+  for (const x of [-0.42, 0.42]) t.obox([x, 0.48, 1.2], [0, -0.28, 0.96], [0, 0.96, 0.28], [1, 0, 0], [0.62, 0.03, 0.03], M.oakC);
+  for (const [x, z] of [[-0.2, -0.5], [0.2, -0.1], [-0.15, 0.3]] as const) t.ellipsoid(x, 0.8, z, 0.26, 0.2, 0.3, x * 4, 8, () => M.sack);
+  return [{ tris: t.a, solid: false }];
+}
+/** a lantern on an oak post with an arm (lit at dusk): the street lamps */
+export function lampPole(): Part[] {
+  const t = new Tris(2, true), a = 0.5, h = 2.45;
+  t.box(-0.08, -0.4, -0.08, 0.08, 2.9, 0.08, M.oak); t.box(-0.13, -0.3, -0.13, 0.13, 0.25, 0.13, M.stone); t.box(-0.1, 2.72, -0.05, a + 0.12, 2.82, 0.05, M.oakB);
+  t.obox([0.24, 2.5, 0], [0.7, 0.714, 0], [-0.714, 0.7, 0], [0, 0, 1], [0.3, 0.035, 0.035], M.oakC);
+  t.box(a - 0.01, h + 0.2, -0.01, a + 0.01, 2.72, 0.01, M.iron); t.box(a - 0.13, h + 0.14, -0.13, a + 0.13, h + 0.2, 0.13, M.iron); t.box(a - 0.1, h - 0.14, -0.1, a + 0.1, h + 0.14, 0.1, LAMP_NIGHT); t.box(a - 0.12, h - 0.18, -0.12, a + 0.12, h - 0.14, 0.12, M.iron);
+  return [{ tris: t.a, solid: true, fit: { lights: [{ p: [a, h, 0], box: [a - 8, -2, -8, a + 8, h + 3, 8], k: 4.2, night: true }] } }];
+}
+/** a jetty out over the lake along +z, 2.2 m wide, its deck at y = 0, on piles that reach down to a deep bed */
+export function jetty(len: number, deep: number): Part[] {
+  const t = new Tris(2, true);
+  for (let z = 0.4; z < len; z += 2.2) for (const x of [-1.0, 1.0]) t.cylinder("y", x, (0.5 - deep) / 2, z, 0.12, deep + 0.5, 7, M.oakB, M.oakC);
+  for (let z = 0.4; z < len; z += 2.2) t.box(-1.15, -0.34, z - 0.09, 1.15, -0.18, z + 0.09, M.oak);
+  for (const x of [-0.95, 0, 0.95]) t.box(x - 0.06, -0.18, 0, x + 0.06, -0.05, len, M.oak);
+  for (let z = 0, k = 0; z < len - 1e-6; z += 0.24, k++) t.box(-1.1, -0.05, z + 0.01, 1.1, 0, Math.min(len, z + 0.23), k % 3 ? M.plank : M.plankB);
+  t.box(0.5, 0, len - 1.4, 0.95, 0.34, len - 0.95, M.plankB); for (let k = 0; k < 3; k++) t.ellipsoid(0.72, 0.36, len - 1.3 + k * 0.12, 0.17, 0.03, 0.05, 0.3 * k, 6, () => M.slateC); // a box of fish
+  return built(t);
+}
+void PO; void ST; void MED;

@@ -26,6 +26,7 @@
  * Who was playing, their looks, their tools and where they stood are kept with the game ("cozy-coop-1", so they are
  * in every save slot): after a reload each seat waits for a controller, and the next controller pressed takes it.
  */
+import { setting } from "../game/setting";
 import { Mover, groundAt } from "./mover";
 import { Player, type Input } from "./player";
 import { Character, type AvatarState } from "./character";
@@ -59,7 +60,7 @@ export const bigScreen = () => {
 /** the d-pad's emotes (the rest are in the tray) */
 const DPAD: readonly (readonly [number, EmoteId])[] = [[BTN.UP, "wave"], [BTN.RIGHT, "cheer"], [BTN.LEFT, "laugh"], [BTN.DOWN, "dance"]];
 
-const SAVE = "cozy-coop-1";
+const SAVE = `${setting.save}coop-1`;
 type Saved = { seat: number; look: Look; tool: string; isle?: string; x?: number; y?: number; z?: number; yaw?: number; touch?: boolean };
 /** a touch screen (an iPad, a touch laptop): players can join on it as well as with controllers */
 const touchy = () => matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;

@@ -11,13 +11,14 @@
  * Everything is kept in localStorage between visits.
  */
 import { CROP_THINGS } from "./crops";
+import { setting } from "./setting";
 import type { World } from "../farm/world";
 import { crate, barrel, jar, shelves, SHELF_CRATES, crateFill, BOX_SIZE, type BoxKind } from "./props";
 import { put } from "./models";
 import { dishOf } from "./cook";
 import { isParcel } from "./parcels";
 
-const SAVE = "cozy-island-stores-1";
+const SAVE = `${setting.save}island-stores-1`;
 
 export type Box = { id: number; kind: BoxKind; x: number; y: number; z: number; yaw: number; items: Record<string, number>;
   /** how old each kind of fresh food in it is (game/pantry.ts) */

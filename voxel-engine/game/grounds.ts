@@ -15,6 +15,7 @@
  * A save from before pieces could be moved has every piece it owned standing where it always stood (`load`).
  * Saved as "cozy-island-grounds-1:<isle>" (the save slots copy every "cozy-" key).
  */
+import { setting } from "./setting";
 import type { Land, Patch, Cell } from "./land";
 import type { Rect } from "./layout";
 
@@ -108,7 +109,7 @@ export class Grounds {
   /** everything where the island had it (tests; and a save from before pieces could be moved) */
   settle(ids: readonly string[] = this.plan.pieces.map((p) => p.id)) { for (const id of ids) { const p = this.piece(id); if (p) this.put(id, p.at); } }
 
-  private get key() { return `cozy-island-grounds-1:${this.plan.isle}`; }
+  private get key() { return `${setting.save}island-grounds-1:${this.plan.isle}`; }
   save() { try { localStorage.setItem(this.key, JSON.stringify({ v: 1, at: Object.fromEntries(this.set) })); } catch { /* private mode */ } }
   load() {
     this.set.clear(); this.v++;
@@ -123,7 +124,7 @@ export class Grounds {
           else if (at === null && !this.piece(id)?.needed) this.put(id, null);
         }
       } else { // (from before: what you had bought stands where it stood)
-        const deeds = JSON.parse(localStorage.getItem("cozy-island-1") ?? "null")?.deeds;
+        const deeds = JSON.parse(localStorage.getItem(`${setting.save}island-1`) ?? "null")?.deeds;
         if (Array.isArray(deeds)) this.settle(this.plan.owned(new Set(deeds)));
       }
     } catch { /* a fresh island */ }

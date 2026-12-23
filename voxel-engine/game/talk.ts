@@ -72,7 +72,7 @@ const lc = (s: string) => s.toLowerCase();
 const listAnd = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
 /** what each island's people say about the others (true to the markets' prices and the sea chart) */
-const ISLE_NEWS: Record<string, string[]> = {
+export const ISLE_NEWS: Record<string, string[]> = {
   home: [
     "The harbour town lies north of you, and Gull Skerry east. Both are an easy row.",
     "Keep your garden watered and your oven warm, and you'll never go hungry out here.",
@@ -161,7 +161,7 @@ export const TELLERS: Record<string, TellerSpec> = {
 };
 
 /** what each island's market sells for the garden and the catch (game/kit.ts, game/economy.ts SHOP) */
-const SHOP_TALK: Record<string, string> = {
+export const SHOP_TALK: Record<string, string> = {
   porto: "Watering cans and hoes, and seed for tomatoes, onions, basil and wheat. Salt too, for a barrel of fish. Plant it, water it, and it grows itself!",
   skerry: "Crab pots: drop one off the mole and come back for crabs. And drying racks, so your fish keeps for good. Salt's cheap here.",
   highfield: "Scythes, for real fields of wheat. Wheat seed for next to nothing, and a hot compost bin: twice the compost from whatever goes off at home.",
@@ -200,7 +200,7 @@ export function tellerTalk(c: TalkCtx): Talk {
 // ───────────────────────── islanders ─────────────────────────
 /** what someone is busy with, as the game's folk see it */
 export type Busy = "fish" | "mend" | "hoe" | "scythe" | "pick" | "weed" | "tread" | "draw" | "lean" | "carry" | "talk" | "stand" | "dance" | "play" | "clap";
-const HI: Record<Busy, string[]> = {
+export const HI: Record<Busy, string[]> = {
   fish: ["Shh, you'll scare them off. …Ah, never mind, they're not biting anyway.", "Quiet day on the water. Want to know a secret?"],
   mend: ["These nets don't mend themselves. Sit a while, if you like.", "Every storm, another hole. Hello there."],
   hoe: ["Hard ground today. Good for the arms, bad for the back!", "Hello! Mind the rows, I just hoed them."],
@@ -217,7 +217,7 @@ const HI: Record<Busy, string[]> = {
   play: ["Any requests? I know three tunes, and they all sound the same!", "Dance, friend! The fiddle's not for listening."],
   clap: ["Best night of the year, this.", "Look at them go! Will you dance?"],
 };
-const TIP: Record<Busy, string[]> = {
+export const TIP: Record<Busy, string[]> = {
   fish: ["Look for ripples, a jumping fish and gulls overhead: that's a school. Cast right over it, and tap the circle when the ring meets it.", "A sailboat's better than a rowboat for fishing. The fish come quicker out where she can take you."],
   mend: ["Barrels are for fish, crates for produce and jars for oil. Pack a crate full and it sells for more than the loose goods.", "Carry a crate to your boat and load it aboard. Bigger boats hold more crates."],
   hoe: ["Tomatoes, onions and basil grow back after you pick them. Come back to the garden every few minutes.", "A second garden plot doubles your harvest. Worth saving for."],
@@ -268,12 +268,13 @@ export function islanderTalk(name: string, busy: Busy, k: number, c: TalkCtx): T
     },
   };
 }
-const ROLE: Record<Busy, string> = {
+export const ROLE: Record<Busy, string> = {
   fish: "Fisher", mend: "Net mender", hoe: "Farmer", scythe: "Harvester", pick: "Picker", weed: "Gardener", tread: "Grape treader",
   draw: "Water carrier", lean: "Shepherd", carry: "Porter", talk: "Islander", stand: "Islander", dance: "Dancer", play: "Fiddler", clap: "Islander",
 };
-const MEN = ["Nikos", "Tomas", "Aurelio", "Yannis", "Pietro", "Matteo", "Corin", "Stavros", "Emil", "Dario"];
-const WOMEN = ["Elena", "Rosa", "Mira", "Sofia", "Lena", "Irini", "Chiara", "Thea"];
+/** (medieval/terms.ts has its own names, news and advice) */
+export const MEN = ["Nikos", "Tomas", "Aurelio", "Yannis", "Pietro", "Matteo", "Corin", "Stavros", "Emil", "Dario"];
+export const WOMEN = ["Elena", "Rosa", "Mira", "Sofia", "Lena", "Irini", "Chiara", "Thea"];
 /** a name for the k-th islander (women in skirts and old women get theirs from the second list) */
 export const nameFor = (k: number, woman: boolean, old: boolean) => (old ? "Old " : "") + pick(woman ? WOMEN : MEN, k * 3 + (woman ? 1 : 0));
 

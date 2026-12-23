@@ -5,12 +5,13 @@
  * for crabs, and in deeper water now and then a lobster or an octopus. You have three pots; each island keeps its own
  * where you set them (localStorage "cozy-island-pots-1:<isle>").
  */
+import { setting } from "./setting";
 import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { put } from "./models";
 import { seaDepth } from "./catches";
 
-const SAVE = "cozy-island-pots-1";
+const SAVE = `${setting.save}island-pots-1`;
 /** how long a pot soaks before there is anything in it (game seconds) */
 export const SOAK = 150;
 export type Pot = { x: number; z: number; set: number; deep: number };

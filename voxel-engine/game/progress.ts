@@ -155,7 +155,7 @@ export function stateOf(s: PathStep, h: Holdings): StepState {
 /** the goal: the next thing you can buy, looking first at the shared start, then the path you are on, your home, and the other two */
 export function nextStep(h: Holdings): PathStep | null {
   const order: ChapterId[] = ["start", h.lean, "home", ...PATHS.filter((p) => p !== h.lean)];
-  for (const id of order) for (const s of CHAPTERS.find((c) => c.id === id)!.steps) if (!owns(s, h) && !waitsFor(s, h)) return s;
+  for (const id of order) for (const s of CHAPTERS.find((c) => c.id === id)?.steps ?? []) if (!owns(s, h) && !waitsFor(s, h)) return s;
   return null;
 }
 /** the chapter to show first: the one with the goal in it, or the path you are on */
@@ -164,7 +164,7 @@ export const chapterOf = (h: Holdings): ChapterId => { const n = nextStep(h); re
 export const doneShare = (h: Holdings) => STEPS_ALL.filter((s) => owns(s, h)).length / STEPS_ALL.length;
 /** the ranks a save from before them starts with: what it owns took that rank, and the next one is open too */
 export function ranksOwed(h: Holdings): Record<Path, number> {
-  const of = (p: Path) => Math.max(0, ...CHAPTERS.find((c) => c.id === p)!.steps.filter((s) => s.rank && owns(s, h)).map((s) => s.rank! + 1));
+  const of = (p: Path) => Math.max(0, ...(CHAPTERS.find((c) => c.id === p)?.steps ?? []).filter((s) => s.rank && owns(s, h)).map((s) => s.rank! + 1));
   return { fisher: of("fisher"), farmer: of("farmer"), trader: of("trader") };
 }
 

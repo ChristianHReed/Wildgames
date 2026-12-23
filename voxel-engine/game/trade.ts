@@ -13,6 +13,7 @@
  * `npm run loops` checks that every island has a cargo worth carrying to another, and that none can be sold back where
  * it was bought.
  */
+import { setting } from "./setting";
 import { CRATE_BONUS, CRATE_FILL, priceOf, rateAt, type Cargoes, type Market } from "./economy";
 import { dishOf } from "./cook";
 import { mulNow } from "./demand";
@@ -56,7 +57,7 @@ export function worthOf(k: string, n: number, x: number) {
 }
 
 type Had = { x: number; at: number };
-const KEY = "cozy-island-trade-1";
+const KEY = `${setting.save}island-trade-1`;
 export class Trade {
   /** what each island has had from you lately, in depths, and when that was so (days) */
   private had: Record<string, Record<string, Had>> = {};
