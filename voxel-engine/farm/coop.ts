@@ -1,5 +1,5 @@
 /**
- * Playing together at one screen: split screen for up to four people, each with a controller. Built the way Siege
+ * Playing together at one screen: split screen for up to four people, each with a controller or on the touch screen. Built the way Siege
  * Party seats several people round one screen (siege-party/src/ui/main.ts): the same four seat colours, the same
  * test for a screen big enough to share (every iPad counts, the mini included; no phone does), each seat in the next
  * place round the screen, and a panel per seat. Here each seat gets its own camera on the one world instead of a
@@ -10,6 +10,14 @@
  * walks out beside player 1 with a look of their own. Players 2 to 4 walk, run, jump and swim, ride on the boats'
  * decks, and use a tool of their own on what is in front of them (the game's `helperTap`: pick, dig, water, plant,
  * reap, haul crab pots). The purse, the bag, the boats and the home are the household's, shared by everyone.
+ *
+ * On a touch screen (an iPad) a player can also join on touch (Play together ▸ Add a player on touch): their own stick
+ * (it comes up under the left thumb, low on their side), drag to look, a tap or the big button uses their tool, and
+ * jump, next tool and home buttons, all inside their part of the screen. Player 1's own buttons are kept inside
+ * player 1's part (the safe edges --sr / --sb are moved in; farm/touch.ts `touchSplit` sets aside custom places).
+ *
+ * Switch controllers (farm/pads.ts): A, B, X and Y act as printed (browsers report buttons by place, and Nintendo's A
+ * sits where Xbox's B does), swappable per controller; a single Joy-Con held sideways turns with its one stick.
  *
  * Only offered on tablets and computers (`bigScreen`): a phone never shows Play together, and a controller on a phone
  * plays for the one player. Each extra view draws the world once more, so the views share one shadow map, and the
@@ -24,7 +32,8 @@ import { randomLook, describe, type Look } from "./looks";
 import type { World } from "./world";
 import type { Scene, Game } from "./scene";
 import type { ToolKind } from "./tools";
-import { readPads, menuPad, menuOpen, BTN, type Pad } from "./pads";
+import { readPads, menuPad, menuOpen, BTN, swapped, setSwapped, familyOf, type Pad } from "./pads";
+import { touchSplit } from "./touch";
 import { Emoter, type EmoteId } from "./emotes";
 import { saveState } from "../game/saves";
 
@@ -50,7 +59,11 @@ export const bigScreen = () => {
 const DPAD: readonly (readonly [number, EmoteId])[] = [[BTN.UP, "wave"], [BTN.RIGHT, "cheer"], [BTN.LEFT, "laugh"], [BTN.DOWN, "dance"]];
 
 const SAVE = "cozy-coop-1";
-type Saved = { seat: number; look: Look; tool: string; isle?: string; x?: number; y?: number; z?: number; yaw?: number };
+type Saved = { seat: number; look: Look; tool: string; isle?: string; x?: number; y?: number; z?: number; yaw?: number; touch?: boolean };
+/** a touch screen (an iPad, a touch laptop): players can join on it as well as with controllers */
+const touchy = () => matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+/** a player on touch: their own stick and buttons in their part of the screen */
+type TouchPad = { el: HTMLElement; sid: number; sx: number; sy: number; dx: number; dy: number; lid: number; lx: number; ly: number; moved: number; t0: number; jump: boolean };
 
 /** one of players 2 to 4: a walker of their own, its character, and the camera behind it */
 export class Helper {
@@ -60,6 +73,8 @@ export class Helper {
   pad: number | null = null;
   /** a swing of the tool (0..1), and the character's mesh version */
   swing = 0; v = 0; run = false;
+  /** playing on the touch screen (their controls over their view), or null with a controller */
+  touch: TouchPad | null = null;
   emote = new Emoter();
   constructor(public seat: number, world: World, at: { x: number; y: number; z: number; yaw: number }, public look: Look, public tool: string) {
     this.player = new Player(world, at); this.player.yaw = at.yaw; this.faceYaw = at.yaw; this.last = [at.x, at.z];
@@ -83,11 +98,12 @@ export class Coop {
   p1Pad: number | null = null;
   /** seats saved from before a reload, waiting for a controller to take them */
   private waiting: Saved[] = [];
-  private p1Run = false;
-  private tags: HTMLElement; private panel: HTMLElement;
+  private p1Run = false; private touchBack = false;
+  private tags: HTMLElement; private panel: HTMLElement; private touchLayer: HTMLElement;
   private saveT = 0; private panelT = 0; private known = "";
   private rnd = Math.random;
   constructor(private host: Host) {
+    this.touchLayer = document.createElement("div"); this.touchLayer.id = "coop-touch"; document.body.appendChild(this.touchLayer);
     this.tags = document.createElement("div"); this.tags.id = "coop-tags"; document.body.appendChild(this.tags);
     this.panel = document.createElement("div"); this.panel.id = "coop"; this.panel.className = "g-glass"; document.body.appendChild(this.panel);
     this.panel.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -123,22 +139,31 @@ export class Coop {
         if (this.p1Pad === -1) { this.p1Pad = p.index; this.save(); this.refresh(); continue; } // (player 1 played with one before the reload)
         if (this.waiting.length && bigScreen()) { this.join(p.index, this.waiting.shift()!); continue; }
         if (this.p1Pad === null && !this.helpers.length && !this.panelOpen) { this.p1Pad = p.index; this.save(); this.refresh(); continue; } // (on your own, the first controller plays for you)
-        if ((p.down(BTN.A) || p.down(BTN.MENU)) && bigScreen() && this.helpers.length < MAX_PLAYERS - 1) this.join(p.index);
+        // (any face button or Menu/+ joins: a Switch, a PlayStation and an Xbox controller name them all differently)
+        if ([BTN.A, BTN.B, BTN.X, BTN.Y, BTN.MENU].some((k) => p.down(k)) && bigScreen() && this.helpers.length < MAX_PLAYERS - 1) this.join(p.index);
         continue;
       }
       if (menu) { menuPad(p, menu); if (h) this.step(h, dt, { fwd: 0, right: 0, jump: false, run: false }); continue; }
       if (mine) this.p1Input(p, dt, add);
       else if (h) this.helperInput(h, p, dt);
     }
-    for (const h of this.helpers) if (h.pad === null || !pads.some((p) => p.index === h.pad)) this.step(h, dt, { fwd: 0, right: 0, jump: false, run: false });
+    if (!this.touchBack) { // (players on touch before a reload sit straight back down: nothing to press first)
+      this.touchBack = true;
+      if (touchy() && bigScreen()) for (const w of this.waiting.filter((x) => x.touch)) { this.waiting = this.waiting.filter((x) => x !== w); this.joinTouch(w); }
+    }
+    for (const h of this.helpers) {
+      const t = h.touch;
+      if (t) this.step(h, dt, { fwd: -t.dy, right: t.dx, jump: t.jump, run: Math.hypot(t.dx, t.dy) > 0.95 });
+      else if (h.pad === null || !pads.some((p) => p.index === h.pad)) this.step(h, dt, { fwd: 0, right: 0, jump: false, run: false });
+    }
     if (this.panelOpen && (this.panelT -= dt) <= 0) { this.panelT = 0.5; const k = this.key(pads); if (k !== this.known) this.refresh(); }
     if ((this.saveT -= dt) <= 0) { this.saveT = 4; this.save(); }
     return add;
   }
   private p1Input(p: Pad, dt: number, add: Input & { yaw: number; pitch: number }) {
     if (p.down(BTN.L3)) this.p1Run = !this.p1Run;
-    add.fwd = -p.ly; add.right = p.lx; add.jump = p.b[BTN.A]!; add.run = this.p1Run || p.b[BTN.LT]!;
-    add.yaw = -p.rx * 2.6 * dt; add.pitch = -p.ry * 2.0 * dt;
+    add.fwd = -p.ly; add.right = p.look ? p.lx : 0; add.jump = p.b[BTN.A]!; add.run = this.p1Run || p.b[BTN.LT]!;
+    add.yaw = -(p.look ? p.rx : p.lx) * 2.6 * dt; add.pitch = p.look ? -p.ry * 2.0 * dt : 0; // (one stick: it walks and turns)
     const H = this.host;
     if (p.down(BTN.Y)) H.p1("way", true); if (p.down(BTN.RT)) H.p1("use", true);
     if (p.down(BTN.X)) H.p1("act", true); if (p.up(BTN.X)) H.p1("act", false);
@@ -152,13 +177,14 @@ export class Coop {
   private helperInput(h: Helper, p: Pad, dt: number) {
     if (p.down(BTN.L3)) h.run = !h.run;
     const pl = h.player;
-    pl.yaw -= p.rx * 2.6 * dt; pl.pitch = Math.max(-1.3, Math.min(1.3, pl.pitch - p.ry * 2.0 * dt));
+    if (p.look) { pl.yaw -= p.rx * 2.6 * dt; pl.pitch = Math.max(-1.3, Math.min(1.3, pl.pitch - p.ry * 2.0 * dt)); }
+    else { pl.yaw -= p.lx * 2.6 * dt; pl.pitch += (-0.15 - pl.pitch) * Math.min(1, dt * 2); } // (a lone Joy-Con: the stick walks and turns, the view settles)
     if (p.down(BTN.X) || p.down(BTN.RT) || p.down(BTN.Y)) this.use(h);
     if (p.down(BTN.LB) || p.down(BTN.RB)) this.nextTool(h, p.down(BTN.RB) ? 1 : -1);
     for (const [b, id] of DPAD) if (p.down(b)) { if (h.gait < 0.3) h.faceYaw = pl.yaw; h.emote.start(id); }
     if (p.down(BTN.VIEW)) this.toP1(h, true);
     if (p.down(BTN.MENU)) this.host.p1("menu", true);
-    this.step(h, dt, { fwd: -p.ly, right: p.lx, jump: p.b[BTN.A]!, run: h.run || p.b[BTN.LT]! || Math.hypot(p.lx, p.ly) > 0.97 });
+    this.step(h, dt, { fwd: -p.ly, right: p.look ? p.lx : 0, jump: p.b[BTN.A]!, run: h.run || p.b[BTN.LT]! || Math.hypot(p.lx, p.ly) > 0.97 });
   }
   /** a helper uses their tool on what is in front of them */
   private use(h: Helper) {
@@ -221,7 +247,7 @@ export class Coop {
   }
 
   // ── joining and leaving ──
-  private join(pad: number, saved?: Saved) {
+  private join(pad: number | null, saved?: Saved) {
     const used = new Set(this.helpers.map((h) => h.seat));
     const seat = saved && !used.has(saved.seat) ? saved.seat : [1, 2, 3].find((s) => !used.has(s))!;
     const look = saved?.look ?? randomLook(this.rnd);
@@ -232,13 +258,60 @@ export class Coop {
     h.pad = pad;
     if (h.player.stuck()) this.toP1(h, false);
     this.helpers.push(h); this.helpers.sort((a, b) => a.seat - b.seat);
-    navigator.getGamepads?.()[pad]?.vibrationActuator?.playEffect?.("dual-rumble", { duration: 120, strongMagnitude: 0.4, weakMagnitude: 0.4 }).catch(() => {});
-    this.say(`${SEATS[seat]!.name} joins! ${saved ? "" : "Left stick walks, A jumps, X uses your tool"}`);
+    if (pad !== null) navigator.getGamepads?.()[pad]?.vibrationActuator?.playEffect?.("dual-rumble", { duration: 120, strongMagnitude: 0.4, weakMagnitude: 0.4 }).catch(() => {});
+    this.say(`${SEATS[seat]!.name} joins! ${saved ? "" : pad === null ? "Left thumb walks, drag to look, tap to use your tool" : "Left stick walks, A jumps, X uses your tool"}`);
     this.save(); this.refresh();
+    return h;
+  }
+  /** a player joins on the touch screen: their stick, look and buttons go over their part of it */
+  joinTouch(saved?: Saved) {
+    const h = this.join(null, saved);
+    const el = document.createElement("div"); el.className = "tp"; el.style.setProperty("--c", SEATS[h.seat]!.main);
+    el.innerHTML = `<div class="base"><i></i></div><button class="b jump" aria-label="Jump">⤴️</button><button class="b use" aria-label="Use your tool"></button><button class="b tool" aria-label="Next tool">🔄</button><button class="b home" aria-label="Back beside player 1">🏠</button>`;
+    this.touchLayer.appendChild(el);
+    const t: TouchPad = { el, sid: -1, sx: 0, sy: 0, dx: 0, dy: 0, lid: -1, lx: 0, ly: 0, moved: 0, t0: 0, jump: false };
+    h.touch = t;
+    const base = el.querySelector<HTMLElement>(".base")!, knob = base.querySelector("i")!, REACH = 50;
+    const btn = (q: string, down: () => void, up?: () => void) => {
+      const b = el.querySelector<HTMLElement>(q)!;
+      b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); down(); });
+      if (up) for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, up);
+    };
+    btn(".jump", () => (t.jump = true), () => (t.jump = false));
+    btn(".use", () => this.use(h));
+    btn(".tool", () => this.nextTool(h, 1));
+    btn(".home", () => this.toP1(h, true));
+    el.addEventListener("pointerdown", (e) => {
+      e.stopPropagation(); e.preventDefault();
+      const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      // the left thumb low on their side walks (the stick comes up under it); anywhere else looks, and a still tap uses the tool
+      if (t.sid < 0 && x < r.width * 0.45 && y > r.height * 0.35) { t.sid = e.pointerId; t.sx = x; t.sy = y; base.classList.add("held"); Object.assign(base.style, { left: `${x}px`, top: `${y}px`, bottom: "auto" }); }
+      else if (t.lid < 0) { t.lid = e.pointerId; t.lx = e.clientX; t.ly = e.clientY; t.moved = 0; t.t0 = e.timeStamp; }
+      else return;
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (e.pointerId === t.sid) {
+        const r = el.getBoundingClientRect();
+        let dx = e.clientX - r.left - t.sx, dy = e.clientY - r.top - t.sy; const l = Math.hypot(dx, dy);
+        if (l > REACH) { dx *= REACH / l; dy *= REACH / l; }
+        t.dx = dx / REACH; t.dy = dy / REACH; knob.style.transform = `translate(${dx}px,${dy}px)`;
+      } else if (e.pointerId === t.lid) {
+        const dx = e.clientX - t.lx, dy = e.clientY - t.ly; t.lx = e.clientX; t.ly = e.clientY; t.moved += Math.abs(dx) + Math.abs(dy);
+        h.player.yaw -= dx * 0.006; h.player.pitch = Math.max(-1.3, Math.min(1.3, h.player.pitch - dy * 0.006));
+      }
+    });
+    const lift = (e: PointerEvent) => {
+      if (e.pointerId === t.sid) { t.sid = -1; t.dx = t.dy = 0; knob.style.transform = ""; base.classList.remove("held"); base.removeAttribute("style"); }
+      if (e.pointerId === t.lid) { t.lid = -1; if (e.type === "pointerup" && t.moved < 12 && e.timeStamp - t.t0 < 400) this.use(h); }
+    };
+    el.addEventListener("pointerup", lift); el.addEventListener("pointercancel", lift);
+    this.lastViews = ""; this.save(); this.refresh();
     return h;
   }
   leave(h: Helper) {
     this.helpers = this.helpers.filter((x) => x !== h);
+    h.touch?.el.remove(); this.lastViews = "";
     this.say(`${SEATS[h.seat]!.name} has left`); this.save(); this.refresh();
   }
   /** a new world (sailed to another island): everyone comes along, beside player 1 */
@@ -252,7 +325,7 @@ export class Coop {
     if (saveState.frozen) return;
     const place = this.host.place();
     const seats: Saved[] = [
-      ...this.helpers.map((h) => ({ seat: h.seat, look: h.look, tool: h.tool, isle: place, x: +h.player.x.toFixed(2), y: +h.player.y.toFixed(2), z: +h.player.z.toFixed(2), yaw: +h.player.yaw.toFixed(3) })),
+      ...this.helpers.map((h) => ({ seat: h.seat, look: h.look, tool: h.tool, isle: place, ...(h.touch ? { touch: true } : {}), x: +h.player.x.toFixed(2), y: +h.player.y.toFixed(2), z: +h.player.z.toFixed(2), yaw: +h.player.yaw.toFixed(3) })),
       ...this.waiting,
     ];
     try {
@@ -282,16 +355,29 @@ export class Coop {
   }
   private drawTags(vs?: View[]) {
     if (!vs) { this.lastViews = ""; return; }
-    document.body.classList.toggle("coop-split", vs.length > 1);
+    const split = vs.length > 1, bs = document.body.style;
+    document.body.classList.toggle("coop-split", split);
+    // player 1's buttons stay in player 1's view: the screen's safe edges are moved in to its edges (game/hud.ts
+    // places everything from --sr and --sb), and your own touch layout waits till the screen is whole again
+    touchSplit(split);
+    const p1 = vs[0]!, right = innerWidth - (p1.x + p1.w), bottom = innerHeight - (p1.y + p1.h);
+    if (split && right > 1) bs.setProperty("--sr", `${right}px`); else bs.removeProperty("--sr");
+    if (split && bottom > 1) bs.setProperty("--sb", `${bottom}px`); else bs.removeProperty("--sb");
     const tools = this.host.game()?.helperTools?.() ?? [];
     this.tags.querySelectorAll(".tag").forEach((e) => e.remove());
-    if (vs.length < 2) return;
+    for (const h of this.helpers) if (h.touch) h.touch.el.style.display = "none";
+    if (!split) return;
     for (const v of vs) {
       const e = document.createElement("div"); e.className = "tag";
-      const t = v.helper ? tools.find((x) => x.id === v.helper!.tool) : null;
-      e.style.cssText = `left:${v.x + 6}px;top:${v.seat === 0 ? v.y + v.h - 30 : v.y + 6}px;--c:${SEATS[v.seat]!.main}`;
-      e.textContent = `${SEATS[v.seat]!.name}${v.helper ? ` · ${t ? `${t.icon} ${t.name}` : "✋ Hands"}` : " · you"}`;
+      const h = v.helper, t = h ? tools.find((x) => x.id === h.tool) : null;
+      e.style.cssText = h ? `left:${v.x + 6}px;top:${v.y + 6}px;--c:${SEATS[v.seat]!.main}` : `left:${v.x + v.w / 2}px;top:${v.y + v.h - 30}px;translate:-50% 0;--c:${SEATS[v.seat]!.main}`;
+      e.textContent = `${SEATS[v.seat]!.name}${h ? ` · ${t ? `${t.icon} ${t.name}` : "✋ Hands"}` : " · you"}`;
       this.tags.appendChild(e);
+      if (h?.touch) { // their thumbs' part of the screen
+        const el = h.touch.el;
+        Object.assign(el.style, { display: "block", left: `${v.x}px`, top: `${v.y}px`, width: `${v.w}px`, height: `${v.h}px` });
+        el.querySelector(".use")!.textContent = t?.icon ?? "✋";
+      }
     }
   }
   private sayT = 0;
@@ -316,8 +402,9 @@ export class Coop {
     P.innerHTML = `<h3><span>🎮 Play together</span><button aria-label="Close">✕</button></h3>`;
     P.querySelector("button")!.addEventListener("click", () => this.open(false));
     const note = document.createElement("p");
+    const touch = touchy() && this.allowed && this.helpers.length < MAX_PLAYERS - 1;
     note.textContent = !this.allowed ? "Split screen needs a tablet or a computer: this screen is too small to share."
-      : pads.length ? "Split screen for up to four, one controller each. Press Ⓐ on another controller to join." : "Connect controllers (Bluetooth or USB) and press Ⓐ on one to join. Split screen for up to four.";
+      : `Split screen for up to four. ${pads.length ? "Press any face button on another controller to join" : "Connect controllers (Xbox, PlayStation, Switch Pro or Joy-Cons, by Bluetooth or USB) and press any face button on one to join"}${touchy() ? ", or add a player who plays on the screen with their thumbs." : "."}`;
     P.appendChild(note);
     const row = (seat: number, name: string, sub: string, btns: [string, () => void][]) => {
       const d = document.createElement("div"); d.className = "row"; d.style.setProperty("--c", SEATS[seat]!.main);
@@ -329,13 +416,19 @@ export class Coop {
     const p1pad = this.p1Pad !== null && this.p1Pad >= 0;
     row(0, `${SEATS[0].name} · player 1 (you)`, `Keyboard, mouse or touch${p1pad ? ` + ${padName(this.p1Pad)}` : ""}`,
       p1pad && this.allowed && this.helpers.length < MAX_PLAYERS - 1 ? [["Give controller to a new player", () => { const i = this.p1Pad!; this.p1Pad = null; this.join(i); }]] : []);
-    for (const h of this.helpers) row(h.seat, `${SEATS[h.seat]!.name} · player ${h.seat + 1}`, `${h.pad === null ? "Press a button on their controller" : padName(h.pad)} · ${describe(h.look)}`, [
-      ["🎲 New look", () => { h.look = randomLook(this.rnd); h.avatar = new Character(h.look); this.save(); this.refresh(); }],
-      ["Leave", () => this.leave(h)],
-    ]);
+    for (const h of this.helpers) {
+      const g = pads.find((x) => x.index === h.pad), fam = g ? familyOf(g.id) : null;
+      row(h.seat, `${SEATS[h.seat]!.name} · player ${h.seat + 1}`, `${h.touch ? "👆 Touch: left thumb walks, drag to look, tap to use" : h.pad === null ? "Press a button on their controller" : padName(h.pad)} · ${describe(h.look)}`, [
+        ...(g && (fam === "switch" || fam === "other") ? [[swapped(g.id) ? "A/B as printed ✓" : "A/B by place", () => { setSwapped(g.id, !swapped(g.id)); this.refresh(); }] as [string, () => void]] : []),
+        ["🎲 New look", () => { h.look = randomLook(this.rnd); h.avatar = new Character(h.look); this.save(); this.refresh(); }],
+        ["Leave", () => this.leave(h)],
+      ]);
+    }
+    if (touch) row(this.helpers.length + 1, "Add a player on touch", "They play in their part of the screen: left thumb walks, drag to look, tap or ✋ to use their tool", [["👆 Add", () => { this.joinTouch(); }]]);
     for (const w of this.waiting) row(w.seat, `${SEATS[w.seat]!.name} · player ${w.seat + 1}`, "Waiting: press any button on a controller", [["Leave", () => { this.waiting = this.waiting.filter((x) => x !== w); this.save(); this.refresh(); }]]);
     const help = document.createElement("p"); help.className = "help";
-    help.innerHTML = "<b>Controls</b> Left stick walk · right stick look · Ⓐ jump · Ⓧ or RT use your tool · LB / RB change tool · L3 or LT run · D-pad: wave, cheer, laugh, dance · View: back beside player 1 · Menu: the menu<br>"
+    help.innerHTML = "<b>Switch</b> A, B, X and Y work as printed (Pro Controller, a pair of Joy-Cons, or one Joy-Con held sideways: its stick walks and turns, SL / SR change tool). <b>PlayStation</b> ✕ = Ⓐ, ○ = Ⓑ, □ = Ⓧ, △ = Ⓨ.<br>"
+      + "<b>Controls</b> Left stick walk · right stick look · Ⓐ jump · Ⓧ or RT use your tool · LB / RB change tool · L3 or LT run · D-pad: wave, cheer, laugh, dance · View: back beside player 1 · Menu: the menu<br>"
       + "<b>Player 1 on a controller</b> Ⓧ and Ⓑ are the two action buttons · Ⓨ or RT use the tool · LB / RB change tool · View: the bag · Menu: the menu";
     P.appendChild(help);
   }
@@ -347,6 +440,19 @@ const CSS = `
 #coop-tags .say{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);padding:8px 16px;border-radius:14px;color:#fff;font:700 15px system-ui,sans-serif;opacity:0;transition:opacity .3s;white-space:nowrap}
 #coop-tags .say.on{opacity:1}
 body.coop-split #under{display:none !important}
+body.coop-split #base{bottom:calc(66px + var(--sb, 0px))!important}
+body.coop-split.coop-split #jump{bottom:calc(24px + var(--sb, 0px))!important}
+#coop-touch{position:fixed;inset:0;pointer-events:none;z-index:4}
+#coop-touch .tp{position:absolute;display:none;pointer-events:auto;touch-action:none;-webkit-user-select:none;user-select:none}
+#coop-touch .base{position:absolute;left:22px;bottom:30px;width:110px;height:110px;box-sizing:border-box;border-radius:50%;background:#fff2;border:2px solid var(--c);opacity:.7;pointer-events:none}
+#coop-touch .base.held{translate:-50% -50%;opacity:1}
+#coop-touch .base i{position:absolute;left:28px;top:28px;width:50px;height:50px;border-radius:50%;background:#fffc;box-shadow:0 2px 8px #0005}
+#coop-touch .b{position:absolute;border:2px solid #fffd;border-radius:50%;background:rgba(20,66,79,.82);color:#fff;font-size:26px;box-shadow:0 4px 14px rgba(0,0,0,.3);touch-action:none;padding:0}
+#coop-touch .b:active{transform:scale(.93)}
+#coop-touch .use{right:16px;bottom:24px;width:78px;height:78px;font-size:34px;border-color:var(--c)}
+#coop-touch .jump{right:104px;bottom:18px;width:58px;height:58px}
+#coop-touch .tool{right:24px;bottom:112px;width:52px;height:52px;font-size:22px}
+#coop-touch .home{right:10px;top:10px;width:42px;height:42px;font-size:19px}
 #coop{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,94vw);max-height:86vh;overflow:auto;z-index:30;display:none;color:#fff;font:14px/1.35 system-ui,sans-serif;padding:0 14px 12px;border-radius:18px;box-sizing:border-box}
 #coop.on{display:block}
 #coop h3{display:flex;justify-content:space-between;align-items:center;margin:0 -14px 6px;padding:12px 14px;font-size:17px;position:sticky;top:0;background:inherit}
