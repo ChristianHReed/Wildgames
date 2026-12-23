@@ -34,7 +34,7 @@ useSetting({
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",
-  tourSkips: ["Shoot a net", "Sign a standing contract", "Hire a helper", "Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Save up for a boat", "Go sailing", "Swim",
+  tourSkips: ["Shoot a net", "Sign a standing contract", "Hire a helper", "Take on a great order", "Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Save up for a boat", "Go sailing", "Swim",
     "Take a job", "Buy and carry goods", "Shape the land", "Move your island about", "Call a boat", "Take the ferry"],
   tourTexts: {
     "Keep animals": "The market sells <b>hens, goats, lambs and sheep</b> (🧺 Shop): carry one home in your arms and set it down by your house. Once you're a Grower, buy a <b>barn</b>. Fill its <b>trough</b> with wheat, and animals that eat every day win ♥♥♥ and give <b>twice as much</b>.",

@@ -376,6 +376,9 @@ class CozyGame implements Game {
       pay: (n) => this.pay(n), say: (t, secs) => this.hud.say(t, secs), cheer: () => { buzz([15, 30, 15]); sfx("bell"); },
       clear: (x, y, z) => !this.h.world.solid(x, y, z) && !this.decks.solid(x, y, z),
       event: (id) => this.tour.event(id), refresh: () => this.refreshPanel(), trade: () => this.trade, tomorrow: () => PERK.tomorrow(this.ranks.level("trader")), delivered: (pay, contract) => this.earn("trader", pay * (contract ? WORTH.contract : WORTH.job)),
+      ranks: () => PATHS.reduce((n, p) => n + this.ranks.level(p), 0),
+      feasted: () => { this.hunger = 100; this.restedUntil = Math.max(this.restedUntil, this.wx.day * 24 + this.wx.hour + 24); this.save(); },
+      gift: (id) => { this.decor.give(id); const it = itemOf(id); return it ? `A gift: ${it.icon} ${it.name}, in your 🐚 collection` : ""; },
       network: () => this.network, depot: (isle) => this.ownsDepot(isle), trader: () => this.ranks.level("trader"), fromDepot: (k, n) => { this.depotMove(k, -n); }, prices: () => this.open({ kind: "prices" }),
     });
     this.extras.push(this.desk);
@@ -2888,7 +2891,7 @@ class CozyGame implements Game {
   }
   private collectionPanel() {
     type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
-    const rows: Row[] = [], groups: [DecorItem["collect"], string][] = [["beach", "🐚 Beach finds"], ["wood", "🍂 Woodland finds"], ["keepsake", "🎉 Festival keepsakes"], ["trophy", "🏆 Trophies"]];
+    const rows: Row[] = [], groups: [DecorItem["collect"], string][] = [["beach", "🐚 Beach finds"], ["wood", "🍂 Woodland finds"], ["keepsake", "🎉 Festival keepsakes"], ["trophy", "🏆 Trophies"], ["great", "🎪 Gifts for great orders"]];
     const all = DECOR.filter((d) => d.collect), got = all.filter((d) => this.decor.has(d.id)).length;
     for (const [g, title] of groups) {
       if (!all.some((d) => d.collect === g)) continue;

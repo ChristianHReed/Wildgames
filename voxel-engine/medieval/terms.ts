@@ -180,7 +180,7 @@ CUSTOMERS[REALM] = [
 
 // ── things for the house, and things to find ── (the islands' ships and shells stay there)
 const sailors = new Set(["lemon", "anchor", "painting", "wheel", "bottle-ship", "po-elephant", "po-mosaic", "sk-puffin"]);
-keep(DECOR, (d) => d.collect !== "beach" || d.id === "coin");
+keep(DECOR, (d) => (d.collect !== "beach" || d.id === "coin") && d.collect !== "great"); // (great orders are the islands' too: game/orders.ts)
 for (const d of DECOR) { if (sailors.has(d.id)) d.price = 0; d.only = undefined; } // (a price of nothing: no longer sold, but one you have stays yours)
 const redo = (id: string, o: Partial<(typeof DECOR)[number]>) => Object.assign(DECOR.find((d) => d.id === id)!, o);
 redo("chest", { name: "Iron-bound chest", blurb: "Oak and iron, with a lock that sticks" }); redo("oars", { blurb: "Off an old lake boat" });

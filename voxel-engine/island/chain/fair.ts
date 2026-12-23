@@ -18,6 +18,7 @@ import { peopleOf } from "./wardrobe";
 import { Folk, type Job, type P } from "./folk";
 import { Tris, hex } from "../../farm/farm-scene";
 import { put, K } from "../../game/models";
+import { laden } from "../../game/orders";
 import { decorModel, DECOR } from "../../game/decor";
 
 type RGB = readonly [number, number, number];
@@ -52,10 +53,10 @@ export class Fair implements Extra, TalkInteraction {
 
   update(dt: number, t: number, c: ExtraCtx) {
     const { day, hour } = c.clock(), h = festHere(this.isle, day, hour);
-    const mode = !h ? "" : `${h.f.id}:${h.dancing ? "dance" : "day"}`;
+    const full = !!h && laden.fest === h.f.id && laden.day === Math.floor(day), mode = !h ? "" : `${h.f.id}:${h.dancing ? "dance" : "day"}${full ? ":full" : ""}`;
     if (mode !== this.mode) {
       this.mode = mode; this.fest = h?.f ?? null;
-      this.still = h ? this.build(h.f) : new Float32Array(0);
+      this.still = h ? this.build(h.f, full) : new Float32Array(0);
       this.folk = h ? new Folk(this.heightAt, this.jobs(h.f, h.dancing)) : null;
       if (!h) { this.mesh = new Float32Array(0); this.v++; }
     }
@@ -100,7 +101,7 @@ export class Fair implements Extra, TalkInteraction {
   }
 
   // ── the things put up ──
-  private build(f: Fest): Float32Array {
+  private build(f: Fest, full = false): Float32Array {
     const out: number[] = [], R = this.spot.r, cols = f.colours.map(hex), lamp = f.colours.map((_, i) => glow(i % 2 ? "#ffd24a" : "#ff8a3c"));
     const a = this.spot.yaw ?? 0, putL = (tris: number[], lx: number, lz: number, yaw: number) => { const [x, z] = this.w(lx, lz); put(tris, x, this.heightAt(x, z), z, a + yaw, out); };
     // poles and bunting: a ring of eight poles, flags and lanterns strung between the tops
@@ -140,6 +141,7 @@ export class Fair implements Extra, TalkInteraction {
     ft.cylinder("y", 0.1, 0.88, 0.1, 0.16, 0.18, 10, K.iron);
     for (let i = 0; i < 3; i++) { ft.tube([0.6 + i * 0.22, 0.79, 0], [0.6 + i * 0.22, 1.0, 0], 0.06, 0.04, 8, i % 2 ? K.clay : hex("#7a3b5c")); }
     for (let i = 0; i < 6; i++) ft.ellipsoid(-0.35 + (i % 3) * 0.08, 0.85 + Math.floor(i / 3) * 0.05, 0.2, 0.045, 0.04, 0.045, 0, 6, () => (i % 2 ? K.red : hex("#e0b43c")));
+    if (full) feast(ft, cols);
     putL(ft.a, F.x, F.z, F.yaw);
     // a judge's table for a contest: a slate of scores, a set of scales, a cup on show
     if (f.contest) {
@@ -161,6 +163,21 @@ export class Fair implements Extra, TalkInteraction {
   get on() { return this.fest; }
 }
 
+/** a great order kept (game/orders.ts): the food table laden from end to end, a garland along its cloth and more beside it */
+function feast(t: Tris, cols: RGB[]) {
+  const top = 0.79, pie = hex("#c98a3c"), cream = hex("#f6e9d0"), fish = hex("#b8c2c4"), dish = hex("#e8e1d0"), pumpkin = hex("#dd7f2a");
+  for (let k = 0; k < 3; k++) t.cylinder("y", -0.02 - 0.55, top + 0.08 + k * 0.13, -0.24, 0.2 - k * 0.05, 0.13, 14, k % 2 ? cols[0]! : cream); // (a cake in three tiers)
+  t.ellipsoid(-0.57, top + 0.44, -0.24, 0.04, 0.05, 0.04, 0, 6, () => K.red);
+  for (const [x, z] of [[-1.15, 0.24], [1.2, 0.24]] as const) { // whole fish on platters
+    t.cylinder("y", x, top + 0.012, z, 0.21, 0.024, 14, dish);
+    for (let i = 0; i < 3; i++) { t.ellipsoid(x - 0.02, top + 0.055, z - 0.1 + i * 0.1, 0.14, 0.035, 0.038, 0, 8, () => fish); t.tri([x + 0.1, top + 0.06, z - 0.1 + i * 0.1], [x + 0.18, top + 0.06, z - 0.14 + i * 0.1], [x + 0.18, top + 0.06, z - 0.06 + i * 0.1], fish); }
+  }
+  for (let i = 0; i < 3; i++) t.cylinder("y", 0.62 + i * 0.3, top + 0.035, -0.27, 0.13, 0.07, 12, pie, hex("#e0ab5a")); // pies
+  for (let i = 0; i < 5; i++) t.ellipsoid(0.62 + (i % 3) * 0.13 + Math.floor(i / 3) * 0.06, top + 0.06 + Math.floor(i / 3) * 0.09, 0.27, 0.1, 0.055, 0.065, 0.4, 8, () => K.bread);
+  for (let i = 0; i < 14; i++) { const x = -1.45 + (i * 2.9) / 13, y = 0.68 - Math.abs(Math.sin((i * Math.PI) / 3.25)) * 0.08; t.ellipsoid(x, y, 0.5, 0.055, 0.05, 0.03, 0, 6, () => cols[i % cols.length]!); }
+  for (const [x, z, r] of [[-1.85, 0.1, 0.2], [-1.8, -0.32, 0.15], [-2.15, -0.12, 0.13]] as const) { t.ellipsoid(x, r * 0.8, z, r, r * 0.8, r, 0, 10, (lat) => (lat > 0.9 ? K.leaf : pumpkin)); t.tube([x, r * 1.5, z], [x + 0.02, r * 1.9, z], 0.02, 0.015, 5, K.leaf); }
+  t.cylinder("y", 1.9, 0.32, 0, 0.27, 0.64, 12, hex("#8a6240"), hex("#7a3b5c")); for (const y of [0.12, 0.5]) t.cylinder("y", 1.9, y, 0, 0.28, 0.05, 12, K.iron); // (an open barrel)
+}
 /** a trestle table (its top 79 cm up), its cloth in a colour */
 function table(t: Tris, hx: number, hz: number, cloth: RGB) {
   t.box(-hx, 0.74, -hz, hx, 0.79, hz, cloth, cloth);
