@@ -50,9 +50,11 @@ const SEA_BED = -11;
 /** how far the mountain wall has risen here, 0 (its foot) .. 1 */
 const wallAt = (x: number, z: number) => x < 3000 ? 0 : ease(3330, 3900, x + (noise(z * 0.0045, x * 0.002, 311) - 0.5) * 420 + (noise(x * 0.016, z * 0.016, 312) - 0.5) * 130);
 const ridge = (x: number, z: number, f: number, seed: number) => 1 - Math.abs(2 * noise(x * f, z * f, seed) - 1);
-/** how far inside the coast (m, ragged) a place near the north, south or west edge is */
+/** past the mountains the land ends too, though nobody gets there */
+const BEYOND = 5050;
+/** how far inside the coast (m, ragged) a place near an edge is */
 function inland(x: number, z: number) {
-  const d = Math.min(z + HZ, HZ - z, x + HX);
+  const d = Math.min(z + HZ, HZ - z, x + HX, BEYOND - x);
   return d > 700 ? d : d - 130 + (noise(x * 0.004, z * 0.004, 314) - 0.5) * 300 + (noise(x * 0.017, z * 0.017, 315) - 0.5) * 90 + (noise(x * 0.06, z * 0.06, 316) - 0.5) * 22;
 }
 function edged(x: number, z: number, h: number) {

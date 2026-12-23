@@ -32,7 +32,11 @@ async function go() {
   const town = lakeside(heightAt);
   layout.stations = town.stations; layout.work = town.work;
   layout.extras = () => [townsfolk(heightAt), new Fair(REALM, layout.fair!, heightAt), ...town.extras(), new Wildlife(WILD)];
-  setSeaChart({ here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => land.stream!.farColor(x, z, heightAt(x, z), 32) }] });
+  setSeaChart({ here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
+    // (painted with the light from the north-west, so the hills and the mountain wall stand out)
+    const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));
+    return [c[0] * k, c[1] * k, c[2] * k];
+  } }] });
   const scene = withGame({ ...land, half: NEAR, reach: HALF }, layout);
   // (the land lists what stands in each tile from the whole scene's kinds: the town's and the game's)
   land.kinds = scene.kinds;
