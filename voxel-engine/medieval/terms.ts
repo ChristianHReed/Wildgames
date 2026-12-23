@@ -3,6 +3,7 @@
  * upgrades. The game's own lists (game/) are changed in place, once, after they are loaded and before a game starts.
  */
 import { SPECIES, RODS } from "../game/catches";
+import { LIKES } from "../game/running";
 import { TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
@@ -42,6 +43,22 @@ fill(SPECIES, [
   { name: "Wels catfish", icon: "🐟", item: "Fish", n: 8, min: 100, max: 230, deep: 6, rod: 3, pull: 5, w: 0.9, shape: "long", rgb: c("#4a4438"), belly: c("#cfc4a2"), mark: c("#2e2a22"), note: "As long as a boat, says everyone" },
   { name: "Sturgeon", icon: "🐟", item: "Fish", n: 10, min: 120, max: 260, deep: 7.5, rod: 3, pull: 5, w: 0.35, shape: "tuna", rgb: c("#5a6068"), belly: c("#e0dcd0"), mark: c("#b8b4a4"), note: "The king's fish. Don't tell the king" },
 ]);
+/** when each kind is about (running.ts) */
+Object.assign(LIKES, {
+  Roach: { season: ["spring", "autumn", "winter"], watch: ["day", "dawn"] },
+  Perch: { season: ["summer", "autumn"], watch: ["dawn", "day"], sky: ["cloudy", "windy"] },
+  Bream: { season: ["spring", "summer"], watch: ["dusk", "night"], sky: ["cloudy"] },
+  "Brown trout": { season: ["spring", "autumn"], watch: ["dawn", "dusk"], sky: ["rain", "cloudy"] },
+  Crayfish: { season: ["summer", "autumn"], watch: ["night"] },
+  Tench: { season: ["spring", "summer"], watch: ["dawn", "dusk"] },
+  Carp: { season: ["summer", "autumn"], watch: ["dusk", "day"], sky: ["clear"] },
+  Eel: { season: ["summer", "autumn", "winter"], watch: ["night"], sky: ["rain", "storm"] },
+  Pike: { season: ["autumn", "winter"], watch: ["dawn", "day"], sky: ["cloudy", "windy"] },
+  Zander: { season: ["autumn", "winter"], watch: ["dusk", "night"], sky: ["fog", "cloudy"] },
+  "Arctic char": { season: ["winter", "spring"], watch: ["day", "dawn"] },
+  "Wels catfish": { season: ["summer", "spring"], watch: ["night", "dusk"], sky: ["storm", "rain"] },
+  Sturgeon: { season: ["autumn", "winter"], watch: ["dawn", "night"], sky: ["fog"] },
+} satisfies typeof LIKES);
 const rods: Record<string, [string, string]> = {
   hand: ["Hand rod", "The shallows round the lake"], cane: ["Cane rod", "Reaches 4 m down: carp, tench and eels"],
   brass: ["Brass-reel rod", "Reaches 12 m down: pike, zander, char"], deep: ["Heavy rod", "The lake's giants: catfish and sturgeon"],

@@ -63,6 +63,7 @@ const CSS = `
 #h-rig button b{font-size:21px;line-height:1.1}
 #h-rig button:active{transform:scale(.93)}#h-rig button.on{background:#a8642a}#h-rig button[hidden]{display:none}
 @media (max-height:500px){#h-rig{top:auto;bottom:calc(150px + var(--sb,0px));transform:none;flex-direction:row}#h-rig button{width:50px;height:50px}#h-compass{top:calc(8px + var(--st,0px));right:calc(112px + var(--sr,0px))}#h-compass .dial{width:80px;height:80px}#h-compass .card i{transform-origin:1px 34px}#h-compass .crs u{top:-39px}}
+body:has(#g-panel.on) #h-rig{display:none!important} /* (a panel covers the rigging's buttons) */
 @media (max-height:500px){body.h-sea #ch-chart{display:none!important}} /* (a phone held sideways: the chart's list makes room for the rigging; the map has it all) */
 body:not(.touchy) #h-rig{top:auto;bottom:calc(24px + var(--sb,0px));transform:none}
 

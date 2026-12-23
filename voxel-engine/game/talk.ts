@@ -36,6 +36,8 @@ export type TalkCtx = {
   dayN?: number; served?(id: string): boolean;
   /** the next festival, told as news (game/festivals.ts) */
   soon?: string;
+  /** what is biting now (game/running.ts), from anyone who fishes */
+  sea?: string;
   /** the festival on here now: what the judge and the stall keeper say (game/game.ts festTalk) */
   fest?: { name: string; icon: string; dancing: boolean; contest: null | { name: string; open: boolean; over: boolean; entered: boolean; fee: number; hours: string; rule: string; score: string; place: string; done: boolean } };
 };
@@ -257,7 +259,7 @@ export function islanderTalk(name: string, busy: Busy, k: number, c: TalkCtx): T
     name, role, icon: "🙂", start: "hi",
     nodes: {
       hi: { text: `${hello(c)}! I'm ${name}. ${pick(HI[busy], k)}`, choices: [{ label: "💡 Any advice?", next: "tip" }, { label: "🗞 What's the news?", next: "news" }, ...shop, { label: "👋 Goodbye", next: "bye" }] },
-      tip: { text: pick(TIP[busy], k + 1), choices: [{ label: "💡 Anything else?", next: "tip2" }, { label: "🗞 What's the news?", next: "news" }, { label: "👋 Thanks!", next: "bye" }] },
+      tip: { text: busy === "fish" && c.sea ? c.sea : pick(TIP[busy], k + 1), choices: [{ label: "💡 Anything else?", next: "tip2" }, { label: "🗞 What's the news?", next: "news" }, { label: "👋 Thanks!", next: "bye" }] },
       tip2: { text: pick(TIP[busy], k), choices: [{ label: "🗞 What's the news?", next: "news" }, { label: "👋 Thanks!", next: "bye" }] },
       news: { text: c.soon ?? pick(news, k), choices: [{ label: "🗞 Anything else?", next: "news2" }, { label: "💡 Any advice?", next: "tip" }, { label: "👋 Goodbye", next: "bye" }] },
       news2: { text: pick(news, k + 1), choices: [{ label: "💡 Any advice?", next: "tip" }, { label: "👋 Goodbye", next: "bye" }] },

@@ -14,7 +14,8 @@
  */
 import { Tris } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
-import { bite, catchModel, seaDepth, RODS, type Rod, type Species } from "./catches";
+import { bite, catchModel, landed, seaDepth, RODS, type Rod, type Species } from "./catches";
+import { mood, wait, type Sea } from "./running";
 import { bobber, ring, K } from "./models";
 import { buzz } from "./haptics";
 import { sfx } from "./audio";
@@ -32,6 +33,8 @@ export type FishingUI = {
   tug(on: boolean): void;
   /** how close a spot is to a school of fish (1 in it .. 0 none near): fish bite much sooner where they are */
   fishNear?(x: number, z: number): number;
+  /** the season, the hour and the weather: what bites and how soon (running.ts) */
+  sea?(): Sea;
 };
 
 const SEG = 9;
@@ -144,7 +147,7 @@ export class Fishing {
         this.biteAt = 2.5 + Math.random() * 4.5 - Math.min(1.5, deep * 0.5);
         const school = this.ui.fishNear?.(q[0], q[2]) ?? 1; // in a school they bite at once; far from one, slowly
         if (school > 0.25) this.biteAt *= 0.75 - 0.35 * school; else this.biteAt = this.biteAt * 2 + 6;
-        this.biteAt *= this.quick;
+        const sea = this.ui.sea?.(); this.biteAt *= this.quick * (sea ? wait(sea) : 1);
         this.nibbles = [0.3, 0.55, 0.8].map((f) => f * this.biteAt + (Math.random() - 0.5) * 0.4).filter(() => Math.random() < 0.75);
         this.ui.say(school > 0.25 ? "Right in the school! Wait for the tug…" : "Few fish here… (cast where they jump)", 1.8);
       }
@@ -155,7 +158,8 @@ export class Fishing {
       this.bob = [this.target[0], wy + Math.sin(time * 2.2) * 0.012 - dip, this.target[2]];
       if (this.t > this.biteAt) { // the bite
         this.state = "bite"; this.t = 0; this.jerk = 1; this.tension = 1;
-        this.fishOn = bite(seaDepth(this.scene, this.target[0], this.target[2]), this.rod);
+        const sea = this.ui.sea?.();
+        this.fishOn = bite(seaDepth(this.scene, this.target[0], this.target[2]), this.rod, Math.random, sea && ((s) => mood(s, sea)));
         this.rings.push({ x: this.target[0], z: this.target[2], t: 0, big: true });
         buzz([70, 50, 110]); this.ui.tug(true); sfx("bite");
         this.ui.circle({ where: "hook", secs: 1.25 + this.rod.ease, done: (g) => this.hooked(g) });
@@ -181,7 +185,7 @@ export class Fishing {
       this.bob = [near[0] + (h[0] - near[0]) * e, near[1] + (h[1] - near[1]) * e + Math.sin(Math.PI * k) * 0.6, near[2] + (h[2] - near[2]) * e];
       this.tension = 0.4;
       if (this.t > 1.6) {
-        const { s, cm } = this.fishOn!, n = s.n ?? 1;
+        const { s, cm } = this.fishOn!, n = landed(s, cm);
         give(s.item, n); this.ui.caught(s, cm, n); buzz([20, 40, 20]);
         this.state = "idle"; this.landT = 0;
       }

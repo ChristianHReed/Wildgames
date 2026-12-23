@@ -16,7 +16,7 @@ if (only !== "lib") {
   // one page per scene (`name` is the game's name over the loading screen), all from the same viewer and page: the farm (index.html), the medieval realm (medieval/index.html) and the island (island/index.html)
   const pages = [
     { entry: "farm/app.ts", out: "index.html", title: "Voxel engine: farm test" },
-    { entry: "medieval/app.ts", out: "medieval/index.html", title: "Medieval realm: test town", name: "The Realm" },
+    { entry: "medieval/app.ts", out: "medieval/index.html", title: "The Realm", name: "The Realm" },
     { entry: "island/app.ts", out: "island/index.html", title: "Fair Shores", name: "Fair Shores" },
   ];
   // the rowing loading screen: its own small script ahead of the app, so it shows (and rows) while the app loads and builds
