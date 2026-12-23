@@ -26,7 +26,7 @@ export const RANKS: Record<Path, { icon: string; title: string; how: string; nam
     adds: ["", "", "The chart (🗺️) shows where fish are running", "Fish bite sooner", "The chart shows tuna out in the deep", "One catch in four brings one more"],
   },
   farmer: {
-    icon: "🌾", title: "Farmer", how: "Grows with everything you pick, reap, milk and gather",
+    icon: "🌾", title: "Farmer", how: "Grows with everything you pick, reap, milk and gather. More of your crops come up fine with every rank",
     names: ["New to the soil", "Gardener", "Grower", "Smallholder", "Master farmer", "Keeper of the land"],
     adds: ["", "", "Your plants give 10% more", "Seeds come back twice as often", "Your plants give 20% more", "Your plants give a third more"],
   },
@@ -45,13 +45,15 @@ export const PERK = {
   extraFish: (l: number) => (l >= 5 ? 0.25 : 0),
   harvest: (l: number) => (l >= 5 ? 1 / 3 : l >= 4 ? 0.2 : l >= 2 ? 0.1 : 0),
   seeds: (l: number) => (l >= 3 ? 2 : 1),
+  /** more of what you grow comes up fine (crops.ts) */
+  fine: (l: number) => l * 0.05,
   tomorrow: (l: number) => l >= 2,
   crateCost: (l: number) => (l >= 5 ? 0.9 : l >= 3 ? 0.95 : 1),
   moreCrates: (l: number) => (l >= 4 ? 1 : 0),
 };
 /** points for each coin's worth: caught, grown (sold raw, both: what you cook of them is worth more), sold as cargo, sold out of
  * your bag (which you mostly grew or caught yourself), and paid for a job */
-export const WORTH = { caught: 1.5, grown: 2, cargo: 0.25, loose: 0.1, job: 1 };
+export const WORTH = { caught: 1.5, grown: 1.5, cargo: 0.25, loose: 0.1, job: 1 };
 
 export const levelAt = (points: number) => { let l = 0; while (l < TOP && points >= AT[l + 1]!) l++; return l; };
 /** n things, and now and then more: `share` of them again on average */

@@ -20,6 +20,7 @@
  * You start with the first four, the spade and the axe. The rest are sold at the islands' markets (each island its own: see `TOOLS[].isle`
  * and game/progress.ts, where they are steps on the upgrade path).
  */
+import { CROPS, type Crop } from "./crops";
 import type { ToolKind } from "../farm/tools";
 
 export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe";
@@ -53,13 +54,8 @@ export const TOOLS: ToolSpec[] = [
 export const toolOf = (id: string | undefined) => TOOLS.find((t) => t.id === id);
 
 /** the seeds the trowel plants, and what each grows */
-export const SEEDS: { item: string; crop: Crop; icon: string }[] = [
-  { item: "Tomato seeds", crop: "Tomato", icon: "🍅" },
-  { item: "Onion sets", crop: "Onion", icon: "🧅" },
-  { item: "Basil seeds", crop: "Basil", icon: "🌿" },
-  { item: "Wheat seed", crop: "Wheat", icon: "🌾" },
-];
-export type Crop = "Tomato" | "Onion" | "Basil" | "Wheat";
+export const SEEDS: { item: string; crop: Crop; icon: string }[] = CROPS.map((c) => ({ item: c.seed, crop: c.crop, icon: c.icon }));
+export type { Crop };
 export const seedFor = (crop: Crop) => SEEDS.find((s) => s.crop === crop)!.item;
 
 /** how many waterings a can holds (the brass one from Vinara holds more) */

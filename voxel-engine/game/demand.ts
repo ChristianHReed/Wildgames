@@ -10,6 +10,7 @@
  * `pricesNow` puts them together for a market (`Market.prices`); `wants` is the same told as a list, for the market's
  * panel, the price list and the tellers. `npm run recipes` checks that nothing sold in a shop can be sold back for more.
  */
+import { plainOf } from "./crops";
 import { PRICES, PRESERVED } from "./economy";
 import { nextFest, type Fest } from "./festivals";
 import { seasonAt, seasonOf, type SeasonId } from "./seasons";
@@ -18,13 +19,13 @@ import { seasonAt, seasonOf, type SeasonId } from "./seasons";
 type Mul = Record<string, number>;
 export const ISLE_PRICES: Record<string, Mul> = {
   // the harbour town: farm goods and drink for its tables; oil is pressed there, the mills grind, and oranges grow by the walls
-  porto: { Flour: 0.85, Orange: 0.8, Lemon: 0.8, Egg: 1.3, Milk: 1.3, "Goat's cheese": 1.4, Wine: 1.4, Grapes: 1.5, Lobster: 1.3, Apple: 1.3, Cherries: 1.3, Peach: 1.3, "Olive oil": 0.85, Olives: 0.8 },
+  porto: { Flour: 0.85, Orange: 0.8, Lemon: 0.8, Egg: 1.3, Milk: 1.3, "Goat's cheese": 1.4, Wine: 1.4, Grapes: 1.5, Lobster: 1.3, Apple: 1.3, Cherries: 1.3, Peach: 1.3, Strawberries: 1.3, Watermelon: 1.2, "Olive oil": 0.85, Olives: 0.8 },
   // the fishing rock: nothing grows there but goats
-  skerry: { Tomato: 1.4, Onion: 1.4, Bread: 1.3, Flour: 1.3, "Olive oil": 1.3, Wine: 1.3, Wool: 1.2, Lemon: 1.4, Orange: 1.4, preserved: 1.2, Fish: 0.8, "Grilled fish": 0.9, Crab: 0.8, Squid: 0.8, "Goat's cheese": 0.8, Milk: 0.8 },
+  skerry: { Tomato: 1.4, Onion: 1.4, Carrot: 1.4, Cabbage: 1.4, Pumpkin: 1.3, Bread: 1.3, Flour: 1.3, "Olive oil": 1.3, Wine: 1.3, Wool: 1.2, Lemon: 1.4, Orange: 1.4, preserved: 1.2, Fish: 0.8, "Grilled fish": 0.9, Crab: 0.8, Squid: 0.8, "Goat's cheese": 0.8, Milk: 0.8 },
   // the plateau farm: far from the sea, and all the grain and wool it wants
-  highfield: { Fish: 1.4, Crab: 1.4, Octopus: 1.4, "Grilled fish": 1.3, "Fish stew": 1.3, "Seafood stew": 1.3, "Olive oil": 1.4, preserved: 1.7, Wool: 0.7, Wheat: 0.7, Flour: 0.8, Bread: 0.9, Tomato: 0.8, Onion: 0.8, Milk: 0.8 },
+  highfield: { Fish: 1.4, Crab: 1.4, Octopus: 1.4, "Grilled fish": 1.3, "Fish stew": 1.3, "Seafood stew": 1.3, "Olive oil": 1.4, preserved: 1.7, Wool: 0.7, Wheat: 0.7, Flour: 0.8, Bread: 0.9, Tomato: 0.8, Onion: 0.8, Carrot: 0.8, Cabbage: 0.8, Milk: 0.8 },
   // the vineyards: vines on every slope, no wheat, no boats to spare
-  vinara: { Fish: 1.5, Bread: 1.4, Flour: 1.3, Pizza: 1.3, Wool: 1.5, Egg: 1.3, Squid: 1.4, Octopus: 1.4, preserved: 1.8, Wine: 0.6, Grapes: 0.6, Olives: 0.8, "Olive oil": 0.9 },
+  vinara: { Fish: 1.5, Bread: 1.4, Flour: 1.3, Pizza: 1.3, Wool: 1.5, Egg: 1.3, Squid: 1.4, Octopus: 1.4, Watermelon: 1.4, Pumpkin: 1.3, preserved: 1.8, Wine: 0.6, Grapes: 0.6, Olives: 0.8, "Olive oil": 0.9 },
 };
 /** the islands with a market, in the order they are listed */
 export const TRADING = Object.keys(ISLE_PRICES);
@@ -32,9 +33,9 @@ export const TRADING = Object.keys(ISLE_PRICES);
 /** what each season asks for, on every island */
 export const SEASON_WANTS: Record<SeasonId, { mul: Mul; why: string }> = {
   spring: { mul: { Tomato: 1.3, Onion: 1.3, Basil: 1.3, "Pickled onions": 1.15 }, why: "the winter stores are bare" },
-  summer: { mul: { Lemon: 1.3, Orange: 1.3, Blueberries: 1.3, "Grilled fish": 1.15 }, why: "it's hot" },
+  summer: { mul: { Lemon: 1.3, Orange: 1.3, Blueberries: 1.3, Watermelon: 1.2, "Grilled fish": 1.15 }, why: "it's hot" },
   autumn: { mul: { Wood: 1.5, Flour: 1.2, "Jar of sardines": 1.1, "Jar of tuna": 1.1, "Dried fish": 1.1 }, why: "everyone is laying in for winter" },
-  winter: { mul: { Wool: 1.25, "Fish stew": 1.2, "Seafood stew": 1.2, Wine: 1.15 }, why: "it's cold" },
+  winter: { mul: { Wool: 1.25, "Fish stew": 1.2, "Seafood stew": 1.2, "Vegetable stew": 1.2, "Pumpkin soup": 1.2, Wine: 1.15 }, why: "it's cold" },
 };
 /** what a festival's island wants for it, the day before and on the day */
 export const FEST_WANTS: Record<string, Mul> = {
@@ -48,7 +49,7 @@ const SHORT = 1.4, TOP = 2.2;
 const SHORT_OF = ["Fish", "Bread", "Flour", "Wool", "Egg", "Olive oil", "Wine", "Crab", "Pizza", "Grilled fish", "Passata", "Dried fish", "Goat's cheese", "Tomato"];
 
 const hash = (a: number, b: number) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
-const lookup = (m: Mul | undefined, k: string) => m?.[k] ?? (PRESERVED.has(k) ? m?.preserved : undefined) ?? 1;
+const lookup = (m: Mul | undefined, k0: string, k = plainOf(k0)) => m?.[k] ?? (PRESERVED.has(k) ? m?.preserved : undefined) ?? 1;
 
 /** what an island is short of today: never something it has plenty of */
 export function shortOf(isle: string, day: number) {
