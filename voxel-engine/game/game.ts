@@ -2292,7 +2292,7 @@ class CozyGame implements Game {
   /** no arrows left, and says so */
   private noArrows() { if ((this.h.inventory[ARROW] ?? 0) >= 1) return false; this.hud.say("No arrows left. Look for the ones you shot, or get more from the smith", 2.6); return true; }
   readonly bow: Game["bow"] = !toolOf("bow") ? undefined : {
-    ready: () => this.devWas || (this.kit.held === "bow" && (this.h.inventory[ARROW] ?? 0) >= 1 && !(this.seated || this.ride || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.stores.carried
+    ready: () => this.devWas || (this.kit.held === "bow" && (this.h.inventory[ARROW] ?? 0) >= 1 && !(this.seated || this.ride || this.driver || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.stores.carried
       || this.carryingAnimal() || this.gripping || this.build.on || this.faintT >= 0 || this.hud.panelOpen || this.h.player.swimming)),
     loosed: () => {
       sfx("loose"); buzz(15); if (this.devWas) return;

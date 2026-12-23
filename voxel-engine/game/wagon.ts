@@ -78,7 +78,7 @@ export class Wagon implements Extra, Loaded {
   private horses: (BeastPose<string> & { hx: number; hy: number; hz: number; hyaw: number; down: boolean[] })[];
   private buf = new Float32Array(0); private n = 0; private parts: { body: Float32Array; pole: Float32Array | null; wheels: Float32Array[] } | null = null;
   private boxes = new Map<Box, Float32Array>(); private boxModel: ((b: Box) => number[]) | null = null;
-  private key: string; private idle = 0; private lastT = 0; private feel = 0; private clear = 1; private bend = 0; private stuckSaid = 0; private creak = 0; private drawnAt = "";
+  private key: string; private idle = 0; private lastT = 0; private feel = 0; private clear = 1; private bend = 0; private stuckSaid = 0; private rein = 0; private tries = 0; private went = 0; private creak = 0; private drawnAt = "";
   constructor(town: string, readonly cls: WagonClass, at: Berth, private land: Ground) {
     this.x = at.x; this.z = at.z; this.yaw = at.yaw; this.owned = cls.price === 0; this.holds = cls.slots.length; this.key = `${setting.save}island-wagon-1:${town}-${cls.id}`;
     try { const s = JSON.parse(localStorage.getItem(this.key) ?? "null"); if (s && [s.x, s.z, s.yaw].every(Number.isFinite)) { this.x = s.x; this.z = s.z; this.yaw = s.yaw; this.steer = +s.steer || 0; this.owned ||= !!s.owned; this.load = Array.isArray(s.load) ? s.load.slice(0, this.holds) : []; } } catch { /* where it was built */ }
@@ -106,11 +106,15 @@ export class Wagon implements Extra, Loaded {
   /** would any of it be in something, standing so? */
   private blocked(c: ExtraCtx, x: number, z: number, yaw: number, steer: number) {
     const k = this.cls, was = this.ghost; this.ghost = true;
-    let hit = false;
-    const try_ = (p: [number, number]) => { hit ||= this.foul(c, p[0], p[1]); };
-    for (let lz = -k.back; lz < k.front + 0.01; lz += (k.front + k.back) / Math.ceil((k.front + k.back) / 0.6)) for (const s of [-1, 1]) try_(this.at(s * k.half, lz, x, z, yaw));
-    try_(this.at(0, -k.back, x, z, yaw));
-    for (const h of k.team) for (const s of [-1, 1]) for (const q of [-0.8, -0.2, 0.4, 1.0]) try_(this.atTeam(h.x + s * 0.34, k.ahead + q, x, z, yaw, steer));
+    // (all round its edge, close enough together that a lamp post can't slip between)
+    const edge = (at: (lx: number, lz: number) => [number, number], x0: number, x1: number, z0: number, z1: number) => {
+      const foul = (lx: number, lz: number) => { const p = at(lx, lz); return this.foul(c, p[0], p[1]); }, n = Math.ceil((z1 - z0) / 0.2), m = Math.ceil((x1 - x0) / 0.2);
+      for (let i = 0; i <= n; i++) { const q = z0 + ((z1 - z0) * i) / n; if (foul(x0, q) || foul(x1, q)) return true; }
+      for (let i = 1; i < m; i++) { const q = x0 + ((x1 - x0) * i) / m; if (foul(q, z0) || foul(q, z1)) return true; }
+      return false;
+    };
+    const xs = k.team.map((h) => h.x), hit = edge((a, b) => this.at(a, b, x, z, yaw), -k.half, k.half, -k.back, k.front)
+      || edge((a, b) => this.atTeam(a, b, x, z, yaw, steer), Math.min(...xs) - 0.34, Math.max(...xs) + 0.34, k.ahead - 0.8, k.ahead + 1);
     this.ghost = was;
     return hit;
   }
@@ -160,7 +164,9 @@ export class Wagon implements Extra, Loaded {
     for (; d < far; d += 0.8) {
       yaw += (0.8 * Math.sin(steer)) / L; x += Math.sin(yaw) * 0.8 * Math.cos(steer); z += Math.cos(yaw) * 0.8 * Math.cos(steer);
       const w = Math.max(k.half, ...k.team.map((h) => Math.abs(h.x) + 0.36)) + 0.12;
-      if ([-w, 0, w].some((s) => this.foul(c, ...this.atTeam(s, k.ahead + 1.1, x, z, yaw, steer)))) break;
+      if ([-w, -w * 0.67, -w * 0.33, 0, w * 0.33, w * 0.67, w].some((s) => this.foul(c, ...this.atTeam(s, k.ahead + 1.1, x, z, yaw, steer)))) break;
+      // (and its corners after it: they cut inside the turn)
+      if ([-k.half, k.half].some((s) => [-k.back, 0, k.front].some((q) => this.foul(c, ...this.at(s, q, x, z, yaw))))) break;
     }
     this.ghost = false;
     return d;
@@ -181,12 +187,14 @@ export class Wagon implements Extra, Loaded {
     // which way: what you ask; or, trotting on by themselves, along the road
     const most = (v: number) => Math.min(LOCK, Math.asin(clamp((CORNER * L) / Math.max(0.01, v * v), 0, 1)));
     let to = -r * most(this.speed);
-    if (!r && this.cruise) { const p = this.along(5 + this.speed * 0.8), [px, pz] = this.at(0, k.base); if (p) to = clamp(wrap(Math.atan2(p[0] - px, p[1] - pz) - this.yaw) * 1.1, -most(this.speed), most(this.speed)); }
+    if (!r && this.cruise) { const p = this.along(4.4 + this.speed * 0.75), [px, pz] = this.at(0, k.base); if (p) to = clamp(wrap(Math.atan2(p[0] - px, p[1] - pz) - this.yaw) * 1.1, -most(this.speed), most(this.speed)); }
+    // (trotting on and stopped by something: they step back, turning, and try again)
+    if (f || r || !this.cruise) { this.rein = 0; this.tries = 0; } else if (this.rein > 0) { this.rein -= dt; want = -BACKING; to = -to * 1.6; }
     // the horse looks where it is going, eight times a second, and bends round what stands in the way
-    if (this.speed > 0.4 && want > 0) {
+    if (this.speed > -0.1 && want > 0) {
       if ((this.feel -= dt) <= 0) {
         this.feel = 0.125; const far = clamp(this.speed * 1.7, 3.2, 13), first = this.room(c, to, far); let best = first, bend = 0;
-        if (first < far) for (const q of [0.1, -0.1, 0.2, -0.2, 0.34, -0.34, 0.5, -0.5]) { const s = clamp(to + q, -LOCK, LOCK), d = this.room(c, s, far); if (d > best + 0.7) { best = d; bend = s - to; if (d >= far) break; } }
+        if (first < far) for (const q of [0.1, -0.1, 0.2, -0.2, 0.34, -0.34, 0.5, -0.5, 0.75, -0.75]) { const s = clamp(to + q, -LOCK, LOCK), d = this.room(c, s, far); if (d > best + (first < 1 ? 0.1 : 0.7)) { best = d; bend = s - to; if (d >= far) break; } }
         this.bend = bend; this.clear = best / far;
       }
       to = clamp(to + this.bend, -LOCK, LOCK);
@@ -202,9 +210,12 @@ export class Wagon implements Extra, Loaded {
       const bad = (cliff || this.blocked(c, x, z, yaw, this.steer)) && !(this.blocked(c, this.x, this.z, this.yaw, this.steer) && !cliff);
       if (bad) {
         if (Math.abs(v) > 1.5) { sfx("knock"); c.buzz?.(25); }
-        this.speed = 0; this.cruise = 0;
+        this.speed = 0;
+        if (this.cruise && v > 0 && !f && this.tries < 4) { this.tries++; this.rein = 0.9 + this.tries * 0.5; this.went = 0; return wrap(this.yaw - was); }
+        if (this.cruise && v < 0 && this.rein > 0) { this.rein = 0; return wrap(this.yaw - was); }
+        this.cruise = 0;
         if (this.lastT > this.stuckSaid) { this.stuckSaid = this.lastT + 6; c.say(cliff ? "Too steep for the horses" : v > 0 ? "They won't go that way: pull the stick down to back up" : "Something's behind you", 2.2); }
-      } else { this.x = x; this.z = z; this.yaw = yaw; this.spin += go; }
+      } else { this.x = x; this.z = z; this.yaw = yaw; this.spin += go; if (go > 0 && (this.went += go) > 8) this.tries = 0; }
     }
     this.lay(c, dt);
     if ((this.creak -= Math.abs(v) * dt) < 0) { this.creak = 9 + Math.random() * 16; sfx("creak", { vol: 0.5 + full * 0.5 }); }
@@ -256,9 +267,9 @@ export class Wagon implements Extra, Loaded {
     const p = c.me, k = this.cls, s = Math.sin(this.yaw), q = Math.cos(this.yaw), dx = p.x - this.x, dz = p.z - this.z, lx = dx * q - dz * s, lz = dx * s + dz * q;
     const off = Math.hypot(Math.max(0, Math.abs(lx) - k.half), Math.max(0, lz - (k.base + k.ahead + 1), -k.back - lz));
     if (off > 1.3 || Math.abs(p.footY - this.y) > 1.4) return [];
-    const drive: PlaceAct = { id: "wagon-drive", icon: "🐎", label: `Drive the ${k.name.toLowerCase()}`, go: () => this.mount(c) }, cargo = loadActs(c, this, "wagon", k.name.toLowerCase());
+    const drive: PlaceAct = { id: "wagon-drive", icon: "🐎", label: `Drive the ${k.id}`, go: () => this.mount(c) }, cargo = loadActs(c, this, "wagon", k.name.toLowerCase());
     // (a job's crates lying round it are handed up one after another)
-    const lying = c.stores.boxes.filter((b) => b.tag && b !== c.stores.carried && Math.hypot(b.x - this.x, b.z - this.z) < 9 && Math.abs(b.y - this.y) < 1.6);
+    const lying = c.stores.boxes.filter((b) => b.tag && b !== c.stores.carried && Math.hypot(b.x - this.x, b.z - this.z) < 14 && Math.abs(b.y - this.y) < 2.2);
     if (lying.length > 1 && this.load.length < this.holds && !this.taking) return [{ id: "wagon-all", icon: "📦", label: `Load the ${Math.min(lying.length, this.holds - this.load.length)} crates`, go: () => { this.taking = { from: lying, t: 0, c }; } }, drive];
     return lz < 0.2 && cargo.length ? [...cargo, drive] : [drive, ...cargo]; // (at the tail it is the load you came for)
   }
