@@ -301,6 +301,12 @@ const ALL: Step[] = [
     done: (_w, _m, seen) => seen.has("buy-goods"),
   },
   {
+    icon: "🤝", title: "Sign a standing contract",
+    touch: "From the rank of <b>Dealer</b>, islands that know you offer contracts on their <b>📜 notice board</b>: the same goods every two days, at a price that never drops, and more for each delivery in a row. A <b>🏚️ warehouse</b> by a market keeps goods there and sends them over by itself when a delivery is due.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("contract") || seen.has("depot"),
+  },
+  {
     icon: "🥅", title: "Shoot a net",
     touch: "Gull Skerry sells a <b>fishing net</b> once you're a Deckhand. At the helm of a fishing sailboat or a lugger, tap <b>🥅 Shoot the net</b> and sail through the fish: it fills behind you. Tap <b>Haul net</b> and answer the circles to bring it in.",
     done: (_w, _m, seen) => seen.has("net"),

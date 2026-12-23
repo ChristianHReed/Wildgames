@@ -141,7 +141,7 @@ function kinds() {
   // racks of fish and nets along the quay, barrels and crates by the doors, a bench looking out
   const racks: Placement[] = [], nets: Placement[] = [];
   for (const d of [-98, -81, -59, -37, -14, 4]) { const m = d * deg, [x, z] = B(m, BAY.r + 5); (d % 2 ? racks : nets).push({ x, y: QUAY_Y, z, yaw: -m + Math.PI / 2 }); }
-  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY });
+  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY, depot: DEPOT });
   K.add("fish-rack", fishRack(65), racks); K.add("net-rack", netRack(66), nets); K.add("crates", crates(67), doorCargo().cr);
   K.add("bench", bench(), [{ x: B(-48 * deg, BAY.r + 1.4)[0], y: QUAY_Y, z: B(-48 * deg, BAY.r + 1.4)[1], yaw: -(-48 * deg) - Math.PI / 2 }]);
   // street lamps along the quay's edge (lit at dusk), arms over the quay, and two out along the breakwater
@@ -190,12 +190,14 @@ function doorCargo() {
 const skerryBoxes = () => { const { bar, cr } = doorCargo(); return [...spotsAt("barrel", bar), ...cr.flatMap((p) => spotsAround(p, CRATE_STACK))]; };
 
 const STALL = { x: MARKET[0], z: MARKET[1], yaw: Math.atan2(-Math.cos(-37 * deg), -Math.sin(-37 * deg)) };
+/** the warehouse for sale by the market (game/network.ts) */
+const DEPOT = { x: 10.8, y: 0.55, z: -5.1, yaw: STALL.yaw };
 export const SKERRY_LAYOUT: Layout = {
   regulars: aroundStall(STALL, [[-2.7, 1.6], [2.7, 1.9], [0.4, 2.9]]),
   garden: GARDEN, cook: COOK, beach: BEACH, moorings: MOORINGS, harbour: { x: BAY.x, z: BAY.z }, boxes: skerryBoxes,
   // (across the end of the second jetty, bow to the bay's mouth; the islanders' boats lie further round the quay)
   berth: { x: B(JETTIES[1]!, BAY.r - 8.6)[0], z: B(JETTIES[1]!, BAY.r - 8.6)[1], yaw: -JETTIES[1]! - Math.PI / 2, edge: B(JETTIES[1]!, BAY.r - 5.8) },
-  boathouse: BOATHOUSE, ferry: FERRY,
+  boathouse: BOATHOUSE, ferry: FERRY, depot: DEPOT,
   // the Fishing Derby's fair (game/festivals.ts): on the open quay south of the cottages, the boats drawn up west of it
   fair: { x: 13, z: 21.5, r: 2.4, at: { food: [-0.75, -0.66], fiddler: [0.55, -0.83] } },
   market: { ...STALL, name: "Gull Skerry fish quay" },

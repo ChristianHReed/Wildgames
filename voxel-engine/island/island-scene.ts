@@ -31,7 +31,7 @@ import { pier, boat, bench, slipSheds, causeway, harbourChain, cargo, CARGO_CRAT
 import { spotsAt, spotsAround } from "../game/storage";
 import { stonePine, cypress, olive, bush, LEAVES } from "./plants";
 import { streetLamp } from "./chain/kit";
-import { boathouse, boathousePiles, ferryStand } from "./chain/dockside";
+import { boathouse, boathousePiles, ferryStand, warehouse } from "./chain/dockside";
 
 type RGB = readonly [number, number, number];
 
@@ -432,6 +432,8 @@ const MARKET = { x: -18, z: 49.6, yaw: Math.PI / 2, name: "Harbour market" }, BE
 const HOME = { x: -40, z: 74, yaw: 0 }, PLOT2: Rect = { x0: -44, z0: 64.5, x1: -36, z1: 69.5 }, JARS = { x: -35.6, z: 52, yaw: 0 };
 /** the boathouse, on piles beside the west quay's first jetty (below the berth), and the ferry along the quay south of it with her stand
  * against the warehouse */
+/** the warehouse for sale by the market (game/network.ts), behind the stall */
+const DEPOT = { x: -23.5, y: 0.55, z: 49.1, yaw: Math.PI / 2 };
 const BOATHOUSE = { x: -TW + 2.35, y: QUAY_Y - 0.05, z: HC.z + 45.06, yaw: Math.PI, piles: true, slip: { x: -TW + 5.65, z: HC.z + 42, yaw: Math.PI / 2 } };
 const FERRY = {
   stand: { x: -TW - 3.05, y: QUAY_Y, z: HC.z + 54.5, yaw: Math.PI / 2 }, boat: { x: -TW + 1.75, z: HC.z + 52, yaw: -Math.PI / 2 }, land: [-TW - 0.7, QUAY_Y, HC.z + 52] as const,
@@ -454,7 +456,7 @@ const townBoxes = () => { const { cg, bar } = quayCargo(); return [...spotsAt("b
 /** spots round a market stall: `side` along its counter, `front` out from it */
 export const aroundStall = (m: { x: number; z: number; yaw?: number }, at: [number, number][]) => at.map(([s, f]): [number, number] => { const c = Math.cos(m.yaw ?? 0), n = Math.sin(m.yaw ?? 0); return [m.x + s * c + f * n, m.z - s * n + f * c]; });
 export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS,
-  market: MARKET, regulars: aroundStall(MARKET, [[-2.6, 2.0], [2.9, 2.6], [0.6, 4.2]]), berth: BERTH, boathouse: BOATHOUSE, ferry: FERRY, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes,
+  market: MARKET, regulars: aroundStall(MARKET, [[-2.6, 2.0], [2.9, 2.6], [0.6, 4.2]]), berth: BERTH, boathouse: BOATHOUSE, ferry: FERRY, depot: DEPOT, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes,
   // the festivals' fair (game/festivals.ts): a ring dance round the fountain in the square
   fair: { x: FOUNT.x, z: FOUNT.z, r: 3.3, gap: 1.8 } };
 
@@ -515,7 +517,7 @@ function islandKinds(win: Rect, far: Map<string, Placement[]>): Kind[] {
   // the trade harbour: short jetties out from the quays, the chain across the mouth between the outer towers
   const JW = [HC.z + 42, HC.z + 64], JE = [HC.z + 52, HC.z + 74];
   add("pier", () => pier(4.6), [...JW.map((z) => ({ x: -TW - 0.2, y: QUAY_Y - 0.05, z, yaw: Math.PI / 2 })), ...JE.map((z) => ({ x: TW + 0.2, y: QUAY_Y - 0.05, z, yaw: -Math.PI / 2 }))]);
-  add("boathouse", boathouse, [BOATHOUSE]); add("boathouse-piles", boathousePiles, [BOATHOUSE]); add("ferry-stand", ferryStand, [FERRY.stand]);
+  add("boathouse", boathouse, [BOATHOUSE]); add("boathouse-piles", boathousePiles, [BOATHOUSE]); add("ferry-stand", ferryStand, [FERRY.stand]); add("warehouse", warehouse, [DEPOT]);
   add("chain", () => harbourChain(2 * TW + 0.4, 1.3), [{ x: 0, y: 0.35, z: MOUTH - 2.2, yaw: 0 }]); // let down, so boats pass over it
 
   // boats: drawn up in the sheds (bow to the water), moored in the basins, and on the beaches

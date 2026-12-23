@@ -49,6 +49,8 @@ export const GARDEN: Rect = { x0: 24, z0: -16, x1: 32, z1: -10 };
 export const COOK: Rect = rect(26, 14, 2, 2);
 export const GROVE = { x: -6, z: -28, r: 16 };
 const MARKET: P2 = [PIER.x - 3, PIER.z - 3];
+/** the warehouse for sale by the market (game/network.ts) */
+const DEPOT = { x: 60.5, y: 0.15, z: -2, yaw: -Math.PI / 2 };
 /** the boathouse on piles on the pier's north side; the ferry inside the pier's head, south of it, her stand on the shore by the pier's root */
 const BOATHOUSE: Layout["boathouse"] = { x: 67.4, y: 0.55, z: PIER.z - 3.06, yaw: 0, piles: true, slip: { x: 70.9, z: 0.3, yaw: Math.PI / 2 } };
 PATHS.add([[PIER.x, PIER.z], [50, 3], [44, 2], [36, 0], [30, 1], [24, 4], [16, 10], [HILL.x - 4, 30]], 1.2);
@@ -172,7 +174,7 @@ function kinds() {
   K.add("crates", crates(83), [P.at(WINERY.x - 4, WINERY.z - 5.5, 0.4)]);
   K.add("bench", bench(), [P.at(VILLA.x - 2, VILLA.z + 3.6)]);
   // the pier and its T-head, boats
-  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY });
+  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY, depot: DEPOT });
   K.add("pier-long", pier(PIER.len), [{ x: PIER.x, y: 0.55, z: PIER.z, yaw: Math.PI / 2 }]);
   K.add("pier", pier(8), [{ x: PIER.x + PIER.len + 1, y: 0.55, z: PIER.z - 4, yaw: 0 }]);
   K.add("boat-a", boat(62, hex("#2f6ea5")), [P.at(BEACH.x - 3, BEACH.z - 2, 1.3, 1, 0.36)]);
@@ -228,7 +230,7 @@ function vinaraBoxes() {
 export const VINARA_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, boxes: vinaraBoxes, moorings: MOORINGS,
   // (along the outer side of the pier head, in deep water: beside the long pier she lay on the shore)
-  boathouse: BOATHOUSE, ferry: FERRY,
+  boathouse: BOATHOUSE, ferry: FERRY, depot: DEPOT,
   berth: { x: PIER.x + PIER.len + 4.8, z: PIER.z, yaw: Math.PI / 2, edge: [PIER.x + PIER.len + 2, PIER.z] },
   // the Vintage Feast's fair (game/festivals.ts): the green north of the villa
   fair: { x: 44, z: -17, r: 3.2 },

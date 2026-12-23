@@ -33,7 +33,7 @@ export const RANKS: Record<Path, { icon: string; title: string; how: string; nam
   trader: {
     icon: "📦", title: "Trader", how: "Grows with goods you sell, most of all by the crate, and with every job you deliver",
     names: ["New to the quay", "Pedlar", "Dealer", "Shipper", "Master trader", "Merchant of the isles"],
-    adds: ["", "", "Hear today what each island will be short of tomorrow", "Crates cost you 5% less", "Every island sells you one more crate of each thing a day", "Crates cost you 10% less"],
+    adds: ["", "", "Hear today what each island will be short of tomorrow, and sign a standing contract (📜 Jobs)", "Crates cost you 5% less, and you can run two contracts", "Every island sells you one more crate of each thing a day", "Crates cost you 10% less, and you can run three contracts"],
   },
 };
 
@@ -52,8 +52,8 @@ export const PERK = {
   moreCrates: (l: number) => (l >= 4 ? 1 : 0),
 };
 /** points for each coin's worth: caught, grown (sold raw, both: what you cook of them is worth more), sold as cargo, sold out of
- * your bag (which you mostly grew or caught yourself), and paid for a job */
-export const WORTH = { caught: 1.5, grown: 1.5, cargo: 0.25, loose: 0.1, job: 1 };
+ * your bag (which you mostly grew or caught yourself), paid for a job, and for a standing contract */
+export const WORTH = { caught: 1.5, grown: 1.5, cargo: 0.25, loose: 0.1, job: 1, contract: 0.4 };
 
 export const levelAt = (points: number) => { let l = 0; while (l < TOP && points >= AT[l + 1]!) l++; return l; };
 /** n things, and now and then more: `share` of them again on average */

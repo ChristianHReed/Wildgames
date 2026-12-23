@@ -72,6 +72,8 @@ const FOLD = { x: -27, z: -20 };
 export const GARDEN: Rect = { x0: -20, z0: 22, x1: -12, z1: 28 };
 export const COOK: Rect = rect(-6, 26, 2, 2);
 const MARKET: P2 = [4, 57.5];
+/** the warehouse for sale by the market (game/network.ts) */
+const DEPOT = { x: 11.2, y: 0.55, z: 56.4, yaw: 0 };
 const PATHS = new Paths();
 PATHS.add([[7.5, 35.4], [6, 30], [4, 24], [2, 16], [0, 14], [-4, 13]], 1.2);
 PATHS.add([[2, 16], [8, 12], [12, 10]], 1.0);
@@ -177,7 +179,7 @@ function kinds() {
   K.add("bench", bench(), [P.at(HOUSE.x + 2.5, HOUSE.z + 3.8)]);
   // the quay below: a jetty out into the cove, cargo, a boat drawn up
   K.add("pier", pier(6), [{ x: 6, y: QUAY_Y - 0.05, z: QUAY.z1 - 0.2, yaw: 0 }]);
-  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY });
+  dockside(K, { boathouse: BOATHOUSE, ferry: FERRY, depot: DEPOT });
   K.add("crates", crates(76), [{ x: -11, y: QUAY_Y, z: 58.6, yaw: 1.2 }]);
   K.add("boat-a", boat(61, hex("#4d7a3f")), [{ x: -10, y: QUAY_Y + 0.36, z: 58.5, yaw: 0.2 }]);
   // the stair's parapets: on the outer (downhill, south) side of each flight, stepped with it
@@ -253,7 +255,7 @@ function highfieldBoxes() {
 export const HIGHFIELD_LAYOUT: Layout = {
   garden: GARDEN, cook: COOK, beach: BEACH, wheat: WHEAT, boxes: highfieldBoxes, moorings: MOORINGS,
   // (across the end of the short pier: alongside the quay her bow lay against that pier; bow west, where the cove is open)
-  boathouse: BOATHOUSE, ferry: FERRY,
+  boathouse: BOATHOUSE, ferry: FERRY, depot: DEPOT,
   berth: { x: 6, z: QUAY.z1 + 8.6, yaw: Math.PI, edge: [6, QUAY.z1 + 5.8] },
   regulars: aroundStall({ x: MARKET[0], z: MARKET[1] }, [[-2.7, 1.2], [2.4, 1.9], [-0.6, 2.2]]),
   market: { x: MARKET[0], z: MARKET[1], yaw: 0, name: "Highfield quay" },
