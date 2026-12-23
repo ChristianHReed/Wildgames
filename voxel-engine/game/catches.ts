@@ -112,21 +112,27 @@ export const SPECIES: Species[] = [
   { name: "Swordfish", icon: "🗡️", item: "Swordfish", min: 150, max: 260, deep: 20, rod: 3, pull: 5, w: 0.35, shape: "sword", rgb: c("#3b3f55"), belly: c("#cfd2d6"), note: "The prize of the open sea" },
 ];
 
-/** a catch for water this deep with this rod (r: a random source, for tests) */
-export function bite(depth: number, rod = RODS[0]!, r = Math.random) {
+/** a catch for water this deep with this rod (r: a random source, for tests; `mood`: how readily each kind bites now, running.ts) */
+export function bite(depth: number, rod = RODS[0]!, r = Math.random, mood: (s: Species) => number = () => 1) {
   const tier = RODS.indexOf(rod), here = Math.max(0.5, depth);
   const ok = SPECIES.filter((s) => s.rod <= tier && s.deep <= depth + 0.2 && s.deep <= rod.line && (s.shallow === undefined || depth <= s.shallow));
   const list = ok.length ? ok : [SPECIES[0]!];
   // the ones that live at about this depth bite most; rare ones turn up more with a better rod
   const wt = list.map((s) => {
     const w = s.w ?? 1, rare = w < 1 ? Math.min(1, w * (1 + (rod.luck - 1) * 0.35)) : w;
-    return rare * (0.3 + 3 * Math.min(1, (s.deep + 0.5) / (here + 0.5)) ** 1.5);
+    return mood(s) * rare * (0.3 + 3 * Math.min(1, (s.deep + 0.5) / (here + 0.5)) ** 1.5);
   });
   let k = r() * wt.reduce((a, b) => a + b, 0), i = 0;
   while (i < list.length - 1 && (k -= wt[i]!) > 0) i++;
   const s = list[i]!;
   return { s, cm: Math.round(s.min + (s.max - s.min) * Math.pow(r(), 1.6)) };
 }
+
+/** how big a catch is for its kind */
+export type Grade = "" | "big" | "prize";
+export function gradeOf(s: Species, cm: number): Grade { const k = (cm - s.min) / (s.max - s.min); return k >= 0.88 ? "prize" : k >= 0.58 ? "big" : ""; }
+/** how many of the usual size it is worth, in the bag and at market: a big one half as much again (at least one more), a prize two and a half times */
+export function landed(s: Species, cm: number) { const n = s.n ?? 1, g = gradeOf(s, cm); return Math.round(n * (g === "prize" ? 2.5 : g === "big" ? 1.5 : 1)); }
 
 // ───────────────────────── the models ─────────────────────────
 

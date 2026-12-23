@@ -291,6 +291,12 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("buy-goods"),
   },
   {
+    icon: "🌊", title: "Read the sea",
+    touch: "Different fish run at different <b>seasons, hours and weathers</b>. Tap the <b>clock</b> (top right) to see what's running now, and look in <b>☰ → 📖 Catch book</b> for when each kind is about. <b>Big ones</b> are worth more than small ones.",
+    keys: "Different fish run at different <b>seasons, hours and weathers</b>. Click the <b>clock</b> (top right) to see what's running now, and look in <b>☰ → 📖 Catch book</b> for when each kind is about. <b>Big ones</b> are worth more than small ones.",
+    done: (_w, _m, seen) => seen.has("book") || seen.has("sky"),
+  },
+  {
     icon: "🎋", title: "A better rod",
     touch: "Every market's teller sells tackle: in <b>🏝 Upgrades</b> buy the <b>cane rod</b>. It casts farther and reaches deeper water, where octopus and squid live. <b>☰ → 📖 Catch book</b> shows what's still out there.",
     done: (_w, _m, seen) => seen.has("buy-rod"),

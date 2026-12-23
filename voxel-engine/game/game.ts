@@ -25,7 +25,7 @@ import { SECTIONS, options as wrightOptions, has as wrightHas, current as wright
 import { FORMS, type HullId, type Look } from "./hulls";
 import { SeaLife } from "./sealife";
 import { Fishing } from "./fishing";
-import { RODS, SPECIES, logCatch, readBook, rodTier, seaDepth } from "./catches";
+import { RODS, SPECIES, gradeOf, logCatch, readBook, rodTier, seaDepth } from "./catches";
 import { Garden, gardenBedTris } from "./garden";
 import { groundOf, within, wildName, type Place } from "./grounds";
 import { Kitchen, type Spot } from "./kitchen";
@@ -41,6 +41,7 @@ import { Property, DEEDS, marketStall, STALL_BOXES, hatchDoors, dryingRack, comp
 import { Estate, STORE_NAME } from "./estate";
 import { Ferry } from "./ferry";
 import { CHAPTERS, stateOf, costNow, nextStep, chapterOf, doneShare, owns, rankShort, ranksOwed, waitsFor, whereToBuy, type ChapterId, type Holdings, type PathStep } from "./progress";
+import { pace, running, seaTalk, whenRuns, type Sea } from "./running";
 import { AT, more, PATHS, PERK, RANKS, Ranks, TOP, WORTH, type Path } from "./ranks";
 import { Decks } from "./deck";
 import { Character, placeAt, type AvatarState as Av } from "../farm/character";
@@ -70,7 +71,7 @@ import { age, boxRate, carryAge, freshness, keepsOf, SPOILED } from "./pantry";
 import { SHOP } from "./economy";
 import { Weather, CLOTHES, NEED_TEXT, NEED_DRAIN, WEATHER, clothesFor, type Need, type WeatherId } from "./weather";
 import { sky, clockText, storminess } from "../farm/sky";
-import { applySeason, seasonOf, dayOfSeason, dayFor, DAYS, SEASONS, type SeasonId } from "./seasons";
+import { applySeason, seasonAt, seasonOf, dayOfSeason, dayFor, DAYS, SEASONS, type SeasonId } from "./seasons";
 import { Yard, YARD, yardFor, yardOf, fruits, ripe as fruitRipe, type Thing } from "./yard";
 import { Decor, decorTris, bedrollModel, slots, itemOf, DECOR, mountPrice, type DecorItem } from "./decor";
 import { put } from "./models";
@@ -276,12 +277,15 @@ class CozyGame implements Game {
         const first = logCatch(s.name, cm), lucky = Math.random() < PERK.extraFish(this.ranks.level("fisher")) ? 1 : 0;
         if (lucky) { give(this.h.inventory, s.item, lucky); n += lucky; this.h.showInventory(); }
         this.earn("fisher", n * priceOf(s.item) * WORTH.caught);
-        this.hud.caught(s.icon, s.name, `${cm} cm · +${n} ${ICONS[s.item] ?? ""} ${s.item}${first ? " · new in your 📖 catch book!" : ""}`);
+        const size = gradeOf(s, cm);
+        if (size) this.tour.event("caught-big");
+        this.hud.caught(size === "prize" ? "🏆" : s.icon, `${size === "prize" ? "Prize " : size === "big" ? "Big " : ""}${size ? s.name.toLowerCase() : s.name}`, `${cm} cm · +${n} ${ICONS[s.item] ?? ""} ${s.item}${first ? " · new in your 📖 catch book!" : ""}`);
         this.tour.event("caught"); if (first) this.tour.event("catch-new");
         this.contestCatch(s.name, cm);
         sfx("caught");
       },
       fishNear: (x, z) => this.sea.fishNear(x, z),
+      sea: () => this.seaNow,
     });
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
     this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty()];
@@ -1183,6 +1187,13 @@ class CozyGame implements Game {
   private seaPos(): [number, number] {
     const c = seaChart(), at = c?.isles.find((i) => i.id === c.here)?.at ?? [0, 0], p = this.who;
     return [at[0] + p.x, at[1] + p.z];
+  }
+  /** the season, the hour and the weather, for what bites (game/running.ts) */
+  private get seaNow(): Sea { return { season: seasonAt(this.wx.day, this.wx.hour), hour: this.wx.hour, weather: this.wx.id }; }
+  /** the kinds running now, by name; one you haven't caught yet stays a riddle */
+  private runText() {
+    const book = readBook(), l = running(this.seaNow, this.rod).map((s) => (book[s.name] ? `${s.icon} ${s.name}` : "❔ something new"));
+    return [...new Set(l)].join(" · ") || "Nothing much: try at dawn or dusk";
   }
   /** where fish are running round this island, for the chart (sea coordinates): a deckhand sees the shoals, a master fisher the tuna too */
   private fishOnChart() {
@@ -2222,7 +2233,7 @@ class CozyGame implements Game {
   private atStall() { const m = this.layout.market, p = this.who; return !!m && Math.hypot(m.x - p.x, m.z - p.z) < 3.6; }
   private talkCtx(): TalkCtx {
     const h = this.holdings(), n = nextStep(h);
-    return { isle: this.layout.isle ?? "porto", market: this.layout.market ?? null, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory, day: this.wx.hour / 24, dayN: Math.floor(this.wx.day), served: (id) => this.served[id] === Math.floor(this.wx.day), soon: this.soonText(), fest: this.festTalk() };
+    return { isle: this.layout.isle ?? "porto", market: this.layout.market ?? null, coins: this.coins, next: n ? { icon: n.icon, name: n.name, cost: costNow(n, h) } : null, bag: this.h.inventory, day: this.wx.hour / 24, dayN: Math.floor(this.wx.day), served: (id) => this.served[id] === Math.floor(this.wx.day), soon: this.soonText(), sea: seaTalk(this.seaNow, this.rod), fest: this.festTalk() };
   }
   private talkTo(who: Talker, by: TalkInteraction) {
     const talk = who.talk(this.talkCtx());
@@ -2284,8 +2295,8 @@ class CozyGame implements Game {
       return;
     }
     if (p.kind === "market") { this.marketPanel(p.tab); return; }
-    if (p.kind === "sky") { this.skyPanel(); return; }
-    if (p.kind === "book") { this.bookPanel(); return; }
+    if (p.kind === "sky") { this.skyPanel(); this.tour.event("sky"); return; }
+    if (p.kind === "book") { this.bookPanel(); this.tour.event("book"); return; }
     if (p.kind === "talk") { this.talkPanel(p); return; }
     if (p.kind === "decor") { this.decorPanel(); return; }
     if (p.kind === "pick") { this.pickPanel(p.slot); return; }
@@ -3078,13 +3089,14 @@ class CozyGame implements Game {
   }
   /** every creature in these waters: the ones you've caught with your biggest, the rest still to find (and the rod they want) */
   private bookPanel() {
-    const book = readBook(), got = SPECIES.filter((s) => book[s.name]).length;
+    const book = readBook(), got = SPECIES.filter((s) => book[s.name]).length, run = new Set(running(this.seaNow, this.rod, 99));
     const rows = SPECIES.map((s) => {
       const e = book[s.name], need = RODS[s.rod]!;
-      if (e) return { icon: s.icon, name: s.name, sub: `${s.note} · best ${e.best} cm · caught ${e.n}`, btn: "", ok: false, go: () => {} };
+      if (e) return { icon: s.icon, name: s.name, sub: `${run.has(s) ? "🔥 Running now · " : ""}${s.note} · ${whenRuns(s)} · best ${e.best} cm · caught ${e.n}`, btn: "", ok: false, go: () => {} };
       const where = s.shallow !== undefined ? "the shallows" : s.deep >= 6 ? `water over ${Math.round(s.deep)} m deep, out past the shelf` : `water over ${s.deep} m deep`;
-      return { icon: "❔", name: "Not caught yet", sub: `${s.rod > this.rod ? `Needs the ${need.name.toLowerCase()} · ` : ""}lives in ${where}`, btn: "", ok: false, go: () => {} };
+      return { icon: "❔", name: run.has(s) ? "Not caught yet · 🔥 running now" : "Not caught yet", sub: `${s.rod > this.rod ? `Needs the ${need.name.toLowerCase()} · ` : ""}lives in ${where} · ${whenRuns(s)}`, btn: "", ok: false, go: () => {} };
     });
+    rows.unshift({ icon: "🌊", name: pace(this.seaNow), sub: `Running now: ${this.runText()}. Big fish fill more of your bag, a prize one most of all`, btn: "", ok: false, go: () => {} });
     rows.unshift({ icon: RODS[this.rod]!.icon, name: `Your rod: ${RODS[this.rod]!.name}`, sub: `${RODS[this.rod]!.blurb} · casts ${RODS[this.rod]!.reach} m`, btn: "", ok: false, go: () => {} });
     this.hud.panel(`📖 Catch book · ${got}/${SPECIES.length}`, rows);
   }
@@ -3203,6 +3215,7 @@ class CozyGame implements Game {
     const se = seasonOf(sky.season), nextSe = SEASONS[(SEASONS.indexOf(se) + 1) % 4]!;
     rows.push({ icon: se.icon, name: `${se.name} · day ${dayOfSeason(this.wx.day)} of ${DAYS}`, sub: se.tell, btn: `${nextSe.icon} ${nextSe.name}`, ok: true,
       go: () => { this.wx.day = dayFor(nextSe.id, this.wx.day + 1); this.wx.hour = 9; this.save(); this.refreshPanel(); } });
+    rows.push({ icon: "🎣", name: pace(this.seaNow), sub: `Running now: ${this.runText()}`, btn: "📖 Book", ok: true, go: () => this.open({ kind: "book" }) });
     for (const n of this.needs) rows.push({ icon: NEED_TEXT[n].icon, name: `${NEED_TEXT[n].name}: hungry faster`, sub: `${NEED_TEXT[n].fix}, or get under a roof`, btn: "", ok: false, go: () => {} });
     if (this.tired) rows.push({ icon: "🥱", name: "Tired: hungry faster", sub: this.deeds().has("bedroll") ? "It's past midnight. Sleep in your bed, or lay out your bedroll on another island" : "It's past midnight. Sleep in your bed at home. Markets sell a bedroll for nights away", btn: "", ok: false, go: () => {} });
     else if (this.wx.day * 24 + this.wx.hour < this.restedUntil) rows.push({ icon: "😌", name: "Well rested", sub: `You slept in your own bed: hunger drains slower till ${hourText(this.restedUntil % 24)}`, btn: "", ok: false, go: () => {} });
