@@ -4,6 +4,8 @@
  */
 import { TITLE } from "./setting"; // (first: whose saves the game reads)
 import { start } from "../farm/viewer";
+import { useMoves } from "../farm/clips";
+import moves from "../farm/clips.bin";
 import { withGame } from "../game/game";
 import { setSeaChart } from "../game/helm";
 import { savedLook } from "../farm/looks";
@@ -23,6 +25,7 @@ const NEAR = 560;
 
 async function go() {
   document.title = TITLE;
+  useMoves(moves);
   await loadRealm();
   makeLand();
   const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;

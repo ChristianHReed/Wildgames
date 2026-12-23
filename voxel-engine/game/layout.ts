@@ -137,8 +137,9 @@ export type FerryHome = {
 export type Trip = { id: string; name: string; blurb: string; d: number; fare: number };
 /** a driver's place: the frame you sit in (facing ahead, its origin on the footboard), the seat's height over it, where the camera goes, how fast you go */
 export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: number }; speed: number };
-/** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (true: it struck) */
-export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number): boolean };
+/** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (true: it struck);
+ * and `cut`: a sword's blow by someone at (x, z) facing `yaw` (true: it struck one) */
+export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number): boolean; cut?(x: number, z: number, yaw: number): boolean };
 /** a cart's load, as a market sees it */
 export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; sell(boxes: ReadonlySet<unknown>): void };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
