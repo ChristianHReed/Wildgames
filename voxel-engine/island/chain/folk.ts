@@ -15,7 +15,9 @@
  */
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
-import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, type Look as CharLook } from "../../farm/looks";
+import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, FACES, type Look as CharLook } from "../../farm/looks";
+import { NECK, SHOULDER } from "../../farm/style";
+import { normalsOf, setNormals, softNormals, writeSoft } from "../../farm/soft";
 import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
 
 type RGB = readonly [number, number, number];
@@ -73,16 +75,21 @@ function vary(L: Look, id: number): Look {
   else if (L.hairColour < 8 && h(2) < 0.5) v.hairColour = L.hairColour === 6 ? 7 : 6;
   if (L.sex === "m" && L.beard && h(3) < 0.6) v.beard = L.age === "old" ? [3, 5, 6][Math.floor(h(4) * 3)]! : [1, 2, 4, 5][Math.floor(h(4) * 4)]!;
   v.eyes = Math.floor(h(5) * EYES.length);
+  v.face ??= Math.floor(h(6) * FACES.length);
   return v;
 }
+/** how near (m) people are lit softly: further off nobody could tell, and it is work for every corner */
+const SOFT = 40;
 /** an islander's parts, from the player character's (looks.ts), turned to face +z and moved onto this skeleton:
  * the pelvis at 0.92, the torso from it, the head 0.55 up, shoulders at `sh` and `shY`, knees 0.44 below the hips */
-type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number };
+type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number; hx: number };
 const PERSON_PARTS = new Map<string, Parts>();
 function partOf(m: Float32Array, dx: number, dy: number, dz: number): number[] {
   const o = new Array<number>((m.length / 7) * 6);
   for (let i = 0, j = 0; i < m.length; i += 7) { o[j++] = -(m[i]! + dx); o[j++] = m[i + 1]! + dy; o[j++] = -(m[i + 2]! + dz); o[j++] = m[i + 3]!; o[j++] = m[i + 4]!; o[j++] = m[i + 5]!; }
   // (turning about y keeps the winding; nothing to flip)
+  const n = softNormals(m).slice(); for (let i = 0; i < n.length; i += 3) { n[i] = -n[i]!; n[i + 2] = -n[i + 2]!; }
+  setNormals(o, n);
   return o;
 }
 function personParts(L: Look): Parts {
@@ -92,7 +99,7 @@ function personParts(L: Look): Parts {
   const parts: Parts = {
     skirt: partOf(m[0]!, 0, 0.03, 0), torso: partOf(m[1]!, 0, 0.08, 0), head: partOf(m[2]!, 0, -0.01, -0.035),
     uarm: partOf(m[3]!, 0, 0, 0), farm: partOf(m[4]!, 0, 0, 0), thigh: partOf(m[7]!, 0, 0, 0), shin: partOf(m[8]!, 0, 0.02, 0),
-    sh: B.shoulder, shY: 0.46,
+    sh: B.shoulder, shY: SHOULDER + 0.08, hx: B.legX - 0.01,
   };
   PERSON_PARTS.set(key, parts);
   return parts;
@@ -240,6 +247,7 @@ export class Folk implements Extra, TalkInteraction {
     let built = false;
     for (const p of this.people) if (near(p.x, p.z)) {
       if (!p.parts) { if (built) continue; p.parts = personParts(p.look); built = true; }
+      this.soft = Math.hypot(p.x - eye[0]!, p.z - eye[2]!) < SOFT;
       this.drawPerson(p);
     }
     for (const a of this.animals) if (near(a.x, a.z)) this.drawAnimal(a);
@@ -391,14 +399,14 @@ export class Folk implements Extra, TalkInteraction {
     const pr = p.parts!, root: F = { m: ry(p.yaw), t: [p.x, p.y + drop, p.z] };
     const pelvis = child(root, [0, 0.92, 0], I3()), torso = child(pelvis, [0, 0, 0], mm(ry(twist), rx(bend)));
     this.emit(pr.torso, torso); this.emit(pr.skirt, pelvis);
-    this.emit(pr.head, child(torso, [0, 0.55, 0], rx(headP)));
+    this.emit(pr.head, child(torso, [0, NECK + 0.09, 0], rx(headP)));
     const arm = (side: number, a: number[]) => {
       const sh = child(torso, [side * pr.sh, pr.shY, 0], mm(rx(a[0]!), rz(a[1]!))), el = child(sh, [0, -0.29, 0], rx(a[2]!));
       this.emit(pr.uarm, sh); this.emit(pr.farm, el);
       return el;
     };
     const eL = arm(-1, aL), eR = arm(1, aR);
-    const leg = (side: number, l: number[]) => { const hp = child(pelvis, [side * 0.09, -0.02, 0], rx(-l[0]!)), kn = child(hp, [0, -0.44, 0], rx(l[1]!)); this.emit(pr.thigh, hp); this.emit(pr.shin, kn); };
+    const leg = (side: number, l: number[]) => { const hp = child(pelvis, [side * pr.hx, -0.02, 0], rx(-l[0]!)), kn = child(hp, [0, -0.44, 0], rx(l[1]!)); this.emit(pr.thigh, hp); this.emit(pr.shin, kn); };
     leg(-1, lL); leg(1, lR);
     // what is in the hands or arms
     if (carry !== "none") {
@@ -449,6 +457,8 @@ export class Folk implements Extra, TalkInteraction {
 
   // ── output ──
   private grow(k: number) { if (this.n + k > this.buf.length) { const b = new Float32Array(Math.ceil((this.n + k) * 1.5)); b.set(this.buf.subarray(0, this.n)); this.buf = b; } }
+  /** whoever is drawn now is near enough for soft shading (farm/soft.ts) to show */
+  private soft = false;
   private emit(tris: number[], f: F, flip = false) {
     this.grow((tris.length / 6) * 7);
     const m = f.m, b = this.buf;
@@ -457,6 +467,8 @@ export class Folk implements Extra, TalkInteraction {
       b[this.n++] = f.t[0] + m[0]! * x + m[3]! * y + m[6]! * z; b[this.n++] = f.t[1] + m[1]! * x + m[4]! * y + m[7]! * z; b[this.n++] = f.t[2] + m[2]! * x + m[5]! * y + m[8]! * z;
       b[this.n++] = tris[i + 3]!; b[this.n++] = tris[i + 4]!; b[this.n++] = tris[i + 5]!; b[this.n++] = 41;
     }
+    const N = this.soft ? normalsOf(tris) : undefined;
+    if (N) writeSoft(N, m, b, this.n - (tris.length / 6) * 7);
   }
   /** a thin line as a flat strip (a fishing line) */
   private line(a: number[], b: number[], c: RGB) {

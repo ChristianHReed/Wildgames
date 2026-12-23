@@ -8,34 +8,50 @@
  * any hat goes with any hair. Head space: y up from the neck joint, facing −z, right +x (metres, before the cozy
  * style's bigger head).
  */
-import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, ring, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
+import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
 import { chestBack } from "./clothes";
-import { EYES, HAIR_COLOURS, LIPS, SKINS, bodyOf, wearOf, type Body, type HatKind, type Look, type Weather } from "./looks";
+import { HEAD } from "./style";
+import { EYES, HAIR_COLOURS, LIPS, SKINS, beardDye, bodyOf, faceOf, wearOf, type Body, type HatKind, type Look, type Weather } from "./looks";
 
 const CZ = 0.005, TOP = 0.243, OIL: RGB = hx("#edb826"), OIL_D: RGB = hx("#c9941a");
 type Row = [y: number, w: number, f: number, b: number];
 /** the head's rows: height, half width, how far the face and the back of the skull stand from the middle */
 const ROWS: Row[] = [
-  [0.004, 0.03, 0.074, 0.02], [0.018, 0.05, 0.091, 0.04], [0.045, 0.069, 0.098, 0.062], [0.075, 0.081, 0.1015, 0.081],
-  [0.1, 0.0885, 0.1025, 0.095], [0.122, 0.092, 0.1015, 0.104], [0.15, 0.0935, 0.105, 0.109], [0.18, 0.089, 0.1, 0.107],
+  [0.006, 0.034, 0.07, 0.022], [0.016, 0.058, 0.088, 0.044], [0.038, 0.0785, 0.0985, 0.066], [0.066, 0.0905, 0.1035, 0.084],
+  [0.094, 0.0955, 0.1035, 0.097], [0.122, 0.0965, 0.1015, 0.105], [0.15, 0.0955, 0.1035, 0.109], [0.18, 0.089, 0.099, 0.107],
   [0.207, 0.073, 0.083, 0.09], [0.229, 0.046, 0.053, 0.058], [TOP, 0, 0, 0],
 ];
-export type HeadShape = { rows: Row[] };
+/** a face shape: how wide each row from the chin up is (shares of ROWS), how square its corners are, how far the chin
+ * comes forward (m) and how much lower it sits (m), and how sharply the jaw is cut: how far its edge climbs
+ * toward the ears, and how hollow the cheeks are (0..1; 0 is a soft jaw). Eyes, nose and mouth stay where they are, and from the brow up the
+ * head hardly changes, so hats and glasses fit them all */
+type Shape = { w: number[]; square: number[]; chin?: number; drop?: number; cut?: number };
+const SHAPES: Shape[] = [ // (in the order of FACES, looks.ts)
+  { w: [], square: [] }, // round
+  { w: [0.82, 0.85, 0.89, 0.935, 0.975, 1], square: [], drop: 0.008 }, // oval
+  { w: [2.1, 1.3, 1.08, 1.02, 0.995, 1], square: [3, 3, 3, 2.8, 2.5], chin: 0.003, drop: 0.012, cut: 0.8 }, // square jaw
+  { w: [1.6, 1.05, 0.96, 0.965, 0.95, 0.985], square: [2.7, 2.7, 2.7, 2.5, 2.35], chin: 0.006, drop: 0.018, cut: 1 }, // chiselled
+  { w: [0.55, 0.66, 0.8, 0.93, 1.015, 1.025, 1.01], square: [2, 2, 2.1, 2.2], drop: 0.009 }, // heart
+  { w: [1, 0.93, 0.92, 0.92, 0.935, 0.95, 0.955, 0.965], square: [2.6, 2.6, 2.5], drop: 0.02 }, // long
+  { w: [1.3, 1.24, 1.17, 1.105, 1.055, 1.01], square: [], chin: -0.002 }, // full cheeks
+];
+export type HeadShape = { rows: Row[]; square: number[]; drop: number; cut: number };
 export function headShape(L: Look): HeadShape {
-  const f = L.sex === "f", old = L.age === "old";
-  return { rows: ROWS.map(([y, w, fr, b]) => {
-    const jaw = clamp((0.1 - y) / 0.08, 0, 1);
-    return [y, w * (f ? 0.965 - 0.09 * jaw : old ? 1 + 0.06 * jaw : 1), fr * (f ? 0.985 : 1), b * (f ? 0.98 : 1)];
+  const f = L.sex === "f", old = L.age === "old", S = SHAPES[faceOf(L)]!;
+  return { drop: S.drop ?? 0, cut: S.cut ?? 0, square: ROWS.map((_, i) => S.square[i] ?? 2.35), rows: ROWS.map(([y, w, fr, b], i) => {
+    const jaw = clamp((0.1 - y) / 0.08, 0, 1), low = clamp((0.066 - y) / 0.06, 0, 1);
+    return [y - (S.drop ?? 0) * low, w * (S.w[i] ?? 1) * (f ? 0.98 - 0.045 * jaw : old ? 1 + 0.035 * jaw : 1), (Math.max(fr, lerp(fr, 0.099 - 0.004 * low, low > 0 ? S.cut ?? 0 : 0)) + (S.chin ?? 0) * low) * (f ? 0.985 : 1), b * (f ? 0.98 : 1)];
   }) };
 }
-const rowAt = (H: HeadShape, y: number): [number, number, number] => {
-  const R = H.rows; if (y <= R[0]![0]) return [R[0]![1], R[0]![2], R[0]![3]];
-  for (let i = 1; i < R.length; i++) if (y <= R[i]![0]) { const a = R[i - 1]!, b = R[i]!, t = (y - a[0]) / (b[0] - a[0]); return [lerp(a[1], b[1], t), lerp(a[2], b[2], t), lerp(a[3], b[3], t)]; }
-  return [0, 0, 0];
+/** half width, front, back and the front's squareness at a height */
+const rowAt = (H: HeadShape, y: number): [number, number, number, number] => {
+  const R = H.rows, q = H.square; if (y <= R[0]![0]) return [R[0]![1], R[0]![2], R[0]![3], q[0]!];
+  for (let i = 1; i < R.length; i++) if (y <= R[i]![0]) { const a = R[i - 1]!, b = R[i]!, t = (y - a[0]) / (b[0] - a[0]); return [lerp(a[1], b[1], t), lerp(a[2], b[2], t), lerp(a[3], b[3], t), lerp(q[i - 1]!, q[i]!, t)]; }
+  return [0, 0, 0, 2.35];
 };
 /** a point of the head's surface, `out` metres proud of it */
 export function headAt(H: HeadShape, a: number, y: number, out = 0): V3 {
-  const [w, f, b] = rowAt(H, y), [x, z] = oval(a, w, f, b, Math.cos(a) > 0 ? 2.35 : 2.1);
+  const [w, f, b, q] = rowAt(H, y), [x, z] = oval(a, w, f, b, Math.cos(a) > 0 ? q : 2.1);
   if (!out) return [x, y, CZ + z];
   const n = norm([x / 0.0086, (y - 0.12) / 0.0145 + 1e-6, z / 0.0112]);
   return [x + n[0] * out, y + n[1] * out, CZ + z + n[2] * out];
@@ -49,84 +65,93 @@ const faceZ = (H: HeadShape, x: number, y: number) => {
 
 // ───────────────────────── the face ─────────────────────────
 const SIDES = 18;
+/** the eyes: how far from the middle, how high, and their half width and height */
+const EX = 0.0375, EY = 0.1115, ERX = 0.0158, ERY = 0.0208;
 function face(L: Look, H: HeadShape): Low {
   const skin = SKINS[L.skin]!.rgb, hair = HAIR_COLOURS[L.hairColour]!.rgb, old = L.age === "old";
-  const m = loft(H.rows.slice(0, -1).map(([y]) => Array.from({ length: SIDES }, (_, i) => headAt(H, (i / SIDES) * Math.PI * 2, y))).concat([Array.from({ length: SIDES }, () => [0, TOP, CZ] as V3)]), skin);
+  const turn = (at: (a: number) => V3) => Array.from({ length: SIDES }, (_, i) => at((i / SIDES) * Math.PI * 2)), rows = H.rows.slice(0, -1);
+  // a cut jaw: its edge climbs from the chin to under the ears, and the underside goes in and up to the neck, so the edge is crisp
+  const edge = (a: number) => { const t = clamp((deg(a) - 8) / 92, 0, 1); return rows[0]![0] + 0.004 + H.cut * 0.042 * Math.pow(t, 1.25); }, cheek = rows[4]![0];
+  const low = H.cut ? [turn((a) => { const p = headAt(H, a, edge(a)); return [p[0] * 0.45, p[1] + 0.03, CZ + 0.008 + (p[2] - CZ) * 0.45]; }), ...[0, 0.36, 0.7].map((t) => turn((a) => headAt(H, a, lerp(edge(a), cheek, t))))] : rows.slice(0, 4).map(([y]) => turn((a) => headAt(H, a, y)));
+  const m = loft([...low, ...rows.slice(4).map(([y]) => turn((a) => headAt(H, a, y)))].concat([Array.from({ length: SIDES }, () => [0, TOP, CZ] as V3)]), skin);
   // stubble: the jaw and lip shaded
   if (L.beard === 1) {
-    const stub = mix(skin, hair, 0.38);
+    const stub = mix(skin, HAIR_COLOURS[beardDye(L)]!.rgb, 0.26);
     m.slice((p) => p[1] - 0.05 - 0.55 * p[0], (p) => p[1] - 0.05 + 0.55 * p[0]);
     m.colour((c) => (c[2] < 0.02 && c[1] < 0.05 + 0.55 * Math.abs(c[0]) ? stub : null));
     m.front([[-0.03, 0.079], [0.03, 0.079], [0.024, 0.089], [-0.024, 0.089]], stub);
   }
-  // the eyes: tall dark ovals, the iris glowing in their lower half, a white glint (the cozy-game look)
-  const iris = EYES[L.eyes]!.rgb, dark: RGB = mix(iris, [0.07, 0.05, 0.05], 0.8);
-  const brow = L.hairColour === 6 || L.hairColour === 7 ? shade(hair, 0.85) : shade(hair, 0.68);
+  // the eyes: big, low and wide apart. A dark oval, the iris lighter toward its foot, a pupil, a large glint and a small one
+  const iris = EYES[L.eyes]!.rgb, dark: RGB = mix(iris, [0.08, 0.05, 0.05], 0.82), lid: RGB = mix(shade(skin, 0.4), [0.1, 0.06, 0.06], 0.6);
+  const brow = L.hairColour === 6 || L.hairColour === 7 ? shade(hair, 0.85) : shade(hair, 0.72), rose = (t: number) => mix(skin, L.skin === 5 || L.skin === 8 || L.skin === 9 ? hx("#b8433a") : hx("#ee6f66"), t);
   for (const s of [-1, 1]) {
-    const ex = s * 0.035, ey = 0.12;
-    if (L.blush) m.front(round(s * 0.056, 0.092, 0.013, 0.0085), mix(skin, hx("#e9736b"), 0.42));
-    m.front(round(ex, ey, 0.0135, 0.018, 10), dark);
-    m.front(round(ex, ey - 0.0055, 0.0098, 0.0105, 8), mix(iris, dark, 0.18));
-    m.front(round(ex, ey - 0.0005, 0.0062, 0.008, 6), [0.06, 0.05, 0.05]);
-    m.front(round(ex + 0.005, ey + 0.0075, 0.0044, 0.0048, 6), [0.98, 0.98, 0.96]);
-    if (L.lashes ?? L.sex === "f") m.line([[ex - s * 0.013, ey + 0.0125], [ex - s * 0.004, ey + 0.0195], [ex + s * 0.008, ey + 0.0185], [ex + s * 0.0205, ey + 0.021]], (t) => 0.0035 + 0.003 * t * (1.4 - t), [0.09, 0.07, 0.07]);
-    const by = ey + 0.0345; // brows
-    if (L.brows === 0) m.line([[ex - s * 0.013, by], [ex + s * 0.003, by + 0.004], [ex + s * 0.017, by - 0.001]], (t) => 0.0042 - 0.002 * t, brow);
-    else if (L.brows === 1) m.line([[ex - s * 0.015, by - 0.001], [ex + s * 0.003, by + 0.003], [ex + s * 0.018, by - 0.002]], (t) => 0.0085 - 0.0035 * t, brow);
-    if (old) { // crow's feet
-      m.line([[s * 0.06, 0.126], [s * 0.07, 0.13]], 0.0025, shade(skin, 0.82)); m.line([[s * 0.06, 0.117], [s * 0.071, 0.115]], 0.0025, shade(skin, 0.82));
-    }
+    const ex = s * EX, ey = EY;
+    if (L.blush) { m.front(round(s * 0.059, 0.082, 0.0165, 0.0115, 12), rose(0.18)); m.front(round(s * 0.0595, 0.082, 0.0115, 0.0078, 10), rose(0.29)); }
+    m.front(round(ex, ey, ERX, ERY, 14), dark);
+    m.front(round(ex, ey - 0.0035, ERX * 0.8, ERY * 0.76, 12), mix(iris, dark, 0.35));
+    m.front(round(ex, ey - 0.0095, ERX * 0.56, ERY * 0.4, 10), mix(iris, [1, 1, 0.95], 0.18));
+    m.front(round(ex, ey + 0.0005, ERX * 0.42, ERY * 0.42, 10), [0.07, 0.05, 0.06]);
+    m.front(round(ex + 0.0052, ey + 0.0085, 0.0052, 0.0058, 9), [1, 1, 0.98]);
+    m.front(round(ex - 0.0056, ey - 0.0085, 0.0026, 0.0029, 7), [0.95, 0.96, 0.97]);
+    // the upper lid follows the eye; long lashes thicken it outward and end in a flick up
+    const lash = L.lashes ?? L.sex === "f", rim = (g: number, o = 1): V2 => [ex + s * ERX * o * Math.sin(rad(g)), ey + ERY * o * Math.cos(rad(g))];
+    if (lash) { m.line([rim(-62), rim(-30), rim(2), rim(32), rim(60, 1.04), [ex + s * (ERX + 0.0068), ey + 0.0155]], (t) => 0.0024 + 0.0046 * Math.sin(Math.PI * Math.pow(t, 1.5)), lid); }
+    else m.line([rim(-60), rim(-28), rim(4), rim(36), rim(66)], (t) => 0.0018 + 0.0018 * Math.sin(Math.PI * t), lid);
+    const by = ey + ERY + 0.0165; // brows: a gentle arch, higher over the middle of the eye
+    if (L.brows === 0) m.line([[ex - s * 0.0155, by - 0.001], [ex - s * 0.004, by + 0.0035], [ex + s * 0.009, by + 0.003], [ex + s * 0.0185, by - 0.0035]], (t) => 0.0042 - 0.0024 * t, brow);
+    else if (L.brows === 1) m.line([[ex - s * 0.017, by - 0.001], [ex - s * 0.005, by + 0.0035], [ex + s * 0.009, by + 0.0035], [ex + s * 0.02, by - 0.0035]], (t) => 0.0062 + 0.0024 * Math.sin(Math.PI * Math.min(1, t + 0.2)) - 0.0035 * t, brow);
+    if (old) for (const [y0, y1] of [[0.118, 0.1225], [0.1085, 0.1065]] as const) m.line([[s * 0.062, y0], [s * 0.071, y1]], 0.0022, shade(skin, 0.86)); // crow's feet
   }
-  if (old) m.line([[-0.026, 0.176], [0, 0.178], [0.026, 0.176]], 0.0028, shade(skin, 0.86));
-  // the mouth: a little smile
-  const lip = LIPS[L.lips]!.rgb ?? mix(skin, hx("#8f3f36"), 0.6);
-  m.line([[-0.025, 0.0745], [-0.014, 0.067], [0, 0.0645], [0.014, 0.067], [0.025, 0.0745]], (t) => (L.lips ? 0.0045 : 0.003) + (L.lips ? 0.006 : 0.003) * Math.sin(Math.PI * t), lip);
+  if (old) m.line([[-0.024, 0.169], [0, 0.171], [0.024, 0.169]], 0.0024, shade(skin, 0.88));
+  // the mouth: a small smile, its corners tucked up
+  const lip = LIPS[L.lips]!.rgb ?? mix(skin, hx("#8a332c"), 0.62), my = 0.059;
+  if (L.lips) m.line([[-0.0195, my + 0.0075], [-0.011, my + 0.0015], [0, my], [0.011, my + 0.0015], [0.0195, my + 0.0075]], (t) => 0.0028 + 0.0066 * Math.sin(Math.PI * t), lip);
+  else m.line([[-0.0215, my + 0.009], [-0.0165, my + 0.0045], [-0.0085, my + 0.001], [0, my], [0.0085, my + 0.001], [0.0165, my + 0.0045], [0.0215, my + 0.009]], (t) => 0.0026 + 0.0018 * Math.sin(Math.PI * t), lip);
+  // warmth where the blood is near: the cheeks; and shade under the chin
+  m.wash((p) => { const x = Math.abs(p[0]), hollow = H.cut && p[2] < 0.03 ? H.cut * 0.1 * Math.exp(-sq((x - 0.082) / 0.02) - sq((p[1] - 0.056) / 0.02)) : 0, c = 0.5 * Math.exp(-sq((Math.abs(p[0]) - 0.06) / 0.03) - sq((p[1] - 0.076) / 0.03)) * (p[2] < 0 ? 1 : 0), u = 1 - 0.14 * clamp((0.03 - H.drop - p[1]) / 0.03, 0, 1) - hollow - (H.cut && p[1] < edge(Math.atan2(p[0], CZ - p[2])) - 0.002 + (Math.hypot(p[0], p[2] - CZ) < 0.06 ? 0.02 : 0) ? 0.1 : 0); return [u, u * (1 - 0.1 * c), u * (1 - 0.13 * c)]; });
 
   // what stands proud: brows, nose, ears
-  if (L.brows >= 2) for (const s of [-1, 1]) {
+  if (L.brows >= 2 && L.brows < 4) for (const s of [-1, 1]) {
     const z = (x: number, y: number) => faceZ(H, x, y) - 0.002;
-    const p: V2[] = [[0.017, 0.1535], [0.032, 0.158], [0.046, 0.157], [0.056, 0.1505]];
-    m.add(tube(p.map(([x, y]) => [s * x, y, z(s * x, y)]), L.brows === 3 ? [0.0065, 0.009, 0.0085, 0.003] : [0.004, 0.0062, 0.0058, 0.0025], brow, 6));
+    const p: V2[] = [[0.018, 0.1475], [0.031, 0.1535], [0.046, 0.153], [0.0585, 0.145]];
+    m.add(tube(p.map(([x, y]) => [s * x, y, z(s * x, y)]), L.brows === 3 ? [0.0062, 0.0088, 0.0082, 0.003] : [0.0038, 0.006, 0.0056, 0.0022], brow, 6));
   }
   m.add(nose(L, H, skin));
   const ear = shade(skin, 0.97);
-  for (const s of [-1, 1]) {
-    const e = ball([0, 0, 0], 0.0095, 0.0225, 0.0155, ear, 8, 5).lean(-s * 0.18, 0, 0).shift(s * 0.0925 * (L.sex === "f" ? 0.965 : 1), 0.116, 0.014);
-    const c: V3 = [s * 0.1, 0.117, 0.01];
-    e.dot(c, [s, 0, -0.35], 0.007, shade(skin, 0.8), 6);
+  if (![4, 5, 16, 17].includes(L.hair)) for (const s of [-1, 1]) { // (long loose hair lies over them)
+    const e = ball([0, 0, 0], 0.0105, 0.0235, 0.0165, ear, 8, 5).lean(-s * 0.18, 0, 0).shift(s * rowAt(H, 0.108)[0], 0.108, 0.014);
+    const c: V3 = [s * (rowAt(H, 0.108)[0] + 0.0085), 0.109, 0.01];
+    e.dot(c, [s, 0, -0.35], 0.0075, mix(shade(skin, 0.82), hx("#c0564a"), 0.12), 8);
     m.add(e);
   }
-  // the neck runs up into the head
-  const B = bodyOf(L), nk = B.neck / 1.2;
-  m.add(loft([ring(12, -0.05, nk * 1.02, nk, nk), ring(12, -0.01, nk * 0.96, nk * 0.94, nk * 0.98), ring(12, 0.045, nk * 0.96, nk * 0.9, nk)].map((r) => r.map((p) => [p[0], p[1], p[2] + 0.008] as V3)), shade(skin, 0.95)));
   return m;
 }
 /** the nose: a bridge from between the eyes down to a tip, with two wings */
 function nose(L: Look, H: HeadShape, skin: RGB): Low {
   const m = new Low(), S = [ // bridge top, bridge width, tip height, how far it stands out, wing width, underside
-    { top: 0.112, bw: 0.005, tip: 0.1005, out: 0.012, w: 0.0095, base: 0.092 }, // button
-    { top: 0.118, bw: 0.006, tip: 0.1, out: 0.017, w: 0.0135, base: 0.089 }, // round
-    { top: 0.13, bw: 0.0085, tip: 0.099, out: 0.024, w: 0.0185, base: 0.086 }, // big
-    { top: 0.136, bw: 0.006, tip: 0.095, out: 0.022, w: 0.0115, base: 0.086 }, // long
-    { top: 0.13, bw: 0.0055, tip: 0.104, out: 0.021, w: 0.01, base: 0.09 }, // upturned
-  ][L.nose] ?? { top: 0.118, bw: 0.006, tip: 0.1, out: 0.017, w: 0.0135, base: 0.089 };
+    { top: 0.103, bw: 0.004, tip: 0.0905, out: 0.011, w: 0.0095, base: 0.081 }, // button
+    { top: 0.11, bw: 0.005, tip: 0.0905, out: 0.0155, w: 0.0135, base: 0.0785 }, // round
+    { top: 0.12, bw: 0.0075, tip: 0.0905, out: 0.0215, w: 0.0185, base: 0.0765 }, // big
+    { top: 0.126, bw: 0.0055, tip: 0.0865, out: 0.0205, w: 0.0115, base: 0.0765 }, // long
+    { top: 0.119, bw: 0.005, tip: 0.0945, out: 0.0185, w: 0.0105, base: 0.0805 }, // upturned
+  ][L.nose] ?? { top: 0.11, bw: 0.005, tip: 0.0905, out: 0.0155, w: 0.0135, base: 0.0785 };
   const z = (x: number, y: number, o: number): V3 => [x, y, faceZ(H, x, y) - o];
   const r = (y: number, w: number, o: number): V3[] => [z(-w, y, -0.004), z(-w * 0.8, y, o * 0.45), z(-w * 0.32, y, o), z(w * 0.32, y, o), z(w * 0.8, y, o * 0.45), z(w, y, -0.004)];
-  m.add(loft([r(S.top, S.bw, 0.0015), r(lerp(S.top, S.tip, 0.6), lerp(S.bw, S.w, 0.55), S.out * 0.62), r(S.tip, S.w, S.out), r(lerp(S.tip, S.base, 0.6), S.w * 0.95, S.out * 0.82), r(S.base, S.w * 0.6, S.out * 0.25)], skin));
+  m.add(loft([r(S.top, S.bw, 0.0015), r(lerp(S.top, S.tip, 0.6), lerp(S.bw, S.w, 0.55), S.out * 0.62), r(S.tip, S.w, S.out), r(lerp(S.tip, S.base, 0.6), S.w * 0.95, S.out * 0.82), r(S.base, S.w * 0.6, S.out * 0.25)], skin).wash((p) => { const t = clamp((S.top - p[1]) / (S.top - S.tip), 0, 1); return [1, 1 - 0.045 * t, 1 - 0.06 * t]; })); // (a little rosy at the tip)
   return m;
 }
 
 // ───────────────────────── hair ─────────────────────────
 /** a hairline: the hair's lower edge by angle from the front (degrees, both sides alike) */
 type Line = [number, number][];
-const SHORT: Line = [[0, 0.194], [38, 0.19], [52, 0.176], [64, 0.148], [72, 0.112], [80, 0.112], [86, 0.146], [104, 0.146], [114, 0.104], [130, 0.066], [180, 0.05]];
+const SHORT: Line = [[0, 0.192], [30, 0.19], [45, 0.181], [57, 0.158], [66, 0.118], [76, 0.112], [85, 0.142], [98, 0.147], [110, 0.112], [126, 0.068], [142, 0.052], [180, 0.046]];
 const HIGH: Line = [[0, 0.198], [40, 0.194], [56, 0.178], [68, 0.16], [80, 0.152], [104, 0.15], [120, 0.128], [180, 0.112]];
 const deg = (a: number) => { const d = Math.abs(((a * 180) / Math.PI) % 360); return d > 180 ? 360 - d : d; };
-/** columns of the hair: every 15°, closer where a face opening needs a clean edge */
-const COLS = Array.from({ length: 24 }, (_, i) => rad(i * 15));
+/** columns of the hair, closer together where the hairline turns: round the ears, or at the edge of a face opening */
+const COLS = [0, 15, 30, 45, 57, 66, 76, 85, 98, 110, 126, 142, 161, 180].flatMap((d) => (d === 0 || d === 180 ? [d] : [d, 360 - d])).sort((a, b) => a - b).map(rad);
 const OPEN = [0, 15, 30, 42, 50, 57, 66, 80, 95, 112, 130, 146, 163, 180].flatMap((d) => (d === 0 || d === 180 ? [d] : [d, 360 - d])).sort((a, b) => a - b).map(rad);
 
-type Cap = { cols?: number[]; line: Line | ((a: number) => number); out: (a: number, y: number, t: number, i: number, j: number) => number; k: RGB | ((row: number, col: number) => RGB); rows?: number; edge?: number; hang?: (a: number, y: number) => V3; pow?: number };
+type Cap = { cols?: number[]; line: Line | ((a: number) => number); out: (a: number, y: number, t: number, i: number, j: number) => number; k: RGB | ((row: number, col: number) => RGB); rows?: number; edge?: number; hang?: (a: number, y: number, i: number) => V3; pow?: number };
 /** how a hat presses the hair: out at a height becomes at most so much under the band */
 type Press = (y: number) => number;
 /** hair grown from the scalp: from the crown down to the hairline, following the head; below the ears it can `hang` */
@@ -139,7 +164,7 @@ function capOf(H: HeadShape, c: Cap, press: Press | null): Low {
       const t = j / R, y = TOP - (TOP - y1) * Math.pow(t, c.pow ?? 1.9);
       let d = c.out(a, y, t, i, j) * (j === R ? c.edge ?? 0.55 : 1); if (j === 0) d = c.out(0, y, 0, 0, 0) * 0.7;
       if (press) d = Math.min(d, press(y));
-      if (c.hang && y < 0.125) { const p = c.hang(a, y); o.push(p); const k = 0.012 / Math.max(0.03, Math.hypot(p[0], p[2])); n.push([p[0] * (1 - k), p[1], p[2] * (1 - k)]); }
+      if (c.hang && y < 0.125) { const p = c.hang(a, y, i); o.push(p); const k = 0.012 / Math.max(0.03, Math.hypot(p[0], p[2])); n.push([p[0] * (1 - k), p[1], p[2] * (1 - k)]); }
       else { o.push(headAt(H, a, y, d)); n.push(headAt(H, a, y, -0.005)); }
     }
     outer.push(o); inner.push(n);
@@ -153,18 +178,37 @@ const wobble = (i: number, j: number) => { const x = Math.sin(i * 12.9898 + j * 
 const bulky = (L: Look) => { const t = wearOf(L).top.kind; return t === "peacoat" || t === "jumper"; };
 function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
   const m = new Low(), k = HAIR_COLOURS[L.hairColour]!.rgb, d = shade(k, 0.8), st = L.hair, press = hat?.press ?? null, bare = !hat || hat.open;
-  const cap = (c: Omit<Cap, "k"> & { k?: Cap["k"] }) => m.add(capOf(H, { k, ...c }, press));
-  /** clumps: every other column a shade darker, for the look of locks */
-  const locks: Cap["k"] = (_r, c) => (c % 3 === 1 ? d : k);
+  /** the scalp's hair; `comb`: how much darker the furrows between its clumps are painted (soft streaks from the crown down) */
+  const cap = (c: Omit<Cap, "k"> & { k?: Cap["k"]; comb?: number }) => {
+    const cols = c.cols ?? COLS, q = c.comb ?? 0.13;
+    m.add(capOf(H, { k, ...c }, press).wash((p) => {
+      const a = Math.atan2(p[0], CZ - p[2]); let best = 9, at = 0; for (let i = 0; i < cols.length; i++) { const g = Math.abs(cols[i]! - a) % (2 * Math.PI), e = Math.min(g, 2 * Math.PI - g); if (e < best) { best = e; at = i; } }
+      return at & 1 ? 1.02 : 1 - q * clamp((0.236 - p[1]) / 0.03, 0, 1);
+    }));
+  };
+  /** the hair falls in clumps: every other column stands out, more toward the ends */
+  const ridge = (i: number, t: number, deep = 0.003) => (i & 1 ? deep : -deep) * clamp(t * 1.8, 0, 1);
+  /** one lock of hair lying on the head: from (angle, height) to (angle, height), `w` wide and tapering to a point, its
+   * middle lifted by `up`; `o` is how far out it lies */
+  const lock = (a0: number, y0: number, a1: number, y1: number, w: number, o = 0.014, up = 0.006, c: RGB = k) => {
+    const n = 4, P = Array.from({ length: n + 1 }, (_, i) => { const t = i / n, a = rad(lerp(a0, a1, t * t * 0.45 + t * 0.55)), y = lerp(y0, y1, t); return headAt(H, a, y, Math.min(press?.(y) ?? 1, o + up * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.1)) - 0.004 * t)); });
+    const R = [0.5, 0.92, 1, 0.72, 0.1];
+    m.add(loft(P.map((p, i) => {
+      const q = norm(sub(P[Math.min(n, i + 1)]!, P[Math.max(0, i - 1)]!)), u = norm([p[0], (p[1] - 0.11) * 0.8, p[2] - CZ]), v: V3 = norm([q[1] * u[2] - q[2] * u[1], q[2] * u[0] - q[0] * u[2], q[0] * u[1] - q[1] * u[0]]), W = w * R[i]!, h = 0.0075 * R[i]!;
+      return ([[-1, -0.35], [-0.55, 0.7], [0.55, 0.7], [1, -0.35]] as const).map(([x, e]) => [p[0] + v[0] * x * W + u[0] * e * h, p[1] + v[1] * x * W + u[1] * e * h, p[2] + v[2] * x * W + u[2] * e * h] as V3);
+    }), c));
+  };
+  /** a fringe of locks: each [from angle, from height, to angle, to height, width] */
+  const fringe = (l: [number, number, number, number, number][], o = 0.014, up = 0.007) => { if (bare) l.forEach(([a0, y0, a1, y1, w], i) => lock(a0, y0, a1, y1, w, o + i * 0.0015, up, i & 1 ? mix(k, d, 0.2) : k)); };
   // how far the back of the neck and shoulders reach at a height, so long hair lies outside the clothes
   const B = bodyOf(L), bulk = w.oilskin ? 0.022 : bulky(L) ? 0.038 : 0.01;
   // (and further out the lower it hangs, the more so on a rounded back: the head turns against the shoulders)
-  const clear = (y: number) => (y > 0.03 ? 0 : 0.014 * B.stoop + (chestBack(B, y * 1.2 + 0.46) * 1.06 + 0.035 + bulk + 0.014) / 1.2 - y * (0.1 + 0.3 * B.stoop));
+  const clear = (y: number) => (y > 0.03 ? 0 : 0.014 * B.stoop + (chestBack(B, y * HEAD + B.headY) * 1.06 + 0.035 + bulk + 0.014 - 0.035 - B.headZ) / HEAD - y * (0.1 + 0.3 * B.stoop));
   /** hair falling straight from the widest part of the head; `flare` widens it, `under` turns the ends in */
-  const fall = (bottom: number, out: number, flare = 0, under = 0.16, wave = 0) => (a: number, y: number): V3 => {
-    const p = headAt(H, a, 0.125, out), e = clamp((bottom + 0.035 - y) / 0.035, 0, 1), s = 1 + flare * clamp((0.12 - y) / 0.2, 0, 1) - under * e + wave * Math.sin(y * 75 + deg(a) * 0.04);
+  const fall = (bottom: number, out: number, flare = 0, under = 0.16, wave = 0) => (a: number, y: number, i = -1): V3 => {
+    const p = headAt(H, a, 0.125, out + (i < 0 ? 0 : ridge(i, 1))), e = clamp((bottom + 0.035 - y) / 0.035, 0, 1), s = 1 + flare * clamp((0.12 - y) / 0.2, 0, 1) - under * e + wave * Math.sin(y * 75 + deg(a) * 0.04);
     let x = p[0] * s, z = CZ + (p[2] - CZ) * s;
-    if (deg(a) > 95) { const c = clear(y) * (0.8 + 0.2 * clamp((deg(a) - 95) / 45, 0, 1)); if (z < c) z = c; if (y < 0) x *= 1 - 0.1 * clamp(-y / 0.1, 0, 1); }
+    if (deg(a) > 95) { const c = clear(y) * (0.8 + 0.2 * clamp((deg(a) - 95) / 45, 0, 1)); if (z < c + (i & 1 ? 0.004 : 0)) z = c + (i > 0 && i & 1 ? 0.004 : 0); if (y < 0) x *= 1 - 0.1 * clamp(-y / 0.1, 0, 1); }
     return [x, y, z];
   };
   /** the lower edge of open hair: a fringe over the face, the sides down to `side`, the back to `back` */
@@ -181,74 +225,83 @@ function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
         o.push(col.map((y, j) => headAt(H, a, y, Math.min(press?.(y) ?? 1, j === 1 ? 0.012 : 0.005)))); n.push(col.map((y) => headAt(H, a, y, -0.004))); }
       m.add(sheet(o, n, k, false, () => true)); break;
     }
-    case 1: cap({ line: SHORT, out: () => 0.0085 }); break; // cropped
-    case 8: cap({ line: HIGH, out: () => 0.0035, k: mix(k, SKINS[L.skin]!.rgb, 0.25) }); break; // buzz cut
+    case 1: cap({ line: SHORT, out: (a, _y, t, i) => 0.0095 + ridge(i, t, 0.0015) }); fringe([[-52, 0.214, -30, 0.18, 0.017], [-30, 0.22, -8, 0.179, 0.018], [-6, 0.222, 14, 0.18, 0.018], [18, 0.22, 36, 0.179, 0.018], [38, 0.212, 54, 0.168, 0.016]], 0.008, 0.005); break; // cropped
+    case 8: cap({ line: HIGH, comb: 0, out: () => 0.0035, k: mix(k, SKINS[L.skin]!.rgb, 0.25) }); break; // buzz cut
     case 2: cap({ line: SHORT, out: (a, y) => 0.008 + 0.012 * clamp((y - 0.15) / 0.06, 0, 1) }); quiff(0.014); break; // swept
     case 9: // side parting: combed over from a dark line on the left
-      cap({ line: SHORT, out: (a, y) => 0.009 + clamp((y - 0.14) / 0.08, 0, 1) * (Math.sin(a) > -0.35 ? 0.014 : 0.003), k: (r, c) => ((c === 21 || c === 22) && r > 0 && r < 5 ? d : k) });
+      cap({ line: SHORT, out: (a, y) => 0.009 + clamp((y - 0.14) / 0.08, 0, 1) * (Math.sin(a) > -0.35 ? 0.014 : 0.003) });
       if (bare) for (let i = 0; i < 4; i++) m.add(tube([[-0.034 + i * 0.008, 0.222 - i * 0.004, -0.05 + i * 0.012], [0.004 + i * 0.01, 0.226 - i * 0.003, -0.083 + i * 0.01], [0.05 + i * 0.004, 0.2, -0.078 + i * 0.012], [0.079, 0.172, -0.045 + i * 0.013]], [0.007, 0.016, 0.0145, 0.004], i & 1 ? d : k, 6));
       break;
     case 10: // afro
-      cap({ cols: COLS, rows: 7, line: [[0, 0.19], [40, 0.186], [58, 0.155], [70, 0.105], [90, 0.078], [120, 0.06], [180, 0.045]], out: (a, y, t, i, j) => (0.05 + 0.007 * wobble(i, j)) * lerp(0.92, 1, Math.min(1, t * 2)) , edge: 0.72 }); break;
+      cap({ cols: COLS, comb: 0, rows: 7, line: [[0, 0.19], [40, 0.186], [58, 0.155], [70, 0.105], [90, 0.078], [120, 0.06], [180, 0.045]], out: (a, y, t, i, j) => (0.05 + 0.007 * wobble(i, j)) * lerp(0.92, 1, Math.min(1, t * 2)) , edge: 0.72 }); break;
     case 3: { // curly
-      cap({ line: SHORT, out: (_a, _y, _t, i, j) => 0.013 + 0.006 * wobble(i, j) });
-      const curl: [number, number][] = [[-36, 0.2], [-12, 0.21], [14, 0.207], [38, 0.198], [-66, 0.172], [68, 0.17], [-100, 0.172], [100, 0.175], [-135, 0.15], [135, 0.152], [180, 0.14], [-155, 0.095], [155, 0.095], [180, 0.19], [-60, 0.215], [62, 0.215], [-120, 0.21], [120, 0.21], [0, 0.236]];
-      curl.forEach(([g, y], i) => { if (press && y > 0.155) return; const p = headAt(H, rad(g), y, 0.012); m.add(ball(p, 0.021, 0.018, 0.021, i % 3 ? k : d, 6, 4)); });
+      cap({ line: SHORT, comb: 0, out: (_a, _y, _t, i, j) => 0.018 + 0.008 * wobble(i, j) });
+      const curl: [number, number][] = [[-36, 0.2], [-12, 0.21], [14, 0.207], [38, 0.198], [-66, 0.172], [68, 0.17], [-100, 0.172], [100, 0.175], [-135, 0.15], [135, 0.152], [180, 0.14], [-155, 0.095], [155, 0.095], [180, 0.19], [-60, 0.215], [62, 0.215], [-120, 0.21], [120, 0.21], [-165, 0.12], [150, 0.19], [-150, 0.17]];
+      curl.forEach(([g, y], i) => { if (press && y > 0.155) return; const p = headAt(H, rad(g), y, 0.0085); m.add(ball(p, 0.0295, 0.026, 0.0295, i % 3 ? k : mix(k, d, 0.5), 7, 4)); });
       break;
     }
     case 14: // pixie
-      cap({ line: [[0, 0.176], [30, 0.17], [48, 0.156], [60, 0.142], [70, 0.098], [82, 0.104], [92, 0.13], [108, 0.12], [128, 0.055], [180, 0.04]], out: (a, y, t) => 0.012 + 0.007 * Math.sin(Math.PI * t), k: locks }); break;
-    case 4: cap({ cols: OPEN, rows: 8, line: open(0.172, 0.022, 0.012), out: () => 0.0145, hang: fall(0.015, 0.0145, 0.1, 0.12), k: locks }); break; // bob
-    case 5: cap({ cols: OPEN, rows: 9, line: open(0.19, 0.0, -0.13), out: () => 0.013, hang: fall(-0.13, 0.013, 0.08, 0.05), k: locks }); break; // long
-    case 16: cap({ cols: OPEN, rows: 12, line: open(0.19, -0.008, -0.12), out: (_a, y) => 0.015 + 0.004 * Math.sin(y * 75), hang: fall(-0.12, 0.016, 0.22, 0.1, 0.045), k: locks }); break; // long and wavy
+      cap({ line: [[0, 0.19], [30, 0.186], [45, 0.172], [57, 0.148], [66, 0.1], [76, 0.094], [85, 0.124], [98, 0.13], [110, 0.1], [126, 0.05], [180, 0.034]], out: (a, y, t, i) => 0.012 + 0.007 * Math.sin(Math.PI * t) + ridge(i, t) });
+      fringe([[-34, 0.226, -56, 0.142, 0.017], [-34, 0.232, -30, 0.166, 0.02], [-30, 0.236, -4, 0.157, 0.0225], [-26, 0.238, 20, 0.155, 0.0235], [-18, 0.238, 42, 0.15, 0.022], [0, 0.234, 60, 0.128, 0.019]]); break;
+    case 4: cap({ cols: OPEN, rows: 8, line: open(0.18, 0.022, 0.012), out: (a, _y, t, i) => 0.0145 + ridge(i, t, 0.0035), hang: fall(0.015, 0.0145, 0.12, 0.14) });
+      fringe([[-46, 0.216, -52, 0.135, 0.0165], [-34, 0.224, -36, 0.153, 0.0175], [-18, 0.23, -19, 0.156, 0.0185], [0, 0.232, 0, 0.158, 0.019], [18, 0.23, 19, 0.156, 0.0185], [34, 0.224, 36, 0.153, 0.0175], [46, 0.216, 52, 0.135, 0.0165]], 0.0155, 0.003); break; // bob
+    case 5: cap({ cols: OPEN, rows: 9, line: open(0.193, 0.0, -0.13), out: (a, _y, t, i) => 0.013 + ridge(i, t, 0.0035), hang: fall(-0.13, 0.013, 0.1, 0.07) });
+      fringe([[14, 0.229, 58, 0.128, 0.023], [6, 0.231, 34, 0.164, 0.022], [-24, 0.229, -60, 0.122, 0.024], [-8, 0.232, -42, 0.154, 0.025]]); break; // long
+    case 16: cap({ cols: OPEN, rows: 12, line: open(0.19, -0.008, -0.12), out: (a, y, t, i) => 0.015 + 0.004 * Math.sin(y * 75) + ridge(i, t, 0.003), hang: fall(-0.12, 0.016, 0.22, 0.1, 0.045) });
+      fringe([[-14, 0.229, -58, 0.126, 0.023], [-4, 0.231, -34, 0.164, 0.022], [24, 0.229, 60, 0.12, 0.024], [8, 0.232, 42, 0.154, 0.025]]); break; // long and wavy
     case 17: { // shoulder curls
       cap({ cols: OPEN, rows: 8, line: open(0.188, 0.02, 0.0), out: () => 0.014, hang: fall(0.0, 0.016, 0.22, 0) });
-      for (const s of [-1, 1]) for (const [g, y, r] of [[62, 0.05, 0.021], [70, 0.012, 0.023], [92, 0.07, 0.023], [98, 0.018, 0.026], [128, 0.05, 0.025], [140, 0.002, 0.027], [166, 0.045, 0.024], [170, -0.006, 0.026]] as const) { const p = fall(0, 0.018, 0.22, 0)(rad(s * g), y); m.add(ball(p, r, r * 0.9, r, (g + r * 1000) % 3 > 1 ? d : k, 6, 4)); }
+      fringe([[-6, 0.23, -58, 0.13, 0.024], [4, 0.231, -34, 0.162, 0.024], [30, 0.228, 60, 0.124, 0.023], [18, 0.232, 44, 0.158, 0.023]]);
+      for (const s of [-1, 1]) for (const [g, y, r] of [[62, 0.05, 0.021], [70, 0.012, 0.023], [92, 0.07, 0.023], [98, 0.018, 0.026], [128, 0.05, 0.025], [140, 0.002, 0.027], [166, 0.045, 0.024], [170, -0.006, 0.026]] as const) { const p = fall(0, 0.018, 0.22, 0)(rad(s * g), y); m.add(ball(p, r, r * 0.9, r, (g + r * 1000) % 3 > 1 ? mix(k, d, 0.5) : k, 6, 4)); }
       break;
     }
     case 6: case 15: case 7: case 12: { // pulled back: a bun, a top knot, a ponytail, a braid
-      cap({ line: SHORT, out: () => 0.0075, k: locks });
+      cap({ line: SHORT, out: (a, _y, t, i) => 0.0085 + ridge(i, t, 0.0022) });
+      fringe([[-8, 0.236, -50, 0.176, 0.019], [-4, 0.237, -26, 0.186, 0.02], [4, 0.237, 24, 0.186, 0.02], [8, 0.236, 50, 0.176, 0.019]], 0.008, 0.004);
       if (st === 15) { if (bare) { m.add(ball([0, 0.274, 0.03], 0.034, 0.03, 0.034, k, 8, 5), tube([[0, 0.232, 0.024], [0, 0.252, 0.027]], [0.02, 0.017], d, 8)); } break; }
       const y0 = hat ? 0.09 : st === 6 ? 0.2 : 0.175, back = headAt(H, Math.PI, y0, 0)[2];
       if (st === 6) { m.add(ball([0, y0 + (hat ? 0 : 0.022), back + 0.026], 0.045, 0.041, 0.037, k, 9, 6), tube([[0, y0, back - 0.004], [0, y0 + (hat ? 0 : 0.008), back + 0.012]], [0.033, 0.035], d, 9)); break; }
       const zAt = (y: number, o: number) => Math.max(back + o, clear(y) + 0.014);
       m.add(tube([[0, y0, back - 0.006], [0, y0 - 0.004, back + 0.02]], [0.018, 0.019], hx("#b5443a"), 8));
-      if (st === 7) m.add(tube([[0, y0 - 0.002, back + 0.014], [0, y0 - 0.02, back + 0.042], [0, 0.07, zAt(0.07, 0.046)], [0, 0.0, zAt(0, 0.036)], [0, -0.075, zAt(-0.075, 0.03)]], [0.014, 0.027, 0.031, 0.027, 0.004], (_r, c) => (c % 3 ? k : d), 8));
-      else { for (let i = 0; i < 7; i++) { const y = lerp(y0 - 0.012, -0.1, i / 6); m.add(ball([(i & 1 ? 1 : -1) * 0.006, y, zAt(y, 0.03) + 0.004], 0.026 - i * 0.0014, 0.021, 0.02, i & 1 ? d : k, 7, 4)); }
+      if (st === 7) m.add(tube([[0, y0 - 0.002, back + 0.014], [0, y0 - 0.02, back + 0.042], [0, 0.07, zAt(0.07, 0.046)], [0, 0.0, zAt(0, 0.036)], [0, -0.075, zAt(-0.075, 0.03)]], [0.016, 0.033, 0.0385, 0.032, 0.004], k, 8));
+      else { for (let i = 0; i < 7; i++) { const y = lerp(y0 - 0.012, -0.1, i / 6); m.add(ball([(i & 1 ? 1 : -1) * 0.006, y, zAt(y, 0.03) + 0.004], 0.0315 - i * 0.0017, 0.0275, 0.0245, i & 1 ? mix(k, d, 0.5) : k, 7, 4)); }
         m.add(tube([[0, -0.108, zAt(-0.108, 0.03) + 0.004], [0, -0.122, zAt(-0.122, 0.03) + 0.004]], [0.0135, 0.0135], hx("#b5443a"), 7), tube([[0, -0.12, zAt(-0.12, 0.03) + 0.004], [0, -0.15, zAt(-0.15, 0.03) + 0.004]], [0.014, 0.004], k, 6)); }
       break;
     }
     case 13: // two braids, over the shoulders in front
-      cap({ line: [...SHORT.filter(([g]) => g < 70), [72, 0.1], [100, 0.085], [180, 0.05]], out: () => 0.009, k: (r, c) => (c === 0 || c === 23 ? (r < 5 ? d : k) : k) });
+      cap({ line: [...SHORT.filter(([g]) => g < 60), [66, 0.1], [100, 0.085], [180, 0.05]], out: (a, _y, t, i) => 0.009 + ridge(i, t, 0.0025) });
+      fringe([[0, 0.238, -24, 0.184, 0.02], [-3, 0.237, -52, 0.166, 0.02], [0, 0.238, 24, 0.184, 0.02], [3, 0.237, 52, 0.166, 0.02]], 0.0085, 0.004);
       for (const s of [-1, 1]) {
-        for (let i = 0; i < 6; i++) { const t = i / 5; m.add(ball([s * (0.094 + 0.012 * Math.sin(t * 2.2)), lerp(0.082, -0.05, t), 0.028 - 0.075 * t * t], 0.0215 - i * 0.001, 0.0195, 0.0205, i & 1 ? d : k, 7, 4)); }
+        for (let i = 0; i < 6; i++) { const t = i / 5; m.add(ball([s * (0.094 + 0.012 * Math.sin(t * 2.2)), lerp(0.082, -0.05, t), 0.028 - 0.075 * t * t], 0.0245 - i * 0.0012, 0.022, 0.0235, i & 1 ? mix(k, d, 0.5) : k, 7, 4)); }
         m.add(ball([s * 0.104, -0.066, -0.05], 0.013, 0.008, 0.013, hx("#b5443a"), 7, 3), tube([[s * 0.104, -0.068, -0.05], [s * 0.104, -0.095, -0.054]], [0.013, 0.003], k, 6));
       }
       break;
     case 19: // puffs: two round bunches high at the back
-      cap({ line: SHORT, out: () => 0.007, k: (_r, c) => (c === 0 || c === 23 || c === 12 || c === 11 ? d : k) });
-      for (const s of [-1, 1]) { const y = hat && !hat.open ? 0.085 : 0.205, c: V3 = [s * (hat && !hat.open ? 0.112 : 0.092), y, 0.05]; const b = ball(c, 0.042, 0.04, 0.042, k, 9, 6); let q = 0; b.move((p) => p).colour(() => (q++ % 7 === 0 ? d : null)); m.add(b); }
+      cap({ line: SHORT, out: (a, _y, t, i) => 0.0085 + ridge(i, t, 0.0022) });
+      fringe([[0, 0.237, -26, 0.186, 0.02], [-4, 0.236, -52, 0.174, 0.019], [0, 0.237, 26, 0.186, 0.02], [4, 0.236, 52, 0.174, 0.019]], 0.008, 0.004);
+      for (const s of [-1, 1]) { const y = hat && !hat.open ? 0.085 : 0.205, c: V3 = [s * (hat && !hat.open ? 0.112 : 0.092), y, 0.05]; m.add(ball(c, 0.045, 0.043, 0.045, k, 9, 6)); }
       break;
     case 11: { // locs
-      cap({ line: SHORT, out: (_a, _y, _t, i) => 0.0095 + (i & 1) * 0.004, k: (_r, c) => (c & 1 ? d : k) });
+      cap({ line: SHORT, out: (_a, _y, _t, i) => 0.0095 + (i & 1) * 0.0055 });
       const gs = [66, 82, 98, 114, 130, 146, 162, 180];
-      gs.forEach((g, i) => { for (const s of g === 180 ? [1] : [-1, 1]) { const a = rad(s * g), end = g < 90 ? 0.0 : -0.065 - 0.02 * wobble(i, s + 3), f = fall(end, 0.012, 0.12, 0); const top = headAt(H, a, 0.175, 0.003); m.add(tube([top, f(a, 0.115), f(a, 0.045), f(a, lerp(0.045, end, 0.6)), f(a, end)], [0.009, 0.0155, 0.0155, 0.014, 0.007], (i + (s > 0 ? 1 : 0)) & 1 ? d : k, 6)); } });
+      gs.forEach((g, i) => { for (const s of g === 180 ? [1] : [-1, 1]) { const a = rad(s * g), end = g < 90 ? 0.0 : -0.065 - 0.02 * wobble(i, s + 3), f = fall(end, 0.012, 0.12, 0); const top = headAt(H, a, 0.175, 0.003); m.add(tube([top, f(a, 0.115), f(a, lerp(0.045, end, 0.35)), f(a, end)], [0.009, 0.0155, 0.0155, 0.007], (i + (s > 0 ? 1 : 0)) & 1 ? mix(k, d, 0.6) : k, 6)); } });
       break;
     }
     case 18: // mullet
-      cap({ cols: OPEN, rows: 8, line: (a) => { const g = deg(a); return g < 104 ? along(SHORT, g) : along([[104, 0.14], [118, 0.03], [140, -0.04], [180, -0.05]], g); }, out: (_a, y) => 0.01 + 0.01 * clamp((y - 0.16) / 0.05, 0, 1), hang: fall(-0.05, 0.012, 0.1, -0.05), k: locks }); quiff(0.004); break;
+      cap({ cols: OPEN, rows: 8, line: (a) => { const g = deg(a); return g < 104 ? along(SHORT, g) : along([[104, 0.14], [118, 0.03], [140, -0.04], [180, -0.05]], g); }, out: (_a, y) => 0.01 + 0.01 * clamp((y - 0.16) / 0.05, 0, 1), hang: fall(-0.05, 0.012, 0.1, -0.05) }); quiff(0.004); break;
     case 21: // mohawk
-      cap({ line: HIGH, out: () => 0.003, k: mix(k, SKINS[L.skin]!.rgb, 0.4) });
+      cap({ line: HIGH, comb: 0, out: () => 0.003, k: mix(k, SKINS[L.skin]!.rgb, 0.4) });
       if (bare) { // the crest: a fin from the forehead over to the nape, its edge cut in points
         const n = 12, sec = Array.from({ length: n + 1 }, (_, i) => { const a = rad(-58 + i * 14.5), c = Math.cos(a), q = Math.sin(a), y = 0.13 + 0.108 * c, z = CZ + 0.103 * q, h = (0.034 + (i & 1) * 0.022) * Math.sin(Math.PI * (0.12 + (0.8 * i) / n)) + 0.004, up = (o: number, x: number): V3 => [x, y + c * o, z + q * o + (o > 0.01 ? 0.008 : 0)]; return [up(-0.012, -0.017), up(h * 0.55, -0.0125), up(h, 0), up(h * 0.55, 0.0125), up(-0.012, 0.017)]; });
         m.add(loft(sec, (r) => (r & 1 ? d : k)));
       }
       break;
     case 22: { // slicked back
-      cap({ line: [[0, 0.2], [30, 0.202], [46, 0.19], [60, 0.156], [72, 0.116], [80, 0.116], [86, 0.146], [104, 0.146], [116, 0.09], [180, 0.022]], rows: 8, out: (a, y, t) => 0.01 + 0.007 * Math.sin(Math.PI * t), k: (_r, c) => (c & 1 ? d : k), hang: fall(0.02, 0.012, 0, 0.0) }); break;
+      cap({ line: [[0, 0.2], [30, 0.202], [46, 0.19], [60, 0.156], [72, 0.116], [80, 0.116], [86, 0.146], [104, 0.146], [116, 0.09], [180, 0.022]], rows: 8, out: (a, y, t, i) => 0.011 + 0.007 * Math.sin(Math.PI * t) + ridge(i, t, 0.0035), hang: fall(0.02, 0.012, 0, 0.0) }); break;
     }
   }
-  return m;
+  // darker toward the nape and the inside, catching the light over the crown
+  return m.wash((p) => lerp(0.86, 1.1, clamp((p[1] - 0.02) / 0.2, 0, 1)));
 }
 
 // ───────────────────────── facial hair ─────────────────────────
@@ -256,43 +309,44 @@ function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
 const chestFront = (B: Body) => B.depth + B.belly[0] * Math.exp(-sq((0.3 - B.belly[1]) / B.belly[2]));
 /** a beard grown over the jaw: its top edge (the cheek line) and bottom by angle, how thick, how it narrows below the chin */
 function jawHair(H: HeadShape, o: { to: number; top: Line; bottom: (g: number) => number; out: (g: number, t: number) => number; taper?: number; fwd?: number; k: RGB | ((r: number, c: number) => RGB); cols?: number; rows?: number; point?: (p: V3, g: number, t: number) => V3 }): Low {
-  const C = o.cols ?? 12, R = o.rows ?? 5, outer: V3[][] = [], inner: V3[][] = [];
+  const C = o.cols ?? 12, R = o.rows ?? 5, foot = H.cut ? H.rows[0]![0] + 0.003 : 0.028 - H.drop * 0.6, /* (the chin's height: below it the beard hangs free) */ outer: V3[][] = [], inner: V3[][] = [];
   for (let i = 0; i <= C; i++) {
-    const g = -o.to + (2 * o.to * i) / C, a = rad(g), y0 = along(o.top, Math.abs(g)), y1 = o.bottom(Math.abs(g)), po: V3[] = [], pi: V3[] = [];
+    const g = -o.to + (2 * o.to * i) / C, a = rad(g), y0 = along(o.top, Math.abs(g)), y1 = o.bottom(Math.abs(g)) - H.drop, po: V3[] = [], pi: V3[] = [];
     for (let j = 0; j <= R; j++) {
-      const t = j / R, y = lerp(y0, y1, t), d = o.out(Math.abs(g), t) * (j === 0 ? 0.45 : 1), s = clamp((0.028 - y) / 0.13, 0, 1);
-      let p = headAt(H, a, Math.max(0.028, y), d);
-      if (y < 0.028) { const kx = 1 - (o.taper ?? 0.5) * Math.pow(s, 0.8) - 0.12 * Math.min(1, s * 6), z = -0.05; p = [p[0] * kx, y, z + (p[2] - z) * kx - (o.fwd ?? 0) * Math.min(1, s * 1.6)]; }
+      const t = j / R, y = lerp(y0, y1, t), d = o.out(Math.abs(g), t) * (j === 0 ? 0.45 : 1), s = clamp((foot - y) / 0.13, 0, 1);
+      let p = headAt(H, a, Math.max(foot, y), d);
+      // (drawn in slowly at first, so the beard keeps the jaw's width before it comes to its end)
+      if (y < foot) { const kx = 1 - (o.taper ?? 0.5) * s * (0.45 + 0.55 * Math.min(1, s * 1.6)), z = -0.05; p = [p[0] * kx, y, z + (p[2] - z) * kx - (o.fwd ?? 0) * Math.min(1, s * 1.6)]; }
       if (o.point) p = o.point(p, g, t);
       po.push(p);
-      pi.push(y < 0.02 ? [p[0] * 0.35, y + 0.008, lerp(p[2], -0.045, 0.65)] : headAt(H, a, Math.max(0.02, y), -0.004));
+      pi.push(y < foot - 0.008 ? [p[0] * 0.35, y + 0.008, lerp(p[2], -0.045, 0.65)] : headAt(H, a, Math.max(foot - 0.008, y), -0.004));
     }
     outer.push(po); inner.push(pi);
   }
   return sheet(outer, inner, o.k, false, () => true);
 }
-const CHEEK: Line = [[0, 0.056], [14, 0.058], [24, 0.074], [40, 0.082], [58, 0.092], [70, 0.112], [80, 0.128]];
-const FULL: Line = [[0, 0.076], [18, 0.078], [40, 0.086], [58, 0.094], [70, 0.112], [80, 0.128]];
+const CHEEK: Line = [[0, 0.049], [12, 0.05], [22, 0.066], [38, 0.074], [55, 0.082], [68, 0.1], [80, 0.12]];
+const FULL: Line = [[0, 0.07], [18, 0.072], [38, 0.078], [55, 0.085], [68, 0.102], [80, 0.12]];
 function beardOf(L: Look, H: HeadShape): Low {
-  const m = new Low(), hair = HAIR_COLOURS[L.hairColour]!.rgb, bd = L.beard, proud = Math.max(0, chestFront(bodyOf(L)) - chestFront(bodyOf({ ...L, build: 0 }))) / 1.2, coat = (bulky(L) ? 0.026 : 0) + proud, k: RGB = L.hairColour === 2 ? hx("#6b4224") : shade(hair, 0.93), d = shade(k, 0.82), mo = shade(k, L.hairColour === 0 ? 1.7 : 0.66);
+  const m = new Low(), dye = beardDye(L), hair = HAIR_COLOURS[dye]!.rgb, bd = L.beard, proud = Math.max(0, chestFront(bodyOf(L)) - chestFront(bodyOf({ ...L, build: 0 }))) / HEAD + Math.max(0, bodyOf(L).headZ + 0.035) / HEAD, coat = (bulky(L) ? 0.026 : 0) + proud, k: RGB = dye === 2 ? hx("#6b4224") : shade(hair, 0.93), d = shade(k, 0.92), mo = shade(k, dye === 0 ? 1.5 : 0.78);
   const strands = (_r: number, c: number) => (c % 3 === 1 ? d : k);
   const z = (x: number, o: number) => faceZ(H, clamp(x, -0.075, 0.075), 0.084) - o + sq(Math.max(0, Math.abs(x) - 0.06)) * 8;
   /** a moustache: each half a tapering tube from under the nose along `p` */
-  const stache = (p: V2[], r: number[], o: number, flat = 0.75) => { for (const s of [-1, 1]) m.add(tube(p.map(([x, y]) => [s * x, y, z(x, o)]), r, mo, 7, flat)); };
+  const stache = (p: V2[], r: number[], o: number, flat = 0.75) => { for (const s of [-1, 1]) m.add(tube(p.map(([x, y]) => [s * x, y - 0.0055, z(x, o)]), r, mo, 7, flat)); };
   const plain = (o = 0.004) => stache([[0.001, 0.0865], [0.013, 0.0865], [0.027, 0.081], [0.038, 0.071]], [0.0075, 0.0088, 0.0074, 0.002], o);
   const curly = (o: number) => stache([[0.001, 0.0865], [0.02, 0.086], [0.045, 0.079], [0.068, 0.0775], [0.087, 0.0855], [0.0965, 0.1], [0.092, 0.1125], [0.081, 0.1125], [0.0785, 0.1035]], [0.009, 0.0122, 0.0112, 0.0092, 0.0074, 0.0058, 0.0048, 0.0038, 0.0025], o, 0.9);
   switch (bd) {
     case 2: plain(); break;
     case 3: curly(0.006); break;
-    case 4: plain(); m.add(jawHair(H, { to: 26, cols: 6, rows: 4, top: [[0, 0.053], [26, 0.056]], bottom: () => -0.012, out: (g, t) => 0.009 + 0.004 * t, taper: 1.6, k })); break; // goatee
+    case 4: plain(); m.add(jawHair(H, { to: 26, cols: 6, rows: 4, top: [[0, 0.046], [26, 0.05]], bottom: (g) => along([[0, -0.022], [13, -0.008], [26, 0.026]], g), out: (g, t) => 0.009 + 0.004 * t, taper: 1.6, k })); break; // goatee
     case 5: plain(0.007); m.add(jawHair(H, { to: 82, top: CHEEK, bottom: (g) => along([[0, -0.008], [40, 0.0], [82, 0.055]], g), out: () => 0.0095, taper: 1.2, k: strands })); break; // short beard
-    case 6: curly(0.021); m.add(jawHair(H, { to: 84, rows: 7, top: FULL, bottom: (g) => along([[0, -0.085], [30, -0.075], [58, -0.03], [84, 0.05]], g), out: (g, t) => 0.012 + 0.017 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.12)), taper: 0.42, fwd: coat, k: strands })); break; // big beard
+    case 6: curly(0.021); m.add(jawHair(H, { to: 84, rows: 7, top: FULL, bottom: (g) => along([[0, -0.082], [14, -0.066], [28, -0.07], [42, -0.046], [58, -0.026], [84, 0.045]], g), out: (g, t) => 0.012 + 0.016 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.12)) + 0.003 * Math.cos(g * 0.22) * t, taper: 0.62, fwd: coat, k: strands, cols: 14 })); break; // big beard
     case 7: stache([[0.001, 0.089], [0.016, 0.0885], [0.034, 0.081], [0.046, 0.066], [0.049, 0.053]], [0.0115, 0.0142, 0.0135, 0.0105, 0.004], 0.006, 0.8); break; // walrus
     case 8: for (const s of [-1, 1]) { // mutton chops
       const o: V3[][] = [], n: V3[][] = []; for (let i = 0; i <= 5; i++) { const g = lerp(34, 82, i / 5), y0 = along([[34, 0.062], [55, 0.084], [70, 0.112], [82, 0.13]], g), y1 = along([[34, 0.034], [60, 0.024], [82, 0.05]], g); const c = [0, 1, 2, 3].map((j) => lerp(y0, y1, j / 3)); o.push(c.map((y, j) => headAt(H, rad(s * g), y, j === 0 ? 0.005 : 0.014))); n.push(c.map((y) => headAt(H, rad(s * g), y, -0.004))); }
       m.add(sheet(o, n, (_r, c) => (c & 1 ? d : k), false, () => true)); } break;
     case 9: m.add(jawHair(H, { to: 84, top: [[0, 0.035], [22, 0.037], [45, 0.05], [62, 0.078], [74, 0.112], [84, 0.13]], bottom: (g) => along([[0, -0.035], [40, -0.02], [84, 0.05]], g), out: () => 0.012, taper: 0.8, fwd: proud, k: strands })); break; // sailor's beard: no moustache
-    case 10: stache([[0.001, 0.0855], [0.018, 0.087], [0.036, 0.0835], [0.052, 0.087], [0.06, 0.094]], [0.006, 0.0072, 0.0055, 0.0035, 0.0015], 0.004); m.add(jawHair(H, { to: 15, cols: 4, rows: 4, top: [[0, 0.05], [15, 0.05]], bottom: () => -0.03, out: (_g, t) => 0.008 + 0.003 * t, taper: 3, k })); break; // Van Dyke
+    case 10: stache([[0.001, 0.0855], [0.018, 0.087], [0.036, 0.0835], [0.052, 0.087], [0.06, 0.094]], [0.006, 0.0072, 0.0055, 0.0035, 0.0015], 0.004); m.add(jawHair(H, { to: 15, cols: 4, rows: 4, top: [[0, 0.045], [15, 0.046]], bottom: (g) => along([[0, -0.036], [15, 0.012]], g), out: (_g, t) => 0.008 + 0.003 * t, taper: 3, k })); break; // Van Dyke
     case 11: case 12: case 13: { // long: a wizard's point, a fork, a braid
       plain(0.017);
       const len = bd === 11 ? -0.2 : bd === 12 ? -0.13 : -0.045;
@@ -301,9 +355,9 @@ function beardOf(L: Look, H: HeadShape): Low {
       if (bd === 13) { for (let i = 0; i < 5; i++) m.add(ball([(i & 1 ? 1 : -1) * 0.004, -0.043 - i * 0.026, -0.09 - i * 0.006], 0.0215 - i * 0.0022, 0.0175, 0.019 - i * 0.0015, i & 1 ? d : k, 7, 4)); m.add(ball([0, -0.168, -0.117], 0.0125, 0.007, 0.0125, hx("#c4993f"), 7, 3), tube([[0, -0.17, -0.117], [0, -0.195, -0.12]], [0.011, 0.003], k, 6)); }
       break;
     }
-    case 14: m.add(jawHair(H, { to: 9, cols: 3, rows: 2, top: [[0, 0.053], [9, 0.053]], bottom: () => 0.026, out: () => 0.006, k })); break; // soul patch
+    case 14: m.add(jawHair(H, { to: 9, cols: 3, rows: 2, top: [[0, 0.049], [9, 0.049]], bottom: (g) => 0.02 + g * 0.001, out: () => 0.006, k })); break; // soul patch
   }
-  return m;
+  return m.wash((p) => lerp(1.06, 0.88, clamp((0.08 - p[1]) / 0.16, 0, 1)));
 }
 
 // ───────────────────────── hats ─────────────────────────
@@ -444,23 +498,23 @@ export function hatOf(L: Look, H: HeadShape, w: Weather): Hat | null {
 function extras(L: Look, H: HeadShape): Low {
   const m = new Low(), g = L.glasses ?? 0, e = L.earrings ?? 0, gold: RGB = hx("#d1a544");
   if (g === 1 || g === 2 || g === 3) {
-    const k: RGB = g === 1 ? hx("#b08a3c") : hx("#2c2422"), n = g === 2 ? 4 : 10, r = 0.0225, z = headAt(H, 0, 0.122)[2] - 0.0135, th = g === 1 ? 0.0021 : 0.0032;
+    const k: RGB = g === 1 ? hx("#b08a3c") : hx("#2c2422"), n = g === 2 ? 4 : 10, r = 0.0245, z = headAt(H, 0, 0.122)[2] - 0.0125, th = g === 1 ? 0.0021 : 0.0032;
     for (const s of [-1, 1]) {
-      const at = (i: number): V3 => { if (g === 2) { const c = [[-1, 0.8], [1, 0.8], [0.88, -0.78], [-0.88, -0.78]][i % 4]!; return [s * 0.035 + s * c[0]! * r * 1.05, 0.12 + c[1]! * r * 0.92, z + Math.max(0, c[0]!) * 0.01]; } const a = ((i + 0.5) / n) * Math.PI * 2; return [s * 0.035 + r * Math.sin(a), 0.12 + r * Math.cos(a), z + Math.max(0, s * Math.sin(a)) * 0.01]; };
+      const at = (i: number): V3 => { if (g === 2) { const c = [[-1, 0.8], [1, 0.8], [0.88, -0.78], [-0.88, -0.78]][i % 4]!; return [s * EX + s * c[0]! * r * 1.05, EY + c[1]! * r * 0.92, z + Math.max(0, c[0]!) * 0.01]; } const a = ((i + 0.5) / n) * Math.PI * 2; return [s * EX + r * Math.sin(a), EY + r * Math.cos(a), z + Math.max(0, s * Math.sin(a)) * 0.01]; };
       for (let i = 0; i < n; i++) m.add(tube([at(i), at(i + 1)], [th, th], k, 4));
       if (g === 3) { const f = Array.from({ length: n }, (_, i) => at(i)); m.add(loft([f, f.map((p) => [p[0], p[1], p[2] + 0.0025] as V3)], hx("#2f3a44"))); } // dark lenses
-      m.add(tube([[s * 0.0585, 0.126, z + 0.01], [s * 0.093, 0.127, z + 0.034], [s * 0.1, 0.128, 0.016]], [th, th, th], k, 4));
+      m.add(tube([[s * (EX + r - 0.0005), EY + 0.005, z + 0.01], [s * 0.098, EY + 0.008, z + 0.036], [s * 0.104, EY + 0.012, 0.016]], [th, th, th], k, 4));
     }
-    m.add(tube([[-0.0135, 0.124, z], [0, 0.1275, z - 0.001], [0.0135, 0.124, z]], [th, th, th], k, 4));
+    m.add(tube([[r - EX, EY + 0.004, z], [0, EY + 0.0075, z - 0.001], [EX - r, EY + 0.004, z]], [th, th, th], k, 4));
   } else if (g === 4) { // an eye patch on its strap
     const k: RGB = hx("#241f1f"), o: V3[][] = [], n: V3[][] = [];
-    for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2, y = 0.142 + 0.03 * Math.sin(a + 2.6) ; o.push([y - 0.004, y + 0.004].map((q) => headAt(H, a, q, 0.0185))); n.push([y - 0.004, y + 0.004].map((q) => headAt(H, a, q, -0.003))); }
+    for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2, y = 0.137 + 0.03 * Math.sin(a + 2.6) ; o.push([y - 0.004, y + 0.004].map((q) => headAt(H, a, q, 0.0185))); n.push([y - 0.004, y + 0.004].map((q) => headAt(H, a, q, -0.003))); }
     m.add(sheet(o, n, k, true));
-    const c = round(0.035, 0.121, 0.021, 0.023, 10), f = c.map(([x, y]) => [x, y, faceZ(H, x, y) - 0.006] as V3);
-    m.add(loft([f.map((p) => [p[0], p[1], p[2] + 0.008] as V3), f, f.map((p) => [0.035 + (p[0] - 0.035) * 0.6, 0.121 + (p[1] - 0.121) * 0.6, p[2] - 0.005] as V3)], k));
+    const c = round(EX, EY, 0.023, 0.026, 12), f = c.map(([x, y]) => [x, y, faceZ(H, x, y) - 0.006] as V3);
+    m.add(loft([f.map((p) => [p[0], p[1], p[2] + 0.008] as V3), f, f.map((p) => [EX + (p[0] - EX) * 0.6, EY + (p[1] - EY) * 0.6, p[2] - 0.005] as V3)], k));
   }
   if (e) for (const s of [-1, 1]) {
-    const x = s * (L.sex === "f" ? 0.093 : 0.096), y = 0.094;
+    const x = s * (rowAt(H, 0.108)[0] + 0.0045), y = 0.086;
     if (e === 1) m.add(ball([x, y, 0.008], 0.0052, 0.0052, 0.0052, gold, 6, 4));
     else if (e === 2) for (let i = 0; i < 8; i++) { const p = (q: number): V3 => { const a = (q / 8) * Math.PI * 2; return [x + s * 0.004, y - 0.011 + 0.0125 * Math.cos(a), 0.012 + 0.0125 * Math.sin(a)]; }; m.add(tube([p(i), p(i + 1)], [0.0022, 0.0022], gold, 4)); }
     else m.add(ball([x, y, 0.01], 0.004, 0.004, 0.004, gold, 6, 3), ball([x, y - 0.014, 0.01], 0.0065, 0.009, 0.0065, hx("#3f9aa0"), 6, 4));
