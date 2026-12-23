@@ -25,7 +25,7 @@ export const priced = (item: string) => DEARER[item] ?? Math.ceil(priceOf(item) 
 export const HANDTOOLS = { Hammer: 9, Tongs: 8, Plane: 12 } as const;
 /** everything sold off a table or a shelf, and its price (check.ts) */
 export const SOLD: Record<string, number> = {};
-const sale = (item: string, price = priced(item)) => { if (!(item in HANDTOOLS)) SOLD[item] = price; return price; };
+export const sale = (item: string, price = priced(item)) => { if (!(item in HANDTOOLS)) SOLD[item] = price; return price; };
 
 const shut = (t: Trade) => (c: PlaceCtx) => (isOpen(t, c.clock().hour) ? null : `${t.who} opens again at ${t.hours[0]}:00`);
 const place = (at: At, x: number, y: number, z: number, yaw = 0): At => { const c = Math.cos(at.yaw), s = Math.sin(at.yaw); return { x: at.x + x * c + z * s, y: at.y + y, z: at.z - x * s + z * c, yaw: at.yaw + yaw }; };

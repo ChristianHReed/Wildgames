@@ -39,7 +39,7 @@ export const SHELVES = [0.6, 1.1, 1.6];
 function shelves(t: Tris, ix: number, z0: number, z1: number) { for (const y of SHELVES) t.box(ix - 0.36, F + y - 0.05, z0, ix, F + y, z1, M.plank); for (const z of [z0, z1 - 0.06]) t.box(ix - 0.34, F, z, ix - 0.28, F + 1.75, z + 0.06, M.oak); }
 
 export function fitOut(room: AnyRoom, o: Size): Part[] {
-  if (room === "home" || room === "smithy" || room === "bakery" || room === "inn" || room === "weaver" || room === "carpenter" || room === "herbs") return furnish(room, o);
+  if (room === "home" || room === "smithy" || room === "bakery" || room === "inn" || room === "weaver" || room === "carpenter" || room === "herbs") return furnish(room, o, true);
   const t = new Tris(2, true), r = rng(o.seed * 37), ix = o.hx - PI, iz = o.hz - PI, L = -ix;
   if (room === "brewery") {
     t.box(L, F, -0.5, L + 1.05, F + 0.55, 0.6, M.stone); bricks(t, L + 1.05, -0.5, 0.6, F, F + 0.55, r); t.box(L + 1.04, F + 0.06, -0.15, L + 1.07, F + 0.4, 0.25, M.dark); for (let k = 0; k < 4; k++) t.cone(L + 1.02, F + 0.08, -0.08 + k * 0.09, 0.05, 0.2 + (k % 2) * 0.08, 5, k % 2 ? FIRE : FIREB);

@@ -86,9 +86,9 @@ export const MILLFORD: Site = {
     HOUSES.forEach((o, i) => { K.add(`mhouse-${i}`, townHouse(o), [at(o)]); K.add(`mroom-${i}`, fitOut(o.room, o), [at(o)]); });
     K.add("mill-footing", millFooting(), [at(houseOf("mill"))]);
     K.add("church", church(), [at(CHURCH_AT)]); K.add("bell-tower", bellTower(), [at(BELL_AT)]); K.add("market-cross", marketCross(), [pt(CROSS)]); K.add("well", well(32), [pt(WELL)]);
-    K.add("stall-ale", stall(51, "bread", M.gold), [at(STALLS.ale)]); K.add("stall-pots", stall(52, "apple", M.red), [at(STALLS.pots)]); K.add("stall-hides", stall(53, "cloth", M.oakC), [at(STALLS.hides)]);
+    K.add("stall-ale", stall(51, "cloth", M.gold, true), [at(STALLS.ale)]); K.add("stall-pots", stall(52, "cloth", M.red, true), [at(STALLS.pots)]); K.add("stall-hides", stall(53, "cloth", M.oakC, true), [at(STALLS.hides)]);
     K.add("hitching-rail", hitchingRail(), [at(RAIL)]); K.add("wagon-hay", wagon("hay"), [pt(HAY[0]!, 1.45), pt(HAY[1]!, 0.4)]); K.add("haystack", haystack(62), [pt(HAY[2]!), pt(HAY[3]!)]);
-    K.add("jetty", jetty(JETTY.len, 5), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: JETTY.yaw }]);
+    K.add("jetty", jetty(JETTY.len, 5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: JETTY.yaw }]);
     K.add("bench", bench(), [at(post(12.6, 6, E)), at(post(-13, 2, E)), at(post(15.6, -3.6, E)), at(post(3.4, 24, E)), at(post(54.6, 58, 0.6))]);
     for (const [n, kind, x, z] of VEG) K.add(`veg-${kind}`, vegRow(n, kind), [0, 1, 2].map((k) => pt(p(x, z + k))));
     const fence: Placement[] = [], F = PASTURE;
