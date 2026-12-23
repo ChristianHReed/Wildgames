@@ -26,6 +26,8 @@ import { fills, taken } from "./net";
 import { DAYS, seasonAt } from "./seasons";
 import { CHAPTERS, nextStep, rankShort, ranksOwed, ships, STEPS_ALL, type Holdings } from "./progress";
 import { AT as RANK_AT, levelAt, PATHS, PERK, RANKS, TOP, WORTH, type Path } from "./ranks";
+import { Barn, HEARTS, LIVESTOCK, RATION, ROOM } from "./barn";
+import { GIFTS } from "./flock";
 import { crateCost, GOODS, looseCost, sellsHere, stockOf, Trade } from "./trade";
 
 const SEASON_NAMES = ["spring", "summer", "autumn", "winter"];
@@ -143,17 +145,27 @@ function fisherman(tier: number, depth: number, jars: boolean, isles = near, boa
 const PUT_UP: [string, Record<string, number>, number][] = [["Pumpkin soup", { Pumpkin: 1, Onion: 1 }, 12], ["Vegetable stew", { Carrot: 2, Cabbage: 1, Onion: 1 }, 12], ["Sauerkraut", { Cabbage: 2 }, 30], ["Strawberry jam", { Strawberries: 4 }, 30], ["Passata", { Tomato: 4, Basil: 1 }, 30], ["Pickled onions", { Onion: 3 }, 30]];
 /** what a plot grows in each season: the best paid of what is in season, a third of it each */
 const inBeds = (season: number) => CROPS.filter((c) => inSeason(c.crop, season) && c.crop !== "Wheat").sort((a, b) => b.gives * b.price - a.gives * a.price).slice(0, 3);
+/** a barn of animals at a full trough, seen to twice a day: the milk made into cheese */
+type Herd = Partial<Record<"hen" | "goat" | "sheep", number>>;
+function barnDay(herd: Herd) {
+  const got: Record<string, number> = {}; let eat = 0;
+  for (const [k, n] of Object.entries(herd) as [keyof Herd, number][]) { const g = GIFTS[k]!; got[g.item] = (got[g.item] ?? 0) + n * g.n * 2 * (g.every < 1440 ? 2 : 1); eat += n * RATION[k]; }
+  const cheese = Math.floor((got.Milk ?? 0) / 3); if (cheese) { got["Goat's cheese"] = cheese; got.Milk! -= cheese * 3; }
+  return { got, cost: Math.ceil(eat) + cheese * 3 };
+}
 const PLANTS = 24;
-function farmer(plots: number, made: boolean, isles = near, rank = 0, secs = 90) {
+function farmer(plots: number, made: boolean, isles = near, rank = 0, secs = 90, herd: Herd = {}) {
   const t = new Trade(); let coins = 0; points = 0;
   for (let day = 0; day < YEAR; day++) {
-    const season = seasonAt(day, 12), beds = inBeds(season), work = WORK * share(isles), got: Record<string, number> = {};
+    const season = seasonAt(day, 12), beds = inBeds(season), beasts = barnDay(herd), work = WORK * share(isles) - (Object.keys(herd).length ? 60 : 0), got: Record<string, number> = {};
     for (const c of beds) {
       const rounds = Math.floor(work / Math.max((c.secs * (1 - (c.again ?? 0))) / paceOf(c.crop, season), plots * secs)); // (`secs`: to pick, plant and water one plot; by hand at first, quicker with a sickle, a hoe and the brass can)
       const picked = (PLANTS / beds.length) * plots * rounds, fine = Math.floor(picked * fineChance(c.crop, season, 1, false, PERK.fine(rank))) * c.gives;
       got[c.crop] = Math.floor(picked * c.gives) - fine; got[fineOf(c.crop)] = fine;
       if (!c.again) coins -= picked * 0.65 * SEED_COST(c.seed); // (but for those that come back)
     }
+    for (const [k, n] of Object.entries(beasts.got)) got[k] = (got[k] ?? 0) + n;
+    coins -= beasts.cost;
     for (const [k, n] of Object.entries(got)) points += (n * priceOf(k) * WORTH.grown) / YEAR;
     if (made) for (const [out, needs, most] of PUT_UP) {
       const n = Math.min(most, ...Object.entries(needs).map(([k, m]) => Math.floor((got[k] ?? 0) / m)));
@@ -169,14 +181,29 @@ let bySeason = [0, 0, 0, 0];
 const n = (v: number) => String(Math.round(v)).padStart(5);
 const rate: number[] = [], keep = (v: number) => { rate.push(points); return v; };
 const early = { trader: keep(trader("rowboat", 150, 0)), fisherman: keep(fisherman(0, 2, false)), farmer: keep(farmer(1, false)) };
-const middle = { trader: keep(trader("cog", 800, 1)), fisherman: keep(fisherman(2, 10, true, TRADING, "smack")), farmer: keep(farmer(3, true, TRADING, 2, 45)) };
+const middle = { trader: keep(trader("cog", 800, 1)), fisherman: keep(fisherman(2, 10, true, TRADING, "smack")), farmer: keep(farmer(3, true, TRADING, 2, 45, { hen: 5, goat: 2 })) };
 bySeason = [0, 0, 0, 0];
-const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisherman(3, 25, true, TRADING, "lugger", true)), farmer: keep(farmer(5, true, TRADING, 4, 30)) };
+const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisherman(3, 25, true, TRADING, "lugger", true)), farmer: keep(farmer(5, true, TRADING, 4, 30, { hen: 3, goat: 6, sheep: 3 })) };
 console.log("coins a day, roughly          trader  fisherman  farmer");
 for (const [name, l] of Object.entries({ "early (rowboat, first tools)": early, "middle (cog, jars)": middle, "late (merchant vessel)": late })) console.log(`  ${name.padEnd(29)} ${n(l.trader)}      ${n(l.fisherman)}   ${n(l.farmer)}`);
 for (const [name, l] of Object.entries({ early, middle, late })) { const v = Object.values(l); if (Math.max(...v) > 3 * Math.min(...v)) problems.push(`${name}: one loop earns over three times another (${v.map(Math.round).join(", ")})`); }
 console.log(`a late farmer's sales a day       ${SEASON_NAMES.map((s, i) => `${s} ${Math.round(bySeason[i]!)}`).join(" · ")}`);
 if (Math.max(...bySeason) > 2.2 * Math.min(...bySeason)) problems.push("the garden earns over twice as much in one season as in another");
+
+// ── the barn (barn.ts) ──
+{
+  const b = new Barn(), kinds = new Map<number, "goat" | "sheep" | "lamb">([[1, "sheep"], [2, "sheep"], [3, "goat"]]); let born = 0, grown = 0;
+  const herd = () => [...kinds].map(([id, kind]) => ({ id, kind }));
+  b.dawns(0, herd());
+  for (let day = 1; day <= 60; day++) { b.pour(99); const d = b.dawns(day, herd()); for (const x of d.born) { kinds.set(x.id, "lamb"); born++; } for (const id of d.grown) { kinds.set(id, "sheep"); grown++; } }
+  if (kinds.size !== ROOM || born !== ROOM - 3 || grown < born - 1) problems.push(`a fed barn comes to ${kinds.size} animals of ${ROOM} in 60 days (${born} born, ${grown} grown)`);
+  if (b.gives(3) !== 2) problems.push("a goat fed for 60 days doesn't give double");
+  for (let day = 61; day <= 66 + 60 / 5; day++) b.dawns(day, herd());
+  if (b.love(3) !== 0 || HEARTS < 1) problems.push("a hungry goat stays as fond of you");
+  const pay = (kind: "hen" | "goat" | "sheep") => { const { got, cost } = barnDay({ [kind]: 6 }), v = Object.entries(got).reduce((s, [k, n]) => s + n * priceOf(k), 0) - cost, price = Math.min(...Object.values(LIVESTOCK).flat().filter((a) => a.kind === kind).map((a) => a.price)); return (price * 6) / v; };
+  console.log(`animals pay for themselves in     ${(["hen", "goat", "sheep"] as const).map((k) => `${k} ${pay(k).toFixed(1)}`).join(" · ")} days`);
+  for (const k of ["hen", "goat", "sheep"] as const) if (pay(k) > 12) problems.push(`a ${k} takes ${pay(k).toFixed(0)} days to pay for itself`);
+}
 
 // ── what is running (running.ts) ──
 for (const s of SPECIES) if (!LIKES[s.name]) problems.push(`${s.name} has no season`);

@@ -35,7 +35,7 @@ const WORDS: Record<string, readonly [string, string]> = {
   Carrot: cropOf("Carrot").words, Strawberries: cropOf("Strawberries").words, Watermelon: cropOf("Watermelon").words, Pumpkin: cropOf("Pumpkin").words, Cabbage: cropOf("Cabbage").words,
   "Vegetable stew": ["vegetable stew", "vegetable stews"], "Pumpkin soup": ["pumpkin soup", "pumpkin soups"], "Strawberry jam": ["strawberry jam", "strawberry jam"], Sauerkraut: ["sauerkraut", "sauerkraut"],
   ...FINE_WORDS,
-  "Smoked fish": ["smoked fish", "smoked fish"], "Smoked tuna": ["smoked tuna", "smoked tuna"], "Smoked cheese": ["smoked cheese", "smoked cheeses"],
+  "Smoked fish": ["smoked fish", "smoked fish"], "Smoked tuna": ["smoked tuna", "smoked tuna"], "Smoked cheese": ["smoked cheese", "smoked cheeses"], Honey: ["honey", "honey"], "Honey cake": ["honey cake", "honey cakes"],
 };
 /** everything that can be cooked */
 export const COOKABLE = Object.keys(WORDS);
@@ -55,7 +55,7 @@ const RAW_FILL: Record<string, number> = {
 };
 /** what is put up to keep fills you more in a dish than eaten as it is (FOOD) */
 export const IN_DISH: Record<string, number> = {
-  "Jar of sardines": 45, "Jar of tuna": 28, "Dried fish": 24, Passata: 18, "Sun-dried tomatoes": 9, "Pickled onions": 9, "Dried herbs": 2, "Goat's cheese": 32, "Strawberry jam": 17, Sauerkraut: 18, "Smoked fish": 32, "Smoked tuna": 34, "Smoked cheese": 35,
+  "Jar of sardines": 45, "Jar of tuna": 28, "Dried fish": 24, Passata: 18, "Sun-dried tomatoes": 9, "Pickled onions": 9, "Dried herbs": 2, "Goat's cheese": 32, "Strawberry jam": 17, Sauerkraut: 18, "Smoked fish": 32, "Smoked tuna": 34, "Smoked cheese": 35, Honey: 14,
 };
 const inDish = (k: string) => IN_DISH[k] ?? FOOD[k] ?? RAW_FILL[k] ?? 0;
 export const canFill = (k: string) => k in RAW_FILL || k in FOOD;

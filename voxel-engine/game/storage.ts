@@ -47,7 +47,7 @@ export function spotsAround(at: At, list: readonly { kind: BoxKind; x: number; z
 
 /** what each kind is called and holds, and how much */
 export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; takes: string[] }> = {
-  crate: { name: "Crate", icon: "📦", cap: 24, takes: [...CROP_THINGS, "Vegetable stew", "Pumpkin soup", "Strawberry jam", "Sauerkraut", "Olives", "Flour", "Bread", "Pizza", "Dried fish", "Smoked fish", "Smoked tuna", "Smoked cheese", "Sun-dried tomatoes", "Dried herbs",
+  crate: { name: "Crate", icon: "📦", cap: 24, takes: [...CROP_THINGS, "Vegetable stew", "Pumpkin soup", "Strawberry jam", "Sauerkraut", "Olives", "Flour", "Bread", "Pizza", "Dried fish", "Smoked fish", "Smoked tuna", "Smoked cheese", "Honey", "Honey cake", "Sun-dried tomatoes", "Dried herbs",
     "Salt", "Compost", "Jar of sardines", "Jar of tuna", "Passata", "Pickled onions",
     "Apple", "Cherries", "Peach", "Orange", "Lemon", "Coconut", "Blueberries",
     "Fish stew", "Grilled fish", "Fried fish", "Seafood stew", "Grilled octopus", "Fried squid", "Boiled crab", "Spoiled food", "Flowers", "Egg", "Milk", "Wool", "Goat's cheese", "Omelette", "Grapes", "Wine"] },

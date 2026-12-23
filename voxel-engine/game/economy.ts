@@ -21,10 +21,10 @@ export const PRICES: Record<string, number> = {
   Egg: 3, Milk: 4, Wool: 8, "Goat's cheese": 22, Omelette: 14, Grapes: 1, Wine: 24,
   // fruit from your own trees (game/yard.ts): the town pays a little more for what doesn't grow there
   Apple: 3, Cherries: 4, Peach: 4, Orange: 4, Lemon: 3, Coconut: 6, Blueberries: 3,
-  "Vegetable stew": 13, "Pumpkin soup": 14, "Strawberry jam": 9, Sauerkraut: 12, "Smoked fish": 25, "Smoked tuna": 28, "Smoked cheese": 30,
+  "Vegetable stew": 13, "Pumpkin soup": 14, "Strawberry jam": 9, Sauerkraut: 12, "Smoked fish": 25, "Smoked tuna": 28, "Smoked cheese": 30, Honey: 12, "Honey cake": 36,
 };
 /** preserved things: in jars, they keep (a crate of them pays the far islands' premium) */
-export const PRESERVED = new Set(["Jar of sardines", "Jar of tuna", "Passata", "Pickled onions", "Olive oil", "Dried fish", "Sun-dried tomatoes", "Dried herbs", "Goat's cheese", "Wine", "Strawberry jam", "Sauerkraut", "Smoked fish", "Smoked tuna", "Smoked cheese"]);
+export const PRESERVED = new Set(["Jar of sardines", "Jar of tuna", "Passata", "Pickled onions", "Olive oil", "Dried fish", "Sun-dried tomatoes", "Dried herbs", "Goat's cheese", "Wine", "Strawberry jam", "Sauerkraut", "Smoked fish", "Smoked tuna", "Smoked cheese", "Honey"]);
 /** a full crate sells for this much more than its contents sold loose */
 export const CRATE_BONUS = 1.3;
 /** how many go in a crate */

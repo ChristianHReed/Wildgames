@@ -239,6 +239,7 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
     }
     return best;
   }
+  herd(): AnimalTarget[] { return this.animals.map((a) => ({ id: a.id, kind: a.kind, x: a.x, z: a.z })); }
   /** what an animal you set down can walk on at (x, z): set by the game (a quay, a pier, the ground; null: water, a wall, a drop) */
   ground?: (x: number, y: number, z: number) => number | null;
   private floor(a: Animal, x: number, z: number) { return this.ground ? this.ground(x, a.y, z) : this.heightAt(x, z); }

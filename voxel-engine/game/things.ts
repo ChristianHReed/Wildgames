@@ -22,7 +22,7 @@ const USES: Record<string, string> = {
   Olives: "8 press into olive oil in Carthage town",
   "Olive oil": "For frying fish and squid",
   Egg: "2 and an onion make an omelette", Milk: "3 and some salt make goat's cheese",
-  Wool: "Sell it: Vinara pays best", Grapes: "10 make wine in the treading vat on Vinara", Wine: "Sell it away from Vinara, a crate at a time · or cook with it",
+  Wool: "Sell it: Vinara pays best", Honey: "Sell it on the far islands · or bake a honey cake with flour and 2 eggs", Grapes: "10 make wine in the treading vat on Vinara", Wine: "Sell it away from Vinara, a crate at a time · or cook with it",
   Wood: "From trees you fell with the 🪓 axe: sell it, best in autumn",
 };
 /** what a thing in the bag is for, in a few words ("" when eating it says it all) */
