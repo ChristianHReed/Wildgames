@@ -167,6 +167,7 @@ const PIECES: Piece[] = [
   { id: "compost", name: "Compost heap", icon: "🪱", kind: "yard", start: true, at: [3.4, -15.6, 0], g: { x0: -0.9, z0: -0.6, x1: 0.9, z1: 1 } },
   { id: "rack", name: "Drying rack", icon: "🎏", kind: "yard", at: [HOUSE.x - 11.2, HOUSE.z + 6.3, 0], g: box(1.1, 0.65) },
   { id: "smoke", name: "Smokehouse", icon: "💨", kind: "yard", at: [HOUSE.x - 14.4, HOUSE.z + 6.5, 0], g: { x0: -0.95, z0: -0.9, x1: 1.35, z1: 1.2 } },
+  { id: "barn", name: "Barn", icon: "🐐", kind: "yard", at: [HOUSE.x + 0.5, HOUSE.z + 11.5, 0], g: { x0: -2.8, z0: -2.3, x1: 2.8, z1: 3.2 } },
   { id: "dock", name: "Dock", icon: "⚓", kind: "dock", start: true, needed: true, at: [JETTY.x, JETTY.z, 0], g: { x0: ROOT_L.x0, z0: WATER_L.z0, x1: WATER_L.x1, z1: WATER_L.z1 }, parts: [ROOT_L, WATER_L, STERN_L] },
   { id: "beach", name: "Rowboat's landing", icon: "🚣", kind: "landing", start: true, needed: true, at: [BEACH.x, BEACH.z, BEACH.yaw], g: { x0: -3.6, z0: -1.8, x1: 11, z1: 1.8 } },
 ];
@@ -185,7 +186,7 @@ export const GROUNDS: Grounds = new Grounds({
   ],
   owned: (deeds) => {
     const level = estateLevel(deeds);
-    return [...ESTATE.plots.flatMap((p, i) => (p.level <= level && (!p.deed || deeds.has(p.deed)) ? [`plot${i}`] : [])), ...ESTATE.stores.filter((s) => s.level <= level).map((s) => s.kind), ...["rack", "smoke"].filter((id) => deeds.has(id))];
+    return [...ESTATE.plots.flatMap((p, i) => (p.level <= level && (!p.deed || deeds.has(p.deed)) ? [`plot${i}`] : [])), ...ESTATE.stores.filter((s) => s.level <= level).map((s) => s.kind), ...["rack", "smoke", "barn"].filter((id) => deeds.has(id))];
   },
   moved: (id, at) => {
     if (id === "beach" && at) Object.assign(HOME_LAYOUT.beach, { x: at[0], z: at[1], yaw: at[2] });

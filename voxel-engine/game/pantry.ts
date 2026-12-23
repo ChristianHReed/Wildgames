@@ -23,7 +23,7 @@ export const KEEPS: Record<string, number> = {
   ...CROP_KEEPS, Olives: 1800, "Vegetable stew": 720, "Pumpkin soup": 720,
   Bread: 1200, Pizza: 720, "Fish stew": 720, "Grilled fish": 540, "Fried fish": 540, "Seafood stew": 720,
   "Grilled octopus": 540, "Fried squid": 540, "Boiled crab": 540,
-  Egg: 3600, Milk: 900, Omelette: 720, Grapes: 1800,
+  Egg: 3600, Milk: 900, Omelette: 720, "Honey cake": 1800, Grapes: 1800,
   Apple: 3600, Cherries: 1200, Peach: 1500, Orange: 3600, Lemon: 4800, Coconut: 7200, Blueberries: 900,
 };
 /** ... and any dish you made up keeps as long as a stew */

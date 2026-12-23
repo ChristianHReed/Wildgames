@@ -116,6 +116,8 @@ export type AnimalInteraction = {
   ground?: (x: number, y: number, z: number) => number | null;
   /** one leaves the flock (into your arms, or away on a boat); one is set down here and stays */
   takeAnimal(id: number): AnimalTarget | null;
+  /** every one here now */
+  herd?(): AnimalTarget[];
   putAnimal(id: number, kind: AnimalTarget["kind"], x: number, y: number, z: number, yaw: number): void;
 };
 /** the ferry that carries you home when you pass out (island/chain/voyage.ts): the fare from here (null: this is

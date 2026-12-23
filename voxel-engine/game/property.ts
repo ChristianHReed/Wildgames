@@ -35,6 +35,7 @@ export const DEEDS: Deed[] = [
   { id: "rack", name: "Drying rack", icon: "🎏", blurb: "Dry fish, tomatoes and herbs by the kitchen: dried food keeps for good", price: 60, isle: "skerry" },
   { id: "net", name: "Fishing net", icon: "🥅", blurb: "Tow it behind a fishing sailboat or a lugger: it fills as you sail through the fish", price: 140, isle: "skerry" },
   { id: "smoke", name: "Smokehouse", icon: "💨", blurb: "Smoke fish and cheese over a slow fire, a whole net's worth at a time: it keeps for good and sells best", price: 350, isle: "skerry" },
+  { id: "barn", name: "Barn", icon: "🐐", blurb: "A stone barn and a trough: animals that eat well give twice as much, and sheep have lambs", price: 320, isle: "highfield" },
   { id: "compost", name: "Hot compost bin", icon: "🪱", blurb: "Your compost heap makes twice as much, twice as quick", price: 80, isle: "highfield" },
   { id: "cellar", name: "Cool cellar", icon: "🚪", blurb: "Your stores hold 80 more, and food in them and in boxes by your house keeps 4× longer", price: 250, isle: "vinara" },
   { id: "bigcan", name: "Brass watering can", icon: "🫗", blurb: "Holds 20 waterings instead of 8", price: 90, isle: "vinara" },
@@ -177,6 +178,53 @@ export function smokehouse(): number[] {
   for (let r = 0; r < 3; r++) for (let i = 0; i < 5 - r; i++) t.cylinder("x", W + 0.27, 0.09 + r * 0.155, -0.42 + r * 0.09 + i * 0.18, 0.085, 0.42, 7, log, cut); // the woodpile
   return t.a;
 }
+/** a barn: stone to the knee and lime plaster over it, a wide doorway on straw and stalls, a hay door up in the gable, a tiled
+ * roof; outside, a trough under the eaves on one side and a water butt on the other. It faces +z; you can walk in */
+const BW = 2.3, BD = 1.9, BH = 2.35, RIDGE = 3.75, DOOR = 0.95;
+const BARN_WALLS: B[] = [
+  [-BW, -1.2, -BD, BW, BH, -BD + 0.3], [-BW, -1.2, -BD, -BW + 0.3, BH, BD], [BW - 0.3, -1.2, -BD, BW, BH, BD],
+  [-BW, -1.2, BD - 0.3, -DOOR, BH, BD], [DOOR, -1.2, BD - 0.3, BW, BH, BD], [-DOOR, 2.1, BD - 0.3, DOOR, BH, BD],
+  [DOOR + 0.1, -1.2, BD + 0.12, BW + 0.05, 0.55, BD + 0.62], [-BW + 0.05, -1.2, BD + 0.08, -BW + 0.7, 0.85, BD + 0.72],
+  [-BW, -1.2, -BD, BW, 0.03, BD], [-DOOR, -1.2, BD, DOOR, -0.25, BD + 0.4], [-DOOR, -1.2, BD + 0.4, DOOR, -0.53, BD + 0.8], [-0.06, 0, -BD + 0.3, 0.06, 1.07, -0.14],
+];
+export function barnModel(): number[] {
+  const t = new Tris(), hay = hex("#d8b85a"), hayB = hex("#c7a448"), red = hex("#a5452f"), redB = hex("#93392a");
+  t.box(-BW + 0.28, -1.2, -BD + 0.28, BW - 0.28, 0.03, BD - 0.02, MED.slabB, hayB);
+  t.box(-DOOR + 0.004, -1.2, BD - 0.01, DOOR - 0.004, -0.25, BD + 0.4, MED.slabB, MED.stoneC); t.box(-DOOR + 0.004, -1.2, BD + 0.39, DOOR - 0.004, -0.53, BD + 0.8, MED.slabB, MED.stoneC); // steps down, under the grass on level ground
+  const wall = (x0: number, z0: number, x1: number, z1: number, y1 = BH, y0 = -1.2) => { if (y0 < 0.6) t.box(x0 - 0.03, y0, z0 - 0.03, x1 + 0.03, 0.6, z1 + 0.03, MED.stoneB, MED.stoneC); t.box(x0, Math.max(0.6, y0), z0, x1, y1, z1, MED.white); };
+  wall(-BW, -BD, BW, -BD + 0.3); wall(-BW, -BD + 0.3, -BW + 0.3, BD - 0.3); wall(BW - 0.3, -BD + 0.3, BW, BD - 0.3);
+  wall(-BW, BD - 0.3, -DOOR, BD); wall(DOOR, BD - 0.3, BW, BD); t.box(-DOOR, 2.16, BD - 0.3, DOOR, BH, BD, MED.white);
+  t.box(-DOOR - 0.12, 2.02, BD - 0.34, DOOR + 0.12, 2.18, BD + 0.04, MED.beam);
+  for (const [z, s] of [[-BD, -1], [BD - 0.3, -1], [-BD + 0.3, 1], [BD, 1]] as const) t.tri([-BW, BH, z], s > 0 ? [BW, BH, z] : [0, RIDGE - 0.06, z], s > 0 ? [0, RIDGE - 0.06, z] : [BW, BH, z], MED.white); // the gables, inside and out
+  // the hay door in the gable, open on the loft, and the beam and hook over it
+  t.box(-0.36, 2.52, BD + 0.004, 0.36, 3.22, BD + 0.016, MED.door); t.ellipsoid(0, 2.7, BD + 0.02, 0.3, 0.17, 0.1, 0, 8, (lat) => (lat < 0.5 ? hayB : hay));
+  for (const s of [-1, 1]) t.box(s > 0 ? 0.37 : -0.72, 2.5, BD + 0.004, s > 0 ? 0.72 : -0.37, 3.24, BD + 0.05, red);
+  t.box(-0.05, 3.34, BD + 0.004, 0.05, 3.44, BD + 0.55, MED.beam); t.box(-0.012, 3.1, BD + 0.47, 0.012, 3.34, BD + 0.494, K.iron);
+  // the roof: courses of tile down each side, and a ridge
+  for (const s of [-1, 1]) for (let k = 0; k < 7; k++) {
+    const W = BW + 0.35, a = 0.02 + (k * W) / 7, b = a + W / 7 + 0.05, y = (x: number) => RIDGE - (x * (RIDGE - BH)) / BW + (6 - k) * 0.004, l = Math.hypot(b - a, y(a) - y(b));
+    t.obox([(s * (a + b)) / 2, (y(a) + y(b)) / 2 + 0.03, 0], [(s * (b - a)) / l, (y(b) - y(a)) / l, 0], [(s * (y(a) - y(b))) / l, (b - a) / l, 0], [0, 0, s], [l / 2, 0.045, BD + 0.3 + (k % 3) * 0.004], [MED.tileA, MED.tileB, MED.tileC][k % 3]!);
+  }
+  t.cylinder("z", 0, RIDGE + 0.05, 0, 0.1, 2 * BD + 0.62, 8, MED.tileD);
+  // the doors, swung back flat against the front, boarded and braced
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const x = s * (DOOR + 0.16 + i * 0.235); t.box(x - 0.112, 0.66, BD + 0.01, x + 0.112, 2.0, BD + 0.055, i % 2 ? red : redB); }
+  for (const s of [-1, 1]) for (const y of [0.85, 1.75]) t.box(s > 0 ? DOOR + 0.05 : -DOOR - 0.98, y, BD + 0.056, s > 0 ? DOOR + 0.98 : -DOOR - 0.05, y + 0.09, BD + 0.085, MED.white);
+  // inside: a rail between two stalls at the back, straw heaped, a manger
+  t.box(-0.04, 0.03, -BD + 0.31, 0.04, 1.0, -0.2, MED.plank); t.box(-0.06, 1.0, -BD + 0.31, 0.06, 1.07, -0.14, MED.beam);
+  for (const [x, z, r] of [[-1.2, -0.9, 0.6], [1.15, -0.8, 0.55], [-1.5, 0.6, 0.36]] as const) t.ellipsoid(x, 0.06, z, r, 0.17, r * 0.8, x, 9, (lat, lon) => (Math.floor(lon * 12) % 2 ? hay : hayB));
+  // the trough by the door, full of grain; the water butt
+  const tx0 = DOOR + 0.1, tx1 = BW + 0.05, tz0 = BD + 0.14, tz1 = BD + 0.62;
+  for (const x of [tx0 + 0.12, tx1 - 0.12]) t.box(x - 0.05, 0, tz0 + 0.05, x + 0.05, 0.2, tz1 - 0.05, MED.beam);
+  t.box(tx0 - 0.02, -1.2, BD + 0.035, tx1 + 0.02, 0, tz1 + 0.03, MED.stoneB, MED.stoneC); t.box(-BW + 0.03, -1.2, BD + 0.035, -BW + 0.74, 0, BD + 0.76, MED.stoneB, MED.stoneC); // their footing
+  t.box(tx0, 0.2, tz0, tx1, 0.26, tz1, MED.board);
+  for (const z of [tz0, tz1 - 0.05]) t.box(tx0, 0.26, z, tx1, 0.55, z + 0.05, MED.plank);
+  for (const x of [tx0, tx1 - 0.05]) t.box(x, 0.26, tz0 + 0.05, x + 0.05, 0.55, tz1 - 0.05, MED.plank);
+  t.box(tx0 + 0.05, 0.26, tz0 + 0.05, tx1 - 0.05, 0.45, tz1 - 0.05, hayB, hay);
+  const bx = -BW + 0.38, bz = BD + 0.4;
+  t.cylinder("y", bx, 0.4, bz, 0.3, 0.8, 10, MED.plank, MED.beam); t.cylinder("y", bx, 0.81, bz, 0.25, 0.012, 10, hex("#4f8f9a"));
+  for (const y of [0.2, 0.62]) t.cylinder("y", bx, y, bz, 0.312, 0.05, 10, K.iron);
+  return t.a;
+}
 /** a compost heap: a three-sided bin of boards, dark crumbly compost heaped inside, a fork leaning on it.
  * `hot`: the bin bought at Highfield, with a slatted front and a lid propped open to keep the heat in */
 export function compostBin(hot = false): number[] {
@@ -250,6 +298,13 @@ export class Property {
   baseY = 0;
   /** where the drying rack and the compost heap stand (null: put away, or not placed yet) */
   rackAt: { x: number; z: number; yaw: number } | null; compostAt: { x: number; z: number; yaw: number } | null; smokeAt: { x: number; z: number; yaw: number } | null;
+  barnAt: { x: number; z: number; yaw: number } | null = null;
+  /** the height of the barn's floor: over the highest ground inside, so no grass comes up through it, and no more than three steps up from the yard */
+  private level(b: { x: number; z: number; yaw: number }) {
+    const c = Math.cos(b.yaw), s = Math.sin(b.yaw), h = (u: number, v: number) => this.scene.heightAt(b.x + u * c + v * s, b.z - u * s + v * c);
+    let top = -Infinity; for (let u = -BW; u <= BW + 0.01; u += BW / 4) for (let v = -BD; v <= BD + 0.01; v += BD / 4) top = Math.max(top, h(u, v));
+    return Math.min(top, h(0, BD + 1) + 0.8);
+  }
   constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number } | null; compost: { x: number; z: number; yaw: number } | null; smoke?: { x: number; z: number; yaw: number } | null }) {
     this.rackAt = spots.rack; this.compostAt = spots.compost; this.smokeAt = spots.smoke ?? null;
   }
@@ -281,6 +336,7 @@ export class Property {
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
     if (this.owned.has("rack") && this.rackAt) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push(...placeBoxes([[-0.95, 0, -0.45, 0.95, 1.5, 0.45]], b.x, g, b.z, b.yaw)); }
     if (this.owned.has("smoke") && this.smokeAt) { const b = this.smokeAt, g = this.scene.heightAt(b.x, b.z); put(smokehouse(), b.x, g, b.z, b.yaw, out); this.boxes.push(...placeBoxes([[-0.86, -0.3, -0.76, 0.86, 2.4, 0.76], [0.86, 0, -0.55, 1.3, 0.5, 0.45]], b.x, g, b.z, b.yaw)); }
+    if (this.owned.has("barn") && this.barnAt) { const b = this.barnAt, g = this.level(b); put(barnModel(), b.x, g, b.z, b.yaw, out); this.boxes.push(...placeBoxes(BARN_WALLS, b.x, g, b.z, b.yaw)); }
     if (this.compostAt) { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(this.owned.has("compost")), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
     if (this.owned.has("cellar")) { const b = this.cellarAt, g = this.scene.heightAt(b.x, b.z); put(cellarHatch(), b.x, g, b.z, b.yaw, out); }
     this.estate?.build(this.owned, out, this.boxes, this.seats);

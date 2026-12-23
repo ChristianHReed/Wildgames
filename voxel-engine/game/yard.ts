@@ -81,7 +81,7 @@ export const YARD: YardSpec[] = [
   { id: "birdbath", item: "Bird bath", icon: "🐦", kind: "furn", price: 30, isles: ["porto", "skerry"], blurb: "Stone bowl of rainwater for the birds" },
   // (one on each island, and nowhere else)
   { id: "runestone", item: "Rune stone", icon: "🗿", kind: "furn", price: 90, isles: ["skerry"], only: true, blurb: "A tall grey stone with a red serpent carved round it" },
-  { id: "skeps", item: "Bee bench", icon: "🐝", kind: "furn", price: 80, isles: ["highfield"], only: true, blurb: "Three straw hives under a little roof" },
+  { id: "skeps", item: "Bee bench", icon: "🐝", kind: "furn", fruit: "Honey", seasons: [0, 1, 2], price: 80, isles: ["highfield"], only: true, blurb: "Three straw hives: honey every other day but in winter, and more of it with flowers and fruit trees round them" },
   { id: "pithos", item: "Painted garden jar", icon: "🏺", kind: "furn", price: 85, isles: ["vinara"], only: true, blurb: "Waist high, white and blue, spilling flowers" },
   { id: "lion", item: "Stone lion", icon: "🦁", kind: "furn", price: 110, isles: ["porto"], only: true, blurb: "He has watched the harbour for five hundred years" },
   { id: "scarecrow", item: "Scarecrow", icon: "🧑‍🌾", kind: "furn", price: 25, isles: ["highfield"], blurb: "Keeps the gulls off the garden" },
@@ -91,6 +91,8 @@ export const yardOf = (id: string) => YARD.find((y) => y.id === id);
 export const yardFor = (item: string) => YARD.find((y) => y.item === item) ?? YARD.find((y) => y.fruit === item && y.kind === "tree");
 /** a fruit's name for many of them ("apples", "peaches") */
 export const fruits = (f: string) => (f.endsWith("s") ? f : f.endsWith("ch") ? `${f}es` : `${f}s`).toLowerCase();
+/** the one piece of garden furniture that bears something: the bee bench, and how far its bees fly (m) */
+const HIVE = "skeps", FORAGE = 8;
 /** how many one picking gives */
 const YIELD: Record<string, number> = { tree: 3, bush: 2 };
 /** the game seconds in a day of the clock (game/weather.ts: about 24 minutes) */
@@ -123,12 +125,22 @@ export class Yard {
     if (dt <= 0) return;
     const s = this.season(), k = seasonGrowth();
     for (const t of this.things) {
-      const sp = yardOf(t.id); if (!sp?.grow) continue;
+      const sp = yardOf(t.id); if (sp?.id === HIVE) { if (sp.seasons!.includes(s)) t.f = Math.min(1, t.f + (dt * this.bees(t).pace) / (2 * DAY)); continue; }
+      if (!sp?.grow) continue;
       if (t.g < 1) { t.g = Math.min(1, t.g + (dt * k) / (sp.grow * DAY)); continue; }
       if (!sp.fruit) continue;
       if (sp.seasons!.includes(s)) t.f = Math.min(1, t.f + dt / DAY); // (a day to bear again)
       else if (t.f < 1) t.f = 0; // (out of season: no new fruit sets; ripe fruit waits for you)
     }
+  }
+  /**
+   * A bee bench's bees: they fly `FORAGE` m, to flowers, blossoming bushes and fruit trees, planters. One honey for the wild
+   * flowers, one more for every four of yours, up to three; benches in reach of each other share the flowers, and more than two fill slowly.
+   */
+  bees(t: Thing) {
+    const near = (o: Thing) => !o.hidden && Math.hypot(o.x - t.x, o.z - t.z) < FORAGE, benches = Math.max(1, this.things.filter((o) => o.id === HIVE && near(o)).length);
+    const blooms = this.things.filter((o) => { const k = yardOf(o.id); return !!k && o.g >= 1 && near(o) && (k.kind === "flower" || k.kind === "bush" || (k.kind === "tree" && !!k.fruit) || k.id === "planter" || k.id === "pithos"); }).length;
+    return { n: 1 + Math.min(2, Math.floor(blooms / 4 / benches)), blooms, pace: Math.min(1, 2 / benches) };
   }
   /** grow, and rebuild the mesh when anything looks different */
   update(now: number) {
@@ -222,7 +234,8 @@ export class Yard {
   }
   /** pick a tree's or bush's fruit: what and how many */
   pick(t: Thing) {
-    const sp = yardOf(t.id)!; t.f = 0; this.dirty = true;
+    const sp = yardOf(t.id)!, honey = t.id === HIVE ? this.bees(t).n : 0; t.f = 0; this.dirty = true;
+    if (honey) return { item: sp.fruit!, n: honey };
     return { item: sp.fruit!, n: YIELD[sp.kind] ?? 2 };
   }
 
