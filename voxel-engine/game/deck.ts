@@ -17,12 +17,14 @@ export class Decks implements Extra {
   private on: { b: Boat; l: readonly [number, number, number]; yaw: number } | null = null;
   constructor(private boats: () => readonly Boat[], private property: Property | null, private stores: Stores | null = null,
     /** the trees, bushes, fences and garden furniture you have put out (game/yard.ts) */
-    private yard: { topAt(x: number, y: number, z: number): number | null } | null = null) {}
+    private yard: { topAt(x: number, y: number, z: number): number | null } | null = null,
+    /** carts and wagons standing about (game/wagon.ts) */
+    private carts: ((x: number, y: number, z: number) => number | null) | null = null) {}
   solid(x: number, y: number, z: number) { return this.top(x, y, z) !== null; }
   top(x: number, y: number, z: number) {
     for (const b of this.boats()) { const t = b.topAt(x, y, z); if (t !== null) return t; }
     const t = this.property ? this.property.topAt(x, y, z) : null;
-    return t ?? (this.stores ? this.stores.topAt(x, y, z) : null) ?? (this.yard ? this.yard.topAt(x, y, z) : null);
+    return t ?? (this.stores ? this.stores.topAt(x, y, z) : null) ?? (this.yard ? this.yard.topAt(x, y, z) : null) ?? (this.carts ? this.carts(x, y, z) : null);
   }
   /** the same as it is drawn: a deck where her pitching and rolling have it now (where the character's feet go) */
   floor(x: number, y: number, z: number) {

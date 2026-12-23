@@ -272,6 +272,64 @@ export function wagon(load: "hay" | "tilt"): Part[] {
   }
   return [{ tris: t.a, solid: false }];
 }
+// ── the ones you drive (game/wagon.ts): bodies without their wheels, which are drawn turning ──
+/** a wheel by itself, turning about x */
+export function loneWheel(R: number): number[] { const t = new Tris(2, true); wheel(t, 0, 0, 0, R); return t.a; }
+/** the seat board on its two irons, with a footboard ahead of it: the board's top at `y`, its middle at `z` */
+function driversSeat(t: Tris, y: number, z: number, w: number, floor: number) {
+  t.box(-w, y - 0.06, z - 0.2, w, y, z + 0.2, M.plank); t.box(-w, y, z - 0.23, w, y + 0.26, z - 0.18, M.plankB);
+  for (const x of [-w + 0.08, w - 0.12]) t.box(x, floor, z - 0.12, x + 0.04, y - 0.06, z + 0.12, M.iron);
+}
+/** a farm cart on one axle (the origin, on the ground under it), its shafts running forward either side of the horse */
+export function farmCart(): number[] {
+  const t = new Tris(2, true);
+  t.cylinder("x", 0, 0.6, 0, 0.05, 1.62, 6, M.oakB); t.box(-0.5, 0.64, -0.9, -0.42, 0.74, 0.95, M.oakB); t.box(0.42, 0.64, -0.9, 0.5, 0.74, 0.95, M.oakB);
+  for (let x = -0.64, k = 0; x < 0.6; x += 0.16, k++) t.box(x, 0.74, -1.0, x + 0.155, 0.79, 1.0, k % 2 ? M.plank : M.plankB);
+  for (const e of [-1, 1]) {
+    for (const q of [0, 0.22]) t.box(e * 0.66 - 0.02, 0.8 + q, -1.0, e * 0.66 + 0.02, 1.0 + q, 1.0, q ? M.green : M.plankB);
+    for (const z of [-0.94, -0.3, 0.34, 0.94]) t.box(e * 0.7 - 0.03, 0.72, z - 0.03, e * 0.7 + 0.03, 1.26, z + 0.03, M.oak);
+    // the shaft: up from under the bed to the horse's shoulder
+    t.obox([e * 0.46, 0.83, 1.55], [0, 0.17, 0.985], [e, 0, 0], [0, 0.985, -0.17], [0.72, 0.035, 0.035], M.oakC);
+    t.obox([e * 0.45, 0.965, 2.75], [0, 0.015, 1], [e, 0, 0], [0, 1, -0.015], [0.55, 0.033, 0.033], M.oakC);
+    t.box(e * 0.45 - 0.045, 0.93, 3.24, e * 0.45 + 0.045, 1.01, 3.32, M.iron);
+  }
+  t.box(-0.64, 0.8, -1.02, 0.64, 1.2, -0.98, M.green); t.box(-0.64, 0.8, 0.98, 0.64, 1.02, 1.02, M.plankB);
+  driversSeat(t, 1.24, 0.72, 0.62, 0.79);
+  t.obox([0, 0.86, 1.16], [1, 0, 0], [0, 0.45, 0.893], [0, 0.893, -0.45], [0.5, 0.17, 0.02], M.plank);
+  return t.a;
+}
+/** a four-wheeled wagon's bed and raked sides (the origin on the ground under the back axle, the front one 2.3 m ahead) */
+export function farmWagon(): number[] {
+  const t = new Tris(2, true), z0 = -0.75, z1 = 3.0;
+  t.cylinder("x", 0, 0.58, 0, 0.055, 1.7, 6, M.oakB); t.box(-0.07, 0.6, -0.5, 0.07, 0.74, 2.5, M.oakB); for (const z of [0, 2.3]) t.box(-0.6, 0.7, z - 0.07, 0.6, 0.84, z + 0.07, M.oak);
+  for (let x = -0.7, k = 0; x < 0.66; x += 0.175, k++) t.box(x, 0.84, z0, x + 0.17, 0.89, z1, k % 2 ? M.plank : M.plankB);
+  const L = (z1 - z0) / 2, m = (z0 + z1) / 2;
+  for (const e of [-1, 1]) {
+    for (const q of [0, 0.26]) t.obox([e * (0.77 + q * 0.3), 1.03 + q, m], [0, 0, 1], [e * 0.29, 0.957, 0], [0.957, -e * 0.29, 0], [L, 0.115, 0.02], q ? M.red : M.plankB);
+    for (let k = 0; k < 5; k++) t.obox([e * 0.86, 1.13, z0 + 0.1 + k * 0.885], [0, 0, 1], [e * 0.29, 0.957, 0], [0.957, -e * 0.29, 0], [0.04, 0.34, 0.03], M.oak);
+  }
+  t.box(-0.72, 0.89, z0 - 0.02, 0.72, 1.38, z0 + 0.02, M.red); t.box(-0.72, 0.89, z1 - 0.02, 0.72, 1.2, z1 + 0.02, M.plankB);
+  driversSeat(t, 1.52, 2.6, 0.72, 0.89);
+  t.obox([0, 0.98, 3.2], [1, 0, 0], [0, 0.45, 0.893], [0, 0.893, -0.45], [0.55, 0.2, 0.02], M.plank);
+  return t.a;
+}
+/** the front axle, its turning plate and the pole between a pair of horses: it turns about the origin (the king pin) */
+export function wagonPole(): number[] {
+  const t = new Tris(2, true);
+  t.cylinder("x", 0, 0.5, 0, 0.05, 1.66, 6, M.oakB); t.cylinder("y", 0, 0.62, 0, 0.32, 0.08, 10, M.iron); t.box(-0.09, 0.5, -0.09, 0.09, 0.6, 0.3, M.oak);
+  t.obox([0, 0.68, 1.75], [0, 0.11, 0.994], [1, 0, 0], [0, 0.994, -0.11], [1.6, 0.045, 0.045], M.oakC);
+  t.box(-0.62, 0.55, 0.78, 0.62, 0.63, 0.86, M.oakC); t.box(-0.5, 0.86, 3.22, 0.5, 0.94, 3.3, M.oakC); // the bar the traces hook to, and the yoke
+  return t.a;
+}
+/** a hitching rail with a water trough beside it: where horses and carts stand */
+export function hitchingRail(): Part[] {
+  const t = new Tris(2, true);
+  for (const x of [-1.5, 0, 1.5]) t.box(x - 0.07, -0.3, -0.07, x + 0.07, 1.05, 0.07, M.oak);
+  t.box(-1.7, 0.86, -0.05, 1.7, 0.96, 0.05, M.oakC); for (const x of [-1.0, 0.8]) t.cylinder("x", x, 0.91, 0, 0.085, 0.09, 8, M.rope);
+  for (const z of [0.42, 0.88]) t.box(-0.8, 0, z, 0.8, 0.5, z + 0.06, M.plankB); for (const x of [-0.86, 0.8]) t.box(x, 0, 0.4, x + 0.06, 0.54, 0.96, M.plank);
+  t.box(-0.8, 0.02, 0.48, 0.8, 0.4, 0.88, M.slateC);
+  return [{ tris: t.a, solid: true }];
+}
 /** a two-wheeled handcart resting on its handles, with sacks in it */
 export function handcart(sacks = true): Part[] {
   const t = new Tris(2, true);
