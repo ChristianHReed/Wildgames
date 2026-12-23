@@ -15,8 +15,13 @@ import { addFood } from "../game/cook";
 import { KEEPS } from "../game/pantry";
 import { HOLDS } from "../game/storage";
 import { FESTS, ISLE_TITLE } from "../game/festivals";
+import { DECOR } from "../game/decor";
+import { LIVESTOCK } from "../game/barn";
+import { CUSTOMERS } from "../game/customers";
+import { FEST_WANTS, ISLE_PRICES, SEASON_WANTS, SHORT_OF, TRADING } from "../game/demand";
+import { islander } from "../island/chain/folk";
 import { TELLERS, SHOP_TALK, ISLE_NEWS, HI, TIP, MEN, WOMEN } from "../game/talk";
-import { DEFAULT_LOOK, OUTFITS } from "../farm/looks";
+import { DEFAULT_LOOK, OUTFITS, SPECIALS } from "../farm/looks";
 import { hex } from "../farm/farm-scene";
 
 export const REALM = "realm", TOWN = "Lakeside";
@@ -77,16 +82,26 @@ for (const r of RODS) [r.name, r.blurb] = rods[r.id] ?? [r.name, r.blurb];
 DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 
 // ── what is sold, all at the one market ──
-keep(TOOLS, (t) => t.id !== "pots");
+Object.assign(TOOLS.find((t) => t.id === "pots")!, { name: "Crayfish creels", icon: "🦞", use: "Drop them in lake or river, haul up crayfish later, and now and then an eel" });
 TOOLS.splice(2, 0, BOW); // (hunting: medieval/wildlife.ts)
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
-const noDocks = new Set(["farmhouse", "estate", "dock2", "dock3", "net", "barn"]);
+const noDocks = new Set(["estate", "dock2", "dock3", "net"]);
 keep(DEEDS, (d) => !noDocks.has(d.id));
 for (const d of DEEDS) if (d.isle) d.isle = REALM;
+const deed = (id: string) => DEEDS.find((d) => d.id === id)!;
+Object.assign(deed("farmhouse"), { name: "Tall house", blurb: "A second storey under the thatch, with a stair and your bed upstairs" });
+deed("barn").blurb = "A timber barn and a trough behind your house: animals that eat well give twice as much, and sheep have lambs";
+/** what the farm wagon costs, at the stables or from the upgrades */
+export const WAGON = 320;
+DEEDS.push({ id: "wagon", name: "Farm wagon", icon: "🐎", blurb: "Four wheels and a pair of horses: room for sixteen crates", price: WAGON },
+  { id: "tyres", name: "Iron tyres", icon: "🛞", blurb: "The smith shoes the wheels of your cart and wagon: a load doesn't slow them, and they roll better on a road", price: 180 });
 SHOP[REALM] = [...SHOP.porto!];
 const foreign = new Set(["palm", "orange", "lemon", "sandpath", "cypress"]);
 keep(YARD, (y) => !foreign.has(y.id));
-for (const y of YARD) y.isles = [REALM];
+for (const y of YARD) { y.isles = [REALM]; y.only = false; }
+(SPECIALS as { isle: string }[]).forEach((g) => { g.isle = REALM; }); // (every garment is sold at the one market)
+LIVESTOCK[REALM] = [{ kind: "hen", price: 40 }, { kind: "lamb", price: 90 }, { kind: "goat", price: 130 }, { kind: "sheep", price: 150 }];
+for (const d of DECOR) for (const k of ["name", "hint", "blurb"] as const) if (d[k]) d[k] = d[k]!.replace(/ \((\w+), [^)]+\)/, " ($1, on the green)").replace(/Blossom Dance/g, "May Day dance").replace(/Vintage Feast/g, "Harvest Home").replace(/Lantern Night/g, "Candle Night").replace(/Fishing Derby|Derby/g, "Lake Fair");
 // (nothing here needs what only an olive grove gives)
 keep(RECIPES, (r) => !["Olive oil", "Olives"].some((k) => k in r.needs));
 
@@ -104,25 +119,67 @@ RECIPES.unshift({ out: "Roast meat", n: 1, at: "pot", needs: { "Wild meat": 1 },
 PRICES.Hide = 10; ICONS.Hide = "🟫"; ICONS[ARROW] = "🪶";
 HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew", "Hide", ARROW);
 
-// ── the way up ── (the trader's path is all ships and docks: it comes with wagons and a second town)
-const drop = new Set(["pots", "farmhouse", "estate", "hands", "net", "barn"]);
-keep(CHAPTERS, (ch) => ch.id !== "trader");
+// ── the way up ── (the trader's path is ships and docks in the islands; here it is carts and wagons)
+const drop = new Set(["estate", "hands", "net", "dock2", "dock3"]);
 for (const ch of CHAPTERS) {
   keep(ch.steps, (s) => s.kind !== "boat" && !drop.has(s.id));
   for (const s of ch.steps) if (s.isle) s.isle = REALM;
 }
+CHAPTERS.find((ch) => ch.id === "trader")!.steps.push(
+  { id: "wagon", kind: "deed", icon: "🐎", name: "Farm wagon", price: WAGON, unlocks: ["A pair of horses, and room for 16 crates", "A whole cartload off the notice board, and your own goods besides"] },
+  { id: "tyres", kind: "deed", icon: "🛞", name: "Iron tyres", price: 180, rank: 2, unlocks: ["A full load doesn't slow your cart or wagon", "They go a tenth faster on the roads"] });
 fill(STEPS_ALL, CHAPTERS.flatMap((ch) => ch.steps));
+for (const s of STEPS_ALL) { const d = s.kind === "deed" ? DEEDS.find((e) => e.id === s.id) : s.kind === "tool" ? TOOLS.find((e) => e.id === s.id) : s.kind === "rod" ? RODS.find((e) => e.id === s.id) : null; if (d) { s.name = d.name; s.icon = d.icon; } }
 const say = (id: string, unlocks: string[]) => { const s = STEPS_ALL.find((e) => e.id === id); if (s) s.unlocks = unlocks; };
 say("cane", ["Reaches 4 m down: carp and eels, octopus and squid", "Casts farther, a little more time on each circle"]);
 say("brass", ["Reaches 12 m down: pike and char, lobster and grouper", "4 slips before a fish gets away"]);
 say("deep", ["The giants: catfish and sturgeon, tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]);
 say("cottage", ["A bigger house: a second room, and a pergola to sit under"]);
+say("farmhouse", ["Two storeys under the thatch, with a stair up to your bed", "More room on the walls and floors for what you find and win"]);
+say("pots", ["Three creels to set in the lake or the river", "Come back for crayfish, now and then an eel"]);
 say("jars", ["Make potted fish, relish and pickled onions", "They keep for good and sell best"]);
 say("bedroll", ["Sleep under the stars: roll it out anywhere after dark", "Wake rested, and hungry slower all day"]);
 CHAPTERS[0]!.blurb = "What everyone needs: tools, warm clothes and a better rod";
 RANKS.fisher.names = ["New to the water", "Angler", "Lake hand", "Boatman", "Master fisher", "Old man of the lake"];
-RANKS.fisher.how = "Grows with every fish you land"; CHAPTERS.find((ch) => ch.id === "fisher")!.blurb = RANKS.fisher.how;
+RANKS.fisher.how = "Grows with every fish you land and every creel you haul"; CHAPTERS.find((ch) => ch.id === "fisher")!.blurb = RANKS.fisher.how;
 RANKS.fisher.adds = ["", "", "The map (🗺️) shows where fish are running", "Fish bite sooner", "The map shows sturgeon out in the deep", "One catch in four brings one more"];
+
+Object.assign(RANKS.trader, {
+  icon: "🐎", how: "Grows with cartloads and work off the notice board, and with what you sell, most of all to the trades and by the crate",
+  names: ["New to the road", "Pedlar", "Carter", "Dealer", "Master carter", "Merchant of the realm"],
+  adds: ["", "", "📈 Market prices tells you what the town will be short of tomorrow", "Two cartloads on the notice board each day", "Your crates fetch a tenth more at the market", "Cartloads pay you a quarter more"],
+});
+Object.assign(CHAPTERS.find((ch) => ch.id === "trader")!, { icon: RANKS.trader.icon, blurb: RANKS.trader.how });
+
+// ── what the market pays ── (never so much that what a trade sells could be sold back at a gain: medieval/check.ts)
+for (const k of Object.keys(ISLE_PRICES)) delete ISLE_PRICES[k];
+ISLE_PRICES[REALM] = { Honey: 1.3, Wool: 1.15, "Roast meat": 1.15, "Smoked fish": 1.15, Strawberries: 1.2, Bread: 0.85, Flour: 0.85, Cabbage: 0.85, Onion: 0.9, Tomato: 0.9, Pumpkin: 0.9 };
+fill(TRADING, [REALM]);
+fill(SHORT_OF, ["Fish", "Wool", "Egg", "Hide", "Roast meat", "Grilled fish", "Fish stew", "Smoked fish", "Carrot", "Strawberries", "Crab", "Honey", "Wild meat"]);
+Object.assign(SEASON_WANTS.spring, { mul: { Carrot: 1.3, Basil: 1.3, Egg: 1.15, "Pickled onions": 1.15 } });
+Object.assign(SEASON_WANTS.summer, { mul: { Strawberries: 1.2, Watermelon: 1.2, Blueberries: 1.1, "Grilled fish": 1.15 } });
+Object.assign(SEASON_WANTS.autumn, { mul: { Wood: 1.5, "Jar of sardines": 1.1, "Smoked fish": 1.1, Sauerkraut: 1.15, "Roast meat": 1.1 } });
+Object.assign(SEASON_WANTS.winter, { mul: { Wool: 1.25, Hide: 1.25, "Fish stew": 1.2, "Hunter's stew": 1.2, "Vegetable stew": 1.2, "Pumpkin soup": 1.2 } });
+Object.assign(FEST_WANTS, { blossom: { Egg: 1.4, Cherries: 1.4, Honey: 1.3 }, derby: { "Grilled fish": 1.4, Strawberries: 1.4 }, vintage: { "Roast meat": 1.4, Apple: 1.4, Honey: 1.2 }, lantern: { "Hunter's stew": 1.3, "Honey cake": 1.3, "Fish stew": 1.3 } });
+
+/** the market's three regulars (game/customers.ts): never after what a trade in town sells */
+CUSTOMERS[REALM] = [
+  { name: "Brother Anselm", role: "Cellarer of the abbey", icon: "📿", look: () => islander({ sex: "m", age: "old", outfit: 1, hatKind: "none", top: hex("#5a4636"), legs: hex("#4b3a2e"), hair: 0, hairColour: 6, beard: 0 }), why: "Forty brothers at table, and the abbot is fond of his supper.", thanks: "Bless you. You'll be in our prayers, somewhere after the cheese.", wants: [{ item: "Fish", n: 6 }, { item: "Egg", n: 6 }, { item: "Fish stew", n: 1 }, { item: "Carrot", n: 8 }, { item: "Sauerkraut", n: 2 }] },
+  { name: "Dame Philippa", role: "Steward of the manor", icon: "🗝️", look: () => islander({ sex: "f", age: "young", outfit: 1, hatKind: "scarf", top: hex("#6b2f4a"), legs: hex("#3f3040"), hair: 6, hairColour: 1, lashes: true }), why: "My lord hunts badly and eats well, so somebody has to do the finding.", thanks: "Splendid. I shall tell him he shot it himself.", wants: [{ item: "Roast meat", n: 3 }, { item: "Strawberries", n: 8 }, { item: "Hunter's stew", n: 1 }, { item: "Goat's cheese", n: 1 }] },
+  { name: "Serjeant Hew", role: "Captain of the road watch", icon: "🛡️", look: () => islander({ sex: "m", age: "young", outfit: 1, hatKind: "cap", top: hex("#4a5a68"), legs: hex("#3b3a42"), hair: 1, hairColour: 2, beard: 4 }), why: "Three days out to the passes, and the lads won't march on turnips.", thanks: "That'll see us there and back. Safe roads!", wants: [{ item: "Grilled fish", n: 5 }, { item: "Hide", n: 3 }, { item: "Pickled onions", n: 3 }, { item: "Roast meat", n: 2 }] },
+];
+
+// ── things for the house, and things to find ── (the islands' ships and shells stay there)
+const sailors = new Set(["lemon", "anchor", "painting", "wheel", "bottle-ship", "po-elephant", "po-mosaic", "sk-puffin"]);
+keep(DECOR, (d) => d.collect !== "beach" || d.id === "coin");
+for (const d of DECOR) { if (sailors.has(d.id)) d.price = 0; d.only = undefined; } // (a price of nothing: no longer sold, but one you have stays yours)
+const redo = (id: string, o: Partial<(typeof DECOR)[number]>) => Object.assign(DECOR.find((d) => d.id === id)!, o);
+redo("chest", { name: "Iron-bound chest", blurb: "Oak and iron, with a lock that sticks" }); redo("oars", { blurb: "Off an old lake boat" });
+redo("sk-hanging", { blurb: "White stars on red wool, for long nights" }); redo("po-lamp", { name: "Bronze lamp stand" });
+redo("coin", { collect: "wood", w: 0.4, isles: undefined, hint: "In the woods, rarely", blurb: "A king on one side nobody can name" });
+const wood = (id: string, name: string, icon: string, w: number, blurb: string) => DECOR.push({ id, name, icon, slot: "shelf", collect: "wood", w, hint: w < 1 ? "In the woods, rarely" : "In the woods by the roads", blurb });
+wood("oak-sprig", "Sprig of oak", "🌰", 3, "Two acorns, and leaves gone gold"); wood("pine-cone", "Pine cone", "🌲", 3, "It opens when the weather's dry"); wood("feather", "Buzzard's feather", "🪶", 2, "Barred brown and cream");
+wood("toadstool", "Red toadstool", "🍄", 2, "For looking at, never for eating"); wood("horseshoe", "Lost horseshoe", "🧲", 1, "Hang it points up, or the luck runs out"); wood("antler", "Shed antler", "🦌", 0.8, "Three points: a young stag's"); wood("flint", "Flint arrowhead", "🔺", 0.5, "Older than the town, older than the road");
 
 // ── places, festivals, people ──
 ISLE_NAME[REALM] = TOWN; ISLE_NAME.home = `your house in ${TOWN}`; ISLE_TITLE[REALM] = TOWN;
@@ -130,16 +187,17 @@ const fest: Record<string, [string, string]> = {
   blossom: ["May Day", "Blossom on every tree and a dance on the green"], derby: ["Lake Fair", "The biggest fish wins a cup, then a dance on the green"],
   vintage: ["Harvest Home", "The last sheaf is in: a long table, and dancing till late"], lantern: ["Candle Night", "The Winter Cup for the most fish, then lanterns over the green"],
 };
-for (const f of FESTS) { f.isle = REALM; f.where = "the green"; const n = fest[f.id]; if (n) [f.name, f.tell] = n; if (f.contest) f.contest.rivals = ["Old Wat", "Hugh", "Maud"]; }
+for (const f of FESTS) { f.isle = REALM; f.where = "the green"; const n = fest[f.id]; if (n) [f.name, f.tell] = n; if (f.contest) { f.contest.name = f.contest.id === "derby" ? "Lake Fair cup" : "Winter Cup"; f.contest.rivals = ["Old Wat", "Hugh", "Maud"]; } }
 
-TELLERS[REALM] = { name: "Maud", greet: "Welcome to Lakeside market! Fish, bread, eggs in a basket, I buy it all." };
-SHOP_TALK[REALM] = "Everything a holding needs: a watering can, a hoe, a scythe. Seed for the garden, and salt so your fish keeps. Plant it, water it, and it grows itself!";
+TELLERS[REALM] = { name: "Maud", greet: "Welcome to Lakeside market! Fish, bread, eggs in a basket, I buy it all. Bring crates on a cart and I pay better." };
+SHOP_TALK[REALM] = "Everything a holding needs: a watering can, a hoe, creels for crayfish, a scythe. Hens, goats and sheep. Seed for the garden, and salt so your fish keeps. Plant it, water it, and it grows itself!";
 ISLE_NEWS[REALM] = [
   "Follow the river out of the west end of the lake and it takes you down to the open sea. Other fish down there, and whales, if you wait.",
   "The mountains in the east are the end of the world, near enough. Nobody has ever got over them.",
   "They say there are castles over the hills, and towns ten times this size. All I've seen is Lakeside.",
   "There are deer in the woods and boar under the oaks. Take your bow, walk, don't run, and aim behind the shoulder.",
   "Edric at the inn pays well for wild meat, and the weaver takes hides. The smith has arrows when you run out.",
+  "Things turn up in the woods by the roads: feathers, antlers, a coin now and then. Look for the glint.",
   "Pike as long as your arm in the deep water off the jetty. You'll want a better rod than that one.",
   "The watchman sees the whole lake from the top of his tower. He doesn't mind if you climb up.",
 ];

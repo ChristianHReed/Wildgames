@@ -46,7 +46,7 @@ export const FEST_WANTS: Record<string, Mul> = {
 };
 /** an island short of a thing pays this much more for it that day; no price goes past `TOP` times the usual */
 const SHORT = 1.4, TOP = 2.2;
-const SHORT_OF = ["Fish", "Bread", "Flour", "Wool", "Egg", "Olive oil", "Wine", "Crab", "Pizza", "Grilled fish", "Passata", "Dried fish", "Goat's cheese", "Tomato"];
+export const SHORT_OF = ["Fish", "Bread", "Flour", "Wool", "Egg", "Olive oil", "Wine", "Crab", "Pizza", "Grilled fish", "Passata", "Dried fish", "Goat's cheese", "Tomato"];
 
 const hash = (a: number, b: number) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
 const lookup = (m: Mul | undefined, k0: string, k = plainOf(k0)) => m?.[k] ?? (PRESERVED.has(k) ? m?.preserved : undefined) ?? 1;

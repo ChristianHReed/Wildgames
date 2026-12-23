@@ -61,7 +61,7 @@ export function buyBack(k: string) {
 /** ... and for a spare thing of the house's: half what it cost, or by how rare a beach find is (0: not for sale) */
 export function decorBack(d: DecorItem) {
   if (d.price) return Math.floor(d.price / 2);
-  return d.collect === "beach" ? Math.max(1, Math.round(3 / (d.w ?? 1))) : 0;
+  return d.collect === "beach" || d.collect === "wood" ? Math.max(1, Math.round(3 / (d.w ?? 1))) : 0;
 }
 
 /** empty containers a market sells, and what they cost */

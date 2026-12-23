@@ -15,8 +15,8 @@
 import { setting } from "./setting";
 import { sfx } from "./audio";
 import { BOX_SIZE } from "./props";
-import { loadActs, type Loaded } from "./cart";
-import type { Driver, Extra, ExtraCtx } from "./layout";
+import { loadActs, waresOf, type Loaded } from "./cart";
+import type { Driver, Extra, ExtraCtx, Wares } from "./layout";
 import type { Box } from "./storage";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { Input } from "../farm/player";
@@ -70,6 +70,8 @@ export class Wagon implements Extra, Loaded {
   x: number; z: number; yaw: number; y = 0;
   load: Box[] = [];
   owned: boolean;
+  /** iron tyres on its wheels: a load doesn't slow it, and it goes a little better on a road */
+  shod = false;
   readonly holds: number;
   /** m/s ahead (behind: negative), and the front axle's turn (+ left) */
   speed = 0; steer = 0;
@@ -86,6 +88,8 @@ export class Wagon implements Extra, Loaded {
   }
   save() { try { localStorage.setItem(this.key, JSON.stringify({ x: this.x, z: this.z, yaw: this.yaw, steer: this.steer, owned: this.owned, load: this.load })); } catch { /* private mode */ } }
   hand(b: Box) { this.load = this.load.filter((o) => o !== b); this.save(); }
+
+  get wares(): Wares | undefined { return this.owned ? waresOf(this, `Your ${this.cls.name.toLowerCase()}`, this.cls.icon, this.x, this.z) : undefined; }
 
   // ── where things are ──
   /** a point of its own frame on the map */
@@ -182,7 +186,7 @@ export class Wagon implements Extra, Loaded {
     const [hx, hz] = this.atTeam(0, k.ahead + 0.5), road = this.land.roads.dist(hx, hz) < 0.4, full = this.load.length / this.holds;
     const grade = (this.floorAt(c, hx, hz) - this.y) / (k.base + k.ahead + 0.5), town = this.land.town(this.x, this.z);
     const keep = this.cruise ? k.pace[this.cruise]! : 0, ask = f > 0 ? Math.max(keep, inp.run ? k.pace[2] : f < 0.5 ? k.pace[0] : k.pace[0] + (k.pace[1] - k.pace[0]) * ((f - 0.5) / 0.5)) : f < 0 ? (this.speed > 0.3 ? 0 : BACKING * f) : keep;
-    let want = ask * (road ? 1 : 0.76) * (1 - 0.15 * full) * clamp(1 - Math.max(0, grade) * 1.7, 0.25, 1);
+    let want = ask * (road ? (this.shod ? 1.1 : 1) : 0.76) * (1 - (this.shod ? 0 : 0.15) * full) * clamp(1 - Math.max(0, grade) * 1.7, 0.25, 1);
     if (town) want = Math.min(want, k.pace[1]);
     // which way: what you ask; or, trotting on by themselves, along the road
     const most = (v: number) => Math.min(LOCK, Math.asin(clamp((CORNER * L) / Math.max(0.01, v * v), 0, 1)));
@@ -257,6 +261,9 @@ export class Wagon implements Extra, Loaded {
 
   // ── what you can do ──
   acts(c: PlaceCtx): PlaceAct[] {
+    // (it is an upgrade too, so it can be bought from the list: deed and wagon go together)
+    if (this.cls.price && c.has && this.owned !== c.has(this.cls.id)) { if (this.owned) c.gain?.(this.cls.id); else { this.owned = true; this.save(); } }
+    this.shod = !!c.has?.("tyres");
     if (!this.owned) return [];
     if (!this.boxModel) { this.boxModel = (b) => c.stores.model(b); this.drawnAt = ""; }
     if (this.driven) return [

@@ -26,6 +26,8 @@ export const SQUARE = rect(0, 0, 13, 10), GREEN = rect(39, 16, 9.5, 8.5);
 const HOME = { x: -36, z: -11, yaw: 0 };
 const HOME_R: Rect = { x0: HOME.x - 4.4, z0: HOME.z - 3.6, x1: HOME.x + 5.9, z1: HOME.z + 4.4 };
 const COOK: Rect = { x0: -44.4, z0: -13, x1: -40.4, z1: -9 }, GARDEN: Rect = { x0: -57, z0: -14, x1: -49, z1: -8 }, PLOT2: Rect = { x0: -57, z0: -22.5, x1: -49, z1: -16.5 };
+/** the barn stands behind your house, facing it; what grazes on your ground is yours */
+const BARN = { x: -36, z: -21.5, yaw: 0 }, BARN_R: Rect = { x0: BARN.x - 2.8, z0: BARN.z - 2.4, x1: BARN.x + 2.8, z1: BARN.z + 3.6 }, HOMESTEAD: Rect = { x0: -62, z0: -32, x1: -24.5, z1: -1.5 };
 const TOWER = { x: 35, z: -28 }, JETTY = { x: -8, z: 50.4, len: 17 };
 const WHEAT: Rect[] = [{ x0: -78, z0: 7, x1: -62, z1: 19 }];
 /** open strips of the town's fields, seen as colour from afar: [where, its two colours] */
@@ -73,11 +75,11 @@ const KEEP: Rect[] = [];
 export function levelTown(h: H) {
   FLATS.add(SQUARE, h(0, 0), 0.8);
   for (const o of HOUSES) { const r = pad(o, 0.5); FLATS.add(r, h(o.x, o.z), 0.5); KEEP.push(r); }
-  FLATS.add(HOME_R, h(HOME.x, HOME.z), 0.6); FLATS.add(COOK, h(HOME.x, HOME.z), 0.6);
+  FLATS.add(HOME_R, h(HOME.x, HOME.z), 0.6); FLATS.add(COOK, h(HOME.x, HOME.z), 0.6); FLATS.add(BARN_R, h(BARN.x, BARN.z), 0.5);
   FLATS.add(GARDEN, h(-53, -11), 0.5); FLATS.add(PLOT2, h(-53, -19), 0.5);
   FLATS.add(rect(TOWER.x, TOWER.z, 4, 4), h(TOWER.x, TOWER.z) + 1.6, 0.6);
   FLATS.add(GREEN, h(39, 16), 0.8);
-  KEEP.push(SQUARE, HOME_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6));
+  KEEP.push(SQUARE, HOME_R, BARN_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6));
 }
 
 const cob = [hex("#aaa088"), hex("#999988"), hex("#bbaa99"), hex("#99907a")], dirt = [hex("#a58a62"), hex("#98805a"), hex("#b0946a")], soil = hex("#6b4a2f"), furrow = hex("#553a24");
@@ -165,9 +167,9 @@ export function townLayout(h: H): Layout {
   const on = (x: number, z: number, yaw = 0): Placement => ({ x, y: h(x, z), z, yaw });
   return {
     isle: "realm",
-    garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, wheat: WHEAT, beach: shore(h),
+    garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, barn: BARN, homestead: HOMESTEAD, wheat: WHEAT, beach: shore(h),
     jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, smoke: { x: -45.6, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
-    market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} },
+    market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-8.3, -3.4]],
     fair: { x: 39, z: 16, yaw: 0, r: 4.2, gap: 2.4 },
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),

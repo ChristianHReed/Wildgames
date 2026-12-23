@@ -366,9 +366,20 @@ const ALL: Step[] = [
     glow: "#g-tool",
     done: (_w, _m, seen) => seen.has("arrow"),
   },
+  {
+    icon: "🐎", title: "Take a load to market",
+    touch: "The market pays <b>30% more for goods in crates</b> on a cart. At home put what you've grown, caught or cooked into a crate (<b>Open</b>), carry it to your cart and load it. Drive to the market and press <b>🪙 Sell</b>: your cart's load is on the list. Prices change with the <b>season</b>, and each day the town is short of something.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("sell-load"),
+  },
+  {
+    icon: "🍂", title: "Search the woods",
+    touch: "Each morning a few things lie in the woods by the roads: feathers, acorns, now and then an antler or an old coin. Look for a <b>glint</b> and walk up to it. What you find goes in <b>☰ → 🍂 Collection</b>, and looks well on a shelf at home.",
+    done: (_w, _m, seen) => seen.has("find"),
+  },
 ];
 /** the steps this setting has (game/setting.ts) */
-export const STEPS: Step[] = ALL.filter((s) => !setting.tourSkips.includes(s.title)).map((s) => ({ ...s, title: setting.words(s.title), touch: setting.words(s.touch), keys: s.keys && setting.words(s.keys) }));
+export const STEPS: Step[] = ALL.filter((s) => !setting.tourSkips.includes(s.title)).map((s) => ({ ...s, title: setting.words(s.title), touch: setting.tourTexts[s.title] ?? setting.words(s.touch), keys: setting.tourTexts[s.title] ? undefined : s.keys && setting.words(s.keys) }));
 
 const CSS = `
 #t-card{position:fixed;left:50%;top:calc(50px + env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(440px,calc(100vw - 16px));box-sizing:border-box;background:#fbf6eaf0;color:#2a2018;border-radius:14px;box-shadow:0 6px 20px #0006;font:14px/1.3 system-ui,sans-serif;padding:9px 11px 10px;display:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}

@@ -14,14 +14,14 @@ import type { Talk, TalkCtx } from "./talk";
 import { label } from "./cook";
 
 export type Want = { item: string; n: number };
-type Customer = { name: string; role: string; icon: string; /** (made when first drawn: these files load each other) */ look: () => Look; wants: Want[]; /** why they ask, before the order */ why: string; thanks: string };
+export type Customer = { name: string; role: string; icon: string; /** (made when first drawn: these files load each other) */ look: () => Look; wants: Want[]; /** why they ask, before the order */ why: string; thanks: string };
 /** they pay this much more than the stall */
 export const REGULAR = 1.5;
 
 const man = (age: "young" | "old", o: Partial<Look> = {}) => islander({ sex: "m", age, outfit: 1, hair: 1, hairColour: age === "old" ? 6 : 1, beard: age === "old" ? 5 : 2, ...o });
 const woman = (age: "young" | "old", o: Partial<Look> = {}) => islander({ sex: "f", age, outfit: 1, hair: 6, hairColour: age === "old" ? 7 : 1, lashes: true, ...o });
 
-const CUSTOMERS: Record<string, Customer[]> = {
+export const CUSTOMERS: Record<string, Customer[]> = {
   porto: [
     { name: "Hanno", role: "Innkeeper", icon: "🍲", look: () => man("old", { beard: 7 }), why: "My inn's full of sailors, and they're hungry.", thanks: "They'll be singing about this supper tonight!", wants: [{ item: "Fish stew", n: 2 }, { item: "Grilled fish", n: 5 }, { item: "Pizza", n: 2 }, { item: "Bread", n: 4 }] },
     { name: "Sapanibal", role: "Ship's quartermaster", icon: "⚓", look: () => woman("young", { hair: 12 }), why: "We sail on the tide, and the stores are bare.", thanks: "That'll see us across the open water. My thanks.", wants: [{ item: "Dried fish", n: 3 }, { item: "Bread", n: 5 }, { item: "Pickled onions", n: 3 }, { item: "Jar of sardines", n: 2 }] },

@@ -30,6 +30,7 @@
     "asset": "esbuild farm/asset-check.ts --bundle --platform=node --format=esm --log-level=warning --outfile=_work/asset-check.mjs && node _work/asset-check.mjs",
     "people": "esbuild farm/people-check.ts --bundle --platform=node --log-level=warning --outfile=_work/people-check.cjs && node _work/people-check.cjs --people",
     "recipes": "esbuild game/recipe-check.ts --bundle --platform=node --log-level=warning | node -",
+    "realm": "esbuild medieval/check.ts --bundle --platform=node --loader:.bin=binary --log-level=warning --outfile=_work/realm-check.cjs && node _work/realm-check.cjs",
     "loops": "esbuild game/loop-check.ts --bundle --platform=node --log-level=warning | node -",
     "sizes": "esbuild farm/sizes.ts --bundle --platform=node --log-level=warning | node --expose-gc --max-old-space-size=4000 - "
   },

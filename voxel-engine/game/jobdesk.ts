@@ -94,7 +94,9 @@ export type DeskHost = {
   /** for the tour */
   event(id: string): void;
   /** the panel showing rows is redrawn */
-  refresh(): void; prices(): void; trade(): Trade;
+  refresh(): void; prices(): void;
+  /** the notice board offers jobs (false: this land's board is its town's own, errands.ts) */
+  jobs: boolean; trade(): Trade;
   /** a trader who hears of tomorrow's shortages; a job done, for the trader's rank */
   tomorrow(): boolean; delivered(pay: number): void;
 };
@@ -321,7 +323,7 @@ export class JobDesk implements Extra, TalkInteraction {
 
   // ── the panels' rows ──
   /** by the notice board */
-  near(x: number, z: number) { const m = this.h.market; if (!m) return false; const b = inStall(m, BOARD.x, BOARD.z + 0.6); return Math.hypot(b.x - x, b.z - z) < 1.6; }
+  near(x: number, z: number) { const m = this.h.market; if (!m || !this.h.jobs) return false; const b = inStall(m, BOARD.x, BOARD.z + 0.6); return Math.hypot(b.x - x, b.z - z) < 1.6; }
   /** the jobs you have; with `board`, what this island offers too */
   rows(board: boolean): Row[] {
     const isle = this.h.isle, { day, hour } = this.h.clock(), rows: Row[] = [], none = () => {};
@@ -345,7 +347,7 @@ export class JobDesk implements Extra, TalkInteraction {
   /** the first line of the Sell tab: what this island wants today */
   wantRow(): Row | null {
     if (!this.h.market || !TRADING.includes(this.h.isle)) return null;
-    return { icon: "📈", name: "Pays more here today", sub: this.wantText(this.h.isle, 6), btn: "All islands", ok: true, go: () => this.h.prices() };
+    return { icon: "📈", name: "Pays more here today", sub: this.wantText(this.h.isle, 6), btn: TRADING.length > 1 ? "All islands" : "Why?", ok: true, go: () => this.h.prices() };
   }
   private wantText(isle: string, most: number) {
     const { day, hour } = this.h.clock(), w = wants(isle, day, hour), one = (x: Want) => `${x.item === "preserved" ? "🫙 Jars and dried food" : `${icon(x.item)} ${x.item}`} ${percent(x.by)}`;
@@ -357,7 +359,7 @@ export class JobDesk implements Extra, TalkInteraction {
     return TRADING.map((isle) => {
       const w = wants(isle, day, hour), why = [`short of ${label(w.short).toLowerCase()} today`, ...(w.fest ? [`getting ready for the ${w.fest.name}`] : [])];
       return { icon: { porto: "🏛", skerry: "🐟", highfield: "🌾", vinara: "🍇" }[isle] ?? "🏝", name: `${name(isle)}${isle === this.h.isle ? " · you are here" : ""}`,
-        sub: `${this.wantText(isle, 8)}. Pays less: ${w.down.map((x) => label(x.item).toLowerCase()).join(", ")}. ${why.join(", ").replace(/^./, (c) => c.toUpperCase())}.${this.h.tomorrow() ? ` 🔮 Tomorrow: short of ${label(shortOf(isle, Math.floor(day) + 1)).toLowerCase()}.` : ""}`, btn: "", ok: false, go: () => {} };
+        sub: `${this.wantText(isle, 8)}. Pays less: ${w.down.map((x) => label(x.item).toLowerCase()).join(", ")}. It's ${w.season.name.toLowerCase()} and ${w.season.why}. ${why.join(", ").replace(/^./, (c) => c.toUpperCase())}.${this.h.tomorrow() ? ` 🔮 Tomorrow: short of ${label(shortOf(isle, Math.floor(day) + 1)).toLowerCase()}.` : ""}`, btn: "", ok: false, go: () => {} };
     });
   }
   /** a word beside a thing in the Sell tab: what is special about its price here, or where it sells better */

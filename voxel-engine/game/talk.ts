@@ -10,6 +10,7 @@
  * market's prices, your coins and the next thing on the upgrade path, so the hints are always true for this save.
  * Anyone can be given their own conversation; everyone else gets one made from what they are doing (`islanderTalk`).
  */
+import { setting } from "./setting";
 import type { Market } from "./economy";
 import { PRESERVED, priceOf } from "./economy";
 import { percent, wants, type Want } from "./demand";
@@ -172,10 +173,10 @@ export function tellerTalk(c: TalkCtx): Talk {
   const t = TELLERS[c.isle] ?? { name: "The teller", greet: "Welcome to the market!" }, m = c.market;
   const menu = (): Choice[] => [
     { label: "🪙 Let's trade", act: "sell" },
-    { label: "📦 What goods do you sell?", act: "goods" },
+    ...(setting.lake ? [] : [{ label: "📦 What goods do you sell?", act: "goods" } as Choice]),
     { label: "💰 What sells well here?", next: "prices" },
     { label: "🧺 Who's buying today?", next: "orders" },
-    { label: "📜 Any work going?", act: "jobs" },
+    ...(setting.lake ? [] : [{ label: "📜 Any work going?", act: "jobs" } as Choice]),
     { label: "🧰 What tools and seeds do you sell?", next: "tools" },
     { label: "🏝 What should I save for?", next: "upgrades" },
     { label: "🧭 What do the other islands want?", next: "isles" },
@@ -186,11 +187,11 @@ export function tellerTalk(c: TalkCtx): Talk {
     name: t.name, role: m?.name ?? "Market", icon: "🧑‍🌾", start: "hi",
     nodes: {
       hi: { text: `${hello(c)}! I'm ${t.name}. ${t.greet} ${bagTalk(c)}`, choices: menu() },
-      prices: { text: priceTalk(c), choices: [{ label: "📈 And on the other islands?", act: "prices" }, { label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
+      prices: { text: priceTalk(c), choices: [{ label: setting.lake ? "📈 Show me the prices" : "📈 And on the other islands?", act: "prices" }, { label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       orders: { text: open.length ? `${open.map((o) => `${o.who} wants ${orderText(o)}, for ${o.pay} coins.`).join(" ")} They're standing about by the stall, and they pay better than I do.` : "Everyone's had what they came for. There'll be new orders tomorrow.", choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       tools: { text: SHOP_TALK[c.isle] ?? SHOP_TALK.porto!, choices: [{ label: "🧺 Show me the shop", act: "shop" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       upgrades: { text: upgradeTalk(c), choices: [{ label: "🏝 Show me the upgrades", act: "upgrades" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
-      isles: { text: news.slice(0, 3).join(" "), choices: [{ label: "📈 Show me every island's prices", act: "prices" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
+      isles: { text: news.slice(0, 3).join(" "), choices: [...(setting.lake ? [] : [{ label: "📈 Show me every island's prices", act: "prices" } as Choice]), { label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
       more: { text: "What else can I do for you?", choices: menu() },
       bye: { text: pick(["Fair winds!", "Come back with a full hold!", "Mind the gulls, they steal from the counter.", "Until next time, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
     },

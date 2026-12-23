@@ -31,7 +31,7 @@ export type DecorItem = {
   /** sold at this festival's fair stall (game/festivals.ts) */
   fair?: string;
   /** one of the collectables: shown in the 🐚 collection, with a hint where to find it */
-  collect?: "beach" | "keepsake" | "trophy"; hint?: string;
+  collect?: "beach" | "wood" | "keepsake" | "trophy"; hint?: string;
   /** a beach find's island (null: any) and how rare it is (1 common) */
   isles?: string[]; w?: number;
 };
@@ -463,6 +463,51 @@ export function decorModel(id: string, w = 1.4): number[] {
       }
       case "starfish": {
         for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; t.tube([0, 0.014, 0], [Math.cos(a) * 0.08, 0.008, Math.sin(a) * 0.08], 0.022, 0.006, 5, hex("#e07a42")); }
+        break;
+      }
+      case "oak-sprig": {
+        const cap = hex("#7a5a38"), nut = hex("#b8893f"), leaf = hex("#8a7a34"), leafB = hex("#a5722e");
+        t.tube([-0.09, 0.012, 0], [0.07, 0.02, 0.01], 0.006, 0.004, 5, C.oakD);
+        for (const [x, z, a] of [[-0.03, 0.035, 0.5], [0.03, -0.035, -0.6], [0.075, 0.012, 0.1]] as const) t.ellipsoid(x, 0.014, z, 0.045, 0.004, 0.02, a, 9, (_a, b) => (b % 0.25 > 0.12 ? leaf : leafB));
+        for (const [x, z] of [[-0.05, -0.03], [0.005, 0.045]] as const) { t.ellipsoid(x, 0.02, z, 0.024, 0.016, 0.016, 0.3, 8, () => nut); t.ellipsoid(x - 0.016, 0.021, z + 0.004, 0.013, 0.018, 0.018, 0.3, 8, () => cap); }
+        break;
+      }
+      case "pine-cone": {
+        const a = hex("#7d5a3c"), b = hex("#5c402b");
+        for (let k = 0; k < 6; k++) { const x = -0.05 + k * 0.021, r = [0.022, 0.034, 0.038, 0.034, 0.025, 0.013][k]!; t.tube([x, 0.038, 0], [x + 0.024, 0.038, 0], r, r * 0.55, 9, k % 2 ? a : b); }
+        t.cylinder("x", -0.062, 0.038, 0, 0.006, 0.03, 5, C.oakD);
+        break;
+      }
+      case "feather": {
+        const pale = hex("#d9c9a8"), bar = hex("#6e5236"), n = 9;
+        t.tube([-0.13, 0.012, 0], [0.12, 0.02, 0], 0.004, 0.002, 5, C.cream);
+        for (let k = 0; k < n; k++) { const x = -0.07 + k * 0.02, w = 0.026 * Math.sin(((k + 1.2) / (n + 1)) * Math.PI) + 0.006, y = 0.015 + k * 0.0006; for (const s of [-1, 1]) { const p: [number, number, number][] = [[x, y, 0], [x + 0.021, y, 0], [x + 0.034, y + 0.003, s * w], [x + 0.013, y + 0.003, s * w]]; const c = k % 3 === 1 ? bar : pale; t.quad(p[0]!, p[1]!, p[2]!, p[3]!, c); t.quad(p[3]!, p[2]!, p[1]!, p[0]!, c); } }
+        break;
+      }
+      case "toadstool": {
+        const red = hex("#c8352a"), white = hex("#f4ecdc");
+        for (const [x, z, h, r] of [[0, 0, 0.1, 0.06], [0.075, 0.03, 0.06, 0.038]] as const) {
+          t.tube([x, 0, z], [x, h, z], r * 0.28, r * 0.2, 8, white); t.cylinder("y", x, h * 0.72, z, r * 0.4, 0.006, 8, white);
+          t.cone(x, h - 0.004, z, r, r * 0.72, 11, red); t.cylinder("y", x, h - 0.006, z, r * 0.98, 0.008, 11, white);
+          for (let k = 0; k < 6; k++) { const a = k * 1.05 + x * 9, q = k % 2 ? 0.62 : 0.34; t.ellipsoid(x + Math.cos(a) * r * q, h - 0.004 + r * 0.72 * (1 - q), z + Math.sin(a) * r * q, r * 0.12, r * 0.07, r * 0.12, 0, 5, () => white); }
+        }
+        break;
+      }
+      case "antler": {
+        const bone = hex("#c9b48c"), tip = hex("#ece0c4"), b: [number, number, number][] = [[-0.2, 0.02, 0.05], [-0.1, 0.03, 0], [0.03, 0.04, -0.015], [0.15, 0.05, 0.03], [0.23, 0.07, 0.09]];
+        t.cylinder("x", -0.2, 0.022, 0.05, 0.026, 0.02, 8, hex("#8a7350"));
+        for (let k = 0; k < 4; k++) t.tube(b[k]!, b[k + 1]!, 0.019 - k * 0.003, 0.016 - k * 0.003, 7, bone);
+        for (const [k, x, y, z] of [[1, -0.13, 0.06, -0.11], [2, 0.05, 0.08, -0.13], [3, 0.2, 0.09, -0.06]] as const) { const p = b[k]!, m: [number, number, number] = [(p[0] + x) / 2, (p[1] + y) / 2, (p[2] + z) / 2]; t.tube(p, m, 0.012, 0.009, 6, bone); t.tube(m, [x, y, z], 0.009, 0.002, 6, tip); }
+        break;
+      }
+      case "flint": {
+        const a = hex("#5e6268"), b = hex("#7c8188"), P: [number, number][] = [[0.07, 0], [0.02, 0.028], [-0.035, 0.034], [-0.025, 0.012], [-0.05, 0], [-0.025, -0.012], [-0.035, -0.034], [0.02, -0.028]];
+        P.forEach((p, i) => { const q = P[(i + 1) % P.length]!; t.tri([0, 0.016, 0], [q[0], 0.006, q[1]], [p[0], 0.006, p[1]], i % 2 ? a : b); t.tri([0, 0, 0], [p[0], 0.006, p[1]], [q[0], 0.006, q[1]], a); });
+        break;
+      }
+      case "horseshoe": {
+        const rust = hex("#6e4a38"), n = 9, at = (k: number): [number, number, number] => { const a = -2.35 + (k * 4.7) / n; return [Math.cos(a) * 0.065, 0.008, Math.sin(a) * 0.055]; };
+        for (let k = 0; k < n; k++) { const p = at(k), q = at(k + 1), L = Math.hypot(q[0] - p[0], q[2] - p[2]), u: [number, number, number] = [(q[0] - p[0]) / L, 0, (q[2] - p[2]) / L]; t.obox([(p[0] + q[0]) / 2, 0.008, (p[2] + q[2]) / 2], u, [0, 1, 0], [-u[2], 0, u[0]], [L / 2 + 0.004, 0.007, 0.012], k % 3 === 1 ? C.iron : rust); }
         break;
       }
       case "coin": {

@@ -84,7 +84,7 @@ const same = (a: RGB | undefined, b: RGB) => !!a && a.every((v, i) => Math.abs(v
 type Shot = { y: number; d: number; yaw: number };
 const HEAD: Shot = { y: 1.65, d: 1.15, yaw: 0.45 }, FACE: Shot = { y: 1.64, d: 0.82, yaw: 0.2 }, SIDE: Shot = { y: 1.605, d: 1.2, yaw: 0.75 }, FULL: Shot = { y: 0.9, d: 4, yaw: 0.35 }, CHEST: Shot = { y: 1.24, d: 1.75, yaw: 0.35 }, LEGS_AT: Shot = { y: 0.6, d: 2.3, yaw: 0.35 }, FEET: Shot = { y: 0.13, d: 1.15, yaw: 0.8 };
 type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look>; /** the island's own pieces it needs (looks.ts SPECIALS), and which island sells them */ needs?: Garment[]; isle?: IsleOf };
-const SOLD: Record<IsleOf, string> = { porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
+const SOLD: Record<IsleOf, string> = setting.lake ? { porto: "the market", skerry: "the market", highfield: "the market", vinara: "the market" } : { porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
 /** one measurement on a slider, in whole steps between two named ends; `face`: look at the face while it moves */
 type Slider = { ends: [string, string]; min: number; max: number; at: (L: Look) => number; to: (v: number) => Partial<Look>; say: (v: number) => string; face?: boolean };
 type Group =
@@ -194,11 +194,11 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
         if ("tiles" in g) for (const t of g.tiles) {
           const b = document.createElement("button"), c = document.createElement("canvas"), n = document.createElement("span"); b.className = "tile"; c.width = c.height = PIC; n.textContent = t.name; b.append(c, n); box.appendChild(b);
           const locked = !!t.isle && !(t.needs ?? []).every(hasGarment);
-          if (locked) { b.classList.add("locked"); n.textContent = SOLD[t.isle!]!.startsWith(t.name) ? `🔒 ${t.name}` : `${t.name} · 🔒 ${SOLD[t.isle!]}`; }
+          if (locked) { b.classList.add("locked"); n.textContent = setting.lake || SOLD[t.isle!]!.startsWith(t.name) ? `🔒 ${t.name}` : `${t.name} · 🔒 ${SOLD[t.isle!]}`; }
           b.addEventListener("click", () => {
             if (!locked) { choose(t.to); return; }
             const p = opts.querySelector<HTMLElement>(".sold") ?? opts.insertBefore(Object.assign(document.createElement("p"), { className: "note sold" }), opts.firstChild);
-            p.textContent = t.needs!.length > 1 ? `🔒 ${t.name}'s hat, top and bottoms are sold only at the market in ${SOLD[t.isle!]}.` : `🔒 The ${t.name.toLowerCase()} is sold only at the market in ${SOLD[t.isle!]}.`; opts.scrollTop = 0;
+            p.textContent = t.needs!.length > 1 ? `🔒 ${t.name}'s hat, top and bottoms are sold only at ${setting.lake ? "" : "the market in "}${SOLD[t.isle!]}.` : `🔒 The ${t.name.toLowerCase()} is sold only at ${setting.lake ? "" : "the market in "}${SOLD[t.isle!]}.`; opts.scrollTop = 0;
           });
           marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to, height: 1, headUp: 0, ...(g.plain ? { beard: 0 } : {}) }), g.shot); });
         } else g.colours.forEach((c, i) => {

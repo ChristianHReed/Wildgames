@@ -14,7 +14,7 @@ import { outcrop } from "../island/harbour";
 import { WATER_Y, hash, rect, smooth, type RGB } from "../island/chain/kit";
 import type { Water } from "../game/catches";
 import { broadAt, detailAt, seaAt, slopeAt, woodAt } from "./realm";
-import { FLATS, TOWN_R, levelTown, townColor, townKeeps, townKinds } from "./town";
+import { FLATS, PATHS, TOWN_R, levelTown, townColor, townKeeps, townKinds } from "./town";
 
 /** where the town's square is on the map */
 const OX = 2100, OZ = 160;
@@ -88,6 +88,16 @@ export function trunkAt(x: number, z: number, r = 0.8) {
   const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
   for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) { const t = treeAt(a, b); if (t && t.kind < 6 && Math.hypot(t.x - x, t.z - z) < r) return { x: t.x, z: t.z }; }
   return null;
+}
+/** where things lie to be found in the woods (game/beachcomb.ts): under the trees, not far off the roads, a walk from the square */
+export function woodland(from = 60, to = 300): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  for (let x = -to; x <= to; x += 7) for (let z = -to; z <= to; z += 7) {
+    const px = x + (hash(x, z, 921) - 0.5) * 5, pz = z + (hash(x, z, 922) - 0.5) * 5, d = Math.hypot(px, pz), off = PATHS.dist(px, pz);
+    if (d < from || d > to || off < 3 || off > 38 || woodAt(px + OX, pz + OZ) < 0.42 || slopeAt(px + OX, pz + OZ) > 0.4 || townKeeps(px, pz, 2)) continue;
+    const h = heightAt(px, pz); if (h > 1 && !trunkAt(px, pz, 1)) out.push([px, h, pz]);
+  }
+  return out;
 }
 /** the wild animals' view of the land (wildlife.ts) */
 export const WILD = {

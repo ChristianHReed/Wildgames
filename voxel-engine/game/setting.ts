@@ -6,6 +6,9 @@
  */
 import type { HouseStyle } from "../island/med-kit";
 
+/** a barn's colours: its walls and footing, its timbers, the roof's courses and ridge, the doors; `frame`: its timbers show */
+export type BarnLook = Record<"wall" | "foot" | "footB" | "beam" | "ridge" | "door" | "doorB" | "trim", readonly [number, number, number]> & { roof: readonly (readonly [number, number, number])[]; frame?: boolean };
+
 export type Setting = {
   title: string;
   /** what its localStorage keys begin with: each game keeps its own saves */
@@ -18,15 +21,19 @@ export type Setting = {
   lake: boolean;
   /** how your own house is built, if not in the islands' way (roof: what covers it) */
   house: { style: HouseStyle; plaster: readonly [number, number, number] } | null;
+  /** how a barn is built, if not in the islands' way */
+  barn: BarnLook | null;
   /** the player can open the map on foot */
   map: boolean;
   /** playing together, on one screen or online */
   together: boolean;
   /** the tour's steps left out, by title, and its emblem and welcome */
   tourSkips: string[]; tourIcon: string; tourText: string;
+  /** what a step says here instead, by title */
+  tourTexts: Record<string, string>;
 };
 export const setting: Setting = {
-  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, map: false, together: true, tourSkips: ["Try your bow", "Drive your cart"], tourIcon: "🏝️",
+  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, together: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods"], tourIcon: "🏝️",
   tourText: "It shows you how to get about, fish from a boat, grow and grind food, and cook a feast.",
 };
 export const useSetting = (s: Partial<Setting>) => { Object.assign(setting, s); };

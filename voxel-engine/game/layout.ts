@@ -38,6 +38,10 @@ export type Layout = {
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
   rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number }; smoke?: { x: number; z: number; yaw: number };
+  /** where the barn goes, and the ground whose animals are yours for it to keep (the rest are the town's), if they are not a piece you place */
+  barn?: { x: number; z: number; yaw: number }; homestead?: Rect;
+  /** things that lie about to be found each day (game/beachcomb.ts), if not along the shore: where they may lie, and how many a day */
+  finds?: { kind: "wood"; spots: [number, number, number][]; perDay: number };
   /** how the home island grows with the house: kitchen wing, plots, stores, dock, moored boats (game/estate.ts) */
   estate?: EstatePlan;
   /** where the plots, the stores, the dock, the trees and the rocks stand, on an island you can rearrange (game/grounds.ts) */
@@ -133,6 +137,8 @@ export type Trip = { id: string; name: string; blurb: string; d: number; fare: n
 export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: number }; speed: number };
 /** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (true: it struck) */
 export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number): boolean };
+/** a cart's load, as a market sees it */
+export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; sell(boxes: ReadonlySet<unknown>): void };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;
@@ -140,6 +146,8 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   acts?(c: PlaceCtx): PlaceAct[]; grips?(): boolean; save?(): void; quarry?: Quarry;
   /** something you drive (game/wagon.ts): are its reins in your hands; go on, by the move stick (returns how far it turned); where you sit; get down */
   readonly reins?: boolean; drive?(dt: number, inp: Input, c: ExtraCtx): number; driverSeat?(): Driver; letGo?(c: ExtraCtx): void; downAt?(c: ExtraCtx): { x: number; y: number; z: number };
+  /** it can stand by a market with goods on it (a cart): the crates it carries, and taking them off for good */
+  readonly wares?: Wares;
   /** the top of what is solid of it at a point, or null: you walk round it */
   topAt?(x: number, y: number, z: number): number | null } & Partial<AnimalInteraction> & Partial<FerryHome>;
 
