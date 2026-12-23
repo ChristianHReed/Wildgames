@@ -77,6 +77,8 @@ export type Layout = {
 };
 
 import type { PlaceAct, PlaceCtx, Row } from "./places";
+import type { Input } from "../farm/player";
+import type { Affine } from "../farm/character";
 /** what the game lets an extra see and do */
 export type ExtraCtx = {
   readonly host: GameHost;
@@ -99,6 +101,8 @@ export type ExtraCtx = {
   hurt?(by: string, x: number, z: number): boolean;
   /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
   away?(): boolean;
+  /** the phone gives a knock (ms) */
+  buzz?(ms: number): void;
   /** the day count and the hour (game/weather.ts) */
   clock(): { day: number; hour: number };
 };
@@ -123,11 +127,17 @@ export type FerryHome = {
 };
 /** a ferry ride: to which island, how far over the sea (m), the fare */
 export type Trip = { id: string; name: string; blurb: string; d: number; fare: number };
+/** a driver's place: the frame you sit in (facing ahead, its origin on the footboard), the seat's height over it, where the camera goes, how fast you go */
+export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: number }; speed: number };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;
   /** what can be done with it here (game/places.ts); is it in your hands, so you can do nothing else (a cart's handles); keep its state */
-  acts?(c: PlaceCtx): PlaceAct[]; grips?(): boolean; save?(): void } & Partial<AnimalInteraction> & Partial<FerryHome>;
+  acts?(c: PlaceCtx): PlaceAct[]; grips?(): boolean; save?(): void;
+  /** something you drive (game/wagon.ts): are its reins in your hands; go on, by the move stick (returns how far it turned); where you sit; get down */
+  readonly reins?: boolean; drive?(dt: number, inp: Input, c: ExtraCtx): number; driverSeat?(): Driver; letGo?(c: ExtraCtx): void; downAt?(c: ExtraCtx): { x: number; y: number; z: number };
+  /** the top of what is solid of it at a point, or null: you walk round it */
+  topAt?(x: number, y: number, z: number): number | null } & Partial<AnimalInteraction> & Partial<FerryHome>;
 
 /** today's island (PR 22): the garden north of the wheat field, the kitchen above the harbour beach, the boat on the
  * south-west beach with its bow to the south */

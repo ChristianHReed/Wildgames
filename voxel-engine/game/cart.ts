@@ -17,7 +17,21 @@ export const CART_HOLDS = 6;
 /** where each box stands on the bed (across, along; the last two on top of the first four) */
 const SLOTS = [[-0.24, -0.45], [0.24, -0.45], [-0.24, 0.25], [0.24, 0.25], [0, -0.45], [0, 0.25]] as const, BED = 0.64, AXLE = 0.5;
 
-export class Cart implements Extra {
+/** what carries boxes, however it is moved: this cart, or one with a horse (wagon.ts) */
+export type Loaded = { load: Box[]; readonly holds: number; save(): void };
+/** put the box in your arms on it, or take the last one off */
+export function loadActs(c: PlaceCtx, w: Loaded, id: string, name: string): PlaceAct[] {
+  const p = c.me, top = w.load[w.load.length - 1], list: PlaceAct[] = [];
+  if (top) list.push({ id: `${id}-unload`, icon: "🙌", label: `Unload (${w.load.length})`, go: () => { w.load.pop(); const { id: _old, ...b } = top; c.stores.lift(c.stores.add({ ...b, x: p.x, y: p.footY, z: p.z, yaw: p.yaw })); c.sound("lift"); w.save(); } });
+  if (w.load.length < w.holds) list.push({ id: `${id}-load`, icon: "🛒", label: `Load the ${name}`, when: ["carry"], go: () => {
+    const b = c.stores.carried; if (!b) return;
+    c.stores.remove(b); w.load.push(b); c.sound("knock"); c.say(`On the ${name}: ${w.load.length} of ${w.holds}`, 1.4); w.save();
+  } });
+  return list;
+}
+
+export class Cart implements Extra, Loaded {
+  readonly holds = CART_HOLDS;
   mesh: Float32Array = new Float32Array(0); v = 0;
   x: number; z: number; yaw: number; y = 0;
   load: Box[] = [];
@@ -80,12 +94,7 @@ export class Cart implements Extra {
       const x = p.x, z = p.z; p.x = hx; p.z = hz; if (p.stuck()) { p.x = x; p.z = z; const d = Math.hypot(x - this.x, z - this.z); if (d < 0.4) return; }
       p.yaw = Math.atan2(-Math.sin(this.yaw), -Math.cos(this.yaw)); this.was = [p.x, p.z]; this.held = true; c.sound("lift"); c.say("Walk, and the cart comes along behind", 1.8);
     } }];
-    const top = this.load[this.load.length - 1];
-    if (top) list.push({ id: "cart-unload", icon: "🙌", label: `Unload (${this.load.length})`, go: () => { this.load.pop(); const { id: _old, ...b } = top; c.stores.lift(c.stores.add({ ...b, x: p.x, y: p.footY, z: p.z, yaw: p.yaw })); c.sound("lift"); this.save(); } });
-    if (this.load.length < CART_HOLDS) list.push({ id: "cart-load", icon: "🛒", label: "Load the cart", when: ["carry"], go: () => {
-      const b = c.stores.carried; if (!b) return;
-      c.stores.remove(b); this.load.push(b); c.sound("knock"); c.say(`On the cart: ${this.load.length} of ${CART_HOLDS}`, 1.4); this.save();
-    } });
+    list.push(...loadActs(c, this, "cart", "cart"));
     return list;
   }
   /** take a box off for good (a load handed over) */

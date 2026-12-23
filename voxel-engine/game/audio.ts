@@ -244,6 +244,9 @@ const SFX: Record<string, SfxSpec> = {
   growl: { vol: 0.6, vary: 0.1, make: (a, t, v) => { a.tone({ when: t, dur: 0.9, vol: v * 0.3, f: 95, f2: 62, type: "sawtooth", vib: 14 }); a.burst({ when: t, dur: 0.9, vol: v * 0.35, type: "lowpass", f: 520, f2: 240, pink: true, attack: 0.08 }); } },
   howl: { vol: 0.5, make: (a, t, v) => { a.tone({ when: t, dur: 0.6, vol: v * 0.16, f: 330, f2: 560, type: "sine", vib: 4 }); a.tone({ when: t + 0.5, dur: 1.7, vol: v * 0.2, f: 565, f2: 430, type: "sine", vib: 6 }); a.tone({ when: t + 0.95, dur: 1.6, vol: v * 0.1, f: 450, f2: 350, type: "sine", vib: 5 }); } },
   shout: { vol: 0.6, vary: 0.06, make: (a, t, v) => { for (const [d, f] of [[0, 260], [0.22, 300]] as const) { a.tone({ when: t + d, dur: 0.2, vol: v * 0.22, f, f2: f * 0.8, type: "sawtooth" }); a.burst({ when: t + d, dur: 0.2, vol: v * 0.2, f: 1000, q: 1.2 }); } } },
+  hoof: { vol: 0.5, vary: 0.1, make: (a, t, v) => { const f = rnd(0.9, 1.12); a.burst({ when: t, dur: 0.07, vol: v * 0.32, type: "lowpass", f: 260 * f, pink: true }); a.burst({ when: t, dur: 0.035, vol: v * 0.09, f: 1150 * f, q: 2.5 }); } },
+  creak: { vol: 0.3, make: (a, t, v) => { const f = rnd(0.85, 1.2); a.tone({ when: t, dur: 0.16, vol: v * 0.05, f: 310 * f, f2: 380 * f, type: "sawtooth", vib: 30 }); a.burst({ when: t + 0.05, dur: 0.14, vol: v * 0.16, type: "lowpass", f: 240, pink: true }); } },
+  whinny: { vol: 0.45, vary: 0.08, make: (a, t, v) => { a.tone({ when: t, dur: 0.25, vol: v * 0.12, f: 620, f2: 980, type: "sawtooth", vib: 16 }); a.tone({ when: t + 0.22, dur: 0.75, vol: v * 0.14, f: 960, f2: 420, type: "sawtooth", vib: 13 }); } },
   click: { files: ["click.mp3"], vol: 0.25, make: (a, t, v) => a.burst({ when: t, dur: 0.03, vol: v * 0.3, f: 3000, q: 2 }) },
 };
 

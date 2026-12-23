@@ -7,7 +7,7 @@
  *   npm run asset -- <scene> list
  *   npm run asset -- <scene> all [--budget N]     (the gates for every kind, no pictures)
  *
- * Scenes: farm, island, home, skerry, highfield, vinara, props (the game's crate, barrel, jar, olive press), animals, people
+ * Scenes: farm, island, home, skerry, highfield, vinara, props (the game's crate, barrel, jar, olive press), animals, carts, people
  * (every character option: people-check.ts), and file (a model exported from Blender by tools/blender/voxel_export.py: npm run asset -- file path/model.json).
  * Writes <out>/<kind>.png (front, right, back, top, three-quarter: flat-lit orthographic views with a 1 m or
  * 10 cm scale bar, drawn here in software, no browser) and <out>/<kind>.json, and prints the gate report:
@@ -52,6 +52,14 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       const { beastKinds } = await import("../island/chain/beasts");
       return { kinds: beastKinds().map((k) => ({ name: k.name, parts: [{ tris: k.tris, solid: true }], at: [] })), sway: [] };
     }
+    case "carts": { // the realm's carts and wagons (medieval/kit.ts) on their wheels, and the cart horse in every coat
+      const k = await import("../medieval/kit"), { cartHorse } = await import("../medieval/horse"), { drawBeast, moveBeast, standing } = await import("../island/chain/beasts");
+      cartHorse();
+      const on = (body: number[], wheels: [number, number, number][], pole?: number[]) => { const o = [...body], add = (t: number[], x: number, y: number, z: number) => { for (let i = 0; i < t.length; i += 6) o.push(t[i]! + x, t[i + 1]! + y, t[i + 2]! + z, t[i + 3]!, t[i + 4]!, t[i + 5]!); }; for (const [x, r, z] of wheels) for (const s of [-1, 1]) add(k.loneWheel(r), s * x, r, z); if (pole) add(pole, 0, 0, 2.3); return o; };
+      const horse = (coat: number, lo: boolean) => { const m: number[] = [], tris: number[] = [], a = { kind: "horse", state: "look" as const, ph: 0.3, coat }; moveBeast(a, 0, 0, 0, 0, 0, 0.01); drawBeast(m, 0, a, standing(0, 0, 0, 0), 0, { lo }); m.forEach((v, i) => { if (i % 7 < 6) tris.push(v); }); return tris; };
+      const one = (name: string, tris: number[]): Kind => ({ name, parts: [{ tris, solid: true }], at: [] });
+      return { kinds: [one("farm-cart", on(k.farmCart(), [[0.8, 0.6, 0]])), one("farm-wagon", on(k.farmWagon(), [[0.86, 0.58, 0], [0.86, 0.5, 2.3]], k.wagonPole())), { name: "hitching-rail", parts: k.hitchingRail(), at: [] }, ...[0, 1, 2, 3].map((c) => one(`horse-${c}`, horse(c, false))), one("horse-far", horse(0, true))], sway: [] };
+    }
     case "file": { // a model exported from Blender (tools/blender/voxel_export.py): the "kind" is the JSON file's path
       const { readFileSync } = await import("node:fs"), { blenderPart } = await import("./blender");
       const m = JSON.parse(readFileSync(kindName, "utf8"));
@@ -79,7 +87,7 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       return { kinds: [one("crate", p.crate()), one("barrel", p.barrel()), one("jar", p.jar()), { name: "olive-press", parts: p.olivePress(), at: [] }, one("press-wheel", p.pressWheel())], sway: [] };
     }
   }
-  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props, special, boats, people or animals`);
+  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props, special, boats, carts, people or animals`);
 }
 
 /** a kind's triangles as one list (x y z r g b per vertex), and which part each triangle came from */

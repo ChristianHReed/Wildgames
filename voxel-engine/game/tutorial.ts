@@ -33,6 +33,8 @@ export type TourWorld = {
   doors(): string;
   door(): P | null;
   bike(): P | null;
+  /** your nearest cart or wagon, and whether you are driving one */
+  cart(): P | null; driving(): boolean;
   garden(): P;
   wheat(): P | null;
   station(at: "quern" | "oven" | "pot" | "press" | "compost"): P | null;
@@ -207,6 +209,13 @@ const ALL: Step[] = [
     keys: "There are bikes in Carthage town. Find one and <b>click it</b> (or press <b>G</b> by it). W pedals, S brakes, A/D steer. G gets off.",
     to: (w) => (w.me().riding ? null : w.bike()),
     done: (w) => w.me().riding,
+  },
+  {
+    icon: "🐎", title: "Drive your cart",
+    touch: "Your horse and cart stand across the road from your house. Walk up and press <b>Drive</b>. Left thumb up walks on, <b>all the way up runs</b>, down stops and backs up, sideways steers. <b>Trot on</b> follows the road by itself.",
+    keys: "Your horse and cart stand across the road from your house. Walk up and press <b>Drive</b>. W goes on, <b>Shift+W runs</b>, S stops and backs up, A/D steer. <b>Trot on</b> follows the road by itself.",
+    to: (w) => (w.driving() ? null : w.cart()),
+    done: (w) => w.driving(),
   },
   {
     icon: "🌾", title: "Harvest wheat",

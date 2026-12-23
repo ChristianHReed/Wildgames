@@ -16,7 +16,7 @@ import { spotsAt } from "../game/storage";
 import { noticeBoard } from "../game/jobdesk";
 import { furnish, type Room } from "./rooms";
 import type { Layout } from "../game/layout";
-import { M, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
+import { M, hitchingRail, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
 
 type H = (x: number, z: number) => number;
 /** nothing of the town (its roads aside) is further than this from the square */
@@ -77,7 +77,7 @@ export function levelTown(h: H) {
   FLATS.add(GARDEN, h(-53, -11), 0.5); FLATS.add(PLOT2, h(-53, -19), 0.5);
   FLATS.add(rect(TOWER.x, TOWER.z, 4, 4), h(TOWER.x, TOWER.z) + 1.6, 0.6);
   FLATS.add(GREEN, h(39, 16), 0.8);
-  KEEP.push(SQUARE, HOME_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), rect(JETTY.x, JETTY.z, 3, 6));
+  KEEP.push(SQUARE, HOME_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6));
 }
 
 const cob = [hex("#aaa088"), hex("#999988"), hex("#bbaa99"), hex("#99907a")], dirt = [hex("#a58a62"), hex("#98805a"), hex("#b0946a")], soil = hex("#6b4a2f"), furrow = hex("#553a24");
@@ -107,6 +107,18 @@ export const VEG = [[71, "cabbage", 13.6, 18], [72, "lettuce", 9, 21.6], [73, "p
 export const CARTS = [{ id: "square", x: 10.6, z: 6.9, yaw: -0.6 }, { id: "lake", x: -11.4, z: 42, yaw: 2.6 }];
 export const STALLS = { bread: [-1.6, 6.6] as P2, greens: [-6.2, 7.2] as P2, cloth: [3.8, -7] as P2 }, PEDLAR: P2 = [27, 4.2];
 export const HAY: P2[] = [[-59.5, 5.4], [-24, -14.5], [-66, 3.6], [-71, 3.4], [54.6, 14]];
+/** where carts and wagons stand (lakeside.ts): a hitching rail across the road from your house, and one by the inn's road.
+ * `stand`: the places for them, heading along the road */
+export const STABLES: { id: string; x: number; z: number; yaw: number; stand: { x: number; z: number; yaw: number }[] }[] = [
+  { id: "home", x: -36, z: 11.6, yaw: S, stand: [{ x: -38, z: 5.6, yaw: E }, { x: -40, z: 8.8, yaw: E }] },
+  { id: "town", x: 45, z: -14, yaw: N, stand: [{ x: 41, z: -7.6, yaw: E }, { x: 41, z: -11, yaw: E }] },
+];
+/** loads to fetch (game/errands.ts), at the ends of the three roads out of town */
+export const FAR = [
+  { id: "woodcutters", what: "the woodcutters' camp, out on the west road", x: -398, z: 19.5, yaw: E, item: "Cut timber", to: ["carpenter", "smithy"] },
+  { id: "fold", what: "the shepherds' fold, up the north road", x: 21, z: -330, yaw: 0, item: "Wool fleeces", to: ["weaver"] },
+  { id: "quarry", what: "the quarry, along the east road", x: 318, z: -50, yaw: E, item: "Building stone", to: ["smithy", "carpenter"] },
+];
 export { TOWER, JETTY };
 
 /** everything that stands in the town */
@@ -122,6 +134,8 @@ export function townKinds(h: H): Kind[] {
   K.add("stall-b", stall(42, "cabbage", M.green), [at(-6.2, 7.2, S)]);
   K.add("stall-c", stall(43, "cloth", M.gold), [at(3.8, -7, 0)]);
   K.add("wagon-hay", wagon("hay"), [at(-59.5, 5.4, 1.45), at(-24, -14.5, 0.3)]); K.add("wagon-tilt", wagon("tilt"), [at(27, 4.2, 1.5)]);
+  K.add("hitching-rail", hitchingRail(), STABLES.map((s) => at(s.x, s.z, s.yaw)));
+  for (const f of FAR) K.add("hitching-rail", hitchingRail(), [at(f.x - 4, f.z + (f.yaw ? 3.6 : -5), 0)]);
   K.add("jetty", jetty(JETTY.len, 5), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
   K.add("bench", bench(), [at(-11.4, 4.5, E), at(12, -3.6, E), at(30.6, 14, E), at(-11.2, 46.6), at(HOME.x + 3.4, -5.6)]);
   K.add("haystack", haystack(61), [at(-66, 3.6), at(-71, 3.4), at(54.6, 14)]);

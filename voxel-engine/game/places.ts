@@ -40,9 +40,11 @@ export type PlaceCtx = ExtraCtx & {
   /** the watering can: none, full, or room in it; and fill it */
   can(): "none" | "full" | "low"; fillCan(): void;
   icon(k: string): string; sound(name: string): void;
+  /** tell the tour something was done */
+  done?(what: string): void;
 };
-/** `when`: with empty hands (unless told otherwise), with a box in your arms, or holding a cart */
-export type PlaceAct = { id: string; icon: string; label: string; when?: readonly ("free" | "carry" | "cart")[]; go(c: PlaceCtx): void };
+/** `when`: with empty hands (unless told otherwise), with a box in your arms, holding a cart, or driving one */
+export type PlaceAct = { id: string; icon: string; label: string; when?: readonly ("free" | "carry" | "cart" | "drive")[]; go(c: PlaceCtx): void };
 export type Marks = {
   /** a number kept for this place (0 if none), and keeping one */
   get(k: string): number; set(k: string, v: number): void;
