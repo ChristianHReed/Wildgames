@@ -66,8 +66,9 @@ export class Barn {
   }
   pour(n: number) { this.trough = Math.min(TROUGH, this.trough + n); }
 
-  /** the dawns since last time, one by one (a lamb born on the way eats with the others from the next) */
-  dawns(day: number, herd: readonly { id: number; kind: Kind }[]): Dawn {
+  /** the dawns since last time, one by one (a lamb born on the way eats with the others from the next);
+   * `fill`: whoever sees to the trough before they eat, told how much is wanting */
+  dawns(day: number, herd: readonly { id: number; kind: Kind }[], fill?: (day: number, need: number) => void): Dawn {
     const out: Dawn = { hungry: 0, fed: 0, born: [], grown: [] };
     if (this.day < 0) this.day = day; // (the barn is new)
     let all = herd.map((a) => ({ id: a.id, kind: a.kind }));
@@ -76,6 +77,7 @@ export class Barn {
     while (this.day < day) {
       this.day++; out.hungry = 0; out.fed = 0;
       const here = this.residents(all);
+      fill?.(this.day, Math.ceil(this.ration(here) - this.trough));
       for (const a of here) {
         const c = this.of(a.id), eats = this.trough >= RATION[a.kind];
         if (eats) { this.trough -= RATION[a.kind]; out.fed++; } else out.hungry++;

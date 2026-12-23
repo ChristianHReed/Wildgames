@@ -78,6 +78,7 @@ export const CHAPTERS: Chapter[] = [
       at(3, boat("lugger", ["A wide working deck, a big net and a live well: your catch stays fresh aboard", "Fish bite soonest from her · open water, out to the far islands", "You keep her and a trading ship both: swap them in the boat list"])),
       at(3, rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"])),
       at(4, deed("smoke", ["Smoke fish, tuna and cheese, 8 fish at a time", "Smoked fish keeps for good and sells for 25 🪙"])),
+      at(4, deed("deckhand", ["Fish in your stores every morning", "Your net comes in whole, without the circles", "60 🪙 a day"])),
     ],
   },
   {
@@ -89,6 +90,7 @@ export const CHAPTERS: Chapter[] = [
       at(2, deed("compost", ["Your compost heap makes twice as much from what goes off", "And twice as quick: plants with compost grow twice as fast"])),
       at(2, tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"])),
       at(3, deed("bigcan", ["20 waterings in a fill instead of 8"])),
+      at(4, deed("farmhand", ["Your garden and barn are seen to while you are away", "What is picked goes in your stores, and is sown again from the seed there", "60 🪙 a day"])),
     ],
   },
   {
@@ -102,6 +104,7 @@ export const CHAPTERS: Chapter[] = [
       at(4, boat("merchant", ["16 crates and 10 animals: the biggest trade runs", "Takes the open ocean's swell"])),
       at(4, deed("depot-vinara", ["The same by Vinara's pier"])),
       at(4, deed("depot-porto", ["The same on Carthage's harbour, where the best prices are"])),
+      at(4, deed("captain", ["A second ship that trades while you do something else", "You choose her two islands", "She keeps half of what each round makes, and you get the rest at dawn"])),
       { id: "hands", kind: "crew", icon: "🧑‍✈️", name: "Two hired hands", price: 2 * CREW_FEE, needs: "merchant",
         unlocks: ["The merchant vessel needs 2 to sail", "They hold her course while you walk the deck"] },
     ],

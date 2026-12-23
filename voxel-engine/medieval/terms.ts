@@ -85,7 +85,7 @@ DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 Object.assign(TOOLS.find((t) => t.id === "pots")!, { name: "Crayfish creels", icon: "🦞", use: "Drop them in lake or river, haul up crayfish later, and now and then an eel" });
 TOOLS.splice(2, 0, BOW, SWORD); // (hunting and fighting: medieval/wildlife.ts)
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
-const noDocks = new Set(["estate", "dock2", "dock3", "net", "depot-skerry", "depot-highfield", "depot-vinara", "depot-porto"]);
+const noDocks = new Set(["estate", "dock2", "dock3", "net", "depot-skerry", "depot-highfield", "depot-vinara", "depot-porto", "farmhand", "deckhand", "captain"]);
 keep(DEEDS, (d) => !noDocks.has(d.id));
 for (const d of DEEDS) if (d.isle) d.isle = REALM;
 const deed = (id: string) => DEEDS.find((d) => d.id === id)!;

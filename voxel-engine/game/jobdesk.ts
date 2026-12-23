@@ -427,7 +427,7 @@ export class JobDesk implements Extra, TalkInteraction {
   /** how much of its price each island still pays for a thing after what you sold it (game/trade.ts) */
   private eased(k: string) { const { day, hour } = this.h.clock(); return (isle: string) => this.h.trade().share(isle, k, day + hour / 24); }
   /** the steps of your good name here: 0 a new face */
-  goodName() { return REP.indexOf(repOf(this.jobs.rep[this.h.isle] ?? 0)); }
+  goodName(isle = this.h.isle) { return REP.indexOf(repOf(this.jobs.rep[isle] ?? 0)); }
   /** the other island your boat can reach that pays most for a crate of a thing now, and about how much */
   bestSale(k: string) {
     const { day, hour } = this.h.clock(), sea = classOf(this.h.shipClass())?.seaworthy ?? 0, others = TRADING.filter((i) => i !== this.h.isle), near = others.filter((i) => seaFor(this.h.isle, i) <= sea);
