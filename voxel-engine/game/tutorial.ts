@@ -241,10 +241,15 @@ export const STEPS: Step[] = [
   },
   {
     icon: "🏝", title: "See what's next",
-    touch: "Tap your <b>🪙 coins</b> (top left) for the <b>island upgrades</b>: every boat and building in order, what each opens up and where to buy it. The bar under your coins fills toward the next one.",
-    keys: "Click your <b>🪙 coins</b> (top left), or ☰ ▸ Island upgrades: every boat and building in order, what each opens up and where to buy it.",
+    touch: "Tap your <b>🪙 coins</b> (top left) for the <b>island upgrades</b>: a <b>start</b> for everyone, a path each for the <b>fisherman, farmer and trader</b>, and your home. Tap one to open it. The bar under your coins fills toward the next one.",
+    keys: "Click your <b>🪙 coins</b> (top left), or ☰ ▸ Island upgrades: a start for everyone, a path each for the fisherman, farmer and trader, and your home. Click one to open it.",
     glow: "#g-coins",
     done: (_w, _m, seen) => seen.has("path"),
+  },
+  {
+    icon: "🏅", title: "Earn a rank",
+    touch: "Whatever you do most, you get better at: <b>land fish</b>, <b>pick your garden</b> or <b>sell goods and do jobs</b>. Each has its own rank, with new things to buy and new tricks. Do one or all three: you never have to choose.",
+    done: (_w, _m, seen) => seen.has("rank"),
   },
   {
     icon: "⛵", title: "Save up for a boat",

@@ -1586,7 +1586,7 @@ export function start(S0: Scene) {
     // cut pieces lying near you fly to you and are counted; the free hand reaches to catch them
     const got = world.gather(player.x, player.y, player.z, dt);
     reach = Math.max(0, reach - dt * 2.5);
-    if (Object.keys(got).length) { for (const [k, n] of Object.entries(got)) inventory[k] = (inventory[k] ?? 0) + n; reach = Math.max(reach, 0.6); showInventory(); }
+    if (Object.keys(got).length) { for (const [k, n] of Object.entries(got)) inventory[k] = (inventory[k] ?? 0) + n; reach = Math.max(reach, 0.6); showInventory(); game?.gathered?.(got); }
     if (world.flying.bits.length) {
       world.flying.step(dt);
       const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = 41;

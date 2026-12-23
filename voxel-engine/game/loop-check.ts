@@ -7,17 +7,20 @@
  *  - then plays a year of each loop, roughly, with the game's own prices, stock, catches and harvests, and prints the
  *    coins a day. The times are estimates (`WORK`, `STOP`, the seconds a catch or a plot takes), so read them against each
  *    other, not as promises. Selling cargo eases prices for all three alike.
+ *  - and with the same days, how long each rank takes, and that every upgrade can be reached.
  *
  * Exit code 1 when a check fails.
  */
 import { RODS, bite } from "./catches";
 import { ordersOn } from "./customers";
 import { mulNow, pricesNow, TRADING } from "./demand";
-import { CRATE_FILL, PRICES, type Market } from "./economy";
+import { CRATE_FILL, priceOf, PRICES, type Market } from "./economy";
 import { FLEET } from "./fleet";
 import { FORMS, type HullId } from "./hulls";
 import { offers, REP } from "./jobs";
 import { DAYS, seasonAt } from "./seasons";
+import { CHAPTERS, nextStep, rankShort, ranksOwed, STEPS_ALL, type Holdings } from "./progress";
+import { AT as RANK_AT, levelAt, PATHS, PERK, RANKS, TOP, WORTH, type Path } from "./ranks";
 import { crateCost, GOODS, looseCost, sellsHere, stockOf, Trade } from "./trade";
 
 const YEAR = DAYS * 4, problems: string[] = [];
@@ -62,13 +65,15 @@ let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 21474836
 const AT: Record<string, { at: [number, number]; r: number; sea: number }> = { porto: { at: [-30, -400], r: 100, sea: 0 }, skerry: { at: [300, 70], r: 34, sea: 0 }, highfield: { at: [-720, -200], r: 80, sea: 2 }, vinara: { at: [690, -560], r: 64, sea: 2 } };
 const HOURS = [7, 9, 11, 13, 15, 17, 19];
 
+/** what the last loop played earned towards its rank, a day (ranks.ts) */
+let points = 0;
 function trader(boat: string, coins: number, tier: number) {
   const b = FLEET.find((c) => c.id === boat)!, room = b.crates + b.deckCrates, t = new Trade(), start = coins, rep = 1 + REP[tier]!.add, isles = TRADING.filter((i) => AT[i]!.sea <= b.seaworthy);
-  let isle = "porto", hold: string[] = [];
+  let isle = "porto", hold: string[] = []; points = 0;
   for (let day = 0; day < YEAR; day++) for (let left = WORK, h = 0; left > 0; h++) {
     const hour = HOURS[Math.min(h, HOURS.length - 1)]!, now = day + hour / 24;
     const list = hold.map((k) => ({ items: { [k]: CRATE_FILL } }));
-    coins += t.cargo(isle, market(isle, day, hour, rep), list, now); t.soldCargo(isle, list, now); hold = [];
+    const paid = t.cargo(isle, market(isle, day, hour, rep), list, now); coins += paid; points += (paid * WORTH.cargo) / YEAR; t.soldCargo(isle, list, now); hold = [];
     // the hold that makes the most for the way, bought a crate at a time
     let best = { to: "", load: [] as string[], rate: -1, secs: 0 };
     for (const to of isles) if (to !== isle) {
@@ -103,7 +108,7 @@ const near = ["porto", "skerry"];
 /** how much of the day is left to fish or farm when you sell next door, or as far as the far islands */
 const share = (isles: string[]) => (isles.length > 2 ? 0.55 : 0.7);
 function fisherman(tier: number, depth: number, jars: boolean, isles = near) {
-  const rod = RODS[tier]!, t = new Trade(); let coins = 0;
+  const rod = RODS[tier]!, t = new Trade(); let coins = 0; points = 0;
   for (let day = 0; day < YEAR; day++) {
     const got: Record<string, number> = {};
     for (let left = WORK * share(isles); left > 0;) { // (the rest: sailing out, home and to market)
@@ -111,6 +116,7 @@ function fisherman(tier: number, depth: number, jars: boolean, isles = near) {
       left -= 7 + 5 + (s.pull + 1 + (cm > 40 ? 1 : 0)) * 1.7; // (cast, wait and land it; a circle at a time)
       if (rnd() > 0.12) got[s.item] = (got[s.item] ?? 0) + (s.n ?? 1);
     }
+    for (const [k, n] of Object.entries(got)) points += (n * priceOf(k) * WORTH.caught) / YEAR;
     if (jars && got.Fish) { const n = Math.floor(got.Fish / 3); got["Jar of sardines"] = n; got.Fish -= n * 3; }
     if (jars && got.Tuna) { got["Jar of tuna"] = got.Tuna * 3; coins -= got.Tuna * 16; delete got.Tuna; } // (the oil)
     coins += sellOff(t, day, Object.fromEntries(Object.entries(got).filter((e) => e[1] > 0)), isles, isles.length > 2);
@@ -118,10 +124,11 @@ function fisherman(tier: number, depth: number, jars: boolean, isles = near) {
   return coins / YEAR;
 }
 function farmer(plots: number, made: boolean, isles = near) {
-  const t = new Trade(); let coins = 0;
+  const t = new Trade(); let coins = 0; points = 0;
   for (let day = 0; day < YEAR; day++) {
     const grow = 150 / [1.3, 1, 0.75, 0.35][Math.round(seasonAt(day, 12)) % 4]!, work = WORK * share(isles), rounds = Math.floor(work / Math.max(grow, plots * 45)); // (a plot: pick, plant and water in 45 s)
     const tomato = 10 * plots * rounds, onion = 28 * plots * rounds, basil = 10 * plots * rounds;
+    points += (tomato * priceOf("Tomato") + onion * priceOf("Onion") + basil * priceOf("Basil")) * WORTH.grown / YEAR;
     coins -= 14 * 2 * 0.65 * plots * rounds; // (onion sets, but for those that come back)
     const passata = Math.min(Math.floor(tomato / 4), basil), pickled = Math.floor(onion / 3);
     coins += sellOff(t, day, made ? { Passata: passata, "Pickled onions": pickled, Basil: basil - passata } : { Tomato: tomato, Onion: onion, Basil: basil }, isles, isles.length > 2);
@@ -129,12 +136,42 @@ function farmer(plots: number, made: boolean, isles = near) {
   return coins / YEAR;
 }
 const n = (v: number) => String(Math.round(v)).padStart(5);
-const early = { trader: trader("rowboat", 150, 0), fisherman: fisherman(0, 2, false), farmer: farmer(1, false) };
-const middle = { trader: trader("cog", 800, 1), fisherman: fisherman(2, 10, true, TRADING), farmer: farmer(3, true, TRADING) };
-const late = { trader: trader("merchant", 4000, 3), fisherman: fisherman(3, 25, true, TRADING), farmer: farmer(5, true, TRADING) };
+const rate: number[] = [], keep = (v: number) => { rate.push(points); return v; };
+const early = { trader: keep(trader("rowboat", 150, 0)), fisherman: keep(fisherman(0, 2, false)), farmer: keep(farmer(1, false)) };
+const middle = { trader: keep(trader("cog", 800, 1)), fisherman: keep(fisherman(2, 10, true, TRADING)), farmer: keep(farmer(3, true, TRADING)) };
+const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisherman(3, 25, true, TRADING)), farmer: keep(farmer(5, true, TRADING)) };
 console.log("coins a day, roughly          trader  fisherman  farmer");
 for (const [name, l] of Object.entries({ "early (rowboat, first tools)": early, "middle (cog, jars)": middle, "late (merchant vessel)": late })) console.log(`  ${name.padEnd(29)} ${n(l.trader)}      ${n(l.fisherman)}   ${n(l.farmer)}`);
 for (const [name, l] of Object.entries({ early, middle, late })) { const v = Object.values(l); if (Math.max(...v) > 3 * Math.min(...v)) problems.push(`${name}: one loop earns over three times another (${v.map(Math.round).join(", ")})`); }
+
+// ── the ranks (ranks.ts) and the upgrades that wait for them (progress.ts) ──
+console.log("days of work to each rank, one path alone");
+(["trader", "fisher", "farmer"] as Path[]).forEach((p, i) => {
+  // (the early way of earning up to the second rank, the middle one to the fourth, then the late one)
+  let days = 0; const at = RANK_AT.slice(1).map((need, l) => (days += (need - RANK_AT[l]!) / rate[(l < 2 ? 0 : l < 4 ? 3 : 6) + i]!));
+  console.log(`  ${p.padEnd(8)} ${at.map((d, l) => `${RANKS[p].names[l + 1]} ${d.toFixed(1)}`).join(" · ")}`);
+  if (at[0]! > 1.5) problems.push(`the first ${p} rank takes ${at[0]!.toFixed(1)} days`);
+  if (at[TOP - 1]! > 45 || at[TOP - 1]! < 8) problems.push(`the top ${p} rank takes ${at[TOP - 1]!.toFixed(1)} days`);
+});
+{
+  const all = (lvl: number) => ({ fisher: lvl, farmer: lvl, trader: lvl });
+  const bare = (): Holdings => ({ deeds: new Set(), ship: null, crew: 0, coins: 0, clothes: new Set(), rod: 0, tools: new Set(), ranks: all(0), lean: "fisher" });
+  const buy = (h: Holdings, id: string) => { const s = STEPS_ALL.find((x) => x.id === id)!; if (s.kind === "deed") h.deeds.add(id); else if (s.kind === "tool") h.tools!.add(id); else if (s.kind === "clothes") h.clothes.add(id); else if (s.kind === "rod") h.rod = RODS.findIndex((r) => r.id === id); else if (s.kind === "boat") h.ship = id; else h.crew = 2; };
+  for (const lean of PATHS) { // everything can be bought, whichever path you lean to, as the ranks come in one at a time
+    const h = bare(); h.lean = lean;
+    for (let l = 0; l <= TOP; l++) { h.ranks = all(l); for (let s = nextStep(h), n = 0; s; s = nextStep(h)) { buy(h, s.id); if (++n > 99) break; } }
+    const left = STEPS_ALL.filter((s) => !(s.kind === "deed" ? h.deeds.has(s.id) : s.kind === "tool" ? h.tools!.has(s.id) : true));
+    if (left.length || h.ship !== "merchant" || h.crew < 2 || h.rod !== RODS.length - 1) problems.push(`leaning to ${lean}, some upgrades can never be bought: ${left.map((s) => s.name).join(", ")}`);
+  }
+  const old = bare(); buy(old, "dock2"); buy(old, "cog"); old.ranks = ranksOwed(old); // (a save from before the ranks: what comes next stays open)
+  if (rankShort("cog", old.ranks) || rankShort("dock3", old.ranks)) problems.push("an old save with a cog can't buy the next dock");
+  if (new Set(STEPS_ALL.map((s) => s.id)).size !== STEPS_ALL.length) problems.push("an upgrade is on two paths");
+  for (const c of CHAPTERS) for (const s of c.steps) if (s.rank && (c.id === "start" || c.id === "home" || s.rank > TOP)) problems.push(`${s.name} waits for a rank nobody can have`);
+  if (levelAt(RANK_AT[TOP]!) !== TOP) problems.push("the top rank can't be reached");
+  // a trader's discount never makes a crate worth selling straight back
+  for (let day = 0; day < YEAR; day++) for (const isle of TRADING) for (const k of GOODS[isle] ?? [])
+    if (new Trade().cargo(isle, market(isle, day, 12, 1 + REP[REP.length - 1]!.add), [{ items: { [k]: CRATE_FILL } }], day) >= crateCost(isle, k, day, 12, PERK.crateCost(TOP))) problems.push(`a top trader can sell ${k} straight back to ${isle}`);
+}
 if (stockOf("Wine", 3) < CRATE_FILL * 3) problems.push("a friend of the island can't fill a hold");
 if (mulNow("vinara", "Wine", 0, 12) >= 1) problems.push("wine isn't cheap where it's made");
 

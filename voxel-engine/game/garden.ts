@@ -227,12 +227,12 @@ export class Garden {
 
   // ── what you do ──
   /** harvest a ripe plant: what it gives, and a seed now and then */
-  pick(p: Plant, _now?: number, r = Math.random): { crop: Crop; n: number; seed: string | null } {
+  pick(p: Plant, _now?: number, r = Math.random, seeds = 1): { crop: Crop; n: number; seed: string | null } {
     const crop = p.crop!;
     const again = AGAIN[crop];
     if (again !== undefined) p.g = again; else { p.crop = null; p.g = 0; p.fed = false; }
     this.dirty = true;
-    return { crop, n: YIELD[crop], seed: r() < SEED_BACK || again === undefined && r() < 0.6 ? seedFor(crop) : null };
+    return { crop, n: YIELD[crop], seed: r() < SEED_BACK * seeds || again === undefined && r() < 0.6 ? seedFor(crop) : null };
   }
   plant(p: Plant, crop: Crop, fed: boolean) {
     if (p.crop) return false;

@@ -199,6 +199,8 @@ export class SeaLife {
     for (const s of this.schools) best = Math.max(best, 1 - Math.max(0, Math.hypot(s.x - x, s.z - z) - 3) / 11);
     return best;
   }
+  /** every school, for the chart; the tuna too when asked */
+  shoals(tuna: boolean) { return this.schools.filter((s) => tuna || s.kind !== TUNA).map((s) => ({ x: s.x, z: s.z, tuna: s.kind === TUNA })); }
   /** the nearest school's middle (for hints; not the tuna out in the deep) */
   nearestSchool(x: number, z: number) {
     let b: School | null = null, d = Infinity;

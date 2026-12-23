@@ -142,7 +142,7 @@ function bagTalk(c: TalkCtx) {
 
 function upgradeTalk(c: TalkCtx) {
   const n = c.next;
-  if (!n) return "You own every boat and building there is to own! You don't need my advice.";
+  if (!n) return "There's nothing more I can point you to just now. If something is still locked, it opens as your rank grows: fish, farm or trade.";
   const left = n.cost - Math.floor(c.coins);
   return left <= 0
     ? `You've ${Math.floor(c.coins)} coins: enough for the ${lc(n.name)} ${n.icon} right now! Shall I show you?`
