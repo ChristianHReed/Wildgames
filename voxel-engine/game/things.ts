@@ -22,7 +22,7 @@ const USES: Record<string, string> = {
   "Olive oil": "For frying fish and squid",
   Egg: "2 and an onion make an omelette", Milk: "3 and some salt make goat's cheese",
   Wool: "Sell it: Vinara pays best", Grapes: "10 make wine in the treading vat on Vinara", Wine: "Sell it away from Vinara, a crate at a time · or cook with it",
-  Wood: "From the builder tools: sell it",
+  Wood: "From trees you fell with the 🪓 axe: sell it, best in autumn",
 };
 /** what a thing in the bag is for, in a few words ("" when eating it says it all) */
 export function useOf(k: string) {

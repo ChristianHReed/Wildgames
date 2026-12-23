@@ -879,7 +879,7 @@ export function start(S0: Scene) {
    * was started from (-1..1); the ray keeps going through that point of the view as you look around */
   let draft: { kind: "place" | "break"; hit: Hit; aim: [number, number, number] | null; stretched: boolean; ndc: [number, number] } | null = null;
   /** a tool in mid-swing: t runs 0..1; the blow lands at IMPACT, aimed through ndc (break and place only show it) */
-  let swing: { kind: ToolKind; t: number; ndc: [number, number]; landed: boolean; held?: boolean } | null = null;
+  let swing: { kind: ToolKind; t: number; ndc: [number, number]; landed: boolean; held?: boolean; ray?: { e: number[]; d: number[] } } | null = null;
   /** where the mouse is over the canvas (for the hover outline); null on touch screens and off the canvas */
   let hover: [number, number] | null = null;
   let walkBob = 0, warmTick = 0;
@@ -1246,11 +1246,11 @@ export function start(S0: Scene) {
   };
   /** the swing's blow: the axe notches (and on the third blow fells) the tree it hits, the scythe mows an arc */
   const land = (s: NonNullable<typeof swing>) => {
-    const d = rayDir(s.ndc);
+    const d = s.ray?.d ?? rayDir(s.ndc);
     if (s.kind === "axe") {
-      const hit = aimHit(s.ndc, 3.2);
+      const hit = s.ray ? world.raycast(s.ray.e, d, 3.2) : aimHit(s.ndc, 3.2);
       const r = hit && world.chop(hit, d);
-      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); online.edited({ k: "chop", e: [...aimFrom()], d, r: 3.2 + aimExtra() }); }
+      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); online.edited({ k: "chop", e: [...(s.ray?.e ?? aimFrom())], d, r: s.ray ? 3.2 : 3.2 + aimExtra() }); }
     } else if (s.kind === "sword") {
       // the blade's sheet holds the aim and the camera's right: a level cut toward where you tapped
       const rl = Math.hypot(d[0]!, d[2]!) || 1, rx = -d[2]! / rl, rz = d[0]! / rl;
@@ -1728,6 +1728,7 @@ export function start(S0: Scene) {
         for (const p of [player, ...coop.others()]) for (let t = 0; t < 120 && p.stuck(); t++) p.y += world.u; // (raised ground lifts whoever stands on it)
       },
       regrow: (now: number, after: number, away: number) => { if (world.regrow(now, after, away, [player, ...coop.others()])) sync(); },
+      chop: (e, d) => { if (!swing || swing.t > 0.7) swing = { kind: "axe", t: 0, ndc: [0, 0], landed: false, ray: { e, d } }; },
       swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;
     Object.assign(window, { __game: game });

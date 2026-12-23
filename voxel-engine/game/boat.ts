@@ -242,6 +242,10 @@ export class Boat {
     this.anchored = false; this.anchorAt = null; this.anchorT = 1; this.weighing = false;
     this.stirred = true;
   }
+  /** her hull in her own frame, on the ground (6 floats a vertex) */
+  model() { const a = this.built.tris.slice(); for (let i = 1; i < a.length; i += 6) a[i]! += this.draught; return a; }
+  /** her own place is here now (the landing or the dock she lies at has been moved) */
+  settleAt(at: { x: number; z: number; yaw: number }) { const s = this.spec; s.x = at.x; s.z = at.z; s.yaw = at.yaw; this.start = { x: at.x, z: at.z }; }
   /** back where it started: a beached boat (the rowboat) up on its beach again, any other at its first mooring */
   home() {
     const s = this.spec;

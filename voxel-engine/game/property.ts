@@ -20,7 +20,7 @@ export type Deed = { id: string; name: string; icon: string; blurb: string; pric
   /** sold only at this island's market (built at home all the same) */
   isle?: string };
 export const DEEDS: Deed[] = [
-  { id: "beds", name: "Second garden plot", icon: "🌱", blurb: "Three more raised beds: tomatoes, onions, basil", price: 80 },
+  { id: "beds", name: "Second garden plot", icon: "🌱", blurb: "Three more raised beds, to place where you like: tomatoes, onions, basil", price: 80 },
   { id: "jars", name: "Preserving bench", icon: "🫙", blurb: "Jars of sardines, passata, pickled onions: they sell best", price: 120 },
   { id: "cottage", name: "Cottage", icon: "🏡", blurb: "Your hut grows a second room and a vine pergola", price: 400 },
   { id: "farmhouse", name: "Farmhouse", icon: "🏘️", blurb: "Two storeys, a wing and a terrace", price: 1200, needs: "cottage" },
@@ -215,12 +215,12 @@ export class Property {
   /** every door of what the game draws here: the front door (it stands open at first), the kitchen's and the stores' */
   hangings(): Hanging[] { return [{ key: "house", doors: this.doors, at: { x: this.at.x, y: this.baseY, z: this.at.z, yaw: this.at.yaw }, open: true }, ...(this.estate?.hangings ?? [])]; }
   /** how much your home stores hold: the shed's shelves, more with the granary and the cannery, and the cellar (0: none yet) */
-  get storeCap() { return (this.estate ? [0, 0, 120, 240, 480][this.estate.level]! : 0) + (this.owned.has("cellar") ? 80 : 0); }
+  get storeCap() { return (this.estate?.cap ?? 0) + (this.owned.has("cellar") ? 80 : 0); }
   /** the house's floor height (its frame's y) */
   baseY = 0;
-  /** where the drying rack and the compost heap go (by the kitchen, by the garden), and the cellar's hatch (by the house) */
-  rackAt: { x: number; z: number; yaw: number }; compostAt: { x: number; z: number; yaw: number };
-  constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number }; compost: { x: number; z: number; yaw: number } }) {
+  /** where the drying rack and the compost heap stand (null: put away, or not placed yet) */
+  rackAt: { x: number; z: number; yaw: number } | null; compostAt: { x: number; z: number; yaw: number } | null;
+  constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number } | null; compost: { x: number; z: number; yaw: number } | null }) {
     this.rackAt = spots.rack; this.compostAt = spots.compost;
   }
   /** the cellar hatch: beside the house, off the door's side */
@@ -249,8 +249,8 @@ export class Property {
     this.baseY = y; this.doors = h.doors;
     if (this.decorate) { put(this.decorate(this.tier), x, y, z, yaw, out); this.boxes.push(...placeBoxes([bedSpot(this.tier).box], x, y, z, yaw)); }
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
-    if (this.owned.has("rack")) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.95, g, b.z - 0.45, b.x + 0.95, g + 1.5, b.z + 0.45]); }
-    { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(this.owned.has("compost")), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
+    if (this.owned.has("rack") && this.rackAt) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push(...placeBoxes([[-0.95, 0, -0.45, 0.95, 1.5, 0.45]], b.x, g, b.z, b.yaw)); }
+    if (this.compostAt) { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(this.owned.has("compost")), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
     if (this.owned.has("cellar")) { const b = this.cellarAt, g = this.scene.heightAt(b.x, b.z); put(cellarHatch(), b.x, g, b.z, b.yaw, out); }
     this.estate?.build(this.owned, out, this.boxes, this.seats);
     this.mesh = new Float32Array(out); this.v++;

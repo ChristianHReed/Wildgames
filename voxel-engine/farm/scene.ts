@@ -41,7 +41,7 @@ export type Scene = {
   /** ground the player can reshape (game/land.ts): called before a World is built from it, so its saved shape is in
    * `heightAt` and `groundColor` */
   begin?(): void;
-  /** where a copy of a kind stands on the ground as it is now (reshaped ground carries its trees), or null if it is
+  /** where a copy of a kind stands now (reshaped ground carries its trees; a tree or the dock can be moved), or null if it is
    * not there any more; asked when the World is built and again where `World.reshape` changes the ground */
   standAt?(kind: string, at: Placement): Placement | null;
   /** still water standing above the sea (ponds, streams), in the water's own vertex format (farm/water.ts mesh) */
@@ -129,6 +129,8 @@ export type GameHost = {
   regrow?(now: number, after: number, away: number): void;
   /** play a swing of the tool in hand (the game did something with it: dug, watered, planted) */
   swing?(): void;
+  /** swing the axe along a ray (its thumb button; a tap swings it by itself) */
+  chop?(eye: number[], dir: number[]): void;
   /** open the "Play together" panel (split-screen co-op, farm/coop.ts); only there on tablets and computers */
   together?(): void;
   /** open the "Play online" panel (farm/online.ts): friends on other devices and networks */

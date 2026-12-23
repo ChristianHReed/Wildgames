@@ -10,7 +10,7 @@
 import { oliveCanopy } from "../island/plants";
 import { oliveFruit } from "./props";
 
-type Tree = { x: number; y: number; z: number; yaw: number; scale: number; seed: number; picked: number; shown: number };
+type Tree = { x: number; y: number; z: number; yaw: number; scale: number; seed: number; picked: number; shown: number; root: { x: number; z: number } };
 /** seconds for a picked tree's new crop to ripen; olives a picking gives */
 const RIPEN = 180, YIELD = 6;
 /** how far from the player the olives are drawn */
@@ -23,11 +23,12 @@ export class OliveGrove {
   private at = [Infinity, Infinity];
   private checkT = 0;
   constructor(list: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[]) {
-    this.trees = list.map((t) => ({ ...t, picked: -1e9, shown: -1 }));
+    this.trees = list.map((t) => ({ ...t, root: { x: t.x, z: t.z }, picked: -1e9, shown: -1 }));
   }
-  /** the ground under the trees was reshaped: they stand where the world's trees do now */
-  settle(list: readonly { x: number; y: number; z: number }[]) {
-    for (const t of this.trees) { const o = list.find((e) => e.x === t.x && e.z === t.z); if (o && o.y !== t.y) { t.y = o.y; this.at = [Infinity, Infinity]; } }
+  /** the ground was reshaped, or trees were moved, dug up or felled: they stand where the world's trees do now (`from`: where the island grew each) */
+  settle(list: readonly { from: { x: number; z: number }; at: { x: number; y: number; z: number; yaw: number } | null }[]) {
+    const olives = this.trees.map((t) => ({ t, o: list.find((e) => e.from.x === t.root.x && e.from.z === t.root.z) }));
+    for (const { t, o } of olives) if (o) { const at = o.at ?? { x: 1e6, y: 0, z: 1e6, yaw: 0 }; if (at.x !== t.x || at.y !== t.y || at.z !== t.z || at.yaw !== t.yaw) { t.x = at.x; t.y = at.y; t.z = at.z; t.yaw = at.yaw; this.at = [Infinity, Infinity]; } }
   }
   /** 0..1: how ripe its crop is (1: ready to pick) */
   ripe(t: Tree, now: number) { return Math.min(1, (now - t.picked) / RIPEN); }
