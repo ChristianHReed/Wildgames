@@ -79,7 +79,7 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
     case "special": { // what is sold on one island only: things for the house (game/decor.ts) and the garden (game/yard.ts)
       const { DECOR, decorModel } = await import("../game/decor"), { YARD, furnitureTris } = await import("../game/yard");
       const one = (name: string, tris: number[]): Kind => ({ name, parts: [{ tris, solid: true }], at: [] });
-      return { kinds: [...DECOR.filter((d) => d.only).map((d) => { let t = decorModel(d.id); if (d.slot === "wall") { let low = 0; for (let i = 1; i < t.length; i += 6) low = Math.min(low, t[i]!); t = t.map((v, i) => (i % 6 === 1 ? v - low : v)); } return one(d.id, t); }), ...YARD.filter((y) => y.only).map((y) => one(y.id, furnitureTris(y.id)))], sway: [] };
+      return { kinds: [...DECOR.filter((d) => d.only || d.collect === "great").map((d) => { let t = decorModel(d.id); if (d.slot === "wall") { let low = 0; for (let i = 1; i < t.length; i += 6) low = Math.min(low, t[i]!); t = t.map((v, i) => (i % 6 === 1 ? v - low : v)); } return one(d.id, t); }), ...YARD.filter((y) => y.only).map((y) => one(y.id, furnitureTris(y.id)))], sway: [] };
     }
     case "props": {
       const { warehouse } = await import("../island/chain/dockside"), p = await import("../game/props"), { barnModel, smokehouse } = await import("../game/property");

@@ -31,7 +31,7 @@ export type DecorItem = {
   /** sold at this festival's fair stall (game/festivals.ts) */
   fair?: string;
   /** one of the collectables: shown in the 🐚 collection, with a hint where to find it */
-  collect?: "beach" | "wood" | "keepsake" | "trophy"; hint?: string;
+  collect?: "beach" | "wood" | "keepsake" | "trophy" | "great"; hint?: string;
   /** a beach find's island (null: any) and how rare it is (1 common) */
   isles?: string[]; w?: number;
 };
@@ -78,6 +78,12 @@ export const DECOR: DecorItem[] = [
   { id: "winter-gold", name: "Winter cup", icon: "🏆", slot: "shelf", collect: "trophy", hint: "Win the Winter Cup: the most fish", blurb: "Champion of the Winter Cup" },
   { id: "winter-silver", name: "Winter silver cup", icon: "🥈", slot: "shelf", collect: "trophy", hint: "Come second in the Winter Cup", blurb: "Second at the Winter Cup" },
   { id: "winter-bronze", name: "Winter bronze cup", icon: "🥉", slot: "shelf", collect: "trophy", hint: "Come third in the Winter Cup", blurb: "Third at the Winter Cup" },
+  // ── gifts for a great order (game/orders.ts) ──
+  { id: "gift-platter", name: "Feast platter", icon: "🍽️", slot: "shelf", collect: "great", hint: "Lay a festival's whole table", blurb: "Everyone who ate there scratched their name on the back" },
+  { id: "gift-ship", name: "Silver ship", icon: "⛵", slot: "shelf", collect: "great", hint: "Fit out the fleet at Carthage town", blurb: "From twelve grateful captains" },
+  { id: "gift-light", name: "Little lighthouse", icon: "🗼", slot: "shelf", collect: "great", hint: "Fill the lighthouse stores at Gull Skerry", blurb: "Its lamp really burns" },
+  { id: "gift-bell", name: "Shepherds' bell", icon: "🔔", slot: "shelf", collect: "great", hint: "Feed the shepherds' gathering on Highfield", blurb: "From the oldest ewe on the hill" },
+  { id: "gift-knot", name: "Wedding jug", icon: "💍", slot: "shelf", collect: "great", hint: "Provide for the wedding on Vinara", blurb: "Two handles, for two" },
   // ── beach finds (game/beachcomb.ts) ──
   { id: "cockle", name: "Cockle shell", icon: "🐚", slot: "shelf", collect: "beach", w: 3, hint: "Any beach", blurb: "Ribbed and creamy" },
   { id: "scallop", name: "Scallop shell", icon: "🐚", slot: "shelf", collect: "beach", w: 2, hint: "Any beach", blurb: "A pilgrim's fan, pink and orange" },
@@ -315,6 +321,40 @@ export function decorModel(id: string, w = 1.4): number[] {
         t.tube([-0.65, 0.25, 0.03], [0, 0.05, 0.03], 0.006, 0.006, 4, C.oakD); t.tube([0, 0.05, 0.03], [0.65, 0.25, 0.03], 0.006, 0.006, 4, C.oakD);
         const cols = [glow("#ff8a3c"), glow("#ffd24a"), glow("#ff5a4a"), glow("#ffd24a"), glow("#ff8a3c")];
         cols.forEach((c, i) => { const x = -0.52 + i * 0.26, y = 0.05 + Math.abs(x) * 0.31 - 0.12; t.ellipsoid(x, y, 0.08, 0.07, 0.09, 0.07, 0, 8, () => c); });
+        break;
+      }
+      case "gift-platter": { // a painted platter stood up on a little easel
+        const blue = C.blue, rim = hex("#f3ead6");
+        t.box(-0.1, 0, -0.05, 0.1, 0.02, 0.07, C.oakD); t.tube([0, 0.02, -0.04], [0, 0.17, -0.07], 0.01, 0.01, 5, C.oakD);
+        t.cylinder("z", 0, 0.17, 0.005, 0.15, 0.02, 20, rim); t.cylinder("z", 0, 0.17, 0.018, 0.118, 0.012, 20, blue); t.cylinder("z", 0, 0.17, 0.026, 0.1, 0.012, 20, rim);
+        t.ellipsoid(-0.01, 0.17, 0.034, 0.055, 0.024, 0.008, 0, 10, () => blue); t.tri([0.035, 0.17, 0.036], [0.075, 0.145, 0.036], [0.075, 0.195, 0.036], C.red);
+        break;
+      }
+      case "gift-ship": {
+        const sil = hex("#cfd4d8"), dark = hex("#a9b0b6");
+        t.box(-0.09, 0, -0.045, 0.09, 0.025, 0.045, C.oakD); t.tube([0, 0.025, 0], [0, 0.06, 0], 0.012, 0.012, 6, dark);
+        t.ellipsoid(0, 0.085, 0, 0.12, 0.035, 0.04, 0, 10, (lat) => (lat < 0.5 ? dark : sil)); t.box(-0.075, 0.1, -0.026, 0.075, 0.124, 0.026, sil);
+        t.box(-0.004, 0.12, -0.004, 0.004, 0.3, 0.004, dark); t.box(-0.003, 0.26, -0.075, 0.003, 0.266, 0.075, dark);
+        t.box(0.006, 0.155, -0.07, 0.012, 0.258, 0.07, sil); t.box(-0.002, 0.3, 0, 0.002, 0.318, 0.035, C.red);
+        break;
+      }
+      case "gift-light": {
+        const wht = hex("#f3efe6");
+        t.cylinder("y", 0, 0.015, 0, 0.075, 0.03, 12, hex("#7d8288"));
+        for (let k = 0; k < 4; k++) t.tube([0, 0.026 + k * 0.05, 0], [0, 0.08 + k * 0.05, 0], 0.052 - k * 0.006, 0.045 - k * 0.006, 12, k % 2 ? C.red : wht);
+        t.cylinder("y", 0, 0.236, 0, 0.045, 0.012, 12, C.iron); t.tube([0, 0.242, 0], [0, 0.285, 0], 0.024, 0.024, 8, glow("#ffd24a")); t.tube([0, 0.279, 0], [0, 0.32, 0], 0.036, 0.004, 10, C.red);
+        break;
+      }
+      case "gift-bell": {
+        t.box(-0.1, 0, -0.04, 0.1, 0.02, 0.04, C.oakD); for (const x of [-0.085, 0.085]) t.box(x - 0.01, 0.02, -0.012, x + 0.01, 0.23, 0.012, C.oak);
+        t.box(-0.105, 0.23, -0.016, 0.105, 0.25, 0.016, C.oak); t.tube([0, 0.19, 0], [0, 0.23, 0], 0.012, 0.012, 6, C.redD);
+        t.tube([0, 0.1, 0], [0, 0.17, 0], 0.056, 0.034, 12, C.brass); t.ellipsoid(0, 0.17, 0, 0.034, 0.022, 0.034, 0, 10, () => C.brass); t.cylinder("y", 0, 0.098, 0, 0.06, 0.012, 12, hex("#e0c070")); t.ellipsoid(0, 0.082, 0, 0.012, 0.016, 0.012, 0, 6, () => C.iron);
+        break;
+      }
+      case "gift-knot": {
+        const clay = hex("#efe2c2");
+        t.tube([0, 0, 0], [0, 0.05, 0], 0.045, 0.07, 12, clay); t.tube([0, 0.046, 0], [0, 0.124, 0], 0.074, 0.07, 12, C.blue); t.tube([0, 0.118, 0], [0, 0.19, 0], 0.066, 0.032, 12, clay); t.tube([0, 0.19, 0], [0, 0.24, 0], 0.032, 0.044, 12, clay);
+        for (const s of [-1, 1]) { t.tube([s * 0.036, 0.215, 0], [s * 0.095, 0.2, 0], 0.009, 0.009, 6, C.brass); t.tube([s * 0.095, 0.2, 0], [s * 0.1, 0.15, 0], 0.009, 0.009, 6, C.brass); t.tube([s * 0.1, 0.15, 0], [s * 0.06, 0.115, 0], 0.009, 0.009, 6, C.brass); }
         break;
       }
       case "vase": {
