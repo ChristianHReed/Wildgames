@@ -28,6 +28,8 @@ import { CHAPTERS, nextStep, rankShort, ranksOwed, ships, STEPS_ALL, type Holdin
 import { AT as RANK_AT, levelAt, PATHS, PERK, RANKS, TOP, WORTH, type Path } from "./ranks";
 import { Barn, HEARTS, LIVESTOCK, RATION, ROOM } from "./barn";
 import { GIFTS } from "./flock";
+import { contractsAt, depotId, EVERY, KEPT, mostContracts, MOST_KEPT, Network, payOf, REGULAR, RUNS } from "./network";
+import { DEEDS } from "./property";
 import { crateCost, GOODS, looseCost, sellsHere, stockOf, Trade } from "./trade";
 
 const SEASON_NAMES = ["spring", "summer", "autumn", "winter"];
@@ -75,9 +77,22 @@ const HOURS = [7, 9, 11, 13, 15, 17, 19];
 
 /** what the last loop played earned towards its rank, a day (ranks.ts) */
 let points = 0;
-function trader(boat: string, coins: number, tier: number) {
+/** standing contracts (network.ts), so many at once, for goods some stall sells: the pay less the goods and what the same room in the hold makes otherwise (`perCrate`), a day */
+function contracts(count: number, tier: number, perCrate: number) {
+  let sum = 0;
+  for (let day = 0; day < YEAR; day++) {
+    const nets = TRADING.flatMap((isle) => contractsAt(isle, day, tier).flatMap((c) => {
+      const from = TRADING.filter((i) => i !== isle && sellsHere(i, c.item)); if (!from.length) return [];
+      const cost = Math.min(...from.map((i) => crateCost(i, c.item, day, 12))) * (c.n / CRATE_FILL), kept = Array.from({ length: RUNS }, (_, i) => Math.min(MOST_KEPT, i * KEPT)).reduce((a, b) => a + b, 0) / RUNS;
+      return [{ net: (c.pay * (1 + kept) - cost - perCrate * (c.n / CRATE_FILL)) / EVERY, pay: (c.pay * (1 + kept)) / EVERY }];
+    })).filter((x) => x.net > 0).sort((a, b) => b.net - a.net).slice(0, count);
+    for (const x of nets) { sum += x.net / YEAR; points += (x.pay * WORTH.contract) / YEAR; }
+  }
+  return sum;
+}
+function trader(boat: string, coins: number, tier: number, rank = 0) {
   const b = FLEET.find((c) => c.id === boat)!, room = b.crates + b.deckCrates, t = new Trade(), start = coins, rep = 1 + REP[tier]!.add, isles = TRADING.filter((i) => AT[i]!.sea <= b.seaworthy);
-  let isle = "porto", hold: string[] = []; points = 0;
+  let isle = "porto", hold: string[] = [], carried = 0; points = 0;
   for (let day = 0; day < YEAR; day++) for (let left = WORK, h = 0; left > 0; h++) {
     const hour = HOURS[Math.min(h, HOURS.length - 1)]!, now = day + hour / 24;
     const list = hold.map((k) => ({ items: { [k]: CRATE_FILL } }));
@@ -98,9 +113,10 @@ function trader(boat: string, coins: number, tier: number) {
     }
     if (left < best.secs) break;
     for (const k of best.load) { coins -= crateCost(isle, k, day, hour); t.bought(isle, k, CRATE_FILL, day); }
-    hold = best.load; isle = best.to; left -= best.secs;
+    carried += best.load.length; hold = best.load; isle = best.to; left -= best.secs;
   }
-  return (coins - start) / YEAR;
+  const made = (coins - start) / YEAR;
+  return made + contracts(mostContracts(rank), tier, carried ? (coins - start) / carried : 0);
 }
 
 /** a purse of goods sold where it pays best today, by the lot or (with a boat) by the crate */
@@ -181,9 +197,9 @@ let bySeason = [0, 0, 0, 0];
 const n = (v: number) => String(Math.round(v)).padStart(5);
 const rate: number[] = [], keep = (v: number) => { rate.push(points); return v; };
 const early = { trader: keep(trader("rowboat", 150, 0)), fisherman: keep(fisherman(0, 2, false)), farmer: keep(farmer(1, false)) };
-const middle = { trader: keep(trader("cog", 800, 1)), fisherman: keep(fisherman(2, 10, true, TRADING, "smack")), farmer: keep(farmer(3, true, TRADING, 2, 45, { hen: 5, goat: 2 })) };
+const middle = { trader: keep(trader("cog", 800, 1, 2)), fisherman: keep(fisherman(2, 10, true, TRADING, "smack")), farmer: keep(farmer(3, true, TRADING, 2, 45, { hen: 5, goat: 2 })) };
 bySeason = [0, 0, 0, 0];
-const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisherman(3, 25, true, TRADING, "lugger", true)), farmer: keep(farmer(5, true, TRADING, 4, 30, { hen: 3, goat: 6, sheep: 3 })) };
+const late = { trader: keep(trader("merchant", 4000, 3, 4)), fisherman: keep(fisherman(3, 25, true, TRADING, "lugger", true)), farmer: keep(farmer(5, true, TRADING, 4, 30, { hen: 3, goat: 6, sheep: 3 })) };
 console.log("coins a day, roughly          trader  fisherman  farmer");
 for (const [name, l] of Object.entries({ "early (rowboat, first tools)": early, "middle (cog, jars)": middle, "late (merchant vessel)": late })) console.log(`  ${name.padEnd(29)} ${n(l.trader)}      ${n(l.fisherman)}   ${n(l.farmer)}`);
 for (const [name, l] of Object.entries({ early, middle, late })) { const v = Object.values(l); if (Math.max(...v) > 3 * Math.min(...v)) problems.push(`${name}: one loop earns over three times another (${v.map(Math.round).join(", ")})`); }
@@ -203,6 +219,31 @@ if (Math.max(...bySeason) > 2.2 * Math.min(...bySeason)) problems.push("the gard
   const pay = (kind: "hen" | "goat" | "sheep") => { const { got, cost } = barnDay({ [kind]: 6 }), v = Object.entries(got).reduce((s, [k, n]) => s + n * priceOf(k), 0) - cost, price = Math.min(...Object.values(LIVESTOCK).flat().filter((a) => a.kind === kind).map((a) => a.price)); return (price * 6) / v; };
   console.log(`animals pay for themselves in     ${(["hen", "goat", "sheep"] as const).map((k) => `${k} ${pay(k).toFixed(1)}`).join(" · ")} days`);
   for (const k of ["hen", "goat", "sheep"] as const) if (pay(k) > 12) problems.push(`a ${k} takes ${pay(k).toFixed(0)} days to pay for itself`);
+}
+
+// ── the trader's network (network.ts) ──
+{
+  const seen: string[] = [], over: number[] = [];
+  for (const isle of TRADING) {
+    if (!DEEDS.some((d) => d.id === depotId(isle) && d.isle === isle)) problems.push(`${isle} has no warehouse for sale`);
+    for (const k of REGULAR[isle] ?? []) { if (sellsHere(isle, k)) problems.push(`${isle} wants a contract for ${k}, which its own stall sells`); if (!priceOf(k)) problems.push(`${k} in a contract has no price`); }
+    if (contractsAt(isle, 5, 0).length) problems.push(`${isle} offers contracts to a stranger`);
+    for (let day = 0; day < YEAR; day++) for (const tier of [1, 2, 3]) {
+      const l = contractsAt(isle, day, tier); if (l.length !== 2 || l[0]!.item === l[1]!.item) problems.push(`${isle} offers ${l.length} contracts on day ${day}`);
+      for (const c of l) { const m = new Trade().cargo(isle, market(isle, day, 12), Array(c.n / CRATE_FILL).fill({ items: { [c.item]: CRATE_FILL } }), day); over.push(c.pay / m); }
+    }
+  }
+  for (const isle of TRADING) for (let day = 0; day < 40; day++) for (const c of contractsAt(isle, day, 3)) seen.push(`${isle}:${c.item}`); // (forty days, for the whole list to come round)
+  const avg = over.reduce((a, b) => a + b, 0) / over.length;
+  console.log(`a contract pays ${avg.toFixed(2)}x what the stall would, before the bonus for keeping it (${Math.min(...over).toFixed(2)} to ${Math.max(...over).toFixed(2)})`);
+  if (avg < 1 || avg > 1.8) problems.push(`contracts pay ${avg.toFixed(2)}x the stall`);
+  for (const isle of TRADING) for (const k of REGULAR[isle]!) if (!seen.includes(`${isle}:${k}`)) problems.push(`${isle} never asks for ${k}`);
+  // a warehouse with enough in it keeps a contract by itself; without, it is off after two
+  const net = new Network(), c = contractsAt("skerry", 10, 2)[0]!, run = (days: number, own: boolean) => { const w = []; for (let d = 10; d <= 10 + days; d++) for (const hour of [6, 19.9, 20.1]) w.push(...net.settle({ day: d, hour }, () => own)); return w; };
+  net.sign(c); net.move("skerry", c.item, c.n * (RUNS - 1)); net.keep(60);
+  const w = run(20, true), sent = w.filter((x) => x.pay > 0);
+  if (sent.length !== RUNS - 1 || sent[0]!.pay !== c.pay || sent[RUNS - 2]!.pay !== payOf({ ...c, kept: RUNS - 2 }) || net.contracts.length || w[w.length - 1]!.what !== "lost" || net.count("skerry")) problems.push(`a contract kept from the warehouse goes wrong: ${w.map((x) => x.what).join()}`);
+  net.sign(c); if (run(20, false).map((x) => x.what).join() !== "missed,lost") problems.push("an empty-handed contract doesn't end after two misses");
 }
 
 // ── what is running (running.ts) ──

@@ -38,6 +38,11 @@ export const DEEDS: Deed[] = [
   { id: "barn", name: "Barn", icon: "🐐", blurb: "A stone barn and a trough: animals that eat well give twice as much, and sheep have lambs", price: 320, isle: "highfield" },
   { id: "compost", name: "Hot compost bin", icon: "🪱", blurb: "Your compost heap makes twice as much, twice as quick", price: 80, isle: "highfield" },
   { id: "cellar", name: "Cool cellar", icon: "🚪", blurb: "Your stores hold 80 more, and food in them and in boxes by your house keeps 4× longer", price: 250, isle: "vinara" },
+  // a trader's warehouses (game/network.ts), each by its own island's market
+  { id: "depot-skerry", name: "Gull Skerry warehouse", icon: "🏚️", blurb: "A stone store by the quay: 160 things, kept cool. Sell from it a crate at a time, and it sends your contracts' goods over by itself", price: 300, isle: "skerry" },
+  { id: "depot-highfield", name: "Highfield warehouse", icon: "🏚️", blurb: "160 things on Highfield's quay, for its stall, its jobs and its contracts", price: 400, isle: "highfield" },
+  { id: "depot-vinara", name: "Vinara warehouse", icon: "🏚️", blurb: "160 things by Vinara's pier, for its stall, its jobs and its contracts", price: 400, isle: "vinara" },
+  { id: "depot-porto", name: "Carthage warehouse", icon: "🏚️", blurb: "160 things on the harbour, for the town's stall, its jobs and its contracts", price: 600, isle: "porto" },
   { id: "bigcan", name: "Brass watering can", icon: "🫗", blurb: "Holds 20 waterings instead of 8", price: 90, isle: "vinara" },
 ];
 

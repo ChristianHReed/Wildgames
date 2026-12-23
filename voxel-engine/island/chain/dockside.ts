@@ -25,7 +25,7 @@ const C = {
 };
 
 /** 3 x 5 letters, a row a number (its bits from left to right) */
-const FONT: Record<string, number[]> = { F: [7, 4, 6, 4, 4], E: [7, 4, 6, 4, 7], R: [6, 5, 6, 5, 5], Y: [5, 5, 2, 2, 2], B: [6, 5, 6, 5, 6], O: [7, 5, 5, 5, 7], A: [2, 5, 7, 5, 5], T: [7, 2, 2, 2, 2], S: [7, 4, 7, 1, 7] };
+const FONT: Record<string, number[]> = { F: [7, 4, 6, 4, 4], E: [7, 4, 6, 4, 7], R: [6, 5, 6, 5, 5], Y: [5, 5, 2, 2, 2], B: [6, 5, 6, 5, 6], O: [7, 5, 5, 5, 7], A: [2, 5, 7, 5, 5], T: [7, 2, 2, 2, 2], S: [7, 4, 7, 1, 7], G: [7, 4, 5, 5, 7], D: [6, 5, 5, 5, 6] };
 /** a word on a board facing +z, centred on x, each pixel `s` metres, standing 12 mm off the board */
 function word(t: Tris, text: string, x: number, y: number, z: number, s: number, c: RGB) {
   const w = (text.length * 4 - 1) * s;
@@ -106,6 +106,48 @@ export function boathousePiles(): Part[] {
   return done(t);
 }
 
+/** a trader's warehouse (3.4 x 2.8 m, front to +z): rubble below and limewash above, a tiled roof, two barred doors on a stone
+ * sill, a hoist over them, and a few crates and sacks by the wall */
+export const DEPOT = { hx: 1.7, hz: 1.4 };
+export function warehouse(): Part[] {
+  const t = new Tris(2, true), { hx, hz } = DEPOT, h = 2.45, rise = 1.0, stone = [hex("#b7a88c"), hex("#a5967a"), hex("#c4b69a")], wash = hex("#ece3cf"), oak = [hex("#6f5033"), hex("#7d5b3b")], sack = hex("#d3bd90");
+  t.box(-hx, -0.5, -hz, hx, 0.7, hz, stone[1]!);
+  // rough stones standing out of the base, a course at a time
+  for (let r = 0; r < 3; r++) for (const [n, along] of [[8, true], [6, false]] as const) for (let i = 0; i < n; i++) for (const sg of [-1, 1]) {
+    const L = along ? hx : hz, w = (2 * L) / n, a = -L + i * w + 0.03 + (r % 2) * 0.05, b = Math.min(L - 0.01, a + w - 0.08), y0 = 0.03 + r * 0.22, out = 0.012 + ((i * 7 + r * 3) % 4) * 0.006, c = stone[(i * 5 + r * 2 + (sg > 0 ? 1 : 0)) % 3]!;
+    if (along) { if (sg > 0 && b > -0.86 && a < 0.86) continue; t.box(a, y0, sg > 0 ? hz : -hz - out, b, y0 + 0.19, sg > 0 ? hz + out : -hz, c); }
+    else t.box(sg > 0 ? hx : -hx - out, y0, a, sg > 0 ? hx + out : -hx, y0 + 0.19, b, c);
+  }
+  t.box(-hx + 0.04, 0.7, -hz + 0.04, hx - 0.04, h, hz - 0.04, wash);
+  // the gables, front and back
+  const top = (x: number) => h + rise * (1 - Math.abs(x) / hx), n = 22, bw = (2 * hx - 0.08) / n;
+  for (let i = 0; i < n; i++) { const a = -hx + 0.04 + i * bw, y1 = Math.min(top(a), top(a + bw)); if (y1 > h + 0.01) for (const z of [-hz + 0.04, hz - 0.34]) t.box(a, h, z, a + bw, y1, z + 0.3, wash); }
+  // the doors: boards, two iron straps on each and an oak bar across
+  t.box(-0.95, -0.5, hz, 0.95, 0.06, hz + 0.34, stone[2]!);
+  for (const x of [-0.86, 0.74]) t.box(x, 0.06, hz - 0.02, x + 0.12, 2.1, hz + 0.07, stone[2]!);
+  t.box(-1.0, 2.1, hz - 0.02, 1.0, 2.3, hz + 0.09, C.frame); t.box(-0.74, 0.06, hz - 0.039, 0.74, 2.1, hz - 0.02, C.iron);
+  for (let i = 0; i < 8; i++) { const a = -0.74 + i * 0.185; t.box(a + 0.004, 0.07, hz - 0.02, a + 0.181, 2.1, hz + 0.03, oak[i % 2]!); }
+  for (const sg of [-1, 1]) for (const y of [0.4, 1.7]) t.box(sg > 0 ? 0.08 : -0.7, y, hz + 0.034, sg > 0 ? 0.7 : -0.08, y + 0.07, hz + 0.046, C.iron);
+  t.box(-0.68, 1.05, hz + 0.036, 0.68, 1.17, hz + 0.09, C.floor); for (const x of [-0.45, 0.39]) t.box(x, 1.02, hz + 0.034, x + 0.06, 1.2, hz + 0.105, C.iron);
+  // the roof: laths of tiles from the ridge down over the eaves
+  const L = Math.hypot(hx, rise), ux = hx / L, uy = rise / L, rows = 6, len = L + 0.3;
+  for (const sg of [-1, 1]) for (let i = 0; i < rows; i++) for (let k = 0; k < 4; k++) {
+    const s = ((i + 0.5) * len) / rows, z = -hz - 0.2 + ((k + 0.5) * (2 * hz + 0.4)) / 4, lift = 0.08 + (rows - 1 - i) * 0.003 + (k % 2) * 0.006;
+    t.obox([sg * (s * ux + uy * lift), h + rise - s * uy + ux * lift, z], [sg * ux, -uy, 0], [sg * uy, ux, 0], [0, 0, 1], [len / rows / 2 + 0.02, 0.045, (2 * hz + 0.4) / 8 - 0.004 - (i % 2) * 0.005], C.tile[(i * 2 + k + (sg > 0 ? 1 : 0)) % 3]!);
+  }
+  t.cylinder("z", 0, h + rise + 0.13, 0, 0.09, 2 * hz + 0.44, 6, C.ridge);
+  for (const z of [-hz - 0.17, hz + 0.17]) for (const sg of [-1, 1]) t.obox([sg * (len / 2) * ux, h + rise - (len / 2) * uy - 0.02, z], [sg * ux, -uy, 0], [sg * uy, ux, 0], [0, 0, 1], [len / 2, 0.05, 0.02], C.frame); // the barge boards
+  // its name, the hoist, a lantern
+  t.box(-0.84, 2.34, hz + 0.012, 0.84, 2.74, hz + 0.05, C.trim); word(t, "STORE", 0, 2.54, hz + 0.05, 0.06, C.ink);
+  t.box(-0.05, 2.98, hz - 0.3, 0.05, 3.08, hz + 0.75, C.frame); t.box(-0.012, 2.72, hz + 0.6, 0.012, 2.98, hz + 0.624, C.rope); t.cylinder("y", 0, 2.95, hz + 0.612, 0.05, 0.07, 6, C.iron);
+  t.box(1.28, 2.0, hz - 0.04, 1.32, 2.03, hz + 0.26, C.iron);
+  const fit = lantern(t, 1.3, 1.7, hz + 0.22);
+  // goods by the wall: a crate, and two sacks of grain
+  t.box(-1.62, 0.0, hz + 0.07, -1.1, 0.46, hz + 0.55, C.floorB); for (const y of [0.05, 0.33]) t.box(-1.64, y, hz + 0.06, -1.08, y + 0.08, hz + 0.57, C.floor);
+  t.ellipsoid(1.22, 0.2, hz + 0.32, 0.2, 0.22, 0.19, 0, 7, () => sack); t.ellipsoid(1.52, 0.17, hz + 0.27, 0.17, 0.19, 0.17, 0, 7, () => C.rope);
+  return done(t, fit);
+}
+
 /** where the islands lie on the stand's painted chart (x, y from its middle, how big) */
 const CHART: [number, number, number][] = [[-0.08, -0.12, 0.07], [0.22, -0.2, 0.06], [-0.12, 0.13, 0.1], [-0.56, 0.0, 0.09], [0.55, 0.2, 0.08]];
 export function ferryStand(): Part[] {
@@ -136,8 +178,9 @@ export function ferryStand(): Part[] {
 }
 
 /** an island's boathouse and ferry stand, where its layout has them (`y`: the dock's deck or the quay) */
-export function dockside(K: KindList, l: Pick<Layout, "boathouse" | "ferry">) {
+export function dockside(K: KindList, l: Pick<Layout, "boathouse" | "ferry" | "depot">) {
   const b = l.boathouse, f = l.ferry?.stand;
   if (b) { K.add("boathouse", boathouse(), [b]); if (b.piles) K.add("boathouse-piles", boathousePiles(), [b]); }
+  if (l.depot) K.add("warehouse", warehouse(), [l.depot]);
   if (f) K.add("ferry-stand", ferryStand(), [f]);
 }

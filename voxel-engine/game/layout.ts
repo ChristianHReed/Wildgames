@@ -34,6 +34,8 @@ export type Layout = {
   /** the ferry (game/ferry.ts): the stand on the dock (its front to local +z), where the boat lies, where you step
    * ashore from her, and her way out to the open sea: the first point is clear abeam of her mooring; `turn`: how far along it she has room to swing round (m, 9 unless told) */
   ferry?: { stand: Spot; boat: { x: number; z: number; yaw: number }; land: readonly [number, number, number]; out: readonly (readonly [number, number])[]; turn?: number };
+  /** the warehouse for sale by the market (game/network.ts), its doors to local +z */
+  depot?: Spot;
   market?: Market; /** where the market's regular customers stand (game/customers.ts) */ regulars?: readonly (readonly [number, number])[]; berth?: Berth; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
