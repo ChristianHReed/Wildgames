@@ -20,7 +20,8 @@ import type { Scene, Game, TravelHow } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { Mover, groundAt } from "./mover";
-import { toolMesh, SWING, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
+import { swingSecs } from "./clips";
+import { toolMesh, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
 import { LAMP, GLASSES, doorsMesh, type Light } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
@@ -1625,7 +1626,7 @@ export function start(S0: Scene) {
       if (!nocked && performance.now() >= reloadAt) { nocked = true; if (drawing) drawing.t0 = performance.now(); }
       if (drawing && game?.bow && !game.bow.ready()) drawing = null;
       if (swing && !swing.held) {
-        swing.t += dt / SWING[swing.kind];
+        swing.t += dt / swingSecs(swing.kind, third);
         if (!swing.landed && swing.t >= IMPACT) { swing.landed = true; land(swing); }
         if (swing.t >= 1) swing = null;
       }
