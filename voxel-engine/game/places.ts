@@ -49,7 +49,7 @@ export type PlaceCtx = ExtraCtx & {
   done?(what: string): void;
 };
 /** `when`: with empty hands (unless told otherwise), with a box in your arms, holding a cart, or driving one */
-export type PlaceAct = { id: string; icon: string; label: string; when?: readonly ("free" | "carry" | "cart" | "drive")[]; go(c: PlaceCtx): void };
+export type PlaceAct = { id: string; icon: string; label: string; when?: readonly ("free" | "carry" | "cart" | "drive")[]; /** anything else to do here comes before it */ last?: boolean; go(c: PlaceCtx): void };
 export type Marks = {
   /** a number kept for this place (0 if none), and keeping one */
   get(k: string): number; set(k: string, v: number): void;
@@ -102,11 +102,15 @@ function tradeRows(c: PlaceCtx, t: Trade, m: Marks, name: () => number): Row[] {
     const k = tally(c, m, `sell:${s.item}`), left = s.n - k.n, cost = sellPrice(s);
     row(c.icon(s.item), label(s.item), left > 0 ? `${left} left today` : "Sold out till tomorrow", left > 0 ? `Buy ${cost}` : "", c.coins() >= cost, () => { if (c.pay(cost)) { k.add(1); c.give(s.item, 1); } });
   }
-  const w = t.chore, once = w && onceADay(c, m, "chore");
-  if (w && once) row(w.icon, w.name, once.ready ? `${w.sub} · ${w.pay ? `pays ${w.pay} 🪙` : `you keep ${label(w.item!).toLowerCase()}`}, hungry work` : "Done for today", once.ready ? "Lend a hand" : "", c.hunger > w.hunger + 5, () => {
-    once.done(); c.feed(-w.hunger); c.sound("knock"); if (w.pay) c.paid(w.pay); if (w.item) c.give(w.item, 1); c.say(w.done, 2.4);
-  });
+  const w = t.chore, job = choreOf(c, t, m);
+  if (w && job) row(w.icon, w.name, job.ready ? `${w.sub} · ${w.pay ? `pays ${w.pay} 🪙` : `you keep ${label(w.item!).toLowerCase()}`}, hungry work` : "Done for today", job.ready ? "Lend a hand" : "", job.fit, job.go);
   return rows;
+}
+/** a trade's odd job: is it still to do today, are you fit for it, and doing it (from its panel, or at the forge itself) */
+export function choreOf(c: PlaceCtx, t: Trade, m: Marks) {
+  const w = t.chore; if (!w) return null;
+  const once = onceADay(c, m, "chore");
+  return { ready: once.ready, fit: c.hunger > w.hunger + 5, go: () => { once.done(); c.feed(-w.hunger); c.sound("knock"); if (w.pay) c.paid(w.pay); if (w.item) c.give(w.item, 1); c.say(w.done, 2.4); } };
 }
 /** a place that is a shop's room or its stall; several places can share one trade (and what is left of its day) */
 export function tradePlace(t: Trade, near: Place["near"], verb = `${t.name}`, name: () => number = () => 0): Place {
@@ -123,7 +127,8 @@ export class Places implements Extra {
     try { Object.assign(this.marks, JSON.parse(localStorage.getItem(this.key) ?? "{}")); } catch { /* nothing remembered */ }
   }
   update() {}
-  private of(id: string): Marks { return { get: (k) => this.marks[`${id}/${k}`] ?? 0, set: (k, v) => { this.marks[`${id}/${k}`] = v; this.save(); } }; }
+  /** what a place remembers */
+  of(id: string): Marks { return { get: (k) => this.marks[`${id}/${k}`] ?? 0, set: (k, v) => { this.marks[`${id}/${k}`] = v; this.save(); } }; }
   acts(c: PlaceCtx) { const p = c.me; return this.list.flatMap((l) => (l.near(p.x, p.footY, p.z) ? l.acts(c, this.of(l.id)) : [])); }
   save() { try { localStorage.setItem(this.key, JSON.stringify(this.marks)); } catch { /* private mode */ } }
 }

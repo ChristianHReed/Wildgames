@@ -1259,7 +1259,7 @@ export class World {
     for (const l of part.fit!.lights ?? []) {
       const b = l.box, xs: number[] = [], zs: number[] = [];
       for (const x of [b[0]!, b[3]!]) for (const z of [b[2]!, b[5]!]) { const q = P([x, 0, z]); xs.push(q[0]!); zs.push(q[2]!); }
-      this.lights.push({ p: P(l.p), k: l.k, night: l.night, rgb: l.rgb, box: [Math.min(...xs), at.y + b[1]! * sc, Math.min(...zs), Math.max(...xs), at.y + b[4]! * sc, Math.max(...zs)] });
+      this.lights.push({ p: P(l.p), k: l.k, night: l.night, rgb: l.rgb, glass: l.glass, box: [Math.min(...xs), at.y + b[1]! * sc, Math.min(...zs), Math.max(...xs), at.y + b[4]! * sc, Math.max(...zs)] });
     }
     for (const s of part.fit!.seats ?? [])
       this.seats.push({ p: P(s.p), hx: s.hx * sc, hz: s.hz * sc, h: s.h * sc, kind: s.kind, yaw: at.yaw, face: s.face === undefined ? undefined : s.face + at.yaw });
