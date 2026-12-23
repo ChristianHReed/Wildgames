@@ -22,7 +22,8 @@ export class Arrows {
     this.dirty = true;
   }
 
-  step(w: World, dt: number) {
+  /** `alive`: does what flies from a to b at this speed strike an animal? (the arrow is then the animal's: it leaves the list) */
+  step(w: World, dt: number, alive?: (a: readonly number[], b: readonly number[], speed: number) => boolean) {
     const hard = (o: number) => o === 1 || o === 3;
     for (let n = 0; n < this.list.length; n++) {
       const a = this.list[n]!;
@@ -37,7 +38,7 @@ export class Arrows {
       const sp = Math.hypot(a.v[0]!, a.v[1]!, a.v[2]!);
       if (sp > 1e-3) a.d = a.v.map((x) => x / sp);
       // march the tip from where it was to where it will be, a third of a cell at a time
-      const L = sp * dt, steps = Math.max(1, Math.ceil(L / (w.u / 3)));
+      const L = sp * dt, steps = Math.max(1, Math.ceil(L / (w.u / 3))), was = a.p;
       let hit = false;
       for (let s = 1; s <= steps && !hit; s++) {
         const k = (L * s) / steps, x = a.p[0]! + a.d[0]! * k, y = a.p[1]! + a.d[1]! * k, z = a.p[2]! + a.d[2]! * k;
@@ -48,7 +49,8 @@ export class Arrows {
         a.p = [x + a.d[0]! * pen, y + a.d[1]! * pen, z + a.d[2]! * pen];
         a.cell = c; a.stuck = true; a.v = [0, 0, 0]; hit = true;
       }
-      if (!hit) for (let k = 0; k < 3; k++) a.p[k] = a.p[k]! + a.v[k]! * dt;
+      if (!hit) a.p = a.p.map((x, k) => x + a.v[k]! * dt);
+      if (alive?.(was, a.p, sp)) { this.list.splice(n--, 1); continue; }
       if (a.p[1]! < -20 || a.age > 30) { this.list.splice(n--, 1); }
     }
   }

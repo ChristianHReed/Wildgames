@@ -241,6 +241,9 @@ const SFX: Record<string, SfxSpec> = {
   pop: { vol: 0.35, vary: 0.12, make: (a, t, v) => a.tone({ when: t, dur: 0.11, vol: v * 0.22, f: 420, f2: 900 }) },
   say: { vol: 0.4, make: (a, t, v) => { a.tone({ when: t, dur: 0.12, vol: v * 0.16, f: 660, type: "triangle" }); a.tone({ when: t + 0.09, dur: 0.2, vol: v * 0.16, f: 880, type: "triangle" }); } },
   clap: { vol: 0.5, make: (a, t, v) => { for (let i = 0; i < 7; i++) a.burst({ when: t + 0.15 + i * 0.349, dur: 0.06, vol: v * rnd(0.3, 0.42), f: rnd(1300, 1700), q: 0.9 }); } },
+  // the bow: the string's snap and the arrow's hiss; an arrow home in a hide
+  loose: { vol: 0.6, vary: 0.08, make: (a, t, v) => { a.tone({ when: t, dur: 0.16, vol: v * 0.4, f: 190, f2: 95, type: "triangle" }); a.burst({ when: t, dur: 0.04, vol: v * 0.35, type: "highpass", f: 1800 }); a.burst({ when: t + 0.02, dur: 0.32, vol: v * 0.14, f: 2600, f2: 1100, q: 1.4 }); } },
+  struck: { vol: 0.7, vary: 0.1, make: (a, t, v) => { a.burst({ when: t, dur: 0.12, vol: v * 0.6, type: "lowpass", f: 420, pink: true }); a.tone({ when: t, dur: 0.1, vol: v * 0.3, f: 130, f2: 70 }); } },
   growl: { vol: 0.6, vary: 0.1, make: (a, t, v) => { a.tone({ when: t, dur: 0.9, vol: v * 0.3, f: 95, f2: 62, type: "sawtooth", vib: 14 }); a.burst({ when: t, dur: 0.9, vol: v * 0.35, type: "lowpass", f: 520, f2: 240, pink: true, attack: 0.08 }); } },
   howl: { vol: 0.5, make: (a, t, v) => { a.tone({ when: t, dur: 0.6, vol: v * 0.16, f: 330, f2: 560, type: "sine", vib: 4 }); a.tone({ when: t + 0.5, dur: 1.7, vol: v * 0.2, f: 565, f2: 430, type: "sine", vib: 6 }); a.tone({ when: t + 0.95, dur: 1.6, vol: v * 0.1, f: 450, f2: 350, type: "sine", vib: 5 }); } },
   shout: { vol: 0.6, vary: 0.06, make: (a, t, v) => { for (const [d, f] of [[0, 260], [0.22, 300]] as const) { a.tone({ when: t + d, dur: 0.2, vol: v * 0.22, f, f2: f * 0.8, type: "sawtooth" }); a.burst({ when: t + d, dur: 0.2, vol: v * 0.2, f: 1000, q: 1.2 }); } } },

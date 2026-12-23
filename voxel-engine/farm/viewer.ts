@@ -1269,15 +1269,34 @@ export function start(S0: Scene) {
   const drawAmount = () => (drawing && nocked ? Math.min(1, (performance.now() - drawing.t0) / 900) : 0);
   /** let the arrow go through a screen point; a quick tap still shoots, weakly */
   const shoot = (ndc: [number, number], least = 0) => {
-    const p = Math.max(least, drawAmount());
+    const p = Math.max(least, drawAmount()), hunt = game?.bow;
     drawing = null;
-    if (!nocked || p < 0.12) return;
+    if (!nocked || p < 0.12 || (hunt && !hunt.ready())) return;
     let d = rayDir(ndc); const e = player.eye;
-    if (third) { const c = aimFrom(), far = [0, 1, 2].map((k) => c[k]! + d[k]! * 40 - e[k]!), l = Math.hypot(far[0]!, far[1]!, far[2]!); d = far.map((v) => v / l); }
+    if (hunt) d = trueAim(d, e);
+    else if (third) { const c = aimFrom(), far = [0, 1, 2].map((k) => c[k]! + d[k]! * 40 - e[k]!), l = Math.hypot(far[0]!, far[1]!, far[2]!); d = far.map((v) => v / l); }
     arrows.fire([e[0]! + d[0]! * 0.4, e[1]! + d[1]! * 0.4 - 0.05, e[2]! + d[2]! * 0.4], d, 14 + 46 * p);
     nocked = false; reloadAt = performance.now() + 450;
     swing = { kind: "bow", t: 0, ndc, landed: true };
-    navigator.vibrate?.(12);
+    if (hunt) hunt.loosed(); else navigator.vibrate?.(12);
+  };
+  /**
+   * Hunting, a fully drawn arrow comes down where the middle of the view points: at the animal there, or the first solid
+   * thing, up to 70 m off. It leaves the bow (not the camera), raised by what it will drop on the way; one let go early falls short.
+   */
+  const trueAim = (d: number[], e: number[]) => {
+    const c = aimFrom(), from = third ? camD : 0, FAR = 70, o = c.map((v, k) => v + d[k]! * from);
+    let far = game?.bow?.mark(o, d, FAR) ?? FAR;
+    for (let t = 0.5; t < far; t += 0.25) if (world.solid(o[0]! + d[0]! * t, o[1]! + d[1]! * t, o[2]! + d[2]! * t)) { far = t; break; }
+    const to = o.map((v, k) => v + d[k]! * far - e[k]!), secs = Math.hypot(to[0]!, to[1]!, to[2]!) / 60;
+    to[1] = to[1]! + 0.05 + 4.9 * secs * secs;
+    const l = Math.hypot(to[0]!, to[1]!, to[2]!);
+    return to.map((v) => v / l);
+  };
+  /** what a game may do with the bow (scene.ts GameHost.bow) */
+  const hostBow = {
+    draw: (on: boolean) => { if (!on) { if (drawing) shoot([0, 0]); } else if (!drawing && mode === "walk" && tool === "bow" && (!game?.bow || game.bow.ready())) drawing = { t0: performance.now() }; },
+    get drawn() { return drawAmount(); }, arrows,
   };
   /** the swing's blow: the axe notches (and on the third blow fells) the tree it hits, the scythe mows an arc */
   const land = (s: NonNullable<typeof swing>) => {
@@ -1456,7 +1475,9 @@ export function start(S0: Scene) {
         Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp, ndc: ndcOf(e), place: e.pointerType === "mouse" && e.button === 2 });
         clearTimeout(holdTimer); // holding still starts a stretch (break and place); looking around then drags it
         const k = look.place ? "place" : tool;
-        if (k === "bow") drawing = { t0: performance.now() };
+        // (hunting, a swipe only looks: the draw begins once the finger has rested a moment, and from then on looking aims)
+        if (k === "bow" && game?.bow) holdTimer = window.setTimeout(() => { if (look.id >= 0 && look.moved < 12) hostBow.draw(true); }, 160);
+        else if (k === "bow") drawing = { t0: performance.now() };
         if (k === "break" || k === "place") holdTimer = window.setTimeout(() => { if (look.id >= 0 && look.moved < 12) { begin(k, look.ndc); navigator.vibrate?.(15); } }, 280);
       }
       return;
@@ -1468,8 +1489,9 @@ export function start(S0: Scene) {
     if (stick.up(e) === "tap") act(ndcOf(e), tool);
     if (e.pointerId === look.id) {
       clearTimeout(holdTimer);
+      if (drawing && game?.bow && drawAmount() < 0.2) drawing = null; // (too short to be a shot: a tap)
       if (draft) { if (e.type === "pointerup") commit(); else draft = null; }
-      else if (drawing && !look.place) { if (e.type === "pointerup") shoot(ndcOf(e), 0.35); else drawing = null; } // the bow lets go where the finger is
+      else if (drawing && !look.place) { if (e.type !== "pointerup") drawing = null; else if (game?.bow) shoot([0, 0]); else shoot(ndcOf(e), 0.35); } // the bow lets go where the finger is
       else if (e.type === "pointerup" && look.moved < 12 && e.timeStamp - look.t < 400) act(look.ndc, look.place ? "place" : tool); // a short, still touch is a tap
       look.id = -1;
     }
@@ -1600,7 +1622,8 @@ export function start(S0: Scene) {
       walkBob = moving ? Math.sin(t / 1000 * (inp.run ? 13 : 9)) * 0.012 : walkBob * 0.9;
       // the tool's next targets get ready between swings (a frame in ten, nothing while a swing is on)
       if ((tool === "axe" || tool === "scythe" || tool === "sickle") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
-      if (!nocked && performance.now() >= reloadAt) nocked = true;
+      if (!nocked && performance.now() >= reloadAt) { nocked = true; if (drawing) drawing.t0 = performance.now(); }
+      if (drawing && game?.bow && !game.bow.ready()) drawing = null;
       if (swing && !swing.held) {
         swing.t += dt / SWING[swing.kind];
         if (!swing.landed && swing.t >= IMPACT) { swing.landed = true; land(swing); }
@@ -1624,7 +1647,7 @@ export function start(S0: Scene) {
     if (world.water.changed && t - waterMeshT > 80) { waterMeshT = t; setMesh(waterDraw, world.waterMesh()); }
     if (world.debris.bits.length) { world.debris.step(dt); setMesh(debrisDraw, world.debris.mesh().floats); }
     else if (debrisDraw.count) setMesh(debrisDraw, new Float32Array(0));
-    if (arrows.list.length) { arrows.step(world, dt); if (arrows.dirty) setMesh(arrowDraw, arrows.mesh()); }
+    if (arrows.list.length) { arrows.step(world, dt, game?.bow?.struck); if (arrows.dirty) setMesh(arrowDraw, arrows.mesh()); }
     // cut pieces lying near you fly to you and are counted; the free hand reaches to catch them
     const got = world.gather(player.x, player.y, player.z, dt);
     reach = Math.max(0, reach - dt * 2.5);
@@ -1756,6 +1779,7 @@ export function start(S0: Scene) {
       },
       regrow: (now: number, after: number, away: number) => { if (world.regrow(now, after, away, [player, ...coop.others()])) sync(); },
       chop: (e, d) => { if (!swing || swing.t > 0.7) swing = { kind: "axe", t: 0, ndc: [0, 0], landed: false, ray: { e, d } }; },
+      bow: hostBow,
       swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;
     Object.assign(window, { __game: game });
