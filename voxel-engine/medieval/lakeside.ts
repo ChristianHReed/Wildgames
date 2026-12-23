@@ -8,12 +8,14 @@ import { label } from "../game/cook";
 import { YARD } from "../game/yard";
 import { ARROW } from "../game/kit";
 import { Cart } from "../game/cart";
-import { Errands, type Stop } from "../game/errands";
+import { Errands, wayTo, type Stop } from "../game/errands";
 import { Places, onceADay, spot, tradePlace, type Place, type PlaceCtx, type Row, type Trade } from "../game/places";
 import type { Extra } from "../game/layout";
 import type { Spot } from "../game/kitchen";
-import { handcart } from "./kit";
-import { BOARD, CARTS, HAY, HOUSES, JETTY, PEDLAR, STALLS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
+import { Wagon, type Ground, type WagonClass } from "../game/wagon";
+import { farmCart, farmWagon, handcart, loneWheel, wagonPole } from "./kit";
+import { BIT, cartHorse } from "./horse";
+import { BOARD, CARTS, FAR, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
 import { hearthAt, innBeds, millAt, ovenAt } from "./rooms";
 
 type H = (x: number, z: number) => number;
@@ -79,7 +81,7 @@ const pedlar: Trade = {
 const DISHES = [{ icon: "🍲", name: "A bowl of fish stew", fills: 65, cost: 13 }, { icon: "🧀", name: "Bread and cheese", fills: 32, cost: 7 }, { icon: "🍎", name: "A baked apple", fills: 12, cost: 3 }];
 const RUMOURS = [
   "“Pike go for the bait at dawn in autumn, down in the deep water.”", "“The smith never has wood enough. Nor does Piers.”", "“They say a lord is building a castle over the hills.”",
-  "“Do a few turns off the notice board and folk pay you better.”", "“Hilda's tonic tastes of ditch water, but it keeps you going all day.”", "“A handcart takes six crates. Two hands take one.”",
+  "“Do a few turns off the notice board and folk pay you better.”", "“Hilda's tonic tastes of ditch water, but it keeps you going all day.”", "“A handcart takes six crates. Two hands take one.”", "“There's good money in cartloads, if you've a horse. See the notice board.”",
 ];
 const inn: Trade = {
   id: "inn", name: "Inn", icon: "🍺", who: "Edric", hours: [0, 24],
@@ -92,6 +94,18 @@ const inn: Trade = {
   ],
 };
 const BED = 8;
+
+// ── carts and wagons ── (the first is yours; the others are sold at the stables)
+/** rows of two across the bed, front to back, and on top of the first ones */
+const stow = (y: number, x: number, zs: number[], top: number) => { const low = zs.flatMap((z) => [-x, x].map((q) => ({ at: [q, y, z] as const }))); return [...low, ...low.slice(0, top).map((s, on) => ({ ...s, on }))]; };
+const WAGONS: WagonClass[] = [
+  { id: "cart", name: "Cart", icon: "🐴", blurb: "One axle and one horse: quick, and it turns in the width of a street", price: 0,
+    slots: stow(0.79, 0.32, [-0.7, -0.12], 4), base: 0, ahead: 2.35, team: [{ x: 0, coat: 0 }], half: 0.86, back: 1.05, front: 1.2,
+    seat: { y: 1.24, foot: 0.8, z: 0.72 }, wheels: [{ z: 0, r: 0.6, x: 0.8 }], pace: [1.8, 5.6, 10.5], body: farmCart, wheel: loneWheel },
+  { id: "wagon", name: "Farm wagon", icon: "🐎", blurb: "Four wheels and a pair of horses", price: 320,
+    slots: stow(0.89, 0.32, [-0.42, 0.14, 0.7, 1.26, 1.82], 6), base: 2.3, ahead: 1.95, team: [{ x: -0.46, coat: 1 }, { x: 0.46, coat: 1 }], half: 0.98, back: 0.8, front: 3.3,
+    seat: { y: 1.52, foot: 0.9, z: 2.6 }, wheels: [{ z: 0, r: 0.58, x: 0.86 }, { z: 0, r: 0.5, x: 0.86, turns: true }], pace: [1.7, 5.2, 9.2], body: farmWagon, pole: wagonPole, wheel: loneWheel },
+];
 
 /** what each trade is short of now and then (the notice board) */
 const WANTS: Partial<Record<string, Stop["wants"]>> = {
@@ -108,8 +122,11 @@ export function lakeside(h: H) {
     return (px, py, pz) => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw), dx = px - o.x, dz = pz - o.z; return Math.abs(dx * c - dz * s) < o.hx - WALL && Math.abs(dx * s + dz * c) < o.hz - WALL && Math.abs(py - y) < 1.2; };
   };
   const stops: Stop[] = HOUSES.map((o) => { const [x, z] = inHouse(o, 0, o.hz + 1.2); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "bakery" || o.room === "inn" }; });
+  cartHorse();
+  const ground: Ground = { heightAt: h, waterY: 0, roads: PATHS, town: (x, z) => Math.abs(x) < 46 && z > -50 && z < 46, bit: BIT };
+  const wagons = WAGONS.map((k, i) => new Wagon(ID, k, STABLES[0]!.stand[i]!, ground)), far = FAR.map((f) => ({ ...f, y: h(f.x, f.z), to: f.to.map((t) => `${ID}/${t}`) }));
   const quay = { x: JETTY.x + 2.6, z: JETTY.z - 4 }, carts: Cart[] = [];
-  const work = new Errands(ID, stops, { quay: { ...quay, y: h(quay.x, quay.z) }, carts: () => carts });
+  const work = new Errands(ID, stops, { quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons] });
   const name = () => work.name(), stall = (p: readonly [number, number]) => spot(p[0], h(p[0], p[1]), p[1], 2.3);
 
   const list: Place[] = [
@@ -156,6 +173,19 @@ export function lakeside(h: H) {
     if (k < 3) { c.give("Egg", k ? 1 : 2); c.say(`+${k ? 1 : 2} 🥚 A hen has been laying in here`, 2); } else if (k === 3) { c.paid(3); c.say("+3 🪙 Somebody's lost purse", 2); } else if (k === 4) { c.give("Wheat", 3); c.say("+3 🌾 Good ears, still full", 1.8); } else c.say("Nothing but hay, and a cross mouse", 1.8);
   })));
 
+  // the stables: send for a cart left behind, or buy a bigger one
+  for (const s of STABLES) list.push({ id: `stable-${s.id}`, near: spot(s.x, h(s.x, s.z), s.z, 2.6), acts: () => [{ id: `stable-${s.id}`, icon: "🐴", label: "Stable", go: (c) => c.panel("🐴 Stable", () => wagons.map((w): Row => {
+    const k = w.cls, berth = () => s.stand.find((b) => w.fits(c, b)), here = s.stand.some((b) => Math.hypot(b.x - w.x, b.z - w.z) < 3), load = w.load.length ? ` · ${w.load.length} aboard` : "";
+    if (!w.owned) return { icon: k.icon, name: `${k.name} · ${k.price} 🪙`, sub: `${k.blurb}. Carries ${w.holds} crates`, btn: `Buy ${k.price}`, ok: c.coins() >= k.price, go: () => {
+      const b = berth(); if (!b) { c.say("Move what's standing in the yard first", 2); return; }
+      if (!c.pay(k.price)) return; w.owned = true; w.bring(b); c.sound("bell"); c.say(`${k.icon} The ${k.name.toLowerCase()} is yours, horses and all!`, 3); c.save();
+    } };
+    return { icon: k.icon, name: k.name, sub: here ? `✓ Here, ready to go · carries ${w.holds} crates${load}` : `${wayTo(c.me.x, c.me.z, w)}${load}`, btn: here ? "" : "Bring here", ok: !here, go: () => {
+      const b = berth(); if (!b) { c.say("Move what's standing in the yard first", 2); return; }
+      w.bring(b); c.sound("bell"); c.say(`${k.icon} The stable lad brings your ${k.name.toLowerCase()} round`, 2.2);
+    } };
+  })) }] });
+
   // hearths anyone may cook at, and the baker's oven and mill
   const stations: Spot[] = HOUSES.filter((o) => o.room === "home").map((o) => { const p = hearthAt(o.hx), [x, z] = inHouse(o, p.x, p.z); return { at: "pot" as const, x, y: h(o.x, o.z) + FLOOR, z, yaw: o.yaw }; });
   const bo = at("bakery"), by = h(bo.x, bo.z) + FLOOR, op = ovenAt(bo.hx), mp = millAt(bo.hx, bo.hz), [ox, oz] = inHouse(bo, op.x, op.z), [mx, mz] = inHouse(bo, mp.x, mp.z);
@@ -164,6 +194,6 @@ export function lakeside(h: H) {
   const model = handcart(false)[0]!.tris;
   return {
     stations, work: (c: PlaceCtx) => work.rows(c, false),
-    extras: (): Extra[] => { carts.splice(0, carts.length, ...CARTS.map((k) => new Cart(`${ID}-${k.id}`, model, k, h))); return [work, ...carts, new Places(ID, list)]; },
+    extras: (): Extra[] => { carts.splice(0, carts.length, ...CARTS.map((k) => new Cart(`${ID}-${k.id}`, model, k, h))); return [work, ...wagons, ...carts, new Places(ID, list)]; },
   };
 }

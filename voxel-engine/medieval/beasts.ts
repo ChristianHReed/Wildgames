@@ -10,7 +10,7 @@ export type WildKind = "stag" | "hind" | "boar" | "wolf" | "bear" | "lion";
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k, unit = (v: number) => Math.max(0, Math.min(1, v));
 
 type Coat = { back: RGB; side: RGB; belly: RGB; leg: RGB; face: RGB; muzzle: RGB; ear: RGB };
-type Look = {
+export type Look = {
   build: Build; coats: Coat[];
   body: Row[]; neck: Row[]; head: Row[];
   /** where the eyes are on the head, how big, the ring round them */
@@ -23,7 +23,7 @@ type Look = {
   more?(head: Low, body: Low, c: Coat, lo: boolean): void;
 };
 
-function build(L: Look, c: Coat, lo: boolean): Parts {
+export function build(L: Look, c: Coat, lo: boolean): Parts {
   const take = <T>(r: T[]) => (lo ? r.filter((_, i) => i % 2 === 0 || i === r.length - 1) : r), B = L.build;
   // darker down the back, pale underneath
   const shade = (n: number) => (_j: number, i: number) => { const a = Math.min(i, n - i) / (n / 2); return a < 0.24 ? c.back : a > 0.76 ? c.belly : c.side; };

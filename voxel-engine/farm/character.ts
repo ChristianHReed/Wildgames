@@ -59,6 +59,8 @@ export type AvatarState = {
   /** rowing: the oarlocks (character space, the right one; the left is its mirror), the stroke (0..1 a cycle) and
    * whether the blades bite (pulling) */
   oars?: { lock: V3; phase: number; pull: number };
+  /** sitting: driving horses, the reins in both hands */
+  reins?: boolean;
   /** sailing: the tiller's end (character space) */
   tiller?: V3;
   /** fishing: the line's state (fishing.ts) and seconds in it */
@@ -443,6 +445,7 @@ export class Character {
       case "sit": { // at rest on a bench, a stool or a table's edge: hands on the knees, breathing slowly
         const h = s.seatY ?? 0.45, br = Math.sin(t * 1.4);
         sit(h);
+        if (s.reins) { set("chest", -0.1 + 0.01 * br); p.ik.armR = [0.1, h + 0.36 + 0.006 * br, -0.34]; p.ik.armL = [-0.1, h + 0.36 - 0.006 * br, -0.34]; break; }
         if (h > 0.6) { set("shinR", -1.2 + 0.08 * Math.sin(t * 1.1)); set("shinL", -1.3 - 0.08 * Math.sin(t * 1.1 + 1)); } // up high: the legs swing a little
         set("chest", 0.02 + 0.015 * br);
         p.ik.armR = [0.17, h + 0.14 + 0.005 * br, -0.3]; p.ik.armL = [-0.17, h + 0.14 + 0.005 * br, -0.3];
