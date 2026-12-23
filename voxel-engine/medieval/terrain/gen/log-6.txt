@@ -1,0 +1,10 @@
+/opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages/huggingface_hub/utils/_validators.py:205: UserWarning: The `local_dir_use_symlinks` argument is deprecated and ignored in `hf_hub_download`. Downloading to a local directory does not use symlinks anymore.
+  warnings.warn(
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Missing WorldClim files.
+Download from https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip? [y/N]: Downloading https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip...
+Extracting...
+Done.
+Synthetic map stats cache hit.
+Synthetic map stats cache hit.
+part 6: (724, 512) in 394 s, 198..1003 m
