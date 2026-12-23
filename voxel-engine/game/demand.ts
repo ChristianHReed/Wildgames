@@ -17,8 +17,8 @@ import { seasonAt, seasonOf, type SeasonId } from "./seasons";
 /** multipliers by thing; "preserved" is every jar and dried thing not named itself */
 type Mul = Record<string, number>;
 export const ISLE_PRICES: Record<string, Mul> = {
-  // the harbour town: farm goods and drink for its tables; oil is pressed there
-  porto: { Egg: 1.3, Milk: 1.3, "Goat's cheese": 1.4, Wine: 1.4, Grapes: 1.5, Lobster: 1.3, Apple: 1.3, Cherries: 1.3, Peach: 1.3, "Olive oil": 0.85, Olives: 0.8 },
+  // the harbour town: farm goods and drink for its tables; oil is pressed there, the mills grind, and oranges grow by the walls
+  porto: { Flour: 0.85, Orange: 0.8, Lemon: 0.8, Egg: 1.3, Milk: 1.3, "Goat's cheese": 1.4, Wine: 1.4, Grapes: 1.5, Lobster: 1.3, Apple: 1.3, Cherries: 1.3, Peach: 1.3, "Olive oil": 0.85, Olives: 0.8 },
   // the fishing rock: nothing grows there but goats
   skerry: { Tomato: 1.4, Onion: 1.4, Bread: 1.3, Flour: 1.3, "Olive oil": 1.3, Wine: 1.3, Wool: 1.2, Lemon: 1.4, Orange: 1.4, preserved: 1.2, Fish: 0.8, "Grilled fish": 0.9, Crab: 0.8, Squid: 0.8, "Goat's cheese": 0.8, Milk: 0.8 },
   // the plateau farm: far from the sea, and all the grain and wool it wants
@@ -85,9 +85,9 @@ export function wants(isle: string, day: number, hour: number) {
     short, fest, season: { name: se.name, icon: se.icon, items: Object.keys(SEASON_WANTS[se.id].mul), why: SEASON_WANTS[se.id].why },
   };
 }
-/** the island that pays most for a thing today */
-export function bestIsle(k: string, day: number, hour: number) {
-  return TRADING.map((isle) => ({ isle, by: mulNow(isle, k, day, hour) })).sort((a, b) => b.by - a.by)[0]!;
+/** the island that pays most for a thing today; `eased`: the share of its price each still pays (game/trade.ts) */
+export function bestIsle(k: string, day: number, hour: number, eased: (isle: string) => number = () => 1) {
+  return TRADING.map((isle) => ({ isle, by: mulNow(isle, k, day, hour) * eased(isle) })).sort((a, b) => b.by - a.by)[0]!;
 }
 /** "+40%" */
 export const percent = (by: number) => `${by >= 1 ? "+" : "−"}${Math.round(Math.abs(by - 1) * 100)}%`;

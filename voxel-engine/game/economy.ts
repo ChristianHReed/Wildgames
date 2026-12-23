@@ -2,10 +2,10 @@
  * Money and trade. Coins (🪙) come from selling at a market stall on a quay; they buy boats (game/fleet.ts), hired
  * hands, land and buildings (game/property.ts). What you sell is worth more the more work went into it: raw fish
  * and vegetables fetch little, cooked food more, preserved food in jars the most (it keeps, so it travels), and a
- * whole crate sells for more than its contents one by one (`CRATE_BONUS`). Each island's market may pay more or less
+ * whole crate sells for more than its contents one by one (`CRATE_BONUS`). What a stall sells of its own island's goods, and
+ * how its prices ease the more you sell it, is in game/trade.ts. Each island's market may pay more or less
  * for things (`Market.prices`, multipliers, worked out for the day by game/demand.ts): the far islands pay well for preserves.
  */
-import type { Cargo } from "./boat";
 import { dishOf, worth } from "./cook";
 
 /** what one of each thing fetches at a home market (coins) */
@@ -27,6 +27,9 @@ export const CRATE_BONUS = 1.3;
 /** how many go in a crate */
 export const CRATE_FILL = 8;
 
+/** containers by what is in them */
+export type Cargoes = readonly { items: Record<string, number> }[];
+
 /** a market stall on a quay: where it is and what its island pays (multipliers on PRICES; "preserved" for all jars, "*" for everything else) */
 export type Market = { x: number; z: number; yaw?: number; name: string; prices?: Record<string, number> };
 
@@ -38,9 +41,6 @@ export const lotAt = (m: Market | null, k: string, n: number) => (priceOf(k) && 
 /** the exact price of one, in parts of a coin */
 export const rateAt = (m: Market | null, k: string) => priceOf(k) * (m?.prices?.[k] ?? (PRESERVED.has(k) ? m?.prices?.preserved : undefined) ?? m?.prices?.["*"] ?? 1);
 export const priceAt = (m: Market | null, k: string) => lotAt(m, k, 1);
-/** what a crate fetches here */
-export const crateValue = (m: Market | null, c: Cargo) =>
-  Math.round(Object.entries(c.items).reduce((s, [k, n]) => s + rateAt(m, k) * n, 0) * CRATE_BONUS);
 /** what goes in: fish (and all the sea's catch) in barrels, preserves and oil in a case of jars, the rest in a crate */
 /** what comes out of the sea raw goes in a barrel */
 export const SEAFOOD = ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish"];

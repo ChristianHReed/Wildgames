@@ -17,7 +17,7 @@ import { label } from "./cook";
 import { ordersOn, orderText, type Order } from "./customers";
 
 /** what an answer does when it doesn't lead to another line */
-export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver" | "ferry" | "jobs" | "prices";
+export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver" | "ferry" | "jobs" | "prices" | "goods";
 export type Choice = { label: string; next?: string; act?: TalkAct; /** "deliver": the order handed over */ order?: Order };
 export type Node = { text: string; choices: Choice[] };
 export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
@@ -170,6 +170,7 @@ export function tellerTalk(c: TalkCtx): Talk {
   const t = TELLERS[c.isle] ?? { name: "The teller", greet: "Welcome to the market!" }, m = c.market;
   const menu = (): Choice[] => [
     { label: "🪙 Let's trade", act: "sell" },
+    { label: "📦 What goods do you sell?", act: "goods" },
     { label: "💰 What sells well here?", next: "prices" },
     { label: "🧺 Who's buying today?", next: "orders" },
     { label: "📜 Any work going?", act: "jobs" },
