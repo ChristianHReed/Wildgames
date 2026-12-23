@@ -82,9 +82,13 @@ function apply() {
     }
     css += "}";
   }
-  sheet.textContent = css;
-  document.body.classList.toggle("stick-float", saved.stick === "float" && !editor);
+  // (a split screen, farm/coop.ts, keeps player 1's buttons in player 1's view: its own places, not these)
+  sheet.textContent = split ? "" : css;
+  document.body.classList.toggle("stick-float", saved.stick === "float" && !editor && !split);
 }
+/** the screen is shared (split-screen co-op): your own places and the floating stick wait till it isn't */
+let split = false;
+export function touchSplit(on: boolean) { if (on !== split) { split = on; apply(); } }
 
 // ── the stick ──
 export type TouchStick = {
@@ -111,7 +115,7 @@ export function touchStick(): TouchStick {
     dx: 0, dy: 0,
     down(e) {
       if (id >= 0 || e.pointerType === "mouse") return false;
-      const float = saved.stick === "float";
+      const float = saved.stick === "float" && !split;
       if (float) {
         const right = (saved[wayNow()].base?.x ?? 0) > 0.5;
         if (e.clientX > innerWidth / 2 !== right || e.clientY < innerHeight * FLOAT_TOP) return false;
@@ -132,7 +136,7 @@ export function touchStick(): TouchStick {
     up(e) {
       if (e.pointerId !== id) return null;
       id = -1; st.dx = st.dy = 0; knob.style.transform = ""; base.classList.remove("held");
-      const float = saved.stick === "float";
+      const float = saved.stick === "float" && !split;
       if (float) base.style.display = "";
       return float && e.type === "pointerup" && far < 10 && e.timeStamp - t0 < 400 ? "tap" : "done";
     },

@@ -191,6 +191,12 @@ The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, i
   together). Players 2–4 walk, swim, ride the boat decks, and use a tool of their own (X / RT; LB / RB to change:
   pick, dig, water, plant, reap, haul pots) through `Game.helperTap`; View brings them back beside player 1. The
   purse, bag, boats and home are shared by the household.
+- Touch (iPad): ☰ ▸ 🎮 Play together ▸ 👆 Add a player on touch. They get their own stick, look, use, jump, next-tool
+  and home buttons inside their part of the screen; player 1's buttons stay inside player 1's part. Touch seats come
+  straight back after a reload.
+- Switch controllers: Pro Controller, a pair of Joy-Cons, or one Joy-Con held sideways (its stick walks and turns).
+  A, B, X and Y work as printed (swappable per controller in Play together, a device setting in `voxel-pads-1`).
+  Any face button joins, so every brand's "confirm" works.
 - Each view draws the world once more: the views share one shadow map and the detail rings (measured from the
   middle of everyone), and occlusion queries are off while split. Seats, looks, tools and positions are kept in
   `cozy-coop-1` (in every save slot); after a reload each seat waits for the next controller pressed.
