@@ -16,6 +16,7 @@
  *   🌳 Spade          on your home isle: digs up what you tap, whole: trees, rocks, bushes, fences (they wait in build mode's
  *                     strip or your bag, to be put out anywhere); on open ground it opens build mode (game/build.ts)
  *   🪓 Axe            on your home isle: three blows fell a tree, for its wood; it is gone for good
+ *   🏹 Bow            only in a land with game to hunt (medieval/terms.ts adds it): hold to draw, let go to shoot (`BOW`)
  *
  * You start with the first four, the spade and the axe. The rest are sold at the islands' markets (each island its own: see `TOOLS[].isle`
  * and game/progress.ts, where they are steps on the upgrade path).
@@ -23,7 +24,7 @@
 import { CROPS, type Crop } from "./crops";
 import type { ToolKind } from "../farm/tools";
 
-export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe";
+export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe" | "bow";
 
 /** the islands of the chain, by id, as people call them */
 export const ISLE_NAME: Record<string, string> = { home: "your home isle", porto: "Carthage town", "porto-wood": "Pinewood Hill", "porto-ridge": "Windmill Ridge", "porto-bay": "White Bay", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara", cay: "Turtle Cay", wreck: "Wreck Rock", ember: "Ember Rock", seals: "Seal Skerries" };
@@ -51,6 +52,10 @@ export const TOOLS: ToolSpec[] = [
   { id: "pots", name: "Crab pots", icon: "🦀", kind: "pots", price: 40, isle: "skerry", use: "Drop in the water, haul up crabs later" },
   { id: "scythe", name: "Scythe", icon: "🌾", kind: "scythe", price: 120, isle: "highfield", use: "Reap whole rows and mow wheat fields" },
 ];
+/** the bow, for a land with game to hunt: its page puts it in TOOLS */
+export const BOW: ToolSpec = { id: "bow", name: "Bow", icon: "🏹", kind: "bow", price: 0, use: "Hold to draw, drag to aim, let go to shoot" };
+/** the arrows in your bag, and how many you begin with */
+export const ARROW = "Arrow", FIRST_ARROWS = 12;
 export const toolOf = (id: string | undefined) => TOOLS.find((t) => t.id === id);
 
 /** the seeds the trowel plants, and what each grows */

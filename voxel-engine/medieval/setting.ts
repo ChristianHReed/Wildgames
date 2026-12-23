@@ -30,7 +30,7 @@ useSetting({
   title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true, map: true, together: false,
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
-  tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, and trade at the market.",
+  tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",
   tourSkips: ["Shoot a net", "Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Save up for a boat", "Go sailing", "Swim",
     "Take a job", "Buy and carry goods", "Shape the land", "Move your island about", "Call a boat", "Take the ferry"],
 });

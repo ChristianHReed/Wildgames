@@ -222,6 +222,11 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride #jump,body.g-rod 
 #g-faint{position:fixed;inset:0;background:#05080b;color:#f3efe4;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;font:600 17px/1.45 system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity 1.2s;z-index:30}
 #g-faint.on{opacity:1;pointer-events:auto}#g-faint div{max-width:420px}#g-faint b{display:block;font-size:22px;margin-bottom:8px}
 @media(prefers-reduced-motion:reduce){#g-sky em{animation:none}}
+#g-aim{position:fixed;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;pointer-events:none;display:none;z-index:5}
+#g-aim.on{display:block}
+#g-aim i{position:absolute;inset:0;border:2.5px solid #fff;border-radius:50%;box-sizing:border-box;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+#g-aim b{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.45)}
+#g-aim.full i{border-width:4px}#g-aim.hot i{border-color:#ffb43a}#g-aim.hot b{background:#ffb43a}
 @media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch,#g-rank{transition:none}}
 `;
 
@@ -256,6 +261,8 @@ export class Hud {
   private circleT0 = 0; private circleSecs = 1; private circleRaf = 0;
   private sayT = 0;
   onBag: () => void = () => {};
+  /** the thumb moved (px) while it holds an action button down */
+  onDrag: (dx: number, dy: number) => void = () => {};
   /** the panel's ✕ was pressed */
   onClose: () => void = () => {};
   /** takes this HUD's page-wide listeners away (dispose) */
@@ -286,7 +293,7 @@ export class Hud {
     // takes it over there)
     const fa = document.getElementById("g-faint"); if (fa) this.el["g-faint"] = fa; else mk("g-faint");
     mk("g-say").classList.add("g-glass");
-    mk("g-catch"); mk("g-rank");
+    mk("g-catch"); mk("g-rank"); mk("g-aim", "div", "<i></i><b></b>");
     mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>").classList.add("g-glass");
     const right = mk("g-right");
     const bag = mk("g-bag", "button", "🎒<span class='n'></span>"); bag.title = "Bag"; bag.setAttribute("aria-label", "Bag");
@@ -316,6 +323,12 @@ export class Hud {
         this.pressed = a.id; if (a.hold) { this.holding = a.id; b.classList.add("held"); }
       });
       b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up);
+      let last = { x: 0, y: 0 };
+      b.addEventListener("pointerdown", (e) => { last = { x: e.clientX, y: e.clientY }; });
+      b.addEventListener("pointermove", (e) => {
+        if (!this.holding || this.holding !== this.acts[k]?.id || !b.hasPointerCapture(e.pointerId)) return;
+        this.onDrag(e.clientX - last.x, e.clientY - last.y); last = { x: e.clientX, y: e.clientY };
+      });
     }
     const way = mk("g-way", "button"); way.className = "g-btn";
     way.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); this.pressWay(); });
@@ -403,6 +416,15 @@ export class Hud {
       if (a) b.innerHTML = `<b>${a.icon}</b>${W(a.label)}`;
       else if (this.holding === was?.id) this.holding = null;
     }
+  }
+  private aimWas = "";
+  /** the bow's mark in the middle of the view: how far it is drawn (0..1; null: none), and whether an animal is in it */
+  aim(drawn: number | null, on = false) {
+    const k = drawn === null ? "" : `${drawn.toFixed(2)}${on}`;
+    if (k === this.aimWas) return;
+    this.aimWas = k;
+    const e = this.el["g-aim"]!; e.classList.toggle("on", drawn !== null); e.classList.toggle("hot", on); e.classList.toggle("full", drawn === 1);
+    if (drawn !== null) { const r = e.firstElementChild as HTMLElement; r.style.transform = `scale(${1 - 0.62 * drawn})`; r.style.opacity = drawn ? "1" : "0"; }
   }
   private wayAct: Action | null = null;
   /** the button for the door or the ship's ladder here (null: none); it never takes an action button's place */

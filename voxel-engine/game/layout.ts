@@ -129,11 +129,13 @@ export type FerryHome = {
 export type Trip = { id: string; name: string; blurb: string; d: number; fare: number };
 /** a driver's place: the frame you sit in (facing ahead, its origin on the footboard), the seat's height over it, where the camera goes, how fast you go */
 export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: number }; speed: number };
+/** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (true: it struck) */
+export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number): boolean };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;
   /** what can be done with it here (game/places.ts); is it in your hands, so you can do nothing else (a cart's handles); keep its state */
-  acts?(c: PlaceCtx): PlaceAct[]; grips?(): boolean; save?(): void;
+  acts?(c: PlaceCtx): PlaceAct[]; grips?(): boolean; save?(): void; quarry?: Quarry;
   /** something you drive (game/wagon.ts): are its reins in your hands; go on, by the move stick (returns how far it turned); where you sit; get down */
   readonly reins?: boolean; drive?(dt: number, inp: Input, c: ExtraCtx): number; driverSeat?(): Driver; letGo?(c: ExtraCtx): void; downAt?(c: ExtraCtx): { x: number; y: number; z: number };
   /** the top of what is solid of it at a point, or null: you walk round it */
