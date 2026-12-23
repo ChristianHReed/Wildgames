@@ -9,14 +9,22 @@
  * basket, weeding on their knees, fishing off a jetty, mending a net, treading grapes in the vat, drawing water,
  * herding with a crook, or carrying a crate, a sack, a basket or a barrel from one place to another.
  *
- * Animals (sheep, goats, hens) wander inside their pen, graze with their heads down, and look up now and then.
+ * Animals (sheep, goats, hens) wander inside their pen, graze their way along with their heads down, look up at you
+ * when you come near, lie down for a rest (most of them at night), and start aside if you run at them; lambs keep by
+ * their mothers and race about. How they look and move their feet is in beasts.ts.
  *
  * Anyone more than 110 m from the eye is not drawn.
  */
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
-import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, type Look as CharLook } from "../../farm/looks";
+import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, FACES, type Look as CharLook } from "../../farm/looks";
+import { NECK, SHOULDER } from "../../farm/style";
+import { normalsOf, setNormals, softNormals, writeSoft } from "../../farm/soft";
+import { BEAST_ROOM, coatOf, drawBeast, moveBeast, standing, type BeastPose, type Kind } from "./beasts";
+import { sky } from "../../farm/sky";
 import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
+
+export type { BeastPose, Kind } from "./beasts";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
@@ -70,19 +78,24 @@ function vary(L: Look, id: number): Look {
   const v = { ...L };
   v.skin = Math.max(0, Math.min(SKINS.length - 1, L.skin + Math.floor(h(1) * 3) - 1));
   if (L.hairColour < 6) v.hairColour = Math.floor(h(2) * 6);
-  else if (h(2) < 0.5) v.hairColour = L.hairColour === 6 ? 7 : 6;
+  else if (L.hairColour < 8 && h(2) < 0.5) v.hairColour = L.hairColour === 6 ? 7 : 6;
   if (L.sex === "m" && L.beard && h(3) < 0.6) v.beard = L.age === "old" ? [3, 5, 6][Math.floor(h(4) * 3)]! : [1, 2, 4, 5][Math.floor(h(4) * 4)]!;
   v.eyes = Math.floor(h(5) * EYES.length);
+  v.face ??= Math.floor(h(6) * FACES.length);
   return v;
 }
+/** how near (m) people are lit softly: further off nobody could tell, and it is work for every corner */
+const SOFT = 40;
 /** an islander's parts, from the player character's (looks.ts), turned to face +z and moved onto this skeleton:
  * the pelvis at 0.92, the torso from it, the head 0.55 up, shoulders at `sh` and `shY`, knees 0.44 below the hips */
-type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number };
+type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number; hx: number };
 const PERSON_PARTS = new Map<string, Parts>();
 function partOf(m: Float32Array, dx: number, dy: number, dz: number): number[] {
   const o = new Array<number>((m.length / 7) * 6);
   for (let i = 0, j = 0; i < m.length; i += 7) { o[j++] = -(m[i]! + dx); o[j++] = m[i + 1]! + dy; o[j++] = -(m[i + 2]! + dz); o[j++] = m[i + 3]!; o[j++] = m[i + 4]!; o[j++] = m[i + 5]!; }
   // (turning about y keeps the winding; nothing to flip)
+  const n = softNormals(m).slice(); for (let i = 0; i < n.length; i += 3) { n[i] = -n[i]!; n[i + 2] = -n[i + 2]!; }
+  setNormals(o, n);
   return o;
 }
 function personParts(L: Look): Parts {
@@ -92,7 +105,7 @@ function personParts(L: Look): Parts {
   const parts: Parts = {
     skirt: partOf(m[0]!, 0, 0.03, 0), torso: partOf(m[1]!, 0, 0.08, 0), head: partOf(m[2]!, 0, -0.01, -0.035),
     uarm: partOf(m[3]!, 0, 0, 0), farm: partOf(m[4]!, 0, 0, 0), thigh: partOf(m[7]!, 0, 0, 0), shin: partOf(m[8]!, 0, 0.02, 0),
-    sh: B.shoulder, shY: 0.46,
+    sh: B.shoulder, shY: SHOULDER + 0.08, hx: B.legX - 0.01,
   };
   PERSON_PARTS.set(key, parts);
   return parts;
@@ -143,38 +156,22 @@ export type Job = {
   name?: string; talk?: (c: TalkCtx) => Talk;
 };
 
-type Person = { id: number; name: string; listen: { x: number; z: number } | null; look: Look; parts: Parts | null; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number };
+type Person = { id: number; name: string; listen: { x: number; z: number } | null; look: Look; parts: Parts | null; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number; post: { x: number; y: number; z: number; yaw: number } | null };
 
 // ───────────────────────── animals ─────────────────────────
-export type Kind = "sheep" | "goat" | "hen" | "lamb";
 export type Pen = { kind: Kind; n: number; x0: number; z0: number; x1: number; z1: number; seed?: number };
-type Animal = { kind: Kind; pen: Pen; x: number; z: number; y: number; yaw: number; tx: number; tz: number; state: "graze" | "walk" | "look"; t: number; ph: number; parts: { body: number[]; head: number[]; leg: number[] }; s: number; held: boolean };
-const ANIMALS = new Map<Kind, Animal["parts"]>();
-function animalParts(k: Kind): Animal["parts"] {
-  const got = ANIMALS.get(k); if (got) return got;
-  const body: number[] = [], head: number[] = [], leg: number[] = [];
-  if (k === "sheep" || k === "lamb") {
-    const w = hx("#ece6d6"), wb = hx("#ddd5c2"), f = hx("#2b2724");
-    box(body, -0.22, 0.38, -0.42, 0.22, 0.8, 0.42, w, hx("#f4efe2")); box(body, -0.24, 0.45, -0.3, 0.24, 0.76, 0.32, wb); box(body, -0.06, 0.55, -0.5, 0.06, 0.68, -0.42, w);
-    box(head, -0.08, -0.12, 0.0, 0.08, 0.06, 0.22, f); box(head, -0.11, 0.0, 0.02, 0.11, 0.08, 0.1, w); box(head, -0.14, -0.02, 0.04, 0.14, 0.02, 0.08, f);
-    box(leg, -0.035, -0.4, -0.035, 0.035, 0.0, 0.035, f);
-  } else if (k === "goat") {
-    const c = hx("#8a6a48"), d = hx("#5a4430"), wht = hx("#e8e0cc");
-    box(body, -0.16, 0.45, -0.4, 0.16, 0.78, 0.4, c, d); box(body, -0.165, 0.45, 0.0, 0.165, 0.7, 0.2, wht); box(body, -0.03, 0.68, -0.5, 0.03, 0.82, -0.4, d);
-    box(head, -0.07, -0.14, 0.0, 0.07, 0.07, 0.24, c); box(head, -0.025, -0.24, 0.16, 0.025, -0.12, 0.22, d);
-    box(head, -0.07, 0.05, -0.04, -0.03, 0.22, 0.0, d); box(head, 0.03, 0.05, -0.04, 0.07, 0.22, 0.0, d);
-    box(leg, -0.03, -0.46, -0.03, 0.03, 0.0, 0.03, d);
-  } else {
-    const wh = hx("#f2ede2"), red = hx("#c0392b"), yel = hx("#e0b43c");
-    box(body, -0.09, 0.14, -0.14, 0.09, 0.32, 0.12, wh); box(body, -0.04, 0.26, -0.2, 0.04, 0.4, -0.12, wh);
-    box(head, -0.04, 0.0, -0.03, 0.04, 0.1, 0.06, wh); box(head, -0.01, 0.1, -0.02, 0.01, 0.15, 0.05, red); box(head, -0.015, 0.03, 0.06, 0.015, 0.06, 0.1, yel);
-    box(leg, -0.012, -0.14, -0.012, 0.012, 0.0, 0.012, yel);
-  }
-  const p = { body, head, leg }; ANIMALS.set(k, p);
-  return p;
-}
+/** `id`: its place in the island's own flock, or its lifelong number (game/livestock.ts) if it was brought here; `kept`: you set
+ * it down here (its ground may be a quay or a pier); `v`: how fast it goes now, `pace`: how fast it means to; `creep`: a step
+ * or two on to fresh grass, head down; `mother`: a lamb's; `shy`: seconds till it can be startled again */
+type Animal = BeastPose & { id: number; pen: Pen; x: number; z: number; y: number; yaw: number; tx: number; tz: number; t: number; kept: boolean; v: number; pace: number; creep: number; mother: Animal | null; shy: number };
+const animal = (a: Pick<Animal, "id" | "kind" | "pen" | "x" | "y" | "z" | "yaw" | "state" | "t" | "ph" | "kept">): Animal => ({ ...a, coat: coatOf(a.id), tx: a.x, tz: a.z, v: 0, pace: 0, creep: 0, mother: null, shy: 0 });
+/** how fast each kind walks (m/s), and how much room it likes (m) */
+const PACE: Record<Kind, number> = { sheep: 0.55, goat: 0.65, hen: 0.45, lamb: 0.6 }, ROOM: Record<Kind, number> = { sheep: 0.85, goat: 0.8, hen: 0.38, lamb: 0.6 };
+/** nearer than this (m) an animal is drawn in full; and it knows you are there */
+const FULL = 15, WARY = 4.5;
 
 // ───────────────────────── the crowd ─────────────────────────
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 let seedN = 1;
 const rnd = () => { const v = Math.sin(seedN++ * 91.7) * 43758.5453; return v - Math.floor(v); };
 
@@ -187,15 +184,17 @@ export class Folk implements Extra, TalkInteraction {
     this.people = jobs.map((job, id) => {
       const i = job.start ?? 0, s = job.steps[i]!, p0 = (s.go?.[0] ?? job.steps.find((x) => x.go)?.go?.[0] ?? [0, 0]) as P;
       const L = vary(job.look, id), name = job.name ?? nameFor(id, L.sex === "f", L.age === "old");
-      const per: Person = { id, name, listen: null, look: L, parts: null, job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0 };
+      const per: Person = { id, name, listen: null, look: L, parts: null, job, i, t: 0, seg: 0, x: p0[0], y: 0, z: p0[p0.length - 1]!, yaw: 0, ph: rnd() * 6, segT: 0, pts: [], walking: false, tw: 0, post: null };
       per.y = this.yAt(per.x, per.z, p0.length === 3 ? p0[1] : undefined);
       this.begin(per, true);
       return per;
     });
-    for (const pen of pens) for (let k = 0; k < pen.n; k++) {
+    for (const pen of pens) for (let k = 0, last: Animal | null = null; k < pen.n; k++) {
       const x = pen.x0 + rnd() * (pen.x1 - pen.x0), z = pen.z0 + rnd() * (pen.z1 - pen.z0);
       const kind: Kind = pen.kind === "sheep" && k % 4 === 3 ? "lamb" : pen.kind;
-      this.animals.push({ kind, pen, x, z, y: heightAt(x, z), yaw: rnd() * 6, tx: x, tz: z, state: "graze", t: rnd() * 8, ph: rnd() * 6, parts: animalParts(kind === "lamb" ? "sheep" : kind), s: kind === "lamb" ? 0.62 : 1, held: false });
+const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), yaw: rnd() * 6, state: rnd() < 0.2 && kind !== "hen" ? "lie" : "graze", t: rnd() * 8, ph: rnd() * 6, kept: false });
+      if (kind === "lamb") a.mother = last; else last = a;
+      this.animals.push(a);
     }
   }
   private yAt(x: number, z: number, y?: number) { return y ?? this.heightAt(x, z); }
@@ -211,50 +210,49 @@ export class Folk implements Extra, TalkInteraction {
   update(dt: number, _t: number, c: ExtraCtx) {
     this.t += dt;
     const eye = c.host.player.eye;
+    const near = (x: number, z: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < 110;
     for (const p of this.people) this.step(p, Math.min(dt, 0.1));
-    for (const a of this.animals) if (!a.held) this.graze(a, Math.min(dt, 0.1));
+    this.wary(c.host.player, dt);
+    for (const a of this.animals) { this.graze(a, Math.min(dt, 0.1)); if (near(a.x, a.z)) this.stir(a, dt); }
     // the mesh: only who is within 110 m
     this.n = 0;
-    const near = (x: number, z: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < 110;
     // (an islander's parts are built the first time they come near, one islander a frame, so arriving stays smooth)
     let built = false;
     for (const p of this.people) if (near(p.x, p.z)) {
       if (!p.parts) { if (built) continue; p.parts = personParts(p.look); built = true; }
+      this.soft = Math.hypot(p.x - eye[0]!, p.z - eye[2]!) < SOFT;
       this.drawPerson(p);
     }
-    for (const a of this.animals) {
-      if (a.held) this.drawAnimal(a, c.host.player);
-      else if (near(a.x, a.z)) this.drawAnimal(a);
-    }
+    for (const a of this.animals) if (near(a.x, a.z)) this.drawAnimal(a, Math.hypot(a.x - eye[0]!, a.z - eye[2]!));
     this.mesh = this.buf.subarray(0, this.n); this.v++;
   }
 
-  animalNear(x: number, z: number, reach = 1.8): AnimalTarget | null {
+  shorn?: (id: number) => boolean;
+  animalNear(x: number, z: number, reach = 1.8, ok?: (a: AnimalTarget) => boolean): AnimalTarget | null {
     let best: AnimalTarget | null = null, bd = reach;
-    for (const [id, a] of this.animals.entries()) {
-      if (a.held) continue;
+    for (const a of this.animals) {
       const radius = a.kind === "hen" ? 0.18 : a.kind === "lamb" ? 0.34 : 0.46;
       const d = Math.hypot(a.x - x, a.z - z) - radius;
-      if (d < bd) { best = { id, kind: a.kind, x: a.x, z: a.z }; bd = d; }
+      if (d >= bd) continue;
+      const at = { id: a.id, kind: a.kind, x: a.x, z: a.z };
+      if (!ok || ok(at)) { best = at; bd = d; }
     }
     return best;
   }
-  pickAnimal(x: number, z: number, reach = 1.8) {
-    if (this.carryingAnimal()) return false;
-    const target = this.animalNear(x, z, reach);
-    const animal = target && this.animals[target.id];
-    if (!animal) return false;
-    animal.held = true; animal.state = "look"; animal.t = 0;
-    return true;
+  /** what an animal you set down can walk on at (x, z): set by the game (a quay, a pier, the ground; null: water, a wall, a drop) */
+  ground?: (x: number, y: number, z: number) => number | null;
+  private floor(a: Animal, x: number, z: number) { return this.ground ? this.ground(x, a.y, z) : this.heightAt(x, z); }
+  /** one leaves the island's flock: into your arms, or away on a boat */
+  takeAnimal(id: number): AnimalTarget | null {
+    const a = this.animals.find((o) => o.id === id); if (!a) return null;
+    this.animals.splice(this.animals.indexOf(a), 1);
+    return { id: a.id, kind: a.kind, x: a.x, z: a.z };
   }
-  dropAnimal(x: number, z: number, yaw: number) {
-    const animal = this.animals.find((a) => a.held);
-    if (!animal) return false;
-    animal.x = x; animal.z = z; animal.y = this.heightAt(x, z); animal.yaw = yaw + Math.PI;
-    animal.tx = x; animal.tz = z; animal.state = "look"; animal.t = 2; animal.held = false;
-    return true;
+  /** one is set down here (it is moved if it was here already), and grazes round that place from then on */
+  putAnimal(id: number, kind: Kind, x: number, y: number, z: number, yaw: number) {
+    this.takeAnimal(id);
+    this.animals.push(animal({ id, kind, pen: { kind, n: 1, x0: x - 3.6, z0: z - 3.6, x1: x + 3.6, z1: z + 3.6 }, x, y, z, yaw, state: "look", t: 2, ph: rnd() * 6, kept: true }));
   }
-  carryingAnimal() { return this.animals.some((a) => a.held); }
 
   // ── talking ──
   private talker(p: Person): Talker {
@@ -278,11 +276,19 @@ export class Folk implements Extra, TalkInteraction {
     for (const p of this.people) { const t = rayPerson(eye, dir, p.x, p.y, p.z, bt); if (t !== null && t < bt) { bt = t; best = p; } }
     return best ? this.talker(best) : null;
   }
+  /** put someone somewhere, a hand on the tiller (a captain aboard), or (null) back to where their work starts */
+  post(id: number, at: { x: number; y: number; z: number; yaw: number } | null) {
+    const p = this.people[id]; if (!p) return;
+    if (at) { Object.assign(p, at); p.listen = null; }
+    else if (p.post) { const g = p.job.steps[0]!.go![0]!; p.i = 0; p.x = g[0]; p.z = g[g.length - 1]!; p.y = this.yAt(p.x, p.z, g.length === 3 ? g[1] : undefined); this.begin(p, true); }
+    p.post = at;
+  }
   listen(id: number, at: { x: number; z: number } | null) { const p = this.people[id]; if (p) p.listen = at; }
 
   // ── people ──
   private step(p: Person, dt: number) {
     const s = p.job.steps[p.i]!;
+    if (p.post) { p.ph += dt * 3; return; }
     if (p.listen) { // talking with you: stop where they are and turn to you
       p.yaw += angDiff(Math.atan2(p.listen.x - p.x, p.listen.z - p.z), p.yaw) * Math.min(1, dt * 6);
       p.tw += dt; return;
@@ -308,7 +314,7 @@ export class Folk implements Extra, TalkInteraction {
   }
 
   private drawPerson(p: Person) {
-    const s = p.job.steps[p.i]!, act: Act | "walk" = p.listen ? "talk" : p.walking ? "walk" : s.act ?? "stand", t = p.listen ? p.tw : p.t, ph = p.ph;
+    const s = p.job.steps[p.i]!, act: Act | "walk" | "steer" = p.post ? "steer" : p.listen ? "talk" : p.walking ? "walk" : s.act ?? "stand", t = p.listen ? p.tw : p.t, ph = p.ph;
     const carry = p.walking ? s.carry ?? "none" : "none", hold = p.listen ? "none" : !p.walking ? s.hold ?? "none" : s.hold === "crook" ? "crook" : "none";
     // the pose: [shoulder pitch, shoulder roll, elbow] each arm, [hip, knee] each leg, the body's bend, twist and drop
     let aL = [0.1, 0.08, -0.15], aR = [0.1, -0.08, -0.15], lL = [0, 0], lR = [0, 0], bend = 0, twist = 0, drop = 0, headP = 0.05;
@@ -318,9 +324,13 @@ export class Folk implements Extra, TalkInteraction {
       aL = [-0.25, -1.15 + 0.1 * sw, -0.15]; aR = [-0.25, 1.15 + 0.1 * sw, -0.15];
       drop = Math.abs(Math.sin(ph)) * 0.07; twist = 0.15 * sw; headP = 0.15;
     } else if (act === "walk") {
-      lL = [sw * 0.5, Math.max(0, -sw) * 0.7 + 0.1]; lR = [-sw * 0.5, Math.max(0, sw) * 0.7 + 0.1];
-      aL = [-sw * 0.4, 0.08, -0.25]; aR = [sw * 0.4, -0.08, -0.25];
-      drop = -Math.abs(Math.cos(ph)) * 0.03;
+      // each leg swings as far as the ground goes by under it, its knee bent while it comes forward and nearly straight
+      // while it carries; the hips are as high as the leg that reaches down furthest lets them be
+      const co = Math.cos(ph), leg = (s: number, c: number) => [s * 0.36 + 0.07, Math.pow(Math.max(0, c), 1.3) * 0.85 + 0.1];
+      lL = leg(sw, co); lR = leg(-sw, -co);
+      const down = (l: number[]) => 0.44 * Math.cos(l[0]!) + 0.46 * Math.cos(l[0]! - l[1]!);
+      drop = Math.max(down(lL), down(lR)) - 0.9; twist = 0.07 * sw;
+      aL = [sw * 0.36, 0.08, -0.22 - 0.12 * Math.max(0, -sw)]; aR = [-sw * 0.36, -0.08, -0.22 - 0.12 * Math.max(0, sw)];
       if (hold === "crook") aR = [-0.5, -0.1, -0.6];
     } else if (act === "dance") { // dancing on the spot: a hop from foot to foot, arms up, a turn now and then
       const k = Math.sin(t * 5);
@@ -352,6 +362,8 @@ export class Folk implements Extra, TalkInteraction {
       drop = -Math.abs(k) * 0.04;
     } else if (act === "draw") {
       const k = Math.sin(t * 2.4); aL = [-1.4 - k * 0.6, 0.15, -0.5]; aR = [-1.4 + k * 0.6, -0.15, -0.5]; bend = 0.1;
+    } else if (act === "steer") { // a hand back on the tiller, feet apart, looking out ahead
+      aR = [0.55, -0.25, -0.35 + 0.08 * Math.sin(ph * 0.3)]; lL = [0.12, 0.06]; lR = [-0.12, 0.06]; headP = 0.06 * Math.sin(ph * 0.2);
     } else if (act === "lean") {
       aR = [-0.7, -0.15, -0.6]; aL = [0.05, 0.1, -0.1]; lL = [0.1, 0.05]; headP = 0.1 * Math.sin(t * 0.3);
     } else if (act === "talk") {
@@ -364,14 +376,14 @@ export class Folk implements Extra, TalkInteraction {
     const pr = p.parts!, root: F = { m: ry(p.yaw), t: [p.x, p.y + drop, p.z] };
     const pelvis = child(root, [0, 0.92, 0], I3()), torso = child(pelvis, [0, 0, 0], mm(ry(twist), rx(bend)));
     this.emit(pr.torso, torso); this.emit(pr.skirt, pelvis);
-    this.emit(pr.head, child(torso, [0, 0.55, 0], rx(headP)));
+    this.emit(pr.head, child(torso, [0, NECK + 0.09, 0], rx(headP)));
     const arm = (side: number, a: number[]) => {
       const sh = child(torso, [side * pr.sh, pr.shY, 0], mm(rx(a[0]!), rz(a[1]!))), el = child(sh, [0, -0.29, 0], rx(a[2]!));
       this.emit(pr.uarm, sh); this.emit(pr.farm, el);
       return el;
     };
     const eL = arm(-1, aL), eR = arm(1, aR);
-    const leg = (side: number, l: number[]) => { const hp = child(pelvis, [side * 0.09, -0.02, 0], rx(-l[0]!)), kn = child(hp, [0, -0.44, 0], rx(l[1]!)); this.emit(pr.thigh, hp); this.emit(pr.shin, kn); };
+    const leg = (side: number, l: number[]) => { const hp = child(pelvis, [side * pr.hx, -0.02, 0], rx(-l[0]!)), kn = child(hp, [0, -0.44, 0], rx(l[1]!)); this.emit(pr.thigh, hp); this.emit(pr.shin, kn); };
     leg(-1, lL); leg(1, lR);
     // what is in the hands or arms
     if (carry !== "none") {
@@ -396,39 +408,73 @@ export class Folk implements Extra, TalkInteraction {
   }
 
   // ── animals ──
-  private graze(a: Animal, dt: number) {
-    a.t -= dt;
-    if (a.state === "walk") {
-      const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz), sp = a.kind === "hen" ? 0.6 : 0.45;
-      if (d < 0.15) { a.state = "graze"; a.t = 4 + rnd() * 10; }
-      else { a.x += (dx / d) * sp * dt; a.z += (dz / d) * sp * dt; a.yaw += angDiff(Math.atan2(dx, dz), a.yaw) * Math.min(1, dt * 5); a.ph += dt * 7; }
-      // keep a little apart from the others
-      for (const o of this.animals) if (o !== a && Math.abs(o.x - a.x) < 0.7 && Math.abs(o.z - a.z) < 0.7) { const e = Math.hypot(o.x - a.x, o.z - a.z) || 1; a.x -= ((o.x - a.x) / e) * 0.3 * dt; a.z -= ((o.z - a.z) / e) * 0.3 * dt; }
-      a.y += (this.heightAt(a.x, a.z) - a.y) * Math.min(1, dt * 10);
-    } else if (a.t <= 0) {
-      if (rnd() < 0.3 && a.state === "graze") { a.state = "look"; a.t = 2 + rnd() * 3; }
-      else {
-        const r = a.kind === "hen" ? 3 : 7, P = a.pen;
-        a.tx = Math.max(P.x0 + 0.6, Math.min(P.x1 - 0.6, a.x + (rnd() - 0.5) * r)); a.tz = Math.max(P.z0 + 0.6, Math.min(P.z1 - 0.6, a.z + (rnd() - 0.5) * r));
-        a.state = "walk";
-      }
-    }
+  /** you, as they see you: where, and how fast you come */
+  private you = { x: 0, z: 0, v: 0, seen: false };
+  private wary(p: { x: number; z: number }, dt: number) {
+    const Y = this.you, v = Y.seen && dt > 0 ? Math.hypot(p.x - Y.x, p.z - Y.z) / dt : 0;
+    Y.v += ((v < 12 ? v : 0) - Y.v) * Math.min(1, dt * 8); Y.x = p.x; Y.z = p.z; Y.seen = true;
   }
-  private drawAnimal(a: Animal, heldBy?: { x: number; y: number; z: number; yaw: number }) {
-    const s = a.s * (heldBy ? a.kind === "hen" ? 0.8 : 0.62 : 1);
-    const yaw = heldBy ? heldBy.yaw + Math.PI : a.yaw;
-    const root: F = { m: mm(ry(yaw), [s, 0, 0, 0, s, 0, 0, 0, s]), t: heldBy ? [heldBy.x - Math.sin(heldBy.yaw) * 0.28, heldBy.y + 0.38, heldBy.z - Math.cos(heldBy.yaw) * 0.28] : [a.x, a.y, a.z] }, P = a.parts, hen = a.kind === "hen";
-    const walk = a.state === "walk", sw = walk ? Math.sin(a.ph) * 0.45 : 0;
-    this.emit(P.body, root);
-    const headDown = a.state === "graze" ? (hen ? 0.9 + 0.5 * Math.max(0, Math.sin(this.t * 6 + a.ph)) : 1.0) : a.state === "look" ? -0.2 : 0.2;
-    const neck: V3 = hen ? [0, 0.38, 0.1] : a.kind === "goat" ? [0, 0.72, 0.38] : [0, 0.68, 0.4];
-    this.emit(P.head, child(root, neck, rx(headDown + (a.state === "graze" && !hen ? 0.1 * Math.sin(this.t * 2 + a.ph) : 0))));
-    const legs: [number, number][] = hen ? [[-0.04, 0], [0.04, 0]] : [[-0.14, 0.3], [0.14, 0.3], [-0.14, -0.3], [0.14, -0.3]];
-    legs.forEach(([lx, lz], i) => this.emit(P.leg, child(root, [lx, hen ? 0.15 : a.kind === "goat" ? 0.48 : 0.42, lz], rx((i % 2 ? 1 : -1) * (i < 2 ? 1 : -1) * sw))));
+  /** set off for a place, at a pace (kept inside its pen) */
+  private head(a: Animal, x: number, z: number, pace: number) {
+    const P = a.pen; a.tx = clamp(x, P.x0 + 0.6, P.x1 - 0.6); a.tz = clamp(z, P.z0 + 0.6, P.z1 - 0.6); a.pace = pace; a.state = "walk"; a.t = 12;
+  }
+  private rest(a: Animal) { a.state = "graze"; a.t = 4 + rnd() * 10; a.creep = 0; }
+  private graze(a: Animal, dt: number) {
+    a.t -= dt; a.shy -= dt;
+    const Y = this.you, dx0 = a.x - Y.x, dz0 = a.z - Y.z, off = Math.hypot(dx0, dz0) || 1;
+    // run at one, and it starts aside
+    if (a.shy <= 0 && Y.v > 2.2 && off < 1.5) { a.shy = 3; this.head(a, a.x + (dx0 / off) * 2.6 + (rnd() - 0.5) * 1.6, a.z + (dz0 / off) * 2.6 + (rnd() - 0.5) * 1.6, a.kind === "hen" ? 1.5 : 1.7); }
+    let want = 0;
+    if (a.state === "walk") {
+      const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz);
+      // it walks where it faces, turning as it goes; on the spot first if that is behind it
+      const turn = d > 0.05 ? angDiff(Math.atan2(dx, dz), a.yaw) : 0, quick = a.kind === "hen" ? 4.5 : a.pace > 1 ? 4 : 1.7;
+      a.yaw += clamp(turn * 3, -quick, quick) * dt;
+      want = Math.min(a.pace, 0.12 + d * 1.4) * clamp(1.25 - Math.abs(turn) * 0.95, 0, 1);
+      if (d < 0.22 || a.t <= 0) { if (a.kind === "lamb" && a.pace > 1 && rnd() < 0.6) this.head(a, a.x + (rnd() - 0.5) * 6, a.z + (rnd() - 0.5) * 6, 1.6); else this.rest(a); }
+    } else if (a.state === "graze") {
+      // cropping its way along: a step or two, then a mouthful more (a hen between two bouts of pecking)
+      if (a.creep > 0) { a.creep -= dt; want = a.kind === "hen" ? 0.22 : 0.16; } else if (rnd() < dt * 0.22) a.creep = 0.8 + rnd() * 1.4;
+    }
+    if (a.rig) want *= 1 - Math.min(1, a.rig.lie * 1.5);
+    a.v += (want - a.v) * Math.min(1, dt * (a.kind === "hen" ? 9 : 4)); if (a.v < 0.004) a.v = 0;
+    if (a.v) {
+      const x = a.x + Math.sin(a.yaw) * a.v * dt, z = a.z + Math.cos(a.yaw) * a.v * dt, P = a.pen;
+      if ((a.kept && this.floor(a, x, z) === null) || (a.state !== "walk" && (x < P.x0 + 0.5 || x > P.x1 - 0.5 || z < P.z0 + 0.5 || z > P.z1 - 0.5))) { a.v = 0; a.creep = 0; if (a.state === "walk") { a.state = "look"; a.t = 1 + rnd() * 2; } }
+      else { a.x = x; a.z = z; }
+      // keep a little apart from the others
+      for (const o of this.animals) if (o !== a) {
+        const ex = o.x - a.x, ez = o.z - a.z, room = (ROOM[a.kind] + ROOM[o.kind]) / 2; if (Math.abs(ex) > room || Math.abs(ez) > room) continue;
+        const e = Math.hypot(ex, ez) || 1; if (e >= room) continue;
+        const nx = a.x - (ex / e) * 0.4 * dt, nz = a.z - (ez / e) * 0.4 * dt; if (!a.kept || this.floor(a, nx, nz) !== null) { a.x = nx; a.z = nz; }
+      }
+      a.y += ((a.kept ? this.floor(a, a.x, a.z) ?? a.y : this.heightAt(a.x, a.z)) - a.y) * Math.min(1, dt * 10);
+    }
+    if (a.t > 0 || a.state === "walk") return;
+    const night = sky.hour < 5.5 || sky.hour > 21, r = rnd();
+    if (a.state === "lie" && !(night && rnd() < 0.8)) { a.state = "look"; a.t = 2.2; return; } // (up on its feet before it goes anywhere)
+    // what next: lie down (at night nearly all do), look up, or move on
+    if (night ? r < 0.8 : r < (a.kind === "hen" ? 0.06 : 0.14)) { a.state = "lie"; a.t = 15 + rnd() * 25; return; }
+    if (a.state === "graze" && r < 0.45) { a.state = "look"; a.t = 2 + rnd() * 3; return; }
+    const m = a.mother, far = m && this.animals.includes(m) ? Math.hypot(m.x - a.x, m.z - a.z) : 0;
+    if (m && far > 2.5) { this.head(a, m.x + (rnd() - 0.5) * 1.8, m.z + (rnd() - 0.5) * 1.8, far > 4 ? 1.5 : PACE.lamb); return; } // (back to its mother)
+    const run = a.kind === "lamb" && !night && rnd() < 0.35, w = a.kind === "hen" ? 3 : 7;
+    this.head(a, a.x + (rnd() - 0.5) * w, a.z + (rnd() - 0.5) * w, run ? 1.6 : PACE[a.kind] * (0.85 + rnd() * 0.3));
+  }
+  /** its feet, neck and ears for this frame */
+  private stir(a: Animal, dt: number) {
+    const Y = this.you, close = Math.hypot(a.x - Y.x, a.z - Y.z) < WARY;
+    moveBeast(a, a.x, a.y, a.z, a.yaw, this.t, Math.min(dt, 0.1), { ground: (x, z) => (a.kept ? this.floor(a, x, z) ?? a.y : this.heightAt(x, z)), watch: close ? Y : null, scared: a.shy > 1.8 });
+  }
+  private drawAnimal(a: Animal, d: number) {
+    this.grow(BEAST_ROOM);
+    this.n = drawBeast(this.buf, this.n, a, standing(a.x, a.y, a.z, a.yaw), this.t, { lo: d > FULL, flat: d > SOFT, shorn: a.kind === "sheep" && !!this.shorn?.(a.id) });
   }
 
   // ── output ──
   private grow(k: number) { if (this.n + k > this.buf.length) { const b = new Float32Array(Math.ceil((this.n + k) * 1.5)); b.set(this.buf.subarray(0, this.n)); this.buf = b; } }
+  /** whoever is drawn now is near enough for soft shading (farm/soft.ts) to show */
+  private soft = false;
   private emit(tris: number[], f: F, flip = false) {
     this.grow((tris.length / 6) * 7);
     const m = f.m, b = this.buf;
@@ -437,6 +483,8 @@ export class Folk implements Extra, TalkInteraction {
       b[this.n++] = f.t[0] + m[0]! * x + m[3]! * y + m[6]! * z; b[this.n++] = f.t[1] + m[1]! * x + m[4]! * y + m[7]! * z; b[this.n++] = f.t[2] + m[2]! * x + m[5]! * y + m[8]! * z;
       b[this.n++] = tris[i + 3]!; b[this.n++] = tris[i + 4]!; b[this.n++] = tris[i + 5]!; b[this.n++] = 41;
     }
+    const N = this.soft ? normalsOf(tris) : undefined;
+    if (N) writeSoft(N, m, b, this.n - (tris.length / 6) * 7);
   }
   /** a thin line as a flat strip (a fishing line) */
   private line(a: number[], b: number[], c: RGB) {

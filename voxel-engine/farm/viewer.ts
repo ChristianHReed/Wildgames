@@ -13,27 +13,32 @@
  * Walk: WASD/Space/Shift; drag with the mouse to look. Left click uses the tool, right click places; hold still,
  * then drag, to stretch the piece across the face; wheel (while holding) or Q/E sets its depth; [ ] the grid size.
  * B / X / C / V / R pick break / axe / scythe / sword / bow; 1–7 a colour to place.
- * Touch: left thumb joystick, right thumb looks; tap uses the tool; hold still, then look around, to stretch.
+ * Touch: a joystick that walks (farm/touch.ts: where it and the buttons sit is yours to set), anywhere else looks; tap uses the tool; hold still, then look around, to stretch.
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
-import type { Scene, Game } from "./scene";
+import type { Scene, Game, TravelHow } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
+import { Mover, groundAt } from "./mover";
 import { toolMesh, SWING, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
 import { LAMP, GLASSES, doorsMesh, type Light } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
 import { COZY } from "./style";
+import { SOFT_GLSL } from "./soft";
 import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
-import { Online, type Remote, type Edit } from "./online";
+import { Online, seatedHead, type Remote, type Edit } from "./online";
+import { Social } from "./social";
+import { emoteOf } from "./emotes";
 import { Far, type FarPatch } from "./far";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
-import { loading, loaded, rowingTo } from "./loading";
+import { loading, loaded, rowingTo, walkingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
+import { touchStick } from "./touch";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -173,6 +178,7 @@ layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uVP; uniform float uTime; uniform float uCell; uniform float uWind; uniform vec2 uSeaOff;
 out vec3 vW; out vec4 vCol; out float vSmooth; out float vCell; out float vPlant;
 ${SEA_GLSL}
+${SOFT_GLSL}
 void main(){
   float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   vec3 w = iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), g = w;
@@ -187,7 +193,7 @@ void main(){
   vPlant = a > 1.5 && a < 36.5 ? (a < 19.5 ? 1.0 : 2.0) : 0.0; // (stalks and leaves: the seasons colour them)
   if (a > 36.5 && a < 37.5) { // afloat: rides a long slow swell, which rocks a boat as it passes along it (more in a storm)
     g.y += (0.035 * sin(uTime * 1.1 + w.x * 0.16 + w.z * 0.11) + 0.015 * sin(uTime * 1.9 - w.x * 0.07 + w.z * 0.23)) * (1.0 + 2.5 * uChop);
-    a = 1.0;
+    a -= 36.0; // (what is left over 1 is a soft thing's normal: an animal aboard)
   }
   if (a > 37.5 && a < 38.5) { // the near sea (farm/sea.ts seaGrid): follows the eye, lifted on the waves close by
     w.xz += uSeaOff; w.y += seaH(w.xz) * (1.0 - smoothstep(55.0, 90.0, length(p.xz)));
@@ -203,6 +209,8 @@ void main(){
     if (stalk) g.y -= 0.03 * h * h * gust * gust;
   }
   vW = w; vCol = vec4(aCol.rgb, min(a, 1.0)); gl_Position = uVP * vec4(g, 1.0);
+  // people are lit softly (soft.ts): their normals ride in the three numbers they have no other use for, marked by an alpha of 2
+  vec3 sn; if (vSmooth > 0.5 && vSmooth < 1.5 && softNormal(a, sn)) { vCol.a = 2.0; vSmooth = sn.x * c + sn.z * s; vCell = sn.y; vPlant = -sn.x * s + sn.z * c; }
 }`;
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
 const NL = 16;
@@ -246,24 +254,27 @@ const vec2 PD[12] = vec2[12](vec2(-0.326,-0.406), vec2(-0.840,-0.074), vec2(-0.6
 const vec2 PR[8] = vec2[8](vec2(-0.42,-0.17), vec2(0.17,-0.42), vec2(0.42,0.17), vec2(-0.17,0.42), vec2(-0.6,0.6), vec2(0.6,0.6), vec2(0.6,-0.6), vec2(-0.6,-0.6));
 void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+  bool soft = vCol.a > 1.5; // (a person: see the vertex shader)
+  float smoothed = soft ? 1.0 : vSmooth, plant = soft ? 0.0 : vPlant;
+  if (soft) n = normalize(vec3(vSmooth, vCell, vPlant));
   // each cell gets its own shade, like a texture made of the voxels themselves
-  vec3 cell = floor((vW - vec3(uW0.x, 0.0, uW0.z)) / vCell - n * 0.5); // (every grid is aligned to y = 0)
+  vec3 cell = floor((vW - vec3(uW0.x, 0.0, uW0.z)) / (soft ? 1.0 : vCell) - n * 0.5); // (every grid is aligned to y = 0)
   float h1 = hash3(cell), h2 = hash3(cell + 41.7);
   float gmin = min(min(vCol.r, vCol.g), vCol.b); // (a glowing colour: see below)
   vec3 vc = gmin > 1.5 ? clamp(vCol.rgb - (gmin > 3.5 ? 4.0 : 2.0), 0.0, 1.0) : vCol.rgb;
   vec3 base = pow(vc, vec3(2.2));
 #ifdef COZY
   // (only a whisper of per-cell grain: clean, painted-looking surfaces)
-  base *= mix(0.95 + 0.09 * h1, 1.0, vSmooth);
-  base *= mix(mix(vec3(1.0), vec3(1.03, 1.01, 0.96), h2 - 0.35), vec3(1.0), vSmooth);
+  base *= mix(0.95 + 0.09 * h1, 1.0, smoothed);
+  base *= mix(mix(vec3(1.0), vec3(1.03, 1.01, 0.96), h2 - 0.35), vec3(1.0), smoothed);
   // the storybook palette: yellowed greens turn a fresh, juicy green; greys warm toward cream
   float gr = smoothstep(0.0, 0.08, base.g - max(base.r, base.b) * 0.9);
   base = mix(base, base * vec3(0.5, 0.9, 1.1), gr * 0.8);
   float grey = 1.0 - smoothstep(0.02, 0.1, max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b));
   base *= mix(vec3(1.0), vec3(1.06, 1.02, 0.92), grey * 0.7);
 #else
-  base *= mix(0.84 + 0.28 * h1, 1.0, vSmooth);
-  base *= mix(mix(vec3(1.0), vec3(1.07, 1.03, 0.9), h2 - 0.35), vec3(1.0), vSmooth);
+  base *= mix(0.84 + 0.28 * h1, 1.0, smoothed);
+  base *= mix(mix(vec3(1.0), vec3(1.07, 1.03, 0.9), h2 - 0.35), vec3(1.0), smoothed);
 #endif
   // ambient occlusion and sky visibility from the coarse occupancy grid
   float a = uAOU;
@@ -288,17 +299,14 @@ void main(){
   float skyVis = clamp(1.0 - far * 0.26, 0.2, 1.0);
 #endif
   // the seasons: what is green (leaves, grass, young crops) turns with the year. Spring a fresh bright green with
-  // blossom on the broad-leaved trees, summer as painted, autumn gold and rust, winter bare and brown with snow on
-  // whatever faces the open sky. Dark or blue-green needles stay green.
+  // blossom on the broad-leaved trees, summer as painted, autumn gold and rust, winter brown with snow on
+  // whatever faces the open sky (crowns are hollow shells: cutting holes in them for bare branches shows right through). Dark or blue-green needles stay green.
   vec3 sc = vc; float lum = dot(sc, vec3(0.3, 0.55, 0.15)), green = smoothstep(0.02, 0.12, sc.g - max(sc.r, sc.b));
   float spW = max(0.0, 1.0 - uSeason) + max(0.0, uSeason - 3.0), auW = max(0.0, 1.0 - abs(uSeason - 2.0)), wiW = max(0.0, 1.0 - abs(uSeason - 3.0));
   if (spW + auW + wiW > 0.01) {
-    float leafy = vPlant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
-    float straw = vPlant > 0.5 && vPlant < 1.5 ? smoothstep(0.0, 0.06, sc.r - sc.g * 0.92) : 0.0; // ripe stalks: wheat, straw
+    float leafy = plant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
+    float straw = plant > 0.5 && plant < 1.5 ? smoothstep(0.0, 0.06, sc.r - sc.g * 0.92) : 0.0; // ripe stalks: wheat, straw
     float bl = dot(base, vec3(0.3, 0.55, 0.15));
-#ifdef BARE
-    if (leafy > 0.5 && hash3(cell + 7.3) < wiW * 0.8) discard; // bare branches (only compiled in for winter: a shader that can discard costs every pixel under it on a phone's GPU)
-#endif
     vec3 autumn = mix(vec3(0.62, 0.2, 0.03), vec3(0.75, 0.48, 0.06), h1) * (0.6 + bl * 2.2);
     vec3 grassAut = mix(base, vec3(0.5, 0.36, 0.09) * (0.5 + bl * 2.0), 0.62);
     vec3 wint = vec3(0.3, 0.24, 0.15) * (0.5 + bl * 2.0);
@@ -368,7 +376,7 @@ void main(){
 #endif
     lit = gmin > 3.5 ? mix(lit, e, smoothstep(0.75, 0.25, uDay)) : e;
   }
-  o = vec4(toScreen(haze(underwater(lit, vW), vW)), vCol.a);
+  o = vec4(toScreen(haze(underwater(lit, vW), vW)), min(vCol.a, 1.0));
 }`;
 const SVS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
@@ -376,7 +384,7 @@ uniform mat4 uLight;
 void main(){ float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   gl_Position = uLight * vec4(iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), 1.0); }`;
 /** the snow cover map (seen from straight above): what stands over the ground keeps snow off what is under it.
- * Stalks and leaves are left out (they sway, and snow lies under a bare tree), and so is the sea */
+ * Stalks and leaves are left out (they sway, and snow lies under a tree too), and so is the sea */
 const COVER_VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uLight;
@@ -706,23 +714,21 @@ export function start(S0: Scene) {
   // graphics quality (farm/quality.ts): Auto steps the resolution and the shaders' tier to keep the frame rate up
   const touchDevice = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window, small = Math.min(screen.width, screen.height);
   const quality = new Quality(q, touchDevice && small < 600, touchDevice && small >= 600);
-  /** the programs that draw what you see, one set per shader tier (and with or without winter's bare branches), made
+  /** the programs that draw what you see, one set per shader tier, made
    * the first time they are needed */
   type Progs = { main: WebGLProgram; sky: WebGLProgram; water: WebGLProgram; glass: WebGLProgram };
-  const progCache = new Map<string, Progs>();
-  const progsFor = (tier: number, bare: boolean) => {
-    const key = `${tier}${bare ? "b" : ""}`;
-    let p = progCache.get(key);
+  const progCache = new Map<number, Progs>();
+  const progsFor = (tier: number) => {
+    let p = progCache.get(tier);
     if (!p) {
-      const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : ""), fsDefs = defs + (bare ? "#define BARE 1\n" : "");
-      p = { main: program(gl, VS, FS, fsDefs), sky: progCache.get(String(tier))?.sky ?? program(gl, SKY_VS, SKY_FS, defs),
-        water: progCache.get(String(tier))?.water ?? program(gl, VS, WATER_FS, defs), glass: progCache.get(String(tier))?.glass ?? program(gl, VS, GLASS_FS, defs) };
-      progCache.set(key, p);
+      const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : "");
+      p = { main: program(gl, VS, FS, defs), sky: program(gl, SKY_VS, SKY_FS, defs), water: program(gl, VS, WATER_FS, defs), glass: program(gl, VS, GLASS_FS, defs) };
+      progCache.set(tier, p);
     }
     return p;
   };
   let main!: WebGLProgram, skyProg!: WebGLProgram, waterProg!: WebGLProgram, glassProg!: WebGLProgram;
-  const useProgs = () => { ({ main, sky: skyProg, water: waterProg, glass: glassProg } = progsFor(quality.tierIx, sky.season > 2.01)); };
+  const useProgs = () => { ({ main, sky: skyProg, water: waterProg, glass: glassProg } = progsFor(quality.tierIx)); };
   useProgs();
   /** uniform locations, looked up once per program (a lookup by name every frame adds up on a phone) */
   const locs = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
@@ -899,14 +905,14 @@ export function start(S0: Scene) {
   let third = q.get("cam") ? q.get("cam") === "3" : !!S.thirdPerson;
   /** the player character, its mesh and the soft shadow under it; the third-person camera (eye, how far back) */
   const avatar = new Character(), charDraw = makeDraw(new Float32Array(0), []), blobDraw = makeDraw(new Float32Array(0), []), rodDraw = makeDraw(new Float32Array(0), []);
-  let camEye = [0, 0, 0], camD = 3.2, camZoom = 1, faceYaw = S.spawn.yaw, gaitSpeed = 0, lastPos = [S.spawn.x, S.spawn.z];
+  let camEye = [0, 0, 0], camD = 3.2, camZoom = 1, mover = new Mover(player);
   type Tool = ToolKind;
   let color = 0, tool: Tool = "break", thick = 1, visible = 0;
   /** a place or break in progress: anchored on a face, stretched by where you look. `ndc` is the screen point it
    * was started from (-1..1); the ray keeps going through that point of the view as you look around */
   let draft: { kind: "place" | "break"; hit: Hit; aim: [number, number, number] | null; stretched: boolean; ndc: [number, number] } | null = null;
   /** a tool in mid-swing: t runs 0..1; the blow lands at IMPACT, aimed through ndc (break and place only show it) */
-  let swing: { kind: ToolKind; t: number; ndc: [number, number]; landed: boolean; held?: boolean } | null = null;
+  let swing: { kind: ToolKind; t: number; ndc: [number, number]; landed: boolean; held?: boolean; ray?: { e: number[]; d: number[] } } | null = null;
   /** where the mouse is over the canvas (for the hover outline); null on touch screens and off the canvas */
   let hover: [number, number] | null = null;
   let walkBob = 0, warmTick = 0;
@@ -997,7 +1003,6 @@ export function start(S0: Scene) {
     const dpr = quality.dpr(devicePixelRatio) * scale;
     const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
     syncAO();
-    useProgs(); // (winter's bare branches need their own program)
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.enable(gl.DEPTH_TEST);
     // rings are measured from the player when walking, from the middle of the view in the overview
@@ -1124,7 +1129,7 @@ export function start(S0: Scene) {
       visible += d.count / 3;
     }
     for (const d of farList) if (inView(vp, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); visible += d.count / 3; }
-    const me = (isP1 ? walkV && third && camD > 0.55 : mode === "walk" && third) ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
+    const me = (isP1 ? walkV && third && camD > (game?.snug?.() ? 1.4 : 0.55) : mode === "walk" && third) ? [charDraw, rodDraw] : []; // (not with the camera in the head, against a wall)
     // the other players at this screen (not your own character with your camera right up against its head)
     const them = coop.split ? coop.helpers.filter((o) => o !== hp || o.camD > 0.55).map(helperDraw) : [];
     if (online.active) for (const r of online.here()) them.push(remoteDraw(r));
@@ -1132,12 +1137,12 @@ export function start(S0: Scene) {
     for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     gl.uniform1f(U("uSnowKind"), 1); // (people: snow never lies on them)
     for (const d of [...me, ...them]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
-    gl.uniform1f(U("uSnowKind"), 0);
     if (me.length && blobDraw.count) { // the character's soft shadow on the ground (it is not in the sun's shadow map)
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -4);
       gl.bindVertexArray(blobDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, blobDraw.count, 1);
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true); gl.disable(gl.BLEND);
     }
+    gl.uniform1f(U("uSnowKind"), 0); // (after the soft shadow too: snow on it made it a white disc)
     gameLayers(false, false, U("uSnowKind"));
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occlNow && hiddenCount) {
@@ -1276,11 +1281,11 @@ export function start(S0: Scene) {
   };
   /** the swing's blow: the axe notches (and on the third blow fells) the tree it hits, the scythe mows an arc */
   const land = (s: NonNullable<typeof swing>) => {
-    const d = rayDir(s.ndc);
+    const d = s.ray?.d ?? rayDir(s.ndc);
     if (s.kind === "axe") {
-      const hit = aimHit(s.ndc, 3.2);
+      const hit = s.ray ? world.raycast(s.ray.e, d, 3.2) : aimHit(s.ndc, 3.2);
       const r = hit && world.chop(hit, d);
-      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); online.edited({ k: "chop", e: [...aimFrom()], d, r: 3.2 + aimExtra() }); }
+      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); online.edited({ k: "chop", e: [...(s.ray?.e ?? aimFrom())], d, r: s.ray ? 3.2 : 3.2 + aimExtra() }); }
     } else if (s.kind === "sword") {
       // the blade's sheet holds the aim and the camera's right: a level cut toward where you tapped
       const rl = Math.hypot(d[0]!, d[2]!) || 1, rx = -d[2]! / rl, rz = d[0]! / rl;
@@ -1368,13 +1373,13 @@ export function start(S0: Scene) {
     rideBtn.style.display = riding && mode === "walk" ? "block" : "none";
     document.body.classList.toggle("riding", !!riding);
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
-      : riding ? (touchy ? "Left thumb: up to pedal, down to brake, sideways to steer · right thumb: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
+      : riding ? (touchy ? "Stick: up to pedal, down to brake, sideways to steer · drag anywhere else: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
       : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
       : tool === "bow" ? (touchy ? "Hold to draw the bow, let go to shoot where your finger is · arrows stick in what they hit" : "Hold the button to draw, let go to shoot at the cursor · arrows stick in what they hit")
-      : GAME_TOOLS.has(tool) || tool === "sickle" ? (touchy ? "Left thumb: move · right thumb: look · tap: use what is in your hand" : "WASD · Space · Shift run · drag to look · click: use what is in your hand")
+      : GAME_TOOLS.has(tool) || tool === "sickle" ? (touchy ? "Stick: move · drag anywhere else: look · tap: use what is in your hand" : "WASD · Space · Shift run · drag to look · click: use what is in your hand")
       : tool === "scythe" ? (touchy ? "Tap to swing the scythe through wheat and flowers in front of you" : "Click to swing the scythe through wheat and flowers in front of you · drag to look")
-      : touchy ? "Left thumb: move · right thumb: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
+      : touchy ? "Stick: move · drag anywhere else: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
       : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C/V/R: break/axe/scythe/sword/bow · F: overview";
   };
   setTool("break");
@@ -1441,16 +1446,12 @@ export function start(S0: Scene) {
   const touches = new Map<number, { x: number; y: number }>();
   let pinch = 0, holdTimer = 0;
   const spread = () => { const [a, b] = [...touches.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
-  const stick = { id: -1, x: 0, y: 0, dx: 0, dy: 0 }, look = { id: -1, x: 0, y: 0, moved: 0, t: 0, ndc: [0, 0] as [number, number], place: false };
-  const knob = $("knob"), base = $("base");
+  const stick = touchStick(), look = { id: -1, x: 0, y: 0, moved: 0, t: 0, ndc: [0, 0] as [number, number], place: false };
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     if (mode === "walk") {
       canvas.setPointerCapture(e.pointerId);
-      if (e.pointerType !== "mouse" && e.clientX < innerWidth / 2 && stick.id < 0) {
-        Object.assign(stick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
-        base.style.display = "block"; base.style.left = e.clientX + "px"; base.style.top = e.clientY + "px"; knob.style.transform = "";
-      } else if (look.id < 0) {
+      if (!stick.down(e) && look.id < 0) {
         // the press is aimed where it lands on the screen; a right click always places
         Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp, ndc: ndcOf(e), place: e.pointerType === "mouse" && e.button === 2 });
         clearTimeout(holdTimer); // holding still starts a stretch (break and place); looking around then drags it
@@ -1464,7 +1465,7 @@ export function start(S0: Scene) {
     if (touches.size === 2) { drag = null; pinch = spread(); } else drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
   });
   const lift = (e: PointerEvent) => {
-    if (e.pointerId === stick.id) { stick.id = -1; stick.dx = stick.dy = 0; base.style.display = "none"; }
+    if (stick.up(e) === "tap") act(ndcOf(e), tool);
     if (e.pointerId === look.id) {
       clearTimeout(holdTimer);
       if (draft) { if (e.type === "pointerup") commit(); else draft = null; }
@@ -1479,11 +1480,7 @@ export function start(S0: Scene) {
   canvas.addEventListener("pointermove", (e) => {
     if (mode === "walk") {
       if (e.pointerType === "mouse") hover = ndcOf(e);
-      if (e.pointerId === stick.id) {
-        let dx = e.clientX - stick.x, dy = e.clientY - stick.y; const l = Math.hypot(dx, dy), m = 50;
-        if (l > m) { dx *= m / l; dy *= m / l; }
-        stick.dx = dx / m; stick.dy = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`;
-      } else if (e.pointerId === look.id) {
+      if (!stick.move(e) && e.pointerId === look.id) {
         const dx = e.clientX - look.x, dy = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(dx) + Math.abs(dy);
         const k = e.pointerType === "mouse" ? 0.004 : 0.006;
         if (riding) lookOff -= dx * k; else player.yaw -= dx * k;
@@ -1507,37 +1504,28 @@ export function start(S0: Scene) {
     }
     cam.dist = Math.max(4, Math.min(maxDist, cam.dist * Math.exp(e.deltaY * 0.001)));
   }, { passive: false });
-  let jumpHeld = false;
-  $("jump").addEventListener("pointerdown", (e) => { e.stopPropagation(); jumpHeld = true; });
+  let jumpHeld = false, jumpTap = false; // (a tap: held for at least one frame, however short)
+  $("jump").addEventListener("pointerdown", (e) => { e.stopPropagation(); jumpHeld = jumpTap = true; });
   $("jump").addEventListener("pointerup", () => (jumpHeld = false));
   $("jump").addEventListener("pointerleave", () => (jumpHeld = false));
 
   // ── the player character and the camera behind it ──
   /** what the character is doing (the game may say otherwise: in a boat, fishing, cooking), posed and placed */
+  avatar.ground = (x, y, z) => groundAt(world, player.extra, x, y, z);
   /** how the character stands now, for the others online (farm/online.ts) */
   let lastSt: AvatarState | null = null;
   const moveAvatar = (dt: number, poseOnly = false) => {
-    const vx = (player.x - lastPos[0]!) / Math.max(dt, 1e-3), vz = (player.z - lastPos[1]!) / Math.max(dt, 1e-3), v = Math.hypot(vx, vz);
-    lastPos = [player.x, player.z];
-    gaitSpeed += ((v < 12 ? v : gaitSpeed) - gaitSpeed) * Math.min(1, dt * 10);
-    // face the way you go; turn to where you aim while a tool is used
-    const aiming = !!swing || !!drawing || (tool === "bow" && drawAmount() > 0);
-    if (riding) faceYaw = riding.yaw;
-    else if (aiming) faceYaw = player.yaw;
-    else if (v > 0.3 && v < 12) {
-      const want = Math.atan2(-vx, -vz); let dy = want - faceYaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
-      faceYaw += dy * Math.min(1, dt * 10);
-    }
+    const aiming = !!swing || !!drawing || (tool === "bow" && drawAmount() > 0); // (turned to where you aim while a tool is used)
     let st: AvatarState = {
-      act: riding ? "ride" : player.swimming ? "swim" : !player.grounded && Math.abs(player.vy) > 0.5 ? "air" : gaitSpeed > 0.25 ? "walk" : "stand",
-      x: player.x, y: player.footY, z: player.z, yaw: faceYaw, speed: gaitSpeed, run: inp.run, vy: player.vy, look: player.pitch,
+      ...mover.step(player, dt, inp.run, aiming, riding?.yaw),
       bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
       tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands" },
     };
     if (game?.avatar) st = game.avatar(st);
+    st = social.step(dt, st);
     lastSt = st;
-    if (poseOnly) return; // (seen through your own eyes: only the others online need the pose)
-    avatar.update(st, dt);
+    if (poseOnly) { player.footfalls = -1; return; } // (seen through your own eyes: only the others online need the pose)
+    avatar.update(st, dt); player.footfalls = avatar.falls;
     setMesh(charDraw, avatar.mesh);
     // a soft round shadow on the ground under the feet (not afloat, not in a boat)
     const g = player.grounded || riding ? player.footY : null;
@@ -1592,7 +1580,7 @@ export function start(S0: Scene) {
     if (mode === "walk") {
       inp.fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - stick.dy;
       inp.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + stick.dx;
-      inp.jump = keys.has("Space") || jumpHeld; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
+      inp.jump = keys.has("Space") || jumpHeld || jumpTap; jumpTap = false; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
       inp.fwd = Math.max(-1, Math.min(1, inp.fwd + pad.fwd)); inp.right = Math.max(-1, Math.min(1, inp.right + pad.right));
       inp.jump ||= pad.jump; inp.run ||= pad.run;
       if (pad.yaw) { if (riding) lookOff += pad.yaw; else player.yaw += pad.yaw; }
@@ -1620,7 +1608,7 @@ export function start(S0: Scene) {
       }
       updateGhost();
       if (third) moveAvatar(dt);
-      else if (online.active) moveAvatar(dt, true);
+      else if (online.active || social.mine.id) moveAvatar(dt, true);
     }
     else game?.update(dt, inp);
     streamStep();
@@ -1640,19 +1628,26 @@ export function start(S0: Scene) {
     // cut pieces lying near you fly to you and are counted; the free hand reaches to catch them
     const got = world.gather(player.x, player.y, player.z, dt);
     reach = Math.max(0, reach - dt * 2.5);
-    if (Object.keys(got).length) { for (const [k, n] of Object.entries(got)) inventory[k] = (inventory[k] ?? 0) + n; reach = Math.max(reach, 0.6); showInventory(); }
+    if (Object.keys(got).length) { for (const [k, n] of Object.entries(got)) inventory[k] = (inventory[k] ?? 0) + n; reach = Math.max(reach, 0.6); showInventory(); game?.gathered?.(got); }
     if (world.flying.bits.length) {
       world.flying.step(dt);
       const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = 41;
       setMesh(flyDraw, f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
-    if (online.active && p1VP) { // name tags over friends online, where they are in player 1's view
+    if (p1VP) { // name tags over friends online, and what everyone says and shows, where they are in player 1's view
       const m = p1VP, V = p1View;
-      online.tags((q) => {
+      const at = (q: number[]): [number, number] | null => {
         const x = m[0]! * q[0]! + m[4]! * q[1]! + m[8]! * q[2]! + m[12]!, y = m[1]! * q[0]! + m[5]! * q[1]! + m[9]! * q[2]! + m[13]!, w = m[3]! * q[0]! + m[7]! * q[1]! + m[11]! * q[2]! + m[15]!;
         if (w < 0.1) return null;
         return [V.x + (x / w * 0.5 + 0.5) * V.w, V.y + (0.5 - y / w * 0.5) * V.h];
+      };
+      online.tags(at);
+      social.frame(dt, (seat) => {
+        if (seat !== online.seat) { const h = online.headOf(seat), p = h && at(h); return p && [p[0], p[1] - 26]; } // (over the name tag)
+        if (mode !== "walk") return null;
+        if (!third || camD < 0.55) return [V.x + V.w / 2, V.y + V.h * 0.72]; // (through your own eyes: low in the view)
+        const f = lastSt?.frame; return at(f ? [f.t[0], f.t[1] + seatedHead(lastSt!), f.t[2]] : [player.x, player.footY + (social.mine.id === "sit" ? 1.35 : 2.05), player.z]);
       });
     }
     const underOn = S.sea && mode === "walk" && (third ? camEye : player.eye)[1]! < S.waterY ? "block" : "none";
@@ -1674,10 +1669,11 @@ export function start(S0: Scene) {
   /** playing together at this screen: split screen and controllers (farm/coop.ts) */
   const coop = new Coop({
     world: () => world, player: () => player, game: () => game, scene: () => S, place: () => S.name,
-    p1: (b, down) => {
+    p1: (b, down, id) => {
       if (b === "way") { if (down && mode === "walk" && !game?.way?.()) act([0, 0]); return; }
       if (b === "use") { if (down && mode === "walk") act([0, 0]); return; }
       if (b === "menu") { if (down) document.getElementById("g-menu")?.click(); return; }
+      if (b === "emote") { if (down && mode === "walk" && id) social.emote(id); return; }
       if (b === "cam") { if (down) { third = !third; refresh(); } return; }
       game?.pad?.(b, down);
     },
@@ -1686,10 +1682,17 @@ export function start(S0: Scene) {
   const online = new Online({
     game: () => game, player: () => player, world: () => world, place: () => S.name, state: () => (mode === "walk" ? lastSt : null),
     travel: (next, at) => travel(next, at), edit: (op) => applyEdit(op),
+    said: (seat, name, text) => social.said(seat, name, text), emoted: (seat, id) => social.pop(seat, emoteOf(id)!), news: (text) => social.note(text),
+  });
+  /** the emotes tray, and the chat while friends are visiting (farm/social.ts) */
+  const social = new Social({
+    friends: () => online.friends, send: (text) => online.tell(text), seat: () => online.seat, touchy,
+    far: (seat) => { const h = online.headOf(seat); return h ? Math.hypot(h[0]! - player.x, h[2]! - player.z) : Infinity; },
+    face: () => { if (mover.speed < 0.3) mover.face = player.yaw; },
   });
   refresh();
   render();
-  const api = { world, player, act, coop, online, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
+  const api = { world, player, act, coop, online, social, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
     /** hold the tool at a point of its swing (for screenshots) */
     pose: (t: number) => { swing = { kind: tool, t, ndc: [0, 0], landed: true, held: true }; render(); },
     arrows, inventory, shoot, draw: (on: boolean) => { drawing = on ? { t0: performance.now() } : null; }, get visible() { return visible; }, get hidden() { return hiddenCount; }, begin, commit, updateGhost, setFloor, setDepth, sync, get draft() { return draft; },
@@ -1714,10 +1717,11 @@ export function start(S0: Scene) {
    * Sail to another scene (an island of a chain): the world, the sea, the bikes and the game are made afresh for
    * it and the player is put at `at` (the next scene's own coordinates). The game saves what must last before.
    */
-  const travel = (next: Scene, at: { x: number; y: number; z: number; yaw: number }) => {
-    hud.textContent = `Making landfall at ${next.label}…`; draft = null; swing = null;
+  const travel = (next: Scene, at: { x: number; y: number; z: number; yaw: number }, how: TravelHow = "sea") => {
+    hud.textContent = how === "foot" ? `On to ${next.label}…` : `Making landfall at ${next.label}…`; draft = null; swing = null;
+    const mount = how === "foot" && riding ? { x: at.x, y: at.y, z: at.z, yaw: at.yaw } : null; // (the bike under you comes along)
     if (riding) getOff();
-    loading(rowingTo(next.label), () => { // (the rowing screen paints first: the build holds the page)
+    loading(how === "foot" ? walkingTo(next.label) : rowingTo(next.label), () => { // (the rowing screen paints first: the build holds the page)
       for (const d of draws.values()) free(d);
       game?.dispose?.(); (window as unknown as { __game?: unknown }).__game = null;
       // (let the last island go before the next is built: a phone has no room for two of them at once)
@@ -1728,12 +1732,13 @@ export function start(S0: Scene) {
       lodAt = [at.x, at.z]; sync(); uploadAO(); waterDraw = makeDraw(world.waterMesh(), []);
       setMesh(doorDraw, doorsMesh(world.doors)); seaMeshes(); dryMesh();
       for (const d of bikeDraws) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
-      bikes = (S.bikes ?? []).map((b) => new Bike(b)); bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
-      player = new Player(world, { ...S.spawn, ...at }); player.yaw = at.yaw; faceYaw = at.yaw; lastPos = [at.x, at.z];
+      bikes = [...(S.bikes ?? []), ...(mount ? [mount] : [])].map((b) => new Bike(b)); bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
+      player = new Player(world, { ...S.spawn, ...at }); player.yaw = at.yaw; mover.reset(player);
       coop.rebuild(world); // (everyone playing at this screen comes along)
       Object.assign(cam, { tx: S.orbit.tx, tz: S.orbit.tz, dist: S.orbit.dist });
       api.world = world; api.player = player; arrows.list.length = 0; shadowDirty = true;
       gameV.length = 0; startGame();
+      if (mount) getOn(bikes[bikes.length - 1]!);
       refresh();
       building = true; // (the next frame drawn is the new island's: the rowing screen fades then)
       quality.quiet(6000);
@@ -1741,10 +1746,16 @@ export function start(S0: Scene) {
   };
   const startGame = () => {
     game = S.game ? S.game({
-      get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, mode: () => mode, riding: () => !!riding, travel,
-      together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(),
+      get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, aimFrom, mode: () => mode, riding: () => !!riding, travel,
+      together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(), emotes: () => social.showTray(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
+      reshape: (box) => {
+        world.reshape(box); sync();
+        for (const p of [player, ...coop.others()]) for (let t = 0; t < 120 && p.stuck(); t++) p.y += world.u; // (raised ground lifts whoever stands on it)
+      },
+      regrow: (now: number, after: number, away: number) => { if (world.regrow(now, after, away, [player, ...coop.others()])) sync(); },
+      chop: (e, d) => { if (!swing || swing.t > 0.7) swing = { kind: "axe", t: 0, ndc: [0, 0], landed: false, ray: { e, d } }; },
       swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
     }) : null;
     Object.assign(window, { __game: game });

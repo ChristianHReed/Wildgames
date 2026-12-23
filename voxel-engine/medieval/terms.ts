@@ -6,6 +6,7 @@ import { SPECIES, RODS } from "../game/catches";
 import { TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
+import { RANKS } from "../game/ranks";
 import { SHOP } from "../game/economy";
 import { YARD } from "../game/yard";
 import { RECIPES } from "../game/items";
@@ -53,7 +54,8 @@ DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 // ── what is sold, all at the one market ──
 keep(TOOLS, (t) => t.id !== "pots");
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
-keep(DEEDS, (d) => d.id !== "farmhouse" && d.id !== "estate");
+const noDocks = new Set(["farmhouse", "estate", "dock2", "dock3"]);
+keep(DEEDS, (d) => !noDocks.has(d.id));
 for (const d of DEEDS) if (d.isle) d.isle = REALM;
 SHOP[REALM] = [...SHOP.porto!];
 const foreign = new Set(["palm", "orange", "lemon", "sandpath", "cypress"]);
@@ -62,25 +64,25 @@ for (const y of YARD) y.isles = [REALM];
 // (nothing here needs what only the sea or an olive grove gives)
 keep(RECIPES, (r) => !["Octopus", "Squid", "Tuna", "Olive oil", "Olives"].some((k) => k in r.needs));
 
-// ── the way up ──
+// ── the way up ── (the trader's path is all ships and docks: it comes with wagons and a second town)
 const drop = new Set(["pots", "farmhouse", "estate", "hands"]);
+keep(CHAPTERS, (ch) => ch.id !== "trader");
 for (const ch of CHAPTERS) {
   keep(ch.steps, (s) => s.kind !== "boat" && !drop.has(s.id));
   for (const s of ch.steps) if (s.isle) s.isle = REALM;
 }
+fill(STEPS_ALL, CHAPTERS.flatMap((ch) => ch.steps));
 const say = (id: string, unlocks: string[]) => { const s = STEPS_ALL.find((e) => e.id === id); if (s) s.unlocks = unlocks; };
 say("cane", ["Reaches 4 m down: carp, tench and eels", "Casts farther, a little more time on each circle"]);
 say("brass", ["Reaches 12 m down: pike, zander and char", "4 slips before a fish gets away"]);
 say("deep", ["The lake's giants: catfish and sturgeon", "Casts 24 m · 5 slips · rare fish bite more"]);
 say("cottage", ["A bigger house: a second room, and a pergola to sit under"]);
 say("jars", ["Make potted fish, relish and pickled onions", "They keep for good and sell best"]);
-const titles: Record<string, [string, string, string]> = {
-  "Fisher's hut": ["🛖", "Cottar", "Where you start: a thatched hut, a garden, a rod, a trowel and a sickle"],
-  Sailor: ["🎣", "Angler", "The deeper water of the lake"], Trader: ["🏡", "Yeoman", "A bigger house and real fields"], Merchant: ["🫙", "Householder", "Water for the garden, a cellar for the food"],
-};
-for (const ch of CHAPTERS) if (titles[ch.title]) [ch.icon, ch.title, ch.blurb] = titles[ch.title]!;
-keep(CHAPTERS, (ch) => ch.steps.length > 0);
-fill(STEPS_ALL, CHAPTERS.flatMap((ch) => ch.steps));
+say("bedroll", ["Sleep under the stars: roll it out anywhere after dark", "Wake rested, and hungry slower all day"]);
+CHAPTERS[0]!.blurb = "What everyone needs: tools, warm clothes and a better rod";
+RANKS.fisher.names = ["New to the water", "Angler", "Lake hand", "Boatman", "Master fisher", "Old man of the lake"];
+RANKS.fisher.how = "Grows with every fish you land"; CHAPTERS.find((ch) => ch.id === "fisher")!.blurb = RANKS.fisher.how;
+RANKS.fisher.adds = ["", "", "The map (🗺️) shows where fish are running", "Fish bite sooner", "The map shows sturgeon out in the deep", "One catch in four brings one more"];
 
 // ── places, festivals, people ──
 ISLE_NAME[REALM] = TOWN; ISLE_NAME.home = `your house in ${TOWN}`; ISLE_TITLE[REALM] = TOWN;

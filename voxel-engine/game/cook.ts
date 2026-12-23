@@ -8,6 +8,9 @@
  * fetches and how it looks follow from that. A dish put back in the pot counts as what is in it, so cooking on from
  * a stew adds to the stew.
  *
+ * Preserved food (jars, dried things, cheese) can be eaten as it is, but fills you more in a dish (`IN_DISH`), and it
+ * stands in for fresh food in the recipes (`withKept`): passata for the tomatoes on a pizza, dried fish in a stew.
+ *
  * Adding a food to the game: give it a line in `WORDS` (and in `RAW_FILL` if it can't be eaten raw).
  * `npm run recipes` checks both, and that every name reads back.
  */
@@ -26,6 +29,8 @@ const WORDS: Record<string, readonly [string, string]> = {
   Bread: ["bread", "bread"], Pizza: ["pizza", "pizzas"], "Fish stew": ["fish stew", "fish stews"], "Seafood stew": ["seafood stew", "seafood stews"],
   "Grilled fish": ["grilled fish", "grilled fish"], "Fried fish": ["fried fish", "fried fish"], "Grilled octopus": ["grilled octopus", "grilled octopuses"],
   "Fried squid": ["fried squid", "fried squid"], "Boiled crab": ["boiled crab", "boiled crabs"],
+  // (new foods go at the end: a dish is kept by its name, which lists them in this order)
+  Egg: ["egg", "eggs"], Milk: ["milk", "milk"], "Goat's cheese": ["goat's cheese", "goat's cheese"], Omelette: ["omelette", "omelettes"], Grapes: ["grape", "grapes"], Wine: ["wine", "wine"],
 };
 /** everything that can be cooked */
 export const COOKABLE = Object.keys(WORDS);
@@ -35,9 +40,48 @@ const BY_WORD = new Map(COOKABLE.flatMap((k) => WORDS[k]!.map((w) => [w, k] as c
 const RAW_FILL: Record<string, number> = {
   Fish: 14, Crab: 20, Squid: 14, Octopus: 24, Lobster: 30, Tuna: 45, Swordfish: 60,
   Wheat: 3, Flour: 10, Basil: 1, Salt: 0, "Olive oil": 8, "Dried herbs": 2,
-  "Jar of sardines": 45, "Jar of tuna": 25, Passata: 18, "Pickled onions": 8,
+  Egg: 10, Wine: 4,
 };
+/** what is put up to keep fills you more in a dish than eaten as it is (FOOD) */
+export const IN_DISH: Record<string, number> = {
+  "Jar of sardines": 45, "Jar of tuna": 28, "Dried fish": 24, Passata: 18, "Sun-dried tomatoes": 9, "Pickled onions": 9, "Dried herbs": 2, "Goat's cheese": 32,
+};
+const inDish = (k: string) => IN_DISH[k] ?? FOOD[k] ?? RAW_FILL[k] ?? 0;
 export const canFill = (k: string) => k in RAW_FILL || k in FOOD;
+
+/**
+ * Jars and dried food that stand in for fresh things in a recipe, and how many of the fresh one each is worth
+ * (what went into it). The ones that fetch least are used first.
+ */
+export const STANDS_IN: Record<string, { item: string; n: number }[]> = {
+  Fish: [{ item: "Dried fish", n: 2 }, { item: "Jar of sardines", n: 3 }, { item: "Jar of tuna", n: 2 }],
+  Tomato: [{ item: "Sun-dried tomatoes", n: 3 }, { item: "Passata", n: 4 }],
+  Onion: [{ item: "Pickled onions", n: 3 }],
+  Basil: [{ item: "Dried herbs", n: 2 }],
+};
+/** the fresh thing a preserved one stands in for, if any */
+export const standsFor = (k: string) => Object.keys(STANDS_IN).find((f) => STANDS_IN[f]!.some((s) => s.item === k));
+/**
+ * A pot or oven recipe with what is in the bag: fresh things first, and jars or dried food for what is short. What
+ * can't be made up either way stays as the recipe has it.
+ */
+export function withKept(r: Recipe, bag: Mix): Recipe {
+  if (!cooksAnything(r.at) || r.fresh || holds(bag, r.needs)) return r;
+  const needs: Mix = {};
+  for (const [k, n] of Object.entries(r.needs)) {
+    const kept: Mix = {}; let short = n - Math.floor(bag[k] ?? 0);
+    for (const s of STANDS_IN[k] ?? []) if (short > 0) {
+      const c = Math.min(Math.ceil(short / s.n), Math.floor(bag[s.item] ?? 0));
+      if (c > 0) { kept[s.item] = c; short -= c * s.n; }
+    }
+    if (short > 0 || !Object.keys(kept).length) { needs[k] = n; continue; }
+    // (a jar may cover more than was short: then fewer fresh ones go in)
+    const fresh = Math.floor(bag[k] ?? 0) + short;
+    if (fresh > 0) needs[k] = fresh;
+    Object.assign(needs, kept);
+  }
+  return { ...r, needs };
+}
 
 export type Mix = Record<string, number>;
 export type CookAt = "pot" | "oven";
@@ -110,7 +154,8 @@ const holds = (parts: Mix, needs: Mix) => Object.entries(needs).every(([k, n]) =
 export function worth({ at, parts }: Dish, of: (k: string) => number) {
   const sum = (p: Mix) => Object.entries(p).reduce((a, [k, n]) => a + n * of(k) * (MADE.has(k) ? 1 : 1.3), 0);
   let best = sum(parts) * Math.min(1.4, 1 + 0.08 * (Object.keys(parts).length - 1));
-  for (const r of RECIPES) if (r.at === at && holds(parts, r.needs)) {
+  for (const r0 of RECIPES) if (r0.at === at) {
+    const r = withKept(r0, parts); if (!holds(parts, r.needs)) continue;
     const rest = { ...parts }; for (const [k, n] of Object.entries(r.needs)) rest[k]! -= n;
     best = Math.max(best, of(r.out) * r.n + sum(rest));
   }
@@ -119,7 +164,7 @@ export function worth({ at, parts }: Dish, of: (k: string) => number) {
 /** how much eating it fills you up (0: not something you eat as it is) */
 export function fillOf(k: string) {
   const d = dishOf(k);
-  return d ? Math.min(100, worth(d, (p) => FOOD[p] ?? RAW_FILL[p] ?? 0)) : (FOOD[k] ?? 0);
+  return d ? Math.min(100, worth(d, inDish)) : (FOOD[k] ?? 0);
 }
 
 // ── cooking ──

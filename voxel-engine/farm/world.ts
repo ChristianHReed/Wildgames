@@ -11,7 +11,7 @@ import type { Scene } from "./scene";
 import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 import { Field } from "./stalks";
-import { coarseMesh, sheet, meanArea, stalkLines } from "./lod";
+import { coarseMesh, sheet, meanArea, stalkLines, SWAYS } from "./lod";
 import { leafTris, SWING_S, type Door, type DoorSpec, type Light, type Seat } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
 const cropLines = new WeakMap<Part, Float32Array>();
@@ -75,8 +75,16 @@ export type Thing = { brk: Breakable;
   tris: number;
   /** the mean area of its triangles, for drawing it far away (see lod.ts); cleared when it changes */
   area?: number;
+  /** a crop that was mown, and when (the clock `regrow` is called with; NaN: since it was last called) */
+  mown?: number;
   /** afloat (a boat on the water): it rocks gently on the swell (the vertex shader) while whole */
-  bob?: boolean };
+  bob?: boolean;
+  /** not there now: the ground it stood on was reshaped (Scene.standAt) */
+  gone?: boolean };
+/** a copy of a kind on ground that can be reshaped: where its scene put it, where it stands now (null: gone) */
+type Stand = { kind: string; parts: Part[]; from: Placement; at: Placement | null; things: Thing[];
+  /** the parts its things are drawn from, and the lamps and seats it brought */
+  drawn: Part[]; fits: { lights: Light[]; seats: Seat[] } };
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
 export type Cuts = "tree" | "crop";
 export const cutsOf = (kind: string): Cuts | null =>
@@ -106,7 +114,9 @@ function transform(tris: number[], at: Placement) {
 }
 
 export class World {
-  readonly CN: number; readonly NY: number; readonly nc: number;
+  readonly CN: number; readonly NY: number;
+  /** chunks along x and along z (the same unless the scene has a `window`) */
+  readonly nc: number; readonly ncz: number;
   chunks: Chunk[] = [];
   debris = new Debris((x, z) => heightAt(x, z));
   /** smooth things, and the chunks of them in flight */
@@ -196,37 +206,52 @@ export class World {
     return W0[1] + (J + top) * this.u;
   }
 
+  /** what stands on ground that can be reshaped, and moves with it */
+  private stands: Stand[] = [];
+
   constructor(readonly u = 0.1, kinds: Kind[] = SCENE.stream ? [] : SCENE.kinds(), edits: Edit[] = []) {
+    SCENE.begin?.();
     const t0 = now(), S = SCENE, HALF = S.half, YMIN = S.ymin, YMAX = S.ymax, WATER_Y = S.waterY, groundColor = S.groundColor;
-    W0[0] = -HALF; W0[1] = YMIN; W0[2] = -HALF;
+    const V = S.window ?? { x0: -HALF, z0: -HALF, x1: HALF, z1: HALF }; // (a section of a big island builds only its own part of it)
+    W0[0] = V.x0; W0[1] = YMIN; W0[2] = V.z0;
     setSway(S);
-    this.CN = Math.round(CHUNK / u); this.NY = Math.round((YMAX - YMIN) / u); this.nc = Math.round((2 * HALF) / CHUNK);
-    const { CN, NY, nc } = this;
+    this.CN = Math.round(CHUNK / u); this.NY = Math.round((YMAX - YMIN) / u); this.nc = Math.round((V.x1 - V.x0) / CHUNK); this.ncz = Math.round((V.z1 - V.z0) / CHUNK);
+    const { CN, NY, nc, ncz } = this;
 
     // 1. every copy of every kind, to be voxelized straight into world-aligned cells. A smooth thing's cells (to
     //    walk into and aim at) are only made when something first needs that chunk's cells (see `ensure`), so a
     //    big farm doesn't voxelize every far tree before it starts
     const objs: Obj[] = [];
     if (S.stream) this.at0 = Math.round(S.stream.tile / CHUNK);
-    else for (const kind of kinds) for (const part of kind.parts) for (const at of kind.at) this.put(kind.name, part, at, objs, this.things, (p, a) => this.fit(p, a));
+    else {
+      const stood = new Map<Placement, Stand>();
+      if (S.standAt) for (const kind of kinds) for (const from of kind.at) {
+        const s: Stand = { kind: kind.name, parts: kind.parts, from, at: S.standAt(kind.name, from), things: [], drawn: [], fits: { lights: [], seats: [] } };
+        stood.set(from, s); this.stands.push(s);
+      }
+      for (const kind of kinds) for (const part of kind.parts) for (const from of kind.at) {
+        const stand = stood.get(from);
+        this.put(kind.name, part, stand?.at ?? from, objs, this.things, (p, a) => this.fit(p, a, stand?.fits), stand);
+      }
+    }
 
     // (a shell works out its inside on its first hit, not here: most things are never hit)
 
     // 2. each chunk: ground columns, then every object that reaches into it, merged into boxes
     if (S.stream) this.stream(S.spawn.x, S.spawn.z, Infinity, 1); // (the tiles round the start; the rest come in as you play)
     else {
-      const inChunk: Obj[][] = Array.from({ length: nc * nc }, () => []);
+      const inChunk: Obj[][] = Array.from({ length: nc * ncz }, () => []);
       for (const o of objs) {
         const a0 = Math.max(0, Math.floor(o.I0 / CN)), a1 = Math.min(nc - 1, Math.floor((o.I0 + o.dims[0] * o.f - 1) / CN));
-        const b0 = Math.max(0, Math.floor(o.K0 / CN)), b1 = Math.min(nc - 1, Math.floor((o.K0 + o.dims[2] * o.f - 1) / CN));
+        const b0 = Math.max(0, Math.floor(o.K0 / CN)), b1 = Math.min(ncz - 1, Math.floor((o.K0 + o.dims[2] * o.f - 1) / CN));
         for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { inChunk[b * nc + a]!.push(o); o.left++; }
       }
-      for (let ck = 0; ck < nc; ck++) for (let ci = 0; ci < nc; ci++) this.chunks.push(this.makeChunk(ci, ck, inChunk[ck * nc + ci]!));
+      for (let ck = 0; ck < ncz; ck++) for (let ci = 0; ci < nc; ci++) this.chunks.push(this.makeChunk(ci, ck, inChunk[ck * nc + ci]!));
       for (const ch of this.chunks) this.voxMesh(ch); // once every chunk exists, so seams can look at their neighbours
 
       // each smooth thing lives in the chunk under its origin and is drawn with it
       for (const t of this.things) {
-        const [I, , K] = this.cell(t.at.x, 0, t.at.z), ch = this.chunkAt(Math.max(0, Math.min(nc * CN - 1, I)), Math.max(0, Math.min(nc * CN - 1, K)))!;
+        const [I, , K] = this.cell(t.at.x, 0, t.at.z), ch = this.chunkAt(Math.max(0, Math.min(nc * CN - 1, I)), Math.max(0, Math.min(ncz * CN - 1, K)))!;
         this.settle(ch, t);
       }
       for (const ch of this.chunks) this.compose(ch);
@@ -235,13 +260,13 @@ export class World {
     }
 
     // 3. water: every column whose ground is below the water line is filled up to it (the pond)
-    this.water = new Water({ N: nc * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => this.occAt(I, J, K) });
+    this.water = new Water({ N: Math.max(nc, ncz) * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => (I >= nc * CN || K >= ncz * CN ? 1 : this.occAt(I, J, K)) });
     // (only the scene's pond area is looked at: the farm's pond. An island's sea is not cellular water: the viewer
     // draws it as one surface, and whatever lies below the water line is under it)
     const pa = S.pondArea;
     if (pa) {
       const I0 = Math.max(0, Math.floor((pa[0]! - W0[0]) / u)), I1 = Math.min(nc * CN, Math.ceil((pa[2]! - W0[0]) / u));
-      const K0 = Math.max(0, Math.floor((pa[1]! - W0[2]) / u)), K1 = Math.min(nc * CN, Math.ceil((pa[3]! - W0[2]) / u));
+      const K0 = Math.max(0, Math.floor((pa[1]! - W0[2]) / u)), K1 = Math.min(ncz * CN, Math.ceil((pa[3]! - W0[2]) / u));
       for (let K = K0; K < K1; K++) for (let I = I0; I < I1; I++) {
         const x = W0[0] + (I + 0.5) * u, z = W0[2] + (K + 0.5) * u, h = heightAt(x, z);
         if (h < WATER_Y) this.water.fillColumn(I, K, Math.max(1, Math.round((h - YMIN) / u)), WATER_Y);
@@ -274,8 +299,8 @@ export class World {
     // 5. coarse occupancy for ambient occlusion
     this.aoF = Math.max(1, Math.round((S.aoCell ?? 0.2) / u)); this.aoU = this.aoF * u;
     // (a streamed world's covers the loaded tiles only, and wraps: cell (x, y, z) is at x mod ax, y mod ay, z mod az)
-    const wide = S.stream ? (2 * S.stream.ring + 2) * this.at0 : nc;
-    this.aoDims = [Math.ceil((wide * CN) / this.aoF), S.stream ? 96 : Math.ceil(NY / this.aoF), Math.ceil((wide * CN) / this.aoF)];
+    const wide = S.stream ? (2 * S.stream.ring + 2) * this.at0 : nc, deep = S.stream ? wide : ncz;
+    this.aoDims = [Math.ceil((wide * CN) / this.aoF), S.stream ? 96 : Math.ceil(NY / this.aoF), Math.ceil((deep * CN) / this.aoF)];
     const [ax, , az] = this.aoDims, f = this.aoF;
     this.ao = new Uint8Array(ax * this.aoDims[1] * az);
     if (S.stream) for (const ch of this.chunks) this.aoChunk(ch);
@@ -291,9 +316,10 @@ export class World {
    * a field of reused crop patches is voxelized once a patch, not once a copy */
   private same = new Map<Part, Map<string, Model>>();
   /** one copy of a part: its cells to be (into `objs`), and if it is smooth the thing that is drawn (into `things`) */
-  private put(name: string, part: Part, at: Placement, objs: Obj[], things: Thing[], fit: (part: Part, at: Placement) => void) {
+  private put(name: string, part: Part, at: Placement, objs: Obj[], things: Thing[], fit: (part: Part, at: Placement) => void, stand?: Stand) {
     const u = this.u, S = this.scene;
     if ((part.maxFloor ?? Infinity) < u - 1e-9) return;
+    const gone = !!stand && !stand.at; // (reshaped away, or put in the bag: listed, not there)
     const tris = transform(part.tris, at), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
     const f = Math.max(1, Math.round((part.detail ?? 0) / u)), du = f * u; // coarser parts use whole blocks of world cells
@@ -305,8 +331,10 @@ export class World {
       if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); this.shells.set(part, sh); }
       const brk = new Breakable(sh);
       things.push({ brk, at, lo, hi, mesh: null, home: null, kind: name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21,
-        bob: /^boat/.test(name) && Math.abs(at.y - S.waterY) < 0.05 });
+        bob: /^boat/.test(name) && Math.abs(at.y - S.waterY) < 0.05, ...(gone ? { gone } : {}) });
+      stand?.things.push(things[things.length - 1]!); stand?.drawn.push(part);
     }
+    if (gone) return;
     if (part.fit) fit(part, at);
     if (part.shellOnly) return;
     const key = `${at.yaw.toFixed(5)}|${(at.scale ?? 1).toFixed(5)}|${lo.map((v, k) => (v - origin[k]!).toFixed(4)).join("|")}|${dims.join(",")}`;
@@ -510,7 +538,11 @@ export class World {
   }
 
   /** the water's surface, for the water shader (see Water.mesh) */
-  waterMesh() { return this.water.mesh(); }
+  waterMesh() {
+    const a = this.water.mesh(), b = this.scene.still?.();
+    if (!b?.length) return a;
+    const f = new Float32Array(a.length + b.length); f.set(a); f.set(b, a.length); return f;
+  }
 
   /**
    * Work out the inside of the biggest smooth things ahead of time (the house takes ~0.2 s), so their first hit
@@ -536,7 +568,7 @@ export class World {
   warmNear(x: number, z: number, which: Cuts, r = 5) {
     let best: Shell | null = null, bd = r;
     for (const t of this.things) {
-      if (t.crop || t.brk.shell.sol || cutsOf(t.kind) !== which) continue; // (a field of stalks needs nothing worked out)
+      if (t.gone || t.crop || t.brk.shell.sol || cutsOf(t.kind) !== which) continue; // (a field of stalks needs nothing worked out)
       const dx = Math.max(t.lo[0]! - x, 0, x - t.hi[0]!), dz = Math.max(t.lo[2]! - z, 0, z - t.hi[2]!), d = Math.hypot(dx, dz);
       if (d < bd) { bd = d; best = t.brk.shell; }
     }
@@ -554,7 +586,7 @@ export class World {
       const o = this.groundAt(I0 + x, y + B, K0 + z);
       return o === 1 || o === 2;
     };
-    if (!this.slopes) { faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond); ch.vox = out.floats.slice(); markSway(ch.vox); return; }
+    if (!this.slopes) { faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond); ch.vox = out.floats.slice(); return; }
     // natural ground is drawn with slopes and bevels where it steps (voxelcore shapeAt): the same cubes, shaped
     const inside = (x: number, z: number) => x >= 0 && z >= 0 && x < CN && z < CN;
     const solid = (x: number, y: number, z: number) => {
@@ -604,8 +636,7 @@ export class World {
     faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond, sh);
     if (sh.n) shapeFaces(ch.m, sh, solid, out, HERE, 1, STEPS);
     if (sr.ground) { sr.memo = undefined; this.tops.clear(); }
-    ch.vox = out.floats.slice();
-    markSway(ch.vox);
+    ch.vox = out.floats.slice(); // (ground and placed blocks: never marked as plants, whatever their colour)
   }
   /** the chunk's drawn mesh changed (its voxels or a smooth thing in it): the renderer asks for it again */
   private compose(ch: Chunk) {
@@ -613,7 +644,7 @@ export class World {
     this.dirty.add(ch);
   }
   /** a thing's triangles in the world: kept once it has been hit, otherwise placed afresh (and not kept) */
-  meshOf(t: Thing) { return t.mesh ?? thingMesh(t); }
+  meshOf(t: Thing) { return t.gone ? NOTHING : t.mesh ?? thingMesh(t); }
   /**
    * The chunk's full-detail mesh: its voxels, then its smooth things. Made when asked for and not kept (the
    * renderer holds it on the GPU), so far chunks drawn coarser cost no memory for their detail.
@@ -643,7 +674,7 @@ export class World {
     }
     return coarseMesh({ u: this.u, CN: this.CN, boxes: ch.m.boxes, ny: ch.m.ny, x0: ch.m.ox, y0: ch.m.oy, z0: ch.m.oz, box: ch.box,
       // (an untouched thing is passed as its shape and where it stands, so nothing is copied for it)
-      things: ch.things.map((t) => {
+      things: ch.things.filter((t) => !t.gone).map((t) => {
         if (t.mesh || t.field) { const f = this.meshOf(t); return { f, area: (t.area ??= meanArea(f)) }; }
         let lines = t.crop ? cropLines.get(t.crop) : undefined;
         if (t.crop && !lines) { lines = stalkLines(t.crop.tris, t.crop.stalks!); cropLines.set(t.crop, lines); }
@@ -664,10 +695,116 @@ export class World {
   private remesh(ch: Chunk) { if (this.scene.stream) ch.stale = true; else this.voxMesh(ch); this.compose(ch); }
   /** the chunk at (ci, ck), if it is there */
   private chunk(ci: number, ck: number): Chunk | null {
-    if (ci < 0 || ck < 0 || ci >= this.nc || ck >= this.nc) return null;
+    if (ci < 0 || ck < 0 || ci >= this.nc || ck >= this.ncz) return null;
     if (!this.scene.stream) return this.chunks[ck * this.nc + ci] ?? null;
     const ch = this.near[(ck % NEAR) * NEAR + (ci % NEAR)];
     return ch && ch.ci === ci && ch.ck === ck ? ch : null;
+  }
+  /**
+   * The ground in a box (metres: x0, z0, x1, z1) has new heights and colours (Scene.heightAt, groundColor): only its
+   * columns are made again, and only the chunks it reaches are meshed. Blocks the player placed stay where they are,
+   * and what stands on the ground (trees, bushes) goes up or down with it, or to wherever it has been moved (Scene.standAt).
+   */
+  reshape([x0, z0, x1, z1]: readonly [number, number, number, number]) {
+    const { CN, u, NY } = this, S = this.scene, endI = this.nc * CN, endK = this.ncz * CN;
+    const a = this.cell(x0 + u / 2, 0, z0 + u / 2), b = this.cell(x1 - u / 2, 0, z1 - u / 2);
+    const I0 = Math.max(0, a[0]), K0 = Math.max(0, a[2]), I1 = Math.min(endI, b[0] + 1), K1 = Math.min(endK, b[2] + 1);
+    if (I0 >= I1 || K0 >= K1) return;
+    // what stands there first: its cells are taken out while the ground is still as it was, and put back after
+    const moved: { s: Stand; to: Placement | null }[] = [];
+    for (const s of this.stands) {
+      const to = S.standAt!(s.kind, s.from), at = s.at;
+      if (to === at || (to && at && to.x === at.x && to.y === at.y && to.z === at.z && to.yaw === at.yaw)) continue;
+      if (at) this.standCells(s, false);
+      moved.push({ s, to });
+    }
+    let J0 = NY, J1 = 0;
+    // (the box is generous: note which columns really changed height, and mesh no more than that needs)
+    let i0m = endI, i1m = 0, k0m = endK, k1m = 0;
+    const redo = new Set<Chunk>();
+    for (let ck = Math.floor(K0 / CN); ck * CN < K1; ck++) for (let ci = Math.floor(I0 / CN); ci * CN < I1; ci++) {
+      const ch = this.chunks[ck * this.nc + ci]!, i0 = Math.max(0, I0 - ci * CN), i1 = Math.min(CN, I1 - ci * CN), k0 = Math.max(0, K0 - ck * CN), k1 = Math.min(CN, K1 - ck * CN);
+      this.ensure(ch);
+      const at = (i: number, k: number) => [W0[0] + (ci * CN + i + 0.5) * u, W0[2] + (ck * CN + k + 0.5) * u] as const;
+      const tops = new Int32Array(CN * CN);
+      let top = 0;
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) { const t = (tops[k * CN + i] = Math.max(1, Math.min(NY - HEAD, Math.round((S.heightAt(...at(i, k)) - S.ymin) / u)))); top = Math.max(top, t); }
+      this.grow(ch, top);
+      const ny = ch.m.ny, occ = ch.occ, col = new Int32Array(CN * ny * CN);
+      for (const q of ch.m.boxes) for (let y = q.y0; y < q.y1; y++) for (let z = q.z0; z < q.z1; z++) col.fill(q.c, (y * CN + z) * CN + q.x0, (y * CN + z) * CN + q.x1);
+      let changed = false;
+      for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++) {
+        const n = k * CN + i, t = tops[n]!, was = ch.top0[n]!, [x, z] = at(i, k), c = S.groundColor(x, z), key = encode(c[0], c[1], c[2], STEPS);
+        const bk = S.innerOf ? bandKeys(S.innerOf(x, z)) : [encode(c[0] * 0.82, c[1] * 0.82, c[2] * 0.82, STEPS)];
+        for (let j = 0; j < Math.max(t, was); j++) {
+          const q = (j * CN + k) * CN + i;
+          const c0 = col[q];
+          if (j < t) { occ[q] = 1; col[q] = j === t - 1 ? key : bk[((Math.floor((S.ymin + (j + 0.5) * u) / 0.6) % bk.length) + bk.length) % bk.length]!; }
+          else { if (occ[q]! < 3) occ[q] = 0; col[q] = 0; }
+          if (col[q] !== c0) changed = true;
+        }
+        if (t === was) continue;
+        ch.top0[n] = t; J0 = Math.min(J0, t, was); J1 = Math.max(J1, t, was);
+        i0m = Math.min(i0m, ci * CN + i); i1m = Math.max(i1m, ci * CN + i + 1); k0m = Math.min(k0m, ck * CN + k); k1m = Math.max(k1m, ck * CN + k + 1);
+      }
+      if (!changed) continue;
+      redo.add(ch);
+      ch.m = fromCells(col, u, [ch.m.ox, ch.m.oy, ch.m.oz], [CN, ny, CN], { surface: false });
+    }
+    if (i1m > i0m) this.refreshAO([i0m, Math.max(0, J0 - 1), k0m, i1m, J1, k1m]);
+    for (const { s, to } of moved) {
+      const from = s.at;
+      s.at = to;
+      s.things.forEach((t, i) => {
+        t.gone = !to; t.mesh = null;
+        if (to) {
+          t.at = to;
+          if (from && from.x === to.x && from.z === to.z && from.yaw === to.yaw) { t.lo[1]! += to.y - from.y; t.hi[1]! += to.y - from.y; }
+          else {
+            const q = transform(s.drawn[i]!.tris, to); t.lo = [Infinity, Infinity, Infinity]; t.hi = [-Infinity, -Infinity, -Infinity];
+            for (let j = 0; j < q.length; j += 6) for (let k = 0; k < 3; k++) { t.lo[k] = Math.min(t.lo[k]!, q[j + k]!); t.hi[k] = Math.max(t.hi[k]!, q[j + k]!); }
+          }
+          if (t.field || t.brk.cut.size) t.mesh = thingMesh(t);
+          const [I, , K] = this.cell(to.x, 0, to.z), home = this.chunkAt(Math.max(0, Math.min(endI - 1, I)), Math.max(0, Math.min(endK - 1, K)))!;
+          if (t.home && t.home !== home) { t.home.things = t.home.things.filter((o) => o !== t); this.compose(t.home); home.things.push(t); t.home = home; }
+        }
+        if (t.home) { for (let k = 0; k < 3; k++) { t.home.box[k] = Math.min(t.home.box[k]!, t.lo[k]!); t.home.box[k + 3] = Math.max(t.home.box[k + 3]!, t.hi[k]!); } this.compose(t.home); }
+      });
+      if (s.parts.some((p) => p.fit)) { // (its lamp and its seat go with it)
+        const f = s.fits;
+        this.lights = this.lights.filter((l) => !f.lights.includes(l)); this.seats = this.seats.filter((e) => !f.seats.includes(e));
+        s.fits = { lights: [], seats: [] };
+        if (to) for (const p of s.parts) if (p.fit) this.fit(p, to, s.fits);
+      }
+      if (to) this.standCells(s, true);
+    }
+    // the smoothed slopes look a little past a column's own edge, so the chunks round about may change too
+    const m = this.reach + 2;
+    if (i1m > i0m) for (let ck = Math.max(0, Math.floor((k0m - m) / CN)); ck < this.ncz && ck * CN < k1m + m; ck++) for (let ci = Math.max(0, Math.floor((i0m - m) / CN)); ci < this.nc && ci * CN < i1m + m; ci++) redo.add(this.chunks[ck * this.nc + ci]!);
+    for (const ch of redo) this.remesh(ch);
+    this.water.changed = true;
+  }
+  /** put a smooth stand's cells into the grid, or take them out */
+  private standCells(s: Stand, on: boolean) {
+    const { CN, u } = this;
+    for (const part of s.parts) {
+      if (part.shellOnly || (part.maxFloor ?? Infinity) < u - 1e-9) continue;
+      const tris = transform(part.tris, s.at!), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
+      const f = Math.max(1, Math.round((part.detail ?? 0) / u)), c0 = lo.map((v, k) => Math.floor((v - W0[k]!) / u + 1e-6));
+      const origin = c0.map((c, k) => W0[k]! + c * u) as [number, number, number], dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / (f * u)) + 1) as [number, number, number];
+      const r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], fill = part.soft ? 4 : 3;
+      for (const b of voxelize(tris, f * u, { origin, dims, solid: part.solid, steps: STEPS }).boxes) for (let K = b.z0 * f + c0[2]!; K < b.z1 * f + c0[2]!; K++) for (let I = b.x0 * f + c0[0]!; I < b.x1 * f + c0[0]!; I++) {
+        const ch = this.chunkAt(I, K); if (!ch) continue;
+        this.ensure(ch); if (on) this.grow(ch, b.y1 * f + c0[1]!);
+        for (let J = Math.max(0, b.y0 * f + c0[1]!); J < Math.min(ch.m.ny, b.y1 * f + c0[1]!); J++) {
+          const q = (J * CN + (K - ch.ck * CN)) * CN + (I - ch.ci * CN), o = ch.occ[q]!;
+          if (on ? !o || (o === 4 && fill === 3) : o === fill) ch.occ[q] = on ? fill : 0;
+        }
+        r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], b.y0 * f + c0[1]!); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], b.y1 * f + c0[1]!); r[5] = Math.max(r[5], K + 1);
+      }
+      if (r[3] > r[0]) this.refreshAO(r);
+    }
   }
   chunkAt(I: number, K: number) {
     const ci = Math.floor(I / this.CN), ck = Math.floor(K / this.CN);
@@ -824,6 +961,7 @@ export class World {
     let hit = false;
     const redo = new Set<Chunk>(); // chunks to compose again, once each, after every thing is cut
     for (const t of this.things) {
+      if (t.gone) continue;
       if (only && (typeof only === "string" ? cutsOf(t.kind) !== only : t !== only)) continue;
       if (b[0]! > t.hi[0]! || b[3]! < t.lo[0]! || b[1]! > t.hi[1]! || b[4]! < t.lo[1]! || b[2]! > t.hi[2]! || b[5]! < t.lo[2]!) continue;
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -836,7 +974,7 @@ export class World {
         const wx = t.at.x + (x * c + z * sn) * sc, wy = t.at.y + y * sc, wz = t.at.z + (-x * sn + z * c) * sc;
         return wx >= b[0]! && wx < b[3]! && wy >= b[1]! && wy < b[4]! && wz >= b[2]! && wz < b[5]! && (!test || test(wx, wy, wz));
       };
-      if (t.crop) { t.field ??= new Field(t.crop.tris, t.crop.stalks!); if (this.cutField(t, b, lo, hi, inside, fly)) { hit = true; this.tagBits(t); } continue; }
+      if (t.crop) { t.field ??= new Field(t.crop.tris, t.crop.stalks!); if (this.cutField(t, b, lo, hi, inside, fly)) { hit = true; this.tagBits(t); if (fly && test) t.mown = NaN; } continue; }
       const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
       if (t.brk.blows === blows) continue;
       hit = true;
@@ -875,6 +1013,10 @@ export class World {
     return hit;
   }
 
+  /** what stands on ground that can be reshaped, by its kind: where its scene put it, where it is now, its parts */
+  get standing(): readonly { kind: string; from: Placement; at: Placement | null; parts: readonly Part[]; things: readonly Thing[] }[] { return this.stands; }
+  /** trees the axe has just felled (a game takes them from here) */
+  felled: Thing[] = [];
   /** axe blows each tree has taken */
   private chops = new Map<Thing, number>();
   /**
@@ -902,6 +1044,7 @@ export class World {
       const l = Math.hypot(d[0]!, d[2]!) || 1, dx = d[0]! / l, dz = d[2]! / l;
       top.wx = dz * 1.1; top.wz = -dx * 1.1; top.wy *= 0.3; top.vx = dx * 0.4; top.vz = dz * 0.4;
     }
+    if (felled) this.felled.push(t);
     return felled ? "felled" : "notch";
   }
   /**
@@ -932,10 +1075,12 @@ export class World {
   }
 
   /** what a thing gives when its cut pieces are gathered */
+  /** how many cut stalks count as one in the bag (a game with prices sets a handful: a swing cuts dozens) */
+  sheaf = 1; private stalksCut = 0;
   private tagBits(t: Thing) {
     const name = gatherName(t.kind);
     // a stalk is one; a lump is worth more the bigger it is (a felled tree's top is a dozen wood, a chip is one)
-    for (const b of this.flying.bits) if (!b.src) { b.src = name; b.amt = b.stick ? 1 : Math.max(1, Math.round(b.r * 4)); }
+    for (const b of this.flying.bits) if (!b.src) { b.src = name; b.amt = b.stick ? (++this.stalksCut % this.sheaf ? 0 : 1) : Math.max(1, Math.round(b.r * 4)); }
   }
   /**
    * Pieces that were cut off and have come to rest within reach of the player fly to them and are counted: wood
@@ -957,7 +1102,7 @@ export class World {
         const sp = Math.min(d, (2 + g.pull * 9) * dt);
         b.x += (dx / d) * sp; b.z += (dz / d) * sp; b.y += (dy / d) * sp + Math.max(0, 0.5 - g.pull) * 3 * dt;
         b.ay += 7 * dt; b.ax += 3 * dt;
-        if (d < 0.35 || g.pull > 2.5) { got[b.src!] = (got[b.src!] ?? 0) + (b.amt ?? 1); this.flying.tris -= b.t.length / 7 / 3; continue; }
+        if (d < 0.35 || g.pull > 2.5) { if (b.amt !== 0) got[b.src!] = (got[b.src!] ?? 0) + (b.amt ?? 1); this.flying.tris -= b.t.length / 7 / 3; continue; }
       }
       keep.push(b);
     }
@@ -985,10 +1130,41 @@ export class World {
     if (fly) this.edits.push({ op: "cut", box: b, cuts: "crop", arc: [x, z, yaw], reach: R1 });
     return true;
   }
+  /**
+   * Mown wheat, grass and flowers stand again `after` seconds of the caller's clock, once nobody is within `away` m to
+   * see it: one thing a call (call it now and then). What was cleared for good (`cut`: a patch dug in it) stays clear.
+   */
+  regrow(now: number, after: number, away: number, people: readonly { x: number; z: number }[]) {
+    for (const t of this.things) {
+      if (t.mown === undefined || t.gone) continue;
+      if (Number.isNaN(t.mown)) t.mown = now; // (the clock is the caller's: mown since it last asked)
+      if (now - t.mown < after || people.some((p) => p.x > t.lo[0]! - away && p.x < t.hi[0]! + away && p.z > t.lo[2]! - away && p.z < t.hi[2]! + away)) continue;
+      const over = (b: number[]) => b[0]! < t.hi[0]! && b[3]! > t.lo[0]! && b[2]! < t.hi[2]! && b[5]! > t.lo[2]!;
+      this.edits = this.edits.filter((e) => !(e.op === "cut" && e.arc && over(e.box)));
+      t.mown = undefined; t.field = new Field(t.crop!.tris, t.crop!.stalks!); t.mesh = null; t.area = undefined;
+      // its stalks fill their cells again
+      const u = this.u, rr = u / (t.at.scale ?? 1), A = this.cell(t.lo[0]!, t.lo[1]!, t.lo[2]!), B = this.cell(t.hi[0]!, t.hi[1]!, t.hi[2]!);
+      for (let K = A[2]; K <= B[2]; K++) for (let I = A[0]; I <= B[0]; I++) {
+        const ch = this.chunkAt(I, K); if (!ch) continue;
+        if (ch.pending) this.ensure(ch);
+        for (let J = Math.max(0, A[1]); J <= Math.min(B[1], ch.m.ny - 1); J++) {
+          const ci = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
+          if (ch.occ[ci]) continue;
+          const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
+          if (t.field.stuffNear(l[0], l[1], l[2], rr / 2) === 1) ch.occ[ci] = 4;
+        }
+      }
+      t.field = undefined; this.compose(t.home!); this.refreshAO([A[0], A[1], A[2], B[0] + 1, B[1] + 1, B[2] + 1]);
+      for (const e of this.edits) if (e.op === "cut" && !e.arc && e.cuts !== "tree" && over(e.box)) { if (e.slab) this.slashSlab(e.slab, false); else this.breakThings(e.box, false, e.cuts ?? t); }
+      return true;
+    }
+    return false;
+  }
   /** the smooth thing a hit cell belongs to (nearest by its stuff), if any */
   thingAt(cell: [number, number, number]) {
     const u = this.u, x = W0[0] + (cell[0] + 0.5) * u, y = W0[1] + (cell[1] + 0.5) * u, z = W0[2] + (cell[2] + 0.5) * u;
     for (const t of this.things) {
+      if (t.gone) continue;
       if (x < t.lo[0]! - u || x > t.hi[0]! + u || y < t.lo[1]! - u || y > t.hi[1]! + u || z < t.lo[2]! - u || z > t.hi[2]! + u) continue;
       const l = toLocal(t.at, x, y, z);
       if (t.brk.stuffNear(l[0], l[1], l[2], u / (t.at.scale ?? 1)) === 1) return t;
@@ -1041,7 +1217,7 @@ export class World {
   /** the one edit: carve the region out of every chunk it touches, then (key > 0) fill it with one box */
   private apply(r: Region, key: number) {
     const { CN } = this, redo = new Set<Chunk>();
-    for (let ck = Math.max(0, Math.floor(r[2] / CN)); ck <= Math.min(this.nc - 1, Math.floor((r[5] - 1) / CN)); ck++)
+    for (let ck = Math.max(0, Math.floor(r[2] / CN)); ck <= Math.min(this.ncz - 1, Math.floor((r[5] - 1) / CN)); ck++)
       for (let ci = Math.max(0, Math.floor(r[0] / CN)); ci <= Math.min(this.nc - 1, Math.floor((r[3] - 1) / CN)); ci++) {
         const ch = this.chunk(ci, ck), b = ch?.J0 ?? 0;
         if (!ch) continue;
@@ -1075,10 +1251,11 @@ export class World {
   }
 
   /** a part's doors and lamps, where one copy of it stands */
-  private fit(part: Part, at: Placement) {
+  private fit(part: Part, at: Placement, to?: Stand["fits"]) {
+    const l0 = this.lights.length, s0 = this.seats.length;
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), sc = at.scale ?? 1;
     const P = (p: readonly number[]) => [at.x + (p[0]! * c + p[2]! * sn) * sc, at.y + p[1]! * sc, at.z + (-p[0]! * sn + p[2]! * c) * sc];
-    for (const d of part.fit!.doors ?? []) this.doors.push(this.doorAt(d, at));
+    this.doors.push(...this.doorsAt(part.fit!.doors ?? [], at));
     for (const l of part.fit!.lights ?? []) {
       const b = l.box, xs: number[] = [], zs: number[] = [];
       for (const x of [b[0]!, b[3]!]) for (const z of [b[2]!, b[5]!]) { const q = P([x, 0, z]); xs.push(q[0]!); zs.push(q[2]!); }
@@ -1086,22 +1263,39 @@ export class World {
     }
     for (const s of part.fit!.seats ?? [])
       this.seats.push({ p: P(s.p), hx: s.hx * sc, hz: s.hz * sc, h: s.h * sc, kind: s.kind, yaw: at.yaw, face: s.face === undefined ? undefined : s.face + at.yaw });
+    to?.lights.push(...this.lights.slice(l0)); to?.seats.push(...this.seats.slice(s0));
+  }
+  /** the doors of one building, the leaves of its double doors tied together */
+  private doorsAt(specs: readonly DoorSpec[], at: Placement) {
+    const l = specs.map((s) => this.doorAt(s, at));
+    specs.forEach((s, i) => { const a = l[i]!, b = l[i + 1]; if (s.pair && b) { a.mate = b; b.mate = a; } });
+    return l;
   }
   private doorAt(d: DoorSpec, at: Placement): Door {
     const c = Math.cos(at.yaw), sn = Math.sin(at.yaw), sc = at.scale ?? 1;
     const V = (v: readonly number[]) => [v[0]! * c + v[2]! * sn, 0, -v[0]! * sn + v[2]! * c], q = V(d.p);
     return { p: [at.x + q[0]! * sc, at.y + d.p[1]! * sc, at.z + q[2]! * sc], a: V(d.a), n: V(d.n), w: d.w * sc, h: d.h * sc, tris: leafTris(d.w * sc, d.h * sc, d.rgb), t: 0, open: false, cells: [] };
   }
-  /** doors of a building the game draws itself (your house), hung in the world's list after its own */
+  /** doors of the buildings the game draws itself (your house, its sheds), hung in the world's list after its own */
   private hung: Door[] = [];
+  /** which building's which door each of them is */
+  private hungAs: string[] = [];
   private doorsNew = false;
-  /** hang the game's doors in place of the ones it hung before (they stand as those stood; the first ones open) */
-  hang(specs: readonly DoorSpec[], at: Placement) {
-    const open = this.hung[0]?.open ?? true;
-    for (const d of this.hung) this.unshut(d);
+  /**
+   * Hang the game's doors in place of the ones it hung before. A building's doors (its `key`) stand as they stood; new
+   * ones stand `open` or shut, and a door with someone in its way (`inWay`: put back there by a save) stands open.
+   */
+  hang(sets: readonly Hanging[], inWay?: (d: Door) => boolean) {
+    const was = new Map(this.hung.map((d, i) => [this.hungAs[i]!, d.open]));
+    for (const d of this.hung) if (d.cells.length) this.unshut(d);
     this.doors = this.doors.filter((d) => !this.hung.includes(d));
-    this.hung = specs.map((s) => this.doorAt(s, at));
-    for (const d of this.hung) { this.doors.push(d); d.open = open; d.t = open ? 1 : 0; if (open) this.passage(d); else this.shut(d); }
+    this.hung = []; this.hungAs = [];
+    for (const s of sets) this.doorsAt(s.doors, s.at).forEach((d, i) => {
+      const as = `${s.key}:${i}`;
+      d.open = was.get(as) ?? s.open ?? false; this.hung.push(d); this.hungAs.push(as);
+    });
+    if (inWay) for (const d of this.hung) if (!d.open && inWay(d)) { d.open = true; if (d.mate) d.mate.open = true; }
+    for (const d of this.hung) { this.doors.push(d); d.t = d.open ? 1 : 0; if (d.open) this.passage(d); else this.shut(d); }
     this.doorsNew = true;
   }
   /** a shut door's leaf fills its cells (solid smooth, 3), so it can't be walked through */
@@ -1147,8 +1341,8 @@ export class World {
       }
     }
   }
-  /** open a shut door, shut an open one (it swings over SWING_S seconds: see stepDoors) */
-  toggleDoor(d: Door) { d.open = !d.open; if (d.open) this.unshut(d); }
+  /** open a shut door, shut an open one, both leaves of a double one (it swings over SWING_S seconds: see stepDoors) */
+  toggleDoor(d: Door) { const open = !d.open; for (const l of d.mate ? [d, d.mate] : [d]) { l.open = open; if (open) this.unshut(l); } }
   /** is a body with its feet at (x, y, z) in a door's opening, where the shut leaf would be? */
   inDoorway(d: Door, x: number, y: number, z: number) {
     const dx = x - d.p[0]!, dz = z - d.p[2]!, a = dx * d.a[0]! + dz * d.a[2]!, n = dx * d.n[0]! + dz * d.n[2]!, R = 0.3 + this.u;
@@ -1176,7 +1370,7 @@ export class World {
       const goal = d.open ? 1 : 0;
       if (d.t === goal) continue;
       d.t = goal > d.t ? Math.min(1, d.t + dt / SWING_S) : Math.max(0, d.t - dt / SWING_S);
-      if (d.t === 0) { if (inWay?.(d)) { d.open = true; d.t = 0.01; } else this.shut(d); }
+      if (d.t === 0) { if (inWay?.(d)) { d.t = 0.01; for (const l of d.mate ? [d, d.mate] : [d]) { l.open = true; this.unshut(l); } } else this.shut(d); }
       moved = true;
     }
     return moved;
@@ -1188,6 +1382,9 @@ export class World {
   }
 }
 
+/** the doors of one building the game draws (World.hang): `open`, how they stand at first */
+export type Hanging = { key: string; doors: readonly DoorSpec[]; at: Placement; open?: boolean };
+const NOTHING = new Float32Array(0);
 type Gatherable = { pull?: number; lie?: number };
 /** what a kind of thing gives when gathered */
 function gatherName(kind: string) {
@@ -1236,7 +1433,13 @@ function setSway(S: Scene) {
 }
 function markSway(f: Float32Array, smooth = false) {
   for (let i = 0; i < f.length; i += 7) {
-    const k = smooth ? swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!)) : swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
+    let k: number | undefined;
+    if (smooth) k = swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!));
+    else { // coarse voxels (lod.ts): only the cells of a plant, never ground that happens to be a leaf's green
+      if (f[i + 5]! < SWAYS / STEPS - 0.01) continue;
+      f[i + 5]! -= SWAYS / STEPS;
+      k = swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
+    }
     if (!k) continue;
     const h = Math.min(15, Math.max(0, f[i + 1]! - heightAt(f[i]!, f[i + 2]!)));
     f[i + 6] = (k === 1 ? 2 : 20) + h;

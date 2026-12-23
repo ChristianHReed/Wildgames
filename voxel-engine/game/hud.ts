@@ -108,7 +108,7 @@ body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
   body.touchy #g-way{bottom:calc(188px + var(--sb));right:calc(20px + var(--sr));width:64px;height:64px}
   #g-panel{max-height:calc(100vh - 70px)!important}
 }
-body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
+body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
 
 /* ── messages ── */
 #g-say{position:fixed;left:50%;top:35%;transform:translate(-50%,-50%);max-width:calc(100vw - 40px);box-sizing:border-box;padding:10px 16px;border-radius:16px;font:700 16px system-ui,sans-serif;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 1px 3px #0008}
@@ -123,6 +123,8 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 #g-circle .w{position:absolute;left:0;right:0;top:50%;margin-top:-12px;text-align:center;font:800 18px system-ui,sans-serif;color:#fff;text-shadow:0 1px 4px #000}
 #g-circle.perfect .t{background:#7be07b99;border-color:#c8ffc8}#g-circle.good .t{background:#ffe07a88}#g-circle.miss .t{background:#ff6a5a88}
 #g-catch{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%) scale(.8);background:#fbf6ea;color:#2a2018;border-radius:18px;padding:14px 22px;text-align:center;font:700 18px system-ui,sans-serif;box-shadow:0 14px 40px rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:all .25s}
+#g-rank{position:fixed;z-index:30;left:50%;top:calc(62px + var(--st,0px));transform:translate(-50%,-30px);width:min(340px,calc(100vw - 32px));box-sizing:border-box;display:flex;gap:12px;align-items:center;padding:12px 16px;border-radius:18px;background:#28624d;color:#fff;font:700 17px/1.25 system-ui,sans-serif;box-shadow:0 14px 40px rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:all .35s ease-out}
+#g-rank.on{opacity:1;transform:translate(-50%,0)}#g-rank b{flex:none;font-size:38px;line-height:1}#g-rank small{display:block;margin-top:3px;font-weight:500;font-size:13.5px;opacity:.92}
 #g-catch.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #g-catch b{display:block;font-size:46px}#g-catch small{display:block;font-weight:500;color:#7a6a58;font-size:14px}
 #g-wind{position:fixed;width:66px;height:66px;border-radius:50%;display:none;font:700 10px system-ui,sans-serif;text-align:center;pointer-events:none}
@@ -186,10 +188,13 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 .p-sum .tx{flex:1;min-width:0}.p-sum .tx b{display:block;font-size:16px}.p-sum .tx small{display:block;opacity:.85;font-size:12.5px;margin-top:2px}
 .p-bar{height:8px;border-radius:4px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:7px}
 .p-bar u{display:block;height:100%;background:#ffd24a;border-radius:4px}
-.p-ch{display:flex;align-items:center;gap:9px;margin:14px 0 4px}
-.p-ch .n{flex:none;width:26px;height:26px;border-radius:50%;background:#ece5d6;color:#4a4238;font:800 13px/26px system-ui,sans-serif;text-align:center}
-.p-ch.done .n{background:#28624d;color:#fff}.p-ch.now .n{background:#f0b44a;color:#2a1a08}
-.p-ch .t{flex:1;font-weight:750;font-size:15px}.p-ch .t small{display:block;font-weight:500;font-size:12.5px;color:#7a6a58}
+.p-ch{display:flex;width:100%;align-items:center;gap:10px;margin:8px 0 0;padding:10px 12px;border-radius:14px;background:#f3ecdd;color:#2b241b;text-align:left;font:inherit}
+.p-ch .n{flex:none;font-size:24px;width:30px;text-align:center}.p-ch.now{background:#fff0c9}.p-ch.open{margin-bottom:6px}
+.p-ch .t{flex:1;min-width:0;font-weight:750;font-size:15px}.p-ch .t i{font-style:normal;color:#28624d}.p-ch .t small{display:block;font-weight:500;font-size:12.5px;color:#7a6a58}
+.p-ch .c{flex:none;font-weight:700;font-size:13px;color:#7a6a58}.p-ch .c span{margin-left:6px}.p-ch.done .c{color:#28624d}
+.p-rk{height:6px;border-radius:3px;background:#ddd2bc;overflow:hidden;margin-top:5px}.p-rk u{display:block;height:100%;background:#28624d}
+.p-ad{margin:0 0 6px 12px;padding:8px 10px;border-radius:12px;background:#eef4ea;font-size:13px;line-height:1.35;color:#5a5245}.p-ad b{display:block;color:#28624d}
+.p-ad div{margin-top:5px}.p-ad small{display:block;margin-left:20px;font-size:12px;color:#7a6a58}.p-ad .got{color:#2b241b}
 .p-st{position:relative;margin-left:12px;padding:10px 10px 10px 26px;border-left:3px solid #e3dbc9}
 .p-st::before{content:"";position:absolute;left:-9px;top:16px;width:15px;height:15px;border-radius:50%;background:#fff;border:3px solid #cfc5b2;box-sizing:border-box}
 .p-st.own::before{background:#28624d;border-color:#28624d}.p-st.own{border-left-color:#28624d}
@@ -217,14 +222,18 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-rod #toolbar,body.g-ro
 #g-faint{position:fixed;inset:0;background:#05080b;color:#f3efe4;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;font:600 17px/1.45 system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity 1.2s;z-index:30}
 #g-faint.on{opacity:1;pointer-events:auto}#g-faint div{max-width:420px}#g-faint b{display:block;font-size:22px;margin-bottom:8px}
 @media(prefers-reduced-motion:reduce){#g-sky em{animation:none}}
-@media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch{transition:none}}
+@media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch,#g-rank{transition:none}}
 `;
 
 /** what the upgrade path panel shows (game/progress.ts works it out) */
 export type PathView = {
-  now: number; coins: number; share: number;
+  coins: number; share: number;
   next: { icon: string; name: string; cost: number } | null;
   chapters: { icon: string; title: string; blurb: string; state: "done" | "now" | "later";
+    /** unfolded; how many of its steps are yours; a tap on its heading */
+    open: boolean; have: number; all: number; toggle: () => void;
+    /** a path you rank up on (game/ranks.ts) */
+    rank?: { level: number; name: string; share: number; to: string; adds: { text: string; name: string; got: boolean }[] };
     steps: { icon: string; name: string; cost: number; state: "own" | "next" | "open" | "locked"; note: string; unlocks: string[]; where: string; btn: string; ok: boolean; go: () => void }[] }[];
 };
 
@@ -277,7 +286,7 @@ export class Hud {
     // takes it over there)
     const fa = document.getElementById("g-faint"); if (fa) this.el["g-faint"] = fa; else mk("g-faint");
     mk("g-say").classList.add("g-glass");
-    mk("g-catch");
+    mk("g-catch"); mk("g-rank");
     mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>").classList.add("g-glass");
     const right = mk("g-right");
     const bag = mk("g-bag", "button", "🎒<span class='n'></span>"); bag.title = "Bag"; bag.setAttribute("aria-label", "Bag");
@@ -461,6 +470,13 @@ export class Hud {
     setTimeout(() => c.classList.remove("on"), 2200);
   }
 
+  /** a new rank: a card at the top of the screen, over any open panel */
+  rankUp(icon: string, name: string, lines: string[]) {
+    const c = this.el["g-rank"]!; c.innerHTML = `<b>${icon}</b><div>${name}${lines.map((l) => `<small>${l}</small>`).join("")}</div>`; c.classList.add("on");
+    clearTimeout(this.rankT); this.rankT = window.setTimeout(() => c.classList.remove("on"), 5500);
+  }
+  private rankT = 0;
+
   /**
    * The response circle: a ring closes in on the circle; tap (anywhere on it) as they meet. It sits where the right
    * thumb is for the hook, and moves about for each pull while reeling.
@@ -583,21 +599,30 @@ export class Hud {
     return keep;
   }
   /**
-   * The upgrade path: a card with the chapter you are in and the next goal, then every chapter with its steps on a
-   * line (done, next, open, locked), what each opens up, where it's bought and a Buy button when you are there.
+   * The upgrades: a card with the next goal, then the shared start, the three paths (each with your rank on it) and your
+   * home, folded up but for one. Unfolded: what the ranks add, and the steps on a line (done, next, open, locked), what
+   * each opens up, where it's bought and a Buy button when you are there.
    */
   path(title: string, v: PathView, tabs?: { label: string; on: boolean; go: () => void }[]) {
     const p = this.el["g-panel"]!, keep = this.frame(title, tabs);
     const sum = document.createElement("div"); sum.className = "p-sum";
     const n = v.next;
-    sum.innerHTML = `<div class="big">${v.chapters[v.now]!.icon}</div><div class="tx"><b>Chapter ${v.now + 1} of ${v.chapters.length} · ${v.chapters[v.now]!.title}</b>`
-      + `<small>${n ? `Next: ${n.icon} ${n.name} · ${n.cost <= v.coins ? "you can afford it!" : `${n.cost - v.coins} 🪙 to go`}` : "Every upgrade is yours ✨"}</small>`
+    sum.innerHTML = `<div class="big">${n?.icon ?? "🏝"}</div><div class="tx"><b>${n ? `Next: ${n.name}` : v.share >= 1 ? "Every upgrade is yours ✨" : "Rank up for more"}</b>`
+      + `<small>${n ? (n.cost <= v.coins ? "You can afford it!" : `${n.cost - v.coins} 🪙 to go`) : v.share >= 1 ? "" : "Fish, farm or trade: what's left opens with your ranks"}</small>`
       + `<div class="p-bar"><u style="width:${(v.share * 100).toFixed(1)}%"></u></div></div>`;
     p.appendChild(sum);
-    v.chapters.forEach((c, i) => {
-      const h = document.createElement("div"); h.className = `p-ch ${c.state}`;
-      h.innerHTML = `<div class="n">${c.state === "done" ? "✓" : i + 1}</div><div class="t">${c.icon} ${c.title}<small>${W(c.blurb)}</small></div>`;
+    v.chapters.forEach((c) => {
+      const h = document.createElement("button"), r = c.rank; h.className = `p-ch ${c.state}${c.open ? " open" : ""}`; h.setAttribute("aria-expanded", String(c.open));
+      h.innerHTML = `<div class="n">${c.icon}</div><div class="t">${c.title}${r ? ` · <i>${r.name}</i>` : ""}<small>${W(r ? r.to : c.blurb)}</small>${r ? `<div class="p-rk"><u style="width:${(r.share * 100).toFixed(1)}%"></u></div>` : ""}</div>`
+        + `<div class="c">${c.state === "done" ? "✓" : `${c.have}/${c.all}`}<span>${c.open ? "▾" : "▸"}</span></div>`;
+      h.addEventListener("click", (e) => { e.stopPropagation(); c.toggle(); });
       p.appendChild(h);
+      if (!c.open) return;
+      if (r) {
+        const d = document.createElement("div"); d.className = "p-ad";
+        d.innerHTML = `<b>${W(c.blurb)}</b>${r.adds.map((a) => `<div class="${a.got ? "got" : ""}">${a.got ? "✓" : "🔒"} ${a.text}<small>${a.name}</small></div>`).join("")}`;
+        p.appendChild(d);
+      }
       for (const st of c.steps) {
         const d = document.createElement("div"); d.className = `p-st ${st.state}`;
         const sub = st.state === "own" ? "✓ Yours" : st.state === "locked" ? `🔒 ${st.note}` : `${st.cost} 🪙${st.note ? ` · ${st.note}` : ""}`;

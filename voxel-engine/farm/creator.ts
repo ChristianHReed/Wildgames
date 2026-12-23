@@ -1,5 +1,5 @@
 /**
- * The character creator: the first thing a new player sees. Name your islander, then go along the tabs: body, whole
+ * The character creator: the first thing a new player sees. Name your islander, then go along the tabs: body type and height, whole
  * outfits, hair, facial hair, face, each piece of clothing, hats, extras. Every option is a small picture of your own
  * islander wearing it, and every option fits every body. It opens again from the ☰ menu (🧑 My character).
  *
@@ -9,9 +9,10 @@
  */
 import { setting } from "../game/setting";
 import { Character } from "./character";
+import { SOFT_GLSL } from "./soft";
 import {
-  OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
-  randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, type Look, type RGB, type Sex, type Age,
+  OUTFITS, SKINS, HAIR_COLOURS, HAIRS, HAIR_ORDER, BEARDS, BEARD_ORDER, EYES, BROWS, FACES, FACE_ORDER, faceOf, NOSES, LIPS, HATS, TOPS, LEGS, SHOES, NECKS, GLASSES, EARRINGS, DYES, DEFAULT_LOOK,
+  BUILDS, BUILD_ORDER, HEIGHTS, heightOf, HEAD_UP, HEAD_FWD, headUpOf, headFwdOf, randomLook, savedLook, saveLook, describe, withBody, wearOf, kitOf, hasGarment, type Garment, type IsleOf, type Look, type RGB, type Sex, type Age,
 } from "./looks";
 
 const CSS = `
@@ -32,6 +33,8 @@ const CSS = `
 #cc .tabs button.on{background:#e8763e;color:#fff}
 #cc .opts{flex:1 1 0;min-height:0;overflow-y:auto;padding:4px 16px 16px;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 #cc .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}
+#cc .grid.five{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#cc .grid.five .tile span{min-height:1.4em}
 #cc .tile{border:2px solid #eadcc8;background:#fff;border-radius:14px;padding:3px 2px 6px;font:inherit;font-size:12px;line-height:1.15;font-weight:600;color:#3b2f25;display:flex;flex-direction:column;align-items:center;min-width:0}
 #cc .tile canvas{position:static;width:100%;height:auto;aspect-ratio:1;cursor:pointer;touch-action:pan-y;border-radius:11px;background:linear-gradient(#e4f1f2,#f3efdf)}
 #cc .tile span{margin-top:4px;min-height:2.3em;display:flex;align-items:center;text-align:center}
@@ -49,11 +52,15 @@ const CSS = `
 #cc .sw.long{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:4px 19px 6px;touch-action:pan-x;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #cc .sw.long::-webkit-scrollbar{display:none}
 #cc .sw button{flex:none}
+#cc .tile.locked canvas{opacity:.45}
 #cc .note{margin:6px 0 0;font-size:13px;opacity:.75}
 #cc .sw button{width:36px;height:36px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #d8c6ae;padding:0}
 #cc .sw button.on{box-shadow:0 0 0 3px #e8763e}
 #cc .tog{border:2px solid #eadcc8;background:#fff;border-radius:12px;padding:7px 12px;font:inherit;font-weight:600;color:#6b5440}
 #cc .tog.on{border-color:#e8763e;background:#fff3ea;color:#3b2f25}
+#cc .tall{display:flex;align-items:center;gap:10px;font-weight:600;color:#6b5440}
+#cc .tall input{flex:1;min-width:0;height:40px;margin:0;color-scheme:light;accent-color:#e8763e;touch-action:none}
+#cc .tall output{flex:none;min-width:104px;text-align:right;color:#3b2f25;font-variant-numeric:tabular-nums}
 #cc .foot{flex:none;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#fffaf2;box-shadow:0 -4px 12px #0000000f;display:flex;gap:8px}
 #cc .own{background:conic-gradient(#e9e0d0 25%,#fff 0 50%,#e9e0d0 0 75%,#fff 0) 0 0/12px 12px!important}
 #cc .dice{border:0;border-radius:14px;padding:12px 14px;background:#f0e4d2;font:inherit;font-weight:700;color:#6b5440}
@@ -75,39 +82,51 @@ const same = (a: RGB | undefined, b: RGB) => !!a && a.every((v, i) => Math.abs(v
 // ───────────────────────── the tabs ─────────────────────────
 /** where a tile's picture is taken from: the height it looks at, how far away, and from how far round */
 type Shot = { y: number; d: number; yaw: number };
-const HEAD: Shot = { y: 1.6, d: 1.12, yaw: 0.45 }, FACE: Shot = { y: 1.585, d: 0.8, yaw: 0.2 }, SIDE: Shot = { y: 1.55, d: 1.2, yaw: 0.75 }, FULL: Shot = { y: 0.9, d: 4, yaw: 0.35 }, CHEST: Shot = { y: 1.24, d: 1.75, yaw: 0.35 }, LEGS_AT: Shot = { y: 0.6, d: 2.3, yaw: 0.35 }, FEET: Shot = { y: 0.13, d: 1.15, yaw: 0.8 };
-type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look> };
+const HEAD: Shot = { y: 1.65, d: 1.15, yaw: 0.45 }, FACE: Shot = { y: 1.64, d: 0.82, yaw: 0.2 }, SIDE: Shot = { y: 1.605, d: 1.2, yaw: 0.75 }, FULL: Shot = { y: 0.9, d: 4, yaw: 0.35 }, CHEST: Shot = { y: 1.24, d: 1.75, yaw: 0.35 }, LEGS_AT: Shot = { y: 0.6, d: 2.3, yaw: 0.35 }, FEET: Shot = { y: 0.13, d: 1.15, yaw: 0.8 };
+type Tile = { name: string; on: (L: Look) => boolean; to: Partial<Look>; /** the island's own pieces it needs (looks.ts SPECIALS), and which island sells them */ needs?: Garment[]; isle?: IsleOf };
+const SOLD: Record<IsleOf, string> = { porto: "Carthage town", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara" };
+/** one measurement on a slider, in whole steps between two named ends; `face`: look at the face while it moves */
+type Slider = { ends: [string, string]; min: number; max: number; at: (L: Look) => number; to: (v: number) => Partial<Look>; say: (v: number) => string; face?: boolean };
 type Group =
-  | { title: string; tiles: Tile[]; shot: Shot }
+  | { title: string; tiles: Tile[]; shot: Shot; /** pictured with no beard, which would hide the jaw */ plain?: boolean }
+  | { title: string; slider: Slider }
   | { title: string; colours: { name: string; rgb: RGB | null }[]; on: (L: Look, i: number) => boolean; pick: (i: number) => Partial<Look> };
 type Tab = { id: string; label: string; view: "body" | "face"; /** the hat is off while choosing here (it would hide the hair) */ bare?: boolean; groups: Group[] };
-const list = (k: "hair" | "beard" | "brows" | "nose" | "lips" | "glasses" | "earrings", names: string[], order = names.map((_, i) => i)): Tile[] => order.map((i) => ({ name: names[i]!, on: (L) => (L[k] ?? 0) === i, to: { [k]: i } }));
+const list = (k: "build" | "hair" | "beard" | "brows" | "nose" | "lips" | "glasses" | "earrings", names: string[], order = names.map((_, i) => i)): Tile[] => order.map((i) => ({ name: names[i]!, on: (L) => (L[k] ?? 0) === i, to: { [k]: i } }));
 /** dyes for one piece: its own colour first */
 const dyes = (k: "top" | "legs" | "shoeRgb" | "hatRgb" | "neckRgb"): Group => ({ title: "Colour", colours: [{ name: "Its own colour", rgb: null }, ...DYES], on: (L, i) => (i ? same(L[k], DYES[i - 1]!.rgb) : !L[k]), pick: (i) => ({ [k]: i ? DYES[i - 1]!.rgb : undefined }) });
 const hairColour: Group = { title: "Hair colour", colours: HAIR_COLOURS, on: (L, i) => L.hairColour === i, pick: (i) => ({ hairColour: i }) };
+const beardColour: Group = { title: "Facial hair colour", colours: [{ name: "Same as the hair", rgb: null }, ...HAIR_COLOURS], on: (L, i) => (i ? L.beardColour === i - 1 : L.beardColour === undefined), pick: (i) => ({ beardColour: i ? i - 1 : undefined }) };
 /** light to dark */
 const skinOrder = SKINS.map((_, i) => i).sort((a, b) => SKINS[b]!.rgb.reduce((x, y) => x + y) - SKINS[a]!.rgb.reduce((x, y) => x + y));
 /** a whole outfit replaces every piece worn before */
 const outfit = (i: number): Partial<Look> => ({ kit: i, hat: OUTFITS[i]!.hat !== "none", topKind: undefined, top: undefined, legKind: undefined, legs: undefined, shoe: undefined, shoeRgb: undefined, hatKind: undefined, hatRgb: undefined, neck: undefined, neckRgb: undefined });
+/** a height as people say it: feet and inches, and centimetres */
+const sayHeight = (h: number) => { const cm = Math.round(h * HEIGHTS.cm), inch = Math.round(cm / 2.54); return `${Math.floor(inch / 12)}′${inch % 12}″ · ${cm} cm`; };
+/** how far from the usual place, in cm */
+const sayShift = (v: number) => (v ? `${v > 0 ? "+" : "−"}${Math.abs(v)} cm` : "Usual");
 const ownPieces = (L: Look) => !!(L.topKind || L.legKind || L.shoe || L.top || L.legs);
 const TABS: Tab[] = [
-  { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
-  { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i) })) }] },
+  { id: "body", label: "🙂 You", view: "body", groups: [{ title: "Body type", shot: FULL, tiles: list("build", BUILDS.map((b) => b.name), BUILD_ORDER) }, { title: "Height", slider: { ends: ["Short", "Tall"], min: HEIGHTS.min * 100, max: HEIGHTS.max * 100, at: (L) => heightOf(L) * 100, to: (v) => ({ height: v / 100 }), say: (v) => sayHeight(v / 100) } },
+    { title: "Neck length", slider: { ends: ["Short", "Long"], ...HEAD_UP, at: headUpOf, to: (v) => ({ headUp: v }), say: sayShift, face: true } },
+    { title: "Head position", slider: { ends: ["Back", "Forward"], ...HEAD_FWD, at: headFwdOf, to: (v) => ({ headFwd: v }), say: sayShift, face: true } }, { title: "Skin", colours: skinOrder.map((i) => SKINS[i]!), on: (L, i) => L.skin === skinOrder[i], pick: (i) => ({ skin: skinOrder[i]! }) }] },
+  { id: "outfit", label: "🧺 Outfits", view: "body", groups: [{ title: "Whole outfits", shot: FULL, tiles: OUTFITS.map((o, i) => ({ name: o.name, on: (L) => kitOf(L) === i && !ownPieces(L), to: outfit(i), isle: o.isle, needs: o.isle ? [o.hat, o.top, o.legs] : undefined })) }] },
   { id: "hair", label: "💇 Hair", view: "face", bare: true, groups: [hairColour, { title: "Style", shot: HEAD, tiles: list("hair", HAIRS, HAIR_ORDER) }] },
-  { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.56, d: 0.95 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, hairColour] },
+  { id: "beard", label: "🧔 Facial hair", view: "face", groups: [{ title: "Style", shot: { ...FACE, y: 1.61, d: 0.97 }, tiles: list("beard", BEARDS, BEARD_ORDER) }, beardColour] },
   { id: "face", label: "👁️ Face", view: "face", groups: [
+    { title: "Face shape", shot: { ...FACE, d: 0.95, yaw: 0.3 }, plain: true, tiles: FACE_ORDER.map((i) => ({ name: FACES[i]!, on: (L) => faceOf(L) === i, to: { face: i } })) },
     { title: "Eyes", colours: EYES, on: (L, i) => L.eyes === i, pick: (i) => ({ eyes: i }) },
     { title: "Lashes and cheeks", shot: FACE, tiles: [
       { name: "Lashes", on: (L) => L.lashes ?? L.sex === "f", to: { lashes: true } }, { name: "No lashes", on: (L) => !(L.lashes ?? L.sex === "f"), to: { lashes: false } },
       { name: "Rosy", on: (L) => L.blush, to: { blush: true } }, { name: "Not rosy", on: (L) => !L.blush, to: { blush: false } }] },
     { title: "Brows", shot: FACE, tiles: list("brows", BROWS, [4, 0, 1, 2, 3]) }, { title: "Nose", shot: { ...FACE, yaw: 0.75 }, tiles: list("nose", NOSES) }, { title: "Lips", shot: FACE, tiles: list("lips", LIPS.map((l) => l.name)) }] },
-  { id: "hat", label: "👒 Hats", view: "face", groups: [dyes("hatRgb"), { title: "Hat", shot: { y: 1.6, d: 1.5, yaw: 0.45 }, tiles: HATS.map((h) => ({ name: h.name, on: (L) => wearOf(L).hat === h.kind, to: h.kind === "none" ? { hat: false } : { hat: true, hatKind: h.kind, hatRgb: undefined } })) }] },
-  { id: "top", label: "👕 Tops", view: "body", groups: [dyes("top"), { title: "Top", shot: CHEST, tiles: TOPS.map((t) => ({ name: t.name, on: (L) => wearOf(L).top.kind === t.kind, to: { topKind: t.kind, top: undefined } })) }] },
-  { id: "legs", label: "👖 Bottoms", view: "body", groups: [dyes("legs"), { title: "Trousers and skirts", shot: LEGS_AT, tiles: LEGS.map((t) => ({ name: t.name, on: (L) => wearOf(L).legs.kind === t.kind, to: { legKind: t.kind, legs: undefined } })) }] },
+  { id: "hat", label: "👒 Hats", view: "face", groups: [dyes("hatRgb"), { title: "Hat", shot: { y: 1.65, d: 1.5, yaw: 0.45 }, tiles: HATS.map((h) => ({ name: h.name, on: (L) => wearOf(L).hat === h.kind, to: h.kind === "none" ? { hat: false } : { hat: true, hatKind: h.kind, hatRgb: undefined }, isle: h.isle, needs: [h.kind] })) }] },
+  { id: "top", label: "👕 Tops", view: "body", groups: [dyes("top"), { title: "Top", shot: CHEST, tiles: TOPS.map((t) => ({ name: t.name, on: (L) => wearOf(L).top.kind === t.kind, to: { topKind: t.kind, top: undefined }, isle: t.isle, needs: [t.kind] })) }] },
+  { id: "legs", label: "👖 Bottoms", view: "body", groups: [dyes("legs"), { title: "Trousers and skirts", shot: LEGS_AT, tiles: LEGS.map((t) => ({ name: t.name, on: (L) => wearOf(L).legs.kind === t.kind, to: { legKind: t.kind, legs: undefined }, isle: t.isle, needs: [t.kind] })) }] },
   { id: "shoes", label: "🥾 Shoes", view: "body", groups: [dyes("shoeRgb"), { title: "Shoes", shot: FEET, tiles: SHOES.map((t) => ({ name: t.name, on: (L) => wearOf(L).shoes.kind === t.kind, to: { shoe: t.kind, shoeRgb: undefined } })) }] },
   { id: "extras", label: "👓 Extras", view: "face", groups: [
     { title: "Glasses", shot: FACE, tiles: list("glasses", GLASSES) }, { title: "Earrings", shot: SIDE, tiles: list("earrings", EARRINGS) },
-    { title: "Round the neck", shot: { ...CHEST, y: 1.38, d: 1.3 }, tiles: NECKS.map((t) => ({ name: t.name, on: (L) => wearOf(L).neck === t.kind, to: { neck: t.kind, neckRgb: undefined } })) }, { ...dyes("neckRgb"), title: "Neckwear colour" }] },
+    { title: "Round the neck", shot: { ...CHEST, y: 1.41, d: 1.3 }, tiles: NECKS.map((t) => ({ name: t.name, on: (L) => wearOf(L).neck === t.kind, to: { neck: t.kind, neckRgb: undefined } })) }, { ...dyes("neckRgb"), title: "Neckwear colour" }] },
 ];
 
 /** open the creator; resolves with the saved look (first: there is no way out but saving) */
@@ -163,11 +182,25 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
       }
       for (const g of tab.groups) {
         const h = document.createElement("div"); h.className = "sec"; h.textContent = g.title; opts.appendChild(h);
-        const box = document.createElement("div"); box.className = "tiles" in g ? "grid" : g.colours.length > 10 ? "sw long" : "sw"; opts.appendChild(box);
+        if ("slider" in g) {
+          const S = g.slider, b = document.createElement("div"); b.className = "tall";
+          b.innerHTML = `<span>${S.ends[0]}</span><input type="range" min="${S.min}" max="${S.max}" step="1" aria-label="${g.title}"><span>${S.ends[1]}</span><output></output>`;
+          const at = b.querySelector("input")!, says = b.querySelector("output")!;
+          at.addEventListener("input", () => { if (S.face && view !== "face") setView("face"); choose(S.to(Number(at.value))); });
+          marks.push(() => { const v = Math.round(S.at(L)); at.value = String(v); says.textContent = S.say(v); at.setAttribute("aria-valuetext", says.textContent); });
+          opts.appendChild(b); continue;
+        }
+        const box = document.createElement("div"); box.className = "tiles" in g ? (g.title === "Body type" ? "grid five" : "grid") : g.colours.length > 10 ? "sw long" : "sw"; opts.appendChild(box);
         if ("tiles" in g) for (const t of g.tiles) {
           const b = document.createElement("button"), c = document.createElement("canvas"), n = document.createElement("span"); b.className = "tile"; c.width = c.height = PIC; n.textContent = t.name; b.append(c, n); box.appendChild(b);
-          b.addEventListener("click", () => choose(t.to));
-          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to }), g.shot); });
+          const locked = !!t.isle && !(t.needs ?? []).every(hasGarment);
+          if (locked) { b.classList.add("locked"); n.textContent = SOLD[t.isle!]!.startsWith(t.name) ? `🔒 ${t.name}` : `${t.name} · 🔒 ${SOLD[t.isle!]}`; }
+          b.addEventListener("click", () => {
+            if (!locked) { choose(t.to); return; }
+            const p = opts.querySelector<HTMLElement>(".sold") ?? opts.insertBefore(Object.assign(document.createElement("p"), { className: "note sold" }), opts.firstChild);
+            p.textContent = t.needs!.length > 1 ? `🔒 ${t.name}'s hat, top and bottoms are sold only at the market in ${SOLD[t.isle!]}.` : `🔒 The ${t.name.toLowerCase()} is sold only at the market in ${SOLD[t.isle!]}.`; opts.scrollTop = 0;
+          });
+          marks.push(() => { const on = t.on(L); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); pics.want(c, shown({ ...L, ...t.to, height: 1, headUp: 0, ...(g.plain ? { beard: 0 } : {}) }), g.shot); });
         } else g.colours.forEach((c, i) => {
           const b = document.createElement("button"); b.title = c.name; b.setAttribute("aria-label", c.name); if (c.rgb) b.style.background = rgbCss(c.rgb); else b.className = "own"; box.appendChild(b);
           b.addEventListener("click", () => choose(g.pick(i)));
@@ -189,17 +222,19 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
 // ───────────────────────── drawing ─────────────────────────
 const VS = `#version 300 es
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aC;
-uniform mat4 uVP; out vec3 vW; out vec3 vC;
-void main(){ vW = aP; vC = aC.rgb; gl_Position = uVP * vec4(aP, 1.0); }`;
+uniform mat4 uVP; out vec3 vW; out vec3 vC; out vec4 vN;
+${SOFT_GLSL}
+void main(){ vW = aP; vC = aC.rgb; vec3 n; vN.w = softNormal(aC.a - 40.0, n) ? 1.0 : 0.0; vN.xyz = n; gl_Position = uVP * vec4(aP, 1.0); }`;
 const FS = `#version 300 es
-precision highp float; in vec3 vW; in vec3 vC; out vec4 o;
+precision highp float; in vec3 vW; in vec3 vC; in vec4 vN; out vec4 o;
 uniform vec3 uEye;
 void main(){
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   vec3 L = normalize(vec3(-0.5, 0.75, 0.65)), V = normalize(uEye - vW);
   if (dot(n, V) < 0.0) n = -n;
+  if (vN.w > 0.5) n = normalize(vN.xyz);
   float d = dot(n, L), wrap = clamp((d + 0.35) / 1.35, 0.0, 1.0);
-  vec3 shade = mix(vec3(0.62, 0.58, 0.78), vec3(1.07, 1.0, 0.9), wrap);
+  vec3 shade = mix(vec3(0.68, 0.61, 0.74), vec3(1.07, 1.01, 0.93), smoothstep(0.0, 1.0, wrap));
   float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.25;
   vec3 c = vC * shade + rim * vec3(1.0, 0.93, 0.8);
   o = vec4(pow(c, vec3(0.95)), 1.0);

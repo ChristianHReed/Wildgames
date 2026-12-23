@@ -12,9 +12,10 @@
  */
 import { setting } from "./setting";
 import type { World } from "../farm/world";
-import { crate, barrel, jar, crateFill, BOX_SIZE, type BoxKind } from "./props";
+import { crate, barrel, jar, shelves, SHELF_CRATES, crateFill, BOX_SIZE, type BoxKind } from "./props";
 import { put } from "./models";
 import { dishOf } from "./cook";
+import { isParcel } from "./parcels";
 
 const SAVE = `${setting.save}island-stores-1`;
 
@@ -44,20 +45,38 @@ export function spotsAround(at: At, list: readonly { kind: BoxKind; x: number; z
 /** what each kind is called and holds, and how much */
 export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; takes: string[] }> = {
   crate: { name: "Crate", icon: "📦", cap: 24, takes: ["Tomato", "Onion", "Basil", "Olives", "Wheat", "Flour", "Bread", "Pizza", "Dried fish", "Sun-dried tomatoes", "Dried herbs",
-    "Tomato seeds", "Onion sets", "Basil seeds", "Wheat seed", "Salt", "Compost", "Jar of sardines", "Jar of tuna", "Passata", "Pickled onions"] },
+    "Tomato seeds", "Onion sets", "Basil seeds", "Wheat seed", "Salt", "Compost", "Jar of sardines", "Jar of tuna", "Passata", "Pickled onions",
+    "Apple", "Cherries", "Peach", "Orange", "Lemon", "Coconut", "Blueberries",
+    "Fish stew", "Grilled fish", "Fried fish", "Seafood stew", "Grilled octopus", "Fried squid", "Boiled crab", "Spoiled food", "Flowers", "Egg", "Milk", "Wool", "Goat's cheese", "Omelette", "Grapes", "Wine"] },
   barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish", "Salt"] },
   jar: { name: "Oil jar", icon: "🏺", cap: 6, takes: ["Olive oil"] },
+  store: { name: "Store", icon: "🧺", cap: 120, takes: [] }, // (anything: see `takes`; it grows with your home: Stores.storeCap)
 };
-/** does a kind of box take a thing: what it lists, and any dish of your own in a crate (game/cook.ts) */
-export const takes = (kind: BoxKind, k: string) => HOLDS[kind].takes.includes(k) || (kind === "crate" && !!dishOf(k));
+/** the home store's id (there is one, the same for everyone in the household) */
+export const STORE_ID = 0;
+/** does a kind of box take a thing: what it lists, and in a crate any dish of your own (game/cook.ts) and what a delivery job sends (game/parcels.ts); the store takes anything */
+export const takes = (kind: BoxKind, k: string) => kind === "store" || HOLDS[kind].takes.includes(k) || (kind === "crate" && (!!dishOf(k) || isParcel(k)));
 export const count = (b: Box) => Object.values(b.items).reduce((a, n) => a + n, 0);
 
-const MODEL: Record<BoxKind, number[]> = { crate: crate(), barrel: barrel(), jar: jar() };
+const MODEL: Record<BoxKind, number[]> = { crate: crate(), barrel: barrel(), jar: jar(), store: shelves() };
 
 /** where the character's arms hold each kind (character space: hands at ±x, height y, forward z), and the box's foot */
 export function carryPose(kind: BoxKind) {
   const s = BOX_SIZE[kind], foot = kind === "barrel" ? 0.62 : kind === "jar" ? 0.7 : 0.82, fwd = 0.2 + s.hd;
   return { foot, fwd, hands: { x: s.hw + 0.01, y: foot + Math.min(0.3, s.h * 0.5), z: -fwd } };
+}
+
+/** a store box this far down has no shelves to draw */
+const UNSEEN = -100;
+/** what the crates on the store's shelves show: the stock poured into them one after another */
+function shelfFill(items: Record<string, number>, cap: number) {
+  const each = cap / SHELF_CRATES.length, out: number[] = [], left = Object.entries(items).map(([k, n]) => [k, n] as [string, number]);
+  for (const [x, y, z] of SHELF_CRATES) {
+    const here: Record<string, number> = {}; let room = each;
+    while (room > 0 && left.length) { const l = left[0]!, n = Math.min(room, l[1]); here[l[0]] = n; room -= n; if ((l[1] -= n) <= 0) left.shift(); }
+    const t = crateFill(here, each); for (let i = 0; i < t.length; i += 6) out.push(t[i]! + x, t[i + 1]! + y, t[i + 2]! + z, t[i + 3]!, t[i + 4]!, t[i + 5]!);
+  }
+  return out;
 }
 
 export class Stores {
@@ -86,6 +105,29 @@ export class Stores {
     }
   }
 
+  /**
+   * Boxes lying outside a section of an island (a save from when the largest island was one place): the full ones
+   * are stood by the spawn, where you can reach them, the empty ones let go.
+   */
+  gather(w: { x0: number; z0: number; x1: number; z1: number }, to: { x: number; z: number }, ground: (x: number, z: number) => number) {
+    const out = this.boxes.filter((b) => b.x < w.x0 - 1 || b.x > w.x1 + 1 || b.z < w.z0 - 1 || b.z > w.z1 + 1);
+    if (!out.length) return;
+    this.boxes = this.boxes.filter((b) => !out.includes(b));
+    out.filter((b) => count(b) > 0).forEach((b, i) => { b.x = to.x + 1.6 + Math.floor(i / 6) * 1.1; b.z = to.z - 2.5 + (i % 6) * 1.0; b.y = ground(b.x, b.z); b.yaw = 0; this.boxes.push(b); });
+    this.dirty = true;
+  }
+
+  // ── the home store: the shelves in the shed (game/estate.ts), a box that stays put ──
+  storeCap = HOLDS.store.cap;
+  get home() { return this.boxes.find((b) => b.id === STORE_ID) ?? null; }
+  /** there is a store holding `cap`: its shelves at `at`, or none to be seen (a cellar without a shed: null) */
+  keepHome(cap: number, at: At | null) {
+    this.storeCap = cap;
+    const to = at ?? { x: -1000, y: UNSEEN, z: 0, yaw: 0 }, b = this.home;
+    if (!b) { this.boxes.push({ id: STORE_ID, kind: "store", items: {}, ...to }); this.dirty = true; return; }
+    if (b.x !== to.x || b.y !== to.y || b.z !== to.z || b.yaw !== to.yaw) { Object.assign(b, to); this.dirty = true; }
+  }
+
   // ── where things are ──
   private top(b: Box) { return b.y + BOX_SIZE[b.kind].h; }
   /** does (x, z) stand on box b's top */
@@ -112,7 +154,7 @@ export class Stores {
   near(x: number, y: number, z: number, reach = 1.4) {
     let best: Box | null = null, bd = reach;
     for (const b of this.boxes) {
-      if (b === this.carried || b.y > y + 1.8 || this.top(b) < y - 0.6) continue;
+      if (b === this.carried || b.kind === "store" || b.y > y + 1.8 || this.top(b) < y - 0.6) continue;
       const d = Math.hypot(b.x - x, b.z - z) - BOX_SIZE[b.kind].hw - (b.y - y) * 0.05;
       if (d < bd) { bd = d; best = b; }
     }
@@ -123,7 +165,7 @@ export class Stores {
   under(eye: number[], d: number[]) {
     let best: Box | null = null, bt = 5;
     for (const b of this.boxes) {
-      if (b === this.carried) continue;
+      if (b === this.carried || b.kind === "store") continue;
       const s = BOX_SIZE[b.kind], c = Math.cos(b.yaw), sn = Math.sin(b.yaw);
       // the ray in the box's own space, against its bounding box
       const ox = eye[0]! - b.x, oz = eye[2]! - b.z, o = [ox * c - oz * sn, eye[1]! - b.y, ox * sn + oz * c], v = [d[0]! * c - d[2]! * sn, d[1]!, d[0]! * sn + d[2]! * c];
@@ -142,7 +184,7 @@ export class Stores {
   // ── carrying ──
   /** lift a box (not one with another on top) */
   lift(b: Box) {
-    if (this.carried || this.onTop(b).length) return false;
+    if (this.carried || b.kind === "store" || this.onTop(b).length) return false;
     this.carried = b; this.dirty = true;
     return true;
   }
@@ -174,7 +216,8 @@ export class Stores {
   /** something inside changed by itself (food went off): redraw and keep it */
   touch() { this.dirty = true; }
   // ── what is inside ──
-  room(b: Box) { return HOLDS[b.kind].cap - count(b); }
+  cap(b: Box) { return b.kind === "store" ? this.storeCap : HOLDS[b.kind].cap; }
+  room(b: Box) { return this.cap(b) - count(b); }
   /** move up to n of k from the bag into the box; returns how many went in */
   store(b: Box, bag: Record<string, number>, k: string, n = Infinity) {
     if (!takes(b.kind, k)) return 0;
@@ -195,11 +238,12 @@ export class Stores {
 
   // ── drawing ──
   private draw(b: Box, x: number, y: number, z: number, yaw: number, out: number[]) {
+    if (y <= UNSEEN) return;
     put(MODEL[b.kind], x, y, z, yaw, out);
-    if (b.kind !== "crate") return;
-    const key = JSON.stringify(b.items);
+    if (b.kind !== "crate" && b.kind !== "store") return;
+    const key = JSON.stringify(b.items) + (b.kind === "store" ? this.storeCap : "");
     let f = this.fills.get(b.id);
-    if (!f || f.key !== key) { f = { key, tris: crateFill(b.items, HOLDS.crate.cap) }; this.fills.set(b.id, f); }
+    if (!f || f.key !== key) { f = { key, tris: b.kind === "store" ? shelfFill(b.items, this.storeCap) : crateFill(b.items, HOLDS.crate.cap) }; this.fills.set(b.id, f); }
     put(f.tris, x, y, z, yaw, out);
   }
   /** rebuild the still boxes' mesh if anything changed */
@@ -217,6 +261,8 @@ export class Stores {
     this.draw(b, x - s * p.fwd, y + p.foot, z - c * p.fwd, yaw, out);
   }
 
+  /** a kind of box with what is in it, feet on y = 0 (the preview of where it would go) */
+  model(b: Box) { const out: number[] = []; this.draw(b, 0, 0, 0, 0, out); const t: number[] = []; for (let i = 0; i < out.length; i += 7) t.push(...out.slice(i, i + 6)); return t; }
   /** a box in someone else's arms (a friend online), drawn where their character stands */
   heldMesh(out: number[], b: Box, x: number, y: number, z: number, yaw: number) {
     const p = carryPose(b.kind), s = Math.sin(yaw), c = Math.cos(yaw);
@@ -229,7 +275,8 @@ export class Stores {
     return this.add({ ...w, items: { ...w.items } });
   }
   // ── saving ──
-  save() { try { localStorage.setItem(this.key, JSON.stringify({ boxes: this.boxes, carried: this.carried?.id ?? null, placed: [...this.placed] })); } catch { /* private mode */ } }
+  /** (`aboard`: the one in your arms is on a boat with you, and kept with her cargo) */
+  save(aboard = false) { try { localStorage.setItem(this.key, JSON.stringify({ boxes: aboard ? this.boxes.filter((b) => b !== this.carried) : this.boxes, carried: aboard ? null : this.carried?.id ?? null, placed: [...this.placed] })); } catch { /* private mode */ } }
   /** "legacy": a save from before the scenes' crates and barrels were boxes (it has no list of placed spots) */
   private load(): false | true | "legacy" {
     try {

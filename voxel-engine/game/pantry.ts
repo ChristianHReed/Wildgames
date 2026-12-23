@@ -1,13 +1,14 @@
 /**
  * Food keeps, or it goes off. Fresh things (fish and the rest of the catch, ripe vegetables, cooked food) last a
- * while in your bag and then spoil one by one into Spoiled food (good only for the compost heap). What is put up
+ * while in your bag and then spoil one by one into Spoiled food (the compost heap by your garden turns it into compost). What is put up
  * keeps: jars, oil, salt, flour and grain, and anything dried on the drying rack.
  *
  * Where you keep it matters:
  *  - in your bag, food lasts its plain time (`KEEPS`, game seconds)
  *  - in a crate, produce and bread last 3× as long; in a barrel, the catch lasts 2× as long
  *  - a barrel with salt in it (1 salt for every 6 of the catch) keeps the catch for good: salting
- *  - crates and barrels in your cellar (bought at Vinara) last 4× longer again
+ *  - on the shelves of your home store (the shed), everything lasts 3× as long
+ *  - the store, and crates and barrels by your house, once you have a cellar (bought at Vinara) last 4× longer again
  *
  * How old a stack is, is kept per kind: adding n fresh ones to m that are a minutes old makes them a·m/(m+n) old,
  * so topping up freshens the stack. Moving things between your bag and a box takes their age along.
@@ -21,6 +22,7 @@ export const KEEPS: Record<string, number> = {
   Tomato: 900, Basil: 600, Onion: 2400, Olives: 1800,
   Bread: 1200, Pizza: 720, "Fish stew": 720, "Grilled fish": 540, "Fried fish": 540, "Seafood stew": 720,
   "Grilled octopus": 540, "Fried squid": 540, "Boiled crab": 540,
+  Egg: 3600, Milk: 900, Omelette: 720, Grapes: 1800,
   Apple: 3600, Cherries: 1200, Peach: 1500, Orange: 3600, Lemon: 4800, Coconut: 7200, Blueberries: 900,
 };
 /** ... and any dish you made up keeps as long as a stew */
@@ -32,7 +34,7 @@ const EACH = 20;
 /** how fast things age in a box (0: not at all) */
 export function boxRate(kind: string, items: Record<string, number>, k: string, cellar: boolean) {
   let r = 1;
-  if (kind === "crate") r = 1 / 3;
+  if (kind === "crate" || kind === "store") r = 1 / 3;
   else if (kind === "barrel") {
     const catchN = SEAFOOD.reduce((a, s) => a + (items[s] ?? 0), 0);
     if (SEAFOOD.includes(k) && (items.Salt ?? 0) * 6 >= catchN) return 0;

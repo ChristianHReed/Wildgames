@@ -10,17 +10,28 @@
  * roll (+ swings a hanging limb toward +x). Arms and legs can also reach for a point instead (two-bone IK): oar
  * handles, a tiller, handlebars, pedals, a fishing rod's grip.
  *
+ * Moving: feet.ts says where each foot is (down on the ground where it was put, or stepping to the next place), and
+ * the legs reach for them. The foot turns at the ankle and bends at the toes (`bendFoot`: the shin's mesh is bent, not
+ * cut). The body leans into speeding up, slowing down and turning, and sinks at the knees when it lands (`spring`).
+ *
  * Actions (`AvatarState.act`): stand, walk/run, air (jumping, falling), swim (breaststroke; treading water when
  * still), row (sitting, pushing the oars facing the bow, the Mediterranean way), helm (sitting, a hand on the
  * tiller and one on the sheet), fish (rod in hand, standing or sitting), cook (stir the pot, turn the hand mill,
  * tend the oven), push (leaning on the boat's stern), ride (bike). A tool swing (axe, pick, scythe, sword, place,
- * bow) plays on the arms over whatever the legs do. The pose eases toward each frame's target, so actions blend.
+ * bow) plays on the arms over whatever the legs do, and so do the emotes (emotes.ts: wave, clap, bow, sit down...). The
+ * pose eases toward each frame's target, so actions blend.
+ *
+ * Height: everybody is posed at the usual height, then drawn bigger or smaller about the feet (`tall`). What they
+ * reach for in the world (seats, oars, a tiller, a pot) is measured in their own size first, so hands still land on it.
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
-import { COZY } from "./style";
+import { COZY, NECK, SHOULDER } from "./style";
 import { seated } from "./clothes";
-import { buildParts, bodyOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
+import { softAlpha, softNormals, writeSoft } from "./soft";
+import { ANKLE, BALL, Feet, HEEL, type Foot } from "./feet";
+import { shownEmote, type Emote, type EmoteId } from "./emotes";
+import { buildParts, bodyOf, heightOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
 
 type V3 = [number, number, number];
 type RGB = readonly [number, number, number];
@@ -39,6 +50,10 @@ export type AvatarState = {
   cam?: { far: number; up: number };
   /** ground (or swimming) speed in m/s, running, vertical speed, the camera's pitch (the head follows it) */
   speed?: number; run?: boolean; vy?: number; look?: number;
+  /** how far to the side the camera looks from the way the body faces (+ left): the head turns that way */
+  lookYaw?: number;
+  /** how far a moving deck carried the character this frame (world x and z, and a turn): not steps of its own */
+  drift?: [number, number, number];
   /** sitting: the seat's height in the character's space (rowing, sailing, fishing from a boat, on a bench) */
   seatY?: number;
   /** rowing: the oarlocks (character space, the right one; the left is its mirror), the stroke (0..1 a cycle) and
@@ -63,6 +78,8 @@ export type AvatarState = {
   /** reading a chart: held up in both hands (sitting or standing), or leaning on a chart table with both hands on it;
    * `t` is how long it has been out (it is taken out and lifted over the first half second) */
   map?: { lean: boolean; t: number };
+  /** a gesture the player chose (emotes.ts) and how many seconds in it is, played over the act where it can be */
+  emote?: { id: EmoteId; t: number };
 };
 /** a navy knitted fisherman's jumper (cold), or yellow oilskins and a sou'wester (rain: worn over the jumper) */
 export type Outfit = Weather;
@@ -95,10 +112,10 @@ type Part = PartName;
 const PARTS: { n: Part; p: number; at: V3 }[] = [
   { n: "hips", p: -1, at: [0, 0, 0] },
   { n: "chest", p: 0, at: [0, 0.05, 0] },
-  { n: "head", p: 1, at: [0, 0.46, -0.035] },
-  { n: "armR", p: 1, at: [0.225, 0.38, 0.01] },
+  { n: "head", p: 1, at: [0, NECK, -0.035] },
+  { n: "armR", p: 1, at: [0.225, SHOULDER, 0.01] },
   { n: "foreR", p: 3, at: [0, -0.29, 0] },
-  { n: "armL", p: 1, at: [-0.225, 0.38, 0.01] },
+  { n: "armL", p: 1, at: [-0.225, SHOULDER, 0.01] },
   { n: "foreL", p: 5, at: [0, -0.29, 0] },
   { n: "thighR", p: 0, at: [0.1, -0.05, 0] },
   { n: "shinR", p: 7, at: [0, -0.42, 0] },
@@ -113,10 +130,15 @@ const IX = Object.fromEntries(PARTS.map((p, i) => [p.n, i])) as Record<Part, num
 const ARM = 0.29, FORE = 0.285, THIGH = 0.42, SHIN = 0.445; // (the shin to the ball of the foot, for pedals)
 /** how high that point of the shin sits when standing straight (hips 0.95, hip joints 0.90) */
 const FOOT_Y = 0.95 - 0.05 - THIGH - SHIN;
+/** the knee to the ankle; the toes' joint in the shin's space */
+const TO_ANKLE = 0.41, TOE: V3 = [0, -0.47, -0.105];
+/** a leg reaching with its foot: the ankle's place, the way the foot is turned, how far the toes bend up */
+type Step = { at: V3; m: M3; toe: number };
 /** the grip in a forearm's space, and the tool frame there (tool x, y, z as forearm-space axes; the tool models
  * are mirrored in x first, see `held`) */
 const GRIP: V3 = [0, -0.285, 0], TX: V3 = [-1, 0, 0], TY: V3 = [0, 0, -1], TZ: V3 = [0, -1, 0];
 
+let COUNT = 0;
 let PROPS: { oar: number[]; spoon: Float32Array } | null = null;
 
 // ───────────────────────── maths ─────────────────────────
@@ -150,7 +172,10 @@ function curve(t: number, rest: number, wind: number, through: number) {
 }
 
 /** a pose: where the hips are and how they turn, each joint's (pitch, yaw, roll), and points the hands and feet reach for */
-type Pose = { root: V3; rootR: V3; r: V3[]; ik: { armR?: V3; armL?: V3; legR?: V3; legL?: V3 }; ride?: number };
+type Pose = { root: V3; rootR: V3; r: V3[]; ik: { armR?: V3; armL?: V3; legR?: V3; legL?: V3 }; ride?: number;
+  /** right and left foot, where the feet are placed (instead of `ik.legR`, `ik.legL`) */
+  feet?: [Step, Step] };
+type Limb = "armR" | "armL" | "legR" | "legL";
 const restPose = (): Pose => ({ root: [0, 0.95, 0], rootR: [0, 0, 0], r: PARTS.map(() => [0, 0, 0] as V3), ik: {} });
 
 export class Character {
@@ -161,14 +186,35 @@ export class Character {
   private pose = restPose();
   private R: M3[] = PARTS.map(() => I3());
   private P: V3[] = PARTS.map(() => [0, 0, 0] as V3);
-  private walkPh = 0; private stride = 1.4; private gait = 0; private swimPh = 0; private time = 0;
+  private swimPh = 0; private time = 0;
+  /**
+   * The height, as drawn, of what a foot would stand on at a point of the world, near the height y (mover.ts
+   * `groundAt`); null: nothing there. With none set the ground is flat.
+   */
+  ground: ((x: number, y: number, z: number) => number | null) | null = null;
+  private feet = new Feet();
+  /** how many times a foot has been set down on the move (the footsteps' sound) */
+  get falls() { return this.feet.falls; }
+  /** where the body was last frame; how high it is drawn over where the walker stands (on uneven ground: between the feet) */
+  private was: { x: number; y: number; z: number; yaw: number; act: AvatarAct; vy: number } | null = null; private base = 0; private hipY = 0.94;
+  /** eased: how it moves over the ground (its own space, m/s), speeding up, turning; how far the knees give (and how fast) */
+  private vx = 0; private vz = 0; private ax = 0; private az = 0; private spin = 0; private give = 0; private giveV = 0;
+  private headYaw = 0;
+  /** how much each limb reaches for its point, rather than hanging from its joints (eased), and that point */
+  private hold: Record<Limb, number> = { armR: 0, armL: 0, legR: 0, legL: 0 }; private last: Partial<Record<Limb, V3>> = {};
   private buf = new Float32Array(0);
 
   /** how this character looks, its body's measurements, and where its joints sit (the shoulders follow the body) */
   look: Look; body: Body;
+  /** how tall, as a share of the usual height */
+  tall = 1;
+  /** how much further out the front is than the burly old fisherman's (m): hands held at the belly go round it */
+  private girth = 0;
   private ats: V3[] = PARTS.map((p) => [...p.at] as V3);
   private models: Float32Array[] = [];
   private wkey = "-";
+  /** (a number of its own, so a crew does not breathe and sway as one) */
+  private seed = (COUNT++ * 2.4) % 6.28;
   private follow: (() => void) | null = null;
 
   /** with no look, the character wears the player's look and changes when the player saves a new one */
@@ -181,8 +227,11 @@ export class Character {
   /** wear another look (the parts are built, or taken from the cache, the next frame) */
   setLook(l: Look) {
     this.look = { ...l }; this.body = bodyOf(this.look); this.wkey = "-";
-    const sx = this.body.shoulder;
-    this.ats[IX.armR] = [sx, 0.38, 0.01]; this.ats[IX.armL] = [-sx, 0.38, 0.01];
+    const B = this.body, sx = B.shoulder, hx = B.legX;
+    this.tall = heightOf(this.look); this.girth = Math.max(0, B.depth + B.bulge + B.belly[0] - 0.205);
+    this.ats[IX.thighR] = [hx, -0.05, 0]; this.ats[IX.thighL] = [-hx, -0.05, 0];
+    this.ats[IX.head] = [0, B.headY, B.headZ];
+    this.ats[IX.armR] = [sx, SHOULDER, 0.01]; this.ats[IX.armL] = [-sx, SHOULDER, 0.01];
   }
   /** stop following the player's look */
   dispose() { this.follow?.(); this.follow = null; }
@@ -193,15 +242,23 @@ export class Character {
   }
 
   /** pose the character for this frame and remake its mesh */
-  update(s: AvatarState, dt: number) {
+  update(st: AvatarState, dt: number) {
+    const s = this.sized(st);
     this.time += dt;
+    this.motion(s, dt);
     const want = this.target(s, dt);
     // ease toward the target (fast enough to keep up with a swing, slow enough to blend one action into the next)
     const k = 1 - Math.exp(-dt * (s.tool && s.tool.t > 0 ? 40 : 14)), p = this.pose;
     for (let a = 0; a < 3; a++) { p.root[a] = lerp(p.root[a]!, want.root[a]!, k); p.rootR[a] = lerp(p.rootR[a]!, want.rootR[a]!, k); }
     if (want.ride) p.root[1] = lerp(p.root[1], want.root[1], Math.max(k, want.ride)); // the hips ride the planted legs, unlagged
+    this.base = want.feet ? this.base : this.base * Math.exp(-dt * 14);
     for (let i = 0; i < PARTS.length; i++) for (let a = 0; a < 3; a++) p.r[i]![a] = lerp(p.r[i]![a]!, want.r[i]![a]!, k);
-    p.ik = want.ik;
+    p.ik = want.ik; p.feet = want.feet;
+    const hk = 1 - Math.exp(-dt * 20);
+    for (const l of ["armR", "armL", "legR", "legL"] as const) {
+      const on = l[0] === "l" && p.feet ? p.feet[l === "legR" ? 0 : 1].at : l === "armR" && this.bowOn ? p.ik.armR ?? this.last.armR ?? [0.1, 1.3, -0.3] : p.ik[l];
+      if (on) this.last[l] = on; this.hold[l] += ((on ? 1 : 0) - this.hold[l]) * hk; if (!on && this.hold[l] < 0.01) this.hold[l] = 0;
+    }
     this.solve();
     if (this.bowOn) { // the right hand draws the string back to the nock (which sits on the bow in the left hand)
       p.ik.armR = add(this.bowFrame().W([0, 0, -0.03 - this.bowDraw * 0.42]), [0.02, -0.01, 0]);
@@ -210,76 +267,142 @@ export class Character {
     const place = s.frame ?? placeAt(s.x, s.y, s.z, s.yaw);
     this.build(s, place);
   }
+  /** the state as someone this tall measures it: everything given in metres of the world, in their own size */
+  private sized(s: AvatarState): AvatarState {
+    const k = 1 / this.tall; if (k === 1) return s;
+    return {
+      ...s, speed: s.speed === undefined ? undefined : s.speed * k, seatY: s.seatY === undefined ? undefined : s.seatY * k,
+      oars: s.oars && { ...s.oars, lock: scl(s.oars.lock, k) }, tiller: s.tiller && scl(s.tiller, k),
+      cook: s.cook && { ...s.cook, d: s.cook.d * k }, carry: s.carry && { x: s.carry.x * k, y: s.carry.y * k, z: s.carry.z * k },
+    };
+  }
+
+  /** how the body moved since last frame (own space and size), eased; and landing from a jump or a fall */
+  private motion(s: AvatarState, dt: number) {
+    const w = this.was, k = 1 / this.tall, V = this.moved; this.was = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, act: s.act, vy: s.vy ?? 0 };
+    V.dx = V.dy = V.dz = V.turn = 0;
+    if (w && !s.frame && dt > 1e-4) {
+      const [ex, ez, et] = s.drift ?? [0, 0, 0]; let gx = (s.x - w.x - ex) * k, gz = (s.z - w.z - ez) * k;
+      const d = Math.hypot(gx, gz), most = ((s.speed ?? 0) * 1.6 + 0.4) * dt; // (carried or put somewhere: not walked)
+      if (d > 1.2 || Math.abs(s.y - w.y) > 0.7) { this.standing = false; this.base = 0; return; } // (put down somewhere else: the feet start afresh)
+      if (d > most) { gx *= most / d; gz *= most / d; }
+      const c = Math.cos(w.yaw), sn = Math.sin(w.yaw); let turn = s.yaw - w.yaw - et; turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
+      V.dx = gx * c - gz * sn; V.dz = gx * sn + gz * c; V.dy = (s.y - w.y) * k; V.turn = turn;
+      const vx = V.dx / dt, vz = V.dz / dt, e = 1 - Math.exp(-dt * 14), slow = 1 - Math.exp(-dt * 9), c2 = Math.cos(turn), s2 = Math.sin(turn);
+      [this.vx, this.vz] = [this.vx * c2 - this.vz * s2, this.vx * s2 + this.vz * c2]; // (the old speed, in the space as it is turned now)
+      const ox = this.vx, oz = this.vz; this.vx += (vx - ox) * e; this.vz += (vz - oz) * e;
+      this.ax += (clamp((this.vx - ox) / dt, -20, 20) - this.ax) * slow; this.az += (clamp((this.vz - oz) / dt, -20, 20) - this.az) * slow;
+      this.spin += (clamp(turn / dt, -6, 6) - this.spin) * slow;
+    } else { const e = Math.exp(-dt * 10); this.vx *= e; this.vz *= e; this.ax *= e; this.az *= e; this.spin *= e; }
+    if (w?.act === "air" && (s.act === "stand" || s.act === "walk")) this.giveV -= clamp(-w.vy, 0, 14) * 0.27; // landed: the knees take it
+    if (w && w.act !== "air" && s.act === "air" && (s.vy ?? 0) > 2) this.giveV += 0.9; // pushed off
+    for (let left = Math.min(dt, 0.1); left > 0; left -= 1 / 120) { const h = Math.min(left, 1 / 120); this.giveV += (-190 * this.give - 19 * this.giveV) * h; this.give = clamp(this.give + this.giveV * h, -0.3, 0.06); }
+  }
+  private moved = { dx: 0, dy: 0, dz: 0, turn: 0 };
+
+  /** the feet for this frame, and the hips over them */
+  private legs(s: AvatarState, p: Pose, dt: number, speed: number, run: number) {
+    const F = this.feet, B = this.body, k = this.tall, v = Math.hypot(this.vx, this.vz), g = this.ground;
+    if (!this.standing) F.reset(B.stance);
+    this.standing = true;
+    const c = Math.cos(s.yaw), sn = Math.sin(s.yaw);
+    F.step(dt, {
+      ...this.moved, speed, run, stance: B.stance, dirX: v > 0.2 ? this.vx / v : 0, dirZ: v > 0.2 ? this.vz / v : -1,
+      ground: g && !s.frame ? (x, z, y) => { const h = g(s.x + (x * c + z * sn) * k, s.y + y * k, s.z + (-x * sn + z * c) * k); return h === null ? null : (h - s.y) / k; } : null,
+    });
+    const [R, L] = F.f, m = F.going, jog = clamp((speed - 1.8) / 1.6, 0, 1), over = (R.y + L.y) / 2;
+    // on uneven ground the body is between its feet (on stairs it glides up, though the walker goes up a step at a time)
+    this.base -= this.moved.dy; this.base += (clamp(over, -0.5, 0.35) - this.base) * (1 - Math.exp(-dt * 22));
+    const base = this.base;
+    let low = Infinity;
+    const LEG = (THIGH + TO_ANKLE) * 0.992, step = (f: Foot): Step => {
+      const a = f.pitch, tilt = f.slope, m3 = rot(a + tilt, f.yaw, 0), piv: V3 = a > 0 ? [0, 0, HEEL] : [0, 0, -BALL];
+      // about the heel while the toes are up, about the ball of the foot while the heel is
+      const at = add([f.x, f.y + f.lift - base, f.z], add(mv(rot(tilt, f.yaw, 0), piv), mv(m3, [0, ANKLE, -piv[2]])));
+      low = Math.min(low, at[1] + 0.05 + Math.sqrt(Math.max(0.05, LEG * LEG - sq(at[2]) - sq(Math.abs(at[0]) - B.legX))) + (f.sw >= 0 && f.sw < 0.8 ? (0.8 - f.sw) * 0.6 : 0));
+      return { at, m: m3, toe: a < 0 ? -a * (f.sw < 0 ? 0.85 : 0.85 * Math.max(0, 1 - f.sw * 3)) : 0 };
+    };
+    p.feet = [step(R), step(L)];
+    // walking, the hips are high over the straight leg and low when the feet are apart; running, low mid-step and up in the flight
+    const u = F.ph, mid = F.duty / 2, bob = lerp(0.012, 0.042, jog) * (1 + 0.3 * run) * Math.cos(4 * Math.PI * (u - mid)) * (jog > 0.5 ? -1 : 1) * Math.abs(2 * jog - 1);
+    const want = Math.min(low, lerp(0.95, lerp(0.94, 0.905, jog) + bob, m) - 0.006 * B.stoop);
+    this.hipY += (want - this.hipY) * (1 - Math.exp(-dt * lerp(want < this.hipY ? 40 : 22, 15, jog * m)));
+    p.root = [0, this.hipY + this.give, 0]; p.ride = 1;
+    return { m, jog, u, mid };
+  }
+  /** the feet are being placed (last frame too) */
+  private standing = false;
 
   // ── the target pose for an action ──
   private target(s: AvatarState, dt: number): Pose {
     const p = restPose(), r = p.r, t = this.time, look = clamp(s.look ?? 0, -0.8, 0.8);
+    /** a height or a point fixed in the world, in this person's own size */
+    const k = 1 / this.tall, fix = (x: number, y: number, z: number): V3 => [x * k, y * k, z * k], g = this.girth;
     const set = (n: Part, x: number, y = 0, z = 0) => { r[IX[n]] = [x, y, z]; };
     const arms = (x: number, z: number, fore: number) => { set("armR", x, 0, z); set("armL", x, 0, -z); set("foreR", fore); set("foreL", fore); };
     const sit = (seat: number) => {
       p.root = [0, seat + 0.1, 0.06];
-      set("thighR", 1.45, 0, 0.1); set("thighL", 1.45, 0, -0.1); set("shinR", -1.35); set("shinL", -1.35);
+      const knee = -1.45 + Math.max(0.1, Math.acos(Math.min(1, 0.995 * k))); // (long legs stretch forward, so the feet stay on the floor)
+      set("thighR", 1.45, 0, 0.1); set("thighL", 1.45, 0, -0.1); set("shinR", knee); set("shinL", knee);
     };
-    const speed = s.speed ?? 0;
+    const speed = s.speed ?? 0, afoot = this.standing; this.standing = false; // (`legs` says so again)
     set("head", look * 0.6);
     switch (s.act) {
       case "stand": case "walk": case "push": {
-        // Feet are placed, not swung: each foot is down for a share of the stride (duty) and slides back under the
-        // body at exactly the ground speed, so it stays put on the ground; then it lifts and swings forward to the next
-        // footfall. The legs reach for those points (two-bone IK). Stride grows with speed and the duty shrinks, so a
-        // walk becomes a jog (feet briefly both off the ground) and a run. The hips ride on the planted leg: high over
-        // a straight leg mid-step, low when the feet are spread (walking); low mid-step and up in the flight (running).
-        // An old man's gait on top: short steps, a wide stance, a rolling sway from foot to foot, arms out round the
-        // belly, and a lumbering trot rather than a sprint.
-        const run = !!s.run && s.act === "walk";
-        this.gait = lerp(this.gait, clamp(speed / 0.6, 0, 1), 1 - Math.exp(-dt * 10)); // eased, so a stop settles the feet
-        const m = this.gait;
-        const wantD = clamp(0.45 + 0.52 * speed, 0.8, run ? 3.0 : 2.3);
-        if (speed > 0.05) this.stride = lerp(this.stride, wantD, 1 - Math.exp(-dt * 6));
-        const D = this.stride, jog = run ? 1 : clamp((speed - 1.8) / 1.6, 0, 1), duty = Math.min(lerp(0.62, 0.36, jog), (run ? 1.0 : 0.75) / D);
-        this.walkPh = (this.walkPh + (dt * speed) / D) % 1;
-        const u = this.walkPh, half = (duty * D) / 2, walky = 1 - jog;
-        const lift = (0.06 + 0.06 * clamp(speed / 4, 0, 1) + (run ? 0.12 : 0)) * m;
-        const L = (THIGH + SHIN) * 0.985, reach = (z: number) => FOOT_Y + 0.05 + Math.sqrt(Math.max(0, L * L - sq(Math.max(0, Math.abs(z) - (run ? 0.08 : 0.16)))));
-        let hy = 0.94;
-        const foot = (uu: number, x: number): V3 => {
-          if (uu < duty) { const z = lerp(-half, half, uu / duty) * m; hy = Math.min(hy, reach(z)); return [x, FOOT_Y, z]; }
-          const q = (uu - duty) / (1 - duty); // lifts early (toe-off), reaches forward, sets down gently
-          return [x, FOOT_Y + lift * Math.sin(Math.PI * Math.pow(q, 0.75)), lerp(half, -half, ease(q)) * m];
+        // An old man's gait: short steps, a wide stance, a rolling sway from foot to foot, arms out round the belly, and
+        // a lumbering trot rather than a sprint. A young one's is the same with less of the roll.
+        this.standing = afoot;
+        const run = s.act === "walk" && s.run ? clamp((speed - 4.4) / 1.8, 0, 1) : 0;
+        const { m, jog, u, mid } = this.legs(s, p, dt, s.act === "stand" ? Math.min(speed, 0.2) : speed, run), brisk = clamp(speed / 1.4, 0, 1);
+        const roll = 0.6 + 0.4 * this.body.stoop, sn = Math.cos(2 * Math.PI * u), side = Math.cos(2 * Math.PI * (u - mid)); // sn 1: the right foot lands; side 1: it carries the weight
+        // standing: breathing, and the weight going slowly from one leg to the other
+        const still = 1 - m, shift = still * Math.tanh(2.2 * Math.sin(t * 0.37 + this.seed)) * 0.028, breath = still * Math.sin(t * 1.5 + this.seed);
+        p.root[0] = side * lerp(0.035, 0.018, jog) * roll * m * brisk + shift; p.root[1] -= Math.abs(shift) * 0.25;
+        // leaning into it: forward speeding up, back pulling up, inward on a turn
+        const lean = clamp(this.az * 0.011, -0.13, 0.15) - 0.035 * jog * m - 0.05 * run, bank = clamp(this.spin * Math.min(speed, 6) * 0.011 - this.ax * 0.006, -0.2, 0.2);
+        p.rootR = [lean, 0, bank];
+        // the arms swing against the legs, a little behind them, the elbow closing as the hand comes forward
+        const back = Math.cos(2 * Math.PI * (u - 0.045)), amp = lerp(0.3 * brisk, lerp(0.5, 0.75, run), jog) * m, el = lerp(0.24, lerp(0.95, 1.35, run), jog * m);
+        const arm = (n: "R" | "L", f: number, o: number) => {
+          set(`arm${n}`, f * amp - 0.12 * jog * m, 0, o * (this.body.armOut + 0.04 * jog * m + 0.012 * breath)); set(`fore${n}`, el + 0.35 * f * amp + 0.02 * breath, -o * 0.25 * jog * m);
         };
-        const B = this.body; p.ik.legR = foot(u, B.stance); p.ik.legL = foot((u + 0.5) % 1, -B.stance);
-        const sn = Math.cos(2 * Math.PI * u), side = Math.cos(2 * Math.PI * (u - duty / 2)); // sn 1: right foot forward
-        const bob = walky * Math.min(0.94, hy) + (1 - walky) * (Math.min(0.92, reach(half * m)) - 0.03 * m + 0.035 * m * Math.cos(4 * Math.PI * (u - duty / 2) + Math.PI));
-        // (the FK angles roughly match the IK legs, so switching to a jump or a fall starts close to where the legs are)
-        const A = Math.asin(clamp(half / 0.87, 0, 0.95)) * m;
-        set("thighR", sn * A); set("thighL", -sn * A); set("shinR", -0.3 * m); set("shinL", -0.3 * m);
-        set("armR", -sn * (run ? 0.45 : 0.25) * m, 0, B.armOut); set("armL", sn * (run ? 0.45 : 0.25) * m, 0, -B.armOut); // (out round a belly, or close to the body)
-        set("foreR", 0.25 + (run ? 1.0 : 0.15) * m); set("foreL", 0.25 + (run ? 1.0 : 0.15) * m);
-        set("chest", (run ? -0.1 : -0.02 - 0.02 * clamp(speed / 4, 0, 1)) * m + 0.015 * Math.sin(t * 1.3) * (1 - m), sn * 0.06 * m, side * 0.05 * m);
-        set("hips", 0, -sn * 0.06 * m, -side * 0.07 * m); // the pelvis turns with the stride and drops over the swing leg
-        p.root = [side * 0.035 * m, lerp(0.95, bob, m), 0]; p.ride = m; // weight shifts over the planted foot
+        arm("R", -back, 1); arm("L", back, -1);
+        set("chest", -(0.02 + 0.02 * jog) * m + 0.016 * breath + this.give * 1.1, sn * lerp(0.09, 0.16, jog) * m * brisk, side * 0.035 * roll * m * brisk + shift * 1.1);
+        set("hips", 0, -sn * lerp(0.07, 0.12, jog) * m * brisk, -side * lerp(0.05, 0.03, jog) * roll * m * brisk - shift * 1.6); // the pelvis turns with the stride and drops over the swinging leg
+        r[IX.head] = [look * 0.6 - lean * 0.7 - this.give * 0.8, -sn * 0.03 * m, -bank * 0.6 - shift * 0.4]; // (the eyes stay level)
+        // the head turns to where you look, the shoulders a little after it
+        const side2 = s.lookYaw ?? 0, turnTo = s.act === "push" || s.carry ? 0 : clamp(side2, -1.15, 1.15) * clamp((2.6 - Math.abs(side2)) / 0.7, 0, 1);
+        this.headYaw += (turnTo - this.headYaw) * (1 - Math.exp(-dt * 7));
+        r[IX.head]![1] += this.headYaw * 0.72 + still * 0.1 * Math.sin(t * 0.23 + this.seed * 2) * Math.sin(t * 0.61); r[IX.chest]![1] += this.headYaw * 0.2;
+        set("thighR", 0.15); set("thighL", 0.15); set("shinR", -0.3); set("shinL", -0.3); // (about where the legs are, for when they stop reaching)
         if (s.act === "push") { // leaning into the boat's stern, arms out to it, short steps
-          p.rootR = [-0.42, 0, 0]; p.root[1] -= 0.04; p.root[2] = 0.12;
-          set("chest", -0.15); p.ik.armR = [0.2, 1.08, -0.62]; p.ik.armL = [-0.2, 1.08, -0.62];
+          p.rootR = [-0.42, 0, 0]; p.root[1] -= 0.04; p.root[2] = 0.12; r[IX.head] = [0.25, 0, 0];
+          set("chest", -0.15); p.ik.armR = fix(0.2, 1.08, -0.62); p.ik.armL = fix(-0.2, 1.08, -0.62);
         }
         if (s.carry && s.act !== "push") { // the load held against the chest, leaning back a little under it
           const c = s.carry;
-          set("chest", 0.07 + 0.015 * Math.sin(t * 1.7) * (1 - m), sn * 0.05 * m);
-          p.ik.armR = [c.x, c.y, c.z]; p.ik.armL = [-c.x, c.y, c.z];
+          set("chest", 0.07 + 0.015 * Math.sin(t * 1.7) * (1 - m), sn * 0.05 * m); p.rootR = [lean * 0.4, 0, bank * 0.4];
+          p.ik.armR = [c.x, c.y - this.base, c.z]; p.ik.armL = [-c.x, c.y - this.base, c.z]; // (the load goes up a stair with the walker)
         }
         break;
       }
       case "air": {
-        const up = clamp((s.vy ?? 0) / 6, -1, 1);
-        set("thighR", 0.7 + up * 0.2); set("shinR", -1.0); set("thighL", 0.15); set("shinL", -0.5 - up * 0.3);
-        arms(0.2, 0.55 + up * 0.25, 0.5);
+        // going up: one knee driven high, the other leg trailing from the push; coming down: both reach for the ground, arms out
+        const v = s.vy ?? 0, up = clamp(v / 6, -1, 1), rise = ease(clamp((up + 0.35) / 1.1, 0, 1)), lead = this.feet.ph < 0.5 ? "L" : "R", rear = lead === "L" ? "R" : "L", pace = clamp(speed / 5, 0, 1);
+        set(`thigh${lead}`, lerp(0.5, 1.0 + 0.2 * pace, rise)); set(`shin${lead}`, lerp(-0.55, -1.45, rise));
+        set(`thigh${rear}`, lerp(0.2, -0.25 - 0.25 * pace, rise)); set(`shin${rear}`, lerp(-0.4, -0.55 - 0.3 * pace, rise));
+        const flap = v < -7 ? 0.18 * Math.sin(t * 17) : 0; // (a long fall)
+        set("armR", lerp(0.45, 0.7, rise), 0, lerp(1.15, 0.45, rise) + flap); set("armL", lerp(0.45, 0.7, rise), 0, -lerp(1.15, 0.45, rise) - flap);
+        set("foreR", lerp(0.45, 0.95, rise)); set("foreL", lerp(0.45, 0.95, rise));
+        set("chest", lerp(-0.12, 0.02, rise) - 0.06 * pace); r[IX.head]![0] += lerp(-0.12, 0.06, rise);
+        p.root[1] = 0.95 + this.give;
         break;
       }
       case "swim": {
         if (speed > 0.3) { // breaststroke: pull out and round, hands together under the chin, shoot forward; frog kick
           this.swimPh += dt * (0.55 + speed * 0.18);
           const c = this.swimPh % 1;
-          p.root = [0, 1.06, 0.5]; p.rootR = [-1.2, 0, 0]; set("head", 1.0);
+          p.root = [0, 1.06 * k, 0.5]; p.rootR = [-1.2, 0, 0]; set("head", 1.0);
           let ax: number, az: number, fore: number;
           if (c < 0.4) { const q = ease(c / 0.4); ax = lerp(2.85, 1.35, q); az = lerp(0.15, 1.25, q); fore = lerp(0.1, 0.6, q); }
           else if (c < 0.6) { const q = ease((c - 0.4) / 0.2); ax = lerp(1.35, 1.9, q); az = lerp(1.25, 0.2, q); fore = lerp(0.6, 1.9, q); }
@@ -290,7 +413,7 @@ export class Character {
           set("shinR", -0.1 - 1.7 * kick); set("shinL", -0.1 - 1.7 * kick);
         } else { // treading water: upright, legs cycling, hands sculling
           const w = t * 2.2;
-          p.root = [0, 0.93 + 0.02 * Math.sin(w * 2), 0]; set("chest", -0.08);
+          p.root = [0, 1.47 * k - 0.54 + 0.02 * Math.sin(w * 2), 0]; set("chest", -0.08); // (the chin just clear of the water, however tall)
           set("thighR", 0.45 + 0.35 * Math.sin(w), 0, 0.1); set("thighL", 0.45 - 0.35 * Math.sin(w), 0, -0.1);
           set("shinR", -0.8 - 0.4 * Math.cos(w)); set("shinL", -0.8 + 0.4 * Math.cos(w));
           set("armR", 0.55, 0.3 * Math.sin(w * 1.3), 0.75); set("armL", 0.55, -0.3 * Math.sin(w * 1.3), -0.75);
@@ -329,7 +452,7 @@ export class Character {
         const br = Math.sin(t * 0.9);
         set("thighR", -0.06, 0, 0.05); set("thighL", -0.06, 0, -0.05); set("shinR", 0); set("shinL", 0);
         set("chest", 0.04 + 0.02 * br); set("head", 0.25);
-        p.ik.armR = [0.06, 1.12 + 0.01 * br, -0.24]; p.ik.armL = [-0.08, 1.08 + 0.01 * br, -0.24];
+        p.ik.armR = [0.06, 1.12 + 0.01 * br, -0.24 - g]; p.ik.armL = [-0.08, 1.08 + 0.01 * br, -0.24 - g];
         break;
       }
       case "dance": { // a jolly old man's jig: a hop from foot to foot, arms up and swinging, the body swaying with the tune
@@ -354,7 +477,7 @@ export class Character {
         if (s.seatY !== undefined) sit(s.seatY);
         if (m.lean) {
           set("chest", -0.42 * up); set("head", -0.35 * up); p.root[1] -= 0.03 * up;
-          p.ik.armR = [0.24, 0.95 - 0.04 * Math.sin(t * 0.7), -0.45]; p.ik.armL = [-0.24, 0.95, -0.5];
+          p.ik.armR = fix(0.24, 0.95 - 0.04 * Math.sin(t * 0.7), -0.45); p.ik.armL = fix(-0.24, 0.95, -0.5);
         } else {
           set("chest", -0.1 * up); set("head", -0.55 * up + 0.03 * Math.sin(t * 0.6));
           const y = eyeY - 0.75 + 0.2 * up, z = -0.18 - 0.16 * up;
@@ -364,7 +487,7 @@ export class Character {
         break;
       }
       case "fish": {
-        if (s.seatY !== undefined) sit(s.seatY); else set("chest", 0.0);
+        if (s.seatY !== undefined) sit(s.seatY); else { this.standing = afoot; this.legs(s, p, dt, 0, 0); set("thighR", 0.1); set("thighL", 0.1); set("shinR", -0.2); set("shinL", -0.2); }
         const f = s.fish ?? { state: "idle", t: 0 }, eyeY = s.seatY !== undefined ? s.seatY + 0.76 : 1.6;
         let raise = 0, push = 0;
         if (f.state === "cast") raise = f.t < 0.18 ? (f.t / 0.18) * 0.16 : f.t < 0.36 ? 0.16 - ((f.t - 0.18) / 0.18) * 0.24 : -0.08 + Math.min(1, (f.t - 0.36) / 0.6) * 0.08;
@@ -376,31 +499,31 @@ export class Character {
         break;
       }
       case "cook": {
-        const c = s.cook ?? { at: "pot", d: 0.8 }, d = clamp(c.d - 0.25, 0.25, 0.7);
+        const c = s.cook ?? { at: "pot", d: 0.8 }, d = clamp(c.d * this.tall - 0.25, 0.25, 0.7) * k;
         if (c.at === "pot") { // stirring with a long spoon
           const w = t * 3.2;
           set("chest", -0.22); p.root[1] = 0.93; set("thighR", 0.15); set("thighL", 0.05); set("shinR", -0.25); set("shinL", -0.12);
-          p.ik.armR = [0.06 + 0.07 * Math.cos(w), 1.02, -d + 0.07 * Math.sin(w)];
+          p.ik.armR = [0.06 + 0.07 * Math.cos(w), 1.02 * k, -d + 0.07 * Math.sin(w)];
           set("armL", 0.1, 0, -0.45); set("foreL", 1.9); // hand on the hip
         } else if (c.at === "quern") { // turning the hand mill's peg, the other hand on the top stone
           const w = t * 2.6;
           p.root[1] = 0.86; set("chest", -0.45); set("thighR", 0.55, 0, 0.12); set("thighL", 0.55, 0, -0.12); set("shinR", -0.95); set("shinL", -0.95);
-          p.ik.armR = [0.05 + 0.13 * Math.cos(w), 0.72, -d + 0.13 * Math.sin(w)];
-          p.ik.armL = [-0.14, 0.7, -d + 0.05];
+          p.ik.armR = [(0.05 + 0.13 * Math.cos(w)) * k, 0.72 * k, -d + 0.13 * k * Math.sin(w)];
+          p.ik.armL = fix(-0.14, 0.7, -d * this.tall + 0.05);
         } else { // tending the oven: sliding the loaves in with both hands
           const w = Math.sin(t * 1.8);
-          set("chest", -0.18); p.ik.armR = [0.14, 1.05, -d - 0.08 * w]; p.ik.armL = [-0.14, 1.05, -d - 0.08 * w];
+          set("chest", -0.18); p.ik.armR = [0.14, 1.05 * k, -d - 0.08 * w]; p.ik.armL = [-0.14, 1.05 * k, -d - 0.08 * w];
         }
         break;
       }
       case "ride": {
-        p.root = [0, 1.02, 0.03]; set("chest", -0.38); set("head", 0.25 + look * 0.4);
+        p.root = [0, 0.92 * k + 0.1, 0.03]; set("chest", -0.38); set("head", 0.25 + look * 0.4);
         const b = s.bike ?? { crank: 0, steer: 0 }, sc = Math.cos(-b.steer), ss = Math.sin(-b.steer);
         // (the bike's own space is ours moved 0.26 m forward: we sit over its saddle)
-        const grip = (x: number): V3 => { const dz = 0.15; return [x * sc + dz * ss, 1.03, -0.45 - x * ss + dz * sc - 0.26]; }; // (about the steering pivot)
+        const grip = (x: number): V3 => { const dz = 0.15; return fix(x * sc + dz * ss, 1.03, -0.45 - x * ss + dz * sc - 0.26); }; // (about the steering pivot)
         p.ik.armR = grip(0.29); p.ik.armL = grip(-0.29);
         const a = -b.crank, ca = Math.cos(a), sa = Math.sin(a);
-        const pedal = (sd: number): V3 => { const y = -sd * 0.17; return [sd * 0.11, y * ca + 0.3 + 0.03, y * sa + 0.08 - 0.26]; };
+        const pedal = (sd: number): V3 => { const y = -sd * 0.17; return fix(sd * 0.11, y * ca + 0.3 + 0.03, y * sa + 0.08 - 0.26); };
         p.ik.legR = pedal(1); p.ik.legL = pedal(-1);
         break;
       }
@@ -410,11 +533,75 @@ export class Character {
     const so = this.body.stoop;
     if (s.act === "stand" || s.act === "walk" || s.act === "fish" || s.act === "cook" || s.act === "air") {
       r[IX.chest]![0] -= 0.16 * so + 0.02; r[IX.head]![0] += 0.14 * so;
-      if (s.act === "stand" || s.act === "walk") { p.root[1] -= 0.018 * so; r[IX.thighR]![0] += 0.07 * so; r[IX.thighL]![0] += 0.07 * so; r[IX.shinR]![0] -= 0.13 * so; r[IX.shinL]![0] -= 0.13 * so; }
     } else if (s.act === "row" || s.act === "helm" || s.act === "sit") { r[IX.chest]![0] -= 0.08 * so; r[IX.head]![0] += 0.08 * so; }
     this.bowOn = false;
-    if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool);
+    const em = shownEmote(s);
+    if (em) this.emotePose(p, em, s.emote!.t, look, s.act !== "walk" && s.act !== "air");
+    else if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool);
     return p;
+  }
+
+  /** a chosen gesture over the pose so far: `t` seconds in; `still`: not walking, so the hips may move too */
+  private emotePose(p: Pose, e: Emote, t: number, look: number, still: boolean) {
+    const r = p.r, w = this.time, set = (n: Part, x: number, y = 0, z = 0) => { r[IX[n]] = [x, y, z]; };
+    const free = (...a: ("armR" | "armL")[]) => { for (const k of a) delete p.ik[k]; };
+    const ch = r[IX.chest]!, hd = r[IX.head]!, hips = p.root[1];
+    /** a point in front of the body: `x` to the right, `y` above the hips, `z` ahead (kept clear of a round belly) */
+    const at = (x: number, y: number, z: number): V3 => [x, hips + y, p.root[2] - z - this.girth * (y < 0.45 ? 1 : 0.4)];
+    /** up at the start, down at the end */
+    const swell = Math.sin(Math.PI * clamp(t / e.secs, 0, 1));
+    switch (e.id) {
+      case "wave":
+        free("armR"); set("armR", 0.25, 0, 2.25); set("foreR", 0.1, 0, 0.35 + 0.5 * Math.sin(t * 10)); hd[2] -= 0.12; break;
+      case "cheer": { // both fists up, hopping
+        const hop = Math.abs(Math.sin(t * 6.5));
+        free("armR", "armL"); set("armR", 2.75 + 0.2 * hop, 0, 0.35); set("armL", 2.75 + 0.2 * hop, 0, -0.35); set("foreR", 0.5 - 0.4 * hop); set("foreL", 0.5 - 0.4 * hop);
+        hd[0] += 0.2;
+        if (still && p.feet) { p.root[1] += 0.12 * hop - 0.03; for (const f of p.feet) f.at[1] += 0.11 * hop; }
+        break;
+      }
+      case "clap": { const g = 0.015 + 0.13 * Math.abs(Math.sin(t * 9)); p.ik.armR = at(g, 0.36, 0.42); p.ik.armL = at(-g, 0.36, 0.42); hd[0] += 0.05; break; }
+      case "laugh": // hands on a shaking belly, the head thrown back
+        p.ik.armR = at(0.12, 0.14, 0.3); p.ik.armL = at(-0.12, 0.14, 0.3);
+        ch[0] += 0.12 + 0.05 * Math.sin(t * 19); hd[0] += 0.28 + 0.06 * Math.sin(t * 19 + 1); break;
+      case "point": free("armR"); set("armR", 1.5 + look, 0, -0.05); set("foreR", 0.05); ch[1] += 0.18; hd[1] -= 0.18; break;
+      case "love": // a kiss from the lips, thrown forward with an open arm
+        if (t < 0.9) { p.ik.armR = at(0.03, 0.6, 0.38); hd[0] -= 0.05; } else { free("armR"); set("armR", 1.35, 0, 0.35); set("foreR", 0.3); hd[0] += 0.08; }
+        p.ik.armL = at(-0.05, 0.3, 0.28); break;
+      case "yes": p.ik.armR = at(0.2, 0.42, 0.42); hd[0] += 0.22 * Math.sin(t * 9); break;
+      case "no": p.ik.armR = at(0.22 + 0.07 * Math.sin(t * 9), 0.34, 0.4); hd[1] += 0.45 * Math.sin(t * 8); break;
+      case "shrug": p.ik.armR = at(0.44, 0.2 + 0.1 * swell, 0.24); p.ik.armL = at(-0.44, 0.2 + 0.1 * swell, 0.24); hd[2] += 0.22 * swell; ch[0] += 0.05; break;
+      case "think": // chin in hand, the other arm across under the elbow
+        p.ik.armR = at(0.05, 0.5, 0.36); p.ik.armL = at(0.08, 0.24, 0.33); hd[1] += 0.2; hd[2] += 0.1 + 0.05 * Math.sin(t * 2); break;
+      case "bow": // from the waist, a hand on the belly and one swept out behind
+        ch[0] -= 0.85 * swell; hd[0] -= 0.2 * swell; p.root[2] += 0.1 * swell;
+        set("armL", -0.7 * swell, 0, -0.5 * swell - 0.12); p.ik.armR = undefined; set("armR", 0.6 * swell, 0, 0.12 - 0.3 * swell); set("foreR", 1.6 * swell); break;
+      case "salute": p.ik.armR = at(0.17, 0.7, 0.3); hd[0] += 0.05; ch[0] += 0.06; break;
+      case "sad": // the face in both hands
+        p.ik.armR = at(0.07, 0.5, 0.52); p.ik.armL = at(-0.07, 0.5, 0.52); ch[0] -= 0.22 + 0.03 * Math.sin(t * 12); hd[0] -= 0.3; break;
+      case "sleepy": { // a stretch, and a hand over the yawn
+        free("armL"); set("armL", 2.7 * swell, 0, -0.55 * swell - 0.1); set("foreL", 0.9 - 0.5 * swell);
+        p.ik.armR = at(0.04, 0.62, 0.35); hd[0] += 0.25 * swell; ch[0] += 0.1 * swell; break;
+      }
+      case "dance": { // side to side, arms swinging overhead, a twist in the hips
+        const b = w * 5.6, k = Math.sin(b), up = Math.abs(Math.cos(b));
+        p.ik = {}; p.feet = undefined; p.ride = 0; p.root = [k * 0.07, 0.91 + up * 0.05, 0];
+        set("thighR", 0.2 + Math.max(0, k) * 0.65, 0, 0.12); set("shinR", -0.2 - Math.max(0, k) * 1.0);
+        set("thighL", 0.2 + Math.max(0, -k) * 0.65, 0, -0.12); set("shinL", -0.2 - Math.max(0, -k) * 1.0);
+        set("chest", -0.03, k * 0.3, -k * 0.1); set("hips", 0, -k * 0.3, k * 0.06); hd[2] = k * 0.12;
+        set("armR", 2.0 + 0.6 * k, 0, 0.55); set("foreR", 0.8); set("armL", 2.0 - 0.6 * k, 0, -0.55); set("foreL", 0.8);
+        break;
+      }
+      case "sit": { // down on the ground, knees up, hands on them
+        const br = Math.sin(w * 1.3);
+        p.ik = {}; p.feet = undefined; p.ride = 0; p.root = [0, 0.13, 0.12];
+        set("hips", 0); set("chest", -0.12 + 0.015 * br); hd[0] = look * 0.6 + 0.1;
+        set("thighR", 2.05, 0, 0.16); set("thighL", 2.05, 0, -0.16); set("shinR", -1.75); set("shinL", -1.75);
+        p.ik.legR = [0.15, FOOT_Y, -0.5]; p.ik.legL = [-0.15, FOOT_Y, -0.5];
+        p.ik.armR = [0.17, 0.52, -0.36]; p.ik.armL = [-0.17, 0.52, -0.36];
+        break;
+      }
+    }
   }
 
   /** the arms (and a twist of the body) for the tool in hand, over whatever the legs do */
@@ -447,6 +634,8 @@ export class Character {
       }
     }
   }
+  /** how the feet were last turned (they ease back to straight when they leave the ground) */
+  private lastFeet: [Step, Step] | undefined;
   private bowDraw = 0; private bowOn = false;
   /** the bow's frame in the left hand: tool space (mirrored, like the model) to character space */
   private bowFrame() {
@@ -466,10 +655,11 @@ export class Character {
       if (b.p < 0) { R[i] = mm(rot(p.rootR[0], p.rootR[1], p.rootR[2]), rot(a[0], a[1], a[2])); P[i] = [...p.root]; continue; }
       R[i] = mm(R[b.p]!, rot(a[0], a[1], a[2])); P[i] = add(P[b.p]!, mv(R[b.p]!, this.ats[i]!));
     }
-    const ik = p.ik;
-    const limb = (up: Part, low: Part, T: V3 | undefined, a: number, b: number, pole: V3, sign: number) => {
-      if (!T) return;
-      const iu = IX[up], il = IX[low], S = P[iu]!, d = sub(T, S);
+    const limb = (l: Limb, up: Part, low: Part, a: number, b: number, pole: V3, sign: number) => {
+      let T = l === "armR" && this.bowOn && p.ik.armR ? p.ik.armR : this.last[l]; const w = this.hold[l]; if (!T || w <= 0) return;
+      const iu = IX[up], il = IX[low], S = P[iu]!;
+      if (w < 0.995) T = add(scl(add(P[il]!, mv(R[il]!, [0, -b, 0])), 1 - w), scl(T, w)); // (starting or ceasing to reach: on the way there)
+      const d = sub(T, S);
       const L = clamp(Math.hypot(...d), Math.abs(a - b) + 1e-3, a + b - 1e-4), u = norm(d);
       const cosA = clamp((a * a + L * L - b * b) / (2 * a * L), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
       let v = sub(pole, scl(u, dot(pole, u)));
@@ -483,11 +673,12 @@ export class Character {
       P[il] = E;
     };
     const ch = R[IX.chest]!, hp = R[IX.hips]!;
-    // elbows out behind and below; knees forward
-    limb("armR", "foreR", ik.armR, ARM, FORE, mv(ch, [0.5, -0.4, 1]), 1);
-    limb("armL", "foreL", ik.armL, ARM, FORE, mv(ch, [-0.5, -0.4, 1]), 1);
-    limb("thighR", "shinR", ik.legR, THIGH, SHIN, mv(hp, [0.15, 0.2, -1]), -1);
-    limb("thighL", "shinL", ik.legL, THIGH, SHIN, mv(hp, [-0.15, 0.2, -1]), -1);
+    // elbows out behind and below; knees forward, over the toes
+    limb("armR", "armR", "foreR", ARM, FORE, mv(ch, [0.5, -0.4, 1]), 1);
+    limb("armL", "armL", "foreL", ARM, FORE, mv(ch, [-0.5, -0.4, 1]), 1);
+    const f = p.feet, down = f ? TO_ANKLE : SHIN, knee = (i: 0 | 1, x: number): V3 => { const h = mv(hp, [x, 0.2, -1]); return f ? add(h, scl(f[i].m.slice(6), -0.6)) : h; };
+    limb("legR", "thighR", "shinR", THIGH, down, knee(0, 0.15), -1);
+    limb("legL", "thighL", "shinL", THIGH, down, knee(1, -0.15), -1);
   }
 
   /** a point of a part's own space in the character's space */
@@ -497,8 +688,9 @@ export class Character {
   private build(s: AvatarState, place: Affine) {
     // written straight into one typed buffer (grown when needed), so a frame makes no garbage
     let buf = this.buf, n = 0;
-    const M = place.m, T0 = place.t;
-    const emit = (m: Float32Array | number[], R: M3, P: readonly number[], stride: number, mirror = false) => {
+    // (a sleeper's head stays on the pillow: the difference in height goes to the feet)
+    const h = this.tall, M = h === 1 ? place.m : place.m.map((v) => v * h), T0 = add(place.t, mv(place.m, [0, s.act === "sleep" ? (1 - h) * 1.5 : this.base * h, 0]));
+    const emit = (m: Float32Array | number[], R: M3, P: readonly number[], stride: number, mirror = false, N: Float32Array | null = null) => {
       const need = n + (m.length / stride) * 7;
       if (need > buf.length) { const b = new Float32Array(Math.ceil(need * 1.25)); b.set(buf.subarray(0, n)); buf = this.buf = b; }
       // character space → world in one matrix: W = M · R, origin T0 + M · P
@@ -512,19 +704,26 @@ export class Character {
         buf[n] = o0 + a0 * x + b0 * y + c0 * z; buf[n + 1] = o1 + a1 * x + b1 * y + c1 * z; buf[n + 2] = o2 + a2 * x + b2 * y + c2 * z;
         buf[n + 3] = m[i + 3]!; buf[n + 4] = m[i + 4]!; buf[n + 5] = m[i + 5]!; buf[n + 6] = 41;
       }
+      if (N) writeSoft(N, [a0, a1, a2, b0, b1, b2, c0, c1, c2], buf, n - (m.length / stride) * 7);
     };
     const models = this.dressFor(s.outfit), hp = this.R[IX.hips]!;
     /** how far a thigh is raised in front of the hips */
     const raised = (part: Part) => { const R = this.R[IX[part]]!, d: V3 = [-R[3]!, -R[4]!, -R[5]!]; return Math.atan2(-dot(d, [hp[6]!, hp[7]!, hp[8]!]), -dot(d, [hp[3]!, hp[4]!, hp[5]!])); };
-    const lap = SEATED.has(s.act) ? (raised("thighR") + raised("thighL")) / 2 : 0;
-    for (let i = 0; i < PARTS.length; i++) emit(i === IX.hips ? seated(models[i]!, lap) : models[i]!, this.R[i]!, this.P[i]!, 7);
+    const em = shownEmote(s), lap = SEATED.has(s.act) || em?.id === "sit" ? (raised("thighR") + raised("thighL")) / 2 : 0;
+    for (let i = 0; i < PARTS.length; i++) {
+      const m = i === IX.hips ? seated(models[i]!, lap) : models[i]!, foot = i === IX.shinR ? 0 : i === IX.shinL ? 1 : -1, w = foot < 0 ? 0 : this.hold[foot ? "legL" : "legR"];
+      const st = foot < 0 ? undefined : (this.pose.feet ?? this.lastFeet)?.[foot as 0 | 1], from = n;
+      emit(m, this.R[i]!, this.P[i]!, 7, false, softNormals(m));
+      if (st && w > 0.02) bendFoot(m, softNormals(m), this.R[i]!, st, w, buf, from, M, add(T0, mv(M, this.P[i]!)));
+    }
+    if (this.pose.feet) this.lastFeet = this.pose.feet;
     /** the tool frame in a hand (character space), turned by a tilt about the tool's own x */
     const handFrame = (fore: Part, tilt = 0): [M3, V3] => {
       const R = this.R[IX[fore]]!, F = basis(mv(R, TX), mv(R, TY)), c = Math.cos(tilt), sn = Math.sin(tilt);
       return [mm(F, [1, 0, 0, 0, c, sn, 0, -sn, c]), this.at(fore, GRIP)];
     };
     const tl = s.tool;
-    if (tl && !BUSY.has(s.act) && (tl.carry || tl.t > 0)) {
+    if (tl && !em && !BUSY.has(s.act) && (tl.carry || tl.t > 0)) {
       if (tl.kind === "bow") {
         const { F, G, W } = this.bowFrame(), tips = bowTips();
         emit(heldModel("bow", tl.rgb), F, G, 7, true);
@@ -563,14 +762,15 @@ export class Character {
     // the fishing rod's stand-in eye: the rod's grip (0.25 right, 0.36 down, 0.42 ahead of it) lands in the right hand
     if (s.act === "fish" && this.rodLocal) {
       const e = this.rodLocal;
-      this.rodEye = add(T0, mv(M, e));
+      // (the rod is drawn at its own size from that eye: moved so its grip is still in a bigger or smaller person's hand)
+      this.rodEye = add(add(T0, mv(M, e)), mv(place.m, scl([0.25, -0.36, -0.42], h - 1)));
       this.rodDir = norm(mv(M, [0, 0, -1]));
     }
     this.mesh = buf.subarray(0, n);
   }
 
   /** the head's top in the world (for a camera to look over) */
-  headTop(place: Affine) { return add(place.t, mv(place.m, this.at("head", [0, COZY ? 0.24 : 0.2, 0]))); }
+  headTop(place: Affine) { return add(place.t, mv(place.m, scl(add(this.at("head", [0, COZY ? 0.24 : 0.2, 0]), [0, this.base, 0]), this.tall))); }
   /** how many triangles the character is (without what is in its hands) */
   static triangles(look?: Look) { return buildParts(look ?? playerLook()).reduce((n, m) => n + m.length / 21, 0); }
 }
@@ -579,4 +779,41 @@ export class Character {
 function seg(t: Tris, a: V3, b: V3, r: number, c: RGB) {
   const d = sub(b, a), L = Math.hypot(...d), x = norm(d), up: V3 = Math.abs(x[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], y = norm(cross(up, x)), z = cross(x, y);
   t.obox([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], x, y, z, [L / 2, r, r], c);
+}
+
+/** how much each corner of a shin's mesh goes with the foot (0 above the ankle .. 1), and how much of that with the toes */
+const FOOTED = new WeakMap<Float32Array, { at: Uint16Array; foot: Float32Array; toe: Float32Array }>();
+function footed(m: Float32Array) {
+  const had = FOOTED.get(m); if (had) return had;
+  const at: number[] = [], foot: number[] = [], toe: number[] = [];
+  for (let i = 0; i < m.length; i += 7) {
+    const w = clamp((-0.355 - m[i + 1]!) / 0.075, 0, 1); if (w <= 0) continue;
+    at.push(i / 7); foot.push(ease(w)); toe.push(ease(clamp((-0.085 - m[i + 2]!) / 0.045, 0, 1)) * w);
+  }
+  const f = { at: Uint16Array.from(at), foot: Float32Array.from(foot), toe: Float32Array.from(toe) }; FOOTED.set(m, f);
+  return f;
+}
+/**
+ * Turn the foot of a shin already written to `out` (from the float `from` on): its corners below the ankle go with the
+ * foot as `st` has it (`share` of the way), those past the ball of the foot bend up with the toes. `R` is the shin's
+ * turn, `W` and `O` the character's space in the world.
+ */
+function bendFoot(m: Float32Array, N: Float32Array, R: M3, st: Step, share: number, out: Float32Array, from: number, W: M3, O: V3) {
+  const F = st.m, A = mm(W, R), dir = (a: number, b: number) => R[a * 3]! * F[b * 3]! + R[a * 3 + 1]! * F[b * 3 + 1]! + R[a * 3 + 2]! * F[b * 3 + 2]!;
+  // the foot's turn against the shin, and the toes' against the foot, as what they add to staying straight
+  const Q: M3 = [dir(0, 0) - 1, dir(1, 0), dir(2, 0), dir(0, 1), dir(1, 1) - 1, dir(2, 1), dir(0, 2), dir(1, 2), dir(2, 2) - 1].map((v) => v * share);
+  const tc = Math.cos(st.toe * share) - 1, ts = Math.sin(st.toe * share), { at, foot, toe } = footed(m);
+  for (let j = 0; j < at.length; j++) {
+    const v = at[j]!, i = v * 7, w = foot[j]!, q = toe[j]!, o = from + i;
+    let x = m[i]!, y = m[i + 1]!, z = m[i + 2]!, nx = N[v * 3]!, ny = N[v * 3 + 1]!, nz = N[v * 3 + 2]!;
+    if (q > 0 && st.toe) {
+      const ty = y - TOE[1], tz = z - TOE[2]; y += (ty * tc - tz * ts) * q; z += (ty * ts + tz * tc) * q;
+      const my = ny, mz = nz; ny += (my * tc - mz * ts) * q; nz += (my * ts + mz * tc) * q;
+    }
+    const ay = y + TO_ANKLE, dx = (Q[0]! * x + Q[3]! * ay + Q[6]! * z) * w, dy = (Q[1]! * x + Q[4]! * ay + Q[7]! * z) * w, dz = (Q[2]! * x + Q[5]! * ay + Q[8]! * z) * w;
+    const ex = (Q[0]! * nx + Q[3]! * ny + Q[6]! * nz) * w, ey = (Q[1]! * nx + Q[4]! * ny + Q[7]! * nz) * w, ez = (Q[2]! * nx + Q[5]! * ny + Q[8]! * nz) * w;
+    x += dx; y += dy; z += dz; nx += ex; ny += ey; nz += ez;
+    out[o] = O[0] + A[0]! * x + A[3]! * y + A[6]! * z; out[o + 1] = O[1] + A[1]! * x + A[4]! * y + A[7]! * z; out[o + 2] = O[2] + A[2]! * x + A[5]! * y + A[8]! * z;
+    out[o + 6] = softAlpha(A[0]! * nx + A[3]! * ny + A[6]! * nz, A[1]! * nx + A[4]! * ny + A[7]! * nz, A[2]! * nx + A[5]! * ny + A[8]! * nz);
+  }
 }

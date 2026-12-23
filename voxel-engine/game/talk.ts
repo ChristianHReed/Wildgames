@@ -11,12 +11,14 @@
  * Anyone can be given their own conversation; everyone else gets one made from what they are doing (`islanderTalk`).
  */
 import type { Market } from "./economy";
-import { PRICES, PRESERVED, priceOf } from "./economy";
+import { PRESERVED, priceOf } from "./economy";
+import { percent, wants, type Want } from "./demand";
 import { label } from "./cook";
+import { ordersOn, orderText, type Order } from "./customers";
 
 /** what an answer does when it doesn't lead to another line */
-export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance";
-export type Choice = { label: string; next?: string; act?: TalkAct };
+export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver" | "ferry" | "jobs" | "prices" | "goods";
+export type Choice = { label: string; next?: string; act?: TalkAct; /** "deliver": the order handed over */ order?: Order };
 export type Node = { text: string; choices: Choice[] };
 export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
 
@@ -30,6 +32,8 @@ export type TalkCtx = {
   bag: Record<string, number>;
   /** 0..1, 0 = midnight (for "good morning") */
   day?: number;
+  /** the day count, and whether a customer's order has been filled today (game/customers.ts) */
+  dayN?: number; served?(id: string): boolean;
   /** the next festival, told as news (game/festivals.ts) */
   soon?: string;
   /** the festival on here now: what the judge and the stall keeper say (game/game.ts festTalk) */
@@ -71,6 +75,7 @@ export const ISLE_NEWS: Record<string, string[]> = {
     "The harbour town lies north of you, and Gull Skerry east. Both are an easy row.",
     "Keep your garden watered and your oven warm, and you'll never go hungry out here.",
     "The harbour town sells watering cans and hoes, and seed for anything you care to grow.",
+    "Every market has a notice board beside it. Carry the mail, a few crates or a passenger and they'll pay you for the trip.",
   ],
   porto: [
     "Gull Skerry, south-east of here, is drowning in fish. They'll pay well for tomatoes and onions though.",
@@ -79,36 +84,51 @@ export const ISLE_NEWS: Record<string, string[]> = {
     "A merchantman needs two hands to sail. Hire them here, at the market.",
     "Bram on Gull Skerry sells crab pots and drying racks. Highfield has the scythes; Vinara the brass cans and cellars.",
   ],
+  "porto-wood": [
+    "The harbour town is down the hill to the south, and the windmills are over east.",
+    "Mushrooms come up under the pines here. Take a basket, and something for the pot.",
+    "There's a ring for a fire in the clearing. Anyone may cook there.",
+  ],
+  "porto-ridge": [
+    "The mills grind all the town's wheat. The road down goes straight to the harbour.",
+    "Walk the cliff path on a clear day and you can see your own isle.",
+    "White Bay is south-east of here, down past the farms.",
+  ],
+  "porto-bay": [
+    "The olives on this side are the best on the island. Pick what you like.",
+    "Town's a short walk west, over the rise. They'll buy your fish there.",
+    "It's quiet here. The big ships keep to the harbour and leave us the beach.",
+  ],
   skerry: [
     "Everyone here fishes, so fish sells cheap. Take your catch to the harbour town, or further to Highfield and Vinara.",
     "We'd give a lot for vegetables. Nothing grows on this rock but goats.",
+    "The goats up on the ridge want milking. Three milks and a pinch of salt make a cheese.",
     "The far islands are past the open water. A rowboat will swamp out there; get yourself a cog first.",
   ],
   highfield: [
     "Wheat and flour are cheap up here, there's a sea of it. Bread from your own oven sells better elsewhere.",
     "We pay dear for fish, and for a good fish stew. Nobody here has time to sit with a line.",
+    "Our sheep need shearing. Help yourself to the wool: Vinara pays half again for it.",
     "Vinara's across the water north-east. They pay best of all for preserved jars.",
     "Mind the cliff stair, it's a long way down to the quay.",
   ],
   vinara: [
+    "Pick what grapes you like off the terraces and tread them in our vat. The wine sells best anywhere but here.",
     "Fish fetches a fortune here. We're too busy with the grapes to fish.",
-    "Olives and oil are cheap on Vinara, the groves are full. Take oil to Highfield or the skerry.",
+    "Pick all the olives you like, the grove's full. The press is in Carthage town: take the oil on to Highfield or the skerry.",
     "Jars of preserves sell better here than anywhere in the islands.",
     "Bread and flour come dear: we grow vines, not wheat. Highfield is where the grain is.",
   ],
 };
 
-const PLURAL: Record<string, string> = { preserved: "preserved jars", Tomato: "tomatoes", Onion: "onions", Olives: "olives" };
-/** a market's best and worst prices against the usual: what sells well here, and what doesn't */
-function priceTalk(m: Market | null) {
-  const mul = Object.entries(m?.prices ?? {}).filter(([k]) => k === "preserved" || PRICES[k]);
-  const name = (k: string) => PLURAL[k] ?? lc(k);
-  const hi = mul.filter(([, v]) => v > 1.05).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => name(k));
-  const lo = mul.filter(([, v]) => v < 0.95).sort((a, b) => a[1] - b[1]).slice(0, 2).map(([k]) => name(k));
-  if (!hi.length && !lo.length) return "I pay a fair price for everything, the same as the books say. Cooked food fetches more than raw, and jars from a preserving bench the most of all.";
-  let s = hi.length ? `I pay best for ${listAnd(hi)}.` : "";
-  if (lo.length) s += ` ${listAnd(lo).replace(/^./, (c) => c.toUpperCase())} ${lo.length > 1 ? "are" : "is"} cheap here, everyone has ${lo.length > 1 ? "them" : "it"}.`;
-  return `${s.trim()} Cooked food always fetches more than raw.`;
+const PLURAL: Record<string, string> = { preserved: "jars and dried food", Tomato: "tomatoes", Onion: "onions", Egg: "eggs" };
+/** what sells well here today and what doesn't, and why today is different (game/demand.ts) */
+function priceTalk(c: TalkCtx) {
+  const w = wants(c.isle, c.dayN ?? 0, (c.day ?? 0.5) * 24), name = (x: Want) => PLURAL[x.item] ?? lc(x.item), short = PLURAL[w.short] ?? lc(w.short);
+  let s = `I pay best for ${listAnd(w.up.slice(0, 4).map((x) => `${name(x)} (${percent(x.by)})`))}. We've run short of ${short} today, so bring me that if you have it.`;
+  if (w.fest) s += ` And with the ${w.fest.name} coming, we want everything for the table.`;
+  if (w.down.length) s += ` I can't give much for ${listAnd(w.down.slice(0, 3).map(name))}: everyone here has plenty.`;
+  return s;
 }
 
 /** something good in your bag to sell here, if you have it */
@@ -122,7 +142,7 @@ function bagTalk(c: TalkCtx) {
 
 function upgradeTalk(c: TalkCtx) {
   const n = c.next;
-  if (!n) return "You own every boat and building there is to own! You don't need my advice.";
+  if (!n) return "There's nothing more I can point you to just now. If something is still locked, it opens as your rank grows: fish, farm or trade.";
   const left = n.cost - Math.floor(c.coins);
   return left <= 0
     ? `You've ${Math.floor(c.coins)} coins: enough for the ${lc(n.name)} ${n.icon} right now! Shall I show you?`
@@ -142,7 +162,7 @@ export const TELLERS: Record<string, TellerSpec> = {
 export const SHOP_TALK: Record<string, string> = {
   porto: "Watering cans and hoes, and seed for tomatoes, onions, basil and wheat. Salt too, for a barrel of fish. Plant it, water it, and it grows itself!",
   skerry: "Crab pots: drop one off the mole and come back for crabs. And drying racks, so your fish keeps for good. Salt's cheap here.",
-  highfield: "Scythes, for real fields of wheat. Wheat seed for next to nothing, and a compost heap: what goes off feeds the garden.",
+  highfield: "Scythes, for real fields of wheat. Wheat seed for next to nothing, and a hot compost bin: twice the compost from whatever goes off at home.",
   vinara: "A brass watering can that holds twenty, and a cool cellar for your house: food in it keeps four times longer. Tomato and basil seed, cheap.",
 };
 
@@ -150,21 +170,25 @@ export function tellerTalk(c: TalkCtx): Talk {
   const t = TELLERS[c.isle] ?? { name: "The teller", greet: "Welcome to the market!" }, m = c.market;
   const menu = (): Choice[] => [
     { label: "🪙 Let's trade", act: "sell" },
+    { label: "📦 What goods do you sell?", act: "goods" },
     { label: "💰 What sells well here?", next: "prices" },
+    { label: "🧺 Who's buying today?", next: "orders" },
+    { label: "📜 Any work going?", act: "jobs" },
     { label: "🧰 What tools and seeds do you sell?", next: "tools" },
     { label: "🏝 What should I save for?", next: "upgrades" },
     { label: "🧭 What do the other islands want?", next: "isles" },
     { label: "👋 Goodbye", next: "bye" },
   ];
-  const news = ISLE_NEWS[c.isle] ?? ISLE_NEWS.porto!;
+  const news = ISLE_NEWS[c.isle] ?? ISLE_NEWS.porto!, open = ordersOn(c.isle, c.dayN ?? 0, m).filter((o) => !c.served?.(o.id));
   return {
     name: t.name, role: m?.name ?? "Market", icon: "🧑‍🌾", start: "hi",
     nodes: {
       hi: { text: `${hello(c)}! I'm ${t.name}. ${t.greet} ${bagTalk(c)}`, choices: menu() },
-      prices: { text: priceTalk(m), choices: [{ label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
+      prices: { text: priceTalk(c), choices: [{ label: "📈 And on the other islands?", act: "prices" }, { label: "🪙 Then let's trade", act: "sell" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
+      orders: { text: open.length ? `${open.map((o) => `${o.who} wants ${orderText(o)}, for ${o.pay} coins.`).join(" ")} They're standing about by the stall, and they pay better than I do.` : "Everyone's had what they came for. There'll be new orders tomorrow.", choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       tools: { text: SHOP_TALK[c.isle] ?? SHOP_TALK.porto!, choices: [{ label: "🧺 Show me the shop", act: "shop" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
       upgrades: { text: upgradeTalk(c), choices: [{ label: "🏝 Show me the upgrades", act: "upgrades" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Goodbye", next: "bye" }] },
-      isles: { text: news.slice(0, 3).join(" "), choices: [{ label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
+      isles: { text: news.slice(0, 3).join(" "), choices: [{ label: "📈 Show me every island's prices", act: "prices" }, { label: "💬 Something else…", next: "more" }, { label: "👋 Thanks, goodbye", next: "bye" }] },
       more: { text: "What else can I do for you?", choices: menu() },
       bye: { text: pick(["Fair winds!", "Come back with a full hold!", "Mind the gulls, they steal from the counter.", "Until next time, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
     },
@@ -197,17 +221,33 @@ export const TIP: Record<Busy, string[]> = {
   hoe: ["Tomatoes, onions and basil grow back after you pick them. Come back to the garden every few minutes.", "A second garden plot doubles your harvest. Worth saving for."],
   scythe: ["Swing the scythe through standing wheat, then walk over what you cut to gather it. Three wheat grind into one flour.", "Flour, tomatoes and basil make a pizza. That sells far better than the wheat."],
   pick: ["Pick olives when they're dark. Eight make a jar of oil at the press.", "Fresh goods sell, but cooked or preserved goods sell for much more."],
-  weed: ["Eat before your belly's empty: a hungry body can't run.", "A fish stew fills you right up: two fish, two tomatoes and an onion."],
+  weed: ["Eat before your belly's empty: a hungry body can't run.", "A fish stew fills you right up: two fish, two tomatoes and an onion.", "Food gone off? Don't throw it out. Your compost heap turns it into feed for the garden."],
   tread: ["Jars from a preserving bench pay the most of anything at market.", "Every island pays different prices. Buy where it's cheap, sell where it's dear."],
-  draw: ["Sit and rest on a bench when your legs are tired. Nobody minds.", "Your house can grow: a cottage, then a farmhouse. Ask at any market about upgrades."],
-  lean: ["Animals can be picked up and carried. Just don't drop them in the sea.", "Get a boat with sails before trying the far islands. The swell out there is no joke."],
-  carry: ["Cargo pays better carried in crates. Load them aboard and sail them to a market that wants them.", "If you're stuck, there's a ferry at the berths that'll take you home."],
+  draw: ["Caught out after dark? A bedroll from the market lets you sleep on any island.", "Sit and rest on a bench when your legs are tired. Nobody minds.", "Your house can grow: a cottage, then a farmhouse. Ask at any market about upgrades."],
+  lean: ["A sheep gives wool, a goat milk and a hen an egg. Give them a while and they'll have more.", "Animals can be picked up and carried. Just don't drop them in the sea.", "Get a boat with sails before trying the far islands. The swell out there is no joke."],
+  carry: ["Cargo pays better carried in crates. Load them aboard and sail them to a market that wants them.", "If you're stuck, there's a ferry at the dock. The captain will always see you home."],
   talk: ["The market teller knows what sells best. Have a word before you trade.", "Tap your coins at the top to see what you can save for next."],
-  stand: ["Doors open with a tap. Most houses don't mind a visitor.", "Bikes are quicker than walking on the roads. Hop on one."],
+  stand: ["Walk up to a door and press the door button. Most houses don't mind a visitor.", "Bikes are quicker than walking on the roads. Hop on one."],
   dance: ["Dance once at every festival and you get a keepsake to take home.", "There's a stall at every fair with things you can't buy anywhere else."],
   play: ["The year goes round: a festival every season, on its last day.", "Sleep in your own bed: you'll wake rested and not get hungry so fast."],
   clap: ["The fishing contests pay a cup and coins, and they'll mount the winner's fish.", "Shells and sea glass wash up on the beaches every morning. Pretty on a shelf!"],
 };
+
+/** the ferry's captain (game/ferry.ts), the same at every island */
+export const CAPTAIN = "Captain Barnaby";
+export function captainTalk(c: TalkCtx): Talk {
+  const k = Math.floor(c.coins) + Math.floor((c.day ?? 0) * 24), ride = { label: "⛴ Take me across", act: "ferry" as const }, bye = { label: "👋 Goodbye", next: "bye" };
+  return {
+    name: CAPTAIN, role: "Ferry captain", icon: "🧔", start: "hi",
+    nodes: {
+      hi: { text: `${hello(c)}! ${CAPTAIN}, at your service. Where shall I sail you?`, choices: [ride, { label: "💬 How does it work?", next: "how" }, { label: "🌊 What's it like out there?", next: "sea" }, bye] },
+      how: { text: "Pick an island, pay the fare and take a seat. The further it is, the more it costs. If your purse is short I'll still see you home. You come with what's in your bag; for crates you'll want your own ship.", choices: [ride, { label: "⚓ And my boats?", next: "boats" }, bye] },
+      boats: { text: "They stay where you moored them. Ring the bell at the boathouse and your ship is brought to that dock, whichever island she's at.", choices: [ride, bye] },
+      sea: { text: pick(["The far islands lie past the big swell. A rowboat turns back out there, but she's a steady old thing, my ferry.", "I've seen whales off Vinara, big as a chapel. Keep your eyes open on the way.", "Calm as a pond round the home waters. It's past them that you hold on to your hat."], k), choices: [ride, bye] },
+      bye: { text: pick(["Fair winds to you!", "I'll be here when you need me.", "Mind the gap between boat and dock!"], k), choices: [{ label: "👋 Bye", act: "close" }] },
+    },
+  };
+}
 
 /** a conversation made from what an islander is doing */
 export function islanderTalk(name: string, busy: Busy, k: number, c: TalkCtx): Talk {
@@ -266,7 +306,7 @@ export function stallTalk(name: string, c: TalkCtx): Talk {
   return {
     name, role: f ? `${f.icon} ${f.name} stall` : "Fair stall", icon: "🧺", start: "hi",
     nodes: {
-      hi: { text: `${hello(c)}! ${f ? `Happy ${f.name}!` : ""} Everything here's made for the festival: you won't find it in any market.${f?.dancing ? " And the dancing's started!" : ""}`, choices: [{ label: "🛍 Show me", act: "fair-shop" }, ...(f?.dancing ? [{ label: "💃 Join the dance", act: "dance" as const }] : []), { label: "👋 Goodbye", act: "close" }] },
+      hi: { text: `${hello(c)}! ${f ? `Happy ${f.name}!` : ""} Everything here's made for the festival: you won't find it in any market.${f?.dancing ? " And the dancing's started!" : ""}`, choices: [{ label: "🛍 Show me", act: "fair-shop" }, { label: "📜 Can I bring you anything?", act: "jobs" }, ...(f?.dancing ? [{ label: "💃 Join the dance", act: "dance" as const }] : []), { label: "👋 Goodbye", act: "close" }] },
     },
   };
 }

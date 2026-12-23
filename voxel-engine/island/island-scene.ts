@@ -22,6 +22,7 @@
  * water: the viewer draws one surface out to the horizon at the water line, so anything below it is under water
  * (the harbour basins are the ground dug down). The fountain's basin is cellular water.
  */
+import type { Look } from "../game/hulls";
 import { hex, rng, noise, birch, spruce, meadowPatch, wheatPatch, fenceSegment, smoothKinds, SWAY, type Kind, type Part } from "../farm/farm-scene";
 import type { Placement } from "../voxelcore";
 import type { Scene } from "../farm/scene";
@@ -30,6 +31,7 @@ import { pier, boat, bench, slipSheds, causeway, harbourChain, cargo, CARGO_CRAT
 import { spotsAt, spotsAround } from "../game/storage";
 import { stonePine, cypress, olive, bush, LEAVES } from "./plants";
 import { streetLamp } from "./chain/kit";
+import { boathouse, boathousePiles, ferryStand } from "./chain/dockside";
 
 type RGB = readonly [number, number, number];
 
@@ -93,6 +95,8 @@ const GARDEN: Rect = { x0: -44, z0: 57, x1: -36, z1: 63 }, COOK: Rect = { x0: -4
 const PRESS: Rect = { x0: -50, z0: 56.5, x1: -46, z1: 60.5 };
 /** every olive tree (the game hangs olives on them to pick), filled in when the trees are placed */
 const OLIVES: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[] = [];
+/** a campfire's clearing in each section out of town, off the roads: flat ground for the fire (island/chain/chart.ts) */
+export const CAMPS: Record<"wood" | "ridge" | "bay", Rect> = { wood: { x0: -31, z0: -44, x1: -27, z1: -40 }, ridge: { x0: 17, z0: -62, x1: 21, z1: -58 }, bay: { x0: 77, z0: 38, x1: 81, z1: 42 } };
 const FIELDS: Rect[] = [{ x0: 37, z0: -57, x1: 51, z1: -46 }, { x0: -90, z0: 24, x1: -77, z1: 35 }];
 
 /** where the ring of ship sheds is (not across its opening) */
@@ -260,6 +264,7 @@ const FLATS = [
   ...FIELDS.map((r) => ({ r, y: q(natural((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2)), m: 0.6 })),
   { r: GARDEN, y: townY((GARDEN.x0 + GARDEN.x1) / 2, (GARDEN.z0 + GARDEN.z1) / 2), m: 0.4 },
   { r: COOK, y: townY((COOK.x0 + COOK.x1) / 2, (COOK.z0 + COOK.z1) / 2), m: 0.4 },
+  ...Object.values(CAMPS).map((r) => ({ r, y: q(natural((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2)), m: 0.4 })),
   { r: PRESS, y: q(natural((PRESS.x0 + PRESS.x1) / 2, (PRESS.z0 + PRESS.z1) / 2)), m: 0.4 },
 ];
 type Flat = (typeof FLATS)[number];
@@ -369,6 +374,7 @@ export function groundColor(x: number, z: number): RGB {
   }
   if (inR(x, z, GARDEN)) return Math.floor(z / 0.5) % 2 ? G.soil : G.furrow;
   if (inR(x, z, COOK, 0.2)) return G.paveB;
+  for (const c of Object.values(CAMPS)) if (inR(x, z, c)) return G.dirtB;
   for (const F of FIELDS) if (inR(x, z, F)) return Math.floor(z / 0.3) % 2 ? G.soil : G.furrow;
   if (townMask(x, z, e) > 0.5) { const v = noise(x * 0.45, z * 0.45, 21); return v < 0.38 ? G.cobA : v < 0.62 ? G.cobB : G.cobC; }
   if (MILLPADS.some((p) => inR(x, z, p.r)) || roadDist(x, z) < 0) return noise(x * 0.5, z * 0.5, 23) < 0.55 ? G.dirt : G.dirtB;
@@ -414,7 +420,9 @@ const BEACH = (() => {
  * them out. `seed` and `paint` make the hull (harbour.ts `boat`); the two big merchantmen (scale 1.6) carry a sail.
  * A sailing dinghy waits by the west quay, next to where you start.
  */
-export type Mooring = { x: number; z: number; yaw: number; scale: number; seed: number; paint: RGB; rig: "oars" | "sail" | "dinghy" };
+export type Mooring = { x: number; z: number; yaw: number; scale: number; seed: number; paint: RGB; rig: "oars" | "sail" | "dinghy"; look?: Look };
+/** Carthage's boats: bright hulls, a gold or white strake, and an eye each side of the bow to see the way */
+const PUNIC: Record<string, Look> = { "boat-a": { hull: "#2f6fa8", trim: "#e0a93c", bottom: "#8a2f35", eyes: true, sail: "stripes" }, "boat-b": { hull: "#8a2f35", trim: "#efe6d0", bottom: "#3a3633", eyes: true, sail: "stripes" }, "boat-c": { hull: "#e0a93c", trim: "#8a2f35", bottom: "#2f4470", eyes: true, sail: "ochre" } };
 const MOORINGS: Mooring[] = [];
 /** reserved spots, for the cooking game and anything else that builds on the island */
 /** the trade loop (game/economy.ts, fleet.ts, property.ts): the market stall on the west quay between the tower and
@@ -422,6 +430,13 @@ const MOORINGS: Mooring[] = [];
  * beach (door to the south), a second garden plot north of the first, the preserving bench beside the kitchen */
 const MARKET = { x: -18, z: 49.6, yaw: Math.PI / 2, name: "Harbour market" }, BERTH = { x: -TW + 2.3, z: HC.z + 32, yaw: Math.PI / 2, edge: [-TW, HC.z + 32] as const };
 const HOME = { x: -40, z: 74, yaw: 0 }, PLOT2: Rect = { x0: -44, z0: 64.5, x1: -36, z1: 69.5 }, JARS = { x: -35.6, z: 52, yaw: 0 };
+/** the boathouse, on piles beside the west quay's first jetty (below the berth), and the ferry along the quay south of it with her stand
+ * against the warehouse */
+const BOATHOUSE = { x: -TW + 2.35, y: QUAY_Y - 0.05, z: HC.z + 45.06, yaw: Math.PI, piles: true, slip: { x: -TW + 5.65, z: HC.z + 42, yaw: Math.PI / 2 } };
+const FERRY = {
+  stand: { x: -TW - 3.05, y: QUAY_Y, z: HC.z + 54.5, yaw: Math.PI / 2 }, boat: { x: -TW + 1.75, z: HC.z + 52, yaw: -Math.PI / 2 }, land: [-TW - 0.7, QUAY_Y, HC.z + 52] as const,
+  out: [[-2.6, 74], [-2, 82], [-1.8, 92], [-2.4, 104], [-1.5, 116], [0, 136]] as const, turn: 2.5,
+};
 /** by every warehouse door on the trade quays: a heap of cargo and two barrels */
 function quayCargo() {
   const at = (x: number, z: number, yaw = 0): Placement => ({ x, y: heightAt(x, z), z, yaw });
@@ -436,16 +451,27 @@ function quayCargo() {
 }
 /** the town's crates and barrels (on the quays, on the admiral's isle, by the kitchen): carryable, game/storage.ts */
 const townBoxes = () => { const { cg, bar } = quayCargo(); return [...spotsAt("barrel", bar), ...cg.flatMap((p) => spotsAround(p, CARGO_CRATES))]; };
+/** spots round a market stall: `side` along its counter, `front` out from it */
+export const aroundStall = (m: { x: number; z: number; yaw?: number }, at: [number, number][]) => at.map(([s, f]): [number, number] => { const c = Math.cos(m.yaw ?? 0), n = Math.sin(m.yaw ?? 0); return [m.x + s * c + f * n, m.z - s * n + f * c]; });
 export const ISLAND_LAYOUT = { roads: ROADS, cliffPath: CLIFF, garden: GARDEN, cook: COOK, beach: BEACH, plaza: PLAZA, harbour: { ...HC, isle: ISLE_R, ring: [RING_R0, RING_R1] }, trade: TRADE, moorings: MOORINGS, wheat: FIELDS,
-  market: MARKET, berth: BERTH, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes,
+  market: MARKET, regulars: aroundStall(MARKET, [[-2.6, 2.0], [2.9, 2.6], [0.6, 4.2]]), berth: BERTH, boathouse: BOATHOUSE, ferry: FERRY, home: HOME, plot2: PLOT2, jars: JARS, press: PRESS, olives: OLIVES, boxes: townBoxes,
   // the festivals' fair (game/festivals.ts): a ring dance round the fountain in the square
   fair: { x: FOUNT.x, z: FOUNT.z, r: 3.3, gap: 1.8 } };
 
 const BOATS: { k: string; at: Placement }[] = [];
-function islandKinds(): Kind[] {
+/**
+ * The island's things. Every section places the whole island (the same dice each time, so nothing moves from one
+ * section to the next), but makes the models only of what stands inside its own window; the rest goes to `far`,
+ * for the view from afar (`farView`).
+ */
+function islandKinds(win: Rect, far: Map<string, Placement[]>): Kind[] {
   MOORINGS.length = 0; BOATS.length = 0; // (made again after a voyage away and back)
   const kinds: Kind[] = [];
-  const add = (name: string, parts: Part[], at: Placement[]) => { if (at.length) kinds.push({ name, parts, at }); };
+  const add = (name: string, parts: () => Part[], at: Placement[]) => {
+    const here = at.filter((p) => inR(p.x, p.z, win)), away = at.filter((p) => !inR(p.x, p.z, win));
+    if (away.length) far.set(name, [...(far.get(name) ?? []), ...away]);
+    if (here.length) kinds.push({ name, parts: parts(), at: here });
+  };
   const at = (x: number, z: number, yaw = 0, scale = 1, dy = 0): Placement => ({ x, y: heightAt(x, z) + dy, z, yaw, scale });
 
   // the town
@@ -466,11 +492,11 @@ function islandKinds(): Kind[] {
   const byKind = new Map<string, Placement[]>();
   BUILDINGS.forEach((b, i) => { const l = byKind.get(b.kind) ?? []; l.push({ x: b.x, y: PADS[i]!.y, z: b.z, yaw: b.yaw }); byKind.set(b.kind, l); });
   for (const b of RING_HOUSES) { const l = byKind.get(b.kind) ?? []; l.push({ x: b.x, y: QUAY_Y, z: b.z, yaw: b.yaw }); byKind.set(b.kind, l); }
-  for (const [k, l] of byKind) add(k, house[k]!(), l);
+  for (const [k, l] of byKind) add(k, house[k]!, l);
   const PY = townY(FOUNT.x, FOUNT.z);
-  add("fountain", medFountain(), [{ x: FOUNT.x, y: PY, z: FOUNT.z, yaw: 0 }]);
-  add("windmill", medWindmill(), MILLS.map((m, i) => ({ x: m.x, y: MILLPADS[i]!.y, z: m.z, yaw: 0.25 + i * 0.4 })));
-  add("bench", bench(), [{ x: -59.5, y: PY, z: 14.6, yaw: 0 }, { x: -52.5, y: PY, z: 14.6, yaw: 0 }, { x: -61.6, y: PY, z: 20, yaw: Math.PI / 2 }, { x: -50.4, y: PY, z: 20, yaw: Math.PI / 2 },
+  add("fountain", () => medFountain(), [{ x: FOUNT.x, y: PY, z: FOUNT.z, yaw: 0 }]);
+  add("windmill", () => medWindmill(), MILLS.map((m, i) => ({ x: m.x, y: MILLPADS[i]!.y, z: m.z, yaw: 0.25 + i * 0.4 })));
+  add("bench", () => bench(), [{ x: -59.5, y: PY, z: 14.6, yaw: 0 }, { x: -52.5, y: PY, z: 14.6, yaw: 0 }, { x: -61.6, y: PY, z: 20, yaw: Math.PI / 2 }, { x: -50.4, y: PY, z: 20, yaw: Math.PI / 2 },
     { x: -TW - 2.2, y: QUAY_Y, z: HC.z + 38, yaw: Math.PI / 2 }, { x: TW + 2.2, y: QUAY_Y, z: HC.z + 58, yaw: Math.PI / 2 }, { x: HC.x - 2.9, y: QUAY_Y, z: HC.z + 3.2, yaw: 0.8 }]);
 
   // the round harbour (Carthage's plan): seven sectors of the ring of sheds (the eighth is the mouth to the trade
@@ -483,18 +509,19 @@ function islandKinds(): Kind[] {
     (n ? isleGate : isle).push({ x: HC.x + Math.cos(phi) * Im, y: QUAY_Y, z: HC.z + Math.sin(phi) * Im, yaw: -phi });
   }
   const ringO = { rw: RING_R0, rb: RING_R1, span: A8, bays: 6, floor: SLIP_Y - QUAY_Y }, isleO = { rw: ISLE_R, rb: ISLE_IN, span: A8, bays: 2, floor: SLIP_Y - QUAY_Y, h0: 3.0, h1: 4.4 };
-  add("sheds", slipSheds(ringO), ring); add("sheds-gate", slipSheds({ ...ringO, gate: true }), ringGate);
-  add("isle-sheds", slipSheds(isleO), isle); add("isle-sheds-gate", slipSheds({ ...isleO, gate: true }), isleGate);
-  add("causeway", causeway(RING_R0 - ISLE_R + 0.8), [{ x: HC.x, y: QUAY_Y, z: HC.z - ISLE_R + 0.4, yaw: Math.PI }]);
+  add("sheds", () => slipSheds(ringO), ring); add("sheds-gate", () => slipSheds({ ...ringO, gate: true }), ringGate);
+  add("isle-sheds", () => slipSheds(isleO), isle); add("isle-sheds-gate", () => slipSheds({ ...isleO, gate: true }), isleGate);
+  add("causeway", () => causeway(RING_R0 - ISLE_R + 0.8), [{ x: HC.x, y: QUAY_Y, z: HC.z - ISLE_R + 0.4, yaw: Math.PI }]);
   // the trade harbour: short jetties out from the quays, the chain across the mouth between the outer towers
   const JW = [HC.z + 42, HC.z + 64], JE = [HC.z + 52, HC.z + 74];
-  add("pier", pier(4.6), [...JW.map((z) => ({ x: -TW - 0.2, y: QUAY_Y - 0.05, z, yaw: Math.PI / 2 })), ...JE.map((z) => ({ x: TW + 0.2, y: QUAY_Y - 0.05, z, yaw: -Math.PI / 2 }))]);
-  add("chain", harbourChain(2 * TW + 0.4, 1.3), [{ x: 0, y: 0.35, z: MOUTH - 2.2, yaw: 0 }]); // let down, so boats pass over it
+  add("pier", () => pier(4.6), [...JW.map((z) => ({ x: -TW - 0.2, y: QUAY_Y - 0.05, z, yaw: Math.PI / 2 })), ...JE.map((z) => ({ x: TW + 0.2, y: QUAY_Y - 0.05, z, yaw: -Math.PI / 2 }))]);
+  add("boathouse", boathouse, [BOATHOUSE]); add("boathouse-piles", boathousePiles, [BOATHOUSE]); add("ferry-stand", ferryStand, [FERRY.stand]);
+  add("chain", () => harbourChain(2 * TW + 0.4, 1.3), [{ x: 0, y: 0.35, z: MOUTH - 2.2, yaw: 0 }]); // let down, so boats pass over it
 
   // boats: drawn up in the sheds (bow to the water), moored in the basins, and on the beaches
   const paint: Record<string, RGB> = { "boat-a": hex("#2f6fa8"), "boat-b": hex("#3b7d5c"), "boat-c": hex("#e0b43c") };
   const seedOf = (k: string) => 61 + Object.keys(paint).indexOf(k);
-  const afloat = (k: string, x: number, z: number, yaw: number, scale = 1) => MOORINGS.push({ x, z, yaw, scale, seed: seedOf(k), paint: paint[k]!, rig: scale > 1.2 ? "sail" : "oars" });
+  const afloat = (k: string, x: number, z: number, yaw: number, scale = 1) => MOORINGS.push({ x, z, yaw, scale, seed: seedOf(k), paint: paint[k]!, rig: scale > 1.2 ? "sail" : "oars", look: PUNIC[k] });
   const ashore = (k: string, x: number, z: number, yaw: number) => BOATS.push({ k, at: { x, y: heightAt(x, z) + 0.36, z, yaw } });
   const kinds3 = ["boat-a", "boat-b", "boat-c"];
   for (const p of ring) for (let i = 0; i < 6; i++) {
@@ -513,17 +540,17 @@ function islandKinds(): Kind[] {
     const t = (deg * Math.PI) / 180;
     afloat(k, HC.x + Math.cos(t) * R, HC.z + Math.sin(t) * R, -t + Math.PI / 2);
   }
-  // along the trade harbour's quays (two big merchantmen among them) and beside the jetties
+  // along the trade harbour's quays (a big merchantman among them; the ferry and the boathouse have the west quay by the first jetty) and beside the jetties
   const zq = HC.z + 34;
-  afloat("boat-c", -TW + 1.5, JW[0]! + 8, Math.PI / 2 + 0.03, 1.6); afloat("boat-b", -TW + 1.2, JW[1]! + 7, Math.PI / 2 - 0.04);
+  afloat("boat-b", -TW + 1.2, JW[1]! + 7, Math.PI / 2 - 0.04);
   afloat("boat-c", TW - 1.2, zq + 4, -Math.PI / 2); afloat("boat-b", TW - 1.5, JE[0]! + 10, -Math.PI / 2 + 0.03, 1.6); afloat("boat-a", TW - 1.2, JE[1]! + 8, -Math.PI / 2);
-  afloat("boat-b", -TW + 2.6, JW[0]! + 1.9, 0); afloat("boat-a", -TW + 2.6, JW[1]! - 1.9, 0.04); afloat("boat-c", TW - 2.6, JE[0]! - 1.9, Math.PI); afloat("boat-b", TW - 2.6, JE[1]! + 2.1, Math.PI - 0.05);
-  afloat("boat-a", 0.6, MOUTH - 9, 0.25);
+  afloat("boat-a", -TW + 2.6, JW[1]! - 1.9, 0.04); afloat("boat-c", TW - 2.6, JE[0]! - 1.9, Math.PI); afloat("boat-b", TW - 2.6, JE[1]! + 2.1, Math.PI - 0.05);
+  afloat("boat-a", 2.4, MOUTH - 12.5, 0.25);
   ashore("boat-b", BEACH.x - 4, BEACH.z - 1.5, 1.2); ashore("boat-c", BEACH.x + 5, BEACH.z - 0.5, 1.9);
   for (const z of [-4, 6]) { const x = BAY.x - BAY.r - 2.5; ashore(z < 0 ? "boat-a" : "boat-c", x, BAY.z + z, z * 0.05); }
-  for (const k of ["boat-a", "boat-b", "boat-c"]) add(k, boat(seedOf(k), paint[k]!), BOATS.filter((b) => b.k === k).map((b) => b.at));
+  for (const k of ["boat-a", "boat-b", "boat-c"]) add(k, () => boat(seedOf(k), paint[k]!), BOATS.filter((b) => b.k === k).map((b) => b.at));
   // cargo on the quays, by the warehouse doors (its crates and the barrels there are the game's: quayBoxes)
-  add("cargo", cargo(31), quayCargo().cg);
+  add("cargo", () => cargo(31), quayCargo().cg);
 
   // nature: keep clear of the town, the square, roads, fields, beaches and each other
   const busy = (x: number, z: number, m: number) => townMask(x, z, edge(x, z)) > 0.05 || FLATS.some((f) => inR(x, z, f.r, f.m + m)) || roadDist(x, z) < 0.8 + m * 0.5;
@@ -534,11 +561,13 @@ function islandKinds(): Kind[] {
   const put = (list: Placement[], x: number, z: number, r: number, scale: number, rot: number) => {
     const p: [number, number, number] = [x, z, r]; placed.push(p); near.add(x - 8, z - 8, x + 8, z + 8, p); list.push(at(x, z, rot, scale, -0.05));
   };
+  // (no tree in front of a door: the 2 m before every house's front)
+  const atDoor = (x: number, z: number) => BUILDINGS.some((b) => { const d = (SIZE[b.kind]?.[1] ?? 3) + 2; return Math.hypot(b.x + Math.sin(b.yaw) * d - x, b.z + Math.cos(b.yaw) * d - z) < 3; });
   const scatter = (lists: Placement[][], n: number, tries: number, pick: (r: () => number) => [number, number], r: number, m: number, sc: [number, number], seed: number, ok = (_x: number, _z: number) => true) => {
     const rr = rng(seed);
     for (let k = 0; k < tries && lists.flat().length < n; k++) {
       const [x, z] = pick(rr);
-      if (busy(x, z, m) || !land(x, z, m + 1) || !free(x, z, r) || !ok(x, z)) continue;
+      if (busy(x, z, m) || !land(x, z, m + 1) || !free(x, z, r) || !ok(x, z) || atDoor(x, z)) continue;
       put(lists[Math.floor(rr() * lists.length)]!, x, z, r, sc[0] + rr() * (sc[1] - sc[0]), rr() * 6);
     }
   };
@@ -548,7 +577,7 @@ function islandKinds(): Kind[] {
   // street lamps (lit at dusk): along the trade quays' edges, round the ring street, at the square's corners and
   // out along the roads near town; kept clear of the cargo, the market stall, the bikes and the berth
   const lamps: Placement[] = [], { cg, bar } = quayCargo();
-  const keepOff = [...cg, ...bar, MARKET, BERTH, ...(islandScene.bikes ?? [])];
+  const keepOff = [...cg, ...bar, MARKET, BERTH, ...BIKES];
   const lamp = (x: number, z: number, yaw: number) => {
     if (!free(x, z, 1.2) || keepOff.some((p) => Math.hypot(p.x - x, p.z - z) < 2.6) || edge(x, z) < 0.5) return;
     put(lamps, x, z, 1.2, 1, yaw);
@@ -573,13 +602,13 @@ function islandKinds(): Kind[] {
       along += L;
     }
   }
-  add("street-lamp", streetLamp(), lamps);
+  add("street-lamp", () => streetLamp(), lamps);
 
   // the lone fir on a headland of the cliff path, a rock outcrop beside it (photo 3)
   const head = CLIFF[Math.floor(CLIFF.length * 0.55)]!, hx = head[0] * 1.04, hz = head[1] * 1.04;
   const fir: Placement[] = [], rocks: Placement[] = [];
   put(fir, hx, hz, 3, 1.25, 0.4); put(rocks, hx + 3.2, hz + 1.4, 3, 1, 1.0);
-  add("spruce-lone", spruce(149, 1.1), fir);
+  add("spruce-lone", () => spruce(149, 1.1), fir);
   // cypresses along the roads (two kinds)
   const cyp: Placement[][] = [[], []], cr = rng(71);
   for (const rd of ROADS.slice(0, 4)) for (let i = 1; i < rd.length; i++) {
@@ -592,7 +621,7 @@ function islandKinds(): Kind[] {
     }
   }
   for (const [x, z] of [[-45.4, 3.2], [-66, 8], [-66, 24]] as const) put(cyp[0]!, x, z, 1.4, 1, 1);
-  add("cypress-a", cypress(81), cyp[0]!); add("cypress-b", cypress(82, 1.15), cyp[1]!);
+  add("cypress-a", () => cypress(81), cyp[0]!); add("cypress-b", () => cypress(82, 1.15), cyp[1]!);
 
   // the wooded hill: spruces and birches up top, stone pines round its foot
   const spr: Placement[][] = [[], [], []], bir: Placement[][] = [[], [], []], pin: Placement[][] = [[], [], []], olv: Placement[][] = [[], [], []];
@@ -603,11 +632,12 @@ function islandKinds(): Kind[] {
   scatter(pin, 60, 6000, anywhere, 7, 2.5, [0.85, 1.15], 76);
   scatter(olv, 40, 3000, disc(-58 * S, 58 * S, 24), 3.2, 1.5, [0.9, 1.2], 72);
   scatter(olv, 58, 2000, disc(66 * S, -2 * S, 24), 3.2, 1.5, [0.9, 1.2], 78, (x, z) => edge(x, z) > 8);
-  spr.forEach((l, i) => add(`spruce-${i}`, spruce(141 + i, 0.9 + i * 0.1), l));
-  bir.forEach((l, i) => add(`birch-${i}`, birch(131 + i, i + 1), l));
-  pin.forEach((l, i) => add(`pine-${i}`, stonePine(151 + i), l));
-  olv.forEach((l, i) => add(`olive-${i}`, olive(91 + i), l));
-  olv.forEach((l, i) => { for (const o of l) OLIVES.push({ x: o.x, y: o.y, z: o.z, yaw: o.yaw, scale: o.scale ?? 1, seed: 91 + i }); });
+  spr.forEach((l, i) => add(`spruce-${i}`, () => spruce(141 + i, 0.9 + i * 0.1), l));
+  bir.forEach((l, i) => add(`birch-${i}`, () => birch(131 + i, i + 1), l));
+  pin.forEach((l, i) => add(`pine-${i}`, () => stonePine(151 + i), l));
+  olv.forEach((l, i) => add(`olive-${i}`, () => olive(91 + i), l));
+  OLIVES.length = 0;
+  olv.forEach((l, i) => { for (const o of l) if (inR(o.x, o.z, win)) OLIVES.push({ x: o.x, y: o.y, z: o.z, yaw: o.yaw, scale: o.scale ?? 1, seed: 91 + i }); });
 
   // hedgerows along some edges of the fields (only where nothing else stands)
   const hed: Placement[][] = [[], [], []], hr = rng(79);
@@ -622,7 +652,7 @@ function islandKinds(): Kind[] {
       }
     }
   }
-  hed.forEach((l, i) => add(`bush-${i}`, bush(171 + i), l));
+  hed.forEach((l, i) => add(`bush-${i}`, () => bush(171 + i), l));
 
   // two wheat fields behind fences, by the farmhouses
   const wheat: Placement[][] = [[], [], [], []], wr = rng(76), fence: Placement[] = [];
@@ -633,8 +663,8 @@ function islandKinds(): Kind[] {
     for (let x = E.x0; x < E.x1 - 0.1; x += 2) { fence.push({ x, y, z: E.z0, yaw: 0 }); if (Math.abs(x + 1 - (E.x0 + E.x1) / 2) > 1.5 || n) fence.push({ x, y, z: E.z1, yaw: 0 }); }
     for (let z = E.z0; z < E.z1 - 0.1; z += 2) { fence.push({ x: E.x0, y, z: z + 2, yaw: Math.PI / 2 }); fence.push({ x: E.x1, y, z: z + 2, yaw: Math.PI / 2 }); }
   }
-  wheat.forEach((l) => add("wheat", wheatPatch(3000 + wheat.indexOf(l) * 17, 3000 - wheat.indexOf(l) * 23), l));
-  add("fence", fenceSegment(), fence);
+  wheat.forEach((l) => add("wheat", () => wheatPatch(3000 + wheat.indexOf(l) * 17, 3000 - wheat.indexOf(l) * 23), l));
+  add("fence", () => fenceSegment(), fence);
 
   // the cliff path's low dry-stone walls, both sides along stretches of it (photo 3)
   const walls: Placement[][] = [[], []];
@@ -648,8 +678,8 @@ function islandKinds(): Kind[] {
       walls[sg > 0 ? 0 : 1]!.push(at(x, z, Math.atan2(-dz, dx), 1, -0.08));
     }
   }
-  add("wall-a", lowWall(2.4, 95), walls[0]!); add("wall-b", lowWall(2.4, 96), walls[1]!);
-  add("outcrop", outcrop(97), rocks);
+  add("wall-a", () => lowWall(2.4, 95), walls[0]!); add("wall-b", () => lowWall(2.4, 96), walls[1]!);
+  add("outcrop", () => outcrop(97), rocks);
 
   // flower meadows: on the cliff tops along the path, and on the open hillsides
   const mead: Placement[][] = [[], [], [], [], [], []], mr = rng(77), mtiles = new Tiles<[number, number]>();
@@ -661,29 +691,182 @@ function islandKinds(): Kind[] {
   };
   for (const [x, z] of CLIFF) for (let k = 0; k < 6; k++) meadow(x + (mr() - 0.5) * 12, z + (mr() - 0.5) * 12);
   for (let x = -100; x < 100 && nm < 300; x += 2) for (let z = -100; z < 88 && nm < 300; z += 2) if (noise(x * 0.09, z * 0.09, 51) > 0.64) meadow(x, z);
-  mead.forEach((l, i) => add("meadow", meadowPatch(4000 + i * 13, 4000 + i * 29, () => true), l));
+  mead.forEach((l, i) => add("meadow", () => meadowPatch(4000 + i * 13, 4000 + i * 29, () => true), l));
   return smoothKinds(kinds);
 }
 
 // made when the world is first built from the island (and let go again by `release` when you sail away from it,
 // as one island of a chain: island/chain/)
-let KINDS: Kind[] | null = null;
 
-/** the island as a scene (see farm/scene.ts) */
-export const islandScene: Scene = {
-  name: "island", label: "island", thirdPerson: true,
-  half: HALF, haze: 0.35, ymin: -2.4, ymax: 28.0, waterY: WATER_Y,
-  heightAt, groundColor, innerOf, kinds: () => (KINDS ??= islandKinds()),
-  // the AO grid spans the whole 256 m world: at 40 cm it is 33 MB, at 20 cm it would be eight times that
-  aoCell: 0.4,
-  // ... and it opens on the 20 cm grid: at 10 cm the ground alone is ~190 MB of cells and takes three times as long to build
-  floor: 0.2,
-  sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES] },
-  pools: [[FOUNT.x - FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + 0.1, FOUNT.z - FOUNTAIN.r, FOUNT.x + FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + FOUNTAIN.water, FOUNT.z + FOUNTAIN.r, 1]],
-  sea: { floorY: FLOOR_Y, floor: G.deepest, wade: 1.15 },
-  bikes: [{ x: -TW - 2.4, y: QUAY_Y, z: HC.z + 47, yaw: 0 }, { x: 60, y: 0, z: 8.6, yaw: Math.PI / 2 }].map((b) => ({ ...b, y: heightAt(b.x, b.z) })),
-  spawn: { x: -TW - 2.2, y: 0.8, z: HC.z + 50, yaw: 0, pitch: -0.12 },
-  orbit: { yaw: 0.5, pitch: 0.78, dist: 260, tx: 0, tz: 8 },
+
+// ───────────────────────── the four sections ─────────────────────────
+
+/**
+ * The island is too big for a phone to hold whole (about 750 MB), so it is four sections, each a world of its own:
+ * the harbour town with the west farms, the wooded hill, the windmill ridge with the north cliffs, and the east bay.
+ * They share one set of coordinates, ground and dice; a section only builds its own `window` (whole 4 m chunks), a
+ * few metres wider than its ground on every side, so you can step over the line and back without going to and fro.
+ * The rest of the island is drawn from afar (`farView`). Walking or sailing over the line travels to the next one
+ * (island/chain/voyage.ts), and only one is ever in memory.
+ */
+export type SectionId = "town" | "wood" | "ridge" | "bay";
+export const SECTIONS: Record<SectionId, { label: string; window: Rect }> = {
+  town: { label: "Carthage town", window: { x0: -112, z0: -28, x1: 56, z1: 128 } },
+  wood: { label: "Pinewood Hill", window: { x0: -112, z0: -112, x1: 8, z1: -12 } },
+  ridge: { label: "Windmill Ridge", window: { x0: -8, z0: -112, x1: 104, z1: -12 } },
+  bay: { label: "White Bay", window: { x0: 40, z0: -36, x1: 128, z1: 100 } },
 };
-/** let the island's things go (the world built from them is gone): they are made again if you come back */
-export const releaseIsland = () => { KINDS = null; };
+/** which section's ground a point is on (every point of the island and the sea round it is one's) */
+export const sectionAt = (x: number, z: number): SectionId => (x >= 48 ? (z >= -28 ? "bay" : "ridge") : z >= -20 ? "town" : x < 0 ? "wood" : "ridge");
+/** how far over the line you go before the next section takes over */
+const OVER = 4;
+/** the section to go on to from `here`, once you are well over the line; null while you are still in this one */
+export function sectionPast(here: SectionId, x: number, z: number): SectionId | null {
+  const to = sectionAt(x, z);
+  if (to === here) return null;
+  for (const [dx, dz] of [[OVER, 0], [-OVER, 0], [0, OVER], [0, -OVER]] as const) if (sectionAt(x + dx, z + dz) === here) return null;
+  return to;
+}
+/** metres inside the island's coast (negative: out at sea) */
+export const coastEdge = edge;
+
+/** what a building looks like from afar: half sizes, wall height, walls, roof (null: flat) */
+const FAR_WALL: Record<string, [number, RGB, boolean]> = {
+  "house-a": [6, MED.white, true], "house-b": [6.7, MED.ochre, false], "house-c": [3.1, MED.pink, true], "house-d": [8.9, MED.yellow, true], "house-e": [6.7, MED.white, false],
+  "house-f": [6, MED.rose, true], "house-g": [8.9, MED.pink, true], "house-h": [3.1, MED.white, true], "house-i": [6, MED.white, true],
+  "wh-a": [4.8, MED.ochre, true], "wh-b": [4.8, MED.white, true], church: [6.6, MED.white, true], tower: [11, MED.stoneA, false],
+};
+/** a tree from afar: trunk height, crown's middle height, its half width and half height, colour */
+const FAR_TREE: [RegExp, number, number, number, number, RGB][] = [
+  [/^pine/, 4.6, 5.6, 2.7, 1.1, hex("#5f8a3e")], [/^cypress/, 0.6, 3.4, 0.6, 3.0, hex("#3f6238")], [/^olive/, 1.2, 2.4, 1.6, 1.1, hex("#8b9a68")],
+  [/^spruce/, 0.8, 4.2, 1.6, 3.6, hex("#3f6a48")], [/^birch/, 2.4, 4.6, 1.4, 2.2, hex("#8fb04e")], [/^bush/, 0, 0.6, 1.0, 0.6, hex("#6d8c3e")],
+];
+/**
+ * The rest of the island as seen from one section: its ground as one smooth sheet on 2 m squares (the sea bed too,
+ * so the bays look as deep as they are), and a few dozen triangles for each house and tree. Made once, never
+ * changed; 7 floats a vertex.
+ */
+function farView(win: Rect, far: Map<string, Placement[]>): Float32Array {
+  const v: number[] = [], ST = 2, N = (2 * HALF) / ST, N1 = N + 1, H = new Float32Array(N1 * N1), X = (i: number) => -HALF + i * ST;
+  for (let k = 0; k <= N; k++) for (let i = 0; i <= N; i++) { // (the corners' heights: the mean of the cells round each, as the smoothed ground is drawn)
+    const x = X(i), z = X(k); let h = 0;
+    for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]] as const) h += heightAt(x + dx, z + dz);
+    H[k * N1 + i] = h / 4;
+  }
+  const tri = (a: readonly number[], b: readonly number[], c: readonly number[], col: RGB, s = 1) => { for (const p of [a, b, c]) v.push(p[0]!, p[1]!, p[2]!, col[0] * s, col[1] * s, col[2] * s, 41); };
+  const quad = (a: number[], b: number[], c: number[], d: number[], col: RGB, s = 1) => { tri(a, b, c, col, s); tri(a, c, d, col, s); };
+  const out = (i: number, k: number) => { const x = X(i) + 1, z = X(k) + 1; return !inR(x, z, win); };
+  const P = (i: number, k: number) => [X(i), H[k * N1 + i]!, X(k)];
+  for (let k = 0; k < N; k++) for (let i = 0; i < N; ) {
+    if (!out(i, k)) { i++; continue; }
+    const c = groundColor(X(i) + 1, X(k) + 1), h = H[k * N1 + i]!;
+    const level = (n: number) => H[k * N1 + n] === h && H[(k + 1) * N1 + n] === h;
+    let e = i + 1; // (a level run of one colour, the sea bed or a quay, is one quad)
+    if (level(i)) while (e < N && level(e) && out(e, k)) { const q = groundColor(X(e) + 1, X(k) + 1); if (q[0] !== c[0] || q[1] !== c[1]) break; e++; }
+    if (e > i + 1 && !level(e)) e--;
+    quad(P(i, k), P(i, k + 1), P(e, k + 1), P(e, k), c);
+    // a hem down where it meets the section's own ground, so no crack shows between the two
+    for (let m = i; m < e; m++) for (const [di, dk, a, b] of [[1, 0, [m + 1, k], [m + 1, k + 1]], [-1, 0, [m, k + 1], [m, k]], [0, 1, [m + 1, k + 1], [m, k + 1]], [0, -1, [m, k], [m + 1, k]]] as const) {
+      const ni = m + di, nk = k + dk;
+      if (ni < 0 || nk < 0 || ni >= N || nk >= N || out(ni, nk)) continue;
+      const p = P(a[0]!, a[1]!), q = P(b[0]!, b[1]!);
+      quad(p, [p[0]!, p[1]! - 1.5, p[2]!], [q[0]!, q[1]! - 1.5, q[2]!], q, c, 0.85); quad(p, q, [q[0]!, q[1]! - 1.5, q[2]!], [p[0]!, p[1]! - 1.5, p[2]!], c, 0.85);
+    }
+    i = e;
+  }
+  /** a block with a gable roof (ridge along its x), or a flat one */
+  const block = (p: Placement, hx: number, hz: number, h: number, wall: RGB, roof: boolean, y0 = -1) => {
+    const c = Math.cos(p.yaw), s = Math.sin(p.yaw), W = (x: number, y: number, z: number) => [p.x + x * c + z * s, p.y + y, p.z - x * s + z * c];
+    const b = [[-hx, hz], [hx, hz], [hx, -hz], [-hx, -hz]] as const;
+    for (let n = 0; n < 4; n++) { const [ax, az] = b[n]!, [bx, bz] = b[(n + 1) % 4]!; quad(W(ax, y0, az), W(bx, y0, bz), W(bx, h, bz), W(ax, h, az), wall, n % 2 ? 0.93 : 1); }
+    if (!roof) { quad(W(-hx, h, hz), W(hx, h, hz), W(hx, h, -hz), W(-hx, h, -hz), MED.slab); return; }
+    const r = h + hz * 0.36 + 0.2, ox = hx + 0.25, oz = hz + 0.35, e = h - 0.05;
+    quad(W(-ox, e, oz), W(ox, e, oz), W(ox, r, 0), W(-ox, r, 0), MED.tileA); quad(W(ox, e, -oz), W(-ox, e, -oz), W(-ox, r, 0), W(ox, r, 0), MED.tileB);
+    for (const g of [-1, 1]) { const a = W(g * hx, h, hz), t = W(g * hx, r - 0.1, 0), d = W(g * hx, h, -hz); if (g > 0) tri(a, d, t, wall); else tri(d, a, t, wall); }
+  };
+  /** a round thing: a spindle of six sides from y0 up to y1, `rad` wide at `ym` */
+  const spindle = (x: number, z: number, y0: number, ym: number, y1: number, rad: number, col: RGB) => {
+    for (let n = 0; n < 6; n++) {
+      const a = (n / 6) * Math.PI * 2, b = ((n + 1) / 6) * Math.PI * 2, p = [x + Math.cos(a) * rad, ym, z + Math.sin(a) * rad], q = [x + Math.cos(b) * rad, ym, z + Math.sin(b) * rad];
+      tri(q, p, [x, y1, z], col); tri(p, q, [x, y0, z], col, 0.8);
+    }
+  };
+  for (const [name, at] of far) for (const p of at) {
+    const w = FAR_WALL[name], k = p.scale ?? 1;
+    if (w) {
+      const [hx, hz] = SIZE[name]!;
+      block(p, hx, hz, w[0], w[1], w[2]);
+      // the door and the shuttered windows, front and back, a storey every 2.9 m
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw), Q = (x: number, y: number, z: number) => [p.x + x * c + z * s, p.y + y, p.z - x * s + z * c];
+      const pane = (x: number, y: number, side: number, hw: number, h: number, col: RGB) => { const z = side * (hz + 0.04), l = -side * hw; quad(Q(x + l, y, z), Q(x - l, y, z), Q(x - l, y + h, z), Q(x + l, y + h, z), col); };
+      for (const side of [1, -1]) {
+        if (side > 0) pane(0, 0.1, side, 0.5, 2.1, MED.shBrown);
+        for (let y = 1.1; y + 1.5 < w[0]; y += 2.9) for (const x of [-0.55, 0.55]) pane(x * hx, y, side, 0.5, 1.15, name.length % 2 ? MED.shGreen : MED.shBlue);
+      }
+      continue;
+    }
+    if (name === "windmill") { spindle(p.x, p.z, p.y + 5, p.y + 6.2, p.y + 8.6, 2.4, MED.thatch); block(p, 1.8, 1.8, 6, MED.white, false); for (const d of [-1, 1]) block({ ...p, y: p.y + 5.6, x: p.x + Math.sin(p.yaw) * 2.4, z: p.z + Math.cos(p.yaw) * 2.4 }, d > 0 ? 3.4 : 0.35, 0.05, d > 0 ? 0.35 : 3.4, MED.canvas, false, d > 0 ? -0.35 : -3.4); continue; }
+    if (name.startsWith("sheds")) { // the ring of ship sheds: a bay for every slip, tiled roofs
+      for (let n = 0; n < 6; n++) { const t = -p.yaw - Math.PI / 8 + ((n + 0.5) * Math.PI) / 24, R = (RING_R0 + RING_R1) / 2; block({ x: HC.x + Math.cos(t) * R, y: QUAY_Y, z: HC.z + Math.sin(t) * R, yaw: -t }, 2.9, 1.6, 3.4, MED.ochre, true, 1.6); }
+      continue;
+    }
+    const tr = FAR_TREE.find((t) => t[0].test(name));
+    if (tr) {
+      const [, th, cy, rw, rh, col] = tr;
+      if (th > 0.7) block({ ...p, yaw: 0 }, 0.14 * k, 0.14 * k, th * k, hex("#6b5540"), false, -0.3);
+      spindle(p.x, p.z, p.y + (cy - rh) * k, p.y + (cy - rh * (rh > 2 ? 0.55 : 0)) * k, p.y + (cy + rh) * k, rw * k, col);
+    }
+  }
+  return new Float32Array(v);
+}
+
+/** a section as a scene (see farm/scene.ts). Its things are made when its world is first built and let go again by
+ * `release` when you leave it; `far` is the rest of the island, to draw behind it */
+export type SectionScene = Scene & { release(): void; far(): Float32Array };
+function sectionScene(id: SectionId, spawn: Scene["spawn"], orbit: Scene["orbit"]): SectionScene {
+  const { label, window: win } = SECTIONS[id];
+  let K: Kind[] | null = null, F: Float32Array | null = null;
+  const away = new Map<string, Placement[]>();
+  const here = (b: Placement) => inR(b.x, b.z, win);
+  const make = () => { away.clear(); return (K = islandKinds(win, away)); };
+  return {
+    name: "island", label, thirdPerson: true, window: win,
+    half: HALF, haze: 0.35, ymin: -2.4, ymax: 28.0, waterY: WATER_Y,
+    heightAt, groundColor, innerOf, kinds: () => K ?? make(),
+    // the AO grid spans the section: at 20 cm it would be eight times as big
+    aoCell: 0.4,
+    // ... and it opens on the 20 cm grid: at 10 cm the ground alone takes three times as long to build
+    floor: 0.2,
+    sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES] },
+    pools: id === "town" ? [[FOUNT.x - FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + 0.1, FOUNT.z - FOUNTAIN.r, FOUNT.x + FOUNTAIN.r, townY(FOUNT.x, FOUNT.z) + FOUNTAIN.water, FOUNT.z + FOUNTAIN.r, 1]] : [],
+    sea: { floorY: FLOOR_Y, floor: G.deepest, wade: 1.15 },
+    bikes: BIKES.filter(here),
+    spawn, orbit,
+    release: () => { K = null; F = null; away.clear(); },
+    far: () => { if (!F) { if (!K) make(); F = farView(win, away); away.clear(); } return F; },
+  };
+}
+const BIKES: Placement[] = [{ x: -TW - 2.4, y: QUAY_Y, z: HC.z + 47, yaw: 0 }, { x: 60, y: 0, z: 8.6, yaw: Math.PI / 2 }, { x: 14.5, y: 0, z: -21.4, yaw: 0.6 }].map((b) => ({ ...b, y: heightAt(b.x, b.z) }));
+const on = (x: number, z: number, yaw: number, pitch = -0.08) => ({ x, y: heightAt(x, z) + 0.2, z, yaw, pitch });
+
+/** the harbour town (the section you arrive at by ferry, with the market and the berth) */
+export const islandScene = sectionScene("town", { x: -TW - 2.2, y: 0.8, z: HC.z + 50, yaw: 0, pitch: -0.12 }, { yaw: 0.5, pitch: 0.78, dist: 260, tx: 0, tz: 8 });
+export const woodScene = sectionScene("wood", on(-26, -38, 0.6), { yaw: 0.5, pitch: 0.7, dist: 150, tx: -46, tz: -50 });
+export const ridgeScene = sectionScene("ridge", on(20, -27, 0.4), { yaw: 0.5, pitch: 0.7, dist: 150, tx: 40, tz: -50 });
+export const bayScene = sectionScene("bay", on(75, 20, 0.9), { yaw: 0.8, pitch: 0.7, dist: 150, tx: 78, tz: 10 });
+/** a beach in a section for the rowboat, its bow out to sea and no rocks or bars before it: the first level sand going
+ * round the coast between two directions (degrees) */
+function landing(id: SectionId, from: number, to: number) {
+  for (let d = from; from < to ? d <= to : d >= to; d += from < to ? 1 : -1) {
+    const a = (d * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    for (let R = 125; R > 60; R -= 0.5) {
+      const x = c * R, z = s * R, e = edge(x, z);
+      if (e < 1) continue;
+      if (e < 3.5 && sectionAt(x, z) === id && heightAt(x, z) > 0.05 && heightAt(x, z) < 0.55 && heightAt(x + c * 4, z + s * 4) < -0.2 && [5, 6, 7, 8, 9, 10].every((o) => [-1, 0, 1].every((l) => heightAt(x + c * o - s * l, z + s * o + c * l) < -0.35))) return { x: r10(x), z: r10(z), yaw: Math.atan2(-s, c) };
+      break;
+    }
+  }
+  return null;
+}
+export const BEACHES = { wood: landing("wood", 196, 235) ?? { x: -98, z: -30, yaw: Math.PI }, ridge: landing("ridge", -20, -50) ?? { x: 96, z: -40, yaw: 0 }, bay: landing("bay", 14, 45) ?? { x: 96, z: 34, yaw: 0 } };
+export { ROADS, CLIFF, FIELDS, MILLS, BUILDINGS };

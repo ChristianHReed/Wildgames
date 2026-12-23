@@ -89,9 +89,11 @@ export type Stuff = {
  * stay empty, instead of every closed space counting as solid.
  */
 export type Shell = {
-    base: number[];
-    look: number[];
-    pieces: Piece[];
+    base: Float32Array;
+    look: Float32Array;
+    /** cut from the surface when first asked for (the first hit): most things are never hurt, and theirs would take many
+     * times the memory of the surface itself */
+    readonly pieces: Piece[];
     smin: number;
     lo: number[];
     hi: number[];
@@ -118,7 +120,9 @@ export declare function chunkOf(shell: Shell, p: Piece): number[];
  */
 export declare class Breakable {
     readonly shell: Shell;
-    pieces: Piece[];
+    private left;
+    /** the pieces still there (all of the shell's until it is first cut) */
+    get pieces(): Piece[];
     cut: Set<number>;
     /** the caps of each cut cube, kept between surfaces; cubes whose caps may have changed */
     private caps;

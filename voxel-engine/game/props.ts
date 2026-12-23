@@ -10,6 +10,7 @@
  * - olives hanging in an olive tree's leaf clumps, green while they ripen and nearly black when ready.
  */
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
+import { PARCELS } from "./parcels";
 import { K } from "./models";
 
 type RGB = readonly [number, number, number];
@@ -24,12 +25,28 @@ export const PK = {
 };
 
 /** what each container is: its size (half width along x, half depth along z, height) */
-export type BoxKind = "crate" | "barrel" | "jar";
+/** ("store": the shelves in your store shed, which hold your home's stock and stay where they are) */
+export type BoxKind = "crate" | "barrel" | "jar" | "store";
 export const BOX_SIZE: Record<BoxKind, { hw: number; hd: number; h: number }> = {
   crate: { hw: 0.31, hd: 0.21, h: 0.38 },
   barrel: { hw: 0.27, hd: 0.27, h: 0.72 },
   jar: { hw: 0.2, hd: 0.2, h: 0.68 },
+  store: { hw: 1.5, hd: 0.27, h: 1.75 },
 };
+
+/** where the crates stand on the store's shelves (their feet): four on each of two shelves */
+export const SHELF_CRATES = [0.12, 0.72].flatMap((y) => [-1.08, -0.36, 0.36, 1.08].map((x) => [x, y, 0] as const));
+/** the shelves in the store shed: uprights, three boards, crates on the lower two, jars and baskets on top */
+export function shelves(): number[] {
+  const t = new Tris(), { hw, hd, h } = BOX_SIZE.store, box = crate();
+  for (const x of [-hw, -0.02, hw - 0.05]) for (const z of [-hd, hd - 0.05]) t.box(x, 0, z, x + 0.05, 1.42, z + 0.05, PK.oakB);
+  for (const y of [0.08, 0.68, 1.28]) for (const s of [-1, 1]) t.box(-hw - 0.01, y, s < 0 ? -hd - 0.01 : 0.004, hw + 0.01, y + 0.04, s < 0 ? -0.004 : hd + 0.01, s < 0 ? PK.pineB : PK.pine);
+  for (const [x, y, z] of SHELF_CRATES) for (let i = 0; i < box.length; i += 6) t.a.push(box[i]! + x, box[i + 1]! + y, box[i + 2]! + z, box[i + 3]!, box[i + 4]!, box[i + 5]!);
+  for (let i = 0; i < 4; i++) { const x = -1.25 + i * 0.27; t.cylinder("y", x, 1.44, 0, 0.085, 0.24, 8, i % 2 ? PK.terraB : PK.terra); t.cylinder("y", x, 1.585, 0, 0.05, 0.05, 7, PK.cork); }
+  for (const x of [0.3, 0.85]) { t.cylinder("y", x, 1.42, 0, 0.2, 0.2, 10, PK.rope, PK.pineB); t.cylinder("y", x, 1.52, 0, 0.215, 0.03, 10, PK.pineB); }
+  t.box(1.18, 1.32, -0.12, 1.42, h - 0.2, 0.12, PK.pineC);
+  return t.a;
+}
 
 /** an open crate of pine slats: a floor, three slats a side with gaps, corner posts, rope handles at the ends */
 export function crate(): number[] {
@@ -75,8 +92,27 @@ export function jar(): number[] {
 const STUFF: Record<string, { c: RGB; c2: RGB; shape: "ball" | "long" | "sack" }> = {
   Tomato: { c: K.red, c2: K.redB, shape: "ball" }, Onion: { c: K.onion, c2: K.onionB, shape: "ball" }, Basil: { c: K.basil, c2: K.basilB, shape: "ball" },
   Olives: { c: PK.olive, c2: PK.oliveB, shape: "ball" }, Wheat: { c: hex("#d4b45c"), c2: hex("#c7a64f"), shape: "long" },
+  Apple: { c: hex("#c23b2c"), c2: hex("#a9b04a"), shape: "ball" }, Cherries: { c: hex("#a01f2c"), c2: hex("#7d1622"), shape: "ball" }, Peach: { c: hex("#f0a868"), c2: hex("#e08a5a"), shape: "ball" },
+  Orange: { c: hex("#ee8f2b"), c2: hex("#dc7a1c"), shape: "ball" }, Lemon: { c: hex("#f2d64a"), c2: hex("#e2c236"), shape: "ball" }, Coconut: { c: hex("#6b4a30"), c2: hex("#573a25"), shape: "ball" }, Blueberries: { c: hex("#3f4f8a"), c2: hex("#33406f"), shape: "ball" },
+  Egg: { c: hex("#f0e2c8"), c2: hex("#dcc09a"), shape: "ball" }, Milk: { c: hex("#f4f1e8"), c2: hex("#d9d4c6"), shape: "sack" }, Wool: { c: hex("#ece6d6"), c2: hex("#ddd5c2"), shape: "ball" },
+  "Goat's cheese": { c: hex("#f3e7bf"), c2: hex("#e2d09a"), shape: "sack" }, Grapes: { c: hex("#4b2a4f"), c2: hex("#5d3460"), shape: "ball" }, Wine: { c: hex("#5a2236"), c2: hex("#3f5a3a"), shape: "long" },
+  "Spoiled food": { c: hex("#5a4f2c"), c2: hex("#463d22"), shape: "ball" }, Compost: { c: hex("#3a2a1c"), c2: hex("#4a3624"), shape: "ball" }, Flowers: { c: hex("#e8d98a"), c2: hex("#c9889a"), shape: "ball" },
   Flour: { c: hex("#e6dcc3"), c2: hex("#d8cdb2"), shape: "sack" }, Bread: { c: K.bread, c2: K.crust, shape: "sack" },
 };
+const stuff = (k: string) => { const p = PARCELS[k]; return STUFF[k] ?? (p ? { c: hex(p.c), c2: hex(p.c2), shape: "sack" as const } : STUFF.Onion!); };
+/** what a crate aboard a boat holds, as a few heaps of its colours: dozens are drawn every frame */
+export function crateTop(items: Record<string, number>, cap = 24): number[] {
+  const t = new Tris(), { hw, hd, h } = BOX_SIZE.crate, list = Object.entries(items).filter(([, n]) => n > 0), total = list.reduce((a, [, n]) => a + n, 0);
+  if (!total) return t.a;
+  const y = 0.05 + (h - 0.09) * Math.min(1, total / cap);
+  for (let i = 0; i < 6; i++) { // (each heap goes to what the crate has at that part of the way through it)
+    let k = ((i + 0.5) / 6) * total, j = 0;
+    while (j < list.length - 1 && k > list[j]![1]) k -= list[j++]![1];
+    const s = stuff(list[j]![0]), w = (hw - 0.04) / 3, x = -hw + 0.04 + w * (2 * (i % 3) + 1), z = i < 3 ? -hd / 2 + 0.015 : hd / 2 - 0.015;
+    t.box(x - w, 0.02, z - hd / 2 + 0.02, x + w, y - 0.02, z + hd / 2 - 0.02, s.c2); t.box(x - w * 0.7, y - 0.02, z - hd * 0.32, x + w * 0.7, y, z + hd * 0.32, s.c);
+  }
+  return t.a;
+}
 /** what a crate holds, piled up inside it (`items`: name → how many, `cap`: when it is full) */
 export function crateFill(items: Record<string, number>, cap: number): number[] {
   const t = new Tris(), { hw, hd, h } = BOX_SIZE.crate, r = rng(613);
@@ -87,14 +123,14 @@ export function crateFill(items: Record<string, number>, cap: number): number[] 
   const level = 0.04 + (h - 0.1) * Math.min(1, total / cap), cell = 0.075, nx = Math.floor((2 * hw - 0.08) / cell), nz = Math.floor((2 * hd - 0.08) / cell);
   let i = 0;
   for (let ix = 0; ix < nx; ix++) for (let iz = 0; iz < nz; iz++) {
-    const k = list[i++ % list.length]!, s = STUFF[k] ?? STUFF.Onion!, x = -hw + 0.04 + (ix + 0.5) * cell, z = -hd + 0.04 + (iz + 0.5) * cell;
+    const k = list[i++ % list.length]!, s = stuff(k), x = -hw + 0.04 + (ix + 0.5) * cell, z = -hd + 0.04 + (iz + 0.5) * cell;
     const y = level - 0.03 + r() * 0.03, c = r() < 0.5 ? s.c : s.c2;
     if (s.shape === "ball") t.ellipsoid(x, y, z, 0.036, 0.032, 0.036, r() * 3, 5, () => c);
     else if (s.shape === "long") t.box(x - 0.035, y - 0.02, z - 0.012, x + 0.035, y + 0.01, z + 0.012, c);
     else t.box(x - 0.034, y - 0.03, z - 0.034, x + 0.034, y + 0.02, z + 0.034, c);
   }
   // the pile underneath: one block of the main colour up to the level
-  const main = STUFF[list[0]!] ?? STUFF.Onion!;
+  const main = stuff(list[0]!) ;
   t.box(-hw + 0.035, 0.02, -hd + 0.035, hw - 0.035, Math.max(0.03, level - 0.04), hd - 0.035, main.c2);
   return t.a;
 }

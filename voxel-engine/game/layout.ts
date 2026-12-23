@@ -5,15 +5,21 @@
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
 import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
+import type { Beast } from "./livestock";
 import type { GameHost } from "../farm/scene";
 import type { Market } from "./economy";
 import type { BoxSpot } from "./storage";
 import type { EstatePlan } from "./estate";
+import type { Land } from "./land";
+import type { Grounds } from "./grounds";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
 import type { FishingWater } from "./fishing";
+/** a place something stands: on what (y), turned by yaw */
+export type Spot = { x: number; y: number; z: number; yaw: number };
 export type Layout = {
   /** where fish gather, and the only water to fish (a lake: medieval/); off every shore if not given */
   schools?: { x: number; z: number }[]; fishing?: FishingWater;
+  /** (on a `wild` place the garden is not made and `cook` is only a campfire's clearing) */
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
   /** boats moored afloat that you can take out (game/boat.ts), and the harbour's middle (a fish school lives there) */
   moorings?: BoatSpec[]; harbour?: { x: number; z: number };
@@ -22,14 +28,22 @@ export type Layout = {
   /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
    * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
    * garden plot for sale, and where the preserving bench goes */
-  market?: Market; berth?: Berth; home?: { x: number; z: number; yaw: number };
+  /** the boathouse at the main dock (island/chain/dockside.ts; its front, where you call your boats, to local +z; `piles`:
+   * it stands over the water), and where the rowboat lies when you call her there */
+  boathouse?: Spot & { piles?: boolean; slip: { x: number; z: number; yaw: number } };
+  /** the ferry (game/ferry.ts): the stand on the dock (its front to local +z), where the boat lies, where you step
+   * ashore from her, and her way out to the open sea: the first point is clear abeam of her mooring; `turn`: how far along it she has room to swing round (m, 9 unless told) */
+  ferry?: { stand: Spot; boat: { x: number; z: number; yaw: number }; land: readonly [number, number, number]; out: readonly (readonly [number, number])[]; turn?: number };
+  market?: Market; /** where the market's regular customers stand (game/customers.ts) */ regulars?: readonly (readonly [number, number])[]; berth?: Berth; home?: { x: number; z: number; yaw: number };
   plot2?: Rect; jars?: { x: number; z: number; yaw: number };
   /** where the drying rack and the compost heap go, if not by the kitchen and the garden */
   rack?: { x: number; z: number; yaw: number }; compost?: { x: number; z: number; yaw: number };
   /** how the home island grows with the house: kitchen wing, plots, stores, dock, moored boats (game/estate.ts) */
   estate?: EstatePlan;
-  /** ground kept clear of what you plant and set out (game/yard.ts): where the house, its plots and stores grow */
-  keep?: Rect[];
+  /** where the plots, the stores, the dock, the trees and the rocks stand, on an island you can rearrange (game/grounds.ts) */
+  grounds?: Grounds;
+  /** the island's ground as you shape it in build mode (game/land.ts) */
+  land?: Land;
   /** the olive press's plot (kept flat), and the olive trees to pick (placed as scene kinds; `seed` is plants.ts `olive`'s) */
   press?: Rect;
   olives?: { x: number; y: number; z: number; yaw: number; scale: number; seed: number }[];
@@ -37,12 +51,22 @@ export type Layout = {
    * the islanders at work: island/chain/) */
   extras?: () => Extra[];
   /** the boat you sailed in on from another island (taken once, when the game starts): you are in it, under way */
-  arrive?: () => { spec: BoatSpec; speed: number; hold: Cargo[]; crew: number; ship: boolean } | null;
+  arrive?: () => { spec: BoatSpec; speed: number; hold: Cargo[]; stock?: Beast[]; crew: number; ship: boolean } | null;
   /** the crates and barrels the scene sets out (on quays, by doors, in a winery): carryable containers
    * (game/storage.ts), never still scene kinds */
   boxes?: () => BoxSpot[];
+  /** nobody farms here (an uninhabited islet, the country outside the town): no garden beds, no kitchen but a campfire
+   * with a pot, no boxes set out */
+  wild?: boolean;
+  /** the sea round it glows every night (game/nightlife.ts) */
+  glow?: boolean;
   /** which island of a chain this is (where your ship is moored is saved by it) */
   isle?: string;
+  /** the island this is a section of, if it is only a part of one (island/island-scene.ts SECTIONS): your ship lies at
+   * the whole island's berth */
+  whole?: string;
+  /** the box you walked in with over the line from another section (taken once, when the game starts) */
+  carryIn?: () => { kind: "crate" | "barrel" | "jar" | "store"; items: Record<string, number>; ages?: Record<string, number> } | null;
   /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and
    * the ring's radius (the fair's tables and poles stand round it) */
   fair?: { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>> };
@@ -57,13 +81,13 @@ export type ExtraCtx = {
   specOf(b: Boat): BoatSpec;
   /** your own ship (bought at a market), if any */
   ship(): Boat | null;
-  /** put the owned ship and the rowboat back at an island berth */
-  recall(at: Berth): void;
   say(text: string, secs: number): void;
   /** the purse */
   coins(): number;
   /** take a fare (false: not enough coins) */
   pay(n: number): boolean;
+  /** the box in your arms, taken out of this place's things to go on with you (null: empty hands) */
+  handOver(): ReturnType<NonNullable<Layout["carryIn"]>>;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
   /** the day count and the hour (game/weather.ts) */
@@ -71,14 +95,25 @@ export type ExtraCtx = {
 };
 export type AnimalTarget = { id: number; kind: "sheep" | "goat" | "hen" | "lamb"; x: number; z: number };
 export type AnimalInteraction = {
-  animalNear(x: number, z: number, reach?: number): AnimalTarget | null;
-  pickAnimal(x: number, z: number, reach?: number): boolean;
-  dropAnimal(x: number, z: number, yaw: number): boolean;
-  carryingAnimal(): boolean;
+  /** (`ok`: only the ones it says yes to) */
+  animalNear(x: number, z: number, reach?: number, ok?: (a: AnimalTarget) => boolean): AnimalTarget | null;
+  /** set by the game: is this sheep's fleece off? */
+  shorn?: (id: number) => boolean;
+  /** set by the game: what an animal set down here can walk on at (x, z), near height y */
+  ground?: (x: number, y: number, z: number) => number | null;
+  /** one leaves the flock (into your arms, or away on a boat); one is set down here and stays */
+  takeAnimal(id: number): AnimalTarget | null;
+  putAnimal(id: number, kind: AnimalTarget["kind"], x: number, y: number, z: number, yaw: number): void;
 };
 /** the ferry that carries you home when you pass out (island/chain/voyage.ts): the fare from here (null: this is
  * the home island), and the passage itself (the world is built afresh for home) */
-export type FerryHome = { homeFare(): number | null; carryHome(c: ExtraCtx): void };
+export type FerryHome = {
+  homeFare(): number | null; carryHome(c: ExtraCtx): void;
+  /** every island the ferry sails to from here, nearest first, and the passage there (the fare is the game's business) */
+  trips(): Trip[]; passage(id: string, c: ExtraCtx): void;
+};
+/** a ferry ride: to which island, how far over the sea (m), the fare */
+export type Trip = { id: string; name: string; blurb: string; d: number; fare: number };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void } & Partial<AnimalInteraction> & Partial<FerryHome>;

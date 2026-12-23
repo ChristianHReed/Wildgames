@@ -8,7 +8,7 @@
  *  - summer: the islands as painted, golden wheat
  *  - autumn: leaves gold and rust, the grass gone olive
  *  - the garden grows fastest in spring and slowly in winter (`seasonGrowth`)
- *  - winter: bare trees, brown grass, snow lying on what faces the sky; ice floes and bergs out at sea (island/chain/seas.ts)
+ *  - winter: brown trees and grass, snow lying on what faces the sky; ice floes and bergs out at sea (island/chain/seas.ts)
  *
  * ?season=spring|summer|autumn|winter starts in that season (tests, screenshots).
  */

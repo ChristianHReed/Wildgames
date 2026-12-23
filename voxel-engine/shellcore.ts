@@ -131,14 +131,17 @@ export type Stuff = { c: number[]; a: number[]; b: number[]; n: number[]; h: num
  * stay empty, instead of every closed space counting as solid. `pieces` are cut when something first asks for them:
  * most things are only ever looked at, and a house's pieces are 30 MB of numbers.
  */
-export type Shell = { base: Float32Array; look: Float32Array; readonly pieces: Piece[]; smin: number; lo: number[]; hi: number[]; vol?: Stuff[]; hidden?: boolean; sol?: Sol };
+export type Shell = { base: Float32Array; look: Float32Array;
+  /** cut from the surface when first asked for (the first hit): most things are never hurt, and theirs would take many
+   * times the memory of the surface itself */
+  readonly pieces: Piece[]; smin: number; lo: number[]; hi: number[]; vol?: Stuff[]; hidden?: boolean; sol?: Sol };
 
 /**
  * A shell from a triangle list in voxelize's format (6 floats a vertex: x, y, z, r, g, b, in the thing's own
  * space). `smin` is the smallest piece; the first cut is a grid of cubes 8x that (three halvings above it).
  */
 export function shellOf(tris6: ArrayLike<number>, smin: number, vol?: Stuff[], hid?: ArrayLike<number>): Shell {
-  const base = new Float32Array(Math.floor(tris6.length / 6) * V), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const nv = Math.floor(tris6.length / 6), base = new Float32Array(nv * V), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0, o = 0; i + 6 <= tris6.length; i += 6, o += V) {
     for (let a = 0; a < 6; a++) base[o + a] = tris6[i + a]!;
     base[o + 6] = hid?.[(i / 18) | 0] ? 0 : 1;
@@ -152,11 +155,11 @@ export function shellOf(tris6: ArrayLike<number>, smin: number, vol?: Stuff[], h
     for (let t = 0; t + V * 3 <= base.length; t += V * 3) if (base[t + 6]) { look.set(base.subarray(t, t + V * 3), n); n += V * 3; }
   }
   let pieces: Piece[] | null = null;
-  return { base, look, get pieces() { return (pieces ??= cutUp(base, smin)); }, smin, lo, hi, vol, hidden: !!hid };
+  return { base, look, get pieces() { return (pieces ??= piecesOf(base, smin)); }, smin, lo, hi, vol, hidden: !!hid };
 }
 
-/** a surface cut into the big pieces it starts as */
-function cutUp(base: Float32Array, smin: number): Piece[] {
+/** a surface cut by the grid of big cubes */
+function piecesOf(base: Float32Array, smin: number): Piece[] {
   const s0 = smin * 8, part = new Map<number, number[]>();
   for (let t = 0; t + V * 3 <= base.length; t += V * 3) {
     const l = [Infinity, Infinity, Infinity], h = [-Infinity, -Infinity, -Infinity];
@@ -406,8 +409,8 @@ export function chunkOf(shell: Shell, p: Piece): number[] {
  */
 export class Breakable {
   private left: Piece[] | null = null;
-  get pieces(): Piece[] { return (this.left ??= this.shell.pieces.slice()); }
-  set pieces(p: Piece[]) { this.left = p; }
+  /** the pieces still there (all of the shell's until it is first cut) */
+  get pieces(): Piece[] { return this.left ?? this.shell.pieces; }
   cut = new Set<number>();
   /** the caps of each cut cube, kept between surfaces; cubes whose caps may have changed */
   private caps = new Map<number, Float32Array>();
@@ -450,7 +453,7 @@ export class Breakable {
       if (p.s > sm * 1.01) { for (const c of split(p)) todo.push(c); continue; }
       (inside(p.x + p.s / 2, p.y + p.s / 2, p.z + p.s / 2) ? gone : keep).push(p);
     }
-    this.pieces = keep;
+    this.left = keep;
     let any = gone.length > 0;
     for (let i = Math.floor(lo[0]! / sm); i <= Math.floor(hi[0]! / sm); i++)
       for (let j = Math.floor(lo[1]! / sm); j <= Math.floor(hi[1]! / sm); j++)
@@ -505,7 +508,7 @@ export class Breakable {
       const q = at3(i, j, k);
       if (cs[q] && !reached[q]) this.addCut(cellKey(i + cx0, j + cy0, k + cz0));
     }
-    this.pieces = keep;
+    this.left = keep;
     return falling;
   }
 

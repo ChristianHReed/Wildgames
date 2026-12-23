@@ -1,16 +1,18 @@
 /**
- * The island upgrade path: everything you can buy, in the order a player meets it, grouped into six chapters
- * from a fisher's hut with a rowboat to an island estate with a quay, a cannery and a merchant vessel and her crew. Each step says what it
- * costs, what it opens up, and where to buy it, so the next goal is always plain.
+ * The island upgrades: everything you can buy. A short start that everyone shares, then a path each for the fisherman, the
+ * farmer and the trader, whose steps open at a rank you earn by doing that work (ranks.ts), and your house, which only
+ * takes coins. Nobody has to choose: all of it can be yours. Each step says what it costs, what it opens up, and where to
+ * buy it, so the next goal is always plain.
  *
  * This file only knows the plan and works out where you are on it. The game (game.ts) gives it what you own and
  * where you stand, and the HUD (hud.ts `path`) draws it.
  */
 import { DEEDS } from "./property";
-import { CREW_FEE, TRADE_IN, classOf } from "./fleet";
+import { CREW_FEE, DOCKS, TRADE_IN, classOf } from "./fleet";
 import { CLOTHES } from "./weather";
 import { RODS, rodTier } from "./catches";
 import { toolOf, ISLE_NAME } from "./kit";
+import { PATHS, RANKS, type Path } from "./ranks";
 
 export type StepKind = "deed" | "boat" | "crew" | "clothes" | "rod" | "tool";
 export type PathStep = {
@@ -21,8 +23,11 @@ export type PathStep = {
   needs?: string;
   /** sold only at this island's market (tools, and the upgrades for keeping food) */
   isle?: string;
+  /** the rank of its chapter's path it opens at */
+  rank?: number;
 };
-export type Chapter = { icon: string; title: string; blurb: string; steps: PathStep[] };
+export type ChapterId = "start" | "home" | Path;
+export type Chapter = { id: ChapterId; icon: string; title: string; blurb: string; steps: PathStep[] };
 
 const deed = (id: string, unlocks: string[]): PathStep => {
   const d = DEEDS.find((e) => e.id === id)!;
@@ -30,7 +35,7 @@ const deed = (id: string, unlocks: string[]): PathStep => {
 };
 const boat = (id: string, unlocks: string[]): PathStep => {
   const c = classOf(id)!;
-  return { id, kind: "boat", icon: c.icon, name: c.name, price: c.price, unlocks };
+  return { id, kind: "boat", icon: c.icon, name: c.name, price: c.price, unlocks, needs: DOCKS[c.dock - 1]!.id ?? undefined };
 };
 
 const tool = (id: string, unlocks: string[]): PathStep => {
@@ -46,71 +51,69 @@ const rod = (id: string, unlocks: string[]): PathStep => {
   return { id, kind: "rod", icon: r.icon, name: r.name, price: r.price, unlocks, needs: i > 1 ? RODS[i - 1]!.id : undefined };
 };
 
-/** the plan, cheapest first (each chapter's steps can be bought in any order unless one `needs` another) */
+/** a step that opens at a rank of its path */
+const at = (rank: number, s: PathStep): PathStep => ({ ...s, rank });
+
+/** the plan: a start everyone shares, a path for each way of living, and the house they all pay for */
 export const CHAPTERS: Chapter[] = [
   {
-    icon: "🛖", title: "Fisher's hut", blurb: "Where you start: a hut, a garden, a rowboat, a rod, a trowel and a sickle",
+    id: "start", icon: "🛖", title: "First steps", blurb: "What everyone needs: tools, warm clothes and a first sail",
     steps: [
       tool("can", ["Water your plants: they grow 3× as fast", "Fill it at the rain butt by the garden"]),
       tool("hoe", ["Dig a patch of soil anywhere on open ground", "Grow as much as you like, on any island"]),
-    ],
-  },
-  {
-    icon: "🧥", title: "Dressed for weather", blurb: "Keep warm and dry through nights, rain and storms",
-    steps: [
       clothes("jumper", ["Warm on cold nights, in fog and in storms", "Cold makes you hungry nearly twice as fast"]),
-      clothes("oilskins", ["Dry in rain and storms", "Soaked, you get hungry nearly twice as fast"]),
-    ],
-  },
-  {
-    icon: "🌱", title: "Smallholder", blurb: "Grow more and make food that keeps",
-    steps: [
       rod("cane", ["Fishes water down to 4 m: octopus, squid, rays", "Casts farther, a little more time on each circle"]),
-      deed("beds", ["3 more beds: tomatoes, onions, basil", "Twice the harvest to cook or sell"]),
-      deed("jars", ["Make jars of sardines and passata", "Jars sell best: up to 28 🪙 each, more on far islands"]),
-      tool("pots", ["Three pots to set in the water", "Come back for crabs, now and then a lobster"]),
-      deed("rack", ["Dried fish, sun-dried tomatoes, dried herbs", "Dried food never goes off"]),
+      clothes("oilskins", ["Dry in rain and storms", "Soaked, you get hungry nearly twice as fast"]),
+      boat("smack", ["Sail with the wind, faster than rowing", "Fish bite sooner", "Takes a moderate swell · 2 crates, 2 animals"]),
+      deed("bedroll", ["Sleep away from home: roll it out on any island after dark", "Wake rested, and hungry slower all day"]),
     ],
   },
   {
-    icon: "⛵", title: "Sailor", blurb: "Your first sail",
+    id: "fisher", icon: RANKS.fisher.icon, title: RANKS.fisher.title, blurb: RANKS.fisher.how,
     steps: [
-      boat("smack", ["Sail with the wind, faster than rowing", "Fish bite sooner", "Takes a moderate swell · 1 crate"]),
-      rod("brass", ["Fishes 12 m down, past the edge of the shelf", "Grouper, moray, lobster, dorado, amberjack", "4 slips before a fish gets away"]),
+      at(1, tool("pots", ["Three pots to set in the water", "Come back for crabs, now and then a lobster"])),
+      at(1, deed("rack", ["Dried fish, sun-dried tomatoes, dried herbs", "Dried food never goes off"])),
+      at(2, rod("brass", ["Fishes 12 m down, past the edge of the shelf", "Grouper, moray, lobster, dorado, amberjack", "4 slips before a fish gets away"])),
+      at(3, rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"])),
     ],
   },
   {
-    icon: "📦", title: "Trader", blurb: "A bigger home and a ship for the far islands",
+    id: "farmer", icon: RANKS.farmer.icon, title: RANKS.farmer.title, blurb: RANKS.farmer.how,
     steps: [
-      deed("cottage", ["A second room and a vine pergola", "The kitchen gets walls, a tiled roof, shelves and pans", "A new garden plot, a store shed, a pier head on the jetty"]),
-      boat("cog", ["Reach the far islands: Highfield and Vinara", "4 crates in the hold: crates pay 30% more", "A deck to walk on"]),
-      rod("deep", ["The open deep, far past the shelf: bluefin tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]),
-      tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"]),
-      deed("compost", ["Spoiled food turns into compost", "Seeds planted with compost grow twice as fast"]),
+      deed("beds", ["3 more beds, to place where you like: tomatoes, onions, basil", "Twice the harvest to cook or sell"]),
+      at(1, deed("jars", ["Make jars of sardines and passata", "Jars sell best: up to 28 🪙 each, more on far islands"])),
+      at(2, deed("compost", ["Your compost heap makes twice as much from what goes off", "And twice as quick: plants with compost grow twice as fast"])),
+      at(2, tool("scythe", ["Reap a whole row of ripe plants in one sweep", "Mow wide swathes of wheat"])),
+      at(3, deed("bigcan", ["20 waterings in a fill instead of 8"])),
     ],
   },
   {
-    icon: "🚢", title: "Merchant", blurb: "The finest house on the islands, and a ship with a crew",
+    id: "trader", icon: RANKS.trader.icon, title: RANKS.trader.title, blurb: RANKS.trader.how,
     steps: [
-      deed("farmhouse", ["Two storeys, a wing and a roof terrace", "A scullery: a second oven and a big copper to cook two at once", "A wheat plot, a stone granary, a crane on the jetty"]),
-      boat("merchant", ["12 crates: the biggest trade runs", "Takes the open ocean's swell"]),
+      at(1, deed("dock2", ["Your dock takes boats up to 12 m long", "Room at home for a trading cog"])),
+      at(2, boat("cog", ["Reach the far islands: Highfield and Vinara", "6 crates and 5 animals: crates pay 30% more", "A deck to walk on"])),
+      at(3, deed("dock3", ["Your dock takes boats up to 18 m long", "A second arm to the pier and a crane", "Room at home for a merchant vessel"])),
+      at(4, boat("merchant", ["16 crates and 10 animals: the biggest trade runs", "Takes the open ocean's swell"])),
       { id: "hands", kind: "crew", icon: "🧑‍✈️", name: "Two hired hands", price: 2 * CREW_FEE, needs: "merchant",
         unlocks: ["The merchant vessel needs 2 to sail", "They hold her course while you walk the deck"] },
-      deed("bigcan", ["20 waterings in a fill instead of 8"]),
-      deed("cellar", ["Food in crates and barrels by your house keeps 4× longer"]),
     ],
   },
   {
-    icon: "🏭", title: "Island estate", blurb: "Your island at its grandest",
+    id: "home", icon: "🏡", title: "Your home", blurb: "For coins alone, however you earn them",
     steps: [
-      deed("estate", ["A canning hall: a boiler, a smokestack and a canning line (a second preserving bench)", "A cannery on the shore and a stone quay with a crane", "A fifth garden plot, and a trading cog moored at your quay"]),
+      deed("cottage", ["A second room and a vine pergola", "The kitchen gets walls, a tiled roof, shelves and pans", "To place where you like: a store shed (room for 120 things, and your kitchen cooks from them) and a garden plot", "A neighbour's skiff at your dock"]),
+      deed("cellar", ["Your stores hold 80 more", "Food in them, and in boxes by your house, keeps 4× longer"]),
+      deed("farmhouse", ["Two storeys, a wing and a roof terrace", "A scullery: a second oven and a big copper to cook two at once", "To place where you like: a stone granary (your stores hold 240) and a wheat plot", "A neighbour's fishing boat at your dock"]),
+      deed("estate", ["A canning hall: a boiler, a smokestack and a canning line (a second preserving bench)", "To place where you like: a cannery (your stores hold 480) and a fifth garden plot", "A stone quay with a crane at your dock, and a trader's cog moored there"]),
     ],
   },
 ];
 export const STEPS_ALL = CHAPTERS.flatMap((c) => c.steps);
 
 /** what you have, for working out the path */
-export type Holdings = { deeds: Set<string>; ship: string | null; crew: number; coins: number; clothes: Set<string>; rod?: number; tools?: Set<string> };
+export type Holdings = { deeds: Set<string>; ship: string | null; crew: number; coins: number; clothes: Set<string>; rod?: number; tools?: Set<string>;
+  /** your ranks, and the path you are on just now */
+  ranks: Record<Path, number>; lean: Path };
 
 export type StepState = "own" | "next" | "open" | "locked";
 
@@ -130,30 +133,43 @@ export function costNow(s: PathStep, h: Holdings) {
   if (s.kind === "crew") return Math.max(0, 2 - (classOf(h.ship ?? undefined)?.id === "merchant" ? h.crew : 0)) * CREW_FEE;
   return s.price;
 }
+const isPath = (id: ChapterId): id is Path => id !== "start" && id !== "home";
+const chapterWith = (id: string) => CHAPTERS.find((c) => c.steps.some((s) => s.id === id));
+/** the rank an upgrade still waits for ("Deckhand"), or null when you have it */
+export function rankShort(id: string, ranks: Record<Path, number>) {
+  const c = chapterWith(id), rank = c?.steps.find((s) => s.id === id)?.rank;
+  return c && rank && isPath(c.id) && ranks[c.id] < rank ? { path: c.id, icon: c.icon, name: RANKS[c.id].names[rank]! } : null;
+}
+/** what must come before it: another upgrade, or a rank (null: it can be bought) */
+export function waitsFor(s: PathStep, h: Holdings) {
+  const first = s.needs ? STEPS_ALL.find((o) => o.id === s.needs)! : null;
+  if (first && !owns(first, h)) return `First: ${first.name}`;
+  const r = rankShort(s.id, h.ranks);
+  return r ? `Opens when you're a${/^[AEIOU]/.test(r.name) ? "n" : ""} ${r.name}` : null;
+}
 export function stateOf(s: PathStep, h: Holdings): StepState {
   if (owns(s, h)) return "own";
-  if (s.needs && !owns(STEPS_ALL.find((o) => o.id === s.needs)!, h)) return "locked";
+  if (waitsFor(s, h)) return "locked";
   return nextStep(h) === s ? "next" : "open";
 }
-/** the goal: the first step on the path you don't have yet and can buy (nothing left: null) */
+/** the goal: the next thing you can buy, looking first at the shared start, then the path you are on, your home, and the other two */
 export function nextStep(h: Holdings): PathStep | null {
-  for (const s of STEPS_ALL) {
-    if (owns(s, h)) continue;
-    if (s.needs && !owns(STEPS_ALL.find((o) => o.id === s.needs)!, h)) continue;
-    return s;
-  }
+  const order: ChapterId[] = ["start", h.lean, "home", ...PATHS.filter((p) => p !== h.lean)];
+  for (const id of order) for (const s of CHAPTERS.find((c) => c.id === id)?.steps ?? []) if (!owns(s, h) && !waitsFor(s, h)) return s;
   return null;
 }
-/** which chapter you are in: the first with anything left in it (all done: the last) */
-export function chapterOf(h: Holdings) {
-  const i = CHAPTERS.findIndex((c) => c.steps.some((s) => !owns(s, h)));
-  return i < 0 ? CHAPTERS.length - 1 : i;
-}
-/** how much of the whole path is done, 0..1 */
+/** the chapter to show first: the one with the goal in it, or the path you are on */
+export const chapterOf = (h: Holdings): ChapterId => { const n = nextStep(h); return n ? chapterWith(n.id)!.id : h.lean; };
+/** how much of it all is yours, 0..1 */
 export const doneShare = (h: Holdings) => STEPS_ALL.filter((s) => owns(s, h)).length / STEPS_ALL.length;
+/** the ranks a save from before them starts with: what it owns took that rank, and the next one is open too */
+export function ranksOwed(h: Holdings): Record<Path, number> {
+  const of = (p: Path) => Math.max(0, ...(CHAPTERS.find((c) => c.id === p)?.steps ?? []).filter((s) => s.rank && owns(s, h)).map((s) => s.rank! + 1));
+  return { fisher: of("fisher"), farmer: of("farmer"), trader: of("trader") };
+}
 
 /** where a step is bought, in words */
 export function whereToBuy(s: PathStep) {
   if (s.isle) return `Only at ${ISLE_NAME[s.isle] ?? s.isle}'s market${s.kind === "deed" && s.id !== "bigcan" ? ": built at your home" : ""}`;
-  return s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "At any market: your ship waits at its quay" : "At any market, with her moored there";
+  return s.id === "bedroll" ? "At any market's Upgrades, or at your house" : s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "From the ⛵ boat list: at your dock, a harbour quay or a market" : "At any market, with her moored there";
 }

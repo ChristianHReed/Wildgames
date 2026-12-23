@@ -7,7 +7,7 @@
  *   npm run asset -- <scene> list
  *   npm run asset -- <scene> all [--budget N]     (the gates for every kind, no pictures)
  *
- * Scenes: farm, island, home, skerry, highfield, vinara, props (the game's crate, barrel, jar, olive press), people
+ * Scenes: farm, island, home, skerry, highfield, vinara, props (the game's crate, barrel, jar, olive press), animals, people
  * (every character option: people-check.ts), and file (a model exported from Blender by tools/blender/voxel_export.py: npm run asset -- file path/model.json).
  * Writes <out>/<kind>.png (front, right, back, top, three-quarter: flat-lit orthographic views with a 1 m or
  * 10 cm scale bar, drawn here in software, no browser) and <out>/<kind>.json, and prints the gate report:
@@ -35,7 +35,11 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
   const fromScene = (s: Scene) => ({ kinds: s.kinds(), sway: [...s.sway.stalk(), ...s.sway.leaf()].map((c) => [...c]) });
   switch (name) {
     case "farm": { const m = await import("./farm-scene"); return { kinds: m.farmKinds(), sway: [] }; }
-    case "island": return fromScene((await import("../island/island-scene")).islandScene);
+    case "island": { // the largest island: the things of all its sections, each once
+      const m = await import("../island/island-scene"), kinds = new Map<string, Kind>();
+      for (const s of [m.islandScene, m.woodScene, m.ridgeScene, m.bayScene]) for (const k of s.kinds()) if (!kinds.has(k.name)) kinds.set(k.name, k);
+      return { ...fromScene(m.islandScene), kinds: [...kinds.values()] };
+    }
     case "home": return fromScene((await import("../island/chain/home")).homeScene);
     case "skerry": return fromScene((await import("../island/chain/skerry")).skerryScene);
     case "highfield": return fromScene((await import("../island/chain/highfield")).highfieldScene);
@@ -44,10 +48,30 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       const { peopleKinds } = await import("./people-check");
       return { kinds: peopleKinds(), sway: [] };
     }
+    case "animals": { // sheep, lambs, goats and hens in every coat (-far: the plainer one for a distance; -shorn)
+      const { beastKinds } = await import("../island/chain/beasts");
+      return { kinds: beastKinds().map((k) => ({ name: k.name, parts: [{ tris: k.tris, solid: true }], at: [] })), sway: [] };
+    }
     case "file": { // a model exported from Blender (tools/blender/voxel_export.py): the "kind" is the JSON file's path
       const { readFileSync } = await import("node:fs"), { blenderPart } = await import("./blender");
       const m = JSON.parse(readFileSync(kindName, "utf8"));
       return { kinds: [{ name: kindName, parts: [blenderPart(m)], at: [] }], sway: [] };
+    }
+    case "boats": { // the boats' plans (game/hulls.ts) as the game draws them: sails set and drawing, and moored with them furled
+      const { Boat } = await import("../game/boat"), { FLEET, specOf } = await import("../game/fleet"), { hex } = await import("./farm-scene");
+      const sea = { waterY: 0, half: 100, heightAt: () => -50 } as unknown as Scene;
+      const kinds = [...FLEET.map((c) => specOf(c, { x: 0, z: 0, yaw: 0 })), { x: 0, z: 0, yaw: 0, rig: "dinghy" as const, scale: 1.2, paint: hex("#d9a93a") }, { x: 0, z: 0, yaw: 0, rig: "sail" as const, id: "ferry", paint: hex("#2f7f86") }].flatMap((spec) => [false, true].map((set) => {
+        const b = new Boat(sea, spec); if (set) { b.set = b.setGoal = 1; b.full = 1; b.boom = 0.3; }
+        const m: number[] = [], tris: number[] = []; b.mesh(m, 0);
+        for (let i = 0; i < m.length; i += 7) tris.push(m[i]!, m[i + 1]! + b.draught + 0.2, m[i + 2]!, m[i + 3]!, m[i + 4]!, m[i + 5]!);
+        return { name: `${b.form.id}${set ? "-sailing" : ""}`, parts: [{ tris, solid: true }], at: [] } as Kind;
+      }));
+      return { kinds, sway: [] };
+    }
+    case "special": { // what is sold on one island only: things for the house (game/decor.ts) and the garden (game/yard.ts)
+      const { DECOR, decorModel } = await import("../game/decor"), { YARD, furnitureTris } = await import("../game/yard");
+      const one = (name: string, tris: number[]): Kind => ({ name, parts: [{ tris, solid: true }], at: [] });
+      return { kinds: [...DECOR.filter((d) => d.only).map((d) => { let t = decorModel(d.id); if (d.slot === "wall") { let low = 0; for (let i = 1; i < t.length; i += 6) low = Math.min(low, t[i]!); t = t.map((v, i) => (i % 6 === 1 ? v - low : v)); } return one(d.id, t); }), ...YARD.filter((y) => y.only).map((y) => one(y.id, furnitureTris(y.id)))], sway: [] };
     }
     case "props": {
       const p = await import("../game/props");
@@ -55,7 +79,7 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       return { kinds: [one("crate", p.crate()), one("barrel", p.barrel()), one("jar", p.jar()), { name: "olive-press", parts: p.olivePress(), at: [] }, one("press-wheel", p.pressWheel())], sway: [] };
     }
   }
-  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props or people`);
+  throw new Error(`unknown scene "${name}": farm, island, home, skerry, highfield, vinara, props, special, boats, people or animals`);
 }
 
 /** a kind's triangles as one list (x y z r g b per vertex), and which part each triangle came from */
@@ -236,7 +260,7 @@ function png(w: number, h: number, rgb: Uint8Array) {
 }
 
 const main = async () => {
-  if (!sceneName) { console.log("npm run asset -- <farm|island|home|skerry|highfield|vinara|props|people> <kind|list|all> [--budget N] [--out dir]"); return; }
+  if (!sceneName) { console.log("npm run asset -- <farm|island|home|skerry|highfield|vinara|props|special|boats|people|animals> <kind|list|all> [--budget N] [--out dir]"); return; }
   const { kinds, sway } = await sceneOf(sceneName);
   const names = [...new Set(kinds.map((k) => k.name))];
   if (kindName === "list") { for (const nm of names) { const ks = kinds.filter((k) => k.name === nm); console.log(`${nm.padEnd(24)} ${ks.length} variant(s), ${ks.reduce((a, k) => a + k.at.length, 0)} placed, ${ks.reduce((a, k) => a + trianglesOf(k).t.length / 18, 0)} tris`); } return; }

@@ -4,22 +4,30 @@ The player (`farm/character.ts`) is rigid voxel parts on an 11-bone skeleton, po
 skinning, so no file format, retargeting or clip blending is needed. That fits a zero-dependency WebGL2 engine on
 iPhone, and the plan is to keep it procedural and add the techniques below, not to import clips.
 
-## Done
-- Planted feet (walk, jog, run): each foot is down for a share of the stride (the duty) and slides back under the
-  body at exactly the ground speed, then lifts and swings to the next footfall. The legs reach for those points with
-  the existing two-bone IK. Stride and cadence follow speed. Hips ride the planted leg (high mid-step when walking,
-  low mid-step when running), the weight shifts over the planted foot, and the pelvis turns and drops.
-  Measured: the planted foot slips under 0.1 m/s (it was sliding 1-4 m/s before).
+## How it works
+- `farm/player.ts` moves the walker: speed is gathered and lost over a few frames, a jump pressed just before landing
+  or just after an edge still counts, and going down steps or a hillside keeps you on the ground instead of falling
+  from ledge to ledge.
+- `farm/mover.ts` turns that into the pose state (speed, heading, where the head looks) for every player at this
+  screen. What a boat's deck carries you along (`Player.carried`) is left out, so standing on a sailing ship is standing.
+  `groundAt` finds what a foot would stand on (ground, stair, deck as it is drawn).
+- `farm/feet.ts` places the feet. A foot that is down stays put on the ground. Moving, the two take turns by the stride's
+  clock; stopped or turned on the spot, a foot left behind steps back under the body.
+- `farm/character.ts` hangs the body over the feet: hips ride the legs' reach, a base height glides between the two
+  feet on stairs, springs take a landing, and the body leans into speeding up, stopping and turning. The foot turns at the
+  ankle and bends at the toes by bending the shin's mesh (`bendFoot`), so no model had to be cut. Limbs ease in and out
+  of reaching (`hold`).
+- Footsteps sound when a foot comes down (`Player.footfalls`).
 
-## Next steps, in order of value
-1. Ground-aware feet: raycast each footfall into the world grid so feet land on steps, slopes and boat decks
-   (Hagdahl's walker, Rosen's talk). The game's STEP is 0.36 m, so stairs on the high island need it.
-2. A separate foot part (split the shin model at the ankle) so a planted foot stays flat and rolls heel to toe.
-3. Springs instead of plain easing: critically damped springs on the root and chest give weight, overshoot on stops,
-   and a heavier gait for the burly old man (lower cadence, wider stance, more hip sway).
-4. Lean into turns and acceleration, and a look-at for the head toward things nearby.
-5. Key poses per action (contact, down, passing, up) eased with curves, for the hand-made actions (cast, reel, haul a
-   crate, climb steps), the way David Rosen built Overgrowth's animation from a few poses.
+Measured (60 fps simulation, the default fisherman): planted feet slip 0.02 m/s walking and 0.05 m/s jogging (median).
+In the game, over a walk on the home isle, the head's worst frame-to-frame jolt went from 154 to 29 mm. Posing costs about
+0.25 ms more a frame on a computer (0.51 to 0.75 ms); not measured on a phone.
+
+## Next steps
+1. Key poses per action (contact, down, passing, up) eased with curves, for the hand-made actions (cast, reel, haul a
+   crate, climb), the way David Rosen built Overgrowth's animation from a few poses.
+2. The islanders (`island/chain/folk.ts`) have a simpler pose of their own: a walk fitted to their pace, but no ankles
+   and no feet placed on steps.
 
 ## Learning resources
 - David Rosen, "An Indie Approach to Procedural Animation", GDC 2014: https://gdcvault.com/play/1020049/Animation-Bootcamp-An-Indie-Approach
@@ -34,3 +42,13 @@ iPhone, and the plan is to keep it procedural and add the techniques below, not 
   resold as data. https://paperswithcode.com/dataset/cmu-motion-capture
 - Mixamo: free with an Adobe account, usable in games, but the clips may not be redistributed as files.
 - Not usable: Ubisoft LAFAN1 is CC BY-NC-ND (no commercial use).
+
+## Animals
+
+The sheep, lambs, goats and hens (`island/chain/beasts.ts`) are procedural too. `moveBeast` is told only where an animal is now, and works out its steps from that:
+
+- **Planted feet.** A foot stays at one point of the ground until its turn to lift, then swings to where the body will be. So nothing slides, also in a turn or a stop, whoever moves the animal (a pen ashore, a boat's deck).
+- **Gait from speed.** Left hind, left fore, right hind, right fore at a walk; diagonal pairs from about 1 m/s (`WALK`, `TROT`). A hen holds its head still while the body goes on under it.
+- **Layers on top.** Neck (grazing, looking, watching you), lying down fore end first and getting up hind end first, breathing, blinking, ears, tail, wings. Each is one eased number in `Rig`.
+
+A new kind needs a `Build` (its measures), a `...Parts` function and coats. Check it with `npm run asset -- animals all --budget 2000`. Seals and beach turtles are in `island/chain/wildlife.ts`; dolphins, whales and the swimming turtle in `game/sea-bodies.ts`.

@@ -14,7 +14,8 @@ import type { Extra, ExtraCtx } from "../../game/layout";
 import type { TalkInteraction, Talker } from "../../game/talk";
 import { judgeTalk, stallTalk } from "../../game/talk";
 import { festHere, type Fest } from "../../game/festivals";
-import { Folk, LOOKS, type Job, type P } from "./folk";
+import { peopleOf } from "./wardrobe";
+import { Folk, type Job, type P } from "./folk";
 import { Tris, hex } from "../../farm/farm-scene";
 import { put, K } from "../../game/models";
 import { decorModel, DECOR } from "../../game/decor";
@@ -70,7 +71,7 @@ export class Fair implements Extra, TalkInteraction {
 
   // ── the people ──
   private jobs(f: Fest, dancing: boolean): Job[] {
-    const R = this.spot.r, jobs: Job[] = [], looks = [LOOKS.wife, LOOKS.farmer, LOOKS.girl, LOOKS.fisher, LOOKS.vintner, LOOKS.farmerB, LOOKS.porter, LOOKS.fisherB, LOOKS.shepherd, LOOKS.old];
+    const LOOKS = peopleOf(this.isle), R = this.spot.r, jobs: Job[] = [], looks = [LOOKS.wife, LOOKS.farmer, LOOKS.girl, LOOKS.fisher, LOOKS.vintner, LOOKS.farmerB, LOOKS.porter, LOOKS.fisherB, LOOKS.shepherd, LOOKS.old];
     const mid = this.w(0, 0), face = (lx: number, lz: number) => { const [x, z] = this.w(lx, lz); return Math.atan2(mid[0] - x, mid[1] - z); };
     const stand = (lx: number, lz: number, act: Job["steps"][number]["act"], yaw: number, look = LOOKS.farmer, extra: Partial<Job> = {}): Job => {
       const [x, z] = this.w(lx, lz);

@@ -24,6 +24,11 @@ export class Decks implements Extra {
     const t = this.property ? this.property.topAt(x, y, z) : null;
     return t ?? (this.stores ? this.stores.topAt(x, y, z) : null) ?? (this.yard ? this.yard.topAt(x, y, z) : null);
   }
+  /** the same as it is drawn: a deck where her pitching and rolling have it now (where the character's feet go) */
+  floor(x: number, y: number, z: number) {
+    for (const b of this.boats()) { const t = b.topAt(x, y, z); if (t !== null) return t + b.heaveAt(x, t, z); }
+    return this.top(x, y, z);
+  }
   /** the boat under the player's feet, if any */
   under(p: Player) {
     for (const b of this.boats()) if (b.topAt(p.x, p.y - 0.06, p.z) !== null || b.topAt(p.x, p.y - 0.3, p.z) !== null) return b;
@@ -41,6 +46,7 @@ export class Decks implements Extra {
     if (!this.on) return 0;
     const { b, l } = this.on, [x, y, z] = b.fromLocal(l[0], l[1], l[2]);
     const turn = b.yaw - this.on.yaw;
+    p.carried[0] += x - p.x; p.carried[1] += z - p.z; p.carried[2] += turn;
     p.x = x; p.z = z; if (y > p.y || p.grounded) p.y = y; // a swell lifts you and lowers you (in a jump, only lifts)
     return turn;
   }
@@ -65,6 +71,7 @@ export class Decks implements Extra {
   release(p: Player, g: { b: Boat; l: readonly [number, number, number]; yaw: number } | null) {
     if (!g) return 0;
     const [x, y, z] = g.b.fromLocal(g.l[0], g.l[1], g.l[2]);
+    p.carried[0] += x - p.x; p.carried[1] += z - p.z; p.carried[2] += g.b.yaw - g.yaw;
     p.x = x; p.z = z; if (y > p.y || p.grounded) p.y = y;
     return g.b.yaw - g.yaw;
   }

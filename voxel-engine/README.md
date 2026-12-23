@@ -33,7 +33,7 @@ It shows a farmhouse beside a forest, a pickup truck, a wheat field and a waterm
 
 | | Computer | iPhone / iPad |
 | --- | --- | --- |
-| Walk, look | WASD, and drag with the mouse to look. Shift runs | Left thumb is a joystick (push it all the way to run), right thumb looks |
+| Walk, look | WASD, and drag with the mouse to look. Shift runs | The round stick walks (push it all the way to run), a drag anywhere else looks. On the island, ☰ ▸ Touch controls moves, resizes and fades the stick and buttons (`farm/touch.ts`) |
 | Jump | Space | Jump button |
 | Aim | Every click lands where the cursor is (an outline shows where) | Every tap lands where your finger is |
 | Break | ⛏ (B), left button: click, or hold still and then drag to stretch | ⛏ tool: tap, or hold still for a moment and then look around to stretch |
@@ -167,6 +167,14 @@ The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, i
 - Recordings are in `island/audio/` (all CC0, under 1 MB). Every file's source and licence is in
   `island/audio/CREDITS.md`; add a row there with any new file. Opened from disk (file://) the code-made sounds stand in.
 
+## Emotes and chat (island game)
+
+- `farm/emotes.ts` is the list of 16 emotes and their timing; the poses are `emotePose` in `farm/character.ts`. Arm emotes
+  play while walking, sitting or at the helm; whole-body ones (dance, sit, bow) only while standing. To add one: a row in
+  `EMOTES` and a case in `emotePose`. 😊 or H opens the tray; a controller's d-pad does four of them.
+- `farm/social.ts` is the tray, the emoji and speech bubbles, and the chat (💬 or Y). Chat exists only while a friend is in
+  the room (`Online.friends`); messages go through `farm/online.ts` (`say`), are always shown as plain text, and are not saved.
+
 ## Saving (island game)
 
 - The game in play saves itself every few seconds, on every purchase and when the page is hidden: every
@@ -190,6 +198,12 @@ The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, i
   together). Players 2–4 walk, swim, ride the boat decks, and use a tool of their own (X / RT; LB / RB to change:
   pick, dig, water, plant, reap, haul pots) through `Game.helperTap`; View brings them back beside player 1. The
   purse, bag, boats and home are shared by the household.
+- Touch (iPad): ☰ ▸ 🎮 Play together ▸ 👆 Add a player on touch. They get their own stick, look, use, jump, next-tool
+  and home buttons inside their part of the screen; player 1's buttons stay inside player 1's part. Touch seats come
+  straight back after a reload.
+- Switch controllers: Pro Controller, a pair of Joy-Cons, or one Joy-Con held sideways (its stick walks and turns).
+  A, B, X and Y work as printed (swappable per controller in Play together, a device setting in `voxel-pads-1`).
+  Any face button joins, so every brand's "confirm" works.
 - Each view draws the world once more: the views share one shadow map and the detail rings (measured from the
   middle of everyone), and occlusion queries are off while split. Seats, looks, tools and positions are kept in
   `cozy-coop-1` (in every save slot); after a reload each seat waits for the next controller pressed.

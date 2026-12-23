@@ -12,8 +12,6 @@ import { DECOR, decorModel, type DecorItem } from "./decor";
 import { put } from "./models";
 import { hex } from "../farm/farm-scene";
 
-/** finds a day on one island */
-const PER_DAY = 3;
 type Find = { i: number; x: number; y: number; z: number; id: string; yaw: number };
 const hash = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
 const strHash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 100003; return h; };
@@ -25,7 +23,7 @@ export class Beachcomb {
   /** which day the finds are for, and which of that day's were picked */
   day = -1; taken: number[] = [];
   mesh = new Float32Array(0); v = 0;
-  constructor(private scene: Scene, private isle: string, solidAbove: (x: number, y: number, z: number) => boolean) {
+  constructor(private scene: Scene, private isle: string, solidAbove: (x: number, y: number, z: number) => boolean, /** finds a day */ private perDay = 3) {
     const S = scene, wy = S.waterY ?? 0, H = S.half - 3;
     for (let x = -H; x <= H; x += 1.5) for (let z = -H; z <= H; z += 1.5) {
       const h = S.heightAt(x, z);
@@ -41,9 +39,9 @@ export class Beachcomb {
     if (day === this.day) return;
     this.day = day; this.taken = taken.slice(); this.finds = [];
     if (!this.spots.length) { this.build(); return; }
-    const pool = DECOR.filter((d) => d.collect === "beach" && (!d.isles || d.isles.includes(this.isle))), tot = pool.reduce((a, d) => a + (d.w ?? 1), 0);
+    const pool = DECOR.filter((d) => d.collect === "beach" && (!d.isles || d.isles.includes(this.isle.split("-")[0]!))), tot = pool.reduce((a, d) => a + (d.w ?? 1), 0);
     const seed = day * 977 + strHash(this.isle), used = new Set<number>();
-    for (let k = 0; k < PER_DAY; k++) {
+    for (let k = 0; k < this.perDay; k++) {
       let i = Math.floor(hash(seed + k * 13) * this.spots.length);
       for (let n = 0; n < 8 && [...used].some((u) => Math.hypot(this.spots[u]![0] - this.spots[i]![0], this.spots[u]![2] - this.spots[i]![2]) < 8); n++) i = Math.floor(hash(seed + k * 13 + n * 7 + 1) * this.spots.length);
       used.add(i);
@@ -54,6 +52,12 @@ export class Beachcomb {
       this.finds.push({ i: k, x, y, z, id: item.id, yaw: hash(seed + k) * 6.28 });
     }
     this.build();
+  }
+  /** the shore was reshaped: the finds lie on the ground as it is now */
+  settle() {
+    let moved = false;
+    for (const f of this.finds) { const y = this.scene.heightAt(f.x, f.z); if (y !== f.y) { f.y = y; moved = true; } }
+    if (moved) this.build();
   }
   /** the find within reach (m) */
   near(x: number, z: number, reach = 1.6) {

@@ -121,6 +121,8 @@ export class Seas implements Extra {
   private swell = -1; private chop = 0;
   /** the shore ice of this island: how deep the water is over each half-metre cell of the shallows (made once) */
   private shore: Shore | null = null;
+  /** the shape of the island it was made for (game/land.ts) */
+  private landV = -1;
   constructor(private here: Isle) {}
 
   sea(x: number, z: number): [number, number] { return [this.here.at[0] + x, this.here.at[1] + z]; }
@@ -137,7 +139,8 @@ export class Seas implements Extra {
     sky.swell = this.swell; sky.chop = this.chop;
     if (b) this.struggle(dt, b, sx, sz, rough + stormBump(rough, storm), c);
     // winter ice: drawn round you, rebuilt when you have moved or the ice has grown or melted
-    const ice = Math.round(sky.ice * 20) / 20;
+    const ice = Math.round(sky.ice * 20) / 20, landV = this.here.layout.land?.v ?? 0;
+    if (landV !== this.landV) { this.landV = landV; this.shore = null; if (ice > 0) this.builtIce = -1; }
     if (ice !== this.builtIce || Math.hypot(sx - this.builtAt[0], sz - this.builtAt[1]) > 30 || isNaN(this.builtAt[0])) {
       this.builtIce = ice; this.builtAt = [sx, sz];
       this.mesh = this.iceMesh(sx, sz, ice, c); this.v++;

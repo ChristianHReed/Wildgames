@@ -5,18 +5,31 @@
  *  - every food and every priced thing can be had (nothing sells that nobody can get);
  *  - every food and ingredient cooks in the pot and the oven, alone and with any others (game/cook.ts): the dish's name
  *    reads back to what went in, it fills you up and it sells for no less than its ingredients;
+ *  - preserved food can be eaten, fills more in a dish, and stands in for fresh food in the recipes;
+ *  - what the islands pay (game/demand.ts), over a whole year: nothing from a shop sells back for more than it cost, every
+ *    good sells everywhere, every island has things it pays more and less for;
+ *  - the delivery jobs (game/jobs.ts), over a whole year: what they ask for can be had, they pay more than the stall, and
+ *    every board has one that needs no more than the rowboat or the ferry;
  *  - the hunger clock against the day: how long a full bar lasts, and how much food a day of play takes.
  *
  *   npm run recipes
  * Exit code 1 when something can't be had. Add a new source of items to SOURCES below when the game gains one.
  */
 import { RECIPES, FOOD } from "./items";
-import { SHOP, PRICES, priceOf } from "./economy";
+import { SHOP, PRICES, PRESERVED, priceOf } from "./economy";
 import { SPECIES } from "./catches";
 import { SEEDS } from "./kit";
 import { YARD } from "./yard";
-import { COOKABLE, canFill, cookMix, dishOf, dishName, fillOf, type Mix } from "./cook";
-import { SPOILED } from "./pantry";
+import { COOKABLE, IN_DISH, STANDS_IN, canFill, cookMix, cooksAnything, withKept, dishOf, dishName, fillOf, type Mix } from "./cook";
+import { KEEPS, SPOILED } from "./pantry";
+import { useOf, buyBack } from "./things";
+import { GIFTS } from "./flock";
+import { takes } from "./storage";
+import { pricesNow, TRADING, wants } from "./demand";
+import { lotAt, type Market } from "./economy";
+import { offers, REP } from "./jobs";
+import { isParcel } from "./parcels";
+import { DAYS } from "./seasons";
 
 /** where things come from without a recipe, and how (the game's code is the source of truth: keep this in step) */
 const SOURCES: Record<string, string[]> = {
@@ -26,6 +39,9 @@ const SOURCES: Record<string, string[]> = {
   "planted trees and bushes (yard.ts)": YARD.filter((y) => y.fruit).map((y) => y.fruit!),
   "olive trees (olives.ts)": ["Olives"],
   "the axe": ["Wood"],
+  "the animals (flock.ts)": Object.values(GIFTS).map((g) => g.item),
+  "the vines on Vinara (vines.ts)": ["Grapes"],
+  "the sickle and the scythe (meadow flowers)": ["Flowers"],
   "food left to spoil (pantry.ts)": [SPOILED],
 };
 
@@ -48,7 +64,7 @@ for (const k of Object.keys(FOOD)) if (!have.has(k)) problems.push(`food "${k}" 
 for (const k of Object.keys(PRICES)) if (!have.has(k)) problems.push(`"${k}" has a price but can't be had`);
 
 // anything cooks with anything: every single thing, pair and three, and many bigger mixes with several of each
-const NOT_FOOD = new Set(["Wood", "Compost", SPOILED, ...SEEDS.map((s) => s.item)]);
+const NOT_FOOD = new Set(["Wood", "Wool", "Flowers", "Compost", SPOILED, ...SEEDS.map((s) => s.item)]);
 for (const k of have.keys()) if (!NOT_FOOD.has(k) && !COOKABLE.includes(k)) problems.push(`"${k}" can't be cooked: give it a line in cook.ts WORDS (or in NOT_FOOD here)`);
 for (const k of COOKABLE) if (!canFill(k)) problems.push(`"${k}" has no filling value for a dish: cook.ts RAW_FILL`);
 let mixes = 0;
@@ -75,6 +91,68 @@ console.log(`${COOKABLE.length} foods and ingredients cook alone or together: ${
 const first = cookMix({ Apple: 2, Fish: 1 }, "pot")!, then = cookMix({ [first.out]: 2, Onion: 1 }, "oven")!;
 if (then.out !== dishName({ at: "oven", parts: { Fish: 2, Apple: 4, Onion: 1 } })) problems.push(`cooking on from ${first.out} made ${then.out}`);
 for (const k of have.keys()) if (dishOf(k)) problems.push(`"${k}" is read as a dish`);
+
+// preserved food: eaten as it is it fills you, but less than in any dish; and every recipe that takes it in place of fresh
+// food is worth making (more filling than eating what went in)
+for (const k of PRESERVED) if (k !== "Olive oil" && k !== "Wine") { // (those two are for cooking with)
+  if (!FOOD[k]) problems.push(`preserved "${k}" can't be eaten`);
+  if (!((IN_DISH[k] ?? 0) > FOOD[k]!)) problems.push(`preserved "${k}" is no more filling in a dish: cook.ts IN_DISH`);
+  for (const at of ["pot", "oven"] as const) if (!(fillOf(cookMix({ [k]: 1 }, at)!.out) > fillOf(k))) problems.push(`"${k}" cooked in the ${at} fills no more than eaten as it is`);
+}
+let swaps = 0;
+for (const r of RECIPES) if (cooksAnything(r.at) && !r.fresh) {
+  let bags: Mix[] = [{}];
+  for (const [k, n] of Object.entries(r.needs)) {
+    const ways: Mix[] = [{ [k]: n }, ...(STANDS_IN[k] ?? []).flatMap((s) => Array.from({ length: n }, (_, f): Mix => ({ ...(f ? { [k]: f } : {}), [s.item]: 9 })))];
+    bags = bags.flatMap((b) => ways.map((w) => ({ ...b, ...w })));
+  }
+  for (const bag of bags) {
+    const { needs } = withKept(r, bag), what = `${r.out} from ${JSON.stringify(needs)}`; swaps++;
+    if (Object.entries(needs).some(([k, n]) => !(n >= 1) || (bag[k] ?? 0) < n)) problems.push(`${what}: more than the bag has (${JSON.stringify(bag)})`);
+    for (const [k, n] of Object.entries(r.needs)) if ((needs[k] ?? 0) + (STANDS_IN[k] ?? []).reduce((a, s) => a + (needs[s.item] ?? 0) * s.n, 0) < n) problems.push(`${what}: short of ${k}`);
+    const raw = Object.entries(needs).reduce((a, [k, n]) => a + fillOf(k) * n, 0);
+    if (needs !== r.needs && fillOf(r.out) <= raw) problems.push(`${what}: fills ${fillOf(r.out)}, eating what goes in ${raw}`);
+    const mix = cookMix(needs, r.at as "pot" | "oven");
+    if (mix && fillOf(mix.out) < fillOf(r.out)) problems.push(`${what}: mixed by hand it fills less (${fillOf(mix.out)})`);
+  }
+}
+console.log(`preserved food stands in for fresh: ${swaps} ways to make the pot and oven recipes`);
+
+// nothing you can hold is a dead end: it can be eaten, or the bag says what it is for; a market takes it (but for what
+// went off: that is the compost heap's); and all food that goes off can be put in a crate or a barrel to keep longer
+for (const k of new Set([...have.keys(), ...YARD.map((y) => y.item), ...SEEDS.map((s) => s.item)])) {
+  if (!fillOf(k) && !useOf(k)) problems.push(`"${k}" can't be eaten and the bag doesn't say what it is for: things.ts useOf`);
+  if (k !== SPOILED && k !== "Flowers" && !priceOf(k) && !buyBack(k)) problems.push(`"${k}" can't be sold: economy.ts PRICES or things.ts buyBack`);
+}
+for (const k of [...Object.keys(KEEPS), SPOILED]) if (!takes("crate", k) && !takes("barrel", k)) problems.push(`"${k}" goes off but fits in no crate or barrel: storage.ts HOLDS`);
+
+// what the islands pay, and the jobs on their boards, every day of a year at the best good name
+const cost = new Map<string, number>();
+for (const l of Object.values(SHOP)) for (const g of l) cost.set(g.item, Math.min(cost.get(g.item) ?? Infinity, g.price));
+const YEAR = DAYS * 4, top = REP[REP.length - 1]!.add, kinds: Record<string, number> = {}, paid: Record<string, number[]> = {};
+for (let day = 0; day < YEAR; day++) for (const isle of TRADING) for (const hour of [6, 12, 20]) {
+  const m: Market = { x: 0, z: 0, name: isle, prices: pricesNow(isle, day, hour, 1 + top) }, at = `${isle} on day ${day} at ${hour}:00`;
+  for (const [k, c] of cost) if (lotAt(m, k, 100) >= c * 100) problems.push(`${k}: bought for ${c}, 100 sell for ${lotAt(m, k, 100)} (${at})`);
+  for (const k of Object.keys(PRICES)) if (!(lotAt(m, k, 1) >= 1)) problems.push(`"${k}" can't be sold: ${at}`);
+  const w = wants(isle, day, hour);
+  if (w.up.length < 5 || !w.down.length) problems.push(`${at}: pays more for ${w.up.length} things and less for ${w.down.length}`);
+  for (const dist of [300, 1500]) {
+    const jobs = offers(isle, day, hour, () => dist);
+    if (!jobs.some((j) => j.kind === "errand" || j.kind === "supply")) problems.push(`${at}: no job without a bigger boat`);
+    if (new Set(jobs.map((j) => j.id)).size !== jobs.length) problems.push(`${at}: two jobs with one id`);
+    for (const j of jobs) {
+      if (hour === 12) { kinds[j.kind] = (kinds[j.kind] ?? 0) + 1; (paid[j.kind] ??= []).push(j.pay); }
+      if (!(j.pay > 0)) problems.push(`${at}: ${j.id} pays ${j.pay}`);
+      if (j.kind !== "passenger" && j.to === isle && j.kind !== "supply") problems.push(`${at}: ${j.id} goes nowhere`);
+      if (j.kind === "supply") {
+        const t: Market = { x: 0, z: 0, name: j.to, prices: pricesNow(j.to, day, 12) };
+        if (!have.has(j.item!)) problems.push(`${at}: asks for ${j.item}, which can't be had`);
+        if (j.pay <= lotAt(t, j.item!, j.n!)) problems.push(`${at}: pays ${j.pay} for ${j.n} ${j.item}, the stall ${lotAt(t, j.item!, j.n!)}`);
+      } else if (j.item && (!isParcel(j.item) || !takes("crate", j.item) || !useOf(j.item) || priceOf(j.item))) problems.push(`${at}: ${j.item} isn't a parcel that fits a crate`);
+    }
+  }
+}
+console.log(`a year of prices and boards on ${TRADING.length} islands: ${Object.entries(kinds).map(([k, n]) => `${n / 2} ${k} (${Math.min(...paid[k]!)} to ${Math.max(...paid[k]!)} coins)`).join(", ")}`);
 
 // the clock: game/game.ts — the bar runs 0..100 and empties in 15 minutes; a day is ~24 minutes (game/seasons.ts)
 const BAR_MIN = 15, DAY_MIN = 24;

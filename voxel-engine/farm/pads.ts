@@ -13,9 +13,33 @@ export const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8
 const DZ = 0.2;
 const ax = (v: number) => (Math.abs(v) < DZ ? 0 : (v - Math.sign(v) * DZ) / (1 - DZ));
 
+/** whose controller: the face buttons are printed differently (and Nintendo's A and B sit the other way round) */
+export type Family = "xbox" | "switch" | "playstation" | "other";
+export const familyOf = (id: string): Family =>
+  /nintendo|joy-?con|pro controller|057e/i.test(id) ? "switch" : /xbox|xinput|045e/i.test(id) ? "xbox" : /playstation|dualsense|dualshock|wireless controller|054c/i.test(id) ? "playstation" : "other";
+/** a single Joy-Con held sideways (one small stick, no second one to look with) */
+const joyConAlone = (id: string) => /joy-?con/i.test(id) && !/\(l\/r\)|l\+r|pair|charging grip|dual/i.test(id);
+
+// ── A and B the right way round (a device setting, kept outside the game's `cozy-` keys) ──
+const SWAP_KEY = "voxel-pads-1";
+let swaps: Record<string, boolean> = (() => { try { return JSON.parse(localStorage.getItem(SWAP_KEY) ?? "{}")?.swap ?? {}; } catch { return {}; } })();
+/**
+ * Whether a controller's buttons go by the letters printed on them rather than where they sit. A Switch controller
+ * says A on its right button, where an Xbox one says B: browsers report buttons by place (0 = the bottom one), so a
+ * Switch controller is swapped by default, and A jumps and confirms as its letter says. Anyone can flip it per
+ * controller in Play together, for a browser that already reports them by letter.
+ */
+export const swapped = (id: string) => swaps[id] ?? familyOf(id) === "switch";
+export function setSwapped(id: string, on: boolean) {
+  swaps = { ...swaps, [id]: on };
+  try { localStorage.setItem(SWAP_KEY, JSON.stringify({ swap: swaps })); } catch { /* private mode */ }
+}
+
 export type Pad = {
   /** the browser's number for it (stable while it stays connected) */
-  index: number; name: string;
+  index: number; name: string; id: string; family: Family;
+  /** it has a second stick to look with (a lone Joy-Con, or a small pad, turns with its one stick instead) */
+  look: boolean;
   lx: number; ly: number; rx: number; ry: number;
   b: boolean[];
   /** pressed this frame / let go this frame */
@@ -30,12 +54,15 @@ export function readPads(): Pad[] {
   const out: Pad[] = [];
   const list = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const g of list) {
-    if (!g || !g.connected || g.buttons.length < 12) continue;
+    // (any controller with a stick and four buttons: a full pad, a Switch Pro, a pair of Joy-Cons, or one Joy-Con)
+    if (!g || !g.connected || g.buttons.length < 4 || g.axes.length < 2) continue;
     const b = g.buttons.map((x) => x.pressed || x.value > 0.5), was = prev.get(g.index) ?? [];
+    if (swapped(g.id)) { [b[0], b[1]] = [b[1]!, b[0]!]; [b[2], b[3]] = [b[3]!, b[2]!]; } // (by the printed letters)
     prev.set(g.index, b);
-    const lx = ax(g.axes[0] ?? 0), ly = ax(g.axes[1] ?? 0), rx = ax(g.axes[2] ?? 0), ry = ax(g.axes[3] ?? 0);
+    const look = g.axes.length >= 4 && !joyConAlone(g.id);
+    const lx = ax(g.axes[0] ?? 0), ly = ax(g.axes[1] ?? 0), rx = look ? ax(g.axes[2] ?? 0) : 0, ry = look ? ax(g.axes[3] ?? 0) : 0;
     out.push({
-      index: g.index, name: g.id.split("(")[0]!.trim() || "Controller",
+      index: g.index, name: g.id.split("(")[0]!.trim() || "Controller", id: g.id, family: familyOf(g.id), look,
       lx, ly, rx, ry, b,
       down: (k) => !!b[k] && !was[k], up: (k) => !b[k] && !!was[k],
       any: b.some(Boolean) || !!(lx || ly || rx || ry),
@@ -46,7 +73,7 @@ export function readPads(): Pad[] {
 
 // ── menus ──
 /** the open menus, the one on top last */
-const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#cc"];
+const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#s-tray.on", "#s-chat.on", "#cc"];
 export function menuOpen(): HTMLElement | null {
   let top: HTMLElement | null = null;
   for (const s of MENUS) { const e = document.querySelector<HTMLElement>(s); if (e && e.getBoundingClientRect().width > 0) top = e; }
@@ -84,6 +111,7 @@ function press(root: HTMLElement) {
 function back(root: HTMLElement) {
   if (root.id === "g-sheet") { document.getElementById("g-menu")?.click(); return; }
   if (root.id === "g-tray") { (document.querySelector("#g-tool .slot") as HTMLElement | null)?.click(); return; }
+  if (root.id === "s-tray") { (document.querySelector("#s-btns button") as HTMLElement | null)?.click(); return; }
   const b = [...root.querySelectorAll<HTMLElement>("button")].find((x) => vis(x) && /^(✕|×|close|done|back|cancel)$/i.test((x.getAttribute("aria-label") ?? x.textContent ?? "").trim()));
   b?.click();
 }

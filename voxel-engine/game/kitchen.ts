@@ -24,9 +24,10 @@ export class Kitchen {
   spots: Spot[];
   jobs: Job[] = [];
   /** `press`: the olive press's plot, if there is one */
-  constructor(scene: Scene, r: Rect, press?: Rect) {
+  constructor(scene: Scene, r: Rect, press?: Rect, wild = false) {
     const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
     const at = (s: Station, x: number, z: number, yaw = 0): Spot => ({ at: s, x, y: scene.heightAt(x, z), z, yaw });
+    if (wild) { this.spots = [at("pot", cx, cz)]; return; } // (a campfire with a pot over it)
     this.spots = [at("oven", cx - 0.9, cz - 0.8), at("pot", cx + 1.0, cz - 0.5), at("quern", cx + 0.9, cz + 1.5)];
     if (press) this.spots.push(at("press", (press.x0 + press.x1) / 2, (press.z0 + press.z1) / 2));
   }
@@ -37,7 +38,7 @@ export class Kitchen {
   /** the station within reach of (x, z) */
   near(x: number, z: number, reach = 2.0) {
     let best: Spot | null = null, bd = reach;
-    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : s.at === "rack" ? 0.9 : s.at === "compost" ? 0.6 : 0.3); if (d < bd) { bd = d; best = s; } }
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : s.at === "rack" ? 0.9 : s.at === "compost" ? 0.6 : s.at === "vat" ? 1.1 : 0.3); if (d < bd) { bd = d; best = s; } }
     return best;
   }
   recipes(s: Station) { return RECIPES.filter((r) => r.at === s); }
@@ -64,7 +65,7 @@ export class Kitchen {
   }
   /** what is cooking, by island (localStorage "cozy-island-kitchen-1:<isle>"): it carries on after a reload */
   save(isle: string) {
-    try { localStorage.setItem(`${setting.save}island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, seat: j.seat })))); } catch { /* private mode */ }
+    try { localStorage.setItem(`${setting.save}island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, seat: j.seat, n: j.r.n, secs: j.r.secs })))); } catch { /* private mode */ }
   }
   /** (call once the bought stations are in `spots`) */
   load(isle: string) {
@@ -72,7 +73,8 @@ export class Kitchen {
       const s = JSON.parse(localStorage.getItem(`${setting.save}island-kitchen-1:${isle}`) ?? "null");
       if (!Array.isArray(s)) return;
       for (const e of s) {
-        const r = recipeOf(String(e.out), String(e.at)), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));
+        const r0 = recipeOf(String(e.out), String(e.at)), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));
+        const r = r0 && { ...r0, n: +e.n > 0 ? +e.n : r0.n, secs: +e.secs > 0 ? +e.secs : r0.secs }; // (a batch in the compost heap: as many as went in)
         if (r && spot) this.jobs.push({ r, t: Math.min(r.secs, Math.max(0, +e.t || 0)), spot, ...(typeof e.seat === "number" ? { seat: e.seat } : {}) });
       }
     } catch { /* nothing cooking */ }

@@ -7,7 +7,7 @@
  *
  *  - A plant grows only while it lives (game time: `now` is the game's clock, kept in the save, so growth goes on
  *    across reloads and while you are on another island). Watered soil (dark, for a few minutes after the can) grows
- *    it 3× as fast as dry soil; a seed planted with compost grows twice as fast again.
+ *    it 3× as fast as dry soil; a plant with compost (sown with it, or fed later) grows twice as fast again.
  *  - Ripe: tomatoes go green → orange → red, basil fills out, onions swell, wheat turns gold. Pick by hand (one
  *    plant) or reap with the sickle or the scythe (everything ripe in reach).
  *  - Tomatoes and basil keep cropping: picked, they grow back from half way. Onions and wheat are pulled up: the
@@ -32,12 +32,14 @@ export type Plant = {
   g: number;
   /** watered until this time (game clock) */
   wet: number;
-  /** planted with compost: grows twice as fast */
+  /** has had compost (sown with it, or fed): grows twice as fast */
   fed: boolean;
   /** a patch dug with the hoe (not a bed's row) */
   dug?: boolean;
   /** which plot's bed it is in (0 the first; game/garden.ts addPlot) */
   plot?: number;
+  /** where it is in its plot (from the plot's middle) */
+  l?: readonly [number, number];
   shown: string;
 };
 /** what one harvest gives */
@@ -58,32 +60,43 @@ export const PATCH = 0.6;
 const MAX_DUG = 48;
 const C = { wet: hex("#33241a"), dry: hex("#6b4c30"), dryB: hex("#5b4029"), stalk: hex("#7aa04a"), ear: hex("#d9b54a"), earG: hex("#9dbb5a"), sprout: hex("#6fae44"), water: hex("#4a7f93") };
 
+/** a raised bed: where it stands, its plot and where it is in it */
+type Bed = { x: number; z: number; y: number; yaw: number; order: number; l: readonly [number, number] };
+/** put away: out of everyone's sight and reach */
+const AWAY = 1e6;
+
 export class Garden {
   plants: Plant[] = [];
   private tomato = new Map<number, ReturnType<typeof tomatoPlant>>();
   mesh = new Float32Array(0); v = 0;
-  private beds: { x: number; z: number; y: number }[] = [];
+  private beds: Bed[] = [];
   /** beds bought later (game/property.ts): drawn by the game with the plants, not scene kinds */
-  private drawn: { x: number; z: number; y: number }[] = [];
+  private drawn: Bed[] = [];
   /** the rain butt by the garden: where the watering can is filled */
   readonly butt: { x: number; y: number; z: number };
+  /** the first plot's middle, where the island has it (its beds are scene kinds: the scene says where they are now) */
+  private home: readonly [number, number] = [0, 0];
+  private buttL: readonly [number, number] = [0, 0];
   private key = SAVE;
   private savedAt = 0;
-  constructor(private scene: Scene, r: Rect) {
+  constructor(private scene: Scene, r: Rect, private readonly wild = false) {
+    if (wild) { this.butt = { x: 1e6, y: 0, z: 1e6 }; return; } // (nobody farms here: only what you dig yourself)
+    this.home = [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2];
     this.plot(r, this.beds, true);
     const bx = r.x0 + 0.32, bz = r.z0 + 0.32; // (in the corner, clear of the beds)
+    this.buttL = [bx - (r.x0 + r.x1) / 2, bz - (r.z0 + r.z1) / 2];
     this.butt = { x: bx, y: scene.heightAt(bx, bz), z: bz };
   }
   /** three beds side by side across a plot (tomatoes, onions, basil, or the crops given), and their rows of planting spots */
-  private plot(r: Rect, beds: { x: number; z: number; y: number }[], ripe: boolean, crops: Crop[] = ["Tomato", "Onion", "Basil"], order = 0) {
-    const cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, base = this.plants.length, add: Plant[] = [];
+  private plot(r: Rect, beds: Bed[], ripe: boolean, crops: Crop[] = ["Tomato", "Onion", "Basil"], order = 0) {
+    const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, w = r.x1 - r.x0, base = this.plants.length, add: Plant[] = [];
     crops.forEach((crop, b) => {
       const x = r.x0 + (w * (b + 0.5)) / 3, y = this.scene.heightAt(x, cz);
-      beds.push({ x, z: cz, y });
+      beds.push({ x, z: cz, y, yaw: 0, order, l: [x - cx, 0] });
       const rows = crop === "Tomato" ? [0] : [-0.3, 0.3], n = crop === "Tomato" ? 5 : crop === "Onion" || crop === "Wheat" ? 7 : 5;
       for (const dx of rows) for (let k = 0; k < n; k++) {
         const z = cz - BED.d / 2 + 0.4 + ((BED.d - 0.8) * k) / (n - 1);
-        add.push({ crop, x: x + dx, y: y + BED.soil, z, seed: 500 + base + b * 50 + k * 7 + Math.round(dx * 10), g: ripe ? 1 : 0.6, wet: 0, fed: false, shown: "", plot: order });
+        add.push({ crop, x: x + dx, y: y + BED.soil, z, seed: 500 + base + b * 50 + k * 7 + Math.round(dx * 10), g: ripe ? 1 : 0.6, wet: 0, fed: false, shown: "", plot: order, l: [x + dx - cx, z - cz] });
       }
     });
     // (a plot's spots go before the dug patches and after the plots that come before it, so the save lines up however
@@ -98,17 +111,29 @@ export class Garden {
     if (this.added.has(order)) return;
     this.added.add(order); this.plot(r, this.drawn, false, crops, order); this.dirty = true; this.bedMesh = null;
   }
+  /** a plot stands here now ([x, z, yaw] of its middle), or it is put away (null): its plants go with it, and grow on meanwhile */
+  move(order: number, at: readonly [number, number, number] | null) {
+    const c = at ? Math.cos(at[2]) : 1, s = at ? Math.sin(at[2]) : 0, y = at ? this.scene.heightAt(at[0], at[1]) : 0;
+    const to = (o: { x: number; z: number }, l: readonly [number, number]) => { o.x = at ? at[0] + l[0] * c + l[1] * s : AWAY; o.z = at ? at[1] - l[0] * s + l[1] * c : AWAY; };
+    for (const p of this.plants) if (p.plot === order && !p.dug && p.l) { to(p, p.l); p.y = y + BED.soil; }
+    for (const b of [...this.beds, ...this.drawn]) if (b.order === order) { to(b, b.l); b.y = y; b.yaw = at?.[2] ?? 0; }
+    if (order === 0) { to(this.butt, this.buttL); this.butt.y = y; }
+    this.dirty = true; this.bedMesh = null;
+  }
+  /** where a plot's beds are in it (for build mode's ghost) */
+  bedsOf(order: number) { return [...this.beds, ...this.drawn].filter((b) => b.order === order).map((b) => b.l); }
   private added = new Set<number>();
   private dirty = false;
   private bedMesh: number[] | null = null;
   /** the raised beds and the rain butt, as scene kinds */
   kinds(): Kind[] {
+    if (this.wild) return [];
     const t = new Tris(2, true); // a tall oak butt with iron hoops, full to the brim
     for (let k = 0; k < 6; k++) t.cylinder("y", 0, 0.07 + k * 0.14, 0, 0.27 + 0.03 * Math.sin((Math.PI * (k + 0.5)) / 6), 0.14, 12, k % 2 ? K.plank : K.plankB, C.water);
     for (const y of [0.12, 0.72]) t.cylinder("y", 0, y, 0, 0.305, 0.035, 12, K.iron);
     return [
-      { name: "garden-bed", parts: gardenBed(BED.w, BED.d), at: this.beds.map((b) => ({ x: b.x, y: b.y, z: b.z, yaw: 0 })) },
-      { name: "rain-butt", parts: [{ tris: t.a, solid: true, vol: t.vol, hid: t.hid }], at: [{ x: this.butt.x, y: this.butt.y, z: this.butt.z, yaw: 0 }] },
+      { name: "garden-bed", parts: gardenBed(BED.w, BED.d), at: this.beds.map((b) => ({ x: this.home[0] + b.l[0], y: this.scene.heightAt(this.home[0] + b.l[0], this.home[1]), z: this.home[1] + b.l[1], yaw: 0 })) },
+      { name: "rain-butt", parts: [{ tris: t.a, solid: true, vol: t.vol, hid: t.hid }], at: [{ x: this.home[0] + this.buttL[0], y: this.scene.heightAt(this.home[0] + this.buttL[0], this.home[1] + this.buttL[1]), z: this.home[1] + this.buttL[1], yaw: 0 }] },
     ];
   }
 
@@ -137,10 +162,11 @@ export class Garden {
   private build(now: number) {
     const out: number[] = [];
     if (this.drawn.length) {
-      if (!this.bedMesh) { const m: number[] = []; for (const b of this.drawn) for (const pt of gardenBed(BED.w, BED.d)) put(pt.tris, b.x, b.y, b.z, 0, m); this.bedMesh = m; }
+      if (!this.bedMesh) { const m: number[] = []; for (const b of this.drawn) if (b.x < AWAY) for (const pt of gardenBed(BED.w, BED.d)) put(pt.tris, b.x, b.y, b.z, b.yaw, m); this.bedMesh = m; }
       for (let i = 0; i < this.bedMesh.length; i++) out.push(this.bedMesh[i]!);
     }
     for (const p of this.plants) {
+      if (p.x >= AWAY) continue;
       const t = new Tris(), g = p.g, wet = p.wet > now;
       if (p.dug) { // the turned soil: a low mound, dark when watered, with furrows
         const h = PATCH / 2;
@@ -202,18 +228,33 @@ export class Garden {
 
   // ── what you do ──
   /** harvest a ripe plant: what it gives, and a seed now and then */
-  pick(p: Plant, _now?: number, r = Math.random): { crop: Crop; n: number; seed: string | null } {
+  pick(p: Plant, _now?: number, r = Math.random, seeds = 1): { crop: Crop; n: number; seed: string | null } {
     const crop = p.crop!;
     const again = AGAIN[crop];
     if (again !== undefined) p.g = again; else { p.crop = null; p.g = 0; p.fed = false; }
     this.dirty = true;
-    return { crop, n: YIELD[crop], seed: r() < SEED_BACK || again === undefined && r() < 0.6 ? seedFor(crop) : null };
+    return { crop, n: YIELD[crop], seed: r() < SEED_BACK * seeds || again === undefined && r() < 0.6 ? seedFor(crop) : null };
   }
   plant(p: Plant, crop: Crop, fed: boolean) {
     if (p.crop) return false;
     p.crop = crop; p.g = 0.02; p.fed = fed; this.dirty = true;
     return true;
   }
+  /** compost for a plant that is still growing and has had none */
+  feed(p: Plant) {
+    if (!this.hungry(p)) return false;
+    p.fed = true; this.dirty = true;
+    return true;
+  }
+  private hungry(p: Plant) { return !!p.crop && p.g < 1 && !p.fed; }
+  /** the nearest plant that compost would help, within reach of (x, z) */
+  hungryNear(x: number, z: number, reach = 1.3) {
+    let best: Plant | null = null, bd = reach;
+    for (const p of this.plants) { const d = Math.hypot(p.x - x, p.z - z); if (this.hungry(p) && d < bd) { bd = d; best = p; } }
+    return best;
+  }
+  /** the spot at (x, z) */
+  spotAt(x: number, z: number) { return this.plants.find((p) => Math.hypot(p.x - x, p.z - z) < 0.12) ?? null; }
   /** water every spot within r of (x, z); how many took it */
   water(x: number, z: number, now: number, r = 0.95) {
     let n = 0;
@@ -267,6 +308,8 @@ export class Garden {
   }
 }
 
+/** a raised bed's model */
+export const gardenBedTris = () => gardenBed(BED.w, BED.d).flatMap((p) => [...p.tris]);
 /** a tuft of wheat: green stalks shooting up, ears that fill and turn gold when ripe */
 function wheat(seed: number, g: number, t: Tris) {
   let s = seed * 9301 + 49297;

@@ -11,7 +11,7 @@ import { PAINTS } from "./hulls";
 export type WrightSection = "hull" | "trim" | "sail" | "emblem" | "figure" | "flag" | "extras";
 type Opt = { label: string; icon: string; set: Partial<Look>; price: number };
 
-const SIZE: Record<HullId, number> = { rowboat: 0.5, smack: 1, cog: 1.6, merchant: 2.2 };
+const SIZE: Record<HullId, number> = { rowboat: 0.5, jol: 0.8, smack: 1, cog: 1.6, merchant: 2.2, ferry: 1.2 };
 const COLOURS: [string, string][] = [["Red", "red"], ["Blue", "blue"], ["Green", "green"], ["Ochre", "yellow"], ["White", "white"], ["Black", "black"], ["Teal", "teal"], ["Plum", "plum"], ["Sky", "sky"], ["Bare oak", "oak"]];
 const DOT: Record<string, string> = { red: "🟥", blue: "🟦", green: "🟩", yellow: "🟨", white: "⬜", black: "⬛", teal: "🟦", plum: "🟪", sky: "🟦", oak: "🟫" };
 
@@ -31,7 +31,7 @@ export function options(id: HullId, s: WrightSection): Opt[] {
   switch (s) {
     case "hull": return COLOURS.map(([n, c]) => ({ label: n, icon: DOT[c]!, set: { hull: PAINTS[c] }, price: p(30) }));
     case "trim": return COLOURS.map(([n, c]) => ({ label: n, icon: DOT[c]!, set: { trim: PAINTS[c] }, price: p(15) }));
-    case "sail": return ([["Linen", "linen", "🤍"], ["Bleached white", "white", "⚪"], ["Tanned", "tan", "🟫"], ["Red ochre", "ochre", "🟧"], ["Red and white stripes", "stripes", "🍬"], ["Blue and white", "blue", "🔷"]] as [string, SailCloth, string][]).map(([n, c, i]) => ({ label: n, icon: i, set: { sail: c }, price: p(40) }));
+    case "sail": return ([["Slate grey", "slate", "🩶"], ["Linen", "linen", "🤍"], ["Bleached white", "white", "⚪"], ["Tanned", "tan", "🟫"], ["Red ochre", "ochre", "🟧"], ["Red and white stripes", "stripes", "🍬"], ["Blue and white", "blue", "🔷"]] as [string, SailCloth, string][]).map(([n, c, i]) => ({ label: n, icon: i, set: { sail: c }, price: p(40) }));
     case "emblem": return ([["None", "none", "▫️"], ["Three lions", "lions", "🦁"], ["The sun", "sun", "☀️"], ["A fish", "fish", "🐟"], ["A star", "star", "⭐"], ["Compass rose", "rose", "🧭"]] as [string, EmblemId, string][]).map(([n, e, i]) => ({ label: n, icon: i, set: { emblem: e }, price: e === "none" ? 0 : p(30) }));
     case "figure": return ([["None", "none", "▫️"], ["Dragon", "dragon", "🐉"], ["Golden lion", "lion", "🦁"], ["Swan", "swan", "🦢"], ["Sea maiden", "maiden", "🧜"]] as [string, FigureId, string][]).map(([n, f, i]) => ({ label: n, icon: i, set: { figure: f }, price: f === "none" ? 0 : p(60) }));
     case "flag": return COLOURS.filter(([, c]) => c !== "oak").map(([n, c]) => ({ label: n, icon: DOT[c]!, set: { flag: PAINTS[c] }, price: p(10) }));

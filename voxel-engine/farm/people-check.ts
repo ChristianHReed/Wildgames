@@ -4,15 +4,16 @@
  *   npm run asset -- people <kind|list> --budget 6700   five views and the gates (z-fighting, budget) for one look
  *   npm run asset -- people all --budget 6700           the gates for every look
  *   npm run people                                      every option at once, and the fits that only show in pairs
+ *   npm run people -- --body <n>                        the same, with only that body type (its place in BUILDS)
  *
  * The pairs: no hair through any hat (every hat on every hairstyle, both bodies), and no clothes through long hair or
- * long beards (every one of them over every top, on every body).
+ * long beards (every one of them over every top, on every body and body type).
  */
 import { Character } from "./character";
 import type { Kind } from "./farm-scene";
 import { headPieces } from "./head";
 import type { Low } from "./lowmesh";
-import { BEARDS, DEFAULT_LOOK, EARRINGS, GLASSES, HAIRS, HATS, LEGS, NECKS, OUTFITS, SHOES, TOPS, buildParts, type Look } from "./looks";
+import { BEARDS, BUILDS, DEFAULT_LOOK, EARRINGS, FACES, GLASSES, HAIRS, HATS, LEGS, NECKS, OUTFITS, SHOES, TOPS, buildParts, type Look } from "./looks";
 
 const BUDGET = 6700;
 const plain: Look = { ...DEFAULT_LOOK, kit: 0, hat: false, beard: 0 };
@@ -23,6 +24,9 @@ export function peopleLooks(): [string, Look][] {
   return [
     ["default", DEFAULT_LOOK],
     ...OUTFITS.map((o, i): [string, Look] => [`outfit-${slug(o.name)}`, { ...plain, ...sex(i), kit: i, hat: true, hair: i }]),
+    ...BUILDS.flatMap((b, i) => (["m", "f"] as const).flatMap((sex) => (["young", "old"] as const).map((age): [string, Look] => [`body-${slug(b.name)}-${age}-${sex}`, { ...plain, sex, age, build: i }]))),
+    ...FACES.flatMap((n, i) => (["m", "f"] as const).map((sex): [string, Look] => [`face-${slug(n)}-${sex}`, { ...plain, sex, age: "young", face: i }])),
+    ...[[-3, -3], [-3, 3], [5, -3], [5, 3]].flatMap(([headUp, headFwd]) => (["m", "f"] as const).map((sex): [string, Look] => [`head-${headUp! < 0 ? "low" : "high"}-${headFwd! < 0 ? "back" : "forward"}-${sex}`, { ...plain, sex, headUp, headFwd, beard: sex === "m" ? 6 : 0, hair: 5 }])),
     ...HAIRS.map((n, i): [string, Look] => [`hair-${slug(n)}`, { ...plain, ...sex(i), hair: i }]),
     ...BEARDS.map((n, i): [string, Look] => [`beard-${slug(n)}`, { ...plain, ...sex(i), beard: i }]),
     ...HATS.map((h, i): [string, Look] => [`hat-${h.kind}`, { ...plain, ...sex(i), hat: true, hatKind: h.kind, hair: 5 }]),
@@ -57,7 +61,9 @@ function hit(t: ArrayLike<number>, o: number[], d: number[], low: boolean, from 
   return { at: best, tri };
 }
 
+/** `--body 3`: the tops only on that body type (five runs side by side are done sooner than one) */
 function check() {
+  const at = process.argv.indexOf("--body"), one = at < 0 ? -1 : Number(process.argv[at + 1]);
   let bad = 0; const fail = (s: string) => { bad++; console.log(`  FAIL ${s}`); };
   // every option builds, in budget, with sound numbers
   let most = 0, whose = "", sum = 0; const all = peopleLooks();
@@ -69,7 +75,7 @@ function check() {
   console.log(`${all.length} looks, ${Math.round(sum / all.length)} triangles on average, ${most} at most (${whose})`);
   // hair through hats: look at the crown from all round above
   let pairs = 0;
-  for (const sex of ["m", "f"] as const) for (const h of HATS) if (h.kind !== "none" && h.kind !== "flowers") for (let hair = 0; hair < HAIRS.length; hair++) {
+  for (const sex of ["m", "f"] as const) for (const h of HATS) if (h.kind !== "none" && h.kind !== "flowers" && h.kind !== "vine") for (let hair = 0; hair < HAIRS.length; hair++) {
     const p = headPieces({ ...plain, sex, hat: true, hatKind: h.kind, hair }); pairs++; let through = 0;
     const at = (m: Low, o: number[], d: number[]) => hit(m.t, o, d, true).at;
     for (let e = 28; e <= 88; e += 6) for (let a = 0; a < 360; a += 15) {
@@ -81,8 +87,8 @@ function check() {
   console.log(`${pairs} hats on hair`);
   // clothes through long hair and beards: seen from straight behind (or in front), hair that is there must be on top
   pairs = 0;
-  for (const sex of ["m", "f"] as const) for (const age of ["young", "old"] as const) for (const top of TOPS) for (const [what, list, dir] of [["hair", [4, 5, 7, 11, 12, 16, 17, 18], 1], ["beard", [6, 9, 11, 12, 13], -1]] as const) for (const v of list) {
-    const L: Look = { ...plain, sex, age, topKind: top.kind, hairColour: 11, neck: "none", hair: what === "hair" ? v : 20, beard: what === "beard" ? v : 0 };
+  for (const sex of ["m", "f"] as const) for (const age of ["young", "old"] as const) for (let build = 0; build < BUILDS.length; build++) if (one < 0 || build === one) for (const top of TOPS) for (const [what, list, dir] of [["hair", [4, 5, 7, 11, 12, 16, 17, 18], 1], ["beard", [6, 9, 11, 12, 13], -1]] as const) for (const v of list) {
+    const L: Look = { ...plain, sex, age, build, topKind: top.kind, hairColour: 11, neck: "none", hair: what === "hair" ? v : 20, beard: what === "beard" ? v : 0 };
     const c = new Character(L); for (let i = 0; i < 40; i++) c.update({ act: "stand", x: 0, y: 0, z: 0, yaw: 0, speed: 0 }, 0.05);
     const m = c.mesh, parts = buildParts(L).map((q) => q.length), h0 = parts[0]! + parts[1]!, h1 = h0 + parts[2]!; pairs++;
     let seen = 0, under = 0; const teal = (i: number) => m[i + 4]! > 2.6 * m[i + 3]!; // (the hair is dyed teal, so it is told from the face and neck)
@@ -90,7 +96,7 @@ function check() {
       const o = [x, y, dir * 2], d = [0, 0, -dir], hd = hit(m, o, d, false, h0, h1, teal).at; if (hd > 2.05) continue; // (no hair here)
       seen++; if (hit(m, o, d, false, parts[0]!, h0).at < hd) under++;
     }
-    if (under > seen * 0.12) fail(`${top.name} comes through the ${what === "hair" ? HAIRS[v] : BEARDS[v]} (${age} ${sex}): ${under} of ${seen}`);
+    if (under > seen * 0.12) fail(`${top.name} comes through the ${what === "hair" ? HAIRS[v] : BEARDS[v]} (${BUILDS[build]!.name}, ${age} ${sex}): ${under} of ${seen}`);
   }
   console.log(`${pairs} tops under long hair and beards`);
   console.log(bad ? `FAIL: ${bad}` : "PASS"); if (bad) process.exitCode = 1;

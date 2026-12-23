@@ -141,7 +141,6 @@ export function townLayout(h: H): Layout {
     jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
     market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} },
     fair: { x: 39, z: 16, yaw: 0, r: 4.2, gap: 2.4 },
-    keep: [HOME_R, COOK, GARDEN, PLOT2, SQUARE, GREEN, ...HOUSES.map((o) => pad(o, 1.2)), PASTURE],
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),
       ...spotsAt("crate", [on(10.9, 0, 0.1), on(10.9, -1, 0)]),

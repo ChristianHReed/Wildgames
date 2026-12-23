@@ -1,0 +1,387 @@
+/**
+ * The delivery jobs (game/jobs.ts) in the world: the notice board beside each market stall, the crates set out on the
+ * quay for you, the passengers waiting by the board and riding in your boat, and the rows the panels show.
+ *
+ * It is one of the game's extras (it draws and moves the passengers, and you can talk to them while they wait).
+ * Goods for a job may be in your bag, in containers standing near the stall, or in your ship at the quay: they all count.
+ * A passenger steps aboard when you are in your own boat by the quay they wait at, and ashore at the quay they are
+ * bound for. The jobs are your household's: a friend visiting online sees them but leaves them to the host.
+ */
+import { Tris, hex, type Part } from "../farm/farm-scene";
+import { Character } from "../farm/character";
+import { randomLook, type Look } from "../farm/looks";
+import type { Scene } from "../farm/scene";
+import { Folk } from "../island/chain/folk";
+import type { Boat } from "./boat";
+import { iconOf, label } from "./cook";
+import { bestIsle, percent, pricesNow, shortOf, TRADING, wants, type Want } from "./demand";
+import { CRATE_FILL, type Market } from "./economy";
+import type { Trade } from "./trade";
+import { FESTS, hourText } from "./festivals";
+import { classOf } from "./fleet";
+import { seaChart } from "./helm";
+import { Jobs, later, MOST, offers, REP, repOf, seaFor, type Job, type When } from "./jobs";
+import { ISLE_NAME } from "./kit";
+import type { Extra, ExtraCtx } from "./layout";
+import { isParcel, PARCELS } from "./parcels";
+import { BOX_SIZE } from "./props";
+import { visit } from "./saves";
+import type { Box, Stores } from "./storage";
+import type { Talk, Talker, TalkInteraction } from "./talk";
+
+export type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
+/** the notice board's place, beside the stall (the stall's own space: +z is its front) */
+const BOARD = { x: -4.1, z: -0.3 };
+/** where passengers wait, and where a job's crates may be set out (the same space) */
+const WAIT = [[-5.3, 0.9], [-6.2, 0.4], [-5.9, 1.7], [-6.9, 1.2], [4, 0.5], [4.9, 0.9], [4.2, 1.9], [5, 2.2]] as const;
+const QUAY = [[-5.2, -0.9], [-6, -0.9], [-6.8, -0.9], [-5.2, -1.6], [-6, -1.6], [-6.8, -1.6], [3.6, -0.6], [4.4, -0.6], [3.6, -1.4], [4.4, -1.4], [5.2, -0.6], [5.2, -1.4]] as const;
+/** how near the stall goods count, and how near a boat takes passengers on and puts them ashore (m) */
+const GOODS_NEAR = 14, BOAT_NEAR = 30;
+/** how many passengers each boat has room for, and where they sit or stand (her own frame): `y` the seat's height,
+ * `yaw` turned from facing the bow; without `sit` they stand on her deck */
+const PLACES: Record<string, { x: number; y?: number; z: number; yaw: number; sit?: boolean }[]> = {
+  rowboat: [{ x: 1.3, y: 0.23, z: 0, yaw: Math.PI, sit: true }],
+  smack: [{ x: 0.08, y: 0.27, z: -0.78, yaw: -Math.PI / 2, sit: true }, { x: 1.2, z: -0.45, yaw: 0.4 }],
+  cog: [{ x: 0.3, z: -1.25, yaw: -0.7 }, { x: 2.9, z: 1.2, yaw: 0.3 }, { x: -2.3, z: 1.2, yaw: 1 }],
+  merchant: [{ x: -1.3, z: 1.35, yaw: 1 }, { x: 2.2, z: -1.2, yaw: -0.8 }, { x: 3.2, z: 1, yaw: 0.6 }, { x: -0.2, z: -1.2, yaw: -0.4 }],
+};
+
+const inStall = (m: Market, lx: number, lz: number) => { const c = Math.cos(m.yaw ?? 0), s = Math.sin(m.yaw ?? 0); return { x: m.x + lx * c + lz * s, z: m.z - lx * s + lz * c }; };
+const name = (isle: string) => ISLE_NAME[isle] ?? isle;
+const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+const icon = (k: string) => PARCELS[k]?.icon ?? iconOf(k) ?? "📦";
+/** how much deck a passenger needs (m) */
+const RIDER_R = 0.22;
+/** the island your last boat ride set out from: her passengers come along */
+let setOut: string | null = null;
+
+/** the notice board: two posts, a plank panel under a little shingled roof, notes pinned to it */
+export function noticeBoard(): Part[] {
+  const t = new Tris(2, true), post = hex("#6b4a30"), plank = [hex("#a67c50"), hex("#98704a")], roof = [hex("#7a5238"), hex("#6a4630")];
+  for (const x of [-0.8, 0.8]) t.box(x - 0.05, 0, -0.05, x + 0.05, 2.02, 0.05, post);
+  for (let i = 0; i < 5; i++) t.box(-0.75, 0.86 + i * 0.2, -0.025, 0.75, 1.056 + i * 0.2, 0.025, plank[i % 2]!);
+  for (const sg of [-1, 1]) for (let i = 0; i < 6; i++) {
+    const a = -0.96 + i * 0.32, b = a + 0.32, y0 = 2.0, y1 = 2.2, z = sg * 0.26, c = roof[(i + (sg > 0 ? 1 : 0)) % 2]!;
+    if (sg > 0) { t.quad([a, y0, z], [b, y0, z], [b, y1, 0], [a, y1, 0], c); t.quad([a, y1 - 0.03, 0], [b, y1 - 0.03, 0], [b, y0 - 0.03, z], [a, y0 - 0.03, z], c); }
+    else { t.quad([b, y0, z], [a, y0, z], [a, y1, 0], [b, y1, 0], c); t.quad([b, y1 - 0.03, 0], [a, y1 - 0.03, 0], [a, y0 - 0.03, z], [b, y0 - 0.03, z], c); }
+  }
+  // the notes: paper in a few colours, each with a pin and lines of writing
+  const notes = [[-0.55, 1.62, 0.26, 0.3, "#f6efdc"], [-0.16, 1.58, 0.24, 0.34, "#f3e2b4"], [0.2, 1.66, 0.2, 0.24, "#f6efdc"], [0.54, 1.6, 0.26, 0.32, "#f4d6c8"], [-0.5, 1.14, 0.3, 0.26, "#e2ecd6"], [-0.06, 1.12, 0.26, 0.3, "#f6efdc"], [0.42, 1.14, 0.34, 0.28, "#f3e2b4"]] as const;
+  for (const [x, y, w, h, c] of notes) {
+    t.box(x - w / 2, y - h / 2, 0.026, x + w / 2, y + h / 2, 0.032, hex(c));
+    for (let i = 0; i < 3; i++) t.box(x - w * 0.36, y + h * 0.12 - i * h * 0.17, 0.032, x + w * (i === 2 ? 0.1 : 0.36), y + h * 0.12 - i * h * 0.17 + 0.014, 0.036, hex("#5a4a3c"));
+    t.box(x - 0.016, y + h * 0.36, 0.032, x + 0.016, y + h * 0.36 + 0.032, 0.05, hex("#c0452f"));
+  }
+  return [{ tris: t.a, solid: true, vol: t.vol, hid: t.hid }];
+}
+export const boardAt = (m: Market) => ({ ...inStall(m, BOARD.x, BOARD.z), yaw: m.yaw ?? 0 });
+
+/** what the desk needs of the game */
+export type DeskHost = {
+  scene: Scene; isle: string; market: Market | null; stores: Stores;
+  /** the ferry's stand on the dock, if there is one */
+  stand: { x: number; z: number } | null;
+  bag(): Record<string, number>; bagChanged(): void;
+  /** your boats here, your ship among them, and her class wherever she lies */
+  boats(): Boat[]; ship(): Boat | null; shipClass(): string | undefined; shipAtQuay(): Boat | null;
+  /** the boat of yours you are in or stand on */
+  aboard(): Boat | null;
+  clock(): When;
+  pay(n: number): void; say(text: string, secs: number): void; cheer(): void;
+  /** nothing solid stands at this point */
+  clear(x: number, y: number, z: number): boolean;
+  /** for the tour */
+  event(id: string): void;
+  /** the panel showing rows is redrawn */
+  refresh(): void; prices(): void; trade(): Trade;
+  /** a trader who hears of tomorrow's shortages; a job done, for the trader's rank */
+  tomorrow(): boolean; delivered(pay: number): void;
+};
+
+export class JobDesk implements Extra, TalkInteraction {
+  mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true;
+  readonly jobs = new Jobs();
+  private folk: Folk | null = null; private folkKey = "";
+  private men = new Map<string, Character>();
+  /** passengers just put ashore here (they stay by the board till you leave) */
+  private landed: Job[] = [];
+  private t = 0; private priced = "";
+  constructor(private h: DeskHost) { this.jobs.load(); }
+
+  private dist = (a: string, b: string) => {
+    const l = seaChart()?.isles ?? [], p = l.find((i) => i.id === a), q = l.find((i) => i.id === b);
+    return p && q ? Math.hypot(p.at[0] - q.at[0], p.at[1] - q.at[1]) : 600;
+  };
+  /** the market's prices for this hour (also at once when the game starts, before anyone asks) */
+  price() {
+    const m = this.h.market, { day, hour } = this.h.clock(), key = `${Math.floor(day)}:${Math.floor(hour)}:${this.jobs.rep[this.h.isle] ?? 0}`;
+    if (!m || key === this.priced) return;
+    this.priced = key; m.prices = pricesNow(this.h.isle, Math.floor(day), hour, this.jobs.bonus(this.h.isle));
+  }
+
+  // ── passengers ──
+  /** you have just sailed in from another island in `b`: her passengers came too */
+  sailedIn(b: Boat) { for (const j of this.jobs.active) if (j.boat && j.boat === b.spec.id && j.at === setOut) j.at = this.h.isle; this.jobs.save(); }
+  /** the game has started here (after `sailedIn`): a ship called over from another island comes without her passengers */
+  settle() {
+    setOut = this.h.isle;
+    const sh = this.h.ship(); if (!sh || visit.on) return;
+    for (const j of this.jobs.active) if (j.boat && j.boat === sh.spec.id && j.at !== this.h.isle) { j.boat = null; j.at = j.from; this.h.say(`🧍 ${j.who} got off before your ship was called away, and waits at ${name(j.from)} again`, 4); }
+    this.jobs.save();
+  }
+  private riders(b: Boat) { return this.jobs.active.filter((j) => j.boat && j.boat === b.spec.id && j.at === this.h.isle); }
+  /** each passenger's place aboard (an index in PLACES), kept while they ride */
+  private seats = new Map<string, number>();
+  /** a place no other passenger has, clear of her cargo and animals (none: -1) */
+  private freeSeat(b: Boat) {
+    const taken = this.riders(b).map((j) => this.seats.get(j.id));
+    return (PLACES[b.spec.id ?? ""] ?? []).findIndex((s, i) => !taken.includes(i) && !b.cluttered(s.x, s.y ?? b.deckY, s.z, RIDER_R));
+  }
+  /** give her passengers their places, and keep cargo from being set down on them */
+  private seatAll(b: Boat) {
+    const l = PLACES[b.spec.id ?? ""] ?? [], on = this.riders(b).slice(0, l.length);
+    for (const j of on) if (!this.seats.has(j.id)) {
+      const i = this.freeSeat(b), taken = on.map((o) => this.seats.get(o.id));
+      this.seats.set(j.id, i >= 0 ? i : l.findIndex((_, k) => !taken.includes(k))); // (loaded full from an older save: they squeeze in)
+    }
+    if (on.length || b.riders.length) b.riders = on.map((j) => { const s = l[this.seats.get(j.id)!]!; return { x: s.x, y: s.y ?? b.deckY, z: s.z, r: RIDER_R, why: `${j.who} is here` }; });
+    return on;
+  }
+  private seafit(b: Boat, j: Job) { return (b.spec.seaworthy ?? 0) >= seaFor(j.from, j.to); }
+  /** by the quay in your own boat, nearly stopped: who waits here gets in, who is bound for here gets out */
+  private embark() {
+    const m = this.h.market, b = this.h.aboard();
+    if (!m || !b || Math.abs(b.speed) > 1.2 || Math.hypot(b.x - m.x, b.z - m.z) > BOAT_NEAR) return;
+    for (const j of this.riders(b)) if (j.to === this.h.isle) {
+      const late = this.late(j), pay = late ? Math.round(j.pay / 2) : j.pay;
+      this.landed.push(j); this.jobs.end(j, !late); this.h.delivered(pay); this.h.pay(pay); this.h.cheer(); this.priced = "";
+      this.h.say(late ? `🧍 ${j.who} steps ashore, late: half the fare. +${pay} 🪙` : `🧍 ${j.who} steps ashore at ${name(j.to)}. +${pay} 🪙`, 3.4);
+      this.h.refresh();
+    }
+    for (const j of this.jobs.active) if (j.kind === "passenger" && !j.boat && j.from === this.h.isle && j.to !== this.h.isle) {
+      if (!this.seafit(b, j)) this.once(`fit:${j.id}`, `🧍 ${j.who} shakes their head: this boat won't make it to ${name(j.to)}`);
+      else if (this.riders(b).length >= (PLACES[b.spec.id ?? ""]?.length ?? 0)) this.once(`room:${j.id}`, `🧍 There's no room aboard for ${j.who}`);
+      else if (this.freeSeat(b) < 0) this.once(`cargo:${j.id}`, `🧍 ${j.who} finds no room among the cargo: move something on deck`);
+      else { this.seats.delete(j.id); j.boat = b.spec.id!; j.at = this.h.isle; this.jobs.save(); this.h.cheer(); this.h.say(`🧍 ${j.who} steps aboard, bound for ${name(j.to)}`, 3); }
+    }
+  }
+  private told = new Set<string>();
+  private once(key: string, text: string) { if (!this.told.has(key)) { this.told.add(key); this.h.say(text, 3); } }
+  private late(j: Job) { return later(this.h.clock(), j.by); }
+
+  update(dt: number, t: number, c: ExtraCtx) {
+    if ((this.t -= dt) <= 0) {
+      this.t = 0.5; this.price();
+      if (!visit.on) {
+        for (const j of [...this.jobs.active]) if (this.late(j) && !j.boat) { this.jobs.end(j, false); this.sweep(); this.h.say(`📜 Too late: ${this.title(j).toLowerCase()} is off`, 3.4); this.h.refresh(); }
+        this.embark();
+      }
+    }
+    // who stands by the board: those waiting for your boat, and those you brought
+    const wait = this.h.market ? [...this.jobs.active.filter((j) => j.kind === "passenger" && !j.boat && j.from === this.h.isle), ...this.landed].slice(0, WAIT.length) : [], key = wait.map((j) => `${j.id}${this.landed.includes(j)}`).join();
+    if (key !== this.folkKey) { this.folkKey = key; this.folk = wait.length ? this.crowd(wait) : null; }
+    const parts: Float32Array[] = [];
+    if (this.folk) { this.folk.update(dt, t, c); parts.push(this.folk.mesh); }
+    const p = c.host.player;
+    for (const b of this.h.boats()) if (!b.cut && Math.hypot(b.x - p.x, b.z - p.z) < 90) for (const j of this.seatAll(b)) { const m = this.sit(b, j, this.seats.get(j.id)!, dt); if (m) parts.push(m); }
+    const n = parts.reduce((a, m) => a + m.length, 0);
+    if (!n && !this.mesh.length) return;
+    this.mesh = new Float32Array(n); let o = 0;
+    for (const m of parts) { this.mesh.set(m, o); o += m.length; }
+    this.v++;
+  }
+  private look(j: Job): Look { return randomLook(seeded(j.look ?? 7), j.sex); }
+  /** the waiting places that are free here: level with the quay, nothing in the way, clear of the ferry's stand and its captain */
+  private places() {
+    const m = this.h.market!, at = this.h.scene.heightAt, y0 = at(m.x, m.z), f = this.h.stand;
+    return WAIT.map(([lx, lz]) => inStall(m, lx, lz)).filter((p) => Math.abs(at(p.x, p.z) - y0) < 0.1 && this.h.clear(p.x, y0 + 0.4, p.z) && (!f || Math.hypot(f.x - p.x, f.z - p.z) > 2.3));
+  }
+  private crowd(list: Job[]) {
+    const m = this.h.market!, spots = this.places();
+    return new Folk(this.h.scene.heightAt, list.slice(0, spots.length).map((j, i) => {
+      const at = spots[i]!, face = (m.yaw ?? 0) + 0.5 - i * 0.4;
+      return { look: this.look(j), name: j.who!, talk: () => this.riderTalk(j), steps: [{ go: [[at.x, at.z]], act: "stand", secs: 8 + i, face }, { go: [[at.x, at.z]], act: "stand", secs: 5, face: face + 0.9 }] };
+    }));
+  }
+  private riderTalk(j: Job): Talk {
+    const there = this.landed.includes(j), bye = [{ label: there ? "👋 Take care!" : "👍 I'll fetch the boat", act: "close" as const }];
+    return { name: j.who!, role: "Passenger", icon: "🧳", start: "hi", nodes: { hi: { text: there ? `Thank you for bringing me! I came ${j.why}, and here I am.`
+      : `I'm going to ${name(j.to)} ${j.why}. I have to be there ${this.when(j.by)}. Bring your boat to this quay and I'll step aboard.`, choices: bye } } };
+  }
+  /** a passenger's place in the boat */
+  private sit(b: Boat, j: Job, i: number, dt: number) {
+    const s = PLACES[b.spec.id ?? ""]?.[i]; if (!s) return null;
+    let c = this.men.get(j.id); if (!c) this.men.set(j.id, (c = new Character(this.look(j))));
+    if (s.sit) {
+      const oy = s.y! - 0.45, o = b.world(s.x, oy, s.z), cs = Math.cos(s.yaw), sn = Math.sin(s.yaw);
+      const ax = (x: number, y: number, z: number) => { const p = b.world(s.x + x, oy + y, s.z + z); return [p[0]! - o[0]!, p[1]! - o[1]!, p[2]! - o[2]!]; };
+      // (their right, up and back: facing the bow that is her +z, +y and −x)
+      c.update({ act: "sit", x: 0, y: 0, z: 0, yaw: 0, speed: 0, frame: { m: [...ax(sn, 0, cs), ...ax(0, 1, 0), ...ax(-cs, 0, sn)], t: [o[0]!, o[1]!, o[2]!] }, seatY: 0.45 }, dt);
+    } else {
+      const [x, y, z] = b.world(s.x, s.y ?? b.deckY, s.z);
+      c.update({ act: "stand", x: x!, y: y!, z: z!, yaw: b.faceBow + s.yaw, speed: 0 }, dt);
+    }
+    return c.mesh;
+  }
+  talkerNear(x: number, z: number, reach?: number): Talker | null { return this.folk?.talkerNear(x, z, reach) ?? null; }
+  talkerUnder(eye: readonly number[], dir: readonly number[], reach?: number): Talker | null { return this.folk?.talkerUnder(eye, dir, reach) ?? null; }
+  listen(id: number, at: { x: number; z: number } | null) { this.folk?.listen(id, at); }
+
+  // ── goods ──
+  private boxesNear() { const m = this.h.market; return m ? this.h.stores.boxes.filter((b) => b !== this.h.stores.carried && Math.hypot(b.x - m.x, b.z - m.z) < GOODS_NEAR) : []; }
+  private holds(): { items: Record<string, number> }[] { const sh = this.h.shipAtQuay(); return [...this.boxesNear(), ...(sh ? [...sh.hold, ...sh.deckLoad] : [])]; }
+  /** how many of a job's things are here to hand over */
+  private here(j: Job) { return Math.floor(this.h.bag()[j.item!] ?? 0) + this.holds().reduce((a, b) => a + Math.floor(b.items[j.item!] ?? 0), 0); }
+  /** take n of a thing from the bag, then the containers by the stall, then the ship */
+  private use(k: string, n: number) {
+    for (const from of [this.h.bag(), ...this.holds().map((b) => b.items)]) {
+      const m = Math.min(n, Math.floor(from[k] ?? 0)); if (m <= 0) continue;
+      from[k]! -= m; if (from[k]! < 1e-6) delete from[k]; n -= m;
+    }
+    this.h.bagChanged(); this.h.stores.touch(); this.h.shipAtQuay()?.cargoChanged();
+  }
+  /** other people's goods without a job go back to them, with the crates they came in */
+  sweep() {
+    if (visit.on) return;
+    const live = new Set(this.jobs.active.map((j) => j.item)), stray = (items: Record<string, number>) => Object.keys(items).filter((k) => isParcel(k) && !live.has(k));
+    const bag = this.h.bag(), mine = stray(bag); for (const k of mine) delete bag[k];
+    if (mine.length) this.h.bagChanged();
+    /** (true: nothing but such goods was in it, so the container goes too) */
+    const empty = (c: { items: Record<string, number> }) => { const l = stray(c.items); for (const k of l) delete c.items[k]; return l.length > 0 && !Object.keys(c.items).length; };
+    const st = this.h.stores; let touched = false;
+    for (const b of [...st.boxes]) { const had = stray(b.items).length; if (empty(b)) st.remove(b); touched ||= had > 0; }
+    if (touched) st.touch();
+    const sh = this.h.ship();
+    if (sh && [...sh.hold, ...sh.deckLoad].some((c) => stray(c.items).length)) {
+      // (from the top of each stack down: a crate with something still on it stays, empty)
+      for (const { c } of [...sh.loads].sort((p, q) => q.at[1] - p.at[1])) if (empty(c) && !sh.piled(c)) sh.take(c);
+      sh.cargoChanged();
+    }
+  }
+  /** crates for you (a job's, or bought at the stall), set out on the quay beside the board (stacked when the quay is full) */
+  setOut(k: string, n: number, kind: Box["kind"] = "crate") {
+    const m = this.h.market!, st = this.h.stores, y0 = this.h.scene.heightAt(m.x, m.z), H = BOX_SIZE[kind].h;
+    for (let left = n; left > 0; left -= CRATE_FILL) {
+      let put = false;
+      for (let up = 0; up < 3 && !put; up++) for (const [lx, lz] of QUAY) {
+        const p = inStall(m, lx, lz), y = this.h.scene.heightAt(p.x, p.z), on = st.boxes.filter((b) => Math.hypot(b.x - p.x, b.z - p.z) < 0.7);
+        if (Math.abs(y - y0) > 0.1 || !this.h.clear(p.x, y + 0.3 + up * H, p.z) || on.length !== up || on.some((b) => b.kind !== kind || !b.items[k])) continue;
+        st.add({ kind, x: p.x, y: y + up * H, z: p.z, yaw: m.yaw ?? 0, items: { [k]: Math.min(left, CRATE_FILL) } }); put = true; break;
+      }
+      if (!put) { const bag = this.h.bag(); bag[k] = (bag[k] ?? 0) + Math.min(left, CRATE_FILL); this.h.bagChanged(); } // (no room at all: into your bag)
+    }
+  }
+
+  // ── words ──
+  private when(w: When) {
+    const n = Math.floor(w.day) - Math.floor(this.h.clock().day);
+    return `by ${hourText(w.hour)} ${n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`}`;
+  }
+  private title(j: Job) {
+    if (j.kind === "passenger") return `Take ${j.who} to ${name(j.to)}`;
+    if (j.kind === "crates") return `${j.n! / CRATE_FILL} crate${j.n! > CRATE_FILL ? "s" : ""} of ${j.item!.toLowerCase()} to ${name(j.to)}`;
+    return j.kind === "errand" ? `${j.item} to ${name(j.to)}` : `${j.n} × ${label(j.item!)} for ${name(j.to)}`;
+  }
+  private iconFor(j: Job) { return j.kind === "passenger" ? "🧳" : icon(j.item!); }
+  private fest(j: Job) { const f = FESTS.find((x) => x.id === j.fest); return f ? `${f.icon} ${f.name} · ` : ""; }
+
+  // ── taking and finishing ──
+  /** why you can't take a job now ("" when you can) */
+  private bar(j: Job) {
+    if (visit.on) return "Your host takes the jobs";
+    if (this.jobs.active.length >= MOST) return `You have ${MOST} jobs already: finish one first`;
+    if (this.jobs.clash(j)) return `Finish your other job with ${label(j.item!).toLowerCase()} first`;
+    const cls = classOf(this.h.shipClass()), far = seaFor(j.from, j.to) > (cls?.seaworthy ?? 0);
+    if (j.kind === "crates" && (cls ? cls.crates + cls.deckCrates : 0) < j.n! / CRATE_FILL) return `Needs a boat that carries ${j.n! / CRATE_FILL} crate${j.n! > CRATE_FILL ? "s" : ""}`;
+    if ((j.kind === "crates" || j.kind === "passenger") && far) return "Needs a trading cog or bigger: the sea is rough on the way";
+    return "";
+  }
+  private take(j: Job) {
+    if (this.bar(j) || !this.jobs.open([j]).length) return;
+    this.jobs.add(j); this.h.event("job");
+    if (j.kind === "errand") { const bag = this.h.bag(); bag[j.item!] = (bag[j.item!] ?? 0) + j.n!; this.h.bagChanged(); }
+    if (j.kind === "crates") this.setOut(j.item!, j.n!);
+    this.h.cheer();
+    this.h.say(j.kind === "passenger" ? `🧳 ${j.who} waits by the board: bring your boat to the quay` : j.kind === "crates" ? `${icon(j.item!)} The crates are on the quay: load them aboard` : j.kind === "errand" ? `${icon(j.item!)} The ${j.item!.toLowerCase()} is in your bag` : `${icon(j.item!)} Bring them to ${name(j.to)}'s market`, 3.4);
+    this.h.refresh();
+  }
+  private handOver(j: Job) {
+    if (visit.on || !this.jobs.active.includes(j) || j.to !== this.h.isle || this.here(j) < j.n!) return;
+    const was = repOf(this.jobs.rep[j.to] ?? 0);
+    if (!isParcel(j.item!)) this.use(j.item!, j.n!);
+    this.jobs.end(j, true); this.sweep(); // (their own goods go with the crates they came in)
+    this.priced = ""; this.price();
+    const now = repOf(this.jobs.rep[j.to] ?? 0);
+    this.h.delivered(j.pay); this.h.pay(j.pay); this.h.cheer();
+    this.h.say(now !== was ? `+${j.pay} 🪙 · ${now.name} on ${name(j.to)}: the market pays you ${Math.round(now.add * 100)}% more` : `📜 Delivered! +${j.pay} 🪙`, 3.2);
+    this.h.refresh();
+  }
+  private drop(j: Job) { this.jobs.end(j, false); this.sweep(); this.h.say("📜 You gave the job back", 1.8); this.h.refresh(); }
+
+  // ── the panels' rows ──
+  /** by the notice board */
+  near(x: number, z: number) { const m = this.h.market; if (!m) return false; const b = inStall(m, BOARD.x, BOARD.z + 0.6); return Math.hypot(b.x - x, b.z - z) < 1.6; }
+  /** the jobs you have; with `board`, what this island offers too */
+  rows(board: boolean): Row[] {
+    const isle = this.h.isle, { day, hour } = this.h.clock(), rows: Row[] = [], none = () => {};
+    for (const j of this.jobs.active) {
+      const at = j.to === isle && !!this.h.market && board, left = `${this.fest(j)}${this.when(j.by)}`;
+      if (j.kind === "passenger") { rows.push({ icon: "🧳", name: this.title(j), sub: `${j.boat ? `Aboard your ${classOf(j.boat)?.name.toLowerCase() ?? "boat"}: sail to the quay there` : `Waiting at ${name(j.from)}: bring your boat to the quay`} · ${j.pay} 🪙 · ${left}`, btn: "Give up", ok: !visit.on, go: () => this.drop(j) }); continue; }
+      const n = Math.min(j.n!, this.here(j)), ready = at && n >= j.n!;
+      rows.push({ icon: this.iconFor(j), name: this.title(j), sub: `${at ? `${n} of ${j.n} here · ` : ""}${j.pay} 🪙 · ${left}`, btn: ready ? "Hand over" : "Give up", ok: !visit.on, go: () => (ready ? this.handOver(j) : this.drop(j)) });
+    }
+    if (rows.length) rows.unshift({ icon: "📜", name: "Your jobs", sub: "Goods count in your bag, in crates by the stall and in your ship at the quay", btn: "", ok: false, go: none });
+    if (!board || !TRADING.includes(isle)) { if (!rows.length) rows.push({ icon: "📜", name: "No jobs yet", sub: "Look at the notice board beside any market stall", btn: "", ok: false, go: none }); return rows; }
+    const list = this.jobs.open(offers(isle, day, hour, this.dist)), rep = this.jobs.rep[isle] ?? 0, r = repOf(rep);
+    rows.push({ icon: "📌", name: `On the board · ${r.name}`, sub: r.add ? `This market pays you ${Math.round(r.add * 100)}% more for your good name here` : "Do a few jobs for this island and its market pays you more", btn: "", ok: false, go: none });
+    for (const j of list) {
+      const bar = this.bar(j), what = j.kind === "passenger" ? `Going ${j.why}` : j.kind === "supply" ? (j.to === isle ? "Bring them here" : `Bring them to the market there`) : j.kind === "errand" ? "Goes in your bag" : "Waiting on the quay";
+      rows.push({ icon: this.iconFor(j), name: this.title(j), sub: `${this.fest(j)}${bar || what} · ${this.when(j.by)}`, btn: `Take ${j.pay} 🪙`, ok: !bar, go: () => this.take(j) });
+    }
+    if (!list.length) rows.push({ icon: "📌", name: "Nothing left today", sub: "New notes go up every morning", btn: "", ok: false, go: none });
+    return rows;
+  }
+  /** the first line of the Sell tab: what this island wants today */
+  wantRow(): Row | null {
+    if (!this.h.market || !TRADING.includes(this.h.isle)) return null;
+    return { icon: "📈", name: "Pays more here today", sub: this.wantText(this.h.isle, 6), btn: "All islands", ok: true, go: () => this.h.prices() };
+  }
+  private wantText(isle: string, most: number) {
+    const { day, hour } = this.h.clock(), w = wants(isle, day, hour), one = (x: Want) => `${x.item === "preserved" ? "🫙 Jars and dried food" : `${icon(x.item)} ${x.item}`} ${percent(x.by)}`;
+    return w.up.slice(0, most).map(one).join(" · ");
+  }
+  /** every island's wants, for planning a trip */
+  priceRows(): Row[] {
+    const { day, hour } = this.h.clock();
+    return TRADING.map((isle) => {
+      const w = wants(isle, day, hour), why = [`short of ${label(w.short).toLowerCase()} today`, ...(w.fest ? [`getting ready for the ${w.fest.name}`] : [])];
+      return { icon: { porto: "🏛", skerry: "🐟", highfield: "🌾", vinara: "🍇" }[isle] ?? "🏝", name: `${name(isle)}${isle === this.h.isle ? " · you are here" : ""}`,
+        sub: `${this.wantText(isle, 8)}. Pays less: ${w.down.map((x) => label(x.item).toLowerCase()).join(", ")}. ${why.join(", ").replace(/^./, (c) => c.toUpperCase())}.${this.h.tomorrow() ? ` 🔮 Tomorrow: short of ${label(shortOf(isle, Math.floor(day) + 1)).toLowerCase()}.` : ""}`, btn: "", ok: false, go: () => {} };
+    });
+  }
+  /** a word beside a thing in the Sell tab: what is special about its price here, or where it sells better */
+  priceNote(k: string) {
+    const { day, hour } = this.h.clock(); if (!TRADING.includes(this.h.isle) || isParcel(k)) return "";
+    const m = this.h.market?.prices, here = (m?.[k] ?? m?.["*"] ?? 1) / (m?.["*"] ?? 1), best = bestIsle(k, day, hour, this.eased(k)), had = this.h.trade().share(this.h.isle, k, day + hour / 24);
+    return `${here > 1.05 ? ` · ▲ ${percent(here)} here` : here < 0.95 ? ` · ▼ ${percent(here)} here` : ""}${had < 0.97 ? ` · they've had plenty from you: ${percent(had)}` : ""}${best.isle !== this.h.isle && best.by > here * had * 1.1 ? ` · best in ${name(best.isle)} (${percent(best.by)})` : ""}`;
+  }
+  /** how much of its price each island still pays for a thing after what you sold it (game/trade.ts) */
+  private eased(k: string) { const { day, hour } = this.h.clock(); return (isle: string) => this.h.trade().share(isle, k, day + hour / 24); }
+  /** the steps of your good name here: 0 a new face */
+  goodName() { return REP.indexOf(repOf(this.jobs.rep[this.h.isle] ?? 0)); }
+  /** the other island your boat can reach that pays most for a crate of a thing now, and about how much */
+  bestSale(k: string) {
+    const { day, hour } = this.h.clock(), sea = classOf(this.h.shipClass())?.seaworthy ?? 0, others = TRADING.filter((i) => i !== this.h.isle), near = others.filter((i) => seaFor(this.h.isle, i) <= sea);
+    const all = (near.length ? near : others).map((isle) => ({
+      name: name(isle), pays: this.h.trade().cargo(isle, { x: 0, z: 0, name: isle, prices: pricesNow(isle, day, hour, this.jobs.bonus(isle)) }, [{ items: { [k]: CRATE_FILL } }], day + hour / 24) }));
+    return all.sort((a, b) => b.pays - a.pays)[0]!;
+  }
+  /** a job due here, or running out of time, for the strip at the top of the screen */
+  chips() {
+    const now = this.h.clock();
+    return this.jobs.active.filter((j) => j.to === this.h.isle || (j.by.day - now.day) * 24 + j.by.hour - now.hour < 6).slice(0, 2)
+      .map((j) => ({ icon: this.iconFor(j), name: j.kind === "passenger" ? j.who! : label(j.item!), left: 0, text: `· ${name(j.to)} ${this.when(j.by)}` }));
+  }
+}
+/** the parcels' pictures for the bag */
+export const PARCEL_ICONS = Object.fromEntries(Object.entries(PARCELS).map(([k, p]) => [k, p.icon]));

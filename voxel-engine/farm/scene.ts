@@ -19,6 +19,12 @@ export type Scene = {
   name: string;
   /** ground runs -half..half in x and z (2·half is a whole number of 4 m chunks) */
   readonly half: number;
+  /**
+   * The part of the ground that is built (whole 4 m chunks, in the scene's own coordinates; all of it if not given):
+   * one section of an island too big to hold in memory at once. The land outside it is not walkable; the island's
+   * game draws it from afar and travels to the next section when you reach the edge (island/chain/voyage.ts).
+   */
+  readonly window?: { x0: number; z0: number; x1: number; z1: number };
   /** the grid's bottom and top in metres (whole cells of every grid size; y = 0 lies on a grid line) */
   ymin: number; ymax: number;
   /** the water line: still water stands up to here */
@@ -42,6 +48,14 @@ export type Scene = {
    */
   stream?: { tile: number; ring: number; kindsAt(tx: number, tz: number): Kind[];
     farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; treeColor(x: number, z: number, conifer: boolean): RGB };
+  /** ground the player can reshape (game/land.ts): called before a World is built from it, so its saved shape is in
+   * `heightAt` and `groundColor` */
+  begin?(): void;
+  /** where a copy of a kind stands now (reshaped ground carries its trees; a tree or the dock can be moved), or null if it is
+   * not there any more; asked when the World is built and again where `World.reshape` changes the ground */
+  standAt?(kind: string, at: Placement): Placement | null;
+  /** still water standing above the sea (ponds, streams), in the water's own vertex format (farm/water.ts mesh) */
+  still?(): Float32Array;
   /** colours that sway in the wind (matched exactly): stalks bend from the ground, leaves drift */
   sway: { stalk(): RGB[]; leaf(): RGB[] };
   /** where columns whose ground is below the water line are filled with flowing (cellular) water at load: x0, z0, x1, z1 */
@@ -91,6 +105,10 @@ export type Scene = {
   game?: (host: GameHost) => Game;
 };
 
+/** how you go on to another scene: by sea, or on foot into the next section of the same island (a bike you ride
+ * comes with you) */
+export type TravelHow = "sea" | "foot";
+
 /** what the viewer hands a game: the live world and player (both change when the grid size changes) and the bag */
 export type GameHost = {
   readonly world: World; readonly player: Player; readonly touchy: boolean;
@@ -102,23 +120,33 @@ export type GameHost = {
   showInventory(): void;
   /** the view ray through a screen point (ndc -1..1) */
   rayDir(ndc: [number, number]): number[];
+  /** where that ray starts: the eye, or the camera behind you */
+  aimFrom?(): number[];
   /** walking (first person) or the overview */
   mode(): "walk" | "orbit";
   /** on a bike */
   riding(): boolean;
   /** sail on to another scene (an island of a chain): the world is built afresh for it, the player put at `at`
    * (that scene's coordinates) and its game started; this game is dropped (save first) */
-  travel?(next: Scene, at: { x: number; y: number; z: number; yaw: number }): void;
+  travel?(next: Scene, at: { x: number; y: number; z: number; yaw: number }, how?: TravelHow): void;
   /** put a tool in the hand (the game's tools slot: game/kit.ts); its model, swing and the engine's own action follow it */
   setTool?(kind: ToolKind): void;
   /** cut the grass, flowers and crops standing in a box (metres), leaving the ground (a patch dug with the hoe) */
   clearPlants?(box: number[]): void;
+  /** the ground in a box (metres: x0, z0, x1, z1) was reshaped (Scene.heightAt gives new heights there): build it again */
+  reshape?(box: readonly [number, number, number, number]): void;
+  /** let what was mown grow back (World.regrow), and draw it */
+  regrow?(now: number, after: number, away: number): void;
   /** play a swing of the tool in hand (the game did something with it: dug, watered, planted) */
   swing?(): void;
+  /** swing the axe along a ray (its thumb button; a tap swings it by itself) */
+  chop?(eye: number[], dir: number[]): void;
   /** open the "Play together" panel (split-screen co-op, farm/coop.ts); only there on tablets and computers */
   together?(): void;
   /** open the "Play online" panel (farm/online.ts): friends on other devices and networks */
   online?(): void;
+  /** open the tray of emotes (farm/social.ts) */
+  emotes?(): void;
   /** the other players at this screen (split-screen co-op): they stand on boat decks and are carried like you */
   others?(): Player[];
 };
@@ -130,6 +158,8 @@ export type Game = {
   dispose?(): void;
   /** before the player moves (walk mode). Return true when the game placed the player itself (riding a boat) */
   update(dt: number, inp: Input): boolean;
+  /** cut pieces (wheat, wood) the player just gathered into the bag */
+  gathered?(got: Record<string, number>): void;
   /** a tap or click in walk mode: true when the game used it, so the tool does not act */
   tap(ndc: [number, number]): boolean;
   /** meshes to draw (7 floats a vertex, world space); `v` changes when a mesh has changed. `dry` layers only write
@@ -144,6 +174,8 @@ export type Game = {
   /** how far along a ray (origin o, unit d, up to len) it first meets one of the game's own solid things (the walls
    * of a house it draws), or null: the camera behind the player stops short of them as it does of the world's */
   rayHit?(o: readonly number[], d: readonly number[], len: number): number | null;
+  /** in a room so small that the character would fill the picture: they are left out of it sooner */
+  snug?(): boolean;
   /** a controller button (pressed: down true; let go: down false) */
   pad?(b: PadAct, down: boolean): void;
   /** open or shut the door here, or take the ship's ladder: true if there was one (a controller's button) */
@@ -168,7 +200,7 @@ export type Game = {
 
 /** a boat someone sits in, as told to the other players online */
 export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number };
-export type NetBox = { id: number; kind: "crate" | "barrel" | "jar"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean };
+export type NetBox = { id: number; kind: "crate" | "barrel" | "jar" | "store"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean };
 type WeatherSave = { hour: number; day: number; id: string; next?: string; left?: number };
 /**
  * What the online game (farm/online.ts) asks of a game. The host's game is the household's: its purse and bag, its
@@ -204,8 +236,8 @@ export type GameNet = {
   /** where the friends carrying boxes stand */
   carriers(list: { seat: number; x: number; y: number; z: number; yaw: number }[]): void;
   /** what each boat carries, and a friend's change to it */
-  holds(): { id: string; hold: unknown[]; deck: unknown[] }[];
-  setHold(id: string, hold: any[], deck: any[]): void;
+  holds(): { id: string; hold: unknown[]; deck: unknown[]; stock?: unknown[] }[];
+  setHold(id: string, hold: any[], deck: any[], stock?: any[]): void;
   /** this game was replaced (joining a friend): nothing more of it is written */
   stopSaving(): void;
 };
