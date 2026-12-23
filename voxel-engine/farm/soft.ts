@@ -85,12 +85,12 @@ export function facing(normals: Float32Array): Facing {
 }
 let turned = new Float32Array(4096);
 /** write the alphas of a mesh's corners, its normals turned by the rotation `m` (column-major, any scale), into `out`
- * (7 floats a corner) from the corner at `from` */
-export function writeSoft(normals: Float32Array, m: readonly number[], out: Float32Array, from: number) {
+ * (7 floats a corner) from the corner at `from`; `more` is added to each (36 for a thing that rides the swell: alpha 77) */
+export function writeSoft(normals: Float32Array, m: readonly number[], out: Float32Array | number[], from: number, more = 0) {
   const { n, at } = facing(normals), c = n.length / 3; if (turned.length < c) turned = new Float32Array(c * 2);
   const [a0, a1, a2, b0, b1, b2, c0, c1, c2] = m as [number, number, number, number, number, number, number, number, number];
   for (let i = 0, k = 0; i < c; i++, k += 3) { const x = n[k]!, y = n[k + 1]!, z = n[k + 2]!; turned[i] = softAlpha(a0 * x + b0 * y + c0 * z, a1 * x + b1 * y + c1 * z, a2 * x + b2 * y + c2 * z); }
-  for (let i = 0, q = from + 6; i < at.length; i++, q += 7) out[q] = turned[at[i]!]!;
+  for (let i = 0, q = from + 6; i < at.length; i++, q += 7) out[q] = turned[at[i]!]! + more;
 }
 
 /** the alpha of a corner facing (x, y, z), of any length */
