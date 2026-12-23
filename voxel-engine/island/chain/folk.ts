@@ -112,7 +112,7 @@ function personParts(L: Look): Parts {
 }
 
 /** what a hand can hold or a figure carry (own space: in front of the chest, y up) */
-export type Item = "crate" | "basket" | "grapes" | "veg" | "sack" | "barrel" | "sheaf" | "fish" | "jar" | "hoe" | "scythe" | "rod" | "crook" | "net" | "fiddle" | "none";
+export type Item = "can" | "crate" | "basket" | "grapes" | "veg" | "sack" | "barrel" | "sheaf" | "fish" | "jar" | "hoe" | "scythe" | "rod" | "crook" | "net" | "fiddle" | "none";
 const ITEMS = new Map<Item, number[]>();
 function itemTris(k: Item): number[] {
   const got = ITEMS.get(k); if (got) return got;
@@ -130,6 +130,7 @@ function itemTris(k: Item): number[] {
   else if (k === "scythe") { box(o, -0.02, -0.02, -0.6, 0.02, 0.02, 0.8, wood); box(o, -0.6, -0.01, 0.74, 0.0, 0.01, 0.82, iron); }
   else if (k === "rod") { box(o, -0.015, -0.015, -0.3, 0.015, 0.015, 2.6, wood); }
   else if (k === "crook") { box(o, -0.02, -0.02, -0.4, 0.02, 0.02, 1.3, wood); box(o, -0.02, -0.15, 1.25, 0.02, 0.02, 1.32, wood); }
+  else if (k === "can") { const c = hx("#8a9a9c"); box(o, -0.09, -0.32, -0.02, 0.09, -0.1, 0.2, c); box(o, -0.02, -0.16, 0.2, 0.02, -0.12, 0.42, c); box(o, -0.05, -0.2, 0.42, 0.05, -0.08, 0.45, c); box(o, -0.012, -0.1, 0.0, 0.012, 0.0, 0.02, c); box(o, -0.012, -0.02, 0.0, 0.012, 0.0, 0.18, c); }
   else if (k === "net") box(o, -0.3, -0.02, -0.25, 0.3, 0.02, 0.25, hx("#b85f36"));
   else if (k === "fiddle") { box(o, -0.09, -0.03, -0.17, 0.09, 0.03, 0.12, hx("#9a5a2a")); box(o, -0.02, -0.02, 0.12, 0.02, 0.02, 0.34, hx("#2a2018")); box(o, -0.06, 0.03, -0.1, 0.06, 0.035, 0.05, hx("#c9a070")); }
   ITEMS.set(k, o);
@@ -137,7 +138,7 @@ function itemTris(k: Item): number[] {
 }
 
 /** what an islander is doing during a step */
-export type Act = "stand" | "hoe" | "scythe" | "pick" | "weed" | "fish" | "mend" | "tread" | "draw" | "lean" | "talk" | "dance" | "play" | "clap";
+export type Act = "stand" | "hoe" | "scythe" | "pick" | "weed" | "fish" | "mend" | "tread" | "draw" | "lean" | "talk" | "dance" | "play" | "clap" | "water";
 export type Step = {
   /** walk this way first (x z, or x y z where the ground is not the floor: a pier's deck) */
   go?: P[];
@@ -156,7 +157,7 @@ export type Job = {
   name?: string; talk?: (c: TalkCtx) => Talk;
 };
 
-type Person = { id: number; name: string; listen: { x: number; z: number } | null; look: Look; parts: Parts | null; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number; post: { x: number; y: number; z: number; yaw: number } | null };
+type Person = { /** a task's end (`task`) */ done?: () => void; id: number; name: string; listen: { x: number; z: number } | null; look: Look; parts: Parts | null; job: Job; i: number; t: number; seg: number; x: number; y: number; z: number; yaw: number; ph: number; segT: number; pts: V3[]; walking: boolean; tw: number; post: { x: number; y: number; z: number; yaw: number } | null };
 
 // ───────────────────────── animals ─────────────────────────
 export type Pen = { kind: Kind; n: number; x0: number; z0: number; x1: number; z1: number; seed?: number };
@@ -265,7 +266,7 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
   private busy(p: Person): Busy {
     const s = p.job.steps[p.i]!;
     if (p.walking) return s.carry && s.carry !== "none" ? "carry" : s.hold === "crook" ? "lean" : "stand";
-    return s.act ?? "stand";
+    return s.act === "water" ? "weed" : s.act ?? "stand";
   }
   talkerNear(x: number, z: number, reach = 2.2): Talker | null {
     let best: Person | null = null, bd = reach;
@@ -281,9 +282,16 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
   post(id: number, at: { x: number; y: number; z: number; yaw: number } | null) {
     const p = this.people[id]; if (!p) return;
     if (at) { Object.assign(p, at); p.listen = null; }
-    else if (p.post) { const g = p.job.steps[0]!.go![0]!; p.i = 0; p.x = g[0]; p.z = g[g.length - 1]!; p.y = this.yAt(p.x, p.z, g.length === 3 ? g[1] : undefined); this.begin(p, true); }
+    else if (p.post && p.job.steps[0]!.go) { const g = p.job.steps[0]!.go[0]!; p.i = 0; p.x = g[0]; p.z = g[g.length - 1]!; p.y = this.yAt(p.x, p.z, g.length === 3 ? g[1] : undefined); this.begin(p, true); }
     p.post = at;
   }
+  /** something else to do from now on (a helper: game/helper-folk.ts), starting from `at` or where they are; `done` when the first step is */
+  protected task(id: number, steps: Step[], at?: P, done?: () => void) {
+    const p = this.people[id]!;
+    if (at) { p.x = at[0]; p.z = at[at.length - 1]!; p.y = this.yAt(p.x, p.z, at.length === 3 ? at[1] : undefined); }
+    p.job = { ...p.job, steps }; p.i = 0; p.done = done; this.begin(p);
+  }
+  protected placeOf(id: number) { const { x, y, z } = this.people[id]!; return { x, y, z }; }
   listen(id: number, at: { x: number; z: number } | null) { const p = this.people[id]; if (p) p.listen = at; }
 
   // ── people ──
@@ -311,7 +319,7 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
     p.t += dt;
     if (s.face !== undefined) { const yw = typeof s.face === "number" ? s.face : Math.atan2(s.face[0] - p.x, s.face[1] - p.z); p.yaw += angDiff(yw, p.yaw) * Math.min(1, dt * 4); }
     p.ph += dt * 3;
-    if (p.t >= (s.secs ?? 0)) { p.i = (p.i + 1) % p.job.steps.length; this.begin(p); }
+    if (p.t >= (s.secs ?? 0)) { const done = p.done; p.done = undefined; p.i = (p.i + 1) % p.job.steps.length; this.begin(p); done?.(); }
   }
 
   private drawPerson(p: Person) {
@@ -363,6 +371,8 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
       drop = -Math.abs(k) * 0.04;
     } else if (act === "draw") {
       const k = Math.sin(t * 2.4); aL = [-1.4 - k * 0.6, 0.15, -0.5]; aR = [-1.4 + k * 0.6, -0.15, -0.5]; bend = 0.1;
+    } else if (act === "water") { // the can held out over the row, swept from side to side
+      aR = [-0.95, -0.1 + 0.25 * Math.sin(t * 2), -0.25]; bend = 0.2; twist = 0.15 * Math.sin(t * 2); lL = [0.15, 0.15]; lR = [-0.12, 0.1]; headP = -0.2;
     } else if (act === "steer") { // a hand back on the tiller, feet apart, looking out ahead
       aR = [0.55, -0.25, -0.35 + 0.08 * Math.sin(ph * 0.3)]; lL = [0.12, 0.06]; lR = [-0.12, 0.06]; headP = 0.06 * Math.sin(ph * 0.2);
     } else if (act === "lean") {

@@ -30,6 +30,10 @@ import { Barn, HEARTS, LIVESTOCK, RATION, ROOM } from "./barn";
 import { GIFTS } from "./flock";
 import { contractsAt, depotId, EVERY, KEPT, mostContracts, MOST_KEPT, Network, payOf, REGULAR, RUNS } from "./network";
 import { DEEDS } from "./property";
+import { Garden } from "./garden";
+import { atWork, bestRoute, chore, CHORE, finish, Helpers, HELPERS, HELPER_IDS, nightsFish, voyage, type HelperId } from "./helpers";
+import { sky } from "../farm/sky";
+import type { Scene } from "../farm/scene";
 import { crateCost, GOODS, looseCost, sellsHere, stockOf, Trade } from "./trade";
 
 const SEASON_NAMES = ["spring", "summer", "autumn", "winter"];
@@ -219,6 +223,42 @@ if (Math.max(...bySeason) > 2.2 * Math.min(...bySeason)) problems.push("the gard
   const pay = (kind: "hen" | "goat" | "sheep") => { const { got, cost } = barnDay({ [kind]: 6 }), v = Object.entries(got).reduce((s, [k, n]) => s + n * priceOf(k), 0) - cost, price = Math.min(...Object.values(LIVESTOCK).flat().filter((a) => a.kind === kind).map((a) => a.price)); return (price * 6) / v; };
   console.log(`animals pay for themselves in     ${(["hen", "goat", "sheep"] as const).map((k) => `${k} ${pay(k).toFixed(1)}`).join(" · ")} days`);
   for (const k of ["hen", "goat", "sheep"] as const) if (pay(k) > 12) problems.push(`a ${k} takes ${pay(k).toFixed(0)} days to pay for itself`);
+}
+
+// ── helpers (helpers.ts): what each brings in a day, less the wage, against your own late day ──
+{
+  const flat = { heightAt: () => 0, waterY: -9 } as unknown as Scene, R = { x0: 0, z0: 0, x1: 8, z1: 6 };
+  const farm = new Garden(flat, R); for (let i = 1; i < 5; i++) farm.addPlot({ x0: i * 20, z0: 0, x1: i * 20 + 8, z1: 6 }, i, i === 4 ? ["Wheat", "Wheat", "Wheat"] : undefined);
+  farm.plants.forEach((p, i) => { p.crop = (["Strawberries", "Pumpkin", "Cabbage", "Watermelon", "Tomato"] as const)[i % 5]!; p.g = 0.02; }); // (what a late farmer has in them)
+  const store: Record<string, number> = {}, picked: Record<string, number> = {}; let clock = 0, budget = 0, fish = 0;
+  const G = farm as unknown as { grow(dt: number, now: number): void };
+  for (let day = 0; day < YEAR; day++) {
+    sky.season = seasonAt(day, 12);
+    // (you see to what is planted: some seed of what sells best in each season, left in the stores)
+    if (day % DAYS === 0) for (const c of inBeds(sky.season)) store[c.seed] = (store[c.seed] ?? 0) + 40;
+    for (let s = 0; s < 1440; s += 30) {
+      const hour = 6 + s / 75; clock += 30; G.grow(30, clock); if (atWork(hour)) budget += 30;
+      for (let c; budget > 0 && (c = chore(farm, clock, sky.season, store, 99)); budget -= CHORE[c.what]) for (const [k, n] of Object.entries(finish(c, farm, clock, rnd))) { store[k] = (store[k] ?? 0) + n; if (n > 0 && priceOf(k)) picked[k] = (picked[k] ?? 0) + n; }
+      if (budget > 0) budget = 0;
+    }
+    for (const [k, n] of Object.entries(nightsFish({ season: seasonAt(day, 5), hour: 5, weather: SKIES[day % SKIES.length]! }, rnd))) fish += n * priceOf(k);
+  }
+  const t = new Trade(), route = bestRoute(t, 0, () => 3); let made = 0;
+  for (let day = 0; day < YEAR; day++) { const v = voyage(t, route, day, () => 3); made += v.made; for (const l of v.legs) for (const [k, n] of Object.entries(l.items)) t.sold(l.to, k, n, day + 0.7); }
+  const own: Record<HelperId, number> = { farmhand: late.farmer, deckhand: late.fisherman, captain: late.trader }, brings: Record<HelperId, number> = { farmhand: Object.entries(picked).reduce((a, [k, n]) => a + n * priceOf(k), 0) / YEAR, deckhand: fish / YEAR, captain: made / YEAR };
+  for (const id of HELPER_IDS) {
+    const net = brings[id] - HELPERS[id].wage, fee = DEEDS.find((d) => d.id === id)!.price;
+    console.log(`${id.padEnd(9)} brings ${Math.round(brings[id])} a day for ${HELPERS[id].wage}: ${Math.round((net / own[id]) * 100)}% of your own late day; pays the fee of ${fee} back in ${(fee / net).toFixed(1)} days`);
+    if (net < 0.06 * own[id]) problems.push(`the ${id} is hardly worth hiring (${Math.round(net)} a day)`);
+    if (net > 0.3 * own[id]) problems.push(`the ${id} earns too much without you (${Math.round(net)} a day)`);
+  }
+  console.log(`  the farmhand picks ${Object.entries(picked).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${(n / YEAR).toFixed(0)} ${k}`).join(", ")} a day`);
+  console.log(`  the captain's best route: ${route.join(" and ")}`);
+  const h = new Helpers(); h.hire("deckhand", 0); // (no money: he stays at home, and is owed nothing)
+  const w = h.dawns(3, 0, { hired: (id) => id === "deckhand", sea: () => ({ season: 1, hour: 5, weather: "clear" }), round: () => ({ made: 0, legs: [] }) });
+  if (w.length !== 1 || w[0]!.paid || !h.resting("deckhand")) problems.push("a deckhand who can't be paid goes on working");
+  const c = new Helpers(); c.hire("captain", 0); // (she has no wage: her rounds count all the same)
+  if (c.dawns(3, 0, { hired: (id) => id === "captain", sea: () => ({ season: 1, hour: 5, weather: "clear" }), round: () => ({ made: 50, legs: [] }) }).reduce((n, x) => n + x.round!.made, 0) !== 150) problems.push("a captain's rounds are not all paid");
 }
 
 // ── the trader's network (network.ts) ──

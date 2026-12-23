@@ -43,6 +43,10 @@ export const DEEDS: Deed[] = [
   { id: "depot-highfield", name: "Highfield warehouse", icon: "🏚️", blurb: "160 things on Highfield's quay, for its stall, its jobs and its contracts", price: 400, isle: "highfield" },
   { id: "depot-vinara", name: "Vinara warehouse", icon: "🏚️", blurb: "160 things by Vinara's pier, for its stall, its jobs and its contracts", price: 400, isle: "vinara" },
   { id: "depot-porto", name: "Carthage warehouse", icon: "🏚️", blurb: "160 things on the harbour, for the town's stall, its jobs and its contracts", price: 600, isle: "porto" },
+  // people who work for you (game/helpers.ts)
+  { id: "farmhand", name: "Farmhand", icon: "🧑‍🌾", blurb: "Waters, picks and sows at home and sees to the barn, wherever you are · 60 🪙 a day", price: 600, isle: "highfield" },
+  { id: "deckhand", name: "Deckhand", icon: "🎣", blurb: "Fishes off your island before dawn, and hauls the net with you: nothing slips out · 60 🪙 a day", price: 800, isle: "skerry" },
+  { id: "captain", name: "Second cog and captain", icon: "🧑‍✈️", blurb: "She sails a round a day between two markets you choose, for half of what it makes", price: 2200, isle: "porto" },
   { id: "bigcan", name: "Brass watering can", icon: "🫗", blurb: "Holds 20 waterings instead of 8", price: 90, isle: "vinara" },
 ];
 

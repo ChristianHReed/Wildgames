@@ -307,6 +307,12 @@ const ALL: Step[] = [
     done: (_w, _m, seen) => seen.has("contract") || seen.has("depot"),
   },
   {
+    icon: "🧑‍🌾", title: "Hire a helper",
+    touch: "At the fourth rank of a path you can hire someone. Highfield has a <b>farmhand</b>, Gull Skerry a <b>deckhand</b>, and Carthage a <b>captain</b> with a second ship. They go on working while you do something else, and bring in less than you would. See to them under <b>🧑‍✈️ Hands</b> at any market.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("helper"),
+  },
+  {
     icon: "🥅", title: "Shoot a net",
     touch: "Gull Skerry sells a <b>fishing net</b> once you're a Deckhand. At the helm of a fishing sailboat or a lugger, tap <b>🥅 Shoot the net</b> and sail through the fish: it fills behind you. Tap <b>Haul net</b> and answer the circles to bring it in.",
     done: (_w, _m, seen) => seen.has("net"),

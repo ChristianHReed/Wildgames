@@ -295,8 +295,9 @@ export class Garden {
   save(now: number) {
     try { localStorage.setItem(this.key, JSON.stringify({ at: now, spots: this.plants.map((p) => [p.crop, +p.g.toFixed(3), Math.round(p.wet), p.fed ? 1 : 0, p.dug ? [+p.x.toFixed(2), +p.z.toFixed(2)] : 0, +(p.care ?? 0).toFixed(3), p.regrown ? 1 : 0]) })); } catch { /* private mode */ }
   }
-  /** load this island's garden and grow it on to `now` (the time since it was saved: you were away, or elsewhere) */
-  load(isle: string, now: number) {
+  /** load this island's garden and grow it on to `now` (the time since it was saved: you were away, or elsewhere);
+   * `tend`: someone sees to it meanwhile (helpers.ts), half a minute at a time */
+  load(isle: string, now: number, tend?: (now: number, secs: number) => void) {
     this.key = `${SAVE}:${isle}`;
     try {
       const s = JSON.parse(localStorage.getItem(this.key) ?? "null");
@@ -309,7 +310,8 @@ export class Garden {
         p.crop = e[0]; p.g = e[1]; p.wet = e[2]; p.fed = !!e[3]; p.care = e[5] ?? 0; p.regrown = !!e[6];
       });
       this.savedAt = typeof s.at === "number" ? s.at : now;
-      this.grow(Math.max(0, now - this.savedAt), now);
+      if (tend) for (let t = Math.max(this.savedAt, now - 40000); t < now;) { const dt = Math.min(30, now - t); t += dt; this.grow(dt, t); tend(t, dt); }
+      else this.grow(Math.max(0, now - this.savedAt), now);
     } catch { /* a fresh garden */ }
     this.last = now; this.dirty = true;
   }
