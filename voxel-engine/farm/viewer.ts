@@ -19,6 +19,7 @@
 import type { Scene, Game, TravelHow } from "./scene";
 import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
+import { Mover, groundAt } from "./mover";
 import { toolMesh, SWING, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
 import { LAMP, GLASSES, doorsMesh, type Light } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
@@ -867,7 +868,7 @@ export function start(S0: Scene) {
   let third = q.get("cam") ? q.get("cam") === "3" : !!S.thirdPerson;
   /** the player character, its mesh and the soft shadow under it; the third-person camera (eye, how far back) */
   const avatar = new Character(), charDraw = makeDraw(new Float32Array(0), []), blobDraw = makeDraw(new Float32Array(0), []), rodDraw = makeDraw(new Float32Array(0), []);
-  let camEye = [0, 0, 0], camD = 3.2, camZoom = 1, faceYaw = S.spawn.yaw, gaitSpeed = 0, lastPos = [S.spawn.x, S.spawn.z];
+  let camEye = [0, 0, 0], camD = 3.2, camZoom = 1, mover = new Mover(player);
   type Tool = ToolKind;
   let color = 0, tool: Tool = "break", thick = 1, visible = 0;
   /** a place or break in progress: anchored on a face, stretched by where you look. `ndc` is the screen point it
@@ -1462,38 +1463,28 @@ export function start(S0: Scene) {
     }
     cam.dist = Math.max(4, Math.min(maxDist, cam.dist * Math.exp(e.deltaY * 0.001)));
   }, { passive: false });
-  let jumpHeld = false;
-  $("jump").addEventListener("pointerdown", (e) => { e.stopPropagation(); jumpHeld = true; });
+  let jumpHeld = false, jumpTap = false; // (a tap: held for at least one frame, however short)
+  $("jump").addEventListener("pointerdown", (e) => { e.stopPropagation(); jumpHeld = jumpTap = true; });
   $("jump").addEventListener("pointerup", () => (jumpHeld = false));
   $("jump").addEventListener("pointerleave", () => (jumpHeld = false));
 
   // ── the player character and the camera behind it ──
   /** what the character is doing (the game may say otherwise: in a boat, fishing, cooking), posed and placed */
+  avatar.ground = (x, y, z) => groundAt(world, player.extra, x, y, z);
   /** how the character stands now, for the others online (farm/online.ts) */
   let lastSt: AvatarState | null = null;
   const moveAvatar = (dt: number, poseOnly = false) => {
-    const vx = (player.x - lastPos[0]!) / Math.max(dt, 1e-3), vz = (player.z - lastPos[1]!) / Math.max(dt, 1e-3), v = Math.hypot(vx, vz);
-    lastPos = [player.x, player.z];
-    gaitSpeed += ((v < 12 ? v : gaitSpeed) - gaitSpeed) * Math.min(1, dt * 10);
-    // face the way you go; turn to where you aim while a tool is used
-    const aiming = !!swing || !!drawing || (tool === "bow" && drawAmount() > 0);
-    if (riding) faceYaw = riding.yaw;
-    else if (aiming) faceYaw = player.yaw;
-    else if (v > 0.3 && v < 12) {
-      const want = Math.atan2(-vx, -vz); let dy = want - faceYaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
-      faceYaw += dy * Math.min(1, dt * 10);
-    }
+    const aiming = !!swing || !!drawing || (tool === "bow" && drawAmount() > 0); // (turned to where you aim while a tool is used)
     let st: AvatarState = {
-      act: riding ? "ride" : player.swimming ? "swim" : !player.grounded && Math.abs(player.vy) > 0.5 ? "air" : gaitSpeed > 0.25 ? "walk" : "stand",
-      x: player.x, y: player.footY, z: player.z, yaw: faceYaw, speed: gaitSpeed, run: inp.run, vy: player.vy, look: player.pitch,
+      ...mover.step(player, dt, inp.run, aiming, riding?.yaw),
       bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
       tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands" },
     };
     if (game?.avatar) st = game.avatar(st);
     st = social.step(dt, st);
     lastSt = st;
-    if (poseOnly) return; // (seen through your own eyes: only the others online need the pose)
-    avatar.update(st, dt);
+    if (poseOnly) { player.footfalls = -1; return; } // (seen through your own eyes: only the others online need the pose)
+    avatar.update(st, dt); player.footfalls = avatar.falls;
     setMesh(charDraw, avatar.mesh);
     // a soft round shadow on the ground under the feet (not afloat, not in a boat)
     const g = player.grounded || riding ? player.footY : null;
@@ -1548,7 +1539,7 @@ export function start(S0: Scene) {
     if (mode === "walk") {
       inp.fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - stick.dy;
       inp.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) + stick.dx;
-      inp.jump = keys.has("Space") || jumpHeld; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
+      inp.jump = keys.has("Space") || jumpHeld || jumpTap; jumpTap = false; inp.run = keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.dx, stick.dy) > 0.95;
       inp.fwd = Math.max(-1, Math.min(1, inp.fwd + pad.fwd)); inp.right = Math.max(-1, Math.min(1, inp.right + pad.right));
       inp.jump ||= pad.jump; inp.run ||= pad.run;
       if (pad.yaw) { if (riding) lookOff += pad.yaw; else player.yaw += pad.yaw; }
@@ -1655,7 +1646,7 @@ export function start(S0: Scene) {
   const social = new Social({
     friends: () => online.friends, send: (text) => online.tell(text), seat: () => online.seat, touchy,
     far: (seat) => { const h = online.headOf(seat); return h ? Math.hypot(h[0]! - player.x, h[2]! - player.z) : Infinity; },
-    face: () => { if (gaitSpeed < 0.3) faceYaw = player.yaw; },
+    face: () => { if (mover.speed < 0.3) mover.face = player.yaw; },
   });
   refresh();
   render();
@@ -1700,7 +1691,7 @@ export function start(S0: Scene) {
       setMesh(doorDraw, doorsMesh(world.doors)); seaMeshes(); dryMesh();
       for (const d of bikeDraws) { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); }
       bikes = [...(S.bikes ?? []), ...(mount ? [mount] : [])].map((b) => new Bike(b)); bikeDraws = bikes.map((b) => makeDraw(bikeMesh(b), []));
-      player = new Player(world, { ...S.spawn, ...at }); player.yaw = at.yaw; faceYaw = at.yaw; lastPos = [at.x, at.z];
+      player = new Player(world, { ...S.spawn, ...at }); player.yaw = at.yaw; mover.reset(player);
       coop.rebuild(world); // (everyone playing at this screen comes along)
       Object.assign(cam, { tx: S.orbit.tx, tz: S.orbit.tz, dist: S.orbit.dist });
       api.world = world; api.player = player; arrows.list.length = 0; shadowDirty = true;

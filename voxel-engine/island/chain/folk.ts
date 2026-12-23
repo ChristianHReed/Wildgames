@@ -351,9 +351,13 @@ export class Folk implements Extra, TalkInteraction {
       aL = [-0.25, -1.15 + 0.1 * sw, -0.15]; aR = [-0.25, 1.15 + 0.1 * sw, -0.15];
       drop = Math.abs(Math.sin(ph)) * 0.07; twist = 0.15 * sw; headP = 0.15;
     } else if (act === "walk") {
-      lL = [sw * 0.5, Math.max(0, -sw) * 0.7 + 0.1]; lR = [-sw * 0.5, Math.max(0, sw) * 0.7 + 0.1];
-      aL = [-sw * 0.4, 0.08, -0.25]; aR = [sw * 0.4, -0.08, -0.25];
-      drop = -Math.abs(Math.cos(ph)) * 0.03;
+      // each leg swings as far as the ground goes by under it, its knee bent while it comes forward and nearly straight
+      // while it carries; the hips are as high as the leg that reaches down furthest lets them be
+      const co = Math.cos(ph), leg = (s: number, c: number) => [s * 0.36 + 0.07, Math.pow(Math.max(0, c), 1.3) * 0.85 + 0.1];
+      lL = leg(sw, co); lR = leg(-sw, -co);
+      const down = (l: number[]) => 0.44 * Math.cos(l[0]!) + 0.46 * Math.cos(l[0]! - l[1]!);
+      drop = Math.max(down(lL), down(lR)) - 0.9; twist = 0.07 * sw;
+      aL = [sw * 0.36, 0.08, -0.22 - 0.12 * Math.max(0, -sw)]; aR = [-sw * 0.36, -0.08, -0.22 - 0.12 * Math.max(0, sw)];
       if (hold === "crook") aR = [-0.5, -0.1, -0.6];
     } else if (act === "dance") { // dancing on the spot: a hop from foot to foot, arms up, a turn now and then
       const k = Math.sin(t * 5);

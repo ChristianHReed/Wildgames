@@ -255,7 +255,7 @@ class CozyGame implements Game {
   private restedUntil = -1;
   private tired = false;
   /** sound: how far you have walked since the last footstep, the last oar stroke, the lightning seen, how much sea is near */
-  private stepD = 0; private stepAt = [0, 0]; private oarWas = 0; private flashWas = 0; private seaNear = 0; private seaT = 0; private swamWas = false;
+  private stepD = 0; private fallsWas = 0; private stepAt = [0, 0]; private oarWas = 0; private flashWas = 0; private seaNear = 0; private seaT = 0; private swamWas = false;
 
   constructor(private h: GameHost, private scene: Scene, private layout: Layout, private garden: Garden, private kitchen: Kitchen) {
     Object.assign(h.icons, ICONS, PARCEL_ICONS);
@@ -2687,7 +2687,10 @@ class CozyGame implements Game {
     if (!walking || d > 2) { this.stepD = 0; return; }
     if (!p.grounded && !p.swimming) return;
     const run = d / Math.max(dt, 1e-3) > 3.6, stride = p.swimming ? 1.1 : run ? 0.95 : 0.72;
-    if ((this.stepD += d) < stride) return;
+    this.stepD += d;
+    // (seen from behind, a step sounds as the character's foot comes down; through your own eyes, every so far)
+    if (p.footfalls >= 0 && !p.swimming) { const was = this.fallsWas; this.fallsWas = p.footfalls; if (was === p.footfalls) return; }
+    else if (this.stepD < stride) return;
     this.stepD = 0;
     const g: Ground = p.swimming ? "water" : p.onExtra ? "wood" : sky.snow > 0.4 ? "snow" : p.footY - wy < 0.15 ? "water"
       : p.footY - wy < 1.3 && this.seaNear > 0.2 ? "sand" : town > 0.45 ? "stone" : "grass";
