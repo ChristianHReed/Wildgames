@@ -1,0 +1,220 @@
+/**
+ * Weapons, armor and the skills that grow with them, for a land with something to fight (medieval/).
+ *
+ *  - `GEAR`: every weapon and piece of armor. A weapon belongs to a class (`WEAPON_CLASSES`: swords, spears, axes and maces, bows),
+ *    and each class is one tool in the kit (game/kit.ts), whichever of its weapons you carry. Armor goes on the head,
+ *    the body, the legs and the arm (a shield).
+ *  - `SKILLS`: one for each class, and one for shooting from the saddle. They grow by use: with the harm you do, and
+ *    more for what you bring down. A practice post teaches the first two levels, the rest is learnt in the woods.
+ *  - `Arms`: what you wield and wear and what you have learnt; it works out a blow (`blow`), a shot (`shot`), what a
+ *    bite does to you (`bitten`) and how much it all weighs.
+ *
+ * What you own is kept with your deeds (`PlaceCtx.has`, `gain`), by the piece's id, so anything in the world can hand
+ * you a piece. The models are farm/armory.ts. Kept in localStorage "island-arms-1".
+ */
+import { setting } from "./setting";
+import type { ToolId } from "./kit";
+import type { PlaceCtx, Row } from "./places";
+
+export type WeaponClass = "sword" | "spear" | "waraxe" | "bow";
+export type Slot = "head" | "body" | "legs" | "shield";
+export type SkillId = WeaponClass | "saddle";
+export const CLASSES: WeaponClass[] = ["sword", "spear", "waraxe", "bow"];
+export const SLOTS: Slot[] = ["head", "body", "legs", "shield"];
+
+type Base = { id: string; name: string; icon: string; blurb: string;
+  /** 0: yours from the start */
+  price: number };
+export type Weapon = Base & { cls: WeaponClass;
+  /** what a blow takes (an arrow from a full draw of the hunting bow: 1); for a bow, how many times an arrow's harm */
+  harm: number;
+  /** how far from an animal's side it reaches (m), the time from one blow to the next (s), and how long a blow stops it (s) */
+  reach: number; secs: number; stun: number;
+  /** a bow: the seconds to a full draw; one made for the saddle is as quick there */
+  draw?: number; saddle?: boolean;
+  /** it takes both hands: no shield */
+  both?: boolean };
+export type Armor = Base & { slot: Slot;
+  /** the share of a bite it takes; a shield: how often it stops one from in front */
+  guard: number;
+  /** how much slower you go in it (a share) */
+  weight: number };
+export type Gear = Weapon | Armor;
+export const isWeapon = (g: Gear): g is Weapon => "cls" in g;
+
+const W = (id: string, cls: WeaponClass, name: string, icon: string, price: number, harm: number, reach: number, secs: number, stun: number, blurb: string, more: Partial<Weapon> = {}): Weapon => ({ id, cls, name, icon, price, harm, reach, secs, stun, blurb, ...more });
+const A = (id: string, slot: Slot, name: string, icon: string, price: number, guard: number, weight: number, blurb: string): Armor => ({ id, slot, name, icon, price, guard, weight, blurb });
+export const GEAR: Gear[] = [
+  W("arming-sword", "sword", "Arming sword", "⚔️", 0, 0.75, 1.75, 0.46, 0.9, "Quick, and good at everything"),
+  W("longsword", "sword", "Longsword", "🗡️", 260, 1.15, 2.1, 0.56, 0.9, "Longer and heavier, for both hands", { both: true }),
+  W("boar-spear", "spear", "Boar spear", "🔱", 90, 0.85, 2.7, 0.62, 0.8, "Keeps teeth at a distance"),
+  W("winged-spear", "spear", "Winged spear", "🔱", 240, 1.2, 3.0, 0.64, 1.0, "A long blade with wings below it, made for riders too"),
+  W("war-axe", "waraxe", "War axe", "🪓", 120, 1.2, 1.7, 0.85, 1.5, "Slow, and it hits hard"),
+  W("mace", "waraxe", "Flanged mace", "🔨", 250, 1.5, 1.6, 0.9, 2.4, "Nothing gets up quickly from this"),
+  W("hunting-bow", "bow", "Hunting bow", "🏹", 0, 1, 0, 0, 0, "Light and easy to draw", { draw: 0.9 }),
+  W("longbow", "bow", "Yew longbow", "🏹", 280, 1.45, 0, 0, 0, "The hardest hitter, slow to draw, and awkward on a horse", { draw: 1.25 }),
+  W("horn-bow", "bow", "Horn bow", "🏹", 240, 1.15, 0, 0, 0, "Short and springy: made for the saddle", { draw: 0.8, saddle: true }),
+
+  A("kettle-hat", "head", "Kettle hat", "🪖", 60, 0.08, 0, "A broad iron brim"),
+  A("mail-coif", "head", "Mail coif", "🪖", 130, 0.12, 0.01, "Rings over head and neck"),
+  A("great-helm", "head", "Great helm", "🪖", 280, 0.18, 0.02, "You hear your own breathing, and not much else"),
+  A("gambeson", "body", "Gambeson", "🥋", 80, 0.18, 0, "A quilted coat: warm, light, and better than nothing"),
+  A("hauberk", "body", "Mail hauberk", "🦺", 270, 0.3, 0.04, "Thirty thousand rings, says Godfrey"),
+  A("coat-of-plates", "body", "Coat of plates", "🦺", 540, 0.42, 0.07, "Iron plates riveted under red cloth"),
+  A("leather-greaves", "legs", "Leather greaves", "👢", 45, 0.06, 0, "Boiled hide, laced behind"),
+  A("steel-greaves", "legs", "Steel greaves", "👢", 170, 0.12, 0.02, "Wolves go for the legs"),
+  A("round-shield", "shield", "Round shield", "🛡️", 70, 0.35, 0.01, "Lime boards and an iron boss"),
+  A("heater-shield", "shield", "Heater shield", "🛡️", 210, 0.5, 0.02, "A knight's shield, painted red and gold"),
+];
+export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
+export const WEAPON_CLASSES: Record<WeaponClass, { name: string; icon: string; use: string }> = {
+  sword: { name: "Swords", icon: "⚔️", use: "Tap to strike: three cuts, one after another" },
+  spear: { name: "Spears", icon: "🔱", use: "Tap to thrust: the longest reach there is" },
+  waraxe: { name: "Axes and maces", icon: "🪓", use: "Tap to swing: slow, but it stops them in their tracks" },
+  bow: { name: "Archery", icon: "🏹", use: "Hold to draw, drag to aim, let go to shoot" },
+};
+
+// ───────────────────────── skills ─────────────────────────
+/** what has to be learnt for each level */
+export const LEARN = [0, 30, 100, 240, 480, 900], MASTER = LEARN.length - 1;
+/** how far a practice post or a target takes you */
+export const PRACTICE_TO = 2;
+/** how much more harm at each level, on foot and off it */
+const EDGE = [1, 1, 1.15, 1.15, 1.3, 1.3];
+export const SKILLS: Record<SkillId, { name: string; icon: string; how: string; adds: readonly string[] }> = {
+  sword: { name: "Swords", icon: "⚔️", how: "Grows as you strike with a sword",
+    adds: ["", "Quick hands: cuts follow 15% faster", "Cuts do 15% more", "Riposte: for 3 seconds after a bite your cuts do twice as much", "Cuts do 30% more", "Whirl: every third cut hits everything round you"] },
+  spear: { name: "Spears", icon: "🔱", how: "Grows as you thrust with a spear",
+    adds: ["", "Long arm: you reach 40 cm further", "Thrusts do 15% more", "Set the spear: twice the harm to what is charging you", "Thrusts do 30% more", "Couched: from a galloping horse a thrust does two and a half times as much"] },
+  waraxe: { name: "Axes and maces", icon: "🪓", how: "Grows as you swing an axe or a mace",
+    adds: ["", "Heavy blow: stops them half as long again", "Blows do 15% more", "Wide swing: hits everything in front of you", "Blows do 30% more", "Finish it: anything more than half beaten falls at once"] },
+  bow: { name: "Archery", icon: "🏹", how: "Grows with every arrow that strikes",
+    adds: ["", "Steady hand: drawn 15% sooner", "Arrows do 15% more", "Quick draw: drawn 30% sooner", "Arrows do 30% more", "Clean shot: 40% more in the chest or the head"] },
+  saddle: { name: "Mounted archery", icon: "🏇", how: "Grows with every arrow that strikes from horseback, and a little as you ride",
+    adds: ["", "Sure seat: your aim sways a third less", "You draw as quickly mounted as on foot", "Steady at a trot: hardly any sway below a gallop", "Steady at a gallop: little sway at any pace", "Parting shot: arrows loosed at a gallop do half as much again"] },
+};
+export const levelOf = (points: number) => { let l = 0; while (l < MASTER && points >= LEARN[l + 1]!) l++; return l; };
+
+/** one blow as it lands: what the animals' side needs to know of it (layout.ts `Quarry.cut`) */
+export type Blow = { harm: number; reach: number; stun: number;
+  /** it hits everything within reach: in front, or all round */
+  sweep?: "front" | "round";
+  /** how many times the harm to what is charging you */
+  set?: number;
+  /** something more than half beaten falls at once */
+  finish?: boolean };
+/** an arrow as it strikes: how many times its usual harm, and how many times again in the chest or the head */
+export type Shot = { harm: number; vital: number };
+/** what a blow or an arrow did: how much harm, whether it fell, and whether it was only practice */
+export type Hit = { harm: number; down: boolean; practice?: boolean };
+/** what has just been learnt */
+export type Learnt = { id: SkillId; level: number };
+
+/** galloping, as far as shooting and couching go (m/s); a trot */
+export const GALLOP = 7, TROT = 2.6;
+
+type Save = { hold?: Partial<Record<WeaponClass, string>>; wear?: Partial<Record<Slot, string | null>>; points?: Partial<Record<SkillId, number>> };
+export class Arms {
+  /** the weapon carried of each class (null: you have none), and the armor worn */
+  hold: Record<WeaponClass, Weapon | null> = { sword: null, spear: null, waraxe: null, bow: null };
+  wear: Record<Slot, Armor | null> = { head: null, body: null, legs: null, shield: null };
+  points: Record<SkillId, number> = { sword: 0, spear: 0, waraxe: 0, bow: 0, saddle: 0 };
+  private key = `${setting.save}island-arms-1`;
+  /** `owned`: the ids you have been given or have bought (your deeds) */
+  constructor(private owned: () => ReadonlySet<string>) {}
+
+  has(g: Gear) { return g.price === 0 || this.owned().has(g.id); }
+  list() { return GEAR.filter((g) => this.has(g)); }
+  load() {
+    let s: Save = {};
+    try { s = JSON.parse(localStorage.getItem(this.key) ?? "null") ?? {}; } catch { /* a new start */ }
+    for (const k of Object.keys(this.points) as SkillId[]) this.points[k] = Math.max(0, +(s.points?.[k] ?? 0) || 0);
+    for (const c of CLASSES) { const g = gearOf(s.hold?.[c] ?? ""); this.hold[c] = g && isWeapon(g) && g.cls === c && this.has(g) ? g : null; }
+    for (const k of SLOTS) { const g = gearOf(s.wear?.[k] ?? ""); this.wear[k] = g && !isWeapon(g) && g.slot === k && this.has(g) ? g : null; }
+    this.settle();
+  }
+  save() {
+    const ids = <K extends string>(o: Record<K, Gear | null>) => Object.fromEntries(Object.entries<Gear | null>(o).map(([k, g]) => [k, g?.id ?? null])), points = Object.fromEntries(Object.entries(this.points).map(([k, v]) => [k, Math.round(v * 10) / 10]));
+    try { localStorage.setItem(this.key, JSON.stringify({ hold: ids(this.hold), wear: ids(this.wear), points })); } catch { /* private mode */ }
+  }
+  /** a class you own something of has a weapon to hand */
+  private settle() { for (const c of CLASSES) this.hold[c] ??= GEAR.find((g): g is Weapon => isWeapon(g) && g.cls === c && this.has(g)) ?? null; }
+  /** the tools in the kit these make */
+  tools(): ToolId[] { this.settle(); return CLASSES.filter((c) => this.hold[c]); }
+  /** a piece is yours now: carried, or put on if it is better than what you have on */
+  gained(id: string) {
+    const g = gearOf(id); if (!g) return null;
+    if (isWeapon(g)) this.hold[g.cls] = g; else if (g.guard > (this.wear[g.slot]?.guard ?? 0)) this.wear[g.slot] = g;
+    this.save(); return g;
+  }
+  using(g: Gear) { return isWeapon(g) ? this.hold[g.cls] === g : this.wear[g.slot] === g; }
+  /** carry this weapon; put this piece on, or take it off */
+  use(g: Gear) { if (isWeapon(g)) this.hold[g.cls] = g; else this.wear[g.slot] = this.wear[g.slot] === g ? null : g; this.save(); }
+
+  level(k: SkillId) { return levelOf(this.points[k]); }
+  /** how far to the next level, 0..1 */
+  share(k: SkillId) { const l = this.level(k); return l >= MASTER ? 1 : (this.points[k] - LEARN[l]!) / (LEARN[l + 1]! - LEARN[l]!); }
+  /** learnt by doing (`practice`: only as far as a post can teach); the new level, if it brought one */
+  learn(k: SkillId, points: number, practice = false): Learnt | null {
+    const was = this.level(k); if (!(points > 0) || (practice && was >= PRACTICE_TO)) return null;
+    this.points[k] = practice ? Math.min(LEARN[PRACTICE_TO]!, this.points[k] + points) : this.points[k] + points; this.save();
+    const level = this.level(k); return level > was ? { id: k, level } : null;
+  }
+  /** what a hit teaches */
+  static worth(h: Hit) { return h.practice ? 2.5 : h.harm * 8 + (h.down ? 12 : 0); }
+
+  // ── fighting ──
+  /** the time from one blow to the next (s) */
+  secs(c: WeaponClass) { return (this.hold[c]?.secs ?? 0.46) * (c === "sword" && this.level("sword") >= 1 ? 0.85 : 1); }
+  /** a blow now: the `n`th in a row, `riding` so fast (null: on foot), so long `since` you were bitten (s) */
+  blow(c: WeaponClass, n: number, riding: number | null, since: number): Blow {
+    const w = this.hold[c]!, l = this.level(c), b: Blow = { harm: w.harm * EDGE[l]!, reach: w.reach + (riding === null ? 0 : 0.7), stun: w.stun };
+    if (c === "sword") { if (l >= 3 && since < 3) b.harm *= 2; if (l >= 5 && n % 3 === 2) b.sweep = "round"; }
+    if (c === "spear") { if (l >= 1) b.reach += 0.4; if (l >= 3) b.set = 2; if (l >= 5 && (riding ?? 0) >= GALLOP) b.harm *= 2.5; }
+    if (c === "waraxe") { if (l >= 1) b.stun *= 1.5; if (l >= 3) b.sweep = "front"; if (l >= 5) b.finish = true; }
+    return b;
+  }
+  /** how long a full draw takes (s) */
+  drawSecs(mounted: boolean) {
+    const w = this.hold.bow, l = this.level("bow"), slow = !mounted || w?.saddle || this.level("saddle") >= 2 ? 1 : 1.3;
+    return (w?.draw ?? 0.9) * (l >= 3 ? 0.7 : l >= 1 ? 0.85 : 1) * slow;
+  }
+  shot(riding: number | null): Shot {
+    const l = this.level("bow"), fast = (riding ?? 0) >= GALLOP && this.level("saddle") >= 5;
+    return { harm: (this.hold.bow?.harm ?? 1) * EDGE[l]! * (fast ? 1.5 : 1), vital: l >= 5 ? 1.4 : 1 };
+  }
+  /** how far the aim sways in the saddle, as a share of half the view */
+  sway(speed: number) {
+    const l = this.level("saddle"), v = Math.abs(speed), raw = v < 0.4 ? 0.006 : v < TROT ? 0.022 : v < GALLOP ? 0.055 : 0.095;
+    return raw * (this.hold.bow?.saddle ? 0.75 : 1) * (l >= 4 ? 0.2 : l >= 3 ? (v < GALLOP ? 0.15 : 0.6) : l >= 1 ? 0.67 : 1);
+  }
+
+  // ── being bitten ──
+  /** the shield is on your arm with this in hand (a bow and a longsword take both) */
+  shielded(tool: string) { const c = CLASSES.find((k) => k === tool); return !!this.wear.shield && !!c && c !== "bow" && !this.hold[c]?.both; }
+  /** the share of a bite your armor takes */
+  get guard() { return (["head", "body", "legs"] as const).reduce((n, k) => n + (this.wear[k]?.guard ?? 0), 0); }
+  /** how much slower you go in it (a share) */
+  get weight() { return SLOTS.reduce((n, k) => n + (this.wear[k]?.weight ?? 0), 0); }
+  /** what a bite does to you (1: with nothing on; 0: the shield took it). `off`: how far round from in front of you it came (rad) */
+  bitten(tool: string, off: number, r = Math.random) {
+    if (this.shielded(tool) && Math.abs(off) < 1.2 && r() < this.wear.shield!.guard) return 0;
+    return 1 - this.guard;
+  }
+}
+
+// ───────────────────────── in words, and for sale ─────────────────────────
+const pct = (n: number) => `${Math.round(n * 100)}%`, times = (n: number) => `${Math.round(n * 100) / 100}`;
+/** what a piece does, in a line */
+export function tell(g: Gear): string {
+  if (!isWeapon(g)) return g.slot === "shield" ? `Stops ${pct(g.guard)} of bites from in front` : `Takes ${pct(g.guard)} off a bite${g.weight >= 0.01 ? ` · ${pct(g.weight)} slower` : ""}`;
+  if (g.cls === "bow") return `Harm ${times(g.harm)} · drawn in ${times(g.draw!)} s${g.saddle ? " · steadier on a horse" : ""}`;
+  return `Harm ${times(g.harm)} · reach ${times(g.reach)} m · a blow every ${times(g.secs)} s${g.both ? " · both hands" : ""}`;
+}
+/** the rows of a shop that sells arms (weapons, or armor), `only` some of them if given: bought, a piece is carried or worn at once */
+export function armsRows(c: PlaceCtx, what: "weapons" | "armor", only?: readonly string[]): Row[] {
+  return GEAR.filter((g) => g.price > 0 && isWeapon(g) === (what === "weapons") && (!only || only.includes(g.id))).map((g): Row => {
+    const own = !!c.has?.(g.id);
+    return { icon: g.icon, name: own ? g.name : `${g.name} · ${g.price} 🪙`, sub: `${own ? "✓ Yours · " : ""}${tell(g)}. ${g.blurb}`, btn: own ? "" : `Buy ${g.price}`, ok: !own && c.coins() >= g.price, go: () => { if (own || !c.pay(g.price)) return; c.gain?.(g.id); c.sound("bell"); } };
+  });
+}

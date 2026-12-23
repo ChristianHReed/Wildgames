@@ -4,6 +4,7 @@
  * `yaw` the engine's way: the bow lies along (cos yaw, 0, −sin yaw)). The island scene reserves these places and
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
+import type { Blow, Hit, Shot } from "./arms";
 import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
 import type { Beast } from "./livestock";
 import type { GameHost } from "../farm/scene";
@@ -107,6 +108,8 @@ export type ExtraCtx = {
   hurt?(by: string, x: number, z: number): boolean;
   /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
   away?(): boolean;
+  /** on a horse: how fast it goes (m/s; null: on foot) */
+  riding?(): number | null;
   /** the phone gives a knock (ms) */
   buzz?(ms: number): void;
   /** the day count and the hour (game/weather.ts) */
@@ -136,10 +139,12 @@ export type FerryHome = {
 /** a ferry ride: to which island, how far over the sea (m), the fare */
 export type Trip = { id: string; name: string; blurb: string; d: number; fare: number };
 /** a driver's place: the frame you sit in (facing ahead, its origin on the footboard), the seat's height over it, where the camera goes, how fast you go */
-export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: number }; speed: number };
-/** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (true: it struck);
- * and `cut`: a sword's blow by someone at (x, z) facing `yaw` (true: it struck one) */
-export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number): boolean; cut?(x: number, z: number, yaw: number): boolean };
+export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: number }; speed: number;
+  /** on a horse's back: its pace (character.ts `saddle`), and the way the rider faces */
+  saddle?: { gait: number; beat: number; yaw: number } };
+/** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (null: it struck nothing);
+ * and `cut`: a blow by someone at (x, z) facing `yaw`. What the blow and the shot are worth, and what they did: game/arms.ts */
+export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null };
 /** a cart's load, as a market sees it */
 export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; sell(boxes: ReadonlySet<unknown>): void };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
@@ -148,7 +153,8 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   /** what can be done with it here (game/places.ts); is it in your hands, so you can do nothing else (a cart's handles); keep its state */
   acts?(c: PlaceCtx): PlaceAct[]; grips?(): boolean; save?(): void; quarry?: Quarry;
   /** something you drive (game/wagon.ts): are its reins in your hands; go on, by the move stick (returns how far it turned); where you sit; get down */
-  readonly reins?: boolean; drive?(dt: number, inp: Input, c: ExtraCtx): number; driverSeat?(): Driver; letGo?(c: ExtraCtx): void; downAt?(c: ExtraCtx): { x: number; y: number; z: number };
+  readonly reins?: boolean; /** it is a horse you sit on: your hands are free to shoot and strike */ readonly saddle?: boolean; /** whistle for it (null: it comes; or why not) */ call?(c: ExtraCtx): string | null;
+  drive?(dt: number, inp: Input, c: ExtraCtx): number; driverSeat?(): Driver; letGo?(c: ExtraCtx): void; downAt?(c: ExtraCtx): { x: number; y: number; z: number };
   /** it can stand by a market with goods on it (a cart): the crates it carries, and taking them off for good */
   readonly wares?: Wares;
   /** the top of what is solid of it at a point, or null: you walk round it */

@@ -73,6 +73,7 @@ import { JobDesk, noticeBoard, boardAt, PARCEL_ICONS } from "./jobdesk";
 import { isParcel } from "./parcels";
 import { atWork, bestRoute, chore, CHORE, finish, Helpers, HELPERS, HELPER_IDS, hourAgo, isHelper, ROUTES, TILL, voyage, type Chore, type HelperId } from "./helpers";
 import { HelperFolk, wayTo } from "./helper-folk";
+import { Arms, CLASSES, isWeapon, MASTER, PRACTICE_TO, SKILLS, SLOTS, tell, TROT, type Gear, type Hit, type Shot, type SkillId, type WeaponClass } from "./arms";
 import { ARROW, FIRST_ARROWS, Kit, TOOLS, SEEDS, POTS, toolOf, ISLE_NAME, type ToolId, type Crop } from "./kit";
 import { Pots } from "./pots";
 import { age, boxRate, carryAge, freshness, keepsOf, SPOILED } from "./pantry";
@@ -344,7 +345,7 @@ class CozyGame implements Game {
       coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }),
       pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
       buzz: (ms) => buzz(ms),
-      hurt: (by) => self.hurt(by), away: () => !!self.sleeping || !!self.ride || !!self.driver || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
+      hurt: (by, x, z) => self.hurt(by, x, z), riding: () => self.saddled?.driverSeat!().speed ?? null, away: () => !!self.sleeping || !!self.ride || (!!self.driver && !self.saddled) || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
     };
     this.extras = layout.extras?.() ?? [];
     const place: Omit<PlaceCtx, keyof ExtraCtx> = {
@@ -359,7 +360,7 @@ class CozyGame implements Game {
       sleep: (bed) => { this.bedPaid = true; this.goToSleep(() => bed); },
       put: (x, y, z, yaw) => { const p = this.who; this.fishing.stop(); p.x = x; p.y = y; p.z = z; p.vy = 0; p.yaw = yaw; for (let k = 0; k < 20 && p.stuck(); k++) p.y += 0.05; this.scanT = 0; },
       can: () => (!this.kit.has("can") ? "none" : this.kit.water < this.kit.canSize ? "low" : "full"), fillCan: () => this.fillCan(),
-      has: (d) => this.deeds().has(d), gain: (d) => { this.deeds().add(d); this.refreshGoal(true); this.save(); }, rank: (p) => this.ranks.level(p),
+      has: (d) => this.deeds().has(d), gain: (d) => { this.deeds().add(d); this.gotGear(d); this.refreshGoal(true); this.save(); }, rank: (p) => this.ranks.level(p),
       icon: (k) => iconOf(k) ?? h.icons[k] ?? "📦", sound: (n) => sfx(n), done: (what) => this.tour.event(what),
     };
     this.pctx = Object.defineProperties({} as PlaceCtx, { ...Object.getOwnPropertyDescriptors(this.ctx), ...Object.getOwnPropertyDescriptors(place) });
@@ -486,6 +487,7 @@ class CozyGame implements Game {
       ...(setting.lake ? [] : [{ label: "📜 Jobs", go: () => this.open({ kind: "jobs" }) }]),
       ...(setting.lake ? [{ label: "📈 Market prices", go: () => this.open({ kind: "prices" }) }] : [{ label: "📈 Island prices", go: () => this.open({ kind: "prices" }) }]),
       ...(setting.lake ? [] : [{ label: "⛵ Boats & dock", go: () => this.open({ kind: "boats" }) }]),
+      ...(this.arms ? [{ label: "⚔️ Arms, armor & skills", go: () => this.armsPanel() }] : []),
       { label: "🗓️ Planting calendar", go: () => this.open({ kind: "calendar" }) },
       { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
       ...(this.comb ? [{ label: "🐚 Collection", go: () => this.open({ kind: "collection" }) }] : []),
@@ -649,6 +651,7 @@ class CozyGame implements Game {
     for (const [id, k] of this.flock.kept) herd?.putAnimal?.(id, k.kind, k.x, k.y, k.z, id % 6);
     this.pots.load(isle); this.captainsShip();
     this.kit.big = this.deeds().has("bigcan");
+    this.arms?.load(); this.armKit();
     for (const [k, n] of Object.entries(this.h.inventory)) this.seenBag[k] = n; // (what was in the bag is as old as it was)
     this.h.setTool?.(this.kit.spec.kind);
     this.toolUi();
@@ -1043,7 +1046,7 @@ class CozyGame implements Game {
     if (!this.sleeping && !this.ride) this.hunger = Math.max(0, this.hunger - HUNGER_PER_S * (1 + NEED_DRAIN * (this.needs.length + (this.tired ? 1 : 0))) * (rested ? RESTED : 1) * dt);
     this.sleepStep(dt, inp);
     this.hud.hunger(this.hunger);
-    if (this.hearts < 3 && (this.mendT -= dt) <= 0) { this.mendT = 20; this.hud.hearts(++this.hearts < 3 ? this.hearts : null); }
+    if (this.hearts < 3 && (this.mendT -= dt) <= 0) { this.mendT = 20; this.hearts = Math.min(3, this.hearts + 1); this.hud.hearts(this.hearts < 3 ? this.hearts : null); }
     this.fightStep(dt);
     if (this.faintT >= 0) {
       this.faintT += dt; inp.fwd = 0; inp.right = 0; inp.run = false; inp.jump = false;
@@ -1056,6 +1059,7 @@ class CozyGame implements Game {
     else if (this.hunger > 30) this.warnedHungry = false;
     if (this.hunger <= 0) { inp.run = false; inp.fwd *= 0.65; inp.right *= 0.65; }
     if ((this.stores.carried || this.carryingAnimal()) && !this.seated) { inp.run = false; inp.fwd *= 0.8; inp.right *= 0.8; } // a load in your arms: no running
+    if (this.arms && !this.seated && !this.driver) { const w = 1 - this.arms.weight; inp.fwd *= w; inp.right *= w; } // (iron is heavy)
     this.bowStep(dt, inp);
     if (this.gripping) { inp.run = false; inp.jump = false; inp.fwd *= 0.85; inp.right *= 0.85; } // (a cart behind you)
     this.grove.update(dt, t, p.x, p.z);
@@ -1460,13 +1464,18 @@ class CozyGame implements Game {
   avatar(base: AvatarState): AvatarState {
     const o = this.outfit, fall = this.faintT >= 0 && !!this.faintGo; let st = this.pose(base);
     if (fall || this.hitT >= 0) st = { ...st, move: fall ? { id: "fall", t: this.faintT } : { id: "hurt", t: this.hitT } };
-    return o.jumper || o.oilskin ? { ...st, outfit: o } : st;
+    const w = this.arms?.wear, wear = w && (w.head || w.body || w.legs || w.shield) ? { helm: w.head?.id, body: w.body?.id, legs: w.legs?.id, shield: w.shield?.id } : null;
+    return o.jumper || o.oilskin || wear ? { ...st, outfit: { ...o, ...wear } } : st;
   }
   private pose(base: AvatarState): AvatarState {
     const p = this.who, b = this.boat, f = this.fishing, still = (base.speed ?? 0) < 0.3;
     const fish = { state: f.state, t: f.stateT };
     for (const o of this.boats) o.rowing = false;
     const reins = this.driver?.driverSeat!();
+    if (reins?.saddle && !this.helm.mapMode) { // on horseback: your hands are your own
+      const { yaw, ...saddle } = reins.saddle, k = this.aimK;
+      return { ...base, act: "saddle", frame: reins.frame, seatY: reins.seatY, saddle, lookYaw: Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw)), look: p.pitch, speed: 0, cam: { far: reins.cam.far - 1.7 * k, up: reins.cam.up + 0.1 * k }, tool: CLASSES.includes(this.kit.held as WeaponClass) ? base.tool : undefined };
+    }
     if (reins) return this.helm.mapMode ? { ...base, act: "map", frame: reins.frame, seatY: reins.seatY, map: { lean: false, t: this.mapT }, tool: undefined, cam: reins.cam } : { ...base, act: "sit", frame: reins.frame, seatY: reins.seatY, reins: true, speed: 0, tool: undefined, cam: reins.cam };
     if (this.helm.mapMode) { // the chart out: in the hands (sitting or standing), or spread on a chart table
       const map = { lean: this.helm.mapMode === "table", t: this.mapT };
@@ -1654,6 +1663,8 @@ class CozyGame implements Game {
   private get gripping() { return this.extras.some((x) => x.grips?.()); }
   /** what you are driving: a cart or a wagon whose reins are in your hands (game/wagon.ts) */
   private get driver() { return this.extras?.find((x) => x.reins) ?? null; }
+  /** the horse you are riding (game/mount.ts) */
+  private get saddled() { const d = this.driver; return d?.saddle ? d : null; }
   /** what the town's things here offer (game/places.ts) */
   private placeActs(how: "free" | "carry" | "cart" | "drive"): Action[] {
     this.here = this.who.swimming ? [] : this.extras.flatMap((x) => x.acts?.(this.pctx) ?? []).filter((a) => (a.when ?? ["free"]).includes(how));
@@ -1667,6 +1678,7 @@ class CozyGame implements Game {
     if (this.h.mode() !== "walk") { this.hud.actions([]); return; }
     if (this.ride) { this.hud.actions([{ id: "ferry-skip", icon: "⏩", label: this.ride.to ? "Skip the ride" : "Skip to the dock" }]); return; }
     if (this.build.on) { this.hud.actions(this.build.actions()); return; }
+    if (this.saddled) { this.toolUi(); this.hud.actions([...this.toolActions().filter(() => CLASSES.includes(this.kit.held as WeaponClass)), ...this.placeActs("drive")].slice(0, 2)); return; }
     if (this.driver) { this.hud.actions(this.placeActs("drive").slice(0, 2)); return; }
     if (this.seated) {
       this.landing = b.landing(this.shore);
@@ -1779,7 +1791,7 @@ class CozyGame implements Game {
     if (out.length < 2 && this.kit.held === "rod") { this.castTo = f.aim(p.eye, p.dir, 0.35); if (this.castTo) out.push({ id: "cast", icon: "🎣", label: "Cast" }); }
     if (deck && out.length < 2 && deck.depth() > 1.2) out.push({ id: "dive", icon: "🏊", label: "Dive in" });
     // (the bow or the sword in hand and a wolf about: using it stays under the thumb, shouting beside it)
-    if ((this.kit.held === "bow" || this.kit.held === "sword") && out[0]?.id === "pl:wild:shout") { const [d] = this.toolActions(); if (d) out.splice(0, 2, d, out[0]); }
+    if (CLASSES.includes(this.kit.held as WeaponClass) && out[0]?.id === "pl:wild:shout") { const [d] = this.toolActions(); if (d) out.splice(0, 2, d, out[0]); }
     this.hud.actions(out.slice(0, 2));
   }
 
@@ -2152,7 +2164,7 @@ class CozyGame implements Game {
   /** open or shut the tray of tools you own */
   private showTray(on: boolean) {
     if (!on) { this.hud.tray(null); return; }
-    const missing = TOOLS.filter((t) => !this.kit.has(t.id));
+    const missing = TOOLS.filter((t) => !this.kit.has(t.id) && t.isle); // (spears and axes are arms, not tools you are short of)
     const more = missing.length ? `Still to find: ${missing.map((t) => `${t.icon} ${t.name} (${ISLE_NAME[t.isle ?? ""] ?? "a market"})`).join(" · ")}` : "You have every tool ✨";
     this.hud.tray(this.kit.list().map((t) => ({ icon: t.icon, name: t.name, use: t.use, on: t.id === this.kit.held, go: () => this.holdTool(t.id) })), more);
   }
@@ -2316,7 +2328,7 @@ class CozyGame implements Game {
     if (id === "bow") { // (the shot itself is the viewer's: hold to draw, let go)
       if (!this.noArrows()) this.hud.say("Hold to draw the bow, drag to aim, let go to shoot", 2); return true;
     }
-    if (id === "sword") { this.strike(); return true; }
+    if (CLASSES.includes(id as WeaponClass)) { this.strike(); return true; }
     if (id === "pots") {
       const w = this.waterAt(eye, d, 9);
       return w ? this.setPot(w[0]!, w[2]!) : false;
@@ -2365,34 +2377,90 @@ class CozyGame implements Game {
     }
     return false;
   }
-  // ── the sword (medieval/) ──
+  // ── arms, armor and skills (game/arms.ts; medieval/) ──
+  private readonly arms: Arms | null = toolOf("sword") ? new Arms(() => this.deeds()) : null;
+  /** what you own as arms goes into the kit, under the names of the weapons you carry */
+  private armKit() {
+    const A = this.arms; if (!A) return; const has = A.tools();
+    for (const c of CLASSES) { const t = toolOf(c), w = A.hold[c]; if (!t) continue; if (w) { t.name = w.name; t.icon = w.icon; } if (has.includes(c)) this.kit.own.add(c); else this.kit.own.delete(c); }
+    if (!this.kit.has(this.kit.held)) { this.kit.held = "hands"; this.h.setTool?.("hands"); }
+    this.toolUi();
+  }
+  /** a piece of arms or armor has come to you: it is carried, or put on */
+  private gotGear(id: string) {
+    const g = this.arms?.gained(id); if (!g) return; this.armKit(); buzz([15, 30, 40]);
+    if (isWeapon(g)) { this.holdTool(g.cls); this.hud.say(`${g.icon} ${g.name}: yours, and in your hand`, 2.6); }
+    else this.hud.say(`${g.icon} ${g.name}: yours${this.arms!.using(g) ? ", and on" : ""}. ${tell(g)}`, 2.8);
+  }
+  weapon(kind: string) { const w = this.arms?.hold[kind as WeaponClass]; return w ? { model: w.id, secs: w.cls === "bow" ? undefined : this.arms!.secs(w.cls) * 1.5 } : null; }
+  /** the panel: what you carry and wear, what you have learnt, and a whistle for the horse */
+  private armsPanel() {
+    const A = this.arms!, none = { btn: "", ok: false, go: () => {} };
+    this.pctx.panel("⚔️ Arms, armor & skills", () => {
+      const rows: PlaceRow[] = [], horse = this.extras.find((x) => x.saddle), gear = (g: Gear): PlaceRow => { const on = A.using(g); return { icon: g.icon, name: g.name, sub: `${on ? (isWeapon(g) ? "✓ Carried · " : "✓ Worn · ") : ""}${tell(g)}`, btn: isWeapon(g) ? (on ? "" : "Carry") : on ? "Take off" : "Put on", ok: true, go: () => { A.use(g); this.armKit(); buzz(10); sfx("rustle"); } }; };
+      if (horse) rows.push({ icon: "🐎", name: "Your horse", sub: horse.reins ? "You're on it" : "It comes when you whistle, wherever you left it", btn: horse.reins ? "" : "Whistle", ok: true, go: () => { const no = horse.call!(this.ctx); if (no) this.hud.say(no, 1.8); else this.open(null); } });
+      for (const c of CLASSES) { const l = A.list().filter((g) => isWeapon(g) && g.cls === c); if (l.length) rows.push(...l.map(gear)); }
+      for (const s of SLOTS) rows.push(...A.list().filter((g) => !isWeapon(g) && g.slot === s).map(gear));
+      if (!A.list().some((g) => !isWeapon(g))) rows.push({ icon: "🛡️", name: "No armor yet", sub: "Godfrey at the smithy sells it, and more weapons", ...none });
+      for (const id of Object.keys(SKILLS) as SkillId[]) {
+        const S = SKILLS[id], l = A.level(id);
+        rows.push({ icon: S.icon, name: `${S.name} · level ${l} of ${MASTER}`, sub: l >= MASTER ? "Mastered" : `${S.how}. ${Math.floor(A.share(id) * 100)}% of the way to: ${S.adds[l + 1]}`, btn: "See all", ok: true, go: () => this.pctx.panel(`${S.icon} ${S.name}`, () => [{ icon: "↩️", name: "Back", sub: S.how, btn: "Back", ok: true, go: () => this.armsPanel() }, ...S.adds.slice(1).map((a, k) => ({ icon: k < l ? "✅" : "🔒", name: `Level ${k + 1}`, sub: a, ...none }))], false) });
+      }
+      return rows;
+    }, false);
+  }
+  /** a blow or an arrow went home: what it teaches */
+  private taught(id: SkillId, hit: Hit) {
+    const A = this.arms!, up = A.learn(id, Arms.worth(hit), hit.practice);
+    if (up) { this.news = { t: 1.3, text: `${SKILLS[id].icon} ${SKILLS[id].name}: level ${up.level}! ${SKILLS[id].adds[up.level]}` }; }
+    else if (hit.practice && A.level(id) >= PRACTICE_TO && !this.toldPractice.has(id)) { this.toldPractice.add(id); this.news = { t: 0.8, text: "You've learnt what practice can teach. The rest is learnt in the woods" }; }
+  }
+  private toldPractice = new Set<SkillId>(); private news: { t: number; text: string } | null = null; private rode = 0;
+  // ── striking ──
   /** until the next blow can start; until this one lands (s; −1: none); since you were hit (s; −1: long ago) */
   private strikeT = 0; private cutT = -1; private hitT = -1;
+  /** how many blows in a row; how long since the last (s); and since you were bitten */
+  private inRow = 0; private restT = 99; private sinceBite = 99;
   private strike() {
-    if (this.strikeT > 0 || this.who.swimming) return;
-    this.strikeT = 0.46; this.cutT = 0.3; this.h.swing?.(); sfx("cast", { rate: 1.5, vol: 0.5 }); buzz(8);
+    const c = this.kit.held as WeaponClass, A = this.arms; if (!A?.hold[c] || c === "bow" || this.strikeT > 0 || this.who.swimming || this.faintT >= 0) return;
+    const s = A.secs(c); this.inRow = this.restT < s + 0.5 ? this.inRow + 1 : 0; this.restT = 0;
+    this.strikeT = s; this.cutT = s * 0.66; this.h.swing?.(); sfx("cast", { rate: c === "waraxe" ? 1.1 : 1.5, vol: 0.5 }); buzz(8);
   }
   private fightStep(dt: number) {
     this.strikeT = Math.max(0, this.strikeT - dt); if (this.hitT >= 0 && (this.hitT += dt) > 0.6) this.hitT = -1;
+    this.restT += dt; this.sinceBite += dt;
+    if (this.news && (this.news.t -= dt) <= 0) { this.hud.say(this.news.text, 4); if (this.news.text.includes("level")) { buzz([20, 40, 20, 40, 60]); sfx("bell"); } this.news = null; }
+    const pace = this.saddled?.driverSeat!().speed ?? 0; if (this.arms && Math.abs(pace) > TROT && (this.rode += dt) > 10) { this.rode = 0; const up = this.arms.learn("saddle", 1.5, true); if (up) this.news = { t: 0.1, text: `${SKILLS.saddle.icon} ${SKILLS.saddle.name}: level ${up.level}! ${SKILLS.saddle.adds[up.level]}` }; }
     if (this.cutT < 0 || (this.cutT -= dt) > 0) return;
     this.cutT = -1; const p = this.h.player;
-    if (this.kit.held === "sword" && this.faintT < 0) this.extras.some((x) => x.quarry?.cut?.(p.x, p.z, p.yaw));
+    const c = this.kit.held as WeaponClass, A = this.arms; if (!A?.hold[c] || c === "bow" || this.faintT >= 0) return;
+    const blow = A.blow(c, this.inRow, this.saddled ? pace : null, this.sinceBite);
+    for (const x of this.extras) { const hit = x.quarry?.cut?.(p.x, p.z, p.yaw, blow); if (hit) { this.taught(c, hit); buzz(hit.down ? [20, 30, 40] : 18); break; } }
   }
   // ── the bow (medieval/: hunting) ──
   private thumb = false; private aimK = 0;
   /** no arrows left, and says so */
   private noArrows() { if ((this.h.inventory[ARROW] ?? 0) >= 1) return false; this.hud.say("No arrows left. Look for the ones you shot, or get more from the smith", 2.6); return true; }
   readonly bow: Game["bow"] = !toolOf("bow") ? undefined : {
-    ready: () => this.devWas || (this.kit.held === "bow" && (this.h.inventory[ARROW] ?? 0) >= 1 && !(this.seated || this.ride || this.driver || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.stores.carried
+    ready: () => this.devWas || (this.kit.held === "bow" && (this.h.inventory[ARROW] ?? 0) >= 1 && !(this.seated || this.ride || (this.driver && !this.saddled) || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.stores.carried
       || this.carryingAnimal() || this.gripping || this.build.on || this.faintT >= 0 || this.hud.panelOpen || this.h.player.swimming)),
     loosed: () => {
+      const pace = this.saddled?.driverSeat!().speed ?? null; if (this.arms) this.lastShot = { ...this.arms.shot(pace), up: pace !== null };
       sfx("loose"); buzz(15); if (this.devWas) return;
       const bag = this.h.inventory; bag[ARROW]! -= 1; if (bag[ARROW]! < 1) delete bag[ARROW];
       this.h.showInventory(); this.toolUi(); this.scanT = 0; this.tour.event("arrow");
     },
     mark: (o, d, len) => { let best: number | null = null; for (const x of this.extras) { const e: number | null = x.quarry?.mark(o, d, best ?? len) ?? null; if (e !== null) best = e; } return best; },
-    struck: (a, b, speed) => this.extras.some((x) => x.quarry?.struck(a, b, speed)),
+    secs: () => this.arms?.drawSecs(!!this.saddled) ?? 0.9,
+    // (on horseback the aim wanders with the horse's stride: slowly from side to side, quicker up and down)
+    sway: () => { const H = this.saddled, a = H && this.arms ? this.arms.sway(H.driverSeat!().speed) : 0, t = this.time; return a ? [a * 1.1 * Math.sin(t * 2.7) * (innerHeight / Math.max(1, innerWidth)), a * Math.sin(t * 4.9 + 1)] : [0, 0]; },
+    struck: (a, b, speed) => {
+      const shot = this.lastShot;
+      for (const x of this.extras) { const hit = x.quarry?.struck(a, b, speed, shot); if (hit) { if (this.arms) { this.taught("bow", hit); if (shot.up) this.taught("saddle", hit); } return true; } }
+      return false;
+    },
   };
+  private lastShot: Shot & { up?: boolean } = { harm: 1, vital: 1 };
   /** the thumb's button, the mark in the middle of the view, a slower step while it is drawn, and arrows to pick up */
   private bowStep(dt: number, inp: Input) {
     const B = this.h.bow, bag = this.h.inventory, p = this.h.player; if (!B || !this.bow) return;
@@ -2404,10 +2472,11 @@ class CozyGame implements Game {
     const thumb = this.kit.held === "bow" && this.hud.holding === "draw";
     if (thumb !== this.thumb) { this.thumb = thumb; B.draw(thumb); }
     const k = this.kit.held === "bow" && !this.devWas ? B.drawn : 0;
-    if (k > 0) { inp.run = false; inp.fwd *= 0.5; inp.right *= 0.5; }
+    if (k > 0 && !this.saddled) { inp.run = false; inp.fwd *= 0.5; inp.right *= 0.5; }
     this.aimK += ((k > 0 ? 1 : 0) - this.aimK) * (1 - Math.exp(-dt * 7)); if (this.aimK < 0.005) this.aimK = 0;
     const show = !this.devWas && this.h.mode() === "walk" && this.bow.ready();
-    this.hud.aim(show ? k : null, show && this.bow.mark(this.h.aimFrom?.() ?? p.eye, this.h.rayDir([0, 0]), 60) !== null);
+    const off = show ? this.bow.sway!() : ([0, 0] as [number, number]);
+    this.hud.aim(show ? k : null, show && this.bow.mark(this.h.aimFrom?.() ?? p.eye, this.h.rayDir(off), 60) !== null, off);
     if (this.devWas) return;
     let n = 0;
     const l = B.arrows.list;
@@ -2437,8 +2506,8 @@ class CozyGame implements Game {
       if (p.grounded && !p.swimming && this.aheadThing(true)) out.push({ id: "chop", icon: "🪓", label: "Chop" });
     } else if (id === "bow") {
       if (!p.swimming) out.push((this.h.inventory[ARROW] ?? 0) >= 1 ? { id: "draw", icon: "🏹", label: "Draw", hold: true } : { id: "no-arrows", icon: "🏹", label: "No arrows" });
-    } else if (id === "sword") {
-      if (!p.swimming) out.push({ id: "strike", icon: "⚔️", label: "Strike" });
+    } else if (CLASSES.includes(id as WeaponClass)) {
+      if (!p.swimming) out.push({ id: "strike", icon: this.kit.spec.icon, label: id === "spear" ? "Thrust" : "Strike" });
     } else if (id === "pots") {
       if (this.pots.list.length < POTS) { const f = this.ahead(3.5), d = this.pots.canSet(f.x, f.z); if (d !== null) out.push({ id: "set-pot", icon: POT_ICON, label: `Set a ${POT}` }); }
     }
@@ -3843,10 +3912,13 @@ class CozyGame implements Game {
    */
   /** how whole you are: a bite takes one, and they mend by themselves; at none you are carried home */
   private hearts = 3; private mendT = 0;
-  private hurt(by: string) {
-    this.hearts--; this.mendT = 30; this.hitT = 0; this.hud.ouch(); buzz([90, 40, 90]); sfx("drop"); this.fishing.stop();
+  private hurt(by: string, x = this.who.x, z = this.who.z) {
+    // your armor takes a share of it; a shield may take it all, if you face what bites
+    const p = this.h.player, off = Math.atan2(-(x - p.x), -(z - p.z)) - p.yaw, bite = this.arms?.bitten(this.kit.held, Math.atan2(Math.sin(off), Math.cos(off))) ?? 1; this.sinceBite = 0;
+    if (bite <= 0) { buzz([40, 20, 20]); sfx("knock"); this.hud.say(`🛡️ Your shield takes ${by}'s teeth`, 1.4); return false; }
+    this.hearts -= bite; if (this.hearts < 0.02) this.hearts = 0; this.mendT = 30; this.hitT = 0; this.hud.ouch(); buzz([90, 40, 90]); sfx("drop"); this.fishing.stop();
     if (this.stores.carried) this.putDown();
-    if (this.hearts > 0) { this.hud.hearts(this.hearts); this.hud.say(`${by[0]!.toUpperCase()}${by.slice(1)} got you! ${this.hearts === 1 ? "One more and you're done for" : "Get away from it"}`, 2.4); return false; }
+    if (this.hearts > 0) { this.hud.hearts(this.hearts); this.hud.say(`${by[0]!.toUpperCase()}${by.slice(1)} got you! ${this.hearts <= bite ? "One more and you're done for" : "Get away from it"}`, 2.4); return false; }
     this.hearts = 3; this.hud.hearts(null); this.passOut(by); return true;
   }
   private passOut(by?: string) {
@@ -3891,6 +3963,7 @@ class CozyGame implements Game {
 
   tap(ndc: [number, number]) {
     if (this.build.on) return this.build.tap(ndc);
+    if (this.saddled && CLASSES.includes(this.kit.held as WeaponClass)) { this.useTool(this.who.eye, this.h.rayDir(ndc)); return true; }
     if (this.tapAboard(ndc)) return true;
     if (this.seated || this.ride || this.driver || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.stores.carried || this.carryingAnimal() || this.gripping) return true; // in the boat, sitting, while fishing or carrying, taps don't swing tools
     const eye = this.who.eye, dir = this.h.rayDir(ndc);

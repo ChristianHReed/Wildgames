@@ -1216,7 +1216,7 @@ export function start(S0: Scene) {
       setMesh(rodDraw, game?.held(avatar.rodEye, avatar.rodDir, 0) ?? new Float32Array(0));
     } else if (isP1 && walkV && !riding) {
       const held = game?.held(eye, player.dir, walkBob);
-      setMesh(toolDraw, held ?? toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, reach }));
+      setMesh(toolDraw, held ?? toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, model: game?.weapon?.(tool)?.model, rgb: PALETTE[color]!.rgb, reach }));
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.bindVertexArray(toolDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, toolDraw.count, 1);
     }
@@ -1266,14 +1266,14 @@ export function start(S0: Scene) {
     for (const s of [-0.65, 0.65]) { player.x = was[0]! + rx * s; player.z = was[1]! + rz * s; if (!player.stuck()) break; player.x = was[0]!; player.z = was[1]!; }
     refresh();
   };
-  /** the bow: how far it is drawn now (0..1, full in 0.9 s) */
-  const drawAmount = () => (drawing && nocked ? Math.min(1, (performance.now() - drawing.t0) / 900) : 0);
+  /** the bow: how far it is drawn now (0..1, full in 0.9 s, or as the game says) */
+  const drawAmount = () => (drawing && nocked ? Math.min(1, (performance.now() - drawing.t0) / (1000 * (game?.bow?.secs?.() ?? 0.9))) : 0);
   /** let the arrow go through a screen point; a quick tap still shoots, weakly */
   const shoot = (ndc: [number, number], least = 0) => {
     const p = Math.max(least, drawAmount()), hunt = game?.bow;
     drawing = null;
     if (!nocked || p < 0.12 || (hunt && !hunt.ready())) return;
-    let d = rayDir(ndc); const e = player.eye;
+    const off = hunt?.sway?.() ?? [0, 0]; let d = rayDir([ndc[0] + off[0], ndc[1] + off[1]]); const e = player.eye;
     if (hunt) d = trueAim(d, e);
     else if (third) { const c = aimFrom(), far = [0, 1, 2].map((k) => c[k]! + d[k]! * 40 - e[k]!), l = Math.hypot(far[0]!, far[1]!, far[2]!); d = far.map((v) => v / l); }
     arrows.fire([e[0]! + d[0]! * 0.4, e[1]! + d[1]! * 0.4 - 0.05, e[2]! + d[2]! * 0.4], d, 14 + 46 * p);
@@ -1542,7 +1542,7 @@ export function start(S0: Scene) {
     let st: AvatarState = {
       ...mover.step(player, dt, inp.run, aiming, riding?.yaw),
       bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
-      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands" },
+      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands", model: game?.weapon?.(tool)?.model },
     };
     if (game?.avatar) st = game.avatar(st);
     st = social.step(dt, st);
@@ -1626,7 +1626,7 @@ export function start(S0: Scene) {
       if (!nocked && performance.now() >= reloadAt) { nocked = true; if (drawing) drawing.t0 = performance.now(); }
       if (drawing && game?.bow && !game.bow.ready()) drawing = null;
       if (swing && !swing.held) {
-        swing.t += dt / swingSecs(swing.kind, third);
+        swing.t += dt / (game?.weapon?.(swing.kind)?.secs ?? swingSecs(swing.kind, third));
         if (!swing.landed && swing.t >= IMPACT) { swing.landed = true; land(swing); }
         if (swing.t >= 1) swing = null;
       }

@@ -7,6 +7,9 @@ import { priceOf } from "../game/economy";
 import { label } from "../game/cook";
 import { YARD } from "../game/yard";
 import { ARROW } from "../game/kit";
+import { armsRows } from "../game/arms";
+import { Drill } from "../game/drill";
+import { Mount } from "../game/mount";
 import { Cart } from "../game/cart";
 import { Errands, wayTo, type Stop } from "../game/errands";
 import { Places, onceADay, spot, tradePlace, type Place, type PlaceCtx, type Row, type Trade } from "../game/places";
@@ -14,8 +17,8 @@ import type { Extra } from "../game/layout";
 import type { Spot } from "../game/kitchen";
 import { Wagon, type Ground, type WagonClass } from "../game/wagon";
 import { farmCart, farmWagon, handcart, loneWheel, wagonPole } from "./kit";
-import { BIT, cartHorse } from "./horse";
-import { BOARD, CARTS, FAR, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
+import { BIT, cartHorse, saddleHorse } from "./horse";
+import { BOARD, CARTS, FAR, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, TILTS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
 import { WAGON } from "./terms";
 import { PERK } from "../game/ranks";
 import { hearthAt, innBeds, millAt, ovenAt } from "./rooms";
@@ -31,6 +34,8 @@ const smith: Trade = {
   id: "smith", name: "Smithy", icon: "⚒️", who: "Godfrey", hours: [7, 19],
   buys: [{ item: "Wood", n: 14, price: 1.5 }], sells: [...piece("lamp"), ...piece("birdbath", 1)],
   more: (c) => [
+    { icon: "⚔️", name: "Weapons", sub: "Swords, spears, axes, maces and bows", btn: "Look", ok: true, go: () => c.panel("⚔️ Godfrey's weapons", () => armsRows(c, "weapons")) },
+    { icon: "🛡️", name: "Armor and shields", sub: "Worn as soon as you buy it. A bite hurts less", btn: "Look", ok: true, go: () => c.panel("🛡️ Godfrey's armor", () => armsRows(c, "armor")) },
     { icon: c.icon(ARROW), name: `${SHEAF} arrows`, sub: `Good iron heads · you have ${Math.floor(c.bag[ARROW] ?? 0)}`, btn: "Buy 6", ok: c.coins() >= 6, go: () => { if (c.pay(6)) c.give(ARROW, SHEAF); } },
     { icon: c.icon(ARROW), name: `${SHEAF} arrows for wood`, sub: `Bring the shafts: 3 wood · you have ${Math.floor(c.bag.Wood ?? 0)}`, btn: "Swap", ok: (c.bag.Wood ?? 0) >= 3, go: () => { if (c.take("Wood", 3)) c.give(ARROW, SHEAF); } },
   ],
@@ -129,8 +134,9 @@ export function lakeside(h: H) {
     return (px, py, pz) => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw), dx = px - o.x, dz = pz - o.z; return Math.abs(dx * c - dz * s) < o.hx - WALL && Math.abs(dx * s + dz * c) < o.hz - WALL && Math.abs(py - y) < 1.2; };
   };
   const stops: Stop[] = HOUSES.map((o) => { const [x, z] = inHouse(o, 0, o.hz + 1.2); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "bakery" || o.room === "inn" }; });
-  cartHorse();
+  cartHorse(); saddleHorse();
   const ground: Ground = { heightAt: h, waterY: 0, roads: PATHS, town: (x, z) => Math.abs(x) < 46 && z > -50 && z < 46, bit: BIT };
+  const home = STABLES[0]!, mount = new Mount(ID, [[4.4, -1.6], [6.4, -2], [4.4, 2], [-5, 1.5], [9, -3]].map(([x, z]) => ({ x: home.x + x!, z: home.z + z!, yaw: Math.PI / 2 })), ground);
   const wagons = WAGONS.map((k, i) => new Wagon(ID, k, STABLES[0]!.stand[i]!, ground)), far = FAR.map((f) => ({ ...f, y: h(f.x, f.z), to: f.to.map((t) => `${ID}/${t}`) }));
   const quay = { x: JETTY.x + 2.6, z: JETTY.z - 4 }, carts: Cart[] = [];
   const work = new Errands(ID, stops, { quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
@@ -180,8 +186,16 @@ export function lakeside(h: H) {
     if (k < 3) { c.give("Egg", k ? 1 : 2); c.say(`+${k ? 1 : 2} 🥚 A hen has been laying in here`, 2); } else if (k === 3) { c.paid(3); c.say("+3 🪙 Somebody's lost purse", 2); } else if (k === 4) { c.give("Wheat", 3); c.say("+3 🌾 Good ears, still full", 1.8); } else c.say("Nothing but hay, and a cross mouse", 1.8);
   })));
 
+  /** your saddle horse, at a stable */
+  const mountRow = (c: PlaceCtx, s: (typeof STABLES)[number]): Row => {
+    const here = Math.hypot(mount.x - s.x, mount.z - s.z) < 8;
+    return { icon: "🐎", name: "Saddle horse", sub: here ? "✓ Here, saddled: walk up to it and ride" : `${wayTo(c.me.x, c.me.z, mount)} · it comes if you whistle, too (☰, Arms)`, btn: here ? "" : "Bring here", ok: !here, go: () => {
+      const b = [...s.stand.flatMap((q) => [{ ...q, x: q.x + 5 }, { ...q, x: q.x - 5 }]), ...s.stand].find((q) => mount.fits(c, q)); if (!b) { c.say("Move what's standing in the yard first", 2); return; }
+      mount.bring(b); c.sound("whinny"); c.say("🐎 The stable lad leads your horse out", 2);
+    } };
+  };
   // the stables: send for a cart left behind, or buy a bigger one
-  for (const s of STABLES) list.push({ id: `stable-${s.id}`, near: spot(s.x, h(s.x, s.z), s.z, 2.6), acts: () => [{ id: `stable-${s.id}`, icon: "🐴", label: "Stable", go: (c) => c.panel("🐴 Stable", () => wagons.map((w): Row => {
+  for (const s of STABLES) list.push({ id: `stable-${s.id}`, near: spot(s.x, h(s.x, s.z), s.z, 2.6), acts: () => [{ id: `stable-${s.id}`, icon: "🐴", label: "Stable", go: (c) => c.panel("🐴 Stable", () => [mountRow(c, s), ...wagons.map((w): Row => {
     const k = w.cls, berth = () => s.stand.find((b) => w.fits(c, b)), here = s.stand.some((b) => Math.hypot(b.x - w.x, b.z - w.z) < 3), load = w.load.length ? ` · ${w.load.length} aboard` : "";
     if (!w.owned) return { icon: k.icon, name: `${k.name} · ${k.price} 🪙`, sub: `${k.blurb}. Carries ${w.holds} crates`, btn: `Buy ${k.price}`, ok: c.coins() >= k.price, go: () => {
       const b = berth(); if (!b) { c.say("Move what's standing in the yard first", 2); return; }
@@ -191,7 +205,7 @@ export function lakeside(h: H) {
       const b = berth(); if (!b) { c.say("Move what's standing in the yard first", 2); return; }
       w.bring(b); c.sound("bell"); c.say(`${k.icon} The stable lad brings your ${k.name.toLowerCase()} round`, 2.2);
     } };
-  })) }] });
+  })]) }] });
 
   // hearths anyone may cook at, and the baker's oven and mill
   const stations: Spot[] = HOUSES.filter((o) => o.room === "home").map((o) => { const p = hearthAt(o.hx), [x, z] = inHouse(o, p.x, p.z); return { at: "pot" as const, x, y: h(o.x, o.z) + FLOOR, z, yaw: o.yaw }; });
@@ -201,6 +215,6 @@ export function lakeside(h: H) {
   const model = handcart(false)[0]!.tris;
   return {
     stations, work: (c: PlaceCtx) => work.rows(c, false),
-    extras: (): Extra[] => { carts.splice(0, carts.length, ...CARTS.map((k) => new Cart(`${ID}-${k.id}`, model, k, h))); return [work, ...wagons, ...carts, new Places(ID, list)]; },
+    extras: (): Extra[] => { carts.splice(0, carts.length, ...CARTS.map((k) => new Cart(`${ID}-${k.id}`, model, k, h))); return [work, ...wagons, mount, new Drill(TILTS, h), ...carts, new Places(ID, list)]; },
   };
 }

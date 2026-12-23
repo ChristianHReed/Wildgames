@@ -16,6 +16,7 @@ import { priceOf } from "../game/economy";
 import { sfx } from "../game/audio";
 import { sky } from "../farm/sky";
 import type { Extra, ExtraCtx, Quarry } from "../game/layout";
+import type { Hit, Shot } from "../game/arms";
 import { ARROW } from "../game/kit";
 import { arrowMesh } from "../farm/tools";
 import { buzz } from "../game/haptics";
@@ -59,6 +60,7 @@ type Beast = BeastPose<Kind> & {
   /** a hunter's: how hungry (0 full .. 1 starving), what it is after or eating, how long till it may bite again; and a carcass's meat */
   hunger: number; prey: Beast | null; bite: number; meat: number;
   /** hurt by arrows so far (dead at its `tough`), the arrows in it (tip and direction, in its own frame), the hides on it; and since when and to which side it lies */
+  /** reeling from a blow for so long yet (s) */ stun: number;
   hurt: number; darts: { p: V3; d: V3 }[]; hides: number; mine: boolean; down: number; side: 1 | -1;
 };
 type Herd = { x: number; z: number; hunter: boolean; list: Beast[]; told: boolean; seenT: number };
@@ -74,8 +76,6 @@ export type Land = {
 type V3 = [number, number, number];
 /** the speed of an arrow from a full draw (m/s: farm/viewer.ts); how much bigger a mark an animal is than its body, for thumbs (m) */
 const FULL = 60, KIND = 0.12;
-/** what a cut of the sword takes (an arrow from a full draw: 1) */
-const CUT = 0.75;
 const TAU = Math.PI * 2, rnd = Math.random, clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), turnTo = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const apart = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -100,7 +100,7 @@ export class Wildlife implements Extra {
     kinds.forEach((k, i) => {
       let X = x, Z = z; for (let q = 0; q < 8; q++) { const a = rnd() * TAU, r = i ? 2 + rnd() * 9 : 0; X = x + Math.cos(a) * r; Z = z + Math.sin(a) * r; if (this.ok(X, Z)) break; }
       const id = this.ids++;
-      herd.list.push({ id, kind: k, state: "graze", ph: rnd() * 6, coat: id, x: X, y: this.land.heightAt(X, Z), z: Z, yaw: rnd() * TAU, v: 0, tx: X, tz: Z, herd, mood: "calm", t: rnd() * 8, think: rnd(), breath: SPECS[k].wind, hunger, prey: null, bite: 0, meat: 0, hurt: 0, darts: [], hides: 0, mine: false, down: 0, side: 1 });
+      herd.list.push({ id, kind: k, state: "graze", ph: rnd() * 6, coat: id, x: X, y: this.land.heightAt(X, Z), z: Z, yaw: rnd() * TAU, v: 0, tx: X, tz: Z, herd, mood: "calm", t: rnd() * 8, think: rnd(), breath: SPECS[k].wind, hunger, prey: null, bite: 0, meat: 0, hurt: 0, stun: 0, darts: [], hides: 0, mine: false, down: 0, side: 1 });
     });
     this.herds.push(herd);
     return herd;
@@ -175,7 +175,7 @@ export class Wildlife implements Extra {
     }
   }
   private step(a: Beast, dt: number, c: ExtraCtx) {
-    const S = SPECS[a.kind]; a.t -= dt; a.bite -= dt;
+    const S = SPECS[a.kind]; a.t -= dt; a.bite -= dt; a.stun -= dt;
     if (S.bold && a.mood !== "eat") a.hunger = Math.min(1, a.hunger + dt / STARVES);
     if (a.mood === "dead") { a.v = 0; a.down += dt; return; }
     if ((a.think -= dt) <= 0) { a.think = 0.25; this.mind(a, c); }
@@ -212,6 +212,7 @@ export class Wildlife implements Extra {
     }
     if (a.state === "lie" && !moving) want = 0;
     if (quick) a.state = "walk";
+    if (a.stun > 0) want *= 0.12;
     a.v += (want - a.v) * Math.min(1, dt * (quick ? 3.2 : 4)); if (a.v < 0.01) a.v = 0;
     if (a.v) {
       let x = a.x + Math.sin(a.yaw) * a.v * dt, z = a.z + Math.cos(a.yaw) * a.v * dt;
@@ -228,7 +229,7 @@ export class Wildlife implements Extra {
       if (apart(a, this.you) < 70) sfx("growl", { vol: 0.5 });
     }
     // caught you
-    if (a.mood === "charge" && a.bite <= 0 && !this.you.safe && apart(a, this.you) < 1.5 && Math.abs(a.y - c.host.player.footY) < 1.6) {
+    if (a.mood === "charge" && a.bite <= 0 && !this.you.safe && apart(a, this.you) < (c.riding?.() == null ? 1.5 : 2.1) && Math.abs(a.y - c.host.player.footY) < 1.6) {
       a.bite = 2.2; a.v = 0; sfx("growl");
       const down = c.hurt?.(`the ${S.name}`, a.x, a.z);
       if (down) { for (const o of a.herd.list) { this.calm(o, 20); o.hunger = 0.3; } }
@@ -303,7 +304,7 @@ export class Wildlife implements Extra {
       for (const h of this.herds) for (const a of h.list) if (a.mood !== "dead" && Math.hypot(a.x - o[0]!, a.z - o[2]!) < len + 2) { const m = this.meets(a, o, way); if (m && (best === null || m.t * len < best)) best = m.t * len; }
       return best;
     },
-    struck: (a, b, speed) => {
+    struck: (a, b, speed, shot) => {
       const way = b.map((x, k) => x - a[k]!), len2 = way.reduce((n, x) => n + x * x, 0) || 1;
       const passes = (o: Beast) => { const c = [o.x - a[0]!, o.y + 1 - a[1]!, o.z - a[2]!], k = clamp(way.reduce((n, x, i) => n + x * c[i]!, 0) / len2, 0, 1); return Math.hypot(...way.map((x, i) => c[i]! - x * k)); };
       let who: Beast | null = null, at: ReturnType<Wildlife["meets"]> = null;
@@ -312,28 +313,33 @@ export class Wildlife implements Extra {
         // (one that goes past close by is heard)
         if (!m && !h.hunter && o.mood === "calm" && passes(o) < 3) for (const q of h.list) if (q.mood === "calm") this.flee(q, this.you);
       }
-      if (who && at) this.hit(who, at, speed);
-      return !!who;
+      return who && at ? this.hit(who, at, speed, shot) : null;
     },
-    cut: (x, z, yaw) => {
-      // the nearest one in front, a sword's length from its side
-      let who: Beast | null = null, near = 1.75;
+    cut: (x, z, yaw, blow) => {
+      // the nearest one in front, as far from its side as the weapon reaches; or, with a sweep, every one there
+      let who: Beast | null = null, near = blow.reach; const all: Beast[] = [];
       for (const h of this.herds) for (const a of h.list) if (a.mood !== "dead") {
         const dx = a.x - x, dz = a.z - z, d = Math.hypot(dx, dz), S = SPECS[a.kind], gap = d - (S.hull[1] - S.hull[0]) / 2;
-        if (gap < near && Math.abs(this.land.heightAt(x, z) - a.y) < 1.8 && (d < 0.9 || Math.abs(turnTo(Math.atan2(-dx, -dz), yaw)) < 1.25)) { near = gap; who = a; }
+        if (gap < blow.reach && Math.abs(this.land.heightAt(x, z) - a.y) < 1.8 && (d < 0.9 || blow.sweep === "round" || Math.abs(turnTo(Math.atan2(-dx, -dz), yaw)) < 1.25)) { all.push(a); if (gap < near) { near = gap; who = a; } }
       }
-      if (!who) return false;
-      const o = who; o.v = 0; o.bite = Math.max(o.bite, 0.9); // (the blow stops it for a moment)
-      this.wound(o, CUT, false, true); return true;
+      if (!who) return null;
+      const done: Hit = { harm: 0, down: false };
+      for (const o of blow.sweep ? all : [who]) {
+        const S = SPECS[o.kind]; o.v = 0; o.bite = Math.max(o.bite, blow.stun); o.stun = blow.stun; // (the blow stops it for a moment)
+        let much = blow.harm * (o.mood === "charge" ? blow.set ?? 1 : 1); if (blow.finish && o.hurt + much > S.tough * 0.5) much = Math.max(much, S.tough);
+        const left = S.tough - o.hurt, h = this.wound(o, much, false, true); done.harm += Math.min(left, much); done.down ||= h;
+      }
+      return done;
     },
   };
-  private hit(a: Beast, at: { head: boolean; p: V3; d: V3 }, speed: number) {
+  private hit(a: Beast, at: { head: boolean; p: V3; d: V3 }, speed: number, shot: Shot): Hit {
     const S = SPECS[a.kind], chest = !at.head && at.p[2] > (S.hull[0] + S.hull[1]) / 2;
     const deep = Math.min(0.22, S.hull[2]); a.darts.push({ p: [at.p[0] + at.d[0] * deep, at.p[1] + at.d[1] * deep, at.p[2] + at.d[2] * deep], d: at.d });
-    this.wound(a, Math.min(1.1, speed / FULL) * (at.head ? 2 : chest ? 1.5 : 1), at.head || chest, false);
+    const left = SPECS[a.kind].tough - a.hurt, much = Math.min(1.1, speed / FULL) * (at.head ? 2 : chest ? 1.5 : 1) * shot.harm * (at.head || chest ? shot.vital : 1);
+    return { down: this.wound(a, much, at.head || chest, false), harm: Math.min(left, much) };
   }
-  /** hurt by an arrow or a sword: it falls, runs, or turns on you */
-  private wound(a: Beast, much: number, clean: boolean, blade: boolean) {
+  /** hurt by an arrow or a blade: it falls (true), runs, or turns on you */
+  private wound(a: Beast, much: number, clean: boolean, blade: boolean): boolean {
     const S = SPECS[a.kind], Y = this.you, say = this.say;
     a.hurt += much; sfx("struck");
     if (a.hurt >= S.tough) {
@@ -350,6 +356,7 @@ export class Wildlife implements Extra {
     if (a.mood === "eat") { this.flee(a, Y); a.t = 14; }
     if (a.mood === "charge") say(`${S.icon} You've made the ${S.name} angry! ${blade ? "Strike" : "Shoot"} again, or get to water`, 2.8);
     else if (a.mood !== "dead") say(`${S.icon} Hit! ${S.bold ? "It runs from you" : "It's hurt and slower now: go after it"}`, 2.2);
+    return a.mood === "dead";
   }
   private say: (text: string, secs: number) => void = () => {};
 
