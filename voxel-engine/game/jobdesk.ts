@@ -42,6 +42,7 @@ const GOODS_NEAR = 14, BOAT_NEAR = 30;
 const PLACES: Record<string, { x: number; y?: number; z: number; yaw: number; sit?: boolean }[]> = {
   rowboat: [{ x: 1.3, y: 0.23, z: 0, yaw: Math.PI, sit: true }],
   smack: [{ x: 0.08, y: 0.27, z: -0.78, yaw: -Math.PI / 2, sit: true }, { x: 1.2, z: -0.45, yaw: 0.4 }],
+  lugger: [{ x: 3.4, z: -0.55, yaw: 0.5 }, { x: -0.1, z: 0.9, yaw: 1 }],
   cog: [{ x: 0.3, z: -1.25, yaw: -0.7 }, { x: 2.9, z: 1.2, yaw: 0.3 }, { x: -2.3, z: 1.2, yaw: 1 }],
   merchant: [{ x: -1.3, z: 1.35, yaw: 1 }, { x: 2.2, z: -1.2, yaw: -0.8 }, { x: 3.2, z: 1, yaw: 0.6 }, { x: -0.2, z: -1.2, yaw: -0.4 }],
 };

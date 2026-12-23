@@ -34,7 +34,7 @@ export const TRADING = Object.keys(ISLE_PRICES);
 export const SEASON_WANTS: Record<SeasonId, { mul: Mul; why: string }> = {
   spring: { mul: { Tomato: 1.3, Onion: 1.3, Basil: 1.3, "Pickled onions": 1.15 }, why: "the winter stores are bare" },
   summer: { mul: { Lemon: 1.3, Orange: 1.3, Blueberries: 1.3, Watermelon: 1.2, "Grilled fish": 1.15 }, why: "it's hot" },
-  autumn: { mul: { Wood: 1.5, Flour: 1.2, "Jar of sardines": 1.1, "Jar of tuna": 1.1, "Dried fish": 1.1 }, why: "everyone is laying in for winter" },
+  autumn: { mul: { Wood: 1.5, Flour: 1.2, "Jar of sardines": 1.1, "Jar of tuna": 1.1, "Dried fish": 1.1, "Smoked fish": 1.1 }, why: "everyone is laying in for winter" },
   winter: { mul: { Wool: 1.25, "Fish stew": 1.2, "Seafood stew": 1.2, "Vegetable stew": 1.2, "Pumpkin soup": 1.2, Wine: 1.15 }, why: "it's cold" },
 };
 /** what a festival's island wants for it, the day before and on the day */
