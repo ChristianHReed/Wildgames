@@ -11,8 +11,9 @@ import type { Scene } from "../farm/scene";
 import type { Placement } from "../voxelcore";
 import { LEAVES, bush } from "../island/plants";
 import { outcrop } from "../island/harbour";
-import { WATER_Y, hash, inR, rect, smooth, type RGB } from "../island/chain/kit";
-import { broadAt, detailAt, slopeAt, woodAt } from "./realm";
+import { WATER_Y, hash, rect, smooth, type RGB } from "../island/chain/kit";
+import type { Water } from "../game/catches";
+import { broadAt, detailAt, seaAt, slopeAt, woodAt } from "./realm";
 import { FLATS, TOWN_R, levelTown, townColor, townKeeps, townKinds } from "./town";
 
 /** where the town's square is on the map */
@@ -35,9 +36,8 @@ export function heightAt(x: number, z: number) {
   return lh;
 }
 
-/** the lake, the only water with fish in it */
-const LAKE = { x0: -680, z0: 40, x1: 430, z1: 500 };
-export const inLake = (x: number, z: number) => inR(x, z, LAKE) && heightAt(x, z) < WATER_Y;
+/** whether water at a place is the sea's, or a lake's or a river's: other fish live in each */
+export const waterAt = (x: number, z: number): Water => (seaAt(x + OX, z + OZ) ? "sea" : "fresh");
 
 // ── colours ──
 const g = { a: hex("#74a04a"), b: hex("#679342"), c: hex("#84ad55"), dry: hex("#a3a85f"), wood: hex("#5a7a3c"), needles: hex("#6a5a3c"), heath: hex("#8a9258") };

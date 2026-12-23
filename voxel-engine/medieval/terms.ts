@@ -2,7 +2,7 @@
  * What the realm has in place of the islands' things: its lake's fish, its market, its people's news, its festivals and
  * upgrades. The game's own lists (game/) are changed in place, once, after they are loaded and before a game starts.
  */
-import { SPECIES, RODS } from "../game/catches";
+import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
 import { TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
@@ -25,9 +25,13 @@ export const REALM = "realm", TOWN = "Lakeside";
 const keep = <T>(l: T[], ok: (v: T) => boolean) => { l.splice(0, l.length, ...l.filter(ok)); };
 const fill = <T>(l: T[], v: T[]) => { l.splice(0, l.length, ...v); };
 
-// ── the lake ──
+// ── the water ── (sea fish off the coast, as in the islands; these in the lake and the rivers)
 const c = hex;
-fill(SPECIES, [
+// (the sea off the realm's coast is shallower than the islands' deep)
+const DEEP: Record<string, number> = { Dorado: 4, Amberjack: 5.5, "Bluefin tuna": 7, Swordfish: 8.5 };
+const NOTE: Record<string, string> = { Lobster: "Blue until it's cooked; fetches a fortune", Squid: "Off the coast, at dusk best" };
+const sea: Species[] = SPECIES.map((s) => ({ ...s, water: "sea" as const, deep: DEEP[s.name] ?? s.deep, note: NOTE[s.name] ?? s.note }));
+const fresh: Species[] = [
   // the hand rod: the shallows
   { name: "Roach", icon: "🐟", item: "Fish", min: 12, max: 28, deep: 0, rod: 0, pull: 1, shape: "fish", rgb: c("#8a979c"), belly: c("#e4e6e2"), mark: c("#c2452e"), note: "Silver, with red fins; there's always one" },
   { name: "Perch", icon: "🐟", item: "Fish", min: 15, max: 38, deep: 0.4, rod: 0, pull: 2, shape: "tall", rgb: c("#7d8a3e"), belly: c("#e6dcae"), mark: c("#2f3a22"), note: "Dark stripes and a spiny back" },
@@ -45,7 +49,8 @@ fill(SPECIES, [
   // the deep rod: the middle of the lake
   { name: "Wels catfish", icon: "🐟", item: "Fish", n: 8, min: 100, max: 230, deep: 6, rod: 3, pull: 5, w: 0.9, shape: "long", rgb: c("#4a4438"), belly: c("#cfc4a2"), mark: c("#2e2a22"), note: "As long as a boat, says everyone" },
   { name: "Sturgeon", icon: "🐟", item: "Fish", n: 10, min: 120, max: 260, deep: 7.5, rod: 3, pull: 5, w: 0.35, shape: "tuna", rgb: c("#5a6068"), belly: c("#e0dcd0"), mark: c("#b8b4a4"), note: "The king's fish. Don't tell the king" },
-]);
+];
+fill(SPECIES, [...fresh.map((s) => ({ ...s, water: "fresh" as const })), ...sea]);
 /** when each kind is about (running.ts) */
 Object.assign(LIKES, {
   Roach: { season: ["spring", "autumn", "winter"], watch: ["day", "dawn"] },
@@ -63,8 +68,8 @@ Object.assign(LIKES, {
   Sturgeon: { season: ["autumn", "winter"], watch: ["dawn", "night"], sky: ["fog"] },
 } satisfies typeof LIKES);
 const rods: Record<string, [string, string]> = {
-  hand: ["Hand rod", "The shallows round the lake"], cane: ["Cane rod", "Reaches 4 m down: carp, tench and eels"],
-  brass: ["Brass-reel rod", "Reaches 12 m down: pike, zander, char"], deep: ["Heavy rod", "The lake's giants: catfish and sturgeon"],
+  hand: ["Hand rod", "The shallows of lake, river and coast"], cane: ["Cane rod", "Reaches 4 m down: carp and eels, octopus and squid"],
+  brass: ["Brass-reel rod", "Reaches 12 m down: pike and char, lobster and grouper"], deep: ["Heavy rod", "The giants: catfish and sturgeon, tuna and swordfish"],
 };
 for (const r of RODS) [r.name, r.blurb] = rods[r.id] ?? [r.name, r.blurb];
 
@@ -81,8 +86,8 @@ SHOP[REALM] = [...SHOP.porto!];
 const foreign = new Set(["palm", "orange", "lemon", "sandpath", "cypress"]);
 keep(YARD, (y) => !foreign.has(y.id));
 for (const y of YARD) y.isles = [REALM];
-// (nothing here needs what only the sea or an olive grove gives)
-keep(RECIPES, (r) => !["Octopus", "Squid", "Tuna", "Olive oil", "Olives"].some((k) => k in r.needs));
+// (nothing here needs what only an olive grove gives)
+keep(RECIPES, (r) => !["Olive oil", "Olives"].some((k) => k in r.needs));
 
 // what the town's own gardens grow
 for (const [k, one, many, icon, price, fills, keeps] of [["Cabbage", "cabbage", "cabbages", "🥬", 2, 7, 2400], ["Lettuce", "lettuce", "lettuces", "🥗", 1, 4, 700], ["Pumpkin", "pumpkin", "pumpkins", "🎃", 4, 12, 4800]] as const) {
@@ -98,9 +103,9 @@ for (const ch of CHAPTERS) {
 }
 fill(STEPS_ALL, CHAPTERS.flatMap((ch) => ch.steps));
 const say = (id: string, unlocks: string[]) => { const s = STEPS_ALL.find((e) => e.id === id); if (s) s.unlocks = unlocks; };
-say("cane", ["Reaches 4 m down: carp, tench and eels", "Casts farther, a little more time on each circle"]);
-say("brass", ["Reaches 12 m down: pike, zander and char", "4 slips before a fish gets away"]);
-say("deep", ["The lake's giants: catfish and sturgeon", "Casts 24 m · 5 slips · rare fish bite more"]);
+say("cane", ["Reaches 4 m down: carp and eels, octopus and squid", "Casts farther, a little more time on each circle"]);
+say("brass", ["Reaches 12 m down: pike and char, lobster and grouper", "4 slips before a fish gets away"]);
+say("deep", ["The giants: catfish and sturgeon, tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]);
 say("cottage", ["A bigger house: a second room, and a pergola to sit under"]);
 say("jars", ["Make potted fish, relish and pickled onions", "They keep for good and sell best"]);
 say("bedroll", ["Sleep under the stars: roll it out anywhere after dark", "Wake rested, and hungry slower all day"]);
@@ -120,8 +125,8 @@ for (const f of FESTS) { f.isle = REALM; f.where = "the green"; const n = fest[f
 TELLERS[REALM] = { name: "Maud", greet: "Welcome to Lakeside market! Fish, bread, eggs in a basket, I buy it all." };
 SHOP_TALK[REALM] = "Everything a holding needs: a watering can, a hoe, a scythe. Seed for the garden, and salt so your fish keeps. Plant it, water it, and it grows itself!";
 ISLE_NEWS[REALM] = [
-  "There's no fishing anywhere but the lake. Folk have tried the sea, and come home with wet boots.",
-  "The road north climbs into the woods. The mountains are a long way past them, and there's snow up there all year.",
+  "Follow the river out of the west end of the lake and it takes you down to the open sea. Other fish down there, and whales, if you wait.",
+  "The mountains in the east are the end of the world, near enough. Nobody has ever got over them.",
   "They say there are castles over the hills, and towns ten times this size. All I've seen is Lakeside.",
   "Pike as long as your arm in the deep water off the jetty. You'll want a better rod than that one.",
   "The watchman sees the whole lake from the top of his tower. He doesn't mind if you climb up.",

@@ -700,7 +700,7 @@ export class Boat {
     // it may always move off a shoal, never further onto one; the pier, the quay and other boats stop it
     const stopped = () => { const h = this.shoal(); return (h > lim && h > h0 + 1e-4) || this.blocked(w) > n0 || !!this.touches(others, was.x, was.z); };
     if (stopped()) this.fendOff(was, stopped, dt);
-    const half = this.scene.half + OPEN_SEA; // the open sea runs on past the edge of the world
+    const half = (this.scene.reach ?? this.scene.half) + OPEN_SEA; // the open sea runs on past the edge of the world
     this.x = Math.max(-half, Math.min(half, this.x)); this.z = Math.max(-half, Math.min(half, this.z));
     this.wave(dt, t, heel);
     if (Math.abs(this.speed) > 0.02 || this.contact > 0 || this.yaw !== was.yaw) this.stirred = true;

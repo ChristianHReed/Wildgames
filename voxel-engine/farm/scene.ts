@@ -19,6 +19,8 @@ export type Scene = {
   name: string;
   /** ground runs -half..half in x and z (2·half is a whole number of 4 m chunks) */
   readonly half: number;
+  /** how far the ground really goes on, when `half` is only the part the game looks after (a land that is streamed) */
+  readonly reach?: number;
   /**
    * The part of the ground that is built (whole 4 m chunks, in the scene's own coordinates; all of it if not given):
    * one section of an island too big to hold in memory at once. The land outside it is not walkable; the island's

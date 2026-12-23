@@ -14,7 +14,7 @@
  */
 import { Tris } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
-import { bite, catchModel, landed, seaDepth, RODS, type Rod, type Species } from "./catches";
+import { bite, catchModel, landed, seaDepth, RODS, type Rod, type Species, type Water } from "./catches";
 import { mood, wait, type Sea } from "./running";
 import { bobber, ring, K } from "./models";
 import { buzz } from "./haptics";
@@ -73,8 +73,6 @@ const seg = (rod: Rod, k: number) => model(`rod-${rod.id}-${k}`, (t) => {
   }
 });
 
-/** water that is the only place to fish: whether (x, z) is in it, and what to say when casting elsewhere */
-export type FishingWater = { has(x: number, z: number): boolean; elsewhere: string };
 
 export class Fishing {
   state: "idle" | "cast" | "wait" | "bite" | "reel" | "land" = "idle";
@@ -95,8 +93,8 @@ export class Fishing {
   private landT = 0;
   /** where a landed fish is shown: in front of the eye */
   private show: V3 = [0, 0, 0];
-  /** `only`: the one water with fish in it (layout.ts), if not all of it has */
-  constructor(private scene: Scene, private ui: FishingUI, private only?: FishingWater) {}
+  /** `water`: which kind of water a place is, in a land with a sea and fresh water both (layout.ts) */
+  constructor(private scene: Scene, private ui: FishingUI, private water?: (x: number, z: number) => Water) {}
 
   get busy() { return this.state !== "idle"; }
   /** seconds in the present state (the player character's casting arm follows it) */
@@ -104,10 +102,10 @@ export class Fishing {
 
   /** somewhere to cast to, along the look, from the eye: open water at least `deep` deep, from 4 m out to the rod's reach */
   aim(eye: number[], dir: number[], deep = 0.35): V3 | null {
-    const l = Math.hypot(dir[0]!, dir[2]!) || 1, dx = dir[0]! / l, dz = dir[2]! / l, wy = this.scene.waterY, R = this.rod.reach;
+    const l = Math.hypot(dir[0]!, dir[2]!) || 1, dx = dir[0]! / l, dz = dir[2]! / l, wy = this.scene.waterY, R = this.rod.reach, edge = (this.scene.reach ?? this.scene.half) + OPEN_SEA;
     for (const d of [0.8 * R, 0.92 * R, 0.68 * R, R, 0.55 * R, 0.45 * R, 4]) {
       const x = eye[0]! + dx * d, z = eye[2]! + dz * d;
-      if (seaDepth(this.scene, x, z) > deep && Math.abs(x) < this.scene.half + OPEN_SEA && Math.abs(z) < this.scene.half + OPEN_SEA) return [x, wy, z];
+      if (seaDepth(this.scene, x, z) > deep && Math.abs(x) < edge && Math.abs(z) < edge) return [x, wy, z];
     }
     return null;
   }
@@ -115,7 +113,6 @@ export class Fishing {
   /** cast toward `to`; the bobber leaves from the rod tip (or above the eye, if the rod was not in hand yet) */
   cast(to: V3, eye: number[]) {
     if (this.busy) return;
-    if (this.only && !this.only.has(to[0], to[2])) { this.ui.say(this.only.elsewhere, 2.4); return; }
     const near = Math.hypot(this.tip[0] - eye[0]!, this.tip[1] - eye[1]!, this.tip[2] - eye[2]!) < 3;
     this.state = "cast"; this.t = 0; this.target = to; this.from = near ? [...this.tip] as V3 : [eye[0]!, eye[1]! + 0.6, eye[2]!];
     this.fishOn = null; this.progress = 0; this.misses = 0; this.tension = 0;
@@ -159,7 +156,7 @@ export class Fishing {
       if (this.t > this.biteAt) { // the bite
         this.state = "bite"; this.t = 0; this.jerk = 1; this.tension = 1;
         const sea = this.ui.sea?.();
-        this.fishOn = bite(seaDepth(this.scene, this.target[0], this.target[2]), this.rod, Math.random, sea && ((s) => mood(s, sea)));
+        this.fishOn = bite(seaDepth(this.scene, this.target[0], this.target[2]), this.rod, Math.random, sea && ((s) => mood(s, sea)), this.water?.(this.target[0], this.target[2]));
         this.rings.push({ x: this.target[0], z: this.target[2], t: 0, big: true });
         buzz([70, 50, 110]); this.ui.tug(true); sfx("bite");
         this.ui.circle({ where: "hook", secs: 1.25 + this.rod.ease, done: (g) => this.hooked(g) });

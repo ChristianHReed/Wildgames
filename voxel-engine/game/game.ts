@@ -26,7 +26,7 @@ import { SECTIONS, options as wrightOptions, has as wrightHas, current as wright
 import { FORMS, type HullId, type Look } from "./hulls";
 import { SeaLife } from "./sealife";
 import { Fishing } from "./fishing";
-import { RODS, SPECIES, gradeOf, logCatch, readBook, rodTier, seaDepth } from "./catches";
+import { RODS, SPECIES, gradeOf, logCatch, readBook, rodTier, seaDepth, type Species } from "./catches";
 import { Garden, gardenBedTris } from "./garden";
 import { groundOf, within, wildName, type Place } from "./grounds";
 import { Kitchen, type Spot } from "./kitchen";
@@ -274,7 +274,7 @@ class CozyGame implements Game {
     this.boats = [new Boat(scene, { ...layout.beach, paint: hex("#c0452f"), rig: "oars", beached: scene.heightAt(layout.beach.x, layout.beach.z) > scene.waterY, id: "rowboat", seaworthy: 0, owned: true, crates: FLEET[0]!.crates, beasts: FLEET[0]!.beasts }), ...moorings.map((m) => new Boat(scene, m))];
     this.boat = this.boats[0]!;
     const hb = layout.harbour;
-    this.sea = new SeaLife(scene, hb ? [{ x: hb.x + 15, z: hb.z + 3 }, { x: hb.x, z: hb.z + 52 }] : layout.schools ?? [], setting.lake);
+    this.sea = new SeaLife(scene, hb ? [{ x: hb.x + 15, z: hb.z + 3 }, { x: hb.x, z: hb.z + 52 }] : layout.schools ?? [], layout.water);
     this.fishing = new Fishing(scene, {
       circle: (o) => this.hud.circle(o), cancelCircle: () => this.hud.cancelCircle(), say: (t, s) => this.hud.say(t, s), tug: (on) => this.hud.tug(on),
       caught: (s, cm, n) => {
@@ -290,7 +290,7 @@ class CozyGame implements Game {
       },
       fishNear: (x, z) => this.sea.fishNear(x, z),
       sea: () => this.seaNow,
-    }, layout.fishing);
+    }, layout.water);
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
     this.layers = [empty(), empty(), empty(true), empty(), empty(true), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty(), empty()];
     this.nightLife = new NightLife(scene, layout.isle ?? "porto", new URLSearchParams(location.search).get("glow") === "1" || !!layout.glow, setting.lake);
@@ -567,7 +567,7 @@ class CozyGame implements Game {
           }
         }
         const pos = s.pos;
-        if (pageStart && pos && typeof pos.x === "number" && (pos.isle ?? "home") === (this.layout.isle ?? "home") && Math.abs(pos.x) < this.scene.half + 60 && Math.abs(pos.z) < this.scene.half + 60) {
+        if (pageStart && pos && typeof pos.x === "number" && (pos.isle ?? "home") === (this.layout.isle ?? "home") && Math.max(Math.abs(pos.x), Math.abs(pos.z)) < (this.scene.reach ?? this.scene.half) + 60) {
           const p = this.who, was = { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
           p.x = pos.x; p.y = pos.y; p.z = pos.z; p.yaw = pos.yaw ?? p.yaw; p.vy = 0;
           p.extra = this.decks; this.decks.onto(p);
@@ -1215,9 +1215,11 @@ class CozyGame implements Game {
   }
   /** the season, the hour and the weather, for what bites (game/running.ts) */
   private get seaNow(): Sea { return { season: seasonAt(this.wx.day, this.wx.hour), hour: this.wx.hour, weather: this.wx.id }; }
+  /** the water nearest you, in a land with a sea and fresh water both */
+  private get waterHere() { return this.layout.water && this.sea.waterNear(this.who.x, this.who.z); }
   /** the kinds running now, by name; one you haven't caught yet stays a riddle */
   private runText() {
-    const book = readBook(), l = running(this.seaNow, this.rod).map((s) => (book[s.name] ? `${s.icon} ${s.name}` : "❔ something new"));
+    const book = readBook(), l = running(this.seaNow, this.rod, 3, this.waterHere).map((s) => (book[s.name] ? `${s.icon} ${s.name}` : "❔ something new"));
     return [...new Set(l)].join(" · ") || "Nothing much: try at dawn or dusk";
   }
   /** where fish are running round this island, for the chart (sea coordinates): a deckhand sees the shoals, a master fisher the tuna too */
@@ -3130,11 +3132,12 @@ class CozyGame implements Game {
   /** every creature in these waters: the ones you've caught with your biggest, the rest still to find (and the rod they want) */
   private bookPanel() {
     const book = readBook(), got = SPECIES.filter((s) => book[s.name]).length, run = new Set(running(this.seaNow, this.rod, 99));
+    const home = (s: Species) => (s.water === "sea" ? "🌊 Sea · " : s.water ? "🏞️ Lakes and rivers · " : "");
     const rows = SPECIES.map((s) => {
       const e = book[s.name], need = RODS[s.rod]!;
-      if (e) return { icon: s.icon, name: s.name, sub: `${run.has(s) ? "🔥 Running now · " : ""}${s.note} · ${whenRuns(s)} · best ${e.best} cm · caught ${e.n}`, btn: "", ok: false, go: () => {} };
+      if (e) return { icon: s.icon, name: s.name, sub: `${home(s)}${run.has(s) ? "🔥 Running now · " : ""}${s.note} · ${whenRuns(s)} · best ${e.best} cm · caught ${e.n}`, btn: "", ok: false, go: () => {} };
       const where = s.shallow !== undefined ? "the shallows" : s.deep >= 6 ? `water over ${Math.round(s.deep)} m deep, out past the shelf` : `water over ${s.deep} m deep`;
-      return { icon: "❔", name: run.has(s) ? "Not caught yet · 🔥 running now" : "Not caught yet", sub: `${s.rod > this.rod ? `Needs the ${need.name.toLowerCase()} · ` : ""}lives in ${where} · ${whenRuns(s)}`, btn: "", ok: false, go: () => {} };
+      return { icon: "❔", name: run.has(s) ? "Not caught yet · 🔥 running now" : "Not caught yet", sub: `${home(s)}${s.rod > this.rod ? `Needs the ${need.name.toLowerCase()} · ` : ""}lives in ${where} · ${whenRuns(s)}`, btn: "", ok: false, go: () => {} };
     });
     rows.unshift({ icon: "🌊", name: pace(this.seaNow), sub: `Running now: ${this.runText()}. Big fish fill more of your bag, a prize one most of all`, btn: "", ok: false, go: () => {} });
     rows.unshift({ icon: RODS[this.rod]!.icon, name: `Your rod: ${RODS[this.rod]!.name}`, sub: `${RODS[this.rod]!.blurb} · casts ${RODS[this.rod]!.reach} m`, btn: "", ok: false, go: () => {} });

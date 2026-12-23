@@ -59,7 +59,7 @@ export const rodTier = (id: string | undefined) => Math.max(0, RODS.findIndex((r
 
 /** water depth (m) at (x, z): the island's sea bed in the world, past its edge the shelf the viewer draws (scene.sea.deep / shelf) */
 export function seaDepth(scene: Scene, x: number, z: number) {
-  const wy = scene.waterY, H = scene.half, out = Math.max(Math.abs(x), Math.abs(z)) - H;
+  const wy = scene.waterY, H = scene.reach ?? scene.half, out = Math.max(Math.abs(x), Math.abs(z)) - H;
   if (out <= 0 || !scene.sea) return wy - scene.heightAt(x, z);
   const fy = scene.sea.floorY, deep = wy - (scene.sea.deep ?? 40), shelf = scene.sea.shelf ?? 160;
   const e = Math.min(1, out / shelf), bed = fy + (deep - fy) * e * e * (3 - 2 * e);
@@ -69,6 +69,7 @@ export function seaDepth(scene: Scene, x: number, z: number) {
 // ───────────────────────── the creatures ─────────────────────────
 
 export type Shape = "fish" | "tall" | "long" | "tuna" | "sword" | "crab" | "lobster" | "octopus" | "squid" | "ray" | "eel";
+export type Water = "sea" | "fresh";
 export type Species = {
   name: string; icon: string;
   /** what goes in the bag, and how many (a big fish fills more than one) */
@@ -86,6 +87,8 @@ export type Species = {
   rgb: RGB; belly: RGB; mark?: RGB;
   /** a line for the catch book */
   note: string;
+  /** which water it lives in, where a land has both (layout.ts `water`) */
+  water?: Water;
 };
 const c = hex;
 export const SPECIES: Species[] = [
@@ -114,10 +117,11 @@ export const SPECIES: Species[] = [
 ];
 
 /** a catch for water this deep with this rod (r: a random source, for tests; `mood`: how readily each kind bites now, running.ts) */
-export function bite(depth: number, rod = RODS[0]!, r = Math.random, mood: (s: Species) => number = () => 1) {
+export function bite(depth: number, rod = RODS[0]!, r = Math.random, mood: (s: Species) => number = () => 1, water?: Water) {
   const tier = RODS.indexOf(rod), here = Math.max(0.5, depth);
-  const ok = SPECIES.filter((s) => s.rod <= tier && s.deep <= depth + 0.2 && s.deep <= rod.line && (s.shallow === undefined || depth <= s.shallow));
-  const list = ok.length ? ok : [SPECIES[0]!];
+  const lives = water ? SPECIES.filter((s) => s.water === water) : SPECIES;
+  const ok = lives.filter((s) => s.rod <= tier && s.deep <= depth + 0.2 && s.deep <= rod.line && (s.shallow === undefined || depth <= s.shallow));
+  const list = ok.length ? ok : [lives[0]!];
   // the ones that live at about this depth bite most; rare ones turn up more with a better rod
   const wt = list.map((s) => {
     const w = s.w ?? 1, rare = w < 1 ? Math.min(1, w * (1 + (rod.luck - 1) * 0.35)) : w;

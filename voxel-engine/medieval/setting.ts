@@ -20,7 +20,7 @@ const WORDS: [RegExp, string][] = [
   [/\b[Ff]erryman\b/g, "carter"], [/\bthe sea\b/g, "the lake"],
   [/\bJars? of sardines\b/g, "Potted fish"], [/\bjars? of sardines\b/g, "potted fish"], [/\bsardines\b/g, "potted fish"],
   [/\bPizza\b/g, "Tomato flatbread"], [/\bpizza\b/g, "tomato flatbread"], [/\bPassata\b/g, "Tomato relish"], [/\bpassata\b/g, "tomato relish"],
-  [/\bBoiled crab\b/g, "Boiled crayfish"], [/\bcrabs?\b/g, "crayfish"], [/\bCrabs?\b/g, "Crayfish"], [/🦀/g, "🦞"],
+  [/\bBoiled crab\b/g, "Boiled crayfish"], [/(?<![Ss]hore )\bcrabs?\b/g, "crayfish"], [/\bCrabs?\b/g, "Crayfish"], [/🦀/g, "🦞"],
   [/\bFair winds!/g, "Safe roads!"], [/\bfull hold\b/g, "full cart"], [/\bthe gulls\b/g, "the jackdaws"],
 ];
 
