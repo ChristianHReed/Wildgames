@@ -73,6 +73,9 @@ const seg = (rod: Rod, k: number) => model(`rod-${rod.id}-${k}`, (t) => {
   }
 });
 
+/** water that is the only place to fish: whether (x, z) is in it, and what to say when casting elsewhere */
+export type FishingWater = { has(x: number, z: number): boolean; elsewhere: string };
+
 export class Fishing {
   state: "idle" | "cast" | "wait" | "bite" | "reel" | "land" = "idle";
   /** seconds in this state */
@@ -92,7 +95,8 @@ export class Fishing {
   private landT = 0;
   /** where a landed fish is shown: in front of the eye */
   private show: V3 = [0, 0, 0];
-  constructor(private scene: Scene, private ui: FishingUI) {}
+  /** `only`: the one water with fish in it (layout.ts), if not all of it has */
+  constructor(private scene: Scene, private ui: FishingUI, private only?: FishingWater) {}
 
   get busy() { return this.state !== "idle"; }
   /** seconds in the present state (the player character's casting arm follows it) */
@@ -111,6 +115,7 @@ export class Fishing {
   /** cast toward `to`; the bobber leaves from the rod tip (or above the eye, if the rod was not in hand yet) */
   cast(to: V3, eye: number[]) {
     if (this.busy) return;
+    if (this.only && !this.only.has(to[0], to[2])) { this.ui.say(this.only.elsewhere, 2.4); return; }
     const near = Math.hypot(this.tip[0] - eye[0]!, this.tip[1] - eye[1]!, this.tip[2] - eye[2]!) < 3;
     this.state = "cast"; this.t = 0; this.target = to; this.from = near ? [...this.tip] as V3 : [eye[0]!, eye[1]! + 0.6, eye[2]!];
     this.fishOn = null; this.progress = 0; this.misses = 0; this.tension = 0;

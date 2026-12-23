@@ -5,19 +5,21 @@
  * (made with `fromCells`), meshed with `faces`. Breaking and placing are the same operation on that grid:
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
-import { voxelize, fromCells, carve, faces, encode, Out, Debris, shapeAt, shapeCodes, shapeFaces, smoothGround, smoothWeights, cornerOf, CUBE_CODE, LEVELS, type Model, type Placement, type ShapeRules } from "../voxelcore";
+import { voxelize, fromCells, carve, faces, encode, decode, Out, Debris, shapeAt, shapeCodes, shapeFaces, smoothGround, smoothWeights, cornerOf, CUBE_CODE, LEVELS, type Model, type Placement, type ShapeRules } from "../voxelcore";
 import { STEPS, farmScene, type Kind, type Part } from "./farm-scene";
 import type { Scene } from "./scene";
 import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 import { Field } from "./stalks";
-import { coarseMesh, meanArea, stalkLines, SWAYS } from "./lod";
+import { coarseMesh, sheet, meanArea, stalkLines, SWAYS } from "./lod";
 import { leafTris, SWING_S, type Door, type DoorSpec, type Light, type Seat } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
 const cropLines = new WeakMap<Part, Float32Array>();
 
 export const FLOORS = [0.1, 0.2, 0.4];
 export const CHUNK = 4;
+const NEAR = 64; // (a streamed world) loaded chunks are found in a wrapping table this many across
+const DIG = 2; // (a streamed world) metres of ground kept under a chunk's lowest top
 const HEAD = 3; // empty cells kept above the tallest thing in a chunk
 const HERE: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
 /** the scene the next World is built from (see scene.ts); the farm unless another is picked */
@@ -46,6 +48,11 @@ export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; vox: Fl
   /** each column's natural ground height in cells (the scene's, before any edit): only cubes below it are shaped
    * into slopes, so placed blocks stay square */
   top0: Uint16Array;
+  /** the world cell row its cells start at (0, but in a streamed world (Scene.stream) a little under its own ground:
+   * whatever is lower is solid ground that is never looked at, so a mountain costs no more than a meadow) */
+  J0: number;
+  /** `vox` is behind its cells: meshed when it is next drawn at full detail (a streamed world's far chunks never are) */
+  stale?: boolean;
   /** smooth things whose cells are not in `occ` yet (see World.ensure) */
   pending: Obj[] | null };
 /**
@@ -88,6 +95,8 @@ export type Region = [number, number, number, number, number, number];
 export type Hit = { cell: [number, number, number]; prev: [number, number, number]; axis: number; sign: number;
   /** how far along the ray it entered the cell (raycast) */
   t?: number };
+/** one tile of a streamed world: what stands in it (made ready before any chunk it may reach is built) and how far it is built */
+type Tile = { tx: number; tz: number; objs: Obj[]; things: Map<number, Thing[]>; fits: [Part, Placement][]; next: number; done: boolean; chunks: Chunk[]; doors: Door[]; lights: Light[]; seats: Seat[] };
 type Edit = { op: "place" | "break" | "cut"; box: number[]; rgb?: [number, number, number]; cuts?: Cuts; arc?: [number, number, number]; reach?: number; slab?: number[] };
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -153,28 +162,33 @@ export class World {
     const key = I * 65536 + K, hit = this.tops.get(key);
     if (hit !== undefined) return hit;
     const ch = this.chunkAt(I, K);
-    const t = ch ? this.topOf(ch, I - ch.ci * this.CN, K - ch.ck * this.CN) : NaN;
+    const t = ch ? this.topOf(ch, I - ch.ci * this.CN, K - ch.ck * this.CN) : this.scene.stream ? this.bareTop(I, K) : NaN;
     this.tops.set(key, t);
     return t;
   }
   private topOf(ch: Chunk, x: number, z: number) {
-    const CN = this.CN, t0 = ch.top0[z * CN + x]!;
-    for (let J = Math.min(t0, ch.m.ny) - 1; J >= t0 - 12 && J >= 0; J--) if (ch.occ[(J * CN + z) * CN + x] === 1) return J + 1;
-    return Math.max(0, t0 - 12);
+    const CN = this.CN, t0 = ch.top0[z * CN + x]! - ch.J0;
+    for (let J = Math.min(t0, ch.m.ny) - 1; J >= t0 - 12 && J >= 0; J--) if (ch.occ[(J * CN + z) * CN + x] === 1) return J + 1 + ch.J0;
+    return Math.max(0, t0 - 12) + ch.J0;
   }
+  /** the ground's top in a column that no chunk is loaded for: the scene's own height, which is what its chunk will have */
+  private bareTop(I: number, K: number) { return Math.max(1, Math.round((heightAt(W0[0] + (I + 0.5) * this.u, W0[2] + (K + 0.5) * this.u) - W0[1]) / this.u)); }
   /** is (I, J, K) the top of its column's first ground (not dug down), so its top may be smoothed up into a step? */
   private atFirstTop(I: number, J: number, K: number) {
     const ch = this.chunkAt(I, K);
-    return !!ch && ch.top0[(K - ch.ck * this.CN) * this.CN + (I - ch.ci * this.CN)] === J + 1;
+    if (!ch) return !!this.scene.stream && this.bareTop(I, K) === J + 1;
+    return ch.top0[(K - ch.ck * this.CN) * this.CN + (I - ch.ci * this.CN)] === J + 1;
   }
   /** which cubes of the world grid are shaped (voxelcore shapeAt), in world cells */
   readonly shapeRules: ShapeRules = {
     solid: (I, J, K) => { if (J < 0) return true; const o = this.groundAt(I, J, K); return o === 1 || o === 2; },
     can: (I, J, K) => {
       const ch = this.chunkAt(I, K);
-      if (!ch || J >= ch.m.ny) return false;
+      if (!ch) return !!this.scene.stream && J < this.bareTop(I, K);
+      const j = J - ch.J0;
+      if (j >= ch.m.ny) return false;
       const x = I - ch.ci * this.CN, z = K - ch.ck * this.CN;
-      return J < ch.top0[z * this.CN + x]! && ch.occ[(J * this.CN + z) * this.CN + x] === 1;
+      return J < ch.top0[z * this.CN + x]! && (j < 0 || ch.occ[(j * this.CN + z) * this.CN + x] === 1);
     },
     ...(this.smooth ? { reach: this.reach, ground: (I: number, K: number) => this.groundTop(I, K), fill: (I: number, J: number, K: number) => this.atFirstTop(I, J, K) } : {}),
   };
@@ -195,7 +209,7 @@ export class World {
   /** what stands on ground that can be reshaped, and moves with it */
   private stands: Stand[] = [];
 
-  constructor(readonly u = 0.1, kinds: Kind[] = SCENE.kinds(), edits: Edit[] = []) {
+  constructor(readonly u = 0.1, kinds: Kind[] = SCENE.stream ? [] : SCENE.kinds(), edits: Edit[] = []) {
     SCENE.begin?.();
     const t0 = now(), S = SCENE, HALF = S.half, YMIN = S.ymin, YMAX = S.ymax, WATER_Y = S.waterY, groundColor = S.groundColor;
     const V = S.window ?? { x0: -HALF, z0: -HALF, x1: HALF, z1: HALF }; // (a section of a big island builds only its own part of it)
@@ -207,100 +221,43 @@ export class World {
     // 1. every copy of every kind, to be voxelized straight into world-aligned cells. A smooth thing's cells (to
     //    walk into and aim at) are only made when something first needs that chunk's cells (see `ensure`), so a
     //    big farm doesn't voxelize every far tree before it starts
-    const objs: Obj[] = [], shells = new Map<Part, Shell>();
-    // copies that land the same way on the grid (same turn and scale, same offset within a cell) voxelize the
-    // same: a field of reused crop patches is voxelized once a patch, not once a copy
-    const same = new Map<Part, Map<string, Model>>();
-    const stood = new Map<Placement, Stand>();
-    if (S.standAt) for (const kind of kinds) for (const from of kind.at) {
-      const s: Stand = { kind: kind.name, parts: kind.parts, from, at: S.standAt(kind.name, from), things: [], drawn: [], fits: { lights: [], seats: [] } };
-      stood.set(from, s); this.stands.push(s);
-    }
-    for (const kind of kinds) for (const part of kind.parts) for (const from of kind.at) {
-      if ((part.maxFloor ?? Infinity) < u - 1e-9) continue;
-      const stand = stood.get(from), at = stand?.at ?? from, gone = !!stand && !stand.at;
-      const tris = transform(part.tris, at), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
-      const f = Math.max(1, Math.round((part.detail ?? 0) / u)), du = f * u; // coarser parts use whole blocks of world cells
-      const cell = lo.map((v, k) => Math.floor((v - W0[k]!) / u + 1e-6));
-      const origin = cell.map((c, k) => W0[k]! + c * u) as [number, number, number];
-      const dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / du) + 1) as [number, number, number];
-      if (part.smooth && !part.cellsOnly) {
-        let sh = shells.get(part);
-        if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); shells.set(part, sh); }
-        const brk = new Breakable(sh);
-        this.things.push({ brk, at, lo, hi, mesh: null, home: null, kind: kind.name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21,
-          bob: /^boat/.test(kind.name) && Math.abs(at.y - S.waterY) < 0.05, ...(gone ? { gone } : {}) });
-        stand?.things.push(this.things[this.things.length - 1]!); stand?.drawn.push(part);
+    const objs: Obj[] = [];
+    if (S.stream) this.at0 = Math.round(S.stream.tile / CHUNK);
+    else {
+      const stood = new Map<Placement, Stand>();
+      if (S.standAt) for (const kind of kinds) for (const from of kind.at) {
+        const s: Stand = { kind: kind.name, parts: kind.parts, from, at: S.standAt(kind.name, from), things: [], drawn: [], fits: { lights: [], seats: [] } };
+        stood.set(from, s); this.stands.push(s);
       }
-      if (gone) continue;
-      if (part.fit) this.fit(part, at, stand?.fits);
-      if (part.shellOnly) continue;
-      const key = `${at.yaw.toFixed(5)}|${(at.scale ?? 1).toFixed(5)}|${lo.map((v, k) => (v - origin[k]!).toFixed(4)).join("|")}|${dims.join(",")}`;
-      let byPart = same.get(part);
-      if (!byPart) { byPart = new Map(); same.set(part, byPart); }
-      const make = () => {
-        let m = byPart!.get(key);
-        if (!m) { m = voxelize(transform(part.tris, at), du, { origin, dims, solid: part.solid, steps: STEPS }); byPart!.set(key, m); }
-        return m;
-      };
-      objs.push({ m: part.smooth ? null : make(), make, dims, left: 0, f, soft: !!part.soft, smooth: !!part.smooth, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
+      for (const kind of kinds) for (const part of kind.parts) for (const from of kind.at) {
+        const stand = stood.get(from);
+        this.put(kind.name, part, stand?.at ?? from, objs, this.things, (p, a) => this.fit(p, a, stand?.fits), stand);
+      }
     }
 
     // (a shell works out its inside on its first hit, not here: most things are never hit)
 
     // 2. each chunk: ground columns, then every object that reaches into it, merged into boxes
-    const inChunk: Obj[][] = Array.from({ length: nc * ncz }, () => []);
-    for (const o of objs) {
-      const a0 = Math.max(0, Math.floor(o.I0 / CN)), a1 = Math.min(nc - 1, Math.floor((o.I0 + o.dims[0] * o.f - 1) / CN));
-      const b0 = Math.max(0, Math.floor(o.K0 / CN)), b1 = Math.min(ncz - 1, Math.floor((o.K0 + o.dims[2] * o.f - 1) / CN));
-      for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { inChunk[b * nc + a]!.push(o); o.left++; }
-    }
-    for (let ck = 0; ck < ncz; ck++) for (let ci = 0; ci < nc; ci++) {
-      const cI = ci * CN, cK = ck * CN, mine = inChunk[ck * nc + ci]!;
-      const tops = new Int32Array(CN * CN), topKey = new Int32Array(CN * CN), innerKey = new Int32Array(CN * CN);
-      const bands: (number[] | null)[] = new Array(CN * CN).fill(null);
-      let top = 0;
-      for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
-        const x = W0[0] + (cI + i + 0.5) * u, z = W0[2] + (cK + k + 0.5) * u, t = Math.max(1, Math.round((heightAt(x, z) - YMIN) / u));
-        const c = groundColor(x, z);
-        tops[k * CN + i] = t; topKey[k * CN + i] = encode(c[0], c[1], c[2], STEPS);
-        if (S.innerOf) bands[k * CN + i] = bandKeys(S.innerOf(x, z));
-        else innerKey[k * CN + i] = encode(c[0] * 0.82, c[1] * 0.82, c[2] * 0.82, STEPS);
-        top = Math.max(top, t);
+    if (S.stream) this.stream(S.spawn.x, S.spawn.z, Infinity, 1); // (the tiles round the start; the rest come in as you play)
+    else {
+      const inChunk: Obj[][] = Array.from({ length: nc * ncz }, () => []);
+      for (const o of objs) {
+        const a0 = Math.max(0, Math.floor(o.I0 / CN)), a1 = Math.min(nc - 1, Math.floor((o.I0 + o.dims[0] * o.f - 1) / CN));
+        const b0 = Math.max(0, Math.floor(o.K0 / CN)), b1 = Math.min(ncz - 1, Math.floor((o.K0 + o.dims[2] * o.f - 1) / CN));
+        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { inChunk[b * nc + a]!.push(o); o.left++; }
       }
-      const now = mine.filter((o) => !o.smooth), later = mine.filter((o) => o.smooth);
-      for (const o of now) top = Math.max(top, o.J0 + o.dims[1] * o.f);
-      const ny = Math.min(NY, top + HEAD), col = new Int32Array(CN * ny * CN), occ = new Uint8Array(CN * ny * CN);
-      for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
-        const t = tops[k * CN + i]!;
-        const bk = bands[k * CN + i];
-        for (let j = 0; j < t; j++) {
-          const c = (j * CN + k) * CN + i;
-          col[c] = j === t - 1 ? topKey[k * CN + i]! : bk ? bk[((Math.floor((YMIN + (j + 0.5) * u) / 0.6) % bk.length) + bk.length) % bk.length]! : innerKey[k * CN + i]!;
-          occ[c] = 1;
-        }
-      }
-      for (const o of now) for (const b of o.m!.boxes) {
-        const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
-        const y0 = Math.max(b.y0 * f + o.J0, 0), y1 = Math.min(b.y1 * f + o.J0, ny);
-        for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const c = (y * CN + z) * CN + x; col[c] = b.c; occ[c] = o.soft ? 2 : 1; }
-      }
-      const m = fromCells(col, u, [W0[0] + ci * CHUNK, YMIN, W0[2] + ck * CHUNK], [CN, ny, CN], { surface: false });
-      const ch: Chunk = { ci, ck, m, occ, top0: Uint16Array.from(tops), vox: new Float32Array(0), things: [], box: [m.ox, m.oy, m.oz, m.ox + m.nx * u, m.oy + m.ny * u, m.oz + m.nz * u], pending: later.length ? later : null };
-      this.chunks.push(ch);
-    }
-    for (const ch of this.chunks) this.voxMesh(ch); // once every chunk exists, so seams can look at their neighbours
+      for (let ck = 0; ck < ncz; ck++) for (let ci = 0; ci < nc; ci++) this.chunks.push(this.makeChunk(ci, ck, inChunk[ck * nc + ci]!));
+      for (const ch of this.chunks) this.voxMesh(ch); // once every chunk exists, so seams can look at their neighbours
 
-    // each smooth thing lives in the chunk under its origin and is drawn with it
-    for (const t of this.things) {
-      const [I, , K] = this.cell(t.at.x, 0, t.at.z), ch = this.chunkAt(Math.max(0, Math.min(nc * CN - 1, I)), Math.max(0, Math.min(ncz * CN - 1, K)))!;
-      t.home = ch; ch.things.push(t);
-      for (let k = 0; k < 3; k++) { ch.box[k] = Math.min(ch.box[k]!, t.lo[k]!); ch.box[k + 3] = Math.max(ch.box[k + 3]!, t.hi[k]!); }
-    }
-    for (const ch of this.chunks) this.compose(ch);
+      // each smooth thing lives in the chunk under its origin and is drawn with it
+      for (const t of this.things) {
+        const [I, , K] = this.cell(t.at.x, 0, t.at.z), ch = this.chunkAt(Math.max(0, Math.min(nc * CN - 1, I)), Math.max(0, Math.min(ncz * CN - 1, K)))!;
+        this.settle(ch, t);
+      }
+      for (const ch of this.chunks) this.compose(ch);
 
-    for (const d of this.doors) this.shut(d);
+      for (const d of this.doors) this.shut(d);
+    }
 
     // 3. water: every column whose ground is below the water line is filled up to it (the pond)
     this.water = new Water({ N: Math.max(nc, ncz) * CN, NY, u, x0: W0[0], y0: YMIN, z0: W0[2], occAt: (I, J, K) => (I >= nc * CN || K >= ncz * CN ? 1 : this.occAt(I, J, K)) });
@@ -341,19 +298,234 @@ export class World {
 
     // 5. coarse occupancy for ambient occlusion
     this.aoF = Math.max(1, Math.round((S.aoCell ?? 0.2) / u)); this.aoU = this.aoF * u;
-    this.aoDims = [Math.ceil((nc * CN) / this.aoF), Math.ceil(NY / this.aoF), Math.ceil((ncz * CN) / this.aoF)];
+    // (a streamed world's covers the loaded tiles only, and wraps: cell (x, y, z) is at x mod ax, y mod ay, z mod az)
+    const wide = S.stream ? (2 * S.stream.ring + 2) * this.at0 : nc, deep = S.stream ? wide : ncz;
+    this.aoDims = [Math.ceil((wide * CN) / this.aoF), S.stream ? 96 : Math.ceil(NY / this.aoF), Math.ceil((deep * CN) / this.aoF)];
     const [ax, , az] = this.aoDims, f = this.aoF;
     this.ao = new Uint8Array(ax * this.aoDims[1] * az);
-    for (const ch of this.chunks) for (let y = 0; y < ch.m.ny; y++) for (let z = 0; z < CN; z++) {
+    if (S.stream) for (const ch of this.chunks) this.aoChunk(ch);
+    else for (const ch of this.chunks) for (let y = 0; y < ch.m.ny; y++) for (let z = 0; z < CN; z++) {
       const row = (y * CN + z) * CN, ay = (y / f) | 0, azi = ((ch.ck * CN + z) / f) | 0;
       for (let x = 0; x < CN; x++) if (ch.occ[row + x]) this.ao[(ay * az + azi) * ax + (((ch.ci * CN + x) / f) | 0)] = 255;
     }
     this.buildMs = now() - t0;
   }
 
+  private shells = new Map<Part, Shell>();
+  /** copies that land the same way on the grid (same turn and scale, same offset within a cell) voxelize the same:
+   * a field of reused crop patches is voxelized once a patch, not once a copy */
+  private same = new Map<Part, Map<string, Model>>();
+  /** one copy of a part: its cells to be (into `objs`), and if it is smooth the thing that is drawn (into `things`) */
+  private put(name: string, part: Part, at: Placement, objs: Obj[], things: Thing[], fit: (part: Part, at: Placement) => void, stand?: Stand) {
+    const u = this.u, S = this.scene;
+    if ((part.maxFloor ?? Infinity) < u - 1e-9) return;
+    const gone = !!stand && !stand.at; // (reshaped away, or put in the bag: listed, not there)
+    const tris = transform(part.tris, at), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
+    const f = Math.max(1, Math.round((part.detail ?? 0) / u)), du = f * u; // coarser parts use whole blocks of world cells
+    const cell = lo.map((v, k) => Math.floor((v - W0[k]!) / u + 1e-6));
+    const origin = cell.map((c, k) => W0[k]! + c * u) as [number, number, number];
+    const dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / du) + 1) as [number, number, number];
+    if (part.smooth && !part.cellsOnly) {
+      let sh = this.shells.get(part);
+      if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); this.shells.set(part, sh); }
+      const brk = new Breakable(sh);
+      things.push({ brk, at, lo, hi, mesh: null, home: null, kind: name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21,
+        bob: /^boat/.test(name) && Math.abs(at.y - S.waterY) < 0.05, ...(gone ? { gone } : {}) });
+      stand?.things.push(things[things.length - 1]!); stand?.drawn.push(part);
+    }
+    if (gone) return;
+    if (part.fit) fit(part, at);
+    if (part.shellOnly) return;
+    const key = `${at.yaw.toFixed(5)}|${(at.scale ?? 1).toFixed(5)}|${lo.map((v, k) => (v - origin[k]!).toFixed(4)).join("|")}|${dims.join(",")}`;
+    let byPart = this.same.get(part);
+    if (!byPart) { byPart = new Map(); this.same.set(part, byPart); }
+    const make = () => {
+      let m = byPart!.get(key);
+      if (!m) { m = voxelize(transform(part.tris, at), du, { origin, dims, solid: part.solid, steps: STEPS }); byPart!.set(key, m); }
+      return m;
+    };
+    objs.push({ m: part.smooth || S.stream ? null : make(), make, dims, left: 0, f, soft: !!part.soft, smooth: !!part.smooth, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
+  }
+
+  /** chunk (ci, ck): its ground columns and the objects that reach into it, merged into boxes (not meshed yet) */
+  private makeChunk(ci: number, ck: number, mine: Obj[]): Chunk {
+    const { CN, NY, u } = this, S = this.scene, YMIN = W0[1];
+    const cI = ci * CN, cK = ck * CN;
+    const tops = new Int32Array(CN * CN), topKey = new Int32Array(CN * CN), innerKey = new Int32Array(CN * CN);
+    const bands: (number[] | null)[] = new Array(CN * CN).fill(null);
+    let top = 0, low = Infinity;
+    for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
+      const x = W0[0] + (cI + i + 0.5) * u, z = W0[2] + (cK + k + 0.5) * u, t = Math.max(1, Math.round((heightAt(x, z) - YMIN) / u));
+      const c = S.groundColor(x, z);
+      tops[k * CN + i] = t; topKey[k * CN + i] = encode(c[0], c[1], c[2], STEPS);
+      if (S.innerOf) bands[k * CN + i] = bandKeys(S.innerOf(x, z));
+      else innerKey[k * CN + i] = encode(c[0] * 0.82, c[1] * 0.82, c[2] * 0.82, STEPS);
+      top = Math.max(top, t); low = Math.min(low, t);
+    }
+    let J0 = 0;
+    if (S.stream) {
+      // (the columns just outside count too: this chunk draws its sides down to them)
+      for (let k = 0; k < CN; k += 2) for (const [I, K] of [[cI - 1, cK + k], [cI + CN, cK + k], [cI + k, cK - 1], [cI + k, cK + CN]] as const) low = Math.min(low, this.bareTop(I, K));
+      J0 = Math.max(0, low - Math.round(DIG / u));
+    }
+    const now = mine.filter((o) => !o.smooth), later = mine.filter((o) => o.smooth);
+    for (const o of now) top = Math.max(top, o.J0 + o.dims[1] * o.f);
+    const ny = Math.min(NY, top + HEAD) - J0, col = new Int32Array(CN * ny * CN), occ = new Uint8Array(CN * ny * CN);
+    for (let k = 0; k < CN; k++) for (let i = 0; i < CN; i++) {
+      const t = tops[k * CN + i]! - J0;
+      const bk = bands[k * CN + i];
+      for (let j = 0; j < t; j++) {
+        const c = (j * CN + k) * CN + i;
+        col[c] = j === t - 1 ? topKey[k * CN + i]! : bk ? bk[((Math.floor((YMIN + (j + J0 + 0.5) * u) / 0.6) % bk.length) + bk.length) % bk.length]! : innerKey[k * CN + i]!;
+        occ[c] = 1;
+      }
+    }
+    for (const o of now) for (const b of (o.m ??= o.make()).boxes) {
+      const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
+      const y0 = Math.max(b.y0 * f + o.J0 - J0, 0), y1 = Math.min(b.y1 * f + o.J0 - J0, ny);
+      for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const c = (y * CN + z) * CN + x; col[c] = b.c; occ[c] = o.soft ? 2 : 1; }
+    }
+    const m = fromCells(col, u, [W0[0] + ci * CHUNK, YMIN + J0 * u, W0[2] + ck * CHUNK], [CN, ny, CN], { surface: false });
+    return { ci, ck, m, occ, top0: Uint16Array.from(tops), J0, vox: new Float32Array(0), things: [], box: [m.ox, m.oy, m.oz, m.ox + m.nx * u, m.oy + m.ny * u, m.oz + m.nz * u], pending: later.length ? later : null };
+  }
+  /** a smooth thing lives in the chunk under its origin and is drawn with it */
+  private settle(ch: Chunk, t: Thing) {
+    t.home = ch; ch.things.push(t);
+    for (let k = 0; k < 3; k++) { ch.box[k] = Math.min(ch.box[k]!, t.lo[k]!); ch.box[k + 3] = Math.max(ch.box[k + 3]!, t.hi[k]!); }
+  }
+
+  // ── a streamed world (Scene.stream): only the tiles round the player are there ──
+  /** chunks across a tile */
+  private at0 = 0;
+  private tiles = new Map<number, Tile>();
+  /** loaded chunks by place, wrapping (never two loaded ones in one spot: the loaded window is narrower than this) */
+  private near: (Chunk | null)[] = [];
+  /** chunks let go since the renderer last looked */
+  gone = new Set<Chunk>();
+  /** the tile the loaded window is centred on (it moves once the player is a few metres past its edge) */
+  mid: [number, number] | null = null;
+  private tileKey(tx: number, tz: number) { return tz * 65536 + tx; }
+  /** is this tile wholly loaded? */
+  tileLoaded(tx: number, tz: number) { return this.tiles.get(this.tileKey(tx, tz))?.done ?? false; }
+  tileChunks(tx: number, tz: number): readonly Chunk[] { return this.tiles.get(this.tileKey(tx, tz))?.chunks ?? []; }
+  /** what stands in a tile, made ready: listed, its cells not made yet */
+  private ready(tx: number, tz: number) {
+    const key = this.tileKey(tx, tz);
+    let t = this.tiles.get(key);
+    if (t) return t;
+    t = { tx, tz, objs: [], things: new Map(), fits: [], next: 0, done: false, chunks: [], doors: [], lights: [], seats: [] };
+    this.tiles.set(key, t);
+    const things: Thing[] = [];
+    for (const kind of this.scene.stream!.kindsAt(tx, tz)) for (const part of kind.parts) for (const at of kind.at) this.put(kind.name, part, at, t.objs, things, (p, a) => t!.fits.push([p, a]));
+    for (const th of things) {
+      const [I, , K] = this.cell(th.at.x, 0, th.at.z), k = Math.floor(K / this.CN) * this.nc + Math.floor(I / this.CN), l = t.things.get(k);
+      if (l) l.push(th); else t.things.set(k, [th]);
+    }
+    return t;
+  }
+  /**
+   * Load what is missing round (x, z) for about `ms`, the nearest tile first, and let go of what is far. Call every
+   * frame; true once everything within `ring` tiles is there. The ground of a chunk that is not loaded is the
+   * scene's own height, so nobody falls through the edge and chunks that come in later fit without a seam.
+   */
+  stream(x: number, z: number, ms: number, ring = this.scene.stream!.ring): boolean {
+    const t0 = now(), A = this.at0, size = A * CHUNK, nt = Math.floor(this.nc / A), ahead = 8;
+    const px = x - W0[0], pz = z - W0[2];
+    let m = this.mid;
+    if (!m || px < m[0] * size - ahead || px > (m[0] + 1) * size + ahead || pz < m[1] * size - ahead || pz > (m[1] + 1) * size + ahead) {
+      m = this.mid = [Math.max(0, Math.min(nt - 1, Math.floor(px / size))), Math.max(0, Math.min(nt - 1, Math.floor(pz / size)))];
+      const R = this.scene.stream!.ring;
+      for (const [k, t] of this.tiles) {
+        const d = Math.max(Math.abs(t.tx - m[0]), Math.abs(t.tz - m[1]));
+        if (d > R && t.chunks.length) this.drop(t);
+        if (d > R + 1) this.tiles.delete(k);
+      }
+    }
+    const want: { tx: number; tz: number; d: number }[] = [];
+    for (let tz = Math.max(0, m[1] - ring); tz <= Math.min(nt - 1, m[1] + ring); tz++) for (let tx = Math.max(0, m[0] - ring); tx <= Math.min(nt - 1, m[0] + ring); tx++) {
+      if (this.tiles.get(this.tileKey(tx, tz))?.done) continue;
+      want.push({ tx, tz, d: Math.hypot((tx + 0.5) * size - px, (tz + 0.5) * size - pz) });
+    }
+    if (!want.length) return true;
+    want.sort((a, b) => a.d - b.d);
+    if (!this.near.length) this.near = new Array(NEAR * NEAR).fill(null);
+    for (const w of want) {
+      // whatever stands in the tiles round it may reach into it
+      const by: Tile[] = [];
+      for (let b = Math.max(0, w.tz - 1); b <= Math.min(nt - 1, w.tz + 1); b++) for (let a = Math.max(0, w.tx - 1); a <= Math.min(nt - 1, w.tx + 1); a++) { by.push(this.ready(a, b)); if (now() - t0 > ms) return false; }
+      const t = this.ready(w.tx, w.tz);
+      while (t.next < A * A) {
+        const ci = w.tx * A + (t.next % A), ck = w.tz * A + Math.floor(t.next / A);
+        t.next++;
+        this.load(t, ci, ck, by);
+        if (now() - t0 > ms) { if (t.next >= A * A) this.finish(t); return false; }
+      }
+      this.finish(t);
+    }
+    return true;
+  }
+  private load(t: Tile, ci: number, ck: number, by: Tile[]) {
+    const { CN } = this, I0 = ci * CN, K0 = ck * CN, mine: Obj[] = [];
+    for (const b of by) for (const o of b.objs) if (o.I0 < I0 + CN && o.I0 + o.dims[0] * o.f > I0 && o.K0 < K0 + CN && o.K0 + o.dims[2] * o.f > K0) { mine.push(o); o.left++; }
+    const ch = this.makeChunk(ci, ck, mine);
+    ch.stale = true;
+    this.near[(ck % NEAR) * NEAR + (ci % NEAR)] = ch;
+    this.chunks.push(ch); t.chunks.push(ch);
+    for (const th of t.things.get(ck * this.nc + ci) ?? []) { this.things.push(th); this.settle(ch, th); }
+    this.compose(ch);
+    if (this.ao) this.aoChunk(ch);
+  }
+  /** every chunk of a tile is there: hang its doors and lamps, and shut the doors near it again (a leaf may reach into its cells) */
+  private finish(t: Tile) {
+    t.done = true;
+    const at = [this.doors.length, this.lights.length, this.seats.length];
+    for (const [p, a] of t.fits) this.fit(p, a);
+    t.doors = this.doors.slice(at[0]); t.lights = this.lights.slice(at[1]); t.seats = this.seats.slice(at[2]);
+    if (t.doors.length) this.doorsNew = true;
+    const s = this.at0 * CHUNK, x0 = W0[0] + t.tx * s - 2, z0 = W0[2] + t.tz * s - 2;
+    for (const d of this.doors) {
+      if (d.p[0]! < x0 || d.p[2]! < z0 || d.p[0]! > x0 + s + 4 || d.p[2]! > z0 + s + 4) continue;
+      for (const c of d.cells) if (c.ch.occ[c.i] === 3) c.ch.occ[c.i] = 0;
+      if (d.open) { d.cells = []; this.passage(d); } else this.shut(d);
+    }
+  }
+  private drop(t: Tile) {
+    const out = new Set(t.chunks), S = <T>(all: T[], own: T[]) => (own.length ? all.filter((d) => !own.includes(d)) : all);
+    this.chunks = this.chunks.filter((c) => !out.has(c));
+    this.things = this.things.filter((th) => !out.has(th.home!));
+    if (t.doors.length) this.doorsNew = true;
+    this.doors = S(this.doors, t.doors); this.lights = S(this.lights, t.lights); this.seats = S(this.seats, t.seats);
+    for (const c of t.chunks) {
+      const i = (c.ck % NEAR) * NEAR + (c.ci % NEAR);
+      if (this.near[i] === c) this.near[i] = null;
+      this.dirty.delete(c); this.gone.add(c);
+      this.aoChunk(c, true);
+      for (const th of c.things) { th.home = null; th.mesh = null; }
+      c.things = [];
+    }
+    t.chunks = []; t.next = 0; t.done = false; t.doors = []; t.lights = []; t.seats = [];
+  }
+  /** a streamed chunk's column of the AO grid, written afresh (or cleared, when it goes) */
+  private aoChunk(ch: Chunk, clear = false) {
+    if (!this.ao) return;
+    const { CN } = this, f = this.aoF, [ax, ay, az] = this.aoDims, n = CN / f, X = (ch.ci * n) % ax, Z = (ch.ck * n) % az, J0 = ch.J0;
+    for (let y = 0; y < ay; y++) for (let z = 0; z < n; z++) this.ao.fill(0, (y * az + Z + z) * ax + X, (y * az + Z + z) * ax + X + n);
+    if (!clear) for (let y = 0; y < ch.m.ny; y++) {
+      const row = (Math.floor((y + J0) / f) % ay) * az;
+      for (let z = 0; z < CN; z++) { const c = (y * CN + z) * CN, r = (row + Z + ((z / f) | 0)) * ax + X; for (let x = 0; x < CN; x++) if (ch.occ[c + x]) this.ao[r + ((x / f) | 0)] = 255; }
+    }
+    this.aoDirty.push([X, 0, Z, X + n, ay, Z + n]);
+  }
+
   /** recompute the AO cells over a region of world cells (after an edit) */
   private refreshAO(r: Region) {
     if (!this.ao) return; // (edits replayed while building come before the AO grid, which then sees them)
+    if (this.scene.stream) {
+      const { CN } = this;
+      for (let ck = Math.floor(r[2] / CN); ck <= Math.floor((r[5] - 1) / CN); ck++) for (let ci = Math.floor(r[0] / CN); ci <= Math.floor((r[3] - 1) / CN); ci++) { const ch = this.chunk(ci, ck); if (ch) this.aoChunk(ch); }
+      return;
+    }
     const f = this.aoF, [ax, ay, az] = this.aoDims;
     const lo = [Math.max(0, Math.floor(r[0] / f)), Math.max(0, Math.floor(r[1] / f)), Math.max(0, Math.floor(r[2] / f))];
     const hi = [Math.min(ax, Math.ceil(r[3] / f)), Math.min(ay, Math.ceil(r[4] / f)), Math.min(az, Math.ceil(r[5] / f))];
@@ -406,10 +578,12 @@ export class World {
 
   /** the chunk's grid voxels, meshed again. Faces against a neighbouring chunk's voxels are hidden, so they are left out */
   private voxMesh(ch: Chunk) {
-    const out = new Out(), { CN } = this, I0 = ch.ci * CN, K0 = ch.ck * CN, ny = ch.m.ny, occ = ch.occ, top0 = ch.top0;
+    ch.stale = false;
+    // (rows here are the chunk's own, from its J0 up)
+    const out = new Out(), { CN } = this, I0 = ch.ci * CN, K0 = ch.ck * CN, ny = ch.m.ny, occ = ch.occ, top0 = ch.top0, B = ch.J0;
     const beyond = (x: number, y: number, z: number) => {
       if (y < 0) return true;
-      const o = this.groundAt(I0 + x, y, K0 + z);
+      const o = this.groundAt(I0 + x, y + B, K0 + z);
       return o === 1 || o === 2;
     };
     if (!this.slopes) { faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond); ch.vox = out.floats.slice(); return; }
@@ -425,10 +599,10 @@ export class World {
     // the ground's tops round the chunk, looked up once each (a smoothed corner averages 36 of them)
     const M = this.reach + 2, W = CN + 2 * M, topAt = new Float32Array(W * W).fill(-1);
     const tops = (x: number, z: number) => {
-      if (x < -M || z < -M || x >= CN + M || z >= CN + M) return this.groundTop(I0 + x, K0 + z);
+      if (x < -M || z < -M || x >= CN + M || z >= CN + M) return this.groundTop(I0 + x, K0 + z) - B;
       const i = (z + M) * W + x + M;
       let t = topAt[i]!;
-      if (t < 0) t = topAt[i] = inside(x, z) ? this.topOf(ch, x, z) : this.groundTop(I0 + x, K0 + z);
+      if (t < 0) t = topAt[i] = (inside(x, z) ? this.topOf(ch, x, z) : this.groundTop(I0 + x, K0 + z)) - B;
       return t;
     };
     // and every corner's average over them (voxelcore smoothGround), worked out for the whole chunk at once: a
@@ -455,10 +629,10 @@ export class World {
     };
     const sr = this.shapeRules;
     if (sr.ground) { sr.memo = new Map(); this.tops.clear(); } // (the world's own rules look past the chunk's edge: remembered for this mesh only)
-    const rules: ShapeRules = { solid, can: (x, y, z) => inside(x, z) ? y < top0[z * CN + x]! && occ[(y * CN + z) * CN + x] === 1 : sr.can(I0 + x, y, K0 + z),
-      ...(sr.ground ? { reach: R, ground: tops, fill: (x: number, y: number, z: number) => inside(x, z) ? top0[z * CN + x] === y + 1 : sr.fill!(I0 + x, y, K0 + z), average } : {}) };
+    const rules: ShapeRules = { solid, can: (x, y, z) => inside(x, z) ? y + B < top0[z * CN + x]! && occ[(y * CN + z) * CN + x] === 1 : sr.can(I0 + x, y + B, K0 + z),
+      ...(sr.ground ? { reach: R, ground: tops, fill: (x: number, y: number, z: number) => inside(x, z) ? top0[z * CN + x] === y + B + 1 : sr.fill!(I0 + x, y + B, K0 + z), average } : {}) };
     const sh = shapeCodes(ch.m, ch.m.boxes, rules);
-    sh.beyond = (x, y, z) => { const k = shapeAt(sr, I0 + x, y, K0 + z); return k === CUBE_CODE ? 0 : k + 1; };
+    sh.beyond = (x, y, z) => { const k = shapeAt(sr, I0 + x, y + B, K0 + z); return k === CUBE_CODE ? 0 : k + 1; };
     faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond, sh);
     if (sh.n) shapeFaces(ch.m, sh, solid, out, HERE, 1, STEPS);
     if (sr.ground) { sr.memo = undefined; this.tops.clear(); }
@@ -489,7 +663,15 @@ export class World {
    * rings are the same chunk as coarser voxels, sampled from its fine cells and from its things as they are now.
    */
   lodMesh(ch: Chunk, L: number) {
-    if (L <= 0) return { f: this.fineMesh(ch), vox: ch.vox.length / 7 };
+    if (L <= 0 && ch.stale) this.voxMesh(ch);
+    const paint = this.scene.stream && this.untouched(ch) ? (x: number, z: number) => decode(encode(...this.scene.groundColor(x, z), STEPS), STEPS) : undefined;
+    if (L <= 0) {
+      const f = this.fineMesh(ch), vox = ch.vox.length / 7;
+      if (!paint) return { f, vox };
+      const e = sheet({ u: this.u, CN: this.CN, x0: ch.m.ox, z0: ch.m.oz, heightAt, sheet: paint }, this.u * 2, true), g = new Float32Array(f.length + e.length);
+      g.set(f); g.set(e, f.length);
+      return { f: g, vox };
+    }
     return coarseMesh({ u: this.u, CN: this.CN, boxes: ch.m.boxes, ny: ch.m.ny, x0: ch.m.ox, y0: ch.m.oy, z0: ch.m.oz, box: ch.box,
       // (an untouched thing is passed as its shape and where it stands, so nothing is copied for it)
       things: ch.things.filter((t) => !t.gone).map((t) => {
@@ -497,7 +679,26 @@ export class World {
         let lines = t.crop ? cropLines.get(t.crop) : undefined;
         if (t.crop && !lines) { lines = stalkLines(t.crop.tris, t.crop.stalks!); cropLines.set(t.crop, lines); }
         return { f: t.brk.shell.look, at: t.at, lines, area: (t.area ??= meanArea(Float32Array.from(t.brk.shell.look)) * (t.at.scale ?? 1) ** 2) };
-      }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, slopes: this.slopes, smooth: this.smooth, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks }, L);
+      }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, slopes: this.slopes, smooth: this.smooth, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks,
+      sheet: paint }, L);
+  }
+  /** is a chunk's ground, and nothing else in its cells, as the scene made it? (nobody dug or built there) */
+  private untouched(ch: Chunk) {
+    let want = 0, have = 0;
+    for (const t of ch.top0) want += Math.max(0, t - ch.J0);
+    for (const b of ch.m.boxes) {
+      have += (b.x1 - b.x0) * (b.y1 - b.y0) * (b.z1 - b.z0);
+      for (const [x, z] of [[b.x0, b.z0], [b.x1 - 1, b.z1 - 1]] as const) if (b.y1 > ch.top0[z * this.CN + x]! - ch.J0) return false;
+    }
+    return have === want;
+  }
+  private remesh(ch: Chunk) { if (this.scene.stream) ch.stale = true; else this.voxMesh(ch); this.compose(ch); }
+  /** the chunk at (ci, ck), if it is there */
+  private chunk(ci: number, ck: number): Chunk | null {
+    if (ci < 0 || ck < 0 || ci >= this.nc || ck >= this.ncz) return null;
+    if (!this.scene.stream) return this.chunks[ck * this.nc + ci] ?? null;
+    const ch = this.near[(ck % NEAR) * NEAR + (ci % NEAR)];
+    return ch && ch.ci === ci && ch.ck === ck ? ch : null;
   }
   /**
    * The ground in a box (metres: x0, z0, x1, z1) has new heights and colours (Scene.heightAt, groundColor): only its
@@ -605,10 +806,9 @@ export class World {
       if (r[3] > r[0]) this.refreshAO(r);
     }
   }
-  private remesh(ch: Chunk) { this.voxMesh(ch); this.compose(ch); }
   chunkAt(I: number, K: number) {
     const ci = Math.floor(I / this.CN), ck = Math.floor(K / this.CN);
-    return ci < 0 || ck < 0 || ci >= this.nc || ck >= this.ncz ? null : this.chunks[ck * this.nc + ci]!;
+    return this.chunk(ci, ck);
   }
   /**
    * Make sure a chunk's cells include its smooth things (trees, crops, the house...): they are voxelized when a
@@ -620,13 +820,13 @@ export class World {
     const t0 = now(), { CN } = this, cI = ch.ci * CN, cK = ch.ck * CN;
     let top = 0;
     for (const o of ch.pending) top = Math.max(top, o.J0 + o.dims[1] * o.f);
-    this.grow(ch, top);
+    this.grow(ch, top - ch.J0);
     const occ = ch.occ, ny = ch.m.ny;
     while (ch.pending.length) {
       const o = ch.pending.pop()!, m = (o.m ??= o.make());
       for (const b of m.boxes) {
         const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
-        const y0 = Math.max(b.y0 * f + o.J0, 0), y1 = Math.min(b.y1 * f + o.J0, ny);
+        const y0 = Math.max(b.y0 * f + o.J0 - ch.J0, 0), y1 = Math.min(b.y1 * f + o.J0 - ch.J0, ny);
         for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
           const c = (y * CN + z) * CN + x;
           if (!occ[c] || occ[c] === 2 || (occ[c] === 4 && !o.soft)) occ[c] = o.soft ? 4 : 3;
@@ -637,7 +837,7 @@ export class World {
     }
     if (ch.pending.length) return false;
     ch.pending = null;
-    this.refreshAO([cI, 0, cK, cI + CN, ny, cK + CN]);
+    this.refreshAO([cI, 0, cK, cI + CN, ch.J0 + ny, cK + CN]);
     return true;
   }
   /** voxelize the smooth things of the chunks within r metres of a point ahead of need, for about `ms` */
@@ -645,9 +845,8 @@ export class World {
     const t0 = now(), { CN, u } = this, c = this.cell(x, 0, z), R = Math.ceil(r / CHUNK);
     const ci = Math.floor(c[0] / CN), ck = Math.floor(c[2] / CN), todo: [number, Chunk][] = [];
     for (let b = ck - R; b <= ck + R; b++) for (let a = ci - R; a <= ci + R; a++) {
-      if (a < 0 || b < 0 || a >= this.nc || b >= this.ncz) continue;
-      const ch = this.chunks[b * this.nc + a]!;
-      if (!ch.pending) continue;
+      const ch = this.chunk(a, b);
+      if (!ch?.pending) continue;
       const dx = Math.max(ch.m.ox - x, 0, x - ch.m.ox - CN * u), dz = Math.max(ch.m.oz - z, 0, z - ch.m.oz - CN * u), d = Math.hypot(dx, dz);
       if (d <= r) todo.push([d, ch]);
     }
@@ -659,15 +858,18 @@ export class World {
   occAt(I: number, J: number, K: number) {
     if (J < 0) return 1;
     const ch = this.chunkAt(I, K);
-    if (!ch) return 0;
+    if (!ch) return this.scene.stream && J < this.bareTop(I, K) ? 1 : 0;
     if (ch.pending) this.ensure(ch);
+    if ((J -= ch.J0) < 0) return 1;
     if (J >= ch.m.ny) return 0;
     return ch.occ[(J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN)]!;
   }
   /** what is in a cell as far as grid voxels go (1 solid, 2 soft), without making the chunk's smooth cells */
   private groundAt(I: number, J: number, K: number) {
     const ch = this.chunkAt(I, K);
-    if (!ch || J >= ch.m.ny) return 0;
+    if (!ch) return this.scene.stream && J < this.bareTop(I, K) ? 1 : 0;
+    if ((J -= ch.J0) < 0) return 1;
+    if (J >= ch.m.ny) return 0;
     return ch.occ[(J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN)]!;
   }
   cell(x: number, y: number, z: number): [number, number, number] {
@@ -795,8 +997,8 @@ export class World {
         const ch = this.chunkAt(I, K);
         if (!ch) continue;
         if (ch.pending) this.ensure(ch);
-        for (let J = Math.max(0, A[1]); J <= Math.min(B[1], ch.m.ny - 1); J++) {
-          const ci = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
+        for (let J = Math.max(ch.J0, A[1]); J <= Math.min(B[1], ch.J0 + ch.m.ny - 1); J++) {
+          const ci = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
           if (o !== 3 && o !== 4) continue;
           const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
           const near = t.brk.stuffNear(l[0], l[1], l[2], rr);
@@ -989,8 +1191,8 @@ export class World {
       const ch = this.chunkAt(I, K);
       if (!ch) continue;
       if (ch.pending) this.ensure(ch);
-      for (let J = Math.max(0, A[1]); J <= Math.min(B[1], ch.m.ny - 1); J++) {
-        const ci = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
+      for (let J = Math.max(ch.J0, A[1]); J <= Math.min(B[1], ch.J0 + ch.m.ny - 1); J++) {
+        const ci = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
         if (o !== 3 && o !== 4) continue;
         const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
         if (t.field!.stuffNear(l[0], l[1], l[2], rr / 2) !== 2) continue;
@@ -1017,11 +1219,12 @@ export class World {
     const { CN } = this, redo = new Set<Chunk>();
     for (let ck = Math.max(0, Math.floor(r[2] / CN)); ck <= Math.min(this.ncz - 1, Math.floor((r[5] - 1) / CN)); ck++)
       for (let ci = Math.max(0, Math.floor(r[0] / CN)); ci <= Math.min(this.nc - 1, Math.floor((r[3] - 1) / CN)); ci++) {
-        const ch = this.chunks[ck * this.nc + ci]!;
+        const ch = this.chunk(ci, ck), b = ch?.J0 ?? 0;
+        if (!ch) continue;
         this.ensure(ch);
         const x0 = Math.max(0, r[0] - ci * CN), x1 = Math.min(CN, r[3] - ci * CN), z0 = Math.max(0, r[2] - ck * CN), z1 = Math.min(CN, r[5] - ck * CN);
-        const y0 = Math.max(key ? 0 : 1, r[1]); // never dig out the bottom layer of the world
-        let y1 = Math.min(this.NY, r[4]);
+        const y0 = Math.max(key ? 0 : 1, r[1] - b); // never dig out the bottom layer of the world
+        let y1 = Math.min(this.NY, r[4]) - b;
         if (key) this.grow(ch, y1); else y1 = Math.min(y1, ch.m.ny);
         if (x0 >= x1 || y0 >= y1 || z0 >= z1) continue;
         const gone = carve(ch.m.boxes, x0, y0, z0, x1, y1, z1);
@@ -1035,15 +1238,14 @@ export class World {
         if (key || gone.length) {
           redo.add(ch);
           // a seam face of the next chunk shows (or hides) when the edit reaches this chunk's edge
-          if (x0 === 0 && ci > 0) redo.add(this.chunks[ck * this.nc + ci - 1]!); if (x1 === CN && ci < this.nc - 1) redo.add(this.chunks[ck * this.nc + ci + 1]!);
-          if (z0 === 0 && ck > 0) redo.add(this.chunks[(ck - 1) * this.nc + ci]!); if (z1 === CN && ck < this.ncz - 1) redo.add(this.chunks[(ck + 1) * this.nc + ci]!);
+          for (const [on, a, b] of [[x0 === 0, ci - 1, ck], [x1 === CN, ci + 1, ck], [z0 === 0, ci, ck - 1], [z1 === CN, ci, ck + 1]] as const) { const n = on ? this.chunk(a, b) : null; if (n) redo.add(n); }
         }
       }
     for (const ch of redo) this.remesh(ch);
   }
-  /** make room above a chunk's current top (cells are stored y-major, so the old layers copy straight over) */
+  /** make room above a chunk's current top, `y1` in its own rows (cells are stored y-major, so the old layers copy straight over) */
   private grow(ch: Chunk, y1: number) {
-    const need = Math.min(this.NY, y1 + HEAD);
+    const need = Math.min(this.NY - ch.J0, y1 + HEAD);
     if (need <= ch.m.ny) return;
     const occ = new Uint8Array(this.CN * need * this.CN); occ.set(ch.occ); ch.occ = occ; ch.m.ny = need;
   }
@@ -1104,9 +1306,9 @@ export class World {
     for (let K = lo[2]; K <= hi[2]; K++) for (let I = lo[0]; I <= hi[0]; I++) {
       const ch = this.chunkAt(I, K);
       if (!ch) continue;
-      this.grow(ch, hi[1] + 1); // (not ensure: a smooth thing's cells made later leave the door's alone)
-      for (let J = lo[1]; J <= hi[1]; J++) {
-        const i = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
+      this.grow(ch, hi[1] + 1 - ch.J0); // (not ensure: a smooth thing's cells made later leave the door's alone)
+      for (let J = Math.max(lo[1], ch.J0); J <= hi[1]; J++) {
+        const i = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
         if (!ch.occ[i]) { ch.occ[i] = 3; d.cells.push({ ch, i }); }
       }
     }
@@ -1133,8 +1335,8 @@ export class World {
       if (a < A0 || a > A1 || n < N0 || n > N1) continue;
       for (let J = lo[1]; J <= hi[1]; J++) {
         const y = W0[1] + (J + 0.5) * u;
-        if (y < Y0 || y > Y1 || J >= ch.m.ny) continue;
-        const i = (J * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
+        if (y < Y0 || y > Y1 || J < ch.J0 || J - ch.J0 >= ch.m.ny) continue;
+        const i = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
         if (ch.occ[i] === 3) ch.occ[i] = 0;
       }
     }

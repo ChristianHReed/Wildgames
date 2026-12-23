@@ -17,6 +17,7 @@
  * telling friends online are all the same thing, and doing one twice does no harm.
  */
 type RGB = readonly [number, number, number];
+import { setting } from "./setting";
 export type Cell = { h?: number[]; w?: number; g?: number };
 /** cells as they are after a change: [cell, paint, water (NO: none), ...heights], or [cell] for untouched ground */
 export type Patch = number[][];
@@ -371,7 +372,7 @@ export class Land {
   }
 
   // ───────────────────────── saving ─────────────────────────
-  private get key() { return `cozy-island-land-1:${this.plan.isle}`; }
+  private get key() { return `${setting.save}island-land-1:${this.plan.isle}`; }
   save() {
     try {
       if (this.cells.size) localStorage.setItem(this.key, JSON.stringify({ v: 1, c: [...this.cells.keys()].map((c) => this.pack(c)) }));

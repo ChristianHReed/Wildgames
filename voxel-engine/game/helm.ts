@@ -13,6 +13,7 @@
  *
  * Sea coordinates: metres, north is −z, east +x (island/chain/chart.ts). Bearings: 0 north, 90 east.
  */
+import { setting } from "./setting";
 
 export type ChartIsle = {
   id: string; name: string; at: [number, number]; r: number; half: number; near: boolean;
@@ -26,7 +27,7 @@ let chart: SeaChart | null = null;
 export const setSeaChart = (c: SeaChart) => { chart = c; };
 export const seaChart = () => chart;
 
-const COURSE = "cozy-island-course-1";
+const COURSE = `${setting.save}island-course-1`;
 let course: [number, number] | null = (() => { try { const c = JSON.parse(localStorage.getItem(COURSE) ?? "null"); return Array.isArray(c) && c.length === 2 ? [+c[0], +c[1]] as [number, number] : null; } catch { return null; } })();
 const saveCourse = () => { try { localStorage.setItem(COURSE, JSON.stringify(course)); } catch { /* private mode */ } };
 /** where you have been (sea coordinates), for the chart's track */
@@ -131,7 +132,7 @@ export class Helm {
     const rig = mk("h-rig", `<button data-a="sail-up"><b>⛵</b>Set sail</button><button data-a="sail-down"><b>🪢</b>Reef</button><button data-a="anchor"><b>⚓</b>Anchor</button><button data-a="map"><b>🗺️</b>Map</button>`);
     rig.addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest("button"); if (b) { e.stopPropagation(); this.act(b.dataset.a as "map"); } });
     for (const ev of ["pointerdown", "touchstart", "mousedown"]) rig.addEventListener(ev, (e) => e.stopPropagation());
-    const map = mk("h-map", `<div class="sheet"><div class="top"><span class="ttl">Chart of the isles</span><button class="x" data-m="close">✕</button></div><canvas></canvas><div class="bot"><span class="rd"></span><span><button data-m="in">＋</button> <button data-m="out">−</button> <button data-m="me">◎ Me</button> <button data-m="clear">Clear course</button></span></div><div class="thumb l"></div><div class="thumb r"></div></div>`);
+    const map = mk("h-map", `<div class="sheet"><div class="top"><span class="ttl"></span><button class="x" data-m="close">✕</button></div><canvas></canvas><div class="bot"><span class="rd"></span><span><button data-m="in">＋</button> <button data-m="out">−</button> <button data-m="me">◎ Me</button> <button data-m="clear">Clear course</button></span></div><div class="thumb l"></div><div class="thumb r"></div></div>`);
     for (const ev of ["pointerdown", "touchstart", "mousedown", "wheel", "click"]) map.addEventListener(ev, (e) => e.stopPropagation(), { passive: ev !== "wheel" && ev !== "touchstart" });
     map.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest("button"); if (!b) { if (e.target === map) this.close(); return; }
@@ -214,7 +215,7 @@ export class Helm {
     this.mapMode = mode; this.seaNow = sea; this.headNow = heading;
     const m = this.root.map, sheet = m.querySelector(".sheet") as HTMLElement;
     sheet.className = `sheet ${mode}`;
-    (m.querySelector(".ttl") as HTMLElement).textContent = mode === "table" ? "🧭 The chart table" : "🗺️ Chart of the isles";
+    (m.querySelector(".ttl") as HTMLElement).textContent = mode === "table" ? "🧭 The chart table" : setting.words("🗺️ Chart of the isles");
     for (const t of m.querySelectorAll(".thumb")) (t as HTMLElement).style.display = mode === "hand" ? "" : "none";
     m.classList.add("on"); m.classList.remove("show");
     if (!this.drawn) { this.view = { cx: sea[0], cz: sea[1], s: 0.42 }; this.drawn = true; } else { this.view.cx = sea[0]; this.view.cz = sea[1]; }
@@ -273,7 +274,7 @@ export class Helm {
   private art(i: ChartIsle) {
     let cv = this.isleArt.get(i.id);
     if (cv) return cv;
-    const st = i.half > 100 ? 3 : 2, n = Math.floor((2 * i.half) / st);
+    const st = i.half > 1000 ? i.half / 400 : i.half > 100 ? 3 : 2, n = Math.floor((2 * i.half) / st);
     cv = document.createElement("canvas"); cv.width = n; cv.height = n;
     const g = cv.getContext("2d")!, img = g.createImageData(n, n), land = new Uint8Array(n * n), hs = new Float32Array(n * n);
     for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) { const h = i.heightAt(-i.half + (j + 0.5) * st, -i.half + (k + 0.5) * st); hs[k * n + j] = h; land[k * n + j] = h > 0.05 ? 1 : 0; }
@@ -363,7 +364,7 @@ export class Helm {
       const cx = X(course[0]), cy = Y(course[1]); g.lineWidth = 3; g.beginPath(); g.moveTo(cx - 7, cy - 7); g.lineTo(cx + 7, cy + 7); g.moveTo(cx + 7, cy - 7); g.lineTo(cx - 7, cy + 7); g.stroke();
       const b = bearing(course[0] - px, course[1] - pz), d = Math.hypot(course[0] - px, course[1] - pz);
       read = `Course ${String(Math.round(b)).padStart(3, "0")}° ${pointOf(b)} · ${d >= 1000 ? (d / 1000).toFixed(1) + " km" : Math.round(d / 10) * 10 + " m"} · tap the cross to clear`;
-    } else read += " · tap the sea to set a course";
+    } else read += setting.words(" · tap the sea to set a course");
     // you: a little ship, pointing your heading
     g.save(); g.translate(X(px), Y(pz)); g.rotate((this.headNow * Math.PI) / 180);
     g.fillStyle = "#b8432f"; g.strokeStyle = "#2a1a0c"; g.lineWidth = 1.5;

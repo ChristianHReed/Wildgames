@@ -15,6 +15,7 @@
  *
  * Each island keeps its own garden (localStorage "cozy-island-garden-1:<isle>").
  */
+import { setting } from "./setting";
 import { seasonGrowth } from "./seasons";
 import { Tris, hex } from "../farm/farm-scene";
 import type { Kind } from "../farm/farm-scene";
@@ -23,7 +24,7 @@ import { tomatoPlant, tomatoes, onion, basil, gardenBed, put, K } from "./models
 import type { Rect } from "./layout";
 import { seedFor, type Crop } from "./kit";
 
-const SAVE = "cozy-island-garden-1";
+const SAVE = `${setting.save}island-garden-1`;
 export type { Crop };
 export type Plant = {
   crop: Crop | null; x: number; y: number; z: number; seed: number;

@@ -13,6 +13,7 @@
  * saving; only the jobs you took, the ones done today and your good name on each island are kept (`Jobs`). A job past
  * its time is lost, but costs nothing. Jobs done for an island make your good name there (`REP`): its market pays more.
  */
+import { setting } from "./setting";
 import { CRATE_FILL, priceOf } from "./economy";
 import { TRADING, mulNow } from "./demand";
 import { nextFest, type Fest } from "./festivals";
@@ -109,7 +110,7 @@ export const MOST = 4;
 export const REP = [{ from: 0, name: "A new face", add: 0 }, { from: 2, name: "Known here", add: 0.03 }, { from: 6, name: "A friend", add: 0.06 }, { from: 12, name: "One of us", add: 0.1 }];
 export const repOf = (n: number) => REP.filter((r) => n >= r.from).pop()!;
 
-const KEY = "cozy-island-jobs-1";
+const KEY = `${setting.save}island-jobs-1`;
 /** the jobs you have, those done (so the board doesn't offer them again) and your good name; kept in localStorage */
 export class Jobs {
   active: Job[] = []; done: string[] = []; rep: Record<string, number> = {};

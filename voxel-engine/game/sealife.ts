@@ -154,12 +154,13 @@ export class SeaLife {
   private rays: Loop[] = [];
   private turtles: Loop[] = [];
   private wy: number; private lim: number;
-  constructor(private scene: Scene, extra: { x: number; z: number }[] = []) {
+  /** `lake`: only the schools at `extra`, nothing that lives in the sea */
+  constructor(private scene: Scene, extra: { x: number; z: number }[] = [], private lake = false) {
     this.wy = scene.waterY; this.lim = scene.half + OPEN_SEA * 0.7;
     const deep = (x: number, z: number, d: number) => scene.heightAt(x, z) < this.wy - d;
     // fish schools: just off the shore all round (where the shelf has dropped to 1–2 m), and in the harbours
     const homes: [number, number][] = extra.map((e) => [e.x, e.z]);
-    for (let k = 0; k < 28 && homes.length < 14; k++) {
+    for (let k = 0; !lake && k < 28 && homes.length < 14; k++) {
       const a = (k / 28) * TAU + 0.11, c = Math.cos(a), s = Math.sin(a);
       let r = 40;
       while (r < scene.half + 40 && !deep(c * r, s * r, 0.9)) r += 1; // out from the middle to where it is deep enough
@@ -170,7 +171,7 @@ export class SeaLife {
     }
     homes.forEach(([x, z], i) => this.schools.push({ hx: x, hz: z, x, z, n: 18 + (i % 3) * 3, kind: i % 3, ph: i * 1.7, jumpAt: 1 + (i % 4), jump: null, ripples: [] }));
     // tuna boils: out in the deep (over 14 m of water, past the edge of the shelf), one to each side
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; !lake && k < 4; k++) {
       const a = (k / 4) * TAU + 0.6, c = Math.cos(a), s = Math.sin(a);
       let r = scene.half;
       while (r < scene.half + 140 && seaDepth(scene, c * r, s * r) < 14) r += 2;
@@ -178,13 +179,14 @@ export class SeaLife {
       this.schools.push({ hx: x, hz: z, x, z, n: 9, kind: TUNA, ph: k * 2.3, jumpAt: 2 + k, jump: null, ripples: [] });
     }
     // rays and turtles in the shallows off the shore (1.3–3 m of water)
-    for (let k = 0; k < 10 && this.rays.length + this.turtles.length < 6; k++) {
+    for (let k = 0; !lake && k < 10 && this.rays.length + this.turtles.length < 6; k++) {
       const a = (k / 10) * TAU + 0.37, c = Math.cos(a), s = Math.sin(a);
       let r = 20;
       while (r < scene.half + 20 && !deep(c * r, s * r, 1.3)) r += 1;
       if (!deep(c * r, s * r, 1.3) || deep(c * r, s * r, 3.2)) continue;
       (k % 2 ? this.turtles : this.rays).push({ x: c * r, z: s * r, r: 3 + (k % 3) * 1.5, ph: k * 1.9, sp: 0.12 + (k % 3) * 0.03 });
     }
+    if (lake) return;
     // the pods start out at sea, south of the island where the boats go
     const R = scene.half + 12;
     Object.assign(this.dolphins, { x: -30, z: R });
@@ -225,14 +227,9 @@ export class SeaLife {
     p.x = Math.max(-this.lim, Math.min(this.lim, p.x)); p.z = Math.max(-this.lim, Math.min(this.lim, p.z));
   }
 
-  /**
-   * Move everyone on and draw them. `eye`: where you are (far things are skipped); `boat`: a boat moving out at sea
-   * (the dolphins come to ride beside it). Returns the frame's mesh (7-float vertices; valid until the next call).
-   */
-  update(dt: number, t: number, eye: number[], boat: { x: number; z: number; fx: number; fz: number; speed: number } | null) {
-    const out = this.out, wy = this.wy; out.n = 0; fx.a = [];
-    const near = (x: number, z: number, r: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < r;
-
+  /** the dolphins, orcas and humpbacks: only where there is a sea (a lake has none) */
+  private pods(dt: number, t: number, near: (x: number, z: number, r: number) => boolean, boat: { x: number; z: number; fx: number; fz: number; speed: number } | null) {
+    const out = this.out, wy = this.wy;
     // the dolphins: five abreast, each leaping in turn; they come to a boat that is moving at sea
     const pod = this.dolphins, rideTo = boat && Math.abs(boat.speed) > 1 && Math.hypot(boat.x - pod.x, boat.z - pod.z) < 90 && this.scene.heightAt(boat.x, boat.z) < wy - 1.8
       ? [boat.x + boat.fx * 7, boat.z + boat.fz * 7] as [number, number] : null;
@@ -281,6 +278,17 @@ export class SeaLife {
       if (w.ph > w.breachAt + 5) w.breachAt = w.ph + 70 + Math.random() * 60;
       place(HUMPBACK, out, w.x, y, w.z, yaw, pitch, roll, amp, w.ph * 1.1);
     }
+  }
+
+  /**
+   * Move everyone on and draw them. `eye`: where you are (far things are skipped); `boat`: a boat moving out at sea
+   * (the dolphins come to ride beside it). Returns the frame's mesh (7-float vertices; valid until the next call).
+   */
+  update(dt: number, t: number, eye: number[], boat: { x: number; z: number; fx: number; fz: number; speed: number } | null) {
+    const out = this.out, wy = this.wy; out.n = 0; fx.a = [];
+    const near = (x: number, z: number, r: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < r;
+
+    if (!this.lake) this.pods(dt, t, near, boat);
 
     // the fish schools: a ball of fish turning just under the surface; the water ripples over them; one jumps
     for (const s of this.schools) {

@@ -30,6 +30,8 @@ const SNAP_AREA = 0.004;
 /** things of this many triangles or fewer (a fence segment) are drawn as they are at every ring */
 const KEEP = 400;
 /** how much of a coarse cell's face the fine stuff in it must cover (as a fraction of one face) for it to stay */
+/** the sheet's mark: smooth, still (world.ts) */
+const SHEET = 41;
 const THIN = Number((globalThis as { __THIN?: number }).__THIN ?? 0.15);
 export const cellOf = (u: number, L: number) => u * GROW ** L;
 
@@ -67,6 +69,8 @@ export type CoarseIn = {
   mark: (f: Float32Array) => void;
   /** marks a smooth thing's triangles placed in the world here the way the world marks its own (wind, smooth) */
   markSmooth: (f: Float32Array) => void;
+  /** the chunk's ground is as the scene made it: draw it as one sheet of triangles in this colour, not as cells */
+  sheet?: (x: number, z: number) => readonly number[];
 };
 
 /**
@@ -218,6 +222,10 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
   const thin = THIN * s * s;
   for (let q = 0; q < col.length; q++) if (mine[q] && cover[q]! < thin) col[q] = 0;
 
+  // (the ground of a streamed world, where nobody dug, is a sheet: the cells above only kept the plants out of it.
+  // Hills are long slopes there, and a slope in coarse cells tears where one step's corners miss the next one's)
+  if (c.sheet) { for (let q = 0; q < col.length; q++) if (!mine[q]) col[q] = 0; snapped.push(sheet(c, s)); }
+
   // 3. merge and mesh. Outside the coarse grid: below it is solid, and to the sides whatever is a cell or more
   //    under the ground (so the neighbouring chunks' ground hides those faces, whatever their own size)
   const m = fromCells(col, s, [ox, oy, oz], [nx, nyc, nz], { surface: false });
@@ -227,7 +235,7 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
     const wx = ox + (x + 0.5) * s, wz = oz + (z + 0.5) * s;
     return oy + (y + 1) * s <= c.heightAt(wx, wz) - 1.3 * s;
   };
-  if (!c.slopes) faces(m, m.boxes, out, HERE, 1, c.steps, beyond);
+  if (!c.slopes || c.sheet) faces(m, m.boxes, out, HERE, 1, c.steps, beyond);
   else {
     // the ground in slopes, as near (voxelcore shapeAt): a coarse cell is ground when its middle is under the
     // scene's ground; past the coarse grid the scene's ground stands in for the neighbouring chunk's cells
@@ -257,6 +265,35 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
   for (const t of snapped) { f.set(t, o); o += t.length; }
   for (let i = 6; i < f.length; i += 7) f[i]! += 100 * L;
   return { f, vox: out.floats.length / 7 };
+}
+
+/**
+ * A chunk's ground as a sheet: squares of about `s`, a whole number of them across the chunk, each corner at the mean
+ * of the ground round it (which only depends on where it is, so the sheets of a ring meet), and an edge hanging out
+ * and down all round for where the next ring's corners lie otherwise. `edge`: only that edge (for a chunk drawn in
+ * full detail).
+ */
+export function sheet(c: Pick<CoarseIn, "CN" | "u" | "x0" | "z0" | "heightAt" | "sheet">, s: number, edge = false): Float32Array {
+  const W = c.CN * c.u, n = Math.max(2, Math.round(W / s)), d = W / n, hs = new Float32Array((n + 1) * (n + 1)), a = 0.3, sink = edge ? 0.03 : 0, down = 0.12 + s * 0.4, wide = 0.15 + s * 0.6;
+  for (let k = 0; k <= n; k++) for (let i = 0; i <= n; i += edge && k && k < n ? n : 1) {
+    const x = c.x0 + i * d, z = c.z0 + k * d;
+    hs[k * (n + 1) + i] = (c.heightAt(x - a, z - a) + c.heightAt(x + a, z - a) + c.heightAt(x + a, z + a) + c.heightAt(x - a, z + a)) / 4 - sink;
+  }
+  const out = new Out(), h = (i: number, k: number) => hs[k * (n + 1) + i]!, q = new Array<number>(12);
+  /** the side from corner (i, k) along (dk, di), hanging out toward (ex, ez) */
+  const side = (i: number, k: number, ex: number, ez: number) => {
+    const i1 = i + (ez ? 1 : 0), k1 = k + (ex ? 1 : 0), x0 = c.x0 + i * d, z0 = c.z0 + k * d, x1 = c.x0 + i1 * d, z1 = c.z0 + k1 * d, y0 = h(i, k), y1 = h(i1, k1);
+    const C = c.sheet!((x0 + x1) / 2 - ex * 0.1, (z0 + z1) / 2 - ez * 0.1);
+    q[0] = x0; q[1] = y0; q[2] = z0; q[3] = x1; q[4] = y1; q[5] = z1; q[6] = x1 + ex * wide; q[7] = y1 - down; q[8] = z1 + ez * wide; q[9] = x0 + ex * wide; q[10] = y0 - down; q[11] = z0 + ez * wide;
+    out.quad(q, C[0]!, C[1]!, C[2]!, SHEET);
+  };
+  if (!edge) for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+    const C = c.sheet!(c.x0 + (i + 0.5) * d, c.z0 + (k + 0.5) * d), x0 = c.x0 + i * d, z0 = c.z0 + k * d, x1 = x0 + d, z1 = z0 + d;
+    q[0] = x0; q[1] = h(i, k); q[2] = z0; q[3] = x0; q[4] = h(i, k + 1); q[5] = z1; q[6] = x1; q[7] = h(i + 1, k + 1); q[8] = z1; q[9] = x1; q[10] = h(i + 1, k); q[11] = z0;
+    out.quad(q, C[0]!, C[1]!, C[2]!, SHEET);
+  }
+  for (let e = 0; e < n; e++) { side(e, 0, 0, -1); side(e, n, 0, 1); side(0, e, -1, 0); side(n, e, 1, 0); }
+  return out.floats.slice();
 }
 
 /**

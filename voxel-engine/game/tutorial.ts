@@ -10,9 +10,10 @@
  * itself when the game sees you do it (the game reports what happens with `event` and lets the tour look at the
  * world through `TourWorld`), so the tour never needs its own buttons pressed.
  */
+import { setting } from "./setting";
 import { buzz } from "./haptics";
 
-const SAVE = "cozy-island-tour-1";
+const SAVE = `${setting.save}island-tour-1`;
 
 type P = { x: number; z: number };
 /** what the tour may look at; the game fills it in */
@@ -65,7 +66,7 @@ type Step = {
 };
 
 // (in the order they can be done: everything at home first, then the crossing, then what only the town has)
-export const STEPS: Step[] = [
+const ALL: Step[] = [
   {
     icon: "👀", title: "Look around",
     touch: "Drag your thumb <b>anywhere but the round stick</b> to look around.", keys: "<b>Drag</b> with the mouse to look around.",
@@ -335,6 +336,8 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("ferry"),
   },
 ];
+/** the steps this setting has (game/setting.ts) */
+export const STEPS: Step[] = ALL.filter((s) => !setting.tourSkips.includes(s.title)).map((s) => ({ ...s, title: setting.words(s.title), touch: setting.words(s.touch), keys: s.keys && setting.words(s.keys) }));
 
 const CSS = `
 #t-card{position:fixed;left:50%;top:calc(50px + env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(440px,calc(100vw - 16px));box-sizing:border-box;background:#fbf6eaf0;color:#2a2018;border-radius:14px;box-shadow:0 6px 20px #0006;font:14px/1.3 system-ui,sans-serif;padding:9px 11px 10px;display:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -422,8 +425,8 @@ export class Tour {
   ask() {
     document.getElementById("t-ask")?.remove();
     const a = document.createElement("div"); a.id = "t-ask";
-    a.innerHTML = `<div><b class="big">🏝️</b><h2>Welcome to Fair Shores</h2>
-      <p>Want a quick tour? It shows you how to get about, fish from a boat, grow and grind food, and cook a feast. You can skip any step.</p>
+    a.innerHTML = `<div><b class="big">${setting.tourIcon}</b><h2>Welcome to ${setting.title}</h2>
+      <p>Want a quick tour? ${setting.tourText} You can skip any step.</p>
       <button class="yes">Show me around</button><button class="no">I'll explore on my own</button></div>`;
     for (const ev of ["pointerdown", "pointermove", "pointerup", "touchstart", "wheel"]) a.addEventListener(ev, (e) => e.stopPropagation());
     a.querySelector(".yes")!.addEventListener("click", () => { a.remove(); this.go(0); });

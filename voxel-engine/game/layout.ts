@@ -13,9 +13,12 @@ import type { EstatePlan } from "./estate";
 import type { Land } from "./land";
 import type { Grounds } from "./grounds";
 export type Rect = { x0: number; z0: number; x1: number; z1: number };
+import type { FishingWater } from "./fishing";
 /** a place something stands: on what (y), turned by yaw */
 export type Spot = { x: number; y: number; z: number; yaw: number };
 export type Layout = {
+  /** where fish gather, and the only water to fish (a lake: medieval/); off every shore if not given */
+  schools?: { x: number; z: number }[]; fishing?: FishingWater;
   /** (on a `wild` place the garden is not made and `cook` is only a campfire's clearing) */
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
   /** boats moored afloat that you can take out (game/boat.ts), and the harbour's middle (a fish school lives there) */

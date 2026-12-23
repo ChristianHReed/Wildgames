@@ -17,6 +17,7 @@
  * Better rods also cast farther (deep water comes in reach), give more slips before the line parts, a little more
  * time on each circle, and turn up the rare ones more often.
  */
+import { setting } from "./setting";
 import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 
@@ -302,7 +303,7 @@ export function catchModel(s: Species, cm: number): Float32Array {
 
 // ───────────────────────── the catch book ─────────────────────────
 
-const BOOK = "cozy-island-catches-1";
+const BOOK = `${setting.save}island-catches-1`;
 export type Book = Record<string, { n: number; best: number }>;
 export const readBook = (): Book => { try { return JSON.parse(localStorage.getItem(BOOK) ?? "{}") ?? {}; } catch { return {}; } };
 /** note a catch; true when it is the first of its kind */

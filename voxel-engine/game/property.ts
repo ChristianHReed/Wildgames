@@ -11,6 +11,7 @@ import { Tris, hex, type Part } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { put, K } from "./models";
 import { MED, medHouse } from "../island/med-kit";
+import { setting } from "./setting";
 import type { DoorSpec, Seat } from "../farm/fittings";
 import type { Hanging } from "../farm/world";
 import type { Estate } from "./estate";
@@ -55,10 +56,10 @@ function homeShape(tier: number) {
 export function home(tier: number) {
   const { hx, hz, floors, door, doorX } = homeShape(tier), roof = tier >= 3 ? "flat" : "gable";
   const part = medHouse({
-    seed: 70 + tier, hx, hz, floors, roof,
-    plaster: tier >= 2 ? MED.ochre : MED.white,
+    seed: 70 + tier, hx, hz, floors, roof, style: setting.house?.style,
+    plaster: setting.house?.plaster ?? (tier >= 2 ? MED.ochre : MED.white),
     shutter: tier >= 2 ? MED.shGreen : MED.shBlue,
-    chimney: tier < 3, door, pots: true,
+    chimney: tier < 3, door, pots: !setting.house,
   })[0]!;
   const t = new Tris();
   for (const vertex of part.tris) t.a.push(vertex);

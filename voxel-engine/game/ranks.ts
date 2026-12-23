@@ -11,6 +11,7 @@
  *
  * Kept in localStorage "cozy-island-ranks-1". Online the household shares its ranks, like its purse.
  */
+import { setting } from "./setting";
 export type Path = "fisher" | "farmer" | "trader";
 export const PATHS: Path[] = ["fisher", "farmer", "trader"];
 
@@ -56,7 +57,7 @@ export const levelAt = (points: number) => { let l = 0; while (l < TOP && points
 /** n things, and now and then more: `share` of them again on average */
 export const more = (n: number, share: number, r = Math.random) => { const x = n * share, w = Math.floor(x); return n + w + (r() < x - w ? 1 : 0); };
 
-const KEY = "cozy-island-ranks-1", none = (): Record<Path, number> => ({ fisher: 0, farmer: 0, trader: 0 });
+const KEY = `${setting.save}island-ranks-1`, none = (): Record<Path, number> => ({ fisher: 0, farmer: 0, trader: 0 });
 export class Ranks {
   points = none();
   /** what you have been doing lately: old work fades as new work comes in */

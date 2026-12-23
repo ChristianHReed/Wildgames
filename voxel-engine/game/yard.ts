@@ -20,6 +20,7 @@
  *
  * Saved per island in localStorage "cozy-island-yard-1:<isle>" (the save slots copy every "cozy-" key).
  */
+import { setting } from "./setting";
 import { glow } from "../farm/fittings";
 import { Tris, hex, rng } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
@@ -109,7 +110,7 @@ export class Yard {
   seats: Seat[] = [];
   /** the boxes you walk round: trunks, bushes, fences, furniture */
   private solids: { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number }[] = [];
-  private key = "cozy-island-yard-1";
+  private key = `${setting.save}island-yard-1`;
   private dirty = true;
   private last = -1;
   /** the starter gift (a sapling and some bulbs) has been given */
@@ -291,7 +292,7 @@ export class Yard {
     try { localStorage.setItem(this.key, JSON.stringify({ at: now, gift: this.gift, things: this.things.map((t) => [t.id, t.x, t.z, +t.yaw.toFixed(2), +t.g.toFixed(3), +t.f.toFixed(3), t.seed]) })); } catch { /* private mode */ }
   }
   load(isle: string, now: number) {
-    this.key = `cozy-island-yard-1:${isle}`;
+    this.key = `${setting.save}island-yard-1:${isle}`;
     try {
       const s = JSON.parse(localStorage.getItem(this.key) ?? "null");
       if (s?.things) {

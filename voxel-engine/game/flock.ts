@@ -3,6 +3,7 @@
  * island, with when it was last tended (the game's clock), so it carries on after a reload or a voyage. The picked
  * vines (vines.ts) are kept in the same save: localStorage "cozy-island-flock-1:<isle>".
  */
+import { setting } from "./setting";
 import type { AnimalTarget } from "./layout";
 import type { Vines } from "./vines";
 
@@ -13,7 +14,7 @@ export const GIFTS: Partial<Record<AnimalTarget["kind"], Gift>> = {
   goat: { item: "Milk", n: 1, every: 480, icon: "🥛", label: "Milk the goat", said: "She'll have more in a few hours" },
   sheep: { item: "Wool", n: 2, every: 1440, icon: "🧶", label: "Shear the sheep", said: "The fleece grows back in a day" },
 };
-const SAVE = "cozy-island-flock-1";
+const SAVE = `${setting.save}island-flock-1`;
 
 export class Flock {
   private last = new Map<number, number>();
