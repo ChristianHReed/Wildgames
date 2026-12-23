@@ -16,16 +16,17 @@ import type { Boat } from "./boat";
 import { iconOf, label } from "./cook";
 import { bestIsle, percent, pricesNow, TRADING, wants, type Want } from "./demand";
 import { CRATE_FILL, type Market } from "./economy";
+import type { Trade } from "./trade";
 import { FESTS, hourText } from "./festivals";
 import { classOf } from "./fleet";
 import { seaChart } from "./helm";
-import { Jobs, later, MOST, offers, repOf, seaFor, type Job, type When } from "./jobs";
+import { Jobs, later, MOST, offers, REP, repOf, seaFor, type Job, type When } from "./jobs";
 import { ISLE_NAME } from "./kit";
 import type { Extra, ExtraCtx } from "./layout";
 import { isParcel, PARCELS } from "./parcels";
 import { BOX_SIZE } from "./props";
 import { visit } from "./saves";
-import type { Stores } from "./storage";
+import type { Box, Stores } from "./storage";
 import type { Talk, Talker, TalkInteraction } from "./talk";
 
 export type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
@@ -92,7 +93,7 @@ export type DeskHost = {
   /** for the tour */
   event(id: string): void;
   /** the panel showing rows is redrawn */
-  refresh(): void; prices(): void;
+  refresh(): void; prices(): void; trade(): Trade;
 };
 
 export class JobDesk implements Extra, TalkInteraction {
@@ -255,15 +256,15 @@ export class JobDesk implements Extra, TalkInteraction {
       sh.cargoChanged();
     }
   }
-  /** a job's crates, set out on the quay beside the board (stacked when the quay is full) */
-  private setOut(k: string, n: number) {
-    const m = this.h.market!, st = this.h.stores, y0 = this.h.scene.heightAt(m.x, m.z), H = BOX_SIZE.crate.h;
+  /** crates for you (a job's, or bought at the stall), set out on the quay beside the board (stacked when the quay is full) */
+  setOut(k: string, n: number, kind: Box["kind"] = "crate") {
+    const m = this.h.market!, st = this.h.stores, y0 = this.h.scene.heightAt(m.x, m.z), H = BOX_SIZE[kind].h;
     for (let left = n; left > 0; left -= CRATE_FILL) {
       let put = false;
       for (let up = 0; up < 3 && !put; up++) for (const [lx, lz] of QUAY) {
         const p = inStall(m, lx, lz), y = this.h.scene.heightAt(p.x, p.z), on = st.boxes.filter((b) => Math.hypot(b.x - p.x, b.z - p.z) < 0.7);
-        if (Math.abs(y - y0) > 0.1 || !this.h.clear(p.x, y + 0.3 + up * H, p.z) || on.length !== up || on.some((b) => b.kind !== "crate" || !b.items[k])) continue;
-        st.add({ kind: "crate", x: p.x, y: y + up * H, z: p.z, yaw: m.yaw ?? 0, items: { [k]: Math.min(left, CRATE_FILL) } }); put = true; break;
+        if (Math.abs(y - y0) > 0.1 || !this.h.clear(p.x, y + 0.3 + up * H, p.z) || on.length !== up || on.some((b) => b.kind !== kind || !b.items[k])) continue;
+        st.add({ kind, x: p.x, y: y + up * H, z: p.z, yaw: m.yaw ?? 0, items: { [k]: Math.min(left, CRATE_FILL) } }); put = true; break;
       }
       if (!put) { const bag = this.h.bag(); bag[k] = (bag[k] ?? 0) + Math.min(left, CRATE_FILL); this.h.bagChanged(); } // (no room at all: into your bag)
     }
@@ -359,8 +360,19 @@ export class JobDesk implements Extra, TalkInteraction {
   /** a word beside a thing in the Sell tab: what is special about its price here, or where it sells better */
   priceNote(k: string) {
     const { day, hour } = this.h.clock(); if (!TRADING.includes(this.h.isle) || isParcel(k)) return "";
-    const m = this.h.market?.prices, here = (m?.[k] ?? m?.["*"] ?? 1) / (m?.["*"] ?? 1), best = bestIsle(k, day, hour);
-    return `${here > 1.05 ? ` · ▲ ${percent(here)} here` : here < 0.95 ? ` · ▼ ${percent(here)} here` : ""}${best.isle !== this.h.isle && best.by > here * 1.1 ? ` · best in ${name(best.isle)} (${percent(best.by)})` : ""}`;
+    const m = this.h.market?.prices, here = (m?.[k] ?? m?.["*"] ?? 1) / (m?.["*"] ?? 1), best = bestIsle(k, day, hour, this.eased(k)), had = this.h.trade().share(this.h.isle, k, day + hour / 24);
+    return `${here > 1.05 ? ` · ▲ ${percent(here)} here` : here < 0.95 ? ` · ▼ ${percent(here)} here` : ""}${had < 0.97 ? ` · they've had plenty from you: ${percent(had)}` : ""}${best.isle !== this.h.isle && best.by > here * had * 1.1 ? ` · best in ${name(best.isle)} (${percent(best.by)})` : ""}`;
+  }
+  /** how much of its price each island still pays for a thing after what you sold it (game/trade.ts) */
+  private eased(k: string) { const { day, hour } = this.h.clock(); return (isle: string) => this.h.trade().share(isle, k, day + hour / 24); }
+  /** the steps of your good name here: 0 a new face */
+  goodName() { return REP.indexOf(repOf(this.jobs.rep[this.h.isle] ?? 0)); }
+  /** the other island your boat can reach that pays most for a crate of a thing now, and about how much */
+  bestSale(k: string) {
+    const { day, hour } = this.h.clock(), sea = classOf(this.h.shipClass())?.seaworthy ?? 0, others = TRADING.filter((i) => i !== this.h.isle), near = others.filter((i) => seaFor(this.h.isle, i) <= sea);
+    const all = (near.length ? near : others).map((isle) => ({
+      name: name(isle), pays: this.h.trade().cargo(isle, { x: 0, z: 0, name: isle, prices: pricesNow(isle, day, hour, this.jobs.bonus(isle)) }, [{ items: { [k]: CRATE_FILL } }], day + hour / 24) }));
+    return all.sort((a, b) => b.pays - a.pays)[0]!;
   }
   /** a job due here, or running out of time, for the strip at the top of the screen */
   chips() {

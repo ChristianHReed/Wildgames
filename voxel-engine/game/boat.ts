@@ -466,6 +466,15 @@ export class Boat {
     this.hold = this.hold.filter((o) => o !== c); this.deckLoad = this.deckLoad.filter((o) => o !== c);
     this.cargoChanged();
   }
+  /** take several off her at once (sold on the quay): what stood on them is set down again */
+  takeAll(gone: ReadonlySet<Cargo>) {
+    const loose = new Set<Cargo>(), all = this.loads, go = all.filter((l) => gone.has(l.c));
+    for (const l of go) for (const o of onTop(l, all)) if (!gone.has(o.c) && !loose.has(o.c)) { loose.add(o.c); go.push(o); } // (and what stands on that)
+    const keep = (c: Cargo) => !gone.has(c);
+    this.hold = this.hold.filter(keep); this.deckLoad = this.deckLoad.filter(keep);
+    for (const c of loose) c.at = undefined;
+    this.cargoChanged();
+  }
   /** everything aboard, as a save or a friend online has it */
   setCargo(hold: readonly Cargo[] = [], deck: readonly Cargo[] = []) { this.hold = [...hold]; this.deckLoad = [...deck]; this.cargoChanged(); }
   /** the cargo was changed from outside (a friend online loaded or sold it): draw it afresh */

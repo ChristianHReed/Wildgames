@@ -280,6 +280,12 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("job"),
   },
   {
+    icon: "📦", title: "Buy and carry goods",
+    touch: "Every island sells what it has plenty of. At a market open <b>📦 Goods</b> and buy a crate: it goes aboard if your boat is at the quay, or stands by the stall for you to carry. Sell it on an island that's short of it. The more of one thing you sell in one place, the less they pay, so spread it about: <b>prices are back in two days</b>.",
+    to: (w) => w.market(),
+    done: (_w, _m, seen) => seen.has("buy-goods"),
+  },
+  {
     icon: "🎋", title: "A better rod",
     touch: "Every market's teller sells tackle: in <b>🏝 Upgrades</b> buy the <b>cane rod</b>. It casts farther and reaches deeper water, where octopus and squid live. <b>☰ → 📖 Catch book</b> shows what's still out there.",
     done: (_w, _m, seen) => seen.has("buy-rod"),
