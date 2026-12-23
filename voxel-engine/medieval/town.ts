@@ -169,7 +169,7 @@ export function townLayout(h: H): Layout {
     isle: "realm",
     garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, barn: BARN, homestead: HOMESTEAD, wheat: WHEAT, beach: shore(h),
     jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, smoke: { x: -45.6, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
-    market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-8.3, -3.4]],
+    market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-12.1, -2.4]],
     fair: { x: 39, z: 16, yaw: 0, r: 4.2, gap: 2.4 },
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),

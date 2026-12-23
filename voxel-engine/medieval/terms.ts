@@ -21,7 +21,7 @@ import { CUSTOMERS } from "../game/customers";
 import { FEST_WANTS, ISLE_PRICES, SEASON_WANTS, SHORT_OF, TRADING } from "../game/demand";
 import { islander } from "../island/chain/folk";
 import { TELLERS, SHOP_TALK, ISLE_NEWS, HI, TIP, MEN, WOMEN } from "../game/talk";
-import { DEFAULT_LOOK, OUTFITS, SPECIALS } from "../farm/looks";
+import { DEFAULT_LOOK, LEGS, OUTFITS, SPECIALS, TOPS } from "../farm/looks";
 import { hex } from "../farm/farm-scene";
 
 export const REALM = "realm", TOWN = "Lakeside";
@@ -85,7 +85,7 @@ DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 Object.assign(TOOLS.find((t) => t.id === "pots")!, { name: "Crayfish creels", icon: "🦞", use: "Drop them in lake or river, haul up crayfish later, and now and then an eel" });
 TOOLS.splice(2, 0, BOW); // (hunting: medieval/wildlife.ts)
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
-const noDocks = new Set(["estate", "dock2", "dock3", "net"]);
+const noDocks = new Set(["estate", "dock2", "dock3", "net", "depot-skerry", "depot-highfield", "depot-vinara", "depot-porto"]);
 keep(DEEDS, (d) => !noDocks.has(d.id));
 for (const d of DEEDS) if (d.isle) d.isle = REALM;
 const deed = (id: string) => DEEDS.find((d) => d.id === id)!;
@@ -119,8 +119,17 @@ RECIPES.unshift({ out: "Roast meat", n: 1, at: "pot", needs: { "Wild meat": 1 },
 PRICES.Hide = 10; ICONS.Hide = "🟫"; ICONS[ARROW] = "🪶";
 HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew", "Hide", ARROW);
 
+/** (the wardrobe lists the pieces, the market its own copies of those it sells) */
+const tell = (kind: string, change: { name?: string; blurb?: string }) => { for (const p of [...SPECIALS, ...TOPS, ...LEGS] as { kind: string }[]) if (p.kind === kind) Object.assign(p, change); };
+tell("snowknit", { blurb: "A white star yoke, knitted by the weaver" });
+tell("wavetop", { name: "Wave-hemmed shirt", blurb: "White linen with a running blue wave round it" });
+tell("tunic", { blurb: "Dyed purple, edged in gold: fit for a lord" });
+tell("plaid", { blurb: "Woven from the hill farms' own wool" });
+tell("wave", { name: "Blue-banded skirt" });
+Object.assign(deed("smoke"), { blurb: "Smoke fish and cheese over a slow fire, a whole barrel's worth at a time: it keeps for good and sells best" });
+
 // ── the way up ── (the trader's path is ships and docks in the islands; here it is carts and wagons)
-const drop = new Set(["estate", "hands", "net", "dock2", "dock3"]);
+const drop = new Set([...noDocks, "hands"]);
 for (const ch of CHAPTERS) {
   keep(ch.steps, (s) => s.kind !== "boat" && !drop.has(s.id));
   for (const s of ch.steps) if (s.isle) s.isle = REALM;

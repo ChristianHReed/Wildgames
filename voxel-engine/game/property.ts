@@ -38,6 +38,11 @@ export const DEEDS: Deed[] = [
   { id: "barn", name: "Barn", icon: "🐐", blurb: "A stone barn and a trough: animals that eat well give twice as much, and sheep have lambs", price: 320, isle: "highfield" },
   { id: "compost", name: "Hot compost bin", icon: "🪱", blurb: "Your compost heap makes twice as much, twice as quick", price: 80, isle: "highfield" },
   { id: "cellar", name: "Cool cellar", icon: "🚪", blurb: "Your stores hold 80 more, and food in them and in boxes by your house keeps 4× longer", price: 250, isle: "vinara" },
+  // a trader's warehouses (game/network.ts), each by its own island's market
+  { id: "depot-skerry", name: "Gull Skerry warehouse", icon: "🏚️", blurb: "A stone store by the quay: 160 things, kept cool. Sell from it a crate at a time, and it sends your contracts' goods over by itself", price: 300, isle: "skerry" },
+  { id: "depot-highfield", name: "Highfield warehouse", icon: "🏚️", blurb: "160 things on Highfield's quay, for its stall, its jobs and its contracts", price: 400, isle: "highfield" },
+  { id: "depot-vinara", name: "Vinara warehouse", icon: "🏚️", blurb: "160 things by Vinara's pier, for its stall, its jobs and its contracts", price: 400, isle: "vinara" },
+  { id: "depot-porto", name: "Carthage warehouse", icon: "🏚️", blurb: "160 things on the harbour, for the town's stall, its jobs and its contracts", price: 600, isle: "porto" },
   { id: "bigcan", name: "Brass watering can", icon: "🫗", blurb: "Holds 20 waterings instead of 8", price: 90, isle: "vinara" },
 ];
 
@@ -96,7 +101,8 @@ export function home(tier: number) {
       if (k === 0) {
         const run = Math.min(0.27, (2 * ix - 1.15) / count), sx = -ix + 0.6;
         firstHole = [sx + run, -iz, sx + run * count + 0.05, -iz + 1.3];
-        for (let i = 0; i < count; i++) walls.push([sx + i * run, y0, -iz, sx + (i + 1) * run, y0 + (i + 1) * rise, -iz + 1]);
+        // (down to the ground: the floor you stand on is a little under y0, and a step starting above your feet isn't climbed)
+        for (let i = 0; i < count; i++) walls.push([sx + i * run, 0, -iz, sx + (i + 1) * run, y0 + (i + 1) * rise, -iz + 1]);
       } else {
         const sz = iz - 0.6, run = Math.min(0.27, (sz + iz - 1.4) / count);
         roofHole = [-ix, sz - run * count - 0.05, -ix + 1.3, sz - run];

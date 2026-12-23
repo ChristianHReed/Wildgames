@@ -95,7 +95,7 @@ export function woodland(from = 60, to = 300): [number, number, number][] {
   for (let x = -to; x <= to; x += 7) for (let z = -to; z <= to; z += 7) {
     const px = x + (hash(x, z, 921) - 0.5) * 5, pz = z + (hash(x, z, 922) - 0.5) * 5, d = Math.hypot(px, pz), off = PATHS.dist(px, pz);
     if (d < from || d > to || off < 3 || off > 38 || woodAt(px + OX, pz + OZ) < 0.42 || slopeAt(px + OX, pz + OZ) > 0.4 || townKeeps(px, pz, 2)) continue;
-    const h = heightAt(px, pz); if (h > 1 && !trunkAt(px, pz, 1)) out.push([px, h, pz]);
+    const h = heightAt(px, pz); if (h > 1 && !trunkAt(px, pz, 3.4)) out.push([px, h, pz]);
   }
   return out;
 }
