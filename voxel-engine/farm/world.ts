@@ -11,7 +11,7 @@ import type { Scene } from "./scene";
 import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
 import { Field } from "./stalks";
-import { coarseMesh, meanArea, stalkLines } from "./lod";
+import { coarseMesh, meanArea, stalkLines, SWAYS } from "./lod";
 import { leafTris, SWING_S, type Door, type DoorSpec, type Light, type Seat } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
 const cropLines = new WeakMap<Part, Float32Array>();
@@ -412,7 +412,7 @@ export class World {
       const o = this.groundAt(I0 + x, y, K0 + z);
       return o === 1 || o === 2;
     };
-    if (!this.slopes) { faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond); ch.vox = out.floats.slice(); markSway(ch.vox); return; }
+    if (!this.slopes) { faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond); ch.vox = out.floats.slice(); return; }
     // natural ground is drawn with slopes and bevels where it steps (voxelcore shapeAt): the same cubes, shaped
     const inside = (x: number, z: number) => x >= 0 && z >= 0 && x < CN && z < CN;
     const solid = (x: number, y: number, z: number) => {
@@ -462,8 +462,7 @@ export class World {
     faces(ch.m, ch.m.boxes, out, HERE, 1, STEPS, beyond, sh);
     if (sh.n) shapeFaces(ch.m, sh, solid, out, HERE, 1, STEPS);
     if (sr.ground) { sr.memo = undefined; this.tops.clear(); }
-    ch.vox = out.floats.slice();
-    markSway(ch.vox);
+    ch.vox = out.floats.slice(); // (ground and placed blocks: never marked as plants, whatever their colour)
   }
   /** the chunk's drawn mesh changed (its voxels or a smooth thing in it): the renderer asks for it again */
   private compose(ch: Chunk) {
@@ -1232,7 +1231,13 @@ function setSway(S: Scene) {
 }
 function markSway(f: Float32Array, smooth = false) {
   for (let i = 0; i < f.length; i += 7) {
-    const k = smooth ? swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!)) : swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
+    let k: number | undefined;
+    if (smooth) k = swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!));
+    else { // coarse voxels (lod.ts): only the cells of a plant, never ground that happens to be a leaf's green
+      if (f[i + 5]! < SWAYS / STEPS - 0.01) continue;
+      f[i + 5]! -= SWAYS / STEPS;
+      k = swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
+    }
     if (!k) continue;
     const h = Math.min(15, Math.max(0, f[i + 1]! - heightAt(f[i]!, f[i + 2]!)));
     f[i + 6] = (k === 1 ? 2 : 20) + h;

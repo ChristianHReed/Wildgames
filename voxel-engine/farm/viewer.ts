@@ -291,17 +291,14 @@ void main(){
   float skyVis = clamp(1.0 - far * 0.26, 0.2, 1.0);
 #endif
   // the seasons: what is green (leaves, grass, young crops) turns with the year. Spring a fresh bright green with
-  // blossom on the broad-leaved trees, summer as painted, autumn gold and rust, winter bare and brown with snow on
-  // whatever faces the open sky. Dark or blue-green needles stay green.
+  // blossom on the broad-leaved trees, summer as painted, autumn gold and rust, winter brown with snow on
+  // whatever faces the open sky (crowns are hollow shells: cutting holes in them for bare branches shows right through). Dark or blue-green needles stay green.
   vec3 sc = vc; float lum = dot(sc, vec3(0.3, 0.55, 0.15)), green = smoothstep(0.02, 0.12, sc.g - max(sc.r, sc.b));
   float spW = max(0.0, 1.0 - uSeason) + max(0.0, uSeason - 3.0), auW = max(0.0, 1.0 - abs(uSeason - 2.0)), wiW = max(0.0, 1.0 - abs(uSeason - 3.0));
   if (spW + auW + wiW > 0.01) {
     float leafy = plant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
     float straw = plant > 0.5 && plant < 1.5 ? smoothstep(0.0, 0.06, sc.r - sc.g * 0.92) : 0.0; // ripe stalks: wheat, straw
     float bl = dot(base, vec3(0.3, 0.55, 0.15));
-#ifdef BARE
-    if (leafy > 0.5 && hash3(cell + 7.3) < wiW * 0.8) discard; // bare branches (only compiled in for winter: a shader that can discard costs every pixel under it on a phone's GPU)
-#endif
     vec3 autumn = mix(vec3(0.62, 0.2, 0.03), vec3(0.75, 0.48, 0.06), h1) * (0.6 + bl * 2.2);
     vec3 grassAut = mix(base, vec3(0.5, 0.36, 0.09) * (0.5 + bl * 2.0), 0.62);
     vec3 wint = vec3(0.3, 0.24, 0.15) * (0.5 + bl * 2.0);
@@ -379,7 +376,7 @@ uniform mat4 uLight;
 void main(){ float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
   gl_Position = uLight * vec4(iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), 1.0); }`;
 /** the snow cover map (seen from straight above): what stands over the ground keeps snow off what is under it.
- * Stalks and leaves are left out (they sway, and snow lies under a bare tree), and so is the sea */
+ * Stalks and leaves are left out (they sway, and snow lies under a tree too), and so is the sea */
 const COVER_VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uLight;
@@ -682,23 +679,21 @@ export function start(S0: Scene) {
   // graphics quality (farm/quality.ts): Auto steps the resolution and the shaders' tier to keep the frame rate up
   const touchDevice = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window, small = Math.min(screen.width, screen.height);
   const quality = new Quality(q, touchDevice && small < 600, touchDevice && small >= 600);
-  /** the programs that draw what you see, one set per shader tier (and with or without winter's bare branches), made
+  /** the programs that draw what you see, one set per shader tier, made
    * the first time they are needed */
   type Progs = { main: WebGLProgram; sky: WebGLProgram; water: WebGLProgram; glass: WebGLProgram };
-  const progCache = new Map<string, Progs>();
-  const progsFor = (tier: number, bare: boolean) => {
-    const key = `${tier}${bare ? "b" : ""}`;
-    let p = progCache.get(key);
+  const progCache = new Map<number, Progs>();
+  const progsFor = (tier: number) => {
+    let p = progCache.get(tier);
     if (!p) {
-      const defs = tierDefines(TIERS[tier]!), fsDefs = defs + (bare ? "#define BARE 1\n" : "");
-      p = { main: program(gl, VS, FS, fsDefs), sky: progCache.get(String(tier))?.sky ?? program(gl, SKY_VS, SKY_FS, defs),
-        water: progCache.get(String(tier))?.water ?? program(gl, VS, WATER_FS, defs), glass: progCache.get(String(tier))?.glass ?? program(gl, VS, GLASS_FS, defs) };
-      progCache.set(key, p);
+      const defs = tierDefines(TIERS[tier]!);
+      p = { main: program(gl, VS, FS, defs), sky: program(gl, SKY_VS, SKY_FS, defs), water: program(gl, VS, WATER_FS, defs), glass: program(gl, VS, GLASS_FS, defs) };
+      progCache.set(tier, p);
     }
     return p;
   };
   let main!: WebGLProgram, skyProg!: WebGLProgram, waterProg!: WebGLProgram, glassProg!: WebGLProgram;
-  const useProgs = () => { ({ main, sky: skyProg, water: waterProg, glass: glassProg } = progsFor(quality.tierIx, sky.season > 2.01)); };
+  const useProgs = () => { ({ main, sky: skyProg, water: waterProg, glass: glassProg } = progsFor(quality.tierIx)); };
   useProgs();
   /** uniform locations, looked up once per program (a lookup by name every frame adds up on a phone) */
   const locs = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
@@ -970,7 +965,6 @@ export function start(S0: Scene) {
     const dpr = quality.dpr(devicePixelRatio) * scale;
     const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
     syncAO();
-    useProgs(); // (winter's bare branches need their own program)
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.enable(gl.DEPTH_TEST);
     // rings are measured from the player when walking, from the middle of the view in the overview
@@ -1102,12 +1096,12 @@ export function start(S0: Scene) {
     for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     gl.uniform1f(U("uSnowKind"), 1); // (people: snow never lies on them)
     for (const d of [...me, ...them]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
-    gl.uniform1f(U("uSnowKind"), 0);
     if (me.length && blobDraw.count) { // the character's soft shadow on the ground (it is not in the sun's shadow map)
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -4);
       gl.bindVertexArray(blobDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, blobDraw.count, 1);
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true); gl.disable(gl.BLEND);
     }
+    gl.uniform1f(U("uSnowKind"), 0); // (after the soft shadow too: snow on it made it a white disc)
     gameLayers(false, false, U("uSnowKind"));
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occlNow && hiddenCount) {

@@ -59,15 +59,21 @@ export type CoarseIn = {
   slopes?: boolean;
   /** the near ground is smoothed (voxelcore smoothGround): corners near the ground go onto the scene's ground itself, not its cell tops */
   smooth?: boolean;
-  /** colour keys that sway in the wind (marked by `mark`), so a still thing of the same colour is nudged off it */
+  /** colour keys that sway in the wind: a plant's cells of these colours carry SWAYS until `mark` reads it */
   sways: Map<number, number>;
   /** whether a smooth thing's colour sways (by its exact colour) */
   swaysExact: (r: number, g: number, b: number) => boolean;
-  /** marks swaying vertices on a voxel mesh (see world.ts markSway) */
+  /** marks the swaying vertices of a coarse voxel mesh, those whose colour carries SWAYS (see world.ts markSway) */
   mark: (f: Float32Array) => void;
   /** marks a smooth thing's triangles placed in the world here the way the world marks its own (wind, smooth) */
   markSmooth: (f: Float32Array) => void;
 };
+
+/**
+ * Added to the colour key of a coarse cell that belongs to a swaying plant: the top bit of its blue, which no colour
+ * uses. The ground is often the very green of some leaf, so the colour alone cannot say what a cell is.
+ */
+export const SWAYS = 32;
 
 /** floats a stalk takes in `stalkLines` */
 export const LINE = 14;
@@ -115,6 +121,7 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
   const J0 = Math.floor(Math.min(c.y0, c.box[1]!) / s), J1 = Math.floor(Math.max(c.y0 + ny * u, c.box[4]!) / s) + 1;
   const nx = I1 - I0, nyc = J1 - J0, nz = K1 - K0, ox = c.gx + I0 * s, oy = J0 * s, oz = c.gz + K0 * s;
   const col = new Int32Array(nx * nyc * nz);
+  const swaying = (key: number) => (c.sways.has(key) ? key + SWAYS : key);
   const at = (x: number, y: number, z: number) => {
     const i = Math.floor((x - ox) / s), j = Math.floor((y - oy) / s), k = Math.floor((z - oz) / s);
     return i < 0 || j < 0 || k < 0 || i >= nx || j >= nyc || k >= nz ? -1 : (j * nz + k) * nx + i;
@@ -147,7 +154,7 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
         const bx = pl.x + (L2[o]! * ca + L2[o + 2]! * sa) * sc, by = pl.y + L2[o + 1]! * sc, bz = pl.z + (-L2[o]! * sa + L2[o + 2]! * ca) * sc;
         const tx = pl.x + (L2[o + 3]! * ca + L2[o + 5]! * sa) * sc, ty = pl.y + L2[o + 4]! * sc, tz = pl.z + (-L2[o + 3]! * sa + L2[o + 5]! * ca) * sc;
         const n = Math.max(1, Math.ceil(Math.hypot(tx - bx, ty - by, tz - bz) / (s * 0.5))), da = (L2[o + 12]! * sc * sc) / (n + 1), head = 1 - L2[o + 13]!;
-        const k0 = encode(L2[o + 6]!, L2[o + 7]!, L2[o + 8]!, c.steps), k1 = encode(L2[o + 9]!, L2[o + 10]!, L2[o + 11]!, c.steps);
+        const k0 = swaying(encode(L2[o + 6]!, L2[o + 7]!, L2[o + 8]!, c.steps)), k1 = swaying(encode(L2[o + 9]!, L2[o + 10]!, L2[o + 11]!, c.steps));
         for (let i = 0; i <= n; i++) {
           const p = i / n, q = at(bx + (tx - bx) * p, by + (ty - by) * p, bz + (tz - bz) * p);
           if (q < 0 || (col[q] && !mine[q])) continue;
@@ -175,10 +182,7 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
       }
       const ax = T[v]!, ay = T[v + 1]!, az = T[v + 2]!, bx = T[v + 7]!, by = T[v + 8]!, bz = T[v + 9]!, cx = T[v + 14]!, cy = T[v + 15]!, cz = T[v + 16]!;
       let key = encode(T[v + 3]!, T[v + 4]!, T[v + 5]!, c.steps);
-      if (c.sways.has(key) && !c.swaysExact(T[v + 3]!, T[v + 4]!, T[v + 5]!)) { // a still thing the colour of something that sways: one step bluer or less
-        const q = (key - 1) & 63;
-        key = q > 0 ? key - 1 : key + 1;
-      }
+      if (c.swaysExact(T[v + 3]!, T[v + 4]!, T[v + 5]!)) key = swaying(key); // (not a still thing of nearly the same colour)
       const eab = Math.hypot(bx - ax, by - ay, bz - az), ebc = Math.hypot(cx - bx, cy - by, cz - bz), eca = Math.hypot(ax - cx, ay - cy, az - cz), e = Math.max(eab, ebc, eca);
       const ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
       const area = 0.5 * Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx), n = Math.max(1, Math.ceil(e / (s * 0.5)));
