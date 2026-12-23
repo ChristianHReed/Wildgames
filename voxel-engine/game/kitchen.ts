@@ -19,6 +19,8 @@ export type Spot = { at: Station; x: number; y: number; z: number; yaw: number }
 export type Job = { r: Recipe; t: number; spot: Spot; seat?: number };
 
 const WHEEL = pressWheel();
+/** where the smokehouse's smoke comes out (property.ts `smokehouse`) */
+const SMOKE_TOP = 2.5;
 
 export class Kitchen {
   spots: Spot[];
@@ -38,7 +40,7 @@ export class Kitchen {
   /** the station within reach of (x, z) */
   near(x: number, z: number, reach = 2.0) {
     let best: Spot | null = null, bd = reach;
-    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : s.at === "rack" ? 0.9 : s.at === "compost" ? 0.6 : s.at === "vat" ? 1.1 : 0.3); if (d < bd) { bd = d; best = s; } }
+    for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z) - (s.at === "oven" ? 0.6 : s.at === "press" ? 1.2 : s.at === "rack" ? 0.9 : s.at === "smoke" ? 1.0 : s.at === "compost" ? 0.6 : s.at === "vat" ? 1.1 : 0.3); if (d < bd) { bd = d; best = s; } }
     return best;
   }
   recipes(s: Station) { return RECIPES.filter((r) => r.at === s); }
@@ -97,6 +99,8 @@ export class Kitchen {
       } else if (s.at === "oven") {
         flames(t, time + 3, j ? 0.75 : 0.4, 0.14); add(0, 0.86, 0.82); // the fire in the mouth
         if (j) { cooking(t, j.r.out, j.t / j.r.secs); add(0.62, 0.845, 0.6); puffs(t, time * 0.6, 4, [0.62, 0.6, 0.58]); add(0, 1.8, 0.43); }
+      } else if (s.at === "smoke") { // (a wisp from the vent while it stands idle, a good smoke while something hangs in it)
+        puffs(t, time * (j ? 0.6 : 0.35), j ? 7 : 2, [0.74, 0.73, 0.71]); add(0, SMOKE_TOP, 0);
       } else if (s.at === "press") { // the millstone rolls round the basin while olives are pressed
         put(WHEEL, s.x, s.y, s.z, s.yaw + (j ? j.t * 0.9 : 0.6), out);
       } else if (s.at === "quern") { // the mill's handle: it goes round while grinding

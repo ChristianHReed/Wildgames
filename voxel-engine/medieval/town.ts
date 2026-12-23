@@ -138,7 +138,7 @@ export function townLayout(h: H): Layout {
   return {
     isle: "realm",
     garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, wheat: WHEAT, beach: shore(h),
-    jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
+    jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, smoke: { x: -45.6, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
     market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} },
     fair: { x: 39, z: 16, yaw: 0, r: 4.2, gap: 2.4 },
     boxes: () => [

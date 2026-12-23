@@ -71,7 +71,7 @@ DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 // ── what is sold, all at the one market ──
 keep(TOOLS, (t) => t.id !== "pots");
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
-const noDocks = new Set(["farmhouse", "estate", "dock2", "dock3"]);
+const noDocks = new Set(["farmhouse", "estate", "dock2", "dock3", "net"]);
 keep(DEEDS, (d) => !noDocks.has(d.id));
 for (const d of DEEDS) if (d.isle) d.isle = REALM;
 SHOP[REALM] = [...SHOP.porto!];
@@ -82,7 +82,7 @@ for (const y of YARD) y.isles = [REALM];
 keep(RECIPES, (r) => !["Octopus", "Squid", "Tuna", "Olive oil", "Olives"].some((k) => k in r.needs));
 
 // ── the way up ── (the trader's path is all ships and docks: it comes with wagons and a second town)
-const drop = new Set(["pots", "farmhouse", "estate", "hands"]);
+const drop = new Set(["pots", "farmhouse", "estate", "hands", "net"]);
 keep(CHAPTERS, (ch) => ch.id !== "trader");
 for (const ch of CHAPTERS) {
   keep(ch.steps, (s) => s.kind !== "boat" && !drop.has(s.id));

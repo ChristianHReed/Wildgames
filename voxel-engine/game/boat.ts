@@ -143,6 +143,8 @@ export class Boat {
   upwind = false;
   /** at anchor: where it holds, and how far the anchor is up (0 down .. 1 stowed) while it comes up or goes down */
   anchored = false; anchorAt: [number, number] | null = null; anchorT = 1; weighing = false;
+  /** what she tows slows her to this share of her speed (a net: game/net.ts) */
+  drag = 1;
   /** the hands trim the sheets (set by the game while she has her crew) */
   handsTrim = false;
   /** moved since it was last drawn into the moored boats' mesh */
@@ -672,7 +674,7 @@ export class Boat {
       const beat = BEAT * (1 - drive * this.eff) * (1 - sstep(1.2, 1.9, off)) * (0.75 + 0.25 * this.eff);
       const power = this.set * wind.k;
       this.over = clamp((power - f.stiff) / 0.4, 0, 1);
-      const want = held || idle || this.contact > 0 ? 0 : f.top * (drive * this.eff + beat) * Math.pow(this.set, 0.7) * (0.55 + 0.45 * Math.min(1.2, wind.k)) * (1 - 0.55 * this.over);
+      const want = held || idle || this.contact > 0 ? 0 : this.drag * f.top * (drive * this.eff + beat) * Math.pow(this.set, 0.7) * (0.55 + 0.45 * Math.min(1.2, wind.k)) * (1 - 0.55 * this.over);
       this.speed += (want - this.speed) * Math.min(1, dt * (want > this.speed ? 0.4 : 0.28));
       const steer = 0.22 + 0.4 * Math.min(1, Math.abs(this.speed) / 2);
       // (overpressed, she gripes up toward the wind)
@@ -682,7 +684,7 @@ export class Boat {
       this.full += ((this.upwind ? 0.35 : drawing ? Math.min(1, this.eff + 0.2) : 0) - this.full) * Math.min(1, dt * 2);
       const flap = (1 - this.full) * 0.12 * Math.sin(t * 9);
       this.boom += (this.tack * this.trim + flap - this.boom) * Math.min(1, dt * 2.5);
-      heel = this.tack * this.full * this.set * drive * this.eff * (0.1 + 0.08 * wind.k) * (1 + 1.6 * this.over) * (1 - 0.6 * sstep(2.2, 3, off)) * (f.id === "jol" ? 1.3 : f.id === "smack" ? 1.1 : 1);
+      heel = this.tack * this.full * this.set * drive * this.eff * (0.1 + 0.08 * wind.k) * (1 + 1.6 * this.over) * (1 - 0.6 * sstep(2.2, 3, off)) * (f.id === "jol" ? 1.3 : f.id === "smack" ? 1.1 : f.id === "lugger" ? 0.8 : 1);
     }
     if (held && this.anchorAt) { // the anchor holds her: she stops, and swings head to wind on her rode
       this.speed *= Math.exp(-dt * 1.6);
@@ -839,7 +841,7 @@ export class Boat {
   }
   /** yards, booms, gaffs and the sails themselves, trimmed and set as they are now, and a pennant */
   private rigging(tr: Tris, t: number) {
-    const g = this.g, look = this.look, cloth = SAILS[look.sail ?? (this.form.id === "cog" ? "stripes" : this.form.id === "smack" ? "slate" : this.form.id === "jol" ? "tan" : "linen")];
+    const g = this.g, look = this.look, cloth = SAILS[look.sail ?? (this.form.id === "cog" ? "stripes" : this.form.id === "smack" ? "slate" : this.form.id === "lugger" ? "ochre" : this.form.id === "jol" ? "tan" : "linen")];
     const a = Math.abs(this.boom), sd = Math.sign(this.boom) || this.tack;
     const cx = -Math.cos(a), cz = sd * Math.sin(a), nx = Math.sin(a), nz = sd * Math.cos(a); // chord (luff → leech) and belly direction
     const draft = 0.1 + 0.12 * this.full, flap = (1 - this.full) * 0.16, set = this.set;
@@ -906,7 +908,7 @@ export class Boat {
           const hollow = -0.3 * g * u * Math.sin(Math.PI * v), sag = -0.14 * g * v * Math.sin(Math.PI * u); // (the leech cut hollow, the foot round)
           return [hi[0] + (lo[0] - hi[0]) * w + nx * b + cx * hollow, hi[1] - 0.05 * g + (lo[1] - hi[1]) * w + sag, hi[2] + (lo[2] - hi[2]) * w + nz * b + cz * hollow];
         };
-        sheet(9, 6, P, (i, j) => (!sp.off && emblemAt(look.emblem, 8 - i, j, 9, 6) ? emb : cloth[look.sail === "stripes" || !look.sail ? i % 2 : i % 3 === 2 ? 1 : 0]!));
+        sheet(9, 6, P, (i, j) => (!sp.off && emblemAt(look.emblem ?? (this.form.id === "lugger" ? "sun" : undefined), 8 - i, j, 9, 6) ? emb : cloth[look.sail === "stripes" || !look.sail ? i % 2 : i % 3 === 2 ? 1 : 0]!));
         rod(tr, P(1, 1), sp.sheet ? lee(sp.sheet) : [-this.LH * 0.93, 2.02 * g, sd * 0.9 * g], 0.012, ROPE); // the sheet, back to the quarter
         rod(tr, P(0, 1), sp.lead ? [sp.lead[0] * g, sp.lead[1] * g, 0] : [T[0] + 0.1 * g, (sheerAt(this.form, sp.tack[0] / this.form.L) + 0.02) * g, T[2] * 0.8], 0.012, ROPE); // the tack line
       } else { // the jib on the forestay, its clew to leeward
@@ -1028,7 +1030,7 @@ export class Boat {
     // (cut away below deck, the lid goes up to the cut: heeled, the lee side of her hold floor is under the sea's level,
     // and the camera looks down into the hold from above the cut)
     // (a beamy open boat, heeled: the lid rises with the sea along her lee side, or it shows over her floorboards)
-    const heeled = this.form.id === "smack" && !level ? clamp(Math.abs(this.roll) * this.form.B * this.g + 0.08, 0.1, this.form.sheer * this.g * 0.7) : 0.1;
+    const heeled = (this.form.id === "smack" || this.form.id === "lugger") && !level ? clamp(Math.abs(this.roll) * this.form.B * this.g + 0.08, 0.1, this.form.sheer * this.g * 0.7) : 0.1;
     const N = 18, y = this.cut ? this.cutY : Math.min(level ? 0.012 : heeled, this.decked ? this.floorY - 0.04 : 9), LH = this.LH, at = (i: number) => -LH + ((2 * LH) * i) / N;
     const W = level ? (lx: number, ly: number, lz: number) => { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.x + lx * c + lz * s, this.scene.waterY + ly, this.z - lx * s + lz * c]; } : this.world.bind(this);
     for (let i = 0; i < N; i++) {

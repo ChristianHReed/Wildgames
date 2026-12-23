@@ -322,6 +322,11 @@ export class Hud {
     const c = mk("g-circle", "div", "<div class='t'></div><div class='r'></div><div class='w'></div>");
     c.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); this.answer(); });
     const p = mk("g-panel");
+    // a thumb button opens the panel as it is pressed, and the tap's own click then lands on whatever the panel put under the thumb
+    // (its ✕, a Sell button): only a press that began on the panel counts. A gamepad's or keyboard's click has no press (detail 0).
+    let pressed = true;
+    window.addEventListener("pointerdown", (e) => { pressed = p.contains(e.target as Node); }, true);
+    p.addEventListener("click", (e) => { if (e.detail && !pressed) { e.stopPropagation(); e.preventDefault(); } }, true);
     p.addEventListener("pointerdown", (e) => e.stopPropagation());
     const signal = this.off.signal;
     addEventListener("keydown", (e) => {

@@ -33,6 +33,8 @@ export const DEEDS: Deed[] = [
   { id: "bedroll", name: "Bedroll", icon: "🏕️", blurb: "Sleep under the stars on any island: roll it out after dark", price: 40 },
   // keeping food (game/pantry.ts), each sold on its own island
   { id: "rack", name: "Drying rack", icon: "🎏", blurb: "Dry fish, tomatoes and herbs by the kitchen: dried food keeps for good", price: 60, isle: "skerry" },
+  { id: "net", name: "Fishing net", icon: "🥅", blurb: "Tow it behind a fishing sailboat or a lugger: it fills as you sail through the fish", price: 140, isle: "skerry" },
+  { id: "smoke", name: "Smokehouse", icon: "💨", blurb: "Smoke fish and cheese over a slow fire, a whole net's worth at a time: it keeps for good and sells best", price: 350, isle: "skerry" },
   { id: "compost", name: "Hot compost bin", icon: "🪱", blurb: "Your compost heap makes twice as much, twice as quick", price: 80, isle: "highfield" },
   { id: "cellar", name: "Cool cellar", icon: "🚪", blurb: "Your stores hold 80 more, and food in them and in boxes by your house keeps 4× longer", price: 250, isle: "vinara" },
   { id: "bigcan", name: "Brass watering can", icon: "🫗", blurb: "Holds 20 waterings instead of 8", price: 90, isle: "vinara" },
@@ -148,6 +150,33 @@ export function dryingRack(): number[] {
   for (let i = 0; i < 10; i++) t.box(-0.72 + i * 0.16, 0.58, -0.25, -0.62 + i * 0.16, 0.62, 0.25, herb);
   return t.a;
 }
+/** a smokehouse: a little hut of tarred boards on a stone footing, a vent along its ridge, the door open on rods of fish,
+ * and split logs stacked against its side */
+export function smokehouse(): number[] {
+  const t = new Tris(), tar = hex("#4a372a"), tarB = hex("#57412f"), stone = hex("#b9ab93"), dark = hex("#1e1713"), gold = hex("#c98a3c"), goldB = hex("#b5722c"), log = hex("#8a6440"), cut = hex("#d3ab74"), roof = hex("#7a4f35"), roofB = hex("#6b442e");
+  const W = 0.8, D = 0.7, H = 1.75, top = 2.35;
+  t.box(-W - 0.06, -0.3, -D - 0.06, W + 0.06, 0.16, D + 0.06, stone);
+  for (let i = 0; i < 8; i++) { // upright boards, light and dark; the front has the doorway in the middle
+    const x0 = -W + (2 * W * i) / 8, x1 = x0 + (2 * W) / 8, c = i % 2 ? tar : tarB;
+    t.box(x0 + 0.004, 0.16, -D, x1 - 0.004, H, -D + 0.05, c);
+    if (i < 2 || i > 5) t.box(x0 + 0.004, 0.16, D - 0.05, x1 - 0.004, H, D, c);
+  }
+  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const z0 = -D + 0.05 + ((2 * D - 0.1) * i) / 6, z1 = z0 + (2 * D - 0.1) / 6; t.box(s > 0 ? W - 0.05 : -W, 0.16, z0 + 0.004, s > 0 ? W : -W + 0.05, H, z1 - 0.004, i % 2 ? tar : tarB); }
+  t.box(-W + 0.06, 0.17, -D + 0.06, W - 0.06, 0.2, D - 0.06, dark); t.box(-0.42, H - 0.12, D - 0.052, 0.42, H + 0.002, D + 0.002, log);
+  for (const z of [-D + 0.025, D - 0.025]) t.tri([-W, H, z], z > 0 ? [W, H, z] : [0, top, z], z > 0 ? [0, top, z] : [W, H, z], tarB); // the gables
+  for (const s of [-1, 1]) for (let k = 0; k < 4; k++) { // the roof, in lapped boards, open a hand's width along the ridge
+    const a = 0.1 + k * 0.25, b = a + 0.29, y = (x: number) => top + 0.04 - (x * (top - H)) / W + (3 - k) * 0.012, l = Math.hypot(b - a, y(a) - y(b));
+    t.obox([(s * (a + b)) / 2, (y(a) + y(b)) / 2, 0], [(s * (b - a)) / l, (y(b) - y(a)) / l, 0], [(s * (y(a) - y(b))) / l, (b - a) / l, 0], [0, 0, s], [l / 2, 0.018, D + 0.14], k % 2 ? roof : roofB);
+  }
+  t.box(-0.13, top + 0.13, -D + 0.1, 0.13, top + 0.17, D - 0.1, roofB); for (const z of [-0.5, 0, 0.5]) t.box(-0.03, top - 0.02, z - 0.03, 0.03, top + 0.13, z + 0.03, log); // the vent's cap
+  for (const y of [1.45, 1.0]) for (const z of [0.42, 0.1, -0.25]) { // fish on rods, golden from the smoke
+    t.box(-W + 0.06, y, z - 0.012, W - 0.06, y + 0.025, z + 0.012, log);
+    for (let i = 0; i < 5; i++) { const x = -0.34 + i * 0.17; t.ellipsoid(x, y - 0.17, z, 0.03, 0.15, 0.055, 0, 7, (lat) => (lat < 0.5 ? gold : goldB)); }
+  }
+  t.obox([-0.42 - 0.2, 0.95, D + 0.36], [0.42, 0, -0.9], [0, 1, 0], [0.9, 0, 0.42], [0.4, 0.76, 0.02], tar); // the door, swung back
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 5 - r; i++) t.cylinder("x", W + 0.27, 0.09 + r * 0.155, -0.42 + r * 0.09 + i * 0.18, 0.085, 0.42, 7, log, cut); // the woodpile
+  return t.a;
+}
 /** a compost heap: a three-sided bin of boards, dark crumbly compost heaped inside, a fork leaning on it.
  * `hot`: the bin bought at Highfield, with a slatted front and a lid propped open to keep the heat in */
 export function compostBin(hot = false): number[] {
@@ -220,9 +249,9 @@ export class Property {
   /** the house's floor height (its frame's y) */
   baseY = 0;
   /** where the drying rack and the compost heap stand (null: put away, or not placed yet) */
-  rackAt: { x: number; z: number; yaw: number } | null; compostAt: { x: number; z: number; yaw: number } | null;
-  constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number } | null; compost: { x: number; z: number; yaw: number } | null }) {
-    this.rackAt = spots.rack; this.compostAt = spots.compost;
+  rackAt: { x: number; z: number; yaw: number } | null; compostAt: { x: number; z: number; yaw: number } | null; smokeAt: { x: number; z: number; yaw: number } | null;
+  constructor(private scene: Scene, readonly at: { x: number; z: number; yaw: number }, readonly jarsAt: { x: number; z: number; yaw: number }, spots: { rack: { x: number; z: number; yaw: number } | null; compost: { x: number; z: number; yaw: number } | null; smoke?: { x: number; z: number; yaw: number } | null }) {
+    this.rackAt = spots.rack; this.compostAt = spots.compost; this.smokeAt = spots.smoke ?? null;
   }
   /** the cellar hatch: beside the house, off the door's side */
   get cellarAt() {
@@ -251,6 +280,7 @@ export class Property {
     if (this.decorate) { put(this.decorate(this.tier), x, y, z, yaw, out); this.boxes.push(...placeBoxes([bedSpot(this.tier).box], x, y, z, yaw)); }
     if (this.owned.has("jars")) { const b = this.jarsAt, g = this.scene.heightAt(b.x, b.z); put(bench(), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.9, g, b.z - 0.9, b.x + 0.9, g + 0.95, b.z + 0.9]); }
     if (this.owned.has("rack") && this.rackAt) { const b = this.rackAt, g = this.scene.heightAt(b.x, b.z); put(dryingRack(), b.x, g, b.z, b.yaw, out); this.boxes.push(...placeBoxes([[-0.95, 0, -0.45, 0.95, 1.5, 0.45]], b.x, g, b.z, b.yaw)); }
+    if (this.owned.has("smoke") && this.smokeAt) { const b = this.smokeAt, g = this.scene.heightAt(b.x, b.z); put(smokehouse(), b.x, g, b.z, b.yaw, out); this.boxes.push(...placeBoxes([[-0.86, -0.3, -0.76, 0.86, 2.4, 0.76], [0.86, 0, -0.55, 1.3, 0.5, 0.45]], b.x, g, b.z, b.yaw)); }
     if (this.compostAt) { const b = this.compostAt, g = this.scene.heightAt(b.x, b.z); put(compostBin(this.owned.has("compost")), b.x, g, b.z, b.yaw, out); this.boxes.push([b.x - 0.65, g, b.z - 0.65, b.x + 0.65, g + 0.8, b.z + 0.65]); }
     if (this.owned.has("cellar")) { const b = this.cellarAt, g = this.scene.heightAt(b.x, b.z); put(cellarHatch(), b.x, g, b.z, b.yaw, out); }
     this.estate?.build(this.owned, out, this.boxes, this.seats);
