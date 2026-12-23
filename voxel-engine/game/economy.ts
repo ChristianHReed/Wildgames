@@ -7,10 +7,12 @@
  * for things (`Market.prices`, multipliers, worked out for the day by game/demand.ts): the far islands pay well for preserves.
  */
 import { dishOf, worth } from "./cook";
+import { CROP_PRICES } from "./crops";
 
 /** what one of each thing fetches at a home market (coins) */
 export const PRICES: Record<string, number> = {
-  Fish: 5, Tomato: 1, Onion: 1, Basil: 1, Wheat: 1, Wood: 1, Olives: 2,
+  ...CROP_PRICES, // (the garden's crops, plain and fine: crops.ts)
+  Fish: 5, Wood: 1, Olives: 2,
   Flour: 4, Bread: 10, Pizza: 22, "Fish stew": 26, "Grilled fish": 8, "Fried fish": 25,
   "Olive oil": 16, "Jar of sardines": 28, Passata: 16, "Pickled onions": 10,
   Crab: 7, Squid: 9, Octopus: 14, Lobster: 40, Tuna: 45, Swordfish: 90,
@@ -19,9 +21,10 @@ export const PRICES: Record<string, number> = {
   Egg: 3, Milk: 4, Wool: 8, "Goat's cheese": 22, Omelette: 14, Grapes: 1, Wine: 24,
   // fruit from your own trees (game/yard.ts): the town pays a little more for what doesn't grow there
   Apple: 3, Cherries: 4, Peach: 4, Orange: 4, Lemon: 3, Coconut: 6, Blueberries: 3,
+  "Vegetable stew": 13, "Pumpkin soup": 14, "Strawberry jam": 9, Sauerkraut: 12,
 };
 /** preserved things: in jars, they keep (a crate of them pays the far islands' premium) */
-export const PRESERVED = new Set(["Jar of sardines", "Jar of tuna", "Passata", "Pickled onions", "Olive oil", "Dried fish", "Sun-dried tomatoes", "Dried herbs", "Goat's cheese", "Wine"]);
+export const PRESERVED = new Set(["Jar of sardines", "Jar of tuna", "Passata", "Pickled onions", "Olive oil", "Dried fish", "Sun-dried tomatoes", "Dried herbs", "Goat's cheese", "Wine", "Strawberry jam", "Sauerkraut"]);
 /** a full crate sells for this much more than its contents sold loose */
 export const CRATE_BONUS = 1.3;
 /** how many go in a crate */
@@ -48,12 +51,13 @@ export const crateKind = (k: string) => (SEAFOOD.includes(k) ? "barrel" : PRESER
 
 /**
  * What each island's market sells besides tools and upgrades (game/kit.ts TOOLS, game/progress.ts): seeds and salt.
- * The town has everything; the fishing islet salt; Highfield cheap wheat seed and compost; Vinara cheap tomato
- * and basil seed. Bought one at a time (or five).
+ * The town has everything; the fishing islet salt and cabbages; Highfield cheap wheat, carrot and pumpkin seed and
+ * compost; Vinara cheap tomato, basil, strawberry and melon. Bought one at a time (or five).
  */
 export const SHOP: Record<string, { item: string; price: number }[]> = {
-  porto: [{ item: "Tomato seeds", price: 3 }, { item: "Onion sets", price: 2 }, { item: "Basil seeds", price: 2 }, { item: "Wheat seed", price: 2 }, { item: "Salt", price: 3 }],
-  skerry: [{ item: "Salt", price: 2 }, { item: "Onion sets", price: 3 }],
-  highfield: [{ item: "Wheat seed", price: 1 }, { item: "Onion sets", price: 2 }, { item: "Compost", price: 4 }, { item: "Salt", price: 3 }],
-  vinara: [{ item: "Tomato seeds", price: 2 }, { item: "Basil seeds", price: 1 }, { item: "Salt", price: 3 }],
+  porto: [{ item: "Tomato seeds", price: 3 }, { item: "Onion sets", price: 2 }, { item: "Basil seeds", price: 2 }, { item: "Wheat seed", price: 2 },
+    { item: "Carrot seeds", price: 2 }, { item: "Strawberry runners", price: 3 }, { item: "Watermelon seeds", price: 4 }, { item: "Pumpkin seeds", price: 4 }, { item: "Cabbage seeds", price: 2 }, { item: "Salt", price: 3 }],
+  skerry: [{ item: "Salt", price: 2 }, { item: "Onion sets", price: 3 }, { item: "Cabbage seeds", price: 2 }],
+  highfield: [{ item: "Wheat seed", price: 1 }, { item: "Onion sets", price: 2 }, { item: "Carrot seeds", price: 1 }, { item: "Pumpkin seeds", price: 3 }, { item: "Cabbage seeds", price: 1 }, { item: "Compost", price: 4 }, { item: "Salt", price: 3 }],
+  vinara: [{ item: "Tomato seeds", price: 2 }, { item: "Basil seeds", price: 1 }, { item: "Strawberry runners", price: 2 }, { item: "Watermelon seeds", price: 3 }, { item: "Salt", price: 3 }],
 };

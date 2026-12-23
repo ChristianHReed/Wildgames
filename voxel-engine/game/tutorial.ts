@@ -291,6 +291,11 @@ export const STEPS: Step[] = [
     done: (_w, _m, seen) => seen.has("buy-goods"),
   },
   {
+    icon: "🗓️", title: "Plant with the seasons",
+    touch: "Every crop has its <b>seasons</b>: it grows fast in them and slowly outside them. Open <b>☰ → 🗓️ Planting calendar</b> to see what to plant now. Keep a plant <b>watered</b> and pick it in season, and it may come up <b>✨ fine</b>: those sell for twice as much.",
+    done: (_w, _m, seen) => seen.has("calendar") || seen.has("fine"),
+  },
+  {
     icon: "🌊", title: "Read the sea",
     touch: "Different fish run at different <b>seasons, hours and weathers</b>. Tap the <b>clock</b> (top right) to see what's running now, and look in <b>☰ → 📖 Catch book</b> for when each kind is about. <b>Big ones</b> are worth more than small ones.",
     keys: "Different fish run at different <b>seasons, hours and weathers</b>. Click the <b>clock</b> (top right) to see what's running now, and look in <b>☰ → 📖 Catch book</b> for when each kind is about. <b>Big ones</b> are worth more than small ones.",

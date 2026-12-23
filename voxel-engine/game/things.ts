@@ -4,6 +4,7 @@
  * do with it, and whatever you have too much of can go. `npm run recipes` checks that every thing has both.
  */
 import { SEAFOOD, priceOf } from "./economy";
+import { CROP_USES, plainOf } from "./crops";
 import { SEEDS } from "./kit";
 import { SPOILED } from "./pantry";
 import { YARD, yardOf } from "./yard";
@@ -16,7 +17,7 @@ const USES: Record<string, string> = {
   Compost: "Goes in with the next seed you plant · or feed a growing plant with the 🌱 trowel",
   Flowers: "4 rot down into compost at your heap",
   Salt: "Salt a barrel of fish so it keeps · or dry fish with it",
-  Wheat: "3 grind into flour at a hand mill",
+  ...CROP_USES,
   Flour: "Bake bread or pizza in an oven",
   Olives: "8 press into olive oil in Carthage town",
   "Olive oil": "For frying fish and squid",
@@ -31,16 +32,18 @@ export function useOf(k: string) {
   if (SEEDS.some((s) => s.item === k)) return "Plant it with the 🌱 trowel";
   if (YARD.some((y) => y.item === k)) return "Put it out at home in 🔨 Build";
   if (SEAFOOD.includes(k)) return "Cook it";
-  if (IN_DISH[k]) { const f = standsFor(k); return `More filling in a dish${f ? `: use it for ${f === "Fish" || f === "Basil" ? f.toLowerCase() : f === "Tomato" ? "tomatoes" : "onions"} in recipes` : ""}`; }
+  if (IN_DISH[k]) { const f = standsFor(k); return `More filling in a dish${f ? `: use it for ${({ Tomato: "tomatoes", Onion: "onions" } as Record<string, string>)[f] ?? f.toLowerCase()} in recipes` : ""}`; }
   return cookable(k) && !dishOf(k) ? "Good in a dish" : "";
 }
 
 /** how to keep a food that goes off, for when one just did */
 export function keepTip(k: string) {
+  k = plainOf(k);
   if (k === "Fish") return "cook it, dry it, or salt it in a barrel";
   if (SEAFOOD.includes(k)) return "cook it, or salt it in a barrel";
   if (k === "Tomato" || k === "Basil") return "a crate keeps it 3× longer, dried it keeps for good";
-  if (k === "Onion") return "a crate keeps it 3× longer, pickled it keeps for good";
+  if (k === "Onion" || k === "Cabbage") return "a crate keeps it 3× longer, pickled it keeps for good";
+  if (k === "Strawberries") return "a crate keeps them 3× longer, and jam keeps for good";
   return "a crate keeps it 3× longer";
 }
 

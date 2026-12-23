@@ -17,7 +17,8 @@ import { LIKES, mood, running, seaValue, wait, type Sea } from "./running";
 import { WEATHER, type WeatherId } from "./weather";
 import { ordersOn } from "./customers";
 import { mulNow, pricesNow, TRADING } from "./demand";
-import { CRATE_FILL, priceOf, PRICES, type Market } from "./economy";
+import { CROPS, fineChance, fineOf, inSeason, paceOf } from "./crops";
+import { CRATE_FILL, priceOf, PRICES, SHOP, type Market } from "./economy";
 import { FLEET } from "./fleet";
 import { FORMS, type HullId } from "./hulls";
 import { offers, REP } from "./jobs";
@@ -131,26 +132,44 @@ function fisherman(tier: number, depth: number, jars: boolean, isles = near) {
   }
   return coins / YEAR;
 }
-function farmer(plots: number, made: boolean, isles = near) {
+/** the pot and the jars: what a farmer turns the plain crops into, dearest first (a stew or soup takes standing at the stove, so so many a day) */
+const PUT_UP: [string, Record<string, number>, number][] = [["Pumpkin soup", { Pumpkin: 1, Onion: 1 }, 12], ["Vegetable stew", { Carrot: 2, Cabbage: 1, Onion: 1 }, 12], ["Sauerkraut", { Cabbage: 2 }, 30], ["Strawberry jam", { Strawberries: 4 }, 30], ["Passata", { Tomato: 4, Basil: 1 }, 30], ["Pickled onions", { Onion: 3 }, 30]];
+/** what a plot grows in each season: the best paid of what is in season, a third of it each */
+const inBeds = (season: number) => CROPS.filter((c) => inSeason(c.crop, season) && c.crop !== "Wheat").sort((a, b) => b.gives * b.price - a.gives * a.price).slice(0, 3);
+const PLANTS = 24;
+function farmer(plots: number, made: boolean, isles = near, rank = 0, secs = 90) {
   const t = new Trade(); let coins = 0; points = 0;
   for (let day = 0; day < YEAR; day++) {
-    const grow = 150 / [1.3, 1, 0.75, 0.35][Math.round(seasonAt(day, 12)) % 4]!, work = WORK * share(isles), rounds = Math.floor(work / Math.max(grow, plots * 45)); // (a plot: pick, plant and water in 45 s)
-    const tomato = 10 * plots * rounds, onion = 28 * plots * rounds, basil = 10 * plots * rounds;
-    points += (tomato * priceOf("Tomato") + onion * priceOf("Onion") + basil * priceOf("Basil")) * WORTH.grown / YEAR;
-    coins -= 14 * 2 * 0.65 * plots * rounds; // (onion sets, but for those that come back)
-    const passata = Math.min(Math.floor(tomato / 4), basil), pickled = Math.floor(onion / 3);
-    coins += sellOff(t, day, made ? { Passata: passata, "Pickled onions": pickled, Basil: basil - passata } : { Tomato: tomato, Onion: onion, Basil: basil }, isles, isles.length > 2);
+    const season = seasonAt(day, 12), beds = inBeds(season), work = WORK * share(isles), got: Record<string, number> = {};
+    for (const c of beds) {
+      const rounds = Math.floor(work / Math.max((c.secs * (1 - (c.again ?? 0))) / paceOf(c.crop, season), plots * secs)); // (`secs`: to pick, plant and water one plot; by hand at first, quicker with a sickle, a hoe and the brass can)
+      const picked = (PLANTS / beds.length) * plots * rounds, fine = Math.floor(picked * fineChance(c.crop, season, 1, false, PERK.fine(rank))) * c.gives;
+      got[c.crop] = Math.floor(picked * c.gives) - fine; got[fineOf(c.crop)] = fine;
+      if (!c.again) coins -= picked * 0.65 * SEED_COST(c.seed); // (but for those that come back)
+    }
+    for (const [k, n] of Object.entries(got)) points += (n * priceOf(k) * WORTH.grown) / YEAR;
+    if (made) for (const [out, needs, most] of PUT_UP) {
+      const n = Math.min(most, ...Object.entries(needs).map(([k, m]) => Math.floor((got[k] ?? 0) / m)));
+      if (n > 0) { for (const [k, m] of Object.entries(needs)) got[k]! -= n * m; got[out] = n; if (out === "Sauerkraut") coins -= n * 3; } // (the salt)
+    }
+    const v = sellOff(t, day, Object.fromEntries(Object.entries(got).filter((e) => e[1] > 0)), isles, isles.length > 2);
+    coins += v; bySeason[Math.round(season) % 4]! += v / DAYS;
   }
   return coins / YEAR;
 }
+const SEED_COST = (item: string) => Math.min(...Object.values(SHOP).flatMap((l) => l.filter((s) => s.item === item).map((s) => s.price)));
+let bySeason = [0, 0, 0, 0];
 const n = (v: number) => String(Math.round(v)).padStart(5);
 const rate: number[] = [], keep = (v: number) => { rate.push(points); return v; };
 const early = { trader: keep(trader("rowboat", 150, 0)), fisherman: keep(fisherman(0, 2, false)), farmer: keep(farmer(1, false)) };
-const middle = { trader: keep(trader("cog", 800, 1)), fisherman: keep(fisherman(2, 10, true, TRADING)), farmer: keep(farmer(3, true, TRADING)) };
-const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisherman(3, 25, true, TRADING)), farmer: keep(farmer(5, true, TRADING)) };
+const middle = { trader: keep(trader("cog", 800, 1)), fisherman: keep(fisherman(2, 10, true, TRADING)), farmer: keep(farmer(3, true, TRADING, 2, 45)) };
+bySeason = [0, 0, 0, 0];
+const late = { trader: keep(trader("merchant", 4000, 3)), fisherman: keep(fisherman(3, 25, true, TRADING)), farmer: keep(farmer(5, true, TRADING, 4, 30)) };
 console.log("coins a day, roughly          trader  fisherman  farmer");
 for (const [name, l] of Object.entries({ "early (rowboat, first tools)": early, "middle (cog, jars)": middle, "late (merchant vessel)": late })) console.log(`  ${name.padEnd(29)} ${n(l.trader)}      ${n(l.fisherman)}   ${n(l.farmer)}`);
 for (const [name, l] of Object.entries({ early, middle, late })) { const v = Object.values(l); if (Math.max(...v) > 3 * Math.min(...v)) problems.push(`${name}: one loop earns over three times another (${v.map(Math.round).join(", ")})`); }
+console.log(`a late farmer's sales a day       ${SEASON_NAMES.map((s, i) => `${s} ${Math.round(bySeason[i]!)}`).join(" · ")}`);
+if (Math.max(...bySeason) > 2.2 * Math.min(...bySeason)) problems.push("the garden earns over twice as much in one season as in another");
 
 // ── what is running (running.ts) ──
 for (const s of SPECIES) if (!LIKES[s.name]) problems.push(`${s.name} has no season`);

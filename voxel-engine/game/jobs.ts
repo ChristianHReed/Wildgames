@@ -41,7 +41,7 @@ export const seaFor = (a: string, b: string) => (NEAR.includes(a) && NEAR.includ
 /** what each island asks for on its board, all of it worth bringing there */
 const NEEDS: Record<string, string[]> = {
   porto: ["Egg", "Goat's cheese", "Wine", "Grapes", "Bread", "Grilled fish"],
-  skerry: ["Tomato", "Onion", "Bread", "Flour", "Wine"],
+  skerry: ["Tomato", "Onion", "Carrot", "Cabbage", "Bread", "Flour", "Wine"],
   highfield: ["Fish", "Crab", "Fish stew", "Olive oil", "Grilled fish", "Dried fish"],
   vinara: ["Fish", "Bread", "Flour", "Wool", "Jar of sardines", "Pizza"],
 };

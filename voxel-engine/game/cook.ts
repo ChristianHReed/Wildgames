@@ -15,6 +15,7 @@
  * `npm run recipes` checks both, and that every name reads back.
  */
 import { FOOD, ICONS, RECIPES, type Recipe, type Station } from "./items";
+import { CROPS, CROP_RAW, FINE_WORDS, cropOf, fineOf, isFine, plainOf } from "./crops";
 
 /** what goes in a dish (item → how many), in the order a dish's name lists them; [one, several] */
 const WORDS: Record<string, readonly [string, string]> = {
@@ -31,6 +32,9 @@ const WORDS: Record<string, readonly [string, string]> = {
   "Fried squid": ["fried squid", "fried squid"], "Boiled crab": ["boiled crab", "boiled crabs"],
   // (new foods go at the end: a dish is kept by its name, which lists them in this order)
   Egg: ["egg", "eggs"], Milk: ["milk", "milk"], "Goat's cheese": ["goat's cheese", "goat's cheese"], Omelette: ["omelette", "omelettes"], Grapes: ["grape", "grapes"], Wine: ["wine", "wine"],
+  Carrot: cropOf("Carrot").words, Strawberries: cropOf("Strawberries").words, Watermelon: cropOf("Watermelon").words, Pumpkin: cropOf("Pumpkin").words, Cabbage: cropOf("Cabbage").words,
+  "Vegetable stew": ["vegetable stew", "vegetable stews"], "Pumpkin soup": ["pumpkin soup", "pumpkin soups"], "Strawberry jam": ["strawberry jam", "strawberry jam"], Sauerkraut: ["sauerkraut", "sauerkraut"],
+  ...FINE_WORDS,
 };
 /** everything that can be cooked */
 export const COOKABLE = Object.keys(WORDS);
@@ -39,12 +43,12 @@ const BY_WORD = new Map(COOKABLE.flatMap((k) => WORDS[k]!.map((w) => [w, k] as c
 /** how filling the things you can't eat as they are become in a dish (the rest: FOOD) */
 const RAW_FILL: Record<string, number> = {
   Fish: 14, Crab: 20, Squid: 14, Octopus: 24, Lobster: 30, Tuna: 45, Swordfish: 60,
-  Wheat: 3, Flour: 10, Basil: 1, Salt: 0, "Olive oil": 8, "Dried herbs": 2,
+  ...CROP_RAW, Flour: 10, Salt: 0, "Olive oil": 8, "Dried herbs": 2,
   Egg: 10, Wine: 4,
 };
 /** what is put up to keep fills you more in a dish than eaten as it is (FOOD) */
 export const IN_DISH: Record<string, number> = {
-  "Jar of sardines": 45, "Jar of tuna": 28, "Dried fish": 24, Passata: 18, "Sun-dried tomatoes": 9, "Pickled onions": 9, "Dried herbs": 2, "Goat's cheese": 32,
+  "Jar of sardines": 45, "Jar of tuna": 28, "Dried fish": 24, Passata: 18, "Sun-dried tomatoes": 9, "Pickled onions": 9, "Dried herbs": 2, "Goat's cheese": 32, "Strawberry jam": 17, Sauerkraut: 18,
 };
 const inDish = (k: string) => IN_DISH[k] ?? FOOD[k] ?? RAW_FILL[k] ?? 0;
 export const canFill = (k: string) => k in RAW_FILL || k in FOOD;
@@ -58,19 +62,22 @@ export const STANDS_IN: Record<string, { item: string; n: number }[]> = {
   Tomato: [{ item: "Sun-dried tomatoes", n: 3 }, { item: "Passata", n: 4 }],
   Onion: [{ item: "Pickled onions", n: 3 }],
   Basil: [{ item: "Dried herbs", n: 2 }],
+  Cabbage: [{ item: "Sauerkraut", n: 2 }],
 };
+// (a fine crop cooks like a plain one, and goes in before anything put up to keep)
+for (const c of CROPS) STANDS_IN[c.crop] = [{ item: fineOf(c.crop), n: 1 }, ...(STANDS_IN[c.crop] ?? [])];
 /** the fresh thing a preserved one stands in for, if any */
-export const standsFor = (k: string) => Object.keys(STANDS_IN).find((f) => STANDS_IN[f]!.some((s) => s.item === k));
+export const standsFor = (k: string) => isFine(k) ? plainOf(k) : Object.keys(STANDS_IN).find((f) => STANDS_IN[f]!.some((s) => s.item === k));
 /**
- * A pot or oven recipe with what is in the bag: fresh things first, and jars or dried food for what is short. What
- * can't be made up either way stays as the recipe has it.
+ * A recipe with what is in the bag: fresh things first, then fine ones, and in the pot and the oven jars or dried food for
+ * what is still short. What can't be made up either way stays as the recipe has it.
  */
 export function withKept(r: Recipe, bag: Mix): Recipe {
-  if (!cooksAnything(r.at) || r.fresh || holds(bag, r.needs)) return r;
-  const needs: Mix = {};
+  if (r.fresh || holds(bag, r.needs)) return r;
+  const needs: Mix = {}, any = cooksAnything(r.at);
   for (const [k, n] of Object.entries(r.needs)) {
     const kept: Mix = {}; let short = n - Math.floor(bag[k] ?? 0);
-    for (const s of STANDS_IN[k] ?? []) if (short > 0) {
+    for (const s of STANDS_IN[k] ?? []) if (short > 0 && (any || isFine(s.item))) {
       const c = Math.min(Math.ceil(short / s.n), Math.floor(bag[s.item] ?? 0));
       if (c > 0) { kept[s.item] = c; short -= c * s.n; }
     }

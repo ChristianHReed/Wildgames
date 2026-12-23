@@ -19,6 +19,7 @@ import { RECIPES, FOOD } from "./items";
 import { SHOP, PRICES, PRESERVED, priceOf } from "./economy";
 import { SPECIES } from "./catches";
 import { SEEDS } from "./kit";
+import { CROPS, FINE_PRICE, fineChance, fineOf, inSeason, paceOf } from "./crops";
 import { YARD } from "./yard";
 import { COOKABLE, IN_DISH, STANDS_IN, canFill, cookMix, cooksAnything, withKept, dishOf, dishName, fillOf, type Mix } from "./cook";
 import { KEEPS, SPOILED } from "./pantry";
@@ -35,7 +36,7 @@ import { DAYS } from "./seasons";
 const SOURCES: Record<string, string[]> = {
   shop: Object.values(SHOP).flatMap((l) => l.map((s) => s.item)),
   "fishing and crab pots (catches.ts)": SPECIES.map((s) => s.item),
-  "the garden (seeds → crops)": SEEDS.map((s) => s.crop),
+  "the garden (seeds → crops)": SEEDS.flatMap((s) => [s.crop, fineOf(s.crop)]),
   "planted trees and bushes (yard.ts)": YARD.filter((y) => y.fruit).map((y) => y.fruit!),
   "olive trees (olives.ts)": ["Olives"],
   "the axe": ["Wood"],
@@ -62,6 +63,20 @@ for (const r of RECIPES) {
 }
 for (const k of Object.keys(FOOD)) if (!have.has(k)) problems.push(`food "${k}" can't be had`);
 for (const k of Object.keys(PRICES)) if (!have.has(k)) problems.push(`"${k}" has a price but can't be had`);
+
+// the garden's crops (crops.ts): a seed in some shop, a price that pays for it, and something to grow in every season
+for (const c of CROPS) {
+  const cost = Math.min(...Object.values(SHOP).flatMap((l) => l.filter((s) => s.item === c.seed).map((s) => s.price)));
+  if (!isFinite(cost)) problems.push(`no shop sells ${c.seed}`);
+  if (!c.again && c.crop !== "Wheat" && c.price * c.gives <= cost * 0.65) problems.push(`${c.crop} sells for less than its seed costs`);
+  if (PRICES[c.crop] !== c.price || PRICES[fineOf(c.crop)] !== c.price * FINE_PRICE) problems.push(`${c.crop} is priced twice: crops.ts and economy.ts disagree`);
+  if (withKept({ out: "x", n: 1, at: "jars", needs: { [c.crop]: 2 }, secs: 1 }, { [fineOf(c.crop)]: 2 }).needs[fineOf(c.crop)] !== 2) problems.push(`a fine ${c.crop} can't be put in a jar`);
+  for (let s = 0; s < 4; s++) {
+    if (inSeason(c.crop, s) !== (paceOf(c.crop, s) > 1)) problems.push(`${c.crop} grows out of step with its seasons`);
+    if (!inSeason(c.crop, s) && fineChance(c.crop, s, 1, true, 1)) problems.push(`${c.crop} comes up fine out of season`);
+  }
+}
+for (let s = 0; s < 4; s++) if (CROPS.filter((c) => inSeason(c.crop, s)).length < 2) problems.push(`fewer than two crops grow well in season ${s}`);
 
 // anything cooks with anything: every single thing, pair and three, and many bigger mixes with several of each
 const NOT_FOOD = new Set(["Wood", "Wool", "Flowers", "Compost", SPOILED, ...SEEDS.map((s) => s.item)]);

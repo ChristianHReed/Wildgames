@@ -123,7 +123,7 @@ const ISLE_NEWS: Record<string, string[]> = {
   ],
 };
 
-const PLURAL: Record<string, string> = { preserved: "jars and dried food", Tomato: "tomatoes", Onion: "onions", Egg: "eggs" };
+const PLURAL: Record<string, string> = { preserved: "jars and dried food", Tomato: "tomatoes", Onion: "onions", Egg: "eggs", Carrot: "carrots", Cabbage: "cabbages", Pumpkin: "pumpkins", Watermelon: "watermelons" };
 /** what sells well here today and what doesn't, and why today is different (game/demand.ts) */
 function priceTalk(c: TalkCtx) {
   const w = wants(c.isle, c.dayN ?? 0, (c.day ?? 0.5) * 24), name = (x: Want) => PLURAL[x.item] ?? lc(x.item), short = PLURAL[w.short] ?? lc(w.short);
@@ -165,7 +165,7 @@ const SHOP_TALK: Record<string, string> = {
   porto: "Watering cans and hoes, and seed for tomatoes, onions, basil and wheat. Salt too, for a barrel of fish. Plant it, water it, and it grows itself!",
   skerry: "Crab pots: drop one off the mole and come back for crabs. And drying racks, so your fish keeps for good. Salt's cheap here.",
   highfield: "Scythes, for real fields of wheat. Wheat seed for next to nothing, and a hot compost bin: twice the compost from whatever goes off at home.",
-  vinara: "A brass watering can that holds twenty, and a cool cellar for your house: food in it keeps four times longer. Tomato and basil seed, cheap.",
+  vinara: "A brass watering can that holds twenty, and a cool cellar for your house: food in it keeps four times longer. Tomato, basil, strawberry and melon seed, cheap.",
 };
 
 export function tellerTalk(c: TalkCtx): Talk {
