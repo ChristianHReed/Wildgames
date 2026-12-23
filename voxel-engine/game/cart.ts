@@ -6,7 +6,7 @@
 import { setting } from "./setting";
 import { put } from "./models";
 import { BOX_SIZE } from "./props";
-import type { Extra } from "./layout";
+import type { Extra, Wares } from "./layout";
 import type { Box } from "./storage";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { ExtraCtx } from "./layout";
@@ -19,6 +19,8 @@ const SLOTS = [[-0.24, -0.45], [0.24, -0.45], [-0.24, 0.25], [0.24, 0.25], [0, -
 
 /** what carries boxes, however it is moved: this cart, or one with a horse (wagon.ts) */
 export type Loaded = { load: Box[]; readonly holds: number; save(): void };
+/** its load, as the market it stands by sees it */
+export const waresOf = (w: Loaded, name: string, icon: string, x: number, z: number): Wares => ({ name, icon, x, z, holds: w.holds, load: w.load, sell: (gone) => { w.load = w.load.filter((b) => !gone.has(b)); w.save(); } });
 /** put the box in your arms on it, or take the last one off */
 export function loadActs(c: PlaceCtx, w: Loaded, id: string, name: string): PlaceAct[] {
   const p = c.me, top = w.load[w.load.length - 1], list: PlaceAct[] = [];
@@ -97,6 +99,7 @@ export class Cart implements Extra, Loaded {
     list.push(...loadActs(c, this, "cart", "cart"));
     return list;
   }
+  get wares(): Wares | undefined { return this.held ? undefined : waresOf(this, "Handcart", "🛒", this.x, this.z); }
   /** take a box off for good (a load handed over) */
   hand(b: Box) { this.load = this.load.filter((o) => o !== b); this.save(); }
 }

@@ -9,7 +9,7 @@ import { setting } from "./setting";
 import { Tris, hex } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import { put } from "./models";
-import { seaDepth } from "./catches";
+import { seaDepth, type Water } from "./catches";
 
 const SAVE = `${setting.save}island-pots-1`;
 /** how long a pot soaks before there is anything in it (game seconds) */
@@ -22,7 +22,7 @@ export class Pots {
   mesh = new Float32Array(0); v = 0;
   private key = SAVE;
   private shown = "";
-  constructor(private scene: Scene) {}
+  constructor(private scene: Scene, private water?: (x: number, z: number) => Water) {}
   ready(p: Pot, now: number) { return now - p.set >= SOAK; }
   /** a pot can go here: water deep enough to sink it */
   canSet(x: number, z: number) {
@@ -52,7 +52,8 @@ export class Pots {
     this.list = this.list.filter((o) => o !== p); this.shown = ""; this.save();
     if (!this.ready(p, now)) return {};
     const got: Record<string, number> = { Crab: 1 + Math.floor(r() * (p.deep > 2 ? 3 : 2)) };
-    if (p.deep > 2.5 && r() < 0.3) got.Lobster = 1;
+    if (this.water?.(p.x, p.z) === "fresh") { if (p.deep > 1.5 && r() < 0.3) got.Fish = p.deep > 2.5 ? 3 : 2; } // (an eel got in after them)
+    else if (p.deep > 2.5 && r() < 0.3) got.Lobster = 1;
     else if (p.deep > 1.5 && r() < 0.2) got.Octopus = 1;
     return got;
   }

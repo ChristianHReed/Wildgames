@@ -14,7 +14,7 @@ import { loading, hideLoading } from "../farm/loading";
 import { Fair } from "../island/chain/fair";
 import { TOWN, REALM } from "./terms";
 import { loadRealm } from "./realm";
-import { HALF, heightAt, makeLand, realmScene, waterAt, WILD } from "./land";
+import { HALF, heightAt, makeLand, realmScene, waterAt, WILD, woodland } from "./land";
 import { townLayout } from "./town";
 import { townsfolk } from "./folk";
 import { lakeside } from "./lakeside";
@@ -32,9 +32,10 @@ async function go() {
   const land = realmScene(phone), layout = townLayout(heightAt);
   layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200]].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
   layout.water = waterAt;
+  layout.finds = { kind: "wood", spots: woodland(), perDay: 8 };
   const town = lakeside(heightAt);
   layout.stations = town.stations; layout.work = town.work;
-  layout.extras = () => [townsfolk(heightAt), new Fair(REALM, layout.fair!, heightAt), ...town.extras(), new Wildlife(WILD)];
+  layout.extras = () => [townsfolk(heightAt, layout), new Fair(REALM, layout.fair!, heightAt), ...town.extras(), new Wildlife(WILD)];
   setSeaChart({ here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));

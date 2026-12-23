@@ -21,16 +21,22 @@ const WORDS: [RegExp, string][] = [
   [/\bJars? of sardines\b/g, "Potted fish"], [/\bjars? of sardines\b/g, "potted fish"], [/\bsardines\b/g, "potted fish"],
   [/\bPizza\b/g, "Tomato flatbread"], [/\bpizza\b/g, "tomato flatbread"], [/\bPassata\b/g, "Tomato relish"], [/\bpassata\b/g, "tomato relish"],
   [/\bBoiled crab\b/g, "Boiled crayfish"], [/(?<![Ss]hore )\bcrabs?\b/g, "crayfish"], [/\bCrabs?\b/g, "Crayfish"], [/🦀/g, "🦞"],
+  [/🐚/g, "🍂"], [/\bShells and sea glass wash up on the beaches\b/g, "Acorns, feathers and antlers lie in the woods"], [/\bfind them on the beaches\b/g, "find them in the woods"],
   [/\bFair winds!/g, "Safe roads!"], [/\bfull hold\b/g, "full cart"], [/\bthe gulls\b/g, "the jackdaws"],
 ];
 
 /** (package.json says nothing here has side effects, so the page must use what it imports) */
 export const TITLE = "The Realm";
 useSetting({
-  title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true, map: true, together: false,
+  title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true,
+  barn: { wall: M.daub, foot: M.stone, footB: M.stoneB, beam: M.oak, roof: [M.thatchA, M.thatchB, M.thatchC], ridge: M.thatchD, door: M.plank, doorB: M.plankB, trim: M.oakB, frame: true },
+  map: true, together: false,
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",
-  tourSkips: ["Shoot a net", "Sign a standing contract", "Hire a helper", "Take on a great order", "Keep animals", "Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Save up for a boat", "Go sailing", "Swim",
+  tourSkips: ["Shoot a net", "Sign a standing contract", "Hire a helper", "Take on a great order", "Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Save up for a boat", "Go sailing", "Swim",
     "Take a job", "Buy and carry goods", "Shape the land", "Move your island about", "Call a boat", "Take the ferry"],
+  tourTexts: {
+    "Keep animals": "The market sells <b>hens, goats, lambs and sheep</b> (🧺 Shop): carry one home in your arms and set it down by your house. Once you're a Grower, buy a <b>barn</b>. Fill its <b>trough</b> with wheat, and animals that eat every day win ♥♥♥ and give <b>twice as much</b>.",
+  },
 });

@@ -49,6 +49,8 @@ export const PERK = {
   fine: (l: number) => l * 0.05,
   tomorrow: (l: number) => l >= 2,
   crateCost: (l: number) => (l >= 5 ? 0.9 : l >= 3 ? 0.95 : 1),
+  /** where the roads are the trade (the realm): what crates fetch, the cartloads on the board each day, and what those pay */
+  crateSale: (l: number) => (l >= 4 ? 1.1 : 1), loads: (l: number) => (l >= 3 ? 2 : 1), haulage: (l: number) => (l >= 5 ? 1.25 : 1),
   moreCrates: (l: number) => (l >= 4 ? 1 : 0),
 };
 /** points for each coin's worth: caught, grown (sold raw, both: what you cook of them is worth more), sold as cargo, sold out of

@@ -15,6 +15,7 @@ import { label } from "./cook";
 import type { Player } from "../farm/player";
 import type { Extra, ExtraCtx } from "./layout";
 import type { Stores } from "./storage";
+import type { Path } from "./ranks";
 
 export type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
 /** somewhere to sleep: the mattress's middle and top, the floor, which way the head lies, where to stand beside it */
@@ -40,6 +41,10 @@ export type PlaceCtx = ExtraCtx & {
   /** the watering can: none, full, or room in it; and fill it */
   can(): "none" | "full" | "low"; fillCan(): void;
   icon(k: string): string; sound(name: string): void;
+  /** have you bought this (a deed's id: property.ts)? and it is yours from now on, paid for already */
+  has?(deed: string): boolean; gain?(deed: string): void;
+  /** your rank on a path (ranks.ts) */
+  rank?(p: Path): number;
   /** tell the tour something was done */
   done?(what: string): void;
 };

@@ -9,6 +9,7 @@
  * Part spaces follow character.ts (y up, facing −z, right hand +x): hips at 0.95, chest from the waist, head from
  * the neck, limbs hanging from their joints.
  */
+import { setting } from "../game/setting";
 import { chestModel, forearm, hipsModel, shinModel, thighModel, upperArmModel } from "./clothes";
 import { headModel } from "./head";
 import { hx, type RGB } from "./lowmesh";
@@ -207,7 +208,7 @@ export function randomLook(rnd: () => number, sex?: Sex, age?: Age): Look {
 // ───────────────────────── saving the player's look ─────────────────────────
 const KEY = "cozy-island-look-1";
 /** the pieces bought on one island only, by kind (a hat, a top or a bottom) */
-const CLOSET = "cozy-island-wardrobe-1";
+const CLOSET = `${setting.save}island-wardrobe-1`;
 export type Garment = HatKind | TopKind | LegKind;
 const closet = (): string[] => { try { const l = JSON.parse(localStorage.getItem(CLOSET) ?? "[]"); return Array.isArray(l) ? l : []; } catch { return []; } };
 /** every piece sold on one island only, and how it is put on */

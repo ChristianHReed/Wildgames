@@ -4,6 +4,8 @@
  * the sand with a glint over it; walk up and pick it up. What turns up depends on the island (the rare ones only on
  * some), so the 🐚 collection fills as you sail about. Picked ones are gone until the next day's tide.
  *
+ * A land without such a shore says where things lie itself (layout.ts `finds`: the realm's woods, `collect: "wood"`).
+ *
  * Where the shore is: found once per island from the scene's height (ground a little above the water with the sea
  * close by, flat enough to stand on), with anything built over it left out (the world is asked).
  */
@@ -23,7 +25,8 @@ export class Beachcomb {
   /** which day the finds are for, and which of that day's were picked */
   day = -1; taken: number[] = [];
   mesh = new Float32Array(0); v = 0;
-  constructor(private scene: Scene, private isle: string, solidAbove: (x: number, y: number, z: number) => boolean, /** finds a day */ private perDay = 3) {
+  constructor(private scene: Scene, private isle: string, solidAbove: (x: number, y: number, z: number) => boolean, /** finds a day */ private perDay = 3, /** not along the shore: these places, and that kind of thing */ private o: { kind: "beach" | "wood"; spots?: [number, number, number][] } = { kind: "beach" }) {
+    if (o.spots) { this.spots = o.spots; return; }
     const S = scene, wy = S.waterY ?? 0, H = S.half - 3;
     for (let x = -H; x <= H; x += 1.5) for (let z = -H; z <= H; z += 1.5) {
       const h = S.heightAt(x, z);
@@ -39,7 +42,7 @@ export class Beachcomb {
     if (day === this.day) return;
     this.day = day; this.taken = taken.slice(); this.finds = [];
     if (!this.spots.length) { this.build(); return; }
-    const pool = DECOR.filter((d) => d.collect === "beach" && (!d.isles || d.isles.includes(this.isle.split("-")[0]!))), tot = pool.reduce((a, d) => a + (d.w ?? 1), 0);
+    const pool = DECOR.filter((d) => d.collect === this.o.kind && (!d.isles || d.isles.includes(this.isle.split("-")[0]!))), tot = pool.reduce((a, d) => a + (d.w ?? 1), 0);
     const seed = day * 977 + strHash(this.isle), used = new Set<number>();
     for (let k = 0; k < this.perDay; k++) {
       let i = Math.floor(hash(seed + k * 13) * this.spots.length);
