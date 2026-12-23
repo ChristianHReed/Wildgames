@@ -10,7 +10,7 @@ Engine-neutral game-design practice (from *awesome-gamedev-agent-skills*, see `N
 - **Ladder:** start fishing from land, then a fishing boat, then bigger boats carrying crates, then a merchant vessel with crew.
 - **Look:** gentle and storybook. Nothing punishes hard: pass out from hunger and the ferryman carries you home.
 
-Read the code before changing it. `game/game.ts` is the hub; `game/items.ts` (recipes, food), `game/economy.ts` (prices, shops), `game/trade.ts` (goods to buy, stock, easing prices), `game/progress.ts` (the upgrade path), `game/catches.ts` (species, rods), `game/tutorial.ts` (the tour) hold the data.
+Read the code before changing it. `game/game.ts` is the hub; `game/items.ts` (recipes, food), `game/economy.ts` (prices, shops), `game/trade.ts` (goods to buy, stock, easing prices), `game/progress.ts` (the upgrades: a shared start, three paths, the house), `game/ranks.ts` (fisherman, farmer and trader ranks: points, names, perks; `npm run loops` prints the days each takes), `game/catches.ts` (species, rods), `game/tutorial.ts` (the tour) hold the data.
 
 ## 1. The ladder (survival-crafting)
 

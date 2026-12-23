@@ -148,6 +148,8 @@ export type Game = {
   dispose?(): void;
   /** before the player moves (walk mode). Return true when the game placed the player itself (riding a boat) */
   update(dt: number, inp: Input): boolean;
+  /** cut pieces (wheat, wood) the player just gathered into the bag */
+  gathered?(got: Record<string, number>): void;
   /** a tap or click in walk mode: true when the game used it, so the tool does not act */
   tap(ndc: [number, number]): boolean;
   /** meshes to draw (7 floats a vertex, world space); `v` changes when a mesh has changed. `dry` layers only write

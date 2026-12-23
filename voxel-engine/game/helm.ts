@@ -205,6 +205,8 @@ export class Helm {
   }
 
   // ── the chart ──
+  /** schools of fish to mark on it (sea coordinates) */
+  fish: { x: number; z: number; tuna: boolean }[] = [];
   /** open the chart: "hand" (a map held in the hands) or "table" (on a chart table) */
   open(mode: "hand" | "table", sea: [number, number], heading: number) {
     if (!this.root) return;
@@ -340,6 +342,15 @@ export class Helm {
       g.font = `italic 700 ${Math.max(12, Math.min(22, 14 + v.s * 6))}px Georgia,serif`;
       g.fillText(i.name, X(i.at[0]), Y(i.at[1] + i.r) + 18);
       if (!i.near) { g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#8a4a2a"; g.fillText("open water: a decked ship", X(i.at[0]), Y(i.at[1] + i.r) + 33); g.fillStyle = "#4a321d"; }
+    }
+    // where fish are running, once you know the signs (ranks.ts): a ring of ripples and a fish, the tuna's darker
+    const marked: [number, number][] = [];
+    if (v.s > 0.14) for (const f of this.fish) {
+      const x = X(f.x), y = Y(f.z), k = Math.max(4.5, Math.min(11, 5 + v.s * 4)); if (x < -20 || y < -20 || x > W + 20 || y > H + 20 || marked.some(([a, b]) => Math.hypot(a - x, b - y) < k * 3.4)) continue; // (room between them: zoom in for the rest)
+      marked.push([x, y]);
+      g.strokeStyle = f.tuna ? "rgba(24,52,92,.55)" : "rgba(30,96,110,.5)"; g.lineWidth = 1; g.beginPath(); g.arc(x, y, k * 1.75, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = f.tuna ? "#1c3a66" : "#1f6f78"; g.beginPath(); g.ellipse(x - k * 0.15, y, k * 0.85, k * 0.42, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(x + k * 0.5, y); g.lineTo(x + k * 1.15, y - k * 0.45); g.lineTo(x + k * 1.15, y + k * 0.45); g.closePath(); g.fill();
     }
     // where you've sailed: a dotted track
     if (track.length > 1) { g.setLineDash([2, 5]); g.strokeStyle = "rgba(74,50,29,.55)"; g.lineWidth = 1.5; g.beginPath(); track.forEach((p, k) => (k ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.lineTo(X(this.seaNow[0]), Y(this.seaNow[1])); g.stroke(); g.setLineDash([]); }

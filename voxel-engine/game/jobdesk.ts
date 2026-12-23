@@ -14,7 +14,7 @@ import type { Scene } from "../farm/scene";
 import { Folk } from "../island/chain/folk";
 import type { Boat } from "./boat";
 import { iconOf, label } from "./cook";
-import { bestIsle, percent, pricesNow, TRADING, wants, type Want } from "./demand";
+import { bestIsle, percent, pricesNow, shortOf, TRADING, wants, type Want } from "./demand";
 import { CRATE_FILL, type Market } from "./economy";
 import type { Trade } from "./trade";
 import { FESTS, hourText } from "./festivals";
@@ -94,6 +94,8 @@ export type DeskHost = {
   event(id: string): void;
   /** the panel showing rows is redrawn */
   refresh(): void; prices(): void; trade(): Trade;
+  /** a trader who hears of tomorrow's shortages; a job done, for the trader's rank */
+  tomorrow(): boolean; delivered(pay: number): void;
 };
 
 export class JobDesk implements Extra, TalkInteraction {
@@ -152,7 +154,7 @@ export class JobDesk implements Extra, TalkInteraction {
     if (!m || !b || Math.abs(b.speed) > 1.2 || Math.hypot(b.x - m.x, b.z - m.z) > BOAT_NEAR) return;
     for (const j of this.riders(b)) if (j.to === this.h.isle) {
       const late = this.late(j), pay = late ? Math.round(j.pay / 2) : j.pay;
-      this.landed.push(j); this.jobs.end(j, !late); this.h.pay(pay); this.h.cheer(); this.priced = "";
+      this.landed.push(j); this.jobs.end(j, !late); this.h.delivered(pay); this.h.pay(pay); this.h.cheer(); this.priced = "";
       this.h.say(late ? `🧍 ${j.who} steps ashore, late: half the fare. +${pay} 🪙` : `🧍 ${j.who} steps ashore at ${name(j.to)}. +${pay} 🪙`, 3.4);
       this.h.refresh();
     }
@@ -310,7 +312,7 @@ export class JobDesk implements Extra, TalkInteraction {
     this.jobs.end(j, true); this.sweep(); // (their own goods go with the crates they came in)
     this.priced = ""; this.price();
     const now = repOf(this.jobs.rep[j.to] ?? 0);
-    this.h.pay(j.pay); this.h.cheer();
+    this.h.delivered(j.pay); this.h.pay(j.pay); this.h.cheer();
     this.h.say(now !== was ? `+${j.pay} 🪙 · ${now.name} on ${name(j.to)}: the market pays you ${Math.round(now.add * 100)}% more` : `📜 Delivered! +${j.pay} 🪙`, 3.2);
     this.h.refresh();
   }
@@ -354,7 +356,7 @@ export class JobDesk implements Extra, TalkInteraction {
     return TRADING.map((isle) => {
       const w = wants(isle, day, hour), why = [`short of ${label(w.short).toLowerCase()} today`, ...(w.fest ? [`getting ready for the ${w.fest.name}`] : [])];
       return { icon: { porto: "🏛", skerry: "🐟", highfield: "🌾", vinara: "🍇" }[isle] ?? "🏝", name: `${name(isle)}${isle === this.h.isle ? " · you are here" : ""}`,
-        sub: `${this.wantText(isle, 8)}. Pays less: ${w.down.map((x) => label(x.item).toLowerCase()).join(", ")}. ${why.join(", ").replace(/^./, (c) => c.toUpperCase())}.`, btn: "", ok: false, go: () => {} };
+        sub: `${this.wantText(isle, 8)}. Pays less: ${w.down.map((x) => label(x.item).toLowerCase()).join(", ")}. ${why.join(", ").replace(/^./, (c) => c.toUpperCase())}.${this.h.tomorrow() ? ` 🔮 Tomorrow: short of ${label(shortOf(isle, Math.floor(day) + 1)).toLowerCase()}.` : ""}`, btn: "", ok: false, go: () => {} };
     });
   }
   /** a word beside a thing in the Sell tab: what is special about its price here, or where it sells better */
