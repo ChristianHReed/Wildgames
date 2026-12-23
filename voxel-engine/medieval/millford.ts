@@ -57,7 +57,8 @@ export const HAY: P2[] = [p(-52, 6.4), p(-33, 14), p(22, 40), p(20, 43)];
 const WHEAT: Rect[] = [{ x0: O.x - 82, z0: O.z + 8, x1: O.x - 60, z1: O.z + 20 }];
 export const PASTURE: Rect = { x0: O.x + 22, z0: O.z + 34, x1: O.x + 44, z1: O.z + 54 };
 const strip = (x0: number, z0: number, x1: number, z1: number, a: string, b: string): [Rect, RGB, RGB] => [{ x0: O.x + x0, z0: O.z + z0, x1: O.x + x1, z1: O.z + z1 }, hex(a), hex(b)];
-const STRIPS = [strip(-104, -50, -58, -38, "#c9b06a", "#b99f5a"), strip(-104, -36, -58, -26, "#7d6040", "#6d5236"), strip(-104, -24, -58, -14, "#86a24c", "#7a9642"), strip(-56, -50, -20, -24, "#c9b06a", "#b99f5a"), strip(14, -62, 58, -46, "#7d6040", "#6d5236"), strip(40, -44, 66, -16, "#86a24c", "#7a9642")];
+/** the open fields, as colours: cut wheat, ploughland, greens, cut wheat, ploughland, greens */
+export const STRIPS = [strip(-104, -50, -58, -38, "#c9b06a", "#b99f5a"), strip(-104, -36, -58, -26, "#7d6040", "#6d5236"), strip(-104, -24, -58, -14, "#86a24c", "#7a9642"), strip(-56, -50, -20, -24, "#c9b06a", "#b99f5a"), strip(14, -62, 58, -46, "#7d6040", "#6d5236"), strip(40, -44, 66, -16, "#86a24c", "#7a9642")];
 
 const road = (pts: P2[], w = 1.4) => PATHS.add(pts, w);
 road([p(14, 0), p(34, 1), p(52, 8), p(63, 20), p(72.6, 32), p(73, 36)], 1.6); road([p(52, 8), p(54, 30), p(57, 52), p(61, 64.5)], 1.1); road([p(46, 6), p(47.8, 18)], 0.8);
@@ -66,7 +67,7 @@ road([p(0, 10), p(-1, 30), p(-2, 48)], 1.2); road([p(20, 1), p(16.6, -5)], 0.9);
 export const FLATS = new Flats(26);
 const KEEP: Rect[] = [], PLOTS = [...HOUSES, CHURCH_AT, BELL_AT].map((o) => pad(o, 0.7));
 export const MILLFORD: Site = {
-  id: "millford", bounds: { x0: O.x - 112, z0: O.z - 72, x1: O.x + 96, z1: O.z + 84 }, flats: FLATS,
+  id: "millford", bounds: { x0: O.x - 112, z0: O.z - 72, x1: O.x + 96, z1: O.z + 84 }, streets: { x0: O.x - 46, z0: O.z - 40, x1: O.x + 40, z1: O.z + 48 }, flats: FLATS,
   level(h) {
     FLATS.add(SQUARE, h(O.x, O.z), 0.8);
     for (const o of [...HOUSES, CHURCH_AT, BELL_AT]) { const r = pad(o, o === BELL_AT ? 0.3 : 0.5), mill = "room" in o && o.room === "mill"; FLATS.add(mill ? pad(o, 0.05) : r, mill ? MILL_FOOT : o === BELL_AT ? h(CHURCH_AT.x, CHURCH_AT.z) : h(o.x, o.z), mill ? 0 : 0.5); KEEP.push(r); }

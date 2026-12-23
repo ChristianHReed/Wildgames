@@ -14,6 +14,8 @@ export type Site = {
   id: string;
   /** nothing of it (its roads aside) is outside this */
   bounds: Rect;
+  /** its streets: among houses and people, where a wagon goes no faster than a trot */
+  streets: Rect;
   /** where the town's own ground is level */
   flats: Flats;
   /** level the ground, given the land as it lies */
@@ -24,7 +26,7 @@ export type Site = {
   keeps(x: number, z: number, m: number): boolean;
   kinds(h: H): Kind[];
 };
-const LAKESIDE: Site = { id: "lakeside", bounds: { x0: -TOWN_R, z0: -90, x1: TOWN_R, z1: 90 }, flats: FLATS, level: levelTown, color: townColor, keeps: townKeeps, kinds: townKinds };
+const LAKESIDE: Site = { id: "lakeside", bounds: { x0: -TOWN_R, z0: -90, x1: TOWN_R, z1: 90 }, streets: { x0: -46, z0: -50, x1: 46, z1: 46 }, flats: FLATS, level: levelTown, color: townColor, keeps: townKeeps, kinds: townKinds };
 export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE];
 /** everywhere the roads go (coarse, so the open country costs nothing) */
 const ROADS: Rect[] = PATHS.lines.map((l) => ({ x0: Math.min(...l.pts.map((p) => p[0])) - 6, z0: Math.min(...l.pts.map((p) => p[1])) - 6, x1: Math.max(...l.pts.map((p) => p[0])) + 6, z1: Math.max(...l.pts.map((p) => p[1])) + 6 }));
@@ -44,3 +46,5 @@ export const siteKeeps = (x: number, z: number, m: number) => (roads(x, z) && PA
 export const siteKinds = (h: H) => SITES.flatMap((s) => s.kinds(h));
 /** in a town, or near enough to one that nothing wild comes */
 export const inTown = (x: number, z: number, m = 25) => SITES.some((s) => inR(x, z, s.bounds, m));
+/** on a town's streets */
+export const inStreets = (x: number, z: number) => SITES.some((s) => inR(x, z, s.streets));

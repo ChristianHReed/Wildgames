@@ -12,7 +12,7 @@ import { PI } from "../island/med-kit";
 import { M, pick } from "./kit";
 import { bed, furnish, type Room } from "./rooms";
 
-export type Shop = "brewery" | "potter" | "chandler" | "butcher" | "tanner" | "guild" | "mill" | "kitchen" | "barracks" | "armoury" | "bare";
+export type Shop = "brewery" | "potter" | "chandler" | "butcher" | "tanner" | "guild" | "mill" | "kitchen" | "barracks" | "armoury" | "keep";
 export type AnyRoom = Room | Shop;
 type Size = { seed: number; hx: number; hz: number; floors: number };
 const F = 0.2, FIRE = glow(hex("#ff8a34")), FIREB = glow(hex("#ffc25a")), BRICK = [hex("#9a5a42"), hex("#8a4e3a"), hex("#a8664c")] as const;
@@ -22,6 +22,8 @@ export const COPPER = hex("#b8703e"), BREW = hex("#a8722e"), TAN = hex("#5c3b22"
 export const benchOf = (room: AnyRoom, hx: number): { x: number; z: number } => (room === "mill" ? { x: -(hx - PI) + 1.9, z: 0.6 } : room === "kitchen" ? { x: -(hx - PI) + 1.25, z: 0.5 } : { x: -(hx - PI) + 1.3, z: 0.6 });
 /** the kitchen's fire and its oven; the mill's stones; the barracks' beds: [x, z, the floor's height] */
 export const kitchenPot = (hx: number) => ({ x: -(hx - PI) + 0.85, z: 0.2 }), kitchenOven = (hx: number) => ({ x: -(hx - PI) + 1.0, z: 1.75 }), stonesAt = (hx: number) => ({ x: -(hx - PI) + 1.0, z: 0.5 });
+/** in the keep: where the beds stand (on its second and fourth storeys), and the chess table (on its third) */
+export const keepBed = (hx: number, hz: number) => ({ x: hx - PI - 0.6, z: hz - PI - 1.1 }), CHESS = (hx: number) => ({ x: hx - PI - 1.5, z: 2.6 });
 export const barrackBeds = (hx: number, hz: number) => { const ix = hx - PI, iz = hz - PI, l: { x: number; z: number; y: number }[] = []; for (const x of [ix - 0.55, ix - 2.0]) for (const z of [iz - 1.05]) l.push({ x, z, y: 2.9 }); return l; };
 
 /** courses of brick over a box's face to the room (+x) */
@@ -96,6 +98,15 @@ export function fitOut(room: AnyRoom, o: Size): Part[] {
     t.box(L + 0.02, F + 0.9, -0.5, L + 0.1, F + 1.0, iz - 0.2, M.oak); t.box(L + 0.02, F + 1.6, -0.5, L + 0.1, F + 1.7, iz - 0.2, M.oak); t.box(L, F, -0.5, L + 0.2, F + 0.1, iz - 0.2, M.oak); // racks on both walls
     t.box(ix - 0.1, F + 0.9, 0.35, ix - 0.02, F + 1.0, iz - 0.2, M.oak); t.box(ix - 0.1, F + 1.6, 0.35, ix - 0.02, F + 1.7, iz - 0.2, M.oak);
     t.box(-0.6, F, iz - 0.62, 0.35 - 0.6, F + 0.5, iz - 0.1, M.oakC);
+  }
+  if (room === "keep") { // a room to a storey, in the corner the stairs leave free: the steward's desk, a guest's bed, the chess table, the lord's own bed
+    t.box(ix - 2.6, F + 0.7, 0.9, ix - 1.2, F + 0.77, 1.6, M.plank); for (const x of [ix - 2.55, ix - 1.32]) for (const z of [0.94, 1.48]) t.box(x, F, z, x + 0.08, F + 0.7, z + 0.08, M.oak);
+    t.box(ix - 0.6, F, 0.2, ix - 0.05, F + 0.5, 1.1, M.oakC); for (const z of [0.3, 0.9]) t.box(ix - 0.62, F, z, ix - 0.03, F + 0.52, z + 0.06, M.iron);
+    for (const [y, c] of [[2.9, M.green], [8.7, M.blue]] as const) { const b = keepBed(o.hx, o.hz); bed(t, b.x, b.z, y, c); t.box(ix - 0.6, y, -0.6, ix - 0.05, y + 0.42, 0.3, M.oakC); }
+    const q = CHESS(o.hx); t.box(q.x - 0.4, 5.8 + 0.66, q.z - 0.4, q.x + 0.4, 5.8 + 0.72, q.z + 0.4, M.oak); t.box(q.x - 0.06, 5.8, q.z - 0.06, q.x + 0.06, 5.8 + 0.66, q.z + 0.06, M.oakB); t.box(q.x - 0.25, 5.8, q.z - 0.25, q.x + 0.25, 5.8 + 0.05, q.z + 0.25, M.oakB);
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) t.box(q.x - 0.28 + i * 0.07, 6.52, q.z - 0.28 + j * 0.07, q.x - 0.21 + i * 0.07, 6.53, q.z - 0.21 + j * 0.07, (i + j) % 2 ? M.cream : M.dark);
+    for (const e of [-1, 1]) { t.cylinder("y", q.x + e * 0.72, 6.02, q.z, 0.18, 0.44, 9, M.oakC, M.blue); }
+    for (const [y, c] of [[2.9, M.red], [5.8, M.blue], [8.7, M.gold]] as const) t.box(-1.4, y + 0.004, 0.4, 1.4, y + 0.012, 2.4, c); // a rug to each
   }
   cullCovered(t); return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }

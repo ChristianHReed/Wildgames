@@ -52,7 +52,7 @@ road([c(30, 0), c(8, 0), c(-6, -2), c(-15, -12)], 1.5); road([c(-6, -2), c(-10, 
 export const FLATS = new Flats(40);
 const packed = [hex("#a08a64"), hex("#96805c"), hex("#8f9a58"), hex("#aa9670")];
 export const CASTLE: Site = {
-  id: "aldermere", bounds: { x0: C.x - 64, z0: C.z - 58, x1: RAMP.x1 + 4, z1: C.z + 58 }, flats: FLATS,
+  id: "aldermere", bounds: { x0: C.x - 64, z0: C.z - 58, x1: RAMP.x1 + 4, z1: C.z + 58 }, streets: rect(C.x, C.z, 40, 31), flats: FLATS,
   level(h) {
     FLATS.add(YARD, LEVEL, 0.6);
     // the ramp: short level pieces, a step of the ground's grid between them
@@ -75,7 +75,7 @@ export const CASTLE: Site = {
     for (const s of [-1, 1]) for (const k of [0.5, 1.5]) put(TX, s * (GATE.hx + k * WALL.run), E);
     wall.forEach((l, i) => K.add("curtain", curtain(601 + i), l));
     K.add("drum-tower", drumTower(), TOWERS.map((o) => at(o))); K.add("gatehouse", gatehouse(), [at(GATE_AT)]); K.add("wall-steps", wallSteps(), FLIGHTS.map((o) => at(o)));
-    K.add("keep", keep(), [at(KEEP_AT)]); K.add("great-hall", greatHall(), [at(HALL_AT)]); K.add("castle-stable", leanTo(), [at(STABLE_AT)]);
+    K.add("keep", keep(), [at(KEEP_AT)]); K.add("keep-rooms", fitOut("keep", { seed: 651, ...KEEP }), [at(KEEP_AT)]); K.add("great-hall", greatHall(), [at(HALL_AT)]); K.add("castle-stable", leanTo(), [at(STABLE_AT)]);
     ROOMS.forEach((o, i) => { K.add(`castle-house-${i}`, townHouse(o), [at(o)]); K.add(`castle-room-${i}`, fitOut(o.room, o), [at(o)]); });
     K.add("notice-board", noticeBoard(), [at(CBOARD)]); K.add("well", well(33), [at({ x: CWELL[0], z: CWELL[1], yaw: 0 })]); K.add("hitching-rail", hitchingRail(), [at(CRAIL)]);
     K.add("brazier", brazier(), BRAZIERS.map(([x, z]) => at({ x, z, yaw: 0 })));
