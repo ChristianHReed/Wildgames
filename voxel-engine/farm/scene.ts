@@ -11,6 +11,7 @@ import type { AvatarState } from "./character";
 import type { Placement } from "../voxelcore";
 import type { Kind } from "./farm-scene";
 import type { World } from "./world";
+import type { Arrows } from "./arrows";
 import type { Player, Input } from "./player";
 
 type RGB = readonly [number, number, number];
@@ -143,6 +144,9 @@ export type GameHost = {
   swing?(): void;
   /** swing the axe along a ray (its thumb button; a tap swings it by itself) */
   chop?(eye: number[], dir: number[]): void;
+  /** the bow in the hand (a game with `Game.bow`): begin or let go a draw aimed at the middle of the view, how far it is
+   * drawn (0..1), and every arrow in the world */
+  bow?: { draw(on: boolean): void; readonly drawn: number; readonly arrows: Arrows };
   /** open the "Play together" panel (split-screen co-op, farm/coop.ts); only there on tablets and computers */
   together?(): void;
   /** open the "Play online" panel (farm/online.ts): friends on other devices and networks */
@@ -196,6 +200,17 @@ export type Game = {
   /** where the sea's glowing plankton is stirred up (a boat's wake, an oar's stroke, a swimmer): 4 floats each,
    * x z, strength, radius (m); `rgb` the glow's colour (linear) */
   seaGlow?(): { pts: Float32Array; n: number; rgb: readonly number[] } | null;
+  /** a game you hunt in: its arrows go where the middle of the view is, not where the finger lets go */
+  bow?: {
+    /** can the bow be drawn now (in hand, hands free, an arrow left)? */
+    ready(): boolean;
+    /** an arrow has gone */
+    loosed(): void;
+    /** how far along a ray (origin o, unit d, up to len) it meets an animal, or null */
+    mark(o: readonly number[], d: readonly number[], len: number): number | null;
+    /** an arrow flew from a to b at `speed` m/s: true if it struck an animal */
+    struck(a: readonly number[], b: readonly number[], speed: number): boolean;
+  };
   /** what the hand holds instead of the tool (a fishing rod), or null */
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };

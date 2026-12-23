@@ -345,6 +345,13 @@ const ALL: Step[] = [
     to: (w) => w.ferry(),
     done: (_w, _m, seen) => seen.has("ferry"),
   },
+  {
+    icon: "🏹", title: "Try your bow",
+    touch: "Tap the <b>tool slot</b> and take the <b>🏹 bow</b>. <b>Hold</b> the 🏹 button or anywhere on the screen to draw, <b>drag to aim</b>, and let go when the ring is small. Deer, boar and goats live outside town: walk up slowly, for they bolt if you run. Pick your arrows up again by walking to them.",
+    keys: "Click the <b>tool slot</b> and take the <b>🏹 bow</b>. <b>Hold the mouse still a moment</b> to draw, <b>drag to aim</b>, and let go when the ring is small. Deer, boar and goats live outside town: walk up slowly, for they bolt if you run. Pick your arrows up again by walking to them.",
+    glow: "#g-tool",
+    done: (_w, _m, seen) => seen.has("arrow"),
+  },
 ];
 /** the steps this setting has (game/setting.ts) */
 export const STEPS: Step[] = ALL.filter((s) => !setting.tourSkips.includes(s.title)).map((s) => ({ ...s, title: setting.words(s.title), touch: setting.words(s.touch), keys: s.keys && setting.words(s.keys) }));
