@@ -7,10 +7,11 @@
  * those on the compositor, so the man keeps rowing while the world is built. The arm keyframes come from a small
  * two-bone reach worked out here once, so the hands stay on the oar handles through the whole stroke.
  *
+ * The parts, the words and the colours of the sky are farm/loader-kit.ts, shared with the realm's cart (medieval/loader.ts).
  * The app shows it with `loading(text)` and takes it away with `loaded()` (farm/loading.ts).
  */
 
-type Rect = [x: number, y: number, w: number, h: number, colour: string];
+import { type Rect, aim, baseCss, part, px, unwrap, words } from "./loader-kit";
 
 const PERIOD = 2.6; // seconds per stroke
 const W = 84, H = 46, WATER = 31; // the stage, in art pixels; the sea's surface row
@@ -80,10 +81,6 @@ const stroke = (p: number) => {
 };
 const rad = Math.PI / 180;
 const turn = (x: number, y: number, deg: number): [number, number] => { const c = Math.cos(deg * rad), s = Math.sin(deg * rad); return [x * c - y * s, x * s + y * c]; };
-/** the CSS rotation that points a part drawn down its +y axis along (x, y) */
-const aim = (x: number, y: number) => Math.atan2(-x, y) / rad;
-const unwrap = (a: number, was: number | undefined) => { if (was === undefined) return a; while (a - was > 180) a -= 360; while (a - was < -180) a += 360; return a; };
-
 /** keyframes for the torso, both arm bones and the oar, sampled through the stroke */
 const strokeFrames = () => {
   const N = 32, out = { torso: [] as string[], upper: [] as string[], fore: [] as string[], oar: [] as string[] };
@@ -109,26 +106,6 @@ const strokeFrames = () => {
   return out;
 };
 
-// ── building it ──
-const px = Math.max(3, Math.min(8, Math.floor(Math.min(innerWidth / 72, innerHeight / 60))));
-const NAME = Math.max(30, Math.min(64, 9 * px)); // the game's name, in screen pixels
-/** a part: a box at `at` (its pivot) holding its picture, and any child parts */
-const part = (at: [number, number], rects: Rect[], cls = "") => {
-  const el = document.createElement("div");
-  el.className = `lr-part ${cls}`;
-  el.style.left = `${at[0] * px}px`; el.style.top = `${at[1] * px}px`;
-  if (rects.length) {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const [x, y, w, h] of rects) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h); }
-    const cv = document.createElement("canvas");
-    cv.width = Math.ceil((x1 - x0) * px); cv.height = Math.ceil((y1 - y0) * px);
-    cv.style.left = `${x0 * px}px`; cv.style.top = `${y0 * px}px`;
-    const c = cv.getContext("2d")!;
-    for (const [x, y, w, h, col] of rects) { c.fillStyle = col; c.fillRect(Math.round((x - x0) * px), Math.round((y - y0) * px), Math.round(w * px), Math.round(h * px)); }
-    el.appendChild(cv);
-  }
-  return el;
-};
 /** a strip of waves twice the screen wide, scrolled left by one wavelength per loop */
 const waves = (cls: string, rows: { y: number; col: string; len: number; gap: number; off: number }[], fill: string | null, depth: number) => {
   const wave = 24 * px, wide = Math.ceil((innerWidth + 2 * wave) / wave) * wave + wave;
@@ -140,14 +117,9 @@ const waves = (cls: string, rows: { y: number; col: string; len: number; gap: nu
   return cv;
 };
 
-const css = (f: ReturnType<typeof strokeFrames>) => `
-#loader{position:fixed;inset:0;z-index:9000;overflow:hidden;background:linear-gradient(#f7dcb0 0%,#cfe3e8 46%,#9fcbe0 64%);transition:opacity .6s ease;font:600 16px system-ui,-apple-system,"Segoe UI",sans-serif;color:#3b2f25}
-#loader.gone{opacity:0;pointer-events:none}
-#loader canvas{width:auto;height:auto;display:block;touch-action:auto}
+const css = (f: ReturnType<typeof strokeFrames>) => `${baseCss}
 #loader .lr-sea{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#3a97b0,#1f6b8a 60%,#17506e)}
 #loader .lr-stage{position:absolute;left:50%;width:${W * px}px;height:${H * px}px;margin-left:${(-W * px) / 2}px}
-#loader .lr-part{position:absolute;width:0;height:0;transform-origin:0 0;will-change:transform}
-#loader .lr-part>canvas{position:absolute;image-rendering:pixelated}
 #loader .lr-waves{position:absolute;left:0;will-change:transform;animation:lr-scroll ${PERIOD * 2}s linear infinite}
 #loader .lr-waves.slow{animation-duration:${PERIOD * 5}s}
 #loader .lr-boat{animation:lr-bob ${PERIOD}s ease-in-out infinite}
@@ -156,12 +128,6 @@ const css = (f: ReturnType<typeof strokeFrames>) => `
 #loader .lr-fore{animation:lr-fore ${PERIOD}s linear infinite}
 #loader .lr-oar{animation:lr-oar ${PERIOD}s linear infinite}
 #loader .lr-isle{animation:lr-drift ${PERIOD * 12}s linear infinite}
-#loader .lr-text{position:absolute;left:0;right:0;text-align:center;padding:0 16px;color:#fffbea;text-shadow:0 1px 2px #0006}
-#loader .lr-name{position:absolute;left:0;right:0;text-align:center;padding:0 16px;font:700 ${NAME}px/1.1 Georgia,"Times New Roman",serif;color:#3b2f25;text-shadow:0 1px 0 #fff8}
-#loader .lr-name.low{color:#fffbea;text-shadow:0 1px 2px #0006}
-#loader .lr-text i{display:inline-block;width:1.2em;text-align:left;font-style:normal}
-#loader .lr-text i:after{content:"";animation:lr-dots 1.6s steps(4) infinite}
-@keyframes lr-dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 @keyframes lr-scroll{from{transform:translateX(0)}to{transform:translateX(var(--wave))}}
 @keyframes lr-drift{0%{transform:translateX(0);opacity:0}10%{opacity:1}85%{opacity:1}100%{transform:translateX(${-30 * px}px);opacity:0}}
 @keyframes lr-bob{0%{transform:translate(0,0) rotate(0deg)}20%{transform:translate(${px * 0.6}px,${px * 0.3}px) rotate(-1.2deg)}45%{transform:translate(${px}px,${-px * 0.4}px) rotate(0.8deg)}75%{transform:translate(${px * 0.4}px,${-px * 0.2}px) rotate(0.3deg)}100%{transform:translate(0,0) rotate(0deg)}}
@@ -199,18 +165,9 @@ function make() {
   // near waves over the hull's foot and the blades, see-through
   const front = waves("", [{ y: 0, col: "#8fd3df", len: 4, gap: 8, off: 0 }, { y: 2, col: "#6cc0d2", len: 6, gap: 11, off: 6 }, { y: 5, col: "#bfe8ee", len: 3, gap: 14, off: 3 }], "#2f8fadcc", 16);
   front.style.top = `${top + (WATER + 1) * px}px`;
-  const text = document.createElement("div"); text.className = "lr-text"; text.style.top = `${top + (H + 4) * px}px`;
-  text.innerHTML = `<span id="loader-text">${root.dataset.text || "Rowing out"}</span><i></i>`;
-  root.append(back, stage, front, text);
-  // the game's name in the sky (a page without one, such as the farm test, shows none)
-  if (root.dataset.name) {
-    const name = document.createElement("div"); name.className = "lr-name"; name.textContent = root.dataset.name;
-    // over the man's hat; a phone held sideways has no sky to spare, so there it goes in the sea under the text
-    const y = Math.max(8, Math.round(top * 0.5)), low = y + NAME > top + 7 * px;
-    name.classList.toggle("low", low);
-    name.style.top = low ? `${top + (H + 4) * px + 34}px` : `max(calc(8px + env(safe-area-inset-top,0px)),${y}px)`;
-    root.appendChild(name);
-  }
+  root.append(back, stage, front);
+  // the name goes over the man's hat; a phone held sideways has no sky to spare, so there it goes in the sea under the text
+  words(root, "Rowing out", top, top + (H + 4) * px, top + 7 * px);
   root.style.display = "block";
 }
 make();

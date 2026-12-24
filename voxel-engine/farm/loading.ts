@@ -1,4 +1,4 @@
-/** The rowing loading screen (farm/loader.ts draws it; it is in the page from the first paint). */
+/** The loading screen (farm/loader.ts draws the rower, medieval/loader.ts the realm's cart; it is in the page from the first paint). */
 const el = () => document.getElementById("loader");
 
 /** show the loading screen with this line under it ("Rowing to Gull Skerry"), then run `then` once it has painted */
