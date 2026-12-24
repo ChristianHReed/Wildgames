@@ -60,6 +60,9 @@ export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; t
 export const STORE_ID = 0;
 /** does a kind of box take a thing: what it lists, and in a crate any dish of your own (game/cook.ts) and what a delivery job sends (game/parcels.ts); the store and a chest take anything */
 export const takes = (kind: BoxKind, k: string) => kind === "store" || kind === "chest" || HOLDS[kind].takes.includes(k) || (kind === "crate" && (!!dishOf(k) || isParcel(k)));
+/** a barrel filled with drinking water (The Realm: game/survival.ts) holds nothing else, and the water never goes in the bag */
+export const WATER = "Water";
+export const accepts = (b: Pick<Box, "kind" | "items">, k: string) => takes(b.kind, k) && !b.items[WATER];
 export const count = (b: Box) => Object.values(b.items).reduce((a, n) => a + n, 0);
 
 const MODEL: Record<BoxKind, number[]> = { crate: crate(), barrel: barrel(), jar: jar(), store: shelves(), chest: chest() };
@@ -226,7 +229,7 @@ export class Stores {
   room(b: Box) { return this.cap(b) - count(b); }
   /** move up to n of k from the bag into the box; returns how many went in */
   store(b: Box, bag: Record<string, number>, k: string, n = Infinity) {
-    if (!takes(b.kind, k)) return 0;
+    if (!accepts(b, k)) return 0;
     const m = Math.min(Math.floor(bag[k] ?? 0), this.room(b), n);
     if (m <= 0) return 0;
     bag[k] = (bag[k] ?? 0) - m; if (bag[k]! < 1e-6) delete bag[k];

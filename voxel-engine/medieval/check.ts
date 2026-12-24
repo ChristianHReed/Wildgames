@@ -248,6 +248,7 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   day.fill(); go(day, 17.5 * 75 / 2, {}); if (day.sleep < 15 || day.sleep > 40) problems.push(`a day awake leaves ${Math.round(day.sleep)}% sleep`);
   const dry = new Vitals(); dry.water = 0; const end = go(dry, 3600, { asleep: true }); if (end.h > 0 || end.t < 180 || end.t > 420) problems.push(`thirst kills in ${end.t} s`);
   const well = new Vitals(); if (go(well, 200, { whole: 0.5 }).h < WHOLE - 0.01) problems.push("health doesn't mend in 200 s with every need met");
+  const jug = new Vitals(); jug.water = 20; jug.skin = 0; const dipped = jug.dip(12, 12); if (jug.water < 88 || jug.skin !== 12 || dipped !== 8 || jug.dip(4, 12)) problems.push(`out of a barrel: ${dipped} measures, ${jug.water}% water, ${jug.skin} drinks`);
   const low = new Vitals(); if (go(low, 100, { whole: 1, food: 10 }).h > 1) problems.push("health mends on an empty stomach");
   console.log(`thirst: a full bar lasts ${Math.round(100 / (100 - go2()))} min; empty, it kills in ${Math.round(end.t)} s`);
   function go2() { const v = new Vitals(); go(v, 60, {}); return v.water; }

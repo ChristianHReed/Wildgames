@@ -17,7 +17,8 @@ export const daily = (id: string, x: number, y: number, z: number, r: number, ic
 export function wellPlace(id: string, x: number, y: number, z: number): Place {
   return { id, near: spot(x, y, z, 2.2), acts: (c) => [
     ...(c.can() === "low" ? [{ id: `${id}-can`, icon: "🪣", label: "Fill the can", go: () => c.fillCan() }] : []),
-    { id: `${id}-drink`, icon: "💧", label: "Drink", go: () => { c.sound("pour"); c.drink?.("fill"); c.say("💧 Cold and sweet. Your waterskin is full, too", 1.8); } },
+    { id: `${id}-drink`, icon: "💧", label: "Drink", go: () => { c.sound("pour"); c.drink?.("fill"); c.say("💧 Cold and sweet. What you carry is full, too", 1.8); } },
+    ...(c.barrel?.() ? [{ id: `${id}-barrel`, icon: "🛢️", label: "Fill the barrel", when: ["free", "carry"] as const, go: () => c.fillBarrel?.() }] : []),
   ] };
 }
 

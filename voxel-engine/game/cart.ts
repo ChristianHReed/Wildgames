@@ -8,7 +8,7 @@ import { put } from "./models";
 import { BOX_SIZE } from "./props";
 import type { Aged, Extra, Wares } from "./layout";
 import type { Cargo } from "./boat";
-import { HOLDS, count, takes, type Box } from "./storage";
+import { accepts, HOLDS, count, takes, type Box } from "./storage";
 import { carryAge } from "./pantry";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { ExtraCtx } from "./layout";
@@ -30,7 +30,7 @@ export function packIn(w: Loaded, k: string, n: number, from: Aged) {
   const kind = crateFor(k); let left = Math.min(n, Math.floor(from.items[k] ?? 0)), moved = 0;
   const load = w.load.map((b) => ({ ...b, items: { ...b.items }, ages: { ...b.ages } }));
   while (left > 0) {
-    let b = load.find((o) => !o.tag && takes(o.kind, k) && count(o) < HOLDS[o.kind].cap);
+    let b = load.find((o) => !o.tag && accepts(o, k) && count(o) < HOLDS[o.kind].cap);
     if (!b) { if (!kind || load.length >= w.holds) break; b = { kind, x: 0, y: 0, z: 0, yaw: 0, items: {}, ages: {} } as unknown as (typeof load)[number]; load.push(b); }
     const m = Math.min(left, HOLDS[b.kind].cap - count(b)); carryAge(k, m, from, { items: b.items, ages: b.ages });
     b.items[k] = (b.items[k] ?? 0) + m; from.items[k]! -= m; if (from.items[k]! < 1e-6) delete from.items[k]; left -= m; moved += m;
@@ -51,7 +51,7 @@ export function packOut(w: Loaded, k: string, n: number, to: Aged) {
 }
 /** what a thing travels in: a crate, a barrel for the catch, a jar for oil (none: a chest is the only place for it) */
 const crateFor = (k: string) => (["crate", "barrel", "jar"] as const).find((b) => takes(b, k));
-const roomIn = (w: Loaded, k: string) => w.load.reduce((a, b) => a + (!b.tag && takes(b.kind, k) ? Math.max(0, HOLDS[b.kind].cap - count(b)) : 0), 0) + (w.holds - w.load.length) * (crateFor(k) ? HOLDS[crateFor(k)!].cap : 0);
+const roomIn = (w: Loaded, k: string) => w.load.reduce((a, b) => a + (!b.tag && accepts(b, k) ? Math.max(0, HOLDS[b.kind].cap - count(b)) : 0), 0) + (w.holds - w.load.length) * (crateFor(k) ? HOLDS[crateFor(k)!].cap : 0);
 /** the same for a boat (game/boat.ts), whose crates each have a place aboard: a new one goes only where she finds room for it */
 export function waresOfBoat(b: { hold: Cargo[]; deckLoad: Cargo[]; readonly capacity: number; readonly room: number; setCargo(hold: readonly Cargo[], deck: readonly Cargo[]): void; stow(c: Cargo): boolean }, name: string, icon: string, x: number, z: number, sell: Wares["sell"], save: () => void): Wares {
   const aboard = (extra: number): Loaded => { const h = b.hold.length, l = [...b.hold, ...b.deckLoad] as Box[]; return { get load() { return l; }, set load(n) { b.setCargo(n.slice(0, h), n.slice(h)); save(); }, holds: l.length + extra, save() {} }; };

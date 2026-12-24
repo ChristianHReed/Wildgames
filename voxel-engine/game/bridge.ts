@@ -34,7 +34,8 @@ body.h-helm #g-top,body.h-helm #g-jobs,body.h-helm #ch-chart,body.h-helm:not(.s-
 #b-card>b{font-size:22px;line-height:1}
 #b-card small{display:flex;gap:9px;align-items:center;font-size:11.5px;font-weight:600;opacity:.92}
 #b-card i{display:inline-block;width:34px;height:6px;margin-left:4px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden;vertical-align:1px}#b-card u{display:block;height:100%;background:#f3b45a}
-#b-card.low i{outline:1.5px solid #ff8a6a}#b-card.low u{background:#e5533b}
+#b-card{pointer-events:auto;cursor:pointer;touch-action:manipulation}#b-card i{width:24px}#b-card u.wet{background:#58b4ea}
+#b-card.low u:not(.wet),#b-card.dry u.wet{background:#e5533b}#b-card.low i:not(:has(.wet)),#b-card.dry i:has(.wet){outline:1.5px solid #ff8a6a}
 
 #b-strip{left:calc(8px + var(--sl,0px));right:calc(96px + var(--sr,0px));top:calc(60px + var(--st,0px) + var(--tut,0px));height:44px;border-radius:12px;overflow:hidden}
 #b-strip>div{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:54px;padding:0 6px;box-sizing:border-box;font:800 17px/1 system-ui,sans-serif}
@@ -106,7 +107,7 @@ const blows = (k: number) => (k < 0.35 ? "Light air" : k < 0.7 ? "Breeze" : k < 
 export class Bridge {
   private el: Record<string, HTMLElement | SVGElement> = {};
   private on = false; private canvas = false; private wedge = -1; private square: boolean | null = null;
-  constructor(private rig: HTMLElement) {
+  constructor(private rig: HTMLElement, onCard: () => void) {
     if (!document.getElementById("b-css")) { const s = document.createElement("style"); s.id = "b-css"; s.textContent = CSS; document.head.appendChild(s); }
     const mk = (id: string, cls: string, html: string) => { document.getElementById(id)?.remove(); const e = document.createElement("div"); e.id = id; e.className = cls; e.innerHTML = html; document.body.appendChild(e); return e; };
     // (three turns of the compass, so the strip never runs out at north)
@@ -114,7 +115,9 @@ export class Bridge {
       const d = k * 15 - 360, x = d * PX, name = d % 45 === 0 ? NAMES[(((d / 45) % 8) + 8) % 8]! : "";
       return `<i style="left:${x}px${name ? ";height:11px" : ""}"></i>${name ? `<b class="${name === "N" ? "n" : name.length > 1 ? "s" : ""}" style="left:${x}px;bottom:14px">${name}</b>` : ""}`;
     }).join("");
-    const card = mk("b-card", "b-wood", `<b></b><span><span class="nm"></span><small><span class="load"></span><span class="crew"></span><span>🍽<i><u></u></i></span></small></span>`);
+    const card = mk("b-card", "b-wood", `<b></b><span><span class="nm"></span><small><span class="load"></span><span class="crew"></span><span>🍽<i><u></u></i></span><span>💧<i><u class="wet"></u></i></span></small></span>`);
+    card.setAttribute("role", "button"); card.setAttribute("aria-label", "How you are");
+    card.addEventListener("pointerdown", (e) => e.stopPropagation()); card.addEventListener("click", (e) => { e.stopPropagation(); onCard(); });
     const strip = mk("b-strip", "b-wood", `<div class="kn"><span></span><small>knots</small></div><div class="tape"><div class="run">${run}</div><span class="mark" hidden>📍</span><div class="now"></div></div><div class="far"></div>`);
     const say = mk("b-say", "", "");
     const dial = mk("b-dial", "", `<svg viewBox="-56 -56 112 112"><circle r="50" fill="#14303c" fill-opacity=".88" stroke="#c9a04a" stroke-width="3"/>
@@ -125,7 +128,7 @@ export class Bridge {
       <g class="wind"><path d="M0-31L8-46H3V-54H-3V-46H-8Z" fill="#8fdcff" stroke="#0d2530" stroke-width="1.2"/></g></svg><span></span>`);
     rig.innerHTML = `<div class="lever b-wood"><button data-a="sail-up"><b>▲</b>More sail</button><div class="is"><u></u><u></u><span></span></div><button data-a="sail-down"><b>▼</b>Reef</button></div><div class="side"><button data-a="map"><b>🗺️</b>Map</button><button data-a="anchor"><b>⚓</b><span>Anchor</span></button></div>`;
     const q = (r: Element, s: string) => r.querySelector(s) as HTMLElement;
-    this.el = { card, icon: q(card, "b"), nm: q(card, ".nm"), load: q(card, ".load"), crew: q(card, ".crew"), fed: q(card, "u"), kn: q(strip, ".kn span"), run: q(strip, ".run"), mark: q(strip, ".mark"), tape: q(strip, ".tape"), far: q(strip, ".far"), say,
+    this.el = { card, icon: q(card, "b"), nm: q(card, ".nm"), load: q(card, ".load"), crew: q(card, ".crew"), fed: q(card, "u"), wet: q(card, ".wet"), kn: q(strip, ".kn span"), run: q(strip, ".run"), mark: q(strip, ".mark"), tape: q(strip, ".tape"), far: q(strip, ".far"), say,
       no: q(dial, ".no"), best: q(dial, ".best"), boom: q(dial, ".boom"), wind: q(dial, ".wind"), blow: q(dial, "span"), lever: q(rig, ".lever"), up: q(rig, '[data-a="sail-up"]'), down: q(rig, '[data-a="sail-down"]'), is: q(rig, ".is"), anchor: q(rig, '[data-a="anchor"]'), map: q(rig, '[data-a="map"]') };
     document.body.classList.add("b-on");
   }
@@ -141,7 +144,7 @@ export class Bridge {
     // her card
     this.text("icon", s.icon); this.text("nm", s.name); this.text("load", s.holds ? `📦 ${s.load}/${s.holds}` : ""); this.text("crew", s.crew ? `🧑‍✈️ ${s.crew}` : "");
     E.load!.style.display = s.holds ? "" : "none"; E.crew!.style.display = s.crew ? "" : "none";
-    E.fed!.style.width = `${Math.round(s.fed * 100)}%`; E.card!.classList.toggle("low", s.fed < 0.25);
+    E.fed!.style.width = `${Math.round(s.fed * 100)}%`; E.wet!.style.width = `${Math.round(s.wet * 100)}%`; E.card!.classList.toggle("low", s.fed < 0.25); E.card!.classList.toggle("dry", s.wet < 0.25);
     // the strip
     this.text("kn", (Math.abs(v.speed) * 1.94).toFixed(1)); E.run!.style.transform = `translateX(${(-v.heading * PX).toFixed(1)}px)`;
     const m = E.mark as HTMLElement; m.hidden = !mark;

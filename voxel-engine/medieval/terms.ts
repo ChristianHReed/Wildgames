@@ -2,6 +2,7 @@
  * What the realm has in place of the islands' things: its lake's fish, its market, its people's news, its festivals and
  * upgrades. The game's own lists (game/) are changed in place, once, after they are loaded and before a game starts.
  */
+import { JUG, JUG_HOLDS } from "../game/survival";
 import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
 import { ARROW, BOW, PICK, SPEAR, SWORD, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
@@ -122,6 +123,8 @@ Object.assign(deed("farmhand"), { isle: undefined }); Object.assign(deed("deckha
 Object.assign(deed("captain"), { name: "Carter with a wagon", icon: "🐴", isle: undefined, blurb: "She drives to Millford and back every day, for half of what it makes. You can ride along" });
 fill(ROUTES, [[REALM, MILLFORD]]);
 SHOP[REALM] = [...SHOP.porto!]; SHOP[MILLFORD] = [...SHOP.porto!]; SHOP[SALTMOUTH] = [...SHOP.porto!];
+for (const t of [REALM, MILLFORD, SALTMOUTH]) SHOP[t]!.unshift({ item: JUG, price: 12 });
+ICONS[JUG] = "⚱️"; PRICES[JUG] = 6; HOLDS.crate.takes.push(JUG); tellUse(JUG, `Carries ${JUG_HOLDS} drinks in your backpack, besides your waterskin. Fill it at a well, a river or the lake`);
 const foreign = new Set(["palm", "orange", "lemon", "sandpath", "cypress"]);
 keep(YARD, (y) => !foreign.has(y.id));
 for (const y of YARD) { y.isles = [REALM, MILLFORD, SALTMOUTH]; y.only = false; }

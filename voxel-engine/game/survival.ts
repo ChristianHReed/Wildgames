@@ -20,6 +20,10 @@ const MENDS = 150; export const AFTER_BITE = 30;
 export const LOW = 25;
 /** the drinks a full waterskin holds, and what one gives */
 export const SKIN = 4, SIP = 25;
+/** a water jug, for the backpack: each one carries this many drinks more */
+export const JUG = "Water jug", JUG_HOLDS = 8;
+/** the drinks in one measure of a barrel's water (a barrel holds 12: storage.ts HOLDS) */
+export const DIP = 2;
 /** where the needs stand when you come round at an inn (at least) */
 export const ROUND = { food: 40, water: 60, sleep: 50, hearts: WHOLE / 2 };
 
@@ -33,12 +37,12 @@ export const healsOf = (k: string) => HEALS[k] ?? (BOWL.test(k) ? 10 : 0);
 export type Need = "food" | "water" | "sleep";
 const WARN: Record<Need, readonly [string, string]> = {
   food: ["🍽 Hungry! Open 🎒 and eat, or cook something", "🍽 You're starving, and it's wearing you down. Eat something!"],
-  water: ["💧 Thirsty! Drink at a well, a river or the lake, or from your waterskin", "💧 You're parched, and it's wearing you down. Find water!"],
+  water: ["💧 Thirsty! Drink at a well, a river or the lake, from your waterskin, or a barrel of water", "💧 You're parched, and it's wearing you down. Find water!"],
   sleep: ["😴 Tired! Find a bed at an inn, or lie down where you are", "😴 You're worn out, and it's wearing you down. Get some sleep!"],
 };
 
 export class Vitals {
-  /** 0..100 each; the drinks left in the waterskin */
+  /** 0..100 each; the drinks you carry, in the waterskin and the jugs together */
   water = 100; sleep = 85; skin = SKIN;
   private told = new Map<Need, number>();
   /**
@@ -60,13 +64,20 @@ export class Vitals {
   }
   drink(n: number) { this.water = Math.max(1, Math.min(100, this.water + n)); }
   rest(n: number) { this.sleep = Math.max(1, Math.min(100, this.sleep + n)); }
-  /** a drink from the waterskin (false: it is empty) */
+  /** a drink from what you carry (false: it is empty) */
   sip() { if (this.skin < 1) return false; this.skin--; this.drink(SIP); return true; }
-  /** at a well or a stream: all you want, and the skin filled */
-  fill() { this.water = 100; this.skin = SKIN; }
+  /** at a well or a stream: all you want, and the skin and the jugs filled (`most`: the drinks they hold) */
+  fill(most = SKIN) { this.water = 100; this.skin = most; }
+  /** the same out of a barrel with so many measures in it; returns how many are gone */
+  dip(measures: number, most = SKIN) {
+    let used = 0;
+    while (used < measures && this.water <= 100 - SIP / 2) { this.drink(DIP * SIP); used++; }
+    while (used < measures && this.skin < most) { this.skin = Math.min(most, this.skin + DIP); used++; }
+    return used;
+  }
   save() { return { w: +this.water.toFixed(1), s: +this.sleep.toFixed(1), k: this.skin }; }
   load(v: unknown) {
     const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>, num = (x: unknown, most: number, d: number) => (typeof x === "number" && isFinite(x) ? Math.max(0, Math.min(most, x)) : d);
-    this.water = num(o.w, 100, this.water); this.sleep = num(o.s, 100, this.sleep); this.skin = Math.floor(num(o.k, SKIN, this.skin));
+    this.water = num(o.w, 100, this.water); this.sleep = num(o.s, 100, this.sleep); this.skin = Math.floor(num(o.k, 999, this.skin));
   }
 }

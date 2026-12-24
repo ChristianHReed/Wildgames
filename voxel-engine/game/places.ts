@@ -35,6 +35,8 @@ export type PlaceCtx = ExtraCtx & {
   feed(n: number): void;
   /** drink this much (0..100), or at a well your fill, and the waterskin's (game/survival.ts; not in every land) */
   drink?(n: number | "fill"): void;
+  /** the barrel in your arms, or else beside you, that could be filled with water here (game/survival.ts); and fill it */
+  barrel?(): boolean; fillBarrel?(): void;
   /** well rested for some hours */
   rest(hours: number): void;
   /** show rows, worked out afresh after each press; it closes when you walk off */
