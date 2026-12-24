@@ -41,7 +41,7 @@ const kitchen: Trade = {
 };
 const SHEAF = 6;
 const armourer: Trade = {
-  id: "armourer", name: "Armoury", icon: "🛡️", who: "Ulric", hours: [7, 20], buys: [{ item: "Leather", n: 4, price: 27 }, { item: "Hide", n: 4, price: 13 }],
+  id: "armourer", name: "Armoury", icon: "🛡️", who: "Ulric", hours: [7, 20], buys: [{ item: "Leather", n: 4, price: 26 }, { item: "Hide", n: 4, price: 13 }],
   chore: { icon: "🧽", name: "Scour the mail", sub: "Sand, vinegar, and an hour of shaking", pay: 10, hunger: 9, done: "🧽 Every ring shines. All thirty thousand. +10 🪙" },
   more: (x) => [
     { icon: "⚔️", name: "Weapons", sub: "Swords, spears, axes, maces and bows", btn: "Look", ok: true, go: () => x.panel("⚔️ Ulric's weapons", () => armsRows(x, "weapons")) },

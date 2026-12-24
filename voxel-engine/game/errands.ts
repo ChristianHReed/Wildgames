@@ -72,6 +72,9 @@ export class Errands implements Extra {
   /** what your good name adds to what the trades pay (0..NAME_MOST) */
   name() { return Math.min(NAME_MOST, this.jobs * 0.02); }
   private far(e: Errand) { return e.kind === "cart" ? this.o.far?.find((f) => f.id === e.from) ?? null : null; }
+  /** what this board offers on a day, and whether a job of its goes somewhere there is (for the checks) */
+  offersOn(day: number, loads: number) { return errandsOn(this.town, day, this.stops, this.o.far, loads); }
+  goesTo(id: string) { return this.stops.some((s) => s.id === id); }
   private stop(id: string) { return this.stops.find((s) => s.id === id)!; }
   private loads(c: PlaceCtx): Load[] {
     const p = c.me;

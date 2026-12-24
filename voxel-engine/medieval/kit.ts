@@ -72,7 +72,7 @@ const shingles = (cols: RGB[]) => (R: Roof, r: () => number) => {
     }
   }
   const y = R.Yw + R.hs * R.p + 0.19 * Math.hypot(1, R.p);
-  R.t.box(-R.ha - ovg, y - 0.12, -0.12, R.ha + ovg, y + 0.05, 0.12, M.oakB);
+  const e = R.ha + ovg; if (R.ridge === "x") R.t.box(-e, y - 0.12, -0.12, e, y + 0.05, 0.12, M.oakB); else R.t.box(-0.12, y - 0.12, -e, 0.12, y + 0.05, e, M.oakB);
 };
 export const shingle = shingles([M.shingleA, M.shingleB, M.shingleC, M.shingleD]);
 export const slate = shingles([M.slateA, M.slateB, M.slateC, M.slateD]);

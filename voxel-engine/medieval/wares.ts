@@ -112,7 +112,7 @@ export function shopThings(id: string, o: Built, at: At, S: Shops): Shown[] {
       break;
     }
     case "kitchen":
-      shelved((y, z, k) => lay(ix - 0.18, y, z, k % 3 === 0 ? pie() : k % 3 === 1 ? cheese() : jar([M.red, M.cream][k % 2]!, 0.07), k % 3 === 0 ? forSale(t!, "Meat pie", "a meat pie", "🥧", 0.15, 0.06) : k % 3 === 1 ? forSale(t!, "Goat's cheese", "a cheese", "🧀", 0.15, 0.06) : forSale(t!, "Honey", "a jar of honey", "🍯", 0.1, 0.09)));
+      shelved((y, z, k) => lay(ix - 0.18, y, z, k % 3 === 0 ? pie() : k % 3 === 1 ? cheese() : jar([M.red, M.cream][k % 2]!, 0.07), k % 3 === 0 ? forSale(t!, "Meat pie", "a meat pie", "🥧", 0.15, 0.06) : k % 3 === 1 ? forSale(t!, "Goat's cheese", "a cheese", "🧀", 0.15, 0.06) : forSale(t!, "Sauerkraut", "a jar of sauerkraut", "🥬", 0.1, 0.09)));
       fixed("spit", L + 0.5, 0.75, 0.65, 0.35, job(S, t!, "Turn the spit"), { icon: "🍖" });
       break;
     case "barracks":
