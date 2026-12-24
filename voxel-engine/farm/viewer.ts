@@ -991,7 +991,7 @@ export function start(S0: Scene) {
   };
 
   /** the view ray through a screen point (ndc -1..1, y up), matching the walk camera */
-  const FOVY = 1.15;
+  const FOVY = 1.15; let fovy = FOVY; // (narrower while a bow is aimed)
   /** player 1's part of the screen (css px from the canvas's top left): all of it, unless the screen is split (farm/coop.ts) */
   let p1View: View = { seat: 0, helper: null, x: 0, y: 0, w: canvas.clientWidth || innerWidth, h: canvas.clientHeight || innerHeight };
   /** occlusion queries this frame (off while the screen is split: a query remembers one view) */
@@ -999,7 +999,7 @@ export function start(S0: Scene) {
   const rayDir = (ndc: [number, number]) => {
     const f = player.dir, rl = Math.hypot(f[0]!, f[2]!) || 1, r = [-f[2]! / rl, 0, f[0]! / rl];
     const up = [r[1]! * f[2]! - r[2]! * f[1]!, r[2]! * f[0]! - r[0]! * f[2]!, r[0]! * f[1]! - r[1]! * f[0]!];
-    const th = Math.tan(FOVY / 2), asp = p1View.w / Math.max(1, p1View.h), x = ndc[0] * th * asp, y = ndc[1] * th;
+    const th = Math.tan(fovy / 2), asp = p1View.w / Math.max(1, p1View.h), x = ndc[0] * th * asp, y = ndc[1] * th;
     const d = [0, 1, 2].map((k) => f[k]! + r[k]! * x + up[k]! * y), l = Math.hypot(d[0]!, d[1]!, d[2]!);
     return d.map((v) => v / l);
   };
@@ -1102,7 +1102,7 @@ export function start(S0: Scene) {
       vp = mul(persp(FOVY, w / h, NEAR_Z, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else if (mode === "walk") {
       eye = third ? camEye : player.eye; const d = player.dir;
-      vp = mul(persp(FOVY, w / h, NEAR_Z, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
+      vp = mul(persp(fovy, w / h, NEAR_Z, viewFar + 40), lookAt(eye, [eye[0]! + d[0]!, eye[1]! + d[1]!, eye[2]! + d[2]!]));
     } else {
       eye = [cam.tx + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, Math.sin(cam.pitch) * cam.dist, cam.tz + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist];
       vp = mul(persp(0.9, w / h, 0.2, 1600), lookAt(eye, [cam.tx, 1, cam.tz]));
@@ -1220,7 +1220,7 @@ export function start(S0: Scene) {
     }
     if (glowN) { // glows: added light, soft round points, over everything solid and the water and glass
       const Gw = common(glowProg);
-      gl.uniformMatrix4fv(Gw("uVP"), false, vp); gl.uniform1f(Gw("uPx"), h / (2 * Math.tan((hp || mode === "walk" ? FOVY : 0.9) / 2)));
+      gl.uniformMatrix4fv(Gw("uVP"), false, vp); gl.uniform1f(Gw("uPx"), h / (2 * Math.tan((hp ? FOVY : mode === "walk" ? fovy : 0.9) / 2)));
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
       gl.bindVertexArray(glowVao); gl.drawArrays(gl.POINTS, 0, glowN);
       gl.depthMask(true); gl.disable(gl.BLEND);
@@ -1307,20 +1307,33 @@ export function start(S0: Scene) {
     const p = Math.max(least, drawAmount()), hunt = game?.bow;
     drawing = null;
     if (!nocked || p < 0.12 || (hunt && !hunt.ready())) return;
-    const off = hunt?.sway?.() ?? [0, 0]; let d = rayDir([ndc[0] + off[0], ndc[1] + off[1]]); const e = player.eye;
-    if (hunt) d = trueAim(d, e);
+    const off = hunt?.sway?.() ?? [0, 0]; let d = rayDir([ndc[0] + off[0], ndc[1] + off[1]]); const e = hunt ? bowEye() : player.eye;
+    if (hunt) { d = trueAim(d, e); lastAim = d as [number, number, number]; }
     else if (third) { const c = aimFrom(), far = [0, 1, 2].map((k) => c[k]! + d[k]! * 40 - e[k]!), l = Math.hypot(far[0]!, far[1]!, far[2]!); d = far.map((v) => v / l); }
-    const from = [e[0]! + d[0]! * 0.4, e[1]! + d[1]! * 0.4 - 0.05, e[2]! + d[2]! * 0.4], speed = 14 + 46 * p;
+    const from = hunt && e !== player.eye && e === avatar.bowAt ? [...e] : [e[0]! + d[0]! * 0.4, e[1]! + d[1]! * 0.4 - 0.05, e[2]! + d[2]! * 0.4], speed = 14 + 46 * p;
     arrows.fire(from, d, speed); online.edited({ k: "shot", e: from, d, v: speed });
     nocked = false; reloadAt = performance.now() + 450;
     swing = { kind: "bow", t: 0, ndc, landed: true };
     if (hunt) hunt.loosed(); else navigator.vibrate?.(12);
   };
+  /** where an arrow starts: from the bow you see in the character's hand, unless there is a wall between; else from the eye */
+  const bowEye = (): readonly number[] => {
+    const b = third ? avatar.bowAt : null, e = player.eye; if (!b) return e;
+    const d = b.map((v, k) => v - e[k]!), l = Math.hypot(...d); return l > 2.5 || world.raycast(e, d.map((v) => v / (l || 1)), l + 0.1) ? e : b;
+  };
+  /** the way the last arrow flew: the bow stays on it for a moment */
+  let lastAim: [number, number, number] | null = null;
+  /** the way the arrow would fly if let go now (null: the bow is not in use) */
+  const aimNow = (): [number, number, number] | undefined => {
+    if (!game?.bow || tool !== "bow") return undefined;
+    if (drawing) return trueAim(rayDir((game.bow.sway?.() ?? [0, 0]) as [number, number]), bowEye()).map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number];
+    return swing?.kind === "bow" && lastAim ? lastAim : undefined;
+  };
   /**
    * Hunting, a fully drawn arrow comes down where the middle of the view points: at the animal there, or the first solid
    * thing, up to 70 m off. It leaves the bow (not the camera), raised by what it will drop on the way; one let go early falls short.
    */
-  const trueAim = (d: number[], e: number[]) => {
+  const trueAim = (d: number[], e: readonly number[]) => {
     const c = aimFrom(), from = third ? camD : 0, FAR = 70, o = c.map((v, k) => v + d[k]! * from);
     let far = game?.bow?.mark(o, d, FAR) ?? FAR;
     for (let t = 0.5; t < far; t += 0.25) if (world.solid(o[0]! + d[0]! * t, o[1]! + d[1]! * t, o[2]! + d[2]! * t)) { far = t; break; }
@@ -1432,6 +1445,7 @@ export function start(S0: Scene) {
       : riding ? (touchy ? "Stick: up to pedal, down to brake, sideways to steer · drag anywhere else: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
       : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
+      : tool === "bow" && game?.bow ? `${touchy ? "Hold" : "Hold the button"} to draw the bow, let go to shoot at the ring in the middle · arrows stick in what they hit`
       : tool === "bow" ? (touchy ? "Hold to draw the bow, let go to shoot where your finger is · arrows stick in what they hit" : "Hold the button to draw, let go to shoot at the cursor · arrows stick in what they hit")
       : GAME_TOOLS.has(tool) || tool === "sickle" ? (touchy ? "Stick: move · drag anywhere else: look · tap: use what is in your hand" : "WASD · Space · Shift run · drag to look · click: use what is in your hand")
       : tool === "scythe" ? (touchy ? "Tap to swing the scythe through wheat and flowers in front of you" : "Click to swing the scythe through wheat and flowers in front of you · drag to look")
@@ -1578,7 +1592,7 @@ export function start(S0: Scene) {
     let st: AvatarState = {
       ...mover.step(player, dt, inp.run, aiming, riding?.yaw),
       bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
-      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands", model: game?.weapon?.(tool)?.model, heavy: swing?.heavy },
+      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands", model: game?.weapon?.(tool)?.model, heavy: swing?.heavy }, aim: aimNow(),
     };
     if (game?.avatar) st = game.avatar(st);
     st = social.step(dt, st);
@@ -1605,7 +1619,10 @@ export function start(S0: Scene) {
     // stops short of the walls beside it and the ceiling above it too, not only the wall behind; it may come right
     // up to the head (the character is then not drawn, see `me`), never into a wall.
     const t = player.eye, d = player.dir, far = camZoom * (st.cam ? st.cam.far : st.act === "row" || st.act === "helm" || (st.act === "fish" && st.frame) ? 4.8 : riding ? 4 : 3.6);
-    const up = (st.cam ? st.cam.up : 0.45) * camZoom, back = [-d[0]! * far, -d[1]! * far + up, -d[2]! * far], bl = Math.hypot(back[0]!, back[1]!, back[2]!), bd = back.map((x) => x / bl);
+    fovy = FOVY * (1 - (st.cam?.zoom ?? 0));
+    // (over the shoulder: no further to the side than leaves the character in a narrow view)
+    const up = (st.cam ? st.cam.up : 0.45) * camZoom, side = Math.min(st.cam?.side ?? 0, Math.max(0.3, far * Math.tan(fovy / 2) * (p1View.w / Math.max(1, p1View.h)) * 0.72)) * (st.cam?.side ? 1 : 0);
+    const back = [-d[0]! * far + Math.cos(player.yaw) * side, -d[1]! * far + up, -d[2]! * far - Math.sin(player.yaw) * side], bl = Math.hypot(back[0]!, back[1]!, back[2]!), bd = back.map((x) => x / bl);
     const sl = Math.hypot(bd[0]!, bd[2]!) || 1, sx = [-bd[2]! / sl, 0, bd[0]! / sl], sy = [sx[1]! * bd[2]! - sx[2]! * bd[1]!, sx[2]! * bd[0]! - sx[0]! * bd[2]!, sx[0]! * bd[1]! - sx[1]! * bd[0]!];
     let want = bl;
     for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
