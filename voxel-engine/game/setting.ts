@@ -35,7 +35,7 @@ export type Setting = {
   tourTexts: Record<string, string>;
 };
 export const setting: Setting = {
-  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, pack: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods"], tourIcon: "🏝️",
+  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, pack: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods", "Cook over a campfire"], tourIcon: "🏝️",
   tourText: "It shows you how to get about, fish from a boat, grow and grind food, and cook a feast.",
 };
 export const useSetting = (s: Partial<Setting>) => { Object.assign(setting, s); };
