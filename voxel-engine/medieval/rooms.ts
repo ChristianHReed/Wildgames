@@ -28,6 +28,8 @@ export const ovenAt = (hx: number) => ({ x: -(hx - PI) + 0.95, z: 0.65 });
 export const millAt = (hx: number, hz: number) => ({ x: hx - PI - 0.6, z: hz - PI - 0.6 });
 
 type Plan = { seed: number; hx: number; hz: number; floors: number };
+/** the smithy's three stands for body armor, each facing into the room */
+export const ARMOR_STANDS = (o: { hx: number; hz: number }) => { const ix = o.hx - PI, iz = o.hz - PI; return [{ x: ix - 0.66, z: iz - 0.32, yaw: 0 }, { x: -ix + 0.55, z: iz - 0.32, yaw: 0 }, { x: ix - 0.3, z: -0.97, yaw: Math.PI / 2 }]; };
 /** the loose things in a room, in the house's space: what lies on the shelves and hangs on the walls */
 export function looseIn(room: Room, o: Plan): Loose[] {
   const r = rng(o.seed * 53), ix = o.hx - PI, iz = o.hz - PI, L = -ix, out: Loose[] = [], add = (what: string, x: number, y: number, z: number, tris: readonly number[], yaw = 0) => out.push({ what, x, y: F + y, z, yaw, tris });
@@ -67,6 +69,10 @@ export function furnish(room: Room, o: Plan, bare = false): Part[] {
     const ax = L + 1.55, az = 1.55; // the anvil on its stump
     t.cylinder("y", ax, F + 0.28, az, 0.24, 0.56, 9, M.oakC, M.plank); t.box(ax - 0.09, F + 0.56, az - 0.13, ax + 0.09, F + 0.7, az + 0.13, M.iron); t.box(ax - 0.11, F + 0.7, az - 0.28, ax + 0.11, F + 0.82, az + 0.22, M.iron); t.box(ax - 0.05, F + 0.73, az + 0.22, ax + 0.05, F + 0.8, az + 0.4, M.iron);
     t.box(ix - 0.08, F + 1.3, 0.9, ix - 0.02, F + 1.38, iz - 0.2, M.oak); // the rail for the tools
+    // where his arms and armor stand (shown.ts armsAt): a rail either side of the door, two shelves under the window, three stands
+    for (const e of [-1, 1]) for (const y of [0.62, 1.5]) t.box(e > 0 ? 0.62 : -1.72, F + y, iz - 0.04, e > 0 ? 1.72 : -0.62, F + y + 0.06, iz, M.oak);
+    for (const y of [0.25, 0.8]) t.box(ix - 0.42, F + y - 0.05, -0.56, ix, F + y, 0.72, M.plank); for (const z of [-0.56, 0.67]) t.box(ix - 0.4, F, z, ix - 0.34, F + 0.75, z + 0.05, M.oak);
+    for (const s of ARMOR_STANDS(o)) { t.box(s.x - 0.17, F, s.z - 0.17, s.x + 0.17, F + 0.05, s.z + 0.17, M.oakB); t.box(s.x - 0.025, F + 0.05, s.z - 0.025, s.x + 0.025, F + 0.95, s.z + 0.025, M.oak); }
   } else if (room === "bakery") {
     // loaves on two shelves on the right wall
     for (const y of [0.75, 1.25]) { t.box(ix - 0.34, F + y, 0.5, ix, F + y + 0.05, iz - 1.05, M.plank); }
