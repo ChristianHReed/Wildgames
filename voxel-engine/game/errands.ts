@@ -61,7 +61,7 @@ export class Errands implements Extra {
   /** loads with crates still lying where they were set out */
   private waiting = new Set<string>();
   /** `quay`: where the crates to bring up are set out; `carts`: what the town's carts carry */
-  constructor(private town: string, private stops: readonly Stop[], private o: { quay: { x: number; y: number; z: number; /** in words: "by the jetty" */ what?: string }; /** the town's name, for its board */ name?: string; far?: readonly Far[]; carts(): { load: Box[]; x: number; z: number; hand(b: Box): void }[]; /** cartloads on the board a day, and what they pay against the usual (your rank) */ loads?(c: PlaceCtx): number; haulage?(c: PlaceCtx): number }) {
+  constructor(private town: string, private stops: readonly Stop[], private o: { quay: { x: number; y: number; z: number; /** in words: "by the jetty" */ what?: string }; /** the town's name, for its board */ name?: string; /** what else can be had in the town, told at the foot of its board */ also?: { icon: string; name: string; sub: string }; far?: readonly Far[]; carts(): { load: Box[]; x: number; z: number; hand(b: Box): void }[]; /** cartloads on the board a day, and what they pay against the usual (your rank) */ loads?(c: PlaceCtx): number; haulage?(c: PlaceCtx): number }) {
     this.key = `${setting.save}island-errands-1:${town}`; this.net.id = `errands:${town}`;
     try { const s = JSON.parse(localStorage.getItem(this.key) ?? "null"); if (s) { this.on = s.on ?? []; this.did = s.did ?? []; this.jobs = +s.jobs || 0; } } catch { /* none taken */ }
   }
@@ -129,6 +129,7 @@ export class Errands implements Extra {
     if (!board && !this.on.length) rows.push({ icon: "📜", name: "No work taken", sub: this.o.name ? `See the notice board in ${this.o.name}` : "See the notice board in the square, by the market", btn: "", ok: false, go: none });
     if (board && !offers.length) rows.push({ icon: "🌙", name: "Nothing more today", sub: "New notices go up in the morning", btn: "", ok: false, go: none });
     rows.push({ icon: "🤝", name: `Your good name${this.o.name ? ` in ${this.o.name}` : ""}: ${this.jobs} job${this.jobs === 1 ? "" : "s"} done`, sub: `The town's trades pay you ${Math.round(this.name() * 100)}% more (at most ${NAME_MOST * 100}%)`, btn: "", ok: false, go: none });
+    if (board && this.o.also) rows.push({ ...this.o.also, btn: "", ok: false, go: none });
     return rows;
   }
   acts(c: PlaceCtx): PlaceAct[] {

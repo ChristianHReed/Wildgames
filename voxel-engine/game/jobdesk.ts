@@ -22,13 +22,14 @@ import { classOf } from "./fleet";
 import { seaChart } from "./helm";
 import { Jobs, later, MOST, offers, REP, repOf, seaFor, type Job, type When } from "./jobs";
 import { ISLE_NAME } from "./kit";
-import type { Extra, ExtraCtx } from "./layout";
+import type { Extra, ExtraCtx, Wares } from "./layout";
 import { BY, EVERY, KEPT, mostContracts, openNow, payOf, RUNS, type Contract, type Network, type Word } from "./network";
 import { GREAT, GreatOrders, greatOf, MOST_GREAT, sizeFor, SIZES, WANTED, type Great, type GreatLine } from "./orders";
 import { isParcel, PARCELS } from "./parcels";
 import { BOX_SIZE } from "./props";
 import { visit } from "./saves";
 import { setting } from "./setting";
+import { RANKS } from "./ranks";
 import type { Box, Stores } from "./storage";
 import type { Talk, Talker, TalkInteraction } from "./talk";
 
@@ -54,6 +55,8 @@ const inStall = (m: Market, lx: number, lz: number) => { const c = Math.cos(m.ya
 const name = (isle: string) => ISLE_NAME[isle] ?? isle;
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const icon = (k: string) => PARCELS[k]?.icon ?? iconOf(k) ?? "📦";
+/** what the panel that shows them is called */
+export const JOBS = setting.lake ? "📜 Orders" : "📜 Jobs";
 /** how much deck a passenger needs (m) */
 const RIDER_R = 0.22;
 /** the island your last boat ride set out from: her passengers come along */
@@ -106,6 +109,8 @@ export type DeskHost = {
    * goods taken out of it */
   /** your three ranks together (great orders); one done: the rest of you is well fed, and the first time a gift for your home */
   ranks(): number; feasted(): void; gift(id: string): string;
+  /** your carts and wagons by the market, in a land of roads; and the jobs done for a town off its own board (game/errands.ts) */
+  carts(): Wares[]; townJobs(isle: string): number;
   network(): Network; depot(isle?: string): boolean; trader(): number; fromDepot(k: string, n: number): void;
 };
 
@@ -123,11 +128,14 @@ export class JobDesk implements Extra, TalkInteraction {
     const l = seaChart()?.isles ?? [], p = l.find((i) => i.id === a), q = l.find((i) => i.id === b);
     return p && q ? Math.hypot(p.at[0] - q.at[0], p.at[1] - q.at[1]) : 600;
   };
+  /** what makes your good name in a place: jobs done, contracts and orders kept, and the work off its town's own board */
+  private rep(isle: string) { return (this.jobs.rep[isle] ?? 0) + this.h.townJobs(isle); }
+  private bonus(isle: string) { return 1 + repOf(this.rep(isle)).add; }
   /** the market's prices for this hour (also at once when the game starts, before anyone asks) */
   price() {
-    const m = this.h.market, { day, hour } = this.h.clock(), key = `${this.h.isle}:${Math.floor(day)}:${Math.floor(hour)}:${this.jobs.rep[this.h.isle] ?? 0}`;
+    const m = this.h.market, { day, hour } = this.h.clock(), key = `${this.h.isle}:${Math.floor(day)}:${Math.floor(hour)}:${this.rep(this.h.isle)}`;
     if (!m || key === this.priced) return;
-    this.priced = key; m.prices = pricesNow(this.h.isle, Math.floor(day), hour, this.jobs.bonus(this.h.isle));
+    this.priced = key; m.prices = pricesNow(this.h.isle, Math.floor(day), hour, this.bonus(this.h.isle));
   }
 
   // ── passengers ──
@@ -242,7 +250,7 @@ export class JobDesk implements Extra, TalkInteraction {
   // ── goods ──
   private boxesNear() { const m = this.h.market; return m ? this.h.stores.boxes.filter((b) => b !== this.h.stores.carried && Math.hypot(b.x - m.x, b.z - m.z) < GOODS_NEAR) : []; }
   private get depot() { return this.h.depot() ? this.h.network().at(this.h.isle).items : null; }
-  private holds(): { items: Record<string, number> }[] { const sh = this.h.shipAtQuay(); return [...this.boxesNear(), ...(sh ? [...sh.hold, ...sh.deckLoad] : [])]; }
+  private holds(): { items: Record<string, number> }[] { const sh = this.h.shipAtQuay(); return [...this.boxesNear(), ...(sh ? [...sh.hold, ...sh.deckLoad] : []), ...this.h.carts().flatMap((w) => w.load.filter((b) => !b.tag))]; }
   /** how many of a job's things are here to hand over */
   private here(j: { item?: string }) { return Math.floor(this.h.bag()[j.item!] ?? 0) + this.holds().reduce((a, b) => a + Math.floor(b.items[j.item!] ?? 0), 0) + Math.floor(this.depot?.[j.item!] ?? 0); }
   /** take n of a thing from the bag, then the containers by the stall, then the ship, then your warehouse here */
@@ -252,6 +260,7 @@ export class JobDesk implements Extra, TalkInteraction {
       from[k]! -= m; if (from[k]! < 1e-6) delete from[k]; n -= m;
     }
     this.h.bagChanged(); this.h.stores.touch(); this.h.shipAtQuay()?.cargoChanged();
+    for (const w of this.h.carts()) w.sell(new Set(w.load.filter((b) => !b.tag && !Object.keys(b.items).length))); // (a crate handed over whole goes with what was in it)
     if (n > 0) this.h.fromDepot(k, n);
   }
   /** other people's goods without a job go back to them, with the crates they came in */
@@ -347,6 +356,7 @@ export class JobDesk implements Extra, TalkInteraction {
     if (rows.length) rows.unshift({ icon: "📜", name: "Your jobs", sub: "Goods count in your bag, in crates by the stall, in your ship at the quay and in your warehouse here", btn: "", ok: false, go: none });
     rows.unshift(...this.greatRows(board));
     rows.push(...this.contractRows(board));
+    if (!this.h.jobs) return this.orders(board, rows);
     if (!board || !TRADING.includes(isle)) { if (!rows.length) rows.push({ icon: "📜", name: "No jobs yet", sub: "Look at the notice board beside any market stall", btn: "", ok: false, go: none }); return rows; }
     const list = this.jobs.open(offers(isle, day, hour, this.dist)), rep = this.jobs.rep[isle] ?? 0, r = repOf(rep);
     rows.push({ icon: "📌", name: `On the board · ${r.name}`, sub: r.add ? `This market pays you ${Math.round(r.add * 100)}% more for your good name here` : "Do a few jobs for this island and its market pays you more", btn: "", ok: false, go: none });
@@ -355,6 +365,15 @@ export class JobDesk implements Extra, TalkInteraction {
       rows.push({ icon: this.iconFor(j), name: this.title(j), sub: `${this.fest(j)}${bar || what} · ${this.when(j.by)}`, btn: `Take ${j.pay} 🪙`, ok: !bar, go: () => this.take(j) });
     }
     if (!list.length) rows.push({ icon: "📌", name: "Nothing left today", sub: "New notes go up every morning", btn: "", ok: false, go: none });
+    rows.push(...this.greatOffers(), ...this.contractOffers());
+    return rows;
+  }
+  /** where the town's own board has the day's work (errands.ts), this is only for what is bigger: great orders and contracts */
+  private orders(board: boolean, rows: Row[]): Row[] {
+    const isle = this.h.isle, none = { btn: "", ok: false, go: () => {} };
+    if (!board || !TRADING.includes(isle)) { if (!rows.length) rows.push({ icon: "🤝", name: "No orders or contracts yet", sub: `Ask at any market, under ${JOBS}`, ...none }); return rows; }
+    const r = repOf(this.rep(isle));
+    rows.push({ icon: "⭐", name: `${r.name} in ${name(isle)}`, sub: r.add ? `This market pays you ${Math.round(r.add * 100)}% more for your good name here` : "Do a few jobs off this town's notice board and its market pays you more", ...none });
     rows.push(...this.greatOffers(), ...this.contractOffers());
     return rows;
   }
@@ -385,7 +404,7 @@ export class JobDesk implements Extra, TalkInteraction {
       const g = greatOf(o.id)!, gift = this.great.done[g.id] ? "" : " · a gift for your home";
       rows.push({ icon: g.icon, name: `${g.name}${SIZES[o.size]!.name ? ` · ${SIZES[o.size]!.name}` : ""}`, sub: `${visit.on ? "Your host takes them on" : full ? `You have ${MOST_GREAT} already: finish one first` : `${g.tell}. ${o.lines.map((l) => `${l.n} ${label(l.item).toLowerCase()}`).join(", ")}`} · ${this.when(o.by)}${gift}`, btn: `Take ${o.pay} 🪙`, ok: !visit.on && !full, go: () => {
         if (visit.on || this.great.active.length >= MOST_GREAT || !this.great.offers(isle, this.h.clock(), size).some((x) => x.id === o.id)) return;
-        this.great.take(o, this.h.clock().day); this.h.event("great"); this.h.cheer(); this.h.say(`${g.icon} ${g.name}: it's yours to bring. See ☰ ▸ 📜 Jobs for what is wanted`, 3.4); this.h.refresh();
+        this.great.take(o, this.h.clock().day); this.h.event("great"); this.h.cheer(); this.h.say(`${g.icon} ${g.name}: it's yours to bring. See ☰ ▸ ${JOBS} for what is wanted`, 3.4); this.h.refresh();
       } });
     }
     if (!list.length) rows.push({ icon: "🎪", name: "None here just now", sub: `Festivals ask for their table a few days before. Other islands may have one`, ...none });
@@ -421,7 +440,7 @@ export class JobDesk implements Extra, TalkInteraction {
   /** those this island offers */
   private contractOffers(): Row[] {
     const net = this.h.network(), isle = this.h.isle, day = this.h.clock().day, tier = this.goodName(), rank = this.h.trader(), most = mostContracts(rank), rows: Row[] = [];
-    const why = most < 1 ? "For traders of Dealer rank and up" : tier < 1 ? "For traders they know: do two jobs for this island first" : "";
+    const why = most < 1 ? `For traders of ${RANKS.trader.names[2]} rank and up` : tier < 1 ? setting.lake ? "For traders they know: do two jobs off this town's notice board first" : "For traders they know: do two jobs for this island first" : "";
     rows.push({ icon: "🤝", name: "Standing contracts", sub: why || `The same goods every ${EVERY} days, ${RUNS} times, at a price that never eases`, btn: "", ok: false, go: () => {} });
     if (why) return rows;
     const list = net.offers(isle, day, tier), full = net.contracts.length >= most;
@@ -478,12 +497,12 @@ export class JobDesk implements Extra, TalkInteraction {
   /** how much of its price each island still pays for a thing after what you sold it (game/trade.ts) */
   private eased(k: string) { const { day, hour } = this.h.clock(); return (isle: string) => this.h.trade().share(isle, k, day + hour / 24); }
   /** the steps of your good name here: 0 a new face */
-  goodName(isle = this.h.isle) { return REP.indexOf(repOf(this.jobs.rep[isle] ?? 0)); }
+  goodName(isle = this.h.isle) { return REP.indexOf(repOf(this.rep(isle))); }
   /** the other island your boat can reach that pays most for a crate of a thing now, and about how much */
   bestSale(k: string) {
     const { day, hour } = this.h.clock(), sea = classOf(this.h.shipClass())?.seaworthy ?? 0, others = TRADING.filter((i) => i !== this.h.isle), near = others.filter((i) => seaFor(this.h.isle, i) <= sea);
     const all = (near.length ? near : others).map((isle) => ({
-      name: name(isle), pays: this.h.trade().cargo(isle, { x: 0, z: 0, name: isle, prices: pricesNow(isle, day, hour, this.jobs.bonus(isle)) }, [{ items: { [k]: CRATE_FILL } }], day + hour / 24) }));
+      name: name(isle), pays: this.h.trade().cargo(isle, { x: 0, z: 0, name: isle, prices: pricesNow(isle, day, hour, this.bonus(isle)) }, [{ items: { [k]: CRATE_FILL } }], day + hour / 24) }));
     return all.sort((a, b) => b.pays - a.pays)[0]!;
   }
   /** a job due here, or running out of time, for the strip at the top of the screen */

@@ -7,6 +7,8 @@ import { M, timbered } from "./kit";
 
 /** the islands' words in the realm's terms, in the order they are tried */
 const WORDS: [RegExp, string][] = [
+  // (the trader's orders)
+  [/\byour ship at the quay\b/g, "your cart by the market"], [/\bOther islands may have one\b/g, "The other town may have one"], [/\bwarehouse\b/g, "storehouse"], [/\bWarehouse\b/g, "Storehouse"],
   // (playing online)
   [/\bon a friend's island\b/g, "in a friend's realm"], [/\bOn a friend's island\b/g, "In a friend's realm"], [/\bon your friend's island\b/g, "in your friend's realm"], [/\bbuys land, boats and upgrades\b/g, "buys land, wagons and upgrades"],
   [/\bfriends join your island\b/g, "friends join your realm"], [/\bbag, boats and home\b/g, "bag, wagons and home"], [/\bHost my island\b/g, "Host my realm"], [/\bOpening your island\b/g, "Opening your realm"], [/\byour own island\b/g, "your own realm"], [/\bthat island\b/g, "that realm"],
@@ -38,9 +40,12 @@ useSetting({
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",
-  tourSkips: ["Shoot a net", "Sign a standing contract", "Hire a helper", "Take on a great order", "Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Save up for a boat", "Go sailing", "Swim",
+  tourSkips: ["Shoot a net", "Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Save up for a boat", "Go sailing", "Swim",
     "Take a job", "Buy and carry goods", "Shape the land", "Move your island about", "Call a boat", "Take the ferry"],
   tourTexts: {
     "Keep animals": "The market sells <b>hens, goats, lambs and sheep</b> (🧺 Shop): carry one home in your arms and set it down by your house. Once you're a Grower, buy a <b>barn</b>. Fill its <b>trough</b> with wheat, and animals that eat every day win ♥♥♥ and give <b>twice as much</b>.",
+    "Sign a standing contract": "From the rank of <b>Carter</b>, a town that knows you offers contracts at its market, under <b>📜 Orders</b>: the same goods every two days, at a price that never drops, and more for each delivery in a row. A <b>🏚️ storehouse</b> by the square keeps goods there and sends them over by itself when a delivery is due.",
+    "Hire a helper": "At the fourth rank of a path you can hire someone at any market, under <b>🤝 Hands</b>: a <b>farmhand</b>, a <b>fisher lad</b>, or a <b>carter</b> who drives a second wagon to Millford and back. They go on working while you do something else, and bring in less than you would. You can ride along with the carter.",
+    "Take on a great order": "When your three ranks add up to <b>5</b>, the towns ask for <b>great orders</b> at their markets, under <b>📜 Orders</b>: a festival's whole supper, or stores for the castle. Each needs something you <b>catch or hunt</b>, something you <b>grow</b> and something the <b>other town</b> makes. Bring it bit by bit. It pays well, and the first time there is a gift for your home.",
   },
 });

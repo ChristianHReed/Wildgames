@@ -108,6 +108,9 @@ function festJobs(f: Fest, day: number, isle: string, dist: (a: string, b: strin
 export const MOST = 4;
 /** your good name on an island: from how many jobs' worth (a festival's counts 2), what they call you, what the market adds */
 export const REP = [{ from: 0, name: "A new face", add: 0 }, { from: 2, name: "Known here", add: 0.03 }, { from: 6, name: "A friend", add: 0.06 }, { from: 12, name: "One of us", add: 0.1 }];
+/** (a town on a road has shops of its own beside the market, so its market can only go up by half as much, or what they sell could be sold back at a gain:
+ * medieval/check.ts) */
+if (setting.lake) for (const r of REP) r.add /= 2;
 export const repOf = (n: number) => REP.filter((r) => n >= r.from).pop()!;
 
 const KEY = `${setting.save}island-jobs-1`;

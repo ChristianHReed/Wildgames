@@ -338,6 +338,15 @@ export function decorModel(id: string, w = 1.4): number[] {
         t.box(0.006, 0.155, -0.07, 0.012, 0.258, 0.07, sil); t.box(-0.002, 0.3, 0, 0.002, 0.318, 0.035, C.red);
         break;
       }
+      case "gift-keep": { // (the realm's: medieval/terms.ts)
+        const sil = hex("#cfd4d8"), dark = hex("#a9b0b6"), pit = hex("#4c5258");
+        t.box(-0.11, 0, -0.08, 0.11, 0.022, 0.08, C.oakD); t.box(-0.085, 0.022, -0.055, 0.085, 0.1, 0.055, dark);
+        for (const x of [-0.085, 0.085]) for (const z of [-0.055, 0.055]) { t.cylinder("y", x, 0.08, z, 0.024, 0.116, 10, sil); t.tube([x, 0.138, z], [x, 0.185, z], 0.03, 0.002, 10, dark); }
+        t.box(-0.042, 0.1, -0.036, 0.042, 0.215, 0.036, sil); for (const x of [-0.036, 0, 0.036]) for (const z of [-0.03, 0.03]) t.box(x - 0.009, 0.215, z - 0.008, x + 0.009, 0.232, z + 0.008, sil);
+        t.box(-0.017, 0.022, 0.055, 0.017, 0.07, 0.0575, pit); for (const x of [-0.02, 0.02]) for (const y of [0.13, 0.17]) t.box(x - 0.005, y, 0.036, x + 0.005, y + 0.02, 0.038, pit);
+        t.box(-0.002, 0.215, -0.002, 0.002, 0.3, 0.002, dark); t.box(0.002, 0.27, -0.0015, 0.05, 0.298, 0.0015, C.red);
+        break;
+      }
       case "gift-light": {
         const wht = hex("#f3efe6");
         t.cylinder("y", 0, 0.015, 0, 0.075, 0.03, 12, hex("#7d8288"));

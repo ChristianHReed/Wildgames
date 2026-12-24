@@ -21,7 +21,7 @@ import { BIT, cartHorse, saddleHorse } from "./horse";
 import { BOARD, CARTS, FAIR, FAR, HALL, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, STALL_YAW, STRIPS, TILTS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
 import { served } from "./dishes";
 import { REALM, WAGON } from "./terms";
-import { bedPlace, boardPlace, gardenPick, haySearch, stablePlace, wellPlace, type Teams } from "./town-life";
+import { ORDERS, bedPlace, boardPlace, gardenPick, haySearch, stablePlace, wellPlace, type Teams } from "./town-life";
 import { inStreets } from "./towns";
 import { LANDS, millfordPost } from "./loads";
 import { PERK } from "../game/ranks";
@@ -114,7 +114,7 @@ const BED = 8;
 // ── carts and wagons ── (the first is yours; the others are sold at the stables)
 /** rows of two across the bed, front to back, and on top of the first ones */
 const stow = (y: number, x: number, zs: number[], top: number) => { const low = zs.flatMap((z) => [-x, x].map((q) => ({ at: [q, y, z] as const }))); return [...low, ...low.slice(0, top).map((s, on) => ({ ...s, on }))]; };
-const WAGONS: WagonClass[] = [
+export const WAGONS: WagonClass[] = [
   { id: "cart", name: "Cart", icon: "🐴", blurb: "One axle and one horse: quick, and it turns in the width of a street", price: 0,
     slots: stow(0.79, 0.32, [-0.7, -0.12], 4), base: 0, ahead: 2.35, team: [{ x: 0, coat: 0 }], half: 0.86, back: 1.05, front: 1.2,
     seat: { y: 1.24, foot: 0.8, z: 0.72 }, wheels: [{ z: 0, r: 0.6, x: 0.8 }], pace: [1.8, 5.6, 10.5], body: farmCart, wheel: loneWheel },
@@ -148,7 +148,7 @@ export function lakeside(h: H) {
   const wagons = WAGONS.map((k, i) => new Wagon(ID, k, STABLES[0]!.stand[i]!, ground)), teams: Teams = { wagons, mount };
   const far: Far[] = [...FAR.map((f) => ({ ...f, y: h(f.x, f.z), to: f.to.map((t) => `${ID}/${t}`) })), ...LANDS.lakeside.map((f) => ({ ...f, y: h(f.x, f.z) }))];
   const quay = { x: JETTY.x + 2.6, z: JETTY.z - 4 }, carts: Cart[] = [];
-  const work = new Errands(ID, [...stops, ...millfordPost(h)], { name: "Lakeside", quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
+  const work = new Errands(ID, [...stops, ...millfordPost(h)], { name: "Lakeside", also: ORDERS, quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (p: readonly [number, number]) => spot(p[0], h(p[0], p[1]), p[1], 2.3);
 
   const list: Place[] = [
@@ -200,7 +200,7 @@ export function lakeside(h: H) {
 
   const model = handcart(false)[0]!.tris;
   return {
-    stations, work, teams,
+    stations, work, teams, ground,
     extras: (): Extra[] => { carts.splice(0, carts.length, ...CARTS.map((k) => new Cart(`${ID}-${k.id}`, model, k, h))); return [work, show, show.mark, ...wagons, mount, new Drill(TILTS, h), ...carts, places, new Lamps()]; },
   };
 }

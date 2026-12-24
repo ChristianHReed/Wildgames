@@ -27,7 +27,7 @@ export type Layout = {
   /** the wheat fields (the scythe's harvest), for the tour's arrow */
   wheat?: Rect[];
   /** the markets of other towns in the same land: each trades as `isle` does (game/demand.ts, trade.ts); you deal with the nearest */
-  towns?: { isle: string; market: Market }[];
+  towns?: { isle: string; market: Market; /** its trader's warehouse */ depot?: Spot }[];
   /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
    * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
    * garden plot for sale, and where the preserving bench goes */
@@ -78,6 +78,10 @@ export type Layout = {
   carryIn?: () => { kind: "crate" | "barrel" | "jar" | "store"; items: Record<string, number>; ages?: Record<string, number> } | null;
   /** hearths, ovens and mills about the town that anyone may cook at (game/kitchen.ts) */
   stations?: import("./kitchen").Spot[];
+  /** where a hired fisher mends his lines, where he fishes, and the way he faces there (game/helpers.ts), if there is no dock of yours */
+  angler?: { mend: [number, number, number]; fish: [number, number, number]; face: number };
+  /** the jobs done for a town off its own notice board: they make your good name there too (game/jobdesk.ts) */
+  townJobs?: (isle: string) => number;
   /** the town's work (its notice board: game/errands.ts), for the menu */
   work?: (c: PlaceCtx) => Row[];
   /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and
@@ -165,6 +169,8 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   drive?(dt: number, inp: Input, c: ExtraCtx): number; driverSeat?(): Driver; letGo?(c: ExtraCtx): void; downAt?(c: ExtraCtx): { x: number; y: number; z: number };
   /** it can stand by a market with goods on it (a cart): the crates it carries, and taking them off for good */
   readonly wares?: Wares;
+  /** a hired carter's wagon (game/helpers.ts `captain`): told whether she works for you, it says where she is (null: nowhere about) */
+  carter?(hired: boolean): { x: number; z: number } | null;
   /** the top of what is solid of it at a point, or null: you walk round it */
   topAt?(x: number, y: number, z: number): number | null } & Partial<AnimalInteraction> & Partial<FerryHome>;
 

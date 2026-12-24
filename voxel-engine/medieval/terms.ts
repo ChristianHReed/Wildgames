@@ -21,6 +21,10 @@ import { LIVESTOCK } from "../game/barn";
 import { CUSTOMERS } from "../game/customers";
 import { GOODS } from "../game/trade";
 import { FEST_WANTS, ISLE_PRICES, SEASON_WANTS, SHORT_OF, TRADING } from "../game/demand";
+import { REGULAR, depotId } from "../game/network";
+import { GREAT, type GreatSpec } from "../game/orders";
+import { HELPERS, ROUTES } from "../game/helpers";
+import { SAYS } from "../game/helper-folk";
 import { islander } from "../island/chain/folk";
 import { TELLERS, SHOP_TALK, ISLE_NEWS, HI, TIP, MEN, WOMEN } from "../game/talk";
 import { DEFAULT_LOOK, LEGS, OUTFITS, SPECIALS, TOPS } from "../farm/looks";
@@ -89,7 +93,7 @@ DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 Object.assign(TOOLS.find((t) => t.id === "pots")!, { name: "Crayfish creels", icon: "🦞", use: "Drop them in lake or river, haul up crayfish later, and now and then an eel" });
 TOOLS.splice(2, 0, BOW, SWORD, SPEAR, WARAXE); // (hunting and fighting: medieval/wildlife.ts)
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
-const noDocks = new Set(["estate", "dock2", "dock3", "net", "depot-skerry", "depot-highfield", "depot-vinara", "depot-porto", "farmhand", "deckhand", "captain"]);
+const noDocks = new Set(["estate", "dock2", "dock3", "net", "depot-skerry", "depot-highfield", "depot-vinara", "depot-porto"]);
 keep(DEEDS, (d) => !noDocks.has(d.id));
 for (const d of DEEDS) if (d.isle) d.isle = REALM;
 const deed = (id: string) => DEEDS.find((d) => d.id === id)!;
@@ -99,6 +103,16 @@ deed("barn").blurb = "A timber barn and a trough behind your house: animals that
 export const WAGON = 320;
 DEEDS.push({ id: "wagon", name: "Farm wagon", icon: "🐎", blurb: "Four wheels and a pair of horses: room for sixteen crates", price: WAGON },
   { id: "tyres", name: "Iron tyres", icon: "🛞", blurb: "The smith shoes the wheels of your cart and wagon: a load doesn't slow them, and they roll better on a road", price: 180 });
+// a trader's storehouse in each town (game/network.ts), and people to hire at any market (game/helpers.ts)
+DEEDS.push({ id: depotId(REALM), name: "Lakeside storehouse", icon: "🏚️", blurb: "A thatched store by the square: 160 things, kept cool. Sell from it a crate at a time, and it sends your contracts' goods over by itself", price: 300, isle: REALM },
+  { id: depotId(MILLFORD), name: "Millford storehouse", icon: "🏚️", blurb: "160 things by Millford's square, for its market, its orders and its contracts", price: 400, isle: MILLFORD });
+Object.assign(HELPERS.farmhand, { name: "Wilf" }); Object.assign(HELPERS.deckhand, { title: "Fisher lad", name: "Jankin", does: "Fishes the lake before dawn" });
+Object.assign(HELPERS.captain, { icon: "🐴", title: "Carter", name: "Gytha", does: "Drives a wagon to Millford and back every day, buying and selling, for half of what it makes. Ride along whenever you like" });
+Object.assign(SAYS, { deckhand: "I'm out on the lake before the jackdaws are up, and home with the catch by breakfast. Then it's all mending, mending, mending.",
+  captain: "Lakeside at first light, Millford by noon, home before dark. Half for me and the horses, half for you, every dawn. There's room on the seat, if you're going my way." });
+Object.assign(deed("farmhand"), { isle: undefined }); Object.assign(deed("deckhand"), { name: "Fisher lad", isle: undefined, blurb: "Fishes the lake for you before dawn · 60 🪙 a day" });
+Object.assign(deed("captain"), { name: "Carter with a wagon", icon: "🐴", isle: undefined, blurb: "She drives to Millford and back every day, for half of what it makes. You can ride along" });
+fill(ROUTES, [[REALM, MILLFORD]]);
 SHOP[REALM] = [...SHOP.porto!]; SHOP[MILLFORD] = [...SHOP.porto!];
 const foreign = new Set(["palm", "orange", "lemon", "sandpath", "cypress"]);
 keep(YARD, (y) => !foreign.has(y.id));
@@ -153,17 +167,23 @@ tellUse("Pottery", "Thrown at Millford's pottery: Lakeside pays best for it"); t
 const drop = new Set([...noDocks, "hands"]);
 for (const ch of CHAPTERS) {
   keep(ch.steps, (s) => s.kind !== "boat" && !drop.has(s.id));
-  for (const s of ch.steps) if (s.isle) s.isle = REALM;
+  for (const s of ch.steps) if (s.isle) s.isle = DEEDS.find((d) => d.id === s.id && s.kind === "deed" && !d.isle) ? undefined : REALM;
 }
 CHAPTERS.find((ch) => ch.id === "trader")!.steps.push(
   { id: "wagon", kind: "deed", icon: "🐎", name: "Farm wagon", price: WAGON, unlocks: ["A pair of horses, and room for 16 crates", "A whole cartload off the notice board, and your own goods besides"] },
-  { id: "tyres", kind: "deed", icon: "🛞", name: "Iron tyres", price: 180, rank: 2, unlocks: ["A full load doesn't slow your cart or wagon", "They go a tenth faster on the roads"] });
+  { id: "tyres", kind: "deed", icon: "🛞", name: "Iron tyres", price: 180, rank: 2, unlocks: ["A full load doesn't slow your cart or wagon", "They go a tenth faster on the roads"] },
+  { id: depotId(REALM), kind: "deed", icon: "🏚️", name: "", price: 300, rank: 3, isle: REALM, unlocks: ["Room for 160 things by the square: they keep 12× longer", "Sell from it a crate at a time, as prices come back", "It sends your contracts' goods over by itself"] },
+  { id: depotId(MILLFORD), kind: "deed", icon: "🏚️", name: "", price: 400, rank: 3, isle: MILLFORD, unlocks: ["The same by Millford's square"] });
+// (the carter comes last: the dearest of them)
+{ const l = CHAPTERS.find((ch) => ch.id === "trader")!.steps, i = l.findIndex((s) => s.id === "captain"); l.push(...l.splice(i, 1)); }
 fill(STEPS_ALL, CHAPTERS.flatMap((ch) => ch.steps));
 for (const s of STEPS_ALL) { const d = s.kind === "deed" ? DEEDS.find((e) => e.id === s.id) : s.kind === "tool" ? TOOLS.find((e) => e.id === s.id) : s.kind === "rod" ? RODS.find((e) => e.id === s.id) : null; if (d) { s.name = d.name; s.icon = d.icon; } }
 const say = (id: string, unlocks: string[]) => { const s = STEPS_ALL.find((e) => e.id === id); if (s) s.unlocks = unlocks; };
 say("cane", ["Reaches 4 m down: carp and eels, octopus and squid", "Casts farther, a little more time on each circle"]);
 say("brass", ["Reaches 12 m down: pike and char, lobster and grouper", "4 slips before a fish gets away"]);
 say("deep", ["The giants: catfish and sturgeon, tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]);
+say("deckhand", ["Fish in your stores every morning", "60 🪙 a day"]);
+say("captain", ["A second wagon that trades while you do something else", "She keeps half of what each round makes, and you get the rest at dawn", "Ride along to Millford or home again on the seat beside her"]);
 say("cottage", ["A bigger house: a second room, and a pergola to sit under"]);
 say("farmhouse", ["Two storeys under the thatch, with a stair up to your bed", "More room on the walls and floors for what you find and win"]);
 say("pots", ["Three creels to set in the lake or the river", "Come back for crayfish, now and then an eel"]);
@@ -177,7 +197,7 @@ RANKS.fisher.adds = ["", "", "The map (🗺️) shows where fish are running", "
 Object.assign(RANKS.trader, {
   icon: "🐎", how: "Grows with cartloads and work off the notice board, and with what you sell, most of all to the trades and by the crate",
   names: ["New to the road", "Pedlar", "Carter", "Dealer", "Master carter", "Merchant of the realm"],
-  adds: ["", "", "📈 Market prices tells you what the town will be short of tomorrow", "Two cartloads on the notice board each day", "Your crates fetch a tenth more at the market", "Cartloads pay you a quarter more"],
+  adds: ["", "", "📈 Market prices tells you what the town will be short of tomorrow, and you can sign a standing contract (📜 Orders)", "Two cartloads on the notice board each day, and two contracts at once", "Your crates fetch a tenth more at the market", "Cartloads pay you a quarter more, and three contracts at once"],
 });
 Object.assign(CHAPTERS.find((ch) => ch.id === "trader")!, { icon: RANKS.trader.icon, blurb: RANKS.trader.how });
 
@@ -190,11 +210,14 @@ ISLE_PRICES[MILLFORD] = { Flour: 0.75, Ale: 0.8, Leather: 0.85, Pottery: 0.8, Ca
 fill(TRADING, [REALM, MILLFORD]);
 for (const k of Object.keys(GOODS)) delete GOODS[k];
 GOODS[REALM] = ["Bread", "Cloth", "Dried herbs", "Crab"]; GOODS[MILLFORD] = ["Flour", "Ale", "Leather", "Pottery", "Candles"];
+// what each town takes by contract (game/network.ts): nothing its own trades sell
+for (const k of Object.keys(REGULAR)) delete REGULAR[k];
+REGULAR[REALM] = ["Ale", "Wool", "Pottery", "Smoked fish", "Leather", "Honey"]; REGULAR[MILLFORD] = ["Bread", "Smoked fish", "Cloth", "Honey", "Dried herbs"];
 fill(SHORT_OF, ["Fish", "Wool", "Egg", "Hide", "Roast meat", "Grilled fish", "Fish stew", "Smoked fish", "Carrot", "Strawberries", "Crab", "Honey", "Wild meat"]);
 Object.assign(SEASON_WANTS.spring, { mul: { Carrot: 1.3, Basil: 1.3, Egg: 1.15, "Pickled onions": 1.15 } });
-Object.assign(SEASON_WANTS.summer, { mul: { Strawberries: 1.2, Watermelon: 1.2, Blueberries: 1.1, "Grilled fish": 1.15 } });
-Object.assign(SEASON_WANTS.autumn, { mul: { Wood: 1.5, "Jar of sardines": 1.1, "Smoked fish": 1.1, Sauerkraut: 1.15, "Roast meat": 1.1 } });
-Object.assign(SEASON_WANTS.winter, { mul: { Wool: 1.25, Hide: 1.25, "Fish stew": 1.2, "Hunter's stew": 1.2, "Vegetable stew": 1.2, "Pumpkin soup": 1.2 } });
+Object.assign(SEASON_WANTS.summer, { mul: { Strawberries: 1.2, Watermelon: 1.2, "Grilled fish": 1.15 } });
+Object.assign(SEASON_WANTS.autumn, { mul: { Wood: 1.5, "Jar of sardines": 1.1, "Smoked fish": 1.1, Sauerkraut: 1.08, "Roast meat": 1.1 } });
+Object.assign(SEASON_WANTS.winter, { mul: { Wool: 1.18, Hide: 1.25, "Fish stew": 1.2, "Hunter's stew": 1.2, "Vegetable stew": 1.2, "Pumpkin soup": 1.2 } });
 Object.assign(FEST_WANTS, { blossom: { Egg: 1.4, Cherries: 1.4, Honey: 1.3 }, derby: { "Grilled fish": 1.4, Strawberries: 1.4 }, vintage: { "Roast meat": 1.4, Apple: 1.4, Honey: 1.2 }, lantern: { "Hunter's stew": 1.3, "Honey cake": 1.3, "Fish stew": 1.3 } });
 
 /** the market's three regulars (game/customers.ts): never after what a trade in town sells */
@@ -213,7 +236,7 @@ CUSTOMERS[MILLFORD] = [
 
 // ── things for the house, and things to find ── (the islands' ships and shells stay there)
 const sailors = new Set(["lemon", "anchor", "painting", "wheel", "bottle-ship", "po-elephant", "po-mosaic", "sk-puffin"]);
-keep(DECOR, (d) => (d.collect !== "beach" || d.id === "coin") && d.collect !== "great"); // (great orders are the islands' too: game/orders.ts)
+keep(DECOR, (d) => (d.collect !== "beach" || d.id === "coin") && d.id !== "gift-ship" && d.id !== "gift-light");
 for (const d of DECOR) { if (sailors.has(d.id)) d.price = 0; d.only = undefined; } // (a price of nothing: no longer sold, but one you have stays yours)
 const redo = (id: string, o: Partial<(typeof DECOR)[number]>) => Object.assign(DECOR.find((d) => d.id === id)!, o);
 redo("chest", { name: "Iron-bound chest", blurb: "Oak and iron, with a lock that sticks" }); redo("oars", { blurb: "Off an old lake boat" });
@@ -224,6 +247,21 @@ wood("oak-sprig", "Sprig of oak", "🌰", 3, "Two acorns, and leaves gone gold")
 wood("toadstool", "Red toadstool", "🍄", 2, "For looking at, never for eating"); wood("horseshoe", "Lost horseshoe", "🧲", 1, "Hang it points up, or the luck runs out"); wood("antler", "Shed antler", "🦌", 0.8, "Three points: a young stag's"); wood("flint", "Flint arrowhead", "🔺", 0.5, "Older than the town, older than the road");
 
 // ── places, festivals, people ──
+/** what a whole town wants at once (game/orders.ts): the festivals' tables on Lakeside's green, and the big works. Each takes what you catch, what you grow, and what
+ * the other town makes */
+const want = (fish: [string, number], farm: [string, number], trade: [string, number]): GreatSpec["wants"] => [{ path: "fisher", item: fish[0], share: fish[1] }, { path: "farmer", item: farm[0], share: farm[1] }, { path: "trader", item: trade[0], share: trade[1] }];
+fill(GREAT, [
+  { id: "blossom", fest: "blossom", isle: REALM, icon: "🌸", name: "The May Day table", tell: "A table on the green for the whole town, under the blossom", done: "There will be a place for the whole town", gift: "gift-platter", wants: want(["Grilled fish", 0.3], ["Strawberry jam", 0.3], ["Ale", 0.4]) },
+  { id: "derby", fest: "derby", isle: REALM, icon: "🎣", name: "The Lake Fair supper", tell: "Hot stew for everyone who fishes the fair, and a bowl to eat it from", done: "Every one of them will eat their fill", gift: "gift-platter", wants: want(["Fish stew", 0.34], ["Passata", 0.28], ["Pottery", 0.38]) },
+  { id: "vintage", fest: "vintage", isle: REALM, icon: "🌾", name: "The Harvest Home supper", tell: "The long table on the green, for all who brought the harvest in", done: "The reapers will eat till the lamps burn low", gift: "gift-platter", wants: want(["Roast meat", 0.32], ["Pumpkin soup", 0.3], ["Ale", 0.38]) },
+  { id: "lantern", fest: "lantern", isle: REALM, icon: "🏮", name: "The Candle Night supper", tell: "Something hot for everyone who comes, and a light for every window", done: "Nobody will go cold or dark tonight", gift: "gift-platter", wants: want(["Fish stew", 0.34], ["Vegetable stew", 0.28], ["Candles", 0.38]) },
+  { id: "shearing", isle: REALM, icon: "🐑", name: "The shearing supper", tell: "Every shepherd of the hills comes down with their flock, and they shear till dark", done: "The hills are full of singing", gift: "gift-bell", wants: want(["Roast meat", 0.3], ["Pickled onions", 0.26], ["Ale", 0.44]) },
+  { id: "garrison", isle: MILLFORD, icon: "🏰", name: "Stores for Aldermere Castle", tell: "The garrison lays in food for half a year, and the cellars are bare", done: "The castle could sit out any siege", gift: "gift-keep", wants: want(["Dried fish", 0.36], ["Sauerkraut", 0.26], ["Bread", 0.38]) },
+  { id: "wedding", isle: MILLFORD, icon: "💍", name: "A wedding at the castle", tell: "Two families, a hundred guests and new cloth for every table", done: "The bells ring all over Millford", gift: "gift-knot", wants: want(["Smoked fish", 0.3], ["Strawberry jam", 0.26], ["Cloth", 0.44]) },
+]);
+redo("gift-bell", { hint: "Lay the shearing supper at Lakeside" }); redo("gift-knot", { hint: "Provide for the wedding at Aldermere Castle" });
+DECOR.push({ id: "gift-keep", name: "Little silver castle", icon: "🏰", slot: "shelf", collect: "great", hint: "Fill the stores of Aldermere Castle", blurb: "Every window is there, if you look closely" });
+
 ISLE_NAME[MILLFORD] = TOWN2; ISLE_TITLE[MILLFORD] = TOWN2; ISLE_NAME[REALM] = TOWN; ISLE_NAME.home = `your house in ${TOWN}`; ISLE_TITLE[REALM] = TOWN;
 const fest: Record<string, [string, string]> = {
   blossom: ["May Day", "Blossom on every tree and a dance on the green"], derby: ["Lake Fair", "The biggest fish wins a cup, then a dance on the green"],

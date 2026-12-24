@@ -25,6 +25,8 @@ export function wellPlace(id: string, x: number, y: number, z: number): Place {
   ] };
 }
 
+/** told at the foot of a town's notice board */
+export const ORDERS = { icon: "🎪", name: "Contracts and great orders", sub: "Asked for at the market, under 📜 Orders" };
 export const boardPlace = (id: string, title: string, x: number, y: number, z: number, work: Errands): Place => ({ id, near: spot(x, y, z, 1.9), acts: () => [{ id, icon: "📜", label: "Notice board", go: (c) => { c.sound("rustle"); c.panel(`📜 ${title}`, () => work.rows(c, true)); } }] });
 
 /** what you ride and drive, wherever you go: the carts and wagons, and the saddle horse */

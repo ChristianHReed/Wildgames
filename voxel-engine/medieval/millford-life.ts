@@ -26,7 +26,7 @@ import { inside, within, type Built } from "./plan";
 import { hearthAt, innBeds } from "./rooms";
 import { houseThings, jettyFish, leftGreens, ploughIn, stooks, tapFor, trough, type Trades } from "./shown";
 import { MILLFORD, REALM } from "./terms";
-import { bedPlace, boardPlace, daily, gardenPick, haySearch, stablePlace, wellPlace, type H, type Teams } from "./town-life";
+import { ORDERS, bedPlace, boardPlace, daily, gardenPick, haySearch, stablePlace, wellPlace, type H, type Teams } from "./town-life";
 import { clayHeap, put, shopThings, stallThings, type Shops } from "./wares";
 import { MILL_FOOT, MillWheel } from "./works";
 import { benchOf } from "./workshops";
@@ -97,7 +97,7 @@ const WANTS: Partial<Record<string, Stop["wants"]>> = {
 export function millford(h: H, teams: Teams) {
   const at = (o: Built) => ({ x: o.x, y: h(o.x, o.z), z: o.z, yaw: o.yaw }), y = (x: number, z: number) => h(x, z), room = (r: Built["room"]) => { const o = houseOf(r); return inside(o, h(o.x, o.z) + FLOOR); };
   const stops: Stop[] = HOUSES.map((o) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "brewery" || o.room === "inn" }; });
-  const work = new Errands(ID, [...stops, ...lakesidePost(h)], { name: "Millford", quay: { x: QUAY[0], y: h(...QUAY), z: QUAY[1], what: "at the river landing" }, far: LANDS.millford.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
+  const work = new Errands(ID, [...stops, ...lakesidePost(h)], { name: "Millford", also: ORDERS, quay: { x: QUAY[0], y: h(...QUAY), z: QUAY[1], what: "at the river landing" }, far: LANDS.millford.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (o: { x: number; z: number }) => spot(o.x, h(o.x, o.z), o.z, 2.3);
   const list: Place[] = [
     tradePlace(brewer, room("brewery"), "Brewhouse", name), tradePlace(potter, room("potter"), "Pottery", name), tradePlace(chandler, room("chandler"), "Chandler", name), tradePlace(butcher, room("butcher"), "Butcher", name),

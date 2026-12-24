@@ -23,14 +23,19 @@ import { FEST_WANTS, ISLE_PRICES, pricesNow, SEASON_WANTS, SHORT_OF, TRADING } f
 import { DECOR, decorModel } from "../game/decor";
 import { CRATE_BONUS, CRATE_FILL, lotAt, priceOf, PRESERVED, SHOP, type Market } from "../game/economy";
 import { RECIPES } from "../game/items";
-import { DEAR, NAME_MOST, sellPrice, type Trade } from "../game/places";
+import { DEAR, NAME_MOST, sellPrice, type Trade as Shop } from "../game/places";
 import { CHAPTERS, stateOf, STEPS_ALL, type Holdings } from "../game/progress";
 import { DEEDS } from "../game/property";
-import { PERK, TOP } from "../game/ranks";
+import { PATHS, PERK, TOP } from "../game/ranks";
 import { CLASSES, GEAR, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
 import { gearMesh } from "../farm/armory";
-import { DAYS } from "../game/seasons";
-import { bonusFor, crateCost, GOODS } from "../game/trade";
+import { DAYS, seasonAt } from "../game/seasons";
+import { REP } from "../game/jobs";
+import { FESTS } from "../game/festivals";
+import { contractsAt, payOf, REGULAR } from "../game/network";
+import { draw, GREAT, SIZES } from "../game/orders";
+import { HELPERS, nightsFish, ROUTES, voyage } from "../game/helpers";
+import { bonusFor, crateCost, GOODS, Trade } from "../game/trade";
 import { YARD } from "../game/yard";
 import { castle, CASTLE_TRADES } from "./castle-life";
 import { millford, MILLFORD_TRADES } from "./millford-life";
@@ -54,7 +59,7 @@ if (TRADING.join() !== `${REALM},${MILLFORD}`) problems.push(`the market prices 
 /** what a thing costs to buy, at the cheapest: at Lakeside, and at Millford and the castle over it (what is cheap in one and dear in the other is trade, and worth the drive) */
 type Cost = Map<string, number>;
 const costs: Record<string, Cost> = {}, boards: Record<string, ReturnType<typeof lakeside>["work"]> = {};
-function shops(town: string, makers: readonly Trade[], lay: () => void) {
+function shops(town: string, makers: readonly Shop[], lay: () => void) {
   const cost: Cost = costs[town] = new Map(), sells = (k: string, p: number) => { if (priceOf(k)) cost.set(k, Math.min(cost.get(k) ?? Infinity, p)); };
   for (const k of Object.keys(SOLD)) delete SOLD[k];
   lay(); // (lists what lies on the tables and shelves)
@@ -69,7 +74,7 @@ shops(MILLFORD, [...MILLFORD_TRADES, ...CASTLE_TRADES], () => { boards.Millford 
 const best = new Map<string, number>(), paid = new Map<string, number>(), bad = new Set<string>();
 const gain = new Map<string, number>();
 for (let day = 0; day < YEAR; day++) for (let hour = 0; hour < 24; hour++) {
-  const at = TRADING.map((name): Market => ({ x: 0, z: 0, name, prices: pricesNow(name, day, hour) }));
+  const at = TRADING.map((name): Market => ({ x: 0, z: 0, name, prices: pricesNow(name, day, hour, REP[REP.length - 1]!.add + 1) })); // (to a trader with the best of names there)
   for (const m of at) {
     const cost = costs[m.name]!;
     // (the pedlar's few and the trades' day's worth: too few of a dear thing to fill a crate still go in one)
@@ -91,6 +96,44 @@ for (const { needs, to, n } of Object.values(CRAFTS)) {
   const spent = Object.entries(needs).reduce((v, [k, q]) => v + (costs[MILLFORD]!.get(k) ?? Infinity) * q, 0), made = (best.get(to)! / CRATE_FILL) * n;
   for (const k of Object.keys(needs)) if (!have.has(k)) problems.push(`${to} is made from ${k}, which can't be had`);
   if (spent < made) problems.push(`${n} ${to} made from ${spent} of bought things sell for ${Math.round(made)}`);
+}
+
+// ── contracts, great orders and hired hands ──
+/** what goods in a town's own shops would cost there (Infinity: not to be had) */
+const there = (town: string, k: string) => costs[town]!.get(k) ?? Infinity;
+console.log("contracts, at a friend's rate:");
+for (const town of TRADING) {
+  if (new Set(REGULAR[town]).size !== REGULAR[town]!.length) problems.push(`${town} wants a thing twice by contract`);
+  const seen = new Map<string, string>();
+  for (const tier of [1, 3]) for (let day = 0; day < YEAR; day += 4) for (const c of contractsAt(town, day, tier)) {
+    need(`a contract in ${town}`, c.item); const most = payOf({ ...c, kept: 9 }); seen.set(c.item, `${c.n} ${c.item} ${c.pay}`);
+    if (there(town, c.item) * c.n < most) problems.push(`${c.n} ${c.item} for a contract in ${town} pay ${most}, and cost less in its own shops`);
+  }
+  console.log(`  ${town}: ${[...seen.values()].join(" · ")}`);
+}
+console.log("great orders, at their smallest and biggest:");
+for (const g of GREAT) {
+  if (!TRADING.includes(g.isle)) problems.push(`${g.name} is asked for in ${g.isle}, which is nowhere`);
+  if (PATHS.some((p) => g.wants.filter((x) => x.path === p).length !== 1) || Math.abs(g.wants.reduce((a, x) => a + x.share, 0) - 1) > 0.001) problems.push(`${g.name} doesn't take all three ways of living`);
+  if (!DECOR.some((d) => d.id === g.gift && d.collect === "great")) problems.push(`${g.name} gives ${g.gift}, which there is none of`);
+  if (g.fest && !FESTS.some((f) => f.id === g.fest && f.isle === g.isle)) problems.push(`${g.name} is for a festival that isn't held there`);
+  for (const x of g.wants) { need(g.name, x.item); if (x.path === "trader" && !TRADING.some((t) => t !== g.isle && GOODS[t]!.includes(x.item))) problems.push(`${g.name} wants ${x.item}, which the other town doesn't make`); }
+  const l = [0, SIZES.length - 1].map((s) => draw(g, 10, { day: 14, hour: 20 }, s));
+  for (const o of l) if (o.lines.every((q) => there(g.isle, q.item) < Infinity) && o.lines.reduce((a, q) => a + there(g.isle, q.item) * q.n, 0) < o.pay) problems.push(`${g.name} can be bought whole in its own town for less than it pays`);
+  console.log(`  ${g.name}: ${l.map((o) => `${o.lines.map((q) => `${q.n} ${q.item}`).join(", ")} for ${o.pay}`).join(" · ")}`);
+}
+{
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, sky = ["clear", "cloudy", "rain", "windy", "fog"] as const, t = new Trade(); let fish = 0, count = 0, made = 0;
+  if (ROUTES.length !== 1) problems.push(`the carter has ${ROUTES.length} ways to go`);
+  for (let day = 0; day < YEAR; day++) {
+    for (const [k, n] of Object.entries(nightsFish({ season: seasonAt(day, 5), hour: 5, weather: sky[day % sky.length]! }, rnd, true))) { fish += n * priceOf(k); count += n; }
+    const v = voyage(t, ROUTES[0]!, day, () => 3); made += v.made; for (const l of v.legs) for (const [k, n] of Object.entries(l.items)) t.sold(l.to, k, n, day + 0.7);
+  }
+  const fee = (id: string) => DEEDS.find((d) => d.id === id)!.price, lad = fish / YEAR - HELPERS.deckhand.wage;
+  console.log(`the fisher lad lands ${Math.round(count / YEAR)} fish a night, worth ${Math.round(fish / YEAR)} for a wage of ${HELPERS.deckhand.wage}: his fee back in ${Math.round(fee("deckhand") / lad)} days`);
+  console.log(`the carter makes you ${Math.round(made / YEAR)} a day: her fee back in ${Math.round(fee("captain") / (made / YEAR))} days`);
+  if (lad < 20 || lad > 160) problems.push(`the fisher lad brings ${Math.round(lad)} a day over his wage`);
+  if (made / YEAR < 40 || made / YEAR > 320) problems.push(`the carter brings ${Math.round(made / YEAR)} a day`);
 }
 
 // ── the notice boards ──

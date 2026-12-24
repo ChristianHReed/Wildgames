@@ -76,9 +76,11 @@ export function hourAgo(hour: number, secs: number) {
 // ── the deckhand ──
 /** so many casts in a night: with a cane rod, over the shelf */
 const CASTS = 28, SHELF = 9;
-export function nightsFish(sea: Sea, r = Math.random) {
+/** (a lake is shallower, and has its own fish) */
+const LAKE = 3, LAKE_CASTS = 14;
+export function nightsFish(sea: Sea, r = Math.random, lake = setting.lake) {
   const out: Record<string, number> = {};
-  for (let i = 0; i < CASTS; i++) { const { s, cm } = bite(SHELF, RODS[1]!, r, (x) => mood(x, sea)); out[s.item] = (out[s.item] ?? 0) + landed(s, cm); }
+  for (let i = 0; i < (lake ? LAKE_CASTS : CASTS); i++) { const { s, cm } = bite(lake ? LAKE : SHELF, RODS[1]!, r, (x) => mood(x, sea), lake ? "fresh" : undefined); out[s.item] = (out[s.item] ?? 0) + landed(s, cm); }
   return out;
 }
 

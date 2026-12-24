@@ -11,7 +11,7 @@ import { bench } from "../island/harbour";
 import { haystack, vegRow, well } from "../island/chain/props";
 import { Flats, KindList, Placer, inR, lampsAlong, rect, type P2, type Rect, type RGB } from "../island/chain/kit";
 import { spotsAt, type BoxSpot } from "../game/storage";
-import { M, hitchingRail, jetty, lampPole, stall, townHouse, wagon } from "./kit";
+import { M, STORE, storehouse, hitchingRail, jetty, lampPole, stall, townHouse, wagon } from "./kit";
 import { CHURCH, bellTower, church, marketCross } from "./masonry";
 import { E, N, S, W, pad, paved, type Built, type Post } from "./plan";
 import { PATHS, cobbles, roadColor } from "./town";
@@ -47,6 +47,8 @@ export const houseOf = (room: Built["room"]) => HOUSES.find((h) => h.room === ro
 export const CHURCH_AT = { ...post(24, -9, W), hx: CHURCH.hx, hz: CHURCH.hz }, BELL_AT = { ...post(28.6, -15.8, W), hx: 1.955, hz: 1.955 };
 export const MARKET = post(-8, -6.6, N), REGULARS: P2[] = [p(-10.9, -4.9), p(-5.2, -4.6), p(-12.1, -2.4)];
 export const BOARD = post(-3.4, -8.7, N), WELL = p(8.4, 2.4), CROSS = p(0, 0.8);
+/** the trader's storehouse for sale, between the potter's and the brewhouse */
+export const DEPOT = { ...post(-17.2, -17.6, N), ...STORE };
 /** stalls on the square: what each is, and where */
 export const STALLS = { ale: post(-5, 6.9, S), pots: post(5.4, 6.7, S), hides: post(3.6, -7, N) };
 export const STANDS: Post[] = [post(27, 5.6, E), post(27, 9.2, E)], RAIL = post(31, 13, S);
@@ -71,7 +73,8 @@ export const MILLFORD: Site = {
   level(h) {
     FLATS.add(SQUARE, h(O.x, O.z), 0.8);
     for (const o of [...HOUSES, CHURCH_AT, BELL_AT]) { const r = pad(o, o === BELL_AT ? 0.3 : 0.5), mill = "room" in o && o.room === "mill"; FLATS.add(mill ? pad(o, 0.05) : r, mill ? MILL_FOOT : o === BELL_AT ? h(CHURCH_AT.x, CHURCH_AT.z) : h(o.x, o.z), mill ? 0 : 0.5); KEEP.push(r); }
-    KEEP.push(SQUARE, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STANDS.map((s) => rect(s.x + 2, s.z, 5.5, 2)), rect(RAIL.x, RAIL.z, 2.4, 1.6), rect(JETTY.x, JETTY.z, 6, 6));
+    const d = rect(DEPOT.x, DEPOT.z + 0.6, STORE.hx + 0.4, STORE.hz + 1); FLATS.add(d, h(DEPOT.x, DEPOT.z), 0.5);
+    KEEP.push(d, SQUARE, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STANDS.map((s) => rect(s.x + 2, s.z, 5.5, 2)), rect(RAIL.x, RAIL.z, 2.4, 1.6), rect(JETTY.x, JETTY.z, 6, 6));
   },
   color(x, z, wide) {
     if (inR(x, z, SQUARE, 0.4)) return cobbles(x, z);
@@ -86,7 +89,7 @@ export const MILLFORD: Site = {
     const K = new KindList(), P = new Placer(h), at = (o: Post): Placement => P.at(o.x, o.z, o.yaw), pt = ([x, z]: P2, yaw = 0) => P.at(x, z, yaw);
     HOUSES.forEach((o, i) => { K.add(`mhouse-${i}`, townHouse(o), [at(o)]); K.add(`mroom-${i}`, fitOut(o.room, o), [at(o)]); });
     K.add("mill-footing", millFooting(), [at(houseOf("mill"))]);
-    K.add("church", church(), [at(CHURCH_AT)]); K.add("bell-tower", bellTower(), [at(BELL_AT)]); K.add("market-cross", marketCross(), [pt(CROSS)]); K.add("well", well(32), [pt(WELL)]);
+    K.add("church", church(), [at(CHURCH_AT)]); K.add("bell-tower", bellTower(), [at(BELL_AT)]); K.add("storehouse-m", storehouse(72), [at(DEPOT)]); K.add("market-cross", marketCross(), [pt(CROSS)]); K.add("well", well(32), [pt(WELL)]);
     K.add("stall-ale", stall(51, "cloth", M.gold, true), [at(STALLS.ale)]); K.add("stall-pots", stall(52, "cloth", M.red, true), [at(STALLS.pots)]); K.add("stall-hides", stall(53, "cloth", M.oakC, true), [at(STALLS.hides)]);
     K.add("hitching-rail", hitchingRail(), [at(RAIL)]); K.add("wagon-hay", wagon("hay"), [pt(HAY[0]!, 1.45), pt(HAY[1]!, 0.4)]); K.add("haystack", haystack(62), [pt(HAY[2]!), pt(HAY[3]!)]);
     K.add("jetty", jetty(JETTY.len, 5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: JETTY.yaw }]);
