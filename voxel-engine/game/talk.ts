@@ -20,7 +20,7 @@ import { ordersOn, orderText, type Order } from "./customers";
 
 /** what an answer does when it doesn't lead to another line */
 export type TalkAct = "sell" | "shop" | "upgrades" | "path" | "close" | "enter" | "standings" | "fair-shop" | "dance" | "deliver" | "ferry" | "jobs" | "prices" | "goods";
-export type Choice = { label: string; next?: string; act?: TalkAct; /** "deliver": the order handed over */ order?: Order };
+export type Choice = { label: string; next?: string; act?: TalkAct; /** "deliver": the order handed over */ order?: Order; /** done as it is tapped, before what comes next */ go?: () => void };
 export type Node = { text: string; choices: Choice[] };
 export type Talk = { name: string; role: string; icon: string; start: string; nodes: Record<string, Node> };
 
@@ -49,6 +49,8 @@ export type Talker = { id: number; name: string; x: number; y: number; z: number
 export type TalkInteraction = {
   /** the nearest person within reach (m) of a point on the ground */
   talkerNear(x: number, z: number, reach?: number): Talker | null;
+  /** somebody by name, wherever they are */
+  named?(name: string): Talker | null;
   /** the person a tap's ray (from the eye) goes through, within `reach` of the eye */
   talkerUnder(eye: readonly number[], dir: readonly number[], reach?: number): Talker | null;
   /** stop and face this point while you talk (null: back to work) */

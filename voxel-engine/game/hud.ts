@@ -85,6 +85,13 @@ html body.g-on #t-card{top:calc(56px + var(--st))}
 #g-jobs{position:fixed;left:50%;transform:translateX(-50%)}
 html body.g-on #g-jobs{top:calc(56px + var(--st) + var(--tut));display:flex;gap:6px;pointer-events:none;max-width:calc(100vw - 140px);flex-wrap:wrap;justify-content:center}
 #g-jobs span{font:600 12px system-ui,sans-serif;border-radius:999px;padding:6px 10px;background:var(--g-glass);color:var(--g-text);border:1px solid var(--g-edge)}
+/* the quest you follow */
+html body.g-on #g-guide{position:fixed;z-index:3;left:50%;transform:translateX(-50%);top:calc(56px + var(--st) + var(--tut));display:none;align-items:center;gap:7px;box-sizing:border-box;width:max-content;min-height:44px;max-width:calc(100vw - 180px);padding:6px 13px;border-radius:22px;font:650 13px/1.15 system-ui,sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+html body.g-on.g-guided #g-guide{display:flex}
+#g-guide b{font-size:18px;line-height:1}#g-guide em{font-style:normal;font-weight:600;opacity:.8;white-space:nowrap}#g-guide u{text-decoration:none;white-space:nowrap;font-weight:750;color:#ffd45a}#g-guide u:empty{display:none}#g-guide u.low{color:#ff8a70}
+#g-guide i{flex:none;width:16px;height:16px;background:#ffd45a;clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%)}
+html body.g-on.g-guided #g-jobs{top:calc(106px + var(--st) + var(--tut))}
+body.g-building #g-guide,body.g-dev #g-guide{display:none!important}
 
 /* ── the thumb buttons (right hand) ── */
 .g-btn{position:fixed;right:calc(14px + var(--sr));width:86px;height:86px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(20,66,79,.86);color:#fff;font:700 12px system-ui,sans-serif;display:none;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.32);touch-action:none;-webkit-tap-highlight-color:transparent;text-align:center;transition:transform .14s ease,background .14s ease}
@@ -280,6 +287,8 @@ export class Hud {
     coins.addEventListener("pointerdown", (e) => e.stopPropagation());
     coins.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onCoins(); });
     mk("g-jobs");
+    const guide = mk("g-guide", "div", "<b></b><span></span><i></i><em></em><u></u>"); guide.classList.add("g-glass"); guide.setAttribute("role", "button"); guide.setAttribute("aria-label", "Quests");
+    guide.addEventListener("pointerdown", (e) => e.stopPropagation()); guide.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onGuide(); });
     const slot = mk("g-tool", "div", "<button class='slot g-glass' aria-label='Tool in hand'><span class='i'></span><small></small><span class='badge'></span></button><button class='seed g-glass' aria-label='Seed to plant'></button>");
     const tray = mk("g-tray"); tray.classList.add("g-glass");
     for (const e of [slot, tray]) e.addEventListener("pointerdown", (ev) => ev.stopPropagation());
@@ -362,7 +371,7 @@ export class Hud {
     for (const e of [...this.el["g-sheet"]!.children]) if (e.id) park.appendChild(e);
     for (const [id, e] of Object.entries(this.el)) if (id !== "g-faint") e.remove(); // (the faint screen is the page's)
     this.el = { "g-faint": this.el["g-faint"]! };
-    this.circleDone = null; this.onBag = this.onClose = this.onCoins = this.onTool = this.onSeed = this.onSky = () => {};
+    this.circleDone = null; this.onBag = this.onClose = this.onCoins = this.onTool = this.onSeed = this.onSky = this.onGuide = () => {};
   }
   /** a controller pressed (or let go of) action button k: the same as a thumb on it (and the bite's circle for the first) */
   pressAct(k: 0 | 1, down: boolean) {
@@ -474,6 +483,19 @@ export class Hud {
   onCoins: () => void = () => {};
   /** the clock and weather chip was tapped */
   onSky: () => void = () => {};
+  onGuide: () => void = () => {};
+  private guided = "";
+  /** where you are bound: what to do there, which way (rad, 0: straight on; null: no arrow), how far, and the seconds left */
+  guide(g: { icon: string; text: string; turn: number | null; far: string; left?: number } | null) {
+    const e = this.el["g-guide"]!, say = g ? `${g.icon}|${g.text}|${g.far}|${g.left === undefined ? "" : Math.ceil(g.left)}|${g.turn === null}` : "";
+    if (say !== this.guided) {
+      this.guided = say; document.body.classList.toggle("g-guided", !!g); if (!g) return;
+      const [icon, text, arrow, far, left] = [...e.children] as HTMLElement[];
+      icon!.textContent = g.icon; text!.textContent = W(g.text); arrow!.style.display = g.turn === null ? "none" : ""; far!.textContent = g.far;
+      left!.textContent = g.left === undefined ? "" : `⏳ ${Math.floor(Math.ceil(g.left) / 60)}:${String(Math.ceil(g.left) % 60).padStart(2, "0")}`; left!.classList.toggle("low", (g.left ?? 99) < 20);
+    }
+    if (g && g.turn !== null) (e.children[2] as HTMLElement).style.transform = `rotate(${g.turn.toFixed(2)}rad)`;
+  }
   /** the clock and the weather, and the needs the clothes don't meet (🥶 💧) */
   sky(icon: string, clock: string, needs: string) {
     const e = this.el["g-sky"]!, a = e.firstElementChild as HTMLElement, b = e.lastElementChild as HTMLElement, t = `${icon} ${clock}`;

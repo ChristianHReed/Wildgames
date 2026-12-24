@@ -310,6 +310,7 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
     for (const p of this.people) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
     return best ? this.talker(best) : null;
   }
+  named(name: string): Talker | null { const p = this.people.find((o) => o.name === name); return p ? this.talker(p) : null; }
   talkerUnder(eye: readonly number[], dir: readonly number[], reach = 6): Talker | null {
     let best: Person | null = null, bt = reach;
     for (const p of this.people) { const t = rayPerson(eye, dir, p.x, p.y, p.z, bt); if (t !== null && t < bt) { bt = t; best = p; } }

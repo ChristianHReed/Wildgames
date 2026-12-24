@@ -37,6 +37,8 @@ export type PlaceCtx = ExtraCtx & {
   /** show rows, worked out afresh after each press; it closes when you walk off */
   panel(title: string, rows: () => Row[], here?: boolean): void;
   close(): void;
+  /** talk to somebody close by, by name */
+  meet?(name: string): void;
   sleep(bed: Bed): void;
   /** stand somewhere else (up a tower) */
   put(x: number, y: number, z: number, yaw: number): void;
