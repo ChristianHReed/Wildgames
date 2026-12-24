@@ -3,6 +3,10 @@
  * lifts and swings to where the next step should land. Walking and running, the two take turns by the stride's clock;
  * standing still (after a stop, or turned on the spot) a foot left behind takes a small step back under the body.
  *
+ * Turning about fast: a foot in the air heads for where it should land now, from wherever it is (`toward`), so it never
+ * jumps when that changes; one that is down turns on its ball no further than an ankle goes (`TWIST`); and one that is
+ * left where the new stride has no use for it, or on the other leg's side, is picked up at once and put right (`hurry`).
+ *
  * Everything here is in the character's own space and size (character.ts: x right, −z ahead, y up from where the walker
  * stands). Each frame that space is moved along with the body, so a planted foot is moved back by as much.
  */
@@ -15,8 +19,10 @@ export type Foot = {
   yaw: number; pitch: number; slope: number;
   /** how far into a step it is (0..1), or −1 while it is down */
   sw: number;
-  /** where the step began */
-  fx: number; fz: number; fyaw: number; q0: number;
+  /** how far into the swing's time it left the ground; how far it had to go when it did (m, and turned) */
+  q0: number; way: number;
+  /** a quick step out of turn, to where the stride needs it */
+  hurry: boolean;
 };
 export type Going = {
   /** how the body moved over the ground since last frame, in the space it was in then, and how far it turned */
@@ -30,9 +36,16 @@ export type Going = {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** an angle, the short way round */
+const turned = (a: number) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
+/** a landing place kept on the foot's own side (`s`: 1 right, −1 left) */
+const side = (x: number, s: number) => s * Math.max(0.03, s * x);
 /** the ankle's height over the sole, and from under it to the heel and to the ball of the foot */
 export const ANKLE = 0.075, HEEL = 0.055, BALL = 0.105;
 const TOE_OUT = 0.09;
+/** the most a foot is turned from straight ahead of the hips (rad); how far one that is down may be from where the stride
+ * would have it (m) and how far over on the other leg's side; how long a quick step takes (s) */
+const TWIST = 0.55, ASTRAY = 0.2, OVER = 0.05, QUICK = 0.14;
 
 export class Feet {
   /** right, left */
@@ -46,20 +59,20 @@ export class Feet {
   /** how many times a foot has been set down on the move */
   falls = 0;
   constructor() {
-    const foot = (s: number): Foot => ({ x: 0.12 * s, y: 0, z: 0, lift: 0, yaw: -TOE_OUT * s, pitch: 0, slope: 0, sw: -1, fx: 0, fz: 0, fyaw: 0, q0: 0 });
+    const foot = (s: number): Foot => ({ x: 0.12 * s, y: 0, z: 0, lift: 0, yaw: -TOE_OUT * s, pitch: 0, slope: 0, sw: -1, q0: 0, way: 0, hurry: false });
     this.f = [foot(1), foot(-1)];
   }
   /** both feet put under the body (it was in the air, in a seat, somewhere else) */
   reset(stance: number) {
     this.going = 0;
-    this.f.forEach((f, i) => { const s = i ? -1 : 1; f.x = stance * s; f.z = i ? -0.05 : 0.05; f.y = 0; f.lift = 0; f.yaw = -TOE_OUT * s; f.pitch = 0; f.sw = -1; });
+    this.f.forEach((f, i) => { const s = i ? -1 : 1; f.x = stance * s; f.z = i ? -0.05 : 0.05; f.y = 0; f.lift = 0; f.yaw = -TOE_OUT * s; f.pitch = 0; f.sw = -1; f.hurry = false; });
   }
 
   step(dt: number, g: Going) {
     const c = Math.cos(g.turn), sn = Math.sin(g.turn);
     /** a point that stays put on the ground, in the body's space after it moved */
     const back = (x: number, z: number): [number, number] => { x -= g.dx; z -= g.dz; return [x * c - z * sn, x * sn + z * c]; };
-    for (const f of this.f) { [f.x, f.z] = back(f.x, f.z); [f.fx, f.fz] = back(f.fx, f.fz); f.y -= g.dy; f.yaw -= g.turn; f.fyaw -= g.turn; }
+    for (const f of this.f) { [f.x, f.z] = back(f.x, f.z); f.y -= g.dy; f.yaw -= g.turn; }
 
     const moving = g.speed > 0.3, rested = this.going < 0.2;
     this.going = lerp(this.going, moving ? clamp(g.speed / 0.7, 0.3, 1) : 0, 1 - Math.exp(-dt * 12));
@@ -76,19 +89,36 @@ export class Feet {
     } else if (moving) this.ph = (this.ph + (dt * g.speed) / D) % 1;
 
     for (let i = 0; i < 2; i++) {
-      const f = this.f[i]!, s = i ? -1 : 1, u = (this.ph + i * 0.5) % 1, homeX = s * g.stance * (1 - 0.35 * jog * m), homeYaw = -TOE_OUT * s;
-      if (moving && u >= duty) this.swing(f, (u - duty) / (1 - duty), g, D, homeX, homeYaw);
+      const f = this.f[i]!, o = this.f[1 - i]!, s = i ? -1 : 1, u = (this.ph + i * 0.5) % 1, homeX = s * g.stance * (1 - 0.35 * jog * m), homeYaw = -TOE_OUT * s;
+      f.yaw = homeYaw + clamp(turned(f.yaw - homeYaw), -TWIST, TWIST);
+      const far = Math.hypot(f.x - homeX, f.z), most = this.half + 0.3;
+      if (moving && u >= duty) this.swing(f, (u - duty) / (1 - duty), g, D, homeX, homeYaw, s, dt);
       else if (moving) {
-        if (f.sw > 0.6) { this.swing(f, 1, g, D, homeX, homeYaw); this.falls++; f.sw = -1; } // set down
-        else if (f.sw >= 0) this.settle(f, dt, 9, homeX, homeYaw);
-        const p = u / duty; // the heel comes down first, the foot goes flat, then the heel lifts off a bent toe
-        f.pitch = f.sw < 0 ? this.strike(g.speed, jog) * Math.max(0, 1 - p / 0.2) - this.off(g.speed, jog) * ease(clamp((p - 0.5) / 0.5, 0, 1)) : f.pitch;
+        const p = u / duty;
+        /** where a foot that is down should be at `q` of its time on the ground */
+        const due = (q: number): [number, number] => [side(homeX + g.dirX * this.half * (1 - 2 * q), s), g.dirZ * this.half * (1 - 2 * q)];
+        if (f.sw >= 0 && !f.hurry) { // coming down: where it should be, or else there with a quick step
+          const [x, z] = due(0);
+          if (f.sw > 0.6 && Math.hypot(f.x - x, f.z - z) < 0.16) { this.falls++; f.sw = -1; f.lift = 0; }
+          else { f.hurry = true; f.sw = 0; }
+        }
+        if (f.sw < 0) {
+          const [x, z] = due(p);
+          if (p < 0.85 && (Math.hypot(f.x - x, f.z - z) > ASTRAY + 0.12 * jog || -s * f.x > OVER) && (!o.hurry || jog > 0.5 || far > most)) { this.lift(f, 0); f.hurry = true; }
+        }
+        if (f.hurry) {
+          const k = Math.min(1, f.sw + dt / QUICK), [x, z] = due(Math.min(1, p + ((1 - k) * QUICK * g.speed) / D / duty));
+          this.toward(f, k, x, z, homeYaw, g.speed, dt); this.raise(f, (0.04 + 0.05 * jog) * Math.sin(Math.PI * k), dt);
+          if (k >= 1) { this.falls++; f.sw = -1; f.lift = 0; f.hurry = false; }
+        }
+        // the heel comes down first, the foot goes flat, then the heel lifts off a bent toe
+        this.tip(f, f.sw < 0 ? this.strike(g.speed, jog) * Math.max(0, 1 - p / 0.2) - this.off(g.speed, jog) * ease(clamp((p - 0.5) / 0.5, 0, 1)) : 0, dt);
       } else {
-        f.pitch *= Math.exp(-dt * 16);
-        if (f.sw >= 0) this.settle(f, dt, 4.2, homeX, homeYaw);
+        this.tip(f, 0, dt); f.hurry = false;
+        if (f.sw >= 0) this.settle(f, dt, 4.2, homeX, homeYaw, g.speed);
       }
       // never dragged along out of the leg's reach
-      const far = Math.hypot(f.x - homeX, f.z), most = this.half + 0.3; if (far > most) { f.x = homeX + ((f.x - homeX) * most) / far; f.z *= most / far; }
+      const off = Math.hypot(f.x - homeX, f.z); if (off > most) { f.x = homeX + ((f.x - homeX) * most) / off; f.z *= most / off; }
     }
     // stopped or turned on the spot: the foot furthest out of place steps back under the body, one at a time
     if (!moving && this.f[0].sw < 0 && this.f[1].sw < 0) {
@@ -100,29 +130,33 @@ export class Feet {
   /** the toes' tip as the heel lands, and the heel's lift as the foot leaves (radians) */
   private strike(v: number, jog: number) { return lerp(0.34, 0.1, jog) * clamp(v / 1.2, 0, 1); }
   private off(v: number, jog: number) { return lerp(0.7, 0.95, jog) * clamp(v / 1.4, 0, 1); }
-  private lift(f: Foot, q: number) { f.fx = f.x; f.fz = f.z; f.fyaw = f.yaw; f.q0 = Math.min(q, 0.7); f.sw = 0; }
+  private lift(f: Foot, q: number) { f.q0 = Math.min(q, 0.7); f.sw = 0; f.way = 0; f.hurry = false; }
+  /** on to `k` (0..1) of a step that ends at (x, z), from wherever it is now: the share of the way that is left */
+  private toward(f: Foot, k: number, x: number, z: number, yaw: number, speed: number, dt: number) {
+    const e = ease(clamp(f.sw, 0, 1)), share = e >= 1 ? 1 : clamp((ease(k) - e) / (1 - e), 0, 1), dx = (x - f.x) * share, dz = (z - f.z) * share, d = Math.hypot(dx, dz), most = (4 + 2.6 * speed) * dt, c = d > most ? most / d : 1;
+    f.x += dx * c; f.z += dz * c; f.yaw += turned(yaw - f.yaw) * share; f.sw = k;
+  }
+  /** the foot's height and its tip change no faster than a foot can */
+  private raise(f: Foot, h: number, dt: number) { f.lift += clamp(h - f.lift, -dt * 6, dt * 6); }
+  private tip(f: Foot, a: number, dt: number) { f.pitch += clamp(a - f.pitch, -dt * 22, dt * 22); }
 
-  /** in the air at `q` (0..1) of the swing: from where it left the ground to where it will land, both fixed on the ground */
-  private swing(f: Foot, q: number, g: Going, D: number, homeX: number, homeYaw: number) {
-    if (f.sw < 0) this.lift(f, q);
-    const jog = clamp((g.speed - 1.8) / 1.6, 0, 1), k = clamp((q - f.q0) / (1 - f.q0), 0, 1), left = (1 - q) * (1 - this.duty) * D + this.half, e = ease(k);
-    f.sw = k;
-    f.x = lerp(f.fx, homeX + g.dirX * left, e); f.z = lerp(f.fz, g.dirZ * left, e);
-    f.yaw = lerp(f.fyaw, homeYaw, e);
+  /** in the air at `q` (0..1) of the swing: from where it is to where it will land, fixed on the ground */
+  private swing(f: Foot, q: number, g: Going, D: number, homeX: number, homeYaw: number, s: number, dt: number) {
+    if (f.sw < 0 || f.hurry) { const up = f.lift; this.lift(f, q); f.lift = up; }
+    const jog = clamp((g.speed - 1.8) / 1.6, 0, 1), k = clamp((q - f.q0) / (1 - f.q0), f.sw, 1), left = (1 - q) * (1 - this.duty) * D + this.half;
+    this.toward(f, k, side(homeX + g.dirX * this.half, s) + g.dirX * (left - this.half), g.dirZ * left, homeYaw, g.speed, dt);
     // up early (the toe leaves last), forward, and gently down
-    f.lift = (0.05 + 0.05 * clamp(g.speed / 4, 0, 1) + 0.14 * jog * (0.5 + g.run * 0.5)) * Math.sin(Math.PI * Math.pow(k, 0.7)) * this.going;
+    this.raise(f, (0.05 + 0.05 * clamp(g.speed / 4, 0, 1) + 0.14 * jog * (0.5 + g.run * 0.5)) * Math.sin(Math.PI * Math.pow(k, 0.7)) * this.going, dt);
     const off = this.off(g.speed, jog), up = this.strike(g.speed, jog);
-    f.pitch = k < 0.55 ? lerp(-off, 0, ease(k / 0.55)) : up * ease((k - 0.55) / 0.45);
+    this.tip(f, k < 0.55 ? lerp(-off, 0, ease(k / 0.55)) : up * ease((k - 0.55) / 0.45), dt);
   }
   /** a small step back to its place, `rate` a second */
-  private settle(f: Foot, dt: number, rate: number, homeX: number, homeYaw: number) {
-    if (f.sw === 0) { f.fx = f.x; f.fz = f.z; f.fyaw = f.yaw; }
-    const was = f.lift;
-    f.sw = Math.min(1, f.sw + dt * rate);
-    const e = ease(f.sw), far = clamp(Math.hypot(f.fx - homeX, f.fz) / 0.3 + Math.abs(f.fyaw - homeYaw), 0, 1);
-    f.x = lerp(f.fx, homeX, e); f.z = lerp(f.fz, 0, e); f.yaw = lerp(f.fyaw, homeYaw, e);
-    f.lift = Math.min(was + dt * 0.6, (0.03 + 0.05 * far) * Math.sin(Math.PI * f.sw)); f.pitch *= Math.exp(-dt * 12);
-    if (f.sw >= 1) { f.sw = -1; f.lift = 0; }
+  private settle(f: Foot, dt: number, rate: number, homeX: number, homeYaw: number, speed: number) {
+    if (!f.way) f.way = Math.hypot(f.x - homeX, f.z) / 0.3 + Math.abs(f.yaw - homeYaw) + 0.01;
+    const k = Math.min(1, f.sw + dt * rate);
+    this.toward(f, k, homeX, 0, homeYaw, speed, dt);
+    this.raise(f, (0.03 + 0.05 * clamp(f.way, 0, 1)) * Math.sin(Math.PI * k), dt);
+    if (f.sw >= 1) { f.sw = -1; f.lift = 0; f.way = 0; }
   }
   /** the sole's height and tilt from the ground under it; in a step, over from one tread to the next */
   private onGround(f: Foot, ground: Ground | null, dt: number) {
