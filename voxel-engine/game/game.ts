@@ -57,7 +57,7 @@ import { SPECIALS, TOPS, buyGarment, hasGarment, playerLook, saveLook, wears } f
 /** a small repeatable random sequence (the crew's looks) */
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-import { burden, FRIEND_SLOTS, inPouch, overflow, packOf, PACKS, slotsUsed, STACK, stacks, type Hold } from "./pack";
+import { burden, FRIEND_SLOTS, inPouch, overflow, packOf, PACKS, slotsUsed, stacks, type Hold } from "./pack";
 import { BENCH, makeRows, planRows } from "./making";
 import { takes, Stores, HOLDS, count, carryPose, spotsAround, type Box, type BoxSpot } from "./storage";
 import { OliveGrove } from "./olives";
@@ -3014,7 +3014,7 @@ class CozyGame implements Game {
     if (k) {
       if (k === SPOILED) { if (this.property) btns.push({ label: "Compost", go: () => this.toHeap() }); } else if (fillOf(k)) btns.push({ label: "Eat", ok: this.hunger < 99, go: () => this.eat(k) });
       if (SEEDS.some((s) => s.item === k)) btns.push({ label: "Plant these", go: () => { this.kit.seed = k; this.open(null); this.holdTool("trowel"); } });
-      for (const h of this.holds().filter((o) => !o.no(k)).slice(0, 2)) btns.push({ label: `Put in ${h.icon} ${h.name.replace(/^Your /, "").toLowerCase()}`, go: () => { const n = h.put(k, STACK); if (n) this.hud.say(`${h.icon} ${n} ${label(k).toLowerCase()} put away`, 1.2); show((bag[k] ?? 0) >= 1 ? k : undefined); } });
+      for (const h of this.holds().filter((o) => !o.no(k)).slice(0, 2)) btns.push({ label: `Put in ${h.icon} ${h.name.replace(/^Your /, "").toLowerCase()}`, go: () => { const n = h.put(k, Infinity); if (n) this.hud.say(`${h.icon} ${n} ${label(k).toLowerCase()} put away`, 1.2); show((bag[k] ?? 0) >= 1 ? k : undefined); } });
     }
     this.hud.slots(title, tabs, {
       card: k ? { icon: this.iconFor(k), name: `${label(k)} × ${Math.floor(bag[k]!)}`, sub: [fillOf(k) ? `Fills ${fillOf(k)}%` : "", keepsOf(k) ? freshness(k, this.ages[k]) : "", useOf(k)].filter(Boolean).join(" · ") || (priceOf(k) ? "Sell it at a market" : ""), btns } : undefined,
@@ -3035,8 +3035,8 @@ class CozyGame implements Game {
       parts: [
         { title: `${h.icon} ${h.name}`, note: `${h.n} of ${h.cap}`, share: h.n / Math.max(1, h.cap), over: room < 0, empty: `Empty. Tap something in your pack to put it in. ${h.tip ?? ""}`,
           tiles: inside.map((s) => ({ icon: this.iconFor(s.k), name: label(s.k), n: s.n, go: () => { h.take(s.k, s.n); this.refreshPanel(); } })) },
-        this.packPart((k) => { const no = h.no(k); return { dim: !!no, go: () => { if (no) this.hud.say(no, 1.8); else h.put(k, STACK); this.refreshPanel(); } }; }),
-        ...(Object.keys(bag).some((k) => inPouch(k) && bag[k]! >= 1) ? [{ title: "Seed pouch and quiver", note: "Take no slots", tiles: Object.entries(bag).filter(([k, n]) => inPouch(k) && n >= 1).map(([k, n]) => { const no = h.no(k); return { icon: this.iconFor(k), name: label(k), n: Math.floor(n), dim: !!no, go: () => { if (no) this.hud.say(no, 1.8); else h.put(k, STACK); this.refreshPanel(); } }; }) }] : []),
+        this.packPart((k) => { const no = h.no(k); return { dim: !!no, go: () => { if (no) this.hud.say(no, 1.8); else h.put(k, Infinity); this.refreshPanel(); } }; }),
+        ...(Object.keys(bag).some((k) => inPouch(k) && bag[k]! >= 1) ? [{ title: "Seed pouch and quiver", note: "Take no slots", tiles: Object.entries(bag).filter(([k, n]) => inPouch(k) && n >= 1).map(([k, n]) => { const no = h.no(k); return { icon: this.iconFor(k), name: label(k), n: Math.floor(n), dim: !!no, go: () => { if (no) this.hud.say(no, 1.8); else h.put(k, Infinity); this.refreshPanel(); } }; }) }] : []),
       ],
     });
   }

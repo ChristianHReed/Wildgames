@@ -129,7 +129,7 @@ for (const p of PACKS.slice(1)) if (!MAKES.some((m) => "pack" in m.out && m.out.
 { // the backpack: nothing is lost when an old bag is packed into it, and what is left fits
   const bag: Record<string, number> = Object.fromEntries([...have].map((k, i) => [k, 1 + ((i * 37) % 90)])), was = { ...bag }, out = overflow(bag, PACKS[0]!.slots, (k) => priceOf(k));
   for (const [k, n] of Object.entries(out)) { if (n !== was[k]) problems.push(`packing loses some ${k}`); delete bag[k]; }
-  if (slotsUsed(bag) > PACKS[0]!.slots) problems.push("an old bag doesn't fit the backpack"); if (slotsUsed({ Wood: 41 }) !== 3 || slotsUsed({ Wood: 0.5, [ARROW]: 400 }) !== 0) problems.push("slots are counted wrong");
+  if (slotsUsed(bag) > PACKS[0]!.slots) problems.push("an old bag doesn't fit the backpack"); if (slotsUsed({ Wood: 41, Stone: 1 }) !== 2 || slotsUsed({ Wood: 0.5, [ARROW]: 400 }) !== 0) problems.push("slots are counted wrong");
   // and into a cart and out again
   const w: Loaded = { load: [], holds: 6, save() {} }, a = { items: { Wood: 70, Fish: 20 } as Record<string, number>, ages: { Fish: 50 } as Record<string, number> };
   if (packIn(w, "Wood", 70, a) !== 70 || packIn(w, "Fish", 20, a) !== 20 || w.load.length !== 5 || Object.keys(a.items).length) problems.push("a cart doesn't take what it is given");
