@@ -60,8 +60,9 @@ type Beast = BeastPose<Kind> & {
   /** a hunter's: how hungry (0 full .. 1 starving), what it is after or eating, how long till it may bite again; and a carcass's meat */
   hunger: number; prey: Beast | null; bite: number; meat: number;
   /** hurt by arrows so far (dead at its `tough`), the arrows in it (tip and direction, in its own frame), the hides on it; and since when and to which side it lies */
-  /** reeling from a blow for so long yet (s) */ stun: number;
   hurt: number; darts: { p: V3; d: V3 }[]; hides: number; mine: boolean; down: number; side: 1 | -1;
+  /** reeling from a blow for so long yet (s) */
+  stun: number;
 };
 type Herd = { x: number; z: number; hunter: boolean; list: Beast[]; told: boolean; seenT: number };
 export type Land = {
