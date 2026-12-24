@@ -90,6 +90,8 @@ export class Stores {
   private dirty = true;
   private fills = new Map<number, { key: string; tris: number[] }>();
   private nextId = 1;
+  /** this device's seat online: each numbers its own new boxes, so no two are the same */
+  seat = 0;
   private key: string;
   /** the spots whose box has been put in the world already (a box moved or shipped away isn't put back) */
   private placed = new Set<string>();
@@ -214,7 +216,7 @@ export class Stores {
   }
   /** take a box out of the world (stowed aboard a boat), or put one in */
   remove(b: Box) { this.boxes = this.boxes.filter((o) => o !== b); if (this.carried === b) this.carried = null; this.dirty = true; }
-  add(b: Omit<Box, "id"> & { id?: number }) { const n = { ...b, id: b.id ?? this.nextId++ }; this.nextId = Math.max(this.nextId, n.id + 1); this.boxes.push(n); this.dirty = true; return n; }
+  add(b: Omit<Box, "id"> & { id?: number }) { let id = b.id ?? this.nextId; if (b.id === undefined) while (id % 4 !== this.seat % 4) id++; const n = { ...b, id }; this.nextId = Math.max(this.nextId, n.id + 1); this.boxes.push(n); this.dirty = true; return n; }
 
   /** something inside changed by itself (food went off): redraw and keep it */
   touch() { this.dirty = true; }
@@ -272,9 +274,9 @@ export class Stores {
     this.draw(b, x - s * p.fwd, y + p.foot, z - c * p.fwd, yaw, out);
   }
   /** a box as a friend online left it: moved, filled or emptied (added if it is new here) */
-  upsert(w: { id: number; kind: Box["kind"]; x: number; y: number; z: number; yaw: number; items: Record<string, number> }) {
+  upsert(w: { id: number; kind: Box["kind"]; x: number; y: number; z: number; yaw: number; items: Record<string, number>; tag?: string }) {
     const b = this.boxes.find((o) => o.id === w.id);
-    if (b) { Object.assign(b, { x: w.x, y: w.y, z: w.z, yaw: w.yaw, items: { ...w.items } }); this.dirty = true; return b; }
+    if (b) { Object.assign(b, { x: w.x, y: w.y, z: w.z, yaw: w.yaw, items: { ...w.items }, ...(w.tag ? { tag: w.tag } : {}) }); this.dirty = true; return b; }
     return this.add({ ...w, items: { ...w.items } });
   }
   // ── saving ──

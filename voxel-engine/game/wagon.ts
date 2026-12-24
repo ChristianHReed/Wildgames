@@ -8,6 +8,9 @@
  * A wagon carries crates and barrels, loaded by hand as onto the handcart (cart.ts `loadActs`). It stays where you leave
  * it, load and all, and a stable (medieval/lakeside.ts) sends for one left behind.
  *
+ * Playing together (farm/online.ts), the carts and wagons are everyone's. Whoever has the reins says where it goes, and
+ * it goes there on the others' devices (`follow`); up to two more ride along on the seat beside them.
+ *
  * Own frame: the origin on the ground under the back axle, +z ahead, +x the left side. A cart has one axle and its horse
  * stands between fixed shafts; a wagon's front axle and pole turn under the bed (`steer`), the horses with them. Both
  * steer as a bicycle does: the back axle follows where the front points.
@@ -20,6 +23,7 @@ import type { Driver, Extra, ExtraCtx, Wares } from "./layout";
 import type { Box } from "./storage";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { Input } from "../farm/player";
+import type { NetPart, NetSeat } from "../farm/scene";
 import { Tris, hex } from "../farm/farm-scene";
 import { BEAST_ROOM, child, drawBeast, mm, moveBeast, put, rx, ry, rz, standing, type BeastPose, type Frame } from "../island/chain/beasts";
 
@@ -61,6 +65,8 @@ export type Berth = { x: number; z: number; yaw: number };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** gathering speed, pulling up (m/s²); how deep it fords (m); how far the front turns (rad); how hard it may corner (m/s²) */
 const GATHER = 2.4, BRAKE = 5.5, FORD = 0.55, LOCK = 0.72, CORNER = 4.2, BACKING = 1.3;
+/** where those who ride along sit: this far to the side of the driver (m) */
+const BESIDE = [0.46, -0.46];
 const REIN = hex("#4a3022");
 /** 6 floats a vertex to the 7 the beasts' `put` places */
 const seven = (t: readonly number[]) => { const o = new Float32Array((t.length / 6) * 7); for (let i = 0, j = 0; i < t.length; i += 6) { for (let k = 0; k < 6; k++) o[j++] = t[i + k]!; o[j++] = 41; } return o; };
@@ -84,9 +90,54 @@ export class Wagon implements Extra, Loaded {
   constructor(town: string, readonly cls: WagonClass, at: Berth, private land: Ground) {
     this.x = at.x; this.z = at.z; this.yaw = at.yaw; this.owned = cls.price === 0; this.holds = cls.slots.length; this.key = `${setting.save}island-wagon-1:${town}-${cls.id}`;
     try { const s = JSON.parse(localStorage.getItem(this.key) ?? "null"); if (s && [s.x, s.z, s.yaw].every(Number.isFinite)) { this.x = s.x; this.z = s.z; this.yaw = s.yaw; this.steer = +s.steer || 0; this.owned ||= !!s.owned; this.load = Array.isArray(s.load) ? s.load.slice(0, this.holds) : []; } } catch { /* where it was built */ }
+    this.net.id = `wagon:${town}-${cls.id}`;
     this.horses = cls.team.map((h, i) => ({ kind: "horse", state: "look", ph: 1.3 + i * 2.1, coat: h.coat, hx: 0, hy: 0, hz: 0, hyaw: 0, down: [] }));
   }
   save() { try { localStorage.setItem(this.key, JSON.stringify({ x: this.x, z: this.z, yaw: this.yaw, steer: this.steer, owned: this.owned, load: this.load })); } catch { /* private mode */ } }
+
+  // ── playing together ──
+  /** where another player has it: x, z, yaw, steer, speed, whose hands the reins are in (−1: nobody's); and that place run on till the next word of it */
+  private goal: number[] | null = null; private run = [0, 0, 0]; private bumped = false; private turned = 0; private followed = false;
+  /** it has stopped where you stand: not solid till you have stepped away */
+  private soft = false;
+  /** the place beside the driver you sit in (null: none), and the others' */
+  private beside: number | null = null; private riders = new Map<number, number>();
+  /** another player has the reins */
+  private get other() { return !this.driven && !!this.goal && this.goal[5]! >= 0; }
+  readonly net: NetPart = {
+    id: "",
+    tell: (me) => ({ at: this.goal ?? [this.x, this.z, this.yaw, this.steer, this.driven ? this.speed : 0, this.driven ? me : -1], load: this.load, owned: this.owned, [`r${me}`]: this.beside ?? -1 }),
+    hear: (m, from, me) => {
+      if (Array.isArray(m.at) && m.at.length === 6 && m.at.every(Number.isFinite)) {
+        // (both took the reins at once: the lower seat has them)
+        if (this.driven && m.at[5] >= 0 && m.at[5] < me) this.bumped = true;
+        if (!this.driven || this.bumped) { if (this.other || m.at[5] >= 0) this.soft = true; this.goal = m.at; this.run = m.at.slice(0, 3); }
+      }
+      if (Array.isArray(m.load)) this.load = m.load.filter((b: Box) => b && b.kind in BOX_SIZE && b.items && typeof b.items === "object").slice(0, this.holds);
+      if (m.owned) this.owned = true;
+      const r = m[`r${from}`]; if (typeof r === "number") { if (r < 0) this.riders.delete(from); else this.riders.set(from, r); }
+      if (m.load || m.owned || (m.at && m.at[5] < 0)) { this.drawnAt = ""; this.save(); }
+    },
+    left: (seat) => { this.riders.delete(seat); if (this.goal?.[5] === seat) this.goal = [this.x, this.z, this.yaw, this.steer, 0, -1]; },
+    seatOf: (n): NetSeat => this.sit(n),
+  };
+  place() { return this.driven ? -1 : this.beside; }
+  /** go where the one who drives it has it (returns how far it turned) */
+  private follow(dt: number) {
+    const g = this.goal, was = this.yaw; if (!g || this.driven) return 0;
+    const r = this.run, k = Math.min(1, dt * 10), v = g[4]!;
+    r[2] = r[2]! + (v * Math.sin(g[3]!) * dt) / this.wheelbase; r[0] = r[0]! + Math.sin(r[2]!) * v * Math.cos(g[3]!) * dt; r[1] = r[1]! + Math.cos(r[2]!) * v * Math.cos(g[3]!) * dt;
+    if (Math.hypot(r[0]! - this.x, r[1]! - this.z) > 8) { this.x = r[0]!; this.z = r[1]!; this.yaw = r[2]!; this.settled = false; }
+    const x = this.x, z = this.z;
+    this.x += (r[0]! - x) * k; this.z += (r[1]! - z) * k; this.yaw += wrap(r[2]! - this.yaw) * k; this.steer += (g[3]! - this.steer) * k;
+    this.speed = v; this.spin += (this.x - x) * Math.sin(this.yaw) + (this.z - z) * Math.cos(this.yaw);
+    return wrap(this.yaw - was);
+  }
+  /** is somebody standing where it is? */
+  private under(p: { x: number; z: number }) {
+    const dx = p.x - this.x, dz = p.z - this.z, s = Math.sin(this.yaw), c = Math.cos(this.yaw), k = this.cls, lx = dx * c - dz * s, lz = dx * s + dz * c;
+    return Math.abs(lx) < k.half + 0.5 && lz > -k.back - 0.5 && lz < k.base + k.ahead + 1.5;
+  }
   hand(b: Box) { this.load = this.load.filter((o) => o !== b); this.save(); }
 
   get wares(): Wares | undefined { return this.owned ? waresOf(this, `Your ${this.cls.name.toLowerCase()}`, this.cls.icon, this.x, this.z) : undefined; }
@@ -125,12 +176,12 @@ export class Wagon implements Extra, Loaded {
   /** room for it to stand somewhere */
   fits(c: ExtraCtx, b: Berth) { return !this.blocked(c, b.x, b.z, b.yaw, 0); }
   /** brought here by a stable lad, load and all */
-  bring(b: Berth) { this.x = b.x; this.z = b.z; this.yaw = b.yaw; this.steer = 0; this.speed = 0; this.cruise = 0; this.settled = false; this.save(); }
+  bring(b: Berth) { this.x = b.x; this.z = b.z; this.yaw = b.yaw; this.steer = 0; this.speed = 0; this.cruise = 0; this.settled = false; this.goal = null; this.save(); }
   /** its own checks see through it, and so does its driver */
   private ghost = false;
   /** you walk round it: the bed and the horses are solid */
   topAt(x: number, y: number, z: number): number | null {
-    if (!this.owned || this.ghost || this.driven) return null;
+    if (!this.owned || this.ghost || this.driven || this.beside !== null || this.soft) return null;
     const dx = x - this.x, dz = z - this.z; if (dx * dx + dz * dz > 64) return null;
     const inn = (lx: number, lz: number, w: number, a: number, b: number) => Math.abs(lx) < w && lz > a && lz < b, s = Math.sin(this.yaw), c = Math.cos(this.yaw), k = this.cls;
     const top = this.y + 1.3; if (y > this.y - 0.4 && y < top && inn(dx * c - dz * s, dx * s + dz * c, k.half - 0.05, -k.back, k.front)) return top;
@@ -140,7 +191,7 @@ export class Wagon implements Extra, Loaded {
 
   // ── driving ──
   /** the reins are in your hands */
-  get reins() { return this.driven; }
+  get reins() { return this.driven || this.beside !== null; }
   /** the way along the road from here: where a road leads `far` metres on, going the way it is headed */
   private along(far: number): [number, number] | null {
     const [px, pz] = this.at(0, this.cls.base), fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
@@ -177,6 +228,7 @@ export class Wagon implements Extra, Loaded {
   }
   private get wheelbase() { return this.cls.base || this.cls.ahead; }
   drive(dt: number, inp: Input, c: ExtraCtx): number {
+    if (this.beside !== null) { this.followed = true; const turn = this.follow(dt); if (this.other) this.lay(c, dt); return turn; }
     const k = this.cls, L = this.wheelbase, was = this.yaw, r = Math.abs(inp.right) < 0.12 ? 0 : clamp(inp.right, -1, 1);
     let f = Math.abs(inp.fwd) < 0.12 ? 0 : clamp(inp.fwd, -1, 1);
     // (turning needs them to walk: a stick held to the side alone walks them round)
@@ -237,27 +289,30 @@ export class Wagon implements Extra, Loaded {
     this.y += (y - this.y) * Math.min(1, q * 1.8); this.pitch += (pitch - this.pitch) * q; this.roll += (roll - this.roll) * q; this.settled = true;
   }
   private get frame(): Frame { return { m: mm(ry(this.yaw), mm(rx(-this.pitch), rz(this.roll))), t: [this.x, this.y, this.z] }; }
-  driverSeat(): Driver {
-    const s = this.cls.seat, f = child(this.frame, 0, s.foot, s.z, I), m = f.m, jog = Math.abs(this.speed) > 0.5 ? Math.sin(this.spin * 2.4) * 0.012 : 0;
+  /** the driver's place (−1), or one beside them */
+  private sit(n: number) {
+    const s = this.cls.seat, f = child(this.frame, BESIDE[n] ?? 0, s.foot, s.z, I), m = f.m, jog = Math.abs(this.speed) > 0.5 ? Math.sin(this.spin * 2.4) * 0.012 : 0;
     f.t[1] += jog;
-    return { frame: { m: [-m[0]!, -m[1]!, -m[2]!, m[3]!, m[4]!, m[5]!, -m[6]!, -m[7]!, -m[8]!], t: f.t as [number, number, number] }, seatY: s.y - s.foot, cam: { far: 5.6 + this.cls.front, up: 1.7 }, speed: this.speed };
+    return { frame: { m: [-m[0]!, -m[1]!, -m[2]!, m[3]!, m[4]!, m[5]!, -m[6]!, -m[7]!, -m[8]!], t: f.t as [number, number, number] }, seatY: s.y - s.foot };
   }
+  driverSeat(): Driver { return { ...this.sit(this.beside ?? -1), cam: { far: 5.6 + this.cls.front, up: 1.7 }, speed: this.speed, passenger: this.beside !== null } as Driver; }
   private mount(c: PlaceCtx) {
-    this.driven = true; this.cruise = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.12; c.sound("lift"); sfx("whinny", { vol: 0.5 });
+    this.driven = true; this.goal = null; this.cruise = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.12; c.sound("lift"); sfx("whinny", { vol: 0.5 });
     c.say("Stick up to walk on, all the way up to run · down to stop and back up", 3); c.done?.("drive");
   }
   /** where you would stand, getting down: beside the seat, or wherever there is room round it */
   downAt(c: ExtraCtx) {
-    const p = c.host.player, k = this.cls, was = { x: p.x, y: p.y, z: p.z }, up = this.driven; this.driven = false;
+    const p = c.host.player, k = this.cls, was = { x: p.x, y: p.y, z: p.z }, up = this.driven, by = this.beside, soft = this.soft; this.driven = false; this.beside = null; this.soft = false;
     let to = was;
     for (const [lx, lz] of [[1, k.seat.z], [-1, k.seat.z], [1, 0], [-1, 0], [0, -1], [1.8, k.seat.z], [-1.8, k.seat.z], [0, -1.8]] as const) {
       const [x, z] = lx ? this.at(lx * (k.half + 0.45), lz) : this.at(0, lz * (k.back + 0.5)); to = { x, y: this.land.heightAt(x, z) + 0.02, z }; Object.assign(p, to);
       if (!p.stuck()) break;
     }
-    Object.assign(p, was); this.driven = up;
+    Object.assign(p, was); this.driven = up; this.beside = by; this.soft = soft;
     return to;
   }
   letGo(c: ExtraCtx) {
+    if (this.beside !== null) { Object.assign(c.host.player, this.downAt(c), { vy: 0 }); this.beside = null; this.soft = this.other; return; }
     if (!this.driven) return;
     Object.assign(c.host.player, this.downAt(c), { vy: 0 }); this.driven = false; this.cruise = 0; this.speed = 0; this.save();
   }
@@ -269,6 +324,7 @@ export class Wagon implements Extra, Loaded {
     this.shod = !!c.has?.("tyres");
     if (!this.owned) return [];
     if (!this.boxModel) { this.boxModel = (b) => c.stores.model(b); this.drawnAt = ""; }
+    if (this.beside !== null) return [{ id: "wagon-down", icon: "🧍", label: "Get down", when: ["drive"], go: () => { if (Math.abs(this.speed) > 3) { c.say("Wait till it goes slower", 1.4); return; } this.letGo(c); c.sound("knock"); } }];
     if (this.driven) return [
       { id: "wagon-down", icon: "🧍", label: "Get down", when: ["drive"], go: () => { if (Math.abs(this.speed) > 2.5) { this.cruise = 0; c.say("Whoa! Pull them in first", 1.4); return; } this.letGo(c); c.sound("knock"); } },
       this.cruise ? { id: "wagon-whoa", icon: "✋", label: "Whoa", when: ["drive"], go: () => { this.cruise = 0; c.say("Whoa there", 1); } }
@@ -277,6 +333,10 @@ export class Wagon implements Extra, Loaded {
     const p = c.me, k = this.cls, s = Math.sin(this.yaw), q = Math.cos(this.yaw), dx = p.x - this.x, dz = p.z - this.z, lx = dx * q - dz * s, lz = dx * s + dz * q;
     const off = Math.hypot(Math.max(0, Math.abs(lx) - k.half), Math.max(0, lz - (k.base + k.ahead + 1), -k.back - lz));
     if (off > 1.3 || Math.abs(p.footY - this.y) > 1.4) return [];
+    if (this.other) { // (somebody has the reins: room beside them?)
+      const n = BESIDE.findIndex((_, i) => ![...this.riders.values()].includes(i)); if (n < 0 || Math.abs(this.speed) > 3) return [];
+      return [{ id: "wagon-along", icon: "🪑", label: "Ride along", go: () => { this.beside = n; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.12; c.sound("lift"); c.say("Up you get. Look about as you like", 2); } }];
+    }
     const drive: PlaceAct = { id: "wagon-drive", icon: "🐎", label: `Drive the ${k.id}`, go: () => this.mount(c) }, cargo = loadActs(c, this, "wagon", k.name.toLowerCase());
     // (a job's crates lying round it are handed up one after another)
     const lying = c.stores.boxes.filter((b) => b.tag && b !== c.stores.carried && Math.hypot(b.x - this.x, b.z - this.z) < 14 && Math.abs(b.y - this.y) < 2.2);
@@ -287,20 +347,24 @@ export class Wagon implements Extra, Loaded {
   // ── every frame ──
   update(dt: number, t: number, c: ExtraCtx) {
     this.lastT = t;
+    if (this.bumped) { this.bumped = false; const g = this.goal; this.letGo(c); this.goal = g; }
+    if (!this.followed) this.follow(dt);
+    this.followed = false; const other = this.other;
     const p = c.host.player, off = Math.hypot(this.x - p.x, this.z - p.z);
+    if (this.soft && !other && this.beside === null && !this.under(p)) this.soft = false;
     if (!this.owned || off > 210) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } this.settled = false; return; }
     this.takeOn(dt);
-    if (!this.driven) { this.speed = 0; if (!this.settled || dt === 0) this.lay(c, dt); }
+    if (!this.driven) { if (!other) this.speed = 0; if (!this.settled || dt === 0 || (this.goal && this.beside === null)) this.lay(c, dt); }
     // the horses: in step with it, or resting (a while of looking about, then heads down to the grass)
-    this.idle = this.driven && Math.abs(this.speed) > 0.05 ? 0 : this.idle + dt;
+    this.idle = (this.driven || other) && Math.abs(this.speed) > 0.05 ? 0 : this.idle + dt;
     const near = off < 60, k = this.cls;
     this.horses.forEach((h, i) => {
       const lx = k.team[i]!.x; [h.hx, h.hz] = this.atTeam(lx, k.ahead); h.hyaw = this.yaw + (k.base ? this.steer : 0);
       const g = this.floorAt(c, h.hx, h.hz); h.hy = !h.rig || Math.abs(g - h.hy) > 1 ? g : h.hy + (g - h.hy) * Math.min(1, dt * 14);
-      h.state = this.idle < 0.05 ? "walk" : !this.driven && Math.floor((this.idle + i * 7) / 13) % 3 === 1 ? "graze" : "look";
-      if (!near && !this.driven && h.rig) return;
-      moveBeast(h, h.hx, h.hy, h.hz, h.hyaw, t, Math.min(dt, 0.1), { ground: near ? (x, z) => this.floorAt(c, x, z) : undefined, watch: !this.driven && off < 6 ? p : null });
-      h.rig?.feet.forEach((o, j) => { if (h.down[j] === false && !o.swing && this.driven) { const wet = o.y + h.hy < this.land.waterY - 0.05; sfx(wet ? "splash" : "hoof", { vol: (wet ? 0.25 : 0.55) / Math.sqrt(this.horses.length) * (this.speed > 5 ? 1.2 : 0.8) }); } h.down[j] = !o.swing; });
+      h.state = this.idle < 0.05 ? "walk" : !this.driven && !other && Math.floor((this.idle + i * 7) / 13) % 3 === 1 ? "graze" : "look";
+      if (!near && !this.driven && !other && h.rig) return;
+      moveBeast(h, h.hx, h.hy, h.hz, h.hyaw, t, Math.min(dt, 0.1), { ground: near ? (x, z) => this.floorAt(c, x, z) : undefined, watch: !this.driven && !other && off < 6 ? p : null });
+      h.rig?.feet.forEach((o, j) => { if (h.down[j] === false && !o.swing && (this.driven || (other && off < 40))) { const wet = o.y + h.hy < this.land.waterY - 0.05; sfx(wet ? "splash" : "hoof", { vol: (wet ? 0.25 : 0.55) / Math.sqrt(this.horses.length) * (this.speed > 5 ? 1.2 : 0.8) }); } h.down[j] = !o.swing; });
     });
     this.draw(t, off, near);
   }
@@ -318,7 +382,7 @@ export class Wagon implements Extra, Loaded {
   private need(n: number) { if (this.n + n > this.buf.length) { const b = new Float32Array((this.n + n) * 1.4 + 9000 | 0); b.set(this.buf.subarray(0, this.n)); this.buf = b; } }
   private draw(t: number, off: number, near: boolean) {
     // (far off and standing still it is not made again)
-    const key = near ? "" : `${this.x.toFixed(2)},${this.z.toFixed(2)},${this.load.length},${off > 110}`; if (key && key === this.drawnAt) return; this.drawnAt = key;
+    const key = near || this.other ? "" : `${this.x.toFixed(2)},${this.z.toFixed(2)},${this.load.length},${off > 110}`; if (key && key === this.drawnAt) return; this.drawnAt = key;
     const k = this.cls, P = (this.parts ??= { body: seven(k.body()), pole: k.pole ? seven(k.pole()) : null, wheels: k.wheels.map((w) => seven(k.wheel(w.r))) }), f = this.frame;
     this.n = 0; this.emit(P.body, f);
     const front = k.base ? child(f, 0, 0, k.base, ry(this.steer)) : f; if (P.pole) this.emit(P.pole, front);
@@ -329,7 +393,7 @@ export class Wagon implements Extra, Loaded {
       const { at, on } = k.slots[i]!, under = on === undefined ? null : this.load[on]; this.emit(m, child(f, at[0], at[1] + (under ? BOX_SIZE[under.kind].h : 0), at[2], I));
     });
     for (const h of this.horses) { this.need(BEAST_ROOM); this.n = drawBeast(this.buf, this.n, h, standing(h.hx, h.hy, h.hz, h.hyaw), t, { lo: off > 26, flat: !near }); }
-    if (this.driven) this.reinsMesh(f);
+    if (this.driven || this.other) this.reinsMesh(f);
     this.mesh = this.buf.subarray(0, this.n); this.v++;
   }
   /** the reins, from your hands over the horses' backs to their bits */

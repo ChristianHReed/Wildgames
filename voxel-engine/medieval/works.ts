@@ -3,6 +3,7 @@ import { Tris, type Part } from "../farm/farm-scene";
 import { put } from "../game/models";
 import type { Extra, ExtraCtx } from "../game/layout";
 import type { PlaceCtx } from "../game/places";
+import type { NetPart } from "../farm/scene";
 import { M, built } from "./kit";
 import { GATE, portcullis } from "./masonry";
 
@@ -21,6 +22,7 @@ const FARSEE = 150;
 export class MillWheel implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
   running = true;
+  readonly net: NetPart = { id: "mill", tell: () => ({ running: this.running }), hear: (m) => { this.running = !!m.running; } };
   private a = 0; private speed = 0.7; private late = 0; private wheel: number[];
   constructor(private at: { x: number; y: number; z: number; yaw: number }) {
     const t = new Tris(2, true), R = 2.3, n = 12;
@@ -48,6 +50,7 @@ export class MillWheel implements Extra {
 export class Portcullis implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
   down = false;
+  readonly net: NetPart = { id: "portcullis", tell: () => ({ down: this.down }), hear: (m) => { this.down = !!m.down; } };
   private y = GATE.arch - 0.7; private drawn = NaN; private near = false; private grid = portcullis();
   constructor(private at: { x: number; y: number; z: number; yaw: number }) {}
   /** let it down, or wind it up; it stays up while anybody is under it */

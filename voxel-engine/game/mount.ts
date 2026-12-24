@@ -7,6 +7,9 @@
  * other thumb aims, and you turn in the saddle to wherever you look, right round behind you. It stays where you leave
  * it, grazing; a whistle fetches it.
  *
+ * Playing together (farm/online.ts), everyone has a horse of their own: the others' are drawn where their riders have
+ * them, each with another coat, and yours comes with you when you join a friend.
+ *
  * Its own frame is the beasts': the origin on the ground under it, +z ahead.
  */
 import { setting } from "./setting";
@@ -16,6 +19,8 @@ import type { Driver, Extra, ExtraCtx } from "./layout";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { Berth, Ground } from "./wagon";
 import type { Input } from "../farm/player";
+import type { NetPart, NetSeat } from "../farm/scene";
+import { visit } from "./saves";
 import { drawBeast, moveBeast, standing, type BeastPose } from "../island/chain/beasts";
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -26,13 +31,36 @@ const SEAT = 1.36, SEAT_Z = -0.02, HALF = 0.3, BACK = 0.8, FRONT = 1.15;
 /** a whistle is heard this far off (m); from further, it turns up at about that distance */
 const HEARD = 45;
 const ROOM = 7 * 9600;
+type Horse = { x: number; y: number; z: number; yaw: number; speed: number; beast: BeastPose<string>; down: boolean[] };
+/** another player's horse: where they have it (x, z, yaw, speed, ridden), and that place run on till the next word of it */
+type Theirs = Horse & { goal: number[]; run: number[]; idle: number };
+/** the saddle's place on a horse (the rider faces −z, the horse +z) */
+function saddleOn(h: Horse): NetSeat & { saddle: { gait: number; beat: number; yaw: number } } {
+  const s = Math.sin(h.yaw), c = Math.cos(h.yaw), r = h.beast.rig, v = Math.abs(h.speed);
+  const gait = v < TROT ? v / TROT : v < PACE[1] ? 1 + (v - TROT) / (PACE[1] - TROT) : 2 + clamp((v - PACE[1]) / (GALLOP + 2 - PACE[1]), 0, 1);
+  return { frame: { m: [-c, 0, s, 0, 1, 0, -s, 0, -c], t: [h.x + SEAT_Z * s, h.y + (r?.lift ?? 0), h.z + SEAT_Z * c] }, seatY: SEAT, saddle: { gait, beat: r?.cycle ?? 0, yaw: h.yaw + Math.PI } };
+}
 
 export class Mount implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true; readonly saddle = true;
   x = 0; z = 0; y = 0; yaw = 0; speed = 0;
+  /** the others' horses, by their seats; yours has yet to come with you to a friend's land */
+  private theirs = new Map<number, Theirs>(); private coming = visit.on;
+  readonly net: NetPart = {
+    id: "mount", own: true,
+    tell: () => (this.placed && !this.coming ? { at: [this.x, this.z, this.yaw, this.speed, this.ridden ? 1 : 0] } : {}),
+    hear: (m, from) => {
+      const g = m.at; if (!Array.isArray(g) || g.length !== 5 || !g.every(Number.isFinite)) return;
+      const h = this.theirs.get(from); if (h) { h.goal = g; h.run = g.slice(0, 3); return; }
+      this.theirs.set(from, { goal: g, run: g.slice(0, 3), idle: 0, x: g[0], y: this.land.heightAt(g[0], g[1]), z: g[1], yaw: g[2], speed: 0, down: [], beast: { kind: "mount", state: "look", ph: from, coat: 1 + from } });
+    },
+    left: (seat) => { this.theirs.delete(seat); },
+    seatOf: (_n, from) => { const h = this.theirs.get(from); return h ? saddleOn(h) : null; },
+  };
+  place() { return this.ridden ? 0 : null; }
   private ridden = false; private called = 0; private placed = false; private idle = 0; private lastT = 0; private saidT = 0; private stuckT = 0;
   private feel = 0; private bend = 0; private clear = 1;
-  private beast: BeastPose<string> = { kind: "mount", state: "look", ph: 0.4, coat: 1 }; private down: boolean[] = []; private buf = new Float32Array(ROOM);
+  readonly beast: BeastPose<string> = { kind: "mount", state: "look", ph: 0.4, coat: 1 }; readonly down: boolean[] = []; private buf = new Float32Array(ROOM);
   private key: string;
   /** `home`: where it may stand to begin with, the first with room */
   constructor(town: string, private home: readonly Berth[], private land: Ground) {
@@ -108,10 +136,8 @@ export class Mount implements Extra {
   }
   private lay(c: ExtraCtx, dt: number) { const g = (this.floorAt(c, ...this.at(0, 0.5)) + this.floorAt(c, ...this.at(0, -0.5))) / 2; this.y = !this.beast.rig || Math.abs(g - this.y) > 1.5 ? g : this.y + (g - this.y) * Math.min(1, dt * 14); }
   driverSeat(): Driver {
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), [x, z] = this.at(0, SEAT_Z), r = this.beast.rig, v = Math.abs(this.speed);
-    const gait = v < TROT ? v / TROT : v < PACE[1] ? 1 + (v - TROT) / (PACE[1] - TROT) : 2 + clamp((v - PACE[1]) / (GALLOP + 2 - PACE[1]), 0, 1);
-    // (the rider faces −z, the horse +z)
-    return { frame: { m: [-c, 0, s, 0, 1, 0, -s, 0, -c], t: [x, this.y + (r?.lift ?? 0), z] }, seatY: SEAT, cam: { far: 5 + clamp(v / 8, 0, 1) * 0.8, up: 0.9 }, speed: this.speed, saddle: { gait, beat: r?.cycle ?? 0, yaw: this.yaw + Math.PI } };
+    const v = Math.abs(this.speed);
+    return { ...saddleOn(this), cam: { far: 5 + clamp(v / 8, 0, 1) * 0.8, up: 0.9 }, speed: this.speed } as Driver;
   }
   private mount(c: PlaceCtx) {
     this.ridden = true; this.called = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.08; c.sound("lift"); sfx("whinny", { vol: 0.5 });
@@ -124,13 +150,18 @@ export class Mount implements Extra {
   }
   letGo(c: ExtraCtx) { if (!this.ridden) return; Object.assign(c.host.player, this.downAt(c), { vy: 0 }); this.ridden = false; this.speed = 0; this.save(); }
 
+  /** somewhere it could stand, about so far behind you */
+  private nearby(c: ExtraCtx, far: number, step: number): Berth | null {
+    const p = c.host.player;
+    for (let k = 0; k < 24; k++) { const a = p.yaw + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.26, d = far - (k % 5) * step, q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d, yaw: Math.atan2(-Math.sin(a), -Math.cos(a)) }; if (Math.abs(this.land.heightAt(q.x, q.z) - p.footY) < 7 && this.fits(c, q)) return q; }
+    return null;
+  }
   /** whistle for it: it comes at a run (null), or why it can't */
   call(c: ExtraCtx): string | null {
     const p = c.host.player; if (this.ridden) return "You're on it";
     if (c.seated || this.land.heightAt(p.x, p.z) < this.land.waterY - 0.5) return "It can't come to you here";
     if (Math.hypot(this.x - p.x, this.z - p.z) > HEARD) { // (from far off: it is suddenly not so far, behind you)
-      let b: Berth | null = null;
-      for (let k = 0; k < 24 && !b; k++) { const a = p.yaw + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.26, d = 24 - (k % 5) * 3, q = { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d, yaw: Math.atan2(-Math.sin(a), -Math.cos(a)) }; if (Math.abs(this.land.heightAt(q.x, q.z) - p.footY) < 7 && this.fits(c, q)) b = q; }
+      const b = this.nearby(c, 24, 3);
       if (!b) return "It can't find a way to you here"; this.bring(b);
     }
     this.called = 14; this.stuckT = 0; sfx("whistle"); sfx("whinny", { vol: 0.6, delay: 0.7 }); return null;
@@ -144,10 +175,38 @@ export class Mount implements Extra {
 
   // ── every frame ──
   update(dt: number, t: number, c: ExtraCtx) {
-    this.lastT = t; const p = c.host.player, h = this.beast;
+    this.lastT = t; const p = c.host.player;
     if (!this.placed) { const b = this.home.find((o) => this.fits(c, o)) ?? this.home[0]!; this.bring(b); }
+    if (this.coming && t > 0 && !p.swimming) { this.coming = false; const b = this.nearby(c, 9, 1) ?? this.nearby(c, 20, 3); if (b) this.bring(b); }
+    this.n = 0; this.own(dt, t, c); this.others(dt, t, c);
+    if (this.n || this.mesh.length) { this.mesh = this.buf.subarray(0, this.n); this.v++; }
+  }
+  private n = 0;
+  private draw(h: Horse, t: number, off: number) {
+    if (this.n + ROOM > this.buf.length) { const b = new Float32Array(this.n + ROOM); b.set(this.buf.subarray(0, this.n)); this.buf = b; }
+    this.n = drawBeast(this.buf, this.n, h.beast, standing(h.x, h.y, h.z, h.yaw), t, { lo: off > 26, flat: off > 60 });
+  }
+  /** its hoofs, as they come down */
+  private hoofs(h: Horse, off: number, vol: number) {
+    h.beast.rig?.feet.forEach((o, j) => { if (h.down[j] === false && !o.swing && off < 40) { const wet = o.y + h.y < this.land.waterY - 0.05; sfx(wet ? "splash" : "hoof", { vol: (wet ? 0.25 : 0.55) * (Math.abs(h.speed) > 6 ? 1.2 : 0.85) * vol }); } h.down[j] = !o.swing; });
+  }
+  private others(dt: number, t: number, c: ExtraCtx) {
+    const p = c.host.player;
+    for (const h of this.theirs.values()) {
+      const g = h.goal, r = h.run, v = g[3]!, k = Math.hypot(r[0]! - h.x, r[1]! - h.z) > 8 ? 1 : Math.min(1, dt * 10);
+      r[0] = r[0]! + Math.sin(r[2]!) * v * dt; r[1] = r[1]! + Math.cos(r[2]!) * v * dt;
+      h.x += (r[0]! - h.x) * k; h.z += (r[1]! - h.z) * k; h.yaw += wrap(r[2]! - h.yaw) * k; h.speed = v;
+      const y = this.floorAt(c, h.x, h.z), off = Math.hypot(h.x - p.x, h.z - p.z), s = h.beast; h.y = Math.abs(y - h.y) > 1.5 ? y : h.y + (y - h.y) * Math.min(1, dt * 14);
+      if (off > 190) { s.rig = undefined; continue; }
+      h.idle = Math.abs(v) > 0.05 ? 0 : h.idle + dt; s.state = h.idle < 0.05 ? "walk" : !g[4] && Math.floor((h.idle + 4) / 12) % 2 ? "graze" : "look";
+      moveBeast(s, h.x, h.y, h.z, h.yaw, t, Math.min(dt, 0.1), { ground: off < 60 ? (x, z) => this.floorAt(c, x, z) : undefined, watch: null });
+      this.hoofs(h, off, 0.6); this.draw(h, t, off);
+    }
+  }
+  private own(dt: number, t: number, c: ExtraCtx) {
+    const p = c.host.player, h = this.beast; h.coat = 1 + (c.seat?.() ?? 0); // (the same coat on everyone's screen)
     const off = Math.hypot(this.x - p.x, this.z - p.z);
-    if (off > 190) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } h.rig = undefined; return; }
+    if (off > 190) { h.rig = undefined; return; }
     if (!this.ridden) {
       if (this.called > 0) { // coming to your whistle
         this.called -= dt; const turn = wrap(Math.atan2(p.x - this.x, p.z - this.z) - this.yaw);
@@ -158,7 +217,6 @@ export class Mount implements Extra {
     this.idle = Math.abs(this.speed) > 0.05 ? 0 : this.idle + dt;
     h.state = this.idle < 0.05 ? "walk" : !this.ridden && Math.floor((this.idle + 4) / 12) % 2 ? "graze" : "look";
     const near = off < 60; moveBeast(h, this.x, this.y, this.z, this.yaw, t, Math.min(dt, 0.1), { ground: near ? (x, z) => this.floorAt(c, x, z) : undefined, watch: !this.ridden && off < 7 ? p : null });
-    h.rig?.feet.forEach((o, j) => { if (this.down[j] === false && !o.swing && off < 40) { const wet = o.y + this.y < this.land.waterY - 0.05; sfx(wet ? "splash" : "hoof", { vol: (wet ? 0.25 : 0.55) * (Math.abs(this.speed) > 6 ? 1.2 : 0.85) * (this.ridden ? 1 : 0.6) }); } this.down[j] = !o.swing; });
-    this.mesh = this.buf.subarray(0, drawBeast(this.buf, 0, h, standing(this.x, this.y, this.z, this.yaw), t, { lo: off > 26, flat: !near })); this.v++;
+    this.hoofs(this, off, this.ridden ? 1 : 0.6); this.draw(this, t, off);
   }
 }

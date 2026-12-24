@@ -209,6 +209,8 @@ export class Helm {
   // ── the chart ──
   /** schools of fish to mark on it (sea coordinates) */
   fish: { x: number; z: number; tuna: boolean }[] = [];
+  /** friends online, wherever they are */
+  folk: { x: number; z: number; name: string; color: string }[] = [];
   /** open the chart: "hand" (a map held in the hands) or "table" (on a chart table) */
   open(mode: "hand" | "table", sea: [number, number], heading: number) {
     if (!this.root) return;
@@ -375,6 +377,11 @@ export class Helm {
       const b = bearing(course[0] - px, course[1] - pz), d = Math.hypot(course[0] - px, course[1] - pz);
       read = `Course ${String(Math.round(b)).padStart(3, "0")}° ${pointOf(b)} · ${d >= 1000 ? (d / 1000).toFixed(1) + " km" : Math.round(d / 10) * 10 + " m"} · tap the cross to clear`;
     } else read += setting.words(" · tap the sea to set a course");
+    for (const f of this.folk) {
+      const x = X(f.x), y = Y(f.z); if (x < -40 || y < -20 || x > W + 40 || y > H + 20) continue;
+      g.fillStyle = f.color; g.strokeStyle = "#2a1a0c"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.textAlign = "center"; g.font = "700 12px system-ui,sans-serif"; g.lineWidth = 3.5; g.strokeStyle = "rgba(243,231,198,.9)"; g.strokeText(f.name, x, y - 11); g.fillStyle = "#2a1a0c"; g.fillText(f.name, x, y - 11);
+    }
     // you: a little ship, pointing your heading
     g.save(); g.translate(X(px), Y(pz)); g.rotate((this.headNow * Math.PI) / 180);
     g.fillStyle = "#b8432f"; g.strokeStyle = "#2a1a0c"; g.lineWidth = 1.5;

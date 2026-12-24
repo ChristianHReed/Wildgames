@@ -221,9 +221,34 @@ export type Game = {
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };
 
+/**
+ * Something in the world that players online share: a wagon, a town's shelves, the wild animals (farm/online.ts carries it).
+ * `tell` gives its state by field: a field that has changed since it was last told or heard goes to the others, who `hear` it.
+ * Things that happen (an arrow strikes an animal another device keeps) are `post`ed as they are, and `told` to the others.
+ * `me` and `from` are players' seats (0: the host).
+ */
+export type NetPart = {
+  id: string;
+  /** each player has their own of it (a saddle horse): told by its owner, never by the host for them */
+  own?: boolean;
+  tell?(me: number): Record<string, unknown>;
+  hear?(m: Record<string, any>, from: number, me: number): void;
+  /** set by the online game; `loose`: said again soon anyway, so it may be left out when the line is slow */
+  post?: ((m: Record<string, unknown>, loose?: boolean) => void) | null;
+  told?(m: Record<string, any>, from: number, me: number): void;
+  /** a player has left (`host`: this device is the host's) */
+  left?(seat: number, host: boolean): void;
+  /** where the player `from` sits on it, in place `n` */
+  seatOf?(n: number, from: number): NetSeat | null;
+};
+/** a place on something that moves: its frame now, the seat's height, a horse's stride */
+export type NetSeat = { frame: { m: number[]; t: [number, number, number] }; seatY: number; saddle?: { gait: number; beat: number } };
+/** another player online, as the game sees them (`safe`: no animal can hurt them now; `on`: what they sit on) */
+export type Friend = { seat: number; name: string; x: number; y: number; z: number; yaw: number; safe: boolean; on: { id: string; n: number } | null };
+
 /** a boat someone sits in, as told to the other players online */
 export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number };
-export type NetBox = { id: number; kind: "crate" | "barrel" | "jar" | "store"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean };
+export type NetBox = { id: number; kind: "crate" | "barrel" | "jar" | "store"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean; /** the job it belongs to (game/errands.ts) */ tag?: string };
 type WeatherSave = { hour: number; day: number; id: string; next?: string; left?: number };
 /**
  * What the online game (farm/online.ts) asks of a game. The host's game is the household's: its purse and bag, its
@@ -256,8 +281,10 @@ export type GameNet = {
   /** the crates, barrels and jars here (held: in my arms), and how a friend left some (gone: stowed aboard) */
   boxes(): NetBox[];
   setBoxes(put: NetBox[], gone: number[], seat: number): void;
-  /** where the friends carrying boxes stand */
-  carriers(list: { seat: number; x: number; y: number; z: number; yaw: number }[]): void;
+  /** where the friends here stand (and carry boxes) */
+  carriers(list: Friend[]): void;
+  /** what players share besides (wagons, wild animals, shelves), what I sit on, and whether nothing can hurt me now */
+  parts(): NetPart[]; mine(): { on: { id: string; n: number } | null; safe: boolean };
   /** what each boat carries, and a friend's change to it */
   holds(): { id: string; hold: unknown[]; deck: unknown[]; stock?: unknown[] }[];
   setHold(id: string, hold: any[], deck: any[], stock?: any[]): void;

@@ -3,6 +3,7 @@
  * (land.ts), with one small town by a lake to try it in (town.ts). build.mjs bundles it into medieval/index.html.
  */
 import { TITLE } from "./setting"; // (first: whose saves the game reads)
+import { booted } from "../island/boot"; // (then: your own game back, if the page was left while visiting a friend online)
 import { start } from "../farm/viewer";
 import { useMoves } from "../farm/clips";
 import moves from "../farm/clips.bin";
@@ -11,6 +12,8 @@ import { setSeaChart } from "../game/helm";
 import { savedLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
 import { loading, hideLoading } from "../farm/loading";
+import { setOnlineIsles } from "../farm/online";
+import type { Scene } from "../farm/scene";
 import { Fair } from "../island/chain/fair";
 import { MILLFORD, TOWN, TOWN2, REALM } from "./terms";
 import { loadRealm } from "./realm";
@@ -30,11 +33,8 @@ const NEAR = 560;
 /** which of the realm's places is nearest: Lakeside, Millford or the castle */
 const nearest = (x: number, z: number) => [[0, 0], [O.x, O.z], [C.x, C.z]].map(([a, b], i) => [Math.hypot(a! - x, b! - z), i] as const).sort((p, q) => p[0] - q[0])[0]![1];
 
-async function go() {
-  document.title = TITLE;
-  useMoves(moves);
-  await loadRealm();
-  makeLand();
+/** the realm as the save in place has it (yours, or online the friend's you visit), to start at `at` */
+function build(at?: Partial<Scene["spawn"]>): Scene {
   const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   const land = realmScene(phone), layout = townLayout(heightAt);
   layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200]].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
@@ -54,8 +54,17 @@ async function go() {
   } }] });
   const scene = withGame({ ...land, half: NEAR, reach: HALF }, layout);
   // (the land lists what stands in each tile from the whole scene's kinds: the town's and the game's)
-  land.kinds = scene.kinds;
-  loading(`On the road to ${TOWN}`, () => start(Object.assign(land, { game: scene.game })));
+  land.kinds = scene.kinds; land.spawn = { ...land.spawn, ...at };
+  return Object.assign(land, { game: scene.game });
+}
+
+async function go() {
+  document.title = TITLE; void booted;
+  useMoves(moves);
+  await loadRealm();
+  makeLand();
+  setOnlineIsles((id, at) => id === REALM && (at ? build(at) : true)); // (joining a friend online: their realm)
+  loading(`On the road to ${TOWN}`, () => start(build()));
 }
 
 const ask = new URLSearchParams(location.search).get("creator");

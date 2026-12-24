@@ -11,8 +11,10 @@
 import { Tris, hex } from "../farm/farm-scene";
 import { put } from "./models";
 import { setting } from "./setting";
+import { nums } from "./nums";
 import { spot, type Marks, type PlaceAct, type PlaceCtx } from "./places";
 import type { Extra, ExtraCtx } from "./layout";
+import type { NetPart } from "../farm/scene";
 
 export type Shown = {
   id: string; icon: string;
@@ -69,9 +71,15 @@ export class OnShow implements Extra {
   private until = new Map<string, number>(); private t = 0; private look = 0; private drawn = ""; private day = 0;
   private aim: Shown | null = null; private key: string;
   constructor(town: string, private list: readonly Shown[]) {
-    this.key = `${setting.save}island-shown-1:${town}`;
+    this.key = `${setting.save}island-shown-1:${town}`; this.net.id = `shown:${town}`;
     try { const s = JSON.parse(localStorage.getItem(this.key) ?? "null"); if (s) { Object.assign(this.gone, s.gone); Object.assign(this.on, s.on); Object.assign(this.notes, s.notes); } } catch { /* everything in its place */ }
   }
+  /** (online: what is taken is gone for everyone, and a switch is on for everyone) */
+  readonly net: NetPart = {
+    id: "",
+    tell: () => ({ gone: this.gone, on: this.on, notes: this.notes }),
+    hear: (m) => { if (m.gone) this.gone = nums(m.gone); if (m.on) this.on = nums(m.on); if (m.notes) this.notes = nums(m.notes); this.look = 0; this.save(); },
+  };
   save() { try { localStorage.setItem(this.key, JSON.stringify({ gone: this.gone, on: this.on, notes: this.notes })); } catch { /* private mode */ } }
   private marks(id: string): Marks { return { get: (k) => this.notes[`${id}/${k}`] ?? 0, set: (k, v) => { this.notes[`${id}/${k}`] = v; this.save(); } }; }
   /** which of the single things are yours already */

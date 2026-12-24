@@ -7,7 +7,7 @@
 import type { Blow, Hit, Shot } from "./arms";
 import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
 import type { Beast } from "./livestock";
-import type { GameHost } from "../farm/scene";
+import type { Friend, GameHost, NetPart } from "../farm/scene";
 import type { Market } from "./economy";
 import type { Box, BoxSpot } from "./storage";
 import type { EstatePlan } from "./estate";
@@ -112,6 +112,8 @@ export type ExtraCtx = {
   away?(): boolean;
   /** on a horse: how fast it goes (m/s; null: on foot) */
   riding?(): number | null;
+  /** the other players here, and this device's seat among them (0: the host, or alone) */
+  friends?(): readonly Friend[]; seat?(): number;
   /** the phone gives a knock (ms) */
   buzz?(ms: number): void;
   /** the day count and the hour (game/weather.ts) */
@@ -143,7 +145,9 @@ export type Trip = { id: string; name: string; blurb: string; d: number; fare: n
 /** a driver's place: the frame you sit in (facing ahead, its origin on the footboard), the seat's height over it, where the camera goes, how fast you go */
 export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: number }; speed: number;
   /** on a horse's back: its pace (character.ts `saddle`), and the way the rider faces */
-  saddle?: { gait: number; beat: number; yaw: number } };
+  saddle?: { gait: number; beat: number; yaw: number };
+  /** somebody else has the reins: you only ride along */
+  passenger?: boolean };
 /** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (null: it struck nothing);
  * and `cut`: a blow by someone at (x, z) facing `yaw`. What the blow and the shot are worth, and what they did: game/arms.ts */
 export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null };
@@ -154,6 +158,8 @@ export type Wares = { name: string; icon: string; x: number; z: number; holds: n
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;
   /** what can be done with it here (game/places.ts); is it in your hands, so you can do nothing else (a cart's handles); keep its state */
   acts?(c: PlaceCtx): PlaceAct[]; /** ... and with what a tap meets (its ray, from the camera) */ tapAt?(c: PlaceCtx, eye: readonly number[], dir: readonly number[]): PlaceAct | null; grips?(): boolean; save?(): void; quarry?: Quarry;
+  /** what of it players online share, and which place on it is yours now */
+  net?: NetPart; place?(): number | null;
   /** something you drive (game/wagon.ts): are its reins in your hands; go on, by the move stick (returns how far it turned); where you sit; get down */
   readonly reins?: boolean; /** it is a horse you sit on: your hands are free to shoot and strike */ readonly saddle?: boolean; /** whistle for it (null: it comes; or why not) */ call?(c: ExtraCtx): string | null;
   drive?(dt: number, inp: Input, c: ExtraCtx): number; driverSeat?(): Driver; letGo?(c: ExtraCtx): void; downAt?(c: ExtraCtx): { x: number; y: number; z: number };

@@ -12,8 +12,10 @@
 import { setting } from "./setting";
 import { priceOf } from "./economy";
 import { label } from "./cook";
+import { nums } from "./nums";
 import type { Player } from "../farm/player";
 import type { Extra, ExtraCtx } from "./layout";
+import type { NetPart } from "../farm/scene";
 import type { Stores } from "./storage";
 import type { Path } from "./ranks";
 
@@ -123,9 +125,11 @@ export class Places implements Extra {
   private marks: Record<string, number> = {};
   private key: string;
   constructor(town: string, private list: readonly Place[]) {
-    this.key = `${setting.save}island-places-1:${town}`;
+    this.key = `${setting.save}island-places-1:${town}`; this.net.id = `places:${town}`;
     try { Object.assign(this.marks, JSON.parse(localStorage.getItem(this.key) ?? "{}")); } catch { /* nothing remembered */ }
   }
+  /** (online: a day's bread and a day's odd job are everyone's together) */
+  readonly net: NetPart = { id: "", tell: () => ({ marks: this.marks }), hear: (m) => { this.marks = nums(m.marks); this.save(); } };
   update() {}
   /** what a place remembers */
   of(id: string): Marks { return { get: (k) => this.marks[`${id}/${k}`] ?? 0, set: (k, v) => { this.marks[`${id}/${k}`] = v; this.save(); } }; }

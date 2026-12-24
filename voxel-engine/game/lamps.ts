@@ -10,6 +10,7 @@ import { along, hidden } from "./shown";
 import type { Light } from "../farm/fittings";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { Extra, ExtraCtx } from "./layout";
+import type { NetPart } from "../farm/scene";
 
 const KEY = "island-lamps-1", DUSK = 17, DAWN = 7, REACH = 1.7;
 const nameOf = (l: Light) => l.p.map((v) => v.toFixed(1)).join();
@@ -19,6 +20,7 @@ export class Lamps implements Extra {
   /** how bright each burns when it is lit */
   private full = new WeakMap<Light, number>();
   constructor() { try { const s = JSON.parse(localStorage.getItem(setting.save + KEY) ?? "null"); if (s) { this.out = new Set(s.out); this.round = s.round; } } catch { /* all lit */ } }
+  readonly net: NetPart = { id: "lamps", tell: () => ({ out: [...this.out].sort() }), hear: (m) => { this.out = new Set((Array.isArray(m.out) ? m.out : []).map(String)); this.wait = 0; this.save(); } };
   save() { try { localStorage.setItem(setting.save + KEY, JSON.stringify({ out: [...this.out], round: this.round })); } catch { /* private mode */ } }
   update(dt: number, _t: number, c: ExtraCtx) {
     if ((this.wait -= dt) > 0) return;
