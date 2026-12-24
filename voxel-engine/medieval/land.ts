@@ -6,7 +6,7 @@
  * (0, 0) is the middle of the town's square; x runs east, z south, up is metres over the lake (which lies level with
  * the sea).
  */
-import { hex, noise, smoothKinds, spruce, oak, birch, meadowPatch, SWAY, packed, type Kind, type Part } from "../farm/farm-scene";
+import { hex, noise, smoothKinds, spruce, oak, birch, SWAY, packed, type Kind, type Part } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import type { Placement } from "../voxelcore";
 import { LEAVES, bush } from "../island/plants";
@@ -136,29 +136,43 @@ function farColor(x: number, z: number, h: number, step: number): RGB {
   return w < 0.02 ? c : mix(c, h + (noise(x * 0.008, z * 0.008, 907) - 0.5) * 50 > 24 ? canopyPine : canopy, w * (0.8 + 0.2 * noise(x * 0.05, z * 0.05, 55)));
 }
 
+// ── the grass ──
+/**
+ * What grows on the open ground (farm/grass.ts): grass over all that is green, knee high in drifts over the meadows, with
+ * the flowers thickest there; thin under the trees and on the heath; kept short in the towns and along the roads.
+ */
+function grassAt(x: number, z: number): { thick: number; tall: number; bloom: number; y: number } | null {
+  const h = sited(x, z, natural(x, z)), y = h;
+  if (h < 0.8 || h > 78) return null;
+  const own = siteColor(x, z); // (a town's own ground: grass only where that is green, worn short)
+  if (own) return own[1] > own[0] * 1.04 && own[1] > own[2] * 1.3 ? { thick: 0.75, tall: 0.11, bloom: 0.01, y } : null;
+  const s = slopeAt(x + OX, z + OZ), c = land(x, z, q(h), false);
+  if (c === snow || c === snowB || c === sand || c === shingle || c === wet || rock.includes(c as (typeof rock)[number])) return null;
+  const shore = Math.min(1, (h - 0.7) * 1.4), steep = 1 - smooth(0.4, 0.95, s) * 0.5;
+  if (siteKeeps(x, z, 0.3)) return { thick: 0.9 * shore, tall: 0.13, bloom: 0.02, y };
+  const w = woodAt(x + OX, z + OZ), drift = smooth(0.48, 0.7, noise(x * 0.07, z * 0.07, 351)), verge = siteKeeps(x, z, 1.7) ? 0.55 : 1;
+  if (c === g.needles) return { thick: 0.16, tall: 0.18, bloom: 0, y };
+  const shade = 1 - 0.55 * smooth(0.45, 0.7, w), high = 1 - 0.55 * smooth(35, 60, h);
+  return { thick: shore * steep * (0.35 + 0.65 * shade) * (c === g.heath ? 0.7 : 1), tall: verge * high * shade * (0.23 + 0.32 * drift + 0.08 * noise(x * 0.4, z * 0.4, 355)),
+    bloom: shade * shade * high * (0.02 + 0.4 * drift * smooth(0.35, 0.6, noise(x * 0.16, z * 0.16, 356))), y };
+}
+
 // ── what stands in a tile ──
-let wild: { trees: Kind[]; meadow: Kind[]; rock: Kind } | null = null;
+let wild: { trees: Kind[]; rock: Kind } | null = null;
 /** the models every tile shares */
 const models = () => (wild ??= {
   trees: packed(smoothKinds(TREES.map((t, i) => ({ name: `tree-${i}`, parts: t.parts(), at: [] })))),
-  meadow: packed(smoothKinds([0, 1, 2].map((i) => ({ name: "meadow", parts: meadowPatch(5000 + i * 13, 5000 + i * 29, () => true), at: [] })))),
   rock: packed(smoothKinds([{ name: "outcrop", parts: outcrop(97), at: [] }]))[0]!,
 });
 function wildKinds(x0: number, z0: number): Kind[] {
   const m = models(), out: Kind[] = [], by: Placement[][] = m.trees.map(() => []);
   for (const t of trees(x0, z0, TILE)) by[t.kind]!.push({ x: t.x, y: q(t.y), z: t.z, yaw: t.yaw, scale: t.s });
   by.forEach((at, i) => { if (at.length) out.push({ ...m.trees[i]!, at }); });
-  // wild flowers and tall grass in drifts over the meadows; a rock here and there up the hills
-  const mead: Placement[][] = [[], [], []], rocks: Placement[] = [];
+  // a rock here and there up the hills
+  const rocks: Placement[] = [];
   for (let x = x0 + 1; x < x0 + TILE; x += 2) for (let z = z0 + 1; z < z0 + TILE; z += 2) {
-    const drift = noise(x * 0.07, z * 0.07, 351), r = hash(x, z, 352);
-    const k = rockIn(x, z, r); if (k) rocks.push({ x, y: k.y, z, yaw: k.yaw });
-    if (drift < 0.6 || r < 0.35) continue;
-    const h = heightAt(x, z);
-    if (h < 0.9 || h > 45 || woodAt(x + OX, z + OZ) > 0.5 || siteKeeps(x, z, 1.6) || slopeAt(x + OX, z + OZ) > 0.35) continue;
-    mead[Math.floor(hash(x, z, 353) * 3)]!.push({ x, y: h, z, yaw: Math.floor(hash(x, z, 354) * 4) * (Math.PI / 2) });
+    const k = rockIn(x, z); if (k) rocks.push({ x, y: k.y, z, yaw: k.yaw });
   }
-  mead.forEach((at, i) => { if (at.length) out.push({ ...m.meadow[i]!, at }); });
   if (rocks.length) out.push({ ...m.rock, at: rocks });
   return out;
 }
@@ -170,7 +184,7 @@ export function realmScene(phone: boolean): Scene {
   const scene: Scene = {
     name: "realm", label: "The Realm",
     half: HALF, ymin: -14, ymax: 160, waterY: WATER_Y, floor: GRID, aoCell: 0.4, haze: 0.085, view: phone ? 1900 : 2600, thirdPerson: true,
-    heightAt, groundColor, innerOf,
+    heightAt, groundColor, innerOf, grass: grassAt,
     kinds: () => smoothKinds(siteKinds(heightAt)),
     sea: { floorY: -11, floor: bed[3], wade: 1.15, clear: 6 },
     sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES] },
