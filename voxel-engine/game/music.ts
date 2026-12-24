@@ -112,7 +112,10 @@ export function pluck(sr: number, f: number, secs: number, o: { t60: number; dam
   return y;
 }
 
-export class Music {
+/** what a game's music does: begins with the sound, and follows the hour, the weather and how hard it storms (0..1) */
+export interface Soundtrack { start(ctx: BaseAudioContext): void; follow(hour: number, weather: string, storm: number): void }
+
+export class Music implements Soundtrack {
   private ctx: BaseAudioContext | null = null;
   private out!: GainNode;
   private moodGain!: GainNode;
@@ -275,5 +278,7 @@ export class Music {
   }
 }
 
-export const music = new Music();
+/** the page's music: Fair Shores' unless the page brings its own (medieval/music.ts), which it does before the first tap */
+export let music: Soundtrack = new Music();
+export const useMusic = (m: Soundtrack) => { music = m; };
 audio.onStart((ctx) => music.start(ctx));
