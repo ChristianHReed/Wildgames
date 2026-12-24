@@ -1243,11 +1243,12 @@ class CozyGame implements Game {
     }
     const reins = this.driver;
     if (reins) { // up on a cart or a wagon: the move stick drives the horses
-      if (this.panel || this.faintT >= 0) { inp.fwd = 0; inp.right = 0; }
+      if (this.panel || this.faintT >= 0) { inp.fwd = 0; inp.right = 0; inp.jump = false; }
       p.yaw += reins.drive!(dt, inp, this.ctx);
       const s = reins.driverSeat!(), f = s.frame; p.x = f.t[0]; p.z = f.t[2]; p.y = f.t[1] + s.seatY + 0.8 - 1.6; p.vy = 0; p.heave = 0; moved = true;
       inp.fwd = 0; inp.right = 0; inp.jump = false; inp.run = false;
     }
+    this.hud.breath(this.driver?.breath ?? null);
     const short = this.seated && b === this.ship && b.crew < (classOf(b.spec.id)?.crew ?? 0);
     if (this.seated) {
       if (short && (inp.fwd > 0.2) && this.sailT <= 0) { this.sailT = 4; this.hud.say(`She needs ${classOf(b.spec.id)!.crew} hands to sail: hire them at ${this.layout.harbours ? "the harbourmaster's" : "the market"}`, 2.4); }
