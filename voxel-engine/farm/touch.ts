@@ -29,6 +29,7 @@ const ITEMS: Item[] = [
   { id: "jump", name: "Jump", icon: "⤴️", sel: ["#jump"], thumb: true, canHide: true },
   { id: "g-act", name: "Action", icon: "✋", sel: ["#g-act", "#ride"], thumb: true }, // (Get off, on a bike, takes the action's place)
   { id: "g-act2", name: "2nd action", icon: "👆", sel: ["#g-act2"], thumb: true },
+  { id: "g-guard", name: "Guard", icon: "🛡️", sel: ["#g-guard"], thumb: true },
   { id: "g-way", name: "Door", icon: "🚪", sel: ["#g-way"], thumb: true },
   { id: "h-rig", name: "Sails", icon: "⛵", sel: ["#h-rig"], thumb: true },
   { id: "g-tool", name: "Tool", icon: "🎣", sel: ["#g-tool"] },

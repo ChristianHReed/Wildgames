@@ -145,7 +145,9 @@ export type GameHost = {
   /** let what was mown grow back (World.regrow), and draw it */
   regrow?(now: number, after: number, away: number): void;
   /** play a swing of the tool in hand (the game did something with it: dug, watered, planted) */
-  swing?(): void;
+  swing?(heavy?: boolean): void;
+  /** hold the tool drawn back (0..1 of the way; null: no more), before `swing(true)` lets it go; and stop a swing for a moment as it strikes home (s) */
+  drawBack?(k: number | null): void; hitch?(secs: number): void;
   /** swing the axe along a ray (its thumb button; a tap swings it by itself) */
   chop?(eye: number[], dir: number[]): void;
   /** the bow in the hand (a game with `Game.bow`): begin or let go a draw aimed at the middle of the view, how far it is
@@ -219,6 +221,12 @@ export type Game = {
   };
   /** which weapon of its kind a tool is (farm/tools.ts), and how long a swing of it takes (s), where the game has its own idea */
   weapon?(kind: string): { model: string; secs?: number } | null;
+  /** the tool chosen hangs on the belt or the back, not in the hand (your own eyes see none) */
+  stowed?(): boolean;
+  /** the way you face while a tool is in use, or in a fight (the walker's yaw), if not the way you look; null: as you please */
+  facing?(): number | null;
+  /** how much the picture shakes now (0..1) */
+  jolt?(): number;
   /** what the hand holds instead of the tool (a fishing rod), or null */
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };

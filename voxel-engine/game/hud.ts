@@ -94,6 +94,14 @@ html body.g-on #g-jobs{top:calc(56px + var(--st) + var(--tut));display:flex;gap:
 #g-act2{bottom:calc(184px + var(--sb));width:70px;height:70px;right:calc(112px + var(--sr));font-size:11px}#g-act2 b{font-size:24px}
 body.g-on #jump{right:calc(18px + var(--sr));background:var(--g-glass);color:var(--g-text);border:1px solid var(--g-edge);box-shadow:var(--g-shadow)}
 body.g-on #ride{right:calc(18px + var(--sr))}
+/* your guard, held up: beside the way button, over the second one */
+#g-guard{bottom:calc(264px + var(--sb));width:70px;height:70px;right:calc(112px + var(--sr));font-size:11px;background:rgba(58,74,104,.92)}#g-guard b{font-size:25px}
+#g-guard.held,#g-guard:active{background:rgba(92,116,160,.96)}
+body:not(.touchy) #g-guard{bottom:calc(118px + var(--sb))}
+/* what you are fighting, and how much is left of it */
+#g-foe{position:fixed;left:50%;top:calc(104px + var(--st) + var(--tut));transform:translateX(-50%);width:min(190px,46vw);padding:6px 12px 8px;border-radius:14px;box-sizing:border-box;display:none;pointer-events:none;z-index:4;font:700 13px system-ui,sans-serif;text-align:center}
+#g-foe.on{display:block}#g-foe i{display:block;height:6px;margin-top:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+#g-foe u{display:block;height:100%;background:#e5533b;border-radius:3px;transition:width .15s}#g-foe.open{border-color:#ffd24a}#g-foe.open u{background:#ffd24a}
 /* the door or the ship's ladder here: its own button, over the big one */
 #g-way{bottom:calc(272px + var(--sb));width:74px;height:74px;right:calc(20px + var(--sr));font-size:11px;background:rgba(122,84,42,.92)}#g-way b{font-size:25px}
 #g-way.held,#g-way:active{background:rgba(158,112,60,.96)}
@@ -105,6 +113,7 @@ body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
   body.touchy #g-act{bottom:calc(104px + var(--sb));width:76px;height:76px}
   body.touchy #g-act2{bottom:calc(110px + var(--sb));right:calc(100px + var(--sr))}
   body.g-on #jump{bottom:calc(20px + var(--sb))!important;width:64px;height:64px}
+  body.touchy #g-guard{bottom:calc(186px + var(--sb));right:calc(100px + var(--sr));width:60px;height:60px}
   body.touchy #g-way{bottom:calc(188px + var(--sb));right:calc(20px + var(--sr));width:64px;height:64px}
   #g-panel{max-height:calc(100vh - 70px)!important}
 }
@@ -334,12 +343,13 @@ export class Hud {
     if (hud) (this.watch = new MutationObserver(() => hud.classList.toggle("stats", / tris drawn /.test(hud.textContent ?? "")))).observe(hud, { childList: true, characterData: true, subtree: true });
     for (const [k, id] of [[0, "g-act"], [1, "g-act2"]] as const) {
       const b = mk(id, "button"); b.className = "g-btn";
-      const up = () => { b.classList.remove("held"); if (this.holding === this.acts[k]?.id) this.holding = null; };
+      let mine: string | null = null; // (what this thumb holds: the button may come to mean something else under it)
+      const up = () => { b.classList.remove("held"); if (mine && this.holding === mine) this.holding = null; mine = null; };
       b.addEventListener("pointerdown", (e) => {
         e.stopPropagation(); e.preventDefault();
         const a = this.acts[k]; if (!a) return;
         b.setPointerCapture(e.pointerId);
-        this.pressed = a.id; if (a.hold) { this.holding = a.id; b.classList.add("held"); }
+        this.pressed = a.id; if (a.hold) { this.holding = mine = a.id; b.classList.add("held"); }
       });
       b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up);
       let last = { x: 0, y: 0 };
@@ -464,13 +474,39 @@ export class Hud {
     if (ride && ride.offsetParent !== null) list = [null as unknown as Action, ...list].slice(0, 2);
     for (const k of [0, 1] as const) {
       const a = list[k] ?? null, b = this.el[k ? "g-act2" : "g-act"]!, was = this.acts[k];
-      if (a?.id === was?.id && a?.label === was?.label) continue;
+      if (a?.id === was?.id && a?.label === was?.label && a?.icon === was?.icon) continue;
       this.acts[k] = a;
       b.classList.toggle("on", !!a);
       if (a) b.innerHTML = `<b>${a.icon}</b>${W(a.label)}`;
       else if (this.holding === was?.id) this.holding = null;
     }
   }
+  /** a land with weapons in it: the guard button (J on a keyboard), and the card of what you are fighting */
+  arm() {
+    if (this.el["g-guard"]) return;
+    const mk = (id: string, tag: string) => { const e = document.createElement(tag); e.id = id; document.body.appendChild(e); this.el[id] = e; return e; }, signal = this.off.signal;
+    mk("g-foe", "div").classList.add("g-glass");
+    const guard = mk("g-guard", "button"), hold = (on: boolean) => { this.guarding = on; guard.classList.toggle("held", on); };
+    guard.className = "g-btn"; guard.innerHTML = "<b>🛡️</b>Guard";
+    guard.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); guard.setPointerCapture(e.pointerId); hold(true); });
+    guard.addEventListener("pointerup", () => hold(false)); guard.addEventListener("pointercancel", () => hold(false));
+    addEventListener("keydown", (e) => { if (e.code === "KeyJ" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.guardOn && !(e.target as HTMLElement)?.closest?.("input,textarea")) hold(true); }, { signal });
+    addEventListener("keyup", (e) => { if (e.code === "KeyJ") hold(false); }, { signal });
+    addEventListener("blur", () => hold(false), { signal });
+  }
+  /** the guard button is held down */
+  guarding = false;
+  private guardOn = false; private foeWas = "";
+  /** the guard button: with a weapon out */
+  guard(on: boolean) { if (on === this.guardOn) return; this.guardOn = on; this.el["g-guard"]!.classList.toggle("on", on); if (!on) { this.guarding = false; this.el["g-guard"]!.classList.remove("held"); } }
+  /** what you are fighting and how whole it is (0..1); `open`: it reels, and the next blow counts double */
+  foe(f: { icon: string; name: string; left: number } | null, open = false) {
+    const k = f ? `${f.icon}${f.name}${Math.ceil(f.left * 50)}${open}` : ""; if (k === this.foeWas) return;
+    this.foeWas = k; const e = this.el["g-foe"]!; e.classList.toggle("on", !!f); e.classList.toggle("open", open);
+    if (f) e.innerHTML = `${f.icon} ${W(f.name)}<i><u style="width:${Math.max(2, f.left * 100).toFixed(0)}%"></u></i>`;
+  }
+  /** the jump button rolls you clear while danger is near */
+  dodge(on: boolean) { const b = document.getElementById("jump"); if (b && b.classList.contains("dodge") !== on) { b.classList.toggle("dodge", on); b.textContent = on ? "Dodge" : "Jump"; } }
   private aimWas = "";
   /** the bow's mark in the middle of the view: how far it is drawn (0..1; null: none), and whether an animal is in it */
   aim(drawn: number | null, on = false, off: readonly [number, number] = [0, 0]) {

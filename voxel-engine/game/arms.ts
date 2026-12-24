@@ -72,9 +72,9 @@ export const GEAR: Gear[] = [
 ];
 export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
 export const WEAPON_CLASSES: Record<WeaponClass, { name: string; icon: string; use: string }> = {
-  sword: { name: "Swords", icon: "⚔️", use: "Tap to strike: three cuts, one after another" },
-  spear: { name: "Spears", icon: "🔱", use: "Tap to thrust: the longest reach there is" },
-  waraxe: { name: "Axes and maces", icon: "🪓", use: "Tap to swing: slow, but it stops them in their tracks" },
+  sword: { name: "Swords", icon: "⚔️", use: "Tap to strike, three cuts in a row. Hold for a heavy blow" },
+  spear: { name: "Spears", icon: "🔱", use: "Tap to thrust: the longest reach there is. Hold for a heavy one" },
+  waraxe: { name: "Axes and maces", icon: "🪓", use: "Tap to swing: slow, but it stops them. Hold for a heavy blow" },
   bow: { name: "Archery", icon: "🏹", use: "Hold to draw, drag to aim, let go to shoot" },
 };
 
@@ -106,7 +106,9 @@ export type Blow = { harm: number; reach: number; stun: number;
   /** how many times the harm to what is charging you */
   set?: number;
   /** something more than half beaten falls at once */
-  finish?: boolean };
+  finish?: boolean;
+  /** how far it is thrown back (m, something the size of a wolf) */
+  push?: number };
 /** an arrow as it strikes: how many times its usual harm, and how many times again in the chest or the head */
 export type Shot = { harm: number; vital: number };
 /** what a blow or an arrow did: how much harm, whether it fell, and whether it was only practice */

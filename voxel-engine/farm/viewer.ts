@@ -635,7 +635,7 @@ export function start(S0: Scene) {
   };
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
-  const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []);
+  const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []), trailDraw = makeDraw(new Float32Array(0), []);
   const gameGhost = makeDraw(new Float32Array(0), []); let gameGhostV = -1;
   const flyDraw = makeDraw(new Float32Array(0), []), toolDraw = makeDraw(new Float32Array(0), []), arrowDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
@@ -922,8 +922,10 @@ export function start(S0: Scene) {
   /** a place or break in progress: anchored on a face, stretched by where you look. `ndc` is the screen point it
    * was started from (-1..1); the ray keeps going through that point of the view as you look around */
   let draft: { kind: "place" | "break"; hit: Hit; aim: [number, number, number] | null; stretched: boolean; ndc: [number, number] } | null = null;
+  /** a swing stands still for so long yet (s): it has struck something */
+  let hitch = 0;
   /** a tool in mid-swing: t runs 0..1; the blow lands at IMPACT, aimed through ndc (break and place only show it) */
-  let swing: { kind: ToolKind; t: number; ndc: [number, number]; landed: boolean; held?: boolean; ray?: { e: number[]; d: number[] } } | null = null;
+  let swing: { kind: ToolKind; t: number; ndc: [number, number]; landed: boolean; held?: boolean; heavy?: boolean; ray?: { e: number[]; d: number[] } } | null = null;
   /** where the mouse is over the canvas (for the hover outline); null on touch screens and off the canvas */
   let hover: [number, number] | null = null;
   let walkBob = 0, warmTick = 0;
@@ -1224,6 +1226,11 @@ export function start(S0: Scene) {
       gl.depthMask(true); gl.disable(gl.BLEND);
       gl.useProgram(main);
     }
+    if (trailDraw.count && isP1 && walkV && third) { // the light behind a blade
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+      gl.bindVertexArray(trailDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, trailDraw.count, 1);
+      gl.depthMask(true); gl.disable(gl.BLEND);
+    }
     if (ghostDraw.count && isP1 && walkV) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       gl.bindVertexArray(ghostDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, ghostDraw.count, 1);
@@ -1243,7 +1250,7 @@ export function start(S0: Scene) {
       setMesh(rodDraw, game?.held(avatar.rodEye, avatar.rodDir, 0) ?? new Float32Array(0));
     } else if (isP1 && walkV && !riding) {
       const held = game?.held(eye, player.dir, walkBob);
-      setMesh(toolDraw, held ?? toolMesh(tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, model: game?.weapon?.(tool)?.model, rgb: PALETTE[color]!.rgb, reach }));
+      setMesh(toolDraw, held ?? toolMesh(game?.stowed?.() && !swing ? "hands" : tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, model: game?.weapon?.(tool)?.model, rgb: PALETTE[color]!.rgb, reach }));
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.bindVertexArray(toolDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, toolDraw.count, 1);
     }
@@ -1567,11 +1574,11 @@ export function start(S0: Scene) {
   /** how the character stands now, for the others online (farm/online.ts) */
   let lastSt: AvatarState | null = null;
   const moveAvatar = (dt: number, poseOnly = false) => {
-    const aiming = !!swing || !!drawing || (tool === "bow" && drawAmount() > 0); // (turned to where you aim while a tool is used)
+    const facing = game?.facing?.() ?? null, aiming = facing ?? (!!swing || !!drawing || (tool === "bow" && drawAmount() > 0)); // (turned to where you aim while a tool is used)
     let st: AvatarState = {
       ...mover.step(player, dt, inp.run, aiming, riding?.yaw),
       bike: riding ? { crank: riding.crank, steer: riding.steer } : undefined,
-      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands", model: game?.weapon?.(tool)?.model },
+      tool: { kind: tool, t: swing && swing.kind === tool ? swing.t : 0, draw: drawAmount(), nocked, rgb: PALETTE[color]!.rgb, carry: tool !== "break" && tool !== "place" && tool !== "hands", model: game?.weapon?.(tool)?.model, heavy: swing?.heavy },
     };
     if (game?.avatar) st = game.avatar(st);
     st = social.step(dt, st);
@@ -1579,6 +1586,7 @@ export function start(S0: Scene) {
     if (poseOnly) { player.footfalls = -1; return; } // (seen through your own eyes: only the others online need the pose)
     avatar.update(st, dt); player.footfalls = avatar.falls;
     setMesh(charDraw, avatar.mesh);
+    if (avatar.trail.length || trailDraw.count) setMesh(trailDraw, avatar.trail);
     // a soft round shadow on the ground under the feet (not afloat, not in a boat)
     const g = player.grounded || riding ? player.footY : null;
     if (g !== null && !st.frame && st.act !== "swim") {
@@ -1614,6 +1622,7 @@ export function start(S0: Scene) {
     const floor = S.heightAt ? S.heightAt(camEye[0]!, camEye[2]!) + 0.25 : -Infinity;
     if (camEye[1]! < floor) camEye[1] = floor;
     if (S.sea && t[1]! > S.waterY && camEye[1]! < S.waterY + 0.2) camEye[1] = S.waterY + 0.2;
+    const j = game?.jolt?.() ?? 0; if (j > 0) { const q = performance.now() / 1000; camEye[0]! += Math.sin(q * 71) * 0.035 * j; camEye[1]! += Math.sin(q * 93) * 0.045 * j; }
   };
 
   // ── loop ──
@@ -1654,7 +1663,8 @@ export function start(S0: Scene) {
       if ((tool === "axe" || tool === "scythe" || tool === "sickle") && !swing && ++warmTick % 10 === 0) world.warmNear(player.x, player.z, tool === "axe" ? "tree" : "crop");
       if (!nocked && performance.now() >= reloadAt) { nocked = true; if (drawing) drawing.t0 = performance.now(); }
       if (drawing && game?.bow && !game.bow.ready()) drawing = null;
-      if (swing && !swing.held) {
+      if (hitch > 0) hitch -= dt;
+      else if (swing && !swing.held) {
         swing.t += dt / (game?.weapon?.(swing.kind)?.secs ?? swingSecs(swing.kind, third));
         if (!swing.landed && swing.t >= IMPACT) { swing.landed = true; land(swing); }
         if (swing.t >= 1) swing = null;
@@ -1812,7 +1822,9 @@ export function start(S0: Scene) {
       regrow: (now: number, after: number, away: number) => { if (world.regrow(now, after, away, [player, ...coop.others()])) sync(); },
       chop: (e, d) => { if (!swing || swing.t > 0.7) swing = { kind: "axe", t: 0, ndc: [0, 0], landed: false, ray: { e, d } }; },
       bow: hostBow,
-      swing: () => { if (!swing || swing.t > 0.6) swing = { kind: tool, t: 0, ndc: [0, 0], landed: true }; },
+      swing: (heavy) => { if (!swing || swing.t > 0.6 || swing.held) swing = { kind: tool, t: swing?.held ? swing.t : 0, ndc: [0, 0], landed: true, heavy }; },
+      drawBack: (k) => { if (k === null) { if (swing?.held) swing = null; } else swing = { kind: tool, t: 0.02 + 0.2 * k, ndc: [0, 0], landed: true, held: true, heavy: true }; },
+      hitch: (secs) => { hitch = secs; },
     }) : null;
     Object.assign(window, { __game: game });
     online.gameChanged();

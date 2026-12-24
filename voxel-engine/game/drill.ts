@@ -57,8 +57,9 @@ export class Drill implements Extra {
       let who: Drill["list"][number] | null = null, near = blow.reach;
       for (const b of this.list) { const dx = b.x - x, dz = b.z - z, d = Math.hypot(dx, dz) - 0.2; if (d < near && Math.abs(Math.atan2(Math.sin(Math.atan2(-dx, -dz) - yaw), Math.cos(Math.atan2(-dx, -dz) - yaw))) < 1) { near = d; who = b; } }
       if (!who) return null;
-      who.shake = 0.6; this.stale = true; sfx("knock"); return { harm: blow.harm, down: false, practice: true };
+      who.shake = 0.6 + (blow.push ?? 0) * 0.4; this.stale = true; sfx("knock"); return { harm: blow.harm, down: false, practice: true };
     },
+    foes: (x, z, far) => this.list.filter((b) => b.kind === "post").map((b) => ({ x: b.x, z: b.z, off: Math.hypot(b.x - x, b.z - z) - 0.2, name: "post", icon: "🪵", left: 1, threat: false })).filter((f) => f.off < far).sort((a, b) => a.off - b.off),
   };
   private say: (t: string, s: number) => void = () => {};
   topAt(x: number, y: number, z: number) { for (const b of this.list) if (y > b.y - 0.3 && y < b.y + 1.9) { const p = this.own(b, [x, y, z]); if (b.kind === "post" ? Math.hypot(p[0], p[2]) < 0.16 : Math.abs(p[0]) < 0.58 && p[2] > -0.06 && p[2] < 0.14) return b.y + 1.9; } return null; }
