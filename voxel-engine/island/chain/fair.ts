@@ -89,7 +89,7 @@ export class Fair implements Extra, TalkInteraction {
     // the stall keeper and the judge, at their tables, facing out to you
     const st = this.table("stall", this.dist(this.gap) + 0.75);
     jobs.push(stand(st.x, st.z, "stand", face(st.x, st.z), LOOKS.wife, { name: who.stall, talk: (c) => stallTalk(who.stall, c) }));
-    if (f.contest) { const j = this.table("judge", this.dist(this.gap) + 0.75); jobs.push(stand(j.x, j.z, "stand", face(j.x, j.z), LOOKS.fisher, { name: who.judge, talk: (c) => judgeTalk(who.judge, c) })); }
+    if (f.contest) { const j = this.table("judge", this.dist(this.gap) + 0.75); jobs.push(stand(j.x, j.z, "stand", face(j.x, j.z), f.folk && !f.contest.sea ? LOOKS.farmer : LOOKS.fisher, { name: who.judge, talk: (c) => judgeTalk(who.judge, c) })); }
     if (dancing) {
       // the fiddler, a ring of eight dancers, a few clapping along
       const fd = this.table("fiddler", this.dist(2.0));
