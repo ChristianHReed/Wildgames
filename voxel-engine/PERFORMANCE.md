@@ -198,6 +198,18 @@ Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the m
 - **Leaving tiles behind**: one tile is let go a frame, and at least 24 columns of the ambient occlusion texture are sent a frame.
 - **Next**: a person's looks are still built in one go the first time they come near (`personParts`, ~20 ms unslowed).
 
+**With the dense woods of `medieval/trees.ts`**, against main just before them (with the grass): the same kind of simulated phone (processor slowed 4x, draw calls skipped), one run each. Not measured: the graphics chip's own work, or a real phone.
+
+| Median ms a frame / thousand triangles sent | Before | After |
+| --- | --- | --- |
+| Standing in the thickest wood | 42 / 81 | 50 / 112 |
+| Walking through it | 54 / 82 | 52 / 103 |
+| Walking through firs | 60 / 65 | 57 / 77 |
+| Lakeside, standing | 70 / 151 | 69 / 156 |
+
+- The first tree of each kind you come near has its inside worked out (`solidOf`). Several at once made a 1.7 s frame; now it is one kind a look (`warmNear`), with a row-by-row flood and a coarser grid for trees: 0.38 s at worst, slowed 4x.
+- The blow that fells a tree takes about 50 ms, up to 170 ms, on a desktop that is not slowed.
+
 **With the grass and flowers of `farm/grass.ts`**, against main just before it: the same kind of simulated phone (processor slowed 4x, draw calls skipped), both versions side by side. The graphics chip's own work was not measured, and none of it on a real phone.
 
 | | Before | After |

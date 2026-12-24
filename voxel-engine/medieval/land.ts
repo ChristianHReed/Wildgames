@@ -6,15 +6,16 @@
  * (0, 0) is the middle of the town's square; x runs east, z south, up is metres over the lake (which lies level with
  * the sea).
  */
-import { hex, noise, smoothKinds, spruce, oak, birch, SWAY, packed, type Kind, type Part } from "../farm/farm-scene";
+import { hex, noise, smoothKinds, SWAY, packed, type Kind } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import type { Placement } from "../voxelcore";
-import { LEAVES, bush } from "../island/plants";
+import { LEAVES } from "../island/plants";
 import { outcrop } from "../island/harbour";
 import { WATER_Y, hash, rect, smooth, type RGB } from "../island/chain/kit";
 import type { Water } from "../game/catches";
 import { broadAt, detailAt, seaAt, slopeAt, woodAt } from "./realm";
 import { farThings } from "./afar";
+import { FOLIAGE, TREES } from "./trees";
 import { PATHS } from "./town";
 import { inTown, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
 
@@ -66,28 +67,28 @@ const INNER = { soil: [hex("#6e5238"), hex("#644a33")] as RGB[], rock: [hex("#85
 function innerOf(x: number, z: number): readonly RGB[] { const h = heightAt(x, z); return h < 0.7 ? INNER.sand : h > 50 || slopeAt(x + OX, z + OZ) > 0.8 ? INNER.rock : INNER.soil; }
 
 // ── the woods ──
-const CELL = 32 / 5;
+/** the woods' grid: a tree to a cell where they are thick, so crowns meet overhead */
+const CELL = 32 / 7;
 type Tree = { x: number; z: number; y: number; kind: number; yaw: number; s: number };
-/** the kinds of tree, and how tall each stands (m) */
-const PINE = 3, TREES: { parts: () => Part[]; tall: number }[] = [
-  { parts: () => spruce(201, 0.9), tall: 6.6 }, { parts: () => spruce(202, 1.15), tall: 8.5 }, { parts: () => spruce(203, 1.4), tall: 10.3 },
-  { parts: () => oak(211), tall: 4.6 }, { parts: () => oak(212), tall: 4.6 }, { parts: () => birch(221, 2), tall: 5.6 }, { parts: () => bush(231), tall: 1.2 }];
-/** the tree in a cell of the 6.4 m grid, if one grows there: always the same one */
+/** which of TREES grow low down, and the brush under and between them */
+const LOW_WOOD = [3, 4, 5, 6], BUSH = 7, YOUNG_FIR = 8;
+/** the tree in a cell of the woods' grid, if one grows there: always the same one */
 function treeAt(i: number, j: number): Tree | null {
-  const r = hash(i, j, 901), x = q((i + 0.15 + 0.7 * hash(i, j, 902)) * CELL), z = q((j + 0.15 + 0.7 * hash(i, j, 903)) * CELL);
-  const w = woodAt(x + OX, z + OZ), p = 0.012 + 0.93 * smooth(0.25, 0.7, w + (noise(x * 0.03, z * 0.03, 904) - 0.5) * 0.3);
+  const r = hash(i, j, 901), x = q((i + 0.2 + 0.6 * hash(i, j, 902)) * CELL), z = q((j + 0.2 + 0.6 * hash(i, j, 903)) * CELL);
+  const w = woodAt(x + OX, z + OZ), p = 0.007 + 0.95 * smooth(0.25, 0.7, w + (noise(x * 0.03, z * 0.03, 904) - 0.5) * 0.3);
   if (r > p) return null;
   const h = heightAt(x, z);
   if (h < 0.9 || h > 70 + hash(i, j, 905) * 12 || slopeAt(x + OX, z + OZ) > 0.95) return null;
-  if (siteKeeps(x, z, 2.2)) return null;
   const k = hash(i, j, 906), pine = h + (noise(x * 0.008, z * 0.008, 907) - 0.5) * 50 > 24;
-  const kind = w < 0.3 && k > 0.75 ? 6 : pine ? Math.floor(k * 3) : k < 0.7 ? 3 + (k < 0.35 ? 0 : 1) : 5;
-  return { x, z, y: h - 0.1, kind, yaw: Math.floor(hash(i, j, 908) * 4) * (Math.PI / 2), s: [0.9, 1.1, 1.3][Math.floor(hash(i, j, 909) * 3)]! };
+  // (brush at the wood's edge, and here and there under the trees)
+  const brush = k > (w < 0.3 ? 0.72 : 0.88), kind = brush ? (pine ? YOUNG_FIR : BUSH) : pine ? Math.floor((k / 0.88) * 3) : LOW_WOOD[Math.floor(hash(i, j, 910) * 4)]!;
+  if (siteKeeps(x, z, brush ? 2.2 : 3)) return null; // (the big ones stand back from the roads, their crowns reaching over)
+  return { x, z, y: h - 0.1, kind, yaw: Math.floor(hash(i, j, 908) * 4) * (Math.PI / 2), s: [0.85, 1, 1.18][Math.floor(hash(i, j, 909) * 3)]! };
 }
 /** a tree whose trunk stands within `r` of a place */
 export function trunkAt(x: number, z: number, r = 0.8) {
   const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
-  for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) { const t = treeAt(a, b); if (t && t.kind < 6 && Math.hypot(t.x - x, t.z - z) < r) return { x: t.x, z: t.z }; }
+  for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) { const t = treeAt(a, b); if (t && !TREES[t.kind]!.low && Math.hypot(t.x - x, t.z - z) < r) return { x: t.x, z: t.z }; }
   return null;
 }
 /** where things lie to be found in the woods (game/beachcomb.ts): under the trees, not far off the roads, a walk from the square */
@@ -96,7 +97,7 @@ export function woodland(from = 60, to = 300): [number, number, number][] {
   for (let x = -to; x <= to; x += 7) for (let z = -to; z <= to; z += 7) {
     const px = x + (hash(x, z, 921) - 0.5) * 5, pz = z + (hash(x, z, 922) - 0.5) * 5, d = Math.hypot(px, pz), off = PATHS.dist(px, pz);
     if (d < from || d > to || off < 3 || off > 38 || woodAt(px + OX, pz + OZ) < 0.42 || slopeAt(px + OX, pz + OZ) > 0.4 || siteKeeps(px, pz, 2)) continue;
-    const h = heightAt(px, pz); if (h > 1 && !trunkAt(px, pz, 3.4)) out.push([px, h, pz]);
+    const h = heightAt(px, pz); if (h > 1 && !trunkAt(px, pz, 2)) out.push([px, h, pz]);
   }
   return out;
 }
@@ -183,11 +184,11 @@ export function realmScene(phone: boolean): Scene {
   let town: Map<string, { k: Kind; at: Placement[] }[]> | null = null, all: Kind[] = [];
   const scene: Scene = {
     name: "realm", label: "The Realm",
-    half: HALF, ymin: -14, ymax: 160, waterY: WATER_Y, floor: GRID, aoCell: 0.4, haze: 0.085, view: phone ? 1900 : 2600, thirdPerson: true,
+    half: HALF, ymin: -14, ymax: 160, waterY: WATER_Y, floor: GRID, aoCell: 0.4, haze: 0.085, view: phone ? 1900 : 2600, thirdPerson: true, topples: true,
     heightAt, groundColor, innerOf, grass: grassAt,
     kinds: () => smoothKinds(siteKinds(heightAt)),
     sea: { floorY: -11, floor: bed[3], wade: 1.15, clear: 6 },
-    sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES] },
+    sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES, ...FOLIAGE] },
     spawn: { x: -11.4, y: 5.2, z: 0.6, yaw: -Math.PI / 2, pitch: -0.04 },
     orbit: { yaw: 0.6, pitch: 0.6, dist: 150, tx: 0, tz: 10 },
     stream: {
@@ -215,8 +216,9 @@ export function realmScene(phone: boolean): Scene {
       farColor,
       farTrees(x0, z0, size, thin) {
         const out: number[] = [];
-        let n = 0;
-        for (const t of trees(x0, z0, size)) if (t.kind < 6 && n++ % thin === 0) out.push(t.x, t.y, t.z, TREES[t.kind]!.tall * t.s * (t.kind < PINE ? -1 : 1));
+        // (further off, fewer still: they are tall and stand close, so half as many close the same wood)
+        const every = thin > 1 ? thin * 2 : 1; let n = 0;
+        for (const t of trees(x0, z0, size)) { const k = TREES[t.kind]!; if (!k.low && n++ % every === 0) out.push(t.x, t.y, t.z, k.tall * t.s * (k.fir ? -1 : 1)); }
         return out;
       },
       farThings: (x0, z0, size) => farThings(x0, z0, size, heightAt),
