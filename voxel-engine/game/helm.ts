@@ -21,7 +21,7 @@ export type ChartIsle = {
   wild?: boolean;
   heightAt(x: number, z: number): number; groundColor(x: number, z: number): readonly [number, number, number];
 };
-export type SeaChart = { isles: ChartIsle[]; rough(sx: number, sz: number): number; here: string };
+export type SeaChart = { isles: ChartIsle[]; /** towns and castles in one land, and the roads between them: drawn over its ground */ places?: { name: string; at: readonly [number, number]; castle?: boolean }[]; roads?: readonly { pts: readonly (readonly [number, number])[]; w: number }[]; rough(sx: number, sz: number): number; here: string };
 let chart: SeaChart | null = null;
 /** the island chain tells the helm what the sea looks like (island/chain/voyage.ts) */
 export const setSeaChart = (c: SeaChart) => { chart = c; };
@@ -341,9 +341,19 @@ export class Helm {
     for (const i of isles) {
       if (i.wild && v.s < 0.18) continue; // (zoomed right out, only the islands with people are named)
       if (i.wild) { g.font = "italic 600 11px Georgia,serif"; g.fillText(i.name, X(i.at[0]), Y(i.at[1] + i.r) + 13); continue; }
+      if (chart?.places) continue; // (a land's towns have their own names, below)
       g.font = `italic 700 ${Math.max(12, Math.min(22, 14 + v.s * 6))}px Georgia,serif`;
       g.fillText(i.name, X(i.at[0]), Y(i.at[1] + i.r) + 18);
       if (!i.near) { g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#8a4a2a"; g.fillText("open water: a decked ship", X(i.at[0]), Y(i.at[1] + i.r) + 33); g.fillStyle = "#4a321d"; }
+    }
+    // the roads, and the towns and castles they go to
+    if (chart?.roads) { g.lineCap = "round"; g.lineJoin = "round"; for (const [grow, col] of [[1.6, "rgba(74,50,29,.75)"], [0, "#e9d7a8"]] as const) { g.strokeStyle = col; for (const l of chart.roads) { if (l.w < 1.3 && v.s < 0.5) continue; g.lineWidth = Math.max(1.6, l.w * 2 * v.s) + grow; g.beginPath(); l.pts.forEach((q, k) => (k ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1])))); g.stroke(); } } g.lineCap = "butt"; }
+    for (const q of chart?.places ?? []) {
+      const x = X(q.at[0]), y = Y(q.at[1]); if (x < -80 || y < -40 || x > W + 80 || y > H + 40) continue;
+      g.fillStyle = "#7a2f22"; g.strokeStyle = "#f3e7c6"; g.lineWidth = 1.5; g.beginPath();
+      if (q.castle) { g.moveTo(x - 7, y + 6); g.lineTo(x - 7, y - 7); g.lineTo(x - 3.5, y - 7); g.lineTo(x - 3.5, y - 3); g.lineTo(x + 3.5, y - 3); g.lineTo(x + 3.5, y - 7); g.lineTo(x + 7, y - 7); g.lineTo(x + 7, y + 6); } else { g.moveTo(x - 6, y + 5); g.lineTo(x - 6, y - 2); g.lineTo(x, y - 8); g.lineTo(x + 6, y - 2); g.lineTo(x + 6, y + 5); }
+      g.closePath(); g.fill(); g.stroke();
+      g.font = "italic 700 15px Georgia,serif"; g.lineWidth = 3.5; g.strokeStyle = "rgba(243,231,198,.85)"; g.strokeText(q.name, x, y + 21); g.fillStyle = "#4a321d"; g.fillText(q.name, x, y + 21);
     }
     // where fish are running, once you know the signs (ranks.ts): a ring of ripples and a fish, the tuna's darker
     const marked: [number, number][] = [];

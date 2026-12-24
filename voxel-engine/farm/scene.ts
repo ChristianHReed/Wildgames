@@ -50,7 +50,9 @@ export type Scene = {
    * `thin` of them, 4 floats each (x, y, z, height; a conifer's height is negative), of `treeColor`.
    */
   stream?: { tile: number; ring: number; kindsAt(tx: number, tz: number): Kind[];
-    farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; treeColor(x: number, z: number, conifer: boolean): RGB };
+    farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; treeColor(x: number, z: number, conifer: boolean): RGB;
+    /** what is built in a square of ground, in plain outline, to be seen from far off: triangles, 6 floats a corner (x y z, r g b) */
+    farThings?(x0: number, z0: number, size: number): ArrayLike<number> };
   /** ground the player can reshape (game/land.ts): called before a World is built from it, so its saved shape is in
    * `heightAt` and `groundColor` */
   begin?(): void;

@@ -19,6 +19,7 @@ import { FESTS, ISLE_TITLE } from "../game/festivals";
 import { DECOR } from "../game/decor";
 import { LIVESTOCK } from "../game/barn";
 import { CUSTOMERS } from "../game/customers";
+import { GOODS } from "../game/trade";
 import { FEST_WANTS, ISLE_PRICES, SEASON_WANTS, SHORT_OF, TRADING } from "../game/demand";
 import { islander } from "../island/chain/folk";
 import { TELLERS, SHOP_TALK, ISLE_NEWS, HI, TIP, MEN, WOMEN } from "../game/talk";
@@ -26,6 +27,8 @@ import { DEFAULT_LOOK, LEGS, OUTFITS, SPECIALS, TOPS } from "../farm/looks";
 import { hex } from "../farm/farm-scene";
 
 export const REALM = "realm", TOWN = "Lakeside";
+/** the second town, down the west road, as the market knows it (millford.ts) */
+export const MILLFORD = "millford", TOWN2 = "Millford";
 
 /** keep only what `ok` in a list the rest of the game holds on to */
 const keep = <T>(l: T[], ok: (v: T) => boolean) => { l.splice(0, l.length, ...l.filter(ok)); };
@@ -96,11 +99,11 @@ deed("barn").blurb = "A timber barn and a trough behind your house: animals that
 export const WAGON = 320;
 DEEDS.push({ id: "wagon", name: "Farm wagon", icon: "🐎", blurb: "Four wheels and a pair of horses: room for sixteen crates", price: WAGON },
   { id: "tyres", name: "Iron tyres", icon: "🛞", blurb: "The smith shoes the wheels of your cart and wagon: a load doesn't slow them, and they roll better on a road", price: 180 });
-SHOP[REALM] = [...SHOP.porto!];
+SHOP[REALM] = [...SHOP.porto!]; SHOP[MILLFORD] = [...SHOP.porto!];
 const foreign = new Set(["palm", "orange", "lemon", "sandpath", "cypress"]);
 keep(YARD, (y) => !foreign.has(y.id));
-for (const y of YARD) { y.isles = [REALM]; y.only = false; }
-(SPECIALS as { isle: string }[]).forEach((g) => { g.isle = REALM; }); // (every garment is sold at the one market)
+for (const y of YARD) { y.isles = [REALM, MILLFORD]; y.only = false; }
+(SPECIALS as { isle: string }[]).forEach((g) => { g.isle = g.isle === "skerry" || g.isle === "highfield" ? REALM : MILLFORD; }); // (warm and working clothes at Lakeside, the finer ones at Millford)
 LIVESTOCK[REALM] = [{ kind: "hen", price: 40 }, { kind: "lamb", price: 90 }, { kind: "goat", price: 130 }, { kind: "sheep", price: 150 }];
 for (const d of DECOR) for (const k of ["name", "hint", "blurb"] as const) if (d[k]) d[k] = d[k]!.replace(/ \((\w+), [^)]+\)/, " ($1, on the green)").replace(/Blossom Dance/g, "May Day dance").replace(/Vintage Feast/g, "Harvest Home").replace(/Lantern Night/g, "Candle Night").replace(/Fishing Derby|Derby/g, "Lake Fair");
 // (nothing here needs what only an olive grove gives)
@@ -135,6 +138,16 @@ tell("tunic", { blurb: "Dyed purple, edged in gold: fit for a lord" });
 tell("plaid", { blurb: "Woven from the hill farms' own wool" });
 tell("wave", { name: "Blue-banded skirt" });
 Object.assign(deed("smoke"), { blurb: "Smoke fish and cheese over a slow fire, a whole barrel's worth at a time: it keeps for good and sells best" });
+
+// what Millford makes and sells (millford-life.ts), and the clay it is dug from
+for (const [k, one, many, icon, price, fills, keeps] of [["Ale", "jug of ale", "jugs of ale", "🍺", 11, 8, 0], ["Pottery", "pot", "pots", "🏺", 14, 0, 0], ["Candles", "bundle of candles", "bundles of candles", "🕯️", 9, 0, 0], ["Leather", "piece of leather", "pieces of leather", "🟤", 20, 0, 0],
+  ["Sausages", "string of sausages", "strings of sausages", "🌭", 12, 34, 2400], ["Ham", "ham", "hams", "🍖", 18, 45, 4800], ["Meat pie", "meat pie", "meat pies", "🥧", 16, 48, 1200]] as const) {
+  if (fills) { addFood(k, [one, many]); FOOD[k] = fills; } if (keeps) KEEPS[k] = keeps;
+  PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k);
+}
+ICONS.Clay = "🧱"; HOLDS.crate.takes.push("Clay");
+tellUse("Clay", "Dug from the bank by the river at Millford: 2 make a jug on the potter's wheel"); tellUse("Leather", "Tanned at Millford from a hide and salt: Lakeside pays best for it");
+tellUse("Pottery", "Thrown at Millford's pottery: Lakeside pays best for it"); tellUse("Candles", "Dipped at Millford's chandlery from honeycomb: Lakeside pays best for them");
 
 // ── the way up ── (the trader's path is ships and docks in the islands; here it is carts and wagons)
 const drop = new Set([...noDocks, "hands"]);
@@ -171,7 +184,12 @@ Object.assign(CHAPTERS.find((ch) => ch.id === "trader")!, { icon: RANKS.trader.i
 // ── what the market pays ── (never so much that what a trade sells could be sold back at a gain: medieval/check.ts)
 for (const k of Object.keys(ISLE_PRICES)) delete ISLE_PRICES[k];
 ISLE_PRICES[REALM] = { Honey: 1.3, Wool: 1.15, "Roast meat": 1.15, "Smoked fish": 1.15, Strawberries: 1.2, Bread: 0.85, Flour: 0.85, Cabbage: 0.85, Onion: 0.9, Tomato: 0.9, Pumpkin: 0.9 };
-fill(TRADING, [REALM]);
+/** (a town pays little for what it makes itself, and well for what the other brings: the reason to load a wagon) */
+Object.assign(ISLE_PRICES[REALM]!, { Cloth: 0.9, "Dried herbs": 0.85, Crab: 0.9, Ale: 1.35, Pottery: 1.35, Leather: 1.3, Candles: 1.35, Ham: 1.15, Flour: 1.05 });
+ISLE_PRICES[MILLFORD] = { Flour: 0.75, Ale: 0.8, Leather: 0.85, Pottery: 0.8, Candles: 0.8, Wheat: 0.8, "Wild meat": 0.9, Hide: 0.9, Fish: 1.1, Crab: 1.4, "Grilled fish": 1.2, "Smoked fish": 1.3, "Dried fish": 1.2, Bread: 1.3, Cloth: 1.35, "Dried herbs": 1.4, Honey: 1.35, Milk: 1.2, "Goat's cheese": 1.05, Strawberries: 1.3 };
+fill(TRADING, [REALM, MILLFORD]);
+for (const k of Object.keys(GOODS)) delete GOODS[k];
+GOODS[REALM] = ["Bread", "Cloth", "Dried herbs", "Crab"]; GOODS[MILLFORD] = ["Flour", "Ale", "Leather", "Pottery", "Candles"];
 fill(SHORT_OF, ["Fish", "Wool", "Egg", "Hide", "Roast meat", "Grilled fish", "Fish stew", "Smoked fish", "Carrot", "Strawberries", "Crab", "Honey", "Wild meat"]);
 Object.assign(SEASON_WANTS.spring, { mul: { Carrot: 1.3, Basil: 1.3, Egg: 1.15, "Pickled onions": 1.15 } });
 Object.assign(SEASON_WANTS.summer, { mul: { Strawberries: 1.2, Watermelon: 1.2, Blueberries: 1.1, "Grilled fish": 1.15 } });
@@ -184,6 +202,13 @@ CUSTOMERS[REALM] = [
   { name: "Brother Anselm", role: "Cellarer of the abbey", icon: "📿", look: () => islander({ sex: "m", age: "old", outfit: 1, hatKind: "none", top: hex("#5a4636"), legs: hex("#4b3a2e"), hair: 0, hairColour: 6, beard: 0 }), why: "Forty brothers at table, and the abbot is fond of his supper.", thanks: "Bless you. You'll be in our prayers, somewhere after the cheese.", wants: [{ item: "Fish", n: 6 }, { item: "Egg", n: 6 }, { item: "Fish stew", n: 1 }, { item: "Carrot", n: 8 }, { item: "Sauerkraut", n: 2 }] },
   { name: "Dame Philippa", role: "Steward of the manor", icon: "🗝️", look: () => islander({ sex: "f", age: "young", outfit: 1, hatKind: "scarf", top: hex("#6b2f4a"), legs: hex("#3f3040"), hair: 6, hairColour: 1, lashes: true }), why: "My lord hunts badly and eats well, so somebody has to do the finding.", thanks: "Splendid. I shall tell him he shot it himself.", wants: [{ item: "Roast meat", n: 3 }, { item: "Strawberries", n: 8 }, { item: "Hunter's stew", n: 1 }, { item: "Goat's cheese", n: 1 }] },
   { name: "Serjeant Hew", role: "Captain of the road watch", icon: "🛡️", look: () => islander({ sex: "m", age: "young", outfit: 1, hatKind: "cap", top: hex("#4a5a68"), legs: hex("#3b3a42"), hair: 1, hairColour: 2, beard: 4 }), why: "Three days out to the passes, and the lads won't march on turnips.", thanks: "That'll see us there and back. Safe roads!", wants: [{ item: "Grilled fish", n: 5 }, { item: "Hide", n: 3 }, { item: "Pickled onions", n: 3 }, { item: "Roast meat", n: 2 }] },
+];
+
+/** ... and Millford's */
+CUSTOMERS[MILLFORD] = [
+  { name: "Abbot Crispin", role: "Abbot of Saint Osyth's", icon: "⛪", look: () => islander({ sex: "m", age: "old", outfit: 1, hatKind: "none", top: hex("#e3ddcc"), legs: hex("#5a4636"), hair: 0, hairColour: 6, beard: 5 }), why: "The river gives us eels, and eels, and then on feast days eels.", thanks: "A change from eels! The Lord provides, and so, it seems, do you.", wants: [{ item: "Fish stew", n: 1 }, { item: "Carrot", n: 8 }, { item: "Grilled fish", n: 4 }, { item: "Pumpkin soup", n: 2 }] },
+  { name: "Lady Aveline", role: "Of Aldermere Castle", icon: "👑", look: () => islander({ sex: "f", age: "young", outfit: 1, hatKind: "none", top: hex("#2f5a8a"), legs: hex("#2f3a5a"), hair: 12, hairColour: 3, lashes: true, earrings: 2 }), why: "Forty guests on Sunday, and the cook has given me a list and a look.", thanks: "You have saved the feast, and the cook's temper with it.", wants: [{ item: "Strawberries", n: 10 }, { item: "Honey cake", n: 1 }, { item: "Smoked fish", n: 1 }, { item: "Roast meat", n: 3 }] },
+  { name: "Wilkin", role: "Bargeman", icon: "🛶", look: () => islander({ sex: "m", age: "young", outfit: 1, hatKind: "straw", top: hex("#7a4a2c"), legs: hex("#3f3a36"), hair: 2, hairColour: 4, beard: 3 }), why: "Two days down to the sea and no one to cook but me.", thanks: "That'll see me to salt water. Ta!", wants: [{ item: "Pickled onions", n: 3 }, { item: "Omelette", n: 2 }, { item: "Egg", n: 6 }, { item: "Hunter's stew", n: 1 }] },
 ];
 
 // ── things for the house, and things to find ── (the islands' ships and shells stay there)
@@ -199,7 +224,7 @@ wood("oak-sprig", "Sprig of oak", "🌰", 3, "Two acorns, and leaves gone gold")
 wood("toadstool", "Red toadstool", "🍄", 2, "For looking at, never for eating"); wood("horseshoe", "Lost horseshoe", "🧲", 1, "Hang it points up, or the luck runs out"); wood("antler", "Shed antler", "🦌", 0.8, "Three points: a young stag's"); wood("flint", "Flint arrowhead", "🔺", 0.5, "Older than the town, older than the road");
 
 // ── places, festivals, people ──
-ISLE_NAME[REALM] = TOWN; ISLE_NAME.home = `your house in ${TOWN}`; ISLE_TITLE[REALM] = TOWN;
+ISLE_NAME[MILLFORD] = TOWN2; ISLE_TITLE[MILLFORD] = TOWN2; ISLE_NAME[REALM] = TOWN; ISLE_NAME.home = `your house in ${TOWN}`; ISLE_TITLE[REALM] = TOWN;
 const fest: Record<string, [string, string]> = {
   blossom: ["May Day", "Blossom on every tree and a dance on the green"], derby: ["Lake Fair", "The biggest fish wins a cup, then a dance on the green"],
   vintage: ["Harvest Home", "The last sheaf is in: a long table, and dancing till late"], lantern: ["Candle Night", "The Winter Cup for the most fish, then lanterns over the green"],
@@ -211,24 +236,35 @@ SHOP_TALK[REALM] = "Everything a holding needs: a watering can, a hoe, creels fo
 ISLE_NEWS[REALM] = [
   "Follow the river out of the west end of the lake and it takes you down to the open sea. Other fish down there, and whales, if you wait.",
   "The mountains in the east are the end of the world, near enough. Nobody has ever got over them.",
-  "They say there are castles over the hills, and towns ten times this size. All I've seen is Lakeside.",
+  "Follow the west road to its end and you're in Millford, with Aldermere Castle up on the hill behind it. An easy trot, and the horses know the way.",
+  "Millford has a potter, a tanner and a brewer, and not one baker. Take them bread and cloth on a wagon, and bring pots and ale back.",
   "There are deer in the woods and boar under the oaks. Take your bow, walk, don't run, and aim behind the shoulder.",
   "Edric at the inn pays well for wild meat, and the weaver takes hides. The smith has arrows when you run out.",
   "Things turn up in the woods by the roads: feathers, antlers, a coin now and then. Look for the glint.",
   "Pike as long as your arm in the deep water off the jetty. You'll want a better rod than that one.",
   "The watchman sees the whole lake from the top of his tower. He doesn't mind if you climb up.",
 ];
+TELLERS[MILLFORD] = { name: "Cuthbert", greet: "Welcome to Millford market! Come from Lakeside? Then I hope you've bread and cloth on that cart." };
+SHOP_TALK[MILLFORD] = "Seed for the garden, salt, saplings, and clothes a cut above Lakeside's, if you'll forgive me saying so. Watering cans and hoes and beasts you'll have to buy from Maud, I'm afraid. I'm allergic to goats.";
+ISLE_NEWS[MILLFORD] = [
+  "The castle's always short of something. There's a board of their own up in the yard, by the gate, and they pay properly.",
+  "Lakeside has no potter, no tanner and no brewer worth the name. Load up here, and Maud will be glad of you.",
+  "Ysolt digs her clay from the bank by the river. She doesn't mind sharing, there's a lot of river.",
+  "You can walk the castle wall the whole way round. Serjeant Oda pretends not to notice.",
+  "The bell in the church tower wants a strong arm. The verger lets anybody have a pull.",
+  "The mill's never stopped but twice. Once for a flood, and once for a cow.",
+];
 Object.assign(HI, {
   fish: ["Shh, you'll scare them off. …Ah, never mind, they're not biting anyway.", "Quiet day on the lake. Want to know a secret?"],
   draw: ["The town well's sweet water. Best for miles.", "Thirsty? There's plenty."],
-  stand: ["Lovely weather for it, isn't it?", "Hello, stranger! New to Lakeside?"], talk: ["Nice to see a new face around here.", "Oh, hello! We were just talking about you, the newcomer."],
+  stand: ["Lovely weather for it, isn't it?", "Hello, stranger! New around here?"], talk: ["Nice to see a new face around here.", "Oh, hello! We were just talking about you, the newcomer."],
 });
 Object.assign(TIP, {
   fish: ["Look for ripples and a jumping fish: that's a school. Cast right over it, and tap the circle when the ring meets it.", "The rowboat on the shore will take you out to the deep water. Bigger fish out there, if your rod can reach them."],
   carry: ["Crates keep food fresh three times longer than your bag does.", "Barrels for fish, crates for everything else. A barrel with salt in it keeps fish for good."],
   lean: ["Animals can be picked up and carried. Mind your back with the ram.", "Follow the road and you'll never be lost. It's off the road that people wander into the mountains."],
   draw: ["Sit and rest on a bench when your legs are tired. Nobody minds.", "Your hut can grow into a proper house. Ask Maud at the market about upgrades."],
-  stand: ["Doors open with a tap. Most houses here don't mind a visitor.", "Open ☰ and look at the 🗺 map. It's a big country."],
+  stand: ["The road west goes to Millford. Pots, ale, leather, all things we can't make here. Take a cart.", "Doors open with a tap. Most houses here don't mind a visitor.", "Open ☰ and look at the 🗺 map. It's a big country."],
   clap: ["The fishing contests pay a cup and coins, and they'll mount the winner's fish.", "Best night of the year. Stay for the fiddler!"],
   mend: ["Barrels are for fish, crates for produce. Pack one full before you carry it.", "Salt keeps fish. Maud sells it by the pinch."],
 });

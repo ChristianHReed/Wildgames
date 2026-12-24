@@ -25,15 +25,17 @@ export const M = {
   red: hex("#a93a2e"), blue: hex("#3a5f8a"), green: hex("#4e7a45"), gold: hex("#d9a83f"), cream: hex("#efe5cc"), rope: hex("#c9b07a"),
   hay: hex("#d8b85c"), apple: hex("#c23b2c"), cabbage: hex("#7fae52"), bread: hex("#c98f4c"), sack: hex("#c8b48a"), cloth: hex("#e7dcc0"),
 };
-const built = (t: Tris, fit?: Part["fit"]): Part[] => { cullCovered(t); return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit }]; };
-const pick = <T>(r: () => number, l: readonly T[]) => l[Math.floor(r() * l.length)]!;
+export const built = (t: Tris, fit?: Part["fit"]): Part[] => { cullCovered(t); return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid, fit }]; };
+export const pick = <T>(r: () => number, l: readonly T[]) => l[Math.floor(r() * l.length)]!;
 
 // ───────────────────────── roofs ─────────────────────────
 
+/** a beam along the ridge, whichever way that runs */
+const along = (R: Roof, e: number, y0: number, y1: number, w: number, c: RGB) => (R.ridge === "x" ? R.t.box(-e, y0, -w, e, y1, w, c) : R.t.box(-w, y0, -e, w, y1, e, c));
 /** rafters under a skin of boards, for the roofs below */
 function rafters(R: Roof, ov: number, ovg: number) {
   const top = R.Yw + R.hs * R.p;
-  R.t.box(-R.ha + 0.2, top - 0.24, -0.09, R.ha - 0.2, top, 0.09, M.oak);
+  along(R, R.ha - 0.2, top - 0.24, top, 0.09, M.oak);
   for (const sg of [-1, 1]) {
     for (let a = -R.ha + 0.6; a < R.ha - 0.3; a += 0.9) slope(R, sg, a - 0.05, a + 0.05, 0, R.hs + ov - 0.08, 0, 0.12, M.oak);
     slope(R, sg, -R.ha - ovg + 0.03, R.ha + ovg - 0.03, 0, R.hs + ov - 0.03, 0.12, 0.15, M.plankB);
@@ -72,7 +74,7 @@ const shingles = (cols: RGB[]) => (R: Roof, r: () => number) => {
     }
   }
   const y = R.Yw + R.hs * R.p + 0.19 * Math.hypot(1, R.p);
-  R.t.box(-R.ha - ovg, y - 0.12, -0.12, R.ha + ovg, y + 0.05, 0.12, M.oakB);
+  along(R, R.ha + ovg, y - 0.12, y + 0.05, 0.12, M.oakB);
 };
 export const shingle = shingles([M.shingleA, M.shingleB, M.shingleC, M.shingleD]);
 export const slate = shingles([M.slateA, M.slateB, M.slateC, M.slateD]);
@@ -88,7 +90,7 @@ function brace(m: Mason, s: Side, a0: number, y0: number, a1: number, y1: number
 }
 const JET = 0.24;
 /** stones standing out of a rough wall */
-function rubble(m: Mason, s: Side, y0: number, y1: number, holes: Hole[], every = 1) {
+export function rubble(m: Mason, s: Side, y0: number, y1: number, holes: Hole[], every = 1) {
   const L = (s[1] === "z" ? m.hx : m.hz) - 0.1, r = m.r;
   for (let y = y0 + 0.02, k = 0; y < y1 - 0.2; y += 0.24, k++) for (let a = -L + (k % 2) * 0.2; a < L - 0.3; a += 0.42 + r() * 0.12) {
     if (r() > 0.5 * every) continue;
@@ -160,7 +162,7 @@ export type TownHouse = { seed: number; hx: number; hz: number; floors: 1 | 2 | 
 export function timbered(roof: TownHouse["roof"], daub: RGB, sign?: RGB): HouseStyle {
   const pitch = roof === "thatch" ? 1.0 : 1.12;
   return {
-    pitch, roof: roof === "thatch" ? (R, r) => thatch(R, r) : roof === "shingle" ? shingle : slate,
+    landing: 0.8, pitch, roof: roof === "thatch" ? (R, r) => thatch(R, r) : roof === "shingle" ? shingle : slate,
     stone: M.stone, stoneTo: (floors, at) => (floors > 1 ? at : 1.0), timber: M.oakB, floorA: M.floorA, floorB: M.floorB, chimney: M.stone,
     skin: (m, holes, y) => {
       frame(m, holes, y, daub, pitch);

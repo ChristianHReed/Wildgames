@@ -27,7 +27,7 @@ export const priced = (item: string) => DEARER[item] ?? Math.ceil(priceOf(item) 
 export const HANDTOOLS = { Hammer: 9, Tongs: 8, Plane: 12 } as const;
 /** everything sold off a table or a shelf, and its price (check.ts) */
 export const SOLD: Record<string, number> = {};
-const sale = (item: string, price = priced(item)) => { if (!(item in HANDTOOLS)) SOLD[item] = price; return price; };
+export const sale = (item: string, price = priced(item)) => { if (!(item in HANDTOOLS)) SOLD[item] = price; return price; };
 
 const shut = (t: Trade) => (c: PlaceCtx) => (isOpen(t, c.clock().hour) ? null : `${t.who} opens again at ${t.hours[0]}:00`);
 const place = (at: At, x: number, y: number, z: number, yaw = 0): At => { const c = Math.cos(at.yaw), s = Math.sin(at.yaw); return { x: at.x + x * c + z * s, y: at.y + y, z: at.z - x * s + z * c, yaw: at.yaw + yaw }; };
@@ -46,12 +46,16 @@ const FORGE = "With hammer and tongs, 2 wood make 6 arrows at the anvil";
 const HOMES: Record<string, { jar: string; chest: [string, number, string] }> = {
   Agnes: { jar: "Dried herbs", chest: ["Wool", 2, "“Take the wool, dear. My eyes are past knitting.”"] }, Joan: { jar: "Salt", chest: ["Pumpkin seeds", 3, "“Seeds from last year's best. Plant them somewhere sunny.”"] },
   Wat: { jar: "Dried fish", chest: ["Arrow", 6, "“I've no more use for arrows. Shoot straight.”"] }, Cecily: { jar: "Basil", chest: ["Strawberry runners", 3, "“My strawberries run everywhere. Have some.”"] },
+  Avice: { jar: "Dried herbs", chest: ["Pottery", 1, "“One jug too many. Ysolt keeps giving me them.”"] }, Dunstan: { jar: "Dried fish", chest: ["Arrow", 6, "“From when I was a bowman at the castle. Mind the points.”"] },
+  Meriel: { jar: "Honey", chest: ["Tulip bulbs", 3, "“Put them in before the frost, and don't tell my neighbour.”"] }, Gervase: { jar: "Salt", chest: ["Leather", 1, "“For a pair of boots I never got round to.”"] },
+  Edony: { jar: "Basil", chest: ["Candles", 2, "“The nights are long out here. Take some light with you.”"] }, Ralf: { jar: "Salt", chest: ["Wood", 5, "“Good dry oak. I've a shed full.”"] },
+  Sabina: { jar: "Dried herbs", chest: ["Wool", 2, "“From my sister's sheep. She has too many opinions, and too many sheep.”"] }, Walter: { jar: "Honey", chest: ["Pumpkin seeds", 3, "“They'll take over the garden. You've been warned.”"] },
   Alard: { jar: "Salt", chest: ["Hide", 1, "“A good deer hide. It's only feeding moths here.”"] }, Simon: { jar: "Honey", chest: ["Cloth", 1, "“Bought too much for the curtains. It's yours.”"] },
 };
 const KEGS = [["ale", "🍺"], ["cider", "🍏"], ["mead", "🍯"], ["perry", "🍐"]] as const, MUG = 2;
-const drink = (c: PlaceCtx, what: string, icon: string) => ({ label: `Drink ${what} · ${MUG} 🪙`, icon, go: () => {
+const drink = (c: PlaceCtx, what: string, icon: string, who: string) => ({ label: `Drink ${what} · ${MUG} 🪙`, icon, go: () => {
   if (!c.pay(MUG)) { c.say(`A mug is ${MUG} 🪙`, 1.8); return; }
-  c.feed(4); c.sound("pour"); c.say(`${icon} Edric's ${what}. That goes down well`, 1.8);
+  c.feed(4); c.sound("pour"); c.say(`${icon} ${who}'s ${what}. That goes down well`, 1.8);
 } });
 const chore = (T: Trades, t: Trade, label: string) => (c: PlaceCtx) => { const j = choreOf(c, t, T.marks(t)); return j && { icon: t.chore!.icon, label, go: () => { const no = shut(t)(c); if (no) c.say(no, 2); else if (!j.ready) c.say("Done for today. Come back tomorrow", 1.8); else if (!j.fit) c.say("Too hungry for hard work", 1.8); else j.go(); } }; };
 
@@ -100,7 +104,7 @@ export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown
       case "hammer": return tool(T.smith, "Hammer", "a hammer", "🔨", -0.1, "at the anvil", FORGE);
       case "tongs": return tool(T.smith, "Tongs", "tongs", "🗜️", -0.25, "at the anvil", FORGE);
       case "plane": return tool(T.carpenter, "Plane", "a plane", "🪵", 0.06, "on the bench", "At this bench, 3 wood make 2 planks");
-      case "tankard": return { r: 0.12, up: 0.07, use: (c) => drink(c, "small beer", "🍺") };
+      case "tankard": return { r: 0.12, up: 0.07, use: (c) => drink(c, "small beer", "🍺", o.who) };
       case "mantel-jar": return { icon: "🏺", r: 0.12, up: 0.09, use: (c, m) => ({ label: "Look in the jar", go: () => {
         // (one jar of the three has something in it, and a different one tomorrow)
         const d = onceADay(c, m, "looked"), full = home && (Math.floor(c.clock().day) + o.seed) % 3 === i;
@@ -129,7 +133,7 @@ export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown
       make(c, "Wood", 2, "Arrow", 6, "knock", "⚒️ Six good arrows");
     } }) });
   } else if (o.room === "inn") {
-    KEGS.forEach(([what, icon], k) => fixed(`keg${k}`, L + 0.6, 0.57, -0.42 + k * 0.6, { icon, r: 0.27, use: (c) => drink(c, what, icon) }));
+    KEGS.forEach(([what, icon], k) => fixed(`keg${k}`, L + 0.6, 0.57, -0.42 + k * 0.6, { icon, r: 0.27, use: (c) => drink(c, what, icon, o.who) }));
   } else if (o.room === "weaver") {
     fixed("loom", L + 0.4, 1.1, 0.45, { icon: "🧵", r: 0.6, use: (c) => ((c.bag.Wool ?? 0) >= 3 ? { label: "Weave cloth from 3 wool", go: () => make(c, "Wool", 3, "Cloth", 1, "rustle", "🧵 A bolt of cloth, and hardly a crooked thread") } : chore(T, T.weaver, "Card the wool")(c)) });
   } else if (o.room === "carpenter") {

@@ -204,6 +204,7 @@ export class Wagon implements Extra, Loaded {
       to = clamp(to + this.bend, -LOCK, LOCK);
       if (this.clear < 1) want = Math.min(want, 0.8 + (k.pace[2] - 0.8) * this.clear * 0.6);
     } else { this.bend = 0; this.clear = 1; this.feel = 0; }
+    const held = this.steer;
     this.steer += clamp(to - this.steer, -1.6 * dt, 1.6 * dt) + (to - this.steer) * Math.min(1, dt * 2.5) * 0.6;
     const slow = Math.abs(want) < Math.abs(this.speed) || want * this.speed < 0; this.speed += clamp(want - this.speed, -(slow ? BRAKE : GATHER) * dt, (slow ? BRAKE : GATHER) * dt);
     const v = this.speed;
@@ -211,7 +212,9 @@ export class Wagon implements Extra, Loaded {
       const yaw = this.yaw + (v * Math.sin(this.steer) * dt) / L, go = v * Math.cos(this.steer) * dt, x = this.x + Math.sin(yaw) * go, z = this.z + Math.cos(yaw) * go;
       const [ax, az] = this.atTeam(0, k.ahead + (v > 0 ? 0.6 : 0), x, z, yaw), cliff = v > 0 && (this.land.heightAt(ax, az) - this.y) / (k.base + k.ahead + 0.6) > 0.7;
       // (stuck fast already: anything that moves it is allowed, slowly)
-      const bad = (cliff || this.blocked(c, x, z, yaw, this.steer)) && !(this.blocked(c, this.x, this.z, this.yaw, this.steer) && !cliff);
+      // (a team turned into something by the last bit of steering is not stuck: it keeps the turn it had, or it would work its way through a gate)
+      let bad = cliff || this.blocked(c, x, z, yaw, this.steer);
+      if (bad && !cliff) { const was = this.blocked(c, this.x, this.z, this.yaw, held); if (was) bad = false; else { this.steer = held; bad = this.blocked(c, x, z, yaw, held); } }
       if (bad) {
         if (Math.abs(v) > 1.5) { sfx("knock"); c.buzz?.(25); }
         this.speed = 0;

@@ -102,6 +102,8 @@ export class Far {
       }
     };
     side(0, 0, 1, 0); side(0, n, 1, 0); side(0, 0, 0, 1); side(n, 0, 0, 1);
+    const B = st.farThings?.(x0, z0, size); // (what is built there, in outline)
+    if (B) for (let q = 0; q < B.length; q += 6) { put(B[q]!, B[q + 1]!, B[q + 2]!, [B[q + 3]!, B[q + 4]!, B[q + 5]!]); hi = Math.max(hi, B[q + 1]!); }
     if (lv) { // the trees: a cone or a round head on nothing much (you see them from 50 m and more)
       const T = st.farTrees(x0, z0, size, lv === 2 ? 1 : 3), fine = lv === 2;
       for (let q = 0; q < T.length; q += 4) {

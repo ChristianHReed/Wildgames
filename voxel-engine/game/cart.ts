@@ -20,7 +20,7 @@ const SLOTS = [[-0.24, -0.45], [0.24, -0.45], [-0.24, 0.25], [0.24, 0.25], [0, -
 /** what carries boxes, however it is moved: this cart, or one with a horse (wagon.ts) */
 export type Loaded = { load: Box[]; readonly holds: number; save(): void };
 /** its load, as the market it stands by sees it */
-export const waresOf = (w: Loaded, name: string, icon: string, x: number, z: number): Wares => ({ name, icon, x, z, holds: w.holds, load: w.load, sell: (gone) => { w.load = w.load.filter((b) => !gone.has(b)); w.save(); } });
+export const waresOf = (w: Loaded, name: string, icon: string, x: number, z: number): Wares => ({ name, icon, x, z, holds: w.holds, load: w.load, stow: (b) => { if (w.load.length >= w.holds) return false; w.load.push({ ...b, x: 0, y: 0, z: 0, yaw: 0 } as Box); w.save(); return true; }, sell: (gone) => { w.load = w.load.filter((b) => !gone.has(b)); w.save(); } });
 /** put the box in your arms on it, or take the last one off */
 export function loadActs(c: PlaceCtx, w: Loaded, id: string, name: string): PlaceAct[] {
   const p = c.me, top = w.load[w.load.length - 1], list: PlaceAct[] = [];

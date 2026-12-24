@@ -9,7 +9,7 @@ import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
 import type { Beast } from "./livestock";
 import type { GameHost } from "../farm/scene";
 import type { Market } from "./economy";
-import type { BoxSpot } from "./storage";
+import type { Box, BoxSpot } from "./storage";
 import type { EstatePlan } from "./estate";
 import type { Land } from "./land";
 import type { Grounds } from "./grounds";
@@ -26,6 +26,8 @@ export type Layout = {
   moorings?: BoatSpec[]; harbour?: { x: number; z: number };
   /** the wheat fields (the scythe's harvest), for the tour's arrow */
   wheat?: Rect[];
+  /** the markets of other towns in the same land: each trades as `isle` does (game/demand.ts, trade.ts); you deal with the nearest */
+  towns?: { isle: string; market: Market }[];
   /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
    * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
    * garden plot for sale, and where the preserving bench goes */
@@ -146,7 +148,7 @@ export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: num
  * and `cut`: a blow by someone at (x, z) facing `yaw`. What the blow and the shot are worth, and what they did: game/arms.ts */
 export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null };
 /** a cart's load, as a market sees it */
-export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; sell(boxes: ReadonlySet<unknown>): void };
+export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; /** put a box of goods on it (false: no room) */ stow(b: { kind: Box["kind"]; items: Record<string, number> }): boolean; sell(boxes: ReadonlySet<unknown>): void };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;

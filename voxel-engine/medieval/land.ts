@@ -1,6 +1,6 @@
 /**
  * The realm as a scene (farm/scene.ts) too big to build at once: 8 km by 6 km of land whose heights come from the
- * terrain model (realm.ts), and the town set on it (town.ts). The world loads 32 m tiles round you and lets them go
+ * terrain model (realm.ts), and the towns set on it (towns.ts). The world loads 32 m tiles round you and lets them go
  * behind you; past them the same land is drawn as a coarse mesh, forests and snow included.
  *
  * (0, 0) is the middle of the town's square; x runs east, z south, up is metres over the lake (which lies level with
@@ -14,7 +14,9 @@ import { outcrop } from "../island/harbour";
 import { WATER_Y, hash, rect, smooth, type RGB } from "../island/chain/kit";
 import type { Water } from "../game/catches";
 import { broadAt, detailAt, seaAt, slopeAt, woodAt } from "./realm";
-import { FLATS, PATHS, TOWN_R, levelTown, townColor, townKeeps, townKinds } from "./town";
+import { farThings } from "./afar";
+import { PATHS } from "./town";
+import { inTown, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
 
 /** where the town's square is on the map */
 const OX = 2100, OZ = 160;
@@ -24,14 +26,13 @@ const TILE = 32, GRID = 0.2;
 const q = (h: number) => Math.round(h / GRID) * GRID;
 
 const natural = (x: number, z: number) => { const b = broadAt(x + OX, z + OZ); return b + detailAt(x + OX, z + OZ, b); };
-/** level the town's ground (once the map is unpacked) */
-export const makeLand = () => levelTown((x, z) => Math.max(0.5, natural(x, z)));
+/** level the towns' ground (once the map is unpacked) */
+export const makeLand = () => levelSites((x, z) => Math.max(0.5, natural(x, z)));
 
 let lx = NaN, lz = NaN, lh = 0;
 export function heightAt(x: number, z: number) {
   if (x === lx && z === lz) return lh;
-  let h = natural(x, z);
-  if (Math.abs(x) < TOWN_R && Math.abs(z) < 90) { const k = FLATS.clamp(x, z, h); h = h < 0.4 && !FLATS.on(x, z) ? h : k; }
+  const h = sited(x, z, natural(x, z));
   lx = x; lz = z; lh = q(h);
   return lh;
 }
@@ -58,7 +59,7 @@ function land(x: number, z: number, h: number, far: boolean): RGB {
   return wide > 0.68 && n > 0.4 ? g.dry : n < 0.33 ? g.b : n > 0.66 ? g.c : g.a;
 }
 function groundColor(x: number, z: number): RGB {
-  if (Math.abs(x) < 430 && Math.abs(z) < 390) { const c = townColor(x, z); if (c && heightAt(x, z) > 0.2) return c; }
+  const c = siteColor(x, z); if (c && heightAt(x, z) > 0.2) return c;
   return land(x, z, heightAt(x, z), false);
 }
 const INNER = { soil: [hex("#6e5238"), hex("#644a33")] as RGB[], rock: [hex("#857f76")] as RGB[], sand: [hex("#b8a878")] as RGB[] };
@@ -78,7 +79,7 @@ function treeAt(i: number, j: number): Tree | null {
   if (r > p) return null;
   const h = heightAt(x, z);
   if (h < 0.9 || h > 70 + hash(i, j, 905) * 12 || slopeAt(x + OX, z + OZ) > 0.95) return null;
-  if (townKeeps(x, z, 2.2)) return null;
+  if (siteKeeps(x, z, 2.2)) return null;
   const k = hash(i, j, 906), pine = h + (noise(x * 0.008, z * 0.008, 907) - 0.5) * 50 > 24;
   const kind = w < 0.3 && k > 0.75 ? 6 : pine ? Math.floor(k * 3) : k < 0.7 ? 3 + (k < 0.35 ? 0 : 1) : 5;
   return { x, z, y: h - 0.1, kind, yaw: Math.floor(hash(i, j, 908) * 4) * (Math.PI / 2), s: [0.9, 1.1, 1.3][Math.floor(hash(i, j, 909) * 3)]! };
@@ -94,7 +95,7 @@ export function woodland(from = 60, to = 300): [number, number, number][] {
   const out: [number, number, number][] = [];
   for (let x = -to; x <= to; x += 7) for (let z = -to; z <= to; z += 7) {
     const px = x + (hash(x, z, 921) - 0.5) * 5, pz = z + (hash(x, z, 922) - 0.5) * 5, d = Math.hypot(px, pz), off = PATHS.dist(px, pz);
-    if (d < from || d > to || off < 3 || off > 38 || woodAt(px + OX, pz + OZ) < 0.42 || slopeAt(px + OX, pz + OZ) > 0.4 || townKeeps(px, pz, 2)) continue;
+    if (d < from || d > to || off < 3 || off > 38 || woodAt(px + OX, pz + OZ) < 0.42 || slopeAt(px + OX, pz + OZ) > 0.4 || siteKeeps(px, pz, 2)) continue;
     const h = heightAt(px, pz); if (h > 1 && !trunkAt(px, pz, 3.4)) out.push([px, h, pz]);
   }
   return out;
@@ -102,7 +103,7 @@ export function woodland(from = 60, to = 300): [number, number, number][] {
 /** the wild animals' view of the land (wildlife.ts) */
 export const WILD = {
   heightAt, trunk: trunkAt, steep: (x: number, z: number) => slopeAt(x + OX, z + OZ), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
-  town: (x: number, z: number) => Math.abs(x) < TOWN_R + 25 && Math.abs(z) < 125,
+  town: (x: number, z: number) => inTown(x, z),
 };
 function* trees(x0: number, z0: number, size: number) {
   for (let j = Math.floor(z0 / CELL) - 1; j <= Math.ceil((z0 + size) / CELL); j++) for (let i = Math.floor(x0 / CELL) - 1; i <= Math.ceil((x0 + size) / CELL); i++) {
@@ -113,7 +114,7 @@ function* trees(x0: number, z0: number, size: number) {
 const leafy = [hex("#4b8437"), hex("#578f3e"), hex("#669b46")], pines = [hex("#264c30"), hex("#2c5636"), hex("#213f28")], canopy = hex("#3f6d34"), canopyPine = hex("#28492f");
 const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 function farColor(x: number, z: number, h: number, step: number): RGB {
-  if (step < 10 && Math.abs(x) < 430 && Math.abs(z) < 390 && h > 0.2) { const c = townColor(x, z, step * 0.35); if (c) return c; }
+  if (step < 10 && h > 0.2) { const c = siteColor(x, z, step * 0.35); if (c) return c; }
   const c = land(x, z, h, true);
   if (h < 0.9 || h > 78 || step < 6) return c;
   const w = smooth(0.25, 0.7, woodAt(x + OX, z + OZ)) * (step > 10 ? 0.95 : 0.6) * (1 - smooth(68, 80, h));
@@ -138,10 +139,10 @@ function wildKinds(x0: number, z0: number): Kind[] {
   const mead: Placement[][] = [[], [], []], rocks: Placement[] = [];
   for (let x = x0 + 1; x < x0 + TILE; x += 2) for (let z = z0 + 1; z < z0 + TILE; z += 2) {
     const drift = noise(x * 0.07, z * 0.07, 351), r = hash(x, z, 352);
-    if (r < 0.0016 && !townKeeps(x, z, 5) && heightAt(x, z) > 9) rocks.push({ x, y: q(heightAt(x, z) - 0.3), z, yaw: Math.floor(r * 2400) * (Math.PI / 2) });
+    if (r < 0.0016 && !siteKeeps(x, z, 5) && heightAt(x, z) > 9) rocks.push({ x, y: q(heightAt(x, z) - 0.3), z, yaw: Math.floor(r * 2400) * (Math.PI / 2) });
     if (drift < 0.6 || r < 0.35) continue;
     const h = heightAt(x, z);
-    if (h < 0.9 || h > 45 || woodAt(x + OX, z + OZ) > 0.5 || townKeeps(x, z, 1.6) || slopeAt(x + OX, z + OZ) > 0.35) continue;
+    if (h < 0.9 || h > 45 || woodAt(x + OX, z + OZ) > 0.5 || siteKeeps(x, z, 1.6) || slopeAt(x + OX, z + OZ) > 0.35) continue;
     mead[Math.floor(hash(x, z, 353) * 3)]!.push({ x, y: h, z, yaw: Math.floor(hash(x, z, 354) * 4) * (Math.PI / 2) });
   }
   mead.forEach((at, i) => { if (at.length) out.push({ ...m.meadow[i]!, at }); });
@@ -156,7 +157,7 @@ export function realmScene(phone: boolean): Scene {
     name: "realm", label: "The Realm",
     half: HALF, ymin: -14, ymax: 160, waterY: WATER_Y, floor: GRID, aoCell: 0.4, haze: 0.085, view: phone ? 1900 : 2600, thirdPerson: true,
     heightAt, groundColor, innerOf,
-    kinds: () => smoothKinds(townKinds(heightAt)),
+    kinds: () => smoothKinds(siteKinds(heightAt)),
     sea: { floorY: -11, floor: bed[3], wade: 1.15, clear: 6 },
     sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES] },
     spawn: { x: -11.4, y: 5.2, z: 0.6, yaw: -Math.PI / 2, pitch: -0.04 },
@@ -183,6 +184,7 @@ export function realmScene(phone: boolean): Scene {
         for (const t of trees(x0, z0, size)) if (t.kind < 6 && n++ % thin === 0) out.push(t.x, t.y, t.z, TREES[t.kind]!.tall * t.s * (t.kind < PINE ? -1 : 1));
         return out;
       },
+      farThings: (x0, z0, size) => farThings(x0, z0, size, heightAt),
       treeColor: (x, z, conifer) => (conifer ? pines : leafy)[Math.floor(hash(x, z, 911) * 3)]!,
     },
   };
