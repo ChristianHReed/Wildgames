@@ -79,7 +79,7 @@ export function shopThings(id: string, o: Built, at: At, S: Shops): Shown[] {
   const craft = (k: keyof typeof CRAFTS, label: string, sound: string, said: string, else_: NonNullable<Shown["use"]>): Shown["use"] => (c, m) => (has(c, CRAFTS[k].needs) ? { label, go: () => make(c, CRAFTS[k].needs, CRAFTS[k].to, CRAFTS[k].n, sound, said) } : else_(c, m));
   /** along the shelves of the right wall */
   const shelved = (each: (y: number, z: number, k: number) => void, step = 0.36) => { let k = 0; for (const y of SHELVES) for (let z = 0.55; z < iz - 0.3; z += step) each(y, z, k++); };
-  const mug = (what: string, icon: string, who: string) => (c: PlaceCtx) => ({ icon, label: `Taste the ${what} · 2 🪙`, go: () => { if (!c.pay(2)) { c.say("A mug is 2 🪙", 1.8); return; } c.feed(4); c.sound("pour"); c.say(`${icon} ${who}'s ${what}. There's more in it than there was yesterday`, 2); } });
+  const mug = (what: string, icon: string, who: string) => (c: PlaceCtx) => ({ icon, label: `Taste the ${what} · 2 🪙`, go: () => { if (!c.pay(2)) { c.say("A mug is 2 🪙", 1.8); return; } c.feed(4); c.drink?.(30); c.sound("pour"); c.say(`${icon} ${who}'s ${what}. There's more in it than there was yesterday`, 2); } });
   switch (o.room) {
     case "brewery":
       fixed("copper", L + 0.6, 1.0, 0.05, 0.5, craft("ale", "Brew ale: 4 wheat, 1 honey", "pour", "🍺 Two jugs of ale, and the honey does the rest", job(S, t!, "Stir the mash")), { icon: "🍺" });
@@ -193,4 +193,4 @@ export function stallThings(id: string, at: At, what: "Ale" | "Pottery" | "Leath
   const w = { "Salt fish": () => forSale(t, "Salt fish", "a salt fish", "🐟", 0.18, 0.04), Spices: () => forSale(t, "Spices", "a pouch of spices", "🌶️", 0.13, 0.1), Wine: () => forSale(t, "Wine", "a flask of wine", "🍷", 0.12, 0.14), Ale: () => forSale(t, "Ale", "a keg of ale", "🍺", 0.22, 0.2), Pottery: () => forSale(t, "Pottery", "a pot", "🏺", 0.13, 0.12), Leather: () => forSale(t, "Leather", "a piece of leather", "🟤", 0.22, 0.06) }[what]();
   return l.map((o, i) => ({ id: `${id}/${i}`, icon: "📦", name: what, ...put(at, o.x, o.y, o.z, o.yaw), tris: o.tris, ...w }));
 }
-export const tankards = (id: string, at: At, l: readonly (readonly [number, number, number])[], who: string): Shown[] => l.map(([x, y, z], k) => ({ id: `${id}/${k}`, icon: "🍺", name: "a mug", ...put(at, x, y, z, k), tris: tankard(), r: 0.12, up: 0.07, use: (c) => ({ label: "Drink up · 2 🪙", go: () => { if (!c.pay(2)) { c.say("A mug is 2 🪙", 1.6); return; } c.feed(4); c.sound("pour"); c.say(`🍺 ${who}`, 2); } }) }));
+export const tankards = (id: string, at: At, l: readonly (readonly [number, number, number])[], who: string): Shown[] => l.map(([x, y, z], k) => ({ id: `${id}/${k}`, icon: "🍺", name: "a mug", ...put(at, x, y, z, k), tris: tankard(), r: 0.12, up: 0.07, use: (c) => ({ label: "Drink up · 2 🪙", go: () => { if (!c.pay(2)) { c.say("A mug is 2 🪙", 1.6); return; } c.feed(4); c.drink?.(30); c.sound("pour"); c.say(`🍺 ${who}`, 2); } }) }));

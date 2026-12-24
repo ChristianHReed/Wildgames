@@ -31,7 +31,7 @@ import { C } from "./castle";
 import { CarterWagon } from "./carter";
 import { ALDERMERE, FAIRS, feasts } from "./feasts";
 import { Campfires } from "../game/campfire";
-import { inTown } from "./towns";
+import { INNS, inTown } from "./towns";
 import { Diggings } from "./diggings";
 import { Wildlife, huntingNow } from "./wildlife";
 import { RealmMusic } from "./music";
@@ -57,6 +57,7 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   const town = lakeside(heightAt), second = millford(heightAt, town.teams), hill = castle(heightAt, town.teams), port = saltmouth(heightAt, town.teams), all = [town, second, hill, port];
   layout.harbours = [...layout.harbours!, PORT(heightAt), RIVER(heightAt)];
   layout.towns = [{ isle: MILLFORD, market: MARKET_NOW, depot: { ...DEPOT, y: heightAt(DEPOT.x, DEPOT.z) } }, { isle: SALTMOUTH, market: PORT_MARKET, depot: { ...PORT_DEPOT, y: heightAt(PORT_DEPOT.x, PORT_DEPOT.z) } }]; layout.townJobs = (isle) => (isle === REALM ? town.work.done : isle === MILLFORD ? second.work.done : isle === SALTMOUTH ? port.work.done : 0);
+  layout.inns = INNS;
   layout.fairs = FAIRS; layout.hunting = huntingNow;
   layout.stations = all.flatMap((t) => t.stations);
   const boxes = layout.boxes!; layout.boxes = () => [...boxes(), ...millfordBoxes(heightAt), ...saltmouthBoxes(heightAt)];

@@ -58,7 +58,7 @@ const HOMES: Record<string, { jar: string; chest: [string, number, string] }> = 
 const KEGS = [["ale", "🍺"], ["cider", "🍏"], ["mead", "🍯"], ["perry", "🍐"]] as const, MUG = 2;
 const drink = (c: PlaceCtx, what: string, icon: string, who: string) => ({ label: `Drink ${what} · ${MUG} 🪙`, icon, go: () => {
   if (!c.pay(MUG)) { c.say(`A mug is ${MUG} 🪙`, 1.8); return; }
-  c.feed(4); c.sound("pour"); c.say(`${icon} ${who}'s ${what}. That goes down well`, 1.8);
+  c.feed(4); c.drink?.(30); c.sound("pour"); c.say(`${icon} ${who}'s ${what}. That goes down well`, 1.8);
 } });
 const chore = (T: Trades, t: Trade, label: string) => (c: PlaceCtx) => { const j = choreOf(c, t, T.marks(t)); return j && { icon: t.chore!.icon, label, go: () => { const no = shut(t)(c); if (no) c.say(no, 2); else if (!j.ready) c.say("Done for today. Come back tomorrow", 1.8); else if (!j.fit) c.say("Too hungry for hard work", 1.8); else j.go(); } }; };
 

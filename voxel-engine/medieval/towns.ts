@@ -5,10 +5,12 @@
  */
 import type { Kind } from "../farm/farm-scene";
 import { inR, type Flats, type Rect, type RGB } from "../island/chain/kit";
-import { FLATS, PATHS, TOWN_R, levelTown, roadColor, townColor, townKeeps, townKinds } from "./town";
-import { MILLFORD } from "./millford";
+import { FLATS, HOUSES, PATHS, TOWN_R, levelTown, roadColor, townColor, townKeeps, townKinds } from "./town";
+import { HOUSES as MILL_HOUSES, MILLFORD } from "./millford";
 import { CASTLE } from "./castle";
-import { SALTMOUTH_SITE } from "./saltmouth";
+import { HOUSES as PORT_HOUSES, SALTMOUTH_SITE } from "./saltmouth";
+import { within, type Built } from "./plan";
+import { TOWN, TOWN2, TOWN3 } from "./terms";
 
 export type H = (x: number, z: number) => number;
 export type Site = {
@@ -49,5 +51,10 @@ let kinds: Kind[] | null = null;
 export const siteKinds = (h: H) => (kinds ??= SITES.flatMap((s) => s.kinds(h)));
 /** in a town, or near enough to one that nothing wild comes */
 export const inTown = (x: number, z: number, m = 25) => SITES.some((s) => inR(x, z, s.bounds, m));
+/** in front of each town's inn, facing the street: where you come round when your health runs out (a castle is no town) */
+export const INNS = ([[TOWN, HOUSES], [TOWN2, MILL_HOUSES], [TOWN3, PORT_HOUSES]] as [string, readonly Built[]][]).map(([town, l]) => {
+  const o = l.find((h) => h.room === "inn")!, [x, z] = within(o, 0, o.hz + 1.9);
+  return { town, x, z, yaw: o.yaw + Math.PI };
+});
 /** on a town's streets */
 export const inStreets = (x: number, z: number) => SITES.some((s) => inR(x, z, s.streets));

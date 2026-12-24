@@ -11,6 +11,7 @@
  * Exit code 1 when a check fails.
  */
 import { Breath } from "../game/breath";
+import { Vitals, WHOLE } from "../game/survival";
 import { TITLE } from "./setting"; // (first, as on the page)
 import { Wildlife } from "./wildlife";
 import { MILLFORD, REALM, SALTMOUTH } from "./terms";
@@ -59,7 +60,7 @@ import { feastErrands } from "../game/errands";
 import { heightAt, makeLand, trunkAt, WILD } from "./land";
 import { loadRealm } from "./realm";
 import { townLayout } from "./town";
-import { inTown } from "./towns";
+import { INNS, inTown } from "./towns";
 import { KEEP, LAKE, MILL, QUESTS } from "./quests";
 
 const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES];
@@ -240,6 +241,18 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   run(0.1, { speed: 8, press: true }); run(1, { speed: 8, push: false }); if (b.on) problems.push("a horse gallops on with the stick let go");
 }
 
+// ── thirst, sleep and health: a day out needs a drink and ends tired; an empty bar hurts but leaves time; all met, you mend ──
+{
+  const go = (v: Vitals, secs: number, o: { food?: number; whole?: number; run?: boolean; asleep?: boolean }) => { let h = o.whole ?? WHOLE, t = 0; for (; t < secs && h > 0; t += 0.5) h += v.step(0.5, { hours: o.asleep ? 0 : 0.5 / 75, food: o.food ?? 80, whole: h, bitten: false, run: !!o.run, hot: false }).hearts; return { h, t }; };
+  const day = new Vitals(); day.sleep = 100; go(day, 17.5 * 75 / 2, {}); if (day.water < 5 || day.water > 40) problems.push(`half a day leaves ${Math.round(day.water)}% water`);
+  day.fill(); go(day, 17.5 * 75 / 2, {}); if (day.sleep < 15 || day.sleep > 40) problems.push(`a day awake leaves ${Math.round(day.sleep)}% sleep`);
+  const dry = new Vitals(); dry.water = 0; const end = go(dry, 3600, { asleep: true }); if (end.h > 0 || end.t < 180 || end.t > 420) problems.push(`thirst kills in ${end.t} s`);
+  const well = new Vitals(); if (go(well, 200, { whole: 0.5 }).h < WHOLE - 0.01) problems.push("health doesn't mend in 200 s with every need met");
+  const low = new Vitals(); if (go(low, 100, { whole: 1, food: 10 }).h > 1) problems.push("health mends on an empty stomach");
+  console.log(`thirst: a full bar lasts ${Math.round(100 / (100 - go2()))} min; empty, it kills in ${Math.round(end.t)} s`);
+  function go2() { const v = new Vitals(); go(v, 60, {}); return v.water; }
+}
+
 // ── creeping up on a deer: walking scares it, creeping all the way is heard, pausing gets you close, and from behind closer ──
 {
   const flat = { heightAt: () => 5, steep: () => 0, wood: () => 0, town: () => false, trunk: () => null };
@@ -264,6 +277,8 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
 // ── quests, on the land as it is ──
 async function quests() {
   await loadRealm(); makeLand();
+  if (INNS.length !== 3) problems.push(`${INNS.length} towns have an inn, not 3`);
+  for (const o of INNS) if (heightAt(o.x, o.z) < 0.5 || !inTown(o.x, o.z)) problems.push(`you come round in the wrong place at ${o.town}`);
   const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams)].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
   const somebody = (q: Quest, who: string) => { if (!folk.some((f) => f.named?.(who))) problems.push(`${q.name}: there is no ${who}`); };
   const lies = (q: Quest, p: { x: number; z: number }, beasts: boolean) => {

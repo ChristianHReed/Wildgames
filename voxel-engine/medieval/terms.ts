@@ -102,7 +102,7 @@ keep(DEEDS, (d) => !noDocks.has(d.id));
 for (const d of DEEDS) if (d.isle) d.isle = REALM;
 const deed = (id: string) => DEEDS.find((d) => d.id === id)!;
 Object.assign(deed("farmhouse"), { name: "Tall house", blurb: "A second storey under the thatch, with a stair and your bed upstairs" });
-deed("bedroll").blurb = "Sleep under the stars after dark, or on your boat's deck at any hour";
+deed("bedroll").blurb = "Sleep soundly under the stars after dark, or on your boat's deck at any hour";
 deed("barn").blurb = "A timber barn and a trough behind your house: animals that eat well give twice as much, and sheep have lambs";
 /** what the farm wagon costs, at the stables or from the upgrades */
 export const WAGON = 320;
@@ -233,7 +233,7 @@ say("cottage", ["A bigger house: a second room, and a pergola to sit under"]);
 say("farmhouse", ["Two storeys under the thatch, with a stair up to your bed", "More room on the walls and floors for what you find and win"]);
 say("pots", ["Three creels to set in the lake or the river", "Come back for crayfish, now and then an eel"]);
 say("jars", ["Make potted fish, relish and pickled onions", "They keep for good and sell best"]);
-say("bedroll", ["Sleep under the stars after dark, away from home", "Or on the deck of your boat, at any hour, while she sails on", "Wake rested, and hungry slower all day"]);
+say("bedroll", ["Sleep soundly under the stars after dark: without one, a night on the ground is only half a rest", "Or on the deck of your boat, at any hour, while she sails on", "Wake rested, and hungry slower all day"]);
 CHAPTERS[0]!.blurb = "What everyone needs: tools, warm clothes and a better rod";
 RANKS.fisher.names = ["New to the water", "Angler", "Lake hand", "Boatman", "Master fisher", "Old man of the lake"];
 RANKS.fisher.how = "Grows with every fish you land and every creel you haul"; CHAPTERS.find((ch) => ch.id === "fisher")!.blurb = RANKS.fisher.how;

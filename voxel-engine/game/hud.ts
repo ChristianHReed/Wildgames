@@ -18,6 +18,13 @@ body.g-on{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)
 #g-hunger i{display:block;width:clamp(56px,16vw,96px);height:8px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}
 #g-hunger b{display:block;height:100%;background:linear-gradient(90deg,#f3a64a,#f7d782);border-radius:4px;transition:width .4s}
 #g-hunger.low b{background:#e5533b}#g-hunger.low{animation:gpulse 1.2s infinite;border-color:#ff8a6a}
+/* (The Realm: health, food, water and sleep, two by two; tap them for what helps) */
+#g-vit{display:none!important}body.g-vit #g-vit{display:grid!important;grid-template-columns:auto auto;gap:3px 7px!important;padding:0 9px!important;align-content:center;pointer-events:auto;cursor:pointer;touch-action:manipulation}body.g-vit #g-hunger{display:none!important}
+#g-vit span{display:flex;align-items:center;gap:3px;font-size:12px;line-height:14px}
+#g-vit i{display:block;width:clamp(27px,7vw,52px);height:7px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}
+#g-vit b{display:block;height:100%;border-radius:4px;transition:width .4s}
+#g-vit .low i{box-shadow:0 0 0 1.5px #ff8a6a}#g-vit .low b{background:#e5533b!important}#g-vit .low{animation:gpulse 1.2s infinite}
+#g-woe{position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;transition:opacity 1s;box-shadow:inset 0 0 90px 24px #8e1a14}#g-woe.on{opacity:.75}
 #g-coins{color:#ffe9a8!important}
 #g-coins.pop{animation:gcoin .5s}@keyframes gcoin{40%{transform:scale(1.18)}}
 @keyframes gpulse{50%{transform:scale(1.06)}}
@@ -294,7 +301,7 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride:not(.g-reins) #ju
 #g-aim i{position:absolute;inset:0;border:2.5px solid #fff;border-radius:50%;box-sizing:border-box;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 #g-aim b{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.45)}
 #g-aim.full i{border-width:4px}#g-aim.hot i{border-color:#ffb43a}#g-aim.hot b{background:#ffb43a}
-@media(prefers-reduced-motion:reduce){#g-hunger.low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch,#g-rank{transition:none}}
+@media(prefers-reduced-motion:reduce){#g-hunger.low,#g-vit .low,#g-coins.pop,#g-tug.on{animation:none}.g-btn,#g-say,#g-catch,#g-rank{transition:none}}
 `;
 
 /** what the upgrade path panel shows (game/progress.ts works it out) */
@@ -349,8 +356,12 @@ export class Hud {
     document.body.classList.add("g-on");
     mk("g-tug");
     const top = mk("g-top");
-    top.append(mk("g-hunger", "div", "🍽 <i><b style='width:100%'></b></i>"), mk("g-breath", "div", "🐎 <i><b style='width:100%'></b></i>"), mk("g-coins", "div", "🪙 0"));
-    for (const id of ["g-hunger", "g-breath", "g-coins"]) this.el[id]!.classList.add("g-glass");
+    top.append(mk("g-hunger", "div", "🍽 <i><b style='width:100%'></b></i>"), mk("g-vit"), mk("g-breath", "div", "🐎 <i><b style='width:100%'></b></i>"), mk("g-coins", "div", "🪙 0"));
+    for (const id of ["g-hunger", "g-vit", "g-breath", "g-coins"]) this.el[id]!.classList.add("g-glass");
+    document.body.classList.toggle("g-vit", setting.survival); mk("g-woe");
+    const vit = this.el["g-vit"]!; vit.setAttribute("role", "button"); vit.setAttribute("aria-label", "Health, food, water and sleep");
+    vit.innerHTML = [["❤️", "#e8574d"], ["🍽", "#f3a64a"], ["💧", "#58b4ea"], ["😴", "#b79bf0"]].map(([icon, c]) => `<span>${icon}<i><b style="background:${c}"></b></i></span>`).join("");
+    vit.addEventListener("pointerdown", (e) => e.stopPropagation()); vit.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onVitals(); });
     const coins = this.el["g-coins"]!; coins.setAttribute("role", "button"); coins.setAttribute("aria-label", "Upgrades");
     coins.addEventListener("pointerdown", (e) => e.stopPropagation());
     coins.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onCoins(); });
@@ -610,6 +621,17 @@ export class Hud {
   hunger(v: number) {
     const h = this.el["g-hunger"]!; (h.querySelector("b") as HTMLElement).style.width = `${Math.max(0, Math.min(100, v))}%`;
     h.classList.toggle("low", v < 25);
+  }
+  /** the bars were tapped */
+  onVitals: () => void = () => {};
+  private vit: number[] = [];
+  /** health, food, water and sleep (0..100), and under what each is low */
+  vitals(v: readonly number[], low: number) {
+    v.forEach((x, i) => {
+      const n = Math.max(0, Math.min(100, Math.ceil(x))); if (n === this.vit[i]) return; this.vit[i] = n;
+      const s = this.el["g-vit"]!.children[i] as HTMLElement; (s.querySelector("b") as HTMLElement).style.width = `${n}%`; s.classList.toggle("low", n < low);
+      if (!i) this.el["g-woe"]!.classList.toggle("on", n < 34);
+    });
   }
   /** how hurt you are: hearts under the bars while any is lost (null: whole again) */
   hearts(left: number | null, of = 3) {
