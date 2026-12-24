@@ -134,7 +134,9 @@ export type Stuff = { c: number[]; a: number[]; b: number[]; n: number[]; h: num
 export type Shell = { base: Float32Array; look: Float32Array;
   /** cut from the surface when first asked for (the first hit): most things are never hurt, and theirs would take many
    * times the memory of the surface itself */
-  readonly pieces: Piece[]; smin: number; lo: number[]; hi: number[]; vol?: Stuff[]; hidden?: boolean; sol?: Sol };
+  readonly pieces: Piece[]; smin: number; lo: number[]; hi: number[]; vol?: Stuff[];
+  /** the same surface in far fewer triangles, for a renderer to draw it from a distance */
+  coarse?: Float32Array; hidden?: boolean; sol?: Sol };
 
 /**
  * A shell from a triangle list in voxelize's format (6 floats a vertex: x, y, z, r, g, b, in the thing's own
@@ -188,9 +190,9 @@ function solidOf(shell: Shell): Sol {
   if (shell.vol) return (shell.sol = builtOf(shell, shell.vol));
   const b = shell.base, sm = shell.smin, { lo, hi } = shell;
   // up to three tiny cubes across a smallest piece, so cut faces follow thin trunks and stalks closely; bigger
-  // things use two or one, to keep the grid under 2.5M cubes (5 MB)
+  // things use two or one, to keep the grid under 2.5M cubes (5 MB), or half that for a tree, met in passing by the dozen
   const vol = ((hi[0]! - lo[0]! + 2 * sm) * (hi[1]! - lo[1]! + 2 * sm) * (hi[2]! - lo[2]! + 2 * sm)) / sm ** 3;
-  const sub = vol * 27 <= 2.5e6 ? 3 : vol * 8 <= 2.5e6 ? 2 : 1, g = sm / sub;
+  const most = shell.coarse ? 1.2e6 : 2.5e6, sub = vol * 27 <= most ? 3 : vol * 8 <= most ? 2 : 1, g = sm / sub;
   const ox = Math.floor(lo[0]! / sm) * sm - sm, oy = Math.floor(lo[1]! / sm) * sm - sm, oz = Math.floor(lo[2]! / sm) * sm - sm;
   const nx = Math.ceil((hi[0]! - ox) / g) + 3, ny = Math.ceil((hi[1]! - oy) / g) + 3, nz = Math.ceil((hi[2]! - oz) / g) + 3, total = nx * ny * nz;
   const skin = new Uint8Array(total), col = new Uint8Array(total), pal: number[] = [0, 0, 0], ix = new Map<number, number>();
@@ -216,46 +218,60 @@ function solidOf(shell: Shell): Sol {
     }
   }
   // what the open air reaches is outside; the skin and the hollow it closes in are the stuff of the thing
-  const air = new Uint8Array(total);
+  // (the grid's outermost layer is always open, so it is marked first and the flood never has to look for the edge)
+  const air = new Uint8Array(total), row = nx * nz;
+  air.fill(1, 0, row); air.fill(1, total - row);
+  for (let y = 1; y < ny - 1; y++) {
+    const o = y * row;
+    air.fill(1, o, o + nx); air.fill(1, o + row - nx, o + row);
+    for (let z = 1; z < nz - 1; z++) air[o + z * nx] = air[o + z * nx + nx - 1] = 1;
+  }
   let st = new Int32Array(1 << 16), sp = 0;
-  const push = (x: number, y: number, z: number) => {
-    const q = (y * nz + z) * nx + x;
+  const push = (q: number) => {
     if (skin[q] || air[q]) return;
     air[q] = 1;
     if (sp === st.length) { const bigger = new Int32Array(st.length * 2); bigger.set(st); st = bigger; }
     st[sp++] = q;
   };
-  for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) { push(0, y, z); push(nx - 1, y, z); }
-  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { push(x, y, 0); push(x, y, nz - 1); }
-  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { push(x, 0, z); push(x, ny - 1, z); }
+  for (let y = 1; y < ny - 1; y++) for (let z = 1; z < nz - 1; z++) { const o = y * row + z * nx; push(o + 1); push(o + nx - 2); }
+  for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) { const o = y * row + x; push(o + nx); push(o + row - 2 * nx); }
+  for (let z = 1; z < nz - 1; z++) for (let x = 1; x < nx - 1; x++) { const o = z * nx + x; push(o + row); push(o + total - 2 * row); }
   while (sp) {
-    const q = st[--sp]!, x = q % nx, z = ((q / nx) | 0) % nz, y = (q / (nx * nz)) | 0;
-    if (x > 0) push(x - 1, y, z); if (x < nx - 1) push(x + 1, y, z);
-    if (z > 0) push(x, y, z - 1); if (z < nz - 1) push(x, y, z + 1);
-    if (y > 0) push(x, y - 1, z); if (y < ny - 1) push(x, y + 1, z);
+    // a whole row at a time: along x both ways, then the four rows beside it
+    const q = st[--sp]!;
+    let l = q, r = q;
+    while (!skin[l - 1] && !air[l - 1]) air[--l] = 1;
+    while (!skin[r + 1] && !air[r + 1]) air[++r] = 1;
+    for (const d of [-nx, nx, -row, row]) for (let i = l + d, e = r + d, open = false; i <= e; i++) {
+      if (skin[i] || air[i]) { open = false; continue; }
+      if (!open) { push(i); open = true; }
+    }
   }
   const solid = new Uint8Array(total), darker = new Map<number, number>();
-  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
-    const q = (j * nz + k) * nx + i;
-    if (air[q]) continue;
-    solid[q] = 1;
-    if (skin[q]) continue;
-    // inside: the colour of the nearest skin above it (else below), a little darker
-    let src = -1;
-    for (let y = j + 1; y < ny && src < 0; y++) if (skin[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
-    for (let y = j - 1; y >= 0 && src < 0; y--) if (skin[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
-    if (src < 0) continue;
-    const c = col[src]!;
+  const dim = (c: number) => {
     let d = darker.get(c);
     if (d === undefined) { d = colour(Math.round(pal[c * 3]! * 0.78), Math.round(pal[c * 3 + 1]! * 0.78), Math.round(pal[c * 3 + 2]! * 0.78)); darker.set(c, d); }
-    col[q] = d;
+    return d;
+  };
+  // inside: the colour of the nearest skin above it (else below), a little darker. Layer by layer from the top down,
+  // each column remembering the last skin it passed; then up again for what has none above
+  const last = new Int16Array(row).fill(-1); let bare = false;
+  for (let j = ny - 1; j >= 0; j--) for (let c = 0, q = j * row; c < row; c++, q++) {
+    if (air[q]) continue;
+    solid[q] = 1;
+    if (skin[q]) last[c] = col[q]!; else if (last[c]! >= 0) col[q] = dim(last[c]!); else bare = true;
+  }
+  if (bare) {
+    const over = new Uint8Array(row); last.fill(-1);
+    for (let j = ny - 1; j >= 0; j--) for (let c = 0, q = j * row; c < row; c++, q++) if (skin[q]) over[c] = 1; else if (solid[q] && !over[c]) solid[q] = 2;
+    for (let q = 0, c = 0; q < total; q++, c = c + 1 === row ? 0 : c + 1) if (skin[q]) last[c] = col[q]!; else if (solid[q] === 2) { solid[q] = 1; if (last[c]! >= 0) col[q] = dim(last[c]!); }
   }
   const cnx = Math.ceil(nx / sub), cny = Math.ceil(ny / sub), cnz = Math.ceil(nz / sub), cs = new Uint8Array(cnx * cny * cnz);
   let minj = cny;
-  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (solid[(j * nz + k) * nx + i]) {
-    const cj = Math.floor(j / sub);
-    cs[(cj * cnz + Math.floor(k / sub)) * cnx + Math.floor(i / sub)] = 1;
-    minj = Math.min(minj, cj);
+  for (let j = 0, q = 0; j < ny; j++) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++, q++) if (solid[q]) {
+    const cj = (j / sub) | 0;
+    cs[(cj * cnz + ((k / sub) | 0)) * cnx + ((i / sub) | 0)] = 1;
+    if (cj < minj) minj = cj;
   }
   const at = (i: number, j: number, k: number) => {
     if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return 0;
@@ -531,6 +547,13 @@ export class Breakable {
     return any;
   }
 
+  /** was there ever any of the thing in the smallest cube around a point (own space), or in one beside it? Much quicker than `stuffNear` */
+  nearBy(x: number, y: number, z: number) {
+    const { cs, cnx, cny, cnz, cx0, cy0, cz0 } = solidOf(this.shell), sm = this.shell.smin, i = Math.floor(x / sm) - cx0, j = Math.floor(y / sm) - cy0, k = Math.floor(z / sm) - cz0;
+    for (let b = Math.max(0, j - 1); b <= Math.min(cny - 1, j + 1); b++) for (let c = Math.max(0, k - 1); c <= Math.min(cnz - 1, k + 1); c++) for (let a = Math.max(0, i - 1); a <= Math.min(cnx - 1, i + 1); a++) if (cs[(b * cnz + c) * cnx + a]) return true;
+    return false;
+  }
+
   /** is the smallest cube around a point (own space) still there? */
   holds(x: number, y: number, z: number) {
     const sm = this.shell.smin;
@@ -734,6 +757,13 @@ export class Chunks {
     this.tris += t.length / V / 3;
     this.bits.push({ x: mx, y: my, z: mz, t: f, r: L / 2, vx: 0, vy: 0, vz: 0, ay: way, ax: Math.max(lean, 0.04), az: 0, wy: 0, wx: rnd(0.4, 1.2) * push, wz: 0,
       age: 0, life, still: false, gen: 3, stick: L / 2 });
+  }
+
+  /** toss a ready-made piece (triangles round its own middle) from `p` at speed `v`, turning at up to `spin`: it bounces and lies, and never splits */
+  toss(t: Float32Array, p: readonly number[], v: readonly number[], spin: number, life: number, src?: string, amt?: number) {
+    let r = 0; for (let i = 0; i < t.length; i += V) r = Math.max(r, Math.abs(t[i + 1]!), Math.min(0.3, Math.abs(t[i]!)));
+    this.makeRoom(t.length / V / 3); this.tris += t.length / V / 3;
+    this.bits.push({ x: p[0]!, y: p[1]!, z: p[2]!, vx: v[0]!, vy: v[1]!, vz: v[2]!, t, r, ay: rnd(0, 6.3), ax: 0, az: 0, wy: rnd(-spin, spin), wx: rnd(-spin, spin) * 0.3, wz: rnd(-spin, spin) * 0.3, age: 0, life, still: false, gen: 3, src, amt });
   }
 
   /** a toppling stalk, one step: see topple */

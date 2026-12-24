@@ -635,7 +635,7 @@ export function start(S0: Scene) {
   };
   const setMesh = (d: Draw, mesh: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, d.vb); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); d.count = mesh.length / 7; };
   let draws = new Map<Chunk, Draw>();
-  const debrisDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []), trailDraw = makeDraw(new Float32Array(0), []);
+  const debrisDraw = makeDraw(new Float32Array(0), []), timberDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []), trailDraw = makeDraw(new Float32Array(0), []);
   const gameGhost = makeDraw(new Float32Array(0), []); let gameGhostV = -1;
   const flyDraw = makeDraw(new Float32Array(0), []), toolDraw = makeDraw(new Float32Array(0), []), arrowDraw = makeDraw(new Float32Array(0), []);
   let shadowDirty = true;
@@ -664,6 +664,7 @@ export function start(S0: Scene) {
     setMesh(d, sp.f); d.vox = m.vox; d.lv = L; d.hidden = false;
     if (sp.g) { d.g ??= makeDraw(new Float32Array(0), []); setMesh(d.g, sp.g); } else if (d.g?.count) setMesh(d.g, new Float32Array(0));
   };
+  const bodies = () => [player, ...coop.others()];
   let lodMoved = false, lodMs = 0;
   /** let go of a mesh's buffers */
   const free = (d: Draw) => { gl.deleteBuffer(d.vb); gl.deleteVertexArray(d.vao); for (const x of [d.q, d.qq]) if (x) gl.deleteQuery(x); if (d.g) free(d.g); };
@@ -1057,7 +1058,7 @@ export function start(S0: Scene) {
       gl.useProgram(shadow); gl.uniformMatrix4fv(loc(shadow, "uLight"), false, lightM);
       // only the chunks inside the map's 104 m box (the rest of the world casts nothing onto it)
       for (const d of draws.values()) if (d.count && inView(lightM, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
-      for (const d of [doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      for (const d of [doorDraw, timberDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true);
       shadowDirty = false; coverDirty = true;
     }
@@ -1071,7 +1072,7 @@ export function start(S0: Scene) {
         gl.colorMask(false, false, false, false);
         gl.useProgram(coverProg); gl.uniformMatrix4fv(loc(coverProg, "uLight"), false, coverM);
         for (const d of draws.values()) if (d.count && inView(coverM, d.box)) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
-        for (const d of [doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+        for (const d of [doorDraw, timberDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
         gameLayers(false, true);
         gl.colorMask(true, true, true, true);
       }
@@ -1164,7 +1165,7 @@ export function start(S0: Scene) {
     const them = coop.split ? coop.helpers.filter((o) => o !== hp || o.camD > 0.55).map(helperDraw) : [];
     if (online.active) for (const r of online.here()) them.push(remoteDraw(r));
     if (isP1) p1VP = vp;
-    for (const d of [seaFloorDraw, debrisDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+    for (const d of [seaFloorDraw, debrisDraw, timberDraw, flyDraw, arrowDraw, doorDraw, ...bikeDraws]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     gl.uniform1f(U("uSnowKind"), 1); // (people: snow never lies on them)
     for (const d of [...me, ...them]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
     if (me.length && blobDraw.count) { // the character's soft shadow on the ground (it is not in the sun's shadow map)
@@ -1353,7 +1354,7 @@ export function start(S0: Scene) {
     if (s.kind === "axe") {
       const hit = s.ray ? world.raycast(s.ray.e, d, 3.2) : aimHit(s.ndc, 3.2);
       const r = hit && world.chop(hit, d);
-      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : 12); online.edited({ k: "chop", e: [...(s.ray?.e ?? aimFrom())], d, r: s.ray ? 3.2 : 3.2 + aimExtra() }); }
+      if (r) { sync(); navigator.vibrate?.(r === "felled" ? 40 : r === "log" ? 25 : 12); online.edited({ k: "chop", e: [...(s.ray?.e ?? aimFrom())], d, r: s.ray ? 3.2 : 3.2 + aimExtra() }); }
     } else if (s.kind === "sword") {
       // the blade's sheet holds the aim and the camera's right: a level cut toward where you tapped
       const rl = Math.hypot(d[0]!, d[2]!) || 1, rx = -d[2]! / rl, rz = d[0]! / rl;
@@ -1627,10 +1628,11 @@ export function start(S0: Scene) {
     let want = bl;
     for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const e = [0, 1, 2].map((k) => bd[k]! * bl + (sx[k]! * a + sy[k]! * b) * 0.25), el = Math.hypot(e[0]!, e[1]!, e[2]!), ed = e.map((v) => v / el);
-      const hit = world.raycast(t, ed, el), own = game?.rayHit?.(t, ed, el) ?? null;
+      const hit = world.raycast(t, ed, el, player.brush), own = game?.rayHit?.(t, ed, el) ?? null;
       if (hit) want = Math.min(want, (hit.t! / el) * bl - 0.15); // (as far along the middle ray as this one got)
       if (own !== null) want = Math.min(want, (own / el) * bl - 0.15);
     }
+    if (player.brush) want = Math.min(want, 2.2); // (among leaves: close behind, or they hide you)
     want = Math.max(0.1, want);
     const cd = Math.hypot(...[0, 1, 2].map((k) => camEye[k]! - t[k]!));
     const dist = want < cd ? want : cd + (want - cd) * Math.min(1, dt * 4); // pull in at once, ease back out
@@ -1706,13 +1708,16 @@ export function start(S0: Scene) {
     if (world.debris.bits.length) { world.debris.step(dt); setMesh(debrisDraw, world.debris.mesh().floats); }
     else if (debrisDraw.count) setMesh(debrisDraw, new Float32Array(0));
     if (arrows.list.length) { arrows.step(world, dt, game?.bow?.struck, game?.bow?.mark); if (arrows.dirty) setMesh(arrowDraw, arrows.mesh()); }
+    // trees going over, and those that lie felled (timber.ts): their shadow follows a few times a second
+    world.bodies = bodies; world.timber.step(dt);
+    if (world.timber.changed) { setMesh(timberDraw, world.timber.mesh()); if (world.timber.list.some((d) => !d.still)) lodMoved = true; else shadowDirty = true; }
     // cut pieces lying near you fly to you and are counted; the free hand reaches to catch them
     const got = world.gather(player.x, player.y, player.z, dt);
     reach = Math.max(0, reach - dt * 2.5);
     if (Object.keys(got).length) { for (const [k, n] of Object.entries(got)) inventory[k] = (inventory[k] ?? 0) + n; reach = Math.max(reach, 0.6); showInventory(); game?.gathered?.(got); }
     if (world.flying.bits.length) {
       world.flying.step(dt);
-      const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = 41;
+      const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = f[i]! >= 60 ? 61 : 41; // (a leaf keeps its mark, for the seasons)
       setMesh(flyDraw, f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;

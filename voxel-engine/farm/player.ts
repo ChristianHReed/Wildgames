@@ -9,6 +9,8 @@ export type Input = { fwd: number; right: number; jump: boolean; run: boolean };
 /** crouched: how tall the body is, and how much lower the eye */
 const LOW = 1.25, DUCK = 0.48;
 const R = 0.3, H = 1.7, EYE = 1.6, STEP = 0.36, GRAV = 22, JUMP = 7.2, WALK = 4.2, RUN = 7.5;
+/** how much of your speed is left pushing through a tree's leaves */
+const BRUSH = 0.5;
 /** swimming: the body floats this far under the water line (the eye just above it), slower than walking */
 const FLOAT = 1.32, SWIM = 2.2, SWIM_FAST = 3.4;
 /** how fast the body gathers and loses speed (m/s²): on the ground, in the air (less say in where you go), swimming */
@@ -162,6 +164,8 @@ export class Player {
     if (Math.abs(gz) < Math.abs(V[1]) * 0.5) V[1] = gz;
   }
 
+  /** in among a tree's leaves: slower going (and the camera looks through them) */
+  brush = false;
   /** `vel` (m/s, level) moves the body instead of the input: riding a bike */
   update(dt: number, inp: Input, vel?: readonly [number, number]) {
     dt = Math.min(dt, 1 / 20);
@@ -170,7 +174,8 @@ export class Player {
     const sea = this.w.scene.sea, float = this.w.scene.waterY - FLOAT;
     this.swimming = !vel && !!sea && this.w.scene.heightAt(this.x, this.z) < float - 0.02 && this.y <= float + 0.08
       && ((!this.onExtra && this.y < float - 0.04) || !this.feet(this.x, this.y - 0.02, this.z)); // (walked in down a gentle slope: the feet are still on the bed, but the head is going under)
-    const len = Math.hypot(inp.fwd, inp.right), sp = (this.swimming ? (inp.run ? SWIM_FAST : SWIM) : inp.run ? RUN : WALK) / Math.max(1, len);
+    this.brush = !vel && !this.swimming && [0.5, 1, 1.5].some((h) => this.w.leafy(this.x, this.y + h, this.z));
+    const len = Math.hypot(inp.fwd, inp.right), sp = (this.swimming ? (inp.run ? SWIM_FAST : SWIM) : inp.run ? RUN : WALK) * (this.brush ? BRUSH : 1) / Math.max(1, len);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     const V = this.vel;
     if (vel) { V[0] = vel[0]; V[1] = vel[1]; }

@@ -155,6 +155,8 @@ export declare class Breakable {
      * 1 some that is still there, 2 only stuff that has been cut away.
      */
     stuffNear(x: number, y: number, z: number, r: number): 0 | 1 | 2;
+    /** was there ever any of the thing in the smallest cube around a point (own space), or in one beside it? Much quicker than `stuffNear` */
+    nearBy(x: number, y: number, z: number): boolean;
     /** is the smallest cube around a point (own space) still there? */
     holds(x: number, y: number, z: number): boolean;
     /** the surface to draw, in its own space: the smooth triangles while whole, else the pieces plus the caps */
@@ -227,6 +229,8 @@ export declare class Chunks {
      * It stays lying for `life` seconds.
      */
     topple(t: Float32Array, bottom: number[], top: number[], life?: number, push?: number): void;
+    /** toss a ready-made piece (triangles round its own middle) from `p` at speed `v`, turning at up to `spin`: it bounces and lies, and never splits */
+    toss(t: Float32Array, p: readonly number[], v: readonly number[], spin: number, life: number, src?: string, amt?: number): void;
     /** a toppling stalk, one step: see topple */
     private stepStick;
     /** the lowest point of a bit as it is turned now (sampled, for big lumps) */

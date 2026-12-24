@@ -1540,6 +1540,12 @@ var Breakable = class {
     }
     return any;
   }
+  /** was there ever any of the thing in the smallest cube around a point (own space), or in one beside it? Much quicker than `stuffNear` */
+  nearBy(x, y, z) {
+    const { cs, cnx, cny, cnz, cx0, cy0, cz0 } = solidOf(this.shell), sm = this.shell.smin, i = Math.floor(x / sm) - cx0, j = Math.floor(y / sm) - cy0, k = Math.floor(z / sm) - cz0;
+    for (let b = Math.max(0, j - 1); b <= Math.min(cny - 1, j + 1); b++) for (let c = Math.max(0, k - 1); c <= Math.min(cnz - 1, k + 1); c++) for (let a = Math.max(0, i - 1); a <= Math.min(cnx - 1, i + 1); a++) if (cs[(b * cnz + c) * cnx + a]) return true;
+    return false;
+  }
   /** is the smallest cube around a point (own space) still there? */
   holds(x, y, z) {
     const sm = this.shell.smin;
@@ -1823,6 +1829,14 @@ var Chunks = class {
       gen: 3,
       stick: L / 2
     });
+  }
+  /** toss a ready-made piece (triangles round its own middle) from `p` at speed `v`, turning at up to `spin`: it bounces and lies, and never splits */
+  toss(t, p, v, spin, life, src, amt) {
+    let r = 0;
+    for (let i = 0; i < t.length; i += V) r = Math.max(r, Math.abs(t[i + 1]), Math.min(0.3, Math.abs(t[i])));
+    this.makeRoom(t.length / V / 3);
+    this.tris += t.length / V / 3;
+    this.bits.push({ x: p[0], y: p[1], z: p[2], vx: v[0], vy: v[1], vz: v[2], t, r, ay: rnd2(0, 6.3), ax: 0, az: 0, wy: rnd2(-spin, spin), wx: rnd2(-spin, spin) * 0.3, wz: rnd2(-spin, spin) * 0.3, age: 0, life, still: false, gen: 3, src, amt });
   }
   /** a toppling stalk, one step: see topple */
   stepStick(b, dt, ground) {

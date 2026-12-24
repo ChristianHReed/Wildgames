@@ -1071,9 +1071,13 @@ class CozyGame implements Game {
   private stumps: { id: string; t: number }[] = [];
   private fellStep(dt: number) {
     const w = this.h.world, G = this.layout.grounds;
+    w.timber.heard ??= (what, x, z, tall) => {
+      const d = Math.hypot(x - this.who.x, z - this.who.z), vol = Math.min(1, 0.5 + tall / 24) / (1 + d / 12);
+      if (what === "cut") sfx("knock", { vol }); else sfx(what === "creak" ? "timber" : "treefall", { vol }); if (what === "crash" && d < 16) buzz([30, 40, 20]);
+    };
     if (w.felled.length) {
       const l = w.felled.splice(0);
-      if (!G && setting.pack) { sfx("dig"); this.tour.event("fell"); this.hud.say("🪓 Timber! Walk up to the wood to gather it", 2); }
+      if (!G && setting.pack) { if (!this.scene.topples) sfx("dig"); this.tour.event("fell"); this.hud.say(l.some((t) => w.toppled.has(t)) ? "🪓 Timber! Chop the fallen trunk into logs" : "🪓 Timber! Walk up to the wood to gather it", 2.4); }
       if (G && this.property) for (const t of l) { const s = w.standing.find((o) => o.things.includes(t)); if (s) { this.stumps.push({ id: wildName(s.kind, s.from), t: 2.5 }); sfx("dig"); this.tour.event("fell"); } }
     }
     if (!this.stumps.length || !G) return;
@@ -1114,18 +1118,22 @@ class CozyGame implements Game {
     }
     return null;
   }
-  /** in a land whose woods are not yours to rearrange: the way the axe must swing to bite the standing tree in front of you (null: none in reach) */
+  /** in a land whose woods are not yours to rearrange: the way the axe must swing to bite the standing tree in front of you, or a trunk that lies felled there (null: none in reach) */
   private wildTree(): number[] | null {
     const w = this.h.world, p = this.who, a = this.ahead(1.1), e = p.eye; let best: (typeof w.things)[number] | null = null, bd = 1.3;
     for (const t of w.things) {
       const d = Math.hypot(t.at.x - a.x, t.at.z - a.z); if (d >= bd || t.gone || Math.abs(t.at.y - p.footY) > 1.5 || cutsOf(t.kind) !== "tree" || w.stumps.has(t)) continue;
       bd = d; best = t;
     }
-    if (!best) return null;
+    if (!best) {
+      const near = [...w.timber.logs()].map((q) => ({ q, d: Math.hypot(q.x - a.x, q.z - a.z) })).filter((o) => o.d < 1.6 && Math.abs(o.q.y - p.footY) < 1.8).sort((m, n) => m.d - n.d);
+      for (const { q } of near) { const d = [q.x - e[0]!, q.y - e[1]!, q.z - e[2]!], n = Math.hypot(d[0]!, d[1]!, d[2]!), v = d.map((k) => k / n), hit = w.raycast(e, v, 3.2); if (hit && w.isLog(hit.cell)) return v; }
+      return null;
+    }
     const l = Math.hypot(best.at.x - e[0]!, best.at.z - e[2]!) || 1, sx = -(best.at.z - e[2]!) / l, sz = (best.at.x - e[0]!) / l;
     for (const y of [0.7, 0.9, 0.5, 1.2]) for (const s of [0, -0.15, 0.15, -0.3, 0.3]) {
       const d = [best.at.x + sx * s - e[0]!, best.at.y + y - e[1]!, best.at.z + sz * s - e[2]!], n = Math.hypot(d[0]!, d[1]!, d[2]!), v = d.map((k) => k / n), hit = w.raycast(e, v, 3.2);
-      if (hit && w.thingAt(hit.cell) === best) return v;
+      if (hit && w.isAt(best, hit.cell)) return v;
     }
     return null;
   }
@@ -1985,7 +1993,7 @@ class CozyGame implements Game {
     for (const ta of this.toolActions()) if (out.length < 2 && !out.some((x) => x.id === ta.id)) out.push(ta);
     if (out.length < 2 && this.kit.held === "rod") { this.castTo = f.aim(p.eye, p.dir, 0.35); if (this.castTo) out.push({ id: "cast", icon: "🎣", label: "Cast" }); }
     if (deckCot && out.length < 2) out.push(deckCot);
-    if (setting.pack && !deck && out.length < 2 && this.kit.held !== "axe" && this.kit.has("axe") && p.grounded && !p.swimming && this.wildTree()) out.push({ id: "chop", icon: "🪓", label: "Chop" }); // (it takes the axe out of the pack)
+    if (setting.pack && !deck && out.length < 2 && this.kit.held !== "axe" && this.kit.has("axe") && p.grounded && !p.swimming && !this.h.world.warmNear(p.x, p.z, "tree", 1) && this.wildTree()) out.push({ id: "chop", icon: "🪓", label: "Chop" }); // (it takes the axe out of the pack; the trees in reach are made ready for the blow first, one kind a look)
     for (const a of place) if (out.length < 2 && spare.has(a.id)) out.push(a);
     if (deck && out.length < 2 && deck.depth() > 1.2) out.push({ id: "dive", icon: "🏊", label: "Dive in" });
     // (the bow or the sword in hand and a wolf about: using it stays under the thumb, shouting beside it)

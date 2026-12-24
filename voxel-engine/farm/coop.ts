@@ -219,7 +219,7 @@ export class Coop {
     // the camera: back along the look from over the head, pulled in before a wall (as player 1's, with one ray)
     const t = pl.eye, d = pl.dir, far = 3.6, up = 0.45;
     const back = [-d[0]! * far, -d[1]! * far + up, -d[2]! * far], bl = Math.hypot(back[0]!, back[1]!, back[2]!), bd = back.map((x) => x / bl);
-    const hit = w.raycast(t, bd, bl), own = this.host.game()?.rayHit?.(t, bd, bl) ?? null;
+    const hit = w.raycast(t, bd, bl, pl.brush), own = this.host.game()?.rayHit?.(t, bd, bl) ?? null;
     let want = bl;
     if (hit) want = Math.min(want, hit.t! - 0.15);
     if (own !== null) want = Math.min(want, own - 0.15);

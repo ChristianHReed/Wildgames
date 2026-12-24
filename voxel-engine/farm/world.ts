@@ -9,8 +9,9 @@ import { voxelize, voxelizing, fromCells, carve, faces, encode, decode, Out, Deb
 import { STEPS, farmScene, type Kind, type Part } from "./farm-scene";
 import type { Scene } from "./scene";
 import { Water } from "./water";
-import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Shell } from "../shellcore";
+import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Piece, type Shell } from "../shellcore";
 import { Field } from "./stalks";
+import { Timber } from "./timber";
 import { coarseMesh, sheet, meanArea, stalkLines, SWAYS } from "./lod";
 import { leafTris, SWING_S, type Door, type DoorSpec, type Light, type Seat } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
@@ -59,7 +60,7 @@ export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; vox: Fl
  * One copy of a part, to be voxelized into the world grid: `m` once made (`make`), dropped again once every
  * chunk it reaches (`left` of them still to go) has its cells.
  */
-type Obj = { m: Model | null; /** its cells; with `ms`, working on them for about that long (null: not done yet) */ make: { (): Model; (ms: number): Model | null }; dims: [number, number, number]; left: number; f: number; soft: boolean; smooth: boolean; I0: number; J0: number; K0: number };
+type Obj = { m: Model | null; /** its cells; with `ms`, working on them for about that long (null: not done yet) */ make: { (): Model; (ms: number): Model | null }; dims: [number, number, number]; left: number; f: number; soft: boolean; leaf?: boolean; smooth: boolean; I0: number; J0: number; K0: number };
 /**
  * A smooth thing (the house, trees, crops, fences, truck, bales): drawn from its own triangles, broken like voxels.
  * Its cells are in the world grid as occupancy 3 (solid) or 4 (walk-through), to walk into and aim at, but they
@@ -122,6 +123,32 @@ export class World {
   /** smooth things, and the chunks of them in flight */
   things: Thing[] = [];
   flying = new Chunks((x, z) => heightAt(x, z), SCENE.waterY);
+  /** trees that fell whole, falling or lying (Scene.topples) */
+  timber = new Timber({
+    ground: (x, z) => Math.max(heightAt(x, z), SCENE.waterY - 0.1), flying: this.flying, leaf: (r, g, b) => swayExact.has(exact(r, g, b)),
+    fill: (x, y, z) => {
+      if (this.bodies().some((b) => Math.hypot(b.x - x, b.z - z) < 0.6 && Math.abs(b.y + 0.9 - y) < 1.4)) return null;
+      const [I, J, K] = this.cell(x, y, z), ch = this.chunkAt(I, K); if (!ch || J < ch.J0) return null;
+      if (ch.pending) this.ensure(ch); this.grow(ch, J - ch.J0 + 1);
+      const i = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN); const was = ch.occ[i]!; if (was && was < 4) return null;
+      ch.occ[i] = 3; return { ch, i, was };
+    },
+    changed: (lo, hi) => { const a = this.cell(lo[0]!, lo[1]!, lo[2]!), b = this.cell(hi[0]!, hi[1]!, hi[2]!); this.refreshAO([a[0], Math.max(0, a[1]), a[2], b[0] + 1, b[1] + 1, b[2] + 1]); },
+    inWay: (x, z, x1, z1) => {
+      let n = 0; const dx = x1 - x, dz = z1 - z, l2 = dx * dx + dz * dz;
+      for (const t of this.things) {
+        if (t.gone || t.crop || t.lo[0]! > Math.max(x, x1) + 1 || t.hi[0]! < Math.min(x, x1) - 1 || t.lo[2]! > Math.max(z, z1) + 1 || t.hi[2]! < Math.min(z, z1) - 1 || this.stumps.has(t)) continue;
+        const near = (px: number, pz: number) => { const k = Math.max(0, Math.min(1, ((px - x) * dx + (pz - z) * dz) / l2)); return Math.hypot(px - x - dx * k, pz - z - dz * k); };
+        if (cutsOf(t.kind) === "tree") { if (near(t.at.x, t.at.z) < 0.9) n++; }
+        else if (near((t.lo[0]! + t.hi[0]!) / 2, (t.lo[2]! + t.hi[2]!) / 2) < 0.8 + Math.max(t.hi[0]! - t.lo[0]!, t.hi[2]! - t.lo[2]!) / 2) n += 3; // (a house, a fence)
+      }
+      return n;
+    },
+  });
+  /** who is about, so that nobody is shut inside a trunk that comes to lie on them (the viewer sets it) */
+  bodies: () => readonly { x: number; y: number; z: number }[] = () => [];
+  /** which way a tree cut through goes over */
+  private fallWay: [number, number] | null = null;
   /** the scene it was built from */
   readonly scene = SCENE;
   /** chunks whose mesh changed since the renderer last looked */
@@ -328,7 +355,7 @@ export class World {
     const dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / du) + 1) as [number, number, number];
     if (part.smooth && !part.cellsOnly) {
       let sh = this.shells.get(part);
-      if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); this.shells.set(part, sh); }
+      if (!sh) { sh = shellOf(part.tris, u, part.vol, part.hid); if (part.coarse) sh.coarse = shellOf(part.coarse, u).look; this.shells.set(part, sh); }
       const brk = new Breakable(sh);
       things.push({ brk, at, lo, hi, mesh: null, home: null, kind: name, crop: part.stalks ? part : undefined, tris: sh.look.length / 21,
         bob: /^boat/.test(name) && Math.abs(at.y - S.waterY) < 0.05, ...(gone ? { gone } : {}) });
@@ -347,7 +374,7 @@ export class World {
       if (m) { byPart!.set(key, m); work = null; }
       return m;
     }) as Obj["make"];
-    objs.push({ m: part.smooth || S.stream ? null : make(), make, dims, left: 0, f, soft: !!part.soft, smooth: !!part.smooth, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
+    objs.push({ m: part.smooth || S.stream ? null : make(), make, dims, left: 0, f, soft: !!part.soft, leaf: !!part.foliage, smooth: !!part.smooth, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
   }
 
   /** chunk (ci, ck): its ground columns and the objects that reach into it, merged into boxes (not meshed yet) */
@@ -686,7 +713,9 @@ export class World {
         if (t.mesh || t.field) { const f = this.meshOf(t); return { f, area: (t.area ??= meanArea(f)) }; }
         let lines = t.crop ? cropLines.get(t.crop) : undefined;
         if (t.crop && !lines) { lines = stalkLines(t.crop.tris, t.crop.stalks!); cropLines.set(t.crop, lines); }
-        return { f: t.brk.shell.look, at: t.at, lines, area: (t.area ??= meanArea(Float32Array.from(t.brk.shell.look)) * (t.at.scale ?? 1) ** 2) };
+        // (a tree from ring 2, some 27 m, on)
+        const sh = t.brk.shell; if (L > 1 && sh.coarse) return { f: sh.coarse, at: t.at, area: 1 };
+        return { f: sh.look, at: t.at, lines, area: (t.area ??= meanArea(Float32Array.from(t.brk.shell.look)) * (t.at.scale ?? 1) ** 2) };
       }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, slopes: this.slopes, smooth: this.smooth, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks,
       sheet: paint }, L);
   }
@@ -801,13 +830,13 @@ export class World {
       for (let i = 0; i < tris.length; i += 6) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, tris[i + k]!); hi[k] = Math.max(hi[k]!, tris[i + k]!); }
       const f = Math.max(1, Math.round((part.detail ?? 0) / u)), c0 = lo.map((v, k) => Math.floor((v - W0[k]!) / u + 1e-6));
       const origin = c0.map((c, k) => W0[k]! + c * u) as [number, number, number], dims = [0, 1, 2].map((k) => Math.floor((hi[k]! - origin[k]!) / (f * u)) + 1) as [number, number, number];
-      const r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], fill = part.soft ? 4 : 3;
+      const r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], fill = part.foliage ? 5 : part.soft ? 4 : 3;
       for (const b of voxelize(tris, f * u, { origin, dims, solid: part.solid, steps: STEPS }).boxes) for (let K = b.z0 * f + c0[2]!; K < b.z1 * f + c0[2]!; K++) for (let I = b.x0 * f + c0[0]!; I < b.x1 * f + c0[0]!; I++) {
         const ch = this.chunkAt(I, K); if (!ch) continue;
         this.ensure(ch); if (on) this.grow(ch, b.y1 * f + c0[1]!);
         for (let J = Math.max(0, b.y0 * f + c0[1]!); J < Math.min(ch.m.ny, b.y1 * f + c0[1]!); J++) {
           const q = (J * CN + (K - ch.ck * CN)) * CN + (I - ch.ci * CN), o = ch.occ[q]!;
-          if (on ? !o || (o === 4 && fill === 3) : o === fill) ch.occ[q] = on ? fill : 0;
+          if (on ? !o || (o! > 3 && fill === 3) : o === fill) ch.occ[q] = on ? fill : 0;
         }
         r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], b.y0 * f + c0[1]!); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], b.y1 * f + c0[1]!); r[5] = Math.max(r[5], K + 1);
       }
@@ -839,7 +868,7 @@ export class World {
         const y0 = Math.max(b.y0 * f + o.J0 - ch.J0, 0), y1 = Math.min(b.y1 * f + o.J0 - ch.J0, ny);
         for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
           const c = (y * CN + z) * CN + x;
-          if (!occ[c] || occ[c] === 2 || (occ[c] === 4 && !o.soft)) occ[c] = o.soft ? 4 : 3;
+          if (!occ[c] || occ[c] === 2 || (occ[c]! > 3 && !o.soft)) occ[c] = o.leaf ? 5 : o.soft ? 4 : 3;
         }
       }
       if (--o.left <= 0) o.m = null; // every chunk it reaches has it now
@@ -885,8 +914,10 @@ export class World {
   cell(x: number, y: number, z: number): [number, number, number] {
     return [Math.floor((x - W0[0]) / this.u), Math.floor((y - W0[1]) / this.u), Math.floor((z - W0[2]) / this.u)];
   }
-  /** 0 empty, 1 solid voxel, 2 soft voxel (crops), 3 solid smooth thing, 4 soft smooth thing */
+  /** 0 empty, 1 solid voxel, 2 soft voxel (crops), 3 solid smooth thing, 4 soft smooth thing, 5 a tree's leaves (Part.foliage) */
   solid(x: number, y: number, z: number) { const [I, J, K] = this.cell(x, y, z), o = this.occAt(I, J, K); return o === 1 || o === 3; }
+  /** are there leaves to push through here: a tree's or a bush's, or the crown of one that lies felled? */
+  leafy(x: number, y: number, z: number) { const [I, J, K] = this.cell(x, y, z); return this.occAt(I, J, K) === 5 || this.timber.leafy(x, y, z); }
   /** a region in metres [x0,y0,z0,x1,y1,z1] */
   toMetres(r: Region) { return r.map((v, i) => W0[i % 3]! + v * this.u); }
   private toCells(b: number[]): Region {
@@ -895,8 +926,8 @@ export class World {
     return [lo[0]!, lo[1]!, lo[2]!, hi[0]!, hi[1]!, hi[2]!];
   }
 
-  /** exact grid walk (Amanatides–Woo) from the eye; crops count as hits so they can be cut */
-  raycast(o: number[], d: number[], max = 7): Hit | null {
+  /** exact grid walk (Amanatides–Woo) from the eye; crops count as hits so they can be cut; `through`: a tree's leaves don't */
+  raycast(o: number[], d: number[], max = 7, through = false): Hit | null {
     const c = this.cell(o[0]!, o[1]!, o[2]!), step = d.map((v) => (v > 0 ? 1 : -1));
     const tMax = [0, 1, 2].map((k) => (d[k] === 0 ? Infinity : (W0[k]! + (c[k]! + (d[k]! > 0 ? 1 : 0)) * this.u - o[k]!) / d[k]!));
     const tDelta = d.map((v) => (v === 0 ? Infinity : this.u / Math.abs(v)));
@@ -905,7 +936,7 @@ export class World {
       if (tMax[a]! > max) return null;
       const t = tMax[a]!;
       c[a]! += step[a]!; tMax[a]! += tDelta[a]!;
-      if (this.occAt(c[0]!, c[1]!, c[2]!)) {
+      const at = this.occAt(c[0]!, c[1]!, c[2]!); if (at && !(through && at === 5)) {
         const prev = c.slice() as [number, number, number]; prev[a]! -= step[a]!;
         return { cell: c, prev, axis: a, sign: -step[a]!, t };
       }
@@ -988,13 +1019,14 @@ export class World {
       const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
       if (t.brk.blows === blows) continue;
       hit = true;
-      const falling = t.brk.collapse();
+      const whole = fly && SCENE.topples && cutsOf(t.kind) === "tree" ? cutTop(t.brk) : null, falling = t.brk.collapse(); let went = false;
       if (fly) {
         // what is knocked out drops as a lump, and what lost its hold falls whole, tipping over; each breaks up
         // where it hits the ground
         const sm = t.brk.shell.smin;
         this.flying.drop(gone, t.at, 2 * sm, 0.4, [], t.brk.shell);
-        if (falling.length) this.flying.drop(falling, t.at, Math.max(0.3, 4 * sm), 1.1, t.brk.fallCaps);
+        if (falling.length) went = whole !== null && this.topple(t, falling, whole);
+        if (falling.length && !went) this.flying.drop(falling, t.at, Math.max(0.3, 4 * sm), 1.1, t.brk.fallCaps);
       }
       t.mesh = thingMesh(t); t.area = undefined; redo.add(t.home!); this.tagBits(t);
       // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the
@@ -1009,9 +1041,10 @@ export class World {
         if (ch.pending) this.ensure(ch);
         for (let J = Math.max(ch.J0, A[1]); J <= Math.min(B[1], ch.J0 + ch.m.ny - 1); J++) {
           const ci = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
-          if (o !== 3 && o !== 4) continue;
+          if (o !== 3 && o !== 4 && o !== 5) continue;
           const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
-          const near = t.brk.stuffNear(l[0], l[1], l[2], rr);
+          // (a tree that went over left nothing above the cut: only which cells were its own is asked)
+          const near = went && l[1] > whole! + 0.4 ? (t.brk.nearBy(l[0], l[1], l[2]) ? 2 : 0) : t.brk.stuffNear(l[0], l[1], l[2], rr);
           if (!near || (!empty && near === 1)) continue; // not its cell, or some of it is still there
           ch.occ[ci] = 0;
           r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], J); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], J + 1); r[5] = Math.max(r[5], K + 1);
@@ -1023,37 +1056,59 @@ export class World {
     return hit;
   }
 
+  /** a tree's trunk is cut through, nothing having been cut out of it higher up than `top` (its own space): it goes over whole */
+  private topple(t: Thing, falling: readonly Piece[], top: number) {
+    let low = Infinity, high = -Infinity;
+    for (const p of falling) for (let i = 0; i < p.t.length; i += 7) { high = Math.max(high, p.t[i + 1]!); if (this.timber.isWood(p.t[i + 3]!, p.t[i + 4]!, p.t[i + 5]!)) low = Math.min(low, p.t[i + 1]!); }
+    if (low === Infinity && falling.length) { this.timber.scatter(t.brk.shell, t.at, top); return true; } // (brush: only leaves and twigs)
+    if (low > top + 0.3 || high < t.brk.shell.hi[1]! - 0.5) return false; // (a bough, not the trunk)
+    const a = Math.random() * 6.28;
+    const fell = this.timber.fell(t.brk.shell, t.at, low + 0.01, this.fallWay ?? [Math.cos(a), Math.sin(a)], () => t.home !== null); if (fell) this.toppled.add(t);
+    return fell;
+  }
+
   /** what stands on ground that can be reshaped, by its kind: where its scene put it, where it is now, its parts */
   get standing(): readonly { kind: string; from: Placement; at: Placement | null; parts: readonly Part[]; things: readonly Thing[] }[] { return this.stands; }
   /** trees the axe has just felled (a game takes them from here) */
   felled: Thing[] = [];
   /** what is left standing of those */
   stumps = new WeakSet<Thing>();
+  /** the ones that went over whole (Scene.topples), and lie there to be chopped up */
+  toppled = new WeakSet<Thing>();
   /** axe blows each tree has taken */
   private chops = new Map<Thing, number>();
+  /** a cell's place in its chunk's lists */
+  private cellIn(ch: Chunk, [I, J, K]: readonly [number, number, number]) { return ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN); }
+  /** is this cell part of a fallen trunk? */
+  isLog(cell: readonly [number, number, number]) { const ch = this.chunkAt(cell[0], cell[2]); return !!ch && this.timber.holds(ch, this.cellIn(ch, cell)); }
   /**
    * One swing of the axe at a hit cell, `d` being the look direction. A tree takes a notch that deepens with each
    * blow (12 cm a blow, from the side you face); the third blow cuts clean through at that height and what is
-   * above falls over. Anything that is not a tree only takes a thunk: null.
+   * above falls over. On a trunk that lies felled (timber.ts) each blow cuts a length off. Anything that is not a tree only takes a thunk: null.
    */
-  chop(hit: Hit, d: number[]): "notch" | "felled" | null {
+  chop(hit: Hit, d: number[]): "notch" | "felled" | "log" | null {
+    const log = this.chunkAt(hit.cell[0], hit.cell[2]);
+    if (log && this.timber.chop(log, this.cellIn(log, hit.cell))) return "log";
     const t = this.thingAt(hit.cell);
     if (!t || cutsOf(t.kind) !== "tree") return null;
-    const n = (this.chops.get(t) ?? 0) + 1, felled = n >= 3, u = this.u;
+    const n = (this.chops.get(t) ?? 0) + 1, u = this.u, whole = !!this.scene.topples; let felled = n >= 3;
     this.chops.set(t, felled ? 0 : n);
     const c = [0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * u);
     const a = Math.abs(d[0]!) > Math.abs(d[2]!) ? 0 : 2, o = 2 - a, s = Math.sign(d[a]!) || 1;
-    const h = Math.max(0.1, u / 2 + 0.01), depth = felled ? 1.2 : Math.max(0.12 * n, u), half = felled ? 0.6 : Math.max(0.3, u);
+    const h = Math.max(0.1, u / 2 + 0.01), depth = felled ? 1.2 : Math.max(0.12 * n, u), half = felled ? (whole ? 2 : 0.6) : Math.max(0.3, u);
     const b = [0, 0, 0, 0, 0, 0], p = c[a]! - s * Math.max(0.06, u / 2), q = c[a]! + s * depth;
     b[a] = Math.min(p, q); b[a + 3] = Math.max(p, q); b[o] = c[o]! - half; b[o + 3] = c[o]! + half; b[1] = c[1]! - h; b[4] = c[1]! + h;
-    const before = this.flying.bits.length;
-    if (!this.breakThings(b, true, t)) return null;
+    if (felled && whole) b[a] = c[a]! - 2, b[a + 3] = c[a]! + 2; // (right through, wherever the blow landed: a stout trunk is not left standing on a sliver)
+    const before = this.flying.bits.length, stood = this.timber.last;
+    const l = Math.hypot(d[0]!, d[2]!) || 1, dx = d[0]! / l, dz = d[2]! / l;
+    this.fallWay = [dx, dz]; const bit = this.breakThings(b, true, t); this.fallWay = null;
+    if (!bit) return null;
+    if (this.timber.last !== stood) felled = true; // (a thin stem goes at the first blow or two)
     this.edits.push({ op: "cut", box: b, cuts: "tree" });
     // a felled tree topples away from the axe: the biggest lump that just started falling tips that way
     let top: (typeof this.flying.bits)[number] | null = null;
     for (let i = before; i < this.flying.bits.length; i++) { const f = this.flying.bits[i]!; if (!top || f.t.length > top.t.length) top = f; }
-    if (felled && top) {
-      const l = Math.hypot(d[0]!, d[2]!) || 1, dx = d[0]! / l, dz = d[2]! / l;
+    if (felled && top && !this.scene.topples) {
       top.wx = dz * 1.1; top.wz = -dx * 1.1; top.wy *= 0.3; top.vx = dx * 0.4; top.vz = dz * 0.4;
     }
     if (felled) { this.felled.push(t); this.stumps.add(t); }
@@ -1174,14 +1229,16 @@ export class World {
   }
   /** the smooth thing a hit cell belongs to (nearest by its stuff), if any */
   thingAt(cell: [number, number, number]) {
-    const u = this.u, x = W0[0] + (cell[0] + 0.5) * u, y = W0[1] + (cell[1] + 0.5) * u, z = W0[2] + (cell[2] + 0.5) * u;
-    for (const t of this.things) {
-      if (t.gone) continue;
-      if (x < t.lo[0]! - u || x > t.hi[0]! + u || y < t.lo[1]! - u || y > t.hi[1]! + u || z < t.lo[2]! - u || z > t.hi[2]! + u) continue;
-      const l = toLocal(t.at, x, y, z);
-      if (t.brk.stuffNear(l[0], l[1], l[2], u / (t.at.scale ?? 1)) === 1) return t;
-    }
+    for (const t of this.things) if (this.isAt(t, cell)) return t;
     return null;
+  }
+
+  /** is this thing the one (or one of those) in a cell? */
+  isAt(t: Thing, cell: [number, number, number]) {
+    const u = this.u, x = W0[0] + (cell[0] + 0.5) * u, y = W0[1] + (cell[1] + 0.5) * u, z = W0[2] + (cell[2] + 0.5) * u;
+    if (t.gone || x < t.lo[0]! - u || x > t.hi[0]! + u || y < t.lo[1]! - u || y > t.hi[1]! + u || z < t.lo[2]! - u || z > t.hi[2]! + u) return false;
+    const l = toLocal(t.at, x, y, z);
+    return t.brk.stuffNear(l[0], l[1], l[2], u / (t.at.scale ?? 1)) === 1;
   }
 
   /** a crop: the stalks the box crosses are cut there, and what is above each cut topples over on its own */
@@ -1205,7 +1262,7 @@ export class World {
       if (ch.pending) this.ensure(ch);
       for (let J = Math.max(ch.J0, A[1]); J <= Math.min(B[1], ch.J0 + ch.m.ny - 1); J++) {
         const ci = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
-        if (o !== 3 && o !== 4) continue;
+        if (o !== 3 && o !== 4 && o !== 5) continue;
         const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
         if (t.field!.stuffNear(l[0], l[1], l[2], rr / 2) !== 2) continue;
         ch.occ[ci] = 0;
@@ -1393,6 +1450,9 @@ export class World {
     return { chunks: this.chunks.length, boxes, tris, cellsMB: cells / 1e6, floorCm: Math.round(this.u * 100), buildMs: Math.round(this.buildMs) };
   }
 }
+
+/** the top of the highest cut made in a thing so far (its own space) */
+function cutTop(b: Breakable) { let j = -Infinity; for (const k of b.cut) j = Math.max(j, (Math.floor(k / 1024) % 1024) - 512); return (j + 1) * b.shell.smin; }
 
 /** the doors of one building the game draws (World.hang): `open`, how they stand at first */
 export type Hanging = { key: string; doors: readonly DoorSpec[]; at: Placement; open?: boolean };

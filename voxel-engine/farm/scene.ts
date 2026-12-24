@@ -55,6 +55,8 @@ export type Scene = {
     farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; treeColor(x: number, z: number, conifer: boolean): RGB;
     /** what is built in a square of ground, in plain outline, to be seen from far off: triangles, 6 floats a corner (x y z, r g b) */
     farThings?(x0: number, z0: number, size: number): ArrayLike<number> };
+  /** a tree cut through at the trunk falls over whole and lies there to be chopped up (timber.ts), instead of breaking up where it lands */
+  topples?: boolean;
   /** ground the player can reshape (game/land.ts): called before a World is built from it, so its saved shape is in
    * `heightAt` and `groundColor` */
   begin?(): void;

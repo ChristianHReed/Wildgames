@@ -178,6 +178,10 @@ export type Part = { tris: number[]; solid: boolean;
   cellsOnly?: boolean;
   /** only drawn and broken (one shell for a kind made of several parts, so they hold each other up), no cells */
   shellOnly?: boolean;
+  /** leaves you push through, slower than over open ground (World.leafy); `soft` as well */
+  foliage?: boolean;
+  /** the same in far fewer triangles, drawn from a few detail rings out while it is whole (lod.ts) */
+  coarse?: number[];
   /** a crop of single stalks: each is cut on its own and what is above the cut topples over (see farm/stalks.ts) */
   stalks?: Stalk[];
   /** doors and lamps that come with it (see fittings.ts), in its own space */
@@ -668,7 +672,7 @@ export function smoothKinds(kinds: Kind[]): Kind[] {
     for (const p of k.parts) p.smooth = true;
     if (k.parts.length > 1) {
       for (const p of k.parts) p.cellsOnly = true;
-      k.parts.push({ tris: k.parts.flatMap((p) => p.tris), solid: true, smooth: true, shellOnly: true });
+      k.parts.push({ tris: k.parts.flatMap((p) => p.tris), solid: true, smooth: true, shellOnly: true, ...(k.parts.every((p) => p.coarse) ? { coarse: k.parts.flatMap((p) => p.coarse!) } : {}) });
     }
   }
   return kinds;

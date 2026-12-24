@@ -229,6 +229,12 @@ const SFX: Record<string, SfxSpec> = {
   knock: { files: ["wood-knock.mp3"], vol: 0.5, vary: 0.12, make: (a, t, v) => a.burst({ when: t, dur: 0.08, vol: v * 0.4, f: 700, q: 3 }) },
   rustle: { files: ["rustle.mp3"], vol: 0.4, vary: 0.15, make: (a, t, v) => a.burst({ when: t, dur: 0.25, vol: v * 0.15, type: "highpass", f: 2500, attack: 0.04 }) },
   dig: { vol: 0.55, vary: 0.12, make: (a, t, v) => { a.burst({ when: t, dur: 0.16, vol: v * 0.45, type: "lowpass", f: 600, pink: true }); a.burst({ when: t + 0.03, dur: 0.22, vol: v * 0.12, f: 2200, q: 0.8 }); } },
+  // a trunk giving way: fibres snapping, slow and then fast, over a groan; a tree coming down: a thud, boughs breaking, leaves settling
+  timber: { vol: 0.6, vary: 0.1, make: (a, t, v) => { a.burst({ when: t, dur: 1.5, vol: v * 0.14, f: 240, f2: 150, q: 5, attack: 0.3, pink: true }); for (let i = 0; i < 9; i++) a.burst({ when: t + 1.5 * Math.sqrt(i / 9) + Math.random() * 0.06, dur: 0.05, vol: v * (0.1 + 0.25 * Math.random()), f: 900 + Math.random() * 900, q: 2.5 }); } },
+  treefall: { vol: 0.8, vary: 0.1, make: (a, t, v) => {
+    a.burst({ when: t, dur: 0.5, vol: v * 0.7, type: "lowpass", f: 180, f2: 60, pink: true }); a.burst({ when: t, dur: 1.4, vol: v * 0.22, type: "highpass", f: 1800, attack: 0.03 });
+    for (let i = 0; i < 8; i++) a.burst({ when: t + Math.random() * 0.5, dur: 0.06, vol: v * 0.3 * Math.random(), f: 700 + Math.random() * 1200, q: 2 });
+  } },
   pour: { vol: 0.35, make: (a, t, v) => { a.burst({ when: t, dur: 0.9, vol: v * 0.2, f: 1800, q: 0.6, attack: 0.1 }); for (let i = 0; i < 8; i++) a.tone({ when: t + 0.1 + Math.random() * 0.7, dur: 0.04, vol: v * 0.05, f: rnd(1500, 3000), f2: rnd(3000, 4000) }); } },
   done: { files: ["done.mp3"], vol: 0.4, make: (a, t, v) => { for (const [i, f] of [523, 659, 784].entries()) a.tone({ when: t + i * 0.07, dur: 0.6, vol: v * 0.1, f, type: "triangle" }); } },
   oar: { vol: 0.4, vary: 0.15, make: (a, t, v) => { a.burst({ when: t, dur: 0.5, vol: v * 0.22, f: 800, f2: 350, q: 0.9, attack: 0.06, pink: true }); a.burst({ when: t + 0.1, dur: 0.35, vol: v * 0.07, type: "highpass", f: 3000, attack: 0.05 }); } },
