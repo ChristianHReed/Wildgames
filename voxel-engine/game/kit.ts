@@ -55,10 +55,10 @@ export const TOOLS: ToolSpec[] = [
 /** the bow, for a land with game to hunt: its page puts it in TOOLS */
 export const BOW: ToolSpec = { id: "bow", name: "Bow", icon: "🏹", kind: "bow", price: 0, use: "Hold to draw, drag to aim, let go to shoot" };
 /** the sword, for a land with something to fight: its page puts it in TOOLS too */
-export const SWORD: ToolSpec = { id: "sword", name: "Sword", icon: "⚔️", kind: "sword", price: 0, use: "Tap to strike: three cuts, one after another" };
+export const SWORD: ToolSpec = { id: "sword", name: "Sword", icon: "⚔️", kind: "sword", price: 0, use: "Tap to strike, three cuts in a row. Hold for a heavy blow" };
 /** the other weapons' classes (game/arms.ts): in your kit once you have a weapon of the class, whatever it is; never "still to find" among the tools */
-export const SPEAR: ToolSpec = { id: "spear", name: "Spear", icon: "🔱", kind: "spear", price: 1, use: "Tap to thrust: the longest reach there is" };
-export const WARAXE: ToolSpec = { id: "waraxe", name: "Axe or mace", icon: "🪓", kind: "waraxe", price: 1, use: "Tap to swing: slow, but it stops them in their tracks" };
+export const SPEAR: ToolSpec = { id: "spear", name: "Spear", icon: "🔱", kind: "spear", price: 1, use: "Tap to thrust: the longest reach there is. Hold for a heavy one" };
+export const WARAXE: ToolSpec = { id: "waraxe", name: "Axe or mace", icon: "🪓", kind: "waraxe", price: 1, use: "Tap to swing: slow, but it stops them. Hold for a heavy blow" };
 /** the arrows in your bag, and how many you begin with */
 export const ARROW = "Arrow", FIRST_ARROWS = 12;
 export const toolOf = (id: string | undefined) => TOOLS.find((t) => t.id === id);

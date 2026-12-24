@@ -14,4 +14,9 @@ export const CLIP_LIST = {
   water: { at: 228, n: 43, secs: 3.5, hit: 0.334 }, // Farm_Watering
   hurt: { at: 271, n: 9, secs: 0.333, hit: 0 }, // Hit_Chest
   fall: { at: 280, n: 49, secs: 2.4, hit: 0 }, // Death01
+  ready: { at: 329, n: 11, secs: 1.667, hit: 0 }, // Sword_Idle
+  readyS: { at: 340, n: 16, secs: 2.5, hit: 0 }, // Idle_Shield_Loop
+  parry: { at: 356, n: 9, secs: 0.5, hit: 0 }, // Sword_Block
+  bash: { at: 365, n: 18, secs: 0.833, hit: 0.36 }, // Shield_OneShot
+  roll: { at: 383, n: 25, secs: 1.0, hit: 0 }, // Roll
 } as const;

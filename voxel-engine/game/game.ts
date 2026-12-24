@@ -75,6 +75,7 @@ import { isParcel } from "./parcels";
 import { atWork, bestRoute, chore, CHORE, finish, Helpers, HELPERS, HELPER_IDS, hourAgo, isHelper, ROUTES, TILL, voyage, type Chore, type HelperId } from "./helpers";
 import { HelperFolk, wayTo } from "./helper-folk";
 import { gearOf, Arms, CLASSES, isWeapon, MASTER, PRACTICE_TO, SKILLS, SLOTS, tell, TROT, type Gear, type Hit, type Shot, type SkillId, type WeaponClass } from "./arms";
+import { Fight, REEL, ROLL, type Foe } from "./fight";
 import { ARROW, FIRST_ARROWS, Kit, TOOLS, SEEDS, POTS, toolOf, ISLE_NAME, type ToolId, type Crop } from "./kit";
 import { Pots } from "./pots";
 import { age, boxRate, carryAge, freshness, keepsOf, SPOILED } from "./pantry";
@@ -667,7 +668,7 @@ class CozyGame implements Game {
     for (const [id, k] of this.flock.kept) herd?.putAnimal?.(id, k.kind, k.x, k.y, k.z, id % 6);
     this.pots.load(isle); this.captainsShip();
     this.kit.big = this.deeds().has("bigcan");
-    this.arms?.load(); this.armKit();
+    this.arms?.load(); this.armKit(); if (this.arms) this.hud.arm();
     for (const [k, n] of Object.entries(this.h.inventory)) this.seenBag[k] = n; // (what was in the bag is as old as it was)
     this.h.setTool?.(this.kit.spec.kind);
     this.toolUi();
@@ -1063,7 +1064,7 @@ class CozyGame implements Game {
     this.sleepStep(dt, inp);
     this.hud.hunger(this.hunger);
     if (this.hearts < 3 && (this.mendT -= dt) <= 0) { this.mendT = 20; this.hearts = Math.min(3, this.hearts + 1); this.hud.hearts(this.hearts < 3 ? this.hearts : null); }
-    this.fightStep(dt);
+    this.fightStep(dt, inp);
     if (this.faintT >= 0) {
       this.faintT += dt; inp.fwd = 0; inp.right = 0; inp.run = false; inp.jump = false;
       if (this.faintText && this.faintT > this.faintLag) { this.hud.faint(this.faintText); this.faintText = ""; }
@@ -1483,6 +1484,12 @@ class CozyGame implements Game {
   /** the player character: rowing, at the helm or fishing in a boat; pushing the boat out; fishing; cooking */
   avatar(base: AvatarState): AvatarState {
     const o = this.outfit, fall = this.faintT >= 0 && !!this.faintGo; let st = this.pose(base);
+    if (this.arms) {
+      const F = this.fight, tl = st.tool, c = this.kit.held as WeaponClass, armed = CLASSES.includes(c) && !!this.arms.hold[c];
+      if (tl && (tl.t > 0 || (tl.draw ?? 0) > 0)) F.used();
+      st = { ...st, kit: { worn: CLASSES.flatMap((k) => this.arms!.hold[k]?.id ?? []), out: F.out(this.kit.held, armed), ready: armed && F.ready, guard: F.guarding, arrows: Math.floor(this.h.inventory[ARROW] ?? 0) } };
+      if (F.rolling) st.move = { id: "roll", t: F.rollT }; else if (F.bashT < 0.5 && this.arms.shielded(c)) st.move = { id: "bash", t: F.bashT };
+    }
     if (fall || this.hitT >= 0) st = { ...st, move: fall ? { id: "fall", t: this.faintT } : { id: "hurt", t: this.hitT } };
     const w = this.arms?.wear, wear = w && (w.head || w.body || w.legs || w.shield) ? { helm: w.head?.id, body: w.body?.id, legs: w.legs?.id, shield: w.shield?.id } : null;
     return o.jumper || o.oilskin || wear ? { ...st, outfit: { ...o, ...wear } } : st;
@@ -2178,7 +2185,7 @@ class CozyGame implements Game {
   // ── the tools slot (game/kit.ts): what is in your hand and what it does ──
   /** put a tool in your hand */
   private holdTool(id: ToolId) {
-    this.kit.hold(id); this.h.setTool?.(this.kit.spec.kind); this.showTray(false); this.toolUi(); buzz(10); this.tour.event(`tool:${id}`);
+    this.kit.hold(id); this.h.drawBack?.(null); this.fight.charge = null; this.fight.used(); this.h.setTool?.(this.kit.spec.kind); this.showTray(false); this.toolUi(); buzz(10); this.tour.event(`tool:${id}`);
     const t = this.kit.spec;
     this.hud.say(`${t.icon} ${t.name} · ${t.use}`, 1.8);
     this.scanT = 0;
@@ -2446,21 +2453,84 @@ class CozyGame implements Game {
   private strikeT = 0; private cutT = -1; private hitT = -1;
   /** how many blows in a row; how long since the last (s); and since you were bitten */
   private inRow = 0; private restT = 99; private sinceBite = 99;
-  private strike() {
-    const c = this.kit.held as WeaponClass, A = this.arms; if (!A?.hold[c] || c === "bow" || this.strikeT > 0 || this.who.swimming || this.faintT >= 0) return;
-    const s = A.secs(c); this.inRow = this.restT < s + 0.5 ? this.inRow + 1 : 0; this.restT = 0;
-    this.strikeT = s; this.cutT = s * 0.66; this.h.swing?.(); sfx("cast", { rate: c === "waraxe" ? 1.1 : 1.5, vol: 0.5 }); buzz(8);
+  /** the fight itself (game/fight.ts): what is in the hand, the guard, the roll, the heavy blow */
+  private readonly fight = new Fight();
+  /** what is nearest to fight, looked for a few times a second; what the blow under way is aimed at, how much more it does, and the step into it */
+  private foe: Foe | null = null; private seekT = 0; private aimed: Foe | null = null; private extra: ReturnType<Fight["loose"]> | null = null; private jumpWas = false;
+  /** the weapon in hand is one to strike with */
+  private melee(): WeaponClass | null { const c = this.kit.held as WeaponClass; return CLASSES.includes(c) && c !== "bow" && this.arms?.hold[c] ? c : null; }
+  /** what there is to fight within `far` (m): what is after you before what is not, what is in front before what is behind */
+  private seek(far: number): Foe | null {
+    const p = this.who; let best: Foe | null = null, least = Infinity;
+    for (const x of this.extras) for (const f of x.quarry?.foes?.(p.x, p.z, far) ?? []) {
+      const a = Math.abs(this.round(f)); if (!f.threat && a > 1.3) continue;
+      const w = f.off + a * (f.threat ? 0.8 : 2.2) - (f.threat ? 3 : 0); if (w < least) { least = w; best = f; }
+    }
+    return best;
   }
-  private fightStep(dt: number) {
+  /** the way to something (the walker's yaw), and how far round from where you look it is */
+  private toward(f: { x: number; z: number }) { return Math.atan2(-(f.x - this.who.x), -(f.z - this.who.z)); }
+  private round(f: { x: number; z: number }) { const a = this.toward(f) - this.who.yaw; return Math.atan2(Math.sin(a), Math.cos(a)); }
+  stowed() { return !!this.arms && !this.fight.out(this.kit.held, CLASSES.includes(this.kit.held as WeaponClass)); }
+  jolt() { return this.fight.jolt; }
+  facing(): number | null {
+    const F = this.fight; if (!this.arms || this.driver) return null;
+    if (F.rolling) return F.rollYaw;
+    if (!this.melee() || (this.cutT < 0 && !F.guarding && F.charge === null)) return null;
+    const f = this.aimed ?? this.foe; return f && f.off < 7 ? this.toward(f) : this.who.yaw;
+  }
+  private strike(let_go = false) {
+    const c = this.melee(), A = this.arms, F = this.fight; if (!c || !A || this.who.swimming || this.faintT >= 0 || F.rolling) return;
+    if (this.strikeT > 0) { F.queued = true; return; }
+    const s = A.secs(c), k = let_go ? F.charge ?? 0 : 0; this.inRow = this.restT < s + 0.5 ? this.inRow + 1 : 0; this.restT = 0;
+    this.extra = let_go ? F.loose() : null; F.queued = false; F.used(); this.aimed = this.saddled ? null : this.seek(A.blow(c, 0, null, 99).reach + 1.8);
+    // (the blow lands where the swing does, 0.45 of the way; one drawn back has some of it behind it already)
+    this.strikeT = s * (let_go ? 1.25 : 1); this.cutT = s * 1.5 * (0.45 - (let_go ? 0.02 + 0.2 * k : 0)); this.h.swing?.(this.extra?.heavy); sfx("cast", { rate: (c === "waraxe" ? 1.1 : 1.5) * (this.extra?.heavy ? 0.75 : 1), vol: 0.5 + 0.3 * k }); buzz(8 + 10 * k);
+  }
+  private fightStep(dt: number, inp: Input) {
     this.strikeT = Math.max(0, this.strikeT - dt); if (this.hitT >= 0 && (this.hitT += dt) > 0.6) this.hitT = -1;
     this.restT += dt; this.sinceBite += dt;
     if (this.news && (this.news.t -= dt) <= 0) { this.hud.say(this.news.text, 4); if (this.news.text.includes("level")) { buzz([20, 40, 20, 40, 60]); sfx("bell"); } this.news = null; }
     const pace = this.saddled?.driverSeat!().speed ?? 0; if (this.arms && Math.abs(pace) > TROT && (this.rode += dt) > 10) { this.rode = 0; const up = this.arms.learn("saddle", 1.5, true); if (up) this.news = { t: 0.1, text: `${SKILLS.saddle.icon} ${SKILLS.saddle.name}: level ${up.level}! ${SKILLS.saddle.adds[up.level]}` }; }
+    if (!this.arms) return;
+    // what is near, and what your hands are doing about it
+    const F = this.fight, p = this.who, c = this.melee(), afoot = !this.driver && !this.seated && !this.ride && !this.sitting && !this.sleeping && this.faintT < 0 && !p.swimming && this.h.mode() === "walk";
+    const free = afoot && !this.stores.carried && !this.carryingAnimal() && !this.gripping && !this.build.on && !this.hud.panelOpen;
+    if ((this.seekT -= dt) <= 0) { this.seekT = 0.1; this.foe = this.seek(14); if (this.aimed) this.aimed = this.cutT >= 0 && this.foe ? this.foe : null; }
+    const danger = !!this.foe?.threat;
+    F.step(dt, { threat: danger, guard: free && !!c && (this.hud.guarding || (F.guardT >= 0 && F.guardT < 0.25)) && this.cutT < 0 });
+    if (!F.guarding && this.hud.panelOpen && !danger) F.putAway();
+    this.hud.guard(free && !!c && (danger || F.out(c, true))); this.hud.dodge(free && danger && this.foe!.off < 10);
+    this.hud.foe(this.foe && this.foe.name !== "post" && (danger || (this.foe.left < 1 && F.idle < 4)) ? this.foe : null, F.open > 0);
+    // rolling clear
+    const press = inp.jump && !this.jumpWas; this.jumpWas = inp.jump;
+    if (free && danger && this.foe!.off < 10) {
+      if (press && p.grounded) {
+        const st = Math.hypot(inp.fwd, inp.right) > 0.2, way = st ? p.yaw - Math.atan2(inp.right, inp.fwd) : this.toward(this.foe!) + Math.PI / 2; // (no way given: aside)
+        if (F.roll(way)) { this.h.drawBack?.(null); this.cutT = -1; p.vel[0] = -Math.sin(way) * ROLL.pace; p.vel[1] = -Math.cos(way) * ROLL.pace; sfx("rustle"); buzz(12); }
+      }
+      inp.jump = false;
+    }
+    const go = (yaw: number, k: number) => { const a = yaw - p.yaw; inp.fwd = Math.cos(a) * k; inp.right = -Math.sin(a) * k; };
+    if (F.rolling) { go(F.rollYaw, 1); inp.run = true; }
+    else if (F.guarding) { inp.run = false; inp.fwd *= 0.5; inp.right *= 0.5; }
+    else if (free && this.cutT >= 0 && this.aimed && c) { // (a step in, when it is just out of reach)
+      inp.run = false; const gap = this.aimed.off - this.arms.blow(c, 0, null, 99).reach * 0.7; if (gap > 0.1) { go(this.toward(this.aimed), Math.min(1, gap * 2)); inp.run = gap > 0.7; } else { inp.fwd *= 0.4; inp.right *= 0.4; }
+    }
+    // the button still down after a blow: a heavy one is drawn back, and falls when it is let go
+    const can = (free || !!this.saddled) && !!c && !F.guarding && !F.rolling && this.faintT < 0 && !p.swimming;
+    if (can && this.hud.holding === "strike" && this.strikeT <= 0) { F.wind(dt); this.h.drawBack?.(F.charge!); if (!this.saddled) { inp.run = false; inp.fwd *= 0.6; inp.right *= 0.6; } }
+    else if (F.charge !== null) { if (can && F.charge > 0.2) this.strike(true); else { F.charge = null; this.h.drawBack?.(null); } }
+    else if (F.queued && this.strikeT <= 0) { F.queued = false; if (can) this.strike(); }
     if (this.cutT < 0 || (this.cutT -= dt) > 0) return;
-    this.cutT = -1; const p = this.h.player;
-    const c = this.kit.held as WeaponClass, A = this.arms; if (!A?.hold[c] || c === "bow" || this.faintT >= 0) return;
-    const blow = A.blow(c, this.inRow, this.saddled ? pace : null, this.sinceBite);
-    for (const x of this.extras) { const hit = x.quarry?.cut?.(p.x, p.z, p.yaw, blow); if (hit) { this.taught(c, hit); buzz(hit.down ? [20, 30, 40] : 18); break; } }
+    this.cutT = -1; const A = this.arms; if (!c || this.faintT >= 0) return;
+    const blow = A.blow(c, this.inRow, this.saddled ? pace : null, this.sinceBite), X = this.extra; this.extra = null;
+    const turn = this.aimed ? this.toward(this.aimed) : p.yaw; blow.push = X?.push ?? 0.3; if (X) { blow.harm *= X.harm; blow.stun *= X.stun; }
+    if (F.open > 0 && this.foe && this.foe.off < blow.reach) blow.harm *= F.riposte();
+    for (const x of this.extras) {
+      const hit = x.quarry?.cut?.(p.x, p.z, turn, blow); if (!hit) continue;
+      this.taught(c, hit); buzz(hit.down ? [20, 30, 40] : X?.heavy ? 35 : 18); const stop = X?.heavy ? 0.1 : 0.055; this.h.hitch?.(stop); this.strikeT += stop; F.jolt = Math.max(F.jolt, X?.heavy ? 1 : 0.5); this.seekT = 0; break;
+    }
   }
   // ── the bow (medieval/: hunting) ──
   private thumb = false; private aimK = 0;
@@ -2532,7 +2602,7 @@ class CozyGame implements Game {
     } else if (id === "bow") {
       if (!p.swimming) out.push((this.h.inventory[ARROW] ?? 0) >= 1 ? { id: "draw", icon: "🏹", label: "Draw", hold: true } : { id: "no-arrows", icon: "🏹", label: "No arrows" });
     } else if (CLASSES.includes(id as WeaponClass)) {
-      if (!p.swimming) out.push({ id: "strike", icon: this.kit.spec.icon, label: id === "spear" ? "Thrust" : "Strike" });
+      if (!p.swimming) out.push({ id: "strike", icon: this.kit.spec.icon, label: id === "spear" ? "Thrust" : "Strike", hold: true });
     } else if (id === "pots") {
       if (this.pots.list.length < POTS) { const f = this.ahead(3.5), d = this.pots.canSet(f.x, f.z); if (d !== null) out.push({ id: "set-pot", icon: POT_ICON, label: `Set a ${POT}` }); }
     }
@@ -3968,9 +4038,15 @@ class CozyGame implements Game {
   /** how whole you are: a bite takes one, and they mend by themselves; at none you are carried home */
   private hearts = 3; private mendT = 0;
   private hurt(by: string, x = this.who.x, z = this.who.z) {
-    // your armor takes a share of it; a shield may take it all, if you face what bites
-    const p = this.h.player, off = Math.atan2(-(x - p.x), -(z - p.z)) - p.yaw, bite = this.arms?.bitten(this.kit.held, Math.atan2(Math.sin(off), Math.cos(off))) ?? 1; this.sinceBite = 0;
-    if (bite <= 0) { buzz([40, 20, 20]); sfx("knock"); this.hud.say(`🛡️ Your shield takes ${by}'s teeth`, 1.4); return false; }
+    // rolling clear or a guard first (game/fight.ts); then your armor takes a share of it, and a shield that only hangs on your arm may take it all, if you face what bites
+    const p = this.h.player, F = this.fight, face = this.facing() ?? p.yaw, w = Math.atan2(-(x - p.x), -(z - p.z)) - face, off = Math.atan2(Math.sin(w), Math.cos(w)), shield = !!this.arms?.shielded(this.kit.held);
+    const { met, through } = this.arms ? F.meet(off, shield, /bear/.test(by)) : { met: "hit" as const, through: 1 };
+    if (met === "rolled") { this.hud.say("💨 You roll clear", 1); return false; }
+    if (met === "parry") { for (const e of this.extras) e.quarry?.reel?.(x, z, REEL); F.jolt = 0.8; this.h.hitch?.(0.08); buzz([30, 20, 60]); sfx("knock", { rate: 1.5 }); this.hud.say("✨ Turned aside! Strike now: twice the harm", 1.6); return false; }
+    const bite = (met === "guard" ? through * (1 - (this.arms?.guard ?? 0)) : this.arms?.bitten(this.kit.held, off) ?? 1); this.sinceBite = 0;
+    if (bite <= 0) { F.jolt = 0.6; buzz([40, 20, 20]); sfx("knock"); this.hud.say(`🛡️ Your shield takes ${by}'s teeth`, 1.4); return false; }
+    F.jolt = 1; this.h.drawBack?.(null); F.charge = null;
+    if (met === "guard") { this.hearts -= bite; this.mendT = 30; buzz([50, 30, 30]); sfx("knock"); if (this.hearts > 0.02) { this.hud.hearts(this.hearts); this.hud.say(shield ? `🛡️ ${by[0]!.toUpperCase()}${by.slice(1)} hits hard, but your shield holds` : "⚔️ You fend off most of it", 1.4); return false; } this.hearts += bite; }
     this.hearts -= bite; if (this.hearts < 0.02) this.hearts = 0; this.mendT = 30; this.hitT = 0; this.hud.ouch(); buzz([90, 40, 90]); sfx("drop"); this.fishing.stop();
     if (this.stores.carried) this.putDown();
     if (this.hearts > 0) { this.hud.hearts(this.hearts); this.hud.say(`${by[0]!.toUpperCase()}${by.slice(1)} got you! ${this.hearts <= bite ? "One more and you're done for" : "Get away from it"}`, 2.4); return false; }
@@ -3989,7 +4065,7 @@ class CozyGame implements Game {
     if (paid > 0) this.pay(-paid);
     this.hunger = by ? Math.max(WAKE_HUNGER, this.hunger) : WAKE_HUNGER; this.wx.hour = (this.wx.hour + 2) % 24; sky.hour = this.wx.hour;
     const bill = paid >= fare ? `The ride cost ${fare} 🪙.` : paid > 0 ? `The ride is ${fare} 🪙: he took the ${paid} 🪙 you had.` : `The ride is ${fare} 🪙, but your purse was empty, so he let it go.`;
-    const text = by ? `<b>🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you</b>The ferryman frightened it off and carried you home. ${bill}<br><br>Shout, or throw it food, before it comes that close`
+    const text = by ? `<b>🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you</b>The ferryman frightened it off and carried you home. ${bill}<br><br>Shout, throw it food, or raise your guard before it springs`
       : `<b>😵 You passed out from hunger</b>The ferryman found you and carried you home. ${bill}<br><br>Eat something soon 🍞`;
     this.faintText = text; this.faintLag = by ? 1.1 : 0; buzz([60, 80, 60]); // (beaten down, you are seen to fall before it goes dark)
     this.faintGo = () => {

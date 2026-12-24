@@ -103,6 +103,7 @@ function fist(v: Carver, y = 0) {
 
 const MODELS = new Map<string, Float32Array>();
 function model(name: string, make: (v: Carver) => void) {
+  if (bare) name = `bare-${name}`;
   let m = MODELS.get(name);
   if (!m) { const v = new Carver(); make(v); m = v.mesh(); MODELS.set(name, m); }
   return m;
@@ -221,6 +222,8 @@ export function looseWeapon(id: string): Float32Array {
     });
   } finally { bare = false; }
 }
+/** a tool of the gardener's or the fisher's by itself, with no hand on it */
+export function looseTool(kind: ToolKind): Float32Array { bare = true; try { return heldModel(kind, WOOD); } finally { bare = false; } }
 /** tips of a bow's limbs (tool space), where the string is tied */
 const tipsOf = (id?: string): [V3, V3] => { const b = bowOf(id); return [[0, 0.06 + b.limb, limbZ(b, 1)], [0, -0.06 - b.limb, limbZ(b, 1)]]; };
 /** an arrow: tip at the origin, shaft along −z, 72 cm */
@@ -464,7 +467,7 @@ export function arrowMesh(out: number[], tip: number[], d: number[]) {
  */
 export function heldModel(kind: ToolKind, rgb: RGB, id?: string): Float32Array {
   if (kind === "scythe") {
-    const key = "held-scythe", got = MODELS.get(key);
+    const key = bare ? "bare-held-scythe" : "held-scythe", got = MODELS.get(key);
     if (got) return got;
     const a = scythe(), b = scytheBlade(), out = new Float32Array(a.length + b.length), c = Math.cos(1.3), s = Math.sin(1.3);
     out.set(a);

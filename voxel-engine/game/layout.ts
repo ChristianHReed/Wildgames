@@ -5,6 +5,7 @@
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
 import type { Blow, Hit, Shot } from "./arms";
+import type { Foe } from "./fight";
 import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
 import type { Beast } from "./livestock";
 import type { Friend, GameHost, NetPart } from "../farm/scene";
@@ -154,7 +155,9 @@ export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: num
   passenger?: boolean };
 /** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (null: it struck nothing);
  * and `cut`: a blow by someone at (x, z) facing `yaw`. What the blow and the shot are worth, and what they did: game/arms.ts */
-export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null };
+export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null;
+  /** what there is to fight within `far` (m, to its side) of someone at (x, z), nearest first (game/fight.ts) */ foes?(x: number, z: number, far: number): Foe[];
+  /** what just bit at someone at (x, z) was turned aside: it reels for so long (s) */ reel?(x: number, z: number, secs: number): void };
 /** a cart's load, as a market sees it */
 export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; /** put a box of goods on it (false: no room) */ stow(b: { kind: Box["kind"]; items: Record<string, number> }): boolean; sell(boxes: ReadonlySet<unknown>): void };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */

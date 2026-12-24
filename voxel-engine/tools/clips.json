@@ -11,5 +11,10 @@
   "plant": { "pack": 2, "clip": "Farm_PlantSeed", "from": 0.1, "to": 2.35, "hit": 1.48, "fps": 15 },
   "water": { "pack": 2, "clip": "Farm_Watering", "from": 0.1, "to": 3.6, "hit": 1.27, "fps": 12 },
   "hurt": { "pack": 1, "clip": "Hit_Chest", "from": 0, "to": null, "fps": 24 },
-  "fall": { "pack": 1, "clip": "Death01", "from": 0, "to": null, "fps": 20 }
+  "fall": { "pack": 1, "clip": "Death01", "from": 0, "to": null, "fps": 20 },
+  "ready": { "pack": 1, "clip": "Sword_Idle", "from": 0, "to": null, "fps": 6 },
+  "readyS": { "pack": 2, "clip": "Idle_Shield_Loop", "from": 0, "to": null, "fps": 6 },
+  "parry": { "pack": 2, "clip": "Sword_Block", "from": 0.1, "to": 0.6, "fps": 16 },
+  "bash": { "pack": 2, "clip": "Shield_OneShot", "from": 0, "to": null, "hit": 0.3, "fps": 20 },
+  "roll": { "pack": 1, "clip": "Roll", "from": 0.05, "to": 1.05, "fps": 24 }
 }
