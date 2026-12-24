@@ -54,6 +54,13 @@ export function wayTo(x: number, z: number, to: { x: number; z: number }) {
   return d < 6 ? "right here" : `${Math.round(d / 5) * 5} m ${names[Math.round(Math.atan2(dz, dx) / (Math.PI / 4) + 8) % 8]}`;
 }
 
+/** a gold marker, turning over somewhere to go */
+export function goldMark(out: number[], x: number, y: number, z: number, t: number) {
+  const T = new Tris(), g = hex("#f2c14a"), d = hex("#c9922b"); y += Math.sin(t * 2) * 0.12;
+  for (let k = 0; k < 4; k++) { const a = t + (k * Math.PI) / 2, b = a + Math.PI / 2, A: [number, number, number] = [Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2], B: [number, number, number] = [Math.cos(b) * 0.2, 0, Math.sin(b) * 0.2]; T.tri(B, A, [0, -0.42, 0], k % 2 ? g : d); T.tri(A, B, [0, 0.22, 0], k % 2 ? d : g); }
+  for (let i = 0; i < T.a.length; i += 6) out.push(x + T.a[i]!, y + T.a[i + 1]!, z + T.a[i + 2]!, T.a[i + 3]!, T.a[i + 4]!, T.a[i + 5]!, 41);
+}
+
 type Load = { b: Box; x: number; z: number; hand(): void };
 export class Errands implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
@@ -79,6 +86,10 @@ export class Errands implements Extra {
   busy() { return this.on.length > 0; }
   /** how many jobs you have done for the town */
   get done() { return this.jobs; }
+  /** something done for the town that was not on its board (quests.ts) */
+  credit() { this.jobs++; this.save(); }
+  /** who in the town has something to ask of you, told at the foot of its board */
+  asks?: (c: PlaceCtx) => Row[];
   /** what your good name adds to what the trades pay (0..NAME_MOST) */
   name() { return Math.min(NAME_MOST, this.jobs * 0.02); }
   private far(e: Errand) { return e.kind === "cart" ? this.o.far?.find((f) => f.id === e.from) ?? null : null; }
@@ -129,6 +140,7 @@ export class Errands implements Extra {
     if (!board && !this.on.length) rows.push({ icon: "📜", name: "No work taken", sub: this.o.name ? `See the notice board in ${this.o.name}` : "See the notice board in the square, by the market", btn: "", ok: false, go: none });
     if (board && !offers.length) rows.push({ icon: "🌙", name: "Nothing more today", sub: "New notices go up in the morning", btn: "", ok: false, go: none });
     rows.push({ icon: "🤝", name: `Your good name${this.o.name ? ` in ${this.o.name}` : ""}: ${this.jobs} job${this.jobs === 1 ? "" : "s"} done`, sub: `The town's trades pay you ${Math.round(this.name() * 100)}% more (at most ${NAME_MOST * 100}%)`, btn: "", ok: false, go: none });
+    if (board) rows.push(...(this.asks?.(c) ?? []));
     if (board && this.o.also) rows.push({ ...this.o.also, btn: "", ok: false, go: none });
     return rows;
   }
@@ -147,11 +159,9 @@ export class Errands implements Extra {
     if (!this.on.length) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } return; }
     if (t - this.late < 0.03 && t >= this.late) return;
     this.late = t;
-    const out: number[] = [], g = hex("#f2c14a"), d = hex("#c9922b");
+    const out: number[] = [];
     for (const s of new Set(this.on.flatMap((e): { x: number; y: number; z: number }[] => { const f = this.far(e); return f && this.waiting.has(e.id) ? [f, this.stop(e.to)] : [this.stop(e.to)]; }))) {
-      const y = s.y + 3.1 + Math.sin(t * 2) * 0.12, T = new Tris();
-      for (let k = 0; k < 4; k++) { const a = t + (k * Math.PI) / 2, b = a + Math.PI / 2, A: [number, number, number] = [Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2], B: [number, number, number] = [Math.cos(b) * 0.2, 0, Math.sin(b) * 0.2]; T.tri(B, A, [0, -0.42, 0], k % 2 ? g : d); T.tri(A, B, [0, 0.22, 0], k % 2 ? d : g); }
-      for (let i = 0; i < T.a.length; i += 6) out.push(s.x + T.a[i]!, y + T.a[i + 1]!, s.z + T.a[i + 2]!, T.a[i + 3]!, T.a[i + 4]!, T.a[i + 5]!, 41);
+      goldMark(out, s.x, s.y + 3.1, s.z, t);
     }
     this.mesh = new Float32Array(out); this.v++;
   }

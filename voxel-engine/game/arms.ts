@@ -112,7 +112,7 @@ export type Blow = { harm: number; reach: number; stun: number;
 /** an arrow as it strikes: how many times its usual harm, and how many times again in the chest or the head */
 export type Shot = { harm: number; vital: number };
 /** what a blow or an arrow did: how much harm, whether it fell, and whether it was only practice */
-export type Hit = { harm: number; down: boolean; practice?: boolean };
+export type Hit = { harm: number; down: boolean; practice?: boolean; /** what fell, by kind */ fell?: string[] };
 /** what has just been learnt */
 export type Learnt = { id: SkillId; level: number };
 

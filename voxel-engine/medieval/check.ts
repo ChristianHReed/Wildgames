@@ -5,6 +5,7 @@
  *    loose or by the crate at the top rank, and no regular pays more for a thing than it costs in town
  *  - what the market is short of, what the regulars ask for and what the festivals want can all be had here
  *  - every upgrade can be reached, and everything to be found or bought for the house has a model
+ *  - every quest can be taken and done: its people are there, its places are dry, open ground out of town, its goods can be had
  *  - prints what a crate of each thing fetches, best first, and what the regulars pay
  *
  * Exit code 1 when a check fails.
@@ -46,6 +47,15 @@ import { YARD } from "../game/yard";
 import { castle, CASTLE_TRADES } from "./castle-life";
 import { millford, MILLFORD_TRADES } from "./millford-life";
 import { CRAFTS } from "./wares";
+import { gearOf } from "../game/arms";
+import type { Quest } from "../game/quests";
+import type { TalkInteraction } from "../game/talk";
+import { townsfolk } from "./folk";
+import { heightAt, makeLand, trunkAt, WILD } from "./land";
+import { loadRealm } from "./realm";
+import { townLayout } from "./town";
+import { inTown } from "./towns";
+import { KEEP, LAKE, MILL, QUESTS } from "./quests";
 
 const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES];
 const problems: string[] = [], YEAR = DAYS * 4;
@@ -192,4 +202,38 @@ console.log(`${TITLE}: a crate of ${CRATE_FILL} at its best, off a cart`);
 console.log([...best].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([k, v]) => `  ${k}${PRESERVED.has(k) ? " (keeps)" : ""} ${Math.round(v)}`).join("\n"));
 console.log("the regulars pay about:\n" + [...paid].map(([k, v]) => `  ${k} · ${v}`).join("\n"));
 console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) => `${s.name} ${s.price}${s.rank ? ` (rank ${s.rank})` : ""}`).join(", ")}`).join("\n          "));
-if (problems.length) { console.error("\nPROBLEMS\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); process.exitCode = 1; } else console.log("\nall good");
+
+// ── quests, on the land as it is ──
+async function quests() {
+  await loadRealm(); makeLand();
+  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams)].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
+  const somebody = (q: Quest, who: string) => { if (!folk.some((f) => f.named?.(who))) problems.push(`${q.name}: there is no ${who}`); };
+  const lies = (q: Quest, p: { x: number; z: number }, beasts: boolean) => {
+    const say = (what: string) => problems.push(`${q.name}: (${p.x}, ${p.z}) is ${what}`);
+    if (heightAt(p.x, p.z) < 0.6) say("in the water"); if (inTown(p.x, p.z)) say("in a town"); if (WILD.steep(p.x, p.z) > (beasts ? 0.6 : 0.45)) say("too steep"); if (!beasts && trunkAt(p.x, p.z, 1.6)) say("in a tree");
+    if (!beasts) return;
+    // (room round it for them to come to)
+    let ok = 0; for (let k = 0; k < 32; k++) { const a = k * 2.4, r = 30 + (k % 8) * 11, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; if (heightAt(x, z) > 0.15 && !inTown(x, z) && WILD.steep(x, z) < 1.05) ok++; }
+    if (ok < 16) say("no place for beasts");
+  };
+  const look = (q: Quest) => {
+    somebody(q, q.from); const last = q.steps[q.steps.length - 1]!; if (last.do === "hunt" || last.do === "find") problems.push(`${q.name} ends with nobody to pay`);
+    if (![LAKE, MILL, KEEP].includes(q.credit)) problems.push(`${q.name} is a job for ${q.credit}, which is nowhere`);
+    if (q.gain && !gearOf(q.gain)?.price) problems.push(`${q.name} gives ${q.gain}, which there is none of`);
+    let worth = 0;
+    for (const s of q.steps) {
+      if ("who" in s) somebody(q, s.who);
+      if (s.do === "bring") { need(q.name, s.item); worth += s.n * Math.max(priceOf(s.item), (best.get(s.item) ?? 0) / CRATE_FILL); if (q.daily && Object.values(costs).some((c) => (c.get(s.item) ?? Infinity) * s.n < q.pay)) problems.push(`${q.name} can be bought for less than it pays, every day`); }
+      if (s.do === "find") { if (s.found.length !== s.spots.length) problems.push(`${q.name} has ${s.spots.length} places and ${s.found.length} finds`); for (const p of s.spots) lies(q, p, false); }
+      if (s.do === "hunt" && s.at) lies(q, s.at, true);
+    }
+    if (q.pay + (gearOf(q.gain ?? "")?.price ?? 0) / 2 < worth) problems.push(`${q.name} pays ${q.pay} for ${Math.round(worth)} of goods`);
+  };
+  if (new Set(QUESTS.map((q) => q.id)).size !== QUESTS.length) problems.push("two quests share an id");
+  const done = new Set<string>(); for (let n = -1; n !== done.size;) { n = done.size; for (const t of QUESTS) if (("on" in t ? t.on(0) : t).needs?.every((k) => done.has(k)) ?? true) done.add(t.id); }
+  for (const t of QUESTS) { if (!done.has(t.id)) problems.push(`${t.id} can never be taken`); if ("on" in t) for (let day = 0; day < YEAR; day++) look({ ...t.on(day), daily: true }); else look(t); }
+  console.log(`quests: ${QUESTS.filter((q) => "on" in q).length} every day, ${QUESTS.filter((q) => !("on" in q)).length} told once`);
+}
+void quests().then(() => {
+  if (problems.length) { console.error("\nPROBLEMS\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); process.exitCode = 1; } else console.log("\nall good");
+});
