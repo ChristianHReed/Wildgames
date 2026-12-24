@@ -34,6 +34,7 @@ export type VoxelOpts = {
     dims?: [number, number, number];
     solid?: boolean;
     steps?: number;
+    surface?: boolean;
 };
 export type Placement = {
     x: number;
@@ -46,6 +47,8 @@ export type Placement = {
 export declare const encode: (r: number, g: number, b: number, steps?: number) => number;
 export declare const decode: (k: number, steps?: number) => [number, number, number];
 export declare function voxelize(tris: ArrayLike<number>, u: number, o?: VoxelOpts): Model;
+/** `voxelize` in slices: each call of what it returns goes on for about `ms` and gives the model once it is done (null: call again) */
+export declare function voxelizing(tris: ArrayLike<number>, u: number, o?: VoxelOpts): (ms?: number) => Model | null;
 /**
  * A model straight from a grid of colour keys (0 = empty, index (y*nz + z)*nx + x), greedy-merged into boxes.
  * This is how anything that is already cells (terrain, a world chunk, edited voxels) becomes the same kind of

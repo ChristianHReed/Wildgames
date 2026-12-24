@@ -13,7 +13,8 @@
  * when you come near, lie down for a rest (most of them at night), and start aside if you run at them; lambs keep by
  * their mothers and race about. How they look and move their feet is in beasts.ts.
  *
- * Anyone more than 110 m from the eye is not drawn.
+ * Only who is in view (farm/sight.ts) and within 110 m of the eye is posed and drawn, and in fewer triangles the further
+ * off they are.
  */
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
@@ -22,6 +23,7 @@ import { NECK, SHOULDER } from "../../farm/style";
 import { normalsOf, setNormals, softNormals, writeSoft } from "../../farm/soft";
 import { BEAST_ROOM, coatOf, drawBeast, moveBeast, standing, type BeastPose, type Kind } from "./beasts";
 import { sky } from "../../farm/sky";
+import { Sight } from "../../farm/sight";
 import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
 
 export type { BeastPose, Kind } from "./beasts";
@@ -88,10 +90,41 @@ function vary(L: Look, id: number): Look {
 const SOFT = 40;
 /** an islander's parts, from the player character's (looks.ts), turned to face +z and moved onto this skeleton:
  * the pelvis at 0.92, the torso from it, the head 0.55 up, shoulders at `sh` and `shY`, knees 0.44 below the hips */
-type Parts = { torso: number[]; head: number[]; uarm: number[]; farm: number[]; thigh: number[]; shin: number[]; skirt: number[]; sh: number; shY: number; hx: number };
+type Parts = { torso: Tri; head: Tri; uarm: Tri; farm: Tri; thigh: Tri; shin: Tri; skirt: Tri; sh: number; shY: number; hx: number };
 const PERSON_PARTS = new Map<string, Parts>();
-function partOf(m: Float32Array, dx: number, dy: number, dz: number): number[] {
-  const o = new Array<number>((m.length / 7) * 6);
+/** further off than `from` metres people are drawn from parts whose corners are drawn together in cells this big (m): about
+ * a pixel or two on a phone from there */
+const COARSER = [{ from: 13, cell: 0.03 }, { from: 32, cell: 0.06 }] as const;
+const COARSE = new WeakMap<Tri, Tri[]>();
+/** a part's triangles: x y z r g b a corner */
+type Tri = Float32Array;
+/** a part as it is drawn from further off (`k`: which of COARSER), made the first time */
+function coarser(tris: Tri, k: number): Tri {
+  let had = COARSE.get(tris); if (!had) COARSE.set(tris, (had = []));
+  if (had[k]) return had[k]!;
+  const s = COARSER[k]!.cell, V = tris.length / 6, cell = new Int32Array(V), ids = new Map<string, number>(), sum: number[] = [], N = normalsOf(tris);
+  for (let v = 0; v < V; v++) {
+    // (corners of one colour only: a sleeve must not sink into the arm in it, nor hair into the head)
+    const key = [0, 1, 2].map((a) => Math.round(tris[v * 6 + a]! / s)).join() + [3, 4, 5].map((a) => Math.round(tris[v * 6 + a]! * 6)).join();
+    let q = ids.get(key); if (q === undefined) { ids.set(key, (q = ids.size)); sum.push(0, 0, 0, 0); }
+    cell[v] = q; for (let a = 0; a < 3; a++) sum[q * 4 + a]! += tris[v * 6 + a]!; sum[q * 4 + 3]!++;
+  }
+  const o: number[] = [], n: number[] = [], seen = new Set<string>();
+  for (let v = 0; v < V; v += 3) {
+    const c = [cell[v]!, cell[v + 1]!, cell[v + 2]!];
+    if (c[0] === c[1] || c[1] === c[2] || c[0] === c[2]) continue;
+    const id = [...c].sort((a, b) => a - b).join(); if (seen.has(id)) continue; seen.add(id); // (two that have come to lie on each other: one is enough)
+    c.forEach((q, i) => {
+      const w = sum[q * 4 + 3]!, p = (v + i) * 6;
+      o.push(sum[q * 4]! / w, sum[q * 4 + 1]! / w, sum[q * 4 + 2]! / w, tris[p + 3]!, tris[p + 4]!, tris[p + 5]!);
+      if (N) n.push(N[(v + i) * 3]!, N[(v + i) * 3 + 1]!, N[(v + i) * 3 + 2]!);
+    });
+  }
+  const out = Float32Array.from(o); if (N) setNormals(out, Float32Array.from(n));
+  return (had[k] = out);
+}
+function partOf(m: Float32Array, dx: number, dy: number, dz: number): Tri {
+  const o = new Float32Array((m.length / 7) * 6);
   for (let i = 0, j = 0; i < m.length; i += 7) { o[j++] = -(m[i]! + dx); o[j++] = m[i + 1]! + dy; o[j++] = -(m[i + 2]! + dz); o[j++] = m[i + 3]!; o[j++] = m[i + 4]!; o[j++] = m[i + 5]!; }
   // (turning about y keeps the winding; nothing to flip)
   const n = softNormals(m).slice(); for (let i = 0; i < n.length; i += 3) { n[i] = -n[i]!; n[i + 2] = -n[i + 2]!; }
@@ -113,8 +146,8 @@ function personParts(L: Look): Parts {
 
 /** what a hand can hold or a figure carry (own space: in front of the chest, y up) */
 export type Item = "can" | "crate" | "basket" | "grapes" | "veg" | "sack" | "barrel" | "sheaf" | "fish" | "jar" | "hoe" | "scythe" | "rod" | "crook" | "net" | "fiddle" | "none";
-const ITEMS = new Map<Item, number[]>();
-function itemTris(k: Item): number[] {
+const ITEMS = new Map<Item, Tri>();
+function itemTris(k: Item): Tri {
   const got = ITEMS.get(k); if (got) return got;
   const o: number[] = [], wood = hx("#8a6a48"), iron = hx("#5a5856"), wick = hx("#a8844e");
   if (k === "crate") { box(o, -0.25, -0.2, -0.2, 0.25, 0.2, 0.2, hx("#b08a5c")); box(o, -0.26, 0.1, -0.21, 0.26, 0.14, 0.21, hx("#9a7448")); }
@@ -133,8 +166,8 @@ function itemTris(k: Item): number[] {
   else if (k === "can") { const c = hx("#8a9a9c"); box(o, -0.09, -0.32, -0.02, 0.09, -0.1, 0.2, c); box(o, -0.02, -0.16, 0.2, 0.02, -0.12, 0.42, c); box(o, -0.05, -0.2, 0.42, 0.05, -0.08, 0.45, c); box(o, -0.012, -0.1, 0.0, 0.012, 0.0, 0.02, c); box(o, -0.012, -0.02, 0.0, 0.012, 0.0, 0.18, c); }
   else if (k === "net") box(o, -0.3, -0.02, -0.25, 0.3, 0.02, 0.25, hx("#b85f36"));
   else if (k === "fiddle") { box(o, -0.09, -0.03, -0.17, 0.09, 0.03, 0.12, hx("#9a5a2a")); box(o, -0.02, -0.02, 0.12, 0.02, 0.02, 0.34, hx("#2a2018")); box(o, -0.06, 0.03, -0.1, 0.06, 0.035, 0.05, hx("#c9a070")); }
-  ITEMS.set(k, o);
-  return o;
+  const f = Float32Array.from(o); ITEMS.set(k, f);
+  return f;
 }
 
 /** what an islander is doing during a step */
@@ -212,21 +245,25 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
     this.t += dt;
     const eye = c.host.player.eye;
     const near = (x: number, z: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < 110;
+    this.sight.look(c.host);
     for (const p of this.people) this.step(p, Math.min(dt, 0.1));
     this.wary(c.host.player, dt);
     for (const a of this.animals) { this.graze(a, Math.min(dt, 0.1)); if (near(a.x, a.z)) this.stir(a, dt); }
-    // the mesh: only who is within 110 m
+    // the mesh: only who is within 110 m, and in view
     this.n = 0;
     // (an islander's parts are built the first time they come near, one islander a frame, so arriving stays smooth)
     let built = false;
     for (const p of this.people) if (near(p.x, p.z)) {
       if (!p.parts) { if (built) continue; p.parts = personParts(p.look); built = true; }
-      this.soft = Math.hypot(p.x - eye[0]!, p.z - eye[2]!) < SOFT;
+      if (!this.sight.sees(p.x, p.y + 1, p.z, 3.5)) continue; // (a rod reaches out that far)
+      const d = Math.hypot(p.x - eye[0]!, p.z - eye[2]!);
+      this.soft = d < SOFT; this.far = d < COARSER[0].from ? -1 : d < COARSER[1].from ? 0 : 1;
       this.drawPerson(p);
     }
-    for (const a of this.animals) if (near(a.x, a.z)) this.drawAnimal(a, Math.hypot(a.x - eye[0]!, a.z - eye[2]!));
-    this.mesh = this.buf.subarray(0, this.n); this.v++;
+    for (const a of this.animals) if (near(a.x, a.z) && this.sight.sees(a.x, a.y + 0.5, a.z, 1.4)) this.drawAnimal(a, Math.hypot(a.x - eye[0]!, a.z - eye[2]!));
+    if (this.n || this.mesh.length) { this.mesh = this.buf.subarray(0, this.n); this.v++; }
   }
+  private readonly sight = new Sight();
 
   shorn?: (id: number) => boolean;
   animalNear(x: number, z: number, reach = 1.8, ok?: (a: AnimalTarget) => boolean): AnimalTarget | null {
@@ -408,7 +445,7 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
       if (tool === "rod") this.emit(itemTris("rod"), { m: mm(root.m, rx(-0.5)), t: hand.t });
       else if (tool === "net") this.emit(itemTris("net"), child(torso, [0, -0.38, 0.42], I3()));
       else if (tool === "crook") this.emit(itemTris("crook"), { m: mm(root.m, rx(-1.45)), t: hand.t });
-      else this.emit(itemTris(tool), { m: hand.m, t: hand.t } as F, true);
+      else this.emit(itemTris(tool), { m: hand.m, t: hand.t });
     }
     if (act === "play") this.emit(itemTris("fiddle"), child(torso, [-0.12, 0.45, 0.2], mm(ry(0.5), rx(-0.2))));
     if (act === "pick" && !p.walking) this.emit(itemTris(s.carry === "veg" ? "veg" : "grapes"), child(eL, [0, -0.3, 0.12], I3()));
@@ -486,22 +523,27 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
   private grow(k: number) { if (this.n + k > this.buf.length) { const b = new Float32Array(Math.ceil((this.n + k) * 1.5)); b.set(this.buf.subarray(0, this.n)); this.buf = b; } }
   /** whoever is drawn now is near enough for soft shading (farm/soft.ts) to show */
   private soft = false;
-  private emit(tris: number[], f: F, flip = false) {
+  /** which of COARSER they are drawn from (-1: in full) */
+  private far = -1;
+  private emit(part: Tri, f: F) {
+    const tris = this.far < 0 || part.length < 1800 ? part : coarser(part, this.far), from = this.n;
     this.grow((tris.length / 6) * 7);
-    const m = f.m, b = this.buf;
-    for (let i = 0; i < tris.length; i += 6) {
-      const x = flip ? tris[i]! : tris[i]!, y = tris[i + 1]!, z = tris[i + 2]!;
-      b[this.n++] = f.t[0] + m[0]! * x + m[3]! * y + m[6]! * z; b[this.n++] = f.t[1] + m[1]! * x + m[4]! * y + m[7]! * z; b[this.n++] = f.t[2] + m[2]! * x + m[5]! * y + m[8]! * z;
-      b[this.n++] = tris[i + 3]!; b[this.n++] = tris[i + 4]!; b[this.n++] = tris[i + 5]!; b[this.n++] = 41;
+    const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = f.m as [number, number, number, number, number, number, number, number, number], [tx, ty, tz] = f.t, b = this.buf;
+    let n = from;
+    for (let i = 0; i < tris.length; i += 6, n += 7) {
+      const x = tris[i]!, y = tris[i + 1]!, z = tris[i + 2]!;
+      b[n] = tx + m0 * x + m3 * y + m6 * z; b[n + 1] = ty + m1 * x + m4 * y + m7 * z; b[n + 2] = tz + m2 * x + m5 * y + m8 * z;
+      b[n + 3] = tris[i + 3]!; b[n + 4] = tris[i + 4]!; b[n + 5] = tris[i + 5]!; b[n + 6] = 41;
     }
+    this.n = n;
     const N = this.soft ? normalsOf(tris) : undefined;
-    if (N) writeSoft(N, m, b, this.n - (tris.length / 6) * 7);
+    if (N) writeSoft(N, f.m, b, from);
   }
   /** a thin line as a flat strip (a fishing line) */
   private line(a: number[], b: number[], c: RGB) {
     const o: number[] = [], w = 0.006;
     for (const [dx, dz] of [[w, 0], [0, w]]) for (const p of [[a[0]! - dx, a[1]!, a[2]! - dz], [a[0]! + dx, a[1]!, a[2]! + dz], [b[0]! + dx, b[1]!, b[2]! + dz], [a[0]! - dx, a[1]!, a[2]! - dz], [b[0]! + dx, b[1]!, b[2]! + dz], [b[0]! - dx, b[1]!, b[2]! - dz]]) o.push(p[0]!, p[1]!, p[2]!, c[0], c[1], c[2]);
-    this.emit(o, { m: I3(), t: [0, 0, 0] });
+    this.emit(Float32Array.from(o), { m: I3(), t: [0, 0, 0] });
   }
 }
 const hand0 = (f: F): V3 => { const o = mv(f.m, [0, -0.3, 0]); return [f.t[0] + o[0], f.t[1] + o[1], f.t[2] + o[2]]; };

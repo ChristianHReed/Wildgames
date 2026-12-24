@@ -50,6 +50,8 @@ export type Scene = {
    * `thin` of them, 4 floats each (x, y, z, height; a conifer's height is negative), of `treeColor`.
    */
   stream?: { tile: number; ring: number; kindsAt(tx: number, tz: number): Kind[];
+    /** make one model that will be needed further on, the nearest to (x, z) first (called when nothing else is going on); false: all are made */
+    ahead?(x: number, z: number): boolean;
     farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; treeColor(x: number, z: number, conifer: boolean): RGB;
     /** what is built in a square of ground, in plain outline, to be seen from far off: triangles, 6 floats a corner (x y z, r g b) */
     farThings?(x0: number, z0: number, size: number): ArrayLike<number> };

@@ -176,3 +176,24 @@ Also changed, on every tier:
 - **No `discard` in the main shader**, in any season. A shader that can discard stops Apple GPUs from skipping hidden pixels.
 - **Shadow pass culled** to the chunks inside the map's 104 m box (it drew the whole world). Redraws while the rings move are spaced 0.4–1.4 s by tier.
 - **Uniform locations cached** per program (`loc`). The stats line (`world.stats()` and a text change that a MutationObserver watches) is updated twice a second, and only while it shows.
+
+## The Realm: people, far towns and hitches
+Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the main thread's own work a frame, before → after. The graphics chip was not measured, and none of it on a real phone.
+
+| | Before | After |
+| --- | --- | --- |
+| Page ready | 17.0 s | 10.2 s |
+| Lakeside, standing: median / slowest 5% | 106 / 144 ms | 53 / 76 ms |
+| Castle, standing: median / slowest 5% | 66 / 98 ms | 42 / 55 ms |
+| Running through Lakeside: median / slowest 5% / worst | 114 / 391 / 662 ms | 66 / 141 / 289 ms |
+| Along the road at 9 m/s: median / slowest 5% / worst | 119 / 227 / 334 ms | 73 / 135 / 161 ms |
+| Sent to the graphics chip a frame, Lakeside | 12.2 MB | 3.9 MB |
+| JS heap after loading | 364 MB | 239 MB |
+
+- **People and animals only in view** (`farm/sight.ts`): whatever is posed and meshed every frame asks whether it can be seen first. They cast no shadow in the sun's map, so nothing on screen changes.
+- **People in fewer triangles further off** (`island/chain/folk.ts` `COARSER`): from 13 m a part's corners are drawn together in 3 cm cells, from 32 m in 6 cm ones, colour by colour (else hair sinks into the head).
+- **The game's still layers have a box** (`gameBox` in `farm/viewer.ts`): the goods on show, the garden and your house were drawn wherever you were. Now only in view and, in a streamed land, within 170 m.
+- **A town's models are made when needed** (`laterKind`): give `KindList.add` a function. Those further on are made one by one while nothing else loads (`Scene.stream.ahead`).
+- **Voxelizing in slices** (`voxelizing` in `voxelcore.ts`): a house's cells took a quarter of a second in one go as you walked up to it. `World.ensure` with a time limit now spreads it.
+- **Leaving tiles behind**: one tile is let go a frame, and at least 24 columns of the ambient occlusion texture are sent a frame.
+- **Next**: a person's looks are still built in one go the first time they come near (`personParts`, ~20 ms unslowed).
