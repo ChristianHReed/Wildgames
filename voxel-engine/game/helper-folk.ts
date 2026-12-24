@@ -14,7 +14,7 @@ const LOOK = {
   deckhand: islander({ sex: "m", age: "young", outfit: 0, hatKind: "cap", top: hex("#b5533c"), legs: hex("#2f3b4a"), hair: 1, hairColour: 0, beard: 2, skin: 3 }),
   captain: islander({ sex: "f", age: "old", outfit: 1, hatKind: "cap", top: hex("#2b4a6b"), legs: hex("#3a3633"), hair: 7, hairColour: 6, skin: 2 }),
 };
-const SAYS: Record<HelperId, string> = {
+export const SAYS: Record<HelperId, string> = {
   farmhand: "I water what's dry, pick what's ripe, and sow again from the seed in your stores. Leave me the seed you want grown, and wheat for the trough.",
   deckhand: "I'm out in the rowboat before the gulls are up, and the catch goes in your stores. When you shoot the net, leave the hauling to me.",
   captain: "Half for me and the crew, half for you, every dawn. Tell me which two markets, and I'll find the cargo.",
@@ -39,10 +39,13 @@ export class HelperFolk extends Folk {
   send(id: HelperId, step: Step, done: () => void) { this.task(HELPER_IDS.indexOf(id), [step, { act: "stand", secs: 1e9 }], undefined, done); }
   /** at the helm, wherever the ship is now */
   steer(id: HelperId, at: { x: number; y: number; z: number; yaw: number }) { this.about.add(id); this.post(HELPER_IDS.indexOf(id), at); }
+  /** the one with a wagon of her own, wherever she is on the road (null: not about) */
+  cart: { x: number; z: number } | null = null;
   where(id: HelperId) { return this.placeOf(HELPER_IDS.indexOf(id)); }
   acts(c: PlaceCtx): PlaceAct[] {
     const near = [...this.about].some((id) => { const p = this.where(id); return Math.hypot(p.x - c.me.x, p.z - c.me.z) < 2.4 && Math.abs(p.y - c.me.footY) < 1.6; });
-    return near ? [{ id: "helpers", icon: "🤝", label: "Your helpers", go: this.panel }] : [];
+    const w = this.cart, by = !!w && Math.hypot(w.x - c.me.x, w.z - c.me.z) < 4.2;
+    return near || by ? [{ id: "helpers", icon: "🤝", label: "Your helpers", go: this.panel }] : [];
   }
 }
 

@@ -296,6 +296,8 @@ export class Wagon implements Extra, Loaded {
     f.t[1] += jog;
     return { frame: { m: [-m[0]!, -m[1]!, -m[2]!, m[3]!, m[4]!, m[5]!, -m[6]!, -m[7]!, -m[8]!], t: f.t as [number, number, number] }, seatY: s.y - s.foot };
   }
+  /** where whoever has the reins sits */
+  sitting() { return this.sit(-1); }
   driverSeat(): Driver { return { ...this.sit(this.beside ?? -1), cam: { far: 5.6 + this.cls.front, up: 1.7 }, speed: this.speed, passenger: this.beside !== null } as Driver; }
   private mount(c: PlaceCtx) {
     this.driven = true; this.goal = null; this.cruise = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.12; c.sound("lift"); sfx("whinny", { vol: 0.5 });

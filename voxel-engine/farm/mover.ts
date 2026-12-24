@@ -9,6 +9,9 @@ import { W0, type World } from "./world";
 const TAU = Math.PI * 2;
 export const wrap = (a: number) => a - Math.round(a / TAU) * TAU;
 
+/** the fastest the body turns to face another way (rad/s): right round takes a quarter of a second, so the feet can follow */
+const TURN = 13;
+
 export class Mover {
   /** the ground speed (m/s), eased, and without what a deck carries you along */
   speed = 0;
@@ -23,10 +26,10 @@ export class Mover {
     this.last = [p.x, p.z];
     this.speed += ((jumped ? this.speed : v) - this.speed) * (1 - Math.exp(-dt * 16));
     this.face += turn;
-    const to = (yaw: number, k: number) => { this.face += wrap(yaw - this.face) * (1 - Math.exp(-dt * k)); };
+    const to = (yaw: number, k: number, most = Infinity) => { this.face += Math.max(-most * dt, Math.min(most * dt, wrap(yaw - this.face) * (1 - Math.exp(-dt * k)))); };
     if (riding !== undefined) this.face = riding;
     else if (aim) to(p.yaw, 22);
-    else if (v > 0.3 && !jumped) to(Math.atan2(-vx, -vz), 11); // (face the way you go)
+    else if (v > 0.3 && !jumped) to(Math.atan2(-vx, -vz), 18, TURN); // (face the way you go)
     return {
       act: riding !== undefined ? "ride" : p.swimming ? "swim" : !p.grounded && Math.abs(p.vy) > 0.5 ? "air" : this.speed > 0.25 ? "walk" : "stand",
       x: p.x, y: p.footY, z: p.z, yaw: this.face, speed: this.speed, run, vy: p.vy, look: p.pitch, lookYaw: wrap(p.yaw - this.face),

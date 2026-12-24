@@ -360,3 +360,35 @@ export function jetty(len: number, deep: number, bare = false): Part[] {
   return [...built(t), ...(bare ? [] : looseParts(onJetty(len)))];
 }
 void PO; void ST; void MED;
+
+/** a trader's storehouse: oak boards under thatch, held up off the damp (and the mice) on mushroom-shaped stones, with a pair of barred doors to
+ * +z and three stone steps up to them. A merchant's warehouse, in the realm (game/network.ts) */
+export const STORE = { hx: 1.75, hz: 1.4 };
+export function storehouse(seed: number): Part[] {
+  const r = rng(seed), t = new Tris(2, true), { hx, hz } = STORE, F = 0.56, Yw = 2.62, D = 0.72, H = 2.36;
+  // the staddle stones, and the frame they carry
+  for (const x of [-hx + 0.16, 0, hx - 0.16]) for (const z of [-hz + 0.16, hz - 0.16]) { t.tube([x, -0.4, z], [x, 0.26, z], 0.17, 0.11, 8, M.stoneB); t.tube([x, 0.24, z], [x, 0.36, z], 0.25, 0.15, 10, M.stoneA); }
+  for (const z of [-hz + 0.16, hz - 0.16]) t.box(-hx, 0.36, z - 0.09, hx, 0.5, z + 0.09, M.oakB);
+  for (const x of [-hx + 0.16, 0, hx - 0.16]) t.box(x - 0.08, 0.38, -hz, x + 0.08, 0.5, hz, M.oak);
+  t.box(-hx, 0.5, -hz, hx, F, hz, M.plankB);
+  // boards lapping down the walls, between oak posts
+  const wall = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number) => { for (let y = y0, k = 0; y < y1 - 0.02; y += 0.2, k++) t.box(x0, y, z0, x1, Math.min(y1, y + 0.215), z1, (k + Math.floor(r() * 2)) % 2 ? M.plank : M.plankB); };
+  wall(-hx + 0.05, -hz + 0.05, hx - 0.05, -hz + 0.11, F, Yw); for (const s of [-1, 1]) { wall(s > 0 ? hx - 0.11 : -hx + 0.05, -hz + 0.05, s > 0 ? hx - 0.05 : -hx + 0.11, hz - 0.05, F, Yw); wall(s > 0 ? D : -hx + 0.05, hz - 0.11, s > 0 ? hx - 0.05 : -D, hz - 0.05, F, Yw); }
+  wall(-D, hz - 0.11, D, hz - 0.05, H, Yw);
+  for (const x of [-hx, hx - 0.14]) for (const z of [-hz, hz - 0.14]) t.box(x, F, z, x + 0.14, Yw, z + 0.14, M.oak);
+  for (const x of [-D - 0.12, D]) t.box(x, F, hz - 0.14, x + 0.12, Yw, hz + 0.02, M.oakB); t.box(-D - 0.12, H, hz - 0.14, D + 0.12, H + 0.13, hz + 0.02, M.oakB);
+  for (const z of [-hz, hz - 0.16]) t.box(-hx - 0.05, Yw, z, hx + 0.05, Yw + 0.16, z + 0.16, M.oakB);
+  // the gables, board by board under the slope
+  const n = 11, w = (2 * hz) / n; for (const s of [-1, 1]) for (let i = 0; i < n; i++) { const a = -hz + i * w, top = Yw + 0.1 + (hz - Math.max(Math.abs(a), Math.abs(a + w))) * 1.0; t.box(s > 0 ? hx - 0.1 : -hx + 0.04, Yw, a, s > 0 ? hx - 0.04 : -hx + 0.1, top, a + w - 0.01, i % 2 ? M.plank : M.plankB); }
+  thatch({ t, ridge: "x", ha: hx, hs: hz, Yw: Yw + 0.1, p: 1 }, r, 0.42, 0.26);
+  // the doors: boards, strap hinges, and a bar across both
+  for (let i = 0; i < 8; i++) { const a = -D + (i * 2 * D) / 8; t.box(a + 0.006, F + 0.02, hz - 0.1, a + (2 * D) / 8 - 0.006, H, hz - 0.03, i % 2 ? M.oakC : M.oakB); }
+  for (const s of [-1, 1]) for (const y of [F + 0.28, H - 0.34]) t.box(s > 0 ? 0.1 : -D, y, hz - 0.032, s > 0 ? D : -0.1, y + 0.07, hz - 0.012, M.iron);
+  t.box(-D + 0.06, 1.36, hz - 0.02, D - 0.06, 1.48, hz + 0.04, M.plank); for (const x of [-0.46, 0.4]) t.box(x, 1.33, hz - 0.03, x + 0.06, 1.51, hz + 0.06, M.iron);
+  // the steps, a hand's breadth short of the sill so nothing climbs them
+  for (let k = 0; k < 3; k++) t.box(-0.62, -0.3, hz + 0.1 + (2 - k) * 0.27, 0.62, 0.16 * (k + 1), hz + 0.1 + (3 - k) * 0.27, k % 2 ? M.stoneC : M.stoneA);
+  // its sign on an iron arm: a corded bale
+  t.box(D + 0.42, 2.2, hz, D + 0.45, 2.23, hz + 0.62, M.iron); t.box(D + 0.42, 1.72, hz + 0.12, D + 0.45, 2.14, hz + 0.56, M.gold); for (const q of [0.2, 0.46]) t.box(D + 0.428, 2.14, hz + q, D + 0.442, 2.2, hz + q + 0.02, M.iron);
+  t.box(D + 0.405, 1.82, hz + 0.21, D + 0.465, 2.04, hz + 0.47, M.oakB); t.box(D + 0.4, 1.82, hz + 0.33, D + 0.47, 2.04, hz + 0.35, M.rope); t.box(D + 0.4, 1.92, hz + 0.21, D + 0.47, 1.94, hz + 0.47, M.rope);
+  return built(t);
+}

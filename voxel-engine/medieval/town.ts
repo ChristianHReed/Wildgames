@@ -17,7 +17,7 @@ import { noticeBoard } from "../game/jobdesk";
 import { furnish, type Room } from "./rooms";
 import type { Layout } from "../game/layout";
 import type { Butt } from "../game/drill";
-import { M, hitchingRail, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
+import { M, STORE, storehouse, hitchingRail, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
 
 type H = (x: number, z: number) => number;
 /** nothing of the town (its roads aside) is further than this from the square */
@@ -29,6 +29,8 @@ const HOME_R: Rect = { x0: HOME.x - 4.4, z0: HOME.z - 3.6, x1: HOME.x + 5.9, z1:
 const COOK: Rect = { x0: -44.4, z0: -13, x1: -40.4, z1: -9 }, GARDEN: Rect = { x0: -57, z0: -14, x1: -49, z1: -8 }, PLOT2: Rect = { x0: -57, z0: -22.5, x1: -49, z1: -16.5 };
 /** the barn stands behind your house, facing it; what grazes on your ground is yours */
 const BARN = { x: -36, z: -21.5, yaw: 0 }, BARN_R: Rect = { x0: BARN.x - 2.8, z0: BARN.z - 2.4, x1: BARN.x + 2.8, z1: BARN.z + 3.6 }, HOMESTEAD: Rect = { x0: -62, z0: -32, x1: -24.5, z1: -1.5 };
+/** the trader's storehouse for sale, at the square's north-west corner (game/network.ts) */
+const DEPOT = { x: -16.2, z: -17, yaw: 0 }, DEPOT_R: Rect = { x0: DEPOT.x - STORE.hx - 0.4, z0: DEPOT.z - STORE.hz - 0.4, x1: DEPOT.x + STORE.hx + 0.4, z1: DEPOT.z + STORE.hz + 1.6 };
 /** the green's fair: the middle of its ring, how wide, how far out its tables stand */
 export const FAIR = { x: 39, z: 16, r: 4.2, gap: 2.4 };
 const TOWER = { x: 35, z: -28 }, JETTY = { x: -8, z: 50.4, len: 17 };
@@ -78,12 +80,12 @@ const KEEP: Rect[] = [];
 export function levelTown(h: H) {
   FLATS.add(SQUARE, h(0, 0), 0.8);
   for (const o of HOUSES) { const r = pad(o, 0.5); FLATS.add(r, h(o.x, o.z), 0.5); KEEP.push(r); }
-  FLATS.add(HOME_R, h(HOME.x, HOME.z), 0.6); FLATS.add(COOK, h(HOME.x, HOME.z), 0.6); FLATS.add(BARN_R, h(BARN.x, BARN.z), 0.5);
+  FLATS.add(HOME_R, h(HOME.x, HOME.z), 0.6); FLATS.add(COOK, h(HOME.x, HOME.z), 0.6); FLATS.add(BARN_R, h(BARN.x, BARN.z), 0.5); FLATS.add(DEPOT_R, h(DEPOT.x, DEPOT.z), 0.5);
   FLATS.add(GARDEN, h(-53, -11), 0.5); FLATS.add(PLOT2, h(-53, -19), 0.5);
   FLATS.add(rect(TOWER.x, TOWER.z, 4, 4), h(TOWER.x, TOWER.z) + 1.6, 0.6);
   FLATS.add(GREEN, h(39, 16), 0.8);
   FLATS.add(DRILL, h(60, -30), 0.4);
-  KEEP.push(DRILL, SQUARE, HOME_R, BARN_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6));
+  KEEP.push(DRILL, SQUARE, HOME_R, BARN_R, DEPOT_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6));
 }
 
 const cob = [hex("#aaa088"), hex("#999988"), hex("#bbaa99"), hex("#99907a")], dirt = [hex("#a58a62"), hex("#98805a"), hex("#b0946a")], soil = hex("#6b4a2f"), furrow = hex("#553a24");
@@ -145,6 +147,7 @@ export function townKinds(h: H): Kind[] {
   HOUSES.forEach((o, i) => K.add(`room-${i}`, () => furnish(o.room, o, true), [at(o.x, o.z, o.yaw)]));
   K.add("notice-board", () => noticeBoard(), [at(BOARD.x, BOARD.z)]);
   K.add("watchtower", () => watchtower(true), [at(TOWER.x, TOWER.z)]);
+  K.add("storehouse", () => storehouse(71), [at(DEPOT.x, DEPOT.z, DEPOT.yaw)]);
   K.add("market-hall", () => marketHall(true), [at(HALL[0], HALL[1])]);
   K.add("well", () => well(31), [at(-6.4, 2.6)]);
   K.add("stall-a", () => stall(41, "bread", M.blue, true), [at(...STALLS.bread, S)]);
@@ -185,6 +188,7 @@ export function townLayout(h: H): Layout {
     garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, barn: BARN, homestead: HOMESTEAD, wheat: WHEAT, beach: shore(h),
     jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, smoke: { x: -45.6, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
     market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-12.1, -2.4]],
+    depot: { ...DEPOT, y: h(DEPOT.x, DEPOT.z) }, angler: { mend: [JETTY.x + 0.7, 0.62, JETTY.z + 2.4], fish: [JETTY.x + 0.75, 0.62, JETTY.z + 9.5], face: Math.PI / 2 },
     fair: { ...FAIR, yaw: 0 },
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),
