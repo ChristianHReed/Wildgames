@@ -39,8 +39,8 @@ export const HOUSES: Built[] = [
   { ...post(8.5, 33, W), seed: 211, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubC, chimney: true, room: "home", who: "Meriel", what: "The cottage across the south lane" },
   { ...post(-10, 43, E), seed: 212, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daub, chimney: true, room: "home", who: "Gervase", what: "The tall house at the end of the south lane" },
   { ...post(-9.5, -33, E), seed: 213, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daubD, chimney: true, room: "home", who: "Edony", what: "The cottage on the Lakeside road" },
-  { ...post(8, -36, W), seed: 214, hx: 2.755, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubB, chimney: true, room: "home", who: "Ralf", what: "The tall cottage on the Lakeside road" },
-  { ...post(-38, -9, N), seed: 215, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Sabina", what: "The cottage on the castle road, north side" },
+  { ...post(8, -36, W), seed: 214, hx: 2.755, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubB, chimney: true, door: 1, room: "home", who: "Ralf", what: "The tall cottage on the Lakeside road" },
+  { ...post(-38, -9, N), seed: 215, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daub, chimney: true, door: 1, room: "home", who: "Sabina", what: "The cottage on the castle road, north side" },
   { ...post(-40, 10, S), seed: 216, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daubC, chimney: true, room: "home", who: "Walter", what: "The cottage on the castle road, south side" },
 ];
 export const houseOf = (room: Built["room"]) => HOUSES.find((h) => h.room === room)!;

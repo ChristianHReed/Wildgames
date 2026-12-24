@@ -55,15 +55,23 @@ export function wallSteps(): Part[] {
 /** a round tower on a corner: walls meet it from +x and +z at the height of their walk, and its foot has a door between them */
 export function drumTower(): Part[] {
   const r = rng(631), t = new Tris(2, true), n = 16, R = DRUM.r, T = 0.7, top = DRUM.top, mid = R - T / 2, half = (R * Math.tan(Math.PI / n)) + 0.02, W = WALL.walk;
-  const seg = (k: number, y0: number, y1: number, r0: number, r1: number, c: RGB, w = half) => {
+  /** (`side`: moved along the ring) */
+  const seg = (k: number, y0: number, y1: number, r0: number, r1: number, c: RGB, w = half, side = 0) => {
     if (y1 - y0 < 0.01) return; const a = (k / n) * Math.PI * 2, C = Math.cos(a), S = Math.sin(a), m = (r0 + r1) / 2;
-    t.obox([C * m, (y0 + y1) / 2, S * m], [-S, 0, C], [0, 1, 0], [C, 0, S], [(w * m) / mid, (y1 - y0) / 2, (r1 - r0) / 2], c);
+    t.obox([C * m - S * side, (y0 + y1) / 2, S * m + C * side], [-S, 0, C], [0, 1, 0], [C, 0, S], [(w * m) / mid, (y1 - y0) / 2, (r1 - r0) / 2], c);
   };
   for (let k = 0; k < n; k++) {
     const shade = k % 2 ? M.stone : [M.stone[0] * 0.97, M.stone[1] * 0.97, M.stone[2] * 0.97] as RGB;
     /** what is left open in this side: the doors to the wall walks, the foot's door, arrow slits */
     const gaps: [number, number][] = k === 0 || k === 4 ? [[W, W + 2.2]] : k === 2 ? [[0.2, 2.4]] : [];
-    let y = -1.6; for (const [a, b] of gaps) { seg(k, y, a, R - T, R, shade); y = b; } seg(k, y, top, R - T, R, shade);
+    let y = -1.6; for (const [a, b] of gaps) { seg(k, y, a, R - T, R, shade); y = b; }
+    // (beside a door the ring stands back, or the way through is no wider than you are)
+    for (const [q, a, b] of [[2, 0.2, 2.4], [0, W, W + 2.2], [4, W, W + 2.2]] as const) {
+      const e = ((k - q + 24) % 16) - 8; if (Math.abs(e) !== 1) continue;
+      if (a > y) seg(k, y, a, R - T, R, shade);
+      seg(k, a, b, R - T, R, shade, half - 0.16, e * 0.16); y = b;
+    }
+    seg(k, y, top, R - T, R, shade);
     seg(k, -1.6, 0.2, R - 0.05, R + 0.2, M.stoneB);
     for (let q = 0; q < 9; q++) { const yy = 0.4 + q * 1.05 + r() * 0.5; if (gaps.some(([a, b]) => yy + 0.4 > a - 0.1 && yy < b + 0.1) || yy > top - 0.9) continue; seg(k, yy, yy + 0.3 + r() * 0.1, R, R + 0.03 + r() * 0.02, pick(r, STONES), half * (0.35 + r() * 0.5)); }
     if (k % 4 === 2 && k !== 2) for (const yy of [1.5, 7]) seg(k, yy, yy + 1.2, R - 0.02, R + 0.045, M.dark, 0.07); // arrow slits

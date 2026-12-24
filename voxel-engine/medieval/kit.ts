@@ -160,7 +160,7 @@ export type TownHouse = { seed: number; hx: number; hz: number; floors: 1 | 2 | 
 export function timbered(roof: TownHouse["roof"], daub: RGB, sign?: RGB): HouseStyle {
   const pitch = roof === "thatch" ? 1.0 : 1.12;
   return {
-    pitch, roof: roof === "thatch" ? (R, r) => thatch(R, r) : roof === "shingle" ? shingle : slate,
+    landing: 0.8, pitch, roof: roof === "thatch" ? (R, r) => thatch(R, r) : roof === "shingle" ? shingle : slate,
     stone: M.stone, stoneTo: (floors, at) => (floors > 1 ? at : 1.0), timber: M.oakB, floorA: M.floorA, floorB: M.floorB, chimney: M.stone,
     skin: (m, holes, y) => {
       frame(m, holes, y, daub, pitch);

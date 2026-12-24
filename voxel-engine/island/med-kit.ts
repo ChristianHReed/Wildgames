@@ -342,6 +342,8 @@ export type HouseStyle = {
   stone: RGB; stoneTo(floors: number, at: number): number;
   timber: RGB; floorA: RGB; floorB: RGB; chimney: RGB; tank?: RGB;
   /** what goes on over the walls: the frame, stones that stand out */
+  /** the floor left clear at the foot of a stair, from the wall (0.6 m if not told); told, the hole in the floor above starts over the first step, too */
+  landing?: number;
   skin(m: Mason, holes: Record<Side, Hole[]>, y: { floors: number; from: number; Yw: number; FH: number; Y0: number }): void;
 };
 /** how a building looks outside on another island than Carthage; its rooms, stairs and doors stay as they are.
@@ -417,7 +419,7 @@ export function medHouse(o: HouseOpt): Part[] {
   // the floor above 1.3 m wide and its whole length but the first step, so a body turned off the grid's axes (where
   // the wall and the floor edge read as a ragged line of cells) still fits up it and the head clears the floor.
   const lvl = (f: number) => (f === 0 ? Y0 : f === o.floors ? Yw + 0.11 : Y0 + f * FH - 0.2); // each floor's top
-  const nSt = o.floors - 1 + (o.roof === "flat" ? 1 : 0), SW = 1.0, HW = 1.3;
+  const nSt = o.floors - 1 + (o.roof === "flat" ? 1 : 0), SW = 1.0, HW = 1.3, LAND = St?.landing ?? 0.6;
   type Rect = [number, number, number, number]; // x0, z0, x1, z1
   const holesAt: Rect[][] = Array.from({ length: o.floors + 1 }, () => []);
   for (let k = 0; k < nSt; k++) {
@@ -426,13 +428,13 @@ export function medHouse(o: HouseOpt): Part[] {
     // step face shares a plane with the tiles or boards it meets)
     const top = (i: number) => y0 + (i + 1) * rise - (i === N - 1 ? 0.003 : 0), foot = y0 - 0.017;
     if (k % 2 === 0) { // along the back wall
-      const run = Math.min(0.27, (2 * ix - 1.15) / N), sx = -ix + 0.6;
+      const run = Math.min(0.27, (2 * ix - 0.55 - LAND) / N), sx = -ix + LAND;
       for (let i = 0; i < N; i++) t.box(sx + i * run, foot, -iz, sx + (i + 1) * run, top(i), -iz + SW, c(i));
-      holesAt[k + 1]!.push([sx + run, -iz, sx + run * N + 0.05, -iz + HW]);
+      holesAt[k + 1]!.push([sx + (St?.landing ? 0 : run), -iz, sx + run * N + 0.05, -iz + HW]);
     } else { // along the -x wall, clear of the balcony door and of the hole behind
-      const sz = iz - 0.6 - (bal >= 0 && at(bal) < 0 ? 1.0 : 0), run = Math.min(0.27, (sz + iz - HW - 0.1) / N);
+      const sz = iz - LAND - (bal >= 0 && at(bal) < 0 ? 1.0 : 0), run = Math.min(0.27, (sz + iz - HW - 0.1) / N);
       for (let i = 0; i < N; i++) t.box(-ix, foot, sz - (i + 1) * run, -ix + SW, top(i), sz - i * run, c(i));
-      holesAt[k + 1]!.push([-ix, sz - run * N - 0.05, -ix + HW, sz - run]);
+      holesAt[k + 1]!.push([-ix, sz - run * N - 0.05, -ix + HW, sz - (St?.landing ? 0 : run)]);
     }
   }
   /** a rectangle less the holes that cross it */
