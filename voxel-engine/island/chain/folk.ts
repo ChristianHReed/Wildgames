@@ -24,7 +24,7 @@ import { normalsOf, setNormals, softNormals, writeSoft } from "../../farm/soft";
 import { BEAST_ROOM, coatOf, drawBeast, moveBeast, standing, type BeastPose, type Kind } from "./beasts";
 import { sky } from "../../farm/sky";
 import { Sight } from "../../farm/sight";
-import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker } from "../../game/talk";
+import { islanderTalk, nameFor, rayPerson, type Busy, type Talk, type TalkCtx, type TalkInteraction, type Talker, HOST_NEARER } from "../../game/talk";
 
 export type { BeastPose, Kind } from "./beasts";
 
@@ -297,7 +297,7 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
   private talker(p: Person): Talker {
     const busy = this.busy(p);
     const L = p.look, icon = L.sex === "f" ? (L.age === "old" ? "👵" : "👩") : L.beard >= 5 ? "🧔" : L.age === "old" ? "👴" : "👨";
-    return { id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, talk: (c) => ({ ...(p.job.talk?.(c) ?? islanderTalk(p.name, busy, p.id, c)), icon }) };
+    return { id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, host: !!p.job.talk, talk: (c) => ({ ...(p.job.talk?.(c) ?? islanderTalk(p.name, busy, p.id, c)), icon }) };
   }
   /** what they are busy with, for what they say */
   private busy(p: Person): Busy {
@@ -307,7 +307,7 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
   }
   talkerNear(x: number, z: number, reach = 2.2): Talker | null {
     let best: Person | null = null, bd = reach;
-    for (const p of this.people) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
+    for (const p of this.people) { const d = Math.hypot(p.x - x, p.z - z), k = p.job.talk ? d - HOST_NEARER : d; if (d < reach && k < bd) { bd = k; best = p; } }
     return best ? this.talker(best) : null;
   }
   named(name: string): Talker | null { const p = this.people.find((o) => o.name === name); return p ? this.talker(p) : null; }

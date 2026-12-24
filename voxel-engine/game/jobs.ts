@@ -16,7 +16,7 @@
 import { setting } from "./setting";
 import { CRATE_FILL, priceOf } from "./economy";
 import { TRADING, mulNow } from "./demand";
-import { nextFest, type Fest } from "./festivals";
+import { marketOf, nextFest, type Fest } from "./festivals";
 
 export type JobKind = "errand" | "supply" | "crates" | "passenger";
 /** a moment: day count and hour */
@@ -92,7 +92,7 @@ const supply = (id: string, from: string, to: string, item: string, n: number, b
 
 /** a festival's own jobs: the same on every board, till the dancing starts */
 function festJobs(f: Fest, day: number, isle: string, dist: (a: string, b: string) => number): Job[] {
-  const j = FEST_JOBS[f.id]!, by = { day, hour: f.dance[0] }, to = f.isle, list: Job[] = [];
+  const j = FEST_JOBS[f.id]!, by = { day, hour: f.dance[0] }, to = marketOf(f), list: Job[] = [];
   j.table.forEach(([item, n], i) => {
     // (priced for the day itself, so it doesn't change overnight)
     list.push({ ...supply(`fest:${day}:table${i}`, isle, to, item, n, by, FEST_SUPPLY, day), fest: f.id });

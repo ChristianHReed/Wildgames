@@ -41,7 +41,7 @@ import * as saves from "../game/saves";
 import { setting } from "../game/setting";
 
 /** both ends must run the same game: the messages and the save's shape change between versions */
-const VERSION = 14;
+const VERSION = 15;
 /** players in one room: the host and three friends (each draws the others' characters: kept small for phones) */
 export const MAX_ONLINE = 4;
 const SEND_HZ = 10;

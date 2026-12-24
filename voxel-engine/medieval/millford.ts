@@ -63,6 +63,8 @@ const WHEAT: Rect[] = [{ x0: O.x - 82, z0: O.z + 8, x1: O.x - 60, z1: O.z + 20 }
 export const PASTURE: Rect = { x0: O.x + 22, z0: O.z + 34, x1: O.x + 44, z1: O.z + 54 };
 const strip = (x0: number, z0: number, x1: number, z1: number, a: string, b: string): [Rect, RGB, RGB] => [{ x0: O.x + x0, z0: O.z + z0, x1: O.x + x1, z1: O.z + z1 }, hex(a), hex(b)];
 /** the open fields, as colours: cut wheat, ploughland, greens, cut wheat, ploughland, greens */
+/** the meadow Harvest Home is held on, east of the square (feasts.ts) */
+export const FAIR = { x: O.x + 33, z: O.z + 24, r: 4, gap: 2.4 };
 export const STRIPS = [strip(-104, -50, -58, -38, "#c9b06a", "#b99f5a"), strip(-104, -36, -58, -26, "#7d6040", "#6d5236"), strip(-104, -24, -58, -14, "#86a24c", "#7a9642"), strip(-56, -50, -20, -24, "#c9b06a", "#b99f5a"), strip(14, -62, 58, -46, "#7d6040", "#6d5236"), strip(40, -44, 66, -16, "#86a24c", "#7a9642")];
 
 const road = (pts: P2[], w = 1.4) => PATHS.add(pts, w);
@@ -77,7 +79,8 @@ export const MILLFORD: Site = {
     FLATS.add(SQUARE, h(O.x, O.z), 0.8);
     for (const o of [...HOUSES, CHURCH_AT, BELL_AT]) { const r = pad(o, o === BELL_AT ? 0.3 : 0.5), mill = "room" in o && o.room === "mill"; FLATS.add(mill ? pad(o, 0.05) : r, mill ? MILL_FOOT : o === BELL_AT ? h(CHURCH_AT.x, CHURCH_AT.z) : h(o.x, o.z), mill ? 0 : 0.5); KEEP.push(r); }
     const d = rect(DEPOT.x, DEPOT.z + 0.6, STORE.hx + 0.4, STORE.hz + 1); FLATS.add(d, h(DEPOT.x, DEPOT.z), 0.5);
-    KEEP.push(d, SQUARE, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STANDS.map((s) => rect(s.x + 2, s.z, 5.5, 2)), rect(RAIL.x, RAIL.z, 2.4, 1.6), rect(JETTY.x, JETTY.z, 6, 6));
+    const fair = rect(FAIR.x, FAIR.z, 8, 7.4); FLATS.add(fair, h(FAIR.x, FAIR.z), 1.2);
+    KEEP.push(d, fair, SQUARE, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STANDS.map((s) => rect(s.x + 2, s.z, 5.5, 2)), rect(RAIL.x, RAIL.z, 2.4, 1.6), rect(JETTY.x, JETTY.z, 6, 6));
   },
   color(x, z, wide) {
     if (inR(x, z, SQUARE, 0.4)) return cobbles(x, z);

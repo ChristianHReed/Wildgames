@@ -10,6 +10,7 @@
  * market's prices, your coins and the next thing on the upgrade path, so the hints are always true for this save.
  * Anyone can be given their own conversation; everyone else gets one made from what they are doing (`islanderTalk`).
  */
+import { calledFest } from "./festivals";
 import { setting } from "./setting";
 import type { Market } from "./economy";
 import { PRESERVED, priceOf } from "./economy";
@@ -41,11 +42,15 @@ export type TalkCtx = {
   /** what is biting now (game/running.ts), from anyone who fishes */
   sea?: string;
   /** the festival on here now: what the judge and the stall keeper say (game/game.ts festTalk) */
-  fest?: { name: string; icon: string; dancing: boolean; contest: null | { name: string; open: boolean; over: boolean; entered: boolean; fee: number; hours: string; rule: string; score: string; place: string; done: boolean } };
+  fest?: { name: string; icon: string; dancing: boolean; contest: null | { name: string; open: boolean; over: boolean; entered: boolean; fee: number; hours: string; rule: string; score: string; place: string; done: boolean; words?: { doing: string; prizes: string; icon: string } } };
 };
 
 /** someone you can talk to (an Extra lists them: Folk, the market tellers) */
-export type Talker = { id: number; name: string; x: number; y: number; z: number; talk(c: TalkCtx): Talk };
+export type Talker = { id: number; name: string; x: number; y: number; z: number; talk(c: TalkCtx): Talk;
+  /** has something of their own to say or do (a judge, a keeper): chosen before a passer-by who happens to stand nearer */
+  host?: boolean };
+/** how much nearer a host counts as (m) */
+export const HOST_NEARER = 1.2;
 export type TalkInteraction = {
   /** the nearest person within reach (m) of a point on the ground */
   talkerNear(x: number, z: number, reach?: number): Talker | null;
@@ -132,7 +137,7 @@ const PLURAL: Record<string, string> = { preserved: "jars and dried food", Tomat
 function priceTalk(c: TalkCtx) {
   const w = wants(c.isle, c.dayN ?? 0, (c.day ?? 0.5) * 24), name = (x: Want) => PLURAL[x.item] ?? lc(x.item), short = PLURAL[w.short] ?? lc(w.short);
   let s = `I pay best for ${listAnd(w.up.slice(0, 4).map((x) => `${name(x)} (${percent(x.by)})`))}. We've run short of ${short} today, so bring me that if you have it.`;
-  if (w.fest) s += ` And with the ${w.fest.name} coming, we want everything for the table.`;
+  if (w.fest) s += ` And with ${calledFest(w.fest)} coming, we want everything for the table.`;
   if (w.down.length) s += ` I can't give much for ${listAnd(w.down.slice(0, 3).map(name))}: everyone here has plenty.`;
   return s;
 }
@@ -290,19 +295,19 @@ export function judgeTalk(name: string, c: TalkCtx): Talk {
   if (!f || !k) return { name, role: "Judge", icon: "🧑‍⚖️", start: "hi", nodes: { hi: { text: "The contest's over for this year. Come back next year!", choices: [{ label: "👋 Bye", act: "close" }] } } };
   const hi = k.done ? `That's the ${k.name} done for this year. ${k.place}`
     : k.over ? `The ${k.name}'s over! ${k.entered ? k.place : "Next year, sign up early!"}`
-    : k.entered ? `You're fishing the ${k.name}. ${k.score} ${k.place}`
+    : k.entered ? `You're ${k.words?.doing ?? "fishing"} the ${k.name}. ${k.score} ${k.place}`
     : k.open ? `${hello(c)}! The ${k.name} is on till ${k.hours.split("–")[1]}. ${k.rule} Entry's ${k.fee} coins. Fancy it?`
     : `${hello(c)}! The ${k.name} starts at ${k.hours.split("–")[0]}. ${k.rule}`;
   const choices: Choice[] = [];
-  if (!k.entered && k.open && !k.done) choices.push({ label: `🎣 Sign me up (${k.fee} 🪙)`, act: "enter" });
+  if (!k.entered && k.open && !k.done) choices.push({ label: `${k.words?.icon ?? "🎣"} Sign me up (${k.fee} 🪙)`, act: "enter" });
   if (k.entered || k.over) choices.push({ label: "📋 How does it stand?", act: "standings" });
   choices.push({ label: "🏆 What are the prizes?", next: "prizes" }, bye);
   return {
     name, role: `${f.icon} ${k.name} judge`, icon: "🧑‍⚖️", start: "hi",
     nodes: {
       hi: { text: hi, choices },
-      prizes: { text: "First: 60 coins, the gold cup, and I'll have your best fish mounted for your wall. Second: 30 and the silver cup. Third: 15 and the bronze. Fish anywhere round the island; I hear about every catch!", choices: choices.filter((x) => x.next !== "prizes") },
-      bye: { text: pick(["Tight lines!", "May the big one bite!", "Good luck, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
+      prizes: { text: k.words?.prizes ?? "First: 60 coins, the gold cup, and I'll have your best fish mounted for your wall. Second: 30 and the silver cup. Third: 15 and the bronze. Fish anywhere round the island; I hear about every catch!", choices: choices.filter((x) => x.next !== "prizes") },
+      bye: { text: pick(k.words ? ["Good luck, friend.", "Aim true!"] : ["Tight lines!", "May the big one bite!", "Good luck, friend."], Math.floor(c.coins)), choices: [{ label: "👋 Bye", act: "close" }] },
     },
   };
 }

@@ -11,6 +11,8 @@
 import { Tris, hex } from "../farm/farm-scene";
 import { put } from "./models";
 import { setting } from "./setting";
+import { seasonOf, type SeasonId } from "./seasons";
+import { sky } from "../farm/sky";
 import { nums } from "./nums";
 import { spot, type Marks, type PlaceAct, type PlaceCtx } from "./places";
 import type { Extra, ExtraCtx } from "./layout";
@@ -45,6 +47,8 @@ export type Shown = {
   secs?: number; keeps?: boolean;
   /** only a tap finds it: something else there has the button */
   quiet?: boolean;
+  /** the seasons it is there in (none told: all year) */
+  seasons?: readonly SeasonId[];
   /** the button goes to anything else there is to do here first */
   last?: boolean;
 };
@@ -84,7 +88,7 @@ export class OnShow implements Extra {
   private marks(id: string): Marks { return { get: (k) => this.notes[`${id}/${k}`] ?? 0, set: (k, v) => { this.notes[`${id}/${k}`] = v; this.save(); } }; }
   /** which of the single things are yours already */
   private had = new Set<string>();
-  private there(s: Shown) { if (s.single && this.had.has(s.id)) return false; const g = this.gone[s.id]; return g === undefined || this.day >= g + (s.back ?? 1) || this.day < g; }
+  private there(s: Shown) { if (s.seasons && !s.seasons.includes(seasonOf(sky.season).id)) return false; if (s.single && this.had.has(s.id)) return false; const g = this.gone[s.id]; return g === undefined || this.day >= g + (s.back ?? 1) || this.day < g; }
   private isOn(s: Shown) { return s.keeps ? !!this.on[s.id] : (this.until.get(s.id) ?? 0) > this.t; }
 
   update(dt: number, _t: number, c: ExtraCtx) {

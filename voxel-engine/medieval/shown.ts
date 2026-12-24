@@ -175,12 +175,12 @@ type Rect = { x0: number; z0: number; x1: number; z1: number };
 /** a cut field: stooks of wheat in two rows, free for the gleaning */
 export function stooks(id: string, r: Rect, h: H): Shown[] {
   const out: Shown[] = [];
-  for (let k = 0; k < 6; k++) { const x = r.x0 + ((k + 0.5) / 6) * (r.x1 - r.x0), z = r.z0 + (r.z1 - r.z0) * (k % 2 ? 0.7 : 0.3); out.push({ id: `${id}/${k}`, icon: "🌾", name: "a sheaf of wheat", x, y: h(x, z), z, yaw: k, tris: stook(), item: "Wheat", n: 2, r: 0.5, up: 0.6, far: 130, reach: 2.2 }); }
+  for (let k = 0; k < 6; k++) { const x = r.x0 + ((k + 0.5) / 6) * (r.x1 - r.x0), z = r.z0 + (r.z1 - r.z0) * (k % 2 ? 0.7 : 0.3); out.push({ id: `${id}/${k}`, icon: "🌾", name: "a sheaf of wheat", x, y: h(x, z), z, yaw: k, tris: stook(), item: "Wheat", n: 2, seasons: ["summer", "autumn"], r: 0.5, up: 0.6, far: 130, reach: 2.2 }); }
   return out;
 }
 /** a green field: cabbages left after the harvest */
 export function leftGreens(id: string, r: Rect, h: H): Shown[] {
-  return [...Array(8).keys()].map((k) => { const x = r.x0 + ((k + 0.5) / 8) * (r.x1 - r.x0), z = r.z0 + (r.z1 - r.z0) * [0.25, 0.7, 0.45][k % 3]!; return { id: `${id}/${k}`, icon: "🥬", name: "a cabbage", x, y: h(x, z), z, yaw: k, tris: cabbage(), item: "Cabbage", r: 0.2, up: 0.1, far: 70 }; });
+  return [...Array(8).keys()].map((k) => { const x = r.x0 + ((k + 0.5) / 8) * (r.x1 - r.x0), z = r.z0 + (r.z1 - r.z0) * [0.25, 0.7, 0.45][k % 3]!; return { id: `${id}/${k}`, icon: "🥬", name: "a cabbage", x, y: h(x, z), z, yaw: k, tris: cabbage(), item: "Cabbage", r: 0.2, up: 0.1, far: 70, seasons: ["summer", "autumn", "winter"] }; });
 }
 /** a ploughed field, the plough standing in it: a day's furrow for a day's coins */
 export const ploughIn = (id: string, r: Rect, h: H): Shown => {

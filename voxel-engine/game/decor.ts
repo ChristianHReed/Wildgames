@@ -493,6 +493,18 @@ export function decorModel(id: string, w = 1.4): number[] {
         if (id !== "wine-cup") for (const sx of [-1, 1]) t.tube([sx * 0.05 * s, y0 + 0.18 * s, 0], [sx * 0.11 * s, y0 + 0.13 * s, 0], 0.01 * s, 0.01 * s, 5, mat);
         break;
       }
+      case "archery-gold": case "archery-silver": case "archery-bronze": { // (the realm's: an arrow on a stand, point up)
+        const gold = id.endsWith("gold"), mat = gold ? hex("#e3e8ec") : id.endsWith("silver") ? hex("#b9c0c6") : hex("#a8794a"), oak = hex("#4a3524"), fl = gold ? hex("#3d6485") : hex("#b04a35"), y0 = 0.05;
+        t.box(-0.08, 0, -0.06, 0.08, y0, 0.06, oak); t.tube([0, y0, 0], [0, y0 + 0.3, 0], 0.006, 0.006, 6, mat); t.tube([0, y0 + 0.3, 0], [0, y0 + 0.35, 0], 0.017, 0.001, 4, mat);
+        for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2, x = Math.cos(a), z = Math.sin(a), p: [number, number, number][] = [[x * 0.005, y0 + 0.02, z * 0.005], [x * 0.034, y0 + 0.015, z * 0.034], [x * 0.028, y0 + 0.08, z * 0.028], [x * 0.005, y0 + 0.1, z * 0.005]]; t.tri(p[0]!, p[1]!, p[2]!, fl); t.tri(p[0]!, p[2]!, p[3]!, fl); t.tri(p[2]!, p[1]!, p[0]!, fl); t.tri(p[3]!, p[2]!, p[0]!, fl); }
+        break;
+      }
+      case "hunt-gold": case "hunt-silver": case "hunt-bronze": { // (a hunting horn on a cradle)
+        const mat = id.endsWith("gold") ? hex("#e2b43c") : id.endsWith("silver") ? hex("#cfd4d8") : hex("#b8763e"), oak = hex("#4a3524"), horn = hex("#5b4634"), n = 9, at = (k: number): [number, number, number] => { const a = -2.5 + (k / n) * 1.9; return [Math.cos(a) * 0.17 + 0.02, 0.27 + Math.sin(a) * 0.17, 0]; };
+        t.box(-0.11, 0, -0.05, 0.11, 0.04, 0.05, oak); for (const x of [-0.05, 0.07]) t.tube([x, 0.04, 0], [x, 0.11, 0], 0.012, 0.01, 6, oak);
+        for (let k = 0; k < n; k++) t.tube(at(k), at(k + 1), 0.008 + k * 0.0045, 0.0125 + k * 0.0045, 9, k === 0 || k === 4 || k === n - 1 ? mat : horn);
+        break;
+      }
       case "lantern": {
         t.box(-0.03, 0, -0.03, 0.03, 0.02, 0.03, C.oakD);
         t.ellipsoid(0, 0.13, 0, 0.08, 0.11, 0.08, 0, 10, (a) => (a < 0.08 || a > 0.92 ? hex("#2b2a29") : glow("#ff7a3c")));

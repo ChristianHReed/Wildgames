@@ -39,7 +39,7 @@ import { CLASSES, GEAR, gearOf, isWeapon, MASTER, SKILLS, tell } from "../game/a
 import { gearMesh } from "../farm/armory";
 import { DAYS, seasonAt } from "../game/seasons";
 import { REP } from "../game/jobs";
-import { FESTS } from "../game/festivals";
+import { enter, FESTS, festOn, marketOf, prizeFor, standings } from "../game/festivals";
 import { contractsAt, payOf, REGULAR } from "../game/network";
 import { draw, GREAT, SIZES } from "../game/orders";
 import { HELPERS, nightsFish, ROUTES, voyage } from "../game/helpers";
@@ -53,6 +53,8 @@ import { CRAFTS } from "./wares";
 import type { Quest } from "../game/quests";
 import type { TalkInteraction } from "../game/talk";
 import { townsfolk } from "./folk";
+import { ALDERMERE, FAIRS, feastWork } from "./feasts";
+import { feastErrands } from "../game/errands";
 import { heightAt, makeLand, trunkAt, WILD } from "./land";
 import { loadRealm } from "./realm";
 import { townLayout } from "./town";
@@ -154,7 +156,7 @@ for (const g of GREAT) {
   if (!TRADING.includes(g.isle)) problems.push(`${g.name} is asked for in ${g.isle}, which is nowhere`);
   if (PATHS.some((p) => g.wants.filter((x) => x.path === p).length !== 1) || Math.abs(g.wants.reduce((a, x) => a + x.share, 0) - 1) > 0.001) problems.push(`${g.name} doesn't take all three ways of living`);
   if (!DECOR.some((d) => d.id === g.gift && d.collect === "great")) problems.push(`${g.name} gives ${g.gift}, which there is none of`);
-  if (g.fest && !FESTS.some((f) => f.id === g.fest && f.isle === g.isle)) problems.push(`${g.name} is for a festival that isn't held there`);
+  if (g.fest && !FESTS.some((f) => f.id === g.fest && marketOf(f) === g.isle)) problems.push(`${g.name} is for a festival that isn't held there`);
   for (const x of g.wants) { need(g.name, x.item); if (x.path === "trader" && !TRADING.some((t) => t !== g.isle && GOODS[t]!.includes(x.item))) problems.push(`${g.name} wants ${x.item}, which no other town makes`); }
   const l = [0, SIZES.length - 1].map((s) => draw(g, 10, { day: 14, hour: 20 }, s));
   for (const o of l) if (o.lines.every((q) => there(g.isle, q.item) < Infinity) && o.lines.reduce((a, q) => a + there(g.isle, q.item) * q.n, 0) < o.pay) problems.push(`${g.name} can be bought whole in its own town for less than it pays`);
@@ -179,6 +181,24 @@ for (const [name, w] of Object.entries(boards)) for (let day = 0; day < YEAR; da
   const l = w.offersOn(day, n), carts = l.filter((e) => e.kind === "cart");
   if (carts.length !== n || new Set(l.map((e) => e.id)).size !== l.length) problems.push(`day ${day}: ${carts.length} cartloads on ${name}'s board, not ${n}`);
   for (const e of l) if (!w.goesTo(e.to)) problems.push(`${name}'s board has a ${e.item} for ${e.to}, which is nowhere`);
+}
+
+// ── the feasts ── (one a season, each in a place of its own, with work for it on the boards and something to win)
+{
+  const homes: Record<string, string> = { [REALM]: "lakeside", [MILLFORD]: "millford", [SALTMOUTH]: "saltmouth", [ALDERMERE]: "castle" }, list = Object.keys(boards);
+  if (new Set(FESTS.map((f) => f.isle)).size !== FESTS.length) problems.push("two feasts are held in one place");
+  for (const f of FESTS) {
+    const at = FAIRS[f.isle]; if (!at) { problems.push(`${f.name} is held at ${f.isle}, which has no place for it`); continue; }
+    const ys = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => heightAt(at.x + Math.cos(k * Math.PI / 4) * (at.r + 2), at.z + Math.sin(k * Math.PI / 4) * (at.r + 2))); if (Math.min(...ys) < 0.3 || Math.max(...ys) - Math.min(...ys) > 0.8) problems.push(`the ground for ${f.name} is not level and dry (${ys.map((y) => y.toFixed(1)).join(" ")})`);
+    if (!DECOR.some((d) => d.id === f.keepsake) || !DECOR.some((d) => d.fair === f.id)) problems.push(`${f.name} has no keepsake, or nothing on its stall`);
+    if (f.contest) for (const k of [0, 1, 2]) { const p = prizeFor(f.contest, k)!; if (!DECOR.some((d) => d.id === p.cup)) problems.push(`${f.contest.name} gives ${p.cup}, which there is none of`); }
+    // (every board has something for it the day before and on the day, and none after the dancing starts)
+    const day = [...Array(DAYS * 4).keys()].find((d) => festOn(d)?.id === f.id)!;
+    for (const place of Object.keys(homes)) { const w = feastWork(place); for (const [d, h, n] of [[day - 1, 9, true], [day, 9, true], [day, 23, false], [day + 1, 9, false]] as const) { const l = feastErrands(w, d, h).filter((e) => e.to === `${f.isle}/feast`); if (l.length > 0 !== n) problems.push(`${place}'s board has ${l.length} things for ${f.name} on day ${d} at ${h}:00`); } for (const e of w) need(`the board at ${place}`, e.item); }
+    for (const b of list) if (!boards[b as keyof typeof boards]!.goesTo(`${f.isle}/feast`)) problems.push(`${b}'s board can't send anything to ${f.name}`);
+    if (f.contest) { const won = [0, 0, 0]; for (let y = 0; y < 60; y++) { const e = enter(f, day + y * DAYS * 4), t = standings(e, 1).filter((x) => !x.you); won[f.contest.rivals.indexOf(t[0]!.name)]!++; if (!t[0]!.score) problems.push(`nobody scores in ${f.contest.name}`); }
+      const best = [...Array(60).keys()].map((y) => standings(enter(f, day + y * DAYS * 4), 1).find((x) => !x.you)!.score).sort((a, b) => a - b); console.log(`${f.icon} ${f.name}: to win the ${f.contest.name} takes over ${best[6]} to ${best[53]} (${f.contest.rivals.map((r, i) => `${r} ${won[i]}`).join(", ")} of 60)`); }
+  }
 }
 
 // ── the way up ──

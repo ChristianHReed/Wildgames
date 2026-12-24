@@ -18,7 +18,15 @@
 import { DAYS, seasonAt, seasonOf, dayOfSeason, type SeasonId } from "./seasons";
 import { SPECIES } from "./catches";
 
-export type ContestSpec = { id: "derby" | "winter"; name: string; kind: "biggest" | "most"; from: number; to: number; fee: number; rivals: string[] };
+export type ContestSpec = {
+  id: string; name: string; /** the biggest fish, the most fish, or the most points (`sport`) */ kind: "biggest" | "most" | "points"; from: number; to: number; fee: number; rivals: string[];
+  /** not fishing: game brought down, or arrows at the butts (`shots` of them, from at least `stand` metres off) */
+  sport?: "hunt" | "archery"; shots?: number; stand?: number;
+  /** what counts is what is done within `r` of here (none: anywhere on the festival's island); fished for in the sea */
+  at?: { x: number; z: number; r: number }; sea?: boolean;
+  /** in the judge's words: what you are doing, the rule, how to go about it, the prizes */
+  words?: { doing: string; rule: string; how: string; prizes: string; icon: string };
+};
 export type Fest = {
   id: string; name: string; icon: string; season: SeasonId; isle: string; where: string;
   /** the dancing: from, to (hours) */
@@ -26,7 +34,15 @@ export type Fest = {
   keepsake: string; contest?: ContestSpec;
   /** the bunting's colours, the music, what's on the table */
   colours: string[]; tell: string;
+  /** the island whose market wants things for it, if there is none where it is held */
+  /** its name stands without a "the" */
+  bare?: boolean;
+  market?: string;
+  /** who keeps the stall, judges and plays; what stands in the middle of the ring (island/chain/fair.ts) */
+  folk?: { stall: string; judge: string; plays: string }; middle?: "maypole" | "kettle" | "sheaf" | "bonfire";
 };
+/** the island whose market gets ready for a festival */
+export const marketOf = (f: Fest) => f.market ?? f.isle;
 export const FESTS: Fest[] = [
   { id: "blossom", name: "Blossom Dance", icon: "🌸", season: "spring", isle: "porto", where: "the square in Carthage town", dance: [17, 23.5], keepsake: "garland",
     colours: ["#f4c6d4", "#fbeef2", "#e0b43c", "#8fc07a"], tell: "Blossom on every tree and a dance round the fountain" },
@@ -40,6 +56,8 @@ export const FESTS: Fest[] = [
     colours: ["#ff8a3c", "#ffd24a", "#c0452f", "#f3efe6"], tell: "The Winter Cup for the most fish, then lanterns over the square" },
 ];
 export const ISLE_TITLE: Record<string, string> = { home: "the home isle", skerry: "Gull Skerry", porto: "Carthage town", highfield: "Highfield", vinara: "Vinara" };
+/** a festival by name in a sentence: "the Lake Fair", but "May Day" */
+export const calledFest = (f: Fest) => (f.bare ? f.name : `the ${f.name}`);
 
 /** the festival on this day (on its island), if there is one */
 export function festOn(day: number): Fest | null {
@@ -73,12 +91,21 @@ export const whenText = (n: number) => (n <= 0 ? "today" : n === 1 ? "tomorrow" 
 /** a rival's catches through the contest: when (0..1 of its hours) and how big (cm) */
 type RivalCatch = { at: number; cm: number; name: string };
 export type Rival = { name: string; catches: RivalCatch[] };
-export type Entry = { fest: string; contest: ContestSpec["id"]; day: number; best: number; bestName: string; n: number; rivals: Rival[]; told: number[] };
+export type Entry = { fest: string; contest: ContestSpec["id"]; day: number; best: number; bestName: string; n: number; rivals: Rival[]; told: number[]; /** arrows shot in it; and it is over for you already (they are all shot) */ shots?: number; over?: boolean };
 
 const rnd = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+/** what a kind of game counts for in a hunting contest */
+export const GAME_POINTS: Record<string, number> = { goat: 2, hind: 3, boar: 4, stag: 5, wolf: 5, lion: 6, bear: 10 };
+/** what an arrow counts for, by how far from the middle of the target it went in (m): the gold, the red, the white, the blue, the straw */
+export const RINGS = [{ off: 0.14, points: 10, name: "gold" }, { off: 0.28, points: 7, name: "red" }, { off: 0.42, points: 5, name: "white" }, { off: 0.56, points: 3, name: "blue" }, { off: 9, points: 1, name: "straw" }];
+export const ringOf = (off: number) => RINGS.find((r) => off < r.off)!;
+const hunted = (r: () => number, k: number): RivalCatch[] => Array.from({ length: 1 + k + Math.floor(r() * 2) }, () => { const name = ["goat", "hind", "boar", "stag"][Math.floor(r() * 4)]!; return { at: 0.15 + 0.8 * r(), cm: GAME_POINTS[name]!, name }; }).sort((a, b) => a.at - b.at);
+const shotBy = (r: () => number, k: number, n: number): RivalCatch[] => Array.from({ length: n }, () => { const x = RINGS[Math.min(RINGS.length - 1, Math.floor(r() * (5.2 - k * 0.5)))]!; return { at: 0, cm: x.points, name: x.name }; });
+
 /** sign up: the rivals' day is worked out now (the same each time for that day) */
 export function enter(f: Fest, day: number): Entry {
-  const c = f.contest!, r = rnd(day * 7919 + 17), shallow = SPECIES.filter((s) => s.water !== "sea" && s.rod <= 1 && s.item === "Fish");
+  const c = f.contest!, r = rnd(day * 7919 + 17), shallow = SPECIES.filter((s) => (s.water === "sea") === !!c.sea && s.rod <= 1 && s.item === "Fish");
+  if (c.sport) { const rivals = c.rivals.map((name, k) => ({ name, catches: c.sport === "hunt" ? hunted(r, k) : shotBy(r, k, c.shots ?? 6) })); return { fest: f.id, contest: c.id, day, best: 0, bestName: "", n: 0, rivals, told: rivals.map((x) => (c.sport === "archery" ? x.catches.length : 0)) }; }
   const rivals = c.rivals.map((name, k): Rival => {
     const n = c.kind === "most" ? 4 + k * 2 + Math.floor(r() * 4) : 3 + Math.floor(r() * 3), catches: RivalCatch[] = [];
     for (let i = 0; i < n; i++) {
@@ -92,23 +119,23 @@ export function enter(f: Fest, day: number): Entry {
 /** how far through its hours the contest is (0..1, past the day: 1) */
 export function progress(e: Entry, day: number, hour: number) {
   const c = FESTS.find((f) => f.id === e.fest)!.contest!;
-  if (Math.floor(day) > e.day) return 1;
+  if (e.over || Math.floor(day) > e.day) return 1;
   return Math.max(0, Math.min(1, (hour - c.from) / (c.to - c.from)));
 }
 /** a rival's score so far */
 export function rivalScore(r: Rival, kind: ContestSpec["kind"], p: number) {
   const got = r.catches.filter((c) => c.at <= p);
-  return kind === "most" ? got.length : got.reduce((a, c) => Math.max(a, c.cm), 0);
+  return kind === "most" ? got.length : kind === "points" ? got.reduce((a, c) => a + c.cm, 0) : got.reduce((a, c) => Math.max(a, c.cm), 0);
 }
 /** everyone's scores, best first (you are "You") */
 export function standings(e: Entry, p: number) {
   const c = FESTS.find((f) => f.id === e.fest)!.contest!;
-  const you = c.kind === "most" ? e.n : e.best;
+  const you = c.kind === "biggest" ? e.best : e.n;
   const list = [{ name: "You", score: you, you: true }, ...e.rivals.map((r) => ({ name: r.name, score: rivalScore(r, c.kind, p), you: false }))];
   // (a tie goes to whoever got there first: the islanders, by the judge's book)
   return list.sort((a, b) => b.score - a.score || (a.you ? 1 : b.you ? -1 : 0));
 }
-export const scoreText = (kind: ContestSpec["kind"], n: number) => (kind === "most" ? `${n} fish` : n ? `${n} cm` : "nothing yet");
+export const scoreText = (kind: ContestSpec["kind"], n: number) => (kind === "most" ? `${n} fish` : kind === "points" ? `${n} point${n === 1 ? "" : "s"}` : n ? `${n} cm` : "nothing yet");
 export const place = (n: number) => ["1st", "2nd", "3rd", "4th"][n] ?? `${n + 1}th`;
 /** the prize for a place: coins and the cup */
 export function prizeFor(c: ContestSpec, rank: number): { coins: number; cup: string } | null {
