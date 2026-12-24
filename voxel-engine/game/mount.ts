@@ -115,7 +115,7 @@ export class Mount implements Extra {
   }
   private mount(c: PlaceCtx) {
     this.ridden = true; this.called = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.08; c.sound("lift"); sfx("whinny", { vol: 0.5 });
-    c.say("Stick up to walk on, all the way up to gallop · down to stop. You can shoot and strike as you ride", 4); c.done?.("ride");
+    c.say("Stick up to ride, all the way to gallop. You can shoot and strike from here", 4); c.done?.("ride");
   }
   downAt(c: ExtraCtx) {
     const p = c.host.player, was = { x: p.x, y: p.y, z: p.z }, up = this.ridden; this.ridden = false; let to = was;
