@@ -57,6 +57,7 @@ import { Character, placeAt, type AvatarState as Av } from "../farm/character";
 import { randomLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
 import { editTouch } from "../farm/touch";
+import { openPadPanel } from "../farm/padmap";
 import { SPECIALS, TOPS, buyGarment, hasGarment, playerLook, saveLook, wears } from "../farm/looks";
 /** a small repeatable random sequence (the crew's looks) */
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -551,6 +552,7 @@ class CozyGame implements Game {
       ...(h.together && setting.together ? [{ label: "🎮 Play together", go: () => { this.open(null); h.together!(); } }] : []),
       ...(h.online && setting.online ? [{ label: "🌐 Play online", go: () => { this.open(null); h.online!(); } }] : []),
       ...(h.touchy ? [{ label: "👆 Touch controls", go: () => { this.open(null); editTouch(); } }] : []),
+      ...(setting.padMap ? [{ label: "🎮 Controller buttons", go: () => { this.open(null); openPadPanel(); } }] : []),
       soundControls(), "night", "cam", "view", "gfx", "g-tour", null,
       { label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") },
       { label: "🧭 Unstuck me", go: () => this.unstick() },
@@ -4494,7 +4496,7 @@ class CozyGame implements Game {
     this.wiped = true; // (nothing more of this game is written on the way out)
     location.reload();
   }
-  /** Ctrl+S / Cmd+S, or the controller's View + A: save to the quick slot */
+  /** Ctrl+S / Cmd+S, or a controller button given to it (farm/padmap.ts): save to the quick slot */
   quickSave() { this.saveSlot(this.quickSlot); }
   private savesPanel(tab: "save" | "load") {
     const tabs = [{ label: "💾 Save", on: tab === "save", go: () => this.open({ kind: "saves", tab: "save" }) }, { label: "📂 Load", on: tab === "load", go: () => this.open({ kind: "saves", tab: "load" }) }];
@@ -4830,7 +4832,12 @@ class CozyGame implements Game {
   pad(b: PadAct, down: boolean) {
     if (this.build.on) this.build.aim = "centre"; // (a controller: the ghost follows the middle of the screen)
     if (b === "act" || b === "act2") { this.hud.pressAct(b === "act" ? 0 : 1, down); return; }
+    if (b === "guard") { this.hud.pressGuard(down); return; }
     if (!down) return;
+    if (b === "crouch") { if (this.hud.canCrouch) this.crouchAsk = true; return; }
+    if (b === "map") { if (setting.map) this.rigAct("map"); return; }
+    if (b === "anchor") { this.rigAct("anchor"); return; }
+    if (b === "sailUp" || b === "sailDown") { this.rigAct(b === "sailUp" ? "sail-up" : "sail-down"); return; }
     if (this.build.on && (b === "toolNext" || b === "toolPrev")) { this.build.cycle(b === "toolNext" ? 1 : -1); return; }
     if (this.build.on && b === "bag") { this.build.exit(); return; }
     if (b === "save") { this.quickSave(); return; }
