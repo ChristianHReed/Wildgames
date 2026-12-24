@@ -10,10 +10,12 @@
  *    the wind, a scale and a compass rose. Drag to scroll, pinch or wheel to zoom, tap to set a course. In a small
  *    boat it is a map held in your hands (it tilts up into view as the character takes it out); at a chart table it
  *    lies flat on the table's wood.
+ *  - In The Realm the helm has a screen of its own instead (game/bridge.ts): this file feeds it.
  *
  * Sea coordinates: metres, north is −z, east +x (island/chain/chart.ts). Bearings: 0 north, 90 east.
  */
 import { setting } from "./setting";
+import { Bridge, type Mark } from "./bridge";
 
 export type ChartIsle = {
   id: string; name: string; at: [number, number]; r: number; half: number; near: boolean;
@@ -102,6 +104,11 @@ export type HelmView = {
   /** the hand map is in this boat (not a chart table) */
   handMap: boolean;
   trim: number; ideal: number; trimRange: [number, number]; hint: string; over: number; upwind: boolean; handsTrim: boolean;
+  /** which side the sails lie on (+1 starboard, −1 port) */
+  tack: number;
+  /** she is yours and you have her helm, or fish from her seat (null: you only stand aboard): what her card says. `point`:
+   *  how near the wind she lies (radians); `square`: her sail hangs from a yard; `fed`: how full you are (0..1) */
+  ship: { name: string; icon: string; load: number; holds: number; crew: number; point: number; square: boolean; fed: number } | null;
 };
 
 export type HelmAct = "sail-up" | "sail-down" | "anchor" | "map" | "map-closed";
@@ -117,6 +124,8 @@ export class Helm {
   private canvas: HTMLCanvasElement | null = null;
   private view = { cx: 0, cz: 0, s: 0.5 };
   private seaNow: [number, number] = [0, 0]; private headNow = 0; private windNow = 0;
+  /** the screen at the helm (The Realm) */
+  private bridge: Bridge | null = null;
   private trackT = 0;
   private drawn = false;
   private pend: number | null = null;
@@ -144,6 +153,7 @@ export class Helm {
       else if (m === "clear") { course = null; saveCourse(); this.draw(); }
     });
     this.root = { compass, rig, map };
+    if (setting.lake) this.bridge = new Bridge(rig);
     for (const k of ["card", "wind", "crs", "hd", "kn", "st", "trim"]) this.els[k] = compass.querySelector(`.${k}`) as HTMLElement;
     this.canvas = map.querySelector("canvas");
     this.bindCanvas();
@@ -161,21 +171,12 @@ export class Helm {
   update(dt: number, v: HelmView | null) {
     if (!this.root) return;
     const on = !!v && v.afloat;
-    this.root.compass.classList.toggle("on", on); document.body.classList.toggle("h-sea", on);
+    if (!on || !this.bridge) this.root.compass.classList.toggle("on", on); document.body.classList.toggle("h-sea", on);
     this.root.rig.classList.toggle("on", !!v && v.helm && !this.mapMode);
-    if (!v || !on) return;
+    if (!v || !on) { this.bridge?.update(null, null, { st: "", cls: "" }); return; }
     this.seaNow = v.sea; this.headNow = v.heading; this.windNow = v.windTo;
     if ((this.trackT -= dt) <= 0) { this.trackT = 3; const l = track[track.length - 1]; if (!l || Math.hypot(l[0] - v.sea[0], l[1] - v.sea[1]) > 4) { track.push([...v.sea]); if (track.length > 400) track.shift(); } }
     const e = this.els;
-    e.card!.style.transform = `rotate(${-v.heading}deg)`;
-    e.wind!.style.transform = `rotate(${v.windTo - v.heading}deg)`;
-    (e.wind!.firstElementChild as HTMLElement).style.opacity = `${0.45 + 0.4 * Math.min(1, v.windK)}`;
-    e.hd!.textContent = `${String(Math.round(v.heading) % 360).padStart(3, "0")}° ${pointOf(v.heading)}`;
-    e.kn!.textContent = `${(Math.abs(v.speed) * 1.94).toFixed(1)} kn`;
-    if (course) {
-      const b = bearing(course[0] - v.sea[0], course[1] - v.sea[1]), d = Math.hypot(course[0] - v.sea[0], course[1] - v.sea[1]);
-      e.crs!.classList.toggle("on", d > 15); e.crs!.style.transform = `rotate(${b - v.heading}deg)`;
-    } else e.crs!.classList.remove("on");
     // what the sails are doing
     let st = "", cls = "";
     if (v.anchored) { st = v.weighing ? "⚓ Weighing anchor…" : "⚓ At anchor"; }
@@ -187,7 +188,20 @@ export class Helm {
       else if (v.hint === "stall") st = v.handsTrim ? "🧑‍✈️ The hands are trimming…" : "🪢 Stalled: ease out (stick ↓)";
       else if (v.hint === "good") { st = `✓ ${v.setName} · drawing well`; cls = "ok"; }
     }
+    const mark: Mark | null = course ? { to: bearing(course[0] - v.sea[0], course[1] - v.sea[1]), d: Math.hypot(course[0] - v.sea[0], course[1] - v.sea[1]) } : null;
     if (course && !st) { const d = Math.hypot(course[0] - v.sea[0], course[1] - v.sea[1]); st = d < 40 ? "📍 You're on the mark" : `📍 Course ${Math.round(bearing(course[0] - v.sea[0], course[1] - v.sea[1]))}° · ${Math.round(d / 10) * 10} m`; }
+    const bridged = !!this.bridge?.update(v, mark && mark.d > 15 ? mark : null, { st, cls });
+    if (this.bridge) this.root.compass.classList.toggle("on", !bridged);
+    if (bridged) return;
+    e.card!.style.transform = `rotate(${-v.heading}deg)`;
+    e.wind!.style.transform = `rotate(${v.windTo - v.heading}deg)`;
+    (e.wind!.firstElementChild as HTMLElement).style.opacity = `${0.45 + 0.4 * Math.min(1, v.windK)}`;
+    e.hd!.textContent = `${String(Math.round(v.heading) % 360).padStart(3, "0")}° ${pointOf(v.heading)}`;
+    e.kn!.textContent = `${(Math.abs(v.speed) * 1.94).toFixed(1)} kn`;
+    if (course) {
+      const b = bearing(course[0] - v.sea[0], course[1] - v.sea[1]), d = Math.hypot(course[0] - v.sea[0], course[1] - v.sea[1]);
+      e.crs!.classList.toggle("on", d > 15); e.crs!.style.transform = `rotate(${b - v.heading}deg)`;
+    } else e.crs!.classList.remove("on");
     if (e.st!.textContent !== st) e.st!.textContent = st;
     e.st!.className = `st ${cls}`;
     const tr = e.trim!, showTrim = v.sails && v.setStep > 0 && !v.anchored;
@@ -197,6 +211,7 @@ export class Helm {
       (tr.firstElementChild as HTMLElement).style.left = `${k * 100}%`;
     }
     // the buttons
+    if (this.bridge) return;
     const r = this.root.rig, q = (a: string) => r.querySelector(`[data-a="${a}"]`) as HTMLButtonElement;
     q("sail-up").hidden = !v.sails; q("sail-down").hidden = !v.sails;
     q("sail-up").disabled = v.setStep >= 2; q("sail-down").disabled = v.setStep <= 0;
