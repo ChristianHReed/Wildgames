@@ -51,7 +51,7 @@ export class Drill implements Extra {
       const l = Math.hypot(...at.d) || 1, d = at.d.map((x) => x / l) as V3; who.darts.push({ p: at.p.map((x, k) => x + d[k]! * 0.14) as V3, d }); if (who.darts.length > 24) who.darts.shift();
       who.shake = 0.5; this.stale = true; sfx("knock", { vol: 0.8 });
       const off = who.kind === "target" ? Math.hypot(at.p[0], at.p[1] - MID) : 1; if (off < 0.14) this.say("🎯 The gold!", 1.4); else if (off < 0.28) this.say("🎯 In the red", 1.1);
-      return { harm: off < 0.14 ? 2 : 1, down: false, practice: true };
+      return { harm: off < 0.14 ? 2 : 1, down: false, practice: true, ...(who.kind === "target" ? { off } : {}) };
     },
     cut: (x, z, yaw, blow) => {
       let who: Drill["list"][number] | null = null, near = blow.reach;

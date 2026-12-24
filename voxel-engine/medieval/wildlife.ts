@@ -11,6 +11,9 @@
  * One that has reached you gathers itself before it bites (`WIND`): crouched, with a growl. Then it springs where you stood. That is
  * the time to raise your guard, roll clear or strike first (game/fight.ts): a blow stops it, though only a heavy one stops a bear.
  *
+ * The year changes all of it (`YEAR`): fat herds and rutting stags in autumn, few deer and thick hides in winter, when the bears
+ * sleep, the goats come down off the heights and the wolves are hungry in big packs; lean deer and woken bears in spring.
+ *
  * All of them can be hunted with the bow (`quarry`): an arrow in the chest or the head does the most, one that only wounds
  * leaves the animal slower, so you can go after it, and a hunter that is hit runs, or (a bear, mostly) comes for you.
  *
@@ -24,6 +27,7 @@ import { BEAST_ROOM, drawBeast, mm, moveBeast, ry, rz, standing, type BeastPose,
 import { priceOf } from "../game/economy";
 import { sfx } from "../game/audio";
 import { sky } from "../farm/sky";
+import { seasonOf, type SeasonId } from "../game/seasons";
 import type { Extra, ExtraCtx, Quarry } from "../game/layout";
 import type { Hit, Shot } from "../game/arms";
 import type { Foe } from "../game/fight";
@@ -65,6 +69,21 @@ const WIND: Partial<Record<Kind, number>> = { wolf: 0.5, lion: 0.45, bear: 0.75 
 const NEAR = 85, FAR = 240, GONE = 330;
 /** what you can throw to one, the least dear first */
 const BAIT = ["Fish", "Wild meat", "Crab", "Octopus", "Squid", "Dried fish", "Tuna"];
+
+/** what each season makes of the animals: how many herds about, stags to a herd, how likely boar are in the woods, how high the goats keep (m);
+ * meat and hides more or less on a grazer; how often a hunter comes, how hungry at best and at worst, how soon it starves, wolves more to a pack; and are bears about */
+type Turn = { herds: number; stags: number; boar: number; heights: number; meat: number; hides: number; rare: number; hunger: readonly [number, number]; starves: number; pack: number; bears: boolean; icon: string; name: string; sub: string };
+export const YEAR: Record<SeasonId, Turn> = {
+  spring: { herds: 3, stags: 1, boar: 0.45, heights: 34, meat: -1, hides: 0, rare: 1.15, hunger: [0.3, 0.95], starves: 0.85, pack: 0, bears: true, icon: "🐻", name: "Hunting: lean herds", sub: "The deer are thin after the winter: a piece less meat on each. The bears are awake, and hungry" },
+  summer: { herds: 3, stags: 1, boar: 0.45, heights: 34, meat: 0, hides: 0, rare: 0.75, hunger: [0.05, 0.7], starves: 1.2, pack: 0, bears: true, icon: "🦌", name: "Hunting: quiet woods", sub: "Herds on every hill, goats up on the heights, and hunters too well fed to look at you" },
+  autumn: { herds: 4, stags: 2, boar: 0.6, heights: 30, meat: 1, hides: 0, rare: 1, hunger: [0.15, 0.85], starves: 1, pack: 0, bears: true, icon: "🐗", name: "Hunting: the best of the year", sub: "More herds, with two stags to each, boar under the oaks, and a piece more meat on every one" },
+  winter: { herds: 2, stags: 1, boar: 0.3, heights: 14, meat: 0, hides: 1, rare: 1.5, hunger: [0.4, 1], starves: 0.6, pack: 1, bears: false, icon: "🐺", name: "Hunting: thick coats, hungry wolves", sub: "Fewer deer, but two hides on each. The goats come down off the heights, the bears sleep, and the wolves run in bigger packs" },
+};
+const turnNow = () => YEAR[seasonOf(sky.season).id];
+/** ... as the weather panel tells it (game/layout.ts `hunting`) */
+export const huntingNow = () => { const { icon, name, sub } = turnNow(); return { icon, name, sub }; };
+/** what you get of one: a grazer is fatter or leaner with the year, and never less than a piece */
+const spoils = (kind: Kind): [number, number] => { const [m, h] = SPECS[kind].game, y = turnNow(); return SPECS[kind].bold ? [m, h] : [Math.max(1, m + y.meat), h + y.hides]; };
 
 type Mood = "calm" | "flee" | "stalk" | "chase" | "charge" | "eat" | "dead";
 type Beast = BeastPose<Kind> & {
@@ -125,9 +144,9 @@ export class Wildlife implements Extra {
 
   // ── who is about ──
   /** a new herd, somewhere at (x, z) */
-  add(kind: "deer" | "boar" | "goat" | "wolf" | "bear" | "lion", x: number, z: number, hunger = 0.15 + rnd() * 0.75): Herd {
-    const kinds: Kind[] = kind === "deer" ? ["stag", ...Array<Kind>(2 + Math.floor(rnd() * 4)).fill("hind")] : kind === "boar" ? Array<Kind>(2 + Math.floor(rnd() * 3)).fill("boar") : kind === "goat" ? Array<Kind>(3 + Math.floor(rnd() * 3)).fill("goat")
-      : kind === "wolf" ? Array<Kind>(2 + Math.floor(rnd() * 2)).fill("wolf") : [kind];
+  add(kind: "deer" | "boar" | "goat" | "wolf" | "bear" | "lion", x: number, z: number, hunger = turnNow().hunger[0] + rnd() * (turnNow().hunger[1] - turnNow().hunger[0])): Herd {
+    const kinds: Kind[] = kind === "deer" ? [...Array<Kind>(turnNow().stags).fill("stag"), ...Array<Kind>(2 + Math.floor(rnd() * 4)).fill("hind")] : kind === "boar" ? Array<Kind>(2 + Math.floor(rnd() * 3)).fill("boar") : kind === "goat" ? Array<Kind>(3 + Math.floor(rnd() * 3)).fill("goat")
+      : kind === "wolf" ? Array<Kind>(2 + turnNow().pack + Math.floor(rnd() * 2)).fill("wolf") : [kind];
     const herd: Herd = { id: this.ids++, x, z, hunter: !!SPECS[kinds[0]!].bold, list: [], told: false, seenT: 0 };
     kinds.forEach((k, i) => {
       let X = x, Z = z; for (let q = 0; q < 8; q++) { const a = rnd() * TAU, r = i ? 2 + rnd() * 9 : 0; X = x + Math.cos(a) * r; Z = z + Math.sin(a) * r; if (this.ok(X, Z)) break; }
@@ -151,23 +170,23 @@ export class Wildlife implements Extra {
     return best && { x: best.x, z: best.z };
   }
   private stock(ex: number, ez: number) {
-    const e = { x: ex, z: ez };
+    const e = { x: ex, z: ez }, Y = turnNow();
     const near = (a: Beast, r: number) => this.folk.some((p) => apart(a, p) < r), about = this.herds.filter((h) => h.list.some((a) => apart(a, e) < GONE)); // (those a friend has round them are not yours)
     this.herds = this.herds.filter((h) => { if (h.from === undefined) h.list = h.list.filter((a) => near(a, GONE) && !(a.mood === "dead" && a.t <= 0 && !near(a, 40))); return h.list.length > 0; });
     const place = (): [number, number] | null => {
       for (let k = 0; k < 6; k++) { const a = rnd() * TAU, r = NEAR + rnd() * (FAR - NEAR), x = ex + Math.cos(a) * r, z = ez + Math.sin(a) * r; if (this.ok(x, z) && this.ok(x + 6, z) && this.ok(x - 6, z) && this.herds.every((h) => Math.hypot(h.x - x, h.z - z) > 60) && this.folk.every((p) => Math.hypot(p.x - x, p.z - z) >= NEAR)) return [x, z]; }
       return null;
     };
-    if (about.filter((h) => !h.hunter && h.list.some((a) => a.mood !== "dead")).length < 3) {
-      const p = place(); if (p) { const h = this.land.heightAt(p[0], p[1]); this.add(h > 34 ? "goat" : this.land.wood(p[0], p[1]) > 0.45 && rnd() < 0.45 ? "boar" : "deer", p[0], p[1]); }
+    if (about.filter((h) => !h.hunter && h.list.some((a) => a.mood !== "dead")).length < Y.herds) {
+      const p = place(); if (p) { const h = this.land.heightAt(p[0], p[1]); this.add(h > Y.heights ? "goat" : this.land.wood(p[0], p[1]) > 0.45 && rnd() < Y.boar ? "boar" : "deer", p[0], p[1]); }
     }
     // a hunter only now and then, only one lot at a time, and never at the town's edge
     const night = sky.hour < 5.5 || sky.hour > 20.5;
     if ((this.rareT -= 1.5) <= 0) {
       this.rareT = 40;
-      if (!about.some((h) => h.hunter) && rnd() < (night ? 0.26 : 0.15)) {
+      if (!about.some((h) => h.hunter) && rnd() < (night ? 0.26 : 0.15) * Y.rare) {
         const p = place(); if (p && ![0, 1, 2, 3].some((k) => this.land.town(p[0] + [90, -90, 0, 0][k]!, p[1] + [0, 0, 90, -90][k]!))) {
-          const h = this.land.heightAt(p[0], p[1]), r = rnd(); this.add(h > 26 ? (r < 0.6 ? "lion" : r < 0.8 ? "bear" : "wolf") : r < 0.6 ? "wolf" : r < 0.9 ? "bear" : "lion", p[0], p[1]);
+          const h = this.land.heightAt(p[0], p[1]), r = rnd(), kind = h > 26 ? (r < 0.6 ? "lion" : r < 0.8 ? "bear" : "wolf") : r < 0.6 ? "wolf" : r < 0.9 ? "bear" : "lion"; this.add(kind === "bear" && !Y.bears ? "wolf" : kind, p[0], p[1]);
         }
       }
     }
@@ -223,7 +242,7 @@ export class Wildlife implements Extra {
   }
   private step(a: Beast, dt: number, c: ExtraCtx) {
     const S = SPECS[a.kind]; a.t -= dt; a.bite -= dt; a.stun -= dt;
-    if (S.bold && a.mood !== "eat") a.hunger = Math.min(1, a.hunger + dt / STARVES);
+    if (S.bold && a.mood !== "eat") a.hunger = Math.min(1, a.hunger + dt / (STARVES * turnNow().starves));
     if (a.mood === "dead") { a.v = 0; a.down += dt; return; }
     if ((a.think -= dt) <= 0) { a.think = 0.25; this.mind(a, c); }
     const quick = a.mood === "chase" || a.mood === "charge" || a.mood === "flee";
@@ -527,7 +546,7 @@ export class Wildlife implements Extra {
     const S = SPECS[a.kind]; a.hurt += much; sfx("struck");
     this.ask(a, { k: "hit", n: much, c: clean ? 1 : 0, b: blade ? 1 : 0, s: stun, ...(dart ? { p: dart.map(cm) } : {}), ...(back ? { u: back.map(cm) } : {}) });
     if (a.hurt < S.tough) { buzz(25); this.say(`${S.icon} Hit! ${S.bold ? "Watch what it does" : "It's hurt and slower now: go after it"}`, 2.2); return false; }
-    a.mood = "dead"; a.down = 0; a.v = 0; [a.meat, a.hides] = S.game; a.mine = true; a.held = this.t + 3;
+    a.mood = "dead"; a.down = 0; a.v = 0; [a.meat, a.hides] = spoils(a.kind); a.mine = true; a.held = this.t + 3;
     a.side = Math.sin(a.yaw) * (this.you.z - a.z) - Math.cos(a.yaw) * (this.you.x - a.x) > 0 ? 1 : -1;
     buzz([20, 40, 40]); this.say(`${S.icon} ${clean ? "A clean shot" : "Down it goes"}! Walk up to the ${S.name}`, 2.4); return true;
   }
@@ -536,7 +555,7 @@ export class Wildlife implements Extra {
     const S = SPECS[a.kind], me = Y === this.you, say = (t: string, secs: number) => { if (me) this.say(t, secs); }, buz = (v: number | number[]) => { if (me) buzz(v); };
     a.hurt += much; if (me || apart(a, this.you) < 50) sfx("struck");
     if (a.hurt >= S.tough) {
-      a.mood = "dead"; a.t = 900; a.down = 0; a.v = 0; a.prey = null; [a.meat, a.hides] = S.game; a.mine = true;
+      a.mood = "dead"; a.t = 900; a.down = 0; a.v = 0; a.prey = null; [a.meat, a.hides] = spoils(a.kind); a.mine = true;
       a.side = Math.sin(a.yaw) * (Y.z - a.z) - Math.cos(a.yaw) * (Y.x - a.x) > 0 ? 1 : -1;
       buz([20, 40, 40]); say(`${S.icon} ${clean ? "A clean shot" : "Down it goes"}! Walk up to the ${S.name}`, 2.4);
     } else buz(25);

@@ -100,8 +100,13 @@ export type Layout = {
   work?: (c: PlaceCtx) => Row[];
   /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and
    * the ring's radius (the fair's tables and poles stand round it) */
-  fair?: { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>> };
+  fair?: FairSpot;
+  /** the same for each place of a land with several towns, by the festival's `isle` (medieval/feasts.ts) */
+  fairs?: Record<string, FairSpot>;
+  /** what the season means for the hunting, told with the weather (medieval/wildlife.ts) */
+  hunting?: () => { icon: string; name: string; sub: string };
 };
+export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>>; /** a rope laid on the ground to shoot from behind (from, to) */ rope?: readonly [readonly [number, number], readonly [number, number]] };
 
 import type { PlaceAct, PlaceCtx, Row } from "./places";
 import type { Input } from "../farm/player";

@@ -205,7 +205,6 @@ export function townLayout(h: H): Layout {
     jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, smoke: { x: -45.6, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
     market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-12.1, -2.4]],
     depot: { ...DEPOT, y: h(DEPOT.x, DEPOT.z) }, angler: { mend: [JETTY.x + 0.7, 0.62, JETTY.z + 2.4], fish: [JETTY.x - 0.75, 0.62, JETTY.z + 16], face: -Math.PI / 2 }, harbours: [dockOf(h)],
-    fair: { ...FAIR, yaw: 0 },
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),
       ...spotsAt("crate", [on(10.9, 0, 0.1), on(10.9, -1, 0), on(11, 3.4, -0.4), on(11.1, 2.7, 0.2)]),

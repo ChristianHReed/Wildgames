@@ -3,6 +3,7 @@
  * his hall and his steward in the keep, the towers and the gate's portcullis, the yard with its butts and posts, and the
  * castle's own notice board.
  */
+import { ALDERMERE, feastStops, feastWork } from "./feasts";
 import { armsRows } from "../game/arms";
 import { Drill } from "../game/drill";
 import { Errands, type Stop } from "../game/errands";
@@ -79,7 +80,7 @@ export function castle(h: H, teams: Teams) {
   const room = (r: Built["room"]) => ROOMS.find((o) => o.room === r)!, inRoom = (o: Post & { hx: number; hz: number }) => inside(o, LEVEL + F), at = (o: Post) => ({ x: o.x, y: LEVEL, z: o.z, yaw: o.yaw });
   const doors = [...ROOMS.map((o) => ({ o, id: o.room as string, who: o.who, what: o.what })), { o: KEEP_AT, id: "keep", who: "Dame Rohese", what: "The keep, across the yard from the gate" }];
   const stops: Stop[] = doors.map(({ o, id, who, what }) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `${ID}/${id}`, who, what, x, y: LEVEL, z, wants: WANTS[id], hauls: id === "kitchen" || id === "keep" }; });
-  const [qx, qz] = c(26, 12), work = new Errands(ID, stops, { name: "Aldermere Castle", quay: { x: qx, y: LEVEL, z: qz, what: "in the yard, south of the gate" }, far: LANDS.castle.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (x) => PERK.loads(x.rank?.("trader") ?? 0), haulage: (x) => PERK.haulage(x.rank?.("trader") ?? 0) });
+  const [qx, qz] = c(26, 12), work = new Errands(ID, [...stops, ...feastStops(h)], { feasts: feastWork(ALDERMERE), name: "Aldermere Castle", quay: { x: qx, y: LEVEL, z: qz, what: "in the yard, south of the gate" }, far: LANDS.castle.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (x) => PERK.loads(x.rank?.("trader") ?? 0), haulage: (x) => PERK.haulage(x.rank?.("trader") ?? 0) });
   const name = () => work.name(), gate = new Portcullis((() => { const [x, z] = within(GATE_AT, 0, GATE.hz - 0.85); return { x, y: LEVEL, z, yaw: GATE_AT.yaw }; })());
   const keepFloor = (k: number) => LEVEL + (k ? 2.9 * k : F), keepAt = (lx: number, lz: number) => within(KEEP_AT, lx, lz), trusted = () => (work.done >= TRUSTED ? null : `“That's for them as works here,” says Oda. ${TRUSTED - work.done} more job${TRUSTED - work.done > 1 ? "s" : ""} off the castle's board`);
   const list: Place[] = [

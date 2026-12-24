@@ -70,6 +70,7 @@ import type { At } from "./stowage";
 import { BOX_SIZE } from "./props";
 import { nearSeat, seatSpot, type SeatSpot } from "./seats";
 import type { Talk, TalkCtx, TalkInteraction, Talker } from "./talk";
+import { HOST_NEARER } from "./talk";
 import type { Order } from "./customers";
 import type { Bed, PlaceAct, PlaceCtx, Row as PlaceRow } from "./places";
 import { teller } from "./teller";
@@ -95,7 +96,8 @@ import type { Door } from "../farm/fittings";
 import { Build, type BuildOp } from "./build";
 import { Beachcomb } from "./beachcomb";
 import { along } from "./shown";
-import { FESTS, festHere, nextFest, enter, progress, standings, scoreText, place as placeName, prizeFor, yearOf, hourText, whenText, ISLE_TITLE, type Entry } from "./festivals";
+import { FESTS, GAME_POINTS, ringOf, rivalScore, festOn, festHere, nextFest, enter, progress, standings, scoreText, place as placeName, prizeFor, yearOf, hourText, whenText, calledFest, ISLE_TITLE, type Entry, type Fest } from "./festivals";
+const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 import { SUNRISE } from "../farm/sky";
 import { audio, sfx, step, soundControls, type Ground } from "./audio";
 import { music } from "./music";
@@ -1223,7 +1225,7 @@ class CozyGame implements Game {
     if (!this.seated) { const turn = this.decks.carry(p); p.yaw += turn; this.decks.sway(p, dt); } else p.heave = 0;
     others.forEach((o, i) => { o.yaw += this.decks.release(o, grips[i]!); this.decks.sway(o, dt); });
     if (this.dancing) { // the move stick or jump stops the dance (let go of it first); the fair's music stopping does too
-      const push = Math.hypot(inp.fwd, inp.right) > 0.5 || inp.jump, fh = festHere(this.layout.isle ?? "", this.wx.day, this.wx.hour);
+      const push = Math.hypot(inp.fwd, inp.right) > 0.5 || inp.jump, fh = this.festNow();
       if (!push && Math.hypot(inp.fwd, inp.right) < 0.2) this.dancing.armed = true;
       if ((push && this.dancing.armed) || !fh?.dancing || this.seated) this.stopDance();
       else { inp.fwd = 0; inp.right = 0; inp.jump = false; inp.run = false; this.danceStep(dt, fh.f); }
@@ -1844,7 +1846,7 @@ class CozyGame implements Game {
     if (!deck && this.atBarn()) list.unshift({ id: "barn", icon: "🌾", label: "Barn" });
     if (!deck && this.atBoathouse()) list.unshift({ id: "boathouse", icon: "🛎", label: "Call a boat" });
     if (!deck && this.property?.estate?.storeAt(p.x, p.z) && this.stores.home) list.unshift({ id: "stores", icon: "🧺", label: "Open stores" });
-    const fh = festHere(this.layout.isle ?? "", this.wx.day, this.wx.hour), fair = this.layout.fair;
+    const fh = this.festNow(), fair = this.fairSpot();
     if (fh?.dancing && fair && !deck && Math.hypot(fair.x - p.x, fair.z - p.z) < fair.r + 3) list.unshift({ id: "dance", icon: "💃", label: "Join the dance" });
     const hm = this.layout.home, inside = !!this.property && !deck && this.property.inside(p.x, p.z);
     if (this.bedNear()) list.push({ id: "sleep", icon: "🛏️", label: this.wx.hour >= 19 || this.wx.hour < SUNRISE ? "Sleep till morning" : "Take a nap" });
@@ -2617,7 +2619,7 @@ class CozyGame implements Game {
     if (F.open > 0 && this.foe && this.foe.off < blow.reach) blow.harm *= F.riposte();
     for (const x of this.extras) {
       const hit = x.quarry?.cut?.(p.x, p.z, turn, blow); if (!hit) continue;
-      this.taught(c, hit); if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: c, saddle: !!this.saddled }, this.pctx); buzz(hit.down ? [20, 30, 40] : X?.heavy ? 35 : 18); const stop = X?.heavy ? 0.1 : 0.055; this.h.hitch?.(stop); this.strikeT += stop; F.jolt = Math.max(F.jolt, X?.heavy ? 1 : 0.5); this.seekT = 0; break;
+      this.taught(c, hit); if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: c, saddle: !!this.saddled }, this.pctx); if (hit.fell) this.contestKill(hit.fell); buzz(hit.down ? [20, 30, 40] : X?.heavy ? 35 : 18); const stop = X?.heavy ? 0.1 : 0.055; this.h.hitch?.(stop); this.strikeT += stop; F.jolt = Math.max(F.jolt, X?.heavy ? 1 : 0.5); this.seekT = 0; break;
     }
   }
   // ── the bow (medieval/: hunting) ──
@@ -2629,7 +2631,7 @@ class CozyGame implements Game {
       || this.carryingAnimal() || this.gripping || this.build.on || this.faintT >= 0 || this.hud.panelOpen || this.h.player.swimming)),
     loosed: () => {
       const pace = this.saddled?.driverSeat!().speed ?? null; if (this.arms) this.lastShot = { ...this.arms.shot(pace), up: pace !== null };
-      sfx("loose"); buzz(15); if (this.devWas) return;
+      this.contestShot(); sfx("loose"); buzz(15); if (this.devWas) return;
       const bag = this.h.inventory; bag[ARROW]! -= 1; if (bag[ARROW]! < 1) delete bag[ARROW];
       this.h.showInventory(); this.toolUi(); this.scanT = 0; this.tour.event("arrow");
     },
@@ -2639,7 +2641,7 @@ class CozyGame implements Game {
     sway: () => { const H = this.saddled, a = H && this.arms ? this.arms.sway(H.driverSeat!().speed) : 0, t = this.time; return a ? [a * 1.1 * Math.sin(t * 2.7) * (innerHeight / Math.max(1, innerWidth)), a * Math.sin(t * 4.9 + 1)] : [0, 0]; },
     struck: (a, b, speed) => {
       const shot = this.lastShot;
-      for (const x of this.extras) { const hit = x.quarry?.struck(a, b, speed, shot); if (hit) { if (this.arms) { this.taught("bow", hit); if (shot.up) this.taught("saddle", hit); } if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: "bow", saddle: !!shot.up }, this.pctx); return true; } }
+      for (const x of this.extras) { const hit = x.quarry?.struck(a, b, speed, shot); if (hit) { if (this.arms) { this.taught("bow", hit); if (shot.up) this.taught("saddle", hit); } if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: "bow", saddle: !!shot.up }, this.pctx); if (hit.fell) this.contestKill(hit.fell); if (hit.off !== undefined) this.contestRing(hit.off); return true; } }
       return false;
     },
   };
@@ -2745,7 +2747,7 @@ class CozyGame implements Game {
   /** the nearest person to talk to, within reach */
   private talkerNear(reach = 2.2) {
     const p = this.who; let best: { t: Talker; by: TalkInteraction } | null = null, bd = Infinity;
-    for (const by of this.talkers()) { const t = by.talkerNear(p.x, p.z, reach); if (t) { const d = Math.hypot(t.x - p.x, t.z - p.z); if (d < bd) { bd = d; best = { t, by }; } } }
+    for (const by of this.talkers()) { const t = by.talkerNear(p.x, p.z, reach); if (t) { const d = Math.hypot(t.x - p.x, t.z - p.z) - (t.host ? HOST_NEARER : 0); if (d < bd) { bd = d; best = { t, by }; } } }
     return best;
   }
   /** somebody by name, wherever they are */
@@ -2764,7 +2766,7 @@ class CozyGame implements Game {
   /** where an island's jobs are given out and handed in: its notice board, its stall, and its fair */
   private jobsAt = false;
   private atBoard() {
-    const p = this.who, f = this.layout.fair, fh = f && festHere(this.layout.isle ?? "", this.wx.day, this.wx.hour);
+    const p = this.who, f = this.fairSpot(), fh = f && this.festNow();
     return this.desk.near(p.x, p.z) || this.atStall() || (!!fh && Math.hypot(f.x - p.x, f.z - p.z) < f.r + (f.gap ?? 3.4) + 4);
   }
   /** the market you trade at: this island's, or the nearest town's in a land with more than one */
@@ -3160,17 +3162,22 @@ class CozyGame implements Game {
   /** a line for the morning: the weather and what's on */
   private wakeText() {
     const nf = nextFest(this.wx.day, this.wx.hour);
-    const fest = nf && nf.in <= 1 ? ` ${nf.f.icon} The ${nf.f.name} is ${whenText(nf.in)} at ${ISLE_TITLE[nf.f.isle]}!` : "";
+    const fest = nf && nf.in <= 1 ? ` ${nf.f.icon} ${upper(calledFest(nf.f))} is ${whenText(nf.in)} at ${ISLE_TITLE[nf.f.isle]}!` : "";
     return `${this.wx.spell.tell}.${fest}`;
   }
 
   // ── festivals (game/festivals.ts): the news, the dance, the contests ──
+  /** the place of this land's a festival is held at (one island, or a town of its own in a land with several) */
+  private hostsFest(isle: string) { return isle === (this.layout.isle ?? "") || !!this.layout.fairs?.[isle]; }
+  /** what is on today in this land, and where its fair stands */
+  private festNow() { const f = festOn(this.wx.day); return f && this.hostsFest(f.isle) ? festHere(f.isle, this.wx.day, this.wx.hour) : null; }
+  private fairSpot() { const f = festOn(this.wx.day); return (f && this.layout.fairs?.[f.isle]) ?? this.layout.fair; }
   /** what the islanders say is coming (in the days before a festival) */
   private soonText() {
     const nf = nextFest(this.wx.day, this.wx.hour);
     if (!nf || nf.in > 2) return undefined;
-    const f = nf.f, here = f.isle === (this.layout.isle ?? "") ? "here" : `over at ${ISLE_TITLE[f.isle]}`;
-    return `Have you heard? The ${f.name} is ${whenText(nf.in)}, ${here}! ${f.tell}.${f.contest ? ` Bring your rod: the ${f.contest.name} starts at ${hourText(f.contest.from)}.` : ""}${nf.in <= 1 ? " They need things brought over for it: look at the notice board by any market." : ""}`;
+    const f = nf.f, here = f.isle === this.mart.isle ? "here" : `over at ${ISLE_TITLE[f.isle]}`;
+    return `Have you heard? ${upper(calledFest(f))} is ${whenText(nf.in)}, ${here}! ${f.tell}.${f.contest ? ` Bring your ${!f.contest.sport ? "rod" : "bow"}: the ${f.contest.name} starts at ${hourText(f.contest.from)}.` : ""}${nf.in <= 1 ? " They need things brought over for it: look at the notice board by any market." : ""}`;
   }
   /** a word on screen each morning when a festival is today or tomorrow */
   private festNews() {
@@ -3178,36 +3185,63 @@ class CozyGame implements Game {
     const nf = nextFest(this.wx.day, this.wx.hour), key = `${Math.floor(this.wx.day)}`;
     if (!nf || nf.in > 1 || this.festSaid === key) return;
     this.festSaid = key;
-    this.hud.say(`${nf.f.icon} ${nf.in ? "Tomorrow" : "Today"}: the ${nf.f.name} at ${ISLE_TITLE[nf.f.isle]}! ${nf.f.contest && !nf.in ? `${nf.f.contest.name} ${hourText(nf.f.contest.from)}–${hourText(nf.f.contest.to)}, ` : ""}dancing from ${hourText(nf.f.dance[0])}`, 4);
+    this.hud.say(`${nf.f.icon} ${nf.in ? "Tomorrow" : "Today"}: ${calledFest(nf.f)} at ${ISLE_TITLE[nf.f.isle]}! ${nf.f.contest && !nf.in ? `${nf.f.contest.name} ${hourText(nf.f.contest.from)}–${hourText(nf.f.contest.to)}, ` : ""}dancing from ${hourText(nf.f.dance[0])}`, 4);
   }
   /** what the judge and the stall keeper know */
   private festTalk(): TalkCtx["fest"] {
-    const fh = festHere(this.layout.isle ?? "", this.wx.day, this.wx.hour); if (!fh) return undefined;
+    const fh = this.festNow(); if (!fh) return undefined;
     const c = fh.f.contest, e = this.entry && this.entry.fest === fh.f.id && this.entry.day === Math.floor(this.wx.day) ? this.entry : null;
     const done = !!c && this.festYear[`contest:${c.id}`] === yearOf(this.wx.day);
     let score = "", where = "";
     if (c && e) {
       const st = standings(e, progress(e, this.wx.day, this.wx.hour)), i = st.findIndex((x) => x.you);
-      score = c.kind === "most" ? `You've ${e.n} fish so far.` : e.best ? `Your best is a ${e.best} cm ${e.bestName.toLowerCase()}.` : "Nothing on the scales yet.";
+      score = c.kind !== "biggest" ? `You've ${scoreText(c.kind, e.n)} so far${c.shots ? `, with ${c.shots - (e.shots ?? 0)} arrows left` : ""}.` : e.best ? `Your best is a ${e.best} cm ${e.bestName.toLowerCase()}.` : "Nothing on the scales yet.";
       where = fh.contestOver || done ? `You came ${placeName(i)}.` : `That puts you ${placeName(i)}.`;
     }
     return { name: fh.f.name, icon: fh.f.icon, dancing: fh.dancing, contest: c ? { name: c.name, open: fh.contest, over: fh.contestOver, entered: !!e, fee: c.fee, hours: `${hourText(c.from)}–${hourText(c.to)}`,
-      rule: c.kind === "most" ? "Whoever lands the most fish wins." : "The biggest single fish wins.", score, place: where, done } : null };
+      rule: c.words ? c.words.rule : c.kind === "most" ? "Whoever lands the most fish wins." : "The biggest single fish wins.", score, place: where, done, words: c.words } : null };
   }
   private enterContest() {
-    const fh = festHere(this.layout.isle ?? "", this.wx.day, this.wx.hour), c = fh?.f.contest;
+    const fh = this.festNow(), c = fh?.f.contest;
     if (!fh || !c || !fh.contest) return;
     if (this.entry && this.entry.fest === fh.f.id && this.entry.day === Math.floor(this.wx.day)) { this.open({ kind: "standings" }); return; }
     if (this.coins < c.fee) { this.hud.say(`The entry is ${c.fee} 🪙: sell something first`, 2); return; }
     this.pay(-c.fee); this.entry = enter(fh.f, Math.floor(this.wx.day)); buzz([20, 40, 20]); this.save();
     this.open(null);
-    this.hud.say(`${fh.f.icon} You're in the ${c.name}! ${c.kind === "most" ? "Land as many fish as you can" : "Land the biggest fish you can"} round ${ISLE_TITLE[fh.f.isle]} till ${hourText(c.to)}`, 3.6);
+    this.hud.say(`${fh.f.icon} You're in the ${c.name}! ${c.words ? c.words.how : `${c.kind === "most" ? "Land as many fish as you can" : "Land the biggest fish you can"} round ${ISLE_TITLE[fh.f.isle]}`} till ${hourText(c.to)}`, 3.6);
   }
+  /** is the contest on, and are you where it counts? */
+  private inContest(e: Entry) {
+    const f = FESTS.find((x) => x.id === e.fest)!, c = f.contest!, p = this.who;
+    if (!this.hostsFest(f.isle) || Math.floor(this.wx.day) !== e.day || this.wx.hour < c.from || this.wx.hour >= c.to) return false;
+    if (c.at && Math.hypot(p.x - c.at.x, p.z - c.at.z) > c.at.r) { this.hud.say(`🏆 Too far from ${ISLE_TITLE[f.isle]} to count for the ${c.name}`, 2.2); return false; }
+    return true;
+  }
+  /** points in a contest of another sort: a beast brought down, a ring hit */
+  private contestPoints(n: number, what: string) {
+    const e = this.entry!, c = FESTS.find((x) => x.id === e.fest)!.contest!;
+    e.n += n; if (n > e.best) { e.best = n; e.bestName = what; }
+    const st = standings(e, progress({ ...e, over: false }, this.wx.day, this.wx.hour));
+    this.hud.say(`🏆 ${what[0]!.toUpperCase()}${what.slice(1)}: +${n}. ${scoreText(c.kind, e.n)}, ${placeName(st.findIndex((x) => x.you))}`, 2.4); this.save();
+  }
+  private contestKill(kinds: readonly string[]) {
+    const e = this.entry; if (!e || FESTS.find((x) => x.id === e.fest)?.contest?.sport !== "hunt") return;
+    const n = kinds.reduce((a, k) => a + (GAME_POINTS[k] ?? 0), 0); if (n && this.inContest(e)) this.contestPoints(n, `a ${kinds[0]}`);
+  }
+  /** an arrow loosed near the butts counts, once you are entered: when it left, till it lands */
+  private shotT = -99; private flying = false;
+  private contestShot() {
+    const e = this.entry, c = e && FESTS.find((x) => x.id === e.fest)?.contest; this.flying = false;
+    if (!e || !c || c.sport !== "archery" || !c.at || e.over || (e.shots ?? 0) >= c.shots! || Math.hypot(this.who.x - c.at.x, this.who.z - c.at.z) > c.at.r || !this.inContest(e)) return;
+    if (Math.hypot(this.who.x - c.at.x, this.who.z - c.at.z) < c.stand!) { this.hud.say("Too near! Only a shot from behind the rope counts", 2); return; }
+    e.shots = (e.shots ?? 0) + 1; this.shotT = this.time; this.flying = true; this.save();
+  }
+  private contestRing(off: number) { if (this.entry && this.flying && this.time - this.shotT < 3) { this.flying = false; const r = ringOf(off); this.contestPoints(r.points, `the ${r.name}`); } }
   /** a fish landed: does it count for the contest? */
   private contestCatch(name: string, cm: number) {
     const e = this.entry; if (!e) return;
     const f = FESTS.find((x) => x.id === e.fest)!, c = f.contest!;
-    if (f.isle !== this.layout.isle || Math.floor(this.wx.day) !== e.day || this.wx.hour < c.from || this.wx.hour >= c.to) return;
+    if (c.sport || !this.inContest(e)) return;
     e.n++; const better = cm > e.best; if (better) { e.best = cm; e.bestName = name; }
     const st = standings(e, progress(e, this.wx.day, this.wx.hour)), i = st.findIndex((x) => x.you);
     setTimeout(() => this.hud.say(c.kind === "most" ? `🏆 ${e.n} fish for the ${c.name}: you're ${placeName(i)}` : better ? `🏆 ${cm} cm: your best for the ${c.name}! You're ${placeName(i)}` : `🏆 Not bigger than your ${e.best} cm. Still ${placeName(i)}`, 2.4), 2600);
@@ -3216,10 +3250,12 @@ class CozyGame implements Game {
   /** once a second: the rivals' catches called out, and the prizes when it's over */
   private contestTick() {
     const e = this.entry; if (!e) return;
-    const f = FESTS.find((x) => x.id === e.fest)!, c = f.contest!, p = progress(e, this.wx.day, this.wx.hour);
-    if (f.isle === this.layout.isle) e.rivals.forEach((r, i) => {
+    const f = FESTS.find((x) => x.id === e.fest)!, c = f.contest!;
+    if (c.shots && (e.shots ?? 0) >= c.shots && this.time - this.shotT > 3 && !this.hud.panelOpen) e.over = true; // (the last arrow is in, or lost)
+    const p = progress(e, this.wx.day, this.wx.hour);
+    if (this.hostsFest(f.isle)) e.rivals.forEach((r, i) => {
       const got = r.catches.filter((x) => x.at <= p), last = got[got.length - 1];
-      if (got.length > e.told[i]!) { e.told[i] = got.length; if (last && p < 1 && (c.kind === "most" || last.cm >= Math.max(...got.map((x) => x.cm)))) this.hud.say(`📣 ${r.name} lands a ${last.cm} cm ${last.name.toLowerCase()}${c.kind === "most" ? ` (${got.length} fish)` : ""}!`, 2.2); }
+      if (got.length > e.told[i]!) { e.told[i] = got.length; if (last && p < 1 && c.sport) this.hud.say(`📣 ${r.name} brings in a ${last.name}: ${scoreText(c.kind, rivalScore(r, c.kind, p))}`, 2.2); else if (last && p < 1 && (c.kind === "most" || last.cm >= Math.max(...got.map((x) => x.cm)))) this.hud.say(`📣 ${r.name} lands a ${last.cm} cm ${last.name.toLowerCase()}${c.kind === "most" ? ` (${got.length} fish)` : ""}!`, 2.2); }
     });
     if (p < 1) return;
     // over: the prizes (wherever you are now)
@@ -3230,9 +3266,9 @@ class CozyGame implements Game {
     if (pr) {
       this.decor.give(pr.cup); this.pay(pr.coins);
       won = `You came ${placeName(i)}: ${pr.coins} 🪙 and the ${itemOf(pr.cup)!.name.toLowerCase()} ${itemOf(pr.cup)!.icon}`;
-      if (i === 0 && e.bestName) { const id = `fish:${e.bestName}@${e.best}`; this.swapMount(e.bestName, id); won += `, and your ${e.best} cm ${e.bestName.toLowerCase()} mounted for the wall!`; }
+      if (i === 0 && e.bestName && !c.sport) { const id = `fish:${e.bestName}@${e.best}`; this.swapMount(e.bestName, id); won += `, and your ${e.best} cm ${e.bestName.toLowerCase()} mounted for the wall!`; }
       buzz([30, 60, 30, 60, 30]);
-    } else won = e.best || e.n ? `You came ${placeName(i)}. Better luck next year!` : "You didn't land anything this time. Next year!";
+    } else won = e.best || e.n ? `You came ${placeName(i)}. Better luck next year!` : c.sport ? "Nothing to show for it this time. Next year!" : "You didn't land anything this time. Next year!";
     this.hud.faint(`<b>${f.icon} ${c.name}: the results</b>${lines}<br><br>${won}`);
     setTimeout(() => this.hud.faint(null), 6500);
     this.save();
@@ -3242,8 +3278,8 @@ class CozyGame implements Game {
     const e = this.entry; if (!e) return [];
     const f = FESTS.find((x) => x.id === e.fest)!, c = f.contest!, p = progress(e, this.wx.day, this.wx.hour);
     const st = standings(e, p), i = st.findIndex((x) => x.you), left = Math.round(Math.max(0, c.to - this.wx.hour) * 60);
-    if (p >= 1 || f.isle !== this.layout.isle && left <= 0) return [];
-    return [{ icon: "🏆", name: c.name, left: 0, text: `· ${scoreText(c.kind, c.kind === "most" ? e.n : e.best)} · ${placeName(i)} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` }];
+    if (p >= 1 || !this.hostsFest(f.isle) && left <= 0) return [];
+    return [{ icon: "🏆", name: c.name, left: 0, text: `· ${scoreText(c.kind, c.kind === "biggest" ? e.best : e.n)} · ${placeName(i)} · ${c.shots ? `${c.shots - (e.shots ?? 0)} arrows · ` : ""}${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` }];
   }
   private standingsPanel() {
     const e = this.entry, f = e ? FESTS.find((x) => x.id === e.fest)! : null;
@@ -3252,20 +3288,20 @@ class CozyGame implements Game {
     this.hud.panel(`${f.icon} ${c.name} · till ${hourText(c.to)}`, st.map((x, k) => ({ icon: ["🥇", "🥈", "🥉", "🎣"][k]!, name: `${x.you ? "You" : x.name} · ${scoreText(c.kind, x.score)}`, sub: x.you && c.kind === "biggest" && e.bestName ? `A ${e.best} cm ${e.bestName.toLowerCase()}` : "", btn: "", ok: false, go: () => {} })));
   }
   private startDance() {
-    const fh = festHere(this.layout.isle ?? "", this.wx.day, this.wx.hour);
+    const fh = this.festNow();
     if (!fh?.dancing || this.dancing || this.stores.carried || this.carryingAnimal()) return;
     if (this.sitting) this.getUp();
     this.fishing.stop(); this.open(null);
     this.dancing = { t: 0, armed: false }; buzz(12);
     this.hud.say(`💃 ${this.h.touchy ? "Move the stick" : "Move"} to stop dancing`, 1.8);
   }
-  private danceStep(dt: number, f: { id: string; keepsake: string; name: string }) {
+  private danceStep(dt: number, f: Fest) {
     const d = this.dancing!; d.t += dt;
     const k = `keep:${f.id}`, y = yearOf(this.wx.day);
     if (d.t > 8 && this.festYear[k] !== y) {
       this.festYear[k] = y; this.decor.give(f.keepsake); this.save(); buzz([20, 40, 20]);
       const it = itemOf(f.keepsake)!;
-      this.hud.say(`${it.icon} A keepsake from the ${f.name}: a ${it.name.toLowerCase()}! It's in your 🐚 collection`, 3.2);
+      this.hud.say(`${it.icon} A keepsake from ${calledFest(f)}: a ${it.name.toLowerCase()}! It's in your 🐚 collection`, 3.2);
     }
   }
   private stopDance() { if (!this.dancing) return; this.dancing = null; this.scanT = 0; }
@@ -3336,7 +3372,7 @@ class CozyGame implements Game {
     });
   }
   private fairPanel() {
-    const fh = festHere(this.layout.isle ?? "", this.wx.day, this.wx.hour);
+    const fh = this.festNow();
     if (!fh) { this.open(null); return; }
     const rows = this.decorShopRows(DECOR.filter((d) => d.fair === fh.f.id));
     this.hud.panel(`${fh.f.icon} ${fh.f.name} stall · 🪙 ${Math.floor(this.coins)}`, rows);
@@ -4255,6 +4291,7 @@ class CozyGame implements Game {
       go: () => { this.wx.day = dayFor(nextSe.id, this.wx.day + 1); this.wx.hour = 9; this.save(); this.refreshPanel(); } });
     rows.push({ icon: "🌱", name: "In season in the garden", sub: CROPS.filter((c) => inSeason(c.crop, sky.season)).map((c) => `${c.icon} ${c.crop}`).join(" · "), btn: "🗓️ Calendar", ok: true, go: () => this.open({ kind: "calendar" }) });
     rows.push({ icon: "🎣", name: pace(this.seaNow), sub: `Running now: ${this.runText()}`, btn: "📖 Book", ok: true, go: () => this.open({ kind: "book" }) });
+    if (this.layout.hunting) rows.push({ ...this.layout.hunting(), btn: "", ok: false, go: () => {} });
     for (const n of this.needs) rows.push({ icon: NEED_TEXT[n].icon, name: `${NEED_TEXT[n].name}: hungry faster`, sub: `${NEED_TEXT[n].fix}, or get under a roof`, btn: "", ok: false, go: () => {} });
     if (this.tired) rows.push({ icon: "🥱", name: "Tired: hungry faster", sub: this.deeds().has("bedroll") ? "It's past midnight. Sleep in your bed, or lay out your bedroll on another island" : "It's past midnight. Sleep in your bed at home. Markets sell a bedroll for nights away", btn: "", ok: false, go: () => {} });
     else if (this.wx.day * 24 + this.wx.hour < this.restedUntil) rows.push({ icon: "😌", name: "Well rested", sub: `You had a good rest: hunger drains slower till ${hourText(this.restedUntil % 24)}`, btn: "", ok: false, go: () => {} });

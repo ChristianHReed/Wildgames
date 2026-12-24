@@ -3,6 +3,7 @@
  * handcarts. It is only lists: another town is another file like this one, over the same places, trades, work and carts
  * (game/places.ts, game/errands.ts, game/cart.ts).
  */
+import { feastStops, feastWork } from "./feasts";
 import { priceOf } from "../game/economy";
 import { label } from "../game/cook";
 import { YARD } from "../game/yard";
@@ -19,7 +20,7 @@ import type { Spot } from "../game/kitchen";
 import { Wagon, type Ground, type WagonClass } from "../game/wagon";
 import { farmCart, farmWagon, handcart, loneWheel, wagonPole } from "./kit";
 import { BIT, cartHorse, saddleHorse } from "./horse";
-import { BOARD, RACK, CARTS, FAIR, FAR, HALL, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, STALL_YAW, STRIPS, TILTS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
+import { BOARD, RACK, CARTS, FAR, HALL, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, STALL_YAW, STRIPS, TILTS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
 import { served } from "./dishes";
 import { REALM, WAGON } from "./terms";
 import { ORDERS, bedPlace, boardPlace, gardenPick, haySearch, stablePlace, wellPlace, type Teams } from "./town-life";
@@ -29,7 +30,6 @@ import { bargePlace } from "./quays";
 import { PERK } from "../game/ranks";
 import { OnShow, type Shown } from "../game/shown";
 import { Lamps } from "../game/lamps";
-import { festHere } from "../game/festivals";
 import { hallGoods, houseThings, jettyFish, leftGreens, ploughIn, stallGoods, stooks, tapFor, towerThings, trough, type Trades } from "./shown";
 import { hearthAt, innBeds, millAt, ovenAt } from "./rooms";
 
@@ -154,7 +154,7 @@ export function lakeside(h: H) {
   const wagons = WAGONS.map((k, i) => new Wagon(ID, k, STABLES[0]!.stand[i]!, ground)), teams: Teams = { wagons, mount };
   const far: Far[] = [...FAR.map((f) => ({ ...f, y: h(f.x, f.z), to: f.to.map((t) => `${ID}/${t}`) })), ...LANDS.lakeside.map((f) => ({ ...f, y: h(f.x, f.z) }))];
   const quay = { x: JETTY.x + 2.6, z: JETTY.z - 4 }, carts: Cart[] = [];
-  const work = new Errands(ID, [...stops, ...millfordPost(h), ...saltmouthPost(h)], { name: "Lakeside", also: ORDERS, quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
+  const work = new Errands(ID, [...stops, ...millfordPost(h), ...saltmouthPost(h), ...feastStops(h)], { feasts: feastWork(REALM), name: "Lakeside", also: ORDERS, quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (p: readonly [number, number]) => spot(p[0], h(p[0], p[1]), p[1], 2.3);
 
   const list: Place[] = [
@@ -188,9 +188,6 @@ export function lakeside(h: H) {
   const bo = at("bakery"), by = h(bo.x, bo.z) + FLOOR, op = ovenAt(bo.hx), mp = millAt(bo.hx, bo.hz), [ox, oz] = inHouse(bo, op.x, op.z), [mx, mz] = inHouse(bo, mp.x, mp.z);
   stations.push({ at: "oven", x: ox, y: by, z: oz, yaw: bo.yaw + Math.PI / 2 }, { at: "quern", x: mx, y: by, z: mz, yaw: bo.yaw });
 
-  // the fair's long table: one good plateful a day
-  const F = FAIR, fd = F.r + F.gap - 0.2, fx = F.x - 0.97 * fd, fz = F.z + 0.24 * fd;
-  list.push({ id: "fair-food", near: spot(fx, h(fx, fz), fz, 2.4), acts: (c, m) => { const o = onceADay(c, m, "ate"); return festHere(REALM, c.clock().day, c.clock().hour) && o.ready ? [{ id: "fair-food", icon: "🍗", label: "Help yourself", go: () => { o.done(); c.feed(30); c.say("🍗 Bread, stew and plums. The whole town cooked", 2.2); } }] : []; } });
 
   // what is on display (shown.ts): the goods, the tools, the chests and the fields
   const places = new Places(ID, list), T: Trades = { smith, baker, weaver, carpenter, herbs, greens, inn, marks: (t) => places.of(`trade:${t.id}`) };

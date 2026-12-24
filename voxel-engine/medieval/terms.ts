@@ -16,7 +16,7 @@ import { KEEPS } from "../game/pantry";
 import { tellUse } from "../game/things";
 import { HOLDS } from "../game/storage";
 import { BENCH, MAKES, type Bench, type Make } from "../game/making";
-import { FESTS, ISLE_TITLE } from "../game/festivals";
+import { ISLE_TITLE } from "../game/festivals";
 import { DECOR } from "../game/decor";
 import { LIVESTOCK } from "../game/barn";
 import { CUSTOMERS } from "../game/customers";
@@ -300,14 +300,14 @@ wood("oak-sprig", "Sprig of oak", "🌰", 3, "Two acorns, and leaves gone gold")
 wood("toadstool", "Red toadstool", "🍄", 2, "For looking at, never for eating"); wood("horseshoe", "Lost horseshoe", "🧲", 1, "Hang it points up, or the luck runs out"); wood("antler", "Shed antler", "🦌", 0.8, "Three points: a young stag's"); wood("flint", "Flint arrowhead", "🔺", 0.5, "Older than the town, older than the road");
 
 // ── places, festivals, people ──
-/** what a whole town wants at once (game/orders.ts): the festivals' tables on Lakeside's green, and the big works. Each takes what you catch, what you grow, and what
+/** what a whole town wants at once (game/orders.ts): the feasts' tables (feasts.ts), and the big works. Each takes what you catch, what you grow, and what
  * the other town makes */
 const want = (fish: [string, number], farm: [string, number], trade: [string, number]): GreatSpec["wants"] => [{ path: "fisher", item: fish[0], share: fish[1] }, { path: "farmer", item: farm[0], share: farm[1] }, { path: "trader", item: trade[0], share: trade[1] }];
 fill(GREAT, [
-  { id: "blossom", fest: "blossom", isle: REALM, icon: "🌸", name: "The May Day table", tell: "A table on the green for the whole town, under the blossom", done: "There will be a place for the whole town", gift: "gift-platter", wants: want(["Grilled fish", 0.3], ["Strawberry jam", 0.3], ["Ale", 0.4]) },
+  { id: "blossom", fest: "blossom", isle: MILLFORD, icon: "🌸", name: "The May Day table", tell: "A table in the castle yard for all who come up the hill", done: "There will be a place for the whole town", gift: "gift-platter", wants: want(["Grilled fish", 0.3], ["Strawberry jam", 0.3], ["Bread", 0.4]) },
   { id: "derby", fest: "derby", isle: REALM, icon: "🎣", name: "The Lake Fair supper", tell: "Hot stew for everyone who fishes the fair, and a bowl to eat it from", done: "Every one of them will eat their fill", gift: "gift-platter", wants: want(["Fish stew", 0.34], ["Passata", 0.28], ["Pottery", 0.38]) },
-  { id: "vintage", fest: "vintage", isle: REALM, icon: "🌾", name: "The Harvest Home supper", tell: "The long table on the green, for all who brought the harvest in", done: "The reapers will eat till the lamps burn low", gift: "gift-platter", wants: want(["Roast meat", 0.32], ["Pumpkin soup", 0.3], ["Ale", 0.38]) },
-  { id: "lantern", fest: "lantern", isle: REALM, icon: "🏮", name: "The Candle Night supper", tell: "Something hot for everyone who comes, and a light for every window", done: "Nobody will go cold or dark tonight", gift: "gift-platter", wants: want(["Fish stew", 0.34], ["Vegetable stew", 0.28], ["Candles", 0.38]) },
+  { id: "vintage", fest: "vintage", isle: MILLFORD, icon: "🌾", name: "The Harvest Home supper", tell: "The long table on the meadow, for all who brought the harvest in", done: "The reapers will eat till the lamps burn low", gift: "gift-platter", wants: want(["Roast meat", 0.32], ["Pumpkin soup", 0.3], ["Bread", 0.38]) },
+  { id: "lantern", fest: "lantern", isle: SALTMOUTH, icon: "🕯️", name: "The Candle Night supper", tell: "Something hot for everyone who comes, and a light for every window", done: "Nobody will go cold or dark tonight", gift: "gift-platter", wants: want(["Fish stew", 0.34], ["Vegetable stew", 0.28], ["Candles", 0.38]) },
   { id: "shearing", isle: REALM, icon: "🐑", name: "The shearing supper", tell: "Every shepherd of the hills comes down with their flock, and they shear till dark", done: "The hills are full of singing", gift: "gift-bell", wants: want(["Roast meat", 0.3], ["Pickled onions", 0.26], ["Ale", 0.44]) },
   { id: "garrison", isle: MILLFORD, icon: "🏰", name: "Stores for Aldermere Castle", tell: "The garrison lays in food for half a year, and the cellars are bare", done: "The castle could sit out any siege", gift: "gift-keep", wants: want(["Dried fish", 0.36], ["Sauerkraut", 0.26], ["Bread", 0.38]) },
   { id: "fleet", isle: SALTMOUTH, icon: "⚓", name: "Stores for the spring fleet", tell: "Nine ships sail on the same tide, and every one of them wants filling", done: "They blew their horns for you, all nine", gift: "gift-ship", wants: want(["Smoked fish", 0.34], ["Sauerkraut", 0.26], ["Ale", 0.4]) },
@@ -317,11 +317,6 @@ redo("gift-ship", { hint: "Fill the stores of the spring fleet at Saltmouth" });
 DECOR.push({ id: "gift-keep", name: "Little silver castle", icon: "🏰", slot: "shelf", collect: "great", hint: "Fill the stores of Aldermere Castle", blurb: "Every window is there, if you look closely" });
 
 ISLE_NAME[SALTMOUTH] = TOWN3; ISLE_TITLE[SALTMOUTH] = TOWN3; ISLE_NAME[MILLFORD] = TOWN2; ISLE_TITLE[MILLFORD] = TOWN2; ISLE_NAME[REALM] = TOWN; ISLE_NAME.home = `your house in ${TOWN}`; ISLE_TITLE[REALM] = TOWN;
-const fest: Record<string, [string, string]> = {
-  blossom: ["May Day", "Blossom on every tree and a dance on the green"], derby: ["Lake Fair", "The biggest fish wins a cup, then a dance on the green"],
-  vintage: ["Harvest Home", "The last sheaf is in: a long table, and dancing till late"], lantern: ["Candle Night", "The Winter Cup for the most fish, then lanterns over the green"],
-};
-for (const f of FESTS) { f.isle = REALM; f.where = "the green"; const n = fest[f.id]; if (n) [f.name, f.tell] = n; if (f.contest) { f.contest.name = f.contest.id === "derby" ? "Lake Fair cup" : "Winter Cup"; f.contest.rivals = ["Old Wat", "Hugh", "Maud"]; } }
 
 TELLERS[REALM] = { name: "Maud", greet: "Welcome to Lakeside market! Fish, bread, eggs in a basket, I buy it all. Bring crates on a cart and I pay better." };
 SHOP_TALK[REALM] = "Everything a holding needs: a watering can, a hoe, creels for crayfish, a scythe. Hens, goats and sheep. Seed for the garden, and salt so your fish keeps. Plant it, water it, and it grows itself!";

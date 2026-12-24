@@ -12,7 +12,7 @@
  */
 import { plainOf } from "./crops";
 import { PRICES, PRESERVED } from "./economy";
-import { nextFest, type Fest } from "./festivals";
+import { marketOf, nextFest, type Fest } from "./festivals";
 import { seasonAt, seasonOf, type SeasonId } from "./seasons";
 
 /** multipliers by thing; "preserved" is every jar and dried thing not named itself */
@@ -59,7 +59,7 @@ export function shortOf(isle: string, day: number) {
 /** the festival this island is getting ready for (from the day before till the fair closes) */
 export function festSoon(isle: string, day: number, hour: number): Fest | null {
   const n = nextFest(day, hour);
-  return n && n.in <= 1 && n.f.isle === isle ? n.f : null;
+  return n && n.in <= 1 && marketOf(n.f) === isle ? n.f : null;
 }
 /** what an island pays for a thing now, against the usual */
 export function mulNow(isle: string, k: string, day: number, hour: number, rep = 1) {

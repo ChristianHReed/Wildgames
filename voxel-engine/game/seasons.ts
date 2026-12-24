@@ -26,14 +26,14 @@ export const SEASONS: { id: SeasonId; name: string; icon: string; tell: string }
 export const DAYS = 2;
 /** the day count is offset so day 0 is the first morning of summer */
 const START = 1;
-/** how much of a season's end it takes to turn into the next */
-const TURN = 0.25;
+/** how much of a season's end it takes to turn into the next (medieval/feasts.ts makes it shorter, so a feast on a season's last evening still has its weather) */
+export const year = { turn: 0.25 };
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
 /** where in the year a moment is: 0 spring, 1 summer, 2 autumn, 3 winter (4 is spring again); held flat through most of a season */
 export function seasonAt(day: number, hour: number) {
   const x = START + (day + hour / 24) / DAYS, i = Math.floor(x), f = x - i;
-  return (i + smooth(Math.max(0, (f - (1 - TURN)) / TURN))) % 4;
+  return (i + smooth(Math.max(0, (f - (1 - year.turn)) / year.turn))) % 4;
 }
 /** which season it is now (the nearest) */
 export const seasonOf = (s: number) => SEASONS[Math.round(s) % 4]!;
