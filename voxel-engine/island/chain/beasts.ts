@@ -342,6 +342,8 @@ export type Drawn = {
   k?: number; shorn?: boolean; lo?: boolean; flat?: boolean;
   /** in somebody's arms: the legs hang */
   held?: boolean;
+  /** gathered to spring, close to the ground (0..1); in its leap, fore end up (0..-1) */
+  crouch?: number;
   /** what its corners' alpha says (soft.ts): 41, or 77 for a thing that rides the swell */
   alpha?: number;
 };
@@ -358,9 +360,10 @@ export function drawBeast(out: Out, n: number, a: BeastPose<string>, at: Frame, 
   // lying down goes fore end first, getting up hind end first
   const foreD = ease(lie / 0.62), hindD = ease((lie - 0.38) / 0.62), span = B.foreZ - B.hindZ || 1;
   const hopU = r && r.hop > 0 ? r.hop : 0, hop = hopU ? Math.max(0, Math.sin(hopU * Math.PI)) * 0.13 * clamp(speed, 0.4, 1.2) : 0;
+  const spring = o.crouch ?? 0;
   const trot = hen ? 0 : clamp((speed - 0.75) / 0.5, 0, 1), bob = moving * (hen ? 0.006 * Math.sin(cyc * 2) : lerp(0.006, 0.02, trot) * Math.sin(cyc * 2 + 0.8));
-  const pitch = (r?.pitch ?? 0) + (hen ? -peck * 0.62 + 0.05 * moving : (hindD - foreD) * (B.drop / span) * 0.8 - down * 0.055 + Math.cos(hopU * Math.PI) * (hop ? 0.22 : 0));
-  const bodyY = (r?.lift ?? 0) + bob + hop - (hen ? ease(lie) * B.drop : ((foreD + hindD) / 2) * B.drop) - down * (hen ? 0 : 0.008);
+  const pitch = (r?.pitch ?? 0) + (hen ? -peck * 0.62 + 0.05 * moving : (hindD - foreD) * (B.drop / span) * 0.8 - down * 0.055 + Math.cos(hopU * Math.PI) * (hop ? 0.22 : 0)) - spring * (spring > 0 ? 0.13 : 0.3);
+  const bodyY = (r?.lift ?? 0) + bob + hop - (hen ? ease(lie) * B.drop : ((foreD + hindD) / 2) * B.drop) - down * (hen ? 0 : 0.008) - Math.max(0, spring) * B.hip * 0.24;
   const roll = -(r?.roll ?? 0) + moving * (hen ? 0.055 : 0.022) * Math.sin(cyc);
   // (it tips about its hips, not about the ground)
   const hub = hen ? B.hip + 0.02 : B.hip, base = child(root, 0, bodyY + hub, 0, mm(rx(-pitch), rz(-roll))), body: Frame = child(base, 0, -hub, 0, I);

@@ -26,16 +26,19 @@ In the game, over a walk on the home isle, the head's worst frame-to-frame jolt 
 0.25 ms more a frame on a computer (0.51 to 0.75 ms); not measured on a phone.
 
 ## Clips (The Realm)
-`farm/clips.ts` plays 13 moves from Quaternius' Universal Animation Library 1 and 2 (CC0): walk, jog, run, three sword cuts,
-chop, dig, reap, plant, water, a blow taken, a fall. A page switches them on by handing over `farm/clips.bin` (`useMoves`,
+`farm/clips.ts` plays 18 moves from Quaternius' Universal Animation Library 1 and 2 (CC0): walk, jog, run, three sword cuts,
+chop, dig, reap, plant, water, a blow taken, a fall, two fighting stances, a parry, a shove with the shield, a roll. A page switches them on by handing over `farm/clips.bin` (`useMoves`,
 `medieval/app.ts`); one that does not moves exactly as before.
-- **Baking.** `tools/bake-clips.py` turns the packs' GLBs into 34 kB: each part's turn away from the T-pose is given to our
+- **Baking.** `tools/bake-clips.py` turns the packs' GLBs into 42 kB: each part's turn away from the T-pose is given to our
   part, legs are kept as where the ankle is and how the foot is turned. `tools/clips.json` says which clips, cut where, and
   when the blow lands. The packs are not in the repository; the script says where to get them.
 - **Walking.** `feet.ts` still plants the feet, on stairs and slopes too. The clip, run by the stride's clock, moves the hips,
   chest and arms over them (`Character.strides`).
 - **Tools.** `USES` in `clips.ts` says which move a tool has and how long it takes; its blow lands at `IMPACT` like any swing.
   Standing, the move has the legs too; on the go only the upper body. The spade, scythe, bow and rod keep poses of their own.
+- **Weapons.** With `AvatarState.kit` a weapon is held one of three ways between blows: at ease, ready (danger near) and on guard
+  (`Character.carryArms`; the stances are the clips `ready`, `readyS` and `parry`). Drawing and putting away is `hands`, what hangs
+  on belt and back is `hang` with the places in `farm/slung.ts`, and the light behind a blade is `streak`.
 - **A new move:** add it to `tools/clips.json`, bake, and name it in `USES` or `AvatarState.move`.
 
 ## Next steps
