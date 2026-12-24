@@ -55,6 +55,7 @@ import { openCreator } from "../farm/creator";
 import { editTouch } from "../farm/touch";
 import { SPECIALS, TOPS, buyGarment, hasGarment, playerLook, saveLook, wears } from "../farm/looks";
 /** a small repeatable random sequence (the crew's looks) */
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 import { burden, FRIEND_SLOTS, inPouch, overflow, packOf, PACKS, slotsUsed, STACK, stacks, type Hold } from "./pack";
 import { BENCH, makeRows, planRows } from "./making";
@@ -1587,7 +1588,7 @@ class CozyGame implements Game {
     const reins = this.driver?.driverSeat!();
     if (reins?.saddle && !this.helm.mapMode) { // on horseback: your hands are your own
       const { yaw, ...saddle } = reins.saddle, k = this.aimK;
-      return { ...base, act: "saddle", frame: reins.frame, seatY: reins.seatY, saddle, lookYaw: Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw)), look: p.pitch, speed: 0, cam: { far: reins.cam.far - 1.7 * k, up: reins.cam.up + 0.1 * k }, tool: CLASSES.includes(this.kit.held as WeaponClass) ? base.tool : undefined };
+      return { ...base, act: "saddle", frame: reins.frame, seatY: reins.seatY, saddle, lookYaw: Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw)), look: p.pitch, speed: 0, cam: { far: lerp(reins.cam.far, 2.4, k), up: lerp(reins.cam.up, 0.3, k), side: 0.75 * k, zoom: 0.12 * k }, tool: CLASSES.includes(this.kit.held as WeaponClass) ? base.tool : undefined };
     }
     if (reins) return this.helm.mapMode ? { ...base, act: "map", frame: reins.frame, seatY: reins.seatY, map: { lean: false, t: this.mapT }, tool: undefined, cam: reins.cam } : { ...base, act: "sit", frame: reins.frame, seatY: reins.seatY, reins: !reins.passenger, speed: 0, tool: undefined, cam: reins.cam };
     if (this.helm.mapMode) { // the chart out: in the hands (sitting or standing), or spread on a chart table
@@ -1632,7 +1633,7 @@ class CozyGame implements Game {
       const dx = s.x - p.x, dz = s.z - p.z;
       return { ...base, act: "cook", yaw: Math.atan2(-dx, -dz), cook: { at: s.at === "jars" || s.at === "rack" || s.at === "compost" || s.at === "smoke" || s.at === "vat" ? "pot" : s.at, d: Math.hypot(dx, dz) }, tool: undefined };
     }
-    if (this.aimK > 0) return { ...base, cam: { far: 3.6 - 1.3 * this.aimK, up: 0.45 + 0.2 * this.aimK } }; // (drawing the bow: closer in, looking over the head)
+    if (this.aimK > 0) return { ...base, cam: { far: lerp(3.6, 2, this.aimK), up: lerp(0.45, 0.12, this.aimK), side: 0.6 * this.aimK, zoom: 0.12 * this.aimK } }; // (the bow in use: close in, over the right shoulder)
     return base;
   }
 
@@ -2623,7 +2624,7 @@ class CozyGame implements Game {
     }
   }
   // ── the bow (medieval/: hunting) ──
-  private thumb = false; private aimK = 0;
+  private thumb = false; private aimK = 0; private sinceAim = 9;
   /** no arrows left, and says so */
   private noArrows() { if ((this.h.inventory[ARROW] ?? 0) >= 1) return false; this.hud.say("No arrows left. Look for the ones you shot, or get more from the smith", 2.6); return true; }
   readonly bow: Game["bow"] = !toolOf("bow") ? undefined : {
@@ -2658,7 +2659,8 @@ class CozyGame implements Game {
     if (thumb !== this.thumb) { this.thumb = thumb; B.draw(thumb); }
     const k = this.kit.held === "bow" && !this.devWas ? B.drawn : 0;
     if (k > 0 && !this.saddled) { inp.run = false; inp.fwd *= 0.5; inp.right *= 0.5; }
-    this.aimK += ((k > 0 ? 1 : 0) - this.aimK) * (1 - Math.exp(-dt * 7)); if (this.aimK < 0.005) this.aimK = 0;
+    this.sinceAim = k > 0 ? 0 : this.kit.held === "bow" && !this.hud.panelOpen ? this.sinceAim + dt : 9; // (it stays there a moment, for the next arrow)
+    this.aimK += ((this.sinceAim < 0.9 ? 1 : 0) - this.aimK) * (1 - Math.exp(-dt * 8)); if (this.aimK < 0.005) this.aimK = 0;
     const show = !this.devWas && this.h.mode() === "walk" && this.bow.ready();
     const off = show ? this.bow.sway!() : ([0, 0] as [number, number]);
     this.hud.aim(show ? k : null, show && this.bow.mark(this.h.aimFrom?.() ?? p.eye, this.h.rayDir(off), 60) !== null, off);

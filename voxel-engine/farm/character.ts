@@ -54,7 +54,9 @@ export type AvatarState = {
   x: number; y: number; z: number; yaw: number;
   frame?: Affine;
   /** the third-person camera's pull back and lift (m), where the default would sit in a wall: a big ship's helm */
-  cam?: { far: number; up: number };
+  cam?: { far: number; up: number; /** past the right shoulder (m), and how much closer the lens brings things (0: not) */ side?: number; zoom?: number };
+  /** where the arrow will fly (a way in the world, length 1), while a bow is drawn or has just been loosed: bow, arrow and arms point along it */
+  aim?: V3;
   /** ground (or swimming) speed in m/s, running, vertical speed, the camera's pitch (the head follows it) */
   speed?: number; run?: boolean; vy?: number; look?: number;
   /** how far to the side the camera looks from the way the body faces (+ left): the head turns that way */
@@ -298,11 +300,18 @@ export class Character {
     return this.models;
   }
 
+  /** the shot's way turned into the character's own space */
+  private aimBow(s: AvatarState, dt: number) {
+    if (!s.aim || s.tool?.kind !== "bow") { this.bowWay = null; return; }
+    const m = (s.frame ?? placeAt(s.x, s.y, s.z, s.yaw)).m, a = s.aim, to = norm([m[0]! * a[0] + m[1]! * a[1] + m[2]! * a[2], m[3]! * a[0] + m[4]! * a[1] + m[5]! * a[2], m[6]! * a[0] + m[7]! * a[1] + m[8]! * a[2]]);
+    const k = 1 - Math.exp(-dt * 26), q = this.bowWay ? add(scl(this.bowWay, 1 - k), scl(to, k)) : to; this.bowWay = Math.hypot(...q) < 0.05 ? to : norm(q);
+  }
   /** pose the character for this frame and remake its mesh */
   update(st: AvatarState, dt: number) {
     const s = this.hands(this.sized(st), dt);
     this.time += dt;
     this.motion(s, dt);
+    this.aimBow(s, dt);
     const want = this.target(s, dt);
     // ease toward the target (fast enough to keep up with a swing, slow enough to blend one action into the next)
     const k = 1 - Math.exp(-dt * (s.tool && s.tool.t > 0 ? 40 : 14)), p = this.pose;
@@ -856,6 +865,14 @@ export class Character {
         set("armR", curve(t, 0.4, 0.3, 1.15), 0, 0.12); set("foreR", curve(t, 1.0, 1.2, 0.35)); break;
       case "bow": {
         this.bowDraw = tl.draw;
+        if (this.bowWay && at) { // an archer's stand: side on, the left arm out along the shot, the string to the cheek
+          const a = this.bowWay, yaw = Math.atan2(-a[0], -a[2]), rise = Math.asin(clamp(a[1], -1, 1)), side = clamp(yaw - 1.0, -2.3, 2.3), turn = up ? side * 0.22 : -0.35, hd = r[IX.head]!;
+          r[IX.hips]![1] += turn; ch[1] = side - turn; ch[0] = rise * 0.25; ch[2] = 0;
+          hd[0] = rise * 0.6; hd[1] = clamp(yaw - side, -1.25, 1.25) * 0.92; hd[2] = 0.1;
+          const c = Math.cos(side), sn = Math.sin(side), S = this.P[IX.armR]!, L = this.P[IX.armL]!, mid: V3 = [(S[0] + L[0]) / 2, (S[1] + L[1]) / 2, (S[2] + L[2]) / 2];
+          p.ik.armL = add(add(mid, [0.05 * c, 0.15, -0.05 * sn]), scl(a, 0.67));
+          this.bowOn = true; break;
+        }
         if (up && !at) { p.ik.armR = [0.05, (s.seatY ?? 1.36) + 0.3, -0.36 - this.girth]; delete p.ik.armL; set("armL", 0.45, 0, -0.35); set("foreL", 0.7); break; } // (riding along: low at your side, the reins in the other hand)
         delete p.ik.armL; set("armL", 1.5 + (up ? clamp(s.look ?? 0, -0.6, 0.6) - (ch[0] + p.rootR[0]) : 0), 0, -0.08); set("foreL", 0.0); ch[1] += 0.25;
         this.bowOn = true;
@@ -920,8 +937,14 @@ export class Character {
   /** how the feet were last turned (they ease back to straight when they leave the ground) */
   private lastFeet: [Step, Step] | undefined;
   private bowDraw = 0; private bowOn = false;
+  /** the way a drawn bow is aimed, in the character's own space, eased; and where the arrow lies on it, in the world (null: no bow is drawn) */
+  private bowWay: V3 | null = null; bowAt: V3 | null = null;
   /** the bow's frame in the left hand: tool space (mirrored, like the model) to character space */
   private bowFrame() {
+    if (this.bowWay && this.bowOn) { // (aimed: along the shot, whatever the forearm does)
+      const Z = this.bowWay, side = cross(Z, [0, 1, 0]), l = Math.hypot(...side), X = norm(cross(l < 0.05 ? [0, 0, 1] : add([0, 1, 0], scl(side, 0.42 / l)), Z)) /* (canted a little to the right: out from behind the head) */, Y = cross(Z, X), F = basis(X, Y), G = this.at("foreL", GRIP);
+      return { F, G, W: (q: readonly number[]) => add(G, mv(F, [-q[0]!, q[1]!, q[2]!])) };
+    }
     const R = this.R[IX.foreL]!, c = Math.cos(0.05), sn = Math.sin(0.05);
     let F = mm(basis(mv(R, TX), mv(R, TY)), [1, 0, 0, 0, c, sn, 0, -sn, c]); const G = this.at("foreL", GRIP);
     if (this.bowRest) F = this.pointed(F);
@@ -963,7 +986,8 @@ export class Character {
     };
     const ch = R[IX.chest]!, hp = R[IX.hips]!;
     // elbows out behind and below; knees forward, over the toes
-    limb("armR", "armR", "foreR", ARM, FORE, mv(ch, [0.5, -0.4, 1]), 1);
+    const shot = this.bowOn ? this.bowWay : null; // (drawing a bow: the elbow behind the arrow)
+    limb("armR", "armR", "foreR", ARM, FORE, shot ? add(scl(shot, -1), add([0, -0.42, 0], mv(ch, [0.8, 0, 0.45]))) : mv(ch, [0.5, -0.4, 1]), 1);
     limb("armL", "armL", "foreL", ARM, FORE, mv(ch, [-0.5, -0.4, 1]), 1);
     const f = p.feet, down = f ? TO_ANKLE : SHIN, knee = (i: 0 | 1, x: number): V3 => { const h = mv(hp, this.astride ? [x * 5, 0.25, -1] : [x, 0.2, -1]); return f ? add(h, scl(f[i].m.slice(6), -0.6)) : h; };
     limb("legR", "thighR", "shinR", THIGH, down, knee(0, 0.15), -1);
@@ -1019,9 +1043,10 @@ export class Character {
       else { const R = this.R[IX.chest]!, B = this.body; emit(m, basis(scl(mv(R, [1, 0, 0]), -1), mv(R, [0, 1, 0])), this.at("chest", [0, 0.2, B.depth + B.bulge + B.back + 0.09 + layers * 0.034]), 7); }
     }
     let drawn: [M3, V3, Float32Array] | null = null; const mine = s.kit && hasMoves() && tl ? tl.model ?? tl.kind : null; // (held by our own hand: the model without one)
+    this.bowAt = null;
     if (tl && !em && !BUSY.has(s.act) && (tl.carry || tl.t > 0)) {
       if (tl.kind === "bow") {
-        const { F, G, W } = this.bowFrame(), tips = bowTips(tl.model);
+        const { F, G, W } = this.bowFrame(), tips = bowTips(tl.model); if (this.bowWay && this.bowOn) this.bowAt = add(T0, mv(M, G));
         emit(heldModel("bow", tl.rgb, tl.model), F, G, 7, true);
         const nock = W([0, 0, -0.03 - this.bowDraw * 0.42]), str = new Tris();
         for (const e of [W(tips[0]), W(tips[1])]) seg(str, e, nock, 0.004, C.string);
