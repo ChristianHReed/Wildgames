@@ -85,6 +85,8 @@ function apply() {
   }
   // (a split screen, farm/coop.ts, keeps player 1's buttons in player 1's view: its own places, not these)
   sheet.textContent = split ? "" : css;
+  // (you moved a thumb button: the helm's own layout, game/bridge.ts, keeps out of its way)
+  for (const way of ["portrait", "landscape"] as const) document.body.classList.toggle(`tl-own-${way}`, !split && ["base", "g-act", "g-act2"].some((id) => !!saved[way][id]));
   document.body.classList.toggle("stick-float", saved.stick === "float" && !editor && !split);
 }
 /** the screen is shared (split-screen co-op): your own places and the floating stick wait till it isn't */

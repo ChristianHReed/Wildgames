@@ -1426,7 +1426,8 @@ class CozyGame implements Game {
       windTo: bearing(w.x, w.z), windK: w.k, sea: this.seaPos(),
       sails: b.sails && b !== this.ferry?.boat && !this.loader.on, setStep: b.setStep, // (the ferry's sail is the captain's business)
       setName: SET_NAME[b.setStep]!, anchored: b.anchored, weighing: b.weighing, handMap: !b.places.chart,
-      trim: b.trim, ideal: b.ideal, trimRange: b.trimRange, hint: b.trimHint, over: b.over, upwind: b.upwind, handsTrim: b.handsTrim,
+      trim: b.trim, ideal: b.ideal, trimRange: b.trimRange, hint: b.trimHint, over: b.over, upwind: b.upwind, handsTrim: b.handsTrim, tack: b.tack,
+      ship: this.seated && b === this.boat && b.spec.owned ? { name: classOf(b.spec.id)?.name ?? "Your boat", icon: classOf(b.spec.id)?.icon ?? "⛵", load: b.hold.length + b.deckLoad.length, holds: b.capacity, crew: b.crew, point: b.form.point, square: b.form.rig === "square", fed: this.hunger / 100 } : null,
     };
   }
   /** the top of what you can stand on at (x, z) below `under` (the world, the house and estate, the stores: not the
