@@ -21,7 +21,7 @@ const WORDS: [RegExp, string][] = [
   [/\b[Oo]n your home isle\b/g, "By your house"], [/\b(your|the) home isle\b/gi, "your homestead"], [/\bhome isle\b/g, "homestead"], [/\bYour island\b/g, "Your land"],
   [/\bon any island\b/g, "anywhere"], [/\bwhat (do )?the other islands want\b/gi, "what's the news about"], [/\bon other islands\b/g, "elsewhere"], [/\bat a market's\b/g, "at the market's"],
   [/\bIslanders\b/g, "Townsfolk"], [/\bislanders\b/g, "townsfolk"], [/\bIslander\b/g, "Townsfolk"], [/\bislander\b/g, "traveller"],
-  [/\bround the island\b/g, "in the lake"], [/\bthe islands\b/g, "the realm"], [/\bthe island\b/g, "the realm"], [/\bisland\b/g, "land"],
+  [/\bAll islands\b/g, "All towns"], [/\bround the island\b/g, "in the lake"], [/\bthe islands\b/g, "the realm"], [/\bthe island\b/g, "the realm"], [/\bisland\b/g, "land"],
   [/\b(on|at) the harbour quay\b/g, "in the square"],
   [/\b[Ff]erryman\b/g, "carter"],
   [/\bJars? of sardines\b/g, "Potted fish"], [/\bjars? of sardines\b/g, "potted fish"], [/\bsardines\b/g, "potted fish"],

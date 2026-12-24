@@ -3567,7 +3567,7 @@ class CozyGame implements Game {
         for (const [k, list] of groups) sell(k ? `${list.length} ${list.every((c) => c.kind === list[0]!.kind) ? list[0]!.kind : "crate"}${list.length > 1 ? "s" : ""} of ${label(k)}` : `${list.length} mixed crate${list.length > 1 ? "s" : ""}`, k ? this.iconFor(k) : "📦",
           k ? `Aboard${this.desk.priceNote(k)}${sellsHere(isle, k) ? " · nothing extra for the crate: they have their own" : ""}` : "Aboard, several things in each", list);
         if (groups.size > 1) sell(`Everything aboard (${all.length} crates)`, "💰", m?.name ? `At ${m.name}'s prices` : "", all);
-      } else if (this.ship && this.ship.capacity > 0) rows.push({ icon: "⚓", name: "Bring your ship to this quay to load crates", sub: "Moor within sight of the stall", btn: "", ok: false, go: () => {} });
+      } else if (this.ship && this.ship.capacity > 0 && !this.fleetIn(isle).includes(this.ship)) rows.push({ icon: "⚓", name: "Bring your ship to this quay to load crates", sub: "Moor within sight of the stall", btn: "", ok: false, go: () => {} });
       // the carts standing by (game/wagon.ts, game/cart.ts): their crates of goods, each kind by itself, crate and all
       const by = this.cartsBy(), extra = PERK.crateSale(this.ranks.level("trader"));
       for (const w of by) {

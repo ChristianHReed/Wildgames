@@ -50,6 +50,7 @@ export function quayWall(seed: number, deep = 4.2): Part[] {
   t.box(-R, -deep, -0.5, R, -0.16, -0.12, M.stoneD);
   for (let y = -deep, k = 0; y < -0.2; y += 0.4, k++) for (let x = -R - (k % 2) * 0.4; x < R - 0.05; x += 0.8) { const a = Math.max(-R, x), b = Math.min(R, x + 0.785); if (b - a > 0.1) t.box(a, y, -0.14, b, Math.min(-0.16, y + 0.385), -0.02 + r() * 0.03, y < -1.3 ? M.stoneD : pick(r, S)); }
   for (let x = -R; x < R - 0.05; x += 1) t.box(x + 0.01, -0.16, -0.7, x + 0.99, 0.02, 0.06, pick(r, [M.stoneA, M.stoneC]));
+  for (let z = -3.1, k = 0; z < -0.8; z += 0.8, k++) for (let x = -R - (k % 2) * 0.75; x < R - 0.05; x += 1.5) { const a = Math.max(-R, x), b = Math.min(R, x + 1.48); if (b - a > 0.1) t.box(a, -0.16, z, b, 0.01, z + 0.785, pick(r, [M.stone, M.stoneA, M.stoneB])); }
   for (const x of [-2, 0, 2]) t.box(x - 0.12, -2.4, 0.02, x + 0.12, -0.1, 0.16, M.oakB);
   return built(t);
 }

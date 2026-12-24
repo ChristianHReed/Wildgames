@@ -24,7 +24,7 @@ import { LANDS, landings, lakesidePost, millfordPost } from "./loads";
 import { inside, within, type Built } from "./plan";
 import { bargePlace } from "./quays";
 import { hearthAt, innBeds } from "./rooms";
-import { ANCHOR, BARGE, BEACON, BOARD, BOOTH, CRANE, HOUSES, MARKET, PANS, RACKS, RAIL, REGULARS, STALLS, STANDS, VEG, WELL, WRIGHT, YARD as SLIP, houseOf, p } from "./saltmouth";
+import { ANCHOR, BARGE, BEACON, BOARD, BOOTH, CRANE, HOUSES, MARKET, PANS, RACKS, RAIL, REGULARS, STALLS, STANDS, VEG, WELL, WRIGHT, YARD as SLIP, houseOf, p, quayTop } from "./saltmouth";
 import { houseThings, tapFor, towerThings, trough, type Trades } from "./shown";
 import { MILLFORD, REALM, SALTMOUTH, TOWN3 } from "./terms";
 import { ORDERS, bedPlace, boardPlace, gardenPick, stablePlace, wellPlace, type H, type Teams } from "./town-life";
@@ -90,7 +90,8 @@ const WANTS: Partial<Record<string, Stop["wants"]>> = {
   fishmonger: [{ item: "Fish", n: 12, pay: 90 }, { item: "Crab", n: 4, pay: 50 }], guild: [{ item: "Candles", n: 4, pay: 58 }],
 };
 
-export function saltmouth(h: H, teams: Teams) {
+export function saltmouth(ground: H, teams: Teams) {
+  const h = quayTop(ground);
   const at = (o: Built) => ({ x: o.x, y: h(o.x, o.z), z: o.z, yaw: o.yaw }), y = (x: number, z: number) => h(x, z), room = (r: Built["room"]) => { const o = houseOf(r); return inside(o, h(o.x, o.z) + FLOOR); };
   const stops: Stop[] = HOUSES.map((o) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "cooper" || o.room === "inn" }; });
   const post = [...lakesidePost(h), ...millfordPost(h)].map((s) => ({ ...s, post: s.post! + 12 })), quay = p(31, 24);

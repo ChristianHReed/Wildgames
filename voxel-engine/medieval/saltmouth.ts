@@ -60,6 +60,8 @@ export const CRANE = post(34, 2, E), BOOTH = post(28, -9, E), YARD = post(27, -2
 /** where the barge puts in, and the water's three berths along the quay */
 export const BARGE = post(35, 13, W);
 const edge = (z: number) => ({ x: O.x + EDGE + 3, z: O.z + z, yaw: E, edge: p(EDGE, z) });
+/** the height you stand at: the quay's own top where its coping covers the drop behind the wall */
+export const quayTop = (h: (x: number, z: number) => number) => (x: number, z: number) => (inR(x, z, APRON) ? Math.max(TOP, h(x, z)) : h(x, z));
 export const HARBOUR = (h: (x: number, z: number) => number): Harbour => ({
   id: "saltmouth", name: `${TOWN3} quay`, isle: SALTMOUTH, x: O.x + EDGE + 2, z: O.z - 2, r: 46, sells: ["cog", "merchant"],
   berths: { cargo: edge(-14), fish: edge(20) }, slip: { x: O.x + EDGE + 1.6, z: O.z + 30, yaw: E }, desk: deskOf(BOOTH, h), wright: { ...WRIGHT, y: h(WRIGHT.x, WRIGHT.z) },
@@ -75,8 +77,8 @@ const KEEP: Rect[] = [], PLOTS = HOUSES.map((o) => pad(o, 0.7));
 export const SALTMOUTH_SITE: Site = {
   id: "saltmouth", bounds: { x0: O.x - 72, z0: O.z - 62, x1: O.x + EDGE + 8, z1: O.z + 42 }, streets: { x0: O.x - 44, z0: O.z - 40, x1: O.x + EDGE, z1: O.z + FOOT }, flats: FLATS,
   level(h) {
-    FLATS.add(SQUARE, TOP, 0.8); FLATS.add(APRON, TOP, 0);
-    FLATS.add({ x0: O.x + EDGE + 0.4, z0: O.z - 34, x1: O.x + EDGE + 7, z1: O.z + 28 }, -2.4, 0); // (dug out along the wall: a laden ship draws 1.25 m)
+    FLATS.add(SQUARE, TOP, 0.8); FLATS.add({ x0: APRON.x0, z0: APRON.z0 + 2, x1: APRON.x1 - 2, z1: APRON.z1 - 2 }, TOP, 0); // (the wall's broad coping hides where the ground drops away behind it)
+    FLATS.add({ x0: O.x + EDGE - 1, z0: O.z - 34, x1: O.x + EDGE + 7, z1: O.z + 28 }, -2.4, 0); // (dug out along the wall: a laden ship draws 1.25 m)
     for (const o of HOUSES) { const r = pad(o, 0.5); FLATS.add(r, Math.max(1, Math.abs(o.x - O.x) < 24 && o.room !== "home" ? TOP + (o.x < O.x - 14 ? 0.4 : 0) : h(o.x, o.z)), 0.5); KEEP.push(r); }
     FLATS.add(rect(BEACON.x, BEACON.z, 4, 4), h(BEACON.x, BEACON.z) + 1.2, 0.6);
     for (const r of PANS) FLATS.add(r, 0.8, 0.6);
@@ -90,8 +92,8 @@ export const SALTMOUTH_SITE: Site = {
     return null;
   },
   keeps: (x, z, m) => KEEP.some((r) => inR(x, z, r, m)),
-  kinds(h) {
-    const K = new KindList(), P = new Placer(h), at = (o: Post): Placement => P.at(o.x, o.z, o.yaw), pt = ([x, z]: P2, yaw = 0) => P.at(x, z, yaw);
+  kinds(ground) {
+    const h = quayTop(ground), K = new KindList(), P = new Placer(h), at = (o: Post): Placement => P.at(o.x, o.z, o.yaw), pt = ([x, z]: P2, yaw = 0) => P.at(x, z, yaw);
     HOUSES.forEach((o, i) => { K.add(`shouse-${i}`, () => townHouse(o), [at(o)]); K.add(`sroom-${i}`, () => fitOut(o.room, o), [at(o)]); });
     K.add("beacon", () => watchtower(true), [at(BEACON)]); K.add("storehouse-s", () => storehouse(73), [at(DEPOT)]); K.add("great-anchor", () => greatAnchor(), [pt(ANCHOR)]); K.add("well", () => well(33), [pt(WELL)]);
     K.add("stall-fish", () => stall(54, "cloth", M.blue, true), [at(STALLS.fish)]); K.add("stall-spices", () => stall(55, "cloth", M.gold, true), [at(STALLS.spices)]); K.add("stall-wine", () => stall(56, "cloth", M.red, true), [at(STALLS.wine)]);
@@ -117,7 +119,8 @@ export const SALTMOUTH_SITE: Site = {
   },
 };
 /** the crates and barrels set out on the quay */
-export const saltmouthBoxes = (h: (x: number, z: number) => number): BoxSpot[] => {
+export const saltmouthBoxes = (ground: (x: number, z: number) => number): BoxSpot[] => {
+  const h = quayTop(ground);
   const on = (x: number, z: number, yaw = 0): Placement => ({ x: O.x + x, y: h(O.x + x, O.z + z), z: O.z + z, yaw });
   return [...spotsAt("barrel", [on(14.6, -13, 0), on(30.4, 6, 0.4), on(31.2, 6.4, 0), on(30.6, 6.9, 0.8)]), ...spotsAt("crate", [on(29.6, 0.4, 0.1), on(29.6, 1.4, 0), on(12.2, 0.6, -0.3), on(26, -14, 0.2), on(33, 23, 0)])];
 };
