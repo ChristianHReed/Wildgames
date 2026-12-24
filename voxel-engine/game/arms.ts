@@ -117,7 +117,7 @@ export type Hit = { harm: number; down: boolean; practice?: boolean; /** what fe
 export type Learnt = { id: SkillId; level: number };
 
 /** galloping, as far as shooting and couching go (m/s); a trot */
-export const GALLOP = 7, TROT = 2.6;
+export const GALLOP = 9.5, TROT = 2.6;
 
 type Save = { hold?: Partial<Record<WeaponClass, string>>; wear?: Partial<Record<Slot, string | null>>; points?: Partial<Record<SkillId, number>> };
 export class Arms {

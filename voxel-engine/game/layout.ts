@@ -7,6 +7,7 @@
 import type { Blow, Hit, Shot, WeaponClass } from "./arms";
 import type { Talk } from "./talk";
 import type { Foe } from "./fight";
+import type { Breath } from "./breath";
 import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
 import type { Beast } from "./livestock";
 import type { Friend, GameHost, NetPart } from "../farm/scene";
@@ -198,6 +199,7 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   /** what of it players online share, and which place on it is yours now */
   net?: NetPart; place?(): number | null;
   /** something you drive (game/wagon.ts): are its reins in your hands; go on, by the move stick (returns how far it turned); where you sit; get down */
+  /** the wind of the horses you ride or drive, while you do: there is a Gallop button then */ readonly breath?: Breath | null;
   readonly reins?: boolean; /** it is a horse you sit on: your hands are free to shoot and strike */ readonly saddle?: boolean; /** whistle for it (null: it comes; or why not) */ call?(c: ExtraCtx): string | null;
   drive?(dt: number, inp: Input, c: ExtraCtx): number; driverSeat?(): Driver; letGo?(c: ExtraCtx): void; downAt?(c: ExtraCtx): { x: number; y: number; z: number };
   /** it can stand by a market with goods on it (a cart): the crates it carries, and taking them off for good */

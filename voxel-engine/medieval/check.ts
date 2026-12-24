@@ -10,6 +10,7 @@
  *
  * Exit code 1 when a check fails.
  */
+import { Breath } from "../game/breath";
 import { TITLE } from "./setting"; // (first, as on the page)
 import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { PACK, TRADES } from "./lakeside";
@@ -130,7 +131,7 @@ for (const p of PACKS.slice(1)) if (!MAKES.some((m) => "pack" in m.out && m.out.
 { // the backpack: nothing is lost when an old bag is packed into it, and what is left fits
   const bag: Record<string, number> = Object.fromEntries([...have].map((k, i) => [k, 1 + ((i * 37) % 90)])), was = { ...bag }, out = overflow(bag, PACKS[0]!.slots, (k) => priceOf(k));
   for (const [k, n] of Object.entries(out)) { if (n !== was[k]) problems.push(`packing loses some ${k}`); delete bag[k]; }
-  if (slotsUsed(bag) > PACKS[0]!.slots) problems.push("an old bag doesn't fit the backpack"); if (slotsUsed({ Wood: 41 }) !== 3 || slotsUsed({ Wood: 0.5, [ARROW]: 400 }) !== 0) problems.push("slots are counted wrong");
+  if (slotsUsed(bag) > PACKS[0]!.slots) problems.push("an old bag doesn't fit the backpack"); if (slotsUsed({ Wood: 41, Stone: 1 }) !== 2 || slotsUsed({ Wood: 0.5, [ARROW]: 400 }) !== 0) problems.push("slots are counted wrong");
   // and into a cart and out again
   const w: Loaded = { load: [], holds: 6, save() {} }, a = { items: { Wood: 70, Fish: 20 } as Record<string, number>, ages: { Fish: 50 } as Record<string, number> };
   if (packIn(w, "Wood", 70, a) !== 70 || packIn(w, "Fish", 20, a) !== 20 || w.load.length !== 5 || Object.keys(a.items).length) problems.push("a cart doesn't take what it is given");
@@ -226,6 +227,17 @@ console.log(`${TITLE}: a crate of ${CRATE_FILL} at its best, off a cart`);
 console.log([...best].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([k, v]) => `  ${k}${PRESERVED.has(k) ? " (keeps)" : ""} ${Math.round(v)}`).join("\n"));
 console.log("the regulars pay about:\n" + [...paid].map(([k, v]) => `  ${k} · ${v}`).join("\n"));
 console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) => `${s.name} ${s.price}${s.rank ? ` (rank ${s.rank})` : ""}`).join(", ")}`).join("\n          "));
+
+// ── a horse's wind: a gallop runs out, a blown horse must rest, and every pace gives some of it back ──
+{
+  const b = new Breath(), run = (secs: number, o: { press?: boolean; push?: boolean; speed: number }) => { let r = b.step(0, { push: true, canter: 8, ...o, press: false }); for (let t = 0; t < secs; t += 0.05) r = b.step(0.05, { push: true, canter: 8, ...o, press: !!o.press }); return r; };
+  run(0.1, { speed: 8, press: true }); if (!b.on) problems.push("Gallop does not set a horse galloping");
+  run(8, { speed: 12.8 }); if (!b.on || b.left < 0.3 || b.left > 0.7) problems.push(`half a gallop leaves ${b.left.toFixed(2)} of a horse's wind`);
+  run(12, { speed: 12.8 }); if (!b.blown || b.on) problems.push("a horse gallops for ever");
+  run(0.1, { speed: 8, press: true }); if (b.on) problems.push("a blown horse gallops");
+  run(12, { speed: 8 }); if (b.blown) problems.push("a horse never gets its wind back at a canter");
+  run(0.1, { speed: 8, press: true }); run(1, { speed: 8, push: false }); if (b.on) problems.push("a horse gallops on with the stick let go");
+}
 
 // ── quests, on the land as it is ──
 async function quests() {

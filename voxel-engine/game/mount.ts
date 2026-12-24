@@ -1,6 +1,7 @@
 /**
  * The saddle horse: one you ride, where a wagon (wagon.ts) is one you drive. The move stick is the reins: a little up
- * for a walk, more for a trot, all the way for a gallop; down to pull up and step back; to the sides to turn, wider the
+ * for a walk, more for a trot, all the way for a canter; the Gallop button spurs it on flat out for as long as its wind
+ * lasts (breath.ts); down to pull up and step back; to the sides to turn, wider the
  * faster you go. It goes round what is in its way, fords what is not too deep, and will not climb a cliff.
  *
  * Your other hand is free, so you can shoot, strike and thrust from the saddle (game.ts, arms.ts): the stick rides, the
@@ -14,7 +15,8 @@
  */
 import { setting } from "./setting";
 import { sfx } from "./audio";
-import { GALLOP, TROT } from "./arms";
+import { TROT } from "./arms";
+import { Breath } from "./breath";
 import type { Driver, Extra, ExtraCtx } from "./layout";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { Berth, Ground } from "./wagon";
@@ -24,8 +26,8 @@ import { visit } from "./saves";
 import { drawBeast, moveBeast, standing, type BeastPose } from "../island/chain/beasts";
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-/** walking, trotting and galloping (m/s); gathering speed and pulling up (m/s²); how deep it fords (m); how hard it corners (m/s²) */
-const PACE = [1.9, 5, 11.5] as const, GATHER = 4.2, BRAKE = 8, FORD = 0.95, CORNER = 8.5, BACKING = 1.2;
+/** walking, trotting, cantering and galloping (m/s); gathering speed and pulling up (m/s²); how deep it fords (m); how hard it corners (m/s²) */
+const PACE = [1.9, 5, 8, 12.8] as const, GATHER = 4.2, BRAKE = 8, FORD = 0.95, CORNER = 8.5, BACKING = 1.2;
 /** the saddle's height, and how far ahead of the horse's middle it is (m); half its width, and how far it reaches behind and ahead */
 const SEAT = 1.36, SEAT_Z = -0.02, HALF = 0.3, BACK = 0.8, FRONT = 1.15;
 /** a whistle is heard this far off (m); from further, it turns up at about that distance */
@@ -37,7 +39,7 @@ type Theirs = Horse & { goal: number[]; run: number[]; idle: number };
 /** the saddle's place on a horse (the rider faces −z, the horse +z) */
 function saddleOn(h: Horse): NetSeat & { saddle: { gait: number; beat: number; yaw: number } } {
   const s = Math.sin(h.yaw), c = Math.cos(h.yaw), r = h.beast.rig, v = Math.abs(h.speed);
-  const gait = v < TROT ? v / TROT : v < PACE[1] ? 1 + (v - TROT) / (PACE[1] - TROT) : 2 + clamp((v - PACE[1]) / (GALLOP + 2 - PACE[1]), 0, 1);
+  const gait = v < TROT ? v / TROT : v < PACE[1] ? 1 + (v - TROT) / (PACE[1] - TROT) : v < PACE[2] ? 2 + (v - PACE[1]) / (PACE[2] - PACE[1]) : 3 + clamp((v - PACE[2]) / (PACE[3] - PACE[2]), 0, 1);
   return { frame: { m: [-c, 0, s, 0, 1, 0, -s, 0, -c], t: [h.x + SEAT_Z * s, h.y + (r?.lift ?? 0), h.z + SEAT_Z * c] }, seatY: SEAT, saddle: { gait, beat: r?.cycle ?? 0, yaw: h.yaw + Math.PI } };
 }
 
@@ -101,16 +103,18 @@ export class Mount implements Extra {
   }
 
   // ── riding ──
+  private wind = new Breath();
   get reins() { return this.ridden; }
+  get breath() { return this.ridden ? this.wind : null; }
   /** one step on: as fast as `want`, turning at `turn` (rad/s) */
   private go(c: ExtraCtx, dt: number, want: number, turn: number) {
     if (want > 0.2) { // it looks ahead, and bends round what stands there
       if ((this.feel -= dt) <= 0) {
-        this.feel = 0.1; const far = clamp(this.speed * 0.9, 1.6, 9), first = this.room(c, 0, far); let best = first, b = 0;
+        this.feel = 0.1; const far = clamp(this.speed * 0.9, 1.6, 11.5), first = this.room(c, 0, far); let best = first, b = 0;
         if (first < far) for (const q of [0.15, -0.15, 0.3, -0.3, 0.5, -0.5, 0.8, -0.8]) { const d = this.room(c, q, far); if (d > best + 0.4) { best = d; b = q; if (d >= far) break; } }
         this.bend = b; this.clear = best / far;
       }
-      turn += clamp(this.bend * 4, -2.4, 2.4); if (this.clear < 1) want = Math.min(want, 1 + (PACE[2] - 1) * this.clear);
+      turn += clamp(this.bend * 4, -2.4, 2.4); if (this.clear < 1) want = Math.min(want, 1 + (PACE[3] - 1) * this.clear);
     } else { this.bend = 0; this.clear = 1; this.feel = 0; }
     const slow = Math.abs(want) < Math.abs(this.speed) || want * this.speed < 0; this.speed += clamp(want - this.speed, -(slow ? BRAKE : GATHER) * dt, (slow ? BRAKE : GATHER) * dt);
     const v = this.speed, yaw = this.yaw + turn * dt, stuck = this.blocked(c, this.x, this.z, this.yaw);
@@ -125,11 +129,15 @@ export class Mount implements Extra {
   }
   drive(dt: number, inp: Input, c: ExtraCtx): number {
     const was = this.yaw, r = Math.abs(inp.right) < 0.12 ? 0 : clamp(inp.right, -1, 1), f = Math.abs(inp.fwd) < 0.12 ? 0 : clamp(inp.fwd, -1, 1), push = Math.hypot(f, f > 0 ? r : 0);
-    // (a stick pushed right over to the side and a little up still gallops: it is how far it is pushed that counts)
-    let want = f > 0 ? (inp.run ? PACE[2] : push < 0.5 ? PACE[0] : PACE[0] + (PACE[1] - PACE[0]) * clamp((push - 0.5) / 0.4, 0, 1)) : f < -0.3 ? (this.speed > 0.4 ? 0 : -BACKING) : r && Math.abs(this.speed) > 1.5 ? this.speed * 0.8 : 0;
+    // (a stick pushed right over to the side and a little up still canters: it is how far it is pushed that counts)
+    const town = this.land.town(this.x, this.z), deep = this.land.heightAt(this.x, this.z) < this.land.waterY - 0.3, spur = this.wind.step(dt, { press: inp.jump, push: f > 0 && (inp.run || push >= 0.5), speed: this.speed, canter: PACE[2] });
+    if (spur.did === "off") { if (town || deep) { this.wind.on = false; c.say(town ? "Not among the houses: a trot will do here" : "Not through deep water", 1.8); } else { sfx("whinny", { vol: 0.45 }); c.buzz?.(18); } }
+    else if (spur.did === "blown") { c.say("🐎 Your horse is blown: let it get its breath back", 2.2); c.buzz?.(40); }
+    if (town || deep) this.wind.on = false;
+    let want = f > 0 ? (spur.gallop && !town && !deep ? PACE[3] : inp.run ? PACE[2] : push < 0.5 ? PACE[0] : PACE[0] + (PACE[1] - PACE[0]) * clamp((push - 0.5) / 0.4, 0, 1)) : f < -0.3 ? (this.speed > 0.4 ? 0 : -BACKING) : r && Math.abs(this.speed) > 1.5 ? this.speed * 0.8 : 0;
     const [hx, hz] = this.at(0, 1), rise = this.floorAt(c, hx, hz) - this.y; want *= clamp(1 - Math.max(0, rise) * 0.8, 0.35, 1);
-    if (this.land.heightAt(this.x, this.z) < this.land.waterY - 0.3) want = Math.min(want, 2.6);
-    if (this.land.town(this.x, this.z)) want = Math.min(want, PACE[1] * 1.15);
+    if (deep) want = Math.min(want, 2.6);
+    if (town) want = Math.min(want, PACE[1] * 1.15);
     this.go(c, dt, want, -r * Math.min(2.2, CORNER / Math.max(1, Math.abs(this.speed))) * (this.speed < -0.2 ? -1 : 1));
     this.lay(c, dt);
     return wrap(this.yaw - was);
@@ -137,11 +145,11 @@ export class Mount implements Extra {
   private lay(c: ExtraCtx, dt: number) { const g = (this.floorAt(c, ...this.at(0, 0.5)) + this.floorAt(c, ...this.at(0, -0.5))) / 2; this.y = !this.beast.rig || Math.abs(g - this.y) > 1.5 ? g : this.y + (g - this.y) * Math.min(1, dt * 14); }
   driverSeat(): Driver {
     const v = Math.abs(this.speed);
-    return { ...saddleOn(this), cam: { far: 5 + clamp(v / 8, 0, 1) * 0.8, up: 0.9 }, speed: this.speed } as Driver;
+    return { ...saddleOn(this), cam: { far: 5 + clamp(v / PACE[2], 0, 1) * 0.8 + clamp((v - PACE[2]) / (PACE[3] - PACE[2]), 0, 1) * 0.9, up: 0.9 }, speed: this.speed } as Driver;
   }
   private mount(c: PlaceCtx) {
-    this.ridden = true; this.called = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.08; c.sound("lift"); sfx("whinny", { vol: 0.5 });
-    c.say("Stick up to ride, all the way to gallop. You can shoot and strike from here", 4); c.done?.("ride");
+    this.ridden = true; this.wind.take(); this.called = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.08; c.sound("lift"); sfx("whinny", { vol: 0.5 });
+    c.say("Stick up to ride, all the way for a canter; Gallop to go flat out. You can shoot and strike from here", 4); c.done?.("ride");
   }
   downAt(c: ExtraCtx) {
     const p = c.host.player, was = { x: p.x, y: p.y, z: p.z }, up = this.ridden; this.ridden = false; let to = was;
@@ -208,6 +216,7 @@ export class Mount implements Extra {
     const off = Math.hypot(this.x - p.x, this.z - p.z);
     if (off > 190) { h.rig = undefined; return; }
     if (!this.ridden) {
+      this.wind.rest(dt, this.speed);
       if (this.called > 0) { // coming to your whistle
         this.called -= dt; const turn = wrap(Math.atan2(p.x - this.x, p.z - this.z) - this.yaw);
         if (off < 2.3 || this.called <= 0 || this.stuckT > 1.5) { this.called = 0; this.save(); } else this.go(c, Math.min(dt, 0.05), clamp((off - 1.6) * 1.1, 1.2, 7.5) * clamp(1.2 - Math.abs(turn) * 0.6, 0.15, 1), clamp(turn * 3, -2.2, 2.2));

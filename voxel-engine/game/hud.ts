@@ -100,6 +100,14 @@ body.g-building #g-guide,body.g-dev #g-guide{display:none!important}
 #g-act{bottom:calc(176px + var(--sb))}
 #g-act2{bottom:calc(184px + var(--sb));width:70px;height:70px;right:calc(112px + var(--sr));font-size:11px}#g-act2 b{font-size:24px}
 body.g-on #jump{right:calc(18px + var(--sr));background:var(--g-glass);color:var(--g-text);border:1px solid var(--g-edge);box-shadow:var(--g-shadow)}
+/* a horse's wind, while you have its reins: a ring round the jump button, which spurs it on (no touch screen: a bar in the top row) */
+#g-breath{display:none!important}body.g-reins:not(.touchy) #g-breath{display:flex!important}
+#g-breath i{display:block;width:80px;height:8px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}
+#g-breath b{display:block;height:100%;background:#8fd66b;border-radius:4px}
+#g-breath.low b{background:#e5533b}
+body.g-reins #jump{font-weight:700;font-size:13px;border:0;--ring:#8fd66b}
+body.g-reins #jump::before{content:"";position:absolute;inset:-7px;border-radius:50%;pointer-events:none;background:conic-gradient(var(--ring) calc(var(--wind,1)*360deg),rgba(14,28,37,.55) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px));mask:radial-gradient(farthest-side,transparent calc(100% - 7px),#000 calc(100% - 6px))}
+body.g-reins #jump.low{--ring:#e5533b}body.g-reins #jump.gallop{background:#2f7d46}body.g-reins #jump.blown{color:rgba(248,246,237,.5)}
 body.g-on #ride{right:calc(18px + var(--sr))}
 /* your guard, held up: beside the way button, over the second one */
 #g-guard{bottom:calc(264px + var(--sb));width:70px;height:70px;right:calc(112px + var(--sr));font-size:11px;background:rgba(58,74,104,.92)}#g-guard b{font-size:25px}
@@ -125,7 +133,7 @@ body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
   body.touchy #g-way{bottom:calc(188px + var(--sb));right:calc(20px + var(--sr));width:64px;height:64px}
   #g-panel{max-height:calc(100vh - 70px)!important}
 }
-body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
+body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride:not(.g-reins) #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
 
 /* ── messages ── */
 #g-say{position:fixed;left:50%;top:35%;transform:translate(-50%,-50%);max-width:calc(100vw - 40px);box-sizing:border-box;padding:10px 16px;border-radius:16px;font:700 16px system-ui,sans-serif;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 1px 3px #0008}
@@ -310,8 +318,8 @@ export class Hud {
     document.body.classList.add("g-on");
     mk("g-tug");
     const top = mk("g-top");
-    top.append(mk("g-hunger", "div", "🍽 <i><b style='width:100%'></b></i>"), mk("g-coins", "div", "🪙 0"));
-    for (const id of ["g-hunger", "g-coins"]) this.el[id]!.classList.add("g-glass");
+    top.append(mk("g-hunger", "div", "🍽 <i><b style='width:100%'></b></i>"), mk("g-breath", "div", "🐎 <i><b style='width:100%'></b></i>"), mk("g-coins", "div", "🪙 0"));
+    for (const id of ["g-hunger", "g-breath", "g-coins"]) this.el[id]!.classList.add("g-glass");
     const coins = this.el["g-coins"]!; coins.setAttribute("role", "button"); coins.setAttribute("aria-label", "Upgrades");
     coins.addEventListener("pointerdown", (e) => e.stopPropagation());
     coins.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onCoins(); });
@@ -517,6 +525,15 @@ export class Hud {
   }
   /** the jump button rolls you clear while danger is near */
   dodge(on: boolean) { const b = document.getElementById("jump"); if (b && b.classList.contains("dodge") !== on) { b.classList.toggle("dodge", on); b.textContent = on ? "Dodge" : "Jump"; } }
+  private windWas = "";
+  /** a horse's wind (0..1) while you have its reins, and the jump button that spurs it to a gallop (null: on your own feet) */
+  breath(w: { left: number; on: boolean; blown: boolean } | null) {
+    const k = w ? `${Math.ceil(w.left * 100)}${w.on}${w.blown}` : ""; if (k === this.windWas) return;
+    const was = this.windWas; this.windWas = k; const b = document.getElementById("jump"), e = this.el["g-breath"]!, low = !!w && (w.blown || w.left < 0.2);
+    if (!w || !was) { document.body.classList.toggle("g-reins", !!w); if (b) { b.classList.remove("dodge"); b.textContent = w ? "Gallop" : "Jump"; } }
+    b?.classList.toggle("gallop", !!w?.on); b?.classList.toggle("blown", !!w?.blown); b?.classList.toggle("low", low);
+    if (w) { b?.style.setProperty("--wind", w.left.toFixed(2)); (e.querySelector("b") as HTMLElement).style.width = `${w.left * 100}%`; e.classList.toggle("low", low); }
+  }
   private aimWas = "";
   /** the bow's mark in the middle of the view: how far it is drawn (0..1; null: none), and whether an animal is in it */
   aim(drawn: number | null, on = false, off: readonly [number, number] = [0, 0]) {

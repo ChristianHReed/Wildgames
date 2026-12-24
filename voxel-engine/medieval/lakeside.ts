@@ -123,10 +123,10 @@ const stow = (y: number, x: number, zs: number[], top: number) => { const low = 
 export const WAGONS: WagonClass[] = [
   { id: "cart", name: "Cart", icon: "🐴", blurb: "One axle and one horse: quick, and it turns in the width of a street", price: 0,
     slots: stow(0.79, 0.32, [-0.7, -0.12], 4), base: 0, ahead: 2.35, team: [{ x: 0, coat: 0 }], half: 0.86, back: 1.05, front: 1.2,
-    seat: { y: 1.24, foot: 0.8, z: 0.72 }, wheels: [{ z: 0, r: 0.6, x: 0.8 }], pace: [1.8, 5.6, 10.5], body: farmCart, wheel: loneWheel },
+    seat: { y: 1.24, foot: 0.8, z: 0.72 }, wheels: [{ z: 0, r: 0.6, x: 0.8 }], pace: [1.8, 5.6, 7.6, 10.8], body: farmCart, wheel: loneWheel },
   { id: "wagon", name: "Farm wagon", icon: "🐎", blurb: "Four wheels and a pair of horses", price: WAGON,
     slots: stow(0.89, 0.32, [-0.42, 0.14, 0.7, 1.26, 1.82], 6), base: 2.3, ahead: 1.95, team: [{ x: -0.46, coat: 1 }, { x: 0.46, coat: 1 }], half: 0.98, back: 0.8, front: 3.3,
-    seat: { y: 1.52, foot: 0.9, z: 2.6 }, wheels: [{ z: 0, r: 0.58, x: 0.86 }, { z: 0, r: 0.5, x: 0.86, turns: true }], pace: [1.7, 5.2, 9.2], body: farmWagon, pole: wagonPole, wheel: loneWheel },
+    seat: { y: 1.52, foot: 0.9, z: 2.6 }, wheels: [{ z: 0, r: 0.58, x: 0.86 }, { z: 0, r: 0.5, x: 0.86, turns: true }], pace: [1.7, 5.2, 7.1, 9.8], body: farmWagon, pole: wagonPole, wheel: loneWheel },
 ];
 
 /** every trade in the town (check.ts) */
