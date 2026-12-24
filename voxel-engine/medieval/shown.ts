@@ -9,7 +9,9 @@ import { DEAR, choreOf, isOpen, onceADay, type Marks, type PlaceAct, type PlaceC
 import type { Shown } from "../game/shown";
 import { PI } from "../island/med-kit";
 import { inHall, inTower, lid, banner, onJetty, onStall, plough, stook, cabbage, type Goods, type Loose } from "./loose";
-import { looseIn, type Room } from "./rooms";
+import { ARMOR_STANDS, looseIn, type Room } from "./rooms";
+import { gearOf } from "../game/arms";
+import { gearMesh } from "../farm/armory";
 import { type TownHouse } from "./kit";
 
 type H = (x: number, z: number) => number;
@@ -69,6 +71,25 @@ export const stallGoods = (id: string, at: At, what: Goods, T: Trades) => listed
 /** ... and on the market hall's tables */
 export const hallGoods = (id: string, at: At, T: Trades) => listed(id, at, inHall(), (o) => GOODS(T)[o.what as Goods]);
 
+/** a piece of armor or a weapon as a thing to show: its model without the last of its seven floats a vertex */
+const gearTris = (id: string) => { const m = gearMesh(id), out: number[] = []; for (let i = 0; i < m.length; i += 7) out.push(m[i]!, m[i + 1]!, m[i + 2]!, m[i + 3]!, m[i + 4]!, m[i + 5]!); return out; };
+/** the smith's arms on his walls, shelves and stands, at the prices of game/arms.ts: gone from there once they are yours */
+function armsAt(id: string, o: ShownHouse, at: At, t: Trade): Shown[] {
+  const ix = o.hx - PI, iz = o.hz - PI, F = 0.2, out: Shown[] = [], [s0, s1, s2] = ARMOR_STANDS(o), Q = Math.PI / 2;
+  const add = (gear: string, x: number, y: number, z: number, yaw: number, up: number, r: number) => {
+    const g = gearOf(gear)!, n = g.name.toLowerCase(), some = /greaves$/.test(gear);
+    out.push({ id: `${id}/${gear}`, icon: g.icon, name: some ? n : `a ${n}`, ...place(at, x, F + y, z, yaw), tris: gearTris(gear), up, r, price: g.price, owned: gear, single: true, back: 0, far: 14, shut: shut(t) });
+  };
+  // right of the door: long things and heavy ones; left of it: bows and shields
+  add("war-axe", 0.7, 1.15, iz - 0.08, Q, 0.3, 0.16); add("mace", 0.98, 1.15, iz - 0.13, 0, 0.3, 0.16); add("longsword", 1.2, 0.95, iz - 0.08, 0, 0.35, 0.16); add("boar-spear", 1.42, 0.86, iz - 0.08, 0, 0.5, 0.14); add("winged-spear", 1.62, 0.96, iz - 0.08, 0, 0.5, 0.14);
+  add("round-shield", -0.95, 1.72, iz - 0.09, 0, 0, 0.3); add("heater-shield", -0.95, 1.05, iz - 0.09, 0, 0, 0.26); add("horn-bow", -1.38, 1.3, iz - 0.07, -Q, 0, 0.2); add("longbow", -1.62, 1.3, iz - 0.07, -Q, 0, 0.2);
+  // the shelves by the window, and the stands
+  ["kettle-hat", "mail-coif", "great-helm"].forEach((g, k) => add(g, ix - 0.21, 0.8, -0.35 + k * 0.42, Q, 0.14, 0.18));
+  ["leather-greaves", "steel-greaves"].forEach((g, k) => add(g, ix - 0.21, 0.25, -0.25 + k * 0.6, Q, 0.2, 0.22));
+  [["gambeson", s0], ["hauberk", s1], ["coat-of-plates", s2]].forEach(([g, s]) => { const p = s as { x: number; z: number; yaw: number }; add(g as string, p.x, 0.38, p.z, p.yaw, 0.4, 0.34); });
+  return out;
+}
+
 /** what is in a house, on its ground floor (`at`: the floor's house, its y the ground) */
 export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown[] {
   const L = -(o.hx - PI), ix = -L, iz = o.hz - PI, F = 0.2, home = HOMES[o.who], out: Shown[] = [];
@@ -105,6 +126,7 @@ export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown
       c.sleep({ x: b.x, z: b.z, y: b.y + 0.47, floor: b.y, head: [head.x, head.z], side: { x: side.x, z: side.z } });
     } }) });
   } else if (o.room === "smithy") {
+    out.push(...armsAt(id, o, at, T.smith));
     fixed("forge", L + 0.55, 0.85, 0.35, { r: 0.5, use: chore(T, T.smith, "Work the bellows") });
     fixed("anvil", L + 1.55, 0.76, 1.55, { icon: "⚒️", use: (c) => ({ label: "Hammer out arrows", go: () => {
       if (!((c.bag.Hammer ?? 0) >= 1 && (c.bag.Tongs ?? 0) >= 1)) { c.say("⚒️ You need a hammer and tongs: Godfrey sells his, off the wall", 2.4); return; }
