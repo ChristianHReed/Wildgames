@@ -720,11 +720,11 @@ export class Character {
         break;
       }
       case "saddle": { // astride: the legs round the horse, the feet in the stirrups; up and down with its stride
-        const h = s.seatY ?? 1.36, { gait, beat } = s.saddle ?? { gait: 0, beat: 0 }, go = clamp(gait, 0, 1), trot = clamp(gait - 1, 0, 1), fast = clamp(gait - 2, 0, 1), w = beat * Math.PI * 2, br = Math.sin(t * 1.4) * (1 - go);
-        p.root = [0, h + 0.09 + 0.008 * go * Math.sin(w * 2) + 0.035 * trot * (1 - fast) * Math.abs(Math.sin(w)) + fast * (0.05 + 0.03 * Math.sin(w)), 0.02 - 0.02 * fast];
-        p.rootR = [0.02 * go * Math.sin(w * 2 + 0.6) - 0.05 * trot - 0.2 * fast, 0, 0];
-        set("chest", -0.04 - 0.1 * trot - 0.12 * fast + 0.012 * br + 0.03 * trot * Math.sin(w * 2 + 1.5));
-        r[IX.head] = [look * 0.6 + 0.12 * trot + 0.26 * fast, clamp(s.lookYaw ?? 0, -1.2, 1.2) * 0.7, 0];
+        const h = s.seatY ?? 1.36, { gait, beat } = s.saddle ?? { gait: 0, beat: 0 }, go = clamp(gait, 0, 1), trot = clamp(gait - 1, 0, 1), fast = clamp(gait - 2, 0, 1), flat = clamp(gait - 3, 0, 1), rise = fast * 0.05 * Math.cos((beat - 0.66) * Math.PI * 2), w = beat * Math.PI * 2, br = Math.sin(t * 1.4) * (1 - go);
+        p.root = [0, h + 0.09 + 0.008 * go * Math.sin(w * 2) + 0.035 * trot * (1 - fast) * Math.abs(Math.sin(w)) + rise + fast * 0.015 + flat * 0.05, 0.02 - 0.02 * fast - 0.03 * flat]; // (deep in the saddle at a canter, up out of it and forward at a gallop)
+        p.rootR = [0.02 * go * Math.sin(w * 2 + 0.6) * (1 - fast) - 0.05 * trot - 0.06 * fast - 0.2 * flat + 0.05 * fast * Math.cos((beat - 0.86) * Math.PI * 2), 0, 0];
+        set("chest", -0.04 - 0.1 * trot - 0.02 * fast - 0.14 * flat + 0.012 * br + 0.03 * trot * Math.sin(w * 2 + 1.5));
+        r[IX.head] = [look * 0.6 + 0.12 * trot + 0.06 * fast + 0.26 * flat, clamp(s.lookYaw ?? 0, -1.2, 1.2) * 0.7, 0];
         p.ik.legR = [0.4, h - 0.67, -0.06]; p.ik.legL = [-0.4, h - 0.67, -0.06];
         set("thighR", 1.1, 0, 0.5); set("thighL", 1.1, 0, -0.5); set("shinR", -1); set("shinL", -1);
         p.ik.armL = [-0.07, h + 0.3 + 0.01 * br, -0.4 - g]; if (!s.tool || !s.tool.carry) p.ik.armR = [0.07, h + 0.3 - 0.01 * br, -0.38 - g];

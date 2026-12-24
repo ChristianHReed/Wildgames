@@ -16,6 +16,7 @@
  * steer as a bicycle does: the back axle follows where the front points.
  */
 import { setting } from "./setting";
+import { Breath } from "./breath";
 import { sfx } from "./audio";
 import { BOX_SIZE } from "./props";
 import { loadActs, waresOf, type Loaded } from "./cart";
@@ -45,8 +46,8 @@ export type WagonClass = {
   seat: { y: number; foot: number; z: number };
   /** the wheels: how far ahead of their axle's place, how big, and whether they turn with the pole */
   wheels: readonly { z: number; r: number; x: number; turns?: boolean }[];
-  /** walking, trotting and running on a good road (m/s) */
-  pace: readonly [number, number, number];
+  /** walking, trotting, cantering and galloping on a good road (m/s) */
+  pace: readonly [number, number, number, number];
   /** the models (6 floats a vertex): the bed, what turns under it (about the front axle), a wheel of a size */
   body(): number[]; pole?(): number[]; wheel(r: number): number[];
 };
@@ -228,6 +229,8 @@ export class Wagon implements Extra, Loaded {
     return d;
   }
   private get wheelbase() { return this.cls.base || this.cls.ahead; }
+  private wind = new Breath();
+  get breath() { return this.driven ? this.wind : null; }
   drive(dt: number, inp: Input, c: ExtraCtx): number {
     if (this.beside !== null) { this.followed = true; const turn = this.follow(dt); if (this.other) this.lay(c, dt); return turn; }
     const k = this.cls, L = this.wheelbase, was = this.yaw, r = Math.abs(inp.right) < 0.12 ? 0 : clamp(inp.right, -1, 1);
@@ -238,7 +241,11 @@ export class Wagon implements Extra, Loaded {
     // how fast: what you ask, the road, the hill, the load
     const [hx, hz] = this.atTeam(0, k.ahead + 0.5), road = this.land.roads.dist(hx, hz) < 0.4, full = this.load.length / this.holds;
     const grade = (this.floorAt(c, hx, hz) - this.y) / (k.base + k.ahead + 0.5), town = this.land.town(this.x, this.z);
-    const keep = this.cruise ? k.pace[this.cruise]! : 0, ask = f > 0 ? Math.max(keep, inp.run ? k.pace[2] : f < 0.5 ? k.pace[0] : k.pace[0] + (k.pace[1] - k.pace[0]) * ((f - 0.5) / 0.5)) : f < 0 ? (this.speed > 0.3 ? 0 : BACKING * f) : keep;
+    const spur = this.wind.step(dt, { press: inp.jump, push: f > 0.5 || (this.cruise > 0 && f >= 0), speed: this.speed, canter: k.pace[2] * 0.8, heavy: 1 + 0.5 * full });
+    if (spur.did === "off") { if (town) { this.wind.on = false; c.say("Not among the houses: a trot will do here", 1.8); } else { sfx("whinny", { vol: 0.45 }); c.buzz?.(18); } }
+    else if (spur.did === "blown") { c.say(k.team.length > 1 ? "🐎 The horses are blown: let them get their breath back" : "🐎 Your horse is blown: let it get its breath back", 2.2); c.buzz?.(40); }
+    if (town) this.wind.on = false;
+    const keep = this.cruise ? k.pace[this.cruise]! : 0, ask = spur.gallop && !town ? k.pace[3] : f > 0 ? Math.max(keep, inp.run ? k.pace[2] : f < 0.5 ? k.pace[0] : k.pace[0] + (k.pace[1] - k.pace[0]) * ((f - 0.5) / 0.5)) : f < 0 ? (this.speed > 0.3 ? 0 : BACKING * f) : keep;
     let want = ask * (road ? (this.shod ? 1.1 : 1) : 0.76) * (1 - (this.shod ? 0 : 0.15) * full) * clamp(1 - Math.max(0, grade) * 1.7, 0.25, 1);
     if (town) want = Math.min(want, k.pace[1]);
     // which way: what you ask; or, trotting on by themselves, along the road
@@ -255,7 +262,7 @@ export class Wagon implements Extra, Loaded {
         this.bend = bend; this.clear = best / far;
       }
       to = clamp(to + this.bend, -LOCK, LOCK);
-      if (this.clear < 1) want = Math.min(want, 0.8 + (k.pace[2] - 0.8) * this.clear * 0.6);
+      if (this.clear < 1) want = Math.min(want, 0.8 + (k.pace[3] - 0.8) * this.clear * 0.6);
     } else { this.bend = 0; this.clear = 1; this.feel = 0; }
     const held = this.steer;
     this.steer += clamp(to - this.steer, -1.6 * dt, 1.6 * dt) + (to - this.steer) * Math.min(1, dt * 2.5) * 0.6;
@@ -300,8 +307,8 @@ export class Wagon implements Extra, Loaded {
   sitting() { return this.sit(-1); }
   driverSeat(): Driver { return { ...this.sit(this.beside ?? -1), cam: { far: 5.6 + this.cls.front, up: 1.7 }, speed: this.speed, passenger: this.beside !== null } as Driver; }
   private mount(c: PlaceCtx) {
-    this.driven = true; this.goal = null; this.cruise = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.12; c.sound("lift"); sfx("whinny", { vol: 0.5 });
-    c.say("Stick up to walk on, all the way up to run · down to stop and back up", 3); c.done?.("drive");
+    this.driven = true; this.wind.take(); this.goal = null; this.cruise = 0; this.speed = 0; c.me.yaw = this.yaw + Math.PI; c.me.pitch = -0.12; c.sound("lift"); sfx("whinny", { vol: 0.5 });
+    c.say("Stick up to walk on, all the way up to canter · Gallop to go flat out · down to stop and back up", 3); c.done?.("drive");
   }
   /** where you would stand, getting down: beside the seat, or wherever there is room round it */
   downAt(c: ExtraCtx) {
@@ -357,7 +364,7 @@ export class Wagon implements Extra, Loaded {
     if (this.soft && !other && this.beside === null && !this.under(p)) this.soft = false;
     if (!this.owned || off > 210) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } this.settled = false; return; }
     this.takeOn(dt);
-    if (!this.driven) { if (!other) this.speed = 0; if (!this.settled || dt === 0 || (this.goal && this.beside === null)) this.lay(c, dt); }
+    if (!this.driven) { this.wind.rest(dt, 0); if (!other) this.speed = 0; if (!this.settled || dt === 0 || (this.goal && this.beside === null)) this.lay(c, dt); }
     // the horses: in step with it, or resting (a while of looking about, then heads down to the grass)
     this.idle = (this.driven || other) && Math.abs(this.speed) > 0.05 ? 0 : this.idle + dt;
     const near = off < 60, k = this.cls;

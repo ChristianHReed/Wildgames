@@ -2,7 +2,7 @@
  * The backpack: a grid of slots over the bag (the bag itself stays a plain list of things and how many: farm/viewer.ts
  * `inventory`), and what stands near you to put things in.
  *
- *  - A slot holds up to `STACK` of one thing. Seeds and arrows go in a pouch and a quiver, and take no slot.
+ *  - Things of a kind lie in one slot together, however many they are. Seeds and arrows go in a pouch and a quiver, and take no slot.
  *  - It is never full in a way that loses anything: past its last slot it gets heavy, and you walk slower and can't run
  *    (`burden`) until something is eaten, sold or put away.
  *  - `PACKS`: what you begin with, and bigger ones to make (game/making.ts). They are owned like deeds.
@@ -13,8 +13,6 @@
  */
 import { ARROW, SEEDS } from "./kit";
 
-/** how many of one thing a slot holds */
-export const STACK = 20;
 export type PackKind = { id: string; name: string; slots: number };
 /** smallest first; the first is yours from the start */
 export const PACKS: PackKind[] = [
@@ -31,14 +29,10 @@ const seeds = new Set(SEEDS.map((s) => s.item));
 /** it goes in the seed pouch or the quiver, not in a slot */
 export const inPouch = (k: string) => k === ARROW || seeds.has(k);
 type Bag = Readonly<Record<string, number>>;
-export const slotsFor = (k: string, n: number) => (inPouch(k) || n < 1 ? 0 : Math.ceil(Math.floor(n) / STACK));
+export const slotsFor = (k: string, n: number) => (inPouch(k) || n < 1 ? 0 : 1);
 export const slotsUsed = (bag: Bag) => Object.entries(bag).reduce((a, [k, n]) => a + slotsFor(k, n), 0);
-/** the pack's slots, one after another: a big heap of one thing fills several */
-export const stacks = (bag: Bag, only: (k: string) => boolean = () => true) => Object.entries(bag).flatMap(([k, n0]) => {
-  const out: { k: string; n: number }[] = []; if (!only(k)) return out;
-  for (let n = Math.floor(n0); n >= 1; n -= STACK) out.push({ k, n: Math.min(n, STACK) });
-  return out;
-});
+/** what fills the slots, one after another: a heap of each thing */
+export const stacks = (bag: Bag, only: (k: string) => boolean = () => true) => Object.entries(bag).flatMap(([k, n]) => (n >= 1 && only(k) ? [{ k, n: Math.floor(n) }] : []));
 
 /** how fast you walk with so many slots too many (a share), 1 when it all fits */
 export const burden = (over: number) => (over <= 0 ? 1 : Math.max(0.5, 0.9 - 0.04 * over));

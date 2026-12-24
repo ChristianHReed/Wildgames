@@ -10,7 +10,9 @@
  * MOVEMENT. `moveBeast` is told only where the animal is now; from that it works out how fast it goes and turns, and
  * steps to match. A foot on the ground stays exactly where it was put until it is its turn to lift, then swings to
  * where the body will be (so feet never slide, also in a turn, at a start or a stop). At a walk the feet fall one
- * after the other (left hind, left fore, right hind, right fore); faster, in diagonal pairs, a trot. Each foot finds
+ * after the other (left hind, left fore, right hind, right fore); faster, in diagonal pairs, a trot. A horse goes on to
+ * a canter (three beats: a hind, the other hind with the fore across from it, the leading fore) and a gallop (four quick
+ * beats, both hinds and then both fores), with a moment off the ground after each. Each foot finds
  * its own ground, and the body leans to the slope. Over that lie the neck (grazing, looking round, watching you), lying
  * down fore end first and getting up hind end first, breathing, blinking, ears and tail. A hen walks on two legs,
  * holding its head still in the air while its body goes on under it, then darting it forward.
@@ -62,6 +64,8 @@ export type Build = {
   ear: V3; tail: V3; /** how far the body goes down to lie */ drop: number;
   /** a stride: its length standing and what each m/s adds; how high a foot lifts */
   stride: number; reach: number; lift: number;
+  /** it canters and gallops, from these speeds on (m/s); without, it trots however fast it goes */
+  gallop?: readonly [number, number];
 };
 const BUILDS: Record<string, Build> = {
   sheep: { legX: 0.125, foreZ: 0.185, hindZ: -0.225, hip: 0.315, upper: 0.15, lower: 0.18, neck: [0, 0.5, 0.215], neckL: 0.2, neckUp: 0.95, headL: 0.24, ear: [0.108, 0.06, -0.005], tail: [0, 0.55, -0.385], drop: 0.17, stride: 0.2, reach: 0.34, lift: 0.07 },
@@ -255,7 +259,9 @@ type Rig = {
 };
 /** the legs in the order they are kept: left hind, left fore, right hind, right fore (a hen: left, right) */
 const LEGS = [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const, HEN_LEGS = [[-1, 1], [1, 1]] as const;
-const WALK = [0, 0.25, 0.5, 0.75], TROT = [0, 0.5, 0.5, 1];
+const WALK = [0, 0.25, 0.5, 0.75], TROT = [0, 0.5, 0.5, 1], CANTER = [0, 0.32, 0.32, 0.58], GALLOP = [0, 0.4, 0.1, 0.52];
+/** how far into a canter and a gallop it is at a speed (0..1 each) */
+const flying = (B: Build, speed: number): [number, number] => (B.gallop ? [ease((speed - B.gallop[0]) / 0.9), ease((speed - B.gallop[1]) / 1.4)] : [0, 0]);
 const newRig = (B: Build, hen: boolean, x: number, y: number, z: number, yaw: number): Rig => {
   const s = Math.sin(yaw), c = Math.cos(yaw);
   return { x, y, z, yaw, vx: 0, vz: 0, speed: 0, turn: 0, cycle: 0, lift: 0, pitch: 0, roll: 0, down: 0, look: 0, nod: 0, lie: 0, alarm: 0, hop: 0,
@@ -286,14 +292,14 @@ export function moveBeast(a: BeastPose<string>, x: number, y: number, z: number,
   };
   // stepping: as often as the speed and the turn ask; stopped, only a foot left out of place comes home
   const pace = r.speed + Math.abs(r.turn) * (hen ? 0.07 : 0.24), going = pace > 0.035;
-  const trot = hen ? 0 : ease((r.speed - 0.75) / 0.5), duty = hen ? 0.62 : lerp(0.7, 0.52, trot);
+  const trot = hen ? 0 : ease((r.speed - 0.75) / 0.5), [canter, gallop] = flying(B, r.speed), duty = hen ? 0.62 : lerp(lerp(lerp(0.7, 0.52, trot), 0.32, canter), 0.23, gallop);
   let away = false;
   for (let i = 0; i < r.feet.length; i++) { const f = r.feet[i]!, [hx0, hz0] = restAt(i, 0); if (f.swing || Math.hypot(f.x - hx0, f.z - hz0) > 0.03 * (hen ? 0.5 : 1)) away = true; }
-  const freq = going ? Math.max(0.7, pace / (B.stride + B.reach * pace)) : away && r.lie < 0.02 ? 1.1 : 0;
+  const freq = going ? Math.max(0.7, pace / (B.stride + B.reach * pace + canter * 0.6 + gallop * 0.4)) : away && r.lie < 0.02 ? 1.1 : 0;
   r.cycle = (r.cycle + freq * dt) % 1;
   if (r.lie > 0.5) for (let i = 0; i < r.feet.length; i++) { const f = r.feet[i]!, [X, Z] = restAt(i, 0); f.x = X; f.z = Z; f.y = f.gy; f.up = 0; f.swing = false; } // (tucked under)
   else if (freq) for (let i = 0; i < r.feet.length; i++) {
-    const f = r.feet[i]!, off = hen ? i * 0.5 : lerp(WALK[i]!, TROT[i]!, trot), p = (r.cycle - off + 2) % 1, sw = 1 - duty, u = p / sw;
+    const f = r.feet[i]!, off = hen ? i * 0.5 : lerp(lerp(lerp(WALK[i]!, TROT[i]!, trot), CANTER[i]!, canter), GALLOP[i]!, gallop), p = (r.cycle - off + 2) % 1, sw = 1 - duty, u = p / sw;
     if (u < 1) {
       const left = ((1 - u) * sw) / freq + (going ? (duty / freq) * 0.5 : 0), [X, Z] = restAt(i, left);
       if (!f.swing) { if (u > 0.5 || (!going && Math.hypot(f.x - X, f.z - Z) < 0.015)) continue; f.swing = true; f.fx = f.x; f.fz = f.z; f.fy = f.y; f.gy = o.ground ? clamp(o.ground(X, Z) - y, -0.25, 0.25) : 0; }
@@ -361,8 +367,10 @@ export function drawBeast(out: Out, n: number, a: BeastPose<string>, at: Frame, 
   const foreD = ease(lie / 0.62), hindD = ease((lie - 0.38) / 0.62), span = B.foreZ - B.hindZ || 1;
   const hopU = r && r.hop > 0 ? r.hop : 0, hop = hopU ? Math.max(0, Math.sin(hopU * Math.PI)) * 0.13 * clamp(speed, 0.4, 1.2) : 0;
   const spring = o.crouch ?? 0;
-  const trot = hen ? 0 : clamp((speed - 0.75) / 0.5, 0, 1), bob = moving * (hen ? 0.006 * Math.sin(cyc * 2) : lerp(0.006, 0.02, trot) * Math.sin(cyc * 2 + 0.8));
-  const pitch = (r?.pitch ?? 0) + (hen ? -peck * 0.62 + 0.05 * moving : (hindD - foreD) * (B.drop / span) * 0.8 - down * 0.055 + Math.cos(hopU * Math.PI) * (hop ? 0.22 : 0)) - spring * (spring > 0 ? 0.13 : 0.3);
+  // (at a canter and a gallop it rocks, once a stride: up in the air between the fores and the hinds, and over from one pair to the other)
+  const [canter, gallop] = flying(B, speed), rock = canter * lerp(0.075, 0.095, gallop) * Math.cos(cyc - 0.86 * TAU), rise = canter * 0.05 * Math.cos(cyc - 0.66 * TAU);
+  const trot = hen ? 0 : clamp((speed - 0.75) / 0.5, 0, 1), bob = rise + (1 - canter) * moving * (hen ? 0.006 * Math.sin(cyc * 2) : lerp(0.006, 0.02, trot) * Math.sin(cyc * 2 + 0.8));
+  const pitch = (r?.pitch ?? 0) + rock + (hen ? -peck * 0.62 + 0.05 * moving : (hindD - foreD) * (B.drop / span) * 0.8 - down * 0.055 + Math.cos(hopU * Math.PI) * (hop ? 0.22 : 0)) - spring * (spring > 0 ? 0.13 : 0.3);
   const bodyY = (r?.lift ?? 0) + bob + hop - (hen ? ease(lie) * B.drop : ((foreD + hindD) / 2) * B.drop) - down * (hen ? 0 : 0.008) - Math.max(0, spring) * B.hip * 0.24;
   const roll = -(r?.roll ?? 0) + moving * (hen ? 0.055 : 0.022) * Math.sin(cyc);
   // (it tips about its hips, not about the ground)
@@ -374,7 +382,7 @@ export function drawBeast(out: Out, n: number, a: BeastPose<string>, at: Frame, 
   const thrust = hen && moving > 0 ? (() => { const q = ((r!.cycle * 2) % 1 + 1) % 1, amp = Math.min(0.028, (speed * 0.62) / Math.max(1, speed / (B.stride + B.reach * speed)) / 4); return (q < 0.68 ? 1 - (q / 0.68) * 2 : ease((q - 0.68) / 0.32) * 2 - 1) * amp; })() : 0;
   // (down: so far that the lips just reach the grass, whatever the ground and the lean of the body)
   const lips = B.headL * 0.93, reachY = B.neck[1] - lips - 0.02, downNeck = hen ? lerp(B.neckUp, -0.62, peck) : lerp(B.neckUp + alarm * 0.25 + 0.05 * Math.sin(T * 0.9), -Math.asin(clamp(reachY / B.neckL, 0, 1)), ease(down));
-  const walkNod = moving * (1 - down) * (hen ? 0 : 0.055) * Math.sin(cyc * 2), neckA = downNeck - walkNod - foreD * (1 - down) * 0.12 - trot * 0.18;
+  const walkNod = moving * (1 - down) * (hen ? 0 : 0.055) * (1 - canter) * Math.sin(cyc * 2), neckA = downNeck - walkNod - foreD * (1 - down) * 0.12 - trot * 0.18 - canter * 0.06 - gallop * 0.24 - rock * 1.3; // (stretched out at a gallop, reaching as the fore end comes down)
   const neck = child(body, B.neck[0], B.neck[1], B.neck[2] + thrust, mm(ry(look * 0.45), rx(-neckA)));
   emit(shorn ? P.neckShorn : P.neck, neck);
   // the head's own tilt, from level: nose a little down; at the grass nearly straight down, tearing at it
@@ -388,7 +396,7 @@ export function drawBeast(out: Out, n: number, a: BeastPose<string>, at: Frame, 
     const set = down * 0.1 + alarm * 0.35 + foreD * 0.05, e = (side: number) => mm(rz(side * (0.12 - set * 0.4 + 0.4 * twitch(t, a.ph + side * 0.31, 2.3, 0.4))), ry(side * (0.32 - alarm * 0.5 + 0.12 * Math.sin(T * 0.7 + side))));
     emit(P.earR, child(head, B.ear[0], B.ear[1], B.ear[2], e(1))); emit(P.earL, child(head, -B.ear[0], B.ear[1], B.ear[2], e(-1)));
   }
-  if (P.tail && (soft || a.kind === "lamb")) { const glad = a.kind === "sheep" ? 0.25 : 0.6, wag = glad * twitch(t, a.ph + 3.7, 3.1, 0.55) + moving * 0.12 * Math.sin(cyc); emit(P.tail, child(body, B.tail[0], B.tail[1], B.tail[2], mm(ry(wag), rx(a.kind === "goat" ? 0.1 * alarm : 0)))); }
+  if (P.tail && (soft || a.kind === "lamb")) { const glad = a.kind === "sheep" ? 0.25 : 0.6, wag = glad * twitch(t, a.ph + 3.7, 3.1, 0.55) + moving * 0.12 * Math.sin(cyc); emit(P.tail, child(body, B.tail[0], B.tail[1], B.tail[2], mm(ry(wag), rx(a.kind === "goat" ? 0.1 * alarm : canter * 0.45 + gallop * 0.45 + rock)))); }
   if (P.wingR) { // folded; beaten when it takes fright, half shaken out now and then
     const f = held ? 0 : Math.max(alarm, Math.abs(twitch(t, a.ph + 1.9, 6, 0.25)) * 0.45), beat = f * (0.85 + 0.6 * Math.sin(t * 30)), W = (side: number) => child(body, side * 0.108, 0.272, 0.025, mm(rz(side * beat), ry(-side * f * 0.35 + side * 0.06)));
     emit(P.wingR, W(1)); emit(P.wingL, W(-1));

@@ -197,3 +197,15 @@ Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the m
 - **Voxelizing in slices** (`voxelizing` in `voxelcore.ts`): a house's cells took a quarter of a second in one go as you walked up to it. `World.ensure` with a time limit now spreads it.
 - **Leaving tiles behind**: one tile is let go a frame, and at least 24 columns of the ambient occlusion texture are sent a frame.
 - **Next**: a person's looks are still built in one go the first time they come near (`personParts`, ~20 ms unslowed).
+
+**With the backpack, quests, boats, Saltmouth and music (PR 128)**, against main just before it. The same simulated phone with draw calls skipped, both versions side by side, two runs each (so the numbers don't compare with the table above):
+
+| | Before | After |
+| --- | --- | --- |
+| Page ready (four loads) | 11.4 to 14.0 s | 11.8 to 14.1 s |
+| Lakeside, standing: median | 60 to 63 ms | 65 to 66 ms |
+| Running through Lakeside: median / worst | 59 to 61 / 155 ms | 61 to 63 / 172 ms |
+| Along the road at 9 m/s: median / worst | 49 to 51 / 121 ms | 51 / 134 ms |
+| Castle, standing: median | 33 ms | 38 ms (a profile put both at 49 ms, so this is noise) |
+| Saltmouth, standing: median / slowest 5% | none | 43 / 61 ms |
+| JS heap after loading | 44 MB | 46 to 48 MB |
