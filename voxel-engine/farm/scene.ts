@@ -258,8 +258,8 @@ export type NetSeat = { frame: { m: number[]; t: [number, number, number] }; sea
 /** another player online, as the game sees them (`safe`: no animal can hurt them now; `on`: what they sit on) */
 export type Friend = { seat: number; name: string; x: number; y: number; z: number; yaw: number; safe: boolean; on: { id: string; n: number } | null };
 
-/** a boat someone sits in, as told to the other players online */
-export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number };
+/** a boat someone sits in (or sails with her helm lashed), as told to the other players online */
+export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number; /** at anchor */ a?: 1 };
 export type NetBox = { id: number; kind: "crate" | "barrel" | "jar" | "store" | "chest"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean; /** the job it belongs to (game/errands.ts) */ tag?: string };
 type WeatherSave = { hour: number; day: number; id: string; next?: string; left?: number };
 /**

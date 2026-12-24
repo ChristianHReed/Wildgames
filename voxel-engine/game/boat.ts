@@ -116,6 +116,17 @@ export function berthFor(b: Berth, f: HullForm, g = 1) {
   return { x: b.edge[0] - fz * off + fx * along, z: b.edge[1] + fx * off + fz * along, yaw: b.yaw };
 }
 
+/** does the line a–b go through the triangle p q r? */
+function crosses(a: V3, b: V3, p: V3, q: V3, r: V3) {
+  const vol = (o: V3, u: V3, v: V3, w: V3) => {
+    const ax = u[0] - o[0], ay = u[1] - o[1], az = u[2] - o[2], bx = v[0] - o[0], by = v[1] - o[1], bz = v[2] - o[2], cx = w[0] - o[0], cy = w[1] - o[1], cz = w[2] - o[2];
+    return ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+  };
+  if (vol(a, p, q, r) > 0 === vol(b, p, q, r) > 0) return false;
+  const x = vol(a, b, p, q) > 0, y = vol(a, b, q, r) > 0, z = vol(a, b, r, p) > 0;
+  return x === y && y === z;
+}
+
 export class Boat {
   x: number; z: number; y: number; yaw: number; pitch = 0; roll = 0;
   /** her size against the old 4.6 m rowboat (wakes, sounds), her rig and her half length (m) */
@@ -218,6 +229,11 @@ export class Boat {
   get look(): Look { return this.spec.look ?? {}; }
   /** drawn without her canopy, for the camera behind someone placing cargo under it */
   airy = false;
+  /** lines of sight from the camera to whoever stands on her deck (her own frame): a sail across them is left off the
+   * picture for as long as it is, its spars stay (null: every sail is drawn) */
+  sight: readonly (readonly [V3, V3])[] | null = null;
+  /** when each sail was last in the way (a moment's grace, so it doesn't flicker) */
+  private inWay = new Map<number, number>();
   get canopied() { return !!this.built.roof; }
   private airyTris: number[] | null = null;
   /** her hull without the canopy: the triangles that lie wholly in it left out */
@@ -229,6 +245,8 @@ export class Boat {
   }
   /** the boat's own places (her frame): the galley stove, the bunks, the chart table, the hatch */
   get places() { const b = this.built; return { galley: b.galley, bunks: b.bunks, chart: b.chart, hatch: b.hatch, foot: b.foot }; }
+  /** the benches you step over, in her own frame */
+  get benches() { return this.built.fittings; }
   /** the hold's floor (her frame), and the head height below deck (where the cut-away view cuts) */
   get floorY() { return this.form.floor * this.g; }
   get cutY() { return (this.form.floor + 1.55) * this.g; }
@@ -598,6 +616,19 @@ export class Boat {
     }
     return false;
   }
+  /** how far she can run on straight ahead before a shoal, a pier, another boat or the end of the sea stops her (m, up to `far`) */
+  clearAhead(w: Shore, others: readonly Boat[], far: number) {
+    const x = this.x, z = this.z, [fx, fz] = this.fwd, n0 = this.blocked(w), h0 = this.shoal(), lim = this.scene.waterY - this.draught + 0.02;
+    const half = (this.scene.reach ?? this.scene.half) + OPEN_SEA, step = Math.max(0.8, this.LH * 0.4);
+    let free = far;
+    for (let d = step; d <= far; d += step) {
+      this.x = x + fx * d; this.z = z + fz * d;
+      const h = this.shoal();
+      if ((h > lim && h > h0 + 1e-4) || this.blocked(w) > n0 || this.touches(others, x, z) || Math.abs(this.x) > half || Math.abs(this.z) > half) { free = d - step; break; }
+    }
+    this.x = x; this.z = z;
+    return free;
+  }
   /** has it just moved closer to a boat it is touching? (it may always move away) */
   private touches(others: readonly Boat[], wx: number, wz: number) {
     for (const o of others) {
@@ -846,7 +877,19 @@ export class Boat {
     const cx = -Math.cos(a), cz = sd * Math.sin(a), nx = Math.sin(a), nz = sd * Math.cos(a); // chord (luff → leech) and belly direction
     const draft = 0.1 + 0.12 * this.full, flap = (1 - this.full) * 0.16, set = this.set;
     const dark = cloth[0][0] + cloth[0][1] < 1.1, emb = dark ? EMBLEM_ON_DARK : EMBLEM_RGB;
+    let sail = -1;
     const sheet = (n: number, m: number, P: (u: number, v: number) => V3, col: (i: number, j: number) => RGB) => {
+      sail++;
+      if (this.sight) {
+        let hit = false;
+        for (let i = 0; i < 4 && !hit; i++) for (let j = 0; j < 4 && !hit; j++) {
+          const q = [P(i / 4, j / 4), P((i + 1) / 4, j / 4), P((i + 1) / 4, (j + 1) / 4), P(i / 4, (j + 1) / 4)] as const;
+          hit = this.sight.some(([a, b]) => crosses(a, b, q[0], q[1], q[2]) || crosses(a, b, q[0], q[2], q[3]));
+        }
+        if (hit) this.inWay.set(sail, t);
+        const last = this.inWay.get(sail);
+        if (last !== undefined && t - last >= 0 && t - last < 0.5) return;
+      }
       for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
         const q = [P(i / n, j / m), P((i + 1) / n, j / m), P((i + 1) / n, (j + 1) / m), P(i / n, (j + 1) / m)];
         const c = col(i, j);

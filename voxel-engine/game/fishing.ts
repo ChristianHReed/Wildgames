@@ -118,6 +118,16 @@ export class Fishing {
     this.fishOn = null; this.progress = 0; this.misses = 0; this.tension = 0;
     buzz(8); sfx("cast", { delay: 0.15 });
   }
+  /** cast from a boat under way: the line drags the bobber along behind her once it is all out (The Realm) */
+  trail = false;
+  private lineOut = 0;
+  private drag() {
+    const dx = this.target[0] - this.tip[0], dz = this.target[2] - this.tip[2], l = Math.hypot(dx, dz);
+    if (l <= this.lineOut || l > 60) return;
+    const x = this.tip[0] + (dx / l) * this.lineOut, z = this.tip[2] + (dz / l) * this.lineOut;
+    if (seaDepth(this.scene, x, z) < 0.2) { this.stop(); this.ui.say("The line dragged ashore: cast again", 1.8); return; }
+    this.target = [x, this.target[1], z];
+  }
   /** bites come this much sooner (fishing from a boat with better gear: game/fleet.ts `bites`) */
   quick = 1;
   /** wind the line back in (or give up on a fish) */
@@ -132,6 +142,7 @@ export class Fishing {
   update(dt: number, time: number, give: (item: string, n: number) => void) {
     this.t += dt;
     const wy = this.scene.waterY;
+    if (this.trail && (this.state === "wait" || this.state === "bite" || this.state === "reel")) this.drag();
     this.rings = this.rings.filter((r) => (r.t += dt) < (r.big ? 1.4 : 1.0));
     this.jerk = Math.max(0, this.jerk - dt * 3);
     if (this.state === "cast") {
@@ -139,6 +150,7 @@ export class Fishing {
       const p = this.from, q = this.target, arc = Math.hypot(q[0] - p[0], q[2] - p[2]) * 0.35;
       this.bob = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k + Math.sin(Math.PI * k) * arc, p[2] + (q[2] - p[2]) * k];
       if (k >= 1) {
+        this.lineOut = Math.max(4, Math.hypot(q[0] - this.tip[0], q[2] - this.tip[2]));
         this.state = "wait"; this.t = 0; this.rings.push({ x: q[0], z: q[2], t: 0, big: false }); sfx("splash", { vol: 0.7 });
         const deep = seaDepth(this.scene, q[0], q[2]);
         this.biteAt = 2.5 + Math.random() * 4.5 - Math.min(1.5, deep * 0.5);

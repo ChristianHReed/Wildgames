@@ -211,6 +211,16 @@ export function bedrollModel(): number[] {
   });
 }
 
+/** what holds a bedroll up across a boat's benches: two boards and three battens (the same frame, tops at 0) */
+export function cotBoards(): number[] {
+  return once("cot-boards", () => {
+    const t = new Tris(), L = 1.02;
+    for (const z of [-0.38, 0.02]) t.box(-L, -0.035, z, L, 0, z + 0.36, C.oakD, C.oak);
+    for (const x of [-0.8, 0, 0.8]) t.box(x - 0.04, -0.06, -0.36, x + 0.04, -0.035, 0.36, C.oakD);
+    return t.a;
+  });
+}
+
 function plaque(t: Tris, w: number, h: number) {
   t.box(-w / 2, -h / 2, 0, w / 2, h / 2, 0.03, C.oakD);
   t.box(-w / 2 + 0.03, -h / 2 + 0.03, 0.03, w / 2 - 0.03, h / 2 - 0.03, 0.04, C.oak);

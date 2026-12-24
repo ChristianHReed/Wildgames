@@ -10,7 +10,8 @@
  *  - The sail lever (right thumb): more sail, less sail, and how much is up. The anchor and the map beside it.
  *  - The stick is the ship's wheel: sideways steers, up hauls the sheets in, down eases them.
  *
- * game/helm.ts owns it and hands it the same view it gives the plain compass; styles hang on `body.h-helm`.
+ * game/helm.ts owns it and hands it the same view it gives the plain compass; styles hang on `@media (max-height:500px){body.h-deck #g-say{top:47%}} /* (standing aboard under sail: under the sail's own line) */
+body.h-helm`.
  */
 import type { HelmAct, HelmView } from "./helm";
 
