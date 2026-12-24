@@ -6,7 +6,7 @@
  * (0, 0) is the middle of the town's square; x runs east, z south, up is metres over the lake (which lies level with
  * the sea).
  */
-import { hex, noise, smoothKinds, spruce, oak, birch, meadowPatch, SWAY, type Kind, type Part } from "../farm/farm-scene";
+import { hex, noise, smoothKinds, spruce, oak, birch, meadowPatch, SWAY, packed, type Kind, type Part } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import type { Placement } from "../voxelcore";
 import { LEAVES, bush } from "../island/plants";
@@ -122,8 +122,6 @@ function farColor(x: number, z: number, h: number, step: number): RGB {
 }
 
 // ── what stands in a tile ──
-/** the models are kept for as long as the land is, so their triangles are packed (only ever read by index from here on) */
-const packed = (kinds: Kind[]) => { for (const k of kinds) for (const p of k.parts) if (Array.isArray(p.tris)) p.tris = Float32Array.from(p.tris) as unknown as number[]; return kinds; };
 let wild: { trees: Kind[]; meadow: Kind[]; rock: Kind } | null = null;
 /** the models every tile shares */
 const models = () => (wild ??= {
@@ -152,7 +150,8 @@ function wildKinds(x0: number, z0: number): Kind[] {
 
 /** the realm; `phone`: a smaller ring of loaded tiles */
 export function realmScene(phone: boolean): Scene {
-  let town: Map<string, Kind[]> | null = null;
+  /** what stands in each tile: a kind, and where */
+  let town: Map<string, { k: Kind; at: Placement[] }[]> | null = null, all: Kind[] = [];
   const scene: Scene = {
     name: "realm", label: "The Realm",
     half: HALF, ymin: -14, ymax: 160, waterY: WATER_Y, floor: GRID, aoCell: 0.4, haze: 0.085, view: phone ? 1900 : 2600, thirdPerson: true,
@@ -168,14 +167,21 @@ export function realmScene(phone: boolean): Scene {
       kindsAt(tx, tz) {
         if (!town) {
           town = new Map();
-          for (const k of packed(scene.kinds())) for (const p of k.at) {
+          for (const k of (all = packed(scene.kinds()))) for (const p of k.at) {
             const key = `${Math.floor((p.x + HALF) / TILE)}:${Math.floor((p.z + HALF) / TILE)}`;
             let l = town.get(key); if (!l) town.set(key, (l = []));
-            let e = l.find((o) => o.parts === k.parts); if (!e) l.push((e = { ...k, at: [] }));
+            let e = l.find((o) => o.k === k); if (!e) l.push((e = { k, at: [] }));
             e.at.push(p);
           }
         }
-        return [...(town.get(`${tx}:${tz}`) ?? []), ...wildKinds(tx * TILE - HALF, tz * TILE - HALF)];
+        return [...(town.get(`${tx}:${tz}`) ?? []).map(({ k, at }) => ({ name: k.name, parts: k.parts, at })), ...wildKinds(tx * TILE - HALF, tz * TILE - HALF)];
+      },
+      /** the nearest building not made yet, made now, so that a town is ready before you ride into it */
+      ahead(x, z) {
+        const far = (k: Kind) => Math.min(...k.at.map((p) => Math.hypot(p.x - x, p.z - z)));
+        let best: Kind | null = null, bd = Infinity;
+        for (const k of all) if (k.later?.()) { const d = far(k); if (d < bd) { bd = d; best = k; } }
+        return !!best?.parts;
       },
       farColor,
       farTrees(x0, z0, size, thin) {

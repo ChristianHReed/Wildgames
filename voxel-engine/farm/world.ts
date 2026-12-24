@@ -5,7 +5,7 @@
  * (made with `fromCells`), meshed with `faces`. Breaking and placing are the same operation on that grid:
  * `carve` the region out of the chunk's boxes, then (for placing) push one new box.
  */
-import { voxelize, fromCells, carve, faces, encode, decode, Out, Debris, shapeAt, shapeCodes, shapeFaces, smoothGround, smoothWeights, cornerOf, CUBE_CODE, LEVELS, type Model, type Placement, type ShapeRules } from "../voxelcore";
+import { voxelize, voxelizing, fromCells, carve, faces, encode, decode, Out, Debris, shapeAt, shapeCodes, shapeFaces, smoothGround, smoothWeights, cornerOf, CUBE_CODE, LEVELS, type Model, type Placement, type ShapeRules } from "../voxelcore";
 import { STEPS, farmScene, type Kind, type Part } from "./farm-scene";
 import type { Scene } from "./scene";
 import { Water } from "./water";
@@ -59,7 +59,7 @@ export type Chunk = { ci: number; ck: number; m: Model; occ: Uint8Array; vox: Fl
  * One copy of a part, to be voxelized into the world grid: `m` once made (`make`), dropped again once every
  * chunk it reaches (`left` of them still to go) has its cells.
  */
-type Obj = { m: Model | null; make: () => Model; dims: [number, number, number]; left: number; f: number; soft: boolean; smooth: boolean; I0: number; J0: number; K0: number };
+type Obj = { m: Model | null; /** its cells; with `ms`, working on them for about that long (null: not done yet) */ make: { (): Model; (ms: number): Model | null }; dims: [number, number, number]; left: number; f: number; soft: boolean; smooth: boolean; I0: number; J0: number; K0: number };
 /**
  * A smooth thing (the house, trees, crops, fences, truck, bales): drawn from its own triangles, broken like voxels.
  * Its cells are in the world grid as occupancy 3 (solid) or 4 (walk-through), to walk into and aim at, but they
@@ -340,11 +340,13 @@ export class World {
     const key = `${at.yaw.toFixed(5)}|${(at.scale ?? 1).toFixed(5)}|${lo.map((v, k) => (v - origin[k]!).toFixed(4)).join("|")}|${dims.join(",")}`;
     let byPart = this.same.get(part);
     if (!byPart) { byPart = new Map(); this.same.set(part, byPart); }
-    const make = () => {
-      let m = byPart!.get(key);
-      if (!m) { m = voxelize(transform(part.tris, at), du, { origin, dims, solid: part.solid, steps: STEPS }); byPart!.set(key, m); }
+    let work: ReturnType<typeof voxelizing> | null = null;
+    const make = ((ms?: number) => {
+      const had = byPart!.get(key); if (had) { work = null; return had; }
+      const m = (work ??= voxelizing(transform(part.tris, at), du, { origin, dims, solid: part.solid, steps: STEPS, surface: false }))(ms);
+      if (m) { byPart!.set(key, m); work = null; }
       return m;
-    };
+    }) as Obj["make"];
     objs.push({ m: part.smooth || S.stream ? null : make(), make, dims, left: 0, f, soft: !!part.soft, smooth: !!part.smooth, I0: cell[0]!, J0: cell[1]!, K0: cell[2]! });
   }
 
@@ -405,6 +407,8 @@ export class World {
   gone = new Set<Chunk>();
   /** the tile the loaded window is centred on (it moves once the player is a few metres past its edge) */
   mid: [number, number] | null = null;
+  /** tiles just left behind, to be let go one a frame */
+  private behind: Tile[] = [];
   private tileKey(tx: number, tz: number) { return tz * 65536 + tx; }
   /** is this tile wholly loaded? */
   tileLoaded(tx: number, tz: number) { return this.tiles.get(this.tileKey(tx, tz))?.done ?? false; }
@@ -436,12 +440,16 @@ export class World {
     if (!m || px < m[0] * size - ahead || px > (m[0] + 1) * size + ahead || pz < m[1] * size - ahead || pz > (m[1] + 1) * size + ahead) {
       m = this.mid = [Math.max(0, Math.min(nt - 1, Math.floor(px / size))), Math.max(0, Math.min(nt - 1, Math.floor(pz / size)))];
       const R = this.scene.stream!.ring;
+      for (const t of this.behind) this.drop(t); // (any still left from the last time)
+      this.behind.length = 0;
       for (const [k, t] of this.tiles) {
         const d = Math.max(Math.abs(t.tx - m[0]), Math.abs(t.tz - m[1]));
-        if (d > R && t.chunks.length) this.drop(t);
+        // (one row further back takes nobody's place in the wrapping tables yet: those go one a frame)
+        if (d > R && t.chunks.length) { if (d === R + 1) this.behind.push(t); else this.drop(t); }
         if (d > R + 1) this.tiles.delete(k);
       }
     }
+    if (this.behind.length) this.drop(this.behind.pop()!);
     const want: { tx: number; tz: number; d: number }[] = [];
     for (let tz = Math.max(0, m[1] - ring); tz <= Math.min(nt - 1, m[1] + ring); tz++) for (let tx = Math.max(0, m[0] - ring); tx <= Math.min(nt - 1, m[0] + ring); tx++) {
       if (this.tiles.get(this.tileKey(tx, tz))?.done) continue;
@@ -823,7 +831,9 @@ export class World {
     this.grow(ch, top - ch.J0);
     const occ = ch.occ, ny = ch.m.ny;
     while (ch.pending.length) {
-      const o = ch.pending.pop()!, m = (o.m ??= o.make());
+      const o = ch.pending[ch.pending.length - 1]!, m = (o.m ??= ms === Infinity ? o.make() : o.make(Math.max(0.5, ms - (now() - t0))));
+      if (!m) return false; // (a house is a few frames' work)
+      ch.pending.pop();
       for (const b of m.boxes) {
         const f = o.f, x0 = Math.max(b.x0 * f + o.I0 - cI, 0), x1 = Math.min(b.x1 * f + o.I0 - cI, CN), z0 = Math.max(b.z0 * f + o.K0 - cK, 0), z1 = Math.min(b.z1 * f + o.K0 - cK, CN);
         const y0 = Math.max(b.y0 * f + o.J0 - ch.J0, 0), y1 = Math.min(b.y1 * f + o.J0 - ch.J0, ny);
@@ -1432,6 +1442,8 @@ function setSway(S: Scene) {
   for (const c of S.sway.leaf()) { swayKind.set(encode(c[0], c[1], c[2], STEPS), 2); swayExact.set(exact(c[0], c[1], c[2]), 2); }
 }
 function markSway(f: Float32Array, smooth = false) {
+  const ground = new Map<number, number>(); // (a plant's corners stand close together: the ground under them is looked up once every 10 cm)
+  const under = (x: number, z: number) => { const a = Math.round(x * 10), b = Math.round(z * 10), k = a * 1e6 + b; let h = ground.get(k); if (h === undefined) ground.set(k, (h = heightAt(a / 10, b / 10))); return h; };
   for (let i = 0; i < f.length; i += 7) {
     let k: number | undefined;
     if (smooth) k = swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!));
@@ -1441,7 +1453,7 @@ function markSway(f: Float32Array, smooth = false) {
       k = swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
     }
     if (!k) continue;
-    const h = Math.min(15, Math.max(0, f[i + 1]! - heightAt(f[i]!, f[i + 2]!)));
+    const h = Math.min(15, Math.max(0, f[i + 1]! - under(f[i]!, f[i + 2]!)));
     f[i + 6] = (k === 1 ? 2 : 20) + h;
   }
 }

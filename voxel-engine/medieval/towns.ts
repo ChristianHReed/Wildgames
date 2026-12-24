@@ -43,7 +43,9 @@ export function siteColor(x: number, z: number, wide = 0): RGB | null {
   return roads(x, z) ? roadColor(x, z, wide) : null;
 }
 export const siteKeeps = (x: number, z: number, m: number) => (roads(x, z) && PATHS.dist(x, z) < m) || SITES.some((s) => inR(x, z, s.bounds, m) && s.keeps(x, z, m));
-export const siteKinds = (h: H) => SITES.flatMap((s) => s.kinds(h));
+let kinds: Kind[] | null = null;
+/** everything that stands in every town; each model is made when a tile it stands in is first loaded (farm-scene.ts laterKind) */
+export const siteKinds = (h: H) => (kinds ??= SITES.flatMap((s) => s.kinds(h)));
 /** in a town, or near enough to one that nothing wild comes */
 export const inTown = (x: number, z: number, m = 25) => SITES.some((s) => inR(x, z, s.bounds, m));
 /** on a town's streets */

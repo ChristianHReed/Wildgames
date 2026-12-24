@@ -10,7 +10,7 @@
  *  - Placer: scatters things on free land, keeping them apart.
  *  - isleScene: the Scene, its kinds made only when the world is built and dropped again when you sail away.
  */
-import { hex, rng, noise, SWAY, smoothKinds, type Kind, type Part } from "../../farm/farm-scene";
+import { hex, rng, noise, SWAY, smoothKinds, laterKind, type Kind, type Part } from "../../farm/farm-scene";
 import type { Placement } from "../../voxelcore";
 import type { Scene } from "../../farm/scene";
 import { LEAVES } from "../plants";
@@ -228,7 +228,8 @@ export function streetLamp(): Part[] { const { t, fit } = lampPost(); return [{ 
 /** a list of kinds being made: add a kind only if it has placements */
 export class KindList {
   readonly list: Kind[] = [];
-  add(name: string, parts: Part[], at: Placement[]) { if (at.length) this.list.push({ name, parts, at }); }
+  /** (`parts` as a function: made when they are first needed) */
+  add(name: string, parts: Part[] | (() => Part[]), at: Placement[]) { if (at.length) this.list.push(typeof parts === "function" ? laterKind(name, parts, at) : { name, parts, at }); }
 }
 
 /**

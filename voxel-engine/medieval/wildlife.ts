@@ -16,6 +16,7 @@
  * (`Herd.from`). What a player does to an animal another device keeps goes to that device (`told`), and so does nothing twice.
  * A hunter goes for whoever is nearest, and one that charges a friend can be shot at or shouted off by you.
  */
+import { Sight } from "../farm/sight";
 import { BEAST_ROOM, drawBeast, mm, moveBeast, ry, rz, standing, type BeastPose, type Frame } from "../island/chain/beasts";
 import { priceOf } from "../game/economy";
 import { sfx } from "../game/audio";
@@ -268,12 +269,13 @@ export class Wildlife implements Extra {
     Y.v += ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6); Y.x = P.x; Y.z = P.z; Y.y = P.footY; Y.safe = c.seated || P.swimming || !!c.away?.(); Y.riding = c.riding?.() != null; Y.seat = c.seat?.() ?? 0;
     this.friends(c, dt); this.ctx = c;
     if ((this.lookT -= dt) <= 0) { this.lookT = 1.5; this.stock(P.x, P.z); }
-    this.n = 0;
+    this.n = 0; this.sight.look(c.host);
     for (const h of this.herds) {
       for (const a of h.list) {
         if (h.from === undefined) this.step(a, dt, c); else this.trail(a, dt);
         const d = Math.hypot(a.x - eye[0]!, a.z - eye[2]!); if (d > 190) continue;
         if (this.n + BEAST_ROOM + 9000 > this.buf.length) { const b = new Float32Array(this.n + BEAST_ROOM * 3); b.set(this.buf.subarray(0, this.n)); this.buf = b; }
+        if (a.mood === "dead" && !this.sight.sees(a.x, a.y + 0.4, a.z, 3)) continue;
         if (a.mood === "dead") { // (on its side, still: the pose has no feet of its own, and its clock stands)
           const at = this.fallen(a);
           this.n = drawBeast(this.buf, this.n, { kind: a.kind, state: "look", ph: 0, coat: a.coat }, at, 0, { lo: d > 26, flat: d > 60 });
@@ -282,6 +284,7 @@ export class Wildlife implements Extra {
         }
         const wary = SPECS[a.kind].bold ? a.mood === "calm" && d < 30 && a.hunger > 0.4 : d < 24;
         moveBeast(a, a.x, a.y, a.z, a.yaw, t, dt, { ground: d < 60 ? this.land.heightAt : undefined, watch: wary ? this.nearest(a) : null, scared: a.mood === "flee" });
+        if (!this.sight.sees(a.x, a.y + 0.8, a.z, 3)) continue;
         const at = standing(a.x, a.y, a.z, a.yaw);
         this.n = drawBeast(this.buf, this.n, a, at, t, { lo: d > 26, flat: d > 60 });
         if (d < 45) this.darts(a, at);
@@ -289,9 +292,10 @@ export class Wildlife implements Extra {
       // a word of warning, the first time a hunter shows itself
       if (h.hunter && !h.told) { const a = h.list[0]!, S = SPECS[a.kind]; if (apart(a, Y) < 62 && !this.land.town(Y.x, Y.z)) { h.told = true; sfx(a.kind === "wolf" ? "howl" : "growl", { vol: 0.8 }); c.say(`${S.icon} ${h.list.length > 1 ? `${S.many![0]!.toUpperCase()}${S.many!.slice(1)}` : `A ${S.name}`} nearby. ${a.hunger > BOLD ? "Thin and hungry: keep your distance!" : a.hunger > HUNTS ? "On the hunt for deer" : "Well fed, and in no hurry"}`, 4); } }
     }
-    this.mesh = this.buf.subarray(0, this.n); this.v++;
+    if (this.n || this.mesh.length) { this.mesh = this.buf.subarray(0, this.n); this.v++; }
     this.tell(dt);
   }
+  private readonly sight = new Sight();
   private comes(kind: Kind) { const S = SPECS[kind]; sfx("growl"); this.say(`${S.icon} The ${S.name} is coming for you! Shout at it, throw it food, or get to water`, 3.4); }
   /** they have had what they came for */
   private sated(h: Herd) { for (const o of h.list) if (o.mood !== "dead") { this.calm(o, 20); o.hunger = 0.3; } }
