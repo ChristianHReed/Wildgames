@@ -161,6 +161,13 @@ export function when(at: number) {
 const OWN = `${SHELF}-own`;
 /** kept as yours while visiting: your look, your clothes and your seats at this screen (not the host's) */
 const MINE = ["cozy-island-look-1", "cozy-island-wardrobe-1", `${setting.save}coop-1`];
+/** ... and, in a land where you ride and fight, your horse's place, and your arms and what you have learned with them: you bring them, and take home what they learn */
+const MINE_TOO = [`${setting.save}island-arms-1`, `${setting.save}island-mount-1`];
+const isMine = (k: string) => MINE.includes(k) || MINE_TOO.some((m) => k.startsWith(m));
+/** what you own at home, while you are away (your own armor and weapons come along) */
+export function ownDeeds(): string[] {
+  try { const d = JSON.parse(JSON.parse(store()?.getItem(OWN) ?? "null")?.keys?.[`${setting.save}island-1`] ?? "null")?.deeds; return Array.isArray(d) ? d.filter((x) => typeof x === "string") : []; } catch { return []; }
+}
 /** you are on a friend's island now (this page joined one): guests don't save, buy land or age the household's food */
 export const visit = { on: false };
 
@@ -173,11 +180,11 @@ export function beginVisit(keys: Record<string, string>): boolean {
   try {
     if (!ls.getItem(OWN)) ls.setItem(OWN, JSON.stringify({ v: FORMAT, at: Date.now(), keys: snapshot() }));
     const mine: Record<string, string> = {};
-    for (const k of MINE) { const v = ls.getItem(k); if (v !== null) mine[k] = v; }
+    for (let i = 0; i < ls.length; i++) { const k = ls.key(i)!; if (isMine(k)) mine[k] = ls.getItem(k)!; }
     const gone: string[] = [];
     for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(LIVE) && !DEVICE_KEYS.has(k)) gone.push(k); }
     for (const k of gone) ls.removeItem(k);
-    for (const [k, v] of Object.entries(clean(keys))) if (!MINE.includes(k)) ls.setItem(k, v);
+    for (const [k, v] of Object.entries(clean(keys))) if (!isMine(k)) ls.setItem(k, v);
     for (const [k, v] of Object.entries(mine)) ls.setItem(k, v);
     visit.on = true;
     return true;
@@ -186,7 +193,7 @@ export function beginVisit(keys: Record<string, string>): boolean {
 /** the host's world to send a friend who joins: the game in play, less what is only this device's or yours */
 export function visitKeys(): Record<string, string> {
   const keys = snapshot();
-  for (const k of MINE) delete keys[k];
+  for (const k of Object.keys(keys)) if (isMine(k)) delete keys[k];
   return keys;
 }
 /**
@@ -201,9 +208,9 @@ export function endVisit(): boolean {
   if (!own || !own.keys) return false;
   saveState.frozen = true;
   const gone: string[] = [];
-  for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(LIVE) && !DEVICE_KEYS.has(k) && !MINE.includes(k)) gone.push(k); }
+  for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(LIVE) && !DEVICE_KEYS.has(k) && !isMine(k)) gone.push(k); }
   for (const k of gone) ls.removeItem(k);
-  for (const [k, v] of Object.entries(clean(own.keys))) if (!MINE.includes(k)) try { ls.setItem(k, v); } catch { /* as much as fits */ }
+  for (const [k, v] of Object.entries(clean(own.keys))) if (!isMine(k)) try { ls.setItem(k, v); } catch { /* as much as fits */ }
   ls.removeItem(OWN);
   saveState.frozen = false;
   return true;

@@ -12,6 +12,8 @@ import { Tris, hex } from "../farm/farm-scene";
 import { label } from "./cook";
 import type { Extra, ExtraCtx } from "./layout";
 import type { Box } from "./storage";
+import type { NetPart } from "../farm/scene";
+import { visit } from "./saves";
 import { NAME_MOST, type PlaceAct, type PlaceCtx, type Row } from "./places";
 
 /** a door work goes to: who lives there, and what they are glad to be brought (`wants`) */
@@ -60,10 +62,18 @@ export class Errands implements Extra {
   private waiting = new Set<string>();
   /** `quay`: where the crates to bring up are set out; `carts`: what the town's carts carry */
   constructor(private town: string, private stops: readonly Stop[], private o: { quay: { x: number; y: number; z: number; /** in words: "by the jetty" */ what?: string }; /** the town's name, for its board */ name?: string; far?: readonly Far[]; carts(): { load: Box[]; x: number; z: number; hand(b: Box): void }[]; /** cartloads on the board a day, and what they pay against the usual (your rank) */ loads?(c: PlaceCtx): number; haulage?(c: PlaceCtx): number }) {
-    this.key = `${setting.save}island-errands-1:${town}`;
+    this.key = `${setting.save}island-errands-1:${town}`; this.net.id = `errands:${town}`;
     try { const s = JSON.parse(localStorage.getItem(this.key) ?? "null"); if (s) { this.on = s.on ?? []; this.did = s.did ?? []; this.jobs = +s.jobs || 0; } } catch { /* none taken */ }
   }
   save() { try { localStorage.setItem(this.key, JSON.stringify({ on: this.on, did: this.did, jobs: this.jobs })); } catch { /* private mode */ } }
+  /** (online: the work in hand is everyone's, and anyone may deliver it) */
+  readonly net: NetPart = {
+    id: "", tell: () => ({ work: { on: this.on, did: this.did, jobs: this.jobs } }),
+    hear: ({ work: w }) => {
+      if (!w || !Array.isArray(w.on) || !Array.isArray(w.did)) return;
+      this.on = w.on.filter((e: Errand) => e && typeof e.id === "string" && this.goesTo(e.to) && [e.n, e.pay, e.day].every(Number.isFinite)); this.did = w.did.map(String); this.jobs = Math.max(this.jobs, +w.jobs || 0); this.save();
+    },
+  };
   private get at() { return this.o.quay.what ?? "by the jetty"; }
   /** is any work from this board in hand? */
   busy() { return this.on.length > 0; }
@@ -123,7 +133,7 @@ export class Errands implements Extra {
   }
   acts(c: PlaceCtx): PlaceAct[] {
     const p = c.me, day = Math.floor(c.clock().day);
-    for (const e of [...this.on]) if (day > e.day + 1) { this.drop(c, e); c.say(`Too late: “${this.text(e)}” is off the board`, 2.6); }
+    if (!visit.on) for (const e of [...this.on]) if (day > e.day + 1) { this.drop(c, e); c.say(`Too late: “${this.text(e)}” is off the board`, 2.6); }
     this.waiting = new Set(this.on.filter((e) => { const f = this.far(e); return f && c.stores.boxes.some((b) => b.tag === e.id && b !== c.stores.carried && Math.hypot(b.x - f.x, b.z - f.z) < 9); }).map((e) => e.id));
     return this.on.flatMap((e): PlaceAct[] => {
       const s = this.stop(e.to);

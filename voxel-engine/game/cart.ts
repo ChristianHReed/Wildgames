@@ -10,6 +10,7 @@ import type { Extra, Wares } from "./layout";
 import type { Box } from "./storage";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { ExtraCtx } from "./layout";
+import type { NetPart } from "../farm/scene";
 
 /** from the axle to your hands (m); how much it holds */
 const REACH = 1.7;
@@ -40,11 +41,24 @@ export class Cart implements Extra, Loaded {
   private held = false; private tilt = 0; private was = [0, 0]; private drawn = ""; private key: string;
   /** `model`: the empty cart (6 floats a vertex), its axle over the origin, handles toward +z */
   constructor(id: string, private model: number[], at: { x: number; z: number; yaw: number }, private heightAt: (x: number, z: number) => number, private waterY = 0) {
-    this.x = at.x; this.z = at.z; this.yaw = at.yaw; this.key = `${setting.save}island-cart-1:${id}`;
+    this.x = at.x; this.z = at.z; this.yaw = at.yaw; this.key = `${setting.save}island-cart-1:${id}`; this.net.id = `cart:${id}`;
     try { const s = JSON.parse(localStorage.getItem(this.key) ?? "null"); if (s) { this.x = +s.x; this.z = +s.z; this.yaw = +s.yaw; this.load = Array.isArray(s.load) ? s.load.slice(0, CART_HOLDS) : []; } } catch { /* where it was built */ }
     this.y = heightAt(this.x, this.z);
   }
   save() { try { localStorage.setItem(this.key, JSON.stringify({ x: this.x, z: this.z, yaw: this.yaw, load: this.load })); } catch { /* private mode */ } }
+  /** (online) where another player has it: x, z, yaw, and whose hands it is in (−1: nobody's) */
+  private goal: number[] | null = null;
+  private get other() { return !this.held && !!this.goal && this.goal[3]! >= 0; }
+  readonly net: NetPart = {
+    id: "",
+    tell: (me) => ({ at: this.goal ?? [this.x, this.z, this.yaw, this.held ? me : -1], load: this.load }),
+    hear: (m, _from, me) => {
+      if (Array.isArray(m.at) && m.at.length === 4 && m.at.every(Number.isFinite) && (!this.held || (m.at[3] >= 0 && m.at[3] < me))) { this.held = false; this.goal = m.at; }
+      if (Array.isArray(m.load)) this.load = m.load.filter((b: Box) => b && b.kind in BOX_SIZE && b.items && typeof b.items === "object").slice(0, CART_HOLDS);
+      this.save();
+    },
+    left: (seat) => { if (this.goal?.[3] === seat) this.goal[3] = -1; },
+  };
   grips() { return this.held; }
   /** the floor under a wheel: a quay or a bridge if there is one near this height, else the ground */
   private floor(c: ExtraCtx, x: number, z: number) {
@@ -70,7 +84,12 @@ export class Cart implements Extra, Loaded {
       }
       this.was = [p.x, p.z];
     }
-    this.tilt += ((this.held ? 0.33 + Math.max(-0.3, Math.min(0.3, (p.footY - this.y) / REACH)) : 0) - this.tilt) * Math.min(1, dt * 10);
+    const g = this.goal;
+    if (g && !this.held) {
+      const k = Math.hypot(g[0]! - this.x, g[1]! - this.z) > 8 ? 1 : Math.min(1, dt * 10), dy = Math.atan2(Math.sin(g[2]! - this.yaw), Math.cos(g[2]! - this.yaw));
+      this.x += (g[0]! - this.x) * k; this.z += (g[1]! - this.z) * k; this.yaw += dy * k; this.y = k === 1 ? this.heightAt(this.x, this.z) : this.y + (this.floor(c, this.x, this.z) - this.y) * Math.min(1, dt * 14);
+    }
+    this.tilt += ((this.other ? 0.33 : this.held ? 0.33 + Math.max(-0.3, Math.min(0.3, (p.footY - this.y) / REACH)) : 0) - this.tilt) * Math.min(1, dt * 10);
     this.draw();
   }
   private draw() {
@@ -89,17 +108,18 @@ export class Cart implements Extra, Loaded {
   acts(c: PlaceCtx): PlaceAct[] {
     if (!this.boxModel) { this.boxModel = (b) => c.stores.model(b); this.drawn = ""; }
     if (this.held) return [{ id: "cart-drop", icon: "🛒", label: "Let go", when: ["cart"], go: () => { this.held = false; this.save(); c.sound("knock"); } }];
+    if (this.other) return [];
     const p = c.me, hx = this.x + Math.sin(this.yaw) * REACH, hz = this.z + Math.cos(this.yaw) * REACH;
     if (Math.abs(p.footY - this.y) > 1 || Math.min(Math.hypot(p.x - this.x, p.z - this.z), Math.hypot(p.x - hx, p.z - hz)) > 1.7) return [];
     const list: PlaceAct[] = [{ id: "cart-take", icon: "🛒", label: "Take the handles", go: () => {
       // (you step between the handles, if there is room)
       const x = p.x, z = p.z; p.x = hx; p.z = hz; if (p.stuck()) { p.x = x; p.z = z; const d = Math.hypot(x - this.x, z - this.z); if (d < 0.4) return; }
-      p.yaw = Math.atan2(-Math.sin(this.yaw), -Math.cos(this.yaw)); this.was = [p.x, p.z]; this.held = true; c.sound("lift"); c.say("Walk, and the cart comes along behind", 1.8);
+      p.yaw = Math.atan2(-Math.sin(this.yaw), -Math.cos(this.yaw)); this.was = [p.x, p.z]; this.held = true; this.goal = null; c.sound("lift"); c.say("Walk, and the cart comes along behind", 1.8);
     } }];
     list.push(...loadActs(c, this, "cart", "cart"));
     return list;
   }
-  get wares(): Wares | undefined { return this.held ? undefined : waresOf(this, "Handcart", "🛒", this.x, this.z); }
+  get wares(): Wares | undefined { return this.held || this.other ? undefined : waresOf(this, "Handcart", "🛒", this.x, this.z); }
   /** take a box off for good (a load handed over) */
   hand(b: Box) { this.load = this.load.filter((o) => o !== b); this.save(); }
 }

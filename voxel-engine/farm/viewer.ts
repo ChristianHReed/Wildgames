@@ -32,6 +32,7 @@ import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
+import { setting } from "../game/setting";
 import { Online, seatedHead, type Remote, type Edit } from "./online";
 import { Social } from "./social";
 import { emoteOf } from "./emotes";
@@ -1276,7 +1277,8 @@ export function start(S0: Scene) {
     const off = hunt?.sway?.() ?? [0, 0]; let d = rayDir([ndc[0] + off[0], ndc[1] + off[1]]); const e = player.eye;
     if (hunt) d = trueAim(d, e);
     else if (third) { const c = aimFrom(), far = [0, 1, 2].map((k) => c[k]! + d[k]! * 40 - e[k]!), l = Math.hypot(far[0]!, far[1]!, far[2]!); d = far.map((v) => v / l); }
-    arrows.fire([e[0]! + d[0]! * 0.4, e[1]! + d[1]! * 0.4 - 0.05, e[2]! + d[2]! * 0.4], d, 14 + 46 * p);
+    const from = [e[0]! + d[0]! * 0.4, e[1]! + d[1]! * 0.4 - 0.05, e[2]! + d[2]! * 0.4], speed = 14 + 46 * p;
+    arrows.fire(from, d, speed); online.edited({ k: "shot", e: from, d, v: speed });
     nocked = false; reloadAt = performance.now() + 450;
     swing = { kind: "bow", t: 0, ndc, landed: true };
     if (hunt) hunt.loosed(); else navigator.vibrate?.(12);
@@ -1319,6 +1321,7 @@ export function start(S0: Scene) {
   /** what a friend online did to the world itself (felled a tree, mowed wheat, built or broke blocks): done here too */
   const applyEdit = (op: Edit) => {
     let ok = false;
+    if (op.k === "shot") { if (op.e.length === 3 && op.d.length === 3 && [...op.e, ...op.d, op.v].every(Number.isFinite)) arrows.fire(op.e, op.d, Math.min(70, op.v), true); return; }
     if (op.k === "chop") { const hit = world.raycast(op.e, op.d, op.r); ok = !!(hit && world.chop(hit, op.d)); }
     else if (op.k === "slash") ok = world.slash(op.e, op.d, op.n);
     else if (op.k === "mow") ok = world.mow(op.x, op.z, op.yaw, op.reach);
@@ -1635,6 +1638,7 @@ export function start(S0: Scene) {
       else if (online.active || social.mine.id) moveAvatar(dt, true);
     }
     else game?.update(dt, inp);
+    online.pose(dt); // (where they stand, or sit on what the game has just moved)
     streamStep();
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
     if (mode === "walk") world.warmCells(player.x, player.z, 12, 3);
@@ -1648,7 +1652,7 @@ export function start(S0: Scene) {
     if (world.water.changed && t - waterMeshT > 80) { waterMeshT = t; setMesh(waterDraw, world.waterMesh()); }
     if (world.debris.bits.length) { world.debris.step(dt); setMesh(debrisDraw, world.debris.mesh().floats); }
     else if (debrisDraw.count) setMesh(debrisDraw, new Float32Array(0));
-    if (arrows.list.length) { arrows.step(world, dt, game?.bow?.struck); if (arrows.dirty) setMesh(arrowDraw, arrows.mesh()); }
+    if (arrows.list.length) { arrows.step(world, dt, game?.bow?.struck, game?.bow?.mark); if (arrows.dirty) setMesh(arrowDraw, arrows.mesh()); }
     // cut pieces lying near you fly to you and are counted; the free hand reaches to catch them
     const got = world.gather(player.x, player.y, player.z, dt);
     reach = Math.max(0, reach - dt * 2.5);
@@ -1742,10 +1746,10 @@ export function start(S0: Scene) {
    * it and the player is put at `at` (the next scene's own coordinates). The game saves what must last before.
    */
   const travel = (next: Scene, at: { x: number; y: number; z: number; yaw: number }, how: TravelHow = "sea") => {
-    hud.textContent = how === "foot" ? `On to ${next.label}…` : `Making landfall at ${next.label}…`; draft = null; swing = null;
+    hud.textContent = how === "foot" ? `On to ${next.label}…` : setting.words(`Making landfall at ${next.label}…`); draft = null; swing = null;
     const mount = how === "foot" && riding ? { x: at.x, y: at.y, z: at.z, yaw: at.yaw } : null; // (the bike under you comes along)
     if (riding) getOff();
-    loading(how === "foot" ? walkingTo(next.label) : rowingTo(next.label), () => { // (the rowing screen paints first: the build holds the page)
+    loading(how === "foot" ? walkingTo(next.label) : setting.words(rowingTo(next.label)), () => { // (the rowing screen paints first: the build holds the page)
       for (const d of draws.values()) free(d);
       game?.dispose?.(); (window as unknown as { __game?: unknown }).__game = null;
       // (let the last island go before the next is built: a phone has no room for two of them at once)

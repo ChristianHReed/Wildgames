@@ -33,7 +33,7 @@ const playable = (i: Isle) => {
 };
 setPlayable(playable);
 void booted;
-setOnlineIsles((id) => { const i = placeOf(id); return i ? playable(i) : null; }); // (joining a friend online: their island)
+setOnlineIsles((id) => { const i = placeOf(id); return i ? playable(i) : false; }); // (joining a friend online: their island)
 const url = new URLSearchParams(location.search), q = url.get("isle");
 const go = () => {
   const first = isle(placeOf(q)?.id ?? lastIsle());

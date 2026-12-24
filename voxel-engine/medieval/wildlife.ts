@@ -10,6 +10,11 @@
  *
  * All of them can be hunted with the bow (`quarry`): an arrow in the chest or the head does the most, one that only wounds
  * leaves the animal slower, so you can go after it, and a hunter that is hit runs, or (a bear, mostly) comes for you.
+ *
+ * Playing together (farm/online.ts), everyone meets the same animals. Each herd is kept by the device that brought it, which
+ * tells the others where its animals are (`tell`); they draw them there, count them as about, and do not think for them
+ * (`Herd.from`). What a player does to an animal another device keeps goes to that device (`told`), and so does nothing twice.
+ * A hunter goes for whoever is nearest, and one that charges a friend can be shot at or shouted off by you.
  */
 import { BEAST_ROOM, drawBeast, mm, moveBeast, ry, rz, standing, type BeastPose, type Frame } from "../island/chain/beasts";
 import { priceOf } from "../game/economy";
@@ -17,6 +22,7 @@ import { sfx } from "../game/audio";
 import { sky } from "../farm/sky";
 import type { Extra, ExtraCtx, Quarry } from "../game/layout";
 import type { Hit, Shot } from "../game/arms";
+import type { NetPart } from "../farm/scene";
 import { ARROW } from "../game/kit";
 import { arrowMesh } from "../farm/tools";
 import { buzz } from "../game/haptics";
@@ -63,8 +69,17 @@ type Beast = BeastPose<Kind> & {
   hurt: number; darts: { p: V3; d: V3 }[]; hides: number; mine: boolean; down: number; side: 1 | -1;
   /** reeling from a blow for so long yet (s) */
   stun: number;
+  /** who it is after, charging */
+  at?: Person;
+  /** one another device keeps: where it was last heard to be (x, z, yaw) and how long ago; and till when what I did to it stands, whatever is heard */
+  goal?: number[]; heard?: number; held?: number;
+  /** how many arrows are in it, by whoever shot them */
+  shafts?: number;
 };
-type Herd = { x: number; z: number; hunter: boolean; list: Beast[]; told: boolean; seenT: number };
+/** somebody the animals mind: you, or a friend online */
+type Person = { seat: number; x: number; y: number; z: number; v: number; safe: boolean; riding: boolean };
+/** `from`: the player whose device keeps it (none: this one) */
+type Herd = { id: number; from?: number; x: number; z: number; hunter: boolean; list: Beast[]; told: boolean; seenT: number };
 export type Land = {
   heightAt(x: number, z: number): number;
   /** how steep it is, how wooded */
@@ -77,6 +92,10 @@ export type Land = {
 type V3 = [number, number, number];
 /** the speed of an arrow from a full draw (m/s: farm/viewer.ts); how much bigger a mark an animal is than its body, for thumbs (m) */
 const FULL = 60, KIND = 0.12;
+/** (online) what goes over the line as a number: its kind, how it stands, its mood; how often (s), and how often all of them; how near a friend must be to be told (m) */
+const KINDS: Kind[] = ["stag", "hind", "boar", "goat", "wolf", "bear", "lion"], STATES = ["graze", "walk", "look", "lie"] as const, MOODS: Mood[] = ["calm", "flee", "stalk", "chase", "charge", "eat", "dead"];
+const TELL = 0.2, TELL_ALL = 2.5, TOLD_FAR = 280;
+const cm = (v: number) => Math.round(v * 100) / 100;
 const TAU = Math.PI * 2, rnd = Math.random, clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), turnTo = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const apart = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -84,7 +103,10 @@ export class Wildlife implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true;
   private buf = new Float32Array(BEAST_ROOM); private n = 0;
   private herds: Herd[] = []; private ids = 1; private t = 0; private lookT = 0; private rareT = 70; private shoutT = 0;
-  private you = { x: 0, z: 0, v: 0, safe: true };
+  private you: Person = { seat: 0, x: 0, y: 0, z: 0, v: 0, safe: true, riding: false };
+  /** you, and the friends here */
+  private folk: Person[] = [this.you];
+  private nearest(a: { x: number; z: number }) { let p = this.you; for (const o of this.folk) if (apart(o, a) < apart(p, a)) p = o; return p; }
   constructor(private land: Land) { wildBeasts(); }
 
   /** every animal about (for the tests) */
@@ -97,7 +119,7 @@ export class Wildlife implements Extra {
   add(kind: "deer" | "boar" | "goat" | "wolf" | "bear" | "lion", x: number, z: number, hunger = 0.15 + rnd() * 0.75): Herd {
     const kinds: Kind[] = kind === "deer" ? ["stag", ...Array<Kind>(2 + Math.floor(rnd() * 4)).fill("hind")] : kind === "boar" ? Array<Kind>(2 + Math.floor(rnd() * 3)).fill("boar") : kind === "goat" ? Array<Kind>(3 + Math.floor(rnd() * 3)).fill("goat")
       : kind === "wolf" ? Array<Kind>(2 + Math.floor(rnd() * 2)).fill("wolf") : [kind];
-    const herd: Herd = { x, z, hunter: !!SPECS[kinds[0]!].bold, list: [], told: false, seenT: 0 };
+    const herd: Herd = { id: this.ids++, x, z, hunter: !!SPECS[kinds[0]!].bold, list: [], told: false, seenT: 0 };
     kinds.forEach((k, i) => {
       let X = x, Z = z; for (let q = 0; q < 8; q++) { const a = rnd() * TAU, r = i ? 2 + rnd() * 9 : 0; X = x + Math.cos(a) * r; Z = z + Math.sin(a) * r; if (this.ok(X, Z)) break; }
       const id = this.ids++;
@@ -108,19 +130,20 @@ export class Wildlife implements Extra {
   }
   private stock(ex: number, ez: number) {
     const e = { x: ex, z: ez };
-    this.herds = this.herds.filter((h) => { h.list = h.list.filter((a) => apart(a, e) < GONE && !(a.mood === "dead" && a.t <= 0 && apart(a, e) > 40)); return h.list.length > 0; });
+    const near = (a: Beast, r: number) => this.folk.some((p) => apart(a, p) < r), about = this.herds.filter((h) => h.list.some((a) => apart(a, e) < GONE)); // (those a friend has round them are not yours)
+    this.herds = this.herds.filter((h) => { if (h.from === undefined) h.list = h.list.filter((a) => near(a, GONE) && !(a.mood === "dead" && a.t <= 0 && !near(a, 40))); return h.list.length > 0; });
     const place = (): [number, number] | null => {
-      for (let k = 0; k < 6; k++) { const a = rnd() * TAU, r = NEAR + rnd() * (FAR - NEAR), x = ex + Math.cos(a) * r, z = ez + Math.sin(a) * r; if (this.ok(x, z) && this.ok(x + 6, z) && this.ok(x - 6, z) && this.herds.every((h) => Math.hypot(h.x - x, h.z - z) > 60)) return [x, z]; }
+      for (let k = 0; k < 6; k++) { const a = rnd() * TAU, r = NEAR + rnd() * (FAR - NEAR), x = ex + Math.cos(a) * r, z = ez + Math.sin(a) * r; if (this.ok(x, z) && this.ok(x + 6, z) && this.ok(x - 6, z) && this.herds.every((h) => Math.hypot(h.x - x, h.z - z) > 60) && this.folk.every((p) => Math.hypot(p.x - x, p.z - z) >= NEAR)) return [x, z]; }
       return null;
     };
-    if (this.herds.filter((h) => !h.hunter && h.list.some((a) => a.mood !== "dead")).length < 3) {
+    if (about.filter((h) => !h.hunter && h.list.some((a) => a.mood !== "dead")).length < 3) {
       const p = place(); if (p) { const h = this.land.heightAt(p[0], p[1]); this.add(h > 34 ? "goat" : this.land.wood(p[0], p[1]) > 0.45 && rnd() < 0.45 ? "boar" : "deer", p[0], p[1]); }
     }
     // a hunter only now and then, only one lot at a time, and never at the town's edge
     const night = sky.hour < 5.5 || sky.hour > 20.5;
     if ((this.rareT -= 1.5) <= 0) {
       this.rareT = 40;
-      if (!this.herds.some((h) => h.hunter) && rnd() < (night ? 0.26 : 0.15)) {
+      if (!about.some((h) => h.hunter) && rnd() < (night ? 0.26 : 0.15)) {
         const p = place(); if (p && ![0, 1, 2, 3].some((k) => this.land.town(p[0] + [90, -90, 0, 0][k]!, p[1] + [0, 0, 90, -90][k]!))) {
           const h = this.land.heightAt(p[0], p[1]), r = rnd(); this.add(h > 26 ? (r < 0.6 ? "lion" : r < 0.8 ? "bear" : "wolf") : r < 0.6 ? "wolf" : r < 0.9 ? "bear" : "lion", p[0], p[1]);
         }
@@ -138,7 +161,7 @@ export class Wildlife implements Extra {
   }
   /** once in a while (4 times a second): what now? */
   private mind(a: Beast, c: ExtraCtx) {
-    const S = SPECS[a.kind], Y = this.you, off = apart(a, Y), night = sky.hour < 5.5 || sky.hour > 20.5;
+    const S = SPECS[a.kind], Y = a.mood === "charge" && a.at && this.folk.includes(a.at) ? a.at : this.nearest(a), off = apart(a, Y), night = sky.hour < 5.5 || sky.hour > 20.5;
     if (!S.bold) {
       let threat: { x: number; z: number } | null = off < (Y.v > 5 ? 26 : Y.v > 0.6 ? 13 : 6) ? Y : null;
       for (const h of this.herds) if (h.hunter) for (const p of h.list) if (apart(a, p) < (p.mood === "chase" ? 38 : p.mood === "eat" || p.hunger < HUNTS ? 10 : p.mood === "stalk" ? 12 : 17)) threat = p;
@@ -158,8 +181,9 @@ export class Wildlife implements Extra {
       // hungry, it dares more the nearer you are and the hungrier it is; by night more again. Fed, it only guards its ground
       const want = a.hunger > BOLD ? S.bold * ((a.hunger - BOLD) / (1 - BOLD) + 0.35) * clamp(1.5 - off / (night ? 44 : 34), 0, 1) * (night ? 1.5 : 1) : 0;
       if (rnd() < want * 0.25 || (off < S.guard! && rnd() < (a.kind === "bear" ? 0.1 : 0.03) + a.hunger * 0.1)) {
-        for (const o of a.herd.list) if (o === a || (o.hunger > BOLD && apart(o, a) < 30 && o.mood !== "eat")) { o.mood = "charge"; o.breath = SPECS[o.kind].wind * 0.5; o.bite = 0; }
-        sfx("growl"); c.say(`${S.icon} The ${S.name} is coming for you! Shout at it, throw it food, or get to water`, 3.4); return;
+        for (const o of a.herd.list) if (o === a || (o.hunger > BOLD && apart(o, a) < 30 && o.mood !== "eat")) { o.mood = "charge"; o.at = Y; o.breath = SPECS[o.kind].wind * 0.5; o.bite = 0; }
+        if (Y === this.you) this.comes(a.kind); else { this.net.post?.({ k: "comes", to: Y.seat, kind: KINDS.indexOf(a.kind) }); if (off < 70) sfx("growl", { vol: 0.6 }); }
+        return;
       }
       if (a.hunger < BOLD && off < 9 && Y.v > 3) { this.flee(a, Y); return; } // (fed and startled)
     }
@@ -171,7 +195,7 @@ export class Wildlife implements Extra {
     if (a.hunger > HUNTS && a.breath > S.wind * 0.8 && rnd() < 0.12) {
       // the one that is easiest to catch: near, and slow
       let best: Beast | null = null, d = 150;
-      for (const h of this.herds) if (!h.hunter) for (const p of h.list) if (p.mood !== "dead") { const e = apart(a, p) + SPECS[p.kind].run * 4 + (p.id % 5) * 5; if (e < d) { d = e; best = p; } }
+      for (const h of this.herds) if (!h.hunter && h.from === undefined) for (const p of h.list) if (p.mood !== "dead") { const e = apart(a, p) + SPECS[p.kind].run * 4 + (p.id % 5) * 5; if (e < d) { d = e; best = p; } }
       if (best) for (const o of a.herd.list) if (o.mood === "calm") { o.prey = best; o.mood = "stalk"; }
     }
   }
@@ -230,22 +254,24 @@ export class Wildlife implements Extra {
       if (apart(a, this.you) < 70) sfx("growl", { vol: 0.5 });
     }
     // caught you
-    if (a.mood === "charge" && a.bite <= 0 && !this.you.safe && apart(a, this.you) < (c.riding?.() == null ? 1.5 : 2.1) && Math.abs(a.y - c.host.player.footY) < 1.6) {
+    const Y = a.at ?? this.you;
+    if (a.mood === "charge" && a.bite <= 0 && !Y.safe && apart(a, Y) < (Y.riding ? 2.1 : 1.5) && Math.abs(a.y - Y.y) < 1.6) {
       a.bite = 2.2; a.v = 0; sfx("growl");
-      const down = c.hurt?.(`the ${S.name}`, a.x, a.z);
-      if (down) { for (const o of a.herd.list) { this.calm(o, 20); o.hunger = 0.3; } }
+      if (Y !== this.you) this.net.post?.({ k: "bite", to: Y.seat, id: a.id, kind: KINDS.indexOf(a.kind), x: cm(a.x), z: cm(a.z) });
+      else if (c.hurt?.(`the ${S.name}`, a.x, a.z)) this.sated(a.herd);
     }
   }
 
   update(dt: number, t: number, c: ExtraCtx) {
     dt = Math.min(dt, 0.1); this.t = t; this.shoutT -= dt; this.say = c.say;
     const P = c.host.player, eye = P.eye, Y = this.you, v = dt > 0 ? Math.hypot(P.x - Y.x, P.z - Y.z) / dt : 0;
-    Y.v += ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6); Y.x = P.x; Y.z = P.z; Y.safe = c.seated || P.swimming || !!c.away?.();
+    Y.v += ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6); Y.x = P.x; Y.z = P.z; Y.y = P.footY; Y.safe = c.seated || P.swimming || !!c.away?.(); Y.riding = c.riding?.() != null; Y.seat = c.seat?.() ?? 0;
+    this.friends(c, dt); this.ctx = c;
     if ((this.lookT -= dt) <= 0) { this.lookT = 1.5; this.stock(P.x, P.z); }
     this.n = 0;
     for (const h of this.herds) {
       for (const a of h.list) {
-        this.step(a, dt, c);
+        if (h.from === undefined) this.step(a, dt, c); else this.trail(a, dt);
         const d = Math.hypot(a.x - eye[0]!, a.z - eye[2]!); if (d > 190) continue;
         if (this.n + BEAST_ROOM + 9000 > this.buf.length) { const b = new Float32Array(this.n + BEAST_ROOM * 3); b.set(this.buf.subarray(0, this.n)); this.buf = b; }
         if (a.mood === "dead") { // (on its side, still: the pose has no feet of its own, and its clock stands)
@@ -255,7 +281,7 @@ export class Wildlife implements Extra {
           continue;
         }
         const wary = SPECS[a.kind].bold ? a.mood === "calm" && d < 30 && a.hunger > 0.4 : d < 24;
-        moveBeast(a, a.x, a.y, a.z, a.yaw, t, dt, { ground: d < 60 ? this.land.heightAt : undefined, watch: wary ? Y : null, scared: a.mood === "flee" });
+        moveBeast(a, a.x, a.y, a.z, a.yaw, t, dt, { ground: d < 60 ? this.land.heightAt : undefined, watch: wary ? this.nearest(a) : null, scared: a.mood === "flee" });
         const at = standing(a.x, a.y, a.z, a.yaw);
         this.n = drawBeast(this.buf, this.n, a, at, t, { lo: d > 26, flat: d > 60 });
         if (d < 45) this.darts(a, at);
@@ -264,7 +290,100 @@ export class Wildlife implements Extra {
       if (h.hunter && !h.told) { const a = h.list[0]!, S = SPECS[a.kind]; if (apart(a, Y) < 62 && !this.land.town(Y.x, Y.z)) { h.told = true; sfx(a.kind === "wolf" ? "howl" : "growl", { vol: 0.8 }); c.say(`${S.icon} ${h.list.length > 1 ? `${S.many![0]!.toUpperCase()}${S.many!.slice(1)}` : `A ${S.name}`} nearby. ${a.hunger > BOLD ? "Thin and hungry: keep your distance!" : a.hunger > HUNTS ? "On the hunt for deer" : "Well fed, and in no hurry"}`, 4); } }
     }
     this.mesh = this.buf.subarray(0, this.n); this.v++;
+    this.tell(dt);
   }
+  private comes(kind: Kind) { const S = SPECS[kind]; sfx("growl"); this.say(`${S.icon} The ${S.name} is coming for you! Shout at it, throw it food, or get to water`, 3.4); }
+  /** they have had what they came for */
+  private sated(h: Herd) { for (const o of h.list) if (o.mood !== "dead") { this.calm(o, 20); o.hunger = 0.3; } }
+
+  // ── playing together ──
+  private ctx: ExtraCtx | null = null; private tellT = 0; private allT = 0; private lines = new Map<number, string>(); private gone = new Map<string, number>();
+  private friends(c: ExtraCtx, dt: number) {
+    const list = c.friends?.() ?? []; if (!list.length && this.folk.length === 1) return;
+    this.folk = [this.you, ...list.map((f) => {
+      const p = this.folk.find((o) => o !== this.you && o.seat === f.seat) ?? { seat: f.seat, x: f.x, y: f.y, z: f.z, v: 0, safe: true, riding: false }, v = dt > 0 ? Math.hypot(f.x - p.x, f.z - p.z) / dt : 0;
+      p.v += ((v < 14 ? v : 0) - p.v) * Math.min(1, dt * 6); p.x = f.x; p.y = f.y; p.z = f.z; p.safe = f.safe; p.riding = f.on?.id === "mount"; return p;
+    })];
+  }
+  /** the animals I keep that a friend could see: those that did something since they were last told of, and now and then all */
+  private tell(dt: number) {
+    if (this.folk.length < 2 || !this.net.post || (this.tellT -= dt) > 0) return;
+    this.tellT = TELL; const all = (this.allT -= TELL) <= 0, rows: number[][] = [], ids: number[] = []; if (all) { this.allT = TELL_ALL; this.lines.clear(); }
+    for (const h of this.herds) if (h.from === undefined) for (const a of h.list) {
+      if (!this.folk.some((p) => p !== this.you && apart(p, a) < TOLD_FAR)) continue;
+      ids.push(a.id);
+      const row = [a.id, h.id, KINDS.indexOf(a.kind), cm(a.x), cm(a.z), cm(a.yaw), cm(a.v), STATES.indexOf(a.state), MOODS.indexOf(a.mood), cm(a.hurt), Math.round(a.hunger * 20) / 20, a.meat, a.hides, a.mine ? 1 : 0, a.side, a.shafts ?? 0], line = row.join();
+      if (all || this.lines.get(a.id) !== line) { this.lines.set(a.id, line); rows.push(row); }
+    }
+    if (rows.length || all) this.net.post(all ? { k: "are", l: rows, all: ids } : { k: "are", l: rows }, true);
+  }
+  /** where one that another device keeps has got to: run on from what was last heard, for a second at most */
+  private trail(a: Beast, dt: number) {
+    const g = a.goal; if (!g) return;
+    a.heard = (a.heard ?? 0) + dt; if (a.mood === "dead") a.down += dt;
+    if (a.heard < 1 && a.mood !== "dead") { g[0] = g[0]! + Math.sin(g[2]!) * a.v * dt; g[1] = g[1]! + Math.cos(g[2]!) * a.v * dt; }
+    const k = Math.hypot(g[0]! - a.x, g[1]! - a.z) > 12 ? 1 : Math.min(1, dt * 6); a.x += (g[0]! - a.x) * k; a.z += (g[1]! - a.z) * k; a.yaw += turnTo(g[2]!, a.yaw) * k;
+    const y = this.land.heightAt(a.x, a.z); a.y = k === 1 ? y : a.y + (y - a.y) * Math.min(1, dt * 12);
+  }
+  private hearRow(r: number[], from: number) {
+    const [id, hid, kind, x, z, yaw, v, state, mood, hurt, hunger, meat, hides, mine, side, shafts] = r as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+    if (r.length !== 16 || !r.every(Number.isFinite) || !KINDS[kind] || !STATES[state] || !MOODS[mood] || (this.gone.get(`${from}:${id}`) ?? 0) > this.t) return;
+    let h = this.herds.find((o) => o.from === from && o.id === hid); if (!h) this.herds.push((h = { id: hid, from, x, z, hunter: !!SPECS[KINDS[kind]].bold, list: [], told: false, seenT: 0 }));
+    let a = h.list.find((o) => o.id === id);
+    if (!a) h.list.push((a = { id, kind: KINDS[kind], state: STATES[state], ph: (id * 1.7) % 6, coat: id, x, y: this.land.heightAt(x, z), z, yaw, v, tx: x, tz: z, herd: h, mood: MOODS[mood], t: 5, think: rnd(), breath: SPECS[KINDS[kind]].wind, hunger, prey: null, bite: 0, meat, hurt, stun: 0, darts: [], hides, mine: !!mine, down: MOODS[mood] === "dead" ? 1 : 0, side: side < 0 ? -1 : 1 }));
+    a.goal = [x, z, yaw]; a.heard = 0; a.v = v; a.shafts = shafts; if (h.list[0] === a) { h.x = x; h.z = z; }
+    if ((a.held ?? 0) > this.t) return; // (what I just did to it is on its way there)
+    a.state = STATES[state]; a.mood = MOODS[mood]; a.hurt = hurt; a.hunger = hunger; a.meat = meat; a.hides = hides; a.mine = !!mine; a.side = side < 0 ? -1 : 1;
+  }
+  /** something was done to an animal: by whoever keeps it. What I see of it at once stands for a moment */
+  private ask(a: Beast, m: Record<string, unknown>) { a.held = this.t + 1.2; this.net.post?.({ ...m, to: a.herd.from, id: a.id }); }
+  private take(a: Beast) { // (it is nobody's any more)
+    a.herd.list = a.herd.list.filter((o) => o !== a);
+    if (a.herd.from === undefined) this.net.post?.({ k: "gone", id: a.id }); else { this.gone.set(`${a.herd.from}:${a.id}`, this.t + 6); this.ask(a, { k: "dress" }); }
+  }
+  private shout(h: Herd, Y: Person): number {
+    let went = 0; const S = SPECS[h.list[0]!.kind];
+    for (const o of h.list) if (apart(o, Y) < 26 && o.mood !== "eat" && o.mood !== "dead" && rnd() < clamp(1 - S.nerve! * 0.55 - Math.max(0, o.hunger - 0.4) * 0.75, 0.15, 0.95)) { this.flee(o, Y); o.t = 9; went++; }
+    if (!went) for (const o of h.list) o.v = 0;
+    return went;
+  }
+  private shouted(kind: Kind, went: number, all: number) { const S = SPECS[kind]; this.say(went ? `${S.icon} That did it: ${went < all ? "one has had enough" : "off it goes"}!` : `${S.icon} It only stops for a moment. Again!`, 1.8); }
+  readonly net: NetPart = {
+    id: "wild",
+    told: (m, from, me) => {
+      if (m.k === "are") {
+        if (Array.isArray(m.l)) for (const r of m.l) if (Array.isArray(r)) this.hearRow(r, from);
+        if (Array.isArray(m.all)) { const ids = new Set(m.all); this.herds = this.herds.filter((h) => { if (h.from === from) h.list = h.list.filter((a) => ids.has(a.id)); return h.list.length > 0; }); }
+        return;
+      }
+      if (m.k === "gone") { for (const h of this.herds) if (h.from === from) h.list = h.list.filter((a) => a.id !== m.id); return; }
+      if (m.to !== me) return;
+      if (m.k === "comes") { if (KINDS[m.kind]) this.comes(KINDS[m.kind]!); return; }
+      if (m.k === "went") { if (KINDS[m.kind]) this.shouted(KINDS[m.kind]!, +m.n, +m.all); return; }
+      if (m.k === "bite") {
+        const S = SPECS[KINDS[m.kind]!]; if (!S || this.you.safe) return; sfx("growl");
+        if (this.ctx?.hurt?.(`the ${S.name}`, +m.x, +m.z)) this.net.post?.({ k: "down", to: from, id: m.id }); return;
+      }
+      // (done to one I keep)
+      const Y = this.folk.find((p) => p.seat === from), a = this.herds.flatMap((h) => (h.from === undefined ? h.list : [])).find((o) => o.id === m.id); if (!Y || !a) return;
+      if (m.k === "down") this.sated(a.herd);
+      else if (m.k === "dress") { if (a.mood === "dead") { a.herd.list = a.herd.list.filter((o) => o !== a); this.net.post?.({ k: "gone", id: a.id }); } }
+      else if (m.k === "meat") { if (a.mood === "dead") { a.meat = 0; a.t = Math.min(a.t, 20); } }
+      else if (m.k === "scare") { for (const q of a.herd.list) if (q.mood === "calm") this.flee(q, Y); }
+      else if (m.k === "shout") { const n = this.shout(a.herd, Y); this.net.post?.({ k: "went", to: from, n, all: a.herd.list.length, kind: KINDS.indexOf(a.kind) }); }
+      else if (m.k === "feed") { if (a.mood !== "dead") { a.mood = "eat"; a.t = 14; a.prey = null; } }
+      else if (m.k === "hit" && a.mood !== "dead" && Number.isFinite(m.n) && m.n > 0) {
+        if (Array.isArray(m.p) && m.p.length === 6 && m.p.every(Number.isFinite)) { a.darts.push({ p: m.p.slice(0, 3) as V3, d: m.p.slice(3) as V3 }); a.shafts = (a.shafts ?? 0) + 1; }
+        if (m.s > 0) { a.v = 0; a.bite = Math.max(a.bite, +m.s); a.stun = +m.s; }
+        this.wound(a, Math.min(9, m.n), !!m.c, !!m.b, Y);
+      }
+    },
+    left: (seat, host) => {
+      // (the host keeps on the animals of a friend who goes home; everyone else hears of them from the host)
+      for (const h of this.herds) if (h.from === seat && host) { h.from = undefined; h.id = this.ids++; for (const a of h.list) { a.id = this.ids++; a.goal = undefined; a.tx = a.x; a.tz = a.z; if (a.mood !== "dead") this.calm(a); else a.t = 300; } }
+      this.herds = this.herds.filter((h) => h.from !== seat);
+    },
+  };
 
   // ── the bow ──
   /** how it lies when it is dead: toppled over onto its side, where it fell */
@@ -312,7 +431,7 @@ export class Wildlife implements Extra {
       for (const h of this.herds) for (const o of h.list) if (o.mood !== "dead") {
         const m = this.meets(o, a, way); if (m && (!at || m.t < at.t)) { who = o; at = m; }
         // (one that goes past close by is heard)
-        if (!m && !h.hunter && o.mood === "calm" && passes(o) < 3) for (const q of h.list) if (q.mood === "calm") this.flee(q, this.you);
+        if (!m && !h.hunter && o.mood === "calm" && passes(o) < 3) { if (h.from !== undefined) { if (!((o.held ?? 0) > this.t)) this.ask(o, { k: "scare" }); } else for (const q of h.list) if (q.mood === "calm") this.flee(q, this.you); }
       }
       return who && at ? this.hit(who, at, speed, shot) : null;
     },
@@ -328,33 +447,43 @@ export class Wildlife implements Extra {
       for (const o of blow.sweep ? all : [who]) {
         const S = SPECS[o.kind]; o.v = 0; o.bite = Math.max(o.bite, blow.stun); o.stun = blow.stun; // (the blow stops it for a moment)
         let much = blow.harm * (o.mood === "charge" ? blow.set ?? 1 : 1); if (blow.finish && o.hurt + much > S.tough * 0.5) much = Math.max(much, S.tough);
-        const left = S.tough - o.hurt, h = this.wound(o, much, false, true); done.harm += Math.min(left, much); done.down ||= h;
+        const left = S.tough - o.hurt, h = o.herd.from === undefined ? this.wound(o, much, false, true) : this.hurtFar(o, much, false, true, blow.stun); done.harm += Math.min(left, much); done.down ||= h;
       }
       return done;
     },
   };
   private hit(a: Beast, at: { head: boolean; p: V3; d: V3 }, speed: number, shot: Shot): Hit {
     const S = SPECS[a.kind], chest = !at.head && at.p[2] > (S.hull[0] + S.hull[1]) / 2;
-    const deep = Math.min(0.22, S.hull[2]); a.darts.push({ p: [at.p[0] + at.d[0] * deep, at.p[1] + at.d[1] * deep, at.p[2] + at.d[2] * deep], d: at.d });
+    const deep = Math.min(0.22, S.hull[2]), dart = { p: [at.p[0] + at.d[0] * deep, at.p[1] + at.d[1] * deep, at.p[2] + at.d[2] * deep] as V3, d: at.d }; a.darts.push(dart); a.shafts = (a.shafts ?? 0) + 1;
     const left = SPECS[a.kind].tough - a.hurt, much = Math.min(1.1, speed / FULL) * (at.head ? 2 : chest ? 1.5 : 1) * shot.harm * (at.head || chest ? shot.vital : 1);
-    return { down: this.wound(a, much, at.head || chest, false), harm: Math.min(left, much) };
+    return { down: a.herd.from === undefined ? this.wound(a, much, at.head || chest, false) : this.hurtFar(a, much, at.head || chest, false, 0, [...dart.p, ...dart.d]), harm: Math.min(left, much) };
+  }
+  /** I struck one another device keeps: it is told, and what it will say is shown at once */
+  private hurtFar(a: Beast, much: number, clean: boolean, blade: boolean, stun: number, dart?: number[]): boolean {
+    const S = SPECS[a.kind]; a.hurt += much; sfx("struck");
+    this.ask(a, { k: "hit", n: much, c: clean ? 1 : 0, b: blade ? 1 : 0, s: stun, ...(dart ? { p: dart.map(cm) } : {}) });
+    if (a.hurt < S.tough) { buzz(25); this.say(`${S.icon} Hit! ${S.bold ? "Watch what it does" : "It's hurt and slower now: go after it"}`, 2.2); return false; }
+    a.mood = "dead"; a.down = 0; a.v = 0; [a.meat, a.hides] = S.game; a.mine = true; a.held = this.t + 3;
+    a.side = Math.sin(a.yaw) * (this.you.z - a.z) - Math.cos(a.yaw) * (this.you.x - a.x) > 0 ? 1 : -1;
+    buzz([20, 40, 40]); this.say(`${S.icon} ${clean ? "A clean shot" : "Down it goes"}! Walk up to the ${S.name}`, 2.4); return true;
   }
   /** hurt by an arrow or a blade: it falls (true), runs, or turns on you */
-  private wound(a: Beast, much: number, clean: boolean, blade: boolean): boolean {
-    const S = SPECS[a.kind], Y = this.you, say = this.say;
-    a.hurt += much; sfx("struck");
+  private wound(a: Beast, much: number, clean: boolean, blade: boolean, Y = this.you): boolean {
+    const S = SPECS[a.kind], me = Y === this.you, say = (t: string, secs: number) => { if (me) this.say(t, secs); }, buz = (v: number | number[]) => { if (me) buzz(v); };
+    a.hurt += much; if (me || apart(a, this.you) < 50) sfx("struck");
     if (a.hurt >= S.tough) {
       a.mood = "dead"; a.t = 900; a.down = 0; a.v = 0; a.prey = null; [a.meat, a.hides] = S.game; a.mine = true;
       a.side = Math.sin(a.yaw) * (Y.z - a.z) - Math.cos(a.yaw) * (Y.x - a.x) > 0 ? 1 : -1;
-      buzz([20, 40, 40]); say(`${S.icon} ${clean ? "A clean shot" : "Down it goes"}! Walk up to the ${S.name}`, 2.4);
-    } else buzz(25);
+      buz([20, 40, 40]); say(`${S.icon} ${clean ? "A clean shot" : "Down it goes"}! Walk up to the ${S.name}`, 2.4);
+    } else buz(25);
     for (const o of a.herd.list) if (o.mood !== "dead" && o.mood !== "eat" && (o === a || apart(o, a) < 45)) {
       if (o.state === "lie") o.state = "look";
       const angry = S.bold && apart(o, Y) < 45 && !Y.safe && !this.land.town(Y.x, Y.z) && rnd() < (a.kind === "bear" ? 0.65 : o.hunger > BOLD ? 0.35 : 0.1) + (blade ? 0.3 : 0); // (face to face it fights back more often than it runs)
-      if (angry) { o.mood = "charge"; o.breath = S.wind * 0.6; o.bite = 0; o.prey = null; if (o === a) sfx("growl"); }
+      if (angry) { o.mood = "charge"; o.at = Y; o.breath = S.wind * 0.6; o.bite = 0; o.prey = null; if (o === a) sfx("growl"); }
       else { this.flee(o, Y); o.t = S.bold ? 14 : 6; if (S.bold) o.hunger = Math.min(o.hunger, BOLD - 0.05); }
     }
     if (a.mood === "eat") { this.flee(a, Y); a.t = 14; }
+    if (a.mood === "charge" && !me) this.net.post?.({ k: "comes", to: Y.seat, kind: KINDS.indexOf(a.kind) });
     if (a.mood === "charge") say(`${S.icon} You've made the ${S.name} angry! ${blade ? "Strike" : "Shoot"} again, or get to water`, 2.8);
     else if (a.mood !== "dead") say(`${S.icon} Hit! ${S.bold ? "It runs from you" : "It's hurt and slower now: go after it"}`, 2.2);
     return a.mood === "dead";
@@ -373,27 +502,26 @@ export class Wildlife implements Extra {
     if (near) {
       const a = near, S = SPECS[a.kind];
       out.push({ id: "wild:shout", icon: "📣", label: "Shout", when: any, go: () => {
-        if (this.shoutT > 0) return; this.shoutT = 1.6; sfx("shout"); let went = 0;
-        for (const o of a.herd.list) if (apart(o, Y) < 26 && o.mood !== "eat" && rnd() < clamp(1 - S.nerve! * 0.55 - Math.max(0, o.hunger - 0.4) * 0.75, 0.15, 0.95)) { this.flee(o, Y); o.t = 9; went++; }
-        c.say(went ? `${S.icon} That did it: ${went < a.herd.list.length ? "one has had enough" : "off it goes"}!` : `${S.icon} It only stops for a moment. Again!`, 1.8);
-        if (!went) for (const o of a.herd.list) o.v = 0;
+        if (this.shoutT > 0) return; this.shoutT = 1.6; sfx("shout");
+        if (a.herd.from !== undefined) { this.net.post?.({ k: "shout", to: a.herd.from, id: a.id }); return; } // (how it took it, whoever keeps it says)
+        this.shouted(a.kind, this.shout(a.herd, this.you), a.herd.list.length);
       } });
       const food = BAIT.find((k) => (c.bag[k] ?? 0) >= 1);
       if (food) out.push({ id: "wild:feed", icon: c.icon(food), label: "Throw food", when: any, go: () => {
         if (!c.take(food, 1)) return; c.sound("cast");
-        const o = [...a.herd.list].filter((q) => q.mood !== "eat").sort((p, q) => (q.mood === "charge" ? 1 : 0) - (p.mood === "charge" ? 1 : 0) || apart(p, Y) - apart(q, Y))[0]; if (!o) return;
-        o.mood = "eat"; o.t = 14; o.prey = null; c.say(`${S.icon} It stops for the ${food === "Wild meat" ? "meat" : "fish"}. Now's your chance`, 2.4);
+        const o = [...a.herd.list].filter((q) => q.mood !== "eat" && q.mood !== "dead").sort((p, q) => (q.mood === "charge" ? 1 : 0) - (p.mood === "charge" ? 1 : 0) || apart(p, Y) - apart(q, Y))[0]; if (!o) return;
+        o.mood = "eat"; o.t = 14; o.prey = null; if (o.herd.from !== undefined) this.ask(o, { k: "feed" }); c.say(`${S.icon} It stops for the ${food === "Wild meat" ? "meat" : "fish"}. Now's your chance`, 2.4);
       } });
     }
     if (dead?.mine) {
       const a = dead, S = SPECS[a.kind];
       out.unshift({ id: "wild:dress", icon: S.icon, label: `Dress the ${S.name}`, go: () => {
-        const got: string[] = [], n = a.darts.length; let worth = 0;
+        const got: string[] = [], n = Math.max(a.darts.length, a.shafts ?? 0); let worth = 0;
         for (const [k, m] of [["Wild meat", a.meat], ["Hide", a.hides]] as const) if (m) { c.give(k, m); got.push(`+${m} ${c.icon(k)} ${k.toLowerCase()}`); worth += m * priceOf(k); }
         if (n) { c.give(ARROW, n); got.push(`+${n} ${c.icon(ARROW)}`); }
-        a.herd.list = a.herd.list.filter((o) => o !== a); buzz([15, 30, 15]); c.sound("rustle"); c.say(`${got.join(" · ")} (worth ${worth} 🪙${a.meat ? ", more cooked" : ""})`, 3);
+        this.take(a); buzz([15, 30, 15]); c.sound("rustle"); c.say(`${got.join(" · ")} (worth ${worth} 🪙${a.meat ? ", more cooked" : ""})`, 3);
       } });
-    } else if (dead) { const a = dead; out.push({ id: "wild:meat", icon: "🥩", label: "Take the meat", go: () => { const n = a.meat; a.meat = 0; a.t = Math.min(a.t, 20); c.give("Wild meat", n); c.sound("rustle"); c.say(`🥩 ${n} wild meat, worth ${n * priceOf("Wild meat")} 🪙. The hunters won't miss it`, 2.6); } }); }
+    } else if (dead) { const a = dead; out.push({ id: "wild:meat", icon: "🥩", label: "Take the meat", go: () => { const n = a.meat; a.meat = 0; a.t = Math.min(a.t, 20); if (a.herd.from !== undefined) this.ask(a, { k: "meat" }); c.give("Wild meat", n); c.sound("rustle"); c.say(`🥩 ${n} wild meat, worth ${n * priceOf("Wild meat")} 🪙. The hunters won't miss it`, 2.6); } }); }
     return out;
   }
 }

@@ -7,6 +7,10 @@ import { M, timbered } from "./kit";
 
 /** the islands' words in the realm's terms, in the order they are tried */
 const WORDS: [RegExp, string][] = [
+  // (playing online)
+  [/\bon a friend's island\b/g, "in a friend's realm"], [/\bOn a friend's island\b/g, "In a friend's realm"], [/\bon your friend's island\b/g, "in your friend's realm"], [/\bbuys land, boats and upgrades\b/g, "buys land, wagons and upgrades"],
+  [/\bfriends join your island\b/g, "friends join your realm"], [/\bbag, boats and home\b/g, "bag, wagons and home"], [/\bHost my island\b/g, "Host my realm"], [/\bOpening your island\b/g, "Opening your realm"], [/\byour own island\b/g, "your own realm"], [/\bthat island\b/g, "that realm"],
+  [/\bRowing to The Realm\b/g, "On the road to your friend"], [/\bMaking landfall at The Realm\b/g, "On the road to your friend"],
   [/\b([Yy]our) islander\b/g, "$1 character"], [/\bSave & set sail ⛵/g, "Save & set off 🐎"],
   [/\bChart of the isles\b/g, "Map of the realm"], [/\btap the sea to set a course\b/g, "tap the map to mark a place"],
   [/🏝️?/g, "🏰"], [/📜 Jobs\b/g, "📜 Town work"],
@@ -30,7 +34,7 @@ export const TITLE = "The Realm";
 useSetting({
   title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true,
   barn: { wall: M.daub, foot: M.stone, footB: M.stoneB, beam: M.oak, roof: [M.thatchA, M.thatchB, M.thatchC], ridge: M.thatchD, door: M.plank, doorB: M.plankB, trim: M.oakB, frame: true },
-  map: true, together: false,
+  map: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",

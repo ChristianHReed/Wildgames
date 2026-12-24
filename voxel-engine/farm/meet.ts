@@ -12,6 +12,7 @@
  * brokers may lose messages, so packets are numbered, acknowledged and sent again (on another broker if need be).
  */
 import type { Link } from "./net";
+import { setting } from "../game/setting";
 
 const BROKERS: [name: string, url: string][] = [
   ["emqx", "wss://broker.emqx.io:8084/mqtt"],
@@ -109,6 +110,8 @@ class Mqtt extends Carrier {
 }
 
 // ── the meeting place ──
+/** (each game has rooms of its own: a word shared in one finds nobody in another) */
+const ROOMS = setting.save === "cozy-" ? "fair-shores-room-2" : `${setting.save}room-2`;
 /** a message between two devices: `f` who it is from, `k` what it is */
 export type Note = { k: string; f: string; [x: string]: unknown };
 
@@ -127,7 +130,7 @@ export class Meeting {
   static async at(word: string, me: string) {
     if (!globalThis.crypto?.subtle) throw new Error("this page has to be opened from a https:// address to play online");
     const base = await crypto.subtle.importKey("raw", enc.encode(word), "PBKDF2", false, ["deriveBits"]);
-    const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode("fair-shores-room-2"), iterations: 150_000 }, base, 384));
+    const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(ROOMS), iterations: 150_000 }, base, 384));
     const key = await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]);
     return new Meeting(key, [...bits.slice(32)].map((b) => b.toString(16).padStart(2, "0")).join(""), me);
   }

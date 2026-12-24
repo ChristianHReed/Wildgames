@@ -22,13 +22,15 @@
  *    follows them on everyone else's screen.
  *  - An emote (farm/emotes.ts) is part of that pose. What friends say to each other (farm/social.ts) goes to everyone in
  *    the room as it is written, is shown, and is kept nowhere.
+ *  - Other things a game shares (The Realm's horses, wagons, wild animals, shelves) are parts (farm/scene.ts NetPart):
+ *    what changed in each is sent as it changes. Someone who sits on one is drawn on this device's own copy of it.
  *  - Players on another island of the chain are not drawn; their taps there don't touch this island.
  */
 import { groundAt } from "./mover";
 import { Character, type AvatarState } from "./character";
 import { Player } from "./player";
 import { savedLook, randomLook, type Look } from "./looks";
-import type { Scene, Game, NetBoat } from "./scene";
+import type { Scene, Game, NetBoat, NetPart, Friend } from "./scene";
 import type { World } from "./world";
 import { canConnect, invite, join, type Link } from "./net";
 import { Meeting, cleanWord, randomId, relayLink, type Note } from "./meet";
@@ -36,16 +38,21 @@ import { SEATS } from "./coop";
 import { emoteOf, type EmoteId } from "./emotes";
 import { cleanChat } from "./social";
 import * as saves from "../game/saves";
+import { setting } from "../game/setting";
 
 /** both ends must run the same game: the messages and the save's shape change between versions */
-const VERSION = 13;
+const VERSION = 14;
 /** players in one room: the host and three friends (each draws the others' characters: kept small for phones) */
 export const MAX_ONLINE = 4;
 const SEND_HZ = 10;
 
-/** how to build an island of the chain by its id (island/app.ts gives it; other pages have no islands to visit) */
-let isleScene: ((id: string) => Scene | null) | null = null;
-export const setOnlineIsles = (f: (id: string) => Scene | null) => { isleScene = f; };
+type Spot = { x: number; y: number; z: number; yaw: number };
+/** how to build an island of the chain by its id (the page gives it: island/app.ts, medieval/app.ts), to start at `at`. Asked first
+ * without a place, for whether this page has it at all; the second time the host's save is in place and may be read */
+let isleScene: ((id: string, at?: Spot) => Scene | boolean) | null = null;
+export const setOnlineIsles = (f: (id: string, at?: Spot) => Scene | boolean) => { isleScene = f; };
+/** (words said on screen, in this game's terms) */
+const T = (s: string) => setting.words(s);
 
 /** how high over its frame's origin the head's top is, for someone placed by a frame (in a boat, on a bench, in bed) */
 export const seatedHead = (s: AvatarState) => (s.seatY === undefined ? 1.25 : s.seatY + 1.15);
@@ -57,7 +64,9 @@ export class Remote {
   st: AvatarState | null = null; place = ""; boat: NetBoat | null = null;
   cur = { x: 0, y: 0, z: 0, yaw: 0, t: [0, 0, 0] as number[] }; fresh = true;
   /** a stand-in for their taps on the shared world */
-  stand: Player | null = null; standIn: World | null = null;
+  stand: Player | null = null; feel: Character["ground"] = null; standIn: World | null = null;
+  /** what they sit on, and whether nothing can hurt them now */
+  on: Friend["on"] = null; safe = false;
   /** the emote they are doing, its clock run on here between updates */
   emote: { id: EmoteId; t: number } | null = null;
   /** when they last said something (ms): a flood of messages is cut off */
@@ -67,8 +76,9 @@ export class Remote {
 
 /** a change to the world itself (the engine's cells), as one player made it: done again on every device on that island */
 export type Edit = { k: "chop"; e: number[]; d: number[]; r: number } | { k: "slash"; e: number[]; d: number[]; n: number[] }
-  | { k: "mow"; x: number; z: number; yaw: number; reach: number } | { k: "region"; kind: "break" | "place"; r: [number, number, number, number, number, number]; rgb: [number, number, number] };
-const EDITS = ["chop", "slash", "mow", "region"];
+  | { k: "mow"; x: number; z: number; yaw: number; reach: number } | { k: "region"; kind: "break" | "place"; r: [number, number, number, number, number, number]; rgb: [number, number, number] }
+  | { k: "shot"; e: number[]; d: number[]; v: number }; // (an arrow let go: seen in flight by everyone)
+const EDITS = ["chop", "slash", "mow", "region", "shot"];
 
 type Host = {
   game(): Game | null; player(): Player; world(): World;
@@ -120,6 +130,8 @@ export class Online {
   /** what the boxes and the boats' cargo were last told as (only what changes is sent); the host's last purse totals */
   private boxSig = new Map<number, string>(); private holdSig = new Map<string, string>(); private shareT = 0;
   private lastHH: Purse | null = null;
+  /** the parts (NetPart): what each field was last told or heard as; the host: fields a friend changed, to be told once more to everyone */
+  private partSig = new Map<string, string>(); private partT = 0; private again = new Map<string, number>();
   /** a friend: how long the host has been on another island (a missed move asks for the world again) */
   private apartT = 0;
   /** a friend: who was here is known (the next new face has just joined) */
@@ -149,6 +161,7 @@ export class Online {
   private myLook(): Look { return savedLook() ?? randomLook(Math.random); }
 
   // ── each frame ──
+  /** before the game moves on: what I do goes out, and the game learns where the others are */
   frame(dt: number) {
     if (!this.active || this.arriving) return;
     const g = this.host.game(), place = this.host.place();
@@ -157,29 +170,17 @@ export class Online {
       this.sendT = 1 / SEND_HZ;
       const st = this.host.state();
       if (st) {
-        const a = trim({ ...st, drift: undefined }) as AvatarState, b = g?.net?.myBoat() ?? null, msg = { t: "p", s: this.seat, w: place, a, b: b && trim(b) };
+        const a = trim({ ...st, drift: undefined }) as AvatarState, b = g?.net?.myBoat() ?? null, me = g?.net?.mine(), msg = { t: "p", s: this.seat, w: place, a, b: b && trim(b), v: me?.on ?? undefined, q: me?.safe ? 1 : undefined };
         const text = JSON.stringify(msg);
         this.quietT -= 1 / SEND_HZ;
         if (text !== this.lastSent || this.quietT <= 0) { this.lastSent = text; this.quietT = 1; this.toAll(msg); }
       }
     }
-    // the others: eased toward what was heard; the boats they sit in
-    const boats: NetBoat[] = [];
-    for (const r of this.remotes.values()) {
-      if (!r.st || r.place !== place) continue;
-      const s = r.st, c = r.cur, k = Math.min(1, dt * 12);
-      const far = r.fresh || Math.hypot(s.x - c.x, s.z - c.z) > 6;
-      let dy = s.yaw - c.yaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
-      c.x = far ? s.x : c.x + (s.x - c.x) * k; c.y = far ? s.y : c.y + (s.y - c.y) * k; c.z = far ? s.z : c.z + (s.z - c.z) * k; c.yaw = far ? s.yaw : c.yaw + dy * k;
-      if (s.frame) for (let i = 0; i < 3; i++) c.t[i] = far ? s.frame.t[i]! : c.t[i]! + (s.frame.t[i]! - c.t[i]!) * k;
-      r.fresh = false;
-      const m = r.emote; if (m && !emoteOf(m.id)!.loop) m.t += dt;
-      r.avatar.ground ??= (x, y, z) => groundAt(this.host.world(), this.host.player().extra, x, y, z);
-      try { r.avatar.update({ ...s, emote: m ?? undefined, x: c.x, y: c.y, z: c.z, yaw: c.yaw, frame: s.frame ? { m: s.frame.m, t: [c.t[0]!, c.t[1]!, c.t[2]!] } : undefined }, dt); r.v++; } catch { /* a pose this version can't draw */ }
-      if (r.boat) boats.push(r.boat);
-    }
+    const boats: NetBoat[] = [], folk: Friend[] = [];
+    for (const r of this.here()) { folk.push({ seat: r.seat, name: this.nameOf(r), x: r.cur.x, y: r.cur.y, z: r.cur.z, yaw: r.cur.yaw, safe: r.safe, on: r.on }); if (r.boat) boats.push(r.boat); }
     g?.net?.boats(boats);
-    g?.net?.carriers([...this.remotes.values()].filter((r) => r.st).map((r) => ({ seat: r.seat, x: r.cur.x, y: r.cur.y, z: r.cur.z, yaw: r.cur.yaw })));
+    g?.net?.carriers(folk);
+    if (g?.net && (this.partT -= dt) <= 0) { this.partT = 0.1; this.shareParts(); }
     // boxes moved, filled or emptied, and boats loaded or sold: what changed goes to the others on this island
     if (g?.net && (this.shareT -= dt) <= 0) { this.shareT = 0.3; this.shareStores(); }
     // a friend kept apart from the host (a move missed): the world is asked for again
@@ -193,6 +194,61 @@ export class Online {
     }
     if (this.role === "guest" && g?.net && this.base && (this.purseT -= dt) <= 0) { this.purseT = 0.25; this.flushPurse(); }
   }
+  /** once the game has moved everything: the others' characters, eased toward what was heard (or on what they ride) */
+  pose(dt: number) {
+    if (!this.active || this.arriving) return;
+    const parts = this.parts(), me = this.host.player();
+    for (const r of this.here()) {
+      let s = r.st!; const c = r.cur, k = Math.min(1, dt * 12), on = r.on, seat = on && parts.find((p) => p.id === on.id)?.seatOf?.(on.n, r.seat);
+      const far = r.fresh || Math.hypot(s.x - c.x, s.z - c.z) > 6;
+      let dy = s.yaw - c.yaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
+      c.x = far ? s.x : c.x + (s.x - c.x) * k; c.y = far ? s.y : c.y + (s.y - c.y) * k; c.z = far ? s.z : c.z + (s.z - c.z) * k; c.yaw = far ? s.yaw : c.yaw + dy * k;
+      if (seat) { s = { ...s, frame: seat.frame, seatY: seat.seatY, ...(seat.saddle ? { saddle: seat.saddle } : {}) }; c.t = [...seat.frame.t]; [c.x, , c.z] = seat.frame.t; }
+      else if (s.frame) for (let i = 0; i < 3; i++) c.t[i] = far ? s.frame.t[i]! : c.t[i]! + (s.frame.t[i]! - c.t[i]!) * k;
+      r.fresh = false;
+      const m = r.emote; if (m && !emoteOf(m.id)!.loop) m.t += dt;
+      r.feel ??= (x, y, z) => groundAt(this.host.world(), this.host.player().extra, x, y, z);
+      r.avatar.ground = Math.hypot(c.x - me.x, c.z - me.z) < 90 ? r.feel : null; // (farther off the land may not be made here)
+      try { r.avatar.update({ ...s, emote: m ?? undefined, x: c.x, y: c.y, z: c.z, yaw: c.yaw, frame: s.frame ? { m: s.frame.m, t: [c.t[0]!, c.t[1]!, c.t[2]!] } : undefined }, dt); r.v++; } catch { /* a pose this version can't draw */ }
+    }
+  }
+  // ── the parts ──
+  private parts(): NetPart[] { return this.host.game()?.net?.parts() ?? []; }
+  /** tell the others what has changed in the parts */
+  private shareParts() {
+    if (!this.friends) return;
+    const w = this.host.place(), now = performance.now();
+    for (const [k, t] of this.again) if (now > t) { this.again.delete(k); this.partSig.delete(k); }
+    for (const p of this.parts()) {
+      const m = p.tell?.(this.seat); if (!m) continue;
+      let put: Record<string, unknown> | null = null;
+      for (const [k, v] of Object.entries(m)) {
+        const x = trim(v), text = JSON.stringify(x), key = `${p.id}.${k}`;
+        if (this.partSig.get(key) !== text) { this.partSig.set(key, text); (put ??= {})[k] = x; }
+      }
+      if (put) this.sure({ t: "st", s: this.seat, w, id: p.id, m: put });
+    }
+  }
+  /** what is here now is what everyone knows (but for what is only mine to tell) */
+  private knowParts() {
+    this.partSig.clear(); this.again.clear();
+    for (const p of this.parts()) if (!p.own) for (const [k, v] of Object.entries(p.tell?.(this.seat) ?? {})) this.partSig.set(`${p.id}.${k}`, JSON.stringify(trim(v)));
+  }
+  private heardPart(m: any, from: number) {
+    const p = this.parts().find((o) => o.id === m.id); if (!p || !m.m || typeof m.m !== "object") return;
+    try {
+      if (m.t === "ev") return void p.told?.(m.m, from, this.seat);
+      this.shareParts(); // (what I changed myself goes first)
+      p.hear?.(m.m, from, this.seat); if (p.own) return;
+      const now = p.tell?.(this.seat) ?? {};
+      for (const k of Object.keys(m.m)) {
+        if (!(k in now)) continue;
+        const key = `${p.id}.${k}`; this.partSig.set(key, JSON.stringify(trim(now[k])));
+        if (this.role === "host") this.again.set(key, performance.now() + 1000); // (two may have changed it at once: then everyone goes by the host's)
+      }
+    } catch { /* nothing this version of it can take in */ }
+  }
+  private gone(seat: number) { for (const p of this.parts()) p.left?.(seat, this.role === "host"); }
   /** send what changed in the boxes and the boats' cargo since last time */
   private shareStores() {
     const g = this.host.game(); if (!g?.net) return;
@@ -231,7 +287,7 @@ export class Online {
       const e = this.tagBox.children[i] as HTMLElement;
       const p = at(this.headOf(r.seat)!);
       if (!p) { e.style.display = "none"; return; }
-      const text = this.nameOf(r);
+      const far = Math.hypot(r.cur.x - this.host.player().x, r.cur.z - this.host.player().z), text = `${this.nameOf(r)}${far > 60 ? ` · ${far < 1000 ? `${Math.round(far / 10) * 10} m` : `${(far / 1000).toFixed(1)} km`}` : ""}`;
       if (e.textContent !== text) e.textContent = text;
       e.style.cssText = `display:block;transform:translate(${p[0].toFixed(0)}px,${p[1].toFixed(0)}px) translate(-50%,-100%);--c:${SEATS[r.seat]!.main}`;
     });
@@ -242,6 +298,8 @@ export class Online {
     if (this.role === "host") { for (const [s, l] of this.links) if (s !== except && l.backlog() < 200_000) l.send(msg); }
     else if (this.hostLink && this.hostLink.backlog() < 200_000) this.hostLink.send(msg);
   }
+  /** a message that must get there, however slow the line is */
+  private sure(msg: unknown, except = -1) { if (this.role === "host") { for (const [s, l] of this.links) if (s !== except) l.send(msg); } else this.hostLink?.send(msg); }
   /** a message from another player (the host relays what a friend says to the other friends) */
   private heard(m: any, from: number) {
     const g = this.host.game();
@@ -254,7 +312,8 @@ export class Online {
       if (!em) r.emote = null;
       else if (!was || was.id !== em.id || t < was.t - 0.5) { r.emote = { id: em.id, t }; if (r.place === this.host.place()) this.host.emoted(s, em.id); }
       else if (Math.abs(was.t - t) > 0.4) was.t = t;
- r.boat = m.b && typeof m.b.id === "string" ? m.b as NetBoat : null;
+      r.boat = m.b && typeof m.b.id === "string" ? m.b as NetBoat : null;
+      r.on = m.v && typeof m.v.id === "string" ? { id: m.v.id, n: num(m.v.n) } : null; r.safe = !!m.q;
       if (this.role === "host") this.toAll({ ...m, s }, from);
     } else if (m.t === "say") {
       const s = this.role === "host" ? from : num(m.s, -1), r = this.remotes.get(s), text = cleanChat(m.x), now = performance.now();
@@ -272,6 +331,15 @@ export class Online {
       if (!r.stand || r.standIn !== this.host.world()) { r.stand = new Player(this.host.world(), at); r.standIn = this.host.world(); }
       Object.assign(r.stand, { x: at.x, y: at.y, z: at.z, yaw: at.yaw, vy: 0 });
       g.net.tap(r.stand, m.d.map((v: unknown) => num(v)), String(m.k), typeof m.seed === "string" ? m.seed : null, typeof m.yard === "string" ? m.yard : null);
+    } else if (m.t === "st" || m.t === "ev") {
+      const s = this.role === "host" ? from : num(m.s);
+      if (this.role === "host" && (m.t === "st" || m.m?.to !== 0)) { if (m.l) this.toAll({ ...m, s }, from); else this.sure({ ...m, s }, from); }
+      if (String(m.w) === this.host.place() && this.remotes.has(s)) this.heardPart(m, s);
+    } else if (m.t === "here" && this.role === "host") { // (a friend has arrived: everything is told afresh, by everyone)
+      this.partSig.clear(); this.sure({ t: "again" }, from);
+    } else if (m.t === "again" && this.role === "guest") {
+      const own = new Set(this.parts().filter((p) => p.own).map((p) => p.id));
+      for (const k of [...this.partSig.keys()]) { const i = k.lastIndexOf("."); if (own.has(k.slice(0, i)) || k.slice(i + 1) === `r${this.seat}`) this.partSig.delete(k); }
     } else if (m.t === "ed" || m.t === "bx" || m.t === "hold" || m.t === "ck") {
       const s = this.role === "host" ? from : num(m.s);
       if (this.role === "host") this.toAll({ ...m, s }, from);
@@ -304,7 +372,7 @@ export class Online {
         if (!r) { const n = new Remote(s, String(p.name ?? "").slice(0, 24), p.look); this.remotes.set(s, n); if (this.met) this.host.news(`${this.nameOf(n)} joined`); }
         else if (JSON.stringify(r.look) !== JSON.stringify(p.look)) { r.look = p.look; r.name = String(p.name ?? ""); r.avatar = new Character(r.look); }
       }
-      for (const [s, r] of [...this.remotes]) if (!seen.has(s)) { this.host.news(`${this.nameOf(r)} left`); this.remotes.delete(s); }
+      for (const [s, r] of [...this.remotes]) if (!seen.has(s)) { this.host.news(`${this.nameOf(r)} left`); this.remotes.delete(s); this.gone(s); }
       this.met = true;
       this.draw();
     } else if (m.t === "clk" && this.role === "guest") {
@@ -334,6 +402,10 @@ export class Online {
   private hook() {
     const g = this.host.game();
     if (!g?.net) return;
+    for (const p of g.net.parts()) p.post = (m, loose) => {
+      if (!this.friends || this.arriving) return;
+      const msg = { t: "ev", s: this.seat, w: this.host.place(), id: p.id, m: trim(m), l: loose ? 1 : undefined }; if (loose) this.toAll(msg); else this.sure(msg);
+    };
     g.net.cooked = (out, at, x, z) => { if (this.active && !this.arriving) this.toAll({ t: "ck", s: this.seat, w: this.host.place(), out, at, x, z }); };
     g.net.told = (tool, eye, dir, seed, yard, at) => {
       if (!this.active || this.arriving) return;
@@ -347,12 +419,12 @@ export class Online {
     this.hook();
     const g = this.host.game();
     g?.net?.seat(this.role === "guest" ? this.seat : 0);
-    this.knowStores();
+    this.knowStores(); this.knowParts();
     if (this.role === "guest") {
       // (the household's purse as the host last told it: the new game read an older one from the save)
       if (this.lastHH && g?.net) g.net.setPurse(this.lastHH.coins, { ...this.lastHH.bag });
       this.base = g?.net?.purse() ?? null;
-      if (this.arriving) { this.arriving = false; this.say(this.arriveSay); }
+      if (this.arriving) { this.arriving = false; this.say(this.arriveSay); this.hostLink?.send({ t: "here" }); }
     }
     if (this.role === "host" && this.links.size) this.moveFriends([...this.links.keys()]);
   }
@@ -365,9 +437,14 @@ export class Online {
     const keys = saves.visitKeys(), isle = g.net.isle(), afloat = !!g.net.myBoat();
     for (const s of seats) {
       const l = this.links.get(s); if (!l) continue;
-      const a = me.yaw + Math.PI / 2 + s * 0.6;
-      l.send({ t: "move", seat: s, keys, isle, landing: afloat, at: { x: me.x - Math.sin(a) * 1.5, y: me.y + 0.3, z: me.z - Math.cos(a) * 1.5, yaw: me.yaw } });
+      l.send({ t: "move", seat: s, keys, isle, landing: afloat, at: this.beside(me, s) });
     }
+  }
+  /** a free place beside me, for a friend to stand in */
+  private beside(me: Player, seat: number): Spot {
+    const at = (a: number, d: number) => ({ x: me.x - Math.sin(a) * d, y: me.y + 0.3, z: me.z - Math.cos(a) * d, yaw: me.yaw }), a0 = me.yaw + Math.PI / 2 + seat * 0.6;
+    for (const d of [1.5, 2.2, 3]) for (let i = 0; i < 8; i++) { const p = at(a0 + i * 0.8, d), t = new Player(this.host.world(), p); t.extra = me.extra; if (!t.stuck()) return p; }
+    return at(a0, 1.5);
   }
 
   // ── the host ──
@@ -388,11 +465,10 @@ export class Online {
         this.links.set(seat, link);
         let look: Look = m.look; if (!look || typeof look !== "object") look = randomLook(Math.random);
         this.remotes.set(seat, new Remote(seat, String(m.name ?? "").slice(0, 24), look));
-        const g = this.host.game(), me = this.host.player();
+        const g = this.host.game();
         g?.net?.save();
         // the friend comes ashore beside me (a little to my side), into a copy of my world
-        const a = me.yaw + Math.PI / 2 + seat * 0.6;
-        link.send({ t: "welcome", v: VERSION, seat, keys: saves.visitKeys(), isle: g?.net?.isle() ?? "home", at: { x: me.x - Math.sin(a) * 1.5, y: me.y + 0.3, z: me.z - Math.cos(a) * 1.5, yaw: me.yaw } });
+        link.send({ t: "welcome", v: VERSION, seat, keys: saves.visitKeys(), isle: g?.net?.isle() ?? "home", at: this.beside(this.host.player(), seat) });
         this.roster(); this.lastSent = ""; this.purseSent = ""; this.clockT = 0;
         this.say(`${this.remotes.get(seat)!.name || "A friend"} joined!`);
         this.host.news(`${this.nameOf(this.remotes.get(seat)!)} joined`);
@@ -401,7 +477,7 @@ export class Online {
     link.onClose = () => {
       if (seat < 0) return;
       const r = this.remotes.get(seat);
-      this.links.delete(seat); this.remotes.delete(seat);
+      this.links.delete(seat); this.remotes.delete(seat); this.gone(seat);
       this.say(`${r?.name || "A friend"} left.`); this.roster();
       if (r) this.host.news(`${this.nameOf(r)} left`);
       this.host.game()?.net?.boats([]);
@@ -413,7 +489,7 @@ export class Online {
     if (!w) return this.say("Type a word of at least 4 letters or numbers.");
     if (this.quitJoin) this.quitJoin();
     this.word = w; this.role = "host"; this.seat = 0; this.hook();
-    this.say("Opening your island…");
+    this.say(T("Opening your island…"));
     try {
       const meet = await Meeting.at(w, "host");
       if (this.word !== w || this.role !== "host" || this.meet) return meet.close();
@@ -426,7 +502,7 @@ export class Online {
         if (up === was || (!up && Date.now() - t0 < 8000)) return;
         was = up;
         if (this.links.size) return;
-        this.say(up ? `Ready! Your friends open Fair Shores, ☰ ▸ 🌐 Play online, and type "${w}". Keep the game open on this screen while they join.` : `${offline()} Still trying… (${meet.report()})`);
+        this.say(up ? `Ready! Your friends open ${setting.title}, ☰ ▸ 🌐 Play online, and type "${w}". Keep the game open on this screen while they join.` : `${offline()} Still trying… (${meet.report()})`);
       }, 400);
     } catch (e) { this.role = "off"; this.word = null; this.say(`Couldn't start: ${why(e)}.`); }
   }
@@ -517,12 +593,12 @@ export class Online {
       };
       timer = setInterval(() => {
         const now = Date.now();
-        if (relay) { if (now - since > 15000) fail(m.live.length ? "Your friend's device stopped answering. Ask them to keep Fair Shores open on their screen, then press Join again." : "Your networks block direct connections, and the relay can't be reached from here. Try mobile data instead of Wi-Fi, or the other way round."); return; }
+        if (relay) { if (now - since > 15000) fail(m.live.length ? `Your friend's device stopped answering. Ask them to keep ${setting.title} open on their screen, then press Join again.` : "Your networks block direct connections, and the relay can't be reached from here. Try mobile data instead of Wi-Fi, or the other way round."); return; }
         if (busy) { if (now - since > 10000) around(); return; }
         void m.send("host", { k: "knock", f: me }, m.live); // (until the host answers)
         if (now - t0 > 180_000) return fail("Nobody answered. Check the word with your friend, then press Join again.");
         if (now - t0 > 8000) this.say(m.live.length
-          ? `Nobody is answering to "${w}" yet. Check the word, and that your friend pressed Share and has Fair Shores open on their screen. Still trying…`
+          ? `Nobody is answering to "${w}" yet. Check the word, and that your friend pressed Share and has ${setting.title} open on their screen. Still trying…`
           : `${offline()} Still trying… (${m.report()})`);
       }, 1000);
     } catch (e) { quit(); this.say(`Couldn't join: ${why(e)}.`); }
@@ -538,7 +614,7 @@ export class Online {
       const was = this.role === "guest";
       this.hostLink = null; this.meet?.close(); this.meet = null;
       if (!was) return this.say("The connection closed. Try again.");
-      this.say("Your friend's game has ended. Back to your own island…");
+      this.say(T("Your friend's game has ended. Back to your own island…"));
       this.show(true);
       setTimeout(() => this.leave(), 2500);
     };
@@ -547,16 +623,17 @@ export class Online {
   }
   private welcome(m: any, said = "You're on your friend's island. Have fun!") {
     const g = this.host.game();
-    const next = isleScene?.(String(m.isle)) ?? null;
+    let next = isleScene?.(String(m.isle)) || null;
     let at = m.at && typeof m.at.x === "number" ? m.at : null;
-    if (next && m.landing) { const sp = next.spawn; at = { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw }; said = "Your host is sailing in: you came ahead on the ferry. Meet them ashore!"; }
-    if (!next || !at || !m.keys || typeof m.keys !== "object") { this.say("This page can't visit that island."); return; }
+    if (next && next !== true && m.landing) { const sp = next.spawn; at = { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw }; said = "Your host is sailing in: you came ahead on the ferry. Meet them ashore!"; }
+    if (!next || !at || !m.keys || typeof m.keys !== "object") { this.say(T("This page can't visit that island.")); return; }
     if (this.role === "guest") this.flushPurse(); // (what changed here goes to the host before the world is swapped)
     else g?.net?.save(); // (my own game, as it is now, is put by: nothing more of it is written)
     g?.net?.stopSaving();
-    this.arriveSay = said;
+    this.arriveSay = T(said);
     if (!saves.beginVisit(m.keys)) { this.say("This browser has no room for your friend's world."); return; }
     freshWorld?.();
+    next = isleScene!(String(m.isle), at) || null; if (!next || next === true) { location.reload(); return; }
     this.role = "guest"; this.seat = num(m.seat, 1); this.arriving = true; this.base = null;
     this.show(false);
     this.host.travel(next, at);
@@ -578,7 +655,7 @@ export class Online {
     this.callers.clear();
     for (const l of this.links.values()) { l.onClose = () => {}; l.send({ t: "bye" }); setTimeout(() => l.close(), 300); }
     setTimeout(() => meet?.close(), 800); // (goodbyes go through it)
-    this.links.clear(); this.remotes.clear(); this.role = "off";
+    const were = [...this.remotes.keys()]; this.links.clear(); this.remotes.clear(); for (const s of were) this.gone(s); this.role = "off";
     this.host.game()?.net?.boats([]);
     this.say("Stopped. Your friends went home.");
   }
@@ -598,13 +675,13 @@ export class Online {
       P.appendChild(d);
     };
     if (this.role === "off" && !this.hostLink) {
-      p("Play with friends on other phones, tablets and computers, on any Wi-Fi or mobile data. One of you hosts: friends join your island, and share your purse, bag, boats and home.");
+      p(T("Play with friends on other phones, tablets and computers, on any Wi-Fi or mobile data. One of you hosts: friends join your island, and share your purse, bag, boats and home."));
       const word = el("input"); word.type = "text"; word.maxLength = 24; word.autocapitalize = "off"; word.autocomplete = "off"; word.spellcheck = false;
-      const pick = () => WORDS[Math.floor(Math.random() * WORDS.length)]!;
+      const pick = () => (setting.quickWords ?? WORDS)[Math.floor(Math.random() * (setting.quickWords ?? WORDS).length)]!;
       word.value = this.typed.host ||= `${pick()}${pick()}${10 + Math.floor(Math.random() * 90)}`;
       word.addEventListener("input", () => { this.typed.host = word.value; });
       word.setAttribute("aria-label", "Quick word");
-      const h = el("div", "box"); h.append(el("b", "", "Host my island"), el("small", "", "Make up a quick word and tell it to your friends."), word, btn("Share this word", () => void this.share(word.value), "go"));
+      const h = el("div", "box"); h.append(el("b", "", T("Host my island")), el("small", "", "Make up a quick word and tell it to your friends."), word, btn("Share this word", () => void this.share(word.value), "go"));
       const jw = el("input"); jw.type = "text"; jw.maxLength = 24; jw.autocapitalize = "off"; jw.autocomplete = "off"; jw.spellcheck = false; jw.placeholder = "Your friend's word"; jw.setAttribute("aria-label", "Your friend's word");
       jw.value = this.typed.join; jw.addEventListener("input", () => { this.typed.join = jw.value; });
       const j = el("div", "box"); j.append(el("b", "", "Join a friend"), el("small", "", "Your own game is kept safe and comes back when you leave."), jw, this.quitJoin ? btn("Stop trying", () => { this.quitJoin?.(); this.say(""); }) : btn("Join", () => void this.joinWord(jw.value), "go"));
@@ -612,7 +689,7 @@ export class Online {
     } else {
       const you = this.myName() || "You";
       row(this.seat, this.role === "host" ? `${you} (host)` : you, "this device");
-      for (const r of this.remotes.values()) row(r.seat, `${r.name || `${SEATS[r.seat]!.name} player`}${r.seat === 0 ? " (host)" : ""}`, r.st && r.place !== this.host.place() ? "on another island" : "here");
+      for (const r of this.remotes.values()) row(r.seat, `${r.name || `${SEATS[r.seat]!.name} player`}${r.seat === 0 ? " (host)" : ""}`, r.st && r.place !== this.host.place() ? T("on another island") : "here");
       if (this.role === "host") { if (this.word) p(`Quick word: ${this.word} · ${MAX_ONLINE - 1 - this.links.size} more can join`, "word"); P.appendChild(btn("Stop playing online", () => this.stop())); }
       else P.appendChild(btn("Leave and go home", () => this.leave()));
     }
