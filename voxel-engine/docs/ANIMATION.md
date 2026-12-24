@@ -12,6 +12,9 @@ skinning. Fair Shores is procedural throughout. The Realm lays an animator's cli
   `groundAt` finds what a foot would stand on (ground, stair, deck as it is drawn).
 - `farm/feet.ts` places the feet. A foot that is down stays put on the ground. Moving, the two take turns by the stride's
   clock; stopped or turned on the spot, a foot left behind steps back under the body.
+  Turning about fast, a planted foot turns no further than an ankle does, and one the new stride has no use for (too far
+  off, or on the other leg's side) takes a quick step to where it should be. A step in the air always goes on from where
+  the foot is, so a new direction never makes a leg jump. `mover.ts` caps how fast the body turns, so the feet keep up.
 - `farm/character.ts` hangs the body over the feet: hips ride the legs' reach, a base height glides between the two
   feet on stairs, springs take a landing, and the body leans into speeding up, stopping and turning. The foot turns at the
   ankle and bends at the toes by bending the shin's mesh (`bendFoot`), so no model had to be cut. Limbs ease in and out
