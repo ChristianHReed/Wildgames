@@ -178,8 +178,10 @@ export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: num
   passenger?: boolean };
 /** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (null: it struck nothing);
  * and `cut`: a blow by someone at (x, z) facing `yaw`. What the blow and the shot are worth, and what they did: game/arms.ts */
+export type Noticed = { icon: string; name: string; heed: number; gone: boolean };
 export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null;
   /** what there is to fight within `far` (m, to its side) of someone at (x, z), nearest first (game/fight.ts) */ foes?(x: number, z: number, far: number): Foe[];
+  /** crouched, you are near this: how much it has noticed (0..1; it runs at 1), or it has run from you */ noticed?(): Noticed | null;
   /** what just bit at someone at (x, z) was turned aside: it reels for so long (s) */ reel?(x: number, z: number, secs: number): void };
 /** what to do next, where (null: nowhere to point at), and the seconds left for it */
 export type Guide = { icon: string; text: string; to: { x: number; z: number } | null; left?: number };

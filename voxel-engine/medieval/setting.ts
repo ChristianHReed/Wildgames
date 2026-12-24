@@ -36,13 +36,14 @@ export const TITLE = "The Realm";
 useSetting({
   title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true,
   barn: { wall: M.daub, foot: M.stone, footB: M.stoneB, beam: M.oak, roof: [M.thatchA, M.thatchB, M.thatchC], ridge: M.thatchD, door: M.plank, doorB: M.plankB, trim: M.oakB, frame: true },
-  map: true, pack: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
+  map: true, pack: true, sneak: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",
   tourSkips: ["Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Swim",
     "Take a job", "Buy and carry goods", "Shape the land", "Move your island about", "Call a boat", "Take the ferry"],
   tourTexts: {
+    "Try your bow": "Take the <b>🏹 bow</b> from the <b>tool slot</b>. <b>Hold</b> to draw, <b>drag to aim</b>, and let go when the ring is small. Deer, boar and goats live outside town, and bolt if you run. Press <b>Crouch</b> to creep up on them: keep still while one is listening, and come from behind. Walk to your arrows to pick them up.",
     "Save up for a boat": "Lakeside's <b>⚓ harbourmaster</b> keeps a booth at the foot of the dock, and sells a <b>fishing sailboat</b> and, later, a <b>lugger</b>. For a ship with a hold, go to <b>Saltmouth</b>, the port where the river meets the sea: its shipwright builds the <b>trading cog</b> and the <b>merchant vessel</b>. You can keep one fishing boat and one trading ship.",
     "Go sailing": "Your boat waits at the harbour where you bought her. Step aboard with <b>Sail</b>, tap <b>▲ Set sail</b> on the lever, then trim: stick <b>up hauls the sheet in</b>, <b>down eases it out</b>, sideways steers. On the wind dial, keep your sail over its <b>green shadow</b>. The river runs from the lake past Millford to the sea, deep enough for any of them.",
     "Shoot a net": "Once you're a <b>Lake hand</b>, a <b>fishing net</b> is yours to buy at the market. At the helm of a fishing sailboat or a lugger, tap <b>🥅 Shoot the net</b> and sail through the fish: it fills behind you. Tap <b>Haul net</b> and answer the circles to bring it in.",

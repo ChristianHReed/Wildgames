@@ -275,9 +275,9 @@ audio.onStart(() => {
 
 /** footsteps, made in code: what is underfoot changes them (grass, sand, the deck's boards, stone, snow, water) */
 export type Ground = "grass" | "sand" | "wood" | "stone" | "snow" | "water";
-export function step(g: Ground, run: boolean) {
+export function step(g: Ground, run: boolean, soft = 1) {
   if (!audio.running) return;
-  const a = audio, t = a.ctx!.currentTime, v = run ? 1.15 : 0.85, pan = rnd(-0.08, 0.08);
+  const a = audio, t = a.ctx!.currentTime, v = (run ? 1.15 : 0.85) * soft, pan = rnd(-0.08, 0.08);
   const rec = (name: string, n: number, vol: number, rate: number) => {
     const buf = a.ready(`${name}-${1 + Math.floor(Math.random() * n)}.mp3`);
     if (buf) a.playBuf(buf, { vol: vol * v, rate: rate * rnd(0.92, 1.08), pan });
