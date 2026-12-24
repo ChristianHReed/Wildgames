@@ -1133,7 +1133,7 @@ class CozyGame implements Game {
     const l = Math.hypot(best.at.x - e[0]!, best.at.z - e[2]!) || 1, sx = -(best.at.z - e[2]!) / l, sz = (best.at.x - e[0]!) / l;
     for (const y of [0.7, 0.9, 0.5, 1.2]) for (const s of [0, -0.15, 0.15, -0.3, 0.3]) {
       const d = [best.at.x + sx * s - e[0]!, best.at.y + y - e[1]!, best.at.z + sz * s - e[2]!], n = Math.hypot(d[0]!, d[1]!, d[2]!), v = d.map((k) => k / n), hit = w.raycast(e, v, 3.2);
-      if (hit && w.isAt(best, hit.cell)) return v;
+      if (hit && w.isAt(best, hit.cell, 1.75)) return v;
     }
     return null;
   }
@@ -1720,6 +1720,8 @@ class CozyGame implements Game {
   }
 
   /** the camera stops short of your house's walls (drawn by the game, so not in the world it looks through) */
+  /** a patch you have dug: no wild grass in it */
+  bare(x: number, z: number) { return this.garden.plants.some((p) => Math.abs(p.x - x) < 0.36 && Math.abs(p.z - z) < 0.36); }
   snug() { const p = this.h.player; return !!this.property?.estate?.storeAt(p.x, p.z); }
   rayHit(o: readonly number[], d: readonly number[], len: number) { return this.property?.rayHit(o, d, len) ?? null; }
 

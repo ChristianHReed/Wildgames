@@ -99,6 +99,8 @@ export type Shell = {
     lo: number[];
     hi: number[];
     vol?: Stuff[];
+    /** the same surface in far fewer triangles, for a renderer to draw it from a distance */
+    coarse?: Float32Array;
     hidden?: boolean;
     sol?: Sol;
 };

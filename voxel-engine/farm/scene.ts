@@ -30,6 +30,8 @@ export type Scene = {
   readonly window?: { x0: number; z0: number; x1: number; z1: number };
   /** the grid's bottom and top in metres (whole cells of every grid size; y = 0 lies on a grid line) */
   ymin: number; ymax: number;
+  /** wild grass and flowers grow over the ground (farm/grass.ts): how thick (0..1), how tall (m) and how many flowers (0..1) at a place, and the ground's height there without its steps, or null */
+  grass?(x: number, z: number): { thick: number; tall: number; bloom: number; y: number } | null;
   /** the water line: still water stands up to here */
   waterY: number;
   heightAt(x: number, z: number): number;
@@ -188,6 +190,8 @@ export type Game = {
   /** how far along a ray (origin o, unit d, up to len) it first meets one of the game's own solid things (the walls
    * of a house it draws), or null: the camera behind the player stops short of them as it does of the world's */
   rayHit?(o: readonly number[], d: readonly number[], len: number): number | null;
+  /** something of the game's lies on the ground here (a dug patch, a campfire): no wild grass grows through it */
+  bare?(x: number, z: number): boolean;
   /** in a room so small that the character would fill the picture: they are left out of it sooner */
   snug?(): boolean;
   /** a controller button (pressed: down true; let go: down false) */

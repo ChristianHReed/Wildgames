@@ -12,6 +12,7 @@ import { Water } from "./water";
 import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Piece, type Shell } from "../shellcore";
 import { Field } from "./stalks";
 import { Timber } from "./timber";
+import { cutting, type Grass } from "./grass";
 import { coarseMesh, sheet, meanArea, stalkLines, SWAYS } from "./lod";
 import { leafTris, SWING_S, type Door, type DoorSpec, type Light, type Seat } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
@@ -918,6 +919,22 @@ export class World {
   solid(x: number, y: number, z: number) { const [I, J, K] = this.cell(x, y, z), o = this.occAt(I, J, K); return o === 1 || o === 3; }
   /** are there leaves to push through here: a tree's or a bush's, or the crown of one that lies felled? */
   leafy(x: number, y: number, z: number) { const [I, J, K] = this.cell(x, y, z); return this.occAt(I, J, K) === 5 || this.timber.leafy(x, y, z); }
+  /** is the ground at a place loaded, and are the cells of what stands there made (so that `solid` costs nothing)? */
+  chunkThere(x: number, z: number) { const [I, , K] = this.cell(x, 0, z); return !!this.chunkAt(I, K); }
+  cellsKnown(x: number, z: number) { const [I, , K] = this.cell(x, 0, z), ch = this.chunkAt(I, K); return !!ch && !ch.pending; }
+  /** the wild grass (farm/grass.ts), when the scene has it: cut and dug along with the crops */
+  grass: Grass | null = null;
+  private flowersCut = 0;
+  /** cut the grass where `inside`; what comes off topples over, and is gathered: three plants make one bunch of flowers in the bag */
+  private cutGrass(b: number[], inside: (x: number, y: number, z: number) => boolean) {
+    const off = this.grass?.cut(b, inside) ?? [];
+    for (const c of off) {
+      const f = cutting(c);
+      this.flying.topple(f.t, f.bottom, f.top);
+      const o = this.flying.bits[this.flying.bits.length - 1]; if (o) { o.src = "Flowers"; o.amt = c.flower >= 0 && this.flowersCut++ % 3 === 0 ? 1 : 0; }
+    }
+    return off.length > 0;
+  }
   /** a region in metres [x0,y0,z0,x1,y1,z1] */
   toMetres(r: Region) { return r.map((v, i) => W0[i % 3]! + v * this.u); }
   private toCells(b: number[]): Region {
@@ -976,6 +993,7 @@ export class World {
   }
 
   breakRegion(r: Region) {
+    this.grass?.clear(this.toMetres(r));
     this.edits.push({ op: "break", box: this.toMetres(r) });
     this.apply(r, 0); this.refreshAO(r);
     this.breakThings(this.toMetres(r), true);
@@ -988,6 +1006,7 @@ export class World {
    * (they topple over), trees and the rest lose what is inside (and whatever that held up falls).
    */
   cut(box: number[], only?: Cuts) {
+    if (only !== "tree") this.grass?.clear(box);
     if (!this.breakThings(box, true, only)) return false;
     this.edits.push({ op: "cut", box: box.slice(), cuts: only });
     return true;
@@ -1136,7 +1155,8 @@ export class World {
       const r = Math.hypot(px, py, pz);
       return r >= 0.3 && r <= R1 && px * dx + py * dy + pz * dz >= r * cosA && y > heightAt(x, z) + 0.05;
     };
-    if (!this.breakThings(b, fly, undefined, inSheet)) return false;
+    const mown = fly && this.cutGrass(b, inSheet);
+    if (!this.breakThings(b, fly, undefined, inSheet)) return mown;
     if (fly) this.edits.push({ op: "cut", box: b, slab: sl.slice() });
     return true;
   }
@@ -1193,7 +1213,8 @@ export class World {
       const g = heightAt(wx, wz) + 0.07;
       return wy >= g && wy < g + TALL;
     };
-    if (!this.breakThings(b, fly, "crop", inArc)) return false;
+    const mown = fly && this.cutGrass(b, inArc);
+    if (!this.breakThings(b, fly, "crop", inArc)) return mown;
     if (fly) this.edits.push({ op: "cut", box: b, cuts: "crop", arc: [x, z, yaw], reach: R1 });
     return true;
   }
@@ -1202,6 +1223,7 @@ export class World {
    * see it: one thing a call (call it now and then). What was cleared for good (`cut`: a patch dug in it) stays clear.
    */
   regrow(now: number, after: number, away: number, people: readonly { x: number; z: number }[]) {
+    this.grass?.regrow(now, after, away, people);
     for (const t of this.things) {
       if (t.mown === undefined || t.gone) continue;
       if (Number.isNaN(t.mown)) t.mown = now; // (the clock is the caller's: mown since it last asked)
@@ -1230,15 +1252,16 @@ export class World {
   /** the smooth thing a hit cell belongs to (nearest by its stuff), if any */
   thingAt(cell: [number, number, number]) {
     for (const t of this.things) if (this.isAt(t, cell)) return t;
+    for (const t of this.things) if (this.isAt(t, cell, 1.75)) return t; // (a cell that a round trunk only just touches)
     return null;
   }
 
-  /** is this thing the one (or one of those) in a cell? */
-  isAt(t: Thing, cell: [number, number, number]) {
+  /** is this thing the one (or one of those) in a cell? `near`: how far from the cell's middle to look, in cells */
+  isAt(t: Thing, cell: [number, number, number], near = 1) {
     const u = this.u, x = W0[0] + (cell[0] + 0.5) * u, y = W0[1] + (cell[1] + 0.5) * u, z = W0[2] + (cell[2] + 0.5) * u;
     if (t.gone || x < t.lo[0]! - u || x > t.hi[0]! + u || y < t.lo[1]! - u || y > t.hi[1]! + u || z < t.lo[2]! - u || z > t.hi[2]! + u) return false;
     const l = toLocal(t.at, x, y, z);
-    return t.brk.stuffNear(l[0], l[1], l[2], u / (t.at.scale ?? 1)) === 1;
+    return t.brk.stuffNear(l[0], l[1], l[2], (u * near) / (t.at.scale ?? 1)) === 1;
   }
 
   /** a crop: the stalks the box crosses are cut there, and what is above each cut topples over on its own */

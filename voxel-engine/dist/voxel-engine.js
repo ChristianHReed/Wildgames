@@ -1150,7 +1150,7 @@ function solidOf(shell) {
   if (shell.vol) return shell.sol = builtOf(shell, shell.vol);
   const b = shell.base, sm = shell.smin, { lo, hi } = shell;
   const vol = (hi[0] - lo[0] + 2 * sm) * (hi[1] - lo[1] + 2 * sm) * (hi[2] - lo[2] + 2 * sm) / sm ** 3;
-  const sub = vol * 27 <= 25e5 ? 3 : vol * 8 <= 25e5 ? 2 : 1, g = sm / sub;
+  const most = shell.coarse ? 12e5 : 25e5, sub = vol * 27 <= most ? 3 : vol * 8 <= most ? 2 : 1, g = sm / sub;
   const ox = Math.floor(lo[0] / sm) * sm - sm, oy = Math.floor(lo[1] / sm) * sm - sm, oz = Math.floor(lo[2] / sm) * sm - sm;
   const nx = Math.ceil((hi[0] - ox) / g) + 3, ny = Math.ceil((hi[1] - oy) / g) + 3, nz = Math.ceil((hi[2] - oz) / g) + 3, total = nx * ny * nz;
   const skin = new Uint8Array(total), col = new Uint8Array(total), pal = [0, 0, 0], ix = /* @__PURE__ */ new Map();
@@ -1182,10 +1182,17 @@ function solidOf(shell) {
       mark(at2(0), at2(1), at2(2), t);
     }
   }
-  const air = new Uint8Array(total);
+  const air = new Uint8Array(total), row = nx * nz;
+  air.fill(1, 0, row);
+  air.fill(1, total - row);
+  for (let y = 1; y < ny - 1; y++) {
+    const o = y * row;
+    air.fill(1, o, o + nx);
+    air.fill(1, o + row - nx, o + row);
+    for (let z = 1; z < nz - 1; z++) air[o + z * nx] = air[o + z * nx + nx - 1] = 1;
+  }
   let st = new Int32Array(1 << 16), sp = 0;
-  const push = (x, y, z) => {
-    const q2 = (y * nz + z) * nx + x;
+  const push = (q2) => {
     if (skin[q2] || air[q2]) return;
     air[q2] = 1;
     if (sp === st.length) {
@@ -1195,51 +1202,72 @@ function solidOf(shell) {
     }
     st[sp++] = q2;
   };
-  for (let y = 0; y < ny; y++) for (let z = 0; z < nz; z++) {
-    push(0, y, z);
-    push(nx - 1, y, z);
+  for (let y = 1; y < ny - 1; y++) for (let z = 1; z < nz - 1; z++) {
+    const o = y * row + z * nx;
+    push(o + 1);
+    push(o + nx - 2);
   }
-  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
-    push(x, y, 0);
-    push(x, y, nz - 1);
+  for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
+    const o = y * row + x;
+    push(o + nx);
+    push(o + row - 2 * nx);
   }
-  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
-    push(x, 0, z);
-    push(x, ny - 1, z);
+  for (let z = 1; z < nz - 1; z++) for (let x = 1; x < nx - 1; x++) {
+    const o = z * nx + x;
+    push(o + row);
+    push(o + total - 2 * row);
   }
   while (sp) {
-    const q2 = st[--sp], x = q2 % nx, z = (q2 / nx | 0) % nz, y = q2 / (nx * nz) | 0;
-    if (x > 0) push(x - 1, y, z);
-    if (x < nx - 1) push(x + 1, y, z);
-    if (z > 0) push(x, y, z - 1);
-    if (z < nz - 1) push(x, y, z + 1);
-    if (y > 0) push(x, y - 1, z);
-    if (y < ny - 1) push(x, y + 1, z);
+    const q2 = st[--sp];
+    let l = q2, r = q2;
+    while (!skin[l - 1] && !air[l - 1]) air[--l] = 1;
+    while (!skin[r + 1] && !air[r + 1]) air[++r] = 1;
+    for (const d of [-nx, nx, -row, row]) for (let i = l + d, e = r + d, open2 = false; i <= e; i++) {
+      if (skin[i] || air[i]) {
+        open2 = false;
+        continue;
+      }
+      if (!open2) {
+        push(i);
+        open2 = true;
+      }
+    }
   }
   const solid = new Uint8Array(total), darker = /* @__PURE__ */ new Map();
-  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
-    const q2 = (j * nz + k) * nx + i;
-    if (air[q2]) continue;
-    solid[q2] = 1;
-    if (skin[q2]) continue;
-    let src = -1;
-    for (let y = j + 1; y < ny && src < 0; y++) if (skin[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
-    for (let y = j - 1; y >= 0 && src < 0; y--) if (skin[(y * nz + k) * nx + i]) src = (y * nz + k) * nx + i;
-    if (src < 0) continue;
-    const c = col[src];
+  const dim = (c) => {
     let d = darker.get(c);
     if (d === void 0) {
       d = colour(Math.round(pal[c * 3] * 0.78), Math.round(pal[c * 3 + 1] * 0.78), Math.round(pal[c * 3 + 2] * 0.78));
       darker.set(c, d);
     }
-    col[q2] = d;
+    return d;
+  };
+  const last = new Int16Array(row).fill(-1);
+  let bare = false;
+  for (let j = ny - 1; j >= 0; j--) for (let c = 0, q2 = j * row; c < row; c++, q2++) {
+    if (air[q2]) continue;
+    solid[q2] = 1;
+    if (skin[q2]) last[c] = col[q2];
+    else if (last[c] >= 0) col[q2] = dim(last[c]);
+    else bare = true;
+  }
+  if (bare) {
+    const over = new Uint8Array(row);
+    last.fill(-1);
+    for (let j = ny - 1; j >= 0; j--) for (let c = 0, q2 = j * row; c < row; c++, q2++) if (skin[q2]) over[c] = 1;
+    else if (solid[q2] && !over[c]) solid[q2] = 2;
+    for (let q2 = 0, c = 0; q2 < total; q2++, c = c + 1 === row ? 0 : c + 1) if (skin[q2]) last[c] = col[q2];
+    else if (solid[q2] === 2) {
+      solid[q2] = 1;
+      if (last[c] >= 0) col[q2] = dim(last[c]);
+    }
   }
   const cnx = Math.ceil(nx / sub), cny = Math.ceil(ny / sub), cnz = Math.ceil(nz / sub), cs = new Uint8Array(cnx * cny * cnz);
   let minj = cny;
-  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (solid[(j * nz + k) * nx + i]) {
-    const cj = Math.floor(j / sub);
-    cs[(cj * cnz + Math.floor(k / sub)) * cnx + Math.floor(i / sub)] = 1;
-    minj = Math.min(minj, cj);
+  for (let j = 0, q2 = 0; j < ny; j++) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++, q2++) if (solid[q2]) {
+    const cj = j / sub | 0;
+    cs[(cj * cnz + (k / sub | 0)) * cnx + (i / sub | 0)] = 1;
+    if (cj < minj) minj = cj;
   }
   const at = (i, j, k) => {
     if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return 0;
