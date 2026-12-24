@@ -33,6 +33,8 @@ export type PlaceCtx = ExtraCtx & {
   paid(n: number): void;
   /** fill the hunger bar by this much (or empty it) */
   feed(n: number): void;
+  /** drink this much (0..100), or at a well your fill, and the waterskin's (game/survival.ts; not in every land) */
+  drink?(n: number | "fill"): void;
   /** well rested for some hours */
   rest(hours: number): void;
   /** show rows, worked out afresh after each press; it closes when you walk off */

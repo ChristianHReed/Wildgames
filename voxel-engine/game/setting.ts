@@ -29,6 +29,8 @@ export type Setting = {
   pack: boolean;
   /** you can crouch, and creep up on what would hear you (game/game.ts `sneakStep`) */
   sneak: boolean;
+  /** thirst, sleep and health beside hunger, and you come round in the nearest town (game/survival.ts) */
+  survival: boolean;
   /** playing together on one screen; online (farm/online.ts), and words to make up a shared word of there */
   together: boolean; online: boolean; quickWords?: string[];
   /** the tour's steps left out, by title, and its emblem and welcome */
@@ -37,7 +39,7 @@ export type Setting = {
   tourTexts: Record<string, string>;
 };
 export const setting: Setting = {
-  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, pack: false, sneak: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods", "Cook over a campfire"], tourIcon: "🏝️",
+  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, pack: false, sneak: false, survival: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods", "Cook over a campfire", "Drink and rest"], tourIcon: "🏝️",
   tourText: "It shows you how to get about, fish from a boat, grow and grind food, and cook a feast.",
 };
 export const useSetting = (s: Partial<Setting>) => { Object.assign(setting, s); };

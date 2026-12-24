@@ -105,7 +105,7 @@ export function castle(h: H, teams: Teams) {
 
   // the great hall: a place at the table, the fire
   const hallAt = (lx: number, lz: number) => within(HALL_AT, lx, lz), [tx, tz] = hallAt(-1.75, 0.5), [fx, fz] = hallAt(HEARTH.x - 0.4, HEARTH.z);
-  list.push({ id: "table", near: spot(tx, LEVEL, tz, 3), acts: (x, m) => { const o = onceADay(x, m, "ate"); return o.ready ? [{ id: "table", icon: "🍗", label: "Eat at the lord's table", go: () => { o.done(); x.feed(45); x.say("🍗 Roast goose and white bread. Nobody asks who you are", 2.4); } }] : []; } });
+  list.push({ id: "table", near: spot(tx, LEVEL, tz, 3), acts: (x, m) => { const o = onceADay(x, m, "ate"); return o.ready ? [{ id: "table", icon: "🍗", label: "Eat at the lord's table", go: () => { o.done(); x.feed(45); x.drink?.(40); x.say("🍗 Roast goose and white bread. Nobody asks who you are", 2.4); } }] : []; } });
   list.push(daily("hearth", fx, LEVEL, fz, 1.7, "🔥", "Warm yourself", (x) => { x.rest(4); x.say("🔥 Warm right through. You could sit here till spring", 2.4); }));
 
   const ko = room("kitchen"), stationAt = (o: Built, q: { x: number; z: number }, kind: Spot["at"], yaw: number): Spot => { const [x, z] = within(o, q.x, q.z); return { at: kind, x, y: LEVEL + F, z, yaw: o.yaw + yaw }; };

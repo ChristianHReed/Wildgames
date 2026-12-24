@@ -15,13 +15,9 @@ type XZ = { x: number; z: number };
 export const daily = (id: string, x: number, y: number, z: number, r: number, icon: string, label: string, go: (c: PlaceCtx) => void): Place => ({ id, near: spot(x, y, z, r), acts: (c, m) => { const o = onceADay(c, m, "had"); return o.ready ? [{ id, icon, label, go: () => { o.done(); c.sound("rustle"); go(c); } }] : []; } });
 
 export function wellPlace(id: string, x: number, y: number, z: number): Place {
-  let drank = -99;
   return { id, near: spot(x, y, z, 2.2), acts: (c) => [
     ...(c.can() === "low" ? [{ id: `${id}-can`, icon: "🪣", label: "Fill the can", go: () => c.fillCan() }] : []),
-    { id: `${id}-drink`, icon: "💧", label: "Draw water", go: () => {
-      const n = c.clock().day * 24 + c.clock().hour;
-      c.sound("pour"); if (n - drank > 3) { drank = n; c.feed(4); c.say("💧 Cold and sweet. That takes the edge off", 1.8); } else c.say("💧 You splash your face. Lovely", 1.6);
-    } },
+    { id: `${id}-drink`, icon: "💧", label: "Drink", go: () => { c.sound("pour"); c.drink?.("fill"); c.say("💧 Cold and sweet. Your waterskin is full, too", 1.8); } },
   ] };
 }
 

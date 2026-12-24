@@ -190,6 +190,12 @@ const ALL: Step[] = [
     done: (_w, _m, seen) => seen.has("eat"),
   },
   {
+    icon: "💧", title: "Drink and rest",
+    touch: "Drink at a <b>well</b>, or from any <b>river or lake</b>: it fills your <b>waterskin</b> too, for the road. Sea water is no good. <b>Tap the bars</b> at the top left to drink from the skin, or to lie down when you're tired: a bed is best. Drink something now.",
+    glow: "#g-vit",
+    done: (_w, _m, seen) => seen.has("drink"),
+  },
+  {
     icon: "🧭", title: "Row to another island",
     touch: "Row out to <b>Gull Skerry</b> (east) or the <b>Carthage harbour town</b> (north): the <b>chart</b> in the boat shows where each island lies. Row into its waters and you make landfall there. The far islands need a bigger boat.",
     done: (_w, _m, seen) => seen.has("landfall"),

@@ -85,7 +85,7 @@ export const feastWork = (place: string): FeastWork[] => FESTS.flatMap((f) => (L
 type Do = { icon: string; label: string; go(c: PlaceCtx): void };
 const MID: Record<NonNullable<Fest["middle"]>, Do & { again: string }> = {
   maypole: { icon: "🎀", label: "Tie a ribbon", go: (c) => { c.rest(3); c.say("🎀 A ribbon for luck. The whole pole leans to look at you", 2.4); }, again: "🎀 Yours is the blue one, half way up" },
-  kettle: { icon: "🍲", label: "Taste the fish kettle", go: (c) => { c.feed(16); c.say("🍲 Pike, perch and something nobody will name. Good, though", 2.4); }, again: "🍲 “One ladle each!”" },
+  kettle: { icon: "🍲", label: "Taste the fish kettle", go: (c) => { c.feed(16); c.drink?.(10); c.say("🍲 Pike, perch and something nobody will name. Good, though", 2.4); }, again: "🍲 “One ladle each!”" },
   sheaf: { icon: "🌾", label: "Pull a handful for luck", go: (c) => { c.give("Wheat", 4); c.say("+4 🌾 From the last sheaf: plant it first, they say", 2.4); }, again: "🌾 Leave some for the others" },
   bonfire: { icon: "🔥", label: "Light a candle at the fire", go: (c) => { c.rest(4); c.say("🕯️ One more light, and you are warm right through", 2.4); }, again: "🔥 Your candle is still burning" },
 };
@@ -96,7 +96,7 @@ export function feasts(h: H): Extra[] {
   const on = (f: Fest, c: ExtraCtx) => !!festHere(f.isle, c.clock().day, c.clock().hour), list: Place[] = [], shown: Shown[] = [];
   for (const f of FESTS) {
     const s = FAIRS[f.isle]!, food = at(f.isle, "food"), stall = at(f.isle, "stall"), y = (p: { x: number; z: number }) => h(p.x, p.z), mid = MID[f.middle!];
-    const eat: Place = { id: `${f.id}-food`, near: spot(food.x, y(food), food.z, 2.4), acts: (c, m) => { const o = onceADay(c, m, "ate"); return on(f, c) && o.ready ? [{ id: "feast-food", icon: "🍗", label: "Help yourself", go: () => { o.done(); c.feed(30); c.say(PLATE[f.id]!, 2.4); } }] : []; } };
+    const eat: Place = { id: `${f.id}-food`, near: spot(food.x, y(food), food.z, 2.4), acts: (c, m) => { const o = onceADay(c, m, "ate"); return on(f, c) && o.ready ? [{ id: "feast-food", icon: "🍗", label: "Help yourself", go: () => { o.done(); c.feed(30); c.drink?.(30); c.say(PLATE[f.id]!, 2.4); } }] : []; } };
     const middle: Place = { id: `${f.id}-mid`, near: spot(s.x, y(s), s.z, 2.3), acts: (c, m) => (on(f, c) ? [{ id: "feast-mid", icon: mid.icon, label: mid.label, last: true, go: () => { const o = onceADay(c, m, "had"); if (!o.ready) { c.say(mid.again, 1.8); return; } o.done(); c.sound("rustle"); mid.go(c); } }] : []) };
     list.push(eat, middle);
     const tap = (id: string, p: { x: number; z: number }, up: number, r: number, what: (c: PlaceCtx) => PlaceAct | undefined) => shown.push(tapFor(`tap-${f.id}-${id}`, p.x, y(p) + up, p.z, r, what));

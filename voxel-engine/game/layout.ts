@@ -42,6 +42,8 @@ export type Layout = {
   wheat?: Rect[];
   /** the markets of other towns in the same land: each trades as `isle` does (game/demand.ts, trade.ts); you deal with the nearest */
   towns?: { isle: string; market: Market; /** its trader's warehouse */ depot?: Spot }[];
+  /** where you come round when your health runs out: at the inn of the nearest of these */
+  inns?: { town: string; x: number; z: number; yaw: number }[];
   /** the market stall on a quay (sell, buy boats, hire hands, buy land: game/economy.ts), where the ship you buy is
    * moored (bow along the quay), your home (a hut that grows: game/property.ts, its door to local +z), a second
    * garden plot for sale, and where the preserving bench goes */
