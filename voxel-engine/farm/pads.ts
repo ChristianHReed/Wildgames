@@ -73,7 +73,7 @@ export function readPads(): Pad[] {
 
 // ── menus ──
 /** the open menus, the one on top last */
-const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#s-tray.on", "#s-chat.on", "#cc"];
+const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#pm.on", "#s-tray.on", "#s-chat.on", "#cc"];
 export function menuOpen(): HTMLElement | null {
   let top: HTMLElement | null = null;
   for (const s of MENUS) { const e = document.querySelector<HTMLElement>(s); if (e && e.getBoundingClientRect().width > 0) top = e; }
@@ -118,8 +118,8 @@ function back(root: HTMLElement) {
 
 const nav = { t: 0, dir: null as null | "u" | "d" | "l" | "r", rep: false };
 let css = false;
-/** a controller in a menu: move, press, go back. Returns true when a menu is open (the game then ignores the controller) */
-export function menuPad(p: Pad, root: HTMLElement | null = menuOpen()): boolean {
+/** a controller in a menu: move, press, go back (`menuBtn`: the button that opens the ☰ list also shuts it). Returns true when a menu is open (the game then ignores the controller) */
+export function menuPad(p: Pad, root: HTMLElement | null = menuOpen(), menuBtn: number = BTN.MENU): boolean {
   if (!root) return false;
   if (!css) { css = true; const st = document.createElement("style"); st.textContent = "body.padmode :focus{outline:3px solid #f2c94c !important;outline-offset:2px}"; document.head.appendChild(st); }
   if (p.any) document.body.classList.add("padmode");
@@ -129,7 +129,7 @@ export function menuPad(p: Pad, root: HTMLElement | null = menuOpen()): boolean 
   else if (!dir) { nav.dir = null; nav.rep = false; }
   if (p.ry && root.scrollHeight > root.clientHeight) root.scrollTop += p.ry * 14;
   if (p.down(BTN.A)) press(root);
-  if (p.down(BTN.B) || p.down(BTN.MENU) && root.id === "g-sheet") back(root);
+  if (p.down(BTN.B) || menuBtn !== BTN.A && p.down(menuBtn) && root.id === "g-sheet") back(root);
   return true;
 }
 addEventListener("mousemove", () => document.body.classList.remove("padmode"));

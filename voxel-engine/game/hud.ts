@@ -574,6 +574,9 @@ export class Hud {
     this.noticedWas = k; const e = this.el["g-noticed"]!; e.className = `g-glass ${n ? "on" : ""} ${how}`;
     if (n) e.innerHTML = `${n.icon} ${W(how === "gone" ? `The ${n.name} is off!` : how === "wary" ? `The ${n.name} is listening: keep still` : `The ${n.name} hasn't noticed you`)}<i><u style="width:${n.gone ? 100 : (n.heed * 100).toFixed(0)}%"></u></i>`;
   }
+  /** a controller's guard and crouch buttons: the same as a thumb on theirs, when they are there */
+  pressGuard(down: boolean) { if (!this.el["g-guard"] || (down && !this.guardOn)) return; this.guarding = down; this.el["g-guard"].classList.toggle("held", down); }
+  get canCrouch() { return this.crouchOn; }
   /** the guard button is held down */
   guarding = false;
   private guardOn = false; private foeWas = "";

@@ -36,7 +36,7 @@ export const TITLE = "The Realm";
 useSetting({
   title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true,
   barn: { wall: M.daub, foot: M.stone, footB: M.stoneB, beam: M.oak, roof: [M.thatchA, M.thatchB, M.thatchC], ridge: M.thatchD, door: M.plank, doorB: M.plankB, trim: M.oakB, frame: true },
-  map: true, pack: true, sneak: true, survival: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
+  map: true, pack: true, sneak: true, padMap: true, survival: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",

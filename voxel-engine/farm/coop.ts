@@ -32,9 +32,10 @@ import { Player, type Input } from "./player";
 import { Character, type AvatarState } from "./character";
 import { randomLook, describe, type Look } from "./looks";
 import type { World } from "./world";
-import type { Scene, Game } from "./scene";
+import type { Scene, Game, PadAct } from "./scene";
 import type { ToolKind } from "./tools";
 import { readPads, menuPad, menuOpen, BTN, swapped, setSwapped, familyOf, type Pad } from "./pads";
+import { padMap, padUi, padUiOn, padPanelFrame, type PadDo } from "./padmap";
 import { touchSplit } from "./touch";
 import { Emoter, type EmoteId } from "./emotes";
 import { saveState } from "../game/saves";
@@ -57,7 +58,7 @@ export const bigScreen = () => {
   return room(innerWidth, innerHeight, 600, 740) || (room(screen.width, screen.height, 740, 1000) && room(innerWidth, innerHeight, 540, 700));
 };
 
-/** the d-pad's emotes (the rest are in the tray) */
+/** the d-pad's emotes for players 2 to 4 (the rest are in the tray); player 1's buttons are in farm/padmap.ts */
 const DPAD: readonly (readonly [number, EmoteId])[] = [[BTN.UP, "wave"], [BTN.RIGHT, "cheer"], [BTN.LEFT, "laugh"], [BTN.DOWN, "dance"]];
 
 const SAVE = `${setting.save}coop-1`;
@@ -91,7 +92,7 @@ type Host = {
   place(): string;
   /** player 1's controller: what a button asks for (use: the same as a tap in the middle of the view; way: the
    * door or the ship's ladder here, else the same as use) */
-  p1(b: "use" | "way" | "menu" | "cam" | "act" | "act2" | "toolNext" | "toolPrev" | "bag" | "emote", down: boolean, emote?: EmoteId): void;
+  p1(b: "use" | "way" | "menu" | "cam" | "emote" | PadAct, down: boolean, emote?: EmoteId): void;
 };
 
 export class Coop {
@@ -115,9 +116,10 @@ export class Coop {
       if (s && Array.isArray(s.seats) && bigScreen()) this.waiting = s.seats.filter((x: Saved) => x && x.look && x.seat >= 1 && x.seat < MAX_PLAYERS);
       if (s?.p1Pad) this.p1Pad = -1; // (the next controller pressed plays for player 1 again)
     } catch { /* none */ }
-    addEventListener("gamepadconnected", () => this.refresh());
+    addEventListener("gamepadconnected", (e) => { padUi(e.gamepad.id); this.refresh(); });
     addEventListener("gamepaddisconnected", (e) => {
-      if (this.p1Pad === e.gamepad.index) this.p1Pad = null;
+      if (this.p1Pad === e.gamepad.index) { this.p1Pad = null; this.letGo(); }
+      if (!navigator.getGamepads().some((g) => g?.connected)) padUi(null);
       for (const h of this.helpers) if (h.pad === e.gamepad.index) { h.pad = null; this.say(`${SEATS[h.seat]!.name}'s controller is off: press a button on it to carry on`); }
       this.refresh();
     });
@@ -133,8 +135,11 @@ export class Coop {
   frame(dt: number) {
     const add: Input & { yaw: number; pitch: number } = { fwd: 0, right: 0, jump: false, run: false, yaw: 0, pitch: 0 };
     const pads = readPads(), menu = menuOpen();
+    if (menu) this.letGo();
+    if (padPanelFrame(pads, dt)) return add; // (☰ ▸ Controller buttons is waiting for one)
     for (const p of pads) {
       const h = this.helpers.find((x) => x.pad === p.index) ?? null, mine = this.p1Pad === p.index;
+      if (!h && (mine || this.p1Pad === null || this.p1Pad < 0) && (p.b.some(Boolean) || (!padUiOn() && Math.hypot(p.lx, p.ly) + Math.hypot(p.rx, p.ry) > 0.5))) padUi(p.id); // (a stick that drifts doesn't count)
       if (!h && !mine) { // a controller nobody plays with yet
         if (menu && !(menu === this.panel && p.down(BTN.A))) { menuPad(p, menu); continue; } // (in Play together, Ⓐ joins)
         if (!p.b.some(Boolean)) continue;
@@ -145,7 +150,7 @@ export class Coop {
         if ([BTN.A, BTN.B, BTN.X, BTN.Y, BTN.MENU].some((k) => p.down(k)) && bigScreen() && this.helpers.length < MAX_PLAYERS - 1) this.join(p.index);
         continue;
       }
-      if (menu) { menuPad(p, menu); if (h) this.step(h, dt, { fwd: 0, right: 0, jump: false, run: false }); continue; }
+      if (menu) { menuPad(p, menu, mine ? padMap(p.id).menu! : undefined); if (h) this.step(h, dt, { fwd: 0, right: 0, jump: false, run: false }); continue; }
       if (mine) this.p1Input(p, dt, add);
       else if (h) this.helperInput(h, p, dt);
     }
@@ -162,19 +167,27 @@ export class Coop {
     if ((this.saveT -= dt) <= 0) { this.saveT = 4; this.save(); }
     return add;
   }
+  /** what player 1 holds down on a controller, let go when a menu opens or the controller goes */
+  private held = new Set<"act" | "act2" | "guard">();
+  private letGo() { for (const b of this.held) this.host.p1(b, false); this.held.clear(); }
   private p1Input(p: Pad, dt: number, add: Input & { yaw: number; pitch: number }) {
-    if (p.down(BTN.L3)) this.p1Run = !this.p1Run;
-    add.fwd = -p.ly; add.right = p.look ? p.lx : 0; add.jump = p.b[BTN.A]!; add.run = this.p1Run || p.b[BTN.LT]!;
+    const m = padMap(p.id), helm = document.body.classList.contains("h-helm");
+    // (at the helm her own buttons come first; the same button does something else on foot)
+    const hers = helm ? new Set([m.sailUp, m.sailDown, m.anchor, m.chart]) : null;
+    const down = (a: PadDo) => { const k = m[a]; return k !== null && p.down(k) && !hers?.has(k); }, is = (a: PadDo) => { const k = m[a]; return k !== null && !!p.b[k] && !hers?.has(k); };
+    if (down("run")) this.p1Run = !this.p1Run;
+    add.fwd = -p.ly; add.right = p.look ? p.lx : 0; add.jump = is("jump"); add.run = this.p1Run || is("runHold");
     add.yaw = -(p.look ? p.rx : p.lx) * 2.6 * dt; add.pitch = p.look ? -p.ry * 2.0 * dt : 0; // (one stick: it walks and turns)
     const H = this.host;
-    if (p.down(BTN.Y)) H.p1("way", true); if (p.down(BTN.RT)) H.p1("use", true);
-    if (p.down(BTN.X)) H.p1("act", true); if (p.up(BTN.X)) H.p1("act", false);
-    if (p.down(BTN.B)) H.p1("act2", true); if (p.up(BTN.B)) H.p1("act2", false);
-    if (p.down(BTN.LB)) H.p1("toolPrev", true); if (p.down(BTN.RB)) H.p1("toolNext", true);
-    if (p.down(BTN.MENU)) H.p1("menu", true);
-    if (p.down(BTN.VIEW)) H.p1("bag", true);
-    for (const [b, id] of DPAD) if (p.down(b)) H.p1("emote", true, id);
-    if (p.down(BTN.R3) && !this.split) H.p1("cam", true);
+    if (document.querySelector("#h-map.on") && p.down(BTN.B)) { H.p1("map", true); return; } // (the map is open: B puts it away)
+    if (hers) for (const [a, b] of [["sailUp", "sailUp"], ["sailDown", "sailDown"], ["anchor", "anchor"], ["chart", "map"]] as const) if (m[a] !== null && p.down(m[a]!)) H.p1(b, true);
+    for (const b of ["act", "act2", "guard"] as const) {
+      if (down(b)) { this.held.add(b); H.p1(b, true); }
+      else if (this.held.has(b) && !is(b)) { this.held.delete(b); H.p1(b, false); }
+    }
+    for (const b of ["way", "use", "toolPrev", "toolNext", "menu", "bag", "crouch", "map", "save"] as const) if (down(b)) H.p1(b, true);
+    for (const id of ["wave", "cheer", "laugh", "dance"] as const) if (down(id)) H.p1("emote", true, id);
+    if (down("cam") && !this.split) H.p1("cam", true);
   }
   private helperInput(h: Helper, p: Pad, dt: number) {
     if (p.down(BTN.L3)) h.run = !h.run;

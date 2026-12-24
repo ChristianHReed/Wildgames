@@ -166,8 +166,8 @@ export type GameHost = {
   /** the other players at this screen (split-screen co-op): they stand on boat decks and are carried like you */
   others?(): Player[];
 };
-/** what a controller's buttons ask of the game (farm/coop.ts): the two action buttons, the tools slot, the bag */
-export type PadAct = "act" | "act2" | "toolNext" | "toolPrev" | "bag" | "save";
+/** what a controller's buttons ask of the game (farm/coop.ts): the two action buttons, the tools slot, the bag, your guard, the rigging */
+export type PadAct = "act" | "act2" | "toolNext" | "toolPrev" | "bag" | "save" | "guard" | "crouch" | "map" | "sailUp" | "sailDown" | "anchor";
 /** a game: called by the viewer every frame and on every tap; draws its own moving things as world meshes */
 export type Game = {
   /** sailing away to another scene: let go of the page (listeners, HUD) so this game and its world can be freed */

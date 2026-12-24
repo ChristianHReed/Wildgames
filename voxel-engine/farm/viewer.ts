@@ -32,6 +32,7 @@ import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
+import { padUiOn, padSays, startPadUi } from "./padmap";
 import { setting } from "../game/setting";
 import { Online, seatedHead, type Remote, type Edit } from "./online";
 import { Social } from "./social";
@@ -1463,7 +1464,7 @@ export function start(S0: Scene) {
   };
   const refresh = () => {
     [...bar.children].forEach((b, i) => b.classList.toggle("on", i === color));
-    document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy);
+    document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy && !padUiOn());
     viewBtn.textContent = mode === "walk" ? "Overview" : "Walk";
     floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
     if (S.sizes) farmBtn.textContent = `${S.sizes.label} ${Math.round(world.nc * world.CN * world.u)} m`; else farmBtn.style.display = "none";
@@ -1474,7 +1475,7 @@ export function start(S0: Scene) {
     rideBtn.style.display = riding && mode === "walk" ? "block" : "none";
     document.body.classList.toggle("riding", !!riding);
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
-      : riding ? (touchy ? "Stick: up to pedal, down to brake, sideways to steer · drag anywhere else: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
+      : padSays() ?? (riding ? (touchy ? "Stick: up to pedal, down to brake, sideways to steer · drag anywhere else: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
       : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
       : tool === "bow" && game?.bow ? `${touchy ? "Hold" : "Hold the button"} to draw the bow, let go to shoot at the ring in the middle · arrows stick in what they hit`
@@ -1482,7 +1483,7 @@ export function start(S0: Scene) {
       : GAME_TOOLS.has(tool) || tool === "sickle" ? (touchy ? "Stick: move · drag anywhere else: look · tap: use what is in your hand" : "WASD · Space · Shift run · drag to look · click: use what is in your hand")
       : tool === "scythe" ? (touchy ? "Tap to swing the scythe through wheat and flowers in front of you" : "Click to swing the scythe through wheat and flowers in front of you · drag to look")
       : touchy ? "Stick: move · drag anywhere else: look · tap: " + (tool === "break" ? "break" : "place") + " · hold, then look around: stretch"
-      : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C/V/R: break/axe/scythe/sword/bow · F: overview";
+      : "WASD · Space · Shift run · drag to look · click: " + tool + ", right click: place (hold still, then drag to stretch) · wheel or Q/E: depth · B/X/C/V/R: break/axe/scythe/sword/bow · F: overview");
   };
   setTool("break");
   const setDepth = (n: number) => { thick = Math.max(1, Math.min(Math.round(4 / world.u), n)); refresh(); };
@@ -1807,6 +1808,7 @@ export function start(S0: Scene) {
     far: (seat) => { const h = online.headOf(seat); return h ? Math.hypot(h[0]! - player.x, h[2]! - player.z) : Infinity; },
     face: () => { if (mover.speed < 0.3) mover.face = player.yaw; },
   });
+  startPadUi(() => refresh());
   refresh();
   render();
   const api = { world, player, act, coop, online, social, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
