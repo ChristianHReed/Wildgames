@@ -30,10 +30,12 @@ export const pick = <T>(r: () => number, l: readonly T[]) => l[Math.floor(r() * 
 
 // ───────────────────────── roofs ─────────────────────────
 
+/** a beam along the ridge, whichever way that runs */
+const along = (R: Roof, e: number, y0: number, y1: number, w: number, c: RGB) => (R.ridge === "x" ? R.t.box(-e, y0, -w, e, y1, w, c) : R.t.box(-w, y0, -e, w, y1, e, c));
 /** rafters under a skin of boards, for the roofs below */
 function rafters(R: Roof, ov: number, ovg: number) {
   const top = R.Yw + R.hs * R.p;
-  R.t.box(-R.ha + 0.2, top - 0.24, -0.09, R.ha - 0.2, top, 0.09, M.oak);
+  along(R, R.ha - 0.2, top - 0.24, top, 0.09, M.oak);
   for (const sg of [-1, 1]) {
     for (let a = -R.ha + 0.6; a < R.ha - 0.3; a += 0.9) slope(R, sg, a - 0.05, a + 0.05, 0, R.hs + ov - 0.08, 0, 0.12, M.oak);
     slope(R, sg, -R.ha - ovg + 0.03, R.ha + ovg - 0.03, 0, R.hs + ov - 0.03, 0.12, 0.15, M.plankB);
@@ -72,7 +74,7 @@ const shingles = (cols: RGB[]) => (R: Roof, r: () => number) => {
     }
   }
   const y = R.Yw + R.hs * R.p + 0.19 * Math.hypot(1, R.p);
-  const e = R.ha + ovg; if (R.ridge === "x") R.t.box(-e, y - 0.12, -0.12, e, y + 0.05, 0.12, M.oakB); else R.t.box(-0.12, y - 0.12, -e, 0.12, y + 0.05, e, M.oakB);
+  along(R, R.ha + ovg, y - 0.12, y + 0.05, 0.12, M.oakB);
 };
 export const shingle = shingles([M.shingleA, M.shingleB, M.shingleC, M.shingleD]);
 export const slate = shingles([M.slateA, M.slateB, M.slateC, M.slateD]);

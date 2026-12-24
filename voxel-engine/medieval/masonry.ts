@@ -101,7 +101,7 @@ export function gatehouse(): Part[] {
     for (let k = 0; k < 4; k++) t.box(e < 0 ? -way : way - 0.28 * (4 - k) * 0.45, arch - 0.9 + (3 - k) * -0.0 + k * 0.24, -hz + 0.01, e < 0 ? -way + 0.28 * (k + 1) * 0.45 : way, arch - 0.62 + k * 0.24, hz + 0.02, M.stoneC);
     t.box(e * way - 0.1, 0, -hz + 0.9, e * way + 0.1, 0.4, hz - 0.9, M.stoneC); // guard stones
   }
-  t.box(-way, arch, -hz, way, room - 0.2, hz, M.stone); t.box(-hx, room - 0.2, -hz, hx, room, hz, M.floorB);
+  t.box(-way, arch, -hz, way, room - 0.2, hz, M.stone); t.box(-hx, room - 0.2, -hz, hx, room - 0.004, hz, M.stone); t.box(-hx + 0.5, room - 0.1, -hz + 0.5, hx - 0.5, room, hz - 0.5, M.floorB); // (stone to its faces, boards inside)
   for (let k = 0; k < 9; k++) t.box(-way + k * 0.52, arch, hz, -way + k * 0.52 + 0.46, arch + 0.5, hz + 0.08, pick(r, STONES));
   // the room: doors to both wall walks
   t.box(-hx, room, hz - T, hx, roof - 0.2, hz, M.stone); t.box(-hx, room, -hz, hx, roof - 0.2, -hz + T, M.stone);
