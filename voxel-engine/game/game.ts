@@ -1712,6 +1712,8 @@ class CozyGame implements Game {
   }
 
   /** the camera stops short of your house's walls (drawn by the game, so not in the world it looks through) */
+  /** a patch you have dug: no wild grass in it */
+  bare(x: number, z: number) { return this.garden.plants.some((p) => Math.abs(p.x - x) < 0.36 && Math.abs(p.z - z) < 0.36); }
   snug() { const p = this.h.player; return !!this.property?.estate?.storeAt(p.x, p.z); }
   rayHit(o: readonly number[], d: readonly number[], len: number) { return this.property?.rayHit(o, d, len) ?? null; }
 

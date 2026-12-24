@@ -41,6 +41,7 @@ import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 import { loading, loaded, rowingTo, walkingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
 import { touchStick } from "./touch";
+import { Grass } from "./grass";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -670,6 +671,9 @@ export function start(S0: Scene) {
   // ── a streamed world (Scene.stream): its tiles come and go as you travel, with coarse land past them (farm/far.ts) ──
   let far = S.stream ? new Far(S) : null, farDraws = new Map<FarPatch, Draw>(), farList: Draw[] = [], tilesNew = true, streamed = false;
   const shown = new Map<string, boolean>();
+  /** the wild grass and flowers round you (farm/grass.ts; ?grass=0 leaves them out) */
+  const grass = S.grass && q.get("grass") !== "0" ? new Grass(gl, S) : null;
+  world.grass = grass;
   /** are all of a tile's chunks on screen, so the coarse patch there can go? */
   const covered = (x0: number, z0: number) => {
     const T = S.stream!.tile, tx = Math.round((x0 - W0[0]) / T), tz = Math.round((z0 - W0[2]) / T), k = `${tx}:${tz}`;
@@ -690,6 +694,7 @@ export function start(S0: Scene) {
     farList = list.map((p) => { let d = farDraws.get(p); if (!d) { d = makeDraw(p.mesh, p.box); farDraws.set(p, d); } return d; });
     for (const p of far!.gone) { const d = farDraws.get(p); if (d) { free(d); farDraws.delete(p); } }
     far!.gone.length = 0;
+    grass?.update(world, player.x, player.z, quality.tierIx, quick > 4 ? 12 : Math.min(1.2, left(quick * 2.5)), game?.bare ? (x, z) => game!.bare!(x, z) : undefined);
     // nothing to load: the models of the places further on are made one by one, quicker while you stand still
     if (aheadLeft && streamed && !world.dirty.size && quick <= 4 && t0 > aheadAt) {
       const still = Math.hypot(player.x - wasAt[0]!, player.z - wasAt[1]!) < 0.05;
@@ -714,7 +719,7 @@ export function start(S0: Scene) {
     if (world.gone.size) { for (const ch of world.gone) { const d = draws.get(ch); if (d) { free(d); draws.delete(ch); } } world.gone.clear(); tilesNew = true; }
     for (const ch of world.dirty) {
       if (performance.now() - t0 > ms) break;
-      world.dirty.delete(ch); tilesNew = true;
+      world.dirty.delete(ch); tilesNew = true; grass?.stale(ch.m.ox, ch.m.oz);
       const d = draws.get(ch);
       if (d) { d.box = ch.box; show(ch, d, d.lv); }
       else { const n = makeDraw(new Float32Array(0), ch.box); draws.set(ch, n); show(ch, n, ringOf(ch, -1)); }
@@ -727,13 +732,14 @@ export function start(S0: Scene) {
   const quality = new Quality(q, touchDevice && small < 600, touchDevice && small >= 600);
   /** the programs that draw what you see, one set per shader tier, made
    * the first time they are needed */
-  type Progs = { main: WebGLProgram; sky: WebGLProgram; water: WebGLProgram; glass: WebGLProgram };
+  type Progs = { main: WebGLProgram; sky: WebGLProgram; water: WebGLProgram; glass: WebGLProgram; blade: WebGLProgram | null; bloom: WebGLProgram | null };
   const progCache = new Map<number, Progs>();
   const progsFor = (tier: number) => {
     let p = progCache.get(tier);
     if (!p) {
       const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : "");
-      p = { main: program(gl, VS, FS, defs), sky: program(gl, SKY_VS, SKY_FS, defs), water: program(gl, VS, WATER_FS, defs), glass: program(gl, VS, GLASS_FS, defs) };
+      p = { main: program(gl, VS, FS, defs), sky: program(gl, SKY_VS, SKY_FS, defs), water: program(gl, VS, WATER_FS, defs), glass: program(gl, VS, GLASS_FS, defs), blade: null, bloom: null };
+      if (S.grass) { const G = Grass.programs(LIB); p.blade = program(gl, ...G.blade, defs); p.bloom = program(gl, ...G.bloom, defs); }
       progCache.set(tier, p);
     }
     return p;
@@ -910,6 +916,7 @@ export function start(S0: Scene) {
   const O = S.orbit, maxDist = Math.max(120, O.dist * 1.8), cam = { yaw: num("yaw", O.yaw), pitch: num("pitch", O.pitch), dist: num("dist", O.dist), tx: num("tx", O.tx), tz: num("tz", O.tz) };
   let player = new Player(world, S.spawn); player.pitch = S.spawn.pitch ?? 0;
   lodAt = [player.x, player.z]; sync();
+  let game: Game | null = null;
   if (S.stream) for (let k = 0; k < 400 && far!.count < 60; k++) streamStep(8); // (the horizon is there from the first frame)
   let mode: "walk" | "orbit" = q.get("view") === "orbit" ? "orbit" : "walk";
   /** walking seen from behind the player character (third person) or through their eyes */
@@ -937,7 +944,6 @@ export function start(S0: Scene) {
   let reach = 0;
   const inp = { fwd: 0, right: 0, jump: false, run: false };
   /** the scene's gameplay (S.game), started once the page is up; its moving things are drawn as extra meshes */
-  let game: Game | null = null;
   const gameDraws: Draw[] = [], gameV: number[] = [];
   /** the box round each layer that stays as it is (a town's goods, the garden, your house): worked out once it has been
    * drawn twice the same, so what moves every frame is never measured */
@@ -1028,6 +1034,20 @@ export function start(S0: Scene) {
     return true;
   };
 
+  /** who walks through the grass now, and parts it: 4 numbers each (x y z, how wide) */
+  const PUSH = new Float32Array(32); let pushN = 0;
+  const pushers = () => {
+    pushN = 0;
+    const add = (x: number, y: number, z: number) => {
+      if (pushN >= 8) return;
+      const g = S.heightAt(x, z), up = y - g; // (in the saddle, it is the horse that does)
+      PUSH.set(up > 0.7 && up < 2.2 ? [x, g, z, 1.1] : [x, y, z, 0.62], pushN++ * 4);
+    };
+    add(player.x, player.footY, player.z);
+    for (const p of coop.others()) add(p.x, p.footY, p.z);
+    if (online.active) for (const r of online.here()) { const h = online.headOf(r.seat); if (h) add(h[0]!, h[1]! - 1.65, h[2]!); }
+  };
+
   const render = () => {
     // phones run at up to 3x; at most 2x is drawn, and the quality step (quality.ts) may draw fewer pixels still
     const dpr = quality.dpr(devicePixelRatio) * scale;
@@ -1044,7 +1064,7 @@ export function start(S0: Scene) {
     // the lights, glows and stirred-up plankton the game has this frame (the same for every view)
     const gLights = game?.lights?.();
     frameLights = gLights?.length ? world.lights.concat(gLights) : world.lights;
-    gatherGlows();
+    gatherGlows(); if (grass) pushers();
     const sg = game?.seaGlow?.() ?? null;
     glN = sg ? Math.min(24, sg.n) : 0;
     if (sg) { GL.set(sg.pts.subarray(0, glN * 4)); glC = [...sg.rgb]; }
@@ -1174,6 +1194,17 @@ export function start(S0: Scene) {
     }
     gl.uniform1f(U("uSnowKind"), 0); // (after the soft shadow too: snow on it made it a white disc)
     gameLayers(false, false, U("uSnowKind"), vp, eye);
+    if (grass && walkV) {
+      grass.draw((which) => {
+        const p = progsFor(quality.tierIx)[which]!, W = common(p);
+        gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0); gl.uniform1i(W("uAO"), 1);
+        gl.uniform3fv(W("uW0"), W0); gl.uniform3fv(W("uWS"), [ax * world.aoU, ay * world.aoU, az * world.aoU]);
+        if (world.mid) { const T = S.stream!.tile, R = S.stream!.ring; gl.uniform4f(W("uAOR"), W0[0] + (world.mid[0] - R) * T, W0[2] + (world.mid[1] - R) * T, W0[0] + (world.mid[0] + R + 1) * T, W0[2] + (world.mid[1] + R + 1) * T); }
+        gl.uniform4fv(W("uLP"), LP); gl.uniform3fv(W("uLB0"), LB0); gl.uniform3fv(W("uLB1"), LB1); gl.uniform3fv(W("uLC"), LC); gl.uniform1i(W("uNL"), nLights);
+        return W;
+      }, (b) => inView(vp, b), eye, quality.tierIx, PUSH, pushN, sky.season);
+      visible += grass.tris; gl.useProgram(main);
+    }
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occlNow && hiddenCount) {
       gl.useProgram(boxProg); gl.uniformMatrix4fv(loc(boxProg, "uVP"), false, vp);

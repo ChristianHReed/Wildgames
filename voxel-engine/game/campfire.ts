@@ -63,6 +63,7 @@ export class Campfires implements Extra {
     this.drawn = key; const out: number[] = [];
     for (const f of near) put(f.until > now ? campfire() : coldCampfire(), f.x, this.spotOf(f).y, f.z, f.yaw, out);
     this.mesh = new Float32Array(out); this.v++;
+    for (const f of near) { const y = this.spotOf(f).y; c.host.world.grass?.clear([f.x - 0.55, y, f.z - 0.55, f.x + 0.55, y + 1, f.z + 0.55]); } // (no grass grows through a fire)
   }
 
   /** lay one in front of you and light it (null: done; or why not) */
