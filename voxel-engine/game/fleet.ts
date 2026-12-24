@@ -61,8 +61,10 @@ export function docksOwed(deeds: ReadonlySet<string>, ship: string | undefined) 
 export const classOf = (id: string | undefined) => FLEET.find((c) => c.id === id);
 /** what a ship fetches when you trade it in for a bigger one */
 export const TRADE_IN = 0.5;
+/** `apart`: a fishing boat is never taken for a trading ship, not even the sailboat (a land with a dock for each: layout.ts `harbours`) */
+export const yard = { apart: false };
 /** the ship you give in part exchange for this one, of those you own (null: none, you keep them both) */
-export const tradedFor = (c: BoatClass, owned: readonly string[]) => owned.map(classOf).find((o) => o && o.price > 0 && o.price < c.price && (o.id === "smack" || o.trade === c.trade)) ?? null;
+export const tradedFor = (c: BoatClass, owned: readonly string[]) => owned.map(classOf).find((o) => o && o.price > 0 && o.price < c.price && ((o.id === "smack" && !yard.apart) || o.trade === c.trade)) ?? null;
 /** what she costs you now */
 export const shipCost = (c: BoatClass, owned: readonly string[]) => c.price - Math.round((tradedFor(c, owned)?.price ?? 0) * TRADE_IN);
 /** a ship you have, or have gone past: a bigger one that would take her in part exchange is yours */

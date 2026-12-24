@@ -19,6 +19,17 @@ export type Rect = { x0: number; z0: number; x1: number; z1: number };
 import type { Water } from "./catches";
 /** a place something stands: on what (y), turned by yaw */
 export type Spot = { x: number; y: number; z: number; yaw: number };
+/**
+ * A harbour in a land with more than one (medieval/): both your boats lie afloat, a fishing boat and a trading ship, and
+ * any harbour can send for the ones it has a berth for. `isle`: the market it serves; boats lying within `r` of (x, z)
+ * trade there, as carts by the stall do. `sells`: the classes its harbourmaster sells (game/fleet.ts).
+ */
+export type Harbour = {
+  id: string; name: string; isle: string; x: number; z: number; r: number;
+  sells: readonly string[]; berths: { fish?: Berth; cargo?: Berth }; /** where a rowboat is brought */ slip?: { x: number; z: number; yaw: number };
+  /** where you ask the harbourmaster, and the shipwright (his yard paints and fits what lies in the harbour); a mere landing has neither */
+  desk?: Spot; wright?: Spot;
+};
 export type Layout = {
   /** where fish always gather (off every shore if not given); and, in a land with a sea and fresh water both, which a place is */
   schools?: { x: number; z: number }[]; water?(x: number, z: number): Water;
@@ -35,6 +46,7 @@ export type Layout = {
    * garden plot for sale, and where the preserving bench goes */
   /** the boathouse at the main dock (island/chain/dockside.ts; its front, where you call your boats, to local +z; `piles`:
    * it stands over the water), and where the rowboat lies when you call her there */
+  harbours?: readonly Harbour[];
   boathouse?: Spot & { piles?: boolean; slip: { x: number; z: number; yaw: number } };
   /** the ferry (game/ferry.ts): the stand on the dock (its front to local +z), where the boat lies, where you step
    * ashore from her, and her way out to the open sea: the first point is clear abeam of her mooring; `turn`: how far along it she has room to swing round (m, 9 unless told) */

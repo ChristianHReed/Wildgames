@@ -1,5 +1,5 @@
 /**
- * Every place built on the realm: Lakeside (town.ts), Millford (millford.ts) and Aldermere Castle (castle.ts), as the
+ * Every place built on the realm: Lakeside (town.ts), Millford (millford.ts), Aldermere Castle (castle.ts) and Saltmouth (saltmouth.ts), as the
  * land sees them (land.ts): the ground each keeps level, its colours, what it keeps clear of trees and what stands on it.
  * Another town is another `Site` in the list. The roads between them are all in one `PATHS` (town.ts).
  */
@@ -8,6 +8,7 @@ import { inR, type Flats, type Rect, type RGB } from "../island/chain/kit";
 import { FLATS, PATHS, TOWN_R, levelTown, roadColor, townColor, townKeeps, townKinds } from "./town";
 import { MILLFORD } from "./millford";
 import { CASTLE } from "./castle";
+import { SALTMOUTH_SITE } from "./saltmouth";
 
 export type H = (x: number, z: number) => number;
 export type Site = {
@@ -27,7 +28,7 @@ export type Site = {
   kinds(h: H): Kind[];
 };
 const LAKESIDE: Site = { id: "lakeside", bounds: { x0: -TOWN_R, z0: -90, x1: TOWN_R, z1: 90 }, streets: { x0: -46, z0: -50, x1: 46, z1: 46 }, flats: FLATS, level: levelTown, color: townColor, keeps: townKeeps, kinds: townKinds };
-export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE];
+export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE];
 /** everywhere the roads go (coarse, so the open country costs nothing) */
 const ROADS: Rect[] = PATHS.lines.map((l) => ({ x0: Math.min(...l.pts.map((p) => p[0])) - 6, z0: Math.min(...l.pts.map((p) => p[1])) - 6, x1: Math.max(...l.pts.map((p) => p[0])) + 6, z1: Math.max(...l.pts.map((p) => p[1])) + 6 }));
 const roads = (x: number, z: number) => ROADS.some((r) => inR(x, z, r));

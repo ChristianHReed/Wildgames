@@ -7,6 +7,7 @@ import { setting } from "./setting";
 import { put } from "./models";
 import { BOX_SIZE } from "./props";
 import type { Aged, Extra, Wares } from "./layout";
+import type { Cargo } from "./boat";
 import { HOLDS, count, takes, type Box } from "./storage";
 import { carryAge } from "./pantry";
 import type { PlaceAct, PlaceCtx } from "./places";
@@ -51,6 +52,20 @@ export function packOut(w: Loaded, k: string, n: number, to: Aged) {
 /** what a thing travels in: a crate, a barrel for the catch, a jar for oil (none: a chest is the only place for it) */
 const crateFor = (k: string) => (["crate", "barrel", "jar"] as const).find((b) => takes(b, k));
 const roomIn = (w: Loaded, k: string) => w.load.reduce((a, b) => a + (!b.tag && takes(b.kind, k) ? Math.max(0, HOLDS[b.kind].cap - count(b)) : 0), 0) + (w.holds - w.load.length) * (crateFor(k) ? HOLDS[crateFor(k)!].cap : 0);
+/** the same for a boat (game/boat.ts), whose crates each have a place aboard: a new one goes only where she finds room for it */
+export function waresOfBoat(b: { hold: Cargo[]; deckLoad: Cargo[]; readonly capacity: number; readonly room: number; setCargo(hold: readonly Cargo[], deck: readonly Cargo[]): void; stow(c: Cargo): boolean }, name: string, icon: string, x: number, z: number, sell: Wares["sell"], save: () => void): Wares {
+  const aboard = (extra: number): Loaded => { const h = b.hold.length, l = [...b.hold, ...b.deckLoad] as Box[]; return { get load() { return l; }, set load(n) { b.setCargo(n.slice(0, h), n.slice(h)); save(); }, holds: l.length + extra, save() {} }; };
+  return { name, icon, x, z, holds: b.capacity, load: aboard(0).load, stow: (k) => b.stow(k), sell, unpack: (k, n, to) => packOut(aboard(0), k, n, to), roomFor: (k) => roomIn(aboard(Math.max(0, b.room)), k),
+    pack: (k, n, from) => {
+      let moved = packIn(aboard(0), k, n, from);
+      while (moved < n && b.room > 0) {
+        const one: Loaded = { load: [], holds: 1, save() {} }, m = packIn(one, k, n - moved, from); if (!m) break;
+        if (!b.stow(one.load[0]!)) { packOut(one, k, m, from); break; }
+        moved += m; save();
+      }
+      return moved;
+    } };
+}
 /** put the box in your arms on it, or take the last one off */
 export function loadActs(c: PlaceCtx, w: Loaded, id: string, name: string): PlaceAct[] {
   const p = c.me, top = w.load[w.load.length - 1], list: PlaceAct[] = [];

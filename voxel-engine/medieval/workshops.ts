@@ -12,11 +12,11 @@ import { PI } from "../island/med-kit";
 import { M, pick } from "./kit";
 import { bed, furnish, type Room } from "./rooms";
 
-export type Shop = "brewery" | "potter" | "chandler" | "butcher" | "tanner" | "guild" | "mill" | "kitchen" | "barracks" | "armoury" | "keep";
+export type Shop = "brewery" | "potter" | "chandler" | "butcher" | "tanner" | "guild" | "mill" | "kitchen" | "barracks" | "armoury" | "keep" | "salter" | "cooper" | "sailmaker" | "fishmonger";
 export type AnyRoom = Room | Shop;
 type Size = { seed: number; hx: number; hz: number; floors: number };
 const F = 0.2, FIRE = glow(hex("#ff8a34")), FIREB = glow(hex("#ffc25a")), BRICK = [hex("#9a5a42"), hex("#8a4e3a"), hex("#a8664c")] as const;
-export const COPPER = hex("#b8703e"), BREW = hex("#a8722e"), TAN = hex("#5c3b22"), WAX = hex("#ead9a4"), CLAY = hex("#b5714a"), HIDE = hex("#a97c52"), IRON = hex("#56585c"), STEEL = hex("#a9b0b6");
+export const COPPER = hex("#b8703e"), BREW = hex("#a8722e"), TAN = hex("#5c3b22"), WAX = hex("#ead9a4"), CLAY = hex("#b5714a"), BRINE = hex("#a9c4c2"), HIDE = hex("#a97c52"), IRON = hex("#56585c"), STEEL = hex("#a9b0b6");
 
 /** where you work in each room (its own space) */
 export const benchOf = (room: AnyRoom, hx: number): { x: number; z: number } => (room === "mill" ? { x: -(hx - PI) + 1.9, z: 0.6 } : room === "kitchen" ? { x: -(hx - PI) + 1.25, z: 0.5 } : { x: -(hx - PI) + 1.3, z: 0.6 });
@@ -83,6 +83,20 @@ export function fitOut(room: AnyRoom, o: Size): Part[] {
     for (let k = 0; k < 4; k++) { const w = 0.16 + k * 0.13, y = F + 1.05 + k * 0.13; t.box(p.x - w, y, p.z - w, p.x + w, y + 0.13, p.z + w, k % 2 ? M.plank : M.plankB); } t.box(p.x - 0.46, F + 1.56, p.z - 0.46, p.x + 0.46, F + 1.58, p.z + 0.46, M.hay);
     t.cylinder("y", p.x, F + 2.1, p.z, 0.07, 1.1, 8, M.oak);
     for (let k = 0; k < 5; k++) t.box(ix - 0.62 + (k % 2) * 0.04, F + (k > 2 ? 0.34 : 0), 0.5 + (k % 3) * 0.5, ix - 0.14 + (k % 2) * 0.04, F + 0.34 + (k > 2 ? 0.34 : 0), 0.92 + (k % 3) * 0.5, M.sack);
+  } else if (room === "salter") { // two lead pans over a long fire, and the drained salt in baskets
+    t.box(L, F, -0.6, L + 1.2, F + 0.5, 1.7, M.stone); bricks(t, L + 1.2, -0.6, 1.7, F, F + 0.5, r); for (const z of [-0.05, 1.1]) { t.box(L + 1.19, F + 0.05, z - 0.18, L + 1.22, F + 0.36, z + 0.18, M.dark); for (let k = 0; k < 3; k++) t.cone(L + 1.17, F + 0.06, z - 0.1 + k * 0.1, 0.05, 0.2 + (k % 2) * 0.08, 5, k % 2 ? FIRE : FIREB); t.box(L + 0.1, F + 0.5, z - 0.5, L + 1.1, F + 0.68, z + 0.5, IRON); t.box(L + 0.14, F + 0.68, z - 0.46, L + 1.06, F + 0.685, z + 0.46, BRINE); }
+    shelves(t, ix, 0.35, iz - 0.15);
+  } else if (room === "cooper") { // a cask half raised in its hoop, the shaving horse, and staves against the wall
+    const x = L + 0.75, z = 0.5; for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; if (k % 5 !== 4) t.obox([x + Math.cos(a) * 0.34, F + 0.42, z + Math.sin(a) * 0.34], [Math.cos(a) * 0.12, 0.99, Math.sin(a) * 0.12], [-Math.sin(a), 0, Math.cos(a)], [Math.cos(a), -0.12, Math.sin(a)], [0.42, 0.085, 0.02], k % 2 ? M.plank : M.plankB); } t.cylinder("y", x, F + 0.2, z, 0.37, 0.05, 14, IRON);
+    t.box(L + 0.4, F + 0.42, 1.55, L + 1.7, F + 0.5, 1.85, M.plank); for (const q of [0.5, 1.6]) for (const e of [1.58, 1.8]) t.box(L + q, F, e, L + q + 0.06, F + 0.42, e + 0.05, M.oak);
+    for (let k = 0; k < 7; k++) t.obox([L + 0.12, F + 0.62, -0.75 + k * 0.11], [0.12, 0.99, 0], [0, 0, 1], [0.99, -0.12, 0], [0.6, 0.045, 0.015], k % 2 ? M.plankB : M.oakC);
+  } else if (room === "sailmaker") { // the long bench with a sail across it, and rolls of canvas
+    t.box(L + 0.35, F + 0.62, -0.6, L + 1.25, F + 0.7, iz - 0.35, M.plank); for (const q of [L + 0.4, L + 1.14]) for (const z of [-0.55, iz - 0.45]) t.box(q, F, z, q + 0.07, F + 0.62, z + 0.07, M.oak);
+    t.box(L + 0.3, F + 0.7, -0.3, L + 1.32, F + 0.72, iz - 0.7, M.cream); t.box(L + 1.3, F + 0.25, -0.3, L + 1.33, F + 0.72, iz - 0.7, M.cream); for (let z = 0; z < iz - 0.8; z += 0.5) t.box(L + 0.3, F + 0.72, z, L + 1.32, F + 0.725, z + 0.03, M.rope);
+    shelves(t, ix, 0.35, iz - 0.15);
+  } else if (room === "fishmonger") { // a counter, the gutting trough, and fish on lines under the beams
+    counter(t, L + 1.5, -0.4, 1.6); t.box(L + 0.1, F, -0.2, L + 0.8, F + 0.55, 1.1, M.oakC); t.box(L + 0.16, F + 0.55, -0.14, L + 0.74, F + 0.56, 1.04, BRINE);
+    t.box(ix - 0.5, F + 1.95, 0.4, ix - 0.46, F + 1.99, iz - 0.1, M.oak); t.box(ix - 0.75, F, 0.5, ix - 0.05, F + 0.55, iz - 0.3, M.oakC); t.box(ix - 0.7, F + 0.55, 0.55, ix - 0.1, F + 0.565, iz - 0.35, M.cream);
   } else if (room === "kitchen") {
     const p = kitchenPot(o.hx), q = kitchenOven(o.hx);
     t.box(L, F, -0.75, L + 0.75, F + 0.14, 1.05, M.stoneB); t.box(L, F, -0.95, L + 0.8, F + 1.6, -0.7, M.stoneC); t.box(L, F, 1.05, L + 0.8, F + 1.6, 1.2, M.stoneC); t.box(L, F + 1.6, -1.0, L + 0.9, F + 1.82, 1.25, M.stoneC); t.box(L, F + 1.82, -0.8, L + 0.6, F + 2.6, 1.05, M.stone);

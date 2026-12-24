@@ -39,6 +39,8 @@ export type TourWorld = {
   wheat(): P | null;
   station(at: "quern" | "oven" | "pot" | "press" | "compost"): P | null;
   sailboat(): P | null;
+  /** the nearest harbour that sells boats (game/layout.ts `harbours`), if the land has them */
+  harbour(): P | null;
   /** the market stall on the quay */
   market(): P | null;
   /** the nearest olive tree with ripe olives; the nearest container (of a kind); whether you carry one */
@@ -264,7 +266,7 @@ const ALL: Step[] = [
   {
     icon: "⛵", title: "Save up for a boat",
     touch: "At the market or at your own dock, open <b>⛵ Boats</b>. A <b>fishing sailboat</b> sails faster and fish bite sooner; the trading cog reaches the far islands with crates of goods, but she needs a bigger dock at home first.",
-    to: (w) => w.market(),
+    to: (w) => w.harbour() ?? w.market(),
     done: (_w, _m, seen) => seen.has("buy-boat"),
   },
   {

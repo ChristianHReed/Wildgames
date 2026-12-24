@@ -6,6 +6,7 @@ import { M, type RGB } from "./kit";
 import { DRUM, GATE, HALL, KEEP, WALL, CHURCH } from "./masonry";
 import { C, GATE_AT, HALL_AT, KEEP_AT, LEVEL, ROOMS, TOWERS, TX, TZ } from "./castle";
 import { BELL_AT, CHURCH_AT, HOUSES as MILLFORD_HOUSES } from "./millford";
+import { BEACON, HOUSES as SALTMOUTH_HOUSES } from "./saltmouth";
 import { HOUSES, TOWER } from "./town";
 import { within, type Post } from "./plan";
 import type { TownHouse } from "./kit";
@@ -48,8 +49,8 @@ function teeth(box: (x0: number, y0: number, z0: number, x1: number, y1: number,
 let made: Map<string, number[]> | null = null;
 const SQ = 32;
 function all(h: H): Shape[] {
-  const out: Shape[] = [...HOUSES, ...MILLFORD_HOUSES, ...ROOMS].map(house(h)), y = LEVEL;
-  out.push(shape({ ...TOWER, yaw: 0 }, h(TOWER.x, TOWER.z), (_t, box) => { box(-2.75, -1, -2.75, 2.75, 10, 2.75, M.stone); for (const s of [-1, 1]) { teeth(box, -3.1, 3.1, s * 3 - 0.2, s * 3 + 0.2, 10); box(s * 3 - 0.2, 10, -3, s * 3 + 0.2, 11, 3, M.stone); } }));
+  const out: Shape[] = [...HOUSES, ...MILLFORD_HOUSES, ...SALTMOUTH_HOUSES, ...ROOMS].map(house(h)), y = LEVEL;
+  for (const o of [TOWER, BEACON]) out.push(shape({ x: o.x, z: o.z, yaw: 0 }, h(o.x, o.z), (_t, box) => { box(-2.75, -1, -2.75, 2.75, 10, 2.75, M.stone); for (const s of [-1, 1]) { teeth(box, -3.1, 3.1, s * 3 - 0.2, s * 3 + 0.2, 10); box(s * 3 - 0.2, 10, -3, s * 3 + 0.2, 11, 3, M.stone); } }));
   out.push(gabled(CHURCH_AT, h(CHURCH_AT.x, CHURCH_AT.z), CHURCH.hx, CHURCH.hz, CHURCH.wall, CHURCH.hx * 1.05, M.stone, M.stone, M.slateA, true));
   out.push(shape(BELL_AT, h(CHURCH_AT.x, CHURCH_AT.z), (tri, box) => { box(-1.95, -1, -1.95, 1.95, 11, 1.95, M.stone); const q = 2.25, c: V3[] = [[-q, 11, -q], [q, 11, -q], [q, 11, q], [-q, 11, q]]; for (let k = 0; k < 4; k++) tri(c[(k + 1) % 4]!, c[k]!, [0, 15.6, 0], k % 2 ? M.slateA : M.slateB); }));
   // the castle: its walls, module by module as they stand

@@ -8,10 +8,10 @@ import { M, timbered } from "./kit";
 /** the islands' words in the realm's terms, in the order they are tried */
 const WORDS: [RegExp, string][] = [
   // (the trader's orders)
-  [/\byour ship at the quay\b/g, "your cart by the market"], [/\bOther islands may have one\b/g, "The other town may have one"], [/\bwarehouse\b/g, "storehouse"], [/\bWarehouse\b/g, "Storehouse"],
+  [/\byour ship at the quay\b/g, "your cart by the market, your boat at the dock"], [/\bOther islands may have one\b/g, "The other town may have one"], [/\bwarehouse\b/g, "storehouse"], [/\bWarehouse\b/g, "Storehouse"],
   // (playing online)
-  [/\bon a friend's island\b/g, "in a friend's realm"], [/\bOn a friend's island\b/g, "In a friend's realm"], [/\bon your friend's island\b/g, "in your friend's realm"], [/\bbuys land, boats and upgrades\b/g, "buys land, wagons and upgrades"],
-  [/\bfriends join your island\b/g, "friends join your realm"], [/\bbag, boats and home\b/g, "bag, wagons and home"], [/\bHost my island\b/g, "Host my realm"], [/\bOpening your island\b/g, "Opening your realm"], [/\byour own island\b/g, "your own realm"], [/\bthat island\b/g, "that realm"],
+  [/\bon a friend's island\b/g, "in a friend's realm"], [/\bOn a friend's island\b/g, "In a friend's realm"], [/\bon your friend's island\b/g, "in your friend's realm"], [/\bbuys land, boats and upgrades\b/g, "buys land, boats, wagons and upgrades"],
+  [/\bfriends join your island\b/g, "friends join your realm"], [/\bbag, boats and home\b/g, "bag, boats, wagons and home"], [/\bHost my island\b/g, "Host my realm"], [/\bOpening your island\b/g, "Opening your realm"], [/\byour own island\b/g, "your own realm"], [/\bthat island\b/g, "that realm"],
   [/\bRowing to The Realm\b/g, "On the road to your friend"], [/\bMaking landfall at The Realm\b/g, "On the road to your friend"],
   [/\b([Yy]our) islander\b/g, "$1 character"], [/\bSave & set sail ⛵/g, "Save & set off 🐎"],
   [/\bChart of the isles\b/g, "Map of the realm"], [/\btap the sea to set a course\b/g, "tap the map to mark a place"],
@@ -21,9 +21,9 @@ const WORDS: [RegExp, string][] = [
   [/\b[Oo]n your home isle\b/g, "By your house"], [/\b(your|the) home isle\b/gi, "your homestead"], [/\bhome isle\b/g, "homestead"], [/\bYour island\b/g, "Your land"],
   [/\bon any island\b/g, "anywhere"], [/\bwhat (do )?the other islands want\b/gi, "what's the news about"], [/\bon other islands\b/g, "elsewhere"], [/\bat a market's\b/g, "at the market's"],
   [/\bIslanders\b/g, "Townsfolk"], [/\bislanders\b/g, "townsfolk"], [/\bIslander\b/g, "Townsfolk"], [/\bislander\b/g, "traveller"],
-  [/\bround the island\b/g, "in the lake"], [/\bthe islands\b/g, "the realm"], [/\bthe island\b/g, "the realm"], [/\bisland\b/g, "land"],
+  [/\bAll islands\b/g, "All towns"], [/\bround the island\b/g, "in the lake"], [/\bthe islands\b/g, "the realm"], [/\bthe island\b/g, "the realm"], [/\bisland\b/g, "land"],
   [/\b(on|at) the harbour quay\b/g, "in the square"],
-  [/\b[Ff]erryman\b/g, "carter"], [/\bthe sea\b/g, "the lake"],
+  [/\b[Ff]erryman\b/g, "carter"],
   [/\bJars? of sardines\b/g, "Potted fish"], [/\bjars? of sardines\b/g, "potted fish"], [/\bsardines\b/g, "potted fish"],
   [/\bPizza\b/g, "Tomato flatbread"], [/\bpizza\b/g, "tomato flatbread"], [/\bPassata\b/g, "Tomato relish"], [/\bpassata\b/g, "tomato relish"],
   [/\bBoiled crab\b/g, "Boiled crayfish"], [/(?<![Ss]hore )\bcrabs?\b/g, "crayfish"], [/\bCrabs?\b/g, "Crayfish"], [/🦀/g, "🦞"],
@@ -40,9 +40,12 @@ useSetting({
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",
-  tourSkips: ["Shoot a net", "Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Save up for a boat", "Go sailing", "Swim",
+  tourSkips: ["Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Swim",
     "Take a job", "Buy and carry goods", "Shape the land", "Move your island about", "Call a boat", "Take the ferry"],
   tourTexts: {
+    "Save up for a boat": "Lakeside's <b>⚓ harbourmaster</b> keeps a booth at the foot of the dock, and sells a <b>fishing sailboat</b> and, later, a <b>lugger</b>. For a ship with a hold, go to <b>Saltmouth</b>, the port where the river meets the sea: its shipwright builds the <b>trading cog</b> and the <b>merchant vessel</b>. You can keep one fishing boat and one trading ship.",
+    "Go sailing": "Your boat waits at the harbour where you bought her. Step aboard with <b>Sail</b>, tap <b>⛵ Set sail</b>, then trim: stick <b>up hauls the sheet in</b>, <b>down eases it out</b>, sideways steers. Keep the marker under the compass in the green. The river runs from the lake past Millford to the sea, deep enough for any of them.",
+    "Shoot a net": "Once you're a <b>Lake hand</b>, a <b>fishing net</b> is yours to buy at the market. At the helm of a fishing sailboat or a lugger, tap <b>🥅 Shoot the net</b> and sail through the fish: it fills behind you. Tap <b>Haul net</b> and answer the circles to bring it in.",
     "Keep animals": "The market sells <b>hens, goats, lambs and sheep</b> (🧺 Shop): carry one home in your arms and set it down by your house. Once you're a Grower, buy a <b>barn</b>. Fill its <b>trough</b> with wheat, and animals that eat every day win ♥♥♥ and give <b>twice as much</b>.",
     "Sign a standing contract": "From the rank of <b>Carter</b>, a town that knows you offers contracts at its market, under <b>📜 Orders</b>: the same goods every two days, at a price that never drops, and more for each delivery in a row. A <b>🏚️ storehouse</b> by the square keeps goods there and sends them over by itself when a delivery is due.",
     "Hire a helper": "At the fourth rank of a path you can hire someone at any market, under <b>🤝 Hands</b>: a <b>farmhand</b>, a <b>fisher lad</b>, or a <b>carter</b> who drives a second wagon to Millford and back. They go on working while you do something else, and bring in less than you would. You can ride along with the carter.",

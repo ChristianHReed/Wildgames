@@ -78,7 +78,7 @@ export type BoatSpec = {
  * A crate (or barrel, or jar) aboard: what it is, what is in it (game/storage.ts `Box` fits), and where it stands in
  * her frame (x, foot, z, yaw). Without `at` (an older save, goods packed at a market) she finds it a place herself.
  */
-export type Cargo = { kind: string; items: Record<string, number>; ages?: Record<string, number>; at?: At };
+export type Cargo = { kind: string; items: Record<string, number>; ages?: Record<string, number>; at?: At; /** a job's own crate (game/errands.ts) */ tag?: string };
 export const sizeOf = (c: { kind: string }): Size => BOX_SIZE[c.kind as BoxKind] ?? BOX_SIZE.crate;
 
 /** which plan a boat is built to: its class, or (an islander's boat) by its rig and size */

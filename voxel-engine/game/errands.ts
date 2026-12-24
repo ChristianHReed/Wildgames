@@ -20,10 +20,10 @@ import { NAME_MOST, type PlaceAct, type PlaceCtx, type Row } from "./places";
 export type Stop = { id: string; who: string; what: string; x: number; y: number; z: number; wants?: readonly { item: string; n: number; pay: number }[]; hauls?: boolean; /** in another town: only the day's post goes there, and it pays this at least */ post?: number };
 export type Errand = { id: string; kind: "letter" | "supply" | "haul" | "cart"; to: string; pay: number; item: string; n: number; day: number; from?: string };
 /** somewhere out of town where a load waits: where the crates stand (in rows running along `yaw`), what is in them, who may want it */
-export type Far = { id: string; what: string; x: number; y: number; z: number; yaw: number; item: string; to: readonly string[]; /** what it pays at least (52 if not told) */ pay?: number };
+export type Far = { id: string; what: string; x: number; y: number; z: number; yaw: number; item: string; to: readonly string[]; /** what it pays at least (52 if not told) */ pay?: number; /** it comes by water: what to bring ("Bring a boat with room"), and how many crates (8 if not told). A boat in the harbour is near enough to every door */ by?: string; n?: number };
 const HAUL = "Barley sacks", FILL = 8, MOST = 3;
 /** crates in a load from out of town: more than a handcart takes; how near its door the wagon must stand */
-const LOAD = 8, DOOR = 6, YARD = 16;
+const LOAD = 8, DOOR = 6, YARD = 16, QUAYSIDE = 95;
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
 
 /** brought by the crate, not in the bag */
@@ -41,7 +41,7 @@ export function errandsOn(town: string, day: number, stops: readonly Stop[], far
   // (its own numbers, so the rest of the day's work is what it was)
   if (far.length) {
     const q = seeded((h * 7 + 5) % 2147483647 || 1), from = [...far]; q(); q();
-    for (let k = 0; k < loads && from.length; k++) { const f = from.splice(Math.floor(q() * from.length), 1)[0]!, to = f.to[Math.floor(q() * f.to.length)]!; out.splice(1 + k, 0, { id: `${day}:${f.id}:cart`, kind: "cart", to, from: f.id, item: f.item, n: LOAD, pay: (f.pay ?? 52) + Math.floor(q() * 13), day }); }
+    for (let k = 0; k < loads && from.length; k++) { const f = from.splice(Math.floor(q() * from.length), 1)[0]!, to = f.to[Math.floor(q() * f.to.length)]!; out.splice(1 + k, 0, { id: `${day}:${f.id}:cart`, kind: "cart", to, from: f.id, item: f.item, n: f.n ?? LOAD, pay: (f.pay ?? 52) + Math.floor(q() * 13), day }); }
   }
   const post = stops.filter((q) => q.post);
   if (post.length) { const q = seeded((h * 11 + 3) % 2147483647 || 1); q(); q(); const s = post[Math.floor(q() * post.length)]!; out.push({ id: `${day}:${s.id}:letter`, kind: "letter", to: s.id, item: "Letter", n: 1, pay: s.post! + Math.floor(q() * 6), day }); }
@@ -99,10 +99,10 @@ export class Errands implements Extra {
   private stop(id: string) { return this.stops.find((s) => s.id === id)!; }
   private loads(c: PlaceCtx): Load[] {
     const p = c.me;
-    return [...c.stores.boxes.map((b) => ({ b, ...(b === c.stores.carried ? { x: p.x, z: p.z } : { x: b.x, z: b.z }), hand: () => c.stores.remove(b) })), ...this.o.carts().flatMap((k) => k.load.map((b) => ({ b, x: k.x, z: k.z, hand: () => k.hand(b) })))];
+    return [...c.stores.boxes.map((b) => ({ b, ...(b === c.stores.carried ? { x: p.x, z: p.z } : { x: b.x, z: b.z }), hand: () => c.stores.remove(b) })), ...[...this.o.carts(), ...(c.holds?.() ?? [])].flatMap((k) => k.load.map((b) => ({ b, x: k.x, z: k.z, hand: () => k.hand(b) })))];
   }
   /** the crates of a haul that are at its door */
-  private brought(c: PlaceCtx, e: Errand) { const s = this.stop(e.to); return this.loads(c).filter((l) => l.b.tag === e.id && (l.b.items[e.item] ?? 0) >= FILL && Math.hypot(l.x - s.x, l.z - s.z) < (e.kind === "cart" ? YARD : DOOR)); }
+  private brought(c: PlaceCtx, e: Errand) { const s = this.stop(e.to); return this.loads(c).filter((l) => l.b.tag === e.id && (l.b.items[e.item] ?? 0) >= FILL && Math.hypot(l.x - s.x, l.z - s.z) < (e.kind === "cart" ? (this.far(e)?.by ? QUAYSIDE : YARD) : DOOR)); }
   private ready(c: PlaceCtx, e: Errand) { return hauled(e) ? this.brought(c, e).length >= e.n : (c.bag[e.item] ?? 0) >= e.n; }
   private text(e: Errand) {
     const s = this.stop(e.to);
@@ -114,7 +114,7 @@ export class Errands implements Extra {
     const f = this.far(e);
     if (f) for (let i = 0; i < e.n; i++) { const a = (Math.floor(i / 2) - 1.5) * 0.95, b = (i % 2) * 0.95, S = Math.sin(f.yaw), C = Math.cos(f.yaw); c.stores.add({ kind: "crate", items: { [e.item]: FILL }, x: f.x + a * S + b * C, y: f.y, z: f.z + a * C - b * S, yaw: f.yaw, tag: e.id }); }
     this.on.push(e); this.save(); c.sound("rustle");
-    c.say(f ? `${e.n} crates at ${f.what}. Take your horse and cart: the gold marker shows the place` : e.kind === "haul" ? `The crates are ${this.at}. A handcart takes them all at once` : "Look for the gold marker over the door", 3);
+    c.say(f ? `${e.n} crates at ${f.what}. ${f.by ?? "Take your horse and cart"}: the gold marker shows the place` : e.kind === "haul" ? `The crates are ${this.at}. A handcart takes them all at once` : "Look for the gold marker over the door", 3);
   }
   private finish(c: PlaceCtx, e: Errand) {
     if (!this.ready(c, e)) return;
@@ -136,7 +136,7 @@ export class Errands implements Extra {
       rows.push({ icon: "📌", name: this.text(e), sub: `${s.what}, ${wayTo(p.x, p.z, s)}${have}${e.kind === "haul" ? ` · crates: ${wayTo(p.x, p.z, this.o.quay)} ${this.at}` : e.kind === "cart" ? ` · ${this.brought(c, e).length} of ${e.n} here · the rest: ${this.far(e)!.what}, ${wayTo(p.x, p.z, this.far(e)!)}` : ""} · pays ${e.pay} · by tomorrow night`, btn: "Give up", ok: true, go: () => this.drop(c, e) });
     }
     const offers = errandsOn(this.town, day, this.stops, this.o.far, this.o.loads?.(c) ?? 1).map((e) => (e.kind === "cart" ? { ...e, pay: Math.round(e.pay * (this.o.haulage?.(c) ?? 1)) } : e)).filter((e) => !this.did.includes(e.id) && !this.on.some((o) => o.id === e.id));
-    if (board) for (const e of offers) rows.push({ icon: e.kind === "cart" ? "🐎" : e.kind === "haul" ? "📦" : c.icon(e.item), name: this.text(e), sub: `${this.stop(e.to).what} · pays ${e.pay} 🪙${e.kind === "haul" ? ` · two crates waiting ${this.at}` : e.kind === "cart" ? ` · ${e.n} crates from ${this.far(e)!.what}, ${wayTo(p.x, p.z, this.far(e)!)}: bring a cart` : ""}`, btn: "Take", ok: this.on.length < MOST, go: () => { if (this.on.length < MOST) this.take(c, e); } });
+    if (board) for (const e of offers) rows.push({ icon: e.kind === "cart" ? (this.far(e)?.by ? "⛵" : "🐎") : e.kind === "haul" ? "📦" : c.icon(e.item), name: this.text(e), sub: `${this.stop(e.to).what} · pays ${e.pay} 🪙${e.kind === "haul" ? ` · two crates waiting ${this.at}` : e.kind === "cart" ? ` · ${e.n} crates from ${this.far(e)!.what}, ${wayTo(p.x, p.z, this.far(e)!)}: ${this.far(e)!.by ? "by water" : "bring a cart"}` : ""}`, btn: "Take", ok: this.on.length < MOST, go: () => { if (this.on.length < MOST) this.take(c, e); } });
     if (!board && !this.on.length) rows.push({ icon: "📜", name: "No work taken", sub: this.o.name ? `See the notice board in ${this.o.name}` : "See the notice board in the square, by the market", btn: "", ok: false, go: none });
     if (board && !offers.length) rows.push({ icon: "🌙", name: "Nothing more today", sub: "New notices go up in the morning", btn: "", ok: false, go: none });
     rows.push({ icon: "🤝", name: `Your good name${this.o.name ? ` in ${this.o.name}` : ""}: ${this.jobs} job${this.jobs === 1 ? "" : "s"} done`, sub: `The town's trades pay you ${Math.round(this.name() * 100)}% more (at most ${NAME_MOST * 100}%)`, btn: "", ok: false, go: none });

@@ -107,6 +107,7 @@ body.g-on #ride{right:calc(18px + var(--sr))}
 body:not(.touchy) #g-guard{bottom:calc(118px + var(--sb))}
 /* what you are fighting, and how much is left of it */
 #g-foe{position:fixed;left:50%;top:calc(104px + var(--st) + var(--tut));transform:translateX(-50%);width:min(190px,46vw);padding:6px 12px 8px;border-radius:14px;box-sizing:border-box;display:none;pointer-events:none;z-index:4;font:700 13px system-ui,sans-serif;text-align:center}
+body.g-guided #g-foe{top:calc(142px + var(--st) + var(--tut))}
 #g-foe.on{display:block}#g-foe i{display:block;height:6px;margin-top:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
 #g-foe u{display:block;height:100%;background:#e5533b;border-radius:3px;transition:width .15s}#g-foe.open{border-color:#ffd24a}#g-foe.open u{background:#ffd24a}
 /* the door or the ship's ladder here: its own button, over the big one */

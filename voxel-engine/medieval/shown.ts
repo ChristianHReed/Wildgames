@@ -51,6 +51,8 @@ const HOMES: Record<string, { jar: string; chest: [string, number, string] }> = 
   Meriel: { jar: "Honey", chest: ["Tulip bulbs", 3, "“Put them in before the frost, and don't tell my neighbour.”"] }, Gervase: { jar: "Salt", chest: ["Leather", 1, "“For a pair of boots I never got round to.”"] },
   Edony: { jar: "Basil", chest: ["Candles", 2, "“The nights are long out here. Take some light with you.”"] }, Ralf: { jar: "Salt", chest: ["Wood", 5, "“Good dry oak. I've a shed full.”"] },
   Sabina: { jar: "Dried herbs", chest: ["Wool", 2, "“From my sister's sheep. She has too many opinions, and too many sheep.”"] }, Walter: { jar: "Honey", chest: ["Pumpkin seeds", 3, "“They'll take over the garden. You've been warned.”"] },
+  Marjory: { jar: "Salt", chest: ["Rope", 1, "“My husband's. He has gone off knots.”"] }, Tobias: { jar: "Dried herbs", chest: ["Spices", 1, "“Fell off a ship. That's my story.”"] },
+  Lettice: { jar: "Honey", chest: ["Salt fish", 2, "“Take them, please. It's all we ever eat.”"] }, Barnaby: { jar: "Dried fish", chest: ["Arrow", 6, "“For the gulls. I never hit one.”"] }, Emmot: { jar: "Salt", chest: ["Wine", 1, "“The captain gave it me for sewing his buttons on.”"] },
   Alard: { jar: "Salt", chest: ["Hide", 1, "“A good deer hide. It's only feeding moths here.”"] }, Simon: { jar: "Honey", chest: ["Cloth", 1, "“Bought too much for the curtains. It's yours.”"] },
 };
 const KEGS = [["ale", "🍺"], ["cider", "🍏"], ["mead", "🍯"], ["perry", "🍐"]] as const, MUG = 2;

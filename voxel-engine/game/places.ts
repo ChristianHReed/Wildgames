@@ -16,7 +16,7 @@ import { nums } from "./nums";
 import type { Player } from "../farm/player";
 import type { Extra, ExtraCtx } from "./layout";
 import type { NetPart } from "../farm/scene";
-import type { Stores } from "./storage";
+import type { Box, Stores } from "./storage";
 import type { Path } from "./ranks";
 import type { ToolId } from "./kit";
 
@@ -50,6 +50,8 @@ export type PlaceCtx = ExtraCtx & {
   has?(deed: string): boolean; gain?(deed: string): void;
   /** do you own this tool (kit.ts)? it is yours from now on; and use it here and now: it goes into your hand, and you swing it */
   owns?(tool: ToolId): boolean; learnTool?(tool: ToolId): void; wield?(tool: ToolId): void;
+  /** what your boats carry, as a cart's load (game/errands.ts) */
+  holds?(): { load: Box[]; x: number; z: number; hand(b: Box): void }[];
   /** your rank on a path (ranks.ts) */
   rank?(p: Path): number;
   /** tell the tour something was done */
