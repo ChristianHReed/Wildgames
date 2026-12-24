@@ -6,6 +6,7 @@
 import { onceADay, spot, type Place, type PlaceCtx, type Row } from "../game/places";
 import { wayTo, type Errands } from "../game/errands";
 import type { Berth, Wagon } from "../game/wagon";
+import type { Mount } from "../game/mount";
 
 export type H = (x: number, z: number) => number;
 type XZ = { x: number; z: number };
@@ -26,8 +27,18 @@ export function wellPlace(id: string, x: number, y: number, z: number): Place {
 
 export const boardPlace = (id: string, title: string, x: number, y: number, z: number, work: Errands): Place => ({ id, near: spot(x, y, z, 1.9), acts: () => [{ id, icon: "📜", label: "Notice board", go: (c) => { c.sound("rustle"); c.panel(`📜 ${title}`, () => work.rows(c, true)); } }] });
 
+/** what you ride and drive, wherever you go: the carts and wagons, and the saddle horse */
+export type Teams = { wagons: readonly Wagon[]; mount: Mount };
+/** your saddle horse, at a stable */
+const mountRow = (c: PlaceCtx, x: number, z: number, stand: readonly Berth[], mount: Mount): Row => {
+  const here = Math.hypot(mount.x - x, mount.z - z) < 8;
+  return { icon: "🐎", name: "Saddle horse", sub: here ? "✓ Here, saddled: walk up to it and ride" : `${wayTo(c.me.x, c.me.z, mount)} · it comes if you whistle, too (☰, Arms)`, btn: here ? "" : "Bring here", ok: !here, go: () => {
+    const b = [...stand.flatMap((q) => [{ ...q, x: q.x + 5 }, { ...q, x: q.x - 5 }]), ...stand].find((q) => mount.fits(c, q)); if (!b) { c.say("Move what's standing in the yard first", 2); return; }
+    mount.bring(b); c.sound("whinny"); c.say("🐎 The stable lad leads your horse out", 2);
+  } };
+};
 /** a stable: send for a cart left behind, wherever that was, or buy a bigger one (`stand`: where they are brought to) */
-export const stablePlace = (id: string, x: number, y: number, z: number, stand: readonly Berth[], wagons: readonly Wagon[]): Place => ({ id, near: spot(x, y, z, 2.6), acts: () => [{ id, icon: "🐴", label: "Stable", go: (c) => c.panel("🐴 Stable", () => wagons.map((w): Row => {
+export const stablePlace = (id: string, x: number, y: number, z: number, stand: readonly Berth[], { wagons, mount }: Teams): Place => ({ id, near: spot(x, y, z, 2.6), acts: () => [{ id, icon: "🐴", label: "Stable", go: (c) => c.panel("🐴 Stable", () => [mountRow(c, x, z, stand, mount), ...wagons.map((w): Row => {
   const k = w.cls, berth = () => stand.find((b) => w.fits(c, b)), here = stand.some((b) => Math.hypot(b.x - w.x, b.z - w.z) < 3), load = w.load.length ? ` · ${w.load.length} aboard` : "";
   if (!w.owned) return { icon: k.icon, name: `${k.name} · ${k.price} 🪙`, sub: `${k.blurb}. Carries ${w.holds} crates`, btn: `Buy ${k.price}`, ok: c.coins() >= k.price, go: () => {
     const b = berth(); if (!b) { c.say("Move what's standing in the yard first", 2); return; }
@@ -37,7 +48,7 @@ export const stablePlace = (id: string, x: number, y: number, z: number, stand: 
     const b = berth(); if (!b) { c.say("Move what's standing in the yard first", 2); return; }
     w.bring(b); c.sound("bell"); c.say(`${k.icon} The stable lad brings your ${k.name.toLowerCase()} round`, 2.2);
   } };
-})) }] });
+})]) }] });
 
 /** a bed along a house's z, its head to -z (`at`: a point of the house in the world): who feeds you, what a night costs */
 export function bedPlace(id: string, b: { x: number; z: number }, y: number, yaw: number, at: (lx: number, lz: number) => readonly [number, number], o: { cost: number; hungry: string; label?: string; ok?(): string | null }): Place {

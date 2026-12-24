@@ -37,11 +37,14 @@ export function moment(id: MoveId, t: number): Moment {
 /** which moves a tool is used with (one after another when used again at once), and how long one takes (s); `left`: where on the handle the left hand holds on (m from the right, toward its top); `legs`: how much the legs do of it; `tip`: how much further forward the tool points than the clip has it (rad) */
 const USES: Partial<Record<ToolKind, { moves: readonly MoveId[]; secs: number; left?: number; legs?: number; tip?: number }>> = {
   sword: { moves: ["slashA", "slashB", "slashC"], secs: 0.7 },
+  waraxe: { moves: ["slashC", "slashA"], secs: 1.0 },
   axe: { moves: ["chop"], secs: 0.85, tip: 0.8 }, break: { moves: ["chop"], secs: 0.7, tip: 0.8 },
   hoe: { moves: ["dig"], secs: 0.9, left: -0.32, legs: 0.35, tip: 0.5 },
   sickle: { moves: ["reap"], secs: 1.0 }, trowel: { moves: ["plant"], secs: 1.35 }, can: { moves: ["water"], secs: 1.5 },
 };
-export const useOf = (kind: ToolKind) => (DATA ? USES[kind] : undefined);
+/** (a longsword is held in both hands) */
+const BOTH: Record<string, number> = { longsword: -0.13 };
+export const useOf = (kind: ToolKind, model?: string) => { const u = DATA ? USES[kind] : undefined; return u && model && BOTH[model] ? { ...u, left: BOTH[model] } : u; };
 /** how long a swing takes: as the move does, where it is seen */
 export const swingSecs = (kind: ToolKind, seen: boolean) => (seen && useOf(kind)?.secs) || SWING[kind];
 /** a swing's clock (0..1, the blow at IMPACT) to the move's */

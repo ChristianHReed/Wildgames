@@ -51,7 +51,9 @@ export type Look = {
   topKind?: TopKind; top?: RGB; legKind?: LegKind; legs?: RGB; shoe?: ShoeKind; shoeRgb?: RGB; hatKind?: HatKind; hatRgb?: RGB; neck?: NeckKind; neckRgb?: RGB;
 };
 /** what the weather has them wearing over their clothes (game/weather.ts) */
-export type Weather = { jumper?: boolean; oilskin?: boolean };
+export type Weather = { jumper?: boolean; oilskin?: boolean;
+  /** armor over it all (game/arms.ts, by id; armory.ts): on the head, the body and the legs, and a shield (on the arm when a hand weapon is held) */
+  helm?: string; body?: string; legs?: string; shield?: string };
 
 // (these lists are saved by place: add to the end, never in the middle. `order` is how the creator shows them)
 /** body types, for either body at either age: how much wider (or narrower) than the usual one each measurement is, and
@@ -287,7 +289,7 @@ const cache = new Map<string, Float32Array>();
 const cached = (key: string, make: () => Float32Array) => { let m = cache.get(key); if (!m) { m = make(); if (cache.size > 600) cache.delete(cache.keys().next().value!); cache.set(key, m); } return m; };
 /** the 11 part meshes of a look (character.ts order), each in its own space, cozy proportions applied */
 export function buildParts(look: Look, w: Weather = {}): Float32Array[] {
-  const L = tidy(look), W = wearOf(L), wk = w.oilskin ? "o" : w.jumper ? "j" : "", who = `${L.sex}${L.age}${L.build}|${L.skin}|${wk}`;
+  const L = tidy(look), W = wearOf(L), wk = `${w.oilskin ? "o" : w.jumper ? "j" : ""}${w.helm ?? ""}`, who = `${L.sex}${L.age}${L.build}|${L.skin}|${wk}`;
   const top = `${W.top.kind}${W.top.rgb}`, legs = `${W.legs.kind}${W.legs.rgb}`;
   const at = `${L.headUp}/${L.headFwd}`, headK = `${who}|${at}|${L.hair}|${L.hairColour}|${L.beard}|${L.beard ? beardDye(L) : ""}|${L.eyes}|${L.brows}|${L.nose}|${L.face}|${L.lips}|${L.blush}|${L.lashes ?? ""}|${L.glasses}|${L.earrings}|${W.hat}${W.hatRgb ?? ""}|${W.hat === "scarf" || W.hat === "sunhat" ? W.top.rgb : ""}|${W.top.kind === "peacoat" || W.top.kind === "jumper"}`;
   const hips = cached(`hips|${who}|${legs}|${top}`, () => hipsModel(L, w));

@@ -4,6 +4,7 @@ import { hex } from "../farm/farm-scene";
 import { PEDLAR, SPOTS, houseOf, inHouse } from "./town";
 import type { Room } from "./rooms";
 import { customerJobs } from "../game/customers";
+import { MILLFORD_PENS } from "./millford-life";
 import type { Layout } from "../game/layout";
 
 type H = (x: number, z: number) => number;
@@ -46,5 +47,6 @@ export function townsfolk(h: H, market: Pick<Layout, "market" | "regulars">) {
     { kind: "sheep", n: 11, x0: P.x0 + 1, z0: P.z0 + 1, x1: P.x1 - 1, z1: P.z1 - 1 },
     { kind: "hen", n: 5, x0: S.home[0] - 1, z0: S.home[1] - 3, x1: S.home[0] + 5, z1: S.home[1] + 1 },
     { kind: "hen", n: 4, x0: 11, z0: 19, x1: 17, z1: 24 },
+    ...MILLFORD_PENS, // (the game knows one flock, so every town's animals are in it)
   ]);
 }

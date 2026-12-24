@@ -12,16 +12,23 @@ import { savedLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
 import { loading, hideLoading } from "../farm/loading";
 import { Fair } from "../island/chain/fair";
-import { TOWN, REALM } from "./terms";
+import { MILLFORD, TOWN, TOWN2, REALM } from "./terms";
 import { loadRealm } from "./realm";
 import { HALF, heightAt, makeLand, realmScene, waterAt, WILD, woodland } from "./land";
-import { townLayout } from "./town";
+import { PATHS, townLayout } from "./town";
 import { townsfolk } from "./folk";
 import { lakeside } from "./lakeside";
+import { MARKET_NOW, millford } from "./millford-life";
+import { O, millfordBoxes } from "./millford";
+import { castle } from "./castle-life";
+import { C } from "./castle";
 import { Wildlife } from "./wildlife";
 
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
 const NEAR = 560;
+
+/** which of the realm's places is nearest: Lakeside, Millford or the castle */
+const nearest = (x: number, z: number) => [[0, 0], [O.x, O.z], [C.x, C.z]].map(([a, b], i) => [Math.hypot(a! - x, b! - z), i] as const).sort((p, q) => p[0] - q[0])[0]![1];
 
 async function go() {
   document.title = TITLE;
@@ -33,10 +40,14 @@ async function go() {
   layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200]].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
   layout.water = waterAt;
   layout.finds = { kind: "wood", spots: woodland(), perDay: 8 };
-  const town = lakeside(heightAt);
-  layout.stations = town.stations; layout.work = town.work;
-  layout.extras = () => [townsfolk(heightAt, layout), new Fair(REALM, layout.fair!, heightAt), ...town.extras(), new Wildlife(WILD)];
-  setSeaChart({ here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
+  const town = lakeside(heightAt), second = millford(heightAt, town.teams), hill = castle(heightAt, town.teams), all = [town, second, hill];
+  layout.towns = [{ isle: MILLFORD, market: MARKET_NOW }];
+  layout.stations = all.flatMap((t) => t.stations);
+  const boxes = layout.boxes!; layout.boxes = () => [...boxes(), ...millfordBoxes(heightAt)];
+  // (the work of the place you are in, and any you have in hand from the others)
+  layout.work = (c) => { const here = nearest(c.me.x, c.me.z); return all.filter((t, i) => i === here || t.work.busy()).flatMap((t) => t.work.rows(c, false)); };
+  layout.extras = () => [townsfolk(heightAt, layout), new Fair(REALM, layout.fair!, heightAt), ...all.flatMap((t) => t.extras()), new Wildlife(WILD)];
+  setSeaChart({ roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }], here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));
     return [c[0] * k, c[1] * k, c[2] * k];

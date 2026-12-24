@@ -67,6 +67,8 @@ export class Errands implements Extra {
   private get at() { return this.o.quay.what ?? "by the jetty"; }
   /** is any work from this board in hand? */
   busy() { return this.on.length > 0; }
+  /** how many jobs you have done for the town */
+  get done() { return this.jobs; }
   /** what your good name adds to what the trades pay (0..NAME_MOST) */
   name() { return Math.min(NAME_MOST, this.jobs * 0.02); }
   private far(e: Errand) { return e.kind === "cart" ? this.o.far?.find((f) => f.id === e.from) ?? null : null; }

@@ -210,9 +210,13 @@ export type Game = {
     loosed(): void;
     /** how far along a ray (origin o, unit d, up to len) it meets an animal, or null */
     mark(o: readonly number[], d: readonly number[], len: number): number | null;
+    /** how long a full draw takes (s; 0.9), and how far off the middle of the view the aim is now (ndc: it sways on horseback) */
+    secs?(): number; sway?(): [number, number];
     /** an arrow flew from a to b at `speed` m/s: true if it struck an animal */
     struck(a: readonly number[], b: readonly number[], speed: number): boolean;
   };
+  /** which weapon of its kind a tool is (farm/tools.ts), and how long a swing of it takes (s), where the game has its own idea */
+  weapon?(kind: string): { model: string; secs?: number } | null;
   /** what the hand holds instead of the tool (a fishing rod), or null */
   held(eye: number[], dir: number[], bob: number): Float32Array | null;
 };

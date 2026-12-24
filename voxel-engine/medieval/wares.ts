@@ -7,11 +7,13 @@ import { Tris, hex } from "../farm/farm-scene";
 import { PI } from "../island/med-kit";
 import { choreOf, isOpen, onceADay, type Marks, type PlaceCtx, type Trade } from "../game/places";
 import type { Shown } from "../game/shown";
+import { gearOf } from "../game/arms";
+import { gearMesh } from "../farm/armory";
 import { M } from "./kit";
-import { jar, lid, spear, tankard, type Loose } from "./loose";
+import { jar, lid, tankard, type Loose } from "./loose";
 import { within, type Built } from "./plan";
 import { sale } from "./shown";
-import { CLAY, HIDE, IRON, SHELVES, STEEL, WAX, stonesAt } from "./workshops";
+import { CLAY, HIDE, SHELVES, STEEL, WAX, stonesAt } from "./workshops";
 
 type RGB = readonly [number, number, number];
 export type At = { x: number; y: number; z: number; yaw: number };
@@ -30,12 +32,6 @@ export const hides = (c: RGB) => once(`hides${c.join()}`, (t) => { for (let k = 
 export const keg = () => once("keg", (t) => { t.cylinder("z", 0, 0.19, 0, 0.19, 0.5, 10, M.oakC, M.plank); for (const z of [-0.17, 0.17]) t.cylinder("z", 0, 0.19, z, 0.2, 0.035, 10, M.iron); t.cylinder("z", 0, 0.12, 0.28, 0.022, 0.09, 5, M.gold); });
 export const sackOf = () => once("sack", (t) => { t.ellipsoid(0, 0.2, 0, 0.2, 0.22, 0.17, 0, 8, () => M.sack); t.cylinder("y", 0, 0.43, 0, 0.07, 0.08, 7, M.sack, M.cream); });
 export const clayHeap = () => once("clay", (t) => { t.ellipsoid(0, 0.08, 0, 0.5, 0.2, 0.42, 0, 8, () => CLAY); t.ellipsoid(0.24, 0.16, 0.1, 0.18, 0.14, 0.17, 0.6, 7, () => hex("#c08058")); t.obox([-0.24, 0.45, 0], [0.25, 0.97, 0], [0.97, -0.25, 0], [0, 0, 1], [0.5, 0.018, 0.018], M.plank); });
-export const shield = (a: RGB, b: RGB) => once(`shield${a.join()}`, (t) => { // (flat to a wall behind it, to -z)
-  const P: [number, number][] = [[-0.26, 0.32], [0.26, 0.32], [0.26, 0.02], [0.15, -0.24], [0, -0.38], [-0.15, -0.24], [-0.26, 0.02]];
-  for (let k = 0; k < P.length; k++) { const p = P[k]!, q = P[(k + 1) % P.length]!; t.tri([0, 0, 0.075], [q[0], q[1], 0.02], [p[0], p[1], 0.02], k % 2 ? a : b); t.quad([p[0], p[1], 0], [p[0], p[1], 0.02], [q[0], q[1], 0.02], [q[0], q[1], 0], M.iron); } t.ellipsoid(0, 0, 0.07, 0.06, 0.06, 0.035, 0, 8, () => STEEL); });
-export const sword = () => once("sword-hung", (t) => { t.box(-0.025, -0.78, -0.007, 0.025, -0.02, 0.007, STEEL); t.box(-0.1, -0.02, -0.018, 0.1, 0.02, 0.018, M.gold); t.box(-0.016, 0.02, -0.014, 0.016, 0.16, 0.014, M.oakB); t.ellipsoid(0, 0.18, 0, 0.03, 0.03, 0.03, 0, 6, () => M.gold); });
-export const helm = () => once("helm", (t) => { t.ellipsoid(0, 0.12, 0, 0.13, 0.16, 0.15, 0, 10, () => STEEL); t.cylinder("y", 0, 0.07, 0, 0.145, 0.05, 10, IRON); t.box(-0.014, 0, 0.13, 0.014, 0.12, 0.16, IRON); });
-export const bowHung = () => once("bow-hung", (t) => { for (let k = 0; k < 8; k++) { const a = -0.62 + k * 0.155, b = a + 0.155, x = (q: number) => 0.16 * (1 - (q / 0.62) ** 2); t.obox([(x(a) + x(b)) / 2, -0.62 + (a + b) / 2, 0], [(x(b) - x(a)) / 0.17, 0.155 / 0.17, 0], [0.155 / 0.17, -(x(b) - x(a)) / 0.17, 0], [0, 0, 1], [0.085, 0.014, 0.014], M.plank); } t.box(-0.004, -1.24, -0.003, 0.002, 0, 0.003, M.cream); });
 export const sheaf = () => once("sheaf-arrows", (t) => { for (let k = 0; k < 6; k++) { const a = k * 1.05, x = Math.cos(a) * 0.045, z = Math.sin(a) * 0.045; t.cylinder("y", x, 0.36, z, 0.008, 0.72, 4, M.plank); t.box(x - 0.02, 0.6, z - 0.003, x + 0.02, 0.7, z + 0.003, k % 2 ? M.cream : M.red); } t.cylinder("y", 0, 0.34, 0, 0.07, 0.06, 7, M.oakC); });
 export const ledger = () => once("ledger", (t) => { t.box(-0.2, 0, -0.14, 0.2, 0.035, 0.14, M.red); t.quad([-0.19, 0.045, 0.13], [0, 0.055, 0.13], [0, 0.055, -0.13], [-0.19, 0.045, -0.13], M.cream); t.quad([0, 0.055, 0.13], [0.19, 0.045, 0.13], [0.19, 0.045, -0.13], [0, 0.055, -0.13], M.cream); t.box(0.22, 0, 0, 0.27, 0.07, 0.05, M.dark); });
 export const scales = () => once("scales", (t) => { t.cylinder("y", 0, 0.02, 0, 0.09, 0.04, 8, M.gold); t.cylinder("y", 0, 0.22, 0, 0.012, 0.4, 5, M.gold); t.box(-0.2, 0.4, -0.008, 0.2, 0.42, 0.008, M.gold); for (const e of [-1, 1]) { t.box(e * 0.19 - 0.003, 0.2, -0.003, e * 0.19 + 0.003, 0.4, 0.003, M.iron); t.cylinder("y", e * 0.19, 0.19, 0, 0.07, 0.02, 8, M.gold); } });
@@ -120,16 +116,17 @@ export function shopThings(id: string, o: Built, at: At, S: Shops): Shown[] {
       fixed("spit", L + 0.5, 0.75, 0.65, 0.35, job(S, t!, "Turn the spit"), { icon: "🍖" });
       break;
     case "barracks":
-      for (let k = 0; 0.55 + k * 0.4 < iz - 0.25; k++) lay(ix - 0.16, 0.08, 0.55 + k * 0.4, spear(), ARMS.spear);
-      lay(L + 1.0, 0, 1.9, helm(), ARMS.helm);
+      for (let k = 0; 0.55 + k * 0.4 < iz - 0.25; k++) out.push(armed(`${id}/spear${k}`, "boar-spear", put(at, ix - 0.16, F + 0.02, 0.55 + k * 0.4, k), "stood", undefined, { price: 0, back: 1e9, said: "🔱 A boar spear. “Bring it back in one piece,” says Oda, without much hope" }));
+      out.push(armed(`${id}/hat`, "kettle-hat", put(at, L + 1.0, F, 1.9, Math.PI), "lies", t));
       fixed("cot", L + 0.55, 0.45, 0.7, 0.5, (c) => ({ label: "Lie on the cot", go: () => c.say("🛏️ “That's Wulf's,” says somebody. “Ask the serjeant for the beds upstairs.”", 2.6) }), { icon: "🛏️", last: true });
       break;
     case "armoury": {
-      const zs = (k: number) => -0.3 + k * 0.42;
-      for (let k = 0; zs(k) < iz - 0.25; k++) { if (k % 2) lay(L + 0.13, 1.7, zs(k), sword(), ARMS.sword, Math.PI / 2); else lay(L + 0.14, 0.1, zs(k), spear(), ARMS.spear); }
-      for (let k = 0; 0.6 + k * 0.55 < iz - 0.3; k++) { lay(ix - 0.11, 1.55, 0.6 + k * 0.55, shield([M.blue, M.red, M.green][k % 3]!, M.gold), ARMS.shield, -Math.PI / 2); lay(ix - 0.2, 0, 0.6 + k * 0.55, sheaf(), { ...ARMS.sheaf, shut: shut(t!) }); }
-      lay(0.35, 0.75, 0.4, helm(), ARMS.helm, 0.4); lay(0.95, 0.75, 0.4, helm(), ARMS.helm, -0.3);
-      lay(1.6, 1.95, iz - 0.03, bowHung(), ARMS.bow, Math.PI);
+      const wall = ["boar-spear", "longsword", "winged-spear", "war-axe", "horn-bow", "mace"] as const, gear = (g: string, x: number, y: number, z: number, yaw: number, how: How) => out.push(armed(`${id}/${g}`, g, put(at, x, F + y, z, yaw), how, t));
+      wall.forEach((g, k) => { const z = -0.3 + k * 0.42; if (z < iz - 0.25) gear(g, L + (g === "horn-bow" ? 0.12 : 0.15), g.endsWith("spear") ? 0.1 : g === "horn-bow" ? 1.45 : 1.68, z, Math.PI / 2, g.endsWith("spear") ? "stood" : g === "horn-bow" ? "lies" : "hung"); });
+      gear("hauberk", ix - 0.42, 0, 0.75, Math.PI / 2, "worn"); gear("coat-of-plates", ix - 0.42, 0, 1.6, Math.PI / 2, "worn"); gear("gambeson", 2.35, 0, iz - 0.5, 0, "worn");
+      gear("round-shield", ix - 0.1, 2.05, 0.75, -Math.PI / 2, "faces"); gear("heater-shield", ix - 0.1, 2.05, 1.6, -Math.PI / 2, "faces"); gear("longbow", 1.55, 1.35, iz - 0.12, Math.PI, "lies");
+      gear("kettle-hat", 0.15, 0.76, 0.3, 0, "lies"); gear("mail-coif", 0.55, 0.76, 0.5, 0.3, "lies"); gear("great-helm", 0.95, 0.76, 0.3, -0.2, "lies"); gear("steel-greaves", 1.35, 0.76, 0.5, 0, "lies"); gear("leather-greaves", -1.0, 0.02, iz - 0.3, 0, "lies");
+      for (let k = 0; k < 3; k++) lay(ix - 0.2, 0, 2.1 + k * 0.02 - k * 0.45 + (k ? 0.05 : 0), sheaf(), { ...SHEAF, shut: shut(t!) });
       lay(-0.42, 0.5, iz - 0.1, (on) => lid(0.37, 0.54, on), { icon: "🧰", r: 0.35, secs: 4, use: (c, m) => { const d = onceADay(c, m, "had"); return { label: "Open the chest", go: () => { c.sound("knock"); if (d.ready) { d.done(); c.give("Arrow", 3); c.say("🧰 Bent arrows. Three of them still fly", 2); } else c.say("🧰 Bent arrows, past mending", 1.6); } }; } }, Math.PI);
       break;
     }
@@ -138,15 +135,21 @@ export function shopThings(id: string, o: Built, at: At, S: Shops): Shown[] {
   if (o.sign && t) fixed("sign", -o.hx + 0.35, 2.03, o.hz + 0.63, 0.4, (c) => ({ icon: t.icon, label: "Read the sign", go: () => c.say(`${t.icon} ${t.name} · ${t.who} · ${t.hours[1] - t.hours[0] >= 24 ? "always open" : `open ${t.hours[0]}:00 to ${t.hours[1]}:00`}`, 2.4) }), { icon: t.icon, reach: 2.6, quiet: true });
   return out;
 }
-/** the castle's arms, on racks and walls */
-export const ARMS: Record<"spear" | "sword" | "shield" | "helm" | "bow" | "sheaf", What> = {
-  spear: { icon: "🔱", name: "a boar spear", r: 0.22, up: 1.3, owned: "boar-spear", back: 1e9, said: "🔱 A boar spear. “Point goes in the boar,” says Ulric" },
-  sword: { icon: "⚔️", name: "the sword", r: 0.2, up: -0.4, use: (c) => ({ label: "Try the sword", go: () => { c.sound("knock"); c.say("⚔️ Good balance. The one at your belt is its cousin", 2); } }) },
-  shield: { icon: "🛡️", name: "the shield", r: 0.32, up: 0, use: (c) => ({ label: "Knock on the shield", go: () => { c.sound("knock"); c.say("🛡️ Limewood and rawhide. It has stopped worse than you", 2); } }) },
-  helm: { icon: "🪖", name: "the helmet", r: 0.18, up: 0.12, use: (c) => ({ label: "Try on the helmet", go: () => { c.sound("knock"); c.say("🪖 It rings when you speak. Too big by half", 2); } }) },
-  bow: { icon: "🏹", name: "the longbow", r: 0.4, up: -0.6, use: (c) => ({ label: "Draw the longbow", go: () => { c.sound("creak"); c.say("🏹 A hundred pounds' pull. You get it halfway", 2); } }) },
-  sheaf: { icon: "🪶", name: "a sheaf of six arrows", r: 0.12, up: 0.4, item: "Arrow", n: 6, price: 6 },
-};
+/** a piece of gear on a rack, for sale for good (game/arms.ts says what it is and costs): its model stood or hung there */
+const PEG = new Map<string, readonly number[]>();
+const flat = (id: string, how: string, turn: (x: number, y: number, z: number) => [number, number, number]) => { const key = `${id}:${how}`; let t = PEG.get(key); if (!t) { const m = gearMesh(id), o: number[] = []; for (let i = 0; i < m.length; i += 7) o.push(...turn(m[i]!, m[i + 1]!, m[i + 2]!), m[i + 3]!, m[i + 4]!, m[i + 5]!); PEG.set(key, (t = o)); } return t; };
+/** how it is set out: a spear on its butt, a sword hung point down from its cross, armor on a stand, a shield flat to the wall behind it */
+type How = "stood" | "hung" | "lies" | "worn" | "faces";
+const HOW: Record<How, (x: number, y: number, z: number) => [number, number, number]> = { stood: (x, y, z) => [x, y + 0.85, z], hung: (x, y, z) => [x, -y, -z], lies: (x, y, z) => [x, y, z], worn: (x, y, z) => [x, y + 0.8, z], faces: (x, y, z) => [-x, y, -z] };
+const stand = () => once("stand", (t) => { t.box(-0.03, 0.05, -0.03, 0.03, 1.5, 0.03, M.oakB); t.box(-0.3, 1.3, -0.025, 0.3, 1.35, 0.025, M.oakB); t.box(-0.25, 0, -0.04, 0.25, 0.05, 0.04, M.oak); t.box(-0.04, 0, -0.25, 0.04, 0.05, 0.25, M.oak); });
+/** (a piece is modelled when it is first seen) */
+const onRack = (id: string, how: How) => () => { const l = flat(`${id}`, how, HOW[how]); return how === "worn" ? [...stand(), ...l] : l; };
+/** a piece of gear set out: yours for good, for its price (`t`: whose it is, and so when it can be had) */
+export function armed(key: string, id: string, at: At, how: How, t?: Trade, more: What = {}): Shown {
+  const g = gearOf(id)!, name = g.name.toLowerCase(), cloth = /greaves$/.test(id);
+  return { id: key, icon: g.icon, name: cloth ? name : `the ${name}`, ...at, tris: onRack(id, how), r: how === "worn" ? 0.4 : how === "faces" ? 0.3 : 0.24, up: { stood: 1.3, hung: -0.4, lies: /bow$/.test(id) ? 0 : 0.14, worn: 1.2, faces: 0 }[how], owned: id, price: g.price, back: 1, said: `${g.icon} The ${name} ${cloth ? "are" : "is"} yours`, ...(t ? { shut: shut(t) } : {}), ...more };
+}
+const SHEAF: What = { icon: "🪶", name: "a sheaf of six arrows", r: 0.12, up: 0.4, item: "Arrow", n: 6, price: 6 };
 /** what lies on Millford's market stalls: the ale, the pots and the leather (`at`: the stall) */
 export function stallThings(id: string, at: At, what: "Ale" | "Pottery" | "Leather", t: Trade): Shown[] {
   const l: Loose[] = [], y = 0.84;

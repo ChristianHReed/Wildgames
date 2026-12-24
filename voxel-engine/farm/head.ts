@@ -11,7 +11,7 @@
 import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
 import { chestBack } from "./clothes";
 import { HEAD } from "./style";
-import { EYES, HAIR_COLOURS, LIPS, SKINS, beardDye, bodyOf, faceOf, wearOf, type Body, type HatKind, type Look, type Weather } from "./looks";
+import { DEFAULT_LOOK, tidy, EYES, HAIR_COLOURS, LIPS, SKINS, beardDye, bodyOf, faceOf, wearOf, type Body, type HatKind, type Look, type Weather } from "./looks";
 
 const CZ = 0.005, TOP = 0.243, OIL: RGB = hx("#edb826"), OIL_D: RGB = hx("#c9941a");
 type Row = [y: number, w: number, f: number, b: number];
@@ -361,7 +361,8 @@ function beardOf(L: Look, H: HeadShape): Low {
 }
 
 // ───────────────────────── hats ─────────────────────────
-type Hat = { mesh: Low; press: Press; /** the crown of the head shows (a flower crown): hair on top stays */ open?: boolean };
+type Hat = { mesh: Low; press: Press; /** the crown of the head shows (a flower crown): hair on top stays */ open?: boolean;
+  /** it covers all the hair (mail); and the face too (a great helm) */ bald?: boolean; shut?: boolean };
 const N = 16, SZ = 1.13;
 type Turn = { p: [r: number, y: number, k: RGB][]; warp?: (a: number, r: number, y: number) => [number, number]; n?: number; sz?: number; cz?: number };
 /** a turned profile: rings from inside the band, out round the brim and up over the crown (each colour is the strip up to that point) */
@@ -379,7 +380,34 @@ function peak(len: number, y: number, drop: number, k: RGB, r = 0.098, spread = 
 }
 const pressAt = (band: number, under = 0.0035, above = 0.03): Press => (y) => (y >= band ? under : lerp(under, 0.06, clamp((band - y) / above, 0, 1)));
 
+/** an iron hat, mail or a helmet (game/arms.ts, by id), for a head */
+function helmOf(id: string, H: HeadShape): Hat | null {
+  const m = new Low(), steel: RGB = hx("#a9b0b6"), dark: RGB = hx("#6d757c"), slit: RGB = hx("#17191c"), brass: RGB = hx("#c9a045");
+  if (id === "kettle-hat") {
+    m.add(turn({ n: 20, p: [[0.092, 0.181, dark], [0.172, 0.152, dark], [0.175, 0.157, steel], [0.112, 0.189, steel], [0.1115, 0.204, dark], [0.106, 0.232, steel], [0.086, 0.26, steel], [0.045, 0.279, steel], [0, 0.284, steel]], warp: (a, r, y) => [r, y - (r > 0.15 ? 0.008 * Math.max(0, Math.cos(a)) : 0)] }));
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + 0.3; m.add(ball([0.112 * Math.sin(a), 0.1965, CZ + 0.004 - 0.112 * SZ * Math.cos(a)], 0.0045, 0.0045, 0.0045, brass, 5, 3)); }
+    return { mesh: m, press: pressAt(0.172) };
+  }
+  if (id === "mail-coif") {
+    const cols = [0, 14, 28, 40, 50, 58, 68, 82, 100, 122, 150, 180].flatMap((d) => (d === 0 || d === 180 ? [d] : [d, 360 - d])).sort((a, b) => a - b).map(rad), ring = (r: number, c: number): RGB => ((r + c) & 1 ? hx("#878f96") : hx("#7a828a"));
+    m.add(capOf(H, { cols, rows: 9, pow: 1.4, line: [[0, 0.196], [28, 0.19], [40, 0.172], [50, 0.125], [58, 0.07], [68, 0.012], [82, -0.012], [180, -0.02]], out: (_a, y) => 0.012 + 0.012 * clamp((0.06 - y) / 0.06, 0, 1), k: ring, edge: 1.15 }, null));
+    // (and up from the collar under the chin)
+    m.add(jawHair(H, { to: 66, cols: 8, rows: 3, top: [[0, 0.018], [30, 0.028], [50, 0.052], [58, 0.075], [66, 0.09]], bottom: () => -0.03, out: () => 0.014, taper: 0.9, k: (r: number, c: number) => ring(r, c) }));
+    return { mesh: m, press: () => 0.003, bald: true };
+  }
+  if (id === "great-helm") {
+    const t = turn({ n: 18, sz: 1.18, p: [[0.104, -0.022, dark], [0.122, -0.02, dark], [0.1255, 0.0, steel], [0.129, 0.09, steel], [0.127, 0.172, dark], [0.1245, 0.178, steel], [0.108, 0.262, steel], [0.098, 0.276, steel], [0, 0.282, steel]], warp: (a, r, y) => [r, y - (y < 0.02 ? 0.02 * Math.max(0, Math.cos(a)) : 0)] });
+    t.front([[-0.108, 0.124], [0.108, 0.124], [0.108, 0.138], [-0.108, 0.138]], slit); // the sights
+    t.front([[-0.011, -0.03], [0.011, -0.03], [0.011, 0.25], [-0.011, 0.25]], brass); t.front([[-0.1, 0.142], [0.1, 0.142], [0.1, 0.16], [-0.1, 0.16]], brass);
+    for (const x of [0.032, 0.05, 0.068]) for (const y of [0.03, 0.055, 0.08]) t.front([[x - 0.0045, y - 0.0045], [x + 0.0045, y - 0.0045], [x + 0.0045, y + 0.0045], [x - 0.0045, y + 0.0045]], slit);
+    m.add(t); return { mesh: m, press: () => 0.003, bald: true, shut: true };
+  }
+  return null;
+}
+/** a helmet by itself, for a head like most */
+export const helmet = (id: string) => { const h = helmOf(id, headShape(tidy({ ...DEFAULT_LOOK }))); return h ? h.mesh : null; };
 export function hatOf(L: Look, H: HeadShape, w: Weather): Hat | null {
+  if (w.helm) return helmOf(w.helm, H);
   const W = wearOf(L), kind: HatKind = w.oilskin ? "souwester" : W.hat, own = W.hatRgb;
   const m = new Low(), tilt = (t: Low, a = 0.07) => t.tilt(a, 0.19, 0);
   const grown = (line: Line, out: number, k: Cap["k"], rows = 5, edge = 1) => capOf(H, { line, out: () => out, k, rows, edge }, null);
@@ -525,7 +553,7 @@ function extras(L: Look, H: HeadShape): Low {
 /** the head by its pieces (the checks look at them one by one) */
 export function headPieces(L: Look, w: Weather = {}) {
   const H = headShape(L), hat = hatOf(L, H, w);
-  return { face: face(L, H), hair: hairOf(L, H, hat, w), beard: beardOf(L, H), hat: hat?.mesh ?? new Low(), extras: extras(L, H) };
+  return { face: face(L, H), hair: hat?.bald ? new Low() : hairOf(L, H, hat, w), beard: hat?.shut ? new Low() : beardOf(L, H), hat: hat?.mesh ?? new Low(), extras: hat?.shut ? new Low() : extras(L, H) };
 }
 export function headModel(L: Look, w: Weather = {}): Float32Array {
   const p = headPieces(L, w);

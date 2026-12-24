@@ -249,6 +249,7 @@ const SFX: Record<string, SfxSpec> = {
   shout: { vol: 0.6, vary: 0.06, make: (a, t, v) => { for (const [d, f] of [[0, 260], [0.22, 300]] as const) { a.tone({ when: t + d, dur: 0.2, vol: v * 0.22, f, f2: f * 0.8, type: "sawtooth" }); a.burst({ when: t + d, dur: 0.2, vol: v * 0.2, f: 1000, q: 1.2 }); } } },
   hoof: { vol: 0.5, vary: 0.1, make: (a, t, v) => { const f = rnd(0.9, 1.12); a.burst({ when: t, dur: 0.07, vol: v * 0.32, type: "lowpass", f: 260 * f, pink: true }); a.burst({ when: t, dur: 0.035, vol: v * 0.09, f: 1150 * f, q: 2.5 }); } },
   creak: { vol: 0.3, make: (a, t, v) => { const f = rnd(0.85, 1.2); a.tone({ when: t, dur: 0.16, vol: v * 0.05, f: 310 * f, f2: 380 * f, type: "sawtooth", vib: 30 }); a.burst({ when: t + 0.05, dur: 0.14, vol: v * 0.16, type: "lowpass", f: 240, pink: true }); } },
+  whistle: { vol: 0.5, vary: 0.03, make: (a, t, v) => { a.tone({ when: t, dur: 0.16, vol: v * 0.3, f: 1500, f2: 2300, type: "sine" }); a.tone({ when: t + 0.2, dur: 0.4, vol: v * 0.3, f: 2350, f2: 1450, type: "sine" }); } },
   whinny: { vol: 0.45, vary: 0.08, make: (a, t, v) => { a.tone({ when: t, dur: 0.25, vol: v * 0.12, f: 620, f2: 980, type: "sawtooth", vib: 16 }); a.tone({ when: t + 0.22, dur: 0.75, vol: v * 0.14, f: 960, f2: 420, type: "sawtooth", vib: 13 }); } },
   click: { files: ["click.mp3"], vol: 0.25, make: (a, t, v) => a.burst({ when: t, dur: 0.03, vol: v * 0.3, f: 3000, q: 2 }) },
 };
