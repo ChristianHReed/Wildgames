@@ -38,7 +38,7 @@ export function moment(id: MoveId, t: number): Moment {
 const USES: Partial<Record<ToolKind, { moves: readonly MoveId[]; secs: number; left?: number; legs?: number; tip?: number }>> = {
   sword: { moves: ["slashA", "slashB", "slashC"], secs: 0.7 },
   waraxe: { moves: ["slashC", "slashA"], secs: 1.0 },
-  axe: { moves: ["chop"], secs: 0.85, tip: 0.8 }, break: { moves: ["chop"], secs: 0.7, tip: 0.8 },
+  axe: { moves: ["chop"], secs: 0.85, tip: 0.8 }, break: { moves: ["chop"], secs: 0.7, tip: 0.8 }, pick: { moves: ["chop"], secs: 0.85, tip: 0.8 },
   hoe: { moves: ["dig"], secs: 0.9, left: -0.32, legs: 0.35, tip: 0.5 },
   sickle: { moves: ["reap"], secs: 1.0 }, trowel: { moves: ["plant"], secs: 1.35 }, can: { moves: ["water"], secs: 1.5 },
 };

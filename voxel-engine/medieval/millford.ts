@@ -11,6 +11,7 @@ import { bench } from "../island/harbour";
 import { haystack, vegRow, well } from "../island/chain/props";
 import { Flats, KindList, Placer, inR, lampsAlong, rect, type P2, type Rect, type RGB } from "../island/chain/kit";
 import { spotsAt, type BoxSpot } from "../game/storage";
+import type { Harbour } from "../game/layout";
 import { M, STORE, storehouse, hitchingRail, jetty, lampPole, stall, townHouse, wagon } from "./kit";
 import { CHURCH, bellTower, church, marketCross } from "./masonry";
 import { E, N, S, W, pad, paved, type Built, type Post } from "./plan";
@@ -54,6 +55,8 @@ export const STALLS = { ale: post(-5, 6.9, S), pots: post(5.4, 6.7, S), hides: p
 export const STANDS: Post[] = [post(27, 5.6, E), post(27, 9.2, E)], RAIL = post(31, 13, S);
 export const JETTY = { x: O.x + 61.6, z: O.z + 65.2, yaw: Math.PI / 4, len: 9 };
 export const QUAY = p(56, 60);
+/** boats on the river tie up here, and trade at the market (game/layout.ts `Harbour`: nobody keeps one here) */
+export const LANDING = (_h: (x: number, z: number) => number): Harbour => ({ id: "millford", name: "Millford's landing", isle: "millford", x: JETTY.x + 6, z: JETTY.z + 6, r: 34, sells: [], berths: {} });
 export const VEG = [[91, "cabbage", 14, 21], [92, "lettuce", -17, 29], [93, "pumpkin", -18.5, 41]] as const;
 export const HAY: P2[] = [p(-52, 6.4), p(-33, 14), p(22, 40), p(20, 43)];
 const WHEAT: Rect[] = [{ x0: O.x - 82, z0: O.z + 8, x1: O.x - 60, z1: O.z + 20 }];

@@ -88,7 +88,7 @@ type Stand = { kind: string; parts: Part[]; from: Placement; at: Placement | nul
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
 export type Cuts = "tree" | "crop";
 export const cutsOf = (kind: string): Cuts | null =>
-  /^(spruce|oak|birch|pine|cypress|olive)/.test(kind) ? "tree" : /^(wheat|meadow)/.test(kind) ? "crop" : null;
+  /^(spruce|oak|birch|pine|cypress|olive|tree-)/.test(kind) ? "tree" : /^(wheat|meadow)/.test(kind) ? "crop" : null;
 /** world cells, end-exclusive: [I0, J0, K0, I1, J1, K1] */
 export type Region = [number, number, number, number, number, number];
 /** the cell a ray hit, the empty cell in front of it, and which face (axis, outward sign) */
@@ -1398,7 +1398,7 @@ const NOTHING = new Float32Array(0);
 type Gatherable = { pull?: number; lie?: number };
 /** what a kind of thing gives when gathered */
 function gatherName(kind: string) {
-  if (/^(spruce|oak|birch|pine|cypress|olive)/.test(kind)) return "Wood";
+  if (/^(spruce|oak|birch|pine|cypress|olive|tree-)/.test(kind)) return "Wood";
   if (/^(house|church|fountain|tower|windmill|bench)/.test(kind)) return "Stone";
   if (/^wheat/.test(kind)) return "Wheat";
   if (/^meadow/.test(kind)) return "Flowers";

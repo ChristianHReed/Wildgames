@@ -4,7 +4,8 @@
  * `yaw` the engine's way: the bow lies along (cos yaw, 0, −sin yaw)). The island scene reserves these places and
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
-import type { Blow, Hit, Shot } from "./arms";
+import type { Blow, Hit, Shot, WeaponClass } from "./arms";
+import type { Talk } from "./talk";
 import type { Foe } from "./fight";
 import type { Boat, BoatSpec, Cargo, Berth } from "./boat";
 import type { Beast } from "./livestock";
@@ -18,6 +19,17 @@ export type Rect = { x0: number; z0: number; x1: number; z1: number };
 import type { Water } from "./catches";
 /** a place something stands: on what (y), turned by yaw */
 export type Spot = { x: number; y: number; z: number; yaw: number };
+/**
+ * A harbour in a land with more than one (medieval/): both your boats lie afloat, a fishing boat and a trading ship, and
+ * any harbour can send for the ones it has a berth for. `isle`: the market it serves; boats lying within `r` of (x, z)
+ * trade there, as carts by the stall do. `sells`: the classes its harbourmaster sells (game/fleet.ts).
+ */
+export type Harbour = {
+  id: string; name: string; isle: string; x: number; z: number; r: number;
+  sells: readonly string[]; berths: { fish?: Berth; cargo?: Berth }; /** where a rowboat is brought */ slip?: { x: number; z: number; yaw: number };
+  /** where you ask the harbourmaster, and the shipwright (his yard paints and fits what lies in the harbour); a mere landing has neither */
+  desk?: Spot; wright?: Spot;
+};
 export type Layout = {
   /** where fish always gather (off every shore if not given); and, in a land with a sea and fresh water both, which a place is */
   schools?: { x: number; z: number }[]; water?(x: number, z: number): Water;
@@ -34,6 +46,7 @@ export type Layout = {
    * garden plot for sale, and where the preserving bench goes */
   /** the boathouse at the main dock (island/chain/dockside.ts; its front, where you call your boats, to local +z; `piles`:
    * it stands over the water), and where the rowboat lies when you call her there */
+  harbours?: readonly Harbour[];
   boathouse?: Spot & { piles?: boolean; slip: { x: number; z: number; yaw: number } };
   /** the ferry (game/ferry.ts): the stand on the dock (its front to local +z), where the boat lies, where you step
    * ashore from her, and her way out to the open sea: the first point is clear abeam of her mooring; `turn`: how far along it she has room to swing round (m, 9 unless told) */
@@ -76,7 +89,7 @@ export type Layout = {
    * the whole island's berth */
   whole?: string;
   /** the box you walked in with over the line from another section (taken once, when the game starts) */
-  carryIn?: () => { kind: "crate" | "barrel" | "jar" | "store"; items: Record<string, number>; ages?: Record<string, number> } | null;
+  carryIn?: () => { kind: Box["kind"]; items: Record<string, number>; ages?: Record<string, number> } | null;
   /** hearths, ovens and mills about the town that anyone may cook at (game/kitchen.ts) */
   stations?: import("./kitchen").Spot[];
   /** where a hired fisher mends his lines, where he fishes, and the way he faces there (game/helpers.ts), if there is no dock of yours */
@@ -115,6 +128,8 @@ export type ExtraCtx = {
   hurt?(by: string, x: number, z: number): boolean;
   /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
   away?(): boolean;
+  /** somebody in the land by name: where they are now */
+  person?(name: string): { x: number; y: number; z: number } | null;
   /** on a horse: how fast it goes (m/s; null: on foot) */
   riding?(): number | null;
   /** the other players here, and this device's seat among them (0: the host, or alone) */
@@ -158,13 +173,23 @@ export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: num
 export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null;
   /** what there is to fight within `far` (m, to its side) of someone at (x, z), nearest first (game/fight.ts) */ foes?(x: number, z: number, far: number): Foe[];
   /** what just bit at someone at (x, z) was turned aside: it reels for so long (s) */ reel?(x: number, z: number, secs: number): void };
+/** what to do next, where (null: nowhere to point at), and the seconds left for it */
+export type Guide = { icon: string; text: string; to: { x: number; z: number } | null; left?: number };
 /** a cart's load, as a market sees it */
-export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; /** put a box of goods on it (false: no room) */ stow(b: { kind: Box["kind"]; items: Record<string, number> }): boolean; sell(boxes: ReadonlySet<unknown>): void };
+export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; /** put a box of goods on it (false: no room) */ stow(b: { kind: Box["kind"]; items: Record<string, number> }): boolean; sell(boxes: ReadonlySet<unknown>): void;
+  /** things put straight into its crates (another is set on it when the ones it has are full), and taken out again: how many went; how many it can still take of k */
+  pack(k: string, n: number, from: Aged): number; unpack(k: string, n: number, to: Aged): number; roomFor(k: string): number };
+/** things, and how old the fresh ones among them are (game/pantry.ts) */
+export type Aged = { items: Record<string, number>; ages: Record<string, number> };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;
   /** what can be done with it here (game/places.ts); is it in your hands, so you can do nothing else (a cart's handles); keep its state */
   acts?(c: PlaceCtx): PlaceAct[]; /** ... and with what a tap meets (its ray, from the camera) */ tapAt?(c: PlaceCtx, eye: readonly number[], dir: readonly number[]): PlaceAct | null; grips?(): boolean; save?(): void; quarry?: Quarry;
+  /** what somebody says, with anything this adds to it; something of the hunt fell to you (by kind) */
+  speak?(who: string, talk: Talk, c: PlaceCtx): Talk; felled?(kinds: readonly string[], how: { cls: WeaponClass; saddle: boolean }, c: ExtraCtx): void;
+  /** where you are bound, for the top of the screen; what it marks on the map; and its list, on a tap */
+  guide?(c: PlaceCtx): Guide | null; chart?(c: ExtraCtx): { x: number; z: number; name: string; color: string }[]; log?(c: PlaceCtx): void;
   /** what of it players online share, and which place on it is yours now */
   net?: NetPart; place?(): number | null;
   /** something you drive (game/wagon.ts): are its reins in your hands; go on, by the move stick (returns how far it turned); where you sit; get down */

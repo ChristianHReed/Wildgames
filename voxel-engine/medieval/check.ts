@@ -5,12 +5,13 @@
  *    loose or by the crate at the top rank, and no regular pays more for a thing than it costs in town
  *  - what the market is short of, what the regulars ask for and what the festivals want can all be had here
  *  - every upgrade can be reached, and everything to be found or bought for the house has a model
+ *  - every quest can be taken and done: its people are there, its places are dry, open ground out of town, its goods can be had
  *  - prints what a crate of each thing fetches, best first, and what the regulars pay
  *
  * Exit code 1 when a check fails.
  */
 import { TITLE } from "./setting"; // (first, as on the page)
-import { MILLFORD, REALM } from "./terms";
+import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { PACK, TRADES } from "./lakeside";
 import { lakeside } from "./lakeside";
 import { SOLD } from "./shown";
@@ -22,12 +23,18 @@ import { ordersOn } from "../game/customers";
 import { FEST_WANTS, ISLE_PRICES, pricesNow, SEASON_WANTS, SHORT_OF, TRADING } from "../game/demand";
 import { DECOR, decorModel } from "../game/decor";
 import { CRATE_BONUS, CRATE_FILL, lotAt, priceOf, PRESERVED, SHOP, type Market } from "../game/economy";
-import { RECIPES } from "../game/items";
+import { ICONS, RECIPES } from "../game/items";
+import { MAKES } from "../game/making";
+import { cutsOf } from "../farm/world";
+import { overflow, PACKS, slotsUsed } from "../game/pack";
+import { ARROW, toolOf } from "../game/kit";
+import { packIn, packOut, type Loaded } from "../game/cart";
+import { takes } from "../game/storage";
 import { DEAR, NAME_MOST, sellPrice, type Trade as Shop } from "../game/places";
 import { CHAPTERS, stateOf, STEPS_ALL, type Holdings } from "../game/progress";
 import { DEEDS } from "../game/property";
 import { PATHS, PERK, TOP } from "../game/ranks";
-import { CLASSES, GEAR, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
+import { CLASSES, GEAR, gearOf, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
 import { gearMesh } from "../farm/armory";
 import { DAYS, seasonAt } from "../game/seasons";
 import { REP } from "../game/jobs";
@@ -37,23 +44,33 @@ import { draw, GREAT, SIZES } from "../game/orders";
 import { HELPERS, nightsFish, ROUTES, voyage } from "../game/helpers";
 import { bonusFor, crateCost, GOODS, Trade } from "../game/trade";
 import { YARD } from "../game/yard";
+import { classOf } from "../game/fleet";
 import { castle, CASTLE_TRADES } from "./castle-life";
 import { millford, MILLFORD_TRADES } from "./millford-life";
+import { saltmouth, SALTMOUTH_TRADES } from "./saltmouth-life";
 import { CRAFTS } from "./wares";
+import type { Quest } from "../game/quests";
+import type { TalkInteraction } from "../game/talk";
+import { townsfolk } from "./folk";
+import { heightAt, makeLand, trunkAt, WILD } from "./land";
+import { loadRealm } from "./realm";
+import { townLayout } from "./town";
+import { inTown } from "./towns";
+import { KEEP, LAKE, MILL, QUESTS } from "./quests";
 
-const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES];
+const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES];
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay"]);
-for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); }
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay"]);
+for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
 for (const isle of TRADING) for (const k of Object.keys(ISLE_PRICES[isle]!)) need("the market", k);
 for (const s of Object.values(SEASON_WANTS)) for (const k of Object.keys(s.mul)) need("the season", k);
 for (const s of Object.values(FEST_WANTS)) for (const k of Object.keys(s)) need("a festival", k);
 for (const t of MAKERS) for (const b of t.buys ?? []) need(t.name, b.item);
-if (TRADING.join() !== `${REALM},${MILLFORD}`) problems.push(`the market prices are for ${TRADING.join()}, not ${REALM} and ${MILLFORD}`);
+if (TRADING.join() !== `${REALM},${MILLFORD},${SALTMOUTH}`) problems.push(`the market prices are for ${TRADING.join()}, not ${REALM}, ${MILLFORD} and ${SALTMOUTH}`);
 
 // ── a year of prices ──
 /** what a thing costs to buy, at the cheapest: at Lakeside, and at Millford and the castle over it (what is cheap in one and dear in the other is trade, and worth the drive) */
@@ -71,6 +88,7 @@ function shops(town: string, makers: readonly Shop[], lay: () => void) {
 let teams: ReturnType<typeof lakeside>["teams"];
 shops(REALM, TRADES, () => { const l = lakeside(() => 1); teams = l.teams; boards.Lakeside = l.work; });
 shops(MILLFORD, [...MILLFORD_TRADES, ...CASTLE_TRADES], () => { boards.Millford = millford(() => 1, teams).work; boards["the castle"] = castle(() => 1, teams).work; });
+shops(SALTMOUTH, SALTMOUTH_TRADES, () => { boards.Saltmouth = saltmouth(() => 1, teams).work; });
 const best = new Map<string, number>(), paid = new Map<string, number>(), bad = new Set<string>();
 const gain = new Map<string, number>();
 for (let day = 0; day < YEAR; day++) for (let hour = 0; hour < 24; hour++) {
@@ -84,7 +102,7 @@ for (let day = 0; day < YEAR; day++) for (let hour = 0; hour < 24; hour++) {
     for (const k of GOODS[m.name]!) {
       const c = crateCost(m.name, k, day, hour); if (!have.has(k)) problems.push(`${m.name} sells ${k}, which can't be had`);
       if (lotAt(m, k, CRATE_FILL) * PERK.crateSale(TOP) > c) bad.add(`A crate of ${k}`);
-      for (const o of at) if (o !== m) { const p = `${k} from ${m.name}`; gain.set(p, (gain.get(p) ?? 0) + (lotAt(o, k, CRATE_FILL) * CRATE_BONUS - c) / (YEAR * 24)); }
+      for (const o of at) if (o !== m) { const p = `${k} from ${m.name} to ${o.name}`; gain.set(p, (gain.get(p) ?? 0) + (lotAt(o, k, CRATE_FILL) * CRATE_BONUS - c) / (YEAR * 24)); }
     }
     if (hour === 12) for (const o of ordersOn(m.name, day, m)) { need(o.who, o.item); paid.set(`${o.who}: ${o.n} ${o.item}`, o.pay); if (cost.has(o.item) && cost.get(o.item)! * o.n < o.pay) problems.push(`${o.who} pays ${o.pay} for ${o.n} ${o.item}, which cost less in town`); }
   }
@@ -93,9 +111,28 @@ for (const k of bad) problems.push(`${k} can be sold back at the market for more
 for (const [k, g] of gain) if (g < 10) problems.push(`a crate of ${k} makes ${Math.round(g)} in the other town: not worth the drive`);
 // what a workshop makes from what you bring: nothing to be made from what the shops by it sell
 for (const { needs, to, n } of Object.values(CRAFTS)) {
-  const spent = Object.entries(needs).reduce((v, [k, q]) => v + (costs[MILLFORD]!.get(k) ?? Infinity) * q, 0), made = (best.get(to)! / CRATE_FILL) * n;
+  const spent = Math.min(...[MILLFORD, SALTMOUTH].map((town) => Object.entries(needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0))), made = (best.get(to)! / CRATE_FILL) * n;
   for (const k of Object.keys(needs)) if (!have.has(k)) problems.push(`${to} is made from ${k}, which can't be had`);
   if (spent < made) problems.push(`${n} ${to} made from ${spent} of bought things sell for ${Math.round(made)}`);
+}
+// what you make by hand and at the benches: all of it from things to be had, none of it to be bought, made and sold at a gain
+if (new Set(MAKES.map((m) => m.id)).size !== MAKES.length - 1) problems.push("two things to make share an id"); // (arrows have two ways at the anvil)
+for (const m of MAKES) {
+  for (const k of Object.keys(m.needs)) { if (!have.has(k)) problems.push(`${m.id} is made from ${k}, which can't be had`); if (!ICONS[k]) problems.push(`${k} has no icon`); if (!takes("crate", k)) problems.push(`${k} goes in no crate`); }
+  const o = m.out; if ("gear" in o && !gearOf(o.gear)) problems.push(`there is no ${o.gear} to make`); if ("pack" in o && !PACKS.some((p) => p.id === o.pack)) problems.push(`there is no ${o.pack} to make`); if ("tool" in o && !toolOf(o.tool)) problems.push(`there is no ${o.tool} to make`);
+  if ("item" in o && priceOf(o.item)) for (const town of TRADING) { const spent = Object.entries(m.needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0), made = (best.get(o.item)! / CRATE_FILL) * o.n; if (spent < made) problems.push(`${o.n} ${o.item} made from ${spent} of bought things sell for ${Math.round(made)}`); }
+}
+if (cutsOf("tree-0") !== "tree") problems.push("the axe doesn't fell the trees in the woods (medieval/land.ts names them tree-0, tree-1...)");
+for (const g of GEAR) if (g.made && !MAKES.some((m) => "gear" in m.out && m.out.gear === g.id)) problems.push(`${g.name} is neither sold nor made`);
+for (const p of PACKS.slice(1)) if (!MAKES.some((m) => "pack" in m.out && m.out.pack === p.id)) problems.push(`${p.name} can't be made`);
+{ // the backpack: nothing is lost when an old bag is packed into it, and what is left fits
+  const bag: Record<string, number> = Object.fromEntries([...have].map((k, i) => [k, 1 + ((i * 37) % 90)])), was = { ...bag }, out = overflow(bag, PACKS[0]!.slots, (k) => priceOf(k));
+  for (const [k, n] of Object.entries(out)) { if (n !== was[k]) problems.push(`packing loses some ${k}`); delete bag[k]; }
+  if (slotsUsed(bag) > PACKS[0]!.slots) problems.push("an old bag doesn't fit the backpack"); if (slotsUsed({ Wood: 41 }) !== 3 || slotsUsed({ Wood: 0.5, [ARROW]: 400 }) !== 0) problems.push("slots are counted wrong");
+  // and into a cart and out again
+  const w: Loaded = { load: [], holds: 6, save() {} }, a = { items: { Wood: 70, Fish: 20 } as Record<string, number>, ages: { Fish: 50 } as Record<string, number> };
+  if (packIn(w, "Wood", 70, a) !== 70 || packIn(w, "Fish", 20, a) !== 20 || w.load.length !== 5 || Object.keys(a.items).length) problems.push("a cart doesn't take what it is given");
+  if (packOut(w, "Wood", 99, a) !== 70 || packOut(w, "Fish", 20, a) !== 20 || a.items.Wood !== 70 || a.items.Fish !== 20 || Math.abs(a.ages.Fish! - 50) > 1e-6) problems.push("a cart doesn't hand back what it took");
 }
 
 // ── contracts, great orders and hired hands ──
@@ -117,7 +154,7 @@ for (const g of GREAT) {
   if (PATHS.some((p) => g.wants.filter((x) => x.path === p).length !== 1) || Math.abs(g.wants.reduce((a, x) => a + x.share, 0) - 1) > 0.001) problems.push(`${g.name} doesn't take all three ways of living`);
   if (!DECOR.some((d) => d.id === g.gift && d.collect === "great")) problems.push(`${g.name} gives ${g.gift}, which there is none of`);
   if (g.fest && !FESTS.some((f) => f.id === g.fest && f.isle === g.isle)) problems.push(`${g.name} is for a festival that isn't held there`);
-  for (const x of g.wants) { need(g.name, x.item); if (x.path === "trader" && !TRADING.some((t) => t !== g.isle && GOODS[t]!.includes(x.item))) problems.push(`${g.name} wants ${x.item}, which the other town doesn't make`); }
+  for (const x of g.wants) { need(g.name, x.item); if (x.path === "trader" && !TRADING.some((t) => t !== g.isle && GOODS[t]!.includes(x.item))) problems.push(`${g.name} wants ${x.item}, which no other town makes`); }
   const l = [0, SIZES.length - 1].map((s) => draw(g, 10, { day: 14, hour: 20 }, s));
   for (const o of l) if (o.lines.every((q) => there(g.isle, q.item) < Infinity) && o.lines.reduce((a, q) => a + there(g.isle, q.item) * q.n, 0) < o.pay) problems.push(`${g.name} can be bought whole in its own town for less than it pays`);
   console.log(`  ${g.name}: ${l.map((o) => `${o.lines.map((q) => `${q.n} ${q.item}`).join(", ")} for ${o.pay}`).join(" · ")}`);
@@ -146,7 +183,9 @@ for (const [name, w] of Object.entries(boards)) for (let day = 0; day < YEAR; da
 // ── the way up ──
 const all: Holdings = { deeds: new Set(), ship: null, crew: 0, coins: 1e6, clothes: new Set(), rod: 0, tools: new Set(), ranks: { fisher: TOP, farmer: TOP, trader: TOP }, lean: "farmer" };
 for (let k = 0; k < STEPS_ALL.length; k++) for (const s of STEPS_ALL) if (stateOf(s, all) === "open" || stateOf(s, all) === "next") {
-  if (s.kind === "deed") all.deeds.add(s.id); else if (s.kind === "tool") all.tools!.add(s.id); else if (s.kind === "clothes") all.clothes.add(s.id); else if (s.kind === "rod") all.rod = (all.rod ?? 0) + 1; else problems.push(`${s.name} is a ${s.kind}: there is nowhere to buy one here`);
+  if (s.kind === "deed") all.deeds.add(s.id); else if (s.kind === "tool") all.tools!.add(s.id); else if (s.kind === "clothes") all.clothes.add(s.id); else if (s.kind === "rod") all.rod = (all.rod ?? 0) + 1; else if (s.kind === "crew") all.crew = 2;
+  else if (s.kind === "boat") { const c = classOf(s.id)!; if (c.trade === "fish") all.ship = c.id; else all.laid = c.id; }
+  else problems.push(`${s.name} is a ${s.kind}: there is nowhere to buy one here`);
 }
 for (const s of STEPS_ALL) {
   if (stateOf(s, all) !== "own") problems.push(`${s.name} can never be bought`);
@@ -167,4 +206,38 @@ console.log(`${TITLE}: a crate of ${CRATE_FILL} at its best, off a cart`);
 console.log([...best].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([k, v]) => `  ${k}${PRESERVED.has(k) ? " (keeps)" : ""} ${Math.round(v)}`).join("\n"));
 console.log("the regulars pay about:\n" + [...paid].map(([k, v]) => `  ${k} · ${v}`).join("\n"));
 console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) => `${s.name} ${s.price}${s.rank ? ` (rank ${s.rank})` : ""}`).join(", ")}`).join("\n          "));
-if (problems.length) { console.error("\nPROBLEMS\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); process.exitCode = 1; } else console.log("\nall good");
+
+// ── quests, on the land as it is ──
+async function quests() {
+  await loadRealm(); makeLand();
+  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams)].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
+  const somebody = (q: Quest, who: string) => { if (!folk.some((f) => f.named?.(who))) problems.push(`${q.name}: there is no ${who}`); };
+  const lies = (q: Quest, p: { x: number; z: number }, beasts: boolean) => {
+    const say = (what: string) => problems.push(`${q.name}: (${p.x}, ${p.z}) is ${what}`);
+    if (heightAt(p.x, p.z) < 0.6) say("in the water"); if (inTown(p.x, p.z)) say("in a town"); if (WILD.steep(p.x, p.z) > (beasts ? 0.6 : 0.45)) say("too steep"); if (!beasts && trunkAt(p.x, p.z, 1.6)) say("in a tree");
+    if (!beasts) return;
+    // (room round it for them to come to)
+    let ok = 0; for (let k = 0; k < 32; k++) { const a = k * 2.4, r = 30 + (k % 8) * 11, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; if (heightAt(x, z) > 0.15 && !inTown(x, z) && WILD.steep(x, z) < 1.05) ok++; }
+    if (ok < 16) say("no place for beasts");
+  };
+  const look = (q: Quest) => {
+    somebody(q, q.from); const last = q.steps[q.steps.length - 1]!; if (last.do === "hunt" || last.do === "find") problems.push(`${q.name} ends with nobody to pay`);
+    if (![LAKE, MILL, KEEP].includes(q.credit)) problems.push(`${q.name} is a job for ${q.credit}, which is nowhere`);
+    if (q.gain && !gearOf(q.gain)?.price) problems.push(`${q.name} gives ${q.gain}, which there is none of`);
+    let worth = 0;
+    for (const s of q.steps) {
+      if ("who" in s) somebody(q, s.who);
+      if (s.do === "bring") { need(q.name, s.item); worth += s.n * Math.max(priceOf(s.item), (best.get(s.item) ?? 0) / CRATE_FILL); if (q.daily && Object.values(costs).some((c) => (c.get(s.item) ?? Infinity) * s.n < q.pay)) problems.push(`${q.name} can be bought for less than it pays, every day`); }
+      if (s.do === "find") { if (s.found.length !== s.spots.length) problems.push(`${q.name} has ${s.spots.length} places and ${s.found.length} finds`); for (const p of s.spots) lies(q, p, false); }
+      if (s.do === "hunt" && s.at) lies(q, s.at, true);
+    }
+    if (q.pay + (gearOf(q.gain ?? "")?.price ?? 0) / 2 < worth) problems.push(`${q.name} pays ${q.pay} for ${Math.round(worth)} of goods`);
+  };
+  if (new Set(QUESTS.map((q) => q.id)).size !== QUESTS.length) problems.push("two quests share an id");
+  const done = new Set<string>(); for (let n = -1; n !== done.size;) { n = done.size; for (const t of QUESTS) if (("on" in t ? t.on(0) : t).needs?.every((k) => done.has(k)) ?? true) done.add(t.id); }
+  for (const t of QUESTS) { if (!done.has(t.id)) problems.push(`${t.id} can never be taken`); if ("on" in t) for (let day = 0; day < YEAR; day++) look({ ...t.on(day), daily: true }); else look(t); }
+  console.log(`quests: ${QUESTS.filter((q) => "on" in q).length} every day, ${QUESTS.filter((q) => !("on" in q)).length} told once`);
+}
+void quests().then(() => {
+  if (problems.length) { console.error("\nPROBLEMS\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); process.exitCode = 1; } else console.log("\nall good");
+});

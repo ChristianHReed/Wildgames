@@ -11,6 +11,7 @@ import { PI } from "../island/med-kit";
 import { inHall, inTower, lid, banner, onJetty, onStall, plough, stook, cabbage, type Goods, type Loose } from "./loose";
 import { ARMOR_STANDS, looseIn, type Room } from "./rooms";
 import { gearOf } from "../game/arms";
+import { BENCH, makeRows, type Bench } from "../game/making";
 import { gearMesh } from "../farm/armory";
 import { type TownHouse } from "./kit";
 
@@ -40,7 +41,7 @@ const make = (c: PlaceCtx, from: string, n: number, to: string, k: number, sound
 /** goods for sale: what the button says, the thing you get, whose they are */
 const goods = (t: Trade, item: string, name: string, icon: string, r = 0.14, up = 0.08): Partial<Shown> => ({ item, name, icon, r, up, price: sale(item), shut: shut(t) });
 const tool = (t: Trade, item: keyof typeof HANDTOOLS, name: string, icon: string, up: number, where: string, does: string): Partial<Shown> => ({ ...goods(t, item, name, icon, 0.18, up), price: HANDTOOLS[item], said: `${icon} Yours. Try it ${where}`, one: `You have ${name}. ${does}` });
-const FORGE = "With hammer and tongs, 2 wood make 6 arrows at the anvil";
+const FORGE = "With hammer and tongs you can make arrows, arms and armor at the anvil";
 
 /** what a jar on the mantel or a chest by the door holds in each home: [in the jar, in the chest] */
 const HOMES: Record<string, { jar: string; chest: [string, number, string] }> = {
@@ -50,6 +51,8 @@ const HOMES: Record<string, { jar: string; chest: [string, number, string] }> = 
   Meriel: { jar: "Honey", chest: ["Tulip bulbs", 3, "“Put them in before the frost, and don't tell my neighbour.”"] }, Gervase: { jar: "Salt", chest: ["Leather", 1, "“For a pair of boots I never got round to.”"] },
   Edony: { jar: "Basil", chest: ["Candles", 2, "“The nights are long out here. Take some light with you.”"] }, Ralf: { jar: "Salt", chest: ["Wood", 5, "“Good dry oak. I've a shed full.”"] },
   Sabina: { jar: "Dried herbs", chest: ["Wool", 2, "“From my sister's sheep. She has too many opinions, and too many sheep.”"] }, Walter: { jar: "Honey", chest: ["Pumpkin seeds", 3, "“They'll take over the garden. You've been warned.”"] },
+  Marjory: { jar: "Salt", chest: ["Rope", 1, "“My husband's. He has gone off knots.”"] }, Tobias: { jar: "Dried herbs", chest: ["Spices", 1, "“Fell off a ship. That's my story.”"] },
+  Lettice: { jar: "Honey", chest: ["Salt fish", 2, "“Take them, please. It's all we ever eat.”"] }, Barnaby: { jar: "Dried fish", chest: ["Arrow", 6, "“For the gulls. I never hit one.”"] }, Emmot: { jar: "Salt", chest: ["Wine", 1, "“The captain gave it me for sewing his buttons on.”"] },
   Alard: { jar: "Salt", chest: ["Hide", 1, "“A good deer hide. It's only feeding moths here.”"] }, Simon: { jar: "Honey", chest: ["Cloth", 1, "“Bought too much for the curtains. It's yours.”"] },
 };
 const KEGS = [["ale", "🍺"], ["cider", "🍏"], ["mead", "🍯"], ["perry", "🍐"]] as const, MUG = 2;
@@ -59,6 +62,8 @@ const drink = (c: PlaceCtx, what: string, icon: string, who: string) => ({ label
 } });
 const chore = (T: Trades, t: Trade, label: string) => (c: PlaceCtx) => { const j = choreOf(c, t, T.marks(t)); return j && { icon: t.chore!.icon, label, go: () => { const no = shut(t)(c); if (no) c.say(no, 2); else if (!j.ready) c.say("Done for today. Come back tomorrow", 1.8); else if (!j.fit) c.say("Too hungry for hard work", 1.8); else j.go(); } }; };
 
+/** a craftsman's bench: what can be made at it (game/making.ts) */
+const bench = (at: Bench, label: string) => (c: PlaceCtx) => ({ label, go: () => c.panel(`${BENCH[at].icon} ${BENCH[at].name}`, () => makeRows(c, at)) });
 /** loose things made usable: each by what it is, in the space of `at` */
 function listed(id: string, at: At, l: readonly Loose[], what: (o: Loose, i: number) => Partial<Shown>): Shown[] {
   return l.map((o, i) => ({ id: `${id}/${o.what}${i}`, icon: "📦", name: o.what, ...place(at, o.x, o.y, o.z, o.yaw), tris: o.tris, ...what(o, i) }));
@@ -103,7 +108,7 @@ export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown
       case "plank": return { ...goods(T.carpenter, "Planks", "a plank", "🪚", 0.3, 0.03), reach: 2.2 };
       case "hammer": return tool(T.smith, "Hammer", "a hammer", "🔨", -0.1, "at the anvil", FORGE);
       case "tongs": return tool(T.smith, "Tongs", "tongs", "🗜️", -0.25, "at the anvil", FORGE);
-      case "plane": return tool(T.carpenter, "Plane", "a plane", "🪵", 0.06, "on the bench", "At this bench, 3 wood make 2 planks");
+      case "plane": return tool(T.carpenter, "Plane", "a plane", "🪵", 0.06, "on the bench", "At this bench you can make planks, bows, shields and chests");
       case "tankard": return { r: 0.12, up: 0.07, use: (c) => drink(c, "small beer", "🍺", o.who) };
       case "mantel-jar": return { icon: "🏺", r: 0.12, up: 0.09, use: (c, m) => ({ label: "Look in the jar", go: () => {
         // (one jar of the three has something in it, and a different one tomorrow)
@@ -127,17 +132,14 @@ export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown
     } }) });
   } else if (o.room === "smithy") {
     out.push(...armsAt(id, o, at, T.smith));
-    fixed("forge", L + 0.55, 0.85, 0.35, { r: 0.5, use: chore(T, T.smith, "Work the bellows") });
-    fixed("anvil", L + 1.55, 0.76, 1.55, { icon: "⚒️", use: (c) => ({ label: "Hammer out arrows", go: () => {
-      if (!((c.bag.Hammer ?? 0) >= 1 && (c.bag.Tongs ?? 0) >= 1)) { c.say("⚒️ You need a hammer and tongs: Godfrey sells his, off the wall", 2.4); return; }
-      make(c, "Wood", 2, "Arrow", 6, "knock", "⚒️ Six good arrows");
-    } }) });
+    fixed("forge", L + 0.55, 0.85, 0.35, { r: 0.5, use: (c) => ((c.bag["Iron ore"] ?? 0) >= 1 ? bench("forge", "Smelt iron")(c) : chore(T, T.smith, "Work the bellows")(c)) });
+    fixed("anvil", L + 1.55, 0.76, 1.55, { icon: "⚒️", use: bench("anvil", "Make arms and armor") });
   } else if (o.room === "inn") {
     KEGS.forEach(([what, icon], k) => fixed(`keg${k}`, L + 0.6, 0.57, -0.42 + k * 0.6, { icon, r: 0.27, use: (c) => drink(c, what, icon, o.who) }));
   } else if (o.room === "weaver") {
     fixed("loom", L + 0.4, 1.1, 0.45, { icon: "🧵", r: 0.6, use: (c) => ((c.bag.Wool ?? 0) >= 3 ? { label: "Weave cloth from 3 wool", go: () => make(c, "Wool", 3, "Cloth", 1, "rustle", "🧵 A bolt of cloth, and hardly a crooked thread") } : chore(T, T.weaver, "Card the wool")(c)) });
   } else if (o.room === "carpenter") {
-    fixed("bench", L + 0.45, 0.95, 1.05, { icon: "🪚", r: 0.35, use: (c) => ((c.bag.Plane ?? 0) >= 1 ? { label: "Plane 3 wood into planks", go: () => make(c, "Wood", 3, "Planks", 2, "knock", "🪚 Two smooth planks") } : chore(T, T.carpenter, "Saw planks")(c)) });
+    fixed("bench", L + 0.45, 0.95, 1.05, { icon: "🪚", r: 0.35, use: (c) => ((c.bag.Plane ?? 0) >= 1 ? bench("wood", "Work at the bench")(c) : chore(T, T.carpenter, "Saw planks")(c)) });
     fixed("shavings", L + 1.2, 0.03, 0.6, { icon: "🧹", r: 0.4, last: true, use: (c, m) => { const d = onceADay(c, m, "swept"); return d.ready ? { label: "Sweep the shavings", go: () => { d.done(); c.sound("rustle"); c.paid(2); c.say("🧹 Piers flips you two coins", 1.8); } } : null; } });
   } else if (o.room === "bakery") {
     fixed("table", 0.6, 0.78, 0.4, { r: 0.5, last: true, use: chore(T, T.baker, "Knead the dough") });

@@ -85,6 +85,13 @@ html body.g-on #t-card{top:calc(56px + var(--st))}
 #g-jobs{position:fixed;left:50%;transform:translateX(-50%)}
 html body.g-on #g-jobs{top:calc(56px + var(--st) + var(--tut));display:flex;gap:6px;pointer-events:none;max-width:calc(100vw - 140px);flex-wrap:wrap;justify-content:center}
 #g-jobs span{font:600 12px system-ui,sans-serif;border-radius:999px;padding:6px 10px;background:var(--g-glass);color:var(--g-text);border:1px solid var(--g-edge)}
+/* the quest you follow */
+html body.g-on #g-guide{position:fixed;z-index:3;left:50%;transform:translateX(-50%);top:calc(56px + var(--st) + var(--tut));display:none;align-items:center;gap:7px;box-sizing:border-box;width:max-content;min-height:44px;max-width:calc(100vw - 180px);padding:6px 13px;border-radius:22px;font:650 13px/1.15 system-ui,sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+html body.g-on.g-guided #g-guide{display:flex}
+#g-guide b{font-size:18px;line-height:1}#g-guide em{font-style:normal;font-weight:600;opacity:.8;white-space:nowrap}#g-guide u{text-decoration:none;white-space:nowrap;font-weight:750;color:#ffd45a}#g-guide u:empty{display:none}#g-guide u.low{color:#ff8a70}
+#g-guide i{flex:none;width:16px;height:16px;background:#ffd45a;clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%)}
+html body.g-on.g-guided #g-jobs{top:calc(106px + var(--st) + var(--tut))}
+body.g-building #g-guide,body.g-dev #g-guide{display:none!important}
 
 /* ── the thumb buttons (right hand) ── */
 .g-btn{position:fixed;right:calc(14px + var(--sr));width:86px;height:86px;border-radius:50%;border:2px solid rgba(255,255,255,.85);background:rgba(20,66,79,.86);color:#fff;font:700 12px system-ui,sans-serif;display:none;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.32);touch-action:none;-webkit-tap-highlight-color:transparent;text-align:center;transition:transform .14s ease,background .14s ease}
@@ -100,6 +107,7 @@ body.g-on #ride{right:calc(18px + var(--sr))}
 body:not(.touchy) #g-guard{bottom:calc(118px + var(--sb))}
 /* what you are fighting, and how much is left of it */
 #g-foe{position:fixed;left:50%;top:calc(104px + var(--st) + var(--tut));transform:translateX(-50%);width:min(190px,46vw);padding:6px 12px 8px;border-radius:14px;box-sizing:border-box;display:none;pointer-events:none;z-index:4;font:700 13px system-ui,sans-serif;text-align:center}
+body.g-guided #g-foe{top:calc(142px + var(--st) + var(--tut))}
 #g-foe.on{display:block}#g-foe i{display:block;height:6px;margin-top:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
 #g-foe u{display:block;height:100%;background:#e5533b;border-radius:3px;transition:width .15s}#g-foe.open{border-color:#ffd24a}#g-foe.open u{background:#ffd24a}
 /* the door or the ship's ladder here: its own button, over the big one */
@@ -173,6 +181,19 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride #jump,body.g-rod 
 .m-tile .less{position:absolute;right:0;top:0;width:44px;height:44px;padding:0;background:none;color:#fff;font:800 18px/1 system-ui,sans-serif;touch-action:manipulation}
 .m-tile .less::before{content:"";position:absolute;inset:6px 6px 10px 10px;border-radius:50%;background:#28624d;z-index:-1}
 .m-tile .less{z-index:0}
+/* ── the backpack: slots in a grid ── */
+.s-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:10px 2px 6px}
+.s-head b{font:750 14.5px system-ui,sans-serif}.s-head span{flex:1;text-align:right;font:600 12.5px system-ui,sans-serif;color:#7a6a58}
+.s-head i{flex-basis:100%;height:6px;border-radius:3px;background:#ddd2bc;overflow:hidden}.s-head u{display:block;height:100%;background:#28624d}
+.s-head.over span{color:#b3402a}.s-head.over u{background:#c9502f}
+.s-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.s-slot{position:relative;min-width:0;height:70px;box-sizing:border-box;padding:5px 2px 4px;border-radius:12px;background:#fff;border:2px solid rgba(42,32,24,.13);color:#2a2018;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.s-slot b{font-size:25px;line-height:1.1}.s-slot span{font:600 10.5px/1.15 system-ui,sans-serif;text-align:center;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.s-slot em{position:absolute;right:3px;top:3px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#4a4238;color:#fff;font:800 10.5px/17px system-ui,sans-serif;text-align:center}
+.s-slot.on{border-color:#28624d;background:#e3f0e4}.s-slot.dim{opacity:.42}.s-slot:active{transform:scale(.96)}
+.s-slot.none{background:rgba(42,32,24,.045);border:2px dashed rgba(42,32,24,.12)}
+.s-none{padding:10px 4px;color:#7a6a58;font-size:14px}
+.s-card .m-quick{flex-wrap:wrap;margin:0 0 9px}.s-card .m-quick button:first-child{background:#28624d;color:#fff}
 /* ── talking with someone: their words in a bubble, your answers as big buttons ── */
 #g-panel.talk{max-height:56vh}
 .t-say{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
@@ -251,6 +272,12 @@ export type PathView = {
     steps: { icon: string; name: string; cost: number; state: "own" | "next" | "open" | "locked"; note: string; unlocks: string[]; where: string; btn: string; ok: boolean; go: () => void }[] }[];
 };
 
+/** the backpack's screen: a card for what is picked, chips to choose from, and grids of slots */
+export type SlotsView = {
+  chips?: { label: string; on: boolean; go: () => void }[];
+  card?: { icon: string; name: string; sub: string; btns: { label: string; ok?: boolean; go: () => void }[] };
+  quick?: { label: string; ok?: boolean; go: () => void }[];
+  parts: { title: string; note?: string; share?: number; over?: boolean; tiles: { icon: string; name: string; n: number; on?: boolean; dim?: boolean; go: () => void }[]; blanks?: number; empty?: string }[] };
 /** what the mixing panel shows: the dish it would make, and what can go in it */
 export type MixView = {
   icon: string; name: string; sub: string; btn: string; ok: boolean; cook: () => void; all: () => void; clear: () => void;
@@ -289,6 +316,8 @@ export class Hud {
     coins.addEventListener("pointerdown", (e) => e.stopPropagation());
     coins.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onCoins(); });
     mk("g-jobs");
+    const guide = mk("g-guide", "div", "<b></b><span></span><i></i><em></em><u></u>"); guide.classList.add("g-glass"); guide.setAttribute("role", "button"); guide.setAttribute("aria-label", "Quests");
+    guide.addEventListener("pointerdown", (e) => e.stopPropagation()); guide.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onGuide(); });
     const slot = mk("g-tool", "div", "<button class='slot g-glass' aria-label='Tool in hand'><span class='i'></span><small></small><span class='badge'></span></button><button class='seed g-glass' aria-label='Seed to plant'></button>");
     const tray = mk("g-tray"); tray.classList.add("g-glass");
     for (const e of [slot, tray]) e.addEventListener("pointerdown", (ev) => ev.stopPropagation());
@@ -372,7 +401,7 @@ export class Hud {
     for (const e of [...this.el["g-sheet"]!.children]) if (e.id) park.appendChild(e);
     for (const [id, e] of Object.entries(this.el)) if (id !== "g-faint") e.remove(); // (the faint screen is the page's)
     this.el = { "g-faint": this.el["g-faint"]! };
-    this.circleDone = null; this.onBag = this.onClose = this.onCoins = this.onTool = this.onSeed = this.onSky = () => {};
+    this.circleDone = null; this.onBag = this.onClose = this.onCoins = this.onTool = this.onSeed = this.onSky = this.onGuide = () => {};
   }
   /** a controller pressed (or let go of) action button k: the same as a thumb on it (and the bite's circle for the first) */
   pressAct(k: 0 | 1, down: boolean) {
@@ -412,6 +441,41 @@ export class Hud {
   bagCount(n: number) {
     const e = this.el["g-bag"]!.querySelector(".n") as HTMLElement, t = n > 0 ? String(n > 99 ? "99+" : n) : "";
     if (e.textContent !== t) e.textContent = t;
+  }
+  /**
+   * The backpack and what stands near it, as grids of slots. A tap on a tile picks it (its card, with buttons, is on
+   * top) or moves it: that is up to whoever fills the view.
+   */
+  slots(title: string, tabs: { label: string; on: boolean; go: () => void }[], v: SlotsView) {
+    const p = this.el["g-panel"]!, keep = this.frame(title, tabs);
+    const btn = (cls: string, text: string, go: () => void, ok = true) => {
+      const b = document.createElement("button"); b.className = cls; b.textContent = W(text); b.disabled = !ok;
+      b.addEventListener("click", (e) => { e.stopPropagation(); go(); });
+      return b;
+    };
+    const line = (cls: string, l: { label: string; ok?: boolean; on?: boolean; go: () => void }[]) => { const d = document.createElement("div"); d.className = cls; for (const b of l) d.appendChild(btn(b.on ? "on" : "", b.label, b.go, b.ok !== false)); p.appendChild(d); };
+    if (v.chips?.length) line("tabs", v.chips);
+    if (v.card) {
+      const c = document.createElement("div"); c.className = "m-card s-card";
+      c.innerHTML = `<div class="g-row"><div class="ic">${v.card.icon}</div><div class="nm">${W(v.card.name)}<small>${W(v.card.sub)}</small></div></div>`;
+      p.appendChild(c);
+      if (v.card.btns.length) { line("m-quick", v.card.btns); c.appendChild(p.lastElementChild!); }
+    }
+    if (v.quick?.length) line("m-quick", v.quick);
+    for (const s of v.parts) {
+      const h = document.createElement("div"); h.className = `s-head${s.over ? " over" : ""}`;
+      h.innerHTML = `<b>${W(s.title)}</b><span>${W(s.note ?? "")}</span>${s.share === undefined ? "" : `<i><u style="width:${Math.min(100, s.share * 100).toFixed(0)}%"></u></i>`}`;
+      p.appendChild(h);
+      const g = document.createElement("div"); g.className = "s-grid";
+      for (const t of s.tiles) {
+        const b = btn(`s-slot${t.on ? " on" : ""}${t.dim ? " dim" : ""}`, "", t.go);
+        b.innerHTML = `<b>${t.icon}</b><span>${W(t.name)}</span>${t.n > 1 ? `<em>${t.n}</em>` : ""}`; b.setAttribute("aria-label", `${W(t.name)}, ${t.n}`);
+        g.appendChild(b);
+      }
+      for (let i = 0; i < (s.blanks ?? 0); i++) { const e = document.createElement("div"); e.className = "s-slot none"; g.appendChild(e); }
+      if (g.children.length) p.appendChild(g); else p.insertAdjacentHTML("beforeend", `<div class='s-none'>${W(s.empty ?? "Empty")}</div>`);
+    }
+    p.classList.add("on"); p.scrollTop = keep;
   }
   /** the action buttons: the first is the big one */
   actions(list: Action[]) {
@@ -510,6 +574,19 @@ export class Hud {
   onCoins: () => void = () => {};
   /** the clock and weather chip was tapped */
   onSky: () => void = () => {};
+  onGuide: () => void = () => {};
+  private guided = "";
+  /** where you are bound: what to do there, which way (rad, 0: straight on; null: no arrow), how far, and the seconds left */
+  guide(g: { icon: string; text: string; turn: number | null; far: string; left?: number } | null) {
+    const e = this.el["g-guide"]!, say = g ? `${g.icon}|${g.text}|${g.far}|${g.left === undefined ? "" : Math.ceil(g.left)}|${g.turn === null}` : "";
+    if (say !== this.guided) {
+      this.guided = say; document.body.classList.toggle("g-guided", !!g); if (!g) return;
+      const [icon, text, arrow, far, left] = [...e.children] as HTMLElement[];
+      icon!.textContent = g.icon; text!.textContent = W(g.text); arrow!.style.display = g.turn === null ? "none" : ""; far!.textContent = g.far;
+      left!.textContent = g.left === undefined ? "" : `⏳ ${Math.floor(Math.ceil(g.left) / 60)}:${String(Math.ceil(g.left) % 60).padStart(2, "0")}`; left!.classList.toggle("low", (g.left ?? 99) < 20);
+    }
+    if (g && g.turn !== null) (e.children[2] as HTMLElement).style.transform = `rotate(${g.turn.toFixed(2)}rad)`;
+  }
   /** the clock and the weather, and the needs the clothes don't meet (🥶 💧) */
   sky(icon: string, clock: string, needs: string) {
     const e = this.el["g-sky"]!, a = e.firstElementChild as HTMLElement, b = e.lastElementChild as HTMLElement, t = `${icon} ${clock}`;

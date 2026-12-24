@@ -1,7 +1,7 @@
 /** Lakeside's people and animals, going about their day (island/chain/folk.ts draws and moves them). */
 import { Folk, LOOKS, islander, type Job } from "../island/chain/folk";
 import { hex } from "../farm/farm-scene";
-import { PEDLAR, SPOTS, houseOf, inHouse } from "./town";
+import { BOOTH, PEDLAR, SPOTS, houseOf, inHouse } from "./town";
 import type { Room } from "./rooms";
 import { customerJobs } from "../game/customers";
 import { MILLFORD_PENS } from "./millford-life";
@@ -41,6 +41,7 @@ export function townsfolk(h: H, market: Pick<Layout, "market" | "regulars">) {
   within("herbs", LOOKS.old, "stand", left("herbs") + 0.8, 0.6, 0.6);
   jobs.push({ look: LOOKS.farmer, name: "Tybalt", steps: [{ go: [[PEDLAR[0], PEDLAR[1] + 1.7]], act: "stand", secs: 40, face: 0 }, { go: [[PEDLAR[0] + 1.2, PEDLAR[1] + 1.7]], act: "stand", secs: 15, face: 0 }] });
   jobs.push(...customerJobs("realm", market.regulars!, market.market!)); // (the regulars by the market)
+  jobs.push({ look: islander({ sex: "f", age: "old", outfit: 1, hatKind: "cap", top: hex("#2f3f5a"), legs: hex("#3a3633"), hair: 6, hairColour: 6, skin: 1 }), name: "The harbourmaster", steps: [{ go: [inHouse(BOOTH, 0, -0.2)], act: "stand", secs: 1e6, face: BOOTH.yaw }] });
   const P = S.pasture;
   jobs.push({ look: LOOKS.shepherd, steps: [{ go: [[P.x0 + 5, P.z0 + 4]], hold: "crook", act: "lean", secs: 20, face: [P.x1, P.z1] }, { go: [[P.x1 - 5, P.z1 - 5]], hold: "crook", act: "lean", secs: 18, face: [P.x0, P.z0] }] });
   return new Folk(h, jobs, [

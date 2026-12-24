@@ -25,6 +25,8 @@ export type PathStep = {
   isle?: string;
   /** the rank of its chapter's path it opens at */
   rank?: number;
+  /** where it is sold, in words, if not where such things usually are */
+  where?: string;
 };
 export type ChapterId = "start" | "home" | Path;
 export type Chapter = { id: ChapterId; icon: string; title: string; blurb: string; steps: PathStep[] };
@@ -182,6 +184,7 @@ export function ranksOwed(h: Holdings): Record<Path, number> {
 
 /** where a step is bought, in words */
 export function whereToBuy(s: PathStep) {
+  if (s.where) return s.where;
   if (s.isle) return `Only at ${ISLE_NAME[s.isle] ?? s.isle}'s market${s.kind === "deed" && s.id !== "bigcan" ? ": built at your home" : ""}`;
   return s.id === "bedroll" ? "At any market's Upgrades, or at your house" : s.kind === "deed" ? "At your house, or any market's Upgrades" : s.kind === "clothes" ? "At any market" : s.kind === "rod" ? "At any market: the teller sells tackle" : s.kind === "boat" ? "From the ⛵ boat list: at your dock, a harbour quay or a market" : "At any market, with her moored there";
 }

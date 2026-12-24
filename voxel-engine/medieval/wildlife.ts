@@ -115,7 +115,7 @@ export class Wildlife implements Extra {
   private you: Person = { seat: 0, x: 0, y: 0, z: 0, v: 0, safe: true, riding: false };
   /** you, and the friends here */
   private folk: Person[] = [this.you];
-  private nearest(a: { x: number; z: number }) { let p = this.you; for (const o of this.folk) if (apart(o, a) < apart(p, a)) p = o; return p; }
+  private closest(a: { x: number; z: number }) { let p = this.you; for (const o of this.folk) if (apart(o, a) < apart(p, a)) p = o; return p; }
   constructor(private land: Land) { wildBeasts(); }
 
   /** every animal about (for the tests) */
@@ -136,6 +136,19 @@ export class Wildlife implements Extra {
     });
     this.herds.push(herd);
     return herd;
+  }
+  /** (quests.ts) a lot of a kind comes to a place, hungry if it hunts, where nobody is near enough to see it come */
+  bring(kind: Parameters<Wildlife["add"]>[0], x: number, z: number): boolean {
+    for (let k = 0; k < 24; k++) {
+      const a = rnd() * TAU, r = rnd() * 110, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r;
+      if (this.ok(X, Z) && this.folk.every((p) => Math.hypot(p.x - X, p.z - Z) >= 70)) { this.add(kind, X, Z, 0.7); return true; }
+    }
+    return false;
+  }
+  nearest(kind: Parameters<Wildlife["add"]>[0], x: number, z: number, r: number): { x: number; z: number } | null {
+    let best: Beast | null = null;
+    for (const h of this.herds) for (const a of h.list) if (a.mood !== "dead" && (kind === "deer" ? a.kind === "stag" || a.kind === "hind" : a.kind === kind)) { const d = Math.hypot(a.x - x, a.z - z); if (d < r) { r = d; best = a; } }
+    return best && { x: best.x, z: best.z };
   }
   private stock(ex: number, ez: number) {
     const e = { x: ex, z: ez };
@@ -170,7 +183,7 @@ export class Wildlife implements Extra {
   }
   /** once in a while (4 times a second): what now? */
   private mind(a: Beast, c: ExtraCtx) {
-    const S = SPECS[a.kind], Y = a.mood === "charge" && a.at && this.folk.includes(a.at) ? a.at : this.nearest(a), off = apart(a, Y), night = sky.hour < 5.5 || sky.hour > 20.5;
+    const S = SPECS[a.kind], Y = a.mood === "charge" && a.at && this.folk.includes(a.at) ? a.at : this.closest(a), off = apart(a, Y), night = sky.hour < 5.5 || sky.hour > 20.5;
     if (!S.bold) {
       let threat: { x: number; z: number } | null = off < (Y.v > 5 ? 26 : Y.v > 0.6 ? 13 : 6) ? Y : null;
       for (const h of this.herds) if (h.hunter) for (const p of h.list) if (apart(a, p) < (p.mood === "chase" ? 38 : p.mood === "eat" || p.hunger < HUNTS ? 10 : p.mood === "stalk" ? 12 : 17)) threat = p;
@@ -303,7 +316,7 @@ export class Wildlife implements Extra {
           continue;
         }
         const wary = SPECS[a.kind].bold ? a.mood === "calm" && d < 30 && a.hunger > 0.4 : d < 24;
-        moveBeast(a, a.x, a.y, a.z, a.yaw, t, dt, { ground: d < 60 ? this.land.heightAt : undefined, watch: wary ? this.nearest(a) : null, scared: a.mood === "flee" });
+        moveBeast(a, a.x, a.y, a.z, a.yaw, t, dt, { ground: d < 60 ? this.land.heightAt : undefined, watch: wary ? this.closest(a) : null, scared: a.mood === "flee" });
         if (!this.sight.sees(a.x, a.y + 0.8, a.z, 3)) continue;
         const low = a.crouch !== undefined ? Math.min(1, ((WIND[a.kind] ?? 0.5) - a.crouch) / 0.16) : a.leap !== undefined ? -Math.sin(Math.min(1, a.leap / LEAP) * Math.PI) : a.stun > 0.4 ? 0.45 : 0;
         const at = standing(a.x, a.y + Math.max(0, -low) * 0.35, a.z, a.yaw);
@@ -483,7 +496,7 @@ export class Wildlife implements Extra {
       for (const o of blow.sweep ? all : [who]) {
         const S = SPECS[o.kind], w = Math.atan2(o.x - x, o.z - z), f = ((blow.push ?? 0) * 7 * 1.5) / Math.max(1.2, S.tough), back: [number, number] = [Math.sin(w) * f, Math.cos(w) * f]; this.stop(o, blow.stun, back);
         let much = blow.harm * (o.mood === "charge" ? blow.set ?? 1 : 1); if (blow.finish && o.hurt + much > S.tough * 0.5) much = Math.max(much, S.tough);
-        const left = S.tough - o.hurt, h = o.herd.from === undefined ? this.wound(o, much, false, true) : this.hurtFar(o, much, false, true, blow.stun, undefined, back); done.harm += Math.min(left, much); done.down ||= h;
+        const left = S.tough - o.hurt, h = o.herd.from === undefined ? this.wound(o, much, false, true) : this.hurtFar(o, much, false, true, blow.stun, undefined, back); done.harm += Math.min(left, much); done.down ||= h; if (h) (done.fell ??= []).push(o.kind);
       }
       return done;
     },
@@ -491,7 +504,7 @@ export class Wildlife implements Extra {
       const out: Foe[] = [];
       for (const h of this.herds) for (const a of h.list) if (a.mood !== "dead") {
         const S = SPECS[a.kind], off = Math.hypot(a.x - x, a.z - z) - (S.hull[1] - S.hull[0]) / 2; if (off > far) continue;
-        const you = h.from === undefined ? a.at === this.you : this.nearest(a) === this.you; // (whom one kept elsewhere is after, it does not say)
+        const you = h.from === undefined ? a.at === this.you : this.closest(a) === this.you; // (whom one kept elsewhere is after, it does not say)
         out.push({ x: a.x, z: a.z, off, name: S.name, icon: S.icon, left: Math.max(0, 1 - a.hurt / S.tough), threat: a.mood === "charge" && you });
       }
       return out;
@@ -506,7 +519,8 @@ export class Wildlife implements Extra {
     const S = SPECS[a.kind], chest = !at.head && at.p[2] > (S.hull[0] + S.hull[1]) / 2;
     const deep = Math.min(0.22, S.hull[2]), dart = { p: [at.p[0] + at.d[0] * deep, at.p[1] + at.d[1] * deep, at.p[2] + at.d[2] * deep] as V3, d: at.d }; a.darts.push(dart); a.shafts = (a.shafts ?? 0) + 1;
     const left = SPECS[a.kind].tough - a.hurt, much = Math.min(1.1, speed / FULL) * (at.head ? 2 : chest ? 1.5 : 1) * shot.harm * (at.head || chest ? shot.vital : 1);
-    return { down: a.herd.from === undefined ? this.wound(a, much, at.head || chest, false) : this.hurtFar(a, much, at.head || chest, false, 0, [...dart.p, ...dart.d]), harm: Math.min(left, much) };
+    const down = a.herd.from === undefined ? this.wound(a, much, at.head || chest, false) : this.hurtFar(a, much, at.head || chest, false, 0, [...dart.p, ...dart.d]);
+    return { down, harm: Math.min(left, much), ...(down ? { fell: [a.kind] } : {}) };
   }
   /** I struck one another device keeps: it is told, and what it will say is shown at once */
   private hurtFar(a: Beast, much: number, clean: boolean, blade: boolean, stun: number, dart?: number[], back?: number[]): boolean {
@@ -568,6 +582,7 @@ export class Wildlife implements Extra {
       out.unshift({ id: "wild:dress", icon: S.icon, label: `Dress the ${S.name}`, go: () => {
         const got: string[] = [], n = Math.max(a.darts.length, a.shafts ?? 0); let worth = 0;
         for (const [k, m] of [["Wild meat", a.meat], ["Hide", a.hides]] as const) if (m) { c.give(k, m); got.push(`+${m} ${c.icon(k)} ${k.toLowerCase()}`); worth += m * priceOf(k); }
+        if (a.kind === "stag") { c.give("Antler", 1); got.push(`+1 ${c.icon("Antler")} antler`); worth += priceOf("Antler"); }
         if (n) { c.give(ARROW, n); got.push(`+${n} ${c.icon(ARROW)}`); }
         this.take(a); buzz([15, 30, 15]); c.sound("rustle"); c.say(`${got.join(" · ")} (worth ${worth} 🪙${a.meat ? ", more cooked" : ""})`, 3);
       } });

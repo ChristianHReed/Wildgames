@@ -19,13 +19,14 @@ import { YARD } from "../game/yard";
 import { Folk, LOOKS, islander, type Job } from "../island/chain/folk";
 import { hex } from "../farm/farm-scene";
 import { customerJobs } from "../game/customers";
-import { LANDS, lakesidePost } from "./loads";
+import { LANDS, landings, lakesidePost, saltmouthPost } from "./loads";
+import { bargePlace } from "./quays";
 import { ALTAR, CANDLES, FONT } from "./masonry";
 import { BELL_AT, BOARD, CHURCH_AT, CROSS, HAY, HOUSES, JETTY, MARKET, O, PASTURE, QUAY, RAIL, REGULARS, STALLS, STANDS, STRIPS, VEG, WELL, WHEAT_AT, houseOf, p } from "./millford";
 import { inside, within, type Built } from "./plan";
 import { hearthAt, innBeds } from "./rooms";
 import { houseThings, jettyFish, leftGreens, ploughIn, stooks, tapFor, trough, type Trades } from "./shown";
-import { MILLFORD, REALM } from "./terms";
+import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { ORDERS, bedPlace, boardPlace, daily, gardenPick, haySearch, stablePlace, wellPlace, type H, type Teams } from "./town-life";
 import { clayHeap, put, shopThings, stallThings, type Shops } from "./wares";
 import { MILL_FOOT, MillWheel } from "./works";
@@ -65,7 +66,7 @@ const guild: Trade = {
   chore: { icon: "🧮", name: "Count the tally sticks", sub: "Somebody has to, and it won't be him", pay: 7, hunger: 4, done: "🧮 A hundred and twelve. Or eleven. +7 🪙" },
   more: (c) => {
     const { day, hour } = c.clock(), off = PERK.crateCost(c.rank?.("trader") ?? 0), rows: Row[] = [];
-    for (const [from, to] of [[MILLFORD, REALM], [REALM, MILLFORD]] as const) for (const k of GOODS[from]!) {
+    for (const [from, to] of [[MILLFORD, REALM], [REALM, MILLFORD], [MILLFORD, SALTMOUTH], [SALTMOUTH, MILLFORD]] as const) for (const k of GOODS[from]!) {
       const cost = crateCost(from, k, day, hour, off), pays = Math.round(priceOf(k) * mulNow(to, k, day, hour) * 1.3 * 8);
       rows.push({ icon: c.icon(k), name: `${label(k)}: ${ISLE_NAME[from]} to ${ISLE_NAME[to]}`, sub: `A crate costs ${cost} today and sells for about ${pays} (${percent(pays / cost)})`, btn: "", ok: false, go: () => {} });
     }
@@ -97,13 +98,13 @@ const WANTS: Partial<Record<string, Stop["wants"]>> = {
 export function millford(h: H, teams: Teams) {
   const at = (o: Built) => ({ x: o.x, y: h(o.x, o.z), z: o.z, yaw: o.yaw }), y = (x: number, z: number) => h(x, z), room = (r: Built["room"]) => { const o = houseOf(r); return inside(o, h(o.x, o.z) + FLOOR); };
   const stops: Stop[] = HOUSES.map((o) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "brewery" || o.room === "inn" }; });
-  const work = new Errands(ID, [...stops, ...lakesidePost(h)], { name: "Millford", also: ORDERS, quay: { x: QUAY[0], y: h(...QUAY), z: QUAY[1], what: "at the river landing" }, far: LANDS.millford.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
+  const work = new Errands(ID, [...stops, ...lakesidePost(h), ...saltmouthPost(h)], { name: "Millford", also: ORDERS, quay: { x: QUAY[0], y: h(...QUAY), z: QUAY[1], what: "at the river landing" }, far: LANDS.millford.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (o: { x: number; z: number }) => spot(o.x, h(o.x, o.z), o.z, 2.3);
   const list: Place[] = [
     tradePlace(brewer, room("brewery"), "Brewhouse", name), tradePlace(potter, room("potter"), "Pottery", name), tradePlace(chandler, room("chandler"), "Chandler", name), tradePlace(butcher, room("butcher"), "Butcher", name),
     tradePlace(tanner, room("tanner"), "Tannery", name), tradePlace(miller, room("mill"), "Watermill", name), tradePlace(guild, room("guild"), "Guildhall", name), tradePlace(inn, room("inn"), "Order at the Black Swan", name),
     tradePlace(brewer, stall(STALLS.ale), "Ale stall", name), tradePlace(potter, stall(STALLS.pots), "Pot stall", name), tradePlace(tanner, stall(STALLS.hides), "Leather stall", name),
-    boardPlace("board", "Millford notice board", BOARD.x, y(BOARD.x, BOARD.z), BOARD.z + 0.6, work), wellPlace("well", WELL[0], y(...WELL), WELL[1]), stablePlace("stable", RAIL.x, y(RAIL.x, RAIL.z), RAIL.z, STANDS, teams),
+    boardPlace("board", "Millford notice board", BOARD.x, y(BOARD.x, BOARD.z), BOARD.z + 0.6, work), wellPlace("well", WELL[0], y(...WELL), WELL[1]), stablePlace("stable", RAIL.x, y(RAIL.x, RAIL.z), RAIL.z, STANDS, teams), bargePlace(ID, landings(h)),
   ];
   const io = houseOf("inn"), iy = h(io.x, io.z);
   innBeds(io.hx, io.hz).forEach((b, i) => list.push(bedPlace(`inn-bed-${i}`, b, iy + b.y, io.yaw, (x, z) => within(io, x, z), { cost: BED, hungry: "Too hungry to sleep! Winifred has eel pie downstairs" })));

@@ -8,6 +8,7 @@ import { label } from "../game/cook";
 import { YARD } from "../game/yard";
 import { ARROW } from "../game/kit";
 import { armsRows } from "../game/arms";
+import { BENCH, makeRows, type Bench } from "../game/making";
 import { Drill } from "../game/drill";
 import { Mount } from "../game/mount";
 import { Cart } from "../game/cart";
@@ -18,12 +19,13 @@ import type { Spot } from "../game/kitchen";
 import { Wagon, type Ground, type WagonClass } from "../game/wagon";
 import { farmCart, farmWagon, handcart, loneWheel, wagonPole } from "./kit";
 import { BIT, cartHorse, saddleHorse } from "./horse";
-import { BOARD, CARTS, FAIR, FAR, HALL, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, STALL_YAW, STRIPS, TILTS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
+import { BOARD, RACK, CARTS, FAIR, FAR, HALL, HAY, HOUSES, JETTY, PATHS, PEDLAR, STABLES, STALLS, STALL_YAW, STRIPS, TILTS, TOWER, VEG, WELL, houseOf, inHouse } from "./town";
 import { served } from "./dishes";
 import { REALM, WAGON } from "./terms";
 import { ORDERS, bedPlace, boardPlace, gardenPick, haySearch, stablePlace, wellPlace, type Teams } from "./town-life";
 import { inStreets } from "./towns";
-import { LANDS, millfordPost } from "./loads";
+import { LANDS, landings, millfordPost, saltmouthPost } from "./loads";
+import { bargePlace } from "./quays";
 import { PERK } from "../game/ranks";
 import { OnShow, type Shown } from "../game/shown";
 import { Lamps } from "../game/lamps";
@@ -38,10 +40,13 @@ const piece = (id: string, n = 2) => { const y = YARD.find((e) => e.id === id); 
 // ── the trades ──
 /** arrows are sold by the sheaf */
 const SHEAF = 6;
+/** a craftsman lets you use his bench: what can be made there (game/making.ts) */
+const atBench = (c: PlaceCtx, at: Bench, sub: string): Row => ({ icon: BENCH[at].icon, name: `Make things at ${BENCH[at].name.toLowerCase()}`, sub, btn: "Make", ok: true, go: () => c.panel(`${BENCH[at].icon} ${BENCH[at].name}`, () => makeRows(c, at)) });
 const smith: Trade = {
   id: "smith", name: "Smithy", icon: "⚒️", who: "Godfrey", hours: [7, 19],
-  buys: [{ item: "Wood", n: 14, price: 1.5 }], sells: [...piece("lamp"), ...piece("birdbath", 1)],
+  buys: [{ item: "Wood", n: 14, price: 1.5 }, { item: "Iron", n: 4, price: 16 }], sells: [...piece("lamp"), ...piece("birdbath", 1)],
   more: (c) => [
+    atBench(c, "forge", "Smelt iron ore with wood"), atBench(c, "anvil", "Weapons, armor and arrows from your own iron"),
     { icon: "⚔️", name: "Weapons", sub: "Swords, spears, axes, maces and bows", btn: "Look", ok: true, go: () => c.panel("⚔️ Godfrey's weapons", () => armsRows(c, "weapons")) },
     { icon: "🛡️", name: "Armor and shields", sub: "Worn as soon as you buy it. A bite hurts less", btn: "Look", ok: true, go: () => c.panel("🛡️ Godfrey's armor", () => armsRows(c, "armor")) },
     { icon: c.icon(ARROW), name: `${SHEAF} arrows`, sub: `Good iron heads · you have ${Math.floor(c.bag[ARROW] ?? 0)}`, btn: "Buy 6", ok: c.coins() >= 6, go: () => { if (c.pay(6)) c.give(ARROW, SHEAF); } },
@@ -62,7 +67,8 @@ const weaver: Trade = {
 };
 const carpenter: Trade = {
   id: "carpenter", name: "Carpenter", icon: "🪚", who: "Piers", hours: [7, 19],
-  buys: [{ item: "Wood", n: 20, price: 1.4 }], sells: [...piece("bench"), ...piece("picnic", 1), ...piece("planter", 3), ...piece("picket", 12), ...piece("scarecrow", 1)],
+  buys: [{ item: "Wood", n: 20, price: 1.4 }, { item: "Stone", n: 12, price: 3.4 }], sells: [...piece("bench"), ...piece("picnic", 1), ...piece("planter", 3), ...piece("picket", 12), ...piece("scarecrow", 1)],
+  more: (c) => [atBench(c, "wood", "Planks, chests, crates, bows and shields")],
   chore: { icon: "🪵", name: "Saw planks", sub: "Take the other end of the saw", pay: 9, hunger: 12, done: "🪵 A neat stack of boards. +9 🪙" },
 };
 const herbs: Trade = {
@@ -80,7 +86,7 @@ const greens: Trade = {
   sells: [{ item: "Cabbage", n: 6 }, { item: "Lettuce", n: 6 }, { item: "Pumpkin", n: 3 }, { item: "Onion", n: 10 }, { item: "Tomato", n: 10 }],
 };
 /** the pedlar's wagon holds three things from far away, and others tomorrow */
-const PACK = ["Olive oil", "Wine", "Goat's cheese", "Salt", "Peach", "Grapes", "Dried fish", "Blueberries"];
+const PACK = ["Olive oil", "Goat's cheese", "Salt", "Peach", "Grapes", "Dried fish", "Blueberries"];
 const pedlar: Trade = {
   id: "pedlar", name: "Pedlar", icon: "🎒", who: "Tybalt", hours: [7, 20],
   buys: [{ item: "Dried fish", n: 4, price: 22 }, { item: "Jar of sardines", n: 4, price: 34 }],
@@ -148,7 +154,7 @@ export function lakeside(h: H) {
   const wagons = WAGONS.map((k, i) => new Wagon(ID, k, STABLES[0]!.stand[i]!, ground)), teams: Teams = { wagons, mount };
   const far: Far[] = [...FAR.map((f) => ({ ...f, y: h(f.x, f.z), to: f.to.map((t) => `${ID}/${t}`) })), ...LANDS.lakeside.map((f) => ({ ...f, y: h(f.x, f.z) }))];
   const quay = { x: JETTY.x + 2.6, z: JETTY.z - 4 }, carts: Cart[] = [];
-  const work = new Errands(ID, [...stops, ...millfordPost(h)], { name: "Lakeside", also: ORDERS, quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
+  const work = new Errands(ID, [...stops, ...millfordPost(h), ...saltmouthPost(h)], { name: "Lakeside", also: ORDERS, quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (p: readonly [number, number]) => spot(p[0], h(p[0], p[1]), p[1], 2.3);
 
   const list: Place[] = [
@@ -156,7 +162,8 @@ export function lakeside(h: H) {
     tradePlace(carpenter, inside(at("carpenter")), "Carpenter", name), tradePlace(herbs, inside(at("herbs")), "Herb house", name), tradePlace(inn, inside(at("inn")), "Order at the inn", name),
     tradePlace(baker, stall(STALLS.bread), "Bread stall", name), tradePlace(greens, stall(STALLS.greens), "Vegetable stall", name), tradePlace(weaver, stall(STALLS.cloth), "Cloth stall", name),
     tradePlace(pedlar, spot(PEDLAR[0], h(PEDLAR[0], PEDLAR[1]), PEDLAR[1], 3), "Pedlar's wagon", name),
-    boardPlace("board", "Lakeside notice board", BOARD.x, h(BOARD.x, BOARD.z), BOARD.z + 0.6, work), wellPlace("well", WELL[0], h(WELL[0], WELL[1]), WELL[1]),
+    boardPlace("board", "Lakeside notice board", BOARD.x, h(BOARD.x, BOARD.z), BOARD.z + 0.6, work), wellPlace("well", WELL[0], h(WELL[0], WELL[1]), WELL[1]), bargePlace(REALM, landings(h)),
+    { id: "net", near: spot(RACK.x, h(RACK.x, RACK.z), RACK.z, 2.2), acts: (c, m) => { const o = onceADay(c, m, "mend"); return o.ready ? [{ id: "net", icon: "🥅", label: "Look through the net", go: () => { o.done(); c.sound("rustle"); if (Math.floor(c.clock().day) % 2) { c.give("Fish", 1); c.say("+1 🐟 Missed by everybody but you", 2); } else { c.paid(4); c.say("🥅 You knot up a hole. “Bless you,” says someone. +4 🪙", 2.2); } } }] : []; } },
   ];
 
   // the tower: up to the wall walk, and down again
@@ -196,6 +203,7 @@ export function lakeside(h: H) {
     ...STABLES.map((s) => trough(`trough-${s.id}`, on(s.x, s.z, s.yaw))), ...FAR.map((f) => trough(`trough-${f.id}`, on(f.x - 4, f.z + (f.yaw ? 3.6 : -5)))),
     ...[STRIPS[0]!, STRIPS[3]!].flatMap((s, i) => stooks(`stooks${i}`, s[0], h)), ...leftGreens("greens", STRIPS[2]![0], h), ...[STRIPS[1]!, STRIPS[4]!].map((s, i) => ploughIn(`plough${i}`, s[0], h)),
     tapFor("tap-pedlar", PEDLAR[0], h(...PEDLAR) + 1.4, PEDLAR[1], 1.2, (c) => stand("trade:pedlar", c)), tapFor("tap-well", WELL[0], h(WELL[0], WELL[1]) + 1, WELL[1], 0.8, (c) => stand("well", c)), tapFor("tap-board", BOARD.x, h(BOARD.x, BOARD.z) + 1.4, BOARD.z, 0.7, (c) => stand("board", c)),
+    tapFor("tap-net", RACK.x, h(RACK.x, RACK.z) + 1.2, RACK.z, 1.1, (c) => stand("net", c)),
   ], show = new OnShow(ID, shown);
 
   const model = handcart(false)[0]!.tris;

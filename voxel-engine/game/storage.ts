@@ -13,7 +13,7 @@
 import { CROP_THINGS } from "./crops";
 import { setting } from "./setting";
 import type { World } from "../farm/world";
-import { crate, barrel, jar, shelves, SHELF_CRATES, crateFill, BOX_SIZE, type BoxKind } from "./props";
+import { crate, barrel, jar, chest, shelves, SHELF_CRATES, crateFill, BOX_SIZE, type BoxKind } from "./props";
 import { put } from "./models";
 import { dishOf } from "./cook";
 import { isParcel } from "./parcels";
@@ -53,15 +53,16 @@ export const HOLDS: Record<BoxKind, { name: string; icon: string; cap: number; t
     "Fish stew", "Grilled fish", "Fried fish", "Seafood stew", "Grilled octopus", "Fried squid", "Boiled crab", "Spoiled food", "Flowers", "Egg", "Milk", "Wool", "Goat's cheese", "Omelette", "Grapes", "Wine"] },
   barrel: { name: "Barrel", icon: "🛢️", cap: 12, takes: ["Fish", "Crab", "Squid", "Octopus", "Lobster", "Tuna", "Swordfish", "Salt"] },
   jar: { name: "Oil jar", icon: "🏺", cap: 6, takes: ["Olive oil"] },
+  chest: { name: "Chest", icon: "🧰", cap: 60, takes: [] }, // (anything too: a home for what the backpack has no room for)
   store: { name: "Store", icon: "🧺", cap: 120, takes: [] }, // (anything: see `takes`; it grows with your home: Stores.storeCap)
 };
 /** the home store's id (there is one, the same for everyone in the household) */
 export const STORE_ID = 0;
-/** does a kind of box take a thing: what it lists, and in a crate any dish of your own (game/cook.ts) and what a delivery job sends (game/parcels.ts); the store takes anything */
-export const takes = (kind: BoxKind, k: string) => kind === "store" || HOLDS[kind].takes.includes(k) || (kind === "crate" && (!!dishOf(k) || isParcel(k)));
+/** does a kind of box take a thing: what it lists, and in a crate any dish of your own (game/cook.ts) and what a delivery job sends (game/parcels.ts); the store and a chest take anything */
+export const takes = (kind: BoxKind, k: string) => kind === "store" || kind === "chest" || HOLDS[kind].takes.includes(k) || (kind === "crate" && (!!dishOf(k) || isParcel(k)));
 export const count = (b: Box) => Object.values(b.items).reduce((a, n) => a + n, 0);
 
-const MODEL: Record<BoxKind, number[]> = { crate: crate(), barrel: barrel(), jar: jar(), store: shelves() };
+const MODEL: Record<BoxKind, number[]> = { crate: crate(), barrel: barrel(), jar: jar(), store: shelves(), chest: chest() };
 
 /** where the character's arms hold each kind (character space: hands at ±x, height y, forward z), and the box's foot */
 export function carryPose(kind: BoxKind) {

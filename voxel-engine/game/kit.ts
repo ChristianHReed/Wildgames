@@ -24,7 +24,7 @@
 import { CROPS, type Crop } from "./crops";
 import type { ToolKind } from "../farm/tools";
 
-export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe" | "bow" | "sword" | "spear" | "waraxe";
+export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe" | "bow" | "sword" | "spear" | "waraxe" | "pick";
 
 /** the islands of the chain, by id, as people call them */
 export const ISLE_NAME: Record<string, string> = { home: "your home isle", porto: "Carthage town", "porto-wood": "Pinewood Hill", "porto-ridge": "Windmill Ridge", "porto-bay": "White Bay", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara", cay: "Turtle Cay", wreck: "Wreck Rock", ember: "Ember Rock", seals: "Seal Skerries" };
@@ -59,6 +59,8 @@ export const SWORD: ToolSpec = { id: "sword", name: "Sword", icon: "⚔️", kin
 /** the other weapons' classes (game/arms.ts): in your kit once you have a weapon of the class, whatever it is; never "still to find" among the tools */
 export const SPEAR: ToolSpec = { id: "spear", name: "Spear", icon: "🔱", kind: "spear", price: 1, use: "Tap to thrust: the longest reach there is. Hold for a heavy one" };
 export const WARAXE: ToolSpec = { id: "waraxe", name: "Axe or mace", icon: "🪓", kind: "waraxe", price: 1, use: "Tap to swing: slow, but it stops them. Hold for a heavy blow" };
+/** the miner's pick, for a land with stone and ore to break: made, never bought (game/making.ts) */
+export const PICK: ToolSpec = { id: "pick", name: "Miner's pick", icon: "⛏️", kind: "pick", price: 1, use: "Breaks stone and iron ore out of the rocks in the hills" };
 /** the arrows in your bag, and how many you begin with */
 export const ARROW = "Arrow", FIRST_ARROWS = 12;
 export const toolOf = (id: string | undefined) => TOOLS.find((t) => t.id === id);

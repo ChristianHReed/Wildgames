@@ -25,6 +25,8 @@ export type Setting = {
   barn: BarnLook | null;
   /** the player can open the map on foot */
   map: boolean;
+  /** the bag is a backpack with slots (pack.ts), and there are things to make by hand and at benches (making.ts) */
+  pack: boolean;
   /** playing together on one screen; online (farm/online.ts), and words to make up a shared word of there */
   together: boolean; online: boolean; quickWords?: string[];
   /** the tour's steps left out, by title, and its emblem and welcome */
@@ -33,7 +35,7 @@ export type Setting = {
   tourTexts: Record<string, string>;
 };
 export const setting: Setting = {
-  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods"], tourIcon: "🏝️",
+  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, pack: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods"], tourIcon: "🏝️",
   tourText: "It shows you how to get about, fish from a boat, grow and grind food, and cook a feast.",
 };
 export const useSetting = (s: Partial<Setting>) => { Object.assign(setting, s); };

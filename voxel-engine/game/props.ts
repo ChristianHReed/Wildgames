@@ -27,11 +27,12 @@ export const PK = {
 
 /** what each container is: its size (half width along x, half depth along z, height) */
 /** ("store": the shelves in your store shed, which hold your home's stock and stay where they are) */
-export type BoxKind = "crate" | "barrel" | "jar" | "store";
+export type BoxKind = "crate" | "barrel" | "jar" | "store" | "chest";
 export const BOX_SIZE: Record<BoxKind, { hw: number; hd: number; h: number }> = {
   crate: { hw: 0.31, hd: 0.21, h: 0.38 },
   barrel: { hw: 0.27, hd: 0.27, h: 0.72 },
   jar: { hw: 0.2, hd: 0.2, h: 0.68 },
+  chest: { hw: 0.31, hd: 0.21, h: 0.42 }, // (a crate's footprint, so it stacks and rides on a cart like one)
   store: { hw: 1.5, hd: 0.27, h: 1.75 },
 };
 
@@ -61,6 +62,22 @@ export function crate(): number[] {
     t.box(-hw, y0, -hd + p, -hw + th, y1, hd - p, c()); t.box(hw - th, y0, -hd + p, hw, y1, hd - p, c());
   }
   for (const s of [-1, 1]) t.tube([s * (hw + 0.012), h - 0.07, -0.07], [s * (hw + 0.012), h - 0.07, 0.07], 0.012, 0.012, 4, PK.rope);
+  return t.a;
+}
+
+/** an oak chest bound in iron: a boarded box on a plinth, a low vaulted lid, a hasp at the front (+z) and a ring at each end */
+export function chest(): number[] {
+  const t = new Tris(), { hw, hd, h } = BOX_SIZE.chest, w = hw - 0.012, d = hd - 0.012, top = 0.27;
+  t.box(-hw, 0, -hd, hw, 0.035, hd, PK.oakB);
+  for (let k = 0; k < 3; k++) t.box(-w, 0.035 + k * 0.078, -d, w, 0.035 + (k + 1) * 0.078, d, k % 2 ? PK.oakB : PK.oak);
+  for (const [y, q] of [[top, 1], [top + 0.05, 0.86], [top + 0.095, 0.58]] as const) t.box(-hw, y, -hd * q, hw, y + 0.05, hd * q, q === 0.86 ? PK.oakB : PK.oak);
+  for (const x of [-0.2, 0.2]) { // the bands, up the front and over the lid
+    t.box(x - 0.022, 0.03, -hd - 0.002, x + 0.022, top + 0.04, hd + 0.002, PK.hoop);
+    for (const [y, q] of [[top + 0.05, 0.86], [top + 0.095, 0.58]] as const) t.box(x - 0.022, y, -hd * q - 0.004, x + 0.022, y + 0.054, hd * q + 0.004, PK.hoop);
+  }
+  t.box(-0.035, 0.2, hd - 0.004, 0.035, 0.31, hd + 0.01, PK.hoop); t.box(-0.012, 0.22, hd + 0.008, 0.012, 0.25, hd + 0.018, PK.oakEnd);
+  for (const s of [-1, 1]) t.tube([s * (hw + 0.008), 0.17, -0.05], [s * (hw + 0.008), 0.17, 0.05], 0.011, 0.011, 4, PK.hoop);
+  t.box(-0.02, h - 0.004, -0.02, 0.02, h, 0.02, PK.oak);
   return t.a;
 }
 

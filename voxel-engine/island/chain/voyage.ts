@@ -143,7 +143,7 @@ export class Voyage implements Extra {
       this.safe = null;
       if (this.here.part && this.cross(dt, c)) return;
     }
-    if ((this.chartT -= dt) <= 0) { this.chartT = 0.5; this.chart(c, b); }
+    if ((this.chartT -= dt) <= 0) { this.chartT = 0.5; this.drawChart(c, b); }
   }
 
   private sail(to: Isle, b: Boat, lx: number, lz: number, c: ExtraCtx) {
@@ -226,7 +226,7 @@ export class Voyage implements Extra {
   }
 
   /** the chart: each island's bearing (an arrow turned to where you look), distance, and whether your boat can go */
-  private chart(c: ExtraCtx, b: Boat | null) {
+  private drawChart(c: ExtraCtx, b: Boat | null) {
     if (!this.el) return;
     this.el.classList.toggle("on", !!b);
     if (!b) return;

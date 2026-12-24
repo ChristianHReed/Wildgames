@@ -24,7 +24,9 @@ export const SLOTS: Slot[] = ["head", "body", "legs", "shield"];
 
 type Base = { id: string; name: string; icon: string; blurb: string;
   /** 0: yours from the start */
-  price: number };
+  price: number;
+  /** nobody sells it: you make it (game/making.ts) */
+  made?: boolean };
 export type Weapon = Base & { cls: WeaponClass;
   /** what a blow takes (an arrow from a full draw of the hunting bow: 1); for a bow, how many times an arrow's harm */
   harm: number;
@@ -49,6 +51,8 @@ export const GEAR: Gear[] = [
   W("longsword", "sword", "Longsword", "🗡️", 260, 1.15, 2.1, 0.56, 0.9, "Longer and heavier, for both hands", { both: true }),
   W("boar-spear", "spear", "Boar spear", "🔱", 90, 0.85, 2.7, 0.62, 0.8, "Keeps teeth at a distance"),
   W("winged-spear", "spear", "Winged spear", "🔱", 240, 1.2, 3.0, 0.64, 1.0, "A long blade with wings below it, made for riders too"),
+  W("flint-spear", "spear", "Flint spear", "🔱", 30, 0.65, 2.5, 0.64, 0.7, "Flint on an ash pole, bound with rawhide", { made: true }),
+  W("oak-club", "waraxe", "Oak club", "🪵", 15, 0.7, 1.5, 0.78, 1.3, "A root end and a good swing", { made: true }),
   W("war-axe", "waraxe", "War axe", "🪓", 120, 1.2, 1.7, 0.85, 1.5, "Slow, and it hits hard"),
   W("mace", "waraxe", "Flanged mace", "🔨", 250, 1.5, 1.6, 0.9, 2.4, "Nothing gets up quickly from this"),
   W("hunting-bow", "bow", "Hunting bow", "🏹", 0, 1, 0, 0, 0, "Light and easy to draw", { draw: 0.9 }),
@@ -108,7 +112,7 @@ export type Blow = { harm: number; reach: number; stun: number;
 /** an arrow as it strikes: how many times its usual harm, and how many times again in the chest or the head */
 export type Shot = { harm: number; vital: number };
 /** what a blow or an arrow did: how much harm, whether it fell, and whether it was only practice */
-export type Hit = { harm: number; down: boolean; practice?: boolean };
+export type Hit = { harm: number; down: boolean; practice?: boolean; /** what fell, by kind */ fell?: string[] };
 /** what has just been learnt */
 export type Learnt = { id: SkillId; level: number };
 
@@ -215,7 +219,7 @@ export function tell(g: Gear): string {
 }
 /** the rows of a shop that sells arms (weapons, or armor), `only` some of them if given: bought, a piece is carried or worn at once */
 export function armsRows(c: PlaceCtx, what: "weapons" | "armor", only?: readonly string[]): Row[] {
-  return GEAR.filter((g) => g.price > 0 && isWeapon(g) === (what === "weapons") && (!only || only.includes(g.id))).map((g): Row => {
+  return GEAR.filter((g) => g.price > 0 && !g.made && isWeapon(g) === (what === "weapons") && (!only || only.includes(g.id))).map((g): Row => {
     const own = !!c.has?.(g.id);
     return { icon: g.icon, name: own ? g.name : `${g.name} · ${g.price} 🪙`, sub: `${own ? "✓ Yours · " : ""}${tell(g)}. ${g.blurb}`, btn: own ? "" : `Buy ${g.price}`, ok: !own && c.coins() >= g.price, go: () => { if (own || !c.pay(g.price)) return; c.gain?.(g.id); c.sound("bell"); } };
   });
