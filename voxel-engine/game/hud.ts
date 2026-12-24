@@ -420,7 +420,7 @@ export class Hud {
     if (ride && ride.offsetParent !== null) list = [null as unknown as Action, ...list].slice(0, 2);
     for (const k of [0, 1] as const) {
       const a = list[k] ?? null, b = this.el[k ? "g-act2" : "g-act"]!, was = this.acts[k];
-      if (a?.id === was?.id && a?.label === was?.label) continue;
+      if (a?.id === was?.id && a?.label === was?.label && a?.icon === was?.icon) continue;
       this.acts[k] = a;
       b.classList.toggle("on", !!a);
       if (a) b.innerHTML = `<b>${a.icon}</b>${W(a.label)}`;
