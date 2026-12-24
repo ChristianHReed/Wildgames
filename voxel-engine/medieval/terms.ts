@@ -4,7 +4,7 @@
  */
 import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
-import { ARROW, BOW, SPEAR, SWORD, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
+import { ARROW, BOW, PICK, SPEAR, SWORD, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
 import { RANKS } from "../game/ranks";
@@ -15,6 +15,7 @@ import { addFood } from "../game/cook";
 import { KEEPS } from "../game/pantry";
 import { tellUse } from "../game/things";
 import { HOLDS } from "../game/storage";
+import { BENCH, MAKES, type Bench, type Make } from "../game/making";
 import { FESTS, ISLE_TITLE } from "../game/festivals";
 import { DECOR } from "../game/decor";
 import { LIVESTOCK } from "../game/barn";
@@ -137,12 +138,34 @@ RECIPES.unshift({ out: "Roast meat", n: 1, at: "pot", needs: { "Wild meat": 1 },
 PRICES.Hide = 10; ICONS.Hide = "🟫"; ICONS[ARROW] = "🪶";
 HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew", "Hide", ARROW);
 
+// what the rocks in the hills give (diggings.ts), what the smith's forge makes of it, and antler off a stag
+for (const [k, price, icon] of [["Stone", 3, "🪨"], ["Flint", 2, "🔺"], ["Iron ore", 5, "🟠"], ["Iron", 14, "🔩"], ["Antler", 9, "🦌"]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
+ICONS.Wood ??= "🪵"; HOLDS.crate.takes.push("Wood"); // (the islands have little of it to carry)
+tellUse("Stone", "Broken out of the rocks in the hills with a pick: grinds an edge on a blade"); tellUse("Flint", "Prised out of the rocks in the hills: a pick, a spear or arrows, made by hand");
+tellUse("Iron ore", "Mined from the red rocks in the hills: 2 and some wood make a bar of iron at the smith's forge"); tellUse("Iron", "A bar from the forge: arms and armor are made of it at the smith's anvil"); tellUse("Antler", "Off a stag: for a horn bow, at the carpenter's bench");
+// what can be made of all that, and where (game/making.ts)
+TOOLS.push(PICK); TOOLS.find((t) => t.id === "axe")!.use = "Fell any tree in three blows, and pick up its wood";
+BENCH.forge.sold = BENCH.anvil.sold = "Godfrey sells his, off the smithy's wall"; BENCH.wood.sold = "Piers sells his, off the bench";
+const make = (at: Bench, out: Make["out"], needs: Make["needs"]) => MAKES.push({ id: `${at}:${Object.values(out)[0]}`, at, out, needs });
+make("hand", { tool: "pick" }, { Wood: 2, Flint: 2 }); make("hand", { gear: "oak-club" }, { Wood: 4 }); make("hand", { gear: "flint-spear" }, { Wood: 3, Flint: 2, Hide: 1 });
+make("hand", { item: ARROW, n: 4 }, { Wood: 1, Flint: 1 }); make("hand", { gear: "leather-greaves" }, { Leather: 2 }); make("hand", { gear: "gambeson" }, { Cloth: 3, Wool: 2 });
+make("hand", { pack: "pack-large" }, { Leather: 3, Cloth: 2 }); make("hand", { pack: "pack-frame" }, { Planks: 6, Leather: 4, Cloth: 2 });
+make("forge", { item: "Iron", n: 1 }, { "Iron ore": 2, Wood: 1 });
+make("anvil", { item: ARROW, n: 6 }, { Wood: 2 }); make("anvil", { item: ARROW, n: 20 }, { Wood: 3, Iron: 1 });
+make("anvil", { gear: "boar-spear" }, { Iron: 2, Wood: 3, Stone: 1 }); make("anvil", { gear: "war-axe" }, { Iron: 3, Wood: 2, Stone: 1 }); make("anvil", { gear: "winged-spear" }, { Iron: 5, Wood: 3, Leather: 1, Stone: 2 });
+make("anvil", { gear: "longsword" }, { Iron: 6, Leather: 1, Stone: 2 }); make("anvil", { gear: "mace" }, { Iron: 6, Leather: 1 });
+make("anvil", { gear: "kettle-hat" }, { Iron: 2 }); make("anvil", { gear: "mail-coif" }, { Iron: 3, Leather: 1 }); make("anvil", { gear: "great-helm" }, { Iron: 6, Leather: 1 });
+make("anvil", { gear: "steel-greaves" }, { Iron: 4, Leather: 1 }); make("anvil", { gear: "hauberk" }, { Iron: 7, Leather: 1 }); make("anvil", { gear: "coat-of-plates" }, { Iron: 11, Leather: 2, Cloth: 2 });
+make("wood", { item: "Planks", n: 2 }, { Wood: 3 }); make("wood", { box: "chest" }, { Planks: 8, Iron: 1 }); make("wood", { box: "crate" }, { Planks: 4 });
+make("wood", { gear: "longbow" }, { Wood: 4, Leather: 1, Antler: 1 }); make("wood", { gear: "horn-bow" }, { Planks: 2, Antler: 2, Hide: 2 });
+make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make("wood", { gear: "heater-shield" }, { Planks: 5, Iron: 2, Leather: 2 });
+
 // what the workshops make: at the loom, and at the bench with a plane (shown.ts)
 PRICES.Cloth = 28; ICONS.Cloth = "🧵"; PRICES.Planks = 2; ICONS.Planks = "🪚"; HOLDS.crate.takes.push("Cloth", "Planks");
-tellUse("Cloth", "Woven on the weaver's loom from 3 wool: sell it, best by the crate"); tellUse("Planks", "Planed at the carpenter's bench from wood: sell them");
+tellUse("Cloth", "Woven on the weaver's loom from 3 wool: sell it, best by the crate"); tellUse("Planks", "Planed at the carpenter's bench from wood: for chests, shields and bows");
 Object.assign(ICONS, { Hammer: "🔨", Tongs: "🗜️", Plane: "🪵" });
-for (const k of ["Hammer", "Tongs"]) tellUse(k, "With hammer and tongs, 2 wood make 6 arrows at the smith's anvil");
-tellUse("Plane", "At the carpenter's bench, 3 wood make 2 planks");
+for (const k of ["Hammer", "Tongs"]) tellUse(k, "With hammer and tongs you can make arms and armor at the smith's anvil");
+tellUse("Plane", "At the carpenter's bench: planks, bows, shields and chests");
 
 /** (the wardrobe lists the pieces, the market its own copies of those it sells) */
 const tell = (kind: string, change: { name?: string; blurb?: string }) => { for (const p of [...SPECIALS, ...TOPS, ...LEGS] as { kind: string }[]) if (p.kind === kind) Object.assign(p, change); };

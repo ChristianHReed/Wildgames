@@ -753,7 +753,7 @@ export class Character {
         if (t > 0 && !up && !this.shieldOn(s)) this.left = 0.5;
         break;
       }
-      case "axe": case "break": case "hoe":
+      case "axe": case "break": case "pick": case "hoe":
         set("armR", curve(t, 0.35, 2.75, 0.75), 0, curve(t, 0.12, 0.3, 0.05)); set("foreR", curve(t, 1.15, 1.3, 0.35));
         set("armL", curve(t, 0.2, 2.4, 0.7), 0, -0.25); set("foreL", curve(t, 0.4, 1.4, 0.5));
         ch[0] += curve(t, 0, 0.18, -0.35); break;

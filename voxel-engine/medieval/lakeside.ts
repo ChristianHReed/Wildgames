@@ -8,6 +8,7 @@ import { label } from "../game/cook";
 import { YARD } from "../game/yard";
 import { ARROW } from "../game/kit";
 import { armsRows } from "../game/arms";
+import { BENCH, makeRows, type Bench } from "../game/making";
 import { Drill } from "../game/drill";
 import { Mount } from "../game/mount";
 import { Cart } from "../game/cart";
@@ -38,10 +39,13 @@ const piece = (id: string, n = 2) => { const y = YARD.find((e) => e.id === id); 
 // ── the trades ──
 /** arrows are sold by the sheaf */
 const SHEAF = 6;
+/** a craftsman lets you use his bench: what can be made there (game/making.ts) */
+const atBench = (c: PlaceCtx, at: Bench, sub: string): Row => ({ icon: BENCH[at].icon, name: `Make things at ${BENCH[at].name.toLowerCase()}`, sub, btn: "Make", ok: true, go: () => c.panel(`${BENCH[at].icon} ${BENCH[at].name}`, () => makeRows(c, at)) });
 const smith: Trade = {
   id: "smith", name: "Smithy", icon: "⚒️", who: "Godfrey", hours: [7, 19],
-  buys: [{ item: "Wood", n: 14, price: 1.5 }], sells: [...piece("lamp"), ...piece("birdbath", 1)],
+  buys: [{ item: "Wood", n: 14, price: 1.5 }, { item: "Iron", n: 4, price: 16 }], sells: [...piece("lamp"), ...piece("birdbath", 1)],
   more: (c) => [
+    atBench(c, "forge", "Smelt iron ore with wood"), atBench(c, "anvil", "Weapons, armor and arrows from your own iron"),
     { icon: "⚔️", name: "Weapons", sub: "Swords, spears, axes, maces and bows", btn: "Look", ok: true, go: () => c.panel("⚔️ Godfrey's weapons", () => armsRows(c, "weapons")) },
     { icon: "🛡️", name: "Armor and shields", sub: "Worn as soon as you buy it. A bite hurts less", btn: "Look", ok: true, go: () => c.panel("🛡️ Godfrey's armor", () => armsRows(c, "armor")) },
     { icon: c.icon(ARROW), name: `${SHEAF} arrows`, sub: `Good iron heads · you have ${Math.floor(c.bag[ARROW] ?? 0)}`, btn: "Buy 6", ok: c.coins() >= 6, go: () => { if (c.pay(6)) c.give(ARROW, SHEAF); } },
@@ -62,7 +66,8 @@ const weaver: Trade = {
 };
 const carpenter: Trade = {
   id: "carpenter", name: "Carpenter", icon: "🪚", who: "Piers", hours: [7, 19],
-  buys: [{ item: "Wood", n: 20, price: 1.4 }], sells: [...piece("bench"), ...piece("picnic", 1), ...piece("planter", 3), ...piece("picket", 12), ...piece("scarecrow", 1)],
+  buys: [{ item: "Wood", n: 20, price: 1.4 }, { item: "Stone", n: 12, price: 3.4 }], sells: [...piece("bench"), ...piece("picnic", 1), ...piece("planter", 3), ...piece("picket", 12), ...piece("scarecrow", 1)],
+  more: (c) => [atBench(c, "wood", "Planks, chests, crates, bows and shields")],
   chore: { icon: "🪵", name: "Saw planks", sub: "Take the other end of the saw", pay: 9, hunger: 12, done: "🪵 A neat stack of boards. +9 🪙" },
 };
 const herbs: Trade = {

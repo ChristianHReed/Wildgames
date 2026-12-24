@@ -14,9 +14,9 @@ export type ToolKind = "break" | "place" | "axe" | "scythe" | "sword" | "bow"
   /** the other weapons (game/arms.ts) */
   | "spear" | "waraxe"
   /** the game's tools (game/kit.ts): empty hands, the gardener's and the fisher's; the viewer leaves their taps to the game */
-  | "hands" | "hoe" | "can" | "trowel" | "sickle" | "rod" | "pots" | "spade";
+  | "hands" | "hoe" | "can" | "trowel" | "sickle" | "rod" | "pots" | "spade" | "pick";
 /** tools whose taps only the game acts on (the sickle mows like the scythe when the game leaves a tap alone) */
-export const GAME_TOOLS: ReadonlySet<ToolKind> = new Set<ToolKind>(["hands", "hoe", "can", "trowel", "rod", "pots", "spade"]);
+export const GAME_TOOLS: ReadonlySet<ToolKind> = new Set<ToolKind>(["hands", "hoe", "can", "trowel", "rod", "pots", "spade", "pick"]);
 type V3 = readonly [number, number, number];
 type RGB = readonly [number, number, number];
 
@@ -176,6 +176,7 @@ const blade = (v: Carver, y0: number, len: number, wide: (y: number) => number) 
   }
 };
 const RED: RGB = [0.62, 0.14, 0.12], ASH: RGB = [0.66, 0.5, 0.32];
+const FLINT: RGB = [0.27, 0.28, 0.31], FLINT_B: RGB = [0.42, 0.43, 0.46], HIDE_T: RGB = [0.6, 0.45, 0.28];
 /** the weapons that are not bows, by their ids in game/arms.ts */
 const WEAPONS: Record<string, (v: Carver) => void> = {
   longsword: (v) => {
@@ -201,6 +202,16 @@ const WEAPONS: Record<string, (v: Carver) => void> = {
     for (let i = 0; i < 12; i++) v.box(-0.012, 0.41 - i * 0.012, 0.03 + i * 0.01, 0.012, 0.49 + i * 0.006, 0.04 + i * 0.01, STEEL); // the beard
     for (let i = 0; i < 28; i++) { const y = 0.27 + i * 0.01, z = 0.15 + 0.03 * Math.sin((Math.PI * (i + 0.5)) / 28); v.box(-0.007, y, 0.14, 0.007, y + 0.01, z, EDGE); }
     v.box(-0.01, 0.52, -0.01, 0.01, 0.57, 0.01, IRON);
+  },
+  "oak-club": (v) => { // a root end, left thick
+    v.box(-0.017, -0.2, -0.017, 0.017, 0.2, 0.017, WOOD_D); fist(v, -0.1);
+    for (let i = 0; i < 18; i++) { const w = 0.018 + 0.032 * Math.sin((Math.PI * Math.min(1, i / 13)) / 2) * (i > 15 ? 0.75 : 1); v.box(-w, 0.2 + i * 0.02, -w, w, 0.22 + i * 0.02, w, i % 5 === 3 ? WOOD : WOOD_D); }
+    for (const [x, y, z] of [[0.05, 0.42, 0.01], [-0.05, 0.48, -0.01], [0.01, 0.38, 0.05], [-0.01, 0.5, -0.05]] as const) v.box(x - 0.016, y - 0.018, z - 0.016, x + 0.016, y + 0.018, z + 0.016, WOOD); // knots
+  },
+  "flint-spear": (v) => {
+    v.box(-0.014, -0.75, -0.014, 0.014, 0.95, 0.014, WOOD); fist(v, 0);
+    for (let i = 0; i < 5; i++) v.box(-0.021, 0.85 + i * 0.022, -0.021, 0.021, 0.865 + i * 0.022, 0.021, i % 2 ? HIDE_T : LEATHER); // bound on with rawhide
+    for (let i = 0; i < 17; i++) { const q = i / 17, w = (q < 0.3 ? 0.018 + q * 0.07 : 0.039 * (1 - (q - 0.3) / 0.72)) + (i % 3 === 1 ? 0.003 : 0), t = 0.011 * (1 - q * 0.6); v.box(-w, 0.95 + i * 0.01, -t, w, 0.96 + i * 0.01, t, i % 4 === 2 ? FLINT_B : FLINT); }
   },
   mace: (v) => {
     v.box(-0.014, -0.22, -0.014, 0.014, 0.4, 0.014, IRON); fist(v, -0.1); v.box(-0.018, -0.2, -0.018, 0.018, 0.0, 0.018, LEATHER); v.box(-0.022, -0.24, -0.022, 0.022, -0.21, 0.022, BRASS);
@@ -305,7 +316,7 @@ const crabPot = () => model("crab-pot", (v) => {
 
 /** how long one swing takes (s), and when in it the blow lands (0..1) */
 export const SWING: Record<ToolKind, number> = { break: 0.32, place: 0.26, axe: 0.42, scythe: 0.5, sword: 0.36, bow: 0.3, spear: 0.5, waraxe: 0.6,
-  hands: 0.25, hoe: 0.46, spade: 0.5, can: 0.8, trowel: 0.36, sickle: 0.4, rod: 0.55, pots: 0.6 };
+  hands: 0.25, hoe: 0.46, spade: 0.5, pick: 0.42, can: 0.8, trowel: 0.36, sickle: 0.4, rod: 0.55, pots: 0.6 };
 export const IMPACT = 0.45;
 
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -413,7 +424,7 @@ export function toolMesh(kind: ToolKind, eye: number[], dir: number[], s: ToolSt
   } else if (kind === "pots") { // swung out and let go
     tilt = curve(t, 0, -0.35, 0.9); turn = -0.1;
     grip = [0.24, -0.12 + bob, 0.46 + Math.sin(Math.PI * t) * 0.12]; m = crabPot();
-  } else if (kind === "axe" || kind === "break") {
+  } else if (kind === "axe" || kind === "break" || kind === "pick") {
     tilt = curve(t, 0.55, -0.6, 1.25); turn = curve(t, -0.1, -0.05, 0.3);
     grip = [0.3, -0.27 + bob, 0.42]; m = kind === "axe" ? axe() : pick();
   } else if (kind === "sword") {
@@ -483,7 +494,7 @@ export function heldModel(kind: ToolKind, rgb: RGB, id?: string): Float32Array {
   if (kind === "sickle") return sickle();
   if (kind === "rod") return fishingRod();
   if (kind === "pots") return crabPot();
-  return kind === "axe" ? axe() : kind === "break" ? pick() : kind === "sword" || kind === "spear" || kind === "waraxe" ? weapon(kind, id) : kind === "bow" ? bow(id) : block(rgb);
+  return kind === "axe" ? axe() : kind === "break" || kind === "pick" ? pick() : kind === "sword" || kind === "spear" || kind === "waraxe" ? weapon(kind, id) : kind === "bow" ? bow(id) : block(rgb);
 }
 /** the bow's string tips (tool space) and the arrow model (tip at the origin, shaft along −z) */
 export const bowTips = (id?: string) => tipsOf(id);

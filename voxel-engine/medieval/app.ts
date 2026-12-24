@@ -17,7 +17,7 @@ import type { Scene } from "../farm/scene";
 import { Fair } from "../island/chain/fair";
 import { MILLFORD, TOWN, TOWN2, REALM } from "./terms";
 import { loadRealm } from "./realm";
-import { HALF, heightAt, makeLand, realmScene, waterAt, WILD, woodland } from "./land";
+import { HALF, heightAt, makeLand, realmScene, rocksBy, waterAt, WILD, woodland } from "./land";
 import { PATHS, townLayout } from "./town";
 import { townsfolk } from "./folk";
 import { lakeside } from "./lakeside";
@@ -26,6 +26,7 @@ import { DEPOT, O, millfordBoxes } from "./millford";
 import { castle } from "./castle-life";
 import { C } from "./castle";
 import { CarterWagon } from "./carter";
+import { Diggings } from "./diggings";
 import { Wildlife } from "./wildlife";
 
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
@@ -47,7 +48,7 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   const boxes = layout.boxes!; layout.boxes = () => [...boxes(), ...millfordBoxes(heightAt)];
   // (the work of the place you are in, and any you have in hand from the others)
   layout.work = (c) => { const here = nearest(c.me.x, c.me.z); return all.filter((t, i) => i === here || t.work.busy()).flatMap((t) => t.work.rows(c, false)); };
-  layout.extras = () => [townsfolk(heightAt, layout), new Fair(REALM, layout.fair!, heightAt), ...all.flatMap((t) => t.extras()), new Wildlife(WILD), new CarterWagon(town.ground)];
+  layout.extras = () => [townsfolk(heightAt, layout), new Fair(REALM, layout.fair!, heightAt), ...all.flatMap((t) => t.extras()), new Wildlife(WILD), new Diggings(rocksBy), new CarterWagon(town.ground)];
   setSeaChart({ roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }], here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));

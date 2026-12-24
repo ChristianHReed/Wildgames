@@ -164,6 +164,19 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride #jump,body.g-rod 
 .m-tile .less{position:absolute;right:0;top:0;width:44px;height:44px;padding:0;background:none;color:#fff;font:800 18px/1 system-ui,sans-serif;touch-action:manipulation}
 .m-tile .less::before{content:"";position:absolute;inset:6px 6px 10px 10px;border-radius:50%;background:#28624d;z-index:-1}
 .m-tile .less{z-index:0}
+/* ── the backpack: slots in a grid ── */
+.s-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:10px 2px 6px}
+.s-head b{font:750 14.5px system-ui,sans-serif}.s-head span{flex:1;text-align:right;font:600 12.5px system-ui,sans-serif;color:#7a6a58}
+.s-head i{flex-basis:100%;height:6px;border-radius:3px;background:#ddd2bc;overflow:hidden}.s-head u{display:block;height:100%;background:#28624d}
+.s-head.over span{color:#b3402a}.s-head.over u{background:#c9502f}
+.s-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.s-slot{position:relative;min-width:0;height:70px;box-sizing:border-box;padding:5px 2px 4px;border-radius:12px;background:#fff;border:2px solid rgba(42,32,24,.13);color:#2a2018;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.s-slot b{font-size:25px;line-height:1.1}.s-slot span{font:600 10.5px/1.15 system-ui,sans-serif;text-align:center;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.s-slot em{position:absolute;right:3px;top:3px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#4a4238;color:#fff;font:800 10.5px/17px system-ui,sans-serif;text-align:center}
+.s-slot.on{border-color:#28624d;background:#e3f0e4}.s-slot.dim{opacity:.42}.s-slot:active{transform:scale(.96)}
+.s-slot.none{background:rgba(42,32,24,.045);border:2px dashed rgba(42,32,24,.12)}
+.s-none{padding:10px 4px;color:#7a6a58;font-size:14px}
+.s-card .m-quick{flex-wrap:wrap;margin:0 0 9px}.s-card .m-quick button:first-child{background:#28624d;color:#fff}
 /* ── talking with someone: their words in a bubble, your answers as big buttons ── */
 #g-panel.talk{max-height:56vh}
 .t-say{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
@@ -242,6 +255,12 @@ export type PathView = {
     steps: { icon: string; name: string; cost: number; state: "own" | "next" | "open" | "locked"; note: string; unlocks: string[]; where: string; btn: string; ok: boolean; go: () => void }[] }[];
 };
 
+/** the backpack's screen: a card for what is picked, chips to choose from, and grids of slots */
+export type SlotsView = {
+  chips?: { label: string; on: boolean; go: () => void }[];
+  card?: { icon: string; name: string; sub: string; btns: { label: string; ok?: boolean; go: () => void }[] };
+  quick?: { label: string; ok?: boolean; go: () => void }[];
+  parts: { title: string; note?: string; share?: number; over?: boolean; tiles: { icon: string; name: string; n: number; on?: boolean; dim?: boolean; go: () => void }[]; blanks?: number; empty?: string }[] };
 /** what the mixing panel shows: the dish it would make, and what can go in it */
 export type MixView = {
   icon: string; name: string; sub: string; btn: string; ok: boolean; cook: () => void; all: () => void; clear: () => void;
@@ -402,6 +421,41 @@ export class Hud {
   bagCount(n: number) {
     const e = this.el["g-bag"]!.querySelector(".n") as HTMLElement, t = n > 0 ? String(n > 99 ? "99+" : n) : "";
     if (e.textContent !== t) e.textContent = t;
+  }
+  /**
+   * The backpack and what stands near it, as grids of slots. A tap on a tile picks it (its card, with buttons, is on
+   * top) or moves it: that is up to whoever fills the view.
+   */
+  slots(title: string, tabs: { label: string; on: boolean; go: () => void }[], v: SlotsView) {
+    const p = this.el["g-panel"]!, keep = this.frame(title, tabs);
+    const btn = (cls: string, text: string, go: () => void, ok = true) => {
+      const b = document.createElement("button"); b.className = cls; b.textContent = W(text); b.disabled = !ok;
+      b.addEventListener("click", (e) => { e.stopPropagation(); go(); });
+      return b;
+    };
+    const line = (cls: string, l: { label: string; ok?: boolean; on?: boolean; go: () => void }[]) => { const d = document.createElement("div"); d.className = cls; for (const b of l) d.appendChild(btn(b.on ? "on" : "", b.label, b.go, b.ok !== false)); p.appendChild(d); };
+    if (v.chips?.length) line("tabs", v.chips);
+    if (v.card) {
+      const c = document.createElement("div"); c.className = "m-card s-card";
+      c.innerHTML = `<div class="g-row"><div class="ic">${v.card.icon}</div><div class="nm">${W(v.card.name)}<small>${W(v.card.sub)}</small></div></div>`;
+      p.appendChild(c);
+      if (v.card.btns.length) { line("m-quick", v.card.btns); c.appendChild(p.lastElementChild!); }
+    }
+    if (v.quick?.length) line("m-quick", v.quick);
+    for (const s of v.parts) {
+      const h = document.createElement("div"); h.className = `s-head${s.over ? " over" : ""}`;
+      h.innerHTML = `<b>${W(s.title)}</b><span>${W(s.note ?? "")}</span>${s.share === undefined ? "" : `<i><u style="width:${Math.min(100, s.share * 100).toFixed(0)}%"></u></i>`}`;
+      p.appendChild(h);
+      const g = document.createElement("div"); g.className = "s-grid";
+      for (const t of s.tiles) {
+        const b = btn(`s-slot${t.on ? " on" : ""}${t.dim ? " dim" : ""}`, "", t.go);
+        b.innerHTML = `<b>${t.icon}</b><span>${W(t.name)}</span>${t.n > 1 ? `<em>${t.n}</em>` : ""}`; b.setAttribute("aria-label", `${W(t.name)}, ${t.n}`);
+        g.appendChild(b);
+      }
+      for (let i = 0; i < (s.blanks ?? 0); i++) { const e = document.createElement("div"); e.className = "s-slot none"; g.appendChild(e); }
+      if (g.children.length) p.appendChild(g); else p.insertAdjacentHTML("beforeend", `<div class='s-none'>${W(s.empty ?? "Empty")}</div>`);
+    }
+    p.classList.add("on"); p.scrollTop = keep;
   }
   /** the action buttons: the first is the big one */
   actions(list: Action[]) {

@@ -75,7 +75,7 @@ export type Layout = {
    * the whole island's berth */
   whole?: string;
   /** the box you walked in with over the line from another section (taken once, when the game starts) */
-  carryIn?: () => { kind: "crate" | "barrel" | "jar" | "store"; items: Record<string, number>; ages?: Record<string, number> } | null;
+  carryIn?: () => { kind: Box["kind"]; items: Record<string, number>; ages?: Record<string, number> } | null;
   /** hearths, ovens and mills about the town that anyone may cook at (game/kitchen.ts) */
   stations?: import("./kitchen").Spot[];
   /** where a hired fisher mends his lines, where he fishes, and the way he faces there (game/helpers.ts), if there is no dock of yours */
@@ -156,7 +156,11 @@ export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: num
  * and `cut`: a blow by someone at (x, z) facing `yaw`. What the blow and the shot are worth, and what they did: game/arms.ts */
 export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null };
 /** a cart's load, as a market sees it */
-export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; /** put a box of goods on it (false: no room) */ stow(b: { kind: Box["kind"]; items: Record<string, number> }): boolean; sell(boxes: ReadonlySet<unknown>): void };
+export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; /** put a box of goods on it (false: no room) */ stow(b: { kind: Box["kind"]; items: Record<string, number> }): boolean; sell(boxes: ReadonlySet<unknown>): void;
+  /** things put straight into its crates (another is set on it when the ones it has are full), and taken out again: how many went; how many it can still take of k */
+  pack(k: string, n: number, from: Aged): number; unpack(k: string, n: number, to: Aged): number; roomFor(k: string): number };
+/** things, and how old the fresh ones among them are (game/pantry.ts) */
+export type Aged = { items: Record<string, number>; ages: Record<string, number> };
 /** something more going on, updated every frame, drawing one mesh (7 floats a vertex, world space; `v` changes with it) */
 /** `snowless`: its mesh is islanders (and their animals): no snow lies on them */
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;

@@ -100,6 +100,21 @@ export function woodland(from = 60, to = 300): [number, number, number][] {
   }
   return out;
 }
+// ── the rocks ──
+/** a rock up in the hills (diggings.ts breaks stone, flint and ore out of them); `ore`: there is iron in it */
+export type Rock = { x: number; z: number; y: number; yaw: number; ore: boolean };
+/** the rock in a cell of the 2 m grid, if one stands there: always the same one */
+function rockIn(x: number, z: number, r = hash(x, z, 352)): Rock | null {
+  if (r >= 0.0016 || siteKeeps(x, z, 5)) return null;
+  const h = heightAt(x, z); if (h <= 9) return null;
+  return { x, z, y: q(h - 0.3), yaw: Math.floor(r * 2400) * (Math.PI / 2), ore: r < 0.00055 };
+}
+/** the rocks within `r` of a place */
+export function rocksBy(x: number, z: number, r: number): Rock[] {
+  const out: Rock[] = [], odd = (v: number) => Math.floor(v / 2) * 2 + 1;
+  for (let a = odd(x - r); a <= x + r; a += 2) for (let b = odd(z - r); b <= z + r; b += 2) { const k = Math.hypot(a - x, b - z) <= r ? rockIn(a, b) : null; if (k) out.push(k); }
+  return out;
+}
 /** the wild animals' view of the land (wildlife.ts) */
 export const WILD = {
   heightAt, trunk: trunkAt, steep: (x: number, z: number) => slopeAt(x + OX, z + OZ), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
@@ -137,7 +152,7 @@ function wildKinds(x0: number, z0: number): Kind[] {
   const mead: Placement[][] = [[], [], []], rocks: Placement[] = [];
   for (let x = x0 + 1; x < x0 + TILE; x += 2) for (let z = z0 + 1; z < z0 + TILE; z += 2) {
     const drift = noise(x * 0.07, z * 0.07, 351), r = hash(x, z, 352);
-    if (r < 0.0016 && !siteKeeps(x, z, 5) && heightAt(x, z) > 9) rocks.push({ x, y: q(heightAt(x, z) - 0.3), z, yaw: Math.floor(r * 2400) * (Math.PI / 2) });
+    const k = rockIn(x, z, r); if (k) rocks.push({ x, y: k.y, z, yaw: k.yaw });
     if (drift < 0.6 || r < 0.35) continue;
     const h = heightAt(x, z);
     if (h < 0.9 || h > 45 || woodAt(x + OX, z + OZ) > 0.5 || siteKeeps(x, z, 1.6) || slopeAt(x + OX, z + OZ) > 0.35) continue;

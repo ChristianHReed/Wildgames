@@ -194,6 +194,7 @@ export function townLayout(h: H): Layout {
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),
       ...spotsAt("crate", [on(10.9, 0, 0.1), on(10.9, -1, 0), on(11, 3.4, -0.4), on(11.1, 2.7, 0.2)]),
       ...spotsAt("barrel", [on(-4.4, 48.4, 0.7)]),
+      ...spotsAt("chest", [on(HOME.x - 2.6, HOME.z + 4.6, 0)]), // (by your door: for what the backpack has no room for)
     ],
   };
 }

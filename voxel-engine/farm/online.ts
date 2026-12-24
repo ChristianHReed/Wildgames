@@ -347,7 +347,7 @@ export class Online {
       if (m.t === "ed") { if (m.op && EDITS.includes(m.op.k)) try { this.host.edit(m.op as Edit); } catch { /* not an edit this world can do */ } }
       else if (m.t === "ck") g.net.cook(String(m.out), String(m.at), num(m.x), num(m.z), s);
       else if (m.t === "bx") {
-        const put = (Array.isArray(m.put) ? m.put : []).filter((b: any) => b && typeof b.id === "number" && ["crate", "barrel", "jar"].includes(b.kind) && b.items && typeof b.items === "object");
+        const put = (Array.isArray(m.put) ? m.put : []).filter((b: any) => b && typeof b.id === "number" && ["crate", "barrel", "jar", "chest"].includes(b.kind) && b.items && typeof b.items === "object");
         g.net.setBoxes(put, (Array.isArray(m.gone) ? m.gone : []).filter((x: unknown) => typeof x === "number"), s);
         this.knowStores();
       } else if (typeof m.id === "string" && Array.isArray(m.hold) && Array.isArray(m.deck)) { g.net.setHold(m.id, m.hold, m.deck, Array.isArray(m.stock) ? m.stock : undefined); this.knowStores(); }

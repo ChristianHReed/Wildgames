@@ -522,6 +522,7 @@ export class Wildlife implements Extra {
       out.unshift({ id: "wild:dress", icon: S.icon, label: `Dress the ${S.name}`, go: () => {
         const got: string[] = [], n = Math.max(a.darts.length, a.shafts ?? 0); let worth = 0;
         for (const [k, m] of [["Wild meat", a.meat], ["Hide", a.hides]] as const) if (m) { c.give(k, m); got.push(`+${m} ${c.icon(k)} ${k.toLowerCase()}`); worth += m * priceOf(k); }
+        if (a.kind === "stag") { c.give("Antler", 1); got.push(`+1 ${c.icon("Antler")} antler`); worth += priceOf("Antler"); }
         if (n) { c.give(ARROW, n); got.push(`+${n} ${c.icon(ARROW)}`); }
         this.take(a); buzz([15, 30, 15]); c.sound("rustle"); c.say(`${got.join(" · ")} (worth ${worth} 🪙${a.meat ? ", more cooked" : ""})`, 3);
       } });

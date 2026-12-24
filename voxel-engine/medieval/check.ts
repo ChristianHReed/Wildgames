@@ -22,12 +22,18 @@ import { ordersOn } from "../game/customers";
 import { FEST_WANTS, ISLE_PRICES, pricesNow, SEASON_WANTS, SHORT_OF, TRADING } from "../game/demand";
 import { DECOR, decorModel } from "../game/decor";
 import { CRATE_BONUS, CRATE_FILL, lotAt, priceOf, PRESERVED, SHOP, type Market } from "../game/economy";
-import { RECIPES } from "../game/items";
+import { ICONS, RECIPES } from "../game/items";
+import { MAKES } from "../game/making";
+import { cutsOf } from "../farm/world";
+import { overflow, PACKS, slotsUsed } from "../game/pack";
+import { ARROW, toolOf } from "../game/kit";
+import { packIn, packOut, type Loaded } from "../game/cart";
+import { takes } from "../game/storage";
 import { DEAR, NAME_MOST, sellPrice, type Trade as Shop } from "../game/places";
 import { CHAPTERS, stateOf, STEPS_ALL, type Holdings } from "../game/progress";
 import { DEEDS } from "../game/property";
 import { PATHS, PERK, TOP } from "../game/ranks";
-import { CLASSES, GEAR, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
+import { CLASSES, GEAR, gearOf, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
 import { gearMesh } from "../farm/armory";
 import { DAYS, seasonAt } from "../game/seasons";
 import { REP } from "../game/jobs";
@@ -45,8 +51,8 @@ const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES];
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay"]);
-for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); }
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay"]);
+for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
 for (const isle of TRADING) for (const k of Object.keys(ISLE_PRICES[isle]!)) need("the market", k);
@@ -96,6 +102,25 @@ for (const { needs, to, n } of Object.values(CRAFTS)) {
   const spent = Object.entries(needs).reduce((v, [k, q]) => v + (costs[MILLFORD]!.get(k) ?? Infinity) * q, 0), made = (best.get(to)! / CRATE_FILL) * n;
   for (const k of Object.keys(needs)) if (!have.has(k)) problems.push(`${to} is made from ${k}, which can't be had`);
   if (spent < made) problems.push(`${n} ${to} made from ${spent} of bought things sell for ${Math.round(made)}`);
+}
+// what you make by hand and at the benches: all of it from things to be had, none of it to be bought, made and sold at a gain
+if (new Set(MAKES.map((m) => m.id)).size !== MAKES.length - 1) problems.push("two things to make share an id"); // (arrows have two ways at the anvil)
+for (const m of MAKES) {
+  for (const k of Object.keys(m.needs)) { if (!have.has(k)) problems.push(`${m.id} is made from ${k}, which can't be had`); if (!ICONS[k]) problems.push(`${k} has no icon`); if (!takes("crate", k)) problems.push(`${k} goes in no crate`); }
+  const o = m.out; if ("gear" in o && !gearOf(o.gear)) problems.push(`there is no ${o.gear} to make`); if ("pack" in o && !PACKS.some((p) => p.id === o.pack)) problems.push(`there is no ${o.pack} to make`); if ("tool" in o && !toolOf(o.tool)) problems.push(`there is no ${o.tool} to make`);
+  if ("item" in o && priceOf(o.item)) for (const town of TRADING) { const spent = Object.entries(m.needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0), made = (best.get(o.item)! / CRATE_FILL) * o.n; if (spent < made) problems.push(`${o.n} ${o.item} made from ${spent} of bought things sell for ${Math.round(made)}`); }
+}
+if (cutsOf("tree-0") !== "tree") problems.push("the axe doesn't fell the trees in the woods (medieval/land.ts names them tree-0, tree-1...)");
+for (const g of GEAR) if (g.made && !MAKES.some((m) => "gear" in m.out && m.out.gear === g.id)) problems.push(`${g.name} is neither sold nor made`);
+for (const p of PACKS.slice(1)) if (!MAKES.some((m) => "pack" in m.out && m.out.pack === p.id)) problems.push(`${p.name} can't be made`);
+{ // the backpack: nothing is lost when an old bag is packed into it, and what is left fits
+  const bag: Record<string, number> = Object.fromEntries([...have].map((k, i) => [k, 1 + ((i * 37) % 90)])), was = { ...bag }, out = overflow(bag, PACKS[0]!.slots, (k) => priceOf(k));
+  for (const [k, n] of Object.entries(out)) { if (n !== was[k]) problems.push(`packing loses some ${k}`); delete bag[k]; }
+  if (slotsUsed(bag) > PACKS[0]!.slots) problems.push("an old bag doesn't fit the backpack"); if (slotsUsed({ Wood: 41 }) !== 3 || slotsUsed({ Wood: 0.5, [ARROW]: 400 }) !== 0) problems.push("slots are counted wrong");
+  // and into a cart and out again
+  const w: Loaded = { load: [], holds: 6, save() {} }, a = { items: { Wood: 70, Fish: 20 } as Record<string, number>, ages: { Fish: 50 } as Record<string, number> };
+  if (packIn(w, "Wood", 70, a) !== 70 || packIn(w, "Fish", 20, a) !== 20 || w.load.length !== 5 || Object.keys(a.items).length) problems.push("a cart doesn't take what it is given");
+  if (packOut(w, "Wood", 99, a) !== 70 || packOut(w, "Fish", 20, a) !== 20 || a.items.Wood !== 70 || a.items.Fish !== 20 || Math.abs(a.ages.Fish! - 50) > 1e-6) problems.push("a cart doesn't hand back what it took");
 }
 
 // ── contracts, great orders and hired hands ──

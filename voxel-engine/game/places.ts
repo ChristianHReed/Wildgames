@@ -18,6 +18,7 @@ import type { Extra, ExtraCtx } from "./layout";
 import type { NetPart } from "../farm/scene";
 import type { Stores } from "./storage";
 import type { Path } from "./ranks";
+import type { ToolId } from "./kit";
 
 export type Row = { icon: string; name: string; sub: string; btn: string; ok: boolean; go: () => void };
 /** somewhere to sleep: the mattress's middle and top, the floor, which way the head lies, where to stand beside it */
@@ -45,6 +46,8 @@ export type PlaceCtx = ExtraCtx & {
   icon(k: string): string; sound(name: string): void;
   /** have you bought this (a deed's id: property.ts)? and it is yours from now on, paid for already */
   has?(deed: string): boolean; gain?(deed: string): void;
+  /** do you own this tool (kit.ts)? it is yours from now on; and use it here and now: it goes into your hand, and you swing it */
+  owns?(tool: ToolId): boolean; learnTool?(tool: ToolId): void; wield?(tool: ToolId): void;
   /** your rank on a path (ranks.ts) */
   rank?(p: Path): number;
   /** tell the tour something was done */

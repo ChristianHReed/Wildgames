@@ -250,7 +250,7 @@ export type Friend = { seat: number; name: string; x: number; y: number; z: numb
 
 /** a boat someone sits in, as told to the other players online */
 export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number };
-export type NetBox = { id: number; kind: "crate" | "barrel" | "jar" | "store"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean; /** the job it belongs to (game/errands.ts) */ tag?: string };
+export type NetBox = { id: number; kind: "crate" | "barrel" | "jar" | "store" | "chest"; x: number; y: number; z: number; yaw: number; items: Record<string, number>; held: boolean; /** the job it belongs to (game/errands.ts) */ tag?: string };
 type WeatherSave = { hour: number; day: number; id: string; next?: string; left?: number };
 /**
  * What the online game (farm/online.ts) asks of a game. The host's game is the household's: its purse and bag, its

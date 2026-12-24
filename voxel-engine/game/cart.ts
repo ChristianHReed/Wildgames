@@ -6,8 +6,9 @@
 import { setting } from "./setting";
 import { put } from "./models";
 import { BOX_SIZE } from "./props";
-import type { Extra, Wares } from "./layout";
-import type { Box } from "./storage";
+import type { Aged, Extra, Wares } from "./layout";
+import { HOLDS, count, takes, type Box } from "./storage";
+import { carryAge } from "./pantry";
 import type { PlaceAct, PlaceCtx } from "./places";
 import type { ExtraCtx } from "./layout";
 import type { NetPart } from "../farm/scene";
@@ -21,7 +22,35 @@ const SLOTS = [[-0.24, -0.45], [0.24, -0.45], [-0.24, 0.25], [0.24, 0.25], [0, -
 /** what carries boxes, however it is moved: this cart, or one with a horse (wagon.ts) */
 export type Loaded = { load: Box[]; readonly holds: number; save(): void };
 /** its load, as the market it stands by sees it */
-export const waresOf = (w: Loaded, name: string, icon: string, x: number, z: number): Wares => ({ name, icon, x, z, holds: w.holds, load: w.load, stow: (b) => { if (w.load.length >= w.holds) return false; w.load.push({ ...b, x: 0, y: 0, z: 0, yaw: 0 } as Box); w.save(); return true; }, sell: (gone) => { w.load = w.load.filter((b) => !gone.has(b)); w.save(); } });
+export const waresOf = (w: Loaded, name: string, icon: string, x: number, z: number): Wares => ({ name, icon, x, z, holds: w.holds, load: w.load, stow: (b) => { if (w.load.length >= w.holds) return false; w.load.push({ ...b, x: 0, y: 0, z: 0, yaw: 0 } as Box); w.save(); return true; }, sell: (gone) => { w.load = w.load.filter((b) => !gone.has(b)); w.save(); },
+  pack: (k, n, from) => packIn(w, k, n, from), unpack: (k, n, to) => packOut(w, k, n, to), roomFor: (k) => roomIn(w, k) });
+/** what a cart's crates take loose out of a pack: into the ones that take it, then into a new one while there is room for another */
+export function packIn(w: Loaded, k: string, n: number, from: Aged) {
+  const kind = crateFor(k); let left = Math.min(n, Math.floor(from.items[k] ?? 0)), moved = 0;
+  const load = w.load.map((b) => ({ ...b, items: { ...b.items }, ages: { ...b.ages } }));
+  while (left > 0) {
+    let b = load.find((o) => !o.tag && takes(o.kind, k) && count(o) < HOLDS[o.kind].cap);
+    if (!b) { if (!kind || load.length >= w.holds) break; b = { kind, x: 0, y: 0, z: 0, yaw: 0, items: {}, ages: {} } as unknown as (typeof load)[number]; load.push(b); }
+    const m = Math.min(left, HOLDS[b.kind].cap - count(b)); carryAge(k, m, from, { items: b.items, ages: b.ages });
+    b.items[k] = (b.items[k] ?? 0) + m; from.items[k]! -= m; if (from.items[k]! < 1e-6) delete from.items[k]; left -= m; moved += m;
+  }
+  if (moved) { w.load = load; w.save(); }
+  return moved;
+}
+/** ... and hand back (the crates stay on it) */
+export function packOut(w: Loaded, k: string, n: number, to: Aged) {
+  let left = n;
+  const load = w.load.map((b) => ({ ...b, items: { ...b.items }, ages: { ...b.ages } }));
+  for (const b of load) if (!b.tag && left > 0 && (b.items[k] ?? 0) > 0) {
+    const m = Math.min(left, b.items[k]!); carryAge(k, m, { items: b.items, ages: b.ages }, to);
+    to.items[k] = (to.items[k] ?? 0) + m; b.items[k]! -= m; if (b.items[k]! < 1e-6) delete b.items[k]; left -= m;
+  }
+  if (left < n) { w.load = load; w.save(); }
+  return n - left;
+}
+/** what a thing travels in: a crate, a barrel for the catch, a jar for oil (none: a chest is the only place for it) */
+const crateFor = (k: string) => (["crate", "barrel", "jar"] as const).find((b) => takes(b, k));
+const roomIn = (w: Loaded, k: string) => w.load.reduce((a, b) => a + (!b.tag && takes(b.kind, k) ? Math.max(0, HOLDS[b.kind].cap - count(b)) : 0), 0) + (w.holds - w.load.length) * (crateFor(k) ? HOLDS[crateFor(k)!].cap : 0);
 /** put the box in your arms on it, or take the last one off */
 export function loadActs(c: PlaceCtx, w: Loaded, id: string, name: string): PlaceAct[] {
   const p = c.me, top = w.load[w.load.length - 1], list: PlaceAct[] = [];
@@ -93,7 +122,7 @@ export class Cart implements Extra, Loaded {
     this.draw();
   }
   private draw() {
-    const key = [this.x, this.y, this.z, this.yaw, this.tilt].map((v) => v.toFixed(3)).join() + this.load.map((b) => b.id).join();
+    const key = [this.x, this.y, this.z, this.yaw, this.tilt].map((v) => v.toFixed(3)).join() + this.load.map((b) => `${b.id}:${JSON.stringify(b.items)}`).join();
     if (key === this.drawn) return;
     this.drawn = key;
     const local: number[] = [], out: number[] = [], s = Math.sin(this.tilt), k = Math.cos(this.tilt);
