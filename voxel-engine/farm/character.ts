@@ -35,7 +35,8 @@ import { seated } from "./clothes";
 import { armorParts, shieldMesh } from "./armory";
 import { softAlpha, softNormals, writeSoft } from "./soft";
 import { ANKLE, BALL, Feet, HEEL, type Foot } from "./feet";
-import { gripOf, placeOf, quiver, quiverAt, reachOf, scabbard, slungMesh, spotOf, type Slung } from "./slung";
+import { packDepth, packMesh } from "./backpack";
+import { across, crossed, gripOf, placeOf, quiver, quiverAt, reachOf, scabbard, slungMesh, spotOf, type Slung } from "./slung";
 import { shownEmote, type Emote, type EmoteId } from "./emotes";
 import { hasMoves, mix, moment, moveClock, secsOf, useOf, type Moment, type MoveId, type Quat } from "./clips";
 import { buildParts, bodyOf, heightOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
@@ -87,9 +88,9 @@ export type AvatarState = {
   /** the tool in hand: its kind, how far into a swing (0 = at rest), the bow's draw, the block's colour, and
    * whether it is shown at rest (axe, scythe, sword and bow are carried; the pick and a block only while used) */
   tool?: { kind: ToolKind; t: number; draw: number; nocked: boolean; rgb: RGB; carry: boolean; /** which weapon of its kind (game/arms.ts) */ model?: string; /** the long, hard blow */ heavy?: boolean };
-  /** what is carried (slung.ts): everything on you by its id, hung on the belt and the back but for what is in the hand; whether the tool is
+  /** what is carried out of the pack (slung.ts) by its id, hung on the belt and the back but for what is in the hand; which of it is the left hand's; the backpack's size (backpack.ts); whether the tool is
    * out or hangs there too; ready for a fight (the stance); held up against a blow; how many arrows are in the quiver */
-  kit?: { worn: readonly string[]; out: boolean; ready?: boolean; guard?: boolean; arrows?: number };
+  kit?: { worn: readonly string[]; left?: string; pack?: number; out: boolean; ready?: boolean; guard?: boolean; arrows?: number };
   /** what the weather has them wearing over the striped shirt (game/weather.ts) */
   outfit?: Outfit;
   /** reading a chart: held up in both hands (sitting or standing), or leaning on a chart table with both hands on it;
@@ -334,6 +335,7 @@ export class Character {
     if (this.left !== null) { // the left hand goes to the handle too
       const F = this.toolFrame(this.spadeTilt); this.last.armL = add(F[1], scl(F[0].slice(3, 6), this.left)); this.solve();
     }
+    this.changeHands();
     const place = s.frame ?? placeAt(s.x, s.y, s.z, s.yaw);
     this.build(s, place);
   }
@@ -341,6 +343,10 @@ export class Character {
   private strides(m: number, jog: number, run: number, u: number) {
     if (!hasMoves() || m < 0.01) return null;
     const a = moment("walk", u), b = jog > 0.01 ? moment("jog", u) : a, c = run > 0.01 ? moment("run", u) : b;
+    if (this.lefty) { // (the body above the waist will be turned round: half a stride on, so that each arm still goes with the other side's leg)
+      const v = (u + 0.5) % 1, a2 = moment("walk", v), b2 = jog > 0.01 ? moment("jog", v) : a2, c2 = run > 0.01 ? moment("run", v) : b2;
+      for (const [m0, m1] of [[a, a2], [b, b2], [c, c2]] as const) for (let i = 1; i < m0.q.length; i++) m0.q[i] = m1.q[i]!;
+    }
     return { q: a.q.map((q, i) => { const j = jog > 0.01 ? mix(q, b.q[i]!, jog) : q; return run > 0.01 ? mix(j, c.q[i]!, run) : j; }), w: m };
   }
   /** a tool's use, a blow taken or a fall over the pose: its moment, and the hips and feet where it has the legs */
@@ -400,9 +406,10 @@ export class Character {
   }
   /** the tool's frame in the right hand, turned as the move turns the wrist */
   private toolFrame(tilt = 0): [M3, V3] {
+    const W = this.foreWas; // (null while the pose is worked out)
     if (this.act) tilt += this.act.tip * this.act.w * ease(this.over);
-    const R = mm(this.R[IX.foreR]!, mq(this.grip)), F = basis(mv(R, TX), mv(R, TY)), c = Math.cos(tilt), sn = Math.sin(tilt);
-    return [this.pointed(mm(F, [1, 0, 0, 0, c, sn, 0, -sn, c])), this.at("foreR", GRIP)];
+    const R = mm(W ? W.R : this.R[IX.foreR]!, mq(this.grip)), F = basis(mv(R, TX), mv(R, TY)), c = Math.cos(tilt), sn = Math.sin(tilt);
+    return [this.pointed(mm(F, [1, 0, 0, 0, c, sn, 0, -sn, c])), W ? add(W.P, mv(W.R, GRIP)) : this.at("foreR", GRIP)];
   }
   /** the way the thing in hand points (the character's own space), where the pose says so: eased, and how much of it is so */
   private point: V3 | null = null; private pointAt: V3 = [0, 0, -1]; private pointW = 0; private quick = 13;
@@ -419,7 +426,8 @@ export class Character {
   private inHand: string | null = null; private holding: AvatarState["tool"]; private swap: { t: number; from: string | null; to: string | null } | null = null; private armedYet = false;
   /** the state with the tool that is really in the hand now */
   private hands(s: AvatarState, dt: number): AvatarState {
-    const K = s.kit, tl = s.tool; if (!K || !hasMoves()) { this.point = null; return s; }
+    const K = s.kit, tl = s.tool; if (!K || !hasMoves()) { this.point = null; this.lefty = this.leftW = 0; return s; }
+    this.rightOne = K.worn.find((w) => w !== K.left);
     const id = tl && tl.kind !== "hands" && (tl.carry || tl.t > 0) ? tl.model ?? tl.kind : null, now = !!tl && (tl.t > 0 || tl.draw > 0);
     const busy = BUSY.has(s.act) || !!s.carry || !!shownEmote(s), want = id && !busy && (K.out || now || !spotOf(id)) ? id : null;
     this.chosen = id && spotOf(id) ? id : null;
@@ -432,6 +440,9 @@ export class Character {
       if (was < 0.5 && W.t >= 0.5) { this.inHand = W.to; const at = W.to && placeOf(W.to, this.body, 0, 0); if (at && !now) { this.pointAt = [...at.up]; this.pointW = 1; } }
       if (W.t >= 1) this.swap = null;
     }
+    // which hand it is: the thing in it, or the one it reaches for
+    const mine = this.swap ? (this.swap.t < 0.5 ? this.swap.from ?? this.swap.to : this.swap.to ?? this.swap.from) : this.inHand;
+    this.lefty = !busy && mine && mine === K.left ? 1 : 0; this.leftW = busy ? 0 : clamp(this.leftW + (this.lefty ? dt : -dt) / 0.16, 0, 1);
     if (this.inHand && this.inHand === id) this.holding = tl;
     return { ...s, tool: this.inHand && this.holding ? (this.inHand === id ? tl : { ...this.holding, t: 0, draw: 0, nocked: false }) : undefined };
   }
@@ -439,11 +450,32 @@ export class Character {
   private reachFor(p: Pose, dt: number) {
     const W = this.swap, id = W && (W.t < 0.5 ? W.from ?? W.to : W.to ?? W.from);
     if (W && id && W.t > 0.05 && W.t < 0.62 && !p.ik.armR && !this.bowOn) {
-      const R = reachOf(id), at = placeOf(id, this.body, 0, 0);
-      if (R && at) { p.ik[R.left ? "armL" : "armR"] = add(R.at, [p.root[0], p.root[1] - 0.95, p.root[2]]); if (W.from && W.t < 0.5) this.point = at.up; }
+      const R = reachOf(id), at = placeOf(id, this.body, 0, 0), over = this.lefty && !crossed(id, this.rightOne); // (a left-hand thing at the hip a right hand would find it at: the left hand goes across)
+      if (R && at) { p.ik[R.left ? "armL" : "armR"] = add(over ? [-R.at[0], R.at[1], R.at[2]] : R.at, [p.root[0], p.root[1] - 0.95, p.root[2]]); if (W.from && W.t < 0.5) this.point = at.up; }
     }
     const to = this.point; this.pointW += ((to ? 1 : 0) - this.pointW) * (1 - Math.exp(-dt * 14));
     if (to) { const k = 1 - Math.exp(-dt * this.quick), q = this.pointW < 0.05 ? to : add(scl(this.pointAt, 1 - k), scl(norm(to), k)); this.pointAt = Math.hypot(...q) < 0.05 ? [0.3, 0.3, -1] : norm(q); }
+  }
+  // ── the left hand: everything above is worked out for the right one, and the body from the waist up is then turned round, left for right ──
+  /** is it the left hand's, and how far the body has changed over; the right-hand thing on you */
+  private lefty: 0 | 1 = 0; private leftW = 0; private rightOne: string | undefined;
+  /** the right forearm as it was before the change */
+  private foreWas: { R: M3; P: V3 } | null = null;
+  private changeHands() {
+    this.foreWas = null; const w = ease(this.leftW); if (w < 0.001) return;
+    const R = this.R, P = this.P, hp = R[IX.hips]!, ch = R[IX.chest]!, own = (i: number, up: M3) => qm(mm(flip(up), R[i]!));
+    this.foreWas = { R: [...R[IX.foreR]!], P: [...P[IX.foreR]!] };
+    const was = { chest: own(IX.chest, hp), armR: own(IX.armR, ch), armL: own(IX.armL, ch), foreR: own(IX.foreR, R[IX.armR]!), foreL: own(IX.foreL, R[IX.armL]!) };
+    const turn = (up: M3, a: Quat, b: Quat) => mm(up, mq(mix(a, [b[0], -b[1], -b[2], b[3]], w))); // (b, seen in a mirror)
+    const put = (n: Part, up: Part, a: Quat, b: Quat) => { const i = IX[n], u = IX[up]; R[i] = turn(R[u]!, a, b); P[i] = add(P[u]!, mv(R[u]!, this.ats[i]!)); };
+    R[IX.chest] = turn(hp, was.chest, was.chest);
+    put("armR", "chest", was.armR, was.armL); put("armL", "chest", was.armL, was.armR); put("foreR", "armR", was.foreR, was.foreL); put("foreL", "armL", was.foreL, was.foreR);
+    P[IX.head] = add(P[IX.chest]!, mv(R[IX.chest]!, this.ats[IX.head]!)); // (the head looks where it looked)
+  }
+  /** a frame of something in the right hand, as the left one has it (what is drawn in it is mirrored as well) */
+  private inLeft(F: M3, G: readonly number[]): [M3, V3] {
+    const f = this.foreWas!, L = mm(flip(f.R), F), g = mv(flip(f.R), sub([...G] as V3, f.P)), R = this.R[IX.foreL]!;
+    return [mm(R, [L[0]!, -L[1]!, -L[2]!, -L[3]!, L[4]!, L[5]!, -L[6]!, L[7]!, L[8]!]), add(this.P[IX.foreL]!, mv(R, [-g[0], g[1], g[2]]))];
   }
   /** the light a blade leaves behind it on a swing: triangles in the world (7 floats a corner, alpha 40 + how solid), for the viewer to blend */
   trail = new Float32Array(0); private arc: { a: V3; b: V3; t: number }[] = [];
@@ -1040,7 +1072,7 @@ export class Character {
     if (sh && s.act !== "sleep") {
       const m = shieldMesh(sh);
       if (this.shieldOn(s) && !em) { const R = this.R[IX.foreL]!; emit(m, basis(scl(mv(R, [0, 1, 0]), -1), scl(mv(R, [0, 0, 1]), -1)), this.at("foreL", [-0.085, -0.17, 0]), 7); }
-      else { const R = this.R[IX.chest]!, B = this.body; emit(m, basis(scl(mv(R, [1, 0, 0]), -1), mv(R, [0, 1, 0])), this.at("chest", [0, 0.2, B.depth + B.bulge + B.back + 0.09 + layers * 0.034]), 7); }
+      else { const R = this.R[IX.chest]!, B = this.body; emit(m, basis(scl(mv(R, [1, 0, 0]), -1), mv(R, [0, 1, 0])), this.at("chest", [0, 0.2, B.depth + B.bulge + B.back + 0.09 + layers * 0.034 + (s.kit?.pack === undefined ? 0 : packDepth(s.kit.pack))]), 7); }
     }
     let drawn: [M3, V3, Float32Array] | null = null; const mine = s.kit && hasMoves() && tl ? tl.model ?? tl.kind : null; // (held by our own hand: the model without one)
     this.bowAt = null;
@@ -1056,9 +1088,9 @@ export class Character {
           emit(arrowModel(), basis(X, cross(f, X)), add(nock, scl(f, 0.72)), 7);
         }
       } else {
-        const [F, G] = this.toolFrame(tl.kind === "scythe" ? -1.3 : this.spadeTilt);
-        if (mine && (ARMED.has(tl.kind) || spotOf(tl.kind))) { const m = slungMesh(mine); drawn = [/sword$/.test(mine) ? [...F.slice(6, 9), ...F.slice(3, 6), ...scl(F.slice(0, 3), -1)] : F, add(G, /* (a sword's edges are at its sides, an axe's ahead: the edge leads the cut) */ scl(F.slice(3, 6), -gripOf(mine))), m]; emit(m, drawn[0], drawn[1], 7, true); }
-        else emit(heldModel(tl.kind, tl.rgb, tl.model), F, G, 7, true);
+        const [F, G] = this.toolFrame(tl.kind === "scythe" ? -1.3 : this.spadeTilt), left = !!this.foreWas && this.leftW >= 0.5;
+        if (mine && (ARMED.has(tl.kind) || spotOf(tl.kind))) { const m = slungMesh(mine); let D: [M3, V3] = [/sword$/.test(mine) ? [...F.slice(6, 9), ...F.slice(3, 6), ...scl(F.slice(0, 3), -1)] : F, add(G, /* (a sword's edges are at its sides, an axe's ahead: the edge leads the cut) */ scl(F.slice(3, 6), -gripOf(mine)))]; if (left) D = this.inLeft(...D); drawn = [...D, m]; emit(m, D[0], D[1], 7, !left); }
+        else { const [f, g] = left ? this.inLeft(F, G) : [F, G]; emit(heldModel(tl.kind, tl.rgb, tl.model), f, g, 7, !left); }
       }
     }
     if (s.kit) this.streak(ARMED.has(tl?.kind ?? "hands") ? tl : undefined, drawn?.[0] ?? null, drawn?.[1] ?? [0, 0, 0], drawn?.[2] ?? null, (q) => add(T0, mv(M, q)));
@@ -1094,12 +1126,13 @@ export class Character {
 
   /** what hangs on the belt and the back; returns how many things lie on the back (a shield goes over them) */
   private hang(s: AvatarState, emit: (m: Float32Array, R: M3, P: readonly number[], stride: number) => void) {
-    const K = s.kit!, B = this.body, body = s.outfit?.body, thick = body ? 0.028 : 0; let layer = 0;
+    const K = s.kit!, B = this.body, body = s.outfit?.body, thick = body ? 0.028 : 0, deep = K.pack === undefined ? 0 : packDepth(K.pack); let layer = 0;
     const put = (m: Float32Array, a: Slung) => { const R = this.R[IX[a.part]]!, Z = norm(sub(a.edge, scl(a.up, dot(a.edge, a.up)))); emit(m, mm(R, [...cross(a.up, Z), ...a.up, ...Z]), this.at(a.part, a.at), 7); };
+    if (K.pack !== undefined) emit(packMesh(K.pack, B, thick), this.R[IX.chest]!, this.P[IX.chest]!, 7);
     const id = this.inHand, own = this.held(s), list = own && !K.worn.includes(own) ? [...K.worn, own] : K.worn;
     for (const w of list) {
       const spot = spotOf(w); if (!spot || (LOW.has(s.act) && spot === "backL")) continue;
-      const out = w === id, at = placeOf(w, B, layer, thick)!, sheath = scabbard(w); if (at.part === "chest" && !out) layer++;
+      const out = w === id, right = placeOf(w, B, layer, thick)!, at = w === K.left && crossed(w, this.rightOne) ? across(right) : right, sheath = scabbard(w); if (at.part === "chest") { at.at = [at.at[0], at.at[1], at.at[2] + deep]; if (!out) layer++; }
       if (sheath) put(sheath, at);
       if (!out) put(slungMesh(w), at);
     }
