@@ -35,6 +35,16 @@ export const clayHeap = () => once("clay", (t) => { t.ellipsoid(0, 0.08, 0, 0.5,
 export const sheaf = () => once("sheaf-arrows", (t) => { for (let k = 0; k < 6; k++) { const a = k * 1.05, x = Math.cos(a) * 0.045, z = Math.sin(a) * 0.045; t.cylinder("y", x, 0.36, z, 0.008, 0.72, 4, M.plank); t.box(x - 0.02, 0.6, z - 0.003, x + 0.02, 0.7, z + 0.003, k % 2 ? M.cream : M.red); } t.cylinder("y", 0, 0.34, 0, 0.07, 0.06, 7, M.oakC); });
 export const ledger = () => once("ledger", (t) => { t.box(-0.2, 0, -0.14, 0.2, 0.035, 0.14, M.red); t.quad([-0.19, 0.045, 0.13], [0, 0.055, 0.13], [0, 0.055, -0.13], [-0.19, 0.045, -0.13], M.cream); t.quad([0, 0.055, 0.13], [0.19, 0.045, 0.13], [0.19, 0.045, -0.13], [0, 0.055, -0.13], M.cream); t.box(0.22, 0, 0, 0.27, 0.07, 0.05, M.dark); });
 export const scales = () => once("scales", (t) => { t.cylinder("y", 0, 0.02, 0, 0.09, 0.04, 8, M.gold); t.cylinder("y", 0, 0.22, 0, 0.012, 0.4, 5, M.gold); t.box(-0.2, 0.4, -0.008, 0.2, 0.42, 0.008, M.gold); for (const e of [-1, 1]) { t.box(e * 0.19 - 0.003, 0.2, -0.003, e * 0.19 + 0.003, 0.4, 0.003, M.iron); t.cylinder("y", e * 0.19, 0.19, 0, 0.07, 0.02, 8, M.gold); } });
+export const saltBasket = () => once("salt-basket", (t) => { t.cylinder("y", 0, 0.07, 0, 0.13, 0.14, 10, M.rope, M.rope); t.cone(0, 0.13, 0, 0.12, 0.12, 10, M.cream); });
+export const cask = () => once("cask", (t) => { t.cylinder("y", 0, 0.29, 0, 0.25, 0.58, 12, M.oakC, M.plank); t.cylinder("y", 0, 0.29, 0, 0.272, 0.26, 12, M.plankB); for (const y of [0.1, 0.48]) t.cylinder("y", 0, y, 0, 0.268, 0.035, 12, M.iron); });
+export const canvas = () => once("canvas", (t) => { t.cylinder("z", 0, 0.085, 0, 0.085, 0.36, 10, M.cream, M.rope); for (const z of [-0.1, 0.1]) t.cylinder("z", 0, 0.085, z, 0.09, 0.03, 10, M.blue); });
+export const coil = () => once("coil", (t) => { for (let k = 0; k < 3; k++) { const n = 10, R = 0.12 - k * 0.012; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283, b = ((i + 1) / n) * 6.283; t.tube([Math.cos(a) * R, 0.03 + k * 0.05, Math.sin(a) * R], [Math.cos(b) * R, 0.03 + k * 0.05, Math.sin(b) * R], 0.028, 0.028, 5, k % 2 ? M.rope : M.thatchB); } } });
+/** a split fish, dried stiff: hung by its tail, or flat */
+export const stockfish = (flat = false) => once(`stockfish${flat}`, (t) => { const a = hex("#d8c9a0"), b = hex("#b9a271"); if (flat) { t.ellipsoid(0, 0.025, 0, 0.09, 0.025, 0.21, 0, 8, () => a); t.box(-0.06, 0.01, -0.3, 0.06, 0.03, -0.2, b); } else { t.box(-0.004, -0.06, -0.004, 0.004, 0, 0.004, M.rope); t.box(-0.012, -0.14, -0.06, 0.012, -0.05, 0.06, b); t.ellipsoid(0, -0.32, 0, 0.025, 0.2, 0.09, 0, 8, () => a); } });
+export const flask = (c: RGB) => once(`flask${c.join()}`, (t) => { t.ellipsoid(0, 0.1, 0, 0.075, 0.1, 0.075, 0, 9, () => c); t.cylinder("y", 0, 0.23, 0, 0.026, 0.12, 7, c); t.cylinder("y", 0, 0.3, 0, 0.03, 0.03, 7, M.thatchB); });
+export const pouch = (c: RGB) => once(`pouch${c.join()}`, (t) => { t.ellipsoid(0, 0.07, 0, 0.085, 0.075, 0.085, 0, 8, () => M.sack); t.cylinder("y", 0, 0.145, 0, 0.05, 0.05, 8, M.sack, c); });
+/** salt raked up by a pan */
+export const saltHeap = () => once("salt-heap", (t) => { t.cone(0, 0, 0, 0.55, 0.42, 10, M.cream); t.cone(0.45, 0, 0.3, 0.3, 0.22, 8, hex("#f4f1e6")); t.obox([-0.4, 0.4, 0.1], [0.3, 0.95, 0], [0.95, -0.3, 0], [0, 0, 1], [0.55, 0.018, 0.018], M.oakB); });
 const cheese = () => once("cheese", (t) => t.cylinder("y", 0, 0.05, 0, 0.13, 0.1, 10, hex("#e2b84c"), hex("#efd07a")));
 const pie = () => once("pie", (t) => { t.cylinder("y", 0, 0.03, 0, 0.13, 0.06, 10, hex("#a8703c")); t.ellipsoid(0, 0.06, 0, 0.125, 0.045, 0.125, 0, 10, () => hex("#d09a54")); });
 
@@ -57,6 +67,7 @@ export function make(c: PlaceCtx, needs: Record<string, number>, to: string, n: 
 const has = (c: PlaceCtx, needs: Record<string, number>) => Object.entries(needs).every(([k, q]) => (c.bag[k] ?? 0) >= q);
 /** what a craft makes in the workshops, for the tips and the check (check.ts) */
 export const CRAFTS = {
+  salt: { needs: { Wood: 2 }, to: "Salt", n: 5 }, cask: { needs: { Planks: 5 }, to: "Cask", n: 1 }, sail: { needs: { Cloth: 2 }, to: "Sailcloth", n: 1 }, cure: { needs: { Fish: 3, Salt: 1 }, to: "Salt fish", n: 2 },
   clay: { needs: { Clay: 2 }, to: "Pottery", n: 1 }, wax: { needs: { Honey: 1 }, to: "Candles", n: 2 }, ale: { needs: { Wheat: 4, Honey: 1 }, to: "Ale", n: 2 }, tan: { needs: { Hide: 1, Salt: 1 }, to: "Leather", n: 1 }, mince: { needs: { "Wild meat": 2, Salt: 1 }, to: "Sausages", n: 2 }, grind: { needs: { Wheat: 9 }, to: "Flour", n: 4 },
 } as const;
 
@@ -111,6 +122,26 @@ export function shopThings(id: string, o: Built, at: At, S: Shops): Shown[] {
       fixed("sacks", ix - 0.38, 0.5, 1.0, 0.45, (c) => ({ label: "Prod the sacks", go: () => { c.sound("rustle"); c.say("Something squeaks, and runs", 1.6); } }), { icon: "🐁", last: true });
       break;
     }
+    case "salter":
+      fixed("pans", L + 0.6, 0.75, -0.05, 0.5, craft("salt", "Boil the brine: 2 wood, 5 salt", "pour", "🧂 Five good handfuls, white as snow", job(S, t!, "Skim the pans")), { icon: "🧂" });
+      fixed("brine", L + 0.6, 0.75, 1.1, 0.5, (c) => ({ label: "Taste the brine", go: () => { c.sound("pour"); c.say("🧂 The whole sea, in one fingertip", 1.8); } }), { icon: "💧" });
+      shelved((y, z) => lay(ix - 0.18, y, z, saltBasket(), forSale(t!, "Salt", "a basket of salt", "🧂", 0.14, 0.12)));
+      break;
+    case "cooper":
+      fixed("cask", L + 0.75, 0.8, 0.5, 0.45, craft("cask", "Raise a cask from 5 planks", "knock", "🛢️ Tight as a drum. It'll hold ale, or herring", job(S, t!, "Drive the hoops")), { icon: "🛢️" });
+      fixed("horse", L + 1.0, 0.55, 1.7, 0.4, (c) => ({ label: "Try the drawknife", go: () => { c.sound("rustle"); c.say("🪵 A long curl of oak. You could get used to this", 1.8); } }), { icon: "🪵" });
+      for (const z of [0.6, 1.25]) if (z < iz - 0.2) lay(ix - 0.36, 0, z, cask(), forSale(t!, "Cask", "a cask", "🛢️", 0.28, 0.3));
+      break;
+    case "sailmaker":
+      fixed("bench", L + 0.8, 0.8, 0.5, 0.55, craft("sail", "Sew sailcloth from 2 cloth", "rustle", "⛵ Two hundred stitches, and one bolt of sailcloth", job(S, t!, "Wax the thread")), { icon: "🧵" });
+      shelved((y, z, k) => lay(ix - 0.18, y, z, k % 2 ? coil() : canvas(), k % 2 ? forSale(t!, "Rope", "a coil of rope", "🪢", 0.15, 0.08) : forSale(t!, "Sailcloth", "a bolt of sailcloth", "⛵", 0.16, 0.08)), 0.42);
+      break;
+    case "fishmonger":
+      fixed("gut", L + 0.45, 0.7, 0.45, 0.45, craft("cure", "Cure 3 fish with 1 salt", "knock", "🐟 Split, salted and pressed: two sides of salt fish", job(S, t!, "Gut the catch")), { icon: "🐟" });
+      for (let z = 0.6; z < iz - 0.25; z += 0.3) lay(ix - 0.48, 1.95, z, stockfish(), forSale(t!, "Salt fish", "a salt fish", "🐟", 0.15, -0.25));
+      for (const z of [0.1, 0.6, 1.1]) lay(L + 1.5, 0.98, z, stockfish(true), forSale(t!, "Salt fish", "a salt fish", "🐟", 0.15, 0.05), z * 0.6);
+      fixed("trough", ix - 0.4, 0.6, 1.1, 0.4, (c) => ({ label: "Press the fish flat", go: () => { c.sound("rustle"); c.say(`🐟 “Harder than that,” says ${o.who}`, 1.8); } }), { icon: "🐟", last: true });
+      break;
     case "kitchen":
       shelved((y, z, k) => lay(ix - 0.18, y, z, k % 3 === 0 ? pie() : k % 3 === 1 ? cheese() : jar([M.red, M.cream][k % 2]!, 0.07), k % 3 === 0 ? forSale(t!, "Meat pie", "a meat pie", "🥧", 0.15, 0.06) : k % 3 === 1 ? forSale(t!, "Goat's cheese", "a cheese", "🧀", 0.15, 0.06) : forSale(t!, "Sauerkraut", "a jar of sauerkraut", "🥬", 0.1, 0.09)));
       fixed("spit", L + 0.5, 0.75, 0.65, 0.35, job(S, t!, "Turn the spit"), { icon: "🍖" });
@@ -151,12 +182,15 @@ export function armed(key: string, id: string, at: At, how: How, t?: Trade, more
 }
 const SHEAF: What = { icon: "🪶", name: "a sheaf of six arrows", r: 0.12, up: 0.4, item: "Arrow", n: 6, price: 6 };
 /** what lies on Millford's market stalls: the ale, the pots and the leather (`at`: the stall) */
-export function stallThings(id: string, at: At, what: "Ale" | "Pottery" | "Leather", t: Trade): Shown[] {
+export function stallThings(id: string, at: At, what: "Ale" | "Pottery" | "Leather" | "Salt fish" | "Spices" | "Wine", t: Trade): Shown[] {
   const l: Loose[] = [], y = 0.84;
   if (what === "Ale") for (let k = 0; k < 3; k++) l.push({ what, x: -0.65 + k * 0.62, y, z: 0.2, tris: keg() });
   else if (what === "Pottery") for (let k = 0; k < 10; k++) l.push({ what, x: -0.8 + (k % 5) * 0.4, y, z: k < 5 ? 0.02 : 0.38, yaw: k, tris: k % 3 ? jug([CLAY, M.blue, M.green, M.thatchC][k % 4]!) : bowl(CLAY) });
+  else if (what === "Salt fish") for (let k = 0; k < 8; k++) l.push({ what, x: -0.8 + (k % 4) * 0.52, y, z: k < 4 ? 0 : 0.45, yaw: 0.2 * (k % 3), tris: stockfish(true) });
+  else if (what === "Spices") for (let k = 0; k < 10; k++) l.push({ what, x: -0.8 + (k % 5) * 0.4, y, z: k < 5 ? 0.02 : 0.38, tris: pouch([M.red, M.gold, M.green, M.bread, M.oakC][k % 5]!) });
+  else if (what === "Wine") for (let k = 0; k < 10; k++) l.push({ what, x: -0.8 + (k % 5) * 0.4, y, z: k < 5 ? 0.02 : 0.38, tris: flask(k % 2 ? hex("#6a2438") : hex("#4e5c2c")) });
   else for (let k = 0; k < 3; k++) l.push({ what, x: -0.65 + k * 0.63, y, z: 0.2, tris: hides([hex("#8a5a34"), hex("#6e4426"), hex("#a06a3c")][k]!) });
-  const w = { Ale: forSale(t, "Ale", "a keg of ale", "🍺", 0.22, 0.2), Pottery: forSale(t, "Pottery", "a pot", "🏺", 0.13, 0.12), Leather: forSale(t, "Leather", "a piece of leather", "🟤", 0.22, 0.06) }[what];
+  const w = { "Salt fish": () => forSale(t, "Salt fish", "a salt fish", "🐟", 0.18, 0.04), Spices: () => forSale(t, "Spices", "a pouch of spices", "🌶️", 0.13, 0.1), Wine: () => forSale(t, "Wine", "a flask of wine", "🍷", 0.12, 0.14), Ale: () => forSale(t, "Ale", "a keg of ale", "🍺", 0.22, 0.2), Pottery: () => forSale(t, "Pottery", "a pot", "🏺", 0.13, 0.12), Leather: () => forSale(t, "Leather", "a piece of leather", "🟤", 0.22, 0.06) }[what]();
   return l.map((o, i) => ({ id: `${id}/${i}`, icon: "📦", name: what, ...put(at, o.x, o.y, o.z, o.yaw), tris: o.tris, ...w }));
 }
 export const tankards = (id: string, at: At, l: readonly (readonly [number, number, number])[], who: string): Shown[] => l.map(([x, y, z], k) => ({ id: `${id}/${k}`, icon: "🍺", name: "a mug", ...put(at, x, y, z, k), tris: tankard(), r: 0.12, up: 0.07, use: (c) => ({ label: "Drink up · 2 🪙", go: () => { if (!c.pay(2)) { c.say("A mug is 2 🪙", 1.6); return; } c.feed(4); c.sound("pour"); c.say(`🍺 ${who}`, 2); } }) }));

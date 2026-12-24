@@ -10,7 +10,7 @@
  * Exit code 1 when a check fails.
  */
 import { TITLE } from "./setting"; // (first, as on the page)
-import { MILLFORD, REALM } from "./terms";
+import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { PACK, TRADES } from "./lakeside";
 import { lakeside } from "./lakeside";
 import { SOLD } from "./shown";
@@ -37,11 +37,13 @@ import { draw, GREAT, SIZES } from "../game/orders";
 import { HELPERS, nightsFish, ROUTES, voyage } from "../game/helpers";
 import { bonusFor, crateCost, GOODS, Trade } from "../game/trade";
 import { YARD } from "../game/yard";
+import { classOf } from "../game/fleet";
 import { castle, CASTLE_TRADES } from "./castle-life";
 import { millford, MILLFORD_TRADES } from "./millford-life";
+import { saltmouth, SALTMOUTH_TRADES } from "./saltmouth-life";
 import { CRAFTS } from "./wares";
 
-const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES];
+const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES];
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
@@ -53,7 +55,7 @@ for (const isle of TRADING) for (const k of Object.keys(ISLE_PRICES[isle]!)) nee
 for (const s of Object.values(SEASON_WANTS)) for (const k of Object.keys(s.mul)) need("the season", k);
 for (const s of Object.values(FEST_WANTS)) for (const k of Object.keys(s)) need("a festival", k);
 for (const t of MAKERS) for (const b of t.buys ?? []) need(t.name, b.item);
-if (TRADING.join() !== `${REALM},${MILLFORD}`) problems.push(`the market prices are for ${TRADING.join()}, not ${REALM} and ${MILLFORD}`);
+if (TRADING.join() !== `${REALM},${MILLFORD},${SALTMOUTH}`) problems.push(`the market prices are for ${TRADING.join()}, not ${REALM}, ${MILLFORD} and ${SALTMOUTH}`);
 
 // ── a year of prices ──
 /** what a thing costs to buy, at the cheapest: at Lakeside, and at Millford and the castle over it (what is cheap in one and dear in the other is trade, and worth the drive) */
@@ -71,6 +73,7 @@ function shops(town: string, makers: readonly Shop[], lay: () => void) {
 let teams: ReturnType<typeof lakeside>["teams"];
 shops(REALM, TRADES, () => { const l = lakeside(() => 1); teams = l.teams; boards.Lakeside = l.work; });
 shops(MILLFORD, [...MILLFORD_TRADES, ...CASTLE_TRADES], () => { boards.Millford = millford(() => 1, teams).work; boards["the castle"] = castle(() => 1, teams).work; });
+shops(SALTMOUTH, SALTMOUTH_TRADES, () => { boards.Saltmouth = saltmouth(() => 1, teams).work; });
 const best = new Map<string, number>(), paid = new Map<string, number>(), bad = new Set<string>();
 const gain = new Map<string, number>();
 for (let day = 0; day < YEAR; day++) for (let hour = 0; hour < 24; hour++) {
@@ -84,7 +87,7 @@ for (let day = 0; day < YEAR; day++) for (let hour = 0; hour < 24; hour++) {
     for (const k of GOODS[m.name]!) {
       const c = crateCost(m.name, k, day, hour); if (!have.has(k)) problems.push(`${m.name} sells ${k}, which can't be had`);
       if (lotAt(m, k, CRATE_FILL) * PERK.crateSale(TOP) > c) bad.add(`A crate of ${k}`);
-      for (const o of at) if (o !== m) { const p = `${k} from ${m.name}`; gain.set(p, (gain.get(p) ?? 0) + (lotAt(o, k, CRATE_FILL) * CRATE_BONUS - c) / (YEAR * 24)); }
+      for (const o of at) if (o !== m) { const p = `${k} from ${m.name} to ${o.name}`; gain.set(p, (gain.get(p) ?? 0) + (lotAt(o, k, CRATE_FILL) * CRATE_BONUS - c) / (YEAR * 24)); }
     }
     if (hour === 12) for (const o of ordersOn(m.name, day, m)) { need(o.who, o.item); paid.set(`${o.who}: ${o.n} ${o.item}`, o.pay); if (cost.has(o.item) && cost.get(o.item)! * o.n < o.pay) problems.push(`${o.who} pays ${o.pay} for ${o.n} ${o.item}, which cost less in town`); }
   }
@@ -93,7 +96,7 @@ for (const k of bad) problems.push(`${k} can be sold back at the market for more
 for (const [k, g] of gain) if (g < 10) problems.push(`a crate of ${k} makes ${Math.round(g)} in the other town: not worth the drive`);
 // what a workshop makes from what you bring: nothing to be made from what the shops by it sell
 for (const { needs, to, n } of Object.values(CRAFTS)) {
-  const spent = Object.entries(needs).reduce((v, [k, q]) => v + (costs[MILLFORD]!.get(k) ?? Infinity) * q, 0), made = (best.get(to)! / CRATE_FILL) * n;
+  const spent = Math.min(...[MILLFORD, SALTMOUTH].map((town) => Object.entries(needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0))), made = (best.get(to)! / CRATE_FILL) * n;
   for (const k of Object.keys(needs)) if (!have.has(k)) problems.push(`${to} is made from ${k}, which can't be had`);
   if (spent < made) problems.push(`${n} ${to} made from ${spent} of bought things sell for ${Math.round(made)}`);
 }
@@ -117,7 +120,7 @@ for (const g of GREAT) {
   if (PATHS.some((p) => g.wants.filter((x) => x.path === p).length !== 1) || Math.abs(g.wants.reduce((a, x) => a + x.share, 0) - 1) > 0.001) problems.push(`${g.name} doesn't take all three ways of living`);
   if (!DECOR.some((d) => d.id === g.gift && d.collect === "great")) problems.push(`${g.name} gives ${g.gift}, which there is none of`);
   if (g.fest && !FESTS.some((f) => f.id === g.fest && f.isle === g.isle)) problems.push(`${g.name} is for a festival that isn't held there`);
-  for (const x of g.wants) { need(g.name, x.item); if (x.path === "trader" && !TRADING.some((t) => t !== g.isle && GOODS[t]!.includes(x.item))) problems.push(`${g.name} wants ${x.item}, which the other town doesn't make`); }
+  for (const x of g.wants) { need(g.name, x.item); if (x.path === "trader" && !TRADING.some((t) => t !== g.isle && GOODS[t]!.includes(x.item))) problems.push(`${g.name} wants ${x.item}, which no other town makes`); }
   const l = [0, SIZES.length - 1].map((s) => draw(g, 10, { day: 14, hour: 20 }, s));
   for (const o of l) if (o.lines.every((q) => there(g.isle, q.item) < Infinity) && o.lines.reduce((a, q) => a + there(g.isle, q.item) * q.n, 0) < o.pay) problems.push(`${g.name} can be bought whole in its own town for less than it pays`);
   console.log(`  ${g.name}: ${l.map((o) => `${o.lines.map((q) => `${q.n} ${q.item}`).join(", ")} for ${o.pay}`).join(" · ")}`);
@@ -146,7 +149,9 @@ for (const [name, w] of Object.entries(boards)) for (let day = 0; day < YEAR; da
 // ── the way up ──
 const all: Holdings = { deeds: new Set(), ship: null, crew: 0, coins: 1e6, clothes: new Set(), rod: 0, tools: new Set(), ranks: { fisher: TOP, farmer: TOP, trader: TOP }, lean: "farmer" };
 for (let k = 0; k < STEPS_ALL.length; k++) for (const s of STEPS_ALL) if (stateOf(s, all) === "open" || stateOf(s, all) === "next") {
-  if (s.kind === "deed") all.deeds.add(s.id); else if (s.kind === "tool") all.tools!.add(s.id); else if (s.kind === "clothes") all.clothes.add(s.id); else if (s.kind === "rod") all.rod = (all.rod ?? 0) + 1; else problems.push(`${s.name} is a ${s.kind}: there is nowhere to buy one here`);
+  if (s.kind === "deed") all.deeds.add(s.id); else if (s.kind === "tool") all.tools!.add(s.id); else if (s.kind === "clothes") all.clothes.add(s.id); else if (s.kind === "rod") all.rod = (all.rod ?? 0) + 1; else if (s.kind === "crew") all.crew = 2;
+  else if (s.kind === "boat") { const c = classOf(s.id)!; if (c.trade === "fish") all.ship = c.id; else all.laid = c.id; }
+  else problems.push(`${s.name} is a ${s.kind}: there is nowhere to buy one here`);
 }
 for (const s of STEPS_ALL) {
   if (stateOf(s, all) !== "own") problems.push(`${s.name} can never be bought`);

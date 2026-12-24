@@ -15,11 +15,13 @@ import { hex } from "../farm/farm-scene";
 import { spotsAt } from "../game/storage";
 import { noticeBoard } from "../game/jobdesk";
 import { furnish, type Room } from "./rooms";
-import type { Layout } from "../game/layout";
+import type { Harbour, Layout } from "../game/layout";
 import type { Butt } from "../game/drill";
+import { bollard, deskOf, harbourBooth, mooringPosts, netRack, pierHead } from "./quays";
 import { M, STORE, storehouse, hitchingRail, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
 
 type H = (x: number, z: number) => number;
+const S0 = Math.PI * 0.9;
 /** nothing of the town (its roads aside) is further than this from the square */
 export const TOWN_R = 170;
 
@@ -33,7 +35,9 @@ const BARN = { x: -36, z: -21.5, yaw: 0 }, BARN_R: Rect = { x0: BARN.x - 2.8, z0
 const DEPOT = { x: -16.2, z: -17, yaw: 0 }, DEPOT_R: Rect = { x0: DEPOT.x - STORE.hx - 0.4, z0: DEPOT.z - STORE.hz - 0.4, x1: DEPOT.x + STORE.hx + 0.4, z1: DEPOT.z + STORE.hz + 1.6 };
 /** the green's fair: the middle of its ring, how wide, how far out its tables stand */
 export const FAIR = { x: 39, z: 16, r: 4.2, gap: 2.4 };
-const TOWER = { x: 35, z: -28 }, JETTY = { x: -8, z: 50.4, len: 17 };
+const TOWER = { x: 35, z: -28 }, JETTY = { x: -8, z: 50.4, len: 29 };
+/** the dock's head: boards out to both sides of the jetty's end (quays.ts `pierHead`): how far, and how deep it is */
+export const HEAD = { w: 3.6, d: 5 }, BOOTH = { x: -2.6, z: 47.6, yaw: S0 };
 const WHEAT: Rect[] = [{ x0: -78, z0: 7, x1: -62, z1: 19 }];
 /** open strips of the town's fields, seen as colour from afar: [where, its two colours] */
 export const STRIPS: [Rect, RGB, RGB][] = [
@@ -85,7 +89,7 @@ export function levelTown(h: H) {
   FLATS.add(rect(TOWER.x, TOWER.z, 4, 4), h(TOWER.x, TOWER.z) + 1.6, 0.6);
   FLATS.add(GREEN, h(39, 16), 0.8);
   FLATS.add(DRILL, h(60, -30), 0.4);
-  KEEP.push(DRILL, SQUARE, HOME_R, BARN_R, DEPOT_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6));
+  KEEP.push(DRILL, SQUARE, HOME_R, BARN_R, DEPOT_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6), rect(BOOTH.x, BOOTH.z, 2, 1.6), rect(4, 47, 4, 2.6));
 }
 
 const cob = [hex("#aaa088"), hex("#999988"), hex("#bbaa99"), hex("#99907a")], dirt = [hex("#a58a62"), hex("#98805a"), hex("#b0946a")], soil = hex("#6b4a2f"), furrow = hex("#553a24");
@@ -156,7 +160,12 @@ export function townKinds(h: H): Kind[] {
   K.add("wagon-hay", () => wagon("hay"), [at(-59.5, 5.4, 1.45), at(-24, -14.5, 0.3)]); K.add("wagon-tilt", () => wagon("tilt"), [at(27, 4.2, 1.5)]);
   K.add("hitching-rail", () => hitchingRail(), STABLES.map((s) => at(s.x, s.z, s.yaw)));
   for (const f of FAR) K.add("hitching-rail", () => hitchingRail(), [at(f.x - 4, f.z + (f.yaw ? 3.6 : -5), 0)]);
-  K.add("jetty", () => jetty(JETTY.len, 5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
+  K.add("jetty-long", () => jetty(JETTY.len, 6.5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
+  // the harbour's side of it: a head to work on, posts to tie up to, the harbourmaster's booth, nets drying
+  K.add("pier-head", () => pierHead(HEAD.w, HEAD.d, 6.5), [{ x: JETTY.x, y: 0.62, z: JETTY.z + JETTY.len - HEAD.d, yaw: 0 }]);
+  K.add("mooring-posts", () => mooringPosts([6.5, 12, 17.5, 22.5]), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
+  K.add("harbour-booth", () => harbourBooth(90), [at(BOOTH.x, BOOTH.z, BOOTH.yaw)]); K.add("net-rack", () => netRack(), [at(RACK.x, RACK.z, RACK.yaw)]); K.add("bollard", () => bollard(), [at(-5.7, 49.2), at(-10.4, 49.2)]);
+  K.add("street-lamp", () => lampPole(), [{ x: JETTY.x - 4.2, y: 0.62, z: JETTY.z + JETTY.len - 0.5, yaw: 0 }, { x: JETTY.x + 4.2, y: 0.62, z: JETTY.z + JETTY.len - 0.5, yaw: 0 }]);
   K.add("bench", () => bench(), [at(-11.4, 4.5, E), at(12, -3.6, E), at(30.6, 14, E), at(-11.2, 46.6), at(HOME.x + 3.4, -5.6)]);
   K.add("haystack", () => haystack(61), [at(-66, 3.6), at(-71, 3.4), at(54.6, 14)]);
   // vegetables behind the houses, in short rows
@@ -180,6 +189,13 @@ export function townKinds(h: H): Kind[] {
   return K.list;
 }
 
+/** nets drying by the dock */
+export const RACK = { x: 4, z: 47.2, yaw: 0.15 };
+/** the harbour at Lakeside: the mid-size boats lie along the jetty's east side, off the shallows (game/layout.ts) */
+const dockOf = (h: H): Harbour => ({
+  id: "lakeside", name: "Lakeside dock", isle: "realm", x: JETTY.x, z: JETTY.z + 17, r: 38, sells: ["smack", "lugger"],
+  berths: { fish: { x: JETTY.x + 4, z: JETTY.z + 16.5, yaw: -Math.PI / 2, edge: [JETTY.x + 1.12, JETTY.z + 16.5] } }, slip: { x: JETTY.x - 2.4, z: JETTY.z + 13, yaw: -Math.PI / 2 }, desk: deskOf(BOOTH, h),
+});
 /** the town as the game sees it (game/layout.ts) */
 export function townLayout(h: H): Layout {
   const on = (x: number, z: number, yaw = 0): Placement => ({ x, y: h(x, z), z, yaw });
@@ -188,12 +204,12 @@ export function townLayout(h: H): Layout {
     garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, barn: BARN, homestead: HOMESTEAD, wheat: WHEAT, beach: shore(h),
     jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, smoke: { x: -45.6, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
     market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-12.1, -2.4]],
-    depot: { ...DEPOT, y: h(DEPOT.x, DEPOT.z) }, angler: { mend: [JETTY.x + 0.7, 0.62, JETTY.z + 2.4], fish: [JETTY.x + 0.75, 0.62, JETTY.z + 9.5], face: Math.PI / 2 },
+    depot: { ...DEPOT, y: h(DEPOT.x, DEPOT.z) }, angler: { mend: [JETTY.x + 0.7, 0.62, JETTY.z + 2.4], fish: [JETTY.x - 0.75, 0.62, JETTY.z + 16], face: -Math.PI / 2 }, harbours: [dockOf(h)],
     fair: { ...FAIR, yaw: 0 },
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),
       ...spotsAt("crate", [on(10.9, 0, 0.1), on(10.9, -1, 0), on(11, 3.4, -0.4), on(11.1, 2.7, 0.2)]),
-      ...spotsAt("barrel", [on(-4.4, 48.4, 0.7)]),
+      ...spotsAt("barrel", [on(-5.4, 47, 0.7)]),
     ],
   };
 }
