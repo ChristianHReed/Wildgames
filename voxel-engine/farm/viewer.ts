@@ -677,16 +677,25 @@ export function start(S0: Scene) {
     if (c === undefined) shown.set(k, (c = world.tileLoaded(tx, tz) && world.tileChunks(tx, tz).every((ch) => draws.has(ch))));
     return c;
   };
-  /** `quick`: how long the tiles, their meshes and the far land may each take (ms) */
+  /** `quick`: how long the tiles, their meshes and the far land may each take (ms); less when one before it ran over */
+  let aheadAt = 0, aheadLeft = true, wasAt = [0, 0];
   const streamStep = (quick = 4) => {
     if (!S.stream) return;
+    const t0 = performance.now(), left = (ms: number) => Math.max(0.3, Math.min(quick, ms - (performance.now() - t0)));
     streamed = world.stream(player.x, player.z, quick);
-    sync(quick);
+    // (what comes in is only seen once it is meshed: that has its turn every frame, but not on top of a long load)
+    if (performance.now() - t0 < quick * 2.5 || quick > 4) sync(left(quick * 2));
     if (tilesNew) { shown.clear(); tilesNew = false; }
-    const list = far!.pick(player.x, player.z, viewFar, quick * 0.6, covered);
+    const list = far!.pick(player.x, player.z, viewFar, Math.min(quick * 0.6, left(quick * 2.5)), covered);
     farList = list.map((p) => { let d = farDraws.get(p); if (!d) { d = makeDraw(p.mesh, p.box); farDraws.set(p, d); } return d; });
     for (const p of far!.gone) { const d = farDraws.get(p); if (d) { free(d); farDraws.delete(p); } }
     far!.gone.length = 0;
+    // nothing to load: the models of the places further on are made one by one, quicker while you stand still
+    if (aheadLeft && streamed && !world.dirty.size && quick <= 4 && t0 > aheadAt) {
+      const still = Math.hypot(player.x - wasAt[0]!, player.z - wasAt[1]!) < 0.05;
+      aheadLeft = S.stream.ahead?.(player.x, player.z) ?? false;
+      aheadAt = performance.now() + (still ? 250 : 1200); wasAt = [player.x, player.z];
+    }
   };
   /** chunks whose ring changed get their new mesh, nearest first, ~4 ms of it a frame */
   const updateLod = () => {
@@ -761,12 +770,12 @@ export function start(S0: Scene) {
     if (!world.aoDirty.length) return;
     const [ax, , az] = world.aoDims;
     gl.bindTexture(gl.TEXTURE_3D, aoTex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    for (const [x0, y0, z0, x1, y1, z1] of world.aoDirty as number[][]) {
+    // (a tile that comes or goes is 64 columns: a few of them a frame)
+    for (const [x0, y0, z0, x1, y1, z1] of world.aoDirty.splice(0, S.stream ? Math.max(24, world.aoDirty.length >> 4) : Infinity) as number[][]) {
       const w = x1! - x0!, h = z1! - z0!, d = y1! - y0!, sub = new Uint8Array(w * h * d);
       for (let y = 0; y < d; y++) for (let z = 0; z < h; z++) sub.set(world.ao.subarray(((y0! + y) * az + z0! + z) * ax + x0!, ((y0! + y) * az + z0! + z) * ax + x1!), (y * h + z) * w);
       gl.texSubImage3D(gl.TEXTURE_3D, 0, x0!, z0!, y0!, w, h, d, gl.RED, gl.UNSIGNED_BYTE, sub);
     }
-    world.aoDirty.length = 0;
   };
   uploadAO();
   let waterDraw = makeDraw(world.waterMesh(), []), waterMeshT = 0;
@@ -928,6 +937,23 @@ export function start(S0: Scene) {
   /** the scene's gameplay (S.game), started once the page is up; its moving things are drawn as extra meshes */
   let game: Game | null = null;
   const gameDraws: Draw[] = [], gameV: number[] = [];
+  /** the box round each layer that stays as it is (a town's goods, the garden, your house): worked out once it has been
+   * drawn twice the same, so what moves every frame is never measured */
+  const gameBox: ({ v: number; box: number[] | null } | undefined)[] = [];
+  /** in a streamed land, layers further off than this (m) are not drawn: the houses they stand in are outlines there */
+  const LAYER_FAR = 170;
+  const layerShows = (i: number, l: { mesh: Float32Array; v: number }, vp: M4, eye: readonly number[]) => {
+    const g = gameBox[i];
+    if (!g || g.v !== l.v) { gameBox[i] = { v: l.v, box: null }; return true; }
+    if (!g.box) {
+      const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], m = l.mesh;
+      for (let q = 0; q < m.length; q += 7) for (let k = 0; k < 3; k++) { const p = m[q + k]!; if (p < b[k]!) b[k] = p; if (p > b[k + 3]!) b[k + 3] = p; }
+      g.box = b.map((p, k) => p + (k < 3 ? -1 : 1)); // (a little bigger: it may sway, or ride the swell)
+    }
+    const b = g.box;
+    if (S.stream && Math.hypot(Math.max(b[0]! - eye[0]!, 0, eye[0]! - b[3]!), Math.max(b[2]! - eye[2]!, 0, eye[2]! - b[5]!)) > LAYER_FAR) return false;
+    return inView(vp, b);
+  };
   /** the other players' characters (split-screen co-op), each mesh uploaded when it changed */
   const helperDraws = new Map<Helper, { d: Draw; v: number }>();
   const helperDraw = (o: Helper) => {
@@ -948,13 +974,13 @@ export function start(S0: Scene) {
   let p1VP: M4 | null = null;
   /** the game's layers; `snowKind`: the main program's uniform, set while a layer of people (no snow lies on them) or
    * of buildings (an even coat) is drawn; `cover`: for the snow cover map, which leaves the people out */
-  const gameLayers = (dry: boolean, cover = false, snowKind: WebGLUniformLocation | null = null) => {
+  const gameLayers = (dry: boolean, cover = false, snowKind: WebGLUniformLocation | null = null, vp: M4 | null = null, eye: readonly number[] = []) => {
     if (!game) return;
     game.layers.forEach((l, i) => {
       if (!!l.dry !== dry || (cover && l.people)) return;
       const d = gameDraws[i] ?? (gameDraws[i] = makeDraw(new Float32Array(0), []));
       if (gameV[i] !== l.v) { gameV[i] = l.v; setMesh(d, l.mesh); }
-      if (!d.count) return;
+      if (!d.count || (vp && !layerShows(i, l, vp, eye))) return;
       const kind = l.people ? 1 : l.built ? 2 : 0;
       if (snowKind && kind) gl.uniform1f(snowKind, kind);
       gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1);
@@ -1145,7 +1171,7 @@ export function start(S0: Scene) {
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true); gl.disable(gl.BLEND);
     }
     gl.uniform1f(U("uSnowKind"), 0); // (after the soft shadow too: snow on it made it a white disc)
-    gameLayers(false, false, U("uSnowKind"));
+    gameLayers(false, false, U("uSnowKind"), vp, eye);
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
     if (occlNow && hiddenCount) {
       gl.useProgram(boxProg); gl.uniformMatrix4fv(loc(boxProg, "uVP"), false, vp);
@@ -1641,7 +1667,7 @@ export function start(S0: Scene) {
     online.pose(dt); // (where they stand, or sit on what the game has just moved)
     streamStep();
     // the cells of the smooth things round the player (to walk into and aim at) are made ahead, ~3 ms a frame
-    if (mode === "walk") world.warmCells(player.x, player.z, 12, 3);
+    if (mode === "walk") world.warmCells(player.x, player.z, S.stream ? 16 : 12, 3);
     // doors that are swinging; night falling or day breaking
     if (world.stepDoors(dt, (d) => [player, ...coop.others()].some((p) => world.inDoorway(d, p.x, p.y, p.z)))) { setMesh(doorDraw, doorsMesh(world.doors)); doorsMoving = true; }
     else if (doorsMoving) { doorsMoving = false; shadowDirty = true; }
@@ -1749,6 +1775,7 @@ export function start(S0: Scene) {
     hud.textContent = how === "foot" ? `On to ${next.label}…` : setting.words(`Making landfall at ${next.label}…`); draft = null; swing = null;
     const mount = how === "foot" && riding ? { x: at.x, y: at.y, z: at.z, yaw: at.yaw } : null; // (the bike under you comes along)
     if (riding) getOff();
+    aheadLeft = true;
     loading(how === "foot" ? walkingTo(next.label) : setting.words(rowingTo(next.label)), () => { // (the rowing screen paints first: the build holds the page)
       for (const d of draws.values()) free(d);
       game?.dispose?.(); (window as unknown as { __game?: unknown }).__game = null;
@@ -1765,7 +1792,7 @@ export function start(S0: Scene) {
       coop.rebuild(world); // (everyone playing at this screen comes along)
       Object.assign(cam, { tx: S.orbit.tx, tz: S.orbit.tz, dist: S.orbit.dist });
       api.world = world; api.player = player; arrows.list.length = 0; shadowDirty = true;
-      gameV.length = 0; startGame();
+      gameV.length = 0; gameBox.length = 0; startGame();
       if (mount) getOn(bikes[bikes.length - 1]!);
       refresh();
       building = true; // (the next frame drawn is the new island's: the rowing screen fades then)
@@ -1792,7 +1819,7 @@ export function start(S0: Scene) {
   };
   startGame();
   Object.assign(window, { __farm: api, __sky: sky, __ready: true });
-  const warm = () => { if (world.warm()) setTimeout(warm, 50); }; // big smooth things, ready before their first hit
+  const warm = () => { if (!S.stream && world.warm()) setTimeout(warm, 50); }; // big smooth things, ready before their first hit
   setTimeout(warm, 500);
   requestAnimationFrame(loop);
 }

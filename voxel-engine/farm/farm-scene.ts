@@ -596,7 +596,9 @@ function moreLand(add: (name: string, parts: Part[], at: Placement[]) => void, a
 }
 
 /** one kind of thing, authored once, standing in several places */
-export type Kind = { name: string; parts: Part[]; at: Placement[] };
+export type Kind = { name: string; parts: Part[]; at: Placement[];
+  /** a kind made only when it is needed (laterKind): is it still to be made? */
+  later?: () => boolean };
 
 export function farmKinds(): Kind[] {
   const kinds: Kind[] = [];
@@ -662,6 +664,7 @@ export function farmKinds(): Kind[] {
  */
 export function smoothKinds(kinds: Kind[]): Kind[] {
   for (const k of kinds) {
+    if (k.later) continue; // (it does this to itself when it is made)
     for (const p of k.parts) p.smooth = true;
     if (k.parts.length > 1) {
       for (const p of k.parts) p.cellsOnly = true;
@@ -669,6 +672,21 @@ export function smoothKinds(kinds: Kind[]): Kind[] {
     }
   }
   return kinds;
+}
+
+/** the models of a land kept as long as it is, their triangles packed (only ever read by index from here on) */
+export const packed = (kinds: Kind[]) => { for (const k of kinds) if (!k.later) for (const p of k.parts) if (Array.isArray(p.tris)) p.tris = Float32Array.from(p.tris) as unknown as number[]; return kinds; };
+/** a kind whose model is made only when something first reads its `parts` (a town a kilometre off need not hold up the start).
+ * It is a smooth kind (smoothKinds), its triangles packed: they are kept for as long as the land is, and only read by index */
+export function laterKind(name: string, make: () => Part[], at: Placement[]): Kind {
+  let made: Part[] | null = null;
+  return {
+    name, at, later: () => made === null,
+    get parts() {
+      if (!made) made = packed(smoothKinds([{ name, parts: make(), at: [] }]))[0]!.parts;
+      return made;
+    },
+  };
 }
 
 /** the farm as a scene (see scene.ts): the World is built from it unless another scene is picked */

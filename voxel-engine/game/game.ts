@@ -81,6 +81,7 @@ import { age, boxRate, carryAge, freshness, keepsOf, SPOILED } from "./pantry";
 import { SHOP } from "./economy";
 import { Weather, CLOTHES, NEED_TEXT, NEED_DRAIN, WEATHER, clothesFor, type Need, type WeatherId } from "./weather";
 import { sky, clockText, storminess } from "../farm/sky";
+import { Sight } from "../farm/sight";
 import { applySeason, seasonAt, seasonOf, dayOfSeason, dayFor, DAYS, SEASONS, type SeasonId } from "./seasons";
 import { Yard, YARD, yardFor, yardOf, fruits, ripe as fruitRipe, type Thing } from "./yard";
 import { Decor, decorTris, bedrollModel, slots, itemOf, DECOR, mountPrice, type DecorItem } from "./decor";
@@ -1224,10 +1225,13 @@ class CozyGame implements Game {
     // moving meshes: the boats under way, the line and bobber, the fires; the moored boats when one comes or goes
     const out: number[] = [], dry: number[] = [];
     let changed = false;
+    this.sight.look(this.h);
     for (const o of this.boats) {
       const rest = o.resting && !(this.seated && o === b);
       if (rest !== this.moored.has(o)) { changed = true; if (rest) this.moored.add(o); else this.moored.delete(o); }
       else if (rest && o.reloaded) changed = true; // (loaded or unloaded where she lies)
+      // (out of view, or so far off that it is less than a few pixels, it is not made)
+      if (!rest && !(o === b && this.seated) && (Math.hypot(o.x - p.x, o.z - p.z) > 30 * o.LH + 200 || !this.sight.sees(o.x, o.y + o.LH, o.z, o.LH * 3 + 4))) continue;
       if (!rest) { o.mesh(out, t); o.dry(dry); }
       o.rollerMesh(out);
       if (o.stock.length && Math.hypot(o.x - p.x, o.z - p.z) < 110) stockMesh(out, o, t, rest);
@@ -1278,6 +1282,7 @@ class CozyGame implements Game {
   }
 
   // ── seafaring: the compass and rigging, below deck, the galley, the chart, the shipwright ──
+  private readonly sight = new Sight();
   /** where you are on the sea chart (sea coordinates: this island's place on it plus where you stand) */
   private seaPos(): [number, number] {
     const c = seaChart(), at = c?.isles.find((i) => i.id === c.here)?.at ?? [0, 0], p = this.who;

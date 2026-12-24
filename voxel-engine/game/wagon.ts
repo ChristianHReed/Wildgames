@@ -25,6 +25,7 @@ import type { PlaceAct, PlaceCtx } from "./places";
 import type { Input } from "../farm/player";
 import type { NetPart, NetSeat } from "../farm/scene";
 import { Tris, hex } from "../farm/farm-scene";
+import { Sight } from "../farm/sight";
 import { BEAST_ROOM, child, drawBeast, mm, moveBeast, put, rx, ry, rz, standing, type BeastPose, type Frame } from "../island/chain/beasts";
 
 type V3 = readonly [number, number, number];
@@ -368,8 +369,11 @@ export class Wagon implements Extra, Loaded {
       moveBeast(h, h.hx, h.hy, h.hz, h.hyaw, t, Math.min(dt, 0.1), { ground: near ? (x, z) => this.floorAt(c, x, z) : undefined, watch: !this.driven && !other && off < 6 ? p : null });
       h.rig?.feet.forEach((o, j) => { if (h.down[j] === false && !o.swing && (this.driven || (other && off < 40))) { const wet = o.y + h.hy < this.land.waterY - 0.05; sfx(wet ? "splash" : "hoof", { vol: (wet ? 0.25 : 0.55) / Math.sqrt(this.horses.length) * (this.speed > 5 ? 1.2 : 0.8) }); } h.down[j] = !o.swing; });
     });
+    this.sight.look(c.host);
+    if (!this.sight.sees(this.x, this.y + 1, this.z, 9)) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } this.drawnAt = ""; return; }
     this.draw(t, off, near);
   }
+  private readonly sight = new Sight();
   /** crates being handed up: one every third of a second, as long as you stay by */
   private taking: { from: Box[]; t: number; c: PlaceCtx } | null = null;
   private takeOn(dt: number) {

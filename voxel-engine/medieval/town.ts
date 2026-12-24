@@ -96,10 +96,11 @@ export function roadColor(x: number, z: number, wide = 0): RGB | null {
 /** the cobbles of a square or a yard */
 export const cobbles = (x: number, z: number): RGB => cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 5) * 4)]!;
 /** the ground's colour where the town has its own, else null; `wide` as for a road */
+const PAVED = HOUSES.map((h) => pad(h, 0.7));
 export function townColor(x: number, z: number, wide = 0): RGB | null {
   if (inR(x, z, GARDEN) || inR(x, z, PLOT2)) return Math.floor(z / 0.5) % 2 ? soil : furrow;
   if (inR(x, z, SQUARE, 0.4) || inR(x, z, COOK, 0.2)) return cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 5) * 4)]!;
-  for (const h of HOUSES) if (inR(x, z, pad(h, 0.7))) return cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 6) * 4)]!;
+  for (const r of PAVED) if (inR(x, z, r)) return cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 6) * 4)]!;
   const d = roadColor(x, z, wide); if (d) return d;
   for (const w of WHEAT) if (inR(x, z, w)) return Math.floor(z / 0.3) % 2 ? soil : furrow;
   for (const [r, a, b] of STRIPS) if (inR(x, z, r)) return Math.floor(z / 0.6) % 2 ? a : b;
@@ -142,40 +143,40 @@ export { TOWER, JETTY };
 /** everything that stands in the town */
 export function townKinds(h: H): Kind[] {
   const K = new KindList(), P = new Placer(h), at = (x: number, z: number, yaw = 0, dy = 0): Placement => P.at(x, z, yaw, 1, dy);
-  HOUSES.forEach((o, i) => K.add(`house-${i}`, townHouse(o), [at(o.x, o.z, o.yaw)]));
-  HOUSES.forEach((o, i) => K.add(`room-${i}`, furnish(o.room, o, true), [at(o.x, o.z, o.yaw)]));
-  K.add("notice-board", noticeBoard(), [at(BOARD.x, BOARD.z)]);
-  K.add("watchtower", watchtower(true), [at(TOWER.x, TOWER.z)]);
-  K.add("storehouse", storehouse(71), [at(DEPOT.x, DEPOT.z, DEPOT.yaw)]);
-  K.add("market-hall", marketHall(true), [at(HALL[0], HALL[1])]);
-  K.add("well", well(31), [at(-6.4, 2.6)]);
-  K.add("stall-a", stall(41, "bread", M.blue, true), [at(...STALLS.bread, S)]);
-  K.add("stall-b", stall(42, "cabbage", M.green, true), [at(...STALLS.greens, S)]);
-  K.add("stall-c", stall(43, "cloth", M.gold, true), [at(...STALLS.cloth, 0)]);
-  K.add("wagon-hay", wagon("hay"), [at(-59.5, 5.4, 1.45), at(-24, -14.5, 0.3)]); K.add("wagon-tilt", wagon("tilt"), [at(27, 4.2, 1.5)]);
-  K.add("hitching-rail", hitchingRail(), STABLES.map((s) => at(s.x, s.z, s.yaw)));
-  for (const f of FAR) K.add("hitching-rail", hitchingRail(), [at(f.x - 4, f.z + (f.yaw ? 3.6 : -5), 0)]);
-  K.add("jetty", jetty(JETTY.len, 5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
-  K.add("bench", bench(), [at(-11.4, 4.5, E), at(12, -3.6, E), at(30.6, 14, E), at(-11.2, 46.6), at(HOME.x + 3.4, -5.6)]);
-  K.add("haystack", haystack(61), [at(-66, 3.6), at(-71, 3.4), at(54.6, 14)]);
+  HOUSES.forEach((o, i) => K.add(`house-${i}`, () => townHouse(o), [at(o.x, o.z, o.yaw)]));
+  HOUSES.forEach((o, i) => K.add(`room-${i}`, () => furnish(o.room, o, true), [at(o.x, o.z, o.yaw)]));
+  K.add("notice-board", () => noticeBoard(), [at(BOARD.x, BOARD.z)]);
+  K.add("watchtower", () => watchtower(true), [at(TOWER.x, TOWER.z)]);
+  K.add("storehouse", () => storehouse(71), [at(DEPOT.x, DEPOT.z, DEPOT.yaw)]);
+  K.add("market-hall", () => marketHall(true), [at(HALL[0], HALL[1])]);
+  K.add("well", () => well(31), [at(-6.4, 2.6)]);
+  K.add("stall-a", () => stall(41, "bread", M.blue, true), [at(...STALLS.bread, S)]);
+  K.add("stall-b", () => stall(42, "cabbage", M.green, true), [at(...STALLS.greens, S)]);
+  K.add("stall-c", () => stall(43, "cloth", M.gold, true), [at(...STALLS.cloth, 0)]);
+  K.add("wagon-hay", () => wagon("hay"), [at(-59.5, 5.4, 1.45), at(-24, -14.5, 0.3)]); K.add("wagon-tilt", () => wagon("tilt"), [at(27, 4.2, 1.5)]);
+  K.add("hitching-rail", () => hitchingRail(), STABLES.map((s) => at(s.x, s.z, s.yaw)));
+  for (const f of FAR) K.add("hitching-rail", () => hitchingRail(), [at(f.x - 4, f.z + (f.yaw ? 3.6 : -5), 0)]);
+  K.add("jetty", () => jetty(JETTY.len, 5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: 0 }]);
+  K.add("bench", () => bench(), [at(-11.4, 4.5, E), at(12, -3.6, E), at(30.6, 14, E), at(-11.2, 46.6), at(HOME.x + 3.4, -5.6)]);
+  K.add("haystack", () => haystack(61), [at(-66, 3.6), at(-71, 3.4), at(54.6, 14)]);
   // vegetables behind the houses, in short rows
-  for (const [n, kind, x, z] of VEG) K.add(`veg-${kind}`, vegRow(n, kind), [0, 1, 2].map((k) => at(x, z + k * 1.0)));
+  for (const [n, kind, x, z] of VEG) K.add(`veg-${kind}`, () => vegRow(n, kind), [0, 1, 2].map((k) => at(x, z + k * 1.0)));
   // the sheep's fence (2 m lengths, from each post along +x), open at a gate on the road side
   const fence: Placement[] = [], F = PASTURE;
   for (let x = F.x0; x < F.x1; x += 2) { if (Math.abs(x - 66) > 1) fence.push(at(x, F.z0)); fence.push(at(x, F.z1)); }
   for (let z = F.z0 + 2; z <= F.z1; z += 2) fence.push(at(F.x0, z, E), at(F.x1, z, E));
   for (let x = GARDEN.x0 - 1; x < GARDEN.x1 + 1; x += 2) fence.push(at(x, PLOT2.z0 - 1));
   for (let z = PLOT2.z0 + 1; z <= GARDEN.z1; z += 2) fence.push(at(GARDEN.x0 - 1, z, E));
-  K.add("fence", fenceSegment(), fence);
+  K.add("fence", () => fenceSegment(), fence);
   const wheat: Placement[][] = [[], [], [], []];
   for (const R of WHEAT) for (let x = R.x0 + 1; x < R.x1; x += 2) for (let z = R.z0 + 1; z < R.z1; z += 2) wheat[(Math.floor(x) + Math.floor(z) + 400) & 3]!.push({ x, y: Math.round(h(x, z) / 0.2) * 0.2, z, yaw: 0 });
-  wheat.forEach((l, i) => K.add("wheat", wheatPatch(3000 + i * 17, 3000 - i * 23), l));
+  wheat.forEach((l, i) => K.add("wheat", () => wheatPatch(3000 + i * 17, 3000 - i * 23), l));
   // lanterns on posts along the streets, lit at dusk
   const near = { ...PATHS, lines: PATHS.lines.map((l) => ({ w: l.w, pts: l.pts.filter(([x, z]) => Math.abs(x) < 90 && Math.abs(z) < 80) })).filter((l) => l.pts.length > 1 && l.w > 1) };
   P.hold(27, 4.2, 3.4);
   const lamps = lampsAlong(near.lines, P, 13, (x, z) => h(x, z) > 0.4 && !KEEP.some((r) => inR(x, z, r, 0.5)), 6);
   for (const [x, z, yaw] of [[-12, -9, -0.8], [12, 9, 2.4], [-12, 9.2, 0.8], [30, 8.4, 0]] as const) lamps.push(at(x, z, yaw));
-  K.add("street-lamp", lampPole(), lamps);
+  K.add("street-lamp", () => lampPole(), lamps);
   return K.list;
 }
 

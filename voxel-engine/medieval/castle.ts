@@ -73,14 +73,14 @@ export const CASTLE: Site = {
     for (let k = -3; k <= 3; k++) { put(k * WALL.run, -TZ, S); put(k * WALL.run, TZ, N); }
     for (let k = -2.5; k <= 2.5; k++) put(-TX, k * WALL.run, W);
     for (const s of [-1, 1]) for (const k of [0.5, 1.5]) put(TX, s * (GATE.hx + k * WALL.run), E);
-    wall.forEach((l, i) => K.add("curtain", curtain(601 + i), l));
-    K.add("drum-tower", drumTower(), TOWERS.map((o) => at(o))); K.add("gatehouse", gatehouse(), [at(GATE_AT)]); K.add("wall-steps", wallSteps(), FLIGHTS.map((o) => at(o)));
-    K.add("keep", keep(), [at(KEEP_AT)]); K.add("keep-rooms", fitOut("keep", { seed: 651, ...KEEP }), [at(KEEP_AT)]); K.add("great-hall", greatHall(), [at(HALL_AT)]); K.add("castle-stable", leanTo(), [at(STABLE_AT)]);
-    ROOMS.forEach((o, i) => { K.add(`castle-house-${i}`, townHouse(o), [at(o)]); K.add(`castle-room-${i}`, fitOut(o.room, o), [at(o)]); });
-    K.add("notice-board", noticeBoard(), [at(CBOARD)]); K.add("well", well(33), [at({ x: CWELL[0], z: CWELL[1], yaw: 0 })]); K.add("hitching-rail", hitchingRail(), [at(CRAIL)]);
-    K.add("brazier", brazier(), BRAZIERS.map(([x, z]) => at({ x, z, yaw: 0 })));
-    K.add("bench", bench(), [at(post(-3, 9.6, N)), at(post(17.4, 16.6, N)), at(post(-13.4, -2.4, E))]);
-    for (const [n, kind, x, z] of HERBS) K.add(`veg-${kind}`, vegRow(n, kind), [0, 1, 2].map((k) => at(post(x, z + k, N))));
+    wall.forEach((l, i) => K.add("curtain", () => curtain(601 + i), l));
+    K.add("drum-tower", () => drumTower(), TOWERS.map((o) => at(o))); K.add("gatehouse", () => gatehouse(), [at(GATE_AT)]); K.add("wall-steps", () => wallSteps(), FLIGHTS.map((o) => at(o)));
+    K.add("keep", () => keep(), [at(KEEP_AT)]); K.add("keep-rooms", () => fitOut("keep", { seed: 651, ...KEEP }), [at(KEEP_AT)]); K.add("great-hall", () => greatHall(), [at(HALL_AT)]); K.add("castle-stable", () => leanTo(), [at(STABLE_AT)]);
+    ROOMS.forEach((o, i) => { K.add(`castle-house-${i}`, () => townHouse(o), [at(o)]); K.add(`castle-room-${i}`, () => fitOut(o.room, o), [at(o)]); });
+    K.add("notice-board", () => noticeBoard(), [at(CBOARD)]); K.add("well", () => well(33), [at({ x: CWELL[0], z: CWELL[1], yaw: 0 })]); K.add("hitching-rail", () => hitchingRail(), [at(CRAIL)]);
+    K.add("brazier", () => brazier(), BRAZIERS.map(([x, z]) => at({ x, z, yaw: 0 })));
+    K.add("bench", () => bench(), [at(post(-3, 9.6, N)), at(post(17.4, 16.6, N)), at(post(-13.4, -2.4, E))]);
+    for (const [n, kind, x, z] of HERBS) K.add(`veg-${kind}`, () => vegRow(n, kind), [0, 1, 2].map((k) => at(post(x, z + k, N))));
     return K.list;
   },
 };

@@ -37,7 +37,7 @@ const M = {
  * the top of one board under the next. They are still there to be seen when the thing is broken open.
  */
 export function cullCovered(t: Tris) {
-  const vol = t.vol, B = 0.5, cells = new Map<string, number[]>();
+  const vol = t.vol, B = 0.5, cells = new Map<number, number[]>(), at = (i: number, j: number, k: number) => ((i + 4096) * 8192 + j + 4096) * 8192 + k + 4096;
   vol.forEach((p, n) => {
     const l = [0, 0, 0], u = [0, 0, 0];
     for (let ax = 0; ax < 3; ax++) {
@@ -45,7 +45,7 @@ export function cullCovered(t: Tris) {
       l[ax] = Math.floor((p.c[ax]! - r) / B); u[ax] = Math.floor((p.c[ax]! + r) / B);
     }
     for (let i = l[0]!; i <= u[0]!; i++) for (let j = l[1]!; j <= u[1]!; j++) for (let k = l[2]!; k <= u[2]!; k++) {
-      const key = `${i},${j},${k}`; let c = cells.get(key); if (!c) cells.set(key, (c = [])); c.push(n);
+      const key = at(i, j, k); let c = cells.get(key); if (!c) cells.set(key, (c = [])); c.push(n);
     }
   });
   const inPiece = (n: number, x: number, y: number, z: number) => {
@@ -53,7 +53,13 @@ export function cullCovered(t: Tris) {
     const s = (dx * p.a[0]! + dy * p.a[1]! + dz * p.a[2]!) / (p.h[0]! + e), q = (dx * p.b[0]! + dy * p.b[1]! + dz * p.b[2]!) / (p.h[1]! + e), w = (dx * p.n[0]! + dy * p.n[1]! + dz * p.n[2]!) / (p.h[2]! + e);
     return p.k === 0 ? Math.abs(s) <= 1 && Math.abs(q) <= 1 && Math.abs(w) <= 1 : p.k === 1 ? s * s + q * q <= 1 && Math.abs(w) <= 1 : s * s + q * q + w * w <= 1;
   };
-  const covered = (own: number, x: number, y: number, z: number) => (cells.get(`${Math.floor(x / B)},${Math.floor(y / B)},${Math.floor(z / B)}`) ?? []).some((n) => n !== own && inPiece(n, x, y, z));
+  let last = -1; // (the piece that covered the last point asked about most often covers the next one too)
+  const covered = (own: number, x: number, y: number, z: number) => {
+    if (last >= 0 && last !== own && inPiece(last, x, y, z)) return true;
+    const l = cells.get(at(Math.floor(x / B), Math.floor(y / B), Math.floor(z / B)));
+    if (l) for (const n of l) if (n !== own && inPiece(n, x, y, z)) { last = n; return true; }
+    return false;
+  };
   const a = t.a;
   for (let i = 0, f = 0; i < a.length; i += 18, f++) {
     if (t.hid[f]) continue;
@@ -66,6 +72,7 @@ export function cullCovered(t: Tris) {
     nx /= L; ny /= L; nz /= L;
     const d = 0.003;
     if (inPiece(own, cx + nx * d, cy + ny * d, cz + nz * d)) { nx = -nx; ny = -ny; nz = -nz; } // face the outside of its own piece
+    if (!covered(own, cx + nx * d, cy + ny * d, cz + nz * d)) continue; // (most faces are open in the middle: done)
     // the corners (pulled 2 mm toward the middle) and the middle, just outside the face
     const pts = [...v.map((p) => { const dx = cx - p[0]!, dy = cy - p[1]!, dz = cz - p[2]!, l = Math.hypot(dx, dy, dz) || 1; return [p[0]! + (dx / l) * 0.002, p[1]! + (dy / l) * 0.002, p[2]! + (dz / l) * 0.002]; }), [cx, cy, cz]];
     if (pts.every((p) => covered(own, p[0]! + nx * d, p[1]! + ny * d, p[2]! + nz * d))) t.hid[f] = 1;

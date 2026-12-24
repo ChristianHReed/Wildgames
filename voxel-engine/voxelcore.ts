@@ -22,6 +22,7 @@ export type VoxelOpts = {
   origin?: [number, number, number]; dims?: [number, number, number]; // fixed grid (else fits the mesh)
   solid?: boolean; // fill each column between lowest and highest cube (walls, rocks)
   steps?: number; // colour steps per channel; fewer = longer boxes (default 7)
+  surface?: boolean; // false: skip the open-air surface list (only `blow` needs it)
 };
 export type Placement = { x: number; y: number; z: number; yaw: number; scale?: number };
 
@@ -33,7 +34,9 @@ export const decode = (k: number, steps = 7): [number, number, number] => {
   return [((v >> 12) & 63) / steps, ((v >> 6) & 63) / steps, (v & 63) / steps];
 };
 
-export function voxelize(tris: ArrayLike<number>, u: number, o: VoxelOpts = {}): Model {
+export function voxelize(tris: ArrayLike<number>, u: number, o: VoxelOpts = {}): Model { return voxelizing(tris, u, o)()!; }
+/** `voxelize` in slices: each call of what it returns goes on for about `ms` and gives the model once it is done (null: call again) */
+export function voxelizing(tris: ArrayLike<number>, u: number, o: VoxelOpts = {}): (ms?: number) => Model | null {
   const S = 6, steps = o.steps ?? 7;
   let ox: number, oy: number, oz: number, nx: number, ny: number, nz: number;
   if (o.origin && o.dims) { [ox, oy, oz] = o.origin; [nx, ny, nz] = o.dims; }
@@ -45,33 +48,34 @@ export function voxelize(tris: ArrayLike<number>, u: number, o: VoxelOpts = {}):
     nx = Math.floor((b[0]! - a[0]!) / u) + 1; ny = Math.floor((b[1]! - a[1]!) / u) + 1; nz = Math.floor((b[2]! - a[2]!) / u) + 1;
   }
   const total = nx * ny * nz, col = new Int32Array(total), votes = new Uint8Array(total);
-  const mark = (x: number, y: number, z: number, key: number) => {
-    const i = Math.floor((x - ox) / u), j = Math.floor((y - oy) / u), k = Math.floor((z - oz) / u);
-    if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return;
-    const c = (j * nz + k) * nx + i;
-    if (votes[c] === 0) { col[c] = key; votes[c] = 1; } // majority vote keeps edges crisp
-    else if (col[c] === key) { if (votes[c]! < 255) votes[c]!++; }
-    else votes[c]!--;
-  };
-  for (let t = 0; t + S * 3 <= tris.length; t += S * 3) {
-    const P = (n: number) => [tris[t + n * S]!, tris[t + n * S + 1]!, tris[t + n * S + 2]!] as const;
-    const A = P(0), B = P(1), C = P(2);
-    const key = encode(tris[t + 3]!, tris[t + 4]!, tris[t + 5]!, steps);
-    const e = Math.max(Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), Math.hypot(C[0] - B[0], C[1] - B[1], C[2] - B[2]), Math.hypot(A[0] - C[0], A[1] - C[1], A[2] - C[2]));
-    const n = Math.max(1, Math.ceil(e / (u * 0.4))); // (no cap: a long triangle gets as many samples as it needs)
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
-      const p = i / n, r = j / n;
-      mark(A[0] + (B[0] - A[0]) * p + (C[0] - A[0]) * r, A[1] + (B[1] - A[1]) * p + (C[1] - A[1]) * r, A[2] + (B[2] - A[2]) * p + (C[2] - A[2]) * r, key);
+  let t = 0;
+  return (ms = Infinity) => {
+    const until = ms === Infinity ? 0 : performance.now() + ms;
+    for (let c = 0; t + S * 3 <= tris.length; t += S * 3) {
+      if (until && (++c & 63) === 0 && performance.now() > until) return null;
+      const ax = tris[t]!, ay = tris[t + 1]!, az = tris[t + 2]!, bx = tris[t + S]! - ax, by = tris[t + S + 1]! - ay, bz = tris[t + S + 2]! - az, cx = tris[t + S * 2]! - ax, cy = tris[t + S * 2 + 1]! - ay, cz = tris[t + S * 2 + 2]! - az;
+      const key = encode(tris[t + 3]!, tris[t + 4]!, tris[t + 5]!, steps);
+      const e = Math.max(Math.hypot(bx, by, bz), Math.hypot(cx - bx, cy - by, cz - bz), Math.hypot(cx, cy, cz));
+      const n = Math.max(1, Math.ceil(e / (u * 0.4))); // (no cap: a long triangle gets as many samples as it needs)
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
+        const p = i / n, r = j / n;
+        const x = Math.floor((ax + bx * p + cx * r - ox) / u), y = Math.floor((ay + by * p + cy * r - oy) / u), z = Math.floor((az + bz * p + cz * r - oz) / u);
+        if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) continue;
+        const q = (y * nz + z) * nx + x, v = votes[q]!;
+        if (v === 0) { col[q] = key; votes[q] = 1; } // majority vote keeps edges crisp
+        else if (col[q] === key) { if (v < 255) votes[q] = v + 1; }
+        else votes[q] = v - 1;
+      }
     }
-  }
-  if (o.solid) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
-    let lo = -1, hi = -1;
-    for (let j = 0; j < ny; j++) if (col[(j * nz + k) * nx + i]) { if (lo < 0) lo = j; hi = j; }
-    if (lo < 0) continue;
-    const d = decode(col[(hi * nz + k) * nx + i]!, steps), inner = encode(d[0] * 0.82, d[1] * 0.82, d[2] * 0.82, steps);
-    for (let j = lo; j < hi; j++) { const c = (j * nz + k) * nx + i; if (!col[c]) col[c] = inner; }
-  }
-  return fromCells(col, u, [ox, oy, oz], [nx, ny, nz]);
+    if (o.solid) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+      let lo = -1, hi = -1;
+      for (let j = 0; j < ny; j++) if (col[(j * nz + k) * nx + i]) { if (lo < 0) lo = j; hi = j; }
+      if (lo < 0) continue;
+      const d = decode(col[(hi * nz + k) * nx + i]!, steps), inner = encode(d[0] * 0.82, d[1] * 0.82, d[2] * 0.82, steps);
+      for (let j = lo; j < hi; j++) { const c = (j * nz + k) * nx + i; if (!col[c]) col[c] = inner; }
+    }
+    return fromCells(col, u, [ox, oy, oz], [nx, ny, nz], { surface: o.surface });
+  };
 }
 
 /**

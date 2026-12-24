@@ -87,25 +87,25 @@ export const MILLFORD: Site = {
   keeps: (x, z, m) => KEEP.some((r) => inR(x, z, r, m)),
   kinds(h) {
     const K = new KindList(), P = new Placer(h), at = (o: Post): Placement => P.at(o.x, o.z, o.yaw), pt = ([x, z]: P2, yaw = 0) => P.at(x, z, yaw);
-    HOUSES.forEach((o, i) => { K.add(`mhouse-${i}`, townHouse(o), [at(o)]); K.add(`mroom-${i}`, fitOut(o.room, o), [at(o)]); });
-    K.add("mill-footing", millFooting(), [at(houseOf("mill"))]);
-    K.add("church", church(), [at(CHURCH_AT)]); K.add("bell-tower", bellTower(), [at(BELL_AT)]); K.add("storehouse-m", storehouse(72), [at(DEPOT)]); K.add("market-cross", marketCross(), [pt(CROSS)]); K.add("well", well(32), [pt(WELL)]);
-    K.add("stall-ale", stall(51, "cloth", M.gold, true), [at(STALLS.ale)]); K.add("stall-pots", stall(52, "cloth", M.red, true), [at(STALLS.pots)]); K.add("stall-hides", stall(53, "cloth", M.oakC, true), [at(STALLS.hides)]);
-    K.add("hitching-rail", hitchingRail(), [at(RAIL)]); K.add("wagon-hay", wagon("hay"), [pt(HAY[0]!, 1.45), pt(HAY[1]!, 0.4)]); K.add("haystack", haystack(62), [pt(HAY[2]!), pt(HAY[3]!)]);
-    K.add("jetty", jetty(JETTY.len, 5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: JETTY.yaw }]);
-    K.add("bench", bench(), [at(post(12.6, 6, E)), at(post(-13, 2, E)), at(post(15.6, -3.6, E)), at(post(3.4, 24, E)), at(post(54.6, 58, 0.6))]);
-    for (const [n, kind, x, z] of VEG) K.add(`veg-${kind}`, vegRow(n, kind), [0, 1, 2].map((k) => pt(p(x, z + k))));
+    HOUSES.forEach((o, i) => { K.add(`mhouse-${i}`, () => townHouse(o), [at(o)]); K.add(`mroom-${i}`, () => fitOut(o.room, o), [at(o)]); });
+    K.add("mill-footing", () => millFooting(), [at(houseOf("mill"))]);
+    K.add("church", () => church(), [at(CHURCH_AT)]); K.add("bell-tower", () => bellTower(), [at(BELL_AT)]); K.add("storehouse-m", () => storehouse(72), [at(DEPOT)]); K.add("market-cross", () => marketCross(), [pt(CROSS)]); K.add("well", () => well(32), [pt(WELL)]);
+    K.add("stall-ale", () => stall(51, "cloth", M.gold, true), [at(STALLS.ale)]); K.add("stall-pots", () => stall(52, "cloth", M.red, true), [at(STALLS.pots)]); K.add("stall-hides", () => stall(53, "cloth", M.oakC, true), [at(STALLS.hides)]);
+    K.add("hitching-rail", () => hitchingRail(), [at(RAIL)]); K.add("wagon-hay", () => wagon("hay"), [pt(HAY[0]!, 1.45), pt(HAY[1]!, 0.4)]); K.add("haystack", () => haystack(62), [pt(HAY[2]!), pt(HAY[3]!)]);
+    K.add("jetty", () => jetty(JETTY.len, 5, true), [{ x: JETTY.x, y: 0.62, z: JETTY.z, yaw: JETTY.yaw }]);
+    K.add("bench", () => bench(), [at(post(12.6, 6, E)), at(post(-13, 2, E)), at(post(15.6, -3.6, E)), at(post(3.4, 24, E)), at(post(54.6, 58, 0.6))]);
+    for (const [n, kind, x, z] of VEG) K.add(`veg-${kind}`, () => vegRow(n, kind), [0, 1, 2].map((k) => pt(p(x, z + k))));
     const fence: Placement[] = [], F = PASTURE;
     for (let x = F.x0; x < F.x1; x += 2) { if (Math.abs(x - F.x0 - 10) > 1) fence.push(pt([x, F.z0])); fence.push(pt([x, F.z1])); }
     for (let z = F.z0 + 2; z <= F.z1; z += 2) fence.push(pt([F.x0, z], E), pt([F.x1, z], E));
-    K.add("fence", fenceSegment(), fence);
+    K.add("fence", () => fenceSegment(), fence);
     const wheat: Placement[][] = [[], [], [], []];
     for (const R of WHEAT) for (let x = R.x0 + 1; x < R.x1; x += 2) for (let z = R.z0 + 1; z < R.z1; z += 2) wheat[(Math.floor(x) + Math.floor(z) + 4000) & 3]!.push({ x, y: Math.round(h(x, z) / 0.2) * 0.2, z, yaw: 0 });
-    wheat.forEach((l, i) => K.add("wheat", wheatPatch(4000 + i * 17, 4000 - i * 23), l));
+    wheat.forEach((l, i) => K.add("wheat", () => wheatPatch(4000 + i * 17, 4000 - i * 23), l));
     const near = PATHS.lines.map((l) => ({ w: l.w, pts: l.pts.filter(([x, z]) => Math.abs(x - O.x) < 60 && Math.abs(z - O.z) < 60) })).filter((l) => l.pts.length > 1 && l.w > 1);
     const lamps = lampsAlong(near, P, 13, (x, z) => h(x, z) > 0.4 && !KEEP.some((r) => inR(x, z, r, 0.5)), 6);
     for (const [x, z, yaw] of [[-13, -9, -0.8], [13, 9, 2.4], [-13, 9.2, 0.8], [13, -8.6, -2.4]] as const) lamps.push(pt(p(x, z), yaw));
-    K.add("street-lamp", lampPole(), lamps);
+    K.add("street-lamp", () => lampPole(), lamps);
     return K.list;
   },
 };
