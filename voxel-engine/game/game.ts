@@ -32,6 +32,7 @@ import { RODS, SPECIES, gradeOf, logCatch, readBook, rodTier, seaDepth, type Spe
 import { Garden, gardenBedTris } from "./garden";
 import { groundOf, within, wildName, type Place } from "./grounds";
 import { cutsOf } from "../farm/world";
+import { openGround } from "./unstick";
 import { Kitchen, type Spot } from "./kitchen";
 import { Hud, type Action, type PathView } from "./hud";
 import { buzz } from "./haptics";
@@ -4402,12 +4403,23 @@ class CozyGame implements Game {
   private saveDeeds(owned: Set<string>) {
     try { const s = JSON.parse(localStorage.getItem(SAVE) ?? "{}") ?? {}; s.deeds = [...owned]; localStorage.setItem(SAVE, JSON.stringify(s)); } catch { /* private mode */ }
   }
-  /** stuck in a wall, lost at sea, fallen through the ground: out of any boat, back where this island's visit starts */
+  /** when "Unstuck me" was last pressed, and how far it moved you at least: pressed again soon after, it looks further out */
+  private freed = { t: -1e9, least: 0 };
+  /** stuck in a wall, lost at sea, fallen through the ground: out of any boat, back where this island's visit starts
+   * (The Realm is 8 km across: there, onto open ground close by) */
   private unstick() {
     const p = this.who, sp = this.scene.spawn;
     this.driver?.letGo!(this.ctx);
     this.seated = false; this.fishing.stop(); this.open(null);
     if (this.stores.carried) this.putDown();
+    if (setting.lake) {
+      const least = this.time - this.freed.t < 60 ? Math.min(50, this.freed.least * 3) : 2, at = openGround(this.h.world, this.decks, p.x, p.z, least);
+      if (at) {
+        this.freed = { t: this.time, least };
+        p.x = at.x; p.y = at.y; p.z = at.z; p.vy = 0; p.extra = this.decks; this.save();
+        this.hud.say(at.shore ? "On the nearest shore" : "On the nearest open ground", 1.8); return;
+      }
+    }
     p.x = sp.x; p.y = sp.y; p.z = sp.z; p.yaw = sp.yaw ?? p.yaw; p.vy = 0;
     for (let k = 0; k < 40 && p.stuck(); k++) p.y += 0.1;
     this.hud.say("Back at the landing", 1.6);
