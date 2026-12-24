@@ -256,7 +256,7 @@ export type NetPart = {
 /** a place on something that moves: its frame now, the seat's height, a horse's stride */
 export type NetSeat = { frame: { m: number[]; t: [number, number, number] }; seatY: number; saddle?: { gait: number; beat: number } };
 /** another player online, as the game sees them (`safe`: no animal can hurt them now; `on`: what they sit on) */
-export type Friend = { seat: number; name: string; x: number; y: number; z: number; yaw: number; safe: boolean; on: { id: string; n: number } | null };
+export type Friend = { seat: number; name: string; x: number; y: number; z: number; yaw: number; safe: boolean; /** crouched */ low?: boolean; on: { id: string; n: number } | null };
 
 /** a boat someone sits in (or sails with her helm lashed), as told to the other players online */
 export type NetBoat = { id: string; x: number; z: number; yaw: number; speed: number; set: number; /** at anchor */ a?: 1 };

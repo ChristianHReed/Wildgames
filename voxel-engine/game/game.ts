@@ -35,7 +35,7 @@ import { cutsOf } from "../farm/world";
 import { Kitchen, type Spot } from "./kitchen";
 import { Hud, type Action, type PathView } from "./hud";
 import { buzz } from "./haptics";
-import type { Layout, Extra, ExtraCtx, Guide, Harbour, Rect, Wares } from "./layout";
+import type { Layout, Extra, ExtraCtx, Guide, Harbour, Noticed, Rect, Wares } from "./layout";
 export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
 import { classOf, specOf, CREW_FEE, type BoatClass, FLEET, DOCKS, dockLevel, docksOwed, past, shipCost, tradedFor } from "./fleet";
@@ -696,7 +696,7 @@ class CozyGame implements Game {
     this.pots.load(isle); this.captainsShip();
     this.kit.big = this.deeds().has("bigcan");
     this.firstPack();
-    this.arms?.load(); this.firstHands(); this.armKit(); if (this.arms) this.hud.arm();
+    this.arms?.load(); this.firstHands(); this.armKit(); if (this.arms) this.hud.arm(); if (setting.sneak) this.hud.sneak(() => { this.crouchAsk = true; });
     for (const [k, n] of Object.entries(this.h.inventory)) this.seenBag[k] = n; // (what was in the bag is as old as it was)
     this.h.setTool?.(this.kit.spec.kind);
     this.toolUi();
@@ -1174,7 +1174,7 @@ class CozyGame implements Game {
     this.sleepStep(dt, inp);
     this.hud.hunger(this.hunger);
     if (this.hearts < 3 && (this.mendT -= dt) <= 0) { this.mendT = 20; this.hearts = Math.min(3, this.hearts + 1); this.hud.hearts(this.hearts < 3 ? this.hearts : null); }
-    this.fightStep(dt, inp);
+    this.fightStep(dt, inp); this.sneakStep(dt, inp);
     if (this.faintT >= 0) {
       this.faintT += dt; inp.fwd = 0; inp.right = 0; inp.run = false; inp.jump = false;
       if (this.faintText && this.faintT > this.faintLag) { this.hud.faint(this.faintText); this.faintText = ""; }
@@ -1643,11 +1643,11 @@ class CozyGame implements Game {
 
   /** the player character: rowing, at the helm or fishing in a boat; pushing the boat out; fishing; cooking */
   avatar(base: AvatarState): AvatarState {
-    const o = this.outfit, fall = this.faintT >= 0 && !!this.faintGo; let st = this.pose(base);
+    const o = this.outfit, fall = this.faintT >= 0 && !!this.faintGo; let st = this.pose(this.who.low ? { ...base, low: true } : base);
     if (this.arms) {
       const F = this.fight, tl = st.tool, c = this.kit.held as WeaponClass, armed = CLASSES.includes(c) && !!this.arms.hold[c];
       if (tl && (tl.t > 0 || (tl.draw ?? 0) > 0)) F.used();
-      st = { ...st, kit: { ...this.onBody(), out: F.out(this.kit.held, armed), ready: armed && F.ready, guard: F.guarding, arrows: Math.floor(this.h.inventory[ARROW] ?? 0) } };
+      st = { ...st, kit: { ...this.onBody(), out: F.out(this.kit.held, armed), ready: armed && F.ready && !this.who.low, guard: F.guarding, arrows: Math.floor(this.h.inventory[ARROW] ?? 0) } };
       if (F.rolling) st.move = { id: "roll", t: F.rollT }; else if (F.bashT < 0.5 && this.arms.shielded(c)) st.move = { id: "bash", t: F.bashT };
     }
     if (fall || this.hitT >= 0) st = { ...st, move: fall ? { id: "fall", t: this.faintT } : { id: "hurt", t: this.hitT } };
@@ -2847,6 +2847,26 @@ class CozyGame implements Game {
       this.taught(c, hit); if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: c, saddle: !!this.saddled }, this.pctx); if (hit.fell) this.contestKill(hit.fell); buzz(hit.down ? [20, 30, 40] : X?.heavy ? 35 : 18); const stop = X?.heavy ? 0.1 : 0.055; this.h.hitch?.(stop); this.strikeT += stop; F.jolt = Math.max(F.jolt, X?.heavy ? 1 : 0.5); this.seekT = 0; break;
     }
   }
+  // ── crouching (medieval/: creeping up on what you hunt) ──
+  private crouchAsk = false; private jumpHeld = false; private noticeT = 0;
+  /** down with the button, up with it or with a jump; and up by itself for whatever is not done crouched (a blow, a load, a saddle) */
+  private sneakStep(dt: number, inp: Input) {
+    if (!setting.sneak) return;
+    const p = this.h.player, F = this.fight, ask = this.crouchAsk; this.crouchAsk = false;
+    const afoot = !this.driver && !this.seated && !this.ride && !this.sitting && !this.sleeping && !this.dancing && !this.fishing.busy && this.faintT < 0 && !p.swimming && !this.h.riding() && this.h.mode() === "walk";
+    const can = afoot && !this.stores.carried && !this.carryingAnimal() && !this.gripping && !this.build.on, busy = this.cutT >= 0 || F.charge !== null || F.rolling || F.guarding;
+    if (!inp.jump) this.jumpHeld = false;
+    if (p.low) {
+      const up = ask || (inp.jump && !this.jumpHeld); if (inp.jump) this.jumpHeld = true;
+      if (!afoot || ((up || busy || !can) && p.canStand())) { p.low = false; if (up) sfx("rustle", { vol: 0.4 }); }
+      else if (up) this.hud.say("No room to stand up here", 1.4);
+    } else if (ask && can && !busy && p.grounded) { p.low = true; sfx("rustle", { vol: 0.5 }); buzz(8); }
+    if (this.jumpHeld) inp.jump = false; // (the jump that stood you up is not a jump as well)
+    if (p.low) { inp.run = false; inp.fwd *= 0.5; inp.right *= 0.5; }
+    p.lowK += ((p.low ? 1 : 0) - p.lowK) * (1 - Math.exp(-dt * 11)); if (!p.low && p.lowK < 0.002) p.lowK = 0;
+    this.hud.crouch(can && !this.hud.panelOpen, p.low);
+    if ((this.noticeT -= dt) <= 0) { this.noticeT = 0.15; let n: Noticed | null = null; if (p.low && !this.hud.panelOpen) for (const x of this.extras) n ??= x.quarry?.noticed?.() ?? null; this.hud.noticed(n); }
+  }
   // ── the bow (medieval/: hunting) ──
   private thumb = false; private aimK = 0; private sinceAim = 9;
   /** no arrows left, and says so */
@@ -3661,7 +3681,7 @@ class CozyGame implements Game {
     this.stepD = 0;
     const g: Ground = p.swimming ? "water" : p.onExtra ? "wood" : sky.snow > 0.4 ? "snow" : p.footY - wy < 0.15 ? "water"
       : p.footY - wy < 1.3 && this.seaNear > 0.2 ? "sand" : town > 0.45 ? "stone" : "grass";
-    step(g, run);
+    step(g, run, this.who.low ? 0.4 : 1);
   }
 
   /** what the islands have had from you and you from them (game/trade.ts) */

@@ -6,6 +6,8 @@ import { W0, type World } from "./world";
 
 export type Input = { fwd: number; right: number; jump: boolean; run: boolean };
 
+/** crouched: how tall the body is, and how much lower the eye */
+const LOW = 1.25, DUCK = 0.48;
 const R = 0.3, H = 1.7, EYE = 1.6, STEP = 0.36, GRAV = 22, JUMP = 7.2, WALK = 4.2, RUN = 7.5;
 /** swimming: the body floats this far under the water line (the eye just above it), slower than walking */
 const FLOAT = 1.32, SWIM = 2.2, SWIM_FAST = 3.4;
@@ -33,6 +35,8 @@ export class Player {
   x: number; y: number; z: number; vy = 0; yaw: number; pitch = 0; grounded = false;
   /** afloat in water too deep to stand in */
   swimming = false;
+  /** crouched (the game says so, game/game.ts `sneakStep`), and how far down the eye is (0..1, eased) */
+  low = false; lowK = 0;
   private swimT = 0;
   /** the walking velocity (m/s, level), eased toward what the stick asks for */
   readonly vel: [number, number] = [0, 0];
@@ -67,16 +71,22 @@ export class Player {
   heave = 0;
   /** where the feet are drawn (the body's y, lowered onto a slope, on a boat moved with her deck) */
   get footY() { return this.y - this.sink + this.heave; }
-  get eye() { return [this.x, this.y + EYE - this.lag - this.sink + this.heave, this.z]; }
+  get eye() { return [this.x, this.y + EYE - DUCK * this.lowK - this.lag - this.sink + this.heave, this.z]; }
   get dir() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
   /** inside something solid (after the world changed under the player)? */
   stuck() { return this.hits(this.x, this.y, this.z) || this.feet(this.x, this.y + 0.05, this.z); }
-  get body() { return { x: this.x, y: this.y, z: this.z, r: R, h: H }; }
+  get body() { return { x: this.x, y: this.y, z: this.z, r: R, h: this.tall }; }
+  private get tall() { return this.low ? LOW : H; }
+  /** crouched under something: is there room to stand up? (caught inside something either way: yes) */
+  canStand() {
+    if (!this.low || this.hits(this.x, this.y, this.z)) return true;
+    this.low = false; const free = !this.hits(this.x, this.y, this.z); this.low = true; return free;
+  }
 
   /** body (above step height) touching anything solid? */
   private solid(x: number, y: number, z: number) { return this.w.solid(x, y, z) || (!!this.extra && this.extra.solid(x, y, z)); }
   private hits(x: number, y: number, z: number) {
-    for (const h of [this.step + 0.04, 0.9, 1.4, H - 0.02]) {
+    for (const h of this.low ? [this.step + 0.04, 0.9, LOW - 0.02] : [this.step + 0.04, 0.9, 1.4, H - 0.02]) {
       if (this.solid(x, y + h, z)) return true;
       for (const [dx, dz] of DIRS) if (this.solid(x + dx * R, y + h, z + dz * R)) return true;
     }
@@ -199,7 +209,7 @@ export class Player {
         const y = this.standOn(ny) ?? this.y;
         if (y > this.y) this.lag += y - this.y; // walked up onto something low: the eye follows smoothly
         this.y = y; this.vy = 0; this.grounded = true;
-      } else if (this.vy > 0 && this.solid(this.x, ny + H, this.z)) { this.vy = 0; }
+      } else if (this.vy > 0 && this.solid(this.x, ny + this.tall, this.z)) { this.vy = 0; }
       else if (!(this.grounded && this.vy <= 0 && this.stepDown())) { this.y = ny; if (this.vy < -0.5) this.grounded = false; }
     }
     if (!vel) this.blocked(was0, was1, dt);

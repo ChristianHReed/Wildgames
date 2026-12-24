@@ -27,6 +27,7 @@ type Item = {
 const ITEMS: Item[] = [
   { id: "base", name: "Walk", icon: "🕹", sel: ["#base"], thumb: true },
   { id: "jump", name: "Jump", icon: "⤴️", sel: ["#jump"], thumb: true, canHide: true },
+  { id: "g-crouch", name: "Crouch", icon: "🦵", sel: ["#g-crouch"], thumb: true, canHide: true },
   { id: "g-act", name: "Action", icon: "✋", sel: ["#g-act", "#ride"], thumb: true }, // (Get off, on a bike, takes the action's place)
   { id: "g-act2", name: "2nd action", icon: "👆", sel: ["#g-act2"], thumb: true },
   { id: "g-guard", name: "Guard", icon: "🛡️", sel: ["#g-guard"], thumb: true },

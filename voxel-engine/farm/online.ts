@@ -177,7 +177,7 @@ export class Online {
       }
     }
     const boats: NetBoat[] = [], folk: Friend[] = [];
-    for (const r of this.here()) { folk.push({ seat: r.seat, name: this.nameOf(r), x: r.cur.x, y: r.cur.y, z: r.cur.z, yaw: r.cur.yaw, safe: r.safe, on: r.on }); if (r.boat) boats.push(r.boat); }
+    for (const r of this.here()) { folk.push({ seat: r.seat, name: this.nameOf(r), x: r.cur.x, y: r.cur.y, z: r.cur.z, yaw: r.cur.yaw, safe: r.safe, low: !!r.st?.low, on: r.on }); if (r.boat) boats.push(r.boat); }
     g?.net?.boats(boats);
     g?.net?.carriers(folk);
     if (g?.net && (this.partT -= dt) <= 0) { this.partT = 0.1; this.shareParts(); }

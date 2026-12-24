@@ -12,6 +12,7 @@
  */
 import { Breath } from "../game/breath";
 import { TITLE } from "./setting"; // (first, as on the page)
+import { Wildlife } from "./wildlife";
 import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { PACK, TRADES } from "./lakeside";
 import { lakeside } from "./lakeside";
@@ -237,6 +238,27 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   run(0.1, { speed: 8, press: true }); if (b.on) problems.push("a blown horse gallops");
   run(12, { speed: 8 }); if (b.blown) problems.push("a horse never gets its wind back at a canter");
   run(0.1, { speed: 8, press: true }); run(1, { speed: 8, push: false }); if (b.on) problems.push("a horse gallops on with the stick let go");
+}
+
+// ── creeping up on a deer: walking scares it, creeping all the way is heard, pausing gets you close, and from behind closer ──
+{
+  const flat = { heightAt: () => 5, steep: () => 0, wood: () => 0, town: () => false, trunk: () => null };
+  /** how near somebody gets who comes at `v` m/s, pausing whenever it has heard this much; `behind` it, or before it */
+  const nearest = (v: number, low: boolean, pause = 9, behind = false) => {
+    const w = new Wildlife(flat), h = w.add("deer", 0, 0), a = h.list[0]!; h.list.length = 1; Object.assign(a, { x: 0, z: 0, yaw: 0 });
+    const P = { x: 0, z: behind ? -30 : 30, footY: 5, eye: [0, 6, 30], swimming: false, low }, c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1] }, seated: false, say() {} } as unknown as Parameters<Wildlife["update"]>[2];
+    let still = false;
+    for (let t = 0; t < 120; t += 0.05) {
+      if (a.mood !== "flee") Object.assign(a, { x: 0, z: 0, yaw: 0, state: a.state === "look" ? "look" : "graze", t: 5 }); else return Math.abs(P.z);
+      const heed = w.quarry.noticed!()?.heed ?? 0; still = still ? heed > 0.05 : heed > pause;
+      if (!still) P.z -= Math.sign(P.z) * v * 0.05; if (Math.abs(P.z) < 1) return 1;
+      (w as unknown as { herds: unknown[] }).herds = [h]; w.update(0.05, t, c);
+    }
+    return Math.abs(P.z);
+  };
+  const run = nearest(7.5, false), walk = nearest(4.2, false), creep = nearest(2.1, true), wait = nearest(2.1, true, 0.5), back = nearest(2.1, true, 0.5, true);
+  console.log(`a deer bolts from you at ${[run, walk, creep, wait, back].map((d) => d.toFixed(1)).join(", ")} m: running, walking, creeping, creeping with pauses, and so from behind`);
+  if (!(run > walk + 5 && walk > creep + 3 && creep > wait + 1 && wait > back + 1)) problems.push("creeping up on a deer doesn't get you nearer");
 }
 
 // ── quests, on the land as it is ──

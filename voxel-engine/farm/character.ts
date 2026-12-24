@@ -60,6 +60,8 @@ export type AvatarState = {
   aim?: V3;
   /** ground (or swimming) speed in m/s, running, vertical speed, the camera's pitch (the head follows it) */
   speed?: number; run?: boolean; vy?: number; look?: number;
+  /** crouched, on foot */
+  low?: boolean;
   /** how far to the side the camera looks from the way the body faces (+ left): the head turns that way */
   lookYaw?: number;
   /** how far a moving deck carried the character this frame (world x and z, and a turn): not steps of its own */
@@ -109,6 +111,8 @@ const C = {
   wood: [0.55, 0.38, 0.22] as RGB, woodD: [0.40, 0.27, 0.15] as RGB, oar: [0.70, 0.55, 0.36] as RGB, blade: [0.75, 0.30, 0.20] as RGB, string: [0.90, 0.87, 0.78] as RGB,
 };
 const FINE = 0.01;
+/** how much lower the hips are in a crouch (m) */
+const DUCK = 0.31;
 const sq = (v: number) => v * v;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -244,6 +248,8 @@ export class Character {
   /** eased: how it moves over the ground (its own space, m/s), speeding up, turning; how far the knees give (and how fast) */
   private vx = 0; private vz = 0; private ax = 0; private az = 0; private spin = 0; private give = 0; private giveV = 0;
   private headYaw = 0;
+  /** how far down in a crouch it is (0..1, eased) */
+  private lowK = 0;
   /** how much each limb reaches for its point, rather than hanging from its joints (eased), and that point */
   private hold: Record<Limb, number> = { armR: 0, armL: 0, legR: 0, legL: 0 }; private last: Partial<Record<Limb, V3>> = {};
   private buf = new Float32Array(0);
@@ -550,7 +556,7 @@ export class Character {
     p.feet = [step(R), step(L)];
     // walking, the hips are high over the straight leg and low when the feet are apart; running, low mid-step and up in the flight
     const u = F.ph, mid = F.duty / 2, bob = lerp(0.012, 0.042, jog) * (1 + 0.3 * run) * Math.cos(4 * Math.PI * (u - mid)) * (jog > 0.5 ? -1 : 1) * Math.abs(2 * jog - 1);
-    const want = Math.min(low, lerp(0.95, lerp(0.94, 0.905, jog) + bob, m) - 0.006 * B.stoop);
+    const want = Math.min(low, lerp(0.95, lerp(0.94, 0.905, jog) + bob, m) - 0.006 * B.stoop) - DUCK * this.lowK;
     this.hipY += (want - this.hipY) * (1 - Math.exp(-dt * lerp(want < this.hipY ? 40 : 22, 15, jog * m)));
     p.root = [0, this.hipY + this.give, 0]; p.ride = 1;
     return { m, jog, u, mid };
@@ -573,6 +579,7 @@ export class Character {
       set("thighR", 1.45, 0, 0.1); set("thighL", 1.45, 0, -0.1); set("shinR", knee); set("shinL", knee);
     };
     this.astride = s.act === "saddle"; this.walkQ = null; this.armed = false; this.left = null; this.spadeTilt = 0; this.point = null; this.quick = 13; this.armSway = 0; this.bowRest = false;
+    this.lowK += ((s.low && (s.act === "stand" || s.act === "walk") ? 1 : 0) - this.lowK) * (1 - Math.exp(-dt * 11)); if (this.lowK < 0.002) this.lowK = 0;
     const speed = s.speed ?? 0, afoot = this.standing; this.standing = false; // (`legs` says so again)
     set("head", look * 0.6);
     switch (s.act) {
@@ -607,6 +614,10 @@ export class Character {
           const c = r[IX.chest]!, w = 1 - m, out = this.body.armOut * 0.5, so = this.body.stoop, up = (0.05 + 0.1 * jog + 0.08 * run) * m; // (`up`: it leans further than suits us; and an old back does not stoop on top of that)
           r[IX.hips] = scl(r[IX.hips]!, w); r[IX.chest] = [c[0] * w + this.give * 1.1 * m + up + (0.16 * so + 0.02) * m, c[1] * w + this.headYaw * 0.2 * m, c[2] * w]; r[IX.head] = [look * 0.6 - lean * 0.7 - this.give * 0.8 - up - 0.14 * so * m, this.headYaw * 0.72, -bank * 0.6];
           set("armR", 0, 0, lerp(this.body.armOut, out, m)); set("armL", 0, 0, -lerp(this.body.armOut, out, m)); set("foreR", 0.24 * w); set("foreL", 0.24 * w);
+        }
+        if (this.lowK) { // crouched: bent forward over the knees, the seat out behind, the eyes still ahead
+          const q = this.lowK; p.root[2] += 0.13 * q; p.rootR[0] -= 0.22 * q; r[IX.chest]![0] -= 0.4 * q; r[IX.head]![0] += 0.52 * q;
+          for (const n of ["R", "L"] as const) { r[IX[`arm${n}`]]![0] += 0.42 * q; r[IX[`fore${n}`]]![0] += 0.5 * q; }
         }
         set("thighR", 0.15); set("thighL", 0.15); set("shinR", -0.3); set("shinL", -0.3); // (about where the legs are, for when they stop reaching)
         if (s.act === "push") { // leaning into the boat's stern, arms out to it, short steps

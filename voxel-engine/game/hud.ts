@@ -125,6 +125,15 @@ body.g-on #ride{right:calc(18px + var(--sr))}
 #g-guard{bottom:calc(264px + var(--sb));width:70px;height:70px;right:calc(112px + var(--sr));font-size:11px;background:rgba(58,74,104,.92)}#g-guard b{font-size:25px}
 #g-guard.held,#g-guard:active{background:rgba(92,116,160,.96)}
 body:not(.touchy) #g-guard{bottom:calc(118px + var(--sb))}
+/* crouching: beside the jump button; what is near and how much it has noticed */
+#g-crouch{bottom:calc(96px + var(--sb));right:calc(102px + var(--sr));width:60px;height:60px;font-size:11px}#g-crouch svg{width:27px;height:27px;display:block}
+#g-crouch.low{background:rgba(47,125,70,.94)}
+body:not(.touchy) #g-crouch{bottom:calc(43px + var(--sb));right:calc(194px + var(--sr))}
+#g-noticed{position:fixed;left:50%;top:calc(130px + var(--st) + var(--tut));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 130px);padding:6px 12px 8px;border-radius:14px;box-sizing:border-box;display:none;pointer-events:none;z-index:4;font:700 13px/1.2 system-ui,sans-serif;text-align:center}
+body.g-guided #g-noticed{top:calc(142px + var(--st) + var(--tut))}
+#g-noticed.on{display:block}#g-foe.on~#g-noticed{display:none}
+#g-noticed i{display:block;height:5px;margin-top:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+#g-noticed u{display:block;height:100%;background:#8fd66b;border-radius:3px;transition:width .2s}#g-noticed.wary{border-color:#ffd24a}#g-noticed.wary u{background:#ffd24a}#g-noticed.gone u{background:#e5533b}
 /* what you are fighting, and how much is left of it */
 #g-foe{position:fixed;left:50%;top:calc(104px + var(--st) + var(--tut));transform:translateX(-50%);width:min(190px,46vw);padding:6px 12px 8px;border-radius:14px;box-sizing:border-box;display:none;pointer-events:none;z-index:4;font:700 13px system-ui,sans-serif;text-align:center}
 body.g-guided #g-foe{top:calc(142px + var(--st) + var(--tut))}
@@ -141,6 +150,8 @@ body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
   body.touchy #g-act{bottom:calc(104px + var(--sb));width:76px;height:76px}
   body.touchy #g-act2{bottom:calc(110px + var(--sb));right:calc(100px + var(--sr))}
   body.g-on #jump{bottom:calc(20px + var(--sb))!important;width:64px;height:64px}
+  body:not(.g-guided) #g-noticed{top:calc(56px + var(--st) + var(--tut))}
+  body.touchy #g-crouch{bottom:calc(24px + var(--sb));right:calc(96px + var(--sr));width:56px;height:56px}
   body.touchy #g-guard{bottom:calc(186px + var(--sb));right:calc(100px + var(--sr));width:60px;height:60px}
   body.touchy #g-way{bottom:calc(188px + var(--sb));right:calc(20px + var(--sr));width:64px;height:64px}
   #g-panel{max-height:calc(100vh - 70px)!important}
@@ -312,6 +323,8 @@ export type MixView = {
 
 export type Action = { id: string; icon: string; label: string; hold?: boolean };
 
+/** somebody crouched, for the button */
+const CROUCH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="16.5" cy="5.2" r="2.3" fill="currentColor" stroke="none"/><path d="M14 9.6 7.6 13l6 2.4-3.4 5.2M14 9.6l1.4 4.2 3.4.6M7.6 13l-1.2 7.6"/></svg>`;
 /** what is said, in this setting's words */
 const W = (s: string) => setting.words(s);
 export class Hud {
@@ -530,6 +543,25 @@ export class Hud {
     addEventListener("keydown", (e) => { if (e.code === "KeyJ" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.guardOn && !(e.target as HTMLElement)?.closest?.("input,textarea")) hold(true); }, { signal });
     addEventListener("keyup", (e) => { if (e.code === "KeyJ") hold(false); }, { signal });
     addEventListener("blur", () => hold(false), { signal });
+  }
+  /** a land where you can crouch: its button (C on a keyboard), and how much what is near has noticed of you */
+  sneak(press: () => void) {
+    if (this.el["g-crouch"]) return;
+    const mk = (id: string, tag: string) => { const e = document.createElement(tag); e.id = id; document.body.appendChild(e); this.el[id] = e; return e; };
+    mk("g-noticed", "div").classList.add("g-glass");
+    const b = mk("g-crouch", "button"); b.className = "g-btn"; b.innerHTML = CROUCH + "<span>Crouch</span>";
+    b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); press(); });
+    addEventListener("keydown", (e) => { if (e.code === "KeyC" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.crouchOn && !(e.target as HTMLElement)?.closest?.("input,textarea")) press(); }, { signal: this.off.signal });
+  }
+  private crouchOn = false; private noticedWas = "";
+  crouch(on: boolean, low: boolean) {
+    const b = this.el["g-crouch"]!; this.crouchOn = on; b.classList.toggle("on", on);
+    if (b.classList.contains("low") !== low) { b.classList.toggle("low", low); b.querySelector("span")!.textContent = low ? "Stand" : "Crouch"; }
+  }
+  noticed(n: { icon: string; name: string; heed: number; gone: boolean } | null) {
+    const how = !n ? "" : n.gone ? "gone" : n.heed > 0.25 ? "wary" : "calm", k = n ? `${n.icon}${n.name}${how}${Math.ceil(n.heed * 25)}` : ""; if (k === this.noticedWas) return;
+    this.noticedWas = k; const e = this.el["g-noticed"]!; e.className = `g-glass ${n ? "on" : ""} ${how}`;
+    if (n) e.innerHTML = `${n.icon} ${W(how === "gone" ? `The ${n.name} is off!` : how === "wary" ? `The ${n.name} is listening: keep still` : `The ${n.name} hasn't noticed you`)}<i><u style="width:${n.gone ? 100 : (n.heed * 100).toFixed(0)}%"></u></i>`;
   }
   /** the guard button is held down */
   guarding = false;
