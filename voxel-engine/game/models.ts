@@ -103,6 +103,54 @@ export function stewPot(): Part[] {
   return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }
 
+/** a campfire's stones, ash and burnt logs */
+function fireRing(t: Tris, lit: boolean) {
+  const r = rng(311);
+  for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; t.ellipsoid(Math.cos(a) * 0.46, 0.06, Math.sin(a) * 0.46, 0.13 + r() * 0.03, 0.1, 0.11, -a, 7, () => [K.stone, K.stoneB, K.stoneC][Math.floor(r() * 3)]!); }
+  t.cylinder("y", 0, 0.02, 0, 0.38, 0.05, 12, lit ? K.soot : K.ash);
+  if (!lit) for (let k = 0; k < 3; k++) { const a = k * 2.1 + 0.5; t.tube([Math.cos(a) * 0.3, 0.07, Math.sin(a) * 0.3], [Math.cos(a + 2.4) * 0.12, 0.07, Math.sin(a + 2.4) * 0.12], 0.04, 0.03, 6, K.soot); }
+}
+let fireModels: [number[], number[]] | null = null;
+function fires(): [number[], number[]] {
+  if (fireModels) return fireModels;
+  const t = new Tris(), cold = new Tris();
+  fireRing(t, true); fireRing(cold, false);
+  // the logs lean together over the embers, their cut ends out
+  for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + 0.3; t.tube([Math.cos(a) * 0.36, 0.05, Math.sin(a) * 0.36], [Math.cos(a) * 0.04, 0.34, Math.sin(a) * 0.04], 0.05, 0.035, 7, k % 2 ? K.log : K.wood); }
+  for (let k = 0; k < 6; k++) { const a = k * 1.1; t.ellipsoid(Math.cos(a) * 0.17, 0.055, Math.sin(a) * 0.17, 0.05, 0.025, 0.045, a, 5, () => K.flameB); }
+  // two forked stakes and the bar across them
+  for (const m of [t, cold]) {
+    for (const s of [-1, 1]) {
+      m.tube([s * 0.68, -0.05, 0], [s * 0.66, 0.92, 0], 0.028, 0.022, 6, K.log);
+      for (const f of [-1, 1]) m.tube([s * 0.66, 0.9, 0], [s * 0.66, 1.03, f * 0.07], 0.018, 0.012, 5, K.log);
+    }
+    m.tube([-0.8, 0.95, 0], [0.8, 0.95, 0], 0.018, 0.015, 6, K.stake);
+  }
+  return (fireModels = [t.a, cold.a]);
+}
+/** a campfire you lay yourself (game/campfire.ts), burning (its flames are the kitchen's) and burnt down */
+export const campfire = () => fires()[0];
+export const coldCampfire = () => fires()[1];
+/** what is over a campfire: meat or fish on the spit, turning and browning (`done` 0..1), or a pot on a chain for the rest */
+export function onSpit(t: Tris, what: string, done: number, time: number) {
+  const meat = what === "Roast meat", grill = /^Grilled/.test(what), a = time * 1.1, y = 0.95, c = Math.cos(a), s = Math.sin(a);
+  const brown = (raw: RGB, to: RGB): RGB => [0, 1, 2].map((k) => raw[k]! + (to[k]! - raw[k]!) * Math.min(1, done * 1.1)) as unknown as RGB;
+  if (meat) {
+    const m = brown(hex("#b8483c"), hex("#6e3a1e")), fat = brown(hex("#e6c2ac"), hex("#9a5a2c"));
+    t.ellipsoid(0, y, 0, 0.22, 0.12, 0.12, 0, 10, () => m);
+    for (const [x, q] of [[-0.12, 0], [0.02, 2.2], [0.13, 4.1]] as const) t.ellipsoid(x, y + Math.sin(a + q) * 0.075, Math.cos(a + q) * 0.075, 0.07, 0.055, 0.055, 0, 7, () => fat);
+    t.tube([0.2, y, 0], [0.32, y, 0], 0.022, 0.018, 6, K.bobWhite); // the bone
+  } else if (grill) {
+    const f = brown(FOOD_TINT[what === "Grilled octopus" ? "Octopus" : "Fish"]!, hex("#8a5526"));
+    for (const x of [-0.2, 0.2]) { t.ellipsoid(x, y, 0, 0.15, 0.03 + 0.045 * Math.abs(c), 0.03 + 0.045 * Math.abs(s), 0, 8, () => f); t.prism([x + 0.13, y, 0], [x + 0.21, y, 0], 0.015, 0.06, a, f, true); }
+  } else {
+    t.tube([0, y, 0], [0, 0.82, 0], 0.008, 0.008, 4, K.iron);
+    for (const x of [-0.2, 0.2]) t.tube([x, 0.68, 0], [0, 0.82, 0], 0.008, 0.008, 4, K.ironB);
+    t.ellipsoid(0, 0.55, 0, 0.23, 0.18, 0.23, 0, 12, () => K.iron); t.cylinder("y", 0, 0.68, 0, 0.21, 0.04, 14, K.ironB, K.soot);
+  }
+  return !meat && !grill;
+}
+
 /** a hand mill: two round millstones on a stump (its peg handle turns, so the game draws it), a sack of flour and a wooden bowl */
 export function quern(): Part[] {
   const t = new Tris(2, true);

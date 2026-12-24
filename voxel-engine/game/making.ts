@@ -17,8 +17,8 @@ import { HOLDS } from "./storage";
 export type Bench = "hand" | "forge" | "anvil" | "wood";
 export type Make = {
   id: string; at: Bench; needs: Readonly<Record<string, number>>;
-  /** what you get: a thing for the pack, a piece of arms or a pack (deeds), a tool, or a box in your arms */
-  out: { item: string; n: number } | { gear: string } | { pack: string } | { tool: ToolId } | { box: BoxKind };
+  /** what you get: a thing for the pack, a piece of arms or a pack (deeds), a tool, a box in your arms, or a campfire (its name) in front of you */
+  out: { item: string; n: number } | { gear: string } | { pack: string } | { tool: ToolId } | { box: BoxKind } | { fire: string };
   said?: string };
 
 export const BENCH: Record<Bench, { name: string; icon: string; where: string; tools: readonly string[]; /** who sells the tools */ sold: string }> = {
@@ -37,6 +37,7 @@ function outOf(c: PlaceCtx, m: Make): Shown {
   if ("gear" in o) { const g = gearOf(o.gear)!; return { icon: g.icon, name: g.name, sub: tell(g) }; }
   if ("pack" in o) { const p = PACKS.find((e) => e.id === o.pack)!; return { icon: "🎒", name: p.name, sub: `${p.slots} slots` }; }
   if ("tool" in o) { const t = toolOf(o.tool)!; return { icon: t.icon, name: t.name, sub: t.use }; }
+  if ("fire" in o) return { icon: "🔥", name: o.fire, sub: "Laid in front of you: cook over it" };
   const H = HOLDS[o.box]; return { icon: H.icon, name: H.name, sub: `Holds ${H.cap}${o.box === "chest" ? ", anything you like. It rides on a cart too" : ""}` };
 }
 /** you have it already, and there is no use in two (a pack: or a bigger one) */
@@ -53,6 +54,7 @@ const lacks = (c: PlaceCtx, at: Bench) => BENCH[at].tools.filter((k) => !((c.bag
 export function doMake(c: PlaceCtx, m: Make) {
   if (made(c, m) || lacks(c, m.at).length || !enough(c, m)) return false;
   const o = m.out, p = c.me;
+  if ("fire" in o) { if (!c.fire?.()) return false; c.close(); c.feed(-1); return true; } // (it takes its own wood)
   for (const [k, n] of Object.entries(m.needs)) c.take(k, n);
   c.feed(-3); c.sound(m.at === "hand" ? "rustle" : "knock"); c.buzz?.(20);
   const s = outOf(c, m);

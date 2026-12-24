@@ -1027,6 +1027,8 @@ export class World {
   get standing(): readonly { kind: string; from: Placement; at: Placement | null; parts: readonly Part[]; things: readonly Thing[] }[] { return this.stands; }
   /** trees the axe has just felled (a game takes them from here) */
   felled: Thing[] = [];
+  /** what is left standing of those */
+  stumps = new WeakSet<Thing>();
   /** axe blows each tree has taken */
   private chops = new Map<Thing, number>();
   /**
@@ -1054,7 +1056,7 @@ export class World {
       const l = Math.hypot(d[0]!, d[2]!) || 1, dx = d[0]! / l, dz = d[2]! / l;
       top.wx = dz * 1.1; top.wz = -dx * 1.1; top.wy *= 0.3; top.vx = dx * 0.4; top.vz = dz * 0.4;
     }
-    if (felled) this.felled.push(t);
+    if (felled) { this.felled.push(t); this.stumps.add(t); }
     return felled ? "felled" : "notch";
   }
   /**

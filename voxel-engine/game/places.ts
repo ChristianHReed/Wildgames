@@ -54,11 +54,13 @@ export type PlaceCtx = ExtraCtx & {
   holds?(): { load: Box[]; x: number; z: number; hand(b: Box): void }[];
   /** your rank on a path (ranks.ts) */
   rank?(p: Path): number;
+  /** lay a campfire where you stand (false: not here; it has said why) */
+  fire?(): boolean;
   /** tell the tour something was done */
   done?(what: string): void;
 };
 /** `when`: with empty hands (unless told otherwise), with a box in your arms, holding a cart, or driving one */
-export type PlaceAct = { id: string; icon: string; label: string; when?: readonly ("free" | "carry" | "cart" | "drive")[]; /** anything else to do here comes before it */ last?: boolean; go(c: PlaceCtx): void };
+export type PlaceAct = { id: string; icon: string; label: string; when?: readonly ("free" | "carry" | "cart" | "drive")[]; /** anything else to do here comes before it */ last?: boolean; /** only where a button would stand empty, the tool in hand's own too */ spare?: boolean; go(c: PlaceCtx): void };
 export type Marks = {
   /** a number kept for this place (0 if none), and keeping one */
   get(k: string): number; set(k: string, v: number): void;

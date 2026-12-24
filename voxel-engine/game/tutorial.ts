@@ -397,6 +397,11 @@ const ALL: Step[] = [
     touch: "Each morning a few things lie in the woods by the roads: feathers, acorns, now and then an antler or an old coin. Look for a <b>glint</b> and walk up to it. What you find goes in <b>☰ → 🍂 Collection</b>, and looks well on a shelf at home.",
     done: (_w, _m, seen) => seen.has("find"),
   },
+  {
+    icon: "🔥", title: "Cook over a campfire",
+    touch: "Walk up to a tree in the woods and press <b>🪓 Chop</b> three times, then walk to the wood to pick it up. On open ground outside a town press <b>🔥 Make a fire</b> (3 wood) and <b>🍲 Cook over the fire</b>: meat from the hunt, fish, or any mix of your own. <b>🪵 Tend the fire</b> keeps it going.",
+    done: (_w, m, seen) => { if (seen.has("campfire")) m.lit = true; return !!m.lit && [...seen].some((e) => e.startsWith("cook:")); },
+  },
 ];
 /** the steps this setting has (game/setting.ts) */
 export const STEPS: Step[] = ALL.filter((s) => !setting.tourSkips.includes(s.title)).map((s) => ({ ...s, title: setting.words(s.title), touch: setting.tourTexts[s.title] ?? setting.words(s.touch), keys: setting.tourTexts[s.title] ? undefined : s.keys && setting.words(s.keys) }));
