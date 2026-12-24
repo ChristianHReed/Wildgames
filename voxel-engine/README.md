@@ -26,7 +26,17 @@ It shows a farmhouse beside a forest, a pickup truck, a wheat field and a waterm
 - `npm run realm` checks the realm's lists: prices, that nothing bought in town sells back there for more, that regulars and the collection can be satisfied, and what each upgrade path costs.
 - **More towns and a castle**: Lakeside, Millford (a river town a kilometre west by road) and Aldermere Castle over it. A place is a `Site` (`medieval/plan.ts`): `millford.ts` and `castle.ts` lay out the ground, buildings and roads (add its roads to `PATHS`: wagons follow them, the map draws them and trees keep off them), `masonry.ts` has walls, towers, gatehouse, keep, halls and church, `afar.ts` how each looks from across the land. `millford-life.ts` and `castle-life.ts` are who lives there and what everything does, made of the same parts as Lakeside (`town-life.ts` stables, wells, boards and beds; `wares.ts` workshops and arms; `dishes.ts` food at table).
 - **Trade between towns**: `layout.towns` lists the other markets, and `Game.mart` is the one you stand nearest. Each town has its own goods by the crate (`GOODS`) and prices (`ISLE_PRICES`, `medieval/terms.ts`); what is cheap in one is dear in the other. `loads.ts` holds the cartloads and letters that go from place to place.
-- Not there yet: playing together (split screen and online are off, as the streamed land follows one player).
+- Playing together (☰ ▸ 🌐 Play online): Fair Shores' online play (`farm/online.ts`), up to 4 devices, joined by a shared word.
+  The host's game is the household (purse, bag, home, work, goods); a guest's own game is put by and comes back when they
+  leave. Guests bring their own armor, weapons, skills and horse. Rooms are kept apart from Fair Shores' (`farm/meet.ts`).
+  - Whatever else a game shares is a **part** (`farm/scene.ts` `NetPart`, an extra's `net`): `tell` gives its state by field,
+    a changed field goes to the others, who `hear` it; events are `post`ed and `told`. Anything new that players can change
+    needs one, or it changes for them alone: see `game/shown.ts` for the smallest.
+  - Carts and wagons (`game/wagon.ts`): whoever has the reins says where it is; two more can ride along. Friends who sit on
+    something are drawn on this device's own copy of it (`seatOf`).
+  - Wild animals (`medieval/wildlife.ts`): each herd is run by the device that brought it; the others draw it, and what they
+    do to it is sent there. When a guest leaves, the host takes on their herds.
+  - Split screen on one device is off: the streamed land follows one player.
 
 **Cozy survival loop (island page):** `game/` puts a small game on top of a scene (`withGame(scene, layout)`, the viewer calls the scene's `game` hooks: `update`, `tap`, `layers`, `held`). Push a rowboat off the beach on rollers (hold the big action button), get in and row with the move stick, cast, wait for the tug (the bobber plunges, the screen edge glows, the phone buzzes), tap the response circle as the ring meets it, then hit one more circle per pull to reel the fish in. Cut wheat with the scythe and grind it at the hand mill, pick tomatoes, onions and basil in the garden, then bake bread or pizza in the wood oven and cook fish stew or grilled fish in the pot. The pot and the oven also cook any food or ingredient alone or with any others ("Mix your own": `cook.ts`). Food fills the hunger bar. Files: `items.ts` (things, recipes, fish), `boat.ts`, `fishing.ts`, `garden.ts`, `kitchen.ts`, `models.ts`, `hud.ts`, `haptics.ts` (navigator.vibrate, or the iOS 18 switch-checkbox tap on iPhone), `layout.ts` (the places it needs; the island passes its `ISLAND_LAYOUT`). The bag and hunger are saved in localStorage.
 
