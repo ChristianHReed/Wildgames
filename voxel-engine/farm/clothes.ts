@@ -17,7 +17,7 @@ const SIDES = 16, NAVEL = 2.6;
 // ───────────────────────── the torso's surface ─────────────────────────
 /** the chest's back, how deep it is behind the spine at a height above the waist */
 export const chestBack = (B: Body, y: number) => B.depth + B.bulge * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42) * (y > 0.4 ? clamp((0.52 - y) / 0.12, 0, 1) : 1) + B.back * Math.exp(-sq((y - 0.34) / 0.09));
-function chestRing(B: Body, y: number, g = 0): V3[] {
+export function chestRing(B: Body, y: number, g = 0): V3[] {
   const w = along(B.w, y) + g, base = B.depth + B.bulge * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42), [ba, by, bs] = B.belly, [ua, uy, us] = B.bust;
   return Array.from({ length: SIDES }, (_, i) => {
     const a = (i / SIDES) * Math.PI * 2, f = base + ba * Math.exp(-sq((y - by) / bs)) + g;
@@ -28,7 +28,7 @@ function chestRing(B: Body, y: number, g = 0): V3[] {
 }
 const CHEST = [-0.03, 0.03, 0.09, 0.16, 0.225, 0.285, 0.34, 0.385, 0.418];
 /** the torso, closed over the shoulders up to the neck */
-function torso(B: Body, k: RGB | ((row: number) => RGB), g = 0, from = -0.03, at = CHEST): Low {
+export function torso(B: Body, k: RGB | ((row: number, side: number) => RGB), g = 0, from = -0.03, at = CHEST): Low {
   const rows = at.filter((y) => y > from + 0.01); rows.unshift(from);
   const nk = B.neck, w = along(B.w, 0.42);
   return loft([...rows.map((y) => chestRing(B, y, g)), ring(SIDES, 0.447, lerp(w, nk, 0.6) + g, B.depth * 0.86 + g, B.depth * 0.98 + g, 2.2), ring(SIDES, 0.466, nk + 0.012 + g, nk + 0.014 + g, nk + 0.02 + g)], k);

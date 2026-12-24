@@ -4,7 +4,7 @@
  */
 import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
-import { ARROW, BOW, SWORD, TOOLS, ISLE_NAME } from "../game/kit";
+import { ARROW, BOW, SPEAR, SWORD, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
 import { RANKS } from "../game/ranks";
@@ -84,7 +84,7 @@ DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 
 // ── what is sold, all at the one market ──
 Object.assign(TOOLS.find((t) => t.id === "pots")!, { name: "Crayfish creels", icon: "🦞", use: "Drop them in lake or river, haul up crayfish later, and now and then an eel" });
-TOOLS.splice(2, 0, BOW, SWORD); // (hunting and fighting: medieval/wildlife.ts)
+TOOLS.splice(2, 0, BOW, SWORD, SPEAR, WARAXE); // (hunting and fighting: medieval/wildlife.ts)
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
 const noDocks = new Set(["estate", "dock2", "dock3", "net", "depot-skerry", "depot-highfield", "depot-vinara", "depot-porto", "farmhand", "deckhand", "captain"]);
 keep(DEEDS, (d) => !noDocks.has(d.id));

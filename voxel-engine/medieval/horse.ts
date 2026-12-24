@@ -4,7 +4,7 @@
  * girth and a bridle. Own frame: +z ahead, y up, metres, standing on y = 0.
  */
 import { addBeast, done as soft, INK } from "../island/chain/beasts";
-import { ball, hx, mix, tube, type RGB, type V3 } from "../farm/lowmesh";
+import { ball, hx, loft, mix, sheet, tube, type Low, type RGB, type V3 } from "../farm/lowmesh";
 import { build, type Look } from "./beasts";
 
 const LEATHER = hx("#5a3a26"), BRASS = hx("#d9a83f"), BLAZE = hx("#efe6d4");
@@ -25,7 +25,10 @@ const HORSE: Look = {
   head: [[-0.12, 0, 0.05, 0.06], [-0.08, 0.01, 0.105, 0.12], [0.02, 0.012, 0.128, 0.135], [0.14, -0.006, 0.112, 0.118], [0.27, -0.03, 0.086, 0.09], [0.38, -0.042, 0.082, 0.08], [0.45, -0.05, 0.074, 0.07], [0.48, -0.052, 0.035, 0.034]],
   eye: [0.112, 0.045, 0.07, 0.03], rim: hx("#c9a27c"), ear: [0.17, 0.042, 0.03, false],
   tail: { at: [[0, 0, 0.04], [0, 0, -0.07], [0, -0.16, -0.16], [0, -0.42, -0.18], [0, -0.66, -0.13]], r: [0.045, 0.06, 0.085, 0.08, 0.01], tip: INK }, leg: [0.115, 0.165, 0.062, 0.076],
-  more(head, body, coat, lo) {
+  more: (head, body, coat, lo) => dressed(head, body, coat, lo, false),
+};
+/** the forelock, the blaze and the bridle; then a cart horse's harness, or a riding saddle on its cloth, with its stirrups */
+function dressed(head: Low, body: Low, coat: Look["coats"][number], lo: boolean, saddled: boolean) {
     const c = coat as Coat, n = lo ? 5 : 8;
     // the forelock, a white blaze, the bridle's straps and a bit ring
     head.add(tube([[0, 0.13, -0.08], [0, 0.16, 0.03], [0.012, 0.09, 0.13]], [0.05, 0.05, 0.006], c.mane, lo ? 4 : 6));
@@ -38,16 +41,32 @@ const HORSE: Look = {
     }
     // the collar round the neck's root, with its brass-tipped hames; the girth and a saddle pad
     const hoop = (z0: number, z1: number, y: number, w: number, h: number, r: number, k: typeof LEATHER, m = 12) => { const p: V3[] = []; for (let i = 0; i <= m; i++) { const a = (i / m) * Math.PI * 2, u = (1 + Math.cos(a)) / 2; p.push([Math.sin(a) * w, y + Math.cos(a) * h, z0 + (z1 - z0) * u]); } return tube(p, p.map(() => r), k, lo ? 3 : 5); };
+    if (saddled) {
+      const cloth = hx("#8f2f2b"), hem = hx("#d9a640"), over = (z0: number, z1: number, g: number, low: number, k: RGB | ((r: number, s: number) => RGB)) => { // cloth lying over the back, from one side to the other
+        const O: V3[][] = [], I: V3[][] = []; for (let i = 0; i <= 10; i++) { const a = ((i / 10) * 2 - 1) * low, col = (e: number) => [z0, z0 + 0.03, z1 - 0.03, z1].map((z): V3 => [Math.sin(a) * (0.325 + e), 1.04 + Math.cos(a) * (0.225 + e), z]); O.push(col(g)); I.push(col(g - 0.02)); }
+        return sheet(O, I, k);
+      };
+      body.add(over(-0.42, 0.3, 0.03, 1.75, (r) => (r === 1 ? cloth : hem)), over(-0.26, 0.2, 0.06, 1.35, LEATHER));
+      // the seat, dipped between a high pommel and a cantle that holds you at the back
+      body.add(loft([[-0.3, 0.12, 0.15], [-0.25, 0.17, 0.2], [-0.17, 0.17, 0.13], [-0.02, 0.13, 0.105], [0.1, 0.12, 0.13], [0.17, 0.09, 0.2], [0.21, 0.05, 0.19]].map(([z, w, up]) => Array.from({ length: 8 }, (_, i): V3 => { const a = (i / 8) * Math.PI * 2; return [Math.sin(a) * w!, 1.24 + (Math.cos(a) > 0 ? Math.cos(a) * up! : Math.cos(a) * 0.05), z!]; })), LEATHER));
+      body.add(hoop(0.06, 0.06, 0.985, 0.325, 0.345, 0.018, LEATHER, lo ? 8 : 14));
+      if (!lo) for (const s of [-1, 1]) { body.add(tube([[s * 0.34, 1.2, 0.02], [s * 0.4, 0.95, 0.04], [s * 0.4, 0.74, 0.06]], [0.012, 0.012, 0.012], LEATHER, 4)); body.add(tube([[s * 0.4, 0.74, 0.06], [s * 0.46, 0.66, 0.06], [s * 0.4, 0.635, 0.06], [s * 0.34, 0.66, 0.06], [s * 0.4, 0.74, 0.06]], [0.011, 0.011, 0.014, 0.011, 0.011], BRASS, 5)); }
+      // a breast strap
+      if (!lo) body.add(tube([[-0.3, 1.1, 0.24], [-0.24, 1.08, 0.56], [0, 1.02, 0.7], [0.24, 1.08, 0.56], [0.3, 1.1, 0.24]], [0.014, 0.014, 0.014, 0.014, 0.014], LEATHER, 4));
+      return;
+    }
     body.add(hoop(0.72, 0.42, 1.14, 0.25, 0.36, lo ? 0.06 : 0.055, LEATHER, lo ? 8 : 14));
     if (!lo) for (const s of [-1, 1]) body.add(ball([s * 0.075, 1.52, 0.42], 0.024, 0.055, 0.024, BRASS, 6, 3));
     body.add(hoop(0.12, 0.12, 0.985, 0.325, 0.345, 0.018, LEATHER, lo ? 8 : 14));
     if (!lo) body.add(ball([0, 1.245, 0.1], 0.17, 0.035, 0.13, LEATHER, 8, 3));
-  },
-};
+}
 /** the mane is hung on the neck, and the long hair over the hooves on the shins: parts the plain builder does not make */
-export function cartHorse() {
-  addBeast("horse", HORSE.build, COATS.length, (i, lo) => {
-    const c = COATS[i]!, P = build({ ...HORSE, tail: { ...HORSE.tail, tip: c.mane } }, c, lo);
+export function cartHorse() { horse("horse", HORSE); }
+/** the riding horse, saddled (game/mount.ts): the same cob, a little lighter on its feet */
+export function saddleHorse() { horse("mount", { ...HORSE, build: { ...HORSE.build, stride: 0.75, reach: 0.34, lift: 0.18 }, more: (head, body, coat, lo) => dressed(head, body, coat, lo, true) }); }
+function horse(kind: string, look: Look) {
+  addBeast(kind, look.build, COATS.length, (i, lo) => {
+    const c = COATS[i]!, P = build({ ...look, tail: { ...look.tail, tip: c.mane } }, c, lo);
     const join = (a: Float32Array, b: Float32Array) => { const o = new Float32Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
     const mane = tube([[0, 0.2, -0.04], [0.02, 0.215, 0.14], [0.02, 0.18, 0.34], [0.01, 0.135, 0.54], [0, 0.1, 0.6]], [0.03, 0.062, 0.062, 0.05, 0.01], c.mane, lo ? 4 : 6);
     P.neck = join(P.neck, soft(mane));

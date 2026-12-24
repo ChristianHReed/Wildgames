@@ -30,8 +30,9 @@
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
-import { COZY, NECK, SHOULDER } from "./style";
+import { chunky, COZY, NECK, SHOULDER } from "./style";
 import { seated } from "./clothes";
+import { armorParts, shieldMesh } from "./armory";
 import { softAlpha, softNormals, writeSoft } from "./soft";
 import { ANKLE, BALL, Feet, HEEL, type Foot } from "./feet";
 import { shownEmote, type Emote, type EmoteId } from "./emotes";
@@ -45,7 +46,7 @@ type M3 = number[];
 /** where the character's own space goes in the world: rotation (column-major 3x3) and origin */
 export type Affine = { m: M3; t: V3 };
 
-export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "sit" | "sleep" | "dance" | "map";
+export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "saddle" | "sit" | "sleep" | "dance" | "map";
 export type AvatarState = {
   act: AvatarAct;
   /** placement: the walker's feet and heading (yaw, the walker's convention), or a whole frame (in a boat) */
@@ -64,6 +65,9 @@ export type AvatarState = {
   /** rowing: the oarlocks (character space, the right one; the left is its mirror), the stroke (0..1 a cycle) and
    * whether the blades bite (pulling) */
   oars?: { lock: V3; phase: number; pull: number };
+  /** on horseback: the seat's height is `seatY`, `gait` how fast it goes (0 standing .. 1 a walk .. 2 a trot .. 3 a gallop) and
+   * `beat` the horse's stride (0..1 a cycle): you rise and fall with it, and turn in the saddle to where you look when you aim or strike */
+  saddle?: { gait: number; beat: number };
   /** sitting: driving horses, the reins in both hands */
   reins?: boolean;
   /** sailing: the tiller's end (character space) */
@@ -79,7 +83,7 @@ export type AvatarState = {
   bike?: { crank: number; steer: number };
   /** the tool in hand: its kind, how far into a swing (0 = at rest), the bow's draw, the block's colour, and
    * whether it is shown at rest (axe, scythe, sword and bow are carried; the pick and a block only while used) */
-  tool?: { kind: ToolKind; t: number; draw: number; nocked: boolean; rgb: RGB; carry: boolean };
+  tool?: { kind: ToolKind; t: number; draw: number; nocked: boolean; rgb: RGB; carry: boolean; /** which weapon of its kind (game/arms.ts) */ model?: string };
   /** what the weather has them wearing over the striped shirt (game/weather.ts) */
   outfit?: Outfit;
   /** reading a chart: held up in both hands (sitting or standing), or leaning on a chart table with both hands on it;
@@ -132,7 +136,7 @@ const PARTS: { n: Part; p: number; at: V3 }[] = [
   { n: "shinL", p: 9, at: [0, -0.42, 0] },
 ];
 /** acts done sitting down: a skirt lies over the lap */
-const SEATED = new Set<AvatarAct>(["row", "helm", "fish", "ride", "sit"]);
+const SEATED = new Set<AvatarAct>(["row", "helm", "fish", "ride", "saddle", "sit"]);
 /** actions that keep the hands busy (no tool shown) */
 const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit", "sleep", "dance", "map"]);
 const IX = Object.fromEntries(PARTS.map((p, i) => [p.n, i])) as Record<Part, number>;
@@ -244,6 +248,8 @@ export class Character {
   private ats: V3[] = PARTS.map((p) => [...p.at] as V3);
   private models: Float32Array[] = [];
   private wkey = "-";
+  /** the armor over each part (null: none there) */
+  private plates: (Float32Array | null)[] = [];
   /** (a number of its own, so a crew does not breathe and sway as one) */
   private seed = (COUNT++ * 2.4) % 6.28;
   private follow: (() => void) | null = null;
@@ -267,8 +273,12 @@ export class Character {
   /** stop following the player's look */
   dispose() { this.follow?.(); this.follow = null; }
   private dressFor(w: Weather | undefined) {
-    const k = w?.oilskin ? "o" : w?.jumper ? "j" : "";
-    if (k !== this.wkey) { this.models = buildParts(this.look, w ?? {}); this.wkey = k; }
+    const k = `${w?.oilskin ? "o" : w?.jumper ? "j" : ""}|${w?.helm ?? ""}|${w?.body ?? ""}|${w?.legs ?? ""}`;
+    if (k !== this.wkey) {
+      // (armor goes over the clothes themselves: an oilskin or a thick jumper would not fit under it)
+      this.models = buildParts(this.look, w?.body ? { helm: w.helm } : w ?? {}); this.wkey = k;
+      const a = armorParts(this.look, w?.body, w?.legs, w?.helm === "mail-coif"); this.plates = PARTS.map((p) => (a[p.n] ? chunky(a[p.n]!.slice(), 1, p.n === "chest" ? 1.02 : 1) : null));
+    }
     return this.models;
   }
 
@@ -310,7 +320,7 @@ export class Character {
   }
   /** a tool's use, a blow taken or a fall over the pose: its moment, and the hips and feet where it has the legs */
   private playMove(s: AvatarState, p: Pose, dt: number) {
-    const was = this.act, tl = s.tool, afoot = s.act === "stand" || s.act === "walk", use = tl && tl.t > 0 && !shownEmote(s) && !s.carry && afoot ? useOf(tl.kind) : undefined;
+    const was = this.act, tl = s.tool, afoot = s.act === "stand" || s.act === "walk", use = tl && tl.t > 0 && !shownEmote(s) && !s.carry && afoot ? useOf(tl.kind, tl.model) : undefined;
     this.act = null;
     if (hasMoves() && s.move && afoot) {
       const { id, t } = s.move, q = t / secsOf(id);
@@ -428,6 +438,8 @@ export class Character {
   }
   /** the feet are being placed (last frame too) */
   private standing = false;
+  /** on a horse: the knees go out round it */
+  private astride = false;
 
   // ── the target pose for an action ──
   private target(s: AvatarState, dt: number): Pose {
@@ -441,7 +453,7 @@ export class Character {
       const knee = -1.45 + Math.max(0.1, Math.acos(Math.min(1, 0.995 * k))); // (long legs stretch forward, so the feet stay on the floor)
       set("thighR", 1.45, 0, 0.1); set("thighL", 1.45, 0, -0.1); set("shinR", knee); set("shinL", knee);
     };
-    this.walkQ = null; this.armed = false; this.left = null; this.spadeTilt = 0;
+    this.astride = s.act === "saddle"; this.walkQ = null; this.armed = false; this.left = null; this.spadeTilt = 0;
     const speed = s.speed ?? 0, afoot = this.standing; this.standing = false; // (`legs` says so again)
     set("head", look * 0.6);
     switch (s.act) {
@@ -620,6 +632,17 @@ export class Character {
         }
         break;
       }
+      case "saddle": { // astride: the legs round the horse, the feet in the stirrups; up and down with its stride
+        const h = s.seatY ?? 1.36, { gait, beat } = s.saddle ?? { gait: 0, beat: 0 }, go = clamp(gait, 0, 1), trot = clamp(gait - 1, 0, 1), fast = clamp(gait - 2, 0, 1), w = beat * Math.PI * 2, br = Math.sin(t * 1.4) * (1 - go);
+        p.root = [0, h + 0.09 + 0.008 * go * Math.sin(w * 2) + 0.035 * trot * (1 - fast) * Math.abs(Math.sin(w)) + fast * (0.05 + 0.03 * Math.sin(w)), 0.02 - 0.02 * fast];
+        p.rootR = [0.02 * go * Math.sin(w * 2 + 0.6) - 0.05 * trot - 0.2 * fast, 0, 0];
+        set("chest", -0.04 - 0.1 * trot - 0.12 * fast + 0.012 * br + 0.03 * trot * Math.sin(w * 2 + 1.5));
+        r[IX.head] = [look * 0.6 + 0.12 * trot + 0.26 * fast, clamp(s.lookYaw ?? 0, -1.2, 1.2) * 0.7, 0];
+        p.ik.legR = [0.4, h - 0.67, -0.06]; p.ik.legL = [-0.4, h - 0.67, -0.06];
+        set("thighR", 1.1, 0, 0.5); set("thighL", 1.1, 0, -0.5); set("shinR", -1); set("shinL", -1);
+        p.ik.armL = [-0.07, h + 0.3 + 0.01 * br, -0.4 - g]; if (!s.tool || !s.tool.carry) p.ik.armR = [0.07, h + 0.3 - 0.01 * br, -0.38 - g];
+        break;
+      }
       case "ride": {
         p.root = [0, 0.92 * k + 0.1, 0.03]; set("chest", -0.38); set("head", 0.25 + look * 0.4);
         const b = s.bike ?? { crank: 0, steer: 0 }, sc = Math.cos(-b.steer), ss = Math.sin(-b.steer);
@@ -641,7 +664,7 @@ export class Character {
     this.bowOn = false;
     const em = shownEmote(s);
     if (em) this.emotePose(p, em, s.emote!.t, look, s.act !== "walk" && s.act !== "air");
-    else if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool);
+    else if (s.tool && !BUSY.has(s.act)) this.toolArms(p, s.tool, s);
     return p;
   }
 
@@ -709,13 +732,27 @@ export class Character {
   }
 
   /** the arms (and a twist of the body) for the tool in hand, over whatever the legs do */
-  private toolArms(p: Pose, tl: NonNullable<AvatarState["tool"]>) {
+  private toolArms(p: Pose, tl: NonNullable<AvatarState["tool"]>, s: AvatarState) {
     const r = p.r, t = tl.t, set = (n: Part, x: number, y = 0, z = 0) => { r[IX[n]] = [x, y, z]; };
     const shown = tl.carry || t > 0;
     if (!shown) return;
     this.armed = tl.kind !== "can"; // (the tool is held still while the other arm swings; a can hangs)
-    const ch = r[IX.chest]!;
+    const ch = r[IX.chest]!, up = s.act === "saddle", at = tl.kind === "bow" && (tl.draw > 0 || t > 0);
+    // in the saddle you turn from the hips to where you aim or strike, right round behind you if need be
+    if (up && (at || (t > 0 && tl.kind !== "bow"))) { const to = clamp(s.lookYaw ?? 0, -2.4, 2.4); r[IX.hips]![1] += to * 0.22; ch[1] += to * 0.78; r[IX.head]![1] = 0; }
+    // a shield is held up in front of you
+    if (this.shieldOn(s) && !up) { set("armL", curve(t, 0.55, 0.8, 0.5), -0.75, -0.2); set("foreL", 1.25); }
     switch (tl.kind) {
+      case "waraxe":
+        set("armR", curve(t, 0.45, 2.7, 0.8), 0, curve(t, 0.15, 0.45, -0.15)); set("foreR", curve(t, 1.05, 1.4, 0.3));
+        ch[1] += curve(t, 0, 0.35, -0.4); ch[0] += curve(t, 0, 0.12, up ? -0.15 : -0.3); break;
+      case "spear": { // carried upright; drawn back to the hip and driven straight ahead with a step's lean
+        const arm = curve(t, 0.2, -0.75, 1.0), fore = curve(t, 1.15, 1.75, 0.25), lean = curve(t, 0, 0.06, up ? -0.12 : -0.25);
+        set("armR", arm, 0, curve(t, 0.2, 0.25, 0.02)); set("foreR", fore); ch[0] += lean; ch[1] += curve(t, 0, -0.35, 0.45);
+        this.spadeTilt = arm + fore + ch[0] + (up ? p.rootR[0] : 0) - curve(t, 1.42, 0.04, 0.0);
+        if (t > 0 && !up && !this.shieldOn(s)) this.left = 0.5;
+        break;
+      }
       case "axe": case "break": case "hoe":
         set("armR", curve(t, 0.35, 2.75, 0.75), 0, curve(t, 0.12, 0.3, 0.05)); set("foreR", curve(t, 1.15, 1.3, 0.35));
         set("armL", curve(t, 0.2, 2.4, 0.7), 0, -0.25); set("foreL", curve(t, 0.4, 1.4, 0.5));
@@ -739,12 +776,16 @@ export class Character {
       case "place": case "trowel": case "pots":
         set("armR", curve(t, 0.4, 0.3, 1.15), 0, 0.12); set("foreR", curve(t, 1.0, 1.2, 0.35)); break;
       case "bow": {
-        set("armL", 1.5, 0, -0.08); set("foreL", 0.0); ch[1] += 0.25;
-        this.bowDraw = tl.draw; this.bowOn = true;
+        this.bowDraw = tl.draw;
+        if (up && !at) { p.ik.armR = [0.05, (s.seatY ?? 1.36) + 0.3, -0.36 - this.girth]; delete p.ik.armL; set("armL", 0.45, 0, -0.35); set("foreL", 0.7); break; } // (riding along: low at your side, the reins in the other hand)
+        delete p.ik.armL; set("armL", 1.5 + (up ? clamp(s.look ?? 0, -0.6, 0.6) - (ch[0] + p.rootR[0]) : 0), 0, -0.08); set("foreL", 0.0); ch[1] += 0.25;
+        this.bowOn = true;
         break;
       }
     }
   }
+  /** the shield is on the arm: with a sword, a spear, an axe or a mace in the other hand (and slung on the back otherwise) */
+  private shieldOn(s: AvatarState) { const k = s.tool?.kind; return !!s.outfit?.shield && (k === "sword" || k === "spear" || k === "waraxe") && s.tool!.model !== "longsword" && !BUSY.has(s.act); }
   /** how the feet were last turned (they ease back to straight when they leave the ground) */
   private lastFeet: [Step, Step] | undefined;
   private bowDraw = 0; private bowOn = false;
@@ -792,7 +833,7 @@ export class Character {
     // elbows out behind and below; knees forward, over the toes
     limb("armR", "armR", "foreR", ARM, FORE, mv(ch, [0.5, -0.4, 1]), 1);
     limb("armL", "armL", "foreL", ARM, FORE, mv(ch, [-0.5, -0.4, 1]), 1);
-    const f = p.feet, down = f ? TO_ANKLE : SHIN, knee = (i: 0 | 1, x: number): V3 => { const h = mv(hp, [x, 0.2, -1]); return f ? add(h, scl(f[i].m.slice(6), -0.6)) : h; };
+    const f = p.feet, down = f ? TO_ANKLE : SHIN, knee = (i: 0 | 1, x: number): V3 => { const h = mv(hp, this.astride ? [x * 5, 0.25, -1] : [x, 0.2, -1]); return f ? add(h, scl(f[i].m.slice(6), -0.6)) : h; };
     limb("legR", "thighR", "shinR", THIGH, down, knee(0, 0.15), -1);
     limb("legL", "thighL", "shinL", THIGH, down, knee(1, -0.15), -1);
   }
@@ -830,6 +871,7 @@ export class Character {
       const m = i === IX.hips ? seated(models[i]!, lap) : models[i]!, foot = i === IX.shinR ? 0 : i === IX.shinL ? 1 : -1, w = foot < 0 ? 0 : this.hold[foot ? "legL" : "legR"];
       const st = foot < 0 ? undefined : (this.pose.feet ?? this.lastFeet)?.[foot as 0 | 1], from = n;
       emit(m, this.R[i]!, this.P[i]!, 7, false, softNormals(m));
+      if (this.plates[i]) emit(this.plates[i]!, this.R[i]!, this.P[i]!, 7, false, softNormals(this.plates[i]!));
       if (st && w > 0.02) bendFoot(m, softNormals(m), this.R[i]!, st, w, buf, from, M, add(T0, mv(M, this.P[i]!)));
     }
     if (this.pose.feet) this.lastFeet = this.pose.feet;
@@ -838,11 +880,16 @@ export class Character {
       const R = this.R[IX[fore]]!, F = basis(mv(R, TX), mv(R, TY)), c = Math.cos(tilt), sn = Math.sin(tilt);
       return [mm(F, [1, 0, 0, 0, c, sn, 0, -sn, c]), this.at(fore, GRIP)];
     };
-    const tl = s.tool;
+    const tl = s.tool, sh = s.outfit?.shield;
+    if (sh && s.act !== "sleep") {
+      const m = shieldMesh(sh);
+      if (this.shieldOn(s) && !em) { const R = this.R[IX.foreL]!; emit(m, basis(scl(mv(R, [0, 1, 0]), -1), scl(mv(R, [0, 0, 1]), -1)), this.at("foreL", [-0.085, -0.17, 0]), 7); }
+      else { const R = this.R[IX.chest]!, B = this.body; emit(m, basis(scl(mv(R, [1, 0, 0]), -1), mv(R, [0, 1, 0])), this.at("chest", [0, 0.2, B.depth + B.bulge + B.back + 0.09]), 7); }
+    }
     if (tl && !em && !BUSY.has(s.act) && (tl.carry || tl.t > 0)) {
       if (tl.kind === "bow") {
-        const { F, G, W } = this.bowFrame(), tips = bowTips();
-        emit(heldModel("bow", tl.rgb), F, G, 7, true);
+        const { F, G, W } = this.bowFrame(), tips = bowTips(tl.model);
+        emit(heldModel("bow", tl.rgb, tl.model), F, G, 7, true);
         const nock = W([0, 0, -0.03 - this.bowDraw * 0.42]), str = new Tris();
         for (const e of [W(tips[0]), W(tips[1])]) seg(str, e, nock, 0.004, C.string);
         emit(str.a, I3(), [0, 0, 0], 6);
@@ -852,7 +899,7 @@ export class Character {
         }
       } else {
         const [F, G] = this.toolFrame(tl.kind === "scythe" ? -1.3 : this.spadeTilt);
-        emit(heldModel(tl.kind, tl.rgb), F, G, 7, true);
+        emit(heldModel(tl.kind, tl.rgb, tl.model), F, G, 7, true);
       }
     }
     if (s.act === "row") for (const o of this.oarAt) if (o) {

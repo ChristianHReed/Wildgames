@@ -16,6 +16,7 @@ import { spotsAt } from "../game/storage";
 import { noticeBoard } from "../game/jobdesk";
 import { furnish, type Room } from "./rooms";
 import type { Layout } from "../game/layout";
+import type { Butt } from "../game/drill";
 import { M, hitchingRail, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
 
 type H = (x: number, z: number) => number;
@@ -81,7 +82,8 @@ export function levelTown(h: H) {
   FLATS.add(GARDEN, h(-53, -11), 0.5); FLATS.add(PLOT2, h(-53, -19), 0.5);
   FLATS.add(rect(TOWER.x, TOWER.z, 4, 4), h(TOWER.x, TOWER.z) + 1.6, 0.6);
   FLATS.add(GREEN, h(39, 16), 0.8);
-  KEEP.push(SQUARE, HOME_R, BARN_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6));
+  FLATS.add(DRILL, h(60, -30), 0.4);
+  KEEP.push(DRILL, SQUARE, HOME_R, BARN_R, COOK, GARDEN, PLOT2, rect(TOWER.x, TOWER.z, 5, 5), GREEN, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STABLES.flatMap((s) => s.stand.map((b) => rect(b.x + 2, b.z, 5.5, 2))), ...STABLES.map((s) => rect(s.x, s.z, 2.4, 1.6)), rect(JETTY.x, JETTY.z, 3, 6));
 }
 
 const cob = [hex("#aaa088"), hex("#999988"), hex("#bbaa99"), hex("#99907a")], dirt = [hex("#a58a62"), hex("#98805a"), hex("#b0946a")], soil = hex("#6b4a2f"), furrow = hex("#553a24");
@@ -119,6 +121,9 @@ export const STABLES: { id: string; x: number; z: number; yaw: number; stand: { 
   { id: "home", x: -36, z: 11.6, yaw: S, stand: [{ x: -38, z: 5.6, yaw: E }, { x: -40, z: 8.8, yaw: E }] },
   { id: "town", x: 45, z: -14, yaw: N, stand: [{ x: 41, z: -7.6, yaw: E }, { x: 41, z: -11, yaw: E }] },
 ];
+/** the practice ground east of the watchtower: three straw targets in a row, with a strip of grass before them to ride along, and two posts */
+const DRILL = rect(60, -30, 12, 7);
+export const TILTS: Butt[] = [...[52, 60, 68].map((x) => ({ x, z: -35, yaw: S, kind: "target" as const })), { x: 50, z: -27, yaw: E, kind: "post" }, { x: 53, z: -25, yaw: E, kind: "post" }];
 /** loads to fetch (game/errands.ts), at the ends of the three roads out of town */
 export const FAR = [
   { id: "woodcutters", what: "the woodcutters' camp, out on the west road", x: -398, z: 19.5, yaw: E, item: "Cut timber", to: ["carpenter", "smithy"] },

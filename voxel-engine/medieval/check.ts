@@ -29,6 +29,8 @@ import { DEAR, NAME_MOST, sellPrice } from "../game/places";
 import { CHAPTERS, stateOf, STEPS_ALL, type Holdings } from "../game/progress";
 import { DEEDS } from "../game/property";
 import { PERK, TOP } from "../game/ranks";
+import { CLASSES, GEAR, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
+import { gearMesh } from "../farm/armory";
 import { DAYS } from "../game/seasons";
 import { YARD } from "../game/yard";
 
@@ -79,6 +81,15 @@ for (const s of STEPS_ALL) {
   if (stateOf(s, all) !== "own") problems.push(`${s.name} can never be bought`);
   const d = DEEDS.find((e) => e.id === s.id); if (s.kind === "deed" && d?.price !== s.price) problems.push(`${s.name} costs ${s.price} on the list and ${d?.price} in the shop`);
 }
+// ── arms and armor ──
+if (new Set(GEAR.map((g) => g.id)).size !== GEAR.length) problems.push("two arms or pieces of armor share an id");
+for (const g of GEAR) {
+  if (!gearMesh(g.id).length) problems.push(`${g.name} has no model`);
+  if (!tell(g) || !g.blurb) problems.push(`${g.name} says nothing of itself`);
+}
+for (const c of CLASSES) if (!GEAR.some((g) => isWeapon(g) && g.cls === c)) problems.push(`no weapon of the class ${c}`);
+for (const [id, k] of Object.entries(SKILLS)) if (k.adds.length !== MASTER + 1) problems.push(`${id} has ${k.adds.length - 1} levels, not ${MASTER}`);
+
 for (const d of DECOR) if (!decorModel(d.id).length) problems.push(`${d.name} has no model`);
 
 console.log(`${TITLE}: a crate of ${CRATE_FILL} at its best, off a cart`);

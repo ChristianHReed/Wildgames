@@ -419,7 +419,8 @@ export class Hud {
   }
   private aimWas = "";
   /** the bow's mark in the middle of the view: how far it is drawn (0..1; null: none), and whether an animal is in it */
-  aim(drawn: number | null, on = false) {
+  aim(drawn: number | null, on = false, off: readonly [number, number] = [0, 0]) {
+    { const e = this.el["g-aim"]!, t = off[0] || off[1] ? `translate(${(off[0] * innerWidth / 2).toFixed(1)}px,${(-off[1] * innerHeight / 2).toFixed(1)}px)` : ""; if (e.style.transform !== t) e.style.transform = t; }
     const k = drawn === null ? "" : `${drawn.toFixed(2)}${on}`;
     if (k === this.aimWas) return;
     this.aimWas = k;
@@ -447,7 +448,7 @@ export class Hud {
     let e = document.getElementById("g-hearts");
     if (left === null) { e?.remove(); return; }
     if (!e) { e = document.createElement("div"); e.id = "g-hearts"; e.style.cssText = "font-size:19px;letter-spacing:2px;padding:4px 2px;filter:drop-shadow(0 1px 2px #0008)"; this.el["g-jobs"]!.before(e); }
-    const t = "❤️".repeat(left) + "🖤".repeat(Math.max(0, of - left)); if (e.textContent !== t) e.textContent = t;
+    const t = "❤️".repeat(Math.ceil(left)) + "🖤".repeat(Math.max(0, of - Math.ceil(left))); if (e.textContent !== t) e.textContent = t;
   }
   /** the edges of the screen flash red */
   ouch() {
