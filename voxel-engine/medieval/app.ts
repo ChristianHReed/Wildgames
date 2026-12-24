@@ -8,6 +8,7 @@ import { start } from "../farm/viewer";
 import { useMoves } from "../farm/clips";
 import moves from "../farm/clips.bin";
 import { withGame } from "../game/game";
+import { useMusic } from "../game/music";
 import { setSeaChart } from "../game/helm";
 import { savedLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
@@ -28,6 +29,7 @@ import { C } from "./castle";
 import { CarterWagon } from "./carter";
 import { Diggings } from "./diggings";
 import { Wildlife } from "./wildlife";
+import { RealmMusic } from "./music";
 
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
 const NEAR = 560;
@@ -62,7 +64,7 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
 
 async function go() {
   document.title = TITLE; void booted;
-  useMoves(moves);
+  useMoves(moves); useMusic(new RealmMusic());
   await loadRealm();
   makeLand();
   setOnlineIsles((id, at) => id === REALM && (at ? build(at) : true)); // (joining a friend online: their realm)

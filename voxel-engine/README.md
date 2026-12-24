@@ -193,7 +193,11 @@ The reusable part of Update 2 and 3 is now a standalone module, game-agnostic, i
   localStorage `cozy-island-audio-1`. `sfx("splash")` plays a one-shot by name; footsteps by ground with `step()`.
 - `game/music.ts`: the soundtrack, composed in code: a 6/8 Venetian barcarolle (nylon guitar, mandolin tremolo,
   musette accordion, soft strings). Day theme in D major, softer night theme in A minor for night, rain, fog and
-  storms. The music ducks under the fishing minigame.
+  storms. The music ducks under the fishing minigame. A page with its own soundtrack hands it over with `useMusic()`.
+- `medieval/music.ts`: The Realm's own soundtrack, lo-fi medieval and also composed in code: five original pieces in the
+  church modes (three by day, "Embers" at night, "Rain on the Thatch" in the rain and on every other night turn) for recorder,
+  harp, lute, fiddles and a soft swung drum beat, through a worn-tape filter with a little hiss and crackle. Nothing is
+  downloaded and nothing is made before the first tap; its samples are then worked out one at a time (one per 90 ms).
 - `game/ambience.ts`: shore waves by how much sea is near, lapping when afloat, wind, rain, birds, gulls, crickets.
 - Recordings are in `island/audio/` (all CC0, under 1 MB). Every file's source and licence is in
   `island/audio/CREDITS.md`; add a row there with any new file. Opened from disk (file://) the code-made sounds stand in.
