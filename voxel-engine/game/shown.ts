@@ -27,6 +27,8 @@ export type Shown = {
   reach?: number; far?: number;
   /** what you get: things for the bag, or something owned for good (PlaceCtx.gain) */
   item?: string; n?: number; owned?: string;
+  /** (something owned for good) there is only the one: it is not here once it is yours, wherever you got it */
+  single?: boolean;
   /** one is all you need: what is said if you have it in the bag already */
   one?: string;
   /** what it costs (nothing: it is free to take), and whether someone is there to sell it, else why not */
@@ -72,7 +74,9 @@ export class OnShow implements Extra {
   }
   save() { try { localStorage.setItem(this.key, JSON.stringify({ gone: this.gone, on: this.on, notes: this.notes })); } catch { /* private mode */ } }
   private marks(id: string): Marks { return { get: (k) => this.notes[`${id}/${k}`] ?? 0, set: (k, v) => { this.notes[`${id}/${k}`] = v; this.save(); } }; }
-  private there(s: Shown) { const g = this.gone[s.id]; return g === undefined || this.day >= g + (s.back ?? 1) || this.day < g; }
+  /** which of the single things are yours already */
+  private had = new Set<string>();
+  private there(s: Shown) { if (s.single && this.had.has(s.id)) return false; const g = this.gone[s.id]; return g === undefined || this.day >= g + (s.back ?? 1) || this.day < g; }
   private isOn(s: Shown) { return s.keeps ? !!this.on[s.id] : (this.until.get(s.id) ?? 0) > this.t; }
 
   update(dt: number, _t: number, c: ExtraCtx) {
@@ -104,11 +108,13 @@ export class OnShow implements Extra {
       this.gone[s.id] = this.day; this.save(); this.look = 0; this.aim = null;
       if (s.item) c.give(s.item, s.n ?? 1);
       if (s.owned) c.gain?.(s.owned);
-      c.sound("lift"); c.say(s.said ?? `${s.icon} ${cost ? "Bought" : "Took"} ${s.name}`, 1.6); c.save();
+      c.sound("lift"); if (s.said || !s.single) c.say(s.said ?? `${s.icon} ${cost ? "Bought" : "Took"} ${s.name}`, 1.6); // (what a single thing is good for, the game says itself: gotGear)
+      c.save();
     } };
   }
   /** the thing you are facing, nearest the way you look */
   acts(c: PlaceCtx): PlaceAct[] {
+    for (const s of this.list) if (s.single && s.owned) { if (c.has?.(s.owned)) this.had.add(s.id); else this.had.delete(s.id); }
     const p = c.me, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), near: { s: Shown; k: number }[] = [];
     for (const s of this.list) {
       if (s.quiet || !this.inReach(s, c)) continue;
