@@ -23,6 +23,7 @@ const WHEEL = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://
 const LEFT = `left:calc(10px + var(--sl,0px));right:auto`;
 const CSS = `
 #b-card,#b-strip,#b-dial{display:none}
+@media (max-height:500px){body.h-deck #g-say{top:47%}} /* (standing aboard under sail: under the sail's own line) */
 body.h-helm #b-card,body.h-helm #b-strip{display:flex}body.h-helm.h-canvas #b-dial{display:block}
 /* what a town needs, put away */
 body.h-helm #g-top,body.h-helm #g-jobs,body.h-helm #ch-chart,body.h-helm:not(.s-visit) #s-btns{display:none!important}

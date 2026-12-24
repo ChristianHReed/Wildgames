@@ -11,6 +11,7 @@ import type { Extra, Player } from "../farm/player";
 import type { Boat } from "./boat";
 import type { Property } from "./property";
 import type { Stores } from "./storage";
+import { setting } from "./setting";
 
 export class Decks implements Extra {
   /** the boat whose deck you stood on last frame (and where, in its own frame) */
@@ -40,7 +41,8 @@ export class Decks implements Extra {
   }
   /** before the boats move: remember where you stand on one */
   hold(p: Player) {
-    const b = this.under(p);
+    let b = this.under(p);
+    if (!b && setting.lake && this.on && !p.grounded && !p.swimming) b = this.on.b; // (in a jump you keep the way she had on)
     this.on = b ? { b, l: b.toLocal(p.x, p.y, p.z), yaw: b.yaw } : null;
   }
   /** after the boats moved: move you with the one you stand on (returns how much it turned, to turn you too) */

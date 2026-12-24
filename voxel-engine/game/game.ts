@@ -12,7 +12,7 @@
  * gathers wheat into), kept between visits in localStorage.
  */
 import { setting } from "./setting";
-import type { Scene, Game, GameHost, PadAct, GameNet, Friend, NetBox, NetPart } from "../farm/scene";
+import type { Scene, Game, GameHost, PadAct, GameNet, Friend, NetBoat, NetBox, NetPart } from "../farm/scene";
 import { SEATS } from "../farm/coop";
 import type { Player } from "../farm/player";
 import type { AvatarState } from "../farm/character";
@@ -93,7 +93,7 @@ import { sky, clockText, storminess } from "../farm/sky";
 import { Sight } from "../farm/sight";
 import { applySeason, seasonAt, seasonOf, dayOfSeason, dayFor, DAYS, SEASONS, type SeasonId } from "./seasons";
 import { Yard, YARD, yardFor, yardOf, fruits, ripe as fruitRipe, type Thing } from "./yard";
-import { Decor, decorTris, bedrollModel, slots, itemOf, DECOR, mountPrice, type DecorItem } from "./decor";
+import { Decor, decorTris, bedrollModel, cotBoards, slots, itemOf, DECOR, mountPrice, type DecorItem } from "./decor";
 import { put } from "./models";
 import type { Door } from "../farm/fittings";
 import { Build, type BuildOp } from "./build";
@@ -108,6 +108,11 @@ import { ambience } from "./ambience";
 import * as saves from "./saves";
 import { setFreshWorld } from "../farm/online";
 import { NightLife } from "./nightlife";
+
+/** in a rowing boat, whose sides close in toward the ends, the bedroll is folded in to this much of its width */
+const SLIM = 0.75;
+/** a bedroll laid out aboard: where, in the boat's own frame */
+type Cot = { b: Boat; x: number; y: number; z: number; turn: number; raised: boolean; side: readonly [number, number, number] };
 
 /** the camera while you choose where cargo goes: nearer and higher, looking down over your shoulder at the planks */
 const LOAD_CAM = { far: 2.2, up: 1.35 };
@@ -1218,6 +1223,7 @@ class CozyGame implements Game {
       if (b?.length) { m.set(a); m.set(b, a.length); }
       this.layers[L_YARD] = { mesh: m, v: yv };
     }
+    this.fishing.trail = !!setting.lake && (this.seated || !!this.underway);
     this.fishing.update(dt, t, (k, n) => { give(bag, k, n); this.h.showInventory(); });
     const fs = this.fishing.state;
     if (fs !== this.fishWas) { if (fs === "wait") this.tour.event("cast"); if (fs === "reel") this.tour.event("hooked"); this.fishWas = fs; }
@@ -1240,10 +1246,14 @@ class CozyGame implements Game {
     if (!this.seated) this.decks.hold(p);
     // (the other players at this screen stand on the decks too, and are carried the same way)
     const others = this.h.others?.() ?? [], grips = others.map((o) => { o.extra = this.decks; return this.decks.grip(o); });
+    if (this.seated || this.course?.b !== this.underway) this.course = null; // (steered again, or no one was aboard: a new heading next time)
+    this.underway = null;
     for (const o of this.boats) {
       if ((o === b && this.seated) || (o === this.ferry?.boat && this.ferry.sailing)) continue;
       if (this.netSteer(o, dt)) continue; // (a friend online is in her: she goes where they sail her)
-      if (o.crew > 0 && (o === this.ship || o === this.second) && Math.abs(o.speed) > 0.05) o.drive(dt, 0, 0, this.shore, t, this.wind, this.boats); // the hands hold her course
+      if (setting.lake) { // (sails set and someone aboard: she sails on; no one aboard: she loses her way, and waits)
+        if (this.sailsOn(o, grips)) this.holdCourse(o, dt, t); else o.drift(dt, this.shore, t, this.wind, this.boats);
+      } else if (o.crew > 0 && (o === this.ship || o === this.second) && Math.abs(o.speed) > 0.05) o.drive(dt, 0, 0, this.shore, t, this.wind, this.boats); // the hands hold her course
       else o.drift(dt, this.shore, t, this.wind, this.boats);
     }
     if (!this.seated) { const turn = this.decks.carry(p); p.yaw += turn; this.decks.sway(p, dt); } else p.heave = 0;
@@ -1336,6 +1346,10 @@ class CozyGame implements Game {
     // moving meshes: the boats under way, the line and bobber, the fires; the moored boats when one comes or goes
     const out: number[] = [], dry: number[] = [];
     let changed = false;
+    // (The Realm: standing on a deck under sail, a sail between the camera and you is left off the picture)
+    const under = setting.lake && !this.seated && !this.ride ? this.decks.boat : null;
+    if (setting.lake) document.body.classList.toggle("h-deck", !!this.underway);
+    for (const o of this.boats) o.sight = o === under && o.sails && o.set > 0.05 ? this.deckSight(o) : null;
     this.sight.look(this.h);
     for (const o of this.boats) {
       const rest = o.resting && !(this.seated && o === b);
@@ -1356,7 +1370,8 @@ class CozyGame implements Game {
     this.fishing.mesh(out, p.eye, t);
     if (this.towing) { const o = this.towing, sx = -o.LH * 0.86, w = o.half(sx, 0.4) + 0.05, y = o.form.sheer * o.g * 1.1; this.trawl.mesh(out, o.world(sx, y, w), o.world(sx, y, -w), this.scene.waterY, t); }
     this.kitchen.mesh(out, t);
-    if (this.camp) put(bedrollModel(), this.camp.x, this.camp.floor + 0.01, this.camp.z, Math.atan2(-this.camp.head[1], this.camp.head[0]), out);
+    if (this.cot) this.cotMesh(out);
+    else if (this.camp) put(bedrollModel(), this.camp.x, this.camp.floor + 0.01, this.camp.z, Math.atan2(-this.camp.head[1], this.camp.head[0]), out);
     this.property?.estate?.smoke(out, t);
     if (this.property?.owned.has("cellar")) { // (its doors go up while you look in, and shut when you have done)
       if (this.panel?.kind !== "box") this.cellarOpen = false;
@@ -1501,6 +1516,39 @@ class CozyGame implements Game {
         else if (r === "ok") { this.hud.say("⚓ Anchor's down: she'll lie head to wind", 1.8); buzz([10, 40, 10]); sfx("splash"); }
       }
     }
+  }
+  /** from head, waist and both sides of you back to where the camera is (farm/viewer.ts), in the boat's frame */
+  private deckSight(b: Boat) {
+    const p = this.who, e = p.eye, d = p.dir, rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw), far = 5.5;
+    const at = (x: number, y: number, z: number) => [...b.toLocal(x, y, z)] as [number, number, number];
+    const cam = [e[0]! - d[0]! * far, e[1]! - d[1]! * far + 0.6, e[2]! - d[2]! * far] as const;
+    return ([[0, 0], [0, -0.9], [0.8, -0.3], [-0.8, -0.3], [0, 0.5]] as const).map(([s, h]) => [at(e[0]! + rx * s, e[1]! + h, e[2]! + rz * s), at(cam[0] + rx * s * 1.5, cam[1] + h * 0.6, cam[2] + rz * s * 1.5)] as const);
+  }
+  /** the boat whose helm is lashed while you do other things aboard, and the heading she keeps */
+  private course: { b: Boat; yaw: number; look: number; told: boolean } | null = null;
+  /** ... and is she sailing on this frame? (friends online are told where she goes) */
+  private underway: Boat | null = null;
+  /** The Realm: does she sail on by herself, with sails set, no one at the helm and someone aboard? */
+  private sailsOn(o: Boat, grips: readonly ({ b: Boat } | null)[]) {
+    if (!o.sails || !o.afloat || !o.spec.owned || o.anchored || o.setGoal <= 0 || o === this.ferry?.boat) return false;
+    if (o.crew < (classOf(o.spec.id)?.crew ?? 0)) return false; // (too few hands to work her)
+    return this.decks.boat === o || grips.some((x) => x?.b === o);
+  }
+  /** her helm lashed: she keeps her heading, the sheets are tended, and the sails come down before she runs into anything */
+  private holdCourse(o: Boat, dt: number, t: number) {
+    if (this.course?.b !== o) this.course = { b: o, yaw: o.yaw, look: 0, told: false };
+    const c = this.course; this.underway = o;
+    let e = c.yaw - o.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
+    o.handsTrim = true;
+    o.drive(dt, 0, Math.max(-1, Math.min(1, -e * 2.5)), this.shore, t, this.wind, this.boats);
+    if ((c.look -= dt) > 0) return;
+    c.look = 0.25;
+    const v = Math.abs(o.speed), room = o.clearAhead(this.shore, this.boats, v * 8 + 6);
+    if (room < v * 1.4 + 1.5) {
+      o.setGoal = 0; buzz([20, 40, 20]);
+      this.hud.say(`${o.crew ? "The hands take the sails in" : "You let the sail down"}: no room ahead. Take the helm to go on`, 3);
+    } else if (room < v * 7 + 4) { if (!c.told) { c.told = true; buzz([30, 40, 30]); this.hud.say("⚠️ Shallows or shore ahead! Take the helm to steer", 2.6); } }
+    else c.told = false;
   }
   /** a bunk aboard as a bed: its middle and mattress top, where the head lies, and where to stand beside it */
   private bunkBed(b: Boat, k: { x: number; y: number; z: number; head: number }): Bed {
@@ -1930,9 +1978,12 @@ class CozyGame implements Game {
     if (seat) out.push({ id: "sit", icon: "🪑", label: seat.kind === "table" ? "Sit on the table" : "Sit down" });
     for (const a of place) if (out.length < 2 && later.has(a.id) && !spare.has(a.id)) out.push(a);
     if (inside && out.length < 2) out.push({ id: "decorate", icon: "🔨", label: "Decorate" });
-    if (out.length < 2 && this.canCamp()) out.push({ id: "camp", icon: "🏕️", label: "Lay out bedroll" });
+    // (aboard by day it is a nap: what you hold in your hands comes first)
+    const camp = this.canCamp() ? { id: "camp", icon: "🏕️", label: deck ? "Sleep on deck" : "Lay out bedroll" } : null, deckCot = deck && this.wx.hour >= SUNRISE && this.wx.hour < 19 ? camp : null;
+    if (out.length < 2 && camp && !deckCot) out.push(camp);
     for (const ta of this.toolActions()) if (out.length < 2 && !out.some((x) => x.id === ta.id)) out.push(ta);
     if (out.length < 2 && this.kit.held === "rod") { this.castTo = f.aim(p.eye, p.dir, 0.35); if (this.castTo) out.push({ id: "cast", icon: "🎣", label: "Cast" }); }
+    if (deckCot && out.length < 2) out.push(deckCot);
     if (setting.pack && !deck && out.length < 2 && this.kit.held !== "axe" && this.kit.has("axe") && p.grounded && !p.swimming && this.wildTree()) out.push({ id: "chop", icon: "🪓", label: "Chop" }); // (it takes the axe out of the pack)
     for (const a of place) if (out.length < 2 && spare.has(a.id)) out.push(a);
     if (deck && out.length < 2 && deck.depth() > 1.2) out.push({ id: "dive", icon: "🏊", label: "Dive in" });
@@ -2009,20 +2060,84 @@ class CozyGame implements Game {
     const n = this.reaped("Grapes", this.vines.pick(r, this.time)); give(this.h.inventory, "Grapes", n); this.h.showInventory();
     buzz(12); sfx("rustle"); this.hud.say(`+${n} 🍇 Grapes`, 1); this.scanT = 0; this.tellDo("grapes", r.x, r.z);
   }
-  /** after dark, on dry land away from your own bed, with a bedroll to lie on */
+  /** with a bedroll to lie on: after dark, on dry land away from your own bed; in The Realm on your boat's deck too, at any hour */
   private canCamp() {
-    const p = this.who;
-    return !this.property && (this.wx.hour >= 19 || this.wx.hour < SUNRISE) && p.grounded && !p.swimming && !this.decks.under(p) && p.footY > this.scene.waterY + 0.15 && this.deeds().has("bedroll");
+    const p = this.who, hm = this.layout.home;
+    if (setting.lake) {
+      const d = this.decks.under(p);
+      if (d) return !!d.spec.owned && p.grounded && !p.swimming && this.deeds().has("bedroll");
+    }
+    // (The Realm is one land with your house in it: "away" is out of sight of it, not on another island)
+    return (!this.property || (!!setting.lake && !!hm && Math.hypot(hm.x - p.x, hm.z - p.z) > 40)) && (this.wx.hour >= 19 || this.wx.hour < SUNRISE) && p.grounded && !p.swimming && !this.decks.under(p) && p.footY > this.scene.waterY + 0.15 && this.deeds().has("bedroll");
   }
   /** roll it out where you stand, and lie down */
   private makeCamp() {
     if (!this.canCamp()) return;
+    const deck = setting.lake ? this.decks.under(this.who) : null;
+    if (deck) {
+      const cot = this.cotSpot(deck);
+      if (!cot) { this.hud.say("No room to lie down here: try another spot on deck", 2); return; }
+      this.cot = cot; this.goToSleep(() => this.cotBed(cot)); if (!this.sleeping) this.cot = null;
+      return;
+    }
     const p = this.who, hx = -Math.sin(p.yaw), hz = -Math.cos(p.yaw), at = (d: number) => this.scene.heightAt(p.x + hx * d, p.z + hz * d);
     const onGround = Math.abs(at(0) - p.footY) < 0.3;
     if (onGround && Math.max(at(-1), at(0), at(1)) - Math.min(at(-1), at(0), at(1)) > 0.4) { this.hud.say("Too steep to sleep here: find flatter ground", 1.8); return; }
     const y = onGround ? Math.max(p.footY, at(-0.8), at(0.8)) : p.footY;
     this.camp = { x: p.x, z: p.z, y: y + 0.12, floor: y, head: [hx, hz], side: { x: p.x, z: p.z } };
     this.goToSleep(() => this.camp!); if (!this.sleeping) this.camp = null;
+  }
+  /** the bedroll laid out aboard: where, in the boat's own frame (`turn`: which way the head lies; `raised`: on boards across
+   * the benches, where the floor is too short to lie on), and where you stood */
+  private cot: Cot | null = null;
+  /** the nearest clear two metres of deck to where you stand, or of benches in a small boat */
+  private cotSpot(b: Boat): Cot | null {
+    // (the feet lag a little behind a deck that rises and falls: the planks under them are what counts)
+    const p = this.who; let stood = p.footY - b.y;
+    for (const d of [0.02, -0.06, -0.14, -0.22]) { const h = b.topAt(p.x, p.footY + d, p.z); if (h !== null && Math.abs(h - p.footY) < 0.25) { stood = h - b.y; break; } }
+    // (up on a crate or a bench: the deck under it will do)
+    for (const feet of [stood, b.deckY]) if (feet === stood || (stood > feet + 0.1 && stood < feet + 1.2)) { const c = this.cotAt(b, feet, stood); if (c) return c; }
+    return null;
+  }
+  private cotAt(b: Boat, feet: number, stood: number): Cot | null {
+    const p = this.who, [px, , pz] = b.toLocal(p.x, p.y, p.z);
+    const top = (x: number, y: number, z: number) => { const q = b.benches.find((s) => x >= s.x0 && x <= s.x1 && y >= s.y0 && y < s.y1 && z >= s.z0 && z <= s.z1); if (q) return q.y1; const [wx, wy, wz] = b.fromLocal(x, y, z), h = b.topAt(wx, wy, wz); return h === null ? null : h - b.y; };
+    const tries: { x: number; z: number; turn: number; raised: boolean; d: number }[] = [];
+    for (let i = -10; i <= 10; i++) for (let k = -6; k <= 6; k++) for (const turn of [0, Math.PI / 2]) for (const raised of [false, true])
+      tries.push({ x: px + i * 0.15, z: pz + k * 0.15, turn, raised, d: Math.hypot(i, k) * 0.15 + (turn ? 0.3 : 0) + (raised ? 3 : 0) });
+    tries.sort((a, c) => a.d - c.d);
+    for (const q of tries) {
+      const c = Math.cos(q.turn), s = Math.sin(q.turn);
+      let y = q.raised ? -Infinity : feet, ok = true;
+      const tops: [number, number][] = [];
+      for (let u = -1; u <= 1 && ok; u += 0.25) for (const w of q.raised ? [-0.4 * SLIM, 0, 0.4 * SLIM] : [-0.4, 0, 0.4]) {
+        const x = q.x + u * 0.98 * c + w * s, z = q.z - u * 0.98 * s + w * c;
+        if (!q.raised) {
+          const h = top(x, feet - 0.06, z);
+          if (h === null || Math.abs(h - feet) > 0.05 || top(x, feet + 0.08, z) !== null || top(x, feet + 0.4, z) !== null) { ok = false; break; }
+        } else {
+          if (top(x, feet + 0.62, z) !== null || top(x, feet + 0.9, z) !== null) { ok = false; break; }
+          let h = feet; for (let v = 0.58; v > 0; v -= 0.06) { const g = top(x, feet + v, z); if (g !== null) { h = g; break; } }
+          tops.push([u, h]); y = Math.max(y, h);
+        }
+      }
+      // (boards need something to rest on toward each end)
+      if (ok && q.raised) ok = y > feet + 0.05 && [-1, 1].every((e) => tops.some(([u, h]) => u * e >= 0.2 && h > y - 0.07));
+      if (ok) return { b, x: q.x, y: q.raised ? y + 0.06 : y, z: q.z, turn: q.turn, raised: q.raised, side: [px, stood, pz] };
+    }
+    return null;
+  }
+  /** it goes where she goes, so it is asked for anew each frame */
+  private cotBed(c: Cot): Bed {
+    const b = c.b, [x, y, z] = b.world(c.x, c.y, c.z) as [number, number, number], yaw = b.yaw + c.turn, [sx, sy, sz] = b.fromLocal(...c.side);
+    return { x, z, y: y + 0.12, floor: sy, head: [Math.cos(yaw), -Math.sin(yaw)], side: { x: sx, z: sz } };
+  }
+  private cotMesh(out: number[]) {
+    const c = this.cot!, cs = Math.cos(c.turn), sn = Math.sin(c.turn), k = c.raised ? SLIM : 1;
+    for (const m of c.raised ? [bedrollModel(), cotBoards()] : [bedrollModel()]) for (let i = 0; i < m.length; i += 6) {
+      const [x, y, z] = c.b.world(c.x + m[i]! * cs + m[i + 2]! * k * sn, c.y + 0.01 + m[i + 1]!, c.z - m[i]! * sn + m[i + 2]! * k * cs) as [number, number, number];
+      out.push(x, y, z, m[i + 3]!, m[i + 4]!, m[i + 5]!, 41);
+    }
   }
   private carryingAnimal() { return !!this.armful; }
 
@@ -2164,7 +2279,7 @@ class CozyGame implements Game {
         for (let k = 0; k < 24 && p.stuck(); k++) p.y += 0.05;
         if (!p.stuck()) break;
       }
-      buzz(12); this.hud.say(b.crew > 0 ? "The hands hold her course · walk the deck" : "Walk about the boat · jump over the side to swim", 2.2);
+      buzz(12); this.hud.say(setting.lake && b.sails && b.setGoal > 0 && !b.anchored && b.crew >= (classOf(b.spec.id)?.crew ?? 0) ? `${b.crew ? "The hands hold her course" : "Helm lashed: she sails on"} · fish, cook or sleep aboard` : b.crew > 0 && !setting.lake ? "The hands hold her course · walk the deck" : "Walk about the boat · jump over the side to swim", 2.2);
     } else if (id === "helm") {
       const b = this.decks.under(p); if (!b) return;
       this.boat = b; this.seated = true; p.yaw = b.faceBow; p.pitch = -0.05; this.open(null); buzz(12);
@@ -3269,7 +3384,7 @@ class CozyGame implements Game {
       this.hunger = Math.max(8, this.hunger - (z.nap ? 3 : 10));
       const day = this.wx.day * 24;
       this.restedUntil = z.nap ? day + this.wx.hour + 4 : day + 20;
-      this.hud.faint(z.nap ? "<b>💤 A nap</b>Two hours' rest. You feel better for it." : `<b>💤 Goodnight…</b>${this.decks.under(this.who) ? "You sleep soundly in your bunk, rocked by the sea." : this.camp ? "You sleep soundly under the stars." : this.bedPaid ? "You sleep soundly in a bed at the inn." : "You sleep soundly in your own bed."}<br><br>☀️ ${this.wakeText()}`);
+      this.hud.faint(z.nap ? "<b>💤 A nap</b>Two hours' rest. You feel better for it." : `<b>💤 Goodnight…</b>${this.cot ? (this.underway ? "You sleep soundly on deck while she sails on." : "You sleep soundly on deck, rocked by the water.") : this.decks.under(this.who) ? "You sleep soundly in your bunk, rocked by the sea." : this.camp ? "You sleep soundly under the stars." : this.bedPaid ? "You sleep soundly in a bed at the inn." : "You sleep soundly in your own bed."}<br><br>☀️ ${this.wakeText()}`);
       this.save();
     }
     if (z.t > (z.nap ? 3.8 : 5.6)) {
@@ -3277,7 +3392,7 @@ class CozyGame implements Game {
       const p = this.who, b = this.bedOf?.();
       if (b) { p.x = b.side.x; p.z = b.side.z; p.y = b.floor + 0.02; p.vy = 0; for (let k = 0; k < 20 && p.stuck(); k++) p.y += 0.05; }
       this.hud.say(z.nap ? "😌 Rested: you'll get hungry slower for a few hours" : "☀️ Good morning! Well rested: you'll get hungry slower today", 3);
-      this.camp = null; this.bedPaid = false; this.festSaid = ""; this.scanT = 0;
+      this.camp = null; this.cot = null; this.bedPaid = false; this.festSaid = ""; this.scanT = 0;
     }
   }
   /** a line for the morning: the weather and what's on */
@@ -4209,7 +4324,7 @@ class CozyGame implements Game {
     if (!pr) this.saveDeeds(owned);
     this.tellDo("deed", this.who.x, this.who.z, { id: d.id });
     this.refreshGoal(); this.hud.coins(this.coins);
-    buzz([20, 40, 20]); this.tour.event("buy-land"); this.hud.say(`${d.icon} ${d.name} ${d.id === "farmhand" || d.id === "deckhand" || (setting.lake && d.id === "captain") ? "hired" : "is yours"}!${pr || d.id === "bigcan" ? "" : d.id === "bedroll" ? " Lay it out on any island after dark" : d.id.startsWith("depot-") ? (setting.lake ? " It stands by the market" : " It's the stone store by the market") : isHelper(d.id) ? ` ${HELPERS[d.id].name} starts today: see ${HANDS} Hands` : " It waits for you at home"}${news ? ` ${news}` : ""}`, news ? 5 : 2); this.refreshPanel();
+    buzz([20, 40, 20]); this.tour.event("buy-land"); this.hud.say(`${d.icon} ${d.name} ${d.id === "farmhand" || d.id === "deckhand" || (setting.lake && d.id === "captain") ? "hired" : "is yours"}!${pr || d.id === "bigcan" ? "" : d.id === "bedroll" ? (setting.lake ? " Lay it out after dark away from home, or on your boat's deck" : " Lay it out on any island after dark") : d.id.startsWith("depot-") ? (setting.lake ? " It stands by the market" : " It's the stone store by the market") : isHelper(d.id) ? ` ${HELPERS[d.id].name} starts today: see ${HANDS} Hands` : " It waits for you at home"}${news ? ` ${news}` : ""}`, news ? 5 : 2); this.refreshPanel();
   }
   /** a tool from this island's market: in your kit, and in your hand */
   private buyTool(id: ToolId) {
@@ -4414,7 +4529,7 @@ class CozyGame implements Game {
     rows.push({ icon: "🎣", name: pace(this.seaNow), sub: `Running now: ${this.runText()}`, btn: "📖 Book", ok: true, go: () => this.open({ kind: "book" }) });
     if (this.layout.hunting) rows.push({ ...this.layout.hunting(), btn: "", ok: false, go: () => {} });
     for (const n of this.needs) rows.push({ icon: NEED_TEXT[n].icon, name: `${NEED_TEXT[n].name}: hungry faster`, sub: `${NEED_TEXT[n].fix}, or get under a roof`, btn: "", ok: false, go: () => {} });
-    if (this.tired) rows.push({ icon: "🥱", name: "Tired: hungry faster", sub: this.deeds().has("bedroll") ? "It's past midnight. Sleep in your bed, or lay out your bedroll on another island" : "It's past midnight. Sleep in your bed at home. Markets sell a bedroll for nights away", btn: "", ok: false, go: () => {} });
+    if (this.tired) rows.push({ icon: "🥱", name: "Tired: hungry faster", sub: this.deeds().has("bedroll") ? (setting.lake ? "It's past midnight. Sleep in your bed, or lay out your bedroll away from home or on your boat" : "It's past midnight. Sleep in your bed, or lay out your bedroll on another island") : "It's past midnight. Sleep in your bed at home. Markets sell a bedroll for nights away", btn: "", ok: false, go: () => {} });
     else if (this.wx.day * 24 + this.wx.hour < this.restedUntil) rows.push({ icon: "😌", name: "Well rested", sub: `You had a good rest: hunger drains slower till ${hourText(this.restedUntil % 24)}`, btn: "", ok: false, go: () => {} });
     const nf = nextFest(this.wx.day, this.wx.hour);
     if (nf) rows.push({ icon: nf.f.icon, name: `${nf.f.name} · ${whenText(nf.in)}`, sub: `${nf.f.tell}. At ${nf.f.where}${nf.f.contest ? `; the ${nf.f.contest.name} ${hourText(nf.f.contest.from)}–${hourText(nf.f.contest.to)}` : ""}, dancing from ${hourText(nf.f.dance[0])}`, btn: "", ok: false, go: () => {} });
@@ -4603,7 +4718,7 @@ class CozyGame implements Game {
       if (Math.abs(time - this.time) > 2) this.time = time;
     },
     isle: () => this.layout.isle ?? "home",
-    myBoat: () => this.ride && this.ferry ? { id: "ferry", x: this.ferry.boat.x, z: this.ferry.boat.z, yaw: this.ferry.boat.yaw, speed: this.ferry.boat.speed, set: this.ferry.boat.set } : this.seated ? { id: this.boat.spec.id ?? "", x: this.boat.x, z: this.boat.z, yaw: this.boat.yaw, speed: this.boat.speed, set: this.boat.set } : null,
+    myBoat: () => this.ride && this.ferry ? { id: "ferry", x: this.ferry.boat.x, z: this.ferry.boat.z, yaw: this.ferry.boat.yaw, speed: this.ferry.boat.speed, set: this.ferry.boat.set } : this.seated || this.underway ? this.boatNow(this.seated ? this.boat : this.underway!) : null,
     boats: (list) => {
       this.netBoats = list;
       for (const n of list) { // (a ship sailed here by a friend, not moored here in this copy of the world: she comes too)
@@ -4671,7 +4786,7 @@ class CozyGame implements Game {
     save: () => this.save(),
     stopSaving: () => { this.wiped = true; },
   };
-  private netBoats: { id: string; x: number; z: number; yaw: number; speed: number; set: number }[] = [];
+  private netBoats: NetBoat[] = [];
   /** this device's seat online (cooking it starts is its own); boxes in friends' arms, and where those friends stand */
   private netSeat = 0;
   /** doing a friend's tap over again */
@@ -4732,6 +4847,7 @@ class CozyGame implements Game {
     const w = this.who; this.net.told?.(this.kit.held, eye, dir, this.kit.seed, this.kit.yard || null, { x: w.x, y: w.y, z: w.z, yaw: w.yaw });
     return true;
   }
+  private boatNow(b: Boat): NetBoat { return { id: b.spec.id ?? "", x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, set: b.set, ...(setting.lake && b.anchored ? { a: 1 as const } : {}) }; }
   /** a boat a friend online sits in follows them (the one you sit in yourself stays yours) */
   private netSteer(o: Boat, dt: number) {
     if (!this.netBoats.length || !o.spec.id) return false;
@@ -4742,6 +4858,11 @@ class CozyGame implements Game {
     let dy = n.yaw - o.yaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
     o.x = far ? n.x : o.x + (n.x - o.x) * k; o.z = far ? n.z : o.z + (n.z - o.z) * k; o.yaw += far ? dy : dy * k;
     o.y = this.scene.waterY; o.afloat = true; o.speed = n.speed; o.set = n.set; o.stirred = true;
+    // (as they left her, for whoever takes her on: sails, and the anchor)
+    if (setting.lake) {
+      o.setGoal = n.set > 0.78 ? 1 : n.set > 0.2 ? 0.55 : 0; if (this.course?.b === o) this.course = null;
+      if (n.a && !o.anchored) { o.anchored = true; o.anchorAt = [o.x, o.z]; o.anchorT = 0; } else if (!n.a && o.anchored) { o.anchored = false; o.weighing = false; o.anchorAt = null; }
+    }
     return true;
   }
   /** visiting online: land, boats and upgrades are bought by the host */
