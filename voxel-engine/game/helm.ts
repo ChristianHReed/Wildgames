@@ -108,7 +108,7 @@ export type HelmView = {
   tack: number;
   /** she is yours and you have her helm, or fish from her seat (null: you only stand aboard): what her card says. `point`:
    *  how near the wind she lies (radians); `square`: her sail hangs from a yard; `fed`: how full you are (0..1) */
-  ship: { name: string; icon: string; load: number; holds: number; crew: number; point: number; square: boolean; fed: number } | null;
+  ship: { name: string; icon: string; load: number; holds: number; crew: number; point: number; square: boolean; fed: number; /** ... and how much water you have in you */ wet: number } | null;
 };
 
 export type HelmAct = "sail-up" | "sail-down" | "anchor" | "map" | "map-closed";
@@ -126,6 +126,8 @@ export class Helm {
   private seaNow: [number, number] = [0, 0]; private headNow = 0; private windNow = 0;
   /** the screen at the helm (The Realm) */
   private bridge: Bridge | null = null;
+  /** the ship's card at the top was tapped (bridge.ts) */
+  onCard: () => void = () => {};
   private trackT = 0;
   private drawn = false;
   private pend: number | null = null;
@@ -153,7 +155,7 @@ export class Helm {
       else if (m === "clear") { course = null; saveCourse(); this.draw(); }
     });
     this.root = { compass, rig, map };
-    if (setting.lake) this.bridge = new Bridge(rig);
+    if (setting.lake) this.bridge = new Bridge(rig, () => this.onCard());
     for (const k of ["card", "wind", "crs", "hd", "kn", "st", "trim"]) this.els[k] = compass.querySelector(`.${k}`) as HTMLElement;
     this.canvas = map.querySelector("canvas");
     this.bindCanvas();
