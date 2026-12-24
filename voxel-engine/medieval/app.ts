@@ -18,7 +18,7 @@ import type { Scene } from "../farm/scene";
 import { Fair } from "../island/chain/fair";
 import { MILLFORD, SALTMOUTH, TOWN, TOWN2, TOWN3, REALM } from "./terms";
 import { loadRealm } from "./realm";
-import { HALF, heightAt, makeLand, realmScene, rocksBy, waterAt, WILD, woodland } from "./land";
+import { HALF, MAPPED, heightAt, makeLand, realmScene, rocksBy, waterAt, WILD, woodland } from "./land";
 import { PATHS, townLayout } from "./town";
 import { townsfolk } from "./folk";
 import { lakeside } from "./lakeside";
@@ -66,7 +66,7 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   // (what people ask of you, counted as work for their town and told at the foot of its board)
   const boards = [[LAKE, town.work], [MILL, second.work], [KEEP, hill.work]] as const;
   layout.extras = () => { const wild = new Wildlife(WILD), quests = new Quests(QUESTS, heightAt, wild, (id) => boards.find(([k]) => k === id)?.[1].credit()); for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id); return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt), ...all.flatMap((t) => t.extras()), wild, new Diggings(rocksBy), new Campfires(heightAt, noFire), new CarterWagon(town.ground)]; };
-  setSeaChart({ roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }], here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
+  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }], here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));
     return [c[0] * k, c[1] * k, c[2] * k];
