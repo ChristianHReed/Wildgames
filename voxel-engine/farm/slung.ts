@@ -16,7 +16,7 @@ export type Slung = { part: "hips" | "chest"; /** where its grip is, which way i
 type Spot = "hipL" | "hipR" | "backL" | "backR" | "bow";
 
 /** the tools of game/kit.ts that hang somewhere; what is not here stays in the hand (a watering can) */
-const TOOLS: Partial<Record<string, Spot>> = { axe: "hipR", sickle: "hipR", trowel: "hipR", spade: "backL", hoe: "backL", rod: "backL", scythe: "backL", pick: "backL", break: "backL" };
+const TOOLS: Partial<Record<string, Spot>> = { axe: "hipR", sickle: "hipR", trowel: "hipR", spade: "backL", hoe: "backL", rod: "backL", scythe: "backL", pick: "backL", break: "backL", can: "hipR" };
 /** where a thing of game/arms.ts or a tool hangs, by its id (null: nowhere, it is held) */
 export function spotOf(id: string): Spot | null {
   if (id === "longsword") return "backR";
@@ -30,11 +30,17 @@ export function spotOf(id: string): Spot | null {
 export const gripOf = (id: string) => (/(-axe|mace|club)$/.test(id) || id === "axe" || id === "break" ? -0.1 : id === "arming-sword" ? -0.03 : 0);
 
 const n3 = (v: V3): V3 => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
-/** its place on this body; `layer`: how many things are under it on the back already, `thick`: what armor adds (m) */
+/** the same place on the other side of the body */
+export const across = (a: Slung): Slung => ({ part: a.part, at: [-a.at[0], a.at[1], a.at[2]], up: [-a.up[0], a.up[1], a.up[2]], edge: [-a.edge[0], a.edge[1], a.edge[2]] });
+const hip = (id: string) => { const s = spotOf(id); return s === "hipL" ? "L" : s === "hipR" ? "R" : null; };
+/** a left-hand thing (`left`) hangs on the other side from where the right hand would have it, unless the right hand's (`right`) hangs there */
+export const crossed = (left: string, right: string | undefined) => { const h = hip(left), r = right ? hip(right) : null; return !h || !r || h === r; };
+/** its place on this body, for the right hand; `layer`: how many things are under it on the back already, `thick`: what armor adds (m) */
 export function placeOf(id: string, B: Body, layer: number, thick: number): Slung | null {
   const s = spotOf(id); if (!s) return null;
   const back = B.depth + B.bulge + B.back + 0.035 + thick + layer * 0.034, side = B.hipW + 0.035 + thick;
   if (s === "hipL") return { part: "hips", at: [-side - 0.01, 0.07, -0.1], up: n3([-0.1, -0.74, 0.62]), edge: [-1, 0, 0] };
+  if (id === "can") return { part: "hips", at: [side + 0.1, -0.04, 0.03], up: [0, 1, 0], edge: [0, 0, -1] };
   if (s === "hipR") return id === "sickle" || id === "trowel" ? { part: "hips", at: [side, 0.06, 0.05], up: n3([0.08, -0.98, 0.1]), edge: [0, 0, 1] }
     : { part: "hips", at: [side + 0.025, -0.33, 0.02], up: n3([-0.03, 0.98, -0.14]), edge: [0, 0, 1] };
   if (s === "backR") return { part: "chest", at: [0.2, 0.46, back], up: n3([-0.42, -0.9, 0]), edge: [0, 0, 1] };

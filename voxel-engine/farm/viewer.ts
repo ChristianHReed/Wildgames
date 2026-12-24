@@ -1250,7 +1250,7 @@ export function start(S0: Scene) {
       setMesh(rodDraw, game?.held(avatar.rodEye, avatar.rodDir, 0) ?? new Float32Array(0));
     } else if (isP1 && walkV && !riding) {
       const held = game?.held(eye, player.dir, walkBob);
-      setMesh(toolDraw, held ?? toolMesh(game?.stowed?.() && !swing ? "hands" : tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, model: game?.weapon?.(tool)?.model, rgb: PALETTE[color]!.rgb, reach }));
+      setMesh(toolDraw, held ?? toolMesh(game?.stowed?.() && !swing ? "hands" : tool, eye, player.dir, { t: swing && swing.kind === tool ? swing.t : 0, bob: walkBob, draw: drawAmount(), nocked, left: game?.lefty?.(), model: game?.weapon?.(tool)?.model, rgb: PALETTE[color]!.rgb, reach }));
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.bindVertexArray(toolDraw.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, toolDraw.count, 1);
     }

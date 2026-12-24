@@ -223,6 +223,8 @@ export type Game = {
   weapon?(kind: string): { model: string; secs?: number } | null;
   /** the tool chosen hangs on the belt or the back, not in the hand (your own eyes see none) */
   stowed?(): boolean;
+  /** the tool in use is in the left hand (game/hands.ts) */
+  lefty?(): boolean;
   /** the way you face while a tool is in use, or in a fight (the walker's yaw), if not the way you look; null: as you please */
   facing?(): number | null;
   /** how much the picture shakes now (0..1) */

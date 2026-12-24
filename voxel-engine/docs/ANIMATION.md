@@ -39,6 +39,8 @@ chop, dig, reap, plant, water, a blow taken, a fall, two fighting stances, a par
 - **Weapons.** With `AvatarState.kit` a weapon is held one of three ways between blows: at ease, ready (danger near) and on guard
   (`Character.carryArms`; the stances are the clips `ready`, `readyS` and `parry`). Drawing and putting away is `hands`, what hangs
   on belt and back is `hang` with the places in `farm/slung.ts`, and the light behind a blade is `streak`.
+  Everything is worked out for the right hand. For a thing in the left one (`kit.left`) `changeHands` turns the body above the
+  hips round, left for right, after the pose is solved; the stride's arms run half a step on so they still cross the legs.
 - **A new move:** add it to `tools/clips.json`, bake, and name it in `USES` or `AvatarState.move`.
 
 ## Next steps

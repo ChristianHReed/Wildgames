@@ -31,7 +31,7 @@ body.g-on{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)
 /* ── the menu: page settings, the tour, builder tools, getting unstuck ── */
 #g-sheet{position:fixed;right:calc(8px + var(--sr));top:calc(58px + var(--st));width:min(250px,calc(100vw - 16px));max-height:calc(100vh - 120px - var(--st) - var(--sb));overflow:auto;border-radius:16px;padding:6px;box-sizing:border-box;display:none;flex-direction:column;gap:4px;z-index:9}
 #g-sheet.on{display:flex}
-#g-sheet>button{position:static!important;width:100%;height:44px;text-align:left;padding:0 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--g-text);font:600 15px system-ui,sans-serif;box-shadow:none;transform:none!important}
+#g-sheet>button{position:static!important;flex:none;width:100%;height:44px;text-align:left;padding:0 12px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--g-text);font:600 15px system-ui,sans-serif;box-shadow:none;transform:none!important}
 #g-sheet>button:active{background:rgba(255,255,255,.2)}
 #g-sheet>button.on{background:#2b7186}
 #g-sheet hr{border:0;border-top:1px solid var(--g-edge);margin:3px 4px;width:calc(100% - 8px)}
@@ -70,9 +70,21 @@ body.g-on:not(.g-dev) #toolbar,body.g-on:not(.g-dev) #bar{display:none!important
 #g-tool .badge.no{background:#e5533b;color:#fff}
 #g-tool .seed{width:44px;height:44px;font-size:20px;border-radius:50%;margin-top:4px}
 #g-tool .seed:empty{display:none}
-#g-tray{position:fixed;left:calc(8px + var(--sl));top:calc(128px + var(--st) + var(--tut));z-index:9;border-radius:16px;padding:6px;display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:min(320px,calc(100vw - 16px));box-sizing:border-box}
+/* two hands (The Realm): a tile for each, the one in use lit; one wide tile for what takes both */
+#g-tool .off{display:none}
+#g-tool.two .off{display:flex;border:2px solid rgba(255,255,255,.35)}
+#g-tool.two .slot:not(.lit){border-color:rgba(255,255,255,.35);background:var(--g-glass,rgba(20,34,40,.6))}
+#g-tool.two.left .off{order:1}#g-tool.two .seed{order:2}#g-tool.two:not(.left) .off{order:-1}
+#g-tool.two .off.none{font-size:22px}#g-tool.two .off.none .i{opacity:.4}
+#g-tool.both .slot{width:110px}
+#g-tool .h{display:none}#g-tool.two .h{display:block;position:absolute;left:5px;top:3px;font:800 10px/1 system-ui,sans-serif;color:#fff;opacity:.8}
+#g-tool.two .slot small,#g-tool.two .off small{overflow:hidden;text-overflow:ellipsis}
+#g-tool .off small{position:absolute;left:0;right:0;bottom:-15px;font:700 10px system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px #000;white-space:nowrap;text-align:center;opacity:.85}
+#g-tray .tabs{grid-column:1/-1;display:flex;gap:5px;position:sticky;top:-6px;z-index:1;margin:-6px -6px 0;padding:6px 6px 3px;background:rgba(22,38,44,.94);border-radius:16px 16px 0 0}
+#g-tray .tabs button{flex:1;justify-content:center;min-height:38px}
+#g-tray{position:fixed;left:calc(8px + var(--sl));top:calc(128px + var(--st) + var(--tut));z-index:9;border-radius:16px;padding:6px;display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:min(320px,calc(100vw - 16px));box-sizing:border-box;max-height:calc(100vh - 136px - var(--st) - var(--tut) - var(--sb));max-height:calc(100dvh - 136px - var(--st) - var(--tut) - var(--sb));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 #g-tray.on{display:grid}
-#g-tray button{display:flex;gap:8px;align-items:center;text-align:left;min-height:50px;padding:6px 9px;border-radius:11px;background:rgba(255,255,255,.08);color:var(--g-text);font:650 13.5px/1.2 system-ui,sans-serif;touch-action:manipulation}
+#g-tray button{display:flex;gap:8px;align-items:center;text-align:left;min-height:50px;padding:6px 9px;border-radius:11px;background:rgba(255,255,255,.08);color:var(--g-text);font:650 13.5px/1.2 system-ui,sans-serif;touch-action:pan-y}
 #g-tray button b{font-size:24px;flex:none}
 #g-tray button small{display:block;font-weight:500;font-size:11px;opacity:.75}
 #g-tray button.on{background:#2b7186;outline:2px solid #fff}
@@ -132,6 +144,12 @@ body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
   body.touchy #g-guard{bottom:calc(186px + var(--sb));right:calc(100px + var(--sr));width:60px;height:60px}
   body.touchy #g-way{bottom:calc(188px + var(--sb));right:calc(20px + var(--sr));width:64px;height:64px}
   #g-panel{max-height:calc(100vh - 70px)!important}
+  /* (the menu, two wide: there is no height for one long list) */
+  #g-sheet{width:min(440px,calc(100vw - 16px - var(--sl) - var(--sr)));max-height:calc(100vh - 66px - var(--st) - var(--sb));grid-template-columns:1fr 1fr}#g-sheet.on{display:grid}#g-sheet .name,#g-sheet hr{grid-column:1/-1}
+  /* (the tray lies beside the tool, three wide, as there is no height for it below) */
+  #g-tray{left:calc(68px + var(--sl));top:calc(56px + var(--st) + var(--tut));width:min(560px,calc(100vw - 190px - var(--sl) - var(--sr)));grid-template-columns:repeat(3,minmax(0,1fr));max-height:calc(100vh - 64px - var(--st) - var(--tut) - var(--sb));max-height:calc(100dvh - 64px - var(--st) - var(--tut) - var(--sb))}
+  #g-tray.hands{left:calc(126px + var(--sl));width:min(540px,calc(100vw - 236px - var(--sl) - var(--sr)))}
+  #g-tray button{min-height:44px;padding:5px 7px;font-size:12.5px}#g-tray button small{font-size:10.5px}#g-tray.hands button span{min-width:0}#g-tray.hands button small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
 body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride:not(.g-reins) #jump,body.g-rod #toolbar,body.g-rod #tools{display:none!important}
 
@@ -285,7 +303,7 @@ export type SlotsView = {
   chips?: { label: string; on: boolean; go: () => void }[];
   card?: { icon: string; name: string; sub: string; btns: { label: string; ok?: boolean; go: () => void }[] };
   quick?: { label: string; ok?: boolean; go: () => void }[];
-  parts: { title: string; note?: string; share?: number; over?: boolean; tiles: { icon: string; name: string; n: number; on?: boolean; dim?: boolean; go: () => void }[]; blanks?: number; empty?: string }[] };
+  parts: { title: string; note?: string; share?: number; over?: boolean; tiles: { icon: string; name: string; n: number; tag?: string; on?: boolean; dim?: boolean; go: () => void }[]; blanks?: number; empty?: string }[] };
 /** what the mixing panel shows: the dish it would make, and what can go in it */
 export type MixView = {
   icon: string; name: string; sub: string; btn: string; ok: boolean; cook: () => void; all: () => void; clear: () => void;
@@ -326,10 +344,11 @@ export class Hud {
     mk("g-jobs");
     const guide = mk("g-guide", "div", "<b></b><span></span><i></i><em></em><u></u>"); guide.classList.add("g-glass"); guide.setAttribute("role", "button"); guide.setAttribute("aria-label", "Quests");
     guide.addEventListener("pointerdown", (e) => e.stopPropagation()); guide.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onGuide(); });
-    const slot = mk("g-tool", "div", "<button class='slot g-glass' aria-label='Tool in hand'><span class='i'></span><small></small><span class='badge'></span></button><button class='seed g-glass' aria-label='Seed to plant'></button>");
+    const slot = mk("g-tool", "div", "<button class='slot g-glass' aria-label='Tool in hand'><i class='h'></i><span class='i'></span><small></small><span class='badge'></span></button><button class='off g-glass' aria-label='Other hand'><i class='h'></i><span class='i'></span><small></small></button><button class='seed g-glass' aria-label='Seed to plant'></button>");
     const tray = mk("g-tray"); tray.classList.add("g-glass");
     for (const e of [slot, tray]) e.addEventListener("pointerdown", (ev) => ev.stopPropagation());
     slot.querySelector(".slot")!.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onTool(); });
+    slot.querySelector(".off")!.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onOff(); });
     slot.querySelector(".seed")!.addEventListener("click", (e) => { e.stopPropagation(); this.onSeed(); });
     const skyEl = mk("g-sky", "div", "<span></span><em></em>"); skyEl.classList.add("g-glass");
     skyEl.setAttribute("role", "button"); skyEl.setAttribute("aria-label", "Weather and clothes");
@@ -409,7 +428,7 @@ export class Hud {
     for (const e of [...this.el["g-sheet"]!.children]) if (e.id) park.appendChild(e);
     for (const [id, e] of Object.entries(this.el)) if (id !== "g-faint") e.remove(); // (the faint screen is the page's)
     this.el = { "g-faint": this.el["g-faint"]! };
-    this.circleDone = null; this.onBag = this.onClose = this.onCoins = this.onTool = this.onSeed = this.onSky = this.onGuide = () => {};
+    this.circleDone = null; this.onBag = this.onClose = this.onCoins = this.onTool = this.onOff = this.onSeed = this.onSky = this.onGuide = () => {};
   }
   /** a controller pressed (or let go of) action button k: the same as a thumb on it (and the bite's circle for the first) */
   pressAct(k: 0 | 1, down: boolean) {
@@ -477,7 +496,7 @@ export class Hud {
       const g = document.createElement("div"); g.className = "s-grid";
       for (const t of s.tiles) {
         const b = btn(`s-slot${t.on ? " on" : ""}${t.dim ? " dim" : ""}`, "", t.go);
-        b.innerHTML = `<b>${t.icon}</b><span>${W(t.name)}</span>${t.n > 1 ? `<em>${t.n}</em>` : ""}`; b.setAttribute("aria-label", `${W(t.name)}, ${t.n}`);
+        b.innerHTML = `<b>${t.icon}</b><span>${W(t.name)}</span>${t.n > 1 || t.tag ? `<em>${t.tag ?? t.n}</em>` : ""}`; b.setAttribute("aria-label", `${W(t.name)}, ${t.n}`);
         g.appendChild(b);
       }
       for (let i = 0; i < (s.blanks ?? 0); i++) { const e = document.createElement("div"); e.className = "s-slot none"; g.appendChild(e); }
@@ -813,7 +832,18 @@ export class Hud {
   }
   /** the tools slot was tapped (open the tray), or the seed chip beside it (the next seed) */
   onTool: () => void = () => {};
+  /** the other hand's tile */
+  onOff: () => void = () => {};
   onSeed: () => void = () => {};
+  private handsWas = "";
+  /** two hands: which one the tool's own tile is, whether that is in use, whether it takes both, and what is in the other */
+  hands(v: { side: "left" | "right"; lit: boolean; both: boolean; off: { icon: string; name: string } | null }) {
+    const k = JSON.stringify(v); if (k === this.handsWas) return; this.handsWas = k;
+    const e = this.el["g-tool"]!, off = e.querySelector(".off") as HTMLElement, slot = e.querySelector(".slot") as HTMLElement, put = (b: HTMLElement, c: string, t: string) => { (b.querySelector(c) as HTMLElement).textContent = t; };
+    e.classList.toggle("two", !v.both); e.classList.toggle("both", v.both); e.classList.toggle("left", v.side === "left"); slot.classList.toggle("lit", v.lit); off.classList.toggle("none", !v.off);
+    put(slot, ".h", v.side === "left" ? "L" : "R"); put(off, ".h", v.side === "left" ? "R" : "L"); put(off, ".i", v.off?.icon ?? "✋"); put(off, "small", v.off?.name ?? "");
+    off.setAttribute("aria-label", `${v.side === "left" ? "Right" : "Left"} hand: ${v.off?.name ?? "empty"}`);
+  }
   private slotWas = "";
   /** the tool in hand: its icon and name, a badge (water left in the can, seeds), and the seed chip (trowel only) */
   toolSlot(icon: string, name: string, badge = "", low = false, seed = "") {
@@ -827,10 +857,11 @@ export class Hud {
     (e.querySelector(".seed") as HTMLElement).textContent = seed;
   }
   /** the tray of tools you own (null: shut); a line at the foot says what else there is to find */
-  tray(list: { icon: string; name: string; use: string; on: boolean; go: () => void }[] | null, more = "") {
+  tray(list: { icon: string; name: string; use: string; on: boolean; go: () => void }[] | null, more = "", tabs?: { label: string; on: boolean; go: () => void }[]) {
     const t = this.el["g-tray"]!;
     if (!list) { t.classList.remove("on"); return; }
-    t.replaceChildren();
+    t.replaceChildren(); t.classList.toggle("hands", !!tabs); t.scrollTop = 0;
+    if (tabs) { const d = document.createElement("div"); d.className = "tabs"; for (const it of tabs) { const b = document.createElement("button"); b.textContent = it.label; if (it.on) b.className = "on"; b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); }); d.appendChild(b); } t.appendChild(d); }
     for (const it of list) {
       const b = document.createElement("button"); if (it.on) b.className = "on";
       b.innerHTML = `<b>${it.icon}</b><span>${it.name}<small>${W(it.use)}</small></span>`;

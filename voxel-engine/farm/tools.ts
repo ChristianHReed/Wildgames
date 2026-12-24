@@ -340,6 +340,8 @@ export type ToolState = {
   bob: number;
   /** the bow: how far it is drawn (0..1), and whether an arrow is on the string */
   draw: number; nocked: boolean;
+  /** it is in the left hand */
+  left?: boolean;
   /** which weapon of its kind it is (game/arms.ts) */
   model?: string;
   /** the colour of the block in hand, for place */
@@ -453,6 +455,9 @@ export function toolMesh(kind: ToolKind, eye: number[], dir: number[], s: ToolSt
     pose(scytheBlade(), grip, 0, turn, 0, [0, foot * Math.cos(tilt), foot * Math.sin(tilt)]);
   }
   forearm(RIGHT_ELBOW, grip);
+  if (s.left) for (let i = 0; i < out.length; i += 7) { // (the same, seen in a mirror)
+    const d = 2 * ((out[i]! - eye[0]!) * r[0]! + (out[i + 1]! - eye[1]!) * r[1]! + (out[i + 2]! - eye[2]!) * r[2]!); out[i] = out[i]! - d * r[0]!; out[i + 1] = out[i + 1]! - d * r[1]!; out[i + 2] = out[i + 2]! - d * r[2]!;
+  }
   if (s.reach > 0) { // the free hand comes up to catch what you gather
     const k = Math.sin(Math.PI * Math.min(1, s.reach)), hand: V3 = [-0.14 - (1 - k) * 0.22, -0.52 + k * 0.24, 0.4];
     pose(bareFist(), hand, 0.3, 0);

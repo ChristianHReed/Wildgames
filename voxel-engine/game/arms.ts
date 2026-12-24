@@ -119,11 +119,13 @@ export type Learnt = { id: SkillId; level: number };
 /** galloping, as far as shooting and couching go (m/s); a trot */
 export const GALLOP = 9.5, TROT = 2.6;
 
-type Save = { hold?: Partial<Record<WeaponClass, string>>; wear?: Partial<Record<Slot, string | null>>; points?: Partial<Record<SkillId, number>> };
+type Save = { hold?: Partial<Record<WeaponClass, string>>; wear?: Partial<Record<Slot, string | null>>; points?: Partial<Record<SkillId, number>>; spare?: string | null };
 export class Arms {
   /** the weapon carried of each class (null: you have none), and the armor worn */
   hold: Record<WeaponClass, Weapon | null> = { sword: null, spear: null, waraxe: null, bow: null };
   wear: Record<Slot, Armor | null> = { head: null, body: null, legs: null, shield: null };
+  /** the shield you used last, while it is in the pack */
+  private spare: string | null = null;
   points: Record<SkillId, number> = { sword: 0, spear: 0, waraxe: 0, bow: 0, saddle: 0 };
   private key = `${setting.save}island-arms-1`;
   /** `owned`: the ids you have been given or have bought (your deeds) */
@@ -137,20 +139,27 @@ export class Arms {
     for (const k of Object.keys(this.points) as SkillId[]) this.points[k] = Math.max(0, +(s.points?.[k] ?? 0) || 0);
     for (const c of CLASSES) { const g = gearOf(s.hold?.[c] ?? ""); this.hold[c] = g && isWeapon(g) && g.cls === c && this.has(g) ? g : null; }
     for (const k of SLOTS) { const g = gearOf(s.wear?.[k] ?? ""); this.wear[k] = g && !isWeapon(g) && g.slot === k && this.has(g) ? g : null; }
+    this.spare = typeof s.spare === "string" ? s.spare : null;
     this.settle();
   }
   save() {
     const ids = <K extends string>(o: Record<K, Gear | null>) => Object.fromEntries(Object.entries<Gear | null>(o).map(([k, g]) => [k, g?.id ?? null])), points = Object.fromEntries(Object.entries(this.points).map(([k, v]) => [k, Math.round(v * 10) / 10]));
-    try { localStorage.setItem(this.key, JSON.stringify({ hold: ids(this.hold), wear: ids(this.wear), points })); } catch { /* private mode */ }
+    try { localStorage.setItem(this.key, JSON.stringify({ hold: ids(this.hold), wear: ids(this.wear), points, ...(this.spare ? { spare: this.spare } : {}) })); } catch { /* private mode */ }
   }
   /** a class you own something of has a weapon to hand */
   private settle() { for (const c of CLASSES) this.hold[c] ??= GEAR.find((g): g is Weapon => isWeapon(g) && g.cls === c && this.has(g)) ?? null; }
   /** the tools in the kit these make */
   tools(): ToolId[] { this.settle(); return CLASSES.filter((c) => this.hold[c]); }
-  /** a piece is yours now: carried, or put on if it is better than what you have on */
+  /** a shield you have: the one on your arm, the one you used last, or the best */
+  get shield(): Armor | null { const l = this.list().filter((g): g is Armor => !isWeapon(g) && g.slot === "shield"); return this.wear.shield ?? l.find((g) => g.id === this.spare) ?? l.sort((a, b) => b.guard - a.guard)[0] ?? null; }
+  /** the shield on your arm (which: that one), or in the pack */
+  strap(on: boolean, which?: Armor) { const g = which ?? this.shield; if (g) this.spare = g.id; this.wear.shield = on ? g : null; this.save(); }
+  /** does what you carry of this class take both hands */
+  both(c: string) { return c === "bow" || !!this.hold[c as WeaponClass]?.both; }
+  /** a piece is yours now: carried, or put on if it is better than what you have on (a shield: game/game.ts sees if there is a hand for it) */
   gained(id: string) {
     const g = gearOf(id); if (!g) return null;
-    if (isWeapon(g)) this.hold[g.cls] = g; else if (g.guard > (this.wear[g.slot]?.guard ?? 0)) this.wear[g.slot] = g;
+    if (isWeapon(g)) this.hold[g.cls] = g; else if (g.slot !== "shield" && g.guard > (this.wear[g.slot]?.guard ?? 0)) this.wear[g.slot] = g;
     this.save(); return g;
   }
   using(g: Gear) { return isWeapon(g) ? this.hold[g.cls] === g : this.wear[g.slot] === g; }

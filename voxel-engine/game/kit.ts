@@ -23,6 +23,7 @@
  */
 import { CROPS, type Crop } from "./crops";
 import type { ToolKind } from "../farm/tools";
+import type { Hands, Side } from "./hands";
 
 export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe" | "bow" | "sword" | "spear" | "waraxe" | "pick";
 
@@ -88,7 +89,11 @@ export class Kit {
   has(id: ToolId) { return this.own.has(id); }
   /** the tools you own, in the catalogue's order */
   list() { return TOOLS.filter((t) => this.own.has(t.id)); }
-  hold(id: ToolId) { if (this.own.has(id)) this.held = id; }
+  /** where there is a backpack, what is out of it, a thing for each hand (game/hands.ts); null: whatever you own is at hand */
+  hands: Hands | null = null;
+  /** the save had no hands in it: they are filled from what was in use (game/game.ts `firstHands`) */
+  handless = true;
+  hold(id: ToolId, side?: Side) { if (!this.own.has(id)) return; if (id !== "hands") this.hands?.take(id, side, this.held); this.held = id; }
   /** the seed to plant: the chosen one if you have any, else the first you do have (null: none) */
   seedToPlant(bag: Record<string, number>) {
     if ((bag[this.seed] ?? 0) >= 1) return this.seed;
@@ -104,8 +109,9 @@ export class Kit {
   }
   /** what the spade puts down next (a bag item: game/yard.ts yardFor) */
   yard = "";
-  save() { return { own: [...this.own], held: this.held, seed: this.seed, water: this.water, big: this.big, yard: this.yard }; }
-  load(s: { own?: string[]; held?: string; seed?: string; water?: number; big?: boolean; yard?: string } | undefined) {
+  save() { return { own: [...this.own], held: this.held, seed: this.seed, water: this.water, big: this.big, yard: this.yard, ...(this.hands ? { hands: this.hands.save() } : {}) }; }
+  load(s: { own?: string[]; held?: string; seed?: string; water?: number; big?: boolean; yard?: string; hands?: { now?: unknown; before?: unknown } } | undefined) {
+    this.handless = !!this.hands && !this.hands.load(s?.hands);
     if (!s) return;
     for (const id of s.own ?? []) if (toolOf(id)) this.own.add(id as ToolId);
     if (s.held && this.own.has(s.held as ToolId)) this.held = s.held as ToolId;
