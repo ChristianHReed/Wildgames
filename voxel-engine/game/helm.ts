@@ -10,6 +10,8 @@
  *    the wind, a scale and a compass rose. Drag to scroll, pinch or wheel to zoom, tap to set a course. In a small
  *    boat it is a map held in your hands (it tilts up into view as the character takes it out); at a chart table it
  *    lies flat on the table's wood.
+ *    In The Realm it zooms in until you see the houses and trees from above, under a grid whose squares go from 500 m
+ *    down to 1 m as you zoom (`gridStep`), numbered in metres east or west and north or south of Lakeside's square.
  *  - In The Realm the helm has a screen of its own instead (game/bridge.ts): this file feeds it.
  *
  * Sea coordinates: metres, north is −z, east +x (island/chain/chart.ts). Bearings: 0 north, 90 east.
@@ -23,7 +25,16 @@ export type ChartIsle = {
   wild?: boolean;
   heightAt(x: number, z: number): number; groundColor(x: number, z: number): readonly [number, number, number];
 };
-export type SeaChart = { isles: ChartIsle[]; /** towns and castles in one land, and the roads between them: drawn over its ground */ places?: { name: string; at: readonly [number, number]; castle?: boolean }[]; roads?: readonly { pts: readonly (readonly [number, number])[]; w: number }[]; rough(sx: number, sz: number): number; here: string };
+export type SeaChart = { isles: ChartIsle[]; /** towns and castles in one land, and the roads between them: drawn over its ground */ places?: { name: string; at: readonly [number, number]; castle?: boolean }[]; roads?: readonly { pts: readonly (readonly [number, number])[]; w: number }[]; rough(sx: number, sz: number): number; here: string;
+  /** what the land looks like close to, for a map that zooms right in (sea coordinates) */
+  close?: {
+    /** the ground's colour in a patch `step` metres wide, or null on water */
+    ground(x: number, z: number, step: number): readonly [number, number, number] | null;
+    /** the buildings, as triangles: x y z r g b a corner */
+    built(): readonly number[];
+    /** the trees in a square of ground */
+    trees(x0: number, z0: number, size: number): readonly { x: number; z: number; r: number; dark: boolean }[];
+  } };
 let chart: SeaChart | null = null;
 /** the island chain tells the helm what the sea looks like (island/chain/voyage.ts) */
 export const setSeaChart = (c: SeaChart) => { chart = c; };
@@ -36,6 +47,15 @@ const saveCourse = () => { try { localStorage.setItem(COURSE, JSON.stringify(cou
 const track: [number, number][] = [];
 
 export const bearing = (dx: number, dz: number) => ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+/** the map's grid: the smallest square (m) that is still easy to see and tap at `s` pixels a metre */
+export const GRID = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000] as const;
+export const gridStep = (s: number) => GRID.find((m) => m * s >= 26) ?? 1000;
+/** the heavier, numbered lines: every so many metres */
+export const gridMain = (step: number) => step * (String(step)[0] === "5" ? 2 : 5);
+/** a place as the grid numbers it: metres east or west, north or south */
+const eastOf = (x: number) => !Math.round(x) ? "0" : `${Math.abs(Math.round(x))}${Math.round(x) < 0 ? " W" : " E"}`, northOf = (z: number) => !Math.round(z) ? "0" : `${Math.abs(Math.round(z))}${Math.round(z) > 0 ? " S" : " N"}`;
+/** the closest the map zooms (pixels a metre): in a land mapped close to, until a 1 m square is a fingertip wide */
+const closest = () => (chart?.close ? 44 : 4);
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 export const pointOf = (deg: number) => POINTS[Math.round(deg / 45) % 8]!;
 
@@ -149,8 +169,8 @@ export class Helm {
       const b = (e.target as HTMLElement).closest("button"); if (!b) { if (e.target === map) this.close(); return; }
       const m = b.dataset.m;
       if (m === "close") this.close();
-      else if (m === "in") this.zoom(1.5);
-      else if (m === "out") this.zoom(1 / 1.5);
+      else if (m === "in") this.zoom(chart?.close ? 2 : 1.5);
+      else if (m === "out") this.zoom(chart?.close ? 0.5 : 1 / 1.5);
       else if (m === "me") { this.view.cx = this.seaNow[0]; this.view.cz = this.seaNow[1]; this.draw(); }
       else if (m === "clear") { course = null; saveCourse(); this.draw(); }
     });
@@ -259,7 +279,7 @@ export class Helm {
   private zoom(k: number, px?: number, py?: number) {
     const c = this.canvas!, v = this.view, W = c.clientWidth, H = c.clientHeight;
     const ox = px ?? W / 2, oy = py ?? H / 2, wx = v.cx + (ox - W / 2) / v.s, wz = v.cz + (oy - H / 2) / v.s;
-    v.s = Math.max(0.08, Math.min(4, v.s * k));
+    v.s = Math.max(0.08, Math.min(closest(), v.s * k));
     v.cx = wx - (ox - W / 2) / v.s; v.cz = wz - (oy - H / 2) / v.s;
     this.draw();
   }
@@ -289,7 +309,7 @@ export class Helm {
   /** each island as a small painted picture of its ground, made once */
   private isleArt = new Map<string, HTMLCanvasElement>();
   /** an island's ground was reshaped: paint them again */
-  repaint() { this.isleArt.clear(); }
+  repaint() { this.isleArt.clear(); this.patches.clear(); }
   private art(i: ChartIsle) {
     let cv = this.isleArt.get(i.id);
     if (cv) return cv;
@@ -329,6 +349,100 @@ export class Helm {
     g.putImageData(img, 0, 0);
     return (this.roughArt = cv);
   }
+  // ── the land close to (`SeaChart.close`): its ground in small squares painted as they come into view, buildings, trees ──
+  private patches = new Map<string, HTMLCanvasElement>();
+  private painting = 0;
+  /** paint the ground in view, a few milliseconds a frame, over the broad picture of it */
+  private ground(g: CanvasRenderingContext2D, W: number, H: number) {
+    const near = chart?.close, v = this.view; if (!near || v.s < 0.3) return;
+    const n = 32, step = Math.max(0.5, 2 ** Math.ceil(Math.log2(1.6 / v.s))), size = n * step, want: [number, number, string][] = [];
+    const x0 = Math.floor((v.cx - W / 2 / v.s) / size), x1 = Math.floor((v.cx + W / 2 / v.s) / size), z0 = Math.floor((v.cz - H / 2 / v.s) / size), z1 = Math.floor((v.cz + H / 2 / v.s) / size);
+    const X = (x: number) => Math.round(W / 2 + (x - v.cx) * v.s), Y = (z: number) => Math.round(H / 2 + (z - v.cz) * v.s);
+    g.imageSmoothingEnabled = false;
+    for (let k = z0; k <= z1; k++) for (let j = x0; j <= x1; j++) {
+      const id = `${step}:${j}:${k}`, cv = this.patches.get(id);
+      if (!cv) { want.push([j, k, id]); continue; }
+      const x = X(j * size), y = Y(k * size), w = X((j + 1) * size) - x, h = Y((k + 1) * size) - y;
+      g.fillStyle = "#ead9b0"; g.fillRect(x, y, w, h); g.drawImage(cv, x, y, w, h);
+    }
+    g.imageSmoothingEnabled = true;
+    if (!want.length || this.painting) return;
+    const mid = (a: [number, number, string]) => Math.hypot((a[0] + 0.5) * size - v.cx, (a[1] + 0.5) * size - v.cz);
+    want.sort((a, b) => mid(a) - mid(b));
+    this.painting = requestAnimationFrame(() => {
+      this.painting = 0; if (!this.mapMode) return;
+      if (this.patches.size > 900) this.patches.clear();
+      const till = performance.now() + 9;
+      for (const [j, k, id] of want) { this.patches.set(id, this.patch(j * size, k * size, n, step)); if (performance.now() > till) break; }
+      this.draw();
+    });
+  }
+  private patch(x0: number, z0: number, n: number, step: number) {
+    const near = chart!.close!, cv = document.createElement("canvas"); cv.width = cv.height = n;
+    const g = cv.getContext("2d")!, img = g.createImageData(n, n), d = img.data;
+    for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) {
+      const o = (k * n + j) * 4, c = near.ground(x0 + (j + 0.5) * step, z0 + (k + 0.5) * step, step);
+      if (!c) { d[o] = 134; d[o + 1] = 180; d[o + 2] = 190; d[o + 3] = 150; continue; }
+      // (washed toward the paper, as the broad picture is)
+      d[o] = (c[0] * 0.6 + 0.36) * 255; d[o + 1] = (c[1] * 0.6 + 0.34) * 255; d[o + 2] = (c[2] * 0.6 + 0.28) * 255; d[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return cv;
+  }
+  private roofs: { t: readonly number[]; at: number; y: number }[] | null = null;
+  private groves = new Map<string, readonly { x: number; z: number; r: number; dark: boolean }[]>();
+  /** the trees and the buildings from above */
+  private standing(g: CanvasRenderingContext2D, W: number, H: number) {
+    const near = chart?.close, v = this.view; if (!near || v.s < 0.9) return;
+    const X = (x: number) => W / 2 + (x - v.cx) * v.s, Y = (z: number) => H / 2 + (z - v.cz) * v.s;
+    if (v.s > 2.4) {
+      const size = 32, x0 = Math.floor((v.cx - W / 2 / v.s - 3) / size), x1 = Math.floor((v.cx + W / 2 / v.s + 3) / size), z0 = Math.floor((v.cz - H / 2 / v.s - 3) / size), z1 = Math.floor((v.cz + H / 2 / v.s + 3) / size);
+      if (this.groves.size > 600) this.groves.clear();
+      for (const dark of [false, true]) {
+        g.beginPath();
+        for (let k = z0; k <= z1; k++) for (let j = x0; j <= x1; j++) {
+          const id = `${j}:${k}`; let l = this.groves.get(id); if (!l) this.groves.set(id, l = near.trees(j * size, k * size, size));
+          for (const t of l) if (t.dark === dark) { const x = X(t.x), y = Y(t.z), r = t.r * v.s; g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2); }
+        }
+        g.fillStyle = dark ? "rgba(58,92,66,.6)" : "rgba(92,132,66,.6)"; g.fill();
+        g.strokeStyle = "rgba(40,62,36,.55)"; g.lineWidth = 1; g.stroke();
+      }
+    }
+    if (!this.roofs) { // (all that show from above, the lowest first)
+      const t = near.built(); this.roofs = [];
+      for (let i = 0; i < t.length; i += 18) { const a = Math.abs((t[i + 6]! - t[i]!) * (t[i + 14]! - t[i + 2]!) - (t[i + 12]! - t[i]!) * (t[i + 8]! - t[i + 2]!)); if (a > 0.02) this.roofs.push({ t, at: i, y: t[i + 1]! + t[i + 7]! + t[i + 13]! }); }
+      this.roofs.sort((a, b) => a.y - b.y);
+    }
+    g.lineWidth = 0.7; g.lineJoin = "round";
+    for (const { t, at: i } of this.roofs) {
+      const xa = X(t[i]!), ya = Y(t[i + 2]!); if (xa < -40 * v.s || ya < -40 * v.s || xa > W + 40 * v.s || ya > H + 40 * v.s) continue;
+      const c = (k: number) => Math.round((t[i + 3 + k]! * 0.8 + 0.16) * 255);
+      g.fillStyle = g.strokeStyle = `rgb(${c(0)},${c(1)},${c(2)})`; g.beginPath(); g.moveTo(xa, ya); g.lineTo(X(t[i + 6]!), Y(t[i + 8]!)); g.lineTo(X(t[i + 12]!), Y(t[i + 14]!)); g.closePath(); g.fill(); g.stroke();
+    }
+  }
+  /** the grid over the land: thin lines each square, heavier ones with their numbers */
+  private grid(g: CanvasRenderingContext2D, W: number, H: number) {
+    const v = this.view, step = gridStep(v.s), main = gridMain(step), [px, pz] = this.seaNow;
+    const X = (x: number) => W / 2 + (x - v.cx) * v.s, Y = (z: number) => H / 2 + (z - v.cz) * v.s;
+    if (step <= 2) { g.fillStyle = "rgba(255,226,120,.55)"; g.fillRect(X(Math.floor(px / step) * step), Y(Math.floor(pz / step) * step), step * v.s, step * v.s); } // (the square you stand in)
+    const xs: number[] = [], zs: number[] = [];
+    for (let k = Math.ceil((v.cx - W / 2 / v.s) / step); k * step <= v.cx + W / 2 / v.s; k++) xs.push(k * step);
+    for (let k = Math.ceil((v.cz - H / 2 / v.s) / step); k * step <= v.cz + H / 2 / v.s; k++) zs.push(k * step);
+    for (const heavy of [false, true]) {
+      g.beginPath();
+      for (const x of xs) if ((x % main === 0) === heavy) { const a = Math.round(X(x)) + 0.5; g.moveTo(a, 0); g.lineTo(a, H); }
+      for (const z of zs) if ((z % main === 0) === heavy) { const a = Math.round(Y(z)) + 0.5; g.moveTo(0, a); g.lineTo(W, a); }
+      g.strokeStyle = heavy ? "rgba(62,40,20,.62)" : "rgba(62,40,20,.3)"; g.lineWidth = heavy ? 1.4 : 1; g.stroke();
+    }
+    return () => { // (the numbers go on last, over everything: along the top, clear of the compass rose, and down the left side)
+      g.font = "700 11px system-ui,sans-serif"; g.lineWidth = 3.5; g.lineJoin = "round"; g.strokeStyle = "rgba(243,231,198,.92)"; g.fillStyle = "#4a321d";
+      const put = (t: string, x: number, y: number) => { g.strokeText(t, x, y); g.fillText(t, x, y); };
+      // (every line's number where there is room for it)
+      const each = g.measureText(eastOf(Math.max(...xs.map(Math.abs), 0))).width + 12 < step * v.s ? step : main;
+      g.textAlign = "center"; for (const x of xs) if (x % each === 0 && X(x) > 20 && X(x) < W - 128) put(eastOf(x), X(x), 13);
+      g.textAlign = "left"; for (const z of zs) if (z % each === 0 && Y(z) > 26 && Y(z) < H - 40) put(northOf(z), 4, Y(z) + 4);
+    };
+  }
   draw() {
     const c = this.canvas; if (!c || !this.mapMode) return;
     const W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
@@ -342,9 +456,10 @@ export class Helm {
     const rg = this.rough();
     if (rg) { g.imageSmoothingEnabled = true; g.drawImage(rg, X(-Helm.R), Y(-Helm.R), 2 * Helm.R * v.s, 2 * Helm.R * v.s); }
     // a grid every 200 m, and the swell's names along its edges
+    const close = !!chart?.close; // (a land mapped close to has its own grid, over the ground)
     g.strokeStyle = "rgba(90,60,30,.18)"; g.lineWidth = 1;
-    for (let s = Math.floor((v.cx - W / 2 / v.s) / 200) * 200; s < v.cx + W / 2 / v.s; s += 200) { g.beginPath(); g.moveTo(X(s), 0); g.lineTo(X(s), H); g.stroke(); }
-    for (let s = Math.floor((v.cz - H / 2 / v.s) / 200) * 200; s < v.cz + H / 2 / v.s; s += 200) { g.beginPath(); g.moveTo(0, Y(s)); g.lineTo(W, Y(s)); g.stroke(); }
+    if (!close) for (let s = Math.floor((v.cx - W / 2 / v.s) / 200) * 200; s < v.cx + W / 2 / v.s; s += 200) { g.beginPath(); g.moveTo(X(s), 0); g.lineTo(X(s), H); g.stroke(); }
+    if (!close) for (let s = Math.floor((v.cz - H / 2 / v.s) / 200) * 200; s < v.cz + H / 2 / v.s; s += 200) { g.beginPath(); g.moveTo(0, Y(s)); g.lineTo(W, Y(s)); g.stroke(); }
     // the islands, their names
     const isles = chart?.isles ?? [];
     // the banks they stand on, in steps like a sounding chart: the deep shelf, the middle one, the pale shallows
@@ -356,6 +471,7 @@ export class Helm {
     g.imageSmoothingEnabled = false;
     for (const i of isles) { const a = this.art(i); g.drawImage(a, X(i.at[0] - i.half), Y(i.at[1] - i.half), 2 * i.half * v.s, 2 * i.half * v.s); }
     g.imageSmoothingEnabled = true;
+    this.ground(g, W, H);
     g.textAlign = "center"; g.fillStyle = "#4a321d";
     for (const i of isles) {
       if (i.wild && v.s < 0.18) continue; // (zoomed right out, only the islands with people are named)
@@ -366,7 +482,9 @@ export class Helm {
       if (!i.near) { g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#8a4a2a"; g.fillText("open water: a decked ship", X(i.at[0]), Y(i.at[1] + i.r) + 33); g.fillStyle = "#4a321d"; }
     }
     // the roads, and the towns and castles they go to
-    if (chart?.roads) { g.lineCap = "round"; g.lineJoin = "round"; for (const [grow, col] of [[1.6, "rgba(74,50,29,.75)"], [0, "#e9d7a8"]] as const) { g.strokeStyle = col; for (const l of chart.roads) { if (l.w < 1.3 && v.s < 0.5) continue; g.lineWidth = Math.max(1.6, l.w * 2 * v.s) + grow; g.beginPath(); l.pts.forEach((q, k) => (k ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1])))); g.stroke(); } } g.lineCap = "butt"; }
+    if (chart?.roads && !(close && v.s > 2.4)) { g.lineCap = "round"; g.lineJoin = "round"; for (const [grow, col] of [[1.6, "rgba(74,50,29,.75)"], [0, "#e9d7a8"]] as const) { g.strokeStyle = col; for (const l of chart.roads) { if (l.w < 1.3 && v.s < 0.5) continue; g.lineWidth = Math.max(1.6, l.w * 2 * v.s) + grow; g.beginPath(); l.pts.forEach((q, k) => (k ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1])))); g.stroke(); } } g.lineCap = "butt"; }
+    this.standing(g, W, H);
+    const numbers = close ? this.grid(g, W, H) : null;
     for (const q of chart?.places ?? []) {
       const x = X(q.at[0]), y = Y(q.at[1]); if (x < -80 || y < -40 || x > W + 80 || y > H + 40) continue;
       g.fillStyle = "#7a2f22"; g.strokeStyle = "#f3e7c6"; g.lineWidth = 1.5; g.beginPath();
@@ -387,12 +505,12 @@ export class Helm {
     if (track.length > 1) { g.setLineDash([2, 5]); g.strokeStyle = "rgba(74,50,29,.55)"; g.lineWidth = 1.5; g.beginPath(); track.forEach((p, k) => (k ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.lineTo(X(this.seaNow[0]), Y(this.seaNow[1])); g.stroke(); g.setLineDash([]); }
     // the course: a dashed line to a cross
     const [px, pz] = this.seaNow;
-    let read = `You: ${Math.round(px)} E, ${Math.round(-pz)} N · heading ${Math.round(this.headNow)}° ${pointOf(this.headNow)}`;
+    let read = `You: ${close ? `${eastOf(px)}, ${northOf(pz)}` : `${Math.round(px)} E, ${Math.round(-pz)} N`} · heading ${Math.round(this.headNow)}° ${pointOf(this.headNow)}`;
     if (course) {
       g.setLineDash([8, 6]); g.strokeStyle = "#b8432f"; g.lineWidth = 2.2; g.beginPath(); g.moveTo(X(px), Y(pz)); g.lineTo(X(course[0]), Y(course[1])); g.stroke(); g.setLineDash([]);
       const cx = X(course[0]), cy = Y(course[1]); g.lineWidth = 3; g.beginPath(); g.moveTo(cx - 7, cy - 7); g.lineTo(cx + 7, cy + 7); g.moveTo(cx + 7, cy - 7); g.lineTo(cx - 7, cy + 7); g.stroke();
       const b = bearing(course[0] - px, course[1] - pz), d = Math.hypot(course[0] - px, course[1] - pz);
-      read = `Course ${String(Math.round(b)).padStart(3, "0")}° ${pointOf(b)} · ${d >= 1000 ? (d / 1000).toFixed(1) + " km" : Math.round(d / 10) * 10 + " m"} · tap the cross to clear`;
+      read = `${close ? `Mark: ${eastOf(course[0])}, ${northOf(course[1])} · ` : "Course "}${String(Math.round(b)).padStart(3, "0")}° ${pointOf(b)} · ${d >= 1000 ? (d / 1000).toFixed(1) + " km" : close ? Math.round(d) + " m" : Math.round(d / 10) * 10 + " m"} · tap the cross to clear`;
     } else read += setting.words(" · tap the sea to set a course");
     for (const f of this.folk) {
       const x = X(f.x), y = Y(f.z); if (x < -40 || y < -20 || x > W + 40 || y > H + 20) continue;
@@ -418,10 +536,12 @@ export class Helm {
     g.strokeStyle = "#3a6a86"; g.lineWidth = 2.5; g.beginPath(); g.moveTo(0, 14); g.lineTo(0, -12); g.stroke();
     g.fillStyle = "#3a6a86"; g.beginPath(); g.moveTo(0, -16); g.lineTo(5, -8); g.lineTo(-5, -8); g.closePath(); g.fill();
     g.restore(); g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#3a6a86"; g.fillText("wind", rx, ry + rr + 62);
-    // a scale: 100 m (or 500 m zoomed out)
-    const sm = v.s > 0.6 ? 100 : v.s > 0.15 ? 500 : 1000, sw = sm * v.s;
-    g.strokeStyle = "#4a321d"; g.lineWidth = 2; g.beginPath(); g.moveTo(16, H - 18); g.lineTo(16 + sw, H - 18); g.moveTo(16, H - 23); g.lineTo(16, H - 13); g.moveTo(16 + sw, H - 23); g.lineTo(16 + sw, H - 13); g.stroke();
-    g.textAlign = "left"; g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#4a321d"; g.fillText(sm >= 1000 ? `${sm / 1000} km` : `${sm} m`, 20 + sw, H - 14);
+    numbers?.();
+    // a scale: one square of the grid; without one, 100 m (or 500 m zoomed out)
+    const sm = close ? gridStep(v.s) : v.s > 0.6 ? 100 : v.s > 0.15 ? 500 : 1000, sw = sm * v.s, sx = close ? 52 : 16; // (clear of the thumb that holds the map)
+    g.strokeStyle = "#4a321d"; g.lineWidth = 2; g.beginPath(); g.moveTo(sx, H - 18); g.lineTo(sx + sw, H - 18); g.moveTo(sx, H - 23); g.lineTo(sx, H - 13); g.moveTo(sx + sw, H - 23); g.lineTo(sx + sw, H - 13); g.stroke();
+    g.textAlign = "left"; g.font = "600 11px system-ui,sans-serif"; g.fillStyle = "#4a321d";
+    const says = `${sm >= 1000 ? `${sm / 1000} km` : `${sm} m`}${close ? " squares" : ""}`; if (close) { g.lineWidth = 3.5; g.strokeStyle = "rgba(243,231,198,.92)"; g.strokeText(says, sx + 6 + sw, H - 14); } g.fillText(says, sx + 4 + sw, H - 14);
     const rd = this.root!.map.querySelector(".rd") as HTMLElement; if (rd.textContent !== read) rd.textContent = read;
   }
 }

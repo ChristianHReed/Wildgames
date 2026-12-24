@@ -137,6 +137,17 @@ function farColor(x: number, z: number, h: number, step: number): RGB {
   return w < 0.02 ? c : mix(c, h + (noise(x * 0.008, z * 0.008, 907) - 0.5) * 50 > 24 ? canopyPine : canopy, w * (0.8 + 0.2 * noise(x * 0.05, z * 0.05, 55)));
 }
 
+/** the land close to, for the map (game/helm.ts `SeaChart.close`): the light from the north-west, as on the map's broad picture */
+export const MAPPED = {
+  ground(x: number, z: number, step: number): RGB | null {
+    const h = heightAt(x, z); if (h <= 0.05) return null;
+    const c = step > 2 ? farColor(x, z, h, step) : groundColor(x, z), d = Math.max(4, step), k = Math.max(0.6, Math.min(1.35, 1 + ((natural(x + d, z + d) - natural(x - d, z - d)) / d) * 0.224));
+    return [c[0] * k, c[1] * k, c[2] * k];
+  },
+  built: () => farThings(-HALF, -HALF, 2 * HALF, heightAt),
+  trees: (x0: number, z0: number, size: number) => [...trees(x0, z0, size)].map((t) => ({ x: t.x, z: t.z, r: (TREES[t.kind]!.low ? 0.8 : 1.9) * t.s, dark: !!TREES[t.kind]!.fir })),
+};
+
 // ── the grass ──
 /**
  * What grows on the open ground (farm/grass.ts): grass over all that is green, knee high in drifts over the meadows, with
