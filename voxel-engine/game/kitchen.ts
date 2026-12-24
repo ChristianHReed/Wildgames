@@ -8,13 +8,13 @@ import { setting } from "./setting";
 import { Tris } from "../farm/farm-scene";
 import type { Kind } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
-import { breadOven, stewPot, quern, flames, puffs, cooking, put, K } from "./models";
+import { breadOven, stewPot, quern, flames, puffs, cooking, onSpit, put, K } from "./models";
 import { olivePress, pressWheel } from "./props";
 import { RECIPES, has, take, type Recipe, type Station } from "./items";
 import { recipeOf } from "./cook";
 import type { Rect } from "./layout";
 
-export type Spot = { at: Station; x: number; y: number; z: number; yaw: number };
+export type Spot = { at: Station; x: number; y: number; z: number; yaw: number; /** a campfire (game/campfire.ts) */ camp?: true };
 /** `seat`: started by a friend playing online (farm/online.ts): what it makes goes to their bag, not this device's */
 export type Job = { r: Recipe; t: number; spot: Spot; seat?: number };
 
@@ -45,6 +45,13 @@ export class Kitchen {
   }
   /** more of them, about a town (their models stand with the rest: call it before `kinds`) */
   add(list: readonly Spot[]) { this.spots.push(...list); return this; }
+  /** the fires that burn now (`Extra.hearths`), in place of those that did: what was on one that is gone is lost */
+  private lit: readonly Spot[] = [];
+  hearths(now: readonly Spot[]) {
+    if (now.length === this.lit.length && now.every((s, i) => s === this.lit[i])) return;
+    const gone = new Set(this.lit.filter((s) => !now.includes(s)));
+    this.spots = [...this.spots.filter((s) => !this.lit.includes(s)), ...now]; this.jobs = this.jobs.filter((j) => !gone.has(j.spot)); this.lit = now;
+  }
   recipes(s: Station) { return RECIPES.filter((r) => r.at === s); }
   busy(s: Spot) { return this.jobs.some((j) => j.spot === s); }
   /** start a recipe if the bag holds what it needs and the station is free */
@@ -69,7 +76,7 @@ export class Kitchen {
   }
   /** what is cooking, by island (localStorage "cozy-island-kitchen-1:<isle>"): it carries on after a reload */
   save(isle: string) {
-    try { localStorage.setItem(`${setting.save}island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, seat: j.seat, n: j.r.n, secs: j.r.secs })))); } catch { /* private mode */ }
+    try { localStorage.setItem(`${setting.save}island-kitchen-1:${isle}`, JSON.stringify(this.jobs.map((j) => ({ out: j.r.out, at: j.spot.at, t: j.t, x: j.spot.x, z: j.spot.z, seat: j.seat, n: j.r.n, secs: j.r.secs })))); } catch { /* private mode */ }
   }
   /** (call once the bought stations are in `spots`) */
   load(isle: string) {
@@ -77,7 +84,8 @@ export class Kitchen {
       const s = JSON.parse(localStorage.getItem(`${setting.save}island-kitchen-1:${isle}`) ?? "null");
       if (!Array.isArray(s)) return;
       for (const e of s) {
-        const r0 = recipeOf(String(e.out), String(e.at)), spot = this.spots.find((x) => x.at === e.at && !this.busy(x));
+        const r0 = recipeOf(String(e.out), String(e.at)), far = (s: Spot) => (typeof e.x === "number" && typeof e.z === "number" ? Math.hypot(s.x - e.x, s.z - e.z) : 0);
+        const spot = this.spots.filter((x) => x.at === e.at && !this.busy(x)).sort((a, b) => far(a) - far(b))[0]; // (where it was put on)
         const r = r0 && { ...r0, n: +e.n > 0 ? +e.n : r0.n, secs: +e.secs > 0 ? +e.secs : r0.secs }; // (a batch in the compost heap: as many as went in)
         if (r && spot) this.jobs.push({ r, t: Math.min(r.secs, Math.max(0, +e.t || 0)), spot, ...(typeof e.seat === "number" ? { seat: e.seat } : {}) });
       }
@@ -94,7 +102,11 @@ export class Kitchen {
         }
         t.a = [];
       };
-      if (s.at === "pot") {
+      if (s.camp) {
+        flames(t, time, j ? 1.15 : 0.9, 0.34); add(0, 0.1, 0);
+        const pot = j ? onSpit(t, j.r.out, j.t / j.r.secs, time) : false; add(0, 0, 0);
+        puffs(t, time * 0.6, j ? 4 : 3, j ? K.steam : [0.66, 0.65, 0.63]); add(0, pot ? 0.74 : 0.98, 0);
+      } else if (s.at === "pot") {
         flames(t, time, j ? 1 : 0.55, 0.28); add(0, 0.05, 0);
         if (j) { puffs(t, time, 5, K.steam); add(0, 0.86, 0); }
       } else if (s.at === "oven") {

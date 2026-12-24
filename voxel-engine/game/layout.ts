@@ -140,6 +140,8 @@ export type ExtraCtx = {
   riding?(): number | null;
   /** the other players here, and this device's seat among them (0: the host, or alone) */
   friends?(): readonly Friend[]; seat?(): number;
+  /** is something cooking at this spot */
+  cooking?(s: import("./kitchen").Spot): boolean;
   /** the phone gives a knock (ms) */
   buzz?(ms: number): void;
   /** the day count and the hour (game/weather.ts) */
@@ -194,6 +196,8 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   acts?(c: PlaceCtx): PlaceAct[]; /** ... and with what a tap meets (its ray, from the camera) */ tapAt?(c: PlaceCtx, eye: readonly number[], dir: readonly number[]): PlaceAct | null; grips?(): boolean; save?(): void; quarry?: Quarry;
   /** what somebody says, with anything this adds to it; something of the hunt fell to you (by kind) */
   speak?(who: string, talk: Talk, c: PlaceCtx): Talk; felled?(kinds: readonly string[], how: { cls: WeaponClass; saddle: boolean }, c: ExtraCtx): void;
+  /** fires of its own to cook at, burning now (game/campfire.ts); and lay one where you stand (null: done; or why not) */
+  readonly hearths?: readonly import("./kitchen").Spot[]; layFire?(c: PlaceCtx): string | null;
   /** where you are bound, for the top of the screen; what it marks on the map; and its list, on a tap */
   guide?(c: PlaceCtx): Guide | null; chart?(c: ExtraCtx): { x: number; z: number; name: string; color: string }[]; log?(c: PlaceCtx): void;
   /** what of it players online share, and which place on it is yours now */

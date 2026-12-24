@@ -146,14 +146,14 @@ HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew", "Hide", ARROW
 
 // what the rocks in the hills give (diggings.ts), what the smith's forge makes of it, and antler off a stag
 for (const [k, price, icon] of [["Stone", 3, "🪨"], ["Flint", 2, "🔺"], ["Iron ore", 5, "🟠"], ["Iron", 14, "🔩"], ["Antler", 9, "🦌"]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
-ICONS.Wood ??= "🪵"; HOLDS.crate.takes.push("Wood"); // (the islands have little of it to carry)
+ICONS.Wood ??= "🪵"; tellUse("Wood", "From trees you fell with the 🪓 axe: 3 make a 🔥 campfire to cook over, and it is what bows, spears and planks are made of"); HOLDS.crate.takes.push("Wood"); // (the islands have little of it to carry)
 tellUse("Stone", "Broken out of the rocks in the hills with a pick: grinds an edge on a blade"); tellUse("Flint", "Prised out of the rocks in the hills: a pick, a spear or arrows, made by hand");
 tellUse("Iron ore", "Mined from the red rocks in the hills: 2 and some wood make a bar of iron at the smith's forge"); tellUse("Iron", "A bar from the forge: arms and armor are made of it at the smith's anvil"); tellUse("Antler", "Off a stag: for a horn bow, at the carpenter's bench");
 // what can be made of all that, and where (game/making.ts)
 TOOLS.push(PICK); TOOLS.find((t) => t.id === "axe")!.use = "Fell any tree in three blows, and pick up its wood";
 BENCH.forge.sold = BENCH.anvil.sold = "Godfrey sells his, off the smithy's wall"; BENCH.wood.sold = "Piers sells his, off the bench";
 const make = (at: Bench, out: Make["out"], needs: Make["needs"]) => MAKES.push({ id: `${at}:${Object.values(out)[0]}`, at, out, needs });
-make("hand", { tool: "pick" }, { Wood: 2, Flint: 2 }); make("hand", { gear: "oak-club" }, { Wood: 4 }); make("hand", { gear: "flint-spear" }, { Wood: 3, Flint: 2, Hide: 1 });
+make("hand", { fire: "Campfire" }, { Wood: 3 }); make("hand", { tool: "pick" }, { Wood: 2, Flint: 2 }); make("hand", { gear: "oak-club" }, { Wood: 4 }); make("hand", { gear: "flint-spear" }, { Wood: 3, Flint: 2, Hide: 1 });
 make("hand", { item: ARROW, n: 4 }, { Wood: 1, Flint: 1 }); make("hand", { gear: "leather-greaves" }, { Leather: 2 }); make("hand", { gear: "gambeson" }, { Cloth: 3, Wool: 2 });
 make("hand", { pack: "pack-large" }, { Leather: 3, Cloth: 2 }); make("hand", { pack: "pack-frame" }, { Planks: 6, Leather: 4, Cloth: 2 });
 make("forge", { item: "Iron", n: 1 }, { "Iron ore": 2, Wood: 1 });
