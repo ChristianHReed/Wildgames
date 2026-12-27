@@ -223,24 +223,29 @@ export function openCreator(o: { first: boolean } = { first: false }): Promise<L
 // ───────────────────────── drawing ─────────────────────────
 const VS = `#version 300 es
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aC;
-uniform mat4 uVP; out vec3 vW; out vec3 vC; out vec4 vN;
+uniform mat4 uVP; uniform vec3 uEye; uniform vec3 uInk; out vec3 vW; out vec3 vC; out vec4 vN;
 ${SOFT_GLSL}
-void main(){ vW = aP; vC = aC.rgb; vec3 n; vN.w = softNormal(aC.a - 40.0, n) ? 1.0 : 0.0; vN.xyz = n; gl_Position = uVP * vec4(aP, 1.0); }`;
+void main(){ vW = aP; vC = aC.rgb; vec3 n; vN.w = softNormal(aC.a - 40.0, n) ? 1.0 : 0.0; vN.xyz = n; gl_Position = uVP * vec4(aP, 1.0);
+  if (uInk.z <= 0.0) return; // (the drawn line round a painted-film person: as farm/viewer.ts draws it)
+  if (vN.w < 0.5) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  vec3 back = aP + normalize(aP - uEye) * 0.025; vec4 at = uVP * vec4(back, 1.0), to = uVP * vec4(back + n * 0.02, 1.0);
+  vec2 d = (to.xy / to.w - at.xy / at.w) * uInk.xy; d = length(d) > 1e-4 ? normalize(d) : vec2(0.0);
+  at.xy += d * clamp(0.0042 * uInk.z / at.w, 0.55, 3.0) * 2.0 / uInk.xy * at.w; gl_Position = at; }`;
 const FS = `#version 300 es
 precision highp float; in vec3 vW; in vec3 vC; in vec4 vN; out vec4 o;
-uniform vec3 uEye;
+uniform vec3 uEye; uniform vec3 uInk;
 void main(){
+  if (uInk.z > 0.0) { o = vec4(vC * vec3(0.3, 0.22, 0.2), 1.0); return; }
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   vec3 L = normalize(vec3(-0.5, 0.75, 0.65)), V = normalize(uEye - vW);
   if (dot(n, V) < 0.0) n = -n;
   if (vN.w > 0.5) n = normalize(vN.xyz);
   float d = dot(n, L), wrap = clamp((d + 0.35) / 1.35, 0.0, 1.0);
 #ifdef TOON
-  // (one crisp step from shade to light, a bright thin edge: as the game lights people, farm/viewer.ts)
-  vec3 shade = mix(vec3(0.76, 0.65, 0.75), vec3(1.07, 1.02, 0.95), smoothstep(0.0, 0.14, d));
-  float rim = smoothstep(0.62, 0.72, 1.0 - max(dot(n, V), 0.0)) * smoothstep(-0.2, 0.5, d) * 0.3;
+  // (flat paint, one soft-edged step from shade to light: as the game lights people, farm/viewer.ts)
+  vec3 shade = mix(vec3(0.8, 0.71, 0.74), vec3(1.05, 1.02, 0.96), smoothstep(-0.04, 0.14, d));
   float grey = dot(vC, vec3(0.3, 0.55, 0.15));
-  vec3 c = mix(vec3(grey), vC, 1.12) * shade + rim * mix(vC, vec3(1.0, 0.95, 0.85), 0.6);
+  vec3 c = mix(vec3(grey), vC, 0.95) * shade;
 #else
   vec3 shade = mix(vec3(0.68, 0.61, 0.74), vec3(1.07, 1.01, 0.93), smoothstep(0.0, 1.0, wrap));
   float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.25;
@@ -254,7 +259,7 @@ function painter(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true })!;
   const sh = (t: number, src: string) => { const s = gl.createShader(t)!; gl.shaderSource(s, src); gl.compileShader(s); return s; };
   const prog = gl.createProgram()!; gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, TOON ? FS.replace("#version 300 es\n", "#version 300 es\n#define TOON 1\n") : FS)); gl.linkProgram(prog);
-  const vao = gl.createVertexArray()!, vb = gl.createBuffer()!, uVP = gl.getUniformLocation(prog, "uVP"), uEye = gl.getUniformLocation(prog, "uEye");
+  const vao = gl.createVertexArray()!, vb = gl.createBuffer()!, uVP = gl.getUniformLocation(prog, "uVP"), uEye = gl.getUniformLocation(prog, "uEye"), uInk = gl.getUniformLocation(prog, "uInk");
   gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
@@ -262,7 +267,8 @@ function painter(canvas: HTMLCanvasElement) {
   const draw = (mesh: Float32Array, w: number, h: number, fov: number, eye: number[], tgt: number[]) => {
     gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix4fv(uVP, false, mul(persp(fov, w / h, 0.05, 30), look(eye, tgt))); gl.uniform3fv(uEye, eye);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, mesh.length / 7);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW); gl.uniform3f(uInk, 0, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, mesh.length / 7);
+    if (TOON) { gl.uniform3f(uInk, w, h, h / (2 * Math.tan(fov / 2))); gl.drawArrays(gl.TRIANGLES, 0, mesh.length / 7); }
   };
   return Object.assign(draw, { free: () => gl.getExtension("WEBGL_lose_context")?.loseContext() });
 }

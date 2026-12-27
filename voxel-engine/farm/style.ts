@@ -7,14 +7,14 @@
 export const COZY = typeof location === "undefined" || new URLSearchParams(location.search).get("style") !== "real";
 
 /**
- * "Toon" (a land asks for it with `useToon`, before anything is built): people drawn the way an animated adventure draws
- * them: taller and slimmer, a smaller head with a pointed chin, big bright eyes, hair in sharp locks, two-tone shading
- * with a bright edge. The Realm asks; Fair Shores keeps the chunky look.
+ * "Toon" (a land asks for it with `useToon`, before anything is built): drawn like a painted animated film of old
+ * Europe: people with natural proportions, soft round faces, plain clear eyes and soft locks of hair, flat two-tone
+ * shading with a drawn line round them, and a painted sky. The Realm asks; Fair Shores keeps the chunky look.
  */
 export let TOON = false;
 /** how much bigger than life a character's head is drawn */
 export let HEAD = COZY ? 1.38 : 1;
-export function useToon() { if (!COZY) return; TOON = true; HEAD = 1.17; }
+export function useToon() { if (!COZY) return; TOON = true; HEAD = 1.22; }
 /** where the head joins the chest, above the waist (m): the chin is just over it, and the neck shows from the collar up to it */
 export const NECK = 0.515;
 /** the shoulder joints' height above the waist (m) */

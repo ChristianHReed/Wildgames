@@ -14,8 +14,6 @@ const MADDER: RGB = hx("#a8322a"), GOLD: RGB = hx("#d9a640");
 /** the thick jumpers, whose rib hangs over the waist */
 const knit = (k: string) => k === "jumper" || k === "snowknit";
 const SIDES = 16, NAVEL = 2.6;
-/** the colours of a toon sash (hips) */
-const SASH: RGB[] = [hx("#c2453a"), hx("#2f8a8f"), hx("#d79a32"), hx("#3d5fa8"), hx("#5d8a3c")];
 
 // ───────────────────────── the torso's surface ─────────────────────────
 /** the chest's back, how deep it is behind the spine at a height above the waist */
@@ -231,7 +229,7 @@ export function upperArmModel(L: Look, w: Weather): Float32Array {
   return out.mesh();
 }
 export function forearm(L: Look, w: Weather): Low {
-  const B = bodyOf(L), a = B.arm, skin = SKINS[L.skin]!.rgb, out = new Low(), S = sleeveOf(L), h = (TOON ? 0.84 : 0.96) + 0.14 * a; // (hands a little big for the arm: they read better from afar)
+  const B = bodyOf(L), a = B.arm, skin = SKINS[L.skin]!.rgb, out = new Low(), S = sleeveOf(L), h = (TOON ? 0.9 : 0.96) + 0.14 * a; // (hands a little big for the arm: they read better from afar)
   const over = w.oilskin || w.jumper, long = over || S.len === "long";
   if (long) out.add(limb([[-0.2, 0.0375 * a], [-0.24, 0.035 * a]], skin));
   else out.add(limb([[0.045, 0.024 * a], [0.024, 0.045 * a], [0, 0.0535 * a], [-0.06, 0.054 * a], [-0.13, 0.047 * a], [-0.2, 0.0375 * a], [-0.24, 0.035 * a]], skin));
@@ -286,14 +284,6 @@ export function hipsModel(L: Look, w: Weather): Float32Array {
   else if (W.top.kind === "dungarees" && !sk) for (const s of [-1, 1]) out.add(ball([s * wide(0.035) * 1.04, 0.035, 0], 0.006, 0.011, 0.011, BRASS, 6, 3));
   else if (sk) out.add(loft([R(0.026, 1.03, 0.004), R(0.028, 1.03, 0.012), R(0.07, 1.0, 0.011), R(0.072, 0.98, 0.004)], sk.sash ?? sk.apron ?? shade(k, 0.72)));
   else belt(W.top.kind === "captain" ? hx("#2a2622") : W.top.kind === "tunic" ? GOLD : LEATHER, W.top.kind === "tunic" ? hx("#3f9aa0") : BRASS);
-  if (TOON && !coat) { // an adventurer's sash: knotted at the hip, its two ends hanging, edged in gold
-    const t = W.top.rgb, k = SASH[Math.abs(Math.round(t[0] * 7 + t[1] * 13 + t[2] * 3)) % SASH.length]!, x = wide(0.03) * 0.72, z = -deep(0.03) - 0.02;
-    out.add(ball([x, 0.035, z], 0.026, 0.022, 0.018, k, 7, 4));
-    for (const [dx, len, w] of [[-0.012, 0.25, 0.028], [0.03, 0.18, 0.022]] as const) {
-      const row = (y: number, q: number, o: number): V3[] => [[x + o - q, y, z - 0.004], [x + o, y, z - 0.012], [x + o + q, y, z - 0.004], [x + o, y, z + 0.004]];
-      out.add(loft([row(0.03, w * 0.5, 0), row(-len * 0.5, w, dx * 0.7), row(-len * 0.86, w * 0.9, dx)], k), loft([row(-len * 0.86, w * 0.9, dx), row(-len * 0.94, w * 0.88, dx * 1.05)], GOLD), loft([row(-len * 0.94, w * 0.88, dx * 1.05), row(-len - 0.02, 0.003, dx * 1.2)], k));
-    }
-  }
   const m = out.mesh(); if (cloth) { CLOTH.set(m, cloth); return m; }
   // (the seat's lower half is lit as the two legs it runs into)
   const lx = B.legX, on = coat ? undefined : laidOf(m); // (its pockets too)
