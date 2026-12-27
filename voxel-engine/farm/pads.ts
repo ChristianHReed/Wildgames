@@ -73,7 +73,7 @@ export function readPads(): Pad[] {
 
 // ── menus ──
 /** the open menus, the one on top last */
-const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#pm.on", "#s-tray.on", "#s-chat.on", "#cc"];
+const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#pm.on", "#s-tray.on", "#s-chat.on", "#h-map.show", "#cc"];
 export function menuOpen(): HTMLElement | null {
   let top: HTMLElement | null = null;
   for (const s of MENUS) { const e = document.querySelector<HTMLElement>(s); if (e && e.getBoundingClientRect().width > 0) top = e; }
@@ -127,8 +127,12 @@ export function menuPad(p: Pad, root: HTMLElement | null = menuOpen(), menuBtn: 
   const dir = b[BTN.UP] || p.ly < -0.5 ? "u" : b[BTN.DOWN] || p.ly > 0.5 ? "d" : b[BTN.LEFT] || p.lx < -0.5 ? "l" : b[BTN.RIGHT] || p.lx > 0.5 ? "r" : null;
   if (dir && (dir !== nav.dir || now - nav.t > (nav.rep ? 120 : 380))) { nav.rep = dir === nav.dir; nav.dir = dir; nav.t = now; move(root, dir); }
   else if (!dir) { nav.dir = null; nav.rep = false; }
+  if (root.id === "h-map" && (p.rx || p.ry)) root.dispatchEvent(new CustomEvent("pad-pan", { detail: [p.rx, p.ry] }));
   if (p.ry && root.scrollHeight > root.clientHeight) root.scrollTop += p.ry * 14;
   if (p.down(BTN.A)) press(root);
+  if (root.id === "g-sheet" && (p.down(BTN.LB) || p.down(BTN.RB))) { // (the menu's tabs)
+    const t = [...root.querySelectorAll<HTMLElement>(".tabs button")], i = t.findIndex((e) => e.classList.contains("on")); if (t.length) { const e = t[(i + (p.b[BTN.LB] ? -1 : 1) + t.length) % t.length]!; e.click(); e.focus(); }
+  }
   if (p.down(BTN.B) || menuBtn !== BTN.A && p.down(menuBtn) && root.id === "g-sheet") back(root);
   return true;
 }

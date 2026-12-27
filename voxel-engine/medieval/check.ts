@@ -6,10 +6,12 @@
  *  - what the market is short of, what the regulars ask for and what the festivals want can all be had here
  *  - every upgrade can be reached, and everything to be found or bought for the house has a model
  *  - every quest can be taken and done: its people are there, its places are dry, open ground out of town, its goods can be had
+ *  - the compass turns the right way past north and names what matters most
  *  - prints what a crate of each thing fetches, best first, and what the regulars pay
  *
  * Exit code 1 when a check fails.
  */
+import { facing, turnTo, type Way } from "../game/wayfind";
 import { Breath } from "../game/breath";
 import { Vitals, WHOLE } from "../game/survival";
 import { TITLE } from "./setting"; // (first, as on the page)
@@ -307,6 +309,12 @@ async function quests() {
   const done = new Set<string>(); for (let n = -1; n !== done.size;) { n = done.size; for (const t of QUESTS) if (("on" in t ? t.on(0) : t).needs?.every((k) => done.has(k)) ?? true) done.add(t.id); }
   for (const t of QUESTS) { if (!done.has(t.id)) problems.push(`${t.id} can never be taken`); if ("on" in t) for (let day = 0; day < YEAR; day++) look({ ...t.on(day), daily: true }); else look(t); }
   console.log(`quests: ${QUESTS.filter((q) => "on" in q).length} every day, ${QUESTS.filter((q) => !("on" in q)).length} told once`);
+}
+// the compass: the short way round past north, and what matters most is named first
+{
+  const w = (kind: Way["kind"], to: number): Way => ({ kind, name: kind, to, d: 10 });
+  if (turnTo(350, 10) !== -20 || turnTo(10, 350) !== 20 || Math.abs(turnTo(190, 10)) !== 180) problems.push("the compass turns the wrong way round");
+  if (facing([w("town", 0), w("threat", 356), w("quest", 40)], 359)?.kind !== "threat" || facing([w("town", 90)], 0) !== null) problems.push("the compass names the wrong thing");
 }
 void quests().then(() => {
   if (problems.length) { console.error("\nPROBLEMS\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); process.exitCode = 1; } else console.log("\nall good");

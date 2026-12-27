@@ -24,7 +24,7 @@ import { useOf, keepTip, buyBack, decorBack, EMPTY_BOXES } from "./things";
 import { cookMix, cookable, cooksAnything, dishOf, fillOf, iconOf, label, withKept, type Mix } from "./cook";
 import { Boat, SET_NAME, berthFor, sizeOf, type Berth, type BoatSpec, type Cargo, type Wind } from "./boat";
 import { waresOfBoat } from "./cart";
-import { sharedHelm, setSeaChart, seaChart, bearing, type Helm, type HelmAct, type HelmView } from "./helm";
+import { sharedHelm, setSeaChart, seaChart, bearing, mapMark, clearMark, type Helm, type HelmAct, type HelmView } from "./helm";
 import { SECTIONS, options as wrightOptions, has as wrightHas, current as wrightNow, apply as wrightApply, NAMES, type WrightSection } from "./shipwright";
 import { FORMS, type HullId, type Look } from "./hulls";
 import { SeaLife } from "./sealife";
@@ -36,6 +36,7 @@ import { cutsOf } from "../farm/world";
 import { openGround } from "./unstick";
 import { AFTER_BITE, DIP, healsOf, JUG, JUG_HOLDS, LOW, ROUND, SKIN, Vitals, wetsOf, WHOLE } from "./survival";
 import { Kitchen, type Spot } from "./kitchen";
+import { farText, Wayfinder, type Way } from "./wayfind";
 import { Hud, type Action, type PathView } from "./hud";
 import { buzz } from "./haptics";
 import type { Layout, Extra, ExtraCtx, Guide, Harbour, Noticed, Rect, Wares } from "./layout";
@@ -530,33 +531,45 @@ class CozyGame implements Game {
     this.hud.onClose = () => { this.letGo(); this.panel = null; };
     this.helm.onCard = () => (this.panel ? this.open(null) : this.vitalsPanel());
     this.hud.onCoins = () => this.open(this.panel?.kind === "path" ? null : { kind: "path" });
-    this.hud.onGuide = () => this.quests();
+    this.hud.onGuide = () => (this.toMark ? this.rigAct("map") : this.quests());
+    if (setting.wayfind) this.ways = new Wayfinder(() => { this.hud.sheet(false); this.rigAct("map"); });
     this.hud.onVitals = () => (this.panel ? this.open(null) : this.vitalsPanel());
     this.hud.onSky = () => this.open(this.panel?.kind === "sky" ? null : { kind: "sky" });
-    this.hud.menu([
-      { label: "🔨 Build mode", go: () => { this.open(null); this.build.enter(); } },
-      { label: "🏝 Island upgrades", go: () => this.open({ kind: "path" }) },
-      ...(this.extras.some((x) => x.log) ? [{ label: "🛡️ Quests", go: () => this.quests() }] : []),
-      ...(layout.work ? [{ label: "📜 Town work", go: () => this.pctx.panel("📜 Town work", () => layout.work!(this.pctx), false) }] : []),
-      { label: JOBS, go: () => this.open({ kind: "jobs" }) },
-      ...(setting.lake ? [{ label: "📈 Market prices", go: () => this.open({ kind: "prices" }) }] : [{ label: "📈 Island prices", go: () => this.open({ kind: "prices" }) }]),
-      ...(setting.lake && !layout.harbours ? [] : [{ label: layout.harbours ? "⛵ Your boats" : "⛵ Boats & dock", go: () => this.open({ kind: "boats" }) }]),
-      ...(this.arms ? [{ label: "⚔️ Arms, armor & skills", go: () => this.armsPanel() }] : []),
-      { label: "🗓️ Planting calendar", go: () => this.open({ kind: "calendar" }) },
-      { label: "📖 Catch book", go: () => this.open({ kind: "book" }) },
-      ...(this.comb ? [{ label: "🐚 Collection", go: () => this.open({ kind: "collection" }) }] : []),
-      { label: "🧑 My character", go: () => { this.open(null); void openCreator({ first: false }); } },
-      ...(h.emotes ? [{ label: "😊 Emotes", go: () => { this.open(null); h.emotes!(); } }] : []),
-      { label: "💾 Save & load", go: () => this.open({ kind: "saves", tab: "save" }) },
-      ...(setting.map ? [{ label: "🗺 Map", go: () => { this.open(null); this.rigAct("map"); } }] : []),
-      ...(h.together && setting.together ? [{ label: "🎮 Play together", go: () => { this.open(null); h.together!(); } }] : []),
-      ...(h.online && setting.online ? [{ label: "🌐 Play online", go: () => { this.open(null); h.online!(); } }] : []),
-      ...(h.touchy ? [{ label: "👆 Touch controls", go: () => { this.open(null); editTouch(); } }] : []),
-      ...(setting.padMap ? [{ label: "🎮 Controller buttons", go: () => { this.open(null); openPadPanel(); } }] : []),
-      soundControls(), "night", "cam", "view", "gfx", "g-tour", null,
-      { label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") },
-      { label: "🧭 Unstuck me", go: () => this.unstick() },
-      { label: "🔄 Start a new game", go: () => this.startOver(), warn: true },
+    const entry = {
+      build: [{ label: "🔨 Build mode", go: () => { this.open(null); this.build.enter(); } }],
+      path: [{ label: "🏝 Island upgrades", go: () => this.open({ kind: "path" }) }],
+      quests: this.extras.some((x) => x.log) ? [{ label: "🛡️ Quests", go: () => this.quests() }] : [],
+      work: layout.work ? [{ label: "📜 Town work", go: () => this.pctx.panel("📜 Town work", () => layout.work!(this.pctx), false) }] : [],
+      jobs: [{ label: JOBS, go: () => this.open({ kind: "jobs" }) }],
+      prices: [{ label: setting.lake ? "📈 Market prices" : "📈 Island prices", go: () => this.open({ kind: "prices" }) }],
+      boats: setting.lake && !layout.harbours ? [] : [{ label: layout.harbours ? "⛵ Your boats" : "⛵ Boats & dock", go: () => this.open({ kind: "boats" }) }],
+      arms: this.arms ? [{ label: "⚔️ Arms, armor & skills", go: () => this.armsPanel() }] : [],
+      calendar: [{ label: "🗓️ Planting calendar", go: () => this.open({ kind: "calendar" }) }],
+      book: [{ label: "📖 Catch book", go: () => this.open({ kind: "book" }) }],
+      comb: this.comb ? [{ label: "🐚 Collection", go: () => this.open({ kind: "collection" }) }] : [],
+      me: [{ label: "🧑 My character", go: () => { this.open(null); void openCreator({ first: false }); } }],
+      emotes: h.emotes ? [{ label: "😊 Emotes", go: () => { this.open(null); h.emotes!(); } }] : [],
+      saves: [{ label: "💾 Save & load", go: () => this.open({ kind: "saves", tab: "save" }) }],
+      map: setting.map ? [{ label: "🗺 Map", go: () => { this.open(null); this.rigAct("map"); } }] : [],
+      together: h.together && setting.together ? [{ label: "🎮 Play together", go: () => { this.open(null); h.together!(); } }] : [],
+      online: h.online && setting.online ? [{ label: "🌐 Play online", go: () => { this.open(null); h.online!(); } }] : [],
+      touch: h.touchy ? [{ label: "👆 Touch controls", go: () => { this.open(null); editTouch(); } }] : [],
+      pad: setting.padMap ? [{ label: "🎮 Controller buttons", go: () => { this.open(null); openPadPanel(); } }] : [],
+      heard: [{ label: "💬 Recent messages", go: () => this.heard() }],
+      dev: [{ label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") }],
+      unstuck: [{ label: "🧭 Unstuck me", go: () => this.unstick() }],
+      fresh: [{ label: "🔄 Start a new game", go: () => this.startOver(), warn: true }],
+    }, E = entry;
+    if (setting.wayfind) this.hud.menu([
+      ...E.map, ...E.quests, ...E.work, ...E.build,
+      { tab: "Town" }, ...E.path, ...E.jobs, ...E.prices, ...E.boats, ...E.calendar,
+      { tab: "You" }, ...E.arms, ...E.me, ...E.book, ...E.comb, ...E.emotes, ...E.together, ...E.online,
+      { tab: "Settings" }, soundControls(), ...E.touch, ...E.pad, "night", "cam", "view", "gfx", ...E.dev,
+      { tab: "Game" }, ...E.saves, ...E.heard, "g-tour", ...E.unstuck, ...E.fresh,
+    ]);
+    else this.hud.menu([
+      ...E.build, ...E.path, ...E.quests, ...E.work, ...E.jobs, ...E.prices, ...E.boats, ...E.arms, ...E.calendar, ...E.book, ...E.comb, ...E.me, ...E.emotes, ...E.saves, ...E.map, ...E.together, ...E.online, ...E.touch, ...E.pad,
+      soundControls(), "night", "cam", "view", "gfx", "g-tour", null, ...E.dev, ...E.unstuck, ...E.fresh,
     ]);
     if (!this.tour.on && !document.getElementById("t-ask")) this.hud.say(setting.lake ? "Fish the lake, grow, cook, trade ✨" : "Push the boat out, fish, pick, cook ✨", 3);
     { const G = this.layout.grounds, l = G ? this.waiting().filter((id) => G.fresh(id)) : [];
@@ -1174,7 +1187,7 @@ class CozyGame implements Game {
    */
   dispose() {
     this.off.abort("sailed away"); // (a plain reason: the default one keeps a stack that holds this)
-    this.build.dispose(); this.hud.dispose(); this.tour.dispose();
+    this.build.dispose(); this.hud.dispose(); this.ways?.dispose(); this.tour.dispose();
     if (live === this) { live = null; sky.skip = null; this.wx.onChange = null; }
     const w = window as unknown as { __game?: unknown };
     if (w.__game === this) w.__game = null;
@@ -1419,7 +1432,7 @@ class CozyGame implements Game {
       const l = this.layers[L_EXTRA + i]!;
       if (l.v !== x.v) this.layers[L_EXTRA + i] = { mesh: x.mesh, v: x.v, people: x.snowless };
     });
-    this.guideStep(dt);
+    this.guideStep(dt); this.ways?.update(this.tour.on || this.sleeping || this.faintT >= 0 ? null : this.heading(null));
     this.layers[L_LIFE] = { mesh: this.sea.update(dt, t, p.eye, this.seated ? { x: b.x, z: b.z, fx: bx, fz: bz, speed: b.speed } : null), v: this.layers[L_LIFE]!.v + 1 };
     const wy = this.scene.waterY, wet = p.swimming || (!this.seated && p.y < wy - 0.12);
     this.nightLife.update(dt, t, {
@@ -3042,9 +3055,33 @@ class CozyGame implements Game {
   private guideStep(dt: number) {
     if ((this.guideT -= dt) > 0) return; this.guideT = 0.1;
     let g: Guide | null = null; if (!this.tour.on && !this.build.on && !this.sleeping) for (const x of this.extras) if ((g = x.guide?.(this.pctx) ?? null)) break;
+    const p = this.h.player;
+    this.toMark = false; if (this.ways) g = this.wayStep(g);
     this.guiding = g; if (!g) { this.hud.guide(null); return; }
-    const p = this.h.player, dx = (g.to?.x ?? 0) - p.x, dz = (g.to?.z ?? 0) - p.z, s = Math.sin(p.yaw), c = Math.cos(p.yaw), d = Math.hypot(dx, dz);
-    this.hud.guide({ icon: g.icon, text: g.text, turn: g.to && d >= 4 ? Math.atan2(dx * c - dz * s, -dx * s - dz * c) : null, far: !g.to ? "" : d < 4 ? "here" : d < 995 ? `${Math.round(d / (d < 100 ? 1 : 10)) * (d < 100 ? 1 : 10)} m` : `${(d / 1000).toFixed(1)} km`, left: g.left });
+    const dx = (g.to?.x ?? 0) - p.x, dz = (g.to?.z ?? 0) - p.z, s = Math.sin(p.yaw), c = Math.cos(p.yaw), d = Math.hypot(dx, dz);
+    this.hud.guide({ icon: g.icon, text: g.text, turn: g.to && d >= 4 ? Math.atan2(dx * c - dz * s, -dx * s - dz * c) : null, far: !g.to ? "" : d < 4 ? "here" : farText(d), left: g.left });
+  }
+  // ── finding your way (wayfind.ts): the compass on foot, and the mark on the map ──
+  private ways: Wayfinder | null = null;
+  /** the line at the top of the screen leads to your mark on the map */
+  private toMark = false;
+  /** what the compass has to show, a few times a second; with no quest to follow, the mark on the map is what guides you */
+  private wayStep(quest: Guide | null): Guide | null {
+    const [x, z] = this.seaPos(), out: Way[] = [], at = (kind: Way["kind"], name: string, to: { x: number; z: number }, more?: Partial<Way>) => out.push({ kind, name, to: bearing(to.x - x, to.z - z), d: Math.hypot(to.x - x, to.z - z), ...more });
+    let m = this.seated ? null : mapMark(); const near = m ? Math.hypot(m.x - x, m.z - z) : 0;
+    if (m && near < (m.place ? 22 : 6) && !this.helm.mapMode) { this.hud.say(m.place ? `📍 Here you are: ${m.place}` : "📍 You're at your mark", 3); buzz(12); clearMark(); m = null; }
+    for (const q of seaChart()?.places ?? []) { const to = { x: q.at[0], z: q.at[1] }; if (m?.place !== q.name && Math.hypot(to.x - x, to.z - z) > 60) at(q.castle ? "castle" : "town", q.name, to); }
+    for (const f of this.friends) at("friend", f.name, f, { color: SEATS[f.seat]?.main });
+    if (m) at("mark", m.place ?? "Your mark", m, { told: !quest });
+    if (quest?.to && Math.hypot(quest.to.x - x, quest.to.z - z) >= 4) at("quest", quest.text, quest.to, { told: true });
+    for (const e of this.extras) for (const f of e.quarry?.foes?.(x, z, 45) ?? []) if (f.threat) at("threat", f.name[0]!.toUpperCase() + f.name.slice(1), f, { icon: f.icon });
+    this.ways!.find(out);
+    if (quest || !m || this.tour.on || this.build.on || this.sleeping) return quest;
+    this.toMark = true; return { icon: "📍", text: m.place ?? "Your mark", to: m };
+  }
+  /** what was said lately, for whoever missed it */
+  private heard() {
+    this.pctx.panel("💬 Recent messages", () => this.hud.heard.length ? this.hud.heard.map((l) => { const m = Math.floor((performance.now() - l.at) / 60000); return { icon: "💬", name: l.text, sub: m < 1 ? "just now" : `${m} min ago`, btn: "", ok: false, go: () => {} }; }) : [{ icon: "💬", name: "Nothing yet", sub: "What the game tells you is kept here for a while", btn: "", ok: false, go: () => {} }], false);
   }
   /** where an island's jobs are given out and handed in: its notice board, its stall, and its fair */
   private jobsAt = false;

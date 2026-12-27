@@ -42,8 +42,8 @@ function usual(): Map1 {
   const own = setting.padMap; // (where you can fight, creep and sail by controller, those take the doubled-up run and some of the d-pad)
   return {
     act: BTN.X, act2: BTN.B, use: BTN.RT, way: BTN.Y, jump: BTN.A, guard: own ? BTN.LT : null, crouch: own ? BTN.DOWN : null, run: BTN.L3, runHold: own ? null : BTN.LT,
-    toolPrev: BTN.LB, toolNext: BTN.RB, bag: BTN.VIEW, map: null, menu: BTN.MENU, cam: BTN.R3, save: null,
-    wave: BTN.UP, cheer: BTN.RIGHT, laugh: BTN.LEFT, dance: own ? null : BTN.DOWN,
+    toolPrev: BTN.LB, toolNext: BTN.RB, bag: BTN.VIEW, map: own ? BTN.RIGHT : null, menu: BTN.MENU, cam: BTN.R3, save: null,
+    wave: BTN.UP, cheer: own ? null : BTN.RIGHT, laugh: BTN.LEFT, dance: own ? null : BTN.DOWN,
     sailUp: own ? BTN.UP : null, sailDown: own ? BTN.DOWN : null, anchor: own ? BTN.LEFT : null, chart: own ? BTN.RIGHT : null,
   };
 }
@@ -58,6 +58,8 @@ export function padMap(id: string): Map1 {
     m = usual();
     const own = setting.padMap ? kept[id] : null;
     if (own) for (const { id: a } of ALL) { const k = own[a]; if (k === null || (typeof k === "number" && Number.isInteger(k) && k >= 0 && k < 32)) m[a] = k; }
+    // (something of yours is already on the button the map comes on: that stays)
+    if (own && own.map === undefined && m.map !== null && ALL.some((r) => r.id !== "map" && !isHelm(r.id) && own[r.id] === m!.map)) m.map = null;
     if (m.menu === null) m.menu = BTN.MENU; // (never without a way into the menu)
     made.set(id, m);
   }
@@ -93,7 +95,7 @@ export const label = (f: Family, k: number | null) => (k === null ? "Not set" : 
 
 // ── the screen while a controller is in use ──
 /** which of the screen's buttons shows which button's name (a CSS variable each) */
-const SHOWN: readonly PadDo[] = ["act", "act2", "way", "guard", "crouch", "jump", "bag", "menu", "sailUp", "sailDown", "anchor", "chart"];
+const SHOWN: readonly PadDo[] = ["act", "act2", "way", "guard", "crouch", "jump", "bag", "menu", "map", "sailUp", "sailDown", "anchor", "chart"];
 let on: string | null = null, tell: (on: boolean) => void = () => {};
 function names() {
   const s = document.body.style, m = on === null ? null : padMap(on), q = (k: number | null) => (k === null ? null : JSON.stringify(label(familyOf(on!), k).replace("D-pad ", "")));
@@ -208,10 +210,11 @@ body.walk.pad-on #touch{display:block}body.pad-on.pad-on #base{display:none!impo
 html body.g-on.walk.pad-on #jump{right:calc(266px + var(--sr))!important;bottom:calc(43px + var(--sb))!important;width:60px;height:60px;padding:0;font-size:12px}
 html body.h-helm.pad-on #touch{display:none}
 ${glyph("#g-act", "act")}${glyph("#g-act2", "act2")}${glyph("#g-way", "way")}${glyph("#g-guard", "guard")}${glyph("#g-crouch", "crouch")}${glyph("#jump", "jump")}
-${glyph("#g-bag", "bag")}${glyph("#g-menu", "menu")}${glyph('#h-rig [data-a="sail-up"]', "sailUp")}${glyph('#h-rig [data-a="sail-down"]', "sailDown")}${glyph('#h-rig [data-a="anchor"]', "anchor")}${glyph('#h-rig [data-a="map"]', "chart")}
+${glyph("#g-bag", "bag")}${glyph("#w-way", "map")}${glyph("#g-menu", "menu")}${glyph('#h-rig [data-a="sail-up"]', "sailUp")}${glyph('#h-rig [data-a="sail-down"]', "sailDown")}${glyph('#h-rig [data-a="anchor"]', "anchor")}${glyph('#h-rig [data-a="map"]', "chart")}
 body.pad-on :is(#g-act,#g-act2,#g-way,#g-guard,#g-crouch,#jump,#g-bag,#g-menu,#h-rig .side button)::after{position:absolute;left:50%;top:-13px;transform:translateX(-50%);min-width:22px;height:22px;box-sizing:border-box;padding:0 6px;border-radius:11px;background:#f3e7c6;color:#2a1a08;font:800 12px/22px system-ui,sans-serif;text-align:center;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.45);pointer-events:none}
 body.pad-on.pad-on :is(#g-bag,#g-menu,#h-rig .side button)::after{top:auto;bottom:-7px;min-width:16px;height:16px;padding:0 4px;font-size:10px;line-height:16px}
 body.pad-on :is(#g-bag,#g-menu,#h-rig .side button){position:relative}
+body.pad-on #w-way::after{position:absolute;right:3px;top:21px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#f3e7c6;color:#2a1a08;font:800 10px/16px system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 body.pad-on #h-rig .lever button::after{margin-left:4px;padding:0 4px;border-radius:6px;background:#f3e7c6;color:#2a1a08;font:800 11px/16px system-ui,sans-serif}
 body.pad-on #g-tool::after{content:var(--pad-tools,none);order:9;align-self:center;padding:0 8px;border-radius:11px;background:#f3e7c6;color:#2a1a08;font:800 12px/22px system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 @media (orientation:portrait){body.pad-on #g-tool::after{position:absolute;left:0;top:72px}html body.g-on.pad-on.g-hint:not(.g-tut) #help{top:calc(152px + var(--st))}}

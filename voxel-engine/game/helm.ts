@@ -46,6 +46,10 @@ const saveCourse = () => { try { localStorage.setItem(COURSE, JSON.stringify(cou
 /** where you have been (sea coordinates), for the chart's track */
 const track: [number, number][] = [];
 
+/** the mark on the map: where it is, and the town it stands on, if any */
+export const mapMark = () => (course ? { x: course[0], z: course[1], place: chart?.places?.find((p) => p.at[0] === course![0] && p.at[1] === course![1])?.name ?? null } : null);
+export const clearMark = () => { course = null; saveCourse(); };
+
 export const bearing = (dx: number, dz: number) => ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
 /** the map's grid: the smallest square (m) that is still easy to see and tap at `s` pixels a metre */
 export const GRID = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000] as const;
@@ -107,6 +111,10 @@ body:not(.touchy) #h-rig{top:auto;bottom:calc(24px + var(--sb,0px));transform:no
 #h-map .top{justify-content:space-between}#h-map .top span{font-style:italic;font-size:17px}
 #h-map .bot{justify-content:space-between;flex-wrap:wrap;font:600 12.5px system-ui,sans-serif}
 #h-map button{border:1px solid #8a6a40;background:#f3e7c6;color:#4a321d;border-radius:999px;padding:7px 12px;font:700 13px system-ui,sans-serif;touch-action:manipulation}
+#h-map .go{display:flex;align-items:center;gap:6px;padding:0 12px 8px;overflow-x:auto;z-index:4;font:600 12.5px system-ui,sans-serif;color:#4a321d;touch-action:pan-x;scrollbar-width:none}
+#h-map:has(.go button) .sheet.hand{bottom:calc(10px + var(--sb,0px))} /* (all of its buttons on the screen) */
+#h-map .go:empty{display:none}#h-map .go>*{flex:none}#h-map .go button{min-height:36px}#h-map .go button.on{background:#7a2f22;border-color:#7a2f22;color:#f8f0d8}#h-map .go button.on::before{content:"📍 "}
+@media (max-height:500px){#h-map .go{position:absolute;left:190px;right:56px;top:9px;padding:0}#h-map .go span{display:none}}
 #h-map button:active{transform:scale(.95)}
 #h-map .x{width:38px;height:38px;padding:0;border-radius:50%;font-size:16px}
 `;
@@ -163,7 +171,7 @@ export class Helm {
     const rig = mk("h-rig", `<button data-a="sail-up"><b>⛵</b>Set sail</button><button data-a="sail-down"><b>🪢</b>Reef</button><button data-a="anchor"><b>⚓</b>Anchor</button><button data-a="map"><b>🗺️</b>Map</button>`);
     rig.addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest("button"); if (b) { e.stopPropagation(); this.act(b.dataset.a as "map"); } });
     for (const ev of ["pointerdown", "touchstart", "mousedown"]) rig.addEventListener(ev, (e) => e.stopPropagation());
-    const map = mk("h-map", `<div class="sheet"><div class="top"><span class="ttl"></span><button class="x" data-m="close">✕</button></div><canvas></canvas><div class="bot"><span class="rd"></span><span><button data-m="in">＋</button> <button data-m="out">−</button> <button data-m="me">◎ Me</button> <button data-m="clear">Clear course</button></span></div><div class="thumb l"></div><div class="thumb r"></div></div>`);
+    const map = mk("h-map", `<div class="sheet"><div class="top"><span class="ttl"></span><button class="x" data-m="close">✕</button></div><div class="go"></div><canvas></canvas><div class="bot"><span class="rd"></span><span><button data-m="in">＋</button> <button data-m="out">−</button> <button data-m="me">◎ Me</button> <button data-m="clear">Clear course</button></span></div><div class="thumb l"></div><div class="thumb r"></div></div>`);
     for (const ev of ["pointerdown", "touchstart", "mousedown", "wheel", "click"]) map.addEventListener(ev, (e) => e.stopPropagation(), { passive: ev !== "wheel" && ev !== "touchstart" });
     map.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest("button"); if (!b) { if (e.target === map) this.close(); return; }
@@ -175,12 +183,15 @@ export class Helm {
       else if (m === "clear") { course = null; saveCourse(); this.draw(); }
     });
     this.root = { compass, rig, map };
+    // (a controller's right stick pulls the map about: farm/pads.ts)
+    map.addEventListener("pad-pan", (e) => { const [x, y] = (e as CustomEvent<[number, number]>).detail; this.view.cx += (x * 9) / this.view.s; this.view.cz += (y * 9) / this.view.s; this.draw(); });
     if (setting.lake) this.bridge = new Bridge(rig, () => this.onCard());
     for (const k of ["card", "wind", "crs", "hd", "kn", "st", "trim"]) this.els[k] = compass.querySelector(`.${k}`) as HTMLElement;
     this.canvas = map.querySelector("canvas");
     this.bindCanvas();
     addEventListener("keydown", (e) => {
-      if (!this.root!.rig.classList.contains("on") && !this.mapMode) return;
+      if ((e.target as HTMLElement)?.closest?.("input,textarea")) return;
+      if (!this.root!.rig.classList.contains("on") && !this.mapMode && !(setting.wayfind && e.code === "KeyM" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey)) return;
       if (e.code === "KeyM") this.act("map");
       else if (e.code === "Escape" && this.mapMode) this.close();
       else if (!this.mapMode && e.code === "KeyZ") this.act(e.shiftKey ? "sail-down" : "sail-up");
@@ -256,12 +267,31 @@ export class Helm {
     sheet.className = `sheet ${mode}`;
     (m.querySelector(".ttl") as HTMLElement).textContent = mode === "table" ? "🧭 The chart table" : setting.words("🗺️ Chart of the isles");
     for (const t of m.querySelectorAll(".thumb")) (t as HTMLElement).style.display = mode === "hand" ? "" : "none";
-    m.classList.add("on"); m.classList.remove("show");
+    m.classList.add("on"); m.classList.remove("show"); this.goTo();
     if (!this.drawn) { this.view = { cx: sea[0], cz: sea[1], s: 0.42 }; this.drawn = true; } else { this.view.cx = sea[0]; this.view.cz = sea[1]; }
     this.root.rig.classList.remove("on");
     requestAnimationFrame(() => requestAnimationFrame(() => { m.classList.add("show"); this.draw(); }));
     setTimeout(() => this.draw(), 650);
   }
+  /** a button for each town, which puts your mark on it (and takes it off again) */
+  private goTo() {
+    const box = this.root!.map.querySelector(".go") as HTMLElement, l = setting.wayfind ? chart?.places ?? [] : [];
+    if (box.children.length !== (l.length ? l.length + 1 : 0)) {
+      box.replaceChildren(); if (l.length) box.append(Object.assign(document.createElement("span"), { textContent: "Guide me to" }));
+      for (const p of l) {
+        const b = document.createElement("button"); b.textContent = p.name;
+        b.addEventListener("click", (e) => { e.stopPropagation(); if (mapMark()?.place === p.name) course = null; else { course = [p.at[0], p.at[1]]; this.view.cx = (p.at[0] + this.seaNow[0]) / 2; this.view.cz = (p.at[1] + this.seaNow[1]) / 2; this.fit(p.at); } saveCourse(); this.draw(); });
+        box.append(b);
+      }
+    }
+    this.goLit();
+  }
+  /** zoomed out until you and a place are both on the map */
+  private fit(at: readonly [number, number]) {
+    const c = this.canvas!, dx = Math.abs(at[0] - this.seaNow[0]) + 1, dz = Math.abs(at[1] - this.seaNow[1]) + 1;
+    this.view.s = Math.max(0.08, Math.min(this.view.s, (c.clientWidth * 0.7) / dx, (c.clientHeight * 0.65) / dz));
+  }
+  private goLit() { const on = mapMark()?.place; for (const b of this.root!.map.querySelectorAll(".go button")) { const o = b.textContent === on; if (b.classList.contains("on") !== o) { b.classList.toggle("on", o); b.setAttribute("aria-pressed", String(o)); } } }
   close() {
     if (!this.root || !this.mapMode) return;
     const m = this.root.map;
@@ -319,6 +349,7 @@ export class Helm {
     for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) { const h = i.heightAt(-i.half + (j + 0.5) * st, -i.half + (k + 0.5) * st); hs[k * n + j] = h; land[k * n + j] = h > 0.05 ? 1 : 0; }
     for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) {
       const o = (k * n + j) * 4;
+      if (!land[k * n + j] && chart?.close) { img.data[o] = 134; img.data[o + 1] = 180; img.data[o + 2] = 190; img.data[o + 3] = 150; continue; } // (as the ground close to is painted)
       if (!land[k * n + j]) { // the shallows round the coast, a pale wash
         let near = false; for (let a = -2; a <= 2 && !near; a++) for (let b = -2; b <= 2; b++) { const kk = k + a, jj = j + b; if (kk >= 0 && jj >= 0 && kk < n && jj < n && land[kk * n + jj]) { near = true; break; } }
         if (near) { img.data[o] = 150; img.data[o + 1] = 190; img.data[o + 2] = 196; img.data[o + 3] = 90; }
@@ -445,6 +476,7 @@ export class Helm {
   }
   draw() {
     const c = this.canvas; if (!c || !this.mapMode) return;
+    this.goLit();
     const W = c.clientWidth, H = c.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
     if (!W || !H) return;
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
