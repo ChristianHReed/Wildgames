@@ -26,7 +26,7 @@ import { LAMP, GLASSES, doorsMesh, type Light } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
-import { COZY } from "./style";
+import { COZY, TOON } from "./style";
 import { SOFT_GLSL } from "./soft";
 import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight } from "./sky";
@@ -363,6 +363,16 @@ void main(){
   float rim = pow(1.0 - max(dot(n, vv), 0.0), 3.0) * (1.0 - abs(n.y)) * 0.35;
   vec3 lit = base * (SUN * ndl * sh * 0.86 + (skyL * skyVis + bounce) * ao * 0.92 * mix(0.1, 1.0, uDay) * (1.0 - 0.25 * uCloud) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
   lit += base * skyL * rim * mix(0.4, 1.0, uDay);
+#ifdef TOON
+  // people are cel shaded: one crisp step from shade to light, warm in the shade, a bright thin edge toward the sun
+  if (soft) {
+    float cel = smoothstep(0.0, 0.12, dot(n, uSun)) * sh;
+    vec3 dim = (skyL * skyVis + bounce) * vec3(1.1, 0.95, 0.94) * mix(0.75, 1.0, ao) * mix(0.1, 1.0, uDay) * (1.0 - 0.25 * uCloud);
+    float edge = smoothstep(0.62, 0.74, 1.0 - max(dot(n, vv), 0.0)) * smoothstep(-0.3, 0.4, dot(n, uSun));
+    lit = base * (SUN * cel * 0.74 + dim + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+    lit += base * (SUN * 0.4 * sh + skyL * 0.25 * mix(0.1, 1.0, uDay)) * edge;
+  }
+#endif
 #else
   float ndl = max(dot(n, uSun), 0.0);
   vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
@@ -559,7 +569,7 @@ void main(){
 /** a shader program; `defs` are #define lines (quality.ts tierDefines: every program gets a tier's, High's by default) */
 function program(gl: WebGL2RenderingContext, vs: string, fs: string, defs = tierDefines(TIERS[0]!)) {
   const sh = (type: number, src: string) => {
-    src = src.replace("#version 300 es\n", "#version 300 es\n" + (COZY ? "#define COZY 1\n" : "") + defs);
+    src = src.replace("#version 300 es\n", "#version 300 es\n" + (COZY ? "#define COZY 1\n" : "") + (TOON ? "#define TOON 1\n" : "") + defs);
     const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
     return s;

@@ -7,6 +7,7 @@
  * Character code as in the world, so what you see is what you get. Drag it to turn it; the camera moves in on the head
  * for the tabs about the head. The pictures are drawn by the same painter on one hidden canvas, a few each frame.
  */
+import { TOON } from "./style";
 import { setting } from "../game/setting";
 import { Character } from "./character";
 import { SOFT_GLSL } from "./soft";
@@ -234,9 +235,17 @@ void main(){
   if (dot(n, V) < 0.0) n = -n;
   if (vN.w > 0.5) n = normalize(vN.xyz);
   float d = dot(n, L), wrap = clamp((d + 0.35) / 1.35, 0.0, 1.0);
+#ifdef TOON
+  // (one crisp step from shade to light, a bright thin edge: as the game lights people, farm/viewer.ts)
+  vec3 shade = mix(vec3(0.76, 0.65, 0.75), vec3(1.07, 1.02, 0.95), smoothstep(0.0, 0.14, d));
+  float rim = smoothstep(0.62, 0.72, 1.0 - max(dot(n, V), 0.0)) * smoothstep(-0.2, 0.5, d) * 0.3;
+  float grey = dot(vC, vec3(0.3, 0.55, 0.15));
+  vec3 c = mix(vec3(grey), vC, 1.12) * shade + rim * mix(vC, vec3(1.0, 0.95, 0.85), 0.6);
+#else
   vec3 shade = mix(vec3(0.68, 0.61, 0.74), vec3(1.07, 1.01, 0.93), smoothstep(0.0, 1.0, wrap));
   float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.25;
   vec3 c = vC * shade + rim * vec3(1.0, 0.93, 0.8);
+#endif
   o = vec4(pow(c, vec3(0.95)), 1.0);
 }`;
 
@@ -244,7 +253,7 @@ void main(){
 function painter(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true })!;
   const sh = (t: number, src: string) => { const s = gl.createShader(t)!; gl.shaderSource(s, src); gl.compileShader(s); return s; };
-  const prog = gl.createProgram()!; gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+  const prog = gl.createProgram()!; gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, TOON ? FS.replace("#version 300 es\n", "#version 300 es\n#define TOON 1\n") : FS)); gl.linkProgram(prog);
   const vao = gl.createVertexArray()!, vb = gl.createBuffer()!, uVP = gl.getUniformLocation(prog, "uVP"), uEye = gl.getUniformLocation(prog, "uEye");
   gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);

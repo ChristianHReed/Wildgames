@@ -3,6 +3,7 @@
  * first, before any of the game, so the saves it reads and writes are its own.
  */
 import { useSetting } from "../game/setting";
+import { useToon } from "../farm/style";
 import { M, timbered } from "./kit";
 
 /** the islands' words in the realm's terms, in the order they are tried */
@@ -33,6 +34,7 @@ const WORDS: [RegExp, string][] = [
 
 /** (package.json says nothing here has side effects, so the page must use what it imports) */
 export const TITLE = "The Realm";
+useToon(); // (the realm's people: farm/style.ts)
 useSetting({
   title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true,
   barn: { wall: M.daub, foot: M.stone, footB: M.stoneB, beam: M.oak, roof: [M.thatchA, M.thatchB, M.thatchC], ridge: M.thatchD, door: M.plank, doorB: M.plankB, trim: M.oakB, frame: true },
