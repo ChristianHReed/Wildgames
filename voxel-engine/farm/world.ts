@@ -1167,7 +1167,8 @@ export class World {
   private tagBits(t: Thing) {
     const name = gatherName(t.kind);
     // a stalk is one; a lump is worth more the bigger it is (a felled tree's top is a dozen wood, a chip is one)
-    for (const b of this.flying.bits) if (!b.src) { b.src = name; b.amt = b.stick ? (++this.stalksCut % this.sheaf ? 0 : 1) : Math.max(1, Math.round(b.r * 4)); }
+    const nothing = /^meadow-green/.test(t.kind); // (ferns and reeds: cut like flowers, but none are among them)
+    for (const b of this.flying.bits) if (!b.src) { b.src = name; b.amt = nothing ? 0 : b.stick ? (++this.stalksCut % this.sheaf ? 0 : 1) : Math.max(1, Math.round(b.r * 4)); }
   }
   /**
    * Pieces that were cut off and have come to rest within reach of the player fly to them and are counted: wood
