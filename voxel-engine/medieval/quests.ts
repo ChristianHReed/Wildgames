@@ -5,6 +5,7 @@
  */
 import type { Quest, Told, Prey } from "../game/quests";
 import { TOWN, TOWN2 } from "./terms";
+import type { Vow } from "./feasts";
 
 type At = { x: number; z: number; where: string };
 const at = (x: number, z: number, where: string): At => ({ x, z, where });
@@ -30,7 +31,18 @@ const bounty = (from: string, where: string, credit: string, woods: readonly At[
 const TABLE: readonly (readonly [Prey, number, number, string])[] = [["deer", 2, 48, "Venison, she says, and plenty of it."], ["boar", 2, 58, "He wants boar. He wants the head on a dish, too, looking at people."], ["goat", 2, 52, "Goat, from up in the hills. Don't ask me. He read it in a book."]];
 const RIDES = ["Godfrey", "Edric", "Rosamund"] as const;
 
+/** what may be sworn at the Yule fire (feasts.ts): hunting that can't be bought, told to the lord when it is done */
+export const VOWS: readonly (Vow & { kind: Prey; n: number; pay: number })[] = [
+  { id: "vow-wolves", icon: "🐺", name: "Bring down three wolves", sub: "Lord Aldermere pays 120 for a kept vow", kind: "wolf", n: 3, pay: 120 },
+  { id: "vow-bear", icon: "🐻", name: "Bring down a bear", sub: "They sleep till spring. 110 for a kept vow", kind: "bear", n: 1, pay: 110 },
+  { id: "vow-boar", icon: "🐗", name: "Bring down three boar", sub: "90 for a kept vow", kind: "boar", n: 3, pay: 90 },
+];
+const sworn = VOWS.map((v): Quest => ({ id: v.id, icon: v.icon, name: `Your vow: ${v.name.toLowerCase()}`, from: "Lord Aldermere", where: `${HALL} hall`, credit: KEEP, pay: v.pay, sworn: true,
+  ask: "You swore it at the Yule fire.", yes: "You swore it before them all. Come and tell me when it is done.",
+  steps: [{ do: "hunt", kind: v.kind, n: v.n }, { do: "talk", who: "Lord Aldermere", say: "Sworn at the fire, and kept. There are men twice your size who can't say it. Sit, and take this." }] }));
+
 export const QUESTS: readonly Told[] = [
+  ...sworn,
   // ── every day ──
   { id: "bounty-castle", on: bounty("Serjeant Oda", `${HALL} yard`, KEEP, CASTLE_WOODS, [["wolf", 2, 76, "Wolves by the castle"], ["bear", 1, 92, "A bear by the castle"], ["wolf", 2, 76, "Wolves by the castle"], ["lion", 1, 88, "A lynx by the castle"]], 1, "That's the best news since the ale came. Here's your bounty. I'd have gone myself, but there's the knee.") },
   { id: "bounty-road", on: bounty("Serjeant Hew", SQUARE, LAKE, LAKE_WOODS, [["wolf", 2, 72, "Wolves on the road"], ["wolf", 2, 72, "Wolves on the road"], ["bear", 1, 88, "A bear on the road"]], 4, "Then the road's open again. The lads will be glad of it. So will I. Here you are.") },

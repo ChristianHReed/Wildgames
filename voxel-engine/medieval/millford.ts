@@ -63,7 +63,7 @@ const WHEAT: Rect[] = [{ x0: O.x - 82, z0: O.z + 8, x1: O.x - 60, z1: O.z + 20 }
 export const PASTURE: Rect = { x0: O.x + 22, z0: O.z + 34, x1: O.x + 44, z1: O.z + 54 };
 const strip = (x0: number, z0: number, x1: number, z1: number, a: string, b: string): [Rect, RGB, RGB] => [{ x0: O.x + x0, z0: O.z + z0, x1: O.x + x1, z1: O.z + z1 }, hex(a), hex(b)];
 /** the open fields, as colours: cut wheat, ploughland, greens, cut wheat, ploughland, greens */
-/** the meadow Harvest Home is held on, east of the square (feasts.ts) */
+/** the meadow Winter Nights is held on, east of the square (feasts.ts) */
 export const FAIR = { x: O.x + 33, z: O.z + 24, r: 4, gap: 2.4 };
 export const STRIPS = [strip(-104, -50, -58, -38, "#c9b06a", "#b99f5a"), strip(-104, -36, -58, -26, "#7d6040", "#6d5236"), strip(-104, -24, -58, -14, "#86a24c", "#7a9642"), strip(-56, -50, -20, -24, "#c9b06a", "#b99f5a"), strip(14, -62, 58, -46, "#7d6040", "#6d5236"), strip(40, -44, 66, -16, "#86a24c", "#7a9642")];
 

@@ -10,6 +10,7 @@ import { Errands, type Stop } from "../game/errands";
 import { priceOf } from "../game/economy";
 import { label } from "../game/cook";
 import { ISLE_NAME } from "../game/kit";
+import { festOn } from "../game/festivals";
 import type { Extra } from "../game/layout";
 import type { Spot } from "../game/kitchen";
 import { Places, onceADay, spot, tradePlace, type Place, type PlaceCtx, type Row, type Trade } from "../game/places";
@@ -96,6 +97,11 @@ const WANTS: Partial<Record<string, Stop["wants"]>> = {
   butcher: [{ item: "Wild meat", n: 5, pay: 60 }, { item: "Salt", n: 8, pay: 18 }], tanner: [{ item: "Hide", n: 3, pay: 52 }], guild: [{ item: "Cloth", n: 2, pay: 84 }], mill: [{ item: "Wheat", n: 20, pay: 46 }],
 };
 
+/** Easter and Christmas at the church (words from the King James Bible: Matthew 28:6 and Luke 2:11) */
+const HOLY: Record<string, { name: string; say: string }> = {
+  spring: { name: "Easter", say: "⛪ “He is not here: for he is risen.” Easter morning, and the whole church sings" },
+  winter: { name: "Christmas", say: "⛪ “For unto you is born this day in the city of David a Saviour, which is Christ the Lord.” Candles in every window" },
+};
 export function millford(h: H, teams: Teams) {
   const at = (o: Built) => ({ x: o.x, y: h(o.x, o.z), z: o.z, yaw: o.yaw }), y = (x: number, z: number) => h(x, z), room = (r: Built["room"]) => { const o = houseOf(r); return inside(o, h(o.x, o.z) + FLOOR); };
   const stops: Stop[] = HOUSES.map((o) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "brewery" || o.room === "inn" }; });
@@ -121,6 +127,11 @@ export function millford(h: H, teams: Teams) {
   } }]; } });
   list.push(daily("altar", altar.x, cy, altar.z, 1.7, "🙏", "Kneel a while", (c) => { c.rest(3); c.say("🙏 Quiet, and the light through blue glass", 2.6); }));
   list.push({ id: "font", near: spot(font.x, cy, font.z, 1.2), acts: () => [{ id: "font", icon: "💧", label: "Dip your fingers", go: (c) => { c.sound("pour"); c.say("💧 Cold as the river it came from", 1.8); } }] });
+  // the two holy days the church keeps, on the days of the spring and winter feasts
+  list.push({ id: "service", near: spot(CHURCH_AT.x, cy, CHURCH_AT.z, CHURCH_AT.hz), acts: (c, m) => {
+    const holy = c.clock().hour >= 6 ? HOLY[festOn(c.clock().day)?.season ?? ""] : undefined; if (!holy) return [];
+    return [{ id: "service", icon: "⛪", label: `Join the ${holy.name} service`, go: () => { const o = onceADay(c, m, "service"); c.sound("bell"); if (o.ready) { o.done(); c.rest(3); } c.say(holy.say, 6); } }];
+  } });
   const by = h(BELL_AT.x, BELL_AT.z), belfry = by + 8.02;
   list.push({ id: "bell", near: (x, fy, z) => Math.hypot(x - BELL_AT.x, z - BELL_AT.z) < 2.3 && (Math.abs(fy - by) < 1.6 || Math.abs(fy - belfry) < 1.6), acts: (c) => (c.me.footY > by + 6
     ? [{ id: "bell-down", icon: "🪜", label: "Climb down", go: () => c.put(BELL_AT.x + 0.9, by + 0.22, BELL_AT.z, BELL_AT.yaw) }]
