@@ -99,7 +99,7 @@ const WANTS: Partial<Record<string, Stop["wants"]>> = {
 
 /** Easter and Christmas at the church (words from the King James Bible: Matthew 28:6 and Luke 2:11) */
 const HOLY: Record<string, { name: string; say: string }> = {
-  spring: { name: "Easter", say: "⛪ “He is not here: for he is risen.” Easter morning, and the whole church sings" },
+  spring: { name: "Easter", say: "⛪ “He is not here: for he is risen.” Easter Day, and the whole church sings" },
   winter: { name: "Christmas", say: "⛪ “For unto you is born this day in the city of David a Saviour, which is Christ the Lord.” Candles in every window" },
 };
 export function millford(h: H, teams: Teams) {
