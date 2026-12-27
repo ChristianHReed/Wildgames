@@ -15,7 +15,7 @@ const WORDS: [RegExp, string][] = [
   [/\bRowing to The Realm\b/g, "On the road to your friend"], [/\bMaking landfall at The Realm\b/g, "On the road to your friend"],
   [/\b([Yy]our) islander\b/g, "$1 character"], [/\bSave & set sail ⛵/g, "Save & set off 🐎"],
   [/\bChart of the isles\b/g, "Map of the realm"], [/\btap the sea to set a course\b/g, "tap the map to mark a place"],
-  [/🏝️?/g, "🏰"], [/📜 Jobs\b/g, "📜 Town work"],
+  [/📜 Jobs\b/g, "📜 Town work"],
   [/\bIsland upgrades\b/g, "Upgrades"], [/\bisland upgrades\b/g, "upgrades"],
   [/\bat Carthage town's market\b/g, "at the town market"], [/\bCarthage town\b/g, "the town"], [/\bharbour town\b/g, "town"],
   [/\b[Oo]n your home isle\b/g, "By your house"], [/\b(your|the) home isle\b/gi, "your homestead"], [/\bhome isle\b/g, "homestead"], [/\bYour island\b/g, "Your land"],
@@ -36,7 +36,7 @@ export const TITLE = "The Realm";
 useSetting({
   title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true,
   barn: { wall: M.daub, foot: M.stone, footB: M.stoneB, beam: M.oak, roof: [M.thatchA, M.thatchB, M.thatchC], ridge: M.thatchD, door: M.plank, doorB: M.plankB, trim: M.oakB, frame: true },
-  map: true, wayfind: true, pack: true, sneak: true, padMap: true, survival: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
+  map: true, wayfind: true, plain: true, pack: true, sneak: true, padMap: true, survival: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",

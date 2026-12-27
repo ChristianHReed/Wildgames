@@ -179,7 +179,7 @@ const ESTATE_NEWS: Record<number, string> = {
 const L_GARDEN = 0, L_MOVING = 1, L_DRY = 2, L_MOORED = 3, L_MOORED_DRY = 4, L_LIFE = 5, L_STORES = 6, L_OLIVES = 7, L_HOME = 8, L_CREW = 9, L_POTS = 10, L_COMB = 11, L_YARD = 12, L_NIGHT = 13, L_EXTRA = 14;
 /** cut stalks to one wheat (or one flower) in the bag: a swing cuts dozens; and when a mown field stands again (s: a day) */
 /** a crop's seasons, in a few words; and a packet of seed's */
-const seasonsText = (c: CropSpec) => `${c.seasons.map((s) => SEASONS.find((x) => x.id === s)!.icon).join("")} ${c.seasons.join(" and ")}`;
+const seasonsText = (c: CropSpec) => setting.plain ? c.seasons.join(" and ") : `${c.seasons.map((s) => SEASONS.find((x) => x.id === s)!.icon).join("")} ${c.seasons.join(" and ")}`;
 const seedNote = (item: string) => { const c = CROPS.find((x) => x.seed === item); return c ? `${inSeason(c.crop, sky.season) ? "✓ In season" : "Out of season now"}: ${seasonsText(c)}` : ""; };
 /** what things are worth at the usual price */
 const worth = (items: Record<string, number>) => Object.entries(items).reduce((v, [k, n]) => v + n * priceOf(k), 0);

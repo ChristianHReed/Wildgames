@@ -27,6 +27,8 @@ export type Setting = {
   map: boolean;
   /** a compass on foot, marks on the map that guide you there, the ☰ menu in tabs, and messages that wait for each other (game/wayfind.ts, game/hud.ts) */
   wayfind: boolean;
+  /** its icons are drawn in one colour (tools/icons), so lists of seasons, hours and weather are in words, without a row of icons before them */
+  plain: boolean;
   /** the bag is a backpack with slots (pack.ts), and there are things to make by hand and at benches (making.ts) */
   pack: boolean;
   /** you can crouch, and creep up on what would hear you (game/game.ts `sneakStep`) */
@@ -43,7 +45,7 @@ export type Setting = {
   tourTexts: Record<string, string>;
 };
 export const setting: Setting = {
-  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, wayfind: false, pack: false, sneak: false, padMap: false, survival: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods", "Cook over a campfire", "Drink and rest"], tourIcon: "🏝️",
+  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, wayfind: false, plain: false, pack: false, sneak: false, padMap: false, survival: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods", "Cook over a campfire", "Drink and rest"], tourIcon: "🏝️",
   tourText: "It shows you how to get about, fish from a boat, grow and grind food, and cook a feast.",
 };
 export const useSetting = (s: Partial<Setting>) => { Object.assign(setting, s); };

@@ -10,6 +10,7 @@
  * How deep the water is and what the rod reaches still come first (catches.ts `bite`). `npm run loops` checks that no
  * season, hour or weather leaves a fisherman with nothing worth casting for.
  */
+import { setting } from "./setting";
 import { SPECIES, type Species, type Water } from "./catches";
 import { priceOf } from "./economy";
 import { SEASONS, seasonOf, type SeasonId } from "./seasons";
@@ -69,10 +70,12 @@ export const seaValue = (s: Species) => (s.n ?? 1) * priceOf(s.item);
 export function running(sea: Sea, tier: number, most = 3, water?: Water) {
   return SPECIES.filter((s) => (!water || s.water === water) && s.rod <= tier && mood(s, sea) > 1.2).sort((a, b) => mood(b, sea) * seaValue(b) - mood(a, sea) * seaValue(a)).slice(0, most);
 }
+const SKY_WORD: Record<WeatherId, string> = { clear: "clear skies", cloudy: "clouds", windy: "wind", rain: "rain", storm: "storms", fog: "fog" };
 /** when to look for a kind, in a line: its seasons, its hours and the weather it likes */
 export function whenRuns(s: Species) {
   const l = LIKES[s.name]; if (!l) return "";
   const list = (a: string[]) => a.join(" and ");
+  if (setting.plain) return `${list(l.season)}, ${list(l.watch.map((w) => WATCHES[w].name))}${l.sky ? `, likes ${list(l.sky.map((w) => SKY_WORD[w]))}` : ""}`;
   return `${l.season.map((id) => SEASONS.find((x) => x.id === id)!.icon).join("")} ${list(l.season)}, ${l.watch.map((w) => WATCHES[w].icon).join("")} ${list(l.watch.map((w) => WATCHES[w].name))}${l.sky ? `, likes ${l.sky.map((w) => WEATHER[w].icon).join("")}` : ""}`;
 }
 /** what a fisher on the mole would tell you */
