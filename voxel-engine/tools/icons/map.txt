@@ -1,0 +1,265 @@
+# Which icon stands for each emoji in The Realm: the icon's name, then the emojis. "ph:" is one of Phosphor's (fill), the rest are in own.txt.
+# An emoji the game uses and this list lacks stops the build. ⟦name⟧ in the realm's own files asks for an icon by name.
+# "ph-b:" and "ph-r:" are its bold and regular lines.
+coin 🪙 💰
+ph-b:check ✓ ✅ ✔
+ph-b:x ✕ ✖
+ph-b:list ☰
+ph:fish 🐟 🐡 🐬
+ph:fish-simple 🐠 🎏 🍣 🍤 🍢
+ph:backpack 🎒
+wheat 🌾
+ph:sailboat ⛵ 🛥
+ph:anchor ⚓
+ph:package 📦
+ph:scroll 📜 🗞
+ph:basket 🧺 🍱
+ph:hammer 🔨 🛠
+ph:hand-waving 👋
+ph:drop 💧 💦
+ph:fire 🔥
+rod 🎣 🎋
+ph:chat-circle-dots 💬
+jug 🏺 ⚱ 🫗
+ph:toolbox 🧰
+ph:handshake 🤝
+ph:shield 🛡
+ph:warehouse 🏚 🏭
+ph:axe 🪓
+ph:horse 🐎 🐴 🏇
+bow 🏹
+ph:plant 🌱
+ph:log 🪵
+barrel 🛢
+ph:hand ✋ 🤚
+ph:tree 🌳 🌴
+net 🥅 🕸
+ph:cooking-pot 🍲 🥘
+ph:trophy 🏆
+ph:lock-key 🔒
+ph:ladder 🪜
+ph:beer-stein 🍺 🥂
+candle 🕯 🪔
+ph:fork-knife 🍽
+ph-b:waves 🌊 🧜 🏖
+ph:jar-label 🧂 🫙 🥫 🍯
+ph:compass 🧭
+ph:book-open 📖
+ph:person-simple 🧍
+shell 🐚
+grapes 🍇
+ph:sparkle ✨ ✦ 🔮
+ph:heart ♥ 💌
+ph:heart#e0665a ❤
+ph-r:heart ♡ 🖤
+ph:moon 🌙 💤 😴 😌 🥱
+swords ⚔
+sheep 🐑
+ph-b:trend-up 📈
+lantern 🏮 🔦
+spear 🔱
+ph:caret-right ▸ ▶
+ph:caret-left ◀
+ph:caret-up ▲ ⤴
+ph:caret-down ▼ ▾
+ph:sun ☀
+ph:bread 🍞 🥖 🫓
+ph:leaf 🍂 🍃 🌿
+ph:recycle 🪱 ♻
+hide 🟤
+ore 🟠
+ph-r:square ▫ □
+ph-r:circle ○
+ph-r:triangle △
+ph-b:lasso 🪢 ⛓
+ph:map-pin 📍 📌
+ph:map-trifold 🗺
+ph:user 🧑‍✈ 🧑 👤 🧑‍🌾 🧑‍⚖ 👩 👨 👵 👴
+ph:image 🖼
+ph:bed 🛏
+meat 🍗 🍖 🥩
+crab 🦀
+crayfish 🦞
+ph:flag-pennant 🚩
+goat 🐐
+ph:arrow-clockwise ↻ 🔄
+ph:arrow-counter-clockwise ↶
+ph:arrow-u-up-left ↩
+ferryboat ⛴
+spool 🧵
+ph:paw-print 🐾 🐁
+cabbage 🥬 🥗
+ph:yarn 🧶
+ph:door 🚪
+cart 🛒
+rowboat 🚣 🛶
+deer 🦌
+ph:castle-turret 🏰
+pick ⛏
+ph:game-controller 🎮 🕹
+ph:wall 🧱
+rock 🪨 🗿
+ph:wine 🍷 🍾
+ph:warning ⚠
+ph:chair 🪑
+ph:paint-brush 🎨 🖌
+ph:bell 🔔 🛎
+ph:knife 🔪
+bang ❗
+ph:flower 🌼 🌻 🌹 🌺 💮 💠 💐 🪻
+olive 🫒
+ph:cheese 🧀
+pie 🥧
+ph:tent 🎪 🏕
+ph:calendar-dots 🗓
+ph:mountains ⛰ 🏞
+ph:suitcase-simple 🧳
+ph:house 🏡 🏠 🏘
+ph:crane 🏗
+ph:wind 💨 🌬
+helmet 🪖
+anvil ⚒
+ph:floppy-disk 💾
+ph:broom 🧽 🧹
+ph:crown 👑 🎖
+ph:checkerboard ♟
+bear 🐻
+ph:snowflake ❄ 🥶
+ph:confetti 🎉
+ph:t-shirt 👕 👘
+ph:music-notes 💃 🎵 ♪ ♩ 🥁
+ph:hand-tap 👆
+ph:globe 🌐
+ph:sword 🗡
+ph:egg 🥚 🍳
+apple 🍎 🍏 🍑
+ph:bowl-steam 🥣 🍵
+ph:cat 🦁 🐆
+ph:star ⭐ 🐘
+ph:hourglass ⏳ ⏱
+ph:medal 🥇 🥈 🥉 🏅 🎗
+ph:storefront 🏪 🛍
+ph:lightbulb 💡
+ph:question ❔ ❓ 🤔 🤷
+ph:megaphone 📣
+ph:smiley-x-eyes 😵 🤢
+sausage 🌭
+ph:scales ⚖
+boar 🐗
+wolf 🐺
+can 🚿
+ph:shovel
+ph:pants 👖
+ph:thumbs-up 👍
+ph:thumbs-down 👎
+ph:smiley 😊 🙂 😂
+ph:smiley-sad 😢
+ph:eye 👁 👀
+lemon 🍋 🍊
+ph:hand-arrow-up 🙌
+ph:hands-praying 🙏 🙇 👐
+ph:hands-clapping 👏
+ph:hand-pointing 👉
+ph:hand-fist 💪
+ph:diamond 💍
+ph:user-focus 🧔 💇
+ph:clipboard-text 📋
+ph:boot 🥾 👢
+ph:corners-out ⛶
+ph:tray-arrow-down 📥 📤
+ph:feather 🪶
+ph:pepper 🌶
+ph:gift 🎀 🎁
+ph:bowl-food 🥄
+ph:ear 👂
+tomato 🍅
+strawberry 🍓
+melon 🍉
+pumpkin 🎃
+hat 👒 🧢 👳
+ph:skull 🏴‍☠
+ph:bird 🦢 🐦 🐧 🕊
+ph:dice-five 🎲
+ph:gear ⚙
+ingot 🔩
+octopus 🐙 🦑
+eel 🐍
+sack 🥡
+ph:drop-half 🥛
+cherry 🍒 🫐
+ph:tree-evergreen 🌲
+hive 🐝
+ph:envelope-simple ✉
+prow 🐉
+ph:cloud-lightning ⛈
+ph:person-simple-swim 🏊
+ph:lighthouse 🗼
+mail 🦺 🥋 🧥
+hen 🐔
+ph:bank 🏛
+ph:folder-open 📂
+ph:bandaids 🤕
+wheel 🛞 ☸
+flint 🔺
+ph:wrench 🗜
+ph:key 🗝
+ph:cow 🐂
+ph:list-numbers 🧮
+ph:target 🎯 ⭕
+ph:pencil-line 🖋
+onion 🧅 🧆
+ph:carrot 🥕
+ph:person-simple-tai-chi 🧘
+crouch 🦵
+ph:speaker-high 🔊
+ph:anchor-simple 🪝
+ph:pizza 🍕
+ph:cake 🍰
+ph:potted-plant 🪴
+ph:signpost 🪧
+ph:cloud-sun ⛅
+ph:cloud ☁
+ph:cloud-rain 🌧
+ph:cloud-fog 🌫
+ph:sun-horizon 🌅 🌇
+ph:person-simple-walk 🚶
+ph:bicycle 🚲
+ship 🚢
+hut 🛖
+ph:eyeglasses 👓
+ph:arrow-fat-up ⬆ 🏝
+ph:arrow-fat-down ⬇
+ph:ruler 📐
+ph:fast-forward ⏩
+ph:drop-slash 🚱
+ph:church ⛪ ✝
+ph:acorn 🌰 🥥
+mushroom 🍄
+ph:magnet 🧲
+pear 🍐
+ph:book 📕 📗 📘
+ph:books 📚
+ph:crosshair-simple ◎
+ph:cross 📿
+planks 🪚
+ph:paint-bucket 🪣
+hoe 🪏
+# Swatches keep their colour ("#rrggbb" is the drawing's own colour, "/name#rrggbb" is laid over it). (teal and sky are for swap.txt.)
+ph:square#b8402f 🟥
+ph:square#3a69a8 🟦
+ph:square#5f9a4a 🟩
+ph:square#dcb23a 🟨
+ph:square#b3a68e/inset#f7f3ea ⬜ 🤍 ⚪
+ph:square#f1ece0/inset#26262a ⬛
+ph:square#7a4a86 🟪
+ph:square#8a6242 🟫
+ph:square#c8743a 🟧
+ph:square#8b9199 🩶
+ph:square#f1ece0/stripes#b8402f 🍬
+ph:square#f1ece0/stripes#3a69a8 🔷
+ph:circle#5f9a4a 🟢
+ph:circle#3a69a8 🔵
+ph:circle#b8402f 🔴
+ph:flower-tulip 🌸 🌷
+ph:square#2f8f8a teal
+ph:square#8cc0e0 sky

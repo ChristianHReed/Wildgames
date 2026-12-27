@@ -54,10 +54,14 @@ body.w-on.walk:not(.h-helm):not(.h-sea):not(.g-building):not(.g-dev) #w-way{disp
 #w-way .ways .threat{background:#b8321a;border-radius:6px;height:24px;top:2px;animation:gpulse .7s infinite}
 #w-way .ways .end::after{content:"";position:absolute;top:8px;border:6px solid transparent}
 #w-way .ways .end.l::after{right:19px;border-right:7px solid #b8321a}#w-way .ways .end.r::after{left:19px;border-left:7px solid #b8321a}
-#w-way .map{flex:none;width:28px;display:flex;align-items:center;justify-content:center;font-size:16px}
+#w-way .map{flex:none;width:32px;display:flex;flex-direction:column;gap:1px;align-items:center;justify-content:center;font-size:14px;line-height:1}#w-way .map::after{content:"Map";font:700 8.5px/1 system-ui,sans-serif}
 #w-way .says{display:block;height:16px;font:750 12px/16px system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px #000,0 0 2px #000,0 0 5px #000}
 #w-way:active .strip{filter:brightness(.9)}
 @media (prefers-reduced-motion:reduce){#w-way .ways .threat{animation:none}}
+/* a word under each round button that is only a picture */
+:is(#g-right>button,#s-btns button){flex-direction:column;gap:2px;font-size:17px!important}
+:is(#g-right>button,#s-btns button)::before{order:2;font:700 9px/1 system-ui,sans-serif;letter-spacing:.01em}
+#g-build-btn::before{content:"Build"}#g-bag::before{content:"Pack"}#g-menu::before{content:"Menu"}#s-btns button:nth-child(1)::before{content:"Emote"}#s-btns button:nth-child(2)::before{content:"Chat"}
 /* what stood in the middle under the top row makes room */
 html body.g-on.w-on #g-guide{top:calc(56px + var(--st) + var(--tut) + var(--cp))}
 html body.g-on.w-on #g-jobs{top:calc(56px + var(--st) + var(--tut) + var(--cp))}

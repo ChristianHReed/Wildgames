@@ -1,0 +1,15 @@
+# Where one emoji stood for something it isn't (a tree for the spade): what stands in the game's code, a tab, and an icon's name for each emoji in it.
+# A line that finds nothing any more stops the build.
+name:"Spade",icon:"🌳"	shovel
+🌳 spade	shovel
+name:"Sickle",icon:"🌙"	sickle
+🌙 Sickle	sickle
+"scythe"?"🌾":"🌙"	scythe sickle
+name:"Scythe",icon:"🌾"	scythe
+name:"Trowel",icon:"🌱"	trowel
+🌱 trowel	trowel
+🌱 Trowel	trowel
+.Hide="🟫"	hide
+Straw:"🟨"	wheat
+teal:"🟦"	teal
+sky:"🟦"	sky
