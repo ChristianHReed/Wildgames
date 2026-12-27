@@ -15,7 +15,8 @@ import { WATER_Y, hash, rect, smooth, type RGB } from "../island/chain/kit";
 import type { Water } from "../game/catches";
 import { broadAt, detailAt, seaAt, slopeAt, woodAt } from "./realm";
 import { farThings } from "./afar";
-import { FOLIAGE, TREES } from "./trees";
+import { FOLIAGE, GROWS, TREES } from "./trees";
+import { PLANTS, STALKS } from "./undergrowth";
 import { PATHS } from "./town";
 import { inTown, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
 
@@ -70,8 +71,6 @@ function innerOf(x: number, z: number): readonly RGB[] { const h = heightAt(x, z
 /** the woods' grid: a tree to a cell where they are thick, so crowns meet overhead */
 const CELL = 32 / 7;
 type Tree = { x: number; z: number; y: number; kind: number; yaw: number; s: number };
-/** which of TREES grow low down, and the brush under and between them */
-const LOW_WOOD = [3, 4, 5, 6], BUSH = 7, YOUNG_FIR = 8;
 /** the tree in a cell of the woods' grid, if one grows there: always the same one */
 function treeAt(i: number, j: number): Tree | null {
   const r = hash(i, j, 901), x = q((i + 0.2 + 0.6 * hash(i, j, 902)) * CELL), z = q((j + 0.2 + 0.6 * hash(i, j, 903)) * CELL);
@@ -81,7 +80,7 @@ function treeAt(i: number, j: number): Tree | null {
   if (h < 0.9 || h > 70 + hash(i, j, 905) * 12 || slopeAt(x + OX, z + OZ) > 0.95) return null;
   const k = hash(i, j, 906), pine = h + (noise(x * 0.008, z * 0.008, 907) - 0.5) * 50 > 24;
   // (brush at the wood's edge, and here and there under the trees)
-  const brush = k > (w < 0.3 ? 0.72 : 0.88), kind = brush ? (pine ? YOUNG_FIR : BUSH) : pine ? Math.floor((k / 0.88) * 3) : LOW_WOOD[Math.floor(hash(i, j, 910) * 4)]!;
+  const brush = k > (w < 0.3 ? 0.72 : 0.88), stand = pine ? GROWS.high : GROWS.low, kind = brush ? (pine ? GROWS.highBrush : GROWS.brush) : stand[Math.floor(hash(i, j, 910) * stand.length)]!;
   if (siteKeeps(x, z, brush ? 2.2 : 3)) return null; // (the big ones stand back from the roads, their crowns reaching over)
   return { x, z, y: h - 0.1, kind, yaw: Math.floor(hash(i, j, 908) * 4) * (Math.PI / 2), s: [0.85, 1, 1.18][Math.floor(hash(i, j, 909) * 3)]! };
 }
@@ -100,6 +99,23 @@ export function woodland(from = 60, to = 300): [number, number, number][] {
     const h = heightAt(px, pz); if (h > 1 && !trunkAt(px, pz, 2)) out.push([px, h, pz]);
   }
   return out;
+}
+// ── the undergrowth ──
+/** its grid: at most one plant (or one clump of it) to a cell */
+const PATCH = 32 / 14;
+/** the plant in a cell of the undergrowth's grid, if one grows there (undergrowth.ts): always the same one */
+function plantAt(i: number, j: number): { kind: keyof typeof PLANTS; x: number; z: number; y: number; yaw: number; s: number } | null {
+  const r = hash(i, j, 931), x = q((i + 0.15 + 0.7 * hash(i, j, 932)) * PATCH), z = q((j + 0.15 + 0.7 * hash(i, j, 933)) * PATCH);
+  if (r > 0.6) return null; // (never thicker than this: the land is asked nothing for the rest)
+  const h = heightAt(x, z); if (h < -0.7 || h > 72 || siteKeeps(x, z, 1.6)) return null;
+  const s = slopeAt(x + OX, z + OZ); if (s > 0.7) return null;
+  const drift = noise(x * 0.06, z * 0.06, 934), w = woodAt(x + OX, z + OZ);
+  const here: [keyof typeof PLANTS, number] = h < 0.08 ? ["cattail", waterAt(x, z) === "fresh" && s < 0.5 ? 0.6 * smooth(0.45, 0.6, drift) : 0]
+    : h < 0.7 ? ["cottongrass", 0]
+    : h > 34 ? ["heather", 0.6 * smooth(0.48, 0.62, drift) * (1 - 0.6 * smooth(0.5, 0.75, w))]
+    : w > 0.4 ? ["bracken", 0.55 * smooth(0.42, 0.62, drift)]
+    : h < 2.4 && s < 0.2 ? ["cottongrass", 0.5 * smooth(0.5, 0.65, drift)] : ["thistle", 0.07 * smooth(0.5, 0.65, drift)];
+  return r < here[1] ? { kind: here[0], x, z, y: q(h) - 0.04, yaw: Math.floor(hash(i, j, 935) * 4) * (Math.PI / 2), s: [0.85, 1, 1.15][Math.floor(hash(i, j, 936) * 3)]! } : null;
 }
 // ── the rocks ──
 /** a rock up in the hills (diggings.ts breaks stone, flint and ore out of them); `ore`: there is iron in it */
@@ -170,16 +186,21 @@ function grassAt(x: number, z: number): { thick: number; tall: number; bloom: nu
 }
 
 // ── what stands in a tile ──
-let wild: { trees: Kind[]; rock: Kind } | null = null;
+let wild: { trees: Kind[]; plants: Map<string, Kind>; rock: Kind } | null = null;
 /** the models every tile shares */
 const models = () => (wild ??= {
   trees: packed(smoothKinds(TREES.map((t, i) => ({ name: `tree-${i}`, parts: t.parts(), at: [] })))),
+  plants: new Map(Object.entries(PLANTS).map(([n, p]) => [n, packed(smoothKinds([{ name: p.name, parts: p.parts(), at: [] }]))[0]!])),
   rock: packed(smoothKinds([{ name: "outcrop", parts: outcrop(97), at: [] }]))[0]!,
 });
 function wildKinds(x0: number, z0: number): Kind[] {
   const m = models(), out: Kind[] = [], by: Placement[][] = m.trees.map(() => []);
   for (const t of trees(x0, z0, TILE)) by[t.kind]!.push({ x: t.x, y: q(t.y), z: t.z, yaw: t.yaw, scale: t.s });
   by.forEach((at, i) => { if (at.length) out.push({ ...m.trees[i]!, at }); });
+  // what grows under and between them
+  const low = new Map<string, Placement[]>(), n = Math.round(TILE / PATCH), i0 = Math.round(x0 / PATCH), j0 = Math.round(z0 / PATCH);
+  for (let j = j0; j < j0 + n; j++) for (let i = i0; i < i0 + n; i++) { const p = plantAt(i, j); if (p) { let l = low.get(p.kind); if (!l) low.set(p.kind, (l = [])); l.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, scale: p.s }); } }
+  for (const [k, at] of low) out.push({ ...m.plants.get(k)!, at });
   // a rock here and there up the hills
   const rocks: Placement[] = [];
   for (let x = x0 + 1; x < x0 + TILE; x += 2) for (let z = z0 + 1; z < z0 + TILE; z += 2) {
@@ -199,7 +220,7 @@ export function realmScene(phone: boolean): Scene {
     heightAt, groundColor, innerOf, grass: grassAt,
     kinds: () => smoothKinds(siteKinds(heightAt)),
     sea: { floorY: -11, floor: bed[3], wade: 1.15, clear: 6 },
-    sway: { stalk: SWAY.stalk, leaf: () => [...SWAY.leaf(), ...LEAVES, ...FOLIAGE] },
+    sway: { stalk: () => [...SWAY.stalk(), ...STALKS], leaf: () => [...SWAY.leaf(), ...LEAVES, ...FOLIAGE] },
     spawn: { x: -11.4, y: 5.2, z: 0.6, yaw: -Math.PI / 2, pitch: -0.04 },
     orbit: { yaw: 0.6, pitch: 0.6, dist: 150, tx: 0, tz: 10 },
     stream: {

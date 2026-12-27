@@ -232,3 +232,14 @@ Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the m
 | Castle, standing: median | 33 ms | 38 ms (a profile put both at 49 ms, so this is noise) |
 | Saltmouth, standing: median / slowest 5% | none | 43 / 61 ms |
 | JS heap after loading | 44 MB | 46 to 48 MB |
+
+**With the plants from ProcThreeTree's designs** (new tree shapes, and bracken, heather, cotton grass, thistles and cattails), against main just before them: headless, a phone-sized page, processor slowed 4x, standing still, one run each. Not measured: a real phone.
+
+| Place | Triangles a frame, before | after | Frame's own work, before | after |
+| --- | --- | --- | --- | --- |
+| Thickest bracken, under trees | 154k | 212k | 54 ms | 46 ms |
+| Heather on the heights | 261k | 264k | 39 ms | 37 ms |
+| Cattails at the lake | 121k | 122k | 42 ms | 37 ms |
+| Birch and oak wood | 217k | 230k | 44 ms | 41 ms |
+
+- The differences in time are within what one run varies by. The undergrowth is at most one plant in a 2.3 m square, and from some 27 m on each stalk is one triangle (`Part.coarse`). If the woods are slow on a phone, lower the bracken's share in `plantAt` first.
