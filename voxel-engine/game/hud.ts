@@ -46,6 +46,16 @@ body.g-on{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)
 #g-sheet .warn{color:#ffb08a}
 #g-sheet #view::before{content:"🗺 "}
 
+/* (The Realm: what you open most on top, the rest in tabs, so all of it fits the screen: menu()) */
+#g-sheet.tabbed{width:min(356px,calc(100vw - 16px - var(--sl) - var(--sr)));grid-template-columns:repeat(4,1fr);gap:5px;background:rgba(22,38,44,.95)}#g-sheet.tabbed.on{display:grid}
+#g-sheet.tabbed .off{display:none!important}#g-sheet.tabbed .name{display:none}
+#g-sheet.tabbed>*{grid-column:span 2;min-width:0;box-sizing:border-box}#g-sheet.tabbed>button{padding:0 9px;font-size:14px;line-height:1.15}
+#g-sheet.tabbed>.quick{grid-column:span 1;height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 2px;font-size:12px;text-align:center;background:linear-gradient(rgba(92,62,36,.95),rgba(58,38,22,.95));border:1.5px solid #c9a04a}
+#g-sheet.tabbed>.quick b{font-size:23px;line-height:1}
+#g-sheet.tabbed>#g-sound{grid-row:span 3}
+#g-sheet .tabs{grid-column:1/-1!important;display:flex;gap:4px;border-bottom:1px solid var(--g-edge);padding-bottom:5px}
+#g-sheet .tabs button{flex:1;height:40px;padding:0;border-radius:10px;background:none;color:var(--g-text);font:700 13.5px system-ui,sans-serif}#g-sheet .tabs button.on{background:#f3e7c6;color:#2a1a08}
+
 /* the engine's own builder controls are tucked away until asked for (menu ▸ Builder tools) */
 body.g-on:not(.g-dev) #tools,body.g-on:not(.g-dev) #hud.stats{display:none!important}
 body.g-on #hud{left:50%;right:auto;transform:translateX(-50%);bottom:auto;top:calc(56px + var(--st) + var(--tut));background:var(--g-glass);color:var(--g-text);border-radius:12px;padding:6px 10px;max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center}
@@ -110,6 +120,8 @@ html body.g-on.g-guided #g-guide{display:flex}
 #g-guide b{font-size:18px;line-height:1}#g-guide em{font-style:normal;font-weight:600;opacity:.8;white-space:nowrap}#g-guide u{text-decoration:none;white-space:nowrap;font-weight:750;color:#ffd45a}#g-guide u:empty{display:none}#g-guide u.low{color:#ff8a70}
 #g-guide i{flex:none;width:16px;height:16px;background:#ffd45a;clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%)}
 html body.g-on.g-guided #g-jobs{top:calc(106px + var(--st) + var(--tut))}
+/* (held upright: beside the tool, not over it) */
+@media (max-width:760px) and (orientation:portrait){html body.g-on:not(.h-helm) #g-guide{left:calc(126px + (100vw - 126px - 60px)/2);max-width:calc(100vw - 190px)}}
 body.g-building #g-guide,body.g-dev #g-guide{display:none!important}
 
 /* ── the thumb buttons (right hand) ── */
@@ -157,6 +169,7 @@ body:not(.touchy) #g-act2{bottom:calc(38px + var(--sb))}
   body.touchy #g-act{bottom:calc(104px + var(--sb));width:76px;height:76px}
   body.touchy #g-act2{bottom:calc(110px + var(--sb));right:calc(100px + var(--sr))}
   body.g-on #jump{bottom:calc(20px + var(--sb))!important;width:64px;height:64px}
+  body.g-guided.w-on #g-say{top:calc(108px + var(--st));transform:translateX(-50%)}
   body:not(.g-guided) #g-noticed{top:calc(56px + var(--st) + var(--tut))}
   body.touchy #g-crouch{bottom:calc(24px + var(--sb));right:calc(96px + var(--sr));width:56px;height:56px}
   body.touchy #g-guard{bottom:calc(186px + var(--sb));right:calc(100px + var(--sr));width:60px;height:60px}
@@ -173,7 +186,7 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride:not(.g-reins) #ju
 
 /* ── messages ── */
 #g-say{position:fixed;left:50%;top:35%;transform:translate(-50%,-50%);max-width:calc(100vw - 40px);box-sizing:border-box;padding:10px 16px;border-radius:16px;font:700 16px system-ui,sans-serif;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 1px 3px #0008}
-#g-say.on{opacity:1}
+#g-say.on{opacity:1}#g-say p{margin:0}#g-say p+p{margin-top:7px;padding-top:7px;border-top:1px solid var(--g-edge)}
 #g-tug{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 0 #ffd24a00;transition:box-shadow .15s}
 #g-tug.on{animation:gtug .35s infinite}
 @keyframes gtug{0%,100%{box-shadow:inset 0 0 40px 12px #ffcf4a99}50%{box-shadow:inset 0 0 80px 26px #ff8a3acc}}
@@ -394,7 +407,7 @@ export class Hud {
     const sh = mk("g-sheet"); sh.classList.add("g-glass");
     sh.addEventListener("pointerdown", (e) => e.stopPropagation());
     // a tap on any menu entry closes the menu (after the entry has done its job)
-    sh.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("button")) setTimeout(() => this.sheet(false), 0); });
+    sh.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("button") && !(e.target as HTMLElement).closest(".tabs")) setTimeout(() => this.sheet(false), 0); });
     // the hints line comes up for a few seconds at the start and when the tool changes, then gets out of the way
     this.hint(8);
     const tb = document.getElementById("toolbar");
@@ -449,7 +462,7 @@ export class Hud {
     this.watch?.disconnect(); cancelAnimationFrame(this.circleRaf);
     // the page's own buttons in the ☰ menu (night, camera, graphics…) wait out of sight for the next menu
     const park = document.getElementById("g-park") ?? Object.assign(document.body.appendChild(document.createElement("div")), { id: "g-park", hidden: true });
-    for (const e of [...this.el["g-sheet"]!.children]) if (e.id) park.appendChild(e);
+    for (const e of [...this.el["g-sheet"]!.children]) if (e.id) { e.classList.remove("off"); park.appendChild(e); }
     for (const [id, e] of Object.entries(this.el)) if (id !== "g-faint") e.remove(); // (the faint screen is the page's)
     this.el = { "g-faint": this.el["g-faint"]! };
     this.circleDone = null; this.onBag = this.onClose = this.onCoins = this.onTool = this.onOff = this.onSeed = this.onSky = this.onGuide = () => {};
@@ -474,20 +487,32 @@ export class Hud {
   }
   /**
    * Fill the ☰ menu: the page's own buttons (moved in whole, so they keep working: night, camera, overview, tour)
-   * and the game's entries. A null is a divider.
+   * and the game's entries. A null is a divider. With tabs among them (`{ tab }`), what comes before the first is a
+   * row of big tiles that always shows, and each tab holds what follows it; the one last used opens first.
    */
-  menu(items: (string | { label: string; go: () => void; warn?: boolean; on?: () => boolean } | null)[]) {
+  menu(items: (string | { tab: string } | { label: string; go: () => void; warn?: boolean; on?: () => boolean } | null)[]) {
     const sh = this.el["g-sheet"]!, name = document.createElement("div");
     name.className = "name"; name.textContent = setting.title; sh.replaceChildren(name);
+    const tabs: string[] = [], of: { e: HTMLElement; tab: number }[] = [], bar = document.createElement("div"); bar.className = "tabs";
+    const show = (k: number) => { this.tab = k; for (const o of of) o.e.classList.toggle("off", o.tab !== k); [...bar.children].forEach((b, i) => { b.classList.toggle("on", i === k); b.setAttribute("aria-pressed", String(i === k)); }); };
+    const put = (e: HTMLElement) => { sh.appendChild(e); if (tabs.length) of.push({ e, tab: tabs.length - 1 }); };
+    const tabbed = items.some((i) => i && typeof i === "object" && "tab" in i); sh.classList.toggle("tabbed", tabbed);
     for (const it of items) {
-      if (it === null) { sh.appendChild(document.createElement("hr")); continue; }
-      if (typeof it === "string") { const e = document.getElementById(it); if (e) sh.appendChild(e); continue; }
+      if (it === null) { put(document.createElement("hr")); continue; }
+      if (typeof it === "object" && "tab" in it) {
+        const k = tabs.push(it.tab) - 1, b = document.createElement("button"); b.textContent = it.tab; b.addEventListener("click", (e) => { e.stopPropagation(); show(k); });
+        if (!k) sh.appendChild(bar); bar.appendChild(b); continue;
+      }
+      if (typeof it === "string") { const e = document.getElementById(it); if (e) put(e); continue; }
       const b = document.createElement("button"); b.textContent = W(it.label); if (it.warn) b.className = "warn";
+      if (tabbed && !tabs.length) { const [icon, ...words] = W(it.label).split(" "); b.className = "quick"; b.innerHTML = `<b>${icon}</b>${words.join(" ")}`; }
       b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); if (it.on) b.classList.toggle("on", it.on()); else this.sheet(false); }); // (a switch stays open to show its state; anything else closes the menu)
       if (it.on) b.classList.toggle("on", it.on());
-      sh.appendChild(b);
+      put(b);
     }
+    if (tabs.length) show(Math.min(this.tab, tabs.length - 1));
   }
+  private tab = 0;
   /** how many things are in the bag (the badge on 🎒) */
   bagCount(n: number) {
     const e = this.el["g-bag"]!.querySelector(".n") as HTMLElement, t = n > 0 ? String(n > 99 ? "99+" : n) : "";
@@ -697,7 +722,26 @@ export class Hud {
     const html = list.map((j) => `<span>${j.icon} ${j.name} ${j.text ?? `${Math.ceil(j.left)}s`}</span>`).join("");
     if (this.el["g-jobs"]!.innerHTML !== html) this.el["g-jobs"]!.innerHTML = html;
   }
+  /** what was said lately, newest first, for the menu's list */
+  readonly heard: { text: string; at: number }[] = [];
+  private lines: { text: string; till: number }[] = [];
+  /** up to two messages at once: one that has not had its time yet moves up a line for the next */
+  private sayBoth(text: string, secs: number) {
+    const now = performance.now(), t = W(text), old = this.lines.find((l) => l.text === t);
+    if (old) old.till = Math.max(old.till, now + secs * 1000);
+    else { this.lines = [...this.lines.filter((l) => l.till > now + 250), { text: t, till: now + secs * 1000 }].slice(-2); }
+    if (this.heard[0]?.text !== t) { this.heard.unshift({ text: t, at: now }); this.heard.length = Math.min(30, this.heard.length); } else this.heard[0].at = now;
+    const draw = () => {
+      const s = this.el["g-say"]; clearTimeout(this.sayT); if (!s) return;
+      const n = performance.now(), l = this.lines.filter((x) => x.till > n);
+      s.classList.toggle("on", l.length > 0); if (!l.length) { this.lines = []; return; } // (the words stay while it fades)
+      if (l.length !== this.lines.length || old === undefined || !s.childElementCount) { this.lines = l; s.replaceChildren(...l.map((x) => Object.assign(document.createElement("p"), { textContent: x.text }))); }
+      this.sayT = window.setTimeout(draw, Math.min(...l.map((x) => x.till)) - n + 5);
+    };
+    draw();
+  }
   say(text: string, secs = 1.6) {
+    if (setting.wayfind) { this.sayBoth(text, secs); return; }
     const s = this.el["g-say"]!; s.textContent = W(text); s.classList.add("on");
     clearTimeout(this.sayT); this.sayT = window.setTimeout(() => s.classList.remove("on"), secs * 1000);
   }
