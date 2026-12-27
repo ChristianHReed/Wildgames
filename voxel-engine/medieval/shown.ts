@@ -1,5 +1,5 @@
 /**
- * What is on display in Lakeside and what can be done with it (game/shown.ts): the goods on every stall and shelf are
+ * What is on display in Lakeby and what can be done with it (game/shown.ts): the goods on every stall and shelf are
  * for sale, the smith's and the carpenter's tools too, and the forge, the loom, the kegs, the chests and the plough are
  * there to be used. Where the loose things lie comes with the models they lie on (loose.ts, rooms.ts); `WHAT` says what
  * each is. A new town hands its own houses, stalls and trades to the same functions.

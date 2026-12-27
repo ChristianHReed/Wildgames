@@ -1,5 +1,5 @@
 /**
- * What lies about in Millford and the castle to be bought, taken and used (game/shown.ts), as shown.ts does for Lakeside: the
+ * What lies about in Millwath and the castle to be bought, taken and used (game/shown.ts), as shown.ts does for Lakeby: the
  * pots on the potter's shelves, the hams on the butcher's hooks, the arms in the armoury's racks; and the work to do at
  * the kiln, the vats, the mill's stones and the kitchen's fire.
  */
@@ -181,7 +181,7 @@ export function armed(key: string, id: string, at: At, how: How, t?: Trade, more
   return { id: key, icon: g.icon, name: cloth ? name : `the ${name}`, ...at, tris: onRack(id, how), r: how === "worn" ? 0.4 : how === "faces" ? 0.3 : 0.24, up: { stood: 1.3, hung: -0.4, lies: /bow$/.test(id) ? 0 : 0.14, worn: 1.2, faces: 0 }[how], owned: id, price: g.price, back: 1, said: `${g.icon} The ${name} ${cloth ? "are" : "is"} yours`, ...(t ? { shut: shut(t) } : {}), ...more };
 }
 const SHEAF: What = { icon: "🪶", name: "a sheaf of six arrows", r: 0.12, up: 0.4, item: "Arrow", n: 6, price: 6 };
-/** what lies on Millford's market stalls: the ale, the pots and the leather (`at`: the stall) */
+/** what lies on Millwath's market stalls: the ale, the pots and the leather (`at`: the stall) */
 export function stallThings(id: string, at: At, what: "Ale" | "Pottery" | "Leather" | "Salt fish" | "Spices" | "Wine", t: Trade): Shown[] {
   const l: Loose[] = [], y = 0.84;
   if (what === "Ale") for (let k = 0; k < 3; k++) l.push({ what, x: -0.65 + k * 0.62, y, z: 0.2, tris: keg() });

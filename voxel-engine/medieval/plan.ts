@@ -1,4 +1,4 @@
-/** What the plans of Millford and the castle share: a house on its plot, points in it, the ground it needs. */
+/** What the plans of Millwath and the castle share: a house on its plot, points in it, the ground it needs. */
 import { inR, rect, type P2, type Rect } from "../island/chain/kit";
 import { cobbles } from "./town";
 import type { TownHouse } from "./kit";

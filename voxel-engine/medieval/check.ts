@@ -1,5 +1,5 @@
 /**
- * Lakeside's trade and upgrades checked as data (npm run realm):
+ * Lakeby's trade and upgrades checked as data (npm run realm):
  *
  *  - over a whole year, hour by hour, nothing a trade or the pedlar sells can be sold at the market for more than it cost,
  *    loose or by the crate at the top rank, and no regular pays more for a thing than it costs in town
@@ -80,7 +80,7 @@ for (const t of MAKERS) for (const b of t.buys ?? []) need(t.name, b.item);
 if (TRADING.join() !== `${REALM},${MILLFORD},${SALTMOUTH}`) problems.push(`the market prices are for ${TRADING.join()}, not ${REALM}, ${MILLFORD} and ${SALTMOUTH}`);
 
 // ── a year of prices ──
-/** what a thing costs to buy, at the cheapest: at Lakeside, and at Millford and the castle over it (what is cheap in one and dear in the other is trade, and worth the drive) */
+/** what a thing costs to buy, at the cheapest: at Lakeby, and at Millwath and the castle over it (what is cheap in one and dear in the other is trade, and worth the drive) */
 type Cost = Map<string, number>;
 const costs: Record<string, Cost> = {}, boards: Record<string, ReturnType<typeof lakeside>["work"]> = {};
 function shops(town: string, makers: readonly Shop[], lay: () => void) {
@@ -93,9 +93,9 @@ function shops(town: string, makers: readonly Shop[], lay: () => void) {
   if (makers === TRADES) for (const k of PACK) sells(k, Math.ceil(priceOf(k) * DEAR));
 }
 let teams: ReturnType<typeof lakeside>["teams"];
-shops(REALM, TRADES, () => { const l = lakeside(() => 1); teams = l.teams; boards.Lakeside = l.work; });
-shops(MILLFORD, [...MILLFORD_TRADES, ...CASTLE_TRADES], () => { boards.Millford = millford(() => 1, teams).work; boards["the castle"] = castle(() => 1, teams).work; });
-shops(SALTMOUTH, SALTMOUTH_TRADES, () => { boards.Saltmouth = saltmouth(() => 1, teams).work; });
+shops(REALM, TRADES, () => { const l = lakeside(() => 1); teams = l.teams; boards.Lakeby = l.work; });
+shops(MILLFORD, [...MILLFORD_TRADES, ...CASTLE_TRADES], () => { boards.Millwath = millford(() => 1, teams).work; boards["the castle"] = castle(() => 1, teams).work; });
+shops(SALTMOUTH, SALTMOUTH_TRADES, () => { boards.Saltwick = saltmouth(() => 1, teams).work; });
 const best = new Map<string, number>(), paid = new Map<string, number>(), bad = new Set<string>();
 const gain = new Map<string, number>();
 for (let day = 0; day < YEAR; day++) for (let hour = 0; hour < 24; hour++) {

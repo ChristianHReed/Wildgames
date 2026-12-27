@@ -61,14 +61,14 @@ export const GEAR: Gear[] = [
 
   A("kettle-hat", "head", "Kettle hat", "🪖", 60, 0.08, 0, "A broad iron brim"),
   A("mail-coif", "head", "Mail coif", "🪖", 130, 0.12, 0.01, "Rings over head and neck"),
-  A("great-helm", "head", "Great helm", "🪖", 280, 0.18, 0.02, "You hear your own breathing, and not much else"),
+  A("great-helm", "head", "Spectacle helm", "🪖", 280, 0.18, 0.02, "An iron cap with guards round the eyes, and mail at the neck"),
   A("gambeson", "body", "Gambeson", "🥋", 80, 0.18, 0, "A quilted coat: warm, light, and better than nothing"),
   A("hauberk", "body", "Mail hauberk", "🦺", 270, 0.3, 0.04, "Thirty thousand rings, says Godfrey"),
-  A("coat-of-plates", "body", "Coat of plates", "🦺", 540, 0.42, 0.07, "Iron plates riveted under red cloth"),
+  A("coat-of-plates", "body", "Laced plate coat", "🦺", 540, 0.42, 0.07, "Small iron plates laced together with leather"),
   A("leather-greaves", "legs", "Leather greaves", "👢", 45, 0.06, 0, "Boiled hide, laced behind"),
   A("steel-greaves", "legs", "Steel greaves", "👢", 170, 0.12, 0.02, "Wolves go for the legs"),
   A("round-shield", "shield", "Round shield", "🛡️", 70, 0.35, 0.01, "Lime boards and an iron boss"),
-  A("heater-shield", "shield", "Heater shield", "🛡️", 210, 0.5, 0.02, "A knight's shield, painted red and gold"),
+  A("heater-shield", "shield", "Painted shield", "🛡️", 210, 0.5, 0.02, "A broad round board, painted in a red and gold whorl"),
 ];
 export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
 export const WEAPON_CLASSES: Record<WeaponClass, { name: string; icon: string; use: string }> = {

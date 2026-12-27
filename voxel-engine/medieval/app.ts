@@ -44,7 +44,7 @@ const noFire = (x: number, z: number) => (inTown(x, z) ? "No open fires in the t
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
 const NEAR = 560;
 
-/** which of the realm's places is nearest: Lakeside, Millford, the castle or Saltmouth */
+/** which of the realm's places is nearest: Lakeby, Millwath, the castle or Saltwick */
 const nearest = (x: number, z: number) => [[0, 0], [O.x, O.z], [C.x, C.z], [P.x, P.z]].map(([a, b], i) => [Math.hypot(a! - x, b! - z), i] as const).sort((p, q) => p[0] - q[0])[0]![1];
 
 /** the realm as the save in place has it (yours, or online the friend's you visit), to start at `at` */

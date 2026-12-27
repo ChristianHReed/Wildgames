@@ -1,5 +1,5 @@
 /**
- * Aldermere Castle, on the hill over Millford: a curtain wall you can walk all the way round, with a round tower on
+ * Aldermere Castle, on the hill over Millwath: a curtain wall you can walk all the way round, with a round tower on
  * each corner and a gatehouse to the east, where a ramp comes up from the town. Inside it, a keep of four storeys, the great
  * hall, the kitchen, the barracks and the armoury, a stable, and a yard to train in.
  *
@@ -45,7 +45,7 @@ const BRAZIERS: P2[] = [c(24.6, 4.2), c(39, -4.4), c(39, 4.4), c(-13.6, -10.2), 
 const FOLD = [...ROOMS, KEEP_AT, HALL_AT].map((o) => pad(o, 0.9));
 
 const road = (pts: P2[], w: number) => PATHS.add(pts, w);
-// up from Millford's square, and the ways about the yard
+// up from Millwath's square, and the ways about the yard
 road([[-784, 478], [-810, 478], [-860, 474], [-920, 462], [RAMP.x1, C.z], [RAMP.x0 - 6, C.z]], 1.8);
 road([c(30, 0), c(8, 0), c(-6, -2), c(-15, -12)], 1.5); road([c(-6, -2), c(-10, 6), c(-11.6, 10)], 1.1); road([c(2, 0), c(2, 12), c(8, 15.6)], 0.9); road([c(8, 0), c(9, -8), c(8, -15.6)], 0.9);
 

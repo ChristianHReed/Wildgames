@@ -1,6 +1,6 @@
 /**
  * The hired carter on the road (game/helpers.ts `captain`: in the islands she sails a second ship, here she drives a second
- * wagon). She leaves Lakeside in the morning, sells at Millford about midday and is home before dark, along the west road and
+ * wagon). She leaves Lakeby in the morning, sells at Millwath about midday and is home before dark, along the west road and
  * keeping to the left of it. Where she is comes from the clock alone, so it is the same on every device playing together.
  *
  * It is a wagon as yours is (game/wagon.ts), led the way another player's is; you can ride along on the seat beside her,
@@ -65,7 +65,7 @@ export class CarterWagon implements Extra {
   constructor(ground: Ground) {
     const k = { ...WAGONS[1]!, id: "carter", price: 0 };
     this.cart = new Wagon("carter", k, { x: this.way[0]![0], z: this.way[0]![1], yaw: 0 }, ground); this.cart.save = () => {}; // (it is where the clock says)
-    // (where she waits at Millford: turned round, at the start of the way home)
+    // (where she waits at Millwath: turned round, at the start of the way home)
     this.half = this.way.reduce((b, q, i) => (Math.hypot(q[0] - WEST[0], q[1] - WEST[1]) < Math.hypot(this.way[b]![0] - WEST[0], this.way[b]![1] - WEST[1]) + 0.5 ? i : b), 0);
   }
   carter(hired: boolean) { this.hired = hired; const w = this.cart; return hired ? { x: w.x + Math.sin(w.yaw) * 1.6, z: w.z + Math.cos(w.yaw) * 1.6 } : null; }

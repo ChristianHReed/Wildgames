@@ -382,7 +382,7 @@ const pressAt = (band: number, under = 0.0035, above = 0.03): Press => (y) => (y
 
 /** an iron hat, mail or a helmet (game/arms.ts, by id), for a head */
 function helmOf(id: string, H: HeadShape): Hat | null {
-  const m = new Low(), steel: RGB = hx("#a9b0b6"), dark: RGB = hx("#6d757c"), slit: RGB = hx("#17191c"), brass: RGB = hx("#c9a045");
+  const m = new Low(), steel: RGB = hx("#a9b0b6"), dark: RGB = hx("#6d757c"), brass: RGB = hx("#c9a045");
   if (id === "kettle-hat") {
     m.add(turn({ n: 20, p: [[0.092, 0.181, dark], [0.172, 0.152, dark], [0.175, 0.157, steel], [0.112, 0.189, steel], [0.1115, 0.204, dark], [0.106, 0.232, steel], [0.086, 0.26, steel], [0.045, 0.279, steel], [0, 0.284, steel]], warp: (a, r, y) => [r, y - (r > 0.15 ? 0.008 * Math.max(0, Math.cos(a)) : 0)] }));
     for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + 0.3; m.add(ball([0.112 * Math.sin(a), 0.1965, CZ + 0.004 - 0.112 * SZ * Math.cos(a)], 0.0045, 0.0045, 0.0045, brass, 5, 3)); }
@@ -395,12 +395,21 @@ function helmOf(id: string, H: HeadShape): Hat | null {
     m.add(jawHair(H, { to: 66, cols: 8, rows: 3, top: [[0, 0.018], [30, 0.028], [50, 0.052], [58, 0.075], [66, 0.09]], bottom: () => -0.03, out: () => 0.014, taper: 0.9, k: (r: number, c: number) => ring(r, c) }));
     return { mesh: m, press: () => 0.003, bald: true };
   }
-  if (id === "great-helm") {
-    const t = turn({ n: 18, sz: 1.18, p: [[0.104, -0.022, dark], [0.122, -0.02, dark], [0.1255, 0.0, steel], [0.129, 0.09, steel], [0.127, 0.172, dark], [0.1245, 0.178, steel], [0.108, 0.262, steel], [0.098, 0.276, steel], [0, 0.282, steel]], warp: (a, r, y) => [r, y - (y < 0.02 ? 0.02 * Math.max(0, Math.cos(a)) : 0)] });
-    t.front([[-0.108, 0.124], [0.108, 0.124], [0.108, 0.138], [-0.108, 0.138]], slit); // the sights
-    t.front([[-0.011, -0.03], [0.011, -0.03], [0.011, 0.25], [-0.011, 0.25]], brass); t.front([[-0.1, 0.142], [0.1, 0.142], [0.1, 0.16], [-0.1, 0.16]], brass);
-    for (const x of [0.032, 0.05, 0.068]) for (const y of [0.03, 0.055, 0.08]) t.front([[x - 0.0045, y - 0.0045], [x + 0.0045, y - 0.0045], [x + 0.0045, y + 0.0045], [x - 0.0045, y + 0.0045]], slit);
-    m.add(t); return { mesh: m, press: () => 0.003, bald: true, shut: true };
+  if (id === "great-helm") { // the spectacle helm: an iron cap with guards round the eyes and mail at the neck; the face shows
+    const band: RGB = hx("#59616a"), cz = CZ + 0.004, sz = 1.16;
+    const dome: [number, number][] = [[0.121, 0.188], [0.115, 0.222], [0.1, 0.254], [0.073, 0.278], [0.038, 0.292], [0.012, 0.296]];
+    m.add(turn({ n: 18, sz, p: [[0.106, 0.164, dark], [0.121, 0.163, dark], [0.124, 0.168, band], [0.124, 0.188, band], ...dome.map(([r, y]) => [r, y, steel] as [number, number, RGB]), [0.007, 0.318, band], [0, 0.32, band]] }));
+    // the bands over the crown, front to back and side to side
+    const over = (at: (r: number, y: number, q: number) => V3) => { const path = [...dome.map(([r, y]) => at(r + 0.002, y + 0.002, -1)), at(0, 0.299, 1), ...dome.slice().reverse().map(([r, y]) => at(r + 0.002, y + 0.002, 1))]; m.add(tube(path, path.map(() => 0.0065), band, 4)); };
+    over((r, y, q) => [0, y, cz + q * r * sz]); over((r, y, q) => [q * r, y, cz]);
+    // the spectacles: a ring round each eye, joined to the brow, and a guard down the nose
+    for (const q of [-1, 1]) m.add(tube(Array.from({ length: 13 }, (_, i) => { const t = (i / 12) * Math.PI * 2; return headAt(H, rad(q * (20 + 15 * Math.cos(t))), 0.13 + 0.023 * Math.sin(t), 0.014); }), Array(13).fill(0.006), band, 5));
+    m.add(tube([headAt(H, 0, 0.168, 0.016), headAt(H, 0, 0.135, 0.018), headAt(H, 0, 0.1, 0.03)], [0.009, 0.008, 0.006], band, 5));
+    // mail hanging over the neck, from the temples round the back
+    const ys = [0.012, 0.045, 0.08, 0.115, 0.145, 0.17], o: V3[][] = [], n: V3[][] = [];
+    for (let i = 0; i <= 16; i++) { const a = rad(72 + i * (216 / 16)); o.push(ys.map((y, j) => headAt(H, a, y, 0.022 - j * 0.0018))); n.push(ys.map((y) => headAt(H, a, y, 0.008))); }
+    m.add(sheet(o, n, (r, c) => ((r + c) & 1 ? hx("#878f96") : hx("#6f777f"))));
+    return { mesh: m, press: () => 0.003, bald: true };
   }
   return null;
 }

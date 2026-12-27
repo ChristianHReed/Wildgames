@@ -1,5 +1,5 @@
 /**
- * Saltmouth, the sea port: where the river that leaves Lakeside's lake runs out past Millford into the gulf, on the west
+ * Saltwick, the sea port: where the river that leaves Lakeby's lake runs out past Millwath into the gulf, on the west
  * bank, below the hill with the beacon on it. A stone quay deep enough for the biggest ships there are, the harbourmaster
  * who sells them, a shipwright, a sail loft, a cooperage, a salter with his pans on the shore, and a market that is rich
  * in fish, salt and foreign wine and has no bread.
@@ -38,8 +38,8 @@ export const HOUSES: Built[] = [
   { ...post(-19.4, 9.4, E), seed: 304, hx: 3.255, hz: 2.755, floors: 2, roof: "slate", daub: M.daubC, sign: M.oakB, room: "cooper", who: "Hamond", what: "The cooperage, west of the square" },
   { ...post(8.4, 16.4, S), seed: 305, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daub, sign: M.red, room: "fishmonger", who: "Gunnora", what: "The fishmonger's, south of the square" },
   { ...post(-8, 16.6, S), seed: 306, hx: 4.255, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB, chimney: true, sign: M.green, room: "sailmaker", who: "Jocelyn", what: "The sail loft, south of the square" },
-  { ...post(-35.6, -37, E), seed: 307, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Marjory", what: "The first cottage on the Millford road" },
-  { ...post(-18.4, -34, W), seed: 308, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubC, chimney: true, room: "home", who: "Tobias", what: "The tall house on the Millford road" },
+  { ...post(-35.6, -37, E), seed: 307, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Marjory", what: "The first cottage on the Millwath road" },
+  { ...post(-18.4, -34, W), seed: 308, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubC, chimney: true, room: "home", who: "Tobias", what: "The tall house on the Millwath road" },
   { ...post(-35, -8.6, N), seed: 309, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubB, chimney: true, room: "home", who: "Lettice", what: "The cottage on the west lane, north side" },
   { ...post(-37, 9, S), seed: 310, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Barnaby", what: "The cottage on the west lane, south side" },
   { ...post(-8.4, 28.4, E), seed: 311, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubD, chimney: true, room: "home", who: "Emmot", what: "The cottage on the lane to the shore" },
@@ -68,7 +68,7 @@ export const HARBOUR = (h: (x: number, z: number) => number): Harbour => ({
 });
 
 const road = (pts: P2[], w = 1.4) => PATHS.add(pts, w);
-// from Millford: along the castle road's foot, over the shoulder of the hills, and down to the river's mouth
+// from Millwath: along the castle road's foot, over the shoulder of the hills, and down to the river's mouth
 road([[-818, 480], [-836, 530], [-852, 600], [-862, 660], [-916, 716], [-948, 764], [-956, 796], [-996, 884], [-1012, 956], [-1020, 1068], [-1030, 1140], [-1036, 1228], [-1052, 1276], [-1076, 1332], [-1108, 1388], [-1148, 1452], [-1160, 1508], [-1138, 1564], [-1092, 1612], [-1060, 1650], [-1026, 1682], [-1010, 1712], [-1012, 1748], p(-32, -48), p(-27, -34), p(-22, -20), p(-15.4, -11), p(-11, -5)], 1.6);
 road([p(-13, 0), p(-30, 0), p(-44, -1), p(-52, -8), p(-51, -18), p(-49, -22.4)], 1.1); road([p(0, 10), p(-1, 24), p(-3, 32), p(-20, 34), p(-40, 28)], 1);
 

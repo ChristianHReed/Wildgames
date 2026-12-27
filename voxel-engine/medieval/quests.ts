@@ -8,15 +8,15 @@ import { TOWN, TOWN2 } from "./terms";
 
 type At = { x: number; z: number; where: string };
 const at = (x: number, z: number, where: string): At => ({ x, z, where });
-/** the ids of the boards their quests are counted at (Errands): Lakeside's, Millford's and the castle's */
+/** the ids of the boards their quests are counted at (Errands): Lakeby's, Millwath's and the castle's */
 export const LAKE = "lakeside", MILL = "millford", KEEP = "aldermere";
 const SQUARE = `by ${TOWN}'s market`, HALL = "in the castle";
 
-/** where the serjeants know of beasts, round the castle and round Lakeside */
+/** where the serjeants know of beasts, round the castle and round Lakeby */
 export const CASTLE_WOODS: readonly At[] = [at(-1256, 481, "west of the castle"), at(-1060, 240, "north of the castle"), at(-1100, 680, "south of the castle"), at(-1330, 640, "in the hills past the castle")];
 export const LAKE_WOODS: readonly At[] = [at(10, -220, "on the north road"), at(260, -60, "on the east road"), at(-240, -60, "in the woods to the west")];
 /** where a pedlar's pack may have come off, along the roads */
-export const DROPPED: readonly At[] = [at(-420, 20, "by the west road"), at(-240, 14, "by the west road"), at(-655, 226, "by the Millford road"), at(14, -154, "by the north road"), at(250, -36, "by the east road")];
+export const DROPPED: readonly At[] = [at(-420, 20, "by the west road"), at(-240, 14, "by the west road"), at(-655, 226, "by the Millwath road"), at(14, -154, "by the north road"), at(250, -36, "by the east road")];
 const pick = <T>(l: readonly T[], day: number, salt: number) => l[((day * 7 + salt * 3) % 101) % l.length]!;
 
 const bounty = (from: string, where: string, credit: string, woods: readonly At[], beasts: readonly (readonly [Prey, number, number, string])[], salt: number, thanks: string) => (day: number): Quest => {
@@ -51,7 +51,7 @@ export const QUESTS: readonly Told[] = [
 
   // ── told once ──
   { id: "barrel", icon: "🍺", name: "The barrel", from: "Edric", where: `in the inn, ${TOWN}`, credit: LAKE, pay: 45,
-    ask: "Winifred at the Black Swan owes me for a barrel of ale. She says it leaked. I say it leaked into her. Next time you're in Millford, find out, will you?", yes: "The Black Swan, in Millford, down the west road. Don't let her give you the eel pie story.",
+    ask: "Winifred at the Black Swan owes me for a barrel of ale. She says it leaked. I say it leaked into her. Next time you're in Millwath, find out, will you?", yes: "The Black Swan, in Millwath, down the west road. Don't let her give you the eel pie story.",
     steps: [
       { do: "talk", who: "Winifred", say: "Still on about that? It came in here as light as a drum. If Edric wants to know why, he can ask Old Jory. He was on the river landing when it came off the boat." },
       { do: "talk", who: "Old Jory", say: "The barrel. Aye. Beautiful thing, the way it rolled. Hick had hold of it, and then Hick didn't. Been the best fishing I ever had here, since." },
@@ -59,12 +59,12 @@ export const QUESTS: readonly Told[] = [
       { do: "talk", who: "Edric", say: "In the river! So she was telling the truth. I'll have to be polite to her now. This is worse than losing the ale." },
     ] },
   { id: "pack", icon: "🎒", name: "The pedlar's packs", from: "Tybalt", where: "by his wagon, on the square's east side", credit: LAKE, pay: 40, gain: "round-shield",
-    ask: "I came in from Millford last night with three packs fewer than I set out with. They'll be along the west road, if the foxes haven't taken up trade. I've a shield here I can't sell, if you'd look.", yes: "Follow the west road. Three packs. One of them rattles.",
+    ask: "I came in from Millwath last night with three packs fewer than I set out with. They'll be along the west road, if the foxes haven't taken up trade. I've a shield here I can't sell, if you'd look.", yes: "Follow the west road. Three packs. One of them rattles.",
     steps: [{ do: "find", look: "pack", what: "the packs", where: "along the west road", spots: [{ x: -196, z: 18 }, { x: -322, z: 31 }, { x: -506, z: 66 }], found: ["🎒 Needles, ribbon and a very good cheese. Two more to find", "🎒 This one rattles. One more, further along", "🎒 Hats, slightly slept in. Something with a tail runs off"] },
       { do: "talk", who: "Tybalt", say: "All three! And the cheese. You're an honest soul, there can't be many left. Take the shield, and don't ask why nobody would buy it." }] },
   { id: "fold", icon: "🐑", name: "Wolves at the fold", from: "Amice", where: `with the sheep, south of ${TOWN2}`, credit: MILL, pay: 35, gain: "boar-spear",
     ask: "Two lambs since Sunday. They come over the plough from the south, as soon as the light goes. I have a crook and a loud voice, and they've got used to both.", yes: "South of here, across the fields. There's a pair of them at the least.",
-    steps: [{ do: "hunt", kind: "wolf", n: 2, at: { x: -680, z: 640 }, where: "south of Millford" }, { do: "talk", who: "Amice", say: "I heard them go quiet. Here, this was my father's boar spear. He'd sooner it was used than hung over a door." }] },
+    steps: [{ do: "hunt", kind: "wolf", n: 2, at: { x: -680, z: 640 }, where: "south of Millwath" }, { do: "talk", who: "Amice", say: "I heard them go quiet. Here, this was my father's boar spear. He'd sooner it was used than hung over a door." }] },
   { id: "smith", icon: "⚒️", name: "The smith's order", from: "Godfrey", where: `in the smithy, ${TOWN}`, credit: LAKE, pay: 80, gain: "mail-coif",
     ask: "I've six bridles and a bellows to finish, and nothing to finish them with. Bring me hides, and wood for the fire, and I'll see your ears stay on your head.", yes: "Five hides first. Any beast will do, it's not going to a wedding. Then a stack of wood.",
     steps: [{ do: "bring", who: "Godfrey", item: "Hide", n: 5, hint: "From what you hunt", say: "Good hides. That one's still got an arrow in it. Now the wood, and we're square." }, { do: "bring", who: "Godfrey", item: "Wood", n: 20, hint: "Fell trees with the axe", say: "That'll burn. Hold still. There: a mail coif, and it fits, near enough. Mind it doesn't catch your hair." }] },
@@ -79,7 +79,7 @@ export const QUESTS: readonly Told[] = [
   { id: "feast", icon: "🍗", name: "The feast at Aldermere", from: "Marjory", where: "in the castle kitchen", credit: KEEP, pay: 290, needs: ["fold"],
     ask: "Forty to dinner on Sunday. Forty! I need deer, I need boar, I need ten good pieces of meat for the pies, and I need ale, because by the third course nobody will taste anything else.", yes: "Deer first, then boar. Hang on to the meat, I'll want it.",
     steps: [{ do: "hunt", kind: "deer", n: 2 }, { do: "hunt", kind: "boar", n: 2 }, { do: "bring", who: "Marjory", item: "Wild meat", n: 10, hint: "From the deer and boar you hunt", say: "Put it there. No, there. Now the ale: six jugs, and it has to be Osbert's, or they'll notice." },
-      { do: "bring", who: "Marjory", item: "Ale", n: 6, hint: "Osbert brews and sells it in Millford", say: "Bless you. Go up to the hall and tell my lord his dinner is safe. He's been pacing." },
+      { do: "bring", who: "Marjory", item: "Ale", n: 6, hint: "Osbert brews and sells it in Millwath", say: "Bless you. Go up to the hall and tell my lord his dinner is safe. He's been pacing." },
       { do: "talk", who: "Lord Aldermere", say: "You're the one who filled my table? Then sit at it, any time you please. And hold out your hand. Hunters never ask, I've noticed." }] },
   { id: "den", icon: "🐻", name: "The bear of the west woods", from: "Lord Aldermere", where: `${HALL} hall`, credit: KEEP, pay: 220, gain: "heater-shield", needs: ["feast", "passes", "letter"],
     ask: "There is a bear in my west woods that has put four of my huntsmen up trees. One of them is still up there. I have asked knights. They all had something else on. I'm asking you.", yes: "Serjeant Oda has seen it closer than anybody. Speak to her in the yard before you go.",

@@ -2,9 +2,9 @@
  * The realm's year: four seasons, and at the end of each a feast in another place, so there is always one to travel to.
  *
  *   spring  May Day        Aldermere Castle: a maypole in the yard, and the Silver Arrow: six arrows at the butts
- *   summer  Lake Fair      Lakeside's green: the biggest fish out of the lake
- *   autumn  Harvest Home   Millford, on the meadow by the mill road: the hunt, for the most game
- *   winter  Candle Night   Saltmouth's quay: a bonfire in the snow, and the Winter Cup for the most fish from the sea
+ *   summer  Lake Fair      Lakeby's green: the biggest fish out of the lake
+ *   autumn  Harvest Home   Millwath, on the meadow by the mill road: the hunt, for the most game
+ *   winter  Candle Night   Saltwick's quay: a bonfire in the snow, and the Winter Cup for the most fish from the sea
  *
  * The feasts themselves (the fair, the dance, the contests, the news of them) are the islands': game/festivals.ts and
  * island/chain/fair.ts. Here is what they are in this land, where they stand, and what there is to do at one besides.
@@ -45,11 +45,11 @@ const NEW: Record<string, Partial<Fest>> = {
   blossom: { name: "May Day", bare: true, isle: ALDERMERE, market: MILLFORD, where: "the castle yard", tell: "The lord opens his gates: a maypole, and a silver arrow for the best archer", middle: "maypole", folk: { stall: "Linnet", judge: "Old Gawen", plays: "Robin" },
     contest: cup({ icon: "🏹", doing: "shooting for", rule: "Six arrows at the butts, from behind the rope. Ten for the gold, seven for the red, five, three, and one for hitting straw at all.", how: "Six arrows at the butts by the east wall, from behind the rope: come any time", prizes: "First: 60 coins and the silver arrow. Second: 30 coins and the bright arrow. Third: 15, and the plain one, which flies just as well." },
       { id: "archery", name: "Silver Arrow", kind: "points", sport: "archery", shots: 6, stand: 11.5, at: { x: C.x + 28.6, z: C.z + 11, r: 34 }, from: 8, to: 17, rivals: ["Col", "Wulf", "Serjeant Oda"] }) },
-  derby: { name: "Lake Fair", isle: REALM, where: "Lakeside's green", tell: "The biggest fish out of the lake wins a cup, then a dance on the green", middle: "kettle", folk: { stall: "Averil", judge: "Father Ambrose", plays: "Robin" } },
-  vintage: { name: "Harvest Home", bare: true, icon: "🌾", isle: MILLFORD, where: "the meadow east of Millford's square", tell: "The last sheaf is in: a hunt by day, a long table, and dancing till late", middle: "sheaf", folk: { stall: "Goody Marl", judge: "Aldous the reeve", plays: "Robin" }, colours: ["#c0452f", "#e0b43c", "#6f8f3a", "#f3efe6"],
-    contest: cup({ icon: "🏹", doing: "hunting in", rule: "The most game wins: two for a goat, three for a hind, four for a boar, five for a stag, and more for anything that bites.", how: "Bring down all the game you can within a mile of Millford, with any weapon,", prizes: "First: 60 coins and the golden horn. Second: 30 and the silver one. Third: 15 and the bronze. The meat is yours, whoever wins." },
+  derby: { name: "Lake Fair", isle: REALM, where: "Lakeby's green", tell: "The biggest fish out of the lake wins a cup, then a dance on the green", middle: "kettle", folk: { stall: "Averil", judge: "Father Ambrose", plays: "Robin" } },
+  vintage: { name: "Harvest Home", bare: true, icon: "🌾", isle: MILLFORD, where: "the meadow east of Millwath's square", tell: "The last sheaf is in: a hunt by day, a long table, and dancing till late", middle: "sheaf", folk: { stall: "Goody Marl", judge: "Aldous the reeve", plays: "Robin" }, colours: ["#c0452f", "#e0b43c", "#6f8f3a", "#f3efe6"],
+    contest: cup({ icon: "🏹", doing: "hunting in", rule: "The most game wins: two for a goat, three for a hind, four for a boar, five for a stag, and more for anything that bites.", how: "Bring down all the game you can within a mile of Millwath, with any weapon,", prizes: "First: 60 coins and the golden horn. Second: 30 and the silver one. Third: 15 and the bronze. The meat is yours, whoever wins." },
       { id: "hunt", name: "Harvest Hunt", kind: "points", sport: "hunt", at: { x: O.x, z: O.z, r: 1600 }, from: 7, to: 16, rivals: ["Perrin", "Amice", "Drew"] }) },
-  lantern: { name: "Candle Night", bare: true, icon: "🕯️", isle: SALTMOUTH, where: "Saltmouth's quay", tell: "The Winter Cup for the most fish from the sea, then a bonfire and candles in the snow", middle: "bonfire", folk: { stall: "Sabina", judge: "Captain Rolf", plays: "Robin" } },
+  lantern: { name: "Candle Night", bare: true, icon: "🕯️", isle: SALTMOUTH, where: "Saltwick's quay", tell: "The Winter Cup for the most fish from the sea, then a bonfire and candles in the snow", middle: "bonfire", folk: { stall: "Sabina", judge: "Captain Rolf", plays: "Robin" } },
 };
 for (const f of FESTS) Object.assign(f, NEW[f.id]);
 const fest = (id: string) => FESTS.find((f) => f.id === id)!;
@@ -63,7 +63,7 @@ redo("amphora", { name: "Harvest jug", icon: "🏺", blurb: "Reapers dancing rou
 const kept = (id: string, name: string, f: string, where: string, season: string) => redo(id, { name, hint: `Dance at ${f} (${season}, ${where})`, blurb: `From ${f}` });
 kept("garland", "Flower garland", "May Day", CASTLE_NAME, "spring"); kept("rosette", "Lake Fair rosette", "the Lake Fair", TOWN, "summer"); kept("wine-cup", "Harvest cup", "Harvest Home", TOWN2, "autumn"); kept("lantern", "Candle lantern", "Candle Night", TOWN3, "winter");
 const PLACES = [["gold", "Win", "🥇"], ["silver", "Come second in", "🥈"], ["bronze", "Come third in", "🥉"]] as const;
-for (const [id, what, names] of [["archery", "the Silver Arrow at the castle's May Day", ["Silver arrow", "Bright arrow", "Plain arrow"]], ["hunt", "the Harvest Hunt at Millford", ["Golden horn", "Silver horn", "Bronze horn"]]] as const) PLACES.forEach(([k, how, icon], i) => {
+for (const [id, what, names] of [["archery", "the Silver Arrow at the castle's May Day", ["Silver arrow", "Bright arrow", "Plain arrow"]], ["hunt", "the Harvest Hunt at Millwath", ["Golden horn", "Silver horn", "Bronze horn"]]] as const) PLACES.forEach(([k, how, icon], i) => {
   if (!DECOR.some((d) => d.id === `${id}-${k}`)) DECOR.push({ id: `${id}-${k}`, name: names[i]!, icon, slot: "shelf", collect: "trophy", hint: `${how} ${what}`, blurb: ["Best of them all, that day", "Second, and closer than it sounds", "Third, and glad of it"][i]! });
 });
 
