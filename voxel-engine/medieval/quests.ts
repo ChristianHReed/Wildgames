@@ -22,7 +22,7 @@ const pick = <T>(l: readonly T[], day: number, salt: number) => l[((day * 7 + sa
 const bounty = (from: string, where: string, credit: string, woods: readonly At[], beasts: readonly (readonly [Prey, number, number, string])[], salt: number, thanks: string) => (day: number): Quest => {
   const [kind, n, pay, name] = pick(beasts, day, salt), w = pick(woods, Math.floor(day / 2) + day, salt + 1);
   return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", deer: "🦌", boar: "🐗", goat: "🐐" }[kind], name, from, where, credit, pay,
-    ask: `${kind === "wolf" ? "Wolves have" : kind === "bear" ? "A bear has" : "A mountain lion has"} been seen ${w.where}, and folk have to travel. I'll pay for ${n === 1 ? "it" : "two of them"} brought down.`,
+    ask: `${kind === "wolf" ? "Wolves have" : kind === "bear" ? "A bear has" : "A lynx has"} been seen ${w.where}, and folk have to travel. I'll pay for ${n === 1 ? "it" : "two of them"} brought down.`,
     yes: `They keep ${w.where}. Go armed, and don't go hungry. Come and tell me when it's done.`,
     steps: [{ do: "hunt", kind, n, at: w, where: w.where }, { do: "talk", who: from, say: thanks }] };
 };
@@ -32,7 +32,7 @@ const RIDES = ["Godfrey", "Edric", "Rosamund"] as const;
 
 export const QUESTS: readonly Told[] = [
   // ── every day ──
-  { id: "bounty-castle", on: bounty("Serjeant Oda", `${HALL} yard`, KEEP, CASTLE_WOODS, [["wolf", 2, 76, "Wolves by the castle"], ["bear", 1, 92, "A bear by the castle"], ["wolf", 2, 76, "Wolves by the castle"], ["lion", 1, 88, "A lion by the castle"]], 1, "That's the best news since the ale came. Here's your bounty. I'd have gone myself, but there's the knee.") },
+  { id: "bounty-castle", on: bounty("Serjeant Oda", `${HALL} yard`, KEEP, CASTLE_WOODS, [["wolf", 2, 76, "Wolves by the castle"], ["bear", 1, 92, "A bear by the castle"], ["wolf", 2, 76, "Wolves by the castle"], ["lion", 1, 88, "A lynx by the castle"]], 1, "That's the best news since the ale came. Here's your bounty. I'd have gone myself, but there's the knee.") },
   { id: "bounty-road", on: bounty("Serjeant Hew", SQUARE, LAKE, LAKE_WOODS, [["wolf", 2, 72, "Wolves on the road"], ["wolf", 2, 72, "Wolves on the road"], ["bear", 1, 88, "A bear on the road"]], 4, "Then the road's open again. The lads will be glad of it. So will I. Here you are.") },
   { id: "table", on: (day) => {
     const [kind, n, pay, why] = pick(TABLE, day, 2);
@@ -72,10 +72,10 @@ export const QUESTS: readonly Told[] = [
     ask: `I need a letter in Dame Philippa's hand, in ${TOWN}, before my uncle's messenger gets there. He left a moment ago, and he rides well. You would have two and a half minutes.`, yes: "Ride! Whistle for your horse (☰, Arms), and keep to the road.",
     steps: [{ do: "ride", who: "Dame Philippa", secs: 150, strict: true, say: "From Aveline? Oh, the clever girl. So her uncle means to sell the hunting woods. Tell her yes, and tell her I shall wear the green." },
       { do: "talk", who: "Lady Aveline", say: "She said yes? Then the woods are safe, and my uncle may sulk. You ride like someone who ought to have this. It is a horn bow, made for the saddle." }] },
-  { id: "passes", icon: "🐆", name: "The lion in the passes", from: "Serjeant Hew", where: SQUARE, credit: LAKE, pay: 60, gain: "steel-greaves", needs: ["pack"],
-    ask: "Something is taking pack mules on the way up to the passes. The lads say a ghost. I say a lion, but I'd like to be sure before I tell them.", yes: "Go out by the east road and look for tracks. And look behind you.",
+  { id: "passes", icon: "🐆", name: "The lynx in the passes", from: "Serjeant Hew", where: SQUARE, credit: LAKE, pay: 60, gain: "steel-greaves", needs: ["pack"],
+    ask: "Something is taking pack mules on the way up to the passes. The lads say a ghost. I say a lynx, but I'd like to be sure before I tell them.", yes: "Go out by the east road and look for tracks. And look behind you.",
     steps: [{ do: "find", look: "tracks", what: "the tracks", where: "along the east road", spots: [{ x: 196, z: -40 }, { x: 300, z: -50 }, { x: 387, z: -83 }], found: ["🐾 Round prints, no claws. That's a big cat, going uphill", "🐾 Here it lay and watched the road", "🐾 Fresh. It isn't far off now"] },
-      { do: "hunt", kind: "lion", n: 1, at: { x: 480, z: -120 }, where: "below the passes" }, { do: "talk", who: "Serjeant Hew", say: "So it was a lion. I'll tell them you fought a ghost, they'll like it better. These are steel. It's always the legs they go for." }] },
+      { do: "hunt", kind: "lion", n: 1, at: { x: 480, z: -120 }, where: "below the passes" }, { do: "talk", who: "Serjeant Hew", say: "So it was a lynx. I'll tell them you fought a ghost, they'll like it better. These are steel. It's always the legs they go for." }] },
   { id: "feast", icon: "🍗", name: "The feast at Aldermere", from: "Marjory", where: "in the castle kitchen", credit: KEEP, pay: 290, needs: ["fold"],
     ask: "Forty to dinner on Sunday. Forty! I need deer, I need boar, I need ten good pieces of meat for the pies, and I need ale, because by the third course nobody will taste anything else.", yes: "Deer first, then boar. Hang on to the meat, I'll want it.",
     steps: [{ do: "hunt", kind: "deer", n: 2 }, { do: "hunt", kind: "boar", n: 2 }, { do: "bring", who: "Marjory", item: "Wild meat", n: 10, hint: "From the deer and boar you hunt", say: "Put it there. No, there. Now the ale: six jugs, and it has to be Osbert's, or they'll notice." },

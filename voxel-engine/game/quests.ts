@@ -64,7 +64,7 @@ export type Told = Quest | { id: string; on(day: number): Quest };
 
 export const PREY: Record<Prey, { one: string; many: string; icon: string; kinds: readonly string[] }> = {
   deer: { one: "deer", many: "deer", icon: "🦌", kinds: ["stag", "hind"] }, boar: { one: "boar", many: "boar", icon: "🐗", kinds: ["boar"] }, goat: { one: "mountain goat", many: "mountain goats", icon: "🐐", kinds: ["goat"] },
-  wolf: { one: "wolf", many: "wolves", icon: "🐺", kinds: ["wolf"] }, bear: { one: "bear", many: "bears", icon: "🐻", kinds: ["bear"] }, lion: { one: "mountain lion", many: "mountain lions", icon: "🐆", kinds: ["lion"] },
+  wolf: { one: "wolf", many: "wolves", icon: "🐺", kinds: ["wolf"] }, bear: { one: "bear", many: "bears", icon: "🐻", kinds: ["bear"] }, lion: { one: "lynx", many: "lynxes", icon: "🐆", kinds: ["lion"] },
 };
 /** what you are called, by quests done; and what each title adds to the pay of the daily ones */
 export const TITLES: readonly (readonly [number, string])[] = [[0, "Stranger"], [3, "Useful hand"], [8, "Huntsman"], [16, "Squire"], [30, "Champion of the realm"]];

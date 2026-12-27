@@ -1,5 +1,5 @@
 /**
- * The realm's wild animals, as models: red deer (stag and hind), boar, wolf, bear and mountain lion. They are made and
+ * The realm's wild animals, as models: red deer (stag and hind), boar, wolf, bear and lynx. They are made and
  * they move like the farm's (island/chain/beasts.ts): low-poly parts on the same skeleton, two coats each, and a plain
  * version for far off. Own frame: +z ahead, y up, metres, standing on y = 0.
  */
@@ -17,6 +17,8 @@ export type Look = {
   eye: [number, number, number, number]; rim: RGB;
   /** an ear standing up from its root: length, half width, how far it leans out; round-tipped */
   ear: [number, number, number, boolean];
+  /** a tuft of long hair off the tip of each ear (the lynx) */
+  tuft?: RGB;
   tail: { at: V3[]; r: number[]; tip: RGB };
   /** half widths of the leg: thigh of the fore and the hind, knee, foot */
   leg: [number, number, number, number];
@@ -38,6 +40,7 @@ export function build(L: Look, c: Coat, lo: boolean): Parts {
   const [el, ew, out, round] = L.ear;
   const ear = tube([[0, -0.01, 0], [out * 0.4, el * 0.4, 0], [out * 0.8, el * 0.78, -0.004], [out, el, -0.008]], [ew * 0.8, ew, ew * (round ? 0.85 : 0.55), round ? ew * 0.3 : 0.003], c.ear, lo ? 4 : 6, 0.4);
   if (!lo) ear.colour((_p, n) => (n[2] > 0.45 ? mix(c.ear, hx("#c99a86"), 0.55) : null));
+  if (L.tuft) ear.add(tube([[out * 0.96, el * 0.93, -0.008], [out * 1.12, el + 0.034, -0.011], [out * 1.2, el + 0.062, -0.016]], [0.0085, 0.0055, 0.001], L.tuft, 4));
   const T = L.tail, tail = tube(T.at, T.r, (j) => (j >= T.at.length - 2 ? T.tip : c.back), lo ? 5 : 7);
   const sides = lo ? 4 : 7, U = B.upper, D = B.lower, [tf, th, kn, ft] = L.leg;
   const thigh = (w: number, deep: number) => done(post(sides, [[w * 0.9, w * 0.7, w * 0.8 * deep], [0, w, w * 1.2 * deep], [-U * 0.5, w * 0.78, w * 0.9 * deep], [-U - 0.012, kn * 1.05, kn * 1.1]], c.side).wash((p) => lerp(0.88, 1, unit(1 + p[1] / U))));
@@ -108,16 +111,29 @@ const BEAR: Look = {
   eye: [0.137, 0.03, 0.095, 0.021], rim: hx("#8a6444"), ear: [0.095, 0.058, 0.03, true], tail: { at: [[0, 0, 0.03], [0, -0.02, -0.04], [0, -0.06, -0.08]], r: [0.05, 0.055, 0.01], tip: hx("#4a3223") }, leg: [0.15, 0.18, 0.085, 0.095],
 };
 
-// ── mountain lion ──
-const LION: Look = {
-  build: { legX: 0.105, foreZ: 0.33, hindZ: -0.38, hip: 0.5, upper: 0.24, lower: 0.28, neck: [0, 0.65, 0.37], neckL: 0.22, neckUp: 0.5, headL: 0.27, ear: [0.074, 0.08, -0.02], tail: [0, 0.64, -0.52], drop: 0.34, stride: 0.44, reach: 0.25, lift: 0.09 },
-  coats: [{ back: hx("#a5703f"), side: hx("#c9945c"), belly: hx("#efe0c4"), leg: hx("#c08c58"), face: hx("#c08a54"), muzzle: hx("#f0e4cd"), ear: hx("#6d4c34") }, { back: hx("#8f6a48"), side: hx("#b18c66"), belly: hx("#e6d8c0"), leg: hx("#a98660"), face: hx("#a98460"), muzzle: hx("#eadcc6"), ear: hx("#5f4736") }],
-  body: [[-0.55, 0.6, 0.04, 0.04], [-0.52, 0.6, 0.11, 0.11], [-0.4, 0.59, 0.155, 0.14, 0.165], [-0.16, 0.57, 0.15, 0.125, 0.16], [0.08, 0.57, 0.155, 0.13, 0.17], [0.26, 0.59, 0.165, 0.15, 0.19], [0.4, 0.62, 0.13, 0.13, 0.15], [0.46, 0.63, 0.05, 0.06]],
-  neck: [[-0.1, 0, 0.08, 0.08], [-0.03, 0, 0.125, 0.13], [0.09, 0, 0.105, 0.11], [0.19, 0, 0.09, 0.092], [0.24, 0, 0.05, 0.05]],
-  head: [[-0.1, 0, 0.04, 0.04], [-0.07, 0.006, 0.095, 0.085], [0, 0.014, 0.115, 0.102], [0.06, 0.002, 0.105, 0.09], [0.105, -0.022, 0.072, 0.06], [0.145, -0.03, 0.058, 0.047], [0.165, -0.03, 0.026, 0.022]],
-  eye: [0.088, 0.024, 0.062, 0.021], rim: hx("#d9c06a"), ear: [0.075, 0.045, 0.02, true], tail: { at: [[0, 0.01, 0.03], [0, -0.05, -0.12], [0, -0.22, -0.28], [0, -0.33, -0.46], [0, -0.31, -0.62], [0, -0.24, -0.7]], r: [0.03, 0.036, 0.034, 0.032, 0.036, 0.008], tip: hx("#3c2d24") }, leg: [0.075, 0.105, 0.042, 0.052],
+// ── lynx ── (its kind is still "lion" inside, so that saved games and bounties carry on)
+const TUFT = hx("#231c17"), SPOT = hx("#6a5039"), RUFF = hx("#f3ecda");
+/** a hoop half way between every two, so the spots come out small */
+const finer = (rows: Row[]): Row[] => { const five = (q: Row) => [q[0], q[1], q[2], q[3], q[4] ?? q[3]] as unknown as Row; return rows.flatMap((q, i) => (i ? [five(q).map((v, k) => (v! + five(rows[i - 1]!)[k]!) / 2) as unknown as Row, five(q)] : [five(q)])); };
+const LYNX: Look = {
+  build: { legX: 0.105, foreZ: 0.25, hindZ: -0.29, hip: 0.53, upper: 0.255, lower: 0.295, neck: [0, 0.66, 0.29], neckL: 0.19, neckUp: 0.62, headL: 0.24, ear: [0.072, 0.082, -0.02], tail: [0, 0.68, -0.41], drop: 0.36, stride: 0.4, reach: 0.24, lift: 0.09 },
+  coats: [{ back: hx("#8f7152"), side: hx("#b59670"), belly: hx("#efe6d2"), leg: hx("#ab8c68"), face: hx("#b09270"), muzzle: hx("#f2ead8"), ear: hx("#4a382a") }, { back: hx("#7a6c5a"), side: hx("#a4947c"), belly: hx("#e8e2d4"), leg: hx("#998870"), face: hx("#9d8d76"), muzzle: hx("#ece5d5"), ear: hx("#3f362c") }],
+  // short in the body and high behind
+  body: finer([[-0.43, 0.65, 0.04, 0.04], [-0.4, 0.65, 0.11, 0.11], [-0.31, 0.64, 0.152, 0.14, 0.16], [-0.21, 0.62, 0.148, 0.132, 0.155], [-0.11, 0.6, 0.14, 0.12, 0.15], [-0.01, 0.59, 0.14, 0.12, 0.16], [0.09, 0.59, 0.146, 0.126, 0.17], [0.18, 0.6, 0.15, 0.135, 0.18], [0.27, 0.61, 0.14, 0.135, 0.17], [0.34, 0.62, 0.115, 0.118, 0.14], [0.39, 0.63, 0.05, 0.06]]),
+  neck: [[-0.1, 0, 0.075, 0.08], [-0.03, 0, 0.115, 0.12], [0.08, 0, 0.1, 0.105], [0.16, 0, 0.09, 0.092], [0.2, 0, 0.05, 0.05]],
+  head: [[-0.09, 0, 0.04, 0.04], [-0.062, 0.006, 0.1, 0.087], [0, 0.012, 0.12, 0.102], [0.055, 0, 0.107, 0.09], [0.088, -0.022, 0.07, 0.058], [0.112, -0.028, 0.054, 0.043], [0.126, -0.028, 0.026, 0.022]],
+  eye: [0.092, 0.022, 0.053, 0.023], rim: hx("#d9b44a"), ear: [0.092, 0.048, 0.028, false], tuft: TUFT,
+  tail: { at: [[0, 0, 0.03], [0, -0.025, -0.06], [0, -0.065, -0.11], [0, -0.1, -0.128]], r: [0.038, 0.047, 0.045, 0.012], tip: TUFT }, leg: [0.074, 0.104, 0.044, 0.064],
+  more(head, body, c, lo) {
+    // a spotted coat (the same spots every time), thinning out to the belly and none along the spine
+    body.colour((p) => { const r = Math.sin(p[0] * 127.1 + p[1] * 311.7 + p[2] * 74.7) * 43758.5453; return p[1] > 0.5 && p[1] < 0.73 && r - Math.floor(r) < (p[1] < 0.6 ? 0.1 : 0.19) ? SPOT : null; });
+    // the ruff: two points of pale fur hanging off each cheek, the lower one dark at the tip
+    const a = tube([[0.08, 0.002, 0.012], [0.14, -0.038, 0], [0.182, -0.092, -0.016]], [0.046, 0.033, 0.002], RUFF, lo ? 4 : 5, 0.45), b = tube([[0.068, -0.036, 0.002], [0.106, -0.086, -0.006], [0.118, -0.14, -0.018]], [0.036, 0.025, 0.002], lo ? RUFF : c.belly, lo ? 4 : 5, 0.45);
+    head.add(a, a.mirrored(), b, b.mirrored());
+    if (!lo) { const t = tube([[0.166, -0.074, -0.011], [0.192, -0.11, -0.02]], [0.011, 0.001], TUFT, 4); head.add(t, t.mirrored()); }
+  },
 };
 
-const LOOKS: Record<WildKind, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LION };
+const LOOKS: Record<WildKind, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LYNX };
 /** make them known to the farm animals' drawing and movement */
 export function wildBeasts() { for (const [k, L] of Object.entries(LOOKS)) addBeast(k, L.build, L.coats.length, (c, lo) => build(L, L.coats[c]!, lo)); }
