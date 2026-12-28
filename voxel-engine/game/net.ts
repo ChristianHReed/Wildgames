@@ -10,7 +10,7 @@
  *  - She is slower with it out (`DRAG`), it takes nothing in water shallower than `DEEP`, and you can't use the rod meanwhile
  */
 import { Tris, hex } from "../farm/farm-scene";
-import { RODS, bite, landed, type Species } from "./catches";
+import { RODS, bite, landed, type Species, type Water } from "./catches";
 import { mood, wait, type Sea } from "./running";
 
 export const DRAG = 0.72, DEEP = 1.4;
@@ -25,8 +25,8 @@ export type NetSize = { cap: number; rate: number };
 const netted = (s: Species) => s.pull <= 3 && s.shape !== "crab" && s.shape !== "lobster" && s.shape !== "ray";
 
 /** one fish in the net (null: nothing here a net would hold) */
-export function taken(depth: number, sea: Sea, r = Math.random): { s: Species; cm: number; n: number } | null {
-  for (let i = 0; i < 6; i++) { const { s, cm } = bite(depth, COD, r, (x) => mood(x, sea)); if (netted(s)) return { s, cm, n: landed(s, cm) }; }
+export function taken(depth: number, sea: Sea, r = Math.random, water?: Water, ground?: string): { s: Species; cm: number; n: number } | null {
+  for (let i = 0; i < 6; i++) { const { s, cm } = bite(depth, COD, r, (x) => mood(x, sea), water, ground); if (netted(s)) return { s, cm, n: landed(s, cm) }; }
   return null;
 }
 /** how many it takes a second: `way` the boat's speed, `school` how near a school (0..1) */
@@ -47,14 +47,14 @@ export class Net {
   shoot(size: NetSize, stern: readonly number[]) { this.clear(); this.out = true; this.size = size; this.tail = [stern[0]!, stern[1]!]; }
   clear() { this.out = false; this.got = {}; this.kinds.clear(); this.due = 0; this.pulls = 0; this.kept = 1; }
   /** drawn along behind her stern; true when a fish swims in */
-  tow(dt: number, stern: readonly number[], way: number, depth: number, school: number, sea: Sea, r = Math.random) {
+  tow(dt: number, stern: readonly number[], way: number, depth: number, school: number, sea: Sea, r = Math.random, water?: Water, ground?: string) {
     const dx = this.tail[0] - stern[0]!, dz = this.tail[1] - stern[1]!, l = Math.hypot(dx, dz);
     if (l > WARP) this.tail = [stern[0]! + (dx / l) * WARP, stern[1]! + (dz / l) * WARP];
     if (this.full || this.pulls || depth < DEEP) return false;
     this.due += fills(this.size, way, school, sea) * dt;
     if (this.due < 1) return false;
     this.due -= 1;
-    const f = taken(depth, sea, r); if (!f) return false;
+    const f = taken(depth, sea, r, water, ground); if (!f) return false;
     const n = Math.min(f.n, this.size.cap - this.n);
     this.got[f.s.item] = (this.got[f.s.item] ?? 0) + n; this.kinds.set(f.s.name, Math.max(f.cm, this.kinds.get(f.s.name) ?? 0));
     return true;

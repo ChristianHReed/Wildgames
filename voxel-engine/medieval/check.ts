@@ -16,6 +16,7 @@ import { Breath } from "../game/breath";
 import { Vitals, WHOLE } from "../game/survival";
 import { TITLE } from "./setting"; // (first, as on the page)
 import { Wildlife } from "./wildlife";
+import { PELT } from "./ironwood";
 import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { PACK, TRADES } from "./lakeside";
 import { lakeside } from "./lakeside";
@@ -72,7 +73,8 @@ import { heightAt, makeLand, trunkAt, WILD } from "./land";
 import { loadRealm } from "./realm";
 import { townLayout } from "./town";
 import { INNS, inTown } from "./towns";
-import { KEEP, LAKE, MILL, QUESTS } from "./quests";
+import { GOLD } from "./terms";
+import { KEEP, LAKE, MILL, QUAY, QUESTS } from "./quests";
 import { FOUND, barrows } from "./barrow-life";
 import { B as BARROW, BARROWS, GROUND, LEVEL as BARROW_Y, insideOf } from "./barrows";
 import { BACK, Dead, RISES } from "./dead";
@@ -84,7 +86,7 @@ const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TR
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", ...FOUND]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", PELT, ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD, ...FOUND]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -283,7 +285,7 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
 
 // ── creeping up on a deer: walking scares it, creeping all the way is heard, pausing gets you close, and from behind closer ──
 {
-  const flat = { heightAt: () => 5, steep: () => 0, wood: () => 0, town: () => false, trunk: () => null };
+  const flat = { heightAt: () => 5, steep: () => 0, wood: () => 0, town: () => false, iron: () => 0, trunk: () => null };
   /** how near somebody gets who comes at `v` m/s, pausing whenever it has heard this much; `behind` it, or before it */
   const nearest = (v: number, low: boolean, pause = 9, behind = false) => {
     const w = new Wildlife(flat), h = w.add("deer", 0, 0), a = h.list[0]!; h.list.length = 1; Object.assign(a, { x: 0, z: 0, yaw: 0 });
@@ -309,7 +311,7 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   /** a night or a day with them: `at` is where you are, second by second */
   const stage = (hour: number, fires: { x: number; z: number }[] = []) => {
     sky.hour = hour; const got: Record<string, number> = {}, bag: Record<string, number> = { Wood: 9 }, P = { x: BARROW.x + 90, z: BARROW.z, footY: BARROW_Y, eye: [0, 10, 0], yaw: 0, swimming: false, low: false }, clock = { day: 100, hour }; let hurts = 0, laid = 0;
-    const d = new Dead(flat, () => fires, () => { laid++; }, () => ({}) as never), c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1] }, me: P, bag, seated: false, say() {}, sound() {}, clock: () => clock, give: (k: string, n: number) => { got[k] = (got[k] ?? 0) + n; }, take: (k: string, n: number) => (bag[k] ?? 0) >= n && ((bag[k]! -= n), true), hurt: () => { hurts++; return false; } } as unknown as C; let t = 0;
+    const d = new Dead(flat, () => fires, () => { laid++; }, () => ({}) as never), c = { host: { player: P, mode: () => "orbit", aimFrom: () => [0, 9, 0], rayDir: () => [0, 0, -1] }, me: P, bag, seated: false, say() {}, sound() {}, clock: () => clock, give: (k: string, n: number) => { got[k] = (got[k] ?? 0) + n; }, take: (k: string, n: number) => (bag[k] ?? 0) >= n && ((bag[k]! -= n), true), hurt: () => { hurts++; return false; } } as unknown as C; let t = 0;
     return { d, P, c, got, clock, get hurts() { return hurts; }, get laid() { return laid; }, run(secs: number, each?: (t: number) => void) { for (let u = 0; u < secs; u += 0.05) { each?.(u); P.eye = [P.x, P.footY + 1.6, P.z]; d.update(0.05, (t += 0.05), c); } } };
   };
   const up = (d: Dead) => d.all.filter((a) => a.mood !== "rest" && a.mood !== "ash").length;
@@ -338,12 +340,39 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   sky.hour = was;
 }
 
+// ── the great wolves of Ironwood: a pack comes for you one at a time, all of them after you if you run, and never past the edge of the wood ──
+{
+  Object.assign(navigator, { vibrate: () => true }); // (nobody's hand to buzz here)
+  const wood = { heightAt: () => 5, steep: () => 0, wood: () => 0.8, town: () => false, iron: (_x: number, z: number) => (z < 60 ? 1 : 0), trunk: () => null };
+  const meet = (runs: boolean) => {
+    const w = new Wildlife(wood), h = w.add("greatwolf", 0, 0), P = { x: 0, z: 25, footY: 5, eye: [0, 6, 25], swimming: false, low: false }; let bites = 0, first = 0, most = 0, out = -Infinity, ended = 0;
+    const c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1] }, seated: false, say() {}, hurt: () => { bites++; return false; } } as unknown as Parameters<Wildlife["update"]>[2];
+    if (new Set(h.list.map((a) => a.coat! % 3)).size !== 3) problems.push("a pack of great wolves lacks one of its three looks"); h.list.length = 3;
+    for (let t = 0; t < 60; t += 0.05) {
+      if (runs && h.list.some((a) => a.mood === "charge")) P.z = Math.min(100, P.z + 7.5 * 0.05);
+      (w as unknown as { herds: unknown[] }).herds = [h]; w.update(0.05, t, c);
+      most = Math.max(most, h.list.filter((a) => a.crouch !== undefined || a.leap !== undefined).length); out = Math.max(out, ...h.list.map((a) => a.z)); if (bites && !first) first = t; if (P.z > 60 && !ended && !h.list.some((a) => a.mood === "charge")) ended = t;
+    }
+    return { bites, first, most, out, ended, w, h };
+  };
+  const stand = meet(false), run = meet(true);
+  console.log(`three great wolves: ${stand.bites} bites in a minute on someone who stands still, the first after ${stand.first.toFixed(0)} s; ${run.bites} on someone who runs 35 m to the edge of the wood`);
+  if (stand.most !== 1) problems.push(`${stand.most} great wolves sprang at once`);
+  if (stand.bites < 10 || stand.bites > 30) problems.push("a pack of great wolves bites too seldom or too often");
+  if (run.out > 61) problems.push(`a great wolf came ${Math.round(run.out - 60)} m out of Ironwood`); if (!run.ended) problems.push("great wolves don't let go of someone who has left Ironwood");
+  // (brought down with a sword, it is skinned for one pelt)
+  const a = stand.h.list[0]!, got: Record<string, number> = {}; let blows = 0; while (a.mood !== "dead" && blows < 50) { blows++; stand.w.quarry.cut!(a.x, a.z + 1.5, 0, { reach: 1.75, harm: 0.75, stun: 0.5 } as never); }
+  const dress = stand.w.acts({ me: { x: a.x, z: a.z }, bag: {}, icon: () => "", give: (k: string, n: number) => { got[k] = (got[k] ?? 0) + n; }, sound() {}, say() {} } as never).find((o) => o.id === "wild:dress"); dress?.go({} as never);
+  console.log(`a great wolf takes ${blows} blows of an arming sword, and gives ${Object.entries(got).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(", ")}`);
+  if (got[PELT] !== 1 || got.Hide) problems.push("a great wolf is not skinned for one pelt");
+}
+
 // ── quests, on the land as it is ──
 async function quests() {
   await loadRealm(); makeLand();
   if (INNS.length !== 3) problems.push(`${INNS.length} towns have an inn, not 3`);
   for (const o of INNS) if (heightAt(o.x, o.z) < 0.5 || !inTown(o.x, o.z)) problems.push(`you come round in the wrong place at ${o.town}`);
-  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams), barrows(heightAt, () => [], () => {})].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
+  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams), saltmouth(heightAt, town.teams), barrows(heightAt, () => [], () => {})].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
   const somebody = (q: Quest, who: string) => { if (!folk.some((f) => f.named?.(who))) problems.push(`${q.name}: there is no ${who}`); };
   const lies = (q: Quest, p: { x: number; z: number }, beasts: boolean) => {
     const say = (what: string) => problems.push(`${q.name}: (${p.x}, ${p.z}) is ${what}`);
@@ -355,7 +384,7 @@ async function quests() {
   };
   const look = (q: Quest) => {
     somebody(q, q.from); const last = q.steps[q.steps.length - 1]!; if (last.do === "hunt" || last.do === "find") problems.push(`${q.name} ends with nobody to pay`);
-    if (![LAKE, MILL, KEEP].includes(q.credit)) problems.push(`${q.name} is a job for ${q.credit}, which is nowhere`);
+    if (![LAKE, MILL, KEEP, QUAY].includes(q.credit)) problems.push(`${q.name} is a job for ${q.credit}, which is nowhere`);
     if (q.gain && !gearOf(q.gain)?.price) problems.push(`${q.name} gives ${q.gain}, which there is none of`);
     let worth = 0;
     for (const s of q.steps) {

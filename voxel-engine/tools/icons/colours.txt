@@ -82,6 +82,7 @@ goat #e9e0d0 ~3a2c22 #a48a68@0,0,24,6.8
 ferryboat #f4ead2 #a2643a@0,14,24,24
 spool #d0493a ~7a231a #c9975a@0,0,24,6 #c9975a@0,18,24,24
 ph:paw-print #a8764c
+ph:bone #e6dcc2
 cabbage #86bd58 ~dcefb4
 ph:yarn #d2688a ~6e2840
 ph:door #a56a3c ~f0c04a

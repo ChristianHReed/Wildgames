@@ -271,6 +271,7 @@ export const UNDER: Partial<Record<Biome, { full: number; grow: readonly [PlantN
   greenwood: { full: 0.85, grow: [["bracken", 1, 0.45], ["fern", 0.9, 0.5], ["garlic", 1, 0.4], ["bluebells", 1, 0.4], ["bilberry", 0.6, 0.3], ["foxglove", 0.5, 0.25], ["nettle", 0.4, 0.2]], also: [["litter", 0.2], ["cep", 0.03], ["agaric", 0.03], ["chanterelle", 0.02], ["moss", 0.05]] },
   pinewood: { full: 0.84, grow: [["bilberry", 1.1, 0.55], ["lingonberry", 1, 0.5], ["fern", 0.8, 0.4], ["bracken", 0.4, 0.25], ["horsetail", 0.5, 0.2]], also: [["moss", 0.12], ["cep", 0.04], ["agaric", 0.05], ["chanterelle", 0.03]] },
   oldwood: { full: 0.92, grow: [["fern", 1.3, 0.65], ["moss", 1, 0.55], ["bilberry", 0.7, 0.4], ["garlic", 0.6, 0.3], ["bracken", 0.6, 0.35], ["horsetail", 0.4, 0.2]], also: [["moss", 0.16], ["litter", 0.12], ["agaric", 0.05], ["chanterelle", 0.05], ["cep", 0.04]] },
+  ironwood: { full: 0.6, grow: [["moss", 0.6, 0.35], ["lingonberry", 1, 0.5], ["fern", 0.9, 0.45], ["crowberry", 0.6, 0.35]], also: [["moss", 0.07], ["agaric", 0.08], ["chanterelle", 0.03]] },
   meadow: { full: 0.2, grow: [["thistle", 0.8, 0.3], ["cowparsley", 1, 0.4], ["foxglove", 0.4, 0.15], ["nettle", 0.4, 0.15]] },
   heath: { full: 0.62, grow: [["heather", 1.5, 0.8], ["crowberry", 0.8, 0.4], ["lingonberry", 0.6, 0.3], ["bilberry", 0.4, 0.25]] },
   bog: { full: 0.55, grow: [["cottongrass", 1.2, 0.6], ["softrush", 1, 0.5], ["cloudberry", 0.8, 0.4], ["marigold", 0.6, 0.3], ["horsetail", 0.6, 0.3], ["crowberry", 0.3, 0.2]], also: [["moss", 0.1]] },
