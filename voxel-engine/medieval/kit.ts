@@ -33,7 +33,7 @@ export const pick = <T>(r: () => number, l: readonly T[]) => l[Math.floor(r() * 
 /** a beam along the ridge, whichever way that runs */
 const along = (R: Roof, e: number, y0: number, y1: number, w: number, c: RGB) => (R.ridge === "x" ? R.t.box(-e, y0, -w, e, y1, w, c) : R.t.box(-w, y0, -e, w, y1, e, c));
 /** rafters under a skin of boards, for the roofs below */
-function rafters(R: Roof, ov: number, ovg: number) {
+export function rafters(R: Roof, ov: number, ovg: number) {
   const top = R.Yw + R.hs * R.p;
   along(R, R.ha - 0.2, top - 0.24, top, 0.09, M.oak);
   for (const sg of [-1, 1]) {
