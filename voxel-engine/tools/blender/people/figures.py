@@ -12,7 +12,7 @@ FIG = {}
 def fig(fn): FIG[fn.__name__] = fn; return fn
 def make(n): return FIG[n]()
 
-SKIN, PALE, TAN = "#d9986d", "#e2ab84", "#c4835a"
+SKIN, PALE, TAN = "#dfa37a", "#e6b48f", "#cb8c63"
 GREEN, DGREEN, TEAL, DTEAL, RUST, RED, OLIVE = "#4c6b3a", "#35502f", "#2c7069", "#1f4f52", "#a4552c", "#9c3527", "#6d7040"
 WOOL = "#d8c7a0"
 
@@ -59,16 +59,16 @@ def wanderer():
     f.torso("#7a4c2c", .018, z1=a.shz - .02, col=lambda i, j: "#e4dcc4" if j in (0, 11) else ("#7a4c2c" if j % 2 else "#6b4126")); f.skirt("#7a4c2c", hem=.86, flare=.02, n=12, jag=.03, off=.022, gap=22, rows=2)
     f.belt("#7b3a22", h=.10, off=.030, bk=None, z=1.02); f.belt("#4f2d1b", h=.05, off=.040, bs=.044, z=1.02); f.belt("#7b3a22", h=.045, off=.036, bs=.036, z=1.09, deg=-12, part="chest"); f.panel("#5f3620", w=.05, hem=.70, off=.052, flare=.02, point=.02, rows=3, deg=0)
     f.strap("#5a321d", (-60, 1.36), (55, 1.05), w=.05, off=.030, studs=BRASS, buckle=(.22, .032)); f.belt("#6b3a22", z=.95, h=.038, off=.046, bk=None, tilt=-.05); f.pouch("#7b3a22", 62, w=.10, h=.10, off=.044)
-    f.cloak("#b98f58", hem=.30, half=98, fold=.030, n=20, spread=.10, back=.08, c2="#9c7645", jag=.06); f.cape("#c49c64", low=.15, off=.020, jag=.02, n=14, c2="#b58f59", gapf=13, narrow=(.95, .95), skew=.05); f.cowl("#b58c56", r=.034, drop=-.016)
+    f.cloak("#b98f58", hem=.30, half=98, fold=.030, n=20, spread=.10, back=.08, c2="#9c7645", jag=.06); f.cape("#c49c64", low=.20, off=.034, jag=.02, n=16, c2="#b58f59", gapf=7, narrow=(1.0, 1.0), skew=.05); f.cowl("#b58c56", r=.034, drop=-.016)
     h = Head(f, .285, {"heavy": .7}, skin=SKIN, ear="elf", iris="#2e2018", brow="#33201b", browk=1.35, stern=1.3); hr.curly(h, c, length=-13); h.beard(c, length=17, width=9.4, fwd=3.0, tip=.36, rows=5, style="tufts")
     f.roll((0, .27, 1.32), L=.50, r=.092); f.sword("chest", f.hang("chest", (.20, .22, 1.50), (-.42, .06, -1)), L=.80, sheath="#4a2c1b", gl=.18, guard=.16)
-    f.sword("farmR", f.grip("R", 70, 50), L=.70, hilt=BRASS); stand(f, R=(24, 0, 24, 30), L=(20, 6, 30, 0), head=(0, 0, 14)); return f
+    f.sword("farmR", f.grip("R", 70, 5), L=.70, hilt=BRASS); stand(f, R=(24, 0, 24, 30), L=(20, 6, 30, 0), head=(0, 0, 14)); return f
 
 
 @fig
 def horned():
     """the horned housecarl: face-guard helm, layered plates, pale pelt, teal skirts and a red marked panel"""
-    f = Figure("horned", "big", seed=7); a = f.s; st = "#587987"
+    f = Figure("horned", "big", seed=7); a = f.s; st = "#527180"
     f.pelvis("#24343a"); f.legs("#6e5a42", "#4f3324", off=.010); f.boots("#6b3626", top=.27, off=.014, size=1.1); f.bootfur("#c2a97c", z=.36, h=.075); f.wraps("#8d7656", .36, .45, 2, off=.016)
     f.torso("#6b3a2a", .008); f.arms("#235a62", "#d2bf92", off=.006); f.bracer("#8a4c2a", top=.05, straps="#4a2a1b", plate=None); f.hands("#4a2a22", fist="", glove="#4a2a22")
     for k in "RL": f.band("uarm" + k, .17, .04, "#a63d30", .066 * f.arm, .070 * f.arm); f.band("uarm" + k, .21, .07, "#d2bf92", .064 * f.arm, .067 * f.arm); f.band("farm" + k, .15, .06, st, .052 * f.arm, .056 * f.arm)
@@ -77,7 +77,7 @@ def horned():
     f.cuirass("#6b3a2a", off=.014, ridge=.004, c2="#8a3a2c"); f.belt(st, h=.05, z=1.075, off=.030, bk=None, part="chest"); f.belt("#4f2d20", h=.07, off=.036, z=1.01, bk="diamond", bs=.046, bcol="#8fa3ab"); f.belt("#5f3524", z=.94, h=.036, off=.040, bk=None, tilt=.03)
     f.pouch("#5f3524", -48, w=.09, h=.10, stud=st); f.pouch("#7c4430", 165, w=.17, h=.10, d=.06, stud=st); f.pouch("#5f3524", 50, w=.08, h=.09, stud=st)
     f.strap("#8a4c2a", (-58, 1.36), (52, 1.10), w=.046, off=.030, buckle=(.25, .026, st), studs=st); f.strap("#8a4c2a", (58, 1.36), (-52, 1.10), w=.046, off=.036, studs=st)
-    f.fur("#cdbb90", low=.10, back=.40, size=1.0, c2="#ad9870", gap=30, spikes=4, side="L", jag=.05); f.pauldron(st, 3, size=1.42, rivet="#a9bcc2", drop=.046, c2="#4b6875")
+    f.fur("#cdbb90", low=.14, off=.034, back=.20, size=1.0, c2="#b9a67c", gap=30, spikes=0, n=13, side="L", jag=.07, lump=.6); f.pauldron(st, 3, side="R", size=1.42, rivet="#a9bcc2", drop=.030, c2="#4b6875"); f.pauldron(st, 3, side="L", size=1.25, rivet="#a9bcc2", drop=.085, c2="#4b6875")
     h = Head(f, .278, {"heavy": .8}, skin=TAN, brow="#2d1c16", iris="#2a2a2a", ear=None, stern=1.4); hr.mane(h, "#3a221b", -10, spread=200, start=8, vol=.6, over=2, w=9.6, back=8.6, jag=5); h.beard("#3a221b", length=12, width=7.4, fwd=2.0, tip=.34, rows=4)
     helm(f, h, st, horns="#2e3038"); f.axe("hips", f.hang("hips", (-.225, .02, .80), (-.10, -.12, 1), up=(1, 0, 0)), L=.44, head=.8, c=st); f.sword("hips", f.hang("hips", (.215, -.02, .97), (.28, .20, -1)), L=.62, sheath="#5f3524", hilt=st)
     f.panel("#5f3524", w=.055, hem=.62, deg=-24, off=.055, point=.0, rows=3, flare=.04); stand(f, arms=20, bend=18, wide=7); return f
@@ -115,10 +115,10 @@ def shieldman():
     for d in (30, -30): f.panel("#70391f", w=.055, hem=.66, deg=d, off=.044, point=.02, rows=3, flare=.05); 
     f.pouch("#7f4226", -52, w=.10, h=.10, stud="#a9b0b0"); f.pouch("#5f2f1c", 58, w=.08, h=.09, stud="#a9b0b0")
     f.strap("#8a4a2b", (-56, 1.36), (54, 1.09), w=.050, off=.034, studs="#a9b0b0"); f.strap("#70391f", (-30, 1.18), (60, 1.13), w=.034, off=.032)
-    f.pauldron(st, 5, size=1.05, c2="#737b7d", n=6); f.cape("#1f6b52", low=.10, jag=.01, n=14, c2="#17523f", off=.006, narrow=(.80, .80)); f.cowl("#1f6b52", r=.062, drop=.0); f.hood_down("#1f6b52", 1.30); f.m.on("chest").gem(f.mantle.p(-26, a.shz + .025, .034), .030, "#b4bbba", axis=(-.4, -1, .3), n=8); f.m.gem(f.mantle.p(-26, a.shz + .025, .050), .015, "#6d7675", axis=(-.4, -1, .3), n=6)
+    f.pauldron(st, 5, size=1.05, c2="#737b7d", n=6); f.cape("#1f6b52", low=.075, jag=.01, n=14, c2="#17523f", off=.006, narrow=(.80, .80)); f.cowl("#1f6b52", r=.062, drop=.0); f.hood_down("#1f6b52", 1.30); f.m.on("chest").gem(f.mantle.p(-26, a.shz + .025, .034), .030, "#b4bbba", axis=(-.4, -1, .3), n=8); f.m.gem(f.mantle.p(-26, a.shz + .025, .050), .015, "#6d7675", axis=(-.4, -1, .3), n=6)
     h = Head(f, .284, {"heavy": .5}, skin=PALE, iris="#2c3a40", brow="#5a1f10", browk=1.3, stern=1.35); hr.swept(h, c, vol=1.6, knot=((0, 10.5, 18), 2.2, [(0, 13, 14), (0, 12.5, 8)], 5.0)); hr.mane(h, c, -9, spread=196, start=22, over=3.0, jag=4, vol=1.7)
     h.beard(c, length=8, width=7.6, fwd=1.8, tip=.42, rows=3)
-    f.sword("farmR", f.grip("R", 58, 50), L=.72, w=.058, hilt="#6b341f", blade="#cfd3d2"); f.shield("farmL", f.hang("farmL", a.pivots()["farmL"] + V((.085, -.0, -.14)), (1, 0, 0), up=(0, 0, 1)), r=.32)
+    f.sword("farmR", f.grip("R", 58, 5), L=.72, w=.058, hilt="#6b341f", blade="#cfd3d2"); f.shield("farmL", f.hang("farmL", a.pivots()["farmL"] + V((.085, -.0, -.14)), (1, 0, 0), up=(0, 0, 1)), r=.32)
     stand(f, R=(22, -4, 26, 34), L=(22, 14, 40, -38), wide=7, head=(0, 0, 16)); return f
 
 
@@ -177,7 +177,7 @@ def darkelf():
     f.cuirass(st, off=.016, ridge=.014, c2="#3a3f4d"); f.belt("#4f2f33", h=.045, z=1.01, off=.034, bk="round", bs=.034, bcol="#a4adb6"); f.belt("#5c363a", z=.96, h=.030, off=.040, bk=None, tilt=.04); f.pouch("#5c363a", -58, w=.08, h=.09, stud="#a4adb6")
     f.strap("#4f2f33", (-60, 1.34), (50, 1.09), w=.034, off=.028, studs="#a4adb6"); f.strap("#4f2f33", (60, 1.34), (-50, 1.09), w=.034, off=.034, studs="#a4adb6")
     f.cloak("#343a4a", hem=.22, half=58, fold=.026, n=11, jag=.12, spread=.08, c2="#2f3443"); f.cape("#3a3f4d", low=.09, jag=.02, n=14, c2=st, off=-.006, narrow=(.80, .80))
-    f.pauldron(st, 3, size=1.45, spike=.040, c2="#3a3f4d", n=8, tilt=22, drop=.01)
+    f.pauldron(st, 3, size=1.28, spike=.040, c2="#3a3f4d", n=8, tilt=22, drop=.01)
     h = Head(f, .268, {"gaunt": 1.2}, skin="#5c6484", ear="longelf", iris="#aab8cc", brow="#8d94a6", rosy="#4a5070", lip="#454b68", stern=1.5, browk=.9); hr.falls(h, "#b4bcc0", length=-13, frontlen=-21, short=-12, vol=1.7, fwd=5.0, over=4.5, jag=6, a0=32)
     f.sword("chest", f.hang("chest", (.20, .19, 1.52), (-.50, .06, -1)), L=.95, sheath="#2b2d39", hilt="#7d8794", gl=.24, guard=.13); stand(f, arms=20, bend=24, wide=5, head=(0, 0, 0)); return f
 
@@ -192,15 +192,15 @@ def dwarf():
     f = Figure("dwarf", "big", skel=Skel(**DW), torso=DWT, neck=.095, arm=1.25, leg=1.35, seed=23); a = f.s; c = "#8b8070"; sk = "#d58f64"
     f.pelvis("#2c4a4c"); f.legs("#4a3226", "#4a3226"); f.boots("#573420", top=.19, off=.018, size=1.45, toe=.86); 
     for k in "RL": f.band("shin" + k, a.knee - .215, .05, "#6e4429", .100, .108, flare=.010)
-    f.torso("#2f5558", .006); f.arms("#2f5558", sk, off=.016); f.hands(sk, fist="RL", scale=1.62)
+    f.torso("#2f5558", .006); f.arms("#2f5558", sk, off=.016); f.hands(sk, fist="RL", scale=1.9)
     for k in "RL": f.band("uarm" + k, .15, .05, "#3b676a", .098, .101, flare=.006); f.band("farm" + k, .09, .065, "#5f3a24", .080, .084)
-    f.skirt("#2f5558", hem=.25, flare=.05, n=22, jag=.0, off=.018, col=plaid("#345d60", "#284a4d"), rows=4, trim="#4a7a7a"); f.skirt("#93382a", hem=.36, flare=.045, n=12, jag=.0, off=.030, gap=30, rows=3)
+    f.skirt("#2f5558", hem=.25, flare=.05, n=22, jag=.0, off=.018, col=plaid("#345d60", "#284a4d"), rows=4, trim="#264a4d"); f.skirt("#93382a", hem=.36, flare=.045, n=12, jag=.0, off=.030, gap=30, rows=3)
     f.torso("#93382a", .024, z1=.885, col=lambda i, j: "#2f5558" if j in (0, 11) else ("#7f2e23" if fleck(i, j) else "#93382a")); f.belt("#4a2c1c", h=.075, z=.55, off=.040, bs=.066, bcol="#9aa0a0"); f.pouch("#6e4429", 58, z=.50, w=.10, h=.10); f.pouch("#6e4429", -56, z=.50, w=.10, h=.10)
     for d in (-34, 34): f.strap("#6e4429", (d, .86), (d * .8, .58), w=.045, off=.036, n=5, studs="#9aa0a0")
-    h = Head(f, .410, {"heavy": 1.3, "bignose": 1}, skin=sk, width=1.12, iris="#2a3236", brow="#5f594e", browk=2.0, nose="#c4553c", drop=-.02, fwd=.03, ear="round", stern=.5); hr.swept(h, c, vol=1.6); hr.mane(h, c, -9, spread=196, start=24, over=2, vol=1.8, jag=4)
+    h = Head(f, .410, {"heavy": 1.3, "bignose": 1}, skin=sk, width=1.12, iris="#2a3236", brow="#5f594e", browk=2.0, nose="#c4553c", drop=-.02, fwd=.03, ear="round", stern=.5); hr.swept(h, c, vol=1.6); hr.mane(h, c, -9, spread=196, start=62, over=2, vol=1.8, jag=4)
     h.beard(c, length=17, width=11.8, fwd=4.0, tip=.34, rows=5, style="tiers", stache=False); h.stache(light(c, .10), droop=5.5, w=4.6, reach=9.0)
     pack(f, "#b0803f", (0, .31, .72)); f.roll((0, .31, .97), L=.50, r=.085, c=("#4a2c20", "#7a4a2a"))
-    f.axe("farmR", f.grip("R", 0, 180) @ Matrix.Scale(1.25, 4), L=.82, head=1.15, c="#5f7078", back=.40); f.axe("hips", f.hang("hips", (.27, .02, .44), (.06, -.2, 1), up=(1, 0, 0)), L=.34, head=.6, c="#5f7078")
+    f.axe("farmR", f.grip("R", 0, 180) @ Matrix.Scale(1.25, 4), L=.82, head=1.3, c="#5f7078", back=.40, thick=1.7); f.axe("hips", f.hang("hips", (.27, .02, .44), (.06, -.2, 1), up=(1, 0, 0)), L=.34, head=.6, c="#5f7078")
     stand(f, R=(24, 6, 78, 0, 26), L=(26, 4, 34, 10), wide=5, turn=14); return f
 
 
@@ -214,15 +214,15 @@ def pack(f, c, at, size=(.36, .17, .30), strap="#5a3824"):
 def scout():
     """the young scout: swept red hair, orange wrap, patched leather, one iron shoulder, a red half cloak"""
     f = Figure("scout", "slim", seed=29); a = f.s; c = "#8a2a2c"; st = "#8d989f"
-    f.pelvis("#2f3847"); f.legs("#343e50", "#5f5a55", off=.006); f.boots("#5a5450", top=.20, off=.012, sole="#3a2c28"); f.wraps("#6b645d", .12, .30, 3, c2="#57504a"); f.knee("#8f5a34", size=1.5)
+    f.pelvis("#2f3847"); f.legs("#343e50", "#5f5a55", off=.006); f.boots("#5a5450", top=.20, off=.012, sole="#3a2c28"); f.wraps("#6b645d", .12, .30, 3, c2="#57504a"); [f.band("thigh" + k, .34, .10, "#8d6a4c", .084, .092, n=7, flare=.012) for k in "RL"]; [f.band("shin" + k, .02, .12, "#775741", .084, .094, n=7, flare=-.006, jag=.02) for k in "RL"]
     for k in "RL": f.band("shin" + k, a.knee - .30, .06, "#a8683a", .062, .068, jag=.02); f.band("thigh" + k, .25, .08, "#9a6238", .078, .084, flare=.006)
     f.torso("#6f6a5c", .004); f.arms("#c9bfa4", "#cbbd98", off=.008); f.hands("#3a3f4a", fist="R", glove="#3a3f4a", tips=SKIN); f.bracer("#5a6470", top=.05, plate=st, straps="#3a2c28")
     pt = lambda i, j: ["#a4562a", "#7a4228", "#b8672f", "#8f4a28"][(i * 3 + j * 2) % 4]
-    f.skirt("#99502a", hem=.76, flare=.05, n=12, jag=.05, off=.022, gap=12, col=pt); f.panel("#b04f22", w=.12, hem=.60, off=.036, point=.05, trim="#3c4c6a"); f.torso("#b4622c", .016, z1=a.shz + .01, col=pt)
+    f.skirt("#99502a", hem=.76, flare=.05, n=12, jag=.05, off=.022, gap=12, col=pt); f.panel("#b04f22", w=.12, hem=.67, off=.036, point=.05, trim="#3c4c6a"); f.torso("#b4622c", .016, z1=a.shz + .01, col=pt)
     f.belt("#5f3421", h=.05, off=.034, bs=.030); f.belt("#7a4527", z=1.10, h=.036, off=.026, bk=None, part="chest"); f.pouch("#7a4527", 56, w=.09, h=.09); f.pouch("#7a4527", -56, w=.10, h=.12); f.strap("#5f3421", (-60, 1.33), (50, 1.10), w=.036, off=.026, studs=BRASS)
     f.cloak("#a52f24", hem=.26, half=66, one="L", fold=.026, n=8, spread=.12, c2="#87241d"); f.pauldron(st, 3, size=1.15, c2="#75808a"); f.cape("#a8401f", low=.09, jag=.01, n=12, c2="#8f3319", off=.0, behind=.02, narrow=(.72, .72)); f.cowl("#c04a22", r=.054, drop=.004)
-    h = Head(f, .276, {"youth": 1}, skin="#e8b796", ear="elf", iris="#3a2418", brow="#4a1714", stern=1.25, eye=1.0, browk=1.0); hr.crown(h, c, sweep=1)
-    f.sword("chest", f.hang("chest", (.17, .20, 1.48), (-.5, .12, -1)), L=.72, sheath="#5f3421", hilt="#8a7a66", gl=.16); f.dagger("farmR", f.grip("R", 60, 50), L=.26); stand(f, R=(18, 0, 30, 24), L=(17, 2, 26, 0), head=(0, 0, 16)); return f
+    h = Head(f, .276, {"youth": 1}, skin="#e8b796", ear="elf", iris="#3a2418", brow="#4a1714", stern=1.25, eye=1.0, browk=1.0); hr.crown(h, c, sweep=1.5)
+    f.sword("chest", f.hang("chest", (.17, .20, 1.48), (-.5, .12, -1)), L=.72, sheath="#5f3421", hilt="#8a7a66", gl=.16); f.dagger("farmR", f.grip("R", 60, 5), L=.26); stand(f, R=(18, 0, 30, 24), L=(17, 2, 26, 0), head=(0, 0, 16)); return f
 
 
 @fig
@@ -255,20 +255,20 @@ def swordsman():
     f.skirt("#e2d6b8", hem=.42, flare=.09, n=14, jag=.05, off=.020, gap=20, pleat=.014, col=lambda i, j: ["#e6dcc2", "#d2c4a2", "#ded1b0"][(i * 2 + j) % 3]); f.skirt("#7a4830", hem=.80, flare=.03, n=12, jag=.05, off=.030, gap=8)
     f.torso("#6b3f2a", .018, z1=1.33); f.belt("#7a4830", h=.05, z=1.03, off=.030, bs=.034, bcol="#b9bdb6"); f.belt("#5f3626", h=.040, z=1.10, off=.026, bs=.024, bcol="#b9bdb6", part="chest"); f.belt("#8a5436", z=.955, h=.036, off=.042, bk=None, tilt=.05); f.pouch("#7a4830", -54, w=.09, h=.10, stud="#b9bdb6"); f.panel("#7a4830", w=.045, hem=.70, deg=-16, off=.050, point=.02, rows=3)
     f.strap("#7a4830", (-58, 1.35), (52, 1.10), w=.044, off=.028, buckle=(.45, .026, "#b9bdb6")); f.cloak("#d8cba8", hem=.34, half=70, fold=.030, n=10, c2="#c4b48e")
-    f.pauldron(st, 4, side="R", size=1.55, c2="#3f4854"); f.cape("#d8cdb0", behind=.03, low=.13, jag=.02, n=14, c2="#bfb291", thick=.016, skew=-.05, narrow=(.70, 1)); f.cowl("#ddd3b8", r=.070, drop=-.004)
-    h = Head(f, .282, {"gaunt": .6}, skin=PALE, iris="#2a2f36", brow="#17161a", browk=1.25, stern=1.45); hr.crown(h, "#2a2a31", sweep=0, up=1)
+    f.pauldron(st, 4, side="R", size=1.55, c2="#3f4854"); f.cape("#d8cdb0", behind=.03, low=.13, jag=.02, n=14, c2="#bfb291", thick=.016, off=.026, skew=-.05, narrow=(.70, 1)); f.cowl("#ddd3b8", r=.070, drop=-.004)
+    h = Head(f, .282, {"gaunt": .6}, skin=PALE, iris="#2a2f36", brow="#17161a", browk=1.25, stern=1.45); hr.crown(h, "#2a2a31", sweep=.25, up=1.7)
     f.sword("chest", f.hang("chest", (-.18, .225, 1.55), (.42, .10, -1)), L=1.0, w=.075, sheath="#4a2c20", hilt=st, gl=.26, guard=.17); stand(f, R=(24, 2, 26, 0), L=(22, 0, 24, 0), wide=6, head=(0, 0, 12)); return f
 
 
 @fig
 def archer():
     """the grove archer: small, straight pale hair to the hips, leather bodice, green over skirt, puffed breeches, a long bow"""
-    f = Figure("archer", "woman", seed=41); a = f.s; c = "#d9c6a6"; w = "#e6d9b8"
+    f = Figure("archer", "woman", seed=41); a = f.s; c = "#cdbfa8"; w = "#e6d9b8"
     f.pelvis("#e0d2ae"); f.legs(w, "#6b3b28", off=.003); f.boots("#6f3e2a", top=.42, off=.010); f.wraps("#7d4932", .16, .24, 1)
     for k in "RL": f.limb("thigh" + k, [(-.04, .076, .084), (.06, .092, .098), (.24, .112, .114), (.37, .100, .104), (.43, .058, .062)], w, n=9); f.band("thigh" + k, .40, .035, "#d2c29a", .064, .068, jag=.035, flare=.022)
     f.torso("#e0a182", .002); f.arms("#e0a182", "#e0a182"); f.hands("#e0a182", fist="L"); f.bracer("#6b3b28", top=.07, straps="#40241a"); 
     for k in "RL": f.band("uarm" + k, .10, .022, "#6b3b28", .052, .054)
-    f.skirt("#4d5c3a", hem=.58, flare=.07, n=14, jag=.09, off=.018, pleat=.010, gap=10); f.skirt("#8a583c", hem=.73, flare=.06, n=14, jag=.05, off=.028, gap=16); f.panel("#c79c6c", w=.13, hem=.46, off=.042, trim="#e6d9b8", mark=("diamond", "#efe4c6"), point=.07)
+    f.skirt("#55603f", hem=.60, flare=.05, n=14, jag=.09, off=.018, pleat=.010, gap=10); f.skirt("#8a583c", hem=.755, flare=.045, n=14, jag=.05, off=.028, gap=16); f.panel("#b0866a", w=.13, hem=.46, off=.042, trim="#e6d9b8", mark=("diamond", "#efe4c6"), point=.07)
     f.torso("#8a583c", .013, z1=1.315, col=lambda i, j: "#754730" if fleck(i, j) else "#8a583c"); f.belt("#d8c39a", z=1.31, h=.020, off=.016, bk=None, part="chest"); f.belt("#5f3524", h=.045, z=1.01, off=.032, bs=.030); f.belt("#6b3b28", h=.045, z=1.09, off=.024, bs=.024, part="chest")
     f.strap("#6b3b28", (-34, 1.31), (26, 1.42), w=.018, off=.008, n=5); f.strap("#6b3b28", (34, 1.31), (-26, 1.42), w=.018, off=.012, n=5)
     h = Head(f, .340, {"woman": 1, "doll": 1}, skin="#eab092", ear="elf", iris="#2a1a15", eye=2.1, stern=.35, lash=True, lip="#b0604f", browk=.42, brow="#6b4634", drop=.004, soft=.75, rosy="#d06a50"); hr.falls(h, c, length=-26, frontlen=-15, vol=1.5, w=11.0, back=9.6, over=1.0, jag=1.5, flare=1.2, a0=38, spread=196, x=10.2)
@@ -293,7 +293,7 @@ def viking():
     for d in (-24, 24): f.m.on("chest"); bx = f.mantle.p(d, a.shz - .01, .088); m = f.m; m.box((.085, .026, .070), bx, "#4d6660"); m.gem(bx + V((0, -.012, 0)), .016, BRASS, n=6)
     f.m.gem(f.body.p(0, a.shz - .10, .040), .026, "#a9a48e", n=8)
     h = Head(f, .288, {"heavy": .7}, skin=PALE, iris="#2c3c40", brow="#5f2210", browk=1.4, stern=1.4); hr.swept(h, c, vol=1.5, knot=((0, 9.5, 21), 2.2, [(-3, 13, 24), (-4, 16, 25)], 4.6, "#4a2519", .6)); hr.mane(h, c, -12, spread=190, start=26, over=5.0, vol=1.7, jag=6); h.beard(c, length=19, width=8.2, fwd=2.6, tip=.16, rows=5)
-    f.sword("farmR", f.grip("R", 58, 50), L=.74, w=.066, hilt="#8a7f6c", blade="#d3d3cc"); f.shield("farmL", f.hang("farmL", a.pivots()["farmL"] + V((.09, 0, -.14)), (1, 0, 0), up=(0, 0, 1)), r=.33, c=("#6b3823", "#58301f"), rim="#b7ac90", cross=False)
+    f.sword("farmR", f.grip("R", 58, 5), L=.74, w=.066, hilt="#8a7f6c", blade="#d3d3cc"); f.shield("farmL", f.hang("farmL", a.pivots()["farmL"] + V((.09, 0, -.14)), (1, 0, 0), up=(0, 0, 1)), r=.33, c=("#6b3823", "#58301f"), rim="#b7ac90", cross=False)
     stand(f, R=(27, -2, 26, 34), L=(26, 14, 40, -38), wide=7, head=(0, 0, 12)); return f
 
 
@@ -312,8 +312,8 @@ def pastor():
     f.torso("#7f5a34", .032, z0=1.04, z1=a.shz + .04, n=16, col=lambda i, j: "#e2d4b2" if j in (0, 15) else ("#634428" if fleck(i, j) else "#74522f"))
     for i, z in enumerate((1.36, 1.29)): m = f.m.on("chest"); p = f.body.p(0, z, .038); m.box((.075, .010, .014), p, "#5a3621"); m.gem(p + V((0, -.006, 0)), .011, "#7a4a2a", n=5)
     p = f.body.p(0, 1.205, .046); f.m.box((.012, .010, .062), p, BRASS); f.m.box((.038, .010, .012), p + V((0, 0, .012)), BRASS)
-    f.cape("#54301e", low=.21, jag=.0, n=12, c2="#43261a", gapf=26, off=.012, narrow=(.93, .93)); f.cowl("#d8caa6", r=.026, drop=.016); f.hood_down("#4f2d1c", 1.40)
-    h = Head(f, .286, {"gaunt": .7}, skin=SKIN, iris="#2a2622", brow="#4a4a48", browk=1.4, stern=1.1); hr.crown(h, c, side=1, top=False); hr.swept(h, c, vol=1.5, quiff=1.5, wide=60, front=33); h.beard("#8a8780", length=8.5, width=7.2, fwd=2.0, tip=.24, rows=4); glasses(h)
+    f.cape("#54301e", low=.21, jag=.0, n=12, c2="#43261a", gapf=26, off=.028, narrow=(.95, .95)); f.cowl("#d8caa6", r=.026, drop=.016); f.hood_down("#4f2d1c", 1.40)
+    h = Head(f, .286, {"gaunt": .7}, skin=SKIN, iris="#2a2622", brow="#4a4a48", browk=1.4, stern=1.1); hr.crown(h, c, side=.3, top=False); hr.swept(h, c, vol=1.5, quiff=1.5, wide=60, front=33); h.beard("#8a8780", length=8.5, width=7.2, fwd=2.0, tip=.24, rows=4); glasses(h)
     ph = a.pivots()["farmL"]; 
     f.book("farmL", Matrix.Translation(ph + V((-.075, .035, -.17))) @ Matrix.Rotation(math.pi / 2, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "Y"), "#1f4f4a", (.20, .055, .27)); f.book("farmL", Matrix.Translation(ph + V((-.125, .03, -.16))) @ Matrix.Rotation(math.pi / 2, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "Y"), "#7d2b26", (.18, .042, .24))
     g = f.grip("R"); 

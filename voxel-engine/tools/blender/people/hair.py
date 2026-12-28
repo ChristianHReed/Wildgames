@@ -60,7 +60,7 @@ def curly(h, c, length=-13, vol=3.0, n=70, size=5.2):
     """a great head of loose curls: a dark mass with fat hooked locks standing off it"""
     r = h.m.rng; h.cap(dark(c, .8), off=1.8, crown=1.0); mane(h, dark(c, .82), length=length + 3, spread=190, vol=2.0, w=11, back=10, over=3, jag=2); m = h.m.on("head")
     for sx in (1, -1):
-        for q, th in enumerate((54, 74, 94)): put(h, h.path(sx * th, [70, 44, 20, 0], [1.6, vol + .4, vol, vol], [(sx * (9.6 + q * .4), -6 + q * 2.6, -1), (sx * (11 + q * .3), -7.5 + q * 2.6, length * .35), (sx * 9.6, -9 + q * 3, length * .62 - q)]), [3, 4.4, 4.4, 4.2, 4.4, 3.8, .6], [1, 2, 2, 2, 2, 1.6, .3], c, k=.12)
+        for q, th in enumerate((66, 82, 98)): put(h, h.path(sx * th, [70, 44, 20, 0], [1.6, vol + .4, vol, vol], [(sx * (9.6 + q * .4), -6 + q * 2.6, -1), (sx * (11 + q * .3), -7.5 + q * 2.6, length * .35), (sx * 9.6, -9 + q * 3, length * .62 - q)]), [3, 4.4, 4.4, 4.2, 4.4, 3.8, .6], [1, 2, 2, 2, 2, 1.6, .3], c, k=.12)
     for i in range(n):
         th = r.uniform(62, 298); z = r.uniform(length + 4, 21); a = math.radians(th); x, y = math.sin(a), -math.cos(a)
         if z > 11: p, d = h.hit(th, lerp(0, 64, (z - 11) / 10), 2.2)

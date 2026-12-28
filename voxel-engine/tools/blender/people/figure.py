@@ -387,10 +387,10 @@ class Figure:
         R = [[q(-w / 2 * k, 0, z), q(0, -.0075 * k, z), q(w / 2 * k, 0, z), q(0, .0075 * k, z)] for z, k in ((z0 + .02, 1), (z0 + L * .45, .92), (z0 + L * .86, .80), (z0 + L, .03))]
         m.loft(R, lambda i, j: (lc, dc, blade, dc)[j], tri=False, k=.03)
 
-    def axe(f, part, xf, L=.72, head=1.0, c="#7e8a93", haft="#6b4226", two=False, back=.30):
+    def axe(f, part, xf, L=.72, head=1.0, c="#7e8a93", haft="#6b4226", two=False, back=.30, thick=1.0):
         m = f.m.on(part, xf)
-        m.tube([(0, 0, -L * back), (0, .006, L * .2), (0, 0, L * (1 - back))], [.015, .017, .016], haft, n=6)
-        m.gem((0, 0, -L * back), .021, c, axis=(0, 0, -1), h=.02, n=6)
+        m.tube([(0, 0, -L * back), (0, .006, L * .2), (0, 0, L * (1 - back))], [.015 * thick, .017 * thick, .016 * thick], haft, n=6)
+        m.gem((0, 0, -L * back), .021 * thick, c, axis=(0, 0, -1), h=.02 * thick, n=6)
         z = L * (1 - back) - .06; h = head
         for sx in ((1, -1) if two else (1,)):
             O = [(.0, .036), (.045, .030), (.10, .058), (.135, .085), (.150, .010), (.132, -.075), (.092, -.050), (.045, -.026), (0, -.034)]; mid = []
@@ -445,8 +445,8 @@ class Figure:
             P.append((0, y + deep, t * H / 2)); R.append(.021 - .013 * a if a > .1 else .017)
         m.tube(P, R, c, n=6, up=(1, 0, 0), flat=1.0)
         for sg in (-1, 1):
-            m.gem((0, .0 + .02, sg * H * .16), .026, dark(c, .8), axis=(0, -1, 0), h=.02, n=5)
-        m.tube([(0, deep + .035, -H / 2 + .02), (0, deep + .035, H / 2 - .02)], [.0028, .0028], "#e8dfca", n=4); m.tube([(0, -.002, -.06), (0, -.002, .06)], [.024, .024], dark(c, .62), n=6)
+            m.box((.036, .075, .070), (0, -.004 + deep * .115, sg * H * .16), dark(c, .85), taper=(.6, .3)); m.box((.026, .050, .045), (0, deep * .60, sg * H * .36), dark(c, .85), taper=(.6, .3))
+        m.tube([(0, deep - .046, -H / 2 + .02), (0, deep - .046, H / 2 - .02)], [.0028, .0028], "#e8dfca", n=4); m.tube([(0, -.002, -.06), (0, -.002, .06)], [.024, .024], dark(c, .62), n=6)
 
     def roll(f, at, L=.44, r=.075, c=("#5a3824", "#b98a4a"), part="chest", axis=(1, 0, 0)):
         xf = f.hang(part, at, axis); m = f.m.on(part, xf); n = 8; K = 9
