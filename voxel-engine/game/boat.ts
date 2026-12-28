@@ -1074,7 +1074,9 @@ export class Boat {
     // and the camera looks down into the hold from above the cut)
     // (a beamy open boat, heeled: the lid rises with the sea along her lee side, or it shows over her floorboards)
     const heeled = (this.form.id === "smack" || this.form.id === "lugger" || (this.form.own && this.LH > 4)) && !level ? clamp(Math.abs(this.roll) * this.form.B * this.g + 0.08, 0.1, this.form.sheer * this.g * 0.7) : 0.1;
-    const N = 18, y = this.cut ? this.cutY : Math.min(level ? 0.012 : heeled, this.decked ? this.floorY - 0.04 : 9), LH = this.LH, at = (i: number) => -LH + ((2 * LH) * i) / N;
+    // (an open Norse hull in a big sea: the crests stand above her floorboards, so the lid rises with the swell)
+    const swamp = this.form.own && !level ? Math.min(sky.swell * 0.7, this.form.sheer * this.g * 0.6) : 0;
+    const N = 18, y = this.cut ? this.cutY : Math.min(level ? 0.012 : Math.max(heeled, swamp), this.decked ? this.floorY - 0.04 : 9), LH = this.LH, at = (i: number) => -LH + ((2 * LH) * i) / N;
     const W = level ? (lx: number, ly: number, lz: number) => { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); return [this.x + lx * c + lz * s, this.scene.waterY + ly, this.z - lx * s + lz * c]; } : this.world.bind(this);
     for (let i = 0; i < N; i++) {
       const x0 = at(i), x1 = at(i + 1), yi = this.cut || y > 0.1 ? y : 0.02, w0 = this.inner(x0, yi) * 0.97, w1 = this.inner(x1, yi) * 0.97;

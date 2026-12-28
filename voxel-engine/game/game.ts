@@ -1955,11 +1955,13 @@ class CozyGame implements Game {
     if (this.driver) { this.hud.actions(this.placeActs("drive").slice(0, 2)); return; }
     if (this.seated) {
       this.landing = b.landing(this.shore);
-      if (f.state === "idle") list.push(...this.seaActs());
+      const sea = f.state === "idle" ? this.seaActs() : [], spent = (x: Action) => !!this.here.find((h) => `pl:${h.id}` === x.id)?.last;
+      list.push(...sea.filter((x) => !spent(x)));
       if (f.state === "idle") { this.castTo = this.trawl.out ? null : f.aim(p.eye, p.dir, 0.4); if (this.castTo) list.push({ id: "cast", icon: "🎣", label: "Cast" }); }
       else if (f.state === "wait" || f.state === "cast") list.push({ id: "reel-in", icon: "↩️", label: "Reel in" });
       if (this.landing && f.state === "idle") list.push({ id: "get-out", icon: "🪜", label: "Get out" });
       else if (f.state === "idle" && list.length < 2) list.push({ id: "stand", icon: "🧍", label: "Stand up" });
+      list.push(...sea.filter(spent));
       this.hud.actions(list.slice(0, 2)); return;
     }
     if (this.sitting) { this.hud.actions([{ id: "get-up", icon: "🧍", label: "Stand up" }]); return; }
