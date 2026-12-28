@@ -2,17 +2,21 @@
  * What the realm has in place of the islands' things: its lake's fish, its market, its people's news, its festivals and
  * upgrades. The game's own lists (game/) are changed in place, once, after they are loaded and before a game starts.
  */
-import { JUG, JUG_HOLDS } from "../game/survival";
+import { HEALS, JUG, JUG_HOLDS, WETS } from "../game/survival";
+import { COATS } from "../game/arms";
+import { FEED } from "../game/livestock";
+import { POUCHED } from "../game/pack";
+import { RAW } from "./forage";
 import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
 import { ARROW, BOW, PICK, SPEAR, SWORD, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
 import { RANKS } from "../game/ranks";
-import { PRICES, SHOP } from "../game/economy";
+import { PRESERVED, PRICES, SHOP } from "../game/economy";
 import { YARD } from "../game/yard";
 import { FOOD, ICONS, RECIPES } from "../game/items";
-import { addFood } from "../game/cook";
+import { addFood, IN_DISH, RAW_FILL, STANDS_IN } from "../game/cook";
 import { KEEPS } from "../game/pantry";
 import { tellUse } from "../game/things";
 import { HOLDS } from "../game/storage";
@@ -208,6 +212,42 @@ tellUse("Rope", "Twisted on Saltwick's rope walk: sell it inland"); tellUse("Sai
 ICONS.Clay = "🧱"; HOLDS.crate.takes.push("Clay");
 tellUse("Clay", "Dug from the bank by the river at Millwath: 2 make a jug on the potter's wheel"); tellUse("Leather", "Tanned at Millwath from a hide and salt: Lakeby pays best for it");
 tellUse("Pottery", "Thrown at Millwath's pottery: Lakeby pays best for it"); tellUse("Candles", "Dipped at Millwath's chandlery from honeycomb: Lakeby pays best for them");
+
+// what the wild gives (forage.ts), and what each thing of it is good for. A new one needs its line here, or `npm run realm` stops
+for (const k of [...RAW, "Flowers"]) POUCHED.add(k);
+Object.assign(ICONS, { Leaves: "🍂", Hay: "⟦hay⟧", Reeds: "⟦reeds⟧", Down: "⟦down⟧", Moss: "⟦moss⟧", Nettles: "⟦nettle⟧", Heather: "⟦heather⟧", "Wild garlic": "⟦garlic⟧", "Bane herbs": "⟦foxglove⟧", Mushrooms: "🍄", Lingonberries: "⟦lingonberry⟧", Crowberries: "⟦crowberry⟧", Cloudberries: "⟦cloudberry⟧", "Hedge berries": "⟦hedgeberry⟧", Hazelnuts: "⟦hazelnut⟧" });
+Object.assign(PRICES, { Hay: 0.5, Reeds: 1, Down: 2, Moss: 1, Nettles: 1, Heather: 1, "Bane herbs": 2 });
+// (one, several, price, fills raw, fills in a dish, keeps for so many seconds: 0 for good)
+for (const [k, one, many, price, fills, dish, keeps] of [["Wild garlic", "wild garlic", "wild garlic", 2, 3, 6, 900], ["Nettles", "nettle", "nettles", 1, 0, 5, 1200], ["Mushrooms", "mushroom", "mushrooms", 3, 0, 9, 900], ["Lingonberries", "lingonberry", "lingonberries", 3, 4, 6, 2400],
+  ["Crowberries", "crowberry", "crowberries", 2, 4, 5, 1500], ["Cloudberries", "cloudberry", "cloudberries", 6, 6, 8, 1200], ["Hedge berries", "hedge berry", "hedge berries", 2, 0, 5, 1500], ["Hazelnuts", "hazelnut", "hazelnuts", 3, 6, 8, 0],
+  // (made of them)
+  ["Nettle soup", "nettle soup", "nettle soups", 12, 40, 40, 720], ["Mushroom soup", "mushroom soup", "mushroom soups", 20, 48, 48, 720], ["Meat with lingonberries", "meat with lingonberries", "meats with lingonberries", 28, 60, 60, 1500], ["Hazelnut bread", "hazelnut bread", "hazelnut breads", 24, 46, 46, 2400],
+  ["Dried mushrooms", "dried mushroom", "dried mushrooms", 13, 5, 16, 0], ["Cloudberry jam", "cloudberry jam", "cloudberry jams", 34, 14, 24, 0], ["Hedgerow jam", "hedgerow jam", "hedgerow jams", 14, 10, 17, 0]] as const) {
+  addFood(k, [one, many]); PRICES[k] = price; if (fills) FOOD[k] = fills; else RAW_FILL[k] = dish; if (fills !== dish) IN_DISH[k] = dish; if (keeps) KEEPS[k] = keeps;
+}
+Object.assign(ICONS, { "Nettle soup": "🥣", "Mushroom soup": "🥣", "Meat with lingonberries": "🍖", "Hazelnut bread": "🍞", "Dried mushrooms": "🍄", "Cloudberry jam": "🫙", "Hedgerow jam": "🫙", "Moss bandage": "⟦bandage⟧", "Blade poison": "⟦poison⟧", "Dyed cloth": "🧵" });
+STANDS_IN.Onion!.unshift({ item: "Wild garlic", n: 1 }); STANDS_IN.Mushrooms = [{ item: "Dried mushrooms", n: 3 }];
+Object.assign(WETS, { Crowberries: 12, Lingonberries: 4, Cloudberries: 6 }); Object.assign(HEALS, { "Wild garlic": 4, "Hedgerow jam": 12, "Moss bandage": 35 });
+for (const k of ["Cloudberry jam", "Hedgerow jam", "Dried mushrooms"]) PRESERVED.add(k);
+RECIPES.push({ out: "Nettle soup", n: 1, at: "pot", needs: { Nettles: 4, "Wild garlic": 1 }, secs: 9 }, { out: "Mushroom soup", n: 1, at: "pot", needs: { Mushrooms: 4, Onion: 1 }, secs: 10 },
+  { out: "Meat with lingonberries", n: 1, at: "pot", needs: { "Wild meat": 1, Lingonberries: 3 }, secs: 9 }, { out: "Hazelnut bread", n: 1, at: "oven", needs: { Flour: 2, Hazelnuts: 4 }, secs: 9 },
+  { out: "Dried mushrooms", n: 1, at: "rack", needs: { Mushrooms: 3 }, secs: 40 }, { out: "Cloudberry jam", n: 1, at: "jars", needs: { Cloudberries: 4 }, secs: 10 }, { out: "Hedgerow jam", n: 1, at: "jars", needs: { "Hedge berries": 5 }, secs: 10 },
+  { out: "Compost", n: 1, at: "compost", needs: { Leaves: 6 }, secs: 30 });
+FEED.unshift("Hay"); // (the barn's trough: hay first, so the wheat is kept for bread)
+COATS["Blade poison"] = { harm: 1.5, secs: 240 };
+make("hand", { item: "Rope", n: 1 }, { Reeds: 8 }); make("hand", { box: "crate" }, { Reeds: 14 }); make("hand", { item: "Moss bandage", n: 1 }, { Moss: 4 }); make("hand", { item: "Blade poison", n: 1 }, { "Bane herbs": 4 }); make("hand", { item: "Dyed cloth", n: 1 }, { Cloth: 1, Flowers: 6 });
+MAKES.push({ id: "hand:reed-arrows", at: "hand", out: { item: ARROW, n: 4 }, needs: { Reeds: 3, Flint: 1 } }, { id: "hand:down-gambeson", at: "hand", out: { gear: "gambeson" }, needs: { Cloth: 3, Down: 12 } });
+PRICES["Moss bandage"] = 7; PRICES["Blade poison"] = 13; PRICES["Dyed cloth"] = 42;
+HOLDS.crate.takes.push(...RAW, "Nettle soup", "Mushroom soup", "Meat with lingonberries", "Hazelnut bread", "Dried mushrooms", "Cloudberry jam", "Hedgerow jam", "Moss bandage", "Blade poison", "Dyed cloth");
+for (const [k, text] of [
+  ["Leaves", "Bracken, ferns and fallen leaves: 6 rot down into compost at your heap, and 8 make a soft bed when you lie down outdoors"], ["Hay", "Cut from the wild grass: fill your barn's trough with it, or lie on it: 8 make a soft bed outdoors"],
+  ["Reeds", "From the water's edge, the bogs and the dunes: 8 twist into a rope, 3 and a flint make arrows, 14 weave a crate"], ["Down", "The fluff of cotton grass and thistles: spin 8 into cloth at Rosamund's loom, or stuff a gambeson with 12"],
+  ["Moss", "4 make a bandage that mends you, by hand"], ["Nettles", "4 and some wild garlic make soup, or 10 weave into cloth at Rosamund's loom"], ["Heather", "8 and some honey brew ale at Osbert's in Millwath, with no wheat at all"],
+  ["Wild garlic", "Use it for onions in any recipe. Good raw, too"], ["Bane herbs", "Foxglove, fly agaric and holly: never eat them! 4 make a poison for blades and arrows, by hand"],
+  ["Mushrooms", "Cook them: 4 and an onion make soup. Dried they keep for good"], ["Lingonberries", "3 with wild meat in the pot. They keep long"], ["Crowberries", "Full of juice: good against thirst up on the heath"], ["Cloudberries", "The gold of the bogs: 4 make a jam that sells dear"],
+  ["Hedge berries", "Rowan, elder, rose hips and sea buckthorn: too sour raw, but 5 make a jam that does you good"], ["Hazelnuts", "They keep for good: eat them on the road, or bake 4 into bread"], ["Flowers", "6 dye a piece of cloth, by hand · 4 rot down into compost at your heap · Hilda at the herb house buys them"],
+  ["Moss bandage", "Use it when you're hurt"], ["Blade poison", "Smear it on your blade and arrowheads: half as much harm again for four minutes"], ["Dyed cloth", "Sell it: the guild at Millwath pays well"], ["Blueberries", "Eat them, cook with them, or give them to your animals"], ["Hedgerow jam", "It mends you a little, too"],
+  ["Rope", "Twisted from 8 reeds, or on Saltwick's rope walk: sell it inland"]] as const) tellUse(k, text);
 
 // ── the way up ── (the trader's path is ships and docks in the islands; here it is carts and wagons first, and the ships of the sea port after)
 const PORT = `From the harbourmaster at ${TOWN3}, where the river meets the sea`, DOCK = `From the harbourmaster at ${TOWN}'s dock`;

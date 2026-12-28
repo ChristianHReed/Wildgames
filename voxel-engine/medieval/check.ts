@@ -54,6 +54,15 @@ import { castle, CASTLE_TRADES } from "./castle-life";
 import { millford, MILLFORD_TRADES } from "./millford-life";
 import { saltmouth, SALTMOUTH_TRADES } from "./saltmouth-life";
 import { CRAFTS } from "./wares";
+import { bears, fruits, gives, RAW, seen, type Yield } from "./forage";
+import { PLANTS, type PlantName } from "./undergrowth";
+import { TREES, treeName, treeNo, type TreeName } from "./trees";
+import { COATS } from "../game/arms";
+import { FEED } from "../game/livestock";
+import { HEALS } from "../game/survival";
+import { FOOD } from "../game/items";
+import { useOf } from "../game/things";
+import { SEASONS } from "../game/seasons";
 import type { Quest } from "../game/quests";
 import type { TalkInteraction } from "../game/talk";
 import { townsfolk } from "./folk";
@@ -75,7 +84,7 @@ const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TR
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", ...FOUND]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", ...FOUND]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -129,6 +138,16 @@ for (const { needs, to, n } of Object.values(CRAFTS)) {
   if (spent < made) problems.push(`${n} ${to} made from ${spent} of bought things sell for ${Math.round(made)}`);
 }
 // what you make by hand and at the benches: all of it from things to be had, none of it to be bought, made and sold at a gain
+// ── the wild ── (Christian's rule: no useless plants. Each gives something in every season it can be seen, and all of it is good for something)
+{
+  const uses = (k: string) => [FOOD[k] ? "eaten" : "", HEALS[k] ? "mends" : "", COATS[k] ? "smeared" : "", FEED.includes(k) ? "feed" : "", ...RECIPES.filter((r) => k in r.needs).map((r) => r.out), ...MAKES.filter((m) => k in m.needs).map((m) => String(Object.values(m.out)[0])), ...Object.values(CRAFTS).filter((c) => k in c.needs).map((c) => c.to)].filter(Boolean);
+  const got = new Map<string, Set<string>>(), note = (who: string, y: Yield) => { let l = got.get(y.item); if (!l) got.set(y.item, (l = new Set())); l.add(who); };
+  for (const p of Object.keys(PLANTS) as PlantName[]) { let ever = false; for (const { id } of SEASONS) { const y = gives(PLANTS[p].name, id); if (seen(p, id) && !y) problems.push(`${p} gives nothing in ${id}`); const b = bears(p, id); if (b) { ever = true; note(p, b); } else if (y) note(p, y); } if (!ever && gives(PLANTS[p].name, "summer")?.item !== "Leaves") problems.push(`${p} never bears a thing`); }
+  for (const t of Object.keys(treeNo) as TreeName[]) { if (cutsOf(treeName(treeNo[t])) !== "tree") problems.push(`${t} can't be felled for its wood`); for (const { id } of SEASONS) { const y = fruits(t, id); if (y) note(t, y); } }
+  for (const k of RAW) if (k !== "Hay" && !got.has(k)) problems.push(`nothing in the wild gives ${k}`);
+  for (const k of [...got.keys(), ...RAW, "Moss bandage", "Blade poison"]) { if (!uses(k).length) problems.push(`${k} is good for nothing`); if (!useOf(k)) problems.push(`the pack doesn't say what ${k} is for`); if (!ICONS[k]) problems.push(`${k} has no icon`); if (!takes("crate", k)) problems.push(`${k} goes in no crate`); }
+  console.log(`the wild: ${Object.keys(PLANTS).length} plants and ${TREES.length} trees and bushes`); for (const [k, l] of got) console.log(`  ${k} (${[...l].join(", ")}): ${uses(k).join(", ")}`);
+}
 if (new Set(MAKES.map((m) => m.id)).size !== MAKES.length - 1) problems.push("two things to make share an id"); // (arrows have two ways at the anvil)
 for (const m of MAKES) {
   for (const k of Object.keys(m.needs)) { if (!have.has(k)) problems.push(`${m.id} is made from ${k}, which can't be had`); if (!ICONS[k]) problems.push(`${k} has no icon`); if (!takes("crate", k)) problems.push(`${k} goes in no crate`); }
