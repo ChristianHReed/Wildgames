@@ -82,6 +82,7 @@ goat #e9e0d0 ~3a2c22 #a48a68@0,0,24,6.8
 ferryboat #f4ead2 #a2643a@0,14,24,24
 spool #d0493a ~7a231a #c9975a@0,0,24,6 #c9975a@0,18,24,24
 ph:paw-print #a8764c
+ph:bone #e6dcc2
 cabbage #86bd58 ~dcefb4
 ph:yarn #d2688a ~6e2840
 ph:door #a56a3c ~f0c04a
@@ -271,7 +272,6 @@ antler #ddc79a
 troll #8c9a6a ~2c3320 #b9745c@9,10,15,17
 kettle #c87848 ~5a2f1a
 heartstone #6f6a62 ~ff6a45
-bone #e6dcc4
 trollhide #6f7a48 ~343a20
 garlic #f1ead6 ~a89878 #7fa84c@4,0,20,7
 nettle #5f9440 ~2e4a1e

@@ -94,7 +94,7 @@ export class Fishing {
   /** where a landed fish is shown: in front of the eye */
   private show: V3 = [0, 0, 0];
   /** `water`: which kind of water a place is, in a land with a sea and fresh water both (layout.ts) */
-  constructor(private scene: Scene, private ui: FishingUI, private water?: (x: number, z: number) => Water) {}
+  constructor(private scene: Scene, private ui: FishingUI, private water?: (x: number, z: number) => Water, private ground?: (x: number, z: number) => string | undefined) {}
 
   get busy() { return this.state !== "idle"; }
   /** seconds in the present state (the player character's casting arm follows it) */
@@ -168,7 +168,7 @@ export class Fishing {
       if (this.t > this.biteAt) { // the bite
         this.state = "bite"; this.t = 0; this.jerk = 1; this.tension = 1;
         const sea = this.ui.sea?.();
-        this.fishOn = bite(seaDepth(this.scene, this.target[0], this.target[2]), this.rod, Math.random, sea && ((s) => mood(s, sea)), this.water?.(this.target[0], this.target[2]));
+        this.fishOn = bite(seaDepth(this.scene, this.target[0], this.target[2]), this.rod, Math.random, sea && ((s) => mood(s, sea)), this.water?.(this.target[0], this.target[2]), this.ground?.(this.target[0], this.target[2]));
         this.rings.push({ x: this.target[0], z: this.target[2], t: 0, big: true });
         buzz([70, 50, 110]); this.ui.tug(true); sfx("bite");
         this.ui.circle({ where: "hook", secs: 1.25 + this.rod.ease, done: (g) => this.hooked(g) });

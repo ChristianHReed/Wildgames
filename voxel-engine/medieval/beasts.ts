@@ -3,10 +3,11 @@
  * they move like the farm's (island/chain/beasts.ts): low-poly parts on the same skeleton, two coats each, and a plain
  * version for far off. Own frame: +z ahead, y up, metres, standing on y = 0.
  */
+import { DESIGNS, greatWolf } from "./greatwolf";
 import { addBeast, done, eyes, hull, post, INK, type Build, type Parts, type Row } from "../island/chain/beasts";
 import { Low, ball, hx, mix, tube, type RGB, type V3 } from "../farm/lowmesh";
 
-export type WildKind = "stag" | "hind" | "boar" | "wolf" | "bear" | "lion";
+export type WildKind = "stag" | "hind" | "boar" | "wolf" | "bear" | "lion" | "greatwolf";
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k, unit = (v: number) => Math.max(0, Math.min(1, v));
 
 type Coat = { back: RGB; side: RGB; belly: RGB; leg: RGB; face: RGB; muzzle: RGB; ear: RGB };
@@ -134,6 +135,6 @@ const LYNX: Look = {
   },
 };
 
-const LOOKS: Record<WildKind, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LYNX };
+const LOOKS: Record<Exclude<WildKind, "greatwolf">, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LYNX };
 /** make them known to the farm animals' drawing and movement */
-export function wildBeasts() { for (const [k, L] of Object.entries(LOOKS)) addBeast(k, L.build, L.coats.length, (c, lo) => build(L, L.coats[c]!, lo)); }
+export function wildBeasts() { greatWolf("greatwolf", DESIGNS.mane, DESIGNS.thorn, DESIGNS.gaunt); for (const [k, L] of Object.entries(LOOKS)) addBeast(k, L.build, L.coats.length, (c, lo) => build(L, L.coats[c]!, lo)); }

@@ -15,16 +15,8 @@
 import { sky, storminess } from "../../farm/sky";
 import type { Boat } from "../../game/boat";
 import type { Extra, ExtraCtx } from "../../game/game";
+import { pushBack, stormBump, swellOf } from "../../game/swell";
 import { roughAt, seaworthyOf, type Isle } from "./chart";
-
-/** a crest's height (m) by how rough the sea is: 0 calm, 1 moderate, 2 rough open water, 3 the open ocean */
-const SWELL_M = [0.07, 0.38, 0.8, 1.45];
-export const swellOf = (rough: number) => {
-  const r = Math.max(0, Math.min(3, rough)), i = Math.min(2, Math.floor(r));
-  return SWELL_M[i]! + (SWELL_M[i + 1]! - SWELL_M[i]!) * (r - i);
-};
-/** how much rougher a storm makes the sea (in the same steps as `seaworthy`), out of an island's lee */
-export const stormBump = (rough: number, storm: number) => Math.min(1, rough * 2) * storm * 0.9;
 
 type Berg = { x: number; z: number; r: number; h: number; seed: number; floe: boolean };
 const rnd = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -152,12 +144,7 @@ export class Seas implements Extra {
   /** too rough for this boat: it slows and is pushed back toward calmer water */
   private struggle(dt: number, b: Boat, sx: number, sz: number, sea: number, c: ExtraCtx) {
     const can = seaworthyOf(c.specOf(b)), over = sea - can - 0.25;
-    if (over <= 0) return;
-    // which way the water gets calmer
-    const e = 6, gx = roughAt(sx + e, sz) - roughAt(sx - e, sz), gz = roughAt(sx, sz + e) - roughAt(sx, sz - e), gl = Math.hypot(gx, gz) || 1;
-    const push = Math.min(2.6, 0.9 + over * 2.2);
-    b.x -= (gx / gl) * push * dt; b.z -= (gz / gl) * push * dt;
-    b.speed *= Math.exp(-dt * (0.6 + over * 2));
+    if (!pushBack(dt, b, over, sx, sz, roughAt)) return;
     if (this.warnT <= 0) {
       this.warnT = 5;
       const storm = storminess() > 0.4;

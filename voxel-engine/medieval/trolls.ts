@@ -470,7 +470,7 @@ export class Trolls implements Extra {
       if (n === 2) { c.give(HEART, 1); c.sound("bell"); c.say(`+1 ${c.icon(HEART)} heartstone! Still warm`, 3); } else { c.give("Stone", 1); c.say(`+1 ${c.icon("Stone")} stone${n < 2 ? `. ${2 - n ? `${2 - n} more and you are through` : ""}` : ""}`, 1.6); }
     } };
   }
-  chart() { return [{ x: DEN.x, z: DEN.z, name: "🧌 Troll crags", color: "#b8c48a" }, ...this.stone.map((o) => ({ x: o.x, z: o.z, name: "🗿 Stone troll", color: "#a9a9a0" }))]; }
+  chart() { return this.stone.map((o) => ({ x: o.x, z: o.z, name: "🗿 Stone troll", color: "#a9a9a0" })); }
 
   // ── how they look ──
   private posed(a: Troll): Pose {

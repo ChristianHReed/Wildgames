@@ -4,14 +4,15 @@
  * the people are who they say, and that nothing asked for could be bought and handed over at a gain every day.
  */
 import type { Quest, Told, Prey } from "../game/quests";
-import { TOWN, TOWN2 } from "./terms";
+import { GOLD, TOWN, TOWN2, TOWN3 } from "./terms";
+import { IRON } from "./ironwood";
 import type { Vow } from "./feasts";
 import { KETTLE_AT } from "./crags";
 
 type At = { x: number; z: number; where: string };
 const at = (x: number, z: number, where: string): At => ({ x, z, where });
-/** the ids of the boards their quests are counted at (Errands): Lakeby's, Millwath's and the castle's */
-export const LAKE = "lakeside", MILL = "millford", KEEP = "aldermere";
+/** the ids of the boards their quests are counted at (Errands): Lakeby's, Millwath's the castle's and Saltwick's */
+export const LAKE = "lakeside", MILL = "millford", KEEP = "aldermere", QUAY = "saltmouth";
 const SQUARE = `by ${TOWN}'s market`, HALL = "in the castle";
 
 /** where the serjeants know of beasts, round the castle and round Lakeby */
@@ -23,7 +24,7 @@ const pick = <T>(l: readonly T[], day: number, salt: number) => l[((day * 7 + sa
 
 const bounty = (from: string, where: string, credit: string, woods: readonly At[], beasts: readonly (readonly [Prey, number, number, string])[], salt: number, thanks: string) => (day: number): Quest => {
   const [kind, n, pay, name] = pick(beasts, day, salt), w = pick(woods, Math.floor(day / 2) + day, salt + 1);
-  return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", troll: "🧌", deer: "🦌", boar: "🐗", goat: "🐐" }[kind], name, from, where, credit, pay,
+  return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", deer: "🦌", boar: "🐗", goat: "🐐", greatwolf: "🐺", troll: "🧌" }[kind], name, from, where, credit, pay,
     ask: `${kind === "wolf" ? "Wolves have" : kind === "bear" ? "A bear has" : "A lynx has"} been seen ${w.where}, and folk have to travel. I'll pay for ${n === 1 ? "it" : "two of them"} brought down.`,
     yes: `They keep ${w.where}. Go armed, and don't go hungry. Come and tell me when it's done.`,
     steps: [{ do: "hunt", kind, n, at: w, where: w.where }, { do: "talk", who: from, say: thanks }] };
@@ -89,6 +90,10 @@ export const QUESTS: readonly Told[] = [
     ask: "Something is taking pack mules on the way up to the passes. The lads say a ghost. I say a lynx, but I'd like to be sure before I tell them.", yes: "Go out by the east road and look for tracks. And look behind you.",
     steps: [{ do: "find", look: "tracks", what: "the tracks", where: "along the east road", spots: [{ x: 196, z: -40 }, { x: 300, z: -50 }, { x: 387, z: -83 }], found: ["🐾 Round prints, no claws. That's a big cat, going uphill", "🐾 Here it lay and watched the road", "🐾 Fresh. It isn't far off now"] },
       { do: "hunt", kind: "lion", n: 1, at: { x: 480, z: -120 }, where: "below the passes" }, { do: "talk", who: "Serjeant Hew", say: "So it was a lynx. I'll tell them you fought a ghost, they'll like it better. These are steel. It's always the legs they go for." }] },
+  { id: "stone", icon: "🌊", name: "A stone for Arni", from: "Gunnora", where: `at the fishmonger's, ${TOWN3}`, credit: QUAY, pay: 170,
+    ask: "My brother Arni went down in Rán's deep, him and eight ships with him. The old folk say she likes gold, and he had none on him. There's no body to bury. I want a stone for him on the hill, with his name in gold, and it ought to be gold out of there.",
+    yes: "It takes a boat that can stand up to it: a knarr, a merchant, a longship. The harbourmaster will see you off. Look for the masts, and for a gleam in the water.",
+    steps: [{ do: "bring", who: "Gunnora", item: GOLD, n: 2, hint: "Let a grapnel down where the water gleams, in Rán's deep", say: "This was somebody's. Well. It's Arni's now. I shall have it beaten thin, and there'll be enough for all the names. Here, take this, and don't argue. He'd have argued." }] },
   { id: "feast", icon: "🍗", name: "The feast at Aldermere", from: "Marjory", where: "in the castle kitchen", credit: KEEP, pay: 290, needs: ["fold"],
     ask: "Forty to dinner on Sunday. Forty! I need deer, I need boar, I need ten good pieces of meat for the pies, and I need ale, because by the third course nobody will taste anything else.", yes: "Deer first, then boar. Hang on to the meat, I'll want it.",
     steps: [{ do: "hunt", kind: "deer", n: 2 }, { do: "hunt", kind: "boar", n: 2 }, { do: "bring", who: "Marjory", item: "Wild meat", n: 10, hint: "From the deer and boar you hunt", say: "Put it there. No, there. Now the ale: six jugs, and it has to be Osbert's, or they'll notice." },
@@ -107,4 +112,9 @@ export const QUESTS: readonly Told[] = [
   { id: "sunrise", icon: "🌅", name: "Out until sunrise", from: "Serjeant Oda", where: `${HALL} yard`, credit: KEEP, pay: 180, gain: "steel-greaves", needs: ["kettle"],
     ask: "Three trolls in the crags, and every winter they want a bit more road. I can't spare the people to shift them. But my gran used to say you don't have to beat a troll. You only have to be better company than the time.", yes: "They're out from dusk to sunrise. Fight one if you've the arm for it. Or feed it, quarrel with it, ask it riddles, and keep it from its bed till the sun's up. Either way there's one fewer.",
     steps: [{ do: "hunt", kind: "troll", n: 1, where: "in the crags, by fighting or by sunrise" }, { do: "talk", who: "Serjeant Oda", say: "One fewer! Gran would have liked you. She'd have checked your pockets, but she'd have liked you. Here: steel, and your money, and I'm putting it on the board that the road's safer." }] },
+  { id: "ironwood", icon: "🌲", name: "The brood of Ironwood", from: "Serjeant Oda", where: `${HALL} yard`, credit: KEEP, pay: 260, needs: ["passes"],
+    ask: "You've seen wolves. You haven't seen these. There's a black forest on the north coast, Ironwood, where nobody cuts wood twice. My father said a giantess raised wolves there, before the world ended, and nobody told the wolves that it had. They stand as high as my chest. Bring down one, so I know it can be done.",
+    yes: "Ironwood, on the north coast. It's on the map. Wear what armor you have. They hunt in packs, one at you and the rest behind you, so put your back to a tree, and don't run: that's what they want. If it goes badly, get out from under the trees. They won't follow.",
+    steps: [{ do: "hunt", kind: "greatwolf", n: 1, at: { x: IRON.x, z: IRON.z }, where: "in Ironwood" },
+      { do: "talk", who: "Serjeant Oda", say: "Let me see your hands. All there? Then it can be done. Keep the pelt, you'd be mad to sell it: Godfrey in Lakeby will make you a hood or a mantle of them at his anvil, and there's no better coat in the realm. I'd go with you next time. There's the knee." }] },
 ];
