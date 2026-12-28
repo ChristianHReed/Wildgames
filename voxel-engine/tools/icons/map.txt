@@ -145,6 +145,7 @@ ph:smiley-x-eyes 😵 🤢
 sausage 🌭
 ph:scales ⚖
 boar 🐗
+ph:rabbit 🐇
 wolf 🐺
 can 🚿
 ph:shovel

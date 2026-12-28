@@ -1199,6 +1199,12 @@ export class World {
     return got;
   }
 
+  /** an animal eats the low plant that grows at (x, z), down to the stubble: nothing falls, and it grows back like what is mown. True when there was one */
+  nibble(x: number, z: number): boolean {
+    const t = this.things.find((o) => o.crop && !o.gone && o.mown === undefined && cutsOf(o.kind) === "crop" && Math.abs(o.at.x - x) < 0.15 && Math.abs(o.at.z - z) < 0.15); if (!t) return false;
+    if (!this.breakThings([t.lo[0]!, t.at.y + 0.08, t.lo[2]!, t.hi[0]!, t.hi[1]! + 0.1, t.hi[2]!], false, t)) return false;
+    t.mown = NaN; return true;
+  }
   /** mow an arc in front of (x, z) facing yaw, out to `reach` m (the scythe 1.6, the sickle about 1) */
   mow(x: number, z: number, yaw: number, reach = 1.6) { return this.mowArc([x, z, yaw], true, reach); }
   private mowArc([x, z, yaw]: [number, number, number], fly: boolean, R1 = 1.6) {

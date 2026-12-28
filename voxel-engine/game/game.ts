@@ -343,9 +343,10 @@ class CozyGame implements Game {
         this.hud.caught(size === "prize" ? "🏆" : s.icon, `${size === "prize" ? "Prize " : size === "big" ? "Big " : ""}${size ? s.name.toLowerCase() : s.name}`, `${cm} cm · +${n} ${ICONS[s.item] ?? ""} ${s.item}${first ? " · new in your 📖 catch book!" : ""}`);
         this.tour.event("caught"); if (first) this.tour.event("catch-new");
         this.contestCatch(s.name, cm);
+        this.layout.fishery?.took(this.who.x, this.who.z, 1);
         sfx("caught");
       },
-      fishNear: (x, z) => this.sea.fishNear(x, z),
+      fishNear: (x, z) => this.fishAt(x, z),
       sea: () => this.seaNow,
     }, layout.water);
     const empty = (dry = false) => ({ mesh: new Float32Array(0), v: 0, dry });
@@ -591,7 +592,7 @@ class CozyGame implements Game {
       boat: () => ({ seated: this.seated, sails: this.boat.sails, speed: Math.abs(this.boat.speed), x: this.boat.x, z: this.boat.z }),
       rowboat: () => { const r = this.boats[0]!, [x, z] = r.stern; return { afloat: r.afloat, stern: { x: x!, z: z! } }; },
       bag: () => h.inventory,
-      fishNear: () => this.sea.fishNear(h.player.x, h.player.z),
+      fishNear: () => this.fishAt(h.player.x, h.player.z),
       school: () => this.sea.nearestSchool(h.player.x, h.player.z),
       doors: () => h.world.doors.map((d) => (d.open ? 1 : 0)).join(""),
       door: () => nearest(h.world.doors.map((d) => ({ x: d.p[0]!, z: d.p[2]! }))),
@@ -1455,6 +1456,8 @@ class CozyGame implements Game {
   private get seaNow(): Sea { return { season: seasonAt(this.wx.day, this.wx.hour), hour: this.wx.hour, weather: this.wx.id }; }
   /** the water nearest you, in a land with a sea and fresh water both */
   private get waterHere() { return this.layout.water && this.sea.waterNear(this.who.x, this.who.z); }
+  /** how near a school a place is (0..1), and fewer bite where the water has been fished out */
+  private fishAt(x: number, z: number) { return this.sea.fishNear(x, z) * Math.min(1, (this.layout.fishery?.stock(x, z) ?? 1) / 0.5); }
   /** the kinds running now, by name; one you haven't caught yet stays a riddle */
   private runText() {
     const book = readBook(), l = running(this.seaNow, this.rod, 3, this.waterHere).map((s) => (book[s.name] ? `${s.icon} ${s.name}` : "❔ something new"));
@@ -1822,7 +1825,7 @@ class CozyGame implements Game {
     const n = this.trawl, b = this.towing; if (!n.out || !b) return;
     if (!this.aboard(b)) { this.landNet(); return; } // (you left her: the net comes in by itself)
     const deep = seaDepth(this.scene, n.tail[0], n.tail[1]), full = n.full;
-    if (n.tow(dt, b.stern, Math.abs(b.speed), deep, this.sea.fishNear(n.tail[0], n.tail[1]), this.seaNow)) { buzz(10); sfx("plop", { vol: 0.5 }); this.scanT = 0; }
+    if (n.tow(dt, b.stern, Math.abs(b.speed), deep, this.fishAt(n.tail[0], n.tail[1]), this.seaNow)) { this.layout.fishery?.took(n.tail[0], n.tail[1], 1); buzz(10); sfx("plop", { vol: 0.5 }); this.scanT = 0; }
     const say = n.full && !full ? "🥅 The net's full: haul it in!" : n.pulls ? "" : deep < DEEP && Math.abs(b.speed) > 0.3 ? "Too shallow for the net: it takes nothing here" : "";
     if (say && say !== this.netSaid) { this.hud.say(say, 2.4); if (n.full) buzz([30, 40, 30]); }
     this.netSaid = say;

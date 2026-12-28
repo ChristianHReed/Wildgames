@@ -154,6 +154,7 @@ ph:smiley-x-eyes #a8c05a ~34401a
 sausage #b8583a
 ph:scales #dcb050
 boar #6e5644 ~d8b8a0
+ph:rabbit #b08a5e ~f0e6d2
 wolf #8e979e ~f3c23a
 can #8cc3cc
 ph:shovel #a56a3c #b0bbc3@0,8.6,15.6,24
