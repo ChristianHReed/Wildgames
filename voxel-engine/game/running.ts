@@ -67,8 +67,8 @@ export function pace(sea: Sea) { const w = wait(sea); return w < 0.85 ? "They're
 /** what one of the usual size is worth */
 export const seaValue = (s: Species) => (s.n ?? 1) * priceOf(s.item);
 /** the kinds that bite best now with a rod of this tier: in season and at their hour, the dearest first */
-export function running(sea: Sea, tier: number, most = 3, water?: Water) {
-  return SPECIES.filter((s) => (!water || s.water === water) && s.rod <= tier && mood(s, sea) > 1.2).sort((a, b) => mood(b, sea) * seaValue(b) - mood(a, sea) * seaValue(a)).slice(0, most);
+export function running(sea: Sea, tier: number, most = 3, water?: Water, ground?: string) {
+  return SPECIES.filter((s) => (!water || s.water === water) && (!water || !s.ground || s.ground === ground) && s.rod <= tier && mood(s, sea) > 1.2).sort((a, b) => mood(b, sea) * seaValue(b) - mood(a, sea) * seaValue(a)).slice(0, most);
 }
 const SKY_WORD: Record<WeatherId, string> = { clear: "clear skies", cloudy: "clouds", windy: "wind", rain: "rain", storm: "storms", fog: "fog" };
 /** when to look for a kind, in a line: its seasons, its hours and the weather it likes */

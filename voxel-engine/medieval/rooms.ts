@@ -74,7 +74,7 @@ export function furnish(room: Room, o: Plan, bare = false): Part[] {
     for (let k = 0; k < 16; k++) t.ellipsoid(L + 0.35 + r() * 0.42, F + 0.77, -0.15 + r() * 0.95, 0.08, 0.05, 0.08, r() * 3, 5, () => (r() < 0.6 ? COAL : r() < 0.5 ? COALB : M.iron));
     const ax = L + 1.55, az = 1.55; // the anvil on its stump
     t.cylinder("y", ax, F + 0.28, az, 0.24, 0.56, 9, M.oakC, M.plank); t.box(ax - 0.09, F + 0.56, az - 0.13, ax + 0.09, F + 0.7, az + 0.13, M.iron); t.box(ax - 0.11, F + 0.7, az - 0.28, ax + 0.11, F + 0.82, az + 0.22, M.iron); t.box(ax - 0.05, F + 0.73, az + 0.22, ax + 0.05, F + 0.8, az + 0.4, M.iron);
-    t.box(ix - 0.08, F + 1.3, 0.9, ix - 0.02, F + 1.38, iz - 0.2, M.oak); // the rail for the tools
+    t.box(ix - 0.08, F + 1.3, 0.9, ix + 0.01, F + 1.38, iz - 0.2, M.oak); // the rail for the tools
     // where his arms and armor stand (shown.ts armsAt): a rail either side of the door, two shelves under the window, three stands
     for (const e of [-1, 1]) for (const y of [0.62, 1.5]) t.box(e > 0 ? 0.62 : -1.72, F + y, iz - 0.04, e > 0 ? 1.72 : -0.62, F + y + 0.06, iz, M.oak);
     for (const y of [0.25, 0.8]) t.box(ix - 0.42, F + y - 0.05, -0.56, ix, F + y, 0.72, M.plank); for (const z of [-0.56, 0.67]) t.box(ix - 0.4, F, z, ix - 0.34, F + 0.75, z + 0.05, M.oak);
@@ -102,7 +102,7 @@ export function furnish(room: Room, o: Plan, bare = false): Part[] {
     // herbs: shelves of jars, and bunches drying from a rail
     for (const y of [0.5, 0.95, 1.4]) { t.box(L, F + y, -0.4, L + 0.32, F + y + 0.05, 1.5, M.plank); }
     for (const z of [-0.4, 1.45]) t.box(L, F, z, L + 0.3, F + 1.9, z + 0.05, M.oak);
-    t.cylinder("x", 0, F + 2.0, iz - 0.25, 0.02, 2 * ix - 0.1, 5, M.oak);
+    t.cylinder("x", 0, F + 2.0, iz - 0.25, 0.02, 2 * ix + 0.03, 5, M.oak);
   }
   return done(t, bare ? [] : looseIn(room, o));
 }

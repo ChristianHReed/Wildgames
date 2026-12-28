@@ -67,7 +67,7 @@ const near = (x: number, z: number, p: readonly [number, number], r: number) => 
 /** it is snow underfoot on the frost giants' ground, trodden to rock where they walk */
 const rimeColor = (x: number, z: number): RGB => (noise(x * 0.16, z * 0.16, 881) < 0.34 || near(x, z, BONFIRE_AT, 2.6) ? rock[Math.floor(noise(x * 0.7, z * 0.7, 882) * 2.99)]! : frost[Math.floor(noise(x * 0.4, z * 0.4, 883) * 2.99)]!);
 export const GIANTS_PASS: Site = {
-  id: "giants-pass", wild: true, bounds: { x0: 1284, z0: -106, x1: 1386, z1: 12 }, streets: rect(1327, -54, 0, 0), flats: FLATS,
+  id: "giants-pass", wild: true, crags: true, bounds: { x0: 1284, z0: -106, x1: 1386, z1: 12 }, streets: rect(1327, -54, 0, 0), flats: FLATS,
   level() {
     FLATS.add(MOOT, MOOT_Y, 0.6); FLATS.add(RIME, RIME_Y, 0.6);
     // the ramp: short level pieces, a step of the ground's grid between them

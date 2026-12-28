@@ -17,7 +17,7 @@ import type { Extra, ExtraCtx } from "../../game/game";
 import type { Trip } from "../../game/layout";
 import { ISLES, swellAt, roughAt, SWELL_NAME, seaworthyOf, setArrival, setCarried, rememberIsle, wholeOf, sectionIsle, landingAt, type Isle } from "./chart";
 import { sectionPast, coastEdge, type SectionScene } from "../island-scene";
-import { stormBump } from "./seas";
+import { stormBump } from "../../game/swell";
 import { setSeaChart } from "../../game/helm";
 import { storminess } from "../../farm/sky";
 import { visit } from "../../game/saves";
