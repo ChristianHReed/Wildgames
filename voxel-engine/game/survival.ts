@@ -28,7 +28,7 @@ export const DIP = 2;
 export const ROUND = { food: 40, water: 60, sleep: 50, hearts: WHOLE / 2 };
 
 /** what food gives besides: water, and health (0..100) */
-const WETS: Record<string, number> = { Milk: 20, Apple: 6, Peach: 8, Orange: 10, Lemon: 5, Coconut: 15, Grapes: 4, Cherries: 3, Blueberries: 3, Tomato: 5, Strawberries: 4, Ale: 25 };
+export const WETS: Record<string, number> = { Milk: 20, Apple: 6, Peach: 8, Orange: 10, Lemon: 5, Coconut: 15, Grapes: 4, Cherries: 3, Blueberries: 3, Tomato: 5, Strawberries: 4, Ale: 25 };
 /** (a land adds its own: medieval/terms.ts) */
 export const HEALS: Record<string, number> = { "Dried herbs": 20, Honey: 12 };
 const BOWL = /\b(stew|soup)$/i;

@@ -544,7 +544,7 @@ export class Hud {
       const g = document.createElement("div"); g.className = "s-grid";
       for (const t of s.tiles) {
         const b = btn(`s-slot${t.on ? " on" : ""}${t.dim ? " dim" : ""}`, "", t.go);
-        b.innerHTML = `<b>${t.icon}</b><span>${W(t.name)}</span>${t.n > 1 || t.tag ? `<em>${t.tag ?? t.n}</em>` : ""}`; b.setAttribute("aria-label", `${W(t.name)}, ${t.n}`);
+        b.innerHTML = `<b>${t.icon}</b><span${/\S{12}/.test(t.name) ? ' style="font-size:9.5px;letter-spacing:-.03em"' : /\S{11}/.test(t.name) ? ' style="font-size:10.5px;letter-spacing:-.02em"' : ""}>${W(t.name)}</span>${t.n > 1 || t.tag ? `<em>${t.tag ?? t.n}</em>` : ""}`; b.setAttribute("aria-label", `${W(t.name)}, ${t.n}`);
         g.appendChild(b);
       }
       for (let i = 0; i < (s.blanks ?? 0); i++) { const e = document.createElement("div"); e.className = "s-slot none"; g.appendChild(e); }

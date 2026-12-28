@@ -19,6 +19,8 @@ import type { PlaceCtx, Row } from "./places";
 export type WeaponClass = "sword" | "spear" | "waraxe" | "bow";
 export type Slot = "head" | "body" | "legs" | "back" | "shield";
 export type SkillId = WeaponClass | "saddle";
+/** what can be smeared on a blade and on arrowheads: how many times the harm, and for how long (s). A land fills it (medieval/terms.ts) */
+export const COATS: Record<string, { harm: number; secs: number }> = {};
 export const CLASSES: WeaponClass[] = ["sword", "spear", "waraxe", "bow"];
 export const SLOTS: Slot[] = ["head", "body", "legs", "back", "shield"];
 
@@ -72,7 +74,7 @@ export const GEAR: Gear[] = [
   A("coat-of-plates", "body", "Laced plate coat", "🦺", 540, 0.42, 0.07, "Small iron plates laced together with leather"),
   A("leather-greaves", "legs", "Leather greaves", "👢", 45, 0.06, 0, "Boiled hide, laced behind"),
   A("steel-greaves", "legs", "Steel greaves", "👢", 170, 0.12, 0.02, "Wolves go for the legs"),
-  A("elf-cloak", "back", "Elf cloak", "🧥", 240, 0, 0, "Grey and green, and never quite where you look", { hush: 0.5, made: true }),
+  A("elf-cloak", "back", "Elf cloak", "⟦cloak⟧", 240, 0, 0, "Grey and green, and never quite where you look", { hush: 0.5, made: true }),
   A("round-shield", "shield", "Round shield", "🛡️", 70, 0.35, 0.01, "Lime boards and an iron boss"),
   A("heater-shield", "shield", "Painted shield", "🛡️", 210, 0.5, 0.02, "A broad round board, painted in a red and gold whorl"),
 ];

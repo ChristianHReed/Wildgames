@@ -154,7 +154,7 @@ export class Grove implements Extra {
     sfx("harp", { vol: 0.6 });
     if (owed) c.say(this.s.owed ? "🌿 The gift is gone when you look again. The thorns stay shut" : "🌿 The gift is gone when you look again, and the thorns let go. You're forgiven", 3.4);
     else if (was < BOW_AT && this.s.favour >= BOW_AT) c.say("🏹 “Come and see the bow maker,” says a voice, “if you can do it quietly”", 3.6);
-    else if (was < CLOAK_AT && this.s.favour >= CLOAK_AT) c.say("🧥 “The weaver has something to show you,” says a voice at your shoulder", 3.6);
+    else if (was < CLOAK_AT && this.s.favour >= CLOAK_AT) c.say("⟦cloak⟧ “The weaver has something to show you,” says a voice at your shoulder", 3.6);
     else if (was >= CLOAK_AT) { c.give("Angelica", 1); c.say("🌿 You look away, and there's a stem of angelica where your gift was", 3.4); }
     else c.say("🌿 You look away for a moment, and the gift is gone", 3);
   }
@@ -189,7 +189,7 @@ export function elvenGrove() {
     c.panel(title, () => { const F = grove.favour, line = talk[Math.floor(c.clock().day) % talk.length]!; return [{ icon: "🌿", name: who, sub: line, btn: "", ok: false, go: () => {} }, ...(F >= need ? makeRows(c, b) : [{ icon: "🎁", name: `“Not yet,” says the ${who.toLowerCase()}`, sub: `Leave ${need - F} more ${need - F > 1 ? "gifts" : "gift"} on the stone outside: honey, milk, bread or apples, one a day`, btn: "", ok: false, go: () => {} }])]; });
   };
   const atBow = bench("bower", "🏹 The bow maker", BOW_AT, "Bow maker", BOWYER_SAYS), atLoom = bench("loom", "🧶 The weaver", CLOAK_AT, "Weaver", WEAVER_SAYS);
-  const plants: Shown[] = BEDS.flatMap((o, i) => ROWS.map(([x, kind]): Shown => ({ id: `${kind}-${i}-${x}`, ...stood(at(o), x, 0.13, 0, x + i), ...(kind === "brow" ? { icon: "🌼", name: "Baldr's brow", item: "Baldr's brow", tris: brow(), r: 0.3, up: 0.3, said: "🌼 Baldr's brow, whiter than anything. It heals: eat it, or make a salve with honey" } : { icon: "🌿", name: "angelica", item: "Angelica", tris: angelica(), r: 0.3, up: 0.7, said: "🌿 Angelica. Chew it when you're tired: it wakes you up" }), reach: 2.2 })));
+  const plants: Shown[] = BEDS.flatMap((o, i) => ROWS.map(([x, kind]): Shown => ({ id: `${kind}-${i}-${x}`, ...stood(at(o), x, 0.13, 0, x + i), ...(kind === "brow" ? { icon: "⟦brow⟧", name: "Baldr's brow", item: "Baldr's brow", tris: brow(), r: 0.3, up: 0.3, said: "🌼 Baldr's brow, whiter than anything. It heals: eat it, or make a salve with honey" } : { icon: "⟦angelica⟧", name: "angelica", item: "Angelica", tris: angelica(), r: 0.3, up: 0.7, said: "🌿 Angelica. Chew it when you're tired: it wakes you up" }), reach: 2.2 })));
   const show = new OnShow("grove", [
     ...plants,
     use("shave", "🏹", stood(at(BOWYER), SHAVE.x, SHAVE.y, SHAVE.z), 0.5, "Bow maker", atBow, { reach: 2.4 }),

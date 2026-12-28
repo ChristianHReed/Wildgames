@@ -62,7 +62,7 @@ const baker: Trade = {
 };
 const weaver: Trade = {
   id: "weaver", name: "Weaver", icon: "🧶", who: "Rosamund", hours: [7, 19],
-  buys: [{ item: "Wool", n: 8, price: 10 }, { item: "Hide", n: 4, price: 13 }],
+  buys: [{ item: "Wool", n: 8, price: 10 }, { item: "Hide", n: 4, price: 13 }, { item: "Down", n: 12, price: 2.5 }],
   chore: { icon: "🧺", name: "Card the wool", sub: "Comb it till it lies one way", pay: 7, hunger: 6, done: "🧶 Soft as a cloud. +7 🪙" },
 };
 const carpenter: Trade = {
@@ -73,7 +73,7 @@ const carpenter: Trade = {
 };
 const herbs: Trade = {
   id: "herbs", name: "Herb house", icon: "🌿", who: "Hilda", hours: [6, 20],
-  buys: [{ item: "Flowers", n: 12, price: 1 }, { item: "Basil", n: 8, price: 1.5 }, { item: "Baldr's brow", n: 4, price: 13 }, { item: "Angelica", n: 2, price: 10 }],
+  buys: [{ item: "Flowers", n: 12, price: 1 }, { item: "Basil", n: 8, price: 1.5 }, { item: "Moss", n: 12, price: 1.4 }, { item: "Bane herbs", n: 8, price: 2.8 }, { item: "Baldr's brow", n: 4, price: 13 }, { item: "Angelica", n: 2, price: 10 }],
   sells: [{ item: "Dried herbs", n: 4 }, ...piece("lavender", 4), ...piece("rose")],
   more: (c, m) => {
     const o = onceADay(c, m, "tonic");
@@ -107,7 +107,7 @@ const RUMOURS = [
 ];
 const inn: Trade = {
   id: "inn", name: "Inn", icon: "🍺", who: "Edric", hours: [0, 24],
-  buys: [{ item: "Fish", n: 6, price: 6 }, { item: "Wild meat", n: 6, price: 9 }, { item: "Milk", n: 3, price: 5 }, { item: "Cabbage", n: 3, price: 2.6 }],
+  buys: [{ item: "Fish", n: 6, price: 6 }, { item: "Wild meat", n: 6, price: 9 }, { item: "Milk", n: 3, price: 5 }, { item: "Cabbage", n: 3, price: 2.6 }, { item: "Mushrooms", n: 12, price: 4 }, { item: "Cloudberries", n: 8, price: 8 }],
   chore: { icon: "🧽", name: "Wash the tankards", sub: "There's always more", pay: 6, hunger: 5, done: "🧽 They nearly shine. +6 🪙" },
   more: (c) => [
     ...served(c, DISHES),
