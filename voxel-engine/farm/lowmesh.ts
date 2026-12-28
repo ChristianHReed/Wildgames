@@ -287,3 +287,9 @@ export function sheet(outer: V3[][], inner: V3[][], k: Paint, wrap = false, buri
   if (drop.length) { const gone = new Set(drop); m.t = m.t.filter((_, i) => !gone.has(Math.floor(i / 12))); }
   return m;
 }
+/** a wedge of fur: from its root (as wide as `w`, `h` thick) to a point, dark at the root and lighter on top */
+export function wedge(m: Low, at: V3, to: V3, w: number, h: number, root: RGB, tip: RGB) {
+  const d = norm(sub(to, at)), side = norm(cross([0, 1, 0], d)), up = cross(d, side), P = (s: number, u: number, k = 0): V3 => [at[0] + side[0] * s + up[0] * u + d[0] * k, at[1] + side[1] * s + up[1] * u + d[1] * k, at[2] + side[2] * s + up[2] * u + d[2] * k];
+  const len = Math.hypot(...sub(to, at)), a = P(-w, 0, len * 0.18), b = P(0, h, len * 0.1), c = P(w, 0, len * 0.18), e = P(0, -h, 0);
+  m.tri(a, to, b, mix(root, tip, 0.5)); m.tri(b, to, c, mix(root, tip, 0.8)); m.tri(c, to, e, root); m.tri(e, to, a, root);
+}

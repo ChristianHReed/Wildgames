@@ -5,6 +5,7 @@
  */
 import type { Quest, Told, Prey } from "../game/quests";
 import { TOWN, TOWN2 } from "./terms";
+import { IRON } from "./ironwood";
 import type { Vow } from "./feasts";
 
 type At = { x: number; z: number; where: string };
@@ -22,7 +23,7 @@ const pick = <T>(l: readonly T[], day: number, salt: number) => l[((day * 7 + sa
 
 const bounty = (from: string, where: string, credit: string, woods: readonly At[], beasts: readonly (readonly [Prey, number, number, string])[], salt: number, thanks: string) => (day: number): Quest => {
   const [kind, n, pay, name] = pick(beasts, day, salt), w = pick(woods, Math.floor(day / 2) + day, salt + 1);
-  return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", deer: "🦌", boar: "🐗", goat: "🐐" }[kind], name, from, where, credit, pay,
+  return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", deer: "🦌", boar: "🐗", goat: "🐐", greatwolf: "🐺" }[kind], name, from, where, credit, pay,
     ask: `${kind === "wolf" ? "Wolves have" : kind === "bear" ? "A bear has" : "A lynx has"} been seen ${w.where}, and folk have to travel. I'll pay for ${n === 1 ? "it" : "two of them"} brought down.`,
     yes: `They keep ${w.where}. Go armed, and don't go hungry. Come and tell me when it's done.`,
     steps: [{ do: "hunt", kind, n, at: w, where: w.where }, { do: "talk", who: from, say: thanks }] };
@@ -99,4 +100,9 @@ export const QUESTS: readonly Told[] = [
       { do: "find", look: "tracks", what: "the tracks", where: "west of the castle", spots: [{ x: -1210, z: 440 }, { x: -1282, z: 470 }, { x: -1360, z: 500 }], found: ["🐾 A print you could put both feet in. It goes west", "🐾 A tree with its bark torn off, higher than you can reach", "🐾 The brambles are pushed flat. It's in there"] },
       { do: "hunt", kind: "bear", n: 1, at: { x: -1416, z: 520 }, where: "in the west woods" },
       { do: "talk", who: "Jarl Aldermere", say: "Kneel. No, on the rug, the stone is freezing. There. My grandfather carried this shield, and never did anything half so useful with it. Get up: you are a friend of Aldermere, and I shall say so to everyone." }] },
+  { id: "ironwood", icon: "🌲", name: "The brood of Ironwood", from: "Serjeant Oda", where: `${HALL} yard`, credit: KEEP, pay: 260, needs: ["passes"],
+    ask: "You've seen wolves. You haven't seen these. There's a black forest on the north coast, Ironwood, where nobody cuts wood twice. My father said a giantess raised wolves there, before the world ended, and nobody told the wolves that it had. They stand as high as my chest. Bring down one, so I know it can be done.",
+    yes: "Ironwood, on the north coast. It's on the map. Wear what armor you have. They hunt in packs, one at you and the rest behind you, so put your back to a tree, and don't run: that's what they want. If it goes badly, get out from under the trees. They won't follow.",
+    steps: [{ do: "hunt", kind: "greatwolf", n: 1, at: { x: IRON.x, z: IRON.z }, where: "in Ironwood" },
+      { do: "talk", who: "Serjeant Oda", say: "Let me see your hands. All there? Then it can be done. Keep the pelt, you'd be mad to sell it: Godfrey in Lakeby will make you a hood or a mantle of them at his anvil, and there's no better coat in the realm. I'd go with you next time. There's the knee." }] },
 ];

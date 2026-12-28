@@ -45,7 +45,7 @@ export type Gear = Weapon | Armor;
 export const isWeapon = (g: Gear): g is Weapon => "cls" in g;
 
 const W = (id: string, cls: WeaponClass, name: string, icon: string, price: number, harm: number, reach: number, secs: number, stun: number, blurb: string, more: Partial<Weapon> = {}): Weapon => ({ id, cls, name, icon, price, harm, reach, secs, stun, blurb, ...more });
-const A = (id: string, slot: Slot, name: string, icon: string, price: number, guard: number, weight: number, blurb: string): Armor => ({ id, slot, name, icon, price, guard, weight, blurb });
+const A = (id: string, slot: Slot, name: string, icon: string, price: number, guard: number, weight: number, blurb: string, more: Partial<Armor> = {}): Armor => ({ id, slot, name, icon, price, guard, weight, blurb, ...more });
 export const GEAR: Gear[] = [
   W("arming-sword", "sword", "Arming sword", "⚔️", 0, 0.75, 1.75, 0.46, 0.9, "Quick, and good at everything"),
   W("longsword", "sword", "Longsword", "🗡️", 260, 1.15, 2.1, 0.56, 0.9, "Longer and heavier, for both hands", { both: true }),
@@ -65,6 +65,8 @@ export const GEAR: Gear[] = [
   A("gambeson", "body", "Gambeson", "🥋", 80, 0.18, 0, "A quilted coat: warm, light, and better than nothing"),
   A("hauberk", "body", "Mail hauberk", "🦺", 270, 0.3, 0.04, "Thirty thousand rings, says Godfrey"),
   A("coat-of-plates", "body", "Laced plate coat", "🦺", 540, 0.42, 0.07, "Small iron plates laced together with leather"),
+  A("wolf-hood", "head", "Great wolf hood", "🪖", 300, 0.2, 0, "It looked at people like that when it was alive", { made: true }),
+  A("wolf-mantle", "body", "Great wolf mantle", "🧥", 620, 0.46, 0.03, "A plated leather coat under a pelt that turns teeth, and hardly any weight", { made: true }),
   A("leather-greaves", "legs", "Leather greaves", "👢", 45, 0.06, 0, "Boiled hide, laced behind"),
   A("steel-greaves", "legs", "Steel greaves", "👢", 170, 0.12, 0.02, "Wolves go for the legs"),
   A("round-shield", "shield", "Round shield", "🛡️", 70, 0.35, 0.01, "Lime boards and an iron boss"),

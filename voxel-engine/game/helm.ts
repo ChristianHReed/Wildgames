@@ -25,7 +25,7 @@ export type ChartIsle = {
   wild?: boolean;
   heightAt(x: number, z: number): number; groundColor(x: number, z: number): readonly [number, number, number];
 };
-export type SeaChart = { isles: ChartIsle[]; /** towns and castles in one land, and the roads between them: drawn over its ground */ places?: { name: string; at: readonly [number, number]; castle?: boolean }[]; roads?: readonly { pts: readonly (readonly [number, number])[]; w: number }[]; rough(sx: number, sz: number): number; here: string;
+export type SeaChart = { isles: ChartIsle[]; /** towns and castles in one land, and the roads between them: drawn over its ground */ places?: { name: string; at: readonly [number, number]; castle?: boolean; wood?: boolean }[]; roads?: readonly { pts: readonly (readonly [number, number])[]; w: number }[]; rough(sx: number, sz: number): number; here: string;
   /** what the land looks like close to, for a map that zooms right in (sea coordinates) */
   close?: {
     /** the ground's colour in a patch `step` metres wide, or null on water */
@@ -520,7 +520,8 @@ export class Helm {
     for (const q of chart?.places ?? []) {
       const x = X(q.at[0]), y = Y(q.at[1]); if (x < -80 || y < -40 || x > W + 80 || y > H + 40) continue;
       g.fillStyle = "#7a2f22"; g.strokeStyle = "#f3e7c6"; g.lineWidth = 1.5; g.beginPath();
-      if (q.castle) { g.moveTo(x - 7, y + 6); g.lineTo(x - 7, y - 7); g.lineTo(x - 3.5, y - 7); g.lineTo(x - 3.5, y - 3); g.lineTo(x + 3.5, y - 3); g.lineTo(x + 3.5, y - 7); g.lineTo(x + 7, y - 7); g.lineTo(x + 7, y + 6); } else { g.moveTo(x - 6, y + 5); g.lineTo(x - 6, y - 2); g.lineTo(x, y - 8); g.lineTo(x + 6, y - 2); g.lineTo(x + 6, y + 5); }
+      if (q.wood) g.fillStyle = "#2f4a33";
+      if (q.castle) { g.moveTo(x - 7, y + 6); g.lineTo(x - 7, y - 7); g.lineTo(x - 3.5, y - 7); g.lineTo(x - 3.5, y - 3); g.lineTo(x + 3.5, y - 3); g.lineTo(x + 3.5, y - 7); g.lineTo(x + 7, y - 7); g.lineTo(x + 7, y + 6); } else if (q.wood) { for (const [a, b] of [[-1.5, 6], [-1.5, 3], [-7, 3], [-3.5, -2], [-5.5, -2], [0, -10], [5.5, -2], [3.5, -2], [7, 3], [1.5, 3], [1.5, 6]] as const) g.lineTo(x + a, y + b); } else { g.moveTo(x - 6, y + 5); g.lineTo(x - 6, y - 2); g.lineTo(x, y - 8); g.lineTo(x + 6, y - 2); g.lineTo(x + 6, y + 5); }
       g.closePath(); g.fill(); g.stroke();
       g.font = "italic 700 15px Georgia,serif"; g.lineWidth = 3.5; g.strokeStyle = "rgba(243,231,198,.85)"; g.strokeText(q.name, x, y + 21); g.fillStyle = "#4a321d"; g.fillText(q.name, x, y + 21);
     }
