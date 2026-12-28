@@ -74,7 +74,8 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   // (what people ask of you, counted as work for their town and told at the foot of its board)
   const boards = [[LAKE, town.work], [MILL, second.work], [KEEP, hill.work], [QUAY, port.work]] as const;
   layout.extras = () => {
-    const wild = new Wildlife(WILD), camp = new Campfires(heightAt, noFire), mounds = barrows(heightAt, () => camp.hearths, (kind, c) => quests.felled([kind === "king" ? "king" : "dead"], { cls: "sword", saddle: false }, c)), { dead } = mounds;
+    const wild = new Wildlife(WILD), eco = wild.ecology, camp = new Campfires(heightAt, noFire), mounds = barrows(heightAt, () => camp.hearths, (kind, c) => quests.felled([kind === "king" ? "king" : "dead"], { cls: "sword", saddle: false }, c)), { dead } = mounds;
+    layout.fishery = { stock: (x, z) => eco.stock(x, z), took: (x, z, n) => wild.fished(x, z, n) };
     // (the dead are where they are: nobody has to bring them)
     const prey: Wild = { bring: (kind, x, z) => kind !== "dead" && kind !== "king" && wild.bring(kind, x, z), nearest: (kind, x, z, r) => { if (kind !== "dead" && kind !== "king") return wild.nearest(kind, x, z, r); const o = dead.nearest(kind === "king"); return o && Math.hypot(o.x - x, o.z - z) < r ? o : null; } };
     const quests: Quests = new Quests(QUESTS, heightAt, prey, (id) => boards.find(([k]) => k === id)?.[1].credit());

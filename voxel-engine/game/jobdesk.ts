@@ -65,7 +65,8 @@ let setOut: string | null = null;
 /** the notice board: two posts, a plank panel under a little shingled roof, notes pinned to it */
 export function noticeBoard(): Part[] {
   const t = new Tris(2, true), post = hex("#6b4a30"), plank = [hex("#a67c50"), hex("#98704a")], roof = [hex("#7a5238"), hex("#6a4630")];
-  for (const x of [-0.8, 0.8]) t.box(x - 0.05, 0, -0.05, x + 0.05, 2.02, 0.05, post);
+  for (const x of [-0.8, 0.8]) t.box(x - 0.05, 0, -0.05, x + 0.05, 2.14, 0.05, post);
+  t.box(-0.96, 2.12, -0.03, 0.96, 2.18, 0.03, post); // the ridge piece the roof is nailed to
   for (let i = 0; i < 5; i++) t.box(-0.75, 0.86 + i * 0.2, -0.025, 0.75, 1.056 + i * 0.2, 0.025, plank[i % 2]!);
   for (const sg of [-1, 1]) for (let i = 0; i < 6; i++) {
     const a = -0.96 + i * 0.32, b = a + 0.32, y0 = 2.0, y1 = 2.2, z = sg * 0.26, c = roof[(i + (sg > 0 ? 1 : 0)) % 2]!;
