@@ -43,8 +43,8 @@ export const LANDS: Record<"lakeside" | "millford" | "castle" | "saltmouth", Loa
 };
 type H = (x: number, z: number) => number;
 /** the doors in the other town a letter goes to from this one's board */
-export const millfordPost = (h: H): Stop[] => MILL.filter((o) => o.room !== "mill").map((o) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `millford/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: `${o.who} in Millwath`, what: o.what, x, y: h(x, z), z, post: POST }; });
+export const millfordPost = (h: H): Stop[] => MILL.filter((o) => o.room !== "mill").map((o) => { const [x, z] = within(o, 0, o.hz + (o.roof === "turf" ? 2.3 : 1.2)); return { id: `millford/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: `${o.who} in Millwath`, what: o.what, x, y: h(x, z), z, post: POST }; });
 export const lakesidePost = (h: H): Stop[] => HOUSES.map((o) => { const [x, z] = inHouse(o, 0, o.hz + (o.roof === "turf" ? 2.3 : 1.2)); return { id: `lakeside/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: `${o.who} in Lakeby`, what: o.what, x, y: h(x, z), z, post: POST }; });
-export const saltmouthPost = (h: H): Stop[] => SALT.map((o) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `saltmouth/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: `${o.who} in Saltwick`, what: o.what, x, y: h(x, z), z, post: POST + 12 }; });
+export const saltmouthPost = (h: H): Stop[] => SALT.map((o) => { const [x, z] = within(o, 0, o.hz + (o.roof === "turf" ? 2.3 : 1.2)); return { id: `saltmouth/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: `${o.who} in Saltwick`, what: o.what, x, y: h(x, z), z, post: POST + 12 }; });
 /** where the river barge calls (quays.ts), from the lake down to the sea */
 export const landings = (h: H): Landing[] => { const [mx, mz] = within(LANDING, 0, 1.5); return [{ isle: REALM, x: JETTY.x, y: 0.62, z: JETTY.z + 3, yaw: Math.PI }, { isle: MILLFORD, x: mx, y: 0.62, z: mz, yaw: LANDING.yaw + Math.PI }, { isle: SALTMOUTH, ...BARGE, y: h(BARGE.x, BARGE.z) }]; };

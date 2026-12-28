@@ -7,7 +7,7 @@ import type { AnyRoom } from "./workshops";
 export const N = 0, E = Math.PI / 2, S = Math.PI, W = -Math.PI / 2;
 export type Post = { x: number; z: number; yaw: number };
 /** a house: where it stands, what goes on inside, who lives there and what it is called */
-export type Built = TownHouse & Post & { room: AnyRoom; who: string; what: string };
+export type Built = TownHouse & Post & { room: AnyRoom; who: string; what: string; shed?: 1 | -1 };
 /** a point in a thing's own space, in the world; and the way round */
 export const within = (o: Post, lx: number, lz: number): P2 => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw); return [o.x + lx * c + lz * s, o.z - lx * s + lz * c]; };
 export const inOwn = (o: Post, x: number, z: number): P2 => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw), dx = x - o.x, dz = z - o.z; return [dx * c - dz * s, dx * s + dz * c]; };
