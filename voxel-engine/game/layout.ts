@@ -148,6 +148,8 @@ export type ExtraCtx = {
   buzz?(ms: number): void;
   /** the day count and the hour (game/weather.ts) */
   clock(): { day: number; hour: number };
+  /** the share of your steps' sound that gets out (1: all of it; less in a quiet cloak: game/arms.ts) */
+  hush?(): number;
 };
 export type AnimalTarget = { id: number; kind: "sheep" | "goat" | "hen" | "lamb"; x: number; z: number };
 export type AnimalInteraction = {
@@ -180,7 +182,7 @@ export type Driver = { frame: Affine; seatY: number; cam: { far: number; up: num
   passenger?: boolean };
 /** animals an arrow can hit: how far along a ray one stands (null: none), and an arrow's flight from a to b at `speed` (null: it struck nothing);
  * and `cut`: a blow by someone at (x, z) facing `yaw`. What the blow and the shot are worth, and what they did: game/arms.ts */
-export type Noticed = { icon: string; name: string; heed: number; gone: boolean };
+export type Noticed = { icon: string; name: string; heed: number; gone: boolean; /** its own words, for something that is no animal */ says?: string };
 export type Quarry = { mark(o: readonly number[], d: readonly number[], len: number): number | null; struck(a: readonly number[], b: readonly number[], speed: number, shot: Shot): Hit | null; cut?(x: number, z: number, yaw: number, blow: Blow): Hit | null;
   /** what there is to fight within `far` (m, to its side) of someone at (x, z), nearest first (game/fight.ts) */ foes?(x: number, z: number, far: number): Foe[];
   /** crouched, you are near this: how much it has noticed (0..1; it runs at 1), or it has run from you */ noticed?(): Noticed | null;
@@ -208,6 +210,7 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   guide?(c: PlaceCtx): Guide | null; chart?(c: ExtraCtx): { x: number; z: number; name: string; color: string }[]; log?(c: PlaceCtx): void;
   /** what of it players online share, and which place on it is yours now */
   net?: NetPart; place?(): number | null;
+  /** trees fell to your axe there; and a blow of it bit into a trunk at (x, z) */ timber?(trees: readonly { x: number; z: number }[], c: ExtraCtx): void; axe?(x: number, z: number): void;
   /** something you drive (game/wagon.ts): are its reins in your hands; go on, by the move stick (returns how far it turned); where you sit; get down */
   /** the wind of the horses you ride or drive, while you do: there is a Gallop button then */ readonly breath?: Breath | null;
   readonly reins?: boolean; /** it is a horse you sit on: your hands are free to shoot and strike */ readonly saddle?: boolean; /** whistle for it (null: it comes; or why not) */ call?(c: ExtraCtx): string | null;

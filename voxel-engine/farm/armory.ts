@@ -52,6 +52,17 @@ function bodyArmor(id: string, B: Body): Partial<Record<"chest" | "hips" | "arm"
   }
   return {};
 }
+const WOVEN: RGB = hx("#6f8a76"), WOVEN_D: RGB = hx("#5d7766"), HEM: RGB = hx("#c4cfb4");
+/** a short cloak: a mantle round the shoulders with the hood down behind the neck, and a back that falls to the hips in folds (`g`: how far off the body it lies) */
+function cape(B: Body, g: number): Low {
+  const w = B.w[3]![1], back = chestBackAt(B), fold = (r: number, c: number): RGB => (r === 0 ? HEM : c & 1 ? WOVEN : WOVEN_D), n = 9;
+  // (rows of a sheet with some thickness, from the hem up to the shoulders: out in the folds, back along the inside)
+  const row = (y: number, half: number, z: number, deep: number): V3[] => [...Array.from({ length: n }, (_, i): V3 => { const u = (i / (n - 1)) * 2 - 1; return [u * half, y, z + (i & 1 ? deep : 0) - u * u * 0.06]; }), ...Array.from({ length: n }, (_, i): V3 => { const u = 1 - (i / (n - 1)) * 2; return [u * (half - 0.01), y + 0.004, z - 0.014 - u * u * 0.06]; })];
+  const m = loft([row(-0.24, w * 1.18, back + g + 0.075, 0.03), row(-0.2, w * 1.17, back + g + 0.07, 0.03), row(-0.04, w * 1.1, back + g + 0.05, 0.022), row(0.14, w * 1.05, back + g + 0.034, 0.016), row(0.3, w * 1.02, back + g + 0.024, 0.01), row(0.395, w * 0.94, back + g + 0.004, 0.004)], fold);
+  m.add(loft([ring(16, 0.335, w * 1.05 + g, B.depth + 0.03 + g, back + g + 0.016, 2.4), ring(16, 0.38, w * 1.02 + g, B.depth + 0.034 + g, back + g + 0.014, 2.4), ring(16, 0.425, (w + B.neck) * 0.56 + g, B.depth * 0.86 + g, B.depth * 0.98 + g, 2.2), ring(16, 0.47, B.neck + 0.03 + g, B.neck + 0.034 + g, B.neck + 0.036 + g)], (r, c) => (r === 0 ? HEM : c & 1 ? WOVEN : WOVEN_D)));
+  m.add(ball([0, 0.43, back + g + 0.01], 0.115, 0.06, 0.06, WOVEN_D, 10, 6), ball([0, 0.405, -(B.depth + 0.036 + g)], 0.02, 0.026, 0.01, GOLD, 8, 4)); // the hood lying down, and a leaf-shaped clasp
+  return m;
+}
 /** what covers the shins, and the knees */
 function greaves(id: string, B: Body): Low {
   const g = B.leg, steel = id === "steel-greaves", k = steel ? STEEL : HIDE, d = steel ? DARK : shade(HIDE, 0.7), w = Math.max(0.081, 0.081 * g);
@@ -61,15 +72,16 @@ function greaves(id: string, B: Body): Low {
   return m;
 }
 /** the armor over each part of someone's body (nothing for what is bare) */
-export function armorParts(look: Look, body: string | undefined, legs: string | undefined, coif = false): Bits {
-  if (!body && !legs && !coif) return {};
-  const L = tidy(look), key = `${body}|${legs}|${coif}|${L.sex}${L.age}${L.build}|${L.headFwd}|${L.headUp}`, had = kept.get(key); if (had) return had;
+export function armorParts(look: Look, body: string | undefined, legs: string | undefined, coif = false, cloak?: string): Bits {
+  if (!body && !legs && !coif && !cloak) return {};
+  const L = tidy(look), key = `${body}|${legs}|${coif}|${cloak}|${L.sex}${L.age}${L.build}|${L.headFwd}|${L.headUp}`, had = kept.get(key); if (had) return had;
   const B = bodyOf(L), out: Bits = {}, b = body ? bodyArmor(body, B) : {};
   if (coif) { // the mail over neck and shoulders
     const n = B.neck, g = body ? 0.034 : 0.022, up = B.headY - 0.43, z = B.headZ * 0.6;
     const m = loft([ring(16, 0.386, B.w[3]![1] * 0.99 + g * 0.4, B.depth + 0.04 + g, chestBackAt(B) + g, 2.4), ring(16, 0.388, B.w[3]![1] * 1.02 + g * 0.4, B.depth + 0.048 + g, chestBackAt(B) + 0.008 + g, 2.4), ring(16, 0.44, (B.w[3]![1] + n) * 0.56 + g, B.depth * 0.86 + g + 0.01, B.depth * 0.98 + g + 0.01, 2.2), ring(16, 0.474, n + 0.034 + g * 0.5, n + 0.045, n + 0.045), ring(16, 0.44 + up * 0.6, n + 0.024, n + 0.034, n + 0.034, 2, 0, z), ring(16, 0.43 + up + 0.05, n + 0.018, n + 0.02, n + 0.024, 2, 0, z)], mail);
     b.chest = b.chest ? b.chest.add(m) : m;
   }
+  if (cloak) { const m = cape(B, body ? 0.034 : 0.016); b.chest = b.chest ? b.chest.add(m) : m; }
   if (b.chest) out.chest = b.chest.mesh(); if (b.hips) out.hips = b.hips.mesh();
   if (b.arm) out.armR = out.armL = b.arm.mesh();
   if (b.fore) { out.foreR = b.fore.mesh(); out.foreL = b.fore.mirrored().mesh(); }
@@ -103,6 +115,7 @@ export function gearMesh(id: string): Float32Array {
   const had = LOOSE.get(id); if (had) return had;
   let m: Float32Array;
   if (/shield$/.test(id)) m = shieldMesh(id);
+  else if (/cloak$/.test(id)) m = cape(bodyOf(DEFAULT_LOOK), 0.016).mesh();
   else if (/hat$|coif$|helm$/.test(id)) m = helmet(id)!.mesh();
   else if (/^(gambeson|hauberk|coat-of-plates)$/.test(id)) {
     const p = armorParts(DEFAULT_LOOK, id, undefined), B = bodyOf(DEFAULT_LOOK), put = (f: Float32Array | undefined, x: number, y: number, lean = 0) => { if (!f) return []; const o = [...f], c = Math.cos(lean), s = Math.sin(lean); for (let i = 0; i < o.length; i += 7) { const a = o[i]!, b = o[i + 1]!; o[i] = a * c - b * s + x; o[i + 1] = a * s + b * c + y; } return o; };

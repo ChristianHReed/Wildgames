@@ -112,7 +112,7 @@ type Beast = BeastPose<Kind> & {
   shafts?: number;
 };
 /** somebody the animals mind: you, or a friend online */
-type Person = { seat: number; x: number; y: number; z: number; v: number; safe: boolean; riding: boolean; low?: boolean };
+type Person = { seat: number; x: number; y: number; z: number; v: number; safe: boolean; riding: boolean; low?: boolean; /** the share of their steps' sound that gets out (a quiet cloak: game/arms.ts) */ hush?: number };
 /** `from`: the player whose device keeps it (none: this one) */
 type Herd = { id: number; from?: number; x: number; z: number; hunter: boolean; list: Beast[]; told: boolean; seenT: number };
 export type Land = {
@@ -211,11 +211,11 @@ export class Wildlife implements Extra {
   }
   /** does somebody make a grazer bolt? Creeping up on one is heard bit by bit: it lifts its head first, and calms down if you keep still */
   private hears(a: Beast, p: Person): boolean {
-    const off = apart(a, p); if (!p.low) return off < (p.v > 5 ? BOLTS.run : p.v > 0.6 ? BOLTS.walk : BOLTS.stand);
-    const back = Math.abs(turnTo(Math.atan2(p.x - a.x, p.z - a.z), a.yaw)) > 1.9 ? SNEAK.behind : 1, moves = p.v > 0.35, ear = SNEAK.ear * back;
+    const off = apart(a, p), hush = p.riding ? 1 : p.hush ?? 1; if (!p.low) return off < (1 + hush) / 2 * (p.v > 5 ? BOLTS.run : p.v > 0.6 ? BOLTS.walk : BOLTS.stand);
+    const back = Math.abs(turnTo(Math.atan2(p.x - a.x, p.z - a.z), a.yaw)) > 1.9 ? SNEAK.behind : 1, moves = p.v > 0.35, ear = SNEAK.ear * back * (1 + hush) / 2;
     if (off < (moves ? BOLTS.creep : BOLTS.crouch) * back) return true;
     if (a.mood !== "calm" || !moves || off > ear) return false;
-    const e = off / ear; a.heed = Math.min(1, (a.heed ?? 0) + (SNEAK.near + (SNEAK.far - SNEAK.near) * e) * p.v * THINK + SNEAK.forget * THINK);
+    const e = off / ear; a.heed = Math.min(1, (a.heed ?? 0) + (SNEAK.near + (SNEAK.far - SNEAK.near) * e) * p.v * hush * THINK + SNEAK.forget * THINK);
     if (a.heed > 0.25 + SNEAK.forget * THINK && a.state !== "lie") { a.state = "look"; a.t = Math.max(a.t, 1.6); a.tx = a.x; a.tz = a.z; }
     return a.heed >= 1;
   }
@@ -240,8 +240,8 @@ export class Wildlife implements Extra {
     if (a.mood === "eat") return;
     if (!Y.safe && !this.land.town(Y.x, Y.z)) {
       // hungry, it dares more the nearer you are and the hungrier it is; by night more again. Fed, it only guards its ground
-      const want = a.hunger > BOLD ? S.bold * ((a.hunger - BOLD) / (1 - BOLD) + 0.35) * clamp(1.5 - (off * (Y.low ? SNEAK.unseen : 1)) / (night ? 44 : 34), 0, 1) * (night ? 1.5 : 1) : 0;
-      if (rnd() < want * 0.25 || (off * (Y.low ? SNEAK.unseen : 1) < S.guard! && rnd() < (a.kind === "bear" ? 0.1 : 0.03) + a.hunger * 0.1)) {
+      const want = a.hunger > BOLD ? S.bold * ((a.hunger - BOLD) / (1 - BOLD) + 0.35) * clamp(1.5 - (off * (Y.low ? SNEAK.unseen : 1) / (0.6 + 0.4 * (Y.hush ?? 1))) / (night ? 44 : 34), 0, 1) * (night ? 1.5 : 1) : 0;
+      if (rnd() < want * 0.25 || (off * (Y.low ? SNEAK.unseen : 1) / (0.6 + 0.4 * (Y.hush ?? 1)) < S.guard! && rnd() < (a.kind === "bear" ? 0.1 : 0.03) + a.hunger * 0.1)) {
         for (const o of a.herd.list) if (o === a || (o.hunger > BOLD && apart(o, a) < 30 && o.mood !== "eat")) { o.mood = "charge"; o.at = Y; o.breath = SPECS[o.kind].wind * 0.5; o.bite = 0; }
         if (Y === this.you) this.comes(a.kind); else { this.net.post?.({ k: "comes", to: Y.seat, kind: KINDS.indexOf(a.kind) }); if (off < 70) sfx("growl", { vol: 0.6 }); }
         return;
@@ -338,7 +338,7 @@ export class Wildlife implements Extra {
   update(dt: number, t: number, c: ExtraCtx) {
     dt = Math.min(dt, 0.1); this.t = t; this.shoutT -= dt; this.say = c.say;
     const P = c.host.player, eye = P.eye, Y = this.you, v = dt > 0 ? Math.hypot(P.x - Y.x, P.z - Y.z) / dt : 0;
-    Y.v += ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6); Y.x = P.x; Y.z = P.z; Y.y = P.footY; Y.safe = c.seated || P.swimming || !!c.away?.(); Y.riding = c.riding?.() != null; Y.low = P.low; Y.seat = c.seat?.() ?? 0;
+    Y.v += ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6); Y.x = P.x; Y.z = P.z; Y.y = P.footY; Y.safe = c.seated || P.swimming || !!c.away?.(); Y.riding = c.riding?.() != null; Y.low = P.low; Y.hush = c.hush?.() ?? 1; Y.seat = c.seat?.() ?? 0;
     this.friends(c, dt); this.ctx = c;
     if ((this.lookT -= dt) <= 0) { this.lookT = 1.5; this.stock(P.x, P.z); }
     this.n = 0; this.sight.look(c.host);
@@ -385,7 +385,7 @@ export class Wildlife implements Extra {
     const list = c.friends?.() ?? []; if (!list.length && this.folk.length === 1) return;
     this.folk = [this.you, ...list.map((f) => {
       const p = this.folk.find((o) => o !== this.you && o.seat === f.seat) ?? { seat: f.seat, x: f.x, y: f.y, z: f.z, v: 0, safe: true, riding: false }, v = dt > 0 ? Math.hypot(f.x - p.x, f.z - p.z) / dt : 0;
-      p.v += ((v < 14 ? v : 0) - p.v) * Math.min(1, dt * 6); p.x = f.x; p.y = f.y; p.z = f.z; p.safe = f.safe; p.riding = f.on?.id === "mount"; p.low = f.low; return p;
+      p.v += ((v < 14 ? v : 0) - p.v) * Math.min(1, dt * 6); p.x = f.x; p.y = f.y; p.z = f.z; p.safe = f.safe; p.riding = f.on?.id === "mount"; p.low = f.low; p.hush = f.hush; return p;
     })];
   }
   /** the animals I keep that a friend could see: those that did something since they were last told of, and now and then all */
@@ -519,7 +519,7 @@ export class Wildlife implements Extra {
       for (const h of this.herds) for (const o of h.list) if (o.mood !== "dead") {
         const m = this.meets(o, a, way); if (m && (!at || m.t < at.t)) { who = o; at = m; }
         // (one that goes past close by is heard)
-        if (!m && !h.hunter && o.mood === "calm" && passes(o) < 3) { if (h.from !== undefined) { if (!((o.held ?? 0) > this.t)) this.ask(o, { k: "scare" }); } else for (const q of h.list) if (q.mood === "calm") this.flee(q, this.you); }
+        if (!m && !shot.quiet && !h.hunter && o.mood === "calm" && passes(o) < 3) { if (h.from !== undefined) { if (!((o.held ?? 0) > this.t)) this.ask(o, { k: "scare" }); } else for (const q of h.list) if (q.mood === "calm") this.flee(q, this.you); }
       }
       return who && at ? this.hit(who, at, speed, shot) : null;
     },

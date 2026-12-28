@@ -44,7 +44,7 @@ export class Lamps implements Extra {
       this.wait = 0; this.save(); c.sound(out ? "click" : "rustle");
     } };
   }
-  private near(c: PlaceCtx, reach: number) { const p = c.me; return c.host.world.lights.filter((l) => { const up = l.p[1]! - p.footY; return up > 0.8 && up < 3.2 && Math.hypot(l.p[0]! - p.x, l.p[2]! - p.z) < reach; }); }
+  private near(c: PlaceCtx, reach: number) { const p = c.me; return c.host.world.lights.filter((l) => { if (l.own) return false; const up = l.p[1]! - p.footY; return up > 0.8 && up < 3.2 && Math.hypot(l.p[0]! - p.x, l.p[2]! - p.z) < reach; }); }
   acts(c: PlaceCtx) {
     const p = c.me, h = c.clock().hour, l = this.near(c, REACH).filter((o) => !(o.night && h >= DAWN && h < DUSK)).sort((a, b) => Math.hypot(a.p[0]! - p.x, a.p[2]! - p.z) - Math.hypot(b.p[0]! - p.x, b.p[2]! - p.z)).find((o) => !hidden(c, o.p[0]!, o.p[1]!, o.p[2]!));
     return l ? [this.act(c, l)] : [];

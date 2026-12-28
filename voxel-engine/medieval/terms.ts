@@ -2,7 +2,7 @@
  * What the realm has in place of the islands' things: its lake's fish, its market, its people's news, its festivals and
  * upgrades. The game's own lists (game/) are changed in place, once, after they are loaded and before a game starts.
  */
-import { JUG, JUG_HOLDS } from "../game/survival";
+import { HEALS, JUG, JUG_HOLDS, WAKES } from "../game/survival";
 import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
 import { ARROW, BOW, PICK, SPEAR, SWORD, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
@@ -204,6 +204,15 @@ ICONS.Clay = "🧱"; HOLDS.crate.takes.push("Clay");
 tellUse("Clay", "Dug from the bank by the river at Millwath: 2 make a jug on the potter's wheel"); tellUse("Leather", "Tanned at Millwath from a hide and salt: Lakeby pays best for it");
 tellUse("Pottery", "Thrown at Millwath's pottery: Lakeby pays best for it"); tellUse("Candles", "Dipped at Millwath's chandlery from honeycomb: Lakeby pays best for them");
 
+// what grows in the elves' grove and nowhere else, and what is made with it (grove-life.ts)
+for (const [k, one, many, icon, price, fills, keeps] of [["Baldr's brow", "Baldr's brow", "Baldr's brows", "🌼", 9, 2, 2400], ["Angelica", "stem of angelica", "stems of angelica", "🌿", 7, 4, 2400], ["Healing salve", "healing salve", "healing salves", "🍯", 30, 1, 0]] as const) {
+  addFood(k, [one, many]); FOOD[k] = fills; if (keeps) KEEPS[k] = keeps; PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k);
+}
+Object.assign(HEALS, { "Baldr's brow": 30, "Healing salve": 75 }); Object.assign(WAKES, { Angelica: 25 });
+make("hand", { item: "Healing salve", n: 1 }, { "Baldr's brow": 2, Honey: 1 });
+make("bower", { gear: "elf-bow" }, { Wood: 3, Antler: 2, "Baldr's brow": 1 }); make("loom", { gear: "elf-cloak" }, { Cloth: 2, Wool: 2, Angelica: 2 });
+tellUse("Baldr's brow", "From the elves' grove. It heals almost a third of your health; two and some honey make a salve, by hand, that heals far more"); tellUse("Angelica", "From the elves' grove. It fills a quarter of your sleep bar, and the elves dye with it"); tellUse("Healing salve", "Heals three quarters of your health");
+
 // ── the way up ── (the trader's path is ships and docks in the islands; here it is carts and wagons first, and the ships of the sea port after)
 const PORT = `From the harbourmaster at ${TOWN3}, where the river meets the sea`, DOCK = `From the harbourmaster at ${TOWN}'s dock`;
 for (const ch of CHAPTERS) {
@@ -331,6 +340,8 @@ ISLE_NEWS[REALM] = [
   "The mountains in the east are the end of the world, near enough. Nobody has ever got over them.",
   "Follow the west road to its end and you're in Millwath, with Aldermere Castle up on the hill behind it. An easy trot, and the horses know the way.",
   "Millwath has a potter, a tanner and a brewer, and not one baker. Take them bread and cloth on a wagon, and bring pots and ale back.",
+  "My gran saw lights in the hills to the north-east, up in the old wood. She stepped on a twig, and that was that. Out they went.",
+  "If you ever go looking for the elves, go on your hands and knees, and don't so much as sneeze. And leave the axe at home.",
   "There are deer in the woods and boar under the oaks. Take your bow, walk, don't run, and aim behind the shoulder.",
   "Edric at the inn pays well for wild meat, and the weaver takes hides. The smith has arrows when you run out.",
   "Things turn up in the woods by the roads: feathers, antlers, a coin now and then. Look for the glint.",

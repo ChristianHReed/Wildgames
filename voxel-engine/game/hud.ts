@@ -593,10 +593,10 @@ export class Hud {
     const b = this.el["g-crouch"]!; this.crouchOn = on; b.classList.toggle("on", on);
     if (b.classList.contains("low") !== low) { b.classList.toggle("low", low); b.querySelector("span")!.textContent = low ? "Stand" : "Crouch"; }
   }
-  noticed(n: { icon: string; name: string; heed: number; gone: boolean } | null) {
-    const how = !n ? "" : n.gone ? "gone" : n.heed > 0.25 ? "wary" : "calm", k = n ? `${n.icon}${n.name}${how}${Math.ceil(n.heed * 25)}` : ""; if (k === this.noticedWas) return;
+  noticed(n: { icon: string; name: string; heed: number; gone: boolean; says?: string } | null) {
+    const how = !n ? "" : n.gone ? "gone" : n.heed > 0.25 ? "wary" : "calm", k = n ? `${n.icon}${n.name}${n.says ?? ""}${how}${Math.ceil(n.heed * 25)}` : ""; if (k === this.noticedWas) return;
     this.noticedWas = k; const e = this.el["g-noticed"]!; e.className = `g-glass ${n ? "on" : ""} ${how}`;
-    if (n) e.innerHTML = `${n.icon} ${W(how === "gone" ? `The ${n.name} is off!` : how === "wary" ? `The ${n.name} is listening: keep still` : `The ${n.name} hasn't noticed you`)}<i><u style="width:${n.gone ? 100 : (n.heed * 100).toFixed(0)}%"></u></i>`;
+    if (n) e.innerHTML = `${n.icon} ${W(n.says ?? (how === "gone" ? `The ${n.name} is off!` : how === "wary" ? `The ${n.name} is listening: keep still` : `The ${n.name} hasn't noticed you`))}<i><u style="width:${n.gone ? 100 : (n.heed * 100).toFixed(0)}%"></u></i>`;
   }
   /** a controller's guard and crouch buttons: the same as a thumb on theirs, when they are there */
   pressGuard(down: boolean) { if (!this.el["g-guard"] || (down && !this.guardOn)) return; this.guarding = down; this.el["g-guard"].classList.toggle("held", down); }

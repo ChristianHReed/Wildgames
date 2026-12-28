@@ -47,7 +47,9 @@ export type LightSpec = { p: V3; box: number[]; k: number;
   /** lit only at night (a street lamp: off by day); its colour (linear, the lamps' honey if not given) */
   night?: boolean; rgb?: readonly number[];
   /** half the width of its glass (m), if not a lantern's 10 cm: what covers it when it is put out (game/lamps.ts) */
-  glass?: number };
+  glass?: number;
+  /** nobody can put it out or light it (the elves' own lights: medieval/grove-life.ts) */
+  own?: boolean };
 /**
  * Somewhere to sit in its part's space: the middle of the seat's top `p`, its half size along x and z (level, square to
  * the part), how high the top is above the floor in front of it, and `face` when it is sat on one way only (the
@@ -66,7 +68,7 @@ export type Door = { p: number[]; a: number[]; n: number[]; w: number; h: number
   mate?: Door;
   /** world cells made solid while it is shut (indices into its chunk's occupancy), to clear when it opens */
   cells: { ch: { occ: Uint8Array }; i: number }[] };
-export type Light = { p: number[]; box: number[]; k: number; night?: boolean; rgb?: readonly number[]; glass?: number; /** how its lamp is turned */ yaw?: number;
+export type Light = { p: number[]; box: number[]; k: number; night?: boolean; /** nobody can put it out or light it (game/lamps.ts) */ own?: boolean; rgb?: readonly number[]; glass?: number; /** how its lamp is turned */ yaw?: number;
   /** a soft halo is drawn round the lamp at night (the default for lamps; a fire's flames make their own) */
   halo?: number };
 /** a light in the open: it lights a cube of half size `r` round itself */

@@ -73,7 +73,7 @@ const carpenter: Trade = {
 };
 const herbs: Trade = {
   id: "herbs", name: "Herb house", icon: "🌿", who: "Hilda", hours: [6, 20],
-  buys: [{ item: "Flowers", n: 12, price: 1 }, { item: "Basil", n: 8, price: 1.5 }],
+  buys: [{ item: "Flowers", n: 12, price: 1 }, { item: "Basil", n: 8, price: 1.5 }, { item: "Baldr's brow", n: 4, price: 13 }, { item: "Angelica", n: 2, price: 10 }],
   sells: [{ item: "Dried herbs", n: 4 }, ...piece("lavender", 4), ...piece("rose")],
   more: (c, m) => {
     const o = onceADay(c, m, "tonic");

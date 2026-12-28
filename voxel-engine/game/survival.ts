@@ -29,9 +29,13 @@ export const ROUND = { food: 40, water: 60, sleep: 50, hearts: WHOLE / 2 };
 
 /** what food gives besides: water, and health (0..100) */
 const WETS: Record<string, number> = { Milk: 20, Apple: 6, Peach: 8, Orange: 10, Lemon: 5, Coconut: 15, Grapes: 4, Cherries: 3, Blueberries: 3, Tomato: 5, Strawberries: 4, Ale: 25 };
-const HEALS: Record<string, number> = { "Dried herbs": 20, Honey: 12 };
+/** (a land adds its own: medieval/terms.ts) */
+export const HEALS: Record<string, number> = { "Dried herbs": 20, Honey: 12 };
 const BOWL = /\b(stew|soup)$/i;
 export const wetsOf = (k: string) => WETS[k] ?? (BOWL.test(k) ? 15 : 0);
+/** and what wakes you up (0..100 of the sleep bar) */
+export const WAKES: Record<string, number> = {};
+export const wakesOf = (k: string) => WAKES[k] ?? 0;
 export const healsOf = (k: string) => HEALS[k] ?? (BOWL.test(k) ? 10 : 0);
 
 export type Need = "food" | "water" | "sleep";
