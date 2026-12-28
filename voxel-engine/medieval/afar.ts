@@ -18,7 +18,7 @@ type H = (x: number, z: number) => number;
 type V3 = [number, number, number];
 /** a thing's far shape: its origin (it goes with the ground tile that is under), and its triangles (6 floats a corner) */
 type Shape = { x: number; z: number; tris: number[] };
-const ROOF = { thatch: M.thatchB, shingle: M.shingleA, slate: M.slateA }, dim = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
+const ROOF = { thatch: M.thatchB, shingle: M.shingleA, slate: M.slateA, turf: TURF[0] as RGB }, dim = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 
 /** draws in a thing's own space, set in the world */
 function shape(o: Post, y0: number, draw: (tri: (a: V3, b: V3, c: V3, col: RGB) => void, box: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, side: RGB, top?: RGB) => void) => void): Shape {
@@ -40,7 +40,7 @@ function gabled(o: Post, y0: number, hx: number, hz: number, yw: number, rise: n
     for (const g of [-1, 1]) { const p = v(-a - e, eave, g * (s + e)), q = v(a + e, eave, g * (s + e)), r = v(a + e, yw + rise, 0), u = v(-a - e, yw + rise, 0); if (g > 0) { tri(p, q, r, roof); tri(p, r, u, roof); } else { tri(q, p, u, dim(roof, 0.92)); tri(q, u, r, dim(roof, 0.92)); } }
   });
 }
-const house = (h: H) => (o: TownHouse & Post): Shape => gabled(o, h(o.x, o.z), o.hx, o.hz, 0.2 + o.floors * 2.9 - 0.2, o.hz * 1.1, o.daub, o.floors > 1 ? M.stone : o.daub, ROOF[o.roof]);
+const house = (h: H) => (o: TownHouse & Post): Shape => { const turf = o.roof === "turf"; return gabled(o, h(o.x, o.z), o.hx, o.hz, 0.2 + o.floors * 2.9 - 0.2, o.hz * (turf ? 0.95 : 1.1), turf ? M.oak : o.daub, turf ? M.stoneB : o.floors > 1 ? M.stone : o.daub, ROOF[o.roof]); };
 /** a row of merlons along x at z */
 function teeth(box: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, side: RGB) => void, a0: number, a1: number, z0: number, z1: number, y: number) { box(a0, y, z0, a1, y + 0.95, z1, M.stone); const n = Math.round((a1 - a0) / 2); for (let k = 0; k < n; k++) { const x = a0 + ((k + 0.25) * (a1 - a0)) / n; box(x, y + 0.95, z0, x + 1.05, y + 1.7, z1, M.stoneA); } }
 

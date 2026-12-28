@@ -157,7 +157,7 @@ function brace2(m: Mason, s: Side, a0: number, y0: number, a1: number, y1: numbe
   m.t.obox([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], u, v, n, [L / 2, 0.065, (to - at) / 2], c);
 }
 
-export type TownHouse = { seed: number; hx: number; hz: number; floors: 1 | 2 | 3; roof: "thatch" | "shingle" | "slate"; daub: RGB; chimney?: boolean; door?: number; sign?: RGB };
+export type TownHouse = { seed: number; hx: number; hz: number; floors: 1 | 2 | 3; roof: "thatch" | "shingle" | "slate" | "turf"; daub: RGB; chimney?: boolean; door?: number; sign?: RGB };
 /** how a house is dressed: oak frame and daub over a stone foot, under a steep roof (`sign`: a painted board over the door) */
 export function timbered(roof: TownHouse["roof"], daub: RGB, sign?: RGB): HouseStyle {
   const pitch = roof === "thatch" ? 1.0 : 1.12;

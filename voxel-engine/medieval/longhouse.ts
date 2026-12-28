@@ -5,14 +5,15 @@
  *
  * Every thing is centred on its origin, stands on y = 0 and faces +z (the long side, with the door).
  */
-import { Tris, hex, type Part } from "../farm/farm-scene";
-import { medHouse, slope, type HouseStyle, type Mason, type Roof, type Side } from "../island/med-kit";
+import { Tris, hex, rng, type Part } from "../farm/farm-scene";
+import { cullCovered } from "../farm/structures";
+import { PI, medHouse, slope, type HouseStyle, type Mason, type Roof, type Side } from "../island/med-kit";
 import { LAMP_NIGHT } from "../farm/fittings";
-import { M, pick, rafters, type RGB, type TownHouse } from "./kit";
+import { M, pick, rafters, townHouse, type RGB, type TownHouse } from "./kit";
 
 type V3 = [number, number, number];
 export const TURF = [hex("#6f8f3e"), hex("#628236"), hex("#7d9a47"), hex("#8a9c4c")] as const;
-const SOD = hex("#5b4128"), RIDGE = hex("#6b5232");
+const SOD = hex("#5b4128"), RIDGE = hex("#6b5232"), EARTH = [hex("#86643f"), hex("#7d5d3a")] as const;
 export const CARVE = { pale: hex("#b08a5e"), gold: M.gold, red: M.red, teal: hex("#2f7266") };
 
 const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
@@ -230,6 +231,24 @@ function boatSkin(m: Mason, holes: Record<Side, { a0: number; a1: number; y0: nu
     t.box(xd - 0.045, low - 0.48, z1 - 0.045, xd + 0.045, low - 0.34, z1 + 0.045, LAMP_NIGHT);
     m.fit.lights.push({ p: [xd, low - 0.42, z1], box: [xd - 3, 0, z0 - 0.3, xd + 3, 4, z1 + 3], k: 2.6, night: true });
   }
+  // inside, boards on the walls in place of the whitewash (and up the gables to the roof)
+  for (const s of ["+z", "-z", "+x", "-x"] as const) {
+    const L = (s[1] === "z" ? hx : hz) - PI;
+    for (let q = -L, k = 0; q < L - 0.01; q += 0.3, k++) {
+      const q1 = Math.min(L, q + 0.3), col = k % 2 ? M.oakC : M.plankB, d = PI + 0.014 + (k % 2) * 0.008;
+      m.panel(s, q, q1, 0.2, Yw, PI, d, col, holes[s]);
+    }
+  }
+  for (const e of [-1, 1]) {
+    const x = e * (hx - PI - 0.016), up = (z: number) => Yw + Math.max(0, hz - Math.abs(z)) * PITCH;
+    for (let a = -hz + PI, k = 0; a < hz - PI - 0.01; a += 0.3, k++) {
+      const b = Math.min(hz - PI, a + 0.3), col = k % 2 ? M.oakC : M.plankB;
+      for (const [z0, z1] of a < 0 && b > 0 ? [[a, 0], [0, b]] : [[a, b]]) {
+        const lo = e > 0 ? z0! : z1!, hi = e > 0 ? z1! : z0!;
+        t.quad([x, Yw, lo], [x, Yw, hi], [x, up(hi), hi], [x, up(lo), lo], col);
+      }
+    }
+  }
   // painted shields along the front
   for (const q of front(hx, hz, y.floors, door).shields) hungShield(t, q.x, q.y, q.z - 0.02, q.r, q.a, q.b);
   // the gable ends
@@ -242,8 +261,20 @@ function boatSkin(m: Mason, holes: Record<Side, { a0: number; a1: number; y0: nu
   for (const e of [-1, 1]) crossedBoards(t, "x", e * (hx + OVER + 0.08), e, hz + 0.06, Yw, PITCH, OVER, 0.24, M.oakC, 0.55, true);
 }
 
-const style = (door?: number): HouseStyle => ({
-  landing: 0.8, pitch: PITCH, roof: boatRoof, stone: M.stone, stoneTo: () => 0.85, timber: M.oakB, floorA: M.floorA, floorB: M.floorB, chimney: M.stone,
+/** the smoke hood on the ridge over the fire: a box of boards with slots for the smoke and a little turf roof of its own */
+function smokeHood(R: Roof) {
+  const { t, ha: hx, hs: hz, Yw, p } = R, x = hx * 0.45, y = Yw + hz * p + KEEL * belly(x, hx) + 0.3;
+  t.box(x - 0.36, y - 0.3, -0.3, x + 0.36, y + 0.42, 0.3, M.oakB);
+  for (const e of [-1, 1]) for (const a of [-0.22, 0.04]) t.box(x + a, y + 0.18, e * 0.305 - 0.01, x + a + 0.18, y + 0.34, e * 0.305 + 0.01, M.dark);
+  for (const e of [-1, 1]) {
+    const A: V3 = [x - 0.55, y + 0.38, e * 0.52], B: V3 = [x + 0.55, y + 0.38, e * 0.52], C: V3 = [x + 0.55, y + 0.74, 0], D: V3 = [x - 0.55, y + 0.74, 0];
+    patch(t, A, B, C, D, 0.04, 0.05, M.plankB, [0, 1, e]); patch(t, A, B, C, D, 0.11, 0.1, TURF[e > 0 ? 1 : 2], [0, 1, e]);
+  }
+  t.box(x - 0.58, y + 0.82, -0.07, x + 0.58, y + 0.92, 0.07, RIDGE);
+}
+
+const style = (door?: number, hood?: boolean): HouseStyle => ({
+  landing: 0.8, pitch: PITCH, roof: (R, r) => { boatRoof(R, r); if (hood) smokeHood(R); }, stone: M.stone, stoneTo: () => 0.85, timber: M.oakB, floorA: EARTH[0], floorB: EARTH[1], chimney: M.stone,
   skin: (m, holes, y) => boatSkin(m, holes, y, door),
 });
 
@@ -251,5 +282,32 @@ const style = (door?: number): HouseStyle => ({
 export const BELLY = BOW;
 /** a house of the realm built as a longhouse: rooms, stairs and doors as any house (kit.ts), in a hull like an upturned boat */
 export function longhouse(o: TownHouse): Part[] {
-  return medHouse({ seed: o.seed, hx: o.hx, hz: o.hz, floors: o.floors, roof: "gable", plaster: M.plank, shutter: CARVE.teal, chimney: o.chimney, door: o.door, style: style(o.door) });
+  return medHouse({ seed: o.seed, hx: o.hx, hz: o.hz, floors: o.floors, roof: "gable", plaster: M.plank, shutter: CARVE.teal, door: o.door, style: style(o.door, o.chimney) });
+}
+/** a town's house, whichever way it is built: under turf as a longhouse, else timber-framed (kit.ts) */
+export const dwelling = (o: TownHouse): Part[] => (o.roof === "turf" ? longhouse(o) : townHouse(o));
+
+/** how far a woodshed stands out from a gable end */
+export const SHED = 1.45;
+/**
+ * A lean-to for the winter's wood, against a gable end: its back at x = 0, open to +x, a turf roof falling away from the
+ * wall, split logs stacked end on and a block with a few lying by (the pile is a thing to use: shown.ts).
+ */
+export function woodshed(seed: number): Part[] {
+  const t = new Tris(2, true), r = rng(seed * 97), hi = 2.34, lo = 1.86;
+  for (const z of [-1.22, 1.22]) { t.box(SHED - 0.14, -0.3, z - 0.07, SHED, lo, z + 0.07, M.oakB); t.box(SHED - 0.2, -0.3, z - 0.13, SHED + 0.06, 0.1, z + 0.13, M.stoneB); beam(t, [0.04, hi, z], [SHED - 0.02, lo, z], 0.1, 0.12, M.oak); beam(t, [SHED - 0.1, lo - 0.45, z], [SHED - 0.55, lo - 0.02, z], 0.08, 0.08, M.oak); }
+  t.box(SHED - 0.13, lo - 0.14, -1.36, SHED - 0.01, lo, 1.36, M.oakB);
+  for (let z = -1.4; z < 1.35;) {
+    const z1 = Math.min(1.4, z + 0.45 + r() * 0.35), A: V3 = [0.02, hi + 0.06, z], B: V3 = [0.02, hi + 0.06, z1], C: V3 = [SHED + 0.18, lo - 0.02, z1], D: V3 = [SHED + 0.18, lo - 0.02, z];
+    patch(t, A, B, C, D, 0.03, 0.05, M.plankB, [1, 1, 0]); patch(t, A, B, C, D, 0.1 + r() * 0.03, 0.11, pick(r, TURF), [1, 1, 0]);
+    z = z1;
+  }
+  for (let row = 0; row < 5; row++) for (let z = -1.05 + (row % 2) * 0.11; z < 1.06 - row * 0.05; z += 0.22) {
+    const x1 = 0.66 + r() * 0.12, rad = 0.09 + r() * 0.022, y = 0.11 + row * 0.18;
+    t.cylinder("x", (0.06 + x1) / 2, y, z, rad, x1 - 0.06, 6, r() < 0.5 ? M.oak : M.oakB, pick(r, [M.plank, M.rope]));
+  }
+  t.cylinder("y", 1.08, 0.2, -0.55, 0.23, 0.42, 9, M.oakC, M.plank);
+  for (const [x, z, a] of [[1.12, 0.3, 0.4], [1.02, 0.68, -0.5]] as const) beam(t, [x - 0.22 * Math.sin(a), 0.08, z - 0.22 * Math.cos(a)], [x + 0.22 * Math.sin(a), 0.08, z + 0.22 * Math.cos(a)], 0.15, 0.14, M.plank);
+  cullCovered(t);
+  return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];
 }

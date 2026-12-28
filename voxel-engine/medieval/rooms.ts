@@ -27,7 +27,7 @@ export const hearthAt = (hx: number) => ({ x: -(hx - PI) + 0.78, z: 0.55 });
 export const ovenAt = (hx: number) => ({ x: -(hx - PI) + 0.95, z: 0.65 });
 export const millAt = (hx: number, hz: number) => ({ x: hx - PI - 0.6, z: hz - PI - 0.6 });
 
-type Plan = { seed: number; hx: number; hz: number; floors: number };
+type Plan = { seed: number; hx: number; hz: number; floors: number; roof?: string };
 /** the smithy's three stands for body armor, each facing into the room */
 export const ARMOR_STANDS = (o: { hx: number; hz: number }) => { const ix = o.hx - PI, iz = o.hz - PI; return [{ x: ix - 0.66, z: iz - 0.32, yaw: 0 }, { x: -ix + 0.55, z: iz - 0.32, yaw: 0 }, { x: ix - 0.3, z: -0.97, yaw: Math.PI / 2 }]; };
 /** the loose things in a room, in the house's space: what lies on the shelves and hangs on the walls */
@@ -61,6 +61,12 @@ export function furnish(room: Room, o: Plan, bare = false): Part[] {
     t.box(L, F, -0.35, L + 0.14, F + 1.55, 1.45, M.stone); for (let y = 0; y < 1.4; y += 0.24) for (let z = -0.33; z < 1.2; z += 0.36) t.box(L + 0.14, F + y + 0.01, z, L + 0.155 + r() * 0.015, F + y + 0.22, z + 0.33, [M.stoneA, M.stoneB, M.stoneC][Math.floor(r() * 3)]!);
     t.box(L, F + 1.55, -0.45, L + 0.42, F + 1.68, 1.55, M.oakC);
     if (o.floors === 1) bed(t, ix - 0.5, -iz + 1.02, F, [M.red, M.blue, M.green][o.seed % 3]!);
+    // a longhouse has a sleeping end: a plank screen across it, the way through by the front wall
+    if (o.roof === "turf" && o.floors === 1) {
+      const x = ix - 1.65, z1 = iz - 1.15;
+      for (let z = -iz, k = 0; z < z1 - 0.01; z += 0.24, k++) t.box(x - 0.03 - (k % 2) * 0.006, F, z, x + 0.03 + (k % 2) * 0.006, F + 2.1, Math.min(z1, z + 0.23), k % 2 ? M.oakC : M.plankB);
+      t.box(x - 0.07, F, z1 - 0.04, x + 0.07, F + 2.3, z1 + 0.08, M.oakB); t.box(x - 0.06, F + 2.1, -iz, x + 0.06, F + 2.24, iz, M.oakB);
+    }
     // a chest by the door wall
     t.box(L + 0.05, F, iz - 0.55, L + 0.75, F + 0.38, iz - 0.1, M.oakC);
   } else if (room === "smithy") {
