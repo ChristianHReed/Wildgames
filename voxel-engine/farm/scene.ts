@@ -154,6 +154,8 @@ export type GameHost = {
   setTool?(kind: ToolKind): void;
   /** cut the grass, flowers and crops standing in a box (metres), leaving the ground (a patch dug with the hoe) */
   clearPlants?(box: number[]): void;
+  /** a wild animal ate the plant that grows at (x, z) (World.nibble): it grows back like what is mown */
+  nibble?(x: number, z: number): boolean;
   /** the ground in a box (metres: x0, z0, x1, z1) was reshaped (Scene.heightAt gives new heights there): build it again */
   reshape?(box: readonly [number, number, number, number]): void;
   /** let what was mown grow back (World.regrow), and draw it */

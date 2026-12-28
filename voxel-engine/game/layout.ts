@@ -108,6 +108,8 @@ export type Layout = {
   /** the same for each place of a land with several towns, by the festival's `isle` (medieval/feasts.ts) */
   fairs?: Record<string, FairSpot>;
   /** what the season means for the hunting, told with the weather (medieval/wildlife.ts) */
+  /** how full of fish the water is at a place (0..1: medieval/ecology.ts), and that fish were taken out of it there */
+  fishery?: { stock(x: number, z: number): number; took(x: number, z: number, n: number): void };
   hunting?: () => { icon: string; name: string; sub: string };
 };
 export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>>; /** a rope laid on the ground to shoot from behind (from, to) */ rope?: readonly [readonly [number, number], readonly [number, number]] };
@@ -115,6 +117,8 @@ export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: nu
 import type { PlaceAct, PlaceCtx, Row } from "./places";
 import type { Input } from "../farm/player";
 import type { Affine } from "../farm/character";
+/** how something hits, if not as a wolf bites: how many times as hard, too heavy for a shield to stop all of it, what it strikes with ("teeth" if not told), and what to try next time */
+export type Harm = { harm?: number; heavy?: boolean; blow?: string; tip?: string };
 /** what the game lets an extra see and do */
 export type ExtraCtx = {
   readonly host: GameHost;
@@ -134,7 +138,7 @@ export type ExtraCtx = {
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
   /** something bit you (`by`: "the wolf"), from (x, z): true if that was one too many and you are carried home */
-  hurt?(by: string, x: number, z: number): boolean;
+  hurt?(by: string, x: number, z: number, how?: Harm): boolean;
   /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
   away?(): boolean;
   /** somebody in the land by name: where they are now */

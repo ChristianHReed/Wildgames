@@ -44,6 +44,9 @@ const L = {
   gorse: pal({ spring: { to: h("#5f7d3a"), alt: h("#f6cf2a"), share: 0.6 }, summer: { alt: h("#f2c92c"), share: 0.18 }, autumn: { to: h("#5c6f3c") }, winter: { alt: SNOWY, share: 0.35 } }, "#3c5a2f", "#4a6b36", "#5b7d40", "#6d8f4a"),
   /** a spruce's: the dark under a bough, the bough, and the tips, which are bright in spring and white in winter */
   firDeep: pal({}, "#17331f")[0]!, fir: pal(stays("#264f2e", 0.3), "#1d3f27", "#254d2e", "#254d2f", "#305e38"), firTip: pal(stays("#7fae4c", 0.72), "#417245")[0]!,
+  /** Ironwood's spruces: blue-black, rusty at the tips; and the grey beard on its dead trees */
+  ironDeep: pal({}, "#0d1a1e")[0]!, iron: pal(stays("#2b4746", 0.22), "#14262b", "#1a2f33", "#203a3c", "#294544"), ironTip: pal(stays("#6d6a44", 0.6), "#5b4a34")[0]!,
+  beard: pal({ winter: { alt: SNOWY, share: 0.4 } }, "#66725f", "#566253", "#768069"),
   berry: pal(fruit(0.45), "#c8371f")[0]!, haw: pal(fruit(0.3), "#a92a22")[0]!, hip: pal(fruit(0.6), "#d2411f")[0]!, orange: pal(fruit(0.35), "#ee8a1e")[0]!, elderberry: pal(fruit(0), "#2c1c34")[0]!, hollyberry: pal({ spring: { keep: 0 }, summer: { keep: 0 }, autumn: { keep: 0.8 } }, "#d02a20")[0]!,
   /** a wild rose's flowers, open in early summer */
   rosebloom: pal({ spring: { keep: 0.5 }, autumn: { keep: 0 }, winter: { keep: 0 } }, "#f0a9c0")[0]!,
@@ -57,13 +60,14 @@ export const FAR = {
   broad: crowns.map(([c, a]) => pal({ spring: { to: h("#83ab48") }, autumn: { to: h(a) }, winter: { to: h("#8d8176"), keep: 0 } }, c)[0]!),
   wood: crowns.map(([c, a]) => pal({ spring: { to: h("#83ab48") }, autumn: { to: h(a) }, winter: { to: h("#8a7f77"), alt: h("#b9b6b4"), share: 0.35 } }, c)[0]!),
   twig: pal(bare(0.35), "#6b594b")[0]!,
+  iron: ["#16292d", "#1b3134", "#22393a"].map((c) => pal({ winter: { to: h("#33494b"), alt: SNOWY, share: 0.22 } }, c)[0]!),
   fir: ["#264c30", "#2c5636", "#213f28"].map((c) => pal({ winter: { to: h("#4f7263"), alt: SNOWY, share: 0.3 } }, c)[0]!),
 };
 /** the colours that drift in the wind */
 export const FOLIAGE: RGB[] = LOOKED.map(([c]) => c);
 /** and what the seasons make of each */
 export const TREE_YEAR: readonly (readonly [RGB, Look])[] = LOOKED;
-const bark = { oak: hex("#5a4632"), oakB: hex("#4c3a29"), ash: hex("#7c7364"), ashB: hex("#6b6356"), elm: hex("#665443"), elmB: hex("#574738"), rowan: hex("#77706a"), rowanB: hex("#655f59"), pine: hex("#6b4a35"), pineB: hex("#5b3f2e"), pineRed: hex("#a5623a"), pineRedB: hex("#94552f"), fir: hex("#5c4130"), firB: hex("#4b3426"), alder: hex("#4f463d"), alderB: hex("#433b33"), willow: hex("#6e6250"), willowB: hex("#5c5142"), aspen: hex("#a7a690"), aspenB: hex("#8f8e7a"), cherry: hex("#54423a"), cherryB: hex("#46362f"), larch: hex("#77594a"), larchB: hex("#654a3d"), yew: hex("#7b4a38"), yewB: hex("#643b2d"), moss: hex("#5f7a35"), mossB: hex("#4c6a2e") };
+const bark = { oak: hex("#5a4632"), oakB: hex("#4c3a29"), ash: hex("#7c7364"), ashB: hex("#6b6356"), elm: hex("#665443"), elmB: hex("#574738"), rowan: hex("#77706a"), rowanB: hex("#655f59"), pine: hex("#6b4a35"), pineB: hex("#5b3f2e"), pineRed: hex("#a5623a"), pineRedB: hex("#94552f"), fir: hex("#5c4130"), firB: hex("#4b3426"), alder: hex("#4f463d"), alderB: hex("#433b33"), willow: hex("#6e6250"), willowB: hex("#5c5142"), aspen: hex("#a7a690"), aspenB: hex("#8f8e7a"), cherry: hex("#54423a"), cherryB: hex("#46362f"), larch: hex("#77594a"), larchB: hex("#654a3d"), yew: hex("#7b4a38"), yewB: hex("#643b2d"), iron: hex("#4a2c22"), ironB: hex("#38231e"), dead: hex("#77706a"), deadB: hex("#5e5853"), rust: hex("#7a4630"), moss: hex("#5f7a35"), mossB: hex("#4c6a2e") };
 
 const add = (p: V3, d: V3, k: number): V3 => [p[0] + d[0] * k, p[1] + d[1] * k, p[2] + d[2] * k];
 const norm = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -196,6 +200,28 @@ function boughed(seed: number, s: TreeShape, spread = 1, o: { tops?: readonly RG
   return done(wood, leaf);
 }
 
+/** a dead spruce, still standing: a bare grey trunk snapped off at the top, the stubs of its boughs, and grey beard hanging off them */
+function snag(seed: number, s: TreeShape): Part[] {
+  const r = rng(seed), wood = leaves(), leaf = leaves(), T = points(s.trunk), col = (i: number) => ((i * 5) % 9 === 0 ? bark.rust : i % 3 ? bark.dead : bark.deadB);
+  T.p[0] = [T.p[0]![0], -0.3, T.p[0]![2]];
+  stem(wood.t, [0, 1, 2, 3, 4].map((i) => T.p[i]!), [0, 1, 2, 3, 4].map((i) => T.w[i]! * 0.95), 6, col);
+  // (the break: a crown of splinters)
+  const top = T.p[4]!, w = T.w[4]! * 0.95;
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283, b = ((k + 1) / 6) * 6.283, p: V3 = [top[0] + Math.cos(a) * w, top[1], top[2] + Math.sin(a) * w], q: V3 = [top[0] + Math.cos(b) * w, top[1], top[2] + Math.sin(b) * w]; wood.t.tri(q, p, [(p[0] + q[0]) / 2, top[1] + 0.25 + r() * 0.8, (p[2] + q[2]) / 2], bark.rust); wood.t.tri(p, q, [top[0], top[1] + 0.1, top[2]], bark.ironB); }
+  stem(wood.far, [T.p[0]!, T.p[2]!, top], [T.w[1]!, T.w[2]!, w], 4, col);
+  const boughs = s.boughs.filter((b) => b[0]! / 100 < top[1] - 0.3 && b[0]! / 100 > 1.6), step = Math.max(1, Math.floor(boughs.length / 13));
+  boughs.forEach((m, n) => {
+    if (n % step) return;
+    const y = m[0]! / 100, a = m[1]! / 100, len = (m[2]! / 100) * (0.45 + r() * 0.75); let i = 1; while (i < 4 && T.p[i]![1] < y) i++;
+    const A = T.p[i - 1]!, B = T.p[i]!, k = (y - A[1]) / (B[1] - A[1]), at = (d: number, up: number, g = a): V3 => [A[0] + (B[0] - A[0]) * k + Math.cos(g) * d, y + up, A[2] + (B[2] - A[2]) * k + Math.sin(g) * d], mid = at(len * 0.55, -len * 0.1), end = at(len, len * 0.05, a + 0.12);
+    stem(wood.t, [at(0.02, 0.06), mid, end], [0.06, 0.04, 0.012], 3, col, 1); wood.far.tri(at(0, 0.09), end, at(0, -0.05), bark.deadB);
+    if (len > 0.7) stem(wood.t, [mid, at(len * 0.8, len * 0.16, a - 0.4)], [0.028, 0.008], 3, col, 1);
+    for (let h = 0; h < 5; h++) { const f = 0.3 + h * 0.15, p = at(len * f, -len * 0.1 * Math.min(1, f * 1.8) + 0.02), z = 0.03 + r() * 0.04, dx = Math.cos(a) * z, dz = Math.sin(a) * z; leaf.t.tri([p[0] - dx, p[1], p[2] - dz], [p[0] + dx, p[1], p[2] + dz], [p[0] + (r() - 0.5) * 0.1, p[1] - 0.25 - r() * 0.5, p[2] + (r() - 0.5) * 0.1], L.beard[Math.floor(r() * 3)]!); }
+  });
+  return done(wood, leaf);
+}
+const ironclad = { tops: L.iron, tip: L.ironTip, deep: L.ironDeep, bark: [bark.iron, bark.ironB] as [RGB, RGB] };
+
 const oak: Dress = { shades: L.oak, bark: two(bark.oak, bark.oakB), leaves: 8, stout: 0.75, twigs: L.twig };
 const birch: Dress = { shades: L.birch, bark: () => C.birchGrey, bands: true, leaves: 8, fat: 1.1, stout: 0.95, twigs: L.twigBirch };
 const soft = (p: Part[]) => p.map((q, i) => (i ? { ...q, soft: true } : q));
@@ -244,6 +270,10 @@ const WOODS = {
   oldash: tree("oldash", 262, { shades: L.ash, bark: two(bark.ash, bark.ashB), leaves: 9, leaf: 1.7, stout: 1.15, roots: 6, twigs: L.twigGrey }, { old: 1 }),
   oldspruce: kind(S.oldspruce, () => boughed(263, S.oldspruce, 1.75, { roots: 7 }), { fir: true, old: 0.9 }),
   oldpine: tree("oldpine", 264, { shades: L.pine, bark: pineBark, leaves: 10, leaf: 1.5, stout: 1.35, roots: 6 }, { fir: true, old: 0.8 }),
+  // Ironwood's
+  ironspruceA: kind(S.spruceA, () => boughed(271, S.spruceA, 1.25, ironclad), { fir: true }), ironspruceB: kind(S.spruceB, () => boughed(272, S.spruceB, 1.6, ironclad), { fir: true }),
+  irondead: { fir: true, parts: () => snag(273, S.spruceB), tall: S.spruceB.trunk[4 * 4 + 1]! / 100 }, youngiron: kind(S.youngspruce, () => soft(boughed(274, S.youngspruce, 1.1, ironclad)), { fir: true, low: true }),
+  oldiron: kind(S.oldspruce, () => boughed(275, S.oldspruce, 1.7, { ...ironclad, roots: 7 }), { fir: true, old: 0.9 }),
 };
 export type TreeName = keyof typeof WOODS;
 const names = Object.keys(WOODS) as TreeName[];
@@ -254,12 +284,13 @@ export const treeNo = Object.fromEntries(names.map((n, i) => [n, i])) as Record<
 export const treeName = (i: number) => (TREES[i]!.old ? `tree-old-${i}` : `tree-${i}`);
 /** which trees grow in each kind of country (biomes.ts), and which brush; one named twice grows twice as often */
 type Stand = { trees: readonly TreeName[]; brush: readonly TreeName[] };
-export const GROWS: Record<"low" | "high" | "water" | "field" | "fell" | "shore", Stand> & { old: { low: readonly TreeName[]; high: readonly TreeName[] } } = {
+export const GROWS: Record<"low" | "high" | "water" | "field" | "fell" | "shore" | "iron", Stand> & { old: { low: readonly TreeName[]; high: readonly TreeName[]; iron: readonly TreeName[] } } = {
   low: { trees: ["oakA", "oakB", "ash", "elm", "birchA", "birchB", "aspen", "rowan", "birdcherry"], brush: ["hazel", "hazel", "holly", "elder", "youngash", "youngash", "dogrose"] },
   high: { trees: ["spruceA", "spruceB", "spruceA", "spruceB", "pine", "pine", "larch"], brush: ["youngspruce", "youngspruce", "juniper", "holly"] },
   water: { trees: ["alder", "alder", "willow", "birchA"], brush: ["elder", "hazel"] },
   field: { trees: ["hawthorn", "birdcherry", "rowan", "oakA", "hawthorn"], brush: ["dogrose", "elder", "hazel"] },
   fell: { trees: ["fellbirch", "fellbirch", "larch"], brush: ["dwarfbirch", "dwarfbirch", "juniper", "gorse"] },
   shore: { trees: ["pine"], brush: ["seabuckthorn", "seabuckthorn", "gorse"] },
-  old: { low: ["oldoak", "oldoak", "oldash"], high: ["oldspruce", "oldspruce", "oldpine"] },
+  iron: { trees: ["ironspruceA", "ironspruceB", "ironspruceA", "ironspruceB", "ironspruceB", "irondead"], brush: ["youngiron", "youngiron", "juniper"] },
+  old: { iron: ["oldiron"], low: ["oldoak", "oldoak", "oldash"], high: ["oldspruce", "oldspruce", "oldpine"] },
 };

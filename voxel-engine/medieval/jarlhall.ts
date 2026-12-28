@@ -119,7 +119,7 @@ export function jarlHall(): Part[] {
     for (const e of [-1, 1]) beam(t, [e * 3.4, Yw + 0.1, z], [e * 0.1, Yw + hx * P * 0.62, z], 0.14, 0.14, M.oakC);
   }
   const cw = hx - (6.45 - Yw) / P;
-  t.box(-cw, 6.4, -8.45, cw, 6.56, -8.25, M.oak);
+  t.box(-cw - 0.1, 6.4, -8.45, cw + 0.1, 6.56, -8.25, M.oak);
 
   // ── the lobby: two screens, a boot bench, pegs with cloaks, a rack of spears ──
   for (const e of [-1, 1]) {
@@ -133,7 +133,7 @@ export function jarlHall(): Part[] {
   m.fit.seats.push({ p: [-4.0, F + 0.46, IZ - 0.32], hx: 1.9, hz: 0.2, h: 0.46, kind: "bench", face: 0 });
   for (const [k, c] of [M.blue, M.red, CARVE.teal, M.dark].entries()) { const z = LOBBY + 0.45 + k * 0.45; if (z > IZ - 0.75) break; t.box(-IX, F + 1.85, z - 0.03, -IX + 0.1, F + 1.91, z + 0.03, M.oak); t.box(-IX + 0.03, F + 0.95, z - 0.17, -IX + 0.12, F + 1.87, z + 0.17, c); }
   // right of the door: the spear rack and two shields on the wall
-  t.box(IX - 0.4, F, LOBBY + 0.3, IX - 0.05, F + 0.14, IZ - 0.3, M.oak); t.box(IX - 0.16, F + 1.35, LOBBY + 0.3, IX - 0.06, F + 1.45, IZ - 0.3, M.oak);
+  t.box(IX - 0.4, F, LOBBY + 0.3, IX - 0.05, F + 0.14, IZ - 0.3, M.oak); t.box(IX - 0.25, F + 1.35, LOBBY + 0.3, IX + 0.01, F + 1.45, IZ - 0.3, M.oak);
   for (let k = 0; k < 4; k++) { const z = LOBBY + 0.55 + k * 0.38; t.cylinder("y", IX - 0.24, F + 1.25, z, 0.022, 2.2, 6, M.oakC); t.cone(IX - 0.24, F + 2.35, z, 0.05, 0.3, 5, M.iron); }
 
   // ── the long hall: the fire down the middle, two tables, the sleeping benches along the walls ──
@@ -141,7 +141,7 @@ export function jarlHall(): Part[] {
   for (let z = -0.4; z < 4.4; z += 0.4) for (const e of [-1, 1]) t.box(e * 0.5 - 0.13, F + 0.1, z + 0.01, e * 0.5 + 0.13, F + 0.27 + r() * 0.05, z + 0.39, pick(r, [M.stoneA, M.stoneB, M.stoneC]));
   for (const z of [-0.45, 4.45]) t.box(-0.62, F, z - 0.13, 0.62, F + 0.3, z + 0.13, M.stoneB);
   for (let z = 0.1; z < 4.1; z += 0.62) { beam(t, [-0.3, F + 0.16, z], [0.26, F + 0.24, z + 0.5], 0.13, 0.13, M.oakB); beam(t, [0.28, F + 0.17, z], [-0.24, F + 0.3, z + 0.48], 0.11, 0.11, M.dark); }
-  for (let k = 0; k < 22; k++) t.cone((r() - 0.5) * 0.5, F + 0.2, 0.2 + k * 0.185, 0.08 + r() * 0.04, 0.22 + r() * 0.34, 5, k % 2 ? FIRE : FIREB);
+  for (let k = 0; k < 22; k++) t.cone((r() - 0.5) * 0.5, F + 0.09, 0.2 + k * 0.185, 0.08 + r() * 0.04, 0.22 + r() * 0.34, 5, k % 2 ? FIRE : FIREB);
   m.fit.lights.push({ p: [0, 1.3, HEARTH.z], box: [-IX, 0, LOFT.z, IX, Yw + hx * P, LOBBY], k: 3.4, rgb: [1, 0.55, 0.22] });
   for (const e of [-1, 1]) {
     longTable(t, m, e * TABLES, -0.4, 6.2);
@@ -154,7 +154,7 @@ export function jarlHall(): Part[] {
   }
   for (const [e, z] of BANNERS) { const red = z > 1 && z < 4, x = e * IX; t.box(e * (IX - 0.03), 2.2, z - 0.34, x, 4.4, z + 0.34, red ? M.red : M.blue); t.box(e * (IX - 0.045), 3.35, z - 0.13, e * (IX - 0.03), 3.65, z + 0.13, M.gold); t.box(e * (IX - 0.1), 4.4, z - 0.42, x, 4.48, z + 0.42, M.oak); }
   t.box(-0.65, F + 0.003, 4.7, 0.65, F + 0.012, LOBBY - 0.3, M.red);
-  for (const z of [1.0, 6.2]) m.lamp(0, Yw - 1.0, z, Yw - 0.12, [-IX, 0, LOFT.z, IX, Yw + hx * P, IZ], 2.6);
+  for (const z of [2.8, 7.0]) m.lamp(0, Yw - 1.0, z, Yw - 0.1, [-IX, 0, LOFT.z, IX, Yw + hx * P, IZ], 2.6);
 
   // ── the high seat ──
   t.box(-2.3, F, LOFT.z + 0.06, 2.3, F + 0.18, -3.6, M.floorB, M.floorA); t.box(-2.3, F + 0.18, LOFT.z + 0.06, 2.3, F + 0.36, -3.9, M.oakC, M.floorA);
@@ -192,7 +192,7 @@ export function jarlHall(): Part[] {
   t.box(LOOM.x - 0.22, F + 0.4, LOOM.z + 0.75, LOOM.x + 0.22, F + 0.46, LOOM.z + 1.1, M.plank); for (const e of [-1, 1]) t.box(LOOM.x + e * 0.15 - 0.04, F, LOOM.z + 0.8, LOOM.x + e * 0.15 + 0.04, F + 0.4, LOOM.z + 1.05, M.oak);
   m.fit.seats.push({ p: [LOOM.x, F + 0.46, LOOM.z + 0.92], hx: 0.22, hz: 0.17, h: 0.46, kind: "stool" });
   t.box(-0.06, F, -IZ, 0.06, 3.0, LOFT.z - 0.06, M.plankB); // the wall between the two
-  for (const e of [-1, 1]) m.lamp(e * 3.1, 2.45, -7.8, 2.9, [e < 0 ? -IX : 0, 0, -IZ, e < 0 ? 0 : IX, 3.05, LOFT.z], 2.4);
+  for (const e of [-1, 1]) m.lamp(e * 3.1, 2.45, -7.1, 2.9, [e < 0 ? -IX : 0, 0, -IZ, e < 0 ? 0 : IX, 3.05, LOFT.z], 2.4);
 
   // ── the gallery: the guests' chamber and the jarl's ──
   for (let x = -IX, k = 0; x < IX - 0.01; x += 0.45, k++) t.box(x, LOFT.y - 0.12, -IZ, Math.min(IX, x + 0.44), LOFT.y - r() * 0.004, LOFT.z, k % 2 ? M.floorA : M.floorB);
@@ -257,7 +257,7 @@ export function meadCellar(high: number): Part[] {
   for (const x of [-1.2, -0.5, HAM.x, 1.6]) { t.box(x - 0.008, 2.2, HAM.z - 0.008, x + 0.008, 2.62, HAM.z + 0.008, M.rope); t.ellipsoid(x, 2.04, HAM.z, 0.13, 0.22, 0.13, 0, 9, () => hex("#9a4e3a")); t.cylinder("y", x, 2.27, HAM.z, 0.028, 0.1, 6, M.cream); }
   for (const y of [0.55, 1.15, 1.75]) { t.box(-W, y, -0.9, -W + 0.45, y + 0.05, 1.5, M.oak); for (let z = -0.6; z < 1.4; z += 0.45) if (r() < 0.8) t.cylinder("y", -W + 0.22, y + 0.12, z, 0.15, 0.13, 10, pick(r, [hex("#e0bc5e"), hex("#d6a94a"), M.cream])); }
   for (const [x, y, z] of [[0, 0, 0], [0.05, 0, 0.55], [-0.02, 0.4, 0.26], [-0.5, 0, 0.3]] as const) { t.ellipsoid(SACKS.x + x, y + 0.22, SACKS.z + z, 0.27, 0.24, 0.27, x * 5, 9, () => M.sack); t.cylinder("y", SACKS.x + x, y + 0.45, SACKS.z + z, 0.07, 0.08, 7, M.rope); }
-  seatLess.lamp(0, 2.5, -0.6, 2.62, [-W, 0, -D, W, up, D], 2.4);
+  seatLess.lamp(0.3, 2.5, -0.6, up - 0.15, [-W, 0, -D, W, up, D], 2.4);
   seatLess.lantern("+z", 1.45, 2.1, 1.8);
   return built(t, seatLess.fit);
 }

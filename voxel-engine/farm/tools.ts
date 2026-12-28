@@ -180,6 +180,7 @@ const blade = (v: Carver, y0: number, len: number, wide: (y: number) => number) 
 };
 const RED: RGB = [0.62, 0.14, 0.12], ASH: RGB = [0.66, 0.5, 0.32];
 const FLINT: RGB = [0.27, 0.28, 0.31], FLINT_B: RGB = [0.42, 0.43, 0.46], HIDE_T: RGB = [0.6, 0.45, 0.28];
+const BRONZE: RGB = [0.68, 0.47, 0.22], OLD: RGB = [0.24, 0.25, 0.27];
 /** the weapons that are not bows, by their ids in game/arms.ts */
 const WEAPONS: Record<string, (v: Carver) => void> = {
   longsword: (v) => {
@@ -187,6 +188,13 @@ const WEAPONS: Record<string, (v: Carver) => void> = {
     v.box(-0.03, -0.265, -0.02, 0.03, -0.215, 0.02, STEEL);
     v.box(-0.14, 0.06, -0.016, 0.14, 0.085, 0.016, STEEL);
     blade(v, 0.085, 0.95, (y) => 0.03 * Math.min(1, (0.95 - y) / 0.2));
+  },
+  "barrow-sword": (v) => { // old iron forged again: broad, dark, with a line of bronze up the middle and a three-lobed end to its grip
+    v.box(-0.015, -0.1, -0.015, 0.015, 0.05, 0.015, LEATHER); fist(v, -0.03);
+    v.box(-0.045, -0.12, -0.016, 0.045, -0.1, 0.016, BRONZE); for (const x of [-0.03, 0, 0.03]) v.box(x - 0.014, x ? -0.137 : -0.147, -0.013, x + 0.014, -0.12, 0.013, BRONZE);
+    v.box(-0.075, 0.05, -0.018, 0.075, 0.072, 0.018, BRONZE);
+    blade(v, 0.072, 0.76, (y) => 0.034 * Math.min(1, (0.78 - y) / 0.16));
+    v.box(-0.007, 0.085, -0.006, 0.007, 0.6, 0.006, OLD); for (let i = 0; i < 6; i++) v.box(-0.007, 0.12 + i * 0.08, -0.007, 0.007, 0.135 + i * 0.08, 0.007, BRONZE);
   },
   "boar-spear": (v) => {
     v.box(-0.015, -0.75, -0.015, 0.015, 0.95, 0.015, WOOD); fist(v, 0);

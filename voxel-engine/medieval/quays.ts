@@ -72,7 +72,7 @@ export function crane(): Part[] {
 /** a great anchor on a stone step: what the port's square has for a cross */
 export function greatAnchor(): Part[] {
   const t = new Tris(2, true); for (let k = 0; k < 3; k++) t.box(-1.3 + k * 0.35, k * 0.22, -1.3 + k * 0.35, 1.3 - k * 0.35, k * 0.22 + 0.22, 1.3 - k * 0.35, [M.stoneB, M.stone, M.stoneA][k]!);
-  const y = 0.66; t.tube([0, y + 0.1, 0], [0, y + 2.5, 0], 0.1, 0.08, 8, M.iron); t.box(-0.75, y + 2.05, -0.07, 0.75, y + 2.2, 0.07, M.oakB);
+  const y = 0.55; t.tube([0, y + 0.1, 0], [0, y + 2.5, 0], 0.1, 0.08, 8, M.iron); t.box(-0.75, y + 2.05, -0.07, 0.75, y + 2.2, 0.07, M.oakB);
   for (const s of [-1, 1]) { t.tube([0, y + 0.12, 0], [s * 0.55, y + 0.3, 0], 0.1, 0.09, 8, M.iron); t.tube([s * 0.55, y + 0.3, 0], [s * 0.86, y + 0.85, 0], 0.09, 0.05, 8, M.iron); t.obox([s * 0.8, y + 0.72, 0], [s * 0.45, 0.89, 0], [0, 0, 1], [0.89, -s * 0.45, 0], [0.22, 0.17, 0.03], M.iron); }
   for (let k = 0; k < 10; k++) { const a = (k / 10) * 6.283, b = ((k + 1) / 10) * 6.283; t.tube([Math.cos(a) * 0.2, y + 2.68 + Math.sin(a) * 0.2, 0], [Math.cos(b) * 0.2, y + 2.68 + Math.sin(b) * 0.2, 0], 0.035, 0.035, 6, M.iron); }
   return built(t);
@@ -87,7 +87,7 @@ export function stocks(): Part[] {
 /** nets hung up to dry over a rail, 4 m along x, with corks */
 export function netRack(): Part[] {
   const t = new Tris(2, true); for (const x of [-2, 0, 2]) t.box(x - 0.05, 0, -0.05, x + 0.05, 1.75, 0.05, M.oak); t.box(-2.1, 1.7, -0.04, 2.1, 1.78, 0.04, M.oakC);
-  for (const z of [-0.09, 0.09]) { for (let x = -1.9; x <= 1.9; x += 0.19) { const l = 0.9 + 0.35 * Math.sin(x * 2.1 + z * 9); t.box(x - 0.006, 1.72 - l, z - 0.005, x + 0.006, 1.74, z + 0.005, M.rope); } for (let y = 0.95; y < 1.7; y += 0.16) t.box(-1.9, y, z - 0.005, 1.9, y + 0.011, z + 0.005, M.rope); }
+  for (const z of [-0.045, 0.045]) { for (let x = -1.9; x <= 1.9; x += 0.19) { const l = 0.9 + 0.35 * Math.sin(x * 2.1 + z * 20); t.box(x - 0.006, 1.72 - l, z - 0.005, x + 0.006, 1.785, z + 0.005, M.rope); if (z > 0) t.box(x - 0.006, 1.778, -0.05, x + 0.006, 1.79, 0.05, M.rope); } for (let y = 0.95; y < 1.7; y += 0.16) t.box(-1.9, y, z - 0.005, 1.9, y + 0.011, z + 0.005, M.rope); }
   for (let x = -1.8; x < 1.9; x += 0.45) t.cylinder("x", x, 1.8, 0, 0.055, 0.12, 7, M.bread, M.cream);
   return built(t);
 }

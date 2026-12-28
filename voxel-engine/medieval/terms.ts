@@ -37,6 +37,7 @@ import { islander } from "../island/chain/folk";
 import { TELLERS, SHOP_TALK, ISLE_NEWS, HI, TIP, MEN, WOMEN } from "../game/talk";
 import { DEFAULT_LOOK, LEGS, OUTFITS, SPECIALS, TOPS } from "../farm/looks";
 import { hex } from "../farm/farm-scene";
+import { PELT } from "./ironwood";
 
 export const REALM = "realm", TOWN = "Lakeby";
 /** the second town, down the west road, as the market knows it (millford.ts) */
@@ -181,8 +182,11 @@ make("forge", { item: "Iron", n: 1 }, { "Iron ore": 2, Wood: 1 });
 make("anvil", { item: ARROW, n: 6 }, { Wood: 2 }); make("anvil", { item: ARROW, n: 20 }, { Wood: 3, Iron: 1 });
 make("anvil", { gear: "boar-spear" }, { Iron: 2, Wood: 3, Stone: 1 }); make("anvil", { gear: "war-axe" }, { Iron: 3, Wood: 2, Stone: 1 }); make("anvil", { gear: "winged-spear" }, { Iron: 5, Wood: 3, Leather: 1, Stone: 2 });
 make("anvil", { gear: "longsword" }, { Iron: 6, Leather: 1, Stone: 2 }); make("anvil", { gear: "mace" }, { Iron: 6, Leather: 1 });
-make("anvil", { gear: "kettle-hat" }, { Iron: 2 }); make("anvil", { gear: "mail-coif" }, { Iron: 3, Leather: 1 }); make("anvil", { gear: "great-helm" }, { Iron: 6, Leather: 1 });
+make("anvil", { gear: "barrow-sword" }, { "Barrow iron": 4, Leather: 1, "Bone ash": 1 }); make("anvil", { gear: "kettle-hat" }, { Iron: 2 }); make("anvil", { gear: "mail-coif" }, { Iron: 3, Leather: 1 }); make("anvil", { gear: "great-helm" }, { Iron: 6, Leather: 1 });
 make("anvil", { gear: "steel-greaves" }, { Iron: 4, Leather: 1 }); make("anvil", { gear: "hauberk" }, { Iron: 7, Leather: 1 }); make("anvil", { gear: "coat-of-plates" }, { Iron: 11, Leather: 2, Cloth: 2 });
+// (what the great wolves of Ironwood give: ironwood.ts)
+PRICES[PELT] = 90; ICONS[PELT] = "🐺"; HOLDS.crate.takes.push(PELT); tellUse(PELT, "Off a great wolf, and they live only in Ironwood: 2 make a hood and 3 a mantle at the smith's anvil, the best armor there is");
+make("anvil", { gear: "wolf-hood" }, { [PELT]: 2, Leather: 1 }); make("anvil", { gear: "wolf-mantle" }, { [PELT]: 3, Iron: 4, Leather: 2 });
 make("wood", { item: "Planks", n: 2 }, { Wood: 3 }); make("wood", { box: "chest" }, { Planks: 8, Iron: 1 }); make("wood", { box: "crate" }, { Planks: 4 });
 make("wood", { gear: "longbow" }, { Wood: 4, Leather: 1, Antler: 1 }); make("wood", { gear: "horn-bow" }, { Planks: 2, Antler: 2, Hide: 2 });
 make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make("wood", { gear: "heater-shield" }, { Planks: 5, Iron: 2, Leather: 2 }); make("wood", { gear: "gilded-shield" }, { [GOLD]: 3, Planks: 5, Iron: 2, Leather: 2 });
@@ -190,6 +194,11 @@ make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make
 // what the workshops make: at the loom, and at the bench with a plane (shown.ts)
 PRICES.Cloth = 28; ICONS.Cloth = "🧵"; PRICES.Planks = 2; ICONS.Planks = "🪚"; HOLDS.crate.takes.push("Cloth", "Planks");
 tellUse("Cloth", "Woven on the weaver's loom from 3 wool: sell it, best by the crate"); tellUse("Planks", "Planed at the carpenter's bench from wood: for chests, shields and bows");
+// what the barrows give up (barrow-life.ts): silver the dead barter with, their old iron, a king's ring, and what is left of one that was burnt
+for (const [k, icon, price] of [["Hacksilver", "🥈", 16], ["Barrow iron", "🔩", 14], ["Gold arm ring", "💍", 70], ["Bone ash", "💀", 3]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
+RECIPES.push({ out: "Compost", n: 4, at: "compost", needs: { "Bone ash": 1 }, secs: 20 });
+tellUse("Hacksilver", "Cut silver from the barrows. Ketil and Asa, who are dead, barter for it, and any market buys it"); tellUse("Barrow iron", "Old iron from the grave mounds: 4 of it, leather and bone ash make a barrow blade at the smith's anvil"); tellUse("Gold arm ring", "It was a king's. The steward at Aldermere Castle pays best for it");
+tellUse("Bone ash", "What is left of the barrow-dead: 1 makes 4 compost on the heap, and a barrow blade needs one");
 Object.assign(ICONS, { Hammer: "🔨", Tongs: "🗜️", Plane: "🪵" });
 for (const k of ["Hammer", "Tongs"]) tellUse(k, "With hammer and tongs you can make arms and armor at the smith's anvil");
 tellUse("Plane", "At the carpenter's bench: planks, bows, shields and chests");

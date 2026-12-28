@@ -39,7 +39,7 @@ import { Kitchen, type Spot } from "./kitchen";
 import { farText, Wayfinder, type Way } from "./wayfind";
 import { Hud, type Action, type PathView } from "./hud";
 import { buzz } from "./haptics";
-import type { Layout, Extra, ExtraCtx, Guide, Harbour, Noticed, Rect, Voyage, Wares } from "./layout";
+import type { Layout, Extra, ExtraCtx, Guide, Harbour, Harm, Noticed, Rect, Voyage, Wares } from "./layout";
 export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
 import { classOf, specOf, CREW_FEE, type BoatClass, FLEET, DOCKS, dockLevel, docksOwed, past, shipCost, tradedFor } from "./fleet";
@@ -345,6 +345,7 @@ class CozyGame implements Game {
         this.hud.caught(size === "prize" ? "🏆" : s.icon, `${size === "prize" ? "Prize " : size === "big" ? "Big " : ""}${size ? s.name.toLowerCase() : s.name}`, `${cm} cm · +${n} ${ICONS[s.item] ?? ""} ${s.item}${first ? " · new in your 📖 catch book!" : ""}`);
         this.tour.event("caught"); if (first) this.tour.event("catch-new");
         this.contestCatch(s.name, cm);
+        this.layout.fishery?.took(this.who.x, this.who.z, 1);
         sfx("caught");
       },
       fishNear: (x, z) => this.fishNear(x, z),
@@ -385,7 +386,7 @@ class CozyGame implements Game {
       coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }), hush: () => self.arms?.hush ?? 1,
       pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
       buzz: (ms) => buzz(ms), cooking: (s) => self.kitchen.busy(s),
-      hurt: (by, x, z) => self.hurt(by, x, z), riding: () => self.saddled?.driverSeat!().speed ?? null, away: () => !!self.sleeping || !!self.ride || (!!self.driver && !self.saddled) || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
+      hurt: (by, x, z, how) => self.hurt(by, x, z, how), riding: () => self.saddled?.driverSeat!().speed ?? null, away: () => !!self.sleeping || !!self.ride || (!!self.driver && !self.saddled) || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
       friends: () => self.friends, seat: () => self.netSeat, person: (name) => self.named(name)?.t ?? null,
     };
     this.extras = layout.extras?.() ?? [];
@@ -595,7 +596,7 @@ class CozyGame implements Game {
       boat: () => ({ seated: this.seated, sails: this.boat.sails, speed: Math.abs(this.boat.speed), x: this.boat.x, z: this.boat.z }),
       rowboat: () => { const r = this.boats[0]!, [x, z] = r.stern; return { afloat: r.afloat, stern: { x: x!, z: z! } }; },
       bag: () => h.inventory,
-      fishNear: () => this.sea.fishNear(h.player.x, h.player.z),
+      fishNear: () => this.fishNear(h.player.x, h.player.z),
       school: () => this.sea.nearestSchool(h.player.x, h.player.z),
       doors: () => h.world.doors.map((d) => (d.open ? 1 : 0)).join(""),
       door: () => nearest(h.world.doors.map((d) => ({ x: d.p[0]!, z: d.p[2]! }))),
@@ -1855,7 +1856,7 @@ class CozyGame implements Game {
     return b && b.afloat && b.spec.owned && size && this.deeds().has("net") && !this.fishing.busy && !b.anchored && seaDepth(this.scene, b.x, b.z) >= DEEP && !b.landing(this.shore) ? { id: "net-out", icon: "🥅", label: "Shoot the net" } : null;
   }
   /** how near a school (0..1): in a fishing ground they are never far */
-  private fishNear(x: number, z: number) { const n = this.sea.fishNear(x, z); return this.layout.ground?.(x, z) ? Math.max(0.6, n) : n; }
+  private fishNear(x: number, z: number) { const n = this.sea.fishNear(x, z); return (this.layout.ground?.(x, z) ? Math.max(0.6, n) : n) * Math.min(1, (this.layout.fishery?.stock(x, z) ?? 1) / 0.5); } // (fewer bite where the water has been fished out)
   private aboard(b: Boat) { return this.seated ? this.boat === b : this.decks.under(this.who) === b || Math.hypot(this.who.x - b.x, this.who.z - b.z) < b.LH + 4; }
   private shootNet() {
     const b = this.seated ? this.boat : this.decks.under(this.who), size = classOf(b?.spec.id)?.net; if (!b || !size || this.trawl.out) return;
@@ -1868,7 +1869,7 @@ class CozyGame implements Game {
     const n = this.trawl, b = this.towing; if (!n.out || !b) return;
     if (!this.aboard(b)) { this.landNet(); return; } // (you left her: the net comes in by itself)
     const deep = seaDepth(this.scene, n.tail[0], n.tail[1]), full = n.full;
-    if (n.tow(dt, b.stern, Math.abs(b.speed), deep, this.fishNear(n.tail[0], n.tail[1]), this.seaNow, Math.random, this.layout.water?.(n.tail[0], n.tail[1]), this.layout.ground?.(n.tail[0], n.tail[1]))) { buzz(10); sfx("plop", { vol: 0.5 }); this.scanT = 0; }
+    if (n.tow(dt, b.stern, Math.abs(b.speed), deep, this.fishNear(n.tail[0], n.tail[1]), this.seaNow, Math.random, this.layout.water?.(n.tail[0], n.tail[1]), this.layout.ground?.(n.tail[0], n.tail[1]))) { this.layout.fishery?.took(n.tail[0], n.tail[1], 1); buzz(10); sfx("plop", { vol: 0.5 }); this.scanT = 0; }
     const say = n.full && !full ? "🥅 The net's full: haul it in!" : n.pulls ? "" : deep < DEEP && Math.abs(b.speed) > 0.3 ? "Too shallow for the net: it takes nothing here" : "";
     if (say && say !== this.netSaid) { this.hud.say(say, 2.4); if (n.full) buzz([30, 40, 30]); }
     this.netSaid = say;
@@ -3131,7 +3132,7 @@ class CozyGame implements Game {
     const [x, z] = this.seaPos(), out: Way[] = [], at = (kind: Way["kind"], name: string, to: { x: number; z: number }, more?: Partial<Way>) => out.push({ kind, name, to: bearing(to.x - x, to.z - z), d: Math.hypot(to.x - x, to.z - z), ...more });
     let m = this.seated ? null : mapMark(); const near = m ? Math.hypot(m.x - x, m.z - z) : 0;
     if (m && near < (m.place ? 22 : 6) && !this.helm.mapMode) { this.hud.say(m.place ? `📍 Here you are: ${m.place}` : "📍 You're at your mark", 3); buzz(12); clearMark(); m = null; }
-    for (const q of seaChart()?.places ?? []) { const to = { x: q.at[0], z: q.at[1] }; if (m?.place !== q.name && Math.hypot(to.x - x, to.z - z) > 60) at(q.castle ? "castle" : "town", q.name, to); }
+    for (const q of seaChart()?.places ?? []) { const to = { x: q.at[0], z: q.at[1] }; if (m?.place !== q.name && Math.hypot(to.x - x, to.z - z) > 60) at(q.castle ? "castle" : q.wood ? "wood" : "town", q.name, to); }
     for (const f of this.friends) at("friend", f.name, f, { color: SEATS[f.seat]?.main });
     if (m) at("mark", m.place ?? "Your mark", m, { told: !quest });
     if (quest?.to && Math.hypot(quest.to.x - x, quest.to.z - z) >= 4) at("quest", quest.text, quest.to, { told: true });
@@ -4814,23 +4815,23 @@ class CozyGame implements Game {
       ];
     }, false);
   }
-  private hurt(by: string, x = this.who.x, z = this.who.z) {
+  private hurt(by: string, x = this.who.x, z = this.who.z, how: Harm = {}) {
     // rolling clear or a guard first (game/fight.ts); then your armor takes a share of it, and a shield that only hangs on your arm may take it all, if you face what bites
     const p = this.h.player, F = this.fight, face = this.facing() ?? p.yaw, w = Math.atan2(-(x - p.x), -(z - p.z)) - face, off = Math.atan2(Math.sin(w), Math.cos(w)), shield = !!this.arms?.shielded(this.kit.held);
-    const { met, through } = this.arms ? F.meet(off, shield, /bear/.test(by)) : { met: "hit" as const, through: 1 };
+    const { met, through } = this.arms ? F.meet(off, shield, how.heavy ?? /bear|great wolf/.test(by)) : { met: "hit" as const, through: 1 };
     if (met === "rolled") { this.hud.say("💨 You roll clear", 1); return false; }
     if (met === "parry") { for (const e of this.extras) e.quarry?.reel?.(x, z, REEL); F.jolt = 0.8; this.h.hitch?.(0.08); buzz([30, 20, 60]); sfx("knock", { rate: 1.5 }); this.hud.say("✨ Turned aside! Strike now: twice the harm", 1.6); return false; }
-    const bite = (met === "guard" ? through * (1 - (this.arms?.guard ?? 0)) : this.arms?.bitten(this.kit.held, off) ?? 1); this.sinceBite = 0;
-    if (bite <= 0) { F.jolt = 0.6; buzz([40, 20, 20]); sfx("knock"); this.hud.say(`🛡️ Your shield takes ${by}'s teeth`, 1.4); return false; }
+    const bite = (met === "guard" ? through * (1 - (this.arms?.guard ?? 0)) : this.arms?.bitten(this.kit.held, off) ?? 1) * (how.harm ?? 1); this.sinceBite = 0;
+    if (bite <= 0) { F.jolt = 0.6; buzz([40, 20, 20]); sfx("knock"); this.hud.say(`🛡️ Your shield takes ${by}'s ${how.blow ?? "teeth"}`, 1.4); return false; }
     F.jolt = 1; this.h.drawBack?.(null); F.charge = null;
     if (met === "guard") { this.hearts -= bite; this.mendT = AFTER_BITE; buzz([50, 30, 30]); sfx("knock"); if (this.hearts > 0.02) { this.showHearts(); this.hud.say(shield ? `🛡️ ${by[0]!.toUpperCase()}${by.slice(1)} hits hard, but your shield holds` : "⚔️ You fend off most of it", 1.4); return false; } this.hearts += bite; }
     this.hearts -= bite; if (this.hearts < 0.02) this.hearts = 0; this.mendT = AFTER_BITE; this.hitT = 0; this.hud.ouch(); buzz([90, 40, 90]); sfx("drop"); this.fishing.stop();
     if (this.stores.carried) this.putDown();
     if (this.hearts > 0) { this.showHearts(); this.hud.say(`${by[0]!.toUpperCase()}${by.slice(1)} got you! ${this.hearts <= bite ? "One more and you're done for" : "Get away from it"}`, 2.4); return false; }
     if (!setting.survival) { this.hearts = 3; this.hud.hearts(null); }
-    this.passOut(by); return true;
+    this.passOut(by, how.tip); return true;
   }
-  private passOut(by?: string) {
+  private passOut(by?: string, tip = "Shout, throw it food, or raise your guard before it springs") {
     this.faintT = 0;
     this.open(null); this.fishing.stop();
     if (this.sitting) this.getUp();
@@ -4848,8 +4849,8 @@ class CozyGame implements Game {
     const inn = setting.survival ? this.nearestInn() : null, bearer = inn ? this.extras.find((x) => x.bearer)?.bearer : undefined;
     const carried = !inn ? "" : bearer ? `${bearer.told(inn.town)}${paid > 0 ? ` ${paid} 🪙 fell from your purse on the way.` : ""}` : `A passing carter found you and took you to the inn at ${inn.town}, the nearest town. ${bill}`;
     if (setting.survival) { const V = this.vit; V.water = Math.max(V.water, ROUND.water); V.sleep = Math.max(V.sleep, ROUND.sleep); this.hearts = ROUND.hearts; this.worn = null; this.mendT = 0; }
-    const text = inn ? `<b>${by ? `🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you` : by0 === "water" ? "😵 You collapsed from thirst" : by0 === "sleep" ? "😵 You collapsed, worn out" : "😵 You collapsed from hunger"}</b>${carried}<br><br>${by ? "Shout, throw it food, or raise your guard before it springs" : "Eat, drink and get some sleep 🍞"}`
-      : by ? `<b>🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you</b>The ferryman frightened it off and carried you home. ${bill}<br><br>Shout, throw it food, or raise your guard before it springs`
+    const text = inn ? `<b>${by ? `🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you` : by0 === "water" ? "😵 You collapsed from thirst" : by0 === "sleep" ? "😵 You collapsed, worn out" : "😵 You collapsed from hunger"}</b>${carried}<br><br>${by ? tip : "Eat, drink and get some sleep 🍞"}`
+      : by ? `<b>🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you</b>The ferryman frightened it off and carried you home. ${bill}<br><br>${tip}`
       : `<b>😵 You passed out from hunger</b>The ferryman found you and carried you home. ${bill}<br><br>Eat something soon 🍞`;
     this.faintText = text; this.faintLag = by || inn ? 1.1 : 0; buzz([60, 80, 60]); // (beaten down, you are seen to fall before it goes dark)
     this.faintGo = () => {

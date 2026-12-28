@@ -8,12 +8,14 @@
 import { noise } from "../farm/farm-scene";
 import { WATER_Y, smooth as ease } from "../island/chain/kit";
 import { countryAt, lowBogAt, seaAt, slopeAt, woodAt } from "./realm";
+import { ironAt } from "./ironwood";
 
 export type Biome =
   | "water" /** the sea's sand and dunes */ | "shore" /** the edge of a lake or a river */ | "bank" /** flat, wet, open ground: low by the water, or in a hollow of the uplands */ | "bog"
   | "meadow" /** oak, ash, elm, birch */ | "greenwood" /** spruce and pine, on higher ground */ | "pinewood" /** the middle of a big wood, where nobody has ever felled: `old` is over a half */ | "oldwood"
+/** the dark spruces of Ironwood (ironwood.ts), and nowhere else */ | "ironwood"
   | "heath" /** above the trees */ | "fell" | "snow";
-export const BIOMES: readonly Biome[] = ["water", "shore", "bank", "bog", "meadow", "greenwood", "pinewood", "oldwood", "heath", "fell", "snow"];
+export const BIOMES: readonly Biome[] = ["water", "shore", "bank", "bog", "meadow", "greenwood", "pinewood", "oldwood", "ironwood", "heath", "fell", "snow"];
 
 /** where the town's square is on the map */
 const OX = 2100, OZ = 160;
@@ -56,6 +58,7 @@ export function biomeAt(x: number, z: number, h: number): Biome {
   if (h < 7 && lowBogAt(X, Z) > 0.5) return "bog";
   if (h < 2.6) { const sea = seaAt(X, Z); if (sea && h < 2.6 - wood) return "shore"; if (!sea && h < 1.1) return "bank"; }
   if (h > 66 || (h > 52 && wood < 0.35)) return "fell";
+  if (ironAt(x, z) > 0.5 && h >= 1.4) return "ironwood";
   if (wood > 0.42) return oldAt(x, z) > 0.5 ? "oldwood" : conifers(x, z, h) ? "pinewood" : "greenwood";
   if (h >= 7 && wetAt(x, z, h, undefined, wood) > 0.5) return "bog";
   return h > 34 ? "heath" : "meadow";

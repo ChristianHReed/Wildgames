@@ -121,6 +121,8 @@ export function well(seed: number): Part[] {
   }
   for (const x of [-0.8, 0.8]) t.box(x - 0.06, 0.8, -0.06, x + 0.06, 2.1, 0.06, PR.post);
   t.cylinder("x", 0, 1.75, 0, 0.06, 1.6, 8, PR.postB);
+  for (const x of [-0.8, 0.8]) t.box(x - 0.05, 2.08, -0.05, x + 0.05, 2.5, 0.05, PR.post);
+  t.box(-1.0, 2.45, -0.05, 1.0, 2.53, 0.05, PR.postB); // the ridge piece the tiles rest on
   for (const s of [-1, 1]) t.obox([0, 2.25, s * 0.35], [1, 0, 0], [0, Math.cos(0.6), s * Math.sin(0.6)], [0, -s * Math.sin(0.6), Math.cos(0.6)], [1.05, 0.03, 0.45], MED.tileA);
   t.box(-0.005, 1.2, -0.005, 0.005, 1.75, 0.005, PR.hoop);
   t.cylinder("y", 0, 1.08, 0, 0.13, 0.22, 8, PR.vat, PR.vatB);

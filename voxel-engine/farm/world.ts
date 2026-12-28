@@ -1209,6 +1209,12 @@ export class World {
     return got;
   }
 
+  /** an animal eats the low plant that grows at (x, z), down to the stubble: nothing falls, and it grows back like what is mown. True when there was one */
+  nibble(x: number, z: number): boolean {
+    const t = this.things.find((o) => o.crop && !o.gone && o.mown === undefined && cutsOf(o.kind) === "crop" && Math.abs(o.at.x - x) < 0.15 && Math.abs(o.at.z - z) < 0.15); if (!t) return false;
+    if (!this.breakThings([t.lo[0]!, t.at.y + 0.08, t.lo[2]!, t.hi[0]!, t.hi[1]! + 0.1, t.hi[2]!], false, t)) return false;
+    t.mown = NaN; return true;
+  }
   /** mow an arc in front of (x, z) facing yaw, out to `reach` m (the scythe 1.6, the sickle about 1) */
   mow(x: number, z: number, yaw: number, reach = 1.6) { return this.mowArc([x, z, yaw], true, reach); }
   private mowArc([x, z, yaw]: [number, number, number], fly: boolean, R1 = 1.6) {
@@ -1364,7 +1370,7 @@ export class World {
     for (const l of part.fit!.lights ?? []) {
       const b = l.box, xs: number[] = [], zs: number[] = [];
       for (const x of [b[0]!, b[3]!]) for (const z of [b[2]!, b[5]!]) { const q = P([x, 0, z]); xs.push(q[0]!); zs.push(q[2]!); }
-      this.lights.push({ p: P(l.p), k: l.k, night: l.night, rgb: l.rgb, glass: l.glass, own: l.own, yaw: at.yaw, box: [Math.min(...xs), at.y + b[1]! * sc, Math.min(...zs), Math.max(...xs), at.y + b[4]! * sc, Math.max(...zs)] });
+      this.lights.push({ p: P(l.p), k: l.k, night: l.night, rgb: l.rgb, glass: l.glass, ...(l.fixed ? { fixed: true } : {}), yaw: at.yaw, box: [Math.min(...xs), at.y + b[1]! * sc, Math.min(...zs), Math.max(...xs), at.y + b[4]! * sc, Math.max(...zs)] });
     }
     for (const s of part.fit!.seats ?? [])
       this.seats.push({ p: P(s.p), hx: s.hx * sc, hz: s.hz * sc, h: s.h * sc, kind: s.kind, yaw: at.yaw, face: s.face === undefined ? undefined : s.face + at.yaw });
