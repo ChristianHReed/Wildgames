@@ -49,8 +49,8 @@ LADY = {**HERO, **dict(  # the same, finer: a small chin, a lighter nose, wider 
 WARM = {"CF CB CL": .20, "EB EO CB CF": .16, "CL J2 J1": .14, "CB EF CL": .14, "CL EF J2": .16, "nb nt NW": .30, "nt nm NS NW": .18, "nm na EI NS": .12}
 
 
-FACES_V = [g for f in FACES for g in {"nb nt NW": ["nb nt NT NW"], "nt nm NS NW": ["nt nm NM NT", "NT NM NS NW"], "nm na EI NS": ["nm na NA NM", "NM NA EI NS"], "na gl BI": ["na gl BI NA"], "na BI EI": ["NA BI EI"]}.get(f, [f])]  # (the nose with a flat ridge)
-SHADE.update({"nb nt NT NW": .66, "NA BI EI": .80, "NT NM NS NW": .93, "NM NA EI NS": .93})
+FACES_V = [g for f in FACES for g in {"nb nt NW": ["nt nu NU NT", "NT NU NW", "nb nu NU NW"], "nt nm NS NW": ["nt nm NM NT", "NT NM NS NW"], "nm na EI NS": ["nm na NA NM", "NM NA EI NS"], "na gl BI": ["na gl BI NA"], "na BI EI": ["NA BI EI"]}.get(f, [f])]  # (the nose with a flat ridge)
+SHADE.update({"nb nu NU NW": .62, "NT NU NW": .93, "NA BI EI": .80, "NT NM NS NW": .93, "NM NA EI NS": .93})
 
 
 def visage(v):
@@ -66,10 +66,10 @@ def visage(v):
         if n not in P: x, y, q = P0[n]; P[n] = [x * k, y, z(q)]
     X = dict(C1=ch, C2=ch + .25, J1=jw, J2=lerp(jw, ck, .72), CL=lerp(jw, ck, .30), CB=ck * .93, T1=ck, EF=ck, E2=ck * .95, S1=ck * 1.03, NW=wg, NS=wg * .62 + .12, MC=v["mw"] + .25, CF=max(wg + 1.2, 3.1, v["mw"] + .5), EI=ex - ew - .35, EO=ex + ew + .45, ET=ex, EB=ex, BI=max(1.2, ex - ew - .5), BM=ex + .35, BO=ex + ew + .75)
     for n, x in X.items(): P[n][0] = x
-    for n, (dy, dz) in dict(nt=(-v["out"], 0), nm=(-v["out"] * .5, 0), J1=(-.2, .3), J2=(-.3, .3), C1=(-.1 * g, 0), BI=(-.35 * g, -.1 * g), BM=(-.45 * g, 0), gl=(-.3 * g, 0), EO=(-.75, .1), CL=(-.25 * g, 0), CB=(-.2, .1), EI=(.35, 0)).items(): P[n][1] += dy; P[n][2] += dz
+    for n, (dy, dz) in dict(nt=(-v["out"], 0), nm=(-v["out"] * .5, 0), J1=(-.2, .3), J2=(-.3, .3), C1=(-.1 * g, 0), BI=(-.35 * g, -.1 * g), BM=(-.45 * g, 0), gl=(-.3 * g, 0), EO=(.25, .1), CL=(-.25 * g, 0), CB=(-.2, .1), EI=(.35, 0)).items(): P[n][1] += dy; P[n][2] += dz
     P["BI"][2] = v["brow"] - v.get("tilt", .62); P["BM"][2] = v["brow"] - .10; P["BO"][2] = v["brow"] - .15; P["BO"][1] -= .5
     n0 = v["nose"]; o = v["out"]; w = v["wing"]
-    P.update(nt=[0, -12.5 - o, n0 + 1.15], NT=[w * (.52 + .16 * g), -12.25 - o, n0 + 1.0], NW=[w, -9.75, n0 + .75], nb=[0, -10.7, n0 - .25], nm=[0, -11.5 - o * .6, lerp(n0, v["eye"], .66)], NM=[.62 + w * .10, -11.2 - o * .6, lerp(n0, v["eye"], .66)], NS=[w * .72 + .2, -9.7, lerp(n0, v["eye"], .50)], NA=[.80 + w * .08, -10.15, P["na"][2]], na=[0, -10.45, P["na"][2]])
+    P.update(nt=[0, -12.45 - o, n0 + 1.9], NT=[w * (.46 + .16 * g), -12.15 - o, n0 + 1.75], nu=[0, -12.25 - o, n0 + .75], NU=[w * (.40 + .18 * g), -11.95 - o * .9, n0 + .62], NW=[w, -9.75, n0 + .70], nb=[0, -10.7, n0 - .05], nm=[0, -11.5 - o * .6, lerp(n0, v["eye"], .66)], NM=[.62 + w * .10, -11.2 - o * .6, lerp(n0, v["eye"], .66)], NS=[w * .72 + .2, -9.7, lerp(n0, v["eye"], .50)], NA=[.80 + w * .08, -10.15, P["na"][2]], na=[0, -10.45, P["na"][2]])
     m = v["mouth"]; P.update(mo=[0, -10.5, m], MC=[v["mw"] + .25, -9.3 + .35 * (v["mw"] - 2.3), m], lb=[0, -10.05, m - 1.7], c2=[0, -10.15, m * .40], c1=[0, -9.5, 0], C2=[v["chin"] + .3, -9.35, m * .46], C1=[v["chin"], -8.75, .15])
     return {n: tuple(p) for n, p in P.items()}
 
@@ -89,7 +89,8 @@ class Head:
             ns = f.split(); c = mix(skin, rosy, (WARM if hero else ROSY).get(f, 0) * (1 - .5 * soft) * (.45 if h.v else 1)); soft = max(soft, .55 if hero else 0)
             if nose and "nt" in ns: c = nose
             c = dark(c, lerp(SHADE.get(f, 1), 1, soft))
-            for sx in (1, -1): F.append(([h.g(P[n], sx) for n in ns], m.tint(c, .012 if hero or fawn else .025)))
+            one = m.tint(c, .030) if h.v and any(P[n].x == 0 for n in ns) else None  # (the two halves of the nose, lips and chin are one plane: no seam)
+            for sx in (1, -1): F.append(([h.g(P[n], sx) for n in ns], one or m.tint(c, .030 if h.v else .012 if hero or fawn else .025)))
         F = orient(F)
         for pts, c in F: m.poly(pts, c, raw=True)
         vs, fs = [], []
@@ -103,7 +104,7 @@ class Head:
         m.on("head")
         col = lambda z, r: [V((math.sin(a) * r, .012 - math.cos(a) * r, z)) for a in (2 * math.pi * j / 12 for j in range(12))]
         low = [[p.lerp(q, t) for p, q in zip(fig.ring(s.neck - dz, .0015, 12), col(s.neck - dz, r))] for dz, t in ((.045, 0), (.028, .12), (.012, .55))] if h.v else [col(s.neck - .05, r * 1.15)]  # (it grows out of the chest)
-        m.loft(low + [col(s.neck + .004, r), col(z0 + 6 * h.k, r * .92)], dark(skin, .95), k=.015)
+        m.loft(low + [col(s.neck + .004, r), col(z0 + 6 * h.k, r * .92)], dark(skin, .97), k=.025)
 
     def g(h, p, sx=1):
         """from the face's centimetres to where it is"""
@@ -200,16 +201,16 @@ class Head:
             c = (a + b) / 2 + w * .02 * k; f = max((q - c).dot(n) for q in (a, b, top, bot)) + .03 * k; W, E = v["ew"] * k, v["eh"] * k
             q = lambda x, y, d=0: c + u * x * W + w * y * E + n * (f + d * k)
             m.poly([q(-1.0, -.22), q(-.50, -.74), q(.35, -.80), q(1.0, .16), q(.52, .72), q(-.45, .62)], "#dccfc2" if lash else "#c9b8a8", 0)
-            r = min(.66, v["eh"] * (1.06 if lash else 1.22) / v["ew"]); X = lambda x: x + .04; m.poly([q(X(-r), .62, .04), q(X(-r), -.10, .04), q(X(-r * .5), -.76, .04), q(X(r * .5), -.78, .04), q(X(r), -.10, .04), q(X(r), .70, .04)], iris, 0); m.poly([q(X(-r * .60), .62, .07), q(X(-r * .60), -.02, .07), q(X(0), -.42, .07), q(X(r * .60), -.02, .07), q(X(r * .60), .68, .07)], "#17110f", 0)
+            r = .56 if lash else .52; X = lambda x: x + .04; m.poly([q(X(-r), .62, .04), q(X(-r), -.10, .04), q(X(-r * .5), -.76, .04), q(X(r * .5), -.78, .04), q(X(r), -.10, .04), q(X(r), .70, .04)], iris, 0); m.poly([q(X(-r * .60), .62, .07), q(X(-r * .60), -.02, .07), q(X(0), -.42, .07), q(X(r * .60), -.02, .07), q(X(r * .60), .68, .07)], "#17110f", 0)
             m.poly([q(X(-r * .50), .44, .10), q(X(-r * .50), .26, .10), q(X(-r * .30), .26, .10), q(X(-r * .30), .44, .10)], "#d8d2ca", 0)
             o = .34 if lash else .16; t = .52 if lash else .46; L = [(-1.12, -.26, .4), (-.48, .50, .9), (.52, .62, 1.0), (1.04 + o * .5, .14 + o * .5, .5)]; lid = "#2a1712" if lash else dark(h.skin, .36)  # the upper lid's edge
             for (x0, y0, t0), (x1, y1, t1) in zip(L, L[1:]): m.poly([q(x0, y0, .12), q(x1, y1, .12), q(x1 + (o * .5 if x1 > 1 else 0), y1 + t * t1, .12), q(x0, y0 + t * t0, .12)], lid, 0)
             m.poly([q(-.85, -.52, .02), q(-.45, -.98, .02), q(.40, -1.02, .02), q(.95, -.16, .02), q(.40, -.76, .05), q(-.48, -.72, .05)], dark(h.skin, .74), 0)  # and the lower one's shadow
-            bi, bm, bo = (h.g(P[x], sx) for x in ("BI", "BM", "BO")); R = []; bt = v["bt"]; low = .12 + .30 * v["heavy"] + (.20 if not lash else 0)
-            for p, z0, th, d in ((bi, -low, .90, .62), (bi.lerp(bm, .55), -.06 - low * .35, 1.05, .74), (bm, .06, .92, .72), (bo, .10, .30, .40)):
-                o = V((p.x * .5, p.y, 0)).normalized(); lo = p + V((0, 0, (z0 + .10) * k)); hi = lo + V((0, 0, bt * th * k)); R.append([lo + o * d * k, hi + o * d * .5 * k, hi - o * .9 * k, lo - o * .9 * k])
+            bi, bm, bo = (V(P[x]) for x in ("BI", "BM", "BO")); R = []; bl, bt, tl = v["bl"], v["bt"], v.get("tilt", .3)  # the brow: blunt and low by the nose, highest two thirds out, then a tail
+            for p, z0, th, d in ((bi, -tl, .84, .62), (bi.lerp(bm, .55), -tl * .45, 1.0, .74), (bm.lerp(bo, .10), .10, 1.0, .72), (bo, -.30, .16, .42)):
+                p = h.g((p.x, p.y, bl + z0), sx); o = V((p.x * .5, p.y, 0)).normalized(); hi = p + V((0, 0, bt * th * k)); R.append([p + o * d * k, hi + o * d * .6 * k, hi - o * .9 * k, p - o * .9 * k])
             m.loft(R, brow, k=.03)
-        mo, MC = P["mo"], P["MC"]; z = mo.z; lc = lip or mix(h.skin, "#8c3f33", .30); Y = lambda x: lerp(mo.y, MC.y, min(1, x / MC.x)) - .05; W = v["mw"]; fat = 1.0 if lash else .72
+        mo, MC = P["mo"], P["MC"]; z = mo.z; lc = lip or mix(h.skin, "#8c3f33", .30); Y = lambda x: lerp(mo.y, MC.y, min(1, x / MC.x)) - .05; W = v["mw"]; fat = 1.3 if lash and v["jaw"] < 5 else .9 if lash else .72
         for sx in (1, -1):
             g = lambda x, zz, d=0: h.g((x, Y(x) - d * .5 + max(0, -zz) * .27 * max(0, 1 - x / MC.x) + max(0, zz) * .14, z + zz), sx)
             m.poly([g(0, .06, .05), g(W, -.10), g(W * .36, .46 * fat, .03), g(0, .32 * fat, .04)], dark(lc, .88), 0); m.poly([g(0, .02, .05), g(W * .96, -.12), g(W * .46, -.72 * fat, .04), g(0, -.78 * fat, .06)], lc, 0); m.poly([g(0, .09, .09), g(W, -.06, .03), g(W, -.17, .03), g(0, -.05, .09)], "#6b382b", 0)
@@ -267,8 +268,8 @@ class Head:
             F = []; n = len(L)
             for i in range(n):
                 j = (i + 1) % n
-                F.append(([O[i], O[j], I[j], I[i]], c)); F.append(([O[i], O[j], inner[j], inner[i]], light(c, .06)))
-            F.append((inner, mix(dark(c, .74 if not h.v else .86), "#a03a2a", .10))); F.append((I, dark(c, .8)))
+                F.append(([O[i], O[j], I[j], I[i]], c)); F.append(([O[i], O[j], inner[j], inner[i]], light(c, .04)))
+            F.append((inner, mix(dark(c, .74 if not h.v else .90), "#a03a2a", .10))); F.append((I, dark(c, .8)))
             m.solid(F, .03)
             if h.v:  # and the hole's own shade, low and to the front
                 y0, z0 = (1.7, 9.0 - h.v.get("eardrop", 0)) if kind == "round" else (3.0, 9.6); m.poly([g(out(y0 + y) + .16, y0 + y, z0 + z) for y, z in ((-.8, -.7), (-.9, .5), (.2, 2.0), (1.3, 1.9), (.9, .4), (.2, -1.2))], dark(c, .72), .01)
@@ -342,7 +343,7 @@ class Head:
 
     def close_beard(h, c, off=1.05):
         """a short full beard lying on the jaw from ear to ear, open round the lower lip"""
-        m = h.m.on("head"); n = 21; T = [(0, -43), (10, -43), (17, -36), (24, -31), (34, -33), (48, -32), (62, -20), (76, 2)]; B = [(0, -62), (30, -64), (55, -62), (76, -30)]
+        m = h.m.on("head"); n = 21; T = [(0, -43), (10, -43), (17, -40), (24, -36), (34, -32), (48, -23), (62, -10), (76, 8)]; B = [(0, -62), (30, -64), (55, -62), (76, -30)]
         def at(L, t):
             for (a, p), (b, q) in zip(L, L[1:]):
                 if t <= b: return lerp(p, q, (t - a) / (b - a))

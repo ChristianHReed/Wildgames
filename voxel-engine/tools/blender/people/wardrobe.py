@@ -143,8 +143,8 @@ def neckline(f, t, c, depth=.095, wide=.76, band=.016, lace=False, skin=True, ba
     if back:
         r = f.body.at(hi)[0] + q; d0 = math.degrees(math.asin(min(.999, w / r) ** (1 / f.body.e))) - 2; o = hugged(f, q + .003); m.sheet([[f.body.p(d, z, o) for z in (hi + .002, hi - b * .62)] for d in [d0 + (360 - 2 * d0) * j / 14 for j in range(15)]], .006, lambda i, j: c if i % 2 else dark(c, .90), away=lambda p: V((p.x, p.y, .6)), k=.06)
     if lace:
-        for u in (.30, .62):
-            for sg in (1, -1): m.rod(lay(f, -sg * (w * u + b * .5), lerp(lo, hi, u), q + .011), lay(f, sg * (w * u + b * .7), lerp(lo, hi, u + .22), q + .011), .0034, .0034, "#5a3a26", 4)
+        for u in (.16, .38):
+            for sg in (1, -1): m.rod(lay(f, -sg * (w * u + b * .5), lerp(lo, hi, u), q + .011), lay(f, sg * (w * (u + .16) + b * .4), lerp(lo, hi, u + .18), q + .011), .0034, .0034, "#5a3a26", 4)
 
 
 # ───────── from the turnaround pictures ─────────
@@ -464,7 +464,7 @@ def hornhelm(f, c):
     if f.head: _helm(f, f.head, c, horns="#d8cba8")
 
 
-@piece("Leather cap", "head", 70, "#702c2a", ("hairtop",))
+@piece("Leather cap", "head", 70, "#74342d", ("hairtop",))
 def cap(f, c):
     """a close cap with a turned band and a brass lozenge at the brow"""
     h = f.head

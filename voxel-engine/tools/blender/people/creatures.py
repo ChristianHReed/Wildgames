@@ -1,4 +1,4 @@
-"""The two that are not people: the barrow brute (bone and horn) and the burrow folk (big ears, long tail)."""
+"""The one that is not a person: the barrow brute (bone and horn)."""
 import math
 import figures as F_
 from kit import *
@@ -92,70 +92,4 @@ def skull(m, o, k, c, horns=False, small=False, mane=None):
         for x, y, z in ((0, 1, 12), (4, 5, 10.5), (-4, 5, 10.5)): m.tube([g(x, y, z), g(x * 1.4, y + 2, z + 5)], [1.6 * k, 0], light(c, .1), n=4)
 
 
-def burrow_head(f, FUR_="#c06a44", light_="#d08a62", GR="#57504e", PINK="#d9785c", size=1.0, hair=True):
-    """the burrow folk's head on its neck joint: a long muzzle, wide dark eyes, ears like sails, a mane of quills"""
-    m = f.m
-    # the head: a long muzzle, big dark eyes, ears like sails
-    o = V((0, -.045, f.s.neck + .11)); g = lambda x, y, z, sx=1: o + V((x * sx, y, z)) * .0105 * size; m.on("head")
-    H = dict(n=(0, -22.5, -2.2), nt=(0, -21, -.4), br=(0, -11, 5.2), fo=(0, -4, 9.2), cr=(0, 4, 9.6), bk=(0, 10, 4), nk=(0, 9, -5), ch=(0, -19, -4.6), th=(0, -6, -7), N=(1.7, -21, -2.0), Nb=(1.4, -20.2, -4.0), M=(4.4, -12.5, 1.6), Mb=(3.8, -11.5, -5.0), Bw=(4.6, -7.4, 6.2), Ei=(4.6, -10.0, 3.2), Eo=(8.0, -2.8, 2.8), Eb=(6.8, -6.2, -.4), T=(6.4, 1, 8.2), Sd=(8.6, 1.5, 1.5), Ck=(7.4, -3.6, -4.2), Jb=(5.6, 3, -7), Bs=(6.2, 7.5, 2.5))
-    top_, bot_ = "nt br M N|br Bw Ei M|br fo Bw|fo T Bw|fo cr T|Bw T Eo|T Sd Eo|T Bs Sd|cr bk Bs T", "M Ei Eb|n N nt|N M Mb Nb|n Nb N|n ch Nb|Nb Mb ch|ch Mb th|M Eb Ck Mb|Eb Eo Sd Ck|Mb Ck Jb th|Ck Sd Jb|Sd Bs Jb|bk nk Jb Bs|th Jb nk"
-    for st, c in ((top_, FUR_), (bot_, light_)):
-        for fc in st.split("|"):
-            for sx in (1, -1): p = [g(*H[n], sx) for n in fc.split()]; m.poly(p if sx > 0 else p[::-1], c, .08)
-    for sx in (1, -1):
-        e = [H[n] for n in ("Ei", "Bw", "Eo", "Eb")]; mid = V((6.9, -7.2, 2.7)); m.poly([g(*(V(p).lerp(mid, .06)), sx) for p in e][::sx], "#7d3f2a"); 
-        E = [V((4.6, -10.3, 1.7)), V((5.7, -8.5, 3.6)), V((7.5, -5.5, 4.6)), V((8.5, -3.4, 4.0)), V((7.8, -5.2, 1.9)), V((6.3, -8.2, 1.0))]; c0 = g(8.0, -7.9, 2.9, sx)
-        for i in range(6): m.poly([g(*E[i], sx), g(*E[(i + 1) % 6], sx), c0], "#1f1716", .2)
-        m.poly([c0 + (g(*E[1], sx) - c0) * .55 + V((sx * .001, -.001, 0)), c0 + (g(*E[2], sx) - c0) * .40 + V((sx * .001, -.001, 0)), c0 + (g(*E[2], sx) - c0) * .1 + V((sx * .001, -.001, 0))], "#f2e6d8")
-        m.poly([g(0, -23.4, -.6), g(1.6, -22.2, -1.2, sx), g(0, -23.0, -2.6)][::sx], "#4a2620")
-        # an ear: outside, then the hollow
-        B_ = [(5.6, 3.6, 7.6), (9.0, 1.0, 13.5), (18.0, 3.0, 25.5), (29.5, 7.5, 39.0), (32.0, 6.0, 23.0), (26.5, 5.0, 8.0), (16.0, 4.5, 1.0), (8.0, 4.4, 2.4)]
-        cen = [(10.8, 7.6, 7.0), (18.0, 12.0, 12.6), (24.5, 12.0, 22.5)]; bkc = [(11.0, 10.0, 7.0), (18.4, 15.5, 13.0), (25, 14.6, 23)]
-        for C_, col in ((cen, PINK), (bkc, FUR_)):
-            quad = [(0, 1, C_[0]), (1, 2, C_[1]), (2, 3, C_[2]), (3, 4, C_[2]), (4, 5, C_[1]), (5, 6, C_[1]), (6, 7, C_[0]), (7, 0, C_[0])]; ext = [(C_[0], B_[1], C_[1]), (C_[1], B_[2], C_[2]), (C_[2], B_[4], C_[1]), (C_[1], B_[6], C_[0])]
-            for i, j, z in quad: m.poly([g(*B_[i], sx), g(*B_[j], sx), g(*z, sx)], col if i % 2 else dark(col, .86), .09)
-            for t in ext: m.poly([g(*p, sx) for p in t], mix(col, "#7d2f28", .28) if C_ is cen else dark(col, .92), .08)
-        for i in range(3): m.lock([g(7.2, 1.5 + i * 1.5, 7.5, sx), g(10.5 + i, 1 + i * 2, 8 + i * 2, sx), g(14 + i * 1.6, 1.4 + i * 2.2, 11 + i * 4, sx)], V((0, -1, .3)), [.035, .032, .003], [.008, .012, .002], GR)
-    if not hair: return
-    for i in range(26):
-        r = i // 7; j = i % 7; x = (j - 3) * 2.5 * (1 - .06 * r); y = -1 + r * 4.6 + abs(j - 3) * .5; z = 10.2 - r * 3.4 - abs(j - 3) * .55 - max(0, r - 1) * 1.2
-        m.lock([g(x * .8, y - 2, z), g(x * 1.1, y + 2.2, z + 1.4), g(x * 1.45, y + 6.5, z - 1.6 - r)], V((x * .06, .5, 1)), [.034, .040, .003], [.008, .016, .002], m.tint(GR, .12))
-
-
-def hare_leg(f, k, sx, SK):
-    """a shin that bends back like a hare's, and a long clawed foot"""
-    a, m = f.s, f.m
-    p = a.pivots()["shin" + k]; q = lambda y, z, p=p, sx=sx: V((p.x + sx * .015, y, z))
-    m.on("shin" + k).tube([q(-.045, .37), q(-.035, .32), q(.06, .20)], [.050, .046, .034], SK, n=7); m.tube([q(.06, .21), q(.045, .13), q(.0, .05)], [.036, .032, .036], SK, n=7)
-    m.loft([[V((p.x + sx * .015 + x * w, y, z * h)) for x, z in ((-1, 0), (1, 0), (.75, .8), (0, 1), (-.75, .8))] for y, w, h in ((.05, .034, .055), (0, .046, .075), (-.07, .052, .052))], SK)
-    for x, l in ((-.036, .085), (0, .11), (.036, .085)): m.tube([(p.x + sx * .015 + x, -.05, .030), (p.x + sx * .015 + x * 1.5, -.05 - l * .6, .034), (p.x + sx * .015 + x * 1.7, -.05 - l, .006)], [.026, .024, .004], light(SK, .05), n=5)
-
-
-def hare_wraps(f, k, sx, cols):
-    a, m = f.s, f.m; p = a.pivots()["shin" + k]; q = lambda y, z: V((p.x + sx * .015, y, z)); m.on("shin" + k)
-    for i, (y, z, r) in enumerate(((-.018, .30, .050), (.012, .262, .046), (.040, .226, .042), (.055, .175, .042), (.044, .135, .041), (.024, .095, .044))): d = V((0, .8, -1)).normalized() if i < 3 else V((0, -.35, -1)).normalized(); c0 = q(y, z); m.tube([c0 - d * .020, c0 + d * .020], [r, r * .94], cols[i % len(cols)], n=7)
-
-
-def burrow():
-    """the burrow folk: a big-eared, long-tailed forager, waist high to a warrior"""
-    FUR_, FD, SK, PINK, GR = "#c06a44", "#9c5033", "#b85f40", "#d9785c", "#57504e"
-    sk = Skel(waist=.60, neck=.965, sh=.128, shz=.90, ua=.19, fa=.215, hip=.085, hipz=.54, th=.20, ankle=.08)
-    T = [(.42, .15, .12, .12, .01), (.50, .170, .14, .14, .01), (.60, .138, .115, .115, .005), (.70, .132, .110, .105, 0), (.82, .140, .110, .105, 0), (.90, .125, .09, .10, .005), (.95, .08, .065, .075, .0), (.98, .055, .05, .055, -.01)]
-    T = [(z, x * .88, a_ * .92, b_ * .92, y) for z, x, a_, b_, y in T]; f = Figure("burrow", "slim", skel=sk, torso=T, neck=.052, arm=.84, seed=59); m = f.m; m.grain = .07; a = sk
-    f.torso(FUR_, .0); f.pelvis("#5a4632"); f.arms(SK, SK, off=.004); f.hands("#4a3a34", fist="", glove="#4a3a34", scale=1.12, tips=SK); f.bracer("#d9c79c", top=-.01, bot=.11, off=.018, point=.045); 
-    for k in "RL": f.band("farm" + k, .10, .05, "#5a4632", .050, .054, n=7)
-    # baggy breeches, then legs that bend back like a hare's
-    for k, sx in (("R", -1), ("L", 1)):
-        p = a.pivots()["thigh" + k]; m.on("thigh" + k).loft([[p + V((sx * .012 + math.sin(2 * math.pi * j / 9) * r, y - math.cos(2 * math.pi * j / 9) * r * 1.05, -d)) for j in range(9)] for d, r, y in ((-.05, .078, 0), (.04, .100, -.01), (.13, .106, -.03), (.19, .078, -.045), (.21, .05, -.045))], lambda i, j: "#5a4932" if fleck(i, j) else "#6b573c")
-        hare_leg(f, k, sx, SK); hare_wraps(f, k, sx, ("#cdb98e", "#7a6a55", "#a3412f"))
-    f.skirt("#7a5a3a", hem=.41, flare=.03, n=12, jag=.05, off=.012, gap=28, rows=3, col=lambda i, j: "#6b4d30" if fleck(i, j) else "#7a5a3a"); f.panel("#97302a", w=.10, hem=.34, off=.030, point=.04, rows=3, flare=.02); f.panel("#97302a", w=.12, hem=.42, deg=180, off=.034, point=.06, rows=3)
-    f.torso("#8a5230", .014, z1=.90, col=lambda i, j: "#75421f" if fleck(i, j) else "#8a5230"); f.strap("#a5673c", (56, .88), (-48, .66), w=.034, off=.022, buckle=(.5, .018, "#b9b6a6")); f.belt("#5a3420", h=.045, z=.60, off=.028, bs=.032, bcol="#b4b2a4")
-    for d in (40, 68, -40, -68): f.pouch("#8a5230" if d > 0 else "#75421f", d, z=.57, w=.062, h=.075, d=.034, stud=None)
-    f.cape("#525b36", low=.075, jag=.02, n=12, c2="#434a2c", off=-.004, behind=.02, narrow=(.90, .90)); f.cowl("#5a6440", r=.042, drop=.004); f.hood_down("#525b36", 1.08)
-    # the tail: an S in rings
-    P = [(0, .13, .50), (0, .22, .42), (0, .32, .30), (0, .43, .18), (.02, .55, .11), (.06, .67, .09), (.10, .76, .13), (.12, .79, .19)]; m.on("hips").tube(P, [.055, .052, .046, .040, .034, .027, .018, .003], lambda i, j: SK if (i + j) % 2 else FD, n=7)
-    burrow_head(f)
-    f.pose = {"chest": (9, 0, -8), "head": (-6, 0, 24), "uarmR": (2, 24, 0), "farmR": (-58, 0, -14), "uarmL": (-6, -20, 0), "farmL": (-34, 0, 14), "thighR": (0, 5, -10), "shinR": (0, -5, 0), "thighL": (0, -5, 10), "shinL": (0, 5, 0)}; return f
-
-
-F_.FIG["brute"] = brute; F_.FIG["burrow"] = burrow
+F_.FIG["brute"] = brute

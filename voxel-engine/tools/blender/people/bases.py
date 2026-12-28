@@ -12,7 +12,6 @@ from kit import *
 from figure import *
 from head import Head
 import hair as hr
-import creatures as cr
 import figures as F_
 from shapes import SHAPES
 
@@ -28,23 +27,13 @@ def Z(f, z):
     return A[-1][1] + (z - A[-1][0])
 
 
-DWARF = {"m": dict(waist=.56, neck=.95, sh=.265, shz=.87, ua=.21, fa=.225, hip=.125, hipz=.46, th=.18, ankle=.08),
-         "f": dict(waist=.57, neck=.94, sh=.215, shz=.86, ua=.20, fa=.215, hip=.115, hipz=.46, th=.18, ankle=.08)}
-BURROW = dict(waist=.60, neck=.965, sh=.128, shz=.90, ua=.19, fa=.215, hip=.085, hipz=.54, th=.20, ankle=.08)
-TORSOS = {
-    ("dwarf", "m"): [(.38, .21, .17, .17, 0), (.46, .235, .195, .185, 0), (.56, .245, .215, .185, 0), (.65, .255, .215, .185, 0), (.76, .270, .195, .185, 0), (.86, .260, .165, .175, .008), (.92, .19, .125, .14, .014), (.95, .12, .095, .10, .014)],
-    ("dwarf", "f"): [(.38, .20, .15, .17, 0), (.46, .222, .16, .185, 0), (.56, .190, .15, .15, 0), (.64, .185, .155, .145, 0), (.73, .205, .200, .150, 0), (.79, .210, .190, .150, 0), (.86, .200, .135, .145, .008), (.91, .15, .105, .12, .014), (.94, .09, .075, .085, .014)],
-    ("burrow", "m"): [(z, x * .88, a * .92, b * .92, y) for z, x, a, b, y in [(.42, .15, .12, .12, .01), (.50, .170, .14, .14, .01), (.60, .138, .115, .115, .005), (.70, .132, .110, .105, 0), (.82, .140, .110, .105, 0), (.90, .125, .09, .10, .005), (.95, .08, .065, .075, .0), (.98, .055, .05, .055, -.01)]],
-    ("burrow", "f"): [(z, x * .88, a * .92, b * .92, y) for z, x, a, b, y in [(.42, .155, .12, .13, .01), (.50, .176, .138, .15, .01), (.60, .124, .104, .105, .005), (.70, .118, .106, .098, 0), (.80, .128, .118, .098, 0), (.90, .112, .084, .092, .005), (.95, .072, .06, .07, .0), (.98, .050, .046, .05, -.01)]],
-}
 RACES = {
-    "human": dict(m=dict(body="man", head=.251, skin="#d39a6a", dye="#4a3022", hair="tousled", beard="trim", face={"gaunt": .4}), f=dict(body="woman", head=.235, skin="#dba274", dye="#634026", hair="bob"), ear="round", iris="#33211a"),
-    "elf": dict(m=dict(body="slim", head=.244, skin="#e2b893", dye="#bfc1c6", hair="elflong", iris="#5b7a8e", face={"gaunt": .9}), f=dict(body="woman", head=.232, skin="#dcaa7c", dye="#cfa45a", iris="#3f6d62", hair="elfqueen"), ear="reach", iris="#4a7c98"),
+    "human": dict(m=dict(body="man", head=.251, skin="#cf9b6a", dye="#49311f", hair="tousled", beard="trim", face={"gaunt": .4}), f=dict(body="woman", head=.235, skin="#d3a072", dye="#5b402b", hair="bob"), ear="round", iris="#33211a"),
+    "elf": dict(m=dict(body="slim", head=.244, skin="#e2b893", dye="#bfc1c6", hair="elflong", iris="#5b7a8e", face={"gaunt": .9}), f=dict(body="woman", head=.232, skin="#dcaa7c", dye="#cbad74", iris="#3f6d62", hair="elfqueen"), ear="reach", iris="#4a7c98"),
     "darkelf": dict(m=dict(body="slim", head=.242, skin="#5c6484", dye="#b4bcc0", hair="elflong", face={"gaunt": 1.2}), f=dict(body="woman", head=.232, skin="#6a6f92", dye="#c9ccd2", hair="elfqueen"), ear="reach", iris="#aab8cc", dusk=True),
-    "dwarf": dict(m=dict(body="big", head=.435, skin="#d99a70", dye="#7e7f82", hair="greybob", beard="braided"), f=dict(body="big", head=.335, skin="#c98c58", dye="#5c3a24", hair="fourbraids"), ear="round", iris="#2c1c14"),
-    "burrow": dict(m=dict(body="slim", skin="#c06a44", dye="#57504e", hair="quills"), f=dict(body="slim", skin="#c98a5a", dye="#6b4a3a", hair="quills"), iris="#1f1716"),
+    "dwarf": dict(m=dict(body="big", head=.435, skin="#d99a70", dye="#7f7d7a", hair="greybob", beard="braided"), f=dict(body="big", head=.335, skin="#cb915c", dye="#61432a", hair="fourbraids"), ear="round", iris="#2c1c14"),
 }
-RACE_NAMES = {"human": "Human", "elf": "Elf", "darkelf": "Dark elf", "dwarf": "Dwarf", "burrow": "Burrow folk"}
+RACE_NAMES = {"human": "Human", "elf": "Elf", "darkelf": "Dark elf", "dwarf": "Dwarf"}
 
 
 def shaped(rows, s, build, weight):
@@ -59,14 +48,11 @@ def shaped(rows, s, build, weight):
 
 def body(race, sex, build=0.0, weight=0.0, seed=3):
     k, q = 1 + .15 * build + .12 * weight, 1 + .10 * build + .16 * weight; S = SHAPES.get((race, sex)); kind = RACES[race][sex]["body"]
-    if S:
-        H = S["H"]; h = lambda n: S[n] * H; hk = {"dwarf": 1.16 if sex == "m" else 1.10}.get(race, 1.10 if sex == "m" else 1.02); reach = .087 * hk * (.88 if race != "dwarf" else 1) * (1 if sex == "m" and race != "elf" and race != "darkelf" else .84)
-        s = Skel(waist=h("waist"), neck=h("chin") - .012, sh=h("sh"), shz=h("shz"), ua=(S["elbow"] - S["sh"]) * H, fa=(S["tip"] - S["elbow"]) * H - reach, hip=h("hip"), hipz=h("hipz"), th=(S["hipz"] - S["knee"]) * H, ankle=.045 * H)
-        rows = [(z * H, x * H, a * H, b * H, 0) for z, x, a, b in S["torso"]]
-        f = Figure(f"{race}-{sex}", kind, skel=s, seed=seed, torso=shaped(rows, s, build, weight), neck=S["neck"] * H, thin=1.0 if race == "dwarf" else .72, sh=s.sh * (1 + .065 * build + .03 * weight))
-        f.arm, f.leg = S["arm"][1] * H / .066 * k, S["leg"][1][1] * H / .098 * q; f.shape = S; f.footk = 1.0; f.handk = hk
-    else:
-        skel = Skel(**BURROW); f = Figure(f"{race}-{sex}", kind, skel=skel, seed=seed, torso=shaped(TORSOS[(race, sex)], skel, build, weight), neck={"m": .052, "f": .046}[sex], arm=k * {"m": .84, "f": .76}[sex], leg=q, sh=skel.sh * (1 + .065 * build + .03 * weight)); f.shape = None; f.footk = 1.0; f.handk = 1.12
+    H = S["H"]; h = lambda n: S[n] * H; hk = {"dwarf": 1.16 if sex == "m" else 1.10}.get(race, 1.10 if sex == "m" else 1.02); reach = .087 * hk * (.88 if race != "dwarf" else 1) * (1 if sex == "m" and race != "elf" and race != "darkelf" else .84)
+    s = Skel(waist=h("waist"), neck=h("chin") - .012, sh=h("sh"), shz=h("shz"), ua=(S["elbow"] - S["sh"]) * H, fa=(S["tip"] - S["elbow"]) * H - reach, hip=h("hip"), hipz=h("hipz"), th=(S["hipz"] - S["knee"]) * H, ankle=.045 * H)
+    rows = [(z * H, x * H, a * H, b * H, 0) for z, x, a, b in S["torso"]]
+    f = Figure(f"{race}-{sex}", kind, skel=s, seed=seed, torso=shaped(rows, s, build, weight), neck=S["neck"] * H, thin=1.0 if race == "dwarf" else .72, sh=s.sh * (1 + .065 * build + .03 * weight))
+    f.arm, f.leg = S["arm"][1] * H / .066 * k, S["leg"][1][1] * H / .098 * q; f.shape = S; f.footk = 1.0; f.handk = hk
     f.arm0, f.leg0 = f.arm / k, f.leg / q; f.m.fixed = True; f.race, f.sex = race, sex
     f.form = muscle(f); f.on = dict(chest=0.0, waist=0.0, arm=0.0, fore=0.0, thigh=0.0, shin=0.0); f.hides = set(); f.worn = []; f.flat = False
     return f
@@ -75,7 +61,6 @@ def body(race, sex, build=0.0, weight=0.0, seed=3):
 def muscle(f):
     """what stands out from the plain rings of the chest and back: (degrees round, height) to metres"""
     s = f.s; H = f.shape["H"] / 1.76 if f.shape else .75; k = {"man": 1.0, "slim": .72, "big": 1.25}.get(f.kind, .5) if f.sex == "m" else .42
-    if f.race == "burrow": k = .3
     b = lambda x, c, w: max(0, 1 - abs(x - c) / w)
     def w(d, z):
         u = (z - s.waist) / (s.shz - s.waist); a = abs((d + 180) % 360 - 180); o = 0
@@ -98,13 +83,8 @@ def bare(f, skin, hid):
         zs = [s.waist - .05] + [lerp(s.waist, s.shz, u) for u in (.02, .20, .38, .56, .62, .80, .97)] + [lerp(s.shz, s.neck, .55), max(s.neck - .038, lerp(s.shz, s.neck, .60))]
         turn = [.5 * (i % 2) for i in range(len(zs))]; m.on("chest").loft([[f.body.p(360 * (j + t) / n, z, w(360 * (j + t) / n, z) / f.body.hug) for j in range(n)] for z, t in zip(zs, turn)], skin, turn=turn)
     if "arm" not in hid: bare_arms(f, skin)
-    if "leg" not in hid:
-        if f.race == "burrow":
-            for k, sx in (("R", -1), ("L", 1)): hare_thigh(f, k, sx, skin, 0); cr.hare_leg(f, k, sx, skin)
-        else: bare_legs(f, skin)
-    elif f.race == "burrow":
-        for k, sx in (("R", -1), ("L", 1)): cr.hare_leg(f, k, sx, skin)
-    if "foot" not in hid and f.race != "burrow": feet(f, skin)
+    if "leg" not in hid: bare_legs(f, skin)
+    if "foot" not in hid: feet(f, skin)
     if "hand" not in hid: f.hands(skin, fist="", scale=f.handk, tips=None, flat=f.flat)
     m.grain, m.facet = g0
 
@@ -221,11 +201,6 @@ def bare_legs(f, c):
     for k in "RL": leg(f, k, c)
 
 
-def hare_thigh(f, k, sx, c, off, puff=0.0):
-    p = f.s.pivots()["thigh" + k]; q = f.leg / .86
-    f.m.on("thigh" + k).loft([[p + V((sx * .008 + math.sin(2 * math.pi * j / 9) * (r * q + o), y - math.cos(2 * math.pi * j / 9) * (r * q + o) * 1.08, -d)) for j in range(9)] for d, r, y, o in ((-.05, .066, 0, off), (.04, .074, -.008, off + puff), (.12, .066, -.026, off + puff), (.18, .050, -.044, off + puff * .4), (.21, .040, -.045, off * .5))], c)
-
-
 def feet(f, c):
     """bare feet: an arch, a heel and five toes"""
     s, m = f.s, f.m; T, E, W = (v * f.shape["H"] for v in f.shape["foot"]); T *= .93; E *= .84; W *= .84; P = profile(f, "shinL")[-1]
@@ -255,7 +230,6 @@ def underwear(f, hid, c=LINEN):
         if "top" not in hid:  # (the ends of the cord go under a tunic)
           for sx in (-1, 1): p = f.body.p(4 * sx, Z(f, .974), o + .008); m.on("hips").tube([p, p + V((sx * .012, -.006, -.035)), p + V((sx * .016, .000, -.075))], [.004, .004, .005], CORD, n=4)
         for k, sx in (("R", -1), ("L", 1)):
-            if f.race == "burrow": hare_thigh(f, k, sx, c, .006, .004); continue
             grow(f, "thigh" + k, c, off=.010 * (1.5 if f.thin == 1 else 1), d1=L * s.th)
     if f.sex == "f" and not hid & {"torso", "top"}:
         z0, z1 = Z(f, 1.150), Z(f, 1.330); zs = [z0, Z(f, 1.21), Z(f, 1.27), z1]; m.on("chest")
@@ -298,15 +272,15 @@ PLANED = {"bob", "elflong", "elfqueen", "tousled", "greybob", "fourbraids"}  # (
 
 def _braided_beard(h, c):
     """a broad pointed beard in big planes, a heavy moustache sweeping down over it and a ringed braid at each side"""
-    m = h.m.on("head"); hr.helm(h, [(-3, 10.4, -10.6, 6), (1, 10.6, -10.8, 6), (6, 9.8, -10.6, 6), (10, 9.2, -10.0, 6), (16, 8.9, -9.8, 6)], dark(c, .93), [(44, -3.6), (62, -2.4), (84, 1.0), (92, 3.4)], [(44, 3.2), (58, 7.0), (68, 13.0), (80, 15.6), (92, 15.0)], a=(44, 88), n=4, rows=4, t=1.8, rough=.35, k=.10)
-    hr.helm(h, [(-3, 10.4, -10.6, 6), (1, 10.6, -10.8, 6), (6, 9.8, -10.6, 6), (10, 9.2, -10.0, 6), (16, 8.9, -9.8, 6)], dark(c, .93), [(-92, 3.4), (-84, 1.0), (-62, -2.4), (-44, -3.6)], [(-92, 15.0), (-80, 15.6), (-68, 13.0), (-58, 7.0), (-44, 3.2)], a=(-88, -44), n=4, rows=4, t=1.8, rough=.35, k=.10)
+    m = h.m.on("head"); hr.helm(h, [(-4, 12.4, -10.6, 6), (1, 12.6, -10.8, 6), (6, 11.6, -10.6, 6), (10, 10.5, -10.0, 6), (16, 9.2, -9.8, 6)], dark(c, .93), [(44, -3.6), (62, -2.4), (84, 1.0), (92, 3.4)], [(44, 3.2), (58, 7.0), (68, 13.0), (80, 15.6), (92, 15.0)], a=(44, 88), n=4, rows=4, t=1.8, rough=.35, k=.10)
+    hr.helm(h, [(-4, 12.4, -10.6, 6), (1, 12.6, -10.8, 6), (6, 11.6, -10.6, 6), (10, 10.5, -10.0, 6), (16, 9.2, -9.8, 6)], dark(c, .93), [(-92, 3.4), (-84, 1.0), (-62, -2.4), (-44, -3.6)], [(-92, 15.0), (-80, 15.6), (-68, 13.0), (-58, 7.0), (-44, 3.2)], a=(-88, -44), n=4, rows=4, t=1.8, rough=.35, k=.10)
     R = [(3.6, 4.6, -10.6), (.4, 6.6, -12.0), (-4.0, 7.0, -13.0), (-8.6, 5.6, -13.4), (-12.4, 2.8, -13.2), (-15.2, .2, -12.8)]; n = 6  # the beard: (height, half width, how far forward)
     G = [[h.g((w * u * (1 if (i + j) % 2 else .94), y + 4.2 * abs(u) ** 1.8 * min(1, w / 5) - (.5 if (i + j) % 2 else 0), z + 1.6 * abs(u) ** 2 * (i > 0))) for j, u in enumerate(2 * q / n - 1 for q in range(n + 1))] for i, (z, w, y) in enumerate(R)]
     m.sheet(G, 2.6 * h.k, lambda i, j: m.tint(dark(c, 1.10 - .05 * i), .10), away=lambda p: V((0, -1, 0)), k=.03)
     nb = h.P["nb"].z
     for sx in (1, -1):
-        P = [(sx * -.2, -10.9, nb - 1.3), (sx * 3.2, -10.9, nb - 1.2), (sx * 7.0, -9.4, nb - 4.0), (sx * 10.2, -8.0, nb - 8.2)]
-        hr.rope(h, P, [V((sx * .1, -1, .35)), V((sx * .25, -1, .3)), V((sx * .5, -1, .2)), V((sx * .7, -1, 0))], [.9, 1.9, 2.3, .4], [1.0, 1.9, 1.8, .3], light(c, .10), n=8, k=.05)
+        P = [(sx * -.2, -10.9, nb - 1.3), (sx * 3.2, -10.9, nb - 1.2), (sx * 7.4, -9.8, nb - 4.0), (sx * 11.2, -8.4, nb - 8.8)]
+        hr.rope(h, P, [V((sx * .1, -1, .35)), V((sx * .25, -1, .3)), V((sx * .5, -1, .2)), V((sx * .7, -1, 0))], [1.0, 2.2, 2.7, .5], [1.1, 2.0, 2.0, .4], light(c, .08), n=8, k=.05)
         hr.plait(h, [(sx * 9.4, -7.2, -.6), (sx * 9.2, -10.6, -6), (sx * 8.6, -12.2, -11.4)], 5.2, 9, c, band="#a8743a", tail=4.2, deep=1.0)
 
 
@@ -315,7 +289,7 @@ def _trim(h, c):
     m = h.m.on("head"); h.close_beard(c, off=.9); P = h.P; mo = P["mo"]; nb = P["nb"].z
     for sx in (1, -1):
         L = [(0, mo.y - .35, nb - .55), (1.9, -10.35, nb - .75), (3.0, -9.75, mo.z - .2), (3.5, -9.35, mo.z - 2.6)]
-        m.lock([h.g(p, sx) for p in L], [V((0, -1, .2)), V((sx * .2, -1, .2)), V((sx * .5, -1, 0)), V((sx * .5, -1, 0))], [q * h.k for q in (1.35, 1.7, 1.45, 1.2)], [q * h.k for q in (.55, .75, .6, .25)], m.tint(c, .03), k=.04)
+        m.lock([h.g(p, sx) for p in L], [V((0, -1, .2)), V((sx * .2, -1, .2)), V((sx * .5, -1, 0)), V((sx * .5, -1, 0))], [q * h.k for q in (1.6, 2.1, 1.8, 1.5)], [q * h.k for q in (.6, .85, .7, .3)], m.tint(c, .03), k=.04)
     m.lock([h.g((0, P["lb"].y - .1, mo.z - 1.7)), h.g((0, P["c2"].y - .05, mo.z - 2.9)), h.g((0, P["c2"].y + .15, mo.z - 4.4))], V((0, -1, 0)), [2.2 * h.k, 4.4 * h.k, 3.0 * h.k], [.4 * h.k, .8 * h.k, .5 * h.k], m.tint(c, .03), k=.04)
 
 
@@ -335,20 +309,17 @@ BEARDS = {
 # the faces of the turnaround pictures, in face units (the head is 25 high): heights of the eyes, brows, nose and mouth over the chin; half widths of the
 # cheekbones, jaw, chin, nose and mouth (mw); how far out the eyes sit, their half width and half height; how thick the brow, how far the nose stands out
 VISAGE = {
-    ("human", "m"): dict(eye=12.3, brow=14.4, nose=7.6, mouth=5.0, cheek=7.3, jaw=5.3, chin=2.8, wing=1.95, mw=2.6, ex=3.5, ew=1.62, eh=.92, bt=1.12, tilt=.30, out=.3, heavy=.5),
-    ("human", "f"): dict(eye=11.6, brow=13.8, nose=6.7, mouth=4.3, cheek=7.4, jaw=4.3, chin=1.9, wing=1.35, mw=2.75, ex=3.9, ew=2.05, eh=1.16, bt=.80, out=-.1, heavy=0),
-    ("elf", "m"): dict(eye=12.4, brow=14.0, nose=6.7, mouth=4.5, cheek=7.4, jaw=4.7, chin=2.4, wing=1.45, mw=2.95, ex=3.9, ew=1.85, eh=.84, bt=.72, out=.4, heavy=.1),
-    ("elf", "f"): dict(eye=12.2, brow=14.3, nose=7.0, mouth=4.5, cheek=7.3, jaw=4.0, chin=1.7, wing=1.2, mw=2.7, ex=4.0, ew=2.05, eh=1.14, bt=.62, out=-.1, heavy=0),
-    ("dwarf", "m"): dict(eye=11.4, brow=13.6, nose=6.4, mouth=4.0, cheek=8.6, jaw=7.0, chin=3.8, wing=3.2, mw=3.0, ex=4.2, ew=1.75, eh=1.05, bt=1.75, tilt=.75, out=1.9, heavy=1.0, eardrop=.7, age=1.0),
-    ("dwarf", "f"): dict(eye=11.7, brow=13.9, nose=6.9, mouth=4.5, cheek=8.2, jaw=6.9, chin=3.7, wing=2.45, mw=3.2, ex=4.1, ew=1.75, eh=1.0, bt=1.30, tilt=.80, out=.6, heavy=.9, eardrop=.7, age=.75),
+    ("human", "m"): dict(eye=12.3, brow=14.1, nose=7.6, mouth=5, cheek=7.8, jaw=6.1, chin=3.2, wing=1.95, mw=2.6, ex=3.6, ew=1.62, eh=0.86, bt=1.3, tilt=0.22, out=0.3, heavy=0.5, bl=13.45),
+    ("human", "f"): dict(eye=11.6, brow=13.8, nose=6.7, mouth=4.3, cheek=7.7, jaw=4.1, chin=1.8, wing=1.35, mw=2.75, ex=3.9, ew=2.15, eh=1.26, bt=0.98, out=-0.1, heavy=0, bl=13.35, tilt=0.72),
+    ("elf", "m"): dict(eye=12.4, brow=14, nose=6.7, mouth=4.5, cheek=7.4, jaw=4.7, chin=2.4, wing=1.45, mw=2.95, ex=3.9, ew=1.85, eh=0.84, bt=0.75, out=0.4, heavy=0.1, bl=13.8, tilt=0.5),
+    ("elf", "f"): dict(eye=12.2, brow=14.3, nose=7, mouth=4.5, cheek=7.4, jaw=4.2, chin=1.7, wing=1.2, mw=2.7, ex=4, ew=2.12, eh=1.2, bt=0.72, out=-0.1, heavy=0, bl=14.25, tilt=0.42),
+    ("dwarf", "m"): dict(eye=11.4, brow=13.6, nose=6.4, mouth=4, cheek=8.6, jaw=7, chin=3.8, wing=3.2, mw=3, ex=4.2, ew=1.85, eh=1, bt=1.95, tilt=1.05, out=1.1, heavy=1, eardrop=0.7, age=1, bl=13.3),
+    ("dwarf", "f"): dict(eye=11.7, brow=13.9, nose=6.9, mouth=4.5, cheek=8.2, jaw=5.8, chin=2.9, wing=2.45, mw=3.2, ex=4.1, ew=1.8, eh=1.06, bt=1.3, tilt=0.75, out=0.6, heavy=0.9, eardrop=0.7, age=0.18, bl=13.45),
 }
 
 
 def face(f, look, hid):
     R = RACES[f.race]; S = dict(R[f.sex], head=f.shape["head"] * f.shape["H"] if f.shape else 0); sk = look["skin"]; dye = look["dye"]; ir = look.get("iris") or S.get("iris") or R["iris"]
-    if f.race == "burrow":
-        fem = f.sex == "f"; cr.burrow_head(f, sk, light(sk, .32 if fem else .22), dye, light(mix(sk, "#e07a68", .5), .05), size=.95 if fem else 1.0, hair="hair" not in hid)
-        r = f.neckr; s = f.s; f.m.on("head").loft([[V((math.sin(a) * r, .0 - math.cos(a) * r, z)) for a in (2 * math.pi * j / 8 for j in range(8))] for z in (s.neck - .06, s.neck + .06)], sk); return None
     ear = None if "ears" in hid else R["ear"]; dusk = R.get("dusk"); br = look.get("brow") or (dark(dye, .62 if f.race != "dwarf" or f.sex == "f" else .80) if not dusk else "#8d94a6")
     fem = f.sex == "f"; dw = f.race == "dwarf"; extra = dict(rosy="#4a5070", lip="#454b68" if not fem else "#4a4468") if dusk else dict(lip=mix(sk, "#9c4a42", .34 if not dw else .22)) if fem else {}
     h = Head(f, S["head"], face=VISAGE[("elf" if dusk else f.race, f.sex)], skin=sk, ear=ear, iris=ir, brow=br, lash=fem, soft=.42 if fem else 0, earsize=1.0, **extra)
@@ -369,8 +340,6 @@ def base(race, sex, wear=(), build=0.0, weight=0.0, height=1.0, dyes=None, pose=
     f.skin = look["skin"]; bare(f, look["skin"], hid); underwear(f, hid)
     if "hips" not in hid: f.on["thigh"] = .014
     f.wears = set(wear)
-    if race == "burrow":
-        T = [(0, .10, .50), (0, .20, .42), (0, .32, .30), (0, .43, .18), (.02, .55, .11), (.06, .67, .09), (.10, .76, .13), (.12, .79, .19)]; f.m.on("hips").tube(T, [.050, .050, .046, .040, .034, .027, .018, .003], lambda i, j: look["skin"] if (i + j) % 2 else dark(look["skin"], .85), n=7)
     h = face(f, look, hid); f.head = h
     for p in P:
         f.m.rng = random.Random(zlib.crc32(p.name.encode())); p.fn(f, (dyes or {}).get(p.name) or p.dye); f.worn.append(p.name)
@@ -386,8 +355,7 @@ def tpose(f):
 
 
 def idle(f):
-    if f.race == "burrow": f.pose = {"chest": (7, 0, -6), "head": (-5, 0, 14), "uarmR": (2, 22, 0), "farmR": (-44, 0, -14), "uarmL": (-4, -20, 0), "farmL": (-34, 0, 14), "thighR": (0, 5, -10), "shinR": (0, -5, 0), "thighL": (0, -5, 10), "shinL": (0, 5, 0)}
-    elif f.race == "dwarf": stand(f, R=(27, 0, 34, 10), L=(27, 0, 30, 0), wide=5, turn=14, yaw=6, ease=.5)
+    if f.race == "dwarf": stand(f, R=(27, 0, 34, 10), L=(27, 0, 30, 0), wide=5, turn=14, yaw=6, ease=.5)
     elif f.sex == "f": stand(f, R=(18, -2, 22, 14), L=(16, 4, 20, 0), wide=.8, turn=9, free="L", yaw=8, head=(0, 0, 2))
     else: stand(f, R=(21, 0, 24, 14), L=(20, 3, 22, 0), wide=2.2, turn=11, free="R", yaw=8, head=(0, 0, 0))
 
