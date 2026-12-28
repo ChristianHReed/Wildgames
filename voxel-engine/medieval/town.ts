@@ -79,7 +79,7 @@ export const HOUSES: House[] = [
 export const inHouse = (o: { x: number; z: number; yaw: number }, lx: number, lz: number): P2 => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw); return [o.x + lx * c + lz * s, o.z - lx * s + lz * c]; };
 export const houseOf = (room: Room) => HOUSES.find((h) => h.room === room)!;
 /** the ground a house takes up, `m` more all round (a longhouse's bellied walls and porch, and its woodshed, take more) */
-const pad = (h: { x: number; z: number; yaw: number; hx: number; hz: number; roof?: string }, m: number): Rect => {
+export const plot = (h: { x: number; z: number; yaw: number; hx: number; hz: number; roof?: string }, m: number): Rect => {
   const ax = h.hx + m + (h.roof === "turf" ? 1.6 : 0), az = h.hz + m + (h.roof === "turf" ? 1.2 : 0);
   return Math.abs(Math.sin(h.yaw)) > 0.5 ? rect(h.x, h.z, az, ax) : rect(h.x, h.z, ax, az);
 };
@@ -88,7 +88,7 @@ const KEEP: Rect[] = [];
 /** level the ground for the town (given the land as it lies) */
 export function levelTown(h: H) {
   FLATS.add(SQUARE, h(0, 0), 0.8);
-  for (const o of HOUSES) { const r = pad(o, 0.5); FLATS.add(r, h(o.x, o.z), 0.5); KEEP.push(r); }
+  for (const o of HOUSES) { const r = plot(o, 0.5); FLATS.add(r, h(o.x, o.z), 0.5); KEEP.push(r); }
   FLATS.add(HOME_R, h(HOME.x, HOME.z), 0.6); FLATS.add(COOK, h(HOME.x, HOME.z), 0.6); FLATS.add(BARN_R, h(BARN.x, BARN.z), 0.5); FLATS.add(DEPOT_R, h(DEPOT.x, DEPOT.z), 0.5);
   FLATS.add(GARDEN, h(-53, -11), 0.5); FLATS.add(PLOT2, h(-53, -19), 0.5);
   FLATS.add(rect(TOWER.x, TOWER.z, 4, 4), h(TOWER.x, TOWER.z) + 1.6, 0.6);
@@ -105,7 +105,7 @@ export function roadColor(x: number, z: number, wide = 0): RGB | null {
 /** the cobbles of a square or a yard */
 export const cobbles = (x: number, z: number): RGB => cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 5) * 4)]!;
 /** the ground's colour where the town has its own, else null; `wide` as for a road */
-const PAVED = HOUSES.map((h) => pad(h, 0.7));
+const PAVED = HOUSES.map((h) => plot(h, 0.7));
 export function townColor(x: number, z: number, wide = 0): RGB | null {
   if (inR(x, z, GARDEN) || inR(x, z, PLOT2)) return Math.floor(z / 0.5) % 2 ? soil : furrow;
   if (inR(x, z, SQUARE, 0.4) || inR(x, z, COOK, 0.2)) return cob[Math.floor(hash(Math.floor(x / 0.4), Math.floor(z / 0.4), 5) * 4)]!;

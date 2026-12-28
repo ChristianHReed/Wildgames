@@ -14,11 +14,12 @@ import { vegRow, well } from "../island/chain/props";
 import { Flats, KindList, Placer, inR, lampsAlong, rect, type P2, type Rect } from "../island/chain/kit";
 import { spotsAt, type BoxSpot } from "../game/storage";
 import type { Harbour } from "../game/layout";
-import { M, STORE, hitchingRail, lampPole, stall, storehouse, townHouse, watchtower } from "./kit";
-import { E, N, S, W, pad, paved, type Built, type Post } from "./plan";
+import { M, STORE, hitchingRail, lampPole, stall, storehouse, watchtower } from "./kit";
+import { dwelling, woodshed } from "./longhouse";
+import { E, N, S, W, pad, paved, within, type Built, type Post } from "./plan";
 import { WALL_RUN, bollard, crane, deskOf, greatAnchor, harbourBooth, netRack, quayWall, stocks } from "./quays";
 import { SALTMOUTH, TOWN3 } from "./terms";
-import { PATHS, cobbles, roadColor } from "./town";
+import { PATHS, cobbles, plot, roadColor } from "./town";
 import { fitOut } from "./workshops";
 import type { Site } from "./towns";
 
@@ -38,10 +39,10 @@ export const HOUSES: Built[] = [
   { ...post(-19.4, 9.4, E), seed: 304, hx: 3.255, hz: 2.755, floors: 2, roof: "slate", daub: M.daubC, sign: M.oakB, room: "cooper", who: "Hamond", what: "The cooperage, west of the square" },
   { ...post(8.4, 16.4, S), seed: 305, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daub, sign: M.red, room: "fishmonger", who: "Gunnora", what: "The fishmonger's, south of the square" },
   { ...post(-8, 16.6, S), seed: 306, hx: 4.255, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB, chimney: true, sign: M.green, room: "sailmaker", who: "Jocelyn", what: "The sail loft, south of the square" },
-  { ...post(-35.6, -37, E), seed: 307, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Marjory", what: "The first cottage on the Millwath road" },
+  { ...post(-35.6, -37, E), seed: 307, hx: 4.755, hz: 2.755, floors: 1, roof: "turf", daub: M.plank, chimney: true, shed: 1, room: "home", who: "Marjory", what: "The longhouse on the Millwath road" },
   { ...post(-18.4, -34, W), seed: 308, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubC, chimney: true, room: "home", who: "Tobias", what: "The tall house on the Millwath road" },
   { ...post(-35, -8.6, N), seed: 309, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubB, chimney: true, room: "home", who: "Lettice", what: "The cottage on the west lane, north side" },
-  { ...post(-37, 9, S), seed: 310, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Barnaby", what: "The cottage on the west lane, south side" },
+  { ...post(-37, 9, S), seed: 310, hx: 4.755, hz: 2.755, floors: 1, roof: "turf", daub: M.plank, chimney: true, shed: -1, room: "home", who: "Barnaby", what: "The longhouse on the west lane" },
   { ...post(-8.4, 28.4, E), seed: 311, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubD, chimney: true, room: "home", who: "Emmot", what: "The cottage on the lane to the shore" },
 ];
 export const houseOf = (room: Built["room"]) => HOUSES.find((h) => h.room === room)!;
@@ -75,13 +76,13 @@ road([p(-13, 0), p(-30, 0), p(-44, -1), p(-52, -8), p(-51, -18), p(-49, -22.4)],
 /** the end of the quay Yule is held on, north of the square (feasts.ts) */
 export const FAIR = { x: O.x + 21, z: O.z - 15.5, r: 3, gap: 2.1, at: { judge: [0.55, 0.83], stall: [0.3, -0.95], food: [-1, 0.1] } as const };
 export const FLATS = new Flats(26);
-const KEEP: Rect[] = [], PLOTS = HOUSES.map((o) => pad(o, 0.7));
+const KEEP: Rect[] = [], PLOTS = HOUSES.map((o) => plot(o, 0.7));
 export const SALTMOUTH_SITE: Site = {
   id: "saltmouth", bounds: { x0: O.x - 72, z0: O.z - 62, x1: O.x + EDGE + 8, z1: O.z + 42 }, streets: { x0: O.x - 44, z0: O.z - 40, x1: O.x + EDGE, z1: O.z + FOOT }, flats: FLATS,
   level(h) {
     FLATS.add(SQUARE, TOP, 0.8); FLATS.add({ x0: APRON.x0, z0: APRON.z0 + 2, x1: APRON.x1 - 2, z1: APRON.z1 - 2 }, TOP, 0); // (the wall's broad coping hides where the ground drops away behind it)
     FLATS.add({ x0: O.x + EDGE - 1, z0: O.z - 34, x1: O.x + EDGE + 7, z1: O.z + 28 }, -2.4, 0); // (dug out along the wall: a laden ship draws 1.25 m)
-    for (const o of HOUSES) { const r = pad(o, 0.5); FLATS.add(r, Math.max(1, Math.abs(o.x - O.x) < 24 && o.room !== "home" ? TOP + (o.x < O.x - 14 ? 0.4 : 0) : h(o.x, o.z)), 0.5); KEEP.push(r); }
+    for (const o of HOUSES) { const r = plot(o, 0.5); FLATS.add(r, Math.max(1, Math.abs(o.x - O.x) < 24 && o.room !== "home" ? TOP + (o.x < O.x - 14 ? 0.4 : 0) : h(o.x, o.z)), 0.5); KEEP.push(r); }
     FLATS.add(rect(BEACON.x, BEACON.z, 4, 4), h(BEACON.x, BEACON.z) + 1.2, 0.6);
     for (const r of PANS) FLATS.add(r, 0.8, 0.6);
     KEEP.push(SQUARE, APRON, ...PANS, rect(BEACON.x, BEACON.z, 5, 5), ...STANDS.map((s) => rect(s.x - 2, s.z, 5.5, 2)), rect(RAIL.x, RAIL.z, 2.4, 1.6));
@@ -96,7 +97,9 @@ export const SALTMOUTH_SITE: Site = {
   keeps: (x, z, m) => KEEP.some((r) => inR(x, z, r, m)),
   kinds(ground) {
     const h = quayTop(ground), K = new KindList(), P = new Placer(h), at = (o: Post): Placement => P.at(o.x, o.z, o.yaw), pt = ([x, z]: P2, yaw = 0) => P.at(x, z, yaw);
-    HOUSES.forEach((o, i) => { K.add(`shouse-${i}`, () => townHouse(o), [at(o)]); K.add(`sroom-${i}`, () => fitOut(o.room, o), [at(o)]); });
+    HOUSES.forEach((o, i) => { K.add(`shouse-${i}`, () => dwelling(o), [at(o)]); K.add(`sroom-${i}`, () => fitOut(o.room, o), [at(o)]); });
+    // the longhouses' woodsheds, against a gable end
+    HOUSES.forEach((o, i) => { if (!o.shed) return; const [x, z] = within(o, o.shed * o.hx, 0); K.add(`swoodshed-${i}`, () => woodshed(o.seed), [P.at(x, z, o.yaw + (o.shed < 0 ? Math.PI : 0))]); });
     K.add("beacon", () => watchtower(true), [at(BEACON)]); K.add("storehouse-s", () => storehouse(73), [at(DEPOT)]); K.add("great-anchor", () => greatAnchor(), [pt(ANCHOR)]); K.add("well", () => well(33), [pt(WELL)]);
     K.add("stall-fish", () => stall(54, "cloth", M.blue, true), [at(STALLS.fish)]); K.add("stall-spices", () => stall(55, "cloth", M.gold, true), [at(STALLS.spices)]); K.add("stall-wine", () => stall(56, "cloth", M.red, true), [at(STALLS.wine)]);
     K.add("hitching-rail", () => hitchingRail(), [at(RAIL)]);

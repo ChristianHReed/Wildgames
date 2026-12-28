@@ -105,7 +105,7 @@ const HOLY: Record<string, { name: string; say: string }> = {
 };
 export function millford(h: H, teams: Teams) {
   const at = (o: Built) => ({ x: o.x, y: h(o.x, o.z), z: o.z, yaw: o.yaw }), y = (x: number, z: number) => h(x, z), room = (r: Built["room"]) => { const o = houseOf(r); return inside(o, h(o.x, o.z) + FLOOR); };
-  const stops: Stop[] = HOUSES.map((o) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "brewery" || o.room === "inn" }; });
+  const stops: Stop[] = HOUSES.map((o) => { const [x, z] = within(o, 0, o.hz + (o.roof === "turf" ? 2.3 : 1.2)); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "brewery" || o.room === "inn" }; });
   const work = new Errands(ID, [...stops, ...lakesidePost(h), ...saltmouthPost(h), ...feastStops(h)], { feasts: feastWork(MILLFORD), name: "Millwath", also: ORDERS, quay: { x: QUAY[0], y: h(...QUAY), z: QUAY[1], what: "at the river landing" }, far: LANDS.millford.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (o: { x: number; z: number }) => spot(o.x, h(o.x, o.z), o.z, 2.3);
   const list: Place[] = [

@@ -12,10 +12,11 @@ import { haystack, vegRow, well } from "../island/chain/props";
 import { Flats, KindList, Placer, inR, lampsAlong, rect, type P2, type Rect, type RGB } from "../island/chain/kit";
 import { spotsAt, type BoxSpot } from "../game/storage";
 import type { Harbour } from "../game/layout";
-import { M, STORE, storehouse, hitchingRail, jetty, lampPole, stall, townHouse, wagon } from "./kit";
+import { M, STORE, storehouse, hitchingRail, jetty, lampPole, stall, wagon } from "./kit";
+import { dwelling, woodshed } from "./longhouse";
 import { CHURCH, bellTower, church, marketCross } from "./masonry";
-import { E, N, S, W, pad, paved, type Built, type Post } from "./plan";
-import { PATHS, cobbles, roadColor } from "./town";
+import { E, N, S, W, pad, paved, within, type Built, type Post } from "./plan";
+import { PATHS, cobbles, plot, roadColor } from "./town";
 import { fitOut } from "./workshops";
 import { MILL_FOOT, millFooting } from "./works";
 import type { Site } from "./towns";
@@ -39,10 +40,10 @@ export const HOUSES: Built[] = [
   { ...post(-9, 31, E), seed: 210, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubB, chimney: true, room: "home", who: "Dunstan", what: "The first cottage on the south lane" },
   { ...post(8.5, 33, W), seed: 211, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubC, chimney: true, room: "home", who: "Meriel", what: "The cottage across the south lane" },
   { ...post(-10, 43, E), seed: 212, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daub, chimney: true, room: "home", who: "Gervase", what: "The tall house at the end of the south lane" },
-  { ...post(-9.5, -33, E), seed: 213, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daubD, chimney: true, room: "home", who: "Edony", what: "The cottage on the Lakeby road" },
+  { ...post(-9.5, -33, E), seed: 213, hx: 4.755, hz: 2.755, floors: 1, roof: "turf", daub: M.plank, chimney: true, shed: 1, room: "home", who: "Edony", what: "The longhouse on the Lakeby road" },
   { ...post(8, -36, W), seed: 214, hx: 2.755, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubB, chimney: true, door: 1, room: "home", who: "Ralf", what: "The tall cottage on the Lakeby road" },
   { ...post(-38, -9, N), seed: 215, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daub, chimney: true, door: 1, room: "home", who: "Sabina", what: "The cottage on the castle road, north side" },
-  { ...post(-40, 10, S), seed: 216, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daubC, chimney: true, room: "home", who: "Walter", what: "The cottage on the castle road, south side" },
+  { ...post(-40, 10, S), seed: 216, hx: 4.755, hz: 2.755, floors: 1, roof: "turf", daub: M.plank, chimney: true, shed: -1, room: "home", who: "Walter", what: "The longhouse on the castle road" },
 ];
 export const houseOf = (room: Built["room"]) => HOUSES.find((h) => h.room === room)!;
 export const CHURCH_AT = { ...post(24, -9, W), hx: CHURCH.hx, hz: CHURCH.hz }, BELL_AT = { ...post(28.6, -15.8, W), hx: 1.955, hz: 1.955 };
@@ -72,12 +73,12 @@ road([p(14, 0), p(34, 1), p(52, 8), p(63, 20), p(72.6, 32), p(73, 36)], 1.6); ro
 road([p(0, 10), p(-1, 30), p(-2, 48)], 1.2); road([p(20, 1), p(16.6, -5)], 0.9);
 
 export const FLATS = new Flats(26);
-const KEEP: Rect[] = [], PLOTS = [...HOUSES, CHURCH_AT, BELL_AT].map((o) => pad(o, 0.7));
+const KEEP: Rect[] = [], PLOTS = [...HOUSES, CHURCH_AT, BELL_AT].map((o) => plot(o, 0.7));
 export const MILLFORD: Site = {
   id: "millford", bounds: { x0: O.x - 112, z0: O.z - 72, x1: O.x + 96, z1: O.z + 84 }, streets: { x0: O.x - 46, z0: O.z - 40, x1: O.x + 40, z1: O.z + 48 }, flats: FLATS,
   level(h) {
     FLATS.add(SQUARE, h(O.x, O.z), 0.8);
-    for (const o of [...HOUSES, CHURCH_AT, BELL_AT]) { const r = pad(o, o === BELL_AT ? 0.3 : 0.5), mill = "room" in o && o.room === "mill"; FLATS.add(mill ? pad(o, 0.05) : r, mill ? MILL_FOOT : o === BELL_AT ? h(CHURCH_AT.x, CHURCH_AT.z) : h(o.x, o.z), mill ? 0 : 0.5); KEEP.push(r); }
+    for (const o of [...HOUSES, CHURCH_AT, BELL_AT]) { const r = plot(o, o === BELL_AT ? 0.3 : 0.5), mill = "room" in o && o.room === "mill"; FLATS.add(mill ? pad(o, 0.05) : r, mill ? MILL_FOOT : o === BELL_AT ? h(CHURCH_AT.x, CHURCH_AT.z) : h(o.x, o.z), mill ? 0 : 0.5); KEEP.push(r); }
     const d = rect(DEPOT.x, DEPOT.z + 0.6, STORE.hx + 0.4, STORE.hz + 1); FLATS.add(d, h(DEPOT.x, DEPOT.z), 0.5);
     const fair = rect(FAIR.x, FAIR.z, 8, 7.4); FLATS.add(fair, h(FAIR.x, FAIR.z), 1.2);
     KEEP.push(d, fair, SQUARE, ...WHEAT, PASTURE, ...STRIPS.map((s) => s[0]), ...STANDS.map((s) => rect(s.x + 2, s.z, 5.5, 2)), rect(RAIL.x, RAIL.z, 2.4, 1.6), rect(JETTY.x, JETTY.z, 6, 6));
@@ -93,7 +94,9 @@ export const MILLFORD: Site = {
   keeps: (x, z, m) => KEEP.some((r) => inR(x, z, r, m)),
   kinds(h) {
     const K = new KindList(), P = new Placer(h), at = (o: Post): Placement => P.at(o.x, o.z, o.yaw), pt = ([x, z]: P2, yaw = 0) => P.at(x, z, yaw);
-    HOUSES.forEach((o, i) => { K.add(`mhouse-${i}`, () => townHouse(o), [at(o)]); K.add(`mroom-${i}`, () => fitOut(o.room, o), [at(o)]); });
+    HOUSES.forEach((o, i) => { K.add(`mhouse-${i}`, () => dwelling(o), [at(o)]); K.add(`mroom-${i}`, () => fitOut(o.room, o), [at(o)]); });
+    // the longhouses' woodsheds, against a gable end
+    HOUSES.forEach((o, i) => { if (!o.shed) return; const [x, z] = within(o, o.shed * o.hx, 0); K.add(`mwoodshed-${i}`, () => woodshed(o.seed), [P.at(x, z, o.yaw + (o.shed < 0 ? Math.PI : 0))]); });
     K.add("mill-footing", () => millFooting(), [at(houseOf("mill"))]);
     K.add("church", () => church(), [at(CHURCH_AT)]); K.add("bell-tower", () => bellTower(), [at(BELL_AT)]); K.add("storehouse-m", () => storehouse(72), [at(DEPOT)]); K.add("market-cross", () => marketCross(), [pt(CROSS)]); K.add("well", () => well(32), [pt(WELL)]);
     K.add("stall-ale", () => stall(51, "cloth", M.gold, true), [at(STALLS.ale)]); K.add("stall-pots", () => stall(52, "cloth", M.red, true), [at(STALLS.pots)]); K.add("stall-hides", () => stall(53, "cloth", M.oakC, true), [at(STALLS.hides)]);
