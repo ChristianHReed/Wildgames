@@ -157,6 +157,15 @@ export class Dead implements Extra, TalkInteraction {
     if (Math.abs(q) > 0.45 && r < m.R + 9) { const n = q - Math.sign(q) * 0.5; return at(Math.sin(n) * (m.R + 2.4), Math.cos(n) * (m.R + 2.4)); } // (round the foot of it)
     return at(0, m.R + 1.2);
   }
+  /** that way, but round the outside of a fire that lies on it */
+  private round(a: One, to: XZ): XZ {
+    const R = (a.kind === "king" ? 4 : FEARS) + 0.5, dx = to.x - a.x, dz = to.z - a.z, d = Math.hypot(dx, dz); if (a.in || d < 0.5) return to;
+    for (const f of this.fires) {
+      const fx = f.x - a.x, fz = f.z - a.z, e = Math.hypot(fx, fz), on = (fx * dx + fz * dz) / d, off = (fx * dz - fz * dx) / d; if (e < 0.1 || on < 0 || on > d + R || Math.abs(off) > R || Math.hypot(to.x - f.x, to.z - f.z) < R) continue;
+      const g = Math.atan2(fx, fz) + (off > 0 ? 1 : -1) * (e <= R + 0.3 ? 1.7 : Math.asin(R / e) + 0.06); return { x: a.x + Math.sin(g) * 3, z: a.z + Math.cos(g) * 3 };
+    }
+    return to;
+  }
   /** a step to (x, z), kept to where it can stand */
   private put(a: One, x: number, z: number) {
     if (a.in) {
@@ -196,7 +205,7 @@ export class Dead implements Extra, TalkInteraction {
     if (a.mood === "home" && a.in === a.home && apart(a, a.bed) < 1.3) { a.mood = "rest"; return; }
     const S = DEAD[a.kind], p = a.at, chase = a.mood === "after" && !!p, off = p ? apart(a, p) : Infinity, king = a.kind === "king", held = a.draw !== undefined || a.hit !== undefined;
     // walking
-    const to = chase ? p.in : a.mood === "home" ? a.home : insideOf(a.tx, LEVEL, a.tz), n = this.way(a, a.tx, a.tz, to), dx = n.x - a.x, dz = n.z - a.z, d = Math.hypot(dx, dz), face = chase && off < 3 ? Math.atan2(p.x - a.x, p.z - a.z) : Math.atan2(dx, dz);
+    const to = chase ? p.in : a.mood === "home" ? a.home : insideOf(a.tx, LEVEL, a.tz), n = this.round(a, this.way(a, a.tx, a.tz, to)), dx = n.x - a.x, dz = n.z - a.z, d = Math.hypot(dx, dz), face = chase && off < 3 ? Math.atan2(p.x - a.x, p.z - a.z) : Math.atan2(dx, dz);
     if (d > 0.1 && a.hit === undefined) a.yaw += clamp(turn(face, a.yaw) * 5, -3.2, 3.2) * dt;
     let want = chase ? S.pace * (restless() ? 1.2 : 1) : a.mood === "home" ? 1.5 : 0.8;
     if (chase ? off < S.reach * 0.75 : d < 0.4) want = 0; if (held) want *= 0.15; if (a.stun > 0) want = 0;

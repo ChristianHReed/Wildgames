@@ -70,7 +70,8 @@ export type Door = { p: number[]; a: number[]; n: number[]; w: number; h: number
   cells: { ch: { occ: Uint8Array }; i: number }[] };
 export type Light = { p: number[]; box: number[]; k: number; night?: boolean; rgb?: readonly number[]; glass?: number; /** how its lamp is turned */ yaw?: number;
   /** a soft halo is drawn round the lamp at night (the default for lamps; a fire's flames make their own) */
-  halo?: number };
+  halo?: number;
+  /** it can't be put out (LightSpec) */ fixed?: boolean };
 /** a light in the open: it lights a cube of half size `r` round itself */
 export const openLight = (p: number[], k: number, r: number, rgb?: readonly number[], night?: boolean): Light =>
   ({ p, k, box: [p[0]! - r, p[1]! - r, p[2]! - r, p[0]! + r, p[1]! + r, p[2]! + r], rgb, night });
