@@ -62,6 +62,10 @@ export type PlaceCtx = ExtraCtx & {
   fire?(): boolean;
   /** tell the tour something was done */
   done?(what: string): void;
+  /** haul on a rope: so many response circles, then `done` with the share of them you met (0..1) */
+  heave?(times: number, done: (share: number) => void): void;
+  /** show what came up, large; and a find for the 🐚 collection (true: the first of its kind) */
+  caught?(icon: string, title: string, text: string): void; keep?(decor: string): boolean;
 };
 /** `when`: with empty hands (unless told otherwise), with a box in your arms, holding a cart, or driving one */
 export type PlaceAct = { id: string; icon: string; label: string; when?: readonly ("free" | "carry" | "cart" | "drive")[]; /** anything else to do here comes before it */ last?: boolean; /** only where a button would stand empty, the tool in hand's own too */ spare?: boolean; go(c: PlaceCtx): void };

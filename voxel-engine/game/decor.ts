@@ -31,7 +31,7 @@ export type DecorItem = {
   /** sold at this festival's fair stall (game/festivals.ts) */
   fair?: string;
   /** one of the collectables: shown in the 🐚 collection, with a hint where to find it */
-  collect?: "beach" | "wood" | "keepsake" | "trophy" | "great"; hint?: string;
+  collect?: "beach" | "wood" | "keepsake" | "trophy" | "great" | "deep"; hint?: string;
   /** a beach find's island (null: any) and how rare it is (1 common) */
   isles?: string[]; w?: number;
 };
@@ -355,6 +355,24 @@ export function decorModel(id: string, w = 1.4): number[] {
         t.box(-0.042, 0.1, -0.036, 0.042, 0.215, 0.036, sil); for (const x of [-0.036, 0, 0.036]) for (const z of [-0.03, 0.03]) t.box(x - 0.009, 0.215, z - 0.008, x + 0.009, 0.232, z + 0.008, sil);
         t.box(-0.017, 0.022, 0.055, 0.017, 0.07, 0.0575, pit); for (const x of [-0.02, 0.02]) for (const y of [0.13, 0.17]) t.box(x - 0.005, y, 0.036, x + 0.005, y + 0.02, 0.038, pit);
         t.box(-0.002, 0.215, -0.002, 0.002, 0.3, 0.002, dark); t.box(0.002, 0.27, -0.0015, 0.05, 0.298, 0.0015, C.red);
+        break;
+      }
+      case "deep-ring": { // (the realm's: medieval/deep.ts) a twisted silver arm ring, open at the ends, on a block of driftwood
+        const sil = hex("#cfd4d8"), dark = hex("#9aa1a8"); t.box(-0.1, 0, -0.045, 0.1, 0.035, 0.045, C.oakD);
+        for (let k = 0; k < 18; k++) { const p = (i: number, s: number): [number, number, number] => { const a = -1.2 + (i / 18) * 5.5, w = i * 1.25 + s * Math.PI, r = 0.075 + Math.cos(w) * 0.008; return [Math.cos(a - Math.PI / 2 + 0.05) * r, 0.118 + Math.sin(a - Math.PI / 2 + 0.05) * r, Math.sin(w) * 0.008]; }; for (const s of [0, 1]) t.tube(p(k, s), p(k + 1, s), 0.0085, 0.0085, 5, s ? sil : dark); }
+        for (const i of [0, 18]) { const a = -1.2 + (i / 18) * 5.5 - Math.PI / 2 + 0.05; t.ellipsoid(Math.cos(a) * 0.075, 0.118 + Math.sin(a) * 0.075, 0, 0.016, 0.016, 0.016, 0, 8, () => sil); }
+        break;
+      }
+      case "deep-cup": { // a horn cup banded in gold, with sea growth on its foot
+        const gold = hex("#e2b43c"), horn = hex("#6b4a30"); t.cylinder("y", 0, 0.012, 0, 0.055, 0.024, 12, gold); t.tube([0, 0.024, 0], [0, 0.075, 0], 0.018, 0.014, 8, gold); t.ellipsoid(0, 0.055, 0, 0.026, 0.012, 0.026, 0, 8, () => hex("#3f7f8a"));
+        t.tube([0, 0.075, 0], [0, 0.125, 0], 0.026, 0.056, 12, horn); t.tube([0, 0.125, 0], [0, 0.205, 0], 0.056, 0.07, 12, horn); t.cylinder("y", 0, 0.13, 0, 0.061, 0.014, 12, gold); t.cylinder("y", 0, 0.203, 0, 0.074, 0.02, 12, gold, hex("#3a2718"));
+        for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; t.ellipsoid(Math.cos(a) * 0.066, 0.167, Math.sin(a) * 0.066, 0.009, 0.009, 0.009, 0, 6, () => (k % 2 ? hex("#b0392c") : hex("#3f7f8a"))); }
+        break;
+      }
+      case "deep-comb": { // whalebone, its back carved as two beasts, on a scrap of sail
+        const bone = hex("#e6dcc0"), line = hex("#8f7f5c"); t.box(-0.11, 0, -0.05, 0.11, 0.012, 0.05, hex("#8f3b30")); t.box(-0.08, 0.075, -0.008, 0.08, 0.13, 0.008, bone); t.box(-0.074, 0.098, -0.0095, 0.074, 0.104, 0.0095, line);
+        for (let k = 0; k < 15; k++) { const x = -0.075 + k * 0.0107; t.box(x - 0.003, 0.012, -0.005, x + 0.003, 0.078, 0.005, bone); }
+        for (const s of [-1, 1]) { t.tube([s * 0.02, 0.13, 0], [s * 0.065, 0.155, 0], 0.012, 0.01, 6, bone); t.tube([s * 0.065, 0.155, 0], [s * 0.1, 0.14, 0], 0.012, 0.004, 6, bone); t.ellipsoid(s * 0.066, 0.158, 0.008, 0.003, 0.003, 0.004, 0, 5, () => line); }
         break;
       }
       case "gift-light": {

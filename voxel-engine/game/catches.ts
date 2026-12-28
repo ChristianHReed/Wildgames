@@ -89,6 +89,8 @@ export type Species = {
   note: string;
   /** which water it lives in, where a land has both (layout.ts `water`) */
   water?: Water;
+  /** found only in this fishing ground (layout.ts `ground`) */
+  ground?: string;
 };
 const c = hex;
 export const SPECIES: Species[] = [
@@ -117,9 +119,9 @@ export const SPECIES: Species[] = [
 ];
 
 /** a catch for water this deep with this rod (r: a random source, for tests; `mood`: how readily each kind bites now, running.ts) */
-export function bite(depth: number, rod = RODS[0]!, r = Math.random, mood: (s: Species) => number = () => 1, water?: Water) {
+export function bite(depth: number, rod = RODS[0]!, r = Math.random, mood: (s: Species) => number = () => 1, water?: Water, ground?: string) {
   const tier = RODS.indexOf(rod), here = Math.max(0.5, depth);
-  const lives = water ? SPECIES.filter((s) => s.water === water) : SPECIES;
+  const lives = SPECIES.filter((s) => (!water || s.water === water) && (!s.ground || s.ground === ground));
   const ok = lives.filter((s) => s.rod <= tier && s.deep <= depth + 0.2 && s.deep <= rod.line && (s.shallow === undefined || depth <= s.shallow));
   const list = ok.length ? ok : [lives[0]!];
   // the ones that live at about this depth bite most; rare ones turn up more with a better rod
