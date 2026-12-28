@@ -15,7 +15,9 @@ import { facing, turnTo, type Way } from "../game/wayfind";
 import { Breath } from "../game/breath";
 import { Vitals, WHOLE } from "../game/survival";
 import { TITLE } from "./setting"; // (first, as on the page)
+import { sky } from "../farm/sky";
 import { Wildlife } from "./wildlife";
+import { Ecology, GRAZERS, HUNTERS, likes } from "./ecology";
 import { PELT } from "./ironwood";
 import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { PACK, TRADES } from "./lakeside";
@@ -42,7 +44,7 @@ import { DEEDS } from "../game/property";
 import { PATHS, PERK, TOP } from "../game/ranks";
 import { CLASSES, GEAR, gearOf, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
 import { gearMesh } from "../farm/armory";
-import { DAYS, seasonAt } from "../game/seasons";
+import { DAYS, seasonAt, seasonOf } from "../game/seasons";
 import { REP } from "../game/jobs";
 import { enter, FESTS, festOn, marketOf, prizeFor, standings } from "../game/festivals";
 import { contractsAt, payOf, REGULAR } from "../game/network";
@@ -296,6 +298,40 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   const run = nearest(7.5, false), walk = nearest(4.2, false), creep = nearest(2.1, true), wait = nearest(2.1, true, 0.5), back = nearest(2.1, true, 0.5, true);
   console.log(`a deer bolts from you at ${[run, walk, creep, wait, back].map((d) => d.toFixed(1)).join(", ")} m: running, walking, creeping, creeping with pauses, and so from behind`);
   if (!(run > walk + 5 && walk > creep + 3 && creep > wait + 1 && wait > back + 1)) problems.push("creeping up on a deer doesn't get you nearer");
+}
+
+// ── the food web: left alone it holds; what is hunted out is missed by those who live on it, and comes back; and each animal finds its food and water ──
+{
+  const dry = { heightAt: (x: number, z: number) => (((x % 256) + 256) % 256 < 50 ? -1 : 5 + 0 * z), salt: () => false };
+  for (const [country, lots] of [["meadow", ["deer", "hare"]], ["greenwood", ["deer", "boar"]], ["fell", ["goat"]], ["heath", ["goat", "hare"]]] as const) {
+    const e = new Ecology({ ...dry, biome: () => country }), least: Record<string, number> = {}, most: Record<string, number> = {};
+    for (let d = 0; d < 40; d += 0.25) { e.now(d); const s = e.by(100, 100); for (const [k, v] of [["green", s.green], ["fish", s.fish], ...lots.map((k) => [k, s.herd[k] / s.most[k]]), ...HUNTERS.map((k) => [k, s.pack[k]])] as [string, number][]) { least[k] = Math.min(least[k] ?? 9, v); most[k] = Math.max(most[k] ?? 0, v); } }
+    for (const k in least) if (!(least[k]! > 0.2 && most[k]! < 1.9)) problems.push(`left alone, ${k} in a ${country} goes from ${least[k]!.toFixed(2)} to ${most[k]!.toFixed(2)}`);
+  }
+  const e = new Ecology({ ...dry, biome: () => "meadow" }); e.now(20); const s = e.by(100, 100), was = { deer: s.herd.deer, green: s.green, wolf: s.pack.wolf, lean: e.lean(100, 100, "wolf") };
+  for (let d = 20; d < 23; d += 0.25) { e.now(d); e.by(100, 100); for (let k = 0; k < 4; k++) e.lost("deer", 100, 100); }
+  const hungry = e.lean(100, 100, "wolf"); let fewest = 9, back = 0; for (let d = 23; d < 45; d += 0.25) { e.now(d); e.by(100, 100); fewest = Math.min(fewest, s.pack.wolf); if (!back && s.herd.deer > was.deer * 0.8) back = d - 23; }
+  if (!(hungry > was.lean + 0.3 && fewest < was.wolf * 0.8)) problems.push("wolves don't miss the deer you shot"); if (!back || back > 16) problems.push(`deer that were hunted out take ${back} days to come back`);
+  console.log(`the food web: with the deer hunted out the wolves go from ${Math.round(was.lean * 100)}% to ${Math.round(hungry * 100)}% hungry and down to ${Math.round((fewest / was.wolf) * 100)}% of what they were; the deer are back in ${back} days`);
+
+  for (const k of GRAZERS) for (let q = 0; q < 4; q++) if (!likes(k, q).length) problems.push(`a ${k} finds no plant it likes in ${seasonOf(q).id}`);
+
+  // one of each, by a river, with what it likes growing about
+  const land = { iron: () => 0, heightAt: (x: number) => (x > 20 ? -1 : 5), steep: () => 0, wood: () => 0, town: () => false, trunk: () => null, salt: () => false, biome: () => "meadow" as const, turf: () => 0,
+    plants: (x: number, z: number, r: number) => [["bilberry", 4, 3], ["garlic", -5, 2], ["bracken", 2, -6], ["avens", -3, -4], ["thistle", 6, 0]].map(([kind, X, Z]) => ({ kind, x: X, z: Z, y: 5, yaw: 0, s: 1 }) as import("./land").Plant).filter((p) => Math.hypot(p.x - x, p.z - z) < r) };
+  const P = { x: -30, z: 0, footY: 5, eye: [-30, 6, 0], swimming: false, low: false }; let ate = 0;
+  const c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1], nibble: () => !!++ate }, seated: true, say() {}, clock: () => ({ day: 0, hour: 12 }) } as unknown as Parameters<Wildlife["update"]>[2];
+  const watch = (kind: "deer" | "boar" | "goat" | "hare" | "bear" | "wolf", secs: number, how: (a: Wildlife["all"][number], w: Wildlife) => void, done: (a: Wildlife["all"][number]) => boolean, what: string) => {
+    const w = new Wildlife(land), h = w.add(kind, 0, 0); h.list.length = 1; const a = h.list[0]!; Object.assign(a, { x: 0, z: 0, t: 0 }); how(a, w);
+    for (let t = 0; t < secs; t += 0.1) { const own = w as unknown as { herds: unknown[]; lookT: number }; own.lookT = 9; w.update(0.1, t, c); if (done(a)) return; }
+    problems.push(`a ${kind} doesn't ${what}`);
+  };
+  for (const kind of ["deer", "boar", "goat", "hare", "wolf"] as const) watch(kind, 90, (a) => { a.thirst = 0.7; a.hunger = 0; }, (a) => a.thirst < 0.1 && a.x > 15, "go down to the water and drink");
+  const season = sky.season; sky.season = 1;
+  for (const kind of ["deer", "boar", "goat", "hare"] as const) { const n = ate; watch(kind, 150, (a) => { a.thirst = 0; a.hunger = 0.6; }, () => ate > n, "eat what it likes"); }
+  watch("bear", 240, (a) => { a.thirst = 0; a.hunger = 0.5; }, (a) => a.act?.do === "fish" && !!a.act.on, "fish");
+  watch("wolf", 90, (a, w) => { a.thirst = 0; a.hunger = 0.5; const d = w.add("deer", 14, 8).list; d.length = 1; Object.assign(d[0]!, { x: 14, z: 8, mood: "dead", meat: 3, hides: 1, t: 900 }); }, (a) => a.mood === "eat", "eat what lies dead");
+  sky.season = season;
 }
 
 // ── the great wolves of Ironwood: a pack comes for you one at a time, all of them after you if you run, and never past the edge of the wood ──

@@ -108,6 +108,8 @@ export type Layout = {
   /** the same for each place of a land with several towns, by the festival's `isle` (medieval/feasts.ts) */
   fairs?: Record<string, FairSpot>;
   /** what the season means for the hunting, told with the weather (medieval/wildlife.ts) */
+  /** how full of fish the water is at a place (0..1: medieval/ecology.ts), and that fish were taken out of it there */
+  fishery?: { stock(x: number, z: number): number; took(x: number, z: number, n: number): void };
   hunting?: () => { icon: string; name: string; sub: string };
 };
 export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>>; /** a rope laid on the ground to shoot from behind (from, to) */ rope?: readonly [readonly [number, number], readonly [number, number]] };

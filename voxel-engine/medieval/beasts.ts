@@ -1,5 +1,5 @@
 /**
- * The realm's wild animals, as models: red deer (stag and hind), boar, wolf, bear and lynx. They are made and
+ * The realm's wild animals, as models: red deer (stag and hind), boar, hare, wolf, bear and lynx, and the ravens that find what is dead. They are made and
  * they move like the farm's (island/chain/beasts.ts): low-poly parts on the same skeleton, two coats each, and a plain
  * version for far off. Own frame: +z ahead, y up, metres, standing on y = 0.
  */
@@ -7,7 +7,7 @@ import { DESIGNS, greatWolf } from "./greatwolf";
 import { addBeast, done, eyes, hull, post, INK, type Build, type Parts, type Row } from "../island/chain/beasts";
 import { Low, ball, hx, mix, tube, type RGB, type V3 } from "../farm/lowmesh";
 
-export type WildKind = "stag" | "hind" | "boar" | "wolf" | "bear" | "lion" | "greatwolf";
+export type WildKind = "stag" | "hind" | "boar" | "wolf" | "bear" | "lion" | "hare" | "greatwolf";
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k, unit = (v: number) => Math.max(0, Math.min(1, v));
 
 type Coat = { back: RGB; side: RGB; belly: RGB; leg: RGB; face: RGB; muzzle: RGB; ear: RGB };
@@ -135,6 +135,30 @@ const LYNX: Look = {
   },
 };
 
-const LOOKS: Record<Exclude<WildKind, "greatwolf">, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LYNX };
+// ── hare ── (long hind legs, a round rump, ears as long as its head)
+const HARE: Look = {
+  build: { legX: 0.05, foreZ: 0.115, hindZ: -0.11, hip: 0.135, upper: 0.065, lower: 0.085, neck: [0, 0.215, 0.135], neckL: 0.075, neckUp: 0.8, headL: 0.13, ear: [0.02, 0.042, -0.028], tail: [0, 0.225, -0.2], drop: 0.06, stride: 0.2, reach: 0.32, lift: 0.07, gallop: [1.2, 3.2] },
+  coats: [{ back: hx("#6e5a45"), side: hx("#94795a"), belly: hx("#ece3d2"), leg: hx("#8d7254"), face: hx("#937858"), muzzle: hx("#c4ab8a"), ear: hx("#7a624a") }, { back: hx("#625549"), side: hx("#857564"), belly: hx("#e6dfd2"), leg: hx("#7d6d5c"), face: hx("#85745f"), muzzle: hx("#b8a78f"), ear: hx("#675848") }],
+  // (high and round behind, falling away to the shoulders)
+  body: [[-0.225, 0.19, 0.025, 0.025], [-0.205, 0.192, 0.075, 0.075, 0.07], [-0.14, 0.198, 0.108, 0.108, 0.1], [-0.05, 0.19, 0.105, 0.098, 0.092], [0.05, 0.18, 0.088, 0.076, 0.082], [0.125, 0.182, 0.072, 0.066, 0.074], [0.17, 0.19, 0.028, 0.034]],
+  neck: [[-0.05, 0, 0.045, 0.05], [0, 0, 0.066, 0.068], [0.045, 0, 0.056, 0.058], [0.085, 0, 0.034, 0.036]],
+  head: [[-0.05, 0, 0.022, 0.022], [-0.034, 0.005, 0.05, 0.05], [0.004, 0.009, 0.061, 0.058], [0.042, 0, 0.052, 0.05], [0.073, -0.012, 0.035, 0.032], [0.089, -0.015, 0.016, 0.015]],
+  eye: [0.054, 0.014, 0.018, 0.015], rim: hx("#e6d3ac"), ear: [0.185, 0.03, 0.03, true], tuft: hx("#2b231d"),
+  tail: { at: [[0, -0.01, 0.015], [0, 0.005, -0.025], [0, 0.03, -0.044], [0, 0.06, -0.036]], r: [0.026, 0.042, 0.038, 0.008], tip: hx("#f7f1e4") }, leg: [0.036, 0.066, 0.02, 0.024],
+};
+
+// ── ravens ──
+const COAL = hx("#1f2026"), SHEEN = hx("#343a4a"), BILL = hx("#2c2a2a");
+let raven: { body: Float32Array; wing: Float32Array; left: Float32Array; shut: Float32Array } | null = null;
+/** a raven's parts: its body with the fan of its tail, a wing held out (to +x), and both wings folded */
+export const ravenParts = () => (raven ??= (() => {
+  const body = hull(6, [[-0.34, 0, 0.06, 0.008], [-0.2, 0, 0.035, 0.022], [-0.08, 0, 0.065, 0.06], [0.06, 0.005, 0.068, 0.066], [0.15, 0.02, 0.045, 0.048], [0.21, 0.03, 0.042, 0.043], [0.25, 0.028, 0.02, 0.022]], (j) => (j < 2 ? COAL : SHEEN));
+  body.add(tube([[0, 0.03, 0.235], [0, 0.024, 0.28], [0, 0.008, 0.31]], [0.018, 0.013, 0.002], BILL, 4));
+  const slab = (x0: number, x1: number, z0: number, z1: number, z2: number, z3: number, k: RGB) => hull(4, [[0, 0, 0.5, 0.008], [1, 0, 0.5, 0.004]], k).move(([x, y, s]) => { const t = x + 0.5; return [x0 + (x1 - x0) * s, y, (z0 + (z1 - z0) * t) * (1 - s) + (z2 + (z3 - z2) * t) * s]; });
+  const wing = new Low().add(slab(0.03, 0.27, -0.12, 0.11, -0.13, 0.12, SHEEN), slab(0.26, 0.56, -0.13, 0.12, -0.17, 0.0, COAL)).solid(), side = hull(4, [[-0.27, -0.005, 0.008, 0.012], [-0.05, 0.005, 0.016, 0.05], [0.1, 0.01, 0.01, 0.03]], COAL).shift(0.066, 0.01, 0);
+  return { body: done(body), wing: done(wing), left: done(wing.mirrored()), shut: done(new Low().add(side, side.mirrored())) };
+})());
+
+const LOOKS: Record<Exclude<WildKind, "greatwolf">, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LYNX, hare: HARE };
 /** make them known to the farm animals' drawing and movement */
 export function wildBeasts() { greatWolf("greatwolf", DESIGNS.mane, DESIGNS.thorn, DESIGNS.gaunt); for (const [k, L] of Object.entries(LOOKS)) addBeast(k, L.build, L.coats.length, (c, lo) => build(L, L.coats[c]!, lo)); }
