@@ -62,7 +62,7 @@ function cover(t: Tris, r: () => number, o: Mound) {
       const p: [V3, V3, V3, V3] = [on(q0, u), on(q0, v), on(q1, v), on(q1, u)];
       slab(t, p, 0.34, c, open && (i === 0 || i === n - 1) ? 0 : 0.05);
       if (k > 0) slab(t, p.map((s) => [s[0], s[1] - 0.32, s[2]] as V3) as [V3, V3, V3, V3], 0.6, pick(r, EARTH), open ? 0 : 0.04);
-      for (let j = 0; j < 3; j++) { const q = q1 + r() * (q0 - q1), s = on(q, u + r() * (v - u)); t.cone(s[0], s[1] - 0.04, s[2], 0.08, 0.16 + r() * 0.22, 3, pick(r, TURF)); }
+      for (let j = 0; j < 3; j++) { const e = r(), f = r(), s = [0, 1, 2].map((d) => (p[0][d]! * (1 - f) + p[1][d]! * f) * e + (p[3][d]! * (1 - f) + p[2][d]! * f) * (1 - e)) as V3; t.cone(s[0], s[1] - 0.07, s[2], 0.08, 0.16 + r() * 0.22, 3, pick(r, TURF)); }
     }
   }
   // the kerb: stones on edge round the foot, holding the earth in
@@ -226,7 +226,7 @@ export function weaversMound(): Part[] {
   for (const e of [-1, 1]) beam(t, [x + e * 0.75, 0, z + 0.22], [x + e * 0.75, 1.86, z - 0.3], 0.09, 0.09, M.oak);
   t.cylinder("x", x, 1.76, z - 0.24, 0.06, 1.75, 7, M.oakC); t.box(x - 0.78, 0.86, z - 0.04, x + 0.78, 0.93, z + 0.03, M.oakC);
   const dye = [CARVE.teal, M.red, M.cream, M.gold];
-  for (let k = 0; k < 6; k++) t.box(x - 0.58, 1.68 - (k + 1) * 0.1, z - 0.2, x + 0.58, 1.68 - k * 0.1, z - 0.17, dye[k % 4]!);
+  for (let k = 0; k < 6; k++) t.box(x - 0.58, 1.68 - (k + 1) * 0.1, z - 0.2, x + 0.58, k ? 1.68 - k * 0.1 : 1.74, z - 0.17, dye[k % 4]!);
   for (let k = 0; k < 15; k++) { const q = x - 0.56 + k * 0.08; t.box(q - 0.006, 0.34, z - 0.19, q + 0.006, 1.1, z - 0.178, M.cloth); if (k % 2 === 0) t.cylinder("z", q, 0.28, z - 0.18, 0.055, 0.05, 7, M.stoneD); }
   t.cylinder("y", WEAVERS.basket.x, 0.17, WEAVERS.basket.z, 0.26, 0.34, 9, M.rope, M.dark);
   return built(t, { lights: [{ p: [0.8, 1.6, -2.7], box: [-o.hx - 0.4, -0.5, o.cz - o.hz - 0.4, o.hx + 0.4, 4.2, sill(o) + 0.6], k: 2.1, rgb: [0.66, 1, 0.78], fixed: true }, { p: [0, 1.5, o.mouth - 2.6], box: [-1.3, -0.5, sill(o), 1.3, 2.7, o.mouth + 0.3], k: 0.8, rgb: [0.5, 1, 0.8], fixed: true }] });
