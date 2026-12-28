@@ -5163,7 +5163,11 @@ class CozyGame implements Game {
   private actor: Player | null = null;
   private get who() { return this.actor ?? this.h.player; }
   lights() { return this.nightLife.lights(); }
-  glows() { return this.nightLife.glows(); }
+  glows() {
+    const own = this.nightLife.glows(), more = this.extras.flatMap((e) => (e.halos?.length ? [e.halos] : [])); if (!more.length) return own;
+    const all = new Float32Array(own.length + more.reduce((n, h) => n + h.length, 0)); all.set(own); let at = own.length; for (const h of more) { all.set(h, at); at += h.length; }
+    return all;
+  }
   seaGlow() { return this.nightLife.seaGlow(); }
   held(eye: number[], dir: number[], bob: number) {
     const rod = this.seated || this.fishing.busy;

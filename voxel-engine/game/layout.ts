@@ -223,6 +223,8 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   readonly wares?: Wares;
   /** a hired carter's wagon (game/helpers.ts `captain`): told whether she works for you, it says where she is (null: nowhere about) */
   carter?(hired: boolean): { x: number; z: number } | null;
+  /** soft glowing points it has about it now: 8 numbers each, as farm/scene.ts `glows` */
+  readonly halos?: readonly number[];
   /** the top of what is solid of it at a point, or null: you walk round it */
   topAt?(x: number, y: number, z: number): number | null } & Partial<AnimalInteraction> & Partial<FerryHome>;
 

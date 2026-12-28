@@ -293,7 +293,9 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
     }
     return Math.abs(P.z);
   };
-  const run = nearest(7.5, false), walk = nearest(4.2, false), creep = nearest(2.1, true), wait = nearest(2.1, true, 0.5), back = nearest(2.1, true, 0.5, true);
+  // (a deer's ears are partly luck, so each way of coming is tried eight times)
+  const usual = (...a: Parameters<typeof nearest>) => { let d = 0; for (let i = 0; i < 8; i++) d += nearest(...a) / 8; return d; };
+  const run = usual(7.5, false), walk = usual(4.2, false), creep = usual(2.1, true), wait = usual(2.1, true, 0.5), back = usual(2.1, true, 0.5, true);
   console.log(`a deer bolts from you at ${[run, walk, creep, wait, back].map((d) => d.toFixed(1)).join(", ")} m: running, walking, creeping, creeping with pauses, and so from behind`);
   if (!(run > walk + 5 && walk > creep + 3 && creep > wait + 1 && wait > back + 1)) problems.push("creeping up on a deer doesn't get you nearer");
 }

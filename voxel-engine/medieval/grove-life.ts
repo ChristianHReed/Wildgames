@@ -14,6 +14,7 @@
  */
 import { Tris, hex } from "../farm/farm-scene";
 import { glow, type Light } from "../farm/fittings";
+import { darkness } from "../game/nightlife";
 import { sfx } from "../game/audio";
 import type { Extra, ExtraCtx, Noticed, Quarry } from "../game/layout";
 import { makeRows, type Bench } from "../game/making";
@@ -63,6 +64,7 @@ export class Hush {
 
 type Save = { favour: number; owed: number; gave: number; felled: number; found: boolean };
 const KEY = "island-grove-1", LIGHTS = [hex("#d9ffd0"), hex("#fff3b8"), hex("#c8f4ff")].map((c) => glow(c));
+const HALO = [[0.6, 1, 0.55], [1, 0.85, 0.4], [0.45, 0.85, 1]] as const;
 /** where their lights drift: about whom, how many, how high and how wide */
 const AT: readonly (readonly [Post, number, number, number])[] = [[BOWYER, 3, 1.5, 0.8], [WEAVER, 3, 1.6, 0.8], [SLEEPER, 2, 1.9, 0.9], [SPRING, 4, 1.4, 2], [HARP, 2, 1.8, 0.6], [STONE, 1, 1.5, 0.5]];
 
@@ -104,6 +106,7 @@ export class Grove implements Extra {
     this.thorn = Math.max(0, Math.min(1, this.thorn + (open ? -dt * 1.4 : dt * 1.4))); if (open && was === 1) sfx("rustle", { vol: 0.8 });
     if (near && this.s.owed && mouth < 4 && !this.inside && t > this.told) { this.told = t + 20; c.say("🌿 The thorns won't part. They remember the tree. Leave something on the stone", 3); }
     this.lit += ((this.here ? 1 : 0) - this.lit) * Math.min(1, dt * (this.here ? 0.8 : 5));
+    if (!near || this.lit <= 0.03) this.halos.length = 0;
     if (!near) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } return; }
     if ((this.wait -= dt) <= 0) { this.wait = 0.5; this.lamps = c.host.world.lights.filter((o) => Math.abs(o.p[0]! - G.x) < 18 && Math.abs(o.p[2]! - G.z) < 18); for (const o of this.lamps) if (!this.base.has(o)) this.base.set(o, 2.6); }
     for (const o of this.lamps) o.k = this.base.get(o)! * this.lit;
@@ -115,12 +118,15 @@ export class Grove implements Extra {
     this.mesh = new Float32Array(out); this.v++;
   }
   private shaft: [number, number, number] = [0, 0, 0];
+  /** the shine round each of their lights, once it's dark (8 numbers each: farm/scene.ts `glows`) */
+  readonly halos: number[] = [];
   /** the elves, as far as you can see them yet: small lights that drift about whatever they are at */
   private lights(t: number, out: number[]) {
+    this.halos.length = 0;
     let k = 0; const T = new Tris();
     for (const [o, n, y, w] of AT) for (let i = 0; i < n; i++, k++) {
       const a = t * (0.22 + (k % 4) * 0.06) + k * 2.4, R = w * (0.45 + 0.55 * Math.abs(Math.sin(t * 0.19 + k))), X = o.x + Math.cos(a) * R, Z = o.z + Math.sin(a) * R, Y = LEVEL + y + Math.sin(t * 0.7 + k * 1.7) * 0.28, r = (0.035 + 0.012 * Math.sin(t * 2.3 + k)) * this.lit, col = LIGHTS[k % 3]!;
-      T.ellipsoid(X, Y, Z, r, r * 1.25, r, a, 6, () => col);
+      T.ellipsoid(X, Y, Z, r, r * 1.25, r, a, 6, () => col); const h = HALO[k % 3]!; this.halos.push(X, Y, Z, 0.75 + 0.12 * Math.sin(t * 2.3 + k), h[0], h[1], h[2], 1.5 * this.lit * darkness());
       for (let j = 1; j < 4; j++) { const b = a - j * 0.09, e = r * (0.6 - j * 0.14); T.ellipsoid(o.x + Math.cos(b) * R, Y - j * 0.035, o.z + Math.sin(b) * R, e, e, e, 0, 4, () => col); }
     }
     put(T.a, 0, 0, 0, 0, out);

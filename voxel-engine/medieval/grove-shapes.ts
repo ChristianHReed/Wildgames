@@ -83,12 +83,15 @@ export function bower(seed: number): Part[] {
           t.quad(a, d, f, e, c); t.tri(a, foot, d, c);
         }
         // (what the leaves are laid on: a mat of rushes from hoop to hoop, seen from inside)
-        if (!j) { const m = lerp(lerp(A, B, 0.5), lerp(C, D, 0.5), 0.5), up: V3 = [(C[0] + D[0] - A[0] - B[0]) / 2, C[1] - A[1], (C[2] + D[2] - A[2] - B[2]) / 2], L = Math.hypot(...up), u = up.map((v) => v / L) as unknown as V3, w = Math.hypot(B[0] - A[0], B[2] - A[2]), w1 = Math.hypot(D[0] - C[0], D[2] - C[2]), sd: V3 = [(B[0] - A[0]) / w, 0, (B[2] - A[2]) / w], nn: V3 = [u[1] * sd[2] - u[2] * sd[1], u[2] * sd[0] - u[0] * sd[2], u[0] * sd[1] - u[1] * sd[0]]; t.obox(m, sd, u, nn, [(w + w1) / 4, L / 2, 0.02], M.thatchC); }
+        if (!j) { // (the shape of the bay itself, a little over its edges, so no snow comes through)
+          const S = (u: number, v: number, dy: number): V3 => { const e = lerp(lerp(A, B, u), lerp(C, D, u), v); return [e[0], e[1] + dy, e[2]]; }, [p, q, m, n] = [[-0.03, -0.03], [1.03, -0.03], [1.03, 1.03], [-0.03, 1.03]].map(([u, v]) => [S(u!, v!, -0.06), S(u!, v!, -0.09)] as const) as [readonly [V3, V3], readonly [V3, V3], readonly [V3, V3], readonly [V3, V3]];
+          t.quad(p[0], q[0], m[0], n[0], M.thatchC); t.quad(p[1], n[1], m[1], q[1], M.thatchC);
+        }
       }
     }
   }
-  t.cylinder("y", 0, 3.56, 0, 0.42, 0.08, 10, PALE, LEAF[2]!); // the crown
-  t.cylinder("y", 0, 0.03, 0, 2.45, 0.05, 18, M.thatchB, M.thatchA); // rushes on the floor
+  t.cylinder("y", 0, 3.57, 0, 0.6, 0.1, 10, PALE, M.thatchC); // the crown, wide enough to keep the snow out
+  t.cylinder("y", 0, 0.06, 0, 2.5, 0.12, 20, M.thatchB, M.thatchA); // rushes on the floor, thick enough to keep the ground and the snow out
   // a lamp of horn in a woven cage, hung from the crown: what burns in it is no candle (grove-life.ts)
   t.box(-0.01, 2.62, -0.01, 0.01, 3.55, 0.01, ROD); for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2, X = Math.cos(a), Z = Math.sin(a); t.tube([0, 2.64, 0], [X * 0.13, 2.45, Z * 0.13], 0.012, 0.012, 4, ROD); t.tube([X * 0.13, 2.45, Z * 0.13], [X * 0.05, 2.24, Z * 0.05], 0.012, 0.012, 4, ROD); } t.cylinder("y", 0, 2.23, 0, 0.07, 0.03, 8, ROD);
   return built(t, { lights: [{ p: [0, 2.42, 0], box: [-4.5, -0.6, -4.5, 4.5, 4, 5.5], k: 2.6, rgb: [0.75, 1, 0.8], own: true }] });
