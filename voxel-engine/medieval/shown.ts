@@ -141,7 +141,7 @@ export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown
   } else if (o.room === "inn") {
     KEGS.forEach(([what, icon], k) => fixed(`keg${k}`, L + 0.6, 0.57, -0.42 + k * 0.6, { icon, r: 0.27, use: (c) => drink(c, what, icon, o.who) }));
   } else if (o.room === "weaver") {
-    fixed("loom", L + 0.4, 1.1, 0.45, { icon: "🧵", r: 0.6, use: (c) => ((c.bag.Wool ?? 0) >= 3 ? { label: "Weave cloth from 3 wool", go: () => make(c, "Wool", 3, "Cloth", 1, "rustle", "🧵 A bolt of cloth, and hardly a crooked thread") } : chore(T, T.weaver, "Card the wool")(c)) });
+    fixed("loom", L + 0.4, 1.1, 0.45, { icon: "🧵", r: 0.6, use: (c) => ((c.bag.Wool ?? 0) >= 3 ? { label: "Weave cloth from 3 wool", go: () => make(c, "Wool", 3, "Cloth", 1, "rustle", "🧵 A bolt of cloth, and hardly a crooked thread") } : (c.bag.Down ?? 0) >= 8 ? { label: "Weave cloth from 8 down", go: () => make(c, "Down", 8, "Cloth", 1, "rustle", "🧵 A bolt of bog-cotton cloth, soft as a cloud") } : (c.bag.Nettles ?? 0) >= 10 ? { label: "Weave cloth from 10 nettles", go: () => make(c, "Nettles", 10, "Cloth", 1, "rustle", "🧵 A bolt of nettle cloth, and not a sting left in it") } : chore(T, T.weaver, "Card the wool")(c)) });
   } else if (o.room === "carpenter") {
     fixed("bench", L + 0.45, 0.95, 1.05, { icon: "🪚", r: 0.35, use: (c) => ((c.bag.Plane ?? 0) >= 1 ? bench("wood", "Work at the bench")(c) : chore(T, T.carpenter, "Saw planks")(c)) });
     fixed("shavings", L + 1.2, 0.03, 0.6, { icon: "🧹", r: 0.4, last: true, use: (c, m) => { const d = onceADay(c, m, "swept"); return d.ready ? { label: "Sweep the shavings", go: () => { d.done(); c.sound("rustle"); c.paid(2); c.say("🧹 Piers flips you two coins", 1.8); } } : null; } });
