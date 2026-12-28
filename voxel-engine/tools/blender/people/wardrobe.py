@@ -8,11 +8,11 @@ race, man or woman, at every build, and any pieces go together. To add one: writ
     hides   what of the body need not be drawn under it
 """
 import math
+from mathutils.bvhtree import BVHTree
 from kit import *
 from figure import *
 import hair as hr
 from figures import helm as _helm, plaid
-import creatures as cr
 
 WEAR = {}
 SLOTS = ["top", "legs", "feet", "hands", "armor", "straps", "belt", "shoulders", "cloak", "head"]
@@ -48,17 +48,18 @@ def ring_on(f, part, d, h, c, over, flare=0.0, jag=0.0, n=8):
     f._band(part, d, h, c, r[1] + over, r[2] + over, y=r[4], n=n, flare=flare, jag=jag)
 
 
-def sleeves(f, c, t, long=True, puff=0.0, cuff=None):
+def sleeves(f, c, t, long=True, puff=0.0, cuff=None, at=.62, over=None):
+    """over: the colour of what covers the shoulder itself (a vest over a shirt)"""
     from bases import profile
     from bases import arm
-    s = f.s; o = f.on["arm"] + t
+    s = f.s; o = f.on["arm"] + t; g = tall(f)
     for k in "RL":
         if long:
-            e = profile(f, "farm" + k)[-1][0] - .008; arm(f, k, c, o, end=e, puff=puff)
+            e = profile(f, "farm" + k)[-1][0] - .008; arm(f, k, c, o, end=e, puff=puff, crumple=.005 * g)
             if cuff: ring_on(f, "farm" + k, e - .030, .032, cuff, o + .004, n=10)
         else:
-            arm(f, k, c, o, end=s.ua * .62, puff=puff, fore=False)
-            if cuff: ring_on(f, "uarm" + k, s.ua * .55, s.ua * .09, cuff, o + puff + .003, n=10)
+            arm(f, k, c, o, end=s.ua * at, puff=puff, fore=False, crumple=.004 * g, col=(lambda i, j: over if i < 2 else c) if over else None)
+            if cuff: ring_on(f, "uarm" + k, s.ua * (at - .09), s.ua * .11, cuff, o + puff + .003, n=10)
     add(f, t, "arm", *(["fore"] if long else []))
 
 
@@ -104,7 +105,7 @@ def robe(f, c):
 
 def collar(f, t, c, gap=26, high=.022, thick=.006):
     """a standing collar that rises off the shoulders of the shirt, open at the throat"""
-    top = lerp(f.s.shz, f.s.neck, .50) - .006; r = f.neckr + .010; z1 = f.s.neck + high; G = []; N = 12; o = hugged(f, t + .006)
+    top = nape(f) - .004; r = f.neckr + .010; z1 = f.s.neck + high; G = []; N = 12; o = hugged(f, t + .006)
     for i, u in enumerate((0, .38, 1)):
         g = lerp(gap * .55, gap * 1.35, u); row = []
         for j in range(N + 1):
@@ -113,45 +114,66 @@ def collar(f, t, c, gap=26, high=.022, thick=.006):
     f.m.on("chest").sheet(G, thick, lambda i, j: c if (i + j) % 2 else dark(c, .92), away=lambda p: V((p.x, p.y, 0)), k=.03)
 
 
-def neckline(f, t, c, depth=.10, wide=15, lace=False):
-    """an open neck cut in a V, edged with `c`: the skin inside it and a border lying on the cloth"""
-    from bases import Z
-    m = f.m.on("chest"); top = lerp(f.s.shz, f.s.neck, .50); lo = top - depth * f.shape["H"] / 1.75 if f.shape else top - depth * .55; o = hugged(f, t + .002); N = 5; P = lambda u, d, e: f.body.p(d, lerp(lo, top, u), o + hugged(f, e)); w = lambda u: 1.5 + wide * u ** 1.25
-    m.loft([f.ring(z, 0, 24) for z in (lo - .03, lerp(lo, top, .5), top, max(f.s.neck - .038, lerp(top, f.s.neck, .2)))], f.skin, k=.012)  # (the chest behind the opening)
-    m.sheet([[P(i / N, w(i / N) * x, .001) for x in (-1, -.5, 0, .5, 1)] for i in range(N, -1, -1)], .002, f.skin, away=lambda p: V((0, -1, 0)), k=.012)
-    for sx in (-1, 1): m.sheet([[P(i / N, sx * w(i / N) * .96, .005), P(max(0, i / N - .06), sx * (w(i / N) + 9.5), .005)] for i in range(N, -1, -1)], .006, c, away=lambda p: V((p.x * .4, -1, 0)), k=.03)
-    m.sheet([[f.body.p(d, z, o + hugged(f, .004)) for z in (top + .006, top - .016 * f.s.shz)] for d in [wide + 1.5 + (360 - 2 * wide - 3) * j / 16 for j in range(17)]], .006, c, k=.03)
+def nape(f): return f.shape["torso"][-2][0] * f.shape["H"]  # where a shirt's collar lies on the slope of the neck
+def tall(f): return f.shape["H"] / 1.76
+
+
+def lay(f, x, z, o):
+    """the place on the front of the body seen at (x, z) from straight ahead, `o` metres of cloth over the skin"""
+    rx = f.body.at(z)[0] + o; u = min(.999, abs(x) / rx); d = math.degrees(math.asin(u ** (1 / f.body.e))); return f.body.p(math.copysign(d, x), z, hugged(f, o))
+
+
+def vee(f, lo, hi, w, o, c, thick=.002):
+    """an open neck seen through the cloth: a wedge from a point at height `lo` to `w` wide on each side at `hi`"""
+    N = 5; f.m.on("chest").sheet([[lay(f, w * lerp(.03, 1, u) * x, lerp(lo, hi, u), o) for x in (-1, -.5, 0, .5, 1)] for u in (1 - i / N for i in range(N + 1))], thick, c, away=lambda p: V((p.x * .5, -1, .2)), k=.03)
+
+
+def neckline(f, t, c, depth=.095, wide=.76, band=.016, lace=False, skin=True, back=True):
+    """a neck cut open in a wide V from the slopes of the shoulders, with a border of `c` along it and round behind. depth and band: shares of the height"""
+    H = f.shape["H"]; m = f.m.on("chest"); hi = nape(f) + .004 * H; lo = hi - depth * H; w = wide * f.body.at(hi)[0]; q = t + .002; b = band * H
+    if skin: m.loft([f.ring(z, 0, 24) for z in (lo - .03, lerp(lo, hi, .5), hi, lerp(hi, f.s.neck, .35))], f.skin, k=.012); vee(f, lo, hi, w, q + .003, f.skin)
+    ln = math.hypot(w, hi - lo); a, e = w / ln, (hi - lo) / ln; N = 5
+    for sx in (-1, 1):
+        G = []
+        for i in range(N + 1):
+            u = 1 - i / N; x, z = w * u, lerp(lo, hi, u); X, Y = x + b * e, z - b * a
+            if i == N: X, Y = 0, lo - b * 1.35
+            G.append([lay(f, sx * x, z, q + .007), lay(f, sx * X, Y, q + .005)])
+        m.sheet(G, .006, lambda i, j: c if i % 2 else dark(c, .90), away=lambda p: V((p.x * .6, -1, .3)), k=.06)
+    if back:
+        r = f.body.at(hi)[0] + q; d0 = math.degrees(math.asin(min(.999, w / r) ** (1 / f.body.e))) - 2; o = hugged(f, q + .003); m.sheet([[f.body.p(d, z, o) for z in (hi + .002, hi - b * .62)] for d in [d0 + (360 - 2 * d0) * j / 14 for j in range(15)]], .006, lambda i, j: c if i % 2 else dark(c, .90), away=lambda p: V((p.x, p.y, .6)), k=.06)
     if lace:
         for u in (.30, .62):
-            for sg in (1, -1): m.rod(P(u, -(w(u) + 3) * sg, .010), P(u + .18, (w(u) + 3) * sg, .010), .0032, .0032, "#5a3a26", 4)
+            for sg in (1, -1): m.rod(lay(f, -sg * (w * u + b * .5), lerp(lo, hi, u), q + .011), lay(f, sg * (w * u + b * .7), lerp(lo, hi, u + .22), q + .011), .0034, .0034, "#5a3a26", 4)
 
 
 # ───────── from the turnaround pictures ─────────
-@piece("Belted tunic", "top", 12, "#646a42", ("torso", "top"))
+@piece("Belted tunic", "top", 12, "#6b6744", ("torso", "top"))
 def smock(f, c):
     from bases import Z
-    t = .009; tr = "#54361f"; f.torso(c, hugged(f, t), z1=lerp(f.s.shz, f.s.neck, .50), n=16, col=weave(c, .93)); lo = .805 if f.sex == "m" else .865
-    f.skirt(c, top=Z(f, 1.02), hem=Z(f, lo), flare=.020, n=16, jag=.0, off=hugged(f, t + f.on["waist"] + .003), rows=3, col=lambda i, j: tr if i == 2 and f.sex == "m" else (dark(c, .93) if fleck(i, j) else c))
-    sleeves(f, c, t, long=False, puff=.004, cuff=tr); add(f, t, "chest", "waist"); neckline(f, t, tr)
+    t = .009; tr = "#4a301c"; g = tall(f); hem = Z(f, .805 if f.sex == "m" else .935); f.torso(c, hugged(f, t), z1=nape(f), n=14, crumple=.005 * g)
+    f.skirt(c, top=Z(f, .985), hem=hem, flare=.004, n=14, jag=.0, off=hugged(f, t + f.on["waist"] + .002), us=(0, .34, .66, .90, 1) if f.sex == "m" else (0, .4, .78, 1), crumple=.007 * g, col=lambda i, j: tr if i == 3 and f.sex == "m" else c)
+    sleeves(f, c, t, long=False, puff=.004, cuff=tr); add(f, t, "chest", "waist"); neckline(f, t, tr, depth=.090 if f.sex == "m" else .082)
 
 
-@piece("Laced tunic", "top", 12, "#46552f", ("torso", "top"))
+@piece("Laced tunic", "top", 12, "#4e5230", ("torso", "top"))
 def lacetunic(f, c):
     from bases import Z
-    t = .009; f.torso(c, hugged(f, t), z1=lerp(f.s.shz, f.s.neck, .50), n=16, col=weave(c)); f.skirt(c, top=Z(f, 1.02), hem=Z(f, .80), flare=.024, n=16, jag=.0, off=hugged(f, t + f.on["waist"] + .003), rows=3, col=weave(c))
-    sleeves(f, c, t, long=False, puff=.005, cuff=dark(c, .86)); add(f, t, "chest", "waist"); neckline(f, t, dark(c, .84), depth=.075, wide=12, lace=True)
+    t = .009; g = tall(f); f.torso(c, hugged(f, t), z1=nape(f), n=14, crumple=.007 * g); f.skirt(c, top=Z(f, .972), hem=Z(f, .84), flare=.006, n=14, jag=.0, off=hugged(f, t + f.on["waist"] + .002), us=(0, .34, .66, .93, 1), crumple=.009 * g)
+    sleeves(f, c, t, long=False, puff=.005, cuff=dark(c, .86), at=.46 if f.race == "dwarf" else .62); add(f, t, "chest", "waist"); neckline(f, t, dark(c, .84), depth=.070, wide=.82, band=.013, lace=True)
 
 
-@piece("Slit coat tunic", "top", 12, "#702428", ("torso", "arm", "top"))
+@piece("Slit coat tunic", "top", 12, "#6b2522", ("torso", "arm", "top"))
 def redcoat(f, c):
     from bases import Z, profile
-    t = .010; f.torso(c, hugged(f, t), n=16, col=weave(c)); f.skirt(dark(c, .45), top=Z(f, 1.0), hem=Z(f, .80), flare=.006, n=14, jag=.0, off=hugged(f, t + f.on["waist"]) * .6, rows=2); f.skirt(c, top=Z(f, 1.02), hem=Z(f, .775), flare=.030, n=16, jag=.0, off=hugged(f, t + f.on["waist"] + .011), gap=9, rows=3, col=weave(c)); sleeves(f, c, t, puff=.006); add(f, .006, "fore"); add(f, t, "chest", "waist")
+    t = .010; g = tall(f); f.torso(c, hugged(f, t), z1=nape(f), n=14, crumple=.008 * g); under = "#4a3322"; f.skirt(under, top=Z(f, 1.0), hem=Z(f, .80), flare=.0, n=14, jag=.0, off=hugged(f, t + f.on["waist"]) * .6, rows=2)
+    f.skirt(c, top=Z(f, .965), hem=Z(f, .775), flare=.012, n=14, jag=.0, off=hugged(f, t + f.on["waist"] + .008), gap=10, us=(0, .33, .66, .93, 1), crumple=.009 * g); sleeves(f, c, t, puff=.006); add(f, .006, "fore"); add(f, t, "chest", "waist"); neckline(f, t, dark(c, .82), depth=.060, wide=.85, band=.012)
 
 
 @piece("Elven tunic", "top", 12, "#4f6585", ("torso", "arm", "top"))
 def elventunic(f, c):
     from bases import Z
-    t = .008; tr = dark(c, .74); f.torso(c, hugged(f, t), z1=lerp(f.s.shz, f.s.neck, .50), n=16, col=weave(c, .93)); sleeves(f, c, t, puff=.005); o = hugged(f, t + f.on["waist"] + .003); m = f.m
+    t = .008; tr = dark(c, .74); f.torso(c, hugged(f, t), z1=nape(f), n=14, col=weave(c, .93), crumple=.004 * tall(f)); sleeves(f, c, t, puff=.005); o = hugged(f, t + f.on["waist"] + .003); m = f.m
     tail = lambda d: -.17 * f.shape["H"] / 1.86 * max(0, -math.cos(math.radians(d))) ** 3 - .045 * max(0, abs(math.sin(math.radians(d)))) ** 6 if f.shape else -.05 * max(0, -math.cos(math.radians(d))) ** 3
     f.skirt(c, top=Z(f, 1.02), hem=Z(f, .80), flare=.026, n=20, jag=.0, off=o, gap=8, rows=4, lift=tail, col=lambda i, j: tr if i == 3 or j in (0, 19) else (dark(c, .92) if fleck(i, j) else c)); f.skirt(light(c, .08), top=Z(f, 1.0), hem=Z(f, .82), flare=.016, n=14, jag=.0, off=o * .7, rows=2)
     for d in (152, -152): f.panel(tr, w=.034, top=Z(f, .99), hem=Z(f, .72), deg=d, off=o + hugged(f, .010), flare=.034, point=.0, rows=3)
@@ -160,43 +182,43 @@ def elventunic(f, c):
     z0, z1 = Z(f, 1.215), lerp(f.s.shz, f.s.neck, .72); P = lambda d, z, e: f.body.p(d, z, hugged(f, t + e)); m.on("chest")  # crossed over from the left shoulder
     m.sheet([[P(lerp(34, -20, i / 6), lerp(z1 - .02, z0 - .10, i / 6), .005), P(lerp(24, -34, i / 6), lerp(z1 - .02, z0 - .10, i / 6), .005)] for i in range(7)], .005, tr, away=lambda p: V((0, -1, 0)))
     m.sheet([[P(lerp(-34, 2, i / 4), lerp(z1 - .02, z0, i / 4), .007), P(lerp(-22, 8, i / 4), lerp(z1 - .02, z0 + .02, i / 4), .007)] for i in range(5)], .005, tr, away=lambda p: V((0, -1, 0)))
-    neckline(f, t + .002, tr, depth=.075, wide=13); collar(f, t + .002, tr); add(f, t, "chest", "waist"); return
+    neckline(f, t + .002, tr, depth=.070, wide=.60); collar(f, t + .002, tr); add(f, t, "chest", "waist"); return
 
 
-@piece("Ranger vest and shirt", "top", 12, "#3f5a34", ("torso", "top"))
+@piece("Ranger vest and shirt", "top", 12, "#545a35", ("torso", "top"))
 def rangervest(f, c):
     from bases import Z
-    t = .008; cr_ = "#dccfb2"; sleeves(f, cr_, t, long=False, puff=.008, cuff=dark(cr_, .9)); add(f, t, "chest", "waist"); z1 = lerp(f.s.shz, f.s.neck, .72); f.torso(cr_, hugged(f, t), z0=Z(f, 1.15), z1=z1, n=16, col=weave(cr_, .95)); o = hugged(f, t + .007)
-    neckline(f, t, cr_, depth=.095, wide=9); V_ = lambda i, j: cr_ if False else (dark(c, .86) if fleck(i, j) else c); f.torso(c, o, z0=Z(f, .97), z1=Z(f, 1.285), n=16, col=V_); m = f.m.on("chest"); top = Z(f, 1.435); lo = Z(f, 1.25)
-    for sx in (-1, 1):  # each side of the open neck, over the shoulder and out past it
-        G = [[f.body.p(sx * lerp(d0, d1, u), lerp(za, zb, u), o + hugged(f, .004)) for u in (0, .33, .66, 1)] for d0, d1, za, zb in ((2, 88, lo - .02, lo - .02), (14, 92, lerp(lo, top, .4), lerp(lo, top, .4)), (26, 92, lerp(lo, top, .8), lerp(lo, top, .74)), (50, 90, top + .004, top - .012))]
-        G.append([f.body.p(sx * lerp(118, 92, u), top - .012 * u, o + hugged(f, .004)) for u in (0, .33, .66, 1)]); G.append([f.body.p(sx * lerp(178, 92, u), lo, o + hugged(f, .004)) for u in (0, .33, .66, 1)]); m.sheet(G, .007, V_, away=lambda p: V((p.x, p.y, .1)))
-        j = f.s.pivots()["uarmL" if sx > 0 else "uarmR"]; h = f.s.shz; w = f.arm * .066; m.sheet([[j + V((sx * x, y, z)) for y, z in ((-.050 * w / .034, -.012), (-.022, w * 1.25), (.022, w * 1.25), (.050 * w / .034, -.012))] for x, z in ((-.045, 0), (.030, 0))], .007, dark(c, .9), away=lambda p: V((0, p.y, 1)))
-    f.skirt(c, top=Z(f, 1.02), hem=Z(f, .845), flare=.018, n=14, jag=.03, off=hugged(f, t + .008 + f.on["waist"]), gap=5, rows=2, col=V_)
-    collar(f, t, cr_, gap=24, high=.026, thick=.005); add(f, .008, "chest", "waist")
+    t = .007; g = tall(f); H = f.shape["H"]; linen = "#cdbb98"; dk = dark(c, .80); hi = nape(f); sleeves(f, linen, t + .004, long=False, puff=.004, cuff=dark(linen, .92), at=.42, over=c)
+    f.torso(c, hugged(f, t + .005), z0=Z(f, .97), z1=hi, n=14, crumple=.004 * g); q = t + .008; w = f.body.at(hi)[0]
+    vee(f, hi - .090 * H, hi + .004 * H, w * .98, q, linen); neckline(f, q + .003, linen, depth=.060, wide=.46, band=.010, back=False)
+    ln = .090 * H; m = f.m.on("chest")
+    for sx in (-1, 1):  # the vest's own edge, turned back
+        m.sheet([[lay(f, sx * w * .98 * u, hi - ln * (1 - u), q + .006), lay(f, sx * min(w * 1.25, w * .98 * u + .016 * H * (u > 0)), hi - ln * (1 - u) - .012 * H * (1 if u else 1.9), q + .005)] for u in (1, .75, .5, .25, 0)], .006, dk, away=lambda p: V((p.x * .5, -1, .3)), k=.05)
+        j = f.s.pivots()["uarmL" if sx > 0 else "uarmR"]; r = f.shape["arm"][0] * H; x0, x1 = -.030 * H, .034 * H  # and a cap drawn to a point over the shoulder
+        m.sheet([[j + V((sx * x, y * r * k, z * r + dz)) for y, z in ((-1.22, -.55), (-1.12, .35), (-.5, 1.12), (0, 1.28), (.5, 1.12), (1.12, .35), (1.22, -.55))] for x, k, dz in ((x0, 1.02, .014 * H), (0, 1.04, .004 * H), (x1 * .75, .96, -.001 * H))] , .006, lambda i, j_: c if (i + j_) % 2 else dk, away=lambda p: V((0, p.y, 1)))
+    f.skirt(c, top=Z(f, .985), hem=Z(f, .885), flare=.004, n=14, jag=.0, off=hugged(f, t + .005 + f.on["waist"]), rows=2, col=weave(c, .92), lift=lambda d: -.028 * H * (max(0, math.cos(math.radians(d))) ** 6 + max(0, -math.cos(math.radians(d))) ** 6) + .010 * H * abs(math.sin(math.radians(d))) ** 4)
+    collar(f, t + .004, linen, gap=24, high=.026 * g, thick=.005); add(f, t + .005, "chest", "waist")
 
 
 # ───────── legs ─────────
-def breech(f, c, t, puff=0.0, end=None, col=None, n=10):
+def breech(f, c, t, puff=0.0, end=None, col=None, n=10, crumple=.007):
     """drawn over both legs from the waist: to the ankle, or to `end` metres below the knee"""
-    from bases import leg, hare_thigh, Z
-    s = f.s; o = f.on["thigh"] + t; zs = [s.hipz - .035, s.hipz, lerp(s.hipz, s.waist, .5), s.waist + .012]; W = lambda z: hugged(f, t + .003); m = f.m.on("hips")
-    m.loft([[V((q.x * .62, q.y * .72, s.hipz - .080 * f.leg - .040)) for q in f.ring(s.hipz - .05, W(0), 14)]] + [f.ring(z, W(z), 14) for z in zs] + [f.ring(s.waist + .014, -.002, 14)], c)
-    for k, sx in (("R", -1), ("L", 1)):
-        if f.race == "burrow": hare_thigh(f, k, sx, c, o, puff + .010); continue
-        leg(f, k, c, o, end=end, puff=puff, col=col, n=n)
-    add(f, t, "thigh", "waist"); add(f, t if end is None else 0, "shin")
+    from bases import leg, Z
+    s = f.s; o = f.on["thigh"] + t; g = tall(f); W = lambda z: hugged(f, t + .003); m = f.m.on("hips")
+    from bases import seat_of
+    m.loft(seat_of(f, W(0)) + [f.ring(lerp(s.hipz, s.waist, .55), W(0), 14), f.ring(s.waist + .012, W(0), 14, spin=180 / 14), f.ring(s.waist + .014, -.002, 14, spin=180 / 14)], c, turn=[0, .5, 0, .5, 0, .5, .5], k=.10)
+    for k in "RL": leg(f, k, c, o, end=end, puff=puff, col=col, n=n, crumple=crumple * g)
+    add(f, t, "thigh", "waist"); add(f, t + .3 * crumple * g if end is None else 0, "shin")
 
 
 @piece("Trousers", "legs", 5, "#5d4a38", ("leg", "hips"))
-def trousers(f, c): breech(f, c, .007, puff=.004)
+def trousers(f, c): breech(f, c, .007, puff=.005, crumple=.013 if f.race == "dwarf" else .010)
 
 
 @piece("Striped breeches", "legs", 5, "#2f5357", ("hips",))
 def breeches(f, c):
     st = lambda i, j: "#c5cbb6" if j % 4 == 1 else (c if j % 2 else dark(c, .85)); breech(f, c, .008, puff=.022, end=.055, col=st, n=16)
-    if f.race != "burrow":
-        for k in "RL": ring_on(f, "shin" + k, .040, .030, dark(c, .7), .012)
+    for k in "RL": ring_on(f, "shin" + k, .040, .030, dark(c, .7), .012)
 
 
 @piece("Plaid kilt", "legs", 6, "#24513f", ("hips",))
@@ -213,49 +235,53 @@ def skirts(f, c):
 
 
 # ───────── feet ─────────
-def foot(f, c, sole=None):
-    """a boot's foot: a round toe cap, a strap over the instep, a thick sole and a heel"""
-    from bases import profile
-    s, m = f.s, f.m; T, E, W = (v * f.shape["H"] for v in f.shape["foot"]); P = profile(f, "shinL")[-1]; y1 = P[4]; hi = s.knee - P[0]; o = f.on["shin"] + .008; sole = sole or dark(c, .55); st = hi * .15
+def foot(f, c, sole=None, strap=None):
+    """a boot's foot as one leather shape: slack folds at the ankle, a sloping instep, a blunt toe, a sole and a heel block. strap: a buckled strap over the instep"""
+    from bases import profile, at_height
+    s, m = f.s, f.m; H = f.shape["H"]; T, E, W = (v * H for v in f.shape["foot"]); toe = f.shape.get("toe", .05) * H; P = profile(f, "shinL"); y1 = P[-1][4]; hi = s.knee - P[-1][0]; r = P[-1][2]; o = f.on["shin"] + .006; fem = f.sex == "f" and f.thin < 1
+    sole = sole or dark(c, .80); st = H * (.024 if fem else .018 if f.thin < 1 else .024); top = hi * 1.62; R = [(s.knee - p[0], p[1], p[2], 0, p[4]) for p in P]; n = 10
+    S = [(E, W * .60, hi * .60), (E * .80, W * .80, hi * .84), (y1 - r * .1, W * .86, hi * .98), (y1 - r * 1.05, W * .88, hi * .93), (lerp(y1 - r, -T, .36), W * .94, lerp(hi * .9, toe, .62)), (-T * .66, W * 1.02, toe * 1.04), (-T * .86, W * .95, toe * .93), (-T * .97, W * .72, toe * .72), (-T, W * .56, toe * .45)]
+    arch = lambda q, y, w, h, e=0.0: [q(-w - e, y, st), q(w + e, y, st), q(w * 1.02 + e, y, lerp(st, h, .52)), q(w * .74 + e * .8, y, lerp(st, h, .88)), q(w * .28, y, h + e), q(-w * .32, y, h + e), q(-w * .76 - e * .8, y, lerp(st, h, .86)), q(-w - e, y, lerp(st, h, .50))]
     for k in "RL":
         p = s.pivots()["shin" + k]; sx = -1 if k == "R" else 1; q = lambda x, y, z: V((p.x + sx * x, y, z)); m.on("shin" + k)
-        H = [(E * .94, W * .62, hi * .62), (E * .66, W * .82, hi * 1.0), (y1 - P[2] * .2, W * .88, hi * 1.10), (y1 - P[2] * 1.25, W * .92, hi * 1.0), (-T * .44, W * 1.0, hi * .80), (-T * .72, W * 1.05, hi * .68), (-T * .92, W * .84, hi * .52), (-T, W * .48, hi * .34)]
-        m.loft([[q(-w * .96, y, st), q(w * 1.0, y, st), q(w * 1.02, y, st + (h - st) * .45), q(w * .60, y, h), q(-w * .60, y, h), q(-w * .98, y, st + (h - st) * .45)] for y, w, h in H], lambda i, j: c if (i + j) % 3 else dark(c, .88))
-        m.loft([[q(-w * 1.05, y, z0), q(w * 1.09, y, z0), q(w * 1.09, y, st + .003), q(-w * 1.05, y, st + .003)] for y, w, z0 in ((E, W * .70, 0), (E * .60, W * .88, 0), (E * .30, W * .90, 0), (E * .26, W * .90, st * .45), (-T * .30, W * .94, st * .45), (-T * .38, W * .97, 0), (-T * .76, W * 1.0, 0), (-T * .95, W * .82, 0), (-T * 1.03, W * .50, 0))], sole)
-        ring_on(f, "shin" + k, s.knee - hi * 1.42, hi * .24, dark(c, .74), o + .003)
+        m.loft([arch(q, *v) for v in S], lambda i, j: c if fleck(i, j) else dark(c, .90), k=.07)
+        Q = []; turn = []
+        for i, (z, e) in enumerate(((top, .000), (hi * 1.40, .0035), (hi * 1.20, -.001), (hi * 1.04, .0045), (hi * .84, .001), (hi * .60, .0))):
+            v = at_height(R, max(z, hi)); t = .5 * (i % 2); turn.append(t); e = o + e * H / 1.76 * 1.5; Q.append([q(math.sin(a) * (v[1] + e), v[4] - math.cos(a) * (v[2] + e), z + .004 * H * math.cos(a) * (0 < i < 4) + .003 * H * crease(i, j, 5)) for j, a in enumerate(2 * math.pi * (j + .5 + t) / n for j in range(n))])
+        m.loft(Q, lambda i, j: c if fleck(i, j) else dark(c, .88), k=.07, turn=turn)
+        up = st * (.55 if not fem else .72)
+        m.loft([[q(-w * 1.05, y, z0), q(w * 1.08, y, z0), q(w * 1.08, y, st + .004), q(-w * 1.05, y, st + .004)] for y, w, z0 in ((E * 1.04, W * .62, 0), (E * .80, W * .84, 0), (E * .22, W * .88, 0), (E * .16, W * .88, up), (-T * .22, W * .92, up), (-T * .36, W * .97, 0), (-T * .70, W * 1.04, 0), (-T * .90, W * .96, 0), (-T * 1.04, W * .60, 0))], sole, k=.05)
+        if strap:
+            a, b = S[3], S[4]; e = .006 * H; w = .62; G = [[lerp(u, v, x) for u, v in zip(a, b)] for x in (.30, .30 + w)]; B = [arch(q, *g, e) for g in G]; m.sheet([[B[0][j], B[1][j]] for j in (1, 2, 3, 4, 5, 6, 7, 0)], .004, strap, k=.05, away=lambda v: V((v.x - p.x, 0, .6)))
+            j = (B[0][2] + B[1][2] + B[0][1] + B[1][1]) / 4 + V((sx * .004, 0, .010 * H)); rr = .016 * H; D = [V((0, y, z)) for y, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            for i in range(4): m.rod(j + D[i] * rr, j + D[(i + 1) % 4] * rr, .0035 * H, .0035 * H, dark(BRASS, .8), 4)
 
 
-def shaft(f, c, top, t=.008):
-    from bases import grow, Z
-    from bases import profile
-    s = f.s; o = f.on["shin"] + t; d0 = max(.03, s.knee - Z(f, top)); d1 = profile(f, "shinL")[-1][0] + .02
-    for k in "RL": grow(f, "shin" + k, c, o, d0=d0, d1=d1, col=lambda i, j: c if i % 2 else dark(c, .88))
+def shaft(f, c, top, t=.006):
+    """a boot's leg from height `top` down to its slack ankle"""
+    from bases import grow, Z, profile
+    s = f.s; o = f.on["shin"] + t; d0 = max(.03, s.knee - top); d1 = s.knee - (s.knee - profile(f, "shinL")[-1][0]) * 1.58
+    for k in "RL": grow(f, "shin" + k, c, o, d0=d0, d1=d1, n=10, col=lambda i, j: c if fleck(i, j) else dark(c, .88))
     return d0, o
 
 
-def paws(f, cols):
-    for k, sx in (("R", -1), ("L", 1)): cr.hare_wraps(f, k, sx, cols)
-
-
-@piece("Tall boots", "feet", 20, "#6b3f24", ("foot",))
+@piece("Tall boots", "feet", 20, "#3f2d1d", ("foot",))
 def boots(f, c):
-    if f.race == "burrow": return paws(f, (c, dark(c, .8)))
-    foot(f, c); d0, o = shaft(f, c, .40); L = f.s.knee
+    """a turned cuff under the knee, a leather leg and a foot with a sole and a heel; the dwarves' have a buckled strap"""
+    H = f.shape["H"]; z0, z1 = (v * H for v in f.shape["cuff"]); foot(f, c, strap=dark(c, .86) if f.race == "dwarf" else None); d0, o = shaft(f, c, z0 - .012 * H); L = f.s.knee; cc = light(c, .05)
     for k in "RL":
-        ring_on(f, "shin" + k, d0 - .022, .075 * L / .48, light(c, .08), o + .010, flare=.008)
-        for u in (.40, .68): ring_on(f, "shin" + k, lerp(d0, L, u), .018, dark(c, .62), o + .002)
+        ring_on(f, "shin" + k, L - z0, z0 - z1, cc, o + .009 * tall(f), flare=.004, n=9); ring_on(f, "shin" + k, L - z0 - .004 * H, .010 * H, dark(c, .80), o + .005 * tall(f), n=9)
 
 
 @piece("Fur boots", "feet", 20, "#6b3626", ("foot",))
 def furboots(f, c):
-    if f.race == "burrow": return paws(f, (c, "#c2a97c"))
-    foot(f, c); d0, o = shaft(f, c, .33); q = "#c2a97c"; L = f.s.knee; h = .070 * L / .48
+    from bases import Z
+    foot(f, c); d0, o = shaft(f, c, Z(f, .33)); q = "#c2a97c"; L = f.s.knee; h = .070 * L / .48
     for k in "RL": ring_on(f, "shin" + k, d0 + .010, h, dark(q, .82), o + .008, flare=.020, jag=.040, n=7); ring_on(f, "shin" + k, d0 - .016, h * .8, q, o + .012, flare=.022, jag=.030, n=7)
 
 
 @piece("Shoes and leg wraps", "feet", 20, "#7a5a3c", ("foot",))
 def wraps(f, c):
-    if f.race == "burrow": return paws(f, ("#cdb98e", "#7a6a55", "#a3412f"))
     foot(f, c); L = f.s.knee; w = "#b7a888"; o = f.on["shin"] + .006; n = 6; a = L * .16; b = L - .085
     for k in "RL":
         for i in range(n): d = lerp(a, b, i / n); ring_on(f, "shin" + k, d, (b - a) / n * 1.08, w if i % 2 else dark(w, .84), o, flare=.003)
@@ -269,13 +295,13 @@ def gloves(f, c):
     for k in "RL": e = profile(f, "farm" + k)[-1][0]; ring_on(f, "farm" + k, e - .070 * f.s.fa / .285, .075 * f.s.fa / .285, dark(c, .86), f.on["fore"] + .008, flare=-.004)
 
 
-@piece("Leather bracers", "hands", 30, "#7a4a2a", ())
+@piece("Leather bracers", "hands", 30, "#4a3424", ())
 def bracers(f, c):
-    from bases import grow, profile
-    l = f.s.fa; o = f.on["fore"] + (.024 if f.thin == 1 else .008)
+    """three bands of thick leather lying over each other from the wrist up"""
+    from bases import profile
+    H = f.shape["H"]; o = f.on["fore"] + .006; P = profile(f, "farmL"); e = P[-1][0]; l = .115 * H if f.race == "dwarf" else .10 * H; w = max(r[1] for r in P) * (.88 if f.race == "dwarf" else 1) + o; w1 = lerp(P[-1][1] + o, w, .60 if f.race == "dwarf" else .35)
     for k in "RL":
-        e = profile(f, "farm" + k)[-1][0]; grow(f, "farm" + k, c, o, d0=l * .16, d1=e - .012, col=lambda i, j: c if (i + j) % 2 else dark(c, .86))
-        for u in ((.12, .88) if f.thin == 1 else (.2, .5, .8)): ring_on(f, "farm" + k, lerp(l * .16, e - .012, u) - .006, .013, dark(c, .5), o + .003)
+        for i in range(3): u = i / 3; r = lerp(w, w1, u) + .004 * (2 - i) * tall(f); f._band("farm" + k, e - l + l * u, l * .36, c if i % 2 else dark(c, .90), r, r * 1.06, n=9, flare=.001)
 
 
 @piece("Steel bracers", "hands", 30, "#8d98a1", ("hand",))
@@ -314,15 +340,23 @@ def coat(f, c):
     add(f, t, "chest", "waist")
 
 
-@piece("Crossed straps", "straps", 45, "#5a3a26", ())
+@piece("Crossed straps", "straps", 45, "#4c3422", ())
 def straps(f, c):
+    """over each shoulder and across to the other side, front and back, meeting under the arm; a ring where they cross"""
     from bases import Z
-    o = hugged(f, f.on["chest"] + .007); w = .040 * (1.25 if f.thin == 1 else .9); hi, lo = Z(f, 1.40), Z(f, 1.10); q = .28 if f.sex == "m" else 0
-    f.strap(c, (-44, hi), (74, lo), w=w, off=o); f.strap(c, (44, hi), (-74, lo), w=w, off=o + hugged(f, .006)); f.strap(c, (128, hi), (250, lo), w=w, off=o); f.strap(c, (232, hi), (110, lo), w=w, off=o + hugged(f, .006))
-    for sx in (-1, 1):
-        a, b = f.body.p(sx * 44, hi, o), f.body.p(sx * 128, hi, o); top = f.s.shz + .060 * f.arm + f.on["chest"] + .004; x = (a.x + b.x) / 2; f.m.on("chest").lock([a - V((0, 0, .012)), V((x, a.y * .55, top - .006)), V((x, .010, top + .006)), V((x, b.y * .55, top - .006)), b - V((0, 0, .012))], [V((sx * .2, -1, .3)), V((0, -.4, 1)), V((0, 0, 1)), V((0, .4, 1)), V((sx * .2, 1, .3))], [w] * 5, [.007] * 5, c)
-    z = lerp(hi, lo, 44 / 118); p = f.body.p(0, z, o + hugged(f, .012)); m = f.m.on("chest"); r = w * .82; D = [V((0, 0, r * 1.15)), V((r, 0, 0)), V((0, 0, -r * 1.15)), V((-r, 0, 0))]
-    for i in range(4): m.rod(p + D[i], p + D[(i + 1) % 4], .0055, .0055, "#9aa0a0", 4)
+    H = f.shape["H"]; o = hugged(f, f.on["chest"] + .006); w = (.036 if f.thin == 1 else .024) * H; hi = f.s.shz + .012 * H; lo = {("dwarf", "m"): .545, ("dwarf", "f"): .580}.get((f.race, f.sex), .665 if f.sex == "f" else .66) * H; a0 = 44; k = hugged(f, .005)
+    for s, e in ((1, 0), (-1, k)):
+        f.strap(c, (-a0 * s, hi), (90 * s, lo), w=w, off=o + e, n=11); f.strap(c, ((180 - a0) * s + (0 if s > 0 else 360), hi), (270 if s > 0 else 90, lo), w=w, off=o + e, n=11)
+    F = [(p, q) for p, q, _ in f.m.faces if p == "chest" or isinstance(p, tuple)]; vs, fs = [], []
+    for _, q in F: fs.append(list(range(len(vs), len(vs) + len(q)))); vs += q
+    T = BVHTree.FromPolygons(vs, fs); m = f.m.on("chest")
+    for sx in (-1, 1):  # over the top, lying on whatever is there
+        a, b = f.body.p(sx * a0, hi, o), f.body.p(sx * (180 - a0), hi, o); P = [a - V((0, 0, .010))]; x = (a.x + b.x) / 2
+        for u in (.18, .38, .60, .82):
+            y = lerp(a.y, b.y, u); h, *_ = T.ray_cast(V((x, y, f.s.neck + .3)), V((0, 0, -1))); P.append((h or V((x, y, f.s.shz))) + V((0, 0, .004)))
+        P.append(b - V((0, 0, .010))); m.lock(P, [V((sx * .3, -1, .5)), V((sx * .2, -.7, 1)), V((sx * .2, -.1, 1)), V((sx * .2, .1, 1)), V((sx * .2, .7, 1)), V((sx * .3, 1, .5))], [w] * 6, [.007] * 6, c, k=.04)
+    z = lerp(hi, lo, a0 / (90 + a0)); p = f.body.p(0, z, o + k + hugged(f, .010)); r = w * .86; D = [V((0, 0, r * 1.15)), V((r, 0, 0)), V((0, 0, -r * 1.15)), V((-r, 0, 0))]; met = BRASS if f.race == "dwarf" and f.sex == "m" else "#8f8b80"
+    for i in range(4): m.rod(p + D[i], p + D[(i + 1) % 4], .0042 * H, .0042 * H, met, 4)
 
 
 @piece("Wristbands", "hands", 30, "#4a2e1e", ())
@@ -331,27 +365,49 @@ def wristbands(f, c):
     for k in "RL": e = profile(f, "farm" + k)[-1][0]; ring_on(f, "farm" + k, e - .070, .058, c, f.on["fore"] + .005, flare=.002); ring_on(f, "farm" + k, e - .046, .010, dark(c, .7), f.on["fore"] + .008)
 
 
-@piece("Simple belt", "belt", 50, "#54341f", ())
+def buckled(f, c, h, z, met, r=None):
+    """a wide belt lying close, with a big plain frame of a buckle, its prong and two keeper loops"""
+    H = f.shape["H"]; o = hugged(f, f.on["waist"] + .004); m = f.m; h *= H; f.belt(c, h=h / (.5 + .5 * f.thin), z=z, off=o, bk=None, n=18, low=lambda d: f._clear(d, z - h / 2) + hugged(f, .004)); r = (r or .62) * h; at = f.body.p(0, z, o) + V((0, -.012, 0)); m.on("hips"); D = [V((x * r * 1.08, 0, y * r)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; b = r * .15
+    ring = lambda k, y: [at + V((x * k * r * 1.08, y, q * k * r)) for x, q in ((-1, -.62), (-.70, -1), (.70, -1), (1, -.62), (1, .62), (.70, 1), (-.70, 1), (-1, .62), (-1, -.62))]
+    m.sheet([ring(1.0, .003), ring(.95, -.006), ring(.72, -.006), ring(.67, .003)], .003, met, away=lambda p: V((0, -1, 0)), k=.06)
+    m.rod(at + V((-r, -.002, 0)), at + V((r * .75, -.004, 0)), b * .6, b * .5, dark(met, .85), 4)
+    for d in (24, 34): m.tube([f.body.p(d, z + s_ * h * .58, o + hugged(f, .008)) for s_ in (-1, 1)], [.0055 * H] * 2, dark(c, .80), n=4)
+    return o
+
+
+def satchel(f, c, deg, z, w=.062, h=.085, d=.036, met=BRASS):
+    """a belt pouch: a deep leather box, wider below, under a flap that comes down to a point. sizes: shares of the height"""
+    H = f.shape["H"]; w, h, d = w * H, h * H, d * H; s = f.s; zz = max(z - h * .5, s.hipz - .02); n = f.body.n(deg, zz); side = V((-n.y, n.x, 0)); tilt = V((0, 0, 1)) - n * .10; tilt.normalize(); base = f.body.p(deg, zz, f._clear(deg, z - h * .5) * (.75 if f.thin == 1 else 1) + hugged(f, f.on["waist"] + .002)); at = V((base.x, base.y, z)) - n * (.022 if f.thin == 1 else .010) * H; m = f.m.on("hips")
+    P = lambda x, y, u: at + side * (x * w / 2) + n * (y * d) - tilt * (u * h)
+    ring = lambda u, k, q: [P(-k, 0, u), P(k, 0, u), P(k, q * .78, u), P(k * .72, q, u), P(-k * .72, q, u), P(-k, q * .78, u)]
+    m.loft([ring(0, .82, .62), ring(.30, .92, .92), ring(.80, 1.0, 1.0), ring(1, .80, .80)], lambda i, j: c if fleck(i, j) else dark(c, .9), k=.06); q = light(c, .06)
+    m.sheet([[P(x, y, u) for x in (-1, -.5, 0, .5, 1)] for y, u in ((-.02, -.05), (.60, -.07), (1.03, .16))] + [[P(x, 1.14, .34 + .22 * (1 - abs(x))) for x in (-1, -.5, 0, .5, 1)]], .006, lambda i, j: q if (i + j) % 2 else dark(q, .9), away=lambda p: n + V((0, 0, .5)), k=.05)
+    m.gem(P(0, 1.18, .44), .0085 * H, met, axis=n, n=4)
+
+
+@piece("Simple belt", "belt", 50, "#4a3220", ())
 def plainbelt(f, c):
     from bases import Z
-    q = 1.35 if f.thin == 1 else 1; o = hugged(f, f.on["waist"] + .010); z = Z(f, 1.005); f.belt(c, h=.058, z=z, off=o, bs=.040, bcol="#9aa0a0"); f.panel(c, w=.034, top=z - .01, hem=Z(f, .865), deg=26, off=o + hugged(f, .008), flare=.014, point=.012, rows=3)
-    f.pouch(light(c, .05), 128, z=Z(f, .945), w=.085, h=.095, d=.045, off=o + f._clear(128, Z(f, .945)) * .8)
+    H = f.shape["H"]; z = Z(f, .985); o = buckled(f, c, .031, z, "#8f8b82", r=.70); f.panel(c, w=.021 * H, top=z - .01, hem=z - .095 * H, deg=32, off=o + hugged(f, .010), flare=.012, point=.010, rows=3); satchel(f, c, 146, z - .012 * H, w=.056, h=.072, met=dark(c, .7))
 
 
-@piece("Leather tassets", "belt", 50, "#5a3a24", ())
+@piece("Leather tassets", "belt", 50, "#54391f", ())
 def tassets(f, c):
+    """a belt, a second one slung low behind, and at each hip a leather plate drawn down to a point over a shorter one"""
     from bases import Z
-    o = hugged(f, f.on["waist"] + .010); z = Z(f, 1.005); f.belt(c, h=.055, z=z, off=o, bs=.038, bcol="#a8a690"); f.belt(dark(c, .9), h=.036, z=Z(f, .955), off=max(o, f._clear(90, Z(f, .955)) * .6 + o), bk=None, tilt=.018)
+    H = f.shape["H"]; z = Z(f, .985); o = buckled(f, c, .032, z, "#a09674", r=.66); f.belt(dark(c, .92), h=.030, z=z - .036 * H, off=o + max(0, f._clear(180, z - .036 * H)) * .8, bk=None, tilt=.0)
     for sx in (-1, 1):
-        for d, hm, w in ((62, .85, .075), (88, .79, .085), (112, .83, .075)): f.panel(light(c, .04 * (d == 88)), w=w, top=Z(f, .985), hem=Z(f, hm), deg=sx * d, off=o + hugged(f, .012), flare=.030, point=.030, rows=3)
+        for d, hm, w, e in ((118, .100, .060, .004), (64, .092, .058, .006), (90, .150, .078, .014)): f.panel(light(c, .06 * (d == 90)), w=w * H, top=z - .014 * H, hem=z - hm * H, deg=sx * d, off=o + hugged(f, e), flare=.016, point=.034 * H, rows=3, t=.006)
 
 
-@piece("Belt and pouches", "belt", 50, "#5a3420", ())
+@piece("Belt and pouches", "belt", 50, "#4a3020", ())
 def belt(f, c):
+    """a broad belt with a big buckle; the women's also has a second strap slung across the hips. One pouch on a human, one at each hip on a dwarf"""
     from bases import Z
-    o = hugged(f, f.on["waist"] + .012); z = Z(f, 1.005); f.belt(c, h=.052, z=z, off=o, bs=.034); f.belt(light(c, .12), h=.032, z=Z(f, .955), off=max(o, f._clear(90, Z(f, .955)) * .6 + o), bk=None, tilt=.028)
-    q = 1.0 if f.race != "burrow" else .62
-    for d, w, h, k in ((52, .10, .11, 1), (-56, .085, .095, .85), (84, .07, .085, 1.15)): f.pouch(dark(light(c, .15), k), d, z=Z(f, .955), w=w * q, h=h * q, d=.045 * q, off=o + f._clear(d, Z(f, .955)) * .8)
+    H = f.shape["H"]; dw = f.race == "dwarf"; z = Z(f, .985 if dw else 1.0); m = f.sex == "m"; met = BRASS if m or not dw else "#8f8b82"; o = buckled(f, c, (.062 if m else .052) if dw else .038, z, met, r=.70 if dw else .64)
+    if not dw:  # the second strap, slung lower to the side the pouch hangs on
+        zz = lambda d: z - (.034 + .016 * math.sin(math.radians(d))) * H; e = lambda d, q: f.body.p(d, q, max(o, f._clear(d, q) + hugged(f, f.on["waist"])) + hugged(f, .006)); f.m.on("hips").sheet([[e(d, zz(d) + .0095 * H), e(d, zz(d) - .0095 * H)] for d in range(-180, 181, 20)], .006, lambda i, j: light(c, .05) if i % 2 else c, away=lambda p: V((p.x, p.y, 0)), k=.05)
+    for d in ((84, -84) if dw else (76,)): satchel(f, light(c, .04), d, z - (.030 if dw else .024) * H, *((.080, .105, .042) if dw else (.066, .090, .038)), met=met)
 
 
 @piece("War belt", "belt", 50, "#4a2519", ())

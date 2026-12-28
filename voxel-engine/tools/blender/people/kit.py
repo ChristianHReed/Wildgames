@@ -37,6 +37,17 @@ def fleck(i, j):
     return math.sin(i * 12.9898 + j * 78.233) * 43758.5453 % 1 < .36
 
 
+def crease(i, j, s=0):
+    """-1 to 1, scattered but always the same: how far a corner of crumpled cloth lies in or out"""
+    return (math.sin(i * 37.719 + j * 91.173 + s * 17.31) * 24634.6345 % 1) * 2 - 1
+
+
+def split(a, b, s, t, odd):
+    """which way a four-cornered patch is cut in two, when the row over it is turned by `s` steps and the one under it by `t`: (first, second) as corner numbers"""
+    first = s > t if abs(s - t) > .01 else odd
+    return ((0, 1, 2), (0, 2, 3)) if first else ((0, 1, 3), (1, 2, 3))
+
+
 def lerp(a, b, t):
     return a + (b - a) * t
 
@@ -100,7 +111,7 @@ class Mesh:
         c = hexrgb(c)
         return tuple(max(0, min(1, v * (1 + d + q))) for v, q in zip(c, (w, 0, -w)))
 
-    def shade(m, c, k=.085):
+    def shade(m, c, k=.11):
         """the neighbouring facet of the same cloth: a touch lighter or darker"""
         q = 1 + m.rng.uniform(-k, k) * m.facet; return tuple(min(1, v * q) for v in c)
 
@@ -117,8 +128,9 @@ class Mesh:
         F = orient(F)
         for pts, c in F: m.poly(pts, c, k)
 
-    def loft(m, rings, col, cap=(True, True), k=None, tri=True):
-        """skin a stack of rings (each a list of points, all the same count). `col`: a colour, or f(row, column)"""
+    def loft(m, rings, col, cap=(True, True), k=None, tri=True, turn=None):
+        """skin a stack of rings (each a list of points, all the same count). `col`: a colour, or f(row, column). `turn`: by ring, how many steps it is
+        turned round; rows turned by half a step in turn give the big leaning triangles of cut stone in place of a grid"""
         f = col if callable(col) else (lambda i, j: col)
         n = len(rings[0]); F = []
         for i in range(len(rings) - 1):
@@ -126,24 +138,23 @@ class Mesh:
                 a, b, c, d = rings[i][j], rings[i][(j + 1) % n], rings[i + 1][(j + 1) % n], rings[i + 1][j]
                 cc = m.tint(f(i, j), k); c2 = m.shade(cc)
                 if tri and (m.fixed or (V(a) + V(c) - V(b) - V(d)).length > 1e-4):
-                    if (i + j) % 2: F += [([a, b, c], c2), ([a, c, d], cc)]
-                    else: F += [([a, b, d], cc), ([b, c, d], c2)]
+                    t1, t2 = split(a, b, *((turn[i], turn[i + 1]) if turn else (0, 0)), (i + j) % 2); q = (a, b, c, d); F += [([q[x] for x in t1], cc), ([q[x] for x in t2], c2)]
                 else: F.append(([a, b, c, d], cc))
         if cap[0]: F.append((list(reversed(rings[0])), m.tint(f(0, 0), k)))
         if cap[1]: F.append((list(rings[-1]), m.tint(f(len(rings) - 2, 0), k)))
         F = orient(F)
         for pts, c in F: m.poly(pts, c, raw=True)
 
-    def weld(m, rings, bones, col, cap=(False, True), k=None):
+    def weld(m, rings, bones, col, cap=(False, True), k=None, turn=None):
         """one skin over a joint: a loft whose corners follow different parts. bones: for each ring a part, or one for each corner; a pair of parts is halfway between the two"""
         B = {}; key = lambda p: (round(p[0], 5), round(p[1], 5), round(p[2], 5))
         for r, b in zip(rings, bones):
             for j, p in enumerate(r): B[key(p)] = b[j] if isinstance(b, list) else b
-        i0 = len(m.faces); m.loft(rings, col, cap=cap, k=k)
+        i0 = len(m.faces); m.loft(rings, col, cap=cap, k=k, turn=turn)
         for i in range(i0, len(m.faces)):
             _, pts, c = m.faces[i]; b = [B[key(p)] for p in pts]; m.faces[i] = (b[0] if all(x == b[0] for x in b) and isinstance(b[0], str) else tuple(b), pts, c)
 
-    def sheet(m, grid, t, col, inner=None, k=None, away=None):
+    def sheet(m, grid, t, col, inner=None, k=None, away=None, turn=None):
         """a cloth or a plate: rows of points, given thickness `t` toward the inside (away from `away(p)`, a direction)"""
         f = col if callable(col) else (lambda i, j: col)
         R, C = len(grid), len(grid[0])
@@ -163,8 +174,7 @@ class Mesh:
             for j in range(C - 1):
                 q = [G[i][j], G[i][j + 1], G[i + 1][j + 1], G[i + 1][j]]
                 c = m.tint(f(i, j), k); c2 = m.shade(c)
-                if (i + j) % 2: tr = [(0, 1, 2), (0, 2, 3)]
-                else: tr = [(0, 1, 3), (1, 2, 3)]
+                tr = split(0, 0, *((turn[i], turn[i + 1]) if turn else (0, 0)), (i + j) % 2)
                 F += [([q[a] for a in tr[0]], c), ([q[a] for a in tr[1]], c2)]
                 ci = m.tint(inner or dark(f(i, j), 0.62), k)
                 F.append(([I[i][j], I[i][j + 1], I[i + 1][j + 1], I[i + 1][j]], ci))

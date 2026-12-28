@@ -93,10 +93,10 @@ def muscle(f):
 
 def bare(f, skin, hid):
     """the skin: only what no piece of clothing covers"""
-    s, m = f.s, f.m; nd = lambda c: dark(c, .93); w = f.form; n = 24; g0 = m.grain, m.facet; m.grain, m.facet = .012, .28
+    s, m = f.s, f.m; nd = lambda c: dark(c, .93); w = f.form; n = 24; g0 = m.grain, m.facet; m.grain, m.facet = .030, .55
     if "torso" not in hid:
         zs = [s.waist - .05] + [lerp(s.waist, s.shz, u) for u in (.02, .20, .38, .56, .62, .80, .97)] + [lerp(s.shz, s.neck, .55), max(s.neck - .038, lerp(s.shz, s.neck, .60))]
-        m.on("chest").loft([[f.body.p(360 * j / n, z, w(360 * j / n, z) / f.body.hug) for j in range(n)] for z in zs], skin)
+        turn = [.5 * (i % 2) for i in range(len(zs))]; m.on("chest").loft([[f.body.p(360 * (j + t) / n, z, w(360 * (j + t) / n, z) / f.body.hug) for j in range(n)] for z, t in zip(zs, turn)], skin, turn=turn)
     if "arm" not in hid: bare_arms(f, skin)
     if "leg" not in hid:
         if f.race == "burrow":
@@ -160,7 +160,7 @@ def grow(f, part, c, off=0.0, d0=None, d1=None, puff=0.0, n=8, close=True, col=N
     f._limb(part, R, c, n=n, col=col)
 
 
-def arm(f, k, c, off=0.0, end=None, puff=0.0, col=None, n=10, fore=True):
+def arm(f, k, c, off=0.0, end=None, puff=0.0, col=None, n=10, fore=True, crumple=0.0):
     """the shoulder and the arm as one skin: it leaves the chest along the collarbone, the breast, the armpit and the shoulder blade, rounds the shoulder and
     runs unbroken over the elbow. `end`: how far below the shoulder's joint it stops (a short sleeve), or (with `fore`) below the elbow's"""
     s = f.s; sx = -1 if k == "R" else 1; J = s.pivots()["uarm" + k]; H = f.shape["H"] / 1.76 if f.shape else .72; U, F = "uarm" + k, "farm" + k; P = profile(f, U); Q = profile(f, F); D = P[2][1] + off * .9; ho = off / f.body.hug - .004
@@ -173,10 +173,11 @@ def arm(f, k, c, off=0.0, end=None, puff=0.0, col=None, n=10, fore=True):
     q = lambda x, y, d: J + V((sx * x * D, y * D, -d * D))
     B = [q(-.05, .06, -.90), q(-.08, -.62, -.56), q(-.16, -1.02, -.02), q(-.28, -1.0, .62), q(-.42, -.62, 1.22), q(-.46, 0, 1.52), q(-.42, .66, 1.30), q(-.28, 1.04, .66), q(-.16, 1.06, -.02), q(-.08, .72, -.54)]; h = ("chest", U); bb = ["chest", "chest", "chest", h, h, "chest", h, h, "chest", "chest"]
     C = [q(.90, 0, .16), q(.78, -.64, .22), q(.32, -1.06, .42), q(-.30, -.98, .98), q(-.66, -.56, 1.48), q(-.74, 0, 1.66), q(-.66, .56, 1.50), q(-.30, 1.0, 1.02), q(.32, 1.08, .46), q(.78, .68, .22)]
-    def ring(p, r, o, bulge=0.0):
-        d, rx, ry, ox, oy = r; R = []
-        for j in range(n): a = 2 * math.pi * j / n; w = bulge * max(0, math.cos(a)); R.append(p + V((sx * (ox + math.cos(a) * (rx + o + w)), oy - math.sin(a) * (ry + o), -d)))
-        return R
+    turn = [0, 0, 0]
+    def ring(p, r, o, bulge=0.0, flat=False):
+        d, rx, ry, ox, oy = r; Q = []; i = len(turn); t = .5 * (i % 2) if not flat else turn[-1]; turn.append(t)
+        for j in range(n): a = 2 * math.pi * (j + t + (.28 * crease(i, j, 7) if crumple and not flat else 0)) / n; w = bulge * max(0, math.cos(a)) + (max(-o * .6, crumple * crease(i, j)) if not flat else 0); Q.append(p + V((sx * (ox + math.cos(a) * (rx + o + w)), oy - math.sin(a) * (ry + o + w), -d + (.10 * D * crease(i, j, 9) if crumple and not flat else 0))))
+        return Q
     u = s.ua; R, bones = [A, B, C], ["chest", bb, U]; d0 = 2.0 * D; dp = 2.0 * profile(f, U, True)[2][1]; stop = end if end is not None and not fore else None
     for i, t in enumerate((0, .30, .56, .80)):
         d = lerp(d0, u, t)
@@ -184,23 +185,27 @@ def arm(f, k, c, off=0.0, end=None, puff=0.0, col=None, n=10, fore=True):
         if stop is not None: d = min(d, stop - .004)
         r = list(at(P, d)); m = (1.04, .98, 1.05, 1.0)[i]; r[1] *= m; r[2] *= m; r[4] += (0, -.003, -.004, 0)[i] * H; R.append(ring(J, r, off + puff * min(1, .5 + t))); bones.append(U)
     if stop is not None:
-        r = at(P, stop); R += [ring(J, r, off + puff), ring(J, (stop - .001,) + tuple(r[1:]), off + puff - .004)]; bones += [U, U]
+        r = at(P, stop); R += [ring(J, r, off + puff), ring(J, (stop - .001,) + tuple(r[1:]), off + puff - .004, flat=True)]; bones += [U, U]
     else:
         K = s.pivots()[F]; e = at(Q, 0); R.append(ring(K, (0.0, e[1], e[2] * 1.04, 0, .002 * H), off + puff * .7)); bones.append((U, F)); W = end if end is not None else Q[-1][0]
         for t, w in ((.16, .004), (.32, .005), (.58, .002), (.84, 0), (1, 0)):
             d = W * t; r = list(at(Q, d)); R.append(ring(K, r, off + puff * .8 * (1 - t) ** .5, w * H)); bones.append(F)
-    f.m.on("chest").weld(R, bones, col or c)
+    f.m.on("chest").weld(R, bones, col or c, turn=turn, k=.13 if crumple else None)
 
 
 def bare_arms(f, c):
     for k in "RL": arm(f, k, c)
 
 
-def leg(f, k, c, off=0.0, end=None, puff=0.0, col=None, n=10):
-    """the leg as one skin over the knee: from the hip to the ankle, or to `end` below the knee"""
+def leg(f, k, c, off=0.0, end=None, puff=0.0, col=None, n=10, crumple=0.0):
+    """the leg as one skin over the knee: from the hip to the ankle, or to `end` below the knee. crumple: how deep (m) the cloth folds, most round the knee"""
     s = f.s; sx = -1 if k == "R" else 1; T, S = "thigh" + k, "shin" + k; P, Q = profile(f, T), profile(f, S); p, q = s.pivots()[T], s.pivots()[S]; R, B = [], []; H = f.shape["H"] / 1.76
+    turn = []
     def ring(o, r, e, kn=0.0):
-        d, rx, ry, ox, oy = r; return [o + V((sx * (ox + math.sin(2 * math.pi * (j + .5) / n) * (rx + e)), oy - math.cos(2 * math.pi * (j + .5) / n) * (ry + e) - (kn if j in (0, n - 1) else 0), -d)) for j in range(n)]
+        d, rx, ry, ox, oy = r; i = len(turn); t = .5 * (i % 2); turn.append(t); Q = []; near = max(.35, 1 - abs(o.z - d - s.knee + .02 * H) / (.17 * H))
+        wob = .30 if crumple and 0 < i else 0
+        for j in range(n): a = 2 * math.pi * (j + .5 + t + wob * crease(i, j, 7)) / n; w = e + max(-e * .7, crumple * near * crease(i, j, 3)); Q.append(o + V((sx * (ox + math.sin(a) * (rx + w)), oy - math.cos(a) * (ry + w) - kn * max(0, math.cos(a)) ** 4, -d + (wob * .045 * H * crease(i, j, 9)))))
+        return Q
     P, Q = P[:-2], Q[2:]; m = len(P) + len(Q)
     for i, r in enumerate(P): R.append(ring(p, r, off + puff * math.sin(math.pi * i / m))); B.append(T)
     e = Q[0]; R.append(ring(q, (0.0,) + tuple(e[1:]), off + puff * .8, .007 * H)); B.append((T, S)); W = end if end is not None else Q[-1][0]; last = None
@@ -209,7 +214,7 @@ def leg(f, k, c, off=0.0, end=None, puff=0.0, col=None, n=10):
         if r[0] <= W: R.append(ring(q, r, off + puff * max(0, math.sin(math.pi * (len(P) + 1 + i) / m)))); B.append(S)
     if end is not None:
         a = next(((a, b) for a, b in zip(Q, Q[1:]) if b[0] >= W), (Q[-2], Q[-1])); t = max(0, (W - a[0][0]) / (a[1][0] - a[0][0])); r = tuple(lerp(x, y, t) for x, y in zip(*a)); R.append(ring(q, r, off + puff * .5)); B.append(S)
-    f.m.on(T).weld(R, B, col or c, cap=(True, True))
+    f.m.on(T).weld(R, B, col or c, cap=(True, True), turn=turn, k=.13 if crumple else None)
 
 
 def bare_legs(f, c):
@@ -234,13 +239,18 @@ def feet(f, c):
             m.tube([q(x, y0 + .012, r * 1.05), q(x, y0 - ln * .6, r * 1.05), q(x, y0 - ln, r * .8)], [r, r * .98, r * .55], c, n=5)
 
 
+def seat_of(f, off):
+    """the rings under the hips of anything with two legs, drawn in to a narrow bridge at the crotch"""
+    H = f.shape["H"]; c = f.shape["crotch"] * H; q = lambda x, y, z, t=0: [V((p.x * x, p.y * y, z)) for p in f.ring(max(z, f.s.hipz - .01 * H), off, 14, spin=180 / 14 * t)]
+    return [q(.16, .55, c), q(.52, .86, c + .012 * H, 1), q(.90, .98, c + .034 * H), q(1, 1, c + .062 * H, 1)]
+
+
 def underwear(f, hid, c=LINEN):
     """linen drawers tied with a cord, and for the women a short linen top"""
     s, m = f.s, f.m; o = .008 / f.body.hug
     if "hips" not in hid:
-        t = Z(f, .985); L = {"dwarf": .62}.get(f.race, .36 if f.sex == "m" else .24); a = f.leg; h0 = s.hipz; dz = s.waist - s.hipz; m.on("hips")
-        seat = f.ring(h0 - .045, 0, 14); lo = [V((q.x * .62, q.y * .70, h0 - .080 * a - .034)) for q in seat]
-        m.loft([lo, [V((q.x * .86, q.y * .92, h0 - .060 * a - .012)) for q in f.ring(h0 - .06, o, 14)]] + [f.ring(z, o, 14) for z in (h0 - .015, h0 + dz * .35, t)] + [f.ring(t + .002, 0, 14)], c)
+        t = Z(f, .985); L = {"dwarf": .62}.get(f.race, .36 if f.sex == "m" else .24); m.on("hips")
+        m.loft(seat_of(f, o) + [f.ring(t, o, 14), f.ring(t + .002, 0, 14)], c, turn=[0, .5, 0, .5, 0, 0])
         f.belt(CORD, z=Z(f, .974), h=.016, off=o + .003, bk=None)
         if "top" not in hid:  # (the ends of the cord go under a tunic)
           for sx in (-1, 1): p = f.body.p(4 * sx, Z(f, .974), o + .008); m.on("hips").tube([p, p + V((sx * .012, -.006, -.035)), p + V((sx * .016, .000, -.075))], [.004, .004, .005], CORD, n=4)

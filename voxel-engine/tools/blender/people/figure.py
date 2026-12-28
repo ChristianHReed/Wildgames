@@ -40,10 +40,15 @@ class Figure:
         su = surf or f.body
         return [su.p(360 * j / n + spin, z, off + (warp(j, z) if warp else 0)) for j in range(n)]
 
-    def torso(f, c, off=.008, z0=None, z1=None, col=None, n=12, part="chest"):
-        """the shirt or the bare chest, from the waist to the neck"""
+    def torso(f, c, off=.008, z0=None, z1=None, col=None, n=12, part="chest", crumple=0.0):
+        """the shirt or the bare chest, from the waist to the neck. crumple: how far (m) the cloth's corners lie in and out"""
         s = f.s; z0 = z0 or s.waist - .05; z1 = z1 or s.neck - .005; zs = [z0] + [r[0] for r in f.body.rows if z0 + .015 < r[0] < z1 - .01] + [z1]
-        w = f.form; f.m.on(part).loft([f.ring(z, off, n, warp=(lambda j, z: .45 * w(360 * j / n, z)) if w else None) for z in zs], col or c)
+        w = f.form; R = []; turn = [.5 * (i % 2) for i in range(len(zs))]
+        def spot(i, j, z, t):  # (the corners of crumpled cloth wander from an even net)
+            if not crumple or not 0 < i < len(zs) - 1: return j + t, z
+            return j + t + .30 * crease(i, j, 7), z + .26 * crease(i, j, 9) * min(zs[i + 1] - z, z - zs[i - 1])
+        for i, (z0_, t0) in enumerate(zip(zs, turn)): R.append([f.body.p(360 * (j + t) / n, z, off + (.45 * w(360 * (j + t) / n, z) if w else 0) + (max(-off * .6, crumple * crease(i, j)) if 0 < i < len(zs) - 1 else 0)) for j in range(n) for t, z in [(lambda q: (q[0] - j, q[1]))(spot(i, j, z0_, t0))]])
+        f.m.on(part).loft(R, col or c, turn=turn, k=.13 if crumple else None)
 
     def pelvis(f, c, off=.006):
         s = f.s; z = f.s.hipz
@@ -107,51 +112,53 @@ class Figure:
         s, m = f.s, f.m; k0 = scale * (.88 if f.thin < 1 else 1) * (1 if f.kind in ("man", "big") else .84); g = glove or c
         for side in "RL":
             p = s.pivots()["farm" + side]; sx = -1 if side == "R" else 1; m.on("farm" + side)
-            z = -s.fa + .075 * k0; q = lambda x, y, d: p + V((-sx * x * k0, y * k0, z - d * k0))  # x toward the body, y - forward, d down
+            z = -s.fa + .075 * k0; q = lambda x, y, d: p + V((-sx * x * k0, y * k0 * (1.22 if hasattr(f, "race") else 1), z - d * k0))  # x toward the body, y - forward, d down
             m.loft([[q(-.017, -.026, -.02), q(.017, -.026, -.02), q(.017, .026, -.02), q(-.017, .026, -.02)], [q(-.021, -.040, .025), q(.019, -.040, .025), q(.019, .038, .025), q(-.021, .038, .025)], [q(-.020, -.045, .085), q(.012, -.045, .085), q(.012, .042, .085), q(-.020, .042, .085)]], g)
             shut = not flat
             for i in range(4):
                 y = -.0345 + i * .0225; ln = (1, 1.08, 1.0, .82)[i]
-                path = [(-.004, y, .074), (-.008, y, .108 * ln), (.016, y, .120 * ln), (.017, y * .96, .088)] if shut else [(-.006, y, .078), (-.008, y * 1.04, .118 * ln), (.004, y * 1.0, .146 * ln), (.024, y * .95, .162 * ln)]
+                path = [(-.004, y, .074), (-.008, y, .108 * ln), (.016, y, .120 * ln), (.017, y * .96, .088)] if shut else [(-.006, y, .078), (-.007, y * 1.05, .112 * ln), (-.005, y * 1.09, .142 * ln), (.000, y * 1.10, .170 * ln)]
                 w = .0122
                 R = []
                 for a, (px, py, pd) in enumerate(path):
-                    d0 = V(path[min(a + 1, 3)]) - V(path[max(a - 1, 0)]); d0 = V((d0.x, 0, d0.z)).normalized(); nn = V((d0.z, 0, -d0.x)); t = w * (1 if a < 3 else .72)
+                    d0 = V(path[min(a + 1, 3)]) - V(path[max(a - 1, 0)]); d0 = V((d0.x, 0, d0.z)).normalized(); nn = V((d0.z, 0, -d0.x)); t = w * ((1.05, .98, .90, .52)[a] if not shut else 1 if a < 3 else .72)
                     R.append([q(px + nn.x * t, py - w, pd + nn.z * t), q(px + nn.x * t, py + w, pd + nn.z * t), q(px - nn.x * t, py + w, pd - nn.z * t), q(px - nn.x * t, py - w, pd - nn.z * t)])
                 m.loft(R, (lambda i_, j_, g=g: tips if (tips and i_ == 2) else g), tri=False)
-            T = [(.004, -.036, .018), (.018, -.062, .050), (.028, -.056 if shut else -.066, .082), (.036, -.036 if shut else -.060, .102)]
+            T = [(.004, -.036, .018), (.018, -.062, .050), (.028, -.056, .082), (.036, -.036, .102)] if shut else [(.002, -.030, .004), (.012, -.054, .030), (.018, -.070, .066), (.020, -.078, .094)]
             m.tube([q(*t) for t in T], [.0145 * k0, .0145 * k0, .0125 * k0, .008 * k0], g if not tips else g, n=5)
 
     # ───────── cloth ─────────
     def _clear(f, deg, z):
         """how far off the hips cloth must hang to pass outside the thighs, which stand wider than a lean waist"""
         s = f.s; base = hasattr(f, "race")
-        if (f.thin == 1 and not base) or z > s.waist: return 0
+        if (f.thin == 1 and not base) or z > s.waist - (.012 * s.waist if base else 0): return 0
         b = f.body.at(max(z, s.hipz - .02)); a = math.radians(deg); sn2, front = math.sin(a) ** 2, math.cos(a) > 0; d = max(0, s.hipz - z)
-        T = f.on['thigh'] if base else 0; wd = .112 if base else .100; need = sn2 * (s.hip + wd * f.leg + T + .05 * d - b[0]) + (1 - sn2) * (.114 * f.leg + T + (.05 * d if front else 0) - b[1 if front else 2])
-        return max(0, need) * min(1, (s.waist - z) / .12) / f.body.hug
+        T = f.on['thigh'] if base else 0; wd = .102 if base else .100; need = sn2 * (s.hip + wd * f.leg + T + .05 * d - b[0]) + (1 - sn2) * (.114 * f.leg + T + (.05 * d if front else 0) - b[1 if front else 2])
+        return max(0, need) * (min(1, (s.waist - z) / .12) if not base else min(1, (s.waist - z) / (s.waist - s.hipz + .02 * s.waist)) ** 1.4) / f.body.hug
 
-    def skirt(f, c, top=None, hem=.52, flare=.06, n=16, jag=.05, off=.016, gap=None, rows=4, pleat=0.0, col=None, t=.008, lift=None, trim=None, part="hips", arc=(-180, 180), wob=.0):
+    def skirt(f, c, top=None, hem=.52, flare=.06, n=16, jag=.05, off=.016, gap=None, rows=4, pleat=0.0, col=None, t=.008, lift=None, trim=None, part="hips", arc=(-180, 180), wob=.0, us=None, crumple=0.0):
         """a tunic's skirt, a kilt or a coat's: an open sheet from the waist to `hem`, cut in points `jag` deep. `gap`: half-angles left open at the front"""
         s, m = f.s, f.m; top = top or s.waist + .03; a0, a1 = arc
         if gap: a0, a1 = gap, 360 - gap
         full = not gap and arc == (-180, 180); N = n
-        G = []
+        G = []; us = us or [i / rows for i in range(rows + 1)]; rows = len(us) - 1; turn = [.5 * (i % 2) if not (jag or lift or pleat) else 0 for i in range(rows + 1)]
+        if us[-1] - us[-2] < .12: turn[-1] = turn[-2]  # (the border goes straight round)
         for i in range(rows + 1):
-            u = i / rows; z = lerp(top, hem, u); r = []
+            u = us[i]; z = lerp(top, hem, u); r = []
             for j in range(N + 1):
-                deg = lerp(a0, a1, j / N); zz = z
+                w = 1 if crumple and 0 < i < rows - (us[-1] - us[-2] < .12) and (full or 0 < j < N) else 0; z = lerp(top, hem, u) + w * .24 * crease(i, j % N, 9) * (top - hem) / rows
+                deg = lerp(a0, a1, (j + turn[i] + w * .30 * crease(i, j % N, 7)) / N if full else (j + (turn[i] + w * .30 * crease(i, j, 7)) * (0 < j < N)) / N); zz = z
                 if i == rows and jag: zz += (0 if (j % 2 == 0) else jag) * m.rng.uniform(.75, 1.2) if not full or j < N else 0
                 if lift: zz += lift(deg) * u
                 o = off + flare * u + (pleat * u * (1 if j % 2 else -1)) + (m.rng.uniform(-wob, wob) * u if 0 < j < N else 0)
-                zb = max(z, s.hipz - .02)
+                zb = max(z, s.hipz - .02); o += crumple * (.35 + .65 * crease(i, j % N)) if 0 < i < rows else 0
                 o = max(o, f._clear(deg, z) + off)
                 r.append(f.body.p(deg, zb, o) * 1.0 + V((0, 0, zz - zb)))
             if full: r[-1] = r[0].copy()
             G.append(r)
         fn = col or (lambda i, j: c)
         ff = (lambda i, j: trim if trim and i == rows - 1 else fn(i, j))
-        m.on(part).sheet(G, t, ff, inner=dark(c, .5))
+        m.on(part).sheet(G, t, ff, inner=dark(c, .5), turn=turn, k=.13 if crumple else None)
 
     def panel(f, c, w=.15, top=None, hem=.46, deg=0, trim=None, mark=None, off=.05, flare=.075, point=.07, rows=5, taper=1.0, tw=.013, marks=3, part="hips", t=.007):
         """a hanging strip (front panel, tabard, belt flap) with a border and marks laid on"""
@@ -333,10 +340,11 @@ class Figure:
                 f._band(part + k, s.knee - z, h * 1.02, c if i % 2 else (c2 or dark(c, .84)), lerp(.057, .042, u) * a + off, lerp(.064, .049, u) * a + off, y=.009, tw=.014 * (1 if i % 2 else -1), flare=.004)
 
     # ───────── leather ─────────
-    def belt(f, c, z=None, h=.055, off=.03, buckle=None, bk="square", bs=.036, bcol=BRASS, part="hips", tilt=0.0, deg=0, n=16):
+    def belt(f, c, z=None, h=.055, off=.03, buckle=None, bk="square", bs=.036, bcol=BRASS, part="hips", tilt=0.0, deg=0, n=16, low=None):
+        """low(angle): how much further out the lower edge stands, where the hips widen under it"""
         s, m = f.s, f.m; h *= .5 + .5 * f.thin; bs *= f.thin; z = z or s.waist + .015; R = []
         for dz, o in ((-h / 2, -.006), (-h / 2, .006), (h / 2, .006), (h / 2, -.006)):
-            R.append([f.body.p(360 * j / n, z, off + o) + V((0, 0, dz + tilt * math.sin(2 * math.pi * j / n))) for j in range(n)])
+            R.append([f.body.p(360 * j / n, z, off + o + (low(360 * j / n) if low and dz < 0 else 0)) + V((0, 0, dz + tilt * math.sin(2 * math.pi * j / n))) for j in range(n)])
         m.on(part).loft(R, lambda i, j: c if i == 1 else dark(c, .72))
         if bk: f.buckle(f.body.p(deg, z, off + .010) + V((0, 0, tilt * math.sin(math.radians(deg)))), deg, bk, bs, bcol)
 

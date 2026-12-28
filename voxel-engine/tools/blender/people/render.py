@@ -5,7 +5,7 @@ import bpy
 from mathutils import Vector as V
 
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("names"); ap.add_argument("--views", default="0,35,90,180"); ap.add_argument("--w", type=int, default=420); ap.add_argument("--h", type=int, default=900)
-ap.add_argument("--samples", type=int, default=20); ap.add_argument("--close", action="store_true"); ap.add_argument("--grey", action="store_true"); ap.add_argument("--span", type=float, default=0); ap.add_argument("--bg", default="#e6ebec"); ap.add_argument("--blend"); ap.add_argument("--flat", action="store_true", help="black outlines on white")
+ap.add_argument("--samples", type=int, default=20); ap.add_argument("--close", action="store_true"); ap.add_argument("--grey", action="store_true"); ap.add_argument("--span", type=float, default=0); ap.add_argument("--bg", default="#e6ebec"); ap.add_argument("--blend"); ap.add_argument("--tilt", type=float, default=7); ap.add_argument("--flat", action="store_true", help="black outlines on white")
 A = ap.parse_args()
 import figures
 from kit import placed
@@ -20,10 +20,10 @@ if A.flat:
 elif A.grey: b.inputs["Base Color"].default_value = (.5, .5, .5, 1)
 else:
     at = mat.node_tree.nodes.new("ShaderNodeVertexColor"); at.layer_name = "Col"; mat.node_tree.links.new(at.outputs["Color"], b.inputs["Base Color"])
-w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes["Background"]; bg.inputs[0].default_value = (.74, .82, .95, 1); bg.inputs[1].default_value = .62
+w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes["Background"]; bg.inputs[0].default_value = (.86, .87, .90, 1); bg.inputs[1].default_value = .66
 def sun(e, c, rot, ang):
     l = bpy.data.lights.new("s", "SUN"); l.energy = e; l.color = c; l.angle = math.radians(ang); o = bpy.data.objects.new("s", l); o.rotation_euler = [math.radians(r) for r in rot]; sc.collection.objects.link(o)
-sun(3.7, (1, .95, .88), (50, 0, -38), 4)  # (plain daylight from above, and the open sky for the shade)
+sun(3.4, (1, .96, .90), (52, 0, -30), 5)  # (plain daylight from above, and the open sky for the shade)
 views = [float(v) for v in A.views.split(",")]; names = A.names.split(";") if ":" in A.names or ";" in A.names else A.names.split(","); 
 gm = bpy.data.materials.new("ground"); gm.use_nodes = True; g = next(n for n in gm.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); h = A.bg; g.inputs["Base Color"].default_value = [lin(int(h[i:i + 2], 16) / 255) * .92 for i in (1, 3, 5)] + [1]; g.inputs["Roughness"].default_value = 1
 figs = {n: figures.make(n) for n in names}
@@ -38,7 +38,7 @@ W = len(cells) * sp; bpy.ops.mesh.primitive_plane_add(size=200); bpy.context.obj
 bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 60, 0), rotation=(math.pi / 2, 0, 0)); bpy.context.object.data.materials.append(gm)
 cam = bpy.data.cameras.new("c"); cam.type = "ORTHO"; co = bpy.data.objects.new("c", cam); sc.collection.objects.link(co); sc.camera = co
 sc.render.resolution_x = A.w * len(cells); sc.render.resolution_y = A.h
-tilt = 7; vis = sp * A.h / A.w; cam.ortho_scale = max(W, vis) if W > vis else vis
+tilt = A.tilt; vis = sp * A.h / A.w; cam.ortho_scale = max(W, vis) if W > vis else vis
 zc = vis / 2 - .10 if not A.close else top - vis / 2 + .05
 co.rotation_euler = (math.radians(90 - tilt), 0, 0); t = math.radians(tilt); co.location = (W / 2 - sp / 2, -20 * math.cos(t), zc + 20 * math.sin(t))
 sc.render.filepath = os.path.abspath(A.out); sc.render.image_settings.file_format = "PNG"; sc.render.image_settings.compression = 15
