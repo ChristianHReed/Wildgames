@@ -10,7 +10,10 @@ import hair as hr
 
 FIG = {}
 def fig(fn): FIG[fn.__name__] = fn; return fn
-def make(n): return FIG[n]()
+def make(n):
+    if n in FIG: return FIG[n]()
+    import bases
+    return bases.spec(n)
 
 SKIN, PALE, TAN = "#dfa37a", "#e6b48f", "#cb8c63"
 GREEN, DGREEN, TEAL, DTEAL, RUST, RED, OLIVE = "#4c6b3a", "#35502f", "#2c7069", "#1f4f52", "#a4552c", "#9c3527", "#6d7040"

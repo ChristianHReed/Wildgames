@@ -22,10 +22,11 @@ TORSO = {  # (z, half width, front, back, centre y): lean and long, broad only a
 
 
 class Figure:
-    def __init__(f, name, body="man", skel=None, seed=1, torso=None, neck=None, arm=1.0, leg=1.0):
+    def __init__(f, name, body="man", skel=None, seed=1, torso=None, neck=None, arm=1.0, leg=1.0, sh=None):
         f.name, f.kind = name, body
         sh = {"man": .165, "big": .185, "slim": .147, "woman": .132}.get(body, .18); f.thin = 1.0 if skel else .72
         f.s = skel or Skel(sh=sh, hip={"woman": .070, "big": .078, "slim": .068}.get(body, .073))
+        if sh: f.s.sh = sh
         f.m = Mesh(seed); f.body = Surf(torso or TORSO[body], hug=1.0 if skel else .66); f.neckr = neck or {"man": .046, "big": .053, "slim": .041, "woman": .035}[body]
         T = f.thin == 1; f.arm = arm * ({"big": 1.18} if T else {"man": .74, "big": .85, "slim": .64, "woman": .56}).get(body, .84 if T else 1); f.leg = leg * ({"big": 1.14} if T else {"man": .74, "big": .81, "slim": .67, "woman": .71}).get(body, .86 if T else 1)
         s = f.s; w = s.sh + .062 * f.arm; k = (s.shz - s.waist) / .4
@@ -124,10 +125,10 @@ class Figure:
     # ───────── cloth ─────────
     def _clear(f, deg, z):
         """how far off the hips cloth must hang to pass outside the thighs, which stand wider than a lean waist"""
-        s = f.s
-        if f.thin == 1 or z > s.waist: return 0
+        s = f.s; base = hasattr(f, "race")
+        if (f.thin == 1 and not base) or z > s.waist: return 0
         b = f.body.at(max(z, s.hipz - .02)); a = math.radians(deg); sn2, front = math.sin(a) ** 2, math.cos(a) > 0; d = max(0, s.hipz - z)
-        need = sn2 * (s.hip + .090 * f.leg + .05 * d - b[0]) + (1 - sn2) * (.098 * f.leg + (.05 * d if front else 0) - b[1 if front else 2])
+        T = f.on['thigh'] if base else 0; wd = .112 if base else .100; need = sn2 * (s.hip + wd * f.leg + T + .05 * d - b[0]) + (1 - sn2) * (.114 * f.leg + T + (.05 * d if front else 0) - b[1 if front else 2])
         return max(0, need) * min(1, (s.waist - z) / .12) / f.body.hug
 
     def skirt(f, c, top=None, hem=.52, flare=.06, n=16, jag=.05, off=.016, gap=None, rows=4, pleat=0.0, col=None, t=.008, lift=None, trim=None, part="hips", arc=(-180, 180), wob=.0):
@@ -491,9 +492,9 @@ class Figure:
     def build(f, posed=True, shade=.62):
         """one Blender mesh of the whole figure, its colours on the faces"""
         import bpy
-        M = f.matrices() if posed else {p: Matrix.Identity(4) for p in PARTS}; vs, fs, cs = [], [], []
+        k = getattr(f, "size", 1.0); M = f.matrices() if posed else {p: Matrix.Identity(4) for p in PARTS}; vs, fs, cs = [], [], []
         if posed:  # stand it on the ground, whatever the legs are doing
-            low = min(((M[p] @ q).z for p, pts, _ in f.m.faces if p.startswith("shin") for q in pts), default=0); D = Matrix.Translation((0, 0, -low)); M = {p: D @ x for p, x in M.items()}
+            low = min(((M[p] @ q).z for p, pts, _ in f.m.faces if p.startswith("shin") for q in pts), default=0); D = Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, -low)); M = {p: D @ x for p, x in M.items()}
         for part, pts, c in f.m.faces:
             fs.append(tuple(range(len(vs), len(vs) + len(pts)))); vs += [tuple(M[part] @ p) for p in pts]; cs.append(c)
         if shade: cs = painted(vs, fs, cs, soft=[p == "head" for p, _, _ in f.m.faces])

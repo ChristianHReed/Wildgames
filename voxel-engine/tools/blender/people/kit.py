@@ -88,7 +88,7 @@ class Surf:
 class Mesh:
     def __init__(m, seed=1):
         m.faces = []  # (part, [points], rgb)
-        m.part = "chest"; m.rng = random.Random(seed); m.xf = None; m.grain = 0.055
+        m.part = "chest"; m.rng = random.Random(seed); m.xf = None; m.grain = 0.055; m.facet = 1.0; m.fixed = False  # fixed: the same facets whatever the size
 
     def on(m, part, xf=None):
         m.part, m.xf = part, xf
@@ -102,12 +102,12 @@ class Mesh:
 
     def shade(m, c, k=.085):
         """the neighbouring facet of the same cloth: a touch lighter or darker"""
-        q = 1 + m.rng.uniform(-k, k); return tuple(min(1, v * q) for v in c)
+        q = 1 + m.rng.uniform(-k, k) * m.facet; return tuple(min(1, v * q) for v in c)
 
     def poly(m, pts, c, k=None, raw=False):
         pts = [V(p) for p in pts]
         if m.xf is not None: pts = [m.xf @ p for p in pts]
-        q = [p for i, p in enumerate(pts) if (p - pts[i - 1]).length > 1e-5]
+        q = [p for i, p in enumerate(pts) if m.fixed or (p - pts[i - 1]).length > 1e-5]
         if len(q) < 3: return
         m.faces.append((m.part, q, hexrgb(c) if raw else m.tint(c, k)))
 
@@ -125,7 +125,7 @@ class Mesh:
             for j in range(n):
                 a, b, c, d = rings[i][j], rings[i][(j + 1) % n], rings[i + 1][(j + 1) % n], rings[i + 1][j]
                 cc = m.tint(f(i, j), k); c2 = m.shade(cc)
-                if tri and (V(a) + V(c) - V(b) - V(d)).length > 1e-4:
+                if tri and (m.fixed or (V(a) + V(c) - V(b) - V(d)).length > 1e-4):
                     if (i + j) % 2: F += [([a, b, c], c2), ([a, c, d], cc)]
                     else: F += [([a, b, d], cc), ([b, c, d], c2)]
                 else: F.append(([a, b, c, d], cc))

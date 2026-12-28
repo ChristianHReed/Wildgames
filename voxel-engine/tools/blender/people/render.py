@@ -23,7 +23,7 @@ w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; bg = w.node_tree
 def sun(e, c, rot, ang):
     l = bpy.data.lights.new("s", "SUN"); l.energy = e; l.color = c; l.angle = math.radians(ang); o = bpy.data.objects.new("s", l); o.rotation_euler = [math.radians(r) for r in rot]; sc.collection.objects.link(o)
 sun(3.7, (1, .95, .88), (50, 0, -38), 4)  # (plain daylight from above, and the open sky for the shade)
-views = [float(v) for v in A.views.split(",")]; names = A.names.split(","); 
+views = [float(v) for v in A.views.split(",")]; names = A.names.split(";") if ":" in A.names or ";" in A.names else A.names.split(","); 
 gm = bpy.data.materials.new("ground"); gm.use_nodes = True; g = next(n for n in gm.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); h = A.bg; g.inputs["Base Color"].default_value = [lin(int(h[i:i + 2], 16) / 255) * .92 for i in (1, 3, 5)] + [1]; g.inputs["Roughness"].default_value = 1
 figs = {n: figures.make(n) for n in names}
 top = max(max((f.matrices()[p] @ q).z for p, pts, _ in f.m.faces for q in pts) for f in figs.values())
