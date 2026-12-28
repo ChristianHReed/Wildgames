@@ -80,13 +80,13 @@ const WATER = hex("#5d95a3") as RGB, WATER_B = hex("#79b0ba") as RGB;
 const HOLE = 13 * SWEEP;
 
 export function ashTree(): Part[] {
-  const wood = GROW.leaves(), leaf = GROW.leaves(), walk = new Tris(), cells = new Tris(), r = rng(9118), t = wood.t, [barkA, barkB] = GROW.bark, [moss, mossB] = GROW.moss;
+  const wood = GROW.leaves(), leaf = GROW.leaves(), walk = new Tris(), cells = new Tris(), r = rng(9118), t = wood.t, [barkA, barkB] = GROW.bark, moss = hex("#66793f"), mossB = hex("#7b8a50");
   const hide = (i: number): RGB => ((i * 5) % 7 < 4 ? barkA : barkB);
   // the trunk: ridged, mossy at its foot. (Its cells are the same tube, up to where nobody gets)
   const ys = GIRTH.map(([y]) => y), trunk = ys.map((y): V3 => [0, y, 0]), RIB = 18;
   for (let i = 0; i + 1 < ys.length; i++) for (let k = 0; k < RIB; k++) {
     const P = (j: number, m: number): V3 => { const a = (m / RIB) * Math.PI * 2 + ys[j]! * 0.012; return on(a, GIRTH[j]![1] * (m % 2 ? 1.05 : 0.94), ys[j]!); };
-    t.quad(P(i, k), P(i, k + 1), P(i + 1, k + 1), P(i + 1, k), i < 2 && (k * 7) % 5 < 3 ? (k % 5 ? mossB : moss) : i < 4 && k % 9 === 0 ? mossB : hide(i * RIB + k));
+    t.quad(P(i, k), P(i, k + 1), P(i + 1, k + 1), P(i + 1, k), i < (k % 4 ? 1 : 2) && (k * 7) % 5 < 3 ? (k % 5 ? mossB : moss) : hide(i * RIB + k));
   }
   const solid = new Tris(); GROW.stem(solid, trunk.slice(0, 8), GIRTH.slice(0, 8).map(([, w]) => w), 14, hide);
   // the roots

@@ -28,6 +28,7 @@ export const GIFTS_FOR: Record<Blessing, readonly (readonly [item: string, n: nu
   water: [["Fish", 6], ["Rope", 2], ["Salt fish", 2], ["Serpent bone", 3]],
   bow: [["Hide", 3], ["Antler", 3], ["Hunter's stew", 1]],
 };
+const MANY: Record<string, string> = { "Meat pie": "meat pies", Ham: "hams", Hay: "hay", Rope: "coils of rope", "Serpent bone": "serpent bones", Hide: "hides", Antler: "antlers", Iron: "bars of iron" };
 /** something to be seen from up there (`d`: only within so far of the Ash) */
 export type Sight = { icon: string; name: string; sub: string; x: number; z: number };
 
@@ -35,7 +36,7 @@ function giftRows(c: PlaceCtx): Row[] {
   const now = blessing(), lit = sky.aurora > 0.5, hours = lit ? LASTS * 2 : LASTS;
   const rows: Row[] = (Object.keys(GIFTS_FOR) as Blessing[]).map((k) => {
     const l = GIFTS_FOR[k], has = l.find(([i, n]) => (c.bag[i] ?? 0) >= n), have = now?.kind === k && now.left > hours - 1, B = BLESS[k];
-    return { icon: B.icon, name: B.name, sub: `${B.does} · leave ${l.map(([i, n]) => `${n} ${label(i).toLowerCase()}`).join(" or ")}`, btn: have ? "Yours" : has ? `Leave ${has[1]} ${c.icon(has[0])}` : "Leave", ok: !!has && !have, go: () => {
+    return { icon: B.icon, name: B.name, sub: `${B.does}: leave ${l.map(([i, n]) => `${n} ${MANY[i] ?? label(i).toLowerCase()}`).join(" or ")}`, btn: have ? "Yours" : has ? `Leave ${has[1]} ${c.icon(has[0])}` : "Leave", ok: !!has && !have, go: () => {
       if (!has || !c.take(has[0], has[1])) return;
       bless(k, hours); c.sound("done"); c.buzz?.(40); c.close(); c.save();
       c.say(`${B.icon} ${B.name}, for ${lit ? "two days: the lights are out tonight" : "a day"}. The land spirits took your gift kindly`, 3.2);

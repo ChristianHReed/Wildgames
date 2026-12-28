@@ -102,9 +102,9 @@ export class Ravens implements Extra {
     const out: number[] = [];
     if (this.left && d < 140) put(MOUND, a.x, a.y, a.z, this.day * 1.7, out);
     // (a little larger the farther you are, so two specks can still be made out)
-    const size = 1.15 * (1 + Math.min(1.6, d / 330)), e = this.away * this.away;
+    const size = 2.2 * (1 + Math.min(1.4, d / 330)), e = this.away * this.away;
     if (this.away < 1) for (const q of [0, 1]) {
-      const R = 11 + q * 4 + e * 160, w = t * (0.42 - q * 0.05) + q * 3.3, y = a.y + 23 + q * 5 + 2 * Math.sin(t * 0.3 + q * 2) + e * 90;
+      const R = 10 + q * 4 + e * 160, w = t * (0.42 - q * 0.05) + q * 3.3, y = a.y + 17 + q * 5 + 2 * Math.sin(t * 0.3 + q * 2) + e * 90;
       const beat = Math.sin(t * 0.55 + q * 2.1) > 0.35 || e > 0.02 ? 1 : 0, f = t * 7 + q; // (a few beats, then a long glide)
       raven(out, [a.x + Math.cos(w) * R, y, a.z + Math.sin(w) * R], -w, 0.32, 0.12 + beat * 0.5 * Math.sin(f), -0.1 + beat * 0.42 * Math.sin(f - 1), size);
     }

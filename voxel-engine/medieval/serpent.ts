@@ -19,7 +19,9 @@ import type { Site } from "./towns";
 type V3 = [number, number, number];
 export const BONE = "Serpent bone";
 /** the middle of the shingle bar the skull lies on */
-export const SKULL = { x: -1088, z: 2268 };
+export const SKULL = { x: -1120, z: 2150 };
+/** how much larger the skull and the rest are than the models below */
+const HEAD = 1.75, BODY = 2.1;
 /** how many pieces lie about it, and the days till the sea has brought another in place of one */
 const PIECES = 6, REST = 3;
 
@@ -37,7 +39,7 @@ const tint = (sea: number): Tint => (y, i) => (y < sea + 0.7 ? WET[(i * 5) % 3]!
 /** (walked into as the same shape, drawn as one) */
 const whole = (t: Tris): Part[] => [{ tris: t.a, solid: true, cellsOnly: true }, { tris: t.a, solid: true, shellOnly: true }];
 
-/** the skull, 14 m long, its nose toward -z, standing on y = 0: the sea is 1 m below */
+/** the skull, 14 m long before it is scaled, its nose toward -z, standing on y = 0: the sea is not far below */
 function skull(): Part[] {
   const t = new Tris(), draw = new Tris(), c = tint(-1.2), r = rng(4211);
   // from the back of the head to the nose: where, how wide, how high it stands over its lower edge, that edge's height; and how far in the brow and the roof are
@@ -79,27 +81,27 @@ function joint(): Part[] {
 }
 
 /** along the spine from the back of the skull: where it is `s` metres on, and which way it runs */
-const LINE = (() => { const out: { x: number; z: number; yaw: number }[] = []; let x = SKULL.x, z = SKULL.z + 6; for (let s = 0; s <= 150; s++) { const a = -0.0125 * s; out.push({ x, z, yaw: a }); x += Math.sin(a); z += Math.cos(a); } return out; })();
+const LINE = (() => { const out: { x: number; z: number; yaw: number }[] = []; let x = SKULL.x, z = SKULL.z + 6 * HEAD; for (let s = 0; s <= 270; s++) { const a = -0.006 * s; out.push({ x, z, yaw: a }); x += Math.sin(a); z += Math.cos(a); } return out; })();
 type Set = { x: number; y: number; z: number; yaw: number; scale: number };
 const on = (s: number, y: number, scale: number): Set => ({ ...LINE[s]!, y, scale });
-const NECK = [3, 7, 11, 15, 19].map((s, i) => on(s, [1.5, 0.9, 0.35, -0.2, -0.7][i]!, 1.05));
-const RIBS = [27, 35, 43, 51, 59, 67, 75, 83].map((s, i) => on(s, 0, [0.74, 0.88, 1, 1.05, 1.02, 0.94, 0.82, 0.68][i]!));
-const TAIL = [92, 96, 100, 104, 108, 112, 116, 120, 124, 128].map((s, i) => on(s, 0.1 - 0.9 * Math.cos(i * 0.95), 0.95 - i * 0.055));
+const NECK = [0, 1, 2, 3, 4].map((i) => on(6 + i * 8, [2.2, 1.2, 0.2, -0.9, -1.9][i]!, BODY));
+const RIBS = [0.74, 0.88, 1, 1.05, 1.02, 0.94, 0.82, 0.68].map((k, i) => on(54 + i * 16, 0, k * BODY));
+const TAIL = Array.from({ length: 10 }, (_, i) => on(184 + i * 7, 0.2 - 1.9 * Math.cos(i * 0.95), (0.95 - i * 0.055) * BODY));
 /** where fish shelter: among the ribs, and by the tail */
-export const SHELTER: readonly (readonly [number, number])[] = [39, 71, 110].map((s) => [LINE[s]!.x, LINE[s]!.z] as const);
+export const SHELTER: readonly (readonly [number, number])[] = [78, 142, 214].map((s) => [LINE[s]!.x, LINE[s]!.z] as const);
 
 /** the shingle bar: a low hump out of the deep */
-const bar = (x: number, z: number) => { const dx = (x - SKULL.x) / 1.0, dz = (z - SKULL.z - 1) / 1.45, d = Math.hypot(dx, dz), wob = Math.sin(x * 0.7) * Math.cos(z * 0.55) * 0.5; return d < 5 ? 1.15 : 1.15 - (d - 5 + wob * Math.min(1, (d - 5) / 3)) * 0.3; };
+const bar = (x: number, z: number) => { const dx = (x - SKULL.x) / 1.0, dz = (z - SKULL.z - 1) / 1.45, d = Math.hypot(dx, dz), wob = Math.sin(x * 0.7) * Math.cos(z * 0.55) * 0.5; return d < 10 ? 1.15 : 1.15 - (d - 10 + wob * Math.min(1, (d - 10) / 3)) * 0.3; };
 const SHINGLE = [hex("#8f8b80"), hex("#a19c8e"), hex("#7d7a70"), hex("#b3ac99")] as const, NONE = new Flats(1);
 export const SERPENT_SITE: Site = {
-  id: "serpent", bounds: rect(-1125, 2322, 75, 72), streets: { x0: 1, z0: 1, x1: 0, z1: 0 }, flats: NONE, wild: "Nothing here will burn: it's all salt and wet stone",
+  id: "serpent", bounds: rect(-1195, 2230, 115, 125), streets: { x0: 1, z0: 1, x1: 0, z1: 0 }, flats: NONE, wild: "Nothing here will burn: it's all salt and wet stone",
   level() { /* (its ground is its own: `ground`) */ },
   ground: (x, z, h) => Math.max(h, bar(x, z)),
   color(x, z) { const h = bar(x, z); return h > -3 ? SHINGLE[Math.floor((Math.sin(x * 3.1 + z * 1.7) * 43.7 - Math.floor(Math.sin(x * 3.1 + z * 1.7) * 43.7)) * 4)]! : null; },
   keeps: (x, z, m) => bar(x, z) > -6 - m,
   kinds() {
     const K = new KindList();
-    K.add("serpent-skull", skull, [{ x: SKULL.x, y: 1.0, z: SKULL.z, yaw: 0, scale: 1 }]);
+    K.add("serpent-skull", skull, [{ x: SKULL.x, y: 0.9, z: SKULL.z, yaw: 0, scale: HEAD }]);
     K.add("serpent-ribs", ribs, RIBS); K.add("serpent-joint", joint, [...NECK, ...TAIL]);
     return K.list as Kind[];
   },
@@ -108,14 +110,14 @@ export const SERPENT_SITE: Site = {
 export function serpentFar(tri: (a: V3, b: V3, c: V3, col: RGB) => void) {
   const X = SKULL.x, Z = SKULL.z, P = (x: number, y: number, z: number): V3 => [x - X, y, z - Z];
   const strip = (a: V3, b: V3, w: number, col: RGB) => { for (const d of [[w, 0, 0], [0, 0, w]] as const) { const q: V3[] = [[a[0] - d[0], a[1], a[2] - d[2]], [a[0] + d[0], a[1], a[2] + d[2]], [b[0] + d[0], b[1], b[2] + d[2]], [b[0] - d[0], b[1], b[2] - d[2]]]; tri(q[0]!, q[1]!, q[2]!, col); tri(q[0]!, q[2]!, q[3]!, col); tri(q[0]!, q[2]!, q[1]!, col); tri(q[0]!, q[3]!, q[2]!, col); } };
-  for (const o of RIBS) { const c = Math.cos(o.yaw), s = Math.sin(o.yaw), at = (x: number, y: number, z: number) => P(o.x + (x * c + z * s) * o.scale, y * o.scale, o.z + (-x * s + z * c) * o.scale); for (const q of [-1, 1]) { const l = [at(q * 5.2, -1, 0.25), at(q * 5.7, 2.6, 0.45), at(q * 5.1, 5.7, 0.7), at(q * 2.1, 9, 1.15)]; for (let i = 0; i < 3; i++) strip(l[i]!, l[i + 1]!, 0.45 - i * 0.12, PALE[i % 2]!); } }
-  for (const o of [...NECK, ...TAIL]) strip(P(o.x, -1, o.z), P(o.x, o.y + 1.4 * o.scale, o.z), 0.8 * o.scale, PALE[1]);
-  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: RGB) => { const v = (i: number): V3 => [i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0]; for (const [a, b, c, d] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 4, 6, 2], [1, 3, 7, 5], [2, 6, 7, 3]] as const) { tri(v(a), v(b), v(c), col); tri(v(a), v(c), v(d), col); } };
-  box(-6, -1.5, -8, 6, 0.9, 9, SHINGLE[0]); box(-2.8, 4.2, -2, 2.8, 6.4, 6, PALE[0]); box(-1.4, 3.9, -7.6, 1.4, 5.2, -2, PALE[1]); for (const s of [-1, 1]) box(s * 2.6 - 0.5, 0.9, -5, s * 2.6 + 0.5, 1.8, 6, PALE[2]);
+  for (const o of RIBS) { const c = Math.cos(o.yaw), s = Math.sin(o.yaw), at = (x: number, y: number, z: number) => P(o.x + (x * c + z * s) * o.scale, y * o.scale, o.z + (-x * s + z * c) * o.scale); for (const q of [-1, 1]) { const l = [at(q * 5.2, -1, 0.25), at(q * 5.7, 2.6, 0.45), at(q * 5.1, 5.7, 0.7), at(q * 2.1, 9, 1.15)]; for (let i = 0; i < 3; i++) strip(l[i]!, l[i + 1]!, (0.45 - i * 0.12) * o.scale, PALE[i % 2]!); } }
+  for (const o of [...NECK, ...TAIL]) strip(P(o.x, -2, o.z), P(o.x, o.y + 1.4 * o.scale, o.z), 0.8 * o.scale, PALE[1]);
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: RGB) => { const v = (i: number): V3 => [(i & 1 ? x1 : x0) * HEAD, (i & 2 ? y1 : y0) * HEAD, (i & 4 ? z1 : z0) * HEAD]; for (const [a, b, c, d] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 4, 6, 2], [1, 3, 7, 5], [2, 6, 7, 3]] as const) { tri(v(a), v(b), v(c), col); tri(v(a), v(c), v(d), col); } };
+  box(-6.5, -1.5, -9, 6.5, 0.6, 9.5, SHINGLE[0]); box(-2.8, 4.2, -2, 2.8, 6.4, 6, PALE[0]); box(-1.4, 3.9, -7.6, 1.4, 5.2, -2, PALE[1]); for (const s of [-1, 1]) box(s * 2.6 - 0.5, 0.9, -5, s * 2.6 + 0.5, 1.8, 6, PALE[2]);
 }
 
 // ── the pieces that come loose ──
-const LOOSE: { x: number; z: number; yaw: number }[] = [[-4.6, -4.2], [4.9, -1.5], [-5.2, 2.2], [0.6, -2.4], [4.6, 7.6], [-3.8, 9.4]].map(([x, z], i) => ({ x: SKULL.x + x!, z: SKULL.z + z!, yaw: i * 2.1 }));
+const LOOSE: { x: number; z: number; yaw: number }[] = [[-8, -7], [8.4, -2.6], [-9, 4], [1, -4], [8, 11.5], [-6.5, 14]].map(([x, z], i) => ({ x: SKULL.x + x!, z: SKULL.z + z!, yaw: i * 2.1 }));
 const PIECE = (() => { const t = new Tris(); bone(t, [[-0.42, 0.1, 0], [-0.3, 0.09, 0.02], [0.1, 0.1, 0.05], [0.42, 0.13, 0]], [0.13, 0.075, 0.07, 0.11], (_y, i) => PALE[i % 3]!, 6, 1, [0, 1, 0]); return t.a; })();
 export class SerpentBones implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0;
@@ -128,7 +130,7 @@ export class SerpentBones implements Extra {
   private there(i: number) { const d = this.took[i]; return i < PIECES && (!d || this.day - d >= REST || this.day < d); }
   update(_dt: number, _t: number, c: ExtraCtx) {
     const p = c.host.player, d = Math.hypot(p.x - SKULL.x, p.z - SKULL.z); this.day = Math.floor(c.clock().day) + 1;
-    if (d < 60 && !this.been) { this.been = true; if (!this.took.been) { this.took.been = 1; this.save(); c.say("⟦bone⟧ The world serpent, or what the sea has left of it", 3); } }
+    if (d < 75 && !this.been) { this.been = true; if (!this.took.been) { this.took.been = 1; this.save(); c.say("⟦bone⟧ The world serpent, or what the sea has left of it", 3); } }
     const key = d < 130 ? LOOSE.map((_, i) => (this.there(i) ? 1 : 0)).join("") : ""; if (key === this.drawn) return;
     this.drawn = key; const out: number[] = [];
     LOOSE.forEach((l, i) => { if (key[i] === "1") put(PIECE, l.x, this.h(l.x, l.z), l.z, l.yaw, out); });

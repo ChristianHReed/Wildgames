@@ -546,9 +546,10 @@ void main(){
         float up = d.y - (0.13 + 0.1 * n + 0.16 * fold); // (over the curtain's hem)
         float rays = 0.55 + 0.45 * fbm(vec2(a * 9.0 + fold * 4.0, uTime * 0.05 + n));
         float k = smoothstep(-0.012, 0.012, up) * exp(-max(up, 0.0) * (7.0 - n)) * rays;
-        al += k * mix(vec3(0.12, 0.95, 0.5), vec3(0.42, 0.22, 0.85), smoothstep(0.03, 0.3, up)) * (0.62 - 0.13 * n);
+        al += k * mix(vec3(0.1, 1.0, 0.3), vec3(0.75, 0.18, 0.7), smoothstep(0.05, 0.34, up)) * (0.85 - 0.15 * n);
       }
-      c += al * north * uAurora * smoothstep(0.02, 0.1, d.y);
+      al *= north * uAurora * smoothstep(0.02, 0.1, d.y);
+      c = c * (1.0 - 0.75 * min(1.0, max(al.g, al.r))) + al; // (it drowns the blue of the night behind it)
     }
     float su = dot(d, uSunAt), veil = 1.0 - 0.9 * uCloud;
     vec3 face = mix(vec3(1.0, 0.86, 0.42), vec3(1.0, 0.56, 0.24), uDusk) * 3.4;

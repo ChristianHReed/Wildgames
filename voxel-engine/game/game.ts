@@ -4639,7 +4639,7 @@ class CozyGame implements Game {
     if (tired && !this.tired && !setting.survival) this.hud.say("🥱 It's past midnight: you're tired. Sleep in a bed or a bedroll, or you'll get hungry faster", 3.2);
     this.tired = tired;
     const rested = this.wx.day * 24 + this.wx.hour < this.restedUntil;
-    this.hud.sky(this.wx.icon, clockText(this.wx.hour), unmet.map((n) => NEED_TEXT[n].icon).join("") + (setting.survival && this.vit.water < LOW ? "🚱" : "") + (setting.survival && this.hunger < LOW ? "🍽" : "") + (tired ? "🥱" : rested ? "😌" : "") + (blessing() ? "✨" : ""));
+    this.hud.sky(`${blessing() ? "✨ " : ""}${this.wx.icon}`, clockText(this.wx.hour), unmet.map((n) => NEED_TEXT[n].icon).join("") + (setting.survival && this.vit.water < LOW ? "🚱" : "") + (setting.survival && this.hunger < LOW ? "🍽" : "") + (tired ? "🥱" : rested ? "😌" : ""));
   }
   /** the forecast and your clothes */
   private skyPanel() {
