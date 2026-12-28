@@ -48,7 +48,7 @@ export function addFood(k: string, words: readonly [string, string]) {
 }
 
 /** how filling the things you can't eat as they are become in a dish (the rest: FOOD) */
-const RAW_FILL: Record<string, number> = {
+export const RAW_FILL: Record<string, number> = {
   Fish: 14, Crab: 20, Squid: 14, Octopus: 24, Lobster: 30, Tuna: 45, Swordfish: 60,
   ...CROP_RAW, Flour: 10, Salt: 0, "Olive oil": 8, "Dried herbs": 2,
   Egg: 10, Wine: 4,

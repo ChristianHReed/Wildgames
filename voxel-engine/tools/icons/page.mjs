@@ -19,6 +19,7 @@ export function iconPage(html, from) {
     html = html.replaceAll(find, find.replace(EMOJI, () => icons[by[i++]] ?? (() => { throw new Error(`tools/icons/swap.txt: no icon for ${l}`); })()));
   }
   const missing = new Set();
+  html = html.replace(/⟦([\w-]+)⟧/g, (all, name) => icons[name] ?? (missing.add(all), all)); // (one asked for by its name)
   html = html.replace(EMOJI, (e) => icons[e] ?? (missing.add(e), e));
   if (missing.size) throw new Error(`no icon for ${[...missing].join(" ")}: add them to tools/icons/map.txt and run tools/icons/make.py`);
   // (the icons come after the words' own font, so that font still sets the height of a line)

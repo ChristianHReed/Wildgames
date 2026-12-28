@@ -68,7 +68,7 @@ const has = (c: PlaceCtx, needs: Record<string, number>) => Object.entries(needs
 /** what a craft makes in the workshops, for the tips and the check (check.ts) */
 export const CRAFTS = {
   salt: { needs: { Wood: 2 }, to: "Salt", n: 5 }, cask: { needs: { Planks: 5 }, to: "Cask", n: 1 }, sail: { needs: { Cloth: 2 }, to: "Sailcloth", n: 1 }, cure: { needs: { Fish: 3, Salt: 1 }, to: "Salt fish", n: 2 },
-  clay: { needs: { Clay: 2 }, to: "Pottery", n: 1 }, wax: { needs: { Honey: 1 }, to: "Candles", n: 2 }, ale: { needs: { Wheat: 4, Honey: 1 }, to: "Ale", n: 2 }, tan: { needs: { Hide: 1, Salt: 1 }, to: "Leather", n: 1 }, mince: { needs: { "Wild meat": 2, Salt: 1 }, to: "Sausages", n: 2 }, grind: { needs: { Wheat: 9 }, to: "Flour", n: 4 },
+  clay: { needs: { Clay: 2 }, to: "Pottery", n: 1 }, wax: { needs: { Honey: 1 }, to: "Candles", n: 2 }, ale: { needs: { Wheat: 4, Honey: 1 }, to: "Ale", n: 2 }, heather: { needs: { Heather: 8, Honey: 1 }, to: "Ale", n: 2 }, nettle: { needs: { Nettles: 10 }, to: "Cloth", n: 1 }, down: { needs: { Down: 8 }, to: "Cloth", n: 1 }, tan: { needs: { Hide: 1, Salt: 1 }, to: "Leather", n: 1 }, mince: { needs: { "Wild meat": 2, Salt: 1 }, to: "Sausages", n: 2 }, grind: { needs: { Wheat: 9 }, to: "Flour", n: 4 },
 } as const;
 
 /** what is in a workshop or a room of the castle, on its ground floor (`at`: the house, its y the ground) */
@@ -82,7 +82,7 @@ export function shopThings(id: string, o: Built, at: At, S: Shops): Shown[] {
   const mug = (what: string, icon: string, who: string) => (c: PlaceCtx) => ({ icon, label: `Taste the ${what} · 2 🪙`, go: () => { if (!c.pay(2)) { c.say("A mug is 2 🪙", 1.8); return; } c.feed(4); c.drink?.(30); c.sound("pour"); c.say(`${icon} ${who}'s ${what}. There's more in it than there was yesterday`, 2); } });
   switch (o.room) {
     case "brewery":
-      fixed("copper", L + 0.6, 1.0, 0.05, 0.5, craft("ale", "Brew ale: 4 wheat, 1 honey", "pour", "🍺 Two jugs of ale, and the honey does the rest", job(S, t!, "Stir the mash")), { icon: "🍺" });
+      fixed("copper", L + 0.6, 1.0, 0.05, 0.5, craft("ale", "Brew ale: 4 wheat, 1 honey", "pour", "🍺 Two jugs of ale, and the honey does the rest", craft("heather", "Brew heather ale: 8 heather, 1 honey", "pour", "🍺 Two jugs of heather ale, the way the old ones made it", job(S, t!, "Stir the mash"))!), { icon: "🍺" });
       fixed("vat", L + 0.6, 0.9, 1.25, 0.45, mug("strong ale", "🍺", o.who));
       for (let k = 0; k < 3; k++) if (0.55 + k * 0.45 < iz - 0.2) lay(ix - 0.33, 0.24, 0.55 + k * 0.45, keg(), { ...forSale(t!, "Ale", "a keg of ale", "🍺", 0.22, 0.2) }, -Math.PI / 2);
       break;

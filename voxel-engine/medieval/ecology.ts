@@ -17,9 +17,10 @@
  *
  * Only the squares near somebody go on; one you come back to catches up on the days between. They are saved with the game.
  */
-import { seasonAt } from "../game/seasons";
+import { seasonAt, seasonOf } from "../game/seasons";
 import { setting } from "../game/setting";
 import type { Biome } from "./biomes";
+import { bears, seen } from "./forage";
 import type { PlantName } from "./undergrowth";
 
 export type Grazer = "deer" | "boar" | "goat" | "hare";
@@ -27,29 +28,30 @@ export type Hunter = "wolf" | "bear" | "lion";
 export type Lot = Grazer | Hunter;
 export const GRAZERS: readonly Grazer[] = ["deer", "boar", "goat", "hare"], HUNTERS: readonly Hunter[] = ["wolf", "bear", "lion"];
 
-/** the seasons, as game/seasons.ts counts them */
-const SPRING = 0, SUMMER = 1, AUTUMN = 2, WINTER = 3;
 type Food = {
   /** grass fills it (a lawn of it, or a bite now and then) */
   grass?: number;
-  /** the plants it likes, best first; with the seasons there is something on them for it (none given: all year) */
-  plants: readonly (readonly [PlantName, ...number[]])[];
+  /** the plants it likes, best first: their greenery, or with "ripe" only what they bear (forage.ts says when) */
+  plants: readonly (readonly [PlantName, "ripe"?])[];
   /** the animals it hunts, best liked first */
   prey?: readonly Grazer[];
   /** it stands in the shallows for fish; it eats what others left dead */
   fish?: boolean; carrion?: boolean;
 };
 export const EATS: Record<Lot, Food> = {
-  deer: { grass: 1, plants: [["bilberry"], ["heather"], ["cloudberry", SPRING, SUMMER], ["bluebells", SPRING], ["lingonberry", WINTER]] },
-  boar: { grass: 0.3, plants: [["cep", AUTUMN], ["chanterelle", AUTUMN], ["garlic", SPRING, SUMMER], ["bracken"], ["fern", WINTER]] },
+  deer: { grass: 1, plants: [["bluebells", "ripe"], ["bilberry"], ["heather"], ["cloudberry"], ["lingonberry"]] },
+  boar: { grass: 0.3, plants: [["cep", "ripe"], ["chanterelle", "ripe"], ["garlic", "ripe"], ["bracken"], ["fern"]] },
   goat: { grass: 0.8, plants: [["saxifrage"], ["avens"], ["heather"], ["crowberry"]] },
-  hare: { grass: 1, plants: [["cowparsley", SPRING, SUMMER], ["thistle"], ["thrift"], ["marram"], ["heather", WINTER]] },
+  hare: { grass: 1, plants: [["cowparsley", "ripe"], ["thistle"], ["thrift"], ["marram"], ["heather"]] },
   wolf: { plants: [], prey: ["deer", "boar", "goat", "hare"], carrion: true },
-  bear: { plants: [["bilberry", SUMMER, AUTUMN], ["cloudberry", SUMMER], ["lingonberry", AUTUMN], ["crowberry", AUTUMN], ["garlic", SPRING]], prey: ["deer", "boar"], fish: true, carrion: true },
+  bear: { plants: [["bilberry", "ripe"], ["cloudberry", "ripe"], ["lingonberry", "ripe"], ["crowberry", "ripe"], ["garlic", "ripe"]], prey: ["deer", "boar"], fish: true, carrion: true },
   lion: { plants: [], prey: ["hare", "goat", "deer"], carrion: true },
 };
-/** what a kind likes to eat now, best first */
-export const likes = (k: Lot, season: number): PlantName[] => EATS[k].plants.filter(([, ...when]) => !when.length || when.includes(Math.round(season) % 4)).map(([n]) => n);
+/** what a kind likes to eat now, best first: only what is to be seen, and what has to be ripe only when it is */
+export const likes = (k: Lot, season: number): PlantName[] => {
+  const now = seasonOf(season).id;
+  return EATS[k].plants.filter(([n, ripe]) => (ripe ? bears(n, now) !== null : seen(n, now))).map(([n]) => n);
+};
 
 /** the side of a square (m), and how many places a side it is looked at in */
 export const SQUARE = 256;

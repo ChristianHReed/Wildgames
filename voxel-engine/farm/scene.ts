@@ -5,6 +5,7 @@
  * grid, the kinds of things that stand on it (each a triangle list placed many times), the colours that sway in
  * the wind, and where water is. `useScene` picks the one the next World is built from (the farm if none).
  */
+import type { SeasonId } from "../game/seasons";
 import type { Light } from "./fittings";
 import type { ToolKind } from "./tools";
 import type { AvatarState } from "./character";
@@ -100,6 +101,9 @@ export type Scene = {
   /** where the player starts, and the overview camera */
   spawn: Placement & { pitch?: number };
   orbit: { yaw: number; pitch: number; dist: number; tx: number; tz: number };
+  /** what a kind of wild thing gives when it is cut in this season: a whole plant's worth, or what a tree bears besides
+   * its wood ("grass" and "flower": one plant of the wild grass). null: nothing just now; undefined: not one of these, it gives what its kind always does */
+  gives?(kind: string, season: SeasonId): { item: string; n: number } | null | undefined;
   /** a scene that can grow (the farm's size button) */
   sizes?: { list: number[]; set(n: number): void; label: string };
   /** how thick the haze is (1: the farm's; an island seen across open sea wants less) */
