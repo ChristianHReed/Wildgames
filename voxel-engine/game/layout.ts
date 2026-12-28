@@ -33,7 +33,8 @@ export type Harbour = {
 };
 export type Layout = {
   /** where fish always gather (off every shore if not given); and, in a land with a sea and fresh water both, which a place is */
-  schools?: { x: number; z: number }[]; water?(x: number, z: number): Water;
+  schools?: { x: number; z: number }[]; water?(x: number, z: number): Water; /** a fishing ground here, by name: fish that live nowhere else, more schools and quicker bites */ ground?(x: number, z: number): string | undefined;
+  /** long passages the harbourmasters see you off on, and home again (game.ts `voyageRows`) */ voyages?: Voyage[];
   /** (on a `wild` place the garden is not made and `cook` is only a campfire's clearing) */
   garden: Rect; cook: Rect; beach: { x: number; z: number; yaw: number };
   /** boats moored afloat that you can take out (game/boat.ts), and the harbour's middle (a fish school lives there) */
@@ -187,6 +188,8 @@ export type Quarry = { mark(o: readonly number[], d: readonly number[], len: num
   /** what just bit at someone at (x, z) was turned aside: it reels for so long (s) */ reel?(x: number, z: number, secs: number): void };
 /** what to do next, where (null: nowhere to point at), and the seconds left for it */
 export type Guide = { icon: string; text: string; to: { x: number; z: number } | null; left?: number };
+/** a passage made in one go: from a harbour out to `to`, and back while you are within `r` of `at`. `rough`: how seaworthy a boat must be for it */
+export type Voyage = { harbour: string; name: string; icon: string; about: string; hours: number; rough: number; at: readonly [number, number]; r: number; to: { x: number; z: number; yaw: number }; out: string; home: string };
 /** a cart's load, as a market sees it */
 export type Wares = { name: string; icon: string; x: number; z: number; holds: number; load: readonly { kind: string; items: Record<string, number>; tag?: string }[]; /** put a box of goods on it (false: no room) */ stow(b: { kind: Box["kind"]; items: Record<string, number> }): boolean; sell(boxes: ReadonlySet<unknown>): void;
   /** things put straight into its crates (another is set on it when the ones it has are full), and taken out again: how many went; how many it can still take of k */
@@ -198,6 +201,7 @@ export type Aged = { items: Record<string, number>; ages: Record<string, number>
 export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(dt: number, t: number, c: ExtraCtx): void;
   /** what can be done with it here (game/places.ts); is it in your hands, so you can do nothing else (a cart's handles); keep its state */
   acts?(c: PlaceCtx): PlaceAct[]; /** ... and with what a tap meets (its ray, from the camera) */ tapAt?(c: PlaceCtx, eye: readonly number[], dir: readonly number[]): PlaceAct | null; grips?(): boolean; save?(): void; quarry?: Quarry;
+  /** what can be done from a boat you are aboard, at the helm or on deck */ afloat?(c: PlaceCtx): PlaceAct[];
   /** what somebody says, with anything this adds to it; something of the hunt fell to you (by kind) */
   speak?(who: string, talk: Talk, c: PlaceCtx): Talk; felled?(kinds: readonly string[], how: { cls: WeaponClass; saddle: boolean }, c: ExtraCtx): void;
   /** somebody of the land's own who carries you to the inn when you fall (medieval/valkyrie.ts): what the screen says of it, and that you have been set down */

@@ -106,13 +106,13 @@ const SHIELDS = new Map<string, Float32Array>();
 export function shieldMesh(id: string): Float32Array {
   const had = SHIELDS.get(id); if (had) return had;
   const m = new Low();
-  const painted = id === "heater-shield", n = painted ? 24 : 20, k = painted ? 1.1 : 1; // (the painted shield is the broader of the two)
+  const gilt = id === "gilded-shield", painted = id === "heater-shield" || gilt, n = painted ? 24 : 20, k = painted ? 1.1 : 1; // (the painted shield is the broader of the two)
   const r = (R: number, z: number): V3[] => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return [R * k * Math.sin(a), R * k * Math.cos(a), z]; });
   // the face: a plain one quartered blue and white, the painted one a whorl of red and gold
   const face = painted ? [r(0.24, -0.025), r(0.19, -0.031), r(0.14, -0.034), r(0.085, -0.036)] : [r(0.2, -0.03), r(0.085, -0.036)];
   m.add(loft([r(0.02, 0.0), r(0.29, 0.012), r(0.305, 0.004), r(0.305, -0.012), r(0.282, -0.018), ...face, r(0.02, -0.038)], (row, side) => (row === 0 ? WOOD : row <= 3 ? DARK
-    : painted ? ((side + row * 2) % 8 < 4 ? RED : GOLD) : Math.floor(side / 5) & 1 ? hx("#e4d8bb") : hx("#3d6485"))));
-  m.add(loft([r(0.085, -0.03), r(0.08, -0.045), r(0.058, -0.075), r(0.03, -0.09), r(0.004, -0.094)], (row) => (row === 0 ? DARK : STEEL)));
+    : gilt ? ((side + row * 3) % 8 < 3 || row === 6 ? GOLD : hx("#22252b")) : painted ? ((side + row * 2) % 8 < 4 ? RED : GOLD) : Math.floor(side / 5) & 1 ? hx("#e4d8bb") : hx("#3d6485"))));
+  m.add(loft([r(0.085, -0.03), r(0.08, -0.045), r(0.058, -0.075), r(0.03, -0.09), r(0.004, -0.094)], (row) => (row === 0 ? DARK : gilt ? GOLD : STEEL)));
   for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + 0.2; m.add(ball([0.292 * k * Math.sin(a), 0.292 * k * Math.cos(a), -0.018], 0.008, 0.008, 0.006, GOLD, 5, 3)); }
   m.add(box(-0.05, -0.02, 0.02, 0.05, 0.02, 0.035, HIDE));
   const out = m.mesh(); SHIELDS.set(id, out); return out;

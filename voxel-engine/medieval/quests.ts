@@ -4,14 +4,14 @@
  * the people are who they say, and that nothing asked for could be bought and handed over at a gain every day.
  */
 import type { Quest, Told, Prey } from "../game/quests";
-import { TOWN, TOWN2 } from "./terms";
+import { GOLD, TOWN, TOWN2, TOWN3 } from "./terms";
 import { IRON } from "./ironwood";
 import type { Vow } from "./feasts";
 
 type At = { x: number; z: number; where: string };
 const at = (x: number, z: number, where: string): At => ({ x, z, where });
-/** the ids of the boards their quests are counted at (Errands): Lakeby's, Millwath's and the castle's */
-export const LAKE = "lakeside", MILL = "millford", KEEP = "aldermere";
+/** the ids of the boards their quests are counted at (Errands): Lakeby's, Millwath's the castle's and Saltwick's */
+export const LAKE = "lakeside", MILL = "millford", KEEP = "aldermere", QUAY = "saltmouth";
 const SQUARE = `by ${TOWN}'s market`, HALL = "in the castle";
 
 /** where the serjeants know of beasts, round the castle and round Lakeby */
@@ -89,6 +89,10 @@ export const QUESTS: readonly Told[] = [
     ask: "Something is taking pack mules on the way up to the passes. The lads say a ghost. I say a lynx, but I'd like to be sure before I tell them.", yes: "Go out by the east road and look for tracks. And look behind you.",
     steps: [{ do: "find", look: "tracks", what: "the tracks", where: "along the east road", spots: [{ x: 196, z: -40 }, { x: 300, z: -50 }, { x: 387, z: -83 }], found: ["🐾 Round prints, no claws. That's a big cat, going uphill", "🐾 Here it lay and watched the road", "🐾 Fresh. It isn't far off now"] },
       { do: "hunt", kind: "lion", n: 1, at: { x: 480, z: -120 }, where: "below the passes" }, { do: "talk", who: "Serjeant Hew", say: "So it was a lynx. I'll tell them you fought a ghost, they'll like it better. These are steel. It's always the legs they go for." }] },
+  { id: "stone", icon: "🌊", name: "A stone for Arni", from: "Gunnora", where: `at the fishmonger's, ${TOWN3}`, credit: QUAY, pay: 170,
+    ask: "My brother Arni went down in Rán's deep, him and eight ships with him. The old folk say she likes gold, and he had none on him. There's no body to bury. I want a stone for him on the hill, with his name in gold, and it ought to be gold out of there.",
+    yes: "It takes a boat that can stand up to it: a knarr, a merchant, a longship. The harbourmaster will see you off. Look for the masts, and for a gleam in the water.",
+    steps: [{ do: "bring", who: "Gunnora", item: GOLD, n: 2, hint: "Let a grapnel down where the water gleams, in Rán's deep", say: "This was somebody's. Well. It's Arni's now. I shall have it beaten thin, and there'll be enough for all the names. Here, take this, and don't argue. He'd have argued." }] },
   { id: "feast", icon: "🍗", name: "The feast at Aldermere", from: "Marjory", where: "in the castle kitchen", credit: KEEP, pay: 290, needs: ["fold"],
     ask: "Forty to dinner on Sunday. Forty! I need deer, I need boar, I need ten good pieces of meat for the pies, and I need ale, because by the third course nobody will taste anything else.", yes: "Deer first, then boar. Hang on to the meat, I'll want it.",
     steps: [{ do: "hunt", kind: "deer", n: 2 }, { do: "hunt", kind: "boar", n: 2 }, { do: "bring", who: "Marjory", item: "Wild meat", n: 10, hint: "From the deer and boar you hunt", say: "Put it there. No, there. Now the ale: six jugs, and it has to be Osbert's, or they'll notice." },

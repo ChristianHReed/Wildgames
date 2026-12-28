@@ -27,7 +27,8 @@ import { LIVESTOCK } from "../game/barn";
 import { CUSTOMERS } from "../game/customers";
 import { GOODS } from "../game/trade";
 import { FEST_WANTS, ISLE_PRICES, SEASON_WANTS, SHORT_OF, TRADING } from "../game/demand";
-import { yard } from "../game/fleet";
+import { classOf, yard } from "../game/fleet";
+import { norseBoats } from "./ships";
 import { REGULAR, depotId } from "../game/network";
 import { GREAT, type GreatSpec } from "../game/orders";
 import { HELPERS, ROUTES } from "../game/helpers";
@@ -44,6 +45,9 @@ export const MILLFORD = "millford", TOWN2 = "Millwath";
 /** the sea port at the river's mouth (saltmouth.ts) */
 export const SALTMOUTH = "saltmouth", TOWN3 = "Saltwick";
 
+/** what comes up from the wrecks of Rán's deep, and the name its fishing ground goes by (deep.ts) */
+export const GOLD = "Sunken gold", GROUND = "ran";
+
 /** keep only what `ok` in a list the rest of the game holds on to */
 const keep = <T>(l: T[], ok: (v: T) => boolean) => { l.splice(0, l.length, ...l.filter(ok)); };
 const fill = <T>(l: T[], v: T[]) => { l.splice(0, l.length, ...v); };
@@ -54,6 +58,12 @@ const c = hex;
 const DEEP: Record<string, number> = { Dorado: 4, Amberjack: 5.5, "Bluefin tuna": 7, Swordfish: 8.5 };
 const NOTE: Record<string, string> = { Lobster: "Blue until it's cooked; fetches a fortune", Squid: "Off the coast, at dusk best" };
 const sea: Species[] = SPECIES.map((s) => ({ ...s, water: "sea" as const, deep: DEEP[s.name] ?? s.deep, note: NOTE[s.name] ?? s.note }));
+// (and the fish of Rán's deep, that live nowhere else: deep.ts)
+sea.push(
+  { name: "Cod", icon: "🐟", item: "Fish", n: 5, min: 50, max: 130, deep: 8.5, rod: 2, pull: 4, w: 1.6, shape: "fish", rgb: c("#7c7a52"), belly: c("#e9e4cf"), mark: c("#4d4c32"), water: "sea", ground: GROUND, note: "The fish the whole north lives on, out of Rán's deep" },
+  { name: "Ling", icon: "🐟", item: "Fish", n: 6, min: 70, max: 180, deep: 8.5, rod: 2, pull: 4, w: 0.9, shape: "eel", rgb: c("#6e6350"), belly: c("#ddd3b8"), note: "As long as an oar. It lives in the wrecks of Rán's deep" },
+  { name: "Halibut", icon: "🐟", item: "Fish", n: 12, min: 90, max: 250, deep: 8.5, rod: 3, pull: 5, w: 0.8, shape: "ray", rgb: c("#5c5640"), belly: c("#efebdf"), note: "Flat as a door, and as heavy. Only in Rán's deep" },
+);
 const fresh: Species[] = [
   // the hand rod: the shallows
   { name: "Roach", icon: "🐟", item: "Fish", min: 12, max: 28, deep: 0, rod: 0, pull: 1, shape: "fish", rgb: c("#8a979c"), belly: c("#e4e6e2"), mark: c("#c2452e"), note: "Silver, with red fins; there's always one" },
@@ -89,6 +99,9 @@ Object.assign(LIKES, {
   "Arctic char": { season: ["winter", "spring"], watch: ["day", "dawn"] },
   "Wels catfish": { season: ["summer", "spring"], watch: ["night", "dusk"], sky: ["storm", "rain"] },
   Sturgeon: { season: ["autumn", "winter"], watch: ["dawn", "night"], sky: ["fog"] },
+  Cod: { season: ["winter", "spring"], watch: ["day", "dawn"], sky: ["cloudy", "windy"] },
+  Ling: { season: ["autumn", "winter"], watch: ["night", "dusk"], sky: ["storm", "rain"] },
+  Halibut: { season: ["summer", "autumn"], watch: ["dawn", "day"], sky: ["clear", "fog"] },
 } satisfies typeof LIKES);
 const rods: Record<string, [string, string]> = {
   hand: ["Hand rod", "The shallows of lake, river and coast"], cane: ["Cane rod", "Reaches 4 m down: carp and eels, octopus and squid"],
@@ -176,7 +189,7 @@ PRICES[PELT] = 90; ICONS[PELT] = "🐺"; HOLDS.crate.takes.push(PELT); tellUse(P
 make("anvil", { gear: "wolf-hood" }, { [PELT]: 2, Leather: 1 }); make("anvil", { gear: "wolf-mantle" }, { [PELT]: 3, Iron: 4, Leather: 2 });
 make("wood", { item: "Planks", n: 2 }, { Wood: 3 }); make("wood", { box: "chest" }, { Planks: 8, Iron: 1 }); make("wood", { box: "crate" }, { Planks: 4 });
 make("wood", { gear: "longbow" }, { Wood: 4, Leather: 1, Antler: 1 }); make("wood", { gear: "horn-bow" }, { Planks: 2, Antler: 2, Hide: 2 });
-make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make("wood", { gear: "heater-shield" }, { Planks: 5, Iron: 2, Leather: 2 });
+make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make("wood", { gear: "heater-shield" }, { Planks: 5, Iron: 2, Leather: 2 }); make("wood", { gear: "gilded-shield" }, { [GOLD]: 3, Planks: 5, Iron: 2, Leather: 2 });
 
 // what the workshops make: at the loom, and at the bench with a plane (shown.ts)
 PRICES.Cloth = 28; ICONS.Cloth = "🧵"; PRICES.Planks = 2; ICONS.Planks = "🪚"; HOLDS.crate.takes.push("Cloth", "Planks");
@@ -208,6 +221,9 @@ for (const [k, one, many, icon, price, fills, keeps] of [["Salt fish", "salt fis
 }
 tellUse("Salt fish", "Cured at Saltwick from fish and salt: both towns up the river pay well for it"); tellUse("Wine", "Landed at Saltwick: both towns up the river pay well for it"); tellUse("Spices", "Landed at Saltwick from over the sea: light to carry, and dear inland");
 tellUse("Rope", "Twisted on Saltwick's rope walk: sell it inland"); tellUse("Sailcloth", "Sewn in Saltwick's sail loft from 2 cloth: sell it"); tellUse("Cask", "Made at Saltwick's cooperage from 5 planks: sell it");
+// what comes up out of Rán's deep (deep.ts)
+PRICES[GOLD] = 32; ICONS[GOLD] = "👑"; HOLDS.crate.takes.push(GOLD);
+tellUse(GOLD, "Hauled up from the wrecks of Rán's deep: the jarl's steward pays best for it, and 3 make a gilded shield at a carpenter's bench");
 ICONS.Clay = "🧱"; HOLDS.crate.takes.push("Clay");
 tellUse("Clay", "Dug from the bank by the river at Millwath: 2 make a jug on the potter's wheel"); tellUse("Leather", "Tanned at Millwath from a hide and salt: Lakeby pays best for it");
 tellUse("Pottery", "Thrown at Millwath's pottery: Lakeby pays best for it"); tellUse("Candles", "Dipped at Millwath's chandlery from honeycomb: Lakeby pays best for them");
@@ -250,9 +266,16 @@ for (const [k, text] of [
 
 // ── the way up ── (the trader's path is ships and docks in the islands; here it is carts and wagons first, and the ships of the sea port after)
 const PORT = `From the harbourmaster at ${TOWN3}, where the river meets the sea`, DOCK = `From the harbourmaster at ${TOWN}'s dock`;
+norseBoats();
+{ // (the Norse boats, each beside today's of its size)
+  const add = (ch: string, before: string | null, id: string, unlocks: string[], rank?: number) => { const b = classOf(id)!, l = CHAPTERS.find((o) => o.id === ch)!.steps, i = before ? l.findIndex((s) => s.id === before) : l.length; l.splice(i, 0, { id, kind: "boat", icon: b.icon, name: b.name, price: b.price, unlocks, ...(rank ? { rank } : {}) }); };
+  add("start", "smack", "faering", ["Four oars' worth of boat with a little square sail", "The cheapest way onto the water under sail", "1 crate, 1 animal"]);
+  add("trader", "merchant", "knarr", ["10 crates and 6 animals, and no hands to pay", "Takes the open sea: Rán's deep, for the fishing and the sunken gold", "Sell from her hold at any town's landing"], 3);
+  add("fisher", null, "longship", ["The dragon-headed longship: the fastest thing afloat", "A net for 60 fish, and tubs that keep the catch fresh", "Takes the open sea: Rán's deep, for the fishing and the sunken gold"], 4);
+}
 for (const ch of CHAPTERS) {
   keep(ch.steps, (s) => !noDocks.has(s.id));
-  for (const s of ch.steps) if (s.kind === "boat") { s.needs = undefined; s.where = s.id === "smack" || s.id === "lugger" ? DOCK : PORT; } else if (s.kind === "crew") s.where = PORT;
+  for (const s of ch.steps) if (s.kind === "boat") { s.needs = undefined; s.where = s.id === "faering" || s.id === "smack" || s.id === "lugger" ? DOCK : PORT; } else if (s.kind === "crew") s.where = PORT;
   for (const s of ch.steps) if (s.isle) s.isle = DEEDS.find((d) => d.id === s.id && s.kind === "deed" && !d.isle) ? undefined : REALM;
 }
 CHAPTERS.find((ch) => ch.id === "trader")!.steps.push(
@@ -272,7 +295,7 @@ say("deep", ["The giants: catfish and sturgeon, tuna and swordfish", "Casts 24 m
 say("deckhand", ["Fish in your stores every morning", "60 🪙 a day"]);
 say("captain", ["A second wagon that trades while you do something else", "She keeps half of what each round makes, and you get the rest at dawn", "Ride along to Millwath or home again on the seat beside her"]);
 say("smack", ["Sail with the wind, faster than rowing: over the lake and down the river", "Fish bite sooner · tows a net", "2 crates, 2 animals"]);
-say("net", ["Shoot it from a fishing boat and sail: it fills with whatever is running", "16 fish in one haul from the sailboat, 40 from a lugger"]);
+say("net", ["Shoot it from a fishing boat and sail: it fills with whatever is running", "16 fish in one haul from the sailboat, 40 from a lugger, 60 from a longship"]);
 say("lugger", ["A wide working deck, a big net and a live well: your catch stays fresh aboard", "Fish bite soonest from her", "You keep her and a trading ship both"]);
 say("cog", ["6 crates and 5 animals, down the river and up again", "Sell from her hold at any town's landing: crates pay 30% more", "A deck to walk on"]);
 say("merchant", ["16 crates and 10 animals: the biggest trade runs", "She sails the river too, all the way up to the lake"]);
@@ -298,9 +321,10 @@ for (const k of Object.keys(ISLE_PRICES)) delete ISLE_PRICES[k];
 ISLE_PRICES[REALM] = { Honey: 1.3, Wool: 1.15, "Roast meat": 1.15, "Smoked fish": 1.15, Strawberries: 1.2, Bread: 0.85, Flour: 0.85, Cabbage: 0.85, Onion: 0.9, Tomato: 0.9, Pumpkin: 0.9 };
 /** (a town pays little for what it makes itself, and well for what the other brings: the reason to load a wagon) */
 Object.assign(ISLE_PRICES[REALM]!, { Cloth: 0.9, "Dried herbs": 0.85, Crab: 0.9, Ale: 1.35, Pottery: 1.35, Leather: 1.3, Candles: 1.35, Ham: 1.15, Flour: 1.05, Wine: 1.35, Spices: 1.35, "Salt fish": 1.3, Rope: 1.35, Cask: 1.1 });
-ISLE_PRICES[MILLFORD] = { Flour: 0.75, Ale: 0.8, Leather: 0.85, Pottery: 0.8, Candles: 0.8, Wheat: 0.8, "Wild meat": 0.9, Hide: 0.9, Fish: 1.1, Crab: 1.4, "Grilled fish": 1.2, "Smoked fish": 1.3, "Dried fish": 1.2, Bread: 1.3, Cloth: 1.35, "Dried herbs": 1.4, Honey: 1.35, Milk: 1.2, "Goat's cheese": 1.05, Strawberries: 1.3, Wine: 1.35, Spices: 1.4, "Salt fish": 1.35, Rope: 1.3 };
+Object.assign(ISLE_PRICES[REALM]!, { [GOLD]: 1.1 });
+ISLE_PRICES[MILLFORD] = { [GOLD]: 1.25, Flour: 0.75, Ale: 0.8, Leather: 0.85, Pottery: 0.8, Candles: 0.8, Wheat: 0.8, "Wild meat": 0.9, Hide: 0.9, Fish: 1.1, Crab: 1.4, "Grilled fish": 1.2, "Smoked fish": 1.3, "Dried fish": 1.2, Bread: 1.3, Cloth: 1.35, "Dried herbs": 1.4, Honey: 1.35, Milk: 1.2, "Goat's cheese": 1.05, Strawberries: 1.3, Wine: 1.35, Spices: 1.4, "Salt fish": 1.35, Rope: 1.3 };
 /** (the port: rich in fish and what the ships bring, poor in everything that grows) */
-ISLE_PRICES[SALTMOUTH] = { "Salt fish": 0.8, Wine: 0.8, Spices: 0.8, Rope: 0.8, Sailcloth: 0.9, Cask: 0.8, Salt: 0.5, Fish: 0.85, Crab: 1.4, Bread: 1.4, Cloth: 1.35, "Dried herbs": 1.45, Flour: 1.35, Ale: 1.4, Leather: 1.35, Pottery: 1.35, Candles: 1.4, Cabbage: 1.2, Carrot: 1.2, Apple: 1.3, Honey: 1.2, Ham: 1.2, Sauerkraut: 1.2, "Pickled onions": 1.2, Egg: 1.2 };
+ISLE_PRICES[SALTMOUTH] = { [GOLD]: 0.9, "Salt fish": 0.8, Wine: 0.8, Spices: 0.8, Rope: 0.8, Sailcloth: 0.9, Cask: 0.8, Salt: 0.5, Fish: 0.85, Crab: 1.4, Bread: 1.4, Cloth: 1.35, "Dried herbs": 1.45, Flour: 1.35, Ale: 1.4, Leather: 1.35, Pottery: 1.35, Candles: 1.4, Cabbage: 1.2, Carrot: 1.2, Apple: 1.3, Honey: 1.2, Ham: 1.2, Sauerkraut: 1.2, "Pickled onions": 1.2, Egg: 1.2 };
 fill(TRADING, [REALM, MILLFORD, SALTMOUTH]);
 for (const k of Object.keys(GOODS)) delete GOODS[k];
 GOODS[REALM] = ["Bread", "Cloth", "Dried herbs", "Crab"]; GOODS[MILLFORD] = ["Flour", "Ale", "Leather", "Pottery", "Candles"]; GOODS[SALTMOUTH] = ["Salt fish", "Wine", "Spices", "Rope"];
@@ -362,6 +386,8 @@ fill(GREAT, [
   { id: "wedding", isle: MILLFORD, icon: "💍", name: "A wedding at the castle", tell: "Two families, a hundred guests and new cloth for every table", done: "The bells ring all over Millwath", gift: "gift-knot", wants: want(["Smoked fish", 0.3], ["Strawberry jam", 0.26], ["Cloth", 0.44]) },
 ]);
 redo("gift-ship", { hint: "Fill the stores of the spring fleet at Saltwick" }); redo("gift-bell", { hint: "Lay the shearing supper at Lakeby" }); redo("gift-knot", { hint: "Provide for the wedding at Aldermere Castle" });
+const deepFind = (id: string, name: string, icon: string, blurb: string) => DECOR.push({ id, name, icon, slot: "shelf", collect: "deep", hint: "Now and then with the gold from the wrecks of Rán's deep", blurb });
+deepFind("deep-ring", "Silver arm ring", "💍", "Twisted from two rods. Somebody swore an oath on this"); deepFind("deep-cup", "Drowned king's cup", "🏺", "Horn and gold. It still tastes of salt"); deepFind("deep-comb", "Whalebone comb", "🐉", "Two beasts back to back, and not a tooth missing");
 DECOR.push({ id: "gift-keep", name: "Little silver castle", icon: "🏰", slot: "shelf", collect: "great", hint: "Fill the stores of Aldermere Castle", blurb: "Every window is there, if you look closely" });
 
 ISLE_NAME[SALTMOUTH] = TOWN3; ISLE_TITLE[SALTMOUTH] = TOWN3; ISLE_NAME[MILLFORD] = TOWN2; ISLE_TITLE[MILLFORD] = TOWN2; ISLE_NAME[REALM] = TOWN; ISLE_NAME.home = `your house in ${TOWN}`; ISLE_TITLE[REALM] = TOWN;
