@@ -77,6 +77,7 @@ export const GEAR: Gear[] = [
   A("elf-cloak", "back", "Elf cloak", "⟦cloak⟧", 240, 0, 0, "Grey and green, and never quite where you look", { hush: 0.5, made: true }),
   A("round-shield", "shield", "Round shield", "🛡️", 70, 0.35, 0.01, "Lime boards and an iron boss"),
   A("heater-shield", "shield", "Painted shield", "🛡️", 210, 0.5, 0.02, "A broad round board, painted in a red and gold whorl"),
+  A("gilded-shield", "shield", "Gilded shield", "🛡️", 420, 0.58, 0.02, "Black boards under a serpent of sunken gold"),
 ];
 export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
 export const WEAPON_CLASSES: Record<WeaponClass, { name: string; icon: string; use: string }> = {

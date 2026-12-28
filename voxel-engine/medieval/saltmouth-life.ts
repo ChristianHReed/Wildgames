@@ -71,6 +71,7 @@ const MENU: Dish[] = [{ icon: "🍲", name: "Fish soup with saffron", fills: 58,
 const RUMOURS = [
   "“The harbourmaster's got a three-master for sale. Sixteen crates. You'd need two hands and a deep breath.”", "“Keep to the middle of the river and you'll never touch the bottom. Mostly.”", "“They'll pay silly money for our spices in Millwath. I've seen it. I've done it.”",
   "“There's tuna past the headland, if your rod can stand it.”", "“Odo's salt goes in everything here. Even the beer. Especially the beer.”", "“Whales! Big as the custom house! No, bigger. No, I hadn't.”",
+  "“Nine ships went down in Rán's deep, west of here. On a still day you can see the gold. There are no still days.”", "“You'd want a knarr for Rán's deep. Or a longship, if you're showing off. The cod out there come up as long as your leg.”",
   "“A lugger brings in forty fish at a haul. Then Gunnora has you gut them.”", "“The barge to Lakeby goes when you've paid. That's the timetable.”",
 ];
 const inn: Trade = {
