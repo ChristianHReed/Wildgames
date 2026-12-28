@@ -6,6 +6,7 @@
 import type { Quest, Told, Prey } from "../game/quests";
 import { TOWN, TOWN2 } from "./terms";
 import type { Vow } from "./feasts";
+import { KETTLE_AT } from "./crags";
 
 type At = { x: number; z: number; where: string };
 const at = (x: number, z: number, where: string): At => ({ x, z, where });
@@ -22,7 +23,7 @@ const pick = <T>(l: readonly T[], day: number, salt: number) => l[((day * 7 + sa
 
 const bounty = (from: string, where: string, credit: string, woods: readonly At[], beasts: readonly (readonly [Prey, number, number, string])[], salt: number, thanks: string) => (day: number): Quest => {
   const [kind, n, pay, name] = pick(beasts, day, salt), w = pick(woods, Math.floor(day / 2) + day, salt + 1);
-  return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", deer: "🦌", boar: "🐗", goat: "🐐" }[kind], name, from, where, credit, pay,
+  return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", troll: "🧌", deer: "🦌", boar: "🐗", goat: "🐐" }[kind], name, from, where, credit, pay,
     ask: `${kind === "wolf" ? "Wolves have" : kind === "bear" ? "A bear has" : "A lynx has"} been seen ${w.where}, and folk have to travel. I'll pay for ${n === 1 ? "it" : "two of them"} brought down.`,
     yes: `They keep ${w.where}. Go armed, and don't go hungry. Come and tell me when it's done.`,
     steps: [{ do: "hunt", kind, n, at: w, where: w.where }, { do: "talk", who: from, say: thanks }] };
@@ -99,4 +100,11 @@ export const QUESTS: readonly Told[] = [
       { do: "find", look: "tracks", what: "the tracks", where: "west of the castle", spots: [{ x: -1210, z: 440 }, { x: -1282, z: 470 }, { x: -1360, z: 500 }], found: ["🐾 A print you could put both feet in. It goes west", "🐾 A tree with its bark torn off, higher than you can reach", "🐾 The brambles are pushed flat. It's in there"] },
       { do: "hunt", kind: "bear", n: 1, at: { x: -1416, z: 520 }, where: "in the west woods" },
       { do: "talk", who: "Jarl Aldermere", say: "Kneel. No, on the rug, the stone is freezing. There. My grandfather carried this shield, and never did anything half so useful with it. Get up: you are a friend of Aldermere, and I shall say so to everyone." }] },
+  { id: "kettle", icon: "🫖", name: "Winifred's kettle", from: "Winifred", where: `at the Black Swan, ${TOWN2}`, credit: MILL, pay: 70, gain: "leather-greaves",
+    ask: "You'll laugh. A troll has my kettle. I sent the lad down the Saltwick road with it to be mended, and he came back quicker than he went, and without. It's my mother's kettle. It pours.", yes: "The crags, west of the Saltwick road. They've a den at the back, shut with a stone till dusk. There's a toll. I'd pay it, if I were you, and I'd be out before they counted the spoons.",
+    steps: [{ do: "find", look: "kettle", what: "the kettle", where: "in the trolls' den, after dusk", spots: [{ x: KETTLE_AT[0], z: KETTLE_AT[1] }], found: ["🫖 A copper kettle with a dent the shape of a thumb. It still pours"] },
+      { do: "talk", who: "Winifred", say: "That's a thumb. That's a thumb the size of my foot! It'll have to stay like that. Sit down, it's on the house, and these were the lad's. He won't be wanting to go so far again." }] },
+  { id: "sunrise", icon: "🌅", name: "Out until sunrise", from: "Serjeant Oda", where: `${HALL} yard`, credit: KEEP, pay: 180, gain: "steel-greaves", needs: ["kettle"],
+    ask: "Three trolls in the crags, and every winter they want a bit more road. I can't spare the people to shift them. But my gran used to say you don't have to beat a troll. You only have to be better company than the time.", yes: "They're out from dusk to sunrise. Fight one if you've the arm for it. Or feed it, quarrel with it, ask it riddles, and keep it from its bed till the sun's up. Either way there's one fewer.",
+    steps: [{ do: "hunt", kind: "troll", n: 1, where: "in the crags, by fighting or by sunrise" }, { do: "talk", who: "Serjeant Oda", say: "One fewer! Gran would have liked you. She'd have checked your pockets, but she'd have liked you. Here: steel, and your money, and I'm putting it on the board that the road's safer." }] },
 ];

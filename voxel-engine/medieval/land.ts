@@ -19,7 +19,7 @@ import { biomeAt, conifers, oldAt, sandAt, snowLine, wetAt } from "./biomes";
 import { FAR, FOLIAGE, GROWS, TREES, TREE_YEAR, treeName, treeNo } from "./trees";
 import { PLANTS, STALKS, UNDER, UNDER_YEAR, type PlantName } from "./undergrowth";
 import { PATHS } from "./town";
-import { SITES, inTown, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
+import { SITES, inTown, levelled, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
 
 /** where the town's square is on the map */
 const OX = 2100, OZ = 160;
@@ -32,7 +32,7 @@ const natural = (x: number, z: number) => { const b = broadAt(x + OX, z + OZ); r
 /** the ground the towns, the roads and the places still to be built stand on stays as it lies (realm.ts `keepCalm`): cliffs, dunes and bogs keep off it */
 function keepPlaces() {
   for (const l of PATHS.lines) for (let i = 1; i < l.pts.length; i++) { const a = l.pts[i - 1]!, b = l.pts[i]!; keepCalm(a[0] + OX, a[1] + OZ, b[0] + OX, b[1] + OZ, 22, 60); }
-  for (const { bounds: b } of SITES) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, w = (b.x1 - b.x0) / 2; keepCalm(x - w + OX, z + OZ, x + w + OX, z + OZ, (b.z1 - b.z0) / 2 + 40, 110); }
+  for (const { bounds: b, wild } of SITES) if (!wild) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, w = (b.x1 - b.x0) / 2; keepCalm(x - w + OX, z + OZ, x + w + OX, z + OZ, (b.z1 - b.z0) / 2 + 40, 110); }
   for (const [x, z] of [[-1530, -330], [-620, -740], [240, -1210]] as const) keepCalm(x + OX, z + OZ, x + OX, z + OZ, 130, 80); // (the barrows, the Ash and the elves' grove)
 }
 /** level the towns' ground (once the map is unpacked) */
@@ -255,7 +255,7 @@ function* rocks(x0: number, z0: number, size: number): Generator<Rock> {
 export const rocksBy = (x: number, z: number, r: number): Rock[] => [...rocks(x - r, z - r, 2 * r)].filter((k) => Math.hypot(k.x - x, k.z - z) <= r);
 /** the wild animals' view of the land (wildlife.ts) */
 export const WILD = {
-  heightAt, trunk: trunkAt, steep: (x: number, z: number) => slopeAt(x + OX, z + OZ), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
+  heightAt, trunk: trunkAt, steep: (x: number, z: number) => (levelled(x, z) ? 0 : slopeAt(x + OX, z + OZ)), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
   town: (x: number, z: number) => inTown(x, z),
 };
 function* trees(x0: number, z0: number, size: number) {

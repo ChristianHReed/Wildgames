@@ -170,6 +170,11 @@ make("wood", { item: "Planks", n: 2 }, { Wood: 3 }); make("wood", { box: "chest"
 make("wood", { gear: "longbow" }, { Wood: 4, Leather: 1, Antler: 1 }); make("wood", { gear: "horn-bow" }, { Planks: 2, Antler: 2, Hide: 2 });
 make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make("wood", { gear: "heater-shield" }, { Planks: 5, Iron: 2, Leather: 2 });
 
+// what the trolls leave (trolls.ts): a hide off a beaten one, and the heart out of one that is stone
+for (const [k, price, icon] of [["Troll hide", 55, "🦎"], ["Heartstone", 80, "💗"]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
+tellUse("Troll hide", "Off a troll beaten in the crags: 4 make a troll-hide coat, by hand. Ulric at the castle's armoury buys it too"); tellUse("Heartstone", "Chipped out of a troll the sun has turned to stone: 2 make a troll maul at the smith's anvil");
+make("hand", { gear: "troll-coat" }, { "Troll hide": 4, Leather: 2 }); make("anvil", { gear: "troll-maul" }, { Heartstone: 2, Iron: 3, Wood: 3 });
+
 // what the workshops make: at the loom, and at the bench with a plane (shown.ts)
 PRICES.Cloth = 28; ICONS.Cloth = "🧵"; PRICES.Planks = 2; ICONS.Planks = "🪚"; HOLDS.crate.takes.push("Cloth", "Planks");
 tellUse("Cloth", "Woven on the weaver's loom from 3 wool: sell it, best by the crate"); tellUse("Planks", "Planed at the carpenter's bench from wood: for chests, shields and bows");

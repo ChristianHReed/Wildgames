@@ -268,3 +268,8 @@ greaves #9fadb8 ~4c5a66
 bench #b07a44
 rune #9ba0a2 ~7fd0e8
 antler #ddc79a
+troll #8c9a6a ~2c3320 #b9745c@9,10,15,17
+kettle #c87848 ~5a2f1a
+heartstone #6f6a62 ~ff6a45
+bone #e6dcc4
+trollhide #6f7a48 ~343a20

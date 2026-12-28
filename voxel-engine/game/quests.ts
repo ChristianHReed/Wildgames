@@ -24,7 +24,7 @@ import type { Choice, Node, Talk } from "./talk";
 import type { PlaceAct, PlaceCtx, Row } from "./places";
 
 type XZ = { x: number; z: number };
-export type Prey = "deer" | "boar" | "goat" | "wolf" | "bear" | "lion";
+export type Prey = "deer" | "boar" | "goat" | "wolf" | "bear" | "lion" | "troll";
 /** how a beast was brought down: with what, and from the saddle? */
 export type How = { cls: WeaponClass; saddle: boolean };
 /** what the quests need of the wild animals (medieval/wildlife.ts) */
@@ -42,7 +42,7 @@ export type Step =
   /** beasts to bring down: only so (`how`), and only by a place (`at`, which they come to) */
   | { do: "hunt"; kind: Prey; n: number; at?: XZ; where?: string; how?: Partial<How> }
   /** things lying about, one after another */
-  | { do: "find"; look: "pack" | "tracks"; what: string; spots: readonly XZ[]; where: string; /** what you see at each */ found: readonly string[] }
+  | { do: "find"; look: "pack" | "tracks" | "kettle"; what: string; spots: readonly XZ[]; where: string; /** what you see at each */ found: readonly string[] }
   /** to somebody within so many seconds; late, it pays half, or (`strict`) must be asked for again */
   | { do: "ride"; who: string; secs: number; strict?: boolean; say: string };
 export type Quest = {
@@ -66,7 +66,7 @@ export type Told = Quest | { id: string; on(day: number): Quest };
 
 export const PREY: Record<Prey, { one: string; many: string; icon: string; kinds: readonly string[] }> = {
   deer: { one: "deer", many: "deer", icon: "🦌", kinds: ["stag", "hind"] }, boar: { one: "boar", many: "boar", icon: "🐗", kinds: ["boar"] }, goat: { one: "mountain goat", many: "mountain goats", icon: "🐐", kinds: ["goat"] },
-  wolf: { one: "wolf", many: "wolves", icon: "🐺", kinds: ["wolf"] }, bear: { one: "bear", many: "bears", icon: "🐻", kinds: ["bear"] }, lion: { one: "lynx", many: "lynxes", icon: "🐆", kinds: ["lion"] },
+  wolf: { one: "wolf", many: "wolves", icon: "🐺", kinds: ["wolf"] }, bear: { one: "bear", many: "bears", icon: "🐻", kinds: ["bear"] }, lion: { one: "lynx", many: "lynxes", icon: "🐆", kinds: ["lion"] }, troll: { one: "troll", many: "trolls", icon: "🧌", kinds: ["troll"] },
 };
 /** what you are called, by quests done; and what each title adds to the pay of the daily ones */
 export const TITLES: readonly (readonly [number, string])[] = [[0, "Stranger"], [3, "Useful hand"], [8, "Huntsman"], [16, "Squire"], [30, "Champion of the realm"]];
@@ -271,7 +271,7 @@ export class Quests implements Extra {
       return [
         { icon: q.icon, name: q.name, sub: `For ${q.from}, ${q.where} · pays ${this.reward(q, st, c)}`, btn: this.follow === id ? "Following" : "Follow", ok: this.follow !== id, go: () => { this.follow = id; this.save(); } },
         ...q.steps.slice(0, st.s).map((d): Row => ({ icon: "✅", name: stepText(d), sub: "", btn: "", ok: false, go: none })),
-        { icon: "👉", name: `${stepText(s)}${n ? ` · ${n}` : ""}`, sub: [at ? wayTo(c.me.x, c.me.z, at) : s.do === "hunt" ? "They live out in the woods and hills, away from the towns" : "", s.do === "bring" ? s.hint ?? "" : "", this.left[id] !== undefined ? `${Math.ceil(this.left[id]!)} seconds left` : ""].filter(Boolean).join(" · "), btn: "", ok: false, go: none },
+        { icon: "👉", name: `${stepText(s)}${n ? ` · ${n}` : ""}`, sub: [at ? wayTo(c.me.x, c.me.z, at) : s.do === "hunt" ? s.kind === "troll" ? "They come out at dusk" : "They live out in the woods and hills, away from the towns" : "", s.do === "bring" ? s.hint ?? "" : "", this.left[id] !== undefined ? `${Math.ceil(this.left[id]!)} seconds left` : ""].filter(Boolean).join(" · "), btn: "", ok: false, go: none },
         { icon: "✋", name: "Give it up", sub: "They'll ask again if you come back", btn: "Give up", ok: true, go: () => { this.drop(id); all(); } }, back,
       ];
     }, false);
@@ -314,9 +314,9 @@ export class Quests implements Extra {
   }
   /** what lies on the ground, made once for each place */
   private laid = new Map<string, number[]>();
-  private lay(out: number[], look: "pack" | "tracks", o: XZ, id: string) {
+  private lay(out: number[], look: "pack" | "tracks" | "kettle", o: XZ, id: string) {
     const key = `${id}:${o.x},${o.z}`; let m = this.laid.get(key);
-    if (!m) { this.laid.set(key, (m = [])); const T = look === "pack" ? pack() : null; if (T) place(m, T, o.x, this.heightAt(o.x, o.z), o.z); else for (let k = 0; k < 6; k++) { const x = o.x + (k - 2.5) * 0.62, z = o.z + (k % 2 ? 0.2 : -0.2) + k * 0.12; place(m, print(), x, this.heightAt(x, z) + 0.05, z); } }
+    if (!m) { this.laid.set(key, (m = [])); const T = look === "pack" ? pack() : look === "kettle" ? kettle() : null; if (T) place(m, T, o.x, this.heightAt(o.x, o.z), o.z); else for (let k = 0; k < 6; k++) { const x = o.x + (k - 2.5) * 0.62, z = o.z + (k % 2 ? 0.2 : -0.2) + k * 0.12; place(m, print(), x, this.heightAt(x, z) + 0.05, z); } }
     for (const n of m) out.push(n);
   }
 }
@@ -333,6 +333,12 @@ function pack() {
   const T = new Tris(), X: [number, number, number] = [0.96, 0.02, 0.28], Y: [number, number, number] = [0, 1, 0], Z: [number, number, number] = [-0.28, 0, 0.96];
   T.obox([0, 0.2, 0], X, Y, Z, [0.36, 0.2, 0.24], hex("#8a6a42")); T.obox([0, 0.46, 0], X, Y, Z, [0.4, 0.075, 0.1], hex("#a93a2e"));
   for (const k of [-0.2, 0.2]) T.obox([X[0] * k, 0.24, X[2] * k], X, Y, Z, [0.025, 0.31, 0.26], hex("#4a3422")); return T;
+}
+/** a copper kettle, dented, with its handle up */
+function kettle() {
+  const T = new Tris(), c = hex("#b8683a"), d = hex("#8a4a28");
+  T.cylinder("y", 0, 0.2, 0, 0.24, 0.32, 10, c, d); T.cylinder("y", 0, 0.38, 0, 0.17, 0.06, 10, d, c); T.cylinder("y", 0, 0.43, 0, 0.035, 0.06, 6, d); T.obox([0.3, 0.28, 0], [0.8, 0.6, 0], [-0.6, 0.8, 0], [0, 0, 1], [0.12, 0.035, 0.035], d);
+  for (const k of [-1, 1]) T.box(-0.02, 0.36, k * 0.18 - 0.015, 0.02, 0.6, k * 0.18 + 0.015, d); T.box(-0.02, 0.58, -0.19, 0.02, 0.62, 0.19, d); return T;
 }
 /** one paw's print, pressed into the ground: a pad and four toes */
 function print() {

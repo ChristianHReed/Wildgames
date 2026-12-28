@@ -50,6 +50,14 @@ function bodyArmor(id: string, B: Body): Partial<Record<"chest" | "hips" | "arm"
     const up = arm(0.012, -0.3, mail), shoulder = loft([ring(12, -0.12, 0.085 * a, 0.09 * a, 0.09 * a), ring(12, -0.118, 0.092 * a + 0.004, 0.098 * a, 0.098 * a), ring(12, -0.08, 0.091 * a + 0.004, 0.097 * a, 0.097 * a), ring(12, -0.04, 0.088 * a + 0.004, 0.094 * a, 0.094 * a), ring(12, 0.0, 0.082 * a, 0.088 * a, 0.088 * a), ring(12, 0.036, 0.05 * a, 0.055 * a, 0.055 * a)], (r, c) => (r === 0 || r === 2 ? HIDE : lame(r, c)));
     return { chest: t, hips: skirt(B, 0.024, -0.24, (r, c) => (r < 3 ? mail(r, c) : r === 5 ? HIDE : lame(r, c))), arm: up.add(shoulder), fore: limb([[-0.03, 0.05 * a], [-0.032, 0.06 * a + 0.006], [-0.1, 0.056 * a + 0.006], [-0.185, 0.047 * a + 0.007], [-0.187, 0.038 * a]], (r, c) => (r === 3 ? DARK : c & 1 ? STEEL : HIDE), 10) };
   }
+  if (id === "troll-coat") { // troll hide: slabs of it, mossy at the shoulders, laced down the front with sinew
+    const g = 0.034, H1 = hx("#6f6e4e"), H2 = hx("#5c5b42"), H3 = hx("#827f5c"), MOSS = hx("#667a3a"), slab = (r: number, c: number): RGB => (r > 8 && (c * 7 + r) % 3 ? MOSS : [H1, H2, H3][(((c >> 1) * 5 + (r >> 1) * 3) % 3)]!);
+    const t = torso(B, slab, g, -0.045, at), sinew = hx("#d8c39a");
+    for (const y of [0.06, 0.14, 0.22, 0.3]) for (const e of [-1, 1]) t.line([[-0.035 * e, y - 0.02], [0.035 * e, y + 0.02]], 0.007, sinew);
+    t.add(belt(g, HIDE)); const n = B.neck; t.add(loft([ring(10, 0.425, n + 0.055, n + 0.06, n + 0.07), ring(10, 0.475, n + 0.06, n + 0.045, n + 0.08), ring(10, 0.48, n + 0.02, n + 0.018, n + 0.03)], (_r, c) => (c & 1 ? H2 : MOSS)));
+    const shoulder = loft([ring(8, -0.14, 0.09 * a, 0.095 * a, 0.095 * a), ring(8, -0.135, 0.105 * a, 0.11 * a, 0.11 * a), ring(8, -0.06, 0.103 * a, 0.107 * a, 0.107 * a), ring(8, 0.02, 0.08 * a, 0.085 * a, 0.085 * a)], (r, c) => ((r + c) & 1 ? MOSS : H1));
+    return { chest: t, hips: skirt(B, 0.026, -0.27, slab), arm: arm(0.015, -0.3, slab).add(shoulder), fore: limb([[-0.03, 0.05 * a], [-0.032, 0.062 * a + 0.006], [-0.1, 0.058 * a + 0.006], [-0.185, 0.05 * a + 0.007], [-0.187, 0.038 * a]], (r, c) => (r === 3 ? HIDE : slab(r, c)), 9) };
+  }
   return {};
 }
 /** what covers the shins, and the knees */
@@ -104,7 +112,7 @@ export function gearMesh(id: string): Float32Array {
   let m: Float32Array;
   if (/shield$/.test(id)) m = shieldMesh(id);
   else if (/hat$|coif$|helm$/.test(id)) m = helmet(id)!.mesh();
-  else if (/^(gambeson|hauberk|coat-of-plates)$/.test(id)) {
+  else if (/^(gambeson|hauberk|coat-of-plates|troll-coat)$/.test(id)) {
     const p = armorParts(DEFAULT_LOOK, id, undefined), B = bodyOf(DEFAULT_LOOK), put = (f: Float32Array | undefined, x: number, y: number, lean = 0) => { if (!f) return []; const o = [...f], c = Math.cos(lean), s = Math.sin(lean); for (let i = 0; i < o.length; i += 7) { const a = o[i]!, b = o[i + 1]!; o[i] = a * c - b * s + x; o[i + 1] = a * s + b * c + y; } return o; };
     m = Float32Array.from([...put(p.chest, 0, 0.05), ...put(p.hips, 0, 0), ...put(p.armR, B.shoulder, 0.41, 0.25), ...put(p.armL, -B.shoulder, 0.41, -0.25)]);
   } else if (/greaves$/.test(id)) { const p = armorParts(DEFAULT_LOOK, undefined, id).shinR!, o: number[] = []; for (const s of [-1, 1]) for (let i = 0; i < p.length; i++) o.push(p[i]! + (i % 7 === 0 ? s * 0.1 : 0)); m = Float32Array.from(o); }
@@ -112,4 +120,4 @@ export function gearMesh(id: string): Float32Array {
   if (!/shield$/.test(id) && !isWeaponId(id)) { let lo = Infinity; for (let i = 1; i < m.length; i += 7) lo = Math.min(lo, m[i]!); m = m.slice(); for (let i = 1; i < m.length; i += 7) m[i] = m[i]! - lo; }
   LOOSE.set(id, m); return m;
 }
-const isWeaponId = (id: string) => /sword$|spear$|axe$|^mace$|bow$/.test(id);
+const isWeaponId = (id: string) => /sword$|spear$|axe$|^mace$|maul$|bow$/.test(id);

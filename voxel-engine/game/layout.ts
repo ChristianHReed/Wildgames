@@ -109,6 +109,8 @@ export type Layout = {
   /** what the season means for the hunting, told with the weather (medieval/wildlife.ts) */
   hunting?: () => { icon: string; name: string; sub: string };
 };
+/** a blow that is not a bite: the hearts it takes (1), whether half of it comes through a shield, what it is in a sentence ("teeth"), and what to do another time */
+export type Hurt = { harm?: number; heavy?: boolean; blow?: string; tip?: string };
 export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>>; /** a rope laid on the ground to shoot from behind (from, to) */ rope?: readonly [readonly [number, number], readonly [number, number]] };
 
 import type { PlaceAct, PlaceCtx, Row } from "./places";
@@ -132,8 +134,8 @@ export type ExtraCtx = {
   handOver(): ReturnType<NonNullable<Layout["carryIn"]>>;
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
-  /** something bit you (`by`: "the wolf"), from (x, z): true if that was one too many and you are carried home */
-  hurt?(by: string, x: number, z: number): boolean;
+  /** something bit you (`by`: "the wolf"), from (x, z): true if that was one too many and you are carried home. `how`: more than a bite */
+  hurt?(by: string, x: number, z: number, how?: Hurt): boolean;
   /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
   away?(): boolean;
   /** somebody in the land by name: where they are now */

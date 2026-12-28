@@ -55,13 +55,15 @@ import { millford, MILLFORD_TRADES } from "./millford-life";
 import { saltmouth, SALTMOUTH_TRADES } from "./saltmouth-life";
 import { CRAFTS } from "./wares";
 import type { Quest } from "../game/quests";
+import { Trolls } from "./trolls";
+import { BONES_AT, FLOOR, HOARD_AT, POT_AT, TOLL, TROLL_LAND, WARNING, WAY } from "./crags";
 import type { TalkInteraction } from "../game/talk";
 import { townsfolk } from "./folk";
 import { ALDERMERE, FAIRS, feastWork } from "./feasts";
 import { feastErrands } from "../game/errands";
 import { heightAt, makeLand, trunkAt, WILD } from "./land";
 import { loadRealm } from "./realm";
-import { townLayout } from "./town";
+import { PATHS as ROADS, townLayout } from "./town";
 import { INNS, inTown } from "./towns";
 import { KEEP, LAKE, MILL, QUESTS } from "./quests";
 
@@ -69,7 +71,7 @@ const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TR
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay"]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", "Troll hide", "Heartstone", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay"]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -316,6 +318,15 @@ async function quests() {
   if (turnTo(350, 10) !== -20 || turnTo(10, 350) !== 20 || Math.abs(turnTo(190, 10)) !== 180) problems.push("the compass turns the wrong way round");
   if (facing([w("town", 0), w("threat", 356), w("quest", 40)], 359)?.kind !== "threat" || facing([w("town", 90)], 0) !== null) problems.push("the compass names the wrong thing");
 }
-void quests().then(() => {
+// ── the trolls' crags, on the land as it is ──
+/** every troll can get from its place in the den to all of its beat, and home again; nothing of it lies where nobody could get */
+async function crags() {
+  await loadRealm(); makeLand(); const T = new Trolls(heightAt);
+  WAY.forEach((p, i) => { if (!T.ok(p[0], p[1])) problems.push(`the way through the gorge is blocked at (${p})`); const q = WAY[i + 1]; if (q) for (let k = 1; k < 12; k++) { const x = p[0] + ((q[0] - p[0]) * k) / 12, z = p[1] + ((q[1] - p[1]) * k) / 12; if (!T.ok(x, z)) problems.push(`no troll gets past (${x.toFixed(0)}, ${z.toFixed(0)}) in the gorge`); } });
+  for (const [what, x, z] of [["the hoard", ...HOARD_AT], ["the bones", ...BONES_AT], ["the cauldron", ...POT_AT]] as const) if (Math.abs(heightAt(x, z) - FLOOR) > 0.01) problems.push(`${what} is not on the den's floor`);
+  if (Math.abs(heightAt(TOLL.x, TOLL.z) - heightAt(TOLL.x, TOLL.z + 3)) > 1 || ROADS.dist(WARNING.x, WARNING.z) > 6) problems.push("the toll stone or the warning board is out of the way");
+  if (WAY.some((p) => Math.hypot(p[0] - TROLL_LAND.x, p[1] - TROLL_LAND.z) > TROLL_LAND.r) || ROADS.lines.some((l) => l.w > 1.35 && l.pts.some((p) => Math.hypot(p[0] - TROLL_LAND.x, p[1] - TROLL_LAND.z) < TROLL_LAND.r + 40))) problems.push("the trolls come too near a road, or not far enough");
+}
+void quests().then(crags).then(() => {
   if (problems.length) { console.error("\nPROBLEMS\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); process.exitCode = 1; } else console.log("\nall good");
 });
