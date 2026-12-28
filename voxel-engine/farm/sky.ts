@@ -4,8 +4,9 @@
  * viewer keeps its old day/night switch.
  *
  * The day: the sun rises at 6:00 in the east (+x), climbs to ~58° over the south (+z) at 13:15 and sets at 20:30 in
- * the west. The moon rises an hour after sunset and sets before dawn, so the light only swaps from sun to moon
- * while it is fully dark (a shadow that jumped across the ground in daylight would show).
+ * the west. The moon rises in the east an hour after sunset and sets in the west before dawn. The one light there is
+ * swaps from sun to moon in between, while neither is up and it gives nothing (`moonlit`), so no shadow is seen to
+ * jump. The sun and the moon themselves are drawn where they are (`sunDir`, `moonDir`), not where the light is.
  */
 export const SUNRISE = 6, SUNSET = 20.5, MOONRISE = 21.5, MOONSET = 5;
 
@@ -44,18 +45,21 @@ export function moonDir(hour: number) {
   const th = (Math.PI * (wrap(hour - MOONRISE))) / (24 - MOONRISE + MOONSET);
   return norm([Math.cos(th), Math.sin(th) * 0.6, 0.3]);
 }
+/** the light never comes from lower than this (its shadows would have no end) */
+const LOW = 0.08;
 /**
  * What the viewer lights with at an hour: the light's direction (always a little above the horizon), day (1) to
- * night (0), and how much the low sun's warm dusk shows (0..1).
+ * night (0), how much the low sun's warm dusk shows (0..1), and how strong the moonlight is (0..1: none till it is up).
  */
 export function lightAt(hour: number) {
   const s = sunDir(hour), m = moonDir(hour);
   const day = smooth(-0.15, 0.1, s[1]!);
   const dusk = day * Math.exp(-((Math.max(0, s[1]!) / 0.22) ** 2));
+  const moonlit = smooth(LOW, 0.24, m[1]!);
   let l: number[];
-  if (day < 0.02 && m[1]! > 0.08) l = m;
-  else l = norm([s[0]!, Math.max(0.08, s[1]!), s[2]!]);
-  return { light: l, day, dusk };
+  if (day < 0.02 && m[1]! > LOW) l = m;
+  else l = norm([s[0]!, Math.max(LOW, s[1]!), s[2]!]);
+  return { light: l, day, dusk, moonlit };
 }
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 

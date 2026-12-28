@@ -729,7 +729,7 @@ class CozyGame implements Game {
   }
   private save() {
     if (this.wiped || this.ride?.to) return; // (on the ferry's way out: left now, you never took her, and keep the fare)
-    const sh = this.ship, cargo = this.cargoSaves(), at = this.driver?.downAt!(this.ctx) ?? this.who; // (driving: where you would get down)
+    const sh = this.ship, cargo = this.cargoSaves(), bed = this.sleeping && this.bedOf?.(), at = this.driver?.downAt!(this.ctx) ?? this.sitting?.from ?? (bed ? { x: bed.side.x, y: bed.floor + 0.02, z: bed.side.z } : this.who); // (driving, sitting or asleep: where you would get down or up)
     const currentIsle = this.layout.isle ?? "home";
     const currentOwnedBoats = this.boats
       .filter((b) => b.spec.owned)
@@ -771,7 +771,7 @@ class CozyGame implements Game {
         laid: this.laid, net: this.trawl.out && this.trawl.n ? this.trawl.got : null,
         active: activeBoat, ownedBoats, looks: this.looks,
         // where you stand (on foot): a reload puts you back there, not at the landing
-        pos: this.seated || this.ride || this.sitting || this.sleeping ? null : { isle: currentIsle, x: +at.x.toFixed(2), y: +at.y.toFixed(2), z: +at.z.toFixed(2), yaw: +this.who.yaw.toFixed(3) },
+        pos: this.seated || this.ride ? null : { isle: currentIsle, x: +at.x.toFixed(2), y: +at.y.toFixed(2), z: +at.z.toFixed(2), yaw: +this.who.yaw.toFixed(3) },
       }));
       this.savedAt = Date.now();
     } catch { /* private mode */ }
@@ -4771,6 +4771,7 @@ class CozyGame implements Game {
     this.faintT = 0;
     this.open(null); this.fishing.stop();
     if (this.sitting) this.getUp();
+    this.stopDance(); if (this.helm.mapMode) this.rigAct("map"); // (the map is put away)
     this.driver?.letGo!(this.ctx);
     if (this.stores.carried) this.putDown();
     if (this.armful) { const p = this.who, b = this.decks.under(p), a = this.armful; if (b) this.beastAboard(b, a, this.stowBeast(b, a).at); else this.landBeast(a, p.x, p.swimming ? Math.max(0, this.scene.heightAt(p.x, p.z)) : p.footY, p.z); }
