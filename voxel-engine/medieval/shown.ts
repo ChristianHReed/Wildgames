@@ -9,6 +9,7 @@ import { DEAR, choreOf, isOpen, onceADay, type Marks, type PlaceAct, type PlaceC
 import type { Shown } from "../game/shown";
 import { PI } from "../island/med-kit";
 import { inHall, inTower, lid, banner, onJetty, onStall, plough, stook, cabbage, type Goods, type Loose } from "./loose";
+import { front } from "./longhouse";
 import { ARMOR_STANDS, looseIn, type Room } from "./rooms";
 import { gearOf } from "../game/arms";
 import { BENCH, makeRows, type Bench } from "../game/making";
@@ -17,7 +18,7 @@ import { type TownHouse } from "./kit";
 
 type H = (x: number, z: number) => number;
 type At = { x: number; y: number; z: number; yaw: number };
-export type ShownHouse = TownHouse & { x: number; z: number; yaw: number; room: Room; who: string };
+export type ShownHouse = TownHouse & { x: number; z: number; yaw: number; room: Room; who: string; shed?: 1 | -1 };
 /** the trades a town's things belong to, by where they stand, and what each trade remembers (its odd job is done once a day, wherever you ask) */
 export type Trades = { smith: Trade; baker: Trade; weaver: Trade; carpenter: Trade; herbs: Trade; greens: Trade; inn: Trade; marks(t: Trade): Marks };
 
@@ -123,6 +124,9 @@ export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown
     }
     return {};
   }));
+  // a longhouse's own things: the shields along its front, the winter's wood under the lean-to
+  if (o.roof === "turf") front(o.hx, o.hz, o.floors, o.door).shields.forEach((q, k) => fixed(`shield${k}`, q.x, q.y - F, q.z, { icon: "🛡️", r: q.r, quiet: true, reach: 2.6, use: (c) => ({ label: "Knock on the shield", go: () => { c.sound("knock"); c.say(`🛡️ Tock. ${o.who} paints it again every spring`, 2); } }) }));
+  if (o.shed) fixed("woodpile", o.shed * (o.hx + 0.55), 0.45, 0.1, { icon: "🪓", r: 0.7, reach: 2.4, use: (c, m) => { const d = onceADay(c, m, "split"); return { label: d.ready ? "Split some firewood" : "Look at the woodpile", go: () => { if (d.ready) { d.done(); c.sound("knock"); c.give("Wood", 2); c.say(`🪓 +2 Wood. “Stack the rest,” says ${o.who}`, 2.2); } else c.say("🪵 Enough split for today", 1.6); } }; } });
   if (o.room === "home" && o.floors === 1) {
     const x = ix - 0.5, z = -iz + 1.02, b = place(at, x, F, z), side = place(at, x - 0.85, F, z), head = place({ x: 0, y: 0, z: 0, yaw: at.yaw }, 0, 0, -1);
     fixed("bed", x, 0.45, z, { icon: "🛏️", r: 0.5, last: true, use: (c) => ({ label: "Rest on the bed · 4 🪙", go: () => {

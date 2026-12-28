@@ -18,7 +18,8 @@ import { furnish, type Room } from "./rooms";
 import type { Harbour, Layout } from "../game/layout";
 import type { Butt } from "../game/drill";
 import { bollard, deskOf, harbourBooth, mooringPosts, netRack, pierHead } from "./quays";
-import { M, STORE, storehouse, hitchingRail, jetty, lampPole, marketHall, stall, townHouse, wagon, watchtower, type TownHouse } from "./kit";
+import { M, STORE, storehouse, hitchingRail, jetty, lampPole, marketHall, stall, wagon, watchtower, type TownHouse } from "./kit";
+import { dwelling, woodshed } from "./longhouse";
 
 type H = (x: number, z: number) => number;
 const S0 = Math.PI * 0.9;
@@ -57,7 +58,7 @@ road([[HOME.x, HOME.z + 4], [HOME.x, 0]], 0.7); road([[HOME.x, -5.6], [-45, -6.2
 road([[TOWER.x - 1, 0], [TOWER.x - 0.5, -14], [TOWER.x, -24]], 0.8); road([[36, 1], [38, 8]], 0.8);
 
 /** `room`: what goes on inside (rooms.ts), `who` lives there, and `what` it is called */
-type House = TownHouse & { x: number; z: number; yaw: number; room: Room; who: string; what: string };
+type House = TownHouse & { x: number; z: number; yaw: number; room: Room; who: string; what: string; shed?: 1 | -1 };
 const N = 0, E = Math.PI / 2, S = Math.PI, W = -Math.PI / 2;
 /** the way each front door looks: N(orth side) houses face south over the square, and so on round it */
 export const HOUSES: House[] = [
@@ -69,15 +70,19 @@ export const HOUSES: House[] = [
   { x: 19, z: 8.2, yaw: W, seed: 16, hx: 3.255, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubD, sign: M.plank, room: "carpenter", who: "Piers", what: "The carpenter's, east of the square" },
   { x: -10.6, z: 16.4, yaw: S, seed: 17, hx: 3.255, hz: 2.755, floors: 2, roof: "slate", daub: M.daubB, sign: M.green, room: "herbs", who: "Hilda", what: "The herb house, south of the square" },
   { x: 7.5, z: 16.4, yaw: S, seed: 18, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Joan", what: "The thatched cottage south of the square" },
-  { x: -14, z: 29, yaw: E, seed: 19, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubC, chimney: true, room: "home", who: "Wat", what: "The low cottage on the lake road" },
-  { x: 4.6, z: 31, yaw: W, seed: 20, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daub, room: "home", who: "Cecily", what: "The cottage on the lake road, east side" },
-  { x: -8.2, z: -33, yaw: E, seed: 21, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daub, chimney: true, room: "home", who: "Alard", what: "The cottage on the north road" },
-  { x: 8.4, z: -40, yaw: W, seed: 22, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daubB, chimney: true, room: "home", who: "Simon", what: "The tall house on the north road" },
+  { x: -14, z: 29, yaw: E, seed: 19, hx: 4.755, hz: 2.255, floors: 1, roof: "turf", daub: M.plank, chimney: true, shed: -1, room: "home", who: "Wat", what: "The low longhouse on the lake road" },
+  { x: 4.6, z: 31, yaw: W, seed: 20, hx: 4.755, hz: 2.255, floors: 1, roof: "turf", daub: M.plank, chimney: true, shed: 1, room: "home", who: "Cecily", what: "The longhouse on the lake road, east side" },
+  { x: -8.2, z: -33, yaw: E, seed: 21, hx: 4.755, hz: 2.755, floors: 1, roof: "turf", daub: M.plank, chimney: true, shed: 1, room: "home", who: "Alard", what: "The longhouse on the north road" },
+  { x: 8.4, z: -40, yaw: W, seed: 22, hx: 4.755, hz: 2.755, floors: 2, roof: "turf", daub: M.plank, chimney: true, shed: -1, room: "home", who: "Simon", what: "The tall longhouse on the north road" },
 ];
 /** a point in a house's own space (rooms.ts), in the town */
 export const inHouse = (o: { x: number; z: number; yaw: number }, lx: number, lz: number): P2 => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw); return [o.x + lx * c + lz * s, o.z - lx * s + lz * c]; };
 export const houseOf = (room: Room) => HOUSES.find((h) => h.room === room)!;
-const pad = (h: { x: number; z: number; yaw: number; hx: number; hz: number }, m: number): Rect => (Math.abs(Math.sin(h.yaw)) > 0.5 ? rect(h.x, h.z, h.hz + m, h.hx + m) : rect(h.x, h.z, h.hx + m, h.hz + m));
+/** the ground a house takes up, `m` more all round (a longhouse's bellied walls and porch, and its woodshed, take more) */
+const pad = (h: { x: number; z: number; yaw: number; hx: number; hz: number; roof?: string }, m: number): Rect => {
+  const ax = h.hx + m + (h.roof === "turf" ? 1.6 : 0), az = h.hz + m + (h.roof === "turf" ? 1.2 : 0);
+  return Math.abs(Math.sin(h.yaw)) > 0.5 ? rect(h.x, h.z, az, ax) : rect(h.x, h.z, ax, az);
+};
 export const FLATS = new Flats(26);
 const KEEP: Rect[] = [];
 /** level the ground for the town (given the land as it lies) */
@@ -147,7 +152,9 @@ export { TOWER, JETTY };
 /** everything that stands in the town */
 export function townKinds(h: H): Kind[] {
   const K = new KindList(), P = new Placer(h), at = (x: number, z: number, yaw = 0, dy = 0): Placement => P.at(x, z, yaw, 1, dy);
-  HOUSES.forEach((o, i) => K.add(`house-${i}`, () => townHouse(o), [at(o.x, o.z, o.yaw)]));
+  HOUSES.forEach((o, i) => K.add(`house-${i}`, () => dwelling(o), [at(o.x, o.z, o.yaw)]));
+  // the longhouses' woodsheds, against a gable end
+  HOUSES.forEach((o, i) => { if (!o.shed) return; const [x, z] = inHouse(o, o.shed * o.hx, 0); K.add(`woodshed-${i}`, () => woodshed(o.seed), [at(x, z, o.yaw + (o.shed < 0 ? Math.PI : 0))]); });
   HOUSES.forEach((o, i) => K.add(`room-${i}`, () => furnish(o.room, o, true), [at(o.x, o.z, o.yaw)]));
   K.add("notice-board", () => noticeBoard(), [at(BOARD.x, BOARD.z)]);
   K.add("watchtower", () => watchtower(true), [at(TOWER.x, TOWER.z)]);
