@@ -32,6 +32,8 @@ export type Scene = {
   ymin: number; ymax: number;
   /** wild grass and flowers grow over the ground (farm/grass.ts): how thick (0..1), how tall (m) and how many flowers (0..1) at a place, and the ground's height there without its steps, or null */
   grass?(x: number, z: number): { thick: number; tall: number; bloom: number; y: number } | null;
+  /** the ground near the water, for the foam and the flow drawn on it (farm/shore.ts): how high it is, whether the water there is the sea's, and which way a river runs (0, 0: it does not) */
+  shore?(x: number, z: number): { h: number; sea: boolean; fx: number; fz: number };
   /** the water line: still water stands up to here */
   waterY: number;
   heightAt(x: number, z: number): number;
@@ -54,6 +56,8 @@ export type Scene = {
   stream?: { tile: number; ring: number; kindsAt(tx: number, tz: number): Kind[];
     /** make one model that will be needed further on, the nearest to (x, z) first (called when nothing else is going on); false: all are made */
     ahead?(x: number, z: number): boolean;
+    /** the ground's height for that coarse land (`heightAt`, if there is no cheaper one) */
+    farHeight?(x: number, z: number): number;
     farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; /** `far`: from so far off that a bare tree is still drawn as a crown */ treeColor(x: number, z: number, conifer: boolean, far: boolean): RGB; /** the bare branches of the others, if their crowns go in winter */ twigColor?: RGB;
     /** what is built in a square of ground, in plain outline, to be seen from far off: triangles, 6 floats a corner (x y z, r g b) */
     farThings?(x0: number, z0: number, size: number): ArrayLike<number> };

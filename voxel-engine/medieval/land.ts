@@ -10,16 +10,16 @@ import { hex, noise, smoothKinds, SWAY, packed, type Kind } from "../farm/farm-s
 import type { Scene } from "../farm/scene";
 import type { Placement } from "../voxelcore";
 import { LEAVES } from "../island/plants";
-import { outcrop } from "../island/harbour";
 import { WATER_Y, hash, rect, smooth, type RGB } from "../island/chain/kit";
 import type { Water } from "../game/catches";
-import { broadAt, detailAt, seaAt, slopeAt, woodAt } from "./realm";
+import { broadAt, detailAt, dropAt, farAt, farSlope, flowAt, keepCalm, seaAt, slopeAt, woodAt } from "./realm";
+import { ROCKS, type RockKind } from "./rocks";
 import { farThings } from "./afar";
-import { biomeAt, conifers, oldAt, snowLine as snowAt } from "./biomes";
+import { biomeAt, conifers, oldAt, sandAt, snowLine, wetAt } from "./biomes";
 import { FAR, FOLIAGE, GROWS, TREES, TREE_YEAR, treeName, treeNo } from "./trees";
 import { PLANTS, STALKS, UNDER, UNDER_YEAR, type PlantName } from "./undergrowth";
 import { PATHS } from "./town";
-import { inTown, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
+import { SITES, inTown, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
 
 /** where the town's square is on the map */
 const OX = 2100, OZ = 160;
@@ -29,8 +29,14 @@ const TILE = 32, GRID = 0.2;
 const q = (h: number) => Math.round(h / GRID) * GRID;
 
 const natural = (x: number, z: number) => { const b = broadAt(x + OX, z + OZ); return b + detailAt(x + OX, z + OZ, b); };
+/** the ground the towns, the roads and the places still to be built stand on stays as it lies (realm.ts `keepCalm`): cliffs, dunes and bogs keep off it */
+function keepPlaces() {
+  for (const l of PATHS.lines) for (let i = 1; i < l.pts.length; i++) { const a = l.pts[i - 1]!, b = l.pts[i]!; keepCalm(a[0] + OX, a[1] + OZ, b[0] + OX, b[1] + OZ, 22, 60); }
+  for (const { bounds: b } of SITES) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, w = (b.x1 - b.x0) / 2; keepCalm(x - w + OX, z + OZ, x + w + OX, z + OZ, (b.z1 - b.z0) / 2 + 40, 110); }
+  for (const [x, z] of [[-1530, -330], [-620, -740], [240, -1210]] as const) keepCalm(x + OX, z + OZ, x + OX, z + OZ, 130, 80); // (the barrows, the Ash and the elves' grove)
+}
 /** level the towns' ground (once the map is unpacked) */
-export const makeLand = () => levelSites((x, z) => Math.max(0.5, natural(x, z)));
+export const makeLand = () => { keepPlaces(); levelSites((x, z) => Math.max(0.5, natural(x, z))); };
 
 let lx = NaN, lz = NaN, lh = 0;
 export function heightAt(x: number, z: number) {
@@ -43,19 +49,72 @@ export function heightAt(x: number, z: number) {
 /** whether water at a place is the sea's, or a lake's or a river's: other fish live in each */
 export const waterAt = (x: number, z: number): Water => (seaAt(x + OX, z + OZ) ? "sea" : "fresh");
 
+/** for the water's edge (farm/viewer.ts): how high the ground is, whether its water is the sea's, and which way a river runs there */
+function shoreAt(x: number, z: number) { const h = sited(x, z, natural(x, z)), [fx, fz] = h < 0.6 ? flowAt(x + OX, z + OZ) : [0, 0]; return { h, sea: h < 1 && seaAt(x + OX, z + OZ) && !(h > -1.2 && wetAt(x, z, 0.4) > 0.3), fx, fz }; }
+
 // ── colours ──
-const g = { a: hex("#74a04a"), b: hex("#679342"), c: hex("#84ad55"), dry: hex("#a3a85f"), wood: hex("#5a7a3c"), needles: hex("#6a5a3c"), heath: hex("#8a9258") };
-const rock = [hex("#8f8a82"), hex("#807b73"), hex("#9c978e")] as const, sand = hex("#d8c89c"), wet = hex("#bba97c"), shingle = hex("#a8a08c"), snow = hex("#eef2f6"), snowB = hex("#dfe6ee");
+// (the ground keeps its colours in steps of 0x11, farm-scene.ts STEPS: anything between is rounded, and a warm grey may come out pink)
+const hexes = (...l: string[]) => l.map((c) => hex(c));
+const g = { a: hex("#74a04a"), b: hex("#679342"), c: hex("#84ad55"), dry: hex("#a3a85f"), wood: hex("#5a7a3c"), needles: hex("#6a5a3c"), heath: hex("#8a9258"),
+  litter: hex("#776644"), moss: hex("#557733"), mossB: hex("#668844"), ling: hex("#887766"), lingB: hex("#777744"), fell: hex("#889966"), fellB: hex("#aa9977"), dune: hex("#99aa66") };
+const snow = hex("#eef2f6"), snowB = hex("#dfe6ee"), ice = hex("#cfdcea");
 const bed = [hex("#a89a70"), hex("#7c8a68"), hex("#4f6f66"), hex("#36565a")] as const;
+/** each country's sand: dry, a darker drift of it, wet, shells and shingle; and its bed under the first of the water */
+const SAND = {
+  gold: { dry: hexes("#ddcc99", "#ccbb88"), wet: hex("#bbaa77"), shingle: hex("#bbaa99"), bed: hexes("#aa9977", "#778866") },
+  black: { dry: hexes("#444444", "#333333"), wet: hex("#222222"), shingle: hex("#666666"), bed: hexes("#333333", "#334444") },
+  white: { dry: hexes("#ffeedd", "#eeddcc"), wet: hex("#ccbb99"), shingle: hex("#ddccbb"), bed: hexes("#eeddbb", "#bbccaa") },
+} as const;
+/** each country's rock, in beds from the bottom up */
+const ROCK = {
+  gold: hexes("#888888", "#777777", "#999999", "#998877", "#888888", "#aaaaaa", "#777777"),
+  black: hexes("#444444", "#555555", "#333333", "#444444"),
+  white: hexes("#ddccbb", "#ccbbaa", "#eeddcc", "#ccbb99", "#ddccbb", "#eeddcc"),
+} as const;
+const BANK = hexes("#776644", "#665544"), PEBBLES = hexes("#888888", "#999999", "#777777", "#998877"), PEAT = hexes("#443322", "#554433"), BOG = hexes("#889944", "#778844", "#998844", "#885544"), POOL = hex("#332222");
+/** ground on which no grass grows */
+const BARE = new Set<RGB>([snow, snowB, ice, POOL, ...PEAT, ...BANK, ...PEBBLES, g.fellB, ...Object.values(SAND).flatMap((s) => [...s.dry, s.wet, s.shingle]), ...Object.values(ROCK).flat()]);
+const pick = <T>(l: readonly T[], k: number) => l[Math.max(0, Math.min(l.length - 1, Math.floor(k * l.length)))]!;
+/** the rock at a place: beds that dip a little across the country, or basalt's columns, which run up and down */
+function rockColor(x: number, z: number, h: number, of: "black" | "gold" | "white"): RGB {
+  const l = ROCK[of]; if (of === "black") return pick(l, noise(x * 0.75, z * 0.75, 335));
+  const v = (h + x * 0.03 - z * 0.02 + noise(x * 0.06, z * 0.06, 336) * 4) / 1.3, k = Math.floor(v); return l[(((k * 5) % l.length) + l.length) % l.length]!;
+}
 /** the ground's colour with nothing built on it; `far`: seen from afar, in broad washes without the speckle */
 function land(x: number, z: number, h: number, far: boolean): RGB {
-  if (h < WATER_Y) { const d = -h; return d < 0.6 ? wet : d < 1.6 ? bed[0] : d < 3 ? bed[1] : d < 6 ? bed[2] : bed[3]; }
-  const s = slopeAt(x + OX, z + OZ), n = noise(x * 0.25, z * 0.25, 9), wide = noise(x * 0.02, z * 0.02, 31);
-  if (h > 55 && h > snowAt(x, z) + Math.max(0, s - 0.8) * 45) return far || n < 0.6 ? snow : snowB;
-  if (s > 0.85 + n * 0.25 || (h > 62 && s > 0.45 + n * 0.3)) return rock[Math.floor(noise(x * 0.5, h * 1.4, 335) * 2.99)]!;
-  if (h < 0.7 && s < 0.4) return h < 0.15 ? wet : n < 0.7 ? sand : shingle;
-  if (h > 50) return n < 0.5 ? g.heath : g.dry;
-  if (!far && woodAt(x + OX, z + OZ) > 0.55 && n < 0.55) return h > 26 ? g.needles : g.wood;
+  if (h < WATER_Y) {
+    const d = -h; if (d >= 3) return d < 6 ? bed[2] : bed[3];
+    const X = x + OX, Z = z + OZ; if (d < 1.6 && wetAt(x, z, 0.4) > 0.3) return POOL;
+    if (!seaAt(X, Z)) return d < 1 ? pick(PEBBLES, noise(x * 1.7, z * 1.7, 337)) : d < 1.6 ? bed[0] : bed[1];
+    const s = SAND[sandAt(x, z)]; return d < 0.5 ? s.wet : d < 1.6 ? s.bed[0]! : s.bed[1]!;
+  }
+  const X = x + OX, Z = z + OZ, s = far ? farSlope(X, Z) : slopeAt(X, Z), n = noise(x * 0.25, z * 0.25, 9), wide = noise(x * 0.02, z * 0.02, 31), fine = far ? 0.5 : noise(x * 1.1, z * 1.1, 338);
+  // snow keeps to the ledges: what is steep stays bare
+  if (h > 55 && h > snowLine(x, z) + Math.max(0, s - 0.8) * 45) return s > 0.9 && fine > 0.5 ? ice : far || n < 0.6 ? snow : snowB;
+  const steep = s > 0.85 + n * 0.25;
+  if (steep || (h > 62 && s > 0.45 + n * 0.3)) {
+    if (h < 1.1 && s < 1.6 && flowAt(X, Z).some((v) => v)) return BANK[n < 0.5 ? 0 : 1]!; // (a cut bank is earth)
+    return rockColor(x, z, h, h < 32 ? sandAt(x, z) : "gold");
+  }
+  if (h < 7) {
+    const w = wetAt(x, z, h); if (w > 0.35 + fine * 0.2) return h < 0.16 || (h < 0.32 && fine < 0.4) ? PEAT[fine < 0.5 ? 0 : 1]! : pick(BOG, noise(x * 0.13, z * 0.13, 339) * 0.8 + fine * 0.25 - 0.05);
+    if (h < 2.4 && s < 0.42) {
+      if (seaAt(X, Z)) {
+        const S = SAND[sandAt(x, z)], top = 0.95 + (noise(x * 0.09, z * 0.09, 340) - 0.5) * 0.9;
+        if (h < 0.14) return S.wet;
+        if (h < top) return fine > 0.8 && h < 0.5 ? S.shingle : S.dry[n < 0.62 ? 0 : 1]!;
+        if (h < top + 0.8) return fine < 0.35 + (top + 0.8 - h) * 0.3 ? S.dry[0]! : g.dune; // (marram grass in the dunes)
+      } else if (h < 0.55 + (n - 0.5) * 0.5) return s < 0.2 || h < 0.12 + (wide - 0.35) * 0.9 || fine > 0.72 ? pick(PEBBLES, noise(x * 1.7, z * 1.7, 337)) : BANK[n < 0.5 ? 0 : 1]!; // (gravel, with earth above it)
+    }
+  }
+  if (h > 66 || (h > 50 && s > 0.3)) return n < 0.34 ? rockColor(x, z, h, "gold") : wide > 0.5 ? g.fell : n < 0.6 ? g.fellB : g.fell;
+  if (h > 24 && s < 0.24) { const w = wetAt(x, z, h, s); if (w > 0.4 + fine * 0.2) return fine < 0.3 ? PEAT[0]! : pick(BOG, noise(x * 0.13, z * 0.13, 339)); }
+  const wood = woodAt(X, Z);
+  if (h > 38 && wood < 0.5) return n < 0.36 ? g.ling : n < 0.6 ? g.lingB : wide > 0.55 ? g.dry : g.heath;
+  if (!far && wood > 0.5 && n < 0.62) {
+    if (oldAt(x, z) > 0.5) return n < 0.3 ? g.moss : n < 0.5 ? g.mossB : g.litter;
+    return conifers(x, z, h) ? (n < 0.5 ? g.needles : g.moss) : n < 0.28 ? g.litter : g.wood;
+  }
   if (far) return mix(g.a, wide > 0.6 ? g.dry : g.c, wide > 0.6 ? Math.min(1, (wide - 0.6) * 2.5) : Math.max(0, 0.5 - wide));
   return wide > 0.68 && n > 0.4 ? g.dry : n < 0.33 ? g.b : n > 0.66 ? g.c : g.a;
 }
@@ -63,8 +122,13 @@ function groundColor(x: number, z: number): RGB {
   const c = siteColor(x, z); if (c && heightAt(x, z) > 0.2) return c;
   return land(x, z, heightAt(x, z), false);
 }
-const INNER = { soil: [hex("#6e5238"), hex("#644a33")] as RGB[], rock: [hex("#857f76")] as RGB[], sand: [hex("#b8a878")] as RGB[] };
-function innerOf(x: number, z: number): readonly RGB[] { const h = heightAt(x, z); return h < 0.7 ? INNER.sand : h > 50 || slopeAt(x + OX, z + OZ) > 0.8 ? INNER.rock : INNER.soil; }
+const INNER = { soil: hexes("#6e5238", "#644a33"), peat: hexes("#443322"), gold: ROCK.gold, black: ROCK.black.slice(0, 1), white: ROCK.white,
+  sand: { gold: hexes("#bbaa77"), black: hexes("#333333"), white: hexes("#ddccaa") } };
+function innerOf(x: number, z: number): readonly RGB[] {
+  const h = heightAt(x, z); if (h < 0.7) return seaAt(x + OX, z + OZ) ? INNER.sand[sandAt(x, z)] : wetAt(x, z, Math.max(h, 0)) > 0.4 ? INNER.peat : INNER.soil;
+  const s = slopeAt(x + OX, z + OZ);
+  return h > 50 ? INNER.gold : s > 0.8 || (s > 0.3 && dropAt(x + OX, z + OZ, h) > 1.5) ? (h < 32 ? INNER[sandAt(x, z)] : INNER.gold) : INNER.soil;
+}
 
 // ── the woods ──
 /** the woods' grid: a tree to a cell where they are thick, so crowns meet overhead */
@@ -75,7 +139,7 @@ const BLOCK = 4;
 /** the cell of a block that a giant stands in, or null. It keeps to the block's inner cells, so that the ones round it, which it shades out, are the block's too */
 function giantIn(bi: number, bj: number): { i: number; j: number } | null {
   const i = bi * BLOCK + 1 + Math.floor(hash(bi, bj, 951) * 2), j = bj * BLOCK + 1 + Math.floor(hash(bi, bj, 952) * 2), x = (i + 0.5) * CELL, z = (j + 0.5) * CELL;
-  return hash(bi, bj, 953) < 0.85 * smooth(0.35, 0.8, oldAt(x, z)) && slopeAt(x + OX, z + OZ) < 0.6 ? { i, j } : null;
+  return hash(bi, bj, 953) < 0.85 * smooth(0.35, 0.8, oldAt(x, z)) && farSlope(x + OX, z + OZ) < 0.6 ? { i, j } : null;
 }
 /** the tree in a cell of the woods' grid, if one grows there: always the same one. Which kinds grow where: GROWS (trees.ts) */
 function treeAt(i: number, j: number): Tree | null {
@@ -84,15 +148,16 @@ function treeAt(i: number, j: number): Tree | null {
   // (alders and willows along the lakes and rivers, thorn and rowan alone in the meadows, birch above the last woods: each over a little more ground than the woods)
   if (r > Math.max(p, 0.16)) return null;
   const h = heightAt(x, z);
-  if (h < 0.5 || h > 70 + hash(i, j, 905) * 12 || slopeAt(x + OX, z + OZ) > 0.95) return null;
+  if (h < 0.5 || h > 70 + hash(i, j, 905) * 12 || farSlope(x + OX, z + OZ) > 0.95) return null;
   const high = conifers(x, z, h), giant = w > 0.5 ? giantIn(Math.floor(i / BLOCK), Math.floor(j / BLOCK)) : null, old = !!giant && giant.i === i && giant.j === j;
   const by = w > 0.42 ? null : biomeAt(x, z, h), wet = by === "bank" || by === "bog" || (h < 1.8 && !high && waterAt(x, z) === "fresh");
   const thick = by === "shore" ? (h > 1.4 ? 0.1 : 0) : by === "heath" || by === "fell" ? Math.max(p, 0.12) : by === "bog" ? 0.05 : wet ? Math.max(p, 0.16) : by === "meadow" ? Math.max(p, 0.018 + 0.09 * smooth(0.6, 0.75, noise(x * 0.02, z * 0.02, 954))) : p;
   if (!old && r > thick) return null;
   if (h < 0.9 && !wet) return null;
+  if (!by && h < 2 && seaAt(x + OX, z + OZ)) return null; // (a wood that comes down to the sea stops at the sand)
   const stand = by === "shore" ? GROWS.shore : by === "heath" || by === "fell" ? GROWS.fell : wet ? GROWS.water : by === "meadow" && w < 0.2 ? GROWS.field : high ? GROWS.high : GROWS.low, k = hash(i, j, 906);
   // (brush at the wood's edge, and more of it under the trees; round a giant nothing else that is tall)
-  const shaded = !!giant && !old && Math.max(Math.abs(giant.i - i), Math.abs(giant.j - j)) < 2, brush = !old && (shaded || k > (by === "shore" ? 0.08 : by === "heath" || by === "fell" ? 0.3 : by === "meadow" ? 0.55 : w < 0.42 ? 0.66 : 0.76));
+  const shaded = !!giant && !old && Math.max(Math.abs(giant.i - i), Math.abs(giant.j - j)) < 2, brush = !old && (shaded || k > (by === "shore" ? 0 : by === "heath" || by === "fell" ? 0.3 : by === "meadow" ? 0.55 : w < 0.42 ? 0.66 : 0.76));
   if (shaded && k > 0.62) return null;
   const from = old ? (high ? GROWS.old.high : GROWS.old.low) : brush ? stand.brush : giant && k < 0.08 ? (["yew"] as const) : stand.trees, name = from[Math.floor(hash(i, j, 910) * from.length)]!;
   if (siteKeeps(x, z, old ? 5 : brush ? 2.2 : 3)) return null; // (the big ones stand back from the roads, their crowns reaching over)
@@ -145,20 +210,49 @@ function plantsAt(i: number, j: number, out: Plant[]) {
   if (U.also) { let p = small; for (const [n, often] of U.also) if ((p -= often) < 0) { const px = q(x + (hash(i, j, 940) - 0.5) * 1.6), pz = q(z + (hash(i, j, 941) - 0.5) * 1.6), y = heightAt(px, pz); if (y > 0.8 && !siteKeeps(px, pz, 1.2)) set(n, px, pz, q(y) - 0.02, 20); break; } }
 }
 // ── the rocks ──
-/** a rock up in the hills (diggings.ts breaks stone, flint and ore out of them); `ore`: there is iron in it */
-export type Rock = { x: number; z: number; y: number; yaw: number; ore: boolean };
-/** the rock in a cell of the 2 m grid, if one stands there: always the same one */
+/** a rock (rocks.ts); diggings.ts breaks stone, flint and ore out of it. `ore`: there is iron in it */
+export type Rock = { x: number; z: number; y: number; yaw: number; ore: boolean; kind: RockKind };
+/** the rock in a cell of the 2 m grid up in the hills, if one stands there: always the same one */
 function rockIn(x: number, z: number, r = hash(x, z, 352)): Rock | null {
   if (r >= 0.0016 || siteKeeps(x, z, 5)) return null;
   const h = heightAt(x, z); if (h <= 9) return null;
-  return { x, z, y: q(h - 0.3), yaw: Math.floor(r * 2400) * (Math.PI / 2), ore: r < 0.00055 };
+  return { x, z, y: q(h - 0.3), yaw: Math.floor(r * 2400) * (Math.PI / 2), ore: r < 0.00055, kind: "tor" };
+}
+/** the grid of the other rocks: along the shores, in the rivers, at the foot of cliffs and up on the fells */
+const STONES = 32 / 6;
+/** the rock in a cell of it, if one lies there */
+function stoneIn(i: number, j: number): Rock | null {
+  const r = hash(i, j, 361); if (r > 0.42) return null; // (never thicker than this)
+  const x = q((i + 0.15 + 0.7 * hash(i, j, 362)) * STONES), z = q((j + 0.15 + 0.7 * hash(i, j, 363)) * STONES), h = heightAt(x, z);
+  if (h < -2.4 || siteKeeps(x, z, 4)) return null;
+  const X = x + OX, Z = z + OZ, k = hash(i, j, 364), n = noise(x * 0.03, z * 0.03, 365), s = farSlope(X, Z); let kind: RockKind | null = null;
+  if (h < 1.6) {
+    const near = (d: number) => Math.max(farSlope(X + d, Z), farSlope(X - d, Z), farSlope(X, Z + d), farSlope(X, Z - d));
+    if (seaAt(X, Z)) {
+      const cliff = near(9) > 0.9, of = sandAt(x, z);
+      if (cliff && h < -0.7 && r < 0.05) kind = of === "black" ? "basaltStack" : of === "white" ? "limeStack" : "stack";
+      else if (r < (cliff ? 0.34 : 0.05 * smooth(0.5, 0.7, n)) && h > -1.3) kind = of === "black" ? (k < 0.45 ? "causeway" : k < 0.8 ? "basalt" : "cobbles") : of === "white" ? (k < 0.75 ? "lime" : "cobbles") : k < 0.4 ? "boulder" : k < 0.7 ? "flat" : "cobbles";
+    } else {
+      if (h > -0.9 && wetAt(x, z, Math.max(0, h)) > 0.2) return null;
+      const run = flowAt(X, Z), river = Math.hypot(run[0], run[1]) > 0 || near(7) > 0.1; // (rivers are kept open for the boats: only their edges have stones)
+      if (river && h > -0.55 && h < 0.7 && r < 0.12 + 0.3 * smooth(0.45, 0.65, n)) kind = k < 0.6 ? "cobbles" : k < 0.85 ? "boulder" : "flat";
+    }
+  } else if (s < 1.1) {
+    const foot = h < 60 && r < 0.3 && Math.max(farSlope(X + 7, Z), farSlope(X - 7, Z), farSlope(X, Z + 7), farSlope(X, Z - 7)) > 1.15;
+    if (foot) kind = h < 30 && sandAt(x, z) === "white" ? "lime" : h < 30 && sandAt(x, z) === "black" ? "basalt" : k < 0.6 ? "scree" : "boulder";
+    else if (h > 44 && h < 100) { if (r < 0.03 + 0.2 * smooth(0.5, 0.7, n)) kind = k < 0.5 ? "scree" : k < 0.72 ? "boulder" : k < 0.9 ? "flat" : "crag"; }
+    else if (r < 0.012 && woodAt(X, Z) > 0.4) kind = k < 0.6 ? "boulder" : "flat"; // (a mossy one here and there in the woods)
+  }
+  return kind && !trunkAt(x, z, 2.2) ? { x, z, y: q(h) - 0.08, yaw: Math.floor(k * 97) * (Math.PI / 2), ore: false, kind } : null;
+}
+/** every rock in a square of the land */
+function* rocks(x0: number, z0: number, size: number): Generator<Rock> {
+  const odd = (v: number) => Math.floor(v / 2) * 2 + 1, c = (v: number) => Math.floor(v / STONES), inside = (k: Rock) => k.x >= x0 && k.x < x0 + size && k.z >= z0 && k.z < z0 + size;
+  for (let a = odd(x0); a < x0 + size; a += 2) for (let b = odd(z0); b < z0 + size; b += 2) { const k = rockIn(a, b); if (k && inside(k)) yield k; }
+  for (let j = c(z0); j <= c(z0 + size); j++) for (let i = c(x0); i <= c(x0 + size); i++) { const k = stoneIn(i, j); if (k && inside(k)) yield k; }
 }
 /** the rocks within `r` of a place */
-export function rocksBy(x: number, z: number, r: number): Rock[] {
-  const out: Rock[] = [], odd = (v: number) => Math.floor(v / 2) * 2 + 1;
-  for (let a = odd(x - r); a <= x + r; a += 2) for (let b = odd(z - r); b <= z + r; b += 2) { const k = Math.hypot(a - x, b - z) <= r ? rockIn(a, b) : null; if (k) out.push(k); }
-  return out;
-}
+export const rocksBy = (x: number, z: number, r: number): Rock[] => [...rocks(x - r, z - r, 2 * r)].filter((k) => Math.hypot(k.x - x, k.z - z) <= r);
 /** the wild animals' view of the land (wildlife.ts) */
 export const WILD = {
   heightAt, trunk: trunkAt, steep: (x: number, z: number) => slopeAt(x + OX, z + OZ), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
@@ -202,7 +296,7 @@ function grassAt(x: number, z: number): { thick: number; tall: number; bloom: nu
   const own = siteColor(x, z); // (a town's own ground: grass only where that is green, worn short)
   if (own) return own[1] > own[0] * 1.04 && own[1] > own[2] * 1.3 ? { thick: 0.75, tall: 0.11, bloom: 0.01, y } : null;
   const s = slopeAt(x + OX, z + OZ), c = land(x, z, q(h), false);
-  if (c === snow || c === snowB || c === sand || c === shingle || c === wet || rock.includes(c as (typeof rock)[number])) return null;
+  if (BARE.has(c)) return null;
   const shore = Math.min(1, (h - 0.7) * 1.4), steep = 1 - smooth(0.4, 0.95, s) * 0.5;
   if (siteKeeps(x, z, 0.3)) return { thick: 0.9 * shore, tall: 0.13, bloom: 0.02, y };
   const w = woodAt(x + OX, z + OZ), drift = smooth(0.48, 0.7, noise(x * 0.07, z * 0.07, 351)), verge = siteKeeps(x, z, 1.7) ? 0.55 : 1;
@@ -213,12 +307,12 @@ function grassAt(x: number, z: number): { thick: number; tall: number; bloom: nu
 }
 
 // ── what stands in a tile ──
-let wild: { trees: Kind[]; plants: Map<string, Kind>; rock: Kind } | null = null;
+let wild: { trees: Kind[]; plants: Map<string, Kind>; rocks: Map<RockKind, Kind> } | null = null;
 /** the models every tile shares */
 const models = () => (wild ??= {
   trees: packed(smoothKinds(TREES.map((t, i) => ({ name: treeName(i), parts: t.parts(), at: [] })))),
   plants: new Map(Object.entries(PLANTS).map(([n, p]) => [n, packed(smoothKinds([{ name: p.name, parts: p.parts(), at: [] }]))[0]!])),
-  rock: packed(smoothKinds([{ name: "outcrop", parts: outcrop(97), at: [] }]))[0]!,
+  rocks: new Map((Object.keys(ROCKS) as RockKind[]).map((n) => [n, packed(smoothKinds([{ name: `rock-${n}`, parts: ROCKS[n].parts(), at: [] }]))[0]!])),
 });
 function wildKinds(x0: number, z0: number): Kind[] {
   const m = models(), out: Kind[] = [], by: Placement[][] = m.trees.map(() => []);
@@ -229,12 +323,10 @@ function wildKinds(x0: number, z0: number): Kind[] {
   for (let j = j0; j < j0 + n; j++) for (let i = i0; i < i0 + n; i++) { plantsAt(i, j, grown); }
   for (const p of grown) { let l = low.get(p.kind); if (!l) low.set(p.kind, (l = [])); l.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw, scale: p.s }); }
   for (const [k, at] of low) out.push({ ...m.plants.get(k)!, at });
-  // a rock here and there up the hills
-  const rocks: Placement[] = [];
-  for (let x = x0 + 1; x < x0 + TILE; x += 2) for (let z = z0 + 1; z < z0 + TILE; z += 2) {
-    const k = rockIn(x, z); if (k) rocks.push({ x, y: k.y, z, yaw: k.yaw });
-  }
-  if (rocks.length) out.push({ ...m.rock, at: rocks });
+  // the rocks
+  const stones = new Map<RockKind, Placement[]>();
+  for (const k of rocks(x0, z0, TILE)) { let l = stones.get(k.kind); if (!l) stones.set(k.kind, (l = [])); l.push({ x: k.x, y: k.y, z: k.z, yaw: k.yaw }); }
+  for (const [k, at] of stones) out.push({ ...m.rocks.get(k)!, at });
   return out;
 }
 
@@ -245,7 +337,7 @@ export function realmScene(phone: boolean): Scene {
   const scene: Scene = {
     name: "realm", label: "The Realm",
     half: HALF, ymin: -14, ymax: 160, waterY: WATER_Y, floor: GRID, aoCell: 0.4, haze: 0.085, view: phone ? 1900 : 2600, thirdPerson: true, topples: true,
-    heightAt, groundColor, innerOf, grass: grassAt,
+    heightAt, groundColor, innerOf, grass: grassAt, shore: shoreAt,
     kinds: () => smoothKinds(siteKinds(heightAt)),
     sea: { floorY: -11, floor: bed[3], wade: 1.15, clear: 6 },
     sway: { stalk: () => [...SWAY.stalk(), ...STALKS], leaf: () => [...SWAY.leaf(), ...LEAVES, ...FOLIAGE], year: () => [...TREE_YEAR, ...UNDER_YEAR] },
@@ -273,7 +365,7 @@ export function realmScene(phone: boolean): Scene {
         for (const k of all) if (k.later?.()) { const d = far(k); if (d < bd) { bd = d; best = k; } }
         return !!best?.parts;
       },
-      farColor,
+      farColor, farHeight: (x, z) => { const h = farAt(x + OX, z + OZ); return sited(x, z, h + detailAt(x + OX, z + OZ, h)); },
       farTrees(x0, z0, size, thin) {
         const out: number[] = [];
         // (further off, fewer still: they are tall and stand close, so half as many close the same wood)

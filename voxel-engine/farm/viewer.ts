@@ -38,6 +38,7 @@ import { Online, seatedHead, type Remote, type Edit } from "./online";
 import { Social } from "./social";
 import { emoteOf } from "./emotes";
 import { Far, type FarPatch } from "./far";
+import { SHORE_GLSL, Shore } from "./shore";
 import { SEA_GLSL, seaClock, seaGrid, SEA_STEP, CHOP_H } from "./sea";
 import { loading, loaded, rowingTo, walkingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
@@ -351,6 +352,9 @@ void main(){
   base *= mix(mix(vec3(1.0), vec3(1.03, 1.01, 0.96), h2 - 0.35), vec3(1.0), smoothed);
   // the storybook palette: yellowed greens turn a fresh, juicy green; greys warm toward cream
   float gr = smoothstep(0.0, 0.08, base.g - max(base.r, base.b) * 0.9);
+#ifdef STREAM
+  gr *= smoothstep(0.02, 0.1, max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b)); // (rock and white sand are no greens: they stay clear of the mint)
+#endif
 #ifdef TOON
   base = mix(base, base * vec3(0.66, 0.91, 0.92), gr * 0.8);
   // a painter's washes: broad soft patches, warmer and cooler, over land and walls (never over people)
@@ -575,6 +579,9 @@ uniform vec4 uGl[24]; uniform int uGlN; uniform vec3 uGlC;
 out vec4 o;
 ${LIB}
 ${SEA_GLSL}
+#ifdef SHORE
+${SHORE_GLSL}
+#endif
 void main(){
   vec2 q = vW.xz; float t = uTime;
   bool sea = vSmooth > 1.5;
@@ -624,6 +631,9 @@ void main(){
     col = mix(col, vec3(0.82, 0.88, 0.9) * (0.55 + 0.45 * sh) * mix(0.08, 1.0, uDay), cap);
   }
   float alpha = mix(uClear > 0.0 ? 0.4 : 0.7, 0.96, fres); // (over a sea the bed beneath carries the depth: see underwater())
+#ifdef SHORE
+  if (sea) shoreline(col, alpha, q, t, dist, sh, vW.y); // (foam at the water's edge, rivers that run: farm/shore.ts)
+#endif
   if (sea && uGlN > 0) { // bioluminescence: where the water is stirred, tiny shrimp flash blue, in sparks that come and go
     float g = 0.0;
     for (int i = 0; i < 24; i++) { if (i >= uGlN) break; vec2 d = vW.xz - uGl[i].xy; g += uGl[i].z * exp(-dot(d, d) / (uGl[i].w * uGl[i].w)); }
@@ -785,6 +795,8 @@ export function start(S0: Scene) {
   /** the wild grass and flowers round you (farm/grass.ts; ?grass=0 leaves them out) */
   const grass = S.grass && q.get("grass") !== "0" ? new Grass(gl, S) : null;
   world.grass = grass;
+  /** the ground at the water's edge, for the water shader (farm/shore.ts) */
+  const shore = S.shore ? new Shore(gl, S) : null;
   /** are all of a tile's chunks on screen, so the coarse patch there can go? */
   const covered = (x0: number, z0: number) => {
     const T = S.stream!.tile, tx = Math.round((x0 - W0[0]) / T), tz = Math.round((z0 - W0[2]) / T), k = `${tx}:${tz}`;
@@ -806,6 +818,7 @@ export function start(S0: Scene) {
     for (const p of far!.gone) { const d = farDraws.get(p); if (d) { free(d); farDraws.delete(p); } }
     far!.gone.length = 0;
     grass?.update(world, player.x, player.z, quality.tierIx, quick > 4 ? 12 : Math.min(1.2, left(quick * 2.5)), game?.bare ? (x, z) => game!.bare!(x, z) : undefined);
+    shore?.update(player.x, player.z, quick > 4 ? 12 : 0.6);
     // nothing to load: the models of the places further on are made one by one, quicker while you stand still
     if (aheadLeft && streamed && !world.dirty.size && quick <= 4 && t0 > aheadAt) {
       const still = Math.hypot(player.x - wasAt[0]!, player.z - wasAt[1]!) < 0.05;
@@ -848,7 +861,7 @@ export function start(S0: Scene) {
   const progsFor = (tier: number) => {
     let p = progCache.get(tier);
     if (!p) {
-      const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : "") + (S.sway.year ? "#define YEAR 1\n" : "");
+      const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : "") + (S.shore ? "#define SHORE 1\n" : "") + (S.sway.year ? "#define YEAR 1\n" : "");
       p = { main: program(gl, VS, FS, defs), sky: program(gl, SKY_VS, SKY_FS, defs), water: program(gl, VS, WATER_FS, defs), glass: program(gl, VS, GLASS_FS, defs), ink: TOON ? program(gl, VS, INK_FS, defs + "#define INK 1\n") : null, blade: null, bloom: null };
       if (S.grass) { const G = Grass.programs(LIB); p.blade = program(gl, ...G.blade, defs); p.bloom = program(gl, ...G.bloom, defs); }
       progCache.set(tier, p);
@@ -1356,6 +1369,7 @@ export function start(S0: Scene) {
     if (waterDraw.count || seaDraw.count) {
       const W = common(waterProg);
       gl.uniformMatrix4fv(W("uVP"), false, vp); gl.uniformMatrix4fv(W("uLight"), false, lightM); gl.uniform1i(W("uShadow"), 0);
+      if (shore) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, shore.tex); gl.uniform1i(W("uShore"), 3); gl.activeTexture(gl.TEXTURE0); }
       gl.uniform4fv(W("uGl"), GL); gl.uniform1i(W("uGlN"), glN); gl.uniform3fv(W("uGlC"), glC);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
       for (const d of [seaDraw, waterDraw]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }

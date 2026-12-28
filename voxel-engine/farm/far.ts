@@ -77,11 +77,11 @@ export class Far {
   get count() { return this.nodes.size; }
 
   private make(lv: number, x0: number, z0: number): FarPatch {
-    const S = this.S, { size, step } = LV[lv]!, n = size / step, N = n + 1, st = S.stream!, H = S.half;
+    const S = this.S, high = S.stream!.farHeight ?? S.heightAt, { size, step } = LV[lv]!, n = size / step, N = n + 1, st = S.stream!, H = S.half;
     const h = new Float32Array(N * N), v: number[] = []; let mark = MARK; // (a tree's crown: a leaf, with its look for each season)
     let lo = Infinity, hi = -Infinity;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const y = S.heightAt(Math.min(H - 0.01, x0 + i * step), Math.min(H - 0.01, z0 + j * step)) - SINK * (lv === 2 ? 1 : 2 - lv + 1);
+      const y = high(Math.min(H - 0.01, x0 + i * step), Math.min(H - 0.01, z0 + j * step)) - SINK * (lv === 2 ? 1 : 2 - lv + 1);
       h[j * N + i] = y; lo = Math.min(lo, y); hi = Math.max(hi, y);
     }
     const put = (x: number, y: number, z: number, c: readonly number[], k = 1) => v.push(x, y, z, c[0]! * k, c[1]! * k, c[2]! * k, mark);

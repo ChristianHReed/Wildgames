@@ -1,5 +1,5 @@
 /**
- * Stone, flint and iron ore out of the rocks in the hills (land.ts `rocksBy`): every rock there can be worked.
+ * Stone, flint and iron ore out of the rocks (land.ts `rocksBy`, rocks.ts): every rock in the realm can be worked.
  *
  *  - What a rock has to give sits on its face: grey flints in any of them, rust-red ore in about one in three.
  *  - With bare hands you can prise out a flint or two. With a miner's pick (game/making.ts) each blow brings a piece of
@@ -15,27 +15,16 @@ import type { Extra, ExtraCtx } from "../game/layout";
 import type { PlaceAct, PlaceCtx } from "../game/places";
 import type { NetPart } from "../farm/scene";
 import { Tris, hex, rng } from "../farm/farm-scene";
-import { outcrop } from "../island/harbour";
+import { ROCKS, spotsOf } from "./rocks";
 import type { Rock } from "./land";
 
 /** the pieces a rock gives before it is worked out, the flints among them that come by hand, and the days till there is more */
 export const PIECES = 4, FLINTS = 2, REST = 2;
 export const STONE = "Stone", FLINT = "Flint", ORE = "Iron ore";
-/** how near you stand to work one (m, from its middle), how far its pieces are drawn, and how long a blow takes (s) */
-const REACH = 3.1, SEEN = 70, BLOW = 0.75;
+/** how far a rock's pieces are drawn (m), and how long a blow takes (s) */
+const SEEN = 70, BLOW = 0.75;
 
 const rust = [hex("#a4512b"), hex("#c06a34"), hex("#8a3f22")] as const, grey = [hex("#3c3f46"), hex("#565a63"), hex("#e0dccf")] as const;
-/** where the pieces sit on the rock's face: points of its own mesh, well out and at hand height, all round it */
-const SPOTS = (() => {
-  const t = outcrop(97)[0]!.tris, best = new Map<number, [number, number, number, number]>();
-  for (let i = 0; i < t.length; i += 18) {
-    const x = (t[i]! + t[i + 6]! + t[i + 12]!) / 3, y = (t[i + 1]! + t[i + 7]! + t[i + 13]!) / 3, z = (t[i + 2]! + t[i + 8]! + t[i + 14]!) / 3;
-    if (y < 0.75 || y > 1.35) continue;
-    const a = Math.floor(((Math.atan2(z, x) + Math.PI) / (Math.PI * 2)) * 8) % 8, d = Math.hypot(x, z), o = best.get(a);
-    if (!o || d > o[3]) best.set(a, [x, y, z, d]);
-  }
-  return [0, 4, 2, 6, 1, 5, 3, 7].flatMap((a) => (best.has(a) ? [best.get(a)!] : []));
-})();
 /** a knot of ore or a flint, half out of the rock */
 const lump = (ore: boolean, seed: number) => {
   const t = new Tris(), r = rng(seed), cs = ore ? rust : grey;
@@ -76,7 +65,7 @@ export class Diggings implements Extra {
     this.drawn = key; const out: number[] = [];
     for (const r of this.near) {
       const l = this.left(r), cs = Math.cos(r.yaw), sn = Math.sin(r.yaw), n = r.ore ? l.pieces : Math.min(l.pieces, l.flints);
-      SPOTS.slice(0, n * 2).forEach(([x, y, z], i) => put(LUMPS[r.ore ? "ore" : "flint"][i % 4]!, r.x + x * cs + z * sn, r.y + y, r.z - x * sn + z * cs, r.yaw + i, out));
+      spotsOf(r.kind).slice(0, n * 2).forEach(([x, y, z], i) => put(LUMPS[r.ore ? "ore" : "flint"][i % 4]!, r.x + x * cs + z * sn, r.y + y, r.z - x * sn + z * cs, r.yaw + i, out));
     }
     this.mesh = new Float32Array(out); this.v++;
   }
@@ -99,8 +88,8 @@ export class Diggings implements Extra {
     return { id, icon: "🪨", label: l.pieces > 0 ? "Look at the rock" : "Worked out", last: true, go: () => c.say(l.pieces > 0 ? "No more loose flints. A ⛏️ miner's pick breaks the rest: 🎒 ▸ Make" : `Worked out. There will be more in ${REST} days`, 2.4) };
   }
   private by(c: PlaceCtx) {
-    const p = c.me; let best: Rock | null = null, bd = REACH;
-    for (const r of this.near) { const d = Math.hypot(r.x - p.x, r.z - p.z); if (d < bd && Math.abs(r.y - p.footY) < 2.6) { bd = d; best = r; } }
+    const p = c.me; let best: Rock | null = null, bd = Infinity;
+    for (const r of this.near) { const d = Math.hypot(r.x - p.x, r.z - p.z); if (d < bd && d < ROCKS[r.kind].reach && Math.abs(r.y - p.footY) < 2.6) { bd = d; best = r; } }
     return best;
   }
   acts(c: PlaceCtx) { const r = this.by(c); return r ? [this.act(c, r)] : []; }

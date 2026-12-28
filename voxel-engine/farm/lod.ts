@@ -284,7 +284,9 @@ export function sheet(c: Pick<CoarseIn, "CN" | "u" | "x0" | "z0" | "heightAt" | 
   const side = (i: number, k: number, ex: number, ez: number) => {
     const i1 = i + (ez ? 1 : 0), k1 = k + (ex ? 1 : 0), x0 = c.x0 + i * d, z0 = c.z0 + k * d, x1 = c.x0 + i1 * d, z1 = c.z0 + k1 * d, y0 = h(i, k), y1 = h(i1, k1);
     const C = c.sheet!((x0 + x1) / 2 - ex * 0.1, (z0 + z1) / 2 - ez * 0.1);
-    q[0] = x0; q[1] = y0; q[2] = z0; q[3] = x1; q[4] = y1; q[5] = z1; q[6] = x1 + ex * wide; q[7] = y1 - down; q[8] = z1 + ez * wide; q[9] = x0 + ex * wide; q[10] = y0 - down; q[11] = z0 + ez * wide;
+    // (the steeper the ground, the further the next ring's corners may lie from these)
+    const dy = Math.abs(y1 - y0), deep = down + Math.min(5, dy * 0.9), out1 = wide + Math.min(0.5, Math.max(0, dy - d) * 0.15);
+    q[0] = x0; q[1] = y0; q[2] = z0; q[3] = x1; q[4] = y1; q[5] = z1; q[6] = x1 + ex * out1; q[7] = y1 - deep; q[8] = z1 + ez * out1; q[9] = x0 + ex * out1; q[10] = y0 - deep; q[11] = z0 + ez * out1;
     out.quad(q, C[0]!, C[1]!, C[2]!, SHEET);
   };
   if (!edge) for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {

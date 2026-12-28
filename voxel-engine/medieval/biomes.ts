@@ -7,7 +7,7 @@
  */
 import { noise } from "../farm/farm-scene";
 import { WATER_Y, smooth as ease } from "../island/chain/kit";
-import { seaAt, slopeAt, woodAt } from "./realm";
+import { countryAt, lowBogAt, seaAt, slopeAt, woodAt } from "./realm";
 
 export type Biome =
   | "water" /** the sea's sand and dunes */ | "shore" /** the edge of a lake or a river */ | "bank" /** flat, wet, open ground: low by the water, or in a hollow of the uplands */ | "bog"
@@ -33,12 +33,19 @@ export function oldAt(x: number, z: number) {
   if (olds.size > 40000) olds.clear();
   olds.set(key, v); return v;
 }
-/** how wet flat open ground is, 0 to 1 (over a half: a bog) */
-export function wetAt(x: number, z: number, h: number, slope = slopeAt(x + OX, z + OZ), wood = woodAt(x + OX, z + OZ)) {
-  if (h < 0.3 || h > 58) return 0;
-  // (the lower it lies the likelier; on the uplands only in the flattest hollows)
-  const low = 1 - ease(1.5, 9, h), up = ease(24, 32, h);
-  return ease(0.5, 0.66, noise(x * 0.011, z * 0.011, 941) * 0.75 + noise(x * 0.05, z * 0.05, 942) * 0.25 + low * 0.14 + up * 0.04) * (1 - ease(0.1, 0.24, slope)) * (1 - ease(0.35, 0.6, wood)) * Math.max(low, up);
+/** how wet flat open ground is, 0 to 1 (over a half: a bog): low by the water (realm.ts cuts the pools there), and in the flattest hollows of the uplands */
+export function wetAt(x: number, z: number, h: number, slope?: number, wood?: number) {
+  if (h < WATER_Y || h > 58) return 0;
+  if (h < 7) return lowBogAt(x + OX, z + OZ);
+  const up = ease(24, 32, h); if (up <= 0) return 0;
+  const w = ease(0.5, 0.66, noise(x * 0.011, z * 0.011, 941) * 0.75 + noise(x * 0.05, z * 0.05, 942) * 0.25 + up * 0.04) * up;
+  return w <= 0 ? 0 : w * (1 - ease(0.1, 0.24, slope ?? slopeAt(x + OX, z + OZ))) * (1 - ease(0.35, 0.6, wood ?? woodAt(x + OX, z + OZ)));
+}
+/** whose sand and rock a place has: black sand under basalt in the north, white under limestone in the south, gold and granite elsewhere (they mingle, grain by grain, where they meet) */
+export type Sand = "black" | "gold" | "white";
+export function sandAt(x: number, z: number): Sand {
+  const c = countryAt(x + OX, z + OZ), k = Math.abs(c); if (k < 0.02) return "gold";
+  return k > 0.98 || k > noise(x * 0.9, z * 0.9, 943) ? (c < 0 ? "black" : "white") : "gold";
 }
 
 /** the kind of country at a place; `h`: how high its ground is */
@@ -46,9 +53,10 @@ export function biomeAt(x: number, z: number, h: number): Biome {
   if (h < WATER_Y) return "water";
   if (h > 55 && h > snowLine(x, z)) return "snow";
   const X = x + OX, Z = z + OZ, wood = woodAt(X, Z);
+  if (h < 7 && lowBogAt(X, Z) > 0.5) return "bog";
   if (h < 2.6) { const sea = seaAt(X, Z); if (sea && h < 2.6 - wood) return "shore"; if (!sea && h < 1.1) return "bank"; }
   if (h > 66 || (h > 52 && wood < 0.35)) return "fell";
   if (wood > 0.42) return oldAt(x, z) > 0.5 ? "oldwood" : conifers(x, z, h) ? "pinewood" : "greenwood";
-  if (wetAt(x, z, h, slopeAt(X, Z), wood) > 0.5) return "bog";
+  if (h >= 7 && wetAt(x, z, h, undefined, wood) > 0.5) return "bog";
   return h > 34 ? "heath" : "meadow";
 }
