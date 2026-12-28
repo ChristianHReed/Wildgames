@@ -108,6 +108,8 @@ export type Layout = {
   /** the same for each place of a land with several towns, by the festival's `isle` (medieval/feasts.ts) */
   fairs?: Record<string, FairSpot>;
   /** what the season means for the hunting, told with the weather (medieval/wildlife.ts) */
+  /** how full of fish the water is at a place (0..1: medieval/ecology.ts), and that fish were taken out of it there */
+  fishery?: { stock(x: number, z: number): number; took(x: number, z: number, n: number): void };
   hunting?: () => { icon: string; name: string; sub: string };
 };
 /** a blow that is not a bite: the hearts it takes (1), whether half of it comes through a shield, what it is in a sentence ("teeth"), and what to do another time */

@@ -130,7 +130,7 @@ function cauldron(): Part[] {
 function hoard(): Part[] {
   const r = rng(925), t = new Tris(1, true), gold = [M.gold, hex("#e8bd55"), hex("#b8862c")];
   t.cone(0, 0, 0, 1.7, 0.62, 11, gold[0]!, r); t.cone(0.7, 0, 0.7, 1.0, 0.4, 9, gold[1]!, r); t.cone(-0.9, 0, 0.4, 0.8, 0.34, 9, gold[2]!, r);
-  for (let k = 0; k < 40; k++) { const a = r() * 6.3, q = 0.3 + r() * 1.5; t.cylinder("y", Math.cos(a) * q, Math.max(0.03, 0.6 * (1 - q / 1.7)) + 0.03, Math.sin(a) * q, 0.06, 0.025, 6, gold[k % 3]!); }
+  for (let k = 0; k < 40; k++) { const a = r() * 6.3, q = 0.3 + r() * 1.5; t.cylinder("y", Math.cos(a) * q, Math.max(0.012, 0.6 * (1 - q / 1.7)), Math.sin(a) * q, 0.06, 0.025, 6, gold[k % 3]!); }
   // a chest, a cart wheel, a church candlestick, an iron-bound cask and somebody's helmet
   t.box(-1.5, 0, -1.2, -0.6, 0.5, -0.65, M.oak); t.box(-1.53, 0.5, -1.23, -0.57, 0.66, -0.62, M.oakC); for (const x of [-1.35, -0.8]) t.box(x, 0, -0.64, x + 0.07, 0.67, -0.6, M.iron);
   t.cylinder("y", 1.15, 0.42, -0.9, 0.34, 0.84, 10, M.oakC, M.plankB); for (const y of [0.18, 0.66]) t.cylinder("y", 1.15, y, -0.9, 0.36, 0.07, 10, M.iron);

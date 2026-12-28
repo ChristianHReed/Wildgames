@@ -6,7 +6,7 @@
  * Every thing is centred on its origin, stands on y = 0 and faces +z (a wall's outside, a building's front door).
  */
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
-import { Mason, PI, opening, type Hole, type Side } from "../island/med-kit";
+import { Mason, PI, opening, slope, type Hole, type Side } from "../island/med-kit";
 import { LAMP, glow, type SeatSpec } from "../farm/fittings";
 import { M, built, pick, rubble, shingle, slate, type RGB } from "./kit";
 
@@ -52,9 +52,12 @@ export function stoneHall(o: Hall, inside: (t: Tris, m: Mason, r: () => number) 
   t.cylinder("z", 0, Yw + 0.2, hz + 0.01, 0.62, 0.05, 14, o.glass); for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2, C = Math.cos(a), S = Math.sin(a); t.obox([C * 0.7, Yw + 0.2 + S * 0.7, hz + 0.05], [-S, C, 0], [C, S, 0], [0, 0, 1], [0.17, 0.09, 0.06], k % 2 ? M.stoneC : M.stoneA); }
   for (let x = -ix; x < ix - 0.01; x += 0.7) for (let z = -iz; z < iz - 0.01; z += 0.7) t.box(x, -0.3, z, Math.min(ix, x + 0.69), F - r() * 0.006, Math.min(iz, z + 0.69), pick(r, [M.stoneA, M.stoneB, M.stoneC, M.stone]));
   const R = { t, ridge: "z" as const, ha: hz, hs: hx, Yw, p: P }; (o.roof === "slate" ? slate : shingle)(R, r);
-  for (let k = 0; k <= n; k++) { // a truss at every buttress: tie, king post, struts
+  for (let k = 0; k <= n; k++) { // a truss at every buttress: tie, king post, principal rafters, struts
     const z = (k - n / 2) * 2.7; t.box(-ix, Yw - 0.12, z - 0.1, ix, Yw + 0.12, z + 0.1, M.oak); t.box(-0.09, Yw + 0.12, z - 0.09, 0.09, Yw + hx * P - 0.25, z + 0.09, M.oakB);
-    for (const e of [-1, 1]) t.obox([e * hx * 0.27, Yw + hx * P * 0.32, z], [e * 0.69, 0.724, 0], [-e * 0.724, 0.69, 0], [0, 0, 1], [hx * 0.3, 0.07, 0.07], M.oakC);
+    for (const e of [-1, 1]) {
+      slope(R, e, z - 0.07, z + 0.07, 0, hx - PI, -0.14, 0.02, M.oak);
+      t.obox([e * hx * 0.245, Yw + hx * P * 0.27, z], [e * 0.69, 0.724, 0], [-e * 0.724, 0.69, 0], [0, 0, 1], [hx * 0.36, 0.07, 0.07], M.oakC);
+    }
   }
   for (const z of [-hz * 0.4, hz * 0.4]) m.lamp(0, Yw - 1.1, z, Yw - 0.12, [-ix, 0, -iz, ix, Yw + hx * P, iz], 3.0);
   for (const e of [-1, 1]) m.lantern("+z", e * 1.25, 2.4, 1.8);
@@ -99,10 +102,12 @@ export function bellTower(): Part[] {
     for (const q of holes[s]) opening(m, s, q, q.y0 > 8 ? "belfry" : q.y0 < 1 ? "door" : "slit", M.oak, r, { timber: M.stoneC, door: M.oakC }); m.wb(s, -h - 0.06, h + 0.06, 7.7, 7.95, -0.06, 0, M.stoneC); m.wb(s, -h - 0.12, h + 0.12, Yw - 0.2, Yw, -0.12, 0, M.stoneC);
   }
   t.box(-ii, -0.3, -ii, ii, 0.2, ii, M.stoneB); t.box(-ii, 7.8, -ii, ii, 8.0, ii, M.plank); for (const x of [-1, 0, 1]) t.box(x - 0.08, 7.58, -h + 0.2, x + 0.08, 7.8, h - 0.2, M.oak);
-  t.box(-h + 0.2, 10.5, -0.1, h - 0.2, 10.7, 0.1, M.oak); const bz = hex("#9a7434"); t.cylinder("y", 0, 10.2, 0, 0.2, 0.3, 12, bz); t.cylinder("y", 0, 9.92, 0, 0.32, 0.28, 12, bz); t.cylinder("y", 0, 9.7, 0, 0.42, 0.18, 12, bz); t.cylinder("y", 0.1, 5, 0, 0.02, 9.2, 5, M.rope); // the bell, and its rope down to the foot
+  t.box(-h + 0.05, 10.5, -0.1, h - 0.05, 10.7, 0.1, M.oak); t.box(-0.06, 10.3, -0.06, 0.06, 10.52, 0.06, M.iron); const bz = hex("#9a7434"); t.cylinder("y", 0, 10.2, 0, 0.2, 0.3, 12, bz); t.cylinder("y", 0, 9.92, 0, 0.32, 0.28, 12, bz); t.cylinder("y", 0, 9.7, 0, 0.42, 0.18, 12, bz); t.cylinder("y", 0.1, 5, 0, 0.02, 9.2, 5, M.rope); // the bell, and its rope down to the foot
   // the spire
   const A: V3 = [0, Yw + 4.6, 0], q = h + 0.3, c: V3[] = [[-q, Yw, -q], [q, Yw, -q], [q, Yw, q], [-q, Yw, q]], at = (p: V3, f: number): V3 => [A[0] + (p[0] - A[0]) * f, A[1] + (p[1] - A[1]) * f, A[2] + (p[2] - A[2]) * f];
   for (let k = 0; k < 4; k++) for (let i = 0; i < 11; i++) { const a = c[k]!, b = c[(k + 1) % 4]!, f0 = i / 11, f1 = (i + 1) / 11, col = [M.slateA, M.slateB, M.slateC, M.slateD][(i * 3 + k) % 4]!; if (!i) t.tri(A, at(a, f1), at(b, f1), col); else t.quad(at(a, f0), at(a, f1), at(b, f1), at(b, f0), col); }
+  t.box(-q, Yw - 0.02, -q, q, Yw + 0.1, -h + 0.1, M.oakB); t.box(-q, Yw - 0.02, h - 0.1, q, Yw + 0.1, q, M.oakB); for (const e of [-1, 1]) t.box(e * (h - 0.1), Yw - 0.02, -h + 0.1, e * q, Yw + 0.1, h - 0.1, M.oakB);
+  for (const p of c) { const d: V3 = [A[0] - p[0], A[1] - p[1], A[2] - p[2]], len = Math.hypot(...d), u: V3 = [d[0] / len, d[1] / len, d[2] / len], side: V3 = [-u[2] / Math.hypot(u[0], u[2]), 0, u[0] / Math.hypot(u[0], u[2])], up: V3 = [side[1] * u[2] - side[2] * u[1], side[2] * u[0] - side[0] * u[2], side[0] * u[1] - side[1] * u[0]]; t.obox([(p[0] + A[0]) / 2 * 0.99, (p[1] + A[1]) / 2 - 0.08, (p[2] + A[2]) / 2 * 0.99], u, up, side, [len / 2 - 0.1, 0.06, 0.06], M.oak); }
   t.box(-0.03, Yw + 4.5, -0.03, 0.03, Yw + 5.5, 0.03, M.iron); t.box(-0.25, Yw + 5.1, -0.025, 0.25, Yw + 5.17, 0.025, M.iron);
   m.lamp(0, 2.4, 0, 4.4, [-ii, 0, -ii, ii, 7.6, ii], 2);
   return built(t, m.fit);

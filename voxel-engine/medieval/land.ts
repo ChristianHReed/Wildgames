@@ -188,7 +188,7 @@ export function woodland(from = 60, to = 300): [number, number, number][] {
 // ── the undergrowth ──
 /** its grid: at most one plant (or one clump of it) to a cell, and something small beside it */
 const PATCH = 32 / 14;
-type Plant = { kind: PlantName; x: number; z: number; y: number; yaw: number; s: number };
+export type Plant = { kind: PlantName; x: number; z: number; y: number; yaw: number; s: number };
 /** how readily each plant's patches lie at a place: every kind has drifts of its own, some metres across, and they overlap at the edges */
 const drift = (x: number, z: number, kind: PlantName, likes: number) => smooth(0.72 - likes * 0.55, 0.86 - likes * 0.5, noise(x * 0.055, z * 0.055, 2000 + seedOf[kind]) * 0.8 + noise(x * 0.21, z * 0.21, 2100 + seedOf[kind]) * 0.2);
 const seedOf = Object.fromEntries(Object.keys(PLANTS).map((n, i) => [n, i])) as Record<PlantName, number>;
@@ -214,6 +214,12 @@ function plantsAt(i: number, j: number, out: Plant[]) {
     if (r < U.full * Math.min(1, sum * 2.2)) { let p = hash(i, j, 939) * sum, n = 0; while (n < w.length - 1 && (p -= w[n]!) > 0) n++; set(U.grow[n]![0], x, z, q(h) - 0.04, 0); }
   }
   if (U.also) { let p = small; for (const [n, often] of U.also) if ((p -= often) < 0) { const px = q(x + (hash(i, j, 940) - 0.5) * 1.6), pz = q(z + (hash(i, j, 941) - 0.5) * 1.6), y = heightAt(px, pz); if (y > 0.8 && !siteKeeps(px, pz, 1.2)) set(n, px, pz, q(y) - 0.02, 20); break; } }
+}
+/** the low plants within `r` of a place, as the land grows them (what has been cut or eaten since is not known here) */
+export function plantsBy(x: number, z: number, r: number): Plant[] {
+  const all: Plant[] = [], c = (v: number) => Math.floor(v / PATCH);
+  for (let j = c(z - r) - 1; j <= c(z + r) + 1; j++) for (let i = c(x - r) - 1; i <= c(x + r) + 1; i++) plantsAt(i, j, all);
+  return all.filter((p) => Math.hypot(p.x - x, p.z - z) <= r);
 }
 // ── the rocks ──
 /** a rock (rocks.ts); diggings.ts breaks stone, flint and ore out of it. `ore`: there is iron in it */
@@ -263,6 +269,7 @@ export const rocksBy = (x: number, z: number, r: number): Rock[] => [...rocks(x 
 export const WILD = {
   heightAt, trunk: trunkAt, steep: (x: number, z: number) => (levelled(x, z) ? 0 : slopeAt(x + OX, z + OZ)), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
   town: (x: number, z: number) => inTown(x, z), iron: ironAt,
+  salt: (x: number, z: number) => seaAt(x + OX, z + OZ), biome: (x: number, z: number) => biomeAt(x, z, heightAt(x, z)), plants: plantsBy, turf: (x: number, z: number) => grassAt(x, z)?.thick ?? 0,
 };
 function* trees(x0: number, z0: number, size: number) {
   for (let j = Math.floor(z0 / CELL) - 1; j <= Math.ceil((z0 + size) / CELL); j++) for (let i = Math.floor(x0 / CELL) - 1; i <= Math.ceil((x0 + size) / CELL); i++) {
