@@ -52,7 +52,7 @@ def shaped(rows, s, build, weight):
     for z, x, a, b, y in rows:
         u = (z - s.waist) / (s.shz - s.waist)  # 0 at the waist, 1 at the shoulders
         up = max(0, min(1, u * 1.25)); mid = math.exp(-((u - .12) / .42) ** 2)
-        out.append((z, x * (1 + .085 * build * up + .035 * build + .15 * weight * mid + .05 * weight), a * (1 + .07 * build * up + .34 * weight * mid + .05 * weight), b * (1 + .06 * build * up + .15 * weight * mid + .05 * weight), y))
+        out.append((z, x * (1 + .085 * build * up + .035 * build + .27 * weight * mid + .07 * weight), a * (1 + .07 * build * up + .62 * weight * mid + .05 * weight), b * (1 + .06 * build * up + .15 * weight * mid + .05 * weight), y))
     return out
 
 
@@ -222,7 +222,7 @@ def face(f, look, hid):
     ear = None if "ears" in hid else R["ear"]; dusk = R.get("dusk"); br = look.get("brow") or (dark(dye, .62) if not dusk else "#8d94a6")
     if f.sex == "f": h = Head(f, S["head"], {"woman": 1}, skin=sk, ear=ear, iris=ir, eye=1.25, stern=.85, lash=True, lip=mix(sk, "#a0424a", .52) if not dusk else "#4a4468", browk=.68, soft=.42, brow=br, width=1.10 if f.race == "dwarf" else 1.0, **(dict(rosy="#4a5070") if dusk else {}))
     elif f.race == "dwarf": h = Head(f, S["head"], face="broad", morph={"heavy": 1.2, "bignose": 1.2, "block": 1}, skin=sk, width=1.12, iris=ir, brow=br, browk=1.8, nose=mix(sk, "#c94a34", .45), drop=-.025, fwd=.045, ear=ear, earsize=1.45, stern=1.0, rosy="#d0583c")
-    else: h = Head(f, S["head"], S["face"], skin=sk, ear=ear, iris=ir, brow=br, browk=1.15, stern=1.3, **(dict(rosy="#4a5070", lip="#454b68") if dusk else {}))
+    else: h = Head(f, S["head"], S["face"], skin=sk, ear=ear, iris=ir, brow=br, browk=1.1, eye=1.22, stern=.95, **(dict(rosy="#4a5070", lip="#454b68") if dusk else {}))
     if "hair" not in hid: HAIRS[look["hair"]](h, dye)
     elif "fronts" in hid: hr.fronts(h, dye, -8, w=5.0)
     elif look["hair"] in ("long", "falls", "waves", "mane", "topknot", "braids"): hr.mane(h, dye, -10, spread=190, start=6, vol=.6, over=2, w=9.6, back=8.6, jag=5)
@@ -235,6 +235,8 @@ def base(race, sex, wear=(), build=0.0, weight=0.0, height=1.0, dyes=None, pose=
     f = body(race, sex, build, weight); R = RACES[race]; S = R[sex]; look = {**dict(skin=S["skin"], dye=S["dye"], hair=S["hair"], beard=S.get("beard")), **{k: v for k, v in look.items() if v is not None}}
     P = sorted((W.WEAR[n] for n in wear), key=lambda p: p.layer); hid = set().union(*[p.hides for p in P]) if P else set(); f.hides = hid
     bare(f, look["skin"], hid); underwear(f, hid)
+    if "hips" not in hid: f.on["thigh"] = .014
+    f.wears = set(wear)
     if race == "burrow":
         T = [(0, .10, .50), (0, .20, .42), (0, .32, .30), (0, .43, .18), (.02, .55, .11), (.06, .67, .09), (.10, .76, .13), (.12, .79, .19)]; f.m.on("hips").tube(T, [.050, .050, .046, .040, .034, .027, .018, .003], lambda i, j: look["skin"] if (i + j) % 2 else dark(look["skin"], .85), n=7)
     h = face(f, look, hid); f.head = h

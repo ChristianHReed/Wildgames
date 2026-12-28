@@ -35,6 +35,10 @@ def hugged(f, t): return t / f.body.hug  # metres off the body, for the calls th
 def weave(a, k=.90): return lambda i, j: dark(a, k) if fleck(i, j) else a
 
 
+def full(f): return bool(f.wears & {"kilt", "skirts", "robe"})  # something wide hangs from the waist
+def broad(f): return .032 if f.thin == 1 and f.race == "dwarf" else 0.0  # their shoulders stand higher than the plain rule for capes
+
+
 def ring_on(f, part, d, h, c, over, flare=0.0, jag=0.0, n=8):
     """a cuff, a strap or a band round a limb, over what is worn there"""
     from bases import profile
@@ -79,15 +83,15 @@ def tunic(f, c):
 def bodice(f, c):
     from bases import Z, LINEN
     t = .009; o = hugged(f, t + f.on["chest"]); z1 = Z(f, 1.325); f.torso(c, o, z0=Z(f, .97), z1=z1, n=16, col=lambda i, j: c if j % 2 else dark(c, .87)); f.belt(light(LINEN, .2), z=z1, h=.026, off=o * .8, bk=None, part="chest")
-    f.skirt(c, top=Z(f, 1.0), hem=Z(f, .865), flare=.02, n=14, jag=.03, off=o, gap=9, rows=2)
+    if not full(f): f.skirt(c, top=Z(f, 1.0), hem=Z(f, .865), flare=.02, n=14, jag=.03, off=o, gap=9, rows=2)
     from bases import shoulder_strap
     for sx in (-1, 1): shoulder_strap(f, sx, z1, dark(c, .87))
     for i in range(5):
         for sg in (1, -1): f.m.on("chest").rod(f.body.p(-13 * sg, Z(f, 1.045 + i * .044), o + hugged(f, .005)), f.body.p(13 * sg, Z(f, 1.085 + i * .044), o + hugged(f, .005)), .004, .004, "#e6dcc0", 4)
-    add(f, t, "chest", "waist")
+    add(f, t + .006, "chest"); add(f, t, "waist")
 
 
-@piece("Long robe", "top", 12, "#6b4a6e", ("torso", "arm", "top"))
+@piece("Long robe", "top", 12, "#6b4a6e", ("torso", "arm", "top", "hips"))
 def robe(f, c):
     from bases import Z
     t = .009; tr = mix(light(c, .3), "#d8b45a", .5); f.torso(c, hugged(f, t), n=16, col=weave(c)); f.skirt(c, top=Z(f, 1.04), hem=Z(f, .13), flare=.13, n=18, jag=.0, off=hugged(f, t + f.on["waist"] + .003), rows=7, pleat=.010, trim=tr)
@@ -202,7 +206,7 @@ def steelbracers(f, c):
 @piece("Leather jerkin", "armor", 40, "#7a4427", ())
 def jerkin(f, c):
     from bases import Z
-    t = .010; o = hugged(f, t + f.on["chest"]); w = hugged(f, t + f.on["waist"] + .003); f.torso(c, o, z0=Z(f, .96), z1=Z(f, 1.415), n=16, col=weave(c, .86)); f.skirt(c, top=Z(f, 1.02), hem=Z(f, .77), flare=.03, n=14, jag=.035, off=w, gap=10, rows=2, col=weave(c, .86))
+    t = .010; o = hugged(f, t + f.on["chest"]); w = hugged(f, t + f.on["waist"] + .003); f.torso(c, o, z0=Z(f, .96), z1=Z(f, 1.415), n=16, col=weave(c, .86)); f.skirt(c, top=Z(f, 1.02), hem=Z(f, .77), flare=.03 + .035 * full(f), n=14, jag=.035, off=w, gap=10, rows=2, col=weave(c, .86))
     for i in range(4): z = Z(f, 1.36 - i * .075); f.m.on("chest").gem(f.body.p(0, z, o + hugged(f, .003)), .009, BRASS, n=6)
     add(f, t, "chest", "waist"); f.strap(dark(c, .62), (-58, Z(f, 1.35)), (52, Z(f, 1.09)), w=.036, off=o + hugged(f, .006), studs="#b9bdb6"); 
 
@@ -211,7 +215,7 @@ def jerkin(f, c):
 def breastplate(f, c):
     from bases import Z
     t = .012; o = hugged(f, t + f.on["chest"]); f.torso("#5a3420", o * .7, z0=Z(f, .97), z1=Z(f, 1.22), n=16); f.cuirass(c, z0=Z(f, 1.10), z1=Z(f, 1.425), off=o, ridge=.012, c2=light(c, .14), n=16)
-    for i, (z, k) in enumerate(((1.02, 0), (.965, .010))): f.skirt(c, top=Z(f, z), hem=Z(f, z - .085), flare=.022, n=16, jag=.0, off=hugged(f, t + f.on["waist"] + .004 + k), rows=1, col=weave(c, .84))
+    for i, (z, k) in enumerate(((1.02, 0), (.965, .010))): f.skirt(c, top=Z(f, z), hem=Z(f, z - .085), flare=.022 + .014 * full(f), n=16, jag=.0, off=hugged(f, t + f.on["waist"] + .004 + k), rows=1, col=weave(c, .84))
     add(f, t, "chest", "waist"); f.on["waist"] += .006
 
 
@@ -251,13 +255,13 @@ def pelt(f, c): f.fur(c, low=.13 * (f.s.shz - f.s.waist) / .4, size=1.15 * (1 if
 @piece("Travel cloak", "cloak", 55, "#465836", ())
 def cloak(f, c):
     from bases import Z
-    k = (f.s.shz - f.s.waist) / .4; f.cloak(c, hem=Z(f, .20), half=82, fold=.028, n=12, spread=.11, off=.024 + f.on["chest"], back=.07, jag=.04); f.cape(c, low=.12 * k, jag=.03, n=14, off=.004 + f.on["chest"] * .8, c2=dark(c, .84)); f.m.on("chest").gem(f.mantle.p(0, f.s.shz + .03 * k, .040), .020, BRASS, axis=(0, -1, .3), n=7)
+    k = (f.s.shz - f.s.waist) / .4; f.cloak(c, hem=Z(f, .20), half=82, fold=.028, n=12, spread=.11 + .05 * full(f), off=.024 + broad(f) + f.on["chest"], back=.07, jag=.04); f.cape(c, low=.12 * k, jag=.03, n=14, off=.004 + 1.4 * broad(f) + f.on["chest"] * .8, c2=dark(c, .84)); f.m.on("chest").gem(f.mantle.p(0, f.s.shz + .03 * k, .040), .020, BRASS, axis=(0, -1, .3), n=7)
 
 
 @piece("Hooded cape", "cloak", 55, "#8f3229", ("hair", "fronts"))
 def hood(f, c):
     from bases import Z
-    k = (f.s.shz - f.s.waist) / .4; f.cloak(c, hem=Z(f, .42), half=74, fold=.026, n=10, spread=.09, off=.024 + f.on["chest"], jag=.07); f.cape(c, low=.12 * k, jag=.04, n=14, off=.004 + f.on["chest"] * .8, c2=dark(c, .84)); f.cowl(c, r=.044)
+    k = (f.s.shz - f.s.waist) / .4; f.cloak(c, hem=Z(f, .42), half=74, fold=.026, n=10, spread=.09 + .07 * full(f), off=.024 + broad(f) + f.on["chest"], jag=.07); f.cape(c, low=.12 * k, jag=.04, n=14, off=.004 + 1.4 * broad(f) + f.on["chest"] * .8, c2=dark(c, .84)); f.cowl(c, r=.044)
     if f.head: f.hood_up(f.head, c)
     else: f.hood_down(c, 1.05)
 
