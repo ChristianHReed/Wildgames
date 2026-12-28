@@ -32,6 +32,8 @@ export type Scene = {
   ymin: number; ymax: number;
   /** wild grass and flowers grow over the ground (farm/grass.ts): how thick (0..1), how tall (m) and how many flowers (0..1) at a place, and the ground's height there without its steps, or null */
   grass?(x: number, z: number): { thick: number; tall: number; bloom: number; y: number } | null;
+  /** the ground near the water, for the foam and the flow drawn on it (farm/shore.ts): how high it is, whether the water there is the sea's, and which way a river runs (0, 0: it does not) */
+  shore?(x: number, z: number): { h: number; sea: boolean; fx: number; fz: number };
   /** the water line: still water stands up to here */
   waterY: number;
   heightAt(x: number, z: number): number;
