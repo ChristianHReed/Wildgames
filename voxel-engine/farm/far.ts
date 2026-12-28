@@ -11,6 +11,7 @@
  * It makes plain meshes (7 floats a vertex, as chunks have) and says which to draw; the viewer owns the GPU's side.
  */
 import type { Scene } from "./scene";
+import { YEAR } from "./world";
 
 export type FarPatch = { mesh: Float32Array; box: number[] };
 type Node = FarPatch & { lv: number; x: number; z: number; used: number };
@@ -77,13 +78,13 @@ export class Far {
 
   private make(lv: number, x0: number, z0: number): FarPatch {
     const S = this.S, { size, step } = LV[lv]!, n = size / step, N = n + 1, st = S.stream!, H = S.half;
-    const h = new Float32Array(N * N), v: number[] = [];
+    const h = new Float32Array(N * N), v: number[] = []; let mark = MARK; // (a tree's crown: a leaf, with its look for each season)
     let lo = Infinity, hi = -Infinity;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const y = S.heightAt(Math.min(H - 0.01, x0 + i * step), Math.min(H - 0.01, z0 + j * step)) - SINK * (lv === 2 ? 1 : 2 - lv + 1);
       h[j * N + i] = y; lo = Math.min(lo, y); hi = Math.max(hi, y);
     }
-    const put = (x: number, y: number, z: number, c: readonly number[], k = 1) => v.push(x, y, z, c[0]! * k, c[1]! * k, c[2]! * k, MARK);
+    const put = (x: number, y: number, z: number, c: readonly number[], k = 1) => v.push(x, y, z, c[0]! * k, c[1]! * k, c[2]! * k, mark);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const xa = x0 + i * step, za = z0 + j * step, xb = xa + step, zb = za + step;
       const a = h[j * N + i]!, b = h[j * N + i + 1]!, c = h[(j + 1) * N + i + 1]!, d = h[(j + 1) * N + i]!, m = (a + b + c + d) / 4;
@@ -108,7 +109,7 @@ export class Far {
       const T = st.farTrees(x0, z0, size, lv === 2 ? 1 : 3), fine = lv === 2;
       for (let q = 0; q < T.length; q += 4) {
         const x = T[q]!, y = T[q + 1]!, z = T[q + 2]!, s = Math.abs(T[q + 3]!), pine = T[q + 3]! < 0;
-        const sides = fine ? 5 : 4, a0 = x * 1.7 + z, R = s * (pine ? 0.24 : 0.33) * (fine ? 1 : 1.35), top = y + s, col = st.treeColor(x, z, pine);
+        const sides = fine ? 5 : 4, a0 = x * 1.7 + z, R = s * (pine ? 0.24 : 0.33) * (fine ? 1 : 1.35), top = y + s, col = st.treeColor(x, z, pine, !fine), look = YEAR?.look(col[0], col[1], col[2]) ?? 0; mark = look ? 61 + 1000 * look : MARK;
         const ring = (k: number, r: number, yy: number) => { const a = a0 + (k / sides) * Math.PI * 2; return [x + Math.cos(a) * r, yy, z + Math.sin(a) * r] as const; };
         if (!pine && fine) { // a round head: narrow under, widest at the middle, closing to a dome
           const B = [[0.62, 0.2], [1, 0.48], [0.62, 0.84]] as const;
@@ -126,6 +127,12 @@ export class Far {
           put(...p, col, shade); put(...a, col, shade); put(...p2, col, shade); put(...p2, col, shade); put(...a, col, shade); put(...b, col, shade);
           put(...a, col, shade * 1.05); put(x, top, z, col, shade * 1.05); put(...b, col, shade * 1.05);
         }
+        const bare = fine && !pine ? st.twigColor : undefined, bl = bare ? YEAR?.look(bare[0], bare[1], bare[2]) ?? 0 : 0;
+        if (bare && bl) { // (its bare branches, for when the leaves are down)
+          mark = 61 + 1000 * bl;
+          for (let k = 0; k < 9; k++) { const a = a0 + k * 2.4, u = k / 9, r = R * (0.95 - 0.75 * u), yb = y + s * (0.26 + 0.2 * u), yt = y + s * (0.6 + 0.4 * u), w = s * 0.017, ca = Math.cos(a), sa = Math.sin(a); put(x - sa * w, yb, z + ca * w, bare); put(x + ca * r, yt, z + sa * r, bare); put(x + sa * w, yb, z - ca * w, bare); put(x + ca * r * 0.45 - sa * w * 0.6, yb + (yt - yb) * 0.45, z + sa * r * 0.45 + ca * w * 0.6, bare); put(x + Math.cos(a + 0.8) * r * 0.8, yt - s * 0.05, z + Math.sin(a + 0.8) * r * 0.8, bare); put(x + ca * r * 0.45 + sa * w * 0.6, yb + (yt - yb) * 0.45, z + sa * r * 0.45 - ca * w * 0.6, bare); }
+        }
+        mark = MARK;
         if (fine) for (let k = 0; k < 3; k++) { const a = a0 + k * 2.1, b = a + 2.1, w = s * 0.03; put(x + Math.cos(a) * w, y - 0.3, z + Math.sin(a) * w, [0.3, 0.22, 0.15]); put(x + Math.cos(a) * w, y1 + 0.3, z + Math.sin(a) * w, [0.3, 0.22, 0.15]); put(x + Math.cos(b) * w, y - 0.3, z + Math.sin(b) * w, [0.3, 0.22, 0.15]); }
         hi = Math.max(hi, top);
       }

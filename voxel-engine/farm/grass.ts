@@ -32,7 +32,8 @@ const REACH: readonly [number, number][] = [[48, 1], [40, 1], [32, 0.75], [24, 0
 /** how high the stubble stands (m) */
 const STUB = 0.07;
 
-/** the flowers: petal colour, how tall against the grass, and a share of the drifts. The shader has their shapes (`KIND`) */
+/** the flowers: petal colour, how tall against the grass, and a share of the drifts. The shader has their shapes (`KIND`).
+ * These are the summer's; the same plants flower as others in spring and autumn (`SPRING`, `AUTUMN`), and a few snowdrops in winter */
 const hex = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as unknown as RGB;
 const FLOWERS: { rgb: RGB; tall: number }[] = [
   { rgb: hex("#fbf8ee"), tall: 0.36 }, // ox-eye daisy
@@ -203,12 +204,15 @@ ${HEAD}${lib}${BODY}
 // each kind's shape: petal length, breadth, how far they stand up (0 flat, 1 upright), how far down the stem they go
 const vec4 KIND[6] = vec4[6](vec4(0.042, 0.42, 0.12, 0.0), vec4(0.046, 1.05, 0.5, 0.0), vec4(0.024, 1.0, 0.55, 0.0), vec4(0.034, 0.6, 0.4, 0.0), vec4(0.026, 0.9, 0.35, 0.42), vec4(0.034, 0.85, 0.15, 0.0));
 const vec3 EYE[6] = vec3[6](vec3(0.96, 0.7, 0.1), vec3(0.13, 0.1, 0.12), vec3(0.93, 0.66, 0.08), vec3(0.28, 0.2, 0.6), vec3(0.5, 0.3, 0.75), vec3(0.98, 0.9, 0.8));
+// the other seasons' flowers: what each kind is then
+const vec3 SPRING[6] = vec3[6](vec3(0.99, 0.98, 0.96), vec3(0.98, 0.93, 0.55), vec3(0.97, 0.8, 0.12), vec3(0.45, 0.6, 0.94), vec3(0.55, 0.36, 0.78), vec3(0.93, 0.77, 0.9)); // anemone, primrose, cowslip, forget-me-not, violet, lady's smock
+const vec3 AUTUMN[6] = vec3[6](vec3(0.94, 0.91, 0.84), vec3(0.72, 0.3, 0.24), vec3(0.93, 0.68, 0.14), vec3(0.5, 0.44, 0.78), vec3(0.66, 0.3, 0.56), vec3(0.84, 0.6, 0.82)); // yarrow, sorrel, hawkbit, scabious, knapweed, meadow saffron
 void main(){
   float d = distance(iAt, uEye), up = smoothstep(0.0, 0.1, mix(1.0, 0.45, smoothstep(10.0, uRing.x * 0.8, d)) - iHow.w) * (1.0 - smoothstep(uRing.x * 0.72, uRing.x * 0.97, d));
-  // the winter has none, spring and summer are full
-  up *= 1.0 - smoothstep(2.2, 2.7, uSeason) * (1.0 - smoothstep(3.5, 3.9, uSeason)) ;
-  up *= step(iHow.z * 0.7, 1.0 - 0.6 * max(0.0, 1.0 - abs(uSeason - 2.0)));
+  // spring and summer are full, autumn thin; in winter there are only a few snowdrops
+  float sp = max(0.0, 1.0 - uSeason) + max(0.0, uSeason - 3.0), au = max(0.0, 1.0 - abs(uSeason - 2.0)), wi = max(0.0, 1.0 - abs(uSeason - 3.0));
   int k = int(iCol.a * 255.0 + 0.5);
+  up *= step(iHow.z * 0.98, 1.0 - 0.6 * au - (k == 0 ? 0.65 : 1.0) * wi) * (1.0 - 0.3 * sp - 0.55 * wi);
   if (up <= 0.0 || iHow.y <= 0.0) { hide(); return; }
   float turn = iHow.x * 6.28318, c = cos(turn), s = sin(turn), luck = fract(aB.w + iHow.z), h = iHow.y * ${TALLEST.toFixed(2)} * (0.72 + 0.28 * luck) * up * (1.0 - 0.5 * uSnow);
   vec2 r0 = vec2(aA.x * c + aA.y * s, -aA.x * s + aA.y * c);
@@ -231,7 +235,7 @@ void main(){
     l = normalize(l - f * dot(l, f)); vec3 b = cross(f, l);
     if (part < 1.5) {
       o = l * aB.z * R * (1.0 - 0.45 * K.z) + f * R * K.z * aB.z * aB.z * 1.1 + b * aA.w * R * 0.5 * K.y;
-      col = paint(iCol.rgb, 0.0, false) * mix(0.72, 1.1, aB.z) * (0.92 + 0.16 * luck);
+      col = paint(mix(mix(iCol.rgb, SPRING[k], sp), AUTUMN[k], au), 0.0, false) * mix(0.72, 1.1, aB.z) * (0.92 + 0.16 * luck);
     } else { o = l * aB.z * R * (k == 1 ? 0.3 : 0.27) + f * R * (0.22 - 0.16 * aB.z); if (K.w > 0.0) o *= 0.6; col = pow(EYE[k], vec3(2.2)) * mix(1.1, 0.75, aB.z); }
   }
   vec3 p = root + at + o; float sh;
@@ -411,7 +415,7 @@ export class Grass {
    * Draw it into one view. `use` makes a program current with the viewer's light set (and gives its uniforms);
    * `push`: 4 numbers for each one who walks in it.
    */
-  draw(use: (which: "blade" | "bloom") => (n: string) => WebGLUniformLocation | null, seen: (box: number[]) => boolean, eye: readonly number[], tier: number, push: Float32Array, pushN: number, season: number) {
+  draw(use: (which: "blade" | "bloom") => (n: string) => WebGLUniformLocation | null, seen: (box: number[]) => boolean, eye: readonly number[], tier: number, push: Float32Array, pushN: number) {
     const gl = this.gl, [R, thick] = REACH[tier]!;
     this.tris = 0;
     const list: { p: Patch; d: number }[] = [];
@@ -425,7 +429,6 @@ export class Grass {
     gl.bindVertexArray(this.vao);
     for (const { p } of list) if (p.dirty) { p.dirty = false; gl.bindBuffer(gl.ARRAY_BUFFER, p.vb); gl.bufferData(gl.ARRAY_BUFFER, p.buf, gl.DYNAMIC_DRAW); }
     for (const which of ["blade", "bloom"] as const) {
-      if (which === "bloom" && season > 2.7 && season < 3.5) break; // (none in winter)
       const U = use(which), models = which === "blade" ? this.blades : this.blooms;
       gl.uniform2f(U("uRing"), R, thick); gl.uniform4fv(U("uPush"), push); gl.uniform1i(U("uPushN"), pushN);
       let now: Model | null = null;
