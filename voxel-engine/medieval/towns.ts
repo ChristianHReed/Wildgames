@@ -1,5 +1,5 @@
 /**
- * Every place built on the realm: Lakeby (town.ts), Millwath (millford.ts), Aldermere Castle (castle.ts) and Saltwick (saltmouth.ts), as the
+ * Every place built on the realm: Lakeby (town.ts), Millwath (millford.ts), Aldermere Castle (castle.ts) and Saltwick (saltmouth.ts), and the Ash (ash.ts), as the
  * land sees them (land.ts): the ground each keeps level, its colours, what it keeps clear of trees and what stands on it.
  * Another town is another `Site` in the list. The roads between them are all in one `PATHS` (town.ts).
  */
@@ -9,6 +9,7 @@ import { FLATS, HOUSES, PATHS, TOWN_R, levelTown, roadColor, townColor, townKeep
 import { HOUSES as MILL_HOUSES, MILLFORD } from "./millford";
 import { CASTLE } from "./castle";
 import { HOUSES as PORT_HOUSES, SALTMOUTH_SITE } from "./saltmouth";
+import { ASH_SITE } from "./ash";
 import { within, type Built } from "./plan";
 import { TOWN, TOWN2, TOWN3 } from "./terms";
 
@@ -28,9 +29,11 @@ export type Site = {
   /** is this kept clear of wild trees and flowers? */
   keeps(x: number, z: number, m: number): boolean;
   kinds(h: H): Kind[];
+  /** no town but a place out in the wild: why no fire is lit there */
+  wild?: string;
 };
 const LAKESIDE: Site = { id: "lakeside", bounds: { x0: -TOWN_R, z0: -90, x1: TOWN_R, z1: 90 }, streets: { x0: -46, z0: -50, x1: 46, z1: 46 }, flats: FLATS, level: levelTown, color: townColor, keeps: townKeeps, kinds: townKinds };
-export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE];
+export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE, ASH_SITE];
 /** everywhere the roads go (coarse, so the open country costs nothing) */
 const ROADS: Rect[] = PATHS.lines.map((l) => ({ x0: Math.min(...l.pts.map((p) => p[0])) - 6, z0: Math.min(...l.pts.map((p) => p[1])) - 6, x1: Math.max(...l.pts.map((p) => p[0])) + 6, z1: Math.max(...l.pts.map((p) => p[1])) + 6 }));
 const roads = (x: number, z: number) => ROADS.some((r) => inR(x, z, r));
@@ -51,6 +54,8 @@ let kinds: Kind[] | null = null;
 export const siteKinds = (h: H) => (kinds ??= SITES.flatMap((s) => s.kinds(h)));
 /** in a town, or near enough to one that nothing wild comes */
 export const inTown = (x: number, z: number, m = 25) => SITES.some((s) => inR(x, z, s.bounds, m));
+/** why no fire may be lit there, if it may not */
+export const noFireAt = (x: number, z: number) => { const s = SITES.find((o) => inR(x, z, o.bounds, 25)); return s ? s.wild ?? "No open fires in the town: the watchman won't have it" : null; };
 /** in front of each town's inn, facing the street: where you come round when your health runs out (a castle is no town) */
 export const INNS = ([[TOWN, HOUSES], [TOWN2, MILL_HOUSES], [TOWN3, PORT_HOUSES]] as [string, readonly Built[]][]).map(([town, l]) => {
   const o = l.find((h) => h.room === "inn")!, [x, z] = within(o, 0, o.hz + 1.9);

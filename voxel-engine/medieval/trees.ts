@@ -47,6 +47,8 @@ const L = {
   berry: pal(fruit(0.45), "#c8371f")[0]!, haw: pal(fruit(0.3), "#a92a22")[0]!, hip: pal(fruit(0.6), "#d2411f")[0]!, orange: pal(fruit(0.35), "#ee8a1e")[0]!, elderberry: pal(fruit(0), "#2c1c34")[0]!, hollyberry: pal({ spring: { keep: 0 }, summer: { keep: 0 }, autumn: { keep: 0.8 } }, "#d02a20")[0]!,
   /** a wild rose's flowers, open in early summer */
   rosebloom: pal({ spring: { keep: 0.5 }, autumn: { keep: 0 }, winter: { keep: 0 } }, "#f0a9c0")[0]!,
+  /** the Ash's own (ash.ts): green all year, as the old poems have it, with new leaves in spring and some snow in winter */
+  world: pal(stays("#93b84c", 0.2), "#437a31", "#4d8836", "#5b983d", "#72a948", "#8fbe56"),
   twig: pal(bare(), "#5a4636", "#6b5544"), twigGrey: pal(bare(), "#75695d", "#867a6d"), twigBirch: pal(bare(0.34), "#5b3f3c", "#6f4e49"), twigGold: pal(bare(0.2), "#a5893f", "#8d7440"), twigRed: pal(bare(0.25), "#7b4632", "#8f5a3e"),
 };
 /** what the crowns turn to from afar (far.ts), by land.ts: `broad` are gone in winter, when `twig` shows; `wood`, further off still, turn to the grey of bare woods */
@@ -261,3 +263,6 @@ export const GROWS: Record<"low" | "high" | "water" | "field" | "fell" | "shore"
   shore: { trees: ["pine"], brush: ["seabuckthorn", "seabuckthorn", "gorse"] },
   old: { low: ["oldoak", "oldoak", "oldash"], high: ["oldspruce", "oldspruce", "oldpine"] },
 };
+
+/** what the Ash (ash.ts) is grown from: its leaves' and bark's colours, and how a stem, a clump and its loose leaves are made */
+export const GROW = { leaf: L.world, bark: [bark.ash, bark.ashB] as const, moss: [bark.moss, bark.mossB] as const, stem, clump, sprays, leaves };

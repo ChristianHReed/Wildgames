@@ -3,6 +3,7 @@
  * with its roof on, in its own colours, so there is a town on the horizon and a castle on its hill to ride toward.
  */
 import { M, type RGB } from "./kit";
+import { ASH, ashFar } from "./ash";
 import { CHURCH } from "./masonry";
 import { BEACON_AT, CLIFF, CUT, D, GATE_AT, HALL_AT, LEVEL, ROOMS, RUNS } from "./castle";
 import { CRAG, GATEWAY, RAMPART } from "./giant";
@@ -63,6 +64,7 @@ function all(h: H): Shape[] {
   for (const [x, z, a, b] of [[-24, CUT - 1, 16, 1], [24, CUT - 1, 16, 1], [0, CUT - 11, 8.4, 1], [-9.4, CUT - 5.5, 1, 5.5], [9.4, CUT - 5.5, 1, 5.5]] as const) out.push(shape(D(x, z), y, (_t, box) => { box(-a, -1, -b, a, CLIFF, b, CRAG[0]!, CRAG[2]!); }));
   out.push(shape(BEACON_AT, y + CLIFF, (_t, box) => { box(-0.9, 0, -0.9, 0.9, 2.6, 0.9, CRAG[1]!); box(-0.4, 2.9, -0.4, 0.4, 3.8, 0.4, M.gold); }));
   out.push(gabled(HALL_AT, y, HALL.hx, HALL.hz, HALL.wall, HALL.hx * 0.95, M.oak, M.stoneB, TURF[0], true));
+  out.push(shape({ ...ASH, yaw: 0 }, h(ASH.x, ASH.z), (tri) => ashFar(tri)));
   return out;
 }
 /** what stands in a square of ground (32 m or a multiple of it), as triangles: x y z r g b a corner */

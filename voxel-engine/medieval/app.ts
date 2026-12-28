@@ -31,7 +31,7 @@ import { C } from "./castle";
 import { CarterWagon } from "./carter";
 import { ALDERMERE, FAIRS, feasts } from "./feasts";
 import { Campfires } from "../game/campfire";
-import { INNS, inTown } from "./towns";
+import { INNS, noFireAt } from "./towns";
 import { Diggings } from "./diggings";
 import { Wildlife, huntingNow } from "./wildlife";
 import { RealmMusic } from "./music";
@@ -40,7 +40,7 @@ import { KEEP, LAKE, MILL, QUESTS, VOWS } from "./quests";
 import { Valkyrie } from "./valkyrie";
 
 /** why a campfire can't be laid at a place */
-const noFire = (x: number, z: number) => (inTown(x, z) ? "No open fires in the town: the watchman won't have it" : WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
+const noFire = (x: number, z: number) => noFireAt(x, z) ?? (WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
 
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
 const NEAR = 560;

@@ -664,13 +664,14 @@ export function farmKinds(): Kind[] {
 /**
  * Every thing in a scene is a smooth model that breaks like voxels; only the ground and placed pieces are grid voxels.
  * A kind made of several parts (house walls, roof and porch; birch bark and leaves) breaks as ONE shell, so the
- * roof stays held up by the walls; its parts still make their own cells.
+ * roof stays held up by the walls; its parts still make their own cells. (One that says itself which of its parts are
+ * drawn and which are only cells is left as it is.)
  */
 export function smoothKinds(kinds: Kind[]): Kind[] {
   for (const k of kinds) {
     if (k.later) continue; // (it does this to itself when it is made)
     for (const p of k.parts) p.smooth = true;
-    if (k.parts.length > 1) {
+    if (k.parts.length > 1 && !k.parts.some((p) => p.shellOnly)) {
       for (const p of k.parts) p.cellsOnly = true;
       k.parts.push({ tris: k.parts.flatMap((p) => p.tris), solid: true, smooth: true, shellOnly: true, ...(k.parts.every((p) => p.coarse) ? { coarse: k.parts.flatMap((p) => p.coarse!) } : {}) });
     }
