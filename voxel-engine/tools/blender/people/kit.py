@@ -34,7 +34,7 @@ def light(c, k=0.2):
 
 def fleck(i, j):
     """true for about two faces in five, scattered: where the second shade goes"""
-    return (i * 7 + j * 13 + i * j * 5) % 11 < 4
+    return math.sin(i * 12.9898 + j * 78.233) * 43758.5453 % 1 < .36
 
 
 def lerp(a, b, t):
@@ -100,6 +100,10 @@ class Mesh:
         c = hexrgb(c)
         return tuple(max(0, min(1, v * (1 + d + q))) for v, q in zip(c, (w, 0, -w)))
 
+    def shade(m, c, k=.085):
+        """the neighbouring facet of the same cloth: a touch lighter or darker"""
+        q = 1 + m.rng.uniform(-k, k); return tuple(min(1, v * q) for v in c)
+
     def poly(m, pts, c, k=None, raw=False):
         pts = [V(p) for p in pts]
         if m.xf is not None: pts = [m.xf @ p for p in pts]
@@ -120,10 +124,10 @@ class Mesh:
         for i in range(len(rings) - 1):
             for j in range(n):
                 a, b, c, d = rings[i][j], rings[i][(j + 1) % n], rings[i + 1][(j + 1) % n], rings[i + 1][j]
-                cc = m.tint(f(i, j), k)
+                cc = m.tint(f(i, j), k); c2 = m.shade(cc)
                 if tri and (V(a) + V(c) - V(b) - V(d)).length > 1e-4:
-                    if (i + j) % 2: F += [([a, b, c], light(cc, 0.03)), ([a, c, d], cc)]
-                    else: F += [([a, b, d], cc), ([b, c, d], light(cc, 0.03))]
+                    if (i + j) % 2: F += [([a, b, c], c2), ([a, c, d], cc)]
+                    else: F += [([a, b, d], cc), ([b, c, d], c2)]
                 else: F.append(([a, b, c, d], cc))
         if cap[0]: F.append((list(reversed(rings[0])), m.tint(f(0, 0), k)))
         if cap[1]: F.append((list(rings[-1]), m.tint(f(len(rings) - 2, 0), k)))
@@ -149,10 +153,10 @@ class Mesh:
         for i in range(R - 1):
             for j in range(C - 1):
                 q = [G[i][j], G[i][j + 1], G[i + 1][j + 1], G[i + 1][j]]
-                c = m.tint(f(i, j), k)
+                c = m.tint(f(i, j), k); c2 = m.shade(c)
                 if (i + j) % 2: tr = [(0, 1, 2), (0, 2, 3)]
                 else: tr = [(0, 1, 3), (1, 2, 3)]
-                F += [([q[a] for a in tr[0]], c), ([q[a] for a in tr[1]], light(c, 0.03))]
+                F += [([q[a] for a in tr[0]], c), ([q[a] for a in tr[1]], c2)]
                 ci = m.tint(inner or dark(f(i, j), 0.62), k)
                 F.append(([I[i][j], I[i][j + 1], I[i + 1][j + 1], I[i + 1][j]], ci))
         rim = [(0, j) for j in range(C)] + [(i, C - 1) for i in range(1, R)] + [(R - 1, j) for j in range(C - 2, -1, -1)] + [(i, 0) for i in range(R - 2, 0, -1)]

@@ -19,17 +19,17 @@ def brute():
         z = 1.80 - i * .083; k = 1 - .06 * max(0, i - 2)
         for sx in (1, -1):
             pts = []; W = []
-            for j, d in enumerate((10, 38, 72, 108, 145, 180)): p = f.body.p(d * sx, z + .02, -.012); p = V((p.x * k, p.y * k, z - .05 * math.sin(math.radians(d)) + (.035 if j == 0 else 0) - (.05 * (i > 3) if j == 0 else 0))); pts.append(p); W.append(.058 if j else .040)
-            m.on("chest").lock(pts, [V((p.x, p.y, .25)) for p in pts], W, [.030] * 6, m.tint(B, .06), under=dark(B, .55), k=.04)
+            for j, d in enumerate((10, 38, 72, 108, 145, 180)): p = f.body.p(d * sx, z + .02, -.012); p = V((p.x * k, p.y * k, z + .075 * math.sin(math.radians(d)) - (.055 if d < 60 else .02 if d > 150 else 0) - .02 * i * (d < 60))); pts.append(p); W.append(.066 if j else .050)
+            m.on("chest").lock(pts, [V((p.x, p.y, .25)) for p in pts], W, [.036] * 6, m.tint(B, .06), under=dark(B, .55), k=.04)
     m.on("chest").loft([[V((x * w, -y, z)) for x, y in ((-1, .28 + d), (0, .315 + d), (1, .28 + d), (0, .25 + d))] for z, w, d in ((1.88, .07, -.05), (1.74, .055, .0), (1.58, .045, -.01), (1.46, .02, -.05))], B)
     for sx in (1, -1): m.tube([(sx * .05, -.24, 1.88), (sx * .25, -.22, 1.92), (sx * .44, -.06, 1.86)], [.032, .036, .045], B, n=6)
     m.tube([(0, .06, 1.60), (0, .02, 1.90), (0, -.07, 2.04)], [.10, .11, .09], MANE, n=7)
     # hips, belt, loincloth and its skull
     m.on("hips").loft([f.ring(z, o, 10) for z, o in ((.90, -.05), (.98, .0), (1.08, .01), (1.13, -.09))], BD)
-    f.belt(LE, z=1.06, h=.13, off=.03, bk=None); f.belt(LD, z=1.12, h=.05, off=.045, bk=None)
+    f.belt(LE, z=1.05, h=.18, off=.05, bk=None); f.belt(LD, z=1.12, h=.05, off=.045, bk=None)
     for i in range(18):
-        d = -180 + 20 * i; f.panel([LE, LD, "#5c382a"][i % 3], w=.13, top=1.02, hem=.50 + m.rng.uniform(-.04, .16) + (.0 if abs(d) < 50 or abs(d) > 140 else .16), deg=d, off=.035 + .012 * (i % 2), point=.07, rows=4, flare=.05, taper=.8)
-    skull(m.on("hips"), V((0, -.29, 1.02)), .0088, B, small=True)
+        d = -180 + 20 * i; f.panel([LE, LD, "#5c382a"][i % 3], w=.17, top=1.02, hem=.50 + m.rng.uniform(-.06, .14) + (.0 if abs(d) < 50 or abs(d) > 140 else .16), deg=d, off=.035 + .012 * (i % 2), point=.07, rows=4, flare=.05, taper=.8)
+    skull(m.on("hips"), V((0, -.30, 1.03)), .0140, B, small=True)
     # limbs: bones that swell at the joints
     for k, sx in (("R", -1), ("L", 1)):
         p = P["uarm" + k]; q = lambda x, y, d, p=p, sx=sx: p + V((sx * x, y, -d))
@@ -47,7 +47,7 @@ def brute():
         for i in range(8): a = 2 * math.pi * i / 8; o = V((math.cos(a), math.sin(a), .3)); b = V((p4.x, .015, .18 + .07 * (i % 3))) + V((o.x, o.y, 0)) * .13; m.on("shin" + k).tube([b, b + o * .09], [.028, 0], "#5c382a", n=4)
         m.on("shin" + k).loft([[V((p4.x + x * w, y, z * h)) for x, z in ((-1, 0), (1, 0), (.8, .7), (.3, 1), (-.3, 1), (-.8, .7))] for y, w, h in ((.15, .08, .09), (.05, .12, .15), (-.10, .14, .12), (-.18, .14, .08))], B)
         for x, l in ((-.095, .15), (0, .19), (.095, .15)): m.tube([(p4.x + x, -.12, .06), (p4.x + x * 1.15, -.12 - l * .55, .075), (p4.x + x * 1.2, -.12 - l, .012)], [.052, .045, .008], light(B, .08), n=5)
-    skull(m.on("head"), V((0, -.17, 2.05)), .0155, B, horns=True, mane=MANE)
+    skull(m.on("head"), V((0, -.22, 2.06)), .0200, B, horns=True, mane=MANE)
     # the cleaver: a split bone
     xf = f.grip("R", 0, 0); xf = Matrix.Translation(P["farmR"] + V((.0, -.02, -.60))) @ (xf.to_3x3() @ Matrix.Rotation(math.radians(46), 3, "X") @ Matrix.Rotation(math.radians(50), 3, "Z")).to_4x4() @ Matrix.Scale(1.25, 4); m.on("farmR", xf)
     m.tube([(0, 0, -.22), (0, 0, .16)], [.032, .030], LE, n=6)
@@ -111,7 +111,7 @@ def burrow():
     f.skirt("#7a5a3a", hem=.36, flare=.05, n=12, jag=.05, off=.012, gap=20, rows=3, col=lambda i, j: "#6b4d30" if fleck(i, j) else "#7a5a3a"); f.panel("#97302a", w=.10, hem=.34, off=.030, point=.04, rows=3, flare=.02); f.panel("#97302a", w=.12, hem=.42, deg=180, off=.034, point=.06, rows=3)
     f.torso("#8a5230", .014, z1=.90, col=lambda i, j: "#75421f" if fleck(i, j) else "#8a5230"); f.strap("#a5673c", (56, .88), (-48, .66), w=.034, off=.022, buckle=(.5, .018, "#b9b6a6")); f.belt("#5a3420", h=.045, z=.60, off=.028, bs=.032, bcol="#b4b2a4")
     for d in (40, 68, -40, -68): f.pouch("#8a5230" if d > 0 else "#75421f", d, z=.57, w=.062, h=.075, d=.034, stud=None)
-    f.cape("#5f6a3c", low=.13, jag=.05, n=12, c2="#4f5932", off=.018); f.cowl("#6a7544", r=.044, drop=.006); f.hood_down("#5f6a3c", .95)
+    f.cape("#525b36", low=.09, jag=.03, n=12, c2="#434a2c", off=.004, behind=.03, narrow=(1.0, 1.0)); f.cowl("#5a6440", r=.052, drop=.004); f.hood_down("#525b36", 1.25)
     # the tail: an S in rings
     P = [(0, .13, .50), (0, .22, .42), (0, .32, .30), (0, .43, .18), (.02, .55, .11), (.06, .67, .09), (.10, .76, .13), (.12, .79, .19)]; m.on("hips").tube(P, [.055, .052, .046, .040, .034, .027, .018, .003], lambda i, j: SK if (i + j) % 2 else FD, n=7)
     # the head: a long muzzle, big dark eyes, ears like sails

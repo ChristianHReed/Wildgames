@@ -5,13 +5,13 @@ import bpy
 from mathutils import Vector as V
 
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("names"); ap.add_argument("--views", default="0,35,90,180"); ap.add_argument("--w", type=int, default=420); ap.add_argument("--h", type=int, default=900)
-ap.add_argument("--samples", type=int, default=20); ap.add_argument("--close", action="store_true"); ap.add_argument("--grey", action="store_true"); ap.add_argument("--span", type=float, default=0); ap.add_argument("--bg", default="#c3cfd4"); ap.add_argument("--blend"); ap.add_argument("--flat", action="store_true", help="black outlines on white")
+ap.add_argument("--samples", type=int, default=20); ap.add_argument("--close", action="store_true"); ap.add_argument("--grey", action="store_true"); ap.add_argument("--span", type=float, default=0); ap.add_argument("--bg", default="#e6ebec"); ap.add_argument("--blend"); ap.add_argument("--flat", action="store_true", help="black outlines on white")
 A = ap.parse_args()
 import figures
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene; sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = A.samples; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 4
-sc.view_settings.view_transform = "Standard"; sc.view_settings.exposure = -.4
+sc.view_settings.view_transform = "Standard"; sc.view_settings.exposure = -.25
 lin = lambda v: v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
 mat = bpy.data.materials.new("facets"); mat.use_nodes = True; b = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); b.inputs["Roughness"].default_value = .82; b.inputs["Specular IOR Level"].default_value = .25
 if A.flat:
@@ -19,10 +19,10 @@ if A.flat:
 elif A.grey: b.inputs["Base Color"].default_value = (.5, .5, .5, 1)
 else:
     at = mat.node_tree.nodes.new("ShaderNodeVertexColor"); at.layer_name = "Col"; mat.node_tree.links.new(at.outputs["Color"], b.inputs["Base Color"])
-w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes["Background"]; bg.inputs[0].default_value = (.74, .82, .95, 1); bg.inputs[1].default_value = .55
+w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes["Background"]; bg.inputs[0].default_value = (.74, .82, .95, 1); bg.inputs[1].default_value = .62
 def sun(e, c, rot, ang):
     l = bpy.data.lights.new("s", "SUN"); l.energy = e; l.color = c; l.angle = math.radians(ang); o = bpy.data.objects.new("s", l); o.rotation_euler = [math.radians(r) for r in rot]; sc.collection.objects.link(o)
-sun(2.9, (1, .97, .92), (44, 0, -30), 6)  # (plain daylight from above, and the open sky for the shade)
+sun(3.7, (1, .95, .88), (50, 0, -38), 4)  # (plain daylight from above, and the open sky for the shade)
 views = [float(v) for v in A.views.split(",")]; names = A.names.split(","); 
 gm = bpy.data.materials.new("ground"); gm.use_nodes = True; g = next(n for n in gm.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); h = A.bg; g.inputs["Base Color"].default_value = [lin(int(h[i:i + 2], 16) / 255) * .92 for i in (1, 3, 5)] + [1]; g.inputs["Roughness"].default_value = 1
 figs = {n: figures.make(n) for n in names}

@@ -19,7 +19,7 @@ NW NS CF|NW CF MC|CF CL MC|CF CB CL|NS EI EB CF|EB EO CB CF|EI ET EB|ET EO EB|na
 BM F1 T2|BM T2 BO|BO T2 T1|BO T1 EO|EO T1 EF CB|CB EF CL|CL EF J2|CL J2 J1|f1 f2 F2 F1|F1 F2 T2|f2 t1 TS F2|t1 t2 TB TS|F2 TS S2 T2|TS TB S2|T1 T2 S2 S1|T1 S1 EF
 EF S1 E2|EF E2 J2|t2 b1 B1 TB|TB B1 S2|S2 B1 B2 S1|b1 b2 B1|b2 b3 B2 B1|S1 B2 E2|E2 B2 B3|b3 b4 B3 B2|E2 B3 J2|J2 B3 JU|B3 b4 cu JU""".replace("\n", "|").split("|")
 ROSY = {"nb nt NW": .3, "nt nm NS NW": .22, "CF CB CL": .22, "NW CF MC": .1, "EB EO CB CF": .1}
-SHADE = {"EI ET EB": .82, "ET EO EB": .82, "EI BI ET": .8, "BI BM ET": .8, "BM BO ET": .82, "ET BO EO": .85, "na BI EI": .85, "nb nt NW": .86, "lb MC C2": .95}
+SHADE = {"EI ET EB": .82, "ET EO EB": .74, "EI BI ET": .70, "BI BM ET": .70, "BM BO ET": .72, "ET BO EO": .78, "na BI EI": .78, "nb nt NW": .86, "lb MC C2": .95}
 
 MORPH = {
     "man": {},
@@ -27,13 +27,15 @@ MORPH = {
                   NS=(-.2, .2, 0), BI=(0, .8, .7), BM=(0, .7, .8), BO=(-.1, .3, .8), gl=(0, .8, .4), na=(0, .2, .2), ET=(0, -.2, .7), EB=(0, 0, -.35), f1=(0, -.1, .2), T1=(-.4, 0, 0), B3=(-.6, 0, 0), b4=(0, -.8, 0), MC=(-.4, .1, 0)),
     "gaunt": dict(CL=(-.7, .5, 0), CB=(.2, -.2, .2), C1=(-.7, -.2, -.3), C2=(-.6, 0, 0), c1=(0, -.4, -.4), J1=(-.7, 0, .2), J2=(-.5, 0, .3), nt=(0, -.4, -.4), nm=(0, -.5, 0), T1=(-.4, 0, 0), S1=(-.4, 0, 0)),
     "youth": dict(C1=(-.7, .1, .1), J1=(-.7, 0, .3), J2=(-.5, 0, .4), BM=(0, .3, .3), BI=(0, .3, .3), gl=(0, .3, 0), ET=(0, -.1, .3), nt=(0, .4, .2)),
+    "bignose": dict(nt=(0, -1.8, -.6), nm=(0, -.5, 0), NW=(.9, -.6, -.2)),
+    "doll": dict(nt=(0, 2.0, .5), nm=(0, 1.3, 0), NW=(-.5, .7, .3), NS=(0, .4, 0), CB=(.4, -.2, -.8), CL=(.5, -.4, .3), C1=(.3, 0, .8), c1=(0, .4, .9), cu=(0, .4, .8), c2=(0, .2, .6), J1=(.2, 0, .9), MC=(-.7, 0, .2), EI=(.2, -.3, -.4), EB=(0, -.3, -1.0), EO=(.3, -.2, -.4), ET=(0, -.3, 0)),
     "heavy": dict(C1=(.6, -.2, -.1), C2=(.6, -.2, 0), J1=(.8, -.1, 0), J2=(.8, 0, -.4), CB=(.4, -.2, 0), CL=(.7, -.2, 0), BI=(0, -.3, -.1), BM=(.1, -.4, -.1), nt=(0, -.6, -.2), NW=(.5, 0, 0)),
 }
 
 
 class Head:
     """a head on the neck joint of `fig`. `size`: how tall it is (m); morphs {name: amount}"""
-    def __init__(h, fig, size=0.258, morph=None, skin="#d9986d", width=1.0, drop=0.012, fwd=0.012, iris="#3b5a6a", brow="#3a2418", eye=1.0, stern=1.0, lash=False, lip=None, ear="round", rosy="#c0523a", nose=None, browk=1.0):
+    def __init__(h, fig, size=0.258, morph=None, skin="#d9986d", width=1.0, drop=0.012, fwd=0.012, iris="#3b5a6a", brow="#3a2418", eye=1.0, stern=1.0, lash=False, lip=None, ear="round", rosy="#c0523a", nose=None, browk=1.0, soft=0.0):
         m = h.m = fig.m; h.fig = fig; h.k = size / 25.0; h.skin = skin
         z0 = fig.s.neck + drop; h.o = V((0, -fwd, z0)); h.w = width
         P = {n: V(p) for n, p in P0.items()}
@@ -42,9 +44,9 @@ class Head:
         h.P = P; m.on("head")
         F = []
         for f in FACES:
-            ns = f.split(); c = mix(skin, rosy, ROSY.get(f, 0)); 
+            ns = f.split(); c = mix(skin, rosy, ROSY.get(f, 0) * (1 - .5 * soft)); 
             if nose and "nt" in ns: c = nose
-            c = dark(c, SHADE.get(f, 1))
+            c = dark(c, lerp(SHADE.get(f, 1), 1, soft))
             for sx in (1, -1): F.append(([h.g(P[n], sx) for n in ns], m.tint(c, .025)))
         F = orient(F)
         for pts, c in F: m.poly(pts, c, raw=True)
@@ -76,18 +78,18 @@ class Head:
             u = (b - a).normalized(); n = u.cross(V((0, 0, 1))) * sx; n = n.normalized()
             if n.y > 0: n = -n
             v = V((0, 0, 1)); v = (v - n * v.dot(n)).normalized()
-            c = (a + b) / 2 + v * .05 * h.k; W = 1.75 * h.k * (1 + .12 * (e - 1)); H = .56 * h.k * e
+            c = (a + b) / 2 + v * .05 * h.k; W = 1.75 * h.k * (1 + .12 * (e - 1)); H = .50 * h.k * e
             f = max((q - c).dot(n) for q in (a, b, top, bot)) + .06 * h.k
             q = lambda x, y, d=0: c + u * x * W + v * y * H + n * (f + d * h.k)
             inn, outr = (-1, 1)
             drop = .55 * stern
             white = [q(-1, -.25), q(-.35, -.95), q(.55, -.85), q(1, .15), q(.5, 1.0 - .2 * drop), q(-.45, 1.0 - .9 * drop)]
-            m.poly(white, "#dcd2c6", .01)
+            m.poly(white, "#c9bdb2" if e < 1.4 else ("#e4dcd4" if e < 1.7 else "#2a1a15"), .01)
             ir = .86 * H if e < 1.4 else .92 * H
             ic = c + u * (.02 * W) + v * (.02 - .16 * drop) * H + n * (f + .05 * h.k)
             top_y = (1.0 - .55 * drop) * H
             disc = [ic + u * math.cos(t) * ir + v * min(math.sin(t) * ir, top_y) for t in (math.pi * i / 4 + .39 for i in range(8))]
-            m.poly(disc, iris, .02)
+            m.poly(disc, dark(iris, .8), .02)
             m.poly([ic + n * .04 * h.k + u * math.cos(t) * ir * .5 + v * math.sin(t) * ir * .5 for t in (math.pi * i / 3 for i in range(6))], "#17120f", .01)
             if e > 1.2: m.poly([ic + n * .07 * h.k + u * (.25 * ir + x * ir * .3) + v * (.35 * ir + y * ir * .3) for x, y in ((-1, 0), (0, -1), (1, 0), (0, 1))], "#ffffff", 0)
             # the upper lid (and lashes): a dark band over the top
@@ -99,8 +101,8 @@ class Head:
             # the brow: a thick wedge, low at the inner end
             if browk:
                 bi, bm, bo = (h.g(P[x], sx) for x in ("BI", "BM", "BO"))
-                bi = bi + V((-.35 * sx, -.1, -.25 * stern + .3)) * h.k; bm = bm + V((0, -.1, .35)) * h.k; bo = bo + V((.1 * sx, -.1, .15)) * h.k
-                t = [.95 * browk, 1.0 * browk, .3]; d = [.5, .55, .3]; R = []
+                bi = bi + V((-.35 * sx, -.1, -.45 * stern + .25)) * h.k; bm = bm + V((0, -.1, .35)) * h.k; bo = bo + V((.1 * sx, -.1, .15)) * h.k
+                t = [1.15 * browk, 1.45 * browk, .4]; d = [.75, .95, .4]; R = []
                 for p, tt, dd in zip((bi, bm, bo), t, d):
                     o = V((p.x * .4, p.y - .0, 0)).normalized()
                     lo, hi = p - V((0, 0, tt * .5 * h.k)), p + V((0, 0, tt * .5 * h.k))
@@ -166,55 +168,50 @@ class Head:
         T = t if isinstance(t, (list, tuple)) else [t * .5] + [t] * (n - 2) + [t * .15]
         h.m.on("head").lock(P, N, [x * h.k for x in W], [x * h.k for x in T], h.m.tint(c, k * 1.6), skew=skew, k=k * .5)
 
-    def beard(h, c, length=9, width=6.6, tip=.25, fwd=2.0, stache=True, rows=4, fork=False, flat=False, cheek=9.0, k=.06, locks=True, droop=3.2):
-        """grown off the jaw: from the sideburns round the chin, drawn down and forward to a point (or cut square)"""
-        m = h.m.on("head"); P = h.P
-        # the jaw line it hangs from, sideburn to chin (x, y, z), and the edge on the cheek above it
-        top = [(7.9, -1.4, cheek + 1.0), (7.2, -4.4, cheek - 2.6), (5.4, -7.5, cheek - 3.6), (3.1, -9.5, 5.2), (0, -10.3, 4.3)]
-        mid = [(8.0, -.7, 4.6), (7.0, -4.6, 2.6), (5.6, -8.0, 1.6), (3.0, -10.6, 1.2), (0, -11.8, 1.2)]
-        und = [(6.4, .4, 3.6), (5.0, -2.6, 1.6), (3.6, -4.4, .6), (2.0, -5.6, 0), (0, -6.0, -.2)]
-        ex = V((max(0, P["J2"][0] - 6.8), 0, 0))
-        full = lambda L: [V(p) + (ex if p[0] > 4 else V((0, 0, 0))) for p in L] + [V((-p[0], p[1], p[2])) - (ex if p[0] > 4 else V((0, 0, 0))) for p in reversed(L[:-1])]
-        T, M, U = full(top), full(mid), full(und); n = len(T)
-        front = [T, M]
-        for i in range(1, rows + 1):
-            s = i / rows; ww = lerp(1.0, tip, s ** 1.3); r = []
-            for j, p in enumerate(M):
-                sx = p[0] / 8.0
-                z = lerp(p[2], -length, s) if not flat else lerp(p[2], -length + abs(sx) * 2.5, s)
-                z += (abs(sx) * length * .42 * (1 - s * .2) if not flat else 0) * s
-                y = lerp(p[1], -9.8 - fwd - max(0, length - 8) * .30 * s, min(1, s * 1.25)) + (1.2 if (j + i) % 2 else -.2) + max(0, s - .6) * 2.0
-                x = sx * width * 1.12 * ww + ((.35 if j % 2 else -.35) * (1 - s))
-                if fork: x += math.copysign(1.6 * s, sx) if abs(sx) > .05 else 0; z += (3.0 * s if abs(sx) < .05 else 0)
-                r.append(V((x, y, z + (.8 if j % 2 else 0) * s)))
-            front.append(r)
-        back = [[V((p[0] * .8, p[1] + (3.4 * (1 - i / (rows + 1)) + .9), p[2] + .2)) for p in r] for i, r in enumerate(front[2:])]
-        F = []; G = lambda p: h.g(p)
-        cols = lambda i, j: m.tint(dark(c, 1.0 - .13 * (i / rows) - (.09 if (i + j) % 2 else 0)), k)
-        for i in range(len(front) - 1):
+    def beard(h, c, length=9, width=6.6, tip=.25, fwd=2.0, stache=True, rows=4, flat=False, cheek=9.0, k=.05, style="wedge", droop=3.2, full=1.0):
+        """one solid mass grown off the jaw, sideburn to sideburn, drawn down and forward to a point (or cut square: `flat`).
+        style: "wedge" (big smooth planes), "tufts" (curly, thrown about), "tiers" (broad locks in layers)"""
+        m = h.m.on("head"); n = 9; ex = max(0, h.P["J2"][0] - 6.8); r = m.rng
+        T = [(8.2 + ex, -1.6, cheek + 1.6), (7.7 + ex, -4.6, cheek - 2.2), (5.6, -7.9, cheek - 3.3), (3.1, -9.9, 5.4), (0, -10.6, 4.5)]
+        U = [(6.4, .8, 4.2), (5.0, -2.6, 1.6), (3.6, -4.4, .6), (2.0, -5.6, 0), (0, -6.0, -.2)]
+        half = lambda L: [V(p) for p in L] + [V((-p[0], p[1], p[2])) for p in reversed(L[:-1])]
+        T, U = half(T), half(U)
+        def S(u, s, out=0.0):
+            """the front of the mass: u -1..1 across, s 0 (at the jaw) to 1 (the tip)"""
+            a = abs(u); w = (8.5 + ex) * (1 - s) ** 1.4 + width * full * lerp(1.12, tip, s ** 1.35) * (1 - (1 - s) ** 1.4)
+            z0 = lerp(2.2, 5.2, a ** 1.5); z1 = -length + (a ** 1.3 * length * .40 if not flat else a * 1.4)
+            y = lerp(-11.6, -11.2 - fwd - max(0, length - 8) * .16, s ** .8) - 1.1 * math.sin(math.pi * min(1, s * 1.1)) + a ** 1.7 * lerp(10.0, 4.4, s ** .5)
+            return V((u * (w + out), y - out * (1 - a * .6), lerp(z0, z1, s)))
+        us = [math.sin(math.pi / 2 * (2 * j / (n - 1) - 1)) * -1 for j in range(n)]
+        F0 = [T] + [[S(u, i / rows, (.45 if (i + j) % 2 else -.15)) for j, u in enumerate(us)] for i in range(rows + 1)]
+        B0 = [U] + [[V((p.x * .72, p.y + lerp(4.2, 2.0, i / rows), p.z + .5)) for p in F0[i + 1]] for i in range(1, rows + 1)]
+        F = []; G = h.g
+        for i in range(len(F0) - 1):
             for j in range(n - 1):
-                a, b, cc, d = front[i][j], front[i][j + 1], front[i + 1][j + 1], front[i + 1][j]
-                q = cols(i, j)
-                F += [([G(a), G(b), G(d)], q), ([G(b), G(cc), G(d)], light(q, .04))] if (i + j) % 2 else [([G(a), G(b), G(cc)], q), ([G(a), G(cc), G(d)], light(q, .04))]
-        B = [U] + back; un = dark(c, .58)
-        for i in range(len(B) - 1):
-            for j in range(n - 1): F.append(([G(B[i][j]), G(B[i][j + 1]), G(B[i + 1][j + 1]), G(B[i + 1][j])], un))
-        for j in range(n - 1):
-            F.append(([G(T[j]), G(T[j + 1]), G(U[j + 1]), G(U[j])], un)); F.append(([G(front[-1][j]), G(front[-1][j + 1]), G(back[-1][j + 1]), G(back[-1][j])], un))
+                a, b, d, e = F0[i][j], F0[i][j + 1], F0[i + 1][j + 1], F0[i + 1][j]; mid = abs(us[j] + us[j + 1]) / 2
+                q = m.tint(dark(c, 1.06 - .16 * mid - .16 * max(0, i / rows - .5)), k); q2 = m.shade(q, .12)
+                F += [([G(a), G(b), G(e)], q), ([G(b), G(d), G(e)], q2)] if (i + j) % 2 else [([G(a), G(b), G(d)], q), ([G(a), G(d), G(e)], q2)]
+        un = dark(c, .55)
+        for i in range(len(B0) - 1):
+            for j in range(n - 1): F.append(([G(B0[i][j]), G(B0[i][j + 1]), G(B0[i + 1][j + 1]), G(B0[i + 1][j])], un))
+        for j in range(n - 1): F.append(([G(T[j]), G(T[j + 1]), G(U[j + 1]), G(U[j])], un)); F.append(([G(F0[-1][j]), G(F0[-1][j + 1]), G(B0[-1][j + 1]), G(B0[-1][j])], un))
         m.solid(F, .0)
-        if locks and length > 5:  # wedges laid over it
-            for x, l, w in ((-3.6, .62, 3.0), (3.4, .66, 3.0), (-1.5, .9, 2.9), (1.8, .86, 2.8), (.1, 1.12, 2.6)):
-                f = width / 6.6
-                dp = max(0, length - 8) * .30; P3 = [h.g(q) for q in ((x * f, -11.4 + abs(x) * .22, 2.0), (x * 1.05 * f, -12.6 - fwd * .7 - dp * .5, -length * .36 * l), (x * .78 * f * (1 if not fork else 1.5), -12.0 - fwd - dp, -length * l * 1.06))]
-                m.lock(P3, V((x * .06, -1, 0)), [w * .9 * h.k, w * 1.15 * f * h.k, .3 * h.k], [.5 * h.k, 1.3 * h.k, .1 * h.k], m.tint(light(c, .04), k), k=.02)
-        if stache: h.stache(c, droop)
+        if style != "wedge":
+            R = {"tufts": ((.02, 7, 5.2), (.26, 6, 5.6), (.50, 5, 5.4), (.74, 3, 5.0)), "tiers": ((.02, 5, 7.0), (.36, 4, 7.4), (.70, 3, 5.6))}[style]
+            for q, (s0, N, ln) in enumerate(reversed(R)):
+                for j in range(N):
+                    u = lerp(-.92, .92, (j + (.5 if False else 0)) / (N - 1)) + r.uniform(-.08, .08) * (style == 'tufts'); s1 = min(1.04, s0 + ln / (length + 4)); w = (2.1 if style == "tufts" else 2.3) * width * full / N * (1.15 if N > 3 else .8)
+                    bend = r.uniform(-1.6, 1.6) if style == "tufts" else 0; o = 1.0 if style == "tufts" else .7
+                    P3 = [S(u, max(0, s0 - .04), -.2), S(u, lerp(s0, s1, .5), o) + V((bend * .5, 0, 0)), S(u * .95, s1, o * (1.3 if style == "tufts" else .4)) + V((bend, -.6 if style == "tufts" else 0, 0))]
+                    m.lock([G(p) for p in P3], V((u * .7, -1, .1)), [w * .8 * h.k, w * 1.1 * h.k, w * (.16 if style == "tufts" else .52) * h.k], [.7 * h.k, 1.9 * h.k, .25 * h.k], m.tint(dark(c, 1.08 - .06 * abs(u)), .10), k=.03)
+        if stache: h.stache(c, droop, 2.9 if style != "tiers" else 3.6)
 
-    def stache(h, c, droop=3.2, w=2.0, reach=5.4):
+    def stache(h, c, droop=3.2, w=2.9, reach=6.2):
+        """two broad wedges from under the nose, over the mouth and down"""
         m = h.m.on("head")
         for sx in (1, -1):
-            P3 = [h.g(q, sx) for q in ((.0, -10.9, 6.9), (2.4, -10.6, 6.3), (4.4, -9.0, 6.0 - droop * .5), (reach, -8.2, 5.8 - droop))]
-            m.lock(P3, V((sx * .3, -1, .2)), [w * .7 * h.k, w * h.k, w * .8 * h.k, .2 * h.k], [.9 * h.k, 1.2 * h.k, .8 * h.k, .1 * h.k], m.tint(light(c, .07), .04), k=.02)
-
+            P3 = [h.g(q, sx) for q in ((-.1, -11.3, 6.7), (2.6, -11.2, 6.0), (4.8, -9.8, 5.4 - droop * .5), (reach, -8.8, 5.0 - droop))]
+            m.lock(P3, V((sx * .3, -1, .25)), [w * .75 * h.k, w * h.k, w * .85 * h.k, .25 * h.k], [1.0 * h.k, 1.5 * h.k, 1.1 * h.k, .1 * h.k], m.tint(light(c, .06), .05), k=.03)
 
 def hairline(t):
     a = abs(t)

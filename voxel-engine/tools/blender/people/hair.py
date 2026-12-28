@@ -18,14 +18,67 @@ def put(h, PN, w, t, c, k=.06, tip=.12, skew=0.0):
     h.m.on("head").lock(P, N, [x * h.k for x in W], [x * h.k for x in T], h.m.tint(c, k), skew=skew, k=.025)
 
 
-def swept(h, c, tail=None, vol=1.3, back=170, n=7, wide=78, front=34, knot=None):
-    """swept straight back off the brow: each lock runs over the skull to the nape"""
-    h.cap(c); 
-    for i in range(n):
-        q = lerp(-wide, wide, i / (n - 1)); a = abs(q) / 90; t0 = front + 34 * a ** 2 + (6 if i % 2 else 0)
-        put(h, ov(h, q, [t0, t0 + 18, 95, 130, back], [.5, vol + .5, vol, vol * .9, .6]), 7.0 - 1.6 * a, 1.5, c, tip=.5)
-    if knot: tie(h, c, *knot)
+def shell(h, c, qs, ts, off, t=1.3, wob=.45, part="head"):
+    """hair as one slab lying over the skull: columns `qs` degrees aside, rows `ts` from the brow over to the nape, `off` how thick by row"""
+    G = []
+    for i, q in enumerate(qs):
+        P, _ = ov(h, q, [tt + (3 if i % 2 else 0) for tt in ts], [o + (wob if i % 2 else -wob * .3) * (0 < k < len(ts) - 1) for k, o in enumerate(off)]); G.append(P)
+    h.m.on("head").sheet(G, t * h.k, lambda i, j: h.m.tint(dark(c, 1.05 if i % 2 else .92), .05), away=lambda p: p - h.g((0, .5, 11)), k=.04)
 
+
+def mane(h, c, length=-12, spread=220, n=11, vol=1.8, w=10.6, back=9.6, flare=.6, jag=6.0, start=62, wave=0.0, over=0.0, rows=4, t=1.6, point=0.0):
+    """long hair as one mass: from the crown over the back of the head, falling to `length` and ending in points"""
+    G = []; r = h.m.rng; ths = [180 + lerp(-spread / 2, spread / 2, j / (n - 1)) for j in range(n)]
+    for ph, o in ((start, .5), (36, vol), (10, vol + .3)): G.append([h.hit(th, ph, o + (.5 if j % 2 else -.1))[0] for j, th in enumerate(ths)])
+    for i in range(1, rows + 1):
+        u = i / rows; row = []
+        for j, th in enumerate(ths):
+            a = math.radians(th); x, y = math.sin(a), -math.cos(a); z = lerp(4.5, length, u); ot = over * max(0, min(1, (2 - z) / 6)); ft = .7 if j % 2 else -.3
+            z += (jag * ((1 if j % 2 else 0) * r.uniform(.5, 1.3) + .5 * math.sin(j * 1.7)) - point * max(0, y)) * (1 if i == rows else 0); k = 1 + (flare * math.sin(u * 2.4) - (1.6 * u if i == rows else 0)) / 10
+            row.append(h.g((x * (w * k + ot + ft) + wave * math.sin(i * 1.9 + j), max(y * back, -3.0) * k + 2.0 + ot * max(0, y) + ft * max(0, y), z)))
+        G.append(row)
+    h.m.on("head").sheet(G, t * h.k, lambda i, j: h.m.tint(dark(c, 1.06 if j % 2 else .9), .06), away=lambda p: V((p.x, p.y - h.o.y - .02, 0)), k=.04)
+
+
+def curtain(h, c, length=-10, sides=(1, -1), a0=34, a1=104, vol=1.7, x=9.6, wave=0.0, t=1.4, n=4, jag=3.0, fwd=0.0, part=0, over=0.0):
+    """the hair at the front: from the parting, over the temple and down beside the face as one slab"""
+    r = h.m.rng
+    for sx in sides:
+        G = []; ths = [lerp(a0, a1, j / (n - 1)) for j in range(n)]
+        G.append(ov(h, part - sx * 1.0, [lerp(40, 112, j / (n - 1)) for j in range(n)], vol + .7)[0]); G.append(ov(h, sx * 24 + part, [lerp(44, 112, j / (n - 1)) for j in range(n)], vol + 1.1)[0])
+        for ph, o in ((44, vol + .7), (22, vol + .5), (4, vol)): G.append([h.hit(sx * th, ph + (6 if j == 0 else 0), o + (.45 if j % 2 else 0))[0] for j, th in enumerate(ths)])
+        for i in range(1, 4):
+            u = i / 3; row = []
+            for j, th in enumerate(ths):
+                v = j / (n - 1); z = lerp(5.5, length - 1.5 * v, u) + (jag * (1 if j % 2 else 0) if i == 3 else 0); ot = over * max(0, min(1, (2 - z) / 6))
+                row.append(h.g((sx * (lerp(x - 1.6, x + .8, v) + ot * .4 - (1.4 * u * (1 - v))) + wave * math.sin(i * 2.1 + j * .8), lerp(-7.6 - fwd * u, 1.8, v) - ot, z)))
+            G.append(row)
+        h.m.on("head").sheet(G, t * h.k, lambda i, j: h.m.tint(dark(c, 1.06 if j % 2 else .94), .06), away=lambda p: V((p.x, p.y * .4, 0)), k=.04)
+
+
+def curly(h, c, length=-13, vol=3.0, n=70, size=5.2):
+    """a great head of loose curls: a dark mass with fat hooked locks standing off it"""
+    r = h.m.rng; h.cap(dark(c, .8), off=1.8, crown=1.0); mane(h, dark(c, .82), length=length + 3, spread=190, vol=2.0, w=11, back=10, over=3, jag=2); m = h.m.on("head")
+    for sx in (1, -1):
+        for q, th in enumerate((54, 74, 94)): put(h, h.path(sx * th, [70, 44, 20, 0], [1.6, vol + .4, vol, vol], [(sx * (9.6 + q * .4), -6 + q * 2.6, -1), (sx * (11 + q * .3), -7.5 + q * 2.6, length * .35), (sx * 9.6, -9 + q * 3, length * .62 - q)]), [3, 4.4, 4.4, 4.2, 4.4, 3.8, .6], [1, 2, 2, 2, 2, 1.6, .3], c, k=.12)
+    for i in range(n):
+        th = r.uniform(62, 298); z = r.uniform(length + 4, 21); a = math.radians(th); x, y = math.sin(a), -math.cos(a)
+        if z > 11: p, d = h.hit(th, lerp(0, 64, (z - 11) / 10), 2.2)
+        else: k = 1 + .025 * (11 - z); p = h.g((x * 11.0 * k, max(-3, y * 10.4) * k + 2, z)); d = V((x, y, .1)).normalized()
+        L = size * h.k * r.uniform(.75, 1.2); sd = V((-d.y, d.x, 0)).normalized() * r.choice((-1, 1)); dn = V((0, 0, -1)); dn = (dn - d * dn.dot(d)).normalized()
+        P = [p - dn * L * .5, p + d * 1.5 * h.k + sd * L * .22, p + dn * L * .55 + d * 1.9 * h.k - sd * L * .10, p + dn * L * .80 + d * 2.7 * h.k + sd * L * .30]
+        m.lock(P, d, [2.2 * h.k, 3.9 * h.k, 3.2 * h.k, .4 * h.k], [.8 * h.k, 1.9 * h.k, 1.5 * h.k, .2 * h.k], m.tint(c, .16), k=.04)
+
+
+def swept(h, c, vol=1.5, back=156, wide=76, front=30, knot=None, n=9, quiff=.8):
+    """swept straight back off the brow in broad planes"""
+    h.cap(c, off=.9, k=.04); qs = [lerp(-wide, wide, i / (n - 1)) for i in range(n)]
+    G = []
+    for i, q in enumerate(qs):
+        a = abs(q) / 90; t0 = front + 40 * a ** 2 + (5 if i % 2 else 0); w = .55 if i % 2 else -.2
+        P, _ = ov(h, q, [t0, t0 + 9, t0 + 32, 104, 136, back], [.3, vol * quiff + w, vol + .3 + w, vol + .4 + w, vol + 1.1 + w, vol + 1.0]); G.append(P)
+    h.m.on("head").sheet(G, 1.2 * h.k, lambda i, j: h.m.tint(dark(c, 1.06 if i % 2 else .9), .05), away=lambda p: p - h.g((0, .5, 11)), k=.04)
+    if knot: tie(h, c, *knot)
 
 def tie(h, c, at=(0, 11.5, 14), r=2.6, tail=None, w=5.0, band="#4a2e1e", up=0.0):
     m = h.m.on("head"); p = h.g(at); ax = V((0, 1, up)).normalized()
@@ -37,30 +90,33 @@ def tie(h, c, at=(0, 11.5, 14), r=2.6, tail=None, w=5.0, band="#4a2e1e", up=0.0)
             m.lock(P, V((dx * .3, 1, .2)), [w * .5 * h.k] + [w * h.k * .8] * (len(P) - 2) + [w * .1 * h.k], [.8 * h.k] + [1.4 * h.k] * (len(P) - 2) + [.2 * h.k], m.tint(c, .07), k=.02)
 
 
-def falls(h, c, length=-10, front=True, wave=0.0, part=0, vol=1.2, back_y=8.5, w=6.2, lift=36, backn=7, frontlen=None, fringe=None, over=0):
-    """parted on top and falling: slabs down the sides and the back to `length` (cm below the chin: negative)"""
-    h.cap(c); fl = length if frontlen is None else frontlen; r = h.m.rng
-    ths = [180 + (i - (backn - 1) / 2) * (196 / (backn - 1)) for i in range(backn)]
-    for i, th in enumerate(ths):
-        a = math.radians(th); L = length + r.uniform(-1.5, 2.0); x, y = math.sin(a), -math.cos(a); tail = []
-        side = abs(x); Y = max(back_y * .75, y * back_y + 2.2) if y > -.1 else 3.5
-        for j in range(4):
-            u = (j + 1) / 4; z = lerp(5, L, u); ot = over * max(0, min(1, (3 - z) / 5)); tail.append((x * (9.8 + 1.4 * u + ot) + wave * (1 if (i + j) % 2 else -1), Y + ot * max(0, y) + 1.6 * math.sin(u * 3) + (wave * .7 if (i + j) % 2 else 0), z))
-        put(h, h.path(th, [84, 50, 18, -8], [.8, vol + .6, vol + .4, vol], tail), [w * .55, w * 1.05, w * 1.1, w, w * 1.05, w, w * .8, w * .12], [.6, 1.4, 1.5, 1.4, 1.5, 1.4, 1.0, .2], c)
-    if front:
-        for sx in (1, -1):
-            for q, (th, x, y, ln, ww) in enumerate(((66, 8.6, -5.6, fl, 4.6), (88, 9.8, -2.2, fl - 1.5, 5.2))):
-                z0 = 6; tail = [(sx * (x + .4 * j + (over * .5 if j else 0) * (q == 1)) + wave * (1 if (j + q) % 2 else -1) * .8, y - (.5 * j if q == 0 else 0) - (over * (.5 * j) if j else 0), lerp(z0, ln, (j + 1) / 3)) for j in range(3)]
-                put(h, h.path(sx * th, [82, 52, 22, 2], [.9, vol + 1.0, vol + .9, vol + .6], tail), [ww * .6, ww * 1.15, ww, ww * .92, ww, ww * .9, ww * .12], [.6, 1.4, 1.3, 1.2, 1.2, 1.0, .2], c)
-            P = h.path([sx * 4 + part, sx * 22 + part, sx * 44, sx * 60], [66, 52, 34, 14], [1.4, 2.0, 1.7, 1.2]); put(h, P, 5.4, 1.4, light(c, .05), tip=.3)
-    if fringe: tufts(h, c, fringe, n=4)
-
+def falls(h, c, length=-10, wave=0.0, part=0, vol=1.7, w=10.6, back=9.6, frontlen=None, over=0.0, spread=190, jag=6.0, a0=30, x=9.6, fwd=0.0, flare=.6, point=0.0, short=None):
+    """parted on top and falling: one mass behind, a slab down each side of the face. `short`: the left slab's own length"""
+    h.cap(c, off=1.2, crown=.8); fl = length if frontlen is None else frontlen
+    mane(h, c, length, spread=spread, start=80, vol=vol, w=w, back=back, over=over, wave=wave, jag=jag, flare=flare, point=point)
+    curtain(h, c, fl, sides=(-1,), a0=a0, vol=vol, wave=wave, part=part, x=x, fwd=fwd, over=over); curtain(h, c, fl if short is None else short, sides=(1,), a0=a0, vol=vol, wave=wave, part=part, x=x, fwd=fwd, over=over)
 
 def tufts(h, c, spec, n=5):
     """a fringe thrown to one side: spec (from angle, to angle, how far down)"""
     a, b, low = spec
     for i in range(n):
         u = i / max(1, n - 1); th = lerp(a, b, u); put(h, h.path([a * .3, lerp(a, b, u * .8), th], [62, 46, low + 6 * (i % 2)], [1.6, 2.4, 1.6]), 4.6, 1.5, c, tip=.12)
+
+
+def crown(h, c, sweep=0, up=0.0, side=0.0, top=True):
+    """short hair, thick on top: a dark close back and sides, then rows of fat wedges combed over the top and off the brow.
+    `sweep`: thrown to one side in front, `up`: standing in spikes, `side`: tufts at the temples"""
+    r = h.m.rng; m = h.m.on("head"); h.cap(dark(c, .84), off=1.9, crown=.8, th=16)
+    if side:
+        for sx in (1, -1):
+            for i in range(6): p, d = h.hit(sx * (58 + 17 * i), 10 - 3 * i, .6); m.lock([p - V((0, -.01, .0)), p + d * 1.8 * h.k + V((0, 1.6, .6)) * h.k, p + d * (2.2 + 1.2 * side) * h.k + V((0, 4.2, .8 + 1.5 * (i % 2))) * h.k], d, [2.6 * h.k, 4.0 * h.k, .4 * h.k], [.8 * h.k, 1.6 * h.k, .2 * h.k], m.tint(c, .10), k=.04)
+    for q, (t, n, L) in enumerate(() if not top else ((128, 6, 6.5), (100, 7, 7.0), (72, 7, 7.0), (46, 6, 5.8))):
+        for i in range(n):
+            a = lerp(-62, 62, (i + .5 * 0) / (n - 1)) + r.uniform(-4, 4); P, N = ov(h, a, [t], 1.2); p, d = P[0], N[0]
+            f = V((sweep * .55 + r.uniform(-.25, .25) + a / 260, (-.75 if q > 1 else -.35) + (.0 if not up else .30), .10 + up * .55)); f = (f - d * f.dot(d)).normalized(); l = L * h.k * r.uniform(.85, 1.2)
+            m.lock([p - f * l * .5, p + d * 1.7 * h.k, p + f * l * .6 + d * (1.3 + 2.4 * up) * h.k], d, [4.0 * h.k, 5.0 * h.k, .5 * h.k], [.8 * h.k, 1.9 * h.k, .2 * h.k], m.tint(c, .12), k=.04)
+    if sweep:
+        for i, (a, b, lo) in enumerate(((30, -26, 30), (12, -44, 22), (-10, -60, 12))): put(h, h.path([a, lerp(a, b, .6), b], [60, 46, lo], [2.0, 3.4, 2.4]), 6.4, 2.0, light(c, .05), tip=.10)
 
 
 def spiky(h, c, ln=4.2, rows=((-6, 9), (18, 10), (42, 8), (64, 6), (84, 2)), fwd=.5, line=None, up=.5, w=6.4):
