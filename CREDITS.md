@@ -17,5 +17,5 @@
 - **The Realm's fighting** (`voxel-engine/game/fight.ts`, `farm/slung.ts`): original code. The ideas of weapons that hang on the body when not held, a guard with a short moment for a parry, and a roll follow "Cat's Godot4 Modular Souls-like Template" by Cat Prisbrey (github.com/catprisbrey, public domain); nothing is copied from it.
 - **The Realm's terrain** (`voxel-engine/medieval/realm.bin`): heights made offline with Terrain Diffusion (github.com/xandergos/terrain-diffusion, MIT), from an original design map.
 
-- **The Realm's icons (`voxel-engine/game/icons.woff2`):** about two thirds are from [Phosphor Icons](https://phosphoricons.com) (MIT, Copyright (c) Phosphor Icons); the rest were drawn for the game (`voxel-engine/tools/icons/own.txt`).
+- **The Realm's icons (`voxel-engine/game/icons.woff2`):** about two thirds are from [Phosphor Icons](https://phosphoricons.com) (MIT, Copyright (c) Phosphor Icons), coloured for the game; the rest were drawn for the game (`voxel-engine/tools/icons/own.txt`).
 - **The Realm's trees and undergrowth** (`voxel-engine/medieval/plant-shapes.ts`): shapes taken from plants grown with ProcThreeTree (TreeGen Studio) by SamG-Coder and contributors (github.com/SamG-Coder/ProcThreeTree, MIT; licence in `voxel-engine/tools/plants/LICENSE-ProcThreeTree`), rebuilt as light models by `voxel-engine/tools/plants/bake.mjs`.

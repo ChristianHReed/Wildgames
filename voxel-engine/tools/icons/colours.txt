@@ -1,0 +1,270 @@
+# The icons' colours. Each line: an icon's name (as in map.txt), or one emoji of it that differs from the rest, then
+#   #rrggbb                the drawing
+#   ~rrggbb                what shows through its holes (else a dark shade of the drawing)
+#   #rrggbb@x,y,x,y,...    a part of the drawing: what lies in this shape, on the 24 by 24 grid (two points: a box)
+# Every coloured icon gets a dark edge, so it reads on light and dark panels. An icon that isn't here takes the colour of the words round it:
+# ticks, crosses and arrows, which belong to a button.
+coin #f0b83a ~a8701c
+ph:fish #6fb0d8 ~24445c
+🐡 #e0b04a ~5a4016
+🐬 #7f9fc0 ~26384c
+ph:fish-simple #e8935a ~5a2c14
+🍣 #e88a70 ~5a2418
+ph:backpack #a9683a ~e8c98a
+wheat #e6b93f #a88a34@0,20,24,24
+ph:sailboat #f4ead2 ~7a5230 #a2643a@0,16.7,24,24
+ph:anchor #8fa3b3
+ph:package #c99557 ~70451f
+ph:scroll #ecd9a8 ~8a6236
+ph:basket #c98f4a ~6b4420
+ph:hammer #a56a3c #aab4bc@8,0,24,0,24,11,15,11,12.5,8.5,8,9
+ph:hand-waving #eab98c ~8a5a38
+ph:drop #57aee6 ~d4eefb
+ph:fire #f0702a ~ffd45c
+rod #a9703e #dfe6ea@16.8,0,24,24 #d0493a@0,13.6,11.8,18.8
+ph:chat-circle-dots #7fb6d9 ~1f3c50
+jug #c4693c #dd8f5c@8,9.5,16,12.5
+ph:toolbox #b8513a ~f0c878
+ph:handshake #e0ab7c ~6e4326
+ph:shield #4a7fb0 #e2bd55@11,0,13,24 #e2bd55@0,9.2,24,11.2
+ph:warehouse #a87547 ~4f3018
+ph:axe #a56a3c #b9c4cc@11,1,24,1,24,16,17,16,8,8
+ph:horse #9a6238 ~2e1a0c
+bow #b0713a #ece2c8@7.5,4,19.8,16.2,18.6,17.4,6.4,5.4
+ph:plant #6db24a ~2e5a22
+ph:log #a06a3c ~5a3518 #dcb47c@15.6,5.5,21.5,18
+barrel #a86e3c ~3e3a38
+ph:hand #eab98c ~8a5a38
+ph:tree #5c9e46 ~5a3a1e #8a5a32@11.2,16.5,13,24
+net #a9703e #e6dcc2@4.4,3.9,15.4,14.9
+ph:cooking-pot #7d8891 #dfeaf0@5,0,19,6.2
+ph:trophy #f0b83a
+ph:lock-key #e0a93c ~5a3c10 #a9b4bb@0,0,24,7.4
+ph:ladder #b57a42
+ph:beer-stein #e8a83a ~8a5a1c #fbf2dc@0,0,24,7.6
+candle #f3e6c4 #f59a2c@0,0,24,10 #c08a3e@0,19.6,24,24
+ph:fork-knife #c3ccd2
+ph-b:waves #4fa6dc
+ph:jar-label #e0a448 ~f6ead0 #8a5a32@0,0,24,5.4
+🧂 #dfe6ea ~7d8b95 #8b98a2@0,0,24,5.4
+🥫 #a9b4bb ~d0493a
+ph:compass #d8a445 ~7a2f22
+ph:book-open #f1e6c8 ~8a4a2a
+ph:person-simple #d9a06c #4a7fb0@0,7.6,24,14.4 #6b4a32@0,14.4,24,24
+shell #f0b8a4 ~a85c4c
+grapes #8a54a8 #5c8a3a@0,0,24,6
+ph:sparkle #f5cf4e
+ph:heart #e2574c
+ph:moon #b9a5ee
+swords #c2ccd4 #b0713a@0,16.6,24,24
+sheep #f3ecdc #5a4a40@14.6,5,24,24 #5a4a40@0,17.6,24,24
+ph-b:trend-up #63ad4c
+lantern #7a6248 ~ffd45c
+spear #a56a3c #c2ccd4@11,0,24,0,24,13.5,16.8,13,11,7.2
+ph:sun #f7c13a
+ph:bread #d99a50 ~f4dcaa
+ph:leaf #6db24a ~2e5a22
+🍂 #d2803a ~6e3614
+ph:recycle #7a9a4c
+hide #b98250
+ore #8d8a88 ~e2803a
+ph-b:lasso #c9a266
+ph:map-pin #dd4f40 ~fbf2dc
+ph:map-trifold #e6d29a ~8a6236 #9cc07a@0,0,8.6,24 #7fb6d9@15.4,0,24,24
+ph:user #dba877 #4a7fb0@0,15.2,24,24
+ph:image #8fc3e0 ~4f7a3c
+ph:bed #b8513a ~f1e6d0 #8a5a32@0,0,3.4,24 #8a5a32@0,17.2,24,24
+meat #b5603a ~f0b090 #f1e6d0@0,16.1,7.6,24
+crab #dd5a3a ~2a1410
+crayfish #c8472e ~2a1410
+ph:flag-pennant #d0493a #8a5a32@0,0,5.6,24
+goat #e9e0d0 ~3a2c22 #a48a68@0,0,24,6.8
+ferryboat #f4ead2 #a2643a@0,14,24,24
+spool #d0493a ~7a231a #c9975a@0,0,24,6 #c9975a@0,18,24,24
+ph:paw-print #a8764c
+cabbage #86bd58 ~dcefb4
+ph:yarn #d2688a ~6e2840
+ph:door #a56a3c ~f0c04a
+cart #a9703e ~3a2412
+rowboat #a2643a #d9a562@4,0,13.5,12
+deer #b57a48 ~2a1a0e #ead6b0@0,0,24,9.4
+ph:castle-turret #aeb0ac ~4a4440
+pick #a56a3c #b9c4cc@6,0,24,0,24,18,17,18,17,11,13,7.5,6,7
+ph:game-controller #7d73b8 ~f1ecf8
+ph:wall #bf6a48 ~e6cdb4
+rock #9ba0a2 ~585d60
+ph:wine #e6eef0 ~a2304a
+ph:warning #f3b32f ~3a2408
+ph:chair #b0713a
+ph:paint-brush #a56a3c ~f0d8a8 #e0644a@0,12.6,11.6,24
+ph:bell #eeb33a
+ph:knife #c2ccd4 ~6d7a84 #8a5a32@0,15.5,9.5,24
+bang #f7bd2c
+ph:flower #ef7fa0 ~f7d14e
+🌼 #f7f0de ~f0b32e
+🌻 #f4bd2e ~6b3f1c
+🌹 #d23c48 ~7a1a26
+🌺 #e8506a ~f7d14e
+💮 #f4ecf2 ~e07a9a
+💠 #6fb4e0 ~e8f4fb
+🪻 #9270cc ~f0dc7a
+ph:flower-tulip #e8688c ~8a2c4c #5f9a4a@0,13.6,24,24
+🌸 #f39ab8 ~a84870 #5f9a4a@0,13.6,24,24
+olive #8a9a3c ~d2dc8c #5c8a3a@12.2,0,24,9.6
+ph:cheese #f0bf48 ~b27c1c
+pie #d99a50 ~8a3a2a #b8bfc4@0,13.4,24,24
+ph:tent #cf6a3e ~4a2210
+ph:calendar-dots #f3ead4 ~5a3a24 #d0493a@0,0,24,8
+ph:mountains #8f9aa2 #f7c13a@11.8,0,18.5,7.4
+ph:suitcase-simple #a9683a ~5a3216
+ph:house #dcb888 ~6b3f1c #b8513a@0,0,24,11
+ph:crane #e0a93c ~5a3c10
+ph:wind #a8d0e4
+helmet #aab6be
+anvil #7f8a93
+ph:floppy-disk #5a8cc0 ~e8eef4
+ph:broom #dcb050 ~7a5420 #a56a3c@13,0,24,8
+ph:crown #f3bd38
+ph:checkerboard #f1e6c8 ~5a3a24
+bear #8a5a36 ~e6c8a0
+ph:snowflake #8fd0f0 ~2c5a7a
+ph:confetti #ee6a8c ~f7d14e #f7c13a@12.6,0,24,14
+ph:t-shirt #c05a4a
+👘 #7a5aa8
+ph:music-notes #a884dc
+ph:hand-tap #eab98c ~8a5a38
+ph:globe #5fae6c ~2f6fa4
+ph:sword #c2ccd4 ~7c8a94 #b0713a@0,11.6,12.4,24
+ph:egg #f6e6cc
+apple #d8443a #6b4a2a@11,0,24,5.6
+🍏 #8fc04a #6b4a2a@11,0,24,5.6
+🍑 #f2a26a #6b4a2a@11,0,24,5.6
+ph:bowl-steam #c4693c #dfeaf0@0,0,24,10.2
+ph:cat #d9a04c ~4a2c10
+ph:star #f7c13a
+ph:hourglass #dcb060 ~7a5420
+ph:medal #f0b83a ~fbe9b0 #c0453a@0,15.6,24,24
+🥈 #c3ccd2 ~f1f5f7 #3a69a8@0,15.6,24,24
+🥉 #c98548 ~f0cfa8 #5f9a4a@0,15.6,24,24
+ph:storefront #ecd9b0 ~7a4a28 #d0493a@0,0,24,10.2
+ph:lightbulb #f9d24c ~b88a18 #9aa5ad@0,19.6,24,24
+ph:question #6fa3cc ~fbf6e8
+ph:megaphone #e0644a ~f3e2c8
+ph:smiley-x-eyes #a8c05a ~34401a
+sausage #b8583a
+ph:scales #dcb050
+boar #6e5644 ~d8b8a0
+wolf #8e979e ~f3c23a
+can #8cc3cc
+ph:shovel #a56a3c #b0bbc3@0,8.6,15.6,24
+ph:pants #5a74a4 ~2c3a58
+ph:thumbs-up #eab98c #4a7fb0@0,0,7.3,24
+ph:thumbs-down #eab98c #4a7fb0@0,0,7.3,24
+ph:smiley #f7c944 ~4a300c
+ph:smiley-sad #f0bb44 ~3e4a78
+ph:eye #f3ecdc ~3f6f98
+lemon #f4d23a ~fdf4b8
+🍊 #f08a2c ~fbd29a
+ph:hand-arrow-up #eab98c #63ad4c@12.5,0,24,9.8
+ph:hands-praying #eab98c ~8a5a38
+ph:hands-clapping #eab98c ~8a5a38
+ph:hand-pointing #eab98c ~8a5a38
+ph:hand-fist #eab98c ~8a5a38
+ph:diamond #6fd0dc
+ph:user-focus #a56a3c
+ph:clipboard-text #b07a48 ~f6ecd2
+ph:boot #8a5a36 ~d9b080
+ph:tray-arrow-down #7fa8c4 ~23394a
+ph:feather #dfe4e6 ~7d8b95
+ph:pepper #d8402f #5f9a4a@12.6,0,24,6.2
+ph:gift #d0493a ~f3c94a
+ph:bowl-food #c4693c ~5a2a14 #f0e2bc@0,0,24,10.8
+ph:ear #eab98c ~8a5a38
+tomato #dd4a38 #5c9440@0,0,24,8.6
+strawberry #dc3f48 ~f9e08a #5c9440@0,0,24,7
+melon #e2504c ~2c1a14
+pumpkin #ec8630 #5c8a3a@0,0,24,7
+hat #7a5a40 ~c9a266
+👒 #e8c872 ~c0453a
+🧢 #5a84a8 ~f1e6d0
+ph:skull #efe8d8 ~2c2622
+ph:bird #6f8fae ~1f2c3a
+🕊 #f1efe8 ~4a5560
+🦢 #f1efe8 ~e08a30
+🐧 #3f4c5a ~f1efe8
+ph:dice-five #f3ead4 ~4a2e1c
+ph:gear #9aa8b2 ~3c4850
+ingot #a3aeb6 ~e6edf1
+octopus #c06a94 ~2e1424
+eel #6f8a5a ~1c2614
+sack #d8bd8a ~8a4a2a
+ph:drop-half #f3f3ee ~c9dbe6
+cherry #cf2f3c #5c8a3a@8.2,0,24,11
+🫐 #4f62b0 #5c8a3a@8.2,0,24,11
+ph:tree-evergreen #3f8a52 #8a5a32@10.8,18.8,13.2,24
+hive #e6ac3e ~6a3f14
+ph:envelope-simple #f1e6cc ~a5543a
+prow #a56a3c ~f3c23a
+ph:cloud-lightning #97a6b4 #f7c13a@8,14.6,24,24
+ph:person-simple-swim #4fa6dc #dba877@13.8,2,24,10
+ph:lighthouse #ece4d4 ~c0453a
+mail #9fadb8 ~4c5a66
+hen #f3ecdc ~2a1a10 #d8402f@12.6,0,20,4.6 #e8a030@19.6,7,24,11.6 #e8a030@8,18.9,17,24
+ph:bank #ddd2b8 ~5a4a38
+ph:folder-open #e6b44c ~9a6a1c
+ph:bandaids #eec49a ~a56a48
+wheel #a9703e ~ecd9b0
+flint #6d7a86 ~c2ccd4
+ph:wrench #a3b0ba
+ph:key #eeb33a ~5a3c10
+ph:cow #b07a50 ~f1e0c8
+ph:list-numbers #f1e6cc ~5a3a24
+ph:target #d8443a
+ph:pencil-line #e6b03a ~6a4312
+onion #d8a058 ~a86a2c
+ph:carrot #f0832c ~a84c10 #5fa044@15.2,0,24,8.8
+ph:person-simple-tai-chi #d9a06c #4a7fb0@0,7.4,24,14.8 #6b4a32@0,14.8,24,24
+crouch #7cc070 #eab98c@13.4,1.6,20,7.8
+ph:speaker-high #8fb0c8
+ph:anchor-simple #8fa3b3
+ph:pizza #ecb64a ~c8402f
+ph:cake #f3d9c0 ~b0506a #f59a2c@9.8,0,14.4,6.6
+ph:potted-plant #6db24a ~2e5a22 #c4693c@0,13.6,24,24
+ph:signpost #b07a44
+ph:cloud-sun #dfe8ee #f7c13a@0,0,12.8,9.6
+ph:cloud #d6e2ea
+ph:cloud-rain #a8b8c6 #4fa6dc@6,16.6,24,24
+ph:cloud-fog #b8c2c8
+ph:sun-horizon #f39a3a
+ph:person-simple-walk #4a7fb0 #dba877@9,0,18,7.2
+ph:bicycle #d0493a
+ship #f4ead2 #a2643a@0,14.6,24,24
+hut #b98a54 #8a5a32@0,13,24,24
+ph:eyeglasses #6b5038 ~a8cfe0
+ph:arrow-fat-up #63ad4c
+ph:arrow-fat-down #d8644a
+ph:ruler #e0b458 ~6a4312
+ph:drop-slash #e0644a ~57aee6
+ph:church #dccfb4 ~5a3c28 #b8513a@6,6,18,11
+ph:acorn #c98a4a ~7a4a22 #7a5230@0,0,24,11.2
+mushroom #cf4436 ~fbf2dc #efe2c6@0,13,24,24
+ph:magnet #d0493a ~e6edf1
+pear #b8c44a #6b4a2a@11,0,24,5
+ph:book #a2503a ~f1e6c8
+📗 #4f8a4c ~f1e6c8
+📘 #3f6fa8 ~f1e6c8
+ph:books #a2503a ~f1e6c8 #3f6fa8@11.6,0,24,24
+ph:crosshair-simple #dd4f40 ~fbf2dc
+ph:cross #e0b040
+planks #c08a4c ~5a3518
+ph:paint-bucket #8fa3b3 ~3c4850 #4fa6dc@18.6,13,24,24
+hoe #a56a3c #b0bbc3@12.6,0,24,15
+arrow #a9703e #c2ccd4@13.4,0,24,11 #d0493a@0,13,11.2,24
+scythe #a56a3c #c2ccd4@0,0,19,0,16.8,8.6,0,11.6
+sickle #c2ccd4 #a56a3c@0,14.8,9.4,14.6,12,18,6,24,0,24
+trowel #a56a3c #b0bbc3@9.6,0,24,14.4
+wagon #a9703e ~3a2412 #f1e6cc@0,0,24,12
+greaves #9fadb8 ~4c5a66
+bench #b07a44
+rune #9ba0a2 ~7fd0e8
+antler #ddc79a

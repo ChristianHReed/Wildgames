@@ -27,7 +27,7 @@ export type Setting = {
   map: boolean;
   /** a compass on foot, marks on the map that guide you there, the ☰ menu in tabs, and messages that wait for each other (game/wayfind.ts, game/hud.ts) */
   wayfind: boolean;
-  /** its icons are drawn in one colour (tools/icons), so lists of seasons, hours and weather are in words, without a row of icons before them */
+  /** its icons are small and drawn (tools/icons), so lists of seasons, hours and weather are in words, without a row of icons before them */
   plain: boolean;
   /** the bag is a backpack with slots (pack.ts), and there are things to make by hand and at benches (making.ts) */
   pack: boolean;

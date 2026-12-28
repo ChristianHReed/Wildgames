@@ -49,8 +49,7 @@ ph:person-simple 🧍
 shell 🐚
 grapes 🍇
 ph:sparkle ✨ ✦ 🔮
-ph:heart ♥ 💌
-ph:heart#e0665a ❤
+ph:heart ♥ 💌 ❤
 ph-r:heart ♡ 🖤
 ph:moon 🌙 💤 😴 😌 🥱
 swords ⚔
