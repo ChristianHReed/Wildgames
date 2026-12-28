@@ -40,7 +40,7 @@ const piece = (id: string, n = 2) => { const y = YARD.find((e) => e.id === id); 
 
 // ── the trades ──
 const brewer: Trade = {
-  id: "brewer", name: "Brewhouse", icon: "🍺", who: "Osbert", hours: [6, 20], buys: [{ item: "Wheat", n: 16, price: 1.6 }, { item: "Honey", n: 2, price: 17 }], sells: [{ item: "Ale", n: 6 }],
+  id: "brewer", name: "Brewhouse", icon: "🍺", who: "Osbert", hours: [6, 20], buys: [{ item: "Wheat", n: 16, price: 1.6 }, { item: "Honey", n: 2, price: 17 }, { item: "Heather", n: 16, price: 1.3 }], sells: [{ item: "Ale", n: 6 }],
   chore: { icon: "🥄", name: "Stir the mash", sub: "Round and round with the big paddle", pay: 8, hunger: 9, done: "🍺 It smells like bread and trouble. +8 🪙" },
 };
 const potter: Trade = {
@@ -65,7 +65,7 @@ const miller: Trade = {
 };
 /** the guild keeps the book of what each town pays: what to load a wagon with, today */
 const guild: Trade = {
-  id: "guild", name: "Guildhall", icon: "⚖️", who: "Master Lambert", hours: [8, 18], buys: [{ item: "Cloth", n: 4, price: 36 }],
+  id: "guild", name: "Guildhall", icon: "⚖️", who: "Master Lambert", hours: [8, 18], buys: [{ item: "Cloth", n: 4, price: 36 }, { item: "Dyed cloth", n: 4, price: 54 }],
   chore: { icon: "🧮", name: "Count the tally sticks", sub: "Somebody has to, and it won't be him", pay: 7, hunger: 4, done: "🧮 A hundred and twelve. Or eleven. +7 🪙" },
   more: (c) => {
     const { day, hour } = c.clock(), off = PERK.crateCost(c.rank?.("trader") ?? 0), rows: Row[] = [];

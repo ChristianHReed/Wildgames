@@ -5,7 +5,7 @@
  *
  * Their shapes are ProcThreeTree's (plant-shapes.ts, made by tools/plants/bake.mjs), built of single stalks like the wheat (farm/stalks.ts):
  * the sickle, the scythe and a low sword cut take each stalk off where they cross it, and the stubble grows back in a day. The
- * names start with "meadow" so that those tools know them; "meadow-green" ones hold no flowers for the bag.
+ * names start with "meadow" so that those tools know them; what each gives for the bag, season by season, is forage.ts.
  * A plant is 60 to 330 triangles close to, and one a stalk from some 27 m on.
  *
  * Every colour has its look through the year (looks.ts, farm/year.ts): shoots come up in spring, flowers open and go in their own

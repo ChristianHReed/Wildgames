@@ -269,3 +269,18 @@ greaves #9fadb8 ~4c5a66
 bench #b07a44
 rune #9ba0a2 ~7fd0e8
 antler #ddc79a
+garlic #f1ead6 ~a89878 #7fa84c@4,0,20,7
+nettle #5f9440 ~2e4a1e
+reeds #8a5a30 #7d9a46@0,12.5,24,24
+down #f4efe2 ~b8ad94 #7d9a56@0,14,24,24
+moss #7fa03c ~43581c
+heather #c069a0 #6f7440@0,14.500,24,24
+hay #dcbb5c ~8a6a26
+foxglove #d070b0 #6c944a@11.2,0,12.8,24
+lingonberry #d2352a #5b8a40@0,0,24,8.5
+crowberry #3b3a52 #5b8a40@0,0,24,8.5
+hedgeberry #e07a2c #5b8a40@0,0,24,8.5
+cloudberry #f2a43a ~a8601c #6b9545@0,0,24,6
+hazelnut #b9773c ~5a3518 #86a048@0,0,24,10.500
+bandage #efe4cc ~a08c68
+poison #7a5aa0 ~d6c4ee
