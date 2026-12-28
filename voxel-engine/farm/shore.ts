@@ -10,7 +10,7 @@
 import type { Scene } from "./scene";
 
 /** texels a side (a power of two), and the squares it is filled in by */
-const N = 256, SQ = 16, M = N / SQ;
+const N = 256, SQ = 8, M = N / SQ;
 /** how far off the shader draws the edge (m): inside this the map is always right */
 export const SHORE_FAR = 104;
 

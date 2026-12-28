@@ -190,7 +190,7 @@ function blockAt(x: number, z: number, size: number, of: (x: number, z: number, 
 const RISE = [0.3, 0.95] as const;
 /** how high the block of rock round (a, c) stands, where the ground is a rock face; `r`: 0 to 1, each block's own */
 function faceAt(a: number, c: number, r: number) {
-  const at = (x: number, z: number) => flowing(x, z, plainAt(x, z), 1 - calmAt(x, z)), d = 1.6;
+  const at = (x: number, z: number) => between(wilds, x, z), d = 1.6;
   const gx = (at(a + d, c) - at(a - d, c)) / (2 * d), gz = (at(a, c + d) - at(a, c - d)) / (2 * d), s = Math.hypot(gx, gz); if (s < 0.95) return NaN;
   const p = at(a, c), k = countryAt(a, c), t = k > 0.4 ? 1.9 : 1.2, dip = (a % 400) * 0.02;
   if (p < 0.5 || (p < 2.6 && offSea(a, c) > 200)) return NaN; // (a river's cut bank is earth, not rock)
@@ -225,11 +225,35 @@ function boggy(x: number, z: number, h: number, plain: number) {
   return h + (Math.min(h, 0.34 + 0.36 * noise(x * 0.4, z * 0.4, 345)) - h) * k - 0.95 * pool * ease(0.7, 1, k);
 }
 
+/** a value for every metre of the land, each worked out once and kept while you are near it (a table that wraps round) */
+function perMetre(of: (i: number, j: number) => number) {
+  const N = 512, val = new Float32Array(N * N), who = new Float64Array(N * N).fill(-1);
+  return (i: number, j: number) => { const o = (j & (N - 1)) * N + (i & (N - 1)), key = (j + 32768) * 65536 + i + 32768; if (who[o] !== key) { val[o] = of(i, j); who[o] = key; } return val[o]!; };
+}
+/** the same between the metres */
+const between = (t: (i: number, j: number) => number, x: number, z: number) => {
+  const i = Math.floor(x), j = Math.floor(z), a = x - i, b = z - j; if (!a && !b) return t(i, j);
+  return (t(i, j) * (1 - a) + t(i + 1, j) * a) * (1 - b) + (t(i, j + 1) * (1 - a) + t(i + 1, j + 1) * a) * b;
+};
 /** the ground's height without its small detail */
 export function broadAt(x: number, z: number) {
-  const wild = 1 - calmAt(x, z), s = flowing(x, z, plainAt(x, z), wild); if (wild < 0.5 || s < 0.4 || s > 200) return s;
-  const c = countryAt(x, z), b = blockAt(x, z, s > 60 ? 1.8 : c < -0.4 ? 1.5 : c > 0.4 ? 2.3 : 1.8, faceAt);
+  const wild = 1 - calmAt(x, z), s = wild < 1 ? flowing(x, z, plainAt(x, z), wild) : between(wilds, x, z); if (wild < 0.5 || s < 0.4 || s > 200 || gentle(x, z)) return s;
+  const c = lands(Math.round(x), Math.round(z)), b = blockAt(x, z, s > 60 ? 1.8 : c < -0.4 ? 1.5 : c > 0.4 ? 2.3 : 1.8, faceAt);
   return b === b ? b : s;
+}
+const lands = perMetre(countryAt);
+/** (out in the wild the shaped land is kept by the metre: it takes a good deal of noise to work out, and has nothing finer in it) */
+const wilds = perMetre((x, z) => flowing(x, z, plainAt(x, z), 1 - calmAt(x, z)));
+/** whether there can be no rock face near: remembered for every 4 m square, for most of the country has none */
+const slack = new Map<number, boolean>();
+function gentle(x: number, z: number) {
+  const i = Math.floor(x / 4), j = Math.floor(z / 4), key = (j + 4096) * 8192 + i + 4096; let g = slack.get(key);
+  if (g === undefined) {
+    let lo = 1e9, hi = -1e9;
+    for (let b = 0; b < 3; b++) for (let a = 0; a < 3; a++) { const h = wilds(i * 4 - 1 + a * 3, j * 4 - 1 + b * 3); if (h < lo) lo = h; if (h > hi) hi = h; }
+    if (slack.size > 60000) slack.clear(); slack.set(key, (g = hi - lo < 1.8));
+  }
+  return g;
 }
 /** the same before its rock faces are broken into blocks (`h`: the plain land's height) */
 function flowing(x: number, z: number, h: number, wild: number) { return carved(x, z, boggy(x, z, smooth(x, z, h, wild), h)); }
@@ -264,8 +288,14 @@ export function seaAt(x: number, z: number) {
   const i = Math.floor((x + HX) / SQ), j = Math.floor((z + HZ) / SQ);
   return i < 0 || j < 0 || i >= SW || j >= SH || !!(salt ??= findSea())[j * SW + i];
 }
-/** how steep the broad ground is (metres up a metre along) */
-export function slopeAt(x: number, z: number) { return Math.hypot(broadAt(x + 2, z) - broadAt(x - 2, z), broadAt(x, z + 2) - broadAt(x, z - 2)) / 4; }
+const metre = perMetre(broadAt), tilts = perMetre((i, j) => Math.hypot(metre(i + 2, j) - metre(i - 2, j), metre(i, j + 2) - metre(i, j - 2)) / 4);
+/** how steep the broad ground is (metres up a metre along): between the four whole metres round a place, as everything that grows and every colour asks for it */
+export function slopeAt(x: number, z: number) { return between(tilts, x, z); }
+/** how far the ground drops from a height within a metre or so (a block's side) */
+export function dropAt(x: number, z: number, h: number) { const i = Math.round(x), j = Math.round(z); return h - Math.min(metre(i + 1, j), metre(i - 1, j), metre(i, j + 1), metre(i, j - 1)); }
+/** the same two from far off, without the blocks of the rock faces: a good deal cheaper, for places looked at one by one */
+export const farAt = (x: number, z: number) => flowing(x, z, plainAt(x, z), 1 - calmAt(x, z));
+export function farSlope(x: number, z: number) { const i = Math.round(x), j = Math.round(z); return Math.hypot(wilds(i + 2, j) - wilds(i - 2, j), wilds(i, j + 2) - wilds(i, j - 2)) / 4; }
 /** the small detail: soft humps in the meadows; ledges and lumps where it is high and steep */
 export function detailAt(x: number, z: number, h: number) {
   const soft = (noise(x * 0.09, z * 0.09, 301) - 0.5) * 0.5;
