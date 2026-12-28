@@ -27,33 +27,49 @@ MORPH = {
                   NS=(-.2, .2, 0), BI=(0, .8, .7), BM=(0, .7, .8), BO=(-.1, .3, .8), gl=(0, .8, .4), na=(0, .2, .2), ET=(0, -.2, .7), EB=(0, 0, -.35), f1=(0, -.1, .2), T1=(-.4, 0, 0), B3=(-.6, 0, 0), b4=(0, -.8, 0), MC=(-.4, .1, 0)),
     "gaunt": dict(CL=(-.7, .5, 0), CB=(.2, -.2, .2), C1=(-.7, -.2, -.3), C2=(-.6, 0, 0), c1=(0, -.4, -.4), J1=(-.7, 0, .2), J2=(-.5, 0, .3), nt=(0, -.4, -.4), nm=(0, -.5, 0), T1=(-.4, 0, 0), S1=(-.4, 0, 0)),
     "youth": dict(C1=(-.7, .1, .1), J1=(-.7, 0, .3), J2=(-.5, 0, .4), BM=(0, .3, .3), BI=(0, .3, .3), gl=(0, .3, 0), ET=(0, -.1, .3), nt=(0, .4, .2)),
+    "block": dict(F2=(1.2, -.4, -.4), TS=(2.0, -.6, -1.2), TB=(1.8, .4, -.9), T2=(.7, -.4, 0), S2=(1.0, 0, .8), t1=(0, -.8, -1.6), t2=(0, .4, -1.7), f2=(0, -.8, -.3), F1=(.8, 0, 0), T1=(.4, 0, 0), S1=(.4, 0, 0)),
     "bignose": dict(nt=(0, -1.8, -.6), nm=(0, -.5, 0), NW=(.9, -.6, -.2)),
     "doll": dict(nt=(0, 2.0, .5), nm=(0, 1.3, 0), NW=(-.5, .7, .3), NS=(0, .4, 0), CB=(.4, -.2, -.8), CL=(.5, -.4, .3), C1=(.3, 0, .8), c1=(0, .4, .9), cu=(0, .4, .8), c2=(0, .2, .6), J1=(.2, 0, .9), MC=(-.7, 0, .2), EI=(.2, -.3, -.4), EB=(0, -.3, -1.0), EO=(.3, -.2, -.4), ET=(0, -.3, 0)),
     "heavy": dict(C1=(.6, -.2, -.1), C2=(.6, -.2, 0), J1=(.8, -.1, 0), J2=(.8, 0, -.4), CB=(.4, -.2, 0), CL=(.7, -.2, 0), BI=(0, -.3, -.1), BM=(.1, -.4, -.1), nt=(0, -.6, -.2), NW=(.5, 0, 0)),
 }
 
 
+FAWN = dict(  # a young, storybook face: high brow, wide low eyes, hardly any nose, a small pointed chin (points set outright)
+    cu=(0, -6.6, .4), c1=(0, -8.9, .3), c2=(0, -9.5, 1.5), lb=(0, -9.6, 2.8), mo=(0, -9.8, 3.5), nb=(0, -10.0, 4.9), nt=(0, -11.2, 5.5), nm=(0, -10.35, 7.2), na=(0, -10.1, 9.5), gl=(0, -10.2, 12), f1=(0, -9.9, 16.5),
+    C1=(1.7, -8.5, .6), C2=(2.0, -8.9, 2.0), MC=(2.0, -9.3, 3.5), NW=(.8, -9.8, 5.1), NS=(.8, -9.9, 7), EI=(1.5, -9.7, 8), EB=(3.9, -8.9, 6.4), EO=(6.6, -6.9, 8.6), ET=(3.9, -8.9, 10.8), BI=(1.6, -9.8, 11.8), BM=(4.3, -8.9, 12.4),
+    BO=(7.0, -6.5, 11.6), CF=(3.0, -9.2, 5.4), CB=(6.7, -6.7, 5.8), CL=(5.0, -7.5, 3.2), J1=(4.0, -6.8, 1.6), J2=(6.9, -1.2, 4.6), T1=(7.8, -3.6, 11.6))
+
+HERO = dict(  # a handsome, clean-planed face: straight nose, level brow, high cheekbones, a firm narrow jaw
+    cu=(0, -6.2, 0), c1=(0, -9.1, .1), c2=(0, -9.8, 2.2), lb=(0, -9.5, 4.0), mo=(0, -9.9, 5.2), nb=(0, -10.0, 6.9), nt=(0, -12.2, 7.5), nm=(0, -11.4, 10.2), na=(0, -10.5, 12.4), gl=(0, -10.6, 13.6), f1=(0, -10.2, 17), f2=(0, -8.2, 21.3),
+    C1=(2.3, -8.5, .3), C2=(2.6, -9.0, 2.5), MC=(2.5, -9.15, 5.3), NW=(1.3, -9.7, 7.2), NS=(1.0, -9.75, 10.2), EI=(1.5, -9.4, 11.4), EB=(3.7, -8.7, 10.2), EO=(6.0, -6.9, 11.5), ET=(3.8, -8.75, 12.5), BI=(1.4, -10.0, 12.9), BM=(4.2, -9.2, 13.6),
+    BO=(6.6, -6.8, 13.0), CF=(3.2, -9.05, 8.2), CB=(6.3, -6.5, 9.0), CL=(4.6, -7.2, 4.8), J1=(4.3, -6.7, 1.5), J2=(6.3, -1.0, 4.2), T1=(7.3, -3.4, 13.2), F1=(4.3, -8.9, 17.2), T2=(6.8, -4.3, 17.8), S1=(7.5, 1, 14), S2=(6.9, 1.3, 19), EF=(7.2, -1.2, 9.5), E2=(6.8, 1.6, 8))
+LADY = {**HERO, **dict(  # the same, finer: a small chin, a lighter nose, wider eyes, fuller lips
+    c1=(0, -8.9, .4), c2=(0, -9.4, 2.3), C1=(1.7, -8.4, .6), C2=(2.1, -8.8, 2.4), J1=(3.7, -6.7, 2.0), J2=(5.8, -1.0, 5.0), CL=(4.4, -7.2, 4.9), nt=(0, -11.5, 7.7), nm=(0, -10.8, 10.2), na=(0, -10.2, 12.4), gl=(0, -10.2, 13.9), NW=(1.05, -9.65, 7.3), NS=(.85, -9.7, 10.2),
+    EB=(3.7, -8.6, 9.7), ET=(3.8, -8.6, 12.7), BI=(1.5, -9.8, 13.3), BM=(4.3, -9.0, 14.3), BO=(6.6, -6.6, 13.8))}
+WARM = {"CF CB CL": .20, "EB EO CB CF": .16, "CL J2 J1": .14, "CB EF CL": .14, "CL EF J2": .16, "nb nt NW": .30, "nt nm NS NW": .18, "nm na EI NS": .12}
+
+
 class Head:
     """a head on the neck joint of `fig`. `size`: how tall it is (m); morphs {name: amount}"""
-    def __init__(h, fig, size=0.258, morph=None, skin="#d9986d", width=1.0, drop=0.012, fwd=0.012, iris="#3b5a6a", brow="#3a2418", eye=1.0, stern=1.0, lash=False, lip=None, ear="round", rosy="#c0523a", nose=None, browk=1.0, soft=0.0):
+    def __init__(h, fig, size=0.258, morph=None, skin="#d9986d", width=1.0, drop=0.012, fwd=0.012, iris="#3b5a6a", brow="#3a2418", eye=1.0, stern=1.0, lash=False, lip=None, ear="round", rosy="#c0523a", nose=None, browk=1.0, soft=0.0, fawn=False, earsize=1.0, face=None):
         m = h.m = fig.m; h.fig = fig; h.k = size / 25.0; h.skin = skin
         z0 = fig.s.neck + drop; h.o = V((0, -fwd, z0)); h.w = width
-        P = {n: V(p) for n, p in P0.items()}
+        P = {n: V(p) for n, p in {**P0, **(FAWN if fawn else (LADY if "woman" in (morph or {}) else HERO) if face != "broad" else {})}.items()}; h.earsize = earsize
         for name, amt in (morph or {"man": 1}).items():
-            for n, d in MORPH[name].items(): P[n] += V(d) * amt
-        h.P = P; m.on("head")
+            for n, d in (() if name == "woman" else MORPH[name].items()): P[n] += V(d) * amt * (.45 if face != "broad" else 1)
+        h.P = P; m.on("head"); hero = not fawn and face != "broad"
         F = []
         for f in FACES:
-            ns = f.split(); c = mix(skin, rosy, ROSY.get(f, 0) * (1 - .5 * soft)); 
+            ns = f.split(); c = mix(skin, rosy, (WARM if hero else ROSY).get(f, 0) * (1 - .5 * soft)); soft = max(soft, .55 if hero else 0)
             if nose and "nt" in ns: c = nose
             c = dark(c, lerp(SHADE.get(f, 1), 1, soft))
-            for sx in (1, -1): F.append(([h.g(P[n], sx) for n in ns], m.tint(c, .025)))
+            for sx in (1, -1): F.append(([h.g(P[n], sx) for n in ns], m.tint(c, .012 if hero or fawn else .025)))
         F = orient(F)
         for pts, c in F: m.poly(pts, c, raw=True)
         vs, fs = [], []
         for pts, _ in F: fs.append(list(range(len(vs), len(vs) + len(pts)))); vs += pts
         h.bvh = BVHTree.FromPolygons(vs, fs)
-        h.eyes(iris, brow, eye, stern, lash, lip, browk)
+        (h.fawn_eyes if fawn else h.hero_eyes if hero else h.eyes)(iris, brow, eye, stern, lash, lip, browk)
         if ear: h.ear(ear)
         # neck
         s = fig.s; r = fig.neckr
@@ -119,6 +135,50 @@ class Head:
             m.poly([g(0, mo[1] - .1, mo[2] - .2), g(w * .85, lerp(mo[1], yc, .85) + .05, MC[2] - .22), g(w * .45, lerp(mo[1], MC[1], .45) + .2, mo[2] - .95 ), g(0, mo[1] + .22, mo[2] - 1.05)], lipc, .02)
             if lip: m.poly([g(0, mo[1], mo[2] + .5), g(.7, mo[1] + .22, mo[2] + .72), g(w * .95, yc, MC[2] - .1), g(0, mo[1], mo[2] + .12)], dark(lipc, .88), .02)
 
+    def hero_eyes(h, iris, brow, e, stern, lash, lip, browk):
+        """eyes cut as dark angular slits under a strong slanting brow (with `lash`: almond eyes, a winged lid and full lips)"""
+        m, P, k = h.m, h.P, h.k
+        for sx in (1, -1):
+            a, b, top, bot = (h.g(P[n], sx) for n in ("EI", "EO", "ET", "EB")); u = (b - a).normalized(); n = u.cross(V((0, 0, 1))); n = n if n.y < 0 else -n; n.normalize(); v = n.cross(u); v = v if v.z > 0 else -v
+            c = a.lerp(b, .48) - v * (.15 if lash else 0) * k; f = max((q - c).dot(n) for q in (a, b, top, bot)) + .02 * k; W = 2.05 * k; H = (1.18 if lash else .98) * k
+            q = lambda x, y, d=0: c + u * x * W + v * y * H + n * (f + d * k)
+            if lash:
+                m.poly([q(-1, -.25), q(-.35, -.72), q(.45, -.66), q(1.0, .10), q(.45, .62), q(-.45, .52)], "#eadfd4", 0)
+                m.poly([q(-.36, .52, .04), q(-.40, -.1, .04), q(-.18, -.68, .04), q(.22, -.68, .04), q(.42, -.05, .04), q(.36, .60, .04)], iris, 0); m.poly([q(-.17, .50, .07), q(-.18, .0, .07), q(.02, -.22, .07), q(.22, .0, .07), q(.20, .56, .07)], "#1b1416", 0)
+                L = [(-1.12, -.30, -1.05, .0), (-.48, .40, -.42, .86), (.48, .52, .55, 1.0), (1.05, .10, 1.45, .72)]
+                for (x0, y0, x1, y1), (x2, y2, x3, y3) in zip(L, L[1:]): m.poly([q(x0, y0, .10), q(x2, y2, .10), q(x3, y3, .10), q(x1, y1, .10)], "#231513", 0)
+            else:
+                m.poly([q(-1.0, -.28), q(-.40, -.62), q(.50, -.52), q(1.08, .16), q(.55, .72), q(-.92, .20)], "#2b1714", 0)
+                m.poly([q(-.30, .16, .04), q(-.26, -.40, .04), q(.24, -.38, .04), q(.30, .30, .04)], light(iris, .22), 0); m.poly([q(-.12, .20, .07), q(-.10, -.24, .07), q(.12, -.24, .07), q(.14, .26, .07)], "#150e0e", 0)
+                m.poly([q(.48, .18, .05), q(.44, -.34, .05), q(.86, .02, .05)], "#cdb6a4", 0)
+            if browk:
+                w = browk * (.80 if lash else 1.18); y0 = .95 if lash else .62; B = [(-1.18, y0 + .10 - .30 * stern, .80), (.35, y0 + .62, 1.0), (1.35, y0 + .66 - .1 * stern, .22)]; R = []
+                for x, y, t in B:
+                    lo, hi = q(x, y), q(x, y + 1.05 * t * w * .8 / (H / k)); R.append([lo + n * .30 * k, hi + n * .12 * k, hi - n * .7 * k, lo - n * .7 * k])
+                m.loft(R, brow, k=.03)
+        Y = lambda x: lerp(P["mo"].y, P["MC"].y, x / P["MC"].x) - .10; z = P["mo"].z; lc = lip or mix(h.skin, "#8c3f33", .45)
+        for sx in (1, -1):
+            g = lambda x, zz, d=0: h.g((x, Y(x) - d, z + zz), sx)
+            if lip:
+                m.poly([g(0, .10), g(2.05, .02), g(.85, .68), g(0, .42)], dark(lc, .90), 0); m.poly([g(0, .10), g(2.05, .02), g(.95, -.80), g(0, -.80)], lc, 0); m.poly([g(0, .14, .03), g(1.98, .06, .03), g(1.98, -.04, .03), g(0, -.02, .03)], "#5b2a24", 0)
+            else: m.poly([g(0, .10), g(1.85, -.10), g(1.75, -.30), g(0, -.16)], "#5a2c22", 0); m.poly([g(0, -.62), g(1.0, -.62), g(.7, -1.0), g(0, -1.05)], dark(h.skin, .84), 0)
+
+    def fawn_eyes(h, iris, brow, e, stern, lash, lip, browk):
+        """big dark eyes laid flat on the face, a winged lash, thin brows and a small straight mouth"""
+        m, P = h.m, h.P; k = h.k
+        for sx in (1, -1):
+            a, b, top, bot = (h.g(P[n], sx) for n in ("EI", "EO", "ET", "EB")); u = (b - a).normalized(); n = u.cross(V((0, 0, 1))); n = n if n.y < 0 else -n; n.normalize(); v = n.cross(u); v = v if v.z > 0 else -v
+            c = a.lerp(b, .50) - v * .05 * k; f = max((q - c).dot(n) for q in (a, b, top, bot)) - .02 * k; W, H = 1.95 * k * e, 1.95 * k * e
+            q = lambda x, y, d=0: c + u * x * W + v * y * H + n * (f + d * k)
+            m.poly([q(-.95, .10), q(-.72, -.55), q(-.2, -.86), q(.45, -.80), q(.95, -.25), q(1.05, .45), q(.45, .80), q(-.5, .72)], "#efdccb", 0)
+            m.poly([q(-.44, .74, .05), q(-.52, .1, .05), q(-.36, -.55, .05), q(.0, -.84, .05), q(.38, -.55, .05), q(.54, .1, .05), q(.46, .80, .05)], iris, 0)
+            m.poly([q(-.32, .74, .08), q(-.36, .25, .08), q(.0, .0, .08), q(.38, .25, .08), q(.34, .80, .08)], dark(iris, .5), 0); m.poly([q(-.30, .46, .11), q(-.30, .18, .11), q(-.06, .18, .11), q(-.06, .46, .11)], "#ffffff", 0)
+            L = [(-1.12, .02, -1.02, .34), (-.55, .62, -.5, 1.0), (.42, .72, .5, 1.12), (1.02, .36, 1.2, .78), (1.62, .70, 1.62, .72)]
+            for (x0, y0, x1, y1), (x2, y2, x3, y3) in zip(L, L[1:]): m.poly([q(x0, y0, .14), q(x2, y2, .14), q(x3, y3, .14), q(x1, y1, .14)], "#2a1713", 0)
+            B = [(-.95, 1.52, 1.98), (.25, 1.72, 2.12), (1.28, 1.60, 1.70)]
+            for (x0, l0, h0), (x1, l1, h1) in zip(B, B[1:]): m.poly([q(x0, l0 * 1.0, .30), q(x1, l1, .22), q(x1, h1, .10), q(x0, h0, .16)], brow, .02)
+            g = lambda x, z: h.g((x, lerp(P["mo"].y, P["MC"].y, x / P["MC"].x) - .12, z), sx); m.poly([g(0, 3.62), g(1.05, 3.50), g(1.05, 3.40), g(0, 3.34)], lip or "#a4584a", 0)
+
     def ear(h, kind):
         m = h.m; c = h.skin
         for sx in (1, -1):
@@ -128,7 +188,9 @@ class Head:
                  "hood": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (1.0, 13.8), (6.6, 16.6), (3.2, 11.6), (1.6, 9.0), (.2, 7.0)],
                  "longelf": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (2.0, 13.8), (12.5, 18.0), (5.2, 11.6), (1.8, 9.0), (.2, 7.0)]}[kind]
             tip = kind != "round"
-            out = lambda y: 8.6 + max(0, y) * (1.55 if kind == 'hood' else .42 if tip else .28)
+            E = h.earsize
+            if E != 1: L = [(y * E + .4, 10 + (z - 10) * E) for y, z in L]
+            out = lambda y: 8.6 + (E - 1) * 2.0 + max(0, y) * (1.55 if kind == 'hood' else .42 if tip else .28)
             O = [g(out(y) + .5, y, z) for y, z in L]; I = [g(7.0 + (max(0, y - 2) * (1.5 if kind == 'hood' else .42)), y, z) for y, z in L]
             mid = V((sum(y for y, _ in L[:4]) / 4 + .7, sum(z for _, z in L[:4]) / 4 - .2, 0))
             inner = [g(out(lerp(y, mid[0], .34)) + .1, lerp(y, mid[0], .34), lerp(z, mid[1], .34)) for y, z in L]
@@ -178,7 +240,7 @@ class Head:
         T, U = half(T), half(U)
         def S(u, s, out=0.0):
             """the front of the mass: u -1..1 across, s 0 (at the jaw) to 1 (the tip)"""
-            a = abs(u); w = (8.5 + ex) * (1 - s) ** 1.4 + width * full * lerp(1.12, tip, s ** 1.35) * (1 - (1 - s) ** 1.4)
+            a = abs(u); w = (8.5 + ex) * max(0, 1 - s) ** 1.4 + width * full * lerp(1.12, tip, s ** 1.35) * (1 - max(0, 1 - s) ** 1.4)
             z0 = lerp(2.2, 5.2, a ** 1.5); z1 = -length + (a ** 1.3 * length * .40 if not flat else a * 1.4)
             y = lerp(-11.6, -11.2 - fwd - max(0, length - 8) * .16, s ** .8) - 1.1 * math.sin(math.pi * min(1, s * 1.1)) + a ** 1.7 * lerp(10.0, 4.4, s ** .5)
             return V((u * (w + out), y - out * (1 - a * .6), lerp(z0, z1, s)))
@@ -197,13 +259,13 @@ class Head:
         for j in range(n - 1): F.append(([G(T[j]), G(T[j + 1]), G(U[j + 1]), G(U[j])], un)); F.append(([G(F0[-1][j]), G(F0[-1][j + 1]), G(B0[-1][j + 1]), G(B0[-1][j])], un))
         m.solid(F, .0)
         if style != "wedge":
-            R = {"tufts": ((.02, 7, 5.2), (.26, 6, 5.6), (.50, 5, 5.4), (.74, 3, 5.0)), "tiers": ((.02, 5, 7.0), (.36, 4, 7.4), (.70, 3, 5.6))}[style]
+            R = {"tufts": ((.02, 7, 5.2), (.26, 6, 5.6), (.50, 5, 5.4), (.74, 3, 5.0)), "tiers": ((.44, 4, 6.6), (.74, 3, 6.0))}[style]
             for q, (s0, N, ln) in enumerate(reversed(R)):
                 for j in range(N):
-                    u = lerp(-.92, .92, (j + (.5 if False else 0)) / (N - 1)) + r.uniform(-.08, .08) * (style == 'tufts'); s1 = min(1.04, s0 + ln / (length + 4)); w = (2.1 if style == "tufts" else 2.3) * width * full / N * (1.15 if N > 3 else .8)
+                    u = lerp(-.92, .92, (j + (.5 if False else 0)) / (N - 1)) + r.uniform(-.08, .08) * (style == 'tufts'); s1 = min(.99, s0 + ln / (length + 4)); w = (2.1 if style == "tufts" else 2.3) * width * full / N * (1.15 if N > 3 else .8)
                     bend = r.uniform(-1.6, 1.6) if style == "tufts" else 0; o = 1.0 if style == "tufts" else .7
                     P3 = [S(u, max(0, s0 - .04), -.2), S(u, lerp(s0, s1, .5), o) + V((bend * .5, 0, 0)), S(u * .95, s1, o * (1.3 if style == "tufts" else .4)) + V((bend, -.6 if style == "tufts" else 0, 0))]
-                    m.lock([G(p) for p in P3], V((u * .7, -1, .1)), [w * .8 * h.k, w * 1.1 * h.k, w * (.16 if style == "tufts" else .52) * h.k], [.7 * h.k, 1.9 * h.k, .25 * h.k], m.tint(dark(c, 1.08 - .06 * abs(u)), .10), k=.03)
+                    m.lock([G(p) for p in P3], V((u * .7, -1, .1)), [w * .8 * h.k, w * 1.1 * h.k, w * (.16 if style == "tufts" else .52) * h.k], [.6 * h.k, (1.9 if style == "tufts" else 1.0) * h.k, .25 * h.k], m.tint(dark(c, 1.08 - .06 * abs(u)), .10), k=.03)
         if stache: h.stache(c, droop, 2.9 if style != "tiers" else 3.6)
 
     def stache(h, c, droop=3.2, w=2.9, reach=6.2):

@@ -61,8 +61,8 @@ class Skel:
 
 class Surf:
     """a body of rounded rings: rows of (z, half width, front depth, back depth[, centre y]). Angle 0 is the front, + toward the left hand (+X)"""
-    def __init__(s, rows, e=0.86):
-        s.rows = sorted([tuple(r) + ((0,) if len(r) == 4 else ()) for r in rows]); s.e = e
+    def __init__(s, rows, e=0.86, hug=1.0):
+        s.rows = sorted([tuple(r) + ((0,) if len(r) == 4 else ()) for r in rows]); s.e = e; s.hug = hug  # how closely what is laid on it lies
 
     def at(s, z):
         R = s.rows
@@ -74,7 +74,7 @@ class Surf:
         return R[-1][1:]
 
     def p(s, deg, z, off=0.0):
-        rx, rf, rb, cy = s.at(z)
+        rx, rf, rb, cy = s.at(z); off *= s.hug
         a = math.radians(deg); sn, cs = math.sin(a), math.cos(a)
         d = rf if cs > 0 else rb
         return V((spow(sn, s.e) * (rx + off), cy - spow(cs, s.e) * (d + off), z))

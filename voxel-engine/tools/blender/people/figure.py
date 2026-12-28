@@ -9,29 +9,29 @@ from head import Head, hairline
 
 LEATHER, DLEATHER, BRASS, STEEL, DSTEEL, CREAM, FUR = "#7a4a2a", "#4a2e1e", "#c49a45", "#8d98a1", "#5b6670", "#dccaa2", "#cdb48a"
 
-TORSO = {  # (z, half width, front, back, centre y)
-    "man": [(.80, .150, .105, .110, .005), (.90, .168, .112, .125, .005), (.98, .148, .102, .108, .003), (1.06, .138, .100, .094, 0), (1.17, .165, .120, .108, 0), (1.28, .200, .138, .122, .002),
-            (1.36, .200, .128, .122, .008), (1.42, .182, .100, .110, .014), (1.46, .112, .076, .088, .016), (1.49, .066, .060, .066, .012)],
-    "big": [(.80, .165, .115, .120, .005), (.90, .185, .125, .135, .005), (.98, .164, .118, .116, 0), (1.06, .158, .118, .106, 0), (1.17, .194, .142, .130, 0), (1.28, .230, .158, .142, .002),
-            (1.36, .236, .146, .142, .008), (1.42, .205, .112, .125, .014), (1.46, .125, .082, .095, .016), (1.49, .074, .066, .072, .012)],
-    "slim": [(.80, .138, .095, .100, .005), (.90, .150, .100, .112, .005), (.98, .128, .088, .096, .003), (1.06, .117, .086, .084, 0), (1.17, .142, .104, .100, 0), (1.28, .168, .116, .110, .002),
-             (1.36, .176, .110, .110, .008), (1.42, .150, .086, .098, .014), (1.46, .092, .064, .076, .016), (1.49, .058, .054, .058, .012)],
-    "woman": [(.80, .150, .100, .112, .008), (.90, .168, .106, .128, .010), (.98, .134, .090, .102, .006), (1.06, .104, .078, .080, 0), (1.12, .110, .086, .086, 0), (1.21, .144, .130, .102, 0), (1.27, .152, .134, .104, .002),
-              (1.36, .160, .094, .102, .008), (1.42, .136, .074, .090, .014), (1.46, .080, .056, .068, .016), (1.49, .050, .048, .052, .012)],
+TORSO = {  # (z, half width, front, back, centre y): lean and long, broad only at the chest
+    "man": [(.80, .128, .088, .094, .005), (.90, .140, .092, .106, .005), (.98, .122, .084, .090, .003), (1.06, .113, .082, .080, 0), (1.17, .138, .098, .092, 0), (1.28, .170, .114, .104, .002),
+            (1.36, .176, .106, .106, .008), (1.42, .150, .082, .094, .014), (1.46, .088, .062, .074, .016), (1.49, .055, .051, .057, .012)],
+    "big": [(.80, .138, .096, .101, .005), (.90, .152, .102, .113, .005), (.98, .134, .094, .098, 0), (1.06, .126, .092, .088, 0), (1.17, .158, .112, .106, 0), (1.28, .194, .130, .118, .002),
+            (1.36, .200, .120, .120, .008), (1.42, .170, .092, .106, .014), (1.46, .100, .068, .080, .016), (1.49, .062, .056, .062, .012)],
+    "slim": [(.80, .120, .082, .088, .005), (.90, .130, .086, .098, .005), (.98, .110, .076, .084, .003), (1.06, .100, .074, .073, 0), (1.17, .122, .088, .086, 0), (1.28, .148, .100, .095, .002),
+             (1.36, .154, .094, .096, .008), (1.42, .130, .074, .085, .014), (1.46, .078, .056, .066, .016), (1.49, .049, .046, .050, .012)],
+    "woman": [(.80, .134, .088, .100, .008), (.90, .148, .092, .114, .010), (.98, .116, .078, .090, .006), (1.06, .088, .067, .069, 0), (1.12, .094, .074, .074, 0), (1.21, .124, .114, .088, 0), (1.27, .132, .118, .090, .002),
+              (1.36, .140, .082, .090, .008), (1.42, .118, .064, .078, .014), (1.46, .068, .049, .059, .016), (1.49, .043, .041, .045, .012)],
 }
 
 
 class Figure:
     def __init__(f, name, body="man", skel=None, seed=1, torso=None, neck=None, arm=1.0, leg=1.0):
         f.name, f.kind = name, body
-        sh = {"man": .20, "big": .235, "slim": .178, "woman": .165}.get(body, .2)
-        f.s = skel or Skel(sh=sh, hip={"woman": .088, "big": .102}.get(body, .092))
-        f.m = Mesh(seed); f.body = Surf(torso or TORSO[body]); f.neckr = neck or {"man": .062, "big": .072, "slim": .052, "woman": .046}[body]
-        f.arm = arm * {"man": 1, "big": 1.18, "slim": .84, "woman": .76}.get(body, 1); f.leg = leg * {"man": 1, "big": 1.14, "slim": .86, "woman": .92}.get(body, 1)
+        sh = {"man": .180, "big": .203, "slim": .160, "woman": .145}.get(body, .18); f.thin = 1.0 if skel else .82
+        f.s = skel or Skel(sh=sh, hip={"woman": .078, "big": .088, "slim": .076}.get(body, .082))
+        f.m = Mesh(seed); f.body = Surf(torso or TORSO[body], hug=1.0 if skel else .76); f.neckr = neck or {"man": .052, "big": .060, "slim": .046, "woman": .039}[body]
+        T = f.thin == 1; f.arm = arm * ({"big": 1.18} if T else {"man": .82, "big": .95, "slim": .70, "woman": .62}).get(body, .84 if T else 1); f.leg = leg * ({"big": 1.14} if T else {"man": .84, "big": .93, "slim": .75, "woman": .80}).get(body, .86 if T else 1)
         s = f.s; w = s.sh + .062 * f.arm; k = (s.shz - s.waist) / .4
         b = lambda z: f.body.at(z)
         f.mantle = Surf([(s.shz - .30 * k, w + .026, b(s.shz - .30 * k)[1] + .035, b(s.shz - .3 * k)[2] + .045), (s.shz - .16 * k, w + .024, b(s.shz - .16 * k)[1] + .025, b(s.shz - .16 * k)[2] + .035), (s.shz - .04 * k, w + .022, b(s.shz - .04 * k)[1] + .022, b(s.shz - .04 * k)[2] + .02),
-                         (s.shz + .035 * k, w - .008, b(s.shz + .03 * k)[1] + .014, b(s.shz + .03 * k)[2] + .016), (s.shz + .075 * k, f.neckr + .080, f.neckr + .03, f.neckr + .045), (s.shz + .10 * k, f.neckr + .022, f.neckr + .014, f.neckr + .026)], e=.95)
+                         (s.shz + .035 * k, w - .008, b(s.shz + .03 * k)[1] + .014, b(s.shz + .03 * k)[2] + .016), (s.shz + .075 * k, f.neckr + .080, f.neckr + .03, f.neckr + .045), (s.shz + .10 * k, f.neckr + .022, f.neckr + .014, f.neckr + .026)], e=.95, hug=1.0 if skel else .80)
         f.pose = {}; f.grow = 0.0; f.lift = 0.0
 
     # ───────── body ─────────
@@ -48,7 +48,7 @@ class Figure:
         s = f.s; z = f.s.hipz
         f.m.on("hips").loft([[V((p.x * .55, p.y * .8, s.hipz - .115)) for p in f.ring(z - .06, 0)], f.ring(z - .06, off), f.ring(z, off), f.ring(s.waist - .02, off), f.ring(s.waist + .05, off * .5)], c)
 
-    def limb(f, part, rows, c, n=8, off=(0, 0), k=None, cap=(True, True), col=None):
+    def _limb(f, part, rows, c, n=8, off=(0, 0), k=None, cap=(True, True), col=None):
         """rings hung from the joint of `part`: rows of (how far down, half width across, half depth[, x, y])"""
         p = f.s.pivots()[part]; sx = -1 if part.endswith("R") else 1; R = []
         for r in rows:
@@ -56,30 +56,34 @@ class Figure:
             R.append([p + V((sx * (ox + math.sin(2 * math.pi * (j + .5) / n) * rx), oy - math.cos(2 * math.pi * (j + .5) / n) * ry, -d)) for j in range(n)])
         f.m.on(part).loft(R, col or c, k=k, cap=cap)
 
+    def limb(f, part, rows, c, **k): f._limb(part, [(r[0], r[1] * f.thin, r[2] * f.thin) + tuple(r[3:]) for r in rows], c, **k)
+
+    def band(f, part, d, h, c, rx, ry, **k): f._band(part, d, h, c, rx * f.thin, ry * f.thin, **k)
+
     def arms(f, up, fore, puff=0.0, off=.0, sides="RL", cuff=None):
         """sleeves (or bare arms): the upper arm's colour and the forearm's"""
         s, a = f.s, f.arm; u, l = s.ua, s.fa
         for k in sides:
             P = puff; o = off
-            f.limb("uarm" + k, [(-.046 * a, .026 * a, .036 * a, -.012, 0), (-.022 * a, .055 * a + o, .062 * a + o), (.03, .068 * a + o + P * .5, .070 * a + o + P * .5), (u * .40, .060 * a + o + P, .062 * a + o + P), (u * .75, .050 * a + o + P * .9, .053 * a + o + P * .9), (u + .012, .045 * a + o + P * .3, .048 * a + o + P * .3)], up)
-            f.limb("farm" + k, [(-.03, .034 * a + o * .6 + P * .2, .036 * a + o * .6 + P * .2), (.016, .038 * a + o * .8 + P * .55, .041 * a + o * .8 + P * .55), (.05, .050 * a + o + P * .9, .052 * a + o + P * .9), (.13, .043 * a + o + P * .5, .046 * a + o + P * .5), (l * .70, .029 * a + o, .034 * a + o)], fore)
+            f._limb("uarm" + k, [(-.046 * a, .026 * a, .036 * a, -.012, 0), (-.022 * a, .055 * a + o, .062 * a + o), (.03, .068 * a + o + P * .5, .070 * a + o + P * .5), (u * .40, .060 * a + o + P, .062 * a + o + P), (u * .75, .050 * a + o + P * .9, .053 * a + o + P * .9), (u + .012, .045 * a + o + P * .3, .048 * a + o + P * .3)], up)
+            f._limb("farm" + k, [(-.03, .034 * a + o * .6 + P * .2, .036 * a + o * .6 + P * .2), (.016, .038 * a + o * .8 + P * .55, .041 * a + o * .8 + P * .55), (.05, .050 * a + o + P * .9, .052 * a + o + P * .9), (.13, .043 * a + o + P * .5, .046 * a + o + P * .5), (l * .70, .029 * a + o, .034 * a + o)], fore)
 
     def legs(f, up, low, puff=0.0, off=0.0, knee=None):
         s, a = f.s, f.leg; t = s.th
         for k in "RL":
-            f.limb("thigh" + k, [(-.05, .080 * a, .088 * a, 0, .004), (.06, .088 * a + off + puff * .5, .094 * a + off + puff * .5), (t * .5, .076 * a + off + puff, .083 * a + off + puff), (t * .82, .061 * a + off + puff * .8, .066 * a + off + puff * .8), (t + .02, .056 * a + off, .060 * a + off)], up)
+            f._limb("thigh" + k, [(-.05, .080 * a, .088 * a, 0, .004), (.06, .088 * a + off + puff * .5, .094 * a + off + puff * .5), (t * .5, .076 * a + off + puff, .083 * a + off + puff), (t * .82, .061 * a + off + puff * .8, .066 * a + off + puff * .8), (t + .02, .056 * a + off, .060 * a + off)], up)
             L = s.knee
-            f.limb("shin" + k, [(-.035, .054 * a + off, .060 * a + off), (.04, .054 * a + off, .058 * a + off), (L * .32, .057 * a + off, .064 * a + off, .002, .010), (L * .62, .044 * a + off, .050 * a + off, 0, .010), (L - s.ankle, .037 * a + off, .043 * a + off, 0, .010)], low)
+            f._limb("shin" + k, [(-.035, .054 * a + off, .060 * a + off), (.04, .054 * a + off, .058 * a + off), (L * .32, .057 * a + off, .064 * a + off, .002, .010), (L * .62, .044 * a + off, .050 * a + off, 0, .010), (L - s.ankle, .037 * a + off, .043 * a + off, 0, .010)], low)
 
     def boots(f, c, top=.30, sole=None, size=1.0, off=.012, toe=1.0, shaft=True, col2=None):
         """a foot and a boot shaft to `top` (m above the ground)"""
-        s, a, m = f.s, f.leg, f.m; sole = sole or dark(c, .5); col2 = col2 or dark(c, .88)
+        s, a, m = f.s, f.leg, f.m; off *= f.thin ** 2; size *= .80 if f.thin < 1 else 1; toe *= 1.16 if f.thin < 1 else 1; sole = sole or dark(c, .5); col2 = col2 or dark(c, .88)
         for k in "RL":
             p = s.pivots()["shin" + k]; sx = -1 if k == "R" else 1; z0 = 0
             L = s.knee; m.on("shin" + k)
             if shaft:
                 rows = [(L - top, .055 * a + off, .061 * a + off, 0, .006), (L - top * .72, .053 * a + off, .060 * a + off, 0, .009), (L - .135, .043 * a + off, .050 * a + off, 0, .008), (L - .085, .046 * a + off, .056 * a + off, 0, .006)]
-                f.limb("shin" + k, rows, col=lambda i, j: c if i % 2 == 0 else col2, c=c)
+                f._limb("shin" + k, rows, col=lambda i, j: c if i % 2 == 0 else col2, c=c)
             w = .050 * size; ln = .185 * size * toe; q = lambda x, y, z: V((p.x + sx * x, y, z))
             # the foot: cross sections from the heel to the toe
             H = [(.085, w * .72, .085), (.055, w * .95, .118), (.0, w * 1.0, .128), (-.055, w * 1.04, .092), (-ln * .62, w * 1.12, .066), (-ln * .92, w * .86, .046), (-ln * 1.05, w * .42, .028)]
@@ -87,9 +91,9 @@ class Figure:
             m.loft(R, lambda i, j: c if (i + j) % 3 else col2)
             S = [[q(-ww * 1.08, y * 1.03, .0), q(ww * 1.08 + .006, y * 1.03, .0), q(ww * 1.08 + .006, y * 1.03, .022), q(-ww * 1.08, y * 1.03, .022)] for y, ww, h in H]
             m.loft(S, sole)
-            m.on("shin" + k); f.band("shin" + k, L - .105, .022, dark(c, .72), .053 * a + off, .062 * a + off, y=.006)
+            m.on("shin" + k); f._band("shin" + k, L - .105, .022, dark(c, .72), .053 * a + off, .062 * a + off, y=.006)
 
-    def band(f, part, d, h, c, rx, ry, y=0.0, n=8, jag=0.0, flare=0.0, tw=0.0):
+    def _band(f, part, d, h, c, rx, ry, y=0.0, n=8, jag=0.0, flare=0.0, tw=0.0):
         """a strap or a cuff round a limb, `d` below its joint and `h` tall"""
         p = f.s.pivots()[part]; sx = -1 if part.endswith("R") else 1
         N = n if not jag else n * 2
@@ -99,7 +103,7 @@ class Figure:
 
     def hands(f, c, fist="RL", glove=None, scale=1.10, tips=None):
         """palm, four fingers and a thumb: loosely curled, or shut round a grip"""
-        s, m = f.s, f.m; k0 = scale * (1 if f.kind in ("man", "big") else .84); g = glove or c
+        s, m = f.s, f.m; k0 = scale * (.88 if f.thin < 1 else 1) * (1 if f.kind in ("man", "big") else .84); g = glove or c
         for side in "RL":
             p = s.pivots()["farm" + side]; sx = -1 if side == "R" else 1; m.on("farm" + side)
             z = -s.fa + .075 * k0; q = lambda x, y, d: p + V((-sx * x * k0, y * k0, z - d * k0))  # x toward the body, y - forward, d down
@@ -118,6 +122,14 @@ class Figure:
             m.tube([q(*t) for t in T], [.0145 * k0, .0145 * k0, .0125 * k0, .008 * k0], g if not tips else g, n=5)
 
     # ───────── cloth ─────────
+    def _clear(f, deg, z):
+        """how far off the hips cloth must hang to pass outside the thighs, which stand wider than a lean waist"""
+        s = f.s
+        if f.thin == 1 or z > s.waist: return 0
+        b = f.body.at(max(z, s.hipz - .02)); a = math.radians(deg); sn2, front = math.sin(a) ** 2, math.cos(a) > 0; d = max(0, s.hipz - z)
+        need = sn2 * (s.hip + .090 * f.leg + .05 * d - b[0]) + (1 - sn2) * (.098 * f.leg + (.05 * d if front else 0) - b[1 if front else 2])
+        return max(0, need) * min(1, (s.waist - z) / .12) / f.body.hug
+
     def skirt(f, c, top=None, hem=.52, flare=.06, n=16, jag=.05, off=.016, gap=None, rows=4, pleat=0.0, col=None, t=.008, lift=None, trim=None, part="hips", arc=(-180, 180), wob=.0):
         """a tunic's skirt, a kilt or a coat's: an open sheet from the waist to `hem`, cut in points `jag` deep. `gap`: half-angles left open at the front"""
         s, m = f.s, f.m; top = top or s.waist + .03; a0, a1 = arc
@@ -132,6 +144,7 @@ class Figure:
                 if lift: zz += lift(deg) * u
                 o = off + flare * u + (pleat * u * (1 if j % 2 else -1)) + (m.rng.uniform(-wob, wob) * u if 0 < j < N else 0)
                 zb = max(z, s.hipz - .02)
+                o = max(o, f._clear(deg, z) + off)
                 r.append(f.body.p(deg, zb, o) * 1.0 + V((0, 0, zz - zb)))
             if full: r[-1] = r[0].copy()
             G.append(r)
@@ -142,7 +155,7 @@ class Figure:
     def panel(f, c, w=.15, top=None, hem=.46, deg=0, trim=None, mark=None, off=.05, flare=.075, point=.07, rows=5, taper=1.0, tw=.013, marks=3, part="hips", t=.007):
         """a hanging strip (front panel, tabard, belt flap) with a border and marks laid on"""
         s, m = f.s, f.m; top = top or s.waist + .0
-        base = lambda u: f.body.p(deg, max(lerp(top, hem, u), s.hipz), off + flare * u)
+        def base(u): z = lerp(top, hem, u); return f.body.p(deg, max(z, s.hipz), max(off + flare * u, f._clear(deg, max(z, .62)) + off))
         a = math.radians(deg); side = V((math.cos(a), math.sin(a), 0)); out = V((math.sin(a), -math.cos(a), 0))
         def P(x, u, d=0.0):
             b = base(u); z = lerp(top, hem, u) + (abs(x) * point if u >= .999 else 0)
@@ -218,6 +231,7 @@ class Figure:
 
     def cloak(f, c, hem=.18, half=88, spread=.12, fold=.028, n=12, rows=6, jag=.05, t=.010, top=None, back=.05, c2=None, trim=None, one=None, col=None, off=.03):
         """a cloak hung from the shoulders behind: folds that deepen toward a pointed hem. `one`: only over one shoulder ("L" or "R")"""
+        spread *= f.thin ** 2
         s, m = f.s, f.m; su = f.mantle; top = top or s.shz + .045; G = []; a0, a1 = 180 - half, 180 + half
         if one == "L": a0, a1 = 180 - half, 180 + 30
         if one == "R": a0, a1 = 180 - 30, 180 + half
@@ -235,7 +249,7 @@ class Figure:
 
     def fur(f, c, low=.13, off=.0, size=1.0, c2=None, part="chest", back=0.0, gap=26, n=18, layers=2, spikes=12, side=None, jag=.045, lump=1.0):
         """a pelt over the shoulders: one thick lumpy mass, its edge torn into points; `back`: how much further it hangs behind. `side`: only one shoulder"""
-        s, m = f.s, f.m; su = f.mantle; c2 = c2 or dark(c, .8); r = m.rng; m.on(part); g0, g1 = gap, 360 - gap
+        s, m = f.s, f.m; size *= f.thin; su = f.mantle; c2 = c2 or dark(c, .8); r = m.rng; m.on(part); g0, g1 = gap, 360 - gap
         if side == "L": g0, g1 = gap, 215
         if side == "R": g0, g1 = 145, 360 - gap
         for q in range(layers):
@@ -282,14 +296,14 @@ class Figure:
         m.on("chest").loft(R, lambda i, j: (trim if trim and i in (1, 5) else (c2 if fleck(i, j) else c)))
 
     def bracer(f, c, sides="RL", top=.045, bot=None, point=.03, off=.010, straps=None, plate=None, c2=None):
-        s, a = f.s, f.arm; bot = bot or s.fa * .70
+        s, a = f.s, f.arm; bot = bot or s.fa * .70; off *= f.thin
         for k in sides:
             p = s.pivots()["farm" + k]; sx = -1 if k == "R" else 1; n = 8; R = []
             for i, (d, r1, r2) in enumerate(((top, .052, .054), (lerp(top, bot, .5), .047, .050), (bot, .034, .039))):
                 R.append([p + V((sx * math.sin(2 * math.pi * (j + .5) / n) * (r1 * a + off + .002), -math.cos(2 * math.pi * (j + .5) / n) * (r2 * a + off + .002), -d + (point if i == 0 and j in (1, 2) else 0))) for j in range(n)])
             R = [[lerp(q, p + V((0, 0, -top)), .22) for q in R[0]]] + R
             f.m.on("farm" + k).loft(R, lambda i, j: c if (i + j) % 2 else (c2 or dark(c, .86)))
-            for u in (straps and (.2, .55, .9) or ()): f.band("farm" + k, lerp(top + .01, bot - .02, u), .014, straps, lerp(.051, .035, u) * a + off, lerp(.053, .040, u) * a + off)
+            for u in (straps and (.2, .55, .9) or ()): f._band("farm" + k, lerp(top + .01, bot - .02, u), .014, straps, lerp(.051, .035, u) * a + off, lerp(.053, .040, u) * a + off)
             if plate:
                 G = [[p + V((sx * (r * a + off + .012) * math.cos(t), math.sin(t) * (r * a + off + .012), -d + (.03 if i == 0 and j == 2 else 0))) for j, t in enumerate(math.radians(x) for x in (-80, -42, 0, 42, 80))] for i, (d, r) in enumerate(((top - .012, .056), (lerp(top, bot, .5), .050), (bot + .008, .040)))]
                 f.m.sheet(G, .008, lambda i, j: plate if (i + j) % 2 else dark(plate, .86), away=lambda v: v - V((p.x, p.y, v.z)))
@@ -307,19 +321,19 @@ class Figure:
         s, a = f.s, f.leg; z = z or .30
         for k in "RL":
             r = .057 * a + off
-            f.band("shin" + k, s.knee - z - .012, h, dark(c, .84), r * .96, r * 1.04, y=.004, n=7, jag=jag, flare=flare * .8)
-            f.band("shin" + k, s.knee - z - .034, h * .7, c, r, r * 1.05, y=.004, n=7, jag=jag * .8, flare=flare)
+            f._band("shin" + k, s.knee - z - .012, h, dark(c, .84), r * .96, r * 1.04, y=.004, n=7, jag=jag, flare=flare * .8)
+            f._band("shin" + k, s.knee - z - .034, h * .7, c, r, r * 1.05, y=.004, n=7, jag=jag * .8, flare=flare)
 
     def wraps(f, c, z0=.12, z1=.30, n=4, off=.012, part="shin", c2=None):
         s, a = f.s, f.leg
         for k in "RL":
             for i in range(n):
                 z = lerp(z1, z0, i / n); u = i / n; h = (z1 - z0) / n
-                f.band(part + k, s.knee - z, h * 1.02, c if i % 2 else (c2 or dark(c, .84)), lerp(.057, .042, u) * a + off, lerp(.064, .049, u) * a + off, y=.009, tw=.014 * (1 if i % 2 else -1), flare=.004)
+                f._band(part + k, s.knee - z, h * 1.02, c if i % 2 else (c2 or dark(c, .84)), lerp(.057, .042, u) * a + off, lerp(.064, .049, u) * a + off, y=.009, tw=.014 * (1 if i % 2 else -1), flare=.004)
 
     # ───────── leather ─────────
     def belt(f, c, z=None, h=.055, off=.03, buckle=None, bk="square", bs=.036, bcol=BRASS, part="hips", tilt=0.0, deg=0, n=16):
-        s, m = f.s, f.m; z = z or s.waist + .015; R = []
+        s, m = f.s, f.m; h *= .5 + .5 * f.thin; bs *= f.thin; z = z or s.waist + .015; R = []
         for dz, o in ((-h / 2, -.006), (-h / 2, .006), (h / 2, .006), (h / 2, -.006)):
             R.append([f.body.p(360 * j / n, z, off + o) + V((0, 0, dz + tilt * math.sin(2 * math.pi * j / n))) for j in range(n)])
         m.on(part).loft(R, lambda i, j: c if i == 1 else dark(c, .72))
@@ -355,6 +369,7 @@ class Figure:
             i = int(n * buckle[0]); f.buckle(P[i][0] + P[i][1] * .008, P[i][2], "square", buckle[1], buckle[2] if len(buckle) > 2 else BRASS)
 
     def pouch(f, c, deg, z=None, w=.075, h=.085, d=.042, off=.036, part="hips", stud=BRASS, flap=None):
+        w *= f.thin; h *= .5 + .5 * f.thin; d *= f.thin
         s, m = f.s, f.m; z = z or s.waist - .035; at = f.body.p(deg, max(z, s.hipz), off + d / 2); at.z = z
         n = f.body.n(deg, max(z, s.hipz)); side = V((-n.y, n.x, 0)); r = Matrix((side, n * -1, V((0, 0, 1)))).transposed()
         if r.determinant() < 0: r = Matrix((-side, n * -1, V((0, 0, 1)))).transposed()
@@ -477,6 +492,8 @@ class Figure:
         """one Blender mesh of the whole figure, its colours on the faces"""
         import bpy
         M = f.matrices() if posed else {p: Matrix.Identity(4) for p in PARTS}; vs, fs, cs = [], [], []
+        if posed:  # stand it on the ground, whatever the legs are doing
+            low = min(((M[p] @ q).z for p, pts, _ in f.m.faces if p.startswith("shin") for q in pts), default=0); D = Matrix.Translation((0, 0, -low)); M = {p: D @ x for p, x in M.items()}
         for part, pts, c in f.m.faces:
             fs.append(tuple(range(len(vs), len(vs) + len(pts)))); vs += [tuple(M[part] @ p) for p in pts]; cs.append(c)
         if shade: cs = painted(vs, fs, cs, soft=[p == "head" for p, _, _ in f.m.faces])
@@ -505,9 +522,14 @@ def painted(vs, fs, cs, reach=.20, deep=.62, soft=None):
     return [tuple(max(0, min(1, v)) for v in c) for c in out]
 
 
-def stand(f, arms=16, bend=20, wide=5, turn=16, twist=0, R=None, L=None, head=(0, 0, 0), step=0):
+def stand(f, arms=16, bend=20, wide=5, turn=16, twist=0, R=None, L=None, head=(0, 0, 0), step=0, free="L", ease=1.0, yaw=7, lean=0):
     """an easy standing pose: arms a little out and bent, feet apart. R, L: (out, forward, elbow bend, twist[, forearm turned out])"""
     r, l = (tuple([q[0] * (.70 if q[2] < 60 else 1)]) + tuple(q[1:]) for q in (R or (arms, 0, bend, twist), L or (arms, 0, bend, twist))); wide += 1.5
     f.pose = {"uarmR": (-r[1], r[0], 0), "farmR": (-r[2], -r[0] * (r[2] > 60), -r[3], -(r[4] if len(r) > 4 else 0)), "uarmL": (-l[1], -l[0], 0), "farmL": (-l[2], l[0] * (l[2] > 60), l[3], (l[4] if len(l) > 4 else 0)),
-              "thighR": (-step, wide, -turn), "shinR": (step * .6, -wide * .6, 0), "thighL": (step, -wide, turn), "shinL": (step * .4 if step else 0, wide * .6, 0), "head": head}
+              "thighR": (-step, wide, -turn), "shinR": (step * .6, -wide * .6, 0), "thighL": (step, -wide, turn), "shinL": (step * .4 if step else 0, wide * .6, 0), "head": (head[0] - lean * .6, head[1], head[2] + yaw * .5 * (1 if free == "L" else -1)), "chest": (lean, 0, -yaw * (1 if free == "L" else -1))}
+    # the weight on one leg; the other a little forward, its knee bent and its foot turned out
+    if not step:
+        s = 1 if free == "L" else -1; o = "R" if free == "L" else "L"; t, k = f.pose["thigh" + free], f.pose["shin" + free]
+        f.pose["thigh" + free] = (t[0] - 5 * ease, t[1] * (1 + .15 * ease), t[2] + s * 16 * ease); f.pose["shin" + free] = (k[0] + 5 * ease, k[1] * (1 + .15 * ease), 0)
+        t = f.pose["thigh" + o]; f.pose["thigh" + o] = (t[0] + 3 * ease, t[1] * .8, t[2]); f.pose["shin" + o] = (-3 * ease, f.pose["shin" + o][1] * .8, 0)
     a = math.radians(wide); f.lift = -(1 - math.cos(a)) * f.s.hipz * .9

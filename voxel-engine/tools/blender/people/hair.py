@@ -181,3 +181,10 @@ def back_locks(h, c, length, n=5, w=5.8, y=8.6, spread=150, wave=0.4, over=0, to
         th = 180 + lerp(-spread / 2, spread / 2, i / (n - 1)); a = math.radians(th); x = math.sin(a)
         tail = [(x * (9 + u * (1.5 + over)) + wave * (1 if (i + q) % 2 else -1), max(4.5, -math.cos(a) * y + 2) + over * min(1, u * 1.4) + 1.4 * math.sin(u * 3), lerp(6, length + h.m.rng.uniform(-1.5, 1.5), u)) for q, u in enumerate((.3, .65, 1))]
         put(h, h.path(th, [top, min(18, top - 6), -10], [1.2, 1.9, 1.7], tail), [w * .8, w, w, w, w * .9, w * .12], [.7, 1.4, 1.4, 1.4, 1.1, .2], c)
+
+
+def fringe(h, c, part=16, side=-1):
+    """hair combed from a side parting across the brow and behind the temple, in three broad planes"""
+    s = side
+    for t, p, w, k in (((part + 2, s * 18, s * 52, s * 84), (78, 74, 48, 8), 8.6, .97), ((part + 1, s * 12, s * 44, s * 72), (66, 62, 38, 0), 7.6, 1.0), ((part, s * 6, s * 34, s * 60), (56, 50, 28, -4), 6.2, 1.05)):
+        put(h, h.path(list(t), list(p), [1.2, 2.2, 2.6, 2.4]), [w * .5, w, w, w * .7], [.8, 1.8, 1.8, 1.0], dark(c, k), k=.03)

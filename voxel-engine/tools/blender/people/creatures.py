@@ -52,7 +52,7 @@ def brute():
     xf = f.grip("R", 0, 0); xf = Matrix.Translation(P["farmR"] + V((.0, -.02, -.60))) @ (xf.to_3x3() @ Matrix.Rotation(math.radians(46), 3, "X") @ Matrix.Rotation(math.radians(50), 3, "Z")).to_4x4() @ Matrix.Scale(1.25, 4); m.on("farmR", xf)
     m.tube([(0, 0, -.22), (0, 0, .16)], [.032, .030], LE, n=6)
     m.loft([[V((x, y, z)) for x, y in ((-a, 0), (0, -t), (b, 0), (0, t))] for z, a, b, t in ((.12, .05, .05, .035), (.24, .06, .10, .035), (.62, .07, .15, .032), (.92, .06, .17, .026), (1.12, -.06, .10, .004))], lambda i, j: light(B, .12) if j in (1, 2) else BD)
-    f.pose = {"chest": (9, 0, 0), "head": (-6, 0, 0), "uarmR": (-6, 20, 0), "farmR": (-26, 0, -58), "uarmL": (-4, -22, 0), "farmL": (-28, 0, 14), "thighR": (-10, 9, -12), "shinR": (12, -8, 0), "thighL": (-10, -9, 12), "shinL": (12, 8, 0)}; f.lift = -.018; return f
+    f.pose = {"chest": (15, 0, -9), "head": (-10, 0, 14), "uarmR": (-2, 24, 0), "farmR": (-44, 0, -40), "uarmL": (-4, -22, 0), "farmL": (-28, 0, 14), "thighR": (-10, 9, -12), "shinR": (12, -8, 0), "thighL": (-15, -13, 24), "shinL": (15, 11, 0)}; f.lift = -.018; return f
 
 
 def claw(m, part, q, c, cd, shut=False):
@@ -138,7 +138,7 @@ def burrow():
     for i in range(26):
         r = i // 7; j = i % 7; x = (j - 3) * 2.5 * (1 - .06 * r); y = -1 + r * 4.6 + abs(j - 3) * .5; z = 10.2 - r * 3.4 - abs(j - 3) * .55 - max(0, r - 1) * 1.2
         m.lock([g(x * .8, y - 2, z), g(x * 1.1, y + 2.2, z + 1.4), g(x * 1.45, y + 6.5, z - 1.6 - r)], V((x * .06, .5, 1)), [.034, .040, .003], [.008, .016, .002], m.tint(GR, .12))
-    f.pose = {"chest": (5, 0, 0), "head": (-3, 0, 14), "uarmR": (-6, 20, 0), "farmR": (-34, 0, -14), "uarmL": (-6, -20, 0), "farmL": (-34, 0, 14), "thighR": (0, 5, -10), "shinR": (0, -5, 0), "thighL": (0, -5, 10), "shinL": (0, 5, 0)}; return f
+    f.pose = {"chest": (9, 0, -8), "head": (-6, 0, 24), "uarmR": (2, 24, 0), "farmR": (-58, 0, -14), "uarmL": (-6, -20, 0), "farmL": (-34, 0, 14), "thighR": (0, 5, -10), "shinR": (0, -5, 0), "thighL": (0, -5, 10), "shinL": (0, 5, 0)}; return f
 
 
 F_.FIG["brute"] = brute; F_.FIG["burrow"] = burrow
