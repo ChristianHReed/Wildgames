@@ -178,7 +178,7 @@ strawberry 🍓
 melon 🍉
 pumpkin 🎃
 hat 👒 🧢 👳
-ph:skull 🏴‍☠
+ph:skull 🏴‍☠ 💀
 ph:bird 🦢 🐦 🐧 🕊
 ph:dice-five 🎲
 ph:gear ⚙
