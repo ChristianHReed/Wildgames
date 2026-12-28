@@ -19,6 +19,8 @@ import type { PlaceCtx, Row } from "./places";
 export type WeaponClass = "sword" | "spear" | "waraxe" | "bow";
 export type Slot = "head" | "body" | "legs" | "shield";
 export type SkillId = WeaponClass | "saddle";
+/** what can be smeared on a blade and on arrowheads: how many times the harm, and for how long (s). A land fills it (medieval/terms.ts) */
+export const COATS: Record<string, { harm: number; secs: number }> = {};
 export const CLASSES: WeaponClass[] = ["sword", "spear", "waraxe", "bow"];
 export const SLOTS: Slot[] = ["head", "body", "legs", "shield"];
 
