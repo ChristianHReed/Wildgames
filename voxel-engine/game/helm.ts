@@ -11,7 +11,7 @@
  *    boat it is a map held in your hands (it tilts up into view as the character takes it out); at a chart table it
  *    lies flat on the table's wood.
  *    In The Realm it zooms in until you see the houses and trees from above, under a grid whose squares go from 500 m
- *    down to 1 m as you zoom (`gridStep`), numbered in metres east or west and north or south of Lakeside's square.
+ *    down to 1 m as you zoom (`gridStep`), numbered in metres east or west and north or south of Lakeby's square.
  *  - In The Realm the helm has a screen of its own instead (game/bridge.ts): this file feeds it.
  *
  * Sea coordinates: metres, north is −z, east +x (island/chain/chart.ts). Bearings: 0 north, 90 east.

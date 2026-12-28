@@ -1,5 +1,5 @@
 /**
- * Every place built on the realm: Lakeside (town.ts), Millford (millford.ts), Aldermere Castle (castle.ts) and Saltmouth (saltmouth.ts), as the
+ * Every place built on the realm: Lakeby (town.ts), Millwath (millford.ts), Aldermere Castle (castle.ts) and Saltwick (saltmouth.ts), as the
  * land sees them (land.ts): the ground each keeps level, its colours, what it keeps clear of trees and what stands on it.
  * Another town is another `Site` in the list. The roads between them are all in one `PATHS` (town.ts).
  */

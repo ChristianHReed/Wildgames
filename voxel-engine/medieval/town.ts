@@ -1,5 +1,5 @@
 /**
- * Lakeside, the test town: a market square above the lake's north shore, a dozen timber houses round it, a watchtower
+ * Lakeby, the test town: a market square above the lake's north shore, a dozen timber houses round it, a watchtower
  * on its mound, fields to the west and pasture to the east, and a jetty to fish from. Your own hut stands by the west
  * road with its garden and kitchen (they are the game's: Fair Shores' home, in the realm's dress).
  *
@@ -191,9 +191,9 @@ export function townKinds(h: H): Kind[] {
 
 /** nets drying by the dock */
 export const RACK = { x: 4, z: 47.2, yaw: 0.15 };
-/** the harbour at Lakeside: the mid-size boats lie along the jetty's east side, off the shallows (game/layout.ts) */
+/** the harbour at Lakeby: the mid-size boats lie along the jetty's east side, off the shallows (game/layout.ts) */
 const dockOf = (h: H): Harbour => ({
-  id: "lakeside", name: "Lakeside dock", isle: "realm", x: JETTY.x, z: JETTY.z + 17, r: 38, sells: ["smack", "lugger"],
+  id: "lakeside", name: "Lakeby dock", isle: "realm", x: JETTY.x, z: JETTY.z + 17, r: 38, sells: ["smack", "lugger"],
   berths: { fish: { x: JETTY.x + 4, z: JETTY.z + 16.5, yaw: -Math.PI / 2, edge: [JETTY.x + 1.12, JETTY.z + 16.5] } }, slip: { x: JETTY.x - 2.4, z: JETTY.z + 13, yaw: -Math.PI / 2 }, desk: deskOf(BOOTH, h),
 });
 /** the town as the game sees it (game/layout.ts) */
@@ -203,7 +203,7 @@ export function townLayout(h: H): Layout {
     isle: "realm",
     garden: GARDEN, plot2: PLOT2, cook: COOK, home: HOME, barn: BARN, homestead: HOMESTEAD, wheat: WHEAT, beach: shore(h),
     jars: { x: -42.4, z: -15.2, yaw: 0 }, rack: { x: -42.4, z: -6.4, yaw: 0 }, smoke: { x: -45.6, z: -6.4, yaw: 0 }, compost: { x: -46.8, z: -16, yaw: 0 },
-    market: { x: -8, z: -6.6, yaw: 0, name: "Lakeside market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-12.1, -2.4]],
+    market: { x: -8, z: -6.6, yaw: 0, name: "Lakeby market", prices: {} }, regulars: [[-10.9, -4.9], [-5.2, -4.6], [-12.1, -2.4]],
     depot: { ...DEPOT, y: h(DEPOT.x, DEPOT.z) }, angler: { mend: [JETTY.x + 0.7, 0.62, JETTY.z + 2.4], fish: [JETTY.x - 0.75, 0.62, JETTY.z + 16], face: -Math.PI / 2 }, harbours: [dockOf(h)],
     boxes: () => [
       ...spotsAt("barrel", [on(15.2, -4, 0), on(15.3, -3.2, 0.5), on(-10.2, 47.6, 0)]),

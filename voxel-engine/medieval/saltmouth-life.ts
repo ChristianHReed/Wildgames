@@ -1,8 +1,8 @@
 /**
- * What there is to do in Saltmouth (saltmouth.ts is its plan): the harbourmaster and the shipwright on the quay (the game's
+ * What there is to do in Saltwick (saltmouth.ts is its plan): the harbourmaster and the shipwright on the quay (the game's
  * own: game.ts, layout.ts `Harbour`), the salter, the cooper, the sailmaker and the fishmonger at their trades, the custom
  * house and its book of prices, the Mermaid, the crane, the salt pans, the beacon on the hill and a notice board with
- * freight for a boat. The same lists over the same places and trades as Millford (millford-life.ts).
+ * freight for a boat. The same lists over the same places and trades as Millwath (millford-life.ts).
  */
 import { feastStops, feastWork } from "./feasts";
 import { served, type Dish } from "./dishes";
@@ -69,9 +69,9 @@ const customs: Trade = {
 };
 const MENU: Dish[] = [{ icon: "🍲", name: "Fish soup with saffron", fills: 58, cost: 11 }, { icon: "🐚", name: "A bowl of mussels", fills: 40, cost: 8 }, { icon: "🫓", name: "Ship's biscuit, tapped twice", fills: 16, cost: 2 }];
 const RUMOURS = [
-  "“The harbourmaster's got a three-master for sale. Sixteen crates. You'd need two hands and a deep breath.”", "“Keep to the middle of the river and you'll never touch the bottom. Mostly.”", "“They'll pay silly money for our spices in Millford. I've seen it. I've done it.”",
+  "“The harbourmaster's got a three-master for sale. Sixteen crates. You'd need two hands and a deep breath.”", "“Keep to the middle of the river and you'll never touch the bottom. Mostly.”", "“They'll pay silly money for our spices in Millwath. I've seen it. I've done it.”",
   "“There's tuna past the headland, if your rod can stand it.”", "“Odo's salt goes in everything here. Even the beer. Especially the beer.”", "“Whales! Big as the custom house! No, bigger. No, I hadn't.”",
-  "“A lugger brings in forty fish at a haul. Then Gunnora has you gut them.”", "“The barge to Lakeside goes when you've paid. That's the timetable.”",
+  "“A lugger brings in forty fish at a haul. Then Gunnora has you gut them.”", "“The barge to Lakeby goes when you've paid. That's the timetable.”",
 ];
 const inn: Trade = {
   id: "mermaid", name: "The Mermaid", icon: "🧜", who: "Hawise", hours: [0, 24], buys: [{ item: "Bread", n: 8, price: 15 }, { item: "Ale", n: 6, price: 15 }, { item: "Cabbage", n: 6, price: 4 }, { item: "Wild meat", n: 5, price: 10 }],
@@ -160,5 +160,5 @@ function portfolk(h: H): Job[] {
   jobs.push(...customerJobs(SALTMOUTH, REGULARS, PORT_MARKET));
   return jobs;
 }
-/** Saltmouth's market, as the game trades at it (app.ts) */
+/** Saltwick's market, as the game trades at it (app.ts) */
 export const PORT_MARKET = { x: MARKET.x, z: MARKET.z, yaw: MARKET.yaw, name: `${TOWN3} market`, prices: {} as Record<string, number> };

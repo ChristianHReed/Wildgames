@@ -1,4 +1,4 @@
-/** Millford's and the castle's moving parts: the mill's wheel in the river, and the portcullis in the gate. */
+/** Millwath's and the castle's moving parts: the mill's wheel in the river, and the portcullis in the gate. */
 import { Tris, type Part } from "../farm/farm-scene";
 import { put } from "../game/models";
 import type { Extra, ExtraCtx } from "../game/layout";

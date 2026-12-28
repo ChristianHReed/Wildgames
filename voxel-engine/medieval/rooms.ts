@@ -1,5 +1,5 @@
 /**
- * What stands in Lakeside's houses: each trade's own fittings along the left wall (the forge, the loom, the inn's kegs),
+ * What stands in Lakeby's houses: each trade's own fittings along the left wall (the forge, the loom, the inn's kegs),
  * a hearth and a bed in the homes. In the house's own space (its front door to +z), on its floor at 0.2 m; the table,
  * the stair and the lamps are the house's (island/med-kit.ts medHouse).
  */
