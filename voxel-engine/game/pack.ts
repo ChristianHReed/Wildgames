@@ -2,7 +2,7 @@
  * The backpack: a grid of slots over the bag (the bag itself stays a plain list of things and how many: farm/viewer.ts
  * `inventory`), and what stands near you to put things in.
  *
- *  - Things of a kind lie in one slot together, however many they are. Seeds and arrows go in a pouch and a quiver, and take no slot.
+ *  - Things of a kind lie in one slot together, however many they are. Seeds, gathered plants (`POUCHED`) and arrows go in pouches and a quiver, and take no slot.
  *  - It is never full in a way that loses anything: past its last slot it gets heavy, and you walk slower and can't run
  *    (`burden`) until something is eaten, sold or put away.
  *  - `PACKS`: what you begin with, and bigger ones to make (game/making.ts). They are owned like deeds.
@@ -26,8 +26,10 @@ export const FRIEND_SLOTS = 8;
 export const packOf = (has: (id: string) => boolean) => [...PACKS].reverse().find((p) => has(p.id)) ?? PACKS[0]!;
 
 const seeds = new Set(SEEDS.map((s) => s.item));
-/** it goes in the seed pouch or the quiver, not in a slot */
-export const inPouch = (k: string) => k === ARROW || seeds.has(k);
+/** what else a land gathers by the handful: it goes in the pouch too (medieval/terms.ts) */
+export const POUCHED = new Set<string>();
+/** it goes in a pouch or the quiver, not in a slot */
+export const inPouch = (k: string) => k === ARROW || seeds.has(k) || POUCHED.has(k);
 type Bag = Readonly<Record<string, number>>;
 export const slotsFor = (k: string, n: number) => (inPouch(k) || n < 1 ? 0 : 1);
 export const slotsUsed = (bag: Bag) => Object.entries(bag).reduce((a, [k, n]) => a + slotsFor(k, n), 0);

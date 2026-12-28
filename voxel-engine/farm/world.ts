@@ -926,13 +926,18 @@ export class World {
   /** the wild grass (farm/grass.ts), when the scene has it: cut and dug along with the crops */
   grass: Grass | null = null;
   private flowersCut = 0;
+  /** what a kind of wild thing gives now (Scene.gives, asked with the season: game/game.ts); not set: flowers, wood and nothing else */
+  gives: ((kind: string) => { item: string; n: number } | null | undefined) | null = null;
+  /** parts of a thing cut so far, until they make a whole one; and what fell out of a felled tree, picked up with the next bits */
+  private parts: Record<string, number> = {}; private windfall: Record<string, number> = {};
+  private share(item: string, n: number) { const v = (this.parts[item] ?? 0) + n, whole = Math.floor(v + 1e-6); this.parts[item] = v - whole; return whole; }
   /** cut the grass where `inside`; what comes off topples over, and is gathered: three plants make one bunch of flowers in the bag */
   private cutGrass(b: number[], inside: (x: number, y: number, z: number) => boolean) {
-    const off = this.grass?.cut(b, inside) ?? [];
+    const off = this.grass?.cut(b, inside) ?? [], grass = off.length ? this.gives?.("grass") : null, bloom = off.length ? this.gives?.("flower") : null;
     for (const c of off) {
       const f = cutting(c);
       this.flying.topple(f.t, f.bottom, f.top);
-      const o = this.flying.bits[this.flying.bits.length - 1]; if (o) { o.src = "Flowers"; o.amt = c.flower >= 0 && this.flowersCut++ % 3 === 0 ? 1 : 0; }
+      const o = this.flying.bits[this.flying.bits.length - 1]; const y = c.flower < 0 ? grass : bloom; if (o && y) { o.src = y.item; o.amt = this.share(y.item, y.n); } else if (o) { o.src = "Flowers"; o.amt = c.flower >= 0 && this.flowersCut++ % 3 === 0 ? 1 : 0; }
     }
     return off.length > 0;
   }
@@ -1131,7 +1136,7 @@ export class World {
     if (felled && top && !this.scene.topples) {
       top.wx = dz * 1.1; top.wz = -dx * 1.1; top.wy *= 0.3; top.vx = dx * 0.4; top.vz = dz * 0.4;
     }
-    if (felled) { this.felled.push(t); this.stumps.add(t); }
+    if (felled) { const f = this.stumps.has(t) ? null : this.gives?.(t.kind); if (f) this.windfall[f.item] = (this.windfall[f.item] ?? 0) + f.n; this.felled.push(t); this.stumps.add(t); }
     return felled ? "felled" : "notch";
   }
   /**
@@ -1166,7 +1171,12 @@ export class World {
   /** how many cut stalks count as one in the bag (a game with prices sets a handful: a swing cuts dozens) */
   sheaf = 1; private stalksCut = 0;
   private tagBits(t: Thing) {
-    const name = gatherName(t.kind);
+    const name = gatherName(t.kind), wild = t.crop ? this.gives?.(t.kind) : undefined;
+    if (wild !== undefined) { // (a plant of the wild: its worth is spread over its stalks)
+      const each = wild ? wild.n / t.crop!.stalks!.length : 0;
+      for (const b of this.flying.bits) if (!b.src) { b.src = wild?.item ?? name; b.amt = wild ? this.share(wild.item, each) : 0; }
+      return;
+    }
     // a stalk is one; a lump is worth more the bigger it is (a felled tree's top is a dozen wood, a chip is one)
     const nothing = /^meadow-green/.test(t.kind); // (ferns and reeds: cut like flowers, but none are among them)
     for (const b of this.flying.bits) if (!b.src) { b.src = name; b.amt = nothing ? 0 : b.stick ? (++this.stalksCut % this.sheaf ? 0 : 1) : Math.max(1, Math.round(b.r * 4)); }
@@ -1177,7 +1187,7 @@ export class World {
    * arrived this frame (name → how many).
    */
   gather(px: number, py: number, pz: number, dt: number, reach = 3) {
-    const got: Record<string, number> = {}, keep: typeof this.flying.bits = [];
+    const got = this.windfall, keep: typeof this.flying.bits = []; this.windfall = {};
     for (const b of this.flying.bits) {
       const g = b as Gatherable;
       if (b.src && b.still && !g.lie) { g.lie = 1; b.life = Math.max(b.life, b.age + 15); } // cut things lie a while, to be picked up

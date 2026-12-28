@@ -6,6 +6,7 @@
  * (0, 0) is the middle of the town's square; x runs east, z south, up is metres over the lake (which lies level with
  * the sea).
  */
+import { gives } from "./forage";
 import { hex, noise, smoothKinds, SWAY, packed, type Kind } from "../farm/farm-scene";
 import type { Scene } from "../farm/scene";
 import type { Placement } from "../voxelcore";
@@ -335,7 +336,7 @@ export function realmScene(phone: boolean): Scene {
   /** what stands in each tile: a kind, and where */
   let town: Map<string, { k: Kind; at: Placement[] }[]> | null = null, all: Kind[] = [];
   const scene: Scene = {
-    name: "realm", label: "The Realm",
+    name: "realm", label: "The Realm", gives,
     half: HALF, ymin: -14, ymax: 160, waterY: WATER_Y, floor: GRID, aoCell: 0.4, haze: 0.085, view: phone ? 1900 : 2600, thirdPerson: true, topples: true,
     heightAt, groundColor, innerOf, grass: grassAt, shore: shoreAt,
     kinds: () => smoothKinds(siteKinds(heightAt)),

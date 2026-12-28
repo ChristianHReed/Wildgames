@@ -225,7 +225,7 @@ export class Trolls implements Extra {
       const p = this.person(a.at); if (!p || p.safe || apart(p, a) > FOLLOWS || apart(p, TROLL_LAND) > TROLL_LAND.r + 8) { if ((a.left += dt) > (p?.safe && apart(p, a) < 12 ? 6 : 2)) this.send(a, "roam"); a.v *= 0.9; }
       else { a.left = 0; this.fight(a, p, dt, c); const d = apart(p, a); face = p; if (!a.blow && a.stun <= 0 && d > S.reach * 0.72) { to = this.way(a, p.x, p.z); pace = S.run; if (!to) a.stuck += dt * 2; } if (d < a.near - 0.4) { a.near = d; a.stuck = 0; } else { a.near = Math.max(a.near - dt * 0.1, d < 6 ? 99 : a.near); a.stuck += dt; } }
     } else {
-      if (who && !this.quiet() && !late && a.mood === "roam") { const back = Math.abs(turnTo(Math.atan2(who.x - a.x, who.z - a.z), a.yaw)) > 1.8, far = who.low ? (back ? SEES.behind : SEES.low) : SEES.up; if (off < far && Math.abs(who.y - a.y) < 14 && !this.all.some((o) => o !== a && (o.mood === "come" || o.mood === "wait") && o.at === who!.seat)) { a.at = who.seat; this.send(a, "come"); this.roar(a, 0.7); } }
+      if (who && !this.quiet() && !late && a.mood === "roam") { const back = Math.abs(turnTo(Math.atan2(who.x - a.x, who.z - a.z), a.yaw)) > 1.8, far = who.low ? (back ? SEES.behind : SEES.low) : SEES.up; if (off < far && Math.abs(who.y - a.y) < 14 && !this.all.some((o) => o !== a && (o.mood === "come" || o.mood === "wait" || o.mood === "busy") && o.at === who!.seat)) { a.at = who.seat; this.send(a, "come"); this.roar(a, 0.7); } }
       if (a.mood === "come" || a.mood === "wait") {
         const p = this.person(a.at), d = p ? apart(p, a) : 999; face = p ?? null;
         if (!p || this.quiet() || late || d > 48 || (p.safe && d > HEARS)) this.send(a, "roam");
@@ -258,7 +258,7 @@ export class Trolls implements Extra {
     const d = apart(a, this.you); if (Math.floor(a.ph / Math.PI) !== was && d < 32) { sfx("drop", { vol: 0.45 * (1 - d / 34), rate: 0.45 }); if (d < 8) buzz(10); }
   }
   private roar(a: Troll, vol = 1) { const d = apart(a, this.you); if (d < 90) sfx("growl", { vol: vol * (1 - d / 110), rate: TROLLS[a.id].growl }); }
-  private demand(a: Troll) { this.ctx?.say(this.quiet() ? "🧌 “Paid. Go on, then.”" : `🧌 ${TROLLS[a.id].name}: “${["Who walks on my stones? There is a toll", "Small one. Shiny things or supper. Which?", "Hrm. You smell of coins"][a.i]}.”`, 3.4); }
+  private demand(a: Troll) { this.ctx?.say(this.quiet() ? "🧌 “Paid. Go on, then.”" : `🧌 ${TROLLS[a.id].name}: “${["Who walks on my stones? There is a toll.", "Small one. Shiny things or supper. Which?", "Hrm. You smell of coins."][a.i]}”`, 3.4); }
   private rage(a: Troll, p: Person, why = "") {
     if (this.paid > -9 && this.quiet()) { this.paid = -9; this.save(); }
     if (a.mood !== "angry") { this.roar(a); if (p === this.you) this.ctx?.say(`🧌 ${why ? `“${why}!” ` : ""}Watch its arm, and be somewhere else when it comes down`, 3); else if (why) this.net.post?.({ k: "mad", to: p.seat, w: why }); }
@@ -282,7 +282,7 @@ export class Trolls implements Extra {
   /** its club comes down, or round, or it lets a rock go */
   private lands(a: Troll, kind: BlowKind, p: Person, c: ExtraCtx) {
     const S = TROLLS[a.id];
-    if (kind === "throw") { const d = apart(p, a), T = Math.max(0.7, d / 15), y = a.y + TALL[a.id], r = { x: a.x, y, z: a.z, vx: (p.x + 0 - a.x) / T, vy: (p.y + 0.6 - y) / T + 4.9 * T, vz: (p.z - a.z) / T, harm: S.harm * 0.6, from: S.name }; a.stuck = 0; this.rocks.push({ ...r, mine: true }); this.net.post?.({ k: "rock", r: [r.x, r.y, r.z, r.vx, r.vy, r.vz].map(cm) }); return; }
+    if (kind === "throw") { const d = apart(p, a), T = Math.max(0.7, d / 15), y = a.y + TALL[a.id], r = { x: a.x, y, z: a.z, vx: (p.x + 0 - a.x) / T, vy: (p.y + 0.6 - y) / T + 4.9 * T, vz: (p.z - a.z) / T, harm: S.harm * 0.45, from: S.name }; a.stuck = 0; this.rocks.push({ ...r, mine: true }); this.net.post?.({ k: "rock", r: [r.x, r.y, r.z, r.vx, r.vy, r.vz].map(cm) }); return; }
     const cx = a.x + Math.sin(a.yaw) * S.reach * 0.72, cz = a.z + Math.cos(a.yaw) * S.reach * 0.72; this.thud(cx, cz, kind === "slam");
     this.net.post?.({ k: "thud", x: cm(cx), z: cm(cz), s: kind === "slam" ? 1 : 0 });
     for (const q of this.folk) {
