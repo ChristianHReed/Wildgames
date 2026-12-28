@@ -17,6 +17,8 @@ import { broadAt, detailAt, dropAt, farAt, farSlope, flowAt, keepCalm, seaAt, sl
 import { ROCKS, type RockKind } from "./rocks";
 import { farThings } from "./afar";
 import { biomeAt, conifers, oldAt, sandAt, snowLine, wetAt } from "./biomes";
+import { DEN, ironAt } from "./ironwood";
+import { denKinds } from "./den";
 import { FAR, FOLIAGE, GROWS, TREES, TREE_YEAR, treeName, treeNo } from "./trees";
 import { PLANTS, STALKS, UNDER, UNDER_YEAR, type PlantName } from "./undergrowth";
 import { PATHS } from "./town";
@@ -34,6 +36,7 @@ const natural = (x: number, z: number) => { const b = broadAt(x + OX, z + OZ); r
 function keepPlaces() {
   for (const l of PATHS.lines) for (let i = 1; i < l.pts.length; i++) { const a = l.pts[i - 1]!, b = l.pts[i]!; keepCalm(a[0] + OX, a[1] + OZ, b[0] + OX, b[1] + OZ, 22, 60); }
   for (const { bounds: b } of SITES) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, w = (b.x1 - b.x0) / 2; keepCalm(x - w + OX, z + OZ, x + w + OX, z + OZ, (b.z1 - b.z0) / 2 + 40, 110); }
+  keepCalm(DEN.x + OX, DEN.z + OZ, DEN.x + OX, DEN.z + OZ, 26, 30);
   for (const [x, z] of [[-1530, -330], [-620, -740], [240, -1210]] as const) keepCalm(x + OX, z + OZ, x + OX, z + OZ, 130, 80); // (the barrows, the Ash and the elves' grove)
 }
 /** level the towns' ground (once the map is unpacked) */
@@ -57,7 +60,8 @@ function shoreAt(x: number, z: number) { const h = sited(x, z, natural(x, z)), [
 // (the ground keeps its colours in steps of 0x11, farm-scene.ts STEPS: anything between is rounded, and a warm grey may come out pink)
 const hexes = (...l: string[]) => l.map((c) => hex(c));
 const g = { a: hex("#74a04a"), b: hex("#679342"), c: hex("#84ad55"), dry: hex("#a3a85f"), wood: hex("#5a7a3c"), needles: hex("#6a5a3c"), heath: hex("#8a9258"),
-  litter: hex("#776644"), moss: hex("#557733"), mossB: hex("#668844"), ling: hex("#887766"), lingB: hex("#777744"), fell: hex("#889966"), fellB: hex("#aa9977"), dune: hex("#99aa66") };
+  litter: hex("#776644"), moss: hex("#557733"), mossB: hex("#668844"), ling: hex("#887766"), lingB: hex("#777744"), fell: hex("#889966"), fellB: hex("#aa9977"), dune: hex("#99aa66"),
+  iron: hexes("#443322", "#554433", "#334433", "#664433", "#445533") }; // (Ironwood: black mould, moss, and rust)
 const snow = hex("#eef2f6"), snowB = hex("#dfe6ee"), ice = hex("#cfdcea");
 const bed = [hex("#a89a70"), hex("#7c8a68"), hex("#4f6f66"), hex("#36565a")] as const;
 /** each country's sand: dry, a darker drift of it, wet, shells and shingle; and its bed under the first of the water */
@@ -110,6 +114,7 @@ function land(x: number, z: number, h: number, far: boolean): RGB {
   }
   if (h > 66 || (h > 50 && s > 0.3)) return n < 0.34 ? rockColor(x, z, h, "gold") : wide > 0.5 ? g.fell : n < 0.6 ? g.fellB : g.fell;
   if (h > 24 && s < 0.24) { const w = wetAt(x, z, h, s); if (w > 0.4 + fine * 0.2) return fine < 0.3 ? PEAT[0]! : pick(BOG, noise(x * 0.13, z * 0.13, 339)); }
+  const iron = ironAt(x, z); if (iron > 0.25 + fine * 0.5) return far ? mix(g.iron[1]!, g.iron[2]!, wide) : n < 0.3 ? g.iron[2]! : n < 0.55 ? g.iron[0]! : n < 0.72 ? g.iron[1]! : wide > 0.5 ? g.iron[3]! : g.iron[4]!;
   const wood = woodAt(X, Z);
   if (h > 38 && wood < 0.5) return n < 0.36 ? g.ling : n < 0.6 ? g.lingB : wide > 0.55 ? g.dry : g.heath;
   if (!far && wood > 0.5 && n < 0.62) {
@@ -150,17 +155,17 @@ function treeAt(i: number, j: number): Tree | null {
   if (r > Math.max(p, 0.16)) return null;
   const h = heightAt(x, z);
   if (h < 0.5 || h > 70 + hash(i, j, 905) * 12 || farSlope(x + OX, z + OZ) > 0.95) return null;
-  const high = conifers(x, z, h), giant = w > 0.5 ? giantIn(Math.floor(i / BLOCK), Math.floor(j / BLOCK)) : null, old = !!giant && giant.i === i && giant.j === j;
-  const by = w > 0.42 ? null : biomeAt(x, z, h), wet = by === "bank" || by === "bog" || (h < 1.8 && !high && waterAt(x, z) === "fresh");
+  const iron = ironAt(x, z) > 0.32 + hash(i, j, 912) * 0.36 && h > 1.4, high = iron || conifers(x, z, h), giant = w > 0.5 ? giantIn(Math.floor(i / BLOCK), Math.floor(j / BLOCK)) : null, old = !!giant && giant.i === i && giant.j === j;
+  const by = w > 0.42 || iron ? null : biomeAt(x, z, h), wet = by === "bank" || by === "bog" || (h < 1.8 && !high && waterAt(x, z) === "fresh");
   const thick = by === "shore" ? (h > 1.4 ? 0.1 : 0) : by === "heath" || by === "fell" ? Math.max(p, 0.12) : by === "bog" ? 0.05 : wet ? Math.max(p, 0.16) : by === "meadow" ? Math.max(p, 0.018 + 0.09 * smooth(0.6, 0.75, noise(x * 0.02, z * 0.02, 954))) : p;
   if (!old && r > thick) return null;
   if (h < 0.9 && !wet) return null;
   if (!by && h < 2 && seaAt(x + OX, z + OZ)) return null; // (a wood that comes down to the sea stops at the sand)
-  const stand = by === "shore" ? GROWS.shore : by === "heath" || by === "fell" ? GROWS.fell : wet ? GROWS.water : by === "meadow" && w < 0.2 ? GROWS.field : high ? GROWS.high : GROWS.low, k = hash(i, j, 906);
+  const stand = iron ? GROWS.iron : by === "shore" ? GROWS.shore : by === "heath" || by === "fell" ? GROWS.fell : wet ? GROWS.water : by === "meadow" && w < 0.2 ? GROWS.field : high ? GROWS.high : GROWS.low, k = hash(i, j, 906);
   // (brush at the wood's edge, and more of it under the trees; round a giant nothing else that is tall)
   const shaded = !!giant && !old && Math.max(Math.abs(giant.i - i), Math.abs(giant.j - j)) < 2, brush = !old && (shaded || k > (by === "shore" ? 0 : by === "heath" || by === "fell" ? 0.3 : by === "meadow" ? 0.55 : w < 0.42 ? 0.66 : 0.76));
   if (shaded && k > 0.62) return null;
-  const from = old ? (high ? GROWS.old.high : GROWS.old.low) : brush ? stand.brush : giant && k < 0.08 ? (["yew"] as const) : stand.trees, name = from[Math.floor(hash(i, j, 910) * from.length)]!;
+  const from = old ? (iron ? GROWS.old.iron : high ? GROWS.old.high : GROWS.old.low) : brush ? stand.brush : giant && !iron && k < 0.08 ? (["yew"] as const) : stand.trees, name = from[Math.floor(hash(i, j, 910) * from.length)]!;
   if (siteKeeps(x, z, old ? 5 : brush ? 2.2 : 3)) return null; // (the big ones stand back from the roads, their crowns reaching over)
   return { x, z, y: h - 0.1, kind: treeNo[name], yaw: Math.floor(hash(i, j, 908) * 4) * (Math.PI / 2), s: old ? 1 : [0.85, 1, 1.18][Math.floor(hash(i, j, 909) * 3)]! };
 }
@@ -263,7 +268,7 @@ export const rocksBy = (x: number, z: number, r: number): Rock[] => [...rocks(x 
 /** the wild animals' view of the land (wildlife.ts) */
 export const WILD = {
   heightAt, trunk: trunkAt, steep: (x: number, z: number) => slopeAt(x + OX, z + OZ), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
-  town: (x: number, z: number) => inTown(x, z),
+  town: (x: number, z: number) => inTown(x, z), iron: ironAt,
   salt: (x: number, z: number) => seaAt(x + OX, z + OZ), biome: (x: number, z: number) => biomeAt(x, z, heightAt(x, z)), plants: plantsBy, turf: (x: number, z: number) => grassAt(x, z)?.thick ?? 0,
 };
 function* trees(x0: number, z0: number, size: number) {
@@ -272,14 +277,14 @@ function* trees(x0: number, z0: number, size: number) {
     if (t && t.x >= x0 && t.x < x0 + size && t.z >= z0 && t.z < z0 + size) yield t;
   }
 }
-const canopy = hex("#3f6d34"), canopyPine = hex("#28492f");
+const canopy = hex("#3f6d34"), canopyPine = hex("#28492f"), canopyIron = hex("#1b2f33");
 const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 function farColor(x: number, z: number, h: number, step: number): RGB {
   if (step < 10 && h > 0.2) { const c = siteColor(x, z, step * 0.35); if (c) return c; }
   const c = land(x, z, h, true);
   if (h < 0.9 || h > 78 || step < 6) return c;
   const w = smooth(0.25, 0.7, woodAt(x + OX, z + OZ)) * (step > 10 ? 0.95 : 0.6) * (1 - smooth(68, 80, h));
-  return w < 0.02 ? c : mix(c, conifers(x, z, h) ? canopyPine : canopy, w * (0.8 + 0.2 * noise(x * 0.05, z * 0.05, 55)));
+  return w < 0.02 ? c : mix(c, ironAt(x, z) > 0.5 ? canopyIron : conifers(x, z, h) ? canopyPine : canopy, w * (0.8 + 0.2 * noise(x * 0.05, z * 0.05, 55)));
 }
 
 /** the land close to, for the map (game/helm.ts `SeaChart.close`): the light from the north-west, as on the map's broad picture */
@@ -308,6 +313,7 @@ function grassAt(x: number, z: number): { thick: number; tall: number; bloom: nu
   const shore = Math.min(1, (h - 0.7) * 1.4), steep = 1 - smooth(0.4, 0.95, s) * 0.5;
   if (siteKeeps(x, z, 0.3)) return { thick: 0.9 * shore, tall: 0.13, bloom: 0.02, y };
   const w = woodAt(x + OX, z + OZ), drift = smooth(0.48, 0.7, noise(x * 0.07, z * 0.07, 351)), verge = siteKeeps(x, z, 1.7) ? 0.55 : 1;
+  if (g.iron.includes(c)) return { thick: c === g.iron[4] ? 0.45 : 0.08, tall: 0.17, bloom: 0, y };
   if (c === g.needles) return { thick: 0.16, tall: 0.18, bloom: 0, y };
   const shade = 1 - 0.55 * smooth(0.45, 0.7, w), high = 1 - 0.55 * smooth(35, 60, h);
   return { thick: shore * steep * (0.35 + 0.65 * shade) * (c === g.heath ? 0.7 : 1), tall: verge * high * shade * (0.23 + 0.32 * drift + 0.08 * noise(x * 0.4, z * 0.4, 355)),
@@ -346,7 +352,7 @@ export function realmScene(phone: boolean): Scene {
     name: "realm", label: "The Realm", gives,
     half: HALF, ymin: -14, ymax: 160, waterY: WATER_Y, floor: GRID, aoCell: 0.4, haze: 0.085, view: phone ? 1900 : 2600, thirdPerson: true, topples: true,
     heightAt, groundColor, innerOf, grass: grassAt, shore: shoreAt,
-    kinds: () => smoothKinds(siteKinds(heightAt)),
+    kinds: () => smoothKinds([...siteKinds(heightAt), ...denKinds(heightAt)]),
     sea: { floorY: -11, floor: bed[3], wade: 1.15, clear: 6 },
     sway: { stalk: () => [...SWAY.stalk(), ...STALKS], leaf: () => [...SWAY.leaf(), ...LEAVES, ...FOLIAGE], year: () => [...TREE_YEAR, ...UNDER_YEAR] },
     spawn: { x: -11.4, y: 5.2, z: 0.6, yaw: -Math.PI / 2, pitch: -0.04 },
@@ -383,7 +389,7 @@ export function realmScene(phone: boolean): Scene {
       },
       farThings: (x0, z0, size) => farThings(x0, z0, size, heightAt),
       twigColor: FAR.twig,
-      treeColor: (x, z, conifer, far) => (conifer ? FAR.fir : far ? FAR.wood : FAR.broad)[Math.floor(hash(x, z, 911) * 3)]!,
+      treeColor: (x, z, conifer, far) => (conifer ? (ironAt(x, z) > 0.5 ? FAR.iron : FAR.fir) : far ? FAR.wood : FAR.broad)[Math.floor(hash(x, z, 911) * 3)]!,
     },
   };
   return scene;

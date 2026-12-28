@@ -22,6 +22,11 @@
  * All of them can be hunted with the bow (`quarry`): an arrow in the chest or the head does the most, one that only wounds
  * leaves the animal slower, so you can go after it, and a hunter that is hit runs, or (a bear, mostly) comes for you.
  *
+ * In Ironwood (ironwood.ts) live the great wolves, there and nowhere else, and no other hunter goes in. A pack of them minds you
+ * whether it is hungry or not, and hunts together: one comes at you while the others go round you and wait for their turn, and when
+ * you run they all come. Hurt, they turn on you rather than run. They stop at the forest's edge, and lose whoever leaves it.
+ * Each gives a great wolf's pelt (terms.ts: armor is made of them). A pack brought down is not followed by another for a while (`REST`).
+ *
  * Playing together (farm/online.ts), everyone meets the same animals. Each herd is kept by the device that brought it, which
  * tells the others where its animals are (`tell`); they draw them there, count them as about, and do not think for them
  * (`Herd.from`). What a player does to an animal another device keeps goes to that device (`told`), and so does nothing twice.
@@ -41,6 +46,7 @@ import { ARROW } from "../game/kit";
 import { arrowMesh } from "../farm/tools";
 import { buzz } from "../game/haptics";
 import type { PlaceAct, PlaceCtx } from "../game/places";
+import { PELT } from "./ironwood";
 import { ravenParts, wildBeasts, type WildKind } from "./beasts";
 import { EATS, Ecology, GRAZERS, HUNTERS, likes, suits, type Country, type Grazer, type Hunter, type Lot } from "./ecology";
 import type { Plant } from "./land";
@@ -70,6 +76,7 @@ const SPECS: Record<Kind, Spec> = {
   wolf: { name: "wolf", many: "wolves", icon: "🐺", walk: 1.5, run: 8.6, wind: 22, room: 1.6, meat: 0, bold: 0.4, nerve: 0.3, guard: 4, game: [0, 1], tough: 1.5, hull: [-0.45, 0.4, 0.18, 0.45, 0.84], head: [0.34, 0.85, 0.65, 1.05] },
   bear: { name: "bear", icon: "🐻", walk: 1.2, run: 8.1, wind: 20, room: 3, meat: 0, bold: 0.45, nerve: 0.6, guard: 8, game: [0, 2], tough: 4, hull: [-0.74, 0.62, 0.37, 0.4, 1.2], head: [0.58, 1.12, 0.65, 1.1] },
   lion: { name: "lynx", many: "lynxes", icon: "🐆", walk: 1.3, run: 10.4, wind: 11, room: 2, meat: 0, bold: 0.32, nerve: 0.4, guard: 6, game: [0, 1], tough: 1.7, hull: [-0.43, 0.4, 0.16, 0.42, 0.79], head: [0.34, 0.7, 0.64, 0.94] },
+  greatwolf: { name: "great wolf", many: "great wolves", icon: "🐺", walk: 1.6, run: 9.2, wind: 30, room: 2.6, meat: 0, bold: 0.8, nerve: 0.8, guard: 16, game: [0, 1], tough: 5, hull: [-0.72, 0.62, 0.3, 0.75, 1.4], head: [0.6, 1.3, 0.95, 1.6] },
 };
 /** which of the land's lots a kind is counted with */
 const lotOf = (k: Kind): Lot => (k === "stag" || k === "hind" ? "deer" : k);
@@ -79,10 +86,13 @@ const MEAL: Partial<Record<Kind, number>> = { hare: 0.4, goat: 0.8 };
 const DRY = 0.55, PARCHED = 480, EMPTY = 280, KNOWS = 190;
 /** an eaten plant is back after so many days (ecology.ts counts the days) */
 const BACK = 1;
+/** the great wolves' pack: how far off they mind you by day and by night (m), how far off those that wait keep (m), how long one has its turn, and how long till the next (s), how fast they go round you (m/s); and how long
+ * after a pack is dead the next comes (s) */
+const PACK = { sees: 36, night: 48, ring: 6.5, turn: 5, gap: 0.8, round: 3.6 }, REST = 360;
 /** past this hungry (0..1) it hunts; past this it thinks of you too; and how long from full to starving (s) */
 const HUNTS = 0.35, BOLD = 0.6, STARVES = 420;
 /** how long one gathers itself before it springs (s); how long it is in the air, and how fast (m/s); how long it takes to turn round after it missed */
-const WIND: Partial<Record<Kind, number>> = { wolf: 0.5, lion: 0.45, bear: 0.75 }, LEAP = 0.3, SPRING = 9, MISSED = 1.3;
+const WIND: Partial<Record<Kind, number>> = { wolf: 0.5, lion: 0.45, bear: 0.75, greatwolf: 0.6 }, LEAP = 0.3, SPRING = 9, MISSED = 1.3;
 /** how near a grazer lets somebody come (m): running or riding, walking, standing still; and crouched, creeping and still. */
 const BOLTS = { run: 26, walk: 13, stand: 6, creep: 5, crouch: 2.5 };
 /** Creeping nearer than `ear` (m) is heard bit by bit (so much a metre, at the edge and right beside it); keep still and it forgets (a second).
@@ -126,8 +136,8 @@ type Beast = BeastPose<Kind> & {
   crouch?: number; leap?: number; back?: [number, number];
   /** how much it has heard of somebody creeping up (0..1: at 1 it bolts) */
   heed?: number;
-  /** who it is after, charging */
-  at?: Person;
+  /** who it is after, charging; and (a great wolf) is it waiting for its turn, going round them this way */
+  at?: Person; waits?: 1 | -1;
   /** one another device keeps: where it was last heard to be (x, z, yaw) and how long ago; and till when what I did to it stands, whatever is heard */
   goal?: number[]; heard?: number; held?: number;
   /** how many arrows are in it, by whoever shot them */
@@ -138,13 +148,17 @@ type Act = { do: "drink" | "browse" | "fish" | "carrion"; x: number; z: number; 
 /** somebody the animals mind: you, or a friend online */
 type Person = { seat: number; x: number; y: number; z: number; v: number; safe: boolean; riding: boolean; low?: boolean };
 /** `from`: the player whose device keeps it (none: this one) */
-type Herd = { id: number; from?: number; x: number; z: number; hunter: boolean; list: Beast[]; told: boolean; seenT: number };
+type Herd = { id: number; from?: number; x: number; z: number; hunter: boolean; list: Beast[]; told: boolean; seenT: number;
+  /** (great wolves) whose turn it is to come at you, and how long yet (s) */
+  turn?: Beast; last?: Beast; turnT?: number };
 export type Land = {
   heightAt(x: number, z: number): number;
   /** how steep it is, how wooded */
   steep(x: number, z: number): number; wood(x: number, z: number): number;
   /** the town and its fields: no wild thing comes in */
   town(x: number, z: number): boolean;
+  /** how far inside Ironwood it is, 0 to 1 */
+  iron(x: number, z: number): number;
   /** a tree standing at a place (its trunk's middle) */
   trunk(x: number, z: number): { x: number; z: number } | null;
   /** what the water at a place is; what country it is; the low plants round it; how thick the grass is (0..1). (Without them, in tests: bare land) */
@@ -154,7 +168,7 @@ type V3 = [number, number, number];
 /** the speed of an arrow from a full draw (m/s: farm/viewer.ts); how much bigger a mark an animal is than its body, for thumbs (m) */
 const FULL = 60, KIND = 0.12;
 /** (online) what goes over the line as a number: its kind, how it stands, its mood; how often (s), and how often all of them; how near a friend must be to be told (m) */
-const KINDS: Kind[] = ["stag", "hind", "boar", "goat", "wolf", "bear", "lion", "hare"], STATES = ["graze", "walk", "look", "lie"] as const, MOODS: Mood[] = ["calm", "flee", "stalk", "chase", "charge", "eat", "dead"];
+const KINDS: Kind[] = ["stag", "hind", "boar", "goat", "wolf", "bear", "lion", "hare", "greatwolf"], STATES = ["graze", "walk", "look", "lie"] as const, MOODS: Mood[] = ["calm", "flee", "stalk", "chase", "charge", "eat", "dead"];
 const TELL = 0.2, TELL_ALL = 2.5, TOLD_FAR = 280;
 const cm = (v: number) => Math.round(v * 100) / 100;
 /** how often an animal makes up its mind (s) */
@@ -165,7 +179,7 @@ const apart = (a: { x: number; z: number }, b: { x: number; z: number }) => Math
 export class Wildlife implements Extra {
   mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true;
   private buf = new Float32Array(BEAST_ROOM); private n = 0;
-  private herds: Herd[] = []; private ids = 1; private t = 0; private lookT = 0; private rareT = 70; private shoutT = 0;
+  private herds: Herd[] = []; private ids = 1; private t = 0; private lookT = 0; private rareT = 70; private packT = 0; private shoutT = 0;
   private you: Person = { seat: 0, x: 0, y: 0, z: 0, v: 0, safe: true, riding: false };
   /** you, and the friends here */
   private folk: Person[] = [this.you];
@@ -181,11 +195,11 @@ export class Wildlife implements Extra {
   /** every animal about (for the tests) */
   get all() { return this.herds.flatMap((h) => h.list); }
   /** ground an animal can stand on */
-  private ok(x: number, z: number) { return this.land.heightAt(x, z) > 0.15 && !this.land.town(x, z) && this.land.steep(x, z) < 1.05; }
+  private ok(x: number, z: number, kind?: Kind) { return (kind !== "greatwolf" || this.land.iron(x, z) > 0.12) && this.land.heightAt(x, z) > 0.15 && !this.land.town(x, z) && this.land.steep(x, z) < 1.05; }
 
   /** ... or can get over: a narrow strip of wet or steep ground, with good ground on its far side (`way`: where it heads) */
-  private over(a: { x: number; z: number }, x: number, z: number, way: number) {
-    if (this.land.heightAt(x, z) < -0.5 || this.land.town(x, z) || this.land.steep(x, z) > 1.7) return false;
+  private over(a: { x: number; z: number; kind?: Kind }, x: number, z: number, way: number) {
+    if (a.kind === "greatwolf" || this.land.heightAt(x, z) < -0.5 || this.land.town(x, z) || this.land.steep(x, z) > 1.7) return false;
     return !this.ok(a.x, a.z) || this.ok(x + Math.sin(way) * 1.2, z + Math.cos(way) * 1.2) || this.ok(x + Math.sin(way) * 2.4, z + Math.cos(way) * 2.4);
   }
 
@@ -193,11 +207,12 @@ export class Wildlife implements Extra {
   /** a new herd, somewhere at (x, z) */
   add(kind: Lot, x: number, z: number, hunger = turnNow().hunger[0] + rnd() * (turnNow().hunger[1] - turnNow().hunger[0]), most = 99): Herd {
     const kinds: Kind[] = kind === "deer" ? [...Array<Kind>(turnNow().stags).fill("stag"), ...Array<Kind>(2 + Math.floor(rnd() * 4)).fill("hind")] : kind === "boar" ? Array<Kind>(2 + Math.floor(rnd() * 3)).fill("boar") : kind === "goat" ? Array<Kind>(3 + Math.floor(rnd() * 3)).fill("goat") : kind === "hare" ? Array<Kind>(1 + Math.floor(rnd() * 3)).fill("hare")
+      : kind === "greatwolf" ? Array<Kind>(3 + turnNow().pack).fill(kind) // (one of each look: greatwolf.ts, by its number)
       : kind === "wolf" ? Array<Kind>(2 + turnNow().pack + Math.floor(rnd() * 2)).fill("wolf") : [kind];
     if (kinds.length > most) kinds.length = Math.max(1, Math.floor(most));
     const herd: Herd = { id: this.ids++, x, z, hunter: !!SPECS[kinds[0]!].bold, list: [], told: false, seenT: 0 };
     kinds.forEach((k, i) => {
-      let X = x, Z = z; for (let q = 0; q < 8; q++) { const a = rnd() * TAU, r = i ? 2 + rnd() * 9 : 0; X = x + Math.cos(a) * r; Z = z + Math.sin(a) * r; if (this.ok(X, Z)) break; }
+      let X = x, Z = z; for (let q = 0; q < 8; q++) { const a = rnd() * TAU, r = i ? 2 + rnd() * 9 : 0; X = x + Math.cos(a) * r; Z = z + Math.sin(a) * r; if (this.ok(X, Z, k)) break; }
       const id = this.ids++;
       herd.list.push({ id, kind: k, state: "graze", ph: rnd() * 6, coat: id, x: X, y: this.land.heightAt(X, Z), z: Z, yaw: rnd() * TAU, v: 0, tx: X, tz: Z, herd, mood: "calm", t: rnd() * 8, think: rnd(), breath: SPECS[k].wind, hunger: herd.hunter ? hunger : rnd() * 0.7, thirst: rnd() * 0.5, prey: null, bite: 0, meat: 0, hurt: 0, stun: 0, darts: [], hides: 0, mine: false, down: 0, side: 1 });
     });
@@ -208,7 +223,7 @@ export class Wildlife implements Extra {
   bring(kind: Parameters<Wildlife["add"]>[0], x: number, z: number): boolean {
     for (let k = 0; k < 24; k++) {
       const a = rnd() * TAU, r = rnd() * 110, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r;
-      if (this.ok(X, Z) && this.folk.every((p) => Math.hypot(p.x - X, p.z - Z) >= 70)) { this.add(kind, X, Z, 0.7); return true; }
+      if (this.ok(X, Z, kind === "deer" ? undefined : kind) && this.folk.every((p) => Math.hypot(p.x - X, p.z - Z) >= 70)) { this.add(kind, X, Z, 0.7); return true; }
     }
     return false;
   }
@@ -243,6 +258,14 @@ export class Wildlife implements Extra {
         let r = rnd() * w.reduce((a, b) => a + b, 0); const i = r > 0 ? w.findIndex((v) => (r -= v) <= 0) : -1, kind = GRAZERS[i]; if (kind) this.add(kind, p[0], p[1], undefined, Math.round(left[kind]));
       }
     }
+    // in Ironwood, the pack: always one lot of great wolves about, and no other hunter
+    const iron = this.land.iron(ex, ez) > 0.1, pack = about.filter((h) => h.list[0]!.kind === "greatwolf");
+    this.packT -= 1.5; if (pack.length && pack.every((h) => h.list.every((a) => a.mood === "dead"))) this.packT = REST;
+    if (iron && !pack.length && this.packT <= 0) for (let k = 0; k < 10; k++) {
+      const a = rnd() * TAU, r = 75 + rnd() * 70, x = ex + Math.cos(a) * r, z = ez + Math.sin(a) * r;
+      if (this.land.iron(x, z) > 0.5 && this.ok(x, z) && this.folk.every((p) => Math.hypot(p.x - x, p.z - z) >= 70)) { this.add("greatwolf", x, z); break; }
+    }
+    if (iron) return;
     // a hunter only now and then, only one lot at a time, and never at the town's edge
     const night = sky.hour < 5.5 || sky.hour > 20.5;
     if ((this.rareT -= 1.5) <= 0) {
@@ -264,7 +287,7 @@ export class Wildlife implements Extra {
   private flee(a: Beast, from: { x: number; z: number }) {
     const d = apart(a, from) || 1, w = (rnd() - 0.5) * 0.7, dx = (a.x - from.x) / d, dz = (a.z - from.z) / d;
         a.mood = "flee"; a.t = 3 + rnd() * 2; a.prey = null; a.heed = 0;
-    for (const s of [w, w + 0.8, w - 0.8, w + 1.6, w - 1.6]) { const X = a.x + (dx * Math.cos(s) - dz * Math.sin(s)) * 34, Z = a.z + (dx * Math.sin(s) + dz * Math.cos(s)) * 34; if (this.ok(X, Z) || s === w - 1.6) { this.go(a, X, Z); if (this.ok(X, Z)) break; } }
+    for (const s of [w, w + 0.8, w - 0.8, w + 1.6, w - 1.6]) { const X = a.x + (dx * Math.cos(s) - dz * Math.sin(s)) * 34, Z = a.z + (dx * Math.sin(s) + dz * Math.cos(s)) * 34; if (this.ok(X, Z, a.kind) || s === w - 1.6) { this.go(a, X, Z); if (this.ok(X, Z, a.kind)) break; } }
   }
   /** does somebody make a grazer bolt? Creeping up on one is heard bit by bit: it lifts its head first, and calms down if you keep still */
   private hears(a: Beast, p: Person): boolean {
@@ -289,19 +312,26 @@ export class Wildlife implements Extra {
       return;
     }
     // a hunter. Charging at you:
+    const great = a.kind === "greatwolf";
     if (a.mood === "charge") {
+      if (great && this.land.iron(Y.x, Y.z) < 0.08) { this.calm(a, 6); return; } // (out of its wood: it lets them go)
       if (Y.safe || this.land.town(Y.x, Y.z) || a.breath <= 0 || off > 75) { this.calm(a, 5); a.hunger = Math.min(a.hunger, a.breath <= 0 ? BOLD - 0.02 : 1); return; }
-      this.go(a, Y.x, Y.z); return;
+      a.waits = great ? this.waiting(a, Y) : undefined;
+      if (a.waits) { const w = Math.atan2(a.x - Y.x, a.z - Y.z) + a.waits * 0.75; this.go(a, Y.x + Math.sin(w) * PACK.ring, Y.z + Math.cos(w) * PACK.ring); } else this.go(a, Y.x, Y.z);
+      return;
     }
     if (a.mood === "flee") { if (a.t <= 0) this.calm(a, 8); return; }
     if (a.mood === "eat") return;
-    if (!Y.safe && !this.land.town(Y.x, Y.z)) {
+    if (great && !Y.safe && this.land.iron(Y.x, Y.z) > 0.15 && a.breath > S.wind * 0.4 && off * (Y.low ? SNEAK.unseen : 1) < (night ? PACK.night : PACK.sees)) {
+      // (the pack comes together: at a walk while you are far, sure of itself)
+      if (rnd() < 0.3) { for (const o of a.herd.list) if (o.mood !== "dead" && o.mood !== "eat" && apart(o, a) < 60) { o.mood = "charge"; o.at = Y; o.bite = 0; o.prey = null; } this.coming(a, Y, off); return; }
+    } else if (great && a.mood === "calm" && a.hunger > HUNTS && !Y.safe && this.land.iron(Y.x, Y.z) > 0.15 && off > PACK.sees && off < 120 && rnd() < 0.04) { a.state = "walk"; a.t = 14; a.herd.x = Y.x; a.herd.z = Y.z; this.go(a, Y.x, Y.z); return; } // (it has your scent)
+    if (!great && !Y.safe && !this.land.town(Y.x, Y.z)) {
       // hungry, it dares more the nearer you are and the hungrier it is; by night more again. Fed, it only guards its ground
       const want = a.hunger > BOLD ? S.bold * ((a.hunger - BOLD) / (1 - BOLD) + 0.35) * clamp(1.5 - (off * (Y.low ? SNEAK.unseen : 1)) / (night ? 44 : 34), 0, 1) * (night ? 1.5 : 1) : 0;
       if (rnd() < want * 0.25 || (off * (Y.low ? SNEAK.unseen : 1) < S.guard! && rnd() < (a.kind === "bear" ? 0.1 : 0.03) + a.hunger * 0.1)) {
         for (const o of a.herd.list) if (o === a || (o.hunger > BOLD && apart(o, a) < 30 && o.mood !== "eat")) { o.mood = "charge"; o.at = Y; o.breath = SPECS[o.kind].wind * 0.5; o.bite = 0; }
-        if (Y === this.you) this.comes(a.kind); else { this.net.post?.({ k: "comes", to: Y.seat, kind: KINDS.indexOf(a.kind) }); if (off < 70) sfx("growl", { vol: 0.6 }); }
-        return;
+        this.coming(a, Y, off); return;
       }
       if (a.hunger < BOLD && off < 9 && Y.v > 3) { this.flee(a, Y); return; } // (fed and startled)
     }
@@ -340,16 +370,16 @@ export class Wildlife implements Extra {
     }
   }
   /** the water's edge at a place: where one can stand and drink, facing `yaw` */
-  private edge(x: number, z: number, yaw: number): { x: number; z: number; yaw: number } | null {
-    const s = Math.sin(yaw), c = Math.cos(yaw), dry = this.ok(x, z), way = dry ? 0.5 : -0.5;
+  private edge(x: number, z: number, yaw: number, kind?: Kind): { x: number; z: number; yaw: number } | null {
+    const s = Math.sin(yaw), c = Math.cos(yaw), dry = this.ok(x, z, kind), way = dry ? 0.5 : -0.5;
     for (let d = 0; Math.abs(d) < 12; d += way) {
-      const X = x + s * d, Z = z + c * d, on = this.ok(X, Z);
+      const X = x + s * d, Z = z + c * d, on = this.ok(X, Z, kind);
       if (on !== dry) { const px = dry ? X - s * 0.5 : X, pz = dry ? Z - c * 0.5 : Z; return this.land.heightAt(px + s * 1.6, pz + c * 1.6) < 0.05 || this.land.heightAt(px + s * 2.6, pz + c * 2.6) < 0 ? { x: px, z: pz, yaw } : null; }
     }
     return null;
   }
   /** can it walk straight there? (a cliff, a river or a town's edge may lie between) */
-  private clear(a: { x: number; z: number }, x: number, z: number) { const d = Math.hypot(x - a.x, z - a.z), n = Math.ceil(d / 1.5); for (let i = 1; i < n; i++) if (!this.ok(a.x + ((x - a.x) * i) / n, a.z + ((z - a.z) * i) / n)) return false; return true; }
+  private clear(a: { x: number; z: number; kind?: Kind }, x: number, z: number) { const d = Math.hypot(x - a.x, z - a.z), n = Math.ceil(d / 1.5); for (let i = 1; i < n; i++) if (!this.ok(a.x + ((x - a.x) * i) / n, a.z + ((z - a.z) * i) / n, a.kind)) return false; return true; }
   private set(a: Beast, act: Omit<Act, "until">) {
     a.act = { ...act, until: this.t + 14 + Math.hypot(act.x - a.x, act.z - a.z) / (SPECS[a.kind].walk * 0.9) }; a.state = "walk"; a.t = 1e3; this.go(a, act.x, act.z); return true;
   }
@@ -359,8 +389,8 @@ export class Wildlife implements Extra {
     if (a.thirst > DRY) {
       const w = this.water(a.x, a.z); if (w === undefined) { a.state = "look"; a.t = 0.5; return true; } // (it snuffs the air for it)
       const i = H.list.indexOf(a), side = ((i % 2 ? 1 : -1) * Math.ceil(i / 2)) * (S.room + 0.4);
-      const p = w && (this.edge(w.x + Math.cos(w.yaw) * side, w.z - Math.sin(w.yaw) * side, w.yaw) ?? w);
-      if (!p) a.thirst = 0.2; // (dew, and puddles)
+      const p = w && (this.edge(w.x + Math.cos(w.yaw) * side, w.z - Math.sin(w.yaw) * side, w.yaw, a.kind) ?? w);
+      if (!p || !this.ok(p.x, p.z, a.kind)) a.thirst = 0.2; // (dew, and puddles; a great wolf leaves its wood for nothing)
       else {
         // (where one goes to drink they all go)
         H.x = w.x - Math.sin(w.yaw) * 5; H.z = w.z - Math.cos(w.yaw) * 5;
@@ -372,7 +402,7 @@ export class Wildlife implements Extra {
     if (E.carrion) {
       let best: Beast | null = null, d = 130;
       for (const h of this.herds) if (h.from === undefined) for (const o of h.list) if (o.mood === "dead" && o.meat > 0 && lotOf(o.kind) !== lot && apart(a, o) < d) { d = apart(a, o); best = o; }
-      if (best && this.clear(a, best.x, best.z)) { const q = Math.atan2(a.x - best.x, a.z - best.z) + (rnd() - 0.5) * 1.6, r = S.hull[1] + 0.7; return this.set(a, { do: "carrion", x: best.x + Math.sin(q) * r, z: best.z + Math.cos(q) * r, yaw: q + Math.PI, dead: best }); }
+      if (best && this.ok(best.x, best.z, a.kind) && this.clear(a, best.x, best.z)) { const q = Math.atan2(a.x - best.x, a.z - best.z) + (rnd() - 0.5) * 1.6, r = S.hull[1] + 0.7; return this.set(a, { do: "carrion", x: best.x + Math.sin(q) * r, z: best.z + Math.cos(q) * r, yaw: q + Math.PI, dead: best }); }
     }
     if (E.fish && rnd() < 0.5) { const w = this.water(a.x, a.z); if (w && this.ecology.stock(w.x, w.z) > 0.15) return this.set(a, { do: "fish", ...w }); }
     if (E.plants.length && this.land.plants && rnd() < 0.75) {
@@ -450,6 +480,19 @@ export class Wildlife implements Extra {
     }
     for (const id of this.flocks.keys()) if (!seen.has(id)) this.flocks.delete(id);
   }
+  /** whoever it is after is told */
+  private coming(a: Beast, Y: Person, off: number) { if (Y === this.you) this.comes(a.kind); else { this.net.post?.({ k: "comes", to: Y.seat, kind: KINDS.indexOf(a.kind) }); if (off < 70) sfx("growl", { vol: 0.6 }); } }
+  /** (great wolves) must this one wait for its turn, and which way does it go round? One at a time comes at somebody who stands; one who runs has them all after them */
+  private waiting(a: Beast, Y: Person): 1 | -1 | undefined {
+    const H = a.herd, after = H.list.filter((o) => o.mood === "charge" && o.at === Y); if (after.length < 2 || Y.v > 3.5) return undefined;
+    H.turnT = (H.turnT ?? 0) - THINK / after.length; const T = H.turn;
+    // (its turn is over once it has bitten, missed or been knocked back)
+    if (!T || !after.includes(T) || T.stun > 0.3 || T.bite > 0.6 || (H.turnT <= 0 && T.crouch === undefined && T.leap === undefined)) {
+      if (T) { H.last = T; H.turn = undefined; H.turnT = PACK.gap; }
+      if (!H.turn && H.turnT! <= 0) { H.turn = after.filter((o) => o !== H.last && o.stun <= 0 && o.bite <= 0.6).sort((p, q) => apart(p, Y) - apart(q, Y))[0] ?? after[0]!; H.turnT = PACK.turn; }
+    }
+    return H.turn === a ? undefined : a.waits ?? (a.id % 2 ? 1 : -1);
+  }
   private step(a: Beast, dt: number, c: ExtraCtx) {
     const S = SPECS[a.kind]; a.t -= dt; a.bite -= dt; a.stun -= dt;
     if (a.mood === "calm") a.thirst = Math.min(1, a.thirst + dt / PARCHED); else a.act = undefined;
@@ -457,7 +500,8 @@ export class Wildlife implements Extra {
     if (a.mood === "dead") { a.v = 0; a.down += dt; return; }
     if ((a.think -= dt) <= 0) { a.think = THINK; this.mind(a, c); }
     const quick = a.mood === "chase" || a.mood === "charge" || a.mood === "flee";
-    a.breath = quick ? a.breath - dt : Math.min(S.wind, a.breath + dt * 0.7);
+    if (a.mood !== "charge") a.waits = undefined;
+    a.breath = quick && !a.waits ? a.breath - dt : Math.min(S.wind, a.breath + dt * 0.7);
     if (a.mood === "eat") {
       a.state = "graze"; a.v *= 1 - Math.min(1, dt * 6); a.hunger = Math.max(0, a.hunger - dt / 24);
       if (a.t <= 0) { a.hunger = a.light ?? 0; a.light = undefined; this.calm(a); }
@@ -467,7 +511,7 @@ export class Wildlife implements Extra {
     if (a.mood === "calm" && a.t <= 0 && !a.act && !this.needs(a)) {
       // graze here a while, lie down, look up, or move on, keeping with the herd
       const H = a.herd, r = rnd(), lead = a === H.list.find((o) => o.mood !== "dead"), night = sky.hour < 5 || sky.hour > 21.5;
-      if (lead && rnd() < 0.5) for (let k = 0; k < 4; k++) { const q = rnd() * TAU, far = a.hunger > 0.75 ? 60 : 24, X = H.x + Math.cos(q) * far, Z = H.z + Math.sin(q) * far; if (this.ok(X, Z)) { H.x = X; H.z = Z; break; } }
+      if (lead && rnd() < 0.5) for (let k = 0; k < 4; k++) { const q = rnd() * TAU, far = a.hunger > 0.75 ? 60 : 24, X = H.x + Math.cos(q) * far, Z = H.z + Math.sin(q) * far; if (this.ok(X, Z, a.kind)) { H.x = X; H.z = Z; break; } }
       if (!S.bold && r < (night ? 0.5 : 0.1)) { a.state = "lie"; a.t = 14 + rnd() * 24; }
       else if (r < 0.3) { a.state = "look"; a.t = 2 + rnd() * 3; }
       else if (r < 0.6 && !S.bold) { a.state = "graze"; a.t = 5 + rnd() * 9; a.turf = (this.land.turf?.(a.x, a.z) ?? 1) * (EATS[lotOf(a.kind)].grass ?? 0); }
@@ -482,13 +526,14 @@ export class Wildlife implements Extra {
       const look = 1.2 + a.v * 0.35, ahead = (y: number, r: number): [number, number] => [a.x + Math.sin(y) * r, a.z + Math.cos(y) * r];
       const trunk = this.land.trunk(...ahead(a.yaw, look)); if (trunk) { const s = Math.sin(a.yaw) * (trunk.z - a.z) - Math.cos(a.yaw) * (trunk.x - a.x); to = a.yaw + (s > 0 ? 0.9 : -0.9); }
       const see = a.act ? Math.min(look + 1, d) : look + 1; // (what it is after may lie at the very edge)
-      if (!this.ok(...ahead(to, see))) { const o = [0.6, -0.6, 1.2, -1.2, 1.9, -1.9].find((q) => this.ok(...ahead(to + q, see))); if (o !== undefined) to += o; else if (a.mood !== "charge") { if (a.act) a.act.until = 0; this.calm(a, 2); return; } }
+      if (!this.ok(...ahead(to, see), a.kind)) { const o = [0.6, -0.6, 1.2, -1.2, 1.9, -1.9].find((q) => this.ok(...ahead(to + q, see), a.kind)); if (o !== undefined) to += o; else if (a.mood !== "charge") { if (a.act) a.act.until = 0; this.calm(a, 2); return; } }
       const turn = turnTo(to, a.yaw), rate = quick ? 5 : 2;
       a.yaw += clamp(turn * 4, -rate, rate) * dt;
       const pace = quick ? S.run * (a.id % 5 === 0 ? 0.88 : 1) * (a.breath > 0 ? 1 : 0.55) * (1 - 0.45 * Math.min(1, a.hurt / S.tough)) : a.mood === "stalk" ? S.walk * 1.25 : a.act && d > 9 ? S.walk * 1.5 : S.walk;
       want = Math.min(pace, 0.2 + d * 1.6) * clamp(1.3 - Math.abs(turn) * 0.7, 0.1, 1);
       if (d < 0.6 && !quick) { if (a.mood === "calm" && !a.act) { a.state = "graze"; a.t = 3 + rnd() * 8; } }
     }
+    if (a.waits) want = Math.min(want, apart(a, a.at ?? this.you) < PACK.ring + 4 ? PACK.round : S.run);
     if (a.state === "lie" && !moving) want = 0;
     if (quick) a.state = "walk";
     if (a.stun > 0) want *= 0.12;
@@ -497,11 +542,11 @@ export class Wildlife implements Extra {
     if (a.mood === "charge" && a.bite > 0 && a.stun <= 0 && a.crouch === undefined && a.leap === undefined && apart(a, a.at ?? this.you) < 3.2) want = apart(a, a.at ?? this.you) < 2.2 ? 0 : Math.min(want, 1); // (having bitten, it circles before it comes again)
     a.v += (want - a.v) * Math.min(1, dt * (a.crouch !== undefined ? 9 : quick ? 3.2 : 4)); if (a.v < 0.01) a.v = 0;
     if (a.leap !== undefined) a.v = Math.max(SPRING, S.run * 1.15);
-    if (a.back) { const x = a.x + a.back[0] * dt, z = a.z + a.back[1] * dt, k = Math.exp(-dt * 7); if (this.ok(x, z)) { a.x = x; a.z = z; } a.back = Math.hypot(...a.back) < 0.2 ? undefined : [a.back[0] * k, a.back[1] * k]; }
+    if (a.back) { const x = a.x + a.back[0] * dt, z = a.z + a.back[1] * dt, k = Math.exp(-dt * 7); if (this.ok(x, z, a.kind)) { a.x = x; a.z = z; } a.back = Math.hypot(...a.back) < 0.2 ? undefined : [a.back[0] * k, a.back[1] * k]; }
     if (a.v) {
       let x = a.x + Math.sin(a.yaw) * a.v * dt, z = a.z + Math.cos(a.yaw) * a.v * dt;
       for (const o of a.herd.list) if (o !== a && o.mood !== "dead") { const e = apart(o, { x, z }), room = (S.room + SPECS[o.kind].room) / 2; if (e < room && e > 0.01) { x += ((x - o.x) / e) * 0.9 * dt; z += ((z - o.z) / e) * 0.9 * dt; } }
-      if (this.ok(x, z) || (moving && this.over(a, x, z, a.yaw))) { a.x = x; a.z = z; } else a.v *= 0.5;
+      if (this.ok(x, z, a.kind) || (moving && this.over(a, x, z, a.yaw))) { a.x = x; a.z = z; } else a.v *= 0.5;
     }
     a.y += (this.land.heightAt(a.x, a.z) - a.y) * Math.min(1, dt * 12);
     // caught it
@@ -525,7 +570,7 @@ export class Wildlife implements Extra {
         else if (c.hurt?.(`the ${S.name}`, a.x, a.z)) this.sated(a.herd);
       } else if ((a.leap += dt) > LEAP) { a.leap = undefined; a.bite = MISSED; }
     } else if (a.crouch !== undefined) { if ((a.crouch -= dt) <= 0) { a.crouch = undefined; if (off < 5) { a.leap = 0; a.yaw = Math.atan2(Y.x - a.x, Y.z - a.z); } } }
-    else if (a.bite <= 0 && level && off < reach + 1.1) { a.crouch = WIND[a.kind] ?? 0.5; if (apart(a, this.you) < 40) sfx("growl", { vol: 0.7, rate: 1.25 }); if (this.folk.length > 1) this.net.post?.({ k: "wind", id: a.id }); }
+    else if (a.bite <= 0 && !a.waits && level && off < reach + 1.1) { a.crouch = WIND[a.kind] ?? 0.5; if (apart(a, this.you) < 40) sfx("growl", { vol: 0.7, rate: 1.25 }); if (this.folk.length > 1) this.net.post?.({ k: "wind", id: a.id }); }
   }
 
   update(dt: number, t: number, c: ExtraCtx) {
@@ -558,18 +603,18 @@ export class Wildlife implements Extra {
         if (d < 45) this.darts(a, at);
       }
       // a word of warning, the first time a hunter shows itself
-      if (h.hunter && !h.told) { const a = h.list[0]!, S = SPECS[a.kind]; if (apart(a, Y) < 62 && !this.land.town(Y.x, Y.z)) { h.told = true; sfx(a.kind === "wolf" ? "howl" : "growl", { vol: 0.8 }); c.say(`${S.icon} ${h.list.length > 1 ? `${S.many![0]!.toUpperCase()}${S.many!.slice(1)}` : `A ${S.name}`} nearby. ${a.hunger > BOLD ? "Thin and hungry: keep your distance!" : a.hunger > HUNTS ? "Looking for something to eat" : "Well fed, and in no hurry"}`, 4); } }
+      if (h.hunter && !h.told) { const a = h.list[0]!, S = SPECS[a.kind]; if (apart(a, Y) < 62 && !this.land.town(Y.x, Y.z)) { h.told = true; sfx(a.kind === "wolf" || a.kind === "greatwolf" ? "howl" : "growl", { vol: 0.8 }); c.say(`${S.icon} ${h.list.length > 1 ? `${S.many![0]!.toUpperCase()}${S.many!.slice(1)}` : `A ${S.name}`} nearby. ${a.kind === "greatwolf" ? "They have smelled you. Stand and fight, or leave the wood" : a.hunger > BOLD ? "Thin and hungry: keep your distance!" : a.hunger > HUNTS ? "Looking for something to eat" : "Well fed, and in no hurry"}`, 4); } }
     }
     this.ravens(dt, t, eye);
     if (this.n || this.mesh.length) { this.mesh = this.buf.subarray(0, this.n); this.v++; }
     this.tell(dt);
   }
   private readonly sight = new Sight();
-  private comes(kind: Kind) { const S = SPECS[kind]; sfx("growl"); this.say(`${S.icon} The ${S.name} is coming for you! Guard and strike, shout, throw it food, or get to water`, 3.4); }
-  /** a blow stops it for a moment and throws it back; a bear that is about to spring only heeds one that is heavy enough */
+  private comes(kind: Kind) { const S = SPECS[kind]; sfx("growl"); this.say(kind === "greatwolf" ? `${S.icon} The pack is on you! They come one at a time: guard, strike back, and don't run` : `${S.icon} The ${S.name} is coming for you! Guard and strike, shout, throw it food, or get to water`, 3.4); }
+  /** a blow stops it for a moment and throws it back; a bear or a great wolf that is about to spring only heeds one that is heavy enough */
   private stop(a: Beast, secs: number, back?: [number, number]) {
     if (back) a.back = back;
-    if (a.kind === "bear" && (a.crouch !== undefined || a.leap !== undefined) && secs < 1) return;
+    if ((a.kind === "bear" || a.kind === "greatwolf") && (a.crouch !== undefined || a.leap !== undefined) && secs < 1) return;
     a.v = 0; a.bite = Math.max(a.bite, secs); a.stun = Math.max(a.stun, secs); a.crouch = a.leap = undefined;
   }
   /** they have had what they came for */
@@ -669,7 +714,7 @@ export class Wildlife implements Extra {
     },
     left: (seat, host) => {
       // (the host keeps on the animals of a friend who goes home; everyone else hears of them from the host)
-      for (const h of this.herds) if (h.from === seat && host) { h.from = undefined; h.id = this.ids++; for (const a of h.list) { a.id = this.ids++; a.goal = undefined; a.tx = a.x; a.tz = a.z; if (a.mood !== "dead") this.calm(a); else a.t = 300; } }
+      for (const h of this.herds) if (h.from === seat && host) { h.from = undefined; h.id = this.ids++; for (const a of h.list) { do a.id = this.ids++; while (a.kind === "greatwolf" && (a.id - a.coat!) % 3); /* (it keeps its look for everyone) */ a.goal = undefined; a.tx = a.x; a.tz = a.z; if (a.mood !== "dead") this.calm(a); else a.t = 300; } }
       this.herds = this.herds.filter((h) => h.from !== seat);
     },
   };
@@ -792,7 +837,7 @@ export class Wildlife implements Extra {
     } else buz(25);
     for (const o of a.herd.list) if (o.mood !== "dead" && o.mood !== "eat" && (o === a || apart(o, a) < 45)) {
       if (o.state === "lie") o.state = "look";
-      const angry = S.bold && apart(o, Y) < 45 && !Y.safe && !this.land.town(Y.x, Y.z) && rnd() < (a.kind === "bear" ? 0.65 : o.hunger > BOLD ? 0.35 : 0.1) + (blade ? 0.3 : 0); // (face to face it fights back more often than it runs)
+      const angry = S.bold && apart(o, Y) < 45 && !Y.safe && !this.land.town(Y.x, Y.z) && (a.kind !== "greatwolf" || this.land.iron(Y.x, Y.z) > 0.08) && rnd() < (a.kind === "greatwolf" ? 1 : a.kind === "bear" ? 0.65 : o.hunger > BOLD ? 0.35 : 0.1) + (blade ? 0.3 : 0); // (face to face it fights back more often than it runs)
       if (angry) { o.mood = "charge"; o.at = Y; o.breath = S.wind * 0.6; o.bite = 0; o.prey = null; if (o === a) sfx("growl"); }
       else { this.flee(o, Y); o.t = S.bold ? 14 : 6; if (S.bold) o.hunger = Math.min(o.hunger, BOLD - 0.05); }
     }
@@ -829,9 +874,9 @@ export class Wildlife implements Extra {
     }
     if (dead?.mine) {
       const a = dead, S = SPECS[a.kind];
-      out.unshift({ id: "wild:dress", icon: S.icon, label: `Dress the ${S.name}`, go: () => {
+      out.unshift({ id: "wild:dress", icon: S.icon, label: `Dress the ${a.kind === "greatwolf" ? "wolf" : S.name}`, go: () => {
         const got: string[] = [], n = Math.max(a.darts.length, a.shafts ?? 0); let worth = 0;
-        for (const [k, m] of [["Wild meat", a.meat], ["Hide", a.hides]] as const) if (m) { c.give(k, m); got.push(`+${m} ${c.icon(k)} ${k.toLowerCase()}`); worth += m * priceOf(k); }
+        for (const [k, m] of [["Wild meat", a.meat], [a.kind === "greatwolf" ? PELT : "Hide", a.hides]] as const) if (m) { c.give(k, m); got.push(`+${m} ${c.icon(k)} ${k.toLowerCase()}`); worth += m * priceOf(k); }
         if (a.kind === "stag") { c.give("Antler", 1); got.push(`+1 ${c.icon("Antler")} antler`); worth += priceOf("Antler"); }
         if (n) { c.give(ARROW, n); got.push(`+${n} ${c.icon(ARROW)}`); }
         this.take(a); buzz([15, 30, 15]); c.sound("rustle"); c.say(`${got.join(" · ")} (worth ${worth} 🪙${a.meat ? ", more cooked" : ""})`, 3);

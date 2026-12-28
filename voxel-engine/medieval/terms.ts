@@ -37,6 +37,7 @@ import { islander } from "../island/chain/folk";
 import { TELLERS, SHOP_TALK, ISLE_NEWS, HI, TIP, MEN, WOMEN } from "../game/talk";
 import { DEFAULT_LOOK, LEGS, OUTFITS, SPECIALS, TOPS } from "../farm/looks";
 import { hex } from "../farm/farm-scene";
+import { PELT } from "./ironwood";
 
 export const REALM = "realm", TOWN = "Lakeby";
 /** the second town, down the west road, as the market knows it (millford.ts) */
@@ -183,6 +184,9 @@ make("anvil", { gear: "boar-spear" }, { Iron: 2, Wood: 3, Stone: 1 }); make("anv
 make("anvil", { gear: "longsword" }, { Iron: 6, Leather: 1, Stone: 2 }); make("anvil", { gear: "mace" }, { Iron: 6, Leather: 1 });
 make("anvil", { gear: "kettle-hat" }, { Iron: 2 }); make("anvil", { gear: "mail-coif" }, { Iron: 3, Leather: 1 }); make("anvil", { gear: "great-helm" }, { Iron: 6, Leather: 1 });
 make("anvil", { gear: "steel-greaves" }, { Iron: 4, Leather: 1 }); make("anvil", { gear: "hauberk" }, { Iron: 7, Leather: 1 }); make("anvil", { gear: "coat-of-plates" }, { Iron: 11, Leather: 2, Cloth: 2 });
+// (what the great wolves of Ironwood give: ironwood.ts)
+PRICES[PELT] = 90; ICONS[PELT] = "🐺"; HOLDS.crate.takes.push(PELT); tellUse(PELT, "Off a great wolf, and they live only in Ironwood: 2 make a hood and 3 a mantle at the smith's anvil, the best armor there is");
+make("anvil", { gear: "wolf-hood" }, { [PELT]: 2, Leather: 1 }); make("anvil", { gear: "wolf-mantle" }, { [PELT]: 3, Iron: 4, Leather: 2 });
 make("wood", { item: "Planks", n: 2 }, { Wood: 3 }); make("wood", { box: "chest" }, { Planks: 8, Iron: 1 }); make("wood", { box: "crate" }, { Planks: 4 });
 make("wood", { gear: "longbow" }, { Wood: 4, Leather: 1, Antler: 1 }); make("wood", { gear: "horn-bow" }, { Planks: 2, Antler: 2, Hide: 2 });
 make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make("wood", { gear: "heater-shield" }, { Planks: 5, Iron: 2, Leather: 2 }); make("wood", { gear: "gilded-shield" }, { [GOLD]: 3, Planks: 5, Iron: 2, Leather: 2 });

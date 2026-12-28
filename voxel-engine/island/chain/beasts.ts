@@ -226,8 +226,10 @@ function henParts(coat: number, lo: boolean): Parts {
 }
 const COATS: Record<string, number> = { sheep: SHEEP.length, lamb: SHEEP.length, goat: GOATS.length, hen: HENS.length };
 const PARTS = new Map<string, Parts>(), OTHERS = new Map<string, (coat: number, lo: boolean) => Parts>();
-/** a kind of animal that is not of the farm (medieval/beasts.ts): its measures, how many coats it has, and its parts */
-export function addBeast(kind: string, build: Build, coats: number, make: (coat: number, lo: boolean) => Parts) { BUILDS[kind] = build; COATS[kind] = coats; OTHERS.set(kind, make); }
+/** a kind of animal that is not of the farm (medieval/beasts.ts): its measures (or one for each coat, where they are built differently), how many coats it has, and its parts */
+export function addBeast(kind: string, build: Build | readonly Build[], coats: number, make: (coat: number, lo: boolean) => Parts) { const l = Array.isArray(build) ? (build as readonly Build[]) : null; BUILDS[kind] = l ? l[0]! : (build as Build); if (l) OWN.set(kind, l); COATS[kind] = coats; OTHERS.set(kind, make); }
+const OWN = new Map<string, readonly Build[]>();
+const buildOf = (a: { kind: string; coat?: number }) => { const l = OWN.get(a.kind); return l ? l[Math.floor(a.coat ?? 0) % l.length]! : BUILDS[a.kind]!; };
 function partsOf(k: string, coat: number, lo: boolean): Parts {
   const N = COATS[k]!, c = ((Math.floor(coat) % N) + N) % N, key = `${k}${c}${lo ? "-" : ""}`; let p = PARTS.get(key);
   if (!p) PARTS.set(key, (p = OTHERS.has(k) ? OTHERS.get(k)!(c, lo) : k === "hen" ? henParts(c, lo) : k === "goat" ? goatParts(c, lo) : sheepParts(c, k === "lamb", lo)));
@@ -278,7 +280,7 @@ export type Around = {
 /** time goes by for one animal, now standing at (x, y, z) facing `yaw`: its feet, its neck and the rest follow */
 export function moveBeast(a: BeastPose<string>, x: number, y: number, z: number, yaw: number, t: number, dt: number, o: Around = {}) {
   if (dt <= 0) return;
-  const B = BUILDS[a.kind]!, hen = a.kind === "hen";
+  const B = buildOf(a), hen = a.kind === "hen";
   let r = a.rig;
   if (!r || Math.hypot(x - r.x, z - r.z) > 1.2) { const was = r; r = a.rig = newRig(B, hen, x, y, z, yaw); if (was) r.lie = was.lie; if (o.ground) for (const f of r.feet) f.y = f.gy = clamp(o.ground(f.x, f.z) - y, -0.25, 0.25); }
   // how it moves, from where it was
@@ -357,7 +359,7 @@ export type Drawn = {
 export const BEAST_ROOM = 7 * 3 * 2100;
 /** draw an animal standing in `at` into `out` from `n` on; returns the new end */
 export function drawBeast(out: Out, n: number, a: BeastPose<string>, at: Frame, t: number, o: Drawn = {}): number {
-  const hen = a.kind === "hen", B = BUILDS[a.kind]!, P = partsOf(a.kind, a.coat ?? 0, !!o.lo), soft = !o.flat, alpha = o.alpha ?? 41, held = !!o.held;
+  const hen = a.kind === "hen", B = buildOf(a), P = partsOf(a.kind, a.coat ?? 0, !!o.lo), soft = !o.flat, alpha = o.alpha ?? 41, held = !!o.held;
   const r = held ? null : a.rig ?? null, k = o.k ?? 1, root: Frame = k === 1 ? at : { m: mm(at.m, grow(k)), t: at.t };
   const emit = (part: Float32Array | null, f: Frame) => { if (part) n = put(out, n, part, f, soft, alpha); };
   const speed = r?.speed ?? 0, cyc = (r?.cycle ?? 0) * TAU, moving = clamp(speed / 0.35, 0, 1), T = t + a.ph * 2.3, down = r?.down ?? 0, lie = r?.lie ?? 0, alarm = r?.alarm ?? 0, look = r?.look ?? 0, nod = r?.nod ?? 0;

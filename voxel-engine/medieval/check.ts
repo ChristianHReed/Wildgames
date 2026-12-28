@@ -18,6 +18,7 @@ import { TITLE } from "./setting"; // (first, as on the page)
 import { sky } from "../farm/sky";
 import { Wildlife } from "./wildlife";
 import { Ecology, GRAZERS, HUNTERS, likes } from "./ecology";
+import { PELT } from "./ironwood";
 import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { PACK, TRADES } from "./lakeside";
 import { lakeside } from "./lakeside";
@@ -81,7 +82,7 @@ const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TR
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", PELT, ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -280,7 +281,7 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
 
 // ── creeping up on a deer: walking scares it, creeping all the way is heard, pausing gets you close, and from behind closer ──
 {
-  const flat = { heightAt: () => 5, steep: () => 0, wood: () => 0, town: () => false, trunk: () => null };
+  const flat = { heightAt: () => 5, steep: () => 0, wood: () => 0, town: () => false, iron: () => 0, trunk: () => null };
   /** how near somebody gets who comes at `v` m/s, pausing whenever it has heard this much; `behind` it, or before it */
   const nearest = (v: number, low: boolean, pause = 9, behind = false) => {
     const w = new Wildlife(flat), h = w.add("deer", 0, 0), a = h.list[0]!; h.list.length = 1; Object.assign(a, { x: 0, z: 0, yaw: 0 });
@@ -316,7 +317,7 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   for (const k of GRAZERS) for (let q = 0; q < 4; q++) if (!likes(k, q).length) problems.push(`a ${k} finds no plant it likes in ${seasonOf(q).id}`);
 
   // one of each, by a river, with what it likes growing about
-  const land = { heightAt: (x: number) => (x > 20 ? -1 : 5), steep: () => 0, wood: () => 0, town: () => false, trunk: () => null, salt: () => false, biome: () => "meadow" as const, turf: () => 0,
+  const land = { iron: () => 0, heightAt: (x: number) => (x > 20 ? -1 : 5), steep: () => 0, wood: () => 0, town: () => false, trunk: () => null, salt: () => false, biome: () => "meadow" as const, turf: () => 0,
     plants: (x: number, z: number, r: number) => [["bilberry", 4, 3], ["garlic", -5, 2], ["bracken", 2, -6], ["avens", -3, -4], ["thistle", 6, 0]].map(([kind, X, Z]) => ({ kind, x: X, z: Z, y: 5, yaw: 0, s: 1 }) as import("./land").Plant).filter((p) => Math.hypot(p.x - x, p.z - z) < r) };
   const P = { x: -30, z: 0, footY: 5, eye: [-30, 6, 0], swimming: false, low: false }; let ate = 0;
   const c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1], nibble: () => !!++ate }, seated: true, say() {}, clock: () => ({ day: 0, hour: 12 }) } as unknown as Parameters<Wildlife["update"]>[2];
@@ -331,6 +332,33 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   watch("bear", 240, (a) => { a.thirst = 0; a.hunger = 0.5; }, (a) => a.act?.do === "fish" && !!a.act.on, "fish");
   watch("wolf", 90, (a, w) => { a.thirst = 0; a.hunger = 0.5; const d = w.add("deer", 14, 8).list; d.length = 1; Object.assign(d[0]!, { x: 14, z: 8, mood: "dead", meat: 3, hides: 1, t: 900 }); }, (a) => a.mood === "eat", "eat what lies dead");
   sky.season = season;
+}
+
+// ── the great wolves of Ironwood: a pack comes for you one at a time, all of them after you if you run, and never past the edge of the wood ──
+{
+  Object.assign(navigator, { vibrate: () => true }); // (nobody's hand to buzz here)
+  const wood = { heightAt: () => 5, steep: () => 0, wood: () => 0.8, town: () => false, iron: (_x: number, z: number) => (z < 60 ? 1 : 0), trunk: () => null };
+  const meet = (runs: boolean) => {
+    const w = new Wildlife(wood), h = w.add("greatwolf", 0, 0), P = { x: 0, z: 25, footY: 5, eye: [0, 6, 25], swimming: false, low: false }; let bites = 0, first = 0, most = 0, out = -Infinity, ended = 0;
+    const c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1] }, seated: false, say() {}, hurt: () => { bites++; return false; } } as unknown as Parameters<Wildlife["update"]>[2];
+    if (new Set(h.list.map((a) => a.coat! % 3)).size !== 3) problems.push("a pack of great wolves lacks one of its three looks"); h.list.length = 3;
+    for (let t = 0; t < 60; t += 0.05) {
+      if (runs && h.list.some((a) => a.mood === "charge")) P.z = Math.min(100, P.z + 7.5 * 0.05);
+      (w as unknown as { herds: unknown[] }).herds = [h]; w.update(0.05, t, c);
+      most = Math.max(most, h.list.filter((a) => a.crouch !== undefined || a.leap !== undefined).length); out = Math.max(out, ...h.list.map((a) => a.z)); if (bites && !first) first = t; if (P.z > 60 && !ended && !h.list.some((a) => a.mood === "charge")) ended = t;
+    }
+    return { bites, first, most, out, ended, w, h };
+  };
+  const stand = meet(false), run = meet(true);
+  console.log(`three great wolves: ${stand.bites} bites in a minute on someone who stands still, the first after ${stand.first.toFixed(0)} s; ${run.bites} on someone who runs 35 m to the edge of the wood`);
+  if (stand.most !== 1) problems.push(`${stand.most} great wolves sprang at once`);
+  if (stand.bites < 10 || stand.bites > 30) problems.push("a pack of great wolves bites too seldom or too often");
+  if (run.out > 61) problems.push(`a great wolf came ${Math.round(run.out - 60)} m out of Ironwood`); if (!run.ended) problems.push("great wolves don't let go of someone who has left Ironwood");
+  // (brought down with a sword, it is skinned for one pelt)
+  const a = stand.h.list[0]!, got: Record<string, number> = {}; let blows = 0; while (a.mood !== "dead" && blows < 50) { blows++; stand.w.quarry.cut!(a.x, a.z + 1.5, 0, { reach: 1.75, harm: 0.75, stun: 0.5 } as never); }
+  const dress = stand.w.acts({ me: { x: a.x, z: a.z }, bag: {}, icon: () => "", give: (k: string, n: number) => { got[k] = (got[k] ?? 0) + n; }, sound() {}, say() {} } as never).find((o) => o.id === "wild:dress"); dress?.go({} as never);
+  console.log(`a great wolf takes ${blows} blows of an arming sword, and gives ${Object.entries(got).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(", ")}`);
+  if (got[PELT] !== 1 || got.Hide) problems.push("a great wolf is not skinned for one pelt");
 }
 
 // ── quests, on the land as it is ──

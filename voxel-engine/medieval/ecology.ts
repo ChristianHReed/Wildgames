@@ -25,7 +25,8 @@ import type { PlantName } from "./undergrowth";
 
 export type Grazer = "deer" | "boar" | "goat" | "hare";
 export type Hunter = "wolf" | "bear" | "lion";
-export type Lot = Grazer | Hunter;
+/** ... and the great wolves, who are not counted: there is one pack, in Ironwood (ironwood.ts) */
+export type Lot = Grazer | Hunter | "greatwolf";
 export const GRAZERS: readonly Grazer[] = ["deer", "boar", "goat", "hare"], HUNTERS: readonly Hunter[] = ["wolf", "bear", "lion"];
 
 type Food = {
@@ -46,6 +47,7 @@ export const EATS: Record<Lot, Food> = {
   wolf: { plants: [], prey: ["deer", "boar", "goat", "hare"], carrion: true },
   bear: { plants: [["bilberry", "ripe"], ["cloudberry", "ripe"], ["lingonberry", "ripe"], ["crowberry", "ripe"], ["garlic", "ripe"]], prey: ["deer", "boar"], fish: true, carrion: true },
   lion: { plants: [], prey: ["hare", "goat", "deer"], carrion: true },
+  greatwolf: { plants: [], prey: ["deer", "boar", "goat"], carrion: true },
 };
 /** what a kind likes to eat now, best first: only what is to be seen, and what has to be ripe only when it is */
 export const likes = (k: Lot, season: number): PlantName[] => {
@@ -59,7 +61,7 @@ const LOOKS = 4;
 /** how many of each a square all of one country feeds */
 const FEEDS: Partial<Record<Biome, Partial<Record<Grazer, number>>>> = {
   meadow: { deer: 4, hare: 5 }, greenwood: { deer: 3.5, boar: 3.5 }, pinewood: { deer: 2.5, boar: 1.5, goat: 1 }, oldwood: { deer: 2, boar: 4 },
-  heath: { deer: 1.5, goat: 4, hare: 4 }, fell: { goat: 5 }, bog: { deer: 1, hare: 1 }, bank: { deer: 1.5 }, shore: { hare: 2 },
+  ironwood: { deer: 4, boar: 5 }, heath: { deer: 1.5, goat: 4, hare: 4 }, fell: { goat: 5 }, bog: { deer: 1, hare: 1 }, bank: { deer: 1.5 }, shore: { hare: 2 },
 };
 /** how quickly each breeds (a day), how much one eats (a deer: 1), and what share of them a full lot of hunters takes in a day */
 const BREED: Record<Grazer, number> = { deer: 0.6, boar: 0.8, goat: 0.5, hare: 1.4 }, BITES: Record<Grazer, number> = { deer: 1, boar: 0.6, goat: 0.6, hare: 0.15 };
@@ -173,6 +175,7 @@ export class Ecology {
   // ── what happens to it ──
   /** one was killed at a place; `share`: how much of it counts (a hunter's kill is for the most part in the numbers already, `TAKES`) */
   lost(k: Lot, x: number, z: number, share = 1) {
+    if (k === "greatwolf") return;
     if (HUNTERS.includes(k as Hunter)) { const s = this.by(x, z); s.pack[k as Hunter] = Math.max(0, s.pack[k as Hunter] - 0.35 * share); return; }
     // (a herd ranges over several squares: what this one hasn't got is missing from the next)
     let one = share; const off = (s: Square) => Math.hypot((s.i + 0.5) * SQUARE - x, (s.j + 0.5) * SQUARE - z);
