@@ -45,8 +45,8 @@ def curtain(h, c, length=-10, sides=(1, -1), a0=34, a1=104, vol=1.7, x=9.6, wave
     r = h.m.rng
     for sx in sides:
         G = []; ths = [lerp(a0, a1, j / (n - 1)) for j in range(n)]
-        G.append(ov(h, part - sx * 1.0, [lerp(40, 112, j / (n - 1)) for j in range(n)], vol + .7)[0]); G.append(ov(h, sx * 24 + part, [lerp(44, 112, j / (n - 1)) for j in range(n)], vol + 1.1)[0])
-        for ph, o in ((44, vol + .7), (22, vol + .5), (4, vol)): G.append([h.hit(sx * th, ph + (6 if j == 0 else 0), o + (.45 if j % 2 else 0))[0] for j, th in enumerate(ths)])
+        G.append(ov(h, part - sx * 1.0, [lerp(40, 112, j / (n - 1)) for j in range(n)], vol + .7)[0]); G.append(ov(h, sx * 17 + part, [lerp(43, 112, j / (n - 1)) for j in range(n)], vol + 1.1)[0])
+        for ph, o in ((44, vol + .7), (22, vol + .5), (4, vol)): G.append([h.hit(sx * (th * (1 - (.42 if ph == 44 else .16 if ph == 22 else 0) * (1 - j / (n - 1)))) + part * .6 * (ph / 44) * (1 - j / (n - 1)), ph + (4 if j == 0 else 0), o + (.45 if j % 2 else 0))[0] for j, th in enumerate(ths)])
         for i in range(1, 4):
             u = i / 3; row = []
             for j, th in enumerate(ths):
@@ -103,7 +103,7 @@ def tufts(h, c, spec, n=5):
         u = i / max(1, n - 1); th = lerp(a, b, u); put(h, h.path([a * .3, lerp(a, b, u * .8), th], [62, 46, low + 6 * (i % 2)], [1.6, 2.4, 1.6]), 4.6, 1.5, c, tip=.12)
 
 
-def crown(h, c, sweep=0, up=0.0, side=0.0, top=True):
+def crown(h, c, sweep=0, up=0.0, side=0.0, top=True, big=1.0, wide=62):
     """short hair, thick on top: a dark close back and sides, then rows of fat wedges combed over the top and off the brow.
     `sweep`: thrown to one side in front, `up`: standing in spikes, `side`: tufts at the temples"""
     r = h.m.rng; m = h.m.on("head"); h.cap(dark(c, .84), off=1.9, crown=.8, th=16)
@@ -111,10 +111,11 @@ def crown(h, c, sweep=0, up=0.0, side=0.0, top=True):
         for sx in (1, -1):
             for i in range(6): p, d = h.hit(sx * (58 + 17 * i), 10 - 3 * i, .6); m.lock([p - V((0, -.01, .0)), p + d * 1.8 * h.k + V((0, 1.6, .6)) * h.k, p + d * (2.2 + 1.2 * side) * h.k + V((0, 4.2, .8 + 1.5 * (i % 2))) * h.k], d, [2.6 * h.k, 4.0 * h.k, .4 * h.k], [.8 * h.k, 1.6 * h.k, .2 * h.k], m.tint(c, .10), k=.04)
     for q, (t, n, L) in enumerate(() if not top else ((128, 6, 6.5), (100, 7, 7.0), (72, 7, 7.0), (46, 6, 5.8))):
+        n = max(3, round(n / big)); L *= .5 + .5 * big
         for i in range(n):
-            a = lerp(-62, 62, (i + .5 * 0) / (n - 1)) + r.uniform(-4, 4); P, N = ov(h, a, [t], 1.2); p, d = P[0], N[0]
+            a = lerp(-wide, wide, (i + .5 * 0) / (n - 1)) + r.uniform(-4, 4); P, N = ov(h, a, [t], 1.2); p, d = P[0], N[0]
             f = V((sweep * .55 + r.uniform(-.25, .25) + a / 260, (-.75 if q > 1 else -.35) + (.0 if not up else .30), .10 + up * .55)); f = (f - d * f.dot(d)).normalized(); l = L * h.k * r.uniform(.85, 1.2)
-            m.lock([p - f * l * .5, p + d * 1.7 * h.k, p + f * l * .6 + d * (1.3 + 2.4 * up) * h.k], d, [4.0 * h.k, 5.0 * h.k, .5 * h.k], [.8 * h.k, 1.9 * h.k, .2 * h.k], m.tint(c, .12), k=.04)
+            m.lock([p - f * l * .5, p + d * 1.7 * h.k, p + f * l * .6 + d * (1.3 + 2.4 * up) * h.k], d, [4.0 * big * h.k, 5.0 * big * h.k, .5 * h.k], [.8 * h.k, 1.9 * h.k, .2 * h.k], m.tint(c, .12), k=.04)
     if sweep:
         for i, (a, b, lo) in enumerate(((30, -26, 30), (12, -44, 22), (-10, -60, 12))): put(h, h.path([a, lerp(a, b, .6), b], [60, 46, lo], [2.0, 3.4, 2.4]), 6.4, 2.0, light(c, .05), tip=.10)
 
@@ -187,4 +188,21 @@ def fringe(h, c, part=16, side=-1):
     """hair combed from a side parting across the brow and behind the temple, in three broad planes"""
     s = side
     for t, p, w, k in (((part + 2, s * 18, s * 52, s * 84), (78, 74, 48, 8), 8.6, .97), ((part + 1, s * 12, s * 44, s * 72), (66, 62, 38, 0), 7.6, 1.0), ((part, s * 6, s * 34, s * 60), (56, 50, 28, -4), 6.2, 1.05)):
-        put(h, h.path(list(t), list(p), [1.2, 2.2, 2.6, 2.4]), [w * .5, w, w, w * .7], [.8, 1.8, 1.8, 1.0], dark(c, k), k=.03)
+        put(h, h.path(list(t), list(p), [.9, 1.9, 2.3, 2.2], [(s * 9.9, -6.4, 1), (s * 10.0, -6.6, -7)]), [w * .5, w, w, w * .85, w * .6, .5], [.7, 1.4, 1.5, 1.4, 1.2, .2], dark(c, k), k=.03)
+
+
+def waves(h, c, length, over=4.0, curl=1.5, n=10, a0=80, w=5.4, x=9.8):
+    """loose locks laid over the back and sides, each an S that swells and ends in a flicked-out point"""
+    r = h.m.rng
+    for i in range(n):
+        th = lerp(a0, 360 - a0, i / (n - 1)) + r.uniform(-4, 4); a = math.radians(th); X, Y = math.sin(a), -math.cos(a); L = length * r.uniform(.72, 1.05); s = 1 if i % 2 else -1; tail = []
+        for u in (.12, .42, .72, 1.0):
+            z = lerp(4, L, u); o = over * max(0, min(1, (2 - z) / 6)); R = x + 1.6 + o + curl * .55 * math.sin(u * 6.5 + s) + (curl * .9 if u == 1 else 0); t = s * curl * .75 * math.sin(u * 6.0 + .6)
+            tail.append((X * R - Y * t, max(Y * R, -2.5) * .95 + 1.6 + X * t, z))
+        put(h, h.path(th, [46, 18], [2.0, 2.6], tail), [w * .55, w * .95, w, w * 1.05, w * .8, w * .10], [.7, 1.5, 1.7, 1.7, 1.2, .2], dark(c, 1.08 if i % 3 else .88), k=.05)
+
+
+def forelock(h, c, sx=-1):
+    """two locks thrown over one brow, hanging past the eye"""
+    for th, w, z, q in ((26, 5.2, 9.5, 0), (46, 4.8, 6.5, 1)):
+        put(h, h.path([sx * th * .1, sx * th * .6, sx * th], [66, 48, 28], [2.2, 3.4, 3.2], [(sx * (4.6 + 3.2 * q), -11.4 + 2.6 * q, z + 4), (sx * (3.4 + 3.4 * q), -12.2 + 2.6 * q, z)]), [w * .6, w, w, w * .7, .4], [.8, 1.8, 1.7, 1.2, .2], light(c, .04 * q), k=.04)

@@ -95,14 +95,14 @@ def skull(m, o, k, c, horns=False, small=False, mane=None):
 def burrow():
     """the burrow folk: a big-eared, long-tailed forager, waist high to a warrior"""
     FUR_, FD, SK, PINK, GR = "#c06a44", "#9c5033", "#b85f40", "#d9785c", "#57504e"
-    sk = Skel(waist=.60, neck=.965, sh=.145, shz=.90, ua=.19, fa=.215, hip=.085, hipz=.54, th=.20, ankle=.08)
+    sk = Skel(waist=.60, neck=.965, sh=.128, shz=.90, ua=.19, fa=.215, hip=.085, hipz=.54, th=.20, ankle=.08)
     T = [(.42, .15, .12, .12, .01), (.50, .170, .14, .14, .01), (.60, .138, .115, .115, .005), (.70, .132, .110, .105, 0), (.82, .140, .110, .105, 0), (.90, .125, .09, .10, .005), (.95, .08, .065, .075, .0), (.98, .055, .05, .055, -.01)]
-    f = Figure("burrow", "slim", skel=sk, torso=T, neck=.052, arm=.95, seed=59); m = f.m; m.grain = .07; a = sk
-    f.torso(FUR_, .0); f.pelvis("#5a4632"); f.arms(SK, SK, off=.004); f.hands("#4a3a34", fist="", glove="#4a3a34", scale=1.25, tips=SK); f.bracer("#d9c79c", top=-.01, bot=.11, off=.018, point=.045); 
+    T = [(z, x * .88, a_ * .92, b_ * .92, y) for z, x, a_, b_, y in T]; f = Figure("burrow", "slim", skel=sk, torso=T, neck=.052, arm=.84, seed=59); m = f.m; m.grain = .07; a = sk
+    f.torso(FUR_, .0); f.pelvis("#5a4632"); f.arms(SK, SK, off=.004); f.hands("#4a3a34", fist="", glove="#4a3a34", scale=1.12, tips=SK); f.bracer("#d9c79c", top=-.01, bot=.11, off=.018, point=.045); 
     for k in "RL": f.band("farm" + k, .10, .05, "#5a4632", .050, .054, n=7)
     # baggy breeches, then legs that bend back like a hare's
     for k, sx in (("R", -1), ("L", 1)):
-        p = a.pivots()["thigh" + k]; m.on("thigh" + k).loft([[p + V((sx * .012 + math.sin(2 * math.pi * j / 9) * r, y - math.cos(2 * math.pi * j / 9) * r * 1.05, -d)) for j in range(9)] for d, r, y in ((-.05, .085, 0), (.04, .115, -.01), (.13, .120, -.03), (.19, .085, -.045), (.21, .05, -.045))], lambda i, j: "#5a4932" if fleck(i, j) else "#6b573c")
+        p = a.pivots()["thigh" + k]; m.on("thigh" + k).loft([[p + V((sx * .012 + math.sin(2 * math.pi * j / 9) * r, y - math.cos(2 * math.pi * j / 9) * r * 1.05, -d)) for j in range(9)] for d, r, y in ((-.05, .078, 0), (.04, .100, -.01), (.13, .106, -.03), (.19, .078, -.045), (.21, .05, -.045))], lambda i, j: "#5a4932" if fleck(i, j) else "#6b573c")
         p = a.pivots()["shin" + k]; q = lambda y, z, p=p, sx=sx: V((p.x + sx * .015, y, z))
         m.on("shin" + k).tube([q(-.045, .37), q(-.035, .32), q(.06, .20)], [.050, .046, .034], SK, n=7); m.tube([q(.06, .21), q(.045, .13), q(.0, .05)], [.036, .032, .036], SK, n=7)
         for i, (y, z, r) in enumerate(((-.018, .30, .050), (.012, .262, .046), (.040, .226, .042), (.055, .175, .042), (.044, .135, .041), (.024, .095, .044))): d = V((0, .8, -1)).normalized() if i < 3 else V((0, -.35, -1)).normalized(); c0 = q(y, z); m.tube([c0 - d * .020, c0 + d * .020], [r, r * .94], ["#cdb98e", "#7a6a55", "#a3412f"][i % 3], n=7)
@@ -111,7 +111,7 @@ def burrow():
     f.skirt("#7a5a3a", hem=.41, flare=.03, n=12, jag=.05, off=.012, gap=28, rows=3, col=lambda i, j: "#6b4d30" if fleck(i, j) else "#7a5a3a"); f.panel("#97302a", w=.10, hem=.34, off=.030, point=.04, rows=3, flare=.02); f.panel("#97302a", w=.12, hem=.42, deg=180, off=.034, point=.06, rows=3)
     f.torso("#8a5230", .014, z1=.90, col=lambda i, j: "#75421f" if fleck(i, j) else "#8a5230"); f.strap("#a5673c", (56, .88), (-48, .66), w=.034, off=.022, buckle=(.5, .018, "#b9b6a6")); f.belt("#5a3420", h=.045, z=.60, off=.028, bs=.032, bcol="#b4b2a4")
     for d in (40, 68, -40, -68): f.pouch("#8a5230" if d > 0 else "#75421f", d, z=.57, w=.062, h=.075, d=.034, stud=None)
-    f.cape("#525b36", low=.075, jag=.02, n=12, c2="#434a2c", off=.002, behind=.03, narrow=(.92, .92)); f.cowl("#5a6440", r=.052, drop=.004); f.hood_down("#525b36", 1.25)
+    f.cape("#525b36", low=.075, jag=.02, n=12, c2="#434a2c", off=-.004, behind=.02, narrow=(.90, .90)); f.cowl("#5a6440", r=.042, drop=.004); f.hood_down("#525b36", 1.08)
     # the tail: an S in rings
     P = [(0, .13, .50), (0, .22, .42), (0, .32, .30), (0, .43, .18), (.02, .55, .11), (.06, .67, .09), (.10, .76, .13), (.12, .79, .19)]; m.on("hips").tube(P, [.055, .052, .046, .040, .034, .027, .018, .003], lambda i, j: SK if (i + j) % 2 else FD, n=7)
     # the head: a long muzzle, big dark eyes, ears like sails
