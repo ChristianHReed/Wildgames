@@ -1,12 +1,12 @@
 /**
  * The giants of the eastern pass, the jötnar: four times as tall as you, and not people. This is how they are made and
- * how they move; what they do is giants-pass-life.ts.
+ * how they move; what they do is jotnar.ts.
  *
  * A giant is a dozen stiff pieces (`Piece`), each a flat-coloured, faceted mesh made about its own joint, set one on
  * another by `pose`. They overlap at the joints, so nothing has to bend. It faces +z and stands on y = 0; its joints are
  * in `J`, in metres.
  */
-import { ball, box, clamp, hx, loft, Low, mix, norm, shade, tube, type RGB, type V3 } from "../farm/lowmesh";
+import { ball, box, hx, loft, Low, mix, norm, tube, type RGB, type V3 } from "../farm/lowmesh";
 
 export type GiantKind = "rime" | "stone" | "elk";
 export type GiantRole = "guard" | "trader" | "wrestler" | "eater" | "rider";
@@ -282,4 +282,3 @@ export function posed(p: Pose, at: V3 = [0, 0, 0], yaw = 0, size = 1): Record<Pi
   }
   return out;
 }
-void clamp; void shade;

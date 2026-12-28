@@ -34,10 +34,10 @@ export const TROUGH_AT: Post = { x: 1318, z: -48.4, yaw: 0 }, TROUGH = { half: 3
 /** the two levers: yours, and beside it theirs, `big` times as big; each is held down at its -x end */
 export const LEVERS: readonly (Post & { big: number })[] = [{ x: 1335, z: -52, yaw: 0, big: 1 }, { x: 1337, z: -47.6, yaw: 0, big: 1.9 }];
 export const LEVER = { arm: 2.7, far: 1.7, pivot: 0.92, stone: 0.62 };
-export const GLOVE_AT: Post = { x: 1310.4, z: -51.6, yaw: 0.25 }, GLOVE = { hx: 1.35, back: -2.2, front: 2.1 };
+export const GLOVE_AT: Post = { x: 1310.4, z: -51.6, yaw: 0.25 }, GLOVE = { hx: 1.5, back: -2.2, front: 2.1 };
 export const HORN_AT: Post = { x: 1343.6, z: -58.2, yaw: -0.5 };
 /** the way up to the frost giants, and what stands on it: the toll stone, and the two stones that mark their ground */
-const WAY: readonly P2[] = [[1346, -52], [1354, -48], [1361, -42], [1367, -37], [1371.6, -31], [1373, -25], [1372, -20.4]];
+const WAY: readonly P2[] = [[1346, -52], [1354, -48], [1361, -42], [1367, -37], [1371.6, -31], [1373, -25], [1372, -21.8]];
 export const TOLL_AT: Post = { x: 1364.4, z: -34.6, yaw: 0.9 }, MARKS: readonly Post[] = [{ x: 1369.4, z: -26.6, yaw: 0.1 }, { x: 1376.6, z: -25.4, yaw: -0.1 }];
 export const SEAMS: readonly Post[] = [{ x: 1376.4, z: -15.6, yaw: -PI2 }, { x: 1376.6, z: -8.6, yaw: -PI2 - 0.15 }, { x: 1376.2, z: -1.2, yaw: -PI2 + 0.2 }];
 export const HOARD_AT: Post = { x: 1355, z: -2.4, yaw: 1.1 }, BONFIRE_AT: P2 = [1362, -9];
@@ -47,7 +47,7 @@ const ROAD: readonly P2[] = [[330, -60], [337, -95], [342, -132], [366, -166], [
 /** the race runs from the stone before the gate to the one with a flag on it, down the road, and back */
 export const RACE: readonly P2[] = [up(-0.04), [1274, -112], [1240, -128], [1200, -142], [1172, -160], [1138, -174], [1108, -196]];
 export const START_AT: Post = { x: 1291.4, z: -99.4, yaw: 0 }, TURN_AT: Post = { x: 1104.6, z: -200.4, yaw: 0.7 };
-PATHS.add([...ROAD], 1.8); PATHS.add([up(-0.04), up(0.5), up(1), [1316, -60], [1326, -53.6], [1338, -54.6], ...WAY], 1.6);
+PATHS.add([...ROAD], 1.8); PATHS.add([up(-0.04), up(0.5), up(1), [1314.6, -60.6], [1315.4, -53.4], [1324, -52.8], [1338, -54.6], ...WAY], 1.6);
 
 /** level ground among cliffs: beside it the rock is cut or banked up steeply and is soon as wild as it was, with none of a town's long green slopes */
 class Shelves extends Flats {
@@ -61,7 +61,7 @@ class Shelves extends Flats {
 }
 export const FLATS = new Shelves(11);
 /** how high the way up to the frost giants is at each of its points */
-const WAY_Y = [60, 60.4, 60.6, 61.6, 64, 66.6, 68.4];
+const WAY_Y = [60, 60.6, 61.4, 62.8, 65.2, 67.3, 68.3];
 const earth = [hex("#8a7a58"), hex("#7d6e50"), hex("#96885f"), hex("#857a5c")], frost = [hex("#dfe6ee"), hex("#cfdcea"), hex("#eef2f6")], rock = [hex("#777788"), hex("#888899"), hex("#666677")];
 const near = (x: number, z: number, p: readonly [number, number], r: number) => Math.hypot(x - p[0], z - p[1]) < r;
 /** it is snow underfoot on the frost giants' ground, trodden to rock where they walk */
@@ -73,7 +73,7 @@ export const GIANTS_PASS: Site = {
     // the ramp: short level pieces, a step of the ground's grid between them
     const n = Math.round((MOOT_Y - RAMP.y0) / 0.2), run = (RAMP.z1 - RAMP.z0) / n;
     for (let k = 0; k < n; k++) { const [x, z] = up((k + 0.5) / n); FLATS.add({ x0: x - 3.4, x1: x + 3.4, z0: z - run / 2, z1: z + run / 2 }, RAMP.y0 + k * 0.2, 0); }
-    FLATS.add({ x0: TOLL_AT.x - 1.6, x1: TOLL_AT.x + 1.6, z0: TOLL_AT.z - 1.5, z1: TOLL_AT.z + 1.5 }, 61.8, 0);
+    FLATS.add({ x0: TOLL_AT.x - 1.6, x1: TOLL_AT.x + 1.6, z0: TOLL_AT.z - 1.5, z1: TOLL_AT.z + 1.5 }, 62.6, 0);
     // the way up, the same: half a metre or so at a time
     for (let i = 1; i < WAY.length; i++) { const a = WAY[i - 1]!, b = WAY[i]!, m = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.55);
       for (let k = 0; k < m; k++) { const t = (k + 0.5) / m, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t; FLATS.add({ x0: x - 1.7, x1: x + 1.7, z0: z - 1.7, z1: z + 1.7 }, WAY_Y[i - 1]! + (WAY_Y[i]! - WAY_Y[i - 1]!) * t, 0); } }
@@ -166,7 +166,7 @@ export function leverRest(big: number): Part[] {
 }
 /** a glove one of the old giants dropped, big enough to sleep in: its cuff is the door (+z), its fingers lie out behind */
 export function glove(): Part[] {
-  const r = rng(909), t = new Tris(2, true), { hx, back, front } = GLOVE, N = 9, H = 2.15;
+  const t = new Tris(2, true), { hx, back, front } = GLOVE, N = 9, H = 2.7;
   const ring = (z: number, k: number) => Array.from({ length: N + 1 }, (_, i): V3 => { const a = Math.PI * (1 - i / N), s = Math.sin(a); return [Math.cos(a) * hx * k * (1 + 0.1 * s), s ** 0.72 * H * k, z]; });
   // the palm and the back of the hand: panels of hide over an arch, thick, sewn along the seams
   const Z = [front, 1.0, -0.2, -1.4, back], S = [1.04, 0.96, 1.0, 0.97, 0.8];
@@ -177,7 +177,7 @@ export function glove(): Part[] {
     } }
   t.box(-hx - 0.05, -0.12, back, hx + 0.05, 0.05, front, HIDED); t.box(-hx * 0.8, -0.05, back - 0.1, hx * 0.8, H * 0.76, back + 0.08, HIDED);
   // the cuff: fur all round the mouth
-  ring(front, 1.08).forEach((p, i) => { for (const dz of [0, 0.22]) boulder(t, [p[0], Math.max(0.12, p[1]), front + 0.02 + dz], 0.3, 0.2, 0.17, r, FUR[(i + (dz ? 1 : 0)) % 3]!, 0.5); });
+  for (const [dz, k] of [[0.02, 1.07], [0.26, 1.1]] as const) { const C = ring(front + dz, k); for (let i = 0; i < N; i++) t.tube([C[i]![0], Math.max(0.1, C[i]![1]), C[i]![2]], [C[i + 1]![0], Math.max(0.1, C[i + 1]![1]), C[i + 1]![2]], 0.2, 0.2, 7, FUR[(i + (dz > 0.1 ? 1 : 0)) % 3]!); }
   // four fingers and a thumb, stuffed with what the wind has blown into them
   for (const [x, len, k] of [[-1.0, 1.7, 0.36], [-0.34, 2.1, 0.4], [0.36, 2.0, 0.4], [1.02, 1.4, 0.34]] as const) { t.tube([x, 0.42, back + 0.15], [x * 1.12, 0.36, back - len * 0.6], k + 0.05, k, 8, HIDE); t.tube([x * 1.12, 0.36, back - len * 0.6], [x * 1.18, 0.24, back - len], k, k * 0.55, 8, HIDED); }
   t.tube([hx * 0.85, 0.5, -0.2], [hx + 0.95, 0.4, -1.0], 0.42, 0.36, 8, HIDE); t.tube([hx + 0.95, 0.4, -1.0], [hx + 1.25, 0.26, -1.75], 0.36, 0.2, 8, HIDED);

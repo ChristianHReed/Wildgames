@@ -9,7 +9,8 @@
  * Online, one player's device (the lowest seat near) moves the frost giants and tells the others; whether a club lands
  * on you is worked out on your own.
  */
-import { buzz, sfx } from "../game/audio";
+import { sfx } from "../game/audio";
+import { buzz } from "../game/haptics";
 import type { Blow, Hit, Shot } from "../game/arms";
 import type { Foe } from "../game/fight";
 import type { Extra, ExtraCtx, Guide, Noticed, Quarry } from "../game/layout";
@@ -26,7 +27,7 @@ import { inR } from "../island/chain/kit";
 import { CRAG, boulder } from "./giant";
 import { BONFIRE_AT, HOARD, HOARD_AT, LEVER, LEVERS, MOOT_Y, RACE, RIME, RIME_Y, START_AT, SHELTER_AT, THEIRS, TOLL_AT, TROUGH, TROUGH_AT, TURN_AT, by } from "./giants-pass";
 import { M } from "./kit";
-import { PIECES, TALL, apply, giant, posed, type GiantKind, type GiantRole, type Piece, type Pose } from "./jotun";
+import { PIECES, TALL, giant, posed, type GiantKind, type GiantRole, type Piece, type Pose } from "./jotun";
 
 type V3 = readonly [number, number, number];
 type Mood = "watch" | "roam" | "chase" | "wind" | "rest" | "kneel" | "lured" | "peace";
@@ -43,7 +44,7 @@ const RUN = 3.6, STROLL = 1.3, TOUGH = 12, SEES = 14, CREEPS = 5, WINDUP = 1.15,
 /** the horn holds them this long, and may be blown again after so long (s) */
 const LURED = 45, HORN_AGAIN = 150;
 /** what each contest needs, and what a win is worth after the first */
-const LIFT_SECS = 13, HEAVE = 0.052, SINK = 0.07, BITES = 9, HIS_BITE = 2.15, HIS_PACE = 8.9, AGAIN_PAYS = 40;
+const LIFT_SECS = 13, HEAVE = 0.044, SINK = 0.07, BITES = 9, HIS_BITE = 2.3, HIS_PACE = 8.9, AGAIN_PAYS = 40;
 export const SPOILS = { iron: 3, coins: 40 }, HOARDED = 90;
 export const TOLL = [["Ale", 1], ["Ham", 1], ["Roast meat", 2], ["Wine", 1]] as const;
 export type Contest = "lift" | "race" | "eat";
@@ -92,7 +93,7 @@ function lodOf(kind: GiantKind, role: GiantRole, l: number): Lod {
 export class Jotnar implements Extra, TalkInteraction {
   mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true;
   private buf = new Float32Array(200000); private n = 0; private sight = new Sight(); private t = 0; private still = 0;
-  readonly all: G[] = GIANTS.map((g, i) => ({ i, name: g.name, kind: g.kind, role: g.role, home: { x: g.x, z: g.z, yaw: g.yaw }, x: g.x, y: this.h(g.x, g.z), z: g.z, yaw: g.yaw, v: 0, ph: i * 1.3, mood: "watch", t: 4 + i * 3, hurt: 0, heed: 0, aim: { x: g.x, z: g.z }, to: null, at: 0, sore: 0, struck: false, goal: null, face: null, pose: zero() }));
+  readonly all: G[] = GIANTS.map((g, i) => ({ i, name: g.name, kind: g.kind, role: g.role, home: { x: g.x, z: g.z, yaw: g.yaw }, x: g.x, y: 0, z: g.z, yaw: g.yaw, v: 0, ph: i * 1.3, mood: "watch", t: 4 + i * 3, hurt: 0, heed: 0, aim: { x: g.x, z: g.z }, to: null, at: 0, sore: 0, struck: false, goal: null, face: null, pose: zero() }));
   private guards = this.all.filter((g) => g.role === "guard");
   /** the day (+1) the toll was last paid, each guard was last beaten, and the hoard last robbed */
   private shared = { paid: 0, beat: [0, 0] as number[] };
@@ -101,10 +102,12 @@ export class Jotnar implements Extra, TalkInteraction {
   private day = 0; private horn = -1e9; private c: PlaceCtx | null = null; private talkAt = false;
   bout: Bout | null = null;
   constructor(private h: (x: number, z: number) => number, private hears: (who: string, g: Jotnar) => Talk) {
-    try { const s = JSON.parse(localStorage.getItem(this.key) ?? "{}"); if (s.shared) this.hear(s.shared); Object.assign(this.own, s.own); } catch { /* nothing remembered */ }
+    for (const g of this.all) g.y = h(g.x, g.z);
+    try { this.hear(JSON.parse(localStorage.getItem(this.key) ?? "{}")); Object.assign(this.own, JSON.parse(localStorage.getItem(this.mineKey) ?? "{}")); } catch { /* nothing remembered */ }
   }
-  private readonly key = `${setting.save}giants-1`;
-  save() { try { localStorage.setItem(this.key, JSON.stringify({ shared: this.shared, own: this.own })); } catch { /* private mode */ } }
+  /** (what you won is your own, and goes with you to a friend's land: game/saves.ts) */
+  private readonly key = `${setting.save}island-giants-1`; private readonly mineKey = `${setting.save}island-giant-wins-1`;
+  save() { try { localStorage.setItem(this.key, JSON.stringify(this.shared)); localStorage.setItem(this.mineKey, JSON.stringify(this.own)); } catch { /* private mode */ } }
   private hear(m: Record<string, any>) { if (Number.isFinite(m.paid)) this.shared.paid = m.paid; if (Array.isArray(m.beat)) this.shared.beat = [0, 1].map((i) => (Number.isFinite(m.beat[i]) ? m.beat[i] : 0)); }
 
   // ── what stands between you and them ──
@@ -227,7 +230,7 @@ export class Jotnar implements Extra, TalkInteraction {
       if (apart(g, g.home) > 0.5) this.walk(g, g.home, 5, dt); else { g.v = 0; if (g.role !== "eater" && g.role !== "wrestler") this.turn(g, g.face ? Math.atan2(g.face.x - g.x, g.face.z - g.z) : g.home.yaw, dt); }
     }
     // (you look up at whom you talk to)
-    if (this.talkAt) { this.talkAt = false; P.pitch = 0.34; }
+    if (this.talkAt) { this.talkAt = false; P.pitch = 0.55; }
     // (a long way off, they are drawn afresh ten times a second)
     if (d0 > 150 && !racing && (this.still += dt) < 0.1) return; const dd = this.still > 0.1 ? this.still : dt; this.still = 0;
     this.n = 0; this.sight.look(c.host); const eye = c.host.aimFrom?.() ?? P.eye;
@@ -336,7 +339,7 @@ export class Jotnar implements Extra, TalkInteraction {
       // he runs the road, out and back again
       const his = Math.floor(B.his), P = his < RACE.length ? RACE : [...RACE].reverse(), to = P[his % RACE.length]!;
       if (this.walk(g, { x: to[0], z: to[1] }, HIS_PACE, dt, 3.2)) { B.his = his + 1; if (B.his >= RACE.length * 2) { this.lost("race"); this.end("🦌 Hrossthjof is home first, and hardly breathing. “Four legs,” he says, “and I beat you on two”"); return; } }
-      const goal = B.leg ? START_AT : TURN_AT; if (Math.hypot(Y.x - goal.x, Y.z - goal.z) < (B.leg ? 9 : 10)) { if (B.leg) { this.bout = null; this.won("race", x); } else { B.leg = 1; sfx("bell"); buzz(40); c.say("🚩 Round it, and home!", 1.8); } }
+      const goal = B.leg ? START_AT : TURN_AT; if (Math.hypot(Y.x - goal.x, Y.z - goal.z) < (B.leg ? 9 : 13)) { if (B.leg) { this.bout = null; this.won("race", x); } else { B.leg = 1; sfx("bell"); buzz(40); c.say("🚩 Round it, and home!", 1.8); } }
     }
   }
   private lost(k: Contest) { this.own[`lost-${k}`] = (this.own[`lost-${k}`] ?? 0) + 1; this.save(); buzz(120); }
@@ -414,9 +417,9 @@ export class Jotnar implements Extra, TalkInteraction {
 export const REINS = "knotted-reins";
 /** what a first win brings: something of yours for good, and the words with it */
 const PRIZE: Record<Contest, [string | null, string]> = {
-  lift: ["jotun-axe", "🪓 Your stone goes up first! Aurnir stares at it, then hands you a hatchet his daughter has grown out of. It is the Jotun axe, and you will want both arms"],
-  race: [REINS, "🪢 First home! Hrossthjof ties a knot in your reins that no man knows. “Now the horse has some of my breath.” It can gallop a quarter longer"],
-  eat: [null, "🍗 Not a crumb left at your end! Ofoti stops chewing. From today there is a place for you at the trough: a meal every day, as much as you can hold"],
+  lift: ["jotun-axe", "🪓 Your stone is up first! Aurnir hands you a hatchet his daughter has grown out of"],
+  race: [REINS, "🪢 First home! Hrossthjof ties a knot in your reins: your horse gallops a quarter longer from now on"],
+  eat: [null, "🍗 Not a crumb left at your end! From today there is a meal for you at the trough, every day"],
 };
 
 /** a ray at a giant: its body (an upright cylinder up to the shoulders) or its head (a ball), whichever it meets first */
@@ -445,7 +448,7 @@ function foodTris(mine: number, his: number): Tris {
   const t = new Tris(), L = TROUGH.half - 0.3, y = 0.62, N = 9;
   for (const [e, left, big] of [[-1, mine, 1], [1, his, 1.35]] as const) for (let i = 0; i < N; i++) { if (i >= Math.ceil(left * N - 1e-6)) continue; const x = e * (0.2 + (i / N) * (L - 0.2)), z = ((i * 7) % 5) * 0.12 - 0.24; // (eaten from the end inward)
     if (i % 3 === 2) t.box(x - 0.17 * big, y, z - 0.13, x + 0.17 * big, y + 0.2 * big, z + 0.13, hex("#c8924c"));
-    else { t.ellipsoid(x, y + 0.15 * big, z, 0.2 * big, 0.15 * big, 0.15 * big, i % 2 ? hex("#8a4a2c") : hex("#a05a34"), 7, 5); t.box(x + 0.16 * big, y + 0.12 * big, z - 0.025, x + 0.36 * big, y + 0.18 * big, z + 0.025, hex("#efe4cc")); } }
+    else { t.ellipsoid(x, y + 0.15 * big, z, 0.2 * big, 0.15 * big, 0.15 * big, 0, 7, () => (i % 2 ? hex("#8a4a2c") : hex("#a05a34"))); t.box(x + 0.16 * big, y + 0.12 * big, z - 0.025, x + 0.36 * big, y + 0.18 * big, z + 0.025, hex("#efe4cc")); } }
   return t;
 }
 function lidTris(open: boolean): Tris {
