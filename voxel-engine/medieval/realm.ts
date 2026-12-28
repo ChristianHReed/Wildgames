@@ -9,6 +9,7 @@
  */
 import bytes from "./realm.bin";
 import { noise } from "../farm/farm-scene";
+import { inDen, ironWood } from "./ironwood";
 
 /** metres a height sample; the realm's size in samples */
 export const CELL = 4;
@@ -302,8 +303,11 @@ export function detailAt(x: number, z: number, h: number) {
   const rough = h > 14 ? Math.min(1, (h - 14) / 30) * ((noise(x * 0.16, z * 0.16, 302) - 0.5) * 2.2 + (noise(x * 0.4, z * 0.4, 303) - 0.5) * 0.7) : 0;
   return (soft + rough) * Math.min(1, Math.max(0, (h - 0.4) / 1.6));
 }
-/** how wooded the map is here, 0..1 */
-export function woodAt(x: number, z: number) {
+/** Lakeby's square on the map (the forest of Ironwood is laid out from it) */
+const TOWN = [2100, 160] as const;
+/** how wooded the land is here, 0..1: the map's woods, and Ironwood closed up */
+export function woodAt(x: number, z: number) { const k = ironWood(x - TOWN[0], z - TOWN[1]); return k > 0 ? k + mapWood(x, z) * (1 - k) : inDen(x - TOWN[0], z - TOWN[1]) ? 0 : mapWood(x, z); }
+function mapWood(x: number, z: number) {
   const gx = Math.max(0, Math.min(FW - 1.001, (x / CELL / W + 0.5) * FW - 0.5)), gz = Math.max(0, Math.min(FH - 1.001, (z / CELL / H + 0.5) * FH - 0.5));
   const i = Math.floor(gx), j = Math.floor(gz), a = gx - i, b = gz - j, o = j * FW + i;
   const w = ((wood[o]! * (1 - a) + wood[o + 1]! * a) * (1 - b) + (wood[o + FW]! * (1 - a) + wood[o + FW + 1]! * a) * b) / 255;
