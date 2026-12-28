@@ -116,6 +116,8 @@ function transform(tris: number[], at: Placement) {
   return o;
 }
 
+/** how tall (m) a thing is that is never drawn as coarse voxels */
+const GIANT = 45;
 export class World {
   readonly CN: number; readonly NY: number;
   /** chunks along x and along z (the same unless the scene has a `window`) */
@@ -709,14 +711,17 @@ export class World {
       g.set(f); g.set(e, f.length);
       return { f: g, vox };
     }
-    return coarseMesh({ u: this.u, CN: this.CN, boxes: ch.m.boxes, ny: ch.m.ny, x0: ch.m.ox, y0: ch.m.oy, z0: ch.m.oz, box: ch.box,
+    // (a thing taller than a house on a hill, the Ash: the coarse grid is not stretched over it, which took seconds; it keeps its own shape)
+    const giant = (t: Thing) => t.hi[1]! - t.lo[1]! > GIANT, m = ch.m;
+    const box = !ch.things.some(giant) ? ch.box : ch.things.filter((t) => !giant(t)).reduce((b, t) => b.map((v, k) => (k < 3 ? Math.min(v, t.lo[k]!) : Math.max(v, t.hi[k - 3]!))), [m.ox, m.oy, m.oz, m.ox + m.nx * m.u, m.oy + m.ny * m.u, m.oz + m.nz * m.u]);
+    return coarseMesh({ u: this.u, CN: this.CN, boxes: ch.m.boxes, ny: ch.m.ny, x0: ch.m.ox, y0: ch.m.oy, z0: ch.m.oz, box,
       // (an untouched thing is passed as its shape and where it stands, so nothing is copied for it)
       things: ch.things.filter((t) => !t.gone).map((t) => {
         if (t.mesh || t.field) { const f = this.meshOf(t); return { f, area: (t.area ??= meanArea(f)) }; }
         let lines = t.crop ? cropLines.get(t.crop) : undefined;
         if (t.crop && !lines) { lines = stalkLines(t.crop.tris, t.crop.stalks!); cropLines.set(t.crop, lines); }
         // (a tree from ring 2, some 27 m, on)
-        const sh = t.brk.shell; if (L > 1 && sh.coarse) return { f: sh.coarse, at: t.at, area: 1 };
+        const sh = t.brk.shell; if (giant(t)) return { f: sh.look, at: t.at, area: 1, giant: true }; if (L > 1 && sh.coarse) return { f: sh.coarse, at: t.at, area: 1 };
         return { f: sh.look, at: t.at, lines, area: (t.area ??= meanArea(Float32Array.from(t.brk.shell.look)) * (t.at.scale ?? 1) ** 2) };
       }), gx: W0[0], gz: W0[2], heightAt, steps: STEPS, slopes: this.slopes, smooth: this.smooth, sways: swayKind, swaysExact: (r, g, b) => swayExact.has(exact(r, g, b)), mark: (f) => markSway(f), markSmooth: smoothMarks,
       sheet: paint }, L);
