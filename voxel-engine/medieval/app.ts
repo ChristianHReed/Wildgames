@@ -34,6 +34,8 @@ import { Campfires } from "../game/campfire";
 import { INNS, inTown } from "./towns";
 import { Diggings } from "./diggings";
 import { Wildlife, huntingNow } from "./wildlife";
+import { Den } from "./den";
+import { IRON } from "./ironwood";
 import { RealmMusic } from "./music";
 import { Quests } from "../game/quests";
 import { KEEP, LAKE, MILL, QUAY, QUESTS, VOWS } from "./quests";
@@ -69,8 +71,8 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   layout.work = (c) => { const here = nearest(c.me.x, c.me.z); return all.filter((t, i) => i === here || t.work.busy()).flatMap((t) => t.work.rows(c, false)); };
   // (what people ask of you, counted as work for their town and told at the foot of its board)
   const boards = [[LAKE, town.work], [MILL, second.work], [KEEP, hill.work], [QUAY, port.work]] as const;
-  layout.extras = () => { const wild = new Wildlife(WILD), quests = new Quests(QUESTS, heightAt, wild, (id) => boards.find(([k]) => k === id)?.[1].credit()); for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id); return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), new Deep(land.waterY ?? 0), ...all.flatMap((t) => t.extras()), wild, new Diggings(rocksBy), new Campfires(heightAt, noFire), new CarterWagon(town.ground)]; };
-  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: DEEP.name, at: [DEEP.x, DEEP.z], sea: true }], here: REALM, rough: roughOf, seas: [DEEP.x, DEEP.z, DEEP.none + 40], isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
+  layout.extras = () => { const wild = new Wildlife(WILD), quests = new Quests(QUESTS, heightAt, wild, (id) => boards.find(([k]) => k === id)?.[1].credit()); for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id); return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), new Deep(land.waterY ?? 0), ...all.flatMap((t) => t.extras()), wild, new Den(heightAt), new Diggings(rocksBy), new Campfires(heightAt, noFire), new CarterWagon(town.ground)]; };
+  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: "Ironwood", at: [IRON.x, IRON.z], wood: true }, { name: DEEP.name, at: [DEEP.x, DEEP.z], sea: true }], here: REALM, rough: roughOf, seas: [DEEP.x, DEEP.z, DEEP.none + 40], isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));
     return [c[0] * k, c[1] * k, c[2] * k];

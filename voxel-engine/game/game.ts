@@ -3130,7 +3130,7 @@ class CozyGame implements Game {
     const [x, z] = this.seaPos(), out: Way[] = [], at = (kind: Way["kind"], name: string, to: { x: number; z: number }, more?: Partial<Way>) => out.push({ kind, name, to: bearing(to.x - x, to.z - z), d: Math.hypot(to.x - x, to.z - z), ...more });
     let m = this.seated ? null : mapMark(); const near = m ? Math.hypot(m.x - x, m.z - z) : 0;
     if (m && near < (m.place ? 22 : 6) && !this.helm.mapMode) { this.hud.say(m.place ? `📍 Here you are: ${m.place}` : "📍 You're at your mark", 3); buzz(12); clearMark(); m = null; }
-    for (const q of seaChart()?.places ?? []) { const to = { x: q.at[0], z: q.at[1] }; if (m?.place !== q.name && Math.hypot(to.x - x, to.z - z) > 60) at(q.castle ? "castle" : "town", q.name, to); }
+    for (const q of seaChart()?.places ?? []) { const to = { x: q.at[0], z: q.at[1] }; if (m?.place !== q.name && Math.hypot(to.x - x, to.z - z) > 60) at(q.castle ? "castle" : q.wood ? "wood" : "town", q.name, to); }
     for (const f of this.friends) at("friend", f.name, f, { color: SEATS[f.seat]?.main });
     if (m) at("mark", m.place ?? "Your mark", m, { told: !quest });
     if (quest?.to && Math.hypot(quest.to.x - x, quest.to.z - z) >= 4) at("quest", quest.text, quest.to, { told: true });
@@ -4816,7 +4816,7 @@ class CozyGame implements Game {
   private hurt(by: string, x = this.who.x, z = this.who.z) {
     // rolling clear or a guard first (game/fight.ts); then your armor takes a share of it, and a shield that only hangs on your arm may take it all, if you face what bites
     const p = this.h.player, F = this.fight, face = this.facing() ?? p.yaw, w = Math.atan2(-(x - p.x), -(z - p.z)) - face, off = Math.atan2(Math.sin(w), Math.cos(w)), shield = !!this.arms?.shielded(this.kit.held);
-    const { met, through } = this.arms ? F.meet(off, shield, /bear/.test(by)) : { met: "hit" as const, through: 1 };
+    const { met, through } = this.arms ? F.meet(off, shield, /bear|great wolf/.test(by)) : { met: "hit" as const, through: 1 };
     if (met === "rolled") { this.hud.say("💨 You roll clear", 1); return false; }
     if (met === "parry") { for (const e of this.extras) e.quarry?.reel?.(x, z, REEL); F.jolt = 0.8; this.h.hitch?.(0.08); buzz([30, 20, 60]); sfx("knock", { rate: 1.5 }); this.hud.say("✨ Turned aside! Strike now: twice the harm", 1.6); return false; }
     const bite = (met === "guard" ? through * (1 - (this.arms?.guard ?? 0)) : this.arms?.bitten(this.kit.held, off) ?? 1); this.sinceBite = 0;

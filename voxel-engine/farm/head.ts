@@ -8,7 +8,7 @@
  * any hat goes with any hair. Head space: y up from the neck joint, facing −z, right +x (metres, before the cozy
  * style's bigger head).
  */
-import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
+import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, round, shade, sheet, sq, sub, tube, wedge, type RGB, type V2, type V3 } from "./lowmesh";
 import { chestBack } from "./clothes";
 import { HEAD, TOON } from "./style";
 import { CHEEK_ROW, TOON_CHIN, TOON_HERS, TOON_WIDTH, shine, smoothRows, toonEyes, toonFeatures, toonLocks, toonNose, toonShade } from "./toon";
@@ -448,6 +448,21 @@ function helmOf(id: string, H: HeadShape): Hat | null {
     const ys = [0.012, 0.045, 0.08, 0.115, 0.145, 0.17], o: V3[][] = [], n: V3[][] = [];
     for (let i = 0; i <= 16; i++) { const a = rad(72 + i * (216 / 16)); o.push(ys.map((y, j) => headAt(H, a, y, 0.022 - j * 0.0018))); n.push(ys.map((y) => headAt(H, a, y, 0.008))); }
     m.add(sheet(o, n, (r, c) => ((r + c) & 1 ? hx("#878f96") : hx("#6f777f"))));
+    return { mesh: m, press: () => 0.003, bald: true };
+  }
+  if (id === "wolf-hood") { // the scalp of a great wolf: its brow over yours, its ears up, and its mane down your neck
+    const back: RGB = hx("#33363d"), fur: RGB = hx("#5b5f68"), pale: RGB = hx("#a3a6ab"), snout: RGB = hx("#b9b1a2"), ink: RGB = hx("#1d1c20");
+    m.add(capOf(H, { line: [[0, 0.186], [30, 0.18], [48, 0.15], [62, 0.1], [80, 0.06], [110, 0.03], [180, 0.02]], out: (_a, y) => 0.014 + 0.01 * clamp((y - 0.2) / 0.05, 0, 1), k: (r, c) => ((r * 3 + c) % 4 ? (r < 3 ? back : fur) : shade(fur, 0.85)), rows: 7, edge: 1 }, null));
+    // (the muzzle, without its jaw: a blunt wedge over the brow)
+    const f = headAt(H, 0, 0.2, 0.01)[2], P = (x: number, y: number, z: number): V3 => [x, y, f - z], L = [P(-0.07, 0.198, -0.03), P(-0.046, 0.19, 0.045), P(-0.03, 0.182, 0.1), P(0.03, 0.182, 0.1), P(0.046, 0.19, 0.045), P(0.07, 0.198, -0.03)], U = [P(-0.05, 0.262, -0.035), P(-0.03, 0.226, 0.04), P(-0.018, 0.206, 0.096), P(0.018, 0.206, 0.096), P(0.03, 0.226, 0.04), P(0.05, 0.262, -0.035)], z = new Low();
+    for (const [i, k] of [[0, fur], [1, snout], [2, ink], [3, snout], [4, fur]] as const) z.quad(L[i]!, U[i]!, U[i + 1]!, L[i + 1]!, k);
+    z.quad(U[0]!, U[5]!, U[4]!, U[1]!, back); z.quad(U[1]!, U[4]!, U[3]!, U[2]!, fur); z.quad(L[0]!, L[1]!, L[4]!, L[5]!, shade(fur, 0.6)); z.quad(L[1]!, L[2]!, L[3]!, L[4]!, shade(snout, 0.6)); z.quad(L[0]!, L[5]!, U[5]!, U[0]!, back); m.add(z.solid());
+    for (const s of [-1, 1]) {
+      wedge(m, P(s * 0.04, 0.222, 0.012), P(s * 0.066, 0.236, -0.028), 0.012, 0.008, ink, ink); // (its shut eyes)
+      const q: V3 = [s * 0.066, 0.238, CZ - 0.012]; wedge(m, q, [q[0] + s * 0.04, q[1] + 0.112, q[2] + 0.012], 0.034, 0.036, back, fur); wedge(m, [q[0], q[1] + 0.02, q[2] - 0.02], [q[0] + s * 0.033, q[1] + 0.09, q[2] - 0.006], 0.014, 0.022, hx("#8f7f78"), hx("#8f7f78"));
+      for (const [g, y, l] of [[62, 0.1, 0.09], [72, 0.065, 0.1], [84, 0.045, 0.1]] as const) { const p = headAt(H, rad(s * g), y, 0.012), e = headAt(H, rad(s * g), y - l, 0.042); wedge(m, p, e, 0.024, 0.014, fur, pale); }
+    }
+    for (const [y, n, l, o] of [[0.2, 7, 0.09, 0.05], [0.13, 9, 0.1, 0.055], [0.06, 9, 0.11, 0.06]] as const) for (let i = 0; i < n; i++) { const g = rad(98 + (i / (n - 1)) * 164), v = 0.85 + 0.3 * Math.abs(Math.sin(i * 7.7 + y * 40)); wedge(m, headAt(H, g, y, 0.01), headAt(H, g, y - l * v, o * v), 0.03, 0.018, back, i % 2 ? fur : pale); }
     return { mesh: m, press: () => 0.003, bald: true };
   }
   return null;
