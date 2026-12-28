@@ -28,6 +28,28 @@ const TREES = {
   rowan: { species: "European Rowan", seed: 3, tall: 8.4, clumps: 14, limbs: 6 },
   hazel: { species: "Common Hazel", seed: 3, tall: 1.8, clumps: 9, limbs: 6 },
   juniper: { species: "Common Juniper", seed: 3, tall: 3, clumps: 9, limbs: 0 },
+  alder: { species: "Black Alder", seed: 3, tall: 12, clumps: 15, limbs: 7 },
+  willow: { species: "White Willow", seed: 3, tall: 11, clumps: 18, limbs: 8 },
+  aspen: { species: "European Aspen", seed: 3, tall: 14.6, clumps: 15, limbs: 6 },
+  birdcherry: { species: "Bird Cherry", seed: 3, tall: 8.6, clumps: 14, limbs: 6 },
+  hawthorn: { species: "Common Hawthorn", seed: 3, tall: 5.2, clumps: 12, limbs: 6 },
+  larch: { species: "European Larch", seed: 3, tall: 18, boughs: [13, 7] },
+  fellbirch: { species: "Mountain Birch", seed: 3, tall: 4.4, clumps: 9, limbs: 6 },
+  yew: { species: "English Yew", seed: 3, tall: 8.6, clumps: 14, limbs: 8 },
+  // the brush
+  elder: { species: "Black Elder", seed: 3, tall: 2.9, clumps: 9, limbs: 6 },
+  holly: { species: "English Holly", seed: 3, tall: 2.9, clumps: 9, limbs: 0 },
+  dogrose: { species: "Dog Rose", seed: 3, tall: 1.5, clumps: 8, limbs: 6 },
+  seabuckthorn: { species: "Sea Buckthorn", seed: 3, tall: 2, clumps: 8, limbs: 6 },
+  gorse: { species: "Western Gorse", seed: 3, tall: 1.2, clumps: 8, limbs: 0 },
+  dwarfbirch: { species: "Dwarf Birch", seed: 3, tall: 0.8, clumps: 7, limbs: 6 },
+  youngspruce: { species: "Norway Spruce", seed: 5, tall: 2.5, boughs: [6, 6] },
+  youngash: { species: "Golden Ash", seed: 5, tall: 2.7, clumps: 6, limbs: 5 },
+  // the old ones, deep in the big woods
+  oldoak: { species: "English Oak", seed: 5, tall: 23, clumps: 34, limbs: 15 },
+  oldash: { species: "Golden Ash", seed: 7, tall: 27, clumps: 30, limbs: 13 },
+  oldspruce: { species: "Norway Spruce", seed: 21, tall: 32, boughs: [19, 10] },
+  oldpine: { species: "Scots Pine", seed: 9, tall: 26, clumps: 24, limbs: 11 },
 };
 /** `stems` and `leaves`: how many to keep; `long`: its leaves are as tall as it is; `fan`: a woody dwarf, kept as that many sprigs from the ground to its outline */
 const PLANTS = {
@@ -36,6 +58,22 @@ const PLANTS = {
   thistle: { species: "Spear Thistle", seed: 3, tall: 1.05, stems: 5, leaves: 16 },
   heather: { species: "Common Heather", seed: 3, tall: 0.5, fan: 36 },
   bracken: { species: "Bracken", seed: 3, tall: 0.95, box: true },
+  fern: { species: "Male Fern", seed: 3, tall: 0.75, box: true },
+  bilberry: { species: "Bilberry", seed: 3, tall: 0.4, fan: 26 },
+  lingonberry: { species: "Lingonberry", seed: 3, tall: 0.2, fan: 26 },
+  crowberry: { species: "Black Crowberry", seed: 3, tall: 0.2, fan: 26 },
+  cloudberry: { species: "Cloudberry", seed: 3, tall: 0.19, box: true },
+  bulrush: { species: "Common Bulrush", seed: 3, tall: 1.5, stems: 14, leaves: 6, long: true },
+  softrush: { species: "Soft Rush", seed: 3, tall: 0.75, box: true },
+  horsetail: { species: "Water Horsetail", seed: 3, tall: 0.6, box: true },
+  seaholly: { species: "Sea Holly", seed: 3, tall: 0.48, box: true },
+  nettle: { species: "Stinging Nettle", seed: 3, tall: 0.95, box: true },
+  marram: { species: "Marram Grass", seed: 3, tall: 0.85, box: true },
+  marigold: { species: "Marsh Marigold", seed: 3, tall: 0.32, box: true },
+  iris: { species: "Yellow Flag Iris", seed: 3, tall: 1, box: true },
+  foxglove: { species: "Foxglove", seed: 3, tall: 1.35, box: true },
+  cowparsley: { species: "Cow Parsley", seed: 3, tall: 1, box: true },
+  waterlily: { species: "White Water Lily", seed: 3, tall: 0.14, box: true },
 };
 
 const R = (v) => Math.round(v), cm = (v) => R(v * 100), mm = (v) => R(v * 1000);

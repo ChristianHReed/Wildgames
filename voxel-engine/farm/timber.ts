@@ -109,8 +109,8 @@ export class Timber {
     // the ground it will lie on
     const gw = 9, gu = Math.ceil(L) + 5, g = new Float32Array(gu * gw);
     for (let i = 0; i < gu; i++) for (let j = 0; j < gw; j++) { const u = i - 2, w = j - 4; g[i * gw + j] = this.w.ground(cx + dx * u - dz * w, cz + dz * u + dx * w); }
-    const seg = Math.max(2, Math.min(6, Math.round(L / 2.3))), lengths: Length[] = Array.from({ length: seg }, () => ({ wood: [], tufts: [], cells: [] })), which = (v: number) => Math.max(0, Math.min(seg - 1, Math.floor((v / (L * 0.86)) * seg)));
-    const d: Down = { x: cx, y: y0, z: cz, dx, dz, a: 0.03, w: 0.1, end: 0, bu: 0, by: 0, L, R, lengths, seg, landed: false, still: false, bark: [0.35, 0.27, 0.19], yields: L > 7.5 ? 3 : L > 5 ? 2 : 1, g, gu, gw, here };
+    const seg = Math.max(2, Math.min(L > 19 ? 9 : 6, Math.round(L / 2.3))), lengths: Length[] = Array.from({ length: seg }, () => ({ wood: [], tufts: [], cells: [] })), which = (v: number) => Math.max(0, Math.min(seg - 1, Math.floor((v / (L * 0.86)) * seg)));
+    const d: Down = { x: cx, y: y0, z: cz, dx, dz, a: 0.03, w: 0.1, end: 0, bu: 0, by: 0, L, R, lengths, seg, landed: false, still: false, bark: [0.35, 0.27, 0.19], yields: L > 19 ? 6 : L > 7.5 ? 3 : L > 5 ? 2 : 1, g, gu, gw, here };
     // its triangles, leaves by the clump and wood by the length (cut across, with the wood's rings on the ends)
     const by = new Map<number, Tuft>(), wood: number[][][] = [];
     for (let t = 0; t < m.of.length; t++) {

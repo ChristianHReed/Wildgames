@@ -17,7 +17,7 @@
  * Overview: drag to orbit, right-drag / shift-drag to pan, wheel or pinch to zoom. URL: ?yaw=&pitch=&dist=&tx=&tz=
  */
 import type { Scene, Game, TravelHow } from "./scene";
-import { World, FLOORS, PALETTE, W0, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
+import { World, FLOORS, PALETTE, W0, YEAR, ghostMesh, useScene, type Chunk, type Hit, type Region } from "./world";
 import { Player } from "./player";
 import { Mover, groundAt } from "./mover";
 import { swingSecs } from "./clips";
@@ -44,6 +44,7 @@ import { loading, loaded, rowingTo, walkingTo } from "./loading";
 import { Quality, TIERS, tierDefines } from "./quality";
 import { touchStick } from "./touch";
 import { Grass } from "./grass";
+import { YEAR_GLSL } from "./year";
 
 type M4 = Float32Array;
 const mul = (a: M4, b: M4): M4 => {
@@ -212,6 +213,10 @@ const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol;
 layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uVP; uniform float uTime; uniform float uCell; uniform float uWind; uniform vec2 uSeaOff;
+#ifdef YEAR
+${YEAR_GLSL}
+uniform vec4 uPush[8]; uniform int uPushN; // (who walks through the undergrowth: grass.ts)
+#endif
 #ifdef INK
 uniform vec3 uEye; uniform vec3 uInk; // (the view's width and height, and the pixels a metre covers a metre away)
 #endif
@@ -224,7 +229,11 @@ void main(){
   // smooth things carry 40 extra on alpha: they skip the per-cell shading (the rest of alpha means the same)
   // wind: alpha above 1 marks a swaying vertex (2+h stalks, 20+h leaves; h = metres above the ground).
   // Gusts roll across the land as a travelling wave; stalks bend more the higher they reach.
-  float a = aCol.a;
+  float a = aCol.a; vec3 rgb = aCol.rgb;
+#ifdef YEAR
+  int look = yearOf(a); // (a plant with a look for each season: year.ts)
+  if (look >= 0 && !yearly(look, rgb)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+#endif
   // a chunk drawn coarser (lod.ts) carries 100 x its ring on alpha: its cells are 1.25^ring times the grid's
   float ring = floor(a / 100.0); a -= ring * 100.0; vCell = uCell * pow(1.25, ring);
   vSmooth = a > 39.5 ? 1.0 : 0.0;
@@ -246,8 +255,21 @@ void main(){
     amp *= uWind;
     g.xz += vec2(0.84, 0.54) * amp;
     if (stalk) g.y -= 0.03 * h * h * gust * gust;
+#ifdef YEAR
+    if (stalk && look >= 0) {
+      g.y -= h * (1.0 - uYear[look * 3 + 2].y);
+      for (int i = 0; i < 8; i++) { // (it gives way to whoever walks through it, and springs back)
+        if (i >= uPushN) break;
+        vec2 d = w.xz - uPush[i].xz; float l = length(d), k = (1.0 - smoothstep(0.15, uPush[i].w * 1.3, l)) * step(abs(w.y - h - uPush[i].y), 0.9) * min(h, 1.0);
+        g.xz += d / max(l, 0.05) * k * 0.42; g.y -= k * 0.22;
+      }
+    }
+#endif
   }
-  vW = w; vCol = vec4(aCol.rgb, min(a, 1.0)); gl_Position = uVP * vec4(g, 1.0);
+#ifdef YEAR
+  if (look >= 0) vPlant = -1.0; // (its season is in its colour already)
+#endif
+  vW = w; vCol = vec4(rgb, min(a, 1.0)); gl_Position = uVP * vec4(g, 1.0);
   // people are lit softly (soft.ts): their normals ride in the three numbers they have no other use for, marked by an alpha of 2
   vec3 sn; if (vSmooth > 0.5 && vSmooth < 1.5 && softNormal(a, sn)) { vCol.a = 2.0; vSmooth = sn.x * c + sn.z * s; vCell = sn.y; vPlant = -sn.x * s + sn.z * c; }
 #ifdef INK
@@ -373,7 +395,7 @@ void main(){
   // whatever faces the open sky (crowns are hollow shells: cutting holes in them for bare branches shows right through). Dark or blue-green needles stay green.
   vec3 sc = vc; float lum = dot(sc, vec3(0.3, 0.55, 0.15)), green = smoothstep(0.02, 0.12, sc.g - max(sc.r, sc.b));
   float spW = max(0.0, 1.0 - uSeason) + max(0.0, uSeason - 3.0), auW = max(0.0, 1.0 - abs(uSeason - 2.0)), wiW = max(0.0, 1.0 - abs(uSeason - 3.0));
-  if (spW + auW + wiW > 0.01) {
+  if (plant > -0.5 && spW + auW + wiW > 0.01) {
     float leafy = plant > 1.5 ? smoothstep(0.3, 0.42, lum) * smoothstep(0.0, 0.05, sc.g - sc.b * 1.25) : 0.0; // (broad leaves, not needles)
     float straw = plant > 0.5 && plant < 1.5 ? smoothstep(0.0, 0.06, sc.r - sc.g * 0.92) : 0.0; // ripe stalks: wheat, straw
     float bl = dot(base, vec3(0.3, 0.55, 0.15));
@@ -463,9 +485,16 @@ void main(){
   o = vec4(toScreen(haze(underwater(lit, vW), vW)), min(vCol.a, 1.0));
 }`;
 const SVS = `#version 300 es
-layout(location=0) in vec3 aPos; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
+layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uLight;
+#ifdef YEAR
+${YEAR_GLSL}
+#endif
 void main(){ float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
+#ifdef YEAR
+  float a = aCol.a; vec3 rgb = aCol.rgb; int look = yearOf(a);
+  if (look >= 0 && !yearly(look, rgb)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+#endif
   gl_Position = uLight * vec4(iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), 1.0); }`;
 /** the snow cover map (seen from straight above): what stands over the ground keeps snow off what is under it.
  * Stalks and leaves are left out (they sway, and snow lies under a tree too), and so is the sea */
@@ -473,7 +502,7 @@ const COVER_VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol; layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uLight;
 void main(){ float c = cos(iAt.w), s = sin(iAt.w); vec3 p = aPos * iScale;
-  float a = aCol.a; a -= floor(a / 100.0) * 100.0; if (a > 39.5) a -= 40.0;
+  float a = mod(aCol.a, 1000.0); a -= floor(a / 100.0) * 100.0; if (a > 39.5) a -= 40.0;
   gl_Position = a > 1.5 && a < 36.5 || a > 37.5 && a < 38.5 ? vec4(0.0, 0.0, -2.0, 1.0)
     : uLight * vec4(iAt.xyz + vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), 1.0); }`;
 const SFS = `#version 300 es
@@ -730,7 +759,7 @@ export function start(S0: Scene) {
   const debrisDraw = makeDraw(new Float32Array(0), []), timberDraw = makeDraw(new Float32Array(0), []), ghostDraw = makeDraw(new Float32Array(0), []), trailDraw = makeDraw(new Float32Array(0), []);
   const gameGhost = makeDraw(new Float32Array(0), []); let gameGhostV = -1;
   const flyDraw = makeDraw(new Float32Array(0), []), toolDraw = makeDraw(new Float32Array(0), []), arrowDraw = makeDraw(new Float32Array(0), []);
-  let shadowDirty = true;
+  let shadowDirty = true, yearBuf: WebGLBuffer | null = null;
   // ── detail by distance: every 25 ft (7.62 m) from the player the voxels get 25% bigger (lod.ts; ?lod=0 turns it off)
   const lodOn = q.get("lod") !== "0";
   /** chunks this close (m) keep full detail before the first ring (Scene.detail, ?detail=) */
@@ -832,7 +861,7 @@ export function start(S0: Scene) {
   const progsFor = (tier: number) => {
     let p = progCache.get(tier);
     if (!p) {
-      const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : "") + (S.shore ? "#define SHORE 1\n" : "");
+      const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : "") + (S.shore ? "#define SHORE 1\n" : "") + (S.sway.year ? "#define YEAR 1\n" : "");
       p = { main: program(gl, VS, FS, defs), sky: program(gl, SKY_VS, SKY_FS, defs), water: program(gl, VS, WATER_FS, defs), glass: program(gl, VS, GLASS_FS, defs), ink: TOON ? program(gl, VS, INK_FS, defs + "#define INK 1\n") : null, blade: null, bloom: null };
       if (S.grass) { const G = Grass.programs(LIB); p.blade = program(gl, ...G.blade, defs); p.bloom = program(gl, ...G.bloom, defs); }
       progCache.set(tier, p);
@@ -849,7 +878,7 @@ export function start(S0: Scene) {
     let l = m.get(n); if (l === undefined) m.set(n, (l = gl.getUniformLocation(prog, n)));
     return l;
   };
-  const shadow = program(gl, SVS, SFS);
+  const shadow = program(gl, SVS, SFS, tierDefines(TIERS[0]!) + (S.sway.year ? "#define YEAR 1\n" : ""));
   const skyVao = gl.createVertexArray()!;
   // occlusion: chunks that drew nothing last time are tested with their bounding box (?occl=0 turns it off)
   const occl = q.get("occl") !== "0", boxProg = program(gl, BOX_VS, BOX_FS), boxVao = gl.createVertexArray()!;
@@ -1166,6 +1195,9 @@ export function start(S0: Scene) {
     if (sg) { GL.set(sg.pts.subarray(0, glN * 4)); glC = [...sg.rgb]; }
     if (Math.hypot(lodAt[0]! - center[0]!, lodAt[1]! - center[2]!) > 8) shadowDirty = true;
     if (lodMoved && now - shadowT > quality.tier.shadowEvery) shadowDirty = true; // new rings cast new shadows, at most a few times a second
+    if (YEAR?.turn(sky.season)) { // (leaves come and go)
+      yearBuf ??= gl.createBuffer()!; gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, yearBuf); gl.bufferData(gl.UNIFORM_BUFFER, YEAR.rows, gl.DYNAMIC_DRAW); shadowDirty = true;
+    }
     if (shadowDirty) {
       lightM = lightAt(lodAt[0]!, lodAt[1]!); shadowT = now; lodMoved = false; // the world only changes on an edit, so the shadow map is kept until then
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, SM, SM); gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -1232,6 +1264,7 @@ export function start(S0: Scene) {
       gl.uniform2f(U("uSeaOff"), Math.round(eye[0]! / SEA_STEP) * SEA_STEP, Math.round(eye[2]! / SEA_STEP) * SEA_STEP);
       gl.uniform1f(U("uSeaT"), seaClock()); gl.uniform1f(U("uSwell"), S.sea ? sky.swell : 0); gl.uniform1f(U("uChop"), S.sea ? sky.chop : 0);
       gl.uniform1f(U("uIce"), sky.ice); gl.uniform1f(U("uSeason"), sky.season); gl.uniform1f(U("uSnow"), sky.snow);
+      if (YEAR) { gl.uniform4fv(U("uPush"), PUSH); gl.uniform1i(U("uPushN"), pushN); }
       gl.uniform1f(U("uCloud"), sky.cloud); gl.uniform1f(U("uWet"), sky.rain); gl.uniform1f(U("uWind"), sky.wind); gl.uniform1f(U("uFog"), sky.fog);
       gl.uniform1f(U("uFar"), walkV ? viewFar : 1e6); gl.uniform1f(U("uSeaY"), S.waterY); gl.uniform1f(U("uClear"), S.sea ? S.sea.clear ?? 9 : 0);
       return U;
@@ -1304,7 +1337,7 @@ export function start(S0: Scene) {
         if (world.mid) { const T = S.stream!.tile, R = S.stream!.ring; gl.uniform4f(W("uAOR"), W0[0] + (world.mid[0] - R) * T, W0[2] + (world.mid[1] - R) * T, W0[0] + (world.mid[0] + R + 1) * T, W0[2] + (world.mid[1] + R + 1) * T); }
         gl.uniform4fv(W("uLP"), LP); gl.uniform3fv(W("uLB0"), LB0); gl.uniform3fv(W("uLB1"), LB1); gl.uniform3fv(W("uLC"), LC); gl.uniform1i(W("uNL"), nLights);
         return W;
-      }, (b) => inView(vp, b), eye, quality.tierIx, PUSH, pushN, sky.season);
+      }, (b) => inView(vp, b), eye, quality.tierIx, PUSH, pushN);
       visible += grass.tris; gl.useProgram(main);
     }
     // hidden chunks: draw only their box (no colour, no depth) and ask whether any of it would show
@@ -1843,15 +1876,15 @@ export function start(S0: Scene) {
     if (arrows.list.length) { arrows.step(world, dt, game?.bow?.struck, game?.bow?.mark); if (arrows.dirty) setMesh(arrowDraw, arrows.mesh()); }
     // trees going over, and those that lie felled (timber.ts): their shadow follows a few times a second
     world.bodies = bodies; world.timber.step(dt);
-    if (world.timber.changed) { setMesh(timberDraw, world.timber.mesh()); if (world.timber.list.some((d) => !d.still)) lodMoved = true; else shadowDirty = true; }
+    if (world.timber.changed) { const f = world.timber.mesh(); setMesh(timberDraw, YEAR?.mark(f) ?? f); if (world.timber.list.some((d) => !d.still)) lodMoved = true; else shadowDirty = true; }
     // cut pieces lying near you fly to you and are counted; the free hand reaches to catch them
     const got = world.gather(player.x, player.y, player.z, dt);
     reach = Math.max(0, reach - dt * 2.5);
     if (Object.keys(got).length) { for (const [k, n] of Object.entries(got)) inventory[k] = (inventory[k] ?? 0) + n; reach = Math.max(reach, 0.6); showInventory(); game?.gathered?.(got); }
     if (world.flying.bits.length) {
       world.flying.step(dt);
-      const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = f[i]! >= 60 ? 61 : 41; // (a leaf keeps its mark, for the seasons)
-      setMesh(flyDraw, f);
+      const f = world.flying.mesh(); for (let i = 6; i < f.length; i += 7) f[i] = f[i]! % 1000 >= 60 ? 61 : 41; // (a leaf keeps its mark, for the seasons)
+      setMesh(flyDraw, YEAR?.mark(f) ?? f);
     } else if (flyDraw.count) setMesh(flyDraw, new Float32Array(0));
     render(); frames++;
     if (p1VP) { // name tags over friends online, and what everyone says and shows, where they are in player 1's view

@@ -58,7 +58,7 @@ export type Scene = {
     ahead?(x: number, z: number): boolean;
     /** the ground's height for that coarse land (`heightAt`, if there is no cheaper one) */
     farHeight?(x: number, z: number): number;
-    farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; treeColor(x: number, z: number, conifer: boolean): RGB;
+    farColor(x: number, z: number, h: number, step: number): RGB; farTrees(x0: number, z0: number, size: number, thin: number): ArrayLike<number>; /** `far`: from so far off that a bare tree is still drawn as a crown */ treeColor(x: number, z: number, conifer: boolean, far: boolean): RGB; /** the bare branches of the others, if their crowns go in winter */ twigColor?: RGB;
     /** what is built in a square of ground, in plain outline, to be seen from far off: triangles, 6 floats a corner (x y z, r g b) */
     farThings?(x0: number, z0: number, size: number): ArrayLike<number> };
   /** a tree cut through at the trunk falls over whole and lies there to be chopped up (timber.ts), instead of breaking up where it lands */
@@ -72,7 +72,9 @@ export type Scene = {
   /** still water standing above the sea (ponds, streams), in the water's own vertex format (farm/water.ts mesh) */
   still?(): Float32Array;
   /** colours that sway in the wind (matched exactly): stalks bend from the ground, leaves drift */
-  sway: { stalk(): RGB[]; leaf(): RGB[] };
+  sway: { stalk(): RGB[]; leaf(): RGB[];
+    /** which of its plants' colours turn with the seasons, and into what (year.ts); the rest are tinted by how green they are */
+    year?(): readonly (readonly [RGB, import("./year").Look])[] };
   /** where columns whose ground is below the water line are filled with flowing (cellular) water at load: x0, z0, x1, z1 */
   pondArea?: number[];
   /** basins filled with cellular water at load: [x0, y0, z0, x1, y1, z1, round?] in metres, filled up to y1 wherever it is open (round: 1 for a round basin) */

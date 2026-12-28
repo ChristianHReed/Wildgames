@@ -13,6 +13,7 @@ import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Piece,
 import { Field } from "./stalks";
 import { Timber } from "./timber";
 import { cutting, type Grass } from "./grass";
+import { Year } from "./year";
 import { coarseMesh, sheet, meanArea, stalkLines, SWAYS } from "./lod";
 import { leafTris, SWING_S, type Door, type DoorSpec, type Light, type Seat } from "./fittings";
 /** each crop's stalks as lines, for drawing it far away (made once a crop part, when first needed) */
@@ -1110,14 +1111,14 @@ export class World {
     if (log && this.timber.chop(log, this.cellIn(log, hit.cell))) return "log";
     const t = this.thingAt(hit.cell);
     if (!t || cutsOf(t.kind) !== "tree") return null;
-    const n = (this.chops.get(t) ?? 0) + 1, u = this.u, whole = !!this.scene.topples; let felled = n >= 3;
+    const n = (this.chops.get(t) ?? 0) + 1, u = this.u, whole = !!this.scene.topples, old = /^tree-old/.test(t.kind); let felled = n >= (old ? 8 : 3); // (an old giant is a job of work)
     this.chops.set(t, felled ? 0 : n);
     const c = [0, 1, 2].map((k) => W0[k]! + (hit.cell[k]! + 0.5) * u);
     const a = Math.abs(d[0]!) > Math.abs(d[2]!) ? 0 : 2, o = 2 - a, s = Math.sign(d[a]!) || 1;
-    const h = Math.max(0.1, u / 2 + 0.01), depth = felled ? 1.2 : Math.max(0.12 * n, u), half = felled ? (whole ? 2 : 0.6) : Math.max(0.3, u);
+    const h = Math.max(0.1, u / 2 + 0.01), depth = felled ? 1.2 : Math.max(0.12 * n, u), half = felled ? (old ? 4 : whole ? 2 : 0.6) : Math.max(old ? 0.55 : 0.3, u);
     const b = [0, 0, 0, 0, 0, 0], p = c[a]! - s * Math.max(0.06, u / 2), q = c[a]! + s * depth;
     b[a] = Math.min(p, q); b[a + 3] = Math.max(p, q); b[o] = c[o]! - half; b[o + 3] = c[o]! + half; b[1] = c[1]! - h; b[4] = c[1]! + h;
-    if (felled && whole) b[a] = c[a]! - 2, b[a + 3] = c[a]! + 2; // (right through, wherever the blow landed: a stout trunk is not left standing on a sliver)
+    if (felled && whole) b[a] = c[a]! - half, b[a + 3] = c[a]! + half; // (right through, wherever the blow landed: a stout trunk is not left standing on a sliver)
     const before = this.flying.bits.length, stood = this.timber.last;
     const l = Math.hypot(d[0]!, d[2]!) || 1, dx = d[0]! / l, dz = d[2]! / l;
     this.fallWay = [dx, dz]; const bit = this.breakThings(b, true, t); this.fallWay = null;
@@ -1202,16 +1203,17 @@ export class World {
   mow(x: number, z: number, yaw: number, reach = 1.6) { return this.mowArc([x, z, yaw], true, reach); }
   private mowArc([x, z, yaw]: [number, number, number], fly: boolean, R1 = 1.6) {
     const R0 = 0.35, HALF_ARC = 0.95, TALL = Math.max(0.12, this.u * 1.2), fx = -Math.sin(yaw), fz = -Math.cos(yaw), cosA = Math.cos(HALF_ARC);
+    const low = (x: number, z: number) => Math.max(heightAt(x, z), SCENE.waterY - 0.08); // (over water, what stands out of it or lies on it)
     let g0 = Infinity, g1 = -Infinity;
     for (let a = -HALF_ARC; a <= HALF_ARC + 1e-6; a += HALF_ARC / 3) for (const r of [R0, R1]) {
-      const g = heightAt(x - Math.sin(yaw + a) * r, z - Math.cos(yaw + a) * r); g0 = Math.min(g0, g); g1 = Math.max(g1, g);
+      const g = low(x - Math.sin(yaw + a) * r, z - Math.cos(yaw + a) * r); g0 = Math.min(g0, g); g1 = Math.max(g1, g);
     }
     const b = [x - R1, g0 + 0.07, z - R1, x + R1, g1 + 0.07 + TALL, z + R1];
     // the arc: between R0 and R1 out, within the swing's angle, and above a hand's height over the ground there
     const inArc = (wx: number, wy: number, wz: number) => {
       const dx = wx - x, dz = wz - z, r = Math.hypot(dx, dz);
       if (r < R0 || r > R1 || dx * fx + dz * fz < r * cosA) return false;
-      const g = heightAt(wx, wz) + 0.07;
+      const g = low(wx, wz) + 0.07;
       return wy >= g && wy < g + TALL;
     };
     const mown = fly && this.cutGrass(b, inArc);
@@ -1521,9 +1523,14 @@ const swayKind = new Map<number, number>();
  * colour of a wheat ear does not blow about) */
 const exact = (r: number, g: number, b: number) => (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
 const swayExact = new Map<number, number>();
+/** the looks of the scene's plants through the year (year.ts), and by the rounded colours of coarse voxels */
+export let YEAR: Year | null = null;
+const yearKind = new Map<number, number>();
 /** the scene's sway colours (each World sets them from its scene) */
 function setSway(S: Scene) {
-  swayKind.clear(); swayExact.clear();
+  swayKind.clear(); swayExact.clear(); yearKind.clear();
+  const looks = S.sway.year?.(); YEAR = looks?.length ? new Year(looks) : null;
+  for (const [c] of looks ?? []) yearKind.set(encode(c[0], c[1], c[2], STEPS), YEAR!.look(c[0], c[1], c[2]));
   for (const c of S.sway.stalk()) { swayKind.set(encode(c[0], c[1], c[2], STEPS), 1); swayExact.set(exact(c[0], c[1], c[2]), 1); }
   for (const c of S.sway.leaf()) { swayKind.set(encode(c[0], c[1], c[2], STEPS), 2); swayExact.set(exact(c[0], c[1], c[2]), 2); }
 }
@@ -1531,16 +1538,16 @@ function markSway(f: Float32Array, smooth = false) {
   const ground = new Map<number, number>(); // (a plant's corners stand close together: the ground under them is looked up once every 10 cm)
   const under = (x: number, z: number) => { const a = Math.round(x * 10), b = Math.round(z * 10), k = a * 1e6 + b; let h = ground.get(k); if (h === undefined) ground.set(k, (h = heightAt(a / 10, b / 10))); return h; };
   for (let i = 0; i < f.length; i += 7) {
-    let k: number | undefined;
-    if (smooth) k = swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!));
+    let k: number | undefined, look = 0;
+    if (smooth) { k = swayExact.get(exact(f[i + 3]!, f[i + 4]!, f[i + 5]!)); if (YEAR) look = YEAR.look(f[i + 3]!, f[i + 4]!, f[i + 5]!); }
     else { // coarse voxels (lod.ts): only the cells of a plant, never ground that happens to be a leaf's green
       if (f[i + 5]! < SWAYS / STEPS - 0.01) continue;
       f[i + 5]! -= SWAYS / STEPS;
-      k = swayKind.get(encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS));
+      const c = encode(f[i + 3]!, f[i + 4]!, f[i + 5]!, STEPS); k = swayKind.get(c); look = yearKind.get(c) ?? 0;
     }
     if (!k) continue;
     const h = Math.min(15, Math.max(0, f[i + 1]! - under(f[i]!, f[i + 2]!)));
-    f[i + 6] = (k === 1 ? 2 : 20) + h;
+    f[i + 6] = (k === 1 ? 2 : 20) + h + look * 1000;
   }
 }
 

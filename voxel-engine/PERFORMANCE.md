@@ -242,7 +242,17 @@ Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the m
 | Cattails at the lake | 121k | 122k | 42 ms | 37 ms |
 | Birch and oak wood | 217k | 230k | 44 ms | 41 ms |
 
-- The differences in time are within what one run varies by. The undergrowth is at most one plant in a 2.3 m square, and from some 27 m on each stalk is one triangle (`Part.coarse`). If the woods are slow on a phone, lower the bracken's share in `plantAt` first.
+- The differences in time are within what one run varies by. The undergrowth is at most one plant in a 2.3 m square, and from some 27 m on each stalk is one triangle (`Part.coarse`). If the woods are slow on a phone, lower `full` in `UNDER` (`undergrowth.ts`) first.
+
+**With plants for each kind of country, four seasons and old giants**, against the page before the plants above: the same way, 32 s after arriving, in summer, one run each. Not measured: a real phone.
+
+| Place | Triangles a frame, before | after | Frame's own work, before | after | Slowest frame while loading, before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Old greenwood by the lake | 202k | 204k | 37 ms | 39 ms | 307 ms | 671 ms |
+| Old pinewood on the hill | 240k | 225k | 30 ms | 31 ms | 278 ms | 527 ms |
+
+- Loading a new stretch of wood takes about a quarter more script time in all, as there are about twice as many things in it. The slowest frame is after a jump to a far place; it was not looked into further.
+- The seasons cost a few steps for each corner and no pixels: what is out of season is dropped before it is drawn. The looks are one uniform block, filled only while a season turns.
 
 **With the new shores, cliffs, bogs and rocks**, against main just before them: the same kind of simulated phone (844x390, processor slowed 4x, draw calls skipped, Low), both versions side by side, moving at 6 to 9 m/s, two runs before and three after. Not measured: the graphics chip's own work (the water shader does more near a shore), or a real phone.
 
@@ -255,3 +265,4 @@ Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the m
 | Page ready | 10.1 to 10.6 s | 11.1 to 12.5 s | | |
 
 - The longer frames are those in which new ground comes in: rock faces have more sides to build. The shaped land is worked out once a metre and kept (`perMetre` in `medieval/realm.ts`), and the far hills use a cheaper height (`Scene.stream.farHeight`); without these two, the slow frames took about half as long again.
+- Once more after joining the plants above, against main with those plants, two runs each: the median is 26 to 39 ms against 26 to 45 ms; the slowest 5% are 92 to 94 ms against 50 to 65 ms under the cliffs, 72 to 92 ms against 48 to 58 ms on the heights, 51 to 67 ms against 41 to 42 ms on the beach, and about the same in the woods. The page is ready about 1 s later.
