@@ -242,4 +242,14 @@ Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the m
 | Cattails at the lake | 121k | 122k | 42 ms | 37 ms |
 | Birch and oak wood | 217k | 230k | 44 ms | 41 ms |
 
-- The differences in time are within what one run varies by. The undergrowth is at most one plant in a 2.3 m square, and from some 27 m on each stalk is one triangle (`Part.coarse`). If the woods are slow on a phone, lower the bracken's share in `plantAt` first.
+- The differences in time are within what one run varies by. The undergrowth is at most one plant in a 2.3 m square, and from some 27 m on each stalk is one triangle (`Part.coarse`). If the woods are slow on a phone, lower `full` in `UNDER` (`undergrowth.ts`) first.
+
+**With plants for each kind of country, four seasons and old giants**, against the page before the plants above: the same way, 32 s after arriving, in summer, one run each. Not measured: a real phone.
+
+| Place | Triangles a frame, before | after | Frame's own work, before | after | Slowest frame while loading, before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Old greenwood by the lake | 202k | 204k | 37 ms | 39 ms | 307 ms | 671 ms |
+| Old pinewood on the hill | 240k | 225k | 30 ms | 31 ms | 278 ms | 527 ms |
+
+- Loading a new stretch of wood takes about a quarter more script time in all, as there are about twice as many things in it. The slowest frame is after a jump to a far place; it was not looked into further.
+- The seasons cost a few steps for each corner and no pixels: what is out of season is dropped before it is drawn. The looks are one uniform block, filled only while a season turns.
