@@ -16,7 +16,8 @@
  */
 import { sky } from "../farm/sky";
 import { Sight } from "../farm/sight";
-import { sfx, buzz } from "../game/audio";
+import { sfx } from "../game/audio";
+import { buzz } from "../game/haptics";
 import { nums } from "../game/nums";
 import { flames, puffs, put } from "../game/models";
 import { setting } from "../game/setting";
@@ -28,7 +29,7 @@ import type { Foe } from "../game/fight";
 import type { Extra, ExtraCtx, Quarry } from "../game/layout";
 import type { PlaceAct, PlaceCtx } from "../game/places";
 import type { NetPart } from "../farm/scene";
-import { B, BARROWS, GROUND, LEVEL, barrow, insideOf, topAt, type Barrow } from "./barrows";
+import { B, BARROWS, GROUND, LEVEL, STONES, barrow, insideOf, topAt, type Barrow } from "./barrows";
 import { SIZE, drawDead, roomOf, type DeadKind, type Stance } from "./dead-figures";
 import { BIER, KINGS, SHIPS, WEAVERS, sill } from "./mounds";
 import { inOwn, within } from "./plan";
@@ -51,6 +52,8 @@ export const FEARS = 5.5, CATCH = 4;
 const KINDLING = ["Wood", "Candles"];
 /** heard in a tomb: standing up, so much a second at a metre a second; creeping, so little; and at a full run at once. At 1 they wake */
 const EAR = { walk: 0.22, creep: 0.035, forget: 0.06 };
+/** and woken, they are up for as long as it takes to forget this much more than 1 */
+const AWAKE = 2;
 /** how near one must be at night to see you (m), and crouched */
 const SEES = 17, LOW = 6.5;
 const HIT = 0.22, THINK = 0.2, SEEN = 120, TELL = 0.2, NEAR = 190;
@@ -80,7 +83,7 @@ export const TALKERS = [{ kind: "steersman" as const, name: "Ketil", home: "ship
 export class Dead implements Extra, TalkInteraction {
   mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true;
   private buf = new Float32Array(200000); private readonly sight = new Sight();
-  readonly all: One[]; private t = 0; private heed: Record<string, number> = {}; private told = false; private ctx: ExtraCtx | null = null;
+  readonly all: One[]; private t = 0; private heed: Record<string, number> = {}; private warned = false; private ctx: ExtraCtx | null = null;
   private you: Person = { seat: 0, x: 0, y: 0, z: 0, v: 0, safe: true, low: false, in: null }; private folk: Person[] = [this.you];
   private fires: readonly XZ[] = []; private day = 0; private tellT = 0; private listens: (XZ | null)[] = [null, null]; private saved = "";
   private readonly key = `${setting.save}island-dead-1`;
@@ -104,11 +107,14 @@ export class Dead implements Extra, TalkInteraction {
   // ── what they know ──
   private get night() { return isNight(); }
   private burning(x: number, z: number, r: number) { return this.fires.find((f) => Math.hypot(f.x - x, f.z - z) < r) ?? null; }
+  /** how many lie in a tomb and how many are up, in words (for the lights in it); and is one of a kind about */
+  told(o: Barrow) { const l = this.all.filter((a) => a.home === o), n = l.filter((a) => a.mood === "rest").length, ash = l.filter((a) => a.mood === "ash" || a.mood === "burn").length, up = l.length - n - ash; return [n && `${n} asleep here`, up && `${up} up and walking`, ash && `${ash} at rest, for now`].filter(Boolean).join(" · "); }
+  about(kind: Walker) { return this.all.some((a) => a.kind === kind && a.mood !== "ash" && a.mood !== "burn"); }
   /** something was lifted in a tomb, or a stone struck: whoever lies there hears it (creeping, only half) */
-  stir(home: Barrow["id"], low: boolean) { this.heed[home] = Math.min(1.2, (this.heed[home] ?? 0) + (low ? 0.45 : 1)); if (!this.mine()) this.net.post?.({ k: "stir", to: this.keeper(), home, low: low ? 1 : 0 }); }
+  stir(home: Barrow["id"], low: boolean) { if ((this.heed[home] = (this.heed[home] ?? 0) + (low ? 0.45 : 1)) >= 1) this.wake(barrow(home)); if (!this.mine()) this.net.post?.({ k: "stir", to: this.keeper(), home, low: low ? 1 : 0 }); }
   /** may it be after this person: near enough its ground, where it goes at this hour, and not by a fire */
   private may(a: One, p: Person) { return !p.safe && Math.hypot(p.x - B.x, p.z - B.z) < GROUND + 4 && (this.night ? true : p.in === a.home) && !this.burning(p.x, p.z, a.kind === "king" ? 2.6 : 3.4) && Math.abs(p.y - (p.in ? LEVEL : topAt(p.x, p.z, this.heightAt(p.x, p.z)))) < 2.2; }
-  private wake(home: Barrow) { this.heed[home.id] = 1; for (const a of this.all) if (a.home === home && a.mood === "rest") { a.mood = "walk"; a.t = 0; } if (apart(this.you, home) < 40) sfx("growl", { rate: 0.6, vol: 0.8 }); }
+  private wake(home: Barrow) { this.heed[home.id] = AWAKE; for (const a of this.all) if (a.home === home && a.mood === "rest") { a.mood = "walk"; a.t = 0; } if (apart(this.you, home) < 40) sfx("growl", { rate: 0.6, vol: 0.8 }); }
 
   private mind(a: One) {
     if (a.mood === "down" || a.mood === "burn" || a.mood === "ash") return;
@@ -170,6 +176,7 @@ export class Dead implements Extra, TalkInteraction {
       if (w < m.mouth + 0.05) { if (o === a.home) a.in = o; else w = m.mouth + 0.06; }
       [x, z] = within(o, u, w); break;
     }
+    for (const s of STONES) { const d = Math.hypot(x - s.x, z - s.z); if (d < 0.6 && d > 0.01) { x = s.x + ((x - s.x) / d) * 0.6; z = s.z + ((z - s.z) / d) * 0.6; } }
     a.x = x; a.z = z;
   }
   private step(a: One, dt: number, c: ExtraCtx) {
@@ -210,14 +217,14 @@ export class Dead implements Extra, TalkInteraction {
       if (off < S.reach + 0.35 && level && shown && p.in === a.in) { if (p === this.you) this.strike(a, c); else this.net.post?.({ k: "strike", to: p.seat, id: a.id, x: cm(a.x), z: cm(a.z) }); }
     } else if (a.bite <= 0 && level && shown && off < S.reach && p.in === a.in) { a.draw = 0; if (apart(a, this.you) < 25) sfx("growl", { rate: king ? 0.5 : 0.75, vol: 0.6 }); }
   }
-  private strike(a: One, c: ExtraCtx) { if (!this.you.safe) { sfx("cast", { rate: 0.7 }); c.hurt?.(`the ${DEAD[a.kind].name}`, a.x, a.z, DEAD[a.kind].harm); } }
+  private strike(a: One, c: ExtraCtx) { if (!this.you.safe) { sfx("cast", { rate: 0.7 }); c.hurt?.(`the ${DEAD[a.kind].name}`, a.x, a.z, { harm: DEAD[a.kind].harm, heavy: a.kind === "king", blow: "blow", tip: "Run for a fire: the dead won't come near one. By day, creep past them" }); } }
   private floor(a: One) { return a.in ? LEVEL + 0.04 : topAt(a.x, a.z, this.heightAt(a.x, a.z)); }
   private comes(a: One) { sfx("growl", { rate: 0.6 }); buzz(30); this.ctx?.say(a.kind === "king" ? "👑 The king under the hill has seen you. Run for a fire, or for the daylight" : this.night ? "💀 One of the barrow-dead has seen you. It won't come near a fire" : "💀 The dead are awake! They won't follow you out into the daylight", 3.4); }
 
   // ── falling, burning ──
   private wound(a: One, much: number, blow: { stun: number; lays?: boolean; back?: [number, number] }, me: boolean): boolean {
     a.hurt += much; a.sore = 1; if (blow.stun) { a.stun = Math.max(a.stun, a.kind === "king" ? Math.min(0.5, blow.stun * 0.4) : blow.stun * 0.8); if (a.kind !== "king") a.draw = undefined; if (blow.back) a.back = blow.back; }
-    if (a.mood === "rest") this.wake(a.home); else if (this.mine()) this.heed[a.home.id] = 1;
+    if (a.mood === "rest") this.wake(a.home); else if (this.mine()) this.heed[a.home.id] = AWAKE;
     if (me || apart(a, this.you) < 40) sfx("struck", { rate: 0.8 });
     if (a.hurt < DEAD[a.kind].tough) { if (me) buzz(20); return false; }
     a.mood = "down"; a.t = RISES; a.fell = 0; a.up = 1; a.draw = a.hit = undefined; a.at = null; a.v = 0;
@@ -237,7 +244,7 @@ export class Dead implements Extra, TalkInteraction {
   private rested(a: One) {
     const c = this.ctx as PlaceCtx | null; if (!c?.give) return; const king = a.kind === "king", n = king ? 3 : 1;
     c.give(ASH, n); if (king) c.give("Hacksilver", 6); buzz([15, 30, 15]);
-    c.say(king ? `👑 The king under the hill is ashes, for ${KING_BACK} days. +${n} bone ash · +6 hacksilver` : `🦴 At rest, for ${BACK} days. +${n} bone ash`, 3.6); this.laid(a.kind, c);
+    c.say(king ? `👑 The king under the hill is ashes, for ${KING_BACK} days. +${n} bone ash · +6 hacksilver` : `💀 At rest, for ${BACK} days. +${n} bone ash`, 3.6); this.laid(a.kind, c);
   }
 
   // ── each frame ──
@@ -245,18 +252,18 @@ export class Dead implements Extra, TalkInteraction {
     dt = Math.min(dt, 0.1); this.t = t; this.ctx = c; const P = c.host.player, Y = this.you, v = dt > 0 ? Math.hypot(P.x - Y.x, P.z - Y.z) / dt : 0;
     Y.v += ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6); Y.x = P.x; Y.z = P.z; Y.y = P.footY; Y.safe = c.seated || P.swimming || !!c.away?.(); Y.low = !!P.low; Y.seat = c.seat?.() ?? 0; Y.in = insideOf(Y.x, Y.y, Y.z);
     const near = Math.hypot(Y.x - B.x, Y.z - B.z) < NEAR;
-    if (!near) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } this.folk = [Y]; if (this.all.some((a) => a.mood !== "rest" && a.mood !== "ash" && a.goal === undefined)) for (const a of this.all) if (a.mood !== "ash") { if (a.mood === "burn") a.mood = "ash"; else this.bed(a); } this.told = false; this.heed = {}; return; }
+    if (!near) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } this.folk = [Y]; if (this.all.some((a) => a.mood !== "rest" && a.mood !== "ash" && a.goal === undefined)) for (const a of this.all) if (a.mood !== "ash") { if (a.mood === "burn") a.mood = "ash"; else this.bed(a); } this.warned = false; this.heed = {}; return; }
     this.day = Math.floor(c.clock().day); this.fires = this.lit(); this.friends(c, dt);
     const mine = this.mine();
     if (mine) {
       for (const o of BARROWS) { // (what is heard in each tomb)
         let h = this.heed[o.id] ?? 0; const quiet = !this.folk.some((p) => p.in === o && !p.safe);
         for (const p of this.folk) if (p.in === o && !p.safe && p.v > 0.3) h += dt * p.v * (p.low ? EAR.creep : p.v > 5 ? 1 : EAR.walk);
-        const was = this.heed[o.id] ?? 0; h -= dt * (quiet ? 0.12 : EAR.forget); this.heed[o.id] = clamp(h, 0, 1.4); if (was < 1 && h >= 1 && this.all.some((a) => a.home === o && a.mood === "rest")) this.wake(o);
+        const was = this.heed[o.id] ?? 0; h -= dt * (quiet ? 0.12 : EAR.forget); this.heed[o.id] = clamp(h, 0, AWAKE); if (was < 1 && h >= 1 && this.all.some((a) => a.home === o && a.mood === "rest")) this.wake(o);
       }
       for (const a of this.all) { a.goal = undefined; this.step(a, dt, c); }
     } else for (const a of this.all) this.trail(a, dt);
-    if (this.night && !this.told && Math.hypot(Y.x - B.x, Y.z - B.z) < GROUND + 26) { this.told = true; sfx("howl", { rate: 0.6, vol: 0.6 }); c.say(restless() ? "💀 The barrows, on a winter night. They are all abroad. Stay by a fire" : "💀 Something is walking between the mounds. Keep to the road, or light a fire", 4); }
+    if (this.night && !this.warned && Math.hypot(Y.x - B.x, Y.z - B.z) < GROUND + 26) { this.warned = true; sfx("howl", { rate: 0.6, vol: 0.6 }); c.say(restless() ? "💀 The barrows, on a winter night. They are all abroad. Stay by a fire" : "💀 Something is walking between the mounds. Keep to the road, or light a fire", 4); }
     this.draw(c, t); this.tell(dt, mine);
   }
   private stance(a: One): Stance {
@@ -266,7 +273,7 @@ export class Dead implements Extra, TalkInteraction {
     return { walk: a.ph, pace: Math.min(1, a.v / 1.6), draw: clamp(draw, 0, 1), hit: clamp(hit, 0, 1), down: a.fell, rest: king ? 0 : 1 - a.up, sway: king && a.mood === "rest" ? 0 : this.t + a.id, hurt: a.sore };
   }
   private draw(c: ExtraCtx, t: number) {
-    let n = 0; const eye = c.host.aimFrom?.() ?? c.host.player.eye, seer = insideOf(eye[0]!, eye[1]!, eye[2]!) ?? this.you.in, extra: number[] = []; this.sight.look(c.host);
+    let n = 0; const eye = c.host.aimFrom?.() ?? c.host.player.eye, seer = this.you.in, extra: number[] = []; this.sight.look(c.host);
     /** can what is in this tomb be seen from here: in it, or before its door */
     const open = (o: Barrow | null) => { if (!o || seer === o) return true; if (seer) return false; const [u, w] = inOwn(o, eye[0]!, eye[2]!); return w > o.m.mouth - 0.5 && Math.abs(u) < (w - o.m.cz) * 0.42 + 0.5; };
     const add = (kind: DeadKind, x: number, y: number, z: number, yaw: number, s: Stance) => {

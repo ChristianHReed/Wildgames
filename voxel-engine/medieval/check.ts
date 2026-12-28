@@ -64,12 +64,18 @@ import { loadRealm } from "./realm";
 import { townLayout } from "./town";
 import { INNS, inTown } from "./towns";
 import { KEEP, LAKE, MILL, QUESTS } from "./quests";
+import { FOUND, barrows } from "./barrow-life";
+import { B as BARROW, BARROWS, GROUND, LEVEL as BARROW_Y, insideOf } from "./barrows";
+import { BACK, Dead, RISES } from "./dead";
+import { KINGS } from "./mounds";
+import { within } from "./plan";
+import { sky } from "../farm/sky";
 
 const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES];
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay"]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", ...FOUND]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -277,12 +283,48 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   if (!(run > walk + 5 && walk > creep + 3 && creep > wait + 1 && wait > back + 1)) problems.push("creeping up on a deer doesn't get you nearer");
 }
 
+// ── the barrow-dead: they sleep by day unless they hear you, walk by night and keep to their ground, fear fire, and only fire or their own iron ends them ──
+{
+  (navigator as { vibrate?: unknown }).vibrate = () => true; // (no hand to buzz here)
+  type C = Parameters<Dead["update"]>[2]; type One = Dead["all"][number]; const was = sky.hour, flat = () => BARROW_Y, king = BARROWS[0]!, say = (what: string) => problems.push(`the barrow-dead: ${what}`);
+  /** a night or a day with them: `at` is where you are, second by second */
+  const stage = (hour: number, fires: { x: number; z: number }[] = []) => {
+    sky.hour = hour; const got: Record<string, number> = {}, bag: Record<string, number> = { Wood: 9 }, P = { x: BARROW.x + 90, z: BARROW.z, footY: BARROW_Y, eye: [0, 10, 0], yaw: 0, swimming: false, low: false }, clock = { day: 100, hour }; let hurts = 0, laid = 0;
+    const d = new Dead(flat, () => fires, () => { laid++; }, () => ({}) as never), c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1] }, me: P, bag, seated: false, say() {}, sound() {}, clock: () => clock, give: (k: string, n: number) => { got[k] = (got[k] ?? 0) + n; }, take: (k: string, n: number) => (bag[k] ?? 0) >= n && ((bag[k]! -= n), true), hurt: () => { hurts++; return false; } } as unknown as C; let t = 0;
+    return { d, P, c, got, clock, get hurts() { return hurts; }, get laid() { return laid; }, run(secs: number, each?: (t: number) => void) { for (let u = 0; u < secs; u += 0.05) { each?.(u); P.eye = [P.x, P.footY + 1.6, P.z]; d.update(0.05, (t += 0.05), c); } } };
+  };
+  const up = (d: Dead) => d.all.filter((a) => a.mood !== "rest" && a.mood !== "ash").length;
+  /** from the mouth of the king's mound to his silver and out again */
+  const visit = (v: number, low: boolean) => { const s = stage(12); s.P.low = low; let way = king.m.mouth + 4; const end = KINGS.hoard.z; s.run((way - end) / v, () => { way -= v * 0.05; const [x, z] = within(king, way < 0 ? KINGS.hoard.x * 0.6 : 0, way); s.P.x = x; s.P.z = z; }); return up(s.d); };
+  if (visit(2.1, true)) say("a creeping visitor wakes them"); if (!visit(4.2, false)) say("somebody walking in is not heard"); if (!visit(7.5, false)) say("somebody running in is not heard");
+  { const s = stage(12); s.run(60); if (up(s.d)) say("they are up at noon"); s.d.stir("king", false); s.run(4); if (up(s.d) !== 3) say(`lifting the silver wakes ${up(s.d)}, not the three who lie there`); if (s.d.all.some((a) => a.mood !== "rest" && a.in !== king)) say("one comes out by day"); s.run(120); if (up(s.d)) say("they never lie down again by day"); }
+  { // a night: out of their mounds, on their ground, clear of the fires, and home by day
+    const f = [{ x: BARROW.x, z: BARROW.z }], s = stage(23, f); const been = new Set<number>(); let far = 0, near = Infinity, stuck = "";
+    s.run(420, () => { for (const a of s.d.all) { if (!a.in) { been.add(a.id); far = Math.max(far, Math.hypot(a.x - BARROW.x, a.z - BARROW.z)); near = Math.min(near, Math.hypot(a.x - f[0]!.x, a.z - f[0]!.z)); const o = insideOf(a.x, BARROW_Y, a.z); if (o && o !== a.home) stuck = `${a.kind} ${a.id} in ${o.name}`; } if (!Number.isFinite(a.x + a.z + a.y)) stuck = "nowhere"; } });
+    if (been.size !== 6) say(`${been.size} of the 6 who walk came out in a night`); if (far > GROUND + 1.5) say(`one went ${far.toFixed(0)} m out`); if (near < 4) say(`one came within ${near.toFixed(1)} m of a fire`); if (stuck) say(stuck);
+    sky.hour = 8; s.run(150); if (up(s.d)) say(`${s.d.all.filter((a) => a.mood !== "rest").map((a) => `${a.kind} ${a.mood} (${(a.x - BARROW.x).toFixed(1)}, ${(a.z - BARROW.z).toFixed(1)})`).join(", ")} still up in the morning`);
+    console.log(`the barrow-dead: at night they go ${far.toFixed(0)} m out at most, and come within ${near.toFixed(1)} m of a fire`);
+  }
+  const stand = (fire: boolean) => { const at = { x: BARROW.x, z: BARROW.z + 2 }, s = stage(23, fire ? [{ x: at.x + 1, z: at.z }] : []); s.run(300, () => { s.P.x = at.x; s.P.z = at.z; }); return s.hurts; };
+  const cold = stand(false), warm = stand(true); if (!cold) say("nobody touches somebody who stands among them all night"); if (warm) say(`${warm} blows land on somebody by a fire`);
+  { // fighting one: iron, and then their own
+    const fell = (blow: Parameters<NonNullable<Dead["quarry"]["cut"]>>[3], kind: One["kind"]) => { const s = stage(23), a = s.d.all.find((o) => o.kind === kind)!; Object.assign(a, { x: BARROW.x + 30, z: BARROW.z, in: null, mood: "walk", up: 1 }); s.P.x = a.x; s.P.z = a.z + 1; s.run(0.1); let n = 0; while (s.d.all.includes(a) && a.mood !== "down" && a.mood !== "burn" && n < 60) { s.P.x = a.x; s.P.z = a.z + 0.8; s.run(0.05); s.d.quarry.cut!(s.P.x, s.P.z, 0, blow); n++; } return { s, a, n }; };
+    const iron = { harm: 0.75, reach: 1.75, stun: 0.9 }, own = { harm: 1.05, reach: 1.9, stun: 1, lays: true }, one = fell(iron, "axe"), two = fell(own, "axe"), three = fell(own, "king");
+    console.log(`the barrow-dead: an arming sword fells one in ${one.n} blows, the barrow blade in ${two.n}, and the king in ${three.n}`);
+    if (one.a.mood !== "down" || one.s.laid) say("iron puts one down for good"); one.s.P.x += 40; one.s.run(RISES + 3); if (!["walk", "after", "home"].includes(one.a.mood)) say(`one felled by iron does not get up again (${one.a.mood})`);
+    if (two.a.mood !== "burn" || two.s.laid !== 1 || !two.s.got["Bone ash"]) say("the barrow blade does not put one to rest"); if (!three.s.got.Hacksilver) say("the king leaves nothing");
+    const four = fell(iron, "sword"), act = four.s.d.acts(four.s.c as never)[0]; if (!act) say("one that lies there can't be burnt"); act?.go(four.s.c as never); four.s.run(4); if (four.a.mood !== "ash" || four.s.laid !== 1) say("burning one does not put it to rest");
+    four.s.clock.day += BACK; four.s.run(1); if (four.a.mood === "ash") say(`one is still ashes after ${BACK} days`);
+  }
+  sky.hour = was;
+}
+
 // ── quests, on the land as it is ──
 async function quests() {
   await loadRealm(); makeLand();
   if (INNS.length !== 3) problems.push(`${INNS.length} towns have an inn, not 3`);
   for (const o of INNS) if (heightAt(o.x, o.z) < 0.5 || !inTown(o.x, o.z)) problems.push(`you come round in the wrong place at ${o.town}`);
-  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams)].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
+  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams), barrows(heightAt, () => [], () => {})].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
   const somebody = (q: Quest, who: string) => { if (!folk.some((f) => f.named?.(who))) problems.push(`${q.name}: there is no ${who}`); };
   const lies = (q: Quest, p: { x: number; z: number }, beasts: boolean) => {
     const say = (what: string) => problems.push(`${q.name}: (${p.x}, ${p.z}) is ${what}`);

@@ -35,12 +35,14 @@ import { INNS, inTown } from "./towns";
 import { Diggings } from "./diggings";
 import { Wildlife, huntingNow } from "./wildlife";
 import { RealmMusic } from "./music";
-import { Quests } from "../game/quests";
+import { Quests, type Wild } from "../game/quests";
 import { KEEP, LAKE, MILL, QUESTS, VOWS } from "./quests";
 import { Valkyrie } from "./valkyrie";
+import { barrows } from "./barrow-life";
+import { B as BARROW, BARROWS } from "./barrows";
 
 /** why a campfire can't be laid at a place */
-const noFire = (x: number, z: number) => (inTown(x, z) ? "No open fires in the town: the watchman won't have it" : WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
+const noFire = (x: number, z: number) => (inTown(x, z) ? "No open fires in the town: the watchman won't have it" : BARROWS.some((o) => Math.hypot(x - o.x, z - o.z) < o.m.R) ? "Not on a grave. There are fire rings by the doors" : WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
 
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
 const NEAR = 560;
@@ -66,8 +68,14 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   layout.work = (c) => { const here = nearest(c.me.x, c.me.z); return all.filter((t, i) => i === here || t.work.busy()).flatMap((t) => t.work.rows(c, false)); };
   // (what people ask of you, counted as work for their town and told at the foot of its board)
   const boards = [[LAKE, town.work], [MILL, second.work], [KEEP, hill.work]] as const;
-  layout.extras = () => { const wild = new Wildlife(WILD), quests = new Quests(QUESTS, heightAt, wild, (id) => boards.find(([k]) => k === id)?.[1].credit()); for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id); return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), ...all.flatMap((t) => t.extras()), wild, new Diggings(rocksBy), new Campfires(heightAt, noFire), new CarterWagon(town.ground)]; };
-  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }], here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
+  layout.extras = () => { 
+    const wild = new Wildlife(WILD), camp = new Campfires(heightAt, noFire), mounds = barrows(heightAt, () => camp.hearths, (kind, c) => quests.felled([kind === "king" ? "king" : "dead"], { cls: "sword", saddle: false }, c)), { dead } = mounds;
+    // (the dead are where they are: nobody has to bring them)
+    const prey: Wild = { bring: (kind, x, z) => kind !== "dead" && kind !== "king" && wild.bring(kind, x, z), nearest: (kind, x, z, r) => { if (kind !== "dead" && kind !== "king") return wild.nearest(kind, x, z, r); const o = dead.nearest(kind === "king"); return o && Math.hypot(o.x - x, o.z - z) < r ? o : null; } };
+    const quests: Quests = new Quests(QUESTS, heightAt, prey, (id) => boards.find(([k]) => k === id)?.[1].credit()); 
+    for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id); 
+    return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), ...all.flatMap((t) => t.extras()), ...mounds.extras(), wild, new Diggings(rocksBy), camp, new CarterWagon(town.ground)]; };
+  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: "The barrows", at: [BARROW.x, BARROW.z] }], here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));
     return [c[0] * k, c[1] * k, c[2] * k];

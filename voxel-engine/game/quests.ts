@@ -24,7 +24,7 @@ import type { Choice, Node, Talk } from "./talk";
 import type { PlaceAct, PlaceCtx, Row } from "./places";
 
 type XZ = { x: number; z: number };
-export type Prey = "deer" | "boar" | "goat" | "wolf" | "bear" | "lion";
+export type Prey = "deer" | "boar" | "goat" | "wolf" | "bear" | "lion" | "dead" | "king";
 /** how a beast was brought down: with what, and from the saddle? */
 export type How = { cls: WeaponClass; saddle: boolean };
 /** what the quests need of the wild animals (medieval/wildlife.ts) */
@@ -67,6 +67,7 @@ export type Told = Quest | { id: string; on(day: number): Quest };
 export const PREY: Record<Prey, { one: string; many: string; icon: string; kinds: readonly string[] }> = {
   deer: { one: "deer", many: "deer", icon: "🦌", kinds: ["stag", "hind"] }, boar: { one: "boar", many: "boar", icon: "🐗", kinds: ["boar"] }, goat: { one: "mountain goat", many: "mountain goats", icon: "🐐", kinds: ["goat"] },
   wolf: { one: "wolf", many: "wolves", icon: "🐺", kinds: ["wolf"] }, bear: { one: "bear", many: "bears", icon: "🐻", kinds: ["bear"] }, lion: { one: "lynx", many: "lynxes", icon: "🐆", kinds: ["lion"] },
+  dead: { one: "of the barrow-dead", many: "of the barrow-dead", icon: "💀", kinds: ["dead"] }, king: { one: "barrow king", many: "barrow kings", icon: "👑", kinds: ["king"] },
 };
 /** what you are called, by quests done; and what each title adds to the pay of the daily ones */
 export const TITLES: readonly (readonly [number, string])[] = [[0, "Stranger"], [3, "Useful hand"], [8, "Huntsman"], [16, "Squire"], [30, "Champion of the realm"]];
@@ -76,6 +77,8 @@ export const MOST = 5;
 const COMES = 150, BY = 350, MEET = 3.2;
 
 type State = { d: number; s: number; n: number; late?: boolean };
+/** the dead are not hunted */
+const hunt = (kind: Prey) => (kind === "dead" || kind === "king" ? "Lay to rest" : "Hunt");
 const seen = (kind: Prey, n: number) => (n === 1 ? PREY[kind].one : PREY[kind].many);
 /** a piece of gear, in a sentence: "a mail coif", "steel greaves" */
 const some = (name: string) => (name.endsWith("s") ? "" : /^[aeiou]/i.test(name) ? "an " : "a ") + name.toLowerCase();
@@ -85,7 +88,7 @@ export function stepText(s: Step): string {
   if (s.do === "talk") return `Talk to ${s.who}`;
   if (s.do === "ride") return `Reach ${s.who} in time`;
   if (s.do === "bring") return `Bring ${s.n} ${label(s.item).toLowerCase()} to ${s.who}`;
-  if (s.do === "hunt") return `Hunt ${s.n} ${seen(s.kind, s.n)}${howText(s.how)}${s.where ? ` ${s.where}` : ""}`;
+  if (s.do === "hunt") return `${hunt(s.kind)} ${s.kind === "king" ? "the" : s.n} ${seen(s.kind, s.n)}${howText(s.how)}${s.where ? ` ${s.where}` : ""}`;
   return `Find ${s.what} ${s.where}`;
 }
 
@@ -238,7 +241,7 @@ export class Quests implements Extra {
     const f = this.follow, ask = f?.startsWith("ask:") ? this.asking.find((o) => o.id === f.slice(4)) : null;
     if (ask) return { icon: "❗", text: `See ${ask.from}`, to: c.person?.(ask.from) ?? null };
     const o = this.mine.find((m) => m.q.id === f) ?? this.mine[0]; if (!o) return null;
-    const { q, st, step: s } = o, n = this.count(s, st, c.bag), short = s.do === "hunt" ? `Hunt ${seen(s.kind, s.n)}` : s.do === "find" ? `Find ${s.what}` : s.do === "bring" && n ? `Get ${label(s.item).toLowerCase()}` : `${s.do === "ride" ? "Ride to" : "See"} ${s.who}`;
+    const { q, st, step: s } = o, n = this.count(s, st, c.bag), short = s.do === "hunt" ? `${hunt(s.kind)} ${s.kind === "king" ? "the king" : s.kind === "dead" ? "the dead" : seen(s.kind, s.n)}` : s.do === "find" ? `Find ${s.what}` : s.do === "bring" && n ? `Get ${label(s.item).toLowerCase()}` : `${s.do === "ride" ? "Ride to" : "See"} ${s.who}`;
     return { icon: q.icon, text: `${short}${n ? ` ${n}` : ""}`, to: s.do === "bring" && n ? null : this.to(s, st, c), left: this.left[q.id] };
   }
   /** what the map shows of them */
@@ -271,7 +274,7 @@ export class Quests implements Extra {
       return [
         { icon: q.icon, name: q.name, sub: `For ${q.from}, ${q.where} · pays ${this.reward(q, st, c)}`, btn: this.follow === id ? "Following" : "Follow", ok: this.follow !== id, go: () => { this.follow = id; this.save(); } },
         ...q.steps.slice(0, st.s).map((d): Row => ({ icon: "✅", name: stepText(d), sub: "", btn: "", ok: false, go: none })),
-        { icon: "👉", name: `${stepText(s)}${n ? ` · ${n}` : ""}`, sub: [at ? wayTo(c.me.x, c.me.z, at) : s.do === "hunt" ? "They live out in the woods and hills, away from the towns" : "", s.do === "bring" ? s.hint ?? "" : "", this.left[id] !== undefined ? `${Math.ceil(this.left[id]!)} seconds left` : ""].filter(Boolean).join(" · "), btn: "", ok: false, go: none },
+        { icon: "👉", name: `${stepText(s)}${n ? ` · ${n}` : ""}`, sub: [at ? wayTo(c.me.x, c.me.z, at) : s.do === "hunt" ? (s.kind === "dead" || s.kind === "king" ? "Out at the barrows. What falls gets up again unless it is burnt" : "They live out in the woods and hills, away from the towns") : "", s.do === "bring" ? s.hint ?? "" : "", this.left[id] !== undefined ? `${Math.ceil(this.left[id]!)} seconds left` : ""].filter(Boolean).join(" · "), btn: "", ok: false, go: none },
         { icon: "✋", name: "Give it up", sub: "They'll ask again if you come back", btn: "Give up", ok: true, go: () => { this.drop(id); all(); } }, back,
       ];
     }, false);
