@@ -20,7 +20,7 @@ import { Places, onceADay, spot, type Marks, type Place, type PlaceAct, type Pla
 import { SEASONS, year } from "../game/seasons";
 import { OnShow, type Shown } from "../game/shown";
 import { priceOf } from "../game/economy";
-import { C, FAIR as CASTLE_FAIR } from "./castle";
+import { BUTTS, FAIR as CASTLE_FAIR } from "./castle";
 import { FAIR as MILL_FAIR, O } from "./millford";
 import { FAIR as PORT_FAIR, O as P } from "./saltmouth";
 import { tapFor } from "./shown";
@@ -44,9 +44,9 @@ for (const s of SEASONS) s.tell = TELL[s.id]!;
 ISLE_TITLE[ALDERMERE] = CASTLE_NAME;
 const cup = (words: ContestSpec["words"], o: Omit<ContestSpec, "words" | "fee">): ContestSpec => ({ ...o, fee: 5, words });
 const NEW: Record<string, Partial<Fest>> = {
-  blossom: { name: "Spring Gathering", isle: ALDERMERE, market: MILLFORD, where: "the castle yard", tell: "It is Easter, which the church at Millwath keeps, and the lord opens his gates: a maypole, and a silver arrow for the best archer", middle: "maypole", folk: { stall: "Linnet", judge: "Old Gawen", plays: "Robin" },
-    contest: cup({ icon: "🏹", doing: "shooting for", rule: "Six arrows at the butts, from behind the rope. Ten for the gold, seven for the red, five, three, and one for hitting straw at all.", how: "Six arrows at the butts by the east wall, from behind the rope: come any time", prizes: "First: 60 coins and the silver arrow. Second: 30 coins and the bright arrow. Third: 15, and the plain one, which flies just as well." },
-      { id: "archery", name: "Silver Arrow", kind: "points", sport: "archery", shots: 6, stand: 11.5, at: { x: C.x + 28.6, z: C.z + 11, r: 34 }, from: 8, to: 17, rivals: ["Col", "Wulf", "Serjeant Oda"] }) },
+  blossom: { name: "Spring Gathering", isle: ALDERMERE, market: MILLFORD, where: "the castle yard", tell: "It is Easter, which the church at Millwath keeps, and the jarl opens his gates: a maypole, and a silver arrow for the best archer", middle: "maypole", folk: { stall: "Linnet", judge: "Old Gawen", plays: "Robin" },
+    contest: cup({ icon: "🏹", doing: "shooting for", rule: "Six arrows at the butts, from behind the rope. Ten for the gold, seven for the red, five, three, and one for hitting straw at all.", how: "Six arrows at the butts by the south wall, from behind the rope: come any time", prizes: "First: 60 coins and the silver arrow. Second: 30 coins and the bright arrow. Third: 15, and the plain one, which flies just as well." },
+      { id: "archery", name: "Silver Arrow", kind: "points", sport: "archery", shots: 6, stand: 11.5, at: { x: BUTTS[1]![0], z: BUTTS[1]![1], r: 34 }, from: 8, to: 17, rivals: ["Col", "Wulf", "Serjeant Oda"] }) },
   derby: { name: "Lake Fair", isle: REALM, where: "Lakeby's green", tell: "Midsummer: the biggest fish out of the lake wins a cup, then a dance on the green", middle: "kettle", folk: { stall: "Averil", judge: "Old Torkel", plays: "Robin" } },
   vintage: { name: "Winter Nights", bare: true, icon: "🌾", isle: MILLFORD, where: "the meadow east of Millwath's square", tell: "The last sheaf is in and winter is at the door: a hunt by day, a long table, and dancing till late", middle: "sheaf", folk: { stall: "Goody Marl", judge: "Aldous the reeve", plays: "Robin" }, colours: ["#c0452f", "#e0b43c", "#6f8f3a", "#f3efe6"],
     contest: cup({ icon: "🏹", doing: "hunting in", rule: "The most game wins: two for a goat, three for a hind, four for a boar, five for a stag, and more for anything that bites.", how: "Bring down all the game you can within a mile of Millwath, with any weapon,", prizes: "First: 60 coins and the golden horn. Second: 30 and the silver one. Third: 15 and the bronze. The meat is yours, whoever wins." },
@@ -91,7 +91,7 @@ const MID: Record<NonNullable<Fest["middle"]>, Do & { again: string }> = {
   sheaf: { icon: "🌾", label: "Pull a handful for luck", go: (c) => { c.give("Wheat", 4); c.say("+4 🌾 From the last sheaf: plant it first, they say", 2.4); }, again: "🌾 Leave some for the others" },
   bonfire: { icon: "🔥", label: "Light a candle at the fire", go: (c) => { c.rest(4); c.say("🕯️ One more light, and you are warm right through", 2.4); }, again: "🔥 Your candle is still burning" },
 };
-const PLATE: Record<string, string> = { blossom: "🍗 White bread and strawberries, from the lord's own kitchen", derby: "🍗 Bread, stew and plums. The whole town cooked", vintage: "🍗 Ham, apples and new ale, and more ham", lantern: "🍗 Hot pies, passed from hand to hand in the snow" };
+const PLATE: Record<string, string> = { blossom: "🍗 White bread and strawberries, from the jarl's own kitchen", derby: "🍗 Bread, stew and plums. The whole town cooked", vintage: "🍗 Ham, apples and new ale, and more ham", lantern: "🍗 Hot pies, passed from hand to hand in the snow" };
 
 /** a vow to swear at the Yule fire (its quest is in quests.ts, by the same id) */
 export type Vow = { id: string; icon: string; name: string; sub: string };
