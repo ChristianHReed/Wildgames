@@ -29,7 +29,7 @@ import { Character, placeAt, type AvatarState } from "./character";
 import { COZY, TOON } from "./style";
 import { SOFT_GLSL } from "./soft";
 import { ringFor, cellOf, GROW } from "./lod";
-import { sky, lightAt as skyLight } from "./sky";
+import { sky, lightAt as skyLight, moonDir, sunDir as sunIn } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
 import { padUiOn, padSays, startPadUi } from "./padmap";
@@ -86,7 +86,11 @@ const LIB = `
 #ifndef CLOUD_OCT
 #define CLOUD_OCT 5
 #endif
-uniform vec3 uSun; uniform vec3 uEye; uniform float uTime; uniform float uHaze;
+uniform vec3 uSun; uniform vec3 uEye;
+// uSunAt, uMoonAt: where the sun and the moon stand in the sky (uSun is the light, which is one of them, or neither);
+// uMoonlit: how strong the moon's light is (0: it is not up)
+uniform vec3 uSunAt; uniform vec3 uMoonAt; uniform float uMoonlit;
+uniform float uTime; uniform float uHaze;
 // uFar: how far the view reaches (the haze is whole there, and nothing past it is drawn). uSeaY, uClear: the sea's
 // water line and how far you see through it (0: no sea)
 uniform float uFar; uniform float uSeaY; uniform float uClear;
@@ -96,16 +100,16 @@ uniform float uDay;
 uniform float uDusk; uniform float uCloud; uniform float uWet; uniform float uFog;
 #ifdef COZY
 // the cozy look (?style=real turns it off): a softer, warmer, peachier sun, and a brighter lavender moon
-#define SUN (mix(vec3(0.58, 0.64, 1.0) * 0.22, vec3(1.0, 0.9, 0.74) * 2.35 * mix(vec3(1.0), vec3(1.0, 0.66, 0.46), uDusk), uDay) * (1.0 - 0.6 * uCloud))
+#define SUN (mix(vec3(0.58, 0.64, 1.0) * 0.22 * uMoonlit, vec3(1.0, 0.9, 0.74) * 2.35 * mix(vec3(1.0), vec3(1.0, 0.66, 0.46), uDusk), uDay) * (1.0 - 0.6 * uCloud))
 #else
-#define SUN (mix(vec3(0.55, 0.68, 1.0) * 0.16, vec3(1.0, 0.86, 0.68) * 2.7 * mix(vec3(1.0), vec3(1.0, 0.62, 0.36), uDusk), uDay) * (1.0 - 0.72 * uCloud))
+#define SUN (mix(vec3(0.55, 0.68, 1.0) * 0.16 * uMoonlit, vec3(1.0, 0.86, 0.68) * 2.7 * mix(vec3(1.0), vec3(1.0, 0.62, 0.36), uDusk), uDay) * (1.0 - 0.72 * uCloud))
 #endif
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), w.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), w.x), w.y); }
 float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < CLOUD_OCT; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return s; }
 vec3 sky(vec3 d) {
-  float h = max(d.y, 0.0), s = max(dot(d, uSun), 0.0);
+  float h = max(d.y, 0.0), s = max(dot(d, uSun), 0.0), m = max(dot(d, uMoonAt), 0.0) * uMoonlit;
 #ifdef COZY
   // a clear storybook blue: pale and minty at the horizon, a saturated sky blue overhead
 #ifdef TOON
@@ -116,7 +120,7 @@ vec3 sky(vec3 d) {
   c += vec3(1.0, 0.86, 0.66) * (pow(s, 6.0) * 0.35 + pow(s, 48.0) * 0.7);
   if (d.y < 0.0) c = mix(c, vec3(0.6, 0.78, 0.78) * 0.95, min(-d.y * 4.0, 1.0));
   // the night: a deep, readable navy rather than black
-  vec3 n = mix(vec3(0.09, 0.12, 0.3), vec3(0.03, 0.05, 0.15), pow(h, 0.5)) + vec3(0.6, 0.65, 0.95) * pow(s, 24.0) * 0.15;
+  vec3 n = mix(vec3(0.09, 0.12, 0.3), vec3(0.03, 0.05, 0.15), pow(h, 0.5)) + vec3(0.6, 0.65, 0.95) * pow(m, 24.0) * 0.15;
   if (d.y < 0.0) n = mix(n, vec3(0.04, 0.06, 0.12), min(-d.y * 4.0, 1.0));
   // dusk: peach low down, pink above it and lavender overhead
   vec3 dk = mix(vec3(1.15, 0.56, 0.38), vec3(0.9, 0.42, 0.56), smoothstep(0.0, 0.25, h)) * (0.5 + 0.55 * pow(s, 3.0));
@@ -126,7 +130,7 @@ vec3 sky(vec3 d) {
   vec3 c = mix(vec3(0.70, 0.80, 0.94) * 1.25, vec3(0.16, 0.36, 0.86) * 1.0, pow(h, 0.45));
   c += vec3(1.0, 0.82, 0.6) * (pow(s, 6.0) * 0.45 + pow(s, 48.0) * 0.8);
   if (d.y < 0.0) c = mix(c, vec3(0.55, 0.6, 0.55) * 0.9, min(-d.y * 4.0, 1.0));
-  vec3 n = mix(vec3(0.05, 0.08, 0.17), vec3(0.012, 0.022, 0.06), pow(h, 0.5)) + vec3(0.5, 0.6, 0.8) * pow(s, 24.0) * 0.12;
+  vec3 n = mix(vec3(0.05, 0.08, 0.17), vec3(0.012, 0.022, 0.06), pow(h, 0.5)) + vec3(0.5, 0.6, 0.8) * pow(m, 24.0) * 0.12;
   if (d.y < 0.0) n = mix(n, vec3(0.02, 0.03, 0.05), min(-d.y * 4.0, 1.0));
   // dusk and dawn: the sky low down glows orange and pink, most toward the sun
   c = mix(c, vec3(1.25, 0.55, 0.32) * (0.5 + 0.9 * pow(s, 3.0)) + vec3(0.25, 0.1, 0.25) * h, uDusk * pow(1.0 - h, 2.5) * 0.85);
@@ -496,10 +500,14 @@ void main(){
     vec3 cloud = mix(vec3(0.58, 0.64, 0.76) * 1.5, vec3(1.0, 0.97, 0.92) * 3.2, clamp(1.15 - (lightSide - 0.4) * 2.2, 0.0, 1.0));
 #endif
     cloud *= mix(0.035, 1.0, uDay) * mix(1.0, 0.42 - 0.12 * uWet, uCloud) * mix(vec3(1.0), vec3(1.25, 0.72, 0.55), uDusk * 0.8);
-    // stars, and the moon where the sun was
+    // stars; the sun and the moon where they stand, sinking behind the horizon (the clouds drift over them)
     vec2 sp = d.xz / (d.y + 0.3) * 160.0; float st = hash2(floor(sp));
     c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * step(0.995, st) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5)) * 1.2 * smoothstep(0.0, 0.25, d.y);
-    c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * smoothstep(0.9993, 0.9996, dot(d, uSun)) * 2.5;
+    c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * smoothstep(0.9993, 0.9996, dot(d, uMoonAt)) * 2.5;
+    float su = dot(d, uSunAt), veil = 1.0 - 0.9 * uCloud;
+    vec3 face = mix(vec3(1.0, 0.86, 0.42), vec3(1.0, 0.56, 0.24), uDusk) * 3.4;
+    c = mix(c, face, smoothstep(0.9983, 0.9987, su) * veil);
+    c += face * 0.3 * pow(max(su, 0.0), 260.0) * veil;
     c = mix(c, cloud, dens * smoothstep(0.0, 0.18, d.y) * 0.95);
   }
   o = vec4(toScreen(c), 1.0);
@@ -966,11 +974,12 @@ export function start(S0: Scene) {
   let sunDir = (() => { const v = [0.55, 0.75, 0.38], l = Math.hypot(...v); return v.map((x) => x / l); })();
   // a game's clock (farm/sky.ts) moves the sun: the light follows it, and the shadow map is made again each time it
   // has turned ~0.7° (every few seconds), so the shadows creep round with the day
-  let dusk = 0, sunShadow = sunDir;
+  // (without a clock the sun, or by night the moon, stands where the light is)
+  let dusk = 0, sunShadow = sunDir, sunAt = sunDir, moonAt = sunDir, moonlit = 1;
   const skyStep = () => {
     if (!sky.cycle) return;
     const L = skyLight(sky.hour);
-    day = dayGoal = L.day; dusk = L.dusk; sunDir = L.light;
+    day = dayGoal = L.day; dusk = L.dusk; sunDir = L.light; sunAt = sunIn(sky.hour); moonAt = moonDir(sky.hour); moonlit = L.moonlit;
     if (sunDir[0]! * sunShadow[0]! + sunDir[1]! * sunShadow[1]! + sunDir[2]! * sunShadow[2]! < 0.99992) { sunShadow = sunDir; shadowDirty = true; }
     if ((day > 0.5) !== wasDay) { wasDay = day > 0.5; refresh(); } // (the ☰ menu's skip button says which way it goes)
   };
@@ -1206,7 +1215,7 @@ export function start(S0: Scene) {
       gl.useProgram(prog);
       const U = (n: string) => loc(prog, n);
       gl.uniform3fv(U("uSun"), sunDir); gl.uniform3fv(U("uEye"), eye); gl.uniform1f(U("uTime"), time); gl.uniform1f(U("uHaze"), (S.haze ?? 1) * (1 + sky.fog * 2 + sky.rain * 1.5) * (!walkV ? Math.min(1, (70 / cam.dist) ** 2) : 1)); // (a far overview sees through less haze)
-      gl.uniform1f(U("uDay"), day); gl.uniform1f(U("uDusk"), dusk);
+      gl.uniform1f(U("uDay"), day); gl.uniform1f(U("uDusk"), dusk); gl.uniform3fv(U("uSunAt"), sunAt); gl.uniform3fv(U("uMoonAt"), moonAt); gl.uniform1f(U("uMoonlit"), moonlit);
       gl.uniform2f(U("uSeaOff"), Math.round(eye[0]! / SEA_STEP) * SEA_STEP, Math.round(eye[2]! / SEA_STEP) * SEA_STEP);
       gl.uniform1f(U("uSeaT"), seaClock()); gl.uniform1f(U("uSwell"), S.sea ? sky.swell : 0); gl.uniform1f(U("uChop"), S.sea ? sky.chop : 0);
       gl.uniform1f(U("uIce"), sky.ice); gl.uniform1f(U("uSeason"), sky.season); gl.uniform1f(U("uSnow"), sky.snow);
