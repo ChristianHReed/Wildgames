@@ -51,7 +51,7 @@ export function fitOut(room: AnyRoom, o: Size): Part[] {
     t.box(L, F, -0.45, L + 1.1, F + 0.4, 0.95, M.stoneB); for (let k = 0; k < 7; k++) { const a = k / 7, R = 0.56 * Math.cos(a * 1.25); t.cylinder("y", L + 0.56, F + 0.47 + k * 0.14, 0.25, R, 0.142, 14, BRICK[k % 3]!); } t.cylinder("y", L + 0.56, F + 1.75, 0.25, 0.14, 0.75, 9, BRICK[1]);
     t.box(L + 1.02, F + 0.42, 0.02, L + 1.13, F + 0.78, 0.48, M.dark); for (let k = 0; k < 4; k++) t.cone(L + 1.1, F + 0.42, 0.1 + k * 0.1, 0.05, 0.2 + (k % 2) * 0.1, 5, k % 2 ? FIRE : FIREB);
     // the kick wheel, a lump of clay on it, and the potter's stool
-    const x = L + 0.75, z = 1.6; t.cylinder("y", x, F + 0.12, z, 0.38, 0.09, 14, M.oakC, M.plank); t.cylinder("y", x, F + 0.42, z, 0.04, 0.6, 6, M.iron); t.cylinder("y", x, F + 0.74, z, 0.24, 0.05, 14, M.plank); t.ellipsoid(x, F + 0.83, z, 0.11, 0.09, 0.11, 0, 9, () => CLAY);
+    const x = L + 0.75, z = 1.6; t.box(x - 0.09, F, z - 0.09, x + 0.09, F + 0.09, z + 0.09, M.stoneB); t.cylinder("y", x, F + 0.12, z, 0.38, 0.09, 14, M.oakC, M.plank); t.cylinder("y", x, F + 0.42, z, 0.04, 0.6, 6, M.iron); t.cylinder("y", x, F + 0.74, z, 0.24, 0.05, 14, M.plank); t.ellipsoid(x, F + 0.83, z, 0.11, 0.09, 0.11, 0, 9, () => CLAY);
     shelves(t, ix, 0.35, iz - 0.15);
   } else if (room === "chandler") {
     t.box(L, F, -0.3, L + 0.9, F + 0.45, 0.6, M.stone); bricks(t, L + 0.9, -0.3, 0.6, F, F + 0.45, r); t.cylinder("y", L + 0.45, F + 0.68, 0.15, 0.36, 0.45, 14, IRON); t.cylinder("y", L + 0.45, F + 0.905, 0.15, 0.31, 0.01, 14, WAX);
@@ -61,7 +61,7 @@ export function fitOut(room: AnyRoom, o: Size): Part[] {
     shelves(t, ix, 0.35, iz - 0.15);
   } else if (room === "butcher") {
     counter(t, L + 1.5, -0.4, 1.6); t.cylinder("y", L + 0.5, F + 0.36, 0.4, 0.36, 0.72, 12, M.oakC, M.plankB);
-    t.box(L + 0.02, F + 1.95, -0.4, L + 0.08, F + 2.02, 1.7, M.oak); for (let z = -0.25; z < 1.6; z += 0.42) t.box(L + 0.08, F + 1.8, z, L + 0.2, F + 1.83, z + 0.015, M.iron); // the rail of hooks
+    t.box(L - 0.01, F + 1.95, -0.4, L + 0.08, F + 2.02, 1.7, M.oak); for (let z = -0.25; z < 1.6; z += 0.42) { t.box(L + 0.08, F + 1.8, z, L + 0.2, F + 1.83, z + 0.015, M.iron); t.box(L + 0.07, F + 1.8, z, L + 0.09, F + 1.97, z + 0.015, M.iron); } // the rail of hooks
     t.box(ix - 0.75, F, 0.5, ix - 0.05, F + 0.55, iz - 0.3, M.oakC); t.box(ix - 0.7, F + 0.55, 0.55, ix - 0.1, F + 0.565, iz - 0.35, M.cream); // the salting trough
   } else if (room === "tanner") {
     vat(t, L + 0.62, F, -0.1, 0.55, 0.62, TAN); vat(t, L + 0.62, F, 1.15, 0.55, 0.62, TAN);
@@ -87,14 +87,14 @@ export function fitOut(room: AnyRoom, o: Size): Part[] {
   } else if (room === "cooper") { // a cask half raised in its hoop, the shaving horse, and staves against the wall
     const x = L + 0.75, z = 0.5; for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; if (k % 5 !== 4) t.obox([x + Math.cos(a) * 0.34, F + 0.42, z + Math.sin(a) * 0.34], [Math.cos(a) * 0.12, 0.99, Math.sin(a) * 0.12], [-Math.sin(a), 0, Math.cos(a)], [Math.cos(a), -0.12, Math.sin(a)], [0.42, 0.085, 0.02], k % 2 ? M.plank : M.plankB); } t.cylinder("y", x, F + 0.2, z, 0.37, 0.05, 14, IRON);
     t.box(L + 0.4, F + 0.42, 1.55, L + 1.7, F + 0.5, 1.85, M.plank); for (const q of [0.5, 1.6]) for (const e of [1.58, 1.8]) t.box(L + q, F, e, L + q + 0.06, F + 0.42, e + 0.05, M.oak);
-    for (let k = 0; k < 7; k++) t.obox([L + 0.12, F + 0.62, -0.75 + k * 0.11], [0.12, 0.99, 0], [0, 0, 1], [0.99, -0.12, 0], [0.6, 0.045, 0.015], k % 2 ? M.plankB : M.oakC);
+    for (let k = 0; k < 7; k++) t.obox([L + 0.085, F + 0.592, -0.75 + k * 0.11], [-0.12, 0.99, 0], [0, 0, 1], [0.99, 0.12, 0], [0.6, 0.045, 0.015], k % 2 ? M.plankB : M.oakC);
   } else if (room === "sailmaker") { // the long bench with a sail across it, and rolls of canvas
     t.box(L + 0.35, F + 0.62, -0.6, L + 1.25, F + 0.7, iz - 0.35, M.plank); for (const q of [L + 0.4, L + 1.14]) for (const z of [-0.55, iz - 0.45]) t.box(q, F, z, q + 0.07, F + 0.62, z + 0.07, M.oak);
     t.box(L + 0.3, F + 0.7, -0.3, L + 1.32, F + 0.72, iz - 0.7, M.cream); t.box(L + 1.3, F + 0.25, -0.3, L + 1.33, F + 0.72, iz - 0.7, M.cream); for (let z = 0; z < iz - 0.8; z += 0.5) t.box(L + 0.3, F + 0.72, z, L + 1.32, F + 0.725, z + 0.03, M.rope);
     shelves(t, ix, 0.35, iz - 0.15);
   } else if (room === "fishmonger") { // a counter, the gutting trough, and fish on lines under the beams
     counter(t, L + 1.5, -0.4, 1.6); t.box(L + 0.1, F, -0.2, L + 0.8, F + 0.55, 1.1, M.oakC); t.box(L + 0.16, F + 0.55, -0.14, L + 0.74, F + 0.56, 1.04, BRINE);
-    t.box(ix - 0.5, F + 1.95, 0.4, ix - 0.46, F + 1.99, iz - 0.1, M.oak); t.box(ix - 0.75, F, 0.5, ix - 0.05, F + 0.55, iz - 0.3, M.oakC); t.box(ix - 0.7, F + 0.55, 0.55, ix - 0.1, F + 0.565, iz - 0.35, M.cream);
+    t.box(ix - 0.5, F + 1.95, 0.4, ix - 0.46, F + 1.99, iz - 0.1, M.oak); for (const z of [0.4, iz - 0.14]) t.box(ix - 0.46, F + 1.95, z, ix + 0.01, F + 1.99, z + 0.04, M.oak); t.box(ix - 0.75, F, 0.5, ix - 0.05, F + 0.55, iz - 0.3, M.oakC); t.box(ix - 0.7, F + 0.55, 0.55, ix - 0.1, F + 0.565, iz - 0.35, M.cream);
   } else if (room === "kitchen") {
     const p = kitchenPot(o.hx), q = kitchenOven(o.hx);
     t.box(L, F, -0.75, L + 0.75, F + 0.14, 1.05, M.stoneB); t.box(L, F, -0.95, L + 0.8, F + 1.6, -0.7, M.stoneC); t.box(L, F, 1.05, L + 0.8, F + 1.6, 1.2, M.stoneC); t.box(L, F + 1.6, -1.0, L + 0.9, F + 1.82, 1.25, M.stoneC); t.box(L, F + 1.82, -0.8, L + 0.6, F + 2.6, 1.05, M.stone);
@@ -105,10 +105,10 @@ export function fitOut(room: AnyRoom, o: Size): Part[] {
   } else if (room === "barracks") {
     for (const b of barrackBeds(o.hx, o.hz)) if (b.y < o.floors * 2.9) bed(t, b.x, b.z, b.y, M.blue);
    
-    t.box(ix - 0.12, F + 0.9, 0.4, ix - 0.05, F + 1.0, iz - 0.2, M.oak); t.box(ix - 0.2, F, 0.4, ix - 0.02, F + 0.1, iz - 0.2, M.oak); // a rack for spears
+    t.box(ix - 0.12, F + 0.9, 0.4, ix + 0.01, F + 1.0, iz - 0.2, M.oak); t.box(ix - 0.2, F, 0.4, ix - 0.02, F + 0.1, iz - 0.2, M.oak); // a rack for spears
   } else if (room === "armoury") {
-    t.box(L + 0.02, F + 0.9, -0.5, L + 0.1, F + 1.0, iz - 0.2, M.oak); t.box(L + 0.02, F + 1.6, -0.5, L + 0.1, F + 1.7, iz - 0.2, M.oak); t.box(L, F, -0.5, L + 0.2, F + 0.1, iz - 0.2, M.oak); // racks on both walls
-    t.box(ix - 0.1, F + 0.9, 0.35, ix - 0.02, F + 1.0, iz - 0.2, M.oak); t.box(ix - 0.1, F + 1.6, 0.35, ix - 0.02, F + 1.7, iz - 0.2, M.oak);
+    t.box(L - 0.01, F + 0.9, -0.5, L + 0.1, F + 1.0, iz - 0.2, M.oak); t.box(L - 0.01, F + 1.6, -0.5, L + 0.1, F + 1.7, iz - 0.2, M.oak); t.box(L, F, -0.5, L + 0.2, F + 0.1, iz - 0.2, M.oak); // racks on both walls
+    t.box(ix - 0.1, F + 0.9, 0.35, ix + 0.01, F + 1.0, iz - 0.2, M.oak); t.box(ix - 0.1, F + 1.6, 0.35, ix + 0.01, F + 1.7, iz - 0.2, M.oak);
     t.box(-0.6, F, iz - 0.62, 0.35 - 0.6, F + 0.5, iz - 0.1, M.oakC);
   }
   cullCovered(t); return [{ tris: t.a, solid: false, vol: t.vol, hid: t.hid }];

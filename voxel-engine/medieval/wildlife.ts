@@ -293,12 +293,13 @@ export class Wildlife implements Extra {
   }
   private stock(ex: number, ez: number) {
     const e = { x: ex, z: ez }, Y = turnNow();
-    const near = (a: Beast, r: number) => this.folk.some((p) => apart(a, p) < r), about = this.herds.filter((h) => h.list.some((a) => apart(a, e) < GONE)); // (those a friend has round them are not yours)
+    const near = (a: Beast, r: number) => this.folk.some((p) => apart(a, p) < r);
     this.herds = this.herds.filter((h) => { if (h.from === undefined) h.list = h.list.filter((a) => {
       if (near(a, GONE) && !(a.mood === "dead" && a.t <= 0 && (!near(a, 40) || (a.meat <= 0 && a.hides <= 0)))) return true;
       if (a.mood === "dead") this.ecology.fed(a.x, a.z); // (what is left of it goes back into the ground)
       return false;
     }); return h.list.length > 0; });
+    const about = this.herds.filter((h) => h.list.some((a) => apart(a, e) < GONE)); // (those a friend has round them are not yours)
     const place = (): [number, number] | null => {
       for (let k = 0; k < 6; k++) { const a = rnd() * TAU, r = NEAR + rnd() * (FAR - NEAR), x = ex + Math.cos(a) * r, z = ez + Math.sin(a) * r; if (this.ok(x, z) && this.ok(x + 6, z) && this.ok(x - 6, z) && this.herds.every((h) => Math.hypot(h.x - x, h.z - z) > 60) && this.folk.every((p) => Math.hypot(p.x - x, p.z - z) >= NEAR)) return [x, z]; }
       return null;
@@ -676,7 +677,7 @@ export class Wildlife implements Extra {
     for (const h of this.herds) {
       for (const a of h.list) {
         if (h.from === undefined) this.step(a, dt, c); else this.trail(a, dt);
-        const d = Math.hypot(a.x - eye[0]!, a.z - eye[2]!); if (d > 190) continue;
+        const small = SPECS[a.kind].hull[4] < 0.55, d = Math.hypot(a.x - eye[0]!, a.z - eye[2]!); if (d > (small && !a.fly ? 95 : 190)) continue; // (a hare in the grass is not to be seen from far off)
         if (this.n + BEAST_ROOM + 9000 > this.buf.length) { const b = new Float32Array(this.n + BEAST_ROOM * 3); b.set(this.buf.subarray(0, this.n)); this.buf = b; }
         if (a.mood === "dead" && !this.sight.sees(a.x, a.y + 0.4, a.z, 3)) continue;
         if (a.mood === "dead") { // (on its side, still: the pose has no feet of its own, and its clock stands)
@@ -690,7 +691,7 @@ export class Wildlife implements Extra {
         if (!this.sight.sees(a.x, a.y + 0.8, a.z, 3)) continue;
         const low = a.crouch !== undefined ? Math.min(1, ((WIND[a.kind] ?? 0.5) - a.crouch) / 0.16) : a.leap !== undefined ? -Math.sin(Math.min(1, a.leap / LEAP) * Math.PI) : a.stun > 0.4 ? 0.45 : 0;
         const at = standing(a.x, a.y + Math.max(0, -low) * 0.35, a.z, a.yaw);
-        const aloft = (a.fly ?? 0) > 0.15; this.n = drawBeast(this.buf, this.n, a, at, t, { lo: d > 26, flat: d > 60, crouch: low, aloft });
+        const aloft = (a.fly ?? 0) > 0.15; this.n = drawBeast(this.buf, this.n, a, at, t, { lo: d > (small ? 14 : 26), flat: d > (small ? 35 : 60), crouch: low, aloft });
         if (aloft) { // (its wings: beating hard on the way up, slower as it comes down)
           const k = a.kind as "grouse" | "goose", [X, Y, Z] = rootOf(k), beat = Math.sin(t * (k === "goose" ? 15 : 27) + a.id) * (a.mood === "flee" ? 0.75 : 0.45) + 0.15, W = wingOf(k, a.coat ?? 0);
           for (const [i, side] of [[0, 1], [1, -1]] as const) this.n = put(this.buf, this.n, W[i], child(at, side * X * 0.7, Y, Z, rz(side * beat)), d < 60, 41);

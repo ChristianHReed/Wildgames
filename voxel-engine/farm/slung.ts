@@ -27,7 +27,7 @@ export function spotOf(id: string): Spot | null {
   return TOOLS[id] ?? null;
 }
 /** where the grip is on a model whose fist is not at its origin (m along the handle) */
-export const gripOf = (id: string) => (/(-axe|mace|club)$/.test(id) || id === "axe" || id === "break" ? -0.1 : id === "arming-sword" ? -0.03 : 0);
+export const gripOf = (id: string) => (/(-axe|mace|club)$/.test(id) || id === "axe" || id === "break" ? -0.1 : id === "arming-sword" || id === "barrow-sword" ? -0.03 : 0);
 
 const n3 = (v: V3): V3 => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
 /** the same place on the other side of the body */
