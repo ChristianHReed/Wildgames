@@ -1,13 +1,14 @@
 /**
- * The realm's wild animals, as models: red deer (stag and hind), boar, hare, wolf, bear and lynx, and the ravens that find what is dead. They are made and
+ * The realm's wild animals, as models: red deer (stag and hind), boar, hare, wolf, bear and lynx, and the ravens that find what is dead (the rest are in fauna.ts). They are made and
  * they move like the farm's (island/chain/beasts.ts): low-poly parts on the same skeleton, two coats each, and a plain
  * version for far off. Own frame: +z ahead, y up, metres, standing on y = 0.
  */
 import { DESIGNS, greatWolf } from "./greatwolf";
 import { addBeast, done, eyes, hull, post, INK, type Build, type Parts, type Row } from "../island/chain/beasts";
 import { Low, ball, hx, mix, tube, type RGB, type V3 } from "../farm/lowmesh";
+import { newcomers, type Newcomer } from "./fauna";
 
-export type WildKind = "stag" | "hind" | "boar" | "wolf" | "bear" | "lion" | "hare" | "greatwolf";
+export type WildKind = "stag" | "hind" | "boar" | "wolf" | "bear" | "lion" | "hare" | "greatwolf" | Newcomer;
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k, unit = (v: number) => Math.max(0, Math.min(1, v));
 
 type Coat = { back: RGB; side: RGB; belly: RGB; leg: RGB; face: RGB; muzzle: RGB; ear: RGB };
@@ -21,6 +22,8 @@ export type Look = {
   /** a tuft of long hair off the tip of each ear (the lynx) */
   tuft?: RGB;
   tail: { at: V3[]; r: number[]; tip: RGB };
+  /** a tail as thick as a brush, from hoops along z (in place of `tail`) */
+  brush?: Row[];
   /** half widths of the leg: thigh of the fore and the hind, knee, foot */
   leg: [number, number, number, number];
   more?(head: Low, body: Low, c: Coat, lo: boolean): void;
@@ -42,7 +45,7 @@ export function build(L: Look, c: Coat, lo: boolean): Parts {
   const ear = tube([[0, -0.01, 0], [out * 0.4, el * 0.4, 0], [out * 0.8, el * 0.78, -0.004], [out, el, -0.008]], [ew * 0.8, ew, ew * (round ? 0.85 : 0.55), round ? ew * 0.3 : 0.003], c.ear, lo ? 4 : 6, 0.4);
   if (!lo) ear.colour((_p, n) => (n[2] > 0.45 ? mix(c.ear, hx("#c99a86"), 0.55) : null));
   if (L.tuft) ear.add(tube([[out * 0.96, el * 0.93, -0.008], [out * 1.12, el + 0.034, -0.011], [out * 1.2, el + 0.062, -0.016]], [0.0085, 0.0055, 0.001], L.tuft, 4));
-  const T = L.tail, tail = tube(T.at, T.r, (j) => (j >= T.at.length - 2 ? T.tip : c.back), lo ? 5 : 7);
+  const T = L.tail, tail = L.brush ? hull(lo ? 5 : 7, L.brush, (j) => (j < 2 ? T.tip : c.side)) : tube(T.at, T.r, (j) => (j >= T.at.length - 2 ? T.tip : c.back), lo ? 5 : 7);
   const sides = lo ? 4 : 7, U = B.upper, D = B.lower, [tf, th, kn, ft] = L.leg;
   const thigh = (w: number, deep: number) => done(post(sides, [[w * 0.9, w * 0.7, w * 0.8 * deep], [0, w, w * 1.2 * deep], [-U * 0.5, w * 0.78, w * 0.9 * deep], [-U - 0.012, kn * 1.05, kn * 1.1]], c.side).wash((p) => lerp(0.88, 1, unit(1 + p[1] / U))));
   const shin = done(post(sides, [[0.012, kn * 0.9, kn * 0.95], [-0.02, kn, kn * 1.05], [-D * 0.5, kn * 0.78, kn * 0.85], [-D + 0.06, ft * 0.85, ft * 0.9, 0.004], [-D + 0.045, ft, ft * 1.15, ft * 0.2], [-D, ft * 1.05, ft * 1.3, ft * 0.35]].filter((_, i) => !lo || i !== 3) as [number, number, number, number?][], (j) => (j >= (lo ? 3 : 4) ? mix(c.leg, INK, 0.5) : c.leg)));
@@ -159,6 +162,6 @@ export const ravenParts = () => (raven ??= (() => {
   return { body: done(body), wing: done(wing), left: done(wing.mirrored()), shut: done(new Low().add(side, side.mirrored())) };
 })());
 
-const LOOKS: Record<Exclude<WildKind, "greatwolf">, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LYNX, hare: HARE };
+const LOOKS: Record<Exclude<WildKind, "greatwolf" | Newcomer>, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LYNX, hare: HARE };
 /** make them known to the farm animals' drawing and movement */
-export function wildBeasts() { greatWolf("greatwolf", DESIGNS.mane, DESIGNS.thorn, DESIGNS.gaunt); for (const [k, L] of Object.entries(LOOKS)) addBeast(k, L.build, L.coats.length, (c, lo) => build(L, L.coats[c]!, lo)); }
+export function wildBeasts() { newcomers(); greatWolf("greatwolf", DESIGNS.mane, DESIGNS.thorn, DESIGNS.gaunt); for (const [k, L] of Object.entries(LOOKS)) addBeast(k, L.build, L.coats.length, (c, lo) => build(L, L.coats[c]!, lo)); }

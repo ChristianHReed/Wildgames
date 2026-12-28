@@ -7,6 +7,11 @@
  * of the shelf, where only a deep-sea rod reaches, tuna "boil" at the surface with gulls over them; rays glide over
  * the sand in the shallows and sea turtles paddle about and come up to breathe.
  *
+ * In a land with a food web of its own (`wild`: layout.ts `fishery`, medieval/ecology.ts) they live off one another (`hunts`): where there are
+ * few fish there are few schools, and few that follow them. Dolphins round up a school and whales come up through one, tuna
+ * chase the small ones, and orcas go for the tuna and for any seal in the water. A school that is hunted has gulls over it, moves
+ * off, and is gone when it is eaten up.
+ *
  * Each animal is one triangle list in its own frame (+x the head, y up), made once (the big ones in sea-bodies.ts), and bent and placed on the
  * CPU every frame (whales and dolphins beat their flukes up and down, fish their tails side to side). Everything
  * is drawn into one reused buffer; animals far from you are skipped (fish past 70 m, the rest past 330 m), so a
@@ -18,6 +23,7 @@ import { K } from "./models";
 import { OPEN_SEA } from "./boat";
 import { writeSoft } from "../farm/soft";
 import { TURTLE_SKIN, dolphinBody, humpbackBody, orcaBody, turtleBody, type Body } from "./sea-bodies";
+import type { Fishery } from "./layout";
 import { SPECIES, catchModel, seaDepth, type Water } from "./catches";
 
 type RGB = readonly [number, number, number];
@@ -139,9 +145,9 @@ function foamRing(x: number, y: number, z: number, r: number, w: number, n = 14)
 /** a heading (unit, level) as the engine's yaw */
 const yawOf = (hx: number, hz: number) => Math.atan2(-hz, hx);
 type Splash = { x: number; z: number; t: number; big: number };
-type School = { hx: number; hz: number; x: number; z: number; n: number; kind: number; ph: number; jumpAt: number; jump: { t: number; a: number; r: number } | null; ripples: { a: number; r: number; t: number }[] };
+type School = { hx: number; hz: number; x: number; z: number; n: number; kind: number; ph: number; jumpAt: number; jump: { t: number; a: number; r: number } | null; ripples: { a: number; r: number; t: number }[]; /** how many it had, how long it has been hunted for yet (s), and (tuna) how long till they are hungry again (s) */ full?: number; busy?: number; rest?: number };
 type Loop = { x: number; z: number; r: number; ph: number; sp: number };
-type Pod = { x: number; z: number; hx: number; hz: number; speed: number; turn: number; wander: number; /** nowhere near (`follow`) */ gone?: boolean };
+type Pod = { x: number; z: number; hx: number; hz: number; speed: number; turn: number; wander: number; /** nowhere near (`follow`) */ gone?: boolean; /** till when it stays, and when it may come again (`now`) */ till?: number; back?: number; /** how long till it is hungry again, how long it has been after what it is after, and till its next mouthful (s) */ rest?: number; after?: number; bite?: number };
 
 export class SeaLife {
   private out = new Buf();
@@ -158,7 +164,7 @@ export class SeaLife {
    * `water`: set in a land too big to fill (medieval/): which kind of water a place is. The schools at `extra` stay
    * where they are; the rest, and everything that lives in the sea, is kept near whoever is there to see it (`follow`).
    */
-  constructor(private scene: Scene, extra: { x: number; z: number }[] = [], private water?: (x: number, z: number) => Water) {
+  constructor(private scene: Scene, extra: { x: number; z: number }[] = [], private water?: (x: number, z: number) => Water, private wild?: () => Fishery | undefined) {
     const lake = !!water;
     this.wy = scene.waterY; this.lim = (scene.reach ?? scene.half) + OPEN_SEA * 0.7;
     const deep = (x: number, z: number, d: number) => scene.heightAt(x, z) < this.wy - d;
@@ -207,6 +213,8 @@ export class SeaLife {
   }
   /** every school, for the chart; the tuna too when asked */
   shoals(tuna: boolean) { return this.schools.filter((s) => tuna || s.kind !== TUNA).map((s) => ({ x: s.x, z: s.z, tuna: s.kind === TUNA })); }
+  /** which pods are about just now */
+  about() { return { dolphin: !this.dolphins.gone, orca: !this.orcas.gone, whale: this.whales.some((w) => !w.gone) }; }
   /** the nearest school's middle (for hints; not the tuna out in the deep) */
   nearestSchool(x: number, z: number) {
     let b: School | null = null, d = Infinity;
@@ -215,7 +223,7 @@ export class SeaLife {
   }
 
   // ── a big land: life kept near you ──
-  private fixed = 0; private followT = 0; private n = 0;
+  private now = 0; private fixed = 0; private followT = 0; private n = 0;
   /** open sea all round, deep enough for the pods (never a lake, a river or a cove) */
   private roomy(x: number, z: number, r = 26) {
     for (let k = 0; k < 7; k++) { const a = (k / 6) * TAU, d = k === 6 ? 0 : r, X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d; if (this.scene.heightAt(X, Z) > this.wy - 5 || this.water!(X, Z) !== "sea") return false; }
@@ -233,14 +241,16 @@ export class SeaLife {
     const some = (near: number, wide: number): [number, number] => { const a = Math.random() * TAU, r = near + Math.random() * wide; return [ex + Math.cos(a) * r, ez + Math.sin(a) * r]; };
     this.schools = this.schools.filter((s, i) => i < this.fixed || far(s) < 260);
     this.rays = this.rays.filter((o) => far(o) < 160); this.turtles = this.turtles.filter((o) => far(o) < 160);
-    for (let k = 0, on = this.schools.filter((s) => far(s) < 170).length; k < 14 && on < 6; k++) {
-      const [x, z] = some(k < 5 ? 12 : 40, k < 5 ? 40 : 110), tuna = deep(x, z, 8) && this.n % 4 === 3 && this.water!(x, z) === "sea";
+    const web = this.wild?.(), many = web ? Math.round(6 * Math.min(1, web.stock(ex, ez) / 0.6)) : 6;
+    for (let k = 0, on = this.schools.filter((s) => far(s) < 170).length; k < 14 && on < many; k++) {
+      const [x, z] = some(k < 5 ? 12 : 40, k < 5 ? 40 : 110), tuna = deep(x, z, 8) && this.n % 4 === 3 && this.schools.filter((s) => s.kind === TUNA && far(s) < 200).length < 2 && this.water!(x, z) === "sea" && (!web || Math.random() < web.waters(x, z).big * 1.3);
       if (!deep(x, z, 1) || ![0, 1, 2, 3].every((q) => deep(x + [5, -5, 0, 0][q]!, z + [0, 0, 5, -5][q]!, 0.7)) || this.schools.some((s) => Math.hypot(s.x - x, s.z - z) < (tuna ? 45 : 30))) continue;
       const i = this.n++; on++;
-      this.schools.push({ hx: x, hz: z, x, z, n: tuna ? 9 : 16 + (i % 3) * 3, kind: tuna ? TUNA : i % 3, ph: i * 1.7, jumpAt: i * 1.7 + 1 + (i % 4), jump: null, ripples: [] });
+      this.schools.push({ hx: x, hz: z, x, z, n: tuna ? 9 : Math.round((16 + (i % 3) * 3) * (web ? 0.5 + 0.6 * Math.min(1, web.stock(x, z)) : 1)), kind: tuna ? TUNA : i % 3, ph: i * 1.7, jumpAt: i * 1.7 + 1 + (i % 4), jump: null, ripples: [] });
     }
     for (let k = 0; k < 6 && this.rays.length + this.turtles.length < 5; k++) {
       const [x, z] = some(15, 80); if (this.water!(x, z) !== "sea" || !deep(x, z, 1.3) || deep(x, z, 3.2)) continue;
+      if (web) { const w = web.waters(x, z); if (Math.random() > (this.n % 2 ? w.green : w.fish) * 1.5) { this.n++; continue; } } // (turtles live on the weed, rays on what is in the sand)
       const i = this.n++; (i % 2 ? this.turtles : this.rays).push({ x, z, r: 3 + (i % 3) * 1.5, ph: i * 1.9, sp: 0.12 + (i % 3) * 0.03 });
     }
     // the pods come up out at sea, some way off; one that is left behind, or has run out of deep water, is gone until then
@@ -249,10 +259,49 @@ export class SeaLife {
       if (!p.gone && (far(p) > 420 || !this.roomy(p.x, p.z, 12))) p.gone = true;
       for (let k = 0; p.gone && k < 6; k++) {
         const [x, z] = some(80, 200); if (!this.roomy(x, z)) continue;
+        if (web) { // (where there is little for them they come seldom, and soon leave)
+          if (this.now < (p.back ?? 0)) break; const share = web.waters(x, z)[p === this.dolphins ? "dolphin" : p === this.orcas ? "orca" : "whale"];
+          if (Math.random() > share * 0.9) { p.back = this.now + 60; break; } p.till = this.now + 50 + 300 * share;
+        }
+        p.rest = 8 + Math.random() * 25; p.after = 0;
         const a = Math.random() * TAU; Object.assign(p, { x, z, hx: Math.cos(a), hz: Math.sin(a), turn: 0, gone: false });
         if (!apart(p)) p.gone = true;
       }
     }
+  }
+  /** a mouthful out of a school; what is left of it goes deep when there are only a few */
+  private gulp(s: School, n: number, big: number) {
+    n = Math.min(n, s.n); s.n -= n; s.busy = 9; this.wild?.()?.took(s.x, s.z, n * (s.kind === TUNA ? 0.3 : 0.06), s.kind === TUNA);
+    this.splashes.push({ x: s.x + (Math.random() - 0.5) * 3, z: s.z + (Math.random() - 0.5) * 3, t: 0, big });
+    const i = this.schools.indexOf(s); if (s.n < 5 && i >= this.fixed) this.schools.splice(i, 1);
+  }
+  /** who is after whom: where each pod makes for just now, if anywhere */
+  private hunts(dt: number): Map<Pod, [number, number]> {
+    const to = new Map<Pod, [number, number]>(), web = this.wild?.(); if (!web) return to;
+    const off = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z), O = this.orcas, sea = this.schools.filter((s) => this.water!(s.x, s.z) === "sea" && this.scene.heightAt(s.x, s.z) < this.wy - 5);
+    const nearest = (p: { x: number; z: number }, tuna: boolean, r: number) => { let b: School | null = null; for (const s of sea) if ((s.kind === TUNA) === tuna && s.n >= 5) { const d = off(s, p); if (d < r) { r = d; b = s; } } return b; };
+    if (!O.gone) web.orcas(O.x, O.z);
+    for (const p of [this.dolphins, O, ...this.whales]) {
+      if (p.gone || (p.rest = (p.rest ?? 0) - dt) > 0) continue;
+      const orca = p === O, seal = orca ? web.seals(p.x, p.z, 170).filter((s) => this.scene.heightAt(s.x, s.z) < this.wy - 3.5).sort((a, b) => off(a, p) - off(b, p))[0] : undefined, s = seal ? null : nearest(p, orca, 170), at = seal ?? s;
+      p.after = (p.after ?? 0) + dt; if (!at || p.after > 70) { p.rest = 20; p.after = 0; continue; } // (nothing here, or they got away)
+      to.set(p, [at.x, at.z]); if (off(at, p) > (orca ? 13 : 8) || (p.bite = (p.bite ?? 0) - dt) > 0) continue;
+      const whale = !orca && p !== this.dolphins; p.bite = whale ? 6 : 1.1;
+      if (seal) { if (Math.random() < 0.3) { web.seized(seal.id); this.splashes.push({ x: seal.x, z: seal.z, t: 0, big: 2.2 }); p.rest = 90; p.after = 0; } }
+      else if (s) { this.gulp(s, whale ? 9 : 2, whale ? 3 : 0.8); if (whale) (p as (typeof this.whales)[number]).breachAt = (p as (typeof this.whales)[number]).ph; if (s.n < 7) { p.rest = 50 + Math.random() * 40; p.after = 0; } }
+    }
+    // the dolphins keep well away from the orcas
+    if (!O.gone && !this.dolphins.gone && off(O, this.dolphins) < 60) to.set(this.dolphins, [this.dolphins.x * 2 - O.x, this.dolphins.z * 2 - O.z]);
+    for (const s of [...this.schools]) {
+      if (s.busy) s.busy = Math.max(0, s.busy - dt); s.full ??= s.n;
+      if (!s.busy && s.n < s.full && Math.random() < dt / 25) s.n++; // (they gather again)
+      const flee = (x: number, z: number, v: number) => { const d = Math.hypot(s.hx - x, s.hz - z) || 1, X = s.hx + ((s.hx - x) / d) * v * dt, Z = s.hz + ((s.hz - z) / d) * v * dt; if (this.scene.heightAt(X, Z) < this.wy - 1.2) { s.hx = X; s.hz = Z; } };
+      if (s.kind === TUNA) {
+        if (!O.gone && off(O, s) < 30) flee(O.x, O.z, 1.6);
+        else if ((s.rest = (s.rest ?? 5) - dt) <= 0) { const q = nearest(s, false, 90); if (!q) s.rest = 15; else if (off(q, s) > 4) flee(2 * s.hx - q.x, 2 * s.hz - q.z, 1.5); else { this.gulp(q, 2, 0.5); s.rest = q.n < 8 ? 45 : 1.4; } }
+      } else for (const p of [this.dolphins, ...this.whales]) if (!p.gone && off(p, s) < 16) flee(p.x, p.z, 1);
+    }
+    return to;
   }
   /** steer a pod in a big land's sea: it wanders, turns from the shallows and keeps within sight of whoever is there */
   private cruise(p: Pod, dt: number, t: number, to?: [number, number] | null) {
@@ -266,6 +315,7 @@ export class SeaLife {
     [p.hx, p.hz] = rot(p.turn * dt);
     p.x += p.hx * p.speed * dt; p.z += p.hz * p.speed * dt;
     if (this.scene.heightAt(p.x + p.hx * 6, p.z + p.hz * 6) > this.wy - 3.5) p.gone = true;
+    else if (p.till && this.now > p.till && Math.hypot(p.x - this.ex, p.z - this.ez) > 110) { p.gone = true; p.back = this.now + 30; }
   }
   private ex = 0; private ez = 0;
 
@@ -289,12 +339,12 @@ export class SeaLife {
 
   /** the dolphins, orcas and humpbacks: only where there is a sea (a lake has none) */
   private pods(dt: number, t: number, near: (x: number, z: number, r: number) => boolean, boat: { x: number; z: number; fx: number; fz: number; speed: number } | null) {
-    const out = this.out, wy = this.wy;
+    const out = this.out, wy = this.wy, prey = this.water ? this.hunts(dt) : null;
     // the dolphins: five abreast, each leaping in turn; they come to a boat that is moving at sea
     const pod = this.dolphins, rideTo = boat && Math.abs(boat.speed) > 1 && Math.hypot(boat.x - pod.x, boat.z - pod.z) < 90 && this.scene.heightAt(boat.x, boat.z) < wy - 1.8
       ? [boat.x + boat.fx * 7, boat.z + boat.fz * 7] as [number, number] : null;
     pod.speed += ((rideTo ? Math.max(3, Math.abs(boat!.speed) + 0.4) : 3.6) - pod.speed) * Math.min(1, dt);
-    if (!pod.gone) this.steer(pod, dt, t, 1.8, [this.scene.half - 10, this.scene.half + 80], rideTo);
+    if (!pod.gone) this.steer(pod, dt, t, 1.8, [this.scene.half - 10, this.scene.half + 80], rideTo ?? prey?.get(pod));
     if (!pod.gone && near(pod.x, pod.z, 330)) for (let i = 0; i < 5; i++) {
       const side = (i - 2) * 2.2, back = Math.abs(i - 2) * 1.6 + Math.sin(t * 0.7 + i) * 0.6;
       const x = pod.x - pod.hz * side - pod.hx * back, z = pod.z + pod.hx * side - pod.hz * back;
@@ -307,7 +357,7 @@ export class SeaLife {
 
     // the orcas: a big bull, a cow and a calf, surfacing together to breathe and slipping under again
     const orc = this.orcas;
-    if (!orc.gone) this.steer(orc, dt, t, 2.0, [this.scene.half + 10, this.scene.half + 120]);
+    if (!orc.gone) this.steer(orc, dt, t, 2.0, [this.scene.half + 10, this.scene.half + 120], prey?.get(orc));
     if (!orc.gone && near(orc.x, orc.z, 330)) [[0, 0, 1.15], [-3.5, 5, 1], [3, 7, 0.6]].forEach(([side, back, sc], i) => {
       const x = orc.x - orc.hz * side! - orc.hx * back!, z = orc.z + orc.hx * side! - orc.hz * back!;
       const P = 10, f = ((t + i * 0.8) % P) / P, up = f < 0.5 ? Math.sin((Math.PI * f) / 0.5) : 0;
@@ -320,7 +370,7 @@ export class SeaLife {
     // the humpbacks: far out; a slow roll at the surface with a blow, then the flukes go up as it dives; now and then a breach
     for (const w of this.whales) {
       if (w.gone) continue;
-      this.steer(w, dt, t, 2.0, [this.scene.half + 40, this.scene.half + 200]);
+      this.steer(w, dt, t, 2.0, [this.scene.half + 40, this.scene.half + 200], prey?.get(w));
       if (w.gone || !near(w.x, w.z, 360)) continue;
       w.ph += dt;
       const P = 26, f = (w.ph % P) / P, yaw = yawOf(w.hx, w.hz);
@@ -349,7 +399,7 @@ export class SeaLife {
     const out = this.out, wy = this.wy; out.n = 0; fx.a = [];
     const near = (x: number, z: number, r: number) => Math.hypot(x - eye[0]!, z - eye[2]!) < r;
 
-    if (this.water) { this.ex = eye[0]!; this.ez = eye[2]!; this.follow(dt, this.ex, this.ez); }
+    if (this.water) { this.now += dt; this.ex = eye[0]!; this.ez = eye[2]!; this.follow(dt, this.ex, this.ez); }
     this.pods(dt, t, near, boat);
 
     // the fish schools: a ball of fish turning just under the surface; the water ripples over them; one jumps
@@ -397,11 +447,12 @@ export class SeaLife {
     // gulls wheel over every school: you see them from far off, and they show where the fish are
     for (const s of this.schools) {
       if (!near(s.x, s.z, s.kind === TUNA ? 260 : 160)) continue;
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < (s.busy ? 5 : 2); i++) {
         // round and round over the fish, banked into the turn: a few beats to climb, then a long glide sinking a little
         const w = 0.3 + i * 0.08, a = s.ph * w + i * 2.6, r = 4.5 + i * 1.5 + Math.sin(s.ph * 0.23 + i) * 0.8, x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
         const cyc = (s.ph * 0.17 + i * 0.43 + s.hx * 0.1) * TAU, c = Math.sin(cyc), beat = Math.max(0, Math.min(1, c * 2.5 + 0.5)), climb = Math.cos(cyc) , q = s.ph * (11 - i);
-        place(GULL, out, x, wy + 5 + i * 1.3 - climb * 0.55 + beat * 0.035 * Math.cos(q), z, yawOf(-Math.sin(a), Math.cos(a)), c * 0.13, 0.32 + 0.1 * Math.sin(s.ph * 0.9 + i), 0, 0);
+        const dive = s.busy ? Math.max(0, Math.sin(s.ph * 0.9 + i * 2.1)) ** 3 * Math.min(1, s.busy / 3) * (4.4 + i * 0.9) : 0; // (over a school that is hunted they come down for the scraps)
+        place(GULL, out, x, wy + 5 + (i % 3) * 1.3 - Math.min(4.4 + (i % 3) * 1.3, dive) - climb * 0.55 + beat * 0.035 * Math.cos(q), z, yawOf(-Math.sin(a), Math.cos(a)), c * 0.13, 0.32 + 0.1 * Math.sin(s.ph * 0.9 + i), 0, 0);
         flap(out, 0.14 * (1 - beat) + beat * (0.12 + 0.62 * Math.sin(q)), -0.22 * (1 - beat) + beat * (-0.12 + 0.5 * Math.sin(q - 1.1)));
       }
     }
