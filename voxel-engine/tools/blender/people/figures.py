@@ -157,7 +157,7 @@ def shieldmaiden():
     f.torso("#7b4426", .014, z1=1.20); f.cuirass(st, z0=1.15, off=.018, ridge=.010, c2="#74848f")
     for z in (1.07, 1.12): f.belt("#5f3420", z=z, h=.030, off=.024, bs=.022, bcol="#b9c0c2", part="chest")
     f.belt("#8a4c2a", h=.05, z=1.00, off=.034, bk=None); f.belt("#7b4426", z=.945, h=.034, off=.042, bk=None, tilt=.035); f.pouch("#7b4426", 54, w=.09, h=.10); f.pouch("#5f3420", -56, w=.08, h=.08)
-    f.strap("#a05a2e", (52, 1.35), (-50, 1.09), w=.036, off=.034, studs="#b9c0c2"); f.fur("#c7ab79", low=.08, rows=2, size=.88, c2="#a98d5f", back=.05, gap=38, n=11, off=.026, behind=True); f.pauldron(st, 3, size=1.55, c2="#74848f", drop=.030)
+    f.strap("#a05a2e", (52, 1.35), (-50, 1.09), w=.036, off=.034, studs="#b9c0c2"); f.fur("#c7ab79", low=.08, rows=2, size=.88, c2="#a98d5f", back=.05, gap=38, n=11, off=.026, behind=True, under=36); f.pauldron(st, 3, size=1.55, c2="#74848f", drop=.030)
     h = Head(f, .240, {"woman": 1}, skin=PALE, iris="#5b7784", eye=1.65, stern=.65, lash=True, lip="#b5604f", browk=.62, brow="#4f3a24"); hr.swept(h, c, wide=70, vol=2.1, n=7); hr.back_locks(h, c, -17, n=7, w=6.0, spread=190, wave=1.1, over=6)
     for sx in (1, -1): hr.put(h, h.path([sx * 52, sx * 66, sx * 74], [40, 20, 2], [1.0, 1.8, 1.6], [(sx * 9.4, -6.5, -1), (sx * 10.4, -12.5, -8), (sx * 9.4, -14.5, -19)]), [3, 4.6, 4.6, 5, 4.6, .4], 1.2, c); hr.braid(h, c, (sx * 8.9, -1.5, 14), (sx * 9.2, 7.5, 9), w=2.2, n=4)
     f.sword("farmR", f.grip("R", 62, 50), L=.64, w=.046, hilt="#7f8a90"); stand(f, R=(19, -2, 24, 26), L=(16, 4, 26, 0), wide=4, head=(0, 0, 12)); return f
@@ -197,7 +197,7 @@ def dwarf():
     f.skirt("#2f5558", hem=.30, flare=.05, n=14, jag=.0, off=.018, col=plaid("#345d60", "#284a4d"), rows=4, trim="#4a7a7a"); f.skirt("#93382a", hem=.42, flare=.045, n=12, jag=.0, off=.030, gap=30, rows=3)
     f.torso("#93382a", .024, z1=.955, col=lambda i, j: "#2f5558" if j in (0, 11) else ("#7f2e23" if fleck(i, j) else "#93382a")); f.belt("#4a2c1c", h=.075, z=.60, off=.040, bs=.062, bcol="#9aa0a0"); f.pouch("#6e4429", 58, z=.55, w=.09, h=.10); f.pouch("#6e4429", -56, z=.55, w=.09, h=.10)
     for d in (-34, 34): f.strap("#6e4429", (d, .93), (d * .8, .64), w=.045, off=.036, n=5, studs="#9aa0a0")
-    h = Head(f, .295, {"heavy": 1.3}, skin=sk, width=1.12, iris="#3a5560", brow="#777064", browk=1.7, nose="#c25a3c", drop=.0, fwd=.03, ear="round"); hr.swept(h, c, vol=2.2); hr.back_locks(h, c, -7, n=6, w=7.5, spread=180, over=3)
+    h = Head(f, .295, {"heavy": 1.3}, skin=sk, width=1.12, iris="#3a5560", brow="#777064", browk=1.7, nose="#cd7650", drop=.0, fwd=.03, ear="round"); hr.swept(h, c, vol=2.2); hr.back_locks(h, c, -7, n=6, w=7.5, spread=180, over=3)
     h.beard(c, length=25, width=11.5, fwd=5.0, tip=.42, rows=6); h.stache(light(c, .14), droop=9.5, w=4.4, reach=8.6)
     pack(f, "#b0803f", (0, .30, .78)); f.roll((0, .29, 1.02), L=.46, r=.075, c=("#4a3024", "#4a3024"))
     f.axe("farmR", f.grip("R", 0, 180) @ Matrix.Scale(1.35, 4), L=.92, head=1.25, c="#5f7078", back=.40); f.axe("hips", f.hang("hips", (.27, .02, .44), (.06, -.2, 1), up=(1, 0, 0)), L=.34, head=.6, c="#5f7078")
@@ -220,7 +220,7 @@ def scout():
     pt = lambda i, j: ["#b4622c", "#99502a", "#c0733a", "#8a4726"][(i * 3 + j * 2) % 4]
     f.skirt("#99502a", hem=.76, flare=.05, n=12, jag=.05, off=.022, gap=12, col=pt); f.panel("#c25a26", w=.13, hem=.62, off=.036, point=.05, trim="#3c4c6a"); f.torso("#b4622c", .016, z1=a.shz + .01, col=pt)
     f.belt("#5f3421", h=.05, off=.034, bs=.030); f.belt("#7a4527", z=1.10, h=.036, off=.026, bk=None, part="chest"); f.pouch("#7a4527", 56, w=.09, h=.09); f.pouch("#7a4527", -56, w=.10, h=.12); f.strap("#5f3421", (-60, 1.33), (50, 1.10), w=.036, off=.026, studs=BRASS)
-    f.cloak("#a52f24", hem=.26, half=66, one="L", fold=.026, n=8, spread=.12, c2="#87241d"); f.pauldron(st, 3, size=1.2, c2="#75808a"); f.cape("#cf5a2a", low=.09, jag=.03, n=12, c2="#b54a22"); f.cowl("#d2602c", r=.046)
+    f.cloak("#a52f24", hem=.26, half=66, one="L", fold=.026, n=8, spread=.12, c2="#87241d"); f.pauldron(st, 3, size=1.2, c2="#75808a"); f.cape("#cf5a2a", behind=.035, low=.09, jag=.03, n=12, c2="#b54a22"); f.cowl("#d2602c", r=.046)
     h = Head(f, .250, {"youth": 1}, skin=PALE, ear="elf", iris="#7a4a2a", brow="#5f1f1c", stern=.8, eye=1.12); hr.spiky(h, c, ln=4.6, fwd=.7, up=.35); hr.tufts(h, c, (46, -30, 24), n=5)
     f.sword("chest", f.hang("chest", (.17, .20, 1.48), (-.5, .12, -1)), L=.72, sheath="#5f3421", hilt="#8a7a66", gl=.16); f.dagger("farmR", f.grip("R", 60, 50), L=.26); stand(f, R=(18, 0, 30, 24), L=(17, 2, 26, 0), head=(0, 0, 16)); return f
 
@@ -232,14 +232,14 @@ def silverranger():
     f.pelvis("#cfd2cc"); f.legs(PALE, "#6b3b28", off=.004); f.boots("#74402a", top=.44, off=.012)
     for k in "RL": f.band("thigh" + k, .20, .17, "#7f4830", .072, .078, flare=.004); f.band("thigh" + k, .19, .026, "#a8683f", .076, .082); f.wraps("#8a5236", .16, .32, 3)
     f.knee("#8a5236"); f.torso("#e6e0d2", .006); f.arms("#e6e0d2", "#e6e0d2", puff=.012); f.bracer("#74402a", top=.04, straps="#40241a"); f.hands("#74402a", fist="R", glove="#74402a", tips=PALE)
-    f.skirt("#c9d6d2", hem=.52, flare=.08, n=14, jag=.10, off=.014, gap=34, pleat=.012, col=lambda i, j: ["#c9d6d2", "#9fc0c6", "#e0e2d8"][(i + j) % 3]); f.skirt("#3f8a97", hem=.46, flare=.06, n=12, jag=.12, off=.022, gap=62, pleat=.010)
+    f.skirt("#b9c8c6", hem=.66, flare=.035, n=14, jag=.03, off=.010, pleat=.006); f.skirt("#c9d6d2", hem=.52, flare=.08, n=14, jag=.10, off=.014, gap=34, pleat=.012, col=lambda i, j: ["#c9d6d2", "#9fc0c6", "#e0e2d8"][(i + j) % 3]); f.skirt("#3f8a97", hem=.46, flare=.06, n=12, jag=.12, off=.022, gap=62, pleat=.010)
     f.panel("#5aa3a4", w=.11, hem=.50, deg=14, off=.034, point=.06); f.torso("#8a4c2f", .014, z1=1.24, col=lambda i, j: "#8a4c2f" if j % 2 else "#74402a")
     for i in range(4):
         z = 1.07 + i * .045
         for sg in (1, -1): f.m.on("chest").rod(f.body.p(-14 * sg, z, .022), f.body.p(14 * sg, z + .04, .022), .0045, .0045, "#e6dcc0", 4)
     f.belt("#74402a", h=.045, z=1.01, off=.030, bs=.028); f.belt("#8a5236", z=.955, h=.032, off=.038, bk=None, tilt=-.04); f.pouch("#8a5236", 56, w=.085, h=.09); f.pouch("#74402a", -54, w=.08, h=.09); f.pouch("#8a5236", -84, w=.07, h=.08)
-    f.cloak("#2b6f8f", off=.045, hem=.16, half=92, fold=.030, n=12, jag=.09, c2="#22587a", spread=.12); f.cape("#3a87a4", low=.14, jag=.05, n=14, c2="#2b6f8f"); f.cowl("#2f7796", r=.040)
-    h = Head(f, .238, {"woman": 1}, skin="#e6b795", ear="elf", iris="#6a7fb0", eye=1.6, stern=.7, lash=True, lip="#a8574f", browk=.6, brow="#5f5a6c"); hr.falls(h, c, length=-19, wave=2.3, vol=2.2, w=6.0, backn=8, frontlen=-16, over=7)
+    f.cloak("#2b6f8f", off=.045, hem=.16, half=92, fold=.030, n=12, jag=.09, c2="#22587a", spread=.12); f.cape("#3a87a4", behind=.045, low=.14, jag=.05, n=14, c2="#2b6f8f"); f.cowl("#2f7796", r=.040)
+    h = Head(f, .238, {"woman": 1}, skin="#e6b795", ear="elf", iris="#6a7fb0", eye=1.6, stern=.7, lash=True, lip="#a8574f", browk=.6, brow="#5f5a6c"); hr.falls(h, c, length=-19, wave=2.3, vol=2.2, w=6.0, backn=8, frontlen=-8, over=7)
     m = f.m.on("farmR", f.grip("R")); m.tube([(0, 0, -.98), (0, .008, -.4), (0, -.006, .2), (0, 0, .66)], [.012, .014, .014, .015], "#6b4630", n=6)
     m.gem((0, 0, .70), .040, "#5fb0c0", axis=(0, 0, 1), h=.07, n=6); m.gem((0, 0, .70), .040, "#4a94a8", axis=(0, 0, -1), h=.05, n=6)
     for i, x in enumerate((-.02, .02, .0)): m.lock([(x, -.012, .62), (x * 2.2, -.03, .50), (x * 2.4, -.02, .34 - .05 * i)], V((0, -1, 0)), [.02, .026, .004], [.005, .006, .002], "#3f93ae")
@@ -255,7 +255,7 @@ def swordsman():
     f.skirt("#e2d6b8", hem=.42, flare=.09, n=14, jag=.05, off=.020, gap=20, pleat=.014, col=lambda i, j: ["#e6dcc2", "#d2c4a2", "#ded1b0"][(i * 2 + j) % 3]); f.skirt("#7a4830", hem=.80, flare=.03, n=12, jag=.05, off=.030, gap=8)
     f.torso("#6b3f2a", .018, z1=1.33); f.belt("#7a4830", h=.05, z=1.03, off=.030, bs=.034, bcol="#b9bdb6"); f.belt("#5f3626", h=.040, z=1.10, off=.026, bs=.024, bcol="#b9bdb6", part="chest"); f.belt("#8a5436", z=.955, h=.036, off=.042, bk=None, tilt=.05); f.pouch("#7a4830", -54, w=.09, h=.10, stud="#b9bdb6"); f.panel("#7a4830", w=.045, hem=.70, deg=-16, off=.050, point=.02, rows=3)
     f.strap("#7a4830", (-58, 1.35), (52, 1.10), w=.044, off=.028, buckle=(.45, .026, "#b9bdb6")); f.cloak("#d8cba8", hem=.34, half=70, fold=.030, n=10, c2="#c4b48e")
-    f.pauldron(st, 4, side="R", size=1.35, c2="#3f4854"); f.cape("#e6dcc2", low=.17, jag=.02, n=13, c2="#d2c4a2", thick=.016); f.cowl("#e9e0c8", r=.066, drop=.004)
+    f.pauldron(st, 4, side="R", size=1.35, c2="#3f4854"); f.cape("#e6dcc2", behind=.03, low=.17, jag=.02, n=13, c2="#d2c4a2", thick=.016); f.cowl("#e9e0c8", r=.066, drop=.004)
     h = Head(f, .256, {"gaunt": .6}, skin=PALE, iris="#59636b", brow="#1e1d22", browk=1.0, stern=1.2); hr.spiky(h, "#2a2a31", ln=5.4, fwd=.35, up=.9, w=6.2)
     f.sword("chest", f.hang("chest", (-.18, .225, 1.55), (.42, .10, -1)), L=1.0, w=.075, sheath="#4a2c20", hilt=st, gl=.26, guard=.17); stand(f, R=(24, 2, 26, 0), L=(22, 0, 24, 0), wide=6, head=(0, 0, 12)); return f
 

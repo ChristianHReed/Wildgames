@@ -138,7 +138,7 @@ class Head:
             m.solid(F, .03)
 
     # ───────── hair ─────────
-    def cap(h, c, line=None, off=1.0, th=18, k=.05, low=-25):
+    def cap(h, c, line=None, off=1.0, th=18, k=.05, low=-25, crown=0.0):
         """the scalp: a faceted shell over the skull down to the hairline `line(th)` (degrees up at that angle round)"""
         m = h.m.on("head"); line = line or hairline
         rows = 8; R = []
@@ -147,7 +147,7 @@ class Head:
             for j in range(th):
                 t = -180 + 360 * j / th + (180 / th if i % 2 else 0)
                 a = line(t); ph = lerp(a, 78, (i / (rows - 1)) ** .9)
-                r.append(h.hit(t, ph, off * (1 if i else .35))[0])
+                r.append(h.hit(t, ph, off * (1 if i else .35) + crown * max(0, i / (rows - 1) - .5) * 2)[0])
             R.append(r)
         m.loft(R, c, cap=(False, True), k=k)
 

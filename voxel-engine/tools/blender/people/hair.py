@@ -65,7 +65,7 @@ def tufts(h, c, spec, n=5):
 
 def spiky(h, c, ln=4.2, rows=((-6, 9), (18, 10), (42, 8), (64, 6), (84, 2)), fwd=.5, line=None, up=.5, w=6.4):
     """short and thrown about: thick wedges lying close together, their tips lifting off"""
-    h.cap(c, line=line, off=1.3); r = h.m.rng; m = h.m.on("head")
+    h.cap(c, line=line, off=1.3, crown=1.3); r = h.m.rng; m = h.m.on("head")
     for q, (ph, n) in enumerate(rows):
         for i in range(n):
             th = -180 + 360 * (i + (.5 if q % 2 else 0)) / n + r.uniform(-7, 7)
@@ -94,7 +94,7 @@ def strip(h, c, shaved, wide=22, vol=3.2, tail=None, knot=None, n=3, front=30):
 
 def curls(h, c, size=3.6, vol=1.6, low=None, seed=0):
     """a tousled head of short thick curls"""
-    h.cap(c); r = h.m.rng; m = h.m.on("head")
+    h.cap(c, crown=1.5); r = h.m.rng; m = h.m.on("head")
     for ph, n in ((2, 14), (24, 13), (46, 10), (68, 6), (86, 1)):
         for i in range(n):
             th = -180 + 360 * (i + (.5 if ph in (24, 68) else 0)) / n + r.uniform(-5, 5)

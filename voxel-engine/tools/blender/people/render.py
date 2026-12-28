@@ -11,7 +11,7 @@ import figures
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene; sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = A.samples; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 4
-sc.view_settings.view_transform = "Standard"
+sc.view_settings.view_transform = "Standard"; sc.view_settings.exposure = -.4
 lin = lambda v: v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
 mat = bpy.data.materials.new("facets"); mat.use_nodes = True; b = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"); b.inputs["Roughness"].default_value = .82; b.inputs["Specular IOR Level"].default_value = .25
 if A.flat:

@@ -62,7 +62,7 @@ class Figure:
         for k in sides:
             P = puff; o = off
             f.limb("uarm" + k, [(-.046 * a, .026 * a, .036 * a, -.012, 0), (-.022 * a, .055 * a + o, .062 * a + o), (.03, .068 * a + o + P * .5, .070 * a + o + P * .5), (u * .40, .060 * a + o + P, .062 * a + o + P), (u * .75, .050 * a + o + P * .9, .053 * a + o + P * .9), (u + .012, .045 * a + o + P * .3, .048 * a + o + P * .3)], up)
-            f.limb("farm" + k, [(-.03, .042 * a + o + P * .4, .044 * a + o + P * .4), (.05, .050 * a + o + P * .9, .052 * a + o + P * .9), (.13, .043 * a + o + P * .5, .046 * a + o + P * .5), (l * .70, .029 * a + o, .034 * a + o)], fore)
+            f.limb("farm" + k, [(-.03, .034 * a + o * .6 + P * .2, .036 * a + o * .6 + P * .2), (.016, .038 * a + o * .8 + P * .55, .041 * a + o * .8 + P * .55), (.05, .050 * a + o + P * .9, .052 * a + o + P * .9), (.13, .043 * a + o + P * .5, .046 * a + o + P * .5), (l * .70, .029 * a + o, .034 * a + o)], fore)
 
     def legs(f, up, low, puff=0.0, off=0.0, knee=None):
         s, a = f.s, f.leg; t = s.th
@@ -173,13 +173,13 @@ class Figure:
                     for A, B in [((0, h), (0, -h)), ((0, h * .8), (h * .7, h * .2)), ((0, h * .1), (h * .7, -h * .5))][:2 + (q % 2)]:
                         a_, b_ = b + side * A[0] + V((0, 0, A[1])), b + side * B[0] + V((0, 0, B[1])); m.rod(a_, b_, .0042, .0042, mc, 4)
 
-    def cape(f, c, low=.17, off=.012, jag=.045, n=16, c2=None, neck=True, thick=.012, part="chest", trim=None, long_=1.0, gapf=0, skew=0.0):
+    def cape(f, c, low=.17, off=.012, jag=.045, n=16, c2=None, neck=True, thick=.012, part="chest", trim=None, long_=1.0, gapf=0, skew=0.0, behind=0.0):
         """a shoulder cape: a faceted cone over the shoulders with a pointed hem"""
         s, m = f.s, f.m; su = f.mantle; hi = s.shz + .095; zs = [hi, s.shz + .055, s.shz + .02, s.shz - .06, s.shz - low]; G = []
         for i, z in enumerate(zs):
             r = []
             for j in range(n + 1):
-                deg = lerp(gapf, 360 - gapf, j / n) if gapf else 360 * j / n - 180; o = off + [.0, .006, .010, .014, .022][i] + (.014 if (i + j) % 2 and 0 < i else 0)
+                deg = lerp(gapf, 360 - gapf, j / n) if gapf else 360 * j / n - 180; o = off + [.0, .006, .010, .014, .022][i] + (.014 if (i + j) % 2 and 0 < i else 0) + behind * min(1, i / 2) * max(0, min(1, .5 - 1.2 * math.cos(math.radians(deg))))
                 zz = z + ((jag if j % 2 else 0) * m.rng.uniform(.7, 1.3) if i == len(zs) - 1 else 0) + skew * math.sin(math.radians(deg)) * i / 4
                 p = su.p(deg, z, o); r.append(V((p.x, p.y, zz)))
             r[-1] = r[-1] if gapf else r[0].copy(); G.append(r)
@@ -214,6 +214,7 @@ class Figure:
             mid = lerp(b, t, .55); L = [(-w * .80, b), (-w * 1.0, lerp(b, mid, .55)), (-w * .96, mid + (t - mid) * .32), (-w * .55, lerp(mid, t, .86)), (0, t + .9), (w * .55, lerp(mid, t, .86)), (w * .96, mid + (t - mid) * .32), (w * 1.0, lerp(b, mid, .55)), (w * .80, b)]
             G.append([g((x, y + (-.0 if i else (1.8 if z < 6 else -.8 * (z > 20)))  , z)) for x, z in L])
         m.sheet(G, .011, lambda i, j: (light(c, .1) if i == 0 else (c if (i + j) % 3 else dark(c, .86))), inner=lin, away=lambda p: p - g((0, 2, 12)))
+        m.sheet([[G[i][0], G[i][-1]] for i in range(3, len(G))], .011, dark(c, .86), inner=lin, away=lambda p: V((0, 1, -.3)))
 
     def cloak(f, c, hem=.18, half=88, spread=.12, fold=.028, n=12, rows=6, jag=.05, t=.010, top=None, back=.05, c2=None, trim=None, one=None, col=None, off=.03):
         """a cloak hung from the shoulders behind: folds that deepen toward a pointed hem. `one`: only over one shoulder ("L" or "R")"""
@@ -232,7 +233,7 @@ class Figure:
         c2 = c2 or dark(c, .84)
         m.on("chest").sheet(G, t, col or (lambda i, j: (trim if trim and i == rows - 1 else (c if j % 2 else c2))), inner=dark(c, .55))
 
-    def fur(f, c, low=.17, rows=3, n=13, off=.02, size=1.0, c2=None, part="chest", deg=(-180, 180), back=0.0, shag=1.0, gap=26, behind=False):
+    def fur(f, c, low=.17, rows=3, n=13, off=.02, size=1.0, c2=None, part="chest", deg=(-180, 180), back=0.0, shag=1.0, gap=26, behind=False, under=0):
         """a fur mantle: big flat tufts in rows over the shoulders, each ending in points; `back`: how much longer behind"""
         s, m = f.s, f.m; su = f.mantle; c2 = c2 or dark(c, .8); m.on(part)
         deg = (gap, 360 - gap); f.cape(dark(c, .84), low=low * (.30 if behind else .72), off=off * .5, jag=.02, n=14, thick=.014, gapf=gap + 4)
@@ -241,6 +242,7 @@ class Figure:
             dg = (112, 248) if behind and r else deg; N = N // 2 if behind and r else N
             for j in range(N):
                 d = lerp(dg[0], dg[1], (j + (.25 if r % 2 else 0)) / (N - .75)) + m.rng.uniform(-4, 4); bk = max(0, -math.cos(math.radians(d))) ** 2
+                if under and abs(abs(180 - d) - 90) < under: continue  # (that much of each side lies under the shoulder plates)
                 ln = (.105 + .035 * u) * size * m.rng.uniform(.8, 1.25) + back * bk * u
                 w = (dg[1] - dg[0]) / N * 1.55
                 o = off + .016 * (rows - r)
