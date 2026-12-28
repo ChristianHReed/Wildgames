@@ -31,13 +31,17 @@ import { C } from "./castle";
 import { CarterWagon } from "./carter";
 import { ALDERMERE, FAIRS, feasts } from "./feasts";
 import { Campfires } from "../game/campfire";
-import { INNS, noFireAt } from "./towns";
+import { INNS, noFireAt, siteKeeps } from "./towns";
 import { Diggings } from "./diggings";
 import { Wildlife, huntingNow } from "./wildlife";
 import { RealmMusic } from "./music";
 import { Quests } from "../game/quests";
 import { KEEP, LAKE, MILL, QUESTS, VOWS } from "./quests";
 import { Valkyrie } from "./valkyrie";
+import { ASH } from "./ash";
+import { theAsh } from "./land-spirits";
+import { Ravens } from "./ravens";
+import { SerpentBones, SHELTER, SKULL } from "./serpent";
 
 /** why a campfire can't be laid at a place */
 const noFire = (x: number, z: number) => noFireAt(x, z) ?? (WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
@@ -52,7 +56,7 @@ const nearest = (x: number, z: number) => [[0, 0], [O.x, O.z], [C.x, C.z], [P.x,
 function build(at?: Partial<Scene["spawn"]>): Scene {
   const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   const land = realmScene(phone), layout = townLayout(heightAt);
-  layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200], [-900, 1800], [-880, 1880], [-930, 1960], [-860, 1990], [-760, 560]].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
+  layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200], [-900, 1800], [-880, 1880], [-930, 1960], [-860, 1990], [-760, 560], ...SHELTER].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
   layout.water = waterAt;
   layout.finds = { kind: "wood", spots: woodland(), perDay: 8 };
   const town = lakeside(heightAt), second = millford(heightAt, town.teams), hill = castle(heightAt, town.teams), port = saltmouth(heightAt, town.teams), all = [town, second, hill, port];
@@ -66,8 +70,8 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   layout.work = (c) => { const here = nearest(c.me.x, c.me.z); return all.filter((t, i) => i === here || t.work.busy()).flatMap((t) => t.work.rows(c, false)); };
   // (what people ask of you, counted as work for their town and told at the foot of its board)
   const boards = [[LAKE, town.work], [MILL, second.work], [KEEP, hill.work]] as const;
-  layout.extras = () => { const wild = new Wildlife(WILD), quests = new Quests(QUESTS, heightAt, wild, (id) => boards.find(([k]) => k === id)?.[1].credit()); for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id); return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), ...all.flatMap((t) => t.extras()), wild, new Diggings(rocksBy), new Campfires(heightAt, noFire), new CarterWagon(town.ground)]; };
-  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }], here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
+  layout.extras = () => { const wild = new Wildlife(WILD), ravens = new Ravens({ ...WILD, kept: (x, z) => siteKeeps(x, z, 4) }, [[0, 0], [O.x, O.z], [C.x, C.z], [P.x, P.z], [ASH.x, ASH.z], [ASH.x, ASH.z]]), quests = new Quests(QUESTS, heightAt, wild, (id) => boards.find(([k]) => k === id)?.[1].credit()); for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id); return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), ...theAsh(heightAt, (c) => { ravens.seen(); return [ravens.sight(c), { icon: "⟦bone⟧", name: "The serpent's bones", sub: "in the sea off Saltwick, by boat", ...SKULL }, ...wild.about(ASH)].filter((s) => s !== null); }), ravens, new SerpentBones(heightAt), ...all.flatMap((t) => t.extras()), wild, new Diggings(rocksBy), new Campfires(heightAt, noFire), new CarterWagon(town.ground)]; };
+  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: "The Ash", at: [ASH.x, ASH.z], wild: true }], here: REALM, rough: () => 0, isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));
     return [c[0] * k, c[1] * k, c[2] * k];

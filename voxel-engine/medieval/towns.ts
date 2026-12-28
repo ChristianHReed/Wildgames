@@ -1,5 +1,5 @@
 /**
- * Every place built on the realm: Lakeby (town.ts), Millwath (millford.ts), Aldermere Castle (castle.ts) and Saltwick (saltmouth.ts), and the Ash (ash.ts), as the
+ * Every place built on the realm: Lakeby (town.ts), Millwath (millford.ts), Aldermere Castle (castle.ts) and Saltwick (saltmouth.ts), the Ash (ash.ts) and the serpent's bones (serpent.ts), as the
  * land sees them (land.ts): the ground each keeps level, its colours, what it keeps clear of trees and what stands on it.
  * Another town is another `Site` in the list. The roads between them are all in one `PATHS` (town.ts).
  */
@@ -10,6 +10,7 @@ import { HOUSES as MILL_HOUSES, MILLFORD } from "./millford";
 import { CASTLE } from "./castle";
 import { HOUSES as PORT_HOUSES, SALTMOUTH_SITE } from "./saltmouth";
 import { ASH_SITE } from "./ash";
+import { SERPENT_SITE } from "./serpent";
 import { within, type Built } from "./plan";
 import { TOWN, TOWN2, TOWN3 } from "./terms";
 
@@ -24,6 +25,8 @@ export type Site = {
   flats: Flats;
   /** level the ground, given the land as it lies */
   level(h: H): void;
+  /** its ground, where it makes its own (a bar in the sea) in place of levelling the land's (`h`) */
+  ground?(x: number, z: number, h: number): number;
   /** the ground's colour where it has its own; `wide` as townColor's */
   color(x: number, z: number, wide: number): RGB | null;
   /** is this kept clear of wild trees and flowers? */
@@ -33,7 +36,7 @@ export type Site = {
   wild?: string;
 };
 const LAKESIDE: Site = { id: "lakeside", bounds: { x0: -TOWN_R, z0: -90, x1: TOWN_R, z1: 90 }, streets: { x0: -46, z0: -50, x1: 46, z1: 46 }, flats: FLATS, level: levelTown, color: townColor, keeps: townKeeps, kinds: townKinds };
-export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE, ASH_SITE];
+export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE, ASH_SITE, SERPENT_SITE];
 /** everywhere the roads go (coarse, so the open country costs nothing) */
 const ROADS: Rect[] = PATHS.lines.map((l) => ({ x0: Math.min(...l.pts.map((p) => p[0])) - 6, z0: Math.min(...l.pts.map((p) => p[1])) - 6, x1: Math.max(...l.pts.map((p) => p[0])) + 6, z1: Math.max(...l.pts.map((p) => p[1])) + 6 }));
 const roads = (x: number, z: number) => ROADS.some((r) => inR(x, z, r));
@@ -41,7 +44,7 @@ const roads = (x: number, z: number) => ROADS.some((r) => inR(x, z, r));
 export const levelSites = (h: H) => { for (const s of SITES) s.level(h); };
 /** the ground's height with every town's flats in it (`h`: the land's own) */
 export function sited(x: number, z: number, h: number) {
-  for (const s of SITES) if (inR(x, z, s.bounds)) return h < 0.4 && !s.flats.on(x, z) ? h : s.flats.clamp(x, z, h);
+  for (const s of SITES) if (inR(x, z, s.bounds)) return s.ground ? s.ground(x, z, h) : h < 0.4 && !s.flats.on(x, z) ? h : s.flats.clamp(x, z, h);
   return h;
 }
 export function siteColor(x: number, z: number, wide = 0): RGB | null {

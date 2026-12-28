@@ -513,7 +513,7 @@ const SKY_VS = `#version 300 es
 out vec2 vN; void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0; vN = p; gl_Position = vec4(p, 1.0, 1.0); }`;
 const SKY_FS = `#version 300 es
 precision highp float;
-in vec2 vN; uniform mat4 uInvVP; out vec4 o;
+in vec2 vN; uniform mat4 uInvVP; uniform float uAurora; out vec4 o;
 ${LIB}
 void main(){
   vec4 a = uInvVP * vec4(vN, -1.0, 1.0), b = uInvVP * vec4(vN, 1.0, 1.0);
@@ -537,6 +537,19 @@ void main(){
     vec2 sp = d.xz / (d.y + 0.3) * 160.0; float st = hash2(floor(sp));
     c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * step(0.995, st) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5)) * 1.2 * smoothstep(0.0, 0.25, d.y);
     c += (1.0 - uDay) * vec3(0.9, 0.95, 1.0) * smoothstep(0.9993, 0.9996, dot(d, uMoonAt)) * 2.5;
+    // northern lights: curtains hung round the north, folded and drifting, green below and violet above
+    if (uAurora > 0.01) {
+      float north = 1.0 - smoothstep(-0.5, 0.35, normalize(d.xz + 1e-4).y);
+      vec2 q = d.xz / (d.y + 0.22); vec3 al = vec3(0.0);
+      for (int i = 0; i < 3; i++) {
+        float n = float(i), a = q.x * (0.9 + 0.25 * n) + n * 2.3, fold = fbm(vec2(a * 0.8 + uTime * 0.02, n * 5.0 + uTime * 0.012)) * 1.5 + 0.18 * sin(a * 2.6 + uTime * 0.11);
+        float up = d.y - (0.13 + 0.1 * n + 0.16 * fold); // (over the curtain's hem)
+        float rays = 0.55 + 0.45 * fbm(vec2(a * 9.0 + fold * 4.0, uTime * 0.05 + n));
+        float k = smoothstep(-0.012, 0.012, up) * exp(-max(up, 0.0) * (7.0 - n)) * rays;
+        al += k * mix(vec3(0.12, 0.95, 0.5), vec3(0.42, 0.22, 0.85), smoothstep(0.03, 0.3, up)) * (0.62 - 0.13 * n);
+      }
+      c += al * north * uAurora * smoothstep(0.02, 0.1, d.y);
+    }
     float su = dot(d, uSunAt), veil = 1.0 - 0.9 * uCloud;
     vec3 face = mix(vec3(1.0, 0.86, 0.42), vec3(1.0, 0.56, 0.24), uDusk) * 3.4;
     c = mix(c, face, smoothstep(0.9983, 0.9987, su) * veil);
@@ -1263,7 +1276,7 @@ export function start(S0: Scene) {
       gl.uniform1f(U("uDay"), day); gl.uniform1f(U("uDusk"), dusk); gl.uniform3fv(U("uSunAt"), sunAt); gl.uniform3fv(U("uMoonAt"), moonAt); gl.uniform1f(U("uMoonlit"), moonlit);
       gl.uniform2f(U("uSeaOff"), Math.round(eye[0]! / SEA_STEP) * SEA_STEP, Math.round(eye[2]! / SEA_STEP) * SEA_STEP);
       gl.uniform1f(U("uSeaT"), seaClock()); gl.uniform1f(U("uSwell"), S.sea ? sky.swell : 0); gl.uniform1f(U("uChop"), S.sea ? sky.chop : 0);
-      gl.uniform1f(U("uIce"), sky.ice); gl.uniform1f(U("uSeason"), sky.season); gl.uniform1f(U("uSnow"), sky.snow);
+      gl.uniform1f(U("uIce"), sky.ice); gl.uniform1f(U("uSeason"), sky.season); gl.uniform1f(U("uSnow"), sky.snow); gl.uniform1f(U("uAurora"), sky.aurora);
       if (YEAR) { gl.uniform4fv(U("uPush"), PUSH); gl.uniform1i(U("uPushN"), pushN); }
       gl.uniform1f(U("uCloud"), sky.cloud); gl.uniform1f(U("uWet"), sky.rain); gl.uniform1f(U("uWind"), sky.wind); gl.uniform1f(U("uFog"), sky.fog);
       gl.uniform1f(U("uFar"), walkV ? viewFar : 1e6); gl.uniform1f(U("uSeaY"), S.waterY); gl.uniform1f(U("uClear"), S.sea ? S.sea.clear ?? 9 : 0);

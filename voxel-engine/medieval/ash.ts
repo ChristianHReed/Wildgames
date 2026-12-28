@@ -124,7 +124,7 @@ export function ashTree(): Part[] {
   const PL = 52, W = (Math.PI * 2) / PL;
   for (let k = 0; k < PL; k++) {
     const a = END + k * W, open = Math.PI * 2 - (a - END) < HOLE + W * 0.5, y = DECK - 0.002, c = TREAD[(k * 3) % 4]!;
-    for (const o of [walk, cells]) { const under = o === walk ? 0.12 : 0.38; wedge(o, a + (o === walk ? 0.004 : 0), a + W, 3.2, open ? INNER : OUTER + 0.1, y - under, y, c); wedge(o, a + (o === walk ? 0.004 : 0), a + W, OUTER + 0.1, DECK_R, y - under, y, c); }
+    for (const o of [walk, cells]) { const under = o === walk ? 0.12 : 0.38; wedge(o, a + (o === walk ? 0.004 : 0), a + W, 3.2, open ? INNER : OUTER + 0.1, y - under, y, c); wedge(o, a + (o === walk ? 0.004 : 0), a + W, OUTER + (open ? 0.3 : 0.1), DECK_R, y - under, y, c); }
     if (k % 4 === 0) { rod(t, on(a, 3.5, DECK - 3.4), on(a, DECK_R - 0.4, DECK - 0.15), 0.16, M.oakB); post(a, DECK, DECK_R - 0.12); rope(a, DECK, a + 4 * W, DECK, DECK_R - 0.12); }
   }
   guard(0, DECK, Math.PI * 2, DECK, DECK_R - 0.05);

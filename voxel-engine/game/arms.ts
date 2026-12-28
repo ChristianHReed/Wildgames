@@ -54,6 +54,7 @@ export const GEAR: Gear[] = [
   W("boar-spear", "spear", "Boar spear", "🔱", 90, 0.85, 2.7, 0.62, 0.8, "Keeps teeth at a distance"),
   W("winged-spear", "spear", "Winged spear", "🔱", 240, 1.2, 3.0, 0.64, 1.0, "A long blade with wings below it, made for riders too"),
   W("flint-spear", "spear", "Flint spear", "🔱", 30, 0.65, 2.5, 0.64, 0.7, "Flint on an ash pole, bound with rawhide", { made: true }),
+  W("serpent-spear", "spear", "Serpent spear", "🔱", 230, 1.35, 3.1, 0.62, 1.1, "A splinter of the world serpent on an ash pole: nothing holds a point like it", { made: true }),
   W("oak-club", "waraxe", "Oak club", "🪵", 15, 0.7, 1.5, 0.78, 1.3, "A root end and a good swing", { made: true }),
   W("war-axe", "waraxe", "War axe", "🪓", 120, 1.2, 1.7, 0.85, 1.5, "Slow, and it hits hard"),
   W("mace", "waraxe", "Flanged mace", "🔨", 250, 1.5, 1.6, 0.9, 2.4, "Nothing gets up quickly from this"),

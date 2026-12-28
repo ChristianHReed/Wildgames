@@ -4,6 +4,7 @@
  */
 import { M, type RGB } from "./kit";
 import { ASH, ashFar } from "./ash";
+import { serpentFar, SKULL } from "./serpent";
 import { CHURCH } from "./masonry";
 import { BEACON_AT, CLIFF, CUT, D, GATE_AT, HALL_AT, LEVEL, ROOMS, RUNS } from "./castle";
 import { CRAG, GATEWAY, RAMPART } from "./giant";
@@ -65,6 +66,7 @@ function all(h: H): Shape[] {
   out.push(shape(BEACON_AT, y + CLIFF, (_t, box) => { box(-0.9, 0, -0.9, 0.9, 2.6, 0.9, CRAG[1]!); box(-0.4, 2.9, -0.4, 0.4, 3.8, 0.4, M.gold); }));
   out.push(gabled(HALL_AT, y, HALL.hx, HALL.hz, HALL.wall, HALL.hx * 0.95, M.oak, M.stoneB, TURF[0], true));
   out.push(shape({ ...ASH, yaw: 0 }, h(ASH.x, ASH.z), (tri) => ashFar(tri)));
+  out.push(shape({ ...SKULL, yaw: 0 }, 0, (tri) => serpentFar(tri)));
   return out;
 }
 /** what stands in a square of ground (32 m or a multiple of it), as triangles: x y z r g b a corner */

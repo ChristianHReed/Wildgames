@@ -13,6 +13,7 @@
  * The clothes are bought on the upgrade path (game/progress.ts) and put on by themselves when the weather calls
  * for them (the player character wears them: farm/character.ts `Outfit`).
  */
+import { setting } from "./setting";
 import { sky, lightAt, SUNRISE, SUNSET } from "../farm/sky";
 
 export type WeatherId = "clear" | "cloudy" | "windy" | "rain" | "storm" | "fog";
@@ -108,6 +109,8 @@ export class Weather {
     const w = this.spell;
     sky.cloud += (w.cloud - sky.cloud) * k; sky.rain += (w.rain - sky.rain) * k;
     sky.fog += (w.fog - sky.fog) * k; sky.wind += (w.wind - sky.wind) * k;
+    const lit = setting.aurora && this.id === "clear" && Math.round(sky.season) % 4 === 3 && lightAt(this.hour).day < 0.05 ? 1 : 0;
+    sky.aurora += (lit - sky.aurora) * Math.min(1, k * 2);
     sky.hour = this.hour;
   }
   private pick(from: WeatherId, calm: boolean): WeatherId {

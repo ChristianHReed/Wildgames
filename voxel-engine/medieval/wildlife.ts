@@ -147,6 +147,10 @@ export class Wildlife implements Extra {
   constructor(private land: Land) { wildBeasts(); }
 
   /** every animal about (for the tests) */
+  /** the herds and the hunters to be seen from a place, nearest first */
+  about(o: { x: number; z: number }) {
+    return this.herds.map((h) => ({ h, l: h.list.filter((a) => a.mood !== "dead") })).filter(({ l }) => l.length).map(({ l }) => { const a = l[0]!, S = SPECS[a.kind]; return { icon: S.icon, name: l.length > 1 ? `${l.length} ${a.kind === "stag" || a.kind === "hind" ? "deer" : S.many ?? (a.kind === "boar" ? "boar" : `${S.name}s`)}` : `A ${S.name}`, sub: "", x: a.x, z: a.z, d: Math.hypot(a.x - o.x, a.z - o.z) }; }).sort((a, b) => a.d - b.d).slice(0, 4);
+  }
   get all() { return this.herds.flatMap((h) => h.list); }
   /** ground an animal can stand on */
   private ok(x: number, z: number) { return this.land.heightAt(x, z) > 0.15 && !this.land.town(x, z) && this.land.steep(x, z) < 1.05; }

@@ -223,6 +223,8 @@ const SFX: Record<string, SfxSpec> = {
   caught: { files: ["caught.mp3"], vol: 0.45, make: (a, t, v) => { a.tone({ when: t, dur: 0.5, vol: v * 0.2, f: 587, type: "triangle" }); a.tone({ when: t + 0.12, dur: 0.7, vol: v * 0.2, f: 784, type: "triangle" }); } },
   coins: { files: ["coins.mp3"], vol: 0.5, vary: 0.05, make: (a, t, v) => { for (let i = 0; i < 5; i++) a.tone({ when: t + i * 0.06, dur: 0.18, vol: v * 0.1, f: rnd(2500, 3800), type: "triangle" }); } },
   pay: { files: ["coin.mp3"], vol: 0.45, vary: 0.05, make: (a, t, v) => a.tone({ when: t, dur: 0.3, vol: v * 0.12, f: 3100, type: "triangle" }) },
+  // a raven: two or three hoarse calls
+  croak: { vol: 0.5, vary: 0.12, make: (a, t, v) => { for (let i = 0; i < 2 + Math.floor(Math.random() * 2); i++) { a.tone({ when: t + i * 0.34, dur: 0.24, vol: v * 0.16, f: 300, f2: 215, type: "sawtooth" }); a.burst({ when: t + i * 0.34, dur: 0.22, vol: v * 0.34, f: 1050, f2: 720, q: 2.2, attack: 0.03 }); } } },
   bell: { files: ["bell.mp3"], vol: 0.35, make: (a, t, v) => { for (let i = 0; i < 4; i++) a.tone({ when: t + i * 0.09, dur: 0.4, vol: v * 0.08, f: 2600 + (i % 2) * 300, type: "sine" }); } },
   lift: { files: ["wood-slide.mp3"], vol: 0.4, vary: 0.1, make: (a, t, v) => a.burst({ when: t, dur: 0.3, vol: v * 0.2, f: 500, q: 0.7 }) },
   drop: { files: ["thud.mp3"], vol: 0.6, vary: 0.1, make: (a, t, v) => a.burst({ when: t, dur: 0.18, vol: v * 0.5, type: "lowpass", f: 300, pink: true }) },

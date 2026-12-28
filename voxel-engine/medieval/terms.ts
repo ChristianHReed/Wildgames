@@ -208,6 +208,11 @@ ICONS.Clay = "🧱"; HOLDS.crate.takes.push("Clay");
 tellUse("Clay", "Dug from the bank by the river at Millwath: 2 make a jug on the potter's wheel"); tellUse("Leather", "Tanned at Millwath from a hide and salt: Lakeby pays best for it");
 tellUse("Pottery", "Thrown at Millwath's pottery: Lakeby pays best for it"); tellUse("Candles", "Dipped at Millwath's chandlery from honeycomb: Lakeby pays best for them");
 
+// what the sea works loose of the world serpent (serpent.ts)
+PRICES["Serpent bone"] = 12; ICONS["Serpent bone"] = "⟦bone⟧"; HOLDS.crate.takes.push("Serpent bone");
+tellUse("Serpent bone", "Off the great bones in the sea by Saltwick: 1 and some wood make 12 arrows by hand, 4 a spear at the carpenter's bench, and 3 are a gift the land spirits like");
+MAKES.push({ id: "hand:bone-arrows", at: "hand", out: { item: ARROW, n: 12 }, needs: { "Serpent bone": 1, Wood: 2 } }); make("wood", { gear: "serpent-spear" }, { "Serpent bone": 4, Wood: 3, Leather: 1 });
+
 // what the wild gives (forage.ts), and what each thing of it is good for. A new one needs its line here, or `npm run realm` stops
 for (const k of [...RAW, "Flowers"]) POUCHED.add(k);
 Object.assign(ICONS, { Leaves: "🍂", Hay: "⟦hay⟧", Reeds: "⟦reeds⟧", Down: "⟦down⟧", Moss: "⟦moss⟧", Nettles: "⟦nettle⟧", Heather: "⟦heather⟧", "Wild garlic": "⟦garlic⟧", "Bane herbs": "⟦foxglove⟧", Mushrooms: "🍄", Lingonberries: "⟦lingonberry⟧", Crowberries: "⟦crowberry⟧", Cloudberries: "⟦cloudberry⟧", "Hedge berries": "⟦hedgeberry⟧", Hazelnuts: "⟦hazelnut⟧" });
