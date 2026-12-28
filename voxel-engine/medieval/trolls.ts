@@ -104,14 +104,14 @@ export class StoneTrolls implements Extra {
     const p = c.host.player, list = this.of.stones.filter((o) => apart(o, p) < GONE_BY), plain = (o: Stone) => (apart(o, p) < 35 ? 0 : apart(o, p) < 90 ? 1 : 2);
     const roll = Math.round(this.of.door * 60) / 60, by = apart(DEN, p) < 260, key = `${list.map((o) => `${keyOf(o)}:${plain(o)}`).join(" ")}|${by ? roll : ""}`;
     if (key === this.drawn) return;
-    this.drawn = key; const out: number[] = [];
-    for (const o of list) { const id = TROLL_IDS[o.i]!; drawTroll(out, out.length, id, stony(id, o.s), standing(o.x, this.heightAt(o.x, o.z) - 0.05, o.z, o.yaw), { stone: 1, plain: plain(o) }); }
+    this.drawn = key; const out: number[] = [], all = new Float32Array(list.reduce((n, o) => n + trollRoom(TROLL_IDS[o.i]!), 0) + (by ? ((DOOR_STONE ??= doorStone()).length / 6) * 7 : 0)); let n = 0;
+    for (const o of list) { const id = TROLL_IDS[o.i]!; n = drawTroll(all, n, id, stony(id, o.s), standing(o.x, this.heightAt(o.x, o.z) - 0.05, o.z, o.yaw), { stone: 1, plain: plain(o) }); }
     if (by) {
       // (rolling, it turns as far as it goes)
       const lx = DOOR.open * roll, [x, z] = within(DEN, lx, DOOR.z), a = -lx / DOOR.r, ca = Math.cos(a), sa = Math.sin(a), cy = Math.cos(DEN.yaw), sy = Math.sin(DEN.yaw), m = (DOOR_STONE ??= doorStone());
       for (let i = 0; i < m.length; i += 6) { const X = m[i]! * ca - m[i + 1]! * sa, Y = m[i]! * sa + m[i + 1]! * ca, Z = m[i + 2]!; out.push(x + X * cy + Z * sy, FLOOR + DOOR.r * 0.97 + Y, z - X * sy + Z * cy, m[i + 3]!, m[i + 4]!, m[i + 5]!, 41); }
     }
-    this.mesh = new Float32Array(out); this.v++;
+    all.set(out, n); this.mesh = all.subarray(0, n + out.length) as Float32Array; this.v++;
   }
   /** you walk round them, and can't walk through the door while it is shut */
   topAt(x: number, y: number, z: number) {

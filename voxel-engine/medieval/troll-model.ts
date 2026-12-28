@@ -246,8 +246,9 @@ export const trollRoom = (id: TrollId) => Object.values(trollParts(id)).reduce((
 const GREY: RGB = [0.5, 0.5, 0.47];
 
 export type TrollLook = { /** turned to stone so far (0..1) */ stone?: number; club?: boolean; purse?: boolean; /** how plain: 0 close to, 1 from some way off, 2 from far off */ plain?: 0 | 1 | 2 };
-/** writes a troll into `out` from `n` on, its feet at the frame's origin; the new end. Where its club's head is goes into `tip` */
-export function drawTroll(out: Float32Array | number[], n: number, id: TrollId, P: Pose, at: Frame, o: TrollLook = {}, tip?: V3): number {
+/** writes a troll into `out` from `n` on, its feet at the frame's origin; the new end. Where its club's head is goes into `tip`.
+ *  `out` must have `trollRoom` left at `n`. (Only ever a Float32Array: fed plain lists as well, the browser gives up on making this fast, and three trolls cost 20 ms a frame in place of 2) */
+export function drawTroll(out: Float32Array, n: number, id: TrollId, P: Pose, at: Frame, o: TrollLook = {}, tip?: V3): number {
   const S = SHAPES[id], M = trollParts(id, o.plain), stone = o.stone ?? 0, tall = TALL[id] + 0.7, y0 = at.t[1];
   const put = (part: Float32Array, f: Frame) => {
     const [a0, a1, a2, b0, b1, b2, c0, c1, c2] = f.m as unknown as number[], [tx, ty, tz] = f.t;
