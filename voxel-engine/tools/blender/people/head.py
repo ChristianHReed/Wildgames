@@ -66,8 +66,8 @@ def visage(v):
         if n not in P: x, y, q = P0[n]; P[n] = [x * k, y, z(q)]
     X = dict(C1=ch, C2=ch + .25, J1=jw, J2=lerp(jw, ck, .72), CL=lerp(jw, ck, .30), CB=ck * .93, T1=ck, EF=ck, E2=ck * .95, S1=ck * 1.03, NW=wg, NS=wg * .62 + .12, MC=v["mw"] + .25, CF=max(wg + 1.2, 3.1, v["mw"] + .5), EI=ex - ew - .35, EO=ex + ew + .45, ET=ex, EB=ex, BI=max(1.2, ex - ew - .5), BM=ex + .35, BO=ex + ew + .75)
     for n, x in X.items(): P[n][0] = x
-    for n, (dy, dz) in dict(nt=(-v["out"], 0), nm=(-v["out"] * .5, 0), J1=(-.2, .3), J2=(-.3, .3), C1=(-.1 * g, 0), BI=(-.35 * g, -.1 * g), BM=(-.45 * g, 0), gl=(-.3 * g, 0), EO=(.1, .1), CL=(-.25 * g, 0), CB=(-.2, .1), EI=(.35, 0)).items(): P[n][1] += dy; P[n][2] += dz
-    P["BI"][2] = v["brow"] - .62; P["BM"][2] = v["brow"] - .05; P["BO"][2] = v["brow"] - .10
+    for n, (dy, dz) in dict(nt=(-v["out"], 0), nm=(-v["out"] * .5, 0), J1=(-.2, .3), J2=(-.3, .3), C1=(-.1 * g, 0), BI=(-.35 * g, -.1 * g), BM=(-.45 * g, 0), gl=(-.3 * g, 0), EO=(-.75, .1), CL=(-.25 * g, 0), CB=(-.2, .1), EI=(.35, 0)).items(): P[n][1] += dy; P[n][2] += dz
+    P["BI"][2] = v["brow"] - v.get("tilt", .62); P["BM"][2] = v["brow"] - .10; P["BO"][2] = v["brow"] - .15; P["BO"][1] -= .5
     n0 = v["nose"]; o = v["out"]; w = v["wing"]
     P.update(nt=[0, -12.5 - o, n0 + 1.15], NT=[w * (.52 + .16 * g), -12.25 - o, n0 + 1.0], NW=[w, -9.75, n0 + .75], nb=[0, -10.7, n0 - .25], nm=[0, -11.5 - o * .6, lerp(n0, v["eye"], .66)], NM=[.62 + w * .10, -11.2 - o * .6, lerp(n0, v["eye"], .66)], NS=[w * .72 + .2, -9.7, lerp(n0, v["eye"], .50)], NA=[.80 + w * .08, -10.15, P["na"][2]], na=[0, -10.45, P["na"][2]])
     m = v["mouth"]; P.update(mo=[0, -10.5, m], MC=[v["mw"] + .25, -9.3 + .35 * (v["mw"] - 2.3), m], lb=[0, -10.05, m - 1.7], c2=[0, -10.15, m * .40], c1=[0, -9.5, 0], C2=[v["chin"] + .3, -9.35, m * .46], C1=[v["chin"], -8.75, .15])
@@ -96,6 +96,7 @@ class Head:
         for pts, _ in F: fs.append(list(range(len(vs), len(vs) + len(pts)))); vs += pts
         h.bvh = BVHTree.FromPolygons(vs, fs)
         (h.true_eyes if h.v else h.fawn_eyes if fawn else h.hero_eyes if hero else h.eyes)(iris, brow, eye, stern, lash, lip, browk)
+        if h.v and h.v.get("age"): h.lines(h.v["age"])
         if ear: h.ear(ear)
         # neck
         s = fig.s; r = fig.neckr
@@ -199,8 +200,8 @@ class Head:
             c = (a + b) / 2 + w * .02 * k; f = max((q - c).dot(n) for q in (a, b, top, bot)) + .03 * k; W, E = v["ew"] * k, v["eh"] * k
             q = lambda x, y, d=0: c + u * x * W + w * y * E + n * (f + d * k)
             m.poly([q(-1.0, -.22), q(-.50, -.74), q(.35, -.80), q(1.0, .16), q(.52, .72), q(-.45, .62)], "#dccfc2" if lash else "#c9b8a8", 0)
-            r = min(.62, v["eh"] * (1.0 if lash else 1.12) / v["ew"]); X = lambda x: x + .04; m.poly([q(X(-r), .62, .04), q(X(-r), -.10, .04), q(X(-r * .5), -.76, .04), q(X(r * .5), -.78, .04), q(X(r), -.10, .04), q(X(r), .70, .04)], iris, 0); m.poly([q(X(-r * .60), .62, .07), q(X(-r * .60), -.02, .07), q(X(0), -.42, .07), q(X(r * .60), -.02, .07), q(X(r * .60), .68, .07)], "#17110f", 0)
-            m.poly([q(X(-r * .56), .34, .10), q(X(-r * .56), .10, .10), q(X(-r * .26), .10, .10), q(X(-r * .26), .34, .10)], "#e9e2da", 0)
+            r = min(.66, v["eh"] * (1.06 if lash else 1.22) / v["ew"]); X = lambda x: x + .04; m.poly([q(X(-r), .62, .04), q(X(-r), -.10, .04), q(X(-r * .5), -.76, .04), q(X(r * .5), -.78, .04), q(X(r), -.10, .04), q(X(r), .70, .04)], iris, 0); m.poly([q(X(-r * .60), .62, .07), q(X(-r * .60), -.02, .07), q(X(0), -.42, .07), q(X(r * .60), -.02, .07), q(X(r * .60), .68, .07)], "#17110f", 0)
+            m.poly([q(X(-r * .50), .44, .10), q(X(-r * .50), .26, .10), q(X(-r * .30), .26, .10), q(X(-r * .30), .44, .10)], "#d8d2ca", 0)
             o = .34 if lash else .16; t = .52 if lash else .46; L = [(-1.12, -.26, .4), (-.48, .50, .9), (.52, .62, 1.0), (1.04 + o * .5, .14 + o * .5, .5)]; lid = "#2a1712" if lash else dark(h.skin, .36)  # the upper lid's edge
             for (x0, y0, t0), (x1, y1, t1) in zip(L, L[1:]): m.poly([q(x0, y0, .12), q(x1, y1, .12), q(x1 + (o * .5 if x1 > 1 else 0), y1 + t * t1, .12), q(x0, y0 + t * t0, .12)], lid, 0)
             m.poly([q(-.85, -.52, .02), q(-.45, -.98, .02), q(.40, -1.02, .02), q(.95, -.16, .02), q(.40, -.76, .05), q(-.48, -.72, .05)], dark(h.skin, .74), 0)  # and the lower one's shadow
@@ -211,8 +212,20 @@ class Head:
         mo, MC = P["mo"], P["MC"]; z = mo.z; lc = lip or mix(h.skin, "#8c3f33", .30); Y = lambda x: lerp(mo.y, MC.y, min(1, x / MC.x)) - .05; W = v["mw"]; fat = 1.0 if lash else .72
         for sx in (1, -1):
             g = lambda x, zz, d=0: h.g((x, Y(x) - d * .5 + max(0, -zz) * .27 * max(0, 1 - x / MC.x) + max(0, zz) * .14, z + zz), sx)
-            m.poly([g(0, .08, .10), g(W, -.10), g(W * .42, .62 * fat, .05), g(0, .42 * fat, .08)], dark(lc, .84), 0); m.poly([g(0, .02, .05), g(W * .96, -.12), g(W * .50, -.86 * fat, .10), g(0, -.92 * fat, .14)], lc, 0); m.poly([g(0, .10, .16), g(W, -.06, .05), g(W, -.17, .05), g(0, -.04, .16)], "#6b382b", 0)
+            m.poly([g(0, .06, .05), g(W, -.10), g(W * .36, .46 * fat, .03), g(0, .32 * fat, .04)], dark(lc, .88), 0); m.poly([g(0, .02, .05), g(W * .96, -.12), g(W * .46, -.72 * fat, .04), g(0, -.78 * fat, .06)], lc, 0); m.poly([g(0, .09, .09), g(W, -.06, .03), g(W, -.17, .03), g(0, -.05, .09)], "#6b382b", 0)
             m.poly([g(0, -1.0 * fat - .06, .02), g(W * .46, -.94 * fat - .06, .0), g(W * .30, -1.42 * fat, .0), g(0, -1.5 * fat, .0)], dark(h.skin, .80), 0)
+
+    def lines(h, age):
+        """what the years leave on a face: a fold from the nose to the corner of the mouth, a bag under the eye and two creases between the brows"""
+        m, v, k = h.m, h.v, h.k; c = dark(h.skin, lerp(1, .74, age))
+        def on(x, z, sx, off=.05):
+            p, *_ = h.bvh.ray_cast(h.g((x, -30, z), sx), V((0, 1, 0))); return (p or h.g((x, -9, z), sx)) - V((0, off * k, 0))
+        n, mo, e, w = v["nose"], v["mouth"], v["eye"], v["wing"]
+        for sx in (1, -1):
+            F = [((w + .35, n + .9), .0), ((w + 1.2, lerp(n, mo, .45)), .40), ((v["mw"] + .75, mo + .1), .30), ((v["mw"] + .9, mo - 1.1), .0)]
+            for (a, t0), (b, t1) in zip(F, F[1:]): m.poly([on(a[0], a[1], sx), on(b[0], b[1], sx), on(b[0] + t1, b[1] + t1 * .4, sx), on(a[0] + t0, a[1] + t0 * .4, sx)], c, .01)
+            x0, x1 = v["ex"] - v["ew"] * .9, v["ex"] + v["ew"] * .8; z = e - v["eh"] - .55; m.poly([on(x0, z + .35, sx), on(lerp(x0, x1, .4), z - .30, sx), on(x1, z + .25, sx), on(lerp(x0, x1, .45), z + .02, sx)], c, .01)
+            m.poly([on(.55, v["brow"] - .9, sx), on(.80, v["brow"] - .7, sx), on(.62, v["brow"] + .7, sx)], c, .01)
 
     def fawn_eyes(h, iris, brow, e, stern, lash, lip, browk):
         """big dark eyes laid flat on the face, a winged lash, thin brows and a small straight mouth"""
@@ -239,7 +252,7 @@ class Head:
                  "hood": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (1.0, 13.8), (6.6, 16.6), (3.2, 11.6), (1.6, 9.0), (.2, 7.0)],
                  "longelf": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (2.0, 13.8), (12.5, 18.0), (5.2, 11.6), (1.8, 9.0), (.2, 7.0)],
                  "reach": [(1.2, 7.0), (.7, 9.4), (1.0, 12.2), (2.6, 14.2), (13.8, 17.0), (7.4, 11.4), (4.4, 8.6), (2.6, 6.8)]}[kind]
-            if kind == "round" and h.v: L = [(.6, 6.4), (-.1, 9.0), (.2, 11.6), (1.7, 13.3), (3.6, 12.9), (4.4, 10.8), (3.2, 8.0), (1.9, 6.2)]
+            if kind == "round" and h.v: L = [(y, z - h.v.get("eardrop", 0)) for y, z in ((.7, 6.4), (.1, 8.6), (.2, 10.8), (.9, 12.6), (2.3, 13.4), (3.8, 12.8), (4.5, 11.1), (4.0, 9.2), (2.9, 7.3), (1.8, 6.1))]
             tip = kind != "round"
             E = h.earsize
             if E != 1: L = [(y * E + .4, 10 + (z - 10) * E) for y, z in L]
@@ -249,12 +262,16 @@ class Head:
             if kind == "reach": I = [g(out(y) - 1.9 * (1 - max(0, y) / 14), y + .4, z) for y, z in L]
             mid = V((sum(y for y, _ in L[:4]) / 4 + .7, sum(z for _, z in L[:4]) / 4 - .2, 0))
             inner = [g(out(lerp(y, mid[0], .34)) + .1, lerp(y, mid[0], .34), lerp(z, mid[1], .34)) for y, z in L]
+            if h.v:  # a raised rim round a shallow hollow
+                q = 1 - .30 if kind == "round" else 1 - .36; cy, cz = sum(y for y, _ in L) / len(L) - (.3 if kind == "round" else 1.0), sum(z for _, z in L) / len(L); inner = [g(out(lerp(cy, y, q)) + .05, lerp(cy, y, q), lerp(cz, z, q)) for y, z in L]
             F = []; n = len(L)
             for i in range(n):
                 j = (i + 1) % n
                 F.append(([O[i], O[j], I[j], I[i]], c)); F.append(([O[i], O[j], inner[j], inner[i]], light(c, .06)))
-            F.append((inner, mix(dark(c, .74), "#a03a2a", .10))); F.append((I, dark(c, .8)))
+            F.append((inner, mix(dark(c, .74 if not h.v else .86), "#a03a2a", .10))); F.append((I, dark(c, .8)))
             m.solid(F, .03)
+            if h.v:  # and the hole's own shade, low and to the front
+                y0, z0 = (1.7, 9.0 - h.v.get("eardrop", 0)) if kind == "round" else (3.0, 9.6); m.poly([g(out(y0 + y) + .16, y0 + y, z0 + z) for y, z in ((-.8, -.7), (-.9, .5), (.2, 2.0), (1.3, 1.9), (.9, .4), (.2, -1.2))], dark(c, .72), .01)
 
     # ───────── hair ─────────
     def cap(h, c, line=None, off=1.0, th=18, k=.05, low=-25, crown=0.0):

@@ -38,10 +38,10 @@ TORSOS = {
     ("burrow", "f"): [(z, x * .88, a * .92, b * .92, y) for z, x, a, b, y in [(.42, .155, .12, .13, .01), (.50, .176, .138, .15, .01), (.60, .124, .104, .105, .005), (.70, .118, .106, .098, 0), (.80, .128, .118, .098, 0), (.90, .112, .084, .092, .005), (.95, .072, .06, .07, .0), (.98, .050, .046, .05, -.01)]],
 }
 RACES = {
-    "human": dict(m=dict(body="man", head=.251, skin="#d39a6a", dye="#4a3022", hair="tousled", beard="trim", face={"gaunt": .4}), f=dict(body="woman", head=.235, skin="#dba274", dye="#634026", hair="bob"), ear="round", iris="#4a3020"),
-    "elf": dict(m=dict(body="slim", head=.244, skin="#e2b893", dye="#a9adb6", hair="elflong", iris="#5b7a8e", face={"gaunt": .9}), f=dict(body="woman", head=.232, skin="#dcaa7c", dye="#cfa45a", iris="#3f6d62", hair="elfqueen"), ear="reach", iris="#4a7c98"),
+    "human": dict(m=dict(body="man", head=.251, skin="#d39a6a", dye="#4a3022", hair="tousled", beard="trim", face={"gaunt": .4}), f=dict(body="woman", head=.235, skin="#dba274", dye="#634026", hair="bob"), ear="round", iris="#33211a"),
+    "elf": dict(m=dict(body="slim", head=.244, skin="#e2b893", dye="#bfc1c6", hair="elflong", iris="#5b7a8e", face={"gaunt": .9}), f=dict(body="woman", head=.232, skin="#dcaa7c", dye="#cfa45a", iris="#3f6d62", hair="elfqueen"), ear="reach", iris="#4a7c98"),
     "darkelf": dict(m=dict(body="slim", head=.242, skin="#5c6484", dye="#b4bcc0", hair="elflong", face={"gaunt": 1.2}), f=dict(body="woman", head=.232, skin="#6a6f92", dye="#c9ccd2", hair="elfqueen"), ear="reach", iris="#aab8cc", dusk=True),
-    "dwarf": dict(m=dict(body="big", head=.435, skin="#d99a70", dye="#7e7f82", hair="greybob", beard="braided"), f=dict(body="big", head=.335, skin="#c98c58", dye="#5c3a24", hair="fourbraids"), ear="round", iris="#45301f"),
+    "dwarf": dict(m=dict(body="big", head=.435, skin="#d99a70", dye="#7e7f82", hair="greybob", beard="braided"), f=dict(body="big", head=.335, skin="#c98c58", dye="#5c3a24", hair="fourbraids"), ear="round", iris="#2c1c14"),
     "burrow": dict(m=dict(body="slim", skin="#c06a44", dye="#57504e", hair="quills"), f=dict(body="slim", skin="#c98a5a", dye="#6b4a3a", hair="quills"), iris="#1f1716"),
 }
 RACE_NAMES = {"human": "Human", "elf": "Elf", "darkelf": "Dark elf", "dwarf": "Dwarf", "burrow": "Burrow folk"}
@@ -296,8 +296,8 @@ def _braided_beard(h, c):
     nb = h.P["nb"].z
     for sx in (1, -1):
         P = [(sx * -.2, -10.9, nb - 1.3), (sx * 3.2, -10.9, nb - 1.2), (sx * 7.0, -9.4, nb - 4.0), (sx * 10.2, -8.0, nb - 8.2)]
-        m.lock([h.g(p) for p in P], [V((sx * .15, -1, .25)), V((sx * .25, -1, .3)), V((sx * .5, -1, .2)), V((sx * .7, -1, 0))], [q * h.k for q in (1.8, 4.0, 5.0, .8)], [q * h.k for q in (2.0, 2.9, 2.8, .4)], m.tint(light(c, .12), .03), k=.05)
-        hr.plait(h, [(sx * 9.4, -7.2, -.6), (sx * 9.2, -10.6, -6), (sx * 8.6, -12.2, -11.4)], 6.0, 9, c, band="#a8743a", tail=4.2, deep=1.0)
+        hr.rope(h, P, [V((sx * .1, -1, .35)), V((sx * .25, -1, .3)), V((sx * .5, -1, .2)), V((sx * .7, -1, 0))], [.9, 1.9, 2.3, .4], [1.0, 1.9, 1.8, .3], light(c, .10), n=8, k=.05)
+        hr.plait(h, [(sx * 9.4, -7.2, -.6), (sx * 9.2, -10.6, -6), (sx * 8.6, -12.2, -11.4)], 5.2, 9, c, band="#a8743a", tail=4.2, deep=1.0)
 
 
 def _trim(h, c):
@@ -306,7 +306,7 @@ def _trim(h, c):
     for sx in (1, -1):
         L = [(0, mo.y - .35, nb - .55), (1.9, -10.35, nb - .75), (3.0, -9.75, mo.z - .2), (3.5, -9.35, mo.z - 2.6)]
         m.lock([h.g(p, sx) for p in L], [V((0, -1, .2)), V((sx * .2, -1, .2)), V((sx * .5, -1, 0)), V((sx * .5, -1, 0))], [q * h.k for q in (1.35, 1.7, 1.45, 1.2)], [q * h.k for q in (.55, .75, .6, .25)], m.tint(c, .03), k=.04)
-    m.lock([h.g((0, P["lb"].y - .1, mo.z - 1.7)), h.g((0, P["c2"].y - .3, mo.z - 2.9)), h.g((0, P["c2"].y - .3, mo.z - 4.4))], V((0, -1, 0)), [2.2 * h.k, 4.4 * h.k, 3.0 * h.k], [.4 * h.k, .75 * h.k, .5 * h.k], m.tint(c, .03), k=.04)
+    m.lock([h.g((0, P["lb"].y - .1, mo.z - 1.7)), h.g((0, P["c2"].y - .05, mo.z - 2.9)), h.g((0, P["c2"].y + .15, mo.z - 4.4))], V((0, -1, 0)), [2.2 * h.k, 4.4 * h.k, 3.0 * h.k], [.4 * h.k, .8 * h.k, .5 * h.k], m.tint(c, .03), k=.04)
 
 
 BEARDS = {
@@ -325,12 +325,12 @@ BEARDS = {
 # the faces of the turnaround pictures, in face units (the head is 25 high): heights of the eyes, brows, nose and mouth over the chin; half widths of the
 # cheekbones, jaw, chin, nose and mouth (mw); how far out the eyes sit, their half width and half height; how thick the brow, how far the nose stands out
 VISAGE = {
-    ("human", "m"): dict(eye=12.3, brow=14.4, nose=7.6, mouth=5.0, cheek=7.3, jaw=5.3, chin=2.8, wing=1.95, mw=2.6, ex=3.5, ew=1.62, eh=.92, bt=1.16, out=.3, heavy=.5),
-    ("human", "f"): dict(eye=11.6, brow=13.8, nose=6.7, mouth=4.3, cheek=7.4, jaw=4.3, chin=1.9, wing=1.35, mw=2.75, ex=3.9, ew=2.05, eh=1.16, bt=.80, out=-.5, heavy=0),
-    ("elf", "m"): dict(eye=12.4, brow=14.0, nose=6.7, mouth=4.5, cheek=7.4, jaw=4.7, chin=2.4, wing=1.45, mw=2.95, ex=3.9, ew=1.85, eh=.84, bt=.72, out=.1, heavy=.1),
-    ("elf", "f"): dict(eye=12.2, brow=14.3, nose=7.0, mouth=4.5, cheek=7.3, jaw=4.0, chin=1.7, wing=1.2, mw=2.7, ex=4.0, ew=2.05, eh=1.14, bt=.62, out=-.5, heavy=0),
-    ("dwarf", "m"): dict(eye=11.4, brow=13.6, nose=6.4, mouth=4.0, cheek=8.6, jaw=7.0, chin=3.8, wing=3.2, mw=3.0, ex=4.2, ew=1.75, eh=1.05, bt=1.9, out=1.9, heavy=1.0),
-    ("dwarf", "f"): dict(eye=11.7, brow=13.9, nose=6.9, mouth=4.5, cheek=8.2, jaw=6.9, chin=3.7, wing=2.45, mw=3.2, ex=4.1, ew=1.75, eh=1.0, bt=1.40, out=.6, heavy=.9),
+    ("human", "m"): dict(eye=12.3, brow=14.4, nose=7.6, mouth=5.0, cheek=7.3, jaw=5.3, chin=2.8, wing=1.95, mw=2.6, ex=3.5, ew=1.62, eh=.92, bt=1.12, tilt=.30, out=.3, heavy=.5),
+    ("human", "f"): dict(eye=11.6, brow=13.8, nose=6.7, mouth=4.3, cheek=7.4, jaw=4.3, chin=1.9, wing=1.35, mw=2.75, ex=3.9, ew=2.05, eh=1.16, bt=.80, out=-.1, heavy=0),
+    ("elf", "m"): dict(eye=12.4, brow=14.0, nose=6.7, mouth=4.5, cheek=7.4, jaw=4.7, chin=2.4, wing=1.45, mw=2.95, ex=3.9, ew=1.85, eh=.84, bt=.72, out=.4, heavy=.1),
+    ("elf", "f"): dict(eye=12.2, brow=14.3, nose=7.0, mouth=4.5, cheek=7.3, jaw=4.0, chin=1.7, wing=1.2, mw=2.7, ex=4.0, ew=2.05, eh=1.14, bt=.62, out=-.1, heavy=0),
+    ("dwarf", "m"): dict(eye=11.4, brow=13.6, nose=6.4, mouth=4.0, cheek=8.6, jaw=7.0, chin=3.8, wing=3.2, mw=3.0, ex=4.2, ew=1.75, eh=1.05, bt=1.75, tilt=.75, out=1.9, heavy=1.0, eardrop=.7, age=1.0),
+    ("dwarf", "f"): dict(eye=11.7, brow=13.9, nose=6.9, mouth=4.5, cheek=8.2, jaw=6.9, chin=3.7, wing=2.45, mw=3.2, ex=4.1, ew=1.75, eh=1.0, bt=1.30, tilt=.80, out=.6, heavy=.9, eardrop=.7, age=.75),
 }
 
 
@@ -339,9 +339,9 @@ def face(f, look, hid):
     if f.race == "burrow":
         fem = f.sex == "f"; cr.burrow_head(f, sk, light(sk, .32 if fem else .22), dye, light(mix(sk, "#e07a68", .5), .05), size=.95 if fem else 1.0, hair="hair" not in hid)
         r = f.neckr; s = f.s; f.m.on("head").loft([[V((math.sin(a) * r, .0 - math.cos(a) * r, z)) for a in (2 * math.pi * j / 8 for j in range(8))] for z in (s.neck - .06, s.neck + .06)], sk); return None
-    ear = None if "ears" in hid else R["ear"]; dusk = R.get("dusk"); br = look.get("brow") or (dark(dye, .62) if not dusk else "#8d94a6")
+    ear = None if "ears" in hid else R["ear"]; dusk = R.get("dusk"); br = look.get("brow") or (dark(dye, .62 if f.race != "dwarf" or f.sex == "f" else .80) if not dusk else "#8d94a6")
     fem = f.sex == "f"; dw = f.race == "dwarf"; extra = dict(rosy="#4a5070", lip="#454b68" if not fem else "#4a4468") if dusk else dict(lip=mix(sk, "#9c4a42", .34 if not dw else .22)) if fem else {}
-    h = Head(f, S["head"], face=VISAGE[("elf" if dusk else f.race, f.sex)], skin=sk, ear=ear, iris=ir, brow=br, lash=fem, soft=.42 if fem else 0, earsize=1.2 if dw else 1.0, **extra)
+    h = Head(f, S["head"], face=VISAGE[("elf" if dusk else f.race, f.sex)], skin=sk, ear=ear, iris=ir, brow=br, lash=fem, soft=.42 if fem else 0, earsize=1.0, **extra)
     if "hairtop" in hid and look["hair"] in PLANED: HAIRS[look["hair"]](h, dye, top=False)
     elif "hairtop" in hid: (hr.mane(h, dye, 5, spread=164, start=12, vol=1.0, jag=1, flare=1.0, w=9.6, back=9.0), hr.chop(h, dye, ((11, 0, 2.2), (9, 5, 2.4)), a0=104, top=(8, 1, -8)) if f.race == "dwarf" else hr.mane(h, dye, -8, spread=196, start=12, vol=1.0, jag=4, flare=1.2, over=3, w=9.6, back=9.2))
     elif "hair" not in hid: HAIRS[look["hair"]](h, dye)

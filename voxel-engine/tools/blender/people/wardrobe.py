@@ -417,5 +417,5 @@ def cap(f, c):
     T = [(8, 10.2, -10.8, 13.0), (13, 10.6, -11.8, 13.4), (17, 10.4, -12.0, 12.9), (20.5, 9.2, -11.4, 11.4), (23.6, 6.6, -8.8, 8.4), (25.6, 2.6, -3.6, 4.0), (26.2, .4, .2, .8)]; m = f.m
     lo = [(0, 17.0), (50, 15.8), (90, 13.2), (180, 9.4)]; hr.helm(h, T, c, [(q, z + 1.6) for q, z in lo], n=16, rows=4, both=True, rough=.22, t=1.0, k=.08)
     at = hr.helm(h, T, light(c, .03), lo, [(q, z + 4.0) for q, z in lo], n=16, rows=1, both=True, off=.8, rough=.0, t=1.3, k=.05)
-    a, b = h.g(at(0, 16.9, .8)), h.g(at(0, 21.0, .8)); up = (b - a) / 2; w = V((2.4 * h.k, 0, 0)); d = V((0, -up.z, up.y)).normalized(); mid = (a + b) / 2 + d * .12 * h.k; up = up.normalized() * 2.7 * h.k; q = [mid + up, mid + w, mid - up, mid - w]
+    a, b = h.g(at(0, 16.9, .8)), h.g(at(0, 21.0, .8)); up = (b - a) / 2; w = V((2.4 * h.k, 0, 0)); d = V((0, -up.z, up.y)).normalized(); mid = (a + b) / 2 + d * -.25 * h.k; up = up.normalized() * 2.7 * h.k; q = [mid + up, mid + w, mid - up, mid - w]
     m.on("head").solid([([q[i], q[(i + 1) % 4], q[(i + 1) % 4] * .55 + mid * .45 + d * .8 * h.k, q[i] * .55 + mid * .45 + d * .8 * h.k], dark(BRASS, .80)) for i in range(4)] + [([p * .55 + mid * .45 + d * .8 * h.k for p in q], BRASS), (q, dark(BRASS, .6))])

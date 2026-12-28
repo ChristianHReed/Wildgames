@@ -226,10 +226,10 @@ def along(L, a):
     return L[-1][1]
 
 
-def helm(h, T, c, hem, top=None, a=(-180, 180), n=20, rows=5, off=0.0, jag=0.0, ridge=0.0, flick=0.0, t=1.3, k=.07, rough=.18, yc=.5, both=False, bow=0.0, sweep=0.0):
+def helm(h, T, c, hem, top=None, a=(-180, 180), n=20, rows=5, off=0.0, jag=0.0, ridge=0.0, flick=0.0, t=1.3, k=.07, rough=.18, yc=.5, both=False, bow=0.0, sweep=0.0, fade=0.0):
     """a mass of hair cut in broad planes, from outlines read off a picture. T: (height, half width, front, back) rising from the lowest; `hem`, `top`: height by
     angle round the head (0 the brow, + left; `both`: the same on each side). No `top`: it closes over the crown. jag: every other point hangs lower;
-    ridge: combed grooves; flick: the points stand out; bow: every other column of a row sits lower, which turns squares into diamonds; sweep: the points lean round the head by so many degrees"""
+    ridge: combed grooves; flick: the points stand out; bow: every other column of a row sits lower, which turns squares into diamonds; sweep: the points lean round the head by so many degrees; fade: how far the two ends of an open mass sink into the hair"""
     r = h.m.rng; Z = lambda i: [(q[0], q[i]) for q in T]; W, F, B = Z(1), Z(2), Z(3); crown = T[-1][0]; ang = lambda x: abs((x + 180) % 360 - 180) if both else x
     def at(x, z, o):
         q = math.radians(x); sn, cs = math.sin(q), math.cos(q); w = along(W, z); f, b = yc - along(F, z), along(B, z) - yc
@@ -240,7 +240,7 @@ def helm(h, T, c, hem, top=None, a=(-180, 180), n=20, rows=5, off=0.0, jag=0.0, 
         for i in range(rows + 1):
             u = i / rows; edge = i == rows; x = x0 + (st * .5 if i % 2 and not edge and closed and not ridge else 0) + (sweep * (1 if jj % 2 else .3) if edge else 0)
             z = lerp(hi, lo, 1 - math.cos(u * math.pi / 2) if top is None else u) + (0 if edge or i == 0 or not bow else (bow if (i + jj) % 2 else -bow))
-            G[i].append(h.g(at(x, z, off + (ridge * (1 if jj % 2 else -1) * (.4 if i == 0 else 1)) + (flick * (1 if jj % 2 else -.4) if edge else 0) + (0 if closed and j in (0, n) else r.uniform(-rough, rough)))))
+            G[i].append(h.g(at(x, z, off - (fade if j in (0, n) else 0) + (ridge * (1 if jj % 2 else -1) * (.4 if i == 0 else 1)) + (flick * (1 if jj % 2 else -.4) if edge else 0) + (0 if closed and j in (0, n) else r.uniform(-rough, rough)))))
     m = h.m.on("head"); m.sheet(G, t * h.k, lambda i, j: m.tint(dark(c, 1.10 - .22 * (i + .5) / rows + (.05 if (i * 3 + j) % 4 == 0 else 0)), k), away=lambda p: p - h.g((0, yc, 11)), k=.03)
     return at
 
@@ -251,8 +251,17 @@ def spike(h, base, tip, w, t, c, lift=1.6, k=.08):
     m.lock([h.g(a), h.g(mid + out * lift), h.g(b)], [out] * 3, [w * .75 * h.k, w * h.k, .15 * h.k], [.6 * h.k, t * h.k, .1 * h.k], m.tint(c, k), k=.03)
 
 
-def plait(h, P, w, n, c, band="#8d98a1", tail=3.0, deep=.8):
-    """a thick braid along the points P: fat strands crossing over from each side in turn, a ring and a tuft"""
+def rope(h, P, N, W, D, c, n=8, k=.05, under=.80):
+    """a rounded lock along the points P (face centimetres), N the way out, W half widths and D half depths by point"""
+    m = h.m.on("head"); P = [V(p) for p in P]; R = []; e = len(P) - 1
+    for i, p in enumerate(P):
+        d = (P[min(i + 1, e)] - P[max(i - 1, 0)]).normalized(); o = V(N[i] if isinstance(N, list) else N); o = (o - d * o.dot(d)).normalized(); s = d.cross(o)
+        R.append([h.g(p + s * (math.cos(t) * W[i]) + o * (math.sin(t) * D[i])) for t in (2 * math.pi * (q + .5) / n for q in range(n))])
+    m.loft(R, lambda i, j: c if j < n // 2 else dark(c, under), k=k)
+
+
+def plait(h, P, w, n, c, band="#8d98a1", tail=3.0, deep=.62):
+    """a thick braid along the points P: fat strands lying over each other from each side in turn, a ring and a tuft"""
     m = h.m.on("head"); P = [V(p) for p in P]; L = [0]
     for a, b in zip(P, P[1:]): L.append(L[-1] + (b - a).length)
     def at(u):
@@ -260,37 +269,57 @@ def plait(h, P, w, n, c, band="#8d98a1", tail=3.0, deep=.8):
         for i in range(len(P) - 1):
             if d <= L[i + 1] + 1e-6: return P[i].lerp(P[i + 1], (d - L[i]) / (L[i + 1] - L[i]))
         return P[-1]
+    n = max(6, round(L[-1] / (w * .30)))
     for i in range(n):
-        u = i / n; du = 1.0 / n; g = 1 - .28 * u; p, q = at(u - .10 * du), at(u + 2.1 * du); d = (q - p).normalized(); out = V((p.x * .25, p.y - 1.5, 0)); out = (out - d * out.dot(d)).normalized(); s = d.cross(out)
-        sd = 1 if i % 2 else -1; R = []
-        for f, wide, cross in ((0, .85, .26), (.42, 1.08, .22), (1, .30, -.14)):
-            o = p.lerp(q, f) + s * (sd * cross * w * g); x = w * .33 * wide * g; y = w * .40 * deep * wide * g
-            R.append([h.g(o + (s * math.cos(t) * x + out * math.sin(t) * y)) for t in (2 * math.pi * j / 6 + .5 for j in range(6))])
-        m.loft(R, lambda a, j: dark(c, 1.06 if j < 3 else .84), k=.07)
+        u = (i + .5) / n; g = w * (1 - .22 * u) * (1 if i else .85); p = at(u); d = (at(u + .04) - at(u - .04)).normalized(); out = V((p.x * .30, p.y - 1.5, 0)); out = (out - d * out.dot(d)).normalized(); s = d.cross(out); sd = 1 if i % 2 else -1
+        ax = (d * .80 - s * sd * .60).normalized(); o = p + s * sd * .20 * g; hue = m.tint(dark(c, 1.06 if i % 4 < 2 else .97), .05)
+        rope(h, [o + ax * (q * g * .52) for q in (-1, -.45, .30, 1)], out, [g * q for q in (.14, .31, .29, .07)], [g * deep * q for q in (.30, .62, .58, .16)], hue, n=6, k=.03, under=.86)
     e = at(1); d = (e - at(.9)).normalized()
     m.tube([h.g(e - d * .2), h.g(e + d * 1.1)], [w * .30 * h.k] * 2, band, n=6); m.tube([h.g(e + d * 1.0), h.g(e + d * (1 + tail * .45)), h.g(e + d * (1 + tail))], [w * .24 * h.k, w * .33 * h.k, 0], c, n=6)
+
+
+def combed(h, T, c, line, wide=78, n=16, rows=6, ridge=.35, off=.0, back=38, z1=7.0, up=.55, t=1.4, k=.05, yc=.5):
+    """hair combed from the hairline straight back in ridges, over the crown and round the sides. T as in `helm`; line: the hairline's height by angle; `back`:
+    how far apart (degrees) the ridges end behind, at the height z1; up: how high the side ones climb over the ear"""
+    Z = lambda i: [(q[0], q[i]) for q in T]; W, F, B = Z(1), Z(2), Z(3); mid = V((0, yc, 11)); r = h.m.rng
+    def on(d):
+        lo, hi = 1.0, 24.0
+        for _ in range(26):
+            q = (lo + hi) / 2; p = mid + d * q; w = along(W, p.z); D = (yc - along(F, p.z)) if p.y < yc else (along(B, p.z) - yc)
+            if p.z < T[-1][0] and abs(p.x / w) ** 2.27 + abs((p.y - yc) / D) ** 2.27 < 1: lo = q
+            else: hi = q
+        return mid + d * lo
+    def place(a, z):
+        q = math.radians(a); w = along(W, z); D = (yc - along(F, z)) if math.cos(q) > 0 else (along(B, z) - yc); return V((spow(math.sin(q), .88) * w, yc - spow(math.cos(q), .88) * D, z))
+    G = [[] for _ in range(rows + 1)]
+    for j in range(n + 1):
+        v = 2 * j / n - 1; a = v * wide; s = (place(a, along(line, abs(a))) - mid).normalized(); e = (place((180 - back * abs(v)) * (1 if v >= 0 else -1), z1) - mid).normalized(); om = s.angle(e)
+        if abs(v) < .01: e = (place(180, z1) - mid).normalized(); om = s.angle(e)
+        for i in range(rows + 1):
+            u = i / rows; d = (s * math.sin((1 - u) * om) + e * math.sin(u * om)) / math.sin(om); d = (d + V((0, 0, up * abs(v) ** 1.5 * math.sin(math.pi * u)))).normalized()
+            G[i].append(h.g(on(d) + d * (off + ridge * (1 if j % 2 else -1) * (.5 if i == 0 else 1) + r.uniform(-.08, .08))))
+    m = h.m.on("head"); m.sheet(G, t * h.k, lambda i, j: m.tint(dark(c, 1.10 if j % 2 == 0 else .92), k), away=lambda p: p - h.g(mid), k=.03)
 
 
 def shorn(h, c, top=True):
     """short at the back and sides in broad planes, thrown forward and to one side in thick points"""
     T = [(2, 6.6, -5, 7.6), (6, 8.0, -7, 10.0), (11, 8.9, -9.4, 11.5), (15, 9.5, -11.2, 11.9), (19, 9.8, -11.9, 11.7), (22, 9.2, -11.3, 10.0), (24.8, 7.0, -9.2, 7.0), (27.0, .5, -2.6, -.6)]
     if not top: helm(h, T, dark(c, .92), [(60, 13.6), (69, 8.6), (80, 8.6), (85, 13.4), (104, 13.4), (114, 6.0), (130, 4.0), (180, 2.6)], [(60, 15.5), (104, 14.8), (180, 12.5)], a=(60, 300), n=18, rows=3, both=True, rough=.2, k=.10); return
-    at = helm(h, T, dark(c, .92), [(0, 19.0), (30, 19.0), (48, 16.4), (60, 13.6), (69, 8.6), (80, 8.6), (85, 13.4), (104, 13.4), (114, 6.0), (130, 4.0), (180, 2.6)], n=22, rows=5, both=True, rough=.30, k=.10)
-    if top:
-        helm(h, T, c, [(-180, 12.0), (-120, 13.4), (-84, 15.0), (-52, 17.0), (-24, 18.4), (10, 19.4), (40, 18.8), (70, 16.6), (110, 14.0), (180, 12.0)], n=18, rows=4, off=.7, jag=1.7, flick=.5, sweep=-9, rough=.25, t=1.3, k=.10)
-        at = helm(h, T, light(c, .03), [(-180, 18.6), (-100, 19.4), (-60, 21.0), (0, 22.4), (60, 22.4), (110, 20.4), (180, 18.6)], n=14, rows=3, off=1.4, jag=2.2, flick=1.5, sweep=-13, rough=.3, t=1.2, k=.10)
-        for a, z, q, w in ((95, 25.6, (-4.6, -5.4, 28.4), 7.0), (70, 24.0, (2.6, -8.0, 27.2), 6.4), (-140, 26, (-9.6, -4.0, 26.4), 6.6), (20, 25, (-4.0, -13.2, 25.0), 6.6)): spike(h, at(a, z, -.7), q, w, 1.9, light(c, .02), lift=.5)
+    helm(h, T, dark(c, .95), [(0, 19.4), (30, 19.4), (48, 16.8), (60, 13.6), (69, 8.6), (80, 8.6), (85, 13.4), (104, 13.4), (114, 6.0), (130, 4.0), (180, 2.6)], n=20, rows=4, both=True, rough=.32, k=.07)
+    helm(h, T, c, [(-105, 16.6), (-62, 17.6), (-26, 18.8), (0, 20.2), (24, 21.4), (50, 20.4), (100, 17.4)], a=(-104, 104), n=13, rows=3, off=.55, jag=2.0, flick=1.3, sweep=-17, fade=1.6, rough=.2, t=1.3, k=.07)
+    helm(h, T, light(c, .03), [(-130, 21.0), (-60, 22.0), (0, 23.0), (60, 23.0), (130, 21.0)], a=(-130, 130), n=11, rows=3, off=1.2, jag=.7, flick=2.4, sweep=-18, fade=1.8, rough=.2, t=1.3, k=.07)
+    for b, q, w in (((3.5, .5, 25.6), (-4.6, -5.0, 28.6), 5.6), ((6.4, -1, 24.4), (1.6, -6.4, 27.6), 5.2), ((-2, 1, 25.6), (-8.4, -3.6, 26.6), 5.4)): spike(h, b, q, w, 1.5, c, lift=.6)
 
 
 def layered(h, c, top=True):
     """to the jaw: three layers one over the other, each cut in points, parted on the left and off the cheek"""
     T = [(-4, 12.0, -6, 9.6), (2, 13.8, -7, 13.6), (7, 13.4, -9, 14.8), (12, 12.4, -11.2, 14.4), (17, 11.1, -12.0, 13.2), (21, 9.8, -11.8, 11.4), (24.6, 6.6, -8.8, 6.6), (26.8, .5, -.6, .6)]
-    helm(h, T, dark(c, .76), [(100, .0), (180, -2.0)], [(100, 13), (180, 13)], a=(97, 263), n=15, rows=3, off=-2.2, jag=2.8, flick=.3, rough=.1)
-    helm(h, T, dark(c, .90), [(98, 4.4), (180, 2.6)], [(98, 17), (180, 17)], a=(95, 265), n=13, rows=3, off=-.9, jag=3.8, flick=.7, rough=.2, k=.10)
+    helm(h, T, dark(c, .76), [(100, .0), (180, -2.0)], [(100, 13), (180, 13)], a=(100, 260), n=14, rows=3, off=-1.9, jag=2.8, flick=.3, rough=.1, fade=1.2)
+    helm(h, T, dark(c, .90), [(98, 4.4), (180, 2.6)], [(98, 17), (180, 17)], a=(102, 258), n=12, rows=3, off=-.7, jag=3.8, flick=.7, rough=.2, k=.07, fade=1.2)
     if not top: return
-    at = helm(h, T, c, [(-180, 9.6), (-104, 10.6), (-96, 13.0), (-84, 11.8), (-68, 12.8), (-50, 14.6), (-30, 16.8), (-8, 19.4), (12, 21.4), (30, 19.2), (48, 15.8), (68, 13.0), (84, 11.8), (96, 13.0), (104, 10.6), (180, 9.6)], n=22, rows=4, jag=.8, rough=.3, t=1.6, k=.10)
-    for a, z, q, w in ((14, 23, (-.8, -12.6, 14.2), 5.0), (6, 23.4, (-7.0, -10.4, 12.6), 7.0), (-34, 21.6, (-10.4, -4.4, 10.4), 6.4), (30, 22, (9.6, -5.0, 10.6), 6.6), (-86, 19, (-14.4, 3.0, 7.0), 7.0), (86, 19, (14.4, 3.0, 6.4), 7.0), (-112, 16, (-14.8, 5.0, 1.4), 6.6), (112, 16, (14.8, 5.0, .8), 6.6),
-                       (134, 19, (11.4, 13.0, 5.0), 7.6), (-134, 19, (-11.4, 13.0, 4.4), 7.6), (172, 20, (1.6, 16.6, 6.6), 8.0), (158, 14, (6.4, 15.6, 1.6), 7.0), (-154, 14, (-6.0, 15.8, 1.2), 7.0)): spike(h, at(a, z, -1.0), q, w, 1.5, light(c, .04), lift=.7)
+    at = helm(h, T, c, [(-180, 9.6), (-104, 10.6), (-96, 13.0), (-84, 11.8), (-68, 12.8), (-50, 14.6), (-30, 16.8), (-8, 19.4), (12, 21.4), (30, 19.2), (48, 15.8), (68, 13.0), (84, 11.8), (96, 13.0), (104, 10.6), (180, 9.6)], n=20, rows=4, jag=.8, rough=.32, t=1.6, k=.07)
+    for a, z, q, w in ((14, 23, (-.8, -12.6, 14.2), 5.0), (6, 23.4, (-7.0, -10.4, 12.6), 7.0), (-34, 21.6, (-10.4, -4.4, 10.4), 6.4), (30, 22, (9.6, -5.0, 10.6), 6.6), (-106, 19, (-14.4, 5.8, 7.0), 6.4), (106, 19, (14.4, 5.8, 6.4), 6.4), (-118, 16, (-14.6, 7.0, 1.4), 6.6), (118, 16, (14.6, 7.0, .8), 6.6),
+                       (134, 19, (11.4, 13.0, 5.0), 7.6), (-134, 19, (-11.4, 13.0, 4.4), 7.6), (172, 20, (1.6, 16.6, 6.6), 8.0), (158, 14, (6.4, 15.6, 1.6), 7.0), (-154, 14, (-6.0, 15.8, 1.2), 7.0)): spike(h, at(a, z, -1.9), q, w, 1.7, light(c, .04), lift=.8, k=.06)
     for sx in (1, -1): spike(h, (sx * 8.0, -2.4, 13), (sx * 7.7, -1.4, 4.0), 2.6, .7, dark(c, .9), lift=.5)
 
 
@@ -300,14 +329,14 @@ def parted(h, c, queen=False, top=True):
     T = [(-32, 13.4, -2, 16.5), (-20, 15.0, -4, 17.4), (-8, 15.4, -7, 17.6), (0, 14.0, -8, 16.8), (6, 12.4, -9, 15.6), (12, 11.3, -10.8, 14.6), (17, 10.8, -11.6, 13.8), (21.5, 9.4, -11.4, 12.0), (25, 6.4, -9.4, 7.8), (27, .5, -1.0, 1.4)]
     if getattr(h.fig, "wears", set()) & {"mantle", "cloak", "hood", "pelt"}:  # lying over what hangs from the shoulders
         E = max(E, -21); T = [(z, w + .8 * q, f, b + 4.2 * q) for z, w, f, b in T for q in (max(0, min(1, (2 - z) / 10)),)]
-    helm(h, T, dark(c, .84), [(106, E + 7), (140, E + 2), (180, E - 3)], [(106, 15), (180, 15)], a=(108, 252), n=11, rows=6, off=-.7, jag=3.4 if not queen else 2.0, rough=.35, t=1.6)
-    helm(h, T, c, [(116, E * .30), (180, E * .45)], [(116, 17.5), (180, 18)], a=(116, 244), n=8, rows=4, off=.25, jag=5.0, rough=.3, t=1.2)
+    if not top: T = [(z, w if z < 5 else min(w, 9.8), f, b if z < 5 else min(b, 12.0)) for z, w, f, b in T]  # tucked under the hat
+    helm(h, T, dark(c, .84), [(106, E + 7), (140, E + 2), (180, E - 3)], [(106, 15), (180, 15)], a=(108, 252), n=11, rows=5, off=-.8, jag=3.4 if not queen else 2.0, rough=.35, t=1.6, k=.05)
     for sx in (1, -1):  # before the ear
         P = [(sx * 8.0, -4.4, 17), (sx * 9.1, -2.2, 11), (sx * 9.5, -2.4, 3), (sx * 10.6, -5.2, -5), (sx * 9.9, -7.4, -12), (sx * 8.8, -8.0, -17 if queen else -15)]
         h.m.on("head").lock([h.g(p) for p in P], [V((sx * .9, -.75, .1))] * 6, [q * h.k for q in (3.4, 4.8, 5.4, 5.6, 4.2, .2)], [q * h.k for q in (.6, 1.1, 1.3, 1.3, 1.0, .1)], h.m.tint(dark(c, .97), .03), k=.05)
     if not top: return
     h.cap(dark(c, .70), off=.5, crown=0, k=.02)
-    at = helm(h, T, light(c, .05), [(0, 20.4), (15, 23.0), (30, 19.8), (46, 15.4), (62, 11.6), (74, 9.4), (86, 14.2), (104, 15.2), (124, 12.0), (180, 11.0)], n=24, rows=5, both=True, rough=.16, t=1.5)
+    at = helm(h, T, light(c, .05), [(0, 20.4), (15, 23.0), (30, 19.8), (46, 15.4), (62, 11.6), (74, 9.4), (86, 14.2), (104, 14.6), (116, 6.0), (136, E * .22), (180, E * .40)], n=18, rows=5, both=True, rough=.30, t=1.5, k=.035, jag=.0)
     for sx in (1, -1): spike(h, at(sx * 40, 21, -1.2), at(sx * 80, 7.6, .3), 6.4, 1.3, light(c, .07), lift=1.1)
 
 
@@ -315,18 +344,17 @@ def ropes(h, c, top=True):
     """combed back from a peak in deep ridges; a thick braid before each shoulder and two behind"""
     T = [(4, 8.4, -5, 9.6), (9, 10.2, -7.5, 13.4), (13.5, 10.9, -9.6, 14.6), (17, 10.6, -10.8, 14.4), (20.5, 9.3, -11.4, 12.8), (24, 6.0, -9.0, 8.6), (26.6, .5, -1.0, 2.0)]
     if top:
-        h.cap(dark(c, .7), off=.5, crown=0, k=.02)
-        at = helm(h, T, dark(c, .94), [(0, 18.2), (12, 19.6), (28, 19.9), (44, 18.6), (58, 14.6), (66, 9.0), (76, 9.4), (83, 14.6), (106, 14.6), (118, 9.0), (180, 7.0)], n=30, rows=5, both=True, ridge=.2, rough=.12, t=1.5)
-        for sx in (1, -1):  # broad combed ridges, from the peak and the temples round to the braids
-            for q, (R, w) in enumerate((([(3, 19.4), (10, 23.6), (40, 26.2), (150, 25.0), (165, 18.0)], 5.0), ([(9, 19.6), (30, 22.8), (74, 22.8), (124, 20.4), (152, 14.4)], 5.0), ([(24, 20.0), (52, 20.0), (86, 18.2), (120, 15.2), (150, 10.4)], 4.6), ([(52, 17.6), (74, 17.4), (98, 16.4), (124, 12.6), (146, 8.2)], 4.0))):
-                P = [at(sx * a, z, .15) for a, z in R]; h.m.on("head").lock([h.g(p) for p in P], [(p - V((0, 1, 11))).normalized() for p in P], [w * h.k * u for u in (.45, 1.0, 1.15, 1.1, .6)], [u * h.k for u in (.25, .8, .9, .9, .5)], h.m.tint(light(c, .06 - .02 * q), .05), k=.05)
+        h.cap(dark(c, .75), off=.6, crown=0, k=.02)
+        helm(h, T, dark(c, .80), [(66, 9.0), (76, 9.4), (83, 14.2), (106, 14.2), (118, 8.0), (180, 6.0)], [(66, 14), (90, 18), (180, 18)], a=(64, 296), n=16, rows=3, both=True, off=-.7, rough=.1, t=1.0)
+        combed(h, T, c, [(0, 18.2), (11, 19.7), (28, 20.0), (44, 18.4), (58, 15.4), (74, 13.8)], wide=74, up=.42, off=.45)
+    q, e = (4.6, -12) if getattr(h.fig, "wears", set()) & {"mantle", "cloak", "hood", "pelt"} else (0, -18)  # over what hangs from the shoulders
     for sx in (1, -1):
-        plait(h, [(sx * 9.0, 6.4, 9.4), (sx * 10.4, 3.4, 3.6), (sx * 11.0, -2.6, -2.8), (sx * 11.0, -8.4, -9.4), (sx * 10.2, -10.2, -15.0)], 7.0, 12, c)
-        plait(h, [(sx * 5.0, 12.6, 10.0), (sx * 5.2, 15.2, 3.6), (sx * 5.4, 16.8, -5), (sx * 5.6, 17.4, -18)], 7.6, 14, c)
+        plait(h, [(sx * 9.0, 6.4, 9.4), (sx * 10.4, 3.4, 3.6), (sx * 11.0, -2.6, -2.8), (sx * 11.0, -8.4, -9.4), (sx * 10.2, -10.2, -15.0)], 5.9, 12, c)
+        plait(h, [(sx * 5.0, 12.6, 10.0), (sx * 5.2, 15.2, 3.6), (sx * 5.4, 16.8 + q, -5), (sx * 5.6, 17.4 + q * 1.3, e)], 6.6, 14, c)
 
 
 def greylocks(h, c, top=True):
     """an old dwarf's: thick and cut straight at the neck behind the ear, a broad lock before it"""
-    T = [(-1, 10.4, -6, 11.6), (2.5, 11.8, -7, 13.8), (7, 11.4, -8.4, 14.0), (12, 10.2, -9.8, 13.0), (17, 9.8, -11.0, 12.2), (21, 9.0, -11.2, 10.8), (24.4, 6.2, -8.8, 7.0), (26.4, .5, -1.0, 1.4)]
+    T = [(-1, 10.4, -6, 11.6), (2.5, 12.6, -7, 13.8), (7, 11.8, -8.4, 14.0), (12, 10.2, -9.8, 13.0), (17, 9.8, -11.0, 12.2), (21, 9.0, -11.2, 10.8), (24.4, 6.2, -8.8, 7.0), (26.4, .5, -1.0, 1.4)]
     helm(h, T, dark(c, .84), [(112, 1.6), (136, .8), (180, -.4)], [(112, 14.5), (180, 13)], a=(112, 248), n=9, rows=3, jag=1.6, rough=.5, t=2.2, k=.10)
     if top: h.cap(dark(c, .7), off=.5, crown=0, k=.02); helm(h, T, c, [(0, 19.6), (30, 19.6), (48, 17.0), (62, 13.0), (74, 10.0), (86, 13.6), (106, 13.4), (120, 9.0), (180, 8.0)], n=26, rows=5, both=True, ridge=.25, rough=.2, t=1.5)
