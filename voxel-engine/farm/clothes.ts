@@ -6,6 +6,7 @@
 import { Low, along, ball, box, clamp, hx, lerp, limb, loft, mix, oval, rad, ring, round, shade, sheet, sq, tube, type RGB, type V2, type V3 } from "./lowmesh";
 import { bendNormals, laidOf, setLaid } from "./soft";
 import { TOON } from "./style";
+import { beltGear, bootCuff, bracer, chestGear, outfitOf, tabardGear } from "./gear";
 import { SKINS, bodyOf, wearOf, type Body, type Look, type Weather } from "./looks";
 
 const WHITE: RGB = hx("#f2eee4"), BRASS: RGB = hx("#c9a045"), LEATHER: RGB = hx("#54331e");
@@ -13,15 +14,18 @@ const KNIT: RGB = hx("#2b3b5e"), OIL: RGB = hx("#edb826"), OIL_D: RGB = hx("#c99
 const MADDER: RGB = hx("#a8322a"), GOLD: RGB = hx("#d9a640");
 /** the thick jumpers, whose rib hangs over the waist */
 const knit = (k: string) => k === "jumper" || k === "snowknit";
-const SIDES = 16, NAVEL = 2.6;
+const NAVEL = 2.6;
+/** how many sides the trunk is cut with: fewer and flatter for The Realm's faceted people */
+const sides = () => (TOON ? 10 : 16);
 
 // ───────────────────────── the torso's surface ─────────────────────────
 /** the chest's back, how deep it is behind the spine at a height above the waist */
 export const chestBack = (B: Body, y: number) => B.depth + B.bulge * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42) * (y > 0.4 ? clamp((0.52 - y) / 0.12, 0, 1) : 1) + B.back * Math.exp(-sq((y - 0.34) / 0.09));
 export function chestRing(B: Body, y: number, g = 0): V3[] {
   const w = along(B.w, y) + g, base = B.depth + B.bulge * Math.sin((Math.PI * clamp(y, 0, 0.42)) / 0.42), [ba, by, bs] = B.belly, [ua, uy, us] = B.bust;
-  return Array.from({ length: SIDES }, (_, i) => {
-    const a = (i / SIDES) * Math.PI * 2, f = base + ba * Math.exp(-sq((y - by) / bs)) + g;
+  const n = sides();
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2, f = base + ba * Math.exp(-sq((y - by) / bs)) + g;
     const [x, z] = oval(a, w, f, chestBack(B, y) + g, NAVEL);
     const bust = z < 0 ? ua * Math.exp(-sq((y - uy) / us)) * Math.exp(-sq((Math.abs(x) - w * 0.45) / (w * 0.42))) : 0;
     return [x, y, z - bust];
@@ -32,11 +36,18 @@ const CHEST = [-0.03, 0.03, 0.09, 0.16, 0.225, 0.285, 0.34, 0.385, 0.418];
 export function torso(B: Body, k: RGB | ((row: number, side: number) => RGB), g = 0, from = -0.03, at = CHEST): Low {
   const rows = at.filter((y) => y > from + 0.01); rows.unshift(from);
   const nk = B.neck, w = along(B.w, 0.42);
-  return loft([...rows.map((y) => chestRing(B, y, g)), ring(SIDES, 0.447, lerp(w, nk, 0.6) + g, B.depth * 0.86 + g, B.depth * 0.98 + g, 2.2), ring(SIDES, 0.466, nk + 0.012 + g, nk + 0.014 + g, nk + 0.02 + g)], k);
+  return loft([...rows.map((y) => chestRing(B, y, g)), ring(sides(), 0.447, lerp(w, nk, 0.6) + g, B.depth * 0.86 + g, B.depth * 0.98 + g, 2.2), ring(sides(), 0.466, nk + 0.012 + g, nk + 0.014 + g, nk + 0.02 + g)], k);
 }
 /** where the chest's front is at (x, y) */
-function frontAt(B: Body, x: number, y: number, g = 0): number {
+export function frontAt(B: Body, x: number, y: number, g = 0): number {
   const r = chestRing(B, y, g).filter((p) => p[2] < 0.001).sort((p, q) => p[0] - q[0]);
+  for (let i = 1; i < r.length; i++) if (x <= r[i]![0]) { const a = r[i - 1]!, b = r[i]!; return lerp(a[2], b[2], clamp((x - a[0]) / (b[0] - a[0] || 1), 0, 1)); }
+  return r[r.length - 1]![2];
+}
+
+/** where the chest's back is at (x, y) */
+export function backAt(B: Body, x: number, y: number, g = 0): number {
+  const r = chestRing(B, y, g).filter((p) => p[2] > -0.001).sort((p, q) => p[0] - q[0]);
   for (let i = 1; i < r.length; i++) if (x <= r[i]![0]) { const a = r[i - 1]!, b = r[i]!; return lerp(a[2], b[2], clamp((x - a[0]) / (b[0] - a[0] || 1), 0, 1)); }
   return r[r.length - 1]![2];
 }
@@ -201,6 +212,10 @@ export function chestModel(L: Look, w: Weather): Float32Array {
     out.add(loft([r(0.43, 1.12, 0), r(0.43 + up * 0.47, 1, 0.35), r(0.43 + up * 0.86, 0.95, 0.77), r(B.headY + 0.045, 0.95, 1)], shade(skin, 0.97)).wash((p) => 1 - 0.13 * clamp((p[1] - 0.43) / up / 0.41 - 1.15, 0, 1)));
   }
   if (!w.oilskin) out.add(neckwear(L, B, W.neck, W.neckRgb, over ? 0.018 : W.top.kind === "peacoat" ? 0.02 : knit(W.top.kind) ? 0.02 : 0));
+  if (TOON && !over) { // the layers over it (gear.ts): none of the loose ones under armor, nor a fur round a scarf
+    const o = outfitOf(L), g = W.top.kind === "captain" ? 0.004 : knit(W.top.kind) || W.top.kind === "peacoat" ? 0.014 : 0;
+    chestGear({ B, front: (x, y) => frontAt(B, x, y, g), back: (x, y) => backAt(B, x, y, g), hair: L.hair, beard: L.beard }, w.armored ? { ...o, mantle: null, cloak: false, strap: false } : W.neck === "scarf" ? { ...o, mantle: null } : o, out);
+  }
   return out.mesh();
 }
 /** round the neck: a knotted neckerchief, a woolly scarf, a string of beads */
@@ -248,6 +263,7 @@ export function forearm(L: Look, w: Weather): Low {
     const k = w.oilskin ? OIL : w.jumper ? KNIT : S.k, c = w.oilskin ? OIL_D : w.jumper ? shade(KNIT, 0.76) : S.cuff, g = w.oilskin ? 0.012 : w.jumper ? 0.007 : S.fat ?? 0.003;
     out.add(limb([[0.05, 0.024 * a + g], [0.026, 0.047 * a + g], [0, 0.0555 * a + g], [-0.06, 0.057 * a + g], [-0.17, 0.047 * a + g], [-0.175, 0.052 * a + g], [-0.212, 0.049 * a + g], [-0.214, 0.04 * a]], (r) => (r >= 4 ? c : k)));
   }
+  if (TOON && !over && !w.armored && outfitOf(L).bracers) bracer(a, out);
   // the hand: a loose fist (it holds oars, rods and tools along its front to back), four finger ridges and a thumb
   if (TOON) { // a palm and four curled fingers, the little one smaller
     const row = (y: number, x: number, z: number, dz = 0): V3[] => ring(10, y, x * h, z * h, z * h, 2.6, 0, dz);
@@ -271,9 +287,9 @@ export function hipsModel(L: Look, w: Weather): Float32Array {
   const B = bodyOf(L), W = wearOf(L), k = W.legs.rgb, d = shade(k, 0.78), out = new Low(), hw = B.hipW, hd = B.hipD, sk = SKIRTS[W.legs.kind];
   /** the hips' width and depth at a height: drawn in towards the waist */
   const waist = (y: number) => clamp((y + 0.03) / 0.1, 0, 1), wide = (y: number) => hw * (1 - B.cinch * waist(y)), deep = (y: number) => hd * (1 - B.tuck * waist(y));
-  const R = (y: number, q: number, g = 0, z = q) => ring(SIDES, y, wide(y) * q + g, deep(y) * z + g, (deep(y) - 0.012) * z + g, 2.5);
+  const R = (y: number, q: number, g = 0, z = q) => ring(sides(), y, wide(y) * q + g, deep(y) * z + g, (deep(y) - 0.012) * z + g, 2.5);
   /** above the waistband: no deeper behind than the top that hangs over it (nor wider, or further out in front, for a drawn-in waist) */
-  const up = (y: number, q: number, g = 0) => { const c = B.cinch || B.tuck ? -0.004 : 1; return ring(SIDES, y, Math.min(wide(y) * q, along(B.w, y - 0.05) + c) + g, Math.min(deep(y) * q, -frontAt(B, 0, y - 0.05) + c) + g, Math.min((deep(y) - 0.012) * q, B.depth * 1.02 - 0.012) + g, 2.5); };
+  const up = (y: number, q: number, g = 0) => { const c = B.cinch || B.tuck ? -0.004 : 1; return ring(sides(), y, Math.min(wide(y) * q, along(B.w, y - 0.05) + c) + g, Math.min(deep(y) * q, -frontAt(B, 0, y - 0.05) + c) + g, Math.min((deep(y) - 0.012) * q, B.depth * 1.02 - 0.012) + g, 2.5); };
   const pelvis = (c: RGB | ((row: number) => RGB), g = 0) => loft([R(-0.15, 0.3, g, 0.2), R(-0.135, 0.62, g, 0.4), R(-0.105, 0.98, g, 0.64), R(-0.06, 1.1, g, 0.84), R(-0.01, 1.08, g, 0.97), up(0.055, 1.0, g), up(0.085, 0.95, g)], c);
   out.add(pelvis(k)); const seat = out.count * 3;
   let cloth: Cloth | null = null;
@@ -308,7 +324,15 @@ export function hipsModel(L: Look, w: Weather): Float32Array {
   } else if (w.jumper || knit(W.top.kind)) { /* the jumper's rib hangs over the waist */ }
   else if (W.top.kind === "dungarees" && !sk) for (const s of [-1, 1]) out.add(ball([s * wide(0.035) * 1.04, 0.035, 0], 0.006, 0.011, 0.011, BRASS, 6, 3));
   else if (sk) out.add(loft([R(0.026, 1.03, 0.004), R(0.028, 1.03, 0.012), R(0.07, 1.0, 0.011), R(0.072, 0.98, 0.004)], sk.sash ?? sk.apron ?? shade(k, 0.72)));
-  else belt(W.top.kind === "captain" ? hx("#2a2622") : W.top.kind === "tunic" ? GOLD : LEATHER, W.top.kind === "tunic" ? hx("#3f9aa0") : BRASS);
+  else if (!TOON) belt(W.top.kind === "captain" ? hx("#2a2622") : W.top.kind === "tunic" ? GOLD : LEATHER, W.top.kind === "tunic" ? hx("#3f9aa0") : BRASS);
+  if (TOON && !coat && !w.jumper && !knit(W.top.kind)) { // a wide belt, and under it for some a split tunic (gear.ts)
+    const o = outfitOf(L), H = { wide, deep, round: (y: number, q: number, g: number) => R(y, q, g) };
+    if (o.tabard && !sk && !w.armored) {
+      const from = out.mesh().length; tabardGear(H, o, shade(W.top.rgb, 0.88), out); const to = out.mesh().length;
+      cloth = { from, trim: to, to, len: 0.34, flare: 0.04, depth: hd * 1.15, lap: 0.115 * B.leg * B.thigh };
+    }
+    if (B.belly[0] <= 0.05 && !w.armored) beltGear(H, o, out);
+  }
   const m = out.mesh(); if (cloth) { CLOTH.set(m, cloth); return m; }
   // (the seat's lower half is lit as the two legs it runs into)
   const lx = B.legX, on = coat ? undefined : laidOf(m); // (its pockets too)
@@ -385,11 +409,12 @@ export function shinModel(L: Look): Float32Array {
       const top = shoes.kind === "welly" ? -0.16 : -0.27, r = Math.max(0.93, g);
       out.add(slab(0.005, sole, 0.022), foot([[0.058, 0.03, -0.425], [0.046, 0.045, -0.4], [0.0, 0.05, -0.385], [-0.045, 0.05, -0.405], [-0.09, 0.0505, -0.432], [-0.14, 0.05, -0.44], [-0.17, 0.037, -0.448], [-0.18, 0.018, -0.46]], s));
       out.add(limb([[-0.456, 0.044 * r, 0.004], [-0.41, 0.0515 * r, 0.004], [-0.36, 0.055 * r, 0.002], [top - 0.03, (long ? 0.0705 : 0.0665) * r, 0.004], [top - 0.028, (long ? 0.076 : 0.071) * r, 0.004], [top, (long ? 0.076 : 0.072) * r, 0.004], [top + 0.002, 0.056 * r, 0.004]], (q) => (q >= 3 ? shade(s, shoes.kind === "welly" ? 1.25 : 0.78) : s)));
-      if (shoes.kind === "boot") for (let i = 0; i < 3; i++) { const y = -0.4 + i * 0.03, z = -0.052 * r - 0.006 + i * 0.0002; out.add(tube([[-0.018, y, z + 0.002], [0.018, y + 0.004, z + 0.002]], [0.0035, 0.0035], hx("#d8c39a"), 5)); }
+      if (shoes.kind === "boot" && TOON) bootCuff(outfitOf(L), top, r, s, out);
+      else if (shoes.kind === "boot") for (let i = 0; i < 3; i++) { const y = -0.4 + i * 0.03, z = -0.052 * r - 0.006 + i * 0.0002; out.add(tube([[-0.018, y, z + 0.002], [0.018, y + 0.004, z + 0.002]], [0.0035, 0.0035], hx("#d8c39a"), 5)); }
       break;
     }
   }
   // chunky, friendly feet: wider and longer round the ankle, the soles where they were
-  out.move((p) => { const e = clamp((-0.36 - p[1]) / 0.06, 0, 1); return [p[0] * (1 + 0.13 * e), p[1], p[2] * (1 + 0.1 * e)]; });
+  const fx = TOON ? 0.24 : 0.13, fz = TOON ? 0.16 : 0.1; out.move((p) => { const e = clamp((-0.36 - p[1]) / 0.06, 0, 1); return [p[0] * (1 + fx * e), p[1], p[2] * (1 + fz * e)]; });
   return leg.add(out).mesh();
 }

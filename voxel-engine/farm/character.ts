@@ -30,9 +30,10 @@
  */
 import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
-import { chunky, COZY, NECK, SHOULDER } from "./style";
+import { chunky, COZY, NECK, SHOULDER, TOON } from "./style";
 import { seated } from "./clothes";
 import { armorParts, shieldMesh } from "./armory";
+import { weathered } from "./gear";
 import { softAlpha, softNormals, writeSoft } from "./soft";
 import { ANKLE, BALL, Feet, HEEL, type Foot } from "./feet";
 import { packDepth, packMesh } from "./backpack";
@@ -301,8 +302,8 @@ export class Character {
     const k = `${w?.oilskin ? "o" : w?.jumper ? "j" : ""}|${w?.helm ?? ""}|${w?.body ?? ""}|${w?.legs ?? ""}`;
     if (k !== this.wkey) {
       // (armor goes over the clothes themselves: an oilskin or a thick jumper would not fit under it)
-      this.models = buildParts(this.look, w?.body ? { helm: w.helm } : w ?? {}); this.wkey = k;
-      const a = armorParts(this.look, w?.body, w?.legs, w?.helm === "mail-coif"); this.plates = PARTS.map((p) => (a[p.n] ? chunky(a[p.n]!.slice(), 1, p.n === "chest" ? 1.02 : 1) : null));
+      this.models = buildParts(this.look, w?.body ? { helm: w.helm, armored: true } : w ?? {}); this.wkey = k;
+      const a = armorParts(this.look, w?.body, w?.legs, w?.helm === "mail-coif"); this.plates = PARTS.map((p) => (a[p.n] ? chunky(a[p.n]!.slice(), 1, p.n === "chest" ? 1.02 : 1) : null)); if (TOON) for (const m of this.plates) if (m) weathered(m, [-1, -1, -1]);
     }
     return this.models;
   }

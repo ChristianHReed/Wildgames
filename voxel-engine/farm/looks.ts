@@ -11,6 +11,7 @@
  */
 import { setting } from "../game/setting";
 import { chestModel, forearm, hipsModel, shinModel, thighModel, upperArmModel } from "./clothes";
+import { weathered } from "./gear";
 import { headModel } from "./head";
 import { hx, type RGB } from "./lowmesh";
 import { HEAD, NECK, TOON, chunky } from "./style";
@@ -51,7 +52,7 @@ export type Look = {
   topKind?: TopKind; top?: RGB; legKind?: LegKind; legs?: RGB; shoe?: ShoeKind; shoeRgb?: RGB; hatKind?: HatKind; hatRgb?: RGB; neck?: NeckKind; neckRgb?: RGB;
 };
 /** what the weather has them wearing over their clothes (game/weather.ts) */
-export type Weather = { jumper?: boolean; oilskin?: boolean;
+export type Weather = { jumper?: boolean; oilskin?: boolean; armored?: boolean;
   /** armor over it all (game/arms.ts, by id; armory.ts): on the head, the body and the legs, and a shield (on the arm when a hand weapon is held) */
   helm?: string; body?: string; legs?: string; shield?: string };
 
@@ -261,12 +262,11 @@ export function bodyOf(L: Look): Body {
   return { ...b, headY: NECK + headUpOf(L) / 100, headZ: -0.035 - headFwdOf(L) / 100, legX: Math.max(woman ? 0.103 : 0.1, 0.092 * b.leg * (1 + (b.thigh - 1) * 0.6)), cinch: woman ? Math.max(0, Math.min(0.22, 1 - (waist * 1.1) / b.hipW)) : 0, tuck: woman ? Math.max(0, Math.min(0.2, 1 - (b.depth + b.bulge + b.belly[0] + 0.012) / b.hipD)) : 0 };
 }
 type Plain = Omit<Body, "headY" | "headZ">;
-/** the painted-film figure: nearer life than the chunky one, a little slimmer in limb and waist (builds still differ) */
+/** The Realm's faceted figure (style.ts `TOON`): broad in his shoulders, neck and limbs, her waist drawn in */
 function toonBody(L: Look, b: Plain): Plain {
   if (!TOON) return b;
-  // (his shoulders a little broad, her waist and neck fine)
-  const woman = L.sex === "f", waist = (y: number) => (y < 0.2 ? (woman ? 0.88 : 0.92) : y < 0.28 ? (woman ? 0.94 : 0.98) : woman ? 0.99 : 1.045);
-  return { ...b, w: b.w.map(([y, x]) => [y, x * waist(y)]), depth: b.depth * 0.94, belly: [b.belly[0] * 0.85, b.belly[1], b.belly[2]], neck: b.neck * (woman ? 0.86 : 0.94), arm: b.arm * 0.9, leg: b.leg * 0.93, hipW: b.hipW * (woman ? 1 : 0.95), hipD: b.hipD * 0.95 };
+  const woman = L.sex === "f", waist = (y: number) => (y < 0.2 ? (woman ? 0.9 : 0.97) : y < 0.28 ? (woman ? 0.96 : 1.05) : woman ? 1.02 : 1.13);
+  return { ...b, w: b.w.map(([y, x]) => [y, x * waist(y)]), depth: b.depth * (woman ? 0.97 : 1.04), belly: [b.belly[0] * 0.85, b.belly[1], b.belly[2]], neck: b.neck * (woman ? 0.9 : 1.14), shoulder: b.shoulder * (woman ? 1.01 : 1.09), arm: b.arm * (woman ? 0.95 : 1.12), leg: b.leg * (woman ? 1.02 : 1.15), hipW: b.hipW, hipD: b.hipD };
 }
 function builtBody(L: Look): Plain { return toonBody(L, shapedBody(L)); }
 function shapedBody(L: Look): Plain {
@@ -294,19 +294,19 @@ function plainBody(L: Look): Plain {
 export type PartName = "hips" | "chest" | "head" | "armR" | "foreR" | "armL" | "foreL" | "thighR" | "shinR" | "thighL" | "shinL";
 const cache = new Map<string, Float32Array>();
 /** (the creator can go through hundreds of looks: the oldest parts are forgotten. Characters keep the ones they wear) */
-const cached = (key: string, make: () => Float32Array) => { let m = cache.get(key); if (!m) { m = make(); if (cache.size > 600) cache.delete(cache.keys().next().value!); cache.set(key, m); } return m; };
+const cached = (key: string, make: () => Float32Array, skin: RGB) => { let m = cache.get(key); if (!m) { m = make(); if (TOON) weathered(m, skin); if (cache.size > 600) cache.delete(cache.keys().next().value!); cache.set(key, m); } return m; };
 /** the 11 part meshes of a look (character.ts order), each in its own space, cozy proportions applied */
 export function buildParts(look: Look, w: Weather = {}): Float32Array[] {
-  const L = tidy(look), W = wearOf(L), wk = `${w.oilskin ? "o" : w.jumper ? "j" : ""}${w.helm ?? ""}`, who = `${L.sex}${L.age}${L.build}|${L.skin}|${wk}`;
-  const top = `${W.top.kind}${W.top.rgb}`, legs = `${W.legs.kind}${W.legs.rgb}`;
+  const L = tidy(look), W = wearOf(L), wk = `${w.oilskin ? "o" : w.jumper ? "j" : ""}${w.armored ? "a" : ""}${w.helm ?? ""}`, who = `${L.sex}${L.age}${L.build}|${L.skin}|${wk}`;
+  const sk = SKINS[L.skin]!.rgb, top = `${W.top.kind}${W.top.rgb}`, legs = `${W.legs.kind}${W.legs.rgb}`;
   const at = `${L.headUp}/${L.headFwd}`, headK = `${who}|${at}|${L.hair}|${L.hairColour}|${L.beard}|${L.beard ? beardDye(L) : ""}|${L.eyes}|${L.brows}|${L.nose}|${L.face}|${L.lips}|${L.blush}|${L.lashes ?? ""}|${L.glasses}|${L.earrings}|${W.hat}${W.hatRgb ?? ""}|${W.hat === "scarf" || W.hat === "sunhat" ? W.top.rgb : ""}|${W.top.kind === "peacoat" || W.top.kind === "jumper"}`;
-  const hips = cached(`hips|${who}|${legs}|${top}`, () => hipsModel(L, w));
-  const chest = cached(`chest|${who}|${at}|${top}|${W.top.kind === "dungarees" ? legs : ""}|${W.neck}${W.neckRgb}`, () => chunky(chestModel(L, w), 1, L.sex === "m" && L.age === "old" ? 1.06 : 1.02));
-  const head = cached(`head|${headK}`, () => chunky(headModel(L, w), HEAD));
-  const arm = cached(`arm|${who}|${top}`, () => upperArmModel(L, w));
-  const foreR = cached(`foreR|${who}|${top}`, () => forearm(L, w).mesh()), foreL = cached(`foreL|${who}|${top}`, () => forearm(L, w).mirrored().mesh());
-  const thigh = cached(`thigh|${who}|${legs}`, () => thighModel(L));
-  const shin = cached(`shin|${who}|${legs}|${W.shoes.kind}${W.shoes.rgb}`, () => shinModel(L));
+  const hips = cached(`hips|${who}|${legs}|${top}`, () => hipsModel(L, w), sk);
+  const chest = cached(`chest|${who}|${at}|${top}|${W.top.kind === "dungarees" ? legs : ""}|${W.neck}${W.neckRgb}|${TOON ? `${L.hair}/${L.beard}` : ""}`, () => chunky(chestModel(L, w), 1, L.sex === "m" && L.age === "old" ? 1.06 : 1.02), sk);
+  const head = cached(`head|${headK}`, () => chunky(headModel(L, w), HEAD), sk);
+  const arm = cached(`arm|${who}|${top}`, () => upperArmModel(L, w), sk);
+  const foreR = cached(`foreR|${who}|${top}`, () => forearm(L, w).mesh(), sk), foreL = cached(`foreL|${who}|${top}`, () => forearm(L, w).mirrored().mesh(), sk);
+  const thigh = cached(`thigh|${who}|${legs}`, () => thighModel(L), sk);
+  const shin = cached(`shin|${who}|${legs}|${W.shoes.kind}${W.shoes.rgb}`, () => shinModel(L), sk);
   return [hips, chest, head, arm, foreR, arm, foreL, thigh, shin, thigh, shin];
 }
 /** a short label for a look ("Young woman, Sundress") */

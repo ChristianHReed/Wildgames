@@ -9,7 +9,7 @@
  */
 import { ball, cross, hx, loft, Low, norm, shade, tube, type RGB, type V2, type V3 } from "../farm/lowmesh";
 import { softNormals, writeSoft } from "../farm/soft";
-import { blade } from "../farm/toon";
+import { chunk } from "../farm/toon";
 import type { Extra, ExtraCtx } from "../game/layout";
 import { sfx } from "../game/audio";
 
@@ -79,7 +79,7 @@ function body(): Low {
   m.add(head);
   m.add(tube([[0, 2.17, 0.158], [0, 2.148, 0.232], [0, 2.11, 0.298]], [0.034, 0.022, 0.004], BILL, 6, 0.62), ball([0, 2.188, 0.172], 0.012, 0.011, 0.018, BLACK, 6, 4));
   // a mane of sharp feathers swept back from the crown, and a lock by each cheek
-  const lock = (pts: V3[], w: number, k: RGB) => m.add(blade(pts, w, 0.02, k, HEAD).wash((p) => { const t = Math.max(0, Math.min(1, (Math.hypot(p[0], p[1] - 2.24, p[2] - 0.05) - 0.14) / 0.3)); return [1 - 0.27 * t, 1 - 0.13 * t, 1 + 0.02 * t]; }));
+  const lock = (pts: V3[], w: number, k: RGB) => m.add(chunk(pts, w, 0.02, k, pts.map((_, i) => (i === pts.length - 1 ? 0.05 : i ? 1 - (0.3 * i) / pts.length : 0.65)), HEAD).wash((p) => { const t = Math.max(0, Math.min(1, (Math.hypot(p[0], p[1] - 2.24, p[2] - 0.05) - 0.14) / 0.3)); return [1 - 0.27 * t, 1 - 0.13 * t, 1 + 0.02 * t]; }));
   for (const q of [-1, 1]) {
     lock([[q * 0.02, 2.29, 0.08], [q * 0.085, 2.3, -0.04], [q * 0.13, 2.2, -0.2], [q * 0.16, 2.02, -0.3], [q * 0.13, 1.82, -0.34]], 0.05, WHITE);
     lock([[q * 0.04, 2.27, 0.05], [q * 0.11, 2.2, -0.04], [q * 0.17, 2.04, -0.13], [q * 0.24, 1.88, -0.15]], 0.04, SHADE);

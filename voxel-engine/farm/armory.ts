@@ -7,7 +7,9 @@
  */
 import { looseWeapon } from "./tools";
 import { helmet } from "./head";
-import { torso, chestRing } from "./clothes";
+import { torso, chestRing, frontAt, backAt } from "./clothes";
+import { chestGear, outfitOf, pauldrons, roundShield, squarePlate } from "./gear";
+import { TOON } from "./style";
 import { ball, box, clamp, hx, lerp, limb, loft, Low, mix, oval, rad, ring, shade, sheet, sq, tube, type RGB, type V2, type V3 } from "./lowmesh";
 import { bodyOf, tidy, type Body, type Look, type PartName } from "./looks";
 import { DEFAULT_LOOK } from "./looks";
@@ -22,9 +24,10 @@ const kept = new Map<string, Bits>();
 
 /** the skirt of a coat over the hips, down to `to` */
 function skirt(B: Body, g: number, to: number, k: (row: number, side: number) => RGB): Low {
-  const R = (y: number, q: number, e = g) => ring(18, y, B.hipW * q + e, B.hipD * q * 1.04 + e, (B.hipD - 0.01) * q * 1.04 + e, 2.4), n = 4;
+  const R = (y: number, q: number, e = g) => ring(TOON ? 10 : 18, y, B.hipW * q + e, B.hipD * q * 1.04 + e, (B.hipD - 0.01) * q * 1.04 + e, 2.4), n = 4;
   const rows = Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return R(lerp(to, 0.03, t), lerp(1.24, 1.06, Math.pow(t, 0.8))); });
-  return loft([R(to + 0.05, 1.05, 0), R(to, 1.22, g - 0.006), ...rows, R(0.09, 0.99)], k);
+  const hem = TOON ? (f: V3[], d: number) => f.map((p, i): V3 => [p[0], p[1] - (i & 1 ? d : 0), p[2]]) : (f: V3[]) => f; // (a pointed hem)
+  return loft([R(to + 0.05, 1.05, 0), hem(R(to, 1.22, g - 0.006), 0.045), hem(rows[0]!, 0.045), ...rows.slice(1), R(0.09, 0.99)], k);
 }
 function bodyArmor(id: string, B: Body): Partial<Record<"chest" | "hips" | "arm" | "fore", Low>> {
   const a = B.arm, at = [-0.045, 0.0, 0.045, 0.09, 0.135, 0.18, 0.225, 0.27, 0.315, 0.36, 0.4, 0.424];
@@ -54,7 +57,7 @@ function bodyArmor(id: string, B: Body): Partial<Record<"chest" | "hips" | "arm"
 }
 /** what covers the shins, and the knees */
 function greaves(id: string, B: Body): Low {
-  const g = B.leg, steel = id === "steel-greaves", k = steel ? STEEL : HIDE, d = steel ? DARK : shade(HIDE, 0.7), w = Math.max(0.081, 0.081 * g);
+  const g = B.leg, steel = id === "steel-greaves", k = steel ? STEEL : HIDE, d = steel ? DARK : shade(HIDE, 0.7), w = Math.max(0.081, 0.081 * g) * (TOON ? 1.07 : 1);
   const m = limb([[-0.03, w - 0.014], [-0.032, w - 0.002, -0.002], [-0.05, w, -0.003], [-0.12, w + 0.001, 0.002], [-0.2, w - 0.001, 0.004], [-0.3, w - 0.012, 0.002], [-0.345, w - 0.014, 0], [-0.347, w - 0.024, 0]], (r) => (r <= 1 || r >= 5 ? d : k), 12);
   if (steel) { m.line([[0, -0.05], [0, -0.33]], 0.009, shade(STEEL, 1.22)); m.add(ball([0, 0.012, -0.036], 0.062 * g, 0.056, 0.052, STEEL, 9, 6), ball([0, 0.012, -0.08], 0.02, 0.02, 0.012, DARK, 7, 4)); }
   else for (const y of [-0.1, -0.18, -0.26]) m.add(tube([[-0.028, y, -w - 0.002], [0.028, y + 0.012, -w - 0.002]], [0.004, 0.004], hx("#d8c39a"), 5), tube([[0.028, y, -w - 0.002], [-0.028, y + 0.012, -w - 0.002]], [0.004, 0.004], hx("#d8c39a"), 5));
@@ -63,12 +66,18 @@ function greaves(id: string, B: Body): Low {
 /** the armor over each part of someone's body (nothing for what is bare) */
 export function armorParts(look: Look, body: string | undefined, legs: string | undefined, coif = false): Bits {
   if (!body && !legs && !coif) return {};
-  const L = tidy(look), key = `${body}|${legs}|${coif}|${L.sex}${L.age}${L.build}|${L.headFwd}|${L.headUp}`, had = kept.get(key); if (had) return had;
+  const L = tidy(look), key = `${body}|${legs}|${coif}|${L.sex}${L.age}${L.build}|${L.headFwd}|${L.headUp}|${TOON ? `${outfitOf(L).fur}/${L.hair}/${L.beard}` : ""}`, had = kept.get(key); if (had) return had;
   const B = bodyOf(L), out: Bits = {}, b = body ? bodyArmor(body, B) : {};
   if (coif) { // the mail over neck and shoulders
     const n = B.neck, g = body ? 0.034 : 0.022, up = B.headY - 0.43, z = B.headZ * 0.6;
     const m = loft([ring(16, 0.386, B.w[3]![1] * 0.99 + g * 0.4, B.depth + 0.04 + g, chestBackAt(B) + g, 2.4), ring(16, 0.388, B.w[3]![1] * 1.02 + g * 0.4, B.depth + 0.048 + g, chestBackAt(B) + 0.008 + g, 2.4), ring(16, 0.44, (B.w[3]![1] + n) * 0.56 + g, B.depth * 0.86 + g + 0.01, B.depth * 0.98 + g + 0.01, 2.2), ring(16, 0.474, n + 0.034 + g * 0.5, n + 0.045, n + 0.045), ring(16, 0.44 + up * 0.6, n + 0.024, n + 0.034, n + 0.034, 2, 0, z), ring(16, 0.43 + up + 0.05, n + 0.018, n + 0.02, n + 0.024, 2, 0, z)], mail);
     b.chest = b.chest ? b.chest.add(m) : m;
+  }
+  if (TOON && body) { // The Realm's: a fur over the shoulders, and plates lapped on them
+    const g = body === "coat-of-plates" ? 0.03 : 0.024, o = outfitOf(L);
+    if (b.chest && !coif && body !== "gambeson") chestGear({ B, front: (x, y) => frontAt(B, x, y, g), back: (x, y) => backAt(B, x, y, g), hair: L.hair, beard: L.beard }, { ...o, mantle: "fur", cloak: false, strap: false }, b.chest);
+    if (b.hips) squarePlate(b.hips, 0, 0.035, -B.hipD * 1.12 - g, 0.042, GOLD);
+    if (b.arm) pauldrons(B.arm, body === "coat-of-plates" ? 3 : 2, body === "coat-of-plates" ? PLATE : HIDE, body === "coat-of-plates" ? GOLD : shade(HIDE, 1.35), b.arm);
   }
   if (b.chest) out.chest = b.chest.mesh(); if (b.hips) out.hips = b.hips.mesh();
   if (b.arm) out.armR = out.armL = b.arm.mesh();
@@ -85,6 +94,7 @@ export function shieldMesh(id: string): Float32Array {
   const had = SHIELDS.get(id); if (had) return had;
   const m = new Low();
   const painted = id === "heater-shield", n = painted ? 24 : 20, k = painted ? 1.1 : 1; // (the painted shield is the broader of the two)
+  if (TOON) { roundShield(0.3 * k, painted ? [hx("#8e3a2d"), hx("#d9c9a0")] : null, m); const out = m.mesh(); SHIELDS.set(id, out); return out; }
   const r = (R: number, z: number): V3[] => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return [R * k * Math.sin(a), R * k * Math.cos(a), z]; });
   // the face: a plain one quartered blue and white, the painted one a whorl of red and gold
   const face = painted ? [r(0.24, -0.025), r(0.19, -0.031), r(0.14, -0.034), r(0.085, -0.036)] : [r(0.2, -0.03), r(0.085, -0.036)];
