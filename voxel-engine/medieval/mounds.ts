@@ -56,7 +56,7 @@ function cover(t: Tris, r: () => number, o: Mound) {
   /** a point on the turf: `a` round from the way out */
   const on = (q: number, a: number): V3 => [Math.sin(a) * q, turfAt(o, Math.min(q, o.R - 0.001)), Math.cos(a) * q];
   for (let k = 0; k + 1 < rings.length; k++) {
-    const q0 = rings[k]!, q1 = rings[k + 1]!, open = q1 >= o.mouth - 0.01, a0 = open ? g : 0, a1 = Math.PI * 2 - a0, n = q1 === 0 ? 7 : Math.max(9, Math.round(((a1 - a0) * (q0 + q1)) / 2 / 2.3)), turn = open ? 0 : r();
+    const q0 = rings[k]!, q1 = rings[k + 1]!, open = q1 >= o.mouth - 0.01, a0 = open ? g + 0.025 : 0, a1 = Math.PI * 2 - a0, n = q1 === 0 ? 7 : Math.max(9, Math.round(((a1 - a0) * (q0 + q1)) / 2 / 2.3)), turn = open ? 0 : r();
     for (let i = 0; i < n; i++) {
       const u = a0 + ((i + turn) / n) * (a1 - a0), v = a0 + ((i + 1 + turn) / n) * (a1 - a0), c = pick(r, SWARD);
       const p: [V3, V3, V3, V3] = [on(q0, u), on(q0, v), on(q1, v), on(q1, u)];
@@ -71,8 +71,8 @@ function cover(t: Tris, r: () => number, o: Mound) {
   }
   // the cutting: its two sides walled with stones on end, higher toward the mouth
   for (const e of [-1, 1]) for (let q = o.mouth + 0.45; q < o.R; q += 0.86) {
-    const h = turfAt(o, q - 0.4) + 0.22, x = Math.sin(e * g) * q + e * 0.06, z = Math.cos(g) * q;
-    stone(t, [x, h / 2 - 0.2, z], e * g + Math.PI / 2, 0.45, h / 2 + 0.2, 0.2, r);
+    const h = turfAt(o, q - 0.4) + 0.22, x = Math.sin(e * g) * q - e * 0.05, z = Math.cos(g) * q;
+    stone(t, [x, h / 2 - 0.2, z], e * g + Math.PI / 2, 0.45, h / 2 + 0.2, 0.32, r);
   }
 }
 /** a stone set by hand, its face turned to `yaw` */
@@ -206,7 +206,7 @@ export function kingsMound(): Part[] {
   for (const e of [-1, 1]) { t.box(s.x + e * 0.68 - 0.13, 0.72, s.z - 0.6, s.x + e * 0.68 + 0.13, 1.1, s.z + 0.25, M.stoneC); t.box(s.x + e * 1.08 - 0.13, 0.22, s.z - 0.72, s.x + e * 1.08 + 0.13, 2.45, s.z - 0.46, M.oakB); carving(t, [s.x + e * 1.08, 0.4, s.z - 0.45], [s.x + e * 1.08, 2.2, s.z - 0.45], 0.2, [0, 0, 1]); beastHead(t, [s.x + e * 1.08, 2.4, s.z - 0.6], e * 0.4, 1, 0.42, M.oakC); }
   for (const b of KINGS.biers) bier(t, r, b.x, b.z); for (const l of KINGS.lamps) lamp(t, r, l.x, l.z);
   t.box(KINGS.hoard.x - 0.5, 0, KINGS.hoard.z - 0.35, KINGS.hoard.x + 0.5, 0.44, KINGS.hoard.z + 0.35, M.stoneB); t.box(KINGS.iron.x - 0.45, 0, KINGS.iron.z - 0.35, KINGS.iron.x + 0.45, 0.4, KINGS.iron.z + 0.35, M.stoneB);
-  return built(t, { lights: [{ p: [0, 1.7, -3.2], box: [-o.hx - 0.4, -0.5, o.cz - o.hz - 0.4, o.hx + 0.4, 5.2, sill(o) + 0.6], k: 1.9, rgb: [0.5, 1, 0.8]}, { p: [0, 1.6, o.mouth - 3], box: [-1.4, -0.5, sill(o), 1.4, 3.6, o.mouth + 0.3], k: 0.9, rgb: [0.5, 1, 0.8]}] });
+  return built(t, { lights: [{ p: [0, 1.7, -3.2], box: [-o.hx - 0.4, -0.5, o.cz - o.hz - 0.4, o.hx + 0.4, 5.2, sill(o) + 0.6], k: 1.9, rgb: [0.5, 1, 0.8], fixed: true }, { p: [0, 1.6, o.mouth - 3], box: [-1.4, -0.5, sill(o), 1.4, 3.6, o.mouth + 0.3], k: 0.9, rgb: [0.5, 1, 0.8], fixed: true }] });
 }
 export function shipMound(): Part[] {
   const o = SHIP, r = rng(o.seed), t = new Tris(2, true); flags(t, r, o); passage(t, r, o); const top = hull(t, r, o); fill(t, r, o, top); cover(t, r, o);
@@ -216,7 +216,7 @@ export function shipMound(): Part[] {
   for (const c of SHIPS.casks) { t.cylinder("y", c.x, 0.42, c.z, 0.3, 0.8, 10, M.oakC, M.plank); for (const y of [0.16, 0.66]) t.cylinder("y", c.x, y, c.z, 0.32, 0.06, 10, M.iron); }
   { const { x, z } = SHIPS.chest, y = SHIPS.chestTop; t.box(x - 0.42, 0, z - 0.25, x + 0.42, y - 0.05, z + 0.25, M.oakC); t.box(x - 0.45, y - 0.05, z - 0.28, x + 0.45, y, z + 0.28, M.oakB); for (const e of [-0.28, 0.28]) t.box(x + e - 0.03, 0.02, z + 0.25, x + e + 0.03, y - 0.05, z + 0.27, M.iron); } // his sea chest
   t.box(SHIPS.iron.x - 0.35, 0, SHIPS.iron.z - 0.4, SHIPS.iron.x + 0.35, 0.36, SHIPS.iron.z + 0.4, M.stoneB);
-  return built(t, { lights: [{ p: [0.4, 1.5, -3.6], box: [-o.hx - 0.3, -0.5, o.cz - o.hz - 0.4, o.hx + 0.3, 4.2, sill(o) + 0.5], k: 2, rgb: [0.62, 1, 0.78]}, { p: [0, 1.5, o.mouth - 2.6], box: [-1.3, -0.5, sill(o), 1.3, 2.7, o.mouth + 0.3], k: 0.8, rgb: [0.5, 1, 0.8]}] });
+  return built(t, { lights: [{ p: [0.4, 1.5, -3.6], box: [-o.hx - 0.3, -0.5, o.cz - o.hz - 0.4, o.hx + 0.3, 4.2, sill(o) + 0.5], k: 2, rgb: [0.62, 1, 0.78], fixed: true }, { p: [0, 1.5, o.mouth - 2.6], box: [-1.3, -0.5, sill(o), 1.3, 2.7, o.mouth + 0.3], k: 0.8, rgb: [0.5, 1, 0.8], fixed: true }] });
 }
 export function weaversMound(): Part[] {
   const o = WEAVER, r = rng(o.seed), t = new Tris(2, true); flags(t, r, o); walls(t, r, o); passage(t, r, o); const top = corbels(t, r, o); fill(t, r, o, top); cover(t, r, o);
@@ -229,7 +229,7 @@ export function weaversMound(): Part[] {
   for (let k = 0; k < 6; k++) t.box(x - 0.58, 1.68 - (k + 1) * 0.1, z - 0.2, x + 0.58, 1.68 - k * 0.1, z - 0.17, dye[k % 4]!);
   for (let k = 0; k < 15; k++) { const q = x - 0.56 + k * 0.08; t.box(q - 0.006, 0.34, z - 0.19, q + 0.006, 1.1, z - 0.178, M.cloth); if (k % 2 === 0) t.cylinder("z", q, 0.28, z - 0.18, 0.055, 0.05, 7, M.stoneD); }
   t.cylinder("y", WEAVERS.basket.x, 0.17, WEAVERS.basket.z, 0.26, 0.34, 9, M.rope, M.dark);
-  return built(t, { lights: [{ p: [0.8, 1.6, -2.7], box: [-o.hx - 0.4, -0.5, o.cz - o.hz - 0.4, o.hx + 0.4, 4.2, sill(o) + 0.6], k: 2.1, rgb: [0.66, 1, 0.78]}, { p: [0, 1.5, o.mouth - 2.6], box: [-1.3, -0.5, sill(o), 1.3, 2.7, o.mouth + 0.3], k: 0.8, rgb: [0.5, 1, 0.8]}] });
+  return built(t, { lights: [{ p: [0.8, 1.6, -2.7], box: [-o.hx - 0.4, -0.5, o.cz - o.hz - 0.4, o.hx + 0.4, 4.2, sill(o) + 0.6], k: 2.1, rgb: [0.66, 1, 0.78], fixed: true }, { p: [0, 1.5, o.mouth - 2.6], box: [-1.3, -0.5, sill(o), 1.3, 2.7, o.mouth + 0.3], k: 0.8, rgb: [0.5, 1, 0.8], fixed: true }] });
 }
 
 /** a standing stone of the stone ship, `high` over the ground, its broad side to +z */

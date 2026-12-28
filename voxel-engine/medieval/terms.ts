@@ -178,7 +178,7 @@ make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make
 PRICES.Cloth = 28; ICONS.Cloth = "🧵"; PRICES.Planks = 2; ICONS.Planks = "🪚"; HOLDS.crate.takes.push("Cloth", "Planks");
 tellUse("Cloth", "Woven on the weaver's loom from 3 wool: sell it, best by the crate"); tellUse("Planks", "Planed at the carpenter's bench from wood: for chests, shields and bows");
 // what the barrows give up (barrow-life.ts): silver the dead barter with, their old iron, a king's ring, and what is left of one that was burnt
-for (const [k, icon, price] of [["Hacksilver", "🥈", 16], ["Barrow iron", "⛓️", 14], ["Gold arm ring", "💍", 70], ["Bone ash", "💀", 3]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
+for (const [k, icon, price] of [["Hacksilver", "🥈", 16], ["Barrow iron", "🔩", 14], ["Gold arm ring", "💍", 70], ["Bone ash", "💀", 3]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
 RECIPES.push({ out: "Compost", n: 4, at: "compost", needs: { "Bone ash": 1 }, secs: 20 });
 tellUse("Hacksilver", "Cut silver from the barrows. Ketil and Asa, who are dead, barter for it, and any market buys it"); tellUse("Barrow iron", "Old iron from the grave mounds: 4 of it, leather and bone ash make a barrow blade at the smith's anvil"); tellUse("Gold arm ring", "It was a king's. The steward at Aldermere Castle pays best for it");
 tellUse("Bone ash", "What is left of the barrow-dead: 1 makes 4 compost on the heap, and a barrow blade needs one");

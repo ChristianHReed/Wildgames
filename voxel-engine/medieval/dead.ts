@@ -219,7 +219,8 @@ export class Dead implements Extra, TalkInteraction {
   }
   private strike(a: One, c: ExtraCtx) { if (!this.you.safe) { sfx("cast", { rate: 0.7 }); c.hurt?.(`the ${DEAD[a.kind].name}`, a.x, a.z, { harm: DEAD[a.kind].harm, heavy: a.kind === "king", blow: "blow", tip: "Run for a fire: the dead won't come near one. By day, creep past them" }); } }
   private floor(a: One) { return a.in ? LEVEL + 0.04 : topAt(a.x, a.z, this.heightAt(a.x, a.z)); }
-  private comes(a: One) { sfx("growl", { rate: 0.6 }); buzz(30); this.ctx?.say(a.kind === "king" ? "👑 The king under the hill has seen you. Run for a fire, or for the daylight" : this.night ? "💀 One of the barrow-dead has seen you. It won't come near a fire" : "💀 The dead are awake! They won't follow you out into the daylight", 3.4); }
+  private toldAt = -99;
+  private comes(a: One) { sfx("growl", { rate: 0.6 }); buzz(30); if (a.kind !== "king" && this.t - this.toldAt < 25) return; this.toldAt = this.t; this.ctx?.say(a.kind === "king" ? "👑 The king under the hill has seen you. Run for a fire, or for the daylight" : this.night ? "💀 One of the barrow-dead has seen you. It won't come near a fire" : "💀 The dead are awake! They won't follow you out into the daylight", 3.4); }
 
   // ── falling, burning ──
   private wound(a: One, much: number, blow: { stun: number; lays?: boolean; back?: [number, number] }, me: boolean): boolean {

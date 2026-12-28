@@ -119,12 +119,12 @@ export function barrows(heightAt: (x: number, z: number) => number, campfires: (
   const shown: Shown[] = [
     take("hoard", "🥈", "the silver", king, put(king, KINGS.hoard.x, 0.44, KINGS.hoard.z), hoard(), SILVER, 3, 4, "🥈 +3 hacksilver. Something shifts its feet"),
     take("ring", "💍", "the arm ring", king, put(king, KINGS.ring.x, KINGS.ringTop, KINGS.ring.z), ring(), RING, 1, KING_BACK, "💍 A gold arm ring! The castle's steward would give a good price", { r: 0.2 }),
-    take("king-iron", "⛓️", "the iron", king, put(king, KINGS.iron.x, 0.4, KINGS.iron.z, 0.2), bars(3), IRON, 2, 4, "⛓️ +2 barrow iron. Four make a blade the dead don't get up from"),
+    take("king-iron", "🔩", "the iron", king, put(king, KINGS.iron.x, 0.4, KINGS.iron.z, 0.2), bars(3), IRON, 2, 4, "🔩 +2 barrow iron. Four make a blade the dead don't get up from"),
     use("seat", "👑", put(king, KINGS.seat.x, 0.75, KINGS.seat.z), 0.5, "Sit in the high seat", (c, m) => {
       if (dead.about("king")) { dead.stir("king", false); c.say("👑 That seat is taken", 2); return; }
       const o = onceADay(c, m, "sat"); if (o.ready) { o.done(); c.rest(6); } c.say("👑 Cold as a well. All the same, you feel nobody will trouble you today", 2.8);
     }),
-    take("ship-iron", "⛓️", "the iron", ship, put(ship, SHIPS.iron.x, 0.36, SHIPS.iron.z, 1.4), bars(2), IRON, 1, 3, "⛓️ +1 barrow iron. “Take it,” says Ketil. “It only holds the ship together”"),
+    take("ship-iron", "🔩", "the iron", ship, put(ship, SHIPS.iron.x, 0.36, SHIPS.iron.z, 1.4), bars(2), IRON, 1, 3, "🔩 +1 barrow iron. “Take it,” says Ketil. “It only holds the ship together”"),
     take("rope", "🪢", "the rope", ship, put(ship, SHIPS.chest.x, SHIPS.chestTop, SHIPS.chest.z), coil(), "Rope", 1, 3, "🪢 +1 rope. Dry as the day it was twisted", { r: 0.25 }),
     ...SHIPS.casks.map((k, i) => use(`cask${i}`, "🍺", put(ship, k.x, 0.8, k.z), 0.45, "Draw a horn of old mead", (c, m) => { const o = onceADay(c, m, "drunk"); if (!o.ready) { c.say("🍺 Only the lees now. Try tomorrow", 1.8); return; } o.done(); c.sound("pour"); c.feed(6); c.drink?.(35); c.say("🍺 A hundred years old. It has opinions", 2.2); })),
     take("wool", "🧶", "the wool", weaver, put(weaver, WEAVERS.basket.x, 0.3, WEAVERS.basket.z), fleece(), "Wool", 2, 2, "🧶 +2 wool. “There's always more,” says Asa. “I don't ask from where”", { r: 0.28 }),

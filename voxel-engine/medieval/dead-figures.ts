@@ -277,8 +277,8 @@ export function drawDead(out: Float32Array | number[], n: number, kind: DeadKind
     if (kind === "steersman") { fwd = -0.25 * up; bend = -(q > 0 ? 1.25 : 0.55) * up; if (q > 0) fwd -= 0.35 * up; }
     if (kind === "weaver") { fwd = -0.45 * up; bend = -(q > 0 ? 1.35 : 1.0) * up; out = q * 0.05; }
     // laid out: the hands folded on the breast; fallen: flung wide
-    fwd += R * -0.25 + F * (right ? -0.5 : 0.2); bend += R * -1.9 + F * -0.5; out = out * (1 - flat) + R * q * 0.28 + F * q * (right ? 1.0 : 0.7);
-    const u = child(chest, q * sh, 0.48, -0.02, mm(rz(out), rx(fwd))), inward = R * -q * 0.95 + (kind === "steersman" && q > 0 ? -0.75 * up : 0);
+    fwd += R * -0.25 + F * (right ? 0.05 : 0.2); bend += R * -1.9 + F * (right ? -0.08 : -0.5); out = out * (1 - flat) + R * q * 0.28 + F * q * (right ? 1.0 : 0.7);
+    const u = child(chest, q * sh, 0.48, -0.02, mm(rz(out), rx(fwd))), inward = R * -q * 0.95 + (kind === "steersman" && q > 0 ? -0.75 * up : 0) + (right ? F * -1.45 : 0); // (what it held lies flat by its hand)
     return [u, child(u, 0, -0.33 * (kind === "king" ? 1.06 : 1), 0, mm(ry(inward), rx(bend)))];
   };
   const legOf = (q: 1 | -1): [Frame, Frame] => {

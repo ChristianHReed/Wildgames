@@ -47,7 +47,9 @@ export type LightSpec = { p: V3; box: number[]; k: number;
   /** lit only at night (a street lamp: off by day); its colour (linear, the lamps' honey if not given) */
   night?: boolean; rgb?: readonly number[];
   /** half the width of its glass (m), if not a lantern's 10 cm: what covers it when it is put out (game/lamps.ts) */
-  glass?: number };
+  glass?: number;
+  /** no lamp of anybody's: it can't be put out (the light in a barrow) */
+  fixed?: boolean };
 /**
  * Somewhere to sit in its part's space: the middle of the seat's top `p`, its half size along x and z (level, square to
  * the part), how high the top is above the floor in front of it, and `face` when it is sat on one way only (the
