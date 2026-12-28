@@ -244,14 +244,14 @@ Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the m
 
 - The differences in time are within what one run varies by. The undergrowth is at most one plant in a 2.3 m square, and from some 27 m on each stalk is one triangle (`Part.coarse`). If the woods are slow on a phone, lower the bracken's share in `plantAt` first.
 
-**With the new shores, cliffs, bogs and rocks**, against main just before them: the same kind of simulated phone (844x390, processor slowed 4x, draw calls skipped, Low), both versions side by side, walking at 8 to 10 m/s, two runs each. Not measured: the graphics chip's own work (the water shader does more near a shore), or a real phone.
+**With the new shores, cliffs, bogs and rocks**, against main just before them: the same kind of simulated phone (844x390, processor slowed 4x, draw calls skipped, Low), both versions side by side, moving at 6 to 9 m/s, two runs before and three after. Not measured: the graphics chip's own work (the water shader does more near a shore), or a real phone.
 
 | | Median, before | after | Slowest 5%, before | after |
 | --- | --- | --- | --- | --- |
-| Under the southern cliffs | 36 to 37 ms | 35 ms | 50 to 55 ms | 78 to 84 ms |
-| Along a beach | 24 ms | 25 to 28 ms | 34 to 36 ms | 48 to 58 ms |
-| Through the woods | 29 to 30 ms | 31 to 33 ms | 42 to 44 ms | 47 to 57 ms |
+| Under the southern cliffs | 36 to 37 ms | 35 ms | 50 to 55 ms | 78 to 85 ms |
+| Along a beach | 24 ms | 25 to 30 ms | 34 to 36 ms | 48 to 66 ms |
+| Through the woods | 29 to 30 ms | 31 to 34 ms | 42 to 44 ms | 47 to 57 ms |
 | On the heights | 25 to 27 ms | 32 ms | 40 to 46 ms | 60 to 66 ms |
-| Page ready | 10.1 to 10.6 s | 11.1 to 11.7 s | | |
+| Page ready | 10.1 to 10.6 s | 11.1 to 12.5 s | | |
 
-- The longer frames are those in which new ground comes in: rock faces have more sides to build. The shaped land is worked out once a metre and kept (`perMetre` in `medieval/realm.ts`), and the far hills use a cheaper height (`Scene.stream.farHeight`); without these two, the slow frames took twice as long again.
+- The longer frames are those in which new ground comes in: rock faces have more sides to build. The shaped land is worked out once a metre and kept (`perMetre` in `medieval/realm.ts`), and the far hills use a cheaper height (`Scene.stream.farHeight`); without these two, the slow frames took about half as long again.
