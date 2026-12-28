@@ -1,12 +1,12 @@
 /**
- * What the castle and the church are built of: curtain walls with a walk along the top, round towers, a gatehouse with a
- * room for the winch, a stone keep, and a long stone hall that is a great hall or a church by what stands in it. Same
- * look as the rest of the realm (kit.ts): rough grey stone, oak, slate and shingle.
+ * What is built of stone and timber besides houses: the steps up the castle's wall and its portcullis, the church (a long
+ * stone hall) and its bell tower, braziers, the stable's lean-to and the market cross. Same look as the rest of the realm
+ * (kit.ts): rough grey stone, oak, slate and shingle. (The castle's wall and gate are giant.ts, its hall jarlhall.ts.)
  *
  * Every thing is centred on its origin, stands on y = 0 and faces +z (a wall's outside, a building's front door).
  */
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
-import { Mason, PI, medHouse, opening, type Hole, type Side } from "../island/med-kit";
+import { Mason, PI, opening, type Hole, type Side } from "../island/med-kit";
 import { LAMP, glow, type SeatSpec } from "../farm/fittings";
 import { M, built, pick, rubble, shingle, slate, type RGB } from "./kit";
 
@@ -14,36 +14,11 @@ type V3 = readonly [number, number, number];
 const STONES = [M.stoneA, M.stoneB, M.stoneC, M.stoneD], SIDES = ["+z", "-z", "+x", "-x"] as const;
 const FIRE = glow(hex("#ff9a3c")), FIREB = glow(hex("#ffcf6a"));
 
-/** the curtain wall: how high its walk is, half as thick as this, and a length of it */
-export const WALL = { walk: 6, half: 0.9, run: 8 };
-/** a round tower: how wide (to its outer face), how high its top floor is */
-export const DRUM = { r: 3.6, top: 10.4 };
-/** the gatehouse: half its width and its depth, half the way through, how high that is, its room's floor and its roof */
-export const GATE = { hx: 7.4, hz: 3.4, way: 2.3, arch: 4.4, room: 6, roof: 9.6 };
+/** how high the walk on the castle's wall is (the wall itself is giant.ts) */
+export const WALL = { walk: 6 };
+/** the way through the castle's gate: half its width, and how high it is */
+export const GATE = { way: 2.3, arch: 4.4 };
 
-/** merlons along x at the outer edge `z` (they stand z0..z1), from a0 to a1, on a parapet from `y` */
-function battlement(t: Tris, a0: number, a1: number, z0: number, z1: number, y: number, r: () => number) {
-  t.box(a0, y, z0, a1, y + 0.95, z1, M.stone);
-  const n = Math.max(1, Math.round((a1 - a0) / 1.6)), w = (a1 - a0) / n;
-  for (let k = 0; k < n; k++) { const x = a0 + (k + 0.22) * w; t.box(x, y + 0.95, z0, x + w * 0.56, y + 1.65, z1, pick(r, [M.stone, M.stoneA])); t.box(x - 0.04, y + 1.65, z0 - 0.04, x + w * 0.56 + 0.04, y + 1.74, z1 + 0.04, M.stoneC); }
-}
-/** stones standing out of a face across z (`out`: which way it looks), x a0..a1, y y0..y1 */
-function stones(t: Tris, a0: number, a1: number, y0: number, y1: number, z: number, out: number, r: () => number, dense = 0.42) {
-  for (let y = y0, k = 0; y < y1 - 0.25; y += 0.42, k++) for (let a = a0 + (k % 2) * 0.35; a < a1 - 0.35; a += 0.75) if (r() < dense) {
-    const w = 0.4 + r() * 0.3, d = 0.02 + r() * 0.02; t.box(a, y, Math.min(z, z + out * d), Math.min(a1, a + w), y + 0.3 + r() * 0.08, Math.max(z, z + out * d), pick(r, STONES));
-  }
-}
-
-/** a length of curtain wall along x, its outside to +z */
-export function curtain(seed: number): Part[] {
-  const r = rng(seed), t = new Tris(2, true), L = WALL.run / 2, h = WALL.half, W = WALL.walk;
-  t.box(-L, -1.6, -h, L, W - 0.12, h, M.stone); t.box(-L, -1.6, h, L, 0.7, h + 0.22, M.stoneB); // the wall, and its battered foot
-  for (let x = -L, k = 0; x < L - 0.01; x += 0.8, k++) t.box(x, W - 0.12, -h - 0.08, x + 0.8, W, h, k % 2 ? M.stoneA : M.stoneB);
-  stones(t, -L + 0.05, L - 0.05, 0.8, W - 0.5, h, 1, r); stones(t, -L + 0.05, L - 0.05, 0.2, W - 0.4, -h, -1, r, 0.3);
-  for (let a = -L + 0.2; a < L - 0.2; a += 0.8) t.box(a, W - 0.5, h, a + 0.3, W - 0.12, h + 0.24, M.stoneB); // corbels
-  battlement(t, -L, L, h - 0.18, h + 0.24, W, r);
-  return built(t);
-}
 /** steps up the inside of a wall to its walk: they climb toward +x, against the wall's inner face at z = 0, standing out to -z */
 export const STEPS = { n: 32, run: 0.3, wide: 1.3 };
 export function wallSteps(): Part[] {
@@ -52,74 +27,6 @@ export function wallSteps(): Part[] {
   return built(t);
 }
 
-/** a round tower on a corner: walls meet it from +x and +z at the height of their walk, and its foot has a door between them */
-export function drumTower(): Part[] {
-  const r = rng(631), t = new Tris(2, true), n = 16, R = DRUM.r, T = 0.7, top = DRUM.top, mid = R - T / 2, half = (R * Math.tan(Math.PI / n)) + 0.02, W = WALL.walk;
-  /** (`side`: moved along the ring) */
-  const seg = (k: number, y0: number, y1: number, r0: number, r1: number, c: RGB, w = half, side = 0) => {
-    if (y1 - y0 < 0.01) return; const a = (k / n) * Math.PI * 2, C = Math.cos(a), S = Math.sin(a), m = (r0 + r1) / 2;
-    t.obox([C * m - S * side, (y0 + y1) / 2, S * m + C * side], [-S, 0, C], [0, 1, 0], [C, 0, S], [(w * m) / mid, (y1 - y0) / 2, (r1 - r0) / 2], c);
-  };
-  for (let k = 0; k < n; k++) {
-    const shade = k % 2 ? M.stone : [M.stone[0] * 0.97, M.stone[1] * 0.97, M.stone[2] * 0.97] as RGB;
-    /** what is left open in this side: the doors to the wall walks, the foot's door, arrow slits */
-    const gaps: [number, number][] = k === 0 || k === 4 ? [[W, W + 2.2]] : k === 2 ? [[0.2, 2.4]] : [];
-    let y = -1.6; for (const [a, b] of gaps) { seg(k, y, a, R - T, R, shade); y = b; }
-    // (beside a door the ring stands back, or the way through is no wider than you are)
-    for (const [q, a, b] of [[2, 0.2, 2.4], [0, W, W + 2.2], [4, W, W + 2.2]] as const) {
-      const e = ((k - q + 24) % 16) - 8; if (Math.abs(e) !== 1) continue;
-      if (a > y) seg(k, y, a, R - T, R, shade);
-      seg(k, a, b, R - T, R, shade, half - 0.16, e * 0.16); y = b;
-    }
-    seg(k, y, top, R - T, R, shade);
-    seg(k, -1.6, 0.2, R - 0.05, R + 0.2, M.stoneB);
-    for (let q = 0; q < 9; q++) { const yy = 0.4 + q * 1.05 + r() * 0.5; if (gaps.some(([a, b]) => yy + 0.4 > a - 0.1 && yy < b + 0.1) || yy > top - 0.9) continue; seg(k, yy, yy + 0.3 + r() * 0.1, R, R + 0.03 + r() * 0.02, pick(r, STONES), half * (0.35 + r() * 0.5)); }
-    if (k % 4 === 2 && k !== 2) for (const yy of [1.5, 7]) seg(k, yy, yy + 1.2, R - 0.02, R + 0.045, M.dark, 0.07); // arrow slits
-    seg(k, top - 0.45, top, R, R + 0.32, M.stoneB, half * 0.6);
-    seg(k, top, top + 0.95, R - 0.1, R + 0.34, M.stone); if (k % 2) { seg(k, top + 0.95, top + 1.7, R - 0.1, R + 0.34, M.stoneA); seg(k, top + 1.7, top + 1.78, R - 0.14, R + 0.38, M.stoneC, half * 1.04); }
-  }
-  const ri = R - T + 0.12;
-  t.cylinder("y", 0, -0.2, 0, ri, 0.8, n, M.stoneB); t.cylinder("y", 0, W - 0.1, 0, ri, 0.2, n, M.floorA); t.cylinder("y", 0, top - 0.1, 0, ri, 0.2, n, M.stoneB);
-  for (const z of [-1.5, 0, 1.5]) for (const y of [W - 0.42, top - 0.42]) t.box(-Math.sqrt(ri * ri - z * z), y, z - 0.1, Math.sqrt(ri * ri - z * z), y + 0.22, z + 0.1, M.oak);
-  // the ladder, up through both floors (climbed with a button: castle-life.ts)
-  for (const x of [-0.28, 0.28]) t.box(x - 0.04, 0.2, -2.5, x + 0.04, top - 0.5, -2.42, M.oak); for (let y = 0.5; y < top - 0.6; y += 0.35) t.box(-0.26, y, -2.49, 0.26, y + 0.05, -2.43, M.oakC);
-  t.cylinder("y", 0, top + 1.9, 0, 0.05, 3.8, 6, M.oak); for (let k = 0; k < 4; k++) t.box(0.05 + k * 0.4, top + 2.55 + k * 0.06, -0.012 + Math.sin(k * 1.6) * 0.05, 0.05 + (k + 1) * 0.4, top + 3.7 - k * 0.06, 0.012 + Math.sin(k * 1.6) * 0.05, k % 2 ? M.gold : M.blue);
-  const m = new Mason(t, R, R, r); m.lamp(0, 2.5, 0, W - 0.4, [-ri, 0, -ri, ri, W - 0.4, ri], 2.2); m.lamp(0, W + 2.3, 0, top - 0.4, [-ri, W, -ri, ri, top - 0.3, ri], 2.2);
-  return built(t, m.fit);
-}
-
-/** the gatehouse: a way through along z wide enough for a wagon, solid flanks, the winch's room over it, a roof to look out from */
-export function gatehouse(): Part[] {
-  const r = rng(641), t = new Tris(2, true), { hx, hz, way, arch, room, roof } = GATE, T = 0.7;
-  for (const e of [-1, 1]) {
-    const a = e < 0 ? -hx : way, b = e < 0 ? -way : hx;
-    t.box(a, -1.6, -hz, b, room - 0.2, hz, M.stone); t.box(a, -1.6, hz, b, 0.8, hz + 0.22, M.stoneB);
-    stones(t, a + 0.05, b - 0.05, 0.9, roof - 0.7, hz, 1, r); stones(t, a + 0.05, b - 0.05, 0.3, roof - 0.7, -hz, -1, r, 0.3);
-    const px = e * (hx - 2); for (const [w, d] of [[1.5, 0.55], [1.0, 0.9]] as const) { t.box(px - w, -1.6, hz, px + w, roof, hz + d, M.stone); } stones(t, px - 0.95, px + 0.95, 0.9, roof - 0.6, hz + 0.9, 1, r); // a turret on the front
-    t.box(px - 0.06, 3.2, hz + 0.9, px + 0.06, 4.5, hz + 0.93, M.dark); t.box(px - 0.06, 7, hz + 0.9, px + 0.06, 8.3, hz + 0.93, M.dark);
-    // the arch: cut stones stepping in
-    for (let k = 0; k < 4; k++) t.box(e < 0 ? -way : way - 0.28 * (4 - k) * 0.45, arch - 0.9 + (3 - k) * -0.0 + k * 0.24, -hz + 0.01, e < 0 ? -way + 0.28 * (k + 1) * 0.45 : way, arch - 0.62 + k * 0.24, hz + 0.02, M.stoneC);
-    t.box(e * way - 0.1, 0, -hz + 0.9, e * way + 0.1, 0.4, hz - 0.9, M.stoneC); // guard stones
-  }
-  t.box(-way, arch, -hz, way, room - 0.2, hz, M.stone); t.box(-hx, room - 0.2, -hz, hx, room - 0.004, hz, M.stone); t.box(-hx + 0.5, room - 0.1, -hz + 0.5, hx - 0.5, room, hz - 0.5, M.floorB); // (stone to its faces, boards inside)
-  for (let k = 0; k < 9; k++) t.box(-way + k * 0.52, arch, hz, -way + k * 0.52 + 0.46, arch + 0.5, hz + 0.08, pick(r, STONES));
-  // the room: doors to both wall walks
-  t.box(-hx, room, hz - T, hx, roof - 0.2, hz, M.stone); t.box(-hx, room, -hz, hx, roof - 0.2, -hz + T, M.stone);
-  for (const e of [-1, 1]) { const x0 = e < 0 ? -hx : hx - T, x1 = x0 + T; t.box(x0, room, -hz, x1, roof - 0.2, -0.65, M.stone); t.box(x0, room, 0.65, x1, roof - 0.2, hz, M.stone); t.box(x0, room + 2.2, -0.65, x1, roof - 0.2, 0.65, M.stone); }
-  for (let x = -hx + 0.8; x < hx; x += 1.4) t.box(x, roof - 0.42, -hz + 0.2, x + 0.16, roof - 0.2, hz - 0.2, M.oak);
-  t.box(-hx, roof - 0.2, -hz, hx, roof, hz, M.stoneB); battlement(t, -hx, hx, hz - 0.1, hz + 0.3, roof, r); battlement(t, -hx, hx, -hz - 0.3, -hz + 0.1, roof, r);
-  for (const e of [-1, 1]) { const x0 = e < 0 ? -hx - 0.3 : hx - 0.1; t.box(x0, roof, -hz, x0 + 0.4, roof + 0.95, hz, M.stone); for (let z = -hz + 0.6; z < hz - 0.6; z += 1.6) t.box(x0, roof + 0.95, z, x0 + 0.4, roof + 1.65, z + 0.9, M.stoneA); }
-  // the winch: a drum on two posts with bars through it, and the ladder to the roof
-  for (const x of [-1.1, 1.0]) t.box(x, room, 1.3, x + 0.12, room + 1.05, 1.7, M.oak);
-  t.cylinder("x", 0, room + 0.9, 1.5, 0.2, 2.1, 10, M.oakC, M.oakB); for (const x of [-0.35, 0, 0.35]) t.cylinder("x", x, room + 0.9, 1.5, 0.23, 0.1, 10, M.rope);
-  for (const [dy, dz] of [[0.55, 0], [0, 0.55]] as const) t.obox([0.75, room + 0.9, 1.5], [0, dy ? 1 : 0, dz ? 1 : 0], [1, 0, 0], [0, dy ? 0 : 1, dz ? 0 : 1], [0.55, 0.03, 0.03], M.plank);
-  for (const x of [4.4, 4.96]) t.box(x, room, -2.4, x + 0.08, roof - 0.2, -2.32, M.oak); for (let y = room + 0.3; y < roof - 0.3; y += 0.35) t.box(4.44, y, -2.39, 5.0, y + 0.05, -2.33, M.oakC);
-  // two long banners beside the arch
-  for (const e of [-1, 1]) { const x = e * 3.0; t.box(x - 0.42, 4.6, hz + 0.03, x + 0.42, 8.2, hz + 0.06, M.blue); t.box(x - 0.5, 8.2, hz + 0.02, x + 0.5, 8.28, hz + 0.1, M.oak); t.cylinder("z", x, 6.9, hz + 0.07, 0.24, 0.03, 8, M.gold); t.box(x - 0.42, 4.9, hz + 0.062, x + 0.42, 5.05, hz + 0.068, M.gold); }
-  const m = new Mason(t, hx, hz, r); m.lamp(0, room + 2.3, 0, roof - 0.42, [-hx, room, -hz, hx, roof, hz], 2.6);
-  for (const e of [-1, 1]) m.lantern("-z", e * 2.9, 2.6); for (const e of [-1, 1]) m.lantern("+z", e * 2.75, 2.7);
-  return built(t, m.fit);
-}
 /** the portcullis: an oak grid shod with iron, its foot at y = 0 (the gate moves it: works.ts) */
 export function portcullis(): number[] {
   const t = new Tris(2, true), w = GATE.way - 0.06, h = GATE.arch - 0.1;
@@ -128,29 +35,6 @@ export function portcullis(): number[] {
   return t.a;
 }
 
-/** the keep: four storeys of bare stone with stairs all the way up, and a walk round the top (the house is the same as any other: medHouse) */
-export const KEEP = { hx: 5.755, hz: 5.255, floors: 4 };
-export function keep(): Part[] {
-  const { hx, hz, floors } = KEEP;
-  return medHouse({ seed: 651, hx, hz, floors, roof: "flat", plaster: M.stone, shutter: M.oak, door: 1, style: {
-    pitch: 1, roof: () => {}, stone: M.stone, stoneTo: () => 0.2 + floors * 2.9 + 0.55, timber: M.stoneC, floorA: M.floorA, floorB: M.floorB, chimney: M.stone, tank: M.stoneB,
-    skin: (m, holes, y) => {
-      const t = m.t, r = m.r, top = y.Yw + 0.75;
-      for (const s of SIDES) {
-        const L = s[1] === "z" ? hx : hz; rubble(m, s, 0.45, top - 0.7, holes[s], 0.55);
-        for (const e of [-1, 1]) m.wb(s, e > 0 ? L - 0.9 : -L - 0.22, e > 0 ? L + 0.22 : -L + 0.9, -1.4, top + 0.3, -0.22, 0, M.stoneA); // corner buttresses
-        for (let a = -L; a < L; a += 0.7) m.wb(s, a, a + 0.3, top - 0.5, top - 0.1, -0.3, 0, M.stoneB);
-        m.wb(s, -L - 0.3, L + 0.3, top - 0.1, top + 0.25, -0.3, 0.05, M.stone);
-        for (let a = -L - 0.3, k = 0; a < L + 0.2; a += 0.85, k++) if (k % 2 === 0) { m.wb(s, a, Math.min(L + 0.3, a + 0.85), top + 0.25, top + 0.95, -0.3, 0.05, M.stoneA); m.wb(s, a - 0.03, Math.min(L + 0.33, a + 0.88), top + 0.95, top + 1.03, -0.33, 0.08, M.stoneC); }
-      }
-      // turrets on the front corners, and the lord's banner
-      for (const e of [-1, 1]) { const x = e * (hx - 0.35), z = hz - 0.35; t.cylinder("y", x, top + 1.1, z, 0.95, 3.2, 10, M.stone); t.cone(x, top + 2.7, z, 1.2, 2.0, 10, M.slateB); }
-      t.cylinder("y", 0, top + 2.4, -hz + 0.8, 0.06, 5, 6, M.oak); for (let k = 0; k < 5; k++) t.box(0.06 + k * 0.45, top + 3.3 + k * 0.06, -hz + 0.79 + Math.sin(k * 1.6) * 0.06, 0.06 + (k + 1) * 0.45, top + 4.8 - k * 0.06, -hz + 0.815 + Math.sin(k * 1.6) * 0.06, k % 2 ? M.gold : M.blue);
-    },
-  } });
-}
-
-/** a long stone hall: its door in the gable end at +z, tall windows down both sides, oak trusses under a steep roof */
 export type Hall = { seed: number; hx: number; hz: number; wall: number; roof: "slate" | "shingle"; glass: RGB };
 export function stoneHall(o: Hall, inside: (t: Tris, m: Mason, r: () => number) => void): Part[] {
   const { hx, hz, wall: Yw } = o, r = rng(o.seed), t = new Tris(2, true), m = new Mason(t, hx, hz, r), P = 1.05, ix = hx - PI, iz = hz - PI, F = 0.2;
@@ -186,25 +70,6 @@ export function longTable(t: Tris, m: Mason, x: number, z0: number, z1: number, 
     m.fit.seats.push({ p: [b, F + 0.45, (z0 + z1) / 2], hx: 0.15, hz: (z1 - z0) / 2 - 0.05, h: 0.45, kind: "bench", face: e > 0 ? Math.PI / 2 : -Math.PI / 2 });
   }
 }
-
-/** the great hall: the high seat on a dais at the far end, two long tables, a hearth in the side wall, banners */
-export const HALL = { hx: 4.5, hz: 8, wall: 5.2 };
-/** where the lord sits, and the hearth (the hall's own space) */
-export const THRONE = { x: 0, z: -6.5, y: 0.56 }, HEARTH = { x: HALL.hx - PI - 1.0, z: -2.7 };
-export const greatHall = () => stoneHall({ seed: 661, ...HALL, roof: "slate", glass: hex("#c9b27a") }, (t, m) => {
-  const ix = HALL.hx - PI, iz = HALL.hz - PI, F = 0.2;
-  t.box(-ix, F, -iz, ix, F + 0.18, -4.6, M.stoneA); t.box(-ix, F + 0.18, -iz, ix, F + 0.36, -5.0, M.floorA);
-  // two high seats: carved oak, blue cloth
-  for (const [x, s] of [[0, 1], [1.5, 0.85]] as const) { const y = F + 0.36, z = THRONE.z; t.box(x - 0.36 * s, y, z - 0.3, x + 0.36 * s, y + 0.46, z + 0.3, M.oakC); t.box(x - 0.3 * s, y + 0.46, z - 0.26, x + 0.3 * s, y + 0.52, z + 0.28, M.blue); t.box(x - 0.4 * s, y, z - 0.42, x + 0.4 * s, y + 1.75 * s, z - 0.3, M.oak); t.box(x - 0.3 * s, y + 0.6, z - 0.3, x + 0.3 * s, y + 1.45 * s, z - 0.27, M.blue); t.ellipsoid(x, y + 1.85 * s, z - 0.36, 0.1, 0.1, 0.1, 0, 6, () => M.gold); for (const e of [-1, 1]) t.box(x + e * 0.36 * s - 0.05, y + 0.46, z - 0.3, x + e * 0.36 * s + 0.05, y + 0.72, z + 0.3, M.oak); }
-  m.fit.seats.push({ p: [1.5, F + 0.88, THRONE.z], hx: 0.26, hz: 0.26, h: 0.52, kind: "stool" });
-  for (const x of [-1.75, 1.5]) longTable(t, m, x, -3.6, 3.8);
-  // the hearth
-  const L = ix, z = HEARTH.z; t.box(L - 0.85, F, z - 1.0, L, F + 0.18, z + 1.0, M.stoneB); for (const e of [-1, 1]) t.box(L - 0.6, F, z + e * 0.95 - 0.15, L, F + 1.5, z + e * 0.95 + 0.15, M.stoneC); t.box(L - 0.7, F + 1.5, z - 1.15, L, F + 1.75, z + 1.15, M.stoneC); t.box(L - 0.5, F + 1.75, z - 0.8, L, HALL.wall - 0.2, z + 0.8, M.stone);
-  for (let k = 0; k < 4; k++) t.cylinder("z", L - 0.3 - (k % 2) * 0.18, F + 0.25 + (k > 1 ? 0.14 : 0), z, 0.08, 0.9, 6, M.oakB); for (let k = 0; k < 6; k++) t.cone(L - 0.38 + (k % 2) * 0.12, F + 0.32, z - 0.3 + k * 0.12, 0.09, 0.35 + (k % 3) * 0.12, 5, k % 2 ? FIRE : FIREB);
-  m.fit.lights.push({ p: [L - 1.0, F + 0.8, z], box: [-ix, 0, -iz, ix, HALL.wall + 4, iz], k: 3, rgb: [1, 0.55, 0.22] });
-  for (const s of [-1, 1]) for (const q of [-4.2, 0, 4.2]) { const x = s * (ix - 0.03); t.box(Math.min(x, x + s * 0.02), 2.2, q - 0.32, Math.max(x, x + s * 0.02), 4.6, q + 0.32, q ? M.blue : M.red); t.box(Math.min(x, x - s * 0.01), 3.5, q - 0.12, Math.max(x, x - s * 0.01), 3.8, q + 0.12, M.gold); }
-  t.box(-0.6, F + 0.003, -4.6, 0.6, F + 0.012, iz - 0.6, M.red); // the carpet
-});
 
 /** the church: pews, an altar with candles, a font by the door */
 export const CHURCH = { hx: 4.1, hz: 6.6, wall: 5.4 };
