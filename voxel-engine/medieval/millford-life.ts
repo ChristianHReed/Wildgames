@@ -1,6 +1,6 @@
 /**
  * What there is to do in Millwath (millford.ts is its plan): the brewer, the potter, the chandler, the butcher, the tanner and
- * the miller at their trades, the Black Swan, the guild's book of prices, the church and its bell, the mill's wheel, the
+ * the miller at their trades, the Black Swan, the guild's book of prices, the church with its pastor and bell, the mill's wheel, the
  * market stalls, and a notice board of its own. The same lists over the same places and trades as Lakeby (lakeside.ts).
  */
 import { feastStops, feastWork } from "./feasts";
@@ -24,6 +24,7 @@ import { customerJobs } from "../game/customers";
 import { LANDS, landings, lakesidePost, saltmouthPost } from "./loads";
 import { bargePlace } from "./quays";
 import { ALTAR, CANDLES, FONT } from "./masonry";
+import { PASTOR, pastorTalk } from "./pastor";
 import { BELL_AT, BOARD, CHURCH_AT, CROSS, HAY, HOUSES, JETTY, MARKET, O, PASTURE, QUAY, RAIL, REGULARS, STALLS, STANDS, STRIPS, VEG, WELL, WHEAT_AT, houseOf, p } from "./millford";
 import { inside, within, type Built } from "./plan";
 import { hearthAt, innBeds } from "./rooms";
@@ -168,6 +169,8 @@ export const MILLFORD_PENS = [
   { kind: "sheep" as const, n: 8, x0: PASTURE.x0 + 1, z0: PASTURE.z0 + 1, x1: PASTURE.x1 - 1, z1: PASTURE.z1 - 1 },
   { kind: "hen" as const, n: 5, x0: O.x - 21, z0: O.z + 26, x1: O.x - 15, z1: O.z + 33 }, { kind: "hen" as const, n: 4, x0: O.x + 11, z0: O.z + 27, x1: O.x + 15, z1: O.z + 32 },
 ];
+/** the pastor: plainly dressed, with no robes */
+const PREACHER = islander({ sex: "m", age: "old", outfit: 1, hatKind: "none", top: hex("#2f3542"), legs: hex("#26242c"), hair: 1, hairColour: 6, beard: 4 });
 const MONK = islander({ sex: "m", age: "old", outfit: 1, hatKind: "none", top: hex("#5a4636"), legs: hex("#4b3a2e"), hair: 0, hairColour: 6, beard: 0 }), GUARD = islander({ sex: "m", age: "young", outfit: 1, hatKind: "cap", top: hex("#2f5a8a"), legs: hex("#3b3a42"), beard: 4, hair: 1, hairColour: 1 });
 function millfolk(h: H): Job[] {
   const jobs: Job[] = [], end = within(JETTY, 0, JETTY.len - 0.8), back = within(JETTY, 0, 3);
@@ -176,6 +179,8 @@ function millfolk(h: H): Job[] {
   { const o = houseOf("inn"), [x, z] = within(o, -(o.hx - 0.41) + 0.98, 0.4); jobs.push({ look: LOOKS.wife, name: o.who, steps: [{ go: [[x, h(o.x, o.z) + 0.2, z]], act: "stand", secs: 1e6, face: o.yaw + Math.PI / 2 }] }); }
   jobs.push({ look: LOOKS.girl, name: "Tamsin", steps: [{ go: [p(9.8, 3.4)], act: "draw", secs: 9, face: WELL }, { go: [p(1.5, 8), p(-1, 24), p(-3.6, 30)], carry: "jar", act: "stand", secs: 7 }, { go: [p(-1, 24), p(1.5, 8)], act: "stand", secs: 1 }] });
   jobs.push({ look: LOOKS.fisher, name: "Old Jory", steps: [{ go: [[end[0], 0.62, end[1]]], act: "fish", secs: 90, face: JETTY.yaw }, { go: [[back[0], 0.62, back[1]]], act: "stand", secs: 6 }] });
+  // the pastor stands below the altar step, facing whoever comes in at the door (pastor.ts: what he can be asked)
+  { const [x, z] = within(CHURCH_AT, 1.35, -3.2); jobs.push({ look: PREACHER, name: PASTOR, talk: () => pastorTalk(), steps: [{ go: [[x, h(CHURCH_AT.x, CHURCH_AT.z) + FLOOR, z]], act: "stand", secs: 1e6, face: CHURCH_AT.yaw }] }); }
   jobs.push({ look: MONK, name: "The verger", steps: [{ go: [p(17.6, -9)], act: "lean", hold: "crook", secs: 24, face: -Math.PI / 2 }, { go: [p(16.6, -4), p(16, 1.2)], act: "talk", secs: 9, face: -Math.PI / 2 }, { go: [p(16.6, -4)], act: "stand", secs: 1 }] });
   jobs.push({ look: LOOKS.old, name: "Goodwife Ellen", steps: [{ go: [p(-4.4, 2.6)], act: "talk", secs: 28, face: p(-5.8, 2.6) }, { go: [p(-4, 3.6)], act: "stand", secs: 8, face: 0 }] }, { look: LOOKS.vintner, name: "Hamo", steps: [{ go: [p(-5.8, 2.6)], act: "talk", secs: 35, face: p(-4.4, 2.6) }] });
   jobs.push({ look: GUARD, name: "A castle guard", steps: [{ go: [p(-15, 0.6)], act: "stand", secs: 26, face: Math.PI / 2 }, { go: [p(-30, 0.4), p(-46, -0.4)], act: "stand", secs: 8, face: -Math.PI / 2 }, { go: [p(-30, 0.4)], act: "stand", secs: 1 }] });
