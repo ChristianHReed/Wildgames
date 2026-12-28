@@ -28,7 +28,7 @@ import { Tris, hex } from "../farm/farm-scene";
 
 type RGB = readonly [number, number, number];
 type V3 = [number, number, number];
-export type HullId = "rowboat" | "jol" | "smack" | "lugger" | "cog" | "merchant" | "ferry";
+export type HullId = "rowboat" | "jol" | "smack" | "lugger" | "cog" | "merchant" | "ferry" | "faering" | "knarr" | "longship";
 export type RigKind = "oars" | "gaff" | "lateen" | "square" | "xebec";
 
 /** a walkable or blocking box in the boat's frame (a deck plank run, a stair step, a castle, a bunk) */
@@ -54,8 +54,20 @@ export type SailCloth = "slate" | "linen" | "tan" | "ochre" | "stripes" | "white
 export type EmblemId = "none" | "lions" | "sun" | "fish" | "star" | "rose";
 export type FigureId = "none" | "dragon" | "lion" | "swan" | "maiden";
 
+/** what a boat a land brings of its own (medieval/ships.ts) needs besides her plan, so nothing here has to know her */
+export type OwnPlan = {
+  /** everything built into her: floors, benches, places for crates and hands */
+  fit(t: Tris, f: HullForm, solids: Solid[], b: Built, main: RGB, trim: RGB): void;
+  /** her own carving at the stem, while no figurehead from the shipwright is on it */
+  head?(t: Tris, f: HullForm): void;
+  /** the colours she comes in below the paint, and her sail; `striped`: its cloths run in two colours */
+  trim: string; bottom: string; sail: SailCloth; striped?: boolean;
+  /** her mast's thickness; what the shipwright's figures and prices go by; how far she heels */
+  mast: number; carve: number; size: number; heel: number;
+};
 export type HullForm = {
   id: HullId;
+  own?: OwnPlan;
   /** half length at the gunwale, half beam at the gunwale amidships */
   L: number; B: number;
   /** the keel's depth below the waterline and the gunwale's height above it, amidships; how much higher the gunwale
@@ -157,7 +169,8 @@ const FERRY: HullForm = {
   sails: [{ kind: "square", x: 1.95, yard: 5.75, foot: 2.55, w: 1.75, emblem: false }],
   helm: { eye: [-2.75, 1.24, 0], bench: 0.45, hand: [-2.95, 0.95, 0] }, top: 4.6, point: 0.9, stiff: 1, rode: 18,
 };
-export const FORMS: Record<HullId, HullForm> = { rowboat: ROW, jol: JOL, smack: SMACK, lugger: LUGGER, cog: COG, merchant: MERCHANT, ferry: FERRY };
+/** (a land's own boats are put in by the land, before any of them is built: medieval/ships.ts) */
+export const FORMS = { rowboat: ROW, jol: JOL, smack: SMACK, lugger: LUGGER, cog: COG, merchant: MERCHANT, ferry: FERRY } as Record<HullId, HullForm>;
 
 // ───────────────────────── the shape ─────────────────────────
 
@@ -205,7 +218,7 @@ export function halfAt(f: HullForm, x: number, y: number) {
 
 // ───────────────────────── colours ─────────────────────────
 
-const C = {
+export const HULL = {
   tar: hex("#3b2e26"), oak: hex("#8b6a45"), oakL: hex("#9d7a51"), oakD: hex("#6f5236"), inside: hex("#a77b4f"), insideD: hex("#8d6741"),
   deck: hex("#b48a5c"), deckB: hex("#a27a4f"), seam: hex("#5d4630"), spar: hex("#8a6440"), sparD: hex("#6e4f33"), iron: hex("#2b2a29"),
   rope: hex("#c9b48a"), ropeD: hex("#8f7c5a"), brass: hex("#c9a04a"), white: hex("#efebe1"), black: hex("#1d1b1a"), red: hex("#b8432f"),
@@ -214,6 +227,7 @@ const C = {
   board: hex("#94694a"), boardB: hex("#7d553a"), slat: hex("#dccba0"), slatB: hex("#c6b283"), tyre: hex("#3a2a22"), tyreD: hex("#241a16"), awning: hex("#7d8674"), cap: hex("#c3c7c6"),
   gilt: hex("#cfb27a"), giltD: hex("#a98a55"), block: hex("#6f3b26"),
 };
+const C = HULL;
 export const PAINTS: Record<string, string> = {
   red: "#c0452f", blue: "#2f6fa8", green: "#3b7d5c", yellow: "#e0b43c", white: "#efebe1", black: "#2a2624", teal: "#2c8a8a", plum: "#7a3b5e", oak: "#8b6a45", sky: "#7fb6d9",
 };
@@ -259,11 +273,12 @@ function norm(v: V3): V3 { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [
  */
 export function buildHull(f: HullForm, paint: RGB, look: Look = {}, seed = 64): Built {
   const t = new Tris(), solids: Solid[] = [];
-  const main = rgb(look.hull, paint), trim = rgb(look.trim, f.id === "cog" ? C.oakD : f.id === "merchant" ? hex("#352a22") : f.id === "smack" ? hex("#5e3d2a") : f.id === "lugger" ? hex("#e0b43c") : C.white);
-  const bottom = rgb(look.bottom, f.id === "cog" ? C.tar : f.id === "merchant" ? hex("#8a7356") : f.id === "smack" ? hex("#3f4b48") : f.id === "lugger" ? C.tar : hex("#8e3b2c"));
+  const main = rgb(look.hull, paint), trim = rgb(look.trim, f.own ? hex(f.own.trim) : f.id === "cog" ? C.oakD : f.id === "merchant" ? hex("#352a22") : f.id === "smack" ? hex("#5e3d2a") : f.id === "lugger" ? hex("#e0b43c") : C.white);
+  const bottom = rgb(look.bottom, f.own ? hex(f.own.bottom) : f.id === "cog" ? C.tar : f.id === "merchant" ? hex("#8a7356") : f.id === "smack" ? hex("#3f4b48") : f.id === "lugger" ? C.tar : hex("#8e3b2c"));
   shell(t, f, main, trim, bottom, seed, !!look.hull);
   const out: Built = { tris: [], solids, fittings: [], galley: null, bunks: [], chart: null, hatch: null, foot: null, holdSlots: [], deckSlots: [], crew: [], cathead: [f.L * 0.92, sheerAt(f, 0.92) + 0.05, 0], stand: () => f.floor, port: null };
-  if (f.id === "rowboat") rowboatFit(t, f, out);
+  if (f.own) f.own.fit(t, f, solids, out, main, trim);
+  else if (f.id === "rowboat") rowboatFit(t, f, out);
   else if (f.id === "jol") jolFit(t, f, solids, out);
   else if (f.id === "smack") smackFit(t, f, solids, out);
   else if (f.id === "lugger") luggerFit(t, f, solids, out);
@@ -292,8 +307,8 @@ function shell(t: Tris, f: HullForm, main: RGB, trim: RGB, bottom: RGB, seed: nu
     const [y0, y1] = wl(j);
     if (j === M - 1 && f.id !== "merchant") return trim;
     if (y1 < 0.02) return bottom;
-    if (y0 < 0.02) return f.id === "cog" ? C.tar : f.id === "smack" || f.id === "merchant" ? bottom : C.white; // the boot top
-    if (f.id === "smack" || f.id === "merchant") return j % 2 ? main : main.map((v) => v * 0.9) as unknown as RGB; // varnished planks, light and dark
+    if (y0 < 0.02) return f.id === "cog" ? C.tar : f.own || f.id === "smack" || f.id === "merchant" ? bottom : C.white; // the boot top
+    if (f.own || f.id === "smack" || f.id === "merchant") return j % 2 ? main : main.map((v) => v * 0.9) as unknown as RGB; // varnished planks, light and dark
     // (the cog comes varnished oak; paint from the shipwright covers the planking, every other strake a shade darker)
     const wood = painted ? (j % 2 ? main : main.map((v) => v * 0.86) as unknown as RGB) : j % 2 ? C.oak : C.oakL;
     if (f.id === "cog") return wood;
@@ -374,7 +389,7 @@ function transomPanel(t: Tris, f: HullForm, main: RGB, trim: RGB, bottom: RGB, s
 }
 
 /** ribs inside, from the floor up (every `every` stations) */
-function ribs(t: Tris, f: HullForm, from: number, to: number, step: number, y0: number, y1: number) {
+export function ribs(t: Tris, f: HullForm, from: number, to: number, step: number, y0: number, y1: number) {
   for (let x = from; x <= to; x += step) for (const sg of [-1, 1]) {
     const w0 = innerAt(f, x, y0), w1 = innerAt(f, x, y1);
     if (w0 < 0.08 || w1 < 0.08 || (f.port && x > f.port[0] - 0.05 && x < f.port[1] + 0.05)) continue;
@@ -382,7 +397,7 @@ function ribs(t: Tris, f: HullForm, from: number, to: number, step: number, y0: 
   }
 }
 /** a plank floor across the inside at height y from x0 to x1, in boards along the boat; holes left open */
-function planks(t: Tris, f: HullForm, y: number, x0: number, x1: number, holes: Solid[] = [], col: [RGB, RGB] = [C.deck, C.deckB], th = 0.05, run = 0.45, wide = 0.22) {
+export function planks(t: Tris, f: HullForm, y: number, x0: number, x1: number, holes: Solid[] = [], col: [RGB, RGB] = [C.deck, C.deckB], th = 0.05, run = 0.45, wide = 0.22) {
   const n = Math.max(4, Math.round((x1 - x0) / run));
   for (let i = 0; i < n; i++) {
     const a = x0 + ((x1 - x0) * i) / n, b = x0 + ((x1 - x0) * (i + 1)) / n, w = Math.min(innerAt(f, a, y - th), innerAt(f, b, y - th), innerAt(f, a, y), innerAt(f, b, y));
@@ -1016,12 +1031,12 @@ function mastsAndStays(t: Tris, f: HullForm) {
   if (!f.masts.length) return;
   if (f.id === "smack") { smackRig(t, f); return; }
   if (f.id === "merchant") { merchantRig(t, f); return; }
-  const base = f.deck ?? f.floor, r = f.id === "jol" ? 0.06 : f.id === "ferry" ? 0.075 : f.id === "lugger" ? 0.1 : 0.17;
+  const base = f.deck ?? f.floor, r = f.own ? f.own.mast : f.id === "jol" ? 0.06 : f.id === "ferry" ? 0.075 : f.id === "lugger" ? 0.1 : 0.17;
   for (const [i, m] of f.masts.entries()) {
     t.cylinder("y", m.x, (base + m.top) / 2, 0, r, m.top - base, 8, C.spar, C.sparD);
     if (f.id === "cog") { const ty = m.top - 1.0; t.cylinder("y", m.x, ty, 0, 0.55, 0.7, 10, C.oakD); } // the cog's round top
     // shrouds from the mast to the sides (ratlines on the big ships), a stay forward
-    const small = f.id === "jol" || f.id === "ferry" || f.id === "lugger", n = small ? 1 : 3;
+    const small = !!f.own || f.id === "jol" || f.id === "ferry" || f.id === "lugger", n = small ? 1 : 3;
     for (const sg of [-1, 1]) for (let k = 0; k < n; k++) {
       const x = m.x - 0.3 - k * 0.45, w = halfAt(f, x, sheerAt(f, x / f.L)) + 0.04, y0 = sheerAt(f, x / f.L) + f.rail;
       const top: V3 = [m.x, m.top - 0.4, 0];
@@ -1042,8 +1057,9 @@ function mastsAndStays(t: Tris, f: HullForm) {
 // ── the look: figurehead, eyes, pennant, bunting, lanterns, a name board ──
 
 function dress(t: Tris, f: HullForm, look: Look, main: RGB) {
-  const head = hullPt(f, 1, 1, 0), k = f.id === "rowboat" ? 0.45 : f.id === "jol" ? 0.55 : f.id === "smack" ? 0.75 : f.id === "lugger" ? 0.95 : f.id === "cog" ? 1.0 : 1.2;
+  const head = hullPt(f, 1, 1, 0), k = f.own ? f.own.carve : f.id === "rowboat" ? 0.45 : f.id === "jol" ? 0.55 : f.id === "smack" ? 0.75 : f.id === "lugger" ? 0.95 : f.id === "cog" ? 1.0 : 1.2;
   const fig = look.figure ?? "none";
+  if (f.own?.head && !look.figure) f.own.head(t, f);
   if (f.id === "merchant" && !look.figure) beast(t, XEBEC.tip[0], XEBEC.tip[1]);
   if (fig !== "none") figurehead(t, fig, f.id === "merchant" ? [XEBEC.tip[0] + 0.05, XEBEC.tip[1] - 0.1, 0] : [head[0] + 0.08 * k, head[1] - 0.15 * k, 0], k);
   if (look.eyes ?? f.id === "lugger") for (const sg of [-1, 1]) { // the oculus: a painted eye each side of the bow (the junk plate)

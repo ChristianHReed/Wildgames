@@ -74,13 +74,14 @@ import { heightAt, makeLand, trunkAt, WILD } from "./land";
 import { loadRealm } from "./realm";
 import { townLayout } from "./town";
 import { INNS, inTown } from "./towns";
-import { KEEP, LAKE, MILL, QUESTS } from "./quests";
+import { GOLD } from "./terms";
+import { KEEP, LAKE, MILL, QUAY, QUESTS } from "./quests";
 
 const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES];
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay"]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -337,7 +338,7 @@ async function quests() {
   await loadRealm(); makeLand();
   if (INNS.length !== 3) problems.push(`${INNS.length} towns have an inn, not 3`);
   for (const o of INNS) if (heightAt(o.x, o.z) < 0.5 || !inTown(o.x, o.z)) problems.push(`you come round in the wrong place at ${o.town}`);
-  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams)].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
+  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams), saltmouth(heightAt, town.teams)].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
   const somebody = (q: Quest, who: string) => { if (!folk.some((f) => f.named?.(who))) problems.push(`${q.name}: there is no ${who}`); };
   const lies = (q: Quest, p: { x: number; z: number }, beasts: boolean) => {
     const say = (what: string) => problems.push(`${q.name}: (${p.x}, ${p.z}) is ${what}`);
@@ -349,7 +350,7 @@ async function quests() {
   };
   const look = (q: Quest) => {
     somebody(q, q.from); const last = q.steps[q.steps.length - 1]!; if (last.do === "hunt" || last.do === "find") problems.push(`${q.name} ends with nobody to pay`);
-    if (![LAKE, MILL, KEEP].includes(q.credit)) problems.push(`${q.name} is a job for ${q.credit}, which is nowhere`);
+    if (![LAKE, MILL, KEEP, QUAY].includes(q.credit)) problems.push(`${q.name} is a job for ${q.credit}, which is nowhere`);
     if (q.gain && !gearOf(q.gain)?.price) problems.push(`${q.name} gives ${q.gain}, which there is none of`);
     let worth = 0;
     for (const s of q.steps) {

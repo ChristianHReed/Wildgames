@@ -66,6 +66,7 @@ async function sceneOf(name: string): Promise<{ kinds: Kind[]; sway: number[][] 
       return { kinds: [{ name: kindName, parts: [blenderPart(m)], at: [] }], sway: [] };
     }
     case "boats": { // the boats' plans (game/hulls.ts) as the game draws them: sails set and drawing, and moored with them furled
+      (await import("../medieval/ships")).norseBoats(); // (The Realm's own, with the rest)
       const { Boat } = await import("../game/boat"), { FLEET, specOf } = await import("../game/fleet"), { hex } = await import("./farm-scene");
       const sea = { waterY: 0, half: 100, heightAt: () => -50 } as unknown as Scene;
       const kinds = [...FLEET.map((c) => specOf(c, { x: 0, z: 0, yaw: 0 })), { x: 0, z: 0, yaw: 0, rig: "dinghy" as const, scale: 1.2, paint: hex("#d9a93a") }, { x: 0, z: 0, yaw: 0, rig: "sail" as const, id: "ferry", paint: hex("#2f7f86") }].flatMap((spec) => [false, true].map((set) => {
