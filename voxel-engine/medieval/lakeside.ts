@@ -1,5 +1,5 @@
 /**
- * What there is to do in Lakeside: its trades, the well, the tower, the gardens and hay, the notice board and the
+ * What there is to do in Lakeby: its trades, the well, the tower, the gardens and hay, the notice board and the
  * handcarts. It is only lists: another town is another file like this one, over the same places, trades, work and carts
  * (game/places.ts, game/errands.ts, game/cart.ts).
  */
@@ -101,7 +101,7 @@ const pedlar: Trade = {
 /** the inn's board: eaten at the table, so it isn't for the bag */
 const DISHES = [{ icon: "🍲", name: "A bowl of fish stew", fills: 65, cost: 13 }, { icon: "🧀", name: "Bread and cheese", fills: 32, cost: 7 }, { icon: "🍎", name: "A baked apple", fills: 12, cost: 3 }];
 const RUMOURS = [
-  "“Pike go for the bait at dawn in autumn, down in the deep water.”", "“The smith never has wood enough. Nor does Piers.”", "“Winifred at the Black Swan in Millford owes me for a barrel. Tell her Edric hasn't forgotten.”",
+  "“Pike go for the bait at dawn in autumn, down in the deep water.”", "“The smith never has wood enough. Nor does Piers.”", "“Winifred at the Black Swan in Millwath owes me for a barrel. Tell her Edric hasn't forgotten.”",
   "“Do a few turns off the notice board and folk pay you better.”", "“Hilda's tonic tastes of ditch water, but it keeps you going all day.”", "“A handcart takes six crates. Two hands take one.”", "“There's good money in cartloads, if you've a horse. See the notice board.”",
   "“A cart full of crates does better at market than a full bag. Always has.”", "“The monk by the market pays half as much again. Holy orders, but he knows what he wants.”", "“Hens are easy. It's goats that eat your washing.”",
 ];
@@ -154,7 +154,7 @@ export function lakeside(h: H) {
   const wagons = WAGONS.map((k, i) => new Wagon(ID, k, STABLES[0]!.stand[i]!, ground)), teams: Teams = { wagons, mount };
   const far: Far[] = [...FAR.map((f) => ({ ...f, y: h(f.x, f.z), to: f.to.map((t) => `${ID}/${t}`) })), ...LANDS.lakeside.map((f) => ({ ...f, y: h(f.x, f.z) }))];
   const quay = { x: JETTY.x + 2.6, z: JETTY.z - 4 }, carts: Cart[] = [];
-  const work = new Errands(ID, [...stops, ...millfordPost(h), ...saltmouthPost(h), ...feastStops(h)], { feasts: feastWork(REALM), name: "Lakeside", also: ORDERS, quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
+  const work = new Errands(ID, [...stops, ...millfordPost(h), ...saltmouthPost(h), ...feastStops(h)], { feasts: feastWork(REALM), name: "Lakeby", also: ORDERS, quay: { ...quay, y: h(quay.x, quay.z) }, far, carts: () => [...carts, ...wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (p: readonly [number, number]) => spot(p[0], h(p[0], p[1]), p[1], 2.3);
 
   const list: Place[] = [
@@ -162,7 +162,7 @@ export function lakeside(h: H) {
     tradePlace(carpenter, inside(at("carpenter")), "Carpenter", name), tradePlace(herbs, inside(at("herbs")), "Herb house", name), tradePlace(inn, inside(at("inn")), "Order at the inn", name),
     tradePlace(baker, stall(STALLS.bread), "Bread stall", name), tradePlace(greens, stall(STALLS.greens), "Vegetable stall", name), tradePlace(weaver, stall(STALLS.cloth), "Cloth stall", name),
     tradePlace(pedlar, spot(PEDLAR[0], h(PEDLAR[0], PEDLAR[1]), PEDLAR[1], 3), "Pedlar's wagon", name),
-    boardPlace("board", "Lakeside notice board", BOARD.x, h(BOARD.x, BOARD.z), BOARD.z + 0.6, work), wellPlace("well", WELL[0], h(WELL[0], WELL[1]), WELL[1]), bargePlace(REALM, landings(h)),
+    boardPlace("board", "Lakeby notice board", BOARD.x, h(BOARD.x, BOARD.z), BOARD.z + 0.6, work), wellPlace("well", WELL[0], h(WELL[0], WELL[1]), WELL[1]), bargePlace(REALM, landings(h)),
     { id: "net", near: spot(RACK.x, h(RACK.x, RACK.z), RACK.z, 2.2), acts: (c, m) => { const o = onceADay(c, m, "mend"); return o.ready ? [{ id: "net", icon: "🥅", label: "Look through the net", go: () => { o.done(); c.sound("rustle"); if (Math.floor(c.clock().day) % 2) { c.give("Fish", 1); c.say("+1 🐟 Missed by everybody but you", 2); } else { c.paid(4); c.say("🥅 You knot up a hole. “Bless you,” says someone. +4 🪙", 2.2); } } }] : []; } },
   ];
 

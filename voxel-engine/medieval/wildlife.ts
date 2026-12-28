@@ -1,6 +1,6 @@
 /**
  * The realm's wild animals, going about their lives: herds of deer, sounders of boar and mountain goats, and now and
- * then something that hunts them. Wolves, bears and mountain lions are the only danger in the land. They are not
+ * then something that hunts them. Wolves, bears and lynxes are the only danger in the land. They are not
  * common, they keep away from town, and what they want is deer: how hungry one is decides whether it hunts, and
  * whether it also looks at you. A fed one leaves you be; a starving one will charge.
  *
@@ -59,7 +59,7 @@ const SPECS: Record<Kind, Spec> = {
   goat: { name: "mountain goat", icon: "🐐", walk: 0.7, run: 6.6, wind: 16, room: 1.1, meat: 1, game: [2, 1], tough: 0.9, hull: [-0.35, 0.3, 0.16, 0.32, 0.7], head: [0.22, 0.6, 0.55, 1.0] },
   wolf: { name: "wolf", many: "wolves", icon: "🐺", walk: 1.5, run: 8.6, wind: 22, room: 1.6, meat: 0, bold: 0.4, nerve: 0.3, guard: 4, game: [0, 1], tough: 1.5, hull: [-0.45, 0.4, 0.18, 0.45, 0.84], head: [0.34, 0.85, 0.65, 1.05] },
   bear: { name: "bear", icon: "🐻", walk: 1.2, run: 8.1, wind: 20, room: 3, meat: 0, bold: 0.45, nerve: 0.6, guard: 8, game: [0, 2], tough: 4, hull: [-0.74, 0.62, 0.37, 0.4, 1.2], head: [0.58, 1.12, 0.65, 1.1] },
-  lion: { name: "mountain lion", icon: "🐆", walk: 1.3, run: 10.4, wind: 11, room: 2, meat: 0, bold: 0.32, nerve: 0.4, guard: 6, game: [0, 1], tough: 1.7, hull: [-0.54, 0.46, 0.17, 0.38, 0.76], head: [0.4, 0.82, 0.58, 0.98] },
+  lion: { name: "lynx", many: "lynxes", icon: "🐆", walk: 1.3, run: 10.4, wind: 11, room: 2, meat: 0, bold: 0.32, nerve: 0.4, guard: 6, game: [0, 1], tough: 1.7, hull: [-0.43, 0.4, 0.16, 0.42, 0.79], head: [0.34, 0.7, 0.64, 0.94] },
 };
 /** past this hungry (0..1) it hunts; past this it thinks of you too; and how long from full to starving (s) */
 const HUNTS = 0.35, BOLD = 0.6, STARVES = 420;

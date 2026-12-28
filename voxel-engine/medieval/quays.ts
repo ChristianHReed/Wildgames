@@ -1,6 +1,6 @@
 /**
  * What the realm's two harbours share (town.ts, saltmouth.ts): the harbourmaster's booth, the quay's wall, its crane and
- * bollards, the pier head at Lakeside's dock, a boat building on the slip; and the river barge that takes you between them.
+ * bollards, the pier head at Lakeby's dock, a boat building on the slip; and the river barge that takes you between them.
  *
  * A model's own space as everywhere: metres, its front to +z, y = 0 the ground (or the deck) it stands on.
  */
@@ -26,7 +26,7 @@ export function harbourBooth(seed: number): Part[] {
   return built(t);
 }
 
-/** the head of Lakeside's dock: boards wide enough to work on either side of the jetty, `w` out from it on both sides, mooring posts along the edge */
+/** the head of Lakeby's dock: boards wide enough to work on either side of the jetty, `w` out from it on both sides, mooring posts along the edge */
 export function pierHead(w: number, d: number, deep: number): Part[] {
   const t = new Tris(2, true), IN = 1.1;
   for (const s of [-1, 1]) {

@@ -200,6 +200,8 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   acts?(c: PlaceCtx): PlaceAct[]; /** ... and with what a tap meets (its ray, from the camera) */ tapAt?(c: PlaceCtx, eye: readonly number[], dir: readonly number[]): PlaceAct | null; grips?(): boolean; save?(): void; quarry?: Quarry;
   /** what somebody says, with anything this adds to it; something of the hunt fell to you (by kind) */
   speak?(who: string, talk: Talk, c: PlaceCtx): Talk; felled?(kinds: readonly string[], how: { cls: WeaponClass; saddle: boolean }, c: ExtraCtx): void;
+  /** somebody of the land's own who carries you to the inn when you fall (medieval/valkyrie.ts): what the screen says of it, and that you have been set down */
+  readonly bearer?: { told(town: string): string; setDown(x: number, z: number, yaw: number): void };
   /** fires of its own to cook at, burning now (game/campfire.ts); and lay one where you stand (null: done; or why not) */
   readonly hearths?: readonly import("./kitchen").Spot[]; layFire?(c: PlaceCtx): string | null;
   /** where you are bound, for the top of the screen; what it marks on the map; and its list, on a tap */

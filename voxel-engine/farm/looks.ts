@@ -13,7 +13,7 @@ import { setting } from "../game/setting";
 import { chestModel, forearm, hipsModel, shinModel, thighModel, upperArmModel } from "./clothes";
 import { headModel } from "./head";
 import { hx, type RGB } from "./lowmesh";
-import { HEAD, NECK, chunky } from "./style";
+import { HEAD, NECK, TOON, chunky } from "./style";
 
 export type { RGB };
 
@@ -261,7 +261,15 @@ export function bodyOf(L: Look): Body {
   return { ...b, headY: NECK + headUpOf(L) / 100, headZ: -0.035 - headFwdOf(L) / 100, legX: Math.max(woman ? 0.103 : 0.1, 0.092 * b.leg * (1 + (b.thigh - 1) * 0.6)), cinch: woman ? Math.max(0, Math.min(0.22, 1 - (waist * 1.1) / b.hipW)) : 0, tuck: woman ? Math.max(0, Math.min(0.2, 1 - (b.depth + b.bulge + b.belly[0] + 0.012) / b.hipD)) : 0 };
 }
 type Plain = Omit<Body, "headY" | "headZ">;
-function builtBody(L: Look): Plain {
+/** the painted-film figure: nearer life than the chunky one, a little slimmer in limb and waist (builds still differ) */
+function toonBody(L: Look, b: Plain): Plain {
+  if (!TOON) return b;
+  // (his shoulders a little broad, her waist and neck fine)
+  const woman = L.sex === "f", waist = (y: number) => (y < 0.2 ? (woman ? 0.88 : 0.92) : y < 0.28 ? (woman ? 0.94 : 0.98) : woman ? 0.99 : 1.045);
+  return { ...b, w: b.w.map(([y, x]) => [y, x * waist(y)]), depth: b.depth * 0.94, belly: [b.belly[0] * 0.85, b.belly[1], b.belly[2]], neck: b.neck * (woman ? 0.86 : 0.94), arm: b.arm * 0.9, leg: b.leg * 0.93, hipW: b.hipW * (woman ? 1 : 0.95), hipD: b.hipD * 0.95 };
+}
+function builtBody(L: Look): Plain { return toonBody(L, shapedBody(L)); }
+function shapedBody(L: Look): Plain {
   const b = plainBody(L), k = BUILDS[L.build ?? 0] ?? BUILDS[0]!, hip = L.sex === "f" && k.hip > 1 ? 1 + (k.hip - 1) * 0.6 : k.hip; // (her hips are wide to begin with)
   if (k === BUILDS[0]) return b;
   const wide = (y: number) => k.waist + (k.chest - k.waist) * Math.max(0, Math.min(1, (y - 0.08) / 0.26)); // (the waist's share low down, the chest's from the armpits up)

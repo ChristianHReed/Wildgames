@@ -6,7 +6,7 @@
  * the table until it is put out again (next morning, unless it says otherwise), says what the one before you is and
  * offers it on the button, and a tap on any within reach does the same. A small gold mark turns over the one meant.
  *
- * It is only lists: another town is another list (medieval/shown.ts makes Lakeside's).
+ * It is only lists: another town is another list (medieval/shown.ts makes Lakeby's).
  */
 import { Tris, hex } from "../farm/farm-scene";
 import { put } from "./models";

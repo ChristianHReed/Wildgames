@@ -1,14 +1,16 @@
 /**
  * The realm's year: four seasons, and at the end of each a feast in another place, so there is always one to travel to.
+ * The old Norse feasts are kept without offerings, and the church keeps Easter and Christmas alongside them.
  *
- *   spring  May Day        Aldermere Castle: a maypole in the yard, and the Silver Arrow: six arrows at the butts
- *   summer  Lake Fair      Lakeside's green: the biggest fish out of the lake
- *   autumn  Harvest Home   Millford, on the meadow by the mill road: the hunt, for the most game
- *   winter  Candle Night   Saltmouth's quay: a bonfire in the snow, and the Winter Cup for the most fish from the sea
+ *   spring  Spring Gathering  Aldermere Castle: a maypole in the yard, and the Silver Arrow: six arrows at the butts.  Easter
+ *   summer  Lake Fair         Lakeby's green, at midsummer: the biggest fish out of the lake
+ *   autumn  Winter Nights     Millwath, on the meadow by the mill road: winter is at the door. The hunt, for the most game
+ *   winter  Yule              Saltwick's quay: a bonfire in the snow, vows sworn aloud, and the Winter Cup.  Christmas
  *
  * The feasts themselves (the fair, the dance, the contests, the news of them) are the islands': game/festivals.ts and
  * island/chain/fair.ts. Here is what they are in this land, where they stand, and what there is to do at one besides.
  * From the day before, every town's notice board has things to bring to it (`FEAST_WORK`, game/errands.ts).
+ * A vow sworn at the Yule fire is a quest (`VOWS`, quests.ts). The church's service on the two holy days is millford-life.ts.
  */
 import { DECOR } from "../game/decor";
 import { FESTS, ISLE_TITLE, festHere, type ContestSpec, type Fest } from "../game/festivals";
@@ -30,7 +32,7 @@ export const ALDERMERE = "aldermere", CASTLE_NAME = "Aldermere Castle";
 /** where each place holds its feast */
 export const FAIRS: Record<string, FairSpot> = { [REALM]: { ...FAIR, yaw: 0 }, [MILLFORD]: MILL_FAIR, [SALTMOUTH]: PORT_FAIR, [ALDERMERE]: CASTLE_FAIR };
 
-// ── the seasons, as they are told here ── (they turn late in the last night: Candle Night has snow, May Day its blossom)
+// ── the seasons, as they are told here ── (they turn late in the last night: Yule has snow, the Spring Gathering its blossom)
 year.turn = 1.5 / 48;
 const TELL: Record<string, string> = {
   spring: "Spring: blossom on the trees. The bears are awake, and the deer are lean", summer: "Summer: long warm days, and the hunters are well fed",
@@ -42,14 +44,14 @@ for (const s of SEASONS) s.tell = TELL[s.id]!;
 ISLE_TITLE[ALDERMERE] = CASTLE_NAME;
 const cup = (words: ContestSpec["words"], o: Omit<ContestSpec, "words" | "fee">): ContestSpec => ({ ...o, fee: 5, words });
 const NEW: Record<string, Partial<Fest>> = {
-  blossom: { name: "May Day", bare: true, isle: ALDERMERE, market: MILLFORD, where: "the castle yard", tell: "The lord opens his gates: a maypole, and a silver arrow for the best archer", middle: "maypole", folk: { stall: "Linnet", judge: "Old Gawen", plays: "Robin" },
+  blossom: { name: "Spring Gathering", isle: ALDERMERE, market: MILLFORD, where: "the castle yard", tell: "It is Easter, which the church at Millwath keeps, and the lord opens his gates: a maypole, and a silver arrow for the best archer", middle: "maypole", folk: { stall: "Linnet", judge: "Old Gawen", plays: "Robin" },
     contest: cup({ icon: "🏹", doing: "shooting for", rule: "Six arrows at the butts, from behind the rope. Ten for the gold, seven for the red, five, three, and one for hitting straw at all.", how: "Six arrows at the butts by the east wall, from behind the rope: come any time", prizes: "First: 60 coins and the silver arrow. Second: 30 coins and the bright arrow. Third: 15, and the plain one, which flies just as well." },
       { id: "archery", name: "Silver Arrow", kind: "points", sport: "archery", shots: 6, stand: 11.5, at: { x: C.x + 28.6, z: C.z + 11, r: 34 }, from: 8, to: 17, rivals: ["Col", "Wulf", "Serjeant Oda"] }) },
-  derby: { name: "Lake Fair", isle: REALM, where: "Lakeside's green", tell: "The biggest fish out of the lake wins a cup, then a dance on the green", middle: "kettle", folk: { stall: "Averil", judge: "Father Ambrose", plays: "Robin" } },
-  vintage: { name: "Harvest Home", bare: true, icon: "🌾", isle: MILLFORD, where: "the meadow east of Millford's square", tell: "The last sheaf is in: a hunt by day, a long table, and dancing till late", middle: "sheaf", folk: { stall: "Goody Marl", judge: "Aldous the reeve", plays: "Robin" }, colours: ["#c0452f", "#e0b43c", "#6f8f3a", "#f3efe6"],
-    contest: cup({ icon: "🏹", doing: "hunting in", rule: "The most game wins: two for a goat, three for a hind, four for a boar, five for a stag, and more for anything that bites.", how: "Bring down all the game you can within a mile of Millford, with any weapon,", prizes: "First: 60 coins and the golden horn. Second: 30 and the silver one. Third: 15 and the bronze. The meat is yours, whoever wins." },
+  derby: { name: "Lake Fair", isle: REALM, where: "Lakeby's green", tell: "Midsummer: the biggest fish out of the lake wins a cup, then a dance on the green", middle: "kettle", folk: { stall: "Averil", judge: "Father Ambrose", plays: "Robin" } },
+  vintage: { name: "Winter Nights", bare: true, icon: "🌾", isle: MILLFORD, where: "the meadow east of Millwath's square", tell: "The last sheaf is in and winter is at the door: a hunt by day, a long table, and dancing till late", middle: "sheaf", folk: { stall: "Goody Marl", judge: "Aldous the reeve", plays: "Robin" }, colours: ["#c0452f", "#e0b43c", "#6f8f3a", "#f3efe6"],
+    contest: cup({ icon: "🏹", doing: "hunting in", rule: "The most game wins: two for a goat, three for a hind, four for a boar, five for a stag, and more for anything that bites.", how: "Bring down all the game you can within a mile of Millwath, with any weapon,", prizes: "First: 60 coins and the golden horn. Second: 30 and the silver one. Third: 15 and the bronze. The meat is yours, whoever wins." },
       { id: "hunt", name: "Harvest Hunt", kind: "points", sport: "hunt", at: { x: O.x, z: O.z, r: 1600 }, from: 7, to: 16, rivals: ["Perrin", "Amice", "Drew"] }) },
-  lantern: { name: "Candle Night", bare: true, icon: "🕯️", isle: SALTMOUTH, where: "Saltmouth's quay", tell: "The Winter Cup for the most fish from the sea, then a bonfire and candles in the snow", middle: "bonfire", folk: { stall: "Sabina", judge: "Captain Rolf", plays: "Robin" } },
+  lantern: { name: "Yule", bare: true, icon: "🕯️", isle: SALTMOUTH, where: "Saltwick's quay", tell: "Yule, and Christmas at the church in Millwath: the Winter Cup for the most fish from the sea, then a bonfire in the snow and vows sworn aloud", middle: "bonfire", folk: { stall: "Sabina", judge: "Captain Rolf", plays: "Robin" } },
 };
 for (const f of FESTS) Object.assign(f, NEW[f.id]);
 const fest = (id: string) => FESTS.find((f) => f.id === id)!;
@@ -58,12 +60,12 @@ Object.assign(fest("lantern").contest!, { name: "Winter Cup", rivals: ["Old Noll
 
 // ── what is won, bought and kept ──
 const redo = (id: string, o: Partial<(typeof DECOR)[number]>) => Object.assign(DECOR.find((d) => d.id === id)!, o);
-redo("wreath", { name: "May wreath", blurb: "Hawthorn blossom woven on willow" }); redo("derby-reel", { name: "Old reel on a board", blurb: "It landed the winner, forty years ago" });
-redo("amphora", { name: "Harvest jug", icon: "🏺", blurb: "Reapers dancing round it, waist high" }); redo("lantern-string", { name: "String of lanterns", blurb: "They glow at night" });
+redo("wreath", { name: "Spring wreath", blurb: "Hawthorn blossom woven on willow" }); redo("derby-reel", { name: "Old reel on a board", blurb: "It landed the winner, forty years ago" });
+redo("amphora", { name: "Feast jug", icon: "🏺", blurb: "Reapers dancing round it, waist high" }); redo("lantern-string", { name: "String of lanterns", blurb: "They glow at night" });
 const kept = (id: string, name: string, f: string, where: string, season: string) => redo(id, { name, hint: `Dance at ${f} (${season}, ${where})`, blurb: `From ${f}` });
-kept("garland", "Flower garland", "May Day", CASTLE_NAME, "spring"); kept("rosette", "Lake Fair rosette", "the Lake Fair", TOWN, "summer"); kept("wine-cup", "Harvest cup", "Harvest Home", TOWN2, "autumn"); kept("lantern", "Candle lantern", "Candle Night", TOWN3, "winter");
+kept("garland", "Flower garland", "the Spring Gathering", CASTLE_NAME, "spring"); kept("rosette", "Lake Fair rosette", "the Lake Fair", TOWN, "summer"); kept("wine-cup", "Winter Nights cup", "Winter Nights", TOWN2, "autumn"); kept("lantern", "Yule lantern", "Yule", TOWN3, "winter");
 const PLACES = [["gold", "Win", "🥇"], ["silver", "Come second in", "🥈"], ["bronze", "Come third in", "🥉"]] as const;
-for (const [id, what, names] of [["archery", "the Silver Arrow at the castle's May Day", ["Silver arrow", "Bright arrow", "Plain arrow"]], ["hunt", "the Harvest Hunt at Millford", ["Golden horn", "Silver horn", "Bronze horn"]]] as const) PLACES.forEach(([k, how, icon], i) => {
+for (const [id, what, names] of [["archery", "the Silver Arrow at the castle's Spring Gathering", ["Silver arrow", "Bright arrow", "Plain arrow"]], ["hunt", "the Harvest Hunt at Millwath", ["Golden horn", "Silver horn", "Bronze horn"]]] as const) PLACES.forEach(([k, how, icon], i) => {
   if (!DECOR.some((d) => d.id === `${id}-${k}`)) DECOR.push({ id: `${id}-${k}`, name: names[i]!, icon, slot: "shelf", collect: "trophy", hint: `${how} ${what}`, blurb: ["Best of them all, that day", "Second, and closer than it sounds", "Third, and glad of it"][i]! });
 });
 
@@ -91,13 +93,21 @@ const MID: Record<NonNullable<Fest["middle"]>, Do & { again: string }> = {
 };
 const PLATE: Record<string, string> = { blossom: "🍗 White bread and strawberries, from the lord's own kitchen", derby: "🍗 Bread, stew and plums. The whole town cooked", vintage: "🍗 Ham, apples and new ale, and more ham", lantern: "🍗 Hot pies, passed from hand to hand in the snow" };
 
-/** what there is to do at the feasts, and what marks today's on the map */
-export function feasts(h: H): Extra[] {
+/** a vow to swear at the Yule fire (its quest is in quests.ts, by the same id) */
+export type Vow = { id: string; icon: string; name: string; sub: string };
+/** what there is to do at the feasts, and what marks today's on the map; `vows` are sworn at Yule (`swear`: false if it can't be taken on) */
+export function feasts(h: H, vows: readonly Vow[], swear: (id: string, c: PlaceCtx) => boolean): Extra[] {
   const on = (f: Fest, c: ExtraCtx) => !!festHere(f.isle, c.clock().day, c.clock().hour), list: Place[] = [], shown: Shown[] = [];
   for (const f of FESTS) {
     const s = FAIRS[f.isle]!, food = at(f.isle, "food"), stall = at(f.isle, "stall"), y = (p: { x: number; z: number }) => h(p.x, p.z), mid = MID[f.middle!];
     const eat: Place = { id: `${f.id}-food`, near: spot(food.x, y(food), food.z, 2.4), acts: (c, m) => { const o = onceADay(c, m, "ate"); return on(f, c) && o.ready ? [{ id: "feast-food", icon: "🍗", label: "Help yourself", go: () => { o.done(); c.feed(30); c.drink?.(30); c.say(PLATE[f.id]!, 2.4); } }] : []; } };
-    const middle: Place = { id: `${f.id}-mid`, near: spot(s.x, y(s), s.z, 2.3), acts: (c, m) => (on(f, c) ? [{ id: "feast-mid", icon: mid.icon, label: mid.label, last: true, go: () => { const o = onceADay(c, m, "had"); if (!o.ready) { c.say(mid.again, 1.8); return; } o.done(); c.sound("rustle"); mid.go(c); } }] : []) };
+    const aloud = (c: PlaceCtx, m: Marks) => c.panel("🛡️ Swear a vow", () => vows.map((v) => ({ icon: v.icon, name: v.name, sub: v.sub, btn: "Swear", ok: onceADay(c, m, "vowed").ready, go: () => {
+      const o = onceADay(c, m, "vowed"); if (!o.ready) return;
+      if (!swear(v.id, c)) { c.say("You have enough on your hands to keep one more vow", 2.6); return; }
+      o.done(); c.close(); c.sound("bell"); c.say(`🛡️ You swear it aloud before them all: ${v.name.toLowerCase()}`, 3.4);
+    } })));
+    const middle: Place = { id: `${f.id}-mid`, near: spot(s.x, y(s), s.z, 2.3), acts: (c, m) => (!on(f, c) ? [] : [{ id: "feast-mid", icon: mid.icon, label: mid.label, last: true, go: () => { const o = onceADay(c, m, "had"); if (!o.ready) { c.say(mid.again, 1.8); return; } o.done(); c.sound("rustle"); mid.go(c); } },
+      ...(f.id === "lantern" && onceADay(c, m, "vowed").ready ? [{ id: "feast-vow", icon: "🛡️", label: "Swear a vow", last: true, go: () => aloud(c, m) }] : [])]) };
     list.push(eat, middle);
     const tap = (id: string, p: { x: number; z: number }, up: number, r: number, what: (c: PlaceCtx) => PlaceAct | undefined) => shown.push(tapFor(`tap-${f.id}-${id}`, p.x, y(p) + up, p.z, r, what));
     const marks = (p: Place): Marks => places.of(p.id);

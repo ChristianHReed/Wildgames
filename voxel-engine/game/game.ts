@@ -4782,14 +4782,15 @@ class CozyGame implements Game {
     const by0 = this.worn; this.hunger = by || setting.survival ? Math.max(setting.survival ? ROUND.food : WAKE_HUNGER, this.hunger) : WAKE_HUNGER;
     this.wx.hour += 2; if (this.wx.hour >= 24) { this.wx.hour -= 24; this.wx.day++; } sky.hour = this.wx.hour;
     const bill = paid >= fare ? `The ride cost ${fare} 🪙.` : paid > 0 ? `The ride is ${fare} 🪙: he took the ${paid} 🪙 you had.` : `The ride is ${fare} 🪙, but your purse was empty, so he let it go.`;
-    const inn = setting.survival ? this.nearestInn() : null;
+    const inn = setting.survival ? this.nearestInn() : null, bearer = inn ? this.extras.find((x) => x.bearer)?.bearer : undefined;
+    const carried = !inn ? "" : bearer ? `${bearer.told(inn.town)}${paid > 0 ? ` ${paid} 🪙 fell from your purse on the way.` : ""}` : `A passing carter found you and took you to the inn at ${inn.town}, the nearest town. ${bill}`;
     if (setting.survival) { const V = this.vit; V.water = Math.max(V.water, ROUND.water); V.sleep = Math.max(V.sleep, ROUND.sleep); this.hearts = ROUND.hearts; this.worn = null; this.mendT = 0; }
-    const text = inn ? `<b>${by ? `🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you` : by0 === "water" ? "😵 You collapsed from thirst" : by0 === "sleep" ? "😵 You collapsed, worn out" : "😵 You collapsed from hunger"}</b>A passing carter found you and took you to the inn at ${inn.town}, the nearest town. ${bill}<br><br>${by ? "Shout, throw it food, or raise your guard before it springs" : "Eat, drink and get some sleep 🍞"}`
+    const text = inn ? `<b>${by ? `🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you` : by0 === "water" ? "😵 You collapsed from thirst" : by0 === "sleep" ? "😵 You collapsed, worn out" : "😵 You collapsed from hunger"}</b>${carried}<br><br>${by ? "Shout, throw it food, or raise your guard before it springs" : "Eat, drink and get some sleep 🍞"}`
       : by ? `<b>🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you</b>The ferryman frightened it off and carried you home. ${bill}<br><br>Shout, throw it food, or raise your guard before it springs`
       : `<b>😵 You passed out from hunger</b>The ferryman found you and carried you home. ${bill}<br><br>Eat something soon 🍞`;
     this.faintText = text; this.faintLag = by || inn ? 1.1 : 0; buzz([60, 80, 60]); // (beaten down, you are seen to fall before it goes dark)
     this.faintGo = () => {
-      if (inn) { this.standAt(inn.x, inn.z, inn.yaw); this.save(); return; }
+      if (inn) { this.standAt(inn.x, inn.z, inn.yaw); bearer?.setDown(inn.x, inn.z, inn.yaw); this.save(); return; }
       if (away !== null && ferry?.carryHome && !saves.visit.on) { wake = text; this.save(); ferry.carryHome(this.ctx); }
       else { this.toDoor(); this.save(); }
     };

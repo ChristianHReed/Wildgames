@@ -1,5 +1,5 @@
 /**
- * What stands in the workshops of Millford and the castle's rooms, as rooms.ts does for Lakeside: each trade's own
+ * What stands in the workshops of Millwath and the castle's rooms, as rooms.ts does for Lakeby: each trade's own
  * fittings along the left wall (the vats, the kiln, the mill's stones), in the house's own space (its front door to +z),
  * on its floor at 0.2 m. The table, the stair and the lamps are the house's (island/med-kit.ts medHouse).
  *

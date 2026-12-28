@@ -1,6 +1,6 @@
 /**
- * Millford, west of Lakeside by the wagon road: a market town on a river, under the castle's hill. Its square has a stone cross and a church beside it; the miller, the brewer, the tanner, the potter, the
- * chandler and the butcher sell what Lakeside hasn't got, and buy what it has.
+ * Millwath, west of Lakeby by the wagon road: a market town on a river, under the castle's hill. Its square has a stone cross and a church beside it; the miller, the brewer, the tanner, the potter, the
+ * chandler and the butcher sell what Lakeby hasn't got, and buy what it has.
  *
  * Only the plan is here, in metres from the middle of its square (`O`; x east, z south, toward the river); what there is to
  * do in it is millford-life.ts.
@@ -39,8 +39,8 @@ export const HOUSES: Built[] = [
   { ...post(-9, 31, E), seed: 210, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubB, chimney: true, room: "home", who: "Dunstan", what: "The first cottage on the south lane" },
   { ...post(8.5, 33, W), seed: 211, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daubC, chimney: true, room: "home", who: "Meriel", what: "The cottage across the south lane" },
   { ...post(-10, 43, E), seed: 212, hx: 3.255, hz: 2.755, floors: 2, roof: "shingle", daub: M.daub, chimney: true, room: "home", who: "Gervase", what: "The tall house at the end of the south lane" },
-  { ...post(-9.5, -33, E), seed: 213, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daubD, chimney: true, room: "home", who: "Edony", what: "The cottage on the Lakeside road" },
-  { ...post(8, -36, W), seed: 214, hx: 2.755, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubB, chimney: true, door: 1, room: "home", who: "Ralf", what: "The tall cottage on the Lakeside road" },
+  { ...post(-9.5, -33, E), seed: 213, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daubD, chimney: true, room: "home", who: "Edony", what: "The cottage on the Lakeby road" },
+  { ...post(8, -36, W), seed: 214, hx: 2.755, hz: 2.755, floors: 2, roof: "thatch", daub: M.daubB, chimney: true, door: 1, room: "home", who: "Ralf", what: "The tall cottage on the Lakeby road" },
   { ...post(-38, -9, N), seed: 215, hx: 2.755, hz: 2.255, floors: 1, roof: "thatch", daub: M.daub, chimney: true, door: 1, room: "home", who: "Sabina", what: "The cottage on the castle road, north side" },
   { ...post(-40, 10, S), seed: 216, hx: 3.255, hz: 2.755, floors: 1, roof: "thatch", daub: M.daubC, chimney: true, room: "home", who: "Walter", what: "The cottage on the castle road, south side" },
 ];
@@ -56,14 +56,14 @@ export const STANDS: Post[] = [post(27, 5.6, E), post(27, 9.2, E)], RAIL = post(
 export const JETTY = { x: O.x + 61.6, z: O.z + 65.2, yaw: Math.PI / 4, len: 9 };
 export const QUAY = p(56, 60);
 /** boats on the river tie up here, and trade at the market (game/layout.ts `Harbour`: nobody keeps one here) */
-export const LANDING = (_h: (x: number, z: number) => number): Harbour => ({ id: "millford", name: "Millford's landing", isle: "millford", x: JETTY.x + 6, z: JETTY.z + 6, r: 34, sells: [], berths: {} });
+export const LANDING = (_h: (x: number, z: number) => number): Harbour => ({ id: "millford", name: "Millwath's landing", isle: "millford", x: JETTY.x + 6, z: JETTY.z + 6, r: 34, sells: [], berths: {} });
 export const VEG = [[91, "cabbage", 14, 21], [92, "lettuce", -17, 29], [93, "pumpkin", -18.5, 41]] as const;
 export const HAY: P2[] = [p(-52, 6.4), p(-33, 14), p(22, 40), p(20, 43)];
 const WHEAT: Rect[] = [{ x0: O.x - 82, z0: O.z + 8, x1: O.x - 60, z1: O.z + 20 }];
 export const PASTURE: Rect = { x0: O.x + 22, z0: O.z + 34, x1: O.x + 44, z1: O.z + 54 };
 const strip = (x0: number, z0: number, x1: number, z1: number, a: string, b: string): [Rect, RGB, RGB] => [{ x0: O.x + x0, z0: O.z + z0, x1: O.x + x1, z1: O.z + z1 }, hex(a), hex(b)];
 /** the open fields, as colours: cut wheat, ploughland, greens, cut wheat, ploughland, greens */
-/** the meadow Harvest Home is held on, east of the square (feasts.ts) */
+/** the meadow Winter Nights is held on, east of the square (feasts.ts) */
 export const FAIR = { x: O.x + 33, z: O.z + 24, r: 4, gap: 2.4 };
 export const STRIPS = [strip(-104, -50, -58, -38, "#c9b06a", "#b99f5a"), strip(-104, -36, -58, -26, "#7d6040", "#6d5236"), strip(-104, -24, -58, -14, "#86a24c", "#7a9642"), strip(-56, -50, -20, -24, "#c9b06a", "#b99f5a"), strip(14, -62, 58, -46, "#7d6040", "#6d5236"), strip(40, -44, 66, -16, "#86a24c", "#7a9642")];
 

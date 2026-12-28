@@ -58,13 +58,15 @@ export type Quest = {
   /** quests to be done before it */
   needs?: readonly string[];
   daily?: boolean;
+  /** nobody offers it: it is sworn (`Quests.swear`), and can be sworn again once it is done */
+  sworn?: boolean;
 };
 /** one told once, or what one of every day is on a day */
 export type Told = Quest | { id: string; on(day: number): Quest };
 
 export const PREY: Record<Prey, { one: string; many: string; icon: string; kinds: readonly string[] }> = {
   deer: { one: "deer", many: "deer", icon: "🦌", kinds: ["stag", "hind"] }, boar: { one: "boar", many: "boar", icon: "🐗", kinds: ["boar"] }, goat: { one: "mountain goat", many: "mountain goats", icon: "🐐", kinds: ["goat"] },
-  wolf: { one: "wolf", many: "wolves", icon: "🐺", kinds: ["wolf"] }, bear: { one: "bear", many: "bears", icon: "🐻", kinds: ["bear"] }, lion: { one: "mountain lion", many: "mountain lions", icon: "🐆", kinds: ["lion"] },
+  wolf: { one: "wolf", many: "wolves", icon: "🐺", kinds: ["wolf"] }, bear: { one: "bear", many: "bears", icon: "🐻", kinds: ["bear"] }, lion: { one: "lynx", many: "lynxes", icon: "🐆", kinds: ["lion"] },
 };
 /** what you are called, by quests done; and what each title adds to the pay of the daily ones */
 export const TITLES: readonly (readonly [number, string])[] = [[0, "Stranger"], [3, "Useful hand"], [8, "Huntsman"], [16, "Squire"], [30, "Champion of the realm"]];
@@ -134,7 +136,7 @@ export class Quests implements Extra {
   private get mine(): { q: Quest; st: State; step: Step }[] { return Object.entries(this.on).map(([id, st]) => { const q = this.quest(id, st.d)!; return { q, st, step: q.steps[st.s]! }; }); }
   /** those somebody would give you today, the tales first */
   private open(day: number): Quest[] {
-    return this.list.flatMap((t) => { const q = this.quest(t.id, day)!, did = this.done[t.id] ?? 0; return this.on[t.id] || (q.daily ? did === day + 1 : did) || q.needs?.some((n) => !this.done[n]) ? [] : [q]; }).sort((a, b) => +!!a.daily - +!!b.daily);
+    return this.list.flatMap((t) => { const q = this.quest(t.id, day)!, did = this.done[t.id] ?? 0; return q.sworn || this.on[t.id] || (q.daily ? did === day + 1 : did) || q.needs?.some((n) => !this.done[n]) ? [] : [q]; }).sort((a, b) => +!!a.daily - +!!b.daily);
   }
   get title() { let i = 0; while (i + 1 < TITLES.length && this.total >= TITLES[i + 1]![0]) i++; return i; }
   private pay(q: Quest, st?: State) { return Math.round(q.pay * (q.daily ? 1 + RAISE * this.title : 1) * (st?.late ? 0.5 : 1)); }
@@ -144,6 +146,12 @@ export class Quests implements Extra {
   private take(q: Quest, c: PlaceCtx) {
     if (this.on[q.id] || Object.keys(this.on).length >= MOST) return;
     this.on[q.id] = { d: this.day, s: 0, n: 0 }; this.follow = q.id; this.begin(q, 0); this.lookT = 0; this.save(); c.sound("rustle");
+  }
+  /** take on a vow (a `sworn` quest): false if it is in hand already, or your hands are full */
+  swear(id: string, c: PlaceCtx): boolean {
+    this.day = Math.floor(c.clock().day);
+    const q = this.quest(id, this.day); if (!q?.sworn || this.on[id] || Object.keys(this.on).length >= MOST) return false;
+    delete this.done[id]; this.take(q, c); return true;
   }
   private begin(q: Quest, s: number) { const t = q.steps[s]; delete this.left[q.id]; delete this.came[q.id]; if (t?.do === "ride") this.left[q.id] = t.secs; }
   private drop(id: string) { delete this.on[id]; delete this.left[id]; if (this.follow === id) this.follow = this.mine[0]?.q.id ?? null; this.lookT = 0; this.save(); }

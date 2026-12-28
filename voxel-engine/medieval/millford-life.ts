@@ -1,7 +1,7 @@
 /**
- * What there is to do in Millford (millford.ts is its plan): the brewer, the potter, the chandler, the butcher, the tanner and
+ * What there is to do in Millwath (millford.ts is its plan): the brewer, the potter, the chandler, the butcher, the tanner and
  * the miller at their trades, the Black Swan, the guild's book of prices, the church and its bell, the mill's wheel, the
- * market stalls, and a notice board of its own. The same lists over the same places and trades as Lakeside (lakeside.ts).
+ * market stalls, and a notice board of its own. The same lists over the same places and trades as Lakeby (lakeside.ts).
  */
 import { feastStops, feastWork } from "./feasts";
 import { served, type Dish } from "./dishes";
@@ -10,6 +10,7 @@ import { Errands, type Stop } from "../game/errands";
 import { priceOf } from "../game/economy";
 import { label } from "../game/cook";
 import { ISLE_NAME } from "../game/kit";
+import { festOn } from "../game/festivals";
 import type { Extra } from "../game/layout";
 import type { Spot } from "../game/kitchen";
 import { Places, onceADay, spot, tradePlace, type Place, type PlaceCtx, type Row, type Trade } from "../game/places";
@@ -76,8 +77,8 @@ const guild: Trade = {
 };
 const MENU: Dish[] = [{ icon: "🥧", name: "Eel pie", fills: 60, cost: 12 }, { icon: "🌭", name: "Sausages and mash", fills: 45, cost: 9 }, { icon: "🥖", name: "Yesterday's bread, toasted", fills: 18, cost: 3 }];
 const RUMOURS = [
-  "“Bread! If someone brought bread from Lakeside every day they'd be rich by winter.”", "“Ysolt's clay is free if you'll dig it. The bank below the tannery.”", "“Up at the castle the serjeant lends beds to anyone who's done her three good turns.”",
-  "“The burners half way to Lakeside always have a load of charcoal wants fetching.”", "“You can shoot at the butts in the castle yard. Nobody minds, so long as it's the butts you hit.”", "“Edric in Lakeside says I owe him for a barrel. I say it leaked.”",
+  "“Bread! If someone brought bread from Lakeby every day they'd be rich by winter.”", "“Ysolt's clay is free if you'll dig it. The bank below the tannery.”", "“Up at the castle the serjeant lends beds to anyone who's done her three good turns.”",
+  "“The burners half way to Lakeby always have a load of charcoal wants fetching.”", "“You can shoot at the butts in the castle yard. Nobody minds, so long as it's the butts you hit.”", "“Edric in Lakeby says I owe him for a barrel. I say it leaked.”",
   "“If the mill stops, look to the sluice. Boys.”", "“Lord Aldermere is a fair man, if you catch him after breakfast.”",
 ];
 const inn: Trade = {
@@ -96,16 +97,21 @@ const WANTS: Partial<Record<string, Stop["wants"]>> = {
   butcher: [{ item: "Wild meat", n: 5, pay: 60 }, { item: "Salt", n: 8, pay: 18 }], tanner: [{ item: "Hide", n: 3, pay: 52 }], guild: [{ item: "Cloth", n: 2, pay: 84 }], mill: [{ item: "Wheat", n: 20, pay: 46 }],
 };
 
+/** Easter and Christmas at the church (words from the King James Bible: Matthew 28:6 and Luke 2:11) */
+const HOLY: Record<string, { name: string; say: string }> = {
+  spring: { name: "Easter", say: "⛪ “He is not here: for he is risen.” Easter Day, and the whole church sings" },
+  winter: { name: "Christmas", say: "⛪ “For unto you is born this day in the city of David a Saviour, which is Christ the Lord.” Candles in every window" },
+};
 export function millford(h: H, teams: Teams) {
   const at = (o: Built) => ({ x: o.x, y: h(o.x, o.z), z: o.z, yaw: o.yaw }), y = (x: number, z: number) => h(x, z), room = (r: Built["room"]) => { const o = houseOf(r); return inside(o, h(o.x, o.z) + FLOOR); };
   const stops: Stop[] = HOUSES.map((o) => { const [x, z] = within(o, 0, o.hz + 1.2); return { id: `${ID}/${o.room === "home" ? o.who.toLowerCase() : o.room}`, who: o.who, what: o.what, x, y: h(x, z), z, wants: WANTS[o.room], hauls: o.room === "brewery" || o.room === "inn" }; });
-  const work = new Errands(ID, [...stops, ...lakesidePost(h), ...saltmouthPost(h), ...feastStops(h)], { feasts: feastWork(MILLFORD), name: "Millford", also: ORDERS, quay: { x: QUAY[0], y: h(...QUAY), z: QUAY[1], what: "at the river landing" }, far: LANDS.millford.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
+  const work = new Errands(ID, [...stops, ...lakesidePost(h), ...saltmouthPost(h), ...feastStops(h)], { feasts: feastWork(MILLFORD), name: "Millwath", also: ORDERS, quay: { x: QUAY[0], y: h(...QUAY), z: QUAY[1], what: "at the river landing" }, far: LANDS.millford.map((f) => ({ ...f, y: h(f.x, f.z) })), carts: () => [...teams.wagons], loads: (c) => PERK.loads(c.rank?.("trader") ?? 0), haulage: (c) => PERK.haulage(c.rank?.("trader") ?? 0) });
   const name = () => work.name(), stall = (o: { x: number; z: number }) => spot(o.x, h(o.x, o.z), o.z, 2.3);
   const list: Place[] = [
     tradePlace(brewer, room("brewery"), "Brewhouse", name), tradePlace(potter, room("potter"), "Pottery", name), tradePlace(chandler, room("chandler"), "Chandler", name), tradePlace(butcher, room("butcher"), "Butcher", name),
     tradePlace(tanner, room("tanner"), "Tannery", name), tradePlace(miller, room("mill"), "Watermill", name), tradePlace(guild, room("guild"), "Guildhall", name), tradePlace(inn, room("inn"), "Order at the Black Swan", name),
     tradePlace(brewer, stall(STALLS.ale), "Ale stall", name), tradePlace(potter, stall(STALLS.pots), "Pot stall", name), tradePlace(tanner, stall(STALLS.hides), "Leather stall", name),
-    boardPlace("board", "Millford notice board", BOARD.x, y(BOARD.x, BOARD.z), BOARD.z + 0.6, work), wellPlace("well", WELL[0], y(...WELL), WELL[1]), stablePlace("stable", RAIL.x, y(RAIL.x, RAIL.z), RAIL.z, STANDS, teams), bargePlace(ID, landings(h)),
+    boardPlace("board", "Millwath notice board", BOARD.x, y(BOARD.x, BOARD.z), BOARD.z + 0.6, work), wellPlace("well", WELL[0], y(...WELL), WELL[1]), stablePlace("stable", RAIL.x, y(RAIL.x, RAIL.z), RAIL.z, STANDS, teams), bargePlace(ID, landings(h)),
   ];
   const io = houseOf("inn"), iy = h(io.x, io.z);
   innBeds(io.hx, io.hz).forEach((b, i) => list.push(bedPlace(`inn-bed-${i}`, b, iy + b.y, io.yaw, (x, z) => within(io, x, z), { cost: BED, hungry: "Too hungry to sleep! Winifred has eel pie downstairs" })));
@@ -121,10 +127,15 @@ export function millford(h: H, teams: Teams) {
   } }]; } });
   list.push(daily("altar", altar.x, cy, altar.z, 1.7, "🙏", "Kneel a while", (c) => { c.rest(3); c.say("🙏 Quiet, and the light through blue glass", 2.6); }));
   list.push({ id: "font", near: spot(font.x, cy, font.z, 1.2), acts: () => [{ id: "font", icon: "💧", label: "Dip your fingers", go: (c) => { c.sound("pour"); c.say("💧 Cold as the river it came from", 1.8); } }] });
+  // the two holy days the church keeps, on the days of the spring and winter feasts
+  list.push({ id: "service", near: spot(CHURCH_AT.x, cy, CHURCH_AT.z, CHURCH_AT.hz), acts: (c, m) => {
+    const holy = c.clock().hour >= 6 ? HOLY[festOn(c.clock().day)?.season ?? ""] : undefined; if (!holy) return [];
+    return [{ id: "service", icon: "⛪", label: `Join the ${holy.name} service`, go: () => { const o = onceADay(c, m, "service"); c.sound("bell"); if (o.ready) { o.done(); c.rest(3); } c.say(holy.say, 6); } }];
+  } });
   const by = h(BELL_AT.x, BELL_AT.z), belfry = by + 8.02;
   list.push({ id: "bell", near: (x, fy, z) => Math.hypot(x - BELL_AT.x, z - BELL_AT.z) < 2.3 && (Math.abs(fy - by) < 1.6 || Math.abs(fy - belfry) < 1.6), acts: (c) => (c.me.footY > by + 6
     ? [{ id: "bell-down", icon: "🪜", label: "Climb down", go: () => c.put(BELL_AT.x + 0.9, by + 0.22, BELL_AT.z, BELL_AT.yaw) }]
-    : [{ id: "bell-ring", icon: "🔔", label: "Ring the bell", go: () => { c.sound("bell"); c.buzz?.(30); c.say(["🔔 It carries all the way to the castle", "🔔 Every dog in Millford has something to say about it", "🔔 The rope nearly takes you up with it"][Math.floor(c.clock().hour * 7) % 3]!, 2.2); } }, { id: "bell-up", icon: "🪜", label: "Climb to the bell", go: () => { c.put(BELL_AT.x + 0.9, belfry, BELL_AT.z, BELL_AT.yaw); c.sound("knock"); c.say("Roofs, the river, and the castle on its hill", 2.6); } }]) });
+    : [{ id: "bell-ring", icon: "🔔", label: "Ring the bell", go: () => { c.sound("bell"); c.buzz?.(30); c.say(["🔔 It carries all the way to the castle", "🔔 Every dog in Millwath has something to say about it", "🔔 The rope nearly takes you up with it"][Math.floor(c.clock().hour * 7) % 3]!, 2.2); } }, { id: "bell-up", icon: "🪜", label: "Climb to the bell", go: () => { c.put(BELL_AT.x + 0.9, belfry, BELL_AT.z, BELL_AT.yaw); c.sound("knock"); c.say("Roofs, the river, and the castle on its hill", 2.6); } }]) });
   list.push({ id: "cross", near: spot(CROSS[0], y(...CROSS), CROSS[1], 2.9), acts: () => [{ id: "cross", icon: "✝️", label: "Read the cross", last: true, go: (c) => c.say("“Fair weight and open hand. Whoso cheats here, let the river have him.”", 3.6) }] });
 
   // the mill's wheel, and the sluice that stops it
@@ -152,7 +163,7 @@ export function millford(h: H, teams: Teams) {
   return { stations, work, extras: (): Extra[] => [work, show, show.mark, wheel, places, new Folk(h, millfolk(h))] };
 }
 
-/** the sheep and hens of Millford (they are kept with Lakeside's: folk.ts) */
+/** the sheep and hens of Millwath (they are kept with Lakeby's: folk.ts) */
 export const MILLFORD_PENS = [
   { kind: "sheep" as const, n: 8, x0: PASTURE.x0 + 1, z0: PASTURE.z0 + 1, x1: PASTURE.x1 - 1, z1: PASTURE.z1 - 1 },
   { kind: "hen" as const, n: 5, x0: O.x - 21, z0: O.z + 26, x1: O.x - 15, z1: O.z + 33 }, { kind: "hen" as const, n: 4, x0: O.x + 11, z0: O.z + 27, x1: O.x + 15, z1: O.z + 32 },
@@ -175,5 +186,5 @@ function millfolk(h: H): Job[] {
   jobs.push(...customerJobs(MILLFORD, REGULARS, MARKET_NOW));
   return jobs;
 }
-/** Millford's market, as the game trades at it (app.ts) */
-export const MARKET_NOW = { x: MARKET.x, z: MARKET.z, yaw: MARKET.yaw, name: "Millford market", prices: {} as Record<string, number> };
+/** Millwath's market, as the game trades at it (app.ts) */
+export const MARKET_NOW = { x: MARKET.x, z: MARKET.z, yaw: MARKET.yaw, name: "Millwath market", prices: {} as Record<string, number> };

@@ -19,7 +19,7 @@
 import type { AnimalTarget, Extra, ExtraCtx } from "../../game/layout";
 import { Carver } from "../../farm/tools";
 import { buildParts, bodyOf, DEFAULT_LOOK, SKINS, EYES, FACES, type Look as CharLook } from "../../farm/looks";
-import { NECK, SHOULDER } from "../../farm/style";
+import { NECK, SHOULDER, TOON } from "../../farm/style";
 import { normalsOf, setNormals, softNormals, writeSoft } from "../../farm/soft";
 import { BEAST_ROOM, coatOf, drawBeast, moveBeast, standing, type BeastPose, type Kind } from "./beasts";
 import { sky } from "../../farm/sky";
@@ -95,6 +95,9 @@ const PERSON_PARTS = new Map<string, Parts>();
 /** further off than `from` metres people are drawn from parts whose corners are drawn together in cells this big (m): about
  * a pixel or two on a phone from there */
 const COARSER = [{ from: 13, cell: 0.03 }, { from: 32, cell: 0.06 }] as const;
+/** the painted film's people (style.ts TOON) have half as much to them again, so they are drawn simpler sooner */
+const COARSER_TOON = [{ from: 9, cell: 0.022 }, { from: 24, cell: 0.05 }] as const;
+const coarseness = () => (TOON ? COARSER_TOON : COARSER);
 const COARSE = new WeakMap<Tri, Tri[]>();
 /** a part's triangles: x y z r g b a corner */
 type Tri = Float32Array;
@@ -102,7 +105,7 @@ type Tri = Float32Array;
 function coarser(tris: Tri, k: number): Tri {
   let had = COARSE.get(tris); if (!had) COARSE.set(tris, (had = []));
   if (had[k]) return had[k]!;
-  const s = COARSER[k]!.cell, V = tris.length / 6, cell = new Int32Array(V), ids = new Map<string, number>(), sum: number[] = [], N = normalsOf(tris);
+  const s = coarseness()[k]!.cell, V = tris.length / 6, cell = new Int32Array(V), ids = new Map<string, number>(), sum: number[] = [], N = normalsOf(tris);
   for (let v = 0; v < V; v++) {
     // (corners of one colour only: a sleeve must not sink into the arm in it, nor hair into the head)
     const key = [0, 1, 2].map((a) => Math.round(tris[v * 6 + a]! / s)).join() + [3, 4, 5].map((a) => Math.round(tris[v * 6 + a]! * 6)).join();
@@ -257,7 +260,7 @@ const a = animal({ id: this.animals.length, kind, pen, x, z, y: heightAt(x, z), 
       if (!p.parts) { if (built) continue; p.parts = personParts(p.look); built = true; }
       if (!this.sight.sees(p.x, p.y + 1, p.z, 3.5)) continue; // (a rod reaches out that far)
       const d = Math.hypot(p.x - eye[0]!, p.z - eye[2]!);
-      this.soft = d < SOFT; this.far = d < COARSER[0].from ? -1 : d < COARSER[1].from ? 0 : 1;
+      this.soft = d < SOFT; const far = coarseness(); this.far = d < far[0].from ? -1 : d < far[1].from ? 0 : 1;
       this.drawPerson(p);
     }
     for (const a of this.animals) if (near(a.x, a.z) && this.sight.sees(a.x, a.y + 0.5, a.z, 1.4)) this.drawAnimal(a, Math.hypot(a.x - eye[0]!, a.z - eye[2]!));

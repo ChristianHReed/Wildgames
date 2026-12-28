@@ -26,7 +26,7 @@ import { LAMP, GLASSES, doorsMesh, type Light } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
-import { COZY } from "./style";
+import { COZY, TOON } from "./style";
 import { SOFT_GLSL } from "./soft";
 import { ringFor, cellOf, GROW } from "./lod";
 import { sky, lightAt as skyLight, moonDir, sunDir as sunIn } from "./sky";
@@ -112,7 +112,11 @@ vec3 sky(vec3 d) {
   float h = max(d.y, 0.0), s = max(dot(d, uSun), 0.0), m = max(dot(d, uMoonAt), 0.0) * uMoonlit;
 #ifdef COZY
   // a clear storybook blue: pale and minty at the horizon, a saturated sky blue overhead
+#ifdef TOON
+  vec3 c = mix(vec3(0.66, 0.85, 0.88) * 1.12, vec3(0.085, 0.31, 0.72) * 1.2, pow(h, 0.55)); // (a painted cerulean)
+#else
   vec3 c = mix(vec3(0.62, 0.86, 0.98) * 1.1, vec3(0.10, 0.40, 1.0) * 1.25, pow(h, 0.5));
+#endif
   c += vec3(1.0, 0.86, 0.66) * (pow(s, 6.0) * 0.35 + pow(s, 48.0) * 0.7);
   if (d.y < 0.0) c = mix(c, vec3(0.6, 0.78, 0.78) * 0.95, min(-d.y * 4.0, 1.0));
   // the night: a deep, readable navy rather than black
@@ -132,6 +136,22 @@ vec3 sky(vec3 d) {
   c = mix(c, vec3(1.25, 0.55, 0.32) * (0.5 + 0.9 * pow(s, 3.0)) + vec3(0.25, 0.1, 0.25) * h, uDusk * pow(1.0 - h, 2.5) * 0.85);
 #endif
   vec3 col = mix(n, c, uDay);
+#ifdef TOON
+  // heaped summer clouds standing along the horizon, as painted skies have them: lumpy bright crowns, lavender feet
+  if (d.y > 0.0 && d.y < 0.46) {
+    vec2 az = d.xz / max(length(d.xz), 1e-4);
+    float big = fbm(az * 2.3 + vec2(uTime * 0.0015, 3.7)), top = 0.02 + 0.36 * smoothstep(0.4, 0.7, big);
+    vec2 q = vec2(az.x * 17.0 + d.y * 13.0, az.y * 17.0 - d.y * 11.0);
+    float puff = fbm(q), edge = d.y - top - (puff - 0.5) * 0.17;
+    float in_ = smoothstep(0.004, -0.004, edge) * smoothstep(0.05, 0.12, top);
+    if (in_ > 0.0) {
+      float crown = smoothstep(-0.11, -0.015, edge - (fbm(q * 0.6 + 11.0) - 0.5) * 0.16);
+      vec3 cl = mix(vec3(0.60, 0.66, 0.90) * 1.45, vec3(1.0, 0.97, 0.90) * 2.5, max(crown, smoothstep(0.54, 0.62, puff) * 0.55));
+      cl *= mix(0.04, 1.0, uDay) * mix(vec3(1.0), vec3(1.22, 0.74, 0.6), uDusk * 0.8);
+      col = mix(col, cl, in_ * smoothstep(0.0, 0.1, d.y) * (1.0 - 0.8 * uCloud));
+    }
+  }
+#endif
   // overcast: a flat grey, darker in rain
   float g = dot(col, vec3(0.3, 0.5, 0.2));
   return mix(col, vec3(g * 0.95, g, g * 1.06) * (1.0 - 0.25 * uWet), uCloud * 0.85);
@@ -171,9 +191,16 @@ vec3 filmic(vec3 x) { float l = dot(x, vec3(0.2126, 0.7152, 0.0722)); x = max(mi
 // the cozy grade: a little more colour, gentle contrast, and the darks lifted toward a soft lavender (nothing goes
 // harsh black), a touch of warmth in the lights
 vec3 toScreen(vec3 c) {
+#ifdef TOON
+  // painted: colours a little quieter, the darks lifted toward a blue green, the lights warm as old paper
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(mix(vec3(l), c, 1.1), 0.0) * mix(vec3(0.42, 0.5, 0.85), vec3(1.0), uDay); // (night: a moonlit blue)
+  c = pow(filmic(c / 0.96), vec3(1.0 / 2.2));
+  return c * vec3(0.965, 0.955, 0.915) + vec3(0.03, 0.042, 0.066) * (1.0 - c) + vec3(0.024, 0.018, 0.0) * c;
+#else
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(mix(vec3(l), c, 1.25), 0.0) * mix(vec3(0.42, 0.5, 0.85), vec3(1.0), uDay); // (night: a moonlit blue)
   c = pow(filmic(c / 0.96), vec3(1.0 / 2.2));
   return c * vec3(0.96, 0.96, 0.93) + vec3(0.028, 0.022, 0.05) * (1.0 - c) + vec3(0.02, 0.014, 0.0) * c;
+#endif
 }
 #else
 vec3 toScreen(vec3 c) { return pow(filmic(c), vec3(1.0 / 2.2)); }
@@ -184,6 +211,9 @@ const VS = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aCol;
 layout(location=2) in vec4 iAt; layout(location=3) in float iScale;
 uniform mat4 uVP; uniform float uTime; uniform float uCell; uniform float uWind; uniform vec2 uSeaOff;
+#ifdef INK
+uniform vec3 uEye; uniform vec3 uInk; // (the view's width and height, and the pixels a metre covers a metre away)
+#endif
 out vec3 vW; out vec4 vCol; out float vSmooth; out float vCell; out float vPlant;
 ${SEA_GLSL}
 ${SOFT_GLSL}
@@ -219,6 +249,28 @@ void main(){
   vW = w; vCol = vec4(aCol.rgb, min(a, 1.0)); gl_Position = uVP * vec4(g, 1.0);
   // people are lit softly (soft.ts): their normals ride in the three numbers they have no other use for, marked by an alpha of 2
   vec3 sn; if (vSmooth > 0.5 && vSmooth < 1.5 && softNormal(a, sn)) { vCol.a = 2.0; vSmooth = sn.x * c + sn.z * s; vCell = sn.y; vPlant = -sn.x * s + sn.z * c; }
+#ifdef INK
+  // the drawn line round people (style.ts TOON): each corner pushed out along its normal by about a pixel on screen,
+  // and back from the eye, so only what sticks out round the edges (and past what lies well behind it) shows
+  if (vCol.a < 1.5) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  vec3 back = g + normalize(g - uEye) * 0.025, nw = vec3(vSmooth, vCell, vPlant);
+  vec4 at = uVP * vec4(back, 1.0), to = uVP * vec4(back + nw * 0.02, 1.0);
+  vec2 d = (to.xy / to.w - at.xy / at.w) * uInk.xy;
+  d = length(d) > 1e-4 ? normalize(d) : vec2(0.0);
+  at.xy += d * clamp(0.0062 * uInk.z / at.w, 0.55, 2.6) * 2.0 / uInk.xy * at.w;
+  gl_Position = at;
+#endif
+}`;
+/** the line's colour: the thing's own, deepened to a warm ink */
+const INK_FS = `#version 300 es
+precision highp float;
+in vec3 vW; in vec4 vCol;
+out vec4 o;
+${LIB}
+void main(){
+  vec3 vc = vCol.rgb; float m = min(min(vc.r, vc.g), vc.b); if (m > 1.5) vc = clamp(vc - (m > 3.5 ? 4.0 : 2.0), 0.0, 1.0);
+  vec3 c = (pow(vc, vec3(2.2)) * vec3(0.3, 0.23, 0.22) + vec3(0.012, 0.007, 0.006)) * mix(0.3, 1.0, uDay);
+  o = vec4(toScreen(haze(underwater(c, vW), vW)), 1.0);
 }`;
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
 const NL = 16;
@@ -277,7 +329,13 @@ void main(){
   base *= mix(mix(vec3(1.0), vec3(1.03, 1.01, 0.96), h2 - 0.35), vec3(1.0), smoothed);
   // the storybook palette: yellowed greens turn a fresh, juicy green; greys warm toward cream
   float gr = smoothstep(0.0, 0.08, base.g - max(base.r, base.b) * 0.9);
+#ifdef TOON
+  base = mix(base, base * vec3(0.66, 0.91, 0.92), gr * 0.8);
+  // a painter's washes: broad soft patches, warmer and cooler, over land and walls (never over people)
+  if (!soft) base *= mix(vec3(0.89, 0.95, 0.94), vec3(1.11, 1.05, 0.92), smoothstep(0.3, 0.68, vnoise(vW.xz * 0.21 + vW.y * 0.13) * 0.7 + vnoise(vW.xz * 0.83 + vW.y * 0.4) * 0.3));
+#else
   base = mix(base, base * vec3(0.5, 0.9, 1.1), gr * 0.8);
+#endif
   float grey = 1.0 - smoothstep(0.02, 0.1, max(max(base.r, base.g), base.b) - min(min(base.r, base.g), base.b));
   base *= mix(vec3(1.0), vec3(1.06, 1.02, 0.92), grey * 0.7);
 #else
@@ -367,6 +425,20 @@ void main(){
   float rim = pow(1.0 - max(dot(n, vv), 0.0), 3.0) * (1.0 - abs(n.y)) * 0.35;
   vec3 lit = base * (SUN * ndl * sh * 0.86 + (skyL * skyVis + bounce) * ao * 0.92 * mix(0.1, 1.0, uDay) * (1.0 - 0.25 * uCloud) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
   lit += base * skyL * rim * mix(0.4, 1.0, uDay);
+#ifdef TOON
+  // people, painted as in a drawn film and coloured as Breath of the Wild is: a soft-edged step from shade to light
+  // and a gentle rounding toward the sun, shade cooled by the sky, a warm seam between the two, a bright edge
+  if (soft) {
+    float nd = dot(n, uSun), cel = smoothstep(-0.04, 0.13, nd) * sh, round_ = smoothstep(0.2, 0.95, nd) * sh;
+    float seam = smoothstep(-0.14, 0.03, nd) * (1.0 - smoothstep(0.03, 0.3, nd)) * sh;
+    vec3 dim = (skyL * skyVis + bounce) * vec3(1.0, 0.95, 1.06) * mix(0.8, 1.0, ao) * mix(0.1, 1.0, uDay) * (1.0 - 0.25 * uCloud);
+    lit = base * (SUN * (cel * 0.56 + round_ * 0.16) + dim + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+    lit += base * SUN * vec3(0.3, 0.06, 0.0) * seam * 0.5;
+    float edge = smoothstep(0.5, 0.82, 1.0 - max(dot(n, vv), 0.0)) * (1.0 - 0.6 * abs(n.y));
+    lit += (base * 0.7 + 0.06) * SUN * edge * smoothstep(-0.35, 0.35, nd) * mix(0.4, 1.0, sh) * 0.3;
+    lit += base * skyL * edge * 0.22 * mix(0.3, 1.0, uDay); // (the sky's light round the shaded side)
+  }
+#endif
 #else
   float ndl = max(dot(n, uSun), 0.0);
   vec3 skyL = mix(vec3(0.30, 0.40, 0.55), vec3(0.45, 0.62, 0.95), 0.5 + 0.5 * n.y);
@@ -567,7 +639,7 @@ void main(){
 /** a shader program; `defs` are #define lines (quality.ts tierDefines: every program gets a tier's, High's by default) */
 function program(gl: WebGL2RenderingContext, vs: string, fs: string, defs = tierDefines(TIERS[0]!)) {
   const sh = (type: number, src: string) => {
-    src = src.replace("#version 300 es\n", "#version 300 es\n" + (COZY ? "#define COZY 1\n" : "") + defs);
+    src = src.replace("#version 300 es\n", "#version 300 es\n" + (COZY ? "#define COZY 1\n" : "") + (TOON ? "#define TOON 1\n" : "") + defs);
     const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
     return s;
@@ -742,20 +814,20 @@ export function start(S0: Scene) {
   const quality = new Quality(q, touchDevice && small < 600, touchDevice && small >= 600);
   /** the programs that draw what you see, one set per shader tier, made
    * the first time they are needed */
-  type Progs = { main: WebGLProgram; sky: WebGLProgram; water: WebGLProgram; glass: WebGLProgram; blade: WebGLProgram | null; bloom: WebGLProgram | null };
+  type Progs = { main: WebGLProgram; sky: WebGLProgram; water: WebGLProgram; glass: WebGLProgram; ink: WebGLProgram | null; blade: WebGLProgram | null; bloom: WebGLProgram | null };
   const progCache = new Map<number, Progs>();
   const progsFor = (tier: number) => {
     let p = progCache.get(tier);
     if (!p) {
       const defs = tierDefines(TIERS[tier]!) + (S.stream ? "#define STREAM 1\n" : "");
-      p = { main: program(gl, VS, FS, defs), sky: program(gl, SKY_VS, SKY_FS, defs), water: program(gl, VS, WATER_FS, defs), glass: program(gl, VS, GLASS_FS, defs), blade: null, bloom: null };
+      p = { main: program(gl, VS, FS, defs), sky: program(gl, SKY_VS, SKY_FS, defs), water: program(gl, VS, WATER_FS, defs), glass: program(gl, VS, GLASS_FS, defs), ink: TOON ? program(gl, VS, INK_FS, defs + "#define INK 1\n") : null, blade: null, bloom: null };
       if (S.grass) { const G = Grass.programs(LIB); p.blade = program(gl, ...G.blade, defs); p.bloom = program(gl, ...G.bloom, defs); }
       progCache.set(tier, p);
     }
     return p;
   };
-  let main!: WebGLProgram, skyProg!: WebGLProgram, waterProg!: WebGLProgram, glassProg!: WebGLProgram;
-  const useProgs = () => { ({ main, sky: skyProg, water: waterProg, glass: glassProg } = progsFor(quality.tierIx)); };
+  let main!: WebGLProgram, skyProg!: WebGLProgram, waterProg!: WebGLProgram, glassProg!: WebGLProgram, inkProg: WebGLProgram | null = null;
+  const useProgs = () => { ({ main, sky: skyProg, water: waterProg, glass: glassProg, ink: inkProg } = progsFor(quality.tierIx)); };
   useProgs();
   /** uniform locations, looked up once per program (a lookup by name every frame adds up on a phone) */
   const locs = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
@@ -993,10 +1065,10 @@ export function start(S0: Scene) {
   let p1VP: M4 | null = null;
   /** the game's layers; `snowKind`: the main program's uniform, set while a layer of people (no snow lies on them) or
    * of buildings (an even coat) is drawn; `cover`: for the snow cover map, which leaves the people out */
-  const gameLayers = (dry: boolean, cover = false, snowKind: WebGLUniformLocation | null = null, vp: M4 | null = null, eye: readonly number[] = []) => {
+  const gameLayers = (dry: boolean, cover = false, snowKind: WebGLUniformLocation | null = null, vp: M4 | null = null, eye: readonly number[] = [], folk = false) => {
     if (!game) return;
     game.layers.forEach((l, i) => {
-      if (!!l.dry !== dry || (cover && l.people)) return;
+      if (!!l.dry !== dry || (cover && l.people) || (folk && !l.people)) return;
       const d = gameDraws[i] ?? (gameDraws[i] = makeDraw(new Float32Array(0), []));
       if (gameV[i] !== l.v) { gameV[i] = l.v; setMesh(d, l.mesh); }
       if (!d.count || (vp && !layerShows(i, l, vp, eye))) return;
@@ -1205,6 +1277,12 @@ export function start(S0: Scene) {
     }
     gl.uniform1f(U("uSnowKind"), 0); // (after the soft shadow too: snow on it made it a white disc)
     gameLayers(false, false, U("uSnowKind"), vp, eye);
+    if (inkProg) { // the line round people, drawn after them (only its rim is not hidden by what it rounds)
+      const I = common(inkProg); gl.uniformMatrix4fv(I("uVP"), false, vp); gl.uniform3f(I("uInk"), w, h, h / (2 * Math.tan(fovy / 2)));
+      for (const d of [...me, ...them]) if (d.count) { gl.bindVertexArray(d.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, d.count, 1); }
+      gameLayers(false, false, null, vp, eye, true);
+      gl.useProgram(main);
+    }
     if (grass && walkV) {
       grass.draw((which) => {
         const p = progsFor(quality.tierIx)[which]!, W = common(p);

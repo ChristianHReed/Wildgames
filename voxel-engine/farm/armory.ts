@@ -12,7 +12,7 @@ import { ball, box, clamp, hx, lerp, limb, loft, Low, mix, oval, rad, ring, shad
 import { bodyOf, tidy, type Body, type Look, type PartName } from "./looks";
 import { DEFAULT_LOOK } from "./looks";
 
-const LINEN: RGB = hx("#cdb98d"), STEEL: RGB = hx("#a9b0b6"), DARK: RGB = hx("#6d757c"), RED: RGB = hx("#9c2f2a"), GOLD: RGB = hx("#d9a640"), HIDE: RGB = hx("#7a4f30"), WOOD: RGB = hx("#b08a57");
+const LINEN: RGB = hx("#cdb98d"), STEEL: RGB = hx("#a9b0b6"), PLATE: RGB = hx("#848c94"), DARK: RGB = hx("#6d757c"), RED: RGB = hx("#9c2f2a"), GOLD: RGB = hx("#d9a640"), HIDE: RGB = hx("#7a4f30"), WOOD: RGB = hx("#b08a57");
 /** mail: the rings catch the light in rows */
 const MAIL: RGB = hx("#878f96"), MAIL_D: RGB = hx("#7a828a");
 export const mail = (row: number, side: number): RGB => ((row + side) & 1 ? MAIL : MAIL_D);
@@ -40,16 +40,15 @@ function bodyArmor(id: string, B: Body): Partial<Record<"chest" | "hips" | "arm"
     const g = 0.022, t = torso(B, mail, g, -0.045, at); t.add(belt(g, HIDE));
     return { chest: t, hips: skirt(B, 0.018, -0.25, mail), arm: arm(0.011, -0.3, mail) };
   }
-  if (id === "coat-of-plates") { // plates riveted under red cloth, mail showing at the arms and below
-    const g = 0.03, t = torso(B, RED, g, -0.045), dot = (x: number, y: number, back: boolean) => {
-      const r = chestRing(B, y, g), side = r.filter((p) => (back ? p[2] > 0 : p[2] < 0)).sort((p, q) => p[0] - q[0]); let z = side[0]![2];
-      for (let i = 1; i < side.length; i++) if (x <= side[i]![0]) { const p = side[i - 1]!, q = side[i]!; z = lerp(p[2], q[2], clamp((x - p[0]) / (q[0] - p[0] || 1), 0, 1)); break; }
-      t.add(ball([x, y, z], 0.0075, 0.0075, 0.005, GOLD, 5, 3));
-    };
-    for (const back of [false, true]) { for (const y of [0.07, 0.16, 0.25, 0.34]) { t.front([[-0.24, y + 0.043], [0.24, y + 0.043], [0.24, y + 0.049], [-0.24, y + 0.049]], shade(RED, 0.6), back); for (let i = -2; i <= 2; i++) dot(i * 0.056, y, back); } }
+  if (id === "coat-of-plates") { // the laced plate coat: rows of small iron plates laced with leather, mail at the arms and below
+    const g = 0.03, lame = (r: number, c: number): RGB => ((r + c) & 1 ? STEEL : PLATE), t = torso(B, lame, g, -0.045, at);
+    for (const back of [false, true]) {
+      for (const y of at.slice(1, -2)) t.front([[-0.24, y - 0.004], [0.24, y - 0.004], [0.24, y + 0.005], [-0.24, y + 0.005]], HIDE, back);
+      for (const x of [-0.085, 0.085]) t.front([[x - 0.016, 0.3], [x + 0.016, 0.3], [x + 0.016, 0.44], [x - 0.016, 0.44]], HIDE, back);
+    }
     t.add(belt(g, HIDE), ball([0, 0.03, -0.001 + Math.min(...chestRing(B, 0.03, g).map((p) => p[2]))], 0.024, 0.02, 0.012, GOLD, 8, 4));
-    const up = arm(0.012, -0.3, mail), shoulder = loft([ring(12, -0.12, 0.085 * a, 0.09 * a, 0.09 * a), ring(12, -0.118, 0.092 * a + 0.004, 0.098 * a, 0.098 * a), ring(12, -0.06, 0.09 * a + 0.004, 0.096 * a, 0.096 * a), ring(12, 0.0, 0.082 * a, 0.088 * a, 0.088 * a), ring(12, 0.036, 0.05 * a, 0.055 * a, 0.055 * a)], (r) => (r === 1 ? DARK : STEEL));
-    return { chest: t, hips: skirt(B, 0.024, -0.24, (r, c) => (r < 3 ? mail(r, c) : RED)), arm: up.add(shoulder), fore: limb([[-0.03, 0.05 * a], [-0.032, 0.06 * a + 0.006], [-0.1, 0.056 * a + 0.006], [-0.185, 0.047 * a + 0.007], [-0.187, 0.038 * a]], (r) => (r === 3 ? DARK : STEEL), 10) };
+    const up = arm(0.012, -0.3, mail), shoulder = loft([ring(12, -0.12, 0.085 * a, 0.09 * a, 0.09 * a), ring(12, -0.118, 0.092 * a + 0.004, 0.098 * a, 0.098 * a), ring(12, -0.08, 0.091 * a + 0.004, 0.097 * a, 0.097 * a), ring(12, -0.04, 0.088 * a + 0.004, 0.094 * a, 0.094 * a), ring(12, 0.0, 0.082 * a, 0.088 * a, 0.088 * a), ring(12, 0.036, 0.05 * a, 0.055 * a, 0.055 * a)], (r, c) => (r === 0 || r === 2 ? HIDE : lame(r, c)));
+    return { chest: t, hips: skirt(B, 0.024, -0.24, (r, c) => (r < 3 ? mail(r, c) : r === 5 ? HIDE : lame(r, c))), arm: up.add(shoulder), fore: limb([[-0.03, 0.05 * a], [-0.032, 0.06 * a + 0.006], [-0.1, 0.056 * a + 0.006], [-0.185, 0.047 * a + 0.007], [-0.187, 0.038 * a]], (r, c) => (r === 3 ? DARK : c & 1 ? STEEL : HIDE), 10) };
   }
   return {};
 }
@@ -85,18 +84,14 @@ const SHIELDS = new Map<string, Float32Array>();
 export function shieldMesh(id: string): Float32Array {
   const had = SHIELDS.get(id); if (had) return had;
   const m = new Low();
-  if (id === "heater-shield") { // flat across the top, down to a point, a little bent round the body
-    const wide = (t: number) => 0.225 * Math.sqrt(Math.max(0, 1 - Math.pow(t, 2.6))), H = 0.6, top = 0.27, cols = [-1, -0.94, -0.5, -0.06, 0.06, 0.5, 0.94, 1], rows = [0, 0.04, 0.16, 0.3, 0.4, 0.55, 0.7, 0.84, 0.94, 0.995];
-    const at = (t: number, u: number, back: number): V3 => { const x = u * wide(t); return [x, top - t * H, -0.045 + 1.1 * sq(x) + back]; };
-    const paint = (r: number, c: number): RGB => (r === 0 || c === 0 || c === 6 ? STEEL : c === 3 || r === 3 ? GOLD : RED);
-    // (sheet's outer grid is [column][row]: the face, and the wood behind)
-    m.add(sheet(cols.map((u) => rows.map((t) => at(t, u, 0))), cols.map((u) => rows.map((t) => at(t, u, 0.018))), paint));
-  } else {
-    const n = 20, r = (R: number, z: number): V3[] => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return [R * Math.sin(a), R * Math.cos(a), z]; });
-    m.add(loft([r(0.02, 0.0), r(0.29, 0.012), r(0.305, 0.004), r(0.305, -0.012), r(0.282, -0.018), r(0.2, -0.03), r(0.085, -0.036), r(0.02, -0.038)], (row, side) => (row === 0 ? WOOD : row <= 3 ? DARK : Math.floor(side / 5) & 1 ? hx("#e4d8bb") : hx("#3d6485"))));
-    m.add(loft([r(0.085, -0.03), r(0.08, -0.045), r(0.058, -0.075), r(0.03, -0.09), r(0.004, -0.094)], (row) => (row === 0 ? DARK : STEEL)));
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + 0.2; m.add(ball([0.292 * Math.sin(a), 0.292 * Math.cos(a), -0.018], 0.008, 0.008, 0.006, GOLD, 5, 3)); }
-  }
+  const painted = id === "heater-shield", n = painted ? 24 : 20, k = painted ? 1.1 : 1; // (the painted shield is the broader of the two)
+  const r = (R: number, z: number): V3[] => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return [R * k * Math.sin(a), R * k * Math.cos(a), z]; });
+  // the face: a plain one quartered blue and white, the painted one a whorl of red and gold
+  const face = painted ? [r(0.24, -0.025), r(0.19, -0.031), r(0.14, -0.034), r(0.085, -0.036)] : [r(0.2, -0.03), r(0.085, -0.036)];
+  m.add(loft([r(0.02, 0.0), r(0.29, 0.012), r(0.305, 0.004), r(0.305, -0.012), r(0.282, -0.018), ...face, r(0.02, -0.038)], (row, side) => (row === 0 ? WOOD : row <= 3 ? DARK
+    : painted ? ((side + row * 2) % 8 < 4 ? RED : GOLD) : Math.floor(side / 5) & 1 ? hx("#e4d8bb") : hx("#3d6485"))));
+  m.add(loft([r(0.085, -0.03), r(0.08, -0.045), r(0.058, -0.075), r(0.03, -0.09), r(0.004, -0.094)], (row) => (row === 0 ? DARK : STEEL)));
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + 0.2; m.add(ball([0.292 * k * Math.sin(a), 0.292 * k * Math.cos(a), -0.018], 0.008, 0.008, 0.006, GOLD, 5, 3)); }
   m.add(box(-0.05, -0.02, 0.02, 0.05, 0.02, 0.035, HIDE));
   const out = m.mesh(); SHIELDS.set(id, out); return out;
 }

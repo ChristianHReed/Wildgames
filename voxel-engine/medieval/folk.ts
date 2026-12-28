@@ -1,4 +1,4 @@
-/** Lakeside's people and animals, going about their day (island/chain/folk.ts draws and moves them). */
+/** Lakeby's people and animals, going about their day (island/chain/folk.ts draws and moves them). */
 import { Folk, LOOKS, islander, type Job } from "../island/chain/folk";
 import { hex } from "../farm/farm-scene";
 import { BOOTH, PEDLAR, SPOTS, houseOf, inHouse } from "./town";
