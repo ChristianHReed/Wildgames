@@ -1,4 +1,4 @@
-"""Makes The Realm's icon font from map.txt and own.txt: game/icons.woff2, and game/icons.json (emoji or name: its character).
+"""Makes The Realm's icon font from map.txt, own.txt and colours.txt: game/icons.woff2, and game/icons.json (emoji or name: its character).
 
     pip install fonttools brotli skia-pathops
     npm install @phosphor-icons/core            (anywhere; pass its folder)
@@ -18,6 +18,7 @@ from fontTools.svgLib.path import SVGPath, parse_path
 
 HERE = Path(__file__).parent; GAME = HERE.parent.parent / "game"; CORE = Path(sys.argv[1])
 UPM, BOX, WIDE, LOW, FIRST = 1000, 1060, 1130, -170, 0xF5000
+EDGE = 0.7   # how wide the dark edge is, on the 24 by 24 grid
 
 
 def path(d):
@@ -55,15 +56,69 @@ code = max(kept.values(), default=FIRST - 1) + 1
 strings = {".notdef": T2CharStringPen(WIDE, None).getCharString()}
 
 
-def glyph(icon):
-    """the icon's glyph, drawn the first time it is asked for"""
-    g = "i_" + re.sub(r"\W", "_", icon)
+shapes = {}
+
+
+def shape(icon):
+    """the icon's outline, on the 24 by 24 grid"""
+    if icon not in shapes:
+        where, _, name = icon.rpartition(":")
+        p, size = phosphor(name, WEIGHT[where]) if where else own(drawn[icon])
+        shapes[icon] = moved(p, Transform(24 / size, 0, 0, 24 / size, 0, 0))
+    return shapes[icon]
+
+
+def moved(p, t):
+    q = pathops.Path(); p.draw(TransformPen(q.getPen(glyphSet=None), t)); return q
+
+
+def solid(p):
+    """without its holes"""
+    q = pathops.Path()
+    for c in p.contours: q = pathops.op(q, pathops.op(c, c, pathops.PathOp.UNION), pathops.PathOp.UNION)
+    return q
+
+
+def edged(p):
+    """a little wider all round"""
+    q = pathops.Path(p); q.stroke(2 * EDGE, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4); q.convertConicsToQuads(); q.simplify(fix_winding=True)
+    return pathops.op(q, p, pathops.PathOp.UNION)
+
+
+def area(points):
+    n = [float(v) for v in points.split(",")]
+    if len(n) == 4: n = [n[0], n[1], n[2], n[1], n[2], n[3], n[0], n[3]]
+    return path("M" + "L".join(f"{x} {y}" for x, y in zip(n[::2], n[1::2])) + "Z")
+
+
+def dark(c, by=0.3): return "".join(f"{round(int(c[i:i + 2], 16) * by):02x}" for i in (0, 2, 4))
+
+
+def glyph(name, p):
+    g = "i_" + re.sub(r"\W", lambda m: f"_{ord(m[0]):x}_", name)
     if g in strings: return g
-    where, _, name = icon.rpartition(":")
-    p, size = phosphor(name, WEIGHT[where]) if where else own(drawn[icon])
-    k = BOX / size; pen = T2CharStringPen(WIDE, None)
+    k = BOX / 24; pen = T2CharStringPen(WIDE, None)
     p.draw(TransformPen(pen, Transform(k, 0, 0, -k, (WIDE - BOX) / 2, LOW + BOX)))
     order.append(g); strings[g] = pen.getCharString(); return g
+
+
+def painted(name, stack):
+    """a glyph in colours: the shapes, one over the other"""
+    base = glyph(name + "/plain", stack[-1][1] if len(stack) == 1 else stack[0][1])   # (where a font's colours don't show, its silhouette)
+    for c, _ in stack:
+        if c not in colours: colours.append(c)
+    layers[base] = [(glyph(f"{name}/{i}", p), colours.index(c)) for i, (c, p) in enumerate(stack)]; return base
+
+
+def coloured(name, icon, how):
+    p, fill = shape(icon), how[0][1:]; full = solid(p)
+    inner = next((h[1:] for h in how if h[0] == "~"), dark(fill, 0.4))
+    stack = [(dark(fill), edged(full)), (inner, pathops.op(full, p, pathops.PathOp.DIFFERENCE)), (fill, p)]
+    for h in how[1:]:
+        if h[0] == "#": c, at = h[1:].split("@"); stack.append((c, pathops.op(p, area(at), pathops.PathOp.INTERSECTION)))
+    empty = [h for h, (_, q) in zip(["edge", "holes", *how], stack) if not list(q.segments)]
+    if any(h not in ("edge", "holes") for h in empty): sys.exit(f"colours.txt: {name} has nothing at {empty}")
+    return painted(name, [(c, q) for c, q in stack if list(q.segments)])
 
 
 def named(name, g):
@@ -74,19 +129,22 @@ def named(name, g):
     table[name] = chr(c); chars[c] = g
 
 
+paint = {k: how for k, *how in (l.split() for l in (HERE / "colours.txt").open() if l.strip() and not l.startswith("# "))}
+used = set()
 # (a character for each emoji, also where two share a drawing: the game may tell them apart)
 rows = [l.split() for l in (HERE / "map.txt").open() if l[0] != "#" and l.strip()]
 for icon, *emojis in rows + [[i] for i in drawn if not any(r[0] == i for r in rows)]:
-    parts = [p.split("#") for p in icon.split("/")]
-    g = glyph(parts[0][0])
-    if len(parts[0]) > 1:
-        base = g + "_" + "_".join(c for _, c in parts); strings[base] = strings[g]; order.append(base)
-        for _, c in parts:
-            if c not in colours: colours.append(c)
-        layers[base] = [(glyph(i), colours.index(c)) for i, c in parts]; g = base
+    if "#" in icon:   # a swatch: its colours are the point of it
+        parts = [p.split("#") for p in icon.split("/")]
+        g = painted(icon, [("7d7468", edged(shape(parts[0][0]))), *((c, shape(i)) for i, c in parts)])
     else:
+        if icon in paint: used.add(icon)
+        g = coloured(icon, icon, paint[icon]) if icon in paint else glyph(icon, shape(icon))
         where, _, name = icon.rpartition(":"); named(name + ("-line" if where == "ph-r" else ""), g)
-    for e in emojis: named(e, g)
+    for e in emojis:
+        if e in paint: used.add(e)
+        named(e, coloured(e, icon, paint[e]) if e in paint else g)
+if set(paint) - used: sys.exit(f"colours.txt: nothing is called {set(paint) - used}")
 
 fb = FontBuilder(UPM, isTTF=False); fb.setupGlyphOrder(order); fb.setupCharacterMap(chars)
 fb.setupCFF("GameIcons", {"FullName": "Game Icons"}, strings, {})
@@ -95,4 +153,4 @@ fb.setupNameTable({"familyName": "Game Icons", "styleName": "Regular"}); fb.setu
 fb.setupCOLR(layers, version=0); fb.setupCPAL([[tuple(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)) + (1,) for c in colours]])
 fb.font.flavor = "woff2"; fb.save(GAME / "icons.woff2")
 (GAME / "icons.json").write_text(json.dumps({**{e: chr(c) for e, c in kept.items()}, **table}, indent=0) + "\n")
-print(f"{len(order) - 1} icons for {len(table)} names and emojis, {(GAME / 'icons.woff2').stat().st_size / 1024:.0f} kB")
+print(f"{len(set(chars.values()))} icons for {len(table)} names and emojis, {(GAME / 'icons.woff2').stat().st_size / 1024:.0f} kB")
