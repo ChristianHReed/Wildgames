@@ -102,6 +102,17 @@ def robe(f, c):
     z = f.s.neck - .012; f.m.on("chest").tube([f.body.p(d, z - .055 * max(0, math.cos(math.radians(d))) ** 3, hugged(f, t + .004)) for d in range(-180, 181, 30)], [.010] * 13, tr, n=4)
 
 
+def collar(f, t, c, gap=26, high=.022, thick=.006):
+    """a standing collar that rises off the shoulders of the shirt, open at the throat"""
+    top = lerp(f.s.shz, f.s.neck, .50) - .006; r = f.neckr + .010; z1 = f.s.neck + high; G = []; N = 12; o = hugged(f, t + .006)
+    for i, u in enumerate((0, .38, 1)):
+        g = lerp(gap * .55, gap * 1.35, u); row = []
+        for j in range(N + 1):
+            d = lerp(g, 360 - g, j / N); a = math.radians(d); q = V((math.sin(a) * r * 1.16, .010 - math.cos(a) * r * 1.16, z1 - .006 * (j in (0, N)))); b = f.body.p(d, top, o); p = b.lerp(q, u); k = .55 * (1 - u) * u; row.append(V((p.x * (1 - k), p.y * (1 - k), p.z)))
+        G.append(row)
+    f.m.on("chest").sheet(G, thick, lambda i, j: c if (i + j) % 2 else dark(c, .92), away=lambda p: V((p.x, p.y, 0)), k=.03)
+
+
 def neckline(f, t, c, depth=.10, wide=15, lace=False):
     """an open neck cut in a V, edged with `c`: the skin inside it and a border lying on the cloth"""
     from bases import Z
@@ -149,7 +160,7 @@ def elventunic(f, c):
     z0, z1 = Z(f, 1.215), lerp(f.s.shz, f.s.neck, .72); P = lambda d, z, e: f.body.p(d, z, hugged(f, t + e)); m.on("chest")  # crossed over from the left shoulder
     m.sheet([[P(lerp(34, -20, i / 6), lerp(z1 - .02, z0 - .10, i / 6), .005), P(lerp(24, -34, i / 6), lerp(z1 - .02, z0 - .10, i / 6), .005)] for i in range(7)], .005, tr, away=lambda p: V((0, -1, 0)))
     m.sheet([[P(lerp(-34, 2, i / 4), lerp(z1 - .02, z0, i / 4), .007), P(lerp(-22, 8, i / 4), lerp(z1 - .02, z0 + .02, i / 4), .007)] for i in range(5)], .005, tr, away=lambda p: V((0, -1, 0)))
-    r = f.neckr + .010; zz = f.s.neck; neckline(f, t + .002, tr, depth=.075, wide=11); m.on("chest"); G = [[V((math.sin(a) * r * k, .010 - math.cos(a) * r * k, zz + dz)) for a in [math.radians(38 + 284 * j / 10) for j in range(11)]] for dz, k in ((.020, 1.10), (-.05, 1.45))]; m.sheet(G, .006, tr); add(f, t, "chest", "waist"); return
+    neckline(f, t + .002, tr, depth=.075, wide=13); collar(f, t + .002, tr); add(f, t, "chest", "waist"); return
 
 
 @piece("Ranger vest and shirt", "top", 12, "#3f5a34", ("torso", "top"))
@@ -162,7 +173,7 @@ def rangervest(f, c):
         G.append([f.body.p(sx * lerp(118, 92, u), top - .012 * u, o + hugged(f, .004)) for u in (0, .33, .66, 1)]); G.append([f.body.p(sx * lerp(178, 92, u), lo, o + hugged(f, .004)) for u in (0, .33, .66, 1)]); m.sheet(G, .007, V_, away=lambda p: V((p.x, p.y, .1)))
         j = f.s.pivots()["uarmL" if sx > 0 else "uarmR"]; h = f.s.shz; w = f.arm * .066; m.sheet([[j + V((sx * x, y, z)) for y, z in ((-.050 * w / .034, -.012), (-.022, w * 1.25), (.022, w * 1.25), (.050 * w / .034, -.012))] for x, z in ((-.045, 0), (.030, 0))], .007, dark(c, .9), away=lambda p: V((0, p.y, 1)))
     f.skirt(c, top=Z(f, 1.02), hem=Z(f, .845), flare=.018, n=14, jag=.03, off=hugged(f, t + .008 + f.on["waist"]), gap=5, rows=2, col=V_)
-    r = f.neckr + .008; zz = f.s.neck; G = [[V((math.sin(a) * r * k, .010 - math.cos(a) * r * k, zz + dz)) for a in [math.radians(24 + 312 * j / 10) for j in range(11)]] for dz, k in ((.026, 1.12), (-.05, 1.5))]; m.sheet(G, .005, cr_); add(f, .008, "chest", "waist")
+    collar(f, t, cr_, gap=24, high=.026, thick=.005); add(f, .008, "chest", "waist")
 
 
 # ───────── legs ─────────
@@ -402,6 +413,9 @@ def cap(f, c):
     """a close cap with a turned band and a brass lozenge at the brow"""
     h = f.head
     if not h: return
-    line = lambda t: 26 - 14 * min(1, abs(t) / 90); h.cap(c, line=line, off=2.6, th=16, k=.05, crown=.6); m = f.m.on("head"); n = 16
-    R = [[h.hit(360 * j / n, line(180 - abs(360 * j / n - 180)) + a, o)[0] for j in range(n)] for a, o in ((-4, 2.2), (-4, 3.4), (10, 3.6), (10, 2.4))]; m.loft(R, lambda i, j: light(c, .06) if j % 2 else dark(c, .84)); lo, hi = R[1][0], R[2][0]; mid = (lo + hi) / 2; up = (hi - lo) / 2; d = V((0, -up.z, up.y)).normalized(); d = d if d.y < 0 else -d
-    w = V((up.length * .95, 0, 0)); b = mid + d * .25 * h.k; q = [b + up * 1.15, b + w, b - up * 1.15, b - w]; t = mid + d * 1.0 * h.k; m.solid([([q[i], q[(i + 1) % 4], t], BRASS) for i in range(4)] + [(q, dark(BRASS, .7))])
+    import hair as hr
+    T = [(8, 10.2, -10.8, 13.0), (13, 10.6, -11.8, 13.4), (17, 10.4, -12.0, 12.9), (20.5, 9.2, -11.4, 11.4), (23.6, 6.6, -8.8, 8.4), (25.6, 2.6, -3.6, 4.0), (26.2, .4, .2, .8)]; m = f.m
+    lo = [(0, 17.0), (50, 15.8), (90, 13.2), (180, 9.4)]; hr.helm(h, T, c, [(q, z + 1.6) for q, z in lo], n=16, rows=4, both=True, rough=.22, t=1.0, k=.08)
+    at = hr.helm(h, T, light(c, .03), lo, [(q, z + 4.0) for q, z in lo], n=16, rows=1, both=True, off=.8, rough=.0, t=1.3, k=.05)
+    a, b = h.g(at(0, 16.9, .8)), h.g(at(0, 21.0, .8)); up = (b - a) / 2; w = V((2.4 * h.k, 0, 0)); d = V((0, -up.z, up.y)).normalized(); mid = (a + b) / 2 + d * .12 * h.k; up = up.normalized() * 2.7 * h.k; q = [mid + up, mid + w, mid - up, mid - w]
+    m.on("head").solid([([q[i], q[(i + 1) % 4], q[(i + 1) % 4] * .55 + mid * .45 + d * .8 * h.k, q[i] * .55 + mid * .45 + d * .8 * h.k], dark(BRASS, .80)) for i in range(4)] + [([p * .55 + mid * .45 + d * .8 * h.k for p in q], BRASS), (q, dark(BRASS, .6))])

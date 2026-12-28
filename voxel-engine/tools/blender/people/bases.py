@@ -39,7 +39,7 @@ TORSOS = {
 }
 RACES = {
     "human": dict(m=dict(body="man", head=.251, skin="#d39a6a", dye="#4a3022", hair="tousled", beard="trim", face={"gaunt": .4}), f=dict(body="woman", head=.235, skin="#dba274", dye="#634026", hair="bob"), ear="round", iris="#4a3020"),
-    "elf": dict(m=dict(body="slim", head=.244, skin="#e2b893", dye="#a9adb6", hair="elflong", face={"gaunt": .9}), f=dict(body="woman", head=.232, skin="#dcaa7c", dye="#d8ac58", hair="elfqueen"), ear="reach", iris="#4a7c98"),
+    "elf": dict(m=dict(body="slim", head=.244, skin="#e2b893", dye="#a9adb6", hair="elflong", iris="#5b7a8e", face={"gaunt": .9}), f=dict(body="woman", head=.232, skin="#dcaa7c", dye="#cfa45a", iris="#3f6d62", hair="elfqueen"), ear="reach", iris="#4a7c98"),
     "darkelf": dict(m=dict(body="slim", head=.242, skin="#5c6484", dye="#b4bcc0", hair="elflong", face={"gaunt": 1.2}), f=dict(body="woman", head=.232, skin="#6a6f92", dye="#c9ccd2", hair="elfqueen"), ear="reach", iris="#aab8cc", dusk=True),
     "dwarf": dict(m=dict(body="big", head=.435, skin="#d99a70", dye="#7e7f82", hair="greybob", beard="braided"), f=dict(body="big", head=.335, skin="#c98c58", dye="#5c3a24", hair="fourbraids"), ear="round", iris="#45301f"),
     "burrow": dict(m=dict(body="slim", skin="#c06a44", dye="#57504e", hair="quills"), f=dict(body="slim", skin="#c98a5a", dye="#6b4a3a", hair="quills"), iris="#1f1716"),
@@ -260,35 +260,13 @@ def shoulder_strap(f, sx, z1, c):
     f.m.on("chest").lock(pts, nor, [.026] * len(pts), [.005] * len(pts), c)
 
 
-def _dwarf_braids(h, c):
-    """combed back in ridges, two braids before the shoulders and two behind"""
-    hr.swept(h, c, vol=1.3, wide=84, front=30, quiff=1.0, n=13, back=172); hr.mane(h, c, 5.0, spread=160, start=40, vol=1.5, jag=1.0, w=9.4, back=10.2, flare=.4, rows=2)
-    for sx in (-1, 1):
-        for q, (a, w) in enumerate(((14, 4.2), (34, 4.4), (54, 4.4), (74, 4.0))): hr.put(h, hr.ov(h, sx * a, [32 + 14 * (a / 74) ** 2, 56, 92, 128, 158], [.5, 1.5, 1.9, 2.4, 2.2]), [w * .5, w * 1.15, w * 1.2, w * .9, w * .4], [.5, 1.2, 1.4, 1.4, .4], dark(c, 1.08 - .05 * q), k=.04)
-        hr.braid(h, c, (sx * 8.4, -1.6, 6.0), (sx * 8.6, -7.4, -13), w=6.4, n=8, band="#8d98a1", fat=1.9); hr.braid(h, c, (sx * 3.6, 10.6, 13.0), (sx * 4.6, 14.6, -19), w=7.8, n=11, band="#8d98a1", fat=2.6)
-
-
-def _peak(h, c, sx, low, y=-6.4):
-    """an elf's front lock: from the parting, over the temple, before the ear and down to a point"""
-    hr.put(h, h.path([0, sx * 24, sx * 46, sx * 62], [62, 46, 30, 8], [1.6, 2.4, 2.0, 1.5], [(sx * 8.9, y + 1.4, 1), (sx * 9.2, y, (low + 1) * .5), (sx * 8.0, y - .6, low)]), [2.4, 6.2, 6.6, 5.6, 4.8, 4.4, .4], [.8, 1.6, 1.6, 1.4, 1.2, 1.1, .2], light(c, .04), k=.03)
-    hr.put(h, h.path([0, sx * 14, sx * 60, sx * 98], [52, 47, 30, 16], [.9, 2.6, 2.3, 1.6]), [1.2, 5.2, 6.2, 2.0], [.5, 1.5, 1.5, .5], dark(c, .97), k=.03)
-
-
-def _bangs(h, c):
-    """parted a little to one side: long pointed locks down past the cheeks, and shorter ones swept over the brow"""
-    P = 10
-    for s, T in ((1, ((P, 30, 56, 66), (P, 22, 44, 58))), (-1, ((P, -30, -58, -70), (P, -14, -46, -62)))):
-        for q, th in enumerate(T): hr.put(h, h.path(list(th), [76 - 8 * q, 60 - 6 * q, 34 - 4 * q, 10], [1.8, 2.8, 2.8, 2.2], [(s * (9.6 - q * .5), -5.6 - q * 1.0, 5.5), (s * (9.9 - q * .9), -6.6 - q * .8, -1.0 + 4.6 * q)]), [2.4, 6.4, 7.0, 6.0, 4.6, .2], [.7, 1.6, 1.8, 1.5, 1.2, .1], dark(c, 1.05 - .1 * q), k=.03)
-    for a, b, lo, w in ((P, -18, 17, 6.4), (P - 2, -34, 13, 5.6), (P + 2, 24, 20, 5.0)): hr.put(h, h.path([a, lerp(a, b, .45), lerp(a, b, .8), b], [66, 50, 34, lo], [2.4, 3.6, 3.2, 1.4]), [2.6, w, w * .8, .2], [.8, 1.7, 1.4, .1], light(c, .03), k=.03)
-
-
 HAIRS = {
-    "bob": lambda h, c: (h.cap(c, off=1.8, crown=.5), hr.mane(h, c, 6, spread=150, start=66, vol=1.6, jag=1, flare=1.2, w=9.6, back=9.4, rows=2), hr.chop(h, c, ((12, -1.0, 3.4), (11, 3.4, 3.2), (8, 8.5, 2.6)), a0=108, x=9.8), _bangs(h, c)),
-    "elflong": lambda h, c: (h.cap(c, off=1.7, crown=0, k=.02), hr.mane(h, c, -21, spread=146, start=62, vol=1.9, over=4.0, jag=3.5, flare=1.4, w=9.6, back=10.2, rows=6, point=9), hr.waves(h, c, -21, over=3.4, curl=.4, n=8, a0=130, w=7.0), [_peak(h, c, sx, -15) for sx in (-1, 1)]),
-    "elfqueen": lambda h, c: (h.cap(c, off=1.9, crown=0, k=.02), hr.mane(h, c, -30, spread=150, start=62, vol=2.1, over=4.4, jag=.8, flare=2.4, w=10.2, back=11.0, rows=6, point=20), hr.waves(h, c, -27, over=3.8, curl=.2, n=7, a0=132, w=8.0), [_peak(h, c, sx, -17) for sx in (-1, 1)]),
-    "tousled": lambda h, c: (hr.crown(h, c, sweep=.8, up=.20, big=1.5, wide=52)),
-    "fourbraids": _dwarf_braids,
-    "greybob": lambda h, c: (hr.swept(h, c, vol=1.2, wide=70, front=34, quiff=.7), hr.mane(h, c, 4, spread=196, start=44, vol=1.5, jag=1, flare=1.0, w=9.6, back=9.2), hr.chop(h, c, ((11, 0, 2.2), (9, 5, 2.4)), a0=84)),
+    "bob": hr.layered,
+    "elflong": hr.parted,
+    "elfqueen": lambda h, c, top=True: hr.parted(h, c, True, top),
+    "tousled": hr.shorn,
+    "fourbraids": hr.ropes,
+    "greybob": hr.greylocks,
 
     "none": lambda h, c: None,
     "cropped": lambda h, c: hr.crop(h, c, .5),
@@ -305,16 +283,34 @@ HAIRS = {
     "braids": lambda h, c: (hr.falls(h, c, length=-1, frontlen=0, vol=1.7, w=9.8, over=.6, jag=1.5, a0=46, part=0, spread=190), [hr.braid(h, c, (sx * 9.4, -3.5, 5), (sx * 9.0, -12.5, -19 if h.w < 1.05 else -9), w=5.0, n=7) for sx in (-1, 1)]),
     "bun": lambda h, c: hr.swept(h, c, vol=1.5, knot=((0, 11, 15), 3.6, None, 5.0)),
 }
+PLANED = {"bob", "elflong", "elfqueen", "tousled", "greybob", "fourbraids"}  # (these know how to leave the crown out under a hat)
+
+
 def _braided_beard(h, c):
-    """a full pointed beard, a heavy moustache and a ringed braid at each side"""
-    h.beard(c, length=10, width=7.2, fwd=2.4, tip=.30, rows=4, stache=False); h.stache(light(c, .10), droop=6.0, w=5.6, reach=9.6)
-    for sx in (-1, 1):
-        for t, w in ((80, 4.6), (96, 5.0)): hr.put(h, h.path(sx * t, [22, 6, -12, -30], [.9, 1.7, 2.0, 1.6]), [w * .7, w, w, w * .5], [.6, 1.4, 1.5, .8], c, k=.05)
-        hr.braid(h, c, (sx * 8.0, -7.2, 4.6), (sx * 7.8, -12.2, -10), w=7.0, n=6, band="#a8743a", fat=2.2)
+    """a broad pointed beard in big planes, a heavy moustache sweeping down over it and a ringed braid at each side"""
+    m = h.m.on("head"); hr.helm(h, [(-3, 10.4, -10.6, 6), (1, 10.6, -10.8, 6), (6, 9.8, -10.6, 6), (10, 9.2, -10.0, 6), (16, 8.9, -9.8, 6)], dark(c, .93), [(44, -3.6), (62, -2.4), (84, 1.0), (92, 3.4)], [(44, 3.2), (58, 7.0), (68, 13.0), (80, 15.6), (92, 15.0)], a=(44, 88), n=4, rows=4, t=1.8, rough=.35, k=.10)
+    hr.helm(h, [(-3, 10.4, -10.6, 6), (1, 10.6, -10.8, 6), (6, 9.8, -10.6, 6), (10, 9.2, -10.0, 6), (16, 8.9, -9.8, 6)], dark(c, .93), [(-92, 3.4), (-84, 1.0), (-62, -2.4), (-44, -3.6)], [(-92, 15.0), (-80, 15.6), (-68, 13.0), (-58, 7.0), (-44, 3.2)], a=(-88, -44), n=4, rows=4, t=1.8, rough=.35, k=.10)
+    R = [(3.6, 4.6, -10.6), (.4, 6.6, -12.0), (-4.0, 7.0, -13.0), (-8.6, 5.6, -13.4), (-12.4, 2.8, -13.2), (-15.2, .2, -12.8)]; n = 6  # the beard: (height, half width, how far forward)
+    G = [[h.g((w * u * (1 if (i + j) % 2 else .94), y + 4.2 * abs(u) ** 1.8 * min(1, w / 5) - (.5 if (i + j) % 2 else 0), z + 1.6 * abs(u) ** 2 * (i > 0))) for j, u in enumerate(2 * q / n - 1 for q in range(n + 1))] for i, (z, w, y) in enumerate(R)]
+    m.sheet(G, 2.6 * h.k, lambda i, j: m.tint(dark(c, 1.10 - .05 * i), .10), away=lambda p: V((0, -1, 0)), k=.03)
+    nb = h.P["nb"].z
+    for sx in (1, -1):
+        P = [(sx * -.2, -10.9, nb - 1.3), (sx * 3.2, -10.9, nb - 1.2), (sx * 7.0, -9.4, nb - 4.0), (sx * 10.2, -8.0, nb - 8.2)]
+        m.lock([h.g(p) for p in P], [V((sx * .15, -1, .25)), V((sx * .25, -1, .3)), V((sx * .5, -1, .2)), V((sx * .7, -1, 0))], [q * h.k for q in (1.8, 4.0, 5.0, .8)], [q * h.k for q in (2.0, 2.9, 2.8, .4)], m.tint(light(c, .12), .03), k=.05)
+        hr.plait(h, [(sx * 9.4, -7.2, -.6), (sx * 9.2, -10.6, -6), (sx * 8.6, -12.2, -11.4)], 6.0, 9, c, band="#a8743a", tail=4.2, deep=1.0)
+
+
+def _trim(h, c):
+    """a short beard along the jaw, a chin tuft up to the lip and a moustache that runs down into it"""
+    m = h.m.on("head"); h.close_beard(c, off=.9); P = h.P; mo = P["mo"]; nb = P["nb"].z
+    for sx in (1, -1):
+        L = [(0, mo.y - .35, nb - .55), (1.9, -10.35, nb - .75), (3.0, -9.75, mo.z - .2), (3.5, -9.35, mo.z - 2.6)]
+        m.lock([h.g(p, sx) for p in L], [V((0, -1, .2)), V((sx * .2, -1, .2)), V((sx * .5, -1, 0)), V((sx * .5, -1, 0))], [q * h.k for q in (1.35, 1.7, 1.45, 1.2)], [q * h.k for q in (.55, .75, .6, .25)], m.tint(c, .03), k=.04)
+    m.lock([h.g((0, P["lb"].y - .1, mo.z - 1.7)), h.g((0, P["c2"].y - .3, mo.z - 2.9)), h.g((0, P["c2"].y - .3, mo.z - 4.4))], V((0, -1, 0)), [2.2 * h.k, 4.4 * h.k, 3.0 * h.k], [.4 * h.k, .75 * h.k, .5 * h.k], m.tint(c, .03), k=.04)
 
 
 BEARDS = {
-    "trim": lambda h, c: (h.close_beard(c), h.stache(c, droop=3.0, w=1.5, reach=3.6)),
+    "trim": _trim,
     "braided": _braided_beard,
 
     "none": lambda h, c: None,
@@ -327,26 +323,27 @@ BEARDS = {
 
 
 # the faces of the turnaround pictures, in face units (the head is 25 high): heights of the eyes, brows, nose and mouth over the chin; half widths of the
-# cheekbones, jaw, chin and nose; how far out the eyes sit, their half width and half height; how thick the brow, how far the nose stands out
+# cheekbones, jaw, chin, nose and mouth (mw); how far out the eyes sit, their half width and half height; how thick the brow, how far the nose stands out
 VISAGE = {
-    ("human", "m"): dict(eye=12.3, brow=14.4, nose=7.6, mouth=5.0, cheek=7.3, jaw=5.3, chin=2.8, wing=1.95, ex=3.5, ew=1.60, eh=.86, bt=1.30, out=.3, heavy=.5),
-    ("human", "f"): dict(eye=11.6, brow=13.8, nose=6.7, mouth=4.3, cheek=7.4, jaw=4.3, chin=1.9, wing=1.35, ex=3.9, ew=2.05, eh=1.16, bt=.80, out=-.5, heavy=0),
-    ("elf", "m"): dict(eye=12.4, brow=14.0, nose=6.7, mouth=4.5, cheek=7.4, jaw=4.7, chin=2.4, wing=1.45, ex=3.9, ew=1.85, eh=.84, bt=.72, out=.1, heavy=.1),
-    ("elf", "f"): dict(eye=12.2, brow=14.3, nose=7.0, mouth=4.5, cheek=7.3, jaw=4.0, chin=1.7, wing=1.2, ex=4.0, ew=2.05, eh=1.14, bt=.62, out=-.5, heavy=0),
-    ("dwarf", "m"): dict(eye=11.4, brow=13.6, nose=6.4, mouth=4.0, cheek=8.6, jaw=7.0, chin=3.8, wing=3.0, ex=4.2, ew=1.75, eh=1.0, bt=1.9, out=1.5, heavy=1.0),
-    ("dwarf", "f"): dict(eye=11.7, brow=13.9, nose=6.9, mouth=4.5, cheek=8.2, jaw=6.5, chin=3.3, wing=2.2, ex=4.1, ew=1.75, eh=1.0, bt=1.25, out=.3, heavy=.7),
+    ("human", "m"): dict(eye=12.3, brow=14.4, nose=7.6, mouth=5.0, cheek=7.3, jaw=5.3, chin=2.8, wing=1.95, mw=2.6, ex=3.5, ew=1.62, eh=.92, bt=1.16, out=.3, heavy=.5),
+    ("human", "f"): dict(eye=11.6, brow=13.8, nose=6.7, mouth=4.3, cheek=7.4, jaw=4.3, chin=1.9, wing=1.35, mw=2.75, ex=3.9, ew=2.05, eh=1.16, bt=.80, out=-.5, heavy=0),
+    ("elf", "m"): dict(eye=12.4, brow=14.0, nose=6.7, mouth=4.5, cheek=7.4, jaw=4.7, chin=2.4, wing=1.45, mw=2.95, ex=3.9, ew=1.85, eh=.84, bt=.72, out=.1, heavy=.1),
+    ("elf", "f"): dict(eye=12.2, brow=14.3, nose=7.0, mouth=4.5, cheek=7.3, jaw=4.0, chin=1.7, wing=1.2, mw=2.7, ex=4.0, ew=2.05, eh=1.14, bt=.62, out=-.5, heavy=0),
+    ("dwarf", "m"): dict(eye=11.4, brow=13.6, nose=6.4, mouth=4.0, cheek=8.6, jaw=7.0, chin=3.8, wing=3.2, mw=3.0, ex=4.2, ew=1.75, eh=1.05, bt=1.9, out=1.9, heavy=1.0),
+    ("dwarf", "f"): dict(eye=11.7, brow=13.9, nose=6.9, mouth=4.5, cheek=8.2, jaw=6.9, chin=3.7, wing=2.45, mw=3.2, ex=4.1, ew=1.75, eh=1.0, bt=1.40, out=.6, heavy=.9),
 }
 
 
 def face(f, look, hid):
-    R = RACES[f.race]; S = dict(R[f.sex], head=f.shape["head"] * f.shape["H"] if f.shape else 0); sk = look["skin"]; dye = look["dye"]; ir = look.get("iris") or R["iris"]
+    R = RACES[f.race]; S = dict(R[f.sex], head=f.shape["head"] * f.shape["H"] if f.shape else 0); sk = look["skin"]; dye = look["dye"]; ir = look.get("iris") or S.get("iris") or R["iris"]
     if f.race == "burrow":
         fem = f.sex == "f"; cr.burrow_head(f, sk, light(sk, .32 if fem else .22), dye, light(mix(sk, "#e07a68", .5), .05), size=.95 if fem else 1.0, hair="hair" not in hid)
         r = f.neckr; s = f.s; f.m.on("head").loft([[V((math.sin(a) * r, .0 - math.cos(a) * r, z)) for a in (2 * math.pi * j / 8 for j in range(8))] for z in (s.neck - .06, s.neck + .06)], sk); return None
     ear = None if "ears" in hid else R["ear"]; dusk = R.get("dusk"); br = look.get("brow") or (dark(dye, .62) if not dusk else "#8d94a6")
-    fem = f.sex == "f"; dw = f.race == "dwarf"; extra = dict(rosy="#4a5070", lip="#454b68" if not fem else "#4a4468") if dusk else dict(lip=mix(sk, "#a0424a", .42)) if fem else {}
+    fem = f.sex == "f"; dw = f.race == "dwarf"; extra = dict(rosy="#4a5070", lip="#454b68" if not fem else "#4a4468") if dusk else dict(lip=mix(sk, "#9c4a42", .34 if not dw else .22)) if fem else {}
     h = Head(f, S["head"], face=VISAGE[("elf" if dusk else f.race, f.sex)], skin=sk, ear=ear, iris=ir, brow=br, lash=fem, soft=.42 if fem else 0, earsize=1.2 if dw else 1.0, **extra)
-    if "hairtop" in hid: (hr.mane(h, dye, 5, spread=164, start=12, vol=1.0, jag=1, flare=1.0, w=9.6, back=9.0), hr.chop(h, dye, ((11, 0, 2.2), (9, 5, 2.4)), a0=104, top=(8, 1, -8)) if f.race == "dwarf" else hr.mane(h, dye, -8, spread=196, start=12, vol=1.0, jag=4, flare=1.2, over=3, w=9.6, back=9.2))
+    if "hairtop" in hid and look["hair"] in PLANED: HAIRS[look["hair"]](h, dye, top=False)
+    elif "hairtop" in hid: (hr.mane(h, dye, 5, spread=164, start=12, vol=1.0, jag=1, flare=1.0, w=9.6, back=9.0), hr.chop(h, dye, ((11, 0, 2.2), (9, 5, 2.4)), a0=104, top=(8, 1, -8)) if f.race == "dwarf" else hr.mane(h, dye, -8, spread=196, start=12, vol=1.0, jag=4, flare=1.2, over=3, w=9.6, back=9.2))
     elif "hair" not in hid: HAIRS[look["hair"]](h, dye)
     elif "fronts" in hid: hr.fronts(h, dye, -8, w=5.0)
     elif look["hair"] in ("long", "falls", "waves", "mane", "topknot", "braids"): hr.mane(h, dye, -10, spread=190, start=6, vol=.6, over=2, w=9.6, back=8.6, jag=5)
