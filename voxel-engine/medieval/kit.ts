@@ -32,6 +32,8 @@ export const pick = <T>(r: () => number, l: readonly T[]) => l[Math.floor(r() * 
 
 /** a beam along the ridge, whichever way that runs */
 const along = (R: Roof, e: number, y0: number, y1: number, w: number, c: RGB) => (R.ridge === "x" ? R.t.box(-e, y0, -w, e, y1, w, c) : R.t.box(-w, y0, -e, w, y1, e, c));
+/** how far past the ridge a thin layer `d` off the roof line starts, so both slopes' pieces meet under the ridge roll */
+const lap = (R: Roof, d: number) => -d * (R.p / Math.hypot(1, R.p));
 /** rafters under a skin of boards, for the roofs below */
 export function rafters(R: Roof, ov: number, ovg: number) {
   const top = R.Yw + R.hs * R.p;
@@ -57,7 +59,7 @@ export function thatch(R: Roof, r: () => number, ov = 0.5, ovg = 0.32) {
     slope(R, sg, -R.ha - ovg + 0.03, R.ha + ovg - 0.03, s0 + w - 0.02, s0 + w + 0.05, 0.16, th - 0.02, M.thatchD); // the shadow under each course's foot
   }
   // the ridge: a roll of straw with a scalloped skirt, held down by pegged spars
-  for (const sg of [-1, 1]) for (let a = -R.ha - ovg, k = 0; a < R.ha + ovg - 0.05; a += 0.4, k++) slope(R, sg, a, Math.min(R.ha + ovg, a + 0.4), 0, 0.42 + (k % 2) * 0.14, 0.42, 0.52 + (k % 2) * 0.01, k % 2 ? M.thatchC : M.thatchB);
+  for (const sg of [-1, 1]) for (let a = -R.ha - ovg, k = 0; a < R.ha + ovg - 0.05; a += 0.4, k++) slope(R, sg, a, Math.min(R.ha + ovg, a + 0.4), lap(R, 0.42), 0.42 + (k % 2) * 0.14, 0.42, 0.52 + (k % 2) * 0.01, k % 2 ? M.thatchC : M.thatchB);
   const y = R.Yw + R.hs * R.p + 0.5 * Math.hypot(1, R.p);
   R.t.cylinder("x", 0, y, 0, 0.15, 2 * (R.ha + ovg) - 0.02, 7, M.thatchD, M.thatchC);
 }
@@ -74,7 +76,7 @@ const shingles = (cols: RGB[]) => (R: Roof, r: () => number) => {
     }
   }
   const y = R.Yw + R.hs * R.p + 0.19 * Math.hypot(1, R.p);
-  along(R, R.ha + ovg, y - 0.12, y + 0.05, 0.12, M.oakB);
+  along(R, R.ha + ovg, y - 0.2, y + 0.05, 0.15, M.oakB); // (deep and wide enough to sit on both slopes' boards)
 };
 export const shingle = shingles([M.shingleA, M.shingleB, M.shingleC, M.shingleD]);
 export const slate = shingles([M.slateA, M.slateB, M.slateC, M.slateD]);
@@ -201,7 +203,7 @@ export function watchtower(bare = false): Part[] {
   for (const y of [3.4]) { for (let x = -ii + 0.3; x < ii; x += 0.7) t.box(x - 0.08, y, -h + 0.2, x + 0.08, y + 0.18, h - 0.2, M.oak); t.box(-ii, y + 0.18, -ii, ii, y + 0.24, ii, M.plank); }
   t.box(-h + 0.02, Yw - 0.2, -h + 0.02, h - 0.02, Yw + 0.02, h - 0.02, M.stoneB);
   // a weapon rack and a chest in the guard's room
-  t.box(-ii + 0.05, 0.9, -1.4, -ii + 0.13, 1.0, 0.2, M.oak); 
+  t.box(-ii - 0.01, 0.9, -1.4, -ii + 0.13, 1.0, 0.2, M.oak);
   t.box(1.0, 0.2, -ii + 0.05, 1.9, 0.68, -ii + 0.6, M.oakC);
   // the banner
   t.cylinder("y", 0, Yw + 2.6, 0, 0.05, 5.2, 6, M.oak); t.ellipsoid(0, Yw + 5.25, 0, 0.09, 0.09, 0.09, 0, 6, () => M.gold);
@@ -226,6 +228,7 @@ export function marketHall(bare = false): Part[] {
   shingle({ t, ridge: "x", ha: hx, hs: hz + 0.1, Yw: Yw + 0.3, p: 0.95 }, r);
   // tables of goods
   for (const x of [-2.6, 0.2]) goods(t, x, 0.19, -1.2, x < 0 ? "bread" : "apple");
+  t.box(-hx / 3 - 0.05, Yw + 0.24, -0.08, hx / 3 + 0.05, Yw + 0.38, 0.08, M.oakB); // the lamp's beam, between the two middle ties
   t.box(-0.06, Yw - 0.42, -0.06, 0.06, Yw + 0.3, 0.06, M.iron); t.box(-0.13, Yw - 0.75, -0.13, 0.13, Yw - 0.42, 0.13, LAMP_NIGHT);
   return [...built(t, { lights: [{ p: [0, Yw - 0.6, 0], box: [-hx - 4, -1.5, -hz - 4, hx + 4, Yw + 0.3, hz + 4], k: 3.4, night: true, glass: 0.14 }] }), ...(bare ? [] : looseParts(inHall()))];
 }
@@ -388,7 +391,7 @@ export function storehouse(seed: number): Part[] {
   // the steps, a hand's breadth short of the sill so nothing climbs them
   for (let k = 0; k < 3; k++) t.box(-0.62, -0.3, hz + 0.1 + (2 - k) * 0.27, 0.62, 0.16 * (k + 1), hz + 0.1 + (3 - k) * 0.27, k % 2 ? M.stoneC : M.stoneA);
   // its sign on an iron arm: a corded bale
-  t.box(D + 0.42, 2.2, hz, D + 0.45, 2.23, hz + 0.62, M.iron); t.box(D + 0.42, 1.72, hz + 0.12, D + 0.45, 2.14, hz + 0.56, M.gold); for (const q of [0.2, 0.46]) t.box(D + 0.428, 2.14, hz + q, D + 0.442, 2.2, hz + q + 0.02, M.iron);
+  t.box(D + 0.42, 2.2, hz - 0.09, D + 0.45, 2.23, hz + 0.62, M.iron); t.box(D + 0.42, 1.72, hz + 0.12, D + 0.45, 2.14, hz + 0.56, M.gold); for (const q of [0.2, 0.46]) t.box(D + 0.428, 2.14, hz + q, D + 0.442, 2.2, hz + q + 0.02, M.iron);
   t.box(D + 0.405, 1.82, hz + 0.21, D + 0.465, 2.04, hz + 0.47, M.oakB); t.box(D + 0.4, 1.82, hz + 0.33, D + 0.47, 2.04, hz + 0.35, M.rope); t.box(D + 0.4, 1.92, hz + 0.21, D + 0.47, 1.94, hz + 0.47, M.rope);
   return built(t);
 }

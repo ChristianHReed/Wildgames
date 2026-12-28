@@ -94,7 +94,7 @@ export function turf(R: Roof, r: () => number, ov = 0.45, ovg = 0.3) {
  * each ends in a beast's head. `hs` half the walls' span, `Yw` their top.
  */
 export function crossedBoards(t: Tris, ridge: "x" | "z", at: number, out: number, hs: number, Yw: number, p: number, ov: number, wide: number, c: RGB, head: number, carved: boolean) {
-  const rise = 0.5 * Math.hypot(1, p), pt = (a: number, y: number, s: number): V3 => (ridge === "x" ? [a, y, s] : [s, y, a]);
+  const rise = 0.5 * Math.hypot(1, p) - 0.17, pt = (a: number, y: number, s: number): V3 => (ridge === "x" ? [a, y, s] : [s, y, a]);
   const over = wide * 2.2 + head * 0.35;
   for (const sg of [-1, 1]) {
     const a = at + sg * 0.02, foot = pt(a, Yw - (ov + 0.1) * p + rise, sg * (hs + ov + 0.1)), top = pt(a, Yw + hs * p + rise + over * p * 0.7, -sg * over * 0.7);
@@ -258,13 +258,13 @@ function boatSkin(m: Mason, holes: Record<Side, { a0: number; a1: number; y0: nu
     for (let q = -hz; q < hz - 0.1;) { const q1 = Math.min(hz, q + 0.45 + r() * 0.4); m.wb(s, q, q1 - 0.02, -0.3, 0.45 + r() * 0.3, -0.09 - r() * 0.05, 0, pick(r, rocks)); q = q1; }
     for (const h of holes[s]) m.panel(s, -hz, hz, h.y1 + 0.2, h.y1 + 0.38, -0.07, 0, M.oakB, holes[s]);
   }
-  for (const e of [-1, 1]) crossedBoards(t, "x", e * (hx + OVER + 0.08), e, hz + 0.06, Yw, PITCH, OVER, 0.24, M.oakC, 0.55, true);
+  for (const e of [-1, 1]) crossedBoards(t, "x", e * (hx + OVER + 0.05), e, hz + 0.06, Yw, PITCH, OVER, 0.24, M.oakC, 0.55, true);
 }
 
 /** the smoke hood on the ridge over the fire: a box of boards with slots for the smoke and a little turf roof of its own */
 function smokeHood(R: Roof) {
   const { t, ha: hx, hs: hz, Yw, p } = R, x = hx * 0.45, y = Yw + hz * p + KEEL * belly(x, hx) + 0.3;
-  t.box(x - 0.36, y - 0.3, -0.3, x + 0.36, y + 0.42, 0.3, M.oakB);
+  t.box(x - 0.36, y - 0.3, -0.3, x + 0.36, y + 0.56, 0.3, M.oakB);
   for (const e of [-1, 1]) for (const a of [-0.22, 0.04]) t.box(x + a, y + 0.18, e * 0.305 - 0.01, x + a + 0.18, y + 0.34, e * 0.305 + 0.01, M.dark);
   for (const e of [-1, 1]) {
     const A: V3 = [x - 0.55, y + 0.38, e * 0.52], B: V3 = [x + 0.55, y + 0.38, e * 0.52], C: V3 = [x + 0.55, y + 0.74, 0], D: V3 = [x - 0.55, y + 0.74, 0];
@@ -273,8 +273,14 @@ function smokeHood(R: Roof) {
   t.box(x - 0.58, y + 0.82, -0.07, x + 0.58, y + 0.92, 0.07, RIDGE);
 }
 
-const style = (door?: number, hood?: boolean): HouseStyle => ({
-  landing: 0.8, pitch: PITCH, roof: (R, r) => { boatRoof(R, r); if (hood) smokeHood(R); }, stone: M.stone, stoneTo: () => 0.85, timber: M.oakB, floorA: EARTH[0], floorB: EARTH[1], chimney: M.stone,
+/** the tie beam across from slope to slope that the top room's lamp hangs from (at x, where the house hangs it) */
+function tie(R: Roof, x: number) {
+  const { t, hs: hz, ha: hx, Yw, p } = R, y = Yw + 0.3, eave = Yw - OVER * p, rise = Yw + hz * p + KEEL * belly(x, hx) - eave;
+  const u = (y - 0.08 - eave) / rise, z = (1 - u) * (hz + BOW * belly(x, hx) + OVER);
+  t.box(x - 0.08, y - 0.08, -z, x + 0.08, y + 0.08, z, M.oak);
+}
+const style = (door?: number, hood?: boolean, floors = 1): HouseStyle => ({
+  landing: 0.8, pitch: PITCH, roof: (R, r) => { boatRoof(R, r); tie(R, floors > 1 ? 0 : 0.6); if (hood) smokeHood(R); }, stone: M.stone, stoneTo: () => 0.85, timber: M.oakB, floorA: EARTH[0], floorB: EARTH[1], chimney: M.stone,
   skin: (m, holes, y) => boatSkin(m, holes, y, door),
 });
 
@@ -282,7 +288,7 @@ const style = (door?: number, hood?: boolean): HouseStyle => ({
 export const BELLY = BOW;
 /** a house of the realm built as a longhouse: rooms, stairs and doors as any house (kit.ts), in a hull like an upturned boat */
 export function longhouse(o: TownHouse): Part[] {
-  return medHouse({ seed: o.seed, hx: o.hx, hz: o.hz, floors: o.floors, roof: "gable", plaster: M.plank, shutter: CARVE.teal, door: o.door, style: style(o.door, o.chimney) });
+  return medHouse({ seed: o.seed, hx: o.hx, hz: o.hz, floors: o.floors, roof: "gable", plaster: M.plank, shutter: CARVE.teal, door: o.door, style: style(o.door, o.chimney, o.floors) });
 }
 /** a town's house, whichever way it is built: under turf as a longhouse, else timber-framed (kit.ts) */
 export const dwelling = (o: TownHouse): Part[] => (o.roof === "turf" ? longhouse(o) : townHouse(o));
