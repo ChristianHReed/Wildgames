@@ -235,17 +235,20 @@ const FS = `#version 300 es
 precision highp float; in vec3 vW; in vec3 vC; in vec4 vN; out vec4 o;
 uniform vec3 uEye; uniform vec3 uInk;
 void main(){
-  if (uInk.z > 0.0) { o = vec4(vC * vec3(0.3, 0.22, 0.2), 1.0); return; }
+  if (uInk.z > 0.0) { o = vec4(vC * vec3(0.46, 0.36, 0.34), 1.0); return; }
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   vec3 L = normalize(vec3(-0.5, 0.75, 0.65)), V = normalize(uEye - vW);
   if (dot(n, V) < 0.0) n = -n;
   if (vN.w > 0.5) n = normalize(vN.xyz);
   float d = dot(n, L), wrap = clamp((d + 0.35) / 1.35, 0.0, 1.0);
 #ifdef TOON
-  // (flat paint, one soft-edged step from shade to light: as the game lights people, farm/viewer.ts)
-  vec3 shade = mix(vec3(0.8, 0.71, 0.74), vec3(1.05, 1.02, 0.96), smoothstep(-0.04, 0.14, d));
-  float grey = dot(vC, vec3(0.3, 0.55, 0.15));
-  vec3 c = mix(vec3(grey), vC, 0.95) * shade;
+  // (painted as the game paints people, farm/viewer.ts: a soft step from a cool shade into warm light, a gentle
+  // rounding toward the lamp, a warm seam between the two and a bright edge)
+  float cel = smoothstep(-0.06, 0.15, d);
+  vec3 shade = mix(vec3(0.74, 0.68, 0.8), vec3(1.01, 0.98, 0.93), cel) + vec3(0.08, 0.065, 0.04) * smoothstep(0.25, 0.95, d);
+  shade += vec3(0.1, 0.015, -0.02) * smoothstep(-0.16, 0.03, d) * (1.0 - smoothstep(0.03, 0.32, d));
+  float edge = smoothstep(0.5, 0.85, 1.0 - max(dot(n, V), 0.0)) * (1.0 - 0.6 * abs(n.y));
+  vec3 c = vC * shade + edge * mix(vec3(0.05, 0.08, 0.14), vec3(0.2, 0.16, 0.09), smoothstep(-0.3, 0.35, d)) * (0.4 + 0.6 * vC);
 #else
   vec3 shade = mix(vec3(0.68, 0.61, 0.74), vec3(1.07, 1.01, 0.93), smoothstep(0.0, 1.0, wrap));
   float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.25;

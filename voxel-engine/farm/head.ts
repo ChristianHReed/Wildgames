@@ -11,7 +11,7 @@
 import { Low, along, ball, clamp, hx, lerp, loft, mix, norm, oval, rad, round, shade, sheet, sq, sub, tube, type RGB, type V2, type V3 } from "./lowmesh";
 import { chestBack } from "./clothes";
 import { HEAD, TOON } from "./style";
-import { TOON_CHIN, TOON_WIDTH, shine, toonEyes, toonFeatures, toonLocks } from "./toon";
+import { CHEEK_ROW, TOON_CHIN, TOON_HERS, TOON_WIDTH, shine, smoothRows, toonEyes, toonFeatures, toonLocks, toonNose, toonShade } from "./toon";
 import { DEFAULT_LOOK, tidy, EYES, HAIR_COLOURS, LIPS, SKINS, beardDye, bodyOf, faceOf, wearOf, type Body, type HatKind, type Look, type Weather } from "./looks";
 
 const CZ = 0.005, TOP = 0.243, OIL: RGB = hx("#edb826"), OIL_D: RGB = hx("#c9941a");
@@ -43,10 +43,11 @@ export function headShape(L: Look): HeadShape {
     const jaw = clamp((0.1 - y) / 0.08, 0, 1), low = clamp((0.066 - y) / 0.06, 0, 1);
     return [y - (S.drop ?? 0) * low, w * (S.w[i] ?? 1) * (f ? 0.98 - 0.045 * jaw : old ? 1 + 0.035 * jaw : 1), (Math.max(fr, lerp(fr, 0.099 - 0.004 * low, low > 0 ? S.cut ?? 0 : 0)) + (S.chin ?? 0) * low) * (f ? 0.985 : 1), b * (f ? 0.98 : 1)];
   }) };
-  if (TOON) { // soft and round all round; the face's own shape tells a little less
-    H.cut *= 0.35;
-    H.square = H.square.map((q, i) => (i < 5 ? lerp(2.15, q, 0.35) : q));
-    H.rows = H.rows.map(([y, w, fr, b], i) => [y, lerp(ROWS[i]![1] * (f ? 0.98 : 1), w, 0.6) * TOON_WIDTH[i]!, fr + (TOON_CHIN[i] ?? 0), b]);
+  if (TOON) { // soft all round, the face's own shape telling a little less; then many rows for a smooth outline
+    H.cut *= 0.4;
+    H.square = H.square.map((q, i) => (i < 5 ? lerp(2.18, q, 0.4) : q));
+    H.rows = H.rows.map(([y, w, fr, b], i) => [y, lerp(ROWS[i]![1], w, f ? 0.4 : 0.65) * TOON_WIDTH[i]! * (f ? TOON_HERS[i] ?? 1 : 1), fr + (TOON_CHIN[i] ?? 0), b]);
+    Object.assign(H, smoothRows(H.rows, H.square, ROWS.map((r) => r[0])));
   }
   return H;
 }
@@ -76,15 +77,16 @@ const SIDES = 18;
 const EX = 0.0375, EY = 0.1115, ERX = 0.0158, ERY = 0.0208;
 function face(L: Look, H: HeadShape): Low {
   const skin = SKINS[L.skin]!.rgb, hair = HAIR_COLOURS[L.hairColour]!.rgb, old = L.age === "old";
-  const turn = (at: (a: number) => V3) => Array.from({ length: SIDES }, (_, i) => at((i / SIDES) * Math.PI * 2)), rows = H.rows.slice(0, -1);
+  const sides = TOON ? 30 : SIDES, K = TOON ? CHEEK_ROW : 4;
+  const turn = (at: (a: number) => V3) => Array.from({ length: sides }, (_, i) => at((i / sides) * Math.PI * 2)), rows = H.rows.slice(0, -1);
   // a cut jaw: its edge climbs from the chin to under the ears, and the underside goes in and up to the neck, so the edge is crisp
-  const edge = (a: number) => { const t = clamp((deg(a) - 8) / 92, 0, 1); return rows[0]![0] + 0.004 + H.cut * 0.042 * Math.pow(t, 1.25); }, cheek = rows[4]![0];
-  const low = H.cut ? [turn((a) => { const p = headAt(H, a, edge(a)); return [p[0] * 0.45, p[1] + 0.03, CZ + 0.008 + (p[2] - CZ) * 0.45]; }), ...[0, 0.36, 0.7].map((t) => turn((a) => headAt(H, a, lerp(edge(a), cheek, t))))] : rows.slice(0, 4).map(([y]) => turn((a) => headAt(H, a, y)));
-  const m = loft([...low, ...rows.slice(4).map(([y]) => turn((a) => headAt(H, a, y)))].concat([Array.from({ length: SIDES }, () => [0, TOP, CZ] as V3)]), skin);
+  const edge = (a: number) => { const t = clamp((deg(a) - 8) / 92, 0, 1); return rows[0]![0] + 0.004 + H.cut * 0.042 * Math.pow(t, 1.25); }, cheek = rows[K]![0];
+  const low = H.cut ? [turn((a) => { const p = headAt(H, a, edge(a)); return [p[0] * 0.45, p[1] + 0.03, CZ + 0.008 + (p[2] - CZ) * 0.45]; }), ...(TOON ? [0, 0.14, 0.3, 0.48, 0.66, 0.84] : [0, 0.36, 0.7]).map((t) => turn((a) => headAt(H, a, lerp(edge(a), cheek, t))))] : rows.slice(0, K).map(([y]) => turn((a) => headAt(H, a, y)));
+  const m = loft([...low, ...rows.slice(K).map(([y]) => turn((a) => headAt(H, a, y)))].concat([Array.from({ length: sides }, () => [0, TOP, CZ] as V3)]), skin);
   // stubble: the jaw and lip shaded
-  if (L.beard === 1) {
-    const stub = mix(skin, HAIR_COLOURS[beardDye(L)]!.rgb, TOON ? 0.15 : 0.26);
-    const jaw = TOON ? 0.038 : 0.05, lift = TOON ? 0.007 : 0, up = TOON ? 0.062 : 0.079;
+  if (L.beard === 1 && !TOON) { // (the painted film's is washed on soft, toon.ts)
+    const stub = mix(skin, HAIR_COLOURS[beardDye(L)]!.rgb, 0.26);
+    const jaw = 0.05, lift = 0, up = 0.079;
     m.slice((p) => p[1] - jaw - 0.55 * p[0], (p) => p[1] - jaw + 0.55 * p[0]);
     m.colour((c) => (c[2] < 0.02 && c[1] < jaw + 0.55 * Math.abs(c[0]) ? stub : null));
     m.front([[-0.03 + lift, up], [0.03 - lift, up], [0.024 - lift, up + 0.009], [-0.024 + lift, up + 0.009]], stub);
@@ -119,7 +121,7 @@ function face(L: Look, H: HeadShape): Low {
   else m.line([[-0.0215, my + 0.009], [-0.0165, my + 0.0045], [-0.0085, my + 0.001], [0, my], [0.0085, my + 0.001], [0.0165, my + 0.0045], [0.0215, my + 0.009]], (t) => 0.0026 + 0.0018 * Math.sin(Math.PI * t), lip);
   }
   // warmth where the blood is near: the cheeks; and shade under the chin
-  m.wash((p) => { const x = Math.abs(p[0]), hollow = H.cut && p[2] < 0.03 ? H.cut * 0.1 * Math.exp(-sq((x - 0.082) / 0.02) - sq((p[1] - 0.056) / 0.02)) : 0, c = 0.5 * Math.exp(-sq((Math.abs(p[0]) - 0.06) / 0.03) - sq((p[1] - 0.076) / 0.03)) * (p[2] < 0 ? 1 : 0), u = 1 - 0.14 * clamp((0.03 - H.drop - p[1]) / 0.03, 0, 1) - hollow - (H.cut && p[1] < edge(Math.atan2(p[0], CZ - p[2])) - 0.002 + (Math.hypot(p[0], p[2] - CZ) < 0.06 ? 0.02 : 0) ? 0.1 : 0); return [u, u * (1 - 0.1 * c), u * (1 - 0.13 * c)]; });
+  if (TOON) toonShade(L, m); else m.wash((p) => { const x = Math.abs(p[0]), hollow = H.cut && p[2] < 0.03 ? H.cut * 0.1 * Math.exp(-sq((x - 0.082) / 0.02) - sq((p[1] - 0.056) / 0.02)) : 0, c = 0.5 * Math.exp(-sq((Math.abs(p[0]) - 0.06) / 0.03) - sq((p[1] - 0.076) / 0.03)) * (p[2] < 0 ? 1 : 0), u = 1 - 0.14 * clamp((0.03 - H.drop - p[1]) / 0.03, 0, 1) - hollow - (H.cut && p[1] < edge(Math.atan2(p[0], CZ - p[2])) - 0.002 + (Math.hypot(p[0], p[2] - CZ) < 0.06 ? 0.02 : 0) ? 0.1 : 0); return [u, u * (1 - 0.1 * c), u * (1 - 0.13 * c)]; });
 
   // what stands proud: brows, nose, ears
   if (!TOON && L.brows >= 2 && L.brows < 4) for (const s of [-1, 1]) {
@@ -130,7 +132,7 @@ function face(L: Look, H: HeadShape): Low {
   m.add(nose(L, H, skin));
   const ear = shade(skin, 0.97);
   if (![4, 5, 16, 17].includes(L.hair)) for (const s of [-1, 1]) { // (long loose hair lies over them)
-    const e = ball([0, 0, 0], 0.0105, 0.0235, 0.0165, ear, 8, 5).lean(-s * 0.18, 0, 0).shift(s * rowAt(H, 0.108)[0], 0.108, 0.014);
+    const e = ball([0, 0, 0], 0.0105, 0.0235, 0.0165, ear, TOON ? 11 : 8, TOON ? 7 : 5).lean(-s * 0.18, 0, 0).shift(s * rowAt(H, 0.108)[0], 0.108, 0.014);
     const c: V3 = [s * (rowAt(H, 0.108)[0] + 0.0085), 0.109, 0.01];
     e.dot(c, [s, 0, -0.35], 0.0075, mix(shade(skin, 0.82), hx("#c0564a"), 0.12), 8);
     m.add(e);
@@ -146,9 +148,9 @@ function nose(L: Look, H: HeadShape, skin: RGB): Low {
     { top: 0.126, bw: 0.0055, tip: 0.0865, out: 0.0205, w: 0.0115, base: 0.0765 }, // long
     { top: 0.119, bw: 0.005, tip: 0.0945, out: 0.0185, w: 0.0105, base: 0.0805 }, // upturned
   ][L.nose] ?? { top: 0.11, bw: 0.005, tip: 0.0905, out: 0.0155, w: 0.0135, base: 0.0785 };
-  // (a painted film's noses: small when young, full of character when old)
-  const q = L.age === "old" ? 1.05 : 0.72, N = TOON ? { top: S.top - 0.006, bw: S.bw * 0.7 * q, tip: S.tip - 0.004, out: S.out * q, w: S.w * q, base: S.base - 0.004 } : S;
+  const N = S;
   const z = (x: number, y: number, o: number): V3 => [x, y, faceZ(H, x, y) - o];
+  if (TOON) return toonNose(L, S, z);
   const r = (y: number, w: number, o: number): V3[] => [z(-w, y, -0.004), z(-w * 0.8, y, o * 0.45), z(-w * 0.32, y, o), z(w * 0.32, y, o), z(w * 0.8, y, o * 0.45), z(w, y, -0.004)];
   m.add(loft([r(N.top, N.bw, 0.0015), r(lerp(N.top, N.tip, 0.6), lerp(N.bw, N.w, 0.55), N.out * 0.62), r(N.tip, N.w, N.out), r(lerp(N.tip, N.base, 0.6), N.w * 0.95, N.out * 0.82), r(N.base, N.w * 0.6, N.out * 0.25)], skin).wash((p) => { const t = clamp((N.top - p[1]) / (N.top - N.tip), 0, 1); return [1, 1 - 0.045 * t, 1 - 0.06 * t]; })); // (a little rosy at the tip)
   return m;
@@ -164,7 +166,7 @@ const deg = (a: number) => { const d = Math.abs(((a * 180) / Math.PI) % 360); re
 const COLS = [0, 15, 30, 45, 57, 66, 76, 85, 98, 110, 126, 142, 161, 180].flatMap((d) => (d === 0 || d === 180 ? [d] : [d, 360 - d])).sort((a, b) => a - b).map(rad);
 const OPEN = [0, 15, 30, 42, 50, 57, 66, 80, 95, 112, 130, 146, 163, 180].flatMap((d) => (d === 0 || d === 180 ? [d] : [d, 360 - d])).sort((a, b) => a - b).map(rad);
 
-type Cap = { cols?: number[]; line: Line | ((a: number) => number); out: (a: number, y: number, t: number, i: number, j: number) => number; k: RGB | ((row: number, col: number) => RGB); rows?: number; edge?: number; hang?: (a: number, y: number, i: number) => V3; pow?: number };
+type Cap = { cols?: number[]; line: Line | ((a: number) => number); out: (a: number, y: number, t: number, i: number, j: number) => number; k: RGB | ((row: number, col: number) => RGB); rows?: number; edge?: number; hang?: (a: number, y: number, i: number) => V3; pow?: number; ys?: (t: number, y1: number) => number };
 /** how a hat presses the hair: out at a height becomes at most so much under the band */
 type Press = (y: number) => number;
 /** hair grown from the scalp: from the crown down to the hairline, following the head; below the ears it can `hang` */
@@ -174,7 +176,7 @@ function capOf(H: HeadShape, c: Cap, press: Press | null): Low {
   cols.forEach((a, i) => {
     const y1 = lineAt(a), o: V3[] = [], n: V3[] = [];
     for (let j = 0; j <= R; j++) {
-      const t = j / R, y = TOP - (TOP - y1) * Math.pow(t, c.pow ?? 1.9);
+      const t = j / R, y = c.ys ? c.ys(t, y1) : TOP - (TOP - y1) * Math.pow(t, c.pow ?? 1.9);
       let d = c.out(a, y, t, i, j) * (j === R ? c.edge ?? 0.55 : 1); if (j === 0) d = c.out(0, y, 0, 0, 0) * 0.7;
       if (press) d = Math.min(d, press(y));
       if (c.hang && y < 0.125) { const p = c.hang(a, y, i); o.push(p); const k = 0.012 / Math.max(0.03, Math.hypot(p[0], p[2])); n.push([p[0] * (1 - k), p[1], p[2] * (1 - k)]); }
@@ -185,22 +187,42 @@ function capOf(H: HeadShape, c: Cap, press: Press | null): Low {
   // (the inside only shows where the hair hangs clear of the head)
   return sheet(outer, inner, c.k, true, (j, i) => !c.hang || inner[i]![j + 1]![1] > 0.12);
 }
+/** rows spread evenly along the hair's way: round the dome of the crown, then straight down */
+const overDome = (t: number, y1: number) => {
+  const mid = 0.125, r = TOP - mid, dome = y1 < mid ? (Math.PI / 2) * r : Math.acos((y1 - mid) / r) * r, s = t * (dome + Math.max(0, mid - y1));
+  return s <= dome ? mid + r * Math.cos(s / r) : mid - (s - dome);
+};
+/** the painted film's hair: twice the columns and more rows, its clumps rounded into waves, a little fuller all over */
+function smoothCap(c: Cap): Cap {
+  const cols = c.cols ?? COLS, two: number[] = [];
+  cols.forEach((a, i) => { two.push(a); const b = i + 1 < cols.length ? cols[i + 1]! : cols[0]! + 2 * Math.PI; two.push((a + b) / 2); });
+  /** a column between two is as far out as the two are on average */
+  const mid = <T>(i: number, f: (k: number) => T, mean: (a: T, b: T) => T) => (i & 1 ? mean(f((i - 1) / 2), f(((i + 1) / 2) % cols.length)) : f(i / 2));
+  const out: Cap["out"] = (a, y, t, i, j) => mid(i, (k) => c.out(a, y, t, k, j), (p, q) => (p + q) / 2) + 0.004 * Math.sin(Math.PI * Math.min(1, t * 1.1));
+  const hang = c.hang;
+  // hanging hair ends in soft points rather than a straight hem
+  const at = typeof c.line === "function" ? c.line : (a: number) => along(c.line as Line, deg(a));
+  const line = hang ? (a: number) => at(a) - (deg(a) > 70 ? 0.012 * Math.max(0, Math.cos(a * 7)) : 0) : c.line;
+  return { ...c, line, cols: two, rows: (c.rows ?? 6) + 2, ys: overDome, out, hang: hang && ((a, y, i) => (i < 0 ? hang(a, y, i) : mid(i, (k) => hang(a, y, k), (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2] as V3))) };
+}
 const wobble = (i: number, j: number) => { const x = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return x - Math.floor(x); };
 
 /** a thick coat or jumper: long hair and beards lie further out over it */
 const bulky = (L: Look) => { const t = wearOf(L).top.kind; return t === "peacoat" || t === "jumper"; };
 function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
   const m = new Low(), k = HAIR_COLOURS[L.hairColour]!.rgb, d = shade(k, 0.8), st = L.hair, press = hat?.press ?? null, bare = !hat || hat.open;
+  let drape: Cap["hang"] | null = null; // (where long hair hangs: the painted film's locks lie on it)
   /** the scalp's hair; `comb`: how much darker the furrows between its clumps are painted (soft streaks from the crown down) */
   const cap = (c: Omit<Cap, "k"> & { k?: Cap["k"]; comb?: number }) => {
     const cols = c.cols ?? COLS, q = c.comb ?? 0.13, plain = typeof c.line === "function" ? c.line : (a: number) => along(c.line as Line, deg(a));
-    m.add(capOf(H, { k, ...c, line: plain }, press).wash((p) => {
+    if (c.hang) drape = c.hang;
+    m.add(capOf(H, TOON ? smoothCap({ k, ...c, line: plain }) : { k, ...c, line: plain }, press).wash((p) => {
       const a = Math.atan2(p[0], CZ - p[2]); let best = 9, at = 0; for (let i = 0; i < cols.length; i++) { const g = Math.abs(cols[i]! - a) % (2 * Math.PI), e = Math.min(g, 2 * Math.PI - g); if (e < best) { best = e; at = i; } }
       return at & 1 ? 1.02 : 1 - q * clamp((0.236 - p[1]) / 0.03, 0, 1);
     }));
   };
   /** the hair falls in clumps: every other column stands out, more toward the ends */
-  const ridge = (i: number, t: number, deep = 0.003) => (i & 1 ? deep : -deep) * clamp(t * 1.8, 0, 1);
+  const ridge = (i: number, t: number, deep = 0.003) => (i & 1 ? deep : -deep) * clamp(t * 1.8, 0, 1) * (TOON ? 0.3 : 1); // (the painted film's hair is smooth)
   /** one lock of hair lying on the head: from (angle, height) to (angle, height), `w` wide and tapering to a point, its
    * middle lifted by `up`; `o` is how far out it lies */
   const lock = (a0: number, y0: number, a1: number, y1: number, w: number, o = 0.014, up = 0.006, c: RGB = k) => {
@@ -218,8 +240,9 @@ function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
   // (and further out the lower it hangs, the more so on a rounded back: the head turns against the shoulders)
   const clear = (y: number) => (y > 0.03 ? 0 : 0.014 * B.stoop + (chestBack(B, y * HEAD + B.headY) * 1.06 + 0.035 + bulk + 0.014 - 0.035 - B.headZ) / HEAD - y * (0.1 + 0.3 * B.stoop));
   /** hair falling straight from the widest part of the head; `flare` widens it, `under` turns the ends in */
-  const fall = (bottom: number, out: number, flare = 0, under = 0.16, wave = 0) => (a: number, y: number, i = -1): V3 => {
-    const p = headAt(H, a, 0.125, out + (i < 0 ? 0 : ridge(i, 1))), e = clamp((bottom + 0.035 - y) / 0.035, 0, 1), s = 1 + flare * clamp((0.12 - y) / 0.2, 0, 1) - under * e + wave * Math.sin(y * 75 + deg(a) * 0.04);
+  const fall = (bottom: number, out: number, spread = 0, under = 0.16, wave = 0) => (a: number, y: number, i = -1): V3 => {
+    const flare = TOON ? spread * 1.5 + 0.09 : spread, curl = TOON ? under + 0.09 : under; // (the painted film's long hair swings out in a soft bell and curls under)
+    const p = headAt(H, a, 0.125, out + (i < 0 ? 0 : ridge(i, 1))), e = clamp((bottom + 0.035 - y) / 0.035, 0, 1), s = 1 + flare * clamp((0.12 - y) / 0.2, 0, 1) - curl * e + wave * Math.sin(y * 75 + deg(a) * 0.04);
     let x = p[0] * s, z = CZ + (p[2] - CZ) * s;
     if (deg(a) > 95) { const c = clear(y) * (0.8 + 0.2 * clamp((deg(a) - 95) / 45, 0, 1)); if (z < c + (i & 1 ? 0.004 : 0)) z = c + (i > 0 && i & 1 ? 0.004 : 0); if (y < 0) x *= 1 - 0.1 * clamp(-y / 0.1, 0, 1); }
     return [x, y, z];
@@ -313,7 +336,7 @@ function hairOf(L: Look, H: HeadShape, hat: Hat | null, w: Weather): Low {
       cap({ line: [[0, 0.2], [30, 0.202], [46, 0.19], [60, 0.156], [72, 0.116], [80, 0.116], [86, 0.146], [104, 0.146], [116, 0.09], [180, 0.022]], rows: 8, out: (a, y, t, i) => 0.011 + 0.007 * Math.sin(Math.PI * t) + ridge(i, t, 0.0035), hang: fall(0.02, 0.012, 0, 0.0) }); break;
     }
   }
-  if (TOON) return shine(m.add(toonLocks(H, L, press, !!bare)));
+  if (TOON) return shine(m.add(toonLocks(H, L, press, !!bare, drape)));
   // darker toward the nape and the inside, catching the light over the crown
   return m.wash((p) => lerp(0.86, 1.1, clamp((p[1] - 0.02) / 0.2, 0, 1)));
 }
@@ -346,7 +369,7 @@ function beardOf(L: Look, H: HeadShape): Low {
   const strands = (_r: number, c: number) => (c % 3 === 1 ? d : k);
   const z = (x: number, o: number) => faceZ(H, clamp(x, -0.075, 0.075), 0.084) - o + sq(Math.max(0, Math.abs(x) - 0.06)) * 8;
   /** a moustache: each half a tapering tube from under the nose along `p` */
-  const stache = (p: V2[], r: number[], o: number, flat = 0.75) => { for (const s of [-1, 1]) m.add(tube(p.map(([x, y]) => [s * x, y - 0.0055, z(x, o)]), r, mo, 7, flat)); };
+  const stache = (p: V2[], r: number[], o: number, flat = 0.75) => { for (const s of [-1, 1]) m.add(tube(p.map(([x, y]) => [s * x, y - (TOON ? 0.011 : 0.0055), z(x, o)]), TOON ? r.map((q) => q * 0.82) : r, mo, 7, flat)); }; // (the painted film's nose ends lower and finer)
   const plain = (o = 0.004) => stache([[0.001, 0.0865], [0.013, 0.0865], [0.027, 0.081], [0.038, 0.071]], [0.0075, 0.0088, 0.0074, 0.002], o);
   const curly = (o: number) => stache([[0.001, 0.0865], [0.02, 0.086], [0.045, 0.079], [0.068, 0.0775], [0.087, 0.0855], [0.0965, 0.1], [0.092, 0.1125], [0.081, 0.1125], [0.0785, 0.1035]], [0.009, 0.0122, 0.0112, 0.0092, 0.0074, 0.0058, 0.0048, 0.0038, 0.0025], o, 0.9);
   switch (bd) {
@@ -435,6 +458,7 @@ export function hatOf(L: Look, H: HeadShape, w: Weather): Hat | null {
   if (w.helm) return helmOf(w.helm, H);
   const W = wearOf(L), kind: HatKind = w.oilskin ? "souwester" : W.hat, own = W.hatRgb;
   const m = new Low(), tilt = (t: Low, a = 0.07) => t.tilt(a, 0.19, 0);
+  const over = TOON ? 0.0025 : 0; // (close cloth stands a hair further out on the painted film's finer head)
   const grown = (line: Line, out: number, k: Cap["k"], rows = 5, edge = 1) => capOf(H, { line, out: () => out, k, rows, edge }, null);
   switch (kind) {
     case "none": return null;
@@ -460,14 +484,14 @@ export function hatOf(L: Look, H: HeadShape, w: Weather): Hat | null {
     }
     case "scarf": { // a headscarf over the crown, knotted at the nape
       const k: RGB = own ?? W.top.rgb, kd = shade(k, 0.78);
-      const s = grown([[0, 0.198], [40, 0.192], [60, 0.165], [78, 0.13], [100, 0.1], [130, 0.07], [180, 0.055]], 0.013, (r) => (r >= 5 ? kd : k), 6, 0.9);
+      const s = grown([[0, 0.198], [40, 0.192], [60, 0.165], [78, 0.13], [100, 0.1], [130, 0.07], [180, 0.055]], 0.013 + over, (r) => (r >= 5 ? kd : k), 6, 0.9);
       m.add(s, ball([0, 0.062, 0.113], 0.02, 0.016, 0.015, kd, 7, 4));
       for (const q of [-1, 1]) m.add(tube([[q * 0.006, 0.058, 0.118], [q * 0.022, 0.035, 0.128], [q * 0.034, 0.0, 0.135]], [0.008, 0.017, 0.004], k, 6, 0.45));
       return { mesh: m, press: (y) => (y > 0.07 ? 0.004 : 0.012) };
     }
     case "beanie": case "bobble": {
       const k: RGB = own ?? (kind === "beanie" ? hx("#35507a") : hx("#b5443a")), kd = shade(k, 0.78), white: RGB = hx("#f2eee4");
-      m.add(capOf(H, { line: [[0, 0.176], [180, 0.15]], out: (_a, y) => 0.0145 + 0.02 * clamp((y - 0.21) / 0.03, 0, 1), k: kind === "bobble" ? (r) => (r === 2 ? white : k) : (_r, c) => (c & 1 ? k : shade(k, 0.93)), rows: 6, edge: 1 }, null));
+      m.add(capOf(H, { line: [[0, 0.176], [180, 0.15]], out: (_a, y) => 0.0145 + over + 0.02 * clamp((y - 0.21) / 0.03, 0, 1), k: kind === "bobble" ? (r) => (r === 2 ? white : k) : (_r, c) => (c & 1 ? k : shade(k, 0.93)), rows: 6, edge: 1 }, null));
       const o: V3[][] = [], n: V3[][] = []; // the turned-up edge
       for (let i = 0; i < 24; i++) { const a = rad(i * 15), y = along([[0, 0.172], [180, 0.144]], deg(a)), r = [y, y + 0.014, y + 0.03]; o.push(r.map((q, j) => headAt(H, a, q, j === 1 ? 0.0235 : 0.0205))); n.push(r.map((q) => headAt(H, a, q, 0.002))); }
       m.add(sheet(o, n, (_r, c) => (kind === "bobble" ? white : c & 1 ? kd : shade(kd, 0.9)), true));
@@ -492,8 +516,8 @@ export function hatOf(L: Look, H: HeadShape, w: Weather): Hat | null {
     }
     case "bandana": {
       const k: RGB = own ?? hx("#c0392b"), kd = shade(k, 0.75);
-      const b = grown([[0, 0.182], [50, 0.17], [90, 0.152], [180, 0.118]], 0.0125, k, 5);
-      for (const [g, y] of [[-34, 0.203], [0, 0.216], [34, 0.203], [70, 0.186], [-70, 0.186], [105, 0.2], [-105, 0.2], [145, 0.17], [-145, 0.17], [180, 0.205]] as const) { const p = headAt(H, rad(g), y, 0.0125); b.dot(p, sub(p, [0, 0.12, CZ]), 0.0065, hx("#f2eee4"), 6); }
+      const b = grown([[0, 0.182], [50, 0.17], [90, 0.152], [180, 0.118]], 0.0125 + over, k, 5);
+      for (const [g, y] of [[-34, 0.203], [0, 0.216], [34, 0.203], [70, 0.186], [-70, 0.186], [105, 0.2], [-105, 0.2], [145, 0.17], [-145, 0.17], [180, 0.205]] as const) { const p = headAt(H, rad(g), y, 0.0125 + over); b.dot(p, sub(p, [0, 0.12, CZ]), 0.0065, hx("#f2eee4"), 6); }
       m.add(b, ball([0.03, 0.128, 0.116], 0.016, 0.013, 0.013, kd, 7, 4), tube([[0.03, 0.126, 0.12], [0.042, 0.098, 0.136], [0.05, 0.062, 0.135]], [0.007, 0.015, 0.004], k, 6, 0.45), tube([[0.03, 0.126, 0.12], [0.022, 0.09, 0.138], [0.016, 0.05, 0.138]], [0.007, 0.014, 0.004], kd, 6, 0.45));
       return { mesh: m, press: pressAt(0.12) };
     }

@@ -14,7 +14,7 @@ export const COZY = typeof location === "undefined" || new URLSearchParams(locat
 export let TOON = false;
 /** how much bigger than life a character's head is drawn */
 export let HEAD = COZY ? 1.38 : 1;
-export function useToon() { if (!COZY) return; TOON = true; HEAD = 1.22; }
+export function useToon() { if (!COZY) return; TOON = true; HEAD = 1.16; }
 /** where the head joins the chest, above the waist (m): the chin is just over it, and the neck shows from the collar up to it */
 export const NECK = 0.515;
 /** the shoulder joints' height above the waist (m) */

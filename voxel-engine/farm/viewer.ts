@@ -265,7 +265,7 @@ out vec4 o;
 ${LIB}
 void main(){
   vec3 vc = vCol.rgb; float m = min(min(vc.r, vc.g), vc.b); if (m > 1.5) vc = clamp(vc - (m > 3.5 ? 4.0 : 2.0), 0.0, 1.0);
-  vec3 c = (pow(vc, vec3(2.2)) * vec3(0.17, 0.13, 0.12) + vec3(0.012, 0.006, 0.004)) * mix(0.3, 1.0, uDay);
+  vec3 c = (pow(vc, vec3(2.2)) * vec3(0.3, 0.23, 0.22) + vec3(0.012, 0.007, 0.006)) * mix(0.3, 1.0, uDay);
   o = vec4(toScreen(haze(underwater(c, vW), vW)), 1.0);
 }`;
 /** voxels: per-cell colour variation, soft sun shadows, ambient light occluded by the coarse voxel grid, haze */
@@ -422,11 +422,17 @@ void main(){
   vec3 lit = base * (SUN * ndl * sh * 0.86 + (skyL * skyVis + bounce) * ao * 0.92 * mix(0.1, 1.0, uDay) * (1.0 - 0.25 * uCloud) + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
   lit += base * skyL * rim * mix(0.4, 1.0, uDay);
 #ifdef TOON
-  // people are painted flat, as in a drawn film: one soft-edged step from shade to light, warm in the shade
+  // people, painted as in a drawn film and coloured as Breath of the Wild is: a soft-edged step from shade to light
+  // and a gentle rounding toward the sun, shade cooled by the sky, a warm seam between the two, a bright edge
   if (soft) {
-    float cel = smoothstep(-0.03, 0.14, dot(n, uSun)) * sh;
-    vec3 dim = (skyL * skyVis + bounce) * vec3(1.14, 0.97, 0.94) * mix(0.8, 1.0, ao) * mix(0.1, 1.0, uDay) * (1.0 - 0.25 * uCloud);
-    lit = base * (SUN * cel * 0.66 + dim + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+    float nd = dot(n, uSun), cel = smoothstep(-0.04, 0.13, nd) * sh, round_ = smoothstep(0.2, 0.95, nd) * sh;
+    float seam = smoothstep(-0.14, 0.03, nd) * (1.0 - smoothstep(0.03, 0.3, nd)) * sh;
+    vec3 dim = (skyL * skyVis + bounce) * vec3(1.0, 0.95, 1.06) * mix(0.8, 1.0, ao) * mix(0.1, 1.0, uDay) * (1.0 - 0.25 * uCloud);
+    lit = base * (SUN * (cel * 0.56 + round_ * 0.16) + dim + lamps(vW + n * 0.02, n) * mix(0.7, 0.7 + 0.3 * ao, 0.5));
+    lit += base * SUN * vec3(0.3, 0.06, 0.0) * seam * 0.5;
+    float edge = smoothstep(0.5, 0.82, 1.0 - max(dot(n, vv), 0.0)) * (1.0 - 0.6 * abs(n.y));
+    lit += (base * 0.7 + 0.06) * SUN * edge * smoothstep(-0.35, 0.35, nd) * mix(0.4, 1.0, sh) * 0.3;
+    lit += base * skyL * edge * 0.22 * mix(0.3, 1.0, uDay); // (the sky's light round the shaded side)
   }
 #endif
 #else

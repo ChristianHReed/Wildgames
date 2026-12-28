@@ -264,8 +264,9 @@ type Plain = Omit<Body, "headY" | "headZ">;
 /** the painted-film figure: nearer life than the chunky one, a little slimmer in limb and waist (builds still differ) */
 function toonBody(L: Look, b: Plain): Plain {
   if (!TOON) return b;
-  const woman = L.sex === "f", waist = (y: number) => (y < 0.2 ? (woman ? 0.9 : 0.93) : y < 0.3 ? 0.96 : 1);
-  return { ...b, w: b.w.map(([y, x]) => [y, x * waist(y)]), depth: b.depth * 0.94, belly: [b.belly[0] * 0.85, b.belly[1], b.belly[2]], neck: b.neck * 0.92, arm: b.arm * 0.9, leg: b.leg * 0.92, hipW: b.hipW * (woman ? 0.99 : 0.96), hipD: b.hipD * 0.95 };
+  // (his shoulders a little broad, her waist and neck fine)
+  const woman = L.sex === "f", waist = (y: number) => (y < 0.2 ? (woman ? 0.88 : 0.92) : y < 0.28 ? (woman ? 0.94 : 0.98) : woman ? 0.99 : 1.045);
+  return { ...b, w: b.w.map(([y, x]) => [y, x * waist(y)]), depth: b.depth * 0.94, belly: [b.belly[0] * 0.85, b.belly[1], b.belly[2]], neck: b.neck * (woman ? 0.86 : 0.94), arm: b.arm * 0.9, leg: b.leg * 0.93, hipW: b.hipW * (woman ? 1 : 0.95), hipD: b.hipD * 0.95 };
 }
 function builtBody(L: Look): Plain { return toonBody(L, shapedBody(L)); }
 function shapedBody(L: Look): Plain {

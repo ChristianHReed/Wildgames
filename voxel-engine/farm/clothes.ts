@@ -70,9 +70,19 @@ export function chestModel(L: Look, w: Weather): Float32Array {
   const over = w.oilskin ? "oil" : w.jumper ? "knit" : null;
   const collar = (c: RGB, spread = 0.05, h = 0.022, g = 0) => { // a folded collar: a band round the neck and two points in front
     const n = B.neck, o: V3[][] = [], i2: V3[][] = [];
-    for (let i = 0; i <= 14; i++) { const a = rad(18 + (i / 14) * 324), y = 0.478 + 0.008 * Math.max(0, -Math.cos(a)), at = (r: number, yy: number): V3 => { const [x, z] = oval(a, n + r, n + r + 0.004, n + r + 0.008); return [x, yy, z]; };
-      const flare = i === 0 || i === 14 ? 1.25 : 1; o.push([at((0.03 + g) * flare, y - h * flare), at(0.013 + g, y + 0.014)]); i2.push([at(0.004, y - h), at(0.004, y + 0.008)]); }
+    const N = TOON ? 24 : 14;
+    for (let i = 0; i <= N; i++) { const a = rad(18 + (i / N) * 324), y = 0.478 + 0.008 * Math.max(0, -Math.cos(a)), at = (r: number, yy: number): V3 => { const [x, z] = oval(a, n + r, n + r + 0.004, n + r + 0.008); return [x, yy, z]; };
+      const flare = !TOON && (i === 0 || i === N) ? 1.25 : 1; o.push([at((TOON ? 0.02 + g : 0.03 + g) * flare, y - h * flare), at((TOON ? 0.008 : 0.013) + g, y + 0.012)]); i2.push([at(0.004, y - h), at(0.004, y + 0.008)]); }
     out.add(sheet(o, i2, c));
+    if (TOON) { // two points that follow the chest, an edge of shade under each
+      const lie = (x: number, y: number, o: number): V3 => [x, y, Math.min(frontAt(B, x, Math.min(y, 0.415), g), -n - 0.006 - g - 0.016 * clamp((y - 0.45) / 0.03, 0, 1)) - o];
+      for (const s of [-1, 1]) {
+        const P: V2[] = [[s * 0.004, 0.453], [s * 0.034, 0.485], [s * (spread + 0.012), 0.43], [s * 0.019, 0.437]];
+        const front = P.map(([x, y]) => lie(x, y, 0.009)), back = P.map(([x, y]) => lie(x, y, 0.003));
+        out.add(loft([back, front], c)); out.add(tube([front[2]!, front[3]!, front[0]!], [0.0022, 0.0022, 0.0022], shade(c, 0.8), 4));
+      }
+      return;
+    }
     for (const s of [-1, 1]) { const P: V2[] = [[s * 0.008, 0.452], [s * 0.034, 0.472], [s * (spread + 0.004), 0.432], [s * 0.026, 0.405]], z = P.map(([x, y]) => [x, y, Math.min(frontAt(B, x, Math.min(y, 0.42), g), -n - 0.016) - 0.004] as V3); out.add(loft([z.map((p) => [p[0], p[1], p[2] + 0.02] as V3), z], c)); }
   };
   const button = (x: number, y: number, c: RGB, r = 0.0085, g = 0) => out.add(ball([x, y, frontAt(B, x, y, g) - 0.0015], r, r, 0.005, c, 6, 3));
@@ -128,6 +138,7 @@ export function chestModel(L: Look, w: Weather): Float32Array {
       const cream: RGB = hx("#efe6d0"), t = torso(B, cream);
       t.slice((p) => p[1] - 0.27); t.colour((c) => (c[1] < 0.27 ? k : null));
       t.front([[-0.075, 0.41], [-0.05, 0.372], [0.05, 0.372], [0.075, 0.41], [0.09, 0.5], [-0.09, 0.5]], shade(cream, 0.86)); t.front([[-0.066, 0.41], [-0.044, 0.381], [0.044, 0.381], [0.066, 0.41], [0.08, 0.5], [-0.08, 0.5]], skin);
+      if (TOON) t.colour((q) => (q[1] > 0.425 && q[2] < 0 && Math.abs(q[0]) < 0.085 ? skin : null));
       straps(t, 0.29, 0.1, 0.021, k);
       t.front([[-0.026, -0.03], [0.026, -0.03], [0.038, 0.271], [-0.038, 0.271]], shade(cream, 0.93));
       for (let i = 0; i < 5; i++) { const y = 0.03 + i * 0.05; t.line([[-0.03, y], [0.03, y + 0.034]], 0.007, d); t.line([[0.03, y], [-0.03, y + 0.034]], 0.007, d); }
@@ -238,6 +249,16 @@ export function forearm(L: Look, w: Weather): Low {
     out.add(limb([[0.05, 0.024 * a + g], [0.026, 0.047 * a + g], [0, 0.0555 * a + g], [-0.06, 0.057 * a + g], [-0.17, 0.047 * a + g], [-0.175, 0.052 * a + g], [-0.212, 0.049 * a + g], [-0.214, 0.04 * a]], (r) => (r >= 4 ? c : k)));
   }
   // the hand: a loose fist (it holds oars, rods and tools along its front to back), four finger ridges and a thumb
+  if (TOON) { // a palm and four curled fingers, the little one smaller
+    const row = (y: number, x: number, z: number, dz = 0): V3[] => ring(10, y, x * h, z * h, z * h, 2.6, 0, dz);
+    out.add(loft([row(-0.224, 0.025, 0.028), row(-0.241, 0.031, 0.04), row(-0.264, 0.031, 0.0465, -0.001), row(-0.286, 0.027, 0.047, -0.001), row(-0.298, 0.014, 0.04)], skin));
+    ([[-0.033, 0.0117, 1], [-0.01, 0.0124, 1.05], [0.0135, 0.012, 1], [0.035, 0.0103, 0.84]] as const).forEach(([z, r, l]) => {
+      const at = (x: number, y: number): V3 => [x * h, -0.276 + (y + 0.276) * l, z * h];
+      out.add(tube([at(0.017, -0.268), at(0.024, -0.297), at(0.014, -0.322), at(-0.006, -0.33), at(-0.022, -0.316)], [r * h, r * 1.02 * h, r * 0.95 * h, r * 0.85 * h, r * 0.6 * h], skin, 7).wash((p) => [1, p[1] < -0.318 ? 0.93 : 1, p[1] < -0.318 ? 0.92 : 1]));
+    });
+    out.add(tube([[-0.018 * h, -0.232, -0.028 * h], [-0.027 * h, -0.255, -0.047 * h], [-0.027 * h, -0.281, -0.056 * h], [-0.022 * h, -0.304, -0.053 * h]], [0.012, 0.0145, 0.012, 0.0075], skin, 8));
+    return out;
+  }
   const row = (y: number, x: number, z: number, dz = 0): V3[] => ring(8, y, x * h, z * h, z * h, 2.7, 0, dz);
   const fist = loft([row(-0.226, 0.027, 0.029), row(-0.243, 0.035, 0.042), row(-0.275, 0.0395, 0.0495, -0.002), row(-0.306, 0.037, 0.047, -0.002), row(-0.326, 0.026, 0.035), row(-0.333, 0.014, 0.022)], skin);
   for (const z of [-0.026, -0.002, 0.022]) fist.stamp([[z - 0.0017, -0.36], [z + 0.0017, -0.36], [z + 0.0017, -0.272], [z - 0.0017, -0.272]], shade(skin, 0.86), (p) => [p[2], p[1]], (n) => Math.abs(n[0]) > 0.3 || n[1] < -0.3);
@@ -269,7 +290,11 @@ export function hipsModel(L: Look, w: Weather): Float32Array {
     if (sk.dots) { // polka dots in staggered rows, one in the middle of every other panel
       const rows = [0.24, 0.45, 0.66, 0.86]; rows.forEach((t, r) => { const A = at(t, 0); for (let i = r & 1; i < n; i += 2) { const p = A[i]!, q = A[(i + 1) % n]!, c: V3 = [(p[0] + q[0]) / 2, p[1], (p[2] + q[2]) / 2]; s.dot(c, [c[0] / (hw * hw), 0.6, c[2] / (hd * hd)], 0.0165, sk.dots!, 7); } });
     }
-    if (sk.apron) { const y0 = -sk.len + 0.09; s.front([[-hw * 0.62, 0.05], [hw * 0.62, 0.05], [hw * 0.82, y0 + 0.03], [hw * 0.7, y0], [-hw * 0.7, y0], [-hw * 0.82, y0 + 0.03]], sk.apron); s.front([[0.03, -0.1], [0.1, -0.1], [0.095, -0.18], [0.035, -0.18]], shade(sk.apron, 0.88)); }
+    if (sk.apron) { const y0 = -sk.len + 0.09; s.front([[-hw * 0.62, 0.05], [hw * 0.62, 0.05], [hw * 0.82, y0 + 0.03], [hw * 0.7, y0], [-hw * 0.7, y0], [-hw * 0.82, y0 + 0.03]], sk.apron); if (TOON) s.line([[0.028, -0.105], [0.036, -0.172], [0.094, -0.172], [0.102, -0.105], [0.028, -0.105]], 0.0045, shade(sk.apron, 0.82)); else s.front([[0.03, -0.1], [0.1, -0.1], [0.095, -0.18], [0.035, -0.18]], shade(sk.apron, 0.88)); }
+    if (TOON) s.wash((p) => { // painted folds, deepening to the hem, and a little light at the waist
+      const t = clamp((0.05 - p[1]) / (sk.len + 0.05), 0, 1), a = Math.atan2(p[0], -p[2]), fold = Math.max(0, Math.sin(a * 9 + 2 * Math.sin(a * 2.3))) ** 2;
+      return (1.06 - 0.12 * t) * (1 - 0.2 * fold * clamp(t * 1.7 - 0.15, 0, 1));
+    });
     const from = out.mesh().length; out.add(s); cloth = { from, trim: from + plain, to: out.mesh().length, len: sk.len, flare: sk.flare * 0.85, depth: hd * 1.05, lap: 0.115 * B.leg * B.thigh };
   } else { // a fly and pockets
     out.line([[hw * 0.9, 0.0], [hw * 0.62, -0.045]], 0.006, d); out.line([[-hw * 0.9, 0.0], [-hw * 0.62, -0.045]], 0.006, d);
