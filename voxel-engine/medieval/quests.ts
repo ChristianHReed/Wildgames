@@ -31,15 +31,15 @@ const bounty = (from: string, where: string, credit: string, woods: readonly At[
 const TABLE: readonly (readonly [Prey, number, number, string])[] = [["deer", 2, 48, "Venison, she says, and plenty of it."], ["boar", 2, 58, "He wants boar. He wants the head on a dish, too, looking at people."], ["goat", 2, 52, "Goat, from up in the hills. Don't ask me. He read it in a book."]];
 const RIDES = ["Godfrey", "Edric", "Rosamund"] as const;
 
-/** what may be sworn at the Yule fire (feasts.ts): hunting that can't be bought, told to the lord when it is done */
+/** what may be sworn at the Yule fire (feasts.ts): hunting that can't be bought, told to the jarl when it is done */
 export const VOWS: readonly (Vow & { kind: Prey; n: number; pay: number })[] = [
-  { id: "vow-wolves", icon: "🐺", name: "Bring down three wolves", sub: "Lord Aldermere pays 120 for a kept vow", kind: "wolf", n: 3, pay: 120 },
+  { id: "vow-wolves", icon: "🐺", name: "Bring down three wolves", sub: "Jarl Aldermere pays 120 for a kept vow", kind: "wolf", n: 3, pay: 120 },
   { id: "vow-bear", icon: "🐻", name: "Bring down a bear", sub: "They sleep till spring. 110 for a kept vow", kind: "bear", n: 1, pay: 110 },
   { id: "vow-boar", icon: "🐗", name: "Bring down three boar", sub: "90 for a kept vow", kind: "boar", n: 3, pay: 90 },
 ];
-const sworn = VOWS.map((v): Quest => ({ id: v.id, icon: v.icon, name: `Your vow: ${v.name.toLowerCase()}`, from: "Lord Aldermere", where: `${HALL} hall`, credit: KEEP, pay: v.pay, sworn: true,
+const sworn = VOWS.map((v): Quest => ({ id: v.id, icon: v.icon, name: `Your vow: ${v.name.toLowerCase()}`, from: "Jarl Aldermere", where: `${HALL} hall`, credit: KEEP, pay: v.pay, sworn: true,
   ask: "You swore it at the Yule fire.", yes: "You swore it before them all. Come and tell me when it is done.",
-  steps: [{ do: "hunt", kind: v.kind, n: v.n }, { do: "talk", who: "Lord Aldermere", say: "Sworn at the fire, and kept. There are men twice your size who can't say it. Sit, and take this." }] }));
+  steps: [{ do: "hunt", kind: v.kind, n: v.n }, { do: "talk", who: "Jarl Aldermere", say: "Sworn at the fire, and kept. There are men twice your size who can't say it. Sit, and take this." }] }));
 
 export const QUESTS: readonly Told[] = [
   ...sworn,
@@ -48,11 +48,11 @@ export const QUESTS: readonly Told[] = [
   { id: "bounty-road", on: bounty("Serjeant Hew", SQUARE, LAKE, LAKE_WOODS, [["wolf", 2, 72, "Wolves on the road"], ["wolf", 2, 72, "Wolves on the road"], ["bear", 1, 88, "A bear on the road"]], 4, "Then the road's open again. The lads will be glad of it. So will I. Here you are.") },
   { id: "table", on: (day) => {
     const [kind, n, pay, why] = pick(TABLE, day, 2);
-    return { id: "", icon: "🍖", name: "For the lord's table", from: "Marjory", where: "in the castle kitchen", credit: KEEP, pay, ask: `Guests tonight, and nobody told me till now. ${why}`, yes: "Keep the meat you bring down. The lads will carry in the rest. Just tell me when it's done.",
+    return { id: "", icon: "🍖", name: "For the jarl's table", from: "Marjory", where: "in the castle kitchen", credit: KEEP, pay, ask: `Guests tonight, and nobody told me till now. ${why}`, yes: "Keep the meat you bring down. The lads will carry in the rest. Just tell me when it's done.",
       steps: [{ do: "hunt", kind, n }, { do: "talk", who: "Marjory", say: "You're an angel, and you've got blood on my floor. Off with you, and take your money." }] };
   } },
   { id: "saddle-hunt", on: () => ({ id: "", icon: "🏇", name: "A deer from the saddle", from: "Dame Philippa", where: SQUARE, credit: LAKE, pay: 66,
-    ask: "My lord has told the whole shire that he shoots deer from a galloping horse. He falls off at a trot. One deer, with the bow, from the saddle, and he need never prove it.", yes: "On horseback, mind, and with the bow. People do check.",
+    ask: "My jarl has told the whole shire that he shoots deer from a galloping horse. He falls off at a trot. One deer, with the bow, from the saddle, and he need never prove it.", yes: "On horseback, mind, and with the bow. People do check.",
     steps: [{ do: "hunt", kind: "deer", n: 1, how: { cls: "bow", saddle: true } }, { do: "talk", who: "Dame Philippa", say: "Marvellous. He was there all along, you understand, just behind a tree." }] }) },
   { id: "fast-ride", on: (day) => { const who = pick(RIDES, day, 3); return { id: "", icon: "⏳", name: `A letter for ${who}`, from: "Master Lambert", where: `in the guildhall, ${TOWN2}`, credit: MILL, pay: 58,
     ask: `This has to be with ${who} in ${TOWN} before the ink is dry. Two and a half minutes, no more. You have a horse?`, yes: "Then why are you still standing here? Whistle for it: ☰, Arms.",
@@ -91,12 +91,12 @@ export const QUESTS: readonly Told[] = [
   { id: "feast", icon: "🍗", name: "The feast at Aldermere", from: "Marjory", where: "in the castle kitchen", credit: KEEP, pay: 290, needs: ["fold"],
     ask: "Forty to dinner on Sunday. Forty! I need deer, I need boar, I need ten good pieces of meat for the pies, and I need ale, because by the third course nobody will taste anything else.", yes: "Deer first, then boar. Hang on to the meat, I'll want it.",
     steps: [{ do: "hunt", kind: "deer", n: 2 }, { do: "hunt", kind: "boar", n: 2 }, { do: "bring", who: "Marjory", item: "Wild meat", n: 10, hint: "From the deer and boar you hunt", say: "Put it there. No, there. Now the ale: six jugs, and it has to be Osbert's, or they'll notice." },
-      { do: "bring", who: "Marjory", item: "Ale", n: 6, hint: "Osbert brews and sells it in Millwath", say: "Bless you. Go up to the hall and tell my lord his dinner is safe. He's been pacing." },
-      { do: "talk", who: "Lord Aldermere", say: "You're the one who filled my table? Then sit at it, any time you please. And hold out your hand. Hunters never ask, I've noticed." }] },
-  { id: "den", icon: "🐻", name: "The bear of the west woods", from: "Lord Aldermere", where: `${HALL} hall`, credit: KEEP, pay: 220, gain: "heater-shield", needs: ["feast", "passes", "letter"],
+      { do: "bring", who: "Marjory", item: "Ale", n: 6, hint: "Osbert brews and sells it in Millwath", say: "Bless you. Go up to the hall and tell my jarl his dinner is safe. He's been pacing." },
+      { do: "talk", who: "Jarl Aldermere", say: "You're the one who filled my table? Then sit at it, any time you please. And hold out your hand. Hunters never ask, I've noticed." }] },
+  { id: "den", icon: "🐻", name: "The bear of the west woods", from: "Jarl Aldermere", where: `${HALL} hall`, credit: KEEP, pay: 220, gain: "heater-shield", needs: ["feast", "passes", "letter"],
     ask: "There is a bear in my west woods that has put four of my huntsmen up trees. One of them is still up there. I have asked knights. They all had something else on. I'm asking you.", yes: "Serjeant Oda has seen it closer than anybody. Speak to her in the yard before you go.",
     steps: [{ do: "talk", who: "Serjeant Oda", say: "Closer than I liked. It goes west, along the hill, and down into the trees. Follow the prints, keep something long between you and it, and if it stands up, don't be there." },
       { do: "find", look: "tracks", what: "the tracks", where: "west of the castle", spots: [{ x: -1210, z: 440 }, { x: -1282, z: 470 }, { x: -1360, z: 500 }], found: ["🐾 A print you could put both feet in. It goes west", "🐾 A tree with its bark torn off, higher than you can reach", "🐾 The brambles are pushed flat. It's in there"] },
       { do: "hunt", kind: "bear", n: 1, at: { x: -1416, z: 520 }, where: "in the west woods" },
-      { do: "talk", who: "Lord Aldermere", say: "Kneel. No, on the rug, the stone is freezing. There. My grandfather carried this shield, and never did anything half so useful with it. Get up: you are a friend of Aldermere, and I shall say so to everyone." }] },
+      { do: "talk", who: "Jarl Aldermere", say: "Kneel. No, on the rug, the stone is freezing. There. My grandfather carried this shield, and never did anything half so useful with it. Get up: you are a friend of Aldermere, and I shall say so to everyone." }] },
 ];

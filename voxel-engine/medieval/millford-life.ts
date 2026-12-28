@@ -80,7 +80,7 @@ const MENU: Dish[] = [{ icon: "🥧", name: "Eel pie", fills: 60, cost: 12 }, { 
 const RUMOURS = [
   "“Bread! If someone brought bread from Lakeby every day they'd be rich by winter.”", "“Ysolt's clay is free if you'll dig it. The bank below the tannery.”", "“Up at the castle the serjeant lends beds to anyone who's done her three good turns.”",
   "“The burners half way to Lakeby always have a load of charcoal wants fetching.”", "“You can shoot at the butts in the castle yard. Nobody minds, so long as it's the butts you hit.”", "“Edric in Lakeby says I owe him for a barrel. I say it leaked.”",
-  "“If the mill stops, look to the sluice. Boys.”", "“Lord Aldermere is a fair man, if you catch him after breakfast.”",
+  "“If the mill stops, look to the sluice. Boys.”", "“Jarl Aldermere is a fair man, if you catch him after breakfast.”",
 ];
 const inn: Trade = {
   id: "swan", name: "The Black Swan", icon: "🦢", who: "Winifred", hours: [0, 24], buys: [{ item: "Bread", n: 6, price: 14 }, { item: "Fish", n: 6, price: 7 }, { item: "Crab", n: 4, price: 11 }, { item: "Wild meat", n: 4, price: 9 }],

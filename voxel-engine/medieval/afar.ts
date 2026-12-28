@@ -3,8 +3,11 @@
  * with its roof on, in its own colours, so there is a town on the horizon and a castle on its hill to ride toward.
  */
 import { M, type RGB } from "./kit";
-import { DRUM, GATE, HALL, KEEP, WALL, CHURCH } from "./masonry";
-import { C, GATE_AT, HALL_AT, KEEP_AT, LEVEL, ROOMS, TOWERS, TX, TZ } from "./castle";
+import { CHURCH } from "./masonry";
+import { BEACON_AT, CLIFF, CUT, D, GATE_AT, HALL_AT, LEVEL, ROOMS, RUNS } from "./castle";
+import { CRAG, GATEWAY, RAMPART } from "./giant";
+import { HALL } from "./jarlhall";
+import { TURF } from "./longhouse";
 import { BELL_AT, CHURCH_AT, HOUSES as MILLFORD_HOUSES } from "./millford";
 import { BEACON, HOUSES as SALTMOUTH_HOUSES } from "./saltmouth";
 import { HOUSES, TOWER } from "./town";
@@ -38,33 +41,28 @@ function gabled(o: Post, y0: number, hx: number, hz: number, yw: number, rise: n
   });
 }
 const house = (h: H) => (o: TownHouse & Post): Shape => gabled(o, h(o.x, o.z), o.hx, o.hz, 0.2 + o.floors * 2.9 - 0.2, o.hz * 1.1, o.daub, o.floors > 1 ? M.stone : o.daub, ROOF[o.roof]);
-/** a round tower: a drum of eight sides, wider at its battlements */
-const drum = (o: Post, y0: number, r: number, top: number) => shape(o, y0, (tri) => {
-  const n = 8, at = (k: number, R: number, y: number): V3 => { const a = (k / n) * Math.PI * 2 + 0.39; return [Math.cos(a) * R, y, Math.sin(a) * R]; };
-  for (let k = 0; k < n; k++) for (const [R, a, b] of [[r, -2, top], [r + 0.35, top, top + 1.6]] as const) { const c = dim(M.stone, k % 2 ? 1 : 0.95); tri(at(k, R, a), at(k, R, b), at(k + 1, R, b), c); tri(at(k, R, a), at(k + 1, R, b), at(k + 1, R, a), c); tri([0, b, 0], at(k + 1, R, b), at(k, R, b), M.stoneB); }
-});
 /** a row of merlons along x at z */
 function teeth(box: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, side: RGB) => void, a0: number, a1: number, z0: number, z1: number, y: number) { box(a0, y, z0, a1, y + 0.95, z1, M.stone); const n = Math.round((a1 - a0) / 2); for (let k = 0; k < n; k++) { const x = a0 + ((k + 0.25) * (a1 - a0)) / n; box(x, y + 0.95, z0, x + 1.05, y + 1.7, z1, M.stoneA); } }
 
 let made: Map<string, number[]> | null = null;
 const SQ = 32;
 function all(h: H): Shape[] {
-  const out: Shape[] = [...HOUSES, ...MILLFORD_HOUSES, ...SALTMOUTH_HOUSES, ...ROOMS].map(house(h)), y = LEVEL;
+  const out: Shape[] = [...HOUSES, ...MILLFORD_HOUSES, ...SALTMOUTH_HOUSES].map(house(h)), y = LEVEL;
+  // the castle's longhouses: plank walls under turf
+  for (const o of ROOMS) { const yw = 0.2 + o.floors * 2.9 - 0.2; out.push(gabled(o, h(o.x, o.z), o.hx, o.hz, yw, o.hz * 0.95, M.oak, M.stoneB, TURF[0])); }
   for (const o of [TOWER, BEACON]) out.push(shape({ x: o.x, z: o.z, yaw: 0 }, h(o.x, o.z), (_t, box) => { box(-2.75, -1, -2.75, 2.75, 10, 2.75, M.stone); for (const s of [-1, 1]) { teeth(box, -3.1, 3.1, s * 3 - 0.2, s * 3 + 0.2, 10); box(s * 3 - 0.2, 10, -3, s * 3 + 0.2, 11, 3, M.stone); } }));
   out.push(gabled(CHURCH_AT, h(CHURCH_AT.x, CHURCH_AT.z), CHURCH.hx, CHURCH.hz, CHURCH.wall, CHURCH.hx * 1.05, M.stone, M.stone, M.slateA, true));
   out.push(shape(BELL_AT, h(CHURCH_AT.x, CHURCH_AT.z), (tri, box) => { box(-1.95, -1, -1.95, 1.95, 11, 1.95, M.stone); const q = 2.25, c: V3[] = [[-q, 11, -q], [q, 11, -q], [q, 11, q], [-q, 11, q]]; for (let k = 0; k < 4; k++) tri(c[(k + 1) % 4]!, c[k]!, [0, 15.6, 0], k % 2 ? M.slateA : M.slateB); }));
-  // the castle: its walls, module by module as they stand
-  const wall = (x: number, z: number, yaw: number): Shape => shape({ x: C.x + x, z: C.z + z, yaw }, y, (_t, box) => { box(-WALL.run / 2, -2, -WALL.half, WALL.run / 2, WALL.walk, WALL.half, M.stone); teeth(box, -WALL.run / 2, WALL.run / 2, WALL.half - 0.18, WALL.half + 0.24, WALL.walk); });
-  for (let k = -3; k <= 3; k++) out.push(wall(k * WALL.run, -TZ, Math.PI), wall(k * WALL.run, TZ, 0));
-  for (let k = -2.5; k <= 2.5; k++) out.push(wall(-TX, k * WALL.run, -Math.PI / 2));
-  for (const s of [-1, 1]) for (const k of [0.5, 1.5]) out.push(wall(TX, s * (GATE.hx + k * WALL.run), Math.PI / 2));
-  for (const o of TOWERS) out.push(drum(o, y, DRUM.r, DRUM.top));
-  out.push(shape(GATE_AT, y, (_t, box) => { const { hx, hz, way, arch, roof } = GATE; for (const e of [-1, 1]) { box(e < 0 ? -hx : way, -2, -hz, e < 0 ? -way : hx, roof, hz, M.stone); box(e * (hx - 2) - 1.4, -2, hz, e * (hx - 2) + 1.4, roof, hz + 0.8, M.stone); box(e * 3 - 0.42, 4.6, hz + 0.03, e * 3 + 0.42, 8.2, hz + 0.1, M.blue); } box(-way, arch, -hz, way, roof, hz, M.stone); teeth(box, -hx, hx, hz - 0.1, hz + 0.3, roof); teeth(box, -hx, hx, -hz - 0.3, -hz + 0.1, roof); }));
-  out.push(shape(KEEP_AT, y, (tri, box) => {
-    const { hx, hz, floors } = KEEP, t = floors * 2.9 + 1; box(-hx, -1, -hz, hx, t, hz, M.stone, M.stoneB); for (const s of [-1, 1]) teeth(box, -hx - 0.3, hx + 0.3, s * hz - 0.2, s * hz + 0.2, t);
-    for (const e of [-1, 1]) { const x = e * (hx - 0.35), z = hz - 0.35, q = 0.95; box(x - q, t - 1, z - q, x + q, t + 2.4, z + q, M.stoneA); const c: V3[] = [[x - q, t + 2.4, z - q], [x + q, t + 2.4, z - q], [x + q, t + 2.4, z + q], [x - q, t + 2.4, z + q]]; for (let k = 0; k < 4; k++) tri(c[(k + 1) % 4]!, c[k]!, [x, t + 4.6, z], M.slateB); }
+  // the castle: the giants' wall run by run, the gate with its two standing stones, the cut hill, the jarl's hall
+  for (const w of RUNS) out.push(shape(w.at, y, (_t, box) => { const L = w.len / 2; box(-L, -2, -RAMPART.half, L, RAMPART.walk, RAMPART.half, M.stone); teeth(box, -L, L, RAMPART.half - 0.45, RAMPART.half, RAMPART.walk); }));
+  out.push(shape(GATE_AT, y, (_t, box) => {
+    const { hx, way, arch } = GATEWAY, z = RAMPART.half, W = RAMPART.walk;
+    for (const e of [-1, 1]) { box(e < 0 ? -hx : way, -2, -z, e < 0 ? -way : hx, W, z, M.stone); box(e * 3.7 - 0.95, -1, z, e * 3.7 + 0.95, 8.2, z + 1.1, M.stoneB); }
+    box(-way, arch, -z, way, W, z, M.stone); box(-2.8, W, -1.2, 2.8, W + 2.5, 0.9, M.plankB); box(-3.1, W + 2.5, -1.45, 3.1, W + 3.3, 1.45, TURF[1]);
   }));
-  out.push(gabled(HALL_AT, y, HALL.hx, HALL.hz, HALL.wall, HALL.hx * 1.05, M.stone, M.stone, M.slateA, true));
+  for (const [x, z, a, b] of [[-24, CUT - 1, 16, 1], [24, CUT - 1, 16, 1], [0, CUT - 11, 8.4, 1], [-9.4, CUT - 5.5, 1, 5.5], [9.4, CUT - 5.5, 1, 5.5]] as const) out.push(shape(D(x, z), y, (_t, box) => { box(-a, -1, -b, a, CLIFF, b, CRAG[0]!, CRAG[2]!); }));
+  out.push(shape(BEACON_AT, y + CLIFF, (_t, box) => { box(-0.9, 0, -0.9, 0.9, 2.6, 0.9, CRAG[1]!); box(-0.4, 2.9, -0.4, 0.4, 3.8, 0.4, M.gold); }));
+  out.push(gabled(HALL_AT, y, HALL.hx, HALL.hz, HALL.wall, HALL.hx * 0.95, M.oak, M.stoneB, TURF[0], true));
   return out;
 }
 /** what stands in a square of ground (32 m or a multiple of it), as triangles: x y z r g b a corner */
