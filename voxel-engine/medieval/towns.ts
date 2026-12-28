@@ -1,5 +1,5 @@
 /**
- * Every place built on the realm: Lakeby (town.ts), Millwath (millford.ts), Aldermere Castle (castle.ts), Saltwick (saltmouth.ts) and the trolls' crags (crags.ts), as the
+ * Every place built on the realm: Lakeby (town.ts), Millwath (millford.ts), Aldermere Castle (castle.ts), Saltwick (saltmouth.ts) and, out in the wild, the barrows (barrows.ts) and the trolls' crags (crags.ts), as the
  * land sees them (land.ts): the ground each keeps level, its colours, what it keeps clear of trees and what stands on it.
  * Another town is another `Site` in the list. The roads between them are all in one `PATHS` (town.ts).
  */
@@ -8,6 +8,7 @@ import { inR, type Flats, type Rect, type RGB } from "../island/chain/kit";
 import { FLATS, HOUSES, PATHS, TOWN_R, levelTown, roadColor, townColor, townKeeps, townKinds } from "./town";
 import { HOUSES as MILL_HOUSES, MILLFORD } from "./millford";
 import { CASTLE } from "./castle";
+import { SITE as BARROWS } from "./barrows";
 import { HOUSES as PORT_HOUSES, SALTMOUTH_SITE } from "./saltmouth";
 import { CRAGS } from "./crags";
 import { within, type Built } from "./plan";
@@ -16,8 +17,6 @@ import { TOWN, TOWN2, TOWN3 } from "./terms";
 export type H = (x: number, z: number) => number;
 export type Site = {
   id: string;
-  /** no town: beasts come here, fires may be laid, and the land round it keeps its cliffs (crags.ts) */
-  wild?: boolean;
   /** nothing of it (its roads aside) is outside this */
   bounds: Rect;
   /** its streets: among houses and people, where a wagon goes no faster than a trot */
@@ -31,9 +30,13 @@ export type Site = {
   /** is this kept clear of wild trees and flowers? */
   keeps(x: number, z: number, m: number): boolean;
   kinds(h: H): Kind[];
+  /** nobody lives here: it is no town, wild things may come and fires be laid */
+  wild?: boolean;
+  /** the land round it keeps its cliffs, in place of being calmed (crags.ts) */
+  craggy?: boolean;
 };
 const LAKESIDE: Site = { id: "lakeside", bounds: { x0: -TOWN_R, z0: -90, x1: TOWN_R, z1: 90 }, streets: { x0: -46, z0: -50, x1: 46, z1: 46 }, flats: FLATS, level: levelTown, color: townColor, keeps: townKeeps, kinds: townKinds };
-export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE, CRAGS];
+export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE, BARROWS, CRAGS];
 /** everywhere the roads go (coarse, so the open country costs nothing) */
 const ROADS: Rect[] = PATHS.lines.map((l) => ({ x0: Math.min(...l.pts.map((p) => p[0])) - 6, z0: Math.min(...l.pts.map((p) => p[1])) - 6, x1: Math.max(...l.pts.map((p) => p[0])) + 6, z1: Math.max(...l.pts.map((p) => p[1])) + 6 }));
 const roads = (x: number, z: number) => ROADS.some((r) => inR(x, z, r));

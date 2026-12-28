@@ -11,6 +11,8 @@ import { TURF } from "./longhouse";
 import { BELL_AT, CHURCH_AT, HOUSES as MILLFORD_HOUSES } from "./millford";
 import { BEACON, HOUSES as SALTMOUTH_HOUSES } from "./saltmouth";
 import { HOUSES, TOWER } from "./town";
+import { BARROWS, LEVEL as BARROW_Y, SIGN, STONES } from "./barrows";
+import { turfAt } from "./mounds";
 import { within, type Post } from "./plan";
 import type { TownHouse } from "./kit";
 
@@ -63,6 +65,13 @@ function all(h: H): Shape[] {
   for (const [x, z, a, b] of [[-24, CUT - 1, 16, 1], [24, CUT - 1, 16, 1], [0, CUT - 11, 8.4, 1], [-9.4, CUT - 5.5, 1, 5.5], [9.4, CUT - 5.5, 1, 5.5]] as const) out.push(shape(D(x, z), y, (_t, box) => { box(-a, -1, -b, a, CLIFF, b, CRAG[0]!, CRAG[2]!); }));
   out.push(shape(BEACON_AT, y + CLIFF, (_t, box) => { box(-0.9, 0, -0.9, 0.9, 2.6, 0.9, CRAG[1]!); box(-0.4, 2.9, -0.4, 0.4, 3.8, 0.4, M.gold); }));
   out.push(gabled(HALL_AT, y, HALL.hx, HALL.hz, HALL.wall, HALL.hx * 0.95, M.oak, M.stoneB, TURF[0], true));
+  // the grave mounds, and the stones between them
+  for (const o of BARROWS) out.push(shape(o, BARROW_Y, (tri, box) => {
+    const n = 14, R = o.m.R, at = (k: number, r: number): V3 => { const a = (k / n) * Math.PI * 2; return [Math.sin(a) * r, r >= R ? -0.5 : turfAt(o.m, r), Math.cos(a) * r]; }, rs = [R, R * 0.72, R * 0.4];
+    for (let k = 0; k < n; k++) { for (let i = 0; i < 2; i++) { const a = at(k, rs[i]!), b = at(k + 1, rs[i]!), c = at(k + 1, rs[i + 1]!), e = at(k, rs[i + 1]!); tri(a, b, c, TURF[(k + i) % 2]!); tri(a, c, e, TURF[(k + i) % 2]!); } tri(at(k, rs[2]!), at(k + 1, rs[2]!), [0, turfAt(o.m, 0), 0], TURF[k % 2]!); }
+    box(-o.m.pw - 0.5, -0.5, o.m.mouth - 1.5, o.m.pw + 0.5, o.m.ph, o.m.mouth + 0.4, M.stoneB);
+  }));
+  for (const s of [...STONES, { ...SIGN, high: 2.3 }]) out.push(shape(s, BARROW_Y, (_t, box) => box(-0.32, -0.5, -0.16, 0.32, s.high, 0.16, M.stoneA)));
   return out;
 }
 /** what stands in a square of ground (32 m or a multiple of it), as triangles: x y z r g b a corner */

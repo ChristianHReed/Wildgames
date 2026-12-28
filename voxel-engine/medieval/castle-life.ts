@@ -59,7 +59,7 @@ const watch: Trade = {
   chore: { icon: "🥾", name: "Stand a watch on the wall", sub: "Four hours of nothing at all", pay: 12, hunger: 12, done: "🥾 One owl, no enemies. +12 🪙" },
 };
 const steward: Trade = {
-  id: "steward", name: "The steward", icon: "🗝️", who: "Dame Rohese", hours: [7, 21], buys: [{ item: GOLD, n: 2, price: 46 }, { item: "Honey cake", n: 1, price: 54 }, { item: "Pottery", n: 4, price: 19 }, { item: "Cloth", n: 3, price: 38 }, { item: "Ale", n: 6, price: 15 }], sells: [...piece("rose", 3), ...piece("lion", 1)],
+  id: "steward", name: "The steward", icon: "🗝️", who: "Dame Rohese", hours: [7, 21], buys: [{ item: GOLD, n: 2, price: 46 }, { item: "Honey cake", n: 1, price: 54 }, { item: "Pottery", n: 4, price: 19 }, { item: "Cloth", n: 3, price: 38 }, { item: "Ale", n: 6, price: 15 }, { item: "Gold arm ring", n: 1, price: 105 }], sells: [...piece("rose", 3), ...piece("lion", 1)],
   chore: { icon: "🪵", name: "Carry up the firewood", sub: "Up to the gallery, armful after armful", pay: 12, hunger: 14, done: "🪵 The top step creaks every time. +12 🪙" },
 };
 export const CASTLE_TRADES: readonly Trade[] = [kitchen, armourer, watch, steward];

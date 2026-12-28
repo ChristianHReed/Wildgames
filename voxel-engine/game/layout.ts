@@ -112,13 +112,13 @@ export type Layout = {
   fishery?: { stock(x: number, z: number): number; took(x: number, z: number, n: number): void };
   hunting?: () => { icon: string; name: string; sub: string };
 };
-/** a blow that is not a bite: the hearts it takes (1), whether half of it comes through a shield, what it is in a sentence ("teeth"), and what to do another time */
-export type Harm = { harm?: number; heavy?: boolean; blow?: string; tip?: string };
 export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: number; at?: Partial<Record<"stall" | "judge" | "food" | "fiddler", readonly [number, number]>>; /** a rope laid on the ground to shoot from behind (from, to) */ rope?: readonly [readonly [number, number], readonly [number, number]] };
 
 import type { PlaceAct, PlaceCtx, Row } from "./places";
 import type { Input } from "../farm/player";
 import type { Affine } from "../farm/character";
+/** how something hits, if not as a wolf bites: how many times as hard, too heavy for a shield to stop all of it, what it strikes with ("teeth" if not told), and what to try next time */
+export type Harm = { harm?: number; heavy?: boolean; blow?: string; tip?: string };
 /** what the game lets an extra see and do */
 export type ExtraCtx = {
   readonly host: GameHost;

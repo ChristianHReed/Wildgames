@@ -35,9 +35,9 @@ const natural = (x: number, z: number) => { const b = broadAt(x + OX, z + OZ); r
 /** the ground the towns, the roads and the places still to be built stand on stays as it lies (realm.ts `keepCalm`): cliffs, dunes and bogs keep off it */
 function keepPlaces() {
   for (const l of PATHS.lines) for (let i = 1; i < l.pts.length; i++) { const a = l.pts[i - 1]!, b = l.pts[i]!; keepCalm(a[0] + OX, a[1] + OZ, b[0] + OX, b[1] + OZ, 22, 60); }
-  for (const { bounds: b, wild } of SITES) if (!wild) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, w = (b.x1 - b.x0) / 2; keepCalm(x - w + OX, z + OZ, x + w + OX, z + OZ, (b.z1 - b.z0) / 2 + 40, 110); }
+  for (const { bounds: b, craggy } of SITES) if (!craggy) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, w = (b.x1 - b.x0) / 2; keepCalm(x - w + OX, z + OZ, x + w + OX, z + OZ, (b.z1 - b.z0) / 2 + 40, 110); }
   keepCalm(DEN.x + OX, DEN.z + OZ, DEN.x + OX, DEN.z + OZ, 26, 30);
-  for (const [x, z] of [[-1530, -330], [-620, -740], [240, -1210]] as const) keepCalm(x + OX, z + OZ, x + OX, z + OZ, 130, 80); // (the barrows, the Ash and the elves' grove)
+  for (const [x, z] of [[-620, -740], [240, -1210]] as const) keepCalm(x + OX, z + OZ, x + OX, z + OZ, 130, 80); // (the Ash and the elves' grove)
 }
 /** level the towns' ground (once the map is unpacked) */
 export const makeLand = () => { keepPlaces(); levelSites((x, z) => Math.max(0.5, natural(x, z))); };

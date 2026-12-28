@@ -43,7 +43,7 @@ const TROD: readonly RGB[] = [hex("#7a6a50"), hex("#8a7a5c"), hex("#6c5e48")], D
 const INNER = rect(DEN.x, DEN.z, DEN.hz, DEN.hx), PAD = rect(TOLL.x, TOLL.z, 2.2, 2.2);
 const FLATS = new Flats(2);
 export const CRAGS: Site = {
-  id: "crags", wild: true, bounds: { x0: -1400, z0: 800, x1: -1196, z1: 1030 }, streets: rect(DEN.x, DEN.z, 0, 0), flats: FLATS,
+  id: "crags", wild: true, craggy: true, bounds: { x0: -1400, z0: 800, x1: -1196, z1: 1030 }, streets: rect(DEN.x, DEN.z, 0, 0), flats: FLATS,
   level(h) { FLATS.add(INNER, FLOOR, 0.3); FLATS.add(YARD, FLOOR, 0.6); FLATS.add(PAD, h(TOLL.x, TOLL.z), 0.2); },
   color(x, z, wide) {
     if (inR(x, z, INNER, 0.3)) return DIRT[Math.floor(noise(x * 0.7, z * 0.7, 91) * 3.99)]!;
