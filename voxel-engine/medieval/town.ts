@@ -200,7 +200,7 @@ export function townKinds(h: H): Kind[] {
 export const RACK = { x: 4, z: 47.2, yaw: 0.15 };
 /** the harbour at Lakeby: the mid-size boats lie along the jetty's east side, off the shallows (game/layout.ts) */
 const dockOf = (h: H): Harbour => ({
-  id: "lakeside", name: "Lakeby dock", isle: "realm", x: JETTY.x, z: JETTY.z + 17, r: 38, sells: ["smack", "lugger"],
+  id: "lakeside", name: "Lakeby dock", isle: "realm", x: JETTY.x, z: JETTY.z + 17, r: 38, sells: ["faering", "smack", "lugger"],
   berths: { fish: { x: JETTY.x + 4, z: JETTY.z + 16.5, yaw: -Math.PI / 2, edge: [JETTY.x + 1.12, JETTY.z + 16.5] } }, slip: { x: JETTY.x - 2.4, z: JETTY.z + 13, yaw: -Math.PI / 2 }, desk: deskOf(BOOTH, h),
 });
 /** the town as the game sees it (game/layout.ts) */
