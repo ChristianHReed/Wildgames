@@ -304,7 +304,7 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   const meet = (runs: boolean) => {
     const w = new Wildlife(wood), h = w.add("greatwolf", 0, 0), P = { x: 0, z: 25, footY: 5, eye: [0, 6, 25], swimming: false, low: false }; let bites = 0, first = 0, most = 0, out = -Infinity, ended = 0;
     const c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1] }, seated: false, say() {}, hurt: () => { bites++; return false; } } as unknown as Parameters<Wildlife["update"]>[2];
-    while (h.list.length < 3) w.add("greatwolf", 0, 0).list.forEach((a) => { a.herd = h; h.list.push(a); }); h.list.length = 3;
+    if (new Set(h.list.map((a) => a.coat! % 3)).size !== 3) problems.push("a pack of great wolves lacks one of its three looks"); h.list.length = 3;
     for (let t = 0; t < 60; t += 0.05) {
       if (runs && h.list.some((a) => a.mood === "charge")) P.z = Math.min(100, P.z + 7.5 * 0.05);
       (w as unknown as { herds: unknown[] }).herds = [h]; w.update(0.05, t, c);

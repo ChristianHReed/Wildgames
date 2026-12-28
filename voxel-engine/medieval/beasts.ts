@@ -137,4 +137,4 @@ const LYNX: Look = {
 
 const LOOKS: Record<Exclude<WildKind, "greatwolf">, Look> = { stag: deer(true), hind: deer(false), boar: BOAR, wolf: WOLF, bear: BEAR, lion: LYNX };
 /** make them known to the farm animals' drawing and movement */
-export function wildBeasts() { greatWolf("greatwolf", DESIGNS.mane); for (const [k, L] of Object.entries(LOOKS)) addBeast(k, L.build, L.coats.length, (c, lo) => build(L, L.coats[c]!, lo)); }
+export function wildBeasts() { greatWolf("greatwolf", DESIGNS.mane, DESIGNS.thorn, DESIGNS.gaunt); for (const [k, L] of Object.entries(LOOKS)) addBeast(k, L.build, L.coats.length, (c, lo) => build(L, L.coats[c]!, lo)); }

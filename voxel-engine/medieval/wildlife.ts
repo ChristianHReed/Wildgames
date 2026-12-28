@@ -169,7 +169,8 @@ export class Wildlife implements Extra {
   /** a new herd, somewhere at (x, z) */
   add(kind: "deer" | "boar" | "goat" | "wolf" | "bear" | "lion" | "greatwolf", x: number, z: number, hunger = turnNow().hunger[0] + rnd() * (turnNow().hunger[1] - turnNow().hunger[0])): Herd {
     const kinds: Kind[] = kind === "deer" ? [...Array<Kind>(turnNow().stags).fill("stag"), ...Array<Kind>(2 + Math.floor(rnd() * 4)).fill("hind")] : kind === "boar" ? Array<Kind>(2 + Math.floor(rnd() * 3)).fill("boar") : kind === "goat" ? Array<Kind>(3 + Math.floor(rnd() * 3)).fill("goat")
-      : kind === "wolf" || kind === "greatwolf" ? Array<Kind>(2 + turnNow().pack + Math.floor(rnd() * 2)).fill(kind) : [kind];
+      : kind === "greatwolf" ? Array<Kind>(3 + turnNow().pack).fill(kind) // (one of each look: greatwolf.ts, by its number)
+      : kind === "wolf" ? Array<Kind>(2 + turnNow().pack + Math.floor(rnd() * 2)).fill(kind) : [kind];
     const herd: Herd = { id: this.ids++, x, z, hunter: !!SPECS[kinds[0]!].bold, list: [], told: false, seenT: 0 };
     kinds.forEach((k, i) => {
       let X = x, Z = z; for (let q = 0; q < 8; q++) { const a = rnd() * TAU, r = i ? 2 + rnd() * 9 : 0; X = x + Math.cos(a) * r; Z = z + Math.sin(a) * r; if (this.ok(X, Z, k)) break; }
@@ -512,7 +513,7 @@ export class Wildlife implements Extra {
     },
     left: (seat, host) => {
       // (the host keeps on the animals of a friend who goes home; everyone else hears of them from the host)
-      for (const h of this.herds) if (h.from === seat && host) { h.from = undefined; h.id = this.ids++; for (const a of h.list) { a.id = this.ids++; a.goal = undefined; a.tx = a.x; a.tz = a.z; if (a.mood !== "dead") this.calm(a); else a.t = 300; } }
+      for (const h of this.herds) if (h.from === seat && host) { h.from = undefined; h.id = this.ids++; for (const a of h.list) { do a.id = this.ids++; while (a.kind === "greatwolf" && (a.id - a.coat!) % 3); /* (it keeps its look for everyone) */ a.goal = undefined; a.tx = a.x; a.tz = a.z; if (a.mood !== "dead") this.calm(a); else a.t = 300; } }
       this.herds = this.herds.filter((h) => h.from !== seat);
     },
   };

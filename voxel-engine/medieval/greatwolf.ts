@@ -132,5 +132,5 @@ function parts(D: Design, B: Build, lo: boolean): Parts {
   return { body: scale(body), shorn: null, neck: scale(neck), neckShorn: null, head: scale(head.move(big)), eyes: crisp(eye.move(big).move((p) => [p[0] * G, p[1] * G, p[2] * G])), eye: [EY * G * HEAD, EZ * G * HEAD], earR: e, earL: scale(ear.mirrored()), tail: scale(tail), wingL: null, wingR: null, fore: [scale(thigh(0.082 * b, 1)), low], hind: [scale(thigh(0.1 * b, 1.2)), low], foot: null };
 }
 const measures = (D: Design): Build => { const t = D.tall, hip = 0.57 * t; return { legX: 0.115 * D.bulk * G, foreZ: 0.27 * G, hindZ: -0.32 * G, hip: hip * G, upper: 0.265 * t * G, lower: 0.325 * t * G, neck: [0, (0.72 + (t - 1) * 0.56) * G, 0.32 * G], neckL: 0.27 * G, neckUp: D.gaunt ? 0.12 : 0.34, headL: 0.36 * G * HEAD, ear: [0.078 * G * HEAD, 0.088 * G * HEAD, -0.03 * G * HEAD], tail: [0, (0.7 + (t - 1) * 0.56) * G, -0.44 * G], drop: 0.38 * G, stride: 0.6, reach: 0.27, lift: 0.14, gallop: [5, 7.5] }; };
-/** make one known to the animals' drawing and movement, as `kind` */
-export function greatWolf(kind: string, D: Design) { const B = measures(D); addBeast(kind, B, 1, (_c, lo) => parts(D, B, lo)); }
+/** make them known to the animals' drawing and movement as `kind`: a coat for each design, in order */
+export function greatWolf(kind: string, ...D: Design[]) { const B = D.map(measures); addBeast(kind, B, D.length, (c, lo) => parts(D[c]!, B[c]!, lo)); }
