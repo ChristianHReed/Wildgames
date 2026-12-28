@@ -115,6 +115,8 @@ import type { PlaceAct, PlaceCtx, Row } from "./places";
 import type { Input } from "../farm/player";
 import type { Affine } from "../farm/character";
 /** what the game lets an extra see and do */
+/** a hurt that is not a bite: how many hearts' worth (1), too heavy for a shield to stop all of it, what the screen advises if you fall, and what struck you ("club"; else teeth) */
+export type Hurt = { harm?: number; heavy?: boolean; tip?: string; blow?: string };
 export type ExtraCtx = {
   readonly host: GameHost;
   /** in a boat, and which (or the last one) */
@@ -133,7 +135,7 @@ export type ExtraCtx = {
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
   /** something bit you (`by`: "the wolf"), from (x, z): true if that was one too many and you are carried home */
-  hurt?(by: string, x: number, z: number): boolean;
+  hurt?(by: string, x: number, z: number, how?: Hurt): boolean;
   /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
   away?(): boolean;
   /** somebody in the land by name: where they are now */

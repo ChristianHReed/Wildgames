@@ -26,7 +26,9 @@ type Base = { id: string; name: string; icon: string; blurb: string;
   /** 0: yours from the start */
   price: number;
   /** nobody sells it: you make it (game/making.ts) */
-  made?: boolean };
+  made?: boolean;
+  /** won, and not to be had for coins (its price is only what it is worth) */
+  won?: boolean };
 export type Weapon = Base & { cls: WeaponClass;
   /** what a blow takes (an arrow from a full draw of the hunting bow: 1); for a bow, how many times an arrow's harm */
   harm: number;
@@ -55,6 +57,7 @@ export const GEAR: Gear[] = [
   W("oak-club", "waraxe", "Oak club", "🪵", 15, 0.7, 1.5, 0.78, 1.3, "A root end and a good swing", { made: true }),
   W("war-axe", "waraxe", "War axe", "🪓", 120, 1.2, 1.7, 0.85, 1.5, "Slow, and it hits hard"),
   W("mace", "waraxe", "Flanged mace", "🔨", 250, 1.5, 1.6, 0.9, 2.4, "Nothing gets up quickly from this"),
+  W("jotun-axe", "waraxe", "Jotun axe", "🪓", 320, 1.9, 2.0, 1.1, 2.6, "A giant child's hatchet. It takes both arms", { won: true }),
   W("hunting-bow", "bow", "Hunting bow", "🏹", 0, 1, 0, 0, 0, "Light and easy to draw", { draw: 0.9 }),
   W("longbow", "bow", "Yew longbow", "🏹", 280, 1.45, 0, 0, 0, "The hardest hitter, slow to draw, and awkward on a horse", { draw: 1.25 }),
   W("horn-bow", "bow", "Horn bow", "🏹", 240, 1.15, 0, 0, 0, "Short and springy: made for the saddle", { draw: 0.8, saddle: true }),
@@ -228,7 +231,7 @@ export function tell(g: Gear): string {
 }
 /** the rows of a shop that sells arms (weapons, or armor), `only` some of them if given: bought, a piece is carried or worn at once */
 export function armsRows(c: PlaceCtx, what: "weapons" | "armor", only?: readonly string[]): Row[] {
-  return GEAR.filter((g) => g.price > 0 && !g.made && isWeapon(g) === (what === "weapons") && (!only || only.includes(g.id))).map((g): Row => {
+  return GEAR.filter((g) => g.price > 0 && !g.made && !(isWeapon(g) && g.won) && isWeapon(g) === (what === "weapons") && (!only || only.includes(g.id))).map((g): Row => {
     const own = !!c.has?.(g.id);
     return { icon: g.icon, name: own ? g.name : `${g.name} · ${g.price} 🪙`, sub: `${own ? "✓ Yours · " : ""}${tell(g)}. ${g.blurb}`, btn: own ? "" : `Buy ${g.price}`, ok: !own && c.coins() >= g.price, go: () => { if (own || !c.pay(g.price)) return; c.gain?.(g.id); c.sound("bell"); } };
   });

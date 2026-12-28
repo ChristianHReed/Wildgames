@@ -39,7 +39,7 @@ import { Kitchen, type Spot } from "./kitchen";
 import { farText, Wayfinder, type Way } from "./wayfind";
 import { Hud, type Action, type PathView } from "./hud";
 import { buzz } from "./haptics";
-import type { Layout, Extra, ExtraCtx, Guide, Harbour, Noticed, Rect, Wares } from "./layout";
+import type { Layout, Extra, ExtraCtx, Guide, Harbour, Hurt, Noticed, Rect, Wares } from "./layout";
 export type { Extra, ExtraCtx };
 import { Tour, STEPS, type TourWorld } from "./tutorial";
 import { classOf, specOf, CREW_FEE, type BoatClass, FLEET, DOCKS, dockLevel, docksOwed, past, shipCost, tradedFor } from "./fleet";
@@ -383,7 +383,7 @@ class CozyGame implements Game {
       coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }),
       pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
       buzz: (ms) => buzz(ms), cooking: (s) => self.kitchen.busy(s),
-      hurt: (by, x, z) => self.hurt(by, x, z), riding: () => self.saddled?.driverSeat!().speed ?? null, away: () => !!self.sleeping || !!self.ride || (!!self.driver && !self.saddled) || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
+      hurt: (by, x, z, how) => self.hurt(by, x, z, how), riding: () => self.saddled?.driverSeat!().speed ?? null, away: () => !!self.sleeping || !!self.ride || (!!self.driver && !self.saddled) || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
       friends: () => self.friends, seat: () => self.netSeat, person: (name) => self.named(name)?.t ?? null,
     };
     this.extras = layout.extras?.() ?? [];
@@ -4751,23 +4751,23 @@ class CozyGame implements Game {
       ];
     }, false);
   }
-  private hurt(by: string, x = this.who.x, z = this.who.z) {
+  private hurt(by: string, x = this.who.x, z = this.who.z, how: Hurt = {}) {
     // rolling clear or a guard first (game/fight.ts); then your armor takes a share of it, and a shield that only hangs on your arm may take it all, if you face what bites
     const p = this.h.player, F = this.fight, face = this.facing() ?? p.yaw, w = Math.atan2(-(x - p.x), -(z - p.z)) - face, off = Math.atan2(Math.sin(w), Math.cos(w)), shield = !!this.arms?.shielded(this.kit.held);
-    const { met, through } = this.arms ? F.meet(off, shield, /bear/.test(by)) : { met: "hit" as const, through: 1 };
+    const { met, through } = this.arms ? F.meet(off, shield, how.heavy || /bear/.test(by)) : { met: "hit" as const, through: 1 };
     if (met === "rolled") { this.hud.say("💨 You roll clear", 1); return false; }
     if (met === "parry") { for (const e of this.extras) e.quarry?.reel?.(x, z, REEL); F.jolt = 0.8; this.h.hitch?.(0.08); buzz([30, 20, 60]); sfx("knock", { rate: 1.5 }); this.hud.say("✨ Turned aside! Strike now: twice the harm", 1.6); return false; }
-    const bite = (met === "guard" ? through * (1 - (this.arms?.guard ?? 0)) : this.arms?.bitten(this.kit.held, off) ?? 1); this.sinceBite = 0;
-    if (bite <= 0) { F.jolt = 0.6; buzz([40, 20, 20]); sfx("knock"); this.hud.say(`🛡️ Your shield takes ${by}'s teeth`, 1.4); return false; }
+    const bite = (met === "guard" ? through * (1 - (this.arms?.guard ?? 0)) : this.arms?.bitten(this.kit.held, off) ?? 1) * (how.harm ?? 1); this.sinceBite = 0;
+    if (bite <= 0) { F.jolt = 0.6; buzz([40, 20, 20]); sfx("knock"); this.hud.say(`🛡️ Your shield takes ${by}'s ${how.blow ?? "teeth"}`, 1.4); return false; }
     F.jolt = 1; this.h.drawBack?.(null); F.charge = null;
     if (met === "guard") { this.hearts -= bite; this.mendT = AFTER_BITE; buzz([50, 30, 30]); sfx("knock"); if (this.hearts > 0.02) { this.showHearts(); this.hud.say(shield ? `🛡️ ${by[0]!.toUpperCase()}${by.slice(1)} hits hard, but your shield holds` : "⚔️ You fend off most of it", 1.4); return false; } this.hearts += bite; }
     this.hearts -= bite; if (this.hearts < 0.02) this.hearts = 0; this.mendT = AFTER_BITE; this.hitT = 0; this.hud.ouch(); buzz([90, 40, 90]); sfx("drop"); this.fishing.stop();
     if (this.stores.carried) this.putDown();
     if (this.hearts > 0) { this.showHearts(); this.hud.say(`${by[0]!.toUpperCase()}${by.slice(1)} got you! ${this.hearts <= bite ? "One more and you're done for" : "Get away from it"}`, 2.4); return false; }
     if (!setting.survival) { this.hearts = 3; this.hud.hearts(null); }
-    this.passOut(by); return true;
+    this.passOut(by, how.tip); return true;
   }
-  private passOut(by?: string) {
+  private passOut(by?: string, tip = "Shout, throw it food, or raise your guard before it springs") {
     this.faintT = 0;
     this.open(null); this.fishing.stop();
     if (this.sitting) this.getUp();
@@ -4785,8 +4785,8 @@ class CozyGame implements Game {
     const inn = setting.survival ? this.nearestInn() : null, bearer = inn ? this.extras.find((x) => x.bearer)?.bearer : undefined;
     const carried = !inn ? "" : bearer ? `${bearer.told(inn.town)}${paid > 0 ? ` ${paid} 🪙 fell from your purse on the way.` : ""}` : `A passing carter found you and took you to the inn at ${inn.town}, the nearest town. ${bill}`;
     if (setting.survival) { const V = this.vit; V.water = Math.max(V.water, ROUND.water); V.sleep = Math.max(V.sleep, ROUND.sleep); this.hearts = ROUND.hearts; this.worn = null; this.mendT = 0; }
-    const text = inn ? `<b>${by ? `🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you` : by0 === "water" ? "😵 You collapsed from thirst" : by0 === "sleep" ? "😵 You collapsed, worn out" : "😵 You collapsed from hunger"}</b>${carried}<br><br>${by ? "Shout, throw it food, or raise your guard before it springs" : "Eat, drink and get some sleep 🍞"}`
-      : by ? `<b>🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you</b>The ferryman frightened it off and carried you home. ${bill}<br><br>Shout, throw it food, or raise your guard before it springs`
+    const text = inn ? `<b>${by ? `🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you` : by0 === "water" ? "😵 You collapsed from thirst" : by0 === "sleep" ? "😵 You collapsed, worn out" : "😵 You collapsed from hunger"}</b>${carried}<br><br>${by ? tip : "Eat, drink and get some sleep 🍞"}`
+      : by ? `<b>🤕 ${by[0]!.toUpperCase()}${by.slice(1)} was too much for you</b>The ferryman frightened it off and carried you home. ${bill}<br><br>${tip}`
       : `<b>😵 You passed out from hunger</b>The ferryman found you and carried you home. ${bill}<br><br>Eat something soon 🍞`;
     this.faintText = text; this.faintLag = by || inn ? 1.1 : 0; buzz([60, 80, 60]); // (beaten down, you are seen to fall before it goes dark)
     this.faintGo = () => {

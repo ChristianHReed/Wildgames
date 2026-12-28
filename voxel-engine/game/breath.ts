@@ -12,6 +12,9 @@ const REST = 9, EASY = 16, STEADY = 28, WALKING = 2.6, TROTTING = 6.2;
 /** a spur counts for this long while the stick is not pushed (s) */
 const SLACK = 0.5;
 
+/** how much longer than most your horses last flat out (medieval/jotnar.ts: a knot a giant ties) */
+export const WIND = { more: 1 };
+
 export class Breath {
   /** how much wind it has (0..1); it is blown; it has been spurred on */
   left = 1; blown = false; on = false;
@@ -29,7 +32,7 @@ export class Breath {
     this.down = o.press;
     this.slack = o.push ? 0 : this.slack + dt; if (this.slack > SLACK) this.on = false;
     if (this.on && o.speed > o.canter + 0.4) {
-      this.left -= (dt / LASTS) * (o.heavy ?? 1);
+      this.left -= (dt / (LASTS * WIND.more)) * (o.heavy ?? 1);
       if (this.left <= 0) { this.left = 0; this.blown = true; this.on = false; did = "blown"; }
     } else this.rest(dt, o.speed);
     return { gallop: this.on && o.push, did };
