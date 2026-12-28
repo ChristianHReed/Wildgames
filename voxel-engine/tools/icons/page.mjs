@@ -1,5 +1,5 @@
 // Turns every emoji in a built page into an icon of the game's own font (game/icons.woff2, made by make.py): the emoji becomes one private character,
-// so whatever the code does with it (labels, bubbles, signs drawn on a canvas) goes on working, and the icon takes the colour and size of the words round it.
+// so whatever the code does with it (labels, bubbles, signs drawn on a canvas) goes on working, and the icon takes the size of the words round it (and, where it has no colours of its own, their colour).
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");

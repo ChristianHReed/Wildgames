@@ -145,7 +145,7 @@ body.g-on #ride{right:calc(18px + var(--sr))}
 #g-guard.held,#g-guard:active{background:rgba(92,116,160,.96)}
 body:not(.touchy) #g-guard{bottom:calc(118px + var(--sb))}
 /* crouching: beside the jump button; what is near and how much it has noticed */
-#g-crouch{bottom:calc(96px + var(--sb));right:calc(102px + var(--sr));width:60px;height:60px;font-size:11px}#g-crouch svg{width:27px;height:27px;display:block}
+#g-crouch{bottom:calc(96px + var(--sb));right:calc(102px + var(--sr));width:60px;height:60px;font-size:11px}#g-crouch b{font-size:25px}
 #g-crouch.low{background:rgba(47,125,70,.94)}
 body:not(.touchy) #g-crouch{bottom:calc(43px + var(--sb));right:calc(194px + var(--sr))}
 #g-noticed{position:fixed;left:50%;top:calc(130px + var(--st) + var(--tut));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 130px);padding:6px 12px 8px;border-radius:14px;box-sizing:border-box;display:none;pointer-events:none;z-index:4;font:700 13px/1.2 system-ui,sans-serif;text-align:center}
@@ -344,7 +344,6 @@ export type MixView = {
 export type Action = { id: string; icon: string; label: string; hold?: boolean };
 
 /** somebody crouched, for the button */
-const CROUCH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="16.5" cy="5.2" r="2.3" fill="currentColor" stroke="none"/><path d="M14 9.6 7.6 13l6 2.4-3.4 5.2M14 9.6l1.4 4.2 3.4.6M7.6 13l-1.2 7.6"/></svg>`;
 /** what is said, in this setting's words */
 const W = (s: string) => setting.words(s);
 export class Hud {
@@ -585,7 +584,7 @@ export class Hud {
     if (this.el["g-crouch"]) return;
     const mk = (id: string, tag: string) => { const e = document.createElement(tag); e.id = id; document.body.appendChild(e); this.el[id] = e; return e; };
     mk("g-noticed", "div").classList.add("g-glass");
-    const b = mk("g-crouch", "button"); b.className = "g-btn"; b.innerHTML = CROUCH + "<span>Crouch</span>";
+    const b = mk("g-crouch", "button"); b.className = "g-btn"; b.innerHTML = "<b>🦵</b><span>Crouch</span>";
     b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); press(); });
     addEventListener("keydown", (e) => { if (e.code === "KeyC" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.crouchOn && !(e.target as HTMLElement)?.closest?.("input,textarea")) press(); }, { signal: this.off.signal });
   }
