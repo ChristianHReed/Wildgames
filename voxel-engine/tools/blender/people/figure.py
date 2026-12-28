@@ -43,12 +43,19 @@ class Figure:
     def torso(f, c, off=.008, z0=None, z1=None, col=None, n=12, part="chest", crumple=0.0):
         """the shirt or the bare chest, from the waist to the neck. crumple: how far (m) the cloth's corners lie in and out"""
         s = f.s; z0 = z0 or s.waist - .05; z1 = z1 or s.neck - .005; zs = [z0] + [r[0] for r in f.body.rows if z0 + .015 < r[0] < z1 - .01] + [z1]
-        w = f.form; R = []; turn = [.5 * (i % 2) for i in range(len(zs))]
-        def spot(i, j, z, t):  # (the corners of crumpled cloth wander from an even net)
-            if not crumple or not 0 < i < len(zs) - 1: return j + t, z
-            return j + t + .30 * crease(i, j, 7), z + .26 * crease(i, j, 9) * min(zs[i + 1] - z, z - zs[i - 1])
-        for i, (z0_, t0) in enumerate(zip(zs, turn)): R.append([f.body.p(360 * (j + t) / n, z, off + (.45 * w(360 * (j + t) / n, z) if w else 0) + (max(-off * .6, crumple * crease(i, j)) if 0 < i < len(zs) - 1 else 0)) for j in range(n) for t, z in [(lambda q: (q[0] - j, q[1]))(spot(i, j, z0_, t0))]])
-        f.m.on(part).loft(R, col or c, turn=turn, k=.13 if crumple else None)
+        w = f.form; R = []; last = len(zs) - 1; push = lambda d, z: off + (.45 * w(d, z) if w else 0)
+        if crumple:  # cloth hangs on the body's own lines (`bases.LINES`): big planes that answer each other left and right, then creases that do not
+            from bases import LINES, paired
+            L = [LINES[j] if j < 7 else 360 - LINES[12 - j] for j in range(12)]
+            for i, z0_ in enumerate(zs):
+                row = []; inner = 0 < i < last; gap = min(zs[i + 1] - z0_, z0_ - zs[i - 1]) if inner else 0
+                for j, d in enumerate(L):
+                    q = min(j, 12 - j); a = .62 * crease(i, q) + .38 * crease(i, j, 4) if q else .9; d += inner * (0 < q < 6) * (6 * crease(i, q, 7) * (1 if j < 7 else -1) + 3 * crease(i, j, 8)); z = z0_ + inner * gap * (.30 * crease(i, q, 9) + .10 * crease(i, j, 11)); row.append(f.body.p(d, z, push(d, z) + (max(-off * .6, crumple * a) if inner else 0)))
+                R.append(row)
+            f.m.on(part).loft(R, col or c, k=.07, cut=paired); return
+        turn = [.5 * (i % 2) for i in range(len(zs))]
+        for i, (z, t) in enumerate(zip(zs, turn)): R.append([f.body.p(360 * (j + t) / n, z, push(360 * (j + t) / n, z)) for j in range(n)])
+        f.m.on(part).loft(R, col or c, turn=turn)
 
     def pelvis(f, c, off=.006):
         s = f.s; z = f.s.hipz
@@ -504,13 +511,23 @@ class Figure:
         if posed:  # stand it on the ground, whatever the legs are doing
             low = min((q.z for p, pts, _ in f.m.faces if isinstance(p, str) and p.startswith("shin") for q in placed(M, p, pts)), default=0); D = Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, -low)); M = {p: D @ x for p, x in M.items()}
         for part, pts, c in f.m.faces:
-            fs.append(tuple(range(len(vs), len(vs) + len(pts)))); vs += [tuple(p) for p in placed(M, part, pts)]; cs.append(c)
-        if shade: cs = painted(vs, fs, cs, soft=[p == "head" for p, _, _ in f.m.faces])
+            fs.append(tuple(range(len(vs), len(vs) + len(pts)))); vs += [tuple(p) for p in placed(M, part, pts)]; cs.append(relief(part, pts, c) if shade else c)
+        if shade: cs = painted(vs, fs, cs, soft=[p == "head" or i in f.m.calm for i, (p, _, _) in enumerate(f.m.faces)])
         me = bpy.data.meshes.new(f.name); me.from_pydata(vs, [], fs); me.update()
         at = me.color_attributes.new("Col", "FLOAT_COLOR", "CORNER"); lin = lambda v: v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4; buf = []
         for p, c in zip(me.polygons, cs): buf += [lin(c[0]), lin(c[1]), lin(c[2]), 1.0] * len(p.vertices)
         at.data.foreach_set("color", buf); me.polygons.foreach_set("use_smooth", [False] * len(me.polygons))
         return me
+
+
+def relief(part, pts, c, k=.13):
+    """a plane's own tone, from the way it faces on the resting body, so that the planes part from each other in any light: on a limb the outer ones are
+    lighter and the inner ones darker, on the trunk and the head the front and back are lighter than the sides"""
+    p = [V(q) for q in pts]; n = V((0, 0, 0)); q = part if isinstance(part, str) else next((b if isinstance(b, str) else b[1] for b in part if b != "chest"), "chest")
+    for i in range(1, len(p) - 1): n += (p[i] - p[0]).cross(p[i + 1] - p[0])
+    if n.length < 1e-12: return c
+    n.normalize(); limb = q[:4] in ("uarm", "farm", "thig", "shin"); w = n.x * (1 if q[-1] == "L" else -1) * k - .03 - .03 * n.y if limb else (.35 - abs(n.x)) * k * (.5 if q == "head" else .8)
+    return tuple(min(1, v * (1 + w + (.05 * n.z if limb else .09 * n.z))) for v in c)
 
 
 def painted(vs, fs, cs, reach=.20, deep=.62, soft=None):

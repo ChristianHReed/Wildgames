@@ -130,8 +130,9 @@ def vee(f, lo, hi, w, o, c, thick=.002):
 
 def neckline(f, t, c, depth=.095, wide=.76, band=.016, lace=False, skin=True, back=True):
     """a neck cut open in a wide V from the slopes of the shoulders, with a border of `c` along it and round behind. depth and band: shares of the height"""
+    from bases import trunk
     H = f.shape["H"]; m = f.m.on("chest"); hi = nape(f) + .004 * H; lo = hi - depth * H; w = wide * f.body.at(hi)[0]; q = t + .002; b = band * H
-    if skin: m.loft([f.ring(z, 0, 24) for z in (lo - .03, lerp(lo, hi, .5), hi, lerp(hi, f.s.neck, .35))], f.skin, k=.012); vee(f, lo, hi, w, q + .003, f.skin)
+    if skin: g0 = m.grain, m.facet; m.grain, m.facet = .010, .0; trunk(f, f.skin, low=lo - .035 * H); m.grain, m.facet = g0; vee(f, lo, hi, w, q + .003, f.skin)
     ln = math.hypot(w, hi - lo); a, e = w / ln, (hi - lo) / ln; N = 5
     for sx in (-1, 1):
         G = []
@@ -205,9 +206,9 @@ def breech(f, c, t, puff=0.0, end=None, col=None, n=10, crumple=.007):
     """drawn over both legs from the waist: to the ankle, or to `end` metres below the knee"""
     from bases import leg, Z
     s = f.s; o = f.on["thigh"] + t; g = tall(f); W = lambda z: hugged(f, t + .003); m = f.m.on("hips")
-    from bases import seat_of
-    m.loft(seat_of(f, W(0)) + [f.ring(lerp(s.hipz, s.waist, .55), W(0), 14), f.ring(s.waist + .012, W(0), 14, spin=180 / 14), f.ring(s.waist + .014, -.002, 14, spin=180 / 14)], c, turn=[0, .5, 0, .5, 0, .5, .5], k=.10)
-    for k in "RL": leg(f, k, c, o, end=end, puff=puff, col=col, n=n, crumple=crumple * g)
+    from bases import seat_of, around, paired
+    m.loft(seat_of(f, W(0)) + [around(f, lerp(s.hipz, s.waist, .55), W(0)), around(f, s.waist + .012, W(0)), around(f, s.waist + .014, -.002)], c, k=.06, cut=paired)
+    for k in "RL": leg(f, k, c, o, end=end, puff=puff, col=col, crumple=crumple * g)
     add(f, t, "thigh", "waist"); add(f, t + .3 * crumple * g if end is None else 0, "shin")
 
 
@@ -246,8 +247,8 @@ def foot(f, c, sole=None, strap=None):
         p = s.pivots()["shin" + k]; sx = -1 if k == "R" else 1; q = lambda x, y, z: V((p.x + sx * x, y, z)); m.on("shin" + k)
         m.loft([arch(q, *v) for v in S], lambda i, j: c if fleck(i, j) else dark(c, .90), k=.07)
         Q = []; turn = []
-        for i, (z, e) in enumerate(((top, .000), (hi * 1.40, .0035), (hi * 1.20, -.001), (hi * 1.04, .0045), (hi * .84, .001), (hi * .60, .0))):
-            v = at_height(R, max(z, hi)); t = .5 * (i % 2); turn.append(t); e = o + e * H / 1.76 * 1.5; Q.append([q(math.sin(a) * (v[1] + e), v[4] - math.cos(a) * (v[2] + e), z + .004 * H * math.cos(a) * (0 < i < 4) + .003 * H * crease(i, j, 5)) for j, a in enumerate(2 * math.pi * (j + .5 + t) / n for j in range(n))])
+        for i, (z, e) in enumerate(((top, .000), (hi * 1.30, .0040), (hi * 1.08, -.001), (hi * .84, .004), (hi * .60, .0))):
+            v = at_height(R, max(z, hi)); t = .5 * (i % 2); turn.append(t); e = o + e * H / 1.76 * 1.5; Q.append([q(math.sin(a) * (v[1] + e), v[4] - math.cos(a) * (v[2] + e), z + .004 * H * math.cos(a) * (0 < i < 3) + .003 * H * crease(i, j, 5)) for j, a in enumerate(2 * math.pi * (j + .5 + t) / n for j in range(n))])
         m.loft(Q, lambda i, j: c if fleck(i, j) else dark(c, .88), k=.07, turn=turn)
         up = st * (.55 if not fem else .72)
         m.loft([[q(-w * 1.05, y, z0), q(w * 1.08, y, z0), q(w * 1.08, y, st + .004), q(-w * 1.05, y, st + .004)] for y, w, z0 in ((E * 1.04, W * .62, 0), (E * .80, W * .84, 0), (E * .22, W * .88, 0), (E * .16, W * .88, up), (-T * .22, W * .92, up), (-T * .36, W * .97, 0), (-T * .70, W * 1.04, 0), (-T * .90, W * .96, 0), (-T * 1.04, W * .60, 0))], sole, k=.05)
@@ -259,18 +260,19 @@ def foot(f, c, sole=None, strap=None):
 
 def shaft(f, c, top, t=.006):
     """a boot's leg from height `top` down to its slack ankle"""
-    from bases import grow, Z, profile
-    s = f.s; o = f.on["shin"] + t; d0 = max(.03, s.knee - top); d1 = s.knee - (s.knee - profile(f, "shinL")[-1][0]) * 1.58
-    for k in "RL": grow(f, "shin" + k, c, o, d0=d0, d1=d1, n=10, col=lambda i, j: c if fleck(i, j) else dark(c, .88))
+    from bases import shell, profile
+    s = f.s; o = f.on["shin"] + t; g = tall(f); L = profile(f, "shinL")[-1][0]; d0 = max(.03, s.knee - top); d1 = s.knee - (s.knee - L) * 1.50; lo = max(d0 + .02, .58 * L)
+    for k in "RL": shell(f, k, c, [(d0, o), (max(d0 + .012, .34 * L), o + .002 * g), (lo, o + .002 * g), (d1, o)], crumple=.0035 * g, grain=.06)
     return d0, o
 
 
 @piece("Tall boots", "feet", 20, "#3f2d1d", ("foot",))
 def boots(f, c):
     """a turned cuff under the knee, a leather leg and a foot with a sole and a heel; the dwarves' have a buckled strap"""
+    from bases import shell
     H = f.shape["H"]; z0, z1 = (v * H for v in f.shape["cuff"]); foot(f, c, strap=dark(c, .86) if f.race == "dwarf" else None); d0, o = shaft(f, c, z0 - .012 * H); L = f.s.knee; cc = light(c, .05)
     for k in "RL":
-        ring_on(f, "shin" + k, L - z0, z0 - z1, cc, o + .009 * tall(f), flare=.004, n=9); ring_on(f, "shin" + k, L - z0 - .004 * H, .010 * H, dark(c, .80), o + .005 * tall(f), n=9)
+        e = o + .012 * tall(f); shell(f, k, cc, [(L - z0 + .001, o - .002), (L - z0, e), (L - z1, e + .004 * tall(f)), (L - z1 + .001, o - .002)], fold="VAVA", grain=.05)
 
 
 @piece("Fur boots", "feet", 20, "#6b3626", ("foot",))
