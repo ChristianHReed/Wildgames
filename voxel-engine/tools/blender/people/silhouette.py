@@ -4,12 +4,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from PIL import Image, ImageDraw
 import bases as B
+from kit import placed
 
 S = 420  # pixels for the whole height
 
 
 def ours(f, view, W):
-    M = f.matrices(); P = [[M[p] @ q for q in pts] for p, pts, _ in f.m.faces]; z0 = min(q.z for r in P for q in r); H = max(q.z for r in P for q in r) - z0
+    M = f.matrices(); P = [placed(M, p, pts) for p, pts, _ in f.m.faces]; z0 = min(q.z for r in P for q in r); H = max(q.z for r in P for q in r) - z0
     im = Image.new("L", (W, S + 20), 0); d = ImageDraw.Draw(im); k = S / H; h = W / 2
     for r in P: d.polygon([((h + (q.x if view == "front" else q.y) * k), S + 10 - (q.z - z0) * k) for q in r], fill=255)
     return np.asarray(im) > 0, H

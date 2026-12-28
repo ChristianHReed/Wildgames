@@ -49,17 +49,43 @@ LADY = {**HERO, **dict(  # the same, finer: a small chin, a lighter nose, wider 
 WARM = {"CF CB CL": .20, "EB EO CB CF": .16, "CL J2 J1": .14, "CB EF CL": .14, "CL EF J2": .16, "nb nt NW": .30, "nt nm NS NW": .18, "nm na EI NS": .12}
 
 
+FACES_V = [g for f in FACES for g in {"nb nt NW": ["nb nt NT NW"], "nt nm NS NW": ["nt nm NM NT", "NT NM NS NW"], "nm na EI NS": ["nm na NA NM", "NM NA EI NS"], "na gl BI": ["na gl BI NA"], "na BI EI": ["NA BI EI"]}.get(f, [f])]  # (the nose with a flat ridge)
+SHADE.update({"nb nt NT NW": .66, "NA BI EI": .80, "NT NM NS NW": .93, "NM NA EI NS": .93})
+
+
+def visage(v):
+    """the points of a face from its measures (bases.VISAGE): the clean-planed face, its features moved to their own heights and widths"""
+    Z = [(-5, -5), (0, 0), (5.2, v["mouth"]), (7.2, v["nose"]), (11.4, v["eye"]), (13.6, v["brow"]), (25, 25)]; P = {}; g = v["heavy"]
+    def z(q):
+        for (a, p), (b, r) in zip(Z, Z[1:]):
+            if q <= b: return lerp(p, r, (q - a) / (b - a))
+        return q
+    ck, jw, ch, wg, ex, ew = (v[n] for n in ("cheek", "jaw", "chin", "wing", "ex", "ew")); k = ck / 7.3
+    for n, (x, y, q) in HERO.items(): P[n] = [x * k, y, z(q)]
+    for n in P0:
+        if n not in P: x, y, q = P0[n]; P[n] = [x * k, y, z(q)]
+    X = dict(C1=ch, C2=ch + .25, J1=jw, J2=lerp(jw, ck, .72), CL=lerp(jw, ck, .30), CB=ck * .93, T1=ck, EF=ck, E2=ck * .95, S1=ck * 1.03, NW=wg, NS=wg * .62 + .12, MC=2.55, CF=max(wg + 1.2, 3.1), EI=ex - ew - .35, EO=ex + ew + .45, ET=ex, EB=ex, BI=max(1.2, ex - ew - .5), BM=ex + .35, BO=ex + ew + .75)
+    for n, x in X.items(): P[n][0] = x
+    for n, (dy, dz) in dict(nt=(-v["out"], 0), nm=(-v["out"] * .5, 0), J1=(-.2, .3), J2=(-.3, .3), C1=(-.1 * g, 0), BI=(-.35 * g, -.1 * g), BM=(-.45 * g, 0), gl=(-.3 * g, 0), EO=(.1, .1), CL=(-.25 * g, 0), CB=(-.2, .1), EI=(.35, 0)).items(): P[n][1] += dy; P[n][2] += dz
+    P["BI"][2] = v["brow"] - .62; P["BM"][2] = v["brow"] - .05; P["BO"][2] = v["brow"] - .10
+    n0 = v["nose"]; o = v["out"]; w = v["wing"]
+    P.update(nt=[0, -12.5 - o, n0 + 1.15], NT=[w * .52, -12.25 - o, n0 + 1.0], NW=[w, -9.75, n0 + .75], nb=[0, -10.2, n0 - .15], nm=[0, -11.5 - o * .6, lerp(n0, v["eye"], .66)], NM=[.62 + w * .10, -11.2 - o * .6, lerp(n0, v["eye"], .66)], NS=[w * .72 + .2, -9.7, lerp(n0, v["eye"], .50)], NA=[.80 + w * .08, -10.15, P["na"][2]], na=[0, -10.45, P["na"][2]])
+    m = v["mouth"]; P.update(mo=[0, -10.5, m], MC=[2.55, -9.3, m], lb=[0, -9.75, m - 1.45], c2=[0, -10.2, m * .42], c1=[0, -9.6, 0], C2=[v["chin"] + .3, -9.35, m * .46], C1=[v["chin"], -8.75, .15])
+    return {n: tuple(p) for n, p in P.items()}
+
+
 class Head:
     """a head on the neck joint of `fig`. `size`: how tall it is (m); morphs {name: amount}"""
     def __init__(h, fig, size=0.258, morph=None, skin="#d9986d", width=1.0, drop=0.012, fwd=0.012, iris="#3b5a6a", brow="#3a2418", eye=1.0, stern=1.0, lash=False, lip=None, ear="round", rosy="#c0523a", nose=None, browk=1.0, soft=0.0, fawn=False, earsize=1.0, face=None):
         m = h.m = fig.m; h.fig = fig; h.k = size / 25.0; h.skin = skin
         z0 = fig.s.neck + drop; h.o = V((0, -fwd, z0)); h.w = width
-        P = {n: V(p) for n, p in {**P0, **(FAWN if fawn else (LADY if "woman" in (morph or {}) else HERO) if face != "broad" else {})}.items()}; h.earsize = earsize
+        P = {n: V(p) for n, p in {**P0, **(visage(face) if isinstance(face, dict) else FAWN if fawn else (LADY if "woman" in (morph or {}) else HERO) if face != "broad" else {})}.items()}; h.earsize = earsize
+        h.v = face if isinstance(face, dict) else None
         for name, amt in (morph or {"man": 1}).items():
             for n, d in (() if name == "woman" else MORPH[name].items()): P[n] += V(d) * amt * (.45 if face != "broad" else 1)
         h.P = P; m.on("head"); hero = not fawn and face != "broad"
         F = []
-        for f in FACES:
+        for f in (FACES_V if h.v else FACES):
             ns = f.split(); c = mix(skin, rosy, (WARM if hero else ROSY).get(f, 0) * (1 - .5 * soft)); soft = max(soft, .55 if hero else 0)
             if nose and "nt" in ns: c = nose
             c = dark(c, lerp(SHADE.get(f, 1), 1, soft))
@@ -69,12 +95,14 @@ class Head:
         vs, fs = [], []
         for pts, _ in F: fs.append(list(range(len(vs), len(vs) + len(pts)))); vs += pts
         h.bvh = BVHTree.FromPolygons(vs, fs)
-        (h.fawn_eyes if fawn else h.hero_eyes if hero else h.eyes)(iris, brow, eye, stern, lash, lip, browk)
+        (h.true_eyes if h.v else h.fawn_eyes if fawn else h.hero_eyes if hero else h.eyes)(iris, brow, eye, stern, lash, lip, browk)
         if ear: h.ear(ear)
         # neck
         s = fig.s; r = fig.neckr
         m.on("head")
-        m.loft([[V((math.sin(a) * r * 1.0, .012 - math.cos(a) * r, z)) for a in (2 * math.pi * j / 8 for j in range(8))] for z, r in ((s.neck - .05, r * 1.15), (s.neck + .0, r), (z0 + 6 * h.k, r * .92))], dark(skin, .9), k=.03)
+        col = lambda z, r: [V((math.sin(a) * r, .012 - math.cos(a) * r, z)) for a in (2 * math.pi * j / 12 for j in range(12))]
+        low = [[p.lerp(q, t) for p, q in zip(fig.ring(s.neck - dz, .0015, 12), col(s.neck - dz, r))] for dz, t in ((.045, 0), (.028, .12), (.012, .55))] if h.v else [col(s.neck - .05, r * 1.15)]  # (it grows out of the chest)
+        m.loft(low + [col(s.neck + .004, r), col(z0 + 6 * h.k, r * .92)], dark(skin, .95), k=.015)
 
     def g(h, p, sx=1):
         """from the face's centimetres to where it is"""
@@ -163,6 +191,29 @@ class Head:
                 m.poly([g(0, .10), g(2.05, .02), g(.85, .68), g(0, .42)], dark(lc, .90), 0); m.poly([g(0, .10), g(2.05, .02), g(.95, -.80), g(0, -.80)], lc, 0); m.poly([g(0, .14, .03), g(1.98, .06, .03), g(1.98, -.04, .03), g(0, -.02, .03)], "#5b2a24", 0)
             else: m.poly([g(0, .10), g(1.85, -.10), g(1.75, -.30), g(0, -.16)], "#5a2c22", 0); m.poly([g(0, -.62), g(1.0, -.62), g(.7, -1.0), g(0, -1.05)], dark(h.skin, .84), 0)
 
+    def true_eyes(h, iris, brow, e, stern, lash, lip, browk):
+        """open eyes under a clear lid, a thick brow laid along the brow's edge, and a mouth with two lips"""
+        m, P, k, v = h.m, h.P, h.k, h.v
+        for sx in (1, -1):
+            a, b, top, bot = (h.g(P[n], sx) for n in ("EI", "EO", "ET", "EB")); u = (b - a).normalized(); n = u.cross(V((0, 0, 1))); n = n if n.y < 0 else -n; n.normalize(); w = n.cross(u); w = w if w.z > 0 else -w
+            c = (a + b) / 2 + w * .02 * k; f = max((q - c).dot(n) for q in (a, b, top, bot)) + .03 * k; W, E = v["ew"] * k, v["eh"] * k
+            q = lambda x, y, d=0: c + u * x * W + w * y * E + n * (f + d * k)
+            m.poly([q(-1.0, -.22), q(-.50, -.74), q(.35, -.80), q(1.0, .16), q(.52, .72), q(-.45, .62)], "#dccfc2" if lash else "#c9b8a8", 0)
+            r = min(.62, v["eh"] * (1.0 if lash else 1.12) / v["ew"]); X = lambda x: x + .04; m.poly([q(X(-r), .62, .04), q(X(-r), -.10, .04), q(X(-r * .5), -.76, .04), q(X(r * .5), -.78, .04), q(X(r), -.10, .04), q(X(r), .70, .04)], iris, 0); m.poly([q(X(-r * .60), .62, .07), q(X(-r * .60), -.02, .07), q(X(0), -.42, .07), q(X(r * .60), -.02, .07), q(X(r * .60), .68, .07)], "#17110f", 0)
+            m.poly([q(X(-r * .56), .34, .10), q(X(-r * .56), .10, .10), q(X(-r * .26), .10, .10), q(X(-r * .26), .34, .10)], "#e9e2da", 0)
+            o = .34 if lash else .16; t = .52 if lash else .46; L = [(-1.12, -.26, .4), (-.48, .50, .9), (.52, .62, 1.0), (1.04 + o * .5, .14 + o * .5, .5)]; lid = "#2a1712" if lash else dark(h.skin, .36)  # the upper lid's edge
+            for (x0, y0, t0), (x1, y1, t1) in zip(L, L[1:]): m.poly([q(x0, y0, .12), q(x1, y1, .12), q(x1 + (o * .5 if x1 > 1 else 0), y1 + t * t1, .12), q(x0, y0 + t * t0, .12)], lid, 0)
+            m.poly([q(-.85, -.52, .02), q(-.45, -.98, .02), q(.40, -1.02, .02), q(.95, -.16, .02), q(.40, -.76, .05), q(-.48, -.72, .05)], dark(h.skin, .74), 0)  # and the lower one's shadow
+            bi, bm, bo = (h.g(P[x], sx) for x in ("BI", "BM", "BO")); R = []; bt = v["bt"]; low = .12 + .30 * v["heavy"] + (.20 if not lash else 0)
+            for p, z0, th, d in ((bi, -low, .90, .62), (bi.lerp(bm, .55), -.06 - low * .35, 1.05, .74), (bm, .06, .92, .72), (bo, .10, .30, .40)):
+                o = V((p.x * .5, p.y, 0)).normalized(); lo = p + V((0, 0, (z0 + .10) * k)); hi = lo + V((0, 0, bt * th * k)); R.append([lo + o * d * k, hi + o * d * .5 * k, hi - o * .9 * k, lo - o * .9 * k])
+            m.loft(R, brow, k=.03)
+        mo, MC = P["mo"], P["MC"]; z = mo.z; lc = lip or mix(h.skin, "#8c3f33", .30); Y = lambda x: lerp(mo.y, MC.y, min(1, x / MC.x)) - .05; W = 2.35 if not lash else 2.15; fat = 1.0 if lash else .72
+        for sx in (1, -1):
+            g = lambda x, zz, d=0: h.g((x, Y(x) - d * .5 + max(0, -zz) * .52 * max(0, 1 - x / MC.x) + max(0, zz) * .14, z + zz), sx)
+            m.poly([g(0, .08, .10), g(W, -.10), g(W * .42, .62 * fat, .05), g(0, .42 * fat, .08)], dark(lc, .84), 0); m.poly([g(0, .02, .05), g(W * .96, -.12), g(W * .50, -.86 * fat, .10), g(0, -.92 * fat, .14)], lc, 0); m.poly([g(0, .14, .13), g(W, -.04, .03), g(W, -.18, .03), g(0, -.06, .13)], "#54281f", 0)
+            m.poly([g(0, -1.0 * fat - .06, .02), g(W * .46, -.94 * fat - .06, .0), g(W * .30, -1.42 * fat, .0), g(0, -1.5 * fat, .0)], dark(h.skin, .80), 0)
+
     def fawn_eyes(h, iris, brow, e, stern, lash, lip, browk):
         """big dark eyes laid flat on the face, a winged lash, thin brows and a small straight mouth"""
         m, P = h.m, h.P; k = h.k
@@ -187,21 +238,21 @@ class Head:
                  "elf": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (1.2, 13.6), (7.5, 17.6), (3.4, 11.6), (1.6, 9.0), (.2, 7.0)],
                  "hood": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (1.0, 13.8), (6.6, 16.6), (3.2, 11.6), (1.6, 9.0), (.2, 7.0)],
                  "longelf": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (2.0, 13.8), (12.5, 18.0), (5.2, 11.6), (1.8, 9.0), (.2, 7.0)],
-                 "reach": [(-1.6, 6.6), (-2.2, 9.0), (-1.7, 11.4), (1.0, 13.2), (5.2, 15.8), (2.7, 11.0), (1.5, 8.6), (-.2, 6.4)]}[kind]
+                 "reach": [(-1.6, 6.6), (-2.2, 9.0), (-1.7, 11.4), (1.4, 13.6), (9.2, 17.2), (4.4, 11.6), (1.9, 8.6), (-.2, 6.4)]}[kind]
             tip = kind != "round"
             E = h.earsize
             if E != 1: L = [(y * E + .4, 10 + (z - 10) * E) for y, z in L]
             out = lambda y: 8.6 + (E - 1) * 2.0 + max(0, y) * (1.55 if kind == 'hood' else .42 if tip else .28)
-            if kind == "reach": out = lambda y: 8.6 + max(0, y) ** 1.15 * 1.55  # standing out to the side, clear of the hair
+            if kind == "reach": out = lambda y: 8.6 + max(0, y) ** 1.15 * .72  # standing out to the side, clear of the hair
             O = [g(out(y) + .5, y, z) for y, z in L]; I = [g(7.0 + (max(0, y - 2) * (1.5 if kind == 'hood' else .42)), y, z) for y, z in L]
-            if kind == "reach": I = [g(out(y) - 1.7 * (1 - max(0, y) / 6.5), y + .3, z) for y, z in L]
+            if kind == "reach": I = [g(out(y) - 1.7 * (1 - max(0, y) / 10), y + .3, z) for y, z in L]
             mid = V((sum(y for y, _ in L[:4]) / 4 + .7, sum(z for _, z in L[:4]) / 4 - .2, 0))
             inner = [g(out(lerp(y, mid[0], .34)) + .1, lerp(y, mid[0], .34), lerp(z, mid[1], .34)) for y, z in L]
             F = []; n = len(L)
             for i in range(n):
                 j = (i + 1) % n
                 F.append(([O[i], O[j], I[j], I[i]], c)); F.append(([O[i], O[j], inner[j], inner[i]], light(c, .06)))
-            F.append((inner, mix(dark(c, .72), "#a03a2a", .25))); F.append((I, dark(c, .8)))
+            F.append((inner, mix(dark(c, .74), "#a03a2a", .10))); F.append((I, dark(c, .8)))
             m.solid(F, .03)
 
     # ───────── hair ─────────
@@ -284,8 +335,9 @@ class Head:
     def stache(h, c, droop=3.2, w=2.9, reach=6.2):
         """two broad wedges from under the nose, over the mouth and down"""
         m = h.m.on("head")
+        dz = h.P["nb"][2] - 7.0 if h.v else 0
         for sx in (1, -1):
-            P3 = [h.g(q, sx) for q in ((-.1, -11.3 if reach > 5 else -10.6, 6.7), (2.6 * min(1, reach / 6), -11.2 if reach > 5 else -10.7, 6.0 - (reach < 5) * .2), (4.8 * min(1, reach / 6), -9.8 if reach > 5 else -9.9, 5.4 - droop * .5), (reach, -8.8 if reach > 5 else -9.3, 5.0 - droop))]
+            P3 = [h.g((q[0], q[1], q[2] + dz), sx) for q in ((-.1, -11.3 if reach > 5 else -10.6, 6.7), (2.6 * min(1, reach / 6), -11.2 if reach > 5 else -10.7, 6.0 - (reach < 5) * .2), (4.8 * min(1, reach / 6), -9.8 if reach > 5 else -9.9, 5.4 - droop * .5), (reach, -8.8 if reach > 5 else -9.3, 5.0 - droop))]
             m.lock(P3, V((sx * .3, -1, .25)), [w * .75 * h.k, w * h.k, w * .85 * h.k, .25 * h.k], [1.0 * h.k, 1.5 * h.k, 1.1 * h.k, .1 * h.k], m.tint(light(c, .06), .05), k=.03)
 
 def hairline(t):

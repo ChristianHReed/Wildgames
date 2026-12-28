@@ -214,4 +214,4 @@ def chop(h, c, rows=((13, 2.0, 3.0), (13, 5.5, 2.5), (9, 10.5, 2.0)), a0=48, x=9
     for q, (n, z1, o) in enumerate(rows):
         for i in range(n):
             th = lerp(a0, 360 - a0, i / (n - 1)) + r.uniform(-3, 3); a = math.radians(th); X, Y = math.sin(a), -math.cos(a); z = z1 + r.uniform(-1.4, 1.4) - (1.4 if i % 2 else 0); s = 1 if X > 0 else -1; R = x + o * .5
-            put(h, h.path([th * 1.0, th, th], [top[0] - 4 * q * (top[0] > 20), top[1], top[2]], [1.6 + q * .5, 2.0 + q * .5, 1.8 + q * .5], [(X * (R + .7), max(Y * R, -5.5) + 1.2, lerp(9, z, .55)), (X * (R + .4 * (i % 2)) + s * .5, max(Y * R, -6.4) + 1.0, z)]), [2.6, 5.0, 6.0, 5.4, .5], [.6, 1.3, 1.5, 1.3, .2], dark(c, 1.08 if i % 3 == 0 else .90 if i % 3 == 1 else 1), k=.05)
+            put(h, h.path([th * 1.0, th, th], [top[0] - 4 * q * (top[0] > 20), top[1], top[2]], [1.6 + q * .5, 2.0 + q * .5, 1.8 + q * .5], [(X * (R + .7), max(Y * R, -5.5) + 1.2, lerp(9, z, .55)), (X * (R + .4 * (i % 2)) + s * .5, max(Y * R, -6.4) + 1.0, z)]), [2.6, 5.6, 6.6, 4.8, .2], [.6, 1.4, 1.7, 1.4, .1], dark(c, 1.08 if i % 3 == 0 else .90 if i % 3 == 1 else 1), k=.05)

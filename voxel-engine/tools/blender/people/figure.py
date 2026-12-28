@@ -33,7 +33,7 @@ class Figure:
         b = lambda z: f.body.at(z)
         f.mantle = Surf([(s.shz - .30 * k, w + .026, b(s.shz - .30 * k)[1] + .035, b(s.shz - .3 * k)[2] + .045), (s.shz - .16 * k, w + .024, b(s.shz - .16 * k)[1] + .025, b(s.shz - .16 * k)[2] + .035), (s.shz - .04 * k, w + .022, b(s.shz - .04 * k)[1] + .022, b(s.shz - .04 * k)[2] + .02),
                          (s.shz + .035 * k, w - .008, b(s.shz + .03 * k)[1] + .014, b(s.shz + .03 * k)[2] + .016), (s.shz + .075 * k, f.neckr + .080, f.neckr + .03, f.neckr + .045), (s.shz + .10 * k, f.neckr + .022, f.neckr + .014, f.neckr + .026)], e=.95, hug=1.0 if skel_ else .72)
-        f.pose = {}; f.grow = 0.0; f.lift = 0.0
+        f.form = None; f.pose = {}; f.grow = 0.0; f.lift = 0.0
 
     # ───────── body ─────────
     def ring(f, z, off=0.0, n=12, surf=None, spin=0.0, warp=None):
@@ -43,7 +43,7 @@ class Figure:
     def torso(f, c, off=.008, z0=None, z1=None, col=None, n=12, part="chest"):
         """the shirt or the bare chest, from the waist to the neck"""
         s = f.s; z0 = z0 or s.waist - .05; z1 = z1 or s.neck - .005; zs = [z0] + [r[0] for r in f.body.rows if z0 + .015 < r[0] < z1 - .01] + [z1]
-        f.m.on(part).loft([f.ring(z, off, n) for z in zs], col or c)
+        w = f.form; f.m.on(part).loft([f.ring(z, off, n, warp=(lambda j, z: .45 * w(360 * j / n, z)) if w else None) for z in zs], col or c)
 
     def pelvis(f, c, off=.006):
         s = f.s; z = f.s.hipz
@@ -494,9 +494,9 @@ class Figure:
         import bpy
         k = getattr(f, "size", 1.0); M = f.matrices() if posed else {p: Matrix.Identity(4) for p in PARTS}; vs, fs, cs = [], [], []
         if posed:  # stand it on the ground, whatever the legs are doing
-            low = min(((M[p] @ q).z for p, pts, _ in f.m.faces if p.startswith("shin") for q in pts), default=0); D = Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, -low)); M = {p: D @ x for p, x in M.items()}
+            low = min((q.z for p, pts, _ in f.m.faces if isinstance(p, str) and p.startswith("shin") for q in placed(M, p, pts)), default=0); D = Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, -low)); M = {p: D @ x for p, x in M.items()}
         for part, pts, c in f.m.faces:
-            fs.append(tuple(range(len(vs), len(vs) + len(pts)))); vs += [tuple(M[part] @ p) for p in pts]; cs.append(c)
+            fs.append(tuple(range(len(vs), len(vs) + len(pts)))); vs += [tuple(p) for p in placed(M, part, pts)]; cs.append(c)
         if shade: cs = painted(vs, fs, cs, soft=[p == "head" for p, _, _ in f.m.faces])
         me = bpy.data.meshes.new(f.name); me.from_pydata(vs, [], fs); me.update()
         at = me.color_attributes.new("Col", "FLOAT_COLOR", "CORNER"); lin = lambda v: v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4; buf = []

@@ -134,6 +134,15 @@ class Mesh:
         F = orient(F)
         for pts, c in F: m.poly(pts, c, raw=True)
 
+    def weld(m, rings, bones, col, cap=(False, True), k=None):
+        """one skin over a joint: a loft whose corners follow different parts. bones: for each ring a part, or one for each corner; a pair of parts is halfway between the two"""
+        B = {}; key = lambda p: (round(p[0], 5), round(p[1], 5), round(p[2], 5))
+        for r, b in zip(rings, bones):
+            for j, p in enumerate(r): B[key(p)] = b[j] if isinstance(b, list) else b
+        i0 = len(m.faces); m.loft(rings, col, cap=cap, k=k)
+        for i in range(i0, len(m.faces)):
+            _, pts, c = m.faces[i]; b = [B[key(p)] for p in pts]; m.faces[i] = (b[0] if all(x == b[0] for x in b) and isinstance(b[0], str) else tuple(b), pts, c)
+
     def sheet(m, grid, t, col, inner=None, k=None, away=None):
         """a cloth or a plate: rows of points, given thickness `t` toward the inside (away from `away(p)`, a direction)"""
         f = col if callable(col) else (lambda i, j: col)
@@ -245,3 +254,9 @@ def orient(F):
         for i in grp:
             if flip[i] ^ (vol < 0): out[i] = (list(reversed(F[i][0])), F[i][1])
     return out
+
+
+def placed(M, part, pts):
+    """the corners of a face where the parts' matrices put them (see Mesh.weld)"""
+    if isinstance(part, str): return [M[part] @ p for p in pts]
+    return [M[b] @ p if isinstance(b, str) else (M[b[0]] @ p).lerp(M[b[1]] @ p, .5) for b, p in zip(part, pts)]
