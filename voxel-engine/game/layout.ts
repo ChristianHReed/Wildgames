@@ -117,6 +117,8 @@ export type FairSpot = { x: number; z: number; yaw?: number; r: number; gap?: nu
 import type { PlaceAct, PlaceCtx, Row } from "./places";
 import type { Input } from "../farm/player";
 import type { Affine } from "../farm/character";
+/** how something hits, if not as a wolf bites: how many times as hard, too heavy for a shield to stop all of it, what it strikes with ("teeth" if not told), and what to try next time */
+export type Harm = { harm?: number; heavy?: boolean; blow?: string; tip?: string };
 /** what the game lets an extra see and do */
 export type ExtraCtx = {
   readonly host: GameHost;
@@ -136,7 +138,7 @@ export type ExtraCtx = {
   /** keep the game's state (before the world is rebuilt for another island) */
   save(): void;
   /** something bit you (`by`: "the wolf"), from (x, z): true if that was one too many and you are carried home */
-  hurt?(by: string, x: number, z: number): boolean;
+  hurt?(by: string, x: number, z: number, how?: Harm): boolean;
   /** you are not really there to be hurt: asleep, on a ferry, passed out, looking over a panel or the map */
   away?(): boolean;
   /** somebody in the land by name: where they are now */
