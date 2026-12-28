@@ -186,12 +186,15 @@ class Head:
             L = {"round": [(-.9, 7.2), (-1.4, 9.5), (-1.1, 12.0), (.6, 13.0), (2.2, 12.0), (2.0, 9.4), (.2, 7.0)],
                  "elf": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (1.2, 13.6), (7.5, 17.6), (3.4, 11.6), (1.6, 9.0), (.2, 7.0)],
                  "hood": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (1.0, 13.8), (6.6, 16.6), (3.2, 11.6), (1.6, 9.0), (.2, 7.0)],
-                 "longelf": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (2.0, 13.8), (12.5, 18.0), (5.2, 11.6), (1.8, 9.0), (.2, 7.0)]}[kind]
+                 "longelf": [(-.9, 7.2), (-1.4, 9.5), (-1.2, 11.8), (2.0, 13.8), (12.5, 18.0), (5.2, 11.6), (1.8, 9.0), (.2, 7.0)],
+                 "reach": [(-1.6, 6.6), (-2.2, 9.0), (-1.7, 11.4), (1.0, 13.2), (5.2, 15.8), (2.7, 11.0), (1.5, 8.6), (-.2, 6.4)]}[kind]
             tip = kind != "round"
             E = h.earsize
             if E != 1: L = [(y * E + .4, 10 + (z - 10) * E) for y, z in L]
             out = lambda y: 8.6 + (E - 1) * 2.0 + max(0, y) * (1.55 if kind == 'hood' else .42 if tip else .28)
+            if kind == "reach": out = lambda y: 8.6 + max(0, y) ** 1.15 * 1.55  # standing out to the side, clear of the hair
             O = [g(out(y) + .5, y, z) for y, z in L]; I = [g(7.0 + (max(0, y - 2) * (1.5 if kind == 'hood' else .42)), y, z) for y, z in L]
+            if kind == "reach": I = [g(out(y) - 1.7 * (1 - max(0, y) / 6.5), y + .3, z) for y, z in L]
             mid = V((sum(y for y, _ in L[:4]) / 4 + .7, sum(z for _, z in L[:4]) / 4 - .2, 0))
             inner = [g(out(lerp(y, mid[0], .34)) + .1, lerp(y, mid[0], .34), lerp(z, mid[1], .34)) for y, z in L]
             F = []; n = len(L)
@@ -268,11 +271,21 @@ class Head:
                     m.lock([G(p) for p in P3], V((u * .7, -1, .1)), [w * .8 * h.k, w * 1.1 * h.k, w * (.16 if style == "tufts" else .52) * h.k], [.6 * h.k, (1.9 if style == "tufts" else 1.0) * h.k, .25 * h.k], m.tint(dark(c, 1.08 - .06 * abs(u)), .10), k=.03)
         if stache: h.stache(c, droop, 2.9 if style != "tiers" else 3.6)
 
+    def close_beard(h, c, off=1.05):
+        """a short full beard lying on the jaw from ear to ear, open round the lower lip"""
+        m = h.m.on("head"); n = 21; T = [(0, -43), (10, -43), (17, -36), (24, -31), (34, -33), (48, -32), (62, -20), (76, 2)]; B = [(0, -62), (30, -64), (55, -62), (76, -30)]
+        def at(L, t):
+            for (a, p), (b, q) in zip(L, L[1:]):
+                if t <= b: return lerp(p, q, (t - a) / (b - a))
+            return L[-1][1]
+        ths = [lerp(-76, 76, j / (n - 1)) for j in range(n)]; G = [[h.hit(t, lerp(at(T, abs(t)), at(B, abs(t)), u), off * (.45 if u == 0 else .3 if u == 1 else 1) + (.22 if (i + j) % 2 else 0))[0] for j, t in enumerate(ths)] for i, u in enumerate((0, .22, .5, .75, 1))]
+        m.sheet(G, .5 * h.k, lambda i, j: h.m.tint(dark(c, 1.06 if (i + j) % 2 else .92), .05), away=lambda p: p - h.g((0, .5, 13)), k=.04)
+
     def stache(h, c, droop=3.2, w=2.9, reach=6.2):
         """two broad wedges from under the nose, over the mouth and down"""
         m = h.m.on("head")
         for sx in (1, -1):
-            P3 = [h.g(q, sx) for q in ((-.1, -11.3, 6.7), (2.6, -11.2, 6.0), (4.8, -9.8, 5.4 - droop * .5), (reach, -8.8, 5.0 - droop))]
+            P3 = [h.g(q, sx) for q in ((-.1, -11.3 if reach > 5 else -10.6, 6.7), (2.6 * min(1, reach / 6), -11.2 if reach > 5 else -10.7, 6.0 - (reach < 5) * .2), (4.8 * min(1, reach / 6), -9.8 if reach > 5 else -9.9, 5.4 - droop * .5), (reach, -8.8 if reach > 5 else -9.3, 5.0 - droop))]
             m.lock(P3, V((sx * .3, -1, .25)), [w * .75 * h.k, w * h.k, w * .85 * h.k, .25 * h.k], [1.0 * h.k, 1.5 * h.k, 1.1 * h.k, .1 * h.k], m.tint(light(c, .06), .05), k=.03)
 
 def hairline(t):

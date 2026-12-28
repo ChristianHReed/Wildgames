@@ -22,17 +22,17 @@ TORSO = {  # (z, half width, front, back, centre y): lean and long, broad only a
 
 
 class Figure:
-    def __init__(f, name, body="man", skel=None, seed=1, torso=None, neck=None, arm=1.0, leg=1.0, sh=None):
+    def __init__(f, name, body="man", skel=None, seed=1, torso=None, neck=None, arm=1.0, leg=1.0, sh=None, thin=None):
         f.name, f.kind = name, body
-        sh = {"man": .165, "big": .185, "slim": .147, "woman": .132}.get(body, .18); f.thin = 1.0 if skel else .72
+        sh = {"man": .165, "big": .185, "slim": .147, "woman": .132}.get(body, .18); f.thin = thin or (1.0 if skel else .72); skel_ = skel if f.thin == 1 else None
         f.s = skel or Skel(sh=sh, hip={"woman": .070, "big": .078, "slim": .068}.get(body, .073))
         if sh: f.s.sh = sh
-        f.m = Mesh(seed); f.body = Surf(torso or TORSO[body], hug=1.0 if skel else .66); f.neckr = neck or {"man": .046, "big": .053, "slim": .041, "woman": .035}[body]
+        f.m = Mesh(seed); f.body = Surf(torso or TORSO[body], hug=1.0 if skel_ else .66); f.neckr = neck or {"man": .046, "big": .053, "slim": .041, "woman": .035}[body]
         T = f.thin == 1; f.arm = arm * ({"big": 1.18} if T else {"man": .74, "big": .85, "slim": .64, "woman": .56}).get(body, .84 if T else 1); f.leg = leg * ({"big": 1.14} if T else {"man": .74, "big": .81, "slim": .67, "woman": .71}).get(body, .86 if T else 1)
         s = f.s; w = s.sh + .062 * f.arm; k = (s.shz - s.waist) / .4
         b = lambda z: f.body.at(z)
         f.mantle = Surf([(s.shz - .30 * k, w + .026, b(s.shz - .30 * k)[1] + .035, b(s.shz - .3 * k)[2] + .045), (s.shz - .16 * k, w + .024, b(s.shz - .16 * k)[1] + .025, b(s.shz - .16 * k)[2] + .035), (s.shz - .04 * k, w + .022, b(s.shz - .04 * k)[1] + .022, b(s.shz - .04 * k)[2] + .02),
-                         (s.shz + .035 * k, w - .008, b(s.shz + .03 * k)[1] + .014, b(s.shz + .03 * k)[2] + .016), (s.shz + .075 * k, f.neckr + .080, f.neckr + .03, f.neckr + .045), (s.shz + .10 * k, f.neckr + .022, f.neckr + .014, f.neckr + .026)], e=.95, hug=1.0 if skel else .72)
+                         (s.shz + .035 * k, w - .008, b(s.shz + .03 * k)[1] + .014, b(s.shz + .03 * k)[2] + .016), (s.shz + .075 * k, f.neckr + .080, f.neckr + .03, f.neckr + .045), (s.shz + .10 * k, f.neckr + .022, f.neckr + .014, f.neckr + .026)], e=.95, hug=1.0 if skel_ else .72)
         f.pose = {}; f.grow = 0.0; f.lift = 0.0
 
     # ───────── body ─────────
@@ -102,14 +102,14 @@ class Figure:
             return [p + V((sx * math.sin(2 * math.pi * (j + .5) / N) * (rx + o), y - math.cos(2 * math.pi * (j + .5) / N) * (ry + o), -dd + tw * math.sin(2 * math.pi * j / N) - (jag * (1 if j % 2 else 0) * f.m.rng.uniform(.7, 1.25) if j0 else 0))) for j in range(N)]
         f.m.on(part).loft([ring(d, -.004), ring(d, .004), ring(d + h, .004 + flare, 1), ring(d + h - .004, -.006 + flare * .6, 1)], c)
 
-    def hands(f, c, fist="RL", glove=None, scale=1.10, tips=None):
+    def hands(f, c, fist="RL", glove=None, scale=1.10, tips=None, flat=False):
         """palm, four fingers and a thumb: loosely curled, or shut round a grip"""
         s, m = f.s, f.m; k0 = scale * (.88 if f.thin < 1 else 1) * (1 if f.kind in ("man", "big") else .84); g = glove or c
         for side in "RL":
             p = s.pivots()["farm" + side]; sx = -1 if side == "R" else 1; m.on("farm" + side)
             z = -s.fa + .075 * k0; q = lambda x, y, d: p + V((-sx * x * k0, y * k0, z - d * k0))  # x toward the body, y - forward, d down
             m.loft([[q(-.017, -.026, -.02), q(.017, -.026, -.02), q(.017, .026, -.02), q(-.017, .026, -.02)], [q(-.021, -.040, .025), q(.019, -.040, .025), q(.019, .038, .025), q(-.021, .038, .025)], [q(-.020, -.045, .085), q(.012, -.045, .085), q(.012, .042, .085), q(-.020, .042, .085)]], g)
-            shut = True
+            shut = not flat
             for i in range(4):
                 y = -.0345 + i * .0225; ln = (1, 1.08, 1.0, .82)[i]
                 path = [(-.004, y, .074), (-.008, y, .108 * ln), (.016, y, .120 * ln), (.017, y * .96, .088)] if shut else [(-.006, y, .078), (-.008, y * 1.04, .118 * ln), (.004, y * 1.0, .146 * ln), (.024, y * .95, .162 * ln)]

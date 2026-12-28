@@ -33,7 +33,7 @@ def mane(h, c, length=-12, spread=220, n=11, vol=1.8, w=10.6, back=9.6, flare=.6
     for i in range(1, rows + 1):
         u = i / rows; row = []
         for j, th in enumerate(ths):
-            a = math.radians(th); x, y = math.sin(a), -math.cos(a); z = lerp(4.5, length, u); ot = over * max(0, min(1, (2 - z) / 6)); ft = .7 if j % 2 else -.3
+            a = math.radians(th); x, y = math.sin(a), -math.cos(a); z = lerp(4.5, length, u); ot = over * max(0, min(1, (2 - z) / 6 if rows < 6 else (6 - z) / 14)); ft = .7 if j % 2 else -.3
             z += (jag * ((1 if j % 2 else 0) * r.uniform(.5, 1.3) + .5 * math.sin(j * 1.7)) - point * max(0, y)) * (1 if i == rows else 0); k = 1 + (flare * math.sin(u * 2.4) - (1.6 * u if i == rows else 0)) / 10
             row.append(h.g((x * (w * k + ot + ft) + wave * math.sin(i * 1.9 + j), max(y * back, -3.0) * k + 2.0 + ot * max(0, y) + ft * max(0, y), z)))
         G.append(row)
@@ -160,12 +160,12 @@ def curls(h, c, size=3.6, vol=1.6, low=None, seed=0):
             u = (u - d * u.dot(d)).normalized(); m.lock([p - u * s * .7, p + d * s * .34, p + u * s * .75], d, [s * .7, s * 1.15, s * .4], [.4 * h.k, vol * h.k, .4 * h.k], m.tint(c, .09), k=.03)
 
 
-def braid(h, c, at, end, w=3.4, n=7, band="#c49a45"):
+def braid(h, c, at, end, w=3.4, n=7, band="#c49a45", fat=1.0):
     m = h.m.on("head"); a, b = V(at), V(end)
     for i in range(n):
         u, u2 = i / n, (i + 1.25) / n; k = 1 - .4 * u
         for sx in (1, -1):
-            p, q = a.lerp(b, u), a.lerp(b, min(1, u2)); m.lock([h.g(p + V((sx * w * .45 * k, 0, 0))), h.g(p.lerp(q, .5) + V((sx * w * .3 * k, 0, 0))), h.g(q + V((-sx * w * .1, 0, 0)))], V((a.x * .1, -1 if a.y < 0 else 1, 0)), [w * .5 * k * h.k, w * .72 * k * h.k, w * .2 * h.k], [.6 * h.k, 1.2 * k * h.k, .3 * h.k], m.tint(c, .08), k=.02)
+            p, q = a.lerp(b, u), a.lerp(b, min(1, u2)); m.lock([h.g(p + V((sx * w * .45 * k, 0, 0))), h.g(p.lerp(q, .5) + V((sx * w * .3 * k, 0, 0))), h.g(q + V((-sx * w * .1, 0, 0)))], V((a.x * .1, -1 if a.y < 0 else 1, 0)), [w * .5 * k * h.k, w * .72 * k * h.k, w * .2 * h.k], [.6 * fat * h.k, 1.2 * fat * k * h.k, .3 * fat * h.k], m.tint(c, .08), k=.02)
     m.tube([h.g(b + V((0, 0, .5))), h.g(b - V((0, 0, .8)))], [w * .3 * h.k] * 2, band, n=6); m.tube([h.g(b - V((0, 0, .6))), h.g(b - V((0, 0, 3)))], [w * .34 * h.k, 0], c, n=5)
 
 
@@ -184,11 +184,11 @@ def back_locks(h, c, length, n=5, w=5.8, y=8.6, spread=150, wave=0.4, over=0, to
         put(h, h.path(th, [top, min(18, top - 6), -10], [1.2, 1.9, 1.7], tail), [w * .8, w, w, w, w * .9, w * .12], [.7, 1.4, 1.4, 1.4, 1.1, .2], c)
 
 
-def fringe(h, c, part=16, side=-1):
-    """hair combed from a side parting across the brow and behind the temple, in three broad planes"""
+def fringe(h, c, part=16, side=-1, low=-7):
+    """hair combed from a side parting across the brow and behind the temple, in three broad planes. `low`: where its tips end"""
     s = side
     for t, p, w, k in (((part + 2, s * 18, s * 52, s * 84), (78, 74, 48, 8), 8.6, .97), ((part + 1, s * 12, s * 44, s * 72), (66, 62, 38, 0), 7.6, 1.0), ((part, s * 6, s * 34, s * 60), (56, 50, 28, -4), 6.2, 1.05)):
-        put(h, h.path(list(t), list(p), [.9, 1.9, 2.3, 2.2], [(s * 9.9, -6.4, 1), (s * 10.0, -6.6, -7)]), [w * .5, w, w, w * .85, w * .6, .5], [.7, 1.4, 1.5, 1.4, 1.2, .2], dark(c, k), k=.03)
+        put(h, h.path(list(t), list(p), [.9, 1.9, 2.3, 2.2], [(s * 9.9, -6.4, 1), (s * 10.0, -6.6, low)]), [w * .5, w, w, w * .85, w * .6, .5], [.7, 1.4, 1.5, 1.4, 1.2, .2], dark(c, k), k=.03)
 
 
 def waves(h, c, length, over=4.0, curl=1.5, n=10, a0=80, w=5.4, x=9.8):
@@ -206,3 +206,12 @@ def forelock(h, c, sx=-1):
     """two locks thrown over one brow, hanging past the eye"""
     for th, w, z, q in ((26, 5.2, 9.5, 0), (46, 4.8, 6.5, 1)):
         put(h, h.path([sx * th * .1, sx * th * .6, sx * th], [66, 48, 28], [2.2, 3.4, 3.2], [(sx * (4.6 + 3.2 * q), -11.4 + 2.6 * q, z + 4), (sx * (3.4 + 3.4 * q), -12.2 + 2.6 * q, z)]), [w * .6, w, w, w * .7, .4], [.8, 1.8, 1.7, 1.2, .2], light(c, .04 * q), k=.04)
+
+
+def chop(h, c, rows=((13, 2.0, 3.0), (13, 5.5, 2.5), (9, 10.5, 2.0)), a0=48, x=9.4, top=(58, 34, 12)):
+    """a choppy cut: layers of short pointed locks, each ending a little higher than the one under it. rows: (locks, where they end, how far they lie out)"""
+    r = h.m.rng
+    for q, (n, z1, o) in enumerate(rows):
+        for i in range(n):
+            th = lerp(a0, 360 - a0, i / (n - 1)) + r.uniform(-3, 3); a = math.radians(th); X, Y = math.sin(a), -math.cos(a); z = z1 + r.uniform(-1.4, 1.4) - (1.4 if i % 2 else 0); s = 1 if X > 0 else -1; R = x + o * .5
+            put(h, h.path([th * 1.0, th, th], [top[0] - 4 * q * (top[0] > 20), top[1], top[2]], [1.6 + q * .5, 2.0 + q * .5, 1.8 + q * .5], [(X * (R + .7), max(Y * R, -5.5) + 1.2, lerp(9, z, .55)), (X * (R + .4 * (i % 2)) + s * .5, max(Y * R, -6.4) + 1.0, z)]), [2.6, 5.0, 6.0, 5.4, .5], [.6, 1.3, 1.5, 1.3, .2], dark(c, 1.08 if i % 3 == 0 else .90 if i % 3 == 1 else 1), k=.05)

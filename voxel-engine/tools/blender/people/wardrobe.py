@@ -15,7 +15,7 @@ from figures import helm as _helm, plaid
 import creatures as cr
 
 WEAR = {}
-SLOTS = ["top", "legs", "feet", "hands", "armor", "belt", "shoulders", "cloak", "head"]
+SLOTS = ["top", "legs", "feet", "hands", "armor", "straps", "belt", "shoulders", "cloak", "head"]
 
 
 class Piece:
@@ -101,6 +101,69 @@ def robe(f, c):
     z = f.s.neck - .012; f.m.on("chest").tube([f.body.p(d, z - .055 * max(0, math.cos(math.radians(d))) ** 3, hugged(f, t + .004)) for d in range(-180, 181, 30)], [.010] * 13, tr, n=4)
 
 
+def neckline(f, t, c, depth=.10, wide=15, lace=False):
+    """an open neck cut in a V, edged with `c`: the skin inside it and a border lying on the cloth"""
+    from bases import Z
+    m = f.m.on("chest"); top = lerp(f.s.shz, f.s.neck, .50); lo = top - depth * f.shape["H"] / 1.75 if f.shape else top - depth * .55; o = hugged(f, t + .002); N = 5; P = lambda u, d, e: f.body.p(d, lerp(lo, top, u), o + hugged(f, e)); w = lambda u: 1.5 + wide * u ** 1.25
+    up = [V((math.sin(a) * f.neckr * 1.04, .006 - math.cos(a) * f.neckr * 1.04, f.s.neck + .012)) for a in (math.radians(60 * x) for x in (-1, -.5, 0, .5, 1))]
+    m.sheet([up] + [[P(i / N, w(i / N) * x, .001) for x in (-1, -.5, 0, .5, 1)] for i in range(N, -1, -1)], .002, f.skin, away=lambda p: V((0, -1, 0)), k=.012)
+    for sx in (-1, 1): m.sheet([[P(i / N, sx * w(i / N) * .96, .005), P(max(0, i / N - .06), sx * (w(i / N) + 9.5), .005)] for i in range(N, -1, -1)], .006, c, away=lambda p: V((p.x * .4, -1, 0)), k=.03)
+    m.sheet([[f.body.p(d, z, o + hugged(f, .004)) for z in (top + .006, top - .016 * f.s.shz)] for d in [wide + 1.5 + (360 - 2 * wide - 3) * j / 16 for j in range(17)]], .006, c, k=.03)
+    if lace:
+        for u in (.30, .62):
+            for sg in (1, -1): m.rod(P(u, -(w(u) + 3) * sg, .010), P(u + .18, (w(u) + 3) * sg, .010), .0032, .0032, "#5a3a26", 4)
+
+
+# ───────── from the turnaround pictures ─────────
+@piece("Belted tunic", "top", 12, "#646a42", ("torso", "top"))
+def smock(f, c):
+    from bases import Z
+    t = .009; tr = "#54361f"; f.torso(c, hugged(f, t), z1=lerp(f.s.shz, f.s.neck, .50), n=16, col=weave(c, .93)); lo = .805 if f.sex == "m" else .865
+    f.skirt(c, top=Z(f, 1.02), hem=Z(f, lo), flare=.020, n=16, jag=.0, off=hugged(f, t + f.on["waist"] + .003), rows=3, col=lambda i, j: tr if i == 2 and f.sex == "m" else (dark(c, .93) if fleck(i, j) else c))
+    sleeves(f, c, t, long=False, puff=.004, cuff=tr); add(f, t, "chest", "waist"); neckline(f, t, tr)
+
+
+@piece("Laced tunic", "top", 12, "#46552f", ("torso", "top"))
+def lacetunic(f, c):
+    from bases import Z
+    t = .009; f.torso(c, hugged(f, t), z1=lerp(f.s.shz, f.s.neck, .50), n=16, col=weave(c)); f.skirt(c, top=Z(f, 1.02), hem=Z(f, .80), flare=.024, n=16, jag=.0, off=hugged(f, t + f.on["waist"] + .003), rows=3, col=weave(c))
+    sleeves(f, c, t, long=False, puff=.005, cuff=dark(c, .86)); add(f, t, "chest", "waist"); neckline(f, t, dark(c, .84), depth=.075, wide=12, lace=True)
+
+
+@piece("Slit coat tunic", "top", 12, "#702428", ("torso", "arm", "top"))
+def redcoat(f, c):
+    from bases import Z, profile
+    t = .010; f.torso(c, hugged(f, t), n=16, col=weave(c)); f.skirt(dark(c, .45), top=Z(f, 1.0), hem=Z(f, .80), flare=.006, n=14, jag=.0, off=hugged(f, t + f.on["waist"]) * .6, rows=2); f.skirt(c, top=Z(f, 1.02), hem=Z(f, .775), flare=.030, n=16, jag=.0, off=hugged(f, t + f.on["waist"] + .011), gap=9, rows=3, col=weave(c)); sleeves(f, c, t, puff=.006); add(f, .006, "fore"); add(f, t, "chest", "waist")
+
+
+@piece("Elven tunic", "top", 12, "#4f6585", ("torso", "arm", "top"))
+def elventunic(f, c):
+    from bases import Z
+    t = .008; tr = dark(c, .74); f.torso(c, hugged(f, t), n=16, col=weave(c, .93)); sleeves(f, c, t, puff=.005); o = hugged(f, t + f.on["waist"] + .003); m = f.m
+    tail = lambda d: -.17 * f.shape["H"] / 1.86 * max(0, -math.cos(math.radians(d))) ** 3 - .045 * max(0, abs(math.sin(math.radians(d)))) ** 6 if f.shape else -.05 * max(0, -math.cos(math.radians(d))) ** 3
+    f.skirt(c, top=Z(f, 1.02), hem=Z(f, .80), flare=.026, n=20, jag=.0, off=o, gap=8, rows=4, lift=tail, col=lambda i, j: tr if i == 3 or j in (0, 19) else (dark(c, .92) if fleck(i, j) else c)); f.skirt(light(c, .08), top=Z(f, 1.0), hem=Z(f, .82), flare=.016, n=14, jag=.0, off=o * .7, rows=2)
+    for d in (152, -152): f.panel(tr, w=.034, top=Z(f, .99), hem=Z(f, .72), deg=d, off=o + hugged(f, .010), flare=.034, point=.0, rows=3)
+    for i in range(2 if f.on["arm"] else 1):  # the short over-sleeve
+        for k in "RL": ring_on(f, "uarm" + k, f.s.ua * .36, f.s.ua * .20, tr if i else c, f.on["arm"] + .006, flare=.010)
+    z0, z1 = Z(f, 1.215), lerp(f.s.shz, f.s.neck, .72); P = lambda d, z, e: f.body.p(d, z, hugged(f, t + e)); m.on("chest")  # crossed over from the left shoulder
+    m.sheet([[P(lerp(34, -20, i / 6), lerp(z1 - .02, z0 - .10, i / 6), .005), P(lerp(24, -34, i / 6), lerp(z1 - .02, z0 - .10, i / 6), .005)] for i in range(7)], .005, tr, away=lambda p: V((0, -1, 0)))
+    m.sheet([[P(lerp(-34, 2, i / 4), lerp(z1 - .02, z0, i / 4), .007), P(lerp(-22, 8, i / 4), lerp(z1 - .02, z0 + .02, i / 4), .007)] for i in range(5)], .005, tr, away=lambda p: V((0, -1, 0)))
+    r = f.neckr + .010; zz = f.s.neck; neckline(f, t + .002, tr, depth=.075, wide=11); m.on("chest"); G = [[V((math.sin(a) * r * k, .010 - math.cos(a) * r * k, zz + dz)) for a in [math.radians(26 + 308 * j / 10) for j in range(11)]] for dz, k in ((.020, 1.10), (-.05, 1.45))]; m.sheet(G, .006, tr); add(f, t, "chest", "waist"); return
+
+
+@piece("Ranger vest and shirt", "top", 12, "#3f5a34", ("torso", "top"))
+def rangervest(f, c):
+    from bases import Z
+    t = .008; cr_ = "#dccfb2"; sleeves(f, cr_, t, long=False, puff=.008, cuff=dark(cr_, .9)); add(f, t, "chest", "waist"); z1 = lerp(f.s.shz, f.s.neck, .72); f.torso(cr_, hugged(f, t), z0=Z(f, 1.15), z1=z1, n=16, col=weave(cr_, .95)); o = hugged(f, t + .007)
+    neckline(f, t, cr_, depth=.095, wide=9); V_ = lambda i, j: cr_ if False else (dark(c, .86) if fleck(i, j) else c); f.torso(c, o, z0=Z(f, .97), z1=Z(f, 1.285), n=16, col=V_); m = f.m.on("chest"); top = Z(f, 1.435); lo = Z(f, 1.25)
+    for sx in (-1, 1):  # each side of the open neck, over the shoulder and out past it
+        G = [[f.body.p(sx * lerp(d0, d1, u), lerp(za, zb, u), o + hugged(f, .004)) for u in (0, .33, .66, 1)] for d0, d1, za, zb in ((2, 88, lo - .02, lo - .02), (14, 92, lerp(lo, top, .4), lerp(lo, top, .4)), (26, 92, lerp(lo, top, .8), lerp(lo, top, .74)), (50, 90, top + .004, top - .012))]
+        G.append([f.body.p(sx * lerp(118, 92, u), top - .012 * u, o + hugged(f, .004)) for u in (0, .33, .66, 1)]); G.append([f.body.p(sx * lerp(178, 92, u), lo, o + hugged(f, .004)) for u in (0, .33, .66, 1)]); m.sheet(G, .007, V_, away=lambda p: V((p.x, p.y, .1)))
+        j = f.s.pivots()["uarmL" if sx > 0 else "uarmR"]; h = f.s.shz; w = f.arm * .066; m.sheet([[j + V((sx * x, y, z)) for y, z in ((-.050 * w / .034, -.012), (-.022, w * 1.25), (.022, w * 1.25), (.050 * w / .034, -.012))] for x, z in ((-.045, 0), (.030, 0))], .007, dark(c, .9), away=lambda p: V((0, p.y, 1)))
+    f.skirt(c, top=Z(f, 1.02), hem=Z(f, .845), flare=.018, n=14, jag=.03, off=hugged(f, t + .008 + f.on["waist"]), gap=5, rows=2, col=V_)
+    r = f.neckr + .008; zz = f.s.neck; G = [[V((math.sin(a) * r * k, .010 - math.cos(a) * r * k, zz + dz)) for a in [math.radians(24 + 312 * j / 10) for j in range(11)]] for dz, k in ((.026, 1.12), (-.05, 1.5))]; m.sheet(G, .005, cr_); add(f, .008, "chest", "waist")
+
+
 # ───────── legs ─────────
 def breech(f, c, t, puff=0.0, end=None, col=None, n=8):
     """drawn over both legs from the waist: to the ankle, or to `end` metres below the knee"""
@@ -138,13 +201,23 @@ def skirts(f, c):
 
 
 # ───────── feet ─────────
-def foot(f, c, sole=None): f.boots(c, shaft=False, size=1.05 * f.footk * (.93 if f.sex == "f" else 1), sole=sole, off=.016)
+def foot(f, c, sole=None):
+    """a boot's foot: a round toe cap, a strap over the instep, a thick sole and a heel"""
+    from bases import profile
+    s, m = f.s, f.m; T, E, W = (v * f.shape["H"] for v in f.shape["foot"]); P = profile(f, "shinL")[-1]; y1 = P[4]; hi = s.knee - P[0]; o = f.on["shin"] + .008; sole = sole or dark(c, .55); st = hi * .15
+    for k in "RL":
+        p = s.pivots()["shin" + k]; sx = -1 if k == "R" else 1; q = lambda x, y, z: V((p.x + sx * x, y, z)); m.on("shin" + k)
+        H = [(E * .94, W * .62, hi * .62), (E * .66, W * .82, hi * 1.0), (y1 - P[2] * .2, W * .88, hi * 1.10), (y1 - P[2] * 1.25, W * .92, hi * 1.0), (-T * .44, W * 1.0, hi * .80), (-T * .72, W * 1.05, hi * .68), (-T * .92, W * .84, hi * .52), (-T, W * .48, hi * .34)]
+        m.loft([[q(-w * .96, y, st), q(w * 1.0, y, st), q(w * 1.02, y, st + (h - st) * .45), q(w * .60, y, h), q(-w * .60, y, h), q(-w * .98, y, st + (h - st) * .45)] for y, w, h in H], lambda i, j: c if (i + j) % 3 else dark(c, .88))
+        m.loft([[q(-w * 1.05, y, z0), q(w * 1.09, y, z0), q(w * 1.09, y, st + .003), q(-w * 1.05, y, st + .003)] for y, w, z0 in ((E, W * .70, 0), (E * .60, W * .88, 0), (E * .30, W * .90, 0), (E * .26, W * .90, st * .45), (-T * .30, W * .94, st * .45), (-T * .38, W * .97, 0), (-T * .76, W * 1.0, 0), (-T * .95, W * .82, 0), (-T * 1.03, W * .50, 0))], sole)
+        ring_on(f, "shin" + k, s.knee - hi * 1.42, hi * .24, dark(c, .74), o + .003)
 
 
 def shaft(f, c, top, t=.008):
     from bases import grow, Z
-    s = f.s; o = f.on["shin"] + t; d0 = max(.03, s.knee - Z(f, top))
-    for k in "RL": grow(f, "shin" + k, c, o, d0=d0, d1=s.knee - .060, col=lambda i, j: c if i % 2 else dark(c, .88))
+    from bases import profile
+    s = f.s; o = f.on["shin"] + t; d0 = max(.03, s.knee - Z(f, top)); d1 = profile(f, "shinL")[-1][0] + .02
+    for k in "RL": grow(f, "shin" + k, c, o, d0=d0, d1=d1, col=lambda i, j: c if i % 2 else dark(c, .88))
     return d0, o
 
 
@@ -157,7 +230,7 @@ def boots(f, c):
     if f.race == "burrow": return paws(f, (c, dark(c, .8)))
     foot(f, c); d0, o = shaft(f, c, .40); L = f.s.knee
     for k in "RL":
-        ring_on(f, "shin" + k, d0 - .010, .055 * L / .48, light(c, .1), o + .004, flare=.010)
+        ring_on(f, "shin" + k, d0 - .022, .075 * L / .48, light(c, .08), o + .010, flare=.008)
         for u in (.40, .68): ring_on(f, "shin" + k, lerp(d0, L, u), .018, dark(c, .62), o + .002)
 
 
@@ -187,7 +260,7 @@ def gloves(f, c):
 @piece("Leather bracers", "hands", 30, "#7a4a2a", ())
 def bracers(f, c):
     from bases import grow, profile
-    l = f.s.fa; o = f.on["fore"] + .008
+    l = f.s.fa; o = f.on["fore"] + (.018 if f.thin == 1 else .008)
     for k in "RL":
         e = profile(f, "farm" + k)[-1][0]; grow(f, "farm" + k, c, o, d0=l * .16, d1=e - .012, col=lambda i, j: c if (i + j) % 2 else dark(c, .86))
         for u in (.2, .5, .8): ring_on(f, "farm" + k, lerp(l * .16, e - .012, u) - .006, .013, dark(c, .5), o + .003)
@@ -229,6 +302,38 @@ def coat(f, c):
     add(f, t, "chest", "waist")
 
 
+@piece("Crossed straps", "straps", 45, "#5a3a26", ())
+def straps(f, c):
+    from bases import Z
+    o = hugged(f, f.on["chest"] + .007); w = .040 * (1.25 if f.thin == 1 else .9); hi, lo = Z(f, 1.385), Z(f, 1.075); q = .28 if f.sex == "m" else 0
+    f.strap(c, (-52, hi), (70, lo), w=w, off=o); f.strap(c, (52, hi), (-70, lo), w=w, off=o + hugged(f, .006)); f.strap(c, (128, hi), (250, lo), w=w, off=o); f.strap(c, (232, hi), (110, lo), w=w, off=o + hugged(f, .006))
+    for sx in (-1, 1):
+        a, b = f.body.p(sx * 52, hi, o), f.body.p(sx * 128, hi, o); top = f.s.shz + .060 * f.arm + f.on["chest"] + .004; x = (a.x + b.x) / 2; f.m.on("chest").lock([a - V((0, 0, .012)), V((x, a.y * .55, top - .006)), V((x, .010, top + .006)), V((x, b.y * .55, top - .006)), b - V((0, 0, .012))], [V((sx * .2, -1, .3)), V((0, -.4, 1)), V((0, 0, 1)), V((0, .4, 1)), V((sx * .2, 1, .3))], [w] * 5, [.007] * 5, c)
+    z = lerp(hi, lo, 52 / 122); p = f.body.p(0, z, o + hugged(f, .012)); m = f.m.on("chest"); r = w * .82; D = [V((0, 0, r * 1.15)), V((r, 0, 0)), V((0, 0, -r * 1.15)), V((-r, 0, 0))]
+    for i in range(4): m.rod(p + D[i], p + D[(i + 1) % 4], .0055, .0055, "#9aa0a0", 4)
+
+
+@piece("Wristbands", "hands", 30, "#4a2e1e", ())
+def wristbands(f, c):
+    from bases import grow, profile
+    for k in "RL": e = profile(f, "farm" + k)[-1][0]; ring_on(f, "farm" + k, e - .070, .058, c, f.on["fore"] + .005, flare=.002); ring_on(f, "farm" + k, e - .046, .010, dark(c, .7), f.on["fore"] + .008)
+
+
+@piece("Simple belt", "belt", 50, "#54341f", ())
+def plainbelt(f, c):
+    from bases import Z
+    q = 1.35 if f.thin == 1 else 1; o = hugged(f, f.on["waist"] + .010); z = Z(f, 1.005); f.belt(c, h=.058, z=z, off=o, bs=.040, bcol="#9aa0a0"); f.panel(c, w=.034, top=z - .01, hem=Z(f, .865), deg=26, off=o + hugged(f, .008), flare=.014, point=.012, rows=3)
+    f.pouch(light(c, .05), 128, z=Z(f, .945), w=.085, h=.095, d=.045, off=o + f._clear(128, Z(f, .945)) * .8)
+
+
+@piece("Leather tassets", "belt", 50, "#5a3a24", ())
+def tassets(f, c):
+    from bases import Z
+    o = hugged(f, f.on["waist"] + .010); z = Z(f, 1.005); f.belt(c, h=.055, z=z, off=o, bs=.038, bcol="#a8a690"); f.belt(dark(c, .9), h=.036, z=Z(f, .955), off=max(o, f._clear(90, Z(f, .955)) * .6 + o), bk=None, tilt=.018)
+    for sx in (-1, 1):
+        for d, hm, w in ((62, .85, .075), (88, .79, .085), (112, .83, .075)): f.panel(light(c, .04 * (d == 88)), w=w, top=Z(f, .985), hem=Z(f, hm), deg=sx * d, off=o + hugged(f, .012), flare=.030, point=.030, rows=3)
+
+
 @piece("Belt and pouches", "belt", 50, "#5a3420", ())
 def belt(f, c):
     from bases import Z
@@ -250,6 +355,21 @@ def pauldrons(f, c): f.pauldron(c, 4, size=1.22 + f.on["arm"] * 14, c2=dark(c, .
 
 @piece("Fur mantle", "shoulders", 65, "#cdbb90", ())
 def pelt(f, c): f.fur(c, low=.13 * (f.s.shz - f.s.waist) / .4, size=1.15 * (1 if f.thin < 1 else .8), off=f.on["chest"] * .6, c2=dark(c, .84), gap=26, spikes=10, n=18, back=.06, jag=.05)
+
+
+@piece("Pointed mantle", "shoulders", 65, "#4a505e", ())
+def mantle(f, c):
+    """two layers over the shoulders, each drawn to a point at the shoulder and between the blades, and a brooch"""
+    k = (f.s.shz - f.s.waist) / .4; su = f.mantle; n = 24; hi = f.s.shz + .085; m = f.m.on("chest"); e = f.on["chest"] * .8 + broad(f)
+    for q, (lo, o, cc) in enumerate(((.105, .012, dark(c, .84)), (.055, .024, c))):
+        G = []
+        for i in range(4):
+            u = i / 3; r = []
+            for j in range(n + 1):
+                d = lerp(24, 336, j / n); a = math.radians(d); side = max(0, abs(math.sin(a))) ** 10; back = max(0, -math.cos(a)) ** 6; low = (lo + .012 * side + (.13 - .04 * q) * back) * k; z = lerp(hi, f.s.shz + .02 - low, u); p = su.p(d, max(z, f.s.shz - .10 * k), o + e + .004 * i + (.030 * side + .010 * back) * u * u); r.append(V((p.x, p.y, z)))
+            G.append(r)
+        m.sheet(G, .008, lambda i, j, cc=cc: dark(cc, 1.05 if (j // 2) % 2 else .92), inner=dark(cc, .5))
+    b = f.body.p(0, f.s.shz - .055 * k, e + .030); r = .030 * k; D = [V((0, 0, r)), V((r * .85, 0, 0)), V((0, 0, -r)), V((-r * .85, 0, 0))]; t = b + V((0, -.014, 0)); m.solid([([b + D[i], b + D[(i + 1) % 4], t], "#a8a48f") for i in range(4)] + [([b + x for x in D], "#6b675a")])
 
 
 @piece("Travel cloak", "cloak", 55, "#465836", ())
@@ -274,3 +394,13 @@ def ironhelm(f, c):
 @piece("Horned helm", "head", 70, "#527180", ("hair",))
 def hornhelm(f, c):
     if f.head: _helm(f, f.head, c, horns="#d8cba8")
+
+
+@piece("Leather cap", "head", 70, "#702c2a", ("hairtop",))
+def cap(f, c):
+    """a close cap with a turned band and a brass lozenge at the brow"""
+    h = f.head
+    if not h: return
+    line = lambda t: 26 - 14 * min(1, abs(t) / 90); h.cap(c, line=line, off=2.6, th=16, k=.05, crown=.6); m = f.m.on("head"); n = 16
+    R = [[h.hit(360 * j / n, line(180 - abs(360 * j / n - 180)) + a, o)[0] for j in range(n)] for a, o in ((-4, 2.2), (-4, 3.4), (10, 3.6), (10, 2.4))]; m.loft(R, lambda i, j: light(c, .06) if j % 2 else dark(c, .84)); p, d = h.hit(0, 29, 3.6); r = 2.6 * h.k; b = p + d * .002
+    q = [b + V((0, 0, r * 1.1)), b + V((r, 0, 0)), b - V((0, 0, r * 1.1)), b - V((r, 0, 0))]; t = b + d * .010; m.solid([([q[i], q[(i + 1) % 4], t], BRASS) for i in range(4)] + [(q, dark(BRASS, .7))])
