@@ -37,7 +37,9 @@ export type Weapon = Base & { cls: WeaponClass;
   /** a bow: the seconds to a full draw; one made for the saddle is as quick there */
   draw?: number; saddle?: boolean;
   /** it takes both hands: no shield */
-  both?: boolean };
+  both?: boolean;
+  /** the barrow-dead do not get up from it (medieval/dead.ts) */
+  lays?: boolean };
 export type Armor = Base & { slot: Slot;
   /** the share of a bite it takes; a shield: how often it stops one from in front */
   guard: number;
@@ -47,10 +49,11 @@ export type Gear = Weapon | Armor;
 export const isWeapon = (g: Gear): g is Weapon => "cls" in g;
 
 const W = (id: string, cls: WeaponClass, name: string, icon: string, price: number, harm: number, reach: number, secs: number, stun: number, blurb: string, more: Partial<Weapon> = {}): Weapon => ({ id, cls, name, icon, price, harm, reach, secs, stun, blurb, ...more });
-const A = (id: string, slot: Slot, name: string, icon: string, price: number, guard: number, weight: number, blurb: string): Armor => ({ id, slot, name, icon, price, guard, weight, blurb });
+const A = (id: string, slot: Slot, name: string, icon: string, price: number, guard: number, weight: number, blurb: string, more: Partial<Armor> = {}): Armor => ({ id, slot, name, icon, price, guard, weight, blurb, ...more });
 export const GEAR: Gear[] = [
   W("arming-sword", "sword", "Arming sword", "⚔️", 0, 0.75, 1.75, 0.46, 0.9, "Quick, and good at everything"),
   W("longsword", "sword", "Longsword", "🗡️", 260, 1.15, 2.1, 0.56, 0.9, "Longer and heavier, for both hands", { both: true }),
+  W("barrow-sword", "sword", "Barrow blade", "🗡️", 320, 1.05, 1.9, 0.5, 1.0, "Old iron out of the mounds. The dead don't get up from it", { made: true, lays: true }),
   W("boar-spear", "spear", "Boar spear", "🔱", 90, 0.85, 2.7, 0.62, 0.8, "Keeps teeth at a distance"),
   W("winged-spear", "spear", "Winged spear", "🔱", 240, 1.2, 3.0, 0.64, 1.0, "A long blade with wings below it, made for riders too"),
   W("flint-spear", "spear", "Flint spear", "🔱", 30, 0.65, 2.5, 0.64, 0.7, "Flint on an ash pole, bound with rawhide", { made: true }),
@@ -68,10 +71,13 @@ export const GEAR: Gear[] = [
   A("gambeson", "body", "Gambeson", "🥋", 80, 0.18, 0, "A quilted coat: warm, light, and better than nothing"),
   A("hauberk", "body", "Mail hauberk", "🦺", 270, 0.3, 0.04, "Thirty thousand rings, says Godfrey"),
   A("coat-of-plates", "body", "Laced plate coat", "🦺", 540, 0.42, 0.07, "Small iron plates laced together with leather"),
+  A("wolf-hood", "head", "Great wolf hood", "🪖", 300, 0.2, 0, "It looked at people like that when it was alive", { made: true }),
+  A("wolf-mantle", "body", "Great wolf mantle", "🧥", 620, 0.46, 0.03, "A plated leather coat under a pelt that turns teeth, and hardly any weight", { made: true }),
   A("leather-greaves", "legs", "Leather greaves", "👢", 45, 0.06, 0, "Boiled hide, laced behind"),
   A("steel-greaves", "legs", "Steel greaves", "👢", 170, 0.12, 0.02, "Wolves go for the legs"),
   A("round-shield", "shield", "Round shield", "🛡️", 70, 0.35, 0.01, "Lime boards and an iron boss"),
   A("heater-shield", "shield", "Painted shield", "🛡️", 210, 0.5, 0.02, "A broad round board, painted in a red and gold whorl"),
+  A("gilded-shield", "shield", "Gilded shield", "🛡️", 420, 0.58, 0.02, "Black boards under a serpent of sunken gold"),
 ];
 export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
 export const WEAPON_CLASSES: Record<WeaponClass, { name: string; icon: string; use: string }> = {
@@ -111,7 +117,9 @@ export type Blow = { harm: number; reach: number; stun: number;
   /** something more than half beaten falls at once */
   finish?: boolean;
   /** how far it is thrown back (m, something the size of a wolf) */
-  push?: number };
+  push?: number;
+  /** the barrow-dead do not get up again from it */
+  lays?: boolean };
 /** an arrow as it strikes: how many times its usual harm, and how many times again in the chest or the head */
 export type Shot = { harm: number; vital: number };
 /** what a blow or an arrow did: how much harm, whether it fell, and whether it was only practice */
@@ -186,7 +194,7 @@ export class Arms {
   secs(c: WeaponClass) { return (this.hold[c]?.secs ?? 0.46) * (c === "sword" && this.level("sword") >= 1 ? 0.85 : 1); }
   /** a blow now: the `n`th in a row, `riding` so fast (null: on foot), so long `since` you were bitten (s) */
   blow(c: WeaponClass, n: number, riding: number | null, since: number): Blow {
-    const w = this.hold[c]!, l = this.level(c), b: Blow = { harm: w.harm * EDGE[l]!, reach: w.reach + (riding === null ? 0 : 0.7), stun: w.stun };
+    const w = this.hold[c]!, l = this.level(c), b: Blow = { harm: w.harm * EDGE[l]!, reach: w.reach + (riding === null ? 0 : 0.7), stun: w.stun, ...(w.lays ? { lays: true } : {}) };
     if (c === "sword") { if (l >= 3 && since < 3) b.harm *= 2; if (l >= 5 && n % 3 === 2) b.sweep = "round"; }
     if (c === "spear") { if (l >= 1) b.reach += 0.4; if (l >= 3) b.set = 2; if (l >= 5 && (riding ?? 0) >= GALLOP) b.harm *= 2.5; }
     if (c === "waraxe") { if (l >= 1) b.stun *= 1.5; if (l >= 3) b.sweep = "front"; if (l >= 5) b.finish = true; }

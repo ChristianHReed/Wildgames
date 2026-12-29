@@ -179,7 +179,7 @@ const SEAT = { at: place(WELL_A - 0.22, WELL_R + 0.6), yaw: Math.PI / 2 - (WELL_
 export const FLATS = new Flats(60);
 const GREEN: Rect = rect(ASH.x, ASH.z, 17, 17), litter = [hex("#6f6a3c"), hex("#7a6b45"), hex("#5f7a35")] as const;
 export const ASH_SITE: Site = {
-  id: "ash", bounds: rect(ASH.x, ASH.z, 34, 34), streets: { x0: 1, z0: 1, x1: 0, z1: 0 }, flats: FLATS, wild: "Not under the Ash: the land spirits would never forgive it",
+  id: "ash", bounds: rect(ASH.x, ASH.z, 34, 34), streets: { x0: 1, z0: 1, x1: 0, z1: 0 }, flats: FLATS, wild: true, noFire: "Not under the Ash: the land spirits would never forgive it",
   level(h) { FLATS.add(GREEN, h(ASH.x, ASH.z), 0.6); },
   color(x, z, wide) {
     const c = roadColor(x, z, wide); if (c) return c;

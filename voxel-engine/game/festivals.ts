@@ -95,7 +95,7 @@ export type Entry = { fest: string; contest: ContestSpec["id"]; day: number; bes
 
 const rnd = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 /** what a kind of game counts for in a hunting contest */
-export const GAME_POINTS: Record<string, number> = { goat: 2, hind: 3, boar: 4, stag: 5, wolf: 5, lion: 6, bear: 10 };
+export const GAME_POINTS: Record<string, number> = { hare: 1, goat: 2, hind: 3, boar: 4, stag: 5, wolf: 5, lion: 6, bear: 10 };
 /** what an arrow counts for, by how far from the middle of the target it went in (m): the gold, the red, the white, the blue, the straw */
 export const RINGS = [{ off: 0.14, points: 10, name: "gold" }, { off: 0.28, points: 7, name: "red" }, { off: 0.42, points: 5, name: "white" }, { off: 0.56, points: 3, name: "blue" }, { off: 9, points: 1, name: "straw" }];
 export const ringOf = (off: number) => RINGS.find((r) => off < r.off)!;

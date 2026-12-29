@@ -2018,6 +2018,7 @@ export function start(S0: Scene) {
       together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(), emotes: () => social.showTray(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
+      nibble: (x: number, z: number) => { const ate = world.nibble(x, z); if (ate) sync(); return ate; },
       reshape: (box) => {
         world.reshape(box); sync();
         for (const p of [player, ...coop.others()]) for (let t = 0; t < 120 && p.stuck(); t++) p.y += world.u; // (raised ground lifts whoever stands on it)

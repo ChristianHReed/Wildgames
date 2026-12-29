@@ -25,7 +25,7 @@ export type ChartIsle = {
   wild?: boolean;
   heightAt(x: number, z: number): number; groundColor(x: number, z: number): readonly [number, number, number];
 };
-export type SeaChart = { isles: ChartIsle[]; /** towns and castles in one land, and the roads between them: drawn over its ground */ places?: { name: string; at: readonly [number, number]; castle?: boolean; /** no town: a place out in the wild */ wild?: boolean }[]; roads?: readonly { pts: readonly (readonly [number, number])[]; w: number }[]; rough(sx: number, sz: number): number; here: string;
+export type SeaChart = { isles: ChartIsle[]; /** towns and castles in one land, and the roads between them: drawn over its ground */ places?: { name: string; at: readonly [number, number]; castle?: boolean; /** a forest */ wood?: boolean; /** a stretch of sea: its name alone, written on the water */ sea?: boolean }[]; /** where `rough` is shaded: the middle, and how far each way */ seas?: readonly [number, number, number]; roads?: readonly { pts: readonly (readonly [number, number])[]; w: number }[]; rough(sx: number, sz: number): number; here: string;
   /** what the land looks like close to, for a map that zooms right in (sea coordinates) */
   close?: {
     /** the ground's colour in a patch `step` metres wide, or null on water */
@@ -373,10 +373,10 @@ export class Helm {
   private static R = 1300;
   private rough() {
     if (this.roughArt || !chart) return this.roughArt;
-    const n = 200, R = Helm.R, cv = document.createElement("canvas"); cv.width = n; cv.height = n;
+    const n = 200, at = chart.seas ?? [0, 0], R = chart.seas?.[2] ?? Helm.R, cv = document.createElement("canvas"); cv.width = n; cv.height = n;
     const g = cv.getContext("2d")!, img = g.createImageData(n, n);
     for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) {
-      const r = chart.rough(-R + ((j + 0.5) * 2 * R) / n, -R + ((k + 0.5) * 2 * R) / n), o = (k * n + j) * 4, a = Math.min(1, r / 3);
+      const r = chart.rough(at[0] - R + ((j + 0.5) * 2 * R) / n, at[1] - R + ((k + 0.5) * 2 * R) / n), o = (k * n + j) * 4, a = Math.min(1, r / 3);
       img.data[o] = 60; img.data[o + 1] = 104; img.data[o + 2] = 128; img.data[o + 3] = Math.round(a * 120 + (r > 0.05 ? 10 : 0));
     }
     g.putImageData(img, 0, 0);
@@ -488,7 +488,8 @@ export class Helm {
     // the paper
     g.fillStyle = "#ead9b0"; g.fillRect(0, 0, W, H);
     const rg = this.rough();
-    if (rg) { g.imageSmoothingEnabled = true; g.drawImage(rg, X(-Helm.R), Y(-Helm.R), 2 * Helm.R * v.s, 2 * Helm.R * v.s); }
+    const swells = () => { const [x, z, R] = chart?.seas ?? [0, 0, Helm.R]; if (rg) { g.imageSmoothingEnabled = true; g.drawImage(rg, X(x - R), Y(z - R), 2 * R * v.s, 2 * R * v.s); } };
+    if (!chart?.close) swells();
     // a grid every 200 m, and the swell's names along its edges
     const close = !!chart?.close; // (a land mapped close to has its own grid, over the ground)
     g.strokeStyle = "rgba(90,60,30,.18)"; g.lineWidth = 1;
@@ -505,7 +506,7 @@ export class Helm {
     g.imageSmoothingEnabled = false;
     for (const i of isles) { const a = this.art(i); g.drawImage(a, X(i.at[0] - i.half), Y(i.at[1] - i.half), 2 * i.half * v.s, 2 * i.half * v.s); }
     g.imageSmoothingEnabled = true;
-    this.ground(g, W, H);
+    this.ground(g, W, H); if (chart?.close) swells(); // (over the painted ground, where there is any)
     g.textAlign = "center"; g.fillStyle = "#4a321d";
     for (const i of isles) {
       if (i.wild && v.s < 0.18) continue; // (zoomed right out, only the islands with people are named)
@@ -521,8 +522,10 @@ export class Helm {
     const numbers = close ? this.grid(g, W, H) : null;
     for (const q of chart?.places ?? []) {
       const x = X(q.at[0]), y = Y(q.at[1]); if (x < -80 || y < -40 || x > W + 80 || y > H + 40) continue;
+      if (q.sea) { g.font = "italic 700 15px Georgia,serif"; g.lineWidth = 3; g.strokeStyle = "rgba(243,231,198,.6)"; g.strokeText(q.name, x, y); g.fillStyle = "#234a5c"; g.fillText(q.name, x, y); continue; }
       g.fillStyle = "#7a2f22"; g.strokeStyle = "#f3e7c6"; g.lineWidth = 1.5; g.beginPath();
-      if (q.castle) { g.moveTo(x - 7, y + 6); g.lineTo(x - 7, y - 7); g.lineTo(x - 3.5, y - 7); g.lineTo(x - 3.5, y - 3); g.lineTo(x + 3.5, y - 3); g.lineTo(x + 3.5, y - 7); g.lineTo(x + 7, y - 7); g.lineTo(x + 7, y + 6); } else if (q.wild) { g.moveTo(x - 1.5, y + 7); g.lineTo(x - 1.5, y + 2); g.lineTo(x - 7, y + 2); g.lineTo(x, y - 9); g.lineTo(x + 7, y + 2); g.lineTo(x + 1.5, y + 2); g.lineTo(x + 1.5, y + 7); } else { g.moveTo(x - 6, y + 5); g.lineTo(x - 6, y - 2); g.lineTo(x, y - 8); g.lineTo(x + 6, y - 2); g.lineTo(x + 6, y + 5); }
+      if (q.wood) g.fillStyle = "#2f4a33";
+      if (q.castle) { g.moveTo(x - 7, y + 6); g.lineTo(x - 7, y - 7); g.lineTo(x - 3.5, y - 7); g.lineTo(x - 3.5, y - 3); g.lineTo(x + 3.5, y - 3); g.lineTo(x + 3.5, y - 7); g.lineTo(x + 7, y - 7); g.lineTo(x + 7, y + 6); } else if (q.wood) { for (const [a, b] of [[-1.5, 6], [-1.5, 3], [-7, 3], [-3.5, -2], [-5.5, -2], [0, -10], [5.5, -2], [3.5, -2], [7, 3], [1.5, 3], [1.5, 6]] as const) g.lineTo(x + a, y + b); } else { g.moveTo(x - 6, y + 5); g.lineTo(x - 6, y - 2); g.lineTo(x, y - 8); g.lineTo(x + 6, y - 2); g.lineTo(x + 6, y + 5); }
       g.closePath(); g.fill(); g.stroke();
       g.font = "italic 700 15px Georgia,serif"; g.lineWidth = 3.5; g.strokeStyle = "rgba(243,231,198,.85)"; g.strokeText(q.name, x, y + 21); g.fillStyle = "#4a321d"; g.fillText(q.name, x, y + 21);
     }

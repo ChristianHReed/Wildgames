@@ -10,13 +10,13 @@
  * What shows when follows the pattern cards of RoyalNoob/game-ui-design-skill (MIT): the player's threats and goals
  * before places, a glance first and the detail on focus, and no element over the middle of the view.
  */
-export type WayKind = "quest" | "mark" | "threat" | "friend" | "town" | "castle" | "wild";
+export type WayKind = "quest" | "mark" | "threat" | "friend" | "town" | "castle" | "wood";
 /** something to find: its bearing (degrees), how far (m) */
 export type Way = { kind: WayKind; name: string; to: number; d: number; icon?: string; color?: string; /** the line at the top already names it */ told?: boolean };
 
 const NAMES = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"], PX = 1.7; // (of the strip, to a degree)
 /** what matters more is drawn over the rest, and is named first */
-const RANK: Record<WayKind, number> = { threat: 5, quest: 4, mark: 3, friend: 2, castle: 1, town: 1, wild: 1 };
+const RANK: Record<WayKind, number> = { threat: 5, quest: 4, mark: 3, friend: 2, castle: 1, town: 1, wood: 1 };
 const KEPT = new Set<WayKind>(["quest", "mark", "threat"]);
 const FACING = 7; // (degrees either side that count as facing it)
 export const turnTo = (to: number, heading: number) => ((to - heading + 540) % 360 + 360) % 360 - 180;
@@ -29,9 +29,8 @@ export function facing(ways: readonly Way[], heading: number): Way | null {
 }
 
 const HOUSE = `<svg viewBox="-8 -9 16 16" width="15" height="15"><path d="M-6 5V-2L0-8 6-2V5Z" fill="#7a2f22" stroke="#f3e7c6" stroke-width="1.4"/></svg>`;
+const FIR = `<svg viewBox="-8 -11 16 18" width="14" height="16"><path d="M-1.5 6V3H-7L-3.5-2H-5.5L0-10 5.5-2H3.5L7 3H1.5V6Z" fill="#2f4a33" stroke="#f3e7c6" stroke-width="1.4"/></svg>`;
 const KEEP = `<svg viewBox="-9 -9 18 17" width="16" height="15"><path d="M-7 6V-7H-3.5V-3H3.5V-7H7V6Z" fill="#7a2f22" stroke="#f3e7c6" stroke-width="1.4"/></svg>`;
-/** a place out in the wild: a tree */
-const WILD = `<svg viewBox="-9 -10 18 19" width="15" height="16"><path d="M-1.500 7V2H-7L0-9 7 2H1.500V7Z" fill="#3f5a2c" stroke="#f3e7c6" stroke-width="1.4"/></svg>`;
 const CSS = `
 /* (--cp: how far the lines under it move down; on a wide screen it has room in the top row) */
 body{--cp:0px}
@@ -101,7 +100,7 @@ export class Wayfinder {
     l.forEach((w, i) => {
       const p = (this.pins[i] ??= { w, e: this.box.appendChild(document.createElement("span")), was: "" }), k = `${w.kind}${w.icon}${w.color}`; p.w = w;
       if (p.e.dataset.k === k) return;
-      p.e.dataset.k = k; p.was = ""; p.e.innerHTML = w.kind === "town" ? HOUSE : w.kind === "castle" ? KEEP : w.kind === "wild" ? WILD : w.kind === "quest" || w.kind === "friend" ? "<u></u>" : "";
+      p.e.dataset.k = k; p.was = ""; p.e.innerHTML = w.kind === "town" ? HOUSE : w.kind === "castle" ? KEEP : w.kind === "wood" ? FIR : w.kind === "quest" || w.kind === "friend" ? "<u></u>" : "";
       if (w.kind === "friend") (p.e.firstElementChild as HTMLElement).style.background = w.color ?? "#4a321d";
       if (w.kind === "mark" || w.kind === "threat") p.e.textContent = w.icon ?? "📍";
     });

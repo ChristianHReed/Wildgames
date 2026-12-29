@@ -64,7 +64,7 @@ const edge = (z: number) => ({ x: O.x + EDGE + 3, z: O.z + z, yaw: E, edge: p(ED
 /** the height you stand at: the quay's own top where its coping covers the drop behind the wall */
 export const quayTop = (h: (x: number, z: number) => number) => (x: number, z: number) => (inR(x, z, APRON) ? Math.max(TOP, h(x, z)) : h(x, z));
 export const HARBOUR = (h: (x: number, z: number) => number): Harbour => ({
-  id: "saltmouth", name: `${TOWN3} quay`, isle: SALTMOUTH, x: O.x + EDGE + 2, z: O.z - 2, r: 46, sells: ["cog", "merchant"],
+  id: "saltmouth", name: `${TOWN3} quay`, isle: SALTMOUTH, x: O.x + EDGE + 2, z: O.z - 2, r: 46, sells: ["cog", "knarr", "merchant", "longship"],
   berths: { cargo: edge(-14), fish: edge(20) }, slip: { x: O.x + EDGE + 1.6, z: O.z + 30, yaw: E }, desk: deskOf(BOOTH, h), wright: { ...WRIGHT, y: h(WRIGHT.x, WRIGHT.z) },
 });
 

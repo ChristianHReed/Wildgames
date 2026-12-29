@@ -87,6 +87,7 @@ ph:arrow-u-up-left ↩
 ferryboat ⛴
 spool 🧵
 ph:paw-print 🐾 🐁
+ph:bone 🦴
 cabbage 🥬 🥗
 ph:yarn 🧶
 ph:door 🚪
@@ -145,6 +146,7 @@ ph:smiley-x-eyes 😵 🤢
 sausage 🌭
 ph:scales ⚖
 boar 🐗
+ph:rabbit 🐇
 wolf 🐺
 can 🚿
 ph:shovel
@@ -176,7 +178,7 @@ strawberry 🍓
 melon 🍉
 pumpkin 🎃
 hat 👒 🧢 👳
-ph:skull 🏴‍☠
+ph:skull 🏴‍☠ 💀
 ph:bird 🦢 🐦 🐧 🕊
 ph:dice-five 🎲
 ph:gear ⚙

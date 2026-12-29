@@ -80,6 +80,7 @@ export function giantGate(): Part[] {
   for (const z of [-1.12, 0.74]) t.box(-2.75, R.Yw - 0.2, z - 0.1, 2.75, R.Yw, z + 0.1, CARVE.red);
   for (let x = -2.5, k = 0; x < 2.49; x += 0.31, k++) if (k % 5 !== 2) t.box(x, W + 0.5, 0.79, Math.min(2.5, x + 0.29), W + 1.75, 0.87, k % 2 ? M.oakC : M.plankB);
   t.box(-2.5, W + 1.75, 0.76, 2.5, W + 1.87, 0.9, M.oakB);
+  for (const z of [-1.12, 0.74]) t.box(-2.75, R.Yw - 0.02, z - 0.07, 2.75, R.Yw + (R.hs - Math.abs(z)) * R.p + 0.06, z + 0.07, M.oakB); // the plates the rafters rest on
   turf(R, r, 0.28, 0.25);
   for (const e of [-1, 1]) crossedBoards(t, "x", e * 3.0, e, R.hs, R.Yw, R.p, 0.28, 0.16, M.oakC, 0.36, false);
   // a watch horn hung on a post
@@ -87,6 +88,7 @@ export function giantGate(): Part[] {
   // the winch for the portcullis
   for (const e of [-1, 1]) t.box(e * 1.25 - 0.1, W, -0.72, e * 1.25 + 0.1, W + 1.0, -0.5, M.oak);
   t.cylinder("x", 0, W + 0.78, -0.61, 0.2, 2.4, 10, M.oakC, M.iron); t.cylinder("x", 0, W + 0.78, -0.61, 0.24, 1.0, 10, M.iron);
+  t.box(1.15, W + 0.75, -0.64, 1.48, W + 0.81, -0.58, M.iron);
   beam(t, [1.45, W + 0.78, -0.61], [1.45, W + 1.2, -0.61], 0.07, 0.07, M.iron);
   return built(t, { lights: [{ p: [0, W + 2.2, -0.2], box: [-3, W, -1.5, 3, W + 4, 1.5], k: 2.2, night: true, glass: 0.1 }] });
 }
@@ -156,6 +158,10 @@ export function beacon(): Part[] {
 export function flagPole(): Part[] {
   const t = new Tris(2, true);
   t.cylinder("y", 0, 1.7, 0, 0.055, 3.4, 6, M.oak); t.ellipsoid(0, 3.45, 0, 0.08, 0.08, 0.08, 0, 6, () => M.gold);
-  for (let k = 0; k < 5; k++) t.box(0.05 + k * 0.34, 2.55 + k * 0.07, -0.012 + Math.sin(k * 1.6) * 0.05, 0.05 + (k + 1) * 0.34, 3.32 - k * 0.05, 0.012 + Math.sin(k * 1.6) * 0.05, k % 2 ? M.gold : M.red);
+  const wave = (k: number) => Math.sin(k * 1.6) * 0.05;
+  for (let k = 0; k < 5; k++) {
+    const dz = wave(k + 1) - wave(k), len = Math.hypot(0.34, dz), u = [0.34 / len, 0, dz / len] as const;
+    t.obox([0.04 + (k + 0.5) * 0.34, 2.935 + k * 0.01, (wave(k) + wave(k + 1)) / 2], u, [0, 1, 0], [-u[2], 0, u[0]], [len / 2 + 0.006, 0.385 - k * 0.06, 0.012], k % 2 ? M.gold : M.red);
+  }
   return built(t);
 }

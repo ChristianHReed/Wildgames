@@ -94,7 +94,7 @@ export const SHELTER: readonly (readonly [number, number])[] = [78, 142, 214].ma
 const bar = (x: number, z: number) => { const dx = (x - SKULL.x) / 1.0, dz = (z - SKULL.z - 1) / 1.45, d = Math.hypot(dx, dz), wob = Math.sin(x * 0.7) * Math.cos(z * 0.55) * 0.5; return d < 10 ? 1.15 : 1.15 - (d - 10 + wob * Math.min(1, (d - 10) / 3)) * 0.3; };
 const SHINGLE = [hex("#8f8b80"), hex("#a19c8e"), hex("#7d7a70"), hex("#b3ac99")] as const, NONE = new Flats(1);
 export const SERPENT_SITE: Site = {
-  id: "serpent", bounds: rect(-1195, 2230, 115, 125), streets: { x0: 1, z0: 1, x1: 0, z1: 0 }, flats: NONE, wild: "Nothing here will burn: it's all salt and wet stone",
+  id: "serpent", bounds: rect(-1195, 2230, 115, 125), streets: { x0: 1, z0: 1, x1: 0, z1: 0 }, flats: NONE, wild: true, noFire: "Nothing here will burn: it's all salt and wet stone",
   level() { /* (its ground is its own: `ground`) */ },
   ground: (x, z, h) => Math.max(h, bar(x, z)),
   color(x, z) { const h = bar(x, z); return h > -3 ? SHINGLE[Math.floor((Math.sin(x * 3.1 + z * 1.7) * 43.7 - Math.floor(Math.sin(x * 3.1 + z * 1.7) * 43.7)) * 4)]! : null; },
@@ -130,7 +130,7 @@ export class SerpentBones implements Extra {
   private there(i: number) { const d = this.took[i]; return i < PIECES && (!d || this.day - d >= REST || this.day < d); }
   update(_dt: number, _t: number, c: ExtraCtx) {
     const p = c.host.player, d = Math.hypot(p.x - SKULL.x, p.z - SKULL.z); this.day = Math.floor(c.clock().day) + 1;
-    if (d < 75 && !this.been) { this.been = true; if (!this.took.been) { this.took.been = 1; this.save(); c.say("⟦bone⟧ The world serpent, or what the sea has left of it", 3); } }
+    if (d < 75 && !this.been) { this.been = true; if (!this.took.been) { this.took.been = 1; this.save(); c.say("🦴 The world serpent, or what the sea has left of it", 3); } }
     const key = d < 130 ? LOOSE.map((_, i) => (this.there(i) ? 1 : 0)).join("") : ""; if (key === this.drawn) return;
     this.drawn = key; const out: number[] = [];
     LOOSE.forEach((l, i) => { if (key[i] === "1") put(PIECE, l.x, this.h(l.x, l.z), l.z, l.yaw, out); });
@@ -139,7 +139,7 @@ export class SerpentBones implements Extra {
   acts(c: PlaceCtx): PlaceAct[] {
     const p = c.me; let best = -1, bd = 1.7;
     LOOSE.forEach((l, i) => { const d = Math.hypot(p.x - l.x, p.z - l.z); if (this.there(i) && d < bd && Math.abs(p.footY - this.h(l.x, l.z)) < 1.4) { bd = d; best = i; } });
-    return best < 0 ? [] : [{ id: "serpent-bone", icon: "⟦bone⟧", label: "Pick up the bone", go: () => {
+    return best < 0 ? [] : [{ id: "serpent-bone", icon: "🦴", label: "Pick up the bone", go: () => {
       if (!this.there(best)) return; this.took[best] = this.day; this.save(); c.give(BONE, 1); c.sound("knock"); c.buzz?.(15);
       c.say(LOOSE.some((_, i) => this.there(i)) ? `+1 ${c.icon(BONE)} serpent bone` : `+1 ${c.icon(BONE)} serpent bone. That's the last: the sea works more loose in a few days`, 1.8);
     } }];
