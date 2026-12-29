@@ -238,7 +238,7 @@ class CozyGame implements Game {
   private scanT = 0; private saveT = 0;
   /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
   private rowPh = 0; private rowPull = 0; private tillerA = 0;
-  private panel: { kind: "place"; title: string; rows: () => PlaceRow[]; at: { x: number; z: number } | null } | { kind: "sky" } | { kind: "calendar" } | { kind: "bag"; tab?: PackTab; pick?: string; hold?: string } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box; aboard?: Boat; put?: boolean } | { kind: "cargo"; boat: Boat } | { kind: "market"; tab: "sell" | "goods" | "shop" | "only" | "decor" | "boats" | "up" | "crew" | "jobs" } | { kind: "jobs" } | { kind: "depot"; tab: "have" | "in" | "bag" } | { kind: "prices" } | { kind: "path" } | { kind: "boats" } | { kind: "boathouse" } | { kind: "ferry" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
+  private panel: { kind: "place"; title: string; rows: () => PlaceRow[]; at: { x: number; z: number } | null } | { kind: "sky" } | { kind: "calendar" } | { kind: "bag"; tab?: PackTab; pick?: string; hold?: string } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box; aboard?: Boat; put?: boolean } | { kind: "cargo"; boat: Boat } | { kind: "well"; boat: Boat } | { kind: "market"; tab: "sell" | "goods" | "shop" | "only" | "decor" | "boats" | "up" | "crew" | "jobs" } | { kind: "jobs" } | { kind: "depot"; tab: "have" | "in" | "bag" } | { kind: "prices" } | { kind: "path" } | { kind: "boats" } | { kind: "boathouse" } | { kind: "ferry" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
     | { kind: "decor" } | { kind: "pick"; slot: string } | { kind: "wright"; boat: string; section: WrightSection | null } | { kind: "collection" } | { kind: "fair" } | { kind: "standings" } | { kind: "saves"; tab: "save" | "load" } | null = null;
   /** the purse, and your ship (one at a time, besides the rowboat: a bigger one takes the smaller in part exchange) */
   private coins = 0;
@@ -808,7 +808,7 @@ class CozyGame implements Game {
     return {
       box: !!c, ashore: a && !on && !mine ? { id: n, kind: a.kind, x: p.x, y: p.footY, z: p.z } : null,
       of: (b: Boat) => ({
-        hold: c && b === on ? [...b.hold, { kind: c.kind, items: c.items, ages: c.ages }] : b.hold, deck: b.deckLoad,
+        hold: c && b === on ? [...b.manifest, { kind: c.kind, items: c.items, ages: c.ages }] : b.manifest, deck: b.deckLoad,
         stock: [...b.stock.map(saved), ...(a && b === on && !mine ? [this.stowBeast(b, a)] : [])],
       }),
     };
@@ -850,6 +850,26 @@ class CozyGame implements Game {
   /** your boats that lie in a harbour now (of this market: `isle`) */
   private fleetIn(isle?: string) { return (this.layout.harbours ?? []).filter((h) => !isle || h.isle === isle).flatMap((h) => this.boats.filter((b) => b.spec.owned && b.afloat && b.capacity > 0 && Math.abs(b.speed) < 0.6 && Math.hypot(b.x - h.x, b.z - h.z) < h.r)); }
   /** a boat in the harbour as the market sees her: her crates are sold and loaded like a cart's */
+  /** her live well as something to put the catch in and take it out of */
+  private wellHold(b: Boat): Hold {
+    const w = b.well!, cap = b.spec.well!, n = Object.values(w.items).reduce((a, m) => a + m, 0), bag = { items: this.h.inventory, ages: this.ages }, tubs = b.wells.length > 1;
+    const move = (k: string, m: number, from: typeof bag, to: typeof bag) => {
+      m = Math.floor(Math.min(m, from.items[k] ?? 0)); if (m < 1) return 0;
+      carryAge(k, m, from, to); to.items[k] = (to.items[k] ?? 0) + m; from.items[k]! -= m; if (from.items[k]! < 1e-6) { delete from.items[k]; if (from === w) delete w.ages[k]; }
+      this.save(); return this.shifted(k, m);
+    };
+    return { id: `well:${b.spec.id}`, name: tubs ? "Live tubs" : "Live well", icon: "🐟", n, cap, items: w.items, ages: w.ages,
+      no: (k) => (!CATCHES.has(k) ? "Only what you catch goes in here" : n >= cap ? "It's full" : null),
+      put: (k, m) => move(k, Math.min(m, cap - Object.values(w.items).reduce((a, q) => a + q, 0)), bag, w), take: (k, m) => move(k, m, w, bag),
+      tip: "The catch stays alive and fresh in here, and the net empties into it" };
+  }
+  /** the live well within reach aboard; `ahead`: right in front of you */
+  private wellBy(b: Boat | null): { ahead: boolean } | null {
+    if (!b?.spec.owned || !b.well) return null;
+    const p = this.who, off = (r: number) => { const [x, y, z] = b.toLocal(p.x - Math.sin(p.yaw) * r, p.footY, p.z - Math.cos(p.yaw) * r); return Math.min(...b.wells.map((q) => (Math.abs(y - q.y0) > 1.2 ? 9 : Math.hypot(Math.max(0, q.x0 - x, x - q.x1), Math.max(0, q.z0 - z, z - q.z1))))); };
+    return off(0) < 0.9 ? { ahead: off(0.5) < 0.25 } : null;
+  }
+  private wellAct(b: Boat): Action { const h = this.wellHold(b); return { id: "live-well", icon: "🐟", label: `${h.name} ${h.n}/${h.cap}` }; }
   private wareOf(b: Boat): Wares {
     const c = classOf(b.spec.id);
     return waresOfBoat(b, c?.name ?? "Your boat", c?.icon ?? "⛵", b.x, b.z, (gone) => { b.takeAll(gone as Set<Cargo>); this.moored.clear(); }, () => this.moored.clear());
@@ -1430,6 +1450,7 @@ class CozyGame implements Game {
     if (this.panel?.kind === "jobs" && this.atBoard() !== this.jobsAt) this.refreshPanel(); // (taken and handed in only at the board)
     if ((this.panel?.kind === "ferry" && !this.ferry?.near(p.x, p.z)) || (this.panel?.kind === "boathouse" && !this.atBoathouse(1.5))) this.open(null);
     if (this.panel?.kind === "talk" && Math.hypot(this.panel.who.x - p.x, this.panel.who.z - p.z) > 4.5) this.open(null); // walked off mid-chat
+    if (this.panel?.kind === "well" && !this.aboard(this.panel.boat)) this.open(null);
     if (this.panel?.kind === "cargo" && (this.nearBoat() !== this.panel.boat || this.stores.carried)) this.open(null);
     if (this.panel?.kind === "box" && this.panel.box.kind === "store") { if (!this.storeHere()) this.open(null); }
     else if (this.panel?.kind === "box" && (Math.hypot(this.panel.box.x - p.x, this.panel.box.z - p.z) > 3 || this.stores.carried === this.panel.box)) this.open(null);
@@ -1908,31 +1929,38 @@ class CozyGame implements Game {
     if (!list.length) { this.hud.say("🥅 The net's in, and empty", 1.8); return; }
     let first = false;
     for (const [name, cm] of kinds) if (logCatch(name, cm)) first = true;
-    for (const [k, n] of list) { give(this.h.inventory, k, n); this.earn("fisher", n * priceOf(k) * WORTH.caught); }
+    const well = b?.well ? this.wellHold(b) : null; let kept = 0; // (into her live well, and what it has no room for into your bag)
+    for (const [k, n] of list) { give(this.h.inventory, k, n); if (well && !well.no(k)) kept += well.put(k, n); this.earn("fisher", n * priceOf(k) * WORTH.caught); }
     this.h.showInventory(); sfx("caught"); buzz([20, 40, 20]); this.tour.event("net");
-    this.hud.caught("🥅", full ? "A full net!" : "The net's in", `${list.map(([k, n]) => `+${n} ${ICONS[k] ?? ""} ${k}`).join(" · ")}${first ? " · new in your 📖 catch book!" : ""}`);
+    this.hud.caught("🥅", full ? "A full net!" : "The net's in", `${list.map(([k, n]) => `+${n} ${ICONS[k] ?? ""} ${k}`).join(" · ")}${kept ? ` · ${kept} into the ${well!.name.toLowerCase()}` : ""}${first ? " · new in your 📖 catch book!" : ""}`);
     this.save();
   }
 
+  /** what aboard found no room on the two buttons: it goes on the way button when nothing else does */
+  private spareAct: Action | null = null;
   /** the way through here: a door to open or shut, or a decked ship's companion ladder (its own button: Hud.way) */
   private wayHere(): Action | null {
     const p = this.who;
-    if (this.seated && this.h.mode() === "walk") return this.netHere();
+    if (this.seated && this.h.mode() === "walk") return this.netHere() ?? (this.boat.spec.owned && this.boat.well && !this.fishing.busy ? this.wellAct(this.boat) : null);
     if (this.h.mode() !== "walk" || this.h.riding() || this.build.on || this.seated || this.ride || this.driver || this.sitting || this.sleeping || this.passage || this.dancing || this.fishing.busy || this.helm.mapMode) return null;
     const deck = this.decks.under(p);
     if (deck) {
       const hs = deck.places.hatch;
       const carry = !!this.stores.carried || !!this.armful, c = !carry && deck.spec.owned ? this.cargoBy(deck) : null, open = c ? { id: "open-cargo", icon: HOLDS[c.kind as Box["kind"]]?.icon ?? "📦", label: `Open ${HOLDS[c.kind as Box["kind"]]?.name.toLowerCase() ?? "crate"}` } : null;
-      if (!hs) return (carry || c || (deck.spec.owned && this.beastBy(deck))) && (this.landing = deck.landing(this.shore)) ? { id: "get-out", icon: "🪜", label: "Step ashore" } : this.netHere() ?? open;
+      if (!hs) return (carry || c || this.wellBy(deck) || (deck.spec.owned && this.beastBy(deck))) && (this.landing = deck.landing(this.shore)) ? { id: "get-out", icon: "🪜", label: "Step ashore" } : this.netHere() ?? this.spareAct ?? open;
       const ft = deck.places.foot;
       if (deck.below(p.y - deck.y) && open && ft) { const [ax, , az] = deck.toLocal(p.x, p.y, p.z); if (Math.hypot(ft.x - ax, ft.z - az) > 1.5) return open; } // (a crate before you, and the ladder over there)
       if (deck.below(p.y - deck.y)) return { id: "above", icon: "🪜", label: "Go on deck" };
       const [hx, , hz] = deck.fromLocal(hs.x, hs.y, hs.z); // (her deck's own height, not the feet's: they rise and fall with her pitch)
-      return Math.hypot(hx - p.x, hz - p.z) < 2.9 && Math.abs(p.y - (deck.y + hs.y)) < 0.6 ? { id: "below", icon: "🪜", label: "Go below" } : open;
+      return Math.hypot(hx - p.x, hz - p.z) < 2.9 && Math.abs(p.y - (deck.y + hs.y)) < 0.6 ? { id: "below", icon: "🪜", label: "Go below" } : carry && (this.landing = deck.landing(this.shore)) ? { id: "get-out", icon: "🪜", label: "Step ashore" } : this.spareAct ?? open;
     }
     if (this.byCellar()) return { id: "cellar", icon: "🚪", label: "Open cellar" };
     const d = p.swimming ? null : this.h.world.doorNear(p.x, p.y, p.z, p.yaw);
-    return d && { id: "door", icon: "🚪", label: d.open ? "Close door" : "Open door" };
+    if (d) return { id: "door", icon: "🚪", label: d.open ? "Close door" : "Open door" };
+    // by a boat of yours: her cargo, or with a crate in your arms, putting it down ashore after all
+    const b = this.nearBoat(), c = this.stores.carried; if (!b) return null;
+    if (c) return b.capacity > 0 && (b.decked ? b.room > 0 : this.freshHere() && !!this.toFill()) ? { id: "drop", icon: HOLDS[c.kind].icon, label: "Put down" } : null;
+    return !this.armful && (b.hold.length || b.deckLoad.length || b.stock.length || b.well) ? { id: "cargo", icon: "📦", label: "Unload" } : null;
   }
   /** a controller's button for it */
   way() { return this.hud.pressWay(); }
@@ -1964,7 +1992,7 @@ class CozyGame implements Game {
 
   /** the actions for where you are, best first */
   private scan() {
-    this.hud.way(this.wayHere());
+    const wayTo = this.wayHere(); this.hud.way(wayTo); this.spareAct = null;
     const p = this.who, list: Action[] = [], b = this.boat, f = this.fishing, r = this.boats[0]!;
     if (this.h.mode() !== "walk") { this.hud.actions([]); return; }
     if (this.ride) { this.hud.actions([{ id: "ferry-skip", icon: "⏩", label: this.ride.to ? "Skip the ride" : "Skip to the dock" }]); return; }
@@ -2003,6 +2031,7 @@ class CozyGame implements Game {
       }
       if (this.freshHere() && this.toFill()) list.unshift({ id: "fill-barrel", icon: "🛢️", label: "Fill the barrel" });
       list.unshift(...this.placeActs("carry"));
+      { const i = list.findIndex((a) => a.id === "stow" || a.id === "stow-hold"); if (i > 1) list.splice(1, 0, ...list.splice(i, 1)); } // (loading her always has a button)
       this.hud.actions(list.slice(0, 2)); return;
     }
     if (this.carryingAnimal()) {
@@ -2044,7 +2073,7 @@ class CozyGame implements Game {
     if (this.property && hm && !deck && !inside && Math.hypot(hm.x - p.x, hm.z - p.z) < 4.5 && list.length < 2) list.push({ id: "home", icon: "🏡", label: "Improve home" });
     const near = deck ? null : this.nearBoat();
     if (near) list.push({ id: "get-in", icon: near.sails ? "⛵" : "🚣", label: near.sails ? "Sail" : "Get in" });
-    if (near && near.hold.length + near.deckLoad.length + near.stock.length) list.push({ id: "cargo", icon: "📦", label: "Unload" });
+    if (near && wayTo?.id !== "cargo" && (near.hold.length + near.deckLoad.length + near.stock.length || near.well)) list.push({ id: "cargo", icon: "📦", label: "Unload" });
     const s = this.kitchen.near(p.x, p.z);
     if (s && !(s === this.galley && Math.abs(p.footY - (s.y - 0.84)) > 0.9)) list.push({ id: "cook", icon: STATION_ICON[s.at], label: s === this.galley ? "Cook in the galley" : s.camp ? "Cook over the fire" : STATION_VERB[s.at] });
     const pl = this.garden.ripeNear(p.x, p.z, this.time);
@@ -2069,11 +2098,13 @@ class CozyGame implements Game {
       pickups.push({ id: "lift-animal", icon, label: `Pick up ${name}` });
     }
     if (deck?.spec.owned) { // aboard: the cargo and the animals round you
-      const s = this.beastBy(deck), c = this.cargoBy(deck);
+      const s = this.beastBy(deck), c = this.cargoBy(deck), w = this.wellBy(deck);
+      if (w?.ahead) pickups.push(this.wellAct(deck));
       if (s && s.fed < 0.7 && this.feed()) pickups.push({ id: "feed-beast", icon: "🌾", label: `Feed the ${BEASTS[s.kind].name}` });
       if (s && GIFTS[s.kind] && !upset(s) && this.time - s.last >= GIFTS[s.kind]!.every) pickups.push({ id: "tend-beast", icon: GIFTS[s.kind]!.icon, label: GIFTS[s.kind]!.label });
-      if (c && (!s || pickups.length)) pickups.push({ id: "lift-cargo", icon: "🙌", label: `Move ${HOLDS[c.kind as Box["kind"]]?.name.toLowerCase() ?? "crate"}` });
+      if (c) pickups.push({ id: "lift-cargo", icon: "🙌", label: `Move ${HOLDS[c.kind as Box["kind"]]?.name.toLowerCase() ?? "crate"}` });
       if (s) pickups.push({ id: "lift-beast", icon: BEASTS[s.kind].icon, label: `Pick up ${BEASTS[s.kind].name}` });
+      if (w && !w.ahead) pickups.push(this.wellAct(deck));
     }
     if (box) pickups.push({ id: "open-box", icon: HOLDS[box.kind].icon, label: `Open ${HOLDS[box.kind].name.toLowerCase()}` }, { id: "lift", icon: "🙌", label: `Pick up ${HOLDS[box.kind].name.toLowerCase()}` });
     // (aboard among the cargo: stepping ashore goes to the way button, or she has a gangplank)
@@ -2082,7 +2113,8 @@ class CozyGame implements Game {
     // other one (a box can also be opened with a tap on it), and casting and diving only when nothing else is here
     const thirsty = this.vit.water < 92 || this.vit.skin < this.drinks, fresh = this.freshHere(), butt = fresh ? null : this.waterBy(), sip = !setting.survival || !thirsty ? null : fresh ? { id: "drink", icon: "💧", label: "Drink" } : butt ? { id: "dip", icon: "🛢️", label: `Drink from the barrel (${butt.items[WATER]})` } : null, dry = setting.survival && this.vit.water < 40;
     if (sip && dry) list.unshift(sip);
-    if (fresh && this.toFill()) list.unshift({ id: "fill-barrel", icon: "🛢️", label: "Fill the barrel" });
+    const fill = fresh && this.toFill() ? { id: "fill-barrel", icon: "🛢️", label: "Fill the barrel" } : null, moving = pickups.some((x) => x.id === "lift-cargo");
+    if (fill && !moving) list.unshift(fill);
     const out = list.length ? [list[0]!, ...pickups.filter((x) => x.id !== "open-box"), ...list.slice(1)] : pickups;
     if (who && out.length < 2 && !out.some((a) => a.id === "talk")) out.push({ id: "talk", icon: "💬", label: `Talk to ${who.t.name}` });
     const seat = !deck && out.length < 2 && p.grounded && !p.swimming ? nearSeat(this.seats(), p.x, p.footY, p.z) : null;
@@ -2102,6 +2134,9 @@ class CozyGame implements Game {
     if (deck && out.length < 2 && deck.depth() > 1.2) out.push({ id: "dive", icon: "🏊", label: "Dive in" });
     // (the bow or the sword in hand and a wolf about: using it stays under the thumb, shouting beside it)
     if (CLASSES.includes(this.kit.held as WeaponClass) && out[0]?.id === "pl:wild:shout") { const [d] = this.toolActions(); if (d) out.splice(0, 2, d, out[0]); }
+    // (among the cargo aboard: the helm and moving it keep the buttons; a barrel with water in it is filled sooner than moved)
+    if (fill && moving) out.splice(fill && this.cargoBy(deck!)?.items[WATER] ? 1 : 2, 0, fill);
+    if (deck?.spec.owned && pickups.length) this.spareAct = out[2] ?? null;
     this.hud.actions(out.slice(0, 2));
   }
 
@@ -2286,6 +2321,10 @@ class CozyGame implements Game {
   private cargoBy(b: Boat): Cargo | null {
     const p = this.who, [x, y, z] = b.toLocal(p.x - Math.sin(p.yaw) * 0.5, p.footY, p.z - Math.cos(p.yaw) * 0.5); let best: Cargo | null = null, bd = 0.95;
     for (const l of b.loads) { const d = Math.hypot(l.at[0] - x, l.at[2] - z) - l.at[1] * 0.02; if (d < bd && l.at[1] < y + 1.6 && l.at[1] > y - 0.7 && !b.piled(l.c)) { bd = d; best = l.c; } }
+    if (best) return best;
+    // (none before you: the nearest at your side, behind you or under your feet)
+    const [mx, , mz] = b.toLocal(p.x, p.footY, p.z); bd = 1.5;
+    for (const l of b.loads) { const d = Math.hypot(l.at[0] - mx, l.at[2] - mz); if (d < bd && l.at[1] < y + 1.6 && l.at[1] > y - 1.15 && !b.piled(l.c)) { bd = d; best = l.c; } }
     return best;
   }
   private beastBy(b: Boat): Beast | null {
@@ -2314,6 +2353,7 @@ class CozyGame implements Game {
       this.stores.remove(c); sfx("knock"); this.tour.event("drop");
       this.hud.say(`${HOLDS[c.kind].icon} ${!b.decked ? "Stowed" : b.below(at[1]) ? "Stowed below" : "Lashed down: a storm can still take it off the deck"}`, 1.6);
     } else if (a) this.beastAboard(b, a, at);
+    for (let k = 0, p = this.who; k < 20 && p.stuck(); k++) p.y += 0.1; // (set down right where you stood, in a small boat: you are up on it)
     buzz([15, 30, 15]); this.save(); this.scanT = 0;
   }
   private beastAboard(b: Boat, a: Beast, at: At) {
@@ -2449,6 +2489,7 @@ class CozyGame implements Game {
     else if (id === "lift-cargo") { const b = this.decks.under(p), c = b && this.cargoBy(b); if (b && c && this.liftCargo(b, c)) this.hud.say("Tap where it goes, or walk and press ✓", 1.8); }
     else if (id === "depot") this.open({ kind: "depot", tab: "have" });
     else if (id === "barn") this.pctx.panel("🐐 Barn", () => this.barnRows());
+    else if (id === "live-well") { const b = this.seated ? this.boat : this.decks.under(p); if (b?.spec.owned && b.well) { buzz(10); sfx("splash", { vol: 0.25 }); this.open({ kind: "well", boat: b }); } }
     else if (id === "open-cargo") { const b = this.decks.under(p), c = b && this.cargoBy(b); if (b && c) this.openCargo(b, c); }
     else if (id === "lift-beast") { const b = this.decks.under(p), s = b && this.beastBy(b); if (b && s) { b.stock = b.stock.filter((o) => o !== s); this.pickUp(s); this.hud.say(`${BEASTS[s.kind].icon} Tap where it goes, or carry it ashore`, 1.8); } }
     else if (id === "feed-beast") {
@@ -2507,8 +2548,12 @@ class CozyGame implements Game {
   private putDown() {
     const p = this.who, c = this.stores.carried; if (!c) return;
     const bd = this.time - this.body.t < 0.2 ? this.body : { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, f = carryPose(c.kind).fwd + 0.05;
-    const x = bd.x - Math.sin(bd.yaw) * f, z = bd.z - Math.cos(bd.yaw) * f;
-    const y = this.stores.restAt(this.h.world, x, z, p.y, this.scene.waterY ?? 0);
+    // (before you, else to a side or behind: on a quay's edge, just off a boat, there is only water ahead)
+    let x = 0, z = 0, y: number | null = null;
+    if (!p.swimming) for (const a of [0, 0.8, -0.8, 1.57, -1.57, 2.4, -2.4, Math.PI]) {
+      x = bd.x - Math.sin(bd.yaw + a) * f; z = bd.z - Math.cos(bd.yaw + a) * f; y = this.stores.restAt(this.h.world, x, z, p.y, this.scene.waterY ?? 0);
+      if (y !== null) break;
+    }
     if (y === null || p.swimming) { this.hud.say("Nowhere to set it down here", 1.4); return; }
     this.stores.drop(x, y, z, bd.yaw); buzz(20); sfx("drop"); this.tour.event("drop");
     this.hud.say(`${HOLDS[c.kind].icon} Set down`, 1);
@@ -2516,8 +2561,8 @@ class CozyGame implements Game {
   private putAnimalDown() {
     const p = this.who, a = this.armful, herd = this.animalExtra();
     if (!a || !herd) return;
-    const x = p.x - Math.sin(p.yaw) * 0.75, z = p.z - Math.cos(p.yaw) * 0.75;
-    const y = p.swimming ? null : this.footing(x, p.footY, z);
+    let x = 0, z = 0, y: number | null = null; // (before you, else beside or behind you: see `putDown`)
+    if (!p.swimming) for (const t of [0, 0.8, -0.8, 1.57, -1.57, 2.4, -2.4, Math.PI]) { x = p.x - Math.sin(p.yaw + t) * 0.75; z = p.z - Math.cos(p.yaw + t) * 0.75; y = this.footing(x, p.footY, z); if (y !== null) break; }
     if (y === null) { this.hud.say("Find solid ground to set the animal down", 1.5); return; }
     this.landBeast(a, x, y, z);
     buzz(20); this.hud.say(`${BEASTS[a.kind].icon} The ${BEASTS[a.kind].name} is set down${hungry(a) ? ": it needs a while to graze before it gives anything" : " and will graze about here"}`, 1.8);
@@ -3266,6 +3311,7 @@ class CozyGame implements Game {
     if (p.kind === "standings") { this.standingsPanel(); return; }
     if (p.kind === "saves") { this.savesPanel(p.tab); return; }
     if (p.kind === "cargo") { this.cargoPanel(p.boat); return; }
+    if (p.kind === "well") { this.stowPanel([this.wellHold(p.boat)]); return; }
     if (p.kind === "wright") { this.wrightPanel(p); return; }
     if (p.kind === "boats") { const H = this.layout.harbours, h = H && this.harbourHere(); this.hud.panel(`${H ? (h ? `⚓ ${h.name}` : "⛵ Your boats") : "⛵ Boats & dock"} · 🪙 ${Math.floor(this.coins)}`, H ? this.harbourRows() : this.boatRows()); return; }
     if (p.kind === "boathouse") { this.hud.panel("🛎 Boathouse", this.boathouseRows()); return; }
@@ -3386,6 +3432,7 @@ class CozyGame implements Game {
       out.push({ id, name: w.name, icon: w.icon, n, cap, items, no: (k) => (w.roomFor(k) < 1 ? (n >= cap ? "It's fully loaded" : `Only a chest on it would take ${label(k).toLowerCase()}`) : null),
         put: (k, m) => this.shifted(k, w.pack(k, m, mine)), take: (k, m) => this.shifted(k, w.unpack(k, m, mine)), tip: `${w.load.length} of ${w.holds} crates on it. Goods in crates sell for more at a market` });
     }
+    for (const b of boats) if (b.well) out.push(this.wellHold(b));
     const st = this.stores.home; if (st && this.storeHere()) out.push(this.boxHold(st));
     if (this.atDepot() && this.ownsDepot()) {
       const { isle } = this.mart, g = this.network.at(isle), d = DEEDS.find((x) => x.id === depotId(isle))!;
@@ -3448,7 +3495,7 @@ class CozyGame implements Game {
   }
   /** the pack beside something it can be emptied into: a tap moves a stack across */
   private stowPanel(list: Hold[], id?: string) {
-    const bag = this.h.inventory, h = list.find((o) => o.id === id) ?? list[0], box = this.panel?.kind === "box", tabs = this.packTabs("stow"), title = "🎒 Put away and take out";
+    const bag = this.h.inventory, h = list.find((o) => o.id === id) ?? list[0], box = this.panel?.kind === "box" || this.panel?.kind === "well", aboard = this.panel?.kind === "box" ? this.panel.aboard : undefined, tabs = this.packTabs("stow"), title = "🎒 Put away and take out";
     if (!h) { this.hud.slots(title, tabs, { card: { icon: "🛒", name: "Nothing to put things in here", sub: "Stand by your cart or wagon, a chest, a crate or barrel, your home stores or your storehouse", btns: [] }, parts: [this.packPart(() => ({ dim: true, go: () => {} }))] }); return; }
     if (this.panel?.kind === "bag") this.panel.hold = h.id;
     const keep = (k: string) => inPouch(k) || this.isTool(k) || !!yardFor(k) || fillOf(k) >= 14, goods = Object.keys(bag).filter((k) => bag[k]! >= 1 && !keep(k) && !h.no(k));
@@ -3456,7 +3503,9 @@ class CozyGame implements Game {
     const inside = stacks(h.items), room = h.cap - h.n;
     this.hud.slots(title, tabs, {
       chips: !box && list.length > 1 ? list.map((o) => ({ label: `${o.icon} ${o.name} ${o.n}/${o.cap}`, on: o === h, go: () => this.open({ kind: "bag", tab: "stow", hold: o.id }) })) : undefined,
-      quick: [{ label: "Put away all goods", ok: goods.length > 0, go: all }],
+      quick: [{ label: h.id.startsWith("well:") ? "Put in all your catch" : "Put away all goods", ok: goods.length > 0, go: all },
+        ...(h.id.startsWith("well:") ? [{ label: "Take it all", ok: h.n > 0, go: () => { for (const [k, n] of Object.entries(h.items)) h.take(k, n); this.refreshPanel(); } }] : []),
+        ...(aboard ? [{ label: "Pick it up", ok: !this.stores.carried && !this.armful, go: () => this.liftOpen() }] : [])],
       parts: [
         { title: `${h.icon} ${h.name}`, note: `${h.n} of ${h.cap}`, share: h.n / Math.max(1, h.cap), over: room < 0, empty: `Empty. Tap something in your pack to put it in. ${h.tip ?? ""}`,
           tiles: inside.map((s) => ({ icon: this.iconFor(s.k), name: label(s.k), n: s.n, go: () => { h.take(s.k, s.n); this.refreshPanel(); } })) },
@@ -3464,6 +3513,11 @@ class CozyGame implements Game {
         ...(Object.keys(bag).some((k) => inPouch(k) && bag[k]! >= 1) ? [{ title: "Pouches and quiver", note: "Take no slots", tiles: Object.entries(bag).filter(([k, n]) => inPouch(k) && n >= 1).map(([k, n]) => { const no = h.no(k); return { icon: this.iconFor(k), name: label(k), n: Math.floor(n), dim: !!no, go: () => { if (no) this.hud.say(no, 1.8); else h.put(k, Infinity); this.refreshPanel(); } }; }) }] : []),
       ],
     });
+  }
+  /** the crate or barrel aboard that is open, up into your arms */
+  private liftOpen() {
+    const P = this.panel, b = P?.kind === "box" ? P.aboard : undefined, c = b && P?.kind === "box" ? b.loads.find((l) => l.c.items === P.box.items)?.c : null;
+    if (b && c && this.liftCargo(b, c)) this.hud.say("Tap where it goes, or press ✓. Step ashore to unload it", 2);
   }
   /** the home stores: what they hold, or what in your bag could go in */
   private storePanel(st: Box, put: boolean) {
@@ -3523,7 +3577,8 @@ class CozyGame implements Game {
       if (this.armful || this.stores.carried || !b.stock.includes(s)) return;
       b.stock = b.stock.filter((o) => o !== s); this.pickUp(s); this.save(); this.hud.say("Put it down where you want it to live", 2);
     } }));
-    this.hud.panel(`📦 ${classOf(b.spec.id)?.name ?? "Boat"} · ${b.hold.length + b.deckLoad.length}/${b.capacity} crates${b.stock.length ? ` · ${b.stock.length}/${b.stockCap} animals` : ""}`, [...beasts, ...row(b.hold, b.decked ? "in the hold" : "aboard"), ...row(b.deckLoad, "on deck")]);
+    const w = b.well ? this.wellHold(b) : null, tank = w ? [{ icon: w.icon, name: `${w.name} · ${w.n}/${w.cap}`, sub: Object.entries(w.items).map(([k, n]) => `${n} ${label(k)}`).join(", ") || "Empty", btn: "Open", ok: true, go: () => this.open({ kind: "well", boat: b }) }] : [];
+    this.hud.panel(`📦 ${classOf(b.spec.id)?.name ?? "Boat"} · ${b.hold.length + b.deckLoad.length}/${b.capacity} crates${b.stock.length ? ` · ${b.stock.length}/${b.stockCap} animals` : ""}`, [...tank, ...beasts, ...row(b.hold, b.decked ? "in the hold" : "aboard"), ...row(b.deckLoad, "on deck")]);
   }
   /** a crate aboard, opened where it stands: the box panel on it (it moves with her) */
   private openCargo(b: Boat, c: Cargo) {
@@ -4217,13 +4272,21 @@ class CozyGame implements Game {
     else if (tab === "goods") rows.push(...this.goodsRows());
     else if (tab === "sell") {
       const want = this.desk.wantRow(); if (want) rows.push(want);
-      if (!Object.entries(bag).some(([k, n]) => n >= 1 && priceOf(k))) rows.push({ icon: "🧺", name: "Nothing to sell yet", sub: "Fish, pick, harvest and cook, then bring it here", btn: "", ok: false, go: () => {} });
+      if (!Object.entries(bag).some(([k, n]) => n >= 1 && priceOf(k)) && !this.fleetIn(isle).some((b) => Object.keys(b.well?.items ?? {}).length)) rows.push({ icon: "🧺", name: "Nothing to sell yet", sub: "Fish, pick, harvest and cook, then bring it here", btn: "", ok: false, go: () => {} });
       for (const [k, n] of Object.entries(bag)) {
         const c = Math.floor(n), lot = this.trade.lot(isle, m, k, c, this.now);
         if (!lot || c < 1) continue;
         rows.push({ icon: this.iconFor(k), name: `${label(k)} × ${c}`, sub: `${+(rateAt(m, k) * this.trade.share(isle, k, this.now)).toFixed(1)} 🪙 each${this.desk.priceNote(k)}${PRESERVED.has(k) ? " · keeps: travels well" : ""}`, btn: `Sell ${lot}`, ok: true, go: () => {
           if (!((bag[k] ?? 0) >= c)) return;
           delete bag[k]; this.h.showInventory(); this.dealt("sold", { [k]: c }); this.earn("trader", lot * WORTH.loose); this.pay(lot); buzz([10, 30, 10]); this.tour.event("sell"); this.hud.say(`+${lot} 🪙`, 1); refresh();
+        } });
+      }
+      // (straight out of the live well of a boat of yours at this quay)
+      for (const b of new Set([...this.fleetIn(isle), ...(this.cargoBoat() ? [this.cargoBoat()!] : [])])) for (const [k, n] of Object.entries(b.well?.items ?? {})) {
+        const lot = this.trade.lot(isle, m, k, n, this.now), w = b.well!; if (!lot || n < 1) continue;
+        rows.push({ icon: this.iconFor(k), name: `${label(k)} × ${n}`, sub: `In your ${classOf(b.spec.id)!.name.toLowerCase()}'s ${this.wellHold(b).name.toLowerCase()}${this.desk.priceNote(k)}`, btn: `Sell ${lot}`, ok: true, go: () => {
+          if (b.well !== w || w.items[k] !== n) { refresh(); return; }
+          delete w.items[k]; delete w.ages[k]; this.dealt("sold", { [k]: n }); this.earn("trader", lot * WORTH.loose); this.pay(lot); buzz([10, 30, 10]); this.tour.event("sell"); this.hud.say(`+${lot} 🪙`, 1); this.save(); refresh();
         } });
       }
       const sh = this.cargoBoat();
@@ -4652,7 +4715,7 @@ class CozyGame implements Game {
     } });
     this.hud.panel("💾 Save & load", rows, tabs);
   }
-  private asLaid(b: Boat): Laid { return { id: b.spec.id!, hold: b.hold, deck: b.deckLoad, stock: b.stock.map(saved), crew: b.crew }; }
+  private asLaid(b: Boat): Laid { return { id: b.spec.id!, hold: b.manifest, deck: b.deckLoad, stock: b.stock.map(saved), crew: b.crew }; }
   /** the net comes in before she changes hands or goes to the yard */
   private bringIn() { if (this.trawl.out) this.landNet(); }
   /** the ship laid up is brought to the berth, and the one you sailed goes to the boatyard with all that is aboard her */
@@ -4677,7 +4740,7 @@ class CozyGame implements Game {
     this.bringIn();
     const keep = was?.unload() ?? [], stock = was?.stock ?? [], crew = was?.crew ?? 0;
     this.newShip(c, at); const sh = this.ship!;
-    for (const b of keep) sh.stow({ ...b, at: undefined });
+    for (const b of keep) if (!sh.stow({ ...b, at: undefined }) && b.kind === "well") for (const [k, n] of Object.entries(b.items)) give(this.h.inventory, k, n); // (no well in her: the catch goes in your bag)
     for (const s of stock) { const q = sh.place(s.size, false) ?? sh.place(s.size, true); if (q) sh.stock.push({ ...s, at: q, home: [q[0], q[2]], to: null }); }
     sh.crew = crew; this.mooring.post?.({ id: c.id, ...at });
     this.pay(-cost); buzz([20, 40, 20, 40]); sfx("bell"); this.tour.event("buy-boat");
@@ -4696,7 +4759,7 @@ class CozyGame implements Game {
     if (this.ship && this.ship.spec.id !== was) this.laid = this.asLaid(this.ship);
     if (this.seated && this.boat === this.ship) { this.seated = false; this.boat = this.boats[0]!; }
     this.newShip(c, berthFor(this.layout.berth, FORMS[c.id as HullId]));
-    for (const h of keep) this.ship!.stow({ ...h, at: undefined });
+    for (const h of keep) if (!this.ship!.stow({ ...h, at: undefined }) && h.kind === "well") for (const [k, n] of Object.entries(h.items)) give(this.h.inventory, k, n);
     for (const s of stock) { const at = this.ship!.place(s.size, false) ?? this.ship!.place(s.size, true); if (at) this.ship!.stock.push({ ...s, at, home: [at[0], at[2]], to: null }); }
     this.ship!.crew = c.solo ? 0 : crew;
     this.pay(-cost); buzz([20, 40, 20, 40]); this.tour.event("buy-boat");
@@ -4970,7 +5033,9 @@ class CozyGame implements Game {
     const eye = this.h.aimFrom?.() ?? p.eye, dir = this.h.rayDir(ndc), c = this.stores.carried, a = this.armful;
     if (c || a) { if (this.loader.on) { if (this.loader.tap(b, c ? sizeOf(c) : a!.size, eye, dir, p)) this.setHere(); else buzz(5); } return true; }
     const h = aimAboard(b, eye, dir, p);
-    if (h?.c) { if (this.liftCargo(b, h.c)) this.hud.say("Tap where it goes, tap again to set it down", 1.8); return true; }
+    if (h?.c && !setting.pack) { if (this.liftCargo(b, h.c)) this.hud.say("Tap where it goes, tap again to set it down", 1.8); return true; }
+    if (h?.c) { buzz(8); this.openCargo(b, h.c); return true; } // (opened, as ashore: what is in it, and picking it up)
+    if (h && b.well && this.wellBy(b) && b.wells.some((q) => h.p[0] > q.x0 - 0.05 && h.p[0] < q.x1 + 0.05 && h.p[2] > q.z0 - 0.05 && h.p[2] < q.z1 + 0.05 && h.p[1] < q.y1 + 0.2)) { this.press("live-well"); return true; }
     if (h?.s) { b.stock = b.stock.filter((o) => o !== h.s); this.pickUp(h.s); return true; }
     return false;
   }
@@ -5073,12 +5138,12 @@ class CozyGame implements Game {
       if (!this.netSeat) for (const [id, e] of this.netHeld) if (this.netCarriers.has(e.seat) && !list.some((c) => c.seat === e.seat)) { const c = this.netCarriers.get(e.seat)!; this.netHeld.delete(id); this.stores.upsert({ ...e.b, x: c.x, y: this.scene.heightAt(c.x, c.z), z: c.z, yaw: c.yaw, held: false } as NetBox); }
       this.friends = list; this.netCarriers = new Map(list.map((c) => [c.seat, c]));
     },
-    holds: () => this.boats.filter((b) => b.spec.id).map((b) => ({ id: b.spec.id!, hold: b.hold, deck: b.deckLoad, stock: b.stock.map(saved) })),
+    holds: () => this.boats.filter((b) => b.spec.id).map((b) => ({ id: b.spec.id!, hold: b.manifest, deck: b.deckLoad, stock: b.stock.map(saved) })),
     setHold: (id, hold, deck, stock) => {
       const b = this.boats.find((o) => o.spec.id === id); if (!b) return;
       b.setCargo(hold.map((c) => ({ ...c })), deck.map((c) => ({ ...c })));
       if (stock) { restock(b, stock); for (const s of b.stock) this.gone(s.id); }
-      if (this.panel?.kind === "cargo") this.refreshPanel();
+      if (this.panel?.kind === "cargo" || this.panel?.kind === "well" || (this.panel?.kind === "bag" && this.panel.tab === "stow")) this.refreshPanel();
     },
     tap: (p, dir, tool, seed, yard) => {
       if (tool === "do") { try { this.done(JSON.parse(yard ?? "null")); } catch { /* not ours */ } return; }
@@ -5218,7 +5283,7 @@ const hearts = (n: number) => "♥".repeat(n) + "♡".repeat(HEARTS - n);
 const POT = setting.lake ? "creel" : "pot", POT_ICON = setting.lake ? "🦞" : "🦀";
 const before2 = (b: { x: number; z: number; yaw: number }, d: number, p: { x: number; z: number }): [number, number] => [b.x + Math.sin(b.yaw) * d - p.x, b.z + Math.cos(b.yaw) * d - p.z];
 /** what comes out of the sea (it lives on in a boat's live well) */
-const CATCHES = new Set(SPECIES.map((s) => s.item));
+const CATCHES = { has: (k: string) => SPECIES.some((s) => s.item === k) };
 const STATION_ICON: Record<Spot["at"], string> = { quern: "🌾", oven: "🔥", pot: "🍲", press: "🫒", jars: "🫙", rack: "🎏", compost: "🪱", smoke: "💨", vat: "🍇" };
 const STATION_VERB: Record<Spot["at"], string> = { quern: "Grind", oven: "Bake", pot: "Cook", press: "Press", jars: "Preserve", rack: "Dry", compost: "Compost", smoke: "Smoke", vat: "Tread" };
 

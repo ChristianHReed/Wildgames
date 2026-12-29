@@ -69,6 +69,8 @@ export type BoatSpec = {
   deckCrates?: number;
   /** how many animals she takes */
   beasts?: number;
+  /** how many of the catch her live well holds (game/fleet.ts) */
+  well?: number;
   /** yours: you may take the helm (the others belong to the islanders) */
   owned?: boolean;
   /** her paint, sails and fittings (game/shipwright.ts) */
@@ -78,6 +80,8 @@ export type BoatSpec = {
  * A crate (or barrel, or jar) aboard: what it is, what is in it (game/storage.ts `Box` fits), and where it stands in
  * her frame (x, foot, z, yaw). Without `at` (an older save, goods packed at a market) she finds it a place herself.
  */
+/** the live well's catch, among the cargo of a save (`manifest`) */
+const WELL = "well";
 export type Cargo = { kind: string; items: Record<string, number>; ages?: Record<string, number>; at?: At; /** a job's own crate (game/errands.ts) */ tag?: string };
 export const sizeOf = (c: { kind: string }): Size => BOX_SIZE[c.kind as BoxKind] ?? BOX_SIZE.crate;
 
@@ -171,6 +175,8 @@ export class Boat {
   private bump = 0;
   /** the cargo below (or anywhere in an open boat) and on deck, and how many she carries in all, wherever they stand */
   hold: Cargo[] = [];
+  /** what is alive in her well (null: she has none) */
+  well: { items: Record<string, number>; ages: Record<string, number> } | null = null;
   deckLoad: Cargo[] = [];
   readonly capacity: number;
   /** the animals aboard (game/livestock.ts), and how many she takes */
@@ -201,6 +207,7 @@ export class Boat {
     this.rig = s.rig; this.LH = f.L * this.g; this.k = this.LH / 2.3;
     this.x = s.x; this.z = s.z; this.yaw = s.yaw; this.start = { x: s.x, z: s.z };
     this.decked = f.deck !== null; this.capacity = (s.crates ?? 0) + (s.deckCrates ?? 0); this.stockCap = s.beasts ?? 0;
+    if (s.well) this.well = { items: {}, ages: {} };
     this.deckY = (f.deck ?? f.floor) * this.g;
     this.built = this.build();
     this.walls = this.wallTable(f.floor);
@@ -215,7 +222,7 @@ export class Boat {
     if (g !== 1) {
       for (let i = 0; i < b.tris.length; i += 6) { b.tris[i] = b.tris[i]! * g; b.tris[i + 1] = b.tris[i + 1]! * g; b.tris[i + 2] = b.tris[i + 2]! * g; }
       const big = (q: Solid) => ({ x0: q.x0 * g, y0: q.y0 * g, z0: q.z0 * g, x1: q.x1 * g, y1: q.y1 * g, z1: q.z1 * g });
-      b.solids = b.solids.map(big); b.fittings = b.fittings.map(big);
+      b.solids = b.solids.map(big); b.fittings = b.fittings.map(big); b.wells = b.wells.map(big);
       const sc = (p: { x: number; y: number; z: number }) => { p.x *= g; p.y *= g; p.z *= g; };
       for (const p of [b.galley, b.chart, b.hatch, b.foot, ...b.bunks, ...b.crew]) if (p) sc(p);
       for (const v of [...b.holdSlots, ...b.deckSlots, b.cathead]) { v[0] *= g; v[1] *= g; v[2] *= g; }
@@ -462,8 +469,22 @@ export class Boat {
     for (const [x, z] of spots) { const f = fit(h, all, s, x, z, 0, feet); if (f.ok && f.at[1] < feet + 1) return f.at; }
     return null;
   }
+  /** a place for a thing near (x, z), wherever that is aboard on the level you stand on: the nearest that will do, turned another way if need be */
+  berth(s: Size, x: number, z: number, yaw: number, feet: number, extra: readonly Clear[] = []): Fit | null {
+    const h = this.inside, all = [...this.loads, ...this.stockLoads], B = this.form.B * this.g, spots: [number, number][] = [];
+    for (const p of [...this.built.holdSlots, ...this.built.deckSlots]) spots.push([p[0], p[2]]);
+    for (let a = -this.LH; a < this.LH; a += 0.2) for (let c = -B; c < B; c += 0.2) spots.push([a, c]);
+    const far = (p: [number, number]) => Math.hypot(p[0] - x, p[1] - z); spots.sort((p, q) => far(p) - far(q));
+    for (const clear of [extra, []]) for (const up of [0.6, 9]) for (const p of spots) for (const t of [yaw, 0, Math.PI / 2]) { const f = fit(h, all, s, p[0], p[1], t, feet, clear); if (f.ok && Math.abs(f.at[1] - feet) < up) return f; }
+    return null;
+  }
   /** load a crate: where its `at` says, else she finds it a place, below or on deck as `where` says (false when full) */
   stow(c: Cargo, where: "hold" | "deck" | "any" = "any") {
+    if (c.kind === WELL) { // (the catch of a boat traded in)
+      if (!this.well) return Object.keys(c.items).length === 0;
+      for (const [k, n] of Object.entries(c.items)) { this.well.items[k] = (this.well.items[k] ?? 0) + n; this.well.ages[k] = Math.max(this.well.ages[k] ?? 0, c.ages?.[k] ?? 0); }
+      return true;
+    }
     if (this.room < 1) return false;
     let below = !this.decked || where !== "deck";
     if (c.at) below = !this.decked || this.below(c.at[1]);
@@ -496,13 +517,20 @@ export class Boat {
     this.cargoChanged();
   }
   /** everything aboard, as a save or a friend online has it */
-  setCargo(hold: readonly Cargo[] = [], deck: readonly Cargo[] = []) { this.hold = [...hold]; this.deckLoad = [...deck]; this.cargoChanged(); }
+  setCargo(hold: readonly Cargo[] = [], deck: readonly Cargo[] = []) {
+    const w = hold.find((c) => c.kind === WELL); if (w && this.well) this.well = { items: { ...w.items }, ages: { ...w.ages } }; // (none told of: it is as it was)
+    this.hold = hold.filter((c) => c.kind !== WELL); this.deckLoad = [...deck]; this.cargoChanged();
+  }
+  /** her hold as a save or a friend online is told of it: what is in her live well goes along */
+  get manifest(): Cargo[] { return this.well ? [...this.hold, { kind: WELL, items: this.well.items, ages: this.well.ages }] : this.hold; }
+  /** her live well, or the tubs, in her own frame */
+  get wells(): readonly Solid[] { return this.built.wells; }
   /** the cargo was changed from outside (a friend online loaded or sold it): draw it afresh */
   cargoChanged() { this.cargoMesh = null; this.loadCache = null; this.stirred = true; this.reloaded = true; }
   /** how many more she carries */
   get room() { return this.capacity - this.hold.length - this.deckLoad.length; }
   /** take everything out of the hold and off the deck */
-  unload() { const h = [...this.hold, ...this.deckLoad]; this.setCargo(); return h; }
+  unload() { const h = [...this.manifest, ...this.deckLoad]; this.setCargo(); if (this.well) this.well = { items: {}, ages: {} }; return h; }
   /** a crate on deck goes over the side (a storm's sea): one with nothing on it, nearest the rail */
   lose() {
     const free = this.loads.filter((l) => this.deckLoad.includes(l.c) && !onTop<Load>(l, [...this.loads, ...this.stockLoads]).length).sort((p, q) => Math.abs(q.at[2]) - Math.abs(p.at[2]));

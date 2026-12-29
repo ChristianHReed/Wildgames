@@ -33,8 +33,8 @@ export type BoatClass = {
   trade: "fish" | "cargo";
   /** the net she can tow (game/net.ts): how many fish it holds, and how many shoals' worth it takes a second */
   net?: { cap: number; rate: number };
-  /** a live well: what you caught keeps fresh in your bag while you are aboard */
-  well?: boolean;
+  /** a live well, and how many of the catch it holds: they keep fresh in it, and in your bag while you are aboard */
+  well?: number;
   /** too small to carry a hired hand */
   solo?: boolean;
 };
@@ -42,7 +42,7 @@ export type BoatClass = {
 export const FLEET: BoatClass[] = [
   { id: "rowboat", name: "Rowboat", icon: "🚣", blurb: "A clinker church boat · calm water by the home islands · 1 crate, 1 animal", price: 0, len: 4.6, dock: 1, rig: "oars", scale: 1, seaworthy: 0, crates: 1, deckCrates: 0, beasts: 1, crew: 0, decked: false, paint: hex("#c0452f"), trade: "fish" },
   { id: "smack", name: "Fishing sailboat", icon: "⛵", blurb: "A small dhow: a tall grey lateen sail, a jib, a deckhouse under a canopy · near islands · fish bite sooner · 2 crates, 2 animals", price: 150, len: 8.4, dock: 1, rig: "dinghy", scale: 1.2, seaworthy: 1, crates: 2, deckCrates: 0, beasts: 2, crew: 0, decked: false, paint: hex("#925f41"), bites: 0.6, trade: "fish", solo: true, net: { cap: 16, rate: 0.22 } },
-  { id: "lugger", name: "Fishing lugger", icon: "🛥️", blurb: "A painted bragozzo with a wide working deck: a big net, a live well that keeps your catch fresh, fish bite soonest · open water · 3 crates, 2 animals · room for hands", price: 700, len: 10.6, dock: 2, rig: "dinghy", scale: 1.6, seaworthy: 2, crates: 3, deckCrates: 0, beasts: 2, crew: 0, decked: false, paint: hex("#2f6f8f"), bites: 0.5, trade: "fish", net: { cap: 40, rate: 0.42 }, well: true },
+  { id: "lugger", name: "Fishing lugger", icon: "🛥️", blurb: "A painted bragozzo with a wide working deck: a big net, a live well that keeps your catch fresh, fish bite soonest · open water · 3 crates, 2 animals · room for hands", price: 700, len: 10.6, dock: 2, rig: "dinghy", scale: 1.6, seaworthy: 2, crates: 3, deckCrates: 0, beasts: 2, crew: 0, decked: false, paint: hex("#2f6f8f"), bites: 0.5, trade: "fish", net: { cap: 40, rate: 0.42 }, well: 40 },
   { id: "cog", name: "Trading cog", icon: "📦", blurb: "Castles fore and aft, a square sail to brace, a hold below: 6 crates, 5 animals · open water", price: 600, len: 11.2, dock: 2, rig: "sail", scale: 2.4, seaworthy: 2, crates: 4, deckCrates: 2, beasts: 5, crew: 0, decked: true, paint: hex("#8b6a45"), bites: 0.75, trade: "cargo" },
   { id: "merchant", name: "Merchant vessel", icon: "🚢", blurb: "A three-masted xebec: three lateen sails, a carved stern gallery, galley and bunks below: 16 crates, 10 animals · the far islands · needs 2 hands", price: 1800, len: 17.4, dock: 3, rig: "sail", scale: 3.3, seaworthy: 3, crates: 12, deckCrates: 4, beasts: 10, crew: 2, decked: true, paint: hex("#a08463"), bites: 0.75, trade: "cargo" },
 ];
@@ -76,5 +76,5 @@ export const CREW_FEE = 40;
 
 /** a ship of this class moored at a berth */
 export function specOf(c: BoatClass, at: { x: number; z: number; yaw: number }): BoatSpec {
-  return { x: at.x, z: at.z, yaw: at.yaw, scale: c.scale, seed: 80 + FLEET.indexOf(c), paint: c.paint, rig: c.rig, id: c.id, seaworthy: c.seaworthy, crates: c.crates, deckCrates: c.deckCrates, beasts: c.beasts, decked: c.decked, owned: true };
+  return { x: at.x, z: at.z, yaw: at.yaw, scale: c.scale, seed: 80 + FLEET.indexOf(c), paint: c.paint, rig: c.rig, id: c.id, seaworthy: c.seaworthy, crates: c.crates, deckCrates: c.deckCrates, beasts: c.beasts, decked: c.decked, well: c.well, owned: true };
 }

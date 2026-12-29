@@ -195,7 +195,7 @@ const LONGSHIP: HullForm = {
       for (const [x, z] of [[4.75, -0.42], [5.25, 0.36]] as const) {
         t.cylinder("y", x, F + 0.26, z, 0.4, 0.52, 12, C.oakL, WATER); for (const y of [0.1, 0.4]) t.cylinder("y", x, F + y, z, 0.415, 0.05, 12, C.iron);
         t.cylinder("y", x, F + 0.525, z, 0.36, 0.012, 12, WATER); t.ellipsoid(x + 0.05, F + 0.535, z - 0.08, 0.17, 0.025, 0.05, 0.5, 6, () => FISH); t.ellipsoid(x - 0.1, F + 0.535, z + 0.12, 0.14, 0.025, 0.045, -0.7, 6, () => FISH);
-        solids.push({ x0: x - 0.38, y0: F - 0.1, z0: z - 0.38, x1: x + 0.38, y1: F + 0.53, z1: z + 0.38 });
+        const tub = { x0: x - 0.38, y0: F - 0.1, z0: z - 0.38, x1: x + 0.38, y1: F + 0.53, z1: z + 0.38 }; solids.push(tub); b.wells.push(tub);
       }
       // aft: the net in a heap with its floats, and the helmsman's bench
       for (const [x, z, r, h] of [[-4.75, 0.42, 0.36, 0.24], [-4.9, 0.1, 0.3, 0.18]] as const) t.ellipsoid(x, F + h * 0.4, z, r, h, r * 0.85, 0.3, 9, (lat, lon) => ((Math.floor(lat * 9) + Math.floor(lon * 14)) % 2 ? HIDE : hex("#6f5a40")));
@@ -213,7 +213,7 @@ const LONGSHIP: HullForm = {
 export const NORSE: BoatClass[] = [
   { id: "faering", name: "Færing", icon: "🛶", blurb: "A four-oared fjord boat with a little square sail: quick, shallow and yours to sail alone · fish bite a little sooner · 1 crate, 1 animal", price: 80, len: 6.5, dock: 1, rig: "sail", scale: 1.4, seaworthy: 1, crates: 1, deckCrates: 0, beasts: 1, crew: 0, solo: true, decked: false, paint: hex("#a87b50"), bites: 0.8, trade: "fish" },
   { id: "knarr", name: "Knarr", icon: "⛵", blurb: "The Norse ocean trader: broad and deep, an open hold between two half decks: 10 crates, 6 animals · holds her own in Rán's deep · one of you can sail her", price: 1150, len: 14.2, dock: 3, rig: "sail", scale: 3, seaworthy: 3, crates: 10, deckCrates: 0, beasts: 6, crew: 0, decked: false, paint: hex("#8a6443"), bites: 0.75, trade: "cargo" },
-  { id: "longship", name: "Longship", icon: "🐉", blurb: "A dragon at the bow and shields along the rail: the fastest thing afloat, a great net for 60 fish, tubs that keep the catch alive · holds her own in Rán's deep · 6 crates, 2 animals · needs 2 hands", price: 2400, len: 17.8, dock: 3, rig: "sail", scale: 3.4, seaworthy: 3, crates: 6, deckCrates: 0, beasts: 2, crew: 2, decked: false, paint: hex("#6d4a31"), bites: 0.5, trade: "fish", net: { cap: 60, rate: 0.55 }, well: true },
+  { id: "longship", name: "Longship", icon: "🐉", blurb: "A dragon at the bow and shields along the rail: the fastest thing afloat, a great net for 60 fish, tubs that keep the catch alive · holds her own in Rán's deep · 6 crates, 2 animals · needs 2 hands", price: 2400, len: 17.8, dock: 3, rig: "sail", scale: 3.4, seaworthy: 3, crates: 6, deckCrates: 0, beasts: 2, crew: 2, decked: false, paint: hex("#6d4a31"), bites: 0.5, trade: "fish", net: { cap: 60, rate: 0.55 }, well: 60 },
 ];
 /** put them in with the rest, each before the next dearer one */
 export function norseBoats() {

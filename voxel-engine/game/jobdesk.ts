@@ -251,7 +251,7 @@ export class JobDesk implements Extra, TalkInteraction {
   // ── goods ──
   private boxesNear() { const m = this.h.market; return m ? this.h.stores.boxes.filter((b) => b !== this.h.stores.carried && Math.hypot(b.x - m.x, b.z - m.z) < GOODS_NEAR) : []; }
   private get depot() { return this.h.depot() ? this.h.network().at(this.h.isle).items : null; }
-  private holds(): { items: Record<string, number> }[] { const sh = this.h.shipAtQuay(); return [...this.boxesNear(), ...(sh ? [...sh.hold, ...sh.deckLoad] : []), ...this.h.carts().flatMap((w) => w.load.filter((b) => !b.tag))]; }
+  private holds(): { items: Record<string, number> }[] { const sh = this.h.shipAtQuay(); return [...this.boxesNear(), ...(sh ? [...sh.hold, ...sh.deckLoad, ...(sh.well ? [sh.well] : [])] : []), ...this.h.carts().flatMap((w) => w.load.filter((b) => !b.tag))]; }
   /** how many of a job's things are here to hand over */
   private here(j: { item?: string }) { return Math.floor(this.h.bag()[j.item!] ?? 0) + this.holds().reduce((a, b) => a + Math.floor(b.items[j.item!] ?? 0), 0) + Math.floor(this.depot?.[j.item!] ?? 0); }
   /** take n of a thing from the bag, then the containers by the stall, then the ship, then your warehouse here */
