@@ -319,7 +319,7 @@ export class JobDesk implements Extra, TalkInteraction {
     if (this.jobs.active.length >= MOST) return `You have ${MOST} jobs already: finish one first`;
     if (this.jobs.clash(j)) return `Finish your other job with ${label(j.item!).toLowerCase()} first`;
     const cls = classOf(this.h.shipClass()), far = seaFor(j.from, j.to) > (cls?.seaworthy ?? 0);
-    if (j.kind === "crates" && (cls ? cls.crates + cls.deckCrates : 0) < j.n! / CRATE_FILL) return `Needs a boat that carries ${j.n! / CRATE_FILL} crate${j.n! > CRATE_FILL ? "s" : ""}`;
+    if (j.kind === "crates" && !(cls && cls.crates + cls.deckCrates)) return `Needs a boat that carries ${j.n! / CRATE_FILL} crate${j.n! > CRATE_FILL ? "s" : ""}`;
     if ((j.kind === "crates" || j.kind === "passenger") && far) return "Needs a trading cog or bigger: the sea is rough on the way";
     return "";
   }

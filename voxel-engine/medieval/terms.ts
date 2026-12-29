@@ -294,8 +294,8 @@ const PORT = `From the harbourmaster at ${TOWN3}, where the river meets the sea`
 norseBoats();
 { // (the Norse boats, each beside today's of its size)
   const add = (ch: string, before: string | null, id: string, unlocks: string[], rank?: number) => { const b = classOf(id)!, l = CHAPTERS.find((o) => o.id === ch)!.steps, i = before ? l.findIndex((s) => s.id === before) : l.length; l.splice(i, 0, { id, kind: "boat", icon: b.icon, name: b.name, price: b.price, unlocks, ...(rank ? { rank } : {}) }); };
-  add("start", "smack", "faering", ["Four oars' worth of boat with a little square sail", "The cheapest way onto the water under sail", "1 crate, 1 animal"]);
-  add("trader", "merchant", "knarr", ["10 crates and 6 animals, and no hands to pay", "Takes the open sea: Rán's deep, for the fishing and the sunken gold", "Sell from her hold at any town's landing"], 3);
+  add("start", "smack", "faering", ["Four oars' worth of boat with a little square sail", "The cheapest way onto the water under sail", "About 10 crates, 1 animal"]);
+  add("trader", "merchant", "knarr", ["As many crates as fit, 6 animals, and no hands to pay", "Takes the open sea: Rán's deep, for the fishing and the sunken gold", "Sell from her hold at any town's landing"], 3);
   add("fisher", null, "longship", ["The dragon-headed longship: the fastest thing afloat", "A net for 60 fish, and tubs that keep the catch fresh", "Takes the open sea: Rán's deep, for the fishing and the sunken gold"], 4);
 }
 for (const ch of CHAPTERS) {
@@ -319,11 +319,11 @@ say("brass", ["Reaches 12 m down: pike and char, lobster and grouper", "4 slips 
 say("deep", ["The giants: catfish and sturgeon, tuna and swordfish", "Casts 24 m · 5 slips · rare fish bite more"]);
 say("deckhand", ["Fish in your stores every morning", "60 🪙 a day"]);
 say("captain", ["A second wagon that trades while you do something else", "She keeps half of what each round makes, and you get the rest at dawn", "Ride along to Millwath or home again on the seat beside her"]);
-say("smack", ["Sail with the wind, faster than rowing: over the lake and down the river", "Fish bite sooner · tows a net", "2 crates, 2 animals"]);
+say("smack", ["Sail with the wind, faster than rowing: over the lake and down the river", "Fish bite sooner · tows a net", "As many crates as fit, 2 animals"]);
 say("net", ["Shoot it from a fishing boat and sail: it fills with whatever is running", "16 fish in one haul from the sailboat, 40 from a lugger, 60 from a longship"]);
 say("lugger", ["A wide working deck, a big net and a live well: your catch stays fresh aboard", "Fish bite soonest from her", "You keep her and a trading ship both"]);
-say("cog", ["6 crates and 5 animals, down the river and up again", "Sell from her hold at any town's landing: crates pay 30% more", "A deck to walk on"]);
-say("merchant", ["16 crates and 10 animals: the biggest trade runs", "She sails the river too, all the way up to the lake"]);
+say("cog", ["As many crates as fit and 5 animals, down the river and up again", "Sell from her hold at any town's landing: crates pay 30% more", "A deck to walk on"]);
+say("merchant", ["As many crates as fit and 10 animals: the biggest trade runs", "She sails the river too, all the way up to the lake"]);
 say("cottage", ["A bigger house: a second room, and a pergola to sit under"]);
 say("farmhouse", ["Two storeys under the thatch, with a stair up to your bed", "More room on the walls and floors for what you find and win"]);
 say("pots", ["Three creels to set in the lake or the river", "Come back for crayfish, now and then an eel"]);
