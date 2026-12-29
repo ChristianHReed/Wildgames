@@ -22,7 +22,7 @@ const OFF = 0.36, REACH = 0.95;
 /** a thing must rise at least this far over your feet, within this far of you, to be climbed (less is jumped on, less steep is walked) */
 const TALL = 1.3, NEAR = 1.0;
 /** how long you push into it before you take hold (s) */
-const PUSH = 0.28;
+const PUSH = 0.4;
 const RAYS = Array.from({ length: 12 }, (_, i) => [Math.cos((i * Math.PI) / 6), Math.sin((i * Math.PI) / 6)] as const);
 
 export class Climb {

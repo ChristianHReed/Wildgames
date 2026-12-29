@@ -72,7 +72,7 @@ const stones = [M.stone, M.stoneA, M.stoneB, M.stoneC] as const;
 const WATER = hex("#5d95a3") as RGB, WATER_B = hex("#79b0ba") as RGB;
 
 export function ashTree(): Part[] {
-  const wood = GROW.leaves(), leaf = GROW.leaves(), cells = new Tris(), r = rng(9118), spray = rng(9123), t = wood.t, [barkA, barkB] = GROW.bark, moss = hex("#66793f"), mossB = hex("#7b8a50");
+  const wood = GROW.leaves(), leaf = GROW.leaves(), cells = new Tris(), r = rng(9118), spray = rng(9124), t = wood.t, [barkA, barkB] = GROW.bark, moss = hex("#66793f"), mossB = hex("#7b8a50");
   const hide = (i: number): RGB => ((i * 5) % 7 < 4 ? barkA : barkB);
   // the trunk: ridged, mossy at its foot. (Its cells are the same tube)
   const ys = GIRTH.map(([y]) => y), trunk = ys.map((y): V3 => [0, y, 0]), RIB = 18;
