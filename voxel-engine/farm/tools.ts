@@ -9,15 +9,16 @@
  */
 import { fromCells, faces, encode, Out, smoothCells, type SmoothOpts } from "../voxelcore";
 import { STEPS } from "./farm-scene";
+import { glow, LAMP } from "./fittings";
 import { bowTips as tied, isPole, LEFT_AT, weaponMesh } from "./weapons";
 
 export type ToolKind = "break" | "place" | "axe" | "scythe" | "sword" | "bow"
   /** the other weapons (game/arms.ts) */
   | "spear" | "waraxe" | "seax" | "great" | "throw"
   /** the game's tools (game/kit.ts): empty hands, the gardener's and the fisher's; the viewer leaves their taps to the game */
-  | "hands" | "hoe" | "can" | "trowel" | "sickle" | "rod" | "pots" | "spade" | "pick";
+  | "hands" | "hoe" | "can" | "trowel" | "sickle" | "rod" | "pots" | "spade" | "pick" | "lantern";
 /** tools whose taps only the game acts on (the sickle mows like the scythe when the game leaves a tap alone) */
-export const GAME_TOOLS: ReadonlySet<ToolKind> = new Set<ToolKind>(["hands", "hoe", "can", "trowel", "rod", "pots", "spade", "pick"]);
+export const GAME_TOOLS: ReadonlySet<ToolKind> = new Set<ToolKind>(["hands", "hoe", "can", "trowel", "rod", "pots", "spade", "pick", "lantern"]);
 type V3 = readonly [number, number, number];
 type RGB = readonly [number, number, number];
 
@@ -213,6 +214,23 @@ const can = () => model("can", (v) => {
   v.rod([0, -0.25, 0.08], [0, -0.07, 0.3], 0.013, ZINC);
   v.box(-0.035, -0.09, 0.29, 0.035, -0.04, 0.33, ZINC_D); // the rose
 });
+/** the hand lantern: an iron frame with a peaked cap, hung by its ring from the fist, its flame behind horn panes (`LANTERN_LIGHT` below the grip) */
+export const LANTERN_LIGHT = -0.2;
+const lanternFrame = () => model("lantern", (v) => {
+  v.rod([0, 0, -0.03], [0, 0, 0.03], 0.006, IRON); for (const e of [-1, 1]) v.rod([0, 0, e * 0.03], [0, -0.075, e * 0.045], 0.006, IRON); fist(v, 0); // the bail
+  v.box(-0.03, -0.09, -0.03, 0.03, -0.07, 0.03, IRON); v.box(-0.05, -0.11, -0.05, 0.05, -0.09, 0.05, IRON); v.box(-0.07, -0.125, -0.07, 0.07, -0.11, 0.07, BRASS); // the cap, in steps
+  for (const a of [-1, 1]) for (const b of [-1, 1]) v.box(a * 0.055 - 0.01, -0.275, b * 0.055 - 0.01, a * 0.055 + 0.01, -0.12, b * 0.055 + 0.01, IRON); // the posts
+  v.box(-0.07, -0.29, -0.07, 0.07, -0.275, 0.07, IRON); v.box(-0.05, -0.3, -0.05, 0.05, -0.29, 0.05, IRON); // the foot
+});
+const lanterns = new Map<Float32Array, Float32Array>();
+const lantern = () => {
+  const f = lanternFrame(); let m = lanterns.get(f); if (m) return m;
+  const out = [...f], pane = glow(LAMP), hot = glow([1, 0.93, 0.68]), w = 0.052, y0 = -0.275, y1 = -0.125;
+  const quad = (a: V3, b: V3, c: V3, d: V3, col: RGB) => { for (const p of [a, b, c, a, c, d]) out.push(...p, ...col, f[6]!); };
+  const wall = (r: number, lo: number, hi: number, col: RGB) => { for (const [x, z] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) quad([x * r + z * r, lo, z * r - x * r], [x * r - z * r, lo, z * r + x * r], [x * r - z * r, hi, z * r + x * r], [x * r + z * r, hi, z * r - x * r], col); };
+  wall(w, y0, y1, pane); wall(w + 0.002, -0.235, -0.175, hot); // (brighter where the flame stands)
+  lanterns.set(f, (m = new Float32Array(out))); return m;
+};
 /** a hand trowel: a short handle and a pointed scoop */
 const trowel = () => model("trowel", (v) => {
   v.box(-0.018, -0.07, -0.018, 0.018, 0.06, 0.018, WOOD); fist(v, -0.005);
@@ -253,7 +271,7 @@ const crabPot = () => model("crab-pot", (v) => {
 
 /** how long one swing takes (s), and when in it the blow lands (0..1) */
 export const SWING: Record<ToolKind, number> = { break: 0.32, place: 0.26, axe: 0.42, scythe: 0.5, sword: 0.36, bow: 0.3, spear: 0.5, waraxe: 0.6, seax: 0.3, great: 0.8, throw: 0.45,
-  hands: 0.25, hoe: 0.46, spade: 0.5, pick: 0.42, can: 0.8, trowel: 0.36, sickle: 0.4, rod: 0.55, pots: 0.6 };
+  hands: 0.25, hoe: 0.46, spade: 0.5, pick: 0.42, can: 0.8, trowel: 0.36, sickle: 0.4, rod: 0.55, pots: 0.6, lantern: 0.3 };
 export const IMPACT = 0.45;
 
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -351,6 +369,9 @@ export function toolMesh(kind: ToolKind, eye: number[], dir: number[], s: ToolSt
   } else if (kind === "can") { // tipped forward to pour, and back
     tilt = curve(t, -0.05, -0.1, 0.85); turn = -0.12;
     grip = [0.28, -0.1 + bob, 0.48 + Math.sin(Math.PI * t) * 0.08]; m = can();
+  } else if (kind === "lantern") { // held up beside you, hanging straight
+    tilt = 0; turn = -0.1;
+    grip = [0.4, -0.02 + bob, 0.72]; m = lantern();
   } else if (kind === "trowel") { // pushed down and forward into the soil
     tilt = curve(t, 0.35, 0.1, 1.35); turn = -0.15;
     grip = [0.26, -0.27 + bob - Math.sin(Math.PI * t) * 0.08, 0.42 + Math.sin(Math.PI * t) * 0.14]; m = trowel();
@@ -439,6 +460,7 @@ export function heldModel(kind: ToolKind, rgb: RGB, id?: string): Float32Array {
   if (kind === "hoe") return hoe();
   if (kind === "spade") return spade();
   if (kind === "can") return can();
+  if (kind === "lantern") return lantern();
   if (kind === "trowel") return trowel();
   if (kind === "sickle") return sickle();
   if (kind === "rod") return fishingRod();

@@ -22,7 +22,7 @@ import { Player } from "./player";
 import { Mover, groundAt } from "./mover";
 import { swingSecs } from "./clips";
 import { toolMesh, IMPACT, GAME_TOOLS, type ToolKind } from "./tools";
-import { LAMP, GLASSES, doorsMesh, type Light } from "./fittings";
+import { LAMP, GLASSES, doorsMesh, openLight, type Light } from "./fittings";
 import { bikeMesh, rayBike, Bike } from "./bike";
 import { Arrows } from "./arrows";
 import { Character, placeAt, type AvatarState } from "./character";
@@ -973,6 +973,21 @@ export function start(S0: Scene) {
       LB0.set(l.box.slice(0, 3), i * 3); LB1.set(l.box.slice(3, 6), i * 3); LC.set(l.rgb ?? HONEY, i * 3);
     });
   };
+  /** the lanterns people carry (character.ts `lampAt`): yours and everybody's who plays with you. By day they tell only under a roof or underground */
+  let handLamps: Light[] = [], roofT = -1, roofed = false;
+  const lanternsLit = () => {
+    const at: number[][] = [], now = performance.now(), dark = Math.min(1, Math.max(0, (0.8 - day) / 0.55));
+    if (game && mode === "walk") {
+      if (third) { if (avatar.lampAt) at.push(avatar.lampAt); }
+      else if (game.lantern?.()) { const y = player.yaw, s = game.lefty?.() ? -1 : 1, e = player.eye; at.push([e[0]! - Math.sin(y) * 0.6 + Math.cos(y) * 0.36 * s, e[1]! - 0.35, e[2]! - Math.cos(y) * 0.6 - Math.sin(y) * 0.36 * s]); }
+      for (const h of coop.helpers) if (h.avatar.lampAt) at.push(h.avatar.lampAt);
+      if (online.active) for (const r of online.here()) if (r.avatar.lampAt) at.push(r.avatar.lampAt);
+    }
+    if (at.length && dark < 1 && now > roofT) { roofT = now + 500; roofed = !!world.raycast([player.x, player.y + 2, player.z], [0, 1, 0], 14); }
+    const k = Math.max(dark, roofed ? 0.8 : 0) * (1 + 0.04 * Math.sin(now * 0.011) * Math.sin(now * 0.0043)); // (the flame moves a little)
+    return (handLamps = k > 0.02 ? at.map((p) => ({ ...openLight(p, LANTERN_K * k / (0.55 + 0.45 * (1 - day)), 12, [1.2, 0.86, 0.5]), halo: third || p !== at[0] ? undefined : 0 })) : []);
+  };
+  const LANTERN_K = 4.2;
   /** soft glowing points (fittings' lamps at night, and the game's: fireflies, lanterns, jellyfish), drawn added over
    * everything, depth tested so a wall hides them */
   const glowProg = program(gl, GLOW_VS, GLOW_FS), glowVao = gl.createVertexArray()!, glowBuf = gl.createBuffer()!;
@@ -989,6 +1004,7 @@ export function start(S0: Scene) {
       if (!l.night || !l.k || Math.abs(l.p[0]! - ex[0]!) > 70 || Math.abs(l.p[2]! - ex[2]!) > 70) continue; // (the street lamps' halos, the near ones)
       halos.push(l.p[0]!, l.p[1]!, l.p[2]!, 2.4, 1.0, 0.72, 0.38, 0.85 * dark);
     }
+    for (const l of handLamps) if (l.halo !== 0) halos.push(l.p[0]!, l.p[1]!, l.p[2]!, 1.1, 1.0, 0.72, 0.38, 0.5 * Math.min(1, l.k / LANTERN_K));
     const all = new Float32Array(halos.length + (own?.length ?? 0));
     all.set(halos); if (own) all.set(own, halos.length);
     glowN = all.length / 8;
@@ -1204,6 +1220,7 @@ export function start(S0: Scene) {
     // the lights, glows and stirred-up plankton the game has this frame (the same for every view)
     const gLights = game?.lights?.();
     frameLights = gLights?.length ? world.lights.concat(gLights) : world.lights;
+    if (lanternsLit().length) frameLights = frameLights.concat(handLamps);
     gatherGlows(); if (grass) pushers();
     const sg = game?.seaGlow?.() ?? null;
     glN = sg ? Math.min(24, sg.n) : 0;

@@ -9,7 +9,7 @@ import { POUCHED } from "../game/pack";
 import { RAW } from "./forage";
 import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
-import { ARROW, BOW, PICK, GREATW, SEAX, SPEAR, SWORD, THROWN, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
+import { ARROW, BOW, LANTERN, PICK, GREATW, SEAX, SPEAR, SWORD, THROWN, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
 import { RANKS } from "../game/ranks";
@@ -172,7 +172,7 @@ ICONS.Wood ??= "🪵"; tellUse("Wood", "From trees you fell with the 🪓 axe: 3
 tellUse("Stone", "Broken out of the rocks in the hills with a pick: grinds an edge on a blade"); tellUse("Flint", "Prised out of the rocks in the hills: a pick, a spear or arrows, made by hand");
 tellUse("Iron ore", "Mined from the red rocks in the hills: 2 and some wood make a bar of iron at the smith's forge"); tellUse("Iron", "A bar from the forge: arms and armor are made of it at the smith's anvil"); tellUse("Gold ore", "Dug from the gold seams in the dwarves' mine. A rune stone takes one to fill a carving; their scale buys it, and so does any market"); tellUse("Antler", "Off a stag, a reindeer or a bull elk: for a horn bow, at the carpenter's bench");
 // what can be made of all that, and where (game/making.ts)
-TOOLS.push(PICK); TOOLS.find((t) => t.id === "axe")!.use = "Fell any tree in three blows, and pick up its wood";
+TOOLS.push(PICK); TOOLS.splice(TOOLS.findIndex((t) => t.id === "axe") + 1, 0, LANTERN); TOOLS.find((t) => t.id === "axe")!.use = "Fell any tree in three blows, and pick up its wood";
 BENCH.forge.sold = BENCH.anvil.sold = "Godfrey sells his, off the smithy's wall"; BENCH.wood.sold = "Piers sells his, off the bench";
 const make = (at: Bench, out: Make["out"], needs: Make["needs"]) => MAKES.push({ id: `${at}:${Object.values(out)[0]}`, at, out, needs });
 make("hand", { fire: "Campfire" }, { Wood: 3 }); make("hand", { tool: "pick" }, { Wood: 2, Flint: 2 }); make("hand", { gear: "oak-club" }, { Wood: 4 }); make("hand", { gear: "flint-spear" }, { Wood: 3, Flint: 2, Hide: 1 });

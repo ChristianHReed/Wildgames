@@ -120,7 +120,7 @@ import { music } from "./music";
 import { ambience } from "./ambience";
 import * as saves from "./saves";
 import { setFreshWorld } from "../farm/online";
-import { NightLife } from "./nightlife";
+import { NightLife, darkness } from "./nightlife";
 
 /** in a rowing boat, whose sides close in toward the ends, the bedroll is folded in to this much of its width */
 const SLIM = 0.75;
@@ -2696,6 +2696,7 @@ class CozyGame implements Game {
     const A = this.arms!, g = t.gear;
     if (t.id === "shield") { this.kit.hands!.take("shield"); A.strap(true, g as Armor); this.handsMoved(); this.showTray(false); this.toolUi(); buzz(10); sfx("rustle"); this.hud.say(`${t.icon} ${t.name}: on your left arm`, 1.6); return; }
     if (g && isWeapon(g)) { const w = A.hold[g.cls]; if (g.both && w && !w.both) this.laidBy = w; A.use(g); const c = toolOf(g.cls)!; c.name = g.name; c.icon = g.icon; }
+    const N = this.kit.hands!, now = N.both ? N.before : N.now; if (t.id === "lantern" && side === "right" && now?.right && now.right !== "lantern" && !now.left) side = "left"; // (it doesn't cost you the sword while your other hand is free)
     this.holdTool(t.id, side); sfx("rustle");
   }
   /** back into the pack */
@@ -4992,6 +4993,14 @@ class CozyGame implements Game {
   }
 
   // ── the weather, the clothes, and passing out ──
+  /** the first dark evening out of doors: you are told of the lantern in your pack, once */
+  private duskTip(sheltered: boolean) {
+    if (this.duskTold || (darkness() < 0.6 && !this.lantern())) return; const key = `${setting.save}island-lantern-1`; let was = this.lantern();
+    if (!was && (sheltered || this.seated || this.sleeping || this.faintT >= 0 || this.hud.panelOpen)) return;
+    this.duskTold = true; try { was ||= !!localStorage.getItem(key); localStorage.setItem(key, "1"); } catch { /* private mode */ }
+    if (!was) this.hud.say(`🔦 It's getting dark. There's a lantern in your pack: ${keysOn() ? withKeys("press {tools}") : "tap the tool you hold"} to choose it`, 4.5);
+  }
+  private duskTold = false;
   /** what the weather asks of you now, what you wear for it, and the clock chip */
   private weatherCheck() {
     const p = this.who, deck = this.decks.under(p), e = p.eye;
@@ -4999,6 +5008,7 @@ class CozyGame implements Game {
     const atSea = this.seated || !!deck, out = this.wx.needs(atSea, false), warm = this.kitchen.spots.some((k) => k.camp && Math.hypot(k.x - this.who.x, k.z - this.who.z) < 4.5), now = sheltered ? [] : warm ? out.filter((n) => n !== "cold") : out; // (a campfire keeps the cold off)
     // (you keep your coat on under a roof: only out in it do the needs count)
     this.outfit = { jumper: out.includes("cold") && this.clothes.has("jumper"), oilskin: out.includes("wet") && this.clothes.has("oilskins") };
+    if (this.kit.has("lantern")) this.duskTip(sheltered);
     const unmet = now.filter((n) => !this.clothes.has(clothesFor(n).id));
     for (const n of unmet) if (!this.needs.includes(n) && this.faintT < 0) this.hud.say(`${NEED_TEXT[n].icon} ${NEED_TEXT[n].name}! ${NEED_TEXT[n].fix}: you'll get hungry faster`, 3);
     this.needs = unmet;
@@ -5287,7 +5297,7 @@ class CozyGame implements Game {
     if (!n) { this.holdTool("hands"); return; }
     const t = this.numbered()[n - 1]; if (!t) return;
     if (t.side) { if (t.id !== this.kit.held && t.id !== "shield") this.holdTool(t.id); this.showTray(false); } else this.equip(t);
-    this.hud.say(`${t.icon} ${t.name}`, 1);
+    if (t.side || t.gear) this.hud.say(`${t.icon} ${t.name}`, 1); // (a tool out of the pack says its own)
   }
   hover(ndc: [number, number]) { this.build.hover(ndc); }
   private whistle() {
@@ -5525,6 +5535,8 @@ class CozyGame implements Game {
   /** who a tap is done by: you, or (for a moment) another player at this screen */
   private actor: Player | null = null;
   private get who() { return this.actor ?? this.h.player; }
+  /** a lantern is out of the pack: in a hand, or on the belt */
+  lantern() { const H = this.kit.hands; return !!H && !!H.sideOf("lantern") && !this.sleeping && !this.devWas; }
   lights() { return this.nightLife.lights(); }
   glows() {
     const own = this.nightLife.glows(), more = this.extras.flatMap((e) => (e.halos?.length ? [e.halos] : [])); if (!more.length) return own;

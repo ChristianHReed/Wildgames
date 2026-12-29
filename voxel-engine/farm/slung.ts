@@ -17,7 +17,7 @@ export type Slung = { part: "hips" | "chest"; /** where its grip is, which way i
 type Spot = "belt" | "hipL" | "hipR" | "backL" | "backR" | "bow";
 
 /** the tools of game/kit.ts that hang somewhere; what is not here stays in the hand (a watering can) */
-const TOOLS: Partial<Record<string, Spot>> = { axe: "hipR", sickle: "hipR", trowel: "hipR", spade: "backL", hoe: "backL", rod: "backL", scythe: "backL", pick: "backL", break: "backL", can: "hipR" };
+const TOOLS: Partial<Record<string, Spot>> = { axe: "hipR", sickle: "hipR", trowel: "hipR", spade: "backL", hoe: "backL", rod: "backL", scythe: "backL", pick: "backL", break: "backL", can: "hipR", lantern: "hipR" };
 /** where a thing of game/arms.ts or a tool hangs, by its id (null: nowhere, it is held) */
 export function spotOf(id: string): Spot | null {
   if (id === "longsword") return "backR";
@@ -46,6 +46,7 @@ export function placeOf(id: string, B: Body, layer: number, thick: number): Slun
   if (s === "belt") return { part: "hips", at: [0.115, 0.045, -(B.hipD + 0.045 + thick)], up: n3([-0.93, -0.3, 0]), edge: [0, 0, -1] }; // (across the front of the belt, its grip to the right hand)
   if (s === "hipL") return { part: "hips", at: [-side - 0.01, 0.07, -0.1], up: n3([-0.1, -0.74, 0.62]), edge: [-1, 0, 0] };
   if (id === "can") return { part: "hips", at: [side + 0.1, -0.04, 0.03], up: [0, 1, 0], edge: [0, 0, -1] };
+  if (id === "lantern") return { part: "hips", at: [side + 0.07, 0.03, -0.02], up: [0, 1, 0], edge: [0, 0, 1] };
   if (s === "hipR") return id === "sickle" || id === "trowel" ? { part: "hips", at: [side, 0.06, 0.05], up: n3([0.08, -0.98, 0.1]), edge: [0, 0, 1] }
     : { part: "hips", at: [side + 0.025, -0.33, 0.02], up: n3([-0.03, 0.98, -0.14]), edge: [0, 0, 1] };
   if (s === "backR") return { part: "chest", at: [0.2, 0.46, back], up: n3([-0.42, -0.9, 0]), edge: [0, 0, 1] };
