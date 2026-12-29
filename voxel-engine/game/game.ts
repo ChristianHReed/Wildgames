@@ -2113,8 +2113,7 @@ class CozyGame implements Game {
     if (deck?.spec.owned && pickups.length) { const i = list.findIndex((x) => x.id === "get-out"); if (i >= 0) list.splice(i, 1); }
     // the place's own job (cook, press, market, pick...) keeps the big button; a box or an animal beside it gets the
     // other one (a box can also be opened with a tap on it), and casting and diving only when nothing else is here
-    const thirsty = this.vit.water < 92 || this.vit.skin < this.drinks, fresh = this.freshHere(), butt = fresh ? null : this.waterBy(), sip = !setting.survival || !thirsty ? null : fresh ? { id: "drink", icon: "💧", label: "Drink" } : butt ? { id: "dip", icon: "🛢️", label: `Drink from the barrel (${butt.items[WATER]})` } : null, dry = setting.survival && this.vit.water < 40;
-    if (sip && dry) list.unshift(sip);
+    const thirsty = this.vit.water < 92 || this.vit.skin < this.drinks, fresh = this.freshHere(), butt = fresh ? null : this.waterBy(), sip = !setting.survival || !thirsty ? null : fresh ? { id: "drink", icon: "💧", label: "Drink" } : butt ? { id: "dip", icon: "🛢️", label: `Drink from the barrel (${butt.items[WATER]})` } : null;
     const fill = fresh && this.toFill() ? { id: "fill-barrel", icon: "🛢️", label: "Fill the barrel" } : null, moving = pickups.some((x) => x.id === "lift-cargo");
     if (fill && !moving) list.unshift(fill);
     const out = list.length ? [list[0]!, ...pickups.filter((x) => x.id !== "open-box"), ...list.slice(1)] : pickups;
@@ -2124,12 +2123,11 @@ class CozyGame implements Game {
     for (const a of place) if (out.length < 2 && later.has(a.id) && !spare.has(a.id)) out.push(a);
     if (inside && out.length < 2) out.push({ id: "decorate", icon: "🔨", label: "Decorate" });
     // (aboard by day it is a nap: what you hold in your hands comes first)
-    const camp = this.canCamp() ? { id: "camp", icon: "🏕️", label: deck ? "Sleep on deck" : this.deeds().has("bedroll") ? "Lay out bedroll" : this.litter ? `Make a bed of ${this.litter.toLowerCase()}` : "Sleep rough" } : null, deckCot = deck && this.wx.hour >= SUNRISE && this.wx.hour < 19 ? camp : null;
+    // (with a backpack, the bedroll is laid out from there: tiredness never takes a button)
+    const camp = !setting.pack && this.canCamp() ? { id: "camp", icon: "🏕️", label: deck ? "Sleep on deck" : this.deeds().has("bedroll") ? "Lay out bedroll" : this.litter ? `Make a bed of ${this.litter.toLowerCase()}` : "Sleep rough" } : null, deckCot = deck && this.wx.hour >= SUNRISE && this.wx.hour < 19 ? camp : null;
     if (out.length < 2 && camp && !deckCot) out.push(camp);
     for (const ta of this.toolActions()) if (out.length < 2 && !out.some((x) => x.id === ta.id)) out.push(ta);
     if (out.length < 2 && this.kit.held === "rod") { this.castTo = f.aim(p.eye, p.dir, 0.35); if (this.castTo) out.push({ id: "cast", icon: "🎣", label: "Cast" }); }
-    if (sip && !dry && out.length < 2) out.push(sip);
-    if (!sip && dry && this.vit.skin && out.length < 2) out.push({ id: "sip", icon: "💧", label: `Take a drink (${this.vit.skin})` });
     if (deckCot && out.length < 2) out.push(deckCot);
     if (setting.pack && !deck && out.length < 2 && this.kit.held !== "axe" && this.kit.has("axe") && p.grounded && !p.held && !this.h.world.warmNear(p.x, p.z, "tree", 1) && this.wildTree()) out.push({ id: "chop", icon: "🪓", label: "Chop" }); // (it takes the axe out of the pack; the trees in reach are made ready for the blow first, one kind a look)
     for (const a of place) if (out.length < 2 && spare.has(a.id)) out.push(a);
@@ -2138,7 +2136,12 @@ class CozyGame implements Game {
     if (CLASSES.includes(this.kit.held as WeaponClass) && out[0]?.id === "pl:wild:shout") { const [d] = this.toolActions(); if (d) out.splice(0, 2, d, out[0]); }
     // (among the cargo aboard: the helm and moving it keep the buttons; a barrel with water in it is filled sooner than moved)
     if (fill && moving) out.splice(fill && this.cargoBy(deck!)?.items[WATER] ? 1 : 2, 0, fill);
+    // (what is ripe before you, or what the tool in your hand would work on, always has one of the two)
+    const work = this.toolActions().find((a) => TARGETED.has(a.id) && (a.id !== "reap" || a.label === "Reap")) ?? out.find((a) => a.id === "pick" || a.id === "tend") ?? this.reapHere();
+    if (work && !out.slice(0, 2).some((a) => a.id === work.id)) { const i = out.findIndex((a) => a.id === work.id); if (i >= 0) out.splice(i, 1); out.splice(Math.min(1, out.length), 0, work); }
     if (deck?.spec.owned && pickups.length) this.spareAct = out[2] ?? null;
+    // (thirst never takes a button from anything else: beside water, a drink is on the small one while that is free)
+    if (sip && out.length < 2) { this.hud.actions([out[0] ?? null, sip]); return; }
     this.hud.actions(out.slice(0, 2));
   }
 
@@ -2210,7 +2213,7 @@ class CozyGame implements Game {
     const n = this.reaped("Grapes", this.vines.pick(r, this.time)); give(this.h.inventory, "Grapes", n); this.h.showInventory();
     buzz(12); sfx("rustle"); this.hud.say(`+${n} 🍇 Grapes`, 1); this.scanT = 0; this.tellDo("grapes", r.x, r.z);
   }
-  /** with a bedroll to lie on: after dark, on dry land away from your own bed; in The Realm on your boat's deck too, at any hour */
+  /** with a bedroll to lie on: after dark, on dry land away from your own bed; in The Realm on any dry land or your boat's deck, at any hour */
   /** tired enough to lie down anywhere, at any hour, bedroll or none */
   private get weary() { return setting.survival && this.vit.sleep < 40; }
   private canCamp() {
@@ -2218,6 +2221,7 @@ class CozyGame implements Game {
     if (setting.lake) {
       const d = this.decks.under(p);
       if (d) return !!d.spec.owned && p.grounded && !p.held && this.deeds().has("bedroll");
+      if (this.deeds().has("bedroll")) return p.grounded && !p.held && p.footY > this.scene.waterY + 0.15; // (out of your pack: the night, or a nap by day)
     }
     // (The Realm is one land with your house in it: "away" is out of sight of it, not on another island)
     return (!this.property || (!!setting.lake && !!hm && Math.hypot(hm.x - p.x, hm.z - p.z) > 40) || this.weary) && (this.wx.hour >= 19 || this.wx.hour < SUNRISE || this.weary) && p.grounded && !p.held && !this.decks.under(p) && p.footY > this.scene.waterY + 0.15 && (this.deeds().has("bedroll") || this.weary);
@@ -2402,7 +2406,10 @@ class CozyGame implements Game {
     else if (id === "plant") { const a = this.ahead(), sp = this.garden.emptyNear(a.x, a.z); if (sp) this.plantAt(sp); }
     else if (id === "feed") { const a = this.ahead(), sp = this.garden.hungryNear(a.x, a.z); if (sp) this.feedAt(sp); }
     else if (id === "dig") { const a = this.ahead(0.8), n = this.garden.plants.length; this.digAt(a.x, this.scene.heightAt(a.x, a.z), a.z); const d = this.garden.plants[n]; if (d) this.tellDo("dig", d.x, d.z); }
-    else if (id === "reap") { const a = this.ahead(this.kit.held === "scythe" ? 1.2 : 0.8), r = this.kit.held === "scythe" ? 2.0 : 1.0; if (this.reapAround(a.x, a.z, r)) this.tellDo("reap", a.x, a.z, { r }); }
+    else if (id === "reap") {
+      if (this.kit.held !== "sickle" && this.kit.held !== "scythe") this.inHand(this.kit.has("scythe") ? "scythe" : "sickle");
+      const a = this.ahead(this.kit.held === "scythe" ? 1.2 : 0.8), r = this.kit.held === "scythe" ? 2.0 : 1.0; if (this.reapAround(a.x, a.z, r)) this.tellDo("reap", a.x, a.z, { r }); else this.h.mow?.(this.kit.held === "scythe" ? "scythe" : "sickle", [-Math.sin(p.yaw), 0, -Math.cos(p.yaw)]);
+    }
     else if (id === "dig-up") { const t = this.aheadThing(false); if (t) this.digUp(t); }
     else if (id === "chop") {
       if (!this.layout.grounds) { const d = this.wildTree(); if (d) { this.inHand("axe"); this.h.chop?.(p.eye, d); } return; }
@@ -3133,6 +3140,11 @@ class CozyGame implements Game {
   }
   private quiver = false;
   /** what the tool in hand can do right here, for the action buttons (the same as a tap, for thumbs) */
+  /** wheat standing before you and a blade for it in your pack, though something else is in your hand */
+  private reapHere(): Action | null {
+    const p = this.who, a = this.ahead(), t = this.kit.has("scythe") ? "scythe" : "sickle";
+    return setting.pack && this.kit.held !== "sickle" && this.kit.held !== "scythe" && this.kit.has(t) && p.grounded && !p.held && !this.decks.under(p) && this.h.world.fieldNear("wheat", a.x, a.z, 0.5) ? { id: "reap", icon: t === "scythe" ? "🌾" : "🌙", label: "Reap wheat" } : null;
+  }
   private toolActions(): Action[] {
     const p = this.who, id = this.kit.held, a = this.ahead(), out: Action[] = [];
     if (id === "can") {
@@ -3146,6 +3158,7 @@ class CozyGame implements Game {
       if (!this.garden.emptyNear(a.x, a.z, 0.6) && !this.garden.ripeNear(a.x, a.z, 0, 0.6) && p.grounded && !p.held) out.push({ id: "dig", icon: "🪏", label: "Dig here" });
     } else if (id === "sickle" || id === "scythe") {
       if (this.garden.ripeAround(a.x, a.z, id === "scythe" ? 2.0 : 1.0).length) out.push({ id: "reap", icon: id === "scythe" ? "🌾" : "🌙", label: "Reap" });
+      else if (p.grounded && !p.held && !this.decks.under(p)) out.push({ id: "reap", icon: id === "scythe" ? "🌾" : "🌙", label: this.h.world.fieldNear("wheat", a.x, a.z, 0.8, true) ? "Reap" : "Mow" }); // (the fields' wheat, or the grass and flowers)
     } else if (id === "spade") {
       const t = p.grounded && !p.held ? this.aheadThing(false) : null;
       if (t) out.push({ id: "dig-up", icon: "🌳", label: `Dig up ${("t" in t ? yardOf(t.t.id)!.item.replace(/ sapling| bulbs| seeds/, "") : this.layout.grounds!.nameOf(t.id)).toLowerCase()}` });
@@ -3511,6 +3524,11 @@ class CozyGame implements Game {
     }
     // the tools and weapons: out of the pack into a hand, and back
     const T = this.kit.hands ? this.things() : [], one = T.find((t) => t.key === pick);
+    const bed = this.deeds().has("bedroll"), own = pick === "own:bedroll" && bed ? { icon: "🏕️", name: "Bedroll", sub: this.canCamp() ? (this.wx.hour >= 19 || this.wx.hour < SUNRISE ? "Lay it out here and sleep till morning" : "Lay it out here for a nap. After 19:00 you sleep the night through") : "Stand on dry land, or on your own boat's deck, to lay it out" }
+      : pick === "own:skin" && setting.survival ? { icon: "💧", name: `Water · ${this.vit.skin} of ${this.drinks} drinks`, sub: "Fill up at a well, a river, the lake or a barrel of water" } : undefined;
+    if (own && pick === "own:bedroll") btns.push({ label: "Lay it out", ok: this.canCamp(), go: () => { this.open(null); this.makeCamp(); } });
+    else if (own) { const src = this.freshHere(), butt = this.waterBy(); btns.push({ label: "Drink", ok: this.vit.skin > 0 && this.vit.water < 95, go: () => { this.sip(); show(pick); } }); if (src || butt) btns.push({ label: src ? "Drink and fill" : "Fill from the barrel", ok: this.vit.skin < this.drinks || this.vit.water < 92, go: () => { if (src) this.press("drink"); else this.dip(butt); show(pick); } }); }
+    if (k && !bed && BEDDING.includes(k) && k === this.litter && this.canCamp()) btns.push({ label: "Make a bed of it", go: () => { this.open(null); this.makeCamp(); } });
     if (one) {
       const go = (f: () => void) => () => { f(); show(one.key); };
       if (one.side) btns.push({ label: "Put in the pack", go: go(() => this.putAway(one.id)) });
@@ -3519,8 +3537,8 @@ class CozyGame implements Game {
     }
     const where = (t: Carried) => (t.both ? "Both hands" : t.side === "left" ? "Left hand" : "Right hand"), gears = (l: Carried[]) => l.map((t) => ({ icon: t.icon, name: t.name, n: 1, tag: t.side ? (t.both ? "L+R" : t.side === "left" ? "L" : "R") : undefined, on: t === one, go: () => { buzz(6); show(t === one ? undefined : t.key); } }));
     this.hud.slots(title, tabs, {
-      card: one ? { icon: one.icon, name: one.name, sub: `${one.side ? `✓ ${where(one)}` : one.both ? "In the pack · takes both hands" : "In the pack"} · ${one.gear ? this.arms!.told(one.gear) : one.use}`, btns } : k ? { icon: this.iconFor(k), name: `${label(k)} × ${Math.floor(bag[k]!)}`, sub: [k === JUG ? `${this.vit.skin} of ${this.drinks} drinks, with your waterskin` : "", this.foodText(k), keepsOf(k) ? freshness(k, this.ages[k]) : "", useOf(k)].filter(Boolean).join(" · ") || (priceOf(k) ? "Sell it at a market" : ""), btns } : undefined,
-      parts: [...(T.length ? [{ title: "Tools and weapons", note: "Tap one to take it in hand", tiles: gears(T) }] : []), this.packPart(tile), ...(pouch.length ? [{ title: "Pouches and quiver", note: "Take no slots", tiles: Object.entries(bag).filter(([e, n]) => inPouch(e) && n >= 1).map(([e, n]) => ({ icon: this.iconFor(e), name: label(e), n: Math.floor(n), ...tile(e) })) }] : [])],
+      card: one ? { icon: one.icon, name: one.name, sub: `${one.side ? `✓ ${where(one)}` : one.both ? "In the pack · takes both hands" : "In the pack"} · ${one.gear ? this.arms!.told(one.gear) : one.use}`, btns } : k ? { icon: this.iconFor(k), name: `${label(k)} × ${Math.floor(bag[k]!)}`, sub: [k === JUG ? `${this.vit.skin} of ${this.drinks} drinks, with your waterskin` : "", this.foodText(k), keepsOf(k) ? freshness(k, this.ages[k]) : "", useOf(k)].filter(Boolean).join(" · ") || (priceOf(k) ? "Sell it at a market" : ""), btns } : own ? { ...own, btns } : undefined,
+      parts: [...(T.length ? [{ title: "Tools and weapons", note: "Tap one to take it in hand", tiles: gears(T) }] : []), ...(bed || setting.survival ? [{ title: "Bed and water", note: "Take no slots", tiles: [...(bed ? [{ icon: "🏕️", name: "Bedroll", n: 1, ...tile("own:bedroll") }] : []), ...(setting.survival ? [{ icon: "💧", name: "Water", n: this.vit.skin, ...tile("own:skin") }] : [])] }] : []), this.packPart(tile), ...(pouch.length ? [{ title: "Pouches and quiver", note: "Take no slots", tiles: Object.entries(bag).filter(([e, n]) => inPouch(e) && n >= 1).map(([e, n]) => ({ icon: this.iconFor(e), name: label(e), n: Math.floor(n), ...tile(e) })) }] : [])],
     });
   }
   /** the pack beside something it can be emptied into: a tap moves a stack across */
@@ -4613,7 +4631,7 @@ class CozyGame implements Game {
     if (!pr) this.saveDeeds(owned);
     this.tellDo("deed", this.who.x, this.who.z, { id: d.id });
     this.refreshGoal(); this.hud.coins(this.coins);
-    buzz([20, 40, 20]); this.tour.event("buy-land"); this.hud.say(`${d.icon} ${d.name} ${d.id === "farmhand" || d.id === "deckhand" || (setting.lake && d.id === "captain") ? "hired" : "is yours"}!${pr || d.id === "bigcan" ? "" : d.id === "bedroll" ? (setting.lake ? " Lay it out after dark away from home, or on your boat's deck" : " Lay it out on any island after dark") : d.id.startsWith("depot-") ? (setting.lake ? " It stands by the market" : " It's the stone store by the market") : isHelper(d.id) ? ` ${HELPERS[d.id].name} starts today: see ${HANDS} Hands` : " It waits for you at home"}${news ? ` ${news}` : ""}`, news ? 5 : 2); this.refreshPanel();
+    buzz([20, 40, 20]); this.tour.event("buy-land"); this.hud.say(`${d.icon} ${d.name} ${d.id === "farmhand" || d.id === "deckhand" || (setting.lake && d.id === "captain") ? "hired" : "is yours"}!${pr || d.id === "bigcan" ? "" : d.id === "bedroll" ? (setting.lake ? " It's in your 🎒 pack: lay it out on dry land, or on your boat's deck" : " Lay it out on any island after dark") : d.id.startsWith("depot-") ? (setting.lake ? " It stands by the market" : " It's the stone store by the market") : isHelper(d.id) ? ` ${HELPERS[d.id].name} starts today: see ${HANDS} Hands` : " It waits for you at home"}${news ? ` ${news}` : ""}`, news ? 5 : 2); this.refreshPanel();
   }
   /** a tool from this island's market: in your kit, and in your hand */
   private buyTool(id: ToolId) {
@@ -5313,6 +5331,8 @@ const hearts = (n: number) => "♥".repeat(n) + "♡".repeat(HEARTS - n);
 const POT = setting.lake ? "creel" : "pot", POT_ICON = setting.lake ? "🦞" : "🦀";
 const before2 = (b: { x: number; z: number; yaw: number }, d: number, p: { x: number; z: number }): [number, number] => [b.x + Math.sin(b.yaw) * d - p.x, b.z + Math.cos(b.yaw) * d - p.z];
 /** what comes out of the sea (it lives on in a boat's live well) */
+/** what a tool in hand does to something right before you */
+const TARGETED = new Set(["reap", "chop", "dig-up", "plant", "feed", "water", "fill"]);
 const CATCHES = { has: (k: string) => SPECIES.some((s) => s.item === k) };
 const STATION_ICON: Record<Spot["at"], string> = { quern: "🌾", oven: "🔥", pot: "🍲", press: "🫒", jars: "🫙", rack: "🎏", compost: "🪱", smoke: "💨", vat: "🍇" };
 const STATION_VERB: Record<Spot["at"], string> = { quern: "Grind", oven: "Bake", pot: "Cook", press: "Press", jars: "Preserve", rack: "Dry", compost: "Compost", smoke: "Smoke", vat: "Tread" };

@@ -166,6 +166,8 @@ export type GameHost = {
   drawBack?(k: number | null): void; hitch?(secs: number): void;
   /** swing the axe along a ray (its thumb button; a tap swings it by itself) */
   chop?(eye: number[], dir: number[]): void;
+  /** swing the sickle or the scythe that is in hand, through what stands that way */
+  mow?(kind: "sickle" | "scythe", dir: number[]): void;
   /** the bow in the hand (a game with `Game.bow`): begin or let go a draw aimed at the middle of the view, how far it is
    * drawn (0..1), and every arrow in the world */
   bow?: { draw(on: boolean): void; readonly drawn: number; readonly arrows: Arrows };

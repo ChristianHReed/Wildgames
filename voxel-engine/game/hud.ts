@@ -556,7 +556,7 @@ export class Hud {
     p.classList.add("on"); p.scrollTop = keep;
   }
   /** the action buttons: the first is the big one */
-  actions(list: Action[]) {
+  actions(list: (Action | null)[]) {
     // the viewer's own Ride button (bikes) takes the big button's place: ours move over beside it
     const ride = document.getElementById("ride");
     if (ride && ride.offsetParent !== null) list = [null as unknown as Action, ...list].slice(0, 2);

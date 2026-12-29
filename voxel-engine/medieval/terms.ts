@@ -121,7 +121,7 @@ keep(DEEDS, (d) => !noDocks.has(d.id));
 for (const d of DEEDS) if (d.isle) d.isle = REALM;
 const deed = (id: string) => DEEDS.find((d) => d.id === id)!;
 Object.assign(deed("farmhouse"), { name: "Tall house", blurb: "A second storey under the thatch, with a stair and your bed upstairs" });
-deed("bedroll").blurb = "Sleep soundly under the stars after dark, or on your boat's deck at any hour";
+deed("bedroll").blurb = "Sleep soundly under the stars, or on your boat's deck: lay it out from your pack";
 deed("barn").blurb = "A timber barn and a trough behind your house: animals that eat well give twice as much, and sheep have lambs";
 /** what the farm wagon costs, at the stables or from the upgrades */
 export const WAGON = 320;
