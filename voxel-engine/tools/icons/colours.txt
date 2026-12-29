@@ -68,6 +68,7 @@ ph:leaf #6db24a ~2e5a22
 ph:recycle #7a9a4c
 hide #b98250
 ore #8d8a88 ~e2803a
+goldore #8d8a88 ~ffc93c
 ph-b:lasso #c9a266
 ph:map-pin #dd4f40 ~fbf2dc
 ph:map-trifold #e6d29a ~8a6236 #9cc07a@0,0,8.6,24 #7fb6d9@15.4,0,24,24

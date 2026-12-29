@@ -112,6 +112,8 @@ export type DeskHost = {
   ranks(): number; feasted(): void; gift(id: string): string;
   /** your carts and wagons by the market, in a land of roads; and the jobs done for a town off its own board (game/errands.ts) */
   carts(): Wares[]; townJobs(isle: string): number;
+  /** what a market pays you for a thing over its price (1: nothing over; the Speech rune, game/runes.ts) */
+  pays?(item: string): number;
   network(): Network; depot(isle?: string): boolean; trader(): number; fromDepot(k: string, n: number): void;
 };
 
@@ -134,9 +136,10 @@ export class JobDesk implements Extra, TalkInteraction {
   private bonus(isle: string) { return 1 + repOf(this.rep(isle)).add; }
   /** the market's prices for this hour (also at once when the game starts, before anyone asks) */
   price() {
-    const m = this.h.market, { day, hour } = this.h.clock(), key = `${this.h.isle}:${Math.floor(day)}:${Math.floor(hour)}:${this.rep(this.h.isle)}`;
+    const m = this.h.market, { day, hour } = this.h.clock(), key = `${this.h.isle}:${Math.floor(day)}:${Math.floor(hour)}:${this.rep(this.h.isle)}:${this.h.pays?.("*") ?? 1}`;
     if (!m || key === this.priced) return;
     this.priced = key; m.prices = pricesNow(this.h.isle, Math.floor(day), hour, this.bonus(this.h.isle));
+    for (const k of Object.keys(m.prices)) m.prices[k]! *= this.h.pays?.(k) ?? 1;
   }
 
   // ── passengers ──

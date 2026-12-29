@@ -105,6 +105,8 @@ export type Layout = {
   angler?: { mend: [number, number, number]; fish: [number, number, number]; face: number };
   /** the jobs done for a town off its own notice board: they make your good name there too (game/jobdesk.ts) */
   townJobs?: (isle: string) => number;
+  /** can a thing be bought somewhere here? (the Speech rune adds nothing to the price of those: game/runes.ts) */
+  sold?: (item: string) => boolean;
   /** the town's work (its notice board: game/errands.ts), for the menu */
   work?: (c: PlaceCtx) => Row[];
   /** where the island gathers for a festival (game/festivals.ts, island/chain/fair.ts): the middle of the dance and

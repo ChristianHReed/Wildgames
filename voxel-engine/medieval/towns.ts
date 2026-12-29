@@ -15,6 +15,7 @@ import { HOUSES as PORT_HOUSES, SALTMOUTH_SITE } from "./saltmouth";
 import { ASH_SITE } from "./ash";
 import { SERPENT_SITE } from "./serpent";
 import { CRAGS } from "./crags";
+import { HALL_SITE, inHall } from "./dwarfhall";
 import { within, type Built } from "./plan";
 import { TOWN, TOWN2, TOWN3 } from "./terms";
 
@@ -44,7 +45,7 @@ export type Site = {
   noFire?: string;
 };
 const LAKESIDE: Site = { id: "lakeside", bounds: { x0: -TOWN_R, z0: -90, x1: TOWN_R, z1: 90 }, streets: { x0: -46, z0: -50, x1: 46, z1: 46 }, flats: FLATS, level: levelTown, color: townColor, keeps: townKeeps, kinds: townKinds };
-export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE, BARROWS, CRAGS, GIANTS_PASS, GROVE, ASH_SITE, SERPENT_SITE];
+export const SITES: readonly Site[] = [LAKESIDE, MILLFORD, CASTLE, SALTMOUTH_SITE, BARROWS, CRAGS, GIANTS_PASS, GROVE, ASH_SITE, SERPENT_SITE, HALL_SITE];
 /** everywhere the roads go (coarse, so the open country costs nothing) */
 const ROADS: Rect[] = PATHS.lines.map((l) => ({ x0: Math.min(...l.pts.map((p) => p[0])) - 6, z0: Math.min(...l.pts.map((p) => p[1])) - 6, x1: Math.max(...l.pts.map((p) => p[0])) + 6, z1: Math.max(...l.pts.map((p) => p[1])) + 6 }));
 const roads = (x: number, z: number) => ROADS.some((r) => inR(x, z, r));
@@ -70,7 +71,7 @@ export const inTown = (x: number, z: number, m = 25) => SITES.some((s) => !s.wil
 /** why no fire may be lit there, if it may not */
 export const noFireAt = (x: number, z: number) => (inTown(x, z) ? "No open fires in the town: the watchman won't have it" : SITES.find((s) => s.noFire && inR(x, z, s.bounds))?.noFire ?? null);
 /** ... or among the giants, where no beast comes either */
-export const noBeasts = (x: number, z: number) => inTown(x, z) || inR(x, z, GIANTS_PASS.bounds, 10);
+export const noBeasts = (x: number, z: number) => inTown(x, z) || inR(x, z, GIANTS_PASS.bounds, 10) || inHall(x, z, 8); // (the ground under the dwarves' hall is far down inside the mountain)
 /** in front of each town's inn, facing the street: where you come round when your health runs out (a castle is no town) */
 export const INNS = ([[TOWN, HOUSES], [TOWN2, MILL_HOUSES], [TOWN3, PORT_HOUSES]] as [string, readonly Built[]][]).map(([town, l]) => {
   const o = l.find((h) => h.room === "inn")!, [x, z] = within(o, 0, o.hz + 1.9);
