@@ -5,6 +5,7 @@
  * Everything is plain DOM over the canvas; nothing here knows about the world.
  */
 import { setting } from "./setting";
+import { forKeys } from "../farm/keymap";
 import type { Grade } from "./fishing";
 import type { Road, RoadItem } from "./roads";
 
@@ -104,6 +105,7 @@ body.g-on:not(.g-dev) #toolbar,body.g-on:not(.g-dev) #bar{display:none!important
 #g-tray.on{display:grid}
 #g-tray button{display:flex;gap:8px;align-items:center;text-align:left;min-height:50px;padding:6px 9px;border-radius:11px;background:rgba(255,255,255,.08);color:var(--g-text);font:650 13.5px/1.2 system-ui,sans-serif;touch-action:pan-y}
 #g-tray button b{font-size:24px;flex:none}
+#g-tray button em{display:none}body.kb-on #g-tray button em{display:block;margin-left:auto;padding:0 6px;border-radius:5px;background:#f3e7c6;color:#2a1a08;font:800 11px/18px system-ui,sans-serif}
 #g-tray button small{display:block;font-weight:500;font-size:11px;opacity:.75}
 #g-tray button.on{background:#2b7186;outline:2px solid #fff}
 #g-tray .more{grid-column:1/-1;font:500 11.5px system-ui,sans-serif;opacity:.8;padding:2px 6px 4px}
@@ -383,7 +385,8 @@ export type Action = { id: string; icon: string; label: string; hold?: boolean }
 
 /** somebody crouched, for the button */
 /** what is said, in this setting's words */
-const W = (s: string) => setting.words(s);
+/** (with a mouse in hand nobody taps) */
+const W = (s: string) => forKeys(setting.words(s));
 export class Hud {
   private el: Record<string, HTMLElement> = {};
   private acts: (Action | null)[] = [null, null];
@@ -514,6 +517,8 @@ export class Hud {
     if (!a) return;
     this.pressed = a.id; if (a.hold) { this.holding = a.id; b?.classList.add("held"); }
   }
+  /** which button offers this (−1: neither) */
+  actAt(is: (id: string) => boolean) { return this.acts.findIndex((a) => !!a && is(a.id)); }
   private hintT = 0;
   /** show the controls line for a few seconds */
   hint(secs: number) {
@@ -822,7 +827,7 @@ export class Hud {
     const c = this.el["g-circle"]!;
     const x = o.where === "hook" ? 0.66 : 0.42 + Math.random() * 0.34, y = o.where === "hook" ? 0.5 : 0.36 + Math.random() * 0.3;
     c.style.left = `${x * innerWidth}px`; c.style.top = `${y * innerHeight}px`;
-    c.className = "on"; (c.querySelector(".w") as HTMLElement).textContent = o.where === "hook" ? "TAP!" : "";
+    c.className = "on"; (c.querySelector(".w") as HTMLElement).textContent = o.where === "hook" ? (document.body.classList.contains("kb-on") ? "CLICK!" : "TAP!") : "";
     this.circleDone = o.done; this.circleT0 = performance.now(); this.circleSecs = o.secs;
     const r = c.querySelector(".r") as HTMLElement;
     cancelAnimationFrame(this.circleRaf);
@@ -1057,14 +1062,14 @@ export class Hud {
     (e.querySelector(".seed") as HTMLElement).textContent = seed;
   }
   /** the tray of tools you own (null: shut); a line at the foot says what else there is to find */
-  tray(list: { icon: string; name: string; use: string; on: boolean; go: () => void }[] | null, more = "", tabs?: { label: string; on: boolean; go: () => void }[]) {
+  tray(list: { icon: string; name: string; use: string; key?: number; on: boolean; go: () => void }[] | null, more = "", tabs?: { label: string; on: boolean; go: () => void }[]) {
     const t = this.el["g-tray"]!;
     if (!list) { t.classList.remove("on"); return; }
     t.replaceChildren(); t.classList.toggle("hands", !!tabs); t.scrollTop = 0;
     if (tabs) { const d = document.createElement("div"); d.className = "tabs"; for (const it of tabs) { const b = document.createElement("button"); b.textContent = it.label; if (it.on) b.className = "on"; b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); }); d.appendChild(b); } t.appendChild(d); }
     for (const it of list) {
       const b = document.createElement("button"); if (it.on) b.className = "on";
-      b.innerHTML = `<b>${it.icon}</b><span>${it.name}<small>${W(it.use)}</small></span>`;
+      b.innerHTML = `<b>${it.icon}</b><span>${it.name}<small>${W(it.use)}</small></span>${it.key && it.key < 10 ? `<em>${it.key}</em>` : ""}`;
       b.addEventListener("click", (e) => { e.stopPropagation(); it.go(); });
       t.appendChild(b);
     }

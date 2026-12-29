@@ -17,6 +17,7 @@
  * Sea coordinates: metres, north is −z, east +x (island/chain/chart.ts). Bearings: 0 north, 90 east.
  */
 import { setting } from "./setting";
+import { forKeys } from "../farm/keymap";
 import { Bridge, type Mark } from "./bridge";
 
 export type ChartIsle = {
@@ -223,6 +224,7 @@ export class Helm {
       else if (v.hint === "stall") st = v.handsTrim ? "🧑‍✈️ The hands are trimming…" : "🪢 Stalled: ease out (stick ↓)";
       else if (v.hint === "good") { st = `✓ ${v.setName} · drawing well`; cls = "ok"; }
     }
+    st = forKeys(st);
     const mark: Mark | null = course ? { to: bearing(course[0] - v.sea[0], course[1] - v.sea[1]), d: Math.hypot(course[0] - v.sea[0], course[1] - v.sea[1]) } : null;
     if (course && !st) { const d = Math.hypot(course[0] - v.sea[0], course[1] - v.sea[1]); st = d < 40 ? "📍 You're on the mark" : `📍 Course ${Math.round(bearing(course[0] - v.sea[0], course[1] - v.sea[1]))}° · ${Math.round(d / 10) * 10} m`; }
     const bridged = !!this.bridge?.update(v, mark && mark.d > 15 ? mark : null, { st, cls });

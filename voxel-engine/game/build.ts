@@ -31,6 +31,8 @@ import type { Action } from "./hud";
 import { buzz } from "./haptics";
 import { sfx } from "./audio";
 import type { Land, Patch } from "./land";
+import { setting } from "./setting";
+import { forKeys } from "../farm/keymap";
 import { Shaper, LAND_TOOLS, landTool } from "./shaper";
 import { partsOf, touching, within, type Grounds, type Place } from "./grounds";
 import { turn, type Aim, type Inst, type Pieces, type Placed } from "./pieces";
@@ -147,7 +149,11 @@ export class Build {
   cursor: Cell | null = null;
   slot: string | null = null;
   /** touch: the ghost goes where you tap; a controller: it follows the middle of the screen */
-  aim: "tap" | "centre" = "tap";
+  aim: "tap" | "centre" | "mouse" = "tap";
+  private at: [number, number] = [0, 0];
+  /** the mouse moved: the ghost goes with it, and one click puts it down */
+  hover(ndc: [number, number]) { this.at = ndc; if (this.on) this.aim = "mouse"; }
+  get canNow() { return this.on || !!this.btn?.classList.contains("on"); }
   /** the see-through preview for the viewer */
   ghost = { mesh: new Float32Array(0), v: 0 };
   /** the ops that take back the last changes (↶) */
@@ -225,7 +231,7 @@ export class Build {
     if (!pr) { this.exit(); return; }
     const area = this.areaAt(pr, p);
     if (area !== this.area) { this.cancelHeld(); this.area = area; this.yaw = 0; this.lastLine = null; this.placeCursorAhead(); this.barKey = ""; }
-    if (this.aim === "centre") this.aimAt(this.h.rayDir([0, 0]), false);
+    if (this.aim !== "tap") this.aimAt(this.h.rayDir(this.aim === "mouse" ? this.at : [0, 0]), false);
     if ((this.barT -= dt) <= 0) { this.barT = 0.3; this.refreshBar(); }
     this.drawGhost();
   }
@@ -392,7 +398,7 @@ export class Build {
   // ───────────────────────── taps ─────────────────────────
   tap(ndc: [number, number]) {
     if (!this.on) return false;
-    if (ndc[0] !== 0 || ndc[1] !== 0) this.aim = "tap"; // (a controller's press comes from the middle of the screen)
+    if (this.aim !== "mouse" && (ndc[0] !== 0 || ndc[1] !== 0)) this.aim = "tap"; // (a controller's press comes from the middle of the screen)
     this.aimAt(this.h.rayDir(ndc), true);
     return true;
   }
@@ -938,7 +944,7 @@ export class Build {
     const to = this.area === "home" ? "yard" : this.nextArea();
     swap.textContent = to === "yard" ? "🌳 Garden" : to === "land" ? "⛰️ Land" : "🧱 Pieces"; swap.setAttribute("aria-label", to === "yard" ? "Put things out" : to === "land" ? "Shape the land" : "Put up building pieces");
     (el.querySelector(".size") as HTMLElement).textContent = `⛶ ${this.shaper?.size ?? 1}`;
-    (el.querySelector(".where") as HTMLElement).textContent = this.area === "home" ? "🏠 Your home" : this.area === "land" ? "⛰️ Your land" : this.area === "pieces" ? "🧱 Building" : "🏝 Your island";
+    (el.querySelector(".where") as HTMLElement).textContent = this.area === "home" ? "🏠 Your home" : this.area === "land" ? "⛰️ Your land" : this.area === "pieces" ? "🧱 Building" : setting.words("🏝 Your island");
     (el.querySelector(".undo") as HTMLButtonElement).disabled = !this.undos.length;
     const chips = el.querySelector(".chips") as HTMLElement; chips.replaceChildren();
     for (const k of list) {
@@ -964,7 +970,7 @@ export class Build {
       p.textContent = this.area === "home" ? "Every decoration you own is up. Buy more at a market's 🖼️ Home tab, win them at the fairs, find them on the beaches." : "Nothing to put out. Tap a tree, a rock or a building to move it. Markets sell saplings, flowers, fences, paths and benches (🧺 Shop); fruit from your trees plants too.";
       chips.appendChild(p);
     }
-    (el.querySelector(".tip") as HTMLElement).textContent = this.area === "pieces" ? (now === TAKE ? "Tap a piece of yours, then again (or ✓) to take it down" : "Tap, then again (or ✓) · pieces snap to each other · green holds, yellow is near its limit") : this.held ? "Tap where it goes · ✓ puts it down · 🎒 puts it away" : this.area === "land" ? landTool(now!)!.tip : this.area === "home" ? "Tap a ring, then again (or ✓) · tap a decoration to move it" : "Tap the ground, then again (or ✓) · tap a thing to move it";
+    (el.querySelector(".tip") as HTMLElement).textContent = forKeys(this.area === "pieces" ? (now === TAKE ? "Tap a piece of yours, then again (or ✓) to take it down" : "Tap, then again (or ✓) · pieces snap to each other · green holds, yellow is near its limit") : this.held ? "Tap where it goes · ✓ puts it down · 🎒 puts it away" : this.area === "land" ? landTool(now!)!.tip : this.area === "home" ? "Tap a ring, then again (or ✓) · tap a decoration to move it" : "Tap the ground, then again (or ✓) · tap a thing to move it");
     const on = chips.querySelector("button.on") as HTMLElement | null;
     on?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }

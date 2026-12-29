@@ -93,6 +93,8 @@ deer #b57a48 ~2a1a0e #ead6b0@0,0,24,9.4
 ph:castle-turret #aeb0ac ~4a4440
 pick #a56a3c #b9c4cc@6,0,24,0,24,18,17,18,17,11,13,7.5,6,7
 ph:game-controller #7d73b8 ~f1ecf8
+ph:keyboard #8fa3b0 ~24343e
+ph:mouse #c2ccd4 ~4a5a64
 ph:wall #bf6a48 ~e6cdb4
 rock #9ba0a2 ~585d60
 ph:wine #e6eef0 ~a2304a
