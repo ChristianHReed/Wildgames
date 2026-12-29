@@ -47,6 +47,7 @@ const smith: Trade = {
   buys: [{ item: "Wood", n: 14, price: 1.5 }, { item: "Iron", n: 4, price: 16 }], sells: [...piece("lamp"), ...piece("birdbath", 1)],
   more: (c) => [
     atBench(c, "forge", "Smelt iron ore with wood"), atBench(c, "anvil", "Weapons, armor and arrows from your own iron"),
+    { icon: "🛠️", name: "Mend weapons", sub: "As good as new, for coins. Or learn to do it yourself", btn: "Look", ok: true, go: () => c.panel("🛠️ Godfrey mends", () => c.mends?.("Godfrey") ?? []) },
     { icon: "⚔️", name: "Weapons", sub: "Swords, spears, axes, maces and bows", btn: "Look", ok: true, go: () => c.panel("⚔️ Godfrey's weapons", () => armsRows(c, "weapons")) },
     { icon: "🛡️", name: "Armor and shields", sub: "Worn as soon as you buy it. A bite hurts less", btn: "Look", ok: true, go: () => c.panel("🛡️ Godfrey's armor", () => armsRows(c, "armor")) },
     { icon: c.icon(ARROW), name: `${SHEAF} arrows`, sub: `Good iron heads · you have ${Math.floor(c.bag[ARROW] ?? 0)}`, btn: "Buy 6", ok: c.coins() >= 6, go: () => { if (c.pay(6)) c.give(ARROW, SHEAF); } },

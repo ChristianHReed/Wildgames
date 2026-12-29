@@ -67,12 +67,12 @@ export function buyRoad(id: ChapterId, title: string, icon: string, blurb: strin
 }
 /** a weapon skill, or shooting from the saddle; `sold`: where arms are sold */
 export function skillRoad(id: SkillId, A: Arms, sold: string): Road {
-  const S = SKILLS[id], l = A.level(id), pts = A.points[id], bows = id === "saddle";
-  const gear = GEAR.filter((g) => isWeapon(g) && (bows ? g.saddle : g.cls === id));
+  const S = SKILLS[id], l = A.level(id), pts = A.points[id], mend = id === "mend", bows = id === "saddle" || mend;
+  const gear = GEAR.filter((g) => isWeapon(g) && (mend ? A.has(g) && A.left(g) < 0.995 : bows ? g.saddle : g.cls === id));
   return { id: `skill-${id}`, group: "Fighting and riding", icon: S.icon, title: S.name, rank: l ? `Level ${l}` : "Untrained", at: l, of: MASTER, share: A.share(id),
-    left: l >= MASTER ? "Mastered" : `${Math.max(1, Math.ceil(LEARN[l + 1]! - pts))} points to level ${l + 1}`, how: [S.how, ...(bows ? [] : [`Practice posts and targets teach you as far as level ${PRACTICE_TO}. After that it takes a real fight or a hunt`])],
+    left: l >= MASTER ? "Mastered" : `${Math.max(1, Math.ceil(LEARN[l + 1]! - pts))} points to level ${l + 1}`, how: [S.how, ...(mend ? ["Godfrey at Lakeby's smithy and Ulric in the castle's armoury give the first lesson, or mend for coins"] : bows ? [] : [`Practice posts and targets teach you as far as level ${PRACTICE_TO}. After that it takes a real fight or a hunt`])],
     stops: stopsOf(l, S.adds.map((a, i) => ({ name: i ? `Level ${i}` : "Untrained", need: i ? `${LEARN[i]} points` : "Where everyone starts", gives: a ? [a] : [] }))),
-    more: { title: bows ? "Made for the saddle" : `${S.name} you can have`, items: gear.map((g): RoadItem => { const own = A.has(g), w = isWeapon(g) ? g : null; return { icon: g.icon, name: g.name, state: own ? "own" : "open", note: own ? "" : g.made ? "Made, not sold" : w?.won ? "Won, not sold" : `${g.price} 🪙`, does: [tell(g)], where: own ? undefined : g.made || w?.won ? g.blurb : sold }; }) } };
+    more: { title: mend ? "Worn weapons of yours" : bows ? "Made for the saddle" : `${S.name} you can have`, items: gear.map((g): RoadItem => { const own = A.has(g), w = isWeapon(g) ? g : null; return { icon: g.icon, name: g.name, state: own ? "own" : "open", note: mend && w ? A.state(w) : own ? "" : g.made ? "Made, not sold" : w?.won ? "Won, not sold" : `${g.price} 🪙`, does: [tell(g)], where: own ? undefined : g.made || w?.won ? g.blurb : sold }; }) } };
 }
 /** your good name in a town, by the jobs you have done for it */
 export function nameRoad(isle: string, town: string, jobs: number): Road {
