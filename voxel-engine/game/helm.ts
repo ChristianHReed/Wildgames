@@ -48,6 +48,8 @@ const track: [number, number][] = [];
 
 /** the mark on the map: where it is, and the town it stands on, if any */
 export const mapMark = () => (course ? { x: course[0], z: course[1], place: chart?.places?.find((p) => p.at[0] === course![0] && p.at[1] === course![1])?.name ?? null } : null);
+/** put your mark on the map at a place (it guides you there) */
+export const setMark = (x: number, z: number) => { course = [x, z]; saveCourse(); };
 export const clearMark = () => { course = null; saveCourse(); };
 
 export const bearing = (dx: number, dz: number) => ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
