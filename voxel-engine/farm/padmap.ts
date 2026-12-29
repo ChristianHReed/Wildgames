@@ -187,24 +187,28 @@ export function padPanelFrame(pads: Pad[], dt: number): boolean {
   return true;
 }
 
+/** the look of the panel of buttons, and of keys (keymap.ts) */
+export const panelCss = (id: string) => `
+${id}{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,94vw);max-height:88vh;max-height:88dvh;overflow:auto;overscroll-behavior:contain;z-index:30;display:none;color:#fff;font:15px/1.35 system-ui,sans-serif;padding:0 14px 14px;border-radius:18px;box-sizing:border-box}
+${id}.on{display:block}
+${id}.g-glass{background:rgba(18,34,42,.97)}
+${id} h3{display:flex;justify-content:space-between;align-items:center;margin:0 -14px;padding:10px 14px;font-size:17px;position:sticky;top:0;height:44px;box-sizing:content-box;background:#12222a;z-index:1}
+${id} h3 button{border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:50%;width:44px;height:44px;font-size:16px;padding:0}
+${id} p{margin:6px 0 10px}
+${id} .say{position:sticky;top:64px;z-index:1;margin:0 -14px;padding:8px 14px;background:#1d4f5c;font-weight:650}
+${id} h4{margin:16px 0 4px;font-size:13px;color:#ffd45a}
+${id} .row{display:flex;align-items:center;gap:10px;padding:5px 0;border-top:1px solid rgba(255,255,255,.12)}
+${id} .row div{flex:1;min-width:0;font-weight:650}
+${id} .row small{display:block;font-weight:500;font-size:12.5px;opacity:.8}
+${id} .row button{flex:none;min-width:104px;min-height:44px;border-radius:12px;padding:0 12px;background:#f3e7c6;color:#2a1a08;font:750 14.5px system-ui,sans-serif;scroll-margin:120px 0 20px}
+${id} .row button.none{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+${id} .row button.ask{background:#ffd24a;color:#2a1a08}
+${id} .foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+${id} .foot button{min-height:44px;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;font:650 14px system-ui,sans-serif}
+`;
 const glyph = (sel: string, a: string, more = "") => `body.pad-on ${sel}::after{content:var(--pad-${a},none);${more}}`;
 const CSS = `
-#pm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,94vw);max-height:88vh;max-height:88dvh;overflow:auto;overscroll-behavior:contain;z-index:30;display:none;color:#fff;font:15px/1.35 system-ui,sans-serif;padding:0 14px 14px;border-radius:18px;box-sizing:border-box}
-#pm.on{display:block}
-#pm.g-glass{background:rgba(18,34,42,.97)}
-#pm h3{display:flex;justify-content:space-between;align-items:center;margin:0 -14px;padding:10px 14px;font-size:17px;position:sticky;top:0;height:44px;box-sizing:content-box;background:#12222a;z-index:1}
-#pm h3 button{border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:50%;width:44px;height:44px;font-size:16px;padding:0}
-#pm p{margin:6px 0 10px}
-#pm .say{position:sticky;top:64px;z-index:1;margin:0 -14px;padding:8px 14px;background:#1d4f5c;font-weight:650}
-#pm h4{margin:16px 0 4px;font-size:13px;color:#ffd45a}
-#pm .row{display:flex;align-items:center;gap:10px;padding:5px 0;border-top:1px solid rgba(255,255,255,.12)}
-#pm .row div{flex:1;min-width:0;font-weight:650}
-#pm .row small{display:block;font-weight:500;font-size:12.5px;opacity:.8}
-#pm .row button{flex:none;min-width:104px;min-height:44px;border-radius:12px;padding:0 12px;background:#f3e7c6;color:#2a1a08;font:750 14.5px system-ui,sans-serif;scroll-margin:120px 0 20px}
-#pm .row button.none{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
-#pm .row button.ask{background:#ffd24a;color:#2a1a08}
-#pm .foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-#pm .foot button{min-height:44px;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;font:650 14px system-ui,sans-serif}
+${panelCss("#pm")}
 /* a controller in use: no thumb stick, the jump button in the row with the others, and each button's name on it */
 body.walk.pad-on #touch{display:block}body.pad-on.pad-on #base{display:none!important}
 html body.g-on.walk.pad-on #jump{right:calc(266px + var(--sr))!important;bottom:calc(43px + var(--sb))!important;width:60px;height:60px;padding:0;font-size:12px}

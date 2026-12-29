@@ -63,6 +63,7 @@ import { randomLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
 import { editTouch } from "../farm/touch";
 import { openPadPanel } from "../farm/padmap";
+import { keysOn, openKeyPanel, withKeys } from "../farm/keymap";
 import { SPECIALS, TOPS, buyGarment, hasGarment, playerLook, saveLook, wears } from "../farm/looks";
 /** a small repeatable random sequence (the crew's looks) */
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -578,6 +579,7 @@ class CozyGame implements Game {
       together: h.together && setting.together ? [{ label: "🎮 Play together", go: () => { this.open(null); h.together!(); } }] : [],
       online: h.online && setting.online ? [{ label: "🌐 Play online", go: () => { this.open(null); h.online!(); } }] : [],
       touch: h.touchy ? [{ label: "👆 Touch controls", go: () => { this.open(null); editTouch(); } }] : [],
+      keys: setting.keyMap ? [{ label: "⌨️ Keys and mouse", go: () => { this.open(null); openKeyPanel(); } }] : [],
       pad: setting.padMap ? [{ label: "🎮 Controller buttons", go: () => { this.open(null); openPadPanel(); } }] : [],
       heard: [{ label: "💬 Recent messages", go: () => this.heard() }],
       dev: [{ label: "🛠 Builder tools", go: () => document.body.classList.toggle("g-dev"), on: () => document.body.classList.contains("g-dev") }],
@@ -588,11 +590,11 @@ class CozyGame implements Game {
       ...E.map, ...E.roads, ...E.quests, ...E.work, ...E.build,
       { tab: "Town" }, ...(setting.roads ? [] : E.path), ...E.jobs, ...E.prices, ...E.boats, ...E.calendar,
       { tab: "You" }, ...E.arms, ...E.me, ...E.book, ...E.comb, ...E.emotes, ...E.together, ...E.online,
-      { tab: "Settings" }, soundControls(), ...E.touch, ...E.pad, "night", "cam", "view", "gfx", ...E.dev,
+      { tab: "Settings" }, soundControls(), ...E.touch, ...E.keys, ...E.pad, "night", "cam", "view", "gfx", ...E.dev,
       { tab: "Game" }, ...E.saves, ...E.heard, "g-tour", ...E.unstuck, ...E.fresh,
     ]);
     else this.hud.menu([
-      ...E.build, ...E.path, ...E.quests, ...E.work, ...E.jobs, ...E.prices, ...E.boats, ...E.arms, ...E.calendar, ...E.book, ...E.comb, ...E.me, ...E.emotes, ...E.saves, ...E.map, ...E.together, ...E.online, ...E.touch, ...E.pad,
+      ...E.build, ...E.path, ...E.quests, ...E.work, ...E.jobs, ...E.prices, ...E.boats, ...E.arms, ...E.calendar, ...E.book, ...E.comb, ...E.me, ...E.emotes, ...E.saves, ...E.map, ...E.together, ...E.online, ...E.touch, ...E.keys, ...E.pad,
       soundControls(), "night", "cam", "view", "gfx", "g-tour", null, ...E.dev, ...E.unstuck, ...E.fresh,
     ]);
     if (!this.tour.on && !document.getElementById("t-ask")) this.hud.say(setting.lake ? "Fish the lake, grow, cook, trade ✨" : "Push the boat out, fish, pick, cook ✨", 3);
@@ -610,7 +612,7 @@ class CozyGame implements Game {
       return b ? { x: b.x, z: b.z } : null;
     };
     return {
-      touchy: h.touchy,
+      get touchy() { return h.touchy; },
       me: () => ({ x: h.player.x, z: h.player.z, yaw: h.player.yaw, swimming: h.player.swimming, riding: h.riding() }),
       boat: () => ({ seated: this.seated, sails: this.boat.sails, speed: Math.abs(this.boat.speed), x: this.boat.x, z: this.boat.z }),
       rowboat: () => { const r = this.boats[0]!, [x, z] = r.stern; return { afloat: r.afloat, stern: { x: x!, z: z! } }; },
@@ -2714,12 +2716,12 @@ class CozyGame implements Game {
   /** what is in the pack, for one hand or the other */
   private handTray(side: Side) {
     this.traySide = side;
-    const H = this.kit.hands!, here = H.now[side], b = H.before, was = H.both, rows: { icon: string; name: string; use: string; on: boolean; go: () => void }[] = [];
+    const H = this.kit.hands!, here = H.now[side], b = H.before, was = H.both, rows: { icon: string; name: string; use: string; key?: number; on: boolean; go: () => void }[] = [], nums = this.numbered();
     if (was && b) { const l = [b.right, b.left].filter((x): x is Has => !!x).map((x) => (x !== "shield" && x !== "bow" && this.arms!.both(x) ? this.lighter(x as WeaponClass) : null) ?? this.nameOf(x)); if (l.length) rows.push({ icon: "↩️", name: l.map((x) => x.name).join(" and "), use: "What you had in your hands before", on: false, go: () => this.putAway(was, true) }); }
     if (here) { const n = this.nameOf(here); rows.push({ icon: "🎒", name: "Put in the pack", use: `${n.icon} ${n.name}`, on: false, go: () => this.putAway(here) }); }
     rows.push({ icon: "✋", name: "Empty hands", use: "Pick, carry, open, talk. What you have out hangs on you", on: this.kit.held === "hands", go: () => this.holdTool("hands") });
     const l = this.things().filter((t) => side === "left" || t.id !== "shield").sort((x, y) => (y.side ? 1 : 0) - (x.side ? 1 : 0));
-    rows.push(...l.map((t) => ({ icon: t.icon, name: t.name, use: `${t.both ? "Both hands. " : ""}${t.use}`, on: t.side === side || (!!t.side && t.both), go: () => this.equip(t, t.both ? undefined : side) })));
+    rows.push(...l.map((t) => ({ icon: t.icon, name: t.name, use: `${t.both ? "Both hands. " : ""}${t.use}`, key: nums.findIndex((o) => o.key === t.key) + 1, on: t.side === side || (!!t.side && t.both), go: () => this.equip(t, t.both ? undefined : side) })));
     this.hud.tray(rows, this.toFind(), [["left", "✋ Left hand"], ["right", "Right hand 🤚"]].map(([s, label]) => ({ label: label!, on: s === side, go: () => this.handTray(s as Side) })));
   }
   /** the tools you are short of, and where they are sold */
@@ -2912,7 +2914,7 @@ class CozyGame implements Game {
       this.castTo = to; this.press("cast"); return true;
     }
     if (id === "bow") { // (the shot itself is the viewer's: hold to draw, let go)
-      if (this.arms && this.outOf(id)) this.toMendIt(); else if (!this.noArrows()) this.hud.say("Hold to draw the bow, drag to aim, let go to shoot", 2); return true;
+      if (this.arms && this.outOf(id)) this.toMendIt(); else if (!this.noArrows()) this.hud.say(keysOn() ? withKeys("Hold {use} to draw the bow, aim, let go to shoot") : "Hold to draw the bow, drag to aim, let go to shoot", 2); return true;
     }
     if (CLASSES.includes(id as WeaponClass) && this.arms?.broken(this.arms.hold[id as WeaponClass])) { this.toMendIt(); return true; }
     if (this.outOf(id)) { this.hud.say("All thrown. Walk up to them to pick them up", 2); return true; }
@@ -5269,11 +5271,41 @@ class CozyGame implements Game {
     return false;
   }
   // ── controllers and the other players at this screen (farm/coop.ts) ──
+  grab(down: boolean) {
+    if (!down) { if (this.grabbed >= 0) this.hud.pressAct(this.grabbed as 0 | 1, false); this.grabbed = -1; return false; }
+    if (this.build.on) return false;
+    if (this.hud.circling) { this.hud.pressAct(0, true); return true; }
+    const k = this.hud.actAt((id) => id === "strike" || id === "draw"); if (k < 0) return false;
+    this.grabbed = k; this.hud.pressAct(k as 0 | 1, true); return true;
+  }
+  /** the button the mouse holds down (−1: none) */
+  private grabbed = -1;
+  /** what a number key takes: the weapons and then the tools in the pack, in an order that stays (the tray says each one's number) */
+  private numbered() { const l = this.things().filter((t) => t.id !== "shield"); return [...l.filter((t) => t.gear), ...l.filter((t) => !t.gear)]; }
+  pick(n: number) {
+    if (this.build.on || !this.kit.hands) return;
+    if (!n) { this.holdTool("hands"); return; }
+    const t = this.numbered()[n - 1]; if (!t) return;
+    if (t.side) { if (t.id !== this.kit.held && t.id !== "shield") this.holdTool(t.id); this.showTray(false); } else this.equip(t);
+    this.hud.say(`${t.icon} ${t.name}`, 1);
+  }
+  hover(ndc: [number, number]) { this.build.hover(ndc); }
+  private whistle() {
+    const horse = this.extras.find((x) => x.saddle); if (!horse || horse.reins) return;
+    const no = horse.call!(this.ctx); if (no) this.hud.say(no, 1.8);
+  }
   pad(b: PadAct, down: boolean) {
-    if (this.build.on) this.build.aim = "centre"; // (a controller: the ghost follows the middle of the screen)
+    if (this.build.on && !keysOn()) this.build.aim = "centre"; // (a controller: the ghost follows the middle of the screen)
     if (b === "act" || b === "act2") { this.hud.pressAct(b === "act" ? 0 : 1, down); return; }
     if (b === "guard") { this.hud.pressGuard(down); return; }
     if (!down) return;
+    if (b === "tools") { this.hud.onTool(); if (!this.hud.trayOpen) this.showTray(true); return; }
+    if (b === "off") { this.hud.onOff(); return; }
+    if (b === "seed") { if (this.kit.held === "trowel") this.hud.onSeed(); return; }
+    if (b === "quests") { this.quests(); return; }
+    if (b === "ranks") { if (setting.roads) this.open({ kind: "roads", id: null }); return; }
+    if (b === "build") { if (this.build.canNow) this.build.toggle(); else this.hud.say("🔨 You build at your own home", 1.8); return; }
+    if (b === "whistle") { this.whistle(); return; }
     if (b === "crouch") { if (this.hud.canCrouch) this.crouchAsk = true; return; }
     if (b === "map") { if (setting.map) this.rigAct("map"); return; }
     if (b === "anchor") { this.rigAct("anchor"); return; }
@@ -5282,6 +5314,10 @@ class CozyGame implements Game {
     if (this.build.on && b === "bag") { this.build.exit(); return; }
     if (b === "save") { this.quickSave(); return; }
     if (b === "bag") { this.open(this.panel?.kind === "bag" ? null : { kind: "bag" }); return; }
+    if (keysOn() && this.kit.hands) { // (the wheel goes through them by their numbers, which the tray shows)
+      const n = this.numbered().length + 1, i = this.numbered().findIndex((t) => t.side && t.id === this.kit.held) + 1, to = (i + (b === "toolNext" ? 1 : n - 1)) % n;
+      this.pick(to); if (!to) this.hud.say("✋ Empty hands", 1); return;
+    }
     const H = this.kit.hands, list = H ? [toolOf("hands")!, ...H.list().flatMap((x) => (x === "shield" ? [] : toolOf(x) ?? []))] : this.kit.list(); if (list.length < 2) return;
     const i = list.findIndex((t) => t.id === this.kit.held), n = list[(i + (b === "toolNext" ? 1 : list.length - 1)) % list.length]!;
     this.holdTool(n.id); this.hud.say(`${n.icon} ${n.name}`, 1);

@@ -11,6 +11,7 @@
  * world through `TourWorld`), so the tour never needs its own buttons pressed.
  */
 import { setting } from "./setting";
+import { withKeys } from "../farm/keymap";
 import { buzz } from "./haptics";
 
 const SAVE = `${setting.save}island-tour-1`;
@@ -410,7 +411,7 @@ const ALL: Step[] = [
   },
 ];
 /** the steps this setting has (game/setting.ts) */
-export const STEPS: Step[] = ALL.filter((s) => !setting.tourSkips.includes(s.title)).map((s) => ({ ...s, title: setting.words(s.title), touch: setting.tourTexts[s.title] ?? setting.words(s.touch), keys: setting.tourTexts[s.title] ? undefined : s.keys && setting.words(s.keys) }));
+export const STEPS: Step[] = ALL.filter((s) => !setting.tourSkips.includes(s.title)).map((s) => ({ ...s, title: setting.words(s.title), touch: setting.tourTexts[s.title] ?? setting.words(s.touch), keys: setting.tourKeys[s.title] ?? (setting.tourTexts[s.title] ? undefined : s.keys && setting.words(s.keys)) }));
 
 const CSS = `
 #t-card{position:fixed;left:50%;top:calc(50px + env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(440px,calc(100vw - 16px));box-sizing:border-box;background:#fbf6eaf0;color:#2a2018;border-radius:14px;box-shadow:0 6px 20px #0006;font:14px/1.3 system-ui,sans-serif;padding:9px 11px 10px;display:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -514,6 +515,8 @@ export class Tour {
     this.onSay = this.onMenu = () => {};
   }
 
+  /** what a step says, for a thumb or for a keyboard and mouse */
+  private words(s: Step) { return this.w.touchy ? s.touch : withKeys(s.keys ?? (setting.keyMap ? s.touch.replace(/\bTap\b/g, "Click").replace(/\btap\b/g, "click") : s.touch)); }
   /** show step i (from the start, the ❓ menu, or after the last one) */
   go(i: number, hello?: string) {
     document.getElementById("t-ask")?.remove();
@@ -524,7 +527,7 @@ export class Tour {
     (c.querySelector(".ic") as HTMLElement).textContent = s.icon;
     (c.querySelector(".ti") as HTMLElement).textContent = s.title;
     (c.querySelector(".n") as HTMLElement).textContent = `${i + 1} / ${STEPS.length}`;
-    (c.querySelector(".tx") as HTMLElement).innerHTML = (this.w.touchy ? s.touch : s.keys ?? s.touch);
+    (c.querySelector(".tx") as HTMLElement).innerHTML = this.words(s);
     (c.querySelector(".skip") as HTMLElement).textContent = i === STEPS.length - 1 ? "Finish" : "Skip step";
     this.glow(s.glow ?? null);
     this.arrowT = 0; this.arrow();

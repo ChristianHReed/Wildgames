@@ -73,7 +73,7 @@ export function readPads(): Pad[] {
 
 // ── menus ──
 /** the open menus, the one on top last */
-const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#pm.on", "#s-tray.on", "#s-chat.on", "#h-map.show", "#cc"];
+const MENUS = ["#g-sheet.on", "#g-tray.on", "#g-panel.on", "#coop.on", "#pm.on", "#km.on", "#s-tray.on", "#s-chat.on", "#h-map.show", "#cc"];
 export function menuOpen(): HTMLElement | null {
   let top: HTMLElement | null = null;
   for (const s of MENUS) { const e = document.querySelector<HTMLElement>(s); if (e && e.getBoundingClientRect().width > 0) top = e; }
@@ -116,6 +116,7 @@ function back(root: HTMLElement) {
   b?.click();
 }
 
+export { move as menuMove, press as menuPress, back as menuBack };
 const nav = { t: 0, dir: null as null | "u" | "d" | "l" | "r", rep: false };
 let css = false;
 /** a controller in a menu: move, press, go back (`menuBtn`: the button that opens the ☰ list also shuts it). Returns true when a menu is open (the game then ignores the controller) */

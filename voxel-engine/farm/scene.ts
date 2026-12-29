@@ -181,7 +181,9 @@ export type GameHost = {
   others?(): Player[];
 };
 /** what a controller's buttons ask of the game (farm/coop.ts): the two action buttons, the tools slot, the bag, your guard, the rigging */
-export type PadAct = "act" | "act2" | "toolNext" | "toolPrev" | "bag" | "save" | "guard" | "crouch" | "map" | "sailUp" | "sailDown" | "anchor";
+export type PadAct = "act" | "act2" | "toolNext" | "toolPrev" | "bag" | "save" | "guard" | "crouch" | "map" | "sailUp" | "sailDown" | "anchor"
+  /** (from a keyboard: keymap.ts) the tray for either hand, the next seed, and what else has a key */
+  | "tools" | "off" | "seed" | "quests" | "ranks" | "build" | "whistle";
 /** a game: called by the viewer every frame and on every tap; draws its own moving things as world meshes */
 export type Game = {
   /** sailing away to another scene: let go of the page (listeners, HUD) so this game and its world can be freed */
@@ -210,6 +212,10 @@ export type Game = {
   snug?(): boolean;
   /** a controller button (pressed: down true; let go: down false) */
   pad?(b: PadAct, down: boolean): void;
+  /** the mouse's button went down or up on what you hold (farm/keymap.ts): true when it is something you hold down or answer (a blow, a draw, a bite) */
+  grab?(down: boolean): boolean;
+  /** the nth thing to hold (0: bare hands); where the mouse points, for what follows it (building) */
+  pick?(n: number): void; hover?(ndc: [number, number]): void;
   /** open or shut the door here, or take the ship's ladder: true if there was one (a controller's button) */
   way?(): boolean;
   /** another player at this screen uses `tool` on what is in front of them (picks, digs, waters, plants): true if it did something */

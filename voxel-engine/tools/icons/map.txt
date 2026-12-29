@@ -274,3 +274,5 @@ troll 🧌
 kettle 🫖
 heartstone 💗
 trollhide 🦎
+ph:keyboard ⌨
+ph:mouse 🖱

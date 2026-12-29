@@ -33,6 +33,7 @@ import { sky, lightAt as skyLight, moonDir, sunDir as sunIn } from "./sky";
 import { Rain } from "./rain";
 import { Coop, type View, type Helper } from "./coop";
 import { padUiOn, padSays, startPadUi } from "./padmap";
+import { keyFrame, keysOn, keysSay, startKeys } from "./keymap";
 import { setting } from "../game/setting";
 import { Online, seatedHead, type Remote, type Edit } from "./online";
 import { Social } from "./social";
@@ -1612,7 +1613,7 @@ export function start(S0: Scene) {
   };
   const refresh = () => {
     [...bar.children].forEach((b, i) => b.classList.toggle("on", i === color));
-    document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy && !padUiOn());
+    document.body.classList.toggle("walk", mode === "walk"); document.body.classList.toggle("touchy", touchy && !padUiOn() && !keysOn());
     viewBtn.textContent = mode === "walk" ? "Overview" : "Walk";
     floorBtn.textContent = `Grid ${Math.round(world.u * 100)} cm`;
     if (S.sizes) farmBtn.textContent = `${S.sizes.label} ${Math.round(world.nc * world.CN * world.u)} m`; else farmBtn.style.display = "none";
@@ -1623,7 +1624,7 @@ export function start(S0: Scene) {
     rideBtn.style.display = riding && mode === "walk" ? "block" : "none";
     document.body.classList.toggle("riding", !!riding);
     help.innerHTML = mode !== "walk" ? "Drag to orbit · right-drag to pan · scroll or pinch to zoom"
-      : padSays() ?? (riding ? (touchy ? "Stick: up to pedal, down to brake, sideways to steer · drag anywhere else: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
+      : padSays() ?? keysSay() ?? (riding ? (touchy ? "Stick: up to pedal, down to brake, sideways to steer · drag anywhere else: look · tap the bike or Get off" : "W pedal · S brake · A/D steer · drag to look · G or click the bike: get off")
       : tool === "axe" ? (touchy ? "Tap a tree to swing the axe · three blows fell it" : "Click a tree to swing the axe · three blows fell it · drag to look")
       : tool === "sword" ? (touchy ? "Tap to slash: the sword cuts through whatever it meets" : "Click to slash: the sword cuts through whatever it meets · drag to look")
       : tool === "bow" && game?.bow ? `${touchy ? "Hold" : "Hold the button"} to draw the bow, let go to shoot at the ring in the middle · arrows stick in what they hit`
@@ -1733,7 +1734,7 @@ export function start(S0: Scene) {
   canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hover = null; });
   canvas.addEventListener("pointermove", (e) => {
     if (mode === "walk") {
-      if (e.pointerType === "mouse") hover = ndcOf(e);
+      if (e.pointerType === "mouse") { hover = ndcOf(e); if (keysOn()) game?.hover?.(hover); }
       if (!stick.move(e) && e.pointerId === look.id) {
         const dx = e.clientX - look.x, dy = e.clientY - look.y; look.x = e.clientX; look.y = e.clientY; look.moved += Math.abs(dx) + Math.abs(dy);
         const k = e.pointerType === "mouse" ? 0.004 : 0.006;
@@ -1832,7 +1833,8 @@ export function start(S0: Scene) {
     if (building) { building = false; loaded(); quality.quiet(4000); }
     const t = performance.now(), dt = Math.min(0.05, (t - prev) / 1000); prev = t;
     // controllers: menus, players joining, player 1's stick and look, everyone else's walk (farm/coop.ts)
-    const pad = coop.frame(dt);
+    const pad = coop.frame(dt), kb = keyFrame();
+    pad.fwd += kb.fwd; pad.right += kb.right; pad.jump ||= kb.jump; pad.run ||= kb.run; pad.yaw += kb.yaw; pad.pitch += kb.pitch;
     online.frame(dt); // (friends on other devices: their characters, the clock, the purse)
     if (coop.split && !third) { third = true; refresh(); } // (split, everyone sees their own character)
     for (const [o, e] of helperDraws) if (!coop.helpers.includes(o)) { gl.deleteBuffer(e.d.vb); gl.deleteVertexArray(e.d.vao); helperDraws.delete(o); }
@@ -1957,6 +1959,18 @@ export function start(S0: Scene) {
     face: () => { if (mover.speed < 0.3) mover.face = player.yaw; },
   });
   startPadUi(() => refresh());
+  startKeys({
+    canvas, touch: touchy, walking: () => mode === "walk", changed: () => refresh(), pick: (n) => game?.pick?.(n),
+    ask: (b, down) => {
+      if (b === "use") { if (mode === "walk" && !game?.grab?.(down) && down) act([0, 0]); return; } // (a blow, a draw or a throw is held; else it is a tap in the middle)
+      if (b === "emotes") { if (down) social.showTray(!social.trayOpen); return; }
+      if (b === "chat") { if (down && online.active) social.showChat(true); return; }
+      if (b === "way") { if (down && mode === "walk") game?.way?.(); return; }
+      if (b === "menu") { if (down) document.getElementById("g-menu")?.click(); return; }
+      if (b === "cam") { if (down) { third = !third; refresh(); } return; }
+      if (mode === "walk") game?.pad?.(b, down);
+    },
+  });
   refresh();
   render();
   const api = { world, player, act, coop, online, social, setTool: (t: Tool) => { setTool(t); refresh(); }, get swing() { return swing; },
@@ -2014,7 +2028,7 @@ export function start(S0: Scene) {
   };
   const startGame = () => {
     game = S.game ? S.game({
-      get world() { return world; }, get player() { return player; }, touchy, inventory, icons: ICON, showInventory, rayDir, aimFrom, mode: () => mode, riding: () => !!riding, travel,
+      get world() { return world; }, get player() { return player; }, get touchy() { return touchy && !keysOn(); }, inventory, icons: ICON, showInventory, rayDir, aimFrom, mode: () => mode, riding: () => !!riding, travel,
       together: coop.allowed ? () => coop.open() : undefined, others: () => coop.others(), online: () => online.show(), emotes: () => social.showTray(),
       setTool: (k: Tool) => { if (k !== tool) { setTool(k); refresh(); } },
       clearPlants: (box: number[]) => { if (world.cut(box, "crop")) sync(); },
