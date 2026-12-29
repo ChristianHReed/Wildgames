@@ -8,7 +8,7 @@
  */
 import { Tris, hex, rng, type Part } from "../farm/farm-scene";
 import { cullCovered } from "../farm/structures";
-import { LAMP_NIGHT } from "../farm/fittings";
+import { GLASS, LAMP_NIGHT } from "../farm/fittings";
 import { inHall, inTower, looseParts, onJetty, onStall, type Goods } from "./loose";
 import { medHouse, Mason, opening, slope, MED, PI, PO, ST, type Hole, type HouseStyle, type Roof, type Side } from "../island/med-kit";
 
@@ -159,15 +159,102 @@ function brace2(m: Mason, s: Side, a0: number, y0: number, a1: number, y1: numbe
   m.t.obox([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], u, v, n, [L / 2, 0.065, (to - at) / 2], c);
 }
 
+// ───────────────────────── what a timber house carries: porch, brackets, gables, dormers ─────────────────────────
+
+/** a square timber from (y0, z0) to (y1, z1), standing in the plane across x */
+function strut(t: Tris, x: number, y0: number, z0: number, y1: number, z1: number, w: number, c: RGB) {
+  const L = Math.hypot(y1 - y0, z1 - z0), u: V3 = [0, (y1 - y0) / L, (z1 - z0) / L], v: V3 = [0, u[2], -u[1]];
+  t.obox([x, (y0 + y1) / 2, (z0 + z1) / 2], u, v, [1, 0, 0], [L / 2, w / 2, w / 2], c);
+}
+/** a little roof over the front door, on two arms braced off posts in the wall */
+function porch(m: Mason, holes: Record<Side, Hole[]>, cover: readonly RGB[]) {
+  const d = holes["+z"].find((h) => h.y0 < 0.3);
+  if (!d) return;
+  const { t, hz } = m, a0 = d.a0 - 0.17, a1 = d.a1 + 0.17;
+  for (const a of [a0, a1]) {
+    m.wb("+z", a - 0.06, a + 0.06, 1.72, 2.7, -0.06, 0.01, M.oakB); // the post
+    m.wb("+z", a - 0.05, a + 0.05, 2.36, 2.452, -0.82, 0, M.oak); // the arm
+    strut(t, a, 1.82, hz + 0.04, 2.38, hz + 0.6, 0.085, M.oakC); // its brace
+    strut(t, a, 2.71, hz + 0.02, 2.485, hz + 0.84, 0.07, M.oakC); // the rafter, from the wall down to the arm's end
+  }
+  m.wb("+z", a0 - 0.14, a1 + 0.14, 2.64, 2.74, -0.07, 0.01, M.oak); // the board the little roof hangs on
+  // three rows of the house's own covering, each lapping the one below
+  const L = Math.hypot(0.23, 0.82), u: V3 = [0, -0.23 / L, 0.82 / L], v: V3 = [0, 0.82 / L, 0.23 / L];
+  for (let k = 0; k < 3; k++) {
+    const q = 0.14 + k * 0.29, lift = 0.062 + k * 0.006;
+    t.obox([(a0 + a1) / 2, 2.71 + u[1] * q + v[1] * lift, hz + 0.02 + u[2] * q + v[2] * lift], u, v, [1, 0, 0], [0.165, 0.03, (a1 - a0) / 2 + 0.14 - k * 0.004], cover[k % cover.length]!);
+  }
+}
+/** curved braces holding up the ends of the joists the upper storey stands out on, where no door or window is */
+function brackets(m: Mason, holes: Record<Side, Hole[]>, from: number) {
+  const L = m.hx;
+  for (const s of ["+z", "-z"] as const) {
+    const sg = s === "+z" ? 1 : -1, low = holes[s].filter((h) => h.y0 < from);
+    let last = -99;
+    for (let a = -L + 0.12; a < L; a += 0.62) { // (the joists' own places: frame())
+      if (a - last < 1.1 && a + 0.62 < L) continue;
+      if (low.some((h) => a > h.a0 - 0.26 && a < h.a1 + 0.26)) continue;
+      last = a;
+      m.wb(s, a - 0.055, a + 0.055, from - 0.9, from - 0.16, -0.05, 0.01, M.oakB);
+      strut(m.t, a, from - 0.8, sg * (m.hz + 0.03), from - 0.46, sg * (m.hz + 0.1), 0.09, M.oakC);
+      strut(m.t, a, from - 0.49, sg * (m.hz + 0.09), from - 0.19, sg * (m.hz + JET + 0.02), 0.09, M.oakC);
+    }
+  }
+}
+/** the gables' barge boards run on past the ridge and cross, as on a Norse hall */
+function horns(R: Roof, ovg: number) {
+  for (const sg of [-1, 1]) for (const e of [-1, 1]) {
+    const a = e * (R.ha + ovg) + sg * 0.024;
+    slope(R, sg, a - 0.03, a + 0.03, -0.4, 0.04, 0.04, 0.15, M.oakB);
+    slope(R, sg, a - 0.04, a + 0.04, -0.46, -0.36, 0.02, 0.17, M.oak); // its carved end
+  }
+}
+/** a window standing out of the front of the roof, under its own small gable */
+function dormer(R: Roof, x: number, daub: RGB, cover: readonly RGB[]) {
+  const { t, hs, Yw, p } = R, lift = 0.2 * Math.hypot(1, p), W = 0.54, rise = 0.44;
+  const on = (z: number) => Yw + (hs - z) * p + lift; // the roof's face, on the front slope
+  const zf = hs * 0.66, yb = on(zf), ye = yb + 0.82, yr = ye + rise;
+  t.box(x - W, yb - 0.18, zf - 0.08, x + W, ye, zf, daub);
+  for (const e of [-1, 1]) t.box(x + e * W - 0.05, yb - 0.18, zf - 0.06, x + e * W + 0.05, ye, zf + 0.025, M.oakB);
+  t.box(x - 0.33, yb + 0.14, zf - 0.01, x + 0.33, ye - 0.1, zf + 0.012, GLASS);
+  t.box(x - 0.39, yb + 0.07, zf - 0.02, x + 0.39, yb + 0.14, zf + 0.08, M.oak); // sill
+  t.box(x - 0.39, ye - 0.1, zf - 0.02, x + 0.39, ye - 0.03, zf + 0.045, M.oak);
+  t.box(x - 0.018, yb + 0.14, zf - 0.005, x + 0.018, ye - 0.1, zf + 0.022, M.oak);
+  for (let y = ye; y < yr - 0.02; y += 0.08) { const w = W * (1 - (y + 0.04 - ye) / rise); if (w > 0.03) t.box(x - w, y, zf - 0.07, x + w, Math.min(yr, y + 0.081), zf - 0.004, daub); }
+  // cheeks: upright boards, back to where the roof comes up to the eaves
+  for (let z = zf - 0.08; on(z) < ye - 0.02; z -= 0.1) for (const e of [-1, 1]) t.box(x + e * W - 0.035, on(z) - 0.16, z - 0.1, x + e * W + 0.035, ye, z, daub);
+  // its roof: strips from the ridge to each eave, every one run back until it meets the big roof
+  const k = rise / W, n = Math.hypot(1, k), S = (W + 0.15) * n, N = 5;
+  for (const e of [-1, 1]) {
+    const u: V3 = [e / n, -k / n, 0], v: V3 = [(e * k) / n, 1 / n, 0];
+    for (let i = 0; i < N; i++) {
+      const q = ((i + 0.5) * S) / N, y = yr + u[1] * q, back = hs - (y - lift - Yw) / p - 0.08, front = zf + 0.14 - (i % 2) * 0.012;
+      t.obox([x + u[0] * q + v[0] * 0.035, y + v[1] * 0.035, (back + front) / 2], u, v, [0, 0, 1], [S / N / 2 + 0.006, 0.035 + (i % 2) * 0.004, (front - back) / 2], cover[i % cover.length]!);
+    }
+  }
+  const back = hs - (yr - lift - Yw) / p - 0.1;
+  t.box(x - 0.055, yr + 0.02, back, x + 0.055, yr + 0.11, zf + 0.16, M.oakB); // ridge
+}
+
 export type TownHouse = { seed: number; hx: number; hz: number; floors: 1 | 2 | 3; roof: "thatch" | "shingle" | "slate" | "turf"; daub: RGB; chimney?: boolean; door?: number; sign?: RGB };
 /** how a house is dressed: oak frame and daub over a stone foot, under a steep roof (`sign`: a painted board over the door) */
 export function timbered(roof: TownHouse["roof"], daub: RGB, sign?: RGB): HouseStyle {
   const pitch = roof === "thatch" ? 1.0 : 1.12;
+  const lay = roof === "thatch" ? (R: Roof, r: () => number) => thatch(R, r) : roof === "shingle" ? shingle : slate;
+  const cover = roof === "thatch" ? [M.thatchB, M.thatchA, M.thatchC] : roof === "slate" ? [M.slateA, M.slateB, M.slateC] : [M.shingleA, M.shingleB, M.shingleC];
   return {
-    landing: 0.8, pitch, roof: roof === "thatch" ? (R, r) => thatch(R, r) : roof === "shingle" ? shingle : slate,
+    landing: 0.8, pitch,
+    roof: (R, r) => {
+      lay(R, r);
+      horns(R, roof === "thatch" ? 0.32 : 0.28);
+      // the taller, wider houses light their lofts
+      if (R.Yw > 4 && R.ha >= 3.2) for (const x of R.ha >= 3.7 ? [-1.6, 1.3] : [-0.2]) dormer(R, x, daub, cover);
+    },
     stone: M.stone, stoneTo: (floors, at) => (floors > 1 ? at : 1.0), timber: M.oakB, floorA: M.floorA, floorB: M.floorB, chimney: M.stone,
     skin: (m, holes, y) => {
       frame(m, holes, y, daub, pitch);
+      porch(m, holes, cover);
+      if (y.floors > 1) brackets(m, holes, y.from);
       if (sign) { // a painted board on an iron arm over the street
         const x = -m.hx + 0.35, z = m.hz + 0.02, t = m.t;
         t.box(x - 0.02, 2.62, z, x + 0.02, 2.66, z + 1.05, M.iron); for (const q of [0.35, 0.85]) t.box(x - 0.008, 2.5, z + q, x + 0.008, 2.62, z + q + 0.016, M.iron);
