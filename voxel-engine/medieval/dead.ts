@@ -30,11 +30,13 @@ import type { Extra, ExtraCtx, Quarry } from "../game/layout";
 import type { PlaceAct, PlaceCtx } from "../game/places";
 import type { NetPart } from "../farm/scene";
 import { B, BARROWS, GROUND, LEVEL, STONES, barrow, insideOf, topAt, type Barrow } from "./barrows";
-import { SIZE, drawDead, roomOf, type DeadKind, type Stance } from "./dead-figures";
+import { CARRIES, SIZE, drawDead, roomOf, type DeadKind, type Stance } from "./dead-figures";
 import { BIER, KINGS, SHIPS, WEAVERS, sill } from "./mounds";
 import { inOwn, within } from "./plan";
 
 type XZ = { x: number; z: number };
+/** one that carries a weapon: is it down, up and about, or back where it belongs; `level`: on a floor */
+export type Fallen = { key: string; weapon: string; down: boolean; up: boolean; home: boolean; x: number; y: number; z: number; yaw: number; level?: boolean };
 export type Walker = Exclude<DeadKind, "steersman" | "weaver">;
 type Spec = { name: string; /** what brings it down, in blows of a hunting bow's arrow */ tough: number; pace: number; reach: number; /** how long it draws back before it strikes, and rests after (s) */ wind: number; rest: number; /** how many times a wolf's bite it does */ harm: number };
 export const DEAD: Record<Walker, Spec> = {
@@ -97,6 +99,11 @@ export class Dead implements Extra, TalkInteraction {
     });
     try { this.lay(JSON.parse(localStorage.getItem(this.key) ?? "{}")); } catch { /* all of them are there */ }
   }
+  /** has somebody made off with its weapon (spoils.ts)? Then it comes at you with its bare hands */
+  robbed: (key: string) => boolean = () => false;
+  private bare(a: One) { return a.kind in CARRIES && this.robbed(`dead-${a.id}`); }
+  /** the armed ones, and whether they lie where they fell */
+  get fallen(): Fallen[] { return this.all.filter((a) => a.kind in CARRIES).map((a) => ({ key: `dead-${a.id}`, weapon: CARRIES[a.kind]!, down: a.mood === "down" || a.mood === "burn", up: a.mood === "walk" || a.mood === "after" || a.mood === "home", home: a.mood === "rest" || a.mood === "ash", x: a.x, y: a.in ? LEVEL : a.y, z: a.z, yaw: a.yaw, level: !!a.in })); }
   /** until which day each is ashes */
   private until: Record<string, number> = {};
   private lay(o: unknown) {
@@ -229,7 +236,7 @@ export class Dead implements Extra, TalkInteraction {
       if (off < S.reach + 0.35 && level && shown && p.in === a.in) { if (p === this.you) this.strike(a, c); else this.net.post?.({ k: "strike", to: p.seat, id: a.id, x: cm(a.x), z: cm(a.z) }); }
     } else if (a.bite <= 0 && level && shown && off < S.reach && p.in === a.in) { a.draw = 0; if (apart(a, this.you) < 25) sfx("growl", { rate: king ? 0.5 : 0.75, vol: 0.6 }); }
   }
-  private strike(a: One, c: ExtraCtx) { if (!this.you.safe) { sfx("cast", { rate: 0.7 }); c.hurt?.(`the ${DEAD[a.kind].name}`, a.x, a.z, { harm: DEAD[a.kind].harm, heavy: a.kind === "king", blow: "blow", tip: "Run for a fire: the dead won't come near one. By day, creep past them" }); } }
+  private strike(a: One, c: ExtraCtx) { if (!this.you.safe) { sfx("cast", { rate: 0.7 }); c.hurt?.(`the ${DEAD[a.kind].name}`, a.x, a.z, { harm: DEAD[a.kind].harm * (this.bare(a) ? 0.55 : 1), heavy: a.kind === "king" && !this.bare(a), blow: "blow", tip: "Run for a fire: the dead won't come near one. By day, creep past them" }); } }
   private floor(a: One) { return a.in ? LEVEL + 0.04 : topAt(a.x, a.z, this.heightAt(a.x, a.z)); }
   private toldAt = -99;
   private comes(a: One) { sfx("growl", { rate: 0.6 }); buzz(30); if (a.kind !== "king" && this.t - this.toldAt < 25) return; this.toldAt = this.t; this.ctx?.say(a.kind === "king" ? "👑 The king under the hill has seen you. Run for a fire, or for the daylight" : this.night ? "💀 One of the barrow-dead has seen you. It won't come near a fire" : "💀 The dead are awake! They won't follow you out into the daylight", 3.4); }
@@ -281,9 +288,9 @@ export class Dead implements Extra, TalkInteraction {
   }
   private stance(a: One): Stance {
     const S = DEAD[a.kind];
-    if (a.mood === "down" || a.mood === "burn") return { down: a.fell, sway: this.t };
+    if (a.mood === "down" || a.mood === "burn") return { down: a.fell, sway: this.t, bare: true };
     const king = a.kind === "king", hit = a.hit === undefined ? 0 : a.hit < HIT ? a.hit / HIT : 1 - (a.hit - HIT) / 0.25, draw = a.draw !== undefined ? Math.min(1, a.draw / (S.wind * 0.7)) : a.hit !== undefined ? 1 - Math.max(0, a.hit - HIT) / 0.25 : 0;
-    return { walk: a.ph, pace: Math.min(1, a.v / 1.6), draw: clamp(draw, 0, 1), hit: clamp(hit, 0, 1), down: a.fell, rest: king ? 0 : 1 - a.up, sway: king && a.mood === "rest" ? 0 : this.t + a.id, hurt: a.sore };
+    return { walk: a.ph, pace: Math.min(1, a.v / 1.6), draw: clamp(draw, 0, 1), hit: clamp(hit, 0, 1), down: a.fell, rest: king ? 0 : 1 - a.up, sway: king && a.mood === "rest" ? 0 : this.t + a.id, hurt: a.sore, bare: this.bare(a) };
   }
   private draw(c: ExtraCtx, t: number) {
     let n = 0; const eye = c.host.aimFrom?.() ?? c.host.player.eye, seer = this.you.in, extra: number[] = []; this.sight.look(c.host);
@@ -325,7 +332,7 @@ export class Dead implements Extra, TalkInteraction {
     struck: (a, b, _speed, shot: Shot) => {
       const way = b.map((x, k) => x - a[k]!); let who: One | null = null, at: { t: number; head: boolean } | null = null;
       for (const o of this.all) if (this.awake(o)) { const m = this.meets(o, a, way); if (m && (!at || m.t < at.t)) { who = o; at = m; } }
-      if (!who || !at) return null; const much = ARROW * shot.harm * (at.head ? 1.6 : 1); return this.done(who, much, { stun: 0.15 });
+      if (!who || !at) return null; const much = (shot.lays ? LAID : shot.iron ? IRON : ARROW) * shot.harm * (at.head ? 1.6 : 1); return this.done(who, much, { stun: shot.stun ?? 0.15, lays: shot.lays });
     },
     cut: (x, z, yaw, blow) => {
       let who: One | null = null, near = blow.reach; const list: One[] = [], Y = insideOf(x, this.you.y, z);

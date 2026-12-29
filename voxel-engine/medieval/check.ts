@@ -101,6 +101,7 @@ import { BACK, Dead, RISES } from "./dead";
 import { KINGS } from "./mounds";
 import { within } from "./plan";
 import { greatRoad, rankOf, rankRoad, skillRoad, nameRoad } from "../game/roads";
+import { caches, source } from "./spoils";
 
 const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES, bergel];
 const problems: string[] = [], YEAR = DAYS * 4;
@@ -284,6 +285,10 @@ for (const g of GEAR) {
   if (!gearMesh(g.id).length) problems.push(`${g.name} has no model`);
   if (!tell(g) || !g.blurb) problems.push(`${g.name} says nothing of itself`);
 }
+// (a weapon no shop sells and no bench makes must be somewhere: on a monster, in a rack or a crate, or given for something done)
+const GIVEN = ["jotun-axe"];
+for (const g of GEAR) if (isWeapon(g) && g.won && !source(g.id) && !GIVEN.includes(g.id)) problems.push(`${g.name} is won, and nothing has it`);
+for (const k of caches(() => 0)) for (const id of k.arms) if (!GEAR.some((g) => g.id === id && isWeapon(g))) problems.push(`${k.id} holds ${id}, which is no weapon`);
 for (const c of CLASSES) if (!GEAR.some((g) => isWeapon(g) && g.cls === c)) problems.push(`no weapon of the class ${c}`);
 for (const [id, k] of Object.entries(SKILLS)) if (k.adds.length !== MASTER + 1) problems.push(`${id} has ${k.adds.length - 1} levels, not ${MASTER}`);
 

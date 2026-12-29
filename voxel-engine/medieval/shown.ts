@@ -15,6 +15,7 @@ import { gearOf } from "../game/arms";
 import { BENCH, makeRows, type Bench } from "../game/making";
 import { gearMesh } from "../farm/armory";
 import { type TownHouse } from "./kit";
+import { armed } from "./wares";
 
 type H = (x: number, z: number) => number;
 type At = { x: number; y: number; z: number; yaw: number };
@@ -159,7 +160,7 @@ export function houseThings(id: string, o: ShownHouse, at: At, T: Trades): Shown
 export function towerThings(id: string, at: At): Shown[] {
   const ii = 2.755 - PI;
   return listed(id, at, inTower(ii, 10), (l): Partial<Shown> => {
-    if (l.what === "spear") return { icon: "🔱", name: "a boar spear", up: 1.3, r: 0.22, owned: "boar-spear", back: 1e9, said: "🔱 A boar spear. The watchman nods: “Bring it back in one piece.”" };
+    if (l.what === "spear") return { icon: "🔱", name: "a boar spear", tris: armed("spear", "boar-spear", at, "stood").tris, up: 1.3, r: 0.22, owned: "boar-spear", back: 1e9, said: "🔱 A boar spear. The watchman nods: “Bring it back in one piece.”" };
     if (l.what === "guard-lid") return { icon: "🧰", up: 0, r: 0.45, secs: 4, tris: (on) => lid(0.96, 0.61, on), use: (c, m) => ({ label: "Open the watch's chest", go: () => {
       const d = Math.floor(c.clock().day) + 1, last = m.get("had");
       c.sound("knock"); if (!last || d - last >= 3 || d < last) { m.set("had", d); c.give("Arrow", 4); c.say("🧰 Four arrows the watch can spare", 2); } else c.say("🧰 Nothing to spare today", 1.6);

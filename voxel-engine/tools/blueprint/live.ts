@@ -50,6 +50,7 @@ import { label } from "../../game/cook";
 import type { Quest } from "../../game/quests";
 import type { Edge, Kind, Node, Rel, Status, Sys } from "./graph";
 import { MECH, MECH_LINKS } from "./mechanics";
+import { source } from "../../medieval/spoils";
 
 export const nodes = new Map<string, Node>(), edges: Edge[] = [];
 export const say = (s: string) => setting.words(s).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
@@ -199,10 +200,10 @@ for (const p of PACKS) { add(`pack:${p.id}`, "upgrade", p.name, "move", { ic: "�
 for (const [k, name, ic, d] of [["chest", "Chest", "🧰", "Holds 60 of anything, and rides on a cart."], ["crate", "Crate", "📦", "Keeps fresh food three times longer, and sells whole at a market."]] as const) { add(`box:${k}`, "item", name, "craft", { ic, d }); link(`box:${k}`, "mech:keeping", "needs"); } link("box:crate", "mech:market", "needs", "a crate sells for 30% more off a cart");
 
 // ── arms ──
-const SKILL_IC: Record<string, string> = { sword: "⚔️", spear: "🔱", waraxe: "🪓", bow: "🏹", saddle: "🐎" };
+const SKILL_IC: Record<string, string> = { sword: "⚔️", spear: "🔱", seax: "⟦seax⟧", waraxe: "🪓", great: "⟦daneaxe⟧", throw: "⟦throwaxe⟧", bow: "🏹", saddle: "🐎" };
 for (const [k, s] of Object.entries(SKILLS)) add(`skill:${k}`, "skill", s.name, "arms", { ic: s.icon ?? SKILL_IC[k], d: say(s.how), f: s.adds.slice(1).map((a, i) => [`Level ${i + 1}`, say(a)] as [string, string]) });
 for (const g of GEAR) {
-  const id = `gear:${g.id}`; add(id, "gear", g.name, "arms", { ic: g.icon, d: say(g.blurb), f: [["What it does", say(tell(g))], ["Price", g.made || (isWeapon(g) && g.won) ? "never sold" : g.price ? coins(g.price) : "yours from the start"]] });
+  const id = `gear:${g.id}`; add(id, "gear", g.name, "arms", { ic: g.icon, d: say(g.blurb), f: [["What it does", say(tell(g))], ["Price", g.made || (isWeapon(g) && g.won) ? "never sold" : g.price ? coins(g.price) : "yours from the start"], ...(isWeapon(g) && source(g.id) ? [["Found", say(source(g.id)!)] as [string, string]] : [])] });
   if (isWeapon(g)) { link(id, `skill:${g.cls}`, "trains"); link(id, g.cls === "bow" ? "mech:hunting" : "mech:fight", "needs"); } else if (g.hush) link(id, "mech:sneak", "helps", "your steps make half the noise"); else link(id, "mech:fight", "helps", "a bite hurts less");
   if (g.price && !g.made && !(isWeapon(g) && g.won)) { link("trade:smith", id, "sells", coins(g.price)); link("trade:armourer", id, "sells", coins(g.price)); }
 }
@@ -253,7 +254,7 @@ const HELP_AT: Record<string, string> = { farmhand: "mech:growing", deckhand: "m
 for (const [k, h] of Object.entries(HELPERS)) { const id = `helper:${k}`; add(id, "helper", `${h.name}, ${say(h.title).toLowerCase()}`, "rise", { ic: h.icon, d: say(h.does), f: [["Wage", h.wage ? `${h.wage} coins a day` : "half of what the wagon makes"]] }); link(`upgrade:deed:${k}`, id, "needs"); link(id, HELP_AT[k]!, "helps", "goes on without you"); }
 for (const b of FLEET) { const n = nodes.get(`boat:${b.id}`); if (n) n.d = say(b.blurb); else { add(`boat:${b.id}`, "boat", b.name, "move", { ic: b.icon, d: say(b.blurb), f: [["Price", "yours from the start"]] }); link("place:lakeby", `boat:${b.id}`, "home", "on the shore by the jetty"); } link(`boat:${b.id}`, "mech:sailing", "needs"); link(`boat:${b.id}`, b.trade === "fish" ? "mech:fishing" : "mech:loads", "helps"); }
 link("boat:smack", "upgrade:deed:net", "needs", "to tow it"); link("boat:lugger", "upgrade:deed:net", "needs", "to tow it");
-for (const t of TOOLS) { if (t.kind === "hands") continue; if (t.kind === "rod" || ["bow", "sword", "spear", "waraxe"].includes(t.id)) continue; const id = `tool:${t.id}`; const n = add(id, "tool", t.name, "craft", { ic: t.icon, d: say(t.use) }); n.d ??= say(t.use); if (!t.price) n.f = [["Price", "yours from the start"]]; }
+for (const t of TOOLS) { if (t.kind === "hands") continue; if (t.kind === "rod" || (CLASSES as string[]).includes(t.id)) continue; const id = `tool:${t.id}`; const n = add(id, "tool", t.name, "craft", { ic: t.icon, d: say(t.use) }); n.d ??= say(t.use); if (!t.price) n.f = [["Price", "yours from the start"]]; }
 for (const [t, m] of [["trowel", "growing"], ["sickle", "growing"], ["sickle", "gather"], ["spade", "build"], ["axe", "felling"], ["pick", "mining"]] as const) link(`tool:${t}`, `mech:${m}`, "needs");
 
 // ── the house ──
