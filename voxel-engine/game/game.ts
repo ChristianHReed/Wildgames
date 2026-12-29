@@ -3042,7 +3042,9 @@ class CozyGame implements Game {
     const p = this.h.player, F = this.fight; this.climbSaid -= dt;
     if (!p.climb) { // (a new walker for each world)
       p.climb = new Climb(p, (x, y, z) => this.h.world.solid(x, y, z));
-      p.climbs = (x, _y, z) => { const no = this.layout.noClimb?.(x, z) ?? null; if (no && this.climbSaid <= 0) { this.climbSaid = 4; this.hud.say(no, 2.2); } return !no; };
+      p.climbs = (x, y, z) => {
+        if (this.h.world.doors.some((d) => !d.open && Math.abs(d.p[1]! - y) < 1 && Math.hypot(d.p[0]! + d.a[0]! * d.w / 2 - x, d.p[2]! + d.a[2]! * d.w / 2 - z) < d.w / 2 + 0.35)) return false; // (you lean on a shut door to open it, not to climb it)
+        const no = this.layout.noClimb?.(x, z) ?? null; if (no && this.climbSaid <= 0) { this.climbSaid = 4; this.hud.say(no, 2.2); } return !no; };
       p.climbed = (what) => {
         if (what === "hand") sfx("rustle", { vol: 0.22 });
         else if (what === "slip") { sfx("rustle", { vol: 0.8 }); buzz(60); this.hud.say("Out of breath: you lost your grip", 1.8); }

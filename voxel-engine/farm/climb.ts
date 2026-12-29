@@ -173,9 +173,10 @@ export class Climb {
   private take(dt: number, inp: Input): boolean {
     const p = this.p, l = Math.hypot(inp.fwd, inp.right); if (l < 0.35 || this.blown || p.low) { this.push = 0; return false; }
     const wx = (-Math.sin(p.yaw) * inp.fwd + Math.cos(p.yaw) * inp.right) / l, wz = (-Math.cos(p.yaw) * inp.fwd - Math.sin(p.yaw) * inp.right) / l;
-    const y = p.y, lead = this.solid(p.x + wx * 0.55, y + 0.95, p.z + wz * 0.55) || this.solid(p.x + wx * 0.55, y + 0.5, p.z + wz * 0.55) || this.solid(p.x + wx * 0.7, y + TALL, p.z + wz * 0.7);
-    if (!lead) { this.push = 0; return false; }
-    const f = this.feel(p.x, y, p.z); if (!f || -(f[0] * wx + f[1] * wz) < 0.72 || !this.steep(p.x, y, p.z, f[0], f[1])) { this.push = 0; return false; }
+    const y = p.y, ahead = this.gap(p.x, y, p.z, -wx, -wz, [0.5, 0.95, TALL]); if (ahead > 0.72) { this.push = 0; return false; }
+    let f = this.feel(p.x, y, p.z);
+    if (!f || -(f[0] * wx + f[1] * wz) < 0.72) f = ahead < 0.45 ? [-wx, -wz] : null; // (in among trunks, or in a corner, what is felt all round says little: go by what is right in front)
+    if (!f || !this.steep(p.x, y, p.z, f[0], f[1])) { this.push = 0; return false; }
     this.push += dt * (p.grounded ? 1 : 2.5); if (this.push < PUSH) return false;
     if (this.roofed(p.x, y, p.z, f[0], f[1]) || p.climbs?.(p.x - f[0] * 0.6, y, p.z - f[1] * 0.6) === false) { this.push = 0; return false; }
     this.push = 0; [this.nx, this.nz] = f; this.on = true; this.round = 0; this.leap = 0; p.vy = 0; p.grounded = false; p.swimming = false; p.vel[0] = p.vel[1] = 0;

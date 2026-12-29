@@ -8,11 +8,15 @@
  *  - every quest can be taken and done: its people are there, its places are dry, open ground out of town, its goods can be had
  *  - the compass turns the right way past north and names what matters most
  *  - the land spirits' gifts can be had and are worth about the same, and the two ravens find something every day
+ *  - a wall, and the eaves of a roof, can be climbed to the top; one breath has its limit; no climbing indoors
  *  - prints what a crate of each thing fetches, best first, and what the regulars pay
  *
  * Exit code 1 when a check fails.
  */
 import { facing, turnTo, type Way } from "../game/wayfind";
+import { Climb } from "../farm/climb";
+import { Player } from "../farm/player";
+import type { World } from "../farm/world";
 import { Breath } from "../game/breath";
 import { Vitals, WHOLE } from "../game/survival";
 import { TITLE } from "./setting"; // (first, as on the page)
@@ -513,6 +517,22 @@ async function signs() {
   const w = (kind: Way["kind"], to: number): Way => ({ kind, name: kind, to, d: 10 });
   if (turnTo(350, 10) !== -20 || turnTo(10, 350) !== 20 || Math.abs(turnTo(190, 10)) !== 180) problems.push("the compass turns the wrong way round");
   if (facing([w("town", 0), w("threat", 356), w("quest", 40)], 359)?.kind !== "threat" || facing([w("town", 90)], 0) !== null) problems.push("the compass names the wrong thing");
+}
+// climbing: up a wall and over the top, out round the eaves of a roof, off a wall too high for one breath, and never up a step or a wall indoors
+{
+  /** walk at what stands past z = 0 for some seconds; how high you got, and whether you stand there */
+  const go = (solid: (x: number, y: number, z: number) => boolean, secs: number) => {
+    const w = { u: 0.2, solid: (x: number, y: number, z: number) => y < 0 || solid(x, y, z), surfaceY: (_x: number, y: number) => y, leafy: () => false, extraTop: () => null, scene: { waterY: -50, half: 500, heightAt: () => 0 } } as unknown as World;
+    const p = new Player(w, { x: 0, y: 0, z: 1.5, yaw: 0 }), c = p.climb = new Climb(p, w.solid.bind(w)); p.canClimb = true; let top = 0, held = false, slip = false, left = 1; p.climbed = (k) => { if (k === "slip") slip = true; };
+    for (let i = 0; i < secs * 60; i++) { p.update(1 / 60, { fwd: p.grounded && p.y > 1 ? 0 : 1, right: 0, jump: false, run: false }); top = Math.max(top, p.y); held ||= c.on; left = Math.min(left, c.left); }
+    return { y: p.y, top, held, slip, stands: p.grounded, left };
+  };
+  const wall = go((_x, y, z) => z < 0 && y < 6, 12), eaves = go((_x, y, z) => (z < 0 && y < 4) || (z < 0.6 && y > 4 && y < 4.4), 14), cliff = go((_x, y, z) => z < 0 && y < 60, 26), step = go((_x, y, z) => z < 0 && y < 0.9, 4), room = go((_x, y, z) => (z < 0 && y < 6) || (y > 2.6 && y < 2.9), 5);
+  if (Math.abs(wall.y - 6) > 0.25 || !wall.stands) problems.push(`a 6 m wall can't be climbed to its top (${wall.y.toFixed(1)} m)`);
+  if (Math.abs(eaves.y - 4.4) > 0.25 || !eaves.stands) problems.push(`the eaves of a roof can't be climbed round (${eaves.y.toFixed(1)} m)`);
+  if (!cliff.slip || cliff.top < 25 || cliff.top > 40) problems.push(`one breath climbs ${cliff.top.toFixed(1)} m, not about 32`);
+  if (step.held) problems.push("a low wall is climbed instead of jumped"); if (room.held) problems.push("a wall indoors is climbed");
+  console.log(`one breath climbs ${cliff.top.toFixed(0)} m`);
 }
 // ── the trolls' crags, on the land as it is ──
 /** every troll can get from its place in the den to all of its beat, and home again; nothing of it lies where nobody could get */
