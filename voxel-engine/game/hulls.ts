@@ -242,6 +242,8 @@ export type Built = {
   solids: Solid[];
   /** thwarts and the like: you step over them, but nothing can be stowed where they are */
   fittings: Solid[];
+  /** the live well, or the tubs, the catch is kept alive in (solid too) */
+  wells: Solid[];
   /** places: the galley stove, the bunks (head toward +x... see `head`), the chart table, the hatch, crates' slots */
   galley: Spot | null; bunks: (Spot & { head: number })[]; chart: Spot | null;
   /** the deck by the companion's top, and the hold's floor at its foot (to go below and back up in one step) */
@@ -276,7 +278,7 @@ export function buildHull(f: HullForm, paint: RGB, look: Look = {}, seed = 64): 
   const main = rgb(look.hull, paint), trim = rgb(look.trim, f.own ? hex(f.own.trim) : f.id === "cog" ? C.oakD : f.id === "merchant" ? hex("#352a22") : f.id === "smack" ? hex("#5e3d2a") : f.id === "lugger" ? hex("#e0b43c") : C.white);
   const bottom = rgb(look.bottom, f.own ? hex(f.own.bottom) : f.id === "cog" ? C.tar : f.id === "merchant" ? hex("#8a7356") : f.id === "smack" ? hex("#3f4b48") : f.id === "lugger" ? C.tar : hex("#8e3b2c"));
   shell(t, f, main, trim, bottom, seed, !!look.hull);
-  const out: Built = { tris: [], solids, fittings: [], galley: null, bunks: [], chart: null, hatch: null, foot: null, holdSlots: [], deckSlots: [], crew: [], cathead: [f.L * 0.92, sheerAt(f, 0.92) + 0.05, 0], stand: () => f.floor, port: null };
+  const out: Built = { tris: [], solids, fittings: [], wells: [], galley: null, bunks: [], chart: null, hatch: null, foot: null, holdSlots: [], deckSlots: [], crew: [], cathead: [f.L * 0.92, sheerAt(f, 0.92) + 0.05, 0], stand: () => f.floor, port: null };
   if (f.own) f.own.fit(t, f, solids, out, main, trim);
   else if (f.id === "rowboat") rowboatFit(t, f, out);
   else if (f.id === "jol") jolFit(t, f, solids, out);
@@ -680,7 +682,7 @@ function luggerFit(t: Tris, f: HullForm, solids: Solid[], b: Built) {
   t.box(W.x0 + 0.04, F + 0.01, -W.w + 0.04, W.x1 - 0.04, y1 - 0.09, W.w - 0.04, hex("#3f7c86"));
   for (let i = 0; i < 4; i++) t.box(W.x0 + 0.02, y1 + 0.004, -W.w + 0.03 + i * 0.27, W.x0 + 0.72, y1 + 0.034, -W.w + 0.26 + i * 0.27, i % 2 ? C.slat : C.slatB);
   for (const [x, z, a] of [[1.45, -0.15, 0.4], [1.65, 0.22, -0.5]] as const) t.ellipsoid(x, y1 - 0.09, z, 0.15, 0.03, 0.045, a, 8, () => hex("#c3cfd4"));
-  solids.push({ x0: W.x0, y0: F - 0.1, z0: -W.w, x1: W.x1, y1, z1: W.w });
+  const tank = { x0: W.x0, y0: F - 0.1, z0: -W.w, x1: W.x1, y1, z1: W.w }; solids.push(tank); b.wells.push(tank);
   // the net: heaped abaft the mast with its corks, and the roller it goes out over, on two posts at the stern quarter
   for (const [x, z, r, h] of [[-2.05, 0.72, 0.42, 0.26], [-2.45, 0.45, 0.34, 0.2], [-1.75, 0.4, 0.3, 0.17]] as const) t.ellipsoid(x, F + h * 0.4, z, r, h, r * 0.85, 0.3, 9, (lat, lon) => ((Math.floor(lat * 9) + Math.floor(lon * 14)) % 2 ? C.net : hex("#a85a30")));
   for (let i = 0; i < 9; i++) { const a = i * 0.72; t.ellipsoid(-2.08 + Math.cos(a) * 0.36, F + 0.22 - (i % 3) * 0.03, 0.62 + Math.sin(a) * 0.3, 0.06, 0.045, 0.045, a, 6, () => hex("#d9b277")); }
