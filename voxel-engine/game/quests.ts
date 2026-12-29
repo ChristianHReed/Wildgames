@@ -22,6 +22,7 @@ import type { Extra, ExtraCtx, Guide } from "./layout";
 import type { NetPart } from "../farm/scene";
 import type { Choice, Node, Talk } from "./talk";
 import type { PlaceAct, PlaceCtx, Row } from "./places";
+import { stopsOf, type Road, type RoadItem } from "./roads";
 
 type XZ = { x: number; z: number };
 export type Prey = "deer" | "boar" | "goat" | "wolf" | "bear" | "lion" | "greatwolf" | "dead" | "king" | "troll";
@@ -258,6 +259,23 @@ export class Quests implements Extra {
   asks(c: PlaceCtx, credit?: string): Row[] {
     this.day = Math.floor(c.clock().day);
     return this.open(this.day).filter((q) => !credit || q.credit === credit).map((q) => { const w = c.person?.(q.from); return { icon: "❗", name: `${q.from}: ${q.name}`, sub: `${q.where}${w ? `, ${wayTo(c.me.x, c.me.z, w)}` : ""} · pays ${this.reward(q, undefined, c)}`, btn: this.follow === `ask:${q.id}` ? "Showing" : "Show me", ok: this.follow !== `ask:${q.id}`, go: () => { this.follow = `ask:${q.id}`; this.asking = this.open(this.day); this.save(); } }; });
+  }
+  /** what they call you, title by title, and every tale there is with what must come before it */
+  road(c: PlaceCtx): Road {
+    this.day = Math.floor(c.clock().day);
+    const t = this.title, up = TITLES[t + 1], from = TITLES[t]![0], left = up ? up[0] - this.total : 0;
+    const tales = this.list.flatMap((o): RoadItem[] => {
+      const q = "on" in o ? null : o; if (!q || q.sworn) return [];
+      const on = this.on[q.id], done = !!this.done[q.id], first = (q.needs ?? []).filter((n) => !this.done[n]).map((n) => this.quest(n, this.day)!.name), g = q.gain ? gearOf(q.gain) : null, shown = this.follow === q.id || this.follow === `ask:${q.id}`;
+      return [{ icon: q.icon, name: q.name, state: done ? "own" : on ? "next" : first.length ? "locked" : "open", note: done ? "" : on ? "In hand" : first.length ? `First: ${first.join(", ")}` : "Ready for you",
+        does: [`Pays ${q.pay} 🪙${g ? ` and ${some(g.name)}` : ""}`, ...(on ? [stepText(q.steps[on.s]!)] : [])], where: done ? undefined : `${q.from}, ${q.where}`,
+        ...(done || first.length ? {} : { btn: shown ? "Showing" : "Show me", ok: !shown, go: () => { this.follow = on ? q.id : `ask:${q.id}`; this.asking = this.open(this.day); this.save(); } }) }];
+    });
+    const rank = ["next", "open", "locked", "own"], told = tales.filter((i) => i.state === "own").length;
+    return { id: "quests", group: "Your name", icon: "🛡️", title: "Quests", rank: TITLES[t]![1], at: t, of: TITLES.length - 1, share: up ? (this.total - from) / (up[0] - from) : 1, left: up ? `${left} more quest${left === 1 ? "" : "s"} to ${up[1]}` : "The top title", open: tales.filter((i) => i.state === "open").length,
+      how: [`Every quest you finish counts as one. You have done ${this.total}`, "People with a gold mark over their heads have one for you, and new ones come every day"],
+      stops: stopsOf(t, TITLES.map(([n, name], i) => ({ name, need: i ? `${n} quests` : "Where everyone starts", gives: i ? [`Daily quests pay you ${Math.round(i * RAISE * 100)}% more`] : [] }))),
+      more: { title: `The long tales, ${told} of ${tales.length} told`, items: tales.sort((a, b) => rank.indexOf(a.state) - rank.indexOf(b.state)) } };
   }
   /** the list of them, from the menu or a tap at the top of the screen */
   log(c: PlaceCtx) {

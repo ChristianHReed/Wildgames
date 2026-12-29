@@ -132,7 +132,8 @@ export class JobDesk implements Extra, TalkInteraction {
     return p && q ? Math.hypot(p.at[0] - q.at[0], p.at[1] - q.at[1]) : 600;
   };
   /** what makes your good name in a place: jobs done, contracts and orders kept, and the work off its town's own board */
-  private rep(isle: string) { return (this.jobs.rep[isle] ?? 0) + this.h.townJobs(isle); }
+  /** the jobs done for a town (or an island) */
+  rep(isle: string) { return (this.jobs.rep[isle] ?? 0) + this.h.townJobs(isle); }
   private bonus(isle: string) { return 1 + repOf(this.rep(isle)).add; }
   /** the market's prices for this hour (also at once when the game starts, before anyone asks) */
   price() {

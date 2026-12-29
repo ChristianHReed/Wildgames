@@ -29,6 +29,8 @@ export const GOODS: Record<string, string[]> = {
 const CRATE_ASK = 1.25, LOOSE_ASK = 1.5;
 /** crates of a thing a day, by the steps of your good name (jobs.ts `REP`: from a new face to one of them); twice as many of the cheap things */
 const CRATES = [1, 2, 2, 3];
+/** crates of a thing a day to somebody of that name */
+export const crateStock = (tier: number) => CRATES[Math.min(tier, CRATES.length - 1)]!;
 export const stockOf = (k: string, tier: number, extra = 0) => (CRATES[Math.min(tier, CRATES.length - 1)]! * (priceOf(k) <= 5 ? 2 : 1) + extra) * CRATE_FILL;
 export const sellsHere = (isle: string, k: string) => !!GOODS[isle]?.includes(k);
 
