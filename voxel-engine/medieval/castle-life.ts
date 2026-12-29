@@ -63,7 +63,7 @@ const steward: Trade = {
   chore: { icon: "🪵", name: "Carry up the firewood", sub: "Up to the gallery, armful after armful", pay: 12, hunger: 14, done: "🪵 The top step creaks every time. +12 🪙" },
 };
 export const CASTLE_TRADES: readonly Trade[] = [kitchen, armourer, watch, steward];
-const WANTS: Partial<Record<string, Stop["wants"]>> = { kitchen: [{ item: "Egg", n: 10, pay: 58 }, { item: "Wild meat", n: 6, pay: 74 }, { item: "Fish", n: 8, pay: 72 }], barracks: [{ item: "Bread", n: 6, pay: 92 }, { item: "Candles", n: 6, pay: 86 }], armoury: [{ item: "Leather", n: 3, pay: 98 }, { item: "Wood", n: 14, pay: 40 }], keep: [{ item: "Ale", n: 6, pay: 108 }, { item: "Cloth", n: 2, pay: 88 }] };
+const WANTS: Partial<Record<string, Stop["wants"]>> = { kitchen: [{ item: "Egg", n: 10, pay: 58 }, { item: "Wild meat", n: 6, pay: 74 }, { item: "Fish", n: 8, pay: 72 }], barracks: [{ item: "Bread", n: 6, pay: 92 }, { item: "Candles", n: 6, pay: 86 }, { item: "Salt meat", n: 6, pay: 104 }], armoury: [{ item: "Leather", n: 3, pay: 98 }, { item: "Wood", n: 14, pay: 40 }], keep: [{ item: "Ale", n: 6, pay: 108 }, { item: "Cloth", n: 2, pay: 88 }] };
 
 const LORD = islander({ sex: "m", age: "old", outfit: 1, hatKind: "none", top: hex("#2f4a7a"), legs: hex("#2f2f3a"), hair: 3, hairColour: 6, beard: 7 }), LADY = islander({ sex: "f", age: "old", outfit: 1, hatKind: "scarf", top: hex("#4a5a3a"), legs: hex("#3a4230"), hair: 6, hairColour: 6 });
 const GUARD = islander({ sex: "m", age: "young", outfit: 1, hatKind: "cap", top: hex("#2f5a8a"), legs: hex("#3b3a42"), beard: 4, hair: 1, hairColour: 1 }), ODA = islander({ sex: "f", age: "old", outfit: 1, hatKind: "cap", top: hex("#2f5a8a"), legs: hex("#3b3a42"), hair: 1, hairColour: 6 });
