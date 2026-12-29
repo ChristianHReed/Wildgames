@@ -146,6 +146,12 @@ ph:smiley-x-eyes 😵 🤢
 sausage 🌭
 ph:scales ⚖
 boar 🐗
+fox 🦊
+otter 🦦
+beaver 🦫
+seal 🦭
+elk 🫎
+goose 🪿
 ph:rabbit 🐇
 wolf 🐺
 can 🚿

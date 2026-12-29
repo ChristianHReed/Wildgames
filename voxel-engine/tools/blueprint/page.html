@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Realm blueprint</title>
+<meta name="claude:search" content="Interactive blueprint of The Realm, the medieval Norse game: flow charts of how every item, recipe, animal, plant, person, quest, upgrade and place is joined, what is live, being built or planned, loose ends, and a place to mark each thing keep, change or cut.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+@font-face { font-family: "Realm icons"; src: url("icons.woff2") format("woff2"); }
+:root { color-scheme: light; --bg: #edf0ea; --card: #fbfcf8; --sunk: #e2e7de; --ink: #1c2722; --soft: #53625a; --line: #c5cfc5; --wire: #8ea195; --accent: #1d6657; --on: #fff; --building: #85530a; --planned: #654492; --leftover: #a03636; --shade: 0 1px 2px rgb(28 39 34 / .12); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --bg: #161c19; --card: #212a26; --sunk: #101512; --ink: #e9efe9; --soft: #a9b8af; --line: #3a4741; --wire: #6d8177; --accent: #84d1ba; --on: #10201b; --building: #e4b566; --planned: #c6adea; --leftover: #ef9f96; --shade: none; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #161c19; --card: #212a26; --sunk: #101512; --ink: #e9efe9; --soft: #a9b8af; --line: #3a4741; --wire: #6d8177; --accent: #84d1ba; --on: #10201b; --building: #e4b566; --planned: #c6adea; --leftover: #ef9f96; --shade: none; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+* { -webkit-tap-highlight-color: transparent; } body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 ui-rounded, "SF Pro Rounded", "Avenir Next", "Segoe UI", system-ui, sans-serif; overflow-x: hidden; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; } h1 { font-size: 20px; line-height: 1.2; font-weight: 700; } h2 { font-size: 22px; line-height: 1.25; font-weight: 700; text-wrap: balance; } h3 { font-size: 16px; font-weight: 700; }
+.soft { color: var(--soft); } .g { font-family: "Realm icons"; font-style: normal; line-height: 1; }
+header { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); padding: calc(8px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 8px; }
+header h1 { flex: 1; min-width: 0; }
+.ib { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; font-size: 22px; } .ib small { font-size: 15px; } .ib[aria-expanded="true"], .ib.on { background: var(--sunk); }
+main { max-width: 1040px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+nav { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); display: flex; justify-content: center; padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); }
+nav a { flex: 1; max-width: 140px; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 12px; color: var(--soft); text-decoration: none; font-size: 13px; } nav a .g { font-size: 22px; } nav a[aria-current] { color: var(--accent); font-weight: 700; background: var(--sunk); }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; } .chip { min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--line); background: var(--card); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 15px; } .chip[aria-pressed="true"], .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on); font-weight: 600; }
+.scroll { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; } .scroll::-webkit-scrollbar { display: none; }
+section { margin-top: 28px; } section > p { margin-top: 4px; max-width: 62ch; }
+
+/* a thing: its picture, its name and a note */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 8px; margin-top: 8px; }
+.t { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 8px 6px; border-radius: 14px; background: var(--card); border: 1.5px solid var(--line); box-shadow: var(--shade); font-size: 14px; line-height: 1.22; width: 100%; }
+.t b { font-weight: 600; overflow-wrap: anywhere; } .t small { font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.building { border-style: dashed !important; border-color: var(--building) !important; } .planned { border-style: dotted !important; border-width: 2px !important; border-color: var(--planned) !important; } .leftover { border-color: var(--leftover) !important; }
+.st { font-size: 13px; font-weight: 600; border: 0 !important; } .st.building { color: var(--building); } .st.planned { color: var(--planned); } .st.leftover { color: var(--leftover); } .st.live { color: var(--accent); }
+.pic { width: 56px; height: 56px; flex: none; display: grid; place-items: center; background-repeat: no-repeat; color: var(--accent); } .pic .g { font-size: 34px; } .pic img { width: 56px; height: 56px; display: block; object-fit: cover; border-radius: 10px; } .pic.big { width: 112px; height: 112px; } .pic.big .g { font-size: 64px; }
+.v { position: absolute; top: 5px; right: 6px; font-size: 13px; font-weight: 700; padding: 1px 6px; border-radius: 9px; background: var(--ink); color: var(--card); }
+
+/* the wires behind the cards */
+.wired { position: relative; isolation: isolate; } .wired > svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; overflow: visible; } .wired path { fill: none; stroke: var(--wire); } .wired path.head { stroke-width: 2.5; } .wired path.hot { stroke: var(--accent); } .wired path.cold { opacity: .13; } .wired path.building { stroke-dasharray: 6 5; stroke: var(--building); } .wired path.planned { stroke-dasharray: 1.5 6; stroke-linecap: round; stroke: var(--planned); }
+@media (prefers-reduced-motion: no-preference) { .wired path.flow { stroke-dasharray: 9 7; animation: run 1.1s linear infinite; } @keyframes run { to { stroke-dashoffset: -16; } } }
+.sys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 38px 18px; margin-top: 18px; } @media (min-width: 720px) { .sys { gap: 48px 72px; } }
+.sys .t { padding: 8px 4px; min-height: 116px; transition: opacity .15s; } .sys .t.dim { opacity: .38; } .sys .t.on { border-color: var(--accent); border-width: 2.5px; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px; margin-top: 24px; } .panel > * + * { margin-top: 10px; }
+.flows { display: grid; gap: 6px; } @media (min-width: 720px) { .flows { grid-template-columns: 1fr 1fr; } } .flows button { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; border-radius: 12px; background: var(--bg); width: 100%; } .flows button span:nth-child(2) { flex: 1; } .flows .pic { width: 36px; height: 36px; } .flows .pic .g { font-size: 24px; }
+
+/* one thing */
+.back { margin-left: -10px; } .focus { background: var(--card); border: 2.5px solid var(--accent); border-radius: 20px; padding: 16px; position: relative; } .focus > * + * { margin-top: 12px; }
+.fh { display: flex; gap: 14px; align-items: center; } .fh > div:last-child { min-width: 0; } .fh h2 { overflow-wrap: anywhere; }
+.photo { margin: 0; } .photo img { display: block; width: 100%; max-height: 340px; object-fit: cover; border-radius: 12px; } .photo.model img { object-fit: contain; background: var(--sunk); } .photo figcaption { font-size: 13px; color: var(--soft); margin-top: 4px; }
+dl { display: grid; grid-template-columns: minmax(84px, max-content) 1fr; gap: 6px 14px; margin: 12px 0 0; font-size: 15px; } dt { color: var(--soft); max-width: 130px; } dd { margin: 0; }
+.spine { position: relative; padding-left: 22px; } .spine::before { content: ""; position: absolute; left: 7px; top: 14px; bottom: -4px; border-left: 2.5px solid var(--wire); } .spine.out::before { top: -4px; bottom: 22px; }
+.spine .grp { position: relative; padding-bottom: 16px; } .spine.out .grp { padding: 16px 0 0; } .spine .grp::before { content: ""; position: absolute; left: -15px; top: 12px; width: 11px; border-top: 2.5px solid var(--wire); } .spine.out .grp::before { top: 28px; } .spine.out .grp::after { content: ""; position: absolute; left: -8px; top: 24px; border: 5px solid transparent; border-left-color: var(--wire); }
+.trio { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 8px; align-items: start; } .trio > div { min-width: 0; } .trio .t { margin-top: 6px; }
+.tip { width: 0; height: 0; border: 8px solid transparent; border-top: 11px solid var(--wire); border-bottom: 0; margin: 2px 0 2px 1px; }
+.more { min-height: 44px; color: var(--accent); font-weight: 600; }
+.judge { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .judge button { min-height: 48px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--bg); text-align: center; font-weight: 600; } .judge button[aria-pressed="true"] { background: var(--accent); color: var(--on); border-color: var(--accent); }
+textarea { width: 100%; min-height: 72px; resize: vertical; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--bg); font-size: 16px; }
+
+/* the charts */
+body.chart main { padding: 0; max-width: none; } #stage { position: fixed; left: 0; right: 0; top: 0; bottom: 0; } #stage canvas { display: block; touch-action: none; } .cbar { background: linear-gradient(var(--bg) 75%, transparent); position: fixed; z-index: 5; left: 0; right: 0; margin: 0; padding: 8px 16px; } .zoom { position: fixed; z-index: 5; right: max(12px, env(safe-area-inset-right)); display: grid; gap: 6px; } .zoom button { width: 44px; height: 44px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); text-align: center; font-size: 22px; line-height: 1; }
+.card { position: fixed; z-index: 6; left: 12px; right: 12px; max-width: 520px; margin: 0 auto; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 12px; box-shadow: 0 6px 24px rgb(0 0 0 / .2); } .card .fh .pic { width: 56px; height: 56px; } .card .fh .pic .g { font-size: 34px; } .card .bar { margin: 10px 0 0; } .card p { font-size: 15px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* search and filter */
+#find { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; padding: calc(8px + env(safe-area-inset-top)) 16px 0; } #find[hidden] { display: none; } #find form { display: flex; gap: 8px; align-items: center; } #find input { flex: 1; min-width: 0; height: 48px; font-size: 17px; padding: 0 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); } #hits { overflow-y: auto; flex: 1; padding: 12px 0 40px; }
+.hit { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 6px 4px; border-bottom: 1px solid var(--line); } .hit .pic { width: 44px; height: 44px; } .hit .pic .g { font-size: 28px; } .hit span { display: block; } .hit small { font-size: 14px; color: var(--soft); }
+#shown { border-bottom: 1px solid var(--line); padding: 4px 16px 12px; background: var(--bg); position: sticky; top: calc(61px + env(safe-area-inset-top)); z-index: 19; } #shown[hidden] { display: none; } #shown .bar { margin: 6px 0 0; }
+
+details { background: var(--card); border: 1px solid var(--line); border-radius: 16px; margin-top: 10px; } summary { min-height: 56px; padding: 10px 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; } summary::-webkit-details-marker { display: none; } summary b { flex: 1; } summary .n { font-weight: 700; font-size: 20px; color: var(--accent); min-width: 34px; font-variant-numeric: tabular-nums; } details > div { padding: 0 16px 16px; } details .tiles .t { background: var(--bg); box-shadow: none; }
+.nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 14px; } .nums div { background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 12px; } .nums b { display: block; font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.chap { background: var(--card); border: 2px dotted var(--planned); border-radius: 18px; padding: 14px; } .chap + .tip, .down { margin: 4px auto; } .folk { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; } .folk > button { background: var(--card); border: 1.5px solid var(--line); border-radius: 18px; padding: 12px; display: block; width: 100%; } .folk .ph { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 10px; margin-bottom: 8px; } .folk p { font-size: 15px; } .folk h3 + p { margin-top: 4px; }
+.rows { display: grid; gap: 34px; margin-top: 14px; } .rows > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 150px)); justify-content: center; gap: 26px 10px; }
+.empty { padding: 24px 0; color: var(--soft); }
+</style>
+</head>
+<body>
+<header><h1 id="ttl">The Realm blueprint</h1><button class="ib" id="fbtn" aria-label="Choose what to show" aria-expanded="false" aria-controls="shown"><small>Show</small></button><button class="ib" id="sbtn" aria-label="Search everything"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button></header>
+<div id="shown" hidden><p class="soft">Tap to show or hide each.</p><div class="bar" id="states"></div></div>
+<main id="main"><p class="empty">Loading the blueprint…</p></main>
+<nav id="nav" aria-label="Views"></nav>
+<div id="find" role="dialog" aria-label="Search" hidden><form><input id="q" type="search" placeholder="Wool, wolf, Godfrey, church…" aria-label="Search everything" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="ib" id="fx"><small>Close</small></button></form><div id="hits"></div></div>
+<script src="page.js"></script>
+</body>
+</html>

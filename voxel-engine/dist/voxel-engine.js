@@ -1086,6 +1086,7 @@ function split(p) {
   }
   return out;
 }
+var SIDES = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]];
 var cellKey = (i, j, k) => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
 var unKey = (key) => [Math.floor(key / 1048576) - 512, Math.floor(key / 1024) % 1024 - 512, key % 1024 - 512];
 function shellOf(tris6, smin, vol, hid) {
@@ -1492,48 +1493,79 @@ var Breakable = class {
   }
   /**
    * Whatever is no longer joined to the ground (the lowest layer of the thing) through uncut stuff falls: those
-   * pieces are taken off and returned, and their cubes join the cut.
+   * pieces are taken off and returned, and their cubes join the cut. With `holds`, each connected part is asked
+   * about instead, so a part can stand on, or hang from, something else.
    */
-  collapse() {
+  collapse(holds) {
     const sol = solidOf(this.shell), sm = this.shell.smin, { cs, cnx, cny, cnz, cx0, cy0, cz0 } = sol;
     const cutAt = (i, j, k) => this.cut.has(cellKey(i + cx0, j + cy0, k + cz0));
-    const reached = new Uint8Array(cs.length), stack2 = new Int32Array(cs.length), at3 = (i, j, k) => (j * cnz + k) * cnx + i;
+    const reached = new Uint8Array(cs.length), seen = holds ? new Uint8Array(cs.length) : reached, stack2 = new Int32Array(cs.length), at3 = (i, j, k) => (j * cnz + k) * cnx + i;
+    const part = [];
     const push = (i, j, k) => {
       if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) return;
       const q2 = at3(i, j, k);
-      if (cs[q2] && !reached[q2] && !cutAt(i, j, k)) {
-        reached[q2] = 1;
+      if (cs[q2] && !seen[q2] && !cutAt(i, j, k)) {
+        seen[q2] = 1;
         stack2[sp++] = q2;
+        if (holds) part.push(q2);
       }
     };
     let sp = 0;
-    for (let k = 0; k < cnz; k++) for (let i = 0; i < cnx; i++) push(i, sol.minj, k);
-    while (sp) {
-      const q2 = stack2[--sp], i = q2 % cnx, k = (q2 / cnx | 0) % cnz, j = q2 / (cnx * cnz) | 0;
-      push(i + 1, j, k);
-      push(i - 1, j, k);
-      push(i, j + 1, k);
-      push(i, j - 1, k);
-      push(i, j, k + 1);
-      push(i, j, k - 1);
+    const spread = () => {
+      while (sp) {
+        const q2 = stack2[--sp], i = q2 % cnx, k = (q2 / cnx | 0) % cnz, j = q2 / (cnx * cnz) | 0;
+        push(i + 1, j, k);
+        push(i - 1, j, k);
+        push(i, j + 1, k);
+        push(i, j - 1, k);
+        push(i, j, k + 1);
+        push(i, j, k - 1);
+      }
+    };
+    if (!holds) {
+      for (let k = 0; k < cnz; k++) for (let i = 0; i < cnx; i++) push(i, sol.minj, k);
+      spread();
+    } else {
+      const faces2 = (see) => {
+        for (const q2 of part) {
+          const i = q2 % cnx, k = (q2 / cnx | 0) % cnz, j = q2 / (cnx * cnz) | 0;
+          for (const [di, dj, dk] of SIDES) {
+            const a = i + di, b = j + dj, c = k + dk, there = a >= 0 && b >= 0 && c >= 0 && a < cnx && b < cny && c < cnz && !!cs[at3(a, b, c)], gone = there && cutAt(a, b, c);
+            if (there && !gone) continue;
+            if (see((a + cx0 + 0.5) * sm, (b + cy0 + 0.5) * sm, (c + cz0 + 0.5) * sm, dj < 0, gone)) return;
+          }
+        }
+      };
+      for (let q2 = 0; q2 < cs.length; q2++) {
+        if (!cs[q2] || seen[q2]) continue;
+        const i = q2 % cnx, k = (q2 / cnx | 0) % cnz, j = q2 / (cnx * cnz) | 0;
+        part.length = 0;
+        push(i, j, k);
+        if (!part.length) continue;
+        spread();
+        if (holds(faces2)) for (const c of part) reached[c] = 1;
+      }
     }
-    const falling = [], keep = [];
-    for (const p of this.pieces) {
+    const falling = [], keep = [], todo = this.pieces.slice();
+    for (let n0 = 0; n0 < todo.length; n0++) {
+      const p = todo[n0];
       const i0 = Math.round(p.x / sm) - cx0, j0 = Math.round(p.y / sm) - cy0, k0 = Math.round(p.z / sm) - cz0, n = Math.max(1, Math.round(p.s / sm));
       let held = false, any = false;
-      for (let j = j0; j < j0 + n && !held; j++) for (let k = k0; k < k0 + n && !held; k++) for (let i = i0; i < i0 + n; i++) {
+      for (let j = j0; j < j0 + n; j++) for (let k = k0; k < k0 + n; k++) for (let i = i0; i < i0 + n; i++) {
         if (i < 0 || j < 0 || k < 0 || i >= cnx || j >= cny || k >= cnz) continue;
         const q2 = at3(i, j, k);
-        if (reached[q2]) {
-          held = true;
-          break;
-        }
-        if (cs[q2] && !cutAt(i, j, k)) any = true;
+        if (reached[q2]) held = true;
+        else if (cs[q2] && !cutAt(i, j, k)) any = true;
+      }
+      if (holds && held && any && n > 1) {
+        for (const c of split(p)) todo.push(c);
+        continue;
       }
       (!held && any ? falling : keep).push(p);
     }
     this.fallCaps = [];
     if (!falling.length) return falling;
+    this.blows++;
     const falls = (i, j, k) => {
       i -= cx0;
       j -= cy0;
@@ -1681,6 +1713,34 @@ function turn(b, x, y, z, out) {
   out[1] = y;
   out[2] = z;
 }
+function thin(groups, most) {
+  let tris = 0;
+  for (const g of groups.values()) tris += g.length / V / 3;
+  if (tris <= most) return;
+  const size = (g, t) => {
+    if (!g[t + 6]) return 0;
+    const ux = g[t + V] - g[t], uy = g[t + V + 1] - g[t + 1], uz = g[t + V + 2] - g[t + 2], vx = g[t + V * 2] - g[t], vy = g[t + V * 2 + 1] - g[t + 1], vz = g[t + V * 2 + 2] - g[t + 2];
+    return (uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2;
+  };
+  const all = new Float64Array(tris);
+  let n = 0;
+  for (const g of groups.values()) for (let t = 0; t + V * 3 <= g.length; t += V * 3) all[n++] = size(g, t);
+  all.sort();
+  const least = all[n - most];
+  let room = most;
+  for (const [key, g] of groups) {
+    const keep = [];
+    for (let t = 0; t + V * 3 <= g.length && room > 0; t += V * 3) {
+      const a = size(g, t);
+      if (a > 0 && a >= least) {
+        for (let k = t; k < t + V * 3; k++) keep.push(g[k]);
+        room--;
+      }
+    }
+    if (keep.length) groups.set(key, keep);
+    else groups.delete(key);
+  }
+}
 var Chunks = class {
   constructor(ground = () => 0, waterY = -Infinity, maxBits = 1500, maxTris = 6e4, gravity = 11) {
     __publicField(this, "ground", ground);
@@ -1758,6 +1818,7 @@ var Chunks = class {
     }
     for (let i = 0; i + V * 3 <= extra.length; i += V * 3)
       add(extra, i, i + V * 3, keyAt((extra[i] + extra[i + V] + extra[i + V * 2]) / 3, (extra[i + 1] + extra[i + V + 1] + extra[i + V * 2 + 1]) / 3, (extra[i + 2] + extra[i + V + 2] + extra[i + V * 2 + 2]) / 3));
+    thin(groups, Math.floor(this.maxTris * 0.3));
     let n = 0, mx = 0, my = 0, mz = 0;
     for (const g of groups.values()) for (let i = 0; i < g.length; i += V) {
       mx += g[i];

@@ -77,7 +77,7 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   const boards = [[LAKE, town.work], [MILL, second.work], [KEEP, hill.work], [QUAY, port.work]] as const;
   layout.extras = () => {
     const wild = new Wildlife(WILD), trolls: Trolls = new Trolls(heightAt, (c) => quests.felled(["troll"], { cls: "waraxe", saddle: false }, c)), eco = wild.ecology, camp = new Campfires(heightAt, noFire), mounds = barrows(heightAt, () => camp.hearths, (kind, c) => quests.felled([kind === "king" ? "king" : "dead"], { cls: "sword", saddle: false }, c)), { dead } = mounds;
-    layout.fishery = { stock: (x, z) => eco.stock(x, z), took: (x, z, n) => wild.fished(x, z, n) };
+    layout.fishery = { stock: (x, z) => eco.stock(x, z), took: (x, z, n, big) => wild.fished(x, z, n, big), waters: (x, z) => eco.waters(x, z), seals: (x, z, r) => wild.swimmers(x, z, r), seized: (id) => wild.seized(id), orcas: (x, z) => wild.orcasAt(x, z) };
     // (the dead and the trolls are where they are: nobody has to bring them)
     const prey: Wild = { bring: (kind, x, z) => kind !== "troll" && kind !== "dead" && kind !== "king" && wild.bring(kind, x, z), nearest: (kind, x, z, r) => { if (kind === "troll") return trolls.nearest(x, z); if (kind !== "dead" && kind !== "king") return wild.nearest(kind, x, z, r); const o = dead.nearest(kind === "king"); return o && Math.hypot(o.x - x, o.z - z) < r ? o : null; } };
     const quests: Quests = new Quests(QUESTS, heightAt, prey, (id) => boards.find(([k]) => k === id)?.[1].credit());

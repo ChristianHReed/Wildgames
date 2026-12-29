@@ -170,7 +170,7 @@ HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew", "Hide", ARROW
 for (const [k, price, icon] of [["Stone", 3, "🪨"], ["Flint", 2, "🔺"], ["Iron ore", 5, "🟠"], ["Iron", 14, "🔩"], ["Antler", 9, "🦌"]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
 ICONS.Wood ??= "🪵"; tellUse("Wood", "From trees you fell with the 🪓 axe: 3 make a 🔥 campfire to cook over, and it is what bows, spears and planks are made of"); HOLDS.crate.takes.push("Wood"); // (the islands have little of it to carry)
 tellUse("Stone", "Broken out of the rocks in the hills with a pick: grinds an edge on a blade"); tellUse("Flint", "Prised out of the rocks in the hills: a pick, a spear or arrows, made by hand");
-tellUse("Iron ore", "Mined from the red rocks in the hills: 2 and some wood make a bar of iron at the smith's forge"); tellUse("Iron", "A bar from the forge: arms and armor are made of it at the smith's anvil"); tellUse("Antler", "Off a stag: for a horn bow, at the carpenter's bench");
+tellUse("Iron ore", "Mined from the red rocks in the hills: 2 and some wood make a bar of iron at the smith's forge"); tellUse("Iron", "A bar from the forge: arms and armor are made of it at the smith's anvil"); tellUse("Antler", "Off a stag, a reindeer or a bull elk: for a horn bow, at the carpenter's bench");
 // what can be made of all that, and where (game/making.ts)
 TOOLS.push(PICK); TOOLS.find((t) => t.id === "axe")!.use = "Fell any tree in three blows, and pick up its wood";
 BENCH.forge.sold = BENCH.anvil.sold = "Godfrey sells his, off the smithy's wall"; BENCH.wood.sold = "Piers sells his, off the bench";
@@ -266,7 +266,7 @@ PRICES["Moss bandage"] = 7; PRICES["Blade poison"] = 13; PRICES["Dyed cloth"] = 
 HOLDS.crate.takes.push(...RAW, "Nettle soup", "Mushroom soup", "Meat with lingonberries", "Hazelnut bread", "Dried mushrooms", "Cloudberry jam", "Hedgerow jam", "Moss bandage", "Blade poison", "Dyed cloth");
 for (const [k, text] of [
   ["Leaves", "Bracken, ferns and fallen leaves: 6 rot down into compost at your heap, and 8 make a soft bed when you lie down outdoors"], ["Hay", "Cut from the wild grass: fill your barn's trough with it, or lie on it: 8 make a soft bed outdoors"],
-  ["Reeds", "From the water's edge, the bogs and the dunes: 8 twist into a rope, 3 and a flint make arrows, 14 weave a crate"], ["Down", "The fluff of cotton grass and thistles: spin 8 into cloth at Rosamund's loom, or stuff a gambeson with 12"],
+  ["Reeds", "From the water's edge, the bogs and the dunes: 8 twist into a rope, 3 and a flint make arrows, 14 weave a crate"], ["Down", "The fluff of cotton grass and thistles, or off a goose or a grouse: spin 8 into cloth at Rosamund's loom, or stuff a gambeson with 12"],
   ["Moss", "4 make a bandage that mends you, by hand"], ["Nettles", "4 and some wild garlic make soup, or 10 weave into cloth at Rosamund's loom"], ["Heather", "8 and some honey brew ale at Osbert's in Millwath, with no wheat at all"],
   ["Wild garlic", "Use it for onions in any recipe. Good raw, too"], ["Bane herbs", "Foxglove, fly agaric and holly: never eat them! 4 make a poison for blades and arrows, by hand"],
   ["Mushrooms", "Cook them: 4 and an onion make soup. Dried they keep for good"], ["Lingonberries", "3 with wild meat in the pot. They keep long"], ["Crowberries", "Full of juice: good against thirst up on the heath"], ["Cloudberries", "The gold of the bogs: 4 make a jam that sells dear"],

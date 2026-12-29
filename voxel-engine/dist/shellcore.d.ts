@@ -121,6 +121,11 @@ export declare function chunkOf(shell: Shell, p: Piece): number[];
  * One thing that can be hurt: the pieces it has left and the cut so far. Positions are in its own space;
  * place it with `Place` when drawing.
  */
+/**
+ * A walk over the smallest cubes just outside one connected part of a thing: `see` gets each one's middle (own
+ * space), whether it is under the part, and whether the thing's own stuff was cut out of it. true stops the walk.
+ */
+export type Faces = (see: (x: number, y: number, z: number, under: boolean, gone: boolean) => boolean) => void;
 export declare class Breakable {
     readonly shell: Shell;
     private left;
@@ -149,9 +154,10 @@ export declare class Breakable {
     blowIn(lo: number[], hi: number[], inside: (x: number, y: number, z: number) => boolean): Piece[];
     /**
      * Whatever is no longer joined to the ground (the lowest layer of the thing) through uncut stuff falls: those
-     * pieces are taken off and returned, and their cubes join the cut.
+     * pieces are taken off and returned, and their cubes join the cut. With `holds`, each connected part is asked
+     * about instead, so a part can stand on, or hang from, something else.
      */
-    collapse(): Piece[];
+    collapse(holds?: (faces: Faces) => boolean): Piece[];
     /**
      * What is in the box of half-size r around a point (own space): 0 none of the thing's stuff (as first built),
      * 1 some that is still there, 2 only stuff that has been cut away.
