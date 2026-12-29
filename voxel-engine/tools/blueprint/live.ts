@@ -43,7 +43,7 @@ import { PACKS } from "../../game/pack";
 import { FLEET } from "../../game/fleet";
 import { HELPERS } from "../../game/helpers";
 import { PATHS, RANKS } from "../../game/ranks";
-import { HEALS, WETS } from "../../game/survival";
+import { HEALS, WAKES, WETS } from "../../game/survival";
 import { SEASONS } from "../../game/seasons";
 import { useOf } from "../../game/things";
 import { label } from "../../game/cook";
@@ -202,9 +202,9 @@ for (const [k, name, ic, d] of [["chest", "Chest", "🧰", "Holds 60 of anything
 const SKILL_IC: Record<string, string> = { sword: "⚔️", spear: "🔱", waraxe: "🪓", bow: "🏹", saddle: "🐎" };
 for (const [k, s] of Object.entries(SKILLS)) add(`skill:${k}`, "skill", s.name, "arms", { ic: s.icon ?? SKILL_IC[k], d: say(s.how), f: s.adds.slice(1).map((a, i) => [`Level ${i + 1}`, say(a)] as [string, string]) });
 for (const g of GEAR) {
-  const id = `gear:${g.id}`; add(id, "gear", g.name, "arms", { ic: g.icon, d: say(g.blurb), f: [["What it does", say(tell(g))], ["Price", g.made ? "never sold" : g.price ? coins(g.price) : "yours from the start"]] });
-  if (isWeapon(g)) { link(id, `skill:${g.cls}`, "trains"); link(id, g.cls === "bow" ? "mech:hunting" : "mech:fight", "needs"); } else link(id, "mech:fight", "helps", "a bite hurts less");
-  if (g.price && !g.made) { link("trade:smith", id, "sells", coins(g.price)); link("trade:armourer", id, "sells", coins(g.price)); }
+  const id = `gear:${g.id}`; add(id, "gear", g.name, "arms", { ic: g.icon, d: say(g.blurb), f: [["What it does", say(tell(g))], ["Price", g.made || (isWeapon(g) && g.won) ? "never sold" : g.price ? coins(g.price) : "yours from the start"]] });
+  if (isWeapon(g)) { link(id, `skill:${g.cls}`, "trains"); link(id, g.cls === "bow" ? "mech:hunting" : "mech:fight", "needs"); } else if (g.hush) link(id, "mech:sneak", "helps", "your steps make half the noise"); else link(id, "mech:fight", "helps", "a bite hurts less");
+  if (g.price && !g.made && !(isWeapon(g) && g.won)) { link("trade:smith", id, "sells", coins(g.price)); link("trade:armourer", id, "sells", coins(g.price)); }
 }
 link("mech:riding", "skill:saddle", "trains", "shoot from the saddle"); for (const c of CLASSES) link(`skill:${c}`, c === "bow" ? "mech:hunting" : "mech:fight", "helps"); link("skill:saddle", "mech:hunting", "helps");
 link(item("Arrow"), "mech:hunting", "needs"); link("trade:smith", item("Arrow"), "sells"); link(item("Blade poison"), "mech:fight", "helps", "50% more harm for 4 minutes"); link(item("Blade poison"), "mech:hunting", "helps", "on arrows");
@@ -304,5 +304,5 @@ for (const m of ["market", "chores", "loads"]) link(`mech:${m}`, "mech:coins", "
 link("mech:start", "mech:riding", "gives", "a saddle horse"); link("mech:start", "mech:driving", "gives", "a farm cart"); link("mech:start", "mech:home", "gives", "a house by Lakeby"); link("mech:start", item("Arrow"), "gives", "12"); link("mech:start", "pack:pack-first", "gives"); link("mech:start", "station:compost", "gives"); link("mech:start", "mech:water", "gives", "a waterskin");
 
 // ── eating and drinking ── (last, when every thing there is has been named)
-export function feed() { for (const n of [...nodes.values()]) if (n.id.startsWith("item:")) { const k = n.id.slice(5); if (FOOD[k]) link(n.id, "need:food", "helps", `fills ${FOOD[k]}`); if (WETS[k]) link(n.id, "need:water", "helps", `fills ${WETS[k]}`); if (HEALS[k]) link(n.id, "need:health", "helps", `mends ${HEALS[k]}`); } }
+export function feed() { for (const n of [...nodes.values()]) if (n.id.startsWith("item:")) { const k = n.id.slice(5); if (FOOD[k]) link(n.id, "need:food", "helps", `fills ${FOOD[k]}`); if (WETS[k]) link(n.id, "need:water", "helps", `fills ${WETS[k]}`); if (HEALS[k]) link(n.id, "need:health", "helps", `mends ${HEALS[k]}`); if (WAKES[k]) link(n.id, "need:sleep", "helps", `wakes you, ${WAKES[k]}`); } }
 export const all = { TITLE, ICONS, RECIPES };
