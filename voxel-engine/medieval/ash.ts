@@ -80,7 +80,7 @@ const WATER = hex("#5d95a3") as RGB, WATER_B = hex("#79b0ba") as RGB;
 const HOLE = 13 * SWEEP;
 
 export function ashTree(): Part[] {
-  const wood = GROW.leaves(), leaf = GROW.leaves(), walk = new Tris(), cells = new Tris(), r = rng(9118), t = wood.t, [barkA, barkB] = GROW.bark, moss = hex("#66793f"), mossB = hex("#7b8a50");
+  const wood = GROW.leaves(), leaf = GROW.leaves(), walk = new Tris(), cells = new Tris(), r = rng(9118), spray = rng(9123), t = wood.t, [barkA, barkB] = GROW.bark, moss = hex("#66793f"), mossB = hex("#7b8a50");
   const hide = (i: number): RGB => ((i * 5) % 7 < 4 ? barkA : barkB);
   // the trunk: ridged, mossy at its foot. (Its cells are the same tube, up to where nobody gets)
   const ys = GIRTH.map(([y]) => y), trunk = ys.map((y): V3 => [0, y, 0]), RIB = 18;
@@ -108,7 +108,7 @@ export function ashTree(): Part[] {
   }
   for (const { c, wide } of clumps) {
     const m = [c[0], c[1], c[2], wide * 0.62, wide * 0.5, ...Array.from({ length: 12 }, () => wide * (0.82 + r() * 0.36))].map((v) => v * 100), k = GROW.clump(leaf, r, m, GROW.leaf, 1);
-    GROW.sprays(leaf, r, k.c, k.wide, k.flat, 26, GROW.leaf, 4.2);
+    GROW.sprays(leaf, spray, k.c, k.wide, k.flat, 26, GROW.leaf, 4.2);
   }
   // the steps, a bracket under every fourth, and a rope along the outside on posts
   const post = (a: number, y: number, R: number) => rod(t, on(a, R, y - 0.15), on(a, R, y + 1), 0.055, M.oakC);

@@ -66,12 +66,14 @@ export type Build = {
   stride: number; reach: number; lift: number;
   /** it canters and gallops, from these speeds on (m/s); without, it trots however fast it goes */
   gallop?: readonly [number, number];
+  /** it goes on two legs and pecks, and where its wings are fixed (+x side) */
+  bird?: V3;
 };
 const BUILDS: Record<string, Build> = {
   sheep: { legX: 0.125, foreZ: 0.185, hindZ: -0.225, hip: 0.315, upper: 0.15, lower: 0.18, neck: [0, 0.5, 0.215], neckL: 0.2, neckUp: 0.95, headL: 0.24, ear: [0.108, 0.06, -0.005], tail: [0, 0.55, -0.385], drop: 0.17, stride: 0.2, reach: 0.34, lift: 0.07 },
   lamb: { legX: 0.078, foreZ: 0.095, hindZ: -0.115, hip: 0.222, upper: 0.106, lower: 0.13, neck: [0, 0.315, 0.1], neckL: 0.12, neckUp: 1.1, headL: 0.215, ear: [0.097, 0.055, -0.008], tail: [0, 0.35, -0.19], drop: 0.12, stride: 0.15, reach: 0.3, lift: 0.055 },
   goat: { legX: 0.105, foreZ: 0.2, hindZ: -0.235, hip: 0.4, upper: 0.187, lower: 0.228, neck: [0, 0.57, 0.225], neckL: 0.26, neckUp: 1.0, headL: 0.275, ear: [0.1, 0.05, -0.015], tail: [0, 0.655, -0.345], drop: 0.23, stride: 0.24, reach: 0.38, lift: 0.08 },
-  hen: { legX: 0.046, foreZ: 0, hindZ: 0, hip: 0.142, upper: 0.074, lower: 0.084, neck: [0, 0.255, 0.055], neckL: 0.095, neckUp: 1.3, headL: 0.1, ear: [0, 0, 0], tail: [0, 0, 0], drop: 0.085, stride: 0.11, reach: 0.2, lift: 0.04 },
+  hen: { legX: 0.046, foreZ: 0, hindZ: 0, hip: 0.142, upper: 0.074, lower: 0.084, neck: [0, 0.255, 0.055], neckL: 0.095, neckUp: 1.3, headL: 0.1, ear: [0, 0, 0], tail: [0, 0, 0], drop: 0.085, stride: 0.11, reach: 0.2, lift: 0.04, bird: [0.108, 0.272, 0.025] },
 };
 
 /** a hoop round the z axis: half width, height above and below its middle */
@@ -280,7 +282,7 @@ export type Around = {
 /** time goes by for one animal, now standing at (x, y, z) facing `yaw`: its feet, its neck and the rest follow */
 export function moveBeast(a: BeastPose<string>, x: number, y: number, z: number, yaw: number, t: number, dt: number, o: Around = {}) {
   if (dt <= 0) return;
-  const B = buildOf(a), hen = a.kind === "hen";
+  const B = buildOf(a), hen = !!B.bird;
   let r = a.rig;
   if (!r || Math.hypot(x - r.x, z - r.z) > 1.2) { const was = r; r = a.rig = newRig(B, hen, x, y, z, yaw); if (was) r.lie = was.lie; if (o.ground) for (const f of r.feet) f.y = f.gy = clamp(o.ground(f.x, f.z) - y, -0.25, 0.25); }
   // how it moves, from where it was
@@ -352,6 +354,8 @@ export type Drawn = {
   held?: boolean;
   /** gathered to spring, close to the ground (0..1); in its leap, fore end up (0..-1) */
   crouch?: number;
+  /** a bird in the air: its wings (folded at its sides) are left off, and its legs, tucked up */
+  aloft?: boolean;
   /** what its corners' alpha says (soft.ts): 41, or 77 for a thing that rides the swell */
   alpha?: number;
 };
@@ -359,7 +363,7 @@ export type Drawn = {
 export const BEAST_ROOM = 7 * 3 * 2100;
 /** draw an animal standing in `at` into `out` from `n` on; returns the new end */
 export function drawBeast(out: Out, n: number, a: BeastPose<string>, at: Frame, t: number, o: Drawn = {}): number {
-  const hen = a.kind === "hen", B = buildOf(a), P = partsOf(a.kind, a.coat ?? 0, !!o.lo), soft = !o.flat, alpha = o.alpha ?? 41, held = !!o.held;
+  const B = buildOf(a), hen = !!B.bird, P = partsOf(a.kind, a.coat ?? 0, !!o.lo), soft = !o.flat, alpha = o.alpha ?? 41, held = !!o.held;
   const r = held ? null : a.rig ?? null, k = o.k ?? 1, root: Frame = k === 1 ? at : { m: mm(at.m, grow(k)), t: at.t };
   const emit = (part: Float32Array | null, f: Frame) => { if (part) n = put(out, n, part, f, soft, alpha); };
   const speed = r?.speed ?? 0, cyc = (r?.cycle ?? 0) * TAU, moving = clamp(speed / 0.35, 0, 1), T = t + a.ph * 2.3, down = r?.down ?? 0, lie = r?.lie ?? 0, alarm = r?.alarm ?? 0, look = r?.look ?? 0, nod = r?.nod ?? 0;
@@ -399,12 +403,13 @@ export function drawBeast(out: Out, n: number, a: BeastPose<string>, at: Frame, 
     emit(P.earR, child(head, B.ear[0], B.ear[1], B.ear[2], e(1))); emit(P.earL, child(head, -B.ear[0], B.ear[1], B.ear[2], e(-1)));
   }
   if (P.tail && (soft || a.kind === "lamb")) { const glad = a.kind === "sheep" ? 0.25 : 0.6, wag = glad * twitch(t, a.ph + 3.7, 3.1, 0.55) + moving * 0.12 * Math.sin(cyc); emit(P.tail, child(body, B.tail[0], B.tail[1], B.tail[2], mm(ry(wag), rx(a.kind === "goat" ? 0.1 * alarm : canter * 0.45 + gallop * 0.45 + rock)))); }
-  if (P.wingR) { // folded; beaten when it takes fright, half shaken out now and then
-    const f = held ? 0 : Math.max(alarm, Math.abs(twitch(t, a.ph + 1.9, 6, 0.25)) * 0.45), beat = f * (0.85 + 0.6 * Math.sin(t * 30)), W = (side: number) => child(body, side * 0.108, 0.272, 0.025, mm(rz(side * beat), ry(-side * f * 0.35 + side * 0.06)));
+  if (P.wingR && !o.aloft) { // folded; beaten when it takes fright, half shaken out now and then
+    const f = held ? 0 : Math.max(alarm, Math.abs(twitch(t, a.ph + 1.9, 6, 0.25)) * 0.45), beat = f * (0.85 + 0.6 * Math.sin(t * 30)), W = (side: number) => child(body, side * B.bird![0], B.bird![1], B.bird![2], mm(rz(side * beat), ry(-side * f * 0.35 + side * 0.06)));
     emit(P.wingR, W(1)); emit(P.wingL, W(-1));
   }
 
   // the legs: from the hip to where each foot stands, bent at the knee (forward) or the hock (back)
+  if (o.aloft) return n;
   const bm = base.m, inv = 1 / (k * k * (at.m[0]! ** 2 + at.m[1]! ** 2 + at.m[2]! ** 2)), U = B.upper, D = B.lower;
   (hen ? HEN_LEGS : LEGS).forEach(([sx, sz], i) => {
     const hz0 = sz > 0 ? B.foreZ : B.hindZ, foot = r?.feet[i], fore = sz > 0 && !hen;

@@ -6,8 +6,8 @@
  * floating. It is checked twice:
  *
  *  - in the town: a chair may be held up by the house's floor, which is another thing
- *  - on its own: what the engine does when a thing is hit. Anything not joined to the ground through that same thing's
- *    pieces falls (shellcore.ts `collapse`)
+ *  - on its own: what rests on another thing (a chair on the house's floor), and so falls when that goes
+ *    (farm/world.ts `holds`). This one is only counted
  *
  * Exit code 1 when something is floating in the town.
  */
@@ -153,7 +153,7 @@ async function main() {
     }
     const loose = floating(boxes, false), alone = floating(boxes, true);
     const count = (l: Box[][]) => l.reduce((n, g) => n + g.length, 0);
-    console.log(`\n${site.id}: ${boxes.length} pieces · ${loose.length} floating groups (${count(loose)} pieces) · ${alone.length} that would fall when hit (${count(alone)} pieces)`);
+    console.log(`\n${site.id}: ${boxes.length} pieces · ${loose.length} floating groups (${count(loose)} pieces) · ${alone.length} groups resting on another thing (${count(alone)} pieces)`);
     if (unbuilt.size) console.log(`  no piece list (not checked): ${[...unbuilt].join(", ")}`);
     bad += loose.length;
     const tell = (title: string, groups: Box[][]) => {
@@ -179,7 +179,7 @@ async function main() {
       }
     };
     tell("floating in the town", loose);
-    if (verbose || process.argv.includes("-a")) tell("would fall when hit", alone);
+    if (verbose || process.argv.includes("-a")) tell("resting on another thing", alone);
   }
   console.log(bad ? `\n${bad} floating groups` : "\nall held up");
   process.exit(bad ? 1 : 0);

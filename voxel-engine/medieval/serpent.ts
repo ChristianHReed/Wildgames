@@ -67,7 +67,7 @@ function skull(): Part[] {
 /** a joint of the spine and its two ribs, open to the sky like a ship's frames; y = 0 is the sea */
 function ribs(): Part[] {
   const t = new Tris(), c = tint(0);
-  bone(t, [[0, -4.4, -2], [0, -4.1, 0], [0, -4.4, 2]], [0.9, 1.25, 0.9], c, 7);
+  bone(t, [[0, -4.4, -2], [0, -4.1, 0], [0, -4.4, 2]], [0.9, 1.25, 0.9], c, 7, 1, [0, 1, 0]);
   for (const s of [-1, 1]) bone(t, [[s * 0.6, -4.2, 0], [s * 3.2, -3.4, 0.1], [s * 5.1, -0.6, 0.25], [s * 5.7, 2.6, 0.45], [s * 5.1, 5.7, 0.7], [s * 3.7, 8, 0.95], [s * 2.1, 9, 1.15]], [0.62, 0.6, 0.56, 0.5, 0.4, 0.27, 0.08], c, 6, 0.62);
   return whole(t);
 }
@@ -88,16 +88,19 @@ const NECK = [0, 1, 2, 3, 4].map((i) => on(6 + i * 8, [2.2, 1.2, 0.2, -0.9, -1.9
 const RIBS = [0.74, 0.88, 1, 1.05, 1.02, 0.94, 0.82, 0.68].map((k, i) => on(54 + i * 16, 0, k * BODY));
 const TAIL = Array.from({ length: 10 }, (_, i) => on(184 + i * 7, 0.2 - 1.9 * Math.cos(i * 0.95), (0.95 - i * 0.055) * BODY));
 /** where fish shelter: among the ribs, and by the tail */
-export const SHELTER: readonly (readonly [number, number])[] = [78, 142, 214].map((s) => [LINE[s]!.x, LINE[s]!.z] as const);
+export const SHELTER: readonly (readonly [number, number])[] = [[78, 0], [142, 0], [214, 20]].map(([s, aside]) => [LINE[s!]!.x - aside!, LINE[s!]!.z] as const);
 
 /** the shingle bar: a low hump out of the deep */
 const bar = (x: number, z: number) => { const dx = (x - SKULL.x) / 1.0, dz = (z - SKULL.z - 1) / 1.45, d = Math.hypot(dx, dz), wob = Math.sin(x * 0.7) * Math.cos(z * 0.55) * 0.5; return d < 10 ? 1.15 : 1.15 - (d - 10 + wob * Math.min(1, (d - 10) / 3)) * 0.3; };
+/** what each joint and pair of ribs rests on: silt heaped up under it, just over its lowest edge */
+const HEAPS = [...RIBS.map((o) => ({ ...o, top: o.y - 5 * o.scale, r: 1.4 * o.scale })), ...[...NECK, ...TAIL].map((o) => ({ ...o, top: o.y - 0.8 * o.scale, r: 1.2 * o.scale }))];
+const silt = (x: number, z: number) => { let y = -99; for (const o of HEAPS) { const d = Math.hypot(x - o.x, z - o.z); if (d < 40) y = Math.max(y, o.top - Math.max(0, d - o.r) * 0.55); } return y; };
 const SHINGLE = [hex("#8f8b80"), hex("#a19c8e"), hex("#7d7a70"), hex("#b3ac99")] as const, NONE = new Flats(1);
 export const SERPENT_SITE: Site = {
   id: "serpent", bounds: rect(-1195, 2230, 115, 125), streets: { x0: 1, z0: 1, x1: 0, z1: 0 }, flats: NONE, wild: true, noFire: "Nothing here will burn: it's all salt and wet stone",
   level() { /* (its ground is its own: `ground`) */ },
-  ground: (x, z, h) => Math.max(h, bar(x, z)),
-  color(x, z) { const h = bar(x, z); return h > -3 ? SHINGLE[Math.floor((Math.sin(x * 3.1 + z * 1.7) * 43.7 - Math.floor(Math.sin(x * 3.1 + z * 1.7) * 43.7)) * 4)]! : null; },
+  ground: (x, z, h) => Math.max(h, bar(x, z), silt(x, z)),
+  color(x, z) { const h = Math.max(bar(x, z), silt(x, z)); return h > -3 ? SHINGLE[Math.floor((Math.sin(x * 3.1 + z * 1.7) * 43.7 - Math.floor(Math.sin(x * 3.1 + z * 1.7) * 43.7)) * 4)]! : null; },
   keeps: (x, z, m) => bar(x, z) > -6 - m,
   kinds() {
     const K = new KindList();

@@ -9,7 +9,7 @@ import { voxelize, voxelizing, fromCells, carve, faces, encode, decode, Out, Deb
 import { STEPS, farmScene, type Kind, type Part } from "./farm-scene";
 import type { Scene } from "./scene";
 import { Water } from "./water";
-import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Piece, type Shell } from "../shellcore";
+import { shellOf, prepare, split, Breakable, Chunks, place, toLocal, type Piece, type Shell, type Faces } from "../shellcore";
 import { Field } from "./stalks";
 import { Timber } from "./timber";
 import { cutting, type Grass } from "./grass";
@@ -88,6 +88,10 @@ export type Thing = { brk: Breakable;
 type Stand = { kind: string; parts: Part[]; from: Placement; at: Placement | null; things: Thing[];
   /** the parts its things are drawn from, and the lamps and seats it brought */
   drawn: Part[]; fits: { lights: Light[]; seats: Seat[] } };
+/** made of real pieces, and fixed where it stands (not a tree or a rock, not a crop, not a boat) */
+const isBuilt = (t: Thing) => !t.gone && !t.crop && !t.bob && !!t.brk?.shell.vol;
+/** do a thing's bounds come within `m` of the box lo..hi? */
+const overlaps = (t: Thing, lo: readonly number[], hi: readonly number[], m: number) => t.lo[0]! <= hi[0]! + m && t.hi[0]! >= lo[0]! - m && t.lo[1]! <= hi[1]! + m && t.hi[1]! >= lo[1]! - m && t.lo[2]! <= hi[2]! + m && t.hi[2]! >= lo[2]! - m;
 /** what a tool cuts: trees (the axe), crops and flowers (the scythe) */
 export type Cuts = "tree" | "crop";
 export const cutsOf = (kind: string): Cuts | null =>
@@ -1031,6 +1035,7 @@ export class World {
     const u = this.u;
     let hit = false;
     const redo = new Set<Chunk>(); // chunks to compose again, once each, after every thing is cut
+    const built = this.things.filter(isBuilt), struck: Thing[] = [];
     for (const t of this.things) {
       if (t.gone) continue;
       if (only && (typeof only === "string" ? cutsOf(t.kind) !== only : t !== only)) continue;
@@ -1049,7 +1054,7 @@ export class World {
       const blows = t.brk.blows, gone = t.brk.blowIn(lo, hi, inside);
       if (t.brk.blows === blows) continue;
       hit = true;
-      const whole = fly && SCENE.topples && cutsOf(t.kind) === "tree" ? cutTop(t.brk) : null, falling = t.brk.collapse(); let went = false;
+      const whole = fly && SCENE.topples && cutsOf(t.kind) === "tree" ? cutTop(t.brk) : null, falling = t.brk.collapse(isBuilt(t) ? this.holds(t, built) : undefined); let went = false;
       if (fly) {
         // what is knocked out drops as a lump, and what lost its hold falls whole, tipping over; each breaks up
         // where it hits the ground
@@ -1058,32 +1063,101 @@ export class World {
         if (falling.length) went = whole !== null && this.topple(t, falling, whole);
         if (falling.length && !went) this.flying.drop(falling, t.at, Math.max(0.3, 4 * sm), 1.1, t.brk.fallCaps);
       }
-      t.mesh = thingMesh(t); t.area = undefined; redo.add(t.home!); this.tagBits(t);
-      // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the
-      // break box is looked at, unless something fell
-      const empty = !t.brk.pieces.length, all = empty || falling.length > 0, rr = u / (t.at.scale ?? 1);
-      const A = this.cell(Math.max(t.lo[0]!, all ? -Infinity : b[0]!), Math.max(t.lo[1]!, all ? -Infinity : b[1]!), Math.max(t.lo[2]!, all ? -Infinity : b[2]!));
-      const B = this.cell(Math.min(t.hi[0]!, all ? Infinity : b[3]!), Math.min(t.hi[1]!, all ? Infinity : b[4]!), Math.min(t.hi[2]!, all ? Infinity : b[5]!));
-      const r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (let K = A[2]; K <= B[2]; K++) for (let I = A[0]; I <= B[0]; I++) {
-        const ch = this.chunkAt(I, K);
-        if (!ch) continue;
-        if (ch.pending) this.ensure(ch);
-        for (let J = Math.max(ch.J0, A[1]); J <= Math.min(B[1], ch.J0 + ch.m.ny - 1); J++) {
-          const ci = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
-          if (o !== 3 && o !== 4 && o !== 5) continue;
-          const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
-          // (a tree that went over left nothing above the cut: only which cells were its own is asked)
-          const near = went && l[1] > whole! + 0.4 ? (t.brk.nearBy(l[0], l[1], l[2]) ? 2 : 0) : t.brk.stuffNear(l[0], l[1], l[2], rr);
-          if (!near || (!empty && near === 1)) continue; // not its cell, or some of it is still there
-          ch.occ[ci] = 0;
-          r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], J); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], J + 1); r[5] = Math.max(r[5], K + 1);
-        }
-      }
-      if (r[3] > r[0]) this.refreshAO(r);
+      if (isBuilt(t)) struck.push(t);
+      this.afterLoss(t, b, falling.length > 0, went ? whole! : null, redo);
     }
+    // (a tool for plants takes no support away from anything built)
+    if ((hit || only === undefined) && typeof only !== "object" && this.unhold(b, fly, built, struck, redo)) hit = true;
     for (const ch of redo) this.compose(ch);
     return hit;
+  }
+
+  /** a thing has lost stuff: draw it again, and empty the cells it left (`fell`: a part fell; `toppled`: it went over at this height) */
+  private afterLoss(t: Thing, b: number[], fell: boolean, toppled: number | null, redo: Set<Chunk>) {
+    const u = this.u;
+    t.mesh = thingMesh(t); t.area = undefined; redo.add(t.home!); this.tagBits(t);
+    // its cells with nothing of it left nearby are empty now (all of its cells, once nothing is left). Only the
+    // break box is looked at, unless something fell
+    const empty = !t.brk.pieces.length, all = empty || fell, rr = u / (t.at.scale ?? 1);
+    const A = this.cell(Math.max(t.lo[0]!, all ? -Infinity : b[0]!), Math.max(t.lo[1]!, all ? -Infinity : b[1]!), Math.max(t.lo[2]!, all ? -Infinity : b[2]!));
+    const B = this.cell(Math.min(t.hi[0]!, all ? Infinity : b[3]!), Math.min(t.hi[1]!, all ? Infinity : b[4]!), Math.min(t.hi[2]!, all ? Infinity : b[5]!));
+    const r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let K = A[2]; K <= B[2]; K++) for (let I = A[0]; I <= B[0]; I++) {
+      const ch = this.chunkAt(I, K);
+      if (!ch) continue;
+      if (ch.pending) this.ensure(ch);
+      for (let J = Math.max(ch.J0, A[1]); J <= Math.min(B[1], ch.J0 + ch.m.ny - 1); J++) {
+        const ci = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN), o = ch.occ[ci];
+        if (o !== 3 && o !== 4 && o !== 5) continue;
+        const l = toLocal(t.at, W0[0] + (I + 0.5) * u, W0[1] + (J + 0.5) * u, W0[2] + (K + 0.5) * u);
+        // (a tree that went over left nothing above the cut: only which cells were its own is asked)
+        const near = toppled !== null && l[1] > toppled + 0.4 ? (t.brk.nearBy(l[0], l[1], l[2]) ? 2 : 0) : t.brk.stuffNear(l[0], l[1], l[2], rr);
+        if (!near || (!empty && near === 1)) continue; // not its cell, or some of it is still there
+        ch.occ[ci] = 0;
+        r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], J); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], J + 1); r[5] = Math.max(r[5], K + 1);
+      }
+    }
+    if (r[3] > r[0]) this.refreshAO(r);
+  }
+
+  /** was (I, J, K) ground when the world was made, dug out since or not? */
+  private madeGround(I: number, J: number, K: number) {
+    const ch = this.chunkAt(I, K);
+    return ch ? J < ch.top0[(K - ch.ck * this.CN) * this.CN + (I - ch.ci * this.CN)]! : !!this.scene.stream && J < this.bareTop(I, K);
+  }
+
+  /**
+   * Whether one connected part of a built thing is still held. A part with something under it (ground, or another
+   * built thing) needs something under it still; one that only ever hung or leaned needs to touch something still.
+   * One that never touched anything (a float's deck) had nothing to lose, and stays. (A part cut off always has the
+   * cut beside it, so it counts as having touched.)
+   */
+  private holds(t: Thing, built: readonly Thing[]) {
+    const m = 0.2, others = built.filter((o) => o !== t && !o.gone && overlaps(o, t.lo, t.hi, m));
+    return (faces: Faces) => {
+      const c = Math.cos(t.at.yaw), sn = Math.sin(t.at.yaw), k = t.at.scale ?? 1, sm = t.brk.shell.smin * k;
+      let under = false, underNow = false, any = false, anyNow = false;
+      faces((x, y, z, below, gone) => {
+        const wx = t.at.x + (x * c + z * sn) * k, wy = t.at.y + y * k, wz = t.at.z + (-x * sn + z * c) * k;
+        const [I, J, K] = this.cell(wx, wy, wz);
+        let now = this.occAt(I, J, K) === 1, ever = now || gone || (below && this.madeGround(I, J, K));
+        if (!now) for (const o of others) {
+          if (wx < o.lo[0]! - sm || wx > o.hi[0]! + sm || wy < o.lo[1]! - sm || wy > o.hi[1]! + sm || wz < o.lo[2]! - sm || wz > o.hi[2]! + sm) continue;
+          const l = toLocal(o.at, wx, wy, wz);
+          if (!o.brk.nearBy(l[0], l[1], l[2])) continue;
+          const v = o.brk.stuffNear(l[0], l[1], l[2], sm / 2 / (o.at.scale ?? 1));
+          if (v) ever = true;
+          if (v === 1) { now = true; break; }
+        }
+        if (below) { under ||= ever; underNow ||= now; }
+        any ||= ever; anyNow ||= now;
+        return underNow;
+      });
+      return under ? underNow : !any || anyNow;
+    };
+  }
+
+  /** after a break in box `b`: built things that stood on or hung from what is gone fall, and then what was on them */
+  private unhold(b: number[], fly: boolean, built: readonly Thing[], struck: readonly Thing[], redo: Set<Chunk>) {
+    const mid = [(b[0]! + b[3]!) / 2, (b[1]! + b[4]!) / 2, (b[2]! + b[5]!) / 2], reach = Math.max(b[3]! - b[0]!, b[4]! - b[1]!, b[5]! - b[2]!) / 2 + 0.15;
+    // (the one thing struck has just been asked; with more than one, each may have been holding another)
+    const queue = built.filter((t) => {
+      if (t.gone || (struck.length === 1 && struck[0] === t) || !overlaps(t, b, b.slice(3), 0.15)) return false;
+      const l = toLocal(t.at, mid[0]!, mid[1]!, mid[2]!);
+      return t.brk.stuffNear(l[0], l[1], l[2], reach / (t.at.scale ?? 1)) !== 0;
+    });
+    // (what stands on a thing that was struck and lost a part may be far from the blow)
+    for (const s of struck) for (const t of built) if (t !== s && !t.gone && !queue.includes(t) && overlaps(t, s.lo, s.hi, 0.05) && s.brk.fallCaps.length) queue.push(t);
+    let any = false;
+    for (let n = 0; n < queue.length && n < 80; n++) {
+      const t = queue[n]!, falling = t.brk.collapse(this.holds(t, built));
+      if (!falling.length) continue;
+      any = true;
+      if (fly) this.flying.drop(falling, t.at, Math.max(0.3, 4 * t.brk.shell.smin), 1.1, t.brk.fallCaps);
+      this.afterLoss(t, b, true, null, redo);
+      for (const o of built) if (o !== t && !o.gone && !queue.includes(o, n + 1) && overlaps(o, t.lo, t.hi, 0.05)) queue.push(o);
+    }
+    return any;
   }
 
   /** a tree's trunk is cut through, nothing having been cut out of it higher up than `top` (its own space): it goes over whole */
