@@ -94,7 +94,7 @@ import { Fight, REEL, ROLL, type Foe } from "./fight";
 import { Hands, other, TWO_HANDED, type Has, type Side } from "./hands";
 import { ARROW, FIRST_ARROWS, Kit, TOOLS, SEEDS, POTS, toolOf, ISLE_NAME, type ToolId, type Crop } from "./kit";
 import { Pots } from "./pots";
-import { age, boxRate, carryAge, freshness, keepsOf, SPOILED } from "./pantry";
+import { age, boxRate, carryAge, freshness, kegSalt, keepsOf, PER_SALT, PER_SALT_KEG, SALTS, saltDown, SPOILED } from "./pantry";
 import { SHOP } from "./economy";
 import { Weather, CLOTHES, NEED_TEXT, NEED_DRAIN, WEATHER, clothesFor, type Need, type WeatherId } from "./weather";
 import { sky, clockText, storminess } from "../farm/sky";
@@ -3459,8 +3459,9 @@ class CozyGame implements Game {
     const H = HOLDS[b.kind], cellar = this.deeds().has("cellar"), store = b.kind === "store";
     return { id: `box:${b.id}`, name: store ? this.storeHere() ?? "Stores" : H.name, icon: H.icon, n: count(b), cap: this.stores.cap(b), items: b.items, ages: b.ages,
       no: (k) => (b.items[WATER] ? "It's full of water" : !takes(b.kind, k) ? `${H.name}s don't take ${label(k).toLowerCase()}: a chest takes anything` : this.stores.room(b) < 1 ? "It's full" : null),
+      state: b.kind === "barrel" ? () => { const s = kegSalt(b.items); return !s.need ? "" : s.short ? `add ${s.short} salt to keep it for good` : "salted: keeps for good"; } : undefined,
       put: (k, n) => this.shifted(k, this.moveFood(b, k, true, n)), take: (k, n) => this.shifted(k, this.moveFood(b, k, false, Math.min(n, b.items[k] ?? 0))),
-      tip: b.kind === "barrel" ? `Fish keeps twice as long in here, and for good with salt${setting.survival ? ". Empty, it can be filled with water at a well, a river or the lake" : ""}` : b.kind === "jar" ? "For olive oil" : `Food keeps ${store && cellar ? 12 : 3} times as long in here${store ? ", and your kitchen cooks straight from it" : ""}` };
+      tip: b.kind === "barrel" ? `Fish${setting.pack ? " and raw meat keep" : " keeps"} twice as long in here, and for good with 1 salt for every ${PER_SALT_KEG}${setting.survival ? ". Empty, it can be filled with water at a well, a river or the lake" : ""}` : b.kind === "jar" ? "For olive oil" : `Food keeps ${store && cellar ? 12 : 3} times as long in here${store ? ", and your kitchen cooks straight from it" : ""}` };
   }
   /** everything near you that takes things out of the pack: carts first, then the home stores, a storehouse, chests and crates */
   private holds(): Hold[] {
@@ -3517,6 +3518,7 @@ class CozyGame implements Game {
     if (k) {
       if (k === SPOILED) { if (this.property) btns.push({ label: "Compost", go: () => this.toHeap() }); } else if (fillOf(k)) btns.push({ label: "Eat", ok: this.wants(k), go: () => this.eat(k) });
       else if (setting.survival && healsOf(k)) btns.push({ label: "Use", ok: this.hearts < WHOLE, go: () => this.eat(k) });
+      for (const f of k === "Salt" ? Object.keys(SALTS).filter((s) => (bag[s] ?? 0) >= 1) : SALTS[k] ? [k] : []) btns.push({ label: k === "Salt" ? `Salt the ${label(f).toLowerCase()}` : "🧂 Salt it", ok: !!saltDown(f, bag[f]!, bag.Salt ?? 0)!.done, go: () => { const s = this.saltFood(f); show(s && k !== "Salt" && (bag[f] ?? 0) < 1 ? SALTS[f]!.out : k); } });
       if (COATS[k]) btns.push({ label: "Smear it on", ok: this.coated === 1, go: () => { this.smear(k); } });
       if (k === JUG) { const src = this.freshHere(), butt = this.waterBy(); if (src || butt) btns.push({ label: "Fill", ok: this.vit.skin < this.drinks, go: () => { if (src) this.press("drink"); else this.dip(butt); show(k); } }); btns.push({ label: "Drink", ok: this.vit.skin > 0 && this.vit.water < 95, go: () => { this.sip(); show(k); } }); }
       if (SEEDS.some((s) => s.item === k)) btns.push({ label: "Plant these", go: () => { this.kit.seed = k; this.open(null); this.holdTool("trowel"); } });
@@ -3537,7 +3539,7 @@ class CozyGame implements Game {
     }
     const where = (t: Carried) => (t.both ? "Both hands" : t.side === "left" ? "Left hand" : "Right hand"), gears = (l: Carried[]) => l.map((t) => ({ icon: t.icon, name: t.name, n: 1, tag: t.side ? (t.both ? "L+R" : t.side === "left" ? "L" : "R") : undefined, on: t === one, go: () => { buzz(6); show(t === one ? undefined : t.key); } }));
     this.hud.slots(title, tabs, {
-      card: one ? { icon: one.icon, name: one.name, sub: `${one.side ? `✓ ${where(one)}` : one.both ? "In the pack · takes both hands" : "In the pack"} · ${one.gear ? this.arms!.told(one.gear) : one.use}`, btns } : k ? { icon: this.iconFor(k), name: `${label(k)} × ${Math.floor(bag[k]!)}`, sub: [k === JUG ? `${this.vit.skin} of ${this.drinks} drinks, with your waterskin` : "", this.foodText(k), keepsOf(k) ? freshness(k, this.ages[k]) : "", useOf(k)].filter(Boolean).join(" · ") || (priceOf(k) ? "Sell it at a market" : ""), btns } : own ? { ...own, btns } : undefined,
+      card: one ? { icon: one.icon, name: one.name, sub: `${one.side ? `✓ ${where(one)}` : one.both ? "In the pack · takes both hands" : "In the pack"} · ${one.gear ? this.arms!.told(one.gear) : one.use}`, btns } : k ? { icon: this.iconFor(k), name: `${label(k)} × ${Math.floor(bag[k]!)}`, sub: [k === JUG ? `${this.vit.skin} of ${this.drinks} drinks, with your waterskin` : "", this.foodText(k), keepsOf(k) ? freshness(k, this.ages[k]) : Object.values(SALTS).some((e) => e.out === k) ? "Keeps for good" : "", useOf(k), SALTS[k] && !saltDown(k, bag[k]!, bag.Salt ?? 0)!.done ? `You have ${(bag.Salt ?? 0) >= 1 ? "too little" : "no"} salt: every market sells it` : ""].filter(Boolean).join(" · ") || (priceOf(k) ? "Sell it at a market" : ""), btns } : own ? { ...own, btns } : undefined,
       parts: [...(T.length ? [{ title: "Tools and weapons", note: "Tap one to take it in hand", tiles: gears(T) }] : []), ...(bed || setting.survival ? [{ title: "Bed and water", note: "Take no slots", tiles: [...(bed ? [{ icon: "🏕️", name: "Bedroll", n: 1, ...tile("own:bedroll") }] : []), ...(setting.survival ? [{ icon: "💧", name: "Water", n: this.vit.skin, ...tile("own:skin") }] : [])] }] : []), this.packPart(tile), ...(pouch.length ? [{ title: "Pouches and quiver", note: "Take no slots", tiles: Object.entries(bag).filter(([e, n]) => inPouch(e) && n >= 1).map(([e, n]) => ({ icon: this.iconFor(e), name: label(e), n: Math.floor(n), ...tile(e) })) }] : [])],
     });
   }
@@ -3555,7 +3557,7 @@ class CozyGame implements Game {
         ...(h.id.startsWith("well:") ? [{ label: "Take it all", ok: h.n > 0, go: () => { for (const [k, n] of Object.entries(h.items)) h.take(k, n); this.refreshPanel(); } }] : []),
         ...(aboard ? [{ label: "Pick it up", ok: !this.stores.carried && !this.armful, go: () => this.liftOpen() }] : [])],
       parts: [
-        { title: `${h.icon} ${h.name}`, note: `${h.n} of ${h.cap}`, share: h.n / Math.max(1, h.cap), over: room < 0, empty: `Empty. Tap something in your pack to put it in. ${h.tip ?? ""}`,
+        { title: `${h.icon} ${h.name}`, note: `${h.n} of ${h.cap}${h.state?.() ? ` · ${h.state()}` : ""}`, share: h.n / Math.max(1, h.cap), over: room < 0, empty: `Empty. Tap something in your pack to put it in. ${h.tip ?? ""}`,
           tiles: inside.map((s) => ({ icon: this.iconFor(s.k), name: label(s.k), n: s.n, go: () => { h.take(s.k, s.n); this.refreshPanel(); } })) },
         this.packPart((k) => { const no = h.no(k); return { dim: !!no, go: () => { if (no) this.hud.say(no, 1.8); else h.put(k, Infinity); this.refreshPanel(); } }; }),
         ...(Object.keys(bag).some((k) => inPouch(k) && bag[k]! >= 1) ? [{ title: "Pouches and quiver", note: "Take no slots", tiles: Object.entries(bag).filter(([k, n]) => inPouch(k) && n >= 1).map(([k, n]) => { const no = h.no(k); return { icon: this.iconFor(k), name: label(k), n: Math.floor(n), dim: !!no, go: () => { if (no) this.hud.say(no, 1.8); else h.put(k, Infinity); this.refreshPanel(); } }; }) }] : []),
@@ -4421,7 +4423,7 @@ class CozyGame implements Game {
       const now = (item: string) => { const c = CROPS.find((x) => x.seed === item); return c && !inSeason(c.crop, sky.season) ? 1 : 0; }; // (seeds to plant now come first)
       for (const g of [...(SHOP[isle] ?? [])].sort((a, b) => now(a.item) - now(b.item))) {
         const have = Math.floor(bag[g.item] ?? 0);
-        rows.push({ icon: icons[g.item] ?? "•", name: `${g.item}${have ? ` · ${have} in bag` : ""}`, sub: g.item === "Salt" ? "Salt a barrel of fish so it keeps · or dry fish with it" : g.item === "Compost" ? "Plant with it: seeds grow twice as fast" : g.item === JUG ? useOf(JUG) : `${seedNote(g.item)} · plant with the 🌱 trowel`,
+        rows.push({ icon: icons[g.item] ?? "•", name: `${g.item}${have ? ` · ${have} in bag` : ""}`, sub: g.item === "Salt" ? useOf("Salt") || "Salt a barrel of fish so it keeps · or dry fish with it" : g.item === "Compost" ? "Plant with it: seeds grow twice as fast" : g.item === JUG ? useOf(JUG) : `${seedNote(g.item)} · plant with the 🌱 trowel`,
           btn: `Buy ${g.price}`, ok: this.coins >= g.price, go: () => { if (this.coins < g.price) return; give(bag, g.item, 1); this.h.showInventory(); this.pay(-g.price); buzz(10); this.tour.event("buy-seed"); refresh(); } });
         if (g.item !== JUG && this.coins >= g.price * 5) rows.push({ icon: icons[g.item] ?? "•", name: `5 × ${g.item}`, sub: "", btn: `Buy ${g.price * 5}`, ok: true, go: () => { if (this.coins < g.price * 5) return; give(bag, g.item, 5); this.h.showInventory(); this.pay(-g.price * 5); buzz(10); this.tour.event("buy-seed"); refresh(); } });
       }
@@ -4945,7 +4947,7 @@ class CozyGame implements Game {
     this.hud.panel(`🛢️ Barrel · ${n ? `${n * DIP} of ${cap * DIP} drinks` : "empty"}`, [
       ...(n ? [row("💧", "Drink", "And fill your waterskin and jugs from it", "Drink", this.vit.water < 92 || this.vit.skin < this.drinks, () => this.dip(o))] : []),
       ...(n < cap ? [row("🛢️", "Fill it with water", fresh ? "Fresh water, right here" : "At a well, a river or the lake", fresh ? "Fill" : "", fresh, () => this.fillBarrel(o))] : []),
-      n ? row("🫗", "Pour it out", "To use the barrel for fish again", "Empty", true, () => { this.barrelled(o, 0); sfx("splash"); }) : row("🐟", "Keep fish in it", "They keep twice as long, and for good with salt", "Open", true, () => this.open({ kind: "box", box: o, aboard: on, put: true })),
+      n ? row("🫗", "Pour it out", setting.pack ? "To use the barrel for fish and meat again" : "To use the barrel for fish again", "Empty", true, () => { this.barrelled(o, 0); sfx("splash"); }) : row("🐟", "Keep fish in it", `${setting.pack ? "Raw meat too. It keeps" : "They keep"} twice as long, and for good with salt`, "Open", true, () => this.open({ kind: "box", box: o, aboard: on, put: true })),
     ]);
   }
   private sip() {
@@ -5037,6 +5039,12 @@ class CozyGame implements Game {
     const c = COATS[k]; if (!c || !this.pctx.take(k, 1)) return;
     this.coat = { harm: c.harm, until: this.time + c.secs }; sfx("rustle"); buzz(20);
     this.hud.say(`${this.iconFor(k)} On your blade and your arrowheads: ${Math.round((c.harm - 1) * 100)}% more harm for ${Math.round(c.secs / 60)} minutes`, 2.6); this.save(); this.refreshPanel();
+  }
+  /** raw fish or meat salted by hand, as much as the salt will do: it keeps for good */
+  private saltFood(k: string) {
+    const bag = this.h.inventory, n = Math.floor(bag[k] ?? 0), s = saltDown(k, n, bag.Salt ?? 0); if (!s?.done || !this.pctx.take("Salt", s.salt)) return false;
+    this.pctx.take(k, s.done); this.pctx.give(s.out, s.makes); sfx("rustle"); buzz(20); this.tour.event("salt");
+    this.hud.say(`${this.iconFor(s.out)} ${s.makes} ${label(s.out).toLowerCase()}: it keeps for good${s.done < n ? `. ${n - s.done} left: you need more salt` : ""}`, 2.6); this.save(); return true;
   }
   /** what mends you, the gentlest first */
   private get cures() { return Object.keys(this.h.inventory).filter((k) => this.h.inventory[k]! >= 1 && healsOf(k) >= 10 && fillOf(k) < 10).sort((a, b) => healsOf(a) - healsOf(b)); }

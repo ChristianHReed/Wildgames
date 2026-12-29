@@ -60,6 +60,8 @@ export type Hold = {
   items: Bag; ages?: Bag;
   /** why this can't go in (null: it can) */
   no(k: string): string | null;
+  /** a word on how what is in it keeps (a barrel: does it want more salt?) */
+  state?(): string;
   /** move so many between the pack and it; how many went */
   put(k: string, n: number): number; take(k: string, n: number): number;
   /** a line about how things keep in it */

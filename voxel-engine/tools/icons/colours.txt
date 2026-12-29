@@ -301,3 +301,5 @@ brow #f7f3e8 ~f2c14a #5f8f4a@0,16.500,24,24
 angelica #f2f1dc ~7a5a86 #6b9545@0,10.500,24,24
 salve #c98d4f ~7c4a26
 cloak #7f9a80 ~42584a
+saltfish #efe2c0 ~8a6a40 #ffffff@0,0,5.3,24 #ffffff@18.7,0,24,14
+saltmeat #a8483c ~f6ead8

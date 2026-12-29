@@ -74,6 +74,8 @@ import { FEED } from "../game/livestock";
 import { HEALS } from "../game/survival";
 import { FOOD } from "../game/items";
 import { useOf } from "../game/things";
+import { boxRate, keepsOf, PER_SALT, SALTS, saltDown } from "../game/pantry";
+import { withKept } from "../game/cook";
 import { SEASONS } from "../game/seasons";
 import type { Quest } from "../game/quests";
 import { BLESS } from "../game/blessing";
@@ -172,9 +174,21 @@ for (const { needs, to, n } of Object.values(CRAFTS)) {
 }
 if (new Set(MAKES.map((m) => m.id)).size !== MAKES.length - 1) problems.push("two things to make share an id"); // (arrows have two ways at the anvil)
 for (const m of MAKES) {
-  for (const k of Object.keys(m.needs)) { if (!have.has(k)) problems.push(`${m.id} is made from ${k}, which can't be had`); if (!ICONS[k]) problems.push(`${k} has no icon`); if (!takes("crate", k)) problems.push(`${k} goes in no crate`); }
+  for (const k of Object.keys(m.needs)) { if (!have.has(k)) problems.push(`${m.id} is made from ${k}, which can't be had`); if (!ICONS[k]) problems.push(`${k} has no icon`); if (!takes("crate", k) && !takes("barrel", k)) problems.push(`${k} goes in no crate`); }
   const o = m.out; if ("gear" in o && !gearOf(o.gear)) problems.push(`there is no ${o.gear} to make`); if ("pack" in o && !PACKS.some((p) => p.id === o.pack)) problems.push(`there is no ${o.pack} to make`); if ("tool" in o && !toolOf(o.tool)) problems.push(`there is no ${o.tool} to make`);
-  if ("item" in o && priceOf(o.item)) for (const town of TRADING) { const spent = Object.entries(m.needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0), made = (best.get(o.item)! / CRATE_FILL) * o.n * rune(o.item); if (spent < made) problems.push(`${o.n} ${o.item} made from ${spent} of bought things sell for ${Math.round(made)}`); }
+  if ("item" in o && priceOf(o.item)) for (const town of TRADING) { const spent = Object.entries(m.needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0), made = (best.get(o.item)! / CRATE_FILL) * o.n * rune(o.item), few = "Fish" in m.needs ? 25 : 0; /* (fresh fish is only for sale on a jetty, three a day: that much is let be) */ if (spent + few < made) problems.push(`${o.n} ${o.item} made from ${spent} of bought things sell for ${Math.round(made)}`); }
+}
+{ // salting: nothing lost, never more salt than you have; what comes of it keeps, does for fresh in the pot, and is worth more
+  for (const [k, { out, n }] of Object.entries(SALTS)) {
+    for (let have = 1; have < 40; have++) for (let salt = 0; salt < 20; salt++) { const s = saltDown(k, have, salt)!; if (s.done > have || s.salt > salt || s.salt * PER_SALT < s.makes || s.makes !== s.done * n || (salt * PER_SALT >= have * n && s.done !== have)) problems.push(`salting ${have} ${k} with ${salt} salt: ${JSON.stringify(s)}`); }
+    if (!keepsOf(k) || keepsOf(out) || !FOOD[out] || !useOf(out).startsWith("Eat")) problems.push(`${out} doesn't keep, or can't be eaten`);
+    if (priceOf(out) * n + 5 < priceOf(k)) problems.push(`${k} is worth more fresh than salted`);
+  }
+  for (const k of ["Fish", "Wild meat"]) { const keg = (salt: number) => boxRate("barrel", { [k]: 10, ...(salt ? { Salt: salt } : {}) }, k, false); if (!takes("barrel", k) || keg(0) !== 0.5 || keg(1) !== 0.5 || keg(2) !== 0) problems.push(`a barrel with salt doesn't keep ${k}`); }
+  for (const r of RECIPES) if (r.at === "pot" && !r.fresh) for (const [k, o] of [["Fish", "Salt fish"], ["Wild meat", "Salt meat"]] as const) if (r.needs[k]) {
+    const bag = { ...r.needs, [o]: 9 } as Record<string, number>; delete bag[k]; const w = withKept(r, bag).needs; if (w[o] !== r.needs[k] || w[k]) problems.push(`${r.out} can't be made with ${o}`);
+    if ((FOOD[r.out] ?? 0) <= Object.entries(w).reduce((a, [i, n]) => a + (FOOD[i] ?? 0) * n, 0)) problems.push(`${r.out} fills less than the ${o} in it`);
+  }
 }
 if (cutsOf("tree-0") !== "tree") problems.push("the axe doesn't fell the trees in the woods (medieval/land.ts names them tree-0, tree-1...)");
 for (const g of GEAR) if (g.made && !MAKES.some((m) => "gear" in m.out && m.out.gear === g.id)) problems.push(`${g.name} is neither sold nor made`);

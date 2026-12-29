@@ -75,7 +75,7 @@ const RUMOURS = [
   "“A lugger brings in forty fish at a haul. Then Gunnora has you gut them.”", "“The barge to Lakeby goes when you've paid. That's the timetable.”",
 ];
 const inn: Trade = {
-  id: "mermaid", name: "The Mermaid", icon: "🧜", who: "Hawise", hours: [0, 24], buys: [{ item: "Bread", n: 8, price: 15 }, { item: "Ale", n: 6, price: 15 }, { item: "Cabbage", n: 6, price: 4 }, { item: "Wild meat", n: 5, price: 10 }],
+  id: "mermaid", name: "The Mermaid", icon: "🧜", who: "Hawise", hours: [0, 24], buys: [{ item: "Bread", n: 8, price: 15 }, { item: "Ale", n: 6, price: 15 }, { item: "Cabbage", n: 6, price: 4 }, { item: "Wild meat", n: 5, price: 10 }, { item: "Salt meat", n: 6, price: 16 }],
   chore: { icon: "🍽️", name: "Scrape the mussel pots", sub: "A mountain of shells", pay: 7, hunger: 5, done: "🍽️ You'll hear the sea all night. +7 🪙" },
   more: (c) => [
     ...served(c, MENU),

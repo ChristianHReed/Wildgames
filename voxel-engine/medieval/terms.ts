@@ -17,7 +17,7 @@ import { PRESERVED, PRICES, SHOP } from "../game/economy";
 import { YARD } from "../game/yard";
 import { FOOD, ICONS, RECIPES } from "../game/items";
 import { addFood, IN_DISH, RAW_FILL, STANDS_IN } from "../game/cook";
-import { KEEPS } from "../game/pantry";
+import { CURED, KEEPS, SALTS } from "../game/pantry";
 import { tellUse } from "../game/things";
 import { HOLDS } from "../game/storage";
 import { BENCH, MAKES, type Bench, type Make } from "../game/making";
@@ -224,12 +224,20 @@ for (const [k, one, many, icon, price, fills, keeps] of [["Ale", "jug of ale", "
   PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k);
 }
 // what Saltwick makes, and what the ships bring in there (saltmouth-life.ts)
-for (const [k, one, many, icon, price, fills, keeps] of [["Salt fish", "salt fish", "salt fish", "🐟", 14, 30, 0], ["Wine", "flask of wine", "flasks of wine", "🍷", 24, 6, 0], ["Spices", "pouch of spices", "pouches of spices", "🌶️", 30, 0, 0], ["Rope", "coil of rope", "coils of rope", "🪢", 13, 0, 0],
+for (const [k, one, many, icon, price, fills, keeps] of [["Salt fish", "salt fish", "salt fish", "⟦saltfish⟧", 11, 22, 0], ["Salt meat", "salt meat", "salt meat", "⟦saltmeat⟧", 12, 24, 0], ["Wine", "flask of wine", "flasks of wine", "🍷", 24, 6, 0], ["Spices", "pouch of spices", "pouches of spices", "🌶️", 30, 0, 0], ["Rope", "coil of rope", "coils of rope", "🪢", 13, 0, 0],
   ["Sailcloth", "bolt of sailcloth", "bolts of sailcloth", "⛵", 58, 0, 0], ["Cask", "cask", "casks", "🛢️", 16, 0, 0]] as const) {
   if (fills) { addFood(k, [one, many]); FOOD[k] = fills; } if (keeps) KEEPS[k] = keeps;
   PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k);
 }
-tellUse("Salt fish", "Cured at Saltwick from fish and salt: both towns up the river pay well for it"); tellUse("Wine", "Landed at Saltwick: both towns up the river pay well for it"); tellUse("Spices", "Landed at Saltwick from over the sea: light to carry, and dear inland");
+// salting by hand (game/pantry.ts): fish and hunted meat, and the big fish cut up; it keeps for good, and does for fresh in the pot
+Object.assign(SALTS, { Fish: { out: "Salt fish", n: 1 }, "Wild meat": { out: "Salt meat", n: 1 }, Tuna: { out: "Salt fish", n: 4 }, Swordfish: { out: "Salt fish", n: 8 } });
+make("hand", { item: "Salt fish", n: 3 }, { Fish: 3, Salt: 1 }); make("hand", { item: "Salt meat", n: 3 }, { "Wild meat": 3, Salt: 1 });
+CURED.add("Wild meat"); HOLDS.barrel.takes.push("Wild meat");
+Object.assign(IN_DISH, { "Salt fish": 26, "Salt meat": 28 }); STANDS_IN.Fish!.unshift({ item: "Salt fish", n: 1 }); STANDS_IN["Wild meat"] = [{ item: "Salt meat", n: 1 }];
+tellUse("Salt", "Tap fish or wild meat in your pack to salt it: 1 salt does 3, and they keep for good. Or put 1 for every 6 in a barrel with them");
+tellUse("Fish", "Cook it, or salt it to keep: 1 salt does 3"); tellUse("Wild meat", "Cook it, or salt it to keep: 1 salt does 3");
+for (const k of ["Tuna", "Swordfish"]) tellUse(k, `Cook it, or salt it to keep: it cuts up into ${SALTS[k]!.n} salt fish`);
+tellUse("Salt fish", "Eat it, or use it for fresh fish in a stew · the towns up the river pay well for it"); tellUse("Salt meat", "Eat it, or use it for wild meat in a stew · the ships at Saltwick and the castle's garrison pay well for it"); tellUse("Wine", "Landed at Saltwick: both towns up the river pay well for it"); tellUse("Spices", "Landed at Saltwick from over the sea: light to carry, and dear inland");
 tellUse("Rope", "Twisted on Saltwick's rope walk: sell it inland"); tellUse("Sailcloth", "Sewn in Saltwick's sail loft from 2 cloth: sell it"); tellUse("Cask", "Made at Saltwick's cooperage from 5 planks: sell it");
 // what comes up out of Rán's deep (deep.ts)
 PRICES[GOLD] = 32; ICONS[GOLD] = "👑"; HOLDS.crate.takes.push(GOLD);
@@ -347,15 +355,15 @@ ISLE_PRICES[REALM] = { Honey: 1.3, Wool: 1.15, "Roast meat": 1.15, "Smoked fish"
 /** (a town pays little for what it makes itself, and well for what the other brings: the reason to load a wagon) */
 Object.assign(ISLE_PRICES[REALM]!, { Cloth: 0.9, "Dried herbs": 0.85, Crab: 0.9, Ale: 1.35, Pottery: 1.35, Leather: 1.3, Candles: 1.35, Ham: 1.15, Flour: 1.05, Wine: 1.35, Spices: 1.35, "Salt fish": 1.3, Rope: 1.35, Cask: 1.1 });
 Object.assign(ISLE_PRICES[REALM]!, { [GOLD]: 1.1 });
-ISLE_PRICES[MILLFORD] = { [GOLD]: 1.25, Flour: 0.75, Ale: 0.8, Leather: 0.85, Pottery: 0.8, Candles: 0.8, Wheat: 0.8, "Wild meat": 0.9, Hide: 0.9, Fish: 1.1, Crab: 1.4, "Grilled fish": 1.2, "Smoked fish": 1.3, "Dried fish": 1.2, Bread: 1.3, Cloth: 1.35, "Dried herbs": 1.4, Honey: 1.35, Milk: 1.2, "Goat's cheese": 1.05, Strawberries: 1.3, Wine: 1.35, Spices: 1.4, "Salt fish": 1.35, Rope: 1.3 };
+ISLE_PRICES[MILLFORD] = { [GOLD]: 1.25, Flour: 0.75, Ale: 0.8, Leather: 0.85, Pottery: 0.8, Candles: 0.8, Wheat: 0.8, "Wild meat": 0.9, "Salt meat": 1.1, Hide: 0.9, Fish: 1.1, Crab: 1.4, "Grilled fish": 1.2, "Smoked fish": 1.3, "Dried fish": 1.2, Bread: 1.3, Cloth: 1.35, "Dried herbs": 1.4, Honey: 1.35, Milk: 1.2, "Goat's cheese": 1.05, Strawberries: 1.3, Wine: 1.35, Spices: 1.4, "Salt fish": 1.35, Rope: 1.3 };
 /** (the port: rich in fish and what the ships bring, poor in everything that grows) */
-ISLE_PRICES[SALTMOUTH] = { [GOLD]: 0.9, "Salt fish": 0.8, Wine: 0.8, Spices: 0.8, Rope: 0.8, Sailcloth: 0.9, Cask: 0.8, Salt: 0.5, Fish: 0.85, Crab: 1.4, Bread: 1.4, Cloth: 1.35, "Dried herbs": 1.45, Flour: 1.35, Ale: 1.4, Leather: 1.35, Pottery: 1.35, Candles: 1.4, Cabbage: 1.2, Carrot: 1.2, Apple: 1.3, Honey: 1.2, Ham: 1.2, Sauerkraut: 1.2, "Pickled onions": 1.2, Egg: 1.2 };
+ISLE_PRICES[SALTMOUTH] = { [GOLD]: 0.9, "Salt fish": 0.8, "Salt meat": 1.35, Wine: 0.8, Spices: 0.8, Rope: 0.8, Sailcloth: 0.9, Cask: 0.8, Salt: 0.5, Fish: 0.85, Crab: 1.4, Bread: 1.4, Cloth: 1.35, "Dried herbs": 1.45, Flour: 1.35, Ale: 1.4, Leather: 1.35, Pottery: 1.35, Candles: 1.4, Cabbage: 1.2, Carrot: 1.2, Apple: 1.3, Honey: 1.2, Ham: 1.2, Sauerkraut: 1.2, "Pickled onions": 1.2, Egg: 1.2 };
 fill(TRADING, [REALM, MILLFORD, SALTMOUTH]);
 for (const k of Object.keys(GOODS)) delete GOODS[k];
 GOODS[REALM] = ["Bread", "Cloth", "Dried herbs", "Crab"]; GOODS[MILLFORD] = ["Flour", "Ale", "Leather", "Pottery", "Candles"]; GOODS[SALTMOUTH] = ["Salt fish", "Wine", "Spices", "Rope"];
 // what each town takes by contract (game/network.ts): nothing its own trades sell
 for (const k of Object.keys(REGULAR)) delete REGULAR[k];
-REGULAR[REALM] = ["Ale", "Wool", "Pottery", "Smoked fish", "Leather", "Honey"]; REGULAR[MILLFORD] = ["Bread", "Smoked fish", "Cloth", "Honey", "Dried herbs"]; REGULAR[SALTMOUTH] = ["Bread", "Ale", "Cloth", "Sauerkraut", "Honey", "Leather"];
+REGULAR[REALM] = ["Ale", "Wool", "Pottery", "Smoked fish", "Leather", "Honey"]; REGULAR[MILLFORD] = ["Bread", "Smoked fish", "Cloth", "Honey", "Dried herbs"]; REGULAR[SALTMOUTH] = ["Bread", "Ale", "Cloth", "Sauerkraut", "Honey", "Leather", "Salt meat"];
 fill(SHORT_OF, ["Fish", "Wool", "Egg", "Hide", "Roast meat", "Grilled fish", "Fish stew", "Smoked fish", "Carrot", "Strawberries", "Crab", "Honey", "Wild meat"]);
 Object.assign(SEASON_WANTS.spring, { mul: { Carrot: 1.3, Basil: 1.3, Egg: 1.15, "Pickled onions": 1.15 } });
 Object.assign(SEASON_WANTS.summer, { mul: { Strawberries: 1.2, Watermelon: 1.2, "Grilled fish": 1.15 } });
@@ -379,7 +387,7 @@ CUSTOMERS[MILLFORD] = [
 
 /** ... and Saltwick's */
 CUSTOMERS[SALTMOUTH] = [
-  { name: "Captain Isaut", role: "Of the ship Halcyon", icon: "🧭", look: () => islander({ sex: "f", age: "old", outfit: 1, hatKind: "scarf", top: hex("#2f3f5a"), legs: hex("#3a3633"), hair: 6, hairColour: 6, skin: 3, earrings: 2 }), why: "Three weeks to the next port, and the ship's biscuit has started walking about.", thanks: "Fresh food! The crew will sing, I'm sorry to say.", wants: [{ item: "Carrot", n: 8 }, { item: "Sauerkraut", n: 2 }, { item: "Egg", n: 6 }, { item: "Pickled onions", n: 3 }] },
+  { name: "Captain Isaut", role: "Of the ship Halcyon", icon: "🧭", look: () => islander({ sex: "f", age: "old", outfit: 1, hatKind: "scarf", top: hex("#2f3f5a"), legs: hex("#3a3633"), hair: 6, hairColour: 6, skin: 3, earrings: 2 }), why: "Three weeks to the next port, and the ship's biscuit has started walking about.", thanks: "Fresh food! The crew will sing, I'm sorry to say.", wants: [{ item: "Carrot", n: 8 }, { item: "Sauerkraut", n: 2 }, { item: "Salt meat", n: 6 }, { item: "Egg", n: 6 }, { item: "Pickled onions", n: 3 }] },
   { name: "Sister Beatrix", role: "Of the seamen's hospital", icon: "🕊️", look: () => islander({ sex: "f", age: "young", outfit: 2, hatKind: "scarf", top: hex("#e3ddcc"), legs: hex("#5a4636"), hair: 6, hairColour: 2, blush: true }), why: "Twelve sailors in bed, and every one of them better the moment supper is mentioned.", thanks: "You'd be surprised how many get up for that.", wants: [{ item: "Vegetable stew", n: 1 }, { item: "Milk", n: 3 }, { item: "Fish stew", n: 1 }, { item: "Apple", n: 6 }] },
   { name: "Old Noll", role: "Keeper of the beacon", icon: "🔥", look: () => islander({ sex: "m", age: "old", outfit: 0, hatKind: "cap", top: hex("#6b5a44"), legs: hex("#3a3633"), beard: 6, hairColour: 7, skin: 1 }), why: "Up there all night with a fire and nothing to put on it but wood.", thanks: "Look for the light tonight. That one's for you.", wants: [{ item: "Roast meat", n: 2 }, { item: "Hunter's stew", n: 1 }, { item: "Wood", n: 12 }, { item: "Pumpkin soup", n: 1 }] },
 ];
@@ -462,12 +470,12 @@ Object.assign(HI, {
 });
 Object.assign(TIP, {
   fish: ["Look for ripples and a jumping fish: that's a school. Cast right over it, and tap the circle when the ring meets it.", "The rowboat on the shore will take you out to the deep water, and the harbourmaster at the dock sells better. Bigger fish out there, if your rod can reach them."],
-  carry: ["Crates keep food fresh three times longer than your bag does.", "Barrels for fish, crates for everything else. A barrel with salt in it keeps fish for good."],
+  carry: ["Crates keep food fresh three times longer than your bag does.", "Fish or meat going off? Tap it in your pack and rub salt in: it keeps for good."],
   lean: ["Animals can be picked up and carried. Mind your back with the ram.", "Follow the road and you'll never be lost. It's off the road that people wander into the mountains."],
   draw: ["Sit and rest on a bench when your legs are tired. Nobody minds.", "Your hut can grow into a proper house. Ask Maud at the market about upgrades."],
   stand: ["The road west goes to Millwath. Pots, ale, leather, all things we can't make here. Take a cart.", "Doors open with a tap. Most houses here don't mind a visitor.", "Open ☰ and look at the 🗺 map. It's a big country."],
   clap: ["The fishing contests pay a cup and coins, and they'll mount the winner's fish.", "Best night of the year. Stay for the fiddler!"],
-  mend: ["Barrels are for fish, crates for produce. Pack one full before you carry it.", "Salt keeps fish. Maud sells it by the pinch."],
+  mend: ["Barrels are for fish, crates for produce. Pack one full before you carry it.", "Salt keeps fish, and meat. Maud sells it by the pinch."],
 });
 fill(MEN, ["Wat", "Hugh", "Alard", "Oswin", "Piers", "Godfrey", "Rowan", "Simon", "Edric", "Tybalt"]);
 fill(WOMEN, ["Agnes", "Isolde", "Mabel", "Edith", "Joan", "Rosamund", "Hilda", "Cecily"]);

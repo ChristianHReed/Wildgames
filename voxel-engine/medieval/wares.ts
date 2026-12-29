@@ -67,7 +67,7 @@ export function make(c: PlaceCtx, needs: Record<string, number>, to: string, n: 
 const has = (c: PlaceCtx, needs: Record<string, number>) => Object.entries(needs).every(([k, q]) => (c.bag[k] ?? 0) >= q);
 /** what a craft makes in the workshops, for the tips and the check (check.ts) */
 export const CRAFTS = {
-  salt: { needs: { Wood: 2 }, to: "Salt", n: 5 }, cask: { needs: { Planks: 5 }, to: "Cask", n: 1 }, sail: { needs: { Cloth: 2 }, to: "Sailcloth", n: 1 }, cure: { needs: { Fish: 3, Salt: 1 }, to: "Salt fish", n: 2 },
+  salt: { needs: { Wood: 2 }, to: "Salt", n: 5 }, cask: { needs: { Planks: 5 }, to: "Cask", n: 1 }, sail: { needs: { Cloth: 2 }, to: "Sailcloth", n: 1 }, cure: { needs: { Fish: 6, Salt: 1 }, to: "Salt fish", n: 6 },
   clay: { needs: { Clay: 2 }, to: "Pottery", n: 1 }, wax: { needs: { Honey: 1 }, to: "Candles", n: 2 }, ale: { needs: { Wheat: 4, Honey: 1 }, to: "Ale", n: 2 }, heather: { needs: { Heather: 8, Honey: 1 }, to: "Ale", n: 2 }, nettle: { needs: { Nettles: 10 }, to: "Cloth", n: 1 }, down: { needs: { Down: 8 }, to: "Cloth", n: 1 }, tan: { needs: { Hide: 1, Salt: 1 }, to: "Leather", n: 1 }, mince: { needs: { "Wild meat": 2, Salt: 1 }, to: "Sausages", n: 2 }, grind: { needs: { Wheat: 9 }, to: "Flour", n: 4 },
 } as const;
 
@@ -137,7 +137,7 @@ export function shopThings(id: string, o: Built, at: At, S: Shops): Shown[] {
       shelved((y, z, k) => lay(ix - 0.18, y, z, k % 2 ? coil() : canvas(), k % 2 ? forSale(t!, "Rope", "a coil of rope", "🪢", 0.15, 0.08) : forSale(t!, "Sailcloth", "a bolt of sailcloth", "⛵", 0.16, 0.08)), 0.42);
       break;
     case "fishmonger":
-      fixed("gut", L + 0.45, 0.7, 0.45, 0.45, craft("cure", "Cure 3 fish with 1 salt", "knock", "🐟 Split, salted and pressed: two sides of salt fish", job(S, t!, "Gut the catch")), { icon: "🐟" });
+      fixed("gut", L + 0.45, 0.7, 0.45, 0.45, craft("cure", "Cure 6 fish with 1 salt", "knock", "🐟 Split, salted and pressed: six salt fish", job(S, t!, "Gut the catch")), { icon: "🐟" });
       for (let z = 0.6; z < iz - 0.25; z += 0.3) lay(ix - 0.48, 1.95, z, stockfish(), forSale(t!, "Salt fish", "a salt fish", "🐟", 0.15, -0.25));
       for (const z of [0.1, 0.6, 1.1]) lay(L + 1.5, 0.98, z, stockfish(true), forSale(t!, "Salt fish", "a salt fish", "🐟", 0.15, 0.05), z * 0.6);
       fixed("trough", ix - 0.4, 0.6, 1.1, 0.4, (c) => ({ label: "Press the fish flat", go: () => { c.sound("rustle"); c.say(`🐟 “Harder than that,” says ${o.who}`, 1.8); } }), { icon: "🐟", last: true });

@@ -6,7 +6,7 @@
 import { SEAFOOD, priceOf } from "./economy";
 import { CROP_USES, plainOf } from "./crops";
 import { SEEDS } from "./kit";
-import { SPOILED } from "./pantry";
+import { PER_SALT, SALTS, SPOILED } from "./pantry";
 import { YARD, yardOf } from "./yard";
 import { IN_DISH, cookable, dishOf, standsFor } from "./cook";
 import { isParcel } from "./parcels";
@@ -41,6 +41,7 @@ export function useOf(k: string) {
 /** how to keep a food that goes off, for when one just did */
 export function keepTip(k: string) {
   k = plainOf(k);
+  if (SALTS[k]) return `cook it, or tap it in your pack and salt it (1 🧂 salt for every ${PER_SALT})`;
   if (k === "Fish") return "cook it, dry it, or salt it in a barrel";
   if (SEAFOOD.includes(k)) return "cook it, or salt it in a barrel";
   if (k === "Tomato" || k === "Basil") return "a crate keeps it 3× longer, dried it keeps for good";
