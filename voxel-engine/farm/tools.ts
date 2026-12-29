@@ -153,10 +153,12 @@ const sword = () => model("sword", swordInto);
  * flicks back again, how thick it is, and the colours of its limbs and tips */
 type BowShape = { limb: number; bend: number; flick: number; r: number; k: RGB; tip: RGB };
 const HORN: RGB = [0.2, 0.15, 0.12], BONE: RGB = [0.88, 0.82, 0.68], YEW: RGB = [0.62, 0.4, 0.2];
+const ASHEN: RGB = [0.8, 0.74, 0.58], SILVER_T: RGB = [0.78, 0.86, 0.86];
 const BOWS: Record<string, BowShape> = {
   "hunting-bow": { limb: 0.5, bend: 0.1, flick: 0.3, r: 0.014, k: WOOD_D, tip: WOOD_D },
   longbow: { limb: 0.74, bend: 0.16, flick: 0, r: 0.017, k: YEW, tip: HORN },
   "horn-bow": { limb: 0.4, bend: 0.17, flick: 1.1, r: 0.017, k: HORN, tip: BONE },
+  "elf-bow": { limb: 0.56, bend: 0.2, flick: 0.8, r: 0.0125, k: ASHEN, tip: SILVER_T },
 };
 const bowOf = (id?: string) => BOWS[id ?? ""] ?? BOWS["hunting-bow"]!, limbZ = (b: BowShape, q: number) => 0.02 + b.bend * q * q - b.flick * Math.max(0, q - 0.85);
 const bowInto = (v: Carver, b: BowShape) => {
@@ -212,6 +214,14 @@ const WEAPONS: Record<string, (v: Carver) => void> = {
     for (let i = 0; i < 28; i++) { const y = 0.27 + i * 0.01, z = 0.15 + 0.03 * Math.sin((Math.PI * (i + 0.5)) / 28); v.box(-0.007, y, 0.14, 0.007, y + 0.01, z, EDGE); }
     v.box(-0.01, 0.52, -0.01, 0.01, 0.57, 0.01, IRON);
   },
+  "jotun-axe": (v) => { // a giant child's hatchet: a haft like a fence post, a blade as wide as a shield
+    v.box(-0.021, -0.3, -0.021, 0.021, 0.72, 0.021, WOOD_D); fist(v, -0.1); v.box(-0.024, -0.26, -0.024, 0.024, 0.02, 0.024, LEATHER); v.box(-0.028, -0.34, -0.028, 0.028, -0.3, 0.028, BRASS);
+    v.box(-0.034, 0.5, -0.07, 0.034, 0.68, 0.045, STEEL); v.box(-0.026, 0.52, -0.13, 0.026, 0.66, -0.07, IRON);
+    for (let i = 0; i < 17; i++) v.box(-0.018, 0.53 - i * 0.012, 0.045 + i * 0.01, 0.018, 0.65 + i * 0.009, 0.055 + i * 0.01, STEEL);
+    for (let i = 0; i < 48; i++) { const y = 0.335 + i * 0.01, z = 0.225 + 0.045 * Math.sin((Math.PI * (i + 0.5)) / 48); v.box(-0.009, y, 0.205, 0.009, y + 0.01, z, EDGE); }
+    for (const s of [-1, 1]) for (const [y, z] of [[0.59, 0.0], [0.55, 0.1], [0.63, 0.1], [0.59, 0.15]] as const) v.box(s > 0 ? 0.018 : -0.037, y - 0.012, z - 0.012, s > 0 ? 0.037 : -0.018, y + 0.012, z + 0.012, BRASS); // studs, set in a rune
+    v.box(-0.012, 0.72, -0.012, 0.012, 0.76, 0.012, IRON);
+  },
   "oak-club": (v) => { // a root end, left thick
     v.box(-0.017, -0.2, -0.017, 0.017, 0.2, 0.017, WOOD_D); fist(v, -0.1);
     for (let i = 0; i < 18; i++) { const w = 0.018 + 0.032 * Math.sin((Math.PI * Math.min(1, i / 13)) / 2) * (i > 15 ? 0.75 : 1); v.box(-w, 0.2 + i * 0.02, -w, w, 0.22 + i * 0.02, w, i % 5 === 3 ? WOOD : WOOD_D); }
@@ -226,6 +236,13 @@ const WEAPONS: Record<string, (v: Carver) => void> = {
     v.box(-0.015, -0.85, -0.015, 0.015, 1.05, 0.015, ASH); fist(v, 0);
     for (let i = 0; i < 6; i++) v.box(-0.023, 0.92 + i * 0.024, -0.023, 0.023, 0.938 + i * 0.024, 0.023, i % 2 ? [0.2, 0.42, 0.42] : LEATHER);
     for (let i = 0; i < 42; i++) { const q = i / 42, w = 0.034 * (1 - q) ** 0.7 + 0.004, x = 0.05 * Math.sin(q * 2.6) * q, n = i % 7 === 3 && q < 0.75 ? 0.012 : 0, t = 0.012 * (1 - q * 0.7); v.box(x - w - n, 1.05 + i * 0.01, -t, x + w, 1.06 + i * 0.01, t, i % 7 > 4 ? [0.94, 0.91, 0.82] : BONE); }
+  },
+  "troll-maul": (v) => { // two heartstones, bound back to back in iron
+    const ROCK: RGB = [0.36, 0.34, 0.31], ROCK_B: RGB = [0.45, 0.42, 0.38], GLOW: RGB = [0.78, 0.2, 0.12];
+    v.box(-0.019, -0.42, -0.019, 0.019, 0.72, 0.019, ASH); fist(v, -0.1); v.box(-0.023, -0.24, -0.023, 0.023, 0.02, 0.023, LEATHER); v.box(-0.026, -0.45, -0.026, 0.026, -0.41, 0.026, IRON);
+    for (let i = 0; i < 14; i++) { const z = -0.17 + i * 0.0243, q = Math.sin((Math.PI * (i + 0.5)) / 14), w = 0.05 + 0.035 * q + (i % 3 === 1 ? 0.006 : 0), h = 0.055 + 0.04 * q - (i % 4 === 2 ? 0.006 : 0); v.box(-w, 0.6 - h, z, w, 0.6 + h, z + 0.0243, i % 3 ? ROCK : ROCK_B); }
+    for (const z of [-0.075, 0.055]) v.box(-0.09, 0.5, z, 0.09, 0.7, z + 0.022, IRON); v.box(-0.03, 0.7, -0.03, 0.03, 0.73, 0.03, IRON);
+    for (const [x, y, z] of [[0.082, 0.6, -0.12], [-0.082, 0.62, 0.11], [0.05, 0.665, 0.1], [-0.05, 0.66, -0.12]] as const) v.box(x - 0.014, y - 0.018, z - 0.02, x + 0.014, y + 0.018, z + 0.02, GLOW); // where the heart shows
   },
   mace: (v) => {
     v.box(-0.014, -0.22, -0.014, 0.014, 0.4, 0.014, IRON); fist(v, -0.1); v.box(-0.018, -0.2, -0.018, 0.018, 0.0, 0.018, LEATHER); v.box(-0.022, -0.24, -0.022, 0.022, -0.21, 0.022, BRASS);

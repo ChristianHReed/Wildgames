@@ -60,7 +60,7 @@ const GIFT = (() => {
 export function theAsh(h: (x: number, z: number) => number, sights: (c: ExtraCtx) => Sight[]): Extra[] {
   const y = h(ASH.x, ASH.z);
   const look = (c: PlaceCtx): Row[] => {
-    const all: Sight[] = [...sights(c), ...(seaChart()?.places ?? []).filter((p) => Math.hypot(p.at[0] - ASH.x, p.at[1] - ASH.z) > 60).map((p) => ({ icon: p.castle ? "🏰" : p.wood ? "🌳" : p.sea ? "🌊" : "🏠", name: p.name, sub: "", x: p.at[0], z: p.at[1] }))];
+    const all: Sight[] = [...sights(c), ...(seaChart()?.places ?? []).filter((p) => Math.hypot(p.at[0] - ASH.x, p.at[1] - ASH.z) > 60).map((p) => ({ icon: p.castle ? "🏰" : p.wood ? "🌳" : p.crag ? "⛰️" : p.sea ? "🌊" : "🏠", name: p.name, sub: "", x: p.at[0], z: p.at[1] }))];
     return all.map((s) => ({ s, d: Math.hypot(s.x - ASH.x, s.z - ASH.z) })).map(({ s, d }) => ({ icon: s.icon, name: s.name, sub: `${farText(d)} ${pointOf(bearing(s.x - ASH.x, s.z - ASH.z))}${s.sub ? ` · ${s.sub}` : ""}`, btn: "Guide me", ok: true, go: () => { setMark(s.x, s.z); c.close(); c.me.yaw = Math.atan2(c.me.x - s.x, c.me.z - s.z); c.sound("rustle"); c.say(`📍 ${s.name}: your mark is on it, on the map and the compass`, 2.6); } }));
   };
   const list: Place[] = [

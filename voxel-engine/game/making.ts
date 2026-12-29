@@ -14,7 +14,7 @@ import type { PlaceCtx, Row } from "./places";
 import type { BoxKind } from "./props";
 import { HOLDS } from "./storage";
 
-export type Bench = "hand" | "forge" | "anvil" | "wood";
+export type Bench = "hand" | "forge" | "anvil" | "wood" | "bower" | "loom";
 export type Make = {
   id: string; at: Bench; needs: Readonly<Record<string, number>>;
   /** what you get: a thing for the pack, a piece of arms or a pack (deeds), a tool, a box in your arms, or a campfire (its name) in front of you */
@@ -26,6 +26,8 @@ export const BENCH: Record<Bench, { name: string; icon: string; where: string; t
   forge: { name: "The forge", icon: "🔥", where: "at the smith's forge", tools: ["Tongs"], sold: "" },
   anvil: { name: "The anvil", icon: "⚒️", where: "at the smith's anvil", tools: ["Hammer", "Tongs"], sold: "" },
   wood: { name: "The carpenter's bench", icon: "🪚", where: "at the carpenter's bench", tools: ["Plane"], sold: "" },
+  bower: { name: "The bow maker's bench", icon: "🏹", where: "in the elves' grove", tools: [], sold: "" },
+  loom: { name: "The elves' loom", icon: "🧶", where: "in the elves' grove", tools: [], sold: "" },
 };
 /** a land fills this (and who sells the tools of each bench) with what can be made in it (medieval/terms.ts) */
 export const MAKES: Make[] = [];

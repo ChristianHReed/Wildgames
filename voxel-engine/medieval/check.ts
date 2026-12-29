@@ -56,8 +56,10 @@ import { bonusFor, crateCost, GOODS, Trade } from "../game/trade";
 import { YARD } from "../game/yard";
 import { classOf } from "../game/fleet";
 import { castle, CASTLE_TRADES } from "./castle-life";
+import { bergel, giantsPass } from "./giants-pass-life";
 import { millford, MILLFORD_TRADES } from "./millford-life";
 import { saltmouth, SALTMOUTH_TRADES } from "./saltmouth-life";
+import { EAR, GIFTS as LEFT, Hush } from "./grove-life";
 import { CRAFTS } from "./wares";
 import { bears, fruits, gives, RAW, seen, type Yield } from "./forage";
 import { PLANTS, type PlantName } from "./undergrowth";
@@ -74,13 +76,15 @@ import { GIFTS_FOR } from "./land-spirits";
 import { FINDS, Ravens } from "./ravens";
 import { BONE, SHELTER } from "./serpent";
 import { ASH } from "./ash";
+import { Trolls } from "./trolls";
+import { BONES_AT, FLOOR, HOARD_AT, POT_AT, TOLL, TROLL_LAND, WARNING, WAY } from "./crags";
 import type { TalkInteraction } from "../game/talk";
 import { townsfolk } from "./folk";
 import { ALDERMERE, FAIRS, feastWork } from "./feasts";
 import { feastErrands } from "../game/errands";
 import { heightAt, makeLand, trunkAt, WILD } from "./land";
 import { loadRealm } from "./realm";
-import { townLayout } from "./town";
+import { PATHS as ROADS, townLayout } from "./town";
 import { INNS, inTown } from "./towns";
 import { GOLD } from "./terms";
 import { KEEP, LAKE, MILL, QUAY, QUESTS } from "./quests";
@@ -90,11 +94,12 @@ import { BACK, Dead, RISES } from "./dead";
 import { KINGS } from "./mounds";
 import { within } from "./plan";
 
-const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES];
+const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES, bergel];
 const problems: string[] = [], YEAR = DAYS * 4;
+const CLOAK = (gearOf("elf-cloak") as unknown as { hush: number }).hush;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", PELT, ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD, ...FOUND, BONE]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", PELT, "Troll hide", "Heartstone", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD, ...FOUND, "Baldr's brow", "Angelica", BONE]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -307,8 +312,9 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
     }
     return Math.abs(P.z);
   };
-  const of3 = (...o: Parameters<typeof nearest>) => (nearest(...o) + nearest(...o) + nearest(...o)) / 3; // (they are not all alike)
-  const run = nearest(7.5, false), walk = nearest(4.2, false), creep = of3(2.1, true), wait = of3(2.1, true, 0.5), back = of3(2.1, true, 0.5, true);
+  // (a deer's ears are partly luck, so each way of coming is tried eight times)
+  const usual = (...a: Parameters<typeof nearest>) => { let d = 0; for (let i = 0; i < 8; i++) d += nearest(...a) / 8; return d; };
+  const run = usual(7.5, false), walk = usual(4.2, false), creep = usual(2.1, true), wait = usual(2.1, true, 0.5), back = usual(2.1, true, 0.5, true);
   console.log(`a deer bolts from you at ${[run, walk, creep, wait, back].map((d) => d.toFixed(1)).join(", ")} m: running, walking, creeping, creeping with pauses, and so from behind`);
   if (!(run > walk + 5 && walk > creep + 3 && creep > wait + 0.5 && wait > back + 1)) problems.push("creeping up on a deer doesn't get you nearer");
 }
@@ -319,14 +325,17 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   type C = Parameters<Dead["update"]>[2]; type One = Dead["all"][number]; const was = sky.hour, flat = () => BARROW_Y, king = BARROWS[0]!, say = (what: string) => problems.push(`the barrow-dead: ${what}`);
   /** a night or a day with them: `at` is where you are, second by second */
   const stage = (hour: number, fires: { x: number; z: number }[] = []) => {
-    sky.hour = hour; const got: Record<string, number> = {}, bag: Record<string, number> = { Wood: 9 }, P = { x: BARROW.x + 90, z: BARROW.z, footY: BARROW_Y, eye: [0, 10, 0], yaw: 0, swimming: false, low: false }, clock = { day: 100, hour }; let hurts = 0, laid = 0;
-    const d = new Dead(flat, () => fires, () => { laid++; }, () => ({}) as never), c = { host: { player: P, mode: () => "orbit", aimFrom: () => [0, 9, 0], rayDir: () => [0, 0, -1] }, me: P, bag, seated: false, say() {}, sound() {}, clock: () => clock, give: (k: string, n: number) => { got[k] = (got[k] ?? 0) + n; }, take: (k: string, n: number) => (bag[k] ?? 0) >= n && ((bag[k]! -= n), true), hurt: () => { hurts++; return false; } } as unknown as C; let t = 0;
+    sky.hour = hour; const got: Record<string, number> = {}, bag: Record<string, number> = { Wood: 9 }, P = { x: BARROW.x + 90, z: BARROW.z, footY: BARROW_Y, eye: [0, 10, 0], yaw: 0, swimming: false, low: false, hush: 1 }, clock = { day: 100, hour }; let hurts = 0, laid = 0;
+    const d = new Dead(flat, () => fires, () => { laid++; }, () => ({}) as never), c = { host: { player: P, mode: () => "orbit", aimFrom: () => [0, 9, 0], rayDir: () => [0, 0, -1] }, me: P, bag, seated: false, say() {}, sound() {}, clock: () => clock, give: (k: string, n: number) => { got[k] = (got[k] ?? 0) + n; }, take: (k: string, n: number) => (bag[k] ?? 0) >= n && ((bag[k]! -= n), true), hurt: () => { hurts++; return false; }, hush: () => P.hush } as unknown as C; let t = 0;
     return { d, P, c, got, clock, get hurts() { return hurts; }, get laid() { return laid; }, run(secs: number, each?: (t: number) => void) { for (let u = 0; u < secs; u += 0.05) { each?.(u); P.eye = [P.x, P.footY + 1.6, P.z]; d.update(0.05, (t += 0.05), c); } } };
   };
   const up = (d: Dead) => d.all.filter((a) => a.mood !== "rest" && a.mood !== "ash").length;
   /** from the mouth of the king's mound to his silver and out again */
-  const visit = (v: number, low: boolean) => { const s = stage(12); s.P.low = low; let way = king.m.mouth + 4; const end = KINGS.hoard.z; s.run((way - end) / v, () => { way -= v * 0.05; const [x, z] = within(king, way < 0 ? KINGS.hoard.x * 0.6 : 0, way); s.P.x = x; s.P.z = z; }); return up(s.d); };
+  const visit = (v: number, low: boolean, hush = 1) => { const s = stage(12); s.P.low = low; s.P.hush = hush; let way = king.m.mouth + 4; const end = KINGS.hoard.z; s.run((way - end) / v, () => { way -= v * 0.05; const [x, z] = within(king, way < 0 ? KINGS.hoard.x * 0.6 : 0, way); s.P.x = x; s.P.z = z; }); return up(s.d); };
   if (visit(2.1, true)) say("a creeping visitor wakes them"); if (!visit(4.2, false)) say("somebody walking in is not heard"); if (!visit(7.5, false)) say("somebody running in is not heard");
+  // (walking in with an elf cloak on, you get about twice as far before they stir)
+  const deep = (hush: number) => { const s = stage(12); s.P.hush = hush; let gone = 0, way = king.m.mouth + 1, woke = 0; s.run(8, () => { if (!woke && up(s.d)) woke = gone; way -= 0.05 * 2.1; gone += 0.05 * 2.1; const [x, z] = within(king, 0, Math.max(way, KINGS.hoard.z)); s.P.x = x; s.P.z = z; }); return woke; };
+  { const bare = deep(1), cloaked = deep(CLOAK); console.log(`the barrow-dead stir ${bare.toFixed(1)} m into the king's mound, for an elf cloak ${cloaked.toFixed(1)} m`); if (!bare || cloaked < bare * 1.4) say("an elf cloak doesn't help you get further in"); }
   { const s = stage(12); s.run(60); if (up(s.d)) say("they are up at noon"); s.d.stir("king", false); s.run(4); if (up(s.d) !== 3) say(`lifting the silver wakes ${up(s.d)}, not the three who lie there`); if (s.d.all.some((a) => a.mood !== "rest" && a.in !== king)) say("one comes out by day"); s.run(120); if (up(s.d)) say("they never lie down again by day"); }
   { // a night: out of their mounds, on their ground, clear of the fires, and home by day
     const f = [{ x: BARROW.x, z: BARROW.z }], s = stage(23, f); const been = new Set<number>(); let far = 0, near = Infinity, stuck = "";
@@ -452,7 +461,7 @@ async function quests() {
   await loadRealm(); makeLand();
   if (INNS.length !== 3) problems.push(`${INNS.length} towns have an inn, not 3`);
   for (const o of INNS) if (heightAt(o.x, o.z) < 0.5 || !inTown(o.x, o.z)) problems.push(`you come round in the wrong place at ${o.town}`);
-  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams), saltmouth(heightAt, town.teams), barrows(heightAt, () => [], () => {})].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
+  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams), saltmouth(heightAt, town.teams), barrows(heightAt, () => [], () => {}), giantsPass(heightAt)].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
   const somebody = (q: Quest, who: string) => { if (!folk.some((f) => f.named?.(who))) problems.push(`${q.name}: there is no ${who}`); };
   const lies = (q: Quest, p: { x: number; z: number }, beasts: boolean) => {
     const say = (what: string) => problems.push(`${q.name}: (${p.x}, ${p.z}) is ${what}`);
@@ -490,12 +499,37 @@ async function signs() {
   for (const [x, z] of SHELTER) if (heightAt(x, z) > -4) problems.push(`the sea among the serpent's bones is ${-heightAt(x, z)} m deep at ${Math.round(x)}, ${Math.round(z)}`);
   console.log(`signs: the ravens find something every day of the year, ${Math.round(far)} m at most from a town or the Ash`);
 }
+// the elves' grove: creep and you get there, walk and they are gone; the cloak lets you be careless; gifts are things to be had
+{
+  const go = (low: boolean, v: number, hush = 1) => { const h = new Hush(); for (let off = EAR + 2; off > 16; off -= v * 0.05) if (h.step(0.05, { v, off, low, riding: false, inside: false, hush })) return off; return 0; };
+  const crept = go(true, 1.6), cloaked = go(true, 1.6, 0.5), walked = go(false, 3.2), ran = go(false, 6);
+  console.log(`the elves hear you at ${walked.toFixed(0)} m walking, ${ran.toFixed(0)} m running${crept ? `, ${crept.toFixed(0)} m creeping` : ", and not at all creeping"}`);
+  if (crept || cloaked || walked < 17 || ran < walked) problems.push("the way into the elves' grove is not by sneaking");
+  { const h = new Hush(); h.add(1); let t = 0; while (!h.here && t < 90) { h.step(0.05, { v: 0, off: 25, low: true, riding: false, inside: false, hush: 1 }); t += 0.05; } if (t > 45) problems.push(`the elves stay away ${t.toFixed(0)} s`); }
+  for (const k of Object.keys(LEFT)) need("the elves' stone", k);
+}
 // the compass: the short way round past north, and what matters most is named first
 {
   const w = (kind: Way["kind"], to: number): Way => ({ kind, name: kind, to, d: 10 });
   if (turnTo(350, 10) !== -20 || turnTo(10, 350) !== 20 || Math.abs(turnTo(190, 10)) !== 180) problems.push("the compass turns the wrong way round");
   if (facing([w("town", 0), w("threat", 356), w("quest", 40)], 359)?.kind !== "threat" || facing([w("town", 90)], 0) !== null) problems.push("the compass names the wrong thing");
 }
-void quests().then(signs).then(() => {
+// ── the trolls' crags, on the land as it is ──
+/** every troll can get from its place in the den to all of its beat, and home again; nothing of it lies where nobody could get */
+async function crags() {
+  await loadRealm(); makeLand(); const T = new Trolls(heightAt);
+  WAY.forEach((p, i) => { if (!T.ok(p[0], p[1])) problems.push(`the way through the gorge is blocked at (${p})`); const q = WAY[i + 1]; if (q) for (let k = 1; k < 12; k++) { const x = p[0] + ((q[0] - p[0]) * k) / 12, z = p[1] + ((q[1] - p[1]) * k) / 12; if (!T.ok(x, z)) problems.push(`no troll gets past (${x.toFixed(0)}, ${z.toFixed(0)}) in the gorge`); } });
+  for (const [what, x, z] of [["the hoard", ...HOARD_AT], ["the bones", ...BONES_AT], ["the cauldron", ...POT_AT]] as const) if (Math.abs(heightAt(x, z) - FLOOR) > 0.01) problems.push(`${what} is not on the den's floor`);
+  if (Math.abs(heightAt(TOLL.x, TOLL.z) - heightAt(TOLL.x, TOLL.z + 3)) > 1 || ROADS.dist(WARNING.x, WARNING.z) > 6) problems.push("the toll stone or the warning board is out of the way");
+  if (WAY.some((p) => Math.hypot(p[0] - TROLL_LAND.x, p[1] - TROLL_LAND.z) > TROLL_LAND.r) || ROADS.lines.some((l) => l.w > 1.35 && l.pts.some((p) => Math.hypot(p[0] - TROLL_LAND.x, p[1] - TROLL_LAND.z) < TROLL_LAND.r + 40))) problems.push("the trolls come too near a road, or not far enough");
+  // how far off one sees you, standing in front of it, with an elf cloak and without
+  const was = sky.hour; sky.hour = 22;
+  const seen = (hush: number) => { for (let far = 40; far > 4; far--) {
+    const W = new Trolls(() => FLOOR), a = W.all[0]!, me = { x: TROLL_LAND.x, z: TROLL_LAND.z, footY: FLOOR, eye: [0, FLOOR + 1.6, 0], yaw: 0, low: false, swimming: false }, c = { host: { player: me, mode: () => "map" }, me, seated: false, say() {}, clock: () => ({ day: 3, hour: 22 }), hush: () => hush } as unknown as Parameters<Trolls["update"]>[2];
+    W.update(0.05, 0, c); for (const o of W.all) o.mood = o === a ? "roam" : "in"; Object.assign(a, { x: me.x, z: me.z + far, yaw: Math.PI, goal: [me.x, me.z + far] }); W.update(0.05, 0.05, c); if ((a.mood as string) === "come") return far;
+  } return 0; };
+  const bare = seen(1), cloaked = seen(CLOAK); sky.hour = was; console.log(`a troll sees you at ${bare} m, in an elf cloak at ${cloaked} m`); if (!cloaked || cloaked > bare * 0.8) problems.push("an elf cloak is no help against a troll");
+}
+void quests().then(signs).then(crags).then(() => {
   if (problems.length) { console.error("\nPROBLEMS\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); process.exitCode = 1; } else console.log("\nall good");
 });

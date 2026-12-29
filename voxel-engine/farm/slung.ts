@@ -23,11 +23,12 @@ export function spotOf(id: string): Spot | null {
   if (/sword$/.test(id)) return "hipL";
   if (/spear$/.test(id)) return "backL";
   if (/bow$/.test(id)) return "bow";
+  if (/maul$/.test(id)) return "backL";
   if (/(-axe|mace|club)$/.test(id)) return "hipR";
   return TOOLS[id] ?? null;
 }
 /** where the grip is on a model whose fist is not at its origin (m along the handle) */
-export const gripOf = (id: string) => (/(-axe|mace|club)$/.test(id) || id === "axe" || id === "break" ? -0.1 : id === "arming-sword" || id === "barrow-sword" ? -0.03 : 0);
+export const gripOf = (id: string) => (/(-axe|mace|club|maul)$/.test(id) || id === "axe" || id === "break" ? -0.1 : id === "arming-sword" || id === "barrow-sword" ? -0.03 : 0);
 
 const n3 = (v: V3): V3 => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
 /** the same place on the other side of the body */
@@ -56,7 +57,7 @@ export const reachOf = (id: string): { at: V3; left: boolean } | null => {
 const LEATHER: RGB = hx("#5b3a24"), DARK: RGB = hx("#3d2718"), BRASS: RGB = hx("#b58b3c"), ASH: RGB = hx("#c9a877"), WHITE: RGB = hx("#e9e3d2"), RED: RGB = hx("#a8322a");
 const made = new Map<string, Float32Array>(), once = (k: string, make: () => Float32Array) => { let m = made.get(k); if (!m) made.set(k, (m = make())); return m; };
 /** the thing by itself, with no hand on it: as it hangs, and as our own hand holds it */
-export const slungMesh = (id: string): Float32Array => once(id, () => (/(sword|spear|-axe|mace|club|bow)$/.test(id) ? looseWeapon(id) : looseTool(id as ToolKind)));
+export const slungMesh = (id: string): Float32Array => once(id, () => (/(sword|spear|-axe|mace|club|maul|bow)$/.test(id) ? looseWeapon(id) : looseTool(id as ToolKind)));
 /** a sword's scabbard, in the sword's own space: it stays on the body when the sword is drawn */
 export const scabbard = (id: string): Float32Array | null => (!/sword$/.test(id) ? null : once(`scabbard-${id}`, () => {
   const long = id === "longsword", y0 = 0.092, L = long ? 0.97 : 0.72, w = long ? 0.037 : 0.034, r = (y: number, a: number, b: number) => ring(8, y, a, b, b, 2.6);
