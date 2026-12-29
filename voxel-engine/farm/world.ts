@@ -1374,6 +1374,10 @@ export class World {
     if (!this.breakThings([t.lo[0]!, t.at.y + 0.08, t.lo[2]!, t.hi[0]!, t.hi[1]! + 0.1, t.hi[2]!], false, t)) return false;
     t.mown = NaN; return true;
   }
+  /** does a field of `kind` ("wheat") stand within r of (x, z)? `begun`: one that has been cut into counts too */
+  fieldNear(kind: string, x: number, z: number, r: number, begun = false) {
+    return this.things.some((t) => t.crop && !t.gone && (begun || t.mown === undefined) && t.kind.startsWith(kind) && Math.hypot(Math.max(t.lo[0]! - x, 0, x - t.hi[0]!), Math.max(t.lo[2]! - z, 0, z - t.hi[2]!)) < r);
+  }
   /** mow an arc in front of (x, z) facing yaw, out to `reach` m (the scythe 1.6, the sickle about 1) */
   mow(x: number, z: number, yaw: number, reach = 1.6) { return this.mowArc([x, z, yaw], true, reach); }
   private mowArc([x, z, yaw]: [number, number, number], fly: boolean, R1 = 1.6) {

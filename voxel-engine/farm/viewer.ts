@@ -2025,6 +2025,7 @@ export function start(S0: Scene) {
       },
       regrow: (now: number, after: number, away: number) => { if (world.regrow(now, after, away, [player, ...coop.others()])) sync(); },
       chop: (e, d) => { if (!swing || swing.t > 0.7) swing = { kind: "axe", t: 0, ndc: [0, 0], landed: false, ray: { e, d } }; },
+      mow: (kind, d) => { if (!swing || swing.t > 0.7) swing = { kind, t: 0, ndc: [0, 0], landed: false, ray: { e: [...player.eye], d } }; },
       bow: hostBow,
       swing: (heavy) => { if (!swing || swing.t > 0.6 || swing.held) swing = { kind: tool, t: swing?.held ? swing.t : 0, ndc: [0, 0], landed: true, heavy }; },
       drawBack: (k) => { if (k === null) { if (swing?.held) swing = null; } else swing = { kind: tool, t: 0.02 + 0.2 * k, ndc: [0, 0], landed: true, held: true, heavy: true }; },
