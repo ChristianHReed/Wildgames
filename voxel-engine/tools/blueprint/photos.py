@@ -32,6 +32,11 @@ P = {
  "place:dwarfhall": ("norse/designs/dwarves-hall-a.jpg", (0, .07, 1, .39), "The design, not in the game"),
  "look:bodies": ("norse/blender/base-characters-6/1-the-five.jpg", (0, 0, 1, 1), "The five bodies"),
  "look:joined": ("norse/structure/lakeby-roofs.png", (0, 0, 1, 1), "In the game"),
+ "animal:elk": ("wildlife/bog-elk-geese.jpg", (.1, .15, .9, .95), "In the game"),
+ "animal:reindeer": ("wildlife/snow-reindeer-fox.jpg", (.1, .15, .9, .95), "In the game"),
+ "animal:beaver": ("wildlife/lake-beavers-otters.jpg", (.1, .15, .9, .95), "In the game"),
+ "animal:seal": ("wildlife/beach-seals.jpg", (.1, .15, .9, .95), "In the game"),
+ "animal:dolphin": ("wildlife/sea-dolphins-hunting.jpg", (.1, .15, .9, .95), "In the game"),
  "animal:hare": ("wildlife/hares.jpg", (.2, .3, .74, .84), "In the game"),
  "animal:bear": ("wildlife/bear.jpg", (.2, .3, .74, .84), "In the game"),
 }

@@ -135,6 +135,19 @@ const BEASTS: [string, string, string, string, [string, string][], string[], str
 for (const [k, name, ic, d, g, where, bad] of BEASTS) { add(`animal:${k}`, "animal", name, "wild", { ic, d, f: bad ? [["Danger", "can attack you when it is hungry"]] : [] }); for (const [i, n] of g) link(`animal:${k}`, item(i), "gives", n); for (const w of where) link(`country:${w}`, `animal:${k}`, "home"); if (bad) { link(`animal:${k}`, "need:health", "leads", "a bite takes health"); } }
 add("animal:hare", "animal", "Hare", "wild", { ic: "🐇", d: "Small and quick, and what the lynx lives on." }); link("animal:hare", item("Wild meat"), "gives", "1"); for (const w of ["meadow", "heath", "shore"]) link(`country:${w}`, "animal:hare", "home");
 add("animal:raven", "animal", "Raven", "wild", { ic: "🐦‍⬛", d: "Comes down to what others left dead. Where ravens circle, something has been killed." }); for (const b of ["wolf", "bear", "lion"]) link(`animal:${b}`, "animal:raven", "eats", "what it leaves");
+const NEW: [string, string, string, string, [string, string][], string[]][] = [
+  ["elk", "Elk", "🫎", "The biggest thing on four hooves in the realm. Alone or in twos, in bogs and pinewoods.", [["Wild meat", "7"], ["Hide", "2"], ["Antler", "2, bulls"]], ["bog", "pinewood", "ironwood", "bank"]],
+  ["reindeer", "Reindeer", "🦌", "Herds on the heights and the heaths, in the snow too.", [["Wild meat", "4"], ["Hide", "1"], ["Antler", "1"]], ["fell", "snow", "heath"]],
+  ["beaver", "Beaver", "🦫", "Lives by lakes and rivers, and swims off when it hears you.", [["Wild meat", "1"], ["Hide", "1"]], ["water"]],
+  ["otter", "Otter", "🦦", "Fishes along lakes and rivers.", [["Hide", "1"]], ["water"]],
+  ["seal", "Seal", "🦭", "Lies on the beaches and fishes at sea. It leaves the water when orcas are near.", [["Wild meat", "3"], ["Hide", "1"]], ["water", "shore"]],
+  ["fox", "Fox", "🦊", "Catches hares and birds, and runs from people. White on the heights.", [["Hide", "1"]], ["meadow", "greenwood", "oldwood", "heath", "fell", "snow"]],
+  ["grouse", "Grouse", "⟦bird⟧", "Flies up from under your feet. A ptarmigan in the snow.", [["Wild meat", "1"], ["Down", "2"]], ["pinewood", "oldwood", "heath", "fell", "snow", "greenwood", "bog"]],
+  ["goose", "Goose", "🪿", "Flocks in the bogs and on fresh water.", [["Wild meat", "2"], ["Down", "4"]], ["bog", "water", "meadow", "shore"]],
+];
+for (const [k, name, ic, d, g, where] of NEW) { add(`animal:${k}`, "animal", name, "wild", { ic, d }); for (const [i, n] of g) link(`animal:${k}`, item(i), "gives", n); for (const w of where) link(`country:${w}`, `animal:${k}`, "home"); }
+for (const [k, name, ic, d] of [["dolphin", "Dolphin", "🐬", "Rounds up a school with gulls over it, and rides with a boat under way."], ["orca", "Orca", "🐬", "Hunts tuna and seals. When the fish go, the orcas go."], ["whale", "Whale", "🐬", "Comes up through a school of fish, mouth open."]] as const) { add(`animal:${k}`, "animal", name, "wild", { ic, d, f: [["Hunted", "no: to look at only"]] }); link("country:water", `animal:${k}`, "home", "the sea"); if (k !== "orca") link("country:water", `animal:${k}`, "eats", "the small fish"); link("mech:fishing", `animal:${k}`, "leads", "what you net, they go without"); }
+link("animal:seal", "animal:orca", "eats"); link("fish:Bluefin tuna", "animal:orca", "eats");
 // (who eats what: EATS in medieval/ecology.ts)
 for (const [k, e] of Object.entries(EATS)) { const id = k === "greatwolf" ? "monster:greatwolf" : `animal:${k}`; if (e.grass) link("plant:grass", id, "eats"); for (const [n, ripe] of e.plants) link(`plant:${n}`, id, "eats", ripe ? "when it is ripe" : undefined); for (const q of e.prey ?? []) link(`animal:${q}`, id, "eats"); if (e.fish) link("country:water", id, "eats", "fish in the shallows"); }
 for (const k of ["Fish", "Wild meat", "Dried fish"]) link(item(k), "mech:bait", "needs");

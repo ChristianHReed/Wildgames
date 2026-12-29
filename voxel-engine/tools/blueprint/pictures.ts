@@ -62,7 +62,7 @@ function modelOf(n: Node): View | null {
     case "tool": { if (id === "Hammer") return { t: L.hammer(), yaw: 0.9 }; if (id === "Tongs") return { t: L.tongs(), yaw: 1.2 }; if (id === "Plane") return { t: L.plane(), yaw: 0.9 }; return { t: seven(looseTool(id as ToolKind)), yaw: id === "can" || id === "pots" ? 0.8 : Math.PI / 2 - 0.4, up: 0.15, roll: id === "can" || id === "pots" ? 0 : -0.6 }; }
     case "decor": return { t: decorModel(id), yaw: 0.45, up: /rug/.test(id) ? 0.8 : 0.22 };
     case "fish": { const s = SPECIES.find((x) => x.name === id); return s ? { t: seven6(catchModel(s, Math.round((s.min + s.max) / 2))), yaw: s.shape === "crab" || s.shape === "lobster" || s.shape === "ray" ? 0.6 : 0.25, up: s.shape === "crab" || s.shape === "lobster" || s.shape === "ray" || s.shape === "octopus" ? 0.75 : 0.2 } : null; }
-    case "animal": { const k = ({ deer: "stag", boar: "boar", goat: "goat", wolf: "wolf", bear: "bear", lion: "lion" } as Record<string, string>)[id]; return k ? beast(k) : null; }
+    case "animal": { const k = ({ deer: "stag", boar: "boar", goat: "goat", wolf: "wolf", bear: "bear", lion: "lion", hare: "hare", elk: "elk", reindeer: "reindeer", beaver: "beaver", otter: "otter", seal: "seal", fox: "fox", grouse: "grouse", goose: "goose" } as Record<string, string>)[id]; return k ? beast(k) : null; }
     case "farm": return beast(id);
     case "plant": { const p = PLANTS[id as PlantName]; return p ? { t: colourIn(of(p.parts()), Math.max(0, SEASONS.findIndex((q) => bears(id as PlantName, q.id)))), up: 0.3 } : null; }
     case "tree": { const i = treeIds.find((t) => t[0] === n.id)![1]; return { t: colourIn(of(TREES[i]!.parts()), id in treeNo && fruits(id as TreeName, "autumn") ? 1.75 : 1), up: 0.12 }; }

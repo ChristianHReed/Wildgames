@@ -20,7 +20,7 @@ const q = (id: string, icon: string, name: string, from: string, where: string, 
 export function norse() {
 // ── in the game since 28 December: what its lists don't say outright ──
 at("mech:foodweb", "mech", "The food web", "🌿", "wild", L, "Animals live off the plants, the water and each other. Shoot too many deer and the green comes up while the wolves go hungry. Shoot the wolves and the deer graze the land thin. Left alone, a place finds its balance again.");
-for (const k of ["deer", "boar", "goat", "hare", "wolf", "bear", "lion"]) link("mech:foodweb", `animal:${k}`, "leads"); link("mech:hunting", "mech:foodweb", "leads", "what you shoot changes the land"); link("mech:foodweb", "mech:fishing", "leads", "a fished-out water bites slower"); link("mech:foodweb", "mech:hunting", "leads", "where the game is");
+for (const n of [...nodes.values()].filter((o) => o.kind === "animal" && o.id !== "animal:raven")) link("mech:foodweb", n.id, "leads"); link("mech:hunting", "mech:foodweb", "leads", "what you shoot changes the land"); link("mech:foodweb", "mech:fishing", "leads", "a fished-out water bites slower"); link("mech:foodweb", "mech:hunting", "leads", "where the game is");
 
 // the barrows (medieval/barrow-life.ts, dead.ts)
 at("people:dead", "people", "The barrow-dead", "💀", "norse", L, "The old kings in their mounds. Asleep by day. After dark they walk round their graves, never further. They fear fire.", [["Danger", "at night, on their own ground"], ["To play as", "no"]]);
