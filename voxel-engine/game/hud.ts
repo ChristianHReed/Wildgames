@@ -95,6 +95,7 @@ body.g-on:not(.g-dev) #toolbar,body.g-on:not(.g-dev) #bar{display:none!important
 #g-tool.two.left .off{order:1}#g-tool.two .seed{order:2}#g-tool.two:not(.left) .off{order:-1}
 #g-tool.two .off.none{font-size:22px}#g-tool.two .off.none .i{opacity:.4}
 #g-tool.both .slot{width:110px}
+.wear{position:absolute;left:7px;right:7px;bottom:4px;height:4px;border-radius:2px;background:rgba(0,0,0,.45);overflow:hidden}.wear u{display:block;height:100%;border-radius:2px;background:#7cc36a}.wear.low u{background:#e5533b}.wear.low{background:rgba(229,83,59,.35)}
 #g-tool .h{display:none}#g-tool.two .h{display:block;position:absolute;left:5px;top:3px;font:800 10px/1 system-ui,sans-serif;color:#fff;opacity:.8}
 #g-tool.two .slot small,#g-tool.two .off small{overflow:hidden;text-overflow:ellipsis}
 #g-tool .off small{position:absolute;left:0;right:0;bottom:-15px;font:700 10px system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px #000;white-space:nowrap;text-align:center;opacity:.85}
@@ -372,7 +373,7 @@ export type SlotsView = {
   chips?: { label: string; on: boolean; go: () => void }[];
   card?: { icon: string; name: string; sub: string; btns: { label: string; ok?: boolean; go: () => void }[] };
   quick?: { label: string; ok?: boolean; go: () => void }[];
-  parts: { title: string; note?: string; share?: number; over?: boolean; tiles: { icon: string; name: string; n: number; tag?: string; on?: boolean; dim?: boolean; go: () => void }[]; blanks?: number; empty?: string }[] };
+  parts: { title: string; note?: string; share?: number; over?: boolean; tiles: { icon: string; name: string; n: number; /** a weapon: how much is left in it */ left?: number; tag?: string; on?: boolean; dim?: boolean; go: () => void }[]; blanks?: number; empty?: string }[] };
 /** what the mixing panel shows: the dish it would make, and what can go in it */
 export type MixView = {
   icon: string; name: string; sub: string; btn: string; ok: boolean; cook: () => void; all: () => void; clear: () => void;
@@ -584,7 +585,7 @@ export class Hud {
       const g = document.createElement("div"); g.className = "s-grid";
       for (const t of s.tiles) {
         const b = btn(`s-slot${t.on ? " on" : ""}${t.dim ? " dim" : ""}`, "", t.go);
-        b.innerHTML = `<b>${t.icon}</b><span${/\S{12}/.test(t.name) ? ' style="font-size:9.5px;letter-spacing:-.03em"' : /\S{11}/.test(t.name) ? ' style="font-size:10.5px;letter-spacing:-.02em"' : ""}>${W(t.name)}</span>${t.n > 1 || t.tag ? `<em>${t.tag ?? t.n}</em>` : ""}`; b.setAttribute("aria-label", `${W(t.name)}, ${t.n}`);
+        b.innerHTML = `<b>${t.icon}</b><span${/\S{12}/.test(t.name) ? ' style="font-size:9.5px;letter-spacing:-.03em"' : /\S{11}/.test(t.name) ? ' style="font-size:10.5px;letter-spacing:-.02em"' : ""}>${W(t.name)}</span>${t.n > 1 || t.tag ? `<em>${t.tag ?? t.n}</em>` : ""}${t.left !== undefined && t.left < 0.995 ? `<i class="wear${t.left <= 0.2 ? " low" : ""}"><u style="width:${(t.left * 100).toFixed(0)}%"></u></i>` : ""}`; b.setAttribute("aria-label", `${W(t.name)}, ${t.n}`);
         g.appendChild(b);
       }
       for (let i = 0; i < (s.blanks ?? 0); i++) { const e = document.createElement("div"); e.className = "s-slot none"; g.appendChild(e); }
@@ -1037,10 +1038,11 @@ export class Hud {
   onSeed: () => void = () => {};
   private handsWas = "";
   /** two hands: which one the tool's own tile is, whether that is in use, whether it takes both, and what is in the other */
-  hands(v: { side: "left" | "right"; lit: boolean; both: boolean; off: { icon: string; name: string } | null }) {
+  hands(v: { side: "left" | "right"; lit: boolean; both: boolean; off: { icon: string; name: string } | null; /** how much is left in a worn weapon, in each */ left?: number; offLeft?: number }) {
+    const bar = (b: HTMLElement, l?: number) => { let w = b.querySelector(".wear") as HTMLElement | null; if (!w) { w = document.createElement("i"); w.className = "wear"; w.innerHTML = "<u></u>"; b.appendChild(w); } w.style.display = l === undefined ? "none" : ""; if (l !== undefined) { w.classList.toggle("low", l <= 0.2); (w.firstChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, l)) * 100}%`; } };
     const k = JSON.stringify(v); if (k === this.handsWas) return; this.handsWas = k;
     const e = this.el["g-tool"]!, off = e.querySelector(".off") as HTMLElement, slot = e.querySelector(".slot") as HTMLElement, put = (b: HTMLElement, c: string, t: string) => { (b.querySelector(c) as HTMLElement).textContent = t; };
-    e.classList.toggle("two", !v.both); e.classList.toggle("both", v.both); e.classList.toggle("left", v.side === "left"); slot.classList.toggle("lit", v.lit); off.classList.toggle("none", !v.off);
+    e.classList.toggle("two", !v.both); e.classList.toggle("both", v.both); e.classList.toggle("left", v.side === "left"); slot.classList.toggle("lit", v.lit); bar(slot, v.left); bar(off, v.offLeft); off.classList.toggle("none", !v.off);
     put(slot, ".h", v.side === "left" ? "L" : "R"); put(off, ".h", v.side === "left" ? "R" : "L"); put(off, ".i", v.off?.icon ?? "✋"); put(off, "small", v.off?.name ?? "");
     off.setAttribute("aria-label", `${v.side === "left" ? "Right" : "Left"} hand: ${v.off?.name ?? "empty"}`);
   }

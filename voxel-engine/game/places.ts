@@ -56,6 +56,10 @@ export type PlaceCtx = ExtraCtx & {
   owns?(tool: ToolId): boolean; learnTool?(tool: ToolId): void; wield?(tool: ToolId): void;
   /** what your boats carry, as a cart's load (game/errands.ts) */
   holds?(): { load: Box[]; x: number; z: number; hand(b: Box): void }[];
+  /** what a blacksmith of this name does for your weapons, as rows; a weapon came off the anvil under your own hammer */
+  mends?(who: string): Row[]; forged?(): void;
+  /** is yours of this weapon worn, so that a whole one is worth the change; and change them */
+  renews?(gear: string): boolean; renew?(gear: string): void;
   /** your rank on a path (ranks.ts) */
   rank?(p: Path): number;
   /** lay a campfire where you stand (false: not here; it has said why) */

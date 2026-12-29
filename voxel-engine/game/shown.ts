@@ -114,11 +114,11 @@ export class OnShow implements Extra {
       return u && { id, icon: u.icon ?? s.icon, label: u.label, last: s.last, go: () => { u.go(); if (s.keeps) { if (this.on[s.id]) delete this.on[s.id]; else this.on[s.id] = 1; this.save(); } else this.until.set(s.id, this.t + (s.secs ?? 0)); this.look = 0; } };
     }
     const cost = s.price ?? 0;
-    return { id, icon: s.icon, last: s.last, label: s.spare && s.owned && c.has?.(s.owned) ? `Take ${s.name} for its ${s.spare[0].toLowerCase()}` : cost ? `Buy ${s.name} · ${cost} 🪙` : `Take ${s.name}`, go: () => {
+    return { id, icon: s.icon, last: s.last, label: s.spare && s.owned && c.renews?.(s.owned) ? `Change your worn one for ${s.name}` : s.spare && s.owned && c.has?.(s.owned) ? `Take ${s.name} for its ${s.spare[0].toLowerCase()}` : cost ? `Buy ${s.name} · ${cost} 🪙` : `Take ${s.name}`, go: () => {
       const no = s.shut?.(c); if (no) { c.say(no, 2); return; }
       if (s.one && s.item && (c.bag[s.item] ?? 0) >= 1) { c.say(s.one, 2.4); return; }
       if (s.spare && s.owned && c.has?.(s.owned)) { // (they have one: this is only what it is made of)
-        this.gone[s.id] = this.day; this.save(); this.look = 0; this.aim = null; c.give(...s.spare); c.sound("knock"); c.say(`${s.icon} You have one already. +${s.spare[1]} ${s.spare[0].toLowerCase()} out of it`, 2.2); c.save(); return;
+        this.gone[s.id] = this.day; this.save(); this.look = 0; this.aim = null; if (c.renews?.(s.owned)) { c.sound("lift"); c.renew!(s.owned); c.save(); return; } c.give(...s.spare); c.sound("knock"); c.say(`${s.icon} You have one already. +${s.spare[1]} ${s.spare[0].toLowerCase()} out of it`, 2.2); c.save(); return;
       }
       if (s.owned && c.has?.(s.owned)) { c.say(`You have ${s.name} already`, 1.8); return; }
       if (cost && !c.pay(cost)) { c.say(`${s.name[0]!.toUpperCase()}${s.name.slice(1)} costs ${cost} 🪙`, 1.8); return; }
