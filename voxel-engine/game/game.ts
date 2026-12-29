@@ -86,6 +86,7 @@ import { isParcel } from "./parcels";
 import { atWork, bestRoute, chore, CHORE, finish, Helpers, HELPERS, HELPER_IDS, hourAgo, isHelper, ROUTES, TILL, voyage, type Chore, type HelperId } from "./helpers";
 import { HelperFolk, wayTo } from "./helper-folk";
 import { wayTo as leagues } from "./errands";
+import { BLESS, blessing, blest, wearOff } from "./blessing";
 import { gearOf, Arms, CLASSES, COATS, isWeapon, MASTER, PRACTICE_TO, SKILLS, SLOTS, tell, TROT, WEAPON_CLASSES, type Armor, type Gear, type Hit, type Shot, type SkillId, type Weapon, type WeaponClass } from "./arms";
 import { Fight, REEL, ROLL, type Foe } from "./fight";
 import { Hands, other, TWO_HANDED, type Has, type Side } from "./hands";
@@ -1345,7 +1346,8 @@ class CozyGame implements Game {
     // the wind turns slowly round the east and gusts
     // (stronger in a gale or a storm, softer in fog: farm/sky.ts wind)
     const wa = Math.PI + 0.45 * Math.sin(t / 95) + 0.15 * Math.sin(t / 23);
-    this.wind = { x: Math.cos(wa), z: Math.sin(wa), k: (0.7 + 0.3 * Math.sin(t / 41)) * Math.min(1.5, 0.6 + 0.4 * sky.wind) };
+    this.wind = { x: Math.cos(wa), z: Math.sin(wa), k: (0.7 + 0.3 * Math.sin(t / 41)) * Math.min(1.5, 0.6 + 0.4 * sky.wind) * (blest("water") ? BLESS.water.k : 1) };
+    { const over = wearOff(this.wx.day * 24 + this.wx.hour); if (over) this.hud.say(`${BLESS[over].icon} The land spirits' blessing has worn off`, 2.6); }
     // the boats: the one you sit in is steered with the move stick; the rest drift to a stop and rest
     let moved = false;
     const b = this.boat;
@@ -2387,7 +2389,7 @@ class CozyGame implements Game {
     if (id === "boathouse") { this.open({ kind: "boathouse" }); return; }
     if (id === "cast" && this.castTo) {
       const from = this.seated ? this.boat : this.decks.under(p);
-      this.fishing.quick = ((from && classOf(from.spec.id)?.bites) ?? 1) * PERK.wait(this.ranks.level("fisher")) * (this.layout.ground?.(this.who.x, this.who.z) ? 0.7 : 1);
+      this.fishing.quick = ((from && classOf(from.spec.id)?.bites) ?? 1) * PERK.wait(this.ranks.level("fisher")) * (blest("water") ? BLESS.water.soon : 1) * (this.layout.ground?.(this.who.x, this.who.z) ? 0.7 : 1);
       this.fishing.cast(this.castTo, p.eye); this.open(null);
     }
     else if (id === "net-out") this.shootNet();
@@ -3025,7 +3027,7 @@ class CozyGame implements Game {
     if (this.cutT < 0 || (this.cutT -= dt) > 0) return;
     this.cutT = -1; const A = this.arms; if (!c || this.faintT >= 0) return;
     const blow = A.blow(c, this.inRow, this.saddled ? pace : null, this.sinceBite), X = this.extra; this.extra = null;
-    const turn = this.aimed ? this.toward(this.aimed) : p.yaw; blow.push = X?.push ?? 0.3; if (X) { blow.harm *= X.harm; blow.stun *= X.stun; } blow.harm *= this.coated;
+    const turn = this.aimed ? this.toward(this.aimed) : p.yaw; blow.push = X?.push ?? 0.3; if (X) { blow.harm *= X.harm; blow.stun *= X.stun; } blow.harm *= this.coated * (blest("blows") ? BLESS.blows.k : 1);
     if (F.open > 0 && this.foe && this.foe.off < blow.reach) blow.harm *= F.riposte();
     for (const x of this.extras) {
       const hit = x.quarry?.cut?.(p.x, p.z, turn, blow); if (!hit) continue;
@@ -3060,15 +3062,15 @@ class CozyGame implements Game {
     ready: () => this.devWas || (this.kit.held === "bow" && (this.h.inventory[ARROW] ?? 0) >= 1 && !(this.seated || this.ride || (this.driver && !this.saddled) || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.stores.carried
       || this.carryingAnimal() || this.gripping || this.build.on || this.faintT >= 0 || this.hud.panelOpen || this.h.player.swimming)),
     loosed: () => {
-      const pace = this.saddled?.driverSeat!().speed ?? null; if (this.arms) { const s = this.arms.shot(pace); this.lastShot = { ...s, harm: s.harm * this.coated, up: pace !== null }; }
+      const pace = this.saddled?.driverSeat!().speed ?? null; if (this.arms) { const s = this.arms.shot(pace); this.lastShot = { ...s, harm: s.harm * this.coated * (blest("bow") ? BLESS.bow.k : 1), up: pace !== null }; }
       this.contestShot(); sfx("loose"); buzz(15); if (this.devWas) return;
       const bag = this.h.inventory; bag[ARROW]! -= 1; if (bag[ARROW]! < 1) delete bag[ARROW];
       this.h.showInventory(); this.toolUi(); this.scanT = 0; this.tour.event("arrow");
     },
     mark: (o, d, len) => { let best: number | null = null; for (const x of this.extras) { const e: number | null = x.quarry?.mark(o, d, best ?? len) ?? null; if (e !== null) best = e; } return best; },
-    secs: () => this.arms?.drawSecs(!!this.saddled) ?? 0.9,
+    secs: () => (this.arms?.drawSecs(!!this.saddled) ?? 0.9) * (blest("bow") ? BLESS.bow.soon : 1),
     // (on horseback the aim wanders with the horse's stride: slowly from side to side, quicker up and down)
-    sway: () => { const H = this.saddled, a = H && this.arms ? this.arms.sway(H.driverSeat!().speed) : 0, t = this.time; return a ? [a * 1.1 * Math.sin(t * 2.7) * (innerHeight / Math.max(1, innerWidth)), a * Math.sin(t * 4.9 + 1)] : [0, 0]; },
+    sway: () => { const H = this.saddled, a = H && this.arms ? this.arms.sway(H.driverSeat!().speed) * (blest("bow") ? BLESS.bow.sway : 1) : 0, t = this.time; return a ? [a * 1.1 * Math.sin(t * 2.7) * (innerHeight / Math.max(1, innerWidth)), a * Math.sin(t * 4.9 + 1)] : [0, 0]; },
     struck: (a, b, speed) => {
       const shot = this.lastShot;
       for (const x of this.extras) { const hit = x.quarry?.struck(a, b, speed, shot); if (hit) { if (this.arms) { this.taught("bow", hit); if (shot.up) this.taught("saddle", hit); } if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: "bow", saddle: !!shot.up }, this.pctx); if (hit.fell) this.contestKill(hit.fell); if (hit.off !== undefined) this.contestRing(hit.off); return true; } }
@@ -4781,7 +4783,7 @@ class CozyGame implements Game {
     if (tired && !this.tired && !setting.survival) this.hud.say("🥱 It's past midnight: you're tired. Sleep in a bed or a bedroll, or you'll get hungry faster", 3.2);
     this.tired = tired;
     const rested = this.wx.day * 24 + this.wx.hour < this.restedUntil;
-    this.hud.sky(this.wx.icon, clockText(this.wx.hour), unmet.map((n) => NEED_TEXT[n].icon).join("") + (setting.survival && this.vit.water < LOW ? "🚱" : "") + (setting.survival && this.hunger < LOW ? "🍽" : "") + (tired ? "🥱" : rested ? "😌" : ""));
+    this.hud.sky(`${blessing() ? "✨ " : ""}${this.wx.icon}`, clockText(this.wx.hour), unmet.map((n) => NEED_TEXT[n].icon).join("") + (setting.survival && this.vit.water < LOW ? "🚱" : "") + (setting.survival && this.hunger < LOW ? "🍽" : "") + (tired ? "🥱" : rested ? "😌" : ""));
   }
   /** the forecast and your clothes */
   private skyPanel() {
@@ -4800,6 +4802,8 @@ class CozyGame implements Game {
     if (setting.survival) rows.push({ icon: "❤️", name: "How you are", sub: `Health ${this.health}% · food ${Math.round(this.hunger)}% · water ${Math.round(this.vit.water)}% · sleep ${Math.round(this.vit.sleep)}%`, btn: "Look", ok: true, go: () => this.vitalsPanel() });
     else if (this.tired) rows.push({ icon: "🥱", name: "Tired: hungry faster", sub: this.deeds().has("bedroll") ? (setting.lake ? "It's past midnight. Sleep in your bed, or lay out your bedroll away from home or on your boat" : "It's past midnight. Sleep in your bed, or lay out your bedroll on another island") : "It's past midnight. Sleep in your bed at home. Markets sell a bedroll for nights away", btn: "", ok: false, go: () => {} });
     if (!(this.tired && !setting.survival) && this.wx.day * 24 + this.wx.hour < this.restedUntil) rows.push({ icon: "😌", name: "Well rested", sub: `You had a good rest: hunger drains slower till ${hourText(this.restedUntil % 24)}`, btn: "", ok: false, go: () => {} });
+    { const b = blessing(); if (b) rows.push({ icon: BLESS[b.kind].icon, name: `Blessed: ${BLESS[b.kind].name.toLowerCase()}`, sub: `${BLESS[b.kind].does} · ${b.left < 1 ? "less than an hour" : `${Math.round(b.left)} hours`} left`, btn: "", ok: false, go: () => {} }); }
+    if (sky.aurora > 0.3) rows.push({ icon: "✨", name: "Northern lights", sub: "The dead walk their mounds on nights like this, and the land spirits are kind: a blessing asked for now, at the well under the Ash, lasts two days", btn: "", ok: false, go: () => {} });
     const nf = nextFest(this.wx.day, this.wx.hour);
     if (nf) rows.push({ icon: nf.f.icon, name: `${nf.f.name} · ${whenText(nf.in)}`, sub: `${nf.f.tell}. At ${nf.f.where}${nf.f.contest ? `; the ${nf.f.contest.name} ${hourText(nf.f.contest.from)}–${hourText(nf.f.contest.to)}` : ""}, dancing from ${hourText(nf.f.dance[0])}`, btn: "", ok: false, go: () => {} });
     const m = this.where().market;

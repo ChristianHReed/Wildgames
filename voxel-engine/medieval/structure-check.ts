@@ -65,14 +65,14 @@ function floating(boxes: Box[], same: boolean) {
   return [...groups.values()];
 }
 
-/** the pieces of one thing, in its own frame: its volumes, and any surface drawn outside them as a flat piece */
-function pieces(parts: Part[]) {
+/** the pieces of one thing, in its own frame: its volumes, and any surface drawn outside them as a flat piece (`skin`: it has no volumes, only surfaces) */
+function pieces(parts: Part[], skin = false) {
   const out: { c: V; u: [V, V, V]; h: V; rgb: number[] }[] = [];
   for (const p of parts) {
     const vol: Box[] = (p.vol ?? []).map((s) => boxOf(s.c as V, [s.a as V, s.b as V, s.n as V], s.h as V, s.rgb, 0, 0, []));
     const grid = new Grid(); vol.forEach((b, i) => grid.add(b, i));
     for (const b of vol) out.push(b);
-    if (!p.vol) continue;
+    if (!p.vol && !skin) continue;
     const t = p.tris;
     for (let i = 0; i + 18 <= t.length; i += 18) {
       const v = [0, 1, 2].map((k) => [t[i + k * 6]!, t[i + k * 6 + 1]!, t[i + k * 6 + 2]!] as V) as [V, V, V];
@@ -100,10 +100,12 @@ async function main() {
     const unbuilt = new Set<string>();
     for (const kind of site.kinds(heightAt)) {
       const parts = kind.parts;
-      if (!parts.some((p) => p.vol)) { unbuilt.add(kind.name); continue; }
+      // (out in the wild a thing may be all skin, as the Ash and the serpent's bones are: its faces are followed instead)
+      const skin = !!site.wild && !parts.some((p) => p.vol);
+      if (!skin && !parts.some((p) => p.vol)) { unbuilt.add(kind.name); continue; }
       let id = names.indexOf(kind.name); if (id < 0) id = names.push(kind.name) - 1;
       // (kinds of one name placed in two calls share a name, not a model)
-      const local = made.get(kind.name + kind.at.length + kind.at[0]?.x) ?? pieces(parts);
+      const local = made.get(kind.name + kind.at.length + kind.at[0]?.x) ?? pieces(parts, skin);
       made.set(kind.name + kind.at.length + kind.at[0]?.x, local);
       kind.at.forEach((at) => {
         const c = Math.cos(at.yaw), s = Math.sin(at.yaw), k = at.scale ?? 1, inst = boxes.length;

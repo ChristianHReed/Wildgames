@@ -51,7 +51,7 @@ export type CoarseIn = {
   box: number[];
   /** the chunk's smooth things as they are now: world-space triangle lists, 7 floats a vertex, and the mean
    * area of their triangles (what decides voxels or snapped triangles) */
-  things: { f: ArrayLike<number>; at?: Placement; area: number; lines?: Float32Array }[];
+  things: { f: ArrayLike<number>; at?: Placement; area: number; lines?: Float32Array; giant?: boolean }[];
   /** the world x/z origin every coarse grid is aligned to (y is aligned to 0, the yard's level) */
   gx: number; gz: number;
   /** ground height, to hide the coarse chunk's sides where they are under a neighbour's ground */
@@ -149,7 +149,7 @@ export function coarseMesh(c: CoarseIn, L: number): { f: Float32Array; vox: numb
   const votes = new Uint8Array(col.length), mine = new Uint8Array(col.length), cover = new Float32Array(col.length), snapped: Float32Array[] = [];
   for (const th of c.things) {
     const placed = () => { const f = place(th.f, th.at!); c.markSmooth(f); return f; };
-    if (th.f.length <= KEEP * 21) { snapped.push(th.at ? placed() : Float32Array.from(th.f)); continue; } // (a fence: kept as it is)
+    if (th.giant || th.f.length <= KEEP * 21) { snapped.push(th.at ? placed() : Float32Array.from(th.f)); continue; } // (a fence: kept as it is; and a giant, for which there is no grid)
     if (th.area > SNAP_AREA) { snapped.push(snap(th.at ? placed() : (th.f as Float32Array), s, c.gx, c.gz)); continue; }
     const big: number[] = []; // the big triangles of a fine thing (a melon among its leaves) are snapped, not voxelized
     if (th.lines && th.at) { // an untouched crop: each stalk sampled along its line, stem colour below, head on top

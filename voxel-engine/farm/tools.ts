@@ -232,6 +232,11 @@ const WEAPONS: Record<string, (v: Carver) => void> = {
     for (let i = 0; i < 5; i++) v.box(-0.021, 0.85 + i * 0.022, -0.021, 0.021, 0.865 + i * 0.022, 0.021, i % 2 ? HIDE_T : LEATHER); // bound on with rawhide
     for (let i = 0; i < 17; i++) { const q = i / 17, w = (q < 0.3 ? 0.018 + q * 0.07 : 0.039 * (1 - (q - 0.3) / 0.72)) + (i % 3 === 1 ? 0.003 : 0), t = 0.011 * (1 - q * 0.6); v.box(-w, 0.95 + i * 0.01, -t, w, 0.96 + i * 0.01, t, i % 4 === 2 ? FLINT_B : FLINT); }
   },
+  "serpent-spear": (v) => { // a long curved splinter of bone, notched along one edge, bound in blue-green cord
+    v.box(-0.015, -0.85, -0.015, 0.015, 1.05, 0.015, ASH); fist(v, 0);
+    for (let i = 0; i < 6; i++) v.box(-0.023, 0.92 + i * 0.024, -0.023, 0.023, 0.938 + i * 0.024, 0.023, i % 2 ? [0.2, 0.42, 0.42] : LEATHER);
+    for (let i = 0; i < 42; i++) { const q = i / 42, w = 0.034 * (1 - q) ** 0.7 + 0.004, x = 0.05 * Math.sin(q * 2.6) * q, n = i % 7 === 3 && q < 0.75 ? 0.012 : 0, t = 0.012 * (1 - q * 0.7); v.box(x - w - n, 1.05 + i * 0.01, -t, x + w, 1.06 + i * 0.01, t, i % 7 > 4 ? [0.94, 0.91, 0.82] : BONE); }
+  },
   "troll-maul": (v) => { // two heartstones, bound back to back in iron
     const ROCK: RGB = [0.36, 0.34, 0.31], ROCK_B: RGB = [0.45, 0.42, 0.38], GLOW: RGB = [0.78, 0.2, 0.12];
     v.box(-0.019, -0.42, -0.019, 0.019, 0.72, 0.019, ASH); fist(v, -0.1); v.box(-0.023, -0.24, -0.023, 0.023, 0.02, 0.023, LEATHER); v.box(-0.026, -0.45, -0.026, 0.026, -0.41, 0.026, IRON);

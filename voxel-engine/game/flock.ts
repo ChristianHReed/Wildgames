@@ -4,6 +4,7 @@
  * vines (vines.ts) are kept in the same save: localStorage "cozy-island-flock-1:<isle>".
  */
 import { setting } from "./setting";
+import { BLESS, blest } from "./blessing";
 import type { AnimalTarget } from "./layout";
 import type { Vines } from "./vines";
 
@@ -22,7 +23,7 @@ export class Flock {
   away = new Set<number>();
   kept = new Map<number, { kind: AnimalTarget["kind"]; x: number; y: number; z: number }>();
   constructor(private isle: string, private vines: Vines) {}
-  ready(a: { id: number; kind: AnimalTarget["kind"] }, now: number) { const g = GIFTS[a.kind]; return !!g && now - (this.last.get(a.id) ?? -1e9) >= g.every; }
+  ready(a: { id: number; kind: AnimalTarget["kind"] }, now: number) { const g = GIFTS[a.kind]; return !!g && now - (this.last.get(a.id) ?? -1e9) >= g.every * (blest("growth") ? BLESS.growth.soon : 1); }
   /** a sheep whose fleece has yet to grow back */
   shorn(id: number, now: number) { return now - (this.last.get(id) ?? -1e9) < GIFTS.sheep!.every * 0.7; }
   tend(id: number, now: number) { this.last.set(id, now); }

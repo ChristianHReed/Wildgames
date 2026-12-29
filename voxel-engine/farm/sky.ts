@@ -25,6 +25,8 @@ export const sky = {
   /** the year (game/seasons.ts): 0 spring, 1 summer, 2 autumn, 3 winter, in between while one turns into the next;
    * snow lying on the ground (0..1); ice on the sea (0..1) */
   season: 1, snow: 0, ice: 0,
+  /** northern lights (0..1): on clear winter nights. The dead in the barrows are most restless then, and the land spirits kindest */
+  aurora: 0,
   /** the ☰ menu's day/night button: the game moves its clock on (to the evening, or the next morning) */
   skip: null as null | (() => void),
 };

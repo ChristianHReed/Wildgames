@@ -295,6 +295,7 @@ cloudberry #f2a43a ~a8601c #6b9545@0,0,24,6
 hazelnut #b9773c ~5a3518 #86a048@0,0,24,10.500
 bandage #efe4cc ~a08c68
 poison #7a5aa0 ~d6c4ee
+raven #565e80 ~e8d8a0
 brow #f7f3e8 ~f2c14a #5f8f4a@0,16.500,24,24
 angelica #f2f1dc ~7a5a86 #6b9545@0,10.500,24,24
 salve #c98d4f ~7c4a26

@@ -36,7 +36,7 @@ import { G } from "./grove";
 import { CarterWagon } from "./carter";
 import { ALDERMERE, FAIRS, feasts } from "./feasts";
 import { Campfires } from "../game/campfire";
-import { INNS, inStreets, inTown } from "./towns";
+import { INNS, inStreets, noFireAt, siteKeeps } from "./towns";
 import { PIECES } from "./pieces";
 import { Diggings } from "./diggings";
 import { Trolls } from "./trolls";
@@ -48,11 +48,16 @@ import { Quests, type Wild } from "../game/quests";
 import { KEEP, LAKE, MILL, QUAY, QUESTS, VOWS } from "./quests";
 import { DEEP, Deep, groundAt, roughOf } from "./deep";
 import { Valkyrie } from "./valkyrie";
+import { ASH } from "./ash";
+import { theAsh } from "./land-spirits";
+import { Ravens } from "./ravens";
+import { SerpentBones, SHELTER, SKULL } from "./serpent";
+
 import { barrows } from "./barrow-life";
 import { B as BARROW, BARROWS } from "./barrows";
 
 /** why a campfire can't be laid at a place */
-const noFire = (x: number, z: number) => (Math.hypot(x - G.x, z - G.z) < 60 ? "Not here. Everything round you seems to be holding its breath" : inTown(x, z) ? "No open fires in the town: the watchman won't have it" : BARROWS.some((o) => Math.hypot(x - o.x, z - o.z) < o.m.R) ? "Not on a grave. There are fire rings by the doors" : WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
+const noFire = (x: number, z: number) => (Math.hypot(x - G.x, z - G.z) < 60 ? "Not here. Everything round you seems to be holding its breath" : noFireAt(x, z) ? noFireAt(x, z) : BARROWS.some((o) => Math.hypot(x - o.x, z - o.z) < o.m.R) ? "Not on a grave. There are fire rings by the doors" : WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
 
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
 const NEAR = 560;
@@ -64,7 +69,7 @@ const nearest = (x: number, z: number) => [[0, 0], [O.x, O.z], [C.x, C.z], [P.x,
 function build(at?: Partial<Scene["spawn"]>): Scene {
   const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   const land = realmScene(phone), layout = townLayout(heightAt);
-  layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200], [-900, 1800], [-880, 1880], [-930, 1960], [-860, 1990], [-760, 560]].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
+  layout.schools = [[2, 74], [-46, 84], [38, 92], [-20, 120], [-120, 130], [90, 170], [-230, 180], [10, 200], [-900, 1800], [-880, 1880], [-930, 1960], [-860, 1990], [-760, 560], ...SHELTER].map(([x, z]) => ({ x: x!, z: z! })).filter((p) => heightAt(p.x, p.z) < -1);
   layout.water = waterAt; layout.ground = groundAt;
   layout.voyages = [{ harbour: SALTMOUTH, name: DEEP.name, icon: "🌊", about: "Rough water, rich fishing, sunken gold", hours: 4, rough: 3, at: [DEEP.x, DEEP.z], r: 1500, to: { x: DEEP.x, z: DEEP.z + 520, yaw: Math.PI / 2 },
     out: "You clear the river's mouth and stand west, till the land goes down behind you and the swell gets up", home: "You put her stern to the swell and run east for Saltwick, with the gulls behind you" }];
@@ -84,14 +89,14 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   // (what people ask of you, counted as work for their town and told at the foot of its board)
   const boards = [[LAKE, town.work], [MILL, second.work], [KEEP, hill.work], [QUAY, port.work]] as const;
   layout.extras = () => {
-    const wild = new Wildlife(WILD), trolls: Trolls = new Trolls(heightAt, (c) => quests.felled(["troll"], { cls: "waraxe", saddle: false }, c)), eco = wild.ecology, camp = new Campfires(heightAt, noFire), mounds = barrows(heightAt, () => camp.hearths, (kind, c) => quests.felled([kind === "king" ? "king" : "dead"], { cls: "sword", saddle: false }, c)), { dead } = mounds;
+    const wild = new Wildlife(WILD), trolls: Trolls = new Trolls(heightAt, (c) => quests.felled(["troll"], { cls: "waraxe", saddle: false }, c)), eco = wild.ecology, camp = new Campfires(heightAt, noFire), ravens = new Ravens({ ...WILD, kept: (x, z) => siteKeeps(x, z, 4) }, [[0, 0], [O.x, O.z], [C.x, C.z], [P.x, P.z], [ASH.x, ASH.z], [ASH.x, ASH.z]]), mounds = barrows(heightAt, () => camp.hearths, (kind, c) => quests.felled([kind === "king" ? "king" : "dead"], { cls: "sword", saddle: false }, c)), { dead } = mounds;
     layout.fishery = { stock: (x, z) => eco.stock(x, z), took: (x, z, n, big) => wild.fished(x, z, n, big), waters: (x, z) => eco.waters(x, z), seals: (x, z, r) => wild.swimmers(x, z, r), seized: (id) => wild.seized(id), orcas: (x, z) => wild.orcasAt(x, z) };
     // (the dead and the trolls are where they are: nobody has to bring them)
     const prey: Wild = { bring: (kind, x, z) => kind !== "troll" && kind !== "dead" && kind !== "king" && wild.bring(kind, x, z), nearest: (kind, x, z, r) => { if (kind === "troll") return trolls.nearest(x, z); if (kind !== "dead" && kind !== "king") return wild.nearest(kind, x, z, r); const o = dead.nearest(kind === "king"); return o && Math.hypot(o.x - x, o.z - z) < r ? o : null; } };
     const quests: Quests = new Quests(QUESTS, heightAt, prey, (id) => boards.find(([k]) => k === id)?.[1].credit());
     for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id);
-    return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), new Deep(land.waterY ?? 0), ...all.flatMap((t) => t.extras()), ...mounds.extras(), ...giants.extras(), ...elvenGrove().extras(), wild, new Den(heightAt), ...trolls.split(), new Diggings(rocksBy), camp, new CarterWagon(town.ground)]; };
-  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: "Ironwood", at: [IRON.x, IRON.z], wood: true }, { name: "Troll crags", at: [DEN.x, DEN.z], crag: true }, { name: DEEP.name, at: [DEEP.x, DEEP.z], sea: true }, { name: "The barrows", at: [BARROW.x, BARROW.z] }, { name: "The giants' pass", at: [(MOOT.x0 + MOOT.x1) / 2, (MOOT.z0 + MOOT.z1) / 2] }], here: REALM, rough: roughOf, seas: [DEEP.x, DEEP.z, DEEP.none + 40], isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
+    return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), new Deep(land.waterY ?? 0), ...theAsh(heightAt, (c) => { ravens.seen(); return [ravens.sight(c), { icon: "🦴", name: "The serpent's bones", sub: "in the sea off Saltwick, by boat", ...SKULL }, ...wild.about(ASH)].filter((s) => s !== null); }), ravens, new SerpentBones(heightAt), ...all.flatMap((t) => t.extras()), ...mounds.extras(), ...giants.extras(), ...elvenGrove().extras(), wild, new Den(heightAt), ...trolls.split(), new Diggings(rocksBy), camp, new CarterWagon(town.ground)]; };
+  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: "The Ash", at: [ASH.x, ASH.z], wood: true }, { name: "Ironwood", at: [IRON.x, IRON.z], wood: true }, { name: "Troll crags", at: [DEN.x, DEN.z], crag: true }, { name: DEEP.name, at: [DEEP.x, DEEP.z], sea: true }, { name: "The barrows", at: [BARROW.x, BARROW.z] }, { name: "The giants' pass", at: [(MOOT.x0 + MOOT.x1) / 2, (MOOT.z0 + MOOT.z1) / 2] }], here: REALM, rough: roughOf, seas: [DEEP.x, DEEP.z, DEEP.none + 40], isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));
     return [c[0] * k, c[1] * k, c[2] * k];

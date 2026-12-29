@@ -7,6 +7,7 @@
  *  - every upgrade can be reached, and everything to be found or bought for the house has a model
  *  - every quest can be taken and done: its people are there, its places are dry, open ground out of town, its goods can be had
  *  - the compass turns the right way past north and names what matters most
+ *  - the land spirits' gifts can be had and are worth about the same, and the two ravens find something every day
  *  - prints what a crate of each thing fetches, best first, and what the regulars pay
  *
  * Exit code 1 when a check fails.
@@ -70,6 +71,11 @@ import { FOOD } from "../game/items";
 import { useOf } from "../game/things";
 import { SEASONS } from "../game/seasons";
 import type { Quest } from "../game/quests";
+import { BLESS } from "../game/blessing";
+import { GIFTS_FOR } from "./land-spirits";
+import { FINDS, Ravens } from "./ravens";
+import { BONE, SHELTER } from "./serpent";
+import { ASH } from "./ash";
 import { Trolls } from "./trolls";
 import { BONES_AT, FLOOR, HOARD_AT, POT_AT, TOLL, TROLL_LAND, WARNING, WAY } from "./crags";
 import type { TalkInteraction } from "../game/talk";
@@ -93,7 +99,7 @@ const problems: string[] = [], YEAR = DAYS * 4;
 const CLOAK = (gearOf("elf-cloak") as unknown as { hush: number }).hush;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", PELT, "Troll hide", "Heartstone", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD, ...FOUND, "Baldr's brow", "Angelica"]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", PELT, "Troll hide", "Heartstone", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD, ...FOUND, "Baldr's brow", "Angelica", BONE]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -483,6 +489,16 @@ async function quests() {
   for (const t of QUESTS) { if (!done.has(t.id)) problems.push(`${t.id} can never be taken`); if ("on" in t) for (let day = 0; day < YEAR; day++) look({ ...t.on(day), daily: true }); else look(t); }
   console.log(`quests: ${QUESTS.filter((q) => "on" in q).length} every day, ${QUESTS.filter((q) => !("on" in q)).length} told once`);
 }
+// the land spirits' gifts: to be had, and worth about the same; what the ravens find: a day's small wages, somewhere to walk to every day of a year; deep water among the serpent's ribs
+async function signs() {
+  for (const [k, l] of Object.entries(GIFTS_FOR)) for (const [item, n] of l) { need(`the blessing of ${k}`, item); const w = priceOf(item) * n; if (w < 22 || w > 42) problems.push(`${n} ${item} for ${BLESS[k as keyof typeof BLESS].name} is worth ${w}`); }
+  for (const f of FINDS) { let w = f.coins; for (const [k, n] of Object.entries(f.items)) { need("the ravens", k); w += priceOf(k) * n; } if (w < 30 || w > 75) problems.push(`the ravens' ${f.name} is worth ${w}`); }
+  await loadRealm(); makeLand();
+  const r = new Ravens({ ...WILD, kept: () => false }, [[0, 0], [ASH.x, ASH.z]]); let far = 0;
+  for (let day = 1; day <= YEAR; day++) { const s = r.spot(day); if (!s) problems.push(`the ravens find nothing on day ${day}`); else if (s.y < 1 || inTown(s.x, s.z)) problems.push(`the ravens' find on day ${day} is at ${s.x}, ${s.z}`); else far = Math.max(far, Math.min(Math.hypot(s.x, s.z), Math.hypot(s.x - ASH.x, s.z - ASH.z))); }
+  for (const [x, z] of SHELTER) if (heightAt(x, z) > -4) problems.push(`the sea among the serpent's bones is ${-heightAt(x, z)} m deep at ${Math.round(x)}, ${Math.round(z)}`);
+  console.log(`signs: the ravens find something every day of the year, ${Math.round(far)} m at most from a town or the Ash`);
+}
 // the elves' grove: creep and you get there, walk and they are gone; the cloak lets you be careless; gifts are things to be had
 {
   const go = (low: boolean, v: number, hush = 1) => { const h = new Hush(); for (let off = EAR + 2; off > 16; off -= v * 0.05) if (h.step(0.05, { v, off, low, riding: false, inside: false, hush })) return off; return 0; };
@@ -514,6 +530,6 @@ async function crags() {
   } return 0; };
   const bare = seen(1), cloaked = seen(CLOAK); sky.hour = was; console.log(`a troll sees you at ${bare} m, in an elf cloak at ${cloaked} m`); if (!cloaked || cloaked > bare * 0.8) problems.push("an elf cloak is no help against a troll");
 }
-void quests().then(crags).then(() => {
+void quests().then(signs).then(crags).then(() => {
   if (problems.length) { console.error("\nPROBLEMS\n" + [...new Set(problems)].map((p) => "  " + p).join("\n")); process.exitCode = 1; } else console.log("\nall good");
 });
