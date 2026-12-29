@@ -28,10 +28,23 @@ P = {
  "boat:knarr": ("norse/boats/three-boats.png", (.5, 0, 1, .5), "The model"),
  "boat:faering": ("norse/boats/three-boats.png", (0, .5, .5, 1), "The model"),
  "monster:troll": ("norse/trolls/troll-look.jpg", (0, .035, 1, .23), "Mossback's model"),
- "people:giants": ("norse/giants/looks.jpg", (0, .072, 1, .335), "One of three drawings to pick from"),
+ "place:crags": ("norse/trolls/cragjaw-and-longshanks-by-the-toll-stone.jpg", (.3, .1, .95, .9), "In the game"),
+ "mech:sunrise": ("norse/trolls/turned-to-stone-at-sunrise.jpg", (.3, .1, .95, .95), "In the game"),
+ "place:pass": ("norse/giants/in-game.jpg", (.5, 0, 1, .333), "In the game"),
+ "person:Bergel": ("norse/giants/in-game.jpg", (.02, .334, .48, .666), "In the game"),
+ "monster:frost": ("norse/giants/in-game.jpg", (.5, .334, 1, .666), "In the game"),
+ "place:grove": ("norse/grove/inside-the-grove.jpg", (0, 0, 1, 1), "In the game"),
+ "item:Baldr's brow": ("norse/grove/herbs.jpg", (.18, .1, .72, .5), "In the game"),
+ "bench:bower": ("norse/grove/bow-maker.jpg", (.2, .1, .9, .9), "In the game"),
+ "people:giants": ("norse/giants/looks.jpg", (0, .072, 1, .335), "The frost giant's look"),
  "place:dwarfhall": ("norse/designs/dwarves-hall-a.jpg", (0, .07, 1, .39), "The design, not in the game"),
  "look:bodies": ("norse/blender/base-characters-6/1-the-five.jpg", (0, 0, 1, 1), "The five bodies"),
  "look:joined": ("norse/structure/lakeby-roofs.png", (0, 0, 1, 1), "In the game"),
+ "animal:elk": ("wildlife/bog-elk-geese.jpg", (.1, .15, .9, .95), "In the game"),
+ "animal:reindeer": ("wildlife/snow-reindeer-fox.jpg", (.1, .15, .9, .95), "In the game"),
+ "animal:beaver": ("wildlife/lake-beavers-otters.jpg", (.1, .15, .9, .95), "In the game"),
+ "animal:seal": ("wildlife/beach-seals.jpg", (.1, .15, .9, .95), "In the game"),
+ "animal:dolphin": ("wildlife/sea-dolphins-hunting.jpg", (.1, .15, .9, .95), "In the game"),
  "animal:hare": ("wildlife/hares.jpg", (.2, .3, .74, .84), "In the game"),
  "animal:bear": ("wildlife/bear.jpg", (.2, .3, .74, .84), "In the game"),
 }
@@ -39,7 +52,7 @@ made = {}
 for k, (f, b, say) in P.items():
     im = Image.open(os.path.join(src, f)).convert("RGB"); w, h = im.size
     im = im.crop((int(b[0]*w), int(b[1]*h), int(b[2]*w), int(b[3]*h))); im.thumbnail((760, 760))
-    n = k.replace(":", "-").replace(" ", "-").lower() + ".webp"; im.save(f"{out}/photos/{n}", quality=76); made[k] = [n, im.size[0], im.size[1], say]
+    n = k.replace(":", "-").replace(" ", "-").replace("'", "").lower() + ".webp"; im.save(f"{out}/photos/{n}", quality=76); made[k] = [n, im.size[0], im.size[1], say]
 Image.open(out + "/pictures.png").save(out + "/pictures.webp", quality=88, method=6)
 json.dump(made, open(out + "/photos.json", "w"))
 print(len(made), "photos,", sum(os.path.getsize(f"{out}/photos/{v[0]}") for v in made.values()) // 1024, "KB; pictures", os.path.getsize(out + "/pictures.webp") // 1024, "KB")

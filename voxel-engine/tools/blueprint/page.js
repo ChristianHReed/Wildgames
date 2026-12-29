@@ -154,7 +154,7 @@ const CHARTS = [
   ["making", "Making and cooking", (e) => ["into"].includes(e.rel)], ["wild", "Wild and food web", (e) => ["eats"].includes(e.rel) || (e.rel === "gives" && ["animal", "monster"].includes(e.a.kind))],
   ["plants", "Plants and their uses", (e) => (e.rel === "gives" && ["plant", "tree"].includes(e.a.kind) && e.b.name !== "Wood") || (e.rel === "into" && inn.get(e.a).some((x) => x.rel === "gives" && ["plant", "tree"].includes(x.a.kind)) && e.a.name !== "Wood")],
   ["fight", "Gear and fighting", (e) => (["into", "pays", "trains"].includes(e.rel) && (e.a.kind === "gear" || e.b.kind === "gear"))], ["up", "Ranks and upgrades", (e) => (e.rel === "then" || (["needs", "helps", "trains"].includes(e.rel) && e.a.id !== "mech:coins")) && ["rank", "upgrade", "boat", "helper"].some((k) => e.a.kind === k || e.b.kind === k)],
-  ["trade", "Shops and what they take", (e) => ["buys", "sells"].includes(e.rel) && (e.a.kind === "trade" || e.b.kind === "trade") && !/^market:/.test(e.a.id)], ["norse", "The Norse plan", (e) => e.a.sys === "norse" || e.b.sys === "norse" || e.a.sys === "story" || e.b.sys === "story"],
+  ["trade", "Shops and what they take", (e) => ["buys", "sells"].includes(e.rel) && (e.a.kind === "trade" || e.b.kind === "trade") && !/^market:/.test(e.a.id)], ["norse", "The Norse world", (e) => e.a.sys === "norse" || e.b.sys === "norse" || e.a.sys === "story" || e.b.sys === "story"],
 ];
 const BW = 108, BH = 100;
 function layered(E, focus) { // (everything after what it comes from; a long row is folded)

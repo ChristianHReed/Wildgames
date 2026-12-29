@@ -43,7 +43,7 @@ import { PACKS } from "../../game/pack";
 import { FLEET } from "../../game/fleet";
 import { HELPERS } from "../../game/helpers";
 import { PATHS, RANKS } from "../../game/ranks";
-import { HEALS, WETS } from "../../game/survival";
+import { HEALS, WAKES, WETS } from "../../game/survival";
 import { SEASONS } from "../../game/seasons";
 import { useOf } from "../../game/things";
 import { label } from "../../game/cook";
@@ -135,6 +135,19 @@ const BEASTS: [string, string, string, string, [string, string][], string[], str
 for (const [k, name, ic, d, g, where, bad] of BEASTS) { add(`animal:${k}`, "animal", name, "wild", { ic, d, f: bad ? [["Danger", "can attack you when it is hungry"]] : [] }); for (const [i, n] of g) link(`animal:${k}`, item(i), "gives", n); for (const w of where) link(`country:${w}`, `animal:${k}`, "home"); if (bad) { link(`animal:${k}`, "need:health", "leads", "a bite takes health"); } }
 add("animal:hare", "animal", "Hare", "wild", { ic: "🐇", d: "Small and quick, and what the lynx lives on." }); link("animal:hare", item("Wild meat"), "gives", "1"); for (const w of ["meadow", "heath", "shore"]) link(`country:${w}`, "animal:hare", "home");
 add("animal:raven", "animal", "Raven", "wild", { ic: "🐦‍⬛", d: "Comes down to what others left dead. Where ravens circle, something has been killed." }); for (const b of ["wolf", "bear", "lion"]) link(`animal:${b}`, "animal:raven", "eats", "what it leaves");
+const NEW: [string, string, string, string, [string, string][], string[]][] = [
+  ["elk", "Elk", "🫎", "The biggest thing on four hooves in the realm. Alone or in twos, in bogs and pinewoods.", [["Wild meat", "7"], ["Hide", "2"], ["Antler", "2, bulls"]], ["bog", "pinewood", "ironwood", "bank"]],
+  ["reindeer", "Reindeer", "🦌", "Herds on the heights and the heaths, in the snow too.", [["Wild meat", "4"], ["Hide", "1"], ["Antler", "1"]], ["fell", "snow", "heath"]],
+  ["beaver", "Beaver", "🦫", "Lives by lakes and rivers, and swims off when it hears you.", [["Wild meat", "1"], ["Hide", "1"]], ["water"]],
+  ["otter", "Otter", "🦦", "Fishes along lakes and rivers.", [["Hide", "1"]], ["water"]],
+  ["seal", "Seal", "🦭", "Lies on the beaches and fishes at sea. It leaves the water when orcas are near.", [["Wild meat", "3"], ["Hide", "1"]], ["water", "shore"]],
+  ["fox", "Fox", "🦊", "Catches hares and birds, and runs from people. White on the heights.", [["Hide", "1"]], ["meadow", "greenwood", "oldwood", "heath", "fell", "snow"]],
+  ["grouse", "Grouse", "⟦bird⟧", "Flies up from under your feet. A ptarmigan in the snow.", [["Wild meat", "1"], ["Down", "2"]], ["pinewood", "oldwood", "heath", "fell", "snow", "greenwood", "bog"]],
+  ["goose", "Goose", "🪿", "Flocks in the bogs and on fresh water.", [["Wild meat", "2"], ["Down", "4"]], ["bog", "water", "meadow", "shore"]],
+];
+for (const [k, name, ic, d, g, where] of NEW) { add(`animal:${k}`, "animal", name, "wild", { ic, d }); for (const [i, n] of g) link(`animal:${k}`, item(i), "gives", n); for (const w of where) link(`country:${w}`, `animal:${k}`, "home"); }
+for (const [k, name, ic, d] of [["dolphin", "Dolphin", "🐬", "Rounds up a school with gulls over it, and rides with a boat under way."], ["orca", "Orca", "🐬", "Hunts tuna and seals. When the fish go, the orcas go."], ["whale", "Whale", "🐬", "Comes up through a school of fish, mouth open."]] as const) { add(`animal:${k}`, "animal", name, "wild", { ic, d, f: [["Hunted", "no: to look at only"]] }); link("country:water", `animal:${k}`, "home", "the sea"); if (k !== "orca") link("country:water", `animal:${k}`, "eats", "the small fish"); link("mech:fishing", `animal:${k}`, "leads", "what you net, they go without"); }
+link("animal:seal", "animal:orca", "eats"); link("fish:Bluefin tuna", "animal:orca", "eats");
 // (who eats what: EATS in medieval/ecology.ts)
 for (const [k, e] of Object.entries(EATS)) { const id = k === "greatwolf" ? "monster:greatwolf" : `animal:${k}`; if (e.grass) link("plant:grass", id, "eats"); for (const [n, ripe] of e.plants) link(`plant:${n}`, id, "eats", ripe ? "when it is ripe" : undefined); for (const q of e.prey ?? []) link(`animal:${q}`, id, "eats"); if (e.fish) link("country:water", id, "eats", "fish in the shallows"); }
 for (const k of ["Fish", "Wild meat", "Dried fish"]) link(item(k), "mech:bait", "needs");
@@ -189,9 +202,9 @@ for (const [k, name, ic, d] of [["chest", "Chest", "🧰", "Holds 60 of anything
 const SKILL_IC: Record<string, string> = { sword: "⚔️", spear: "🔱", waraxe: "🪓", bow: "🏹", saddle: "🐎" };
 for (const [k, s] of Object.entries(SKILLS)) add(`skill:${k}`, "skill", s.name, "arms", { ic: s.icon ?? SKILL_IC[k], d: say(s.how), f: s.adds.slice(1).map((a, i) => [`Level ${i + 1}`, say(a)] as [string, string]) });
 for (const g of GEAR) {
-  const id = `gear:${g.id}`; add(id, "gear", g.name, "arms", { ic: g.icon, d: say(g.blurb), f: [["What it does", say(tell(g))], ["Price", g.made ? "never sold" : g.price ? coins(g.price) : "yours from the start"]] });
-  if (isWeapon(g)) { link(id, `skill:${g.cls}`, "trains"); link(id, g.cls === "bow" ? "mech:hunting" : "mech:fight", "needs"); } else link(id, "mech:fight", "helps", "a bite hurts less");
-  if (g.price && !g.made) { link("trade:smith", id, "sells", coins(g.price)); link("trade:armourer", id, "sells", coins(g.price)); }
+  const id = `gear:${g.id}`; add(id, "gear", g.name, "arms", { ic: g.icon, d: say(g.blurb), f: [["What it does", say(tell(g))], ["Price", g.made || (isWeapon(g) && g.won) ? "never sold" : g.price ? coins(g.price) : "yours from the start"]] });
+  if (isWeapon(g)) { link(id, `skill:${g.cls}`, "trains"); link(id, g.cls === "bow" ? "mech:hunting" : "mech:fight", "needs"); } else if (g.hush) link(id, "mech:sneak", "helps", "your steps make half the noise"); else link(id, "mech:fight", "helps", "a bite hurts less");
+  if (g.price && !g.made && !(isWeapon(g) && g.won)) { link("trade:smith", id, "sells", coins(g.price)); link("trade:armourer", id, "sells", coins(g.price)); }
 }
 link("mech:riding", "skill:saddle", "trains", "shoot from the saddle"); for (const c of CLASSES) link(`skill:${c}`, c === "bow" ? "mech:hunting" : "mech:fight", "helps"); link("skill:saddle", "mech:hunting", "helps");
 link(item("Arrow"), "mech:hunting", "needs"); link("trade:smith", item("Arrow"), "sells"); link(item("Blade poison"), "mech:fight", "helps", "50% more harm for 4 minutes"); link(item("Blade poison"), "mech:hunting", "helps", "on arrows");
@@ -291,5 +304,5 @@ for (const m of ["market", "chores", "loads"]) link(`mech:${m}`, "mech:coins", "
 link("mech:start", "mech:riding", "gives", "a saddle horse"); link("mech:start", "mech:driving", "gives", "a farm cart"); link("mech:start", "mech:home", "gives", "a house by Lakeby"); link("mech:start", item("Arrow"), "gives", "12"); link("mech:start", "pack:pack-first", "gives"); link("mech:start", "station:compost", "gives"); link("mech:start", "mech:water", "gives", "a waterskin");
 
 // ── eating and drinking ── (last, when every thing there is has been named)
-export function feed() { for (const n of [...nodes.values()]) if (n.id.startsWith("item:")) { const k = n.id.slice(5); if (FOOD[k]) link(n.id, "need:food", "helps", `fills ${FOOD[k]}`); if (WETS[k]) link(n.id, "need:water", "helps", `fills ${WETS[k]}`); if (HEALS[k]) link(n.id, "need:health", "helps", `mends ${HEALS[k]}`); } }
+export function feed() { for (const n of [...nodes.values()]) if (n.id.startsWith("item:")) { const k = n.id.slice(5); if (FOOD[k]) link(n.id, "need:food", "helps", `fills ${FOOD[k]}`); if (WETS[k]) link(n.id, "need:water", "helps", `fills ${WETS[k]}`); if (HEALS[k]) link(n.id, "need:health", "helps", `mends ${HEALS[k]}`); if (WAKES[k]) link(n.id, "need:sleep", "helps", `wakes you, ${WAKES[k]}`); } }
 export const all = { TITLE, ICONS, RECIPES };
