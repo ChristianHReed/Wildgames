@@ -55,6 +55,7 @@ import { bonusFor, crateCost, GOODS, Trade } from "../game/trade";
 import { YARD } from "../game/yard";
 import { classOf } from "../game/fleet";
 import { castle, CASTLE_TRADES } from "./castle-life";
+import { bergel, giantsPass } from "./giants-pass-life";
 import { millford, MILLFORD_TRADES } from "./millford-life";
 import { saltmouth, SALTMOUTH_TRADES } from "./saltmouth-life";
 import { CRAFTS } from "./wares";
@@ -86,7 +87,7 @@ import { BACK, Dead, RISES } from "./dead";
 import { KINGS } from "./mounds";
 import { within } from "./plan";
 
-const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES];
+const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES, bergel];
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
@@ -448,7 +449,7 @@ async function quests() {
   await loadRealm(); makeLand();
   if (INNS.length !== 3) problems.push(`${INNS.length} towns have an inn, not 3`);
   for (const o of INNS) if (heightAt(o.x, o.z) < 0.5 || !inTown(o.x, o.z)) problems.push(`you come round in the wrong place at ${o.town}`);
-  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams), saltmouth(heightAt, town.teams), barrows(heightAt, () => [], () => {})].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
+  const town = lakeside(heightAt), folk = [townsfolk(heightAt, townLayout(heightAt)), ...[millford(heightAt, town.teams), castle(heightAt, town.teams), saltmouth(heightAt, town.teams), barrows(heightAt, () => [], () => {}), giantsPass(heightAt)].flatMap((t) => t.extras())] as Partial<TalkInteraction>[];
   const somebody = (q: Quest, who: string) => { if (!folk.some((f) => f.named?.(who))) problems.push(`${q.name}: there is no ${who}`); };
   const lies = (q: Quest, p: { x: number; z: number }, beasts: boolean) => {
     const say = (what: string) => problems.push(`${q.name}: (${p.x}, ${p.z}) is ${what}`);

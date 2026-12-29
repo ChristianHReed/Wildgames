@@ -27,6 +27,8 @@ import { DEPOT, LANDING as RIVER, O, millfordBoxes } from "./millford";
 import { PORT_MARKET, saltmouth } from "./saltmouth-life";
 import { DEPOT as PORT_DEPOT, HARBOUR as PORT, O as P, saltmouthBoxes } from "./saltmouth";
 import { castle } from "./castle-life";
+import { giantsPass } from "./giants-pass-life";
+import { MOOT } from "./giants-pass";
 import { C } from "./castle";
 import { DEN, FLOOR, POT_AT } from "./crags";
 import { CarterWagon } from "./carter";
@@ -64,12 +66,12 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   layout.voyages = [{ harbour: SALTMOUTH, name: DEEP.name, icon: "🌊", about: "Rough water, rich fishing, sunken gold", hours: 4, rough: 3, at: [DEEP.x, DEEP.z], r: 1500, to: { x: DEEP.x, z: DEEP.z + 520, yaw: Math.PI / 2 },
     out: "You clear the river's mouth and stand west, till the land goes down behind you and the swell gets up", home: "You put her stern to the swell and run east for Saltwick, with the gulls behind you" }];
   layout.finds = { kind: "wood", spots: woodland(), perDay: 8 };
-  const town = lakeside(heightAt), second = millford(heightAt, town.teams), hill = castle(heightAt, town.teams), port = saltmouth(heightAt, town.teams), all = [town, second, hill, port];
+  const town = lakeside(heightAt), second = millford(heightAt, town.teams), hill = castle(heightAt, town.teams), port = saltmouth(heightAt, town.teams), giants = giantsPass(heightAt), all = [town, second, hill, port];
   layout.harbours = [...layout.harbours!, PORT(heightAt), RIVER(heightAt)];
   layout.towns = [{ isle: MILLFORD, market: MARKET_NOW, depot: { ...DEPOT, y: heightAt(DEPOT.x, DEPOT.z) } }, { isle: SALTMOUTH, market: PORT_MARKET, depot: { ...PORT_DEPOT, y: heightAt(PORT_DEPOT.x, PORT_DEPOT.z) } }]; layout.townJobs = (isle) => (isle === REALM ? town.work.done : isle === MILLFORD ? second.work.done : isle === SALTMOUTH ? port.work.done : 0);
   layout.inns = INNS;
   layout.fairs = FAIRS; layout.hunting = huntingNow;
-  layout.stations = [...all.flatMap((t) => t.stations), { at: "pot", x: POT_AT[0], y: FLOOR, z: POT_AT[1], yaw: DEN.yaw }]; // (and the trolls' cauldron)
+  layout.stations = [...[...all, giants].flatMap((t) => t.stations), { at: "pot", x: POT_AT[0], y: FLOOR, z: POT_AT[1], yaw: DEN.yaw }]; // (and the trolls' cauldron)
   const boxes = layout.boxes!; layout.boxes = () => [...boxes(), ...millfordBoxes(heightAt), ...saltmouthBoxes(heightAt)];
   // (the work of the place you are in, and any you have in hand from the others)
   layout.work = (c) => { const here = nearest(c.me.x, c.me.z); return all.filter((t, i) => i === here || t.work.busy()).flatMap((t) => t.work.rows(c, false)); };
@@ -82,8 +84,8 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
     const prey: Wild = { bring: (kind, x, z) => kind !== "troll" && kind !== "dead" && kind !== "king" && wild.bring(kind, x, z), nearest: (kind, x, z, r) => { if (kind === "troll") return trolls.nearest(x, z); if (kind !== "dead" && kind !== "king") return wild.nearest(kind, x, z, r); const o = dead.nearest(kind === "king"); return o && Math.hypot(o.x - x, o.z - z) < r ? o : null; } };
     const quests: Quests = new Quests(QUESTS, heightAt, prey, (id) => boards.find(([k]) => k === id)?.[1].credit());
     for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id);
-    return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), new Deep(land.waterY ?? 0), ...all.flatMap((t) => t.extras()), ...mounds.extras(), wild, new Den(heightAt), ...trolls.split(), new Diggings(rocksBy), camp, new CarterWagon(town.ground)]; };
-  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: "Ironwood", at: [IRON.x, IRON.z], wood: true }, { name: "Troll crags", at: [DEN.x, DEN.z], crag: true }, { name: DEEP.name, at: [DEEP.x, DEEP.z], sea: true }, { name: "The barrows", at: [BARROW.x, BARROW.z] }], here: REALM, rough: roughOf, seas: [DEEP.x, DEEP.z, DEEP.none + 40], isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
+    return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), new Deep(land.waterY ?? 0), ...all.flatMap((t) => t.extras()), ...mounds.extras(), ...giants.extras(), wild, new Den(heightAt), ...trolls.split(), new Diggings(rocksBy), camp, new CarterWagon(town.ground)]; };
+  setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: "Ironwood", at: [IRON.x, IRON.z], wood: true }, { name: "Troll crags", at: [DEN.x, DEN.z], crag: true }, { name: DEEP.name, at: [DEEP.x, DEEP.z], sea: true }, { name: "The barrows", at: [BARROW.x, BARROW.z] }, { name: "The giants' pass", at: [(MOOT.x0 + MOOT.x1) / 2, (MOOT.z0 + MOOT.z1) / 2] }], here: REALM, rough: roughOf, seas: [DEEP.x, DEEP.z, DEEP.none + 40], isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));
     return [c[0] * k, c[1] * k, c[2] * k];

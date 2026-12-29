@@ -22,7 +22,7 @@ import { denKinds } from "./den";
 import { FAR, FOLIAGE, GROWS, TREES, TREE_YEAR, treeName, treeNo } from "./trees";
 import { PLANTS, STALKS, UNDER, UNDER_YEAR, type PlantName } from "./undergrowth";
 import { PATHS } from "./town";
-import { SITES, inTown, levelled, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
+import { SITES, noBeasts, levelled, levelSites, siteColor, siteKeeps, siteKinds, sited } from "./towns";
 
 /** where the town's square is on the map */
 const OX = 2100, OZ = 160;
@@ -268,7 +268,7 @@ export const rocksBy = (x: number, z: number, r: number): Rock[] => [...rocks(x 
 /** the wild animals' view of the land (wildlife.ts) */
 export const WILD = {
   heightAt, trunk: trunkAt, steep: (x: number, z: number) => (levelled(x, z) ? 0 : slopeAt(x + OX, z + OZ)), wood: (x: number, z: number) => woodAt(x + OX, z + OZ),
-  town: (x: number, z: number) => inTown(x, z), iron: ironAt,
+  town: noBeasts, iron: ironAt,
   salt: (x: number, z: number) => seaAt(x + OX, z + OZ), biome: (x: number, z: number) => biomeAt(x, z, heightAt(x, z)), plants: plantsBy, turf: (x: number, z: number) => grassAt(x, z)?.thick ?? 0,
 };
 function* trees(x0: number, z0: number, size: number) {

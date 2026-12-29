@@ -212,6 +212,14 @@ const WEAPONS: Record<string, (v: Carver) => void> = {
     for (let i = 0; i < 28; i++) { const y = 0.27 + i * 0.01, z = 0.15 + 0.03 * Math.sin((Math.PI * (i + 0.5)) / 28); v.box(-0.007, y, 0.14, 0.007, y + 0.01, z, EDGE); }
     v.box(-0.01, 0.52, -0.01, 0.01, 0.57, 0.01, IRON);
   },
+  "jotun-axe": (v) => { // a giant child's hatchet: a haft like a fence post, a blade as wide as a shield
+    v.box(-0.021, -0.3, -0.021, 0.021, 0.72, 0.021, WOOD_D); fist(v, -0.1); v.box(-0.024, -0.26, -0.024, 0.024, 0.02, 0.024, LEATHER); v.box(-0.028, -0.34, -0.028, 0.028, -0.3, 0.028, BRASS);
+    v.box(-0.034, 0.5, -0.07, 0.034, 0.68, 0.045, STEEL); v.box(-0.026, 0.52, -0.13, 0.026, 0.66, -0.07, IRON);
+    for (let i = 0; i < 17; i++) v.box(-0.018, 0.53 - i * 0.012, 0.045 + i * 0.01, 0.018, 0.65 + i * 0.009, 0.055 + i * 0.01, STEEL);
+    for (let i = 0; i < 48; i++) { const y = 0.335 + i * 0.01, z = 0.225 + 0.045 * Math.sin((Math.PI * (i + 0.5)) / 48); v.box(-0.009, y, 0.205, 0.009, y + 0.01, z, EDGE); }
+    for (const s of [-1, 1]) for (const [y, z] of [[0.59, 0.0], [0.55, 0.1], [0.63, 0.1], [0.59, 0.15]] as const) v.box(s > 0 ? 0.018 : -0.037, y - 0.012, z - 0.012, s > 0 ? 0.037 : -0.018, y + 0.012, z + 0.012, BRASS); // studs, set in a rune
+    v.box(-0.012, 0.72, -0.012, 0.012, 0.76, 0.012, IRON);
+  },
   "oak-club": (v) => { // a root end, left thick
     v.box(-0.017, -0.2, -0.017, 0.017, 0.2, 0.017, WOOD_D); fist(v, -0.1);
     for (let i = 0; i < 18; i++) { const w = 0.018 + 0.032 * Math.sin((Math.PI * Math.min(1, i / 13)) / 2) * (i > 15 ? 0.75 : 1); v.box(-w, 0.2 + i * 0.02, -w, w, 0.22 + i * 0.02, w, i % 5 === 3 ? WOOD : WOOD_D); }
