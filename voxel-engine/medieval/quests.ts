@@ -7,6 +7,7 @@ import type { Quest, Told, Prey } from "../game/quests";
 import { GOLD, TOWN, TOWN2, TOWN3 } from "./terms";
 import { IRON } from "./ironwood";
 import type { Vow } from "./feasts";
+import { KETTLE_AT } from "./crags";
 
 type At = { x: number; z: number; where: string };
 const at = (x: number, z: number, where: string): At => ({ x, z, where });
@@ -23,7 +24,7 @@ const pick = <T>(l: readonly T[], day: number, salt: number) => l[((day * 7 + sa
 
 const bounty = (from: string, where: string, credit: string, woods: readonly At[], beasts: readonly (readonly [Prey, number, number, string])[], salt: number, thanks: string) => (day: number): Quest => {
   const [kind, n, pay, name] = pick(beasts, day, salt), w = pick(woods, Math.floor(day / 2) + day, salt + 1);
-  return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", dead: "💀", king: "👑", deer: "🦌", boar: "🐗", goat: "🐐", greatwolf: "🐺" }[kind], name, from, where, credit, pay,
+  return { id: "", icon: { wolf: "🐺", bear: "🐻", lion: "🐆", dead: "💀", king: "👑", deer: "🦌", boar: "🐗", goat: "🐐", greatwolf: "🐺", troll: "🧌" }[kind], name, from, where, credit, pay,
     ask: `${kind === "wolf" ? "Wolves have" : kind === "bear" ? "A bear has" : "A lynx has"} been seen ${w.where}, and folk have to travel. I'll pay for ${n === 1 ? "it" : "two of them"} brought down.`,
     yes: `They keep ${w.where}. Go armed, and don't go hungry. Come and tell me when it's done.`,
     steps: [{ do: "hunt", kind, n, at: w, where: w.where }, { do: "talk", who: from, say: thanks }] };
@@ -90,10 +91,22 @@ export const QUESTS: readonly Told[] = [
     ask: `I need a letter in Dame Philippa's hand, in ${TOWN}, before my uncle's messenger gets there. He left a moment ago, and he rides well. You would have two and a half minutes.`, yes: "Ride! Whistle for your horse (☰, Arms), and keep to the road.",
     steps: [{ do: "ride", who: "Dame Philippa", secs: 150, strict: true, say: "From Aveline? Oh, the clever girl. So her uncle means to sell the hunting woods. Tell her yes, and tell her I shall wear the green." },
       { do: "talk", who: "Lady Aveline", say: "She said yes? Then the woods are safe, and my uncle may sulk. You ride like someone who ought to have this. It is a horn bow, made for the saddle." }] },
+  { id: "brow", icon: "⟦brow⟧", name: "The whitest flower", from: "Hilda", where: `in the herb house, ${TOWN}`, credit: LAKE, pay: 70,
+    ask: "There's a flower called Baldr's brow. It closes a wound overnight, and I haven't had any since I was a girl, because the only ones who grow it are the elves, and they don't care for visitors.", yes: "North-east of here, a good way, up in the old wood on the hills. Look for small things out of place. Then get down low and go softly: one noise and they'll be gone. And don't you dare cut a tree up there.",
+    steps: [{ do: "find", look: "tracks", what: "signs of the elves", where: "in the hills to the north-east", spots: [{ x: 152, z: -930 }, { x: 197, z: -1090 }, { x: 230, z: -1192 }], found: ["🌿 Footprints, bare and very light. They don't bend the grass. They go north", "🌿 Shavings of ash wood, curled like hair, and a thread of grey-green wool", "🌿 Small lights, away among the trees to the north. Crouch now, and find the way in through the thorns"] },
+      { do: "bring", who: "Hilda", item: "Baldr's brow", n: 3, hint: "In the elves' grove. Go crouched: noise makes them vanish", say: "Oh, look at them. White as milk. So they're still up there! I'll buy more, whenever you have them. Put two in a pot of honey and you'll have a salve that could mend a cart." }] },
   { id: "passes", icon: "🐆", name: "The lynx in the passes", from: "Serjeant Hew", where: SQUARE, credit: LAKE, pay: 60, gain: "steel-greaves", needs: ["pack"],
     ask: "Something is taking pack mules on the way up to the passes. The lads say a ghost. I say a lynx, but I'd like to be sure before I tell them.", yes: "Go out by the east road and look for tracks. And look behind you.",
     steps: [{ do: "find", look: "tracks", what: "the tracks", where: "along the east road", spots: [{ x: 196, z: -40 }, { x: 300, z: -50 }, { x: 387, z: -83 }], found: ["🐾 Round prints, no claws. That's a big cat, going uphill", "🐾 Here it lay and watched the road", "🐾 Fresh. It isn't far off now"] },
       { do: "hunt", kind: "lion", n: 1, at: { x: 480, z: -120 }, where: "below the passes" }, { do: "talk", who: "Serjeant Hew", say: "So it was a lynx. I'll tell them you fought a ghost, they'll like it better. These are steel. It's always the legs they go for." }] },
+  { id: "east-noise", icon: "🗿", name: "The noise in the east", from: "Serjeant Hew", where: SQUARE, credit: LAKE, pay: 45,
+    ask: "Thunder, every fine day, out past the end of the east road. Thunder doesn't stop for dinner. This does. Go and see what's up there, will you, and be polite to it.", yes: "Follow the road east till it climbs to the mountain wall. It's a long way. Take the horse, and take some ale.",
+    steps: [{ do: "talk", who: "Bergel", say: "Thunder? That's Aurnir, putting his stone down. He could be gentler. Tell your serjeant we've been here since before there was a road, and we'd like it swept. And stay off the snow up the path, unless you've left something on the flat stone." },
+      { do: "talk", who: "Serjeant Hew", say: "Giants. With a shop. I'll put it down as thunder. Here, for your trouble, and for not telling the lads." }] },
+  { id: "giant-wage", icon: "🍺", name: "The giant's wages", from: "Bergel", where: "under the stone at the giants' pass", credit: KEEP, pay: 40, gain: "winged-spear", needs: ["east-noise"],
+    ask: "My father built your jarl's wall in one winter, for a bet. They said they'd pay him in ale. That was eighty years ago. I'm not angry. Go and ask the jarl if he is a man who pays.", yes: "Aldermere, in the west. Tell him it stands because my father says so.",
+    steps: [{ do: "talk", who: "Jarl Aldermere", say: "So it's true! My grandfather swore it was only a story. Four jugs of ale, that was the bargain. Osbert brews in Millwath. Take them over there with my name on them, and tell me he doesn't want the wall back." },
+      { do: "bring", who: "Bergel", item: "Ale", n: 4, hint: "Osbert brews and sells it in Millwath", say: "Eighty years, and it's still cold. He'll cry. He'll say it's the smoke. This was his toothpick. On you it's a spear. Tell the jarl the wall is his, now, and we'll look after our end of the mountain." }] },
   { id: "stone", icon: "🌊", name: "A stone for Arni", from: "Gunnora", where: `at the fishmonger's, ${TOWN3}`, credit: QUAY, pay: 170,
     ask: "My brother Arni went down in Rán's deep, him and eight ships with him. The old folk say she likes gold, and he had none on him. There's no body to bury. I want a stone for him on the hill, with his name in gold, and it ought to be gold out of there.",
     yes: "It takes a boat that can stand up to it: a knarr, a merchant, a longship. The harbourmaster will see you off. Look for the masts, and for a gleam in the water.",
@@ -121,6 +134,13 @@ export const QUESTS: readonly Told[] = [
       { do: "find", look: "tracks", what: "the tracks", where: "west of the castle", spots: [{ x: -1210, z: 440 }, { x: -1282, z: 470 }, { x: -1360, z: 500 }], found: ["🐾 A print you could put both feet in. It goes west", "🐾 A tree with its bark torn off, higher than you can reach", "🐾 The brambles are pushed flat. It's in there"] },
       { do: "hunt", kind: "bear", n: 1, at: { x: -1416, z: 520 }, where: "in the west woods" },
       { do: "talk", who: "Jarl Aldermere", say: "Kneel. No, on the rug, the stone is freezing. There. My grandfather carried this shield, and never did anything half so useful with it. Get up: you are a friend of Aldermere, and I shall say so to everyone." }] },
+  { id: "kettle", icon: "🫖", name: "Winifred's kettle", from: "Winifred", where: `at the Black Swan, ${TOWN2}`, credit: MILL, pay: 70, gain: "leather-greaves",
+    ask: "You'll laugh. A troll has my kettle. I sent the lad down the Saltwick road with it to be mended, and he came back quicker than he went, and without. It's my mother's kettle. It pours.", yes: "The crags, west of the Saltwick road. They've a den at the back, shut with a stone till dusk. There's a toll. I'd pay it, if I were you, and I'd be out before they counted the spoons.",
+    steps: [{ do: "find", look: "kettle", what: "the kettle", where: "in the trolls' den, after dusk", spots: [{ x: KETTLE_AT[0], z: KETTLE_AT[1] }], found: ["🫖 A copper kettle with a dent the shape of a thumb. It still pours"] },
+      { do: "talk", who: "Winifred", say: "That's a thumb. That's a thumb the size of my foot! It'll have to stay like that. Sit down, it's on the house, and these were the lad's. He won't be wanting to go so far again." }] },
+  { id: "sunrise", icon: "🌅", name: "Out until sunrise", from: "Serjeant Oda", where: `${HALL} yard`, credit: KEEP, pay: 180, gain: "steel-greaves", needs: ["kettle"],
+    ask: "Three trolls in the crags, and every winter they want a bit more road. I can't spare the people to shift them. But my gran used to say you don't have to beat a troll. You only have to be better company than the time.", yes: "They're out from dusk to sunrise. Fight one if you've the arm for it. Or feed it, quarrel with it, ask it riddles, and keep it from its bed till the sun's up. Either way there's one fewer.",
+    steps: [{ do: "hunt", kind: "troll", n: 1, where: "in the crags, by fighting or by sunrise" }, { do: "talk", who: "Serjeant Oda", say: "One fewer! Gran would have liked you. She'd have checked your pockets, but she'd have liked you. Here: steel, and your money, and I'm putting it on the board that the road's safer." }] },
   { id: "ironwood", icon: "🌲", name: "The brood of Ironwood", from: "Serjeant Oda", where: `${HALL} yard`, credit: KEEP, pay: 260, needs: ["passes"],
     ask: "You've seen wolves. You haven't seen these. There's a black forest on the north coast, Ironwood, where nobody cuts wood twice. My father said a giantess raised wolves there, before the world ended, and nobody told the wolves that it had. They stand as high as my chest. Bring down one, so I know it can be done.",
     yes: "Ironwood, on the north coast. It's on the map. Wear what armor you have. They hunt in packs, one at you and the rest behind you, so put your back to a tree, and don't run: that's what they want. If it goes badly, get out from under the trees. They won't follow.",

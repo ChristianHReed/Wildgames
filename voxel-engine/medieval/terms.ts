@@ -2,7 +2,7 @@
  * What the realm has in place of the islands' things: its lake's fish, its market, its people's news, its festivals and
  * upgrades. The game's own lists (game/) are changed in place, once, after they are loaded and before a game starts.
  */
-import { HEALS, JUG, JUG_HOLDS, WETS } from "../game/survival";
+import { HEALS, JUG, JUG_HOLDS, WAKES, WETS } from "../game/survival";
 import { COATS } from "../game/arms";
 import { FEED } from "../game/livestock";
 import { POUCHED } from "../game/pack";
@@ -191,6 +191,11 @@ make("wood", { item: "Planks", n: 2 }, { Wood: 3 }); make("wood", { box: "chest"
 make("wood", { gear: "longbow" }, { Wood: 4, Leather: 1, Antler: 1 }); make("wood", { gear: "horn-bow" }, { Planks: 2, Antler: 2, Hide: 2 });
 make("wood", { gear: "round-shield" }, { Planks: 4, Iron: 1, Leather: 1 }); make("wood", { gear: "heater-shield" }, { Planks: 5, Iron: 2, Leather: 2 }); make("wood", { gear: "gilded-shield" }, { [GOLD]: 3, Planks: 5, Iron: 2, Leather: 2 });
 
+// what the trolls leave (trolls.ts): a hide off a beaten one, and the heart out of one that is stone
+for (const [k, price, icon] of [["Troll hide", 55, "🦎"], ["Heartstone", 80, "💗"]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
+tellUse("Troll hide", "Off a troll beaten in the crags: 4 make a troll-hide coat, by hand. Ulric at the castle's armoury buys it too"); tellUse("Heartstone", "Chipped out of a troll the sun has turned to stone: 2 make a troll maul at the smith's anvil");
+make("hand", { gear: "troll-coat" }, { "Troll hide": 4, Leather: 2 }); make("anvil", { gear: "troll-maul" }, { Heartstone: 2, Iron: 3, Wood: 3 });
+
 // what the workshops make: at the loom, and at the bench with a plane (shown.ts)
 PRICES.Cloth = 28; ICONS.Cloth = "🧵"; PRICES.Planks = 2; ICONS.Planks = "🪚"; HOLDS.crate.takes.push("Cloth", "Planks");
 tellUse("Cloth", "Woven on the weaver's loom from 3 wool: sell it, best by the crate"); tellUse("Planks", "Planed at the carpenter's bench from wood: for chests, shields and bows");
@@ -268,6 +273,16 @@ for (const [k, text] of [
   ["Hedge berries", "Rowan, elder, rose hips and sea buckthorn: too sour raw, but 5 make a jam that does you good"], ["Hazelnuts", "They keep for good: eat them on the road, or bake 4 into bread"], ["Flowers", "6 dye a piece of cloth, by hand · 4 rot down into compost at your heap · Hilda at the herb house buys them"],
   ["Moss bandage", "Use it when you're hurt"], ["Blade poison", "Smear it on your blade and arrowheads: half as much harm again for four minutes"], ["Dyed cloth", "Sell it: the guild at Millwath pays well"], ["Blueberries", "Eat them, cook with them, or give them to your animals"], ["Hedgerow jam", "It mends you a little, too"],
   ["Rope", "Twisted from 8 reeds, or on Saltwick's rope walk: sell it inland"]] as const) tellUse(k, text);
+
+// what grows in the elves' grove and nowhere else, and what is made with it (grove-life.ts)
+for (const [k, one, many, icon, price, fills, keeps] of [["Baldr's brow", "Baldr's brow", "Baldr's brows", "⟦brow⟧", 9, 2, 2400], ["Angelica", "stem of angelica", "stems of angelica", "⟦angelica⟧", 7, 4, 2400], ["Healing salve", "healing salve", "healing salves", "⟦salve⟧", 30, 1, 0]] as const) {
+  addFood(k, [one, many]); FOOD[k] = fills; if (keeps) KEEPS[k] = keeps; PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k);
+}
+Object.assign(HEALS, { "Baldr's brow": 30, "Healing salve": 75 }); Object.assign(WAKES, { Angelica: 25 });
+make("hand", { item: "Healing salve", n: 1 }, { "Baldr's brow": 2, Honey: 1 });
+make("bower", { gear: "elf-bow" }, { Wood: 3, Antler: 2, "Baldr's brow": 1 }); make("loom", { gear: "elf-cloak" }, { Cloth: 2, Wool: 2, Angelica: 2 });
+tellUse("Baldr's brow", "From the elves' grove. It heals almost a third of your health; two and some honey make a salve, by hand, that heals far more"); tellUse("Angelica", "From the elves' grove. It fills a quarter of your sleep bar, and the elves dye with it"); tellUse("Healing salve", "Heals three quarters of your health");
+for (const k of ["Baldr's brow", "Angelica"]) POUCHED.add(k);
 
 // ── the way up ── (the trader's path is ships and docks in the islands; here it is carts and wagons first, and the ships of the sea port after)
 const PORT = `From the harbourmaster at ${TOWN3}, where the river meets the sea`, DOCK = `From the harbourmaster at ${TOWN}'s dock`;
@@ -406,6 +421,8 @@ ISLE_NEWS[REALM] = [
   "The mountains in the east are the end of the world, near enough. Nobody has ever got over them.",
   "Follow the west road to its end and you're in Millwath, with Aldermere Castle up on the hill behind it. An easy trot, and the horses know the way.",
   "Millwath has a potter, a tanner and a brewer, and not one baker. Take them bread and cloth on a wagon, and bring pots and ale back.",
+  "My gran saw lights in the hills to the north-east, up in the old wood. She stepped on a twig, and that was that. Out they went.",
+  "If you ever go looking for the elves, go on your hands and knees, and don't so much as sneeze. And leave the axe at home.",
   "There are deer in the woods and boar under the oaks. Take your bow, walk, don't run, and aim behind the shoulder.",
   "Edric at the inn pays well for wild meat, and the weaver takes hides. The smith has arrows when you run out.",
   "Things turn up in the woods by the roads: feathers, antlers, a coin now and then. Look for the glint.",

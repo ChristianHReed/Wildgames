@@ -162,7 +162,7 @@ const OWN = `${SHELF}-own`;
 /** kept as yours while visiting: your look, your clothes and your seats at this screen (not the host's) */
 const MINE = ["cozy-island-look-1", "cozy-island-wardrobe-1", `${setting.save}coop-1`];
 /** ... and, in a land where you ride and fight, your horse's place, and your arms and what you have learned with them: you bring them, and take home what they learn */
-const MINE_TOO = [`${setting.save}island-arms-1`, `${setting.save}island-mount-1`];
+const MINE_TOO = [`${setting.save}island-arms-1`, `${setting.save}island-mount-1`, `${setting.save}island-giant-wins-1`];
 const isMine = (k: string) => MINE.includes(k) || MINE_TOO.some((m) => k.startsWith(m));
 /** what you own at home, while you are away (your own armor and weapons come along) */
 export function ownDeeds(): string[] {

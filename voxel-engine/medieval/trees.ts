@@ -52,6 +52,8 @@ const L = {
   rosebloom: pal({ spring: { keep: 0.5 }, autumn: { keep: 0 }, winter: { keep: 0 } }, "#f0a9c0")[0]!,
   twig: pal(bare(), "#5a4636", "#6b5544"), twigGrey: pal(bare(), "#75695d", "#867a6d"), twigBirch: pal(bare(0.34), "#5b3f3c", "#6f4e49"), twigGold: pal(bare(0.2), "#a5893f", "#8d7440"), twigRed: pal(bare(0.25), "#7b4632", "#8f5a3e"),
 };
+/** leaves that stay green all winter, for things made of living wood (grove-shapes.ts) */
+export const EVERGREEN = { holly: L.holly, yew: L.yew };
 /** what the crowns turn to from afar (far.ts), by land.ts: `broad` are gone in winter, when `twig` shows; `wood`, further off still, turn to the grey of bare woods */
 const crowns = [["#4b8437", "#b5722b"], ["#578f3e", "#d2a02f"], ["#669b46", "#c2562b"]] as const;
 export const FAR = {
