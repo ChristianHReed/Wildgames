@@ -54,6 +54,7 @@ import { CROPS, FINE_PRICE, cropOf, fineChance, inSeason, isFine, type CropSpec 
 import { pace, running, seaTalk, whenRuns, type Sea } from "./running";
 import { AT, more, PATHS, PERK, RANKS, Ranks, TOP, WORTH, type Path } from "./ranks";
 import { Decks } from "./deck";
+import { Climb } from "../farm/climb";
 import { Character, placeAt, type AvatarState as Av } from "../farm/character";
 import { randomLook } from "../farm/looks";
 import { openCreator } from "../farm/creator";
@@ -1286,7 +1287,7 @@ class CozyGame implements Game {
     this.hud.hunger(this.hunger);
     if (setting.survival) this.vitalStep(dt, now, inp);
     else if (this.hearts < 3 && (this.mendT -= dt) <= 0) { this.mendT = 20; this.hearts = Math.min(3, this.hearts + 1); this.hud.hearts(this.hearts < 3 ? this.hearts : null); }
-    this.fightStep(dt, inp); this.sneakStep(dt, inp);
+    this.fightStep(dt, inp); this.sneakStep(dt, inp); this.climbStep(dt);
     if (this.faintT >= 0) {
       this.faintT += dt; inp.fwd = 0; inp.right = 0; inp.run = false; inp.jump = false;
       if (this.faintText && this.faintT > this.faintLag) { this.hud.faint(this.faintText); this.faintText = ""; }
@@ -1852,7 +1853,7 @@ class CozyGame implements Game {
   private cellarOpen = false; private cellarT = 0;
   /** the store building you stand in, or the cellar you stand by: what it is called */
   private storeHere(): string | null {
-    const p = this.who, pr = this.property; if (!pr || !this.stores.home || p.swimming || this.decks.under(p)) return null;
+    const p = this.who, pr = this.property; if (!pr || !this.stores.home || p.held || this.decks.under(p)) return null;
     const s = pr.estate?.storeAt(p.x, p.z);
     return s ? STORE_NAME[s] : this.byCellar() ? "Cellar" : null;
   }
@@ -1955,7 +1956,7 @@ class CozyGame implements Game {
       return Math.hypot(hx - p.x, hz - p.z) < 2.9 && Math.abs(p.y - (deck.y + hs.y)) < 0.6 ? { id: "below", icon: "🪜", label: "Go below" } : carry && (this.landing = deck.landing(this.shore)) ? { id: "get-out", icon: "🪜", label: "Step ashore" } : this.spareAct ?? open;
     }
     if (this.byCellar()) return { id: "cellar", icon: "🚪", label: "Open cellar" };
-    const d = p.swimming ? null : this.h.world.doorNear(p.x, p.y, p.z, p.yaw);
+    const d = p.held ? null : this.h.world.doorNear(p.x, p.y, p.z, p.yaw);
     if (d) return { id: "door", icon: "🚪", label: d.open ? "Close door" : "Open door" };
     // by a boat of yours: her cargo, or with a crate in your arms, putting it down ashore after all
     const b = this.nearBoat(), c = this.stores.carried; if (!b) return null;
@@ -1981,7 +1982,7 @@ class CozyGame implements Game {
   private get saddled() { const d = this.driver; return d?.saddle ? d : null; }
   /** what the town's things here offer (game/places.ts) */
   private placeActs(how: "free" | "carry" | "cart" | "drive"): Action[] {
-    this.here = this.who.swimming ? [] : this.extras.flatMap((x) => x.acts?.(this.pctx) ?? []).filter((a) => (a.when ?? ["free"]).includes(how));
+    this.here = this.who.held ? [] : this.extras.flatMap((x) => x.acts?.(this.pctx) ?? []).filter((a) => (a.when ?? ["free"]).includes(how));
     return this.here.map(({ id, icon, label }) => ({ id: `pl:${id}`, icon, label }));
   }
   /** ... and what the sea round your boat does (layout.ts `afloat`) */
@@ -2117,7 +2118,7 @@ class CozyGame implements Game {
     if (fill && !moving) list.unshift(fill);
     const out = list.length ? [list[0]!, ...pickups.filter((x) => x.id !== "open-box"), ...list.slice(1)] : pickups;
     if (who && out.length < 2 && !out.some((a) => a.id === "talk")) out.push({ id: "talk", icon: "💬", label: `Talk to ${who.t.name}` });
-    const seat = !deck && out.length < 2 && p.grounded && !p.swimming ? nearSeat(this.seats(), p.x, p.footY, p.z) : null;
+    const seat = !deck && out.length < 2 && p.grounded && !p.held ? nearSeat(this.seats(), p.x, p.footY, p.z) : null;
     if (seat) out.push({ id: "sit", icon: "🪑", label: seat.kind === "table" ? "Sit on the table" : "Sit down" });
     for (const a of place) if (out.length < 2 && later.has(a.id) && !spare.has(a.id)) out.push(a);
     if (inside && out.length < 2) out.push({ id: "decorate", icon: "🔨", label: "Decorate" });
@@ -2129,7 +2130,7 @@ class CozyGame implements Game {
     if (sip && !dry && out.length < 2) out.push(sip);
     if (!sip && dry && this.vit.skin && out.length < 2) out.push({ id: "sip", icon: "💧", label: `Take a drink (${this.vit.skin})` });
     if (deckCot && out.length < 2) out.push(deckCot);
-    if (setting.pack && !deck && out.length < 2 && this.kit.held !== "axe" && this.kit.has("axe") && p.grounded && !p.swimming && !this.h.world.warmNear(p.x, p.z, "tree", 1) && this.wildTree()) out.push({ id: "chop", icon: "🪓", label: "Chop" }); // (it takes the axe out of the pack; the trees in reach are made ready for the blow first, one kind a look)
+    if (setting.pack && !deck && out.length < 2 && this.kit.held !== "axe" && this.kit.has("axe") && p.grounded && !p.held && !this.h.world.warmNear(p.x, p.z, "tree", 1) && this.wildTree()) out.push({ id: "chop", icon: "🪓", label: "Chop" }); // (it takes the axe out of the pack; the trees in reach are made ready for the blow first, one kind a look)
     for (const a of place) if (out.length < 2 && spare.has(a.id)) out.push(a);
     if (deck && out.length < 2 && deck.depth() > 1.2) out.push({ id: "dive", icon: "🏊", label: "Dive in" });
     // (the bow or the sword in hand and a wolf about: using it stays under the thumb, shouting beside it)
@@ -2215,10 +2216,10 @@ class CozyGame implements Game {
     const p = this.who, hm = this.layout.home;
     if (setting.lake) {
       const d = this.decks.under(p);
-      if (d) return !!d.spec.owned && p.grounded && !p.swimming && this.deeds().has("bedroll");
+      if (d) return !!d.spec.owned && p.grounded && !p.held && this.deeds().has("bedroll");
     }
     // (The Realm is one land with your house in it: "away" is out of sight of it, not on another island)
-    return (!this.property || (!!setting.lake && !!hm && Math.hypot(hm.x - p.x, hm.z - p.z) > 40) || this.weary) && (this.wx.hour >= 19 || this.wx.hour < SUNRISE || this.weary) && p.grounded && !p.swimming && !this.decks.under(p) && p.footY > this.scene.waterY + 0.15 && (this.deeds().has("bedroll") || this.weary);
+    return (!this.property || (!!setting.lake && !!hm && Math.hypot(hm.x - p.x, hm.z - p.z) > 40) || this.weary) && (this.wx.hour >= 19 || this.wx.hour < SUNRISE || this.weary) && p.grounded && !p.held && !this.decks.under(p) && p.footY > this.scene.waterY + 0.15 && (this.deeds().has("bedroll") || this.weary);
   }
   /** what a bed out of doors can be made of, and how much it takes: with it a night on the ground is as good as one in a bedroll */
   private get litter() { return setting.survival ? BEDDING.find((k) => (this.h.inventory[k] ?? 0) >= BED_OF) : undefined; }
@@ -2982,7 +2983,7 @@ class CozyGame implements Game {
     const f = this.aimed ?? this.foe; return f && f.off < 7 ? this.toward(f) : this.who.yaw;
   }
   private strike(let_go = false) {
-    const c = this.melee(), A = this.arms, F = this.fight; if (!c || !A || this.who.swimming || this.faintT >= 0 || F.rolling) return;
+    const c = this.melee(), A = this.arms, F = this.fight; if (!c || !A || this.who.held || this.faintT >= 0 || F.rolling) return;
     if (this.strikeT > 0) { F.queued = true; return; }
     const s = A.secs(c), k = let_go ? F.charge ?? 0 : 0; this.inRow = this.restT < s + 0.5 ? this.inRow + 1 : 0; this.restT = 0;
     this.extra = let_go ? F.loose() : null; F.queued = false; F.used(); this.aimed = this.saddled ? null : this.seek(A.blow(c, 0, null, 99).reach + 1.8);
@@ -2996,7 +2997,7 @@ class CozyGame implements Game {
     const pace = this.saddled?.driverSeat!().speed ?? 0; if (this.arms && Math.abs(pace) > TROT && (this.rode += dt) > 10) { this.rode = 0; const up = this.arms.learn("saddle", 1.5, true); if (up) this.news = { t: 0.1, text: `${SKILLS.saddle.icon} ${SKILLS.saddle.name}: level ${up.level}! ${SKILLS.saddle.adds[up.level]}` }; }
     if (!this.arms) return;
     // what is near, and what your hands are doing about it
-    const F = this.fight, p = this.who, c = this.melee(), afoot = !this.driver && !this.seated && !this.ride && !this.sitting && !this.sleeping && this.faintT < 0 && !p.swimming && this.h.mode() === "walk";
+    const F = this.fight, p = this.who, c = this.melee(), afoot = !this.driver && !this.seated && !this.ride && !this.sitting && !this.sleeping && this.faintT < 0 && !p.held && this.h.mode() === "walk";
     const free = afoot && !this.stores.carried && !this.carryingAnimal() && !this.gripping && !this.build.on && !this.hud.panelOpen;
     if ((this.seekT -= dt) <= 0) { this.seekT = 0.1; this.foe = this.seek(14); if (this.aimed) this.aimed = this.cutT >= 0 && this.foe ? this.foe : null; }
     const danger = !!this.foe?.threat;
@@ -3020,7 +3021,7 @@ class CozyGame implements Game {
       inp.run = false; const gap = this.aimed.off - this.arms.blow(c, 0, null, 99).reach * 0.7; if (gap > 0.1) { go(this.toward(this.aimed), Math.min(1, gap * 2)); inp.run = gap > 0.7; } else { inp.fwd *= 0.4; inp.right *= 0.4; }
     }
     // the button still down after a blow: a heavy one is drawn back, and falls when it is let go
-    const can = (free || !!this.saddled) && !!c && !F.guarding && !F.rolling && this.faintT < 0 && !p.swimming;
+    const can = (free || !!this.saddled) && !!c && !F.guarding && !F.rolling && this.faintT < 0 && !p.held;
     if (can && this.hud.holding === "strike" && this.strikeT <= 0) { F.wind(dt); this.h.drawBack?.(F.charge!); if (!this.saddled) { inp.run = false; inp.fwd *= 0.6; inp.right *= 0.6; } }
     else if (F.charge !== null) { if (can && F.charge > 0.2) this.strike(true); else { F.charge = null; this.h.drawBack?.(null); } }
     else if (F.queued && this.strikeT <= 0) { F.queued = false; if (can) this.strike(); }
@@ -3034,13 +3035,32 @@ class CozyGame implements Game {
       this.taught(c, hit); if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: c, saddle: !!this.saddled }, this.pctx); if (hit.fell) this.contestKill(hit.fell); buzz(hit.down ? [20, 30, 40] : X?.heavy ? 35 : 18); const stop = X?.heavy ? 0.1 : 0.055; this.h.hitch?.(stop); this.strikeT += stop; F.jolt = Math.max(F.jolt, X?.heavy ? 1 : 0.5); this.seekT = 0; break;
     }
   }
+  // ── climbing (farm/climb.ts does it; here: when you may, what it sounds like, and the ring) ──
+  private climbSaid = 0; private climbHint = false;
+  private climbStep(dt: number) {
+    if (!setting.climb) return;
+    const p = this.h.player, F = this.fight; this.climbSaid -= dt;
+    if (!p.climb) { // (a new walker for each world)
+      p.climb = new Climb(p, (x, y, z) => this.h.world.solid(x, y, z));
+      p.climbs = (x, _y, z) => { const no = this.layout.noClimb?.(x, z) ?? null; if (no && this.climbSaid <= 0) { this.climbSaid = 4; this.hud.say(no, 2.2); } return !no; };
+      p.climbed = (what) => {
+        if (what === "hand") sfx("rustle", { vol: 0.22 });
+        else if (what === "slip") { sfx("rustle", { vol: 0.8 }); buzz(60); this.hud.say("Out of breath: you lost your grip", 1.8); }
+        else { sfx("rustle", { vol: 0.55 }); buzz(what === "leap" ? 14 : 10); if (what === "hold" && !this.climbHint) { this.climbHint = true; this.hud.say("Climbing: stop on something flat to get your breath back", 3); } }
+      };
+    }
+    const c = p.climb;
+    p.canClimb = !this.driver && !this.seated && !this.ride && !this.sitting && !this.sleeping && !this.dancing && !this.fishing.busy && this.faintT < 0 && !this.h.riding() && this.h.mode() === "walk"
+      && !this.stores.carried && !this.carryingAnimal() && !this.gripping && !this.build.on && !this.helm.mapMode && this.cutT < 0 && F.charge === null && !F.rolling && !F.guarding;
+    this.hud.grip(c.on || c.left < 0.999 ? c : null);
+  }
   // ── crouching (medieval/: creeping up on what you hunt) ──
   private crouchAsk = false; private jumpHeld = false; private noticeT = 0;
   /** down with the button, up with it or with a jump; and up by itself for whatever is not done crouched (a blow, a load, a saddle) */
   private sneakStep(dt: number, inp: Input) {
     if (!setting.sneak) return;
     const p = this.h.player, F = this.fight, ask = this.crouchAsk; this.crouchAsk = false;
-    const afoot = !this.driver && !this.seated && !this.ride && !this.sitting && !this.sleeping && !this.dancing && !this.fishing.busy && this.faintT < 0 && !p.swimming && !this.h.riding() && this.h.mode() === "walk";
+    const afoot = !this.driver && !this.seated && !this.ride && !this.sitting && !this.sleeping && !this.dancing && !this.fishing.busy && this.faintT < 0 && !p.held && !this.h.riding() && this.h.mode() === "walk";
     const can = afoot && !this.stores.carried && !this.carryingAnimal() && !this.gripping && !this.build.on, busy = this.cutT >= 0 || F.charge !== null || F.rolling || F.guarding;
     if (!inp.jump) this.jumpHeld = false;
     if (p.low) {
@@ -3060,7 +3080,7 @@ class CozyGame implements Game {
   private noArrows() { if ((this.h.inventory[ARROW] ?? 0) >= 1) return false; this.hud.say("No arrows left. Look for the ones you shot, or get more from the smith", 2.6); return true; }
   readonly bow: Game["bow"] = !toolOf("bow") ? undefined : {
     ready: () => this.devWas || (this.kit.held === "bow" && (this.h.inventory[ARROW] ?? 0) >= 1 && !(this.seated || this.ride || (this.driver && !this.saddled) || this.sitting || this.sleeping || this.dancing || this.fishing.busy || this.stores.carried
-      || this.carryingAnimal() || this.gripping || this.build.on || this.faintT >= 0 || this.hud.panelOpen || this.h.player.swimming)),
+      || this.carryingAnimal() || this.gripping || this.build.on || this.faintT >= 0 || this.hud.panelOpen || this.h.player.held)),
     loosed: () => {
       const pace = this.saddled?.driverSeat!().speed ?? null; if (this.arms) { const s = this.arms.shot(pace); this.lastShot = { ...s, harm: s.harm * this.coated * (blest("bow") ? BLESS.bow.k : 1), up: pace !== null }; }
       this.contestShot(); sfx("loose"); buzz(15); if (this.devWas) return;
@@ -3113,19 +3133,19 @@ class CozyGame implements Game {
       if (sp) out.push({ id: "plant", icon: "🌱", label: seed ? `Plant ${SEEDS.find((x) => x.item === seed)!.crop.toLowerCase()}` : "No seeds" });
       if ((!sp || !seed) && (this.h.inventory.Compost ?? 0) >= 1 && this.garden.hungryNear(a.x, a.z)) out.unshift({ id: "feed", icon: "🪱", label: "Feed compost" });
     } else if (id === "hoe") {
-      if (!this.garden.emptyNear(a.x, a.z, 0.6) && !this.garden.ripeNear(a.x, a.z, 0, 0.6) && p.grounded && !p.swimming) out.push({ id: "dig", icon: "🪏", label: "Dig here" });
+      if (!this.garden.emptyNear(a.x, a.z, 0.6) && !this.garden.ripeNear(a.x, a.z, 0, 0.6) && p.grounded && !p.held) out.push({ id: "dig", icon: "🪏", label: "Dig here" });
     } else if (id === "sickle" || id === "scythe") {
       if (this.garden.ripeAround(a.x, a.z, id === "scythe" ? 2.0 : 1.0).length) out.push({ id: "reap", icon: id === "scythe" ? "🌾" : "🌙", label: "Reap" });
     } else if (id === "spade") {
-      const t = p.grounded && !p.swimming ? this.aheadThing(false) : null;
+      const t = p.grounded && !p.held ? this.aheadThing(false) : null;
       if (t) out.push({ id: "dig-up", icon: "🌳", label: `Dig up ${("t" in t ? yardOf(t.t.id)!.item.replace(/ sapling| bulbs| seeds/, "") : this.layout.grounds!.nameOf(t.id)).toLowerCase()}` });
-      if (this.property && p.grounded && !p.swimming) out.push({ id: "b-enter", icon: "🔨", label: "Build" });
+      if (this.property && p.grounded && !p.held) out.push({ id: "b-enter", icon: "🔨", label: "Build" });
     } else if (id === "axe") {
-      if (p.grounded && !p.swimming && (this.layout.grounds ? this.aheadThing(true) : setting.pack && this.wildTree())) out.push({ id: "chop", icon: "🪓", label: "Chop" });
+      if (p.grounded && !p.held && (this.layout.grounds ? this.aheadThing(true) : setting.pack && this.wildTree())) out.push({ id: "chop", icon: "🪓", label: "Chop" });
     } else if (id === "bow") {
-      if (!p.swimming) out.push((this.h.inventory[ARROW] ?? 0) >= 1 ? { id: "draw", icon: "🏹", label: "Draw", hold: true } : { id: "no-arrows", icon: "🏹", label: "No arrows" });
+      if (!p.held) out.push((this.h.inventory[ARROW] ?? 0) >= 1 ? { id: "draw", icon: "🏹", label: "Draw", hold: true } : { id: "no-arrows", icon: "🏹", label: "No arrows" });
     } else if (CLASSES.includes(id as WeaponClass)) {
-      if (!p.swimming) out.push({ id: "strike", icon: this.kit.spec.icon, label: id === "spear" ? "Thrust" : "Strike", hold: true });
+      if (!p.held) out.push({ id: "strike", icon: this.kit.spec.icon, label: id === "spear" ? "Thrust" : "Strike", hold: true });
     } else if (id === "pots") {
       if (this.pots.list.length < POTS) { const f = this.ahead(3.5), d = this.pots.canSet(f.x, f.z); if (d !== null) out.push({ id: "set-pot", icon: POT_ICON, label: `Set a ${POT}` }); }
     }

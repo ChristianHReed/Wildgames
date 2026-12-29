@@ -2,6 +2,7 @@
  * First-person walker: a 0.3 m-radius, 1.7 m-tall body that collides with the voxel world, swims in deep sea water,
  * falls, jumps and steps up small ledges (porch, ground terraces, a placed half-block is too tall).
  */
+import { Climb } from "./climb";
 import { W0, type World } from "./world";
 
 export type Input = { fwd: number; right: number; jump: boolean; run: boolean };
@@ -40,6 +41,16 @@ export class Player {
   /** crouched (the game says so, game/game.ts `sneakStep`), and how far down the eye is (0..1, eased) */
   low = false; lowK = 0;
   private swimT = 0;
+  /** climbing by hand (farm/climb.ts), where the game has it: whether hands and feet are free for it now, and what may be held on to (false: not this) */
+  climb: Climb | null = null; canClimb = false; climbs: ((x: number, y: number, z: number) => boolean) | null = null;
+  /** told of a hand moved, a hold taken, a leap, a slip */
+  climbed: ((what: "hand" | "hold" | "leap" | "slip") => void) | null = null;
+  /** on a wall, a trunk or a cliff now */
+  get climbing() { return !!this.climb?.on; }
+  /** hands and feet busy keeping you up: swimming, or climbing */
+  get held() { return this.swimming || this.climbing; }
+  hitsAt(x: number, y: number, z: number) { return this.hits(x, y, z); }
+  feetAt(x: number, y: number, z: number) { return this.feet(x, y, z); }
   /** the walking velocity (m/s, level), eased toward what the stick asks for */
   readonly vel: [number, number] = [0, 0];
   private sinceGround = 1; private wantJump = 0; private jumpWas = false;
@@ -171,6 +182,10 @@ export class Player {
     dt = Math.min(dt, 1 / 20);
     this.onExtra = !!this.extra && (this.grounded ? this.extra.solid(this.x, this.y - 0.05, this.z) : this.onExtra); // (still so in a jump off the deck)
     // in water too deep to stand in, you float with your head out and swim (no gravity, no jumping)
+    if (this.climb && !vel && this.climb.step(dt, inp, this.canClimb)) {
+      this.swimming = this.brush = this.onExtra = false; this.jumpWas = inp.jump; this.wantJump = 0; this.sinceGround = 1;
+      this.lag *= Math.exp(-dt * 14); this.sink *= Math.exp(-dt * 10); return;
+    }
     const sea = this.w.scene.sea, float = this.w.scene.waterY - FLOAT;
     this.swimming = !vel && !!sea && this.w.scene.heightAt(this.x, this.z) < float - 0.02 && this.y <= float + 0.08
       && ((!this.onExtra && this.y < float - 0.04) || !this.feet(this.x, this.y - 0.02, this.z)); // (walked in down a gentle slope: the feet are still on the bed, but the head is going under)

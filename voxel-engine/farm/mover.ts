@@ -20,7 +20,7 @@ export class Mover {
   /** put down somewhere else: no steps between there and here */
   reset(p: Player, face = p.yaw) { this.last = [p.x, p.z]; this.speed = 0; this.face = face; p.carried.fill(0); }
   /** the pose state for this frame. `aim`: turn to where the player looks (a tool in use), or to a yaw; `riding`: the bike's heading */
-  step(p: Player, dt: number, run: boolean, aim: boolean | number, riding?: number): AvatarState & { act: "ride" | "swim" | "air" | "walk" | "stand" } {
+  step(p: Player, dt: number, run: boolean, aim: boolean | number, riding?: number): AvatarState & { act: "ride" | "climb" | "swim" | "air" | "walk" | "stand" } {
     const [cx, cz, turn] = p.carried; p.carried.fill(0);
     const vx = (p.x - this.last[0] - cx) / Math.max(dt, 1e-3), vz = (p.z - this.last[1] - cz) / Math.max(dt, 1e-3), v = Math.hypot(vx, vz), jumped = v > 12;
     this.last = [p.x, p.z];
@@ -28,11 +28,13 @@ export class Mover {
     this.face += turn;
     const to = (yaw: number, k: number, most = Infinity) => { this.face += Math.max(-most * dt, Math.min(most * dt, wrap(yaw - this.face) * (1 - Math.exp(-dt * k)))); };
     if (riding !== undefined) this.face = riding;
+    else if (p.climbing) to(p.climb!.yaw, 14);
     else if (aim !== false) to(typeof aim === "number" ? aim : p.yaw, 22);
     else if (v > 0.3 && !jumped) to(Math.atan2(-vx, -vz), 18, TURN); // (face the way you go)
     return {
-      act: riding !== undefined ? "ride" : p.swimming ? "swim" : !p.grounded && Math.abs(p.vy) > 0.5 ? "air" : this.speed > 0.25 ? "walk" : "stand",
+      act: riding !== undefined ? "ride" : p.climbing ? "climb" : p.swimming ? "swim" : !p.grounded && Math.abs(p.vy) > 0.5 ? "air" : this.speed > 0.25 ? "walk" : "stand",
       x: p.x, y: p.footY, z: p.z, yaw: this.face, speed: this.speed, run, vy: p.vy, look: p.pitch, lookYaw: wrap(p.yaw - this.face),
+      climb: p.climbing ? p.climb!.ph : undefined,
       drift: cx || cz || turn ? [cx, cz, turn] : undefined,
     };
   }

@@ -1,11 +1,11 @@
 /**
  * What there is to do at the Ash (ash.ts): water from the well at its roots, gifts for the land spirits on the flat stone
- * beside it, and the deck to look out from.
+ * beside it, and the great boughs to look out from.
  *
  *  - A gift gives one blessing for a day (game/blessing.ts): heavier blows, good crops and herds, fair wind and fish, or a
  *    truer bow. Each takes any one of a few goods, all of them worth about the same (`npm run realm` checks it). One at a
  *    time: another takes its place. Asked for under the northern lights, it lasts two days.
- *  - From the deck you see the towns, the ravens where they circle, the serpent's bones and the herds nearby, each with how
+ *  - From the boughs of its crown (you climb there by hand: farm/climb.ts) you see the towns, the ravens where they circle, the serpent's bones and the herds nearby, each with how
  *    far and which way; any of them can be your mark on the map, and the compass takes you there.
  */
 import { BLESS, bless, blessing, LASTS, type Blessing } from "../game/blessing";
@@ -18,7 +18,7 @@ import { farText } from "../game/wayfind";
 import { sky } from "../farm/sky";
 import { hex, Tris } from "../farm/farm-scene";
 import { glow } from "../farm/fittings";
-import { ASH, byFoot, DECK, FOOT, onDeck, SLAB, TOP, WELL } from "./ash";
+import { aloft, ASH, SLAB, WELL } from "./ash";
 import { wellPlace } from "./town-life";
 
 /** what each blessing is asked for with: any one of these */
@@ -66,12 +66,7 @@ export function theAsh(h: (x: number, z: number) => number, sights: (c: ExtraCtx
   const list: Place[] = [
     wellPlace("ash-well", WELL[0], y, WELL[1]),
     { id: "ash-stone", near: spot(SLAB[0], y, SLAB[1], 2.3), acts: () => [{ id: "ash-gift", icon: "🎁", label: "Leave a gift", go: (c) => { c.sound("rustle"); c.panel("🎁 For the land spirits", () => giftRows(c)); } }] },
-    { id: "ash-deck", near: (x, py, z) => onDeck(x, z, py - y), acts: (_c, m) => { if (!m.get("been")) m.set("been", 1); return [
-      { id: "ash-look", icon: "👁️", label: "Look out", go: (c) => { c.sound("rustle"); c.panel("👁️ From the top of the Ash", () => look(c)); } },
-      { id: "ash-down", icon: "🪜", label: "Climb down", last: true, go: (c) => { c.sound("knock"); c.put(FOOT[0], y, FOOT[1], Math.PI * 1.25); } },
-    ]; } },
-    // (the way up is walked once; after that you know it)
-    { id: "ash-foot", near: (x, py, z) => Math.abs(py - y) < 1 && byFoot(x, z), acts: (c) => (places.of("ash-deck").get("been") ? [{ id: "ash-up", icon: "🪜", label: "Climb to the top", last: true, go: () => { c.sound("knock"); c.put(TOP.at[0], y + DECK, TOP.at[1], TOP.yaw); } }] : []) },
+    { id: "ash-boughs", near: (x, py, z) => aloft(x, z, py - y), acts: () => [{ id: "ash-look", icon: "👁️", label: "Look out", go: (c) => { c.sound("rustle"); c.panel("👁️ From the crown of the Ash", () => look(c)); } }] },
   ];
   const places = new Places("ash", list);
   const gift: number[] = []; put(GIFT, SLAB[0], y + 0.6, SLAB[1], 0.5, gift);

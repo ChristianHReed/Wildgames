@@ -48,7 +48,7 @@ type M3 = number[];
 /** where the character's own space goes in the world: rotation (column-major 3x3) and origin */
 export type Affine = { m: M3; t: V3 };
 
-export type AvatarAct = "stand" | "walk" | "air" | "swim" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "saddle" | "sit" | "sleep" | "dance" | "map";
+export type AvatarAct = "stand" | "walk" | "air" | "swim" | "climb" | "row" | "helm" | "fish" | "cook" | "push" | "ride" | "saddle" | "sit" | "sleep" | "dance" | "map";
 export type AvatarState = {
   act: AvatarAct;
   /** placement: the walker's feet and heading (yaw, the walker's convention), or a whole frame (in a boat) */
@@ -60,6 +60,8 @@ export type AvatarState = {
   aim?: V3;
   /** ground (or swimming) speed in m/s, running, vertical speed, the camera's pitch (the head follows it) */
   speed?: number; run?: boolean; vy?: number; look?: number;
+  /** climbing: how far hands and feet have gone (a whole number: each has moved once) */
+  climb?: number;
   /** crouched, on foot */
   low?: boolean;
   /** how far to the side the camera looks from the way the body faces (+ left): the head turns that way */
@@ -154,7 +156,7 @@ function topOf(m: Float32Array) { let y = TOPS.get(m); if (y === undefined) { y 
 /** acts done sitting down: a skirt lies over the lap */
 const SEATED = new Set<AvatarAct>(["row", "helm", "fish", "ride", "saddle", "sit"]);
 /** actions that keep the hands busy (no tool shown) */
-const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "ride", "sit", "sleep", "dance", "map"]);
+const BUSY = new Set<AvatarAct>(["row", "helm", "fish", "cook", "push", "swim", "climb", "ride", "sit", "sleep", "dance", "map"]);
 const IX = Object.fromEntries(PARTS.map((p, i) => [p.n, i])) as Record<Part, number>;
 /** where a part's turn is in a move's (clips.ts); the legs reach for their feet instead */
 const MOVED: Record<number, number | undefined> = Object.fromEntries((["hips", "chest", "head", "armR", "foreR", "armL", "foreL"] as const).map((n, i) => [IX[n], i]));
@@ -641,6 +643,14 @@ export class Character {
         set("foreR", lerp(0.45, 0.95, rise)); set("foreL", lerp(0.45, 0.95, rise));
         set("chest", lerp(-0.12, 0.02, rise) - 0.06 * pace); r[IX.head]![0] += lerp(-0.12, 0.06, rise);
         p.root[1] = 0.95 + this.give;
+        break;
+      }
+      case "climb": { // flat against it: a hand goes up as the other pulls, the foot under it pushes, knees out
+        const c = (s.climb ?? 0) * Math.PI * 2, a = Math.sin(c), b = Math.cos(c) * 0.5 + 0.5;
+        p.root = [0.035 * a, (0.93 + 0.02 * Math.cos(c * 2)) * 1, -0.02]; p.rootR = [-0.06, 0, -0.05 * a];
+        set("armR", 2.45 + 0.42 * a, 0, 0.3); set("armL", 2.45 - 0.42 * a, 0, -0.3); set("foreR", 0.55 - 0.45 * a); set("foreL", 0.55 + 0.45 * a);
+        set("thighR", 0.82 - 0.5 * a, 0, 0.42); set("thighL", 0.82 + 0.5 * a, 0, -0.42); set("shinR", -1.05 + 0.55 * a); set("shinL", -1.05 - 0.55 * a);
+        set("chest", -0.04, 0.07 * a, 0); set("head", 0.3 + look * 0.3 + 0.05 * b, 0.12 * a);
         break;
       }
       case "swim": {

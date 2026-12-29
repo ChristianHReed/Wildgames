@@ -1448,7 +1448,7 @@ export function start(S0: Scene) {
   /** a tap or click: the tool acts once where it landed */
   const act = (ndc: [number, number], kind: Tool = tool) => {
     if (mode === "walk" && useThing(ndc)) return;
-    if (riding) return;
+    if (riding || player.climbing) return;
     if (game?.tap(ndc)) return;
     if (kind === "bow") { shoot(ndc, 0.35); return; }
     if (GAME_TOOLS.has(kind)) return; // (the game's tools act only through the game)

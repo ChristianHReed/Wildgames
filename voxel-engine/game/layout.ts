@@ -65,6 +65,8 @@ export type Layout = {
   /** where the barn goes, and the ground whose animals are yours for it to keep (the rest are the town's), if they are not a piece you place */
   barn?: { x: number; z: number; yaw: number }; homestead?: Rect;
   /** building pieces to put up (🔨 Build ▸ 🧱, game/pieces.ts), and why nothing may be built at a place (null: it may) */
+  /** why what is here can't be climbed, if it can't (Setting.climb) */
+  noClimb?(x: number, z: number): string | null;
   pieces?: { defs: readonly PieceDef[]; no(x: number, z: number): string | null };
   /** things that lie about to be found each day (game/beachcomb.ts), if not along the shore: where they may lie, and how many a day */
   finds?: { kind: "wood"; spots: [number, number, number][]; perDay: number };
