@@ -40,6 +40,8 @@ export class Loader {
   private turn = 0;
   private pin: [number, number] | null = null;
   private at: Fit | null = null;
+  /** the nearest place that would do, when it can't go where you point: kept till you point elsewhere */
+  private found: { key: string; load: unknown; at: Fit | null } | null = null;
   /** the preview for the viewer */
   ghost = { mesh: new Float32Array(0), v: 0 };
   /** placing something aboard now */
@@ -54,6 +56,12 @@ export class Loader {
     const t = this.pin ?? [mx + fx * d - fz * SIDE, mz + fz * d + fx * SIDE];
     const body = [{ x: mx, y: feet, z: mz, r: 0.3, why: "Step back a little" }];
     this.at = b.spot(size, t[0], t[1], this.turn, feet, this.pin ? 0.3 : 0.6, body);
+    if (!this.at.ok) { // (no room there: the nearest place aboard that has some)
+      const key = [t[0], t[1], mx, mz, feet].map((v) => Math.round(v * 5)).join() + this.turn, f = this.found;
+      const good = f && f.key === key && f.load === b.loads && (!f.at || b.spot(size, f.at.at[0], f.at.at[2], f.at.at[3], feet).ok);
+      if (!good) this.found = { key, load: b.loads, at: b.berth(size, t[0], t[1], this.turn, feet, body) };
+      this.at = this.found!.at ?? this.at;
+    }
     const out: number[] = [], [x, y, z, yaw] = this.at.at, c = this.at.ok ? OK : NO, local: number[] = [];
     put(model(), x, y, z, yaw, local, 40.55);
     // its foot marked out under it: green where it can go, red where it can't
@@ -71,7 +79,7 @@ export class Loader {
     const h = aimAboard(b, eye, dir, me); if (!h) return false;
     // (on cargo: squarely on top of it, turned as it is; elsewhere just there)
     const l = h.c ? b.loads.find((o) => o.c === h.c)! : null, to: [number, number] = l ? [l.at[0], l.at[2]] : [h.p[0], h.p[2]];
-    const now = this.at?.at, again = !!this.pin && !!now && (l ? Math.hypot(now[0] - to[0], now[2] - to[1]) < 0.12 : Math.hypot(now[0] - to[0], now[2] - to[1]) < Math.max(size.hw, size.hd));
+    const now = this.at?.at, again = !!this.pin && !!now && (Math.hypot(this.pin[0] - to[0], this.pin[1] - to[1]) < 0.3 || (l ? Math.hypot(now[0] - to[0], now[2] - to[1]) < 0.12 : Math.hypot(now[0] - to[0], now[2] - to[1]) < Math.max(size.hw, size.hd)));
     if (again) return true;
     // (a tap on the side of the preview itself, its line running on to the floor behind it)
     if (this.pin && now && this.hits(b, now, size, eye, dir)) return true;
