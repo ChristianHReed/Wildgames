@@ -55,13 +55,15 @@ type BlowKind = "slam" | "sweep" | "throw";
 const BLOWS: Record<BlowKind, { more: number; after: number }> = { slam: { more: 1, after: 1.5 }, sweep: { more: 0.8, after: 1.1 }, throw: { more: 1.1, after: 1.6 } };
 /** how near it notices somebody (m): on their feet, crouched, crouched behind it; how near it stops to talk, and hears an answer; how long it waits for one (s); how far it follows (m) */
 const SEES = { up: 30, low: 9, behind: 4 }, TALKS = 4.6, HEARS = 7.5, WAITS = 24, FOLLOWS = 70;
+/** how much nearer a quiet cloak lets you come (as with the beasts, wildlife.ts) */
+const faint = (p: { hush: number }) => (1 + p.hush) / 2;
 /** how long a right answer, a wrung stone, a meal keep it (s); an hour is 75 s */
 const PONDERS = 62, SORE = 40, EATS = (food: string) => Math.min(60, 16 + (FOOD[food] ?? 10) * 0.55);
 const SEEN = 230, ROOM = 0.8, STONING = 3.2, GONE_BY = 700;
 
 type Mood = "in" | "roam" | "come" | "wait" | "angry" | "busy" | "sore" | "dead" | "stoning";
 const MOODS: readonly Mood[] = ["in", "roam", "come", "wait", "angry", "busy", "sore", "dead", "stoning"], KINDS: readonly BlowKind[] = ["slam", "sweep", "throw"];
-type Person = { seat: number; x: number; y: number; z: number; v: number; safe: boolean; low: boolean };
+type Person = { seat: number; x: number; y: number; z: number; v: number; safe: boolean; low: boolean; /** the share of their steps' sound that gets out (a quiet cloak) */ hush: number };
 export type Troll = { i: number; id: TrollId; x: number; y: number; z: number; yaw: number; v: number; mood: Mood; /** in this mood so long, and for so long yet (s) */ t: number; left: number; ph: number; hurt: number;
   /** harm taken since it last staggered; reeling so long yet; whom it is after; its blow and how far on; ready for another in; not got nearer for so long */
   sway: number; stun: number; at: number; blow: BlowKind | null; bt: number; rest: number; stuck: number; near: number; goal: readonly [number, number]; pose: Pose; /** its hide has been taken */ bare: boolean;
@@ -127,7 +129,7 @@ export class Trolls implements Extra {
   private buf = new Float32Array(0); private sight = new Sight();
   readonly all: Troll[] = TROLL_IDS.map((id, i) => ({ i, id, x: DEN.x, y: FLOOR, z: DEN.z, yaw: DEN.yaw, v: 0, mood: "in", t: 0, left: 0, ph: i * 2, hurt: 0, sway: 0, stun: 0, at: -1, blow: null, bt: 0, rest: 0, stuck: 0, near: 99, goal: WAY[HOME]!, pose: stand(id), bare: false }));
   private rocks: { x: number; y: number; z: number; vx: number; vy: number; vz: number; harm: number; from: string; mine: boolean }[] = [];
-  private you: Person = { seat: 0, x: 0, y: 0, z: 0, v: 0, safe: true, low: false }; private folk: Person[] = [this.you];
+  private you: Person = { seat: 0, x: 0, y: 0, z: 0, v: 0, safe: true, low: false, hush: 1 }; private folk: Person[] = [this.you];
   /** how far the den's stone is rolled back (0: shut) */
   door = 0;
   private here = false; private was = false; private ctx: ExtraCtx | null = null; private tellT = 0; private warned = -9; private t = 0; private blowT = 0;
@@ -178,8 +180,8 @@ export class Trolls implements Extra {
   private person(seat: number) { return this.folk.find((p) => p.seat === seat); }
   private people(c: ExtraCtx, dt: number) {
     const P = c.host.player, Y = this.you, v = dt > 0 ? Math.hypot(P.x - Y.x, P.z - Y.z) / dt : 0;
-    Object.assign(Y, { v: Y.v + ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6), x: P.x, y: P.footY, z: P.z, low: P.low, safe: c.seated || P.swimming || !!c.away?.(), seat: c.seat?.() ?? 0 });
-    this.folk = [Y, ...(c.friends?.() ?? []).map((f): Person => { const p = this.folk.find((o) => o !== Y && o.seat === f.seat), w = p && dt > 0 ? Math.hypot(f.x - p.x, f.z - p.z) / dt : 0; return { seat: f.seat, x: f.x, y: f.y, z: f.z, v: p ? p.v + ((w < 14 ? w : 0) - p.v) * Math.min(1, dt * 6) : 0, safe: f.safe, low: !!f.low }; })];
+    Object.assign(Y, { v: Y.v + ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6), x: P.x, y: P.footY, z: P.z, low: P.low, hush: c.hush?.() ?? 1, safe: c.seated || P.swimming || !!c.away?.(), seat: c.seat?.() ?? 0 });
+    this.folk = [Y, ...(c.friends?.() ?? []).map((f): Person => { const p = this.folk.find((o) => o !== Y && o.seat === f.seat), w = p && dt > 0 ? Math.hypot(f.x - p.x, f.z - p.z) / dt : 0; return { seat: f.seat, x: f.x, y: f.y, z: f.z, v: p ? p.v + ((w < 14 ? w : 0) - p.v) * Math.min(1, dt * 6) : 0, safe: f.safe, low: !!f.low, hush: f.hush ?? 1 }; })];
   }
   private quiet(c = this.ctx) { return !!c && this.paid === nightOf(c.clock()); }
 
@@ -225,7 +227,7 @@ export class Trolls implements Extra {
       const p = this.person(a.at); if (!p || p.safe || apart(p, a) > FOLLOWS || apart(p, TROLL_LAND) > TROLL_LAND.r + 8) { if ((a.left += dt) > (p?.safe && apart(p, a) < 12 ? 6 : 2)) this.send(a, "roam"); a.v *= 0.9; }
       else { a.left = 0; this.fight(a, p, dt, c); const d = apart(p, a); face = p; if (!a.blow && a.stun <= 0 && d > S.reach * 0.72) { to = this.way(a, p.x, p.z); pace = S.run; if (!to) a.stuck += dt * 2; } if (d < a.near - 0.4) { a.near = d; a.stuck = 0; } else { a.near = Math.max(a.near - dt * 0.1, d < 6 ? 99 : a.near); a.stuck += dt; } }
     } else {
-      if (who && !this.quiet() && !late && a.mood === "roam") { const back = Math.abs(turnTo(Math.atan2(who.x - a.x, who.z - a.z), a.yaw)) > 1.8, far = who.low ? (back ? SEES.behind : SEES.low) : SEES.up; if (off < far && Math.abs(who.y - a.y) < 14 && !this.all.some((o) => o !== a && (o.mood === "come" || o.mood === "wait" || o.mood === "busy") && o.at === who!.seat)) { a.at = who.seat; this.send(a, "come"); this.roar(a, 0.7); } }
+      if (who && !this.quiet() && !late && a.mood === "roam") { const back = Math.abs(turnTo(Math.atan2(who.x - a.x, who.z - a.z), a.yaw)) > 1.8, far = (who.low ? (back ? SEES.behind : SEES.low) : SEES.up) * faint(who); if (off < far && Math.abs(who.y - a.y) < 14 && !this.all.some((o) => o !== a && (o.mood === "come" || o.mood === "wait" || o.mood === "busy") && o.at === who!.seat)) { a.at = who.seat; this.send(a, "come"); this.roar(a, 0.7); } }
       if (a.mood === "come" || a.mood === "wait") {
         const p = this.person(a.at), d = p ? apart(p, a) : 999; face = p ?? null;
         if (!p || this.quiet() || late || d > 48 || (p.safe && d > HEARS)) this.send(a, "roam");
@@ -388,7 +390,7 @@ export class Trolls implements Extra {
       return done;
     },
     foes: (x, z, far) => this.abroad.flatMap((a): Foe[] => { const off = Math.hypot(a.x - x, a.z - z) - ROOM; return off > far ? [] : [{ x: a.x, z: a.z, off, name: TROLLS[a.id].name, icon: "🧌", left: Math.max(0, 1 - a.hurt / TROLLS[a.id].tough), threat: a.mood === "angry" && a.at === this.you.seat }]; }),
-    noticed: () => { let best: Troll | null = null; for (const a of this.abroad) if (a.mood === "roam" && !this.quiet() && apart(a, this.you) < 34 && (!best || apart(a, this.you) < apart(best, this.you))) best = a; return best && { icon: "🧌", name: TROLLS[best.id].name, heed: clamp(1 - (apart(best, this.you) - SEES.low) / 24, 0, 1), gone: false }; },
+    noticed: () => { let best: Troll | null = null; for (const a of this.abroad) if (a.mood === "roam" && !this.quiet() && apart(a, this.you) < 34 && (!best || apart(a, this.you) < apart(best, this.you))) best = a; return best && { icon: "🧌", name: TROLLS[best.id].name, heed: clamp(1 - (apart(best, this.you) - SEES.low * faint(this.you)) / 24, 0, 1), gone: false }; },
     reel: (x, z, secs) => { const a = this.abroad.filter((o) => o.mood === "angry").sort((p, q) => apart(p, { x, z }) - apart(q, { x, z }))[0]; if (a && apart(a, { x, z }) < 2.5) { a.blow = null; this.ask(a, "reel", { n: secs }); } },
   };
   /** for the quests: the nearest that is about, or where they are to be found */
@@ -432,7 +434,7 @@ export class Trolls implements Extra {
   private choose(c: PlaceCtx, title: string, thief = false) {
     const key = "hoard", now = nightOf(c.clock()) + 1000;
     c.panel(title, () => (this.took[key] === now ? [{ icon: "🪙", name: "Nothing loose on top", sub: "They heap more on it by tomorrow night", btn: "", ok: false, go: () => {} }] : this.heap(c).map(([k, n]): Row => ({ icon: k === "coins" ? "🪙" : c.icon(k), name: k === "coins" ? `${n} coins` : `${n} ${label(k).toLowerCase()}`, sub: k === "coins" ? "" : `Worth ${n * priceOf(k)} 🪙`, btn: "Take", ok: true, go: () => {
-      if (this.took[key] === now) return; this.took[key] = now; this.save(); if (k === "coins") c.paid(n); else c.give(k, n); c.sound("rustle"); c.close(); const by = thief ? this.abroad.filter((a) => a.mood !== "busy" && a.mood !== "sore" && apart(a, c.me) < 45) : []; for (const a of by) this.ask(a, "mad", { y: "My shinies" });
+      if (this.took[key] === now) return; this.took[key] = now; this.save(); if (k === "coins") c.paid(n); else c.give(k, n); c.sound("rustle"); c.close(); const by = thief ? this.abroad.filter((a) => a.mood !== "busy" && a.mood !== "sore" && apart(a, c.me) < 45 * faint(this.you)) : []; for (const a of by) this.ask(a, "mad", { y: "My shinies" });
       c.say(`${k === "coins" ? `+${n} 🪙` : `+${n} ${c.icon(k)} ${label(k).toLowerCase()}`}${by.length ? ". Somebody heard that" : thief ? ". Nobody heard" : ""}`, 3); } }))));
   }
   private places: Place[] = [

@@ -68,7 +68,7 @@ type One = { id: number; kind: Walker; home: Barrow; bed: { x: number; y: number
   /** what I did to it stands until then, whatever is heard; where it was last heard to be */ held: number; goal?: number[];
   /** where it was a while ago, to see whether it gets on (else it squeezes past the stones, and tries the other way round) */
   mark?: [number, number, number]; squeeze?: number; other?: boolean };
-type Person = { seat: number; x: number; y: number; z: number; v: number; safe: boolean; low: boolean; in: Barrow | null };
+type Person = { seat: number; x: number; y: number; z: number; v: number; safe: boolean; low: boolean; /** the share of their steps' sound that gets out (a quiet cloak) */ hush: number; in: Barrow | null };
 
 export const isNight = (hour = sky.hour) => hour < 5.5 || hour > 20.5;
 /** winter nights, when the lights are in the sky, they are at their most restless */
@@ -86,7 +86,7 @@ export class Dead implements Extra, TalkInteraction {
   mesh: Float32Array = new Float32Array(0); v = 0; readonly snowless = true;
   private buf = new Float32Array(200000); private readonly sight = new Sight();
   readonly all: One[]; private t = 0; private heed: Record<string, number> = {}; private warned = false; private ctx: ExtraCtx | null = null;
-  private you: Person = { seat: 0, x: 0, y: 0, z: 0, v: 0, safe: true, low: false, in: null }; private folk: Person[] = [this.you];
+  private you: Person = { seat: 0, x: 0, y: 0, z: 0, v: 0, safe: true, low: false, hush: 1, in: null }; private folk: Person[] = [this.you];
   private fires: readonly XZ[] = []; private day = 0; private tellT = 0; private listens: (XZ | null)[] = [null, null]; private saved = "";
   private readonly key = `${setting.save}island-dead-1`;
   /** `lit`: the fires that burn now; `laid`: one of them was put to rest by you; `words`: what Ketil and Asa say */
@@ -130,7 +130,7 @@ export class Dead implements Extra, TalkInteraction {
     let who: Person | null = null, d = Infinity;
     for (const p of this.folk) if (this.may(a, p)) {
       const off = apart(a, p), inside = p.in === a.in; // (through the stones they see nothing)
-      if (off < d && inside && off < (p.low ? LOW : p.v > 5 ? SEES + 5 : SEES) && (!p.in || !p.low || stirred || off < 2.2)) { d = off; who = p; }
+      if (off < d && inside && off < (p.low ? LOW : p.v > 5 ? SEES + 5 : SEES) * (1 + p.hush) / 2 && (!p.in || !p.low || stirred || off < 2.2)) { d = off; who = p; }
     }
     if (who) { a.at = who; a.mood = "after"; if (who === this.you) this.comes(a); else this.net.post?.({ k: "comes", to: who.seat, id: a.id }); return; }
     if (!up && !stirred) { a.mood = "home"; a.tx = a.bed.x; a.tz = a.bed.z; return; }
@@ -263,7 +263,7 @@ export class Dead implements Extra, TalkInteraction {
   // ── each frame ──
   update(dt: number, t: number, c: ExtraCtx) {
     dt = Math.min(dt, 0.1); this.t = t; this.ctx = c; const P = c.host.player, Y = this.you, v = dt > 0 ? Math.hypot(P.x - Y.x, P.z - Y.z) / dt : 0;
-    Y.v += ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6); Y.x = P.x; Y.z = P.z; Y.y = P.footY; Y.safe = c.seated || P.swimming || !!c.away?.(); Y.low = !!P.low; Y.seat = c.seat?.() ?? 0; Y.in = insideOf(Y.x, Y.y, Y.z);
+    Y.v += ((v < 14 ? v : 0) - Y.v) * Math.min(1, dt * 6); Y.x = P.x; Y.z = P.z; Y.y = P.footY; Y.safe = c.seated || P.swimming || !!c.away?.(); Y.low = !!P.low; Y.hush = c.hush?.() ?? 1; Y.seat = c.seat?.() ?? 0; Y.in = insideOf(Y.x, Y.y, Y.z);
     const near = Math.hypot(Y.x - B.x, Y.z - B.z) < NEAR;
     if (!near) { if (this.mesh.length) { this.mesh = new Float32Array(0); this.v++; } this.folk = [Y]; if (this.all.some((a) => a.mood !== "rest" && a.mood !== "ash" && a.goal === undefined)) for (const a of this.all) if (a.mood !== "ash") { if (a.mood === "burn") a.mood = "ash"; else this.bed(a); } this.warned = false; this.heed = {}; return; }
     this.day = Math.floor(c.clock().day); this.fires = this.lit(); this.friends(c, dt);
@@ -271,7 +271,7 @@ export class Dead implements Extra, TalkInteraction {
     if (mine) {
       for (const o of BARROWS) { // (what is heard in each tomb)
         let h = this.heed[o.id] ?? 0; const quiet = !this.folk.some((p) => p.in === o && !p.safe);
-        for (const p of this.folk) if (p.in === o && !p.safe && p.v > 0.3) h += dt * p.v * (p.low ? EAR.creep : p.v > 5 ? 1 : EAR.walk);
+        for (const p of this.folk) if (p.in === o && !p.safe && p.v > 0.3) h += dt * p.v * p.hush * (p.low ? EAR.creep : p.v > 5 ? 1 : EAR.walk);
         const was = this.heed[o.id] ?? 0; h -= dt * (quiet ? 0.12 : EAR.forget); this.heed[o.id] = clamp(h, 0, AWAKE); if (was < 1 && h >= 1 && this.all.some((a) => a.home === o && a.mood === "rest")) this.wake(o);
       }
       for (const a of this.all) { a.goal = undefined; this.step(a, dt, c); }
@@ -366,7 +366,7 @@ export class Dead implements Extra, TalkInteraction {
   private mine() { return this.keeper() === this.you.seat; }
   private friends(c: ExtraCtx, dt: number) {
     const list = (c.friends?.() ?? []).filter((f) => Math.hypot(f.x - B.x, f.z - B.z) < NEAR); if (!list.length && this.folk.length === 1) return;
-    this.folk = [this.you, ...list.map((f) => { const p = this.folk.find((o) => o !== this.you && o.seat === f.seat) ?? { seat: f.seat, x: f.x, y: f.y, z: f.z, v: 0, safe: true, low: false, in: null }, v = dt > 0 ? Math.hypot(f.x - p.x, f.z - p.z) / dt : 0; p.v += ((v < 14 ? v : 0) - p.v) * Math.min(1, dt * 6); p.x = f.x; p.y = f.y; p.z = f.z; p.safe = f.safe; p.low = !!f.low; p.in = insideOf(f.x, f.y, f.z); return p; })];
+    this.folk = [this.you, ...list.map((f) => { const p = this.folk.find((o) => o !== this.you && o.seat === f.seat) ?? { seat: f.seat, x: f.x, y: f.y, z: f.z, v: 0, safe: true, low: false, hush: 1, in: null }, v = dt > 0 ? Math.hypot(f.x - p.x, f.z - p.z) / dt : 0; p.v += ((v < 14 ? v : 0) - p.v) * Math.min(1, dt * 6); p.x = f.x; p.y = f.y; p.z = f.z; p.safe = f.safe; p.low = !!f.low; p.hush = f.hush ?? 1; p.in = insideOf(f.x, f.y, f.z); return p; })];
   }
   private ask(a: One, m: Record<string, unknown>) { this.net.post?.({ ...m, to: this.keeper(), id: a.id }); }
   private tell(dt: number, mine: boolean) {
