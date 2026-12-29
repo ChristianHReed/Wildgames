@@ -48,7 +48,7 @@ export type LightSpec = { p: V3; box: number[]; k: number;
   night?: boolean; rgb?: readonly number[];
   /** half the width of its glass (m), if not a lantern's 10 cm: what covers it when it is put out (game/lamps.ts) */
   glass?: number;
-  /** no lamp of anybody's: it can't be put out (the light in a barrow) */
+  /** no lamp of anybody's: it can't be put out (the light in a barrow, the elves' own) */
   fixed?: boolean };
 /**
  * Somewhere to sit in its part's space: the middle of the seat's top `p`, its half size along x and z (level, square to

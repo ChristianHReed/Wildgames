@@ -53,7 +53,7 @@ export type Look = {
 /** what the weather has them wearing over their clothes (game/weather.ts) */
 export type Weather = { jumper?: boolean; oilskin?: boolean;
   /** armor over it all (game/arms.ts, by id; armory.ts): on the head, the body and the legs, and a shield (on the arm when a hand weapon is held) */
-  helm?: string; body?: string; legs?: string; shield?: string };
+  helm?: string; body?: string; legs?: string; shield?: string; /** down the back, under the pack */ cloak?: string };
 
 // (these lists are saved by place: add to the end, never in the middle. `order` is how the creator shows them)
 /** body types, for either body at either age: how much wider (or narrower) than the usual one each measurement is, and

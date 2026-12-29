@@ -298,11 +298,11 @@ export class Character {
   /** stop following the player's look */
   dispose() { this.follow?.(); this.follow = null; }
   private dressFor(w: Weather | undefined) {
-    const k = `${w?.oilskin ? "o" : w?.jumper ? "j" : ""}|${w?.helm ?? ""}|${w?.body ?? ""}|${w?.legs ?? ""}`;
+    const k = `${w?.oilskin ? "o" : w?.jumper ? "j" : ""}|${w?.helm ?? ""}|${w?.body ?? ""}|${w?.legs ?? ""}|${w?.cloak ?? ""}`;
     if (k !== this.wkey) {
       // (armor goes over the clothes themselves: an oilskin or a thick jumper would not fit under it)
       this.models = buildParts(this.look, w?.body ? { helm: w.helm } : w ?? {}); this.wkey = k;
-      const a = armorParts(this.look, w?.body, w?.legs, w?.helm === "mail-coif"); this.plates = PARTS.map((p) => (a[p.n] ? chunky(a[p.n]!.slice(), 1, p.n === "chest" ? 1.02 : 1) : null));
+      const a = armorParts(this.look, w?.body, w?.legs, w?.helm === "mail-coif", w?.cloak); this.plates = PARTS.map((p) => (a[p.n] ? chunky(a[p.n]!.slice(), 1, p.n === "chest" ? 1.02 : 1) : null));
     }
     return this.models;
   }
@@ -1137,7 +1137,7 @@ export class Character {
 
   /** what hangs on the belt and the back; returns how many things lie on the back (a shield goes over them) */
   private hang(s: AvatarState, emit: (m: Float32Array, R: M3, P: readonly number[], stride: number) => void) {
-    const K = s.kit!, B = this.body, body = s.outfit?.body, thick = body ? 0.028 : 0, deep = K.pack === undefined ? 0 : packDepth(K.pack); let layer = 0;
+    const K = s.kit!, B = this.body, body = s.outfit?.body, thick = (body ? 0.028 : 0) + (s.outfit?.cloak ? 0.022 : 0), deep = K.pack === undefined ? 0 : packDepth(K.pack); let layer = 0;
     const put = (m: Float32Array, a: Slung) => { const R = this.R[IX[a.part]]!, Z = norm(sub(a.edge, scl(a.up, dot(a.edge, a.up)))); emit(m, mm(R, [...cross(a.up, Z), ...a.up, ...Z]), this.at(a.part, a.at), 7); };
     if (K.pack !== undefined) emit(packMesh(K.pack, B, thick), this.R[IX.chest]!, this.P[IX.chest]!, 7);
     const id = this.inHand, own = this.held(s), list = own && !K.worn.includes(own) ? [...K.worn, own] : K.worn;

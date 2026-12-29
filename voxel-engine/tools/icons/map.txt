@@ -270,3 +270,7 @@ ph:circle#b8402f 🔴
 ph:flower-tulip 🌸 🌷
 ph:square#2f8f8a teal
 ph:square#8cc0e0 sky
+troll 🧌
+kettle 🫖
+heartstone 💗
+trollhide 🦎
