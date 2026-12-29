@@ -6,7 +6,7 @@
  * place shows its rows (`makeRows`); the backpack's Make tab shows them all, and says where to go for the rest.
  * A weapon or a piece of armor comes to you as a deed (game/arms.ts), so there is only ever one of each to make.
  */
-import { gearOf, tell } from "./arms";
+import { gearOf, isWeapon, tell } from "./arms";
 import { PACKS } from "./pack";
 import { label } from "./cook";
 import { toolOf, type ToolId } from "./kit";
@@ -61,7 +61,7 @@ export function doMake(c: PlaceCtx, m: Make) {
   c.feed(-3); c.sound(m.at === "hand" ? "rustle" : "knock"); c.buzz?.(20);
   const s = outOf(c, m);
   if ("item" in o) { c.give(o.item, o.n); c.say(m.said ?? `${s.icon} ${s.name}`, 1.8); }
-  else if ("gear" in o) c.gain?.(o.gear);
+  else if ("gear" in o) { c.gain?.(o.gear); const g = gearOf(o.gear); if (g && isWeapon(g)) c.forged?.(); }
   else if ("pack" in o) { c.gain?.(o.pack); c.say(`🎒 ${s.name}: ${s.sub}. Everything is in it already`, 2.6); }
   else if ("tool" in o) { c.learnTool?.(o.tool); c.say(`${s.icon} ${s.name}. ${s.sub}`, 2.6); }
   else { c.close(); c.stores.lift(c.stores.add({ kind: o.box, items: {}, x: p.x, y: p.footY, z: p.z, yaw: p.yaw })); c.say(`${s.icon} ${s.name}: set it down where you want it`, 2.6); }

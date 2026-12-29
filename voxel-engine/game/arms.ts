@@ -7,6 +7,8 @@
  *    the body, the legs, the back (a cloak) and the arm (a shield).
  *  - `SKILLS`: one for each class, and one for shooting from the saddle. They grow by use: with the harm you do, and
  *    more for what you bring down. A practice post teaches the first two levels, the rest is learnt in the woods.
+ *  - Weapons wear with every blow that strikes, and break (`Arms.strain`). A broken one stays yours, in the pack, until a blacksmith
+ *    mends it or you do (`SKILLS.mend`).
  *  - `Arms`: what you wield and wear and what you have learnt; it works out a blow (`blow`), a shot (`shot`), what a
  *    bite does to you (`bitten`) and how much it all weighs.
  *
@@ -14,13 +16,14 @@
  * you a piece. The models are farm/armory.ts. Kept in localStorage "island-arms-1".
  */
 import { setting } from "./setting";
+import { nums } from "./nums";
 import { carvedRune, THOUGHT_LEARNS, WIN_HARM } from "./runes";
 import type { ToolId } from "./kit";
 import type { PlaceCtx, Row } from "./places";
 
 export type WeaponClass = "sword" | "seax" | "spear" | "waraxe" | "great" | "throw" | "bow";
 export type Slot = "head" | "body" | "legs" | "back" | "shield";
-export type SkillId = WeaponClass | "saddle";
+export type SkillId = WeaponClass | "saddle" | "mend";
 /** what can be smeared on a blade and on arrowheads: how many times the harm, and for how long (s). A land fills it (medieval/terms.ts) */
 export const COATS: Record<string, { harm: number; secs: number }> = {};
 export const CLASSES: WeaponClass[] = ["sword", "seax", "spear", "waraxe", "great", "throw", "bow"];
@@ -42,6 +45,8 @@ export type Weapon = Base & { cls: WeaponClass;
   reach: number; secs: number; stun: number;
   /** a bow: the seconds to a full draw; one made for the saddle is as quick there */
   draw?: number; saddle?: boolean;
+  /** how many blows it stands (none told: by its price, `lastsOf`) */
+  lasts?: number;
   /** a bow: an arrow that goes past close by is not heard */
   quiet?: boolean;
   /** it takes both hands: no shield */
@@ -65,20 +70,20 @@ export const GEAR: Gear[] = [
   W("longsword", "sword", "Longsword", "🗡️", 260, 1.15, 2.1, 0.56, 0.9, "Longer and heavier, for both hands", { both: true }),
   W("barrow-sword", "sword", "Barrow blade", "🗡️", 320, 1.05, 1.9, 0.5, 1.0, "Old iron out of the mounds. The dead don't get up from it", { made: true, lays: true }),
   W("hewing-sword", "sword", "Hewing sword", "⚔️", 130, 0.95, 1.75, 0.52, 1.2, "One edge, and heavy toward the point. It bites deep"),
-  W("grave-sword", "sword", "Grave sword", "🗡️", 90, 0.9, 1.85, 0.5, 0.9, "One of the barrow-dead held it for a very long time", { won: true, scrap: ["Barrow iron", 1] }),
+  W("grave-sword", "sword", "Grave sword", "🗡️", 90, 0.9, 1.85, 0.5, 0.9, "One of the barrow-dead held it for a very long time", { won: true, scrap: ["Barrow iron", 1], lasts: 60 }),
   W("river-sword", "sword", "River sword", "🗡️", 300, 1.1, 1.9, 0.43, 0.9, "Steel folded till it runs like water. Nobody makes these now", { won: true }),
   W("ring-sword", "sword", "Ring sword", "🗡️", 420, 1.3, 1.95, 0.5, 1.1, "Gold and garnets, and a ring a jarl swore on", { won: true }),
-  W("flint-knife", "seax", "Flint knife", "⟦seax⟧", 12, 0.4, 1.2, 0.34, 0.4, "Sharp as glass, and about as strong", { made: true }),
+  W("flint-knife", "seax", "Flint knife", "⟦seax⟧", 12, 0.4, 1.2, 0.34, 0.4, "Sharp as glass, and about as strong", { made: true, lasts: 45 }),
   W("seax", "seax", "Seax", "⟦seax⟧", 60, 0.55, 1.3, 0.33, 0.5, "The knife everybody carries. It cuts bread as well"),
   W("war-seax", "seax", "War seax", "⟦seax⟧", 190, 0.8, 1.5, 0.37, 0.6, "As long as your forearm, with one good edge", { won: true }),
   W("smiths-seax", "seax", "Dwarf-made seax", "⟦seax⟧", 310, 0.95, 1.4, 0.32, 0.7, "Black iron and gold runes. It has never been sharpened, and never needed it", { won: true }),
   W("boar-spear", "spear", "Boar spear", "🔱", 90, 0.85, 2.7, 0.62, 0.8, "Keeps teeth at a distance"),
   W("winged-spear", "spear", "Winged spear", "🔱", 240, 1.2, 3.0, 0.64, 1.0, "A long blade with wings below it, made for riders too"),
-  W("flint-spear", "spear", "Flint spear", "🔱", 30, 0.65, 2.5, 0.64, 0.7, "Flint on an ash pole, bound with rawhide", { made: true }),
+  W("flint-spear", "spear", "Flint spear", "🔱", 30, 0.65, 2.5, 0.64, 0.7, "Flint on an ash pole, bound with rawhide", { made: true, lasts: 45 }),
   W("serpent-spear", "spear", "Serpent spear", "🔱", 230, 1.35, 3.1, 0.62, 1.1, "A splinter of the world serpent on an ash pole: nothing holds a point like it", { made: true }),
   W("hewing-spear", "spear", "Hewing spear", "🔱", 270, 1.15, 2.8, 0.58, 1.1, "A blade like a short sword's on a long shaft: it cuts as well as it stabs", { won: true }),
-  W("oak-club", "waraxe", "Oak club", "⟦greatclub⟧", 15, 0.7, 1.5, 0.78, 1.3, "A root end and a good swing", { made: true }),
-  W("grave-axe", "waraxe", "Grave axe", "🪓", 70, 1.0, 1.65, 0.82, 1.4, "Rust, and an edge under the rust. Its owner may want it back", { won: true, scrap: ["Barrow iron", 1] }),
+  W("oak-club", "waraxe", "Oak club", "⟦greatclub⟧", 15, 0.7, 1.5, 0.78, 1.3, "A root end and a good swing", { made: true, lasts: 50 }),
+  W("grave-axe", "waraxe", "Grave axe", "🪓", 70, 1.0, 1.65, 0.82, 1.4, "Rust, and an edge under the rust. Its owner may want it back", { won: true, scrap: ["Barrow iron", 1], lasts: 60 }),
   W("bearded-axe", "waraxe", "Bearded axe", "⟦beardaxe⟧", 150, 1.1, 1.65, 0.72, 1.4, "Light and hooked: quicker than it looks"),
   W("war-axe", "waraxe", "War axe", "🪓", 120, 1.2, 1.7, 0.85, 1.5, "Slow, and it hits hard"),
   W("mace", "waraxe", "Flanged mace", "🔨", 250, 1.5, 1.6, 0.9, 2.4, "Nothing gets up quickly from this"),
@@ -152,7 +157,20 @@ export const SKILLS: Record<SkillId, { name: string; icon: string; how: string; 
     adds: ["", "Steady hand: drawn 15% sooner", "Arrows do 15% more", "Quick draw: drawn 30% sooner", "Arrows do 30% more", "Clean shot: 40% more in the chest or the head"] },
   saddle: { name: "Mounted archery", icon: "🏇", how: "Grows with every arrow that strikes from horseback, and a little as you ride",
     adds: ["", "Sure seat: your aim sways a third less", "You draw as quickly mounted as on foot", "Steady at a trot: hardly any sway below a gallop", "Steady at a gallop: little sway at any pace", "Parting shot: arrows loosed at a gallop do half as much again"] },
+  mend: { name: "Mending", icon: "🛠️", how: "Grows as you mend your weapons and make new ones. A blacksmith teaches you to start",
+    adds: ["", "Mend weapons yourself, wherever you are, to three fifths of new", "Mending takes half the iron, wood or stone", "What you mend is as good as new", "A light hand: your weapons wear a quarter slower", "Master's edge: what you mend lasts half as long again"] },
 };
+// ───────────────────────── wear and mending ─────────────────────────
+/** how many blows that strike (of a bow: shots) a weapon stands before it breaks: the dearer, the longer; flint, plain wood and grave iron the least */
+export const lastsOf = (w: Weapon) => w.lasts ?? Math.min(220, Math.round((w.cls === "bow" ? 120 : w.cls === "throw" ? 110 : 90) + w.price * 0.25));
+/** what it is mended with, and how much of that when it is broken */
+export const mendsWith = (w: Weapon): readonly [string, number] => [w.cls === "bow" || /^(oak|troll)-club$/.test(w.id) ? "Wood" : /^flint-|^serpent-/.test(w.id) ? "Flint" : w.id === "boulder-club" ? "Stone" : "Iron", w.cls === "bow" ? 4 : Math.min(3, 1 + Math.round(w.price / 200))];
+/** a lesson from a blacksmith: his price, and what it teaches */
+export const LESSON = 40;
+/** the share of new that a beginner's mending gets a weapon back to; a master's */
+const PATCHED = 0.6, BETTER = 1.5;
+/** what a mended weapon teaches, from broken to new; and a weapon made */
+const MENDED = 36, MADE = 15;
 export const levelOf = (points: number) => { let l = 0; while (l < MASTER && points >= LEARN[l + 1]!) l++; return l; };
 
 /** one blow as it lands: what the animals' side needs to know of it (layout.ts `Quarry.cut`) */
@@ -177,14 +195,16 @@ export type Learnt = { id: SkillId; level: number };
 /** galloping, as far as shooting and couching go (m/s); a trot */
 export const GALLOP = 9.5, TROT = 2.6;
 
-type Save = { hold?: Partial<Record<WeaponClass, string>>; wear?: Partial<Record<Slot, string | null>>; points?: Partial<Record<SkillId, number>>; spare?: string | null };
+type Save = { hold?: Partial<Record<WeaponClass, string>>; wear?: Partial<Record<Slot, string | null>>; points?: Partial<Record<SkillId, number>>; used?: Record<string, number>; spare?: string | null };
 export class Arms {
   /** the weapon carried of each class (null: you have none), and the armor worn */
   hold: Record<WeaponClass, Weapon | null> = { sword: null, seax: null, spear: null, waraxe: null, great: null, throw: null, bow: null };
   wear: Record<Slot, Armor | null> = { head: null, body: null, legs: null, back: null, shield: null };
   /** the shield you used last, while it is in the pack */
   private spare: string | null = null;
-  points: Record<SkillId, number> = { sword: 0, seax: 0, spear: 0, waraxe: 0, great: 0, throw: 0, bow: 0, saddle: 0 };
+  points: Record<SkillId, number> = { sword: 0, seax: 0, spear: 0, waraxe: 0, great: 0, throw: 0, bow: 0, saddle: 0, mend: 0 };
+  /** the blows each weapon has struck since it was new or mended, by its id (under 0: a master mended it) */
+  private used: Record<string, number> = {};
   private key = `${setting.save}island-arms-1`;
   /** `owned`: the ids you have been given or have bought (your deeds) */
   constructor(private owned: () => ReadonlySet<string>) {}
@@ -197,12 +217,13 @@ export class Arms {
     for (const k of Object.keys(this.points) as SkillId[]) this.points[k] = Math.max(0, +(s.points?.[k] ?? 0) || 0);
     for (const c of CLASSES) { const g = gearOf(s.hold?.[c] ?? ""); this.hold[c] = g && isWeapon(g) && g.cls === c && this.has(g) ? g : null; }
     for (const k of SLOTS) { const g = gearOf(s.wear?.[k] ?? ""); this.wear[k] = g && !isWeapon(g) && g.slot === k && this.has(g) ? g : null; }
+    this.used = nums(s.used); for (const k in this.used) if (!gearOf(k)) delete this.used[k];
     this.spare = typeof s.spare === "string" ? s.spare : null;
     this.settle();
   }
   save() {
     const ids = <K extends string>(o: Record<K, Gear | null>) => Object.fromEntries(Object.entries<Gear | null>(o).map(([k, g]) => [k, g?.id ?? null])), points = Object.fromEntries(Object.entries(this.points).map(([k, v]) => [k, Math.round(v * 10) / 10]));
-    try { localStorage.setItem(this.key, JSON.stringify({ hold: ids(this.hold), wear: ids(this.wear), points, ...(this.spare ? { spare: this.spare } : {}) })); } catch { /* private mode */ }
+    try { localStorage.setItem(this.key, JSON.stringify({ hold: ids(this.hold), wear: ids(this.wear), points, used: Object.fromEntries(Object.entries(this.used).map(([k, v]) => [k, Math.round(v * 10) / 10])), ...(this.spare ? { spare: this.spare } : {}) })); } catch { /* private mode */ }
   }
   /** a class you own something of has a weapon to hand */
   private settle() { for (const c of CLASSES) this.hold[c] ??= GEAR.find((g): g is Weapon => isWeapon(g) && g.cls === c && this.has(g)) ?? null; }
@@ -237,11 +258,38 @@ export class Arms {
   /** what a hit teaches */
   static worth(h: Hit) { return h.practice ? 2.5 : h.harm * 8 + (h.down ? 12 : 0); }
 
+  // ── wear and mending ──
+  /** how much is left in a weapon: 1 as new, 0 broken (over 1: a master mended it) */
+  left(w: Weapon) { return Math.max(0, 1 - (this.used[w.id] ?? 0) / lastsOf(w)); }
+  broken(w: Weapon | null | undefined) { return !!w && this.left(w) <= 0; }
+  /** the weapon of this class that you carry has struck (or stopped) so many blows: what came of it */
+  strain(c: WeaponClass, n = 1): "broke" | "thin" | null {
+    const w = this.hold[c]; if (!w || this.broken(w)) return null;
+    const was = this.left(w); this.used[w.id] = (this.used[w.id] ?? 0) + n * (this.level("mend") >= 4 ? 0.75 : 1); const now = this.left(w); this.save();
+    return now <= 0 ? "broke" : was > 0.2 && now <= 0.2 ? "thin" : null;
+  }
+  /** another whole one of the class, to take up when one breaks: first one that is held the same way */
+  whole(c: WeaponClass) { const w = this.hold[c]; return this.list().filter((g): g is Weapon => isWeapon(g) && g.cls === c && g !== w && !this.broken(g)).sort((a, b) => +(!!b.both === !!w?.both) - +(!!a.both === !!w?.both) || this.left(b) - this.left(a))[0] ?? null; }
+  /** how far your own mending gets it: a share of new */
+  get mendsTo() { const l = this.level("mend"); return l >= 5 ? BETTER : l >= 3 ? 1 : l >= 1 ? PATCHED : 0; }
+  /** what it takes you to mend it as it is now (null: you can't, or it would be no better for it) */
+  toMend(w: Weapon): readonly [string, number] | null { const gap = Math.min(1, this.mendsTo) - this.left(w); if (gap < 0.05) return null; const [k, n] = mendsWith(w); return [k, Math.max(1, Math.ceil(n * gap * (this.level("mend") >= 2 ? 0.5 : 1)))]; }
+  /** what a blacksmith asks to make it as new (0: there is nothing to do) */
+  asks(w: Weapon) { const gap = 1 - this.left(w); return gap < 0.05 ? 0 : Math.max(2, Math.ceil(gap * (8 + w.price * 0.1))); }
+  /** mended, by a smith or by you (`own`), who learn by it */
+  mend(w: Weapon, own = false): Learnt | null { const gap = Math.max(0, Math.min(1, this.mendsTo) - this.left(w)); this.used[w.id] = own ? lastsOf(w) * (1 - this.mendsTo) : 0; if (this.used[w.id] === 0) delete this.used[w.id]; this.save(); return own ? this.learn("mend", gap * MENDED) : null; }
+  /** a weapon came off your own anvil */
+  forged(): Learnt | null { return this.learn("mend", MADE); }
+  /** a blacksmith showed you how */
+  taught(): Learnt | null { return this.learn("mend", Math.max(0, LEARN[1]! - this.points.mend)); }
+  /** in words */
+  state(w: Weapon) { const l = this.left(w); return l <= 0 ? "Broken" : l >= 0.995 ? (l > 1.02 ? "Better than new" : "As new") : `${Math.max(1, Math.round(l * 100))}% left`; }
+
   // ── runes (game/runes.ts) ──
   /** how much harder a weapon hits for the rune carved into it */
   private edge(w: Weapon) { return this.owned().has(carvedRune("win", w.id)) ? WIN_HARM : 1; }
   /** `tell`, with what is carved into this one */
-  told(g: Gear) { return `${tell(g)}${isWeapon(g) && this.edge(g) > 1 ? ` · Winning rune: ${pct(WIN_HARM - 1)} more harm` : ""}`; }
+  told(g: Gear) { return `${isWeapon(g) ? `${this.state(g)} · ` : ""}${tell(g)}${isWeapon(g) && this.edge(g) > 1 ? ` · Winning rune: ${pct(WIN_HARM - 1)} more harm` : ""}`; }
 
   // ── fighting ──
   /** the time from one blow to the next (s) */

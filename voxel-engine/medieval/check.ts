@@ -285,6 +285,10 @@ for (const g of GEAR) {
   if (!gearMesh(g.id).length) problems.push(`${g.name} has no model`);
   if (!tell(g) || !g.blurb) problems.push(`${g.name} says nothing of itself`);
 }
+// (every weapon wears out, and can be mended: by a smith, and by your own hand as far as you have learnt)
+{ const every = new Set(GEAR.map((g) => g.id)); for (const w of GEAR) { if (!isWeapon(w)) continue; const A = new Arms(() => every); A.use(w); let n = 0; while (!A.broken(w) && n < 2000) { A.strain(w.cls); n++; }
+  if (n < 40 || n > 260) problems.push(`${w.name} breaks after ${n} blows`); if (A.toMend(w)) problems.push(`${w.name} can be mended by someone who never learnt it`); if (!(A.asks(w) > 0)) problems.push(`no smith mends ${w.name}`);
+  A.taught(); const m = A.toMend(w); if (!m || !(priceOf(m[0]) > 0)) problems.push(`${w.name} can't be mended by hand${m ? `: ${m[0]} is nowhere to be had` : ""}`); A.mend(w, true); if (A.broken(w) || A.left(w) > 0.7) problems.push(`${w.name} is mended to ${A.left(w)} by a beginner`); A.mend(w); if (A.left(w) !== 1) problems.push(`a smith leaves ${w.name} at ${A.left(w)}`); } }
 // (a weapon no shop sells and no bench makes must be somewhere: on a monster, in a rack or a crate, or given for something done)
 const GIVEN = ["jotun-axe"];
 for (const g of GEAR) if (isWeapon(g) && g.won && !source(g.id) && !GIVEN.includes(g.id)) problems.push(`${g.name} is won, and nothing has it`);

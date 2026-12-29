@@ -86,10 +86,10 @@ export class Drops implements Extra {
   }
   private act(key: string, c: PlaceCtx): PlaceAct {
     const d = this.lie[key]!, g = gearOf(d.w)!, name = g.name.toLowerCase(), mine = !!c.has?.(d.w), [item, n] = scrapOf(g);
-    return { id: `drop:${key}`, icon: g.icon, label: mine ? `Take the ${name} for its ${item.toLowerCase()}` : `Take the ${name}`, go: () => {
+    return { id: `drop:${key}`, icon: g.icon, label: mine && c.renews?.(d.w) ? `Change your worn ${name}` : mine ? `Take the ${name} for its ${item.toLowerCase()}` : `Take the ${name}`, go: () => {
       if (this.lie[key] !== d) return;
       this.took[key] = d.day; delete this.lie[key]; this.look = 0; this.save(); this.net.post?.({ k: "took", key });
-      sfx("lift"); if (mine) { c.give(item, n); c.say(`${g.icon} You have one already. +${n} ${item.toLowerCase()} out of it`, 2.2); } else c.gain?.(d.w); c.save();
+      sfx("lift"); if (mine && c.renews?.(d.w)) c.renew!(d.w); else if (mine) { c.give(item, n); c.say(`${g.icon} You have one already. +${n} ${item.toLowerCase()} out of it`, 2.2); } else c.gain?.(d.w); c.save();
     } };
   }
   acts(c: PlaceCtx): PlaceAct[] {
@@ -157,7 +157,7 @@ export function found(h: Ground): Shown[] {
       const day = Math.floor(c.clock().day) + 1, last = m.get("had"); c.sound("knock");
       if (last && day >= last && day - last < (k.back ?? REFILL)) { c.say("🧰 Only straw. Somebody may leave something here in a few days", 2); return; }
       m.set("had", day); const id = k.arms.find((a) => !c.has?.(a));
-      if (id) c.gain?.(id); else { const g = gearOf(k.arms[(day + k.id.length) % k.arms.length]!)!, [item, n] = scrapOf(g); c.give(item, n); c.give("Arrow", 4); c.say(`🧰 Another ${g.name.toLowerCase()}. +${n} ${item.toLowerCase()} out of it, and 4 arrows`, 2.6); }
+      const old = k.arms.find((a) => c.renews?.(a)); if (old) c.renew!(old); else if (id) c.gain?.(id); else { const g = gearOf(k.arms[(day + k.id.length) % k.arms.length]!)!, [item, n] = scrapOf(g); c.give(item, n); c.give("Arrow", 4); c.say(`🧰 Another ${g.name.toLowerCase()}. +${n} ${item.toLowerCase()} out of it, and 4 arrows`, 2.6); }
       c.save();
     } }) }];
   });

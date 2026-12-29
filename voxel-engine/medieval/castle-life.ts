@@ -49,6 +49,7 @@ const armourer: Trade = {
   id: "armourer", name: "Armoury", icon: "🛡️", who: "Ulric", hours: [7, 20], buys: [{ item: "Leather", n: 4, price: 26 }, { item: "Hide", n: 4, price: 13 }, { item: "Troll hide", n: 2, price: 72 }],
   chore: { icon: "🧽", name: "Scour the mail", sub: "Sand, vinegar, and an hour of shaking", pay: 10, hunger: 9, done: "🧽 Every ring shines. All thirty thousand. +10 🪙" },
   more: (x) => [
+    { icon: "🛠️", name: "Mend weapons", sub: "As good as new, for coins. Or learn to do it yourself", btn: "Look", ok: true, go: () => x.panel("🛠️ Ulric mends", () => x.mends?.("Ulric") ?? []) },
     { icon: "⚔️", name: "Weapons", sub: "Swords, spears, axes, maces and bows", btn: "Look", ok: true, go: () => x.panel("⚔️ Ulric's weapons", () => armsRows(x, "weapons")) },
     { icon: "🛡️", name: "Armor and shields", sub: "Worn as soon as you buy it. A bite hurts less", btn: "Look", ok: true, go: () => x.panel("🛡️ Ulric's armor", () => armsRows(x, "armor")) },
     { icon: x.icon(ARROW), name: `${SHEAF} arrows`, sub: `Good iron heads · you have ${Math.floor(x.bag[ARROW] ?? 0)}`, btn: `Buy ${SHEAF}`, ok: x.coins() >= SHEAF, go: () => { if (x.pay(SHEAF)) x.give(ARROW, SHEAF); } },
