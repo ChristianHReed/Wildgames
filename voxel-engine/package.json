@@ -32,6 +32,7 @@
     "recipes": "esbuild game/recipe-check.ts --bundle --platform=node --log-level=warning | node -",
     "realm": "esbuild medieval/check.ts --bundle --platform=node --target=es2022 --loader:.bin=binary --log-level=warning --outfile=_work/realm-check.cjs && node _work/realm-check.cjs",
     "pieces": "esbuild medieval/pieces-check.ts --bundle --platform=node --target=es2022 --loader:.bin=binary --log-level=warning --outfile=_work/pieces-check.cjs && node --max-old-space-size=4000 _work/pieces-check.cjs",
+    "blueprint": "esbuild tools/blueprint/build.ts --bundle --platform=node --target=es2022 --loader:.bin=binary --log-level=warning --outfile=_work/blueprint.cjs && node _work/blueprint.cjs",
     "structure": "esbuild medieval/structure-check.ts --bundle --platform=node --target=es2022 --loader:.bin=binary --log-level=warning --outfile=_work/structure-check.cjs && node --max-old-space-size=4000 _work/structure-check.cjs",
     "loops": "esbuild game/loop-check.ts --bundle --platform=node --log-level=warning | node -",
     "sizes": "esbuild farm/sizes.ts --bundle --platform=node --log-level=warning | node --expose-gc --max-old-space-size=4000 - "
