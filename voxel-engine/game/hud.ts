@@ -6,6 +6,7 @@
  */
 import { setting } from "./setting";
 import type { Grade } from "./fishing";
+import type { Road, RoadItem } from "./roads";
 
 const CSS = `
 body.g-on{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--tut:0px;
@@ -47,10 +48,10 @@ body.g-on{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)
 #g-sheet #view::before{content:"🗺 "}
 
 /* (The Realm: what you open most on top, the rest in tabs, so all of it fits the screen: menu()) */
-#g-sheet.tabbed{width:min(356px,calc(100vw - 16px - var(--sl) - var(--sr)));grid-template-columns:repeat(4,1fr);gap:5px;background:rgba(22,38,44,.95)}#g-sheet.tabbed.on{display:grid}
+#g-sheet.tabbed{width:min(356px,calc(100vw - 16px - var(--sl) - var(--sr)));grid-template-columns:repeat(10,1fr);gap:5px;background:rgba(22,38,44,.95)}#g-sheet.tabbed.on{display:grid}
 #g-sheet.tabbed .off{display:none!important}#g-sheet.tabbed .name{display:none}
-#g-sheet.tabbed>*{grid-column:span 2;min-width:0;box-sizing:border-box}#g-sheet.tabbed>button{padding:0 9px;font-size:14px;line-height:1.15}
-#g-sheet.tabbed>.quick{grid-column:span 1;height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 2px;font-size:12px;text-align:center;background:linear-gradient(rgba(92,62,36,.95),rgba(58,38,22,.95));border:1.5px solid #c9a04a}
+#g-sheet.tabbed>*{grid-column:span 5;min-width:0;box-sizing:border-box}#g-sheet.tabbed>button{padding:0 9px;font-size:14px;line-height:1.15}
+#g-sheet.tabbed>.quick{grid-column:span 2;height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 2px;font-size:12px;text-align:center;background:linear-gradient(rgba(92,62,36,.95),rgba(58,38,22,.95));border:1.5px solid #c9a04a}
 #g-sheet.tabbed>.quick b{font-size:23px;line-height:1}
 #g-sheet.tabbed>#g-sound{grid-row:span 3}
 #g-sheet .tabs{grid-column:1/-1!important;display:flex;gap:4px;border-bottom:1px solid var(--g-edge);padding-bottom:5px}
@@ -262,6 +263,34 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride:not(.g-reins) #ju
 .t-ans button:first-child{background:#28624d;color:#fff;grid-column:1/-1}
 .t-ans button:last-child:nth-child(even){grid-column:1/-1}
 .t-ans button:active{transform:scale(.98);filter:brightness(.94)}
+/* ── (The Realm) your rank, always on the screen, under what is in your hand; and the road maps it opens: roads() ── */
+#g-badge{display:none;position:fixed;left:calc(8px + var(--sl));top:calc(130px + var(--st) + var(--tut));z-index:4;width:110px;min-height:38px;box-sizing:border-box;grid-template-columns:22px 1fr;gap:0 6px;align-items:center;padding:5px 8px 9px;border-radius:12px;border-color:#c9a04a;font:750 11.5px/1.12 system-ui,sans-serif;text-align:left;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+body.g-ranked:not(.h-helm):not(.h-sea):not(.g-building):not(.g-dev):not(.g-rod) #g-badge{display:grid}
+#g-badge b{font-size:20px;line-height:1;text-align:center}#g-badge span{overflow-wrap:anywhere}
+#g-badge i{position:absolute;left:8px;right:8px;bottom:4px;height:3px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden}#g-badge u{display:block;height:100%;background:#ffd24a;transition:width .4s}
+#g-badge:active{transform:scale(.96)}#g-badge.up{animation:gcoin .5s 3}
+@media(orientation:portrait){body.pad-on #g-badge{top:calc(156px + var(--st) + var(--tut))}html body.g-ranked.g-on.g-hint:not(.g-tut) #help{left:calc(126px + (100vw - 134px)/2)!important;max-width:calc(100vw - 142px)}}
+.r-h{margin:14px 2px 0;font:750 12.5px/1 system-ui,sans-serif;letter-spacing:.04em;color:#8a6a48}
+.r-card{display:flex;width:100%;gap:10px;align-items:center;margin:7px 0 0;padding:10px 12px;border-radius:14px;background:#f3ecdd;color:#2b241b;text-align:left;font:inherit;touch-action:manipulation}
+.r-card.on{background:#fff0c9;box-shadow:inset 0 0 0 2px #f0b44a}.r-card:active{filter:brightness(.95)}
+.r-card .n{flex:none;font-size:25px;width:32px;text-align:center}.r-card .t{flex:1;min-width:0;font-weight:600;font-size:12.5px;color:#7a6a58}.r-card .t b{display:block;font-size:15.5px;color:#28624d}.r-card .t em{display:block;font-style:normal;font-size:12.5px;margin-top:4px;color:#4a4238}
+.r-card .c{flex:none;color:#7a6a58;font-size:15px}
+.r-dots{display:flex;gap:3px;margin-top:5px}.r-dots i{flex:1;height:7px;border-radius:4px;background:#ddd2bc;overflow:hidden}.r-dots u{display:block;height:100%;background:#28624d}.p-sum .r-dots i{background:rgba(255,255,255,.25)}.p-sum .r-dots u{background:#ffd24a}
+.r-back{display:flex;gap:7px;margin:2px 0 6px}.r-back button{flex:1;min-height:42px;padding:6px 10px;border-radius:12px;background:#ece5d6;color:#2b241b;font:700 14px system-ui,sans-serif}.r-back button.on{background:#28624d;color:#fff}
+.r-how{margin:0 0 10px;padding:9px 12px;border-radius:12px;background:#eef4ea;font-size:13px;line-height:1.35;color:#3d382f}.r-how b{display:block;color:#28624d;margin-bottom:2px}.r-how div+div{margin-top:4px}
+.r-stop{position:relative;margin-left:11px;padding:0 0 18px 24px;border-left:4px solid #e3dbc9}.r-stop:last-of-type{border-left-color:transparent}
+.r-stop::before{content:"";position:absolute;left:-13px;top:-1px;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid #cfc5b2;box-sizing:border-box}
+.r-stop.done{border-left-color:#28624d}.r-stop.done::before,.r-stop.here::before{content:"✓";background:#28624d;border-color:#28624d;color:#fff;font:800 12px/16px system-ui,sans-serif;text-align:center}
+.r-stop.here::before{box-shadow:0 0 0 5px rgba(240,180,74,.55)}.r-stop.next::before{border-color:#f0b44a}
+.r-stop>.hd{display:flex;gap:8px;align-items:baseline;font-weight:800;font-size:16px;color:#2b241b}.r-stop>.hd span{flex:1}.r-stop>.hd small{flex:none;font-weight:650;font-size:12.5px;color:#7a6a58}.r-stop.later>.hd{color:#6d6152}
+.r-you{display:inline-block;margin:3px 0 2px;padding:3px 9px;border-radius:9px;background:#f0b44a;color:#2a1a08;font:800 12px/1.2 system-ui,sans-serif}
+.r-stop ul{margin:4px 0 0;padding:0;list-style:none;font-size:13.5px;line-height:1.4;color:#2b241b}.r-stop ul li::before{content:"✦ ";color:#c9a24a}
+.r-go{margin:6px 0 2px;font-size:12.5px;font-weight:650;color:#7a5a1c}.r-go i{display:block;height:8px;margin-top:3px;border-radius:4px;background:#ece5d6;overflow:hidden}.r-go u{display:block;height:100%;background:#f0b44a}
+.r-got{margin-top:5px;font-size:13px;font-weight:600;line-height:1.5;color:#28624d}
+.r-it{display:flex;gap:9px;align-items:center;margin-top:7px;padding:8px 10px;border-radius:12px;background:#f6f0e3}.r-it.next{background:#fff0c9}.r-it.locked{opacity:.85}
+.r-it .ic{flex:none;width:28px;font-size:23px;text-align:center}.r-it .tx{flex:1;min-width:0;font-size:12.5px;line-height:1.35;color:#4a4238}.r-it .tx b{font-size:14.5px;color:#2b241b}.r-it .tx em{font-style:normal;font-weight:700;color:#7a5a1c}.r-it .tx i{display:block;font-style:normal;color:#7a6a58;margin-top:2px}
+.r-it.own b{color:#28624d}.r-it button{flex:none;min-width:72px;min-height:44px;padding:8px 10px;border-radius:12px;background:#28624d;color:#fff;font:700 14px system-ui,sans-serif}.r-it button:disabled{background:#cfc5b2}
+@media(prefers-reduced-motion:reduce){#g-badge.up{animation:none}}
 /* ── the upgrade path: where you are, what's next, what each step opens up ── */
 #g-coins{pointer-events:auto;cursor:pointer;position:relative;overflow:hidden;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #g-coins small{font-weight:600;font-size:12px;opacity:.8}
@@ -332,6 +361,12 @@ export type PathView = {
     steps: { icon: string; name: string; cost: number; state: "own" | "next" | "open" | "locked"; note: string; unlocks: string[]; where: string; btn: string; ok: boolean; go: () => void }[] }[];
 };
 
+/** the road maps (game/roads.ts): all of them, or the one picked */
+export type RoadsView = { roads: Road[]; pick: Road | null; /** the one the badge shows, and whether you chose it */ shown: string; pinned: boolean;
+  /** the next thing to buy */
+  next: { icon: string; name: string; note: string; share: number; go: () => void } | null;
+  go: (id: string | null) => void; pin: (id: string) => void };
+
 /** the backpack's screen: a card for what is picked, chips to choose from, and grids of slots */
 export type SlotsView = {
   chips?: { label: string; on: boolean; go: () => void }[];
@@ -389,6 +424,8 @@ export class Hud {
     slot.querySelector(".slot")!.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onTool(); });
     slot.querySelector(".off")!.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onOff(); });
     slot.querySelector(".seed")!.addEventListener("click", (e) => { e.stopPropagation(); this.onSeed(); });
+    const badge = mk("g-badge", "div", "<b></b><span></span><i><u></u></i>"); badge.classList.add("g-glass"); badge.setAttribute("role", "button");
+    badge.addEventListener("pointerdown", (e) => e.stopPropagation()); badge.addEventListener("click", (e) => { e.stopPropagation(); this.sheet(false); this.onRank(); });
     const skyEl = mk("g-sky", "div", "<span></span><em></em>"); skyEl.classList.add("g-glass");
     skyEl.setAttribute("role", "button"); skyEl.setAttribute("aria-label", "Weather and clothes");
     skyEl.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -939,6 +976,58 @@ export class Hud {
       }
     });
     p.insertAdjacentHTML("beforeend", `<div class="p-end">Sell fish, food and jars at a market to earn coins. Tap 🪙 any time to see this.</div>`);
+    p.classList.add("on"); p.scrollTop = keep;
+  }
+  /** the badge was tapped */
+  onRank: () => void = () => {};
+  private badged = "";
+  /** your rank, on the screen all the time (null: this land shows none) */
+  badge(r: { icon: string; name: string; share: number } | null) {
+    const say = r ? `${r.icon}|${r.name}|${r.share.toFixed(2)}` : ""; if (say === this.badged) return;
+    const up = !!r && !!this.badged && this.badged.split("|")[0] === r.icon && this.badged.split("|")[1] !== r.name; this.badged = say;
+    document.body.classList.toggle("g-ranked", !!r); if (!r) return;
+    const e = this.el["g-badge"]!, [icon, name, bar] = [...e.children] as HTMLElement[];
+    icon!.textContent = r.icon; name!.textContent = r.name; (bar!.firstElementChild as HTMLElement).style.width = `${(r.share * 100).toFixed(0)}%`; e.setAttribute("aria-label", `Your rank: ${r.name}. Open the road maps`);
+    if (up) { e.classList.remove("up"); void e.offsetWidth; e.classList.add("up"); }
+  }
+  /**
+   * The road maps. First all of them as cards: what you are on each, how far along, and what comes next. Then one at a time,
+   * from the bottom rank to the top: what each takes, gives and opens, and where you are.
+   */
+  roads(v: RoadsView) {
+    const p = this.el["g-panel"]!, r = v.pick, keep = this.frame(r ? `${r.icon} ${r.title}` : "🎖️ Ranks & road maps");
+    const el = (tag: string, cls: string, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
+    const tap = (e: HTMLElement, go: () => void) => { e.addEventListener("click", (ev) => { ev.stopPropagation(); go(); }); return e; };
+    const dots = (o: Road) => `<div class="r-dots" role="img" aria-label="${o.at} of ${o.of}">${Array.from({ length: o.of }, (_, i) => `<i><u style="width:${i < o.at ? 100 : i === o.at ? (o.share * 100).toFixed(0) : 0}%"></u></i>`).join("")}</div>`;
+    if (!r) {
+      if (v.next) p.appendChild(tap(el("div", "p-sum", `<div class="big">${v.next.icon}</div><div class="tx"><b>Next to buy: ${W(v.next.name)}</b><small>${W(v.next.note)}</small><div class="p-bar"><u style="width:${(v.next.share * 100).toFixed(0)}%"></u></div></div>`), v.next.go));
+      let group = "";
+      for (const o of v.roads) {
+        if (o.group !== group) p.appendChild(el("div", "r-h", W(group = o.group)));
+        p.appendChild(tap(el("button", `r-card${o.id === v.shown ? " on" : ""}`, `<div class="n">${o.icon}</div><div class="t">${W(o.title)}<b>${W(o.rank)}</b>${dots(o)}<em>${W(o.left)}${o.open ? ` · ${o.open} open to you` : ""}</em></div><div class="c">▸</div>`), () => v.go(o.id)));
+      }
+      p.appendChild(el("div", "p-end", "The one with the gold edge is on your screen. Tap the badge under your tools any time to come here."));
+      p.classList.add("on"); p.scrollTop = keep; return;
+    }
+    const bar = el("div", "r-back"), on = v.shown === r.id;
+    bar.append(tap(Object.assign(el("button", "", W("↩️ All road maps"))), () => v.go(null)), tap(el("button", on && v.pinned ? "on" : "", on && v.pinned ? "✓ On screen" : "Keep on screen"), () => v.pin(r.id))); p.appendChild(bar);
+    p.appendChild(el("div", "p-sum", `<div class="big">${r.icon}</div><div class="tx"><b>${W(r.rank)}</b><small>${W(r.left)}</small>${dots(r)}</div>`));
+    p.appendChild(el("div", "r-how", `<b>${r.stops.length ? "How you move up" : "What these are"}</b>${r.how.map((h) => `<div>${W(h)}</div>`).join("")}`));
+    const item = (i: RoadItem) => {
+      const e = el("div", `r-it ${i.state}`, `<div class="ic">${i.icon}</div><div class="tx"><b>${W(i.name)}</b> <em>${i.state === "own" ? "✓ Yours" : `${i.state === "locked" ? "🔒 " : ""}${W(i.note)}`}</em><br>${i.does.map(W).join(" · ")}${i.where && i.state !== "own" ? `<i>📍 ${W(i.where)}</i>` : ""}</div>`);
+      if (i.btn) { const b = tap(el("button", "", W(i.btn)), i.go!) as HTMLButtonElement; b.disabled = !i.ok; e.appendChild(b); }
+      return e;
+    };
+    for (const s of r.stops) {
+      const d = el("div", `r-stop ${s.state}`, `<div class="hd"><span>${W(s.name)}</span><small>${W(s.need)}</small></div>${s.state === "here" ? `<div class="r-you">You are here</div>` : ""}`);
+      if (s.state === "next") d.appendChild(el("div", "r-go", `${W(r.left)}<i><u style="width:${(r.share * 100).toFixed(0)}%"></u></i>`));
+      if (s.gives.length) d.appendChild(el("ul", "", s.gives.map((g) => `<li>${W(g)}</li>`).join("")));
+      const own = s.items.filter((i) => i.state === "own"); // (what is yours already takes a line; the rest say what they are for)
+      if (own.length) d.appendChild(el("div", "r-got", own.map((i) => `✓ ${i.icon} ${W(i.name)}`).join(" · ")));
+      for (const i of s.items) if (i.state !== "own") d.appendChild(item(i));
+      p.appendChild(d);
+    }
+    if (r.more?.items.length) { if (r.more.title) p.appendChild(el("div", "r-h", W(r.more.title))); for (const i of r.more.items) p.appendChild(item(i)); }
     p.classList.add("on"); p.scrollTop = keep;
   }
   /** the tools slot was tapped (open the tray), or the seed chip beside it (the next seed) */

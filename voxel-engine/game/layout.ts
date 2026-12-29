@@ -4,6 +4,7 @@
  * `yaw` the engine's way: the bow lies along (cos yaw, 0, −sin yaw)). The island scene reserves these places and
  * keeps them flat and clear and exports them (island-scene.ts `ISLAND_LAYOUT`); `CURRENT_ISLAND` fits the small island of PR 22.
  */
+import type { Road } from "./roads";
 import type { PieceDef } from "./pieces";
 import type { Blow, Hit, Shot, WeaponClass } from "./arms";
 import type { Talk } from "./talk";
@@ -230,7 +231,7 @@ export type Extra = { mesh: Float32Array; v: number; snowless?: boolean; update(
   /** fires of its own to cook at, burning now (game/campfire.ts); and lay one where you stand (null: done; or why not) */
   readonly hearths?: readonly import("./kitchen").Spot[]; layFire?(c: PlaceCtx): string | null;
   /** where you are bound, for the top of the screen; what it marks on the map; and its list, on a tap */
-  guide?(c: PlaceCtx): Guide | null; chart?(c: ExtraCtx): { x: number; z: number; name: string; color: string }[]; log?(c: PlaceCtx): void;
+  guide?(c: PlaceCtx): Guide | null; chart?(c: ExtraCtx): { x: number; z: number; name: string; color: string }[]; log?(c: PlaceCtx): void; /** a way up of its own, for the road maps (null: you know nothing of it yet) */ road?(c: PlaceCtx): Road | null;
   /** what of it players online share, and which place on it is yours now */
   net?: NetPart; place?(): number | null;
   /** trees fell to your axe there; and a blow of it bit into a trunk at (x, z) */ timber?(trees: readonly { x: number; z: number }[], c: ExtraCtx): void; axe?(x: number, z: number): void;

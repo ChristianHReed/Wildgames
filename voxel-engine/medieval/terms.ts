@@ -313,7 +313,7 @@ for (const ch of CHAPTERS) {
 }
 CHAPTERS.find((ch) => ch.id === "trader")!.steps.push(
   { id: "wagon", kind: "deed", icon: "🐎", name: "Farm wagon", price: WAGON, unlocks: ["A pair of horses, and room for 16 crates", "A whole cartload off the notice board, and your own goods besides"] },
-  { id: "tyres", kind: "deed", icon: "🛞", name: "Iron tyres", price: 180, rank: 2, unlocks: ["A full load doesn't slow your cart or wagon", "They go a tenth faster on the roads"] },
+  { id: "tyres", kind: "deed", icon: "🛞", name: "Iron tyres", price: 180, rank: 1, unlocks: ["A full load doesn't slow your cart or wagon", "They go a tenth faster on the roads"] },
   { id: depotId(REALM), kind: "deed", icon: "🏚️", name: "", price: 300, rank: 3, isle: REALM, unlocks: ["Room for 160 things by the square: they keep 12× longer", "Sell from it a crate at a time, as prices come back", "It sends your contracts' goods over by itself"] },
   { id: depotId(MILLFORD), kind: "deed", icon: "🏚️", name: "", price: 400, rank: 3, isle: MILLFORD, unlocks: ["The same by Millwath's square"] },
   { id: depotId(SALTMOUTH), kind: "deed", icon: "🏚️", name: "", price: 450, rank: 3, isle: SALTMOUTH, unlocks: ["The same on Saltwick's quay, by the ships"] });

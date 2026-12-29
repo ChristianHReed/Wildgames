@@ -49,7 +49,7 @@ import { DEAR, NAME_MOST, sellPrice, type Trade as Shop } from "../game/places";
 import { CHAPTERS, stateOf, STEPS_ALL, type Holdings } from "../game/progress";
 import { DEEDS } from "../game/property";
 import { PATHS, PERK, TOP } from "../game/ranks";
-import { CLASSES, GEAR, gearOf, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
+import { Arms, CLASSES, GEAR, gearOf, isWeapon, MASTER, SKILLS, tell } from "../game/arms";
 import { gearMesh } from "../farm/armory";
 import { DAYS, seasonAt, seasonOf } from "../game/seasons";
 import { REP } from "../game/jobs";
@@ -100,6 +100,7 @@ import { B as BARROW, BARROWS, GROUND, LEVEL as BARROW_Y, insideOf } from "./bar
 import { BACK, Dead, RISES } from "./dead";
 import { KINGS } from "./mounds";
 import { within } from "./plan";
+import { greatRoad, rankOf, rankRoad, skillRoad, nameRoad } from "../game/roads";
 
 const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES, bergel];
 const problems: string[] = [], YEAR = DAYS * 4;
@@ -291,6 +292,14 @@ for (const d of DECOR) if (!decorModel(d.id).length) problems.push(`${d.name} ha
 console.log(`${TITLE}: a crate of ${CRATE_FILL} at its best, off a cart`);
 console.log([...best].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([k, v]) => `  ${k}${PRESERVED.has(k) ? " (keeps)" : ""} ${Math.round(v)}`).join("\n"));
 console.log("the regulars pay about:\n" + [...paid].map(([k, v]) => `  ${k} · ${v}`).join("\n"));
+// the road maps: every step to buy stands on one, at the rank it really opens at, and no rank anywhere is empty
+{
+  const paths = CHAPTERS.flatMap((c) => (c.id === "start" || c.id === "home" ? [] : [rankRoad(c.id, 0, 0, c.steps, c.steps.map((s) => ({ icon: s.icon, name: s.name, state: "locked" as const, note: "", does: s.unlocks })))]));
+  for (const c of CHAPTERS) if (c.id !== "start" && c.id !== "home") { const r = paths.find((o) => o.id === c.id)!, on = r.stops.reduce((n, s) => n + s.items.length, 0); if (on !== c.steps.length) problems.push(`${c.title}'s road map shows ${on} of its ${c.steps.length} steps`); for (const s of c.steps) if (rankOf(s) > 5) problems.push(`${s.name} opens at no rank there is`); }
+  const A = new Arms(() => new Set()), roads = [...paths, greatRoad(0), ...(Object.keys(SKILLS) as (keyof typeof SKILLS)[]).map((k) => skillRoad(k, A, "")), nameRoad("realm", "Lakeby", 0)];
+  for (const r of roads) { if (r.stops[0]?.state !== "here" || r.stops.length !== r.of + 1) problems.push(`${r.title}'s road map doesn't start at its start`); r.stops.slice(1).forEach((s) => { if (!s.gives.length && !s.items.length) problems.push(`${r.title}: nothing comes of being ${s.name}`); }); }
+  console.log(`road maps: ${roads.map((r) => `${r.title} (${r.stops.length} stops)`).join(", ")}`);
+}
 console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) => `${s.name} ${s.price}${s.rank ? ` (rank ${s.rank})` : ""}`).join(", ")}`).join("\n          "));
 
 // ── a horse's wind: a gallop runs out, a blown horse must rest, and every pace gives some of it back ──

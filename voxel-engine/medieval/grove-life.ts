@@ -12,6 +12,7 @@
  *
  * The elves themselves are lights and voices here until their figures are made; `lights` below is where bodies go.
  */
+import { stopsOf, type Road } from "../game/roads";
 import { Tris, hex } from "../farm/farm-scene";
 import { glow, type Light } from "../farm/fittings";
 import { darkness } from "../game/nightlife";
@@ -163,6 +164,14 @@ export class Grove implements Extra {
     else if (was < CLOAK_AT && this.s.favour >= CLOAK_AT) c.say("⟦cloak⟧ “The weaver has something to show you,” says a voice at your shoulder", 3.6);
     else if (was >= CLOAK_AT) { c.give("Angelica", 1); c.say("🌿 You look away, and there's a stem of angelica where your gift was", 3.4); }
     else c.say("🌿 You look away for a moment, and the gift is gone", 3);
+  }
+  /** what the elves make of you: known only to somebody who has found them */
+  road(): Road | null {
+    if (!this.s.found) return null;
+    const F = this.s.favour, at = F >= CLOAK_AT ? 2 : F >= BOW_AT ? 1 : 0, next = [BOW_AT, CLOAK_AT][at], from = [0, BOW_AT][at] ?? 0, names = ["A quiet stranger", "Known to the elves", "A friend of the elves"], O = this.s.owed, n = (next ?? 0) - F;
+    return { id: "elves", group: "Your name", icon: "🌿", title: "The elves' grove", rank: names[at]!, at, of: 2, share: next ? Math.min(1, (F - from) / (next - from)) : 1, left: O ? `${O} more gift${O > 1 ? "s" : ""} to make good the tree you felled` : next ? `${n} more gift${n > 1 ? "s" : ""} to “${names[at + 1]}”` : "They couldn't be fonder of you",
+      how: ["Leave a gift on the stone outside, one a day: honey, milk, bread or an apple. Honey cake and wine count twice", "Never fell a tree near the grove, or the thorns stay shut"],
+      stops: stopsOf(at, names.map((name, i) => ({ name, need: i ? `${[0, BOW_AT, CLOAK_AT][i]} gifts` : "Find the grove", gives: [["Pick Baldr's brow and angelica, if you go softly"], ["The bow maker lets you make an elf bow at his bench"], ["The weaver lets you make an elf cloak at her loom", "They leave you angelica for every gift"]][i]! }))) };
   }
   giftRows(c: PlaceCtx): Row[] {
     const done = this.s.gave === Math.floor(c.clock().day), none = { btn: "", ok: false, go: () => {} }, F = this.s.favour;

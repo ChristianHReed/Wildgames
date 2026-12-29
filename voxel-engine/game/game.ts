@@ -52,6 +52,8 @@ import { Ferry } from "./ferry";
 import { CHAPTERS, stateOf, costNow, nextStep, chapterOf, doneShare, owns, ships, rankShort, ranksOwed, waitsFor, whereToBuy, type ChapterId, type Holdings, type PathStep } from "./progress";
 import { CROPS, FINE_PRICE, cropOf, fineChance, inSeason, isFine, type CropSpec } from "./crops";
 import { pace, running, seaTalk, whenRuns, type Sea } from "./running";
+import { buyRoad, greatRoad, nameRoad, Pinned, rankRoad, skillRoad, type Road, type RoadItem } from "./roads";
+import { TRADING } from "./demand";
 import { AT, more, PATHS, PERK, RANKS, Ranks, TOP, WORTH, type Path } from "./ranks";
 import { Decks } from "./deck";
 import { Climb } from "../farm/climb";
@@ -240,7 +242,7 @@ class CozyGame implements Game {
   private scanT = 0; private saveT = 0;
   /** the oars' stroke (cycles) and how hard you pull; the tiller's swing (rad): the player character follows them */
   private rowPh = 0; private rowPull = 0; private tillerA = 0;
-  private panel: { kind: "place"; title: string; rows: () => PlaceRow[]; at: { x: number; z: number } | null } | { kind: "sky" } | { kind: "calendar" } | { kind: "bag"; tab?: PackTab; pick?: string; hold?: string } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box; aboard?: Boat; put?: boolean } | { kind: "cargo"; boat: Boat } | { kind: "well"; boat: Boat } | { kind: "market"; tab: "sell" | "goods" | "shop" | "only" | "decor" | "boats" | "up" | "crew" | "jobs" } | { kind: "jobs" } | { kind: "depot"; tab: "have" | "in" | "bag" } | { kind: "prices" } | { kind: "path" } | { kind: "boats" } | { kind: "boathouse" } | { kind: "ferry" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
+  private panel: { kind: "place"; title: string; rows: () => PlaceRow[]; at: { x: number; z: number } | null } | { kind: "sky" } | { kind: "roads"; id: string | null } | { kind: "calendar" } | { kind: "bag"; tab?: PackTab; pick?: string; hold?: string } | { kind: "cook"; spot: Spot; mix?: Mix } | { kind: "tour" } | { kind: "box"; box: Box; aboard?: Boat; put?: boolean } | { kind: "cargo"; boat: Boat } | { kind: "well"; boat: Boat } | { kind: "market"; tab: "sell" | "goods" | "shop" | "only" | "decor" | "boats" | "up" | "crew" | "jobs" } | { kind: "jobs" } | { kind: "depot"; tab: "have" | "in" | "bag" } | { kind: "prices" } | { kind: "path" } | { kind: "boats" } | { kind: "boathouse" } | { kind: "ferry" } | { kind: "book" } | { kind: "talk"; who: Talker; by: TalkInteraction; talk: Talk; node: string }
     | { kind: "decor" } | { kind: "pick"; slot: string } | { kind: "wright"; boat: string; section: WrightSection | null } | { kind: "collection" } | { kind: "fair" } | { kind: "standings" } | { kind: "saves"; tab: "save" | "load" } | null = null;
   /** the purse, and your ship (one at a time, besides the rowboat: a bigger one takes the smaller in part exchange) */
   private coins = 0;
@@ -549,7 +551,8 @@ class CozyGame implements Game {
     this.tour.onMenu = () => this.open(this.panel?.kind === "tour" ? null : { kind: "tour" });
     this.hud.onClose = () => { this.letGo(); this.panel = null; };
     this.helm.onCard = () => (this.panel ? this.open(null) : this.vitalsPanel());
-    this.hud.onCoins = () => this.open(this.panel?.kind === "path" ? null : { kind: "path" });
+    this.hud.onRank = () => this.open(this.panel?.kind === "roads" ? null : { kind: "roads", id: null });
+    this.hud.onCoins = () => setting.roads ? this.hud.onRank() : this.open(this.panel?.kind === "path" ? null : { kind: "path" });
     this.hud.onGuide = () => (this.toMark ? this.rigAct("map") : this.quests());
     if (setting.wayfind) this.ways = new Wayfinder(() => { this.hud.sheet(false); this.rigAct("map"); });
     this.hud.onVitals = () => (this.panel ? this.open(null) : this.vitalsPanel());
@@ -557,6 +560,7 @@ class CozyGame implements Game {
     const entry = {
       build: [{ label: "🔨 Build mode", go: () => { this.open(null); this.build.enter(); } }],
       path: [{ label: "🏝 Island upgrades", go: () => this.open({ kind: "path" }) }],
+      roads: setting.roads ? [{ label: "🎖️ Ranks", go: () => this.open({ kind: "roads", id: null }) }] : [],
       quests: this.extras.some((x) => x.log) ? [{ label: "🛡️ Quests", go: () => this.quests() }] : [],
       work: layout.work ? [{ label: "📜 Town work", go: () => this.pctx.panel("📜 Town work", () => layout.work!(this.pctx), false) }] : [],
       jobs: [{ label: JOBS, go: () => this.open({ kind: "jobs" }) }],
@@ -580,8 +584,8 @@ class CozyGame implements Game {
       fresh: [{ label: "🔄 Start a new game", go: () => this.startOver(), warn: true }],
     }, E = entry;
     if (setting.wayfind) this.hud.menu([
-      ...E.map, ...E.quests, ...E.work, ...E.build,
-      { tab: "Town" }, ...E.path, ...E.jobs, ...E.prices, ...E.boats, ...E.calendar,
+      ...E.map, ...E.roads, ...E.quests, ...E.work, ...E.build,
+      { tab: "Town" }, ...(setting.roads ? [] : E.path), ...E.jobs, ...E.prices, ...E.boats, ...E.calendar,
       { tab: "You" }, ...E.arms, ...E.me, ...E.book, ...E.comb, ...E.emotes, ...E.together, ...E.online,
       { tab: "Settings" }, soundControls(), ...E.touch, ...E.pad, "night", "cam", "view", "gfx", ...E.dev,
       { tab: "Game" }, ...E.saves, ...E.heard, "g-tour", ...E.unstuck, ...E.fresh,
@@ -1482,7 +1486,7 @@ class CozyGame implements Game {
     if (this.panel?.kind === "place" && this.panel.at && Math.hypot(this.panel.at.x - p.x, this.panel.at.z - p.z) > 4) this.open(null);
     if (this.panel?.kind === "market" && mk && Math.hypot(mk.x - p.x, mk.z - p.z) > 5) this.open(null);
     // the upgrade path's Buy buttons work where you stand: redraw it when you come to (or leave) your house or a market
-    if (this.panel?.kind === "path" || this.panel?.kind === "boats" || (this.panel?.kind === "market" && this.panel.tab === "up")) {
+    if (this.panel?.kind === "path" || this.panel?.kind === "roads" || this.panel?.kind === "boats" || (this.panel?.kind === "market" && this.panel.tab === "up")) {
       const w = this.where(), k = `${w.home}${w.market}${w.boats}`;
       if (k !== this.whereWas) { this.whereWas = k; this.refreshPanel(); }
     }
@@ -1496,6 +1500,7 @@ class CozyGame implements Game {
     else if (this.panel?.kind === "box" && (Math.hypot(this.panel.box.x - p.x, this.panel.box.z - p.z) > 3 || this.stores.carried === this.panel.box)) this.open(null);
     if (this.panel?.kind === "bag" && this.panel.tab === "stow" && this.panel.hold && !this.holds().some((o) => o.id === (this.panel as { hold?: string }).hold)) this.refreshPanel(); // (walked away from it)
     if ((this.dawnT -= dt) <= 0) { this.dawnT = 2; this.helpersDue(); this.barnDawn(); this.contractsDue(); }
+    if (setting.roads && (this.badgeT -= dt) <= 0) { this.badgeT = 1.5; this.badge(); }
     if ((this.saveT -= dt) <= 0) { this.saveT = 4; this.save(); }
 
     // moving meshes: the boats under way, the line and bobber, the fires; the moored boats when one comes or goes
@@ -3400,6 +3405,7 @@ class CozyGame implements Game {
     if (p.kind === "depot") { this.depotPanel(p.tab); return; }
     if (p.kind === "prices") { this.hud.panel(setting.lake ? "📈 What each market pays more for" : "📈 What each island pays more for", this.desk.priceRows()); return; }
     if (p.kind === "ferry") { this.hud.panel(`⛴ The ferry · 🪙 ${Math.floor(this.coins)}`, this.ferryRows()); return; }
+    if (p.kind === "roads" || (p.kind === "path" && setting.roads)) { this.roadsPanel(p.kind === "roads" ? p.id : null); this.tour.event("path"); return; }
     if (p.kind === "path") { this.hud.path("🏝 Island upgrades", this.pathView()); this.tour.event("path"); return; }
     if (setting.pack && p.kind === "bag") { this.packPanel(p.tab ?? "pack", p.pick, p.hold); return; }
     if (setting.survival && p.kind === "box" && !p.put && p.box.kind === "barrel" && (p.box.items[WATER] || (!count(p.box) && this.freshHere()))) { this.barrelPanel(p.box, p.aboard); return; }
@@ -4600,6 +4606,34 @@ class CozyGame implements Game {
       }),
     };
   }
+  // ── the road maps (roads.ts) ──
+  private pinned = new Pinned(); private badgeT = 0;
+  /** every way up there is here, and how far along each you are */
+  private roads(): Road[] {
+    const v = this.pathView(), lv = this.ranks.levels, out: Road[] = [];
+    const items = (k: number) => v.chapters[k]!.steps.map((s): RoadItem => ({ icon: s.icon, name: s.name, state: s.state, note: s.state === "locked" ? s.note : `${s.cost} 🪙${s.note ? ` · ${s.note}` : ""}`, does: s.unlocks, where: s.where, ...(/^(Buy|Hire)/.test(s.btn) ? { btn: s.btn, ok: s.ok, go: s.go } : {}) }));
+    const bought = (id: ChapterId) => { const k = CHAPTERS.findIndex((c) => c.id === id), c = CHAPTERS[k]; if (c?.steps.length) out.push(buyRoad(id, c.title, c.icon, c.blurb, items(k))); };
+    bought("start");
+    CHAPTERS.forEach((c, k) => { if (c.id !== "start" && c.id !== "home") out.push(rankRoad(c.id, this.ranks.points[c.id], lv[c.id], c.steps, items(k))); });
+    out.push(greatRoad(lv.fisher + lv.farmer + lv.trader));
+    const own = this.extras.flatMap((x) => x.road?.(this.pctx) ?? []);
+    for (const r of own) for (const i of r.more?.items ?? []) if (i.go) { const go = i.go; i.go = () => { go(); buzz(10); this.refreshPanel(); }; }
+    out.push(...own);
+    if (this.arms) for (const id of Object.keys(SKILLS) as SkillId[]) out.push(skillRoad(id, this.arms, "Sold at the smithies"));
+    for (const i of TRADING) out.push(nameRoad(i, ISLE_NAME[i] ?? i, this.desk.rep(i)));
+    bought("home");
+    if (out[0]!.at >= out[0]!.of) out.push(out.shift()!); // (done with: out of the way)
+    return out;
+  }
+  /** the road on the badge: the one you chose, or the work you do most just now */
+  private roadShown(all: Road[]) { return all.find((r) => r.id === this.pinned.id) ?? all.find((r) => r.id === this.ranks.lean())!; }
+  private roadsPanel(id: string | null) {
+    const all = this.roads(), h = this.holdings(), n = nextStep(h), cost = n ? costNow(n, h) : 0, shown = this.roadShown(all), go = (i: string | null) => this.open({ kind: "roads", id: i });
+    this.hud.roads({ roads: all, pick: all.find((r) => r.id === id) ?? null, shown: shown.id, pinned: this.pinned.id === shown.id, go,
+      pin: (i) => { this.pinned.set(this.pinned.id === i ? "" : i); buzz(10); this.badge(); this.refreshPanel(); },
+      next: n ? { icon: n.icon, name: n.name, note: cost <= this.coins ? `You can afford it! ${whereToBuy(n)}` : `${cost - Math.floor(this.coins)} 🪙 to go`, share: Math.min(1, this.coins / Math.max(1, cost)), go: () => go(CHAPTERS.find((c) => c.steps.includes(n))!.id) } : null });
+  }
+  private badge() { const r = setting.roads ? this.roadShown(this.roads()) : null; this.hud.badge(r && { icon: r.icon, name: r.id.startsWith("skill-") ? `${r.title}: ${r.rank.toLowerCase()}` : r.id.startsWith("name-") ? `${r.rank}, ${r.title}` : r.rank, share: r.share }); }
   /** the part of the upgrades unfolded (null: the one with your goal; "": none) */
   private pathOpen: ChapterId | "" | null = null;
   /**

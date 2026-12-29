@@ -38,13 +38,14 @@ export const TITLE = "The Realm";
 useSetting({
   title: TITLE, save: "realm-", sounds: "../island/audio/", lake: true,
   barn: { wall: M.daub, foot: M.stone, footB: M.stoneB, beam: M.oak, roof: [M.thatchA, M.thatchB, M.thatchC], ridge: M.thatchD, door: M.plank, doorB: M.plankB, trim: M.oakB, frame: true },
-  map: true, wayfind: true, plain: true, pack: true, sneak: true, climb: true, padMap: true, aurora: true, survival: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
+  map: true, wayfind: true, roads: true, plain: true, pack: true, sneak: true, climb: true, padMap: true, aurora: true, survival: true, together: false, online: true, quickWords: ["oak", "mill", "barley", "stag", "raven", "forge", "thatch", "wagon", "heron", "bramble", "tower", "fox", "hearth", "ale", "crown", "brook"],
   words: (s) => WORDS.reduce((a, [re, to]) => a.replace(re, to), s),
   house: { style: timbered("thatch", M.daub), plaster: M.daub },
   tourIcon: "🏰", tourText: "It shows you how to get about, grow and grind food, fish the lake, hunt with a bow, and trade at the market.",
   tourSkips: ["Ride a bike", "Pick olives", "Press olive oil", "Row to another island", "Swim",
     "Take a job", "Buy and carry goods", "Shape the land", "Move your island about", "Call a boat", "Take the ferry"],
   tourTexts: {
+    "See what's next": "The badge with the gold edge, under your tools, is <b>your rank</b>. Tap it for the <b>road maps</b>: one for every way to move up, from fishing, farming and trade to quests, weapon skills and your good name in each town. Each shows <b>where you are</b>, what the next rank takes, and what it gives and opens. Open one now.",
     "Drink and rest": "Drink at a <b>well</b>, or from any <b>river or lake</b>: it fills your <b>waterskin</b> too. Markets sell a <b>water jug</b> for your backpack, and a <b>barrel</b> can be filled the same way and taken aboard a boat. Sea water is no good. <b>Tap the bars</b> at the top left to drink what you carry, or to lie down when you're tired. Drink something now.",
     "Eat": "The <b>bars at the top left</b> are your ❤️ health, 🍽 food, 💧 water and 💤 sleep. A bar that is empty wears your health away, and with no health left you come round at the <b>inn of the nearest town</b>. Open the <b>🎒</b> bag (top right) and press <b>Eat</b>.",
     "Try your bow": "Take the <b>🏹 bow</b> from the <b>tool slot</b>. <b>Hold</b> to draw, <b>drag to aim</b>, and let go when the ring is small. Deer, boar and goats live outside town, and bolt if you run. Press <b>Crouch</b> to creep up on them: keep still while one is listening, and come from behind. Walk to your arrows to pick them up.",
