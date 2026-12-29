@@ -446,6 +446,82 @@ export class World {
   /** is this tile wholly loaded? */
   tileLoaded(tx: number, tz: number) { return this.tiles.get(this.tileKey(tx, tz))?.done ?? false; }
   tileChunks(tx: number, tz: number): readonly Chunk[] { return this.tiles.get(this.tileKey(tx, tz))?.chunks ?? []; }
+  // ── things put up in play (building pieces: game/pieces.ts) ──
+  /** each with its part, and the objects made of it for its cells */
+  private added = new Map<Thing, { part: Part; objs: Obj[] }>();
+  /** stand a new thing where it goes: it blocks the way, breaks and falls like anything built. `part` must be smooth */
+  add(kind: string, part: Part, at: Placement): Thing {
+    const things: Thing[] = [], a = { part, objs: [] as Obj[] };
+    this.put(kind, part, at, [], things, () => {}); // (its own cells are made by objOf, which follows what is broken off it)
+    const t = things[0]!, { CN } = this;
+    this.added.set(t, a);
+    const [I, , K] = this.cell(t.at.x, 0, t.at.z), home = this.chunkAt(I, K);
+    let obj: Obj | null = null;
+    if (this.scene.stream) {
+      const size = this.at0 * CHUNK, tile = this.tiles.get(this.tileKey(Math.floor((t.at.x - W0[0]) / size), Math.floor((t.at.z - W0[2]) / size)));
+      if (tile) {
+        tile.objs.push((obj = this.objOf(t, part)));
+        const k = Math.floor(K / CN) * this.nc + Math.floor(I / CN), l = tile.things.get(k);
+        if (l) l.push(t); else tile.things.set(k, [t]);
+      }
+    } else obj = this.objOf(t, part);
+    if (obj) {
+      a.objs.push(obj);
+      const reach = this.chunks.filter((c) => obj.I0 < (c.ci + 1) * CN && obj.I0 + obj.dims[0] > c.ci * CN && obj.K0 < (c.ck + 1) * CN && obj.K0 + obj.dims[2] > c.ck * CN);
+      for (const c of reach) { (c.pending ??= []).push(obj); obj.left++; }
+      for (const c of reach) this.ensure(c);
+    }
+    if (home) { this.things.push(t); this.settle(home, t); this.compose(home); }
+    return t;
+  }
+  /** the cells of an added thing, as it is now */
+  private objOf(t: Thing, part: Part): Obj {
+    const u = this.u, c0 = t.lo.map((v, k) => Math.floor((v - W0[k]!) / u + 1e-6)), origin = c0.map((c, k) => W0[k]! + c * u) as [number, number, number];
+    const dims = [0, 1, 2].map((k) => Math.floor((t.hi[k]! - origin[k]!) / u) + 1) as [number, number, number];
+    let work: ReturnType<typeof voxelizing> | null = null;
+    const make = ((ms?: number) => {
+      if (!work) {
+        let tris: ArrayLike<number> = part.tris;
+        if (!t.brk.whole) { const f = t.brk.surface(), l: number[] = []; for (let i = 0; i < f.length; i += 7) l.push(f[i]!, f[i + 1]!, f[i + 2]!, f[i + 3]!, f[i + 4]!, f[i + 5]!); tris = l; }
+        work = voxelizing(transform(tris as number[], t.at), u, { origin, dims, solid: false, steps: STEPS, surface: false });
+      }
+      const m = work(ms);
+      if (m) work = null;
+      return m;
+    }) as Obj["make"];
+    return { m: null, make, dims, left: 0, f: 1, soft: false, leaf: false, smooth: true, I0: c0[0]!, J0: c0[1]!, K0: c0[2]! };
+  }
+  /** take an added thing away again: it is not there any more, and nothing of it is left in the grid */
+  remove(t: Thing) {
+    const a = this.added.get(t); if (!a) return;
+    this.added.delete(t);
+    for (const tile of this.tiles.values()) {
+      tile.objs = tile.objs.filter((o) => !a.objs.includes(o));
+      for (const [k, l] of tile.things) if (l.includes(t)) tile.things.set(k, l.filter((x) => x !== t));
+    }
+    for (const c of this.chunks) if (c.pending) { c.pending = c.pending.filter((o) => !a.objs.includes(o)); if (!c.pending.length) c.pending = null; }
+    const others = [...this.added.keys()].filter((o) => !o.gone && overlaps(o, t.lo, t.hi, 0.1)).concat(this.things.filter((o) => o !== t && !this.added.has(o) && isBuilt(o) && overlaps(o, t.lo, t.hi, 0.1)));
+    const A = this.cell(t.lo[0]!, t.lo[1]!, t.lo[2]!), B = this.cell(t.hi[0]!, t.hi[1]!, t.hi[2]!), r: Region = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    const has = (o: Thing, p: readonly number[]) => { const l = toLocal(o.at, p[0]!, p[1]!, p[2]!); return o.brk.nearBy(l[0], l[1], l[2]) && o.brk.stuffNear(l[0], l[1], l[2], this.u / 2) === 1; };
+    for (let K = A[2]; K <= B[2]; K++) for (let I = A[0]; I <= B[0]; I++) {
+      const ch = this.chunkAt(I, K);
+      if (!ch) continue;
+      for (let J = Math.max(ch.J0, A[1]); J <= Math.min(B[1], ch.J0 + ch.m.ny - 1); J++) {
+        const i = ((J - ch.J0) * this.CN + (K - ch.ck * this.CN)) * this.CN + (I - ch.ci * this.CN);
+        if (ch.occ[i] !== 3) continue;
+        const p = [W0[0] + (I + 0.5) * this.u, W0[1] + (J + 0.5) * this.u, W0[2] + (K + 0.5) * this.u], l = toLocal(t.at, p[0]!, p[1]!, p[2]!);
+        if (!t.brk.stuffNear(l[0], l[1], l[2], this.u) || others.some((o) => has(o, p))) continue;
+        ch.occ[i] = 0;
+        r[0] = Math.min(r[0], I); r[1] = Math.min(r[1], J); r[2] = Math.min(r[2], K); r[3] = Math.max(r[3], I + 1); r[4] = Math.max(r[4], J + 1); r[5] = Math.max(r[5], K + 1);
+      }
+    }
+    if (r[3] > r[0]) this.refreshAO(r);
+    const home = t.home;
+    if (home) { home.things = home.things.filter((x) => x !== t); this.compose(home); }
+    this.things = this.things.filter((x) => x !== t);
+    t.home = null; t.mesh = null; t.gone = true;
+  }
+
   /** what stands in a tile, made ready: listed, its cells not made yet */
   private ready(tx: number, tz: number) {
     const key = this.tileKey(tx, tz);
@@ -455,6 +531,10 @@ export class World {
     this.tiles.set(key, t);
     const things: Thing[] = [];
     for (const kind of this.scene.stream!.kindsAt(tx, tz)) for (const part of kind.parts) for (const at of kind.at) this.put(kind.name, part, at, t.objs, things, (p, a) => t!.fits.push([p, a]));
+    const size = this.at0 * CHUNK;
+    for (const [th, a] of this.added) if (Math.floor((th.at.x - W0[0]) / size) === tx && Math.floor((th.at.z - W0[2]) / size) === tz) {
+      const o = this.objOf(th, a.part); a.objs = [o]; t.objs.push(o); things.push(th);
+    }
     for (const th of things) {
       const [I, , K] = this.cell(th.at.x, 0, th.at.z), k = Math.floor(K / this.CN) * this.nc + Math.floor(I / this.CN), l = t.things.get(k);
       if (l) l.push(th); else t.things.set(k, [th]);
@@ -1578,6 +1658,7 @@ type Gatherable = { pull?: number; lie?: number };
 function gatherName(kind: string) {
   if (/^(spruce|oak|birch|pine|cypress|olive|tree-)/.test(kind)) return "Wood";
   if (/^(house|church|fountain|tower|windmill|bench)/.test(kind)) return "Stone";
+  if (/^piece-(footing|stonewall)/.test(kind)) return "Stone";
   if (/^wheat/.test(kind)) return "Wheat";
   if (/^meadow/.test(kind)) return "Flowers";
   if (/^melon/.test(kind)) return "Melons";

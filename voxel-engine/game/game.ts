@@ -32,7 +32,7 @@ import { Fishing } from "./fishing";
 import { RODS, SPECIES, gradeOf, logCatch, readBook, rodTier, seaDepth, type Species } from "./catches";
 import { Garden, gardenBedTris } from "./garden";
 import { groundOf, within, wildName, type Place } from "./grounds";
-import { cutsOf } from "../farm/world";
+import { W0, cutsOf } from "../farm/world";
 import { openGround } from "./unstick";
 import { AFTER_BITE, DIP, healsOf, wakesOf, JUG, JUG_HOLDS, LOW, ROUND, SKIN, Vitals, wetsOf, WHOLE } from "./survival";
 import { Kitchen, type Spot } from "./kitchen";
@@ -102,6 +102,7 @@ import { Decor, decorTris, bedrollModel, cotBoards, slots, itemOf, DECOR, mountP
 import { put } from "./models";
 import type { Door } from "../farm/fittings";
 import { Build, type BuildOp } from "./build";
+import { PieceKit, Pieces, hangings as pieceDoors, type Land as PieceLand } from "./pieces";
 import { Beachcomb } from "./beachcomb";
 import { along } from "./shown";
 import { FESTS, GAME_POINTS, ringOf, rivalScore, festOn, festHere, nextFest, enter, progress, standings, scoreText, place as placeName, prizeFor, yearOf, hourText, whenText, calledFest, ISLE_TITLE, type Entry, type Fest } from "./festivals";
@@ -301,6 +302,8 @@ class CozyGame implements Game {
   private decor = new Decor();
   /** build mode (game/build.ts): putting out the yard's things and the house's decorations, with a ghost and snapping */
   private build: Build;
+  /** the building pieces you have put up, where the land takes them (game/pieces.ts) */
+  private pieces: Pieces | null = null;
   private canBuildWas = false; private buildWas = false;
   /** the shore's finds today (game/beachcomb.ts), and what was picked on each island which day */
   private comb: Beachcomb | null = null;
@@ -442,8 +445,16 @@ class CozyGame implements Game {
     this.hud.onTool = () => (this.kit.hands ? this.tapHand(this.mainSide()) : this.showTray(!this.hud.trayOpen));
     this.hud.onOff = () => this.tapHand(other(this.mainSide()));
     this.hud.onSeed = () => { if (this.kit.held === "spade") { this.open(null); this.build.toggle(); return; } this.kit.nextSeed(this.h.inventory); buzz(8); this.toolUi(); };
+    if (layout.pieces) this.pieces = new Pieces(new PieceKit(layout.pieces.defs), () => this.pieceLand(), `${setting.save}pieces-1:${layout.isle ?? "home"}`);
     this.build = new Build({
       scene, yard: this.yard, decor: this.decor,
+      pieces: this.pieces,
+      aim: (eye, d, max) => {
+        const hit = this.h.world.raycast(eye, d, max); if (!hit || hit.t === undefined) return null;
+        const p = [eye[0]! + d[0]! * hit.t, eye[1]! + d[1]! * hit.t, eye[2]! + d[2]! * hit.t] as [number, number, number], n = [0, 0, 0] as [number, number, number];
+        n[hit.axis] = hit.sign;
+        return { p, n, onPiece: !!this.pieces?.at(p, 0.25) };
+      },
       property: () => this.property ?? null, who: () => this.who, bag: () => this.h.inventory, icon: (k) => this.h.icons[k] ?? "🌳",
       rayDir: (ndc) => this.h.rayDir(ndc),
       groundAt: (eye, d, max) => { const hit = this.h.world.raycast(eye, d, max); return hit && hit.t !== undefined ? [eye[0]! + d[0]! * hit.t, eye[1]! + d[1]! * hit.t, eye[2]! + d[2]! * hit.t] : null; },
@@ -1315,7 +1326,7 @@ class CozyGame implements Game {
     this.hud.jobs([...this.kitchen.jobs.map((j) => ({ icon: iconOf(j.r.out) ?? "", name: label(j.r.out), left: j.r.secs - j.t })), ...this.contestChip(), ...this.desk.chips()]);
     this.garden.update(t);
     if (this.garden.v !== this.layers[L_GARDEN]!.v) this.layers[L_GARDEN] = { mesh: this.garden.mesh, v: this.garden.v };
-    this.buildStep(dt); this.fellStep(dt);
+    this.buildStep(dt); this.fellStep(dt); this.pieceStep(dt);
     this.hangDoor();
     this.yard.update(t);
     const land = this.layout.land, yv = this.yard.v + (land?.v ?? 0) * 1e6;
@@ -1819,12 +1830,13 @@ class CozyGame implements Game {
   rayHit(o: readonly number[], d: readonly number[], len: number) { return this.property?.rayHit(o, d, len) ?? null; }
 
   /** the home whose doors hang in the world, and which world (they are hung again when either is made again) */
-  private hungFor: { w: unknown; v: number } | null = null;
+  private hungFor: { w: unknown; v: number; p: number } | null = null;
   private hangDoor() {
     const pr = this.property, w = this.h.world;
-    if (!pr || (this.hungFor?.w === w && this.hungFor.v === pr.v)) return;
-    this.hungFor = { w, v: pr.v };
-    w.hang(pr.hangings(), (d) => this.standsIn(d));
+    const pv = this.pieces?.v ?? 0;
+    if (!pr || (this.hungFor?.w === w && this.hungFor.v === pr.v && this.hungFor.p === pv)) return;
+    this.hungFor = { w, v: pr.v, p: pv };
+    w.hang([...pr.hangings(), ...pieceDoors(this.pieces?.all ?? [])], (d) => this.standsIn(d));
     if (pr.storeCap || this.stores.home) this.stores.keepHome(pr.storeCap, pr.estate?.shelf ?? null); // (put away, the shed keeps what is on its shelves)
   }
   /** is anyone in this doorway (or in its other leaf's half)? */
@@ -2758,6 +2770,22 @@ class CozyGame implements Game {
     if (this.build.on && !can) this.build.exit();
     if (this.build.on !== this.buildWas) { this.buildWas = this.build.on; this.h.setTool?.(this.build.on ? "hands" : this.kit.spec.kind); } // (empty hands while building)
     this.build.update(dt);
+  }
+  /** what the building pieces need to know of the land (game/pieces.ts) */
+  private pieceLand(): PieceLand {
+    const w = this.h.world, s = this.scene, p = this.who;
+    return { ground: (x, z) => s.heightAt(x, z), grid: { u: w.u, x: W0[0], z: W0[2] }, water: s.waterY, no: this.layout.pieces?.no,
+      taken: (x, y, z) => { const [I, J, K] = w.cell(x, y, z); return w.occAt(I, J, K) === 3 || !!this.property?.inside(x, z) || !!this.property?.estate?.storeAt(x, z) || this.yard.things.some((t) => !t.hidden && Math.abs(t.x - x) < 0.5 && Math.abs(t.z - z) < 0.5); },
+      body: this.h.mode() === "walk" ? { x: p.x, y: p.y, z: p.z } : undefined };
+  }
+  /** building pieces: stood in the world, and what tools have left them holding nothing let fall */
+  private pieceStep(dt: number) {
+    const P = this.pieces; if (!P) return;
+    P.attach(this.h.world);
+    const fell = P.check(dt); if (!fell.length) return;
+    for (const i of fell) for (const [k, n] of Object.entries(i.def.cost)) give(this.h.inventory, k, n);
+    this.h.showInventory(); this.toolUi();
+    this.hud.say(`🧱 ${fell.length === 1 ? "A piece" : `${fell.length} pieces`} had nothing left to hold ${fell.length === 1 ? "it" : "them"}: the makings are back in your bag`, 2.6);
   }
   /** what must be moved before the ground at a point is shaped (build mode's land tools) */
   private inTheWay(x: number, z: number, how: "move" | "wet" | "paint", but?: string): string | null {

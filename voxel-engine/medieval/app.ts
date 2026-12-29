@@ -36,7 +36,8 @@ import { G } from "./grove";
 import { CarterWagon } from "./carter";
 import { ALDERMERE, FAIRS, feasts } from "./feasts";
 import { Campfires } from "../game/campfire";
-import { INNS, inTown } from "./towns";
+import { INNS, inStreets, inTown } from "./towns";
+import { PIECES } from "./pieces";
 import { Diggings } from "./diggings";
 import { Trolls } from "./trolls";
 import { Wildlife, huntingNow } from "./wildlife";
@@ -68,6 +69,9 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   layout.voyages = [{ harbour: SALTMOUTH, name: DEEP.name, icon: "🌊", about: "Rough water, rich fishing, sunken gold", hours: 4, rough: 3, at: [DEEP.x, DEEP.z], r: 1500, to: { x: DEEP.x, z: DEEP.z + 520, yaw: Math.PI / 2 },
     out: "You clear the river's mouth and stand west, till the land goes down behind you and the swell gets up", home: "You put her stern to the swell and run east for Saltwick, with the gulls behind you" }];
   layout.finds = { kind: "wood", spots: woodland(), perDay: 8 };
+  // (building pieces go up anywhere out of the towns' streets and off the roads, and on your own ground)
+  const yours = layout.homestead!;
+  layout.pieces = { defs: PIECES, no: (x, z) => (x > yours.x0 && x < yours.x1 && z > yours.z0 && z < yours.z1 ? null : inStreets(x, z) ? "Not in the town's streets" : PATHS.dist(x, z) < 3 ? "Keep the road clear" : null) };
   const town = lakeside(heightAt), second = millford(heightAt, town.teams), hill = castle(heightAt, town.teams), port = saltmouth(heightAt, town.teams), giants = giantsPass(heightAt), all = [town, second, hill, port];
   layout.harbours = [...layout.harbours!, PORT(heightAt), RIVER(heightAt)];
   layout.towns = [{ isle: MILLFORD, market: MARKET_NOW, depot: { ...DEPOT, y: heightAt(DEPOT.x, DEPOT.z) } }, { isle: SALTMOUTH, market: PORT_MARKET, depot: { ...PORT_DEPOT, y: heightAt(PORT_DEPOT.x, PORT_DEPOT.z) } }]; layout.townJobs = (isle) => (isle === REALM ? town.work.done : isle === MILLFORD ? second.work.done : isle === SALTMOUTH ? port.work.done : 0);
