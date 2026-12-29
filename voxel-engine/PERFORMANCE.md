@@ -266,3 +266,14 @@ Measured in headless Chromium (SwiftShader, 414x896, processor slowed 4x), the m
 
 - The longer frames are those in which new ground comes in: rock faces have more sides to build. The shaped land is worked out once a metre and kept (`perMetre` in `medieval/realm.ts`), and the far hills use a cheaper height (`Scene.stream.farHeight`); without these two, the slow frames took about half as long again.
 - Once more after joining the plants above, against main with those plants, two runs each: the median is 26 to 39 ms against 26 to 45 ms; the slowest 5% are 92 to 94 ms against 50 to 65 ms under the cliffs, 72 to 92 ms against 48 to 58 ms on the heights, 51 to 67 ms against 41 to 42 ms on the beach, and about the same in the woods. The page is ready about 1 s later.
+
+**With the Ash and the serpent's bones**, against main just before them: the same kind of simulated phone (844x390, processor slowed 4x), one run each. Not measured on a real phone.
+
+| Median / slowest 5% / worst ms a frame | Before | After |
+| --- | --- | --- |
+| Standing 380 m from the tree | 31 / 36 / 41 | 31 / 37 / 62 |
+| Walking up to it | 43 / 65 / 124 | 43 / 56 / 161 |
+| Standing at its foot | 31 / 43 / 285 | 31 / 37 / 45 |
+| On the deck | (none) | 32 / 41 / 173 |
+
+- A thing 92 m high made one 3.3 s freeze when its coarser shapes were worked out. Things taller than 45 m now keep their own shape at every distance (`giant` in `farm/lod.ts` and `farm/world.ts`).

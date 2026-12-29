@@ -109,14 +109,17 @@ export const SERPENT_SITE: Site = {
     return K.list as Kind[];
   },
 };
-/** the bones from afar (afar.ts): the skull on its bar, and the ribs, `tri` in the world's own places round the skull */
+/** the bones from afar (afar.ts): the same shapes, and the bar the skull lies on, `tri` in the world's own places round the skull */
 export function serpentFar(tri: (a: V3, b: V3, c: V3, col: RGB) => void) {
-  const X = SKULL.x, Z = SKULL.z, P = (x: number, y: number, z: number): V3 => [x - X, y, z - Z];
-  const strip = (a: V3, b: V3, w: number, col: RGB) => { for (const d of [[w, 0, 0], [0, 0, w]] as const) { const q: V3[] = [[a[0] - d[0], a[1], a[2] - d[2]], [a[0] + d[0], a[1], a[2] + d[2]], [b[0] + d[0], b[1], b[2] + d[2]], [b[0] - d[0], b[1], b[2] - d[2]]]; tri(q[0]!, q[1]!, q[2]!, col); tri(q[0]!, q[2]!, q[3]!, col); tri(q[0]!, q[2]!, q[1]!, col); tri(q[0]!, q[3]!, q[2]!, col); } };
-  for (const o of RIBS) { const c = Math.cos(o.yaw), s = Math.sin(o.yaw), at = (x: number, y: number, z: number) => P(o.x + (x * c + z * s) * o.scale, y * o.scale, o.z + (-x * s + z * c) * o.scale); for (const q of [-1, 1]) { const l = [at(q * 5.2, -1, 0.25), at(q * 5.7, 2.6, 0.45), at(q * 5.1, 5.7, 0.7), at(q * 2.1, 9, 1.15)]; for (let i = 0; i < 3; i++) strip(l[i]!, l[i + 1]!, (0.45 - i * 0.12) * o.scale, PALE[i % 2]!); } }
-  for (const o of [...NECK, ...TAIL]) strip(P(o.x, -2, o.z), P(o.x, o.y + 1.4 * o.scale, o.z), 0.8 * o.scale, PALE[1]);
-  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: RGB) => { const v = (i: number): V3 => [(i & 1 ? x1 : x0) * HEAD, (i & 2 ? y1 : y0) * HEAD, (i & 4 ? z1 : z0) * HEAD]; for (const [a, b, c, d] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 4, 6, 2], [1, 3, 7, 5], [2, 6, 7, 3]] as const) { tri(v(a), v(b), v(c), col); tri(v(a), v(c), v(d), col); } };
-  box(-6.5, -1.5, -9, 6.5, 0.6, 9.5, SHINGLE[0]); box(-2.8, 4.2, -2, 2.8, 6.4, 6, PALE[0]); box(-1.4, 3.9, -7.6, 1.4, 5.2, -2, PALE[1]); for (const s of [-1, 1]) box(s * 2.6 - 0.5, 0.9, -5, s * 2.6 + 0.5, 1.8, 6, PALE[2]);
+  const lay = (parts: Part[], at: readonly Set[]) => {
+    const t = parts[parts.length - 1]!.tris;
+    for (const o of at) { const c = Math.cos(o.yaw), s = Math.sin(o.yaw), P = (i: number): V3 => { const x = t[i]!, z = t[i + 2]!; return [o.x - SKULL.x + (x * c + z * s) * o.scale, o.y + t[i + 1]! * o.scale, o.z - SKULL.z + (-x * s + z * c) * o.scale]; };
+      for (let i = 0; i + 18 <= t.length; i += 18) { const q = [P(i), P(i + 6), P(i + 12)] as const; if (Math.max(q[0][1], q[1][1], q[2][1]) > -0.5) tri(q[0], q[1], q[2], [t[i + 3]!, t[i + 4]!, t[i + 5]!]); } }
+  };
+  lay(skull(), [{ x: SKULL.x, y: 0.9, z: SKULL.z, yaw: 0, scale: HEAD }]); lay(ribs(), RIBS); lay(joint(), [...NECK, ...TAIL]);
+  // (the bar, as a low mound)
+  const ring = (k: number, y: number, r: number): V3 => { const a = (k / 14) * Math.PI * 2; return [Math.sin(a) * r, y, 1 + Math.cos(a) * r * 1.45]; };
+  for (let k = 0; k < 14; k++) { const a = ring(k, -0.6, 15.8), b = ring(k + 1, -0.6, 15.8), c = ring(k + 1, 1.1, 10.2), d = ring(k, 1.1, 10.2); tri(a, b, c, SHINGLE[k % 3]!); tri(a, c, d, SHINGLE[k % 3]!); tri(d, c, [0, 1.15, 1], SHINGLE[(k + 1) % 3]!); }
 }
 
 // ── the pieces that come loose ──
