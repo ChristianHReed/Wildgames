@@ -309,6 +309,9 @@ body.g-rod #help,body.g-rod #bar,body.g-boat #jump,body.g-ride:not(.g-reins) #ju
 #g-faint{position:fixed;inset:0;background:#05080b;color:#f3efe4;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;font:600 17px/1.45 system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity 1.2s;z-index:30}
 #g-faint.on{opacity:1;pointer-events:auto}#g-faint div{max-width:420px}#g-faint b{display:block;font-size:22px;margin-bottom:8px}
 @media(prefers-reduced-motion:reduce){#g-sky em{animation:none}}
+#g-grip{position:fixed;left:calc(50% + 46px);top:calc(50% - 74px);width:44px;height:44px;border-radius:50%;pointer-events:none;z-index:5;opacity:0;transition:opacity .35s;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));
+  background:conic-gradient(var(--grip,#8fd66b) calc(var(--left,1)*360deg),rgba(14,28,37,.5) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 9px),#000 calc(100% - 8px));mask:radial-gradient(farthest-side,transparent calc(100% - 9px),#000 calc(100% - 8px))}
+#g-grip.on{opacity:1}#g-grip.low{--grip:#e5533b;animation:g-grip .5s ease-in-out infinite alternate}@keyframes g-grip{to{transform:scale(1.12)}}
 #g-aim{position:fixed;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;pointer-events:none;display:none;z-index:5}
 #g-aim.on{display:block}
 #g-aim i{position:absolute;inset:0;border:2.5px solid #fff;border-radius:50%;box-sizing:border-box;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
@@ -394,7 +397,7 @@ export class Hud {
     // takes it over there)
     const fa = document.getElementById("g-faint"); if (fa) this.el["g-faint"] = fa; else mk("g-faint");
     mk("g-say").classList.add("g-glass");
-    mk("g-catch"); mk("g-rank"); mk("g-aim", "div", "<i></i><b></b>");
+    mk("g-catch"); mk("g-rank"); mk("g-aim", "div", "<i></i><b></b>"); mk("g-grip");
     mk("g-wind", "div", "<i></i><b><u></u></b><span>WIND</span>").classList.add("g-glass");
     const right = mk("g-right");
     const bag = mk("g-bag", "button", "🎒<span class='n'></span>"); bag.title = "Bag"; bag.setAttribute("aria-label", "Bag");
@@ -614,6 +617,14 @@ export class Hud {
   }
   /** the jump button rolls you clear while danger is near */
   dodge(on: boolean) { const b = document.getElementById("jump"); if (b && b.classList.contains("dodge") !== on) { b.classList.toggle("dodge", on); b.textContent = on ? "Dodge" : "Jump"; } }
+  private gripWas = "";
+  /** your breath while climbing: a ring beside you, that goes when it is full again; and the jump button leaps, or lets go */
+  grip(c: { left: number; blown: boolean; on: boolean } | null) {
+    const k = c ? `${Math.ceil(c.left * 200)}${c.blown}${c.on}` : ""; if (k === this.gripWas) return; this.gripWas = k;
+    const e = this.el["g-grip"]!, b = document.getElementById("jump"), on = !!c?.on;
+    e.classList.toggle("on", !!c); e.classList.toggle("low", !!c && (c.blown || c.left < 0.25)); if (c) e.style.setProperty("--left", c.left.toFixed(3));
+    if (b && b.classList.contains("leap") !== on) { b.classList.toggle("leap", on); b.textContent = on ? "Leap" : "Jump"; }
+  }
   private windWas = "";
   /** a horse's wind (0..1) while you have its reins, and the jump button that spurs it to a gallop (null: on your own feet) */
   breath(w: { left: number; on: boolean; blown: boolean } | null) {

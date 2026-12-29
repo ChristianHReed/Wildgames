@@ -32,7 +32,7 @@ import { MOOT } from "./giants-pass";
 import { C } from "./castle";
 import { DEN, FLOOR, POT_AT } from "./crags";
 import { elvenGrove } from "./grove-life";
-import { G } from "./grove";
+import { G, RING } from "./grove";
 import { CarterWagon } from "./carter";
 import { ALDERMERE, FAIRS, feasts } from "./feasts";
 import { Campfires } from "../game/campfire";
@@ -76,6 +76,7 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
   layout.finds = { kind: "wood", spots: woodland(), perDay: 8 };
   // (building pieces go up anywhere out of the towns' streets and off the roads, and on your own ground)
   const yours = layout.homestead!;
+  layout.noClimb = (x, z) => (Math.hypot(x - G.x, z - G.z) < RING + 2.5 ? "Nothing but thorns: there is no holding on to that" : Math.abs(x - DEN.x) < DEN.hz + 1.5 && Math.abs(z - DEN.z) < DEN.hz + 1.5 ? "Great smooth stones, and not a crack to hold on to" : null);
   layout.pieces = { defs: PIECES, no: (x, z) => (x > yours.x0 && x < yours.x1 && z > yours.z0 && z < yours.z1 ? null : inStreets(x, z) ? "Not in the town's streets" : PATHS.dist(x, z) < 3 ? "Keep the road clear" : null) };
   const town = lakeside(heightAt), second = millford(heightAt, town.teams), hill = castle(heightAt, town.teams), port = saltmouth(heightAt, town.teams), giants = giantsPass(heightAt), all = [town, second, hill, port];
   layout.harbours = [...layout.harbours!, PORT(heightAt), RIVER(heightAt)];

@@ -33,6 +33,8 @@ export type Setting = {
   pack: boolean;
   /** you can crouch, and creep up on what would hear you (game/game.ts `sneakStep`) */
   sneak: boolean;
+  /** you can climb what is too steep to walk up, as long as your breath lasts (farm/climb.ts, game/game.ts `climbStep`) */
+  climb: boolean;
   /** a controller's buttons can be changed, and the screen shows them while one is in use (farm/padmap.ts) */
   padMap: boolean;
   /** thirst, sleep and health beside hunger, and you come round in the nearest town (game/survival.ts) */
@@ -47,7 +49,7 @@ export type Setting = {
   tourTexts: Record<string, string>;
 };
 export const setting: Setting = {
-  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, wayfind: false, plain: false, pack: false, sneak: false, padMap: false, aurora: false, survival: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods", "Cook over a campfire", "Drink and rest"], tourIcon: "🏝️",
+  title: "Fair Shores", save: "cozy-", sounds: "audio/", words: (s) => s, lake: false, house: null, barn: null, map: false, wayfind: false, plain: false, pack: false, sneak: false, climb: false, padMap: false, aurora: false, survival: false, together: true, online: true, tourTexts: {}, tourSkips: ["Try your bow", "Drive your cart", "Take a load to market", "Search the woods", "Cook over a campfire", "Drink and rest"], tourIcon: "🏝️",
   tourText: "It shows you how to get about, fish from a boat, grow and grind food, and cook a feast.",
 };
 export const useSetting = (s: Partial<Setting>) => { Object.assign(setting, s); };
