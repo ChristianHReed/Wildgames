@@ -124,22 +124,22 @@ export const CHAPTERS: Chapter[] = [
 export const STEPS_ALL = CHAPTERS.flatMap((c) => c.steps);
 
 /** what you have, for working out the path */
-export type Holdings = { deeds: Set<string>; ship: string | null; laid?: string | null; crew: number; coins: number; clothes: Set<string>; rod?: number; tools?: Set<string>;
+export type Holdings = { deeds: Set<string>; ship: string | null; laid?: string | null; /** the rest of your boats, and those you ever had (The Realm: you keep them all, and may sell them) */ fleet?: readonly string[]; had?: readonly string[]; crew: number; coins: number; clothes: Set<string>; rod?: number; tools?: Set<string>;
   /** your ranks, and the path you are on just now */
   ranks: Record<Path, number>; lean: Path };
 
 export type StepState = "own" | "next" | "open" | "locked";
 
-/** the ships you own: the one you sail, and the one laid up */
-export const ships = (h: Pick<Holdings, "ship" | "laid">) => [h.ship, h.laid].filter((id): id is string => !!id);
+/** the ships you own: the one you sail, the one laid up, and the rest */
+export const ships = (h: Pick<Holdings, "ship" | "laid" | "fleet">) => [h.ship, h.laid, ...(h.fleet ?? [])].filter((id): id is string => !!id);
 /** whether a step is yours already */
 export function owns(s: PathStep, h: Holdings) {
   if (s.kind === "deed") return h.deeds.has(s.id);
   if (s.kind === "tool") return !!h.tools?.has(s.id);
   if (s.kind === "clothes") return h.clothes.has(s.id);
   if (s.kind === "rod") return (h.rod ?? 0) >= rodTier(s.id); // (a better rod means the ones before it are behind you)
-  if (s.kind === "boat") return past(classOf(s.id)!, ships(h)); // (a bigger one of the same trade means the smaller is behind you)
-  return ships(h).includes("merchant") && h.crew >= 2;
+  if (s.kind === "boat") return past(classOf(s.id)!, [...ships(h), ...(h.had ?? [])]); // (one you sold counts as done; a bigger one of the same trade means the smaller is behind you)
+  return ships(h).includes("merchant") ? h.crew >= 2 : !!h.had?.includes("merchant");
 }
 /** what the step costs you now (a ship takes your old one in part exchange; hands already aboard count) */
 export function costNow(s: PathStep, h: Holdings) {

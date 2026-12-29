@@ -128,7 +128,7 @@ export const WAGON = 320;
 DEEDS.push({ id: "wagon", name: "Farm wagon", icon: "🐎", blurb: "Four wheels and a pair of horses: room for sixteen crates", price: WAGON },
   { id: "tyres", name: "Iron tyres", icon: "🛞", blurb: "The smith shoes the wheels of your cart and wagon: a load doesn't slow them, and they roll better on a road", price: 180 });
 // a net to tow, from the dock's fishing boats; the two harbours keep a kind of boat each (town.ts, saltmouth.ts)
-yard.apart = true;
+yard.keep = true;
 // a trader's storehouse in each town (game/network.ts), and people to hire at any market (game/helpers.ts)
 DEEDS.push({ id: depotId(REALM), name: "Lakeby storehouse", icon: "🏚️", blurb: "A thatched store by the square: 160 things, kept cool. Sell from it a crate at a time, and it sends your contracts' goods over by itself", price: 300, isle: REALM },
   { id: depotId(MILLFORD), name: "Millwath storehouse", icon: "🏚️", blurb: "160 things by Millwath's square, for its market, its orders and its contracts", price: 400, isle: MILLFORD },
@@ -329,7 +329,7 @@ say("deckhand", ["Fish in your stores every morning", "60 🪙 a day"]);
 say("captain", ["A second wagon that trades while you do something else", "She keeps half of what each round makes, and you get the rest at dawn", "Ride along to Millwath or home again on the seat beside her"]);
 say("smack", ["Sail with the wind, faster than rowing: over the lake and down the river", "Fish bite sooner · tows a net", "As many crates as fit, 2 animals"]);
 say("net", ["Shoot it from a fishing boat and sail: it fills with whatever is running", "16 fish in one haul from the sailboat, 40 from a lugger, 60 from a longship"]);
-say("lugger", ["A wide working deck, a big net and a live well: your catch stays fresh aboard", "Fish bite soonest from her", "You keep her and a trading ship both"]);
+say("lugger", ["A wide working deck, a big net and a live well: your catch stays fresh aboard", "Fish bite soonest from her", "You keep the boats you have, too"]);
 say("cog", ["As many crates as fit and 5 animals, down the river and up again", "Sell from her hold at any town's landing: crates pay 30% more", "A deck to walk on"]);
 say("merchant", ["As many crates as fit and 10 animals: the biggest trade runs", "She sails the river too, all the way up to the lake"]);
 say("cottage", ["A bigger house: a second room, and a pergola to sit under"]);

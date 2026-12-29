@@ -5,6 +5,9 @@
  * up in the boatyard (game.ts `laid`), and the boat list swaps them. A bigger ship of the same trade takes the smaller in
  * part exchange (`TRADE_IN` of what you paid), and any ship takes the little fishing sailboat (`tradedFor`).
  *
+ * Where harbours sell the boats (The Realm, `yard.keep`) nothing is taken: you keep every boat you buy, all afloat, and may sell any
+ * of them to a harbourmaster for `TRADE_IN` of her price (game.ts `sellBoat`).
+ *
  * - `seaworthy` is the roughest water the boat can take (the sea chart's swell: 0 calm water round the home
  *   islands only, 1 a fresh sea to the near islands, 2 open water, 3 the far islands' big swell). Rougher water
  *   than that pushes the boat back.
@@ -64,14 +67,18 @@ export function docksOwed(deeds: ReadonlySet<string>, ship: string | undefined) 
 export const classOf = (id: string | undefined) => FLEET.find((c) => c.id === id);
 /** what a ship fetches when you trade it in for a bigger one */
 export const TRADE_IN = 0.5;
-/** `apart`: a fishing boat is never taken for a trading ship, not even the sailboat (a land with a dock for each: layout.ts `harbours`) */
-export const yard = { apart: false };
+/** `keep`: no boat is ever taken for another, you own as many as you like (a land with harbours: layout.ts `harbours`) */
+export const yard = { keep: false };
+/** o is a smaller boat than c, of the same trade (or the little sailboat, which any ship of the islands takes) */
+const under = (o: BoatClass, c: BoatClass) => o.price > 0 && o.price < c.price && ((o.id === "smack" && !yard.keep) || o.trade === c.trade);
+/** what a harbourmaster gives for her */
+export const sellsFor = (c: BoatClass) => Math.round(c.price * TRADE_IN);
 /** the ship you give in part exchange for this one, of those you own (null: none, you keep them both) */
-export const tradedFor = (c: BoatClass, owned: readonly string[]) => owned.map(classOf).find((o) => o && o.price > 0 && o.price < c.price && ((o.id === "smack" && !yard.apart) || o.trade === c.trade)) ?? null;
+export const tradedFor = (c: BoatClass, owned: readonly string[]) => (yard.keep ? null : owned.map(classOf).find((o) => o && under(o, c)) ?? null);
 /** what she costs you now */
 export const shipCost = (c: BoatClass, owned: readonly string[]) => c.price - Math.round((tradedFor(c, owned)?.price ?? 0) * TRADE_IN);
-/** a ship you have, or have gone past: a bigger one that would take her in part exchange is yours */
-export const past = (c: BoatClass, owned: readonly string[]) => owned.some((id) => id === c.id || (classOf(id)!.price > c.price && tradedFor(classOf(id)!, [c.id])));
+/** a ship you have, or have gone past: a bigger one of her trade is yours */
+export const past = (c: BoatClass, owned: readonly string[]) => owned.some((id) => id === c.id || under(c, classOf(id)!));
 /** a hand's fee, paid once when they sign on */
 export const CREW_FEE = 40;
 
