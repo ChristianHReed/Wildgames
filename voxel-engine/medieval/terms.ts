@@ -167,10 +167,10 @@ PRICES.Hide = 10; ICONS.Hide = "🟫"; ICONS[ARROW] = "🪶";
 HOLDS.crate.takes.push("Wild meat", "Roast meat", "Hunter's stew", "Hide", ARROW);
 
 // what the rocks in the hills give (diggings.ts), what the smith's forge makes of it, and antler off a stag
-for (const [k, price, icon] of [["Stone", 3, "🪨"], ["Flint", 2, "🔺"], ["Iron ore", 5, "🟠"], ["Iron", 14, "🔩"], ["Antler", 9, "🦌"]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
+for (const [k, price, icon] of [["Stone", 3, "🪨"], ["Flint", 2, "🔺"], ["Iron ore", 5, "🟠"], ["Iron", 14, "🔩"], ["Antler", 9, "🦌"], ["Gold ore", 24, "⟦goldore⟧"]] as const) { PRICES[k] = price; ICONS[k] = icon; HOLDS.crate.takes.push(k); }
 ICONS.Wood ??= "🪵"; tellUse("Wood", "From trees you fell with the 🪓 axe: 3 make a 🔥 campfire to cook over, and it is what bows, spears and planks are made of"); HOLDS.crate.takes.push("Wood"); // (the islands have little of it to carry)
 tellUse("Stone", "Broken out of the rocks in the hills with a pick: grinds an edge on a blade"); tellUse("Flint", "Prised out of the rocks in the hills: a pick, a spear or arrows, made by hand");
-tellUse("Iron ore", "Mined from the red rocks in the hills: 2 and some wood make a bar of iron at the smith's forge"); tellUse("Iron", "A bar from the forge: arms and armor are made of it at the smith's anvil"); tellUse("Antler", "Off a stag, a reindeer or a bull elk: for a horn bow, at the carpenter's bench");
+tellUse("Iron ore", "Mined from the red rocks in the hills: 2 and some wood make a bar of iron at the smith's forge"); tellUse("Iron", "A bar from the forge: arms and armor are made of it at the smith's anvil"); tellUse("Gold ore", "Dug from the gold seams in the dwarves' mine. A rune stone takes one to fill a carving; their scale buys it, and so does any market"); tellUse("Antler", "Off a stag, a reindeer or a bull elk: for a horn bow, at the carpenter's bench");
 // what can be made of all that, and where (game/making.ts)
 TOOLS.push(PICK); TOOLS.find((t) => t.id === "axe")!.use = "Fell any tree in three blows, and pick up its wood";
 BENCH.forge.sold = BENCH.anvil.sold = "Godfrey sells his, off the smithy's wall"; BENCH.wood.sold = "Piers sells his, off the bench";

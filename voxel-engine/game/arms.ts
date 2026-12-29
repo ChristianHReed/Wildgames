@@ -13,6 +13,7 @@
  * you a piece. The models are farm/armory.ts. Kept in localStorage "island-arms-1".
  */
 import { setting } from "./setting";
+import { carvedRune, THOUGHT_LEARNS, WIN_HARM } from "./runes";
 import type { ToolId } from "./kit";
 import type { PlaceCtx, Row } from "./places";
 
@@ -194,18 +195,25 @@ export class Arms {
   /** learnt by doing (`practice`: only as far as a post can teach); the new level, if it brought one */
   learn(k: SkillId, points: number, practice = false): Learnt | null {
     const was = this.level(k); if (!(points > 0) || (practice && was >= PRACTICE_TO)) return null;
+    if (this.owned().has(carvedRune("thought"))) points *= THOUGHT_LEARNS;
     this.points[k] = practice ? Math.min(LEARN[PRACTICE_TO]!, this.points[k] + points) : this.points[k] + points; this.save();
     const level = this.level(k); return level > was ? { id: k, level } : null;
   }
   /** what a hit teaches */
   static worth(h: Hit) { return h.practice ? 2.5 : h.harm * 8 + (h.down ? 12 : 0); }
 
+  // ── runes (game/runes.ts) ──
+  /** how much harder a weapon hits for the rune carved into it */
+  private edge(w: Weapon) { return this.owned().has(carvedRune("win", w.id)) ? WIN_HARM : 1; }
+  /** `tell`, with what is carved into this one */
+  told(g: Gear) { return `${tell(g)}${isWeapon(g) && this.edge(g) > 1 ? ` · Winning rune: ${pct(WIN_HARM - 1)} more harm` : ""}`; }
+
   // ── fighting ──
   /** the time from one blow to the next (s) */
   secs(c: WeaponClass) { return (this.hold[c]?.secs ?? 0.46) * (c === "sword" && this.level("sword") >= 1 ? 0.85 : 1); }
   /** a blow now: the `n`th in a row, `riding` so fast (null: on foot), so long `since` you were bitten (s) */
   blow(c: WeaponClass, n: number, riding: number | null, since: number): Blow {
-    const w = this.hold[c]!, l = this.level(c), b: Blow = { harm: w.harm * EDGE[l]!, reach: w.reach + (riding === null ? 0 : 0.7), stun: w.stun, ...(w.lays ? { lays: true } : {}) };
+    const w = this.hold[c]!, l = this.level(c), b: Blow = { harm: w.harm * this.edge(w) * EDGE[l]!, reach: w.reach + (riding === null ? 0 : 0.7), stun: w.stun, ...(w.lays ? { lays: true } : {}) };
     if (c === "sword") { if (l >= 3 && since < 3) b.harm *= 2; if (l >= 5 && n % 3 === 2) b.sweep = "round"; }
     if (c === "spear") { if (l >= 1) b.reach += 0.4; if (l >= 3) b.set = 2; if (l >= 5 && (riding ?? 0) >= GALLOP) b.harm *= 2.5; }
     if (c === "waraxe") { if (l >= 1) b.stun *= 1.5; if (l >= 3) b.sweep = "front"; if (l >= 5) b.finish = true; }
@@ -218,7 +226,8 @@ export class Arms {
   }
   shot(riding: number | null): Shot {
     const l = this.level("bow"), fast = (riding ?? 0) >= GALLOP && this.level("saddle") >= 5;
-    return { harm: (this.hold.bow?.harm ?? 1) * EDGE[l]! * (fast ? 1.5 : 1), vital: l >= 5 ? 1.4 : 1, ...(this.hold.bow?.quiet ? { quiet: true } : {}) };
+    const bow = this.hold.bow;
+    return { harm: (bow?.harm ?? 1) * (bow ? this.edge(bow) : 1) * EDGE[l]! * (fast ? 1.5 : 1), vital: l >= 5 ? 1.4 : 1, ...(this.hold.bow?.quiet ? { quiet: true } : {}) };
   }
   /** how far the aim sways in the saddle, as a share of half the view */
   sway(speed: number) {

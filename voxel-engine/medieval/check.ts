@@ -34,6 +34,7 @@ import { LIVESTOCK } from "../game/barn";
 import { CROPS } from "../game/crops";
 import { SPECIES } from "../game/catches";
 import { ordersOn } from "../game/customers";
+import { SPEECH_PAYS } from "../game/runes";
 import { FEST_WANTS, ISLE_PRICES, pricesNow, SEASON_WANTS, SHORT_OF, TRADING } from "../game/demand";
 import { DECOR, decorModel } from "../game/decor";
 import { CRATE_BONUS, CRATE_FILL, lotAt, priceOf, PRESERVED, SHOP, type Market } from "../game/economy";
@@ -131,6 +132,8 @@ shops(REALM, TRADES, () => { const l = lakeside(() => 1); teams = l.teams; board
 shops(MILLFORD, [...MILLFORD_TRADES, ...CASTLE_TRADES], () => { boards.Millwath = millford(() => 1, teams).work; boards["the castle"] = castle(() => 1, teams).work; });
 shops(SALTMOUTH, SALTMOUTH_TRADES, () => { boards.Saltwick = saltmouth(() => 1, teams).work; });
 const best = new Map<string, number>(), paid = new Map<string, number>(), bad = new Set<string>();
+/** the Speech rune (game/runes.ts) adds nothing to what can be bought somewhere, so only what is made from bought things could open a loop with it */
+const shelved = new Set(Object.values(costs).flatMap((o) => [...o.keys()])), rune = (k: string) => (shelved.has(k) ? 1 : SPEECH_PAYS);
 const gain = new Map<string, number>();
 for (let day = 0; day < YEAR; day++) for (let hour = 0; hour < 24; hour++) {
   const at = TRADING.map((name): Market => ({ x: 0, z: 0, name, prices: pricesNow(name, day, hour, REP[REP.length - 1]!.add + 1) })); // (to a trader with the best of names there)
@@ -152,7 +155,7 @@ for (const k of bad) problems.push(`${k} can be sold back at the market for more
 for (const [k, g] of gain) if (g < 10) problems.push(`a crate of ${k} makes ${Math.round(g)} in the other town: not worth the drive`);
 // what a workshop makes from what you bring: nothing to be made from what the shops by it sell
 for (const { needs, to, n } of Object.values(CRAFTS)) {
-  const spent = Math.min(...[MILLFORD, SALTMOUTH].map((town) => Object.entries(needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0))), made = (best.get(to)! / CRATE_FILL) * n;
+  const spent = Math.min(...[MILLFORD, SALTMOUTH].map((town) => Object.entries(needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0))), made = (best.get(to)! / CRATE_FILL) * n * rune(to);
   for (const k of Object.keys(needs)) if (!have.has(k)) problems.push(`${to} is made from ${k}, which can't be had`);
   if (spent < made) problems.push(`${n} ${to} made from ${spent} of bought things sell for ${Math.round(made)}`);
 }
@@ -171,7 +174,7 @@ if (new Set(MAKES.map((m) => m.id)).size !== MAKES.length - 1) problems.push("tw
 for (const m of MAKES) {
   for (const k of Object.keys(m.needs)) { if (!have.has(k)) problems.push(`${m.id} is made from ${k}, which can't be had`); if (!ICONS[k]) problems.push(`${k} has no icon`); if (!takes("crate", k)) problems.push(`${k} goes in no crate`); }
   const o = m.out; if ("gear" in o && !gearOf(o.gear)) problems.push(`there is no ${o.gear} to make`); if ("pack" in o && !PACKS.some((p) => p.id === o.pack)) problems.push(`there is no ${o.pack} to make`); if ("tool" in o && !toolOf(o.tool)) problems.push(`there is no ${o.tool} to make`);
-  if ("item" in o && priceOf(o.item)) for (const town of TRADING) { const spent = Object.entries(m.needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0), made = (best.get(o.item)! / CRATE_FILL) * o.n; if (spent < made) problems.push(`${o.n} ${o.item} made from ${spent} of bought things sell for ${Math.round(made)}`); }
+  if ("item" in o && priceOf(o.item)) for (const town of TRADING) { const spent = Object.entries(m.needs).reduce((v, [k, q]) => v + (costs[town]!.get(k) ?? Infinity) * q, 0), made = (best.get(o.item)! / CRATE_FILL) * o.n * rune(o.item); if (spent < made) problems.push(`${o.n} ${o.item} made from ${spent} of bought things sell for ${Math.round(made)}`); }
 }
 if (cutsOf("tree-0") !== "tree") problems.push("the axe doesn't fell the trees in the woods (medieval/land.ts names them tree-0, tree-1...)");
 for (const g of GEAR) if (g.made && !MAKES.some((m) => "gear" in m.out && m.out.gear === g.id)) problems.push(`${g.name} is neither sold nor made`);

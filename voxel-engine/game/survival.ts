@@ -53,8 +53,8 @@ export class Vitals {
    * Time goes by, awake: `hours` on the game's clock. `food`: the hunger bar; `whole`: the hearts now; `bitten`: too
    * soon after a bite to mend. Returns how the hearts change, what they are being worn away by, and a warning if one is due.
    */
-  step(dt: number, o: { hours: number; food: number; whole: number; bitten: boolean; run: boolean; hot: boolean }): { hearts: number; by: Need | null; say: string | null } {
-    this.water = Math.max(0, this.water - (100 / WATER_LASTS) * (o.run ? RUNNING : 1) * (o.hot ? HOT : 1) * dt);
+  step(dt: number, o: { hours: number; food: number; whole: number; bitten: boolean; run: boolean; hot: boolean; /** a share of the usual thirst (game/runes.ts) */ slow?: number }): { hearts: number; by: Need | null; say: string | null } {
+    this.water = Math.max(0, this.water - (100 / WATER_LASTS) * (o.run ? RUNNING : 1) * (o.hot ? HOT : 1) * (o.slow ?? 1) * dt);
     this.sleep = Math.max(0, this.sleep - (100 / AWAKE) * o.hours);
     const now: Record<Need, number> = { food: o.food, water: this.water, sleep: this.sleep }, needs: Need[] = ["water", "food", "sleep"];
     let hearts = 0, by: Need | null = null, say: string | null = null;
