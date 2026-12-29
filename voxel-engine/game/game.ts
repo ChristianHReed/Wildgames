@@ -336,7 +336,7 @@ class CozyGame implements Game {
     this.boats = [new Boat(scene, { ...layout.beach, paint: hex("#c0452f"), rig: "oars", beached: scene.heightAt(layout.beach.x, layout.beach.z) > scene.waterY, id: "rowboat", seaworthy: 0, owned: true, crates: FLEET[0]!.crates, beasts: FLEET[0]!.beasts }), ...moorings.map((m) => new Boat(scene, m))];
     this.boat = this.boats[0]!;
     const hb = layout.harbour;
-    this.sea = new SeaLife(scene, hb ? [{ x: hb.x + 15, z: hb.z + 3 }, { x: hb.x, z: hb.z + 52 }] : layout.schools ?? [], layout.water);
+    this.sea = new SeaLife(scene, hb ? [{ x: hb.x + 15, z: hb.z + 3 }, { x: hb.x, z: hb.z + 52 }] : layout.schools ?? [], layout.water, () => layout.fishery);
     this.fishing = new Fishing(scene, {
       circle: (o) => this.hud.circle(o), cancelCircle: () => this.hud.cancelCircle(), say: (t, s) => this.hud.say(t, s), tug: (on) => this.hud.tug(on),
       caught: (s, cm, n) => {
@@ -348,7 +348,7 @@ class CozyGame implements Game {
         this.hud.caught(size === "prize" ? "🏆" : s.icon, `${size === "prize" ? "Prize " : size === "big" ? "Big " : ""}${size ? s.name.toLowerCase() : s.name}`, `${cm} cm · +${n} ${ICONS[s.item] ?? ""} ${s.item}${first ? " · new in your 📖 catch book!" : ""}`);
         this.tour.event("caught"); if (first) this.tour.event("catch-new");
         this.contestCatch(s.name, cm);
-        this.layout.fishery?.took(this.who.x, this.who.z, 1);
+        this.layout.fishery?.took(this.who.x, this.who.z, 1, s.water === "sea" && s.deep >= 6);
         sfx("caught");
       },
       fishNear: (x, z) => this.fishNear(x, z),

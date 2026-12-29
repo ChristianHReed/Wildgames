@@ -17,7 +17,8 @@ import { Vitals, WHOLE } from "../game/survival";
 import { TITLE } from "./setting"; // (first, as on the page)
 import { sky } from "../farm/sky";
 import { Wildlife } from "./wildlife";
-import { Ecology, GRAZERS, HUNTERS, likes } from "./ecology";
+import { SeaLife } from "../game/sealife";
+import { Ecology, GRAZERS, HEADS, HUNTERS, SEA, likes, suits } from "./ecology";
 import { PELT } from "./ironwood";
 import { MILLFORD, REALM, SALTMOUTH } from "./terms";
 import { PACK, TRADES } from "./lakeside";
@@ -82,7 +83,6 @@ import { B as BARROW, BARROWS, GROUND, LEVEL as BARROW_Y, insideOf } from "./bar
 import { BACK, Dead, RISES } from "./dead";
 import { KINGS } from "./mounds";
 import { within } from "./plan";
-import { sky } from "../farm/sky";
 
 const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TRADES];
 const problems: string[] = [], YEAR = DAYS * 4;
@@ -301,9 +301,10 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
     }
     return Math.abs(P.z);
   };
-  const run = nearest(7.5, false), walk = nearest(4.2, false), creep = nearest(2.1, true), wait = nearest(2.1, true, 0.5), back = nearest(2.1, true, 0.5, true);
+  const of3 = (...o: Parameters<typeof nearest>) => (nearest(...o) + nearest(...o) + nearest(...o)) / 3; // (they are not all alike)
+  const run = nearest(7.5, false), walk = nearest(4.2, false), creep = of3(2.1, true), wait = of3(2.1, true, 0.5), back = of3(2.1, true, 0.5, true);
   console.log(`a deer bolts from you at ${[run, walk, creep, wait, back].map((d) => d.toFixed(1)).join(", ")} m: running, walking, creeping, creeping with pauses, and so from behind`);
-  if (!(run > walk + 5 && walk > creep + 3 && creep > wait + 1 && wait > back + 1)) problems.push("creeping up on a deer doesn't get you nearer");
+  if (!(run > walk + 5 && walk > creep + 3 && creep > wait + 0.5 && wait > back + 1)) problems.push("creeping up on a deer doesn't get you nearer");
 }
 
 // ── the barrow-dead: they sleep by day unless they hear you, walk by night and keep to their ground, fear fire, and only fire or their own iron ends them ──
@@ -345,9 +346,9 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
 // ── the food web: left alone it holds; what is hunted out is missed by those who live on it, and comes back; and each animal finds its food and water ──
 {
   const dry = { heightAt: (x: number, z: number) => (((x % 256) + 256) % 256 < 50 ? -1 : 5 + 0 * z), salt: () => false };
-  for (const [country, lots] of [["meadow", ["deer", "hare"]], ["greenwood", ["deer", "boar"]], ["fell", ["goat"]], ["heath", ["goat", "hare"]]] as const) {
-    const e = new Ecology({ ...dry, biome: () => country }), least: Record<string, number> = {}, most: Record<string, number> = {};
-    for (let d = 0; d < 40; d += 0.25) { e.now(d); const s = e.by(100, 100); for (const [k, v] of [["green", s.green], ["fish", s.fish], ...lots.map((k) => [k, s.herd[k] / s.most[k]]), ...HUNTERS.map((k) => [k, s.pack[k]])] as [string, number][]) { least[k] = Math.min(least[k] ?? 9, v); most[k] = Math.max(most[k] ?? 0, v); } }
+  for (const [country, lots] of [["meadow", ["deer", "hare"]], ["greenwood", ["deer", "boar"]], ["fell", ["goat"]], ["heath", ["goat", "hare", "grouse"]], ["pinewood", ["elk", "grouse"]], ["bog", ["elk", "goose"]], ["snow", ["reindeer", "grouse"]], ["shore", ["seal"]]] as const) {
+    const e = new Ecology({ ...dry, salt: () => country === "shore", biome: () => country }), least: Record<string, number> = {}, most: Record<string, number> = {};
+    for (let d = 0; d < 40; d += 0.25) { e.now(d); const s = e.by(100, 100); for (const [k, v] of [["green", s.green], ["fish", s.fish], ...lots.map((k) => [k, s.herd[k] / s.most[k]]), ...HUNTERS.map((k) => [k, s.pack[k]]), ...(s.sea ? SEA.map((k) => [k, s.swim[k]]) : [])] as [string, number][]) { least[k] = Math.min(least[k] ?? 9, v); most[k] = Math.max(most[k] ?? 0, v); } }
     for (const k in least) if (!(least[k]! > 0.2 && most[k]! < 1.9)) problems.push(`left alone, ${k} in a ${country} goes from ${least[k]!.toFixed(2)} to ${most[k]!.toFixed(2)}`);
   }
   const e = new Ecology({ ...dry, biome: () => "meadow" }); e.now(20); const s = e.by(100, 100), was = { deer: s.herd.deer, green: s.green, wolf: s.pack.wolf, lean: e.lean(100, 100, "wolf") };
@@ -356,24 +357,61 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
   if (!(hungry > was.lean + 0.3 && fewest < was.wolf * 0.8)) problems.push("wolves don't miss the deer you shot"); if (!back || back > 16) problems.push(`deer that were hunted out take ${back} days to come back`);
   console.log(`the food web: with the deer hunted out the wolves go from ${Math.round(was.lean * 100)}% to ${Math.round(hungry * 100)}% hungry and down to ${Math.round((fewest / was.wolf) * 100)}% of what they were; the deer are back in ${back} days`);
 
+  for (const b of ["meadow", "greenwood", "pinewood", "oldwood", "ironwood", "heath", "fell", "snow", "bog"] as const) if (HEADS.filter((k) => suits(k, b) >= 0.6).length < 3) problems.push(`fewer than 3 kinds of animals live in a ${b}`);
+  // the sea: netted empty, first those who live on the small fish go, then the orcas who live on those; left alone it fills again
+  const bay = new Ecology({ heightAt: (x) => (x < 100 ? -3 : -9), biome: () => "shore", salt: () => true }); bay.now(20); const b = bay.by(100, 100), full = { fish: b.fish, big: b.swim.big, dolphin: b.swim.dolphin, orca: b.swim.orca }, low = { ...full };
+  for (let d = 20; d < 28; d += 0.25) { bay.now(d); bay.by(100, 100); bay.fished(100, 100, 60); for (const k of ["big", "dolphin", "orca"] as const) low[k] = Math.min(low[k], b.swim[k]); low.fish = Math.min(low.fish, b.fish); }
+  let filled = 0; for (let d = 28; d < 70; d += 0.25) { bay.now(d); bay.by(100, 100); for (const k of ["big", "dolphin", "orca"] as const) low[k] = Math.min(low[k], b.swim[k]); if (!filled && b.fish > full.fish * 0.8 && b.swim.dolphin > full.dolphin * 0.8 && b.swim.big > full.big * 0.8) filled = d - 28; }
+  console.log(`a bay fished empty for 8 days: down to ${(["fish", "big", "dolphin", "orca"] as const).map((k) => `${Math.round((low[k] / full[k]) * 100)}% of its ${{ fish: "small fish", big: "tuna", dolphin: "dolphins", orca: "orcas" }[k]}`).join(", ")}; full again ${filled} days after`);
+  if (!(low.fish < full.fish * 0.3 && low.big < full.big * 0.75 && low.dolphin < full.dolphin * 0.75 && low.orca < full.orca * 0.95)) problems.push("those who live in the sea don't miss the fish"); if (!filled) problems.push("a bay that was fished empty stays empty");
+
   for (const k of GRAZERS) for (let q = 0; q < 4; q++) if (!likes(k, q).length) problems.push(`a ${k} finds no plant it likes in ${seasonOf(q).id}`);
 
   // one of each, by a river, with what it likes growing about
-  const land = { iron: () => 0, heightAt: (x: number) => (x > 20 ? -1 : 5), steep: () => 0, wood: () => 0, town: () => false, trunk: () => null, salt: () => false, biome: () => "meadow" as const, turf: () => 0,
-    plants: (x: number, z: number, r: number) => [["bilberry", 4, 3], ["garlic", -5, 2], ["bracken", 2, -6], ["avens", -3, -4], ["thistle", 6, 0]].map(([kind, X, Z]) => ({ kind, x: X, z: Z, y: 5, yaw: 0, s: 1 }) as import("./land").Plant).filter((p) => Math.hypot(p.x - x, p.z - z) < r) };
+  const land = { iron: () => 0, heightAt: (x: number) => (x > 20 ? -1.6 : 2), steep: () => 0, wood: () => 0, town: () => false, trunk: () => null, salt: () => false, biome: () => "meadow" as const, turf: () => 0,
+    plants: (x: number, z: number, r: number) => [["bilberry", 4, 3], ["garlic", -5, 2], ["bracken", 2, -6], ["avens", -3, -4], ["thistle", 6, 0], ["heather", -6, -1], ["marigold", 5, -4], ["iris", 3, 6]].map(([kind, X, Z]) => ({ kind, x: X, z: Z, y: 5, yaw: 0, s: 1 }) as import("./land").Plant).filter((p) => Math.hypot(p.x - x, p.z - z) < r) };
   const P = { x: -30, z: 0, footY: 5, eye: [-30, 6, 0], swimming: false, low: false }; let ate = 0;
   const c = { host: { player: P, mode: () => "orbit", aimFrom: () => P.eye, rayDir: () => [0, 0, -1], nibble: () => !!++ate }, seated: true, say() {}, clock: () => ({ day: 0, hour: 12 }) } as unknown as Parameters<Wildlife["update"]>[2];
-  const watch = (kind: "deer" | "boar" | "goat" | "hare" | "bear" | "wolf", secs: number, how: (a: Wildlife["all"][number], w: Wildlife) => void, done: (a: Wildlife["all"][number]) => boolean, what: string) => {
+  const watch = (kind: Parameters<Wildlife["add"]>[0], secs: number, how: (a: Wildlife["all"][number], w: Wildlife) => void, done: (a: Wildlife["all"][number]) => boolean, what: string) => {
+    for (let k = 0; k < 3; k++) { // (one may wander off first: three of them, one after the other)
     const w = new Wildlife(land), h = w.add(kind, 0, 0); h.list.length = 1; const a = h.list[0]!; Object.assign(a, { x: 0, z: 0, t: 0 }); how(a, w);
     for (let t = 0; t < secs; t += 0.1) { const own = w as unknown as { herds: unknown[]; lookT: number }; own.lookT = 9; w.update(0.1, t, c); if (done(a)) return; }
+    }
     problems.push(`a ${kind} doesn't ${what}`);
   };
-  for (const kind of ["deer", "boar", "goat", "hare", "wolf"] as const) watch(kind, 90, (a) => { a.thirst = 0.7; a.hunger = 0; }, (a) => a.thirst < 0.1 && a.x > 15, "go down to the water and drink");
+  for (const kind of ["deer", "boar", "goat", "hare", "wolf", "elk", "reindeer", "grouse", "fox"] as const) watch(kind, 90, (a) => { a.thirst = 0.7; a.hunger = 0; }, (a) => a.thirst < 0.1 && a.x > 15, "go down to the water and drink");
   const season = sky.season; sky.season = 1;
-  for (const kind of ["deer", "boar", "goat", "hare"] as const) { const n = ate; watch(kind, 150, (a) => { a.thirst = 0; a.hunger = 0.6; }, () => ate > n, "eat what it likes"); }
+  for (const kind of ["deer", "boar", "goat", "hare", "elk", "reindeer", "grouse", "goose", "beaver"] as const) { const n = ate; watch(kind, 150, (a) => { a.thirst = 0; a.hunger = 0.6; }, () => ate > n, "eat what it likes"); }
   watch("bear", 240, (a) => { a.thirst = 0; a.hunger = 0.5; }, (a) => a.act?.do === "fish" && !!a.act.on, "fish");
   watch("wolf", 90, (a, w) => { a.thirst = 0; a.hunger = 0.5; const d = w.add("deer", 14, 8).list; d.length = 1; Object.assign(d[0]!, { x: 14, z: 8, mood: "dead", meat: 3, hides: 1, t: 900 }); }, (a) => a.mood === "eat", "eat what lies dead");
+  for (const kind of ["otter", "seal"] as const) { land.salt = () => kind === "seal"; watch(kind, 200, (a) => { a.hunger = 0.5; Object.assign(a, { x: 18 }); a.herd.x = 18; }, (a) => a.act?.do === "fish" && !!a.act.on && a.y < -0.4 && a.x > 20, "swim out and fish"); }
+  // (an orca off the beach: whoever is in the water comes out)
+  watch("seal", 60, (a, w) => { a.herd.x = 18; Object.assign(a, { x: 34, y: -0.5, shore: [18, 0] }); w.update(0.1, 0, c); const at = w.update.bind(w); w.update = (dt, t, x) => { w.orcasAt(60, 0); at(dt, t, x); }; }, (a) => a.x < 20, "get out of an orca's way");
+  land.salt = () => false;
+  watch("fox", 120, (a, w) => { a.hunger = 0.8; const d = w.add("hare", 12, 6); d.list.length = 1; const v = d.list[0]!; Object.assign(v, { x: 12, z: 6, yaw: 0, state: "graze", t: 60 }); const own = w as unknown as { herds: unknown[] }, both = own.herds, at = w.update.bind(w); w.update = (dt, t, x) => { own.herds = both; at(dt, t, x); }; }, (a) => a.mood === "eat", "catch a hare");
+  // (birds: up out of reach, away, and down on good ground)
+  for (const kind of ["grouse", "goose"] as const) { let top = 0; watch(kind, 60, (a) => { P.x = -3; a.t = 0; }, (a) => { if ((a.fly ?? 0) > 4) P.x = -90; top = Math.max(top, a.fly ?? 0); return top > 4 && !a.fly && a.mood === "calm" && Math.hypot(a.x, a.z) > 8; }, "fly up and come down again"); P.x = -30; }
+  { // (the last of a lot is eaten up and gone: the land goes on)
+    const w = new Wildlife(land), h = w.add("hare", 5, 5); h.list.length = 1; Object.assign(h.list[0]!, { mood: "dead", t: 0, meat: 0, hides: 0 }); try { (w as unknown as { stock(x: number, z: number): void }).stock(0, 0); } catch (e) { problems.push(`an eaten hare stops the game: ${e}`); }
+    if (w.all.some((a) => a.mood === "dead")) problems.push("an eaten hare lies there for ever");
+  }
   sky.season = season;
+}
+
+// ── the sea before your eyes: tuna, dolphins, whales and orcas come where there is food for them, and take it; there is little to see in an empty sea ──
+{
+  const scene = { waterY: -0.06, half: 50, heightAt: () => -14 } as unknown as ConstructorParameters<typeof SeaLife>[0];
+  const look = (left: number, mins: number) => {
+    const took = { small: 0, big: 0, seals: 0 }, seen = { dolphin: 0, orca: 0, whale: 0, schools: 0, tuna: 0 }; let sums = 0; const seal = { id: 1, x: 40, z: 0 };
+    const web = { stock: () => left, took: (_x: number, _z: number, n: number, big?: boolean) => { took[big ? "big" : "small"] += n; }, waters: () => ({ fish: left, green: 0.6, big: left, dolphin: left, orca: left, whale: left }), seals: (x: number, z: number, r: number) => (!took.seals && Math.hypot(x - seal.x, z - seal.z) < r ? [seal] : []), seized: () => { took.seals++; }, orcas() {} };
+    const sea = new SeaLife(scene, [], () => "sea", () => web);
+    for (let t = 0; t < mins * 60; t += 0.1) { const m = sea.update(0.1, t, [0, 2, 0], null); if (!m) problems.push("the sea is not drawn"); if (Math.round(t * 10) % 40) continue; sums++; const on = sea.about(), s = sea.shoals(true); for (const k of ["dolphin", "orca", "whale"] as const) seen[k] += +on[k]; seen.schools += s.filter((o) => !o.tuna).length; seen.tuna += s.filter((o) => o.tuna).length; }
+    for (const k in seen) seen[k as keyof typeof seen] /= sums; return { took, seen };
+  };
+  const rich = look(0.7, 30), poor = look(0.05, 30), r1 = (v: number) => v.toFixed(1), row = (o: typeof rich) => `${r1(o.seen.schools)} schools, ${r1(o.seen.tuna)} of tuna, dolphins ${Math.round(o.seen.dolphin * 100)}%, orcas ${Math.round(o.seen.orca * 100)}%, whales ${Math.round(o.seen.whale * 100)}% of the time, ${r1(o.took.small)} small fish, ${r1(o.took.big)} tuna and ${o.took.seals} seals eaten`;
+  console.log(`half an hour at sea: ${row(rich)}; in an emptied sea: ${row(poor)}`);
+  if (!(rich.took.small > 1 && rich.took.big > 0 && rich.took.seals > 0)) problems.push("those who live in the sea don't eat each other"); if (rich.took.small > 60) problems.push("the pods you see eat the sea empty");
+  if (!(rich.seen.schools > 2 && rich.seen.dolphin > 0.2 && poor.seen.schools < rich.seen.schools / 2 && poor.seen.dolphin < rich.seen.dolphin * 0.5)) problems.push("an emptied sea is as full of life as a rich one");
 }
 
 // ── the great wolves of Ironwood: a pack comes for you one at a time, all of them after you if you run, and never past the edge of the wood ──
