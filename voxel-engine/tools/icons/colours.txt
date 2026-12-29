@@ -303,3 +303,12 @@ salve #c98d4f ~7c4a26
 cloak #7f9a80 ~42584a
 saltfish #efe2c0 ~8a6a40 #ffffff@0,0,5.3,24 #ffffff@18.7,0,24,14
 saltmeat #a8483c ~f6ead8
+seax #b4c1c9 ~5f6d76 #8a5836@0,17,8,24
+daneaxe #b4c1c9 ~5f6d76 #8a5836@0,24,0,18,12.6,8.2,17,16
+beardaxe #a3b0b9 ~5f6d76 #8a6a3c@0,24,0,18,10.6,9.2,16.8,15.8
+throwaxe #a3b0b9 ~5f6d76 #2a8f85@0,24,0,8,10.3,8.2,16.4,14.8,16.400,24
+longhammer #a3b0b9 ~5f6d76 #8a5836@0,24,0,12,9.4,6.8,18.8,13.2
+glaive #e5dabd ~9a8a68 #8a5836@0,24,0,14,11.4,7.5,16,8.6
+greatclub #8a6240 ~5a3f2a
+javelin #b98f5d ~5f3f22 #b4c1c9@14.600,0,24,9.200 #b8362e@0,13.800,10.500,24
+harpoon #8a5836 ~4a2f1c #efe6cc@10,0,24,14

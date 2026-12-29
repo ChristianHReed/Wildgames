@@ -36,6 +36,7 @@ import { mm, rx, ry, standing, type Frame } from "../island/chain/beasts";
 import { CRAG, boulder } from "./giant";
 import { BONES_AT, DEN, DOOR, FLOOR, HOARD_AT, HOME, TOLL, TROLL_LAND, WARNING, WAY, doorStone } from "./crags";
 import { inOwn, within } from "./plan";
+import type { Fallen } from "./dead";
 import { TALL, TROLL_IDS, blend, drawTroll, stand, trollRoom, type Pose, type TrollId } from "./troll-model";
 
 export const HIDE = "Troll hide", HEART = "Heartstone", CHEESE = "Goat's cheese";
@@ -141,6 +142,8 @@ export class Trolls implements Extra {
     try { this.hearAll(JSON.parse(localStorage.getItem(this.key) ?? "{}")); } catch { /* the first night */ }
   }
   /** what is drawn and walked round apart from the trolls themselves */
+  /** what each hits with, and whether it lies where it fell (spoils.ts) */
+  get fallen(): Fallen[] { return this.all.map((a) => ({ key: `troll-${a.id}`, weapon: ({ mossback: "troll-club", longshanks: "oar-scythe", cragjaw: "boulder-club" } as const)[a.id], down: a.mood === "dead", up: false, home: false, x: a.x, y: a.y, z: a.z, yaw: a.yaw })); }
   split(): Extra[] { return [this, new StoneTrolls(this, this.heightAt)]; }
   get stones(): readonly Stone[] { return [...OLD, ...this.stone]; }
   save() { try { localStorage.setItem(this.key, JSON.stringify(this.tellAll())); } catch { /* private mode */ } }
@@ -380,7 +383,7 @@ export class Trolls implements Extra {
     mark: (o, d, len) => { let best: number | null = null; const w = d.map((v) => v * len); for (const a of this.abroad) { const m = this.meets(a, o, w); if (m && (best === null || m.t * len < best)) best = m.t * len; } return best; },
     struck: (a, b, speed, shot) => {
       const w = b.map((v, k) => v - a[k]!); let who: Troll | null = null, at: { t: number; head: boolean } | null = null; for (const o of this.abroad) { const m = this.meets(o, a, w); if (m && (!at || m.t < at.t)) { who = o; at = m; } }
-      return who && at ? this.wound(who, Math.min(1.1, speed / 60) * shot.harm * (at.head ? 1.7 * shot.vital : TROLLS[who.id].skin), 0) : null;
+      return who && at ? this.wound(who, Math.min(1.1, speed / 60) * shot.harm * (at.head ? 1.7 * shot.vital : shot.iron ? 1 : TROLLS[who.id].skin), shot.stun ?? 0) : null;
     },
     cut: (x, z, yaw, blow) => {
       let who: Troll | null = null, near = blow.reach; const all: Troll[] = [];
@@ -499,7 +502,7 @@ export class Trolls implements Extra {
       a.pose = blend(a.pose, this.posed(a), a.blow && a.bt > 0.8 ? 0.6 : 0.22); if (!this.sight.sees(a.x, a.y + 1.7, a.z, 3.4)) continue;
       const room = trollRoom(a.id) + 6000; if (n + room > this.buf.length) { const b = new Float32Array(n + room + 60000); b.set(this.buf.subarray(0, n)); this.buf = b; }
       const d = Math.hypot(a.x - eye[0]!, a.z - eye[2]!), e = a.mood === "dead" ? Math.min(1, a.t / 0.9) ** 2 : 0, at: Frame = e ? { m: mm(ry(a.yaw), rx(-1.5 * e)), t: [a.x, a.y + 0.55 * e, a.z] } : standing(a.x, a.y, a.z, a.yaw);
-      n = drawTroll(this.buf, n, a.id, a.pose, at, { stone: a.mood === "stoning" ? clamp(a.t / STONING, 0, 1) : 0, purse: !a.bare, plain: d < 26 ? 0 : d < 75 ? 1 : 2 });
+      n = drawTroll(this.buf, n, a.id, a.pose, at, { stone: a.mood === "stoning" ? clamp(a.t / STONING, 0, 1) : 0, purse: !a.bare, club: a.mood !== "dead", plain: d < 26 ? 0 : d < 75 ? 1 : 2 });
     }
     if (this.rocks.length) { const out: number[] = []; for (const r of this.rocks) put((ROCK ??= rock()), r.x, r.y, r.z, this.t * 5, out); if (n + out.length > this.buf.length) { const b = new Float32Array(n + out.length + 30000); b.set(this.buf.subarray(0, n)); this.buf = b; } this.buf.set(out, n); n += out.length; }
     if (n || this.mesh.length) { this.mesh = this.buf.subarray(0, n) as Float32Array; this.v++; }

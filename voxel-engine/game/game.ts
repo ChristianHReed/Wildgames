@@ -12,6 +12,7 @@
  * as extra meshes (`layers`) and holds the fishing rod when fishing. The bag is the viewer's (the one the scythe
  * gathers wheat into), kept between visits in localStorage.
  */
+import { lob, Thrown } from "./thrown";
 import { setting } from "./setting";
 import type { Scene, Game, GameHost, PadAct, GameNet, Friend, NetBoat, NetBox, NetPart } from "../farm/scene";
 import { SEATS } from "../farm/coop";
@@ -397,7 +398,7 @@ class CozyGame implements Game {
       hurt: (by, x, z, how) => self.hurt(by, x, z, how), riding: () => self.saddled?.driverSeat!().speed ?? null, away: () => !!self.sleeping || !!self.ride || (!!self.driver && !self.saddled) || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
       friends: () => self.friends, seat: () => self.netSeat, person: (name) => self.named(name)?.t ?? null,
     };
-    this.extras = layout.extras?.() ?? [];
+    this.extras = layout.extras?.() ?? []; if (this.thrown) this.extras.push(this.thrown);
     const place: Omit<PlaceCtx, keyof ExtraCtx> = {
       get me() { return self.who; }, get bag() { return self.h.inventory; }, get hunger() { return self.hunger; }, get stores() { return self.stores; },
       give: (k, n) => { give(this.h.inventory, k, n); this.h.showInventory(); this.toolUi(); },
@@ -446,7 +447,7 @@ class CozyGame implements Game {
     this.extras.push(this.helperFolk = new HelperFolk(scene.heightAt, () => this.pctx.panel("🤝 Your helpers", () => this.helperRows())));
     for (const _ of this.extras) this.layers.push(empty());
     this.hud.onBag = () => this.open(this.panel?.kind === "bag" ? null : { kind: "bag" });
-    this.hud.onDrag = (dx, dy) => { if (this.hud.holding === "draw") { const q = h.player; q.yaw -= dx * 0.006; q.pitch = Math.max(-1.5, Math.min(1.5, q.pitch - dy * 0.006)); } };
+    this.hud.onDrag = (dx, dy) => { if (this.hud.holding === "draw" || (this.hud.holding === "strike" && this.kit.held === "throw")) { const q = h.player; q.yaw -= dx * 0.006; q.pitch = Math.max(-1.5, Math.min(1.5, q.pitch - dy * 0.006)); } };
     this.hud.onTool = () => (this.kit.hands ? this.tapHand(this.mainSide()) : this.showTray(!this.hud.trayOpen));
     this.hud.onOff = () => this.tapHand(other(this.mainSide()));
     this.hud.onSeed = () => { if (this.kit.held === "spade") { this.open(null); this.build.toggle(); return; } this.kit.nextSeed(this.h.inventory); buzz(8); this.toolUi(); };
@@ -1808,6 +1809,7 @@ class CozyGame implements Game {
       const F = this.fight, tl = st.tool, c = this.kit.held as WeaponClass, armed = CLASSES.includes(c) && !!this.arms.hold[c];
       if (tl && (tl.t > 0 || (tl.draw ?? 0) > 0)) F.used();
       st = { ...st, kit: { ...this.onBody(), out: F.out(this.kit.held, armed), ready: armed && F.ready && !this.who.low, guard: F.guarding, arrows: Math.floor(this.h.inventory[ARROW] ?? 0) } };
+      if (this.outOf(this.kit.held)) st = { ...st, tool: undefined };
       if (F.rolling) st.move = { id: "roll", t: F.rollT }; else if (F.bashT < 0.5 && this.arms.shielded(c)) st.move = { id: "bash", t: F.bashT };
     }
     if (fall || this.hitT >= 0) st = { ...st, move: fall ? { id: "fall", t: this.faintT } : { id: "hurt", t: this.hitT } };
@@ -2431,7 +2433,8 @@ class CozyGame implements Game {
     if (id === "stores" || id === "cellar") { const st = this.stores.home; if (st) { this.cellarOpen = this.byCellar(); if (this.cellarOpen) sfx("knock", { vol: 0.4 }); buzz(10); this.open({ kind: "box", box: st }); } return; }
     if (id === "empty-in") { this.emptyIn(); return; }
     if (id === "draw") return; // (held, not pressed: bowStep)
-    if (id === "strike") { this.strike(); return; }
+    if (id === "strike") { if (this.kit.held !== "throw" || this.hud.holding !== "strike") this.strike(); return; } // (something to throw is aimed first: a short tap strikes, fightStep)
+    if (id === "none-left") { this.hud.say("All thrown. Walk up to them to pick them up", 2); return; }
     if (id === "no-arrows") { this.noArrows(); return; }
     if (id === "ferry-skip") { this.ferry?.skip(); return; }
     if (id === "ferry") { this.open({ kind: "ferry" }); return; }
@@ -2666,7 +2669,7 @@ class CozyGame implements Game {
   }
   /** what hangs on you or is in your hands, by its model, and the pack on your back */
   private onBody() {
-    const H = this.kit.hands, A = this.arms!, of = (x: Has | null) => (!x || x === "shield" ? undefined : A.hold[x as WeaponClass]?.id ?? toolOf(x)?.kind);
+    const H = this.kit.hands, A = this.arms!, of = (x: Has | null) => (!x || x === "shield" || this.outOf(x) ? undefined : A.hold[x as WeaponClass]?.id ?? toolOf(x)?.kind);
     return H ? { worn: H.list().flatMap((x) => of(x) ?? []), left: H.both ? undefined : of(H.now.left), pack: this.packSize } : { worn: CLASSES.flatMap((k) => A.hold[k]?.id ?? []) };
   }
   private packSize = 0;
@@ -2908,6 +2911,7 @@ class CozyGame implements Game {
     if (id === "bow") { // (the shot itself is the viewer's: hold to draw, let go)
       if (!this.noArrows()) this.hud.say("Hold to draw the bow, drag to aim, let go to shoot", 2); return true;
     }
+    if (this.outOf(id)) { this.hud.say("All thrown. Walk up to them to pick them up", 2); return true; }
     if (CLASSES.includes(id as WeaponClass)) { this.strike(); return true; }
     if (id === "pots") {
       const w = this.waterAt(eye, d, 9);
@@ -3019,7 +3023,31 @@ class CozyGame implements Game {
   /** what is nearest to fight, looked for a few times a second; what the blow under way is aimed at, how much more it does, and the step into it */
   private foe: Foe | null = null; private seekT = 0; private aimed: Foe | null = null; private extra: ReturnType<Fight["loose"]> | null = null; private jumpWas = false;
   /** the weapon in hand is one to strike with */
-  private melee(): WeaponClass | null { const c = this.kit.held as WeaponClass; return CLASSES.includes(c) && c !== "bow" && this.arms?.hold[c] ? c : null; }
+  private melee(): WeaponClass | null { const c = this.kit.held as WeaponClass; return CLASSES.includes(c) && c !== "bow" && this.arms?.hold[c] && !this.outOf(c) ? c : null; }
+  /** every one of them thrown, and none picked up yet */
+  private outOf(c: string) { return c === "throw" && !!this.thrown && this.thrown.left < 1; }
+  /** what you have thrown (game/thrown.ts) */
+  private readonly thrown: Thrown | null = !this.arms ? null : new Thrown(() => this.arms!.many, (a, b) => this.landed(a, b, 60, this.arms!.cast(), "throw"),
+    (n, id, found) => { const w = gearOf(id); this.toolUi(); sfx("rustle"); buzz(10); this.hud.say(found ? `+${n} ${w?.icon ?? ""} ${(w?.name ?? "").toLowerCase()} back in hand` : `${w?.icon ?? ""} You take another from your pack`, 1.2); });
+  /** let go of one: at what the ring is on, or at what you are fighting if the ring is nearly on it */
+  private hurl(k: number) {
+    const A = this.arms!, T = this.thrown!, w = A.hold.throw!, p = this.who, e = this.h.aimFrom?.() ?? p.eye, d = this.h.rayDir([0, 0]), foe = this.foe;
+    let far = 40; for (const x of this.extras) far = x.quarry?.mark(e, d, far) ?? far;
+    const solid = far >= 40 ? this.h.world.raycast([...e], [...d], 40) : null; if (solid?.t !== undefined) far = Math.max(2.5, solid.t);
+    let to = e.map((v, i) => v + d[i]! * far); if (far >= 40 && foe && foe.off < 22 && Math.abs(this.round(foe)) < 0.16) to = [foe.x, p.footY + 0.9, foe.z];
+    const s = Math.sin(p.yaw), c = Math.cos(p.yaw), from = [p.x + c * 0.28 - s * 0.35, p.footY + 1.5, p.z - s * 0.28 - c * 0.35], speed = A.pace * (0.75 + 0.25 * k);
+    T.fire(w.id, from, lob(from, to, speed), speed); this.toolUi(); if (T.left < 1) this.hud.say(`That was the last. Walk up to your ${w.name.toLowerCase()} to pick them up`, 2.4);
+  }
+  /** something that flew from a to b: did it strike, and what comes of that */
+  private landed(a: readonly number[], b: readonly number[], speed: number, shot: Shot & { up?: boolean }, by: "bow" | "throw") {
+    for (const x of this.extras) {
+      const hit = x.quarry?.struck(a, b, speed, shot); if (!hit) continue;
+      if (this.arms) { this.taught(by, hit); if (shot.up) this.taught("saddle", hit); }
+      if (hit.fell) { for (const y of this.extras) y.felled?.(hit.fell, { cls: by, saddle: !!shot.up }, this.pctx); this.contestKill(hit.fell); }
+      if (hit.off !== undefined && by === "bow") this.contestRing(hit.off); return true;
+    }
+    return false;
+  }
   /** what there is to fight within `far` (m): what is after you before what is not, what is in front before what is behind */
   private seek(far: number): Foe | null {
     const p = this.who; let best: Foe | null = null, least = Infinity;
@@ -3038,15 +3066,20 @@ class CozyGame implements Game {
     const F = this.fight; if (!this.arms || this.driver) return null;
     if (F.rolling) return F.rollYaw;
     if (!this.melee() || (this.cutT < 0 && !F.guarding && F.charge === null)) return null;
+    if (this.kit.held === "throw" && F.charge !== null) return this.who.yaw;
     const f = this.aimed ?? this.foe; return f && f.off < 7 ? this.toward(f) : this.who.yaw;
   }
+  /** the blow under way is at something that has not noticed you */
+  private unseen = false;
   private strike(let_go = false) {
     const c = this.melee(), A = this.arms, F = this.fight; if (!c || !A || this.who.held || this.faintT >= 0 || F.rolling) return;
     if (this.strikeT > 0) { F.queued = true; return; }
-    const s = A.secs(c), k = let_go ? F.charge ?? 0 : 0; this.inRow = this.restT < s + 0.5 ? this.inRow + 1 : 0; this.restT = 0;
+    const s = A.secs(c), k = let_go ? F.charge ?? 0 : 0;
+    if (c === "throw" && let_go) { this.hurl(k); F.loose(); F.queued = false; F.used(); this.aimed = null; this.strikeT = s * 1.1; this.cutT = -1; this.h.swing?.(true); sfx("cast", { rate: 1.2 }); buzz(18); return; } this.inRow = this.restT < s + 0.5 ? this.inRow + 1 : 0; this.restT = 0;
     this.extra = let_go ? F.loose() : null; F.queued = false; F.used(); this.aimed = this.saddled ? null : this.seek(A.blow(c, 0, null, 99).reach + 1.8);
+    this.unseen = c === "seax" && this.who.low && !!this.aimed && !this.aimed.threat;
     // (the blow lands where the swing does, 0.45 of the way; one drawn back has some of it behind it already)
-    this.strikeT = s * (let_go ? 1.25 : 1); this.cutT = s * 1.5 * (0.45 - (let_go ? 0.02 + 0.2 * k : 0)); this.h.swing?.(this.extra?.heavy); sfx("cast", { rate: (c === "waraxe" ? 1.1 : 1.5) * (this.extra?.heavy ? 0.75 : 1), vol: 0.5 + 0.3 * k }); buzz(8 + 10 * k);
+    this.strikeT = s * (let_go ? 1.25 : 1); this.cutT = s * 1.5 * (0.45 - (let_go ? 0.02 + 0.2 * k : 0)); this.h.swing?.(this.extra?.heavy); sfx("cast", { rate: (c === "great" ? 0.85 : c === "waraxe" ? 1.1 : c === "seax" ? 1.8 : 1.5) * (this.extra?.heavy ? 0.75 : 1), vol: 0.5 + 0.3 * k }); buzz(8 + 10 * k);
   }
   private fightStep(dt: number, inp: Input) {
     this.strikeT = Math.max(0, this.strikeT - dt); if (this.hitT >= 0 && (this.hitT += dt) > 0.6) this.hitT = -1;
@@ -3081,15 +3114,16 @@ class CozyGame implements Game {
     // the button still down after a blow: a heavy one is drawn back, and falls when it is let go
     const can = (free || !!this.saddled) && !!c && !F.guarding && !F.rolling && this.faintT < 0 && !p.held;
     if (can && this.hud.holding === "strike" && this.strikeT <= 0) { F.wind(dt); this.h.drawBack?.(F.charge!); if (!this.saddled) { inp.run = false; inp.fwd *= 0.6; inp.right *= 0.6; } }
-    else if (F.charge !== null) { if (can && F.charge > 0.2) this.strike(true); else { F.charge = null; this.h.drawBack?.(null); } }
+    else if (F.charge !== null) { if (can && F.charge > 0.2) this.strike(true); else { F.charge = null; this.h.drawBack?.(null); if (can && c === "throw") this.strike(); } }
     else if (F.queued && this.strikeT <= 0) { F.queued = false; if (can) this.strike(); }
     if (this.cutT < 0 || (this.cutT -= dt) > 0) return;
     this.cutT = -1; const A = this.arms; if (!c || this.faintT >= 0) return;
     const blow = A.blow(c, this.inRow, this.saddled ? pace : null, this.sinceBite), X = this.extra; this.extra = null;
-    const turn = this.aimed ? this.toward(this.aimed) : p.yaw; blow.push = X?.push ?? 0.3; if (X) { blow.harm *= X.harm; blow.stun *= X.stun; } blow.harm *= this.coated * (blest("blows") ? BLESS.blows.k : 1);
+    const turn = this.aimed ? this.toward(this.aimed) : p.yaw; blow.push = Math.max(blow.push ?? 0, X?.push ?? 0.3); if (this.unseen) blow.harm *= A.unseen; if (X) { blow.harm *= X.harm; blow.stun *= X.stun; } blow.harm *= this.coated * (blest("blows") ? BLESS.blows.k : 1);
     if (F.open > 0 && this.foe && this.foe.off < blow.reach) blow.harm *= F.riposte();
     for (const x of this.extras) {
       const hit = x.quarry?.cut?.(p.x, p.z, turn, blow); if (!hit) continue;
+      if (this.unseen && !hit.down && !hit.practice) this.hud.say(`🗡️ Unseen: ${A.unseen === 3 ? "three times" : "twice"} the harm`, 1.4); this.unseen = false;
       this.taught(c, hit); if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: c, saddle: !!this.saddled }, this.pctx); if (hit.fell) this.contestKill(hit.fell); buzz(hit.down ? [20, 30, 40] : X?.heavy ? 35 : 18); const stop = X?.heavy ? 0.1 : 0.055; this.h.hitch?.(stop); this.strikeT += stop; F.jolt = Math.max(F.jolt, X?.heavy ? 1 : 0.5); this.seekT = 0; break;
     }
   }
@@ -3152,9 +3186,7 @@ class CozyGame implements Game {
     // (on horseback the aim wanders with the horse's stride: slowly from side to side, quicker up and down)
     sway: () => { const H = this.saddled, a = H && this.arms ? this.arms.sway(H.driverSeat!().speed) * (blest("bow") ? BLESS.bow.sway : 1) : 0, t = this.time; return a ? [a * 1.1 * Math.sin(t * 2.7) * (innerHeight / Math.max(1, innerWidth)), a * Math.sin(t * 4.9 + 1)] : [0, 0]; },
     struck: (a, b, speed) => {
-      const shot = this.lastShot;
-      for (const x of this.extras) { const hit = x.quarry?.struck(a, b, speed, shot); if (hit) { if (this.arms) { this.taught("bow", hit); if (shot.up) this.taught("saddle", hit); } if (hit.fell) for (const y of this.extras) y.felled?.(hit.fell, { cls: "bow", saddle: !!shot.up }, this.pctx); if (hit.fell) this.contestKill(hit.fell); if (hit.off !== undefined) this.contestRing(hit.off); return true; } }
-      return false;
+      return this.landed(a, b, speed, this.lastShot, "bow");
     },
   };
   private lastShot: Shot & { up?: boolean } = { harm: 1, vital: 1 };
@@ -3170,11 +3202,13 @@ class CozyGame implements Game {
     if (thumb !== this.thumb) { this.thumb = thumb; B.draw(thumb); }
     const k = this.kit.held === "bow" && !this.devWas ? B.drawn : 0;
     if (k > 0 && !this.saddled) { inp.run = false; inp.fwd *= 0.5; inp.right *= 0.5; }
-    this.sinceAim = k > 0 ? 0 : this.kit.held === "bow" && !this.hud.panelOpen ? this.sinceAim + dt : 9; // (it stays there a moment, for the next arrow)
+    const cast = this.kit.held === "throw" ? this.fight.charge : null; // (something to throw, drawn back)
+    this.sinceAim = k > 0 || cast !== null ? 0 : this.kit.held === "bow" && !this.hud.panelOpen ? this.sinceAim + dt : 9; // (it stays there a moment, for the next arrow)
     this.aimK += ((this.sinceAim < 0.9 ? 1 : 0) - this.aimK) * (1 - Math.exp(-dt * 8)); if (this.aimK < 0.005) this.aimK = 0;
     const show = !this.devWas && this.h.mode() === "walk" && this.bow.ready();
     const off = show ? this.bow.sway!() : ([0, 0] as [number, number]);
     this.hud.aim(show ? k : null, show && this.bow.mark(this.h.aimFrom?.() ?? p.eye, this.h.rayDir(off), 60) !== null, off);
+    if (cast !== null) this.hud.aim(Math.max(0.05, cast), this.bow.mark(this.h.aimFrom?.() ?? p.eye, this.h.rayDir([0, 0]), 30) !== null, [0, 0]);
     if (this.devWas) return;
     let n = 0;
     const l = B.arrows.list;
@@ -3211,7 +3245,7 @@ class CozyGame implements Game {
     } else if (id === "bow") {
       if (!p.held) out.push((this.h.inventory[ARROW] ?? 0) >= 1 ? { id: "draw", icon: "🏹", label: "Draw", hold: true } : { id: "no-arrows", icon: "🏹", label: "No arrows" });
     } else if (CLASSES.includes(id as WeaponClass)) {
-      if (!p.held) out.push({ id: "strike", icon: this.kit.spec.icon, label: id === "spear" ? "Thrust" : "Strike", hold: true });
+      if (!p.held) out.push(this.outOf(id) ? { id: "none-left", icon: this.kit.spec.icon, label: "All thrown" } : { id: "strike", icon: this.kit.spec.icon, label: id === "spear" ? "Thrust" : id === "seax" ? "Stab" : id === "throw" ? `Throw · ${this.thrown!.left}` : "Strike", hold: true });
     } else if (id === "pots") {
       if (this.pots.list.length < POTS) { const f = this.ahead(3.5), d = this.pots.canSet(f.x, f.z); if (d !== null) out.push({ id: "set-pot", icon: POT_ICON, label: `Set a ${POT}` }); }
     }

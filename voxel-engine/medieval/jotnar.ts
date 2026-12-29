@@ -30,6 +30,7 @@ import { M } from "./kit";
 import { PIECES, TALL, giant, posed, type GiantKind, type GiantRole, type Piece, type Pose } from "./jotun";
 
 type V3 = readonly [number, number, number];
+import type { Fallen } from "./dead";
 type Mood = "watch" | "roam" | "chase" | "wind" | "rest" | "kneel" | "lured" | "peace";
 const MOODS: readonly Mood[] = ["watch", "roam", "chase", "wind", "rest", "kneel", "lured", "peace"];
 /** who lives at the pass. Which look each has is only the second word here: "rime" (ice and white hair), "stone" (rock and moss) or "elk" (antlers and hooves) */
@@ -95,6 +96,8 @@ export class Jotnar implements Extra, TalkInteraction {
   private buf = new Float32Array(200000); private n = 0; private sight = new Sight(); private t = 0; private still = 0;
   readonly all: G[] = GIANTS.map((g, i) => ({ i, name: g.name, kind: g.kind, role: g.role, home: { x: g.x, z: g.z, yaw: g.yaw }, x: g.x, y: 0, z: g.z, yaw: g.yaw, v: 0, ph: i * 1.3, mood: "watch", t: 4 + i * 3, hurt: 0, heed: 0, aim: { x: g.x, z: g.z }, to: null, at: 0, sore: 0, struck: false, goal: null, face: null, pose: zero() }));
   private guards = this.all.filter((g) => g.role === "guard");
+  /** their clubs, and whether they have let go of them (spoils.ts) */
+  get fallen(): Fallen[] { return this.guards.map((g, i) => ({ key: `giant-${i}`, weapon: "rime-club", down: g.mood === "kneel", up: false, home: false, x: g.x, y: g.y, z: g.z, yaw: g.yaw })); }
   /** the day (+1) the toll was last paid, each guard was last beaten, and the hoard last robbed */
   private shared = { paid: 0, beat: [0, 0] as number[] };
   /** the day (+1) you last took each thing, and how often you have won each contest */
@@ -260,7 +263,7 @@ export class Jotnar implements Extra, TalkInteraction {
     for (const p of [...PIECES, "shift"] as const) { const a = g.pose[p], b = W[p]; for (let q = 0; q < 3; q++) a[q]! += ((b?.[q] ?? 0) - a[q]!) * k; }
     if (!this.sight.sees(g.x, g.y + 3.6, g.z, 5.5)) return;
     const L = lodOf(g.kind, g.role, d < NEAR ? 0 : d < MID ? 1 : 2), S = posed(g.pose, [g.x, g.y, g.z], g.yaw);
-    for (const p of PIECES) this.lay(L[p], S[p]); this.lay(L.held, S.foreR);
+    for (const p of PIECES) this.lay(L[p], S[p]); if (g.role !== "guard" || g.mood !== "kneel") this.lay(L.held, S.foreR);
   }
   private lay(m: Float32Array, s: { m: readonly number[]; t: V3 }) {
     if (this.n + m.length > this.buf.length) { const b = new Float32Array((this.n + m.length) * 1.5); b.set(this.buf.subarray(0, this.n)); this.buf = b; }
@@ -379,7 +382,7 @@ export class Jotnar implements Extra, TalkInteraction {
       if (!who || !at) return null;
       // (from off its ground, where it can't come to you, they do little more than sting)
       const far = !this.trouble(this.me), much = Math.min(1.1, speed / 34) * (at.head ? 1.8 * shot.vital : 1) * shot.harm * (far ? 0.2 : 1); if (far) this.c?.say("🏹 From out here it only sticks in the ice on it", 2);
-      return this.hit(who, much, 0);
+      return this.hit(who, much, shot.stun ?? 0);
     },
     cut: (x, z, yaw, blow: Blow) => {
       const near = this.guards.filter((g) => this.open(g) && Math.abs(g.y - this.me.y) < 1.8).map((g) => ({ g, off: Math.hypot(g.x - x, g.z - z) - 1.15 })).filter(({ g, off }) => off < blow.reach && (off < 0.3 || blow.sweep === "round" || Math.abs(turnTo(Math.atan2(x - g.x, z - g.z), yaw)) < 1.25)).sort((p, q) => p.off - q.off);

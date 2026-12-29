@@ -1,7 +1,8 @@
 /**
  * Weapons, armor and the skills that grow with them, for a land with something to fight (medieval/).
  *
- *  - `GEAR`: every weapon and piece of armor. A weapon belongs to a class (`WEAPON_CLASSES`: swords, spears, axes and maces, bows),
+ *  - `GEAR`: every weapon and piece of armor. A weapon belongs to a class (`WEAPON_CLASSES`: swords, spears, axes and maces,
+ *    knives, great weapons, things to throw, bows),
  *    and each class is one tool in the kit (game/kit.ts), whichever of its weapons you carry. Armor goes on the head,
  *    the body, the legs, the back (a cloak) and the arm (a shield).
  *  - `SKILLS`: one for each class, and one for shooting from the saddle. They grow by use: with the harm you do, and
@@ -17,12 +18,12 @@ import { carvedRune, THOUGHT_LEARNS, WIN_HARM } from "./runes";
 import type { ToolId } from "./kit";
 import type { PlaceCtx, Row } from "./places";
 
-export type WeaponClass = "sword" | "spear" | "waraxe" | "bow";
+export type WeaponClass = "sword" | "seax" | "spear" | "waraxe" | "great" | "throw" | "bow";
 export type Slot = "head" | "body" | "legs" | "back" | "shield";
 export type SkillId = WeaponClass | "saddle";
 /** what can be smeared on a blade and on arrowheads: how many times the harm, and for how long (s). A land fills it (medieval/terms.ts) */
 export const COATS: Record<string, { harm: number; secs: number }> = {};
-export const CLASSES: WeaponClass[] = ["sword", "spear", "waraxe", "bow"];
+export const CLASSES: WeaponClass[] = ["sword", "seax", "spear", "waraxe", "great", "throw", "bow"];
 export const SLOTS: Slot[] = ["head", "body", "legs", "back", "shield"];
 
 type Base = { id: string; name: string; icon: string; blurb: string;
@@ -31,7 +32,9 @@ type Base = { id: string; name: string; icon: string; blurb: string;
   /** nobody sells it: you make it (game/making.ts) */
   made?: boolean;
   /** won, and not to be had for coins (its price is only what it is worth) */
-  won?: boolean };
+  won?: boolean;
+  /** what is left of a second one, when you find another (else iron, by what it is worth) */
+  scrap?: readonly [string, number] };
 export type Weapon = Base & { cls: WeaponClass;
   /** what a blow takes (an arrow from a full draw of the hunting bow: 1); for a bow, how many times an arrow's harm */
   harm: number;
@@ -55,24 +58,47 @@ export type Armor = Base & { slot: Slot;
 export type Gear = Weapon | Armor;
 export const isWeapon = (g: Gear): g is Weapon => "cls" in g;
 
-const W = (id: string, cls: WeaponClass, name: string, icon: string, price: number, harm: number, reach: number, secs: number, stun: number, blurb: string, more: Partial<Weapon> = {}): Weapon => ({ id, cls, name, icon, price, harm, reach, secs, stun, blurb, ...more });
+const W = (id: string, cls: WeaponClass, name: string, icon: string, price: number, harm: number, reach: number, secs: number, stun: number, blurb: string, more: Partial<Weapon> = {}): Weapon => ({ id, cls, name, icon, price, harm, reach, secs, stun, blurb, ...(cls === "great" ? { both: true } : {}), ...more });
 const A = (id: string, slot: Slot, name: string, icon: string, price: number, guard: number, weight: number, blurb: string, more: Partial<Armor> = {}): Armor => ({ id, slot, name, icon, price, guard, weight, blurb, ...more });
 export const GEAR: Gear[] = [
   W("arming-sword", "sword", "Arming sword", "⚔️", 0, 0.75, 1.75, 0.46, 0.9, "Quick, and good at everything"),
   W("longsword", "sword", "Longsword", "🗡️", 260, 1.15, 2.1, 0.56, 0.9, "Longer and heavier, for both hands", { both: true }),
   W("barrow-sword", "sword", "Barrow blade", "🗡️", 320, 1.05, 1.9, 0.5, 1.0, "Old iron out of the mounds. The dead don't get up from it", { made: true, lays: true }),
+  W("hewing-sword", "sword", "Hewing sword", "⚔️", 130, 0.95, 1.75, 0.52, 1.2, "One edge, and heavy toward the point. It bites deep"),
+  W("grave-sword", "sword", "Grave sword", "🗡️", 90, 0.9, 1.85, 0.5, 0.9, "One of the barrow-dead held it for a very long time", { won: true, scrap: ["Barrow iron", 1] }),
+  W("river-sword", "sword", "River sword", "🗡️", 300, 1.1, 1.9, 0.43, 0.9, "Steel folded till it runs like water. Nobody makes these now", { won: true }),
+  W("ring-sword", "sword", "Ring sword", "🗡️", 420, 1.3, 1.95, 0.5, 1.1, "Gold and garnets, and a ring a jarl swore on", { won: true }),
+  W("flint-knife", "seax", "Flint knife", "⟦seax⟧", 12, 0.4, 1.2, 0.34, 0.4, "Sharp as glass, and about as strong", { made: true }),
+  W("seax", "seax", "Seax", "⟦seax⟧", 60, 0.55, 1.3, 0.33, 0.5, "The knife everybody carries. It cuts bread as well"),
+  W("war-seax", "seax", "War seax", "⟦seax⟧", 190, 0.8, 1.5, 0.37, 0.6, "As long as your forearm, with one good edge", { won: true }),
+  W("smiths-seax", "seax", "Dwarf-made seax", "⟦seax⟧", 310, 0.95, 1.4, 0.32, 0.7, "Black iron and gold runes. It has never been sharpened, and never needed it", { won: true }),
   W("boar-spear", "spear", "Boar spear", "🔱", 90, 0.85, 2.7, 0.62, 0.8, "Keeps teeth at a distance"),
   W("winged-spear", "spear", "Winged spear", "🔱", 240, 1.2, 3.0, 0.64, 1.0, "A long blade with wings below it, made for riders too"),
   W("flint-spear", "spear", "Flint spear", "🔱", 30, 0.65, 2.5, 0.64, 0.7, "Flint on an ash pole, bound with rawhide", { made: true }),
   W("serpent-spear", "spear", "Serpent spear", "🔱", 230, 1.35, 3.1, 0.62, 1.1, "A splinter of the world serpent on an ash pole: nothing holds a point like it", { made: true }),
-  W("oak-club", "waraxe", "Oak club", "🪵", 15, 0.7, 1.5, 0.78, 1.3, "A root end and a good swing", { made: true }),
+  W("hewing-spear", "spear", "Hewing spear", "🔱", 270, 1.15, 2.8, 0.58, 1.1, "A blade like a short sword's on a long shaft: it cuts as well as it stabs", { won: true }),
+  W("oak-club", "waraxe", "Oak club", "⟦greatclub⟧", 15, 0.7, 1.5, 0.78, 1.3, "A root end and a good swing", { made: true }),
+  W("grave-axe", "waraxe", "Grave axe", "🪓", 70, 1.0, 1.65, 0.82, 1.4, "Rust, and an edge under the rust. Its owner may want it back", { won: true, scrap: ["Barrow iron", 1] }),
+  W("bearded-axe", "waraxe", "Bearded axe", "⟦beardaxe⟧", 150, 1.1, 1.65, 0.72, 1.4, "Light and hooked: quicker than it looks"),
   W("war-axe", "waraxe", "War axe", "🪓", 120, 1.2, 1.7, 0.85, 1.5, "Slow, and it hits hard"),
   W("mace", "waraxe", "Flanged mace", "🔨", 250, 1.5, 1.6, 0.9, 2.4, "Nothing gets up quickly from this"),
   W("troll-maul", "waraxe", "Troll maul", "🔨", 420, 2.0, 1.9, 1.05, 3, "Two heartstones on an ash pole, for both hands. It hums when you swing it", { made: true, both: true }),
   W("jotun-axe", "waraxe", "Jotun axe", "🪓", 320, 1.9, 2.0, 1.1, 2.6, "A giant child's hatchet. It takes both arms", { won: true }),
+  W("smiths-hammer", "waraxe", "Dwarf hammer", "🔨", 340, 1.6, 1.55, 0.86, 2.8, "Short in the haft, and it lands where you look", { won: true }),
+  W("dane-axe", "great", "Dane axe", "⟦daneaxe⟧", 300, 1.75, 2.5, 1.0, 1.8, "A long haft and a broad, thin blade. Stand well back, friends too"),
+  W("long-hammer", "great", "Long hammer", "⟦longhammer⟧", 280, 1.65, 2.3, 1.05, 3, "Whatever it meets sits down for a while", { made: true }),
+  W("kings-glaive", "great", "King's jawbone", "⟦glaive⟧", 460, 2.1, 2.8, 1.05, 1.8, "The king under the hill made it of something's jaw. The dead stay down for it", { won: true, lays: true, scrap: ["Hacksilver", 4] }),
+  W("troll-club", "great", "Troll's tree", "⟦greatclub⟧", 200, 1.8, 2.4, 1.2, 3, "Mossback's club, less the end you couldn't lift", { won: true, scrap: ["Wood", 4] }),
+  W("oar-scythe", "great", "Oar scythe", "⟦glaive⟧", 260, 1.9, 2.9, 1.1, 1.4, "Longshanks lashed a scythe to an oar. It works, too", { won: true }),
+  W("boulder-club", "great", "Boulder club", "⟦greatclub⟧", 280, 2.2, 2.2, 1.35, 3.6, "Cragjaw's idea of a hammer", { won: true, scrap: ["Stone", 5] }),
+  W("rime-club", "great", "Rime club", "⟦greatclub⟧", 480, 2.4, 2.4, 1.35, 3.6, "Off a frost giant. There is ice in the grain, and it doesn't melt", { won: true }),
+  W("throwing-axe", "throw", "Throwing axes", "⟦throwaxe⟧", 80, 1.0, 1.35, 0.6, 1.0, "Three of them, light and well balanced"),
+  W("javelin", "throw", "Javelins", "⟦javelin⟧", 45, 0.8, 1.9, 0.6, 0.7, "Three short spears with a feather at the back"),
+  W("harpoon", "throw", "Whaler's harpoons", "⟦harpoon⟧", 220, 1.45, 2.1, 0.7, 1.6, "Barbed bone on a heavy shaft, out of Saltwick", { won: true, scrap: ["Rope", 1] }),
   W("hunting-bow", "bow", "Hunting bow", "🏹", 0, 1, 0, 0, 0, "Light and easy to draw", { draw: 0.9 }),
   W("longbow", "bow", "Yew longbow", "🏹", 280, 1.45, 0, 0, 0, "The hardest hitter, slow to draw, and awkward on a horse", { draw: 1.25 }),
   W("horn-bow", "bow", "Horn bow", "🏹", 240, 1.15, 0, 0, 0, "Short and springy: made for the saddle", { draw: 0.8, saddle: true }),
+  W("watch-bow", "bow", "Watchman's bow", "🏹", 210, 1.25, 0, 0, 0, "A broad flat bow, kept dry at the top of a tower", { draw: 0.8, won: true }),
   W("elf-bow", "bow", "Elf bow", "🏹", 260, 1, 0, 0, 0, "Light as a reed. A shot that misses goes by unheard", { draw: 0.6, quiet: true, made: true }),
 
   A("kettle-hat", "head", "Kettle hat", "🪖", 60, 0.08, 0, "A broad iron brim"),
@@ -94,6 +120,9 @@ export const GEAR: Gear[] = [
 export const gearOf = (id: string) => GEAR.find((g) => g.id === id);
 export const WEAPON_CLASSES: Record<WeaponClass, { name: string; icon: string; use: string }> = {
   sword: { name: "Swords", icon: "⚔️", use: "Tap to strike, three cuts in a row. Hold for a heavy blow" },
+  seax: { name: "Knives and seaxes", icon: "⟦seax⟧", use: "Tap to stab, quickly. From a crouch, on what hasn't noticed you, it does twice as much" },
+  great: { name: "Great weapons", icon: "⟦daneaxe⟧", use: "Tap to swing, with both hands. Hold for a heavy blow. There is no room for a shield" },
+  throw: { name: "Throwing weapons", icon: "⟦throwaxe⟧", use: "Hold to aim, let go to throw. Walk up to them to pick them up. Tap to strike close by" },
   spear: { name: "Spears", icon: "🔱", use: "Tap to thrust: the longest reach there is. Hold for a heavy one" },
   waraxe: { name: "Axes and maces", icon: "🪓", use: "Tap to swing: slow, but it stops them. Hold for a heavy blow" },
   bow: { name: "Archery", icon: "🏹", use: "Hold to draw, drag to aim, let go to shoot" },
@@ -109,6 +138,12 @@ const EDGE = [1, 1, 1.15, 1.15, 1.3, 1.3];
 export const SKILLS: Record<SkillId, { name: string; icon: string; how: string; adds: readonly string[] }> = {
   sword: { name: "Swords", icon: "⚔️", how: "Grows as you strike with a sword",
     adds: ["", "Quick hands: cuts follow 15% faster", "Cuts do 15% more", "Riposte: for 3 seconds after a bite your cuts do twice as much", "Cuts do 30% more", "Whirl: every third cut hits everything round you"] },
+  seax: { name: "Knives", icon: "⟦seax⟧", how: "Grows as you strike with a knife or a seax",
+    adds: ["", "Quick wrist: stabs follow 15% faster", "Stabs do 15% more", "Unseen: three times the harm, not twice, to what hasn't noticed you", "Stabs do 30% more", "Flurry: every third stab leaves it reeling"] },
+  great: { name: "Great weapons", icon: "⟦daneaxe⟧", how: "Grows as you swing a great axe, hammer or club",
+    adds: ["", "Wide swing: hits everything in front of you", "Blows do 15% more", "Weight behind it: stops them half as long again, and knocks them back", "Blows do 30% more", "Full circle: every blow hits everything round you"] },
+  throw: { name: "Throwing", icon: "⟦throwaxe⟧", how: "Grows with every axe or javelin that strikes",
+    adds: ["", "Strong arm: they fly a third faster", "Throws do 15% more", "Five in the belt: you carry two more", "Throws do 30% more", "Clean throw: 40% more in the chest or the head"] },
   spear: { name: "Spears", icon: "🔱", how: "Grows as you thrust with a spear",
     adds: ["", "Long arm: you reach 40 cm further", "Thrusts do 15% more", "Set the spear: twice the harm to what is charging you", "Thrusts do 30% more", "Couched: from a galloping horse a thrust does two and a half times as much"] },
   waraxe: { name: "Axes and maces", icon: "🪓", how: "Grows as you swing an axe or a mace",
@@ -133,7 +168,7 @@ export type Blow = { harm: number; reach: number; stun: number;
   /** the barrow-dead do not get up again from it */
   lays?: boolean };
 /** an arrow as it strikes: how many times its usual harm, and how many times again in the chest or the head */
-export type Shot = { harm: number; vital: number; /** one that goes past is not heard */ quiet?: boolean };
+export type Shot = { harm: number; vital: number; /** one that goes past is not heard */ quiet?: boolean; /** no arrow but an axe or a spear, thrown: the barrow-dead feel it as they do a blow; and it stops what it hits so long (s) */ iron?: boolean; stun?: number; lays?: boolean };
 /** what a blow or an arrow did: how much harm, whether it fell, and whether it was only practice */
 export type Hit = { harm: number; down: boolean; practice?: boolean; /** what fell, by kind */ fell?: string[]; /** a target: how far from its middle (m) */ off?: number };
 /** what has just been learnt */
@@ -145,11 +180,11 @@ export const GALLOP = 9.5, TROT = 2.6;
 type Save = { hold?: Partial<Record<WeaponClass, string>>; wear?: Partial<Record<Slot, string | null>>; points?: Partial<Record<SkillId, number>>; spare?: string | null };
 export class Arms {
   /** the weapon carried of each class (null: you have none), and the armor worn */
-  hold: Record<WeaponClass, Weapon | null> = { sword: null, spear: null, waraxe: null, bow: null };
+  hold: Record<WeaponClass, Weapon | null> = { sword: null, seax: null, spear: null, waraxe: null, great: null, throw: null, bow: null };
   wear: Record<Slot, Armor | null> = { head: null, body: null, legs: null, back: null, shield: null };
   /** the shield you used last, while it is in the pack */
   private spare: string | null = null;
-  points: Record<SkillId, number> = { sword: 0, spear: 0, waraxe: 0, bow: 0, saddle: 0 };
+  points: Record<SkillId, number> = { sword: 0, seax: 0, spear: 0, waraxe: 0, great: 0, throw: 0, bow: 0, saddle: 0 };
   private key = `${setting.save}island-arms-1`;
   /** `owned`: the ids you have been given or have bought (your deeds) */
   constructor(private owned: () => ReadonlySet<string>) {}
@@ -210,15 +245,23 @@ export class Arms {
 
   // ── fighting ──
   /** the time from one blow to the next (s) */
-  secs(c: WeaponClass) { return (this.hold[c]?.secs ?? 0.46) * (c === "sword" && this.level("sword") >= 1 ? 0.85 : 1); }
+  secs(c: WeaponClass) { return (this.hold[c]?.secs ?? 0.46) * ((c === "sword" || c === "seax") && this.level(c) >= 1 ? 0.85 : 1); }
   /** a blow now: the `n`th in a row, `riding` so fast (null: on foot), so long `since` you were bitten (s) */
   blow(c: WeaponClass, n: number, riding: number | null, since: number): Blow {
     const w = this.hold[c]!, l = this.level(c), b: Blow = { harm: w.harm * this.edge(w) * EDGE[l]!, reach: w.reach + (riding === null ? 0 : 0.7), stun: w.stun, ...(w.lays ? { lays: true } : {}) };
     if (c === "sword") { if (l >= 3 && since < 3) b.harm *= 2; if (l >= 5 && n % 3 === 2) b.sweep = "round"; }
     if (c === "spear") { if (l >= 1) b.reach += 0.4; if (l >= 3) b.set = 2; if (l >= 5 && (riding ?? 0) >= GALLOP) b.harm *= 2.5; }
     if (c === "waraxe") { if (l >= 1) b.stun *= 1.5; if (l >= 3) b.sweep = "front"; if (l >= 5) b.finish = true; }
+    if (c === "seax" && l >= 5 && n % 3 === 2) b.stun = Math.max(b.stun, 2.5);
+    if (c === "great") { if (l >= 1) b.sweep = "front"; if (l >= 3) { b.stun *= 1.5; b.push = 0.6; } if (l >= 5) b.sweep = "round"; }
     return b;
   }
+  /** how many times the harm a stab does to something that has not noticed you */
+  get unseen() { return this.level("seax") >= 3 ? 3 : 2; }
+  /** how many you carry to throw; how fast they fly (m/s); and what one does */
+  get many() { return this.level("throw") >= 3 ? 5 : 3; }
+  get pace() { return this.level("throw") >= 1 ? 28 : 21; }
+  cast(): Shot { const w = this.hold.throw!, l = this.level("throw"); return { harm: w.harm * this.edge(w) * EDGE[l]! * 1.15, vital: l >= 5 ? 1.4 : 1, iron: true, stun: w.stun, ...(w.lays ? { lays: true } : {}) }; }
   /** how long a full draw takes (s) */
   drawSecs(mounted: boolean) {
     const w = this.hold.bow, l = this.level("bow"), slow = !mounted || w?.saddle || this.level("saddle") >= 2 ? 1 : 1.3;
@@ -251,6 +294,8 @@ export class Arms {
   }
 }
 
+/** what is left of another of something you have already: the item, and how many */
+export const scrapOf = (g: Gear): readonly [string, number] => g.scrap ?? ["Iron", Math.max(1, Math.min(5, Math.round(g.price / 90)))];
 // ───────────────────────── in words, and for sale ─────────────────────────
 const pct = (n: number) => `${Math.round(n * 100)}%`, times = (n: number) => `${Math.round(n * 100) / 100}`;
 /** what a piece does, in a line */

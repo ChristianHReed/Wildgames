@@ -9,10 +9,11 @@
  */
 import { fromCells, faces, encode, Out, smoothCells, type SmoothOpts } from "../voxelcore";
 import { STEPS } from "./farm-scene";
+import { bowTips as tied, isPole, LEFT_AT, weaponMesh } from "./weapons";
 
 export type ToolKind = "break" | "place" | "axe" | "scythe" | "sword" | "bow"
   /** the other weapons (game/arms.ts) */
-  | "spear" | "waraxe"
+  | "spear" | "waraxe" | "seax" | "great" | "throw"
   /** the game's tools (game/kit.ts): empty hands, the gardener's and the fisher's; the viewer leaves their taps to the game */
   | "hands" | "hoe" | "can" | "trowel" | "sickle" | "rod" | "pots" | "spade" | "pick";
 /** tools whose taps only the game acts on (the sickle mows like the scythe when the game leaves a tap alone) */
@@ -149,124 +150,27 @@ const swordInto = (v: Carver) => {
   }
 };
 const sword = () => model("sword", swordInto);
-/** the bows (game/arms.ts): how long a limb is, how far it bends away from the archer (+z is forward) and how far its tip
- * flicks back again, how thick it is, and the colours of its limbs and tips */
-type BowShape = { limb: number; bend: number; flick: number; r: number; k: RGB; tip: RGB };
-const HORN: RGB = [0.2, 0.15, 0.12], BONE: RGB = [0.88, 0.82, 0.68], YEW: RGB = [0.62, 0.4, 0.2];
-const ASHEN: RGB = [0.8, 0.74, 0.58], SILVER_T: RGB = [0.78, 0.86, 0.86];
-const BOWS: Record<string, BowShape> = {
-  "hunting-bow": { limb: 0.5, bend: 0.1, flick: 0.3, r: 0.014, k: WOOD_D, tip: WOOD_D },
-  longbow: { limb: 0.74, bend: 0.16, flick: 0, r: 0.017, k: YEW, tip: HORN },
-  "horn-bow": { limb: 0.4, bend: 0.17, flick: 1.1, r: 0.017, k: HORN, tip: BONE },
-  "elf-bow": { limb: 0.56, bend: 0.2, flick: 0.8, r: 0.0125, k: ASHEN, tip: SILVER_T },
-};
-const bowOf = (id?: string) => BOWS[id ?? ""] ?? BOWS["hunting-bow"]!, limbZ = (b: BowShape, q: number) => 0.02 + b.bend * q * q - b.flick * Math.max(0, q - 0.85);
-const bowInto = (v: Carver, b: BowShape) => {
+/** the bow of the builder's tools: how long a limb is, how far it bends away from the archer (+z is forward), how far its tip flicks back again */
+const BOW = { limb: 0.5, bend: 0.1, flick: 0.3, r: 0.014 };
+const limbZ = (q: number) => 0.02 + BOW.bend * q * q - BOW.flick * Math.max(0, q - 0.85);
+const plainBow = () => model("bow-plain", (v) => {
   v.box(-0.018, -0.06, -0.02, 0.018, 0.06, 0.02, LEATHER); fist(v, 0);
-  const n = Math.round(b.limb * 48);
+  const n = Math.round(BOW.limb * 48);
   for (const s of [1, -1]) for (let i = 0; i < n; i++) {
     const p = i / n, q = (i + 1) / n;
-    v.rod([0, s * (0.06 + p * b.limb), limbZ(b, p)], [0, s * (0.06 + q * b.limb), limbZ(b, q)], b.r * (1 - p * 0.4), p > 0.88 ? b.tip : b.k);
+    v.rod([0, s * (0.06 + p * BOW.limb), limbZ(p)], [0, s * (0.06 + q * BOW.limb), limbZ(q)], BOW.r * (1 - p * 0.4), WOOD_D);
   }
-};
-const bow = (id?: string) => model(`bow-${id && BOWS[id] ? id : "hunting-bow"}`, (v) => bowInto(v, bowOf(id)));
-/** a blade up from `y0`, `len` long: steel with bright edges, tapering to the point over its last `tip` */
-const blade = (v: Carver, y0: number, len: number, wide: (y: number) => number) => {
-  for (let i = 0; i < Math.round(len * 100); i++) {
-    const y = y0 + i * 0.01, w = wide(i * 0.01); if (w < 0.004) continue;
-    v.box(-w, y, -0.005, w, y + 0.01, 0.005, STEEL);
-    if (w > 0.012) { v.box(-w, y, -0.005, -w + 0.008, y + 0.01, 0.005, EDGE); v.box(w - 0.008, y, -0.005, w, y + 0.01, 0.005, EDGE); }
-  }
-};
-const RED: RGB = [0.62, 0.14, 0.12], ASH: RGB = [0.66, 0.5, 0.32];
-const FLINT: RGB = [0.27, 0.28, 0.31], FLINT_B: RGB = [0.42, 0.43, 0.46], HIDE_T: RGB = [0.6, 0.45, 0.28];
-const BRONZE: RGB = [0.68, 0.47, 0.22], OLD: RGB = [0.24, 0.25, 0.27];
-/** the weapons that are not bows, by their ids in game/arms.ts */
-const WEAPONS: Record<string, (v: Carver) => void> = {
-  longsword: (v) => {
-    v.box(-0.016, -0.22, -0.016, 0.016, 0.06, 0.016, LEATHER); fist(v, -0.01);
-    v.box(-0.03, -0.265, -0.02, 0.03, -0.215, 0.02, STEEL);
-    v.box(-0.14, 0.06, -0.016, 0.14, 0.085, 0.016, STEEL);
-    blade(v, 0.085, 0.95, (y) => 0.03 * Math.min(1, (0.95 - y) / 0.2));
-  },
-  "barrow-sword": (v) => { // old iron forged again: broad, dark, with a line of bronze up the middle and a three-lobed end to its grip
-    v.box(-0.015, -0.1, -0.015, 0.015, 0.05, 0.015, LEATHER); fist(v, -0.03);
-    v.box(-0.045, -0.12, -0.016, 0.045, -0.1, 0.016, BRONZE); for (const x of [-0.03, 0, 0.03]) v.box(x - 0.014, x ? -0.137 : -0.147, -0.013, x + 0.014, -0.12, 0.013, BRONZE);
-    v.box(-0.075, 0.05, -0.018, 0.075, 0.072, 0.018, BRONZE);
-    blade(v, 0.072, 0.76, (y) => 0.034 * Math.min(1, (0.78 - y) / 0.16));
-    v.box(-0.007, 0.085, -0.006, 0.007, 0.6, 0.006, OLD); for (let i = 0; i < 6; i++) v.box(-0.007, 0.12 + i * 0.08, -0.007, 0.007, 0.135 + i * 0.08, 0.007, BRONZE);
-  },
-  "boar-spear": (v) => {
-    v.box(-0.015, -0.75, -0.015, 0.015, 0.95, 0.015, WOOD); fist(v, 0);
-    v.box(-0.02, 0.9, -0.02, 0.02, 1.0, 0.02, IRON); v.box(-0.075, 0.93, -0.01, 0.075, 0.95, 0.01, IRON); // the bar that stops a boar
-    blade(v, 1.0, 0.24, (y) => (y < 0.07 ? 0.012 + y * 0.35 : 0.0365 * Math.min(1, (0.24 - y) / 0.17)));
-  },
-  "winged-spear": (v) => {
-    v.box(-0.015, -0.85, -0.015, 0.015, 1.05, 0.015, ASH); fist(v, 0);
-    v.box(-0.02, 0.98, -0.02, 0.02, 1.13, 0.02, STEEL); v.box(-0.026, 0.93, -0.026, 0.026, 0.98, 0.026, RED);
-    for (const s of [1, -1]) for (let i = 0; i < 8; i++) v.box(s > 0 ? 0.015 + i * 0.01 : -0.025 - i * 0.01, 1.05 + i * 0.006, -0.008, s > 0 ? 0.025 + i * 0.01 : -0.015 - i * 0.01, 1.095 + i * 0.002, 0.008, EDGE); // the wings
-    blade(v, 1.13, 0.36, (y) => (y < 0.06 ? 0.014 + y * 0.45 : 0.041 * Math.min(1, (0.36 - y) / 0.28)));
-  },
-  "war-axe": (v) => {
-    v.box(-0.016, -0.24, -0.016, 0.016, 0.52, 0.016, WOOD_D); fist(v, -0.1); v.box(-0.018, -0.2, -0.018, 0.018, -0.02, 0.018, LEATHER);
-    v.box(-0.022, 0.38, -0.045, 0.022, 0.5, 0.03, STEEL);
-    for (let i = 0; i < 12; i++) v.box(-0.012, 0.41 - i * 0.012, 0.03 + i * 0.01, 0.012, 0.49 + i * 0.006, 0.04 + i * 0.01, STEEL); // the beard
-    for (let i = 0; i < 28; i++) { const y = 0.27 + i * 0.01, z = 0.15 + 0.03 * Math.sin((Math.PI * (i + 0.5)) / 28); v.box(-0.007, y, 0.14, 0.007, y + 0.01, z, EDGE); }
-    v.box(-0.01, 0.52, -0.01, 0.01, 0.57, 0.01, IRON);
-  },
-  "jotun-axe": (v) => { // a giant child's hatchet: a haft like a fence post, a blade as wide as a shield
-    v.box(-0.021, -0.3, -0.021, 0.021, 0.72, 0.021, WOOD_D); fist(v, -0.1); v.box(-0.024, -0.26, -0.024, 0.024, 0.02, 0.024, LEATHER); v.box(-0.028, -0.34, -0.028, 0.028, -0.3, 0.028, BRASS);
-    v.box(-0.034, 0.5, -0.07, 0.034, 0.68, 0.045, STEEL); v.box(-0.026, 0.52, -0.13, 0.026, 0.66, -0.07, IRON);
-    for (let i = 0; i < 17; i++) v.box(-0.018, 0.53 - i * 0.012, 0.045 + i * 0.01, 0.018, 0.65 + i * 0.009, 0.055 + i * 0.01, STEEL);
-    for (let i = 0; i < 48; i++) { const y = 0.335 + i * 0.01, z = 0.225 + 0.045 * Math.sin((Math.PI * (i + 0.5)) / 48); v.box(-0.009, y, 0.205, 0.009, y + 0.01, z, EDGE); }
-    for (const s of [-1, 1]) for (const [y, z] of [[0.59, 0.0], [0.55, 0.1], [0.63, 0.1], [0.59, 0.15]] as const) v.box(s > 0 ? 0.018 : -0.037, y - 0.012, z - 0.012, s > 0 ? 0.037 : -0.018, y + 0.012, z + 0.012, BRASS); // studs, set in a rune
-    v.box(-0.012, 0.72, -0.012, 0.012, 0.76, 0.012, IRON);
-  },
-  "oak-club": (v) => { // a root end, left thick
-    v.box(-0.017, -0.2, -0.017, 0.017, 0.2, 0.017, WOOD_D); fist(v, -0.1);
-    for (let i = 0; i < 18; i++) { const w = 0.018 + 0.032 * Math.sin((Math.PI * Math.min(1, i / 13)) / 2) * (i > 15 ? 0.75 : 1); v.box(-w, 0.2 + i * 0.02, -w, w, 0.22 + i * 0.02, w, i % 5 === 3 ? WOOD : WOOD_D); }
-    for (const [x, y, z] of [[0.05, 0.42, 0.01], [-0.05, 0.48, -0.01], [0.01, 0.38, 0.05], [-0.01, 0.5, -0.05]] as const) v.box(x - 0.016, y - 0.018, z - 0.016, x + 0.016, y + 0.018, z + 0.016, WOOD); // knots
-  },
-  "flint-spear": (v) => {
-    v.box(-0.014, -0.75, -0.014, 0.014, 0.95, 0.014, WOOD); fist(v, 0);
-    for (let i = 0; i < 5; i++) v.box(-0.021, 0.85 + i * 0.022, -0.021, 0.021, 0.865 + i * 0.022, 0.021, i % 2 ? HIDE_T : LEATHER); // bound on with rawhide
-    for (let i = 0; i < 17; i++) { const q = i / 17, w = (q < 0.3 ? 0.018 + q * 0.07 : 0.039 * (1 - (q - 0.3) / 0.72)) + (i % 3 === 1 ? 0.003 : 0), t = 0.011 * (1 - q * 0.6); v.box(-w, 0.95 + i * 0.01, -t, w, 0.96 + i * 0.01, t, i % 4 === 2 ? FLINT_B : FLINT); }
-  },
-  "serpent-spear": (v) => { // a long curved splinter of bone, notched along one edge, bound in blue-green cord
-    v.box(-0.015, -0.85, -0.015, 0.015, 1.05, 0.015, ASH); fist(v, 0);
-    for (let i = 0; i < 6; i++) v.box(-0.023, 0.92 + i * 0.024, -0.023, 0.023, 0.938 + i * 0.024, 0.023, i % 2 ? [0.2, 0.42, 0.42] : LEATHER);
-    for (let i = 0; i < 42; i++) { const q = i / 42, w = 0.034 * (1 - q) ** 0.7 + 0.004, x = 0.05 * Math.sin(q * 2.6) * q, n = i % 7 === 3 && q < 0.75 ? 0.012 : 0, t = 0.012 * (1 - q * 0.7); v.box(x - w - n, 1.05 + i * 0.01, -t, x + w, 1.06 + i * 0.01, t, i % 7 > 4 ? [0.94, 0.91, 0.82] : BONE); }
-  },
-  "troll-maul": (v) => { // two heartstones, bound back to back in iron
-    const ROCK: RGB = [0.36, 0.34, 0.31], ROCK_B: RGB = [0.45, 0.42, 0.38], GLOW: RGB = [0.78, 0.2, 0.12];
-    v.box(-0.019, -0.42, -0.019, 0.019, 0.72, 0.019, ASH); fist(v, -0.1); v.box(-0.023, -0.24, -0.023, 0.023, 0.02, 0.023, LEATHER); v.box(-0.026, -0.45, -0.026, 0.026, -0.41, 0.026, IRON);
-    for (let i = 0; i < 14; i++) { const z = -0.17 + i * 0.0243, q = Math.sin((Math.PI * (i + 0.5)) / 14), w = 0.05 + 0.035 * q + (i % 3 === 1 ? 0.006 : 0), h = 0.055 + 0.04 * q - (i % 4 === 2 ? 0.006 : 0); v.box(-w, 0.6 - h, z, w, 0.6 + h, z + 0.0243, i % 3 ? ROCK : ROCK_B); }
-    for (const z of [-0.075, 0.055]) v.box(-0.09, 0.5, z, 0.09, 0.7, z + 0.022, IRON); v.box(-0.03, 0.7, -0.03, 0.03, 0.73, 0.03, IRON);
-    for (const [x, y, z] of [[0.082, 0.6, -0.12], [-0.082, 0.62, 0.11], [0.05, 0.665, 0.1], [-0.05, 0.66, -0.12]] as const) v.box(x - 0.014, y - 0.018, z - 0.02, x + 0.014, y + 0.018, z + 0.02, GLOW); // where the heart shows
-  },
-  mace: (v) => {
-    v.box(-0.014, -0.22, -0.014, 0.014, 0.4, 0.014, IRON); fist(v, -0.1); v.box(-0.018, -0.2, -0.018, 0.018, 0.0, 0.018, LEATHER); v.box(-0.022, -0.24, -0.022, 0.022, -0.21, 0.022, BRASS);
-    v.box(-0.026, 0.38, -0.026, 0.026, 0.56, 0.026, STEEL);
-    for (let i = 0; i < 16; i++) { const y = 0.39 + i * 0.01, w = 0.045 + 0.035 * Math.sin((Math.PI * (i + 0.5)) / 16); // six flanges, seen as three crossed plates
-      v.box(-w, y, -0.006, w, y + 0.01, 0.006, STEEL); v.box(-0.006, y, -w, 0.006, y + 0.01, w, STEEL); for (const s of [-1, 1]) { v.box(s > 0 ? w - 0.01 : -w, y, -0.006, s > 0 ? w : -w + 0.01, y + 0.01, 0.006, EDGE); v.box(-0.006, y, s > 0 ? w - 0.01 : -w, 0.006, y + 0.01, s > 0 ? w : -w + 0.01, EDGE); } }
-    v.box(-0.014, 0.56, -0.014, 0.014, 0.59, 0.014, BRASS);
-  },
-};
-const weapon = (kind: ToolKind, id?: string) => { const make = WEAPONS[id ?? ""]; return make ? model(id!, make) : kind === "spear" ? model("boar-spear", WEAPONS["boar-spear"]!) : kind === "waraxe" ? model("war-axe", WEAPONS["war-axe"]!) : sword(); };
+});
+/** the weapons of game/arms.ts have their own models (weapons.ts); without an id it is the builder's bow or sword */
+const bow = (id?: string) => (id && weaponMesh(id, !bare)) || plainBow();
+const PLAIN: Partial<Record<ToolKind, string>> = { spear: "boar-spear", waraxe: "war-axe", seax: "seax", great: "dane-axe", throw: "throwing-axe" };
+const weapon = (kind: ToolKind, id?: string) => (id && weaponMesh(id, !bare)) || (PLAIN[kind] ? weaponMesh(PLAIN[kind]!, !bare)! : sword());
 /** a weapon by itself, to lie on a table or hang on a wall: the same model with no hand on it (metres, the grip at the origin, handle along +y) */
-export function looseWeapon(id: string): Float32Array {
-  bare = true;
-  try {
-    return model(`loose-${id}`, (v) => {
-      const b = BOWS[id]; if (!b) { (WEAPONS[id] ?? swordInto)(v); return; }
-      bowInto(v, b); const y = 0.06 + b.limb, z = limbZ(b, 1); v.rod([0, -y, z], [0, y, z], 0.002, STRING);
-    });
-  } finally { bare = false; }
-}
+export const looseWeapon = (id: string): Float32Array => weaponMesh(id) ?? new Float32Array(0);
 /** a tool of the gardener's or the fisher's by itself, with no hand on it */
 export function looseTool(kind: ToolKind): Float32Array { bare = true; try { return heldModel(kind, WOOD); } finally { bare = false; } }
 /** tips of a bow's limbs (tool space), where the string is tied */
-const tipsOf = (id?: string): [V3, V3] => { const b = bowOf(id); return [[0, 0.06 + b.limb, limbZ(b, 1)], [0, -0.06 - b.limb, limbZ(b, 1)]]; };
+const tipsOf = (id?: string): [V3, V3] => (id && tied(id)) || [[0, 0.06 + BOW.limb, limbZ(1)], [0, -0.06 - BOW.limb, limbZ(1)]];
 /** an arrow: tip at the origin, shaft along −z, 72 cm */
 const arrow = () => model("arrow", (v) => {
   v.box(-0.004, -0.004, -0.68, 0.006, 0.006, -0.05, WOOD);
@@ -348,7 +252,7 @@ const crabPot = () => model("crab-pot", (v) => {
 });
 
 /** how long one swing takes (s), and when in it the blow lands (0..1) */
-export const SWING: Record<ToolKind, number> = { break: 0.32, place: 0.26, axe: 0.42, scythe: 0.5, sword: 0.36, bow: 0.3, spear: 0.5, waraxe: 0.6,
+export const SWING: Record<ToolKind, number> = { break: 0.32, place: 0.26, axe: 0.42, scythe: 0.5, sword: 0.36, bow: 0.3, spear: 0.5, waraxe: 0.6, seax: 0.3, great: 0.8, throw: 0.45,
   hands: 0.25, hoe: 0.46, spade: 0.5, pick: 0.42, can: 0.8, trowel: 0.36, sickle: 0.4, rod: 0.55, pots: 0.6 };
 export const IMPACT = 0.45;
 
@@ -466,10 +370,16 @@ export function toolMesh(kind: ToolKind, eye: number[], dir: number[], s: ToolSt
     // a level slash from right to left, the blade turned flat to cut
     tilt = curve(t, 0.6, 1.1, 1.45); turn = curve(t, -0.12, -1.1, 1.1); roll = curve(t, 0, -1.3, -1.5);
     grip = [0.3, -0.33 + bob, 0.44]; m = weapon(kind, s.model);
-  } else if (kind === "spear") { // drawn back and driven straight forward
+  } else if (kind === "seax") { // short and quick: a stab with a twist in it
+    tilt = curve(t, 0.75, 0.9, 1.5); turn = curve(t, -0.2, -0.75, 0.45); roll = curve(t, -0.5, -1.2, -1.5);
+    grip = [0.27, -0.3 + bob + curve(t, 0, 0.02, 0.08), 0.42 + curve(t, 0, -0.08, 0.18)]; m = weapon(kind, s.model);
+  } else if (kind === "great") { // both hands on it: right back, and round and down
+    tilt = curve(t, 0.35, -0.85, 1.5); turn = curve(t, 0.25, -0.5, 0.75); roll = curve(t, 0, -0.35, -0.6);
+    grip = [0.2, -0.36 + bob, 0.42]; m = weapon(kind, s.model);
+  } else if (kind === "spear" || (kind === "throw" && isPole(s.model ?? ""))) { // drawn back and driven straight forward
     tilt = curve(t, 0.95, 1.4, 1.5); turn = curve(t, -0.12, -0.1, -0.06);
     grip = [0.28, -0.3 + bob + curve(t, 0, 0.06, 0.1), 0.42 + curve(t, 0, -0.2, 0.42)]; m = weapon(kind, s.model);
-  } else if (kind === "waraxe") { // up over the shoulder and down across
+  } else if (kind === "waraxe" || kind === "throw") { // up over the shoulder and down across
     tilt = curve(t, 0.5, -0.7, 1.45); turn = curve(t, -0.1, -0.35, 0.55); roll = curve(t, 0, -0.3, -0.5);
     grip = [0.3, -0.28 + bob, 0.42]; m = weapon(kind, s.model);
   } else if (kind === "scythe") {
@@ -479,12 +389,13 @@ export function toolMesh(kind: ToolKind, eye: number[], dir: number[], s: ToolSt
     tilt = curve(t, -0.1, -0.2, 0.35); turn = -0.15;
     grip = [0.26, -0.27 + bob, 0.4 + Math.sin(Math.PI * t) * 0.18]; m = block(s.rgb);
   }
-  pose(m, grip, tilt, turn, roll);
+  const at = pose(m, grip, tilt, turn, roll);
   if (kind === "scythe") { // the blade stays level off the foot of the snath (it only turns)
     const foot = -1.06;
     pose(scytheBlade(), grip, 0, turn, 0, [0, foot * Math.cos(tilt), foot * Math.sin(tilt)]);
   }
   forearm(RIGHT_ELBOW, grip);
+  if (kind === "great") { const h = at(0, LEFT_AT, 0); pose(bareFist(), h, tilt, turn, roll); forearm(LEFT_ELBOW, h); }
   if (s.left) for (let i = 0; i < out.length; i += 7) { // (the same, seen in a mirror)
     const d = 2 * ((out[i]! - eye[0]!) * r[0]! + (out[i + 1]! - eye[1]!) * r[1]! + (out[i + 2]! - eye[2]!) * r[2]!); out[i] = out[i]! - d * r[0]!; out[i + 1] = out[i + 1]! - d * r[1]!; out[i + 2] = out[i + 2]! - d * r[2]!;
   }
@@ -532,7 +443,7 @@ export function heldModel(kind: ToolKind, rgb: RGB, id?: string): Float32Array {
   if (kind === "sickle") return sickle();
   if (kind === "rod") return fishingRod();
   if (kind === "pots") return crabPot();
-  return kind === "axe" ? axe() : kind === "break" || kind === "pick" ? pick() : kind === "sword" || kind === "spear" || kind === "waraxe" ? weapon(kind, id) : kind === "bow" ? bow(id) : block(rgb);
+  return kind === "axe" ? axe() : kind === "break" || kind === "pick" ? pick() : kind === "sword" || kind in PLAIN ? weapon(kind, id) : kind === "bow" ? bow(id) : block(rgb);
 }
 /** the bow's string tips (tool space) and the arrow model (tip at the origin, shaft along −z) */
 export const bowTips = (id?: string) => tipsOf(id);

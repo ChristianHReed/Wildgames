@@ -9,7 +9,7 @@ import { POUCHED } from "../game/pack";
 import { RAW } from "./forage";
 import { SPECIES, RODS, type Species } from "../game/catches";
 import { LIKES } from "../game/running";
-import { ARROW, BOW, PICK, SPEAR, SWORD, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
+import { ARROW, BOW, PICK, GREATW, SEAX, SPEAR, SWORD, THROWN, WARAXE, TOOLS, ISLE_NAME } from "../game/kit";
 import { DEEDS } from "../game/property";
 import { CHAPTERS, STEPS_ALL } from "../game/progress";
 import { RANKS } from "../game/ranks";
@@ -114,7 +114,7 @@ DEFAULT_LOOK.kit = OUTFITS.findIndex((o) => o.name === "Vintner");
 
 // ── what is sold, all at the one market ──
 Object.assign(TOOLS.find((t) => t.id === "pots")!, { name: "Crayfish creels", icon: "🦞", use: "Drop them in lake or river, haul up crayfish later, and now and then an eel" });
-TOOLS.splice(2, 0, BOW, SWORD, SPEAR, WARAXE); // (hunting and fighting: medieval/wildlife.ts)
+TOOLS.splice(2, 0, BOW, SWORD, SEAX, SPEAR, WARAXE, GREATW, THROWN); // (hunting and fighting: medieval/wildlife.ts)
 for (const t of TOOLS) if (t.isle) t.isle = REALM;
 const noDocks = new Set(["estate", "dock2", "dock3", "depot-skerry", "depot-highfield", "depot-vinara", "depot-porto"]);
 keep(DEEDS, (d) => !noDocks.has(d.id));
@@ -176,12 +176,15 @@ TOOLS.push(PICK); TOOLS.find((t) => t.id === "axe")!.use = "Fell any tree in thr
 BENCH.forge.sold = BENCH.anvil.sold = "Godfrey sells his, off the smithy's wall"; BENCH.wood.sold = "Piers sells his, off the bench";
 const make = (at: Bench, out: Make["out"], needs: Make["needs"]) => MAKES.push({ id: `${at}:${Object.values(out)[0]}`, at, out, needs });
 make("hand", { fire: "Campfire" }, { Wood: 3 }); make("hand", { tool: "pick" }, { Wood: 2, Flint: 2 }); make("hand", { gear: "oak-club" }, { Wood: 4 }); make("hand", { gear: "flint-spear" }, { Wood: 3, Flint: 2, Hide: 1 });
-make("hand", { item: ARROW, n: 4 }, { Wood: 1, Flint: 1 }); make("hand", { gear: "leather-greaves" }, { Leather: 2 }); make("hand", { gear: "gambeson" }, { Cloth: 3, Wool: 2 });
+make("hand", { gear: "flint-knife" }, { Flint: 1, Wood: 1 }); make("hand", { item: ARROW, n: 4 }, { Wood: 1, Flint: 1 }); make("hand", { gear: "leather-greaves" }, { Leather: 2 }); make("hand", { gear: "gambeson" }, { Cloth: 3, Wool: 2 });
 make("hand", { pack: "pack-large" }, { Leather: 3, Cloth: 2 }); make("hand", { pack: "pack-frame" }, { Planks: 6, Leather: 4, Cloth: 2 });
 make("forge", { item: "Iron", n: 1 }, { "Iron ore": 2, Wood: 1 });
 make("anvil", { item: ARROW, n: 6 }, { Wood: 2 }); make("anvil", { item: ARROW, n: 20 }, { Wood: 3, Iron: 1 });
 make("anvil", { gear: "boar-spear" }, { Iron: 2, Wood: 3, Stone: 1 }); make("anvil", { gear: "war-axe" }, { Iron: 3, Wood: 2, Stone: 1 }); make("anvil", { gear: "winged-spear" }, { Iron: 5, Wood: 3, Leather: 1, Stone: 2 });
 make("anvil", { gear: "longsword" }, { Iron: 6, Leather: 1, Stone: 2 }); make("anvil", { gear: "mace" }, { Iron: 6, Leather: 1 });
+make("anvil", { gear: "seax" }, { Iron: 1, Wood: 1, Stone: 1 }); make("anvil", { gear: "hewing-sword" }, { Iron: 4, Leather: 1, Stone: 1 }); make("anvil", { gear: "bearded-axe" }, { Iron: 3, Wood: 2, Leather: 1 });
+make("anvil", { gear: "dane-axe" }, { Iron: 5, Wood: 4, Leather: 2, Stone: 2 }); make("anvil", { gear: "long-hammer" }, { Iron: 6, Wood: 4, Leather: 2 });
+make("anvil", { gear: "javelin" }, { Iron: 1, Wood: 3 }); make("anvil", { gear: "throwing-axe" }, { Iron: 3, Wood: 2 });
 make("anvil", { gear: "barrow-sword" }, { "Barrow iron": 4, Leather: 1, "Bone ash": 1 }); make("anvil", { gear: "kettle-hat" }, { Iron: 2 }); make("anvil", { gear: "mail-coif" }, { Iron: 3, Leather: 1 }); make("anvil", { gear: "great-helm" }, { Iron: 6, Leather: 1 });
 make("anvil", { gear: "steel-greaves" }, { Iron: 4, Leather: 1 }); make("anvil", { gear: "hauberk" }, { Iron: 7, Leather: 1 }); make("anvil", { gear: "coat-of-plates" }, { Iron: 11, Leather: 2, Cloth: 2 });
 // (what the great wolves of Ironwood give: ironwood.ts)

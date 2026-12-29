@@ -11,6 +11,8 @@ import { arrowMesh } from "./tools";
 
 type Arrow = { p: number[]; v: number[]; d: number[]; stuck: boolean; cell: [number, number, number] | null; age: number; ghost?: boolean };
 
+/** can something stick in what is there (a cell's `World.occAt`): not in crops, flowers and leaves */
+export const occHard = (o: number) => o === 1 || o === 3;
 export class Arrows {
   list: Arrow[] = [];
   /** true while anything is in flight or changed since the last mesh */
@@ -27,7 +29,7 @@ export class Arrows {
   /** `alive`: does what flies from a to b at this speed strike an animal? (the arrow is then the animal's: it leaves the list);
    * `there`: how far along a ray an animal stands (a friend's arrow ends there) */
   step(w: World, dt: number, alive?: (a: readonly number[], b: readonly number[], speed: number) => boolean, there?: (o: readonly number[], d: readonly number[], len: number) => number | null) {
-    const hard = (o: number) => o === 1 || o === 3;
+    const hard = occHard;
     for (let n = 0; n < this.list.length; n++) {
       const a = this.list[n]!;
       a.age += dt; if (a.ghost && a.age > 20) { this.list.splice(n--, 1); this.dirty = true; continue; }

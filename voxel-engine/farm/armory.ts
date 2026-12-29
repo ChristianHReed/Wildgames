@@ -6,6 +6,7 @@
  * goes under it. A shield is one model, carried on the forearm or slung on the back. `gearMesh` gives any piece by itself.
  */
 import { looseWeapon } from "./tools";
+import { hasModel } from "./weapons";
 import { helmet } from "./head";
 import { torso, chestRing } from "./clothes";
 import { along, ball, box, clamp, hx, lerp, limb, loft, Low, mix, oval, rad, ring, shade, sheet, sq, tube, wedge, type RGB, type V2, type V3 } from "./lowmesh";
@@ -152,7 +153,6 @@ export function gearMesh(id: string): Float32Array {
     m = Float32Array.from([...put(p.chest, 0, 0.05), ...put(p.hips, 0, 0), ...put(p.armR, B.shoulder, 0.41, 0.25), ...put(p.armL, -B.shoulder, 0.41, -0.25)]);
   } else if (/greaves$/.test(id)) { const p = armorParts(DEFAULT_LOOK, undefined, id).shinR!, o: number[] = []; for (const s of [-1, 1]) for (let i = 0; i < p.length; i++) o.push(p[i]! + (i % 7 === 0 ? s * 0.1 : 0)); m = Float32Array.from(o); }
   else m = looseWeapon(id);
-  if (!/shield$/.test(id) && !isWeaponId(id)) { let lo = Infinity; for (let i = 1; i < m.length; i += 7) lo = Math.min(lo, m[i]!); m = m.slice(); for (let i = 1; i < m.length; i += 7) m[i] = m[i]! - lo; }
+  if (!/shield$/.test(id) && !hasModel(id)) { let lo = Infinity; for (let i = 1; i < m.length; i += 7) lo = Math.min(lo, m[i]!); m = m.slice(); for (let i = 1; i < m.length; i += 7) m[i] = m[i]! - lo; }
   LOOSE.set(id, m); return m;
 }
-const isWeaponId = (id: string) => /sword$|spear$|axe$|^mace$|maul$|bow$/.test(id);

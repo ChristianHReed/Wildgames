@@ -9,6 +9,7 @@
  * they are set in place by a `Stance`. Own frame: +z ahead, y up, metres, standing on y = 0.
  */
 import { Low, ball, box, hx, loft, mix, shade, tube, type RGB, type V3 } from "../farm/lowmesh";
+import { weaponMesh } from "../farm/weapons";
 import { child, mm, rx, ry, rz, type Frame } from "../island/chain/beasts";
 
 export type DeadKind = "axe" | "sword" | "shroud" | "king" | "steersman" | "weaver";
@@ -120,14 +121,14 @@ function overgrown(m: Low, x: number, y: number) {
 const rings = (m: Low, y: number, r: number, n = 2) => { for (let i = 0; i < n; i++) m.add(pillar(8, [[y - i * 0.036 - 0.018, r, r], [y - i * 0.036, r * 1.06, r * 1.06], [y - i * 0.036 + 0.006, r * 0.98, r * 0.98]], i % 2 ? GOLDD : GOLD)); };
 /** what is held in the right hand: it stands out ahead of the fist (the forearm's own frame: −y toward the hand, +z ahead) */
 const GRIP = -0.44;
-function axe(m: Low) {
-  const y = GRIP; m.add(tube([[0, y, -0.2], [0, y - 0.015, 0.2], [0, y - 0.005, 0.56]], [0.016, 0.015, 0.017], WOOD, 6));
-  m.add(loft([[[-0.02, y + 0.03, 0.45], [0.02, y + 0.03, 0.45], [0.02, y + 0.03, 0.54], [-0.02, y + 0.03, 0.54]], [[-0.014, y - 0.08, 0.45], [0.014, y - 0.08, 0.45], [0.014, y - 0.08, 0.55], [-0.014, y - 0.08, 0.55]], [[-0.002, y - 0.2, 0.36], [0.002, y - 0.2, 0.36], [0.002, y - 0.17, 0.62], [-0.002, y - 0.17, 0.62]]] as V3[][], (r) => (r ? EDGE : RUST)));
-}
-function sword(m: Low, long = 0.74, k: RGB = IRON, trim: RGB = RUST) {
-  const y = GRIP; m.add(tube([[0, y, -0.09], [0, y, 0.07]], [0.016, 0.016], HIDED, 6), ball([0, y, -0.115], 0.03, 0.022, 0.026, trim, 6, 4), box(-0.016, y - 0.075, 0.07, 0.016, y + 0.075, 0.1, trim));
-  const at = (z: number, w: number): V3[] => [[0, y - w, z], [0.009, y, z], [0, y + w, z], [-0.009, y, z]];
-  m.add(loft([at(0.1, 0.034), at(0.1 + long * 0.4, 0.031), at(0.1 + long * 0.55, 0.024), at(0.1 + long * 0.6, 0.029), at(0.1 + long * 0.9, 0.024), at(0.1 + long, 0.002)], (r, s) => (r === 1 || r === 2 ? RUST : s % 2 ? k : shade(k, 1.2))));
+/** what each carries, by its name in the gear (game/arms.ts): the very thing you can take from one that has fallen (spoils.ts) */
+export const CARRIES: Partial<Record<DeadKind, string>> = { axe: "grave-axe", sword: "grave-sword", king: "kings-glaive" };
+const HELD = new Map<DeadKind, Float32Array>();
+/** that weapon in the hand's frame: along +z from the fist, its edge down */
+function heldBy(kind: DeadKind): Float32Array {
+  let h = HELD.get(kind); if (h) return h; const id = CARRIES[kind], m = id ? weaponMesh(id)! : new Float32Array(0), flat = kind === "sword", k = kind === "king" ? 1 / 1.42 : 1; HELD.set(kind, (h = m.slice()));
+  for (let i = 0; i < h.length; i += 7) { const x = m[i]! * k, y = m[i + 1]! * k, z = m[i + 2]! * k; h[i] = flat ? -z : x; h[i + 1] = (kind === "king" ? GRIP * 1.06 : GRIP) - (flat ? x : z); h[i + 2] = y; }
+  return h;
 }
 /** a round shield, a bite out of it, on the left forearm (its face to `q` x) */
 function broken(m: Low, r = 0.33) {
@@ -167,14 +168,14 @@ const SPECS: Record<DeadKind, Spec> = {
     b.chest.add(pillar(9, [[-0.03, 0.118, 0.092, 0], [0.12, 0.112, 0.088, 0.012], [0.2, 0.15, 0.105, 0.008]], (r, s) => ((r + s) % 3 ? HIDE : HIDED)));
     b.chest.add(tube([[-0.19, 0.5, -0.02], [-0.09, 0.36, 0.135], [0.06, 0.16, 0.12], [0.12, 0.06, 0.05]], [0.022, 0.022, 0.022, 0.02], HIDE, 4, 0.5)); overgrown(b.chest, -0.23, 0.52);
     skirt(b.hips, 13, 0.02, 0.122, 0.096, (_a, i) => -0.3 - 0.16 * speck(i, 2, 7), [MADDER, HIDED, shade(MADDER, 0.75), HIDE]); belt(b.hips, 0.13, 0.104);
-    axe(b.foreR); broken(b.foreL); wraps(b.shinL, -0.06, -0.38, 0.045, 5, [LINEND, LINEN]); wraps(b.shinR, -0.16, -0.38, 0.042, 3, [LINEN, LINEND]); wraps(b.foreR, -0.1, -0.3, 0.041, 3, [HIDE, HIDED]);
+    broken(b.foreL); wraps(b.shinL, -0.06, -0.38, 0.045, 5, [LINEND, LINEN]); wraps(b.shinR, -0.16, -0.38, 0.042, 3, [LINEN, LINEND]); wraps(b.foreR, -0.1, -0.3, 0.041, 3, [HIDE, HIDED]);
     return b;
   } },
   /** one in a rusted mail coat and a helm with guards about the eyes */
   sword: { size: 1.04, make() {
     const k = hx("#62767c"), d = hx("#435761"), b = body(k, d, COLD, true); helm(b.head); locks(b.head, 8, 0.24, [ASH, shade(ASH, 0.75)]); beard(b.jaw, 0.26, ASH, 1, true); mail(b.chest, b.hips); belt(b.hips, 0.14, 0.114, 0.03, GOLDD);
     for (const q of [-1, 1]) for (let i = 0; i < 3; i++) (q > 0 ? b.armL : b.armR).add(pillar(8, [[-0.075 - i * 0.055, 0.098 - i * 0.008, 0.102 - i * 0.008, 0, q * 0.012], [0.0 - i * 0.05, 0.088 - i * 0.008, 0.09 - i * 0.008], [0.07 - i * 0.06, 0.04, 0.042]], (r, s) => (speck(r + i, s, q) < 0.28 ? RUST : i % 2 ? shade(IRON, 0.85) : IRON), 0.5));
-    cloak(b.chest, [TEALD, shade(TEALD, 0.8), TEAL], -0.42); sword(b.foreR); wraps(b.shinL, -0.04, -0.36, 0.047, 4, [HIDED, HIDE]); wraps(b.shinR, -0.04, -0.36, 0.047, 4, [HIDED, HIDE]);
+    cloak(b.chest, [TEALD, shade(TEALD, 0.8), TEAL], -0.42); wraps(b.shinL, -0.04, -0.36, 0.047, 4, [HIDED, HIDE]); wraps(b.shinR, -0.04, -0.36, 0.047, 4, [HIDED, HIDE]);
     return b;
   } },
   /** one still half in the winding sheet, with nothing but its claws */
@@ -212,9 +213,6 @@ const SPECS: Record<DeadKind, Spec> = {
     // a skirt of hide with a skull at the belt, and a wolf's grey skin about the shoulders
     b.hips.add(pillar(9, [[-0.12, 0.1, 0.08], [-0.02, 0.13, 0.1], [0.05, 0.11, 0.085]], HIDED)); skirt(b.hips, 15, 0.03, 0.145, 0.115, (_a, i) => -0.3 - 0.15 * speck(i, 8, 4), [HIDE, HIDED, hx("#5c382a")], 1.3); belt(b.hips, 0.155, 0.125, 0.025, GOLDD);
     const t = skull(BONE, BONED, HOLLOW, 0.62).head.move((p) => [p[0], p[1] - 0.12, p[2] + 0.13]); t.t = t.t.slice(); b.hips.add(t);
-    // a glaive made of a great beast's jaw
-    const y = GRIP * 1.06, blade = (z: number, lo: number, hi: number, w: number): V3[] => [[0, y - lo, z], [w, y, z], [0, y + hi, z], [-w, y, z]]; b.foreR.add(tube([[0, y, -0.26], [0, y, 0.16]], [0.02, 0.023], HIDED, 6));
-    b.foreR.add(loft([blade(0.14, 0.035, 0.035, 0.022), blade(0.26, 0.085, 0.05, 0.022), blade(0.62, 0.11, 0.045, 0.017), blade(0.82, 0.07, 0.03, 0.011), blade(0.98, -0.02, 0.026, 0.002)], (r, i) => (i % 2 ? BONE : r % 2 ? BONED : shade(BONE, 0.92))));
     return b;
   } },
   /** Ketil, who steered the buried ship: a sea-cloak, his gold, a braided beard */
@@ -248,13 +246,13 @@ export const SIZE = (k: DeadKind) => SPECS[k].size;
 const PARTS = new Map<DeadKind, [Bone, Float32Array][]>();
 const partsOf = (k: DeadKind) => { let p = PARTS.get(k); if (!p) PARTS.set(k, (p = Object.entries(SPECS[k].make()).map(([b, m]) => [b as Bone, grain(m).mesh()]))); return p; };
 /** how many numbers one takes in a mesh */
-export const roomOf = (k: DeadKind) => partsOf(k).reduce((n, [, m]) => n + m.length, 0);
+export const roomOf = (k: DeadKind) => partsOf(k).reduce((n, [, m]) => n + m.length, heldBy(k).length);
 
 // ───────────────────────── how they stand ─────────────────────────
 /** what one is doing, each eased by whoever moves it: `walk` the beat of its steps (rad) and `pace` how much of a step (0..1);
  * `draw` its weapon drawn back (0..1) and `hit` brought down (0..1); `down` fallen (0..1); `rest` laid out on its back, arms crossed;
  * `look` its head turned (rad); `sway` seconds, for its breathing that is no breath; `talk` its jaw going (0..1); `hurt` thrown back */
-export type Stance = { walk?: number; pace?: number; draw?: number; hit?: number; down?: number; rest?: number; look?: number; sway?: number; talk?: number; hurt?: number };
+export type Stance = { walk?: number; pace?: number; draw?: number; hit?: number; down?: number; rest?: number; look?: number; sway?: number; talk?: number; hurt?: number; /** its weapon is not in its hand */ bare?: boolean };
 const ease = (k: number) => { const u = Math.max(0, Math.min(1, k)); return u * u * (3 - 2 * u); };
 const calm = (k: DeadKind) => k === "steersman" || k === "weaver";
 
@@ -289,7 +287,9 @@ export function drawDead(out: Float32Array | number[], n: number, kind: DeadKind
   const at: Record<Bone, Frame> = { hips, chest, head, jaw, armL: aL, foreL: fL, armR: aR, foreR: fR, legL: lL, shinL: sL, legR: lR, shinR: sR };
   // (standing, the lower foot is on the ground)
   let dy = 0; if (up > 0) { const foot = (f: Frame) => f.t[1] + f.m[4]! * -0.46; dy = (y - Math.min(foot(sL), foot(sR))) * up; }
-  for (const [b, m] of partsOf(kind)) {
+  const parts = partsOf(kind); for (let k = 0; k <= parts.length; k++) {
+    if (k === parts.length && s.bare) break;
+    const [b, m] = parts[k] ?? ["foreR" as const, heldBy(kind)];
     const { m: M, t: T } = at[b], ty = T[1] + dy;
     for (let i = 0; i < m.length; i += 7) {
       const a = m[i]!, c = m[i + 1]!, e = m[i + 2]!;

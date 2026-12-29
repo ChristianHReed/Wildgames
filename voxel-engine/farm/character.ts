@@ -38,6 +38,7 @@ import { ANKLE, BALL, Feet, HEEL, type Foot } from "./feet";
 import { packDepth, packMesh } from "./backpack";
 import { across, crossed, gripOf, placeOf, quiver, quiverAt, reachOf, scabbard, slungMesh, spotOf, type Slung } from "./slung";
 import { shownEmote, type Emote, type EmoteId } from "./emotes";
+import { isFlat, isPole, LEFT_AT } from "./weapons";
 import { hasMoves, mix, moment, moveClock, secsOf, useOf, type Moment, type MoveId, type Quat } from "./clips";
 import { buildParts, bodyOf, heightOf, playerLook, onLook, type Look, type PartName, type Weather, type Body } from "./looks";
 
@@ -149,7 +150,9 @@ const PARTS: { n: Part; p: number; at: V3 }[] = [
   { n: "shinL", p: 9, at: [0, -0.42, 0] },
 ];
 /** the weapons' kinds (game/arms.ts) */
-const ARMED = new Set<ToolKind>(["sword", "spear", "waraxe", "bow"]);
+const ARMED = new Set<ToolKind>(["sword", "seax", "spear", "waraxe", "great", "throw", "bow"]);
+/** thrust with its point, as a spear is */
+const speared = (t: { kind: ToolKind; model?: string }) => t.kind === "spear" || (t.kind === "throw" && isPole(t.model ?? ""));
 /** how far up its handle a model goes (m) */
 const TOPS = new WeakMap<Float32Array, number>();
 function topOf(m: Float32Array) { let y = TOPS.get(m); if (y === undefined) { y = 0; for (let i = 1; i < m.length; i += 7) y = Math.max(y, m[i]!); TOPS.set(m, y); } return y; }
@@ -369,7 +372,7 @@ export class Character {
       const id = tl!.heavy ? "slashC" : use.moves[this.chain % use.moves.length]!;
       this.act = { id, key: id + this.chain, m: moment(id, moveClock(id, tl!.t)), w: s.kit?.ready ? 1 : ease(clamp((1 - tl!.t) / 0.32, 0, 1)), legs: use.legs ?? 1, tip: use.tip ?? 0 }; this.left = use.left ?? null;
       this.swungAt = this.time;
-    } else if (hasMoves() && afoot && s.kit && (s.kit.ready || s.kit.guard) && tl && (tl.t <= 0 || tl.kind === "spear") && ARMED.has(tl.kind) && tl.kind !== "bow" && !s.carry && !shownEmote(s)) {
+    } else if (hasMoves() && afoot && s.kit && (s.kit.ready || s.kit.guard) && tl && (tl.t <= 0 || speared(tl)) && ARMED.has(tl.kind) && tl.kind !== "bow" && !s.carry && !shownEmote(s)) {
       // squared up: the stance has the legs and the back; with a blade alone held up against a blow, the arms as well
       const sh = this.shieldOn(s), up = !!s.kit.guard && tl.kind === "sword" && !sh, id = up ? "parry" : sh ? "readyS" : "ready";
       this.guardT = s.kit.guard ? this.guardT + dt : 0;
@@ -884,7 +887,7 @@ export class Character {
     // a shield is held up in front of you
     if (this.shieldOn(s) && !up) { set("armL", curve(t, 0.55, 0.8, 0.5), -0.75, -0.2); set("foreL", 1.25); }
     switch (tl.kind) {
-      case "waraxe":
+      case "waraxe": case "throw": case "great":
         set("armR", curve(t, 0.45, 2.7, 0.8), 0, curve(t, 0.15, 0.45, -0.15)); set("foreR", curve(t, 1.05, 1.4, 0.3));
         ch[1] += curve(t, 0, 0.35, -0.4); ch[0] += curve(t, 0, 0.12, up ? -0.15 : -0.3); break;
       case "spear": { // carried upright; drawn back to the hip and driven straight ahead with a step's lean
@@ -904,7 +907,7 @@ export class Character {
         this.spadeTilt = arm + fore + bend - Math.PI / 2 - curve(t, 0.05, 0.4, 0.25); if (t > 0) this.left = 0.52;
         break;
       } else break;
-      case "sword": case "sickle":
+      case "sword": case "seax": case "sickle":
         set("armR", curve(t, 0.75, 1.45, 1.35), 0, curve(t, 0.15, 1.1, -0.45)); set("foreR", curve(t, 1.0, 1.35, 0.15));
         ch[1] += curve(t, 0, 0.6, -0.75); break;
       case "scythe":
@@ -953,13 +956,17 @@ export class Character {
       set("armR", 0.1, 0, 0.14); set("foreR", long ? 0.75 : 0.4); this.point = long ? way([0.02, 0.98, -0.2], [0.04, 0.35, -0.93], go) : [0.06, -0.3, -0.95];
       return true;
     }
-    const spear = tl.kind === "spear", two = tl.model === "longsword", swing = t > 0 && !spear;
+    const spear = speared(tl), great = tl.kind === "great", two = great || tl.model === "longsword", chops = tl.kind === "waraxe" || tl.kind === "throw", grab = great ? LEFT_AT : -0.13, swing = t > 0 && !spear;
     if (swing && up) return false; // (from the saddle: struck as before)
     if (sh && !up) { // the shield on the arm: hanging at the side, before you, or right up
       if (K.guard) { set("armL", 1.35, -0.95, -0.1); set("foreL", 1.15); } else if (K.ready || t > 0) { set("armL", 0.85, -0.7, -0.15); set("foreL", 1.25); } else { set("armL", 0.25, -0.35, -0.28); set("foreL", 0.75); }
     } else if ((K.ready || K.guard) && !up) { set("armL", 0.4, 0, -0.4); set("foreL", 1.15); }
     if (spear) {
-      if (t > 0) { // drawn back to the hip and driven straight ahead with the weight behind it
+      if (t > 0 && tl.kind === "throw" && tl.heavy && !up) { // a javelin: held up over the shoulder, drawn back and let fly, the other arm pointing the way
+        set("armR", curve(t, 1.5, 0.9, 2.1), 0, 0.25); set("foreR", curve(t, 1.6, 2.0, 0.3)); if (!sh) { set("armL", curve(t, 0.6, 1.45, 0.1), 0, -0.2); set("foreL", 0.25); }
+        r[IX.chest]![0] += curve(t, 0, 0.1, -0.25); r[IX.chest]![1] += curve(t, 0, -0.55, 0.45); p.root[2] -= curve(t, 0, -0.08, 0.2);
+        p.ik.armR = [curve(t, 0.28, 0.34, 0.12), curve(t, 1.5, 1.62, 1.5), curve(t, 0.05, 0.3, -0.55)]; this.point = [-0.04, curve(t, 0.1, 0.14, -0.12), -1]; this.quick = 34;
+      } else if (t > 0) { // drawn back to the hip and driven straight ahead with the weight behind it
         const lean = curve(t, 0, 0.08, up ? -0.12 : -0.22);
         set("armR", curve(t, -0.3, -0.95, 1.2), 0, curve(t, 0.2, 0.28, 0.02)); set("foreR", curve(t, 1.35, 1.95, 0.2)); r[IX.chest]![0] += lean; r[IX.chest]![1] += curve(t, 0, -0.4, 0.5);
         if (!up) { p.root[2] -= curve(t, 0, -0.07, 0.2); p.root[1] -= curve(t, 0, 0.03, 0.08); }
@@ -974,10 +981,10 @@ export class Character {
       return true;
     }
     if (K.guard && !sh && !up && !swing) { // a blade is held up by its move (`playMove`); an axe's haft is put across, in both hands
-      if (tl.kind === "waraxe") { p.ik.armR = [0.24, 1.26, -0.42 - this.girth]; this.point = [-0.9, 0.42, -0.1]; this.left = 0.36; }
+      if (chops || great) { p.ik.armR = [0.24, 1.26, -0.42 - this.girth]; this.point = [-0.9, 0.42, -0.1]; this.left = great ? 0.46 : 0.36; }
       else { set("armR", 0.7, 0, 0.1); set("foreR", 1.2); this.point = [-0.3, 0.75, -0.6]; if (two) this.left = -0.13; }
     } else if ((K.ready || K.guard || swing) && !up) {
-      set("armR", 0.42, 0, two ? 0.02 : 0.16); set("foreR", two ? 1.05 : 1.2); this.point = tl.kind === "waraxe" ? [-0.12, 0.8, -0.58] : [-0.14, 0.62, -0.77]; if (two) this.left = -0.13;
+      set("armR", 0.42, 0, two ? 0.02 : 0.16); set("foreR", two ? 1.05 : 1.2); this.point = chops ? [-0.12, 0.8, -0.58] : great ? [-0.42, 0.72, -0.55] : [-0.14, 0.62, -0.77]; if (two) this.left = grab;
     } else if (two) { // over the shoulder
       this.armSway = 0.12 * go; set("armR", 0.5, 0, 0.12); set("foreR", 2.0); this.point = [0.14, 0.6, 0.79];
     } else { // low at the side, the point ahead
@@ -986,7 +993,7 @@ export class Character {
     return true;
   }
   /** the shield is on the arm: with a sword, a spear, an axe or a mace in the other hand (and slung on the back otherwise) */
-  private shieldOn(s: AvatarState) { const k = s.tool?.kind; return !!s.outfit?.shield && (k === "sword" || k === "spear" || k === "waraxe") && s.tool!.model !== "longsword" && !BUSY.has(s.act); }
+  private shieldOn(s: AvatarState) { const k = s.tool?.kind; return !!s.outfit?.shield && !!k && k !== "bow" && k !== "great" && ARMED.has(k) && s.tool!.model !== "longsword" && !BUSY.has(s.act); }
   /** how the feet were last turned (they ease back to straight when they leave the ground) */
   private lastFeet: [Step, Step] | undefined;
   private bowDraw = 0; private bowOn = false;
@@ -1110,7 +1117,7 @@ export class Character {
         }
       } else {
         const [F, G] = this.toolFrame(tl.kind === "scythe" ? -1.3 : this.spadeTilt), left = !!this.foreWas && this.leftW >= 0.5;
-        if (mine && (ARMED.has(tl.kind) || spotOf(tl.kind))) { const m = slungMesh(mine); let D: [M3, V3] = [/sword$/.test(mine) ? [...F.slice(6, 9), ...F.slice(3, 6), ...scl(F.slice(0, 3), -1)] : F, add(G, /* (a sword's edges are at its sides, an axe's ahead: the edge leads the cut) */ scl(F.slice(3, 6), -gripOf(mine)))]; if (left) D = this.inLeft(...D); drawn = [...D, m]; emit(m, D[0], D[1], 7, !left); }
+        if (mine && (ARMED.has(tl.kind) || spotOf(tl.kind))) { const m = slungMesh(mine); let D: [M3, V3] = [isFlat(mine) ? [...F.slice(6, 9), ...F.slice(3, 6), ...scl(F.slice(0, 3), -1)] : F, add(G, /* (a sword's edges are at its sides, an axe's ahead: the edge leads the cut) */ scl(F.slice(3, 6), -gripOf(mine)))]; if (left) D = this.inLeft(...D); drawn = [...D, m]; emit(m, D[0], D[1], 7, !left); }
         else { const [f, g] = left ? this.inLeft(F, G) : [F, G]; emit(heldModel(tl.kind, tl.rgb, tl.model), f, g, 7, !left); }
       }
     }
