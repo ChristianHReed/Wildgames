@@ -197,7 +197,7 @@ export function echoHorn(): Part[] {
 export function tollStone(): Part[] {
   const r = rng(913), t = new Tris(2, true);
   boulder(t, [0, 0.3, 0], 0.95, 0.55, 0.8, r, M.stoneB, 0.03); for (const [x, z, a, b] of [[0, 0.62, 0.9, 0.14], [0, -0.62, 0.9, 0.14], [0.78, 0, 0.14, 0.5], [-0.78, 0, 0.14, 0.5]] as const) t.box(x - a, 0.8, z - b, x + a, 0.98, z + b, M.stoneA);
-  carving(t, [-0.6, 0.45, 0.86], [0.6, 0.45, 0.86], 0.4, [0, 0, 1], M.stoneC, CARVE.gold);
+  carving(t, [-0.6, 0.45, 0.81], [0.6, 0.45, 0.81], 0.4, [0, 0, 1], M.stoneC, CARVE.gold);
   for (const [x, z] of [[1.3, 0.3], [-1.25, -0.4]] as const) boulder(t, [x, 0.1, z], 0.4, 0.35, 0.35, r, pick(r, STONE), 0.4);
   return built(t);
 }
@@ -223,14 +223,14 @@ export function hoardBox(): Part[] {
   const t = new Tris(2, true), { hx, hz, top } = HOARD;
   t.box(-hx, 0, -hz, hx, 0.14, hz, M.oakB); for (const e of [-1, 1]) { t.box(-hx, 0.1, e * hz - 0.07, hx, top, e * hz + 0.07, M.oak); t.box(e * hx - 0.07, 0.1, -hz, e * hx + 0.07, top, hz, M.oakC); }
   for (const x of [-0.75, 0.75]) for (const e of [-1, 1]) t.box(x - 0.08, 0, e * (hz + 0.07) - 0.02, x + 0.08, top, e * (hz + 0.07) + 0.02, M.iron);
-  t.box(-hx + 0.08, 0.14, -hz + 0.08, hx - 0.08, 0.5, hz - 0.08, hex("#6b4b30")); for (let k = 0; k < 22; k++) t.cylinder("y", Math.cos(k * 2.4) * 0.9 * ((k % 7) / 7), 0.5 + (k % 3) * 0.04, Math.sin(k * 2.4) * 0.4 * ((k % 5) / 5), 0.09, 0.05, 8, M.gold);
+  t.box(-hx + 0.08, 0.14, -hz + 0.08, hx - 0.08, 0.5, hz - 0.08, hex("#6b4b30")); for (let k = 0; k < 22; k++) t.cylinder("y", Math.cos(k * 2.4) * 0.9 * ((k % 7) / 7), 0.5 + (k % 3) * 0.015, Math.sin(k * 2.4) * 0.4 * ((k % 5) / 5), 0.09, 0.05, 8, M.gold);
   return built(t);
 }
 /** a cairn beside the road that the race starts from, or (with a flag on it) turns round */
 export function raceStone(flag: boolean): Part[] {
   const r = rng(flag ? 931 : 930), t = new Tris(2, true);
   for (let k = 0; k < 5; k++) boulder(t, [0, 0.25 + k * 0.5, 0], 0.95 - k * 0.15, 0.29, 0.9 - k * 0.15, r, pick(r, STONE), 0.16);
-  if (flag) { t.cylinder("y", 0, 4.4, 0, 0.07, 4.0, 6, M.oak); for (let k = 0; k < 5; k++) t.box(0.05 + k * 0.36, 5.1 + k * 0.08, -0.02 + Math.sin(k * 1.6) * 0.06, 0.07 + (k + 1) * 0.36, 6.3 - k * 0.1, 0.02 + Math.sin(k * 1.6) * 0.06, k % 2 ? CARVE.red : M.cream); }
+  if (flag) { t.cylinder("y", 0, 4.4, 0, 0.07, 4.0, 6, M.oak); for (let k = 0; k < 5; k++) t.box(0.05 + k * 0.36, 5.1 + k * 0.08, -0.02 + Math.sin(k * 1.6) * 0.03, 0.07 + (k + 1) * 0.36, 6.3 - k * 0.1, 0.02 + Math.sin(k * 1.6) * 0.03, k % 2 ? CARVE.red : M.cream); }
   else boulder(t, [0, 2.75, 0], 0.5, 0.2, 0.42, r, M.stoneC, 0.05);
   return built(t);
 }

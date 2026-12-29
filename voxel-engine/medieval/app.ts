@@ -31,6 +31,8 @@ import { giantsPass } from "./giants-pass-life";
 import { MOOT } from "./giants-pass";
 import { C } from "./castle";
 import { DEN, FLOOR, POT_AT } from "./crags";
+import { elvenGrove } from "./grove-life";
+import { G } from "./grove";
 import { CarterWagon } from "./carter";
 import { ALDERMERE, FAIRS, feasts } from "./feasts";
 import { Campfires } from "../game/campfire";
@@ -49,7 +51,7 @@ import { barrows } from "./barrow-life";
 import { B as BARROW, BARROWS } from "./barrows";
 
 /** why a campfire can't be laid at a place */
-const noFire = (x: number, z: number) => (inTown(x, z) ? "No open fires in the town: the watchman won't have it" : BARROWS.some((o) => Math.hypot(x - o.x, z - o.z) < o.m.R) ? "Not on a grave. There are fire rings by the doors" : WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
+const noFire = (x: number, z: number) => (Math.hypot(x - G.x, z - G.z) < 60 ? "Not here. Everything round you seems to be holding its breath" : inTown(x, z) ? "No open fires in the town: the watchman won't have it" : BARROWS.some((o) => Math.hypot(x - o.x, z - o.z) < o.m.R) ? "Not on a grave. There are fire rings by the doors" : WILD.trunk(x, z, 1.3) ? "Too close to a tree" : null);
 
 /** the game looks for shores and moorings this far round the town, not over the whole realm */
 const NEAR = 560;
@@ -84,7 +86,7 @@ function build(at?: Partial<Scene["spawn"]>): Scene {
     const prey: Wild = { bring: (kind, x, z) => kind !== "troll" && kind !== "dead" && kind !== "king" && wild.bring(kind, x, z), nearest: (kind, x, z, r) => { if (kind === "troll") return trolls.nearest(x, z); if (kind !== "dead" && kind !== "king") return wild.nearest(kind, x, z, r); const o = dead.nearest(kind === "king"); return o && Math.hypot(o.x - x, o.z - z) < r ? o : null; } };
     const quests: Quests = new Quests(QUESTS, heightAt, prey, (id) => boards.find(([k]) => k === id)?.[1].credit());
     for (const [id, w] of boards) w.asks = (c) => quests.asks(c, id);
-    return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), new Deep(land.waterY ?? 0), ...all.flatMap((t) => t.extras()), ...mounds.extras(), ...giants.extras(), wild, new Den(heightAt), ...trolls.split(), new Diggings(rocksBy), camp, new CarterWagon(town.ground)]; };
+    return [quests, townsfolk(heightAt, layout), ...[REALM, MILLFORD, SALTMOUTH, ALDERMERE].flatMap((id) => new Fair(id, FAIRS[id]!, heightAt).split()), ...feasts(heightAt, VOWS, (id, c) => quests.swear(id, c)), new Valkyrie(heightAt), new Deep(land.waterY ?? 0), ...all.flatMap((t) => t.extras()), ...mounds.extras(), ...giants.extras(), ...elvenGrove().extras(), wild, new Den(heightAt), ...trolls.split(), new Diggings(rocksBy), camp, new CarterWagon(town.ground)]; };
   setSeaChart({ close: MAPPED, roads: PATHS.lines, places: [{ name: TOWN, at: [0, 0] }, { name: TOWN2, at: [O.x, O.z] }, { name: TOWN3, at: [P.x, P.z] }, { name: "Aldermere Castle", at: [C.x, C.z], castle: true }, { name: "Ironwood", at: [IRON.x, IRON.z], wood: true }, { name: "Troll crags", at: [DEN.x, DEN.z], crag: true }, { name: DEEP.name, at: [DEEP.x, DEEP.z], sea: true }, { name: "The barrows", at: [BARROW.x, BARROW.z] }, { name: "The giants' pass", at: [(MOOT.x0 + MOOT.x1) / 2, (MOOT.z0 + MOOT.z1) / 2] }], here: REALM, rough: roughOf, seas: [DEEP.x, DEEP.z, DEEP.none + 40], isles: [{ id: REALM, name: TOWN, at: [0, 0], r: 60, half: HALF, near: true, heightAt, groundColor: (x, z) => {
     // (painted with the light from the north-west, so the hills and the mountain wall stand out)
     const c = land.stream!.farColor(x, z, heightAt(x, z), 32), k = Math.max(0.6, Math.min(1.35, 1 + (heightAt(x + 14, z + 14) - heightAt(x - 14, z - 14)) * 0.016));

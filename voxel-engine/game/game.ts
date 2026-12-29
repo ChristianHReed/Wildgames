@@ -34,7 +34,7 @@ import { Garden, gardenBedTris } from "./garden";
 import { groundOf, within, wildName, type Place } from "./grounds";
 import { cutsOf } from "../farm/world";
 import { openGround } from "./unstick";
-import { AFTER_BITE, DIP, healsOf, JUG, JUG_HOLDS, LOW, ROUND, SKIN, Vitals, wetsOf, WHOLE } from "./survival";
+import { AFTER_BITE, DIP, healsOf, wakesOf, JUG, JUG_HOLDS, LOW, ROUND, SKIN, Vitals, wetsOf, WHOLE } from "./survival";
 import { Kitchen, type Spot } from "./kitchen";
 import { farText, Wayfinder, type Way } from "./wayfind";
 import { Hud, type Action, type PathView } from "./hud";
@@ -383,7 +383,7 @@ class CozyGame implements Game {
       specOf: (b) => b.spec, ship: () => self.ship,
       say: (t, secs) => self.hud.say(t, secs), save: () => self.save(),
       handOver: () => { const b = self.stores.carried; if (!b) return null; self.stores.remove(b); return { kind: b.kind, items: b.items, ages: b.ages }; },
-      coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }),
+      coins: () => self.coins, clock: () => ({ day: self.wx.day, hour: self.wx.hour }), hush: () => self.arms?.hush ?? 1,
       pay: (n) => { if (self.coins < n) return false; self.pay(-n); return true; },
       buzz: (ms) => buzz(ms), cooking: (s) => self.kitchen.busy(s),
       hurt: (by, x, z, how) => self.hurt(by, x, z, how), riding: () => self.saddled?.driverSeat!().speed ?? null, away: () => !!self.sleeping || !!self.ride || (!!self.driver && !self.saddled) || self.faintT >= 0 || self.hud.panelOpen || self.h.mode() !== "walk",
@@ -1142,10 +1142,11 @@ class CozyGame implements Game {
     const w = this.h.world, G = this.layout.grounds;
     w.timber.heard ??= (what, x, z, tall) => {
       const d = Math.hypot(x - this.who.x, z - this.who.z), vol = Math.min(1, 0.5 + tall / 24) / (1 + d / 12);
-      if (what === "cut") sfx("knock", { vol }); else sfx(what === "creak" ? "timber" : "treefall", { vol }); if (what === "crash" && d < 16) buzz([30, 40, 20]);
+      if (what === "cut") { sfx("knock", { vol }); if (d < 6) for (const e of this.extras) e.axe?.(x, z); } else sfx(what === "creak" ? "timber" : "treefall", { vol }); if (what === "crash" && d < 16) buzz([30, 40, 20]);
     };
     if (w.felled.length) {
       const l = w.felled.splice(0);
+      for (const e of this.extras) e.timber?.(l.map((t) => ({ x: t.at.x, z: t.at.z })), this.ctx);
       if (!G && setting.pack) { if (!this.scene.topples) sfx("dig"); this.tour.event("fell"); this.hud.say(l.some((t) => w.toppled.has(t)) ? "🪓 Timber! Chop the fallen trunk into logs" : "🪓 Timber! Walk up to the wood to gather it", 2.4); }
       if (G && this.property) for (const t of l) { const s = w.standing.find((o) => o.things.includes(t)); if (s) { this.stumps.push({ id: wildName(s.kind, s.from), t: 2.5 }); sfx("dig"); this.tour.event("fell"); } }
     }
@@ -1731,7 +1732,7 @@ class CozyGame implements Game {
       if (F.rolling) st.move = { id: "roll", t: F.rollT }; else if (F.bashT < 0.5 && this.arms.shielded(c)) st.move = { id: "bash", t: F.bashT };
     }
     if (fall || this.hitT >= 0) st = { ...st, move: fall ? { id: "fall", t: this.faintT } : { id: "hurt", t: this.hitT } };
-    const w = this.arms?.wear, wear = w && (w.head || w.body || w.legs || w.shield) ? { helm: w.head?.id, body: w.body?.id, legs: w.legs?.id, shield: w.shield?.id } : null;
+    const w = this.arms?.wear, wear = w && (w.head || w.body || w.legs || w.back || w.shield) ? { cloak: w.back?.id, helm: w.head?.id, body: w.body?.id, legs: w.legs?.id, shield: w.shield?.id } : null;
     return o.jumper || o.oilskin || wear ? { ...st, outfit: { ...o, ...wear } } : st;
   }
   private pose(base: AvatarState): AvatarState {
@@ -4797,8 +4798,8 @@ class CozyGame implements Game {
     sfx("pour"); buzz(12); this.tour.event("drink"); this.hud.say(`💧 ${this.vit.skin} of ${this.drinks} drinks left`, 1.6);
   }
   /** is there any good in eating this now? */
-  private wants(k: string) { return this.hunger < 99 || (setting.survival && ((healsOf(k) > 0 && this.hearts < WHOLE) || (wetsOf(k) > 0 && this.vit.water < 95))); }
-  private foodText(k: string) { const f = fillOf(k); return f || (setting.survival && healsOf(k)) ? `${f ? `Fills ${f}%` : "Mends you"}${setting.survival && wetsOf(k) ? `, 💧 ${wetsOf(k)}%` : ""}${setting.survival && healsOf(k) ? `, ❤️ ${healsOf(k)}%` : ""}` : ""; }
+  private wants(k: string) { return this.hunger < 99 || (setting.survival && ((healsOf(k) > 0 && this.hearts < WHOLE) || (wetsOf(k) > 0 && this.vit.water < 95) || (wakesOf(k) > 0 && this.vit.sleep < 95))); }
+  private foodText(k: string) { const f = fillOf(k); return f || (setting.survival && healsOf(k)) ? `${f ? `Fills ${f}%` : "Mends you"}${setting.survival && wetsOf(k) ? `, 💧 ${wetsOf(k)}%` : ""}${setting.survival && healsOf(k) ? `, ❤️ ${healsOf(k)}%` : ""}${setting.survival && wakesOf(k) ? `, 🌙 ${wakesOf(k)}%` : ""}` : ""; }
   /** the four bars, and what you can do about each here and now */
   private vitalsPanel() {
     this.pctx.panel("❤️ How you are", () => {
@@ -4890,7 +4891,7 @@ class CozyGame implements Game {
     if ((bag[k] ?? 0) < 1) return;
     bag[k]! -= 1; if (bag[k]! < 1) delete bag[k];
     this.hunger = Math.min(100, this.hunger + fillOf(k));
-    if (setting.survival) { if (wetsOf(k)) this.vit.drink(wetsOf(k)); this.hearts = Math.min(WHOLE, this.hearts + (healsOf(k) / 100) * WHOLE); }
+    if (setting.survival) { if (wetsOf(k)) this.vit.drink(wetsOf(k)); if (wakesOf(k)) this.vit.rest(wakesOf(k)); this.hearts = Math.min(WHOLE, this.hearts + (healsOf(k) / 100) * WHOLE); }
     this.tour.event("eat");
     this.h.showInventory(); buzz(15); this.hud.say(`${fillOf(k) ? "Yum!" : "That's better."} ${iconOf(k) ?? this.h.icons[k] ?? ""}`, 1.2); this.refreshPanel();
   }
@@ -5163,7 +5164,11 @@ class CozyGame implements Game {
   private actor: Player | null = null;
   private get who() { return this.actor ?? this.h.player; }
   lights() { return this.nightLife.lights(); }
-  glows() { return this.nightLife.glows(); }
+  glows() {
+    const own = this.nightLife.glows(), more = this.extras.flatMap((e) => (e.halos?.length ? [e.halos] : [])); if (!more.length) return own;
+    const all = new Float32Array(own.length + more.reduce((n, h) => n + h.length, 0)); all.set(own); let at = own.length; for (const h of more) { all.set(h, at); at += h.length; }
+    return all;
+  }
   seaGlow() { return this.nightLife.seaGlow(); }
   held(eye: number[], dir: number[], bob: number) {
     const rod = this.seated || this.fishing.busy;

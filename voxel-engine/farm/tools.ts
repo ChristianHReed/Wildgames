@@ -153,10 +153,12 @@ const sword = () => model("sword", swordInto);
  * flicks back again, how thick it is, and the colours of its limbs and tips */
 type BowShape = { limb: number; bend: number; flick: number; r: number; k: RGB; tip: RGB };
 const HORN: RGB = [0.2, 0.15, 0.12], BONE: RGB = [0.88, 0.82, 0.68], YEW: RGB = [0.62, 0.4, 0.2];
+const ASHEN: RGB = [0.8, 0.74, 0.58], SILVER_T: RGB = [0.78, 0.86, 0.86];
 const BOWS: Record<string, BowShape> = {
   "hunting-bow": { limb: 0.5, bend: 0.1, flick: 0.3, r: 0.014, k: WOOD_D, tip: WOOD_D },
   longbow: { limb: 0.74, bend: 0.16, flick: 0, r: 0.017, k: YEW, tip: HORN },
   "horn-bow": { limb: 0.4, bend: 0.17, flick: 1.1, r: 0.017, k: HORN, tip: BONE },
+  "elf-bow": { limb: 0.56, bend: 0.2, flick: 0.8, r: 0.0125, k: ASHEN, tip: SILVER_T },
 };
 const bowOf = (id?: string) => BOWS[id ?? ""] ?? BOWS["hunting-bow"]!, limbZ = (b: BowShape, q: number) => 0.02 + b.bend * q * q - b.flick * Math.max(0, q - 0.85);
 const bowInto = (v: Carver, b: BowShape) => {

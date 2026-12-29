@@ -58,6 +58,7 @@ import { castle, CASTLE_TRADES } from "./castle-life";
 import { bergel, giantsPass } from "./giants-pass-life";
 import { millford, MILLFORD_TRADES } from "./millford-life";
 import { saltmouth, SALTMOUTH_TRADES } from "./saltmouth-life";
+import { EAR, GIFTS as LEFT, Hush } from "./grove-life";
 import { CRAFTS } from "./wares";
 import { bears, fruits, gives, RAW, seen, type Yield } from "./forage";
 import { PLANTS, type PlantName } from "./undergrowth";
@@ -91,7 +92,7 @@ const MAKERS = [...TRADES, ...MILLFORD_TRADES, ...CASTLE_TRADES, ...SALTMOUTH_TR
 const problems: string[] = [], YEAR = DAYS * 4;
 
 // ── what can be had here ──
-const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", PELT, "Troll hide", "Heartstone", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD, ...FOUND]);
+const have = new Set<string>([...CROPS.map((c) => c.crop), ...SPECIES.map((s) => s.item), ...SHOP[REALM]!.map((s) => s.item), ...YARD.flatMap((y) => (y.fruit ? [y.fruit] : [])), ...LIVESTOCK[REALM]!.flatMap((a) => (GIFTS[a.kind] ? [GIFTS[a.kind]!.item] : [])), "Wood", "Flowers", "Wild meat", "Hide", "Compost", "Cloth", "Planks", "Stone", "Flint", "Iron ore", "Antler", PELT, "Troll hide", "Heartstone", ...RAW, ...TRADING.flatMap((t) => SHOP[t]!.map((s) => s.item)), ...MAKERS.flatMap((t) => (t.sells ?? []).map((s) => s.item)), "Clay", GOLD, ...FOUND, "Baldr's brow", "Angelica"]);
 for (let n = -1; n !== have.size;) { n = have.size; for (const r of RECIPES) if (Object.keys(r.needs).every((k) => have.has(k))) have.add(r.out); for (const c of Object.values(CRAFTS)) if (Object.keys(c.needs).every((k) => have.has(k))) have.add(c.to); for (const m of MAKES) if ("item" in m.out && Object.keys(m.needs).every((k) => have.has(k))) have.add(m.out.item); }
 const need = (who: string, k: string) => { if (k !== "preserved" && !have.has(k)) problems.push(`${who} wants ${k}, which can't be had in the realm`); };
 for (const k of SHORT_OF) need("the market", k);
@@ -304,8 +305,9 @@ console.log("upgrades: " + CHAPTERS.map((c) => `${c.title}: ${c.steps.map((s) =>
     }
     return Math.abs(P.z);
   };
-  const of3 = (...o: Parameters<typeof nearest>) => (nearest(...o) + nearest(...o) + nearest(...o)) / 3; // (they are not all alike)
-  const run = nearest(7.5, false), walk = nearest(4.2, false), creep = of3(2.1, true), wait = of3(2.1, true, 0.5), back = of3(2.1, true, 0.5, true);
+  // (a deer's ears are partly luck, so each way of coming is tried eight times)
+  const usual = (...a: Parameters<typeof nearest>) => { let d = 0; for (let i = 0; i < 8; i++) d += nearest(...a) / 8; return d; };
+  const run = usual(7.5, false), walk = usual(4.2, false), creep = usual(2.1, true), wait = usual(2.1, true, 0.5), back = usual(2.1, true, 0.5, true);
   console.log(`a deer bolts from you at ${[run, walk, creep, wait, back].map((d) => d.toFixed(1)).join(", ")} m: running, walking, creeping, creeping with pauses, and so from behind`);
   if (!(run > walk + 5 && walk > creep + 3 && creep > wait + 0.5 && wait > back + 1)) problems.push("creeping up on a deer doesn't get you nearer");
 }
@@ -476,6 +478,15 @@ async function quests() {
   const done = new Set<string>(); for (let n = -1; n !== done.size;) { n = done.size; for (const t of QUESTS) if (("on" in t ? t.on(0) : t).needs?.every((k) => done.has(k)) ?? true) done.add(t.id); }
   for (const t of QUESTS) { if (!done.has(t.id)) problems.push(`${t.id} can never be taken`); if ("on" in t) for (let day = 0; day < YEAR; day++) look({ ...t.on(day), daily: true }); else look(t); }
   console.log(`quests: ${QUESTS.filter((q) => "on" in q).length} every day, ${QUESTS.filter((q) => !("on" in q)).length} told once`);
+}
+// the elves' grove: creep and you get there, walk and they are gone; the cloak lets you be careless; gifts are things to be had
+{
+  const go = (low: boolean, v: number, hush = 1) => { const h = new Hush(); for (let off = EAR + 2; off > 16; off -= v * 0.05) if (h.step(0.05, { v, off, low, riding: false, inside: false, hush })) return off; return 0; };
+  const crept = go(true, 1.6), cloaked = go(true, 1.6, 0.5), walked = go(false, 3.2), ran = go(false, 6);
+  console.log(`the elves hear you at ${walked.toFixed(0)} m walking, ${ran.toFixed(0)} m running${crept ? `, ${crept.toFixed(0)} m creeping` : ", and not at all creeping"}`);
+  if (crept || cloaked || walked < 17 || ran < walked) problems.push("the way into the elves' grove is not by sneaking");
+  { const h = new Hush(); h.add(1); let t = 0; while (!h.here && t < 90) { h.step(0.05, { v: 0, off: 25, low: true, riding: false, inside: false, hush: 1 }); t += 0.05; } if (t > 45) problems.push(`the elves stay away ${t.toFixed(0)} s`); }
+  for (const k of Object.keys(LEFT)) need("the elves' stone", k);
 }
 // the compass: the short way round past north, and what matters most is named first
 {
