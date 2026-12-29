@@ -12,53 +12,18 @@
  * Exit code 1 when something is floating in the town.
  */
 import type { Part } from "../farm/farm-scene";
+import { TOUCH, boxOf as obb, cross, dot, gap, insideBox as inside, sub, touch, unit, type Box as Obb, type V } from "../game/obb";
 import { makeLand, heightAt } from "./land";
 import { loadRealm } from "./realm";
 import { SITES } from "./towns";
 
-type V = [number, number, number];
-/** how near two pieces must come to count as joined, and a piece the ground (m) */
-const TOUCH = 0.015, FOOT = 0.04, CELL = 1;
+/** how near a piece must come to the ground to stand on it, and the filing grid (m) */
+const FOOT = 0.04, CELL = 1;
 
-/** a piece in the world: middle, three unit axes, half sizes */
-type Box = { c: V; u: [V, V, V]; h: V; lo: V; hi: V; rgb: number[]; kind: number; at: number; local: number[] };
+/** a piece in the world (game/obb.ts), with its colour, its kind, which copy, and its middle in its own frame */
+type Box = Obb & { rgb: number[]; kind: number; at: number; local: number[] };
 
-const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a: V): V => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-
-function boxOf(c: V, u: [V, V, V], h: V, rgb: number[], kind: number, at: number, local: number[]): Box {
-  const e: V = [0, 0, 0];
-  for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) e[k] += Math.abs(u[i]![k]!) * h[i]!;
-  return { c, u, h, lo: sub(c, e), hi: [c[0] + e[0], c[1] + e[1], c[2] + e[2]], rgb, kind, at, local };
-}
-
-/** do two pieces come within TOUCH of each other (separating axes) */
-function touch(a: Box, b: Box) {
-  for (let k = 0; k < 3; k++) if (a.lo[k]! > b.hi[k]! + TOUCH || b.lo[k]! > a.hi[k]! + TOUCH) return false;
-  const d = sub(b.c, a.c);
-  const apart = (l: V) => {
-    const n = Math.hypot(...l); if (n < 1e-6) return false;
-    let r = 0; for (let i = 0; i < 3; i++) r += Math.abs(dot(a.u[i]!, l)) * a.h[i]! + Math.abs(dot(b.u[i]!, l)) * b.h[i]!;
-    return Math.abs(dot(d, l)) > r + TOUCH * n;
-  };
-  for (let i = 0; i < 3; i++) if (apart(a.u[i]!) || apart(b.u[i]!)) return false;
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (apart(cross(a.u[i]!, b.u[j]!))) return false;
-  return true;
-}
-/** how far apart two pieces are (the widest gap along any axis: never more than the true distance) */
-function gap(a: Box, b: Box) {
-  const d = sub(b.c, a.c);
-  let most = -Infinity;
-  for (const l of [...a.u, ...b.u, ...a.u.flatMap((p) => b.u.map((q) => cross(p, q)))]) {
-    const n = Math.hypot(...l); if (n < 1e-6) continue;
-    let r = 0; for (let i = 0; i < 3; i++) r += Math.abs(dot(a.u[i]!, l)) * a.h[i]! + Math.abs(dot(b.u[i]!, l)) * b.h[i]!;
-    most = Math.max(most, (Math.abs(dot(d, l)) - r) / n);
-  }
-  return most;
-}
-const inside = (p: V, b: Box, m: number) => { const d = sub(p, b.c); return Math.abs(dot(d, b.u[0])) <= b.h[0] + m && Math.abs(dot(d, b.u[1])) <= b.h[1] + m && Math.abs(dot(d, b.u[2])) <= b.h[2] + m; };
+const boxOf = (c: V, u: [V, V, V], h: V, rgb: number[], kind: number, at: number, local: number[]): Box => ({ ...obb(c, u, h), rgb, kind, at, local });
 
 /** pieces filed by the squares of ground they are over */
 class Grid {
