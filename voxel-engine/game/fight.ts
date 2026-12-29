@@ -51,7 +51,7 @@ export class Fight {
   bashT = 99;
 
   /** the weapon or tool in the hand (or put away) */
-  out(tool: string, weapon: boolean) { return tool !== "hands" && (this.guarding || this.charge !== null || this.idle < (weapon ? AWAY : AWAY_TOOL) || (weapon && this.calm < 3)); }
+  out(tool: string, weapon: boolean) { return tool === "lantern" || tool !== "hands" && (this.guarding || this.charge !== null || this.idle < (weapon ? AWAY : AWAY_TOOL) || (weapon && this.calm < 3)); }
   get ready() { return this.calm < 3 || this.idle < 2.2; }
   get guarding() { return this.guardT >= 0; }
   get rolling() { return this.rollT < ROLL.secs; }

@@ -251,6 +251,7 @@ export type Game = {
   stowed?(): boolean;
   /** the tool in use is in the left hand (game/hands.ts) */
   lefty?(): boolean;
+  /** a lantern is out: in a hand or on the belt */ lantern?(): boolean;
   /** the way you face while a tool is in use, or in a fight (the walker's yaw), if not the way you look; null: as you please */
   facing?(): number | null;
   /** how much the picture shakes now (0..1) */

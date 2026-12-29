@@ -47,7 +47,7 @@ export class Hands {
     }
     if (was) { this.now = this.before ?? { left: null, right: null }; this.before = null; }
     const N = this.now, at = this.sideOf(id), use = used && used !== was ? this.sideOf(used) : null;
-    const to = id === "shield" ? "left" : side ?? at ?? (!N.right ? "right" : !N.left ? "left" : use ?? "right");
+    const to = id === "shield" ? "left" : side ?? at ?? (id === "lantern" && !N.left ? "left" : !N.right ? "right" : !N.left ? "left" : use ?? "right");
     if (at === to) return;
     if (at) N[at] = N[to] === "shield" ? null : N[to]; // (from one hand to the other: they change places)
     N[to] = id;

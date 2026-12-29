@@ -16,6 +16,7 @@
  *   🌳 Spade          on your home isle: digs up what you tap, whole: trees, rocks, bushes, fences (they wait in build mode's
  *                     strip or your bag, to be put out anywhere); on open ground it opens build mode (game/build.ts)
  *   🪓 Axe            on your home isle: three blows fell a tree, for its wood; it is gone for good
+ *   🔦 Lantern        only in The Realm (`LANTERN`): lights the dark round you, in the hand or on the belt (farm/viewer.ts `lanternsLit`)
  *   🏹 Bow            only in a land with game to hunt (medieval/terms.ts adds it): hold to draw, let go to shoot (`BOW`)
  *
  * You start with the first four, the spade and the axe. The rest are sold at the islands' markets (each island its own: see `TOOLS[].isle`
@@ -25,7 +26,7 @@ import { CROPS, type Crop } from "./crops";
 import type { ToolKind } from "../farm/tools";
 import type { Hands, Side } from "./hands";
 
-export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe" | "bow" | "sword" | "spear" | "waraxe" | "seax" | "great" | "throw" | "pick";
+export type ToolId = "hands" | "rod" | "trowel" | "sickle" | "can" | "hoe" | "pots" | "scythe" | "spade" | "axe" | "bow" | "sword" | "spear" | "waraxe" | "seax" | "great" | "throw" | "pick" | "lantern";
 
 /** the islands of the chain, by id, as people call them */
 export const ISLE_NAME: Record<string, string> = { home: "your home isle", porto: "Carthage town", "porto-wood": "Pinewood Hill", "porto-ridge": "Windmill Ridge", "porto-bay": "White Bay", skerry: "Gull Skerry", highfield: "Highfield", vinara: "Vinara", cay: "Turtle Cay", wreck: "Wreck Rock", ember: "Ember Rock", seals: "Seal Skerries" };
@@ -65,6 +66,8 @@ export const GREATW: ToolSpec = { id: "great", name: "Great weapon", icon: "⟦d
 export const THROWN: ToolSpec = { id: "throw", name: "Throwing weapon", icon: "⟦throwaxe⟧", kind: "throw", price: 1, use: "Hold to aim, let go to throw, then pick it up again. Tap to strike close by" };
 /** the miner's pick, for a land with stone and ore to break: made, never bought (game/making.ts) */
 export const PICK: ToolSpec = { id: "pick", name: "Miner's pick", icon: "⛏️", kind: "pick", price: 1, use: "Breaks stone and iron ore out of the rocks in the hills" };
+/** a lantern to carry in the dark, for a land with two hands: yours from the start. It hangs lit on your belt while you use the other hand */
+export const LANTERN: ToolSpec = { id: "lantern", name: "Lantern", icon: "🔦", kind: "lantern", price: 0, use: "Lights the dark round you. Use your other hand and it shines on from your belt" };
 /** the arrows in your bag, and how many you begin with */
 export const ARROW = "Arrow", FIRST_ARROWS = 12;
 export const toolOf = (id: string | undefined) => TOOLS.find((t) => t.id === id);

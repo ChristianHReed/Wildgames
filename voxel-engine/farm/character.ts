@@ -28,7 +28,7 @@
  * Height: everybody is posed at the usual height, then drawn bigger or smaller about the feet (`tall`). What they
  * reach for in the world (seats, oars, a tiller, a pot) is measured in their own size first, so hands still land on it.
  */
-import { Carver, heldModel, bowTips, arrowModel, IMPACT, type ToolKind } from "./tools";
+import { Carver, heldModel, bowTips, arrowModel, IMPACT, LANTERN_LIGHT, type ToolKind } from "./tools";
 import { Tris } from "./farm-scene";
 import { chunky, COZY, NECK, SHOULDER } from "./style";
 import { seated } from "./clothes";
@@ -950,6 +950,9 @@ export class Character {
       set("armL", 0.12 + 0.2 * fast, 0, -0.17); set("foreL", 0.3 + 0.35 * fast); this.point = way([-0.06, 0.62, -0.78], [-0.08, 0.35, -0.94], fast);
       return true;
     }
+    if (tl.kind === "lantern") { // held out before you at the height of the chest, hanging straight down
+      this.armSway = 0.12; set("armR", 0.62, 0, 0.3); set("foreR", 1.0); this.point = [0, 1, 0]; return true;
+    }
     if (!ARMED.has(tl.kind)) { // a tool at rest: down at the side, its head forward
       if (t > 0 || !spotOf(tl.kind) || tl.kind === "rod" || tl.kind === "scythe" || up) return false;
       const long = spotOf(tl.kind) === "backL"; this.armSway = 0.35;
@@ -998,6 +1001,8 @@ export class Character {
   private lastFeet: [Step, Step] | undefined;
   private bowDraw = 0; private bowOn = false;
   /** the way a drawn bow is aimed, in the character's own space, eased; and where the arrow lies on it, in the world (null: no bow is drawn) */
+  /** where the flame of the lantern on you is, in the world (null: you have none out) */
+  lampAt: V3 | null = null; private flame: V3 | null = null;
   private bowWay: V3 | null = null; bowAt: V3 | null = null;
   /** the bow's frame in the left hand: tool space (mirrored, like the model) to character space */
   private bowFrame() {
@@ -1096,6 +1101,7 @@ export class Character {
       const R = this.R[IX[fore]]!, F = basis(mv(R, TX), mv(R, TY)), c = Math.cos(tilt), sn = Math.sin(tilt);
       return [mm(F, [1, 0, 0, 0, c, sn, 0, -sn, c]), this.at(fore, GRIP)];
     };
+    this.flame = null;
     const tl = s.tool, sh = s.outfit?.shield, layers = s.kit && s.act !== "sleep" ? this.hang(s, emit) : 0;
     if (sh && s.act !== "sleep") {
       const m = shieldMesh(sh);
@@ -1117,10 +1123,11 @@ export class Character {
         }
       } else {
         const [F, G] = this.toolFrame(tl.kind === "scythe" ? -1.3 : this.spadeTilt), left = !!this.foreWas && this.leftW >= 0.5;
-        if (mine && (ARMED.has(tl.kind) || spotOf(tl.kind))) { const m = slungMesh(mine); let D: [M3, V3] = [isFlat(mine) ? [...F.slice(6, 9), ...F.slice(3, 6), ...scl(F.slice(0, 3), -1)] : F, add(G, /* (a sword's edges are at its sides, an axe's ahead: the edge leads the cut) */ scl(F.slice(3, 6), -gripOf(mine)))]; if (left) D = this.inLeft(...D); drawn = [...D, m]; emit(m, D[0], D[1], 7, !left); }
+        if (mine && (ARMED.has(tl.kind) || spotOf(tl.kind))) { const m = slungMesh(mine); let D: [M3, V3] = [isFlat(mine) ? [...F.slice(6, 9), ...F.slice(3, 6), ...scl(F.slice(0, 3), -1)] : F, add(G, /* (a sword's edges are at its sides, an axe's ahead: the edge leads the cut) */ scl(F.slice(3, 6), -gripOf(mine)))]; if (left) D = this.inLeft(...D); if (mine === "lantern") this.flame = add(D[1], mv(D[0], [0, LANTERN_LIGHT, 0])); drawn = [...D, m]; emit(m, D[0], D[1], 7, !left); }
         else { const [f, g] = left ? this.inLeft(F, G) : [F, G]; emit(heldModel(tl.kind, tl.rgb, tl.model), f, g, 7, !left); }
       }
     }
+    this.lampAt = this.flame && add(T0, mv(M, this.flame));
     if (s.kit) this.streak(ARMED.has(tl?.kind ?? "hands") ? tl : undefined, drawn?.[0] ?? null, drawn?.[1] ?? [0, 0, 0], drawn?.[2] ?? null, (q) => add(T0, mv(M, q)));
     if (s.act === "row") for (const o of this.oarAt) if (o) {
       const X = o.dir, Y = norm(cross([0, 0, 1], X)); emit(PROPS!.oar, basis(X, Y), o.from, 6);
@@ -1163,6 +1170,7 @@ export class Character {
       const out = w === id, right = placeOf(w, B, layer, thick)!, at = w === K.left && crossed(w, this.rightOne) ? across(right) : right, sheath = scabbard(w); if (at.part === "chest") { at.at = [at.at[0], at.at[1], at.at[2] + deep]; if (!out) layer++; }
       if (sheath) put(sheath, at);
       if (!out) put(slungMesh(w), at);
+      if (!out && w === "lantern") this.flame = this.at(at.part, [at.at[0], at.at[1] + LANTERN_LIGHT, at.at[2]]);
     }
     if (K.worn.some((w) => spotOf(w) === "bow")) put(quiver(K.arrows ?? 6), quiverAt(B, thick));
     return layer;
