@@ -47,7 +47,7 @@ class AudioCore {
     try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) this.settings = { ...DEFAULTS, ...s }; } catch { /* (no storage) */ }
     if (typeof window === "undefined") return;
     const wake = () => this.unlock();
-    for (const ev of ["pointerdown", "touchend", "keydown", "click"]) addEventListener(ev, wake, { capture: true, passive: true });
+    for (const ev of ["pointerdown", "touchstart", "touchend", "keydown", "click"]) addEventListener(ev, wake, { capture: true, passive: true });
     document.addEventListener("visibilitychange", () => {
       if (!this.ctx) return;
       if (document.hidden) void this.ctx.suspend().catch(() => {});
